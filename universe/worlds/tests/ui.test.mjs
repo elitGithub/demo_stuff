@@ -5,6 +5,7 @@ import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { WorldsApi } from '../public/api.mjs';
 import { WorldsApp } from '../public/app.mjs';
+import { AppearancePrefs } from '../public/components/AppearancePrefs.mjs';
 import { AvatarEditorModal } from '../public/components/AvatarEditorModal.mjs';
 import { AvatarPromptBuilder } from '../public/components/AvatarPromptBuilder.mjs';
 import { BeatTextFormatter } from '../public/components/BeatTextFormatter.mjs';
@@ -582,6 +583,19 @@ function createFakeDomEnvironment() {
 
     /**
      * @param {string} attrName
+     * @returns {void}
+     */
+    removeAttribute(attrName) {
+      this.#attributes.delete(attrName);
+      if (attrName === 'id') {
+        this.id = '';
+      } else if (attrName === 'class') {
+        this.#className = '';
+      }
+    }
+
+    /**
+     * @param {string} attrName
      * @returns {string | null}
      */
     getAttribute(attrName) {
@@ -771,9 +785,11 @@ function createFakeDomEnvironment() {
   metaTag.setAttribute('content', 'test-csrf-token-hex');
 
   const bodyElement = new FakeElement('body');
+  const documentElement = new FakeElement('html');
 
   const documentRef = {
     body: bodyElement,
+    documentElement,
     hidden: false,
     scrollLog,
     /**
@@ -880,6 +896,7 @@ function createFakeDomEnvironment() {
       ['button', 'new-campaign-btn'],
       ['button', 'campaign-builder-btn'],
       ['button', 'edit-campaign-btn'],
+      ['button', 'theme-toggle-btn'],
       ['section', 'scene-ribbon'],
       ['span', 'spend-badge'],
       ['span', 'sync-badge'],
@@ -1532,6 +1549,7 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
     assert.deepEqual(relativePaths, [
       'api.mjs',
       'app.mjs',
+      'components/AppearancePrefs.mjs',
       'components/AvatarEditorModal.mjs',
       'components/AvatarPromptBuilder.mjs',
       'components/BeatTextFormatter.mjs',
@@ -1598,7 +1616,7 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
 
     const stylesCss = fs.readFileSync(path.join(PublicDirPath, 'styles.css'), 'utf8');
     for (const cssRule of parseCssRules(stylesCss)) {
-      if (cssRule.selector !== ':root') {
+      if (cssRule.selector !== ':root' && cssRule.selector !== ':root[data-theme="light"]') {
         assert.equal(rawHexColorPattern.test(cssRule.body), false, `Raw hex color outside :root in ${cssRule.selector}`);
         assert.equal(rawFuncColorPattern.test(cssRule.body), false, `Raw rgb/hsl color outside :root in ${cssRule.selector}`);
       }
@@ -1663,12 +1681,18 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
       '.builder-field-row',
       '.builder-confirm-host',
       '.avatar-editor-card',
+      '.avatar-editor-layout',
+      '.avatar-editor-controls',
       '.avatar-source-tabs',
       '.avatar-dropzone',
       '.avatar-crop-stage',
       '.avatar-crop-frame',
       '.avatar-crop-canvas',
       '.avatar-zoom-row',
+      '.campaign-modal-card',
+      '.campaign-field-pair',
+      '.confirm-modal-card',
+      '.field-control.is-invalid',
       ':focus-visible',
       '@media (prefers-reduced-motion: reduce)',
       '@media (min-width: 960px)',
@@ -2833,6 +2857,7 @@ describe('Live WorldsServer static serving and WorldsApp boot integration', () =
       ['/styles.css', 'text/css; charset=utf-8'],
       ['/app.mjs', 'application/javascript; charset=utf-8'],
       ['/api.mjs', 'application/javascript; charset=utf-8'],
+      ['/components/AppearancePrefs.mjs', 'application/javascript; charset=utf-8'],
       ['/components/ChatView.mjs', 'application/javascript; charset=utf-8'],
       ['/components/BeatTextFormatter.mjs', 'application/javascript; charset=utf-8'],
       ['/components/ComposerBar.mjs', 'application/javascript; charset=utf-8'],
@@ -24597,7 +24622,7 @@ describe('Per-Campaign Model & Sampling Settings UI and Global Default Editor', 
     await settleApp();
 
     assert.equal(
-      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.HeadingThree).textContent,
+      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.Form).querySelector(PerCampaignSettingsUiSuite.Selector.HeadingThree).textContent,
       PerCampaignSettingsUiSuite.Heading.Campaign,
     );
     assert.equal(
@@ -24720,7 +24745,7 @@ describe('Per-Campaign Model & Sampling Settings UI and Global Default Editor', 
 
     await drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.GlobalEditorBtn).dispatchEvent(PerCampaignSettingsUiSuite.Event.Click);
     assert.equal(
-      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.HeadingThree).textContent,
+      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.Form).querySelector(PerCampaignSettingsUiSuite.Selector.HeadingThree).textContent,
       PerCampaignSettingsUiSuite.Heading.GlobalEditor,
     );
     assert.equal(drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.PublicOddsInput), null);
@@ -24775,7 +24800,7 @@ describe('Per-Campaign Model & Sampling Settings UI and Global Default Editor', 
 
     await drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.BackToCampaignBtn).dispatchEvent(PerCampaignSettingsUiSuite.Event.Click);
     assert.equal(
-      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.HeadingThree).textContent,
+      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.Form).querySelector(PerCampaignSettingsUiSuite.Selector.HeadingThree).textContent,
       PerCampaignSettingsUiSuite.Heading.Campaign,
     );
     assert.equal(
@@ -24854,7 +24879,7 @@ describe('Per-Campaign Model & Sampling Settings UI and Global Default Editor', 
 
     await drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.CancelBtn).dispatchEvent(PerCampaignSettingsUiSuite.Event.Click);
     assert.equal(
-      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.HeadingThree).textContent,
+      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.Form).querySelector(PerCampaignSettingsUiSuite.Selector.HeadingThree).textContent,
       PerCampaignSettingsUiSuite.Heading.Campaign,
     );
     await drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.GlobalEditorBtn).dispatchEvent(PerCampaignSettingsUiSuite.Event.Click);
@@ -24901,7 +24926,7 @@ describe('Per-Campaign Model & Sampling Settings UI and Global Default Editor', 
 
     await drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.GlobalEditorBtn).dispatchEvent(PerCampaignSettingsUiSuite.Event.Click);
     assert.equal(
-      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.HeadingThree).textContent,
+      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.Form).querySelector(PerCampaignSettingsUiSuite.Selector.HeadingThree).textContent,
       PerCampaignSettingsUiSuite.Heading.GlobalEditor,
     );
 
@@ -24909,7 +24934,7 @@ describe('Per-Campaign Model & Sampling Settings UI and Global Default Editor', 
     await toggleButton.dispatchEvent(PerCampaignSettingsUiSuite.Event.Click);
     await toggleButton.dispatchEvent(PerCampaignSettingsUiSuite.Event.Click);
     assert.equal(
-      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.HeadingThree).textContent,
+      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.Form).querySelector(PerCampaignSettingsUiSuite.Selector.HeadingThree).textContent,
       PerCampaignSettingsUiSuite.Heading.Campaign,
     );
     assert.deepEqual(
@@ -24922,7 +24947,7 @@ describe('Per-Campaign Model & Sampling Settings UI and Global Default Editor', 
     campaignSelect.value = PerCampaignSettingsUiSuite.CampaignId.Two;
     await campaignSelect.dispatchEvent(PerCampaignSettingsUiSuite.Event.Change);
     await waitUntil(
-      () => drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.HeadingThree).textContent === PerCampaignSettingsUiSuite.Heading.Campaign,
+      () => drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.Form).querySelector(PerCampaignSettingsUiSuite.Selector.HeadingThree).textContent === PerCampaignSettingsUiSuite.Heading.Campaign,
     );
     assert.equal(
       drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.ModelDirector).value,
@@ -24974,7 +24999,7 @@ describe('Per-Campaign Model & Sampling Settings UI and Global Default Editor', 
       sceneState: { ...BrowserCampaign.sceneState, day: PerCampaignSettingsUiSuite.Count.DefaultDay },
     });
     assert.equal(
-      legacyDrawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.HeadingThree).textContent,
+      legacyDrawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.Form).querySelector(PerCampaignSettingsUiSuite.Selector.HeadingThree).textContent,
       PerCampaignSettingsUiSuite.Heading.Campaign,
     );
     assert.equal(
@@ -25042,7 +25067,7 @@ describe('Per-Campaign Model & Sampling Settings UI and Global Default Editor', 
     await settleApp();
 
     assert.equal(
-      noCampDrawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.HeadingThree).textContent,
+      noCampDrawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.Form).querySelector(PerCampaignSettingsUiSuite.Selector.HeadingThree).textContent,
       PerCampaignSettingsUiSuite.Heading.NoCampaign,
     );
     assert.equal(
@@ -26394,6 +26419,7 @@ const WAVE_4_PROSE_AND_SAMPLING_UI_SUITE = Object.freeze({
     Drawer: '#inspector-drawer',
     Form: 'form',
     GridTwoClass: 'form-grid-two',
+    CampaignFieldPairClass: 'campaign-field-pair',
     DangerAlert: 'is-danger',
     CampaignTitleInput: '#campaign-title-input',
     CampaignStyleInput: '#campaign-style-input',
@@ -26501,7 +26527,7 @@ describe(WAVE_4_PROSE_AND_SAMPLING_UI_SUITE.SuiteName, () => {
     assert.equal(proseSampleInput.maxLength, suite.MaxProseSampleLength);
 
     const proseGrid = replyLengthSelect.parentNode.parentNode;
-    assert.equal(proseGrid.className, suite.Selector.GridTwoClass);
+    assert.equal(proseGrid.className, suite.Selector.CampaignFieldPairClass);
     assert.equal(prosePovSelect.parentNode.parentNode, proseGrid);
     assert.equal(proseTenseSelect.parentNode.parentNode, proseGrid);
 
@@ -28455,7 +28481,7 @@ const Stage4UiSuite = Object.freeze({
     EnsembleId: 'camp-ensemble',
     SoloTitle: 'Solo Pier',
     EnsembleTitle: 'Ensemble Harbor',
-    EncountersTabLabel: 'Walk-ons',
+    EncountersTabLabel: 'Encounters & Walk-ons',
     CastTabLabel: 'Cast',
     XssName: '<script>alert(1)</script>',
     NpcIdOne: 'npc-s4-1',
@@ -29173,6 +29199,7 @@ describe(Stage4UiSuite.SuiteName, () => {
     assert.equal(chipTexts.includes(`${suite.Text.PagedNpcNamePrefix}${suite.Numbers.TotalTwentySix}`), true);
 
     await drawerEl.querySelector(suite.Selector.CastTabBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(drawerEl.querySelector(suite.Selector.EncountersTabBtn).textContent, suite.Text.EncountersTabLabel);
     await drawerEl.querySelector(suite.Selector.EncountersTabBtn).dispatchEvent(suite.Event.Click);
     await waitUntil(() => drawerEl.textContent.includes(suite.Text.ShowingTwentyFiveOfTwentySix));
     assert.notEqual(drawerEl.querySelector(suite.Selector.ActiveMore), null);
@@ -35409,5 +35436,834 @@ describe(TaskFourAvatarSuite.SuiteName, () => {
     assert.equal(env.getPasteListenerCount(), suite.Number.Zero);
     assert.equal(env.documentRef.getDocumentListenerCount(suite.Event.Keydown), suite.Number.Zero);
     assert.equal(modalRoot.children.length, suite.Number.Zero);
+  });
+});
+
+const WarmThemesUiSuite = Object.freeze({
+  SuiteName: 'Warm Ink / Warm Paper Themes, Custom Scrollbars & Appearance Controls',
+  Number: Object.freeze({
+    Zero: 0,
+    DefaultProseSize: 16,
+    MinProseSize: 14,
+    MaxProseSize: 20,
+    StatusOk: 200,
+    OneIndex: 1,
+  }),
+  Selector: Object.freeze({
+    ThemeToggleBtn: '#theme-toggle-btn',
+    Drawer: '#inspector-drawer',
+    DrawerBody: '.drawer-body',
+    AppearanceCard: '.appearance-card',
+    Form: 'form',
+    ThemeDarkBtn: '#appearance-theme-dark',
+    ThemeLightBtn: '#appearance-theme-light',
+    FontSansBtn: '#appearance-font-sans',
+    FontSerifBtn: '#appearance-font-serif',
+    FontSizeSlider: '#appearance-font-size',
+    FontSizeValue: '#appearance-font-size-value',
+    ResetBtn: '#appearance-reset-btn',
+  }),
+  Event: Object.freeze({
+    Click: 'click',
+    Input: 'input',
+  }),
+  Attr: Object.freeze({
+    AriaPressed: 'aria-pressed',
+    ActiveClass: 'is-active',
+  }),
+  Flag: Object.freeze({
+    TrueText: 'true',
+    FalseText: 'false',
+    GetMethod: 'GET',
+    PutMethod: 'PUT',
+  }),
+  Label: Object.freeze({
+    ToggleLight: 'Light',
+    ToggleDark: 'Dark',
+    SettingsTab: 'Settings',
+    SizeEighteenPx: '18px',
+    SizeSixteenPx: '16px',
+    SavedLocallyBadge: 'Saved in this browser',
+  }),
+  Route: Object.freeze({
+    Health: '/api/health',
+    Settings: '/api/settings',
+    Models: '/api/models',
+    Campaigns: '/api/campaigns',
+    BaseOrigin: 'http://localhost',
+    UnexpectedPrefix: 'Unexpected route: ',
+  }),
+  Css: Object.freeze({
+    StylesFile: 'styles.css',
+    LightThemeSelector: ':root[data-theme="light"]',
+    SerifFontSelector: ':root[data-prose-font="serif"]',
+    SizeSelectorPrefix: ':root[data-prose-size="',
+    SelectorClose: '"]',
+    WebkitScrollbar: '::-webkit-scrollbar',
+    WebkitThumb: '::-webkit-scrollbar-thumb',
+    WebkitButton: '::-webkit-scrollbar-button',
+    SupportsNoWebkit: '@supports not selector(::-webkit-scrollbar)',
+    ScrollbarWidthThin: 'scrollbar-width: thin;',
+    ScrollbarColorRule: 'scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);',
+    AppearanceSliderRule: '.appearance-slider',
+    AppearanceSizeRowRule: '.appearance-size-row',
+    PlayerBubbleSelector: '.turn-card.beat-card-player',
+    FocusRingProp: '--focus-ring:',
+    PlayerFocusVisibleSelector: '.turn-card.beat-card-player .btn-ghost:focus-visible, .turn-card.beat-card-player .beat-avatar-btn:focus-visible, .turn-card.beat-card-player .beat-speaker-btn:focus-visible',
+    PlayerOutlineColorRule: 'outline-color: var(--player-bubble-text);',
+    PlayerHeaderSelector: '.turn-card.beat-card-player .turn-header',
+    PlayerMutedColorRule: 'color: var(--player-bubble-muted);',
+  }),
+  Sample: Object.freeze({
+    Empty: '',
+    SizeEighteenStr: '18',
+    SizeSixteenStr: '16',
+    OkStatusText: 'ok',
+    CatalogSource: 'cache',
+    CatalogFetchedAt: '2026-12-13T12:00:00.000Z',
+  }),
+});
+
+describe(WarmThemesUiSuite.SuiteName, () => {
+  it('restores saved appearance prefs on boot, toggles #theme-toggle-btn without stealing focus, and syncs Settings -> Appearance', async () => {
+    const suite = WarmThemesUiSuite;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const { store, windowRef } = createDesktopWindowMock();
+    store.set(AppearancePrefs.StorageKeys.Theme, AppearancePrefs.Theme.Light);
+    store.set(AppearancePrefs.StorageKeys.ProseFont, AppearancePrefs.ProseFont.Serif);
+    store.set(AppearancePrefs.StorageKeys.ProseSize, suite.Sample.SizeEighteenStr);
+
+    const shell = createRootShell();
+    const settingsPuts = [];
+    const currentSettings = buildBrowserSettings();
+
+    const api = new WorldsApi({
+      documentRef,
+      fetchImpl: async (url, requestOptions = {}) => {
+        const method = requestOptions.method ?? suite.Flag.GetMethod;
+        const pathname = new URL(url, suite.Route.BaseOrigin).pathname;
+        if (pathname === suite.Route.Health && method === suite.Flag.GetMethod) {
+          return jsonResponse(suite.Number.StatusOk, {
+            status: suite.Sample.OkStatusText,
+            dailySpend: { totalUsd: suite.Number.Zero, unpricedCount: suite.Number.Zero },
+          });
+        }
+        if (pathname === suite.Route.Settings && method === suite.Flag.GetMethod) {
+          return jsonResponse(suite.Number.StatusOk, currentSettings);
+        }
+        if (pathname === suite.Route.Settings && method === suite.Flag.PutMethod) {
+          settingsPuts.push(JSON.parse(requestOptions.body));
+          return jsonResponse(suite.Number.StatusOk, currentSettings);
+        }
+        if (pathname === suite.Route.Models && method === suite.Flag.GetMethod) {
+          return jsonResponse(suite.Number.StatusOk, {
+            source: suite.Sample.CatalogSource,
+            fetchedAt: suite.Sample.CatalogFetchedAt,
+            stale: false,
+            warning: suite.Sample.Empty,
+            recommended: [],
+            openrouter: [],
+          });
+        }
+        if (pathname === suite.Route.Campaigns && method === suite.Flag.GetMethod) {
+          return jsonResponse(suite.Number.StatusOk, {
+            items: [],
+            total: suite.Number.Zero,
+            nextCursor: null,
+          });
+        }
+        throw new Error(`${suite.Route.UnexpectedPrefix}${method} ${pathname}`);
+      },
+    });
+
+    const app = new WorldsApp({
+      api,
+      rootElement: shell,
+      documentRef,
+      windowRef,
+      brainRefreshDebounceMs: HarnessDefaults.BrainRefreshDebounceMs,
+      bookkeepingPollIntervalMs: HarnessDefaults.BookkeepingPollIntervalMs,
+      healthPollIntervalMs: HarnessDefaults.HealthPollIntervalMs,
+    });
+    await app.init();
+
+    const htmlEl = documentRef.documentElement;
+    const toggleBtn = shell.querySelector(suite.Selector.ThemeToggleBtn);
+    assert.equal(htmlEl.getAttribute(AppearancePrefs.Attr.Theme), AppearancePrefs.Theme.Light);
+    assert.equal(htmlEl.getAttribute(AppearancePrefs.Attr.ProseFont), AppearancePrefs.ProseFont.Serif);
+    assert.equal(htmlEl.getAttribute(AppearancePrefs.Attr.ProseSize), suite.Sample.SizeEighteenStr);
+    assert.equal(toggleBtn.textContent, suite.Label.ToggleDark);
+    assert.equal(toggleBtn.getAttribute(suite.Attr.AriaPressed), suite.Flag.TrueText);
+
+    const drawerEl = shell.querySelector(suite.Selector.Drawer);
+    await findButton(drawerEl, suite.Label.SettingsTab).dispatchEvent(suite.Event.Click);
+    assert.equal(
+      drawerEl.querySelector(suite.Selector.ThemeLightBtn).classList.contains(suite.Attr.ActiveClass),
+      true,
+    );
+    assert.equal(
+      drawerEl.querySelector(suite.Selector.FontSerifBtn).classList.contains(suite.Attr.ActiveClass),
+      true,
+    );
+    assert.equal(drawerEl.querySelector(suite.Selector.FontSizeValue).textContent, suite.Label.SizeEighteenPx);
+
+    toggleBtn.focus();
+    await toggleBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(documentRef.activeElement, toggleBtn);
+    assert.equal(htmlEl.getAttribute(AppearancePrefs.Attr.Theme), AppearancePrefs.Theme.Dark);
+    assert.equal(store.get(AppearancePrefs.StorageKeys.Theme), AppearancePrefs.Theme.Dark);
+    assert.equal(toggleBtn.textContent, suite.Label.ToggleLight);
+    assert.equal(toggleBtn.getAttribute(suite.Attr.AriaPressed), suite.Flag.FalseText);
+    assert.equal(
+      drawerEl.querySelector(suite.Selector.ThemeDarkBtn).classList.contains(suite.Attr.ActiveClass),
+      true,
+    );
+    assert.equal(
+      drawerEl.querySelector(suite.Selector.ThemeLightBtn).classList.contains(suite.Attr.ActiveClass),
+      false,
+    );
+
+    await toggleBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(documentRef.activeElement, toggleBtn);
+    assert.equal(htmlEl.getAttribute(AppearancePrefs.Attr.Theme), AppearancePrefs.Theme.Light);
+    assert.equal(store.get(AppearancePrefs.StorageKeys.Theme), AppearancePrefs.Theme.Light);
+    assert.equal(toggleBtn.textContent, suite.Label.ToggleDark);
+    assert.equal(toggleBtn.getAttribute(suite.Attr.AriaPressed), suite.Flag.TrueText);
+    assert.equal(settingsPuts.length, suite.Number.Zero);
+
+    app.destroy();
+  });
+
+  it('wires Settings -> Appearance controls outside settingsForm, preserves #appearance-font-size identity on input, and resets with zero PUT /api/settings calls', async () => {
+    const suite = WarmThemesUiSuite;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const { store, windowRef } = createDesktopWindowMock();
+    const shell = createRootShell();
+    const settingsPuts = [];
+    const currentSettings = buildBrowserSettings();
+
+    const api = new WorldsApi({
+      documentRef,
+      fetchImpl: async (url, requestOptions = {}) => {
+        const method = requestOptions.method ?? suite.Flag.GetMethod;
+        const pathname = new URL(url, suite.Route.BaseOrigin).pathname;
+        if (pathname === suite.Route.Health && method === suite.Flag.GetMethod) {
+          return jsonResponse(suite.Number.StatusOk, {
+            status: suite.Sample.OkStatusText,
+            dailySpend: { totalUsd: suite.Number.Zero, unpricedCount: suite.Number.Zero },
+          });
+        }
+        if (pathname === suite.Route.Settings && method === suite.Flag.GetMethod) {
+          return jsonResponse(suite.Number.StatusOk, currentSettings);
+        }
+        if (pathname === suite.Route.Settings && method === suite.Flag.PutMethod) {
+          settingsPuts.push(JSON.parse(requestOptions.body));
+          return jsonResponse(suite.Number.StatusOk, currentSettings);
+        }
+        if (pathname === suite.Route.Models && method === suite.Flag.GetMethod) {
+          return jsonResponse(suite.Number.StatusOk, {
+            source: suite.Sample.CatalogSource,
+            fetchedAt: suite.Sample.CatalogFetchedAt,
+            stale: false,
+            warning: suite.Sample.Empty,
+            recommended: [],
+            openrouter: [],
+          });
+        }
+        if (pathname === suite.Route.Campaigns && method === suite.Flag.GetMethod) {
+          return jsonResponse(suite.Number.StatusOk, {
+            items: [],
+            total: suite.Number.Zero,
+            nextCursor: null,
+          });
+        }
+        throw new Error(`${suite.Route.UnexpectedPrefix}${method} ${pathname}`);
+      },
+    });
+
+    const app = new WorldsApp({
+      api,
+      rootElement: shell,
+      documentRef,
+      windowRef,
+      brainRefreshDebounceMs: HarnessDefaults.BrainRefreshDebounceMs,
+      bookkeepingPollIntervalMs: HarnessDefaults.BookkeepingPollIntervalMs,
+      healthPollIntervalMs: HarnessDefaults.HealthPollIntervalMs,
+    });
+    await app.init();
+
+    const drawerEl = shell.querySelector(suite.Selector.Drawer);
+    await findButton(drawerEl, suite.Label.SettingsTab).dispatchEvent(suite.Event.Click);
+
+    const drawerBody = drawerEl.querySelector(suite.Selector.DrawerBody);
+    const appearanceCard = drawerEl.querySelector(suite.Selector.AppearanceCard);
+    const settingsForm = drawerEl.querySelector(suite.Selector.Form);
+    assert.notEqual(appearanceCard, null);
+    assert.notEqual(settingsForm, null);
+    assert.equal(settingsForm.contains(appearanceCard), false);
+    assert.equal(drawerBody.children[suite.Number.Zero], appearanceCard);
+    assert.equal(drawerBody.children[suite.Number.OneIndex], settingsForm);
+    assert.ok(appearanceCard.textContent.includes(suite.Label.SavedLocallyBadge));
+
+    const lightBtn = drawerEl.querySelector(suite.Selector.ThemeLightBtn);
+    lightBtn.focus();
+    await lightBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(
+      documentRef.documentElement.getAttribute(AppearancePrefs.Attr.Theme),
+      AppearancePrefs.Theme.Light,
+    );
+    assert.equal(store.get(AppearancePrefs.StorageKeys.Theme), AppearancePrefs.Theme.Light);
+    assert.equal(shell.querySelector(suite.Selector.ThemeToggleBtn).textContent, suite.Label.ToggleDark);
+    assert.equal(documentRef.activeElement.id, lightBtn.id);
+
+    const serifBtn = drawerEl.querySelector(suite.Selector.FontSerifBtn);
+    serifBtn.focus();
+    await serifBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(
+      documentRef.documentElement.getAttribute(AppearancePrefs.Attr.ProseFont),
+      AppearancePrefs.ProseFont.Serif,
+    );
+    assert.equal(store.get(AppearancePrefs.StorageKeys.ProseFont), AppearancePrefs.ProseFont.Serif);
+    assert.equal(documentRef.activeElement.id, serifBtn.id);
+
+    const sliderBefore = drawerEl.querySelector(suite.Selector.FontSizeSlider);
+    assert.equal(sliderBefore.min, String(suite.Number.MinProseSize));
+    assert.equal(sliderBefore.max, String(suite.Number.MaxProseSize));
+    assert.equal(sliderBefore.value, String(suite.Number.DefaultProseSize));
+    sliderBefore.focus();
+    sliderBefore.value = suite.Sample.SizeEighteenStr;
+    await sliderBefore.dispatchEvent(suite.Event.Input);
+
+    const sliderAfter = drawerEl.querySelector(suite.Selector.FontSizeSlider);
+    assert.equal(sliderAfter, sliderBefore);
+    assert.equal(documentRef.activeElement, sliderBefore);
+    assert.equal(drawerEl.querySelector(suite.Selector.FontSizeValue).textContent, suite.Label.SizeEighteenPx);
+    assert.equal(
+      documentRef.documentElement.getAttribute(AppearancePrefs.Attr.ProseSize),
+      suite.Sample.SizeEighteenStr,
+    );
+    assert.equal(store.get(AppearancePrefs.StorageKeys.ProseSize), suite.Sample.SizeEighteenStr);
+
+    const resetBtn = drawerEl.querySelector(suite.Selector.ResetBtn);
+    resetBtn.focus();
+    await resetBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(
+      documentRef.documentElement.getAttribute(AppearancePrefs.Attr.Theme),
+      AppearancePrefs.Theme.Dark,
+    );
+    assert.equal(
+      documentRef.documentElement.getAttribute(AppearancePrefs.Attr.ProseFont),
+      AppearancePrefs.ProseFont.Sans,
+    );
+    assert.equal(
+      documentRef.documentElement.getAttribute(AppearancePrefs.Attr.ProseSize),
+      suite.Sample.SizeSixteenStr,
+    );
+    assert.equal(drawerEl.querySelector(suite.Selector.FontSizeSlider).value, suite.Sample.SizeSixteenStr);
+    assert.equal(drawerEl.querySelector(suite.Selector.FontSizeValue).textContent, suite.Label.SizeSixteenPx);
+    assert.equal(shell.querySelector(suite.Selector.ThemeToggleBtn).textContent, suite.Label.ToggleLight);
+    assert.equal(drawerEl.querySelector(suite.Selector.ThemeDarkBtn).getAttribute(suite.Attr.AriaPressed), suite.Flag.TrueText);
+    assert.equal(drawerEl.querySelector(suite.Selector.FontSansBtn).getAttribute(suite.Attr.AriaPressed), suite.Flag.TrueText);
+    assert.equal(documentRef.activeElement.id, resetBtn.id);
+    assert.equal(settingsPuts.length, suite.Number.Zero);
+
+    app.destroy();
+  });
+
+  it('defines light theme tokens, prose overrides, appearance slider rules, and custom scrollbars in styles.css', () => {
+    const suite = WarmThemesUiSuite;
+    const stylesCss = fs.readFileSync(path.join(PublicDirPath, suite.Css.StylesFile), 'utf8');
+    const parsedRules = parseCssRules(stylesCss);
+
+    const lightThemeRule = parsedRules.find(
+      (rule) => rule.selector === suite.Css.LightThemeSelector && rule.atRules.length === suite.Number.Zero,
+    );
+    assert.notEqual(lightThemeRule, undefined);
+
+    const serifFontRule = parsedRules.find(
+      (rule) => rule.selector === suite.Css.SerifFontSelector && rule.atRules.length === suite.Number.Zero,
+    );
+    assert.notEqual(serifFontRule, undefined);
+
+    for (let size = suite.Number.MinProseSize; size <= suite.Number.MaxProseSize; size += suite.Number.OneIndex) {
+      const sizeSelector = `${suite.Css.SizeSelectorPrefix}${size}${suite.Css.SelectorClose}`;
+      const sizeRule = parsedRules.find(
+        (rule) => rule.selector === sizeSelector && rule.atRules.length === suite.Number.Zero,
+      );
+      assert.notEqual(sizeRule, undefined, `Missing ${sizeSelector} rule`);
+    }
+
+    assert.ok(stylesCss.includes(suite.Css.WebkitScrollbar));
+    assert.ok(stylesCss.includes(suite.Css.WebkitThumb));
+    assert.ok(stylesCss.includes(suite.Css.WebkitButton));
+    assert.ok(stylesCss.includes(suite.Css.SupportsNoWebkit));
+    assert.ok(stylesCss.includes(suite.Css.ScrollbarWidthThin));
+    assert.ok(stylesCss.includes(suite.Css.ScrollbarColorRule));
+    assert.ok(stylesCss.includes(suite.Css.AppearanceSliderRule));
+    assert.ok(stylesCss.includes(suite.Css.AppearanceSizeRowRule));
+
+    const playerBubbleRule = parsedRules.find(
+      (rule) => rule.selector === suite.Css.PlayerBubbleSelector && rule.atRules.length === suite.Number.Zero,
+    );
+    assert.notEqual(playerBubbleRule, undefined);
+    assert.equal(playerBubbleRule.body.includes(suite.Css.FocusRingProp), false);
+
+    const playerFocusRule = parsedRules.find(
+      (rule) => rule.selector === suite.Css.PlayerFocusVisibleSelector && rule.atRules.length === suite.Number.Zero,
+    );
+    assert.notEqual(playerFocusRule, undefined);
+    assert.ok(playerFocusRule.body.includes(suite.Css.PlayerOutlineColorRule));
+
+    const playerHeaderRule = parsedRules.find(
+      (rule) => rule.selector.includes(suite.Css.PlayerHeaderSelector) && rule.atRules.length === suite.Number.Zero,
+    );
+    assert.notEqual(playerHeaderRule, undefined);
+    assert.equal(playerHeaderRule.body.includes(suite.Css.PlayerMutedColorRule), true);
+  });
+});
+
+const TaskOneWidescreenLayoutSuite = Object.freeze({
+  SuiteName: 'Task 1 UI: Crushed Tabs Fix, Encounters & Walk-ons Label, AvatarEditorModal Top Alerts/Validation, and Widescreen Modals',
+  Number: Object.freeze({
+    Zero: 0,
+    Two: 2,
+  }),
+  Selector: Object.freeze({
+    ModalRoot: '#modal-root',
+    ModalBody: '.modal-body',
+    AvatarLayout: '.avatar-editor-layout',
+    AvatarControls: '.avatar-editor-controls',
+    AvatarSourceTabs: '.avatar-source-tabs',
+    AvatarCropStage: '.avatar-crop-stage',
+    ModelGroup: '.model-slot-group',
+    TabUpload: '#avatar-tab-upload',
+    TabGenerate: '#avatar-tab-generate',
+    ModelSelect: '#avatar-model-select',
+    ModelInput: '#avatar-model-input',
+    SetDefaultBtn: '#avatar-set-default-model-btn',
+    PromptInput: '#avatar-prompt-input',
+    ResetPromptBtn: '#avatar-reset-prompt-btn',
+    GenerateBtn: '#avatar-generate-btn',
+    AlertDanger: '.is-danger',
+    AlertSuccess: '.is-success',
+    AlertWarning: '.is-warning',
+    RequiredMarker: '.required-marker',
+    FieldLabel: '.field-label',
+    FieldGroup: '.field-group',
+    Drawer: '#inspector-drawer',
+    Backdrop: '#drawer-backdrop',
+    CastTabBtn: '#drawer-tab-cast',
+    EncountersSubTabBtn: '#drawer-subtab-encounters',
+    CampaignCard: '.campaign-modal-card',
+    CampaignFieldPair: '.campaign-field-pair',
+    LegacyGridTwo: '.form-grid-two',
+    ConfirmCard: '.confirm-modal-card',
+  }),
+  CssRule: Object.freeze({
+    StylesFile: 'styles.css',
+    DrawerHeader: '.drawer-header',
+    DrawerTabs: '.drawer-tabs',
+    DrawerSubtabs: '.drawer-subtabs',
+    DrawerBody: '.drawer-body',
+    FlexNoShrink: 'flex: 0 0 auto;',
+    FlexGrow: 'flex: 1 1 auto;',
+    MinHeightZero: 'min-height: 0;',
+    OverflowAuto: 'overflow-y: auto;',
+    FieldInvalidSelector: '.field-control.is-invalid',
+    StatusDangerBorder: 'border-color: var(--status-danger);',
+    CampaignFieldPair: '.campaign-field-pair',
+    SingleColGrid: 'grid-template-columns: minmax(0, 1fr);',
+    TwoColGrid: 'grid-template-columns: repeat(2, minmax(0, 1fr));',
+    ConfirmCard: '.confirm-modal-card',
+    ConfirmWidth: 'width: min(100%, 460px);',
+    AvatarCard: '.avatar-editor-card',
+    AvatarWidthDesktop: 'width: min(92vw, 820px);',
+    AvatarLayout: '.avatar-editor-layout',
+    AvatarLayoutDesktop: 'grid-template-columns: minmax(0, 1fr) 300px;',
+    AvatarCropStage: '.avatar-crop-stage',
+    StickyTop: 'position: sticky;',
+    CampaignCard: '.campaign-modal-card',
+    CampaignWidthDesktop: 'width: min(92vw, 900px);',
+    MediaMin640: '@media (min-width: 640px)',
+    MediaMin960: '@media (min-width: 960px)',
+  }),
+  Attr: Object.freeze({
+    AriaInvalid: 'aria-invalid',
+    For: 'for',
+    TrueText: 'true',
+    InvalidClass: 'is-invalid',
+    InlineAlertClass: 'inline-alert',
+    ModalCardClass: 'modal-card',
+  }),
+  Event: Object.freeze({
+    Click: 'click',
+    Input: 'input',
+    Change: 'change',
+  }),
+  Mime: Object.freeze({
+    Png: 'image/png',
+  }),
+  Label: Object.freeze({
+    EnsembleEncounters: 'Encounters & Walk-ons',
+    SoloEncounters: 'Encounters',
+    NoImageModelsWarning: 'No image-capable models in the current catalog. Click Refresh OpenRouter models or enter a model ID manually.',
+    ConfirmTitle: 'Confirm action',
+    ConfirmMessage: 'Proceed?',
+  }),
+  Sample: Object.freeze({
+    Empty: '',
+    Whitespace: '   ',
+    CampEnsemble: 'camp-t1-ens',
+    CampSolo: 'camp-t1-solo',
+    CharId: 'char-t1-1',
+    CharName: 'Sora',
+    CharSlug: 'sora',
+    ModelInputId: 'avatar-model-input',
+    PromptInputId: 'avatar-prompt-input',
+    ImageModel: 'google/gemini-2.5-flash-image',
+    TextModel: 'anthropic/claude-sonnet-4',
+    CatalogSource: 'openrouter',
+    CatalogFetchedAt: '2026-12-13T14:00:00.000Z',
+    PromptBody: 'Portrait of Sora in slate cloak.',
+    Base64Chunk: 'AAAA',
+  }),
+});
+
+describe(TaskOneWidescreenLayoutSuite.SuiteName, () => {
+  it('fixes crushed inspector drawer tabs, adds invalid-control styling, and defines widescreen modal breakpoints in styles.css', () => {
+    const suite = TaskOneWidescreenLayoutSuite;
+    const stylesCss = fs.readFileSync(path.join(PublicDirPath, suite.CssRule.StylesFile), 'utf8');
+    const rules = parseCssRules(stylesCss);
+
+    for (const selector of [
+      suite.CssRule.DrawerHeader,
+      suite.CssRule.DrawerTabs,
+      suite.CssRule.DrawerSubtabs,
+    ]) {
+      const rule = rules.find((entry) => entry.selector === selector && entry.atRules.length === suite.Number.Zero);
+      assert.notEqual(rule, undefined, `Missing ${selector}`);
+      assert.equal(rule.body.includes(suite.CssRule.FlexNoShrink), true, `${selector} missing ${suite.CssRule.FlexNoShrink}`);
+    }
+
+    const drawerBodyRule = rules.find(
+      (entry) => entry.selector === suite.CssRule.DrawerBody && entry.atRules.length === suite.Number.Zero,
+    );
+    assert.notEqual(drawerBodyRule, undefined);
+    assert.equal(drawerBodyRule.body.includes(suite.CssRule.FlexGrow), true);
+    assert.equal(drawerBodyRule.body.includes(suite.CssRule.MinHeightZero), true);
+    assert.equal(drawerBodyRule.body.includes(suite.CssRule.OverflowAuto), true);
+
+    const invalidRule = rules.find(
+      (entry) => entry.selector.includes(suite.CssRule.FieldInvalidSelector) && entry.atRules.length === suite.Number.Zero,
+    );
+    assert.notEqual(invalidRule, undefined);
+    assert.equal(invalidRule.body.includes(suite.CssRule.StatusDangerBorder), true);
+
+    const pairMobileRule = rules.find(
+      (entry) => entry.selector === suite.CssRule.CampaignFieldPair && entry.atRules.length === suite.Number.Zero,
+    );
+    assert.notEqual(pairMobileRule, undefined);
+    assert.equal(pairMobileRule.body.includes(suite.CssRule.SingleColGrid), true);
+
+    const pairWideRule = rules.find(
+      (entry) =>
+        entry.selector === suite.CssRule.CampaignFieldPair &&
+        entry.atRules.includes(suite.CssRule.MediaMin640),
+    );
+    assert.notEqual(pairWideRule, undefined);
+    assert.equal(pairWideRule.body.includes(suite.CssRule.TwoColGrid), true);
+
+    const confirmRule = rules.find(
+      (entry) => entry.selector === suite.CssRule.ConfirmCard && entry.atRules.length === suite.Number.Zero,
+    );
+    assert.notEqual(confirmRule, undefined);
+    assert.equal(confirmRule.body.includes(suite.CssRule.ConfirmWidth), true);
+
+    const avatarCardDesktop = rules.find(
+      (entry) =>
+        entry.selector === suite.CssRule.AvatarCard &&
+        entry.atRules.includes(suite.CssRule.MediaMin960),
+    );
+    assert.notEqual(avatarCardDesktop, undefined);
+    assert.equal(avatarCardDesktop.body.includes(suite.CssRule.AvatarWidthDesktop), true);
+
+    const avatarLayoutDesktop = rules.find(
+      (entry) =>
+        entry.selector === suite.CssRule.AvatarLayout &&
+        entry.atRules.includes(suite.CssRule.MediaMin960),
+    );
+    assert.notEqual(avatarLayoutDesktop, undefined);
+    assert.equal(avatarLayoutDesktop.body.includes(suite.CssRule.AvatarLayoutDesktop), true);
+
+    const avatarCropDesktop = rules.find(
+      (entry) =>
+        entry.selector === suite.CssRule.AvatarCropStage &&
+        entry.atRules.includes(suite.CssRule.MediaMin960),
+    );
+    assert.notEqual(avatarCropDesktop, undefined);
+    assert.equal(avatarCropDesktop.body.includes(suite.CssRule.StickyTop), true);
+
+    const campaignCardDesktop = rules.find(
+      (entry) =>
+        entry.selector === suite.CssRule.CampaignCard &&
+        entry.atRules.includes(suite.CssRule.MediaMin960),
+    );
+    assert.notEqual(campaignCardDesktop, undefined);
+    assert.equal(campaignCardDesktop.body.includes(suite.CssRule.CampaignWidthDesktop), true);
+  });
+
+  it('labels #drawer-subtab-encounters as Encounters & Walk-ons in Ensemble and preserves Encounters in Solo', async () => {
+    const suite = TaskOneWidescreenLayoutSuite;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const drawerEl = shell.querySelector(suite.Selector.Drawer);
+    const drawer = new InspectorDrawer({
+      drawerElement: drawerEl,
+      backdropElement: shell.querySelector(suite.Selector.Backdrop),
+      documentRef,
+      callbacks: {
+        onOpenChange: () => {},
+        onTabChange: async () => {},
+        onSaveSettings: async () => {},
+      },
+    });
+
+    drawer.setCampaign({
+      ...BrowserCampaign,
+      id: suite.Sample.CampEnsemble,
+      campaignType: CampaignType.Ensemble,
+    });
+    await drawerEl.querySelector(suite.Selector.CastTabBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(drawerEl.querySelector(suite.Selector.EncountersSubTabBtn).textContent, suite.Label.EnsembleEncounters);
+
+    drawer.setCampaign({
+      ...BrowserCampaign,
+      id: suite.Sample.CampSolo,
+      campaignType: CampaignType.Solo,
+    });
+    await drawerEl.querySelector(suite.Selector.CastTabBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(drawerEl.querySelector(suite.Selector.EncountersSubTabBtn).textContent, suite.Label.SoloEncounters);
+  });
+
+  it('renders AvatarEditorModal alerts above .avatar-editor-layout, marks required fields, validates model/prompt with live invalid clearing, and warns on 0 image models', async () => {
+    const suite = TaskOneWidescreenLayoutSuite;
+    const env = createAvatarFakeEnvironment({ webpSupported: true, byteMode: 'small' });
+    const shell = env.createRootShell();
+    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
+    const savedDefaults = [];
+
+    const modal = new AvatarEditorModal({
+      modalRoot,
+      documentRef: env.documentRef,
+      windowRef: env.windowRef,
+      onSaveAvatar: async () => ({ id: suite.Sample.CharId, hasAvatar: true }),
+      onDeleteAvatar: async () => ({}),
+      onGenerateAvatar: async () => ({ mimeType: suite.Mime.Png, dataBase64: suite.Sample.Base64Chunk }),
+      onSaveDefaultImageModel: async (modelId) => {
+        savedDefaults.push(modelId);
+      },
+      onRequestConfirm: () => {},
+    });
+
+    const textOnlyCatalog = {
+      source: suite.Sample.CatalogSource,
+      fetchedAt: suite.Sample.CatalogFetchedAt,
+      stale: false,
+      warning: suite.Sample.Empty,
+      recommended: [],
+      openrouter: [
+        {
+          id: suite.Sample.TextModel,
+          name: suite.Sample.TextModel,
+          isImageOnly: false,
+          supportsImageOutput: false,
+        },
+      ],
+    };
+
+    const imageCatalog = {
+      ...textOnlyCatalog,
+      openrouter: [
+        ...textOnlyCatalog.openrouter,
+        {
+          id: suite.Sample.ImageModel,
+          name: suite.Sample.ImageModel,
+          isImageOnly: false,
+          supportsImageOutput: true,
+        },
+      ],
+    };
+
+    const character = {
+      ...buildCharacter({
+        id: suite.Sample.CharId,
+        name: suite.Sample.CharName,
+        slug: suite.Sample.CharSlug,
+      }),
+      hasAvatar: false,
+      avatarPrompt: suite.Sample.Empty,
+    };
+
+    modal.open({
+      campaign: { ...BrowserCampaign, id: suite.Sample.CampEnsemble },
+      character,
+      catalog: textOnlyCatalog,
+      settings: { ...buildBrowserSettings(), avatarImageModel: suite.Sample.Empty },
+    });
+
+    const initialLayout = modalRoot.querySelector(suite.Selector.AvatarLayout);
+    assert.notEqual(initialLayout, null);
+    assert.notEqual(initialLayout.querySelector(suite.Selector.AvatarControls), null);
+    assert.notEqual(initialLayout.querySelector(suite.Selector.AvatarCropStage), null);
+    assert.notEqual(
+      initialLayout.querySelector(suite.Selector.AvatarControls).querySelector(suite.Selector.AvatarSourceTabs),
+      null,
+    );
+
+    await modalRoot.querySelector(suite.Selector.TabGenerate).dispatchEvent(suite.Event.Click);
+
+    const modelGroup = modalRoot.querySelector(suite.Selector.ModelGroup);
+    const noImgWarning = modelGroup.querySelector(suite.Selector.AlertWarning);
+    assert.notEqual(noImgWarning, null);
+    assert.equal(noImgWarning.classList.contains(suite.Attr.InlineAlertClass), true);
+    assert.equal(noImgWarning.textContent, suite.Label.NoImageModelsWarning);
+
+    const fieldGroups = modalRoot.querySelectorAll(suite.Selector.FieldGroup);
+    const requiredForTargets = fieldGroups
+      .filter((group) => group.querySelector(suite.Selector.RequiredMarker) !== null)
+      .map((group) => group.querySelector(suite.Selector.FieldLabel).getAttribute(suite.Attr.For));
+    assert.deepEqual(requiredForTargets, [suite.Sample.ModelInputId, suite.Sample.PromptInputId]);
+
+    await modalRoot.querySelector(suite.Selector.SetDefaultBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(savedDefaults.length, suite.Number.Zero);
+
+    const modalBodyAfterDefaultFail = modalRoot.querySelector(suite.Selector.ModalBody);
+    const defaultFailAlert = modalBodyAfterDefaultFail.querySelector(suite.Selector.AlertDanger);
+    const defaultFailLayout = modalBodyAfterDefaultFail.querySelector(suite.Selector.AvatarLayout);
+    assert.notEqual(defaultFailAlert, null);
+    assert.equal(defaultFailAlert.classList.contains(suite.Attr.InlineAlertClass), true);
+    assert.ok(
+      modalBodyAfterDefaultFail.children.indexOf(defaultFailAlert) <
+        modalBodyAfterDefaultFail.children.indexOf(defaultFailLayout),
+    );
+
+    const liveModelInput = modalRoot.querySelector(suite.Selector.ModelInput);
+    assert.equal(liveModelInput.getAttribute(suite.Attr.AriaInvalid), suite.Attr.TrueText);
+    assert.equal(liveModelInput.classList.contains(suite.Attr.InvalidClass), true);
+    assert.equal(env.documentRef.activeElement, liveModelInput);
+
+    liveModelInput.value = suite.Sample.Whitespace;
+    await liveModelInput.dispatchEvent(suite.Event.Input);
+    assert.equal(liveModelInput.getAttribute(suite.Attr.AriaInvalid), suite.Attr.TrueText);
+    assert.equal(liveModelInput.classList.contains(suite.Attr.InvalidClass), true);
+
+    liveModelInput.value = suite.Sample.ImageModel;
+    await liveModelInput.dispatchEvent(suite.Event.Input);
+    assert.equal(modalRoot.querySelector(suite.Selector.ModelInput), liveModelInput);
+    assert.equal(liveModelInput.getAttribute(suite.Attr.AriaInvalid), null);
+    assert.equal(liveModelInput.classList.contains(suite.Attr.InvalidClass), false);
+
+    liveModelInput.value = suite.Sample.Empty;
+    await liveModelInput.dispatchEvent(suite.Event.Input);
+    await modalRoot.querySelector(suite.Selector.GenerateBtn).dispatchEvent(suite.Event.Click);
+    const modelInputAfterGenFail = modalRoot.querySelector(suite.Selector.ModelInput);
+    assert.equal(modelInputAfterGenFail.getAttribute(suite.Attr.AriaInvalid), suite.Attr.TrueText);
+    assert.equal(modelInputAfterGenFail.classList.contains(suite.Attr.InvalidClass), true);
+    assert.equal(env.documentRef.activeElement, modelInputAfterGenFail);
+
+    modal.setCatalog(imageCatalog, { loading: false, errorMessage: suite.Sample.Empty });
+    assert.equal(modalRoot.querySelector(suite.Selector.ModelGroup).querySelector(suite.Selector.AlertWarning), null);
+
+    const modelSelect = modalRoot.querySelector(suite.Selector.ModelSelect);
+    const liveModelAfterCatalog = modalRoot.querySelector(suite.Selector.ModelInput);
+    assert.equal(liveModelAfterCatalog.getAttribute(suite.Attr.AriaInvalid), suite.Attr.TrueText);
+    modelSelect.value = suite.Sample.ImageModel;
+    await modelSelect.dispatchEvent(suite.Event.Change);
+    assert.equal(liveModelAfterCatalog.getAttribute(suite.Attr.AriaInvalid), null);
+    assert.equal(liveModelAfterCatalog.classList.contains(suite.Attr.InvalidClass), false);
+
+    const promptBeforeClear = modalRoot.querySelector(suite.Selector.PromptInput);
+    promptBeforeClear.value = suite.Sample.Empty;
+    await promptBeforeClear.dispatchEvent(suite.Event.Input);
+    await modalRoot.querySelector(suite.Selector.GenerateBtn).dispatchEvent(suite.Event.Click);
+
+    const bodyPromptFail = modalRoot.querySelector(suite.Selector.ModalBody);
+    const promptFailAlert = bodyPromptFail.querySelector(suite.Selector.AlertDanger);
+    const promptFailLayout = bodyPromptFail.querySelector(suite.Selector.AvatarLayout);
+    assert.notEqual(promptFailAlert, null);
+    assert.equal(promptFailAlert.classList.contains(suite.Attr.InlineAlertClass), true);
+    assert.ok(
+      bodyPromptFail.children.indexOf(promptFailAlert) < bodyPromptFail.children.indexOf(promptFailLayout),
+    );
+    const livePromptInput = modalRoot.querySelector(suite.Selector.PromptInput);
+    assert.equal(livePromptInput.getAttribute(suite.Attr.AriaInvalid), suite.Attr.TrueText);
+    assert.equal(livePromptInput.classList.contains(suite.Attr.InvalidClass), true);
+    assert.equal(env.documentRef.activeElement, livePromptInput);
+
+    await modalRoot.querySelector(suite.Selector.ResetPromptBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(livePromptInput.getAttribute(suite.Attr.AriaInvalid), null);
+    assert.equal(livePromptInput.classList.contains(suite.Attr.InvalidClass), false);
+
+    livePromptInput.value = suite.Sample.Empty;
+    await livePromptInput.dispatchEvent(suite.Event.Input);
+    await modalRoot.querySelector(suite.Selector.GenerateBtn).dispatchEvent(suite.Event.Click);
+    const promptInvalidAgain = modalRoot.querySelector(suite.Selector.PromptInput);
+    assert.equal(promptInvalidAgain.getAttribute(suite.Attr.AriaInvalid), suite.Attr.TrueText);
+
+    await modalRoot.querySelector(suite.Selector.TabUpload).dispatchEvent(suite.Event.Click);
+    await modalRoot.querySelector(suite.Selector.TabGenerate).dispatchEvent(suite.Event.Click);
+    assert.equal(modalRoot.querySelector(suite.Selector.AlertDanger), null);
+    assert.equal(modalRoot.querySelector(suite.Selector.PromptInput).getAttribute(suite.Attr.AriaInvalid), null);
+
+    const promptForGenerate = modalRoot.querySelector(suite.Selector.PromptInput);
+    promptForGenerate.value = suite.Sample.PromptBody;
+    await promptForGenerate.dispatchEvent(suite.Event.Input);
+    await modalRoot.querySelector(suite.Selector.GenerateBtn).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => modalRoot.querySelector(suite.Selector.AlertSuccess) !== null);
+
+    const bodyOnSuccess = modalRoot.querySelector(suite.Selector.ModalBody);
+    const successAlert = bodyOnSuccess.querySelector(suite.Selector.AlertSuccess);
+    const successLayout = bodyOnSuccess.querySelector(suite.Selector.AvatarLayout);
+    assert.equal(successAlert.classList.contains(suite.Attr.InlineAlertClass), true);
+    assert.ok(bodyOnSuccess.children.indexOf(successAlert) < bodyOnSuccess.children.indexOf(successLayout));
+
+    modal.close({ restoreFocus: false, runAfterClose: false });
+  });
+
+  it('applies widescreen classes on CampaignModal and compact width class on ConfirmModal', () => {
+    const suite = TaskOneWidescreenLayoutSuite;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
+
+    const campaignModal = new CampaignModal({
+      modalRoot,
+      documentRef,
+      onSave: async () => {},
+      onRequestDelete: () => {},
+    });
+    campaignModal.open({
+      campaign: null,
+      characters: [],
+      defaultScribeInterval: suite.Number.Zero,
+      loadProtocol: loadFixtureProtocol,
+    });
+    const campaignCard = modalRoot.querySelector(suite.Selector.CampaignCard);
+    assert.notEqual(campaignCard, null);
+    assert.equal(campaignCard.classList.contains(suite.Attr.ModalCardClass), true);
+    assert.equal(modalRoot.querySelectorAll(suite.Selector.CampaignFieldPair).length, suite.Number.Two);
+    assert.equal(modalRoot.querySelectorAll(suite.Selector.LegacyGridTwo).length, suite.Number.Zero);
+    campaignModal.close();
+
+    const confirmModal = new ConfirmModal({ modalRoot, documentRef });
+    confirmModal.open({
+      title: suite.Label.ConfirmTitle,
+      message: suite.Label.ConfirmMessage,
+      onConfirm: async () => {},
+    });
+    const confirmCard = modalRoot.querySelector(suite.Selector.ConfirmCard);
+    assert.notEqual(confirmCard, null);
+    assert.equal(confirmCard.classList.contains(suite.Attr.ModalCardClass), true);
+    confirmModal.close();
   });
 });

@@ -1,4 +1,5 @@
 import { WorldsApi } from './api.mjs';
+import { AppearancePrefs } from './components/AppearancePrefs.mjs';
 import { AvatarEditorModal } from './components/AvatarEditorModal.mjs';
 import { CampaignBuilderModal } from './components/CampaignBuilderModal.mjs';
 import { CampaignModal } from './components/CampaignModal.mjs';
@@ -232,6 +233,17 @@ export class WorldsApp {
     Remote: 'remote',
     Absent: 'absent',
   });
+  static #Appearance = Object.freeze({
+    ToggleSelector: '#theme-toggle-btn',
+    ClickEvent: 'click',
+    AriaPressedAttr: 'aria-pressed',
+    TrueValue: 'true',
+    FalseValue: 'false',
+    LightLabel: 'Light',
+    DarkLabel: 'Dark',
+    SwitchToLightTitle: 'Switch to Warm Paper light theme',
+    SwitchToDarkTitle: 'Switch to Warm Ink dark theme',
+  });
   static #CardEntriesLimit = 50;
   static #CurrentEntryState = 'current';
 
@@ -239,12 +251,15 @@ export class WorldsApp {
   #rootElement;
   #documentRef;
   #windowRef;
+  #storage = null;
+  #appearancePrefs;
 
   #campaignSelect;
   #loadMoreCampaignsBtn;
   #newCampaignBtn;
   #campaignBuilderBtn;
   #editCampaignBtn;
+  #themeToggleBtn;
   #spendBadge;
   #syncBadge;
   #syncSaveBtn;
@@ -352,11 +367,20 @@ export class WorldsApp {
     this.#documentRef = documentRef ?? (typeof document !== 'undefined' ? document : null);
     this.#windowRef = windowRef ?? (typeof window !== 'undefined' ? window : null);
 
+    try {
+      this.#storage = this.#windowRef?.localStorage ?? null;
+    } catch {
+      this.#storage = null;
+    }
+    this.#appearancePrefs = AppearancePrefs.load(this.#storage);
+    AppearancePrefs.applyToDocument(this.#documentRef, this.#appearancePrefs);
+
     this.#campaignSelect = this.#rootElement.querySelector('#campaign-select');
     this.#loadMoreCampaignsBtn = this.#rootElement.querySelector('#load-more-campaigns-btn');
     this.#newCampaignBtn = this.#rootElement.querySelector('#new-campaign-btn');
     this.#campaignBuilderBtn = this.#rootElement.querySelector('#campaign-builder-btn');
     this.#editCampaignBtn = this.#rootElement.querySelector('#edit-campaign-btn');
+    this.#themeToggleBtn = this.#rootElement.querySelector(WorldsApp.#Appearance.ToggleSelector);
     this.#spendBadge = this.#rootElement.querySelector('#spend-badge');
     this.#syncBadge = this.#rootElement.querySelector('#sync-badge');
     this.#syncSaveBtn = this.#rootElement.querySelector('#sync-save-btn');
@@ -799,10 +823,18 @@ export class WorldsApp {
       },
     });
 
+    this.#syncThemeToggleButton();
+
     this.#inspectorDrawer = new InspectorDrawer({
       drawerElement,
       backdropElement,
       documentRef: this.#documentRef,
+      appearancePrefs: this.#appearancePrefs,
+      onChangeAppearance: (nextPrefs) => {
+        this.#appearancePrefs = AppearancePrefs.save(this.#storage, nextPrefs);
+        AppearancePrefs.applyToDocument(this.#documentRef, this.#appearancePrefs);
+        this.#syncThemeToggleButton();
+      },
       callbacks: {
         avatarUrlBuilder,
         onOpenCharacterSheet: (characterId, triggerElement = null) => {
@@ -1724,6 +1756,19 @@ export class WorldsApp {
       this.#rootElement.querySelector(WorldsApp.#ApprovalNotice.BrainTabSelector)?.focus();
     });
 
+    this.#themeToggleBtn?.addEventListener(WorldsApp.#Appearance.ClickEvent, () => {
+      const nextTheme = this.#appearancePrefs.theme === AppearancePrefs.Theme.Dark
+        ? AppearancePrefs.Theme.Light
+        : AppearancePrefs.Theme.Dark;
+      this.#appearancePrefs = AppearancePrefs.save(this.#storage, {
+        ...this.#appearancePrefs,
+        theme: nextTheme,
+      });
+      AppearancePrefs.applyToDocument(this.#documentRef, this.#appearancePrefs);
+      this.#syncThemeToggleButton();
+      this.#inspectorDrawer.setAppearancePrefs(this.#appearancePrefs);
+    });
+
     this.#inspectorToggleBtn.addEventListener('click', () => {
       if (this.#isDesktopViewport()) {
         this.#sidebarCollapsed = !this.#sidebarCollapsed;
@@ -2232,6 +2277,26 @@ export class WorldsApp {
       this.#inspectorDrawer.setCampaign(updatedCampaign, { resetDraft });
     }
     this.#renderTopBar();
+  }
+
+  /**
+   * @returns {void}
+   */
+  #syncThemeToggleButton() {
+    if (this.#themeToggleBtn === null) {
+      return;
+    }
+    const isLight = this.#appearancePrefs.theme === AppearancePrefs.Theme.Light;
+    this.#themeToggleBtn.textContent = isLight
+      ? WorldsApp.#Appearance.DarkLabel
+      : WorldsApp.#Appearance.LightLabel;
+    this.#themeToggleBtn.setAttribute(
+      WorldsApp.#Appearance.AriaPressedAttr,
+      isLight ? WorldsApp.#Appearance.TrueValue : WorldsApp.#Appearance.FalseValue,
+    );
+    this.#themeToggleBtn.title = isLight
+      ? WorldsApp.#Appearance.SwitchToDarkTitle
+      : WorldsApp.#Appearance.SwitchToLightTitle;
   }
 
   /**

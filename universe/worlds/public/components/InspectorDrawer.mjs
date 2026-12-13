@@ -1,3 +1,4 @@
+import { AppearancePrefs } from './AppearancePrefs.mjs';
 import { BrainTab } from './BrainTab.mjs';
 import { CollapsibleSection } from './CollapsibleSection.mjs';
 import { EncountersTab } from './EncountersTab.mjs';
@@ -57,7 +58,7 @@ export class InspectorDrawer {
   static #SubTabCopy = Object.freeze({
     MainAndRecurring: 'Main & Recurring',
     PlayerAndCast: 'Player & Cast',
-    WalkOns: 'Walk-ons',
+    WalkOns: 'Encounters & Walk-ons',
     Encounters: 'Encounters',
     Lore: 'Lore',
     Hooks: 'Hooks',
@@ -656,10 +657,54 @@ export class InspectorDrawer {
     FunctionType: 'function',
   });
 
+  static #AppearanceUi = Object.freeze({
+    SectionTag: 'section',
+    CardClass: 'inspector-section appearance-card',
+    HeaderClass: 'section-header',
+    SpanTag: 'span',
+    LabelTag: 'label',
+    ButtonTag: 'button',
+    FieldGroupClass: 'field-group',
+    FieldLabelClass: 'field-label',
+    PillGroupClass: 'pill-group',
+    PillBtnClass: 'pill-btn',
+    PillBtnActiveClass: 'pill-btn is-active',
+    ButtonType: 'button',
+    ClickEvent: 'click',
+    RoleGroup: 'group',
+    RoleAttr: 'role',
+    AriaPressedAttr: 'aria-pressed',
+    ForAttr: 'for',
+    Title: 'Appearance',
+    LocalBadge: 'Saved in this browser',
+    ThemeLabel: 'Theme',
+    ThemeDarkId: 'appearance-theme-dark',
+    ThemeDarkLabel: 'Warm Ink (Dark)',
+    ThemeLightId: 'appearance-theme-light',
+    ThemeLightLabel: 'Warm Paper (Light)',
+    ProseFontLabel: 'Prose font',
+    FontSansId: 'appearance-font-sans',
+    FontSansLabel: 'Clean Sans',
+    FontSerifId: 'appearance-font-serif',
+    FontSerifLabel: 'Editorial Serif',
+    ProseSizeLabel: 'Prose font size',
+    SizeRowClass: 'appearance-size-row',
+    SizeValueId: 'appearance-font-size-value',
+    SizeValueClass: 'appearance-size-value',
+    SliderId: 'appearance-font-size',
+    SliderType: 'range',
+    SliderClass: 'appearance-slider',
+    PixelSuffix: 'px',
+    ResetBtnId: 'appearance-reset-btn',
+    ResetLabel: 'Reset',
+  });
+
   #drawerElement;
   #backdropElement;
   #documentRef;
   #callbacks;
+  #appearancePrefs;
+  #onChangeAppearance;
   #firstWarningElement = null;
   #brainTab;
   #glossaryTab;
@@ -801,14 +846,21 @@ export class InspectorDrawer {
   };
 
   /**
-   * @param {{drawerElement: HTMLElement, backdropElement: HTMLElement, documentRef?: Document | null, callbacks: Record<string, Function>}} options
+   * @param {{drawerElement: HTMLElement, backdropElement: HTMLElement, documentRef?: Document | null, callbacks: Record<string, Function>, appearancePrefs?: unknown, onChangeAppearance?: ((prefs: Readonly<{theme: string, proseFont: string, proseSize: number}>) => void) | null}} [options]
    * @throws {TypeError}
    */
   constructor(options = {}) {
     if (options === null || typeof options !== 'object' || Array.isArray(options)) {
       throw new TypeError('InspectorDrawer options must be a plain object.');
     }
-    const { drawerElement, backdropElement, documentRef = null, callbacks } = options;
+    const {
+      drawerElement,
+      backdropElement,
+      documentRef = null,
+      callbacks,
+      appearancePrefs = null,
+      onChangeAppearance = null,
+    } = options;
     if (drawerElement === null || typeof drawerElement !== 'object' || backdropElement === null || typeof backdropElement !== 'object') {
       throw new TypeError('drawerElement and backdropElement are required.');
     }
@@ -819,6 +871,12 @@ export class InspectorDrawer {
     this.#backdropElement = backdropElement;
     this.#documentRef = documentRef ?? (typeof document !== 'undefined' ? document : null);
     this.#callbacks = callbacks;
+    this.#appearancePrefs = AppearancePrefs.normalize(appearancePrefs);
+    this.#onChangeAppearance = typeof onChangeAppearance === 'function'
+      ? onChangeAppearance
+      : typeof callbacks.onChangeAppearance === 'function'
+        ? callbacks.onChangeAppearance
+        : null;
     this.#brainTab = new BrainTab({
       documentRef: this.#documentRef,
       callbacks: this.#callbacks,
@@ -1533,6 +1591,17 @@ export class InspectorDrawer {
   applyLiveEncounterNpcs(npcs) {
     this.#encountersTab.applyLiveNpcs(npcs);
     this.setLiveActiveEncounterNpcs(npcs);
+  }
+
+  /**
+   * @param {unknown} [prefs]
+   * @returns {void}
+   */
+  setAppearancePrefs(prefs = null) {
+    this.#appearancePrefs = AppearancePrefs.normalize(prefs);
+    if (this.getActiveTab() === InspectorDrawer.#SettingsTabId) {
+      this.#renderKeepingFocus();
+    }
   }
 
   /**
@@ -3922,6 +3991,130 @@ export class InspectorDrawer {
       }
 
       case InspectorDrawer.#SettingsTabId: {
+        const appearanceCard = this.#documentRef.createElement(InspectorDrawer.#AppearanceUi.SectionTag);
+        appearanceCard.className = InspectorDrawer.#AppearanceUi.CardClass;
+
+        const appearanceHeader = this.#documentRef.createElement(InspectorDrawer.#SettingsText.DivTag);
+        appearanceHeader.className = InspectorDrawer.#AppearanceUi.HeaderClass;
+
+        const appearanceTitle = this.#documentRef.createElement(InspectorDrawer.#SettingsText.HeadingTag);
+        appearanceTitle.className = InspectorDrawer.#SettingsText.TitleClass;
+        appearanceTitle.textContent = InspectorDrawer.#AppearanceUi.Title;
+
+        const appearanceScope = this.#documentRef.createElement(InspectorDrawer.#AppearanceUi.SpanTag);
+        appearanceScope.className = InspectorDrawer.#SettingsText.CatalogStatusClass;
+        appearanceScope.textContent = InspectorDrawer.#AppearanceUi.LocalBadge;
+
+        appearanceHeader.append(appearanceTitle, appearanceScope);
+        appearanceCard.append(appearanceHeader);
+
+        appearanceCard.append(
+          this.#buildAppearanceChoiceGroup({
+            groupLabel: InspectorDrawer.#AppearanceUi.ThemeLabel,
+            options: [
+              {
+                id: InspectorDrawer.#AppearanceUi.ThemeDarkId,
+                value: AppearancePrefs.Theme.Dark,
+                label: InspectorDrawer.#AppearanceUi.ThemeDarkLabel,
+              },
+              {
+                id: InspectorDrawer.#AppearanceUi.ThemeLightId,
+                value: AppearancePrefs.Theme.Light,
+                label: InspectorDrawer.#AppearanceUi.ThemeLightLabel,
+              },
+            ],
+            activeValue: this.#appearancePrefs.theme,
+            onSelect: (nextTheme, buttonId) => {
+              this.#appearancePrefs = AppearancePrefs.normalize({
+                ...this.#appearancePrefs,
+                theme: nextTheme,
+              });
+              this.#renderKeepingFocus(buttonId);
+              this.#onChangeAppearance?.(this.#appearancePrefs);
+            },
+          }),
+          this.#buildAppearanceChoiceGroup({
+            groupLabel: InspectorDrawer.#AppearanceUi.ProseFontLabel,
+            options: [
+              {
+                id: InspectorDrawer.#AppearanceUi.FontSansId,
+                value: AppearancePrefs.ProseFont.Sans,
+                label: InspectorDrawer.#AppearanceUi.FontSansLabel,
+              },
+              {
+                id: InspectorDrawer.#AppearanceUi.FontSerifId,
+                value: AppearancePrefs.ProseFont.Serif,
+                label: InspectorDrawer.#AppearanceUi.FontSerifLabel,
+              },
+            ],
+            activeValue: this.#appearancePrefs.proseFont,
+            onSelect: (nextFont, buttonId) => {
+              this.#appearancePrefs = AppearancePrefs.normalize({
+                ...this.#appearancePrefs,
+                proseFont: nextFont,
+              });
+              this.#renderKeepingFocus(buttonId);
+              this.#onChangeAppearance?.(this.#appearancePrefs);
+            },
+          }),
+        );
+
+        const sizeGroup = this.#documentRef.createElement(InspectorDrawer.#SettingsText.DivTag);
+        sizeGroup.className = InspectorDrawer.#AppearanceUi.FieldGroupClass;
+
+        const sizeRow = this.#documentRef.createElement(InspectorDrawer.#SettingsText.DivTag);
+        sizeRow.className = InspectorDrawer.#AppearanceUi.SizeRowClass;
+
+        const sizeLabel = this.#documentRef.createElement(InspectorDrawer.#AppearanceUi.LabelTag);
+        sizeLabel.className = InspectorDrawer.#AppearanceUi.FieldLabelClass;
+        sizeLabel.setAttribute(InspectorDrawer.#AppearanceUi.ForAttr, InspectorDrawer.#AppearanceUi.SliderId);
+        sizeLabel.textContent = InspectorDrawer.#AppearanceUi.ProseSizeLabel;
+
+        const sizeValue = this.#documentRef.createElement(InspectorDrawer.#AppearanceUi.SpanTag);
+        sizeValue.id = InspectorDrawer.#AppearanceUi.SizeValueId;
+        sizeValue.className = InspectorDrawer.#AppearanceUi.SizeValueClass;
+        sizeValue.textContent = `${this.#appearancePrefs.proseSize}${InspectorDrawer.#AppearanceUi.PixelSuffix}`;
+
+        sizeRow.append(sizeLabel, sizeValue);
+
+        const sizeSlider = this.#documentRef.createElement(InspectorDrawer.#SettingsText.InputTag);
+        sizeSlider.id = InspectorDrawer.#AppearanceUi.SliderId;
+        sizeSlider.type = InspectorDrawer.#AppearanceUi.SliderType;
+        sizeSlider.className = InspectorDrawer.#AppearanceUi.SliderClass;
+        sizeSlider.min = String(AppearancePrefs.ProseSize.Min);
+        sizeSlider.max = String(AppearancePrefs.ProseSize.Max);
+        sizeSlider.step = String(AppearancePrefs.ProseSize.Step);
+        sizeSlider.value = String(this.#appearancePrefs.proseSize);
+        sizeSlider.addEventListener(InspectorDrawer.#SettingsText.InputEvent, () => {
+          const nextPrefs = AppearancePrefs.normalize({
+            ...this.#appearancePrefs,
+            proseSize: sizeSlider.value,
+          });
+          this.#appearancePrefs = nextPrefs;
+          sizeValue.textContent = `${nextPrefs.proseSize}${InspectorDrawer.#AppearanceUi.PixelSuffix}`;
+          this.#onChangeAppearance?.(nextPrefs);
+        });
+
+        sizeGroup.append(sizeRow, sizeSlider);
+        appearanceCard.append(sizeGroup);
+
+        const appearanceFooter = this.#documentRef.createElement(InspectorDrawer.#SettingsText.DivTag);
+        appearanceFooter.className = InspectorDrawer.#SettingsText.FooterClass;
+        appearanceFooter.append(
+          this.#buildButton(InspectorDrawer.#AppearanceUi.ResetLabel, {
+            id: InspectorDrawer.#AppearanceUi.ResetBtnId,
+            variant: InspectorDrawer.#SettingsText.SecondaryVariant,
+            compact: true,
+            onClick: () => {
+              this.#appearancePrefs = AppearancePrefs.defaults();
+              this.#renderKeepingFocus(InspectorDrawer.#AppearanceUi.ResetBtnId);
+              this.#onChangeAppearance?.(this.#appearancePrefs);
+            },
+          }),
+        );
+        appearanceCard.append(appearanceFooter);
+        body.append(appearanceCard);
+
         const settingsForm = this.#documentRef.createElement(InspectorDrawer.#SettingsText.FormTag);
         settingsForm.className = InspectorDrawer.#SettingsText.FormClass;
         settingsForm.noValidate = true;
@@ -4805,6 +4998,47 @@ export class InspectorDrawer {
     }
     label.textContent = labelText;
     group.append(label, controlElement);
+    return group;
+  }
+
+  /**
+   * @param {{groupLabel: string, options: ReadonlyArray<{id: string, value: string, label: string}>, activeValue: string, onSelect: (value: string, buttonId: string) => void}} config
+   * @returns {HTMLElement}
+   */
+  #buildAppearanceChoiceGroup({ groupLabel, options, activeValue, onSelect }) {
+    const group = this.#documentRef.createElement(InspectorDrawer.#SettingsText.DivTag);
+    group.className = InspectorDrawer.#AppearanceUi.FieldGroupClass;
+
+    const label = this.#documentRef.createElement(InspectorDrawer.#AppearanceUi.SpanTag);
+    label.className = InspectorDrawer.#AppearanceUi.FieldLabelClass;
+    label.textContent = groupLabel;
+    group.append(label);
+
+    const row = this.#documentRef.createElement(InspectorDrawer.#SettingsText.DivTag);
+    row.className = InspectorDrawer.#AppearanceUi.PillGroupClass;
+    row.setAttribute(InspectorDrawer.#AppearanceUi.RoleAttr, InspectorDrawer.#AppearanceUi.RoleGroup);
+    row.setAttribute(InspectorDrawer.#SettingsText.AriaLabelAttr, groupLabel);
+
+    for (const option of options) {
+      const isSelected = activeValue === option.value;
+      const button = this.#documentRef.createElement(InspectorDrawer.#AppearanceUi.ButtonTag);
+      button.id = option.id;
+      button.type = InspectorDrawer.#AppearanceUi.ButtonType;
+      button.className = isSelected
+        ? InspectorDrawer.#AppearanceUi.PillBtnActiveClass
+        : InspectorDrawer.#AppearanceUi.PillBtnClass;
+      button.setAttribute(
+        InspectorDrawer.#AppearanceUi.AriaPressedAttr,
+        isSelected ? InspectorDrawer.#SubTabCopy.TrueValue : InspectorDrawer.#SubTabCopy.FalseValue,
+      );
+      button.textContent = option.label;
+      button.addEventListener(InspectorDrawer.#AppearanceUi.ClickEvent, () => {
+        onSelect(option.value, button.id);
+      });
+      row.append(button);
+    }
+
+    group.append(row);
     return group;
   }
 

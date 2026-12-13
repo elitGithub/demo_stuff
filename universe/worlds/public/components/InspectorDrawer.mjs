@@ -1256,6 +1256,39 @@ export class InspectorDrawer {
   }
 
   /**
+   * @param {object | null} character
+   * @returns {void}
+   */
+  updateCharacter(character) {
+    if (character === null || typeof character !== 'object' || typeof character.id !== 'string') {
+      return;
+    }
+    let changed = false;
+    if (character.archived) {
+      const nextSceneCast = this.#sceneCast.filter((entry) => entry.id !== character.id);
+      if (nextSceneCast.length !== this.#sceneCast.length) {
+        this.#sceneCast = nextSceneCast;
+        this.#resortSceneCast();
+        changed = true;
+      }
+    } else if (this.#sceneCast.some((entry) => entry.id === character.id)) {
+      this.#sceneCast = this.#sceneCast.map((entry) => {
+        return entry.id === character.id ? character : entry;
+      });
+      changed = true;
+    }
+    if (this.#castData.items.some((entry) => entry.id === character.id)) {
+      this.#castData.items = this.#castData.items.map((entry) => {
+        return entry.id === character.id ? character : entry;
+      });
+      changed = true;
+    }
+    if (changed) {
+      this.#renderKeepingFocus();
+    }
+  }
+
+  /**
    * @param {object} memoryPage
    * @param {{append?: boolean}} [options]
    * @returns {void}

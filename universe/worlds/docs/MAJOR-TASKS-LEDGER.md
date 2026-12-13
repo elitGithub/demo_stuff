@@ -1,6 +1,6 @@
 # Worlds Major Tasks Ledger
 
-Last updated: 2026-12-13 (Playtest Reading UI, Image Avatars & Live HUD [Phase 1 of UI Overhaul] moved up, design approved & plan drafted; OpenRouter Reasoning-Exhaustion 1-Shot Retry & Pedant Default `none` complete [`ee693a1`]; Multi-Model Refusal & Explicit-Content Routing complete [`440b279`])
+Last updated: 2026-12-13 (UI & Workspace Overhaul Phase 1: Playtest Reading UI, Image Avatars & Live HUD complete [Tasks 1–4]; Pedant Scoping, Output Cap & Non-Reasoning Scratchpad brainstormed, builder-reviewed spec & plan drafted; OpenRouter Reasoning-Exhaustion 1-Shot Retry & Pedant Default `none` complete [`ee693a1`]; Multi-Model Refusal & Explicit-Content Routing complete [`440b279`])
 
 Living index of completed foundations and upcoming major initiatives discussed for `universe/worlds`. Nothing in the upcoming sections is approved for implementation until brainstormed, specified under `docs/superpowers/specs/`, planned under `docs/superpowers/plans/`, and ruled on by the operator.
 
@@ -40,24 +40,22 @@ Living index of completed foundations and upcoming major initiatives discussed f
 | Regenerate Scene & Witness Retention, Unified `encounter_npcs` `remote` Presence Tier & Zeta Seeder Guard (`SqliteStore.commitAssistantTurn` atomic `userTurnUpdate` + `scene_state_after_json` + selective `brain_reads` rewind, `TurnEngine` regenerate diff & conditional Scribe withdrawal, `ZetaSeeder.isMalformedFactIdSubject` `stderr` warning; `EncounterNpcPresence` enum + schema v12 `presence` column, `<npc_remote>` / `<remote_encounters>`, scene-change drop unless `<npc_stay>`, API `?presence=` pagination, Encounters/Scene UI & `@` autocomplete for remote NPCs) | `docs/superpowers/specs/2026-12-12-regenerate-witnesses-remote-npcs-seeder-guard-design.md`, `docs/superpowers/plans/2026-12-12-regenerate-witnesses-remote-npcs-seeder-guard.md` | Done (Tasks 1–3) | `8ebb673` |
 | Multi-Model Refusal & Explicit-Content Routing (`ContentCeiling` & `RefusalPolicy` enums, optional `proseFallback` / `logicFallback` slots with blank-inherit semantics, schema v13, `RefusalDetector` across all 4 signals, `ContentRefusalError`, `RefusalStreamBuffer`, `RefusalRouter`, `ContentGuidance` calm fictional/editorial framing + `SceneStyle.Explicit` clamp, all prose & logic stage wiring with `FormatRepair` fallback re-budgeting, `beat_reset` SSE & UI controls) | `docs/superpowers/specs/2026-12-12-refusal-explicit-routing-design.md`, `docs/superpowers/plans/2026-12-12-refusal-explicit-routing.md` | Done (Tasks 1–4) | `440b279` |
 | OpenRouter Reasoning-Exhaustion 1-Shot Retry & Pedant Default (`OpenRouterClient.#completeInternal` loop-guarded 1-shot `reasoning: none` retry on `finish_reason: length` + missing/blank visible content, exhausted-attempt `spend_log` & `ReplyLog` usage recording, `#isMandatoryReasoningError`, `pedant` default `reasoning: none` in `CampaignModelSettings` & `InspectorDrawer`) | `docs/superpowers/specs/2026-12-13-reasoning-exhaustion-retry-design.md`, `docs/superpowers/plans/2026-12-13-reasoning-exhaustion-retry.md` | Done (Task 1) | `ee693a1` |
-
----
-
-## Active / Approved Next Initiative
-
-### UI & Workspace Overhaul — Phase 1: Playtest Reading UI, Image Avatars & Live HUD
-
-- **Spec / Plan:** `docs/superpowers/specs/2026-12-13-playtest-reading-ui-avatars-hud-design.md` (Approved 2026-12-13), `docs/superpowers/plans/2026-12-13-playtest-reading-ui-avatars-hud.md` (Tasks 1–4, pending plan approval)
-- **Status:** Moved ahead of Walk-On Promotion Wizard and split into Phase 1 / Phase 2 by operator ruling on 2026-12-13.
-- **Scope (Phase 1):**
-  - Messaging-app chat layout: right-aligned Zeta-purple Player bubbles, left-aligned Cast NPC cards with `avatarToken` accent bar & portraits, left-aligned muted Walk-on cards (`Walk-on` pill), borderless/boxless editorial Narrator prose, and demoted subtle turn actions. (Solo engine/prompts left untouched; Solo renders borderless Narrator prose + purple Player bubbles.)
-  - Situational awareness: Sticky Scene Ribbon above chat, inline Scene Dividers, and single-line mid-scene change pills (clock, location, conditions, cast & walk-on arrivals/departures).
-  - Image Avatars & AI Portrait Generation: SQLite `character_avatars` table (schema v14, R2-synced automatically), upload/drag-drop/clipboard paste + Canvas 2D interactive Zoom & Crop modal, and OpenRouter image-capable model generation (`output_modalities` filter, editable per-character prompt + art style presets, optional default `avatarImageModel`).
-  - Collapsible read-first **`Now` Live HUD**, grouped 5-tab Ensemble / 4-tab Solo navigation (`Now`, `Cast`, `World`, `Book`, `Settings`), full read-only **Character Sheet modal**, clarified Pedant `Override book` copy, and Stage 3 Scene Fact focus fixes.
+| UI & Workspace Overhaul — Phase 1: Playtest Reading UI, Image Avatars & Live HUD (SQLite `character_avatars` schema v14 + `AvatarImage` magic-byte/SSRF validator + `ModelCatalog` v3 `output_modalities` + `OpenRouterClient.generateImage` + avatar HTTP API; messaging-app `ChatView` with Zeta-purple Player bubbles, left-aligned Cast NPC `avatarToken` cards, Walk-on pills, borderless Narrator prose, `SceneChangeSummary` inline scene dividers & mid-scene change pills, sticky `SceneRibbon`; collapsible desktop `Now` Live HUD, grouped 5-tab Ensemble / 4-tab Solo navigation, read-only `CharacterSheetModal`, Pedant `Override book` copy, Stage 3 fact focus; `AvatarPromptBuilder` + `AvatarEditorModal` Canvas 2D interactive Zoom & Crop, Upload/Paste & OpenRouter AI Portrait Generation) | `docs/superpowers/specs/2026-12-13-playtest-reading-ui-avatars-hud-design.md`, `docs/superpowers/plans/2026-12-13-playtest-reading-ui-avatars-hud.md` | Done (Tasks 1–4) | `a08a08a`, `5eec6d4`, `a4c5dee` + Task 4 |
 
 ---
 
 ## Upcoming Major Tasks
+
+### Pedant Scoping, Output Cap & Non-Reasoning Scratchpad
+
+- **Spec / Plan:** `docs/superpowers/specs/2026-12-13-pedant-scoping-cap-scratchpad-design.md` (builder-reviewed draft, pending approval), `docs/superpowers/plans/2026-12-13-pedant-scoping-cap-scratchpad.md` (Tasks 1–2, deferred by operator while UI Overhaul Phase 1 runs)
+- **Status:** Brainstormed and planned on 2026-12-13 (all 4 forks locked by operator; held until after UI Overhaul / explicit-scene need).
+- **Scope:**
+  - Keep `SUBJECT ROSTER` full for `MISSPELLINGS`; filter public `LEDGER` facts to present/remote cast (`presentIds`/`remoteIds`), active/remote walk-ons, current location, player, speakers, and subjects matched by exact/token/1-edit fuzzy mention across the current + previous turn; always keep `(hidden)` facts appearing in `DOES NOT KNOW`.
+  - Replace fixed 10-turn `RECENT MESSAGES` with an `8,000`-char / max-`20`-turn budget, `MinRecentMessages: 2` floor, and `sceneNumber` boundary stop (`SINCE THE BOOK WAS LAST READ` unchanged).
+  - Cap Pedant output at `Math.min(replyReserve, 1500)` + optional `maxReasoningHeadroom: 1500` (`3,000` hard ceiling) in `OpenRouterClient` and `FormatRepair`; add a brief `<check>...</check>` scratchpad only on `reasoning: none` attempts, stripped safely in `PedantService.parseReply` (default `pedant.reasoning` stays `none`).
+
+---
 
 ### Walk-On Promotion Wizard
 

@@ -5,6 +5,8 @@ import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { WorldsApi } from '../public/api.mjs';
 import { WorldsApp } from '../public/app.mjs';
+import { AvatarEditorModal } from '../public/components/AvatarEditorModal.mjs';
+import { AvatarPromptBuilder } from '../public/components/AvatarPromptBuilder.mjs';
 import { BeatTextFormatter } from '../public/components/BeatTextFormatter.mjs';
 import { CampaignBuilderModal } from '../public/components/CampaignBuilderModal.mjs';
 import { CampaignModal } from '../public/components/CampaignModal.mjs';
@@ -1530,6 +1532,8 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
     assert.deepEqual(relativePaths, [
       'api.mjs',
       'app.mjs',
+      'components/AvatarEditorModal.mjs',
+      'components/AvatarPromptBuilder.mjs',
       'components/BeatTextFormatter.mjs',
       'components/BrainTab.mjs',
       'components/CampaignBuilderModal.mjs',
@@ -1658,6 +1662,13 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
       '.builder-cast-card',
       '.builder-field-row',
       '.builder-confirm-host',
+      '.avatar-editor-card',
+      '.avatar-source-tabs',
+      '.avatar-dropzone',
+      '.avatar-crop-stage',
+      '.avatar-crop-frame',
+      '.avatar-crop-canvas',
+      '.avatar-zoom-row',
       ':focus-visible',
       '@media (prefers-reduced-motion: reduce)',
       '@media (min-width: 960px)',
@@ -34501,5 +34512,902 @@ describe(TaskThreeHudAndSheetSuite.SuiteName, () => {
     assert.deepEqual(resolvedFindings, [
       [suite.Sample.FindingIdOne, { action: suite.Sample.RuledAction, replacementText: suite.Sample.FindingReplacement }],
     ]);
+  });
+});
+
+const TaskFourAvatarSuite = Object.freeze({
+  SuiteName: 'Task 4 UI: AvatarEditorModal (Upload/Paste, Zoom & Crop, AI Generation) & WorldsApp Live Wiring',
+  Number: Object.freeze({
+    Zero: 0,
+    One: 1,
+    Two: 2,
+    Three: 3,
+    Viewport: 256,
+    LandscapeWidth: 800,
+    LandscapeHeight: 400,
+    PortraitWidth: 400,
+    PortraitHeight: 800,
+    SquareSize: 512,
+    HugePan: 9999,
+    WheelDeltaUp: -120,
+    ZoomOne: 1,
+    ZoomThree: 3,
+    MidZoom: 1.5,
+    DragStartX: 100,
+    DragStartY: 100,
+    DragEndX: 140,
+    DragEndY: 120,
+    SmallBase64Repeat: 128,
+    OversizedBase64Repeat: 400_000,
+    QualityFloor: 0.5,
+    PointerId: 7,
+    DesktopWidth: 1280,
+  }),
+  Mime: Object.freeze({
+    Png: 'image/png',
+    Jpeg: 'image/jpeg',
+    Webp: 'image/webp',
+    Svg: 'image/svg+xml',
+    PlainText: 'text/plain',
+  }),
+  Key: Object.freeze({
+    Escape: 'Escape',
+    ArrowRight: 'ArrowRight',
+    ArrowDown: 'ArrowDown',
+  }),
+  Event: Object.freeze({
+    Click: 'click',
+    Change: 'change',
+    Input: 'input',
+    Paste: 'paste',
+    DragOver: 'dragover',
+    Drop: 'drop',
+    Keydown: 'keydown',
+    PointerDown: 'pointerdown',
+    PointerMove: 'pointermove',
+    PointerUp: 'pointerup',
+    Wheel: 'wheel',
+  }),
+  Tag: Object.freeze({
+    Canvas: 'canvas',
+    Button: 'button',
+  }),
+  Attr: Object.freeze({
+    Role: 'role',
+    Alert: 'alert',
+    AriaSelected: 'aria-selected',
+  }),
+  Flag: Object.freeze({
+    TrueText: 'true',
+    FileKind: 'file',
+    OkMethodGet: 'GET',
+    OkMethodPut: 'PUT',
+    OkMethodPost: 'POST',
+    OkMethodDelete: 'DELETE',
+  }),
+  Selector: Object.freeze({
+    ModalRoot: '#modal-root',
+    TabUpload: '#avatar-tab-upload',
+    TabGenerate: '#avatar-tab-generate',
+    Dropzone: '#avatar-dropzone',
+    FileInput: '#avatar-file-input',
+    ModelFilter: '#avatar-model-filter',
+    ModelSelect: '#avatar-model-select',
+    ModelInput: '#avatar-model-input',
+    SetDefaultBtn: '#avatar-set-default-model-btn',
+    StyleSelect: '#avatar-style-select',
+    PromptInput: '#avatar-prompt-input',
+    ResetPromptBtn: '#avatar-reset-prompt-btn',
+    GenerateBtn: '#avatar-generate-btn',
+    CropCanvas: '#avatar-crop-canvas',
+    ZoomSlider: '#avatar-zoom-slider',
+    ResetCropBtn: '#avatar-reset-crop-btn',
+    RemoveBtn: '#avatar-remove-btn',
+    CancelBtn: '#avatar-cancel-btn',
+    SaveBtn: '#avatar-save-btn',
+    Option: 'option',
+    AlertBox: '.inline-alert',
+    SheetTitle: '#character-sheet-title',
+    SheetEditBtn: '#character-sheet-edit-btn',
+    SheetAvatarBtn: '#character-sheet-avatar-btn',
+    SheetPortraitImg: '.sheet-portrait-img',
+    CharChangeAvatarBtn: '#char-change-avatar-btn',
+    Drawer: '#inspector-drawer',
+    DrawerCastTab: '#drawer-tab-cast',
+    DrawerNowTab: '#drawer-tab-now',
+    ChatView: '#chat-view',
+    SceneRibbon: '#scene-ribbon',
+    BeatAvatarImg: '.avatar-img',
+    RibbonAvatarImg: '.scene-ribbon-avatar-img',
+    NowAvatarImg: '.now-avatar-img',
+    CastAvatarImg: '.cast-avatar-img',
+    RibbonCastChip: '.scene-ribbon-member-chip',
+    BeatSpeakerBtn: '.beat-speaker-btn',
+  }),
+  Css: Object.freeze({
+    DragOver: 'is-dragover',
+  }),
+  Preset: Object.freeze({
+    Anime: 'anime_cel',
+    DarkOil: 'dark_oil',
+  }),
+  Sample: Object.freeze({
+    CampOne: 'camp-t4-1',
+    CampTwo: 'camp-t4-2',
+    CharOneId: 'char-t4-1',
+    CharOneName: 'Elara',
+    CharOneSlug: 'elara',
+    CharOneHair: 'silver braid',
+    CharOneEyes: 'amber',
+    TurnOneId: 'turn-t4-1',
+    BeatOneId: 'beat-t4-1',
+    BeatLine: '"Stay near the lantern," Elara whispered.',
+    BlobPrefix: 'blob:fake-avatar/',
+    DataUriPrefix: 'data:',
+    DataBase64Mid: ';base64,',
+    Base64Chunk: 'AAAA',
+    ImageModelOne: 'google/gemini-2.5-flash-image',
+    ImageModelTwo: 'black-forest-labs/flux-pro',
+    TextModelOne: 'anthropic/claude-sonnet-4',
+    FilterFlux: 'flux',
+    ManualEdit: 'Wearing navy storm coat, ',
+    CatalogSource: 'openrouter',
+    CatalogFetchedAt: '2026-12-13T11:30:00.000Z',
+    UpdatedAtOne: '2026-12-13T11:31:00.000Z',
+    DarkOilPromptBase: 'Silver-haired mage in midnight cloak.',
+    ConfirmDeleteBtn: 'Remove Avatar',
+    TriggerLabel: 'Open Avatar',
+    ErrorAbort: 'AbortError',
+    UnexpectedRoutePrefix: 'Unexpected route: ',
+    Empty: '',
+  }),
+  Route: Object.freeze({
+    Health: '/api/health',
+    Settings: '/api/settings',
+    Models: '/api/models',
+    Campaigns: '/api/campaigns',
+    TurnsSuffix: '/turns',
+    CharactersSuffix: '/characters',
+    EncountersSuffix: '/encounter-npcs',
+    HooksSuffix: '/hooks',
+    FindingsSuffix: '/findings',
+    MemorySuffix: '/memory',
+    BrainSuffix: '/brain',
+    BookkeepingSuffix: '/bookkeeping',
+    CardEntriesSuffix: '/card-entries',
+    AvatarSuffix: '/avatar',
+    AvatarGenerateSuffix: '/avatar/generate',
+  }),
+});
+
+/**
+ * @param {{webpSupported?: boolean, byteMode?: string, imageWidth?: number, imageHeight?: number}} [options]
+ * @returns {{documentRef: object, windowRef: object, createRootShell: () => object, createdBlobUrls: Array<string>, revokedBlobUrls: Array<string>, drawCalls: Array<object>, exportCalls: Array<object>, getPasteListenerCount: () => number}}
+ */
+function createAvatarFakeEnvironment({
+  webpSupported = true,
+  byteMode = 'small',
+  imageWidth = TaskFourAvatarSuite.Number.LandscapeWidth,
+  imageHeight = TaskFourAvatarSuite.Number.LandscapeHeight,
+} = {}) {
+  const { documentRef, createRootShell } = createFakeDomEnvironment();
+  const createdBlobUrls = [];
+  const revokedBlobUrls = [];
+  const drawCalls = [];
+  const exportCalls = [];
+  const windowListeners = new Map();
+  let blobSeq = TaskFourAvatarSuite.Number.Zero;
+
+  const baseCreateElement = documentRef.createElement.bind(documentRef);
+  documentRef.createElement = (tagName) => {
+    const element = baseCreateElement(tagName);
+    if (String(tagName).toLowerCase() === TaskFourAvatarSuite.Tag.Canvas) {
+      element.width = TaskFourAvatarSuite.Number.Viewport;
+      element.height = TaskFourAvatarSuite.Number.Viewport;
+      element.setPointerCapture = () => {};
+      element.releasePointerCapture = () => {};
+      element.getContext = () => ({
+        clearRect() {},
+        drawImage(imgEl, drawX, drawY, drawWidth, drawHeight) {
+          drawCalls.push({ imgEl, drawX, drawY, drawWidth, drawHeight });
+        },
+      });
+      element.toDataURL = (mimeType, quality) => {
+        exportCalls.push({ mimeType, quality });
+        if (mimeType === TaskFourAvatarSuite.Mime.Webp && !webpSupported) {
+          return `${TaskFourAvatarSuite.Sample.DataUriPrefix}${TaskFourAvatarSuite.Mime.Png}${TaskFourAvatarSuite.Sample.DataBase64Mid}${TaskFourAvatarSuite.Sample.Base64Chunk}`;
+        }
+        let repeatCount = TaskFourAvatarSuite.Number.SmallBase64Repeat;
+        if (byteMode === 'alwaysOversized') {
+          repeatCount = TaskFourAvatarSuite.Number.OversizedBase64Repeat;
+        } else if (byteMode === 'stepDown' && quality > TaskFourAvatarSuite.Number.QualityFloor) {
+          repeatCount = TaskFourAvatarSuite.Number.OversizedBase64Repeat;
+        }
+        return `${TaskFourAvatarSuite.Sample.DataUriPrefix}${mimeType}${TaskFourAvatarSuite.Sample.DataBase64Mid}${TaskFourAvatarSuite.Sample.Base64Chunk.repeat(repeatCount)}`;
+      };
+    }
+    return element;
+  };
+
+  class FakeImage {
+    #src = TaskFourAvatarSuite.Sample.Empty;
+    naturalWidth = imageWidth;
+    naturalHeight = imageHeight;
+    width = imageWidth;
+    height = imageHeight;
+    onload = null;
+    onerror = null;
+
+    /**
+     * @returns {string}
+     */
+    get src() {
+      return this.#src;
+    }
+
+    /**
+     * @param {string} nextSrc
+     */
+    set src(nextSrc) {
+      this.#src = nextSrc;
+      queueMicrotask(() => {
+        if (typeof this.onload === 'function') {
+          this.onload();
+        }
+      });
+    }
+  }
+
+  const windowRef = {
+    innerWidth: TaskFourAvatarSuite.Number.DesktopWidth,
+    Image: FakeImage,
+    URL: {
+      createObjectURL() {
+        blobSeq += TaskFourAvatarSuite.Number.One;
+        const url = `${TaskFourAvatarSuite.Sample.BlobPrefix}${blobSeq}`;
+        createdBlobUrls.push(url);
+        return url;
+      },
+      revokeObjectURL(url) {
+        revokedBlobUrls.push(url);
+      },
+    },
+    addEventListener(eventType, handler) {
+      const list = windowListeners.get(eventType) ?? [];
+      list.push(handler);
+      windowListeners.set(eventType, list);
+    },
+    removeEventListener(eventType, handler) {
+      const list = windowListeners.get(eventType) ?? [];
+      windowListeners.set(
+        eventType,
+        list.filter((entry) => entry !== handler),
+      );
+    },
+    async dispatchEvent(eventType, eventPayload = {}) {
+      const handlers = [...(windowListeners.get(eventType) ?? [])];
+      for (const handler of handlers) {
+        await handler({
+          type: eventType,
+          preventDefault() {},
+          ...eventPayload,
+        });
+      }
+    },
+  };
+
+  /**
+   * @returns {number}
+   */
+  function getPasteListenerCount() {
+    return (windowListeners.get(TaskFourAvatarSuite.Event.Paste) ?? []).length;
+  }
+
+  return {
+    documentRef,
+    windowRef,
+    createRootShell,
+    createdBlobUrls,
+    revokedBlobUrls,
+    drawCalls,
+    exportCalls,
+    getPasteListenerCount,
+  };
+}
+
+describe(TaskFourAvatarSuite.SuiteName, () => {
+  it('clamps computeDrawRect cleanly at 1.0x and 3.0x across landscape, portrait, and square images with zero edge gaps', () => {
+    const suite = TaskFourAvatarSuite;
+    const shapes = [
+      [suite.Number.LandscapeWidth, suite.Number.LandscapeHeight],
+      [suite.Number.PortraitWidth, suite.Number.PortraitHeight],
+      [suite.Number.SquareSize, suite.Number.SquareSize],
+    ];
+    for (const [imgW, imgH] of shapes) {
+      for (const zoomValue of [suite.Number.ZoomOne, suite.Number.ZoomThree]) {
+        for (const [rawPanX, rawPanY] of [
+          [suite.Number.HugePan, suite.Number.HugePan],
+          [-suite.Number.HugePan, -suite.Number.HugePan],
+          [suite.Number.Zero, suite.Number.Zero],
+        ]) {
+          const rect = AvatarEditorModal.computeDrawRect({
+            imageWidth: imgW,
+            imageHeight: imgH,
+            viewportSize: suite.Number.Viewport,
+            zoom: zoomValue,
+            panX: rawPanX,
+            panY: rawPanY,
+          });
+          assert.equal(rect.zoom, zoomValue);
+          assert.ok(rect.drawWidth >= suite.Number.Viewport);
+          assert.ok(rect.drawHeight >= suite.Number.Viewport);
+          assert.ok(rect.drawX <= suite.Number.Zero);
+          assert.ok(rect.drawY <= suite.Number.Zero);
+          assert.ok(rect.drawX + rect.drawWidth >= suite.Number.Viewport);
+          assert.ok(rect.drawY + rect.drawHeight >= suite.Number.Viewport);
+        }
+      }
+    }
+  });
+
+  it('validates upload and clipboard paste MIME types, revokes blob URLs on swap and close, and handles pan/zoom + WebP/JPEG step-down', async () => {
+    const suite = TaskFourAvatarSuite;
+    const env = createAvatarFakeEnvironment({ webpSupported: false, byteMode: 'stepDown' });
+    const shell = env.createRootShell();
+    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
+    const triggerBtn = env.documentRef.createElement(suite.Tag.Button);
+    triggerBtn.textContent = suite.Sample.TriggerLabel;
+    shell.append(triggerBtn);
+    triggerBtn.focus();
+
+    const savedPayloads = [];
+    const modal = new AvatarEditorModal({
+      modalRoot,
+      documentRef: env.documentRef,
+      windowRef: env.windowRef,
+      onSaveAvatar: async (campaignId, characterId, payload) => {
+        savedPayloads.push({ campaignId, characterId, payload });
+        return {
+          id: characterId,
+          name: suite.Sample.CharOneName,
+          hasAvatar: true,
+          avatarUpdatedAt: suite.Sample.UpdatedAtOne,
+          avatarPrompt: payload.prompt,
+        };
+      },
+      onDeleteAvatar: async () => ({}),
+      onGenerateAvatar: async () => ({ mimeType: suite.Mime.Png, dataBase64: suite.Sample.Base64Chunk }),
+      onRequestConfirm: () => {},
+    });
+
+    const elara = {
+      ...buildCharacter({
+        id: suite.Sample.CharOneId,
+        name: suite.Sample.CharOneName,
+        slug: suite.Sample.CharOneSlug,
+        card: { hair: suite.Sample.CharOneHair, eyes: suite.Sample.CharOneEyes },
+      }),
+      hasAvatar: false,
+      avatarPrompt: suite.Sample.Empty,
+    };
+
+    modal.open({
+      campaign: { ...BrowserCampaign, id: suite.Sample.CampOne },
+      character: elara,
+      triggerElement: triggerBtn,
+    });
+
+    assert.equal(modal.isOpen(), true);
+    assert.equal(env.getPasteListenerCount(), suite.Number.One);
+    assert.equal(env.documentRef.getDocumentListenerCount(suite.Event.Keydown), suite.Number.One);
+    assert.equal(modalRoot.querySelector(suite.Selector.SaveBtn).disabled, true);
+    assert.equal(modalRoot.querySelector(suite.Selector.RemoveBtn), null);
+
+    const fileInput = modalRoot.querySelector(suite.Selector.FileInput);
+    fileInput.files = [{ type: suite.Mime.Svg }];
+    await fileInput.dispatchEvent(suite.Event.Change);
+    assert.equal(modalRoot.querySelector(suite.Selector.AlertBox).getAttribute(suite.Attr.Role), suite.Attr.Alert);
+    assert.equal(env.createdBlobUrls.length, suite.Number.Zero);
+
+    await env.windowRef.dispatchEvent(suite.Event.Paste, {
+      clipboardData: {
+        items: [{ kind: suite.Flag.FileKind, type: suite.Mime.PlainText, getAsFile: () => ({ type: suite.Mime.PlainText }) }],
+      },
+    });
+    assert.equal(modalRoot.querySelector(suite.Selector.AlertBox).getAttribute(suite.Attr.Role), suite.Attr.Alert);
+
+    await env.windowRef.dispatchEvent(suite.Event.Paste, {
+      clipboardData: {
+        items: [{ kind: suite.Flag.FileKind, type: suite.Mime.Png, getAsFile: () => ({ type: suite.Mime.Png }) }],
+      },
+    });
+    await waitUntil(() => env.drawCalls.length >= suite.Number.One);
+    assert.equal(env.createdBlobUrls.length, suite.Number.One);
+    assert.equal(modalRoot.querySelector(suite.Selector.SaveBtn).disabled, false);
+
+    const dropzone = modalRoot.querySelector(suite.Selector.Dropzone);
+    await dropzone.dispatchEvent(suite.Event.DragOver);
+    assert.equal(dropzone.classList.contains(suite.Css.DragOver), true);
+    await dropzone.dispatchEvent(suite.Event.Drop, {
+      dataTransfer: { files: [{ type: suite.Mime.Jpeg }] },
+    });
+    await waitUntil(() => env.createdBlobUrls.length === suite.Number.Two && env.drawCalls.length >= suite.Number.Two);
+    assert.deepEqual(env.revokedBlobUrls, [env.createdBlobUrls[suite.Number.Zero]]);
+
+    const slider = modalRoot.querySelector(suite.Selector.ZoomSlider);
+    slider.value = String(suite.Number.MidZoom);
+    await slider.dispatchEvent(suite.Event.Input);
+    const canvas = modalRoot.querySelector(suite.Selector.CropCanvas);
+    await canvas.dispatchEvent(suite.Event.Wheel, { deltaY: suite.Number.WheelDeltaUp });
+    await canvas.dispatchEvent(suite.Event.PointerDown, {
+      pointerId: suite.Number.PointerId,
+      clientX: suite.Number.DragStartX,
+      clientY: suite.Number.DragStartY,
+    });
+    await canvas.dispatchEvent(suite.Event.PointerMove, {
+      pointerId: suite.Number.PointerId,
+      clientX: suite.Number.DragEndX,
+      clientY: suite.Number.DragEndY,
+    });
+    await canvas.dispatchEvent(suite.Event.PointerUp, { pointerId: suite.Number.PointerId });
+    await canvas.dispatchEvent(suite.Event.Keydown, { key: suite.Key.ArrowRight });
+    await canvas.dispatchEvent(suite.Event.Keydown, { key: suite.Key.ArrowDown });
+    const drawsBeforeReset = env.drawCalls.length;
+    await modalRoot.querySelector(suite.Selector.ResetCropBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(env.drawCalls.length, drawsBeforeReset + suite.Number.One);
+
+    await modalRoot.querySelector(suite.Selector.SaveBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(modal.isOpen(), false);
+    assert.deepEqual(env.revokedBlobUrls, env.createdBlobUrls);
+    assert.equal(env.getPasteListenerCount(), suite.Number.Zero);
+    assert.equal(env.documentRef.getDocumentListenerCount(suite.Event.Keydown), suite.Number.Zero);
+    assert.equal(env.documentRef.activeElement, triggerBtn);
+    assert.equal(savedPayloads.length, suite.Number.One);
+    assert.equal(savedPayloads[suite.Number.Zero].payload.mimeType, suite.Mime.Jpeg);
+    assert.equal(
+      env.exportCalls.some(
+        (call) => call.mimeType === suite.Mime.Jpeg && call.quality === suite.Number.QualityFloor,
+      ),
+      true,
+    );
+
+    const oversizedEnv = createAvatarFakeEnvironment({ webpSupported: true, byteMode: 'alwaysOversized' });
+    const oversizedShell = oversizedEnv.createRootShell();
+    const oversizedModal = new AvatarEditorModal({
+      modalRoot: oversizedShell.querySelector(suite.Selector.ModalRoot),
+      documentRef: oversizedEnv.documentRef,
+      windowRef: oversizedEnv.windowRef,
+      onSaveAvatar: async () => {
+        throw new Error('Should not save oversized image');
+      },
+      onDeleteAvatar: async () => ({}),
+      onGenerateAvatar: async () => ({ mimeType: suite.Mime.Png, dataBase64: suite.Sample.Base64Chunk }),
+      onRequestConfirm: () => {},
+    });
+    oversizedModal.open({ campaign: { ...BrowserCampaign, id: suite.Sample.CampOne }, character: elara });
+    const oversizedInput = oversizedShell.querySelector(suite.Selector.FileInput);
+    oversizedInput.files = [{ type: suite.Mime.Webp }];
+    await oversizedInput.dispatchEvent(suite.Event.Change);
+    await waitUntil(() => oversizedEnv.drawCalls.length >= suite.Number.One);
+    await oversizedShell.querySelector(suite.Selector.SaveBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(oversizedModal.isOpen(), true);
+    assert.equal(
+      oversizedShell.querySelector(suite.Selector.AlertBox).getAttribute(suite.Attr.Role),
+      suite.Attr.Alert,
+    );
+    await oversizedShell.querySelector(suite.Selector.CancelBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(oversizedModal.isOpen(), false);
+
+    const darkOilPreset = AvatarPromptBuilder.StylePresets.find(
+      (preset) => preset.id === suite.Preset.DarkOil,
+    );
+    const animePreset = AvatarPromptBuilder.StylePresets.find(
+      (preset) => preset.id === suite.Preset.Anime,
+    );
+    const savedDarkOilCharacter = {
+      ...elara,
+      avatarPrompt: `${suite.Sample.DarkOilPromptBase} ${darkOilPreset.promptSuffix}`,
+    };
+    const presetCheckPayloads = [];
+    const presetEnv = createAvatarFakeEnvironment({ webpSupported: true, byteMode: 'small' });
+    const presetShell = presetEnv.createRootShell();
+    const presetModalRoot = presetShell.querySelector(suite.Selector.ModalRoot);
+    const presetModal = new AvatarEditorModal({
+      modalRoot: presetModalRoot,
+      documentRef: presetEnv.documentRef,
+      windowRef: presetEnv.windowRef,
+      onSaveAvatar: async (campaignId, characterId, payload) => {
+        presetCheckPayloads.push(payload);
+        return { id: characterId, hasAvatar: true, avatarPrompt: payload.prompt };
+      },
+      onDeleteAvatar: async () => ({}),
+      onGenerateAvatar: async () => ({ mimeType: suite.Mime.Png, dataBase64: suite.Sample.Base64Chunk }),
+      onRequestConfirm: () => {},
+    });
+
+    presetModal.open({
+      campaign: { ...BrowserCampaign, id: suite.Sample.CampOne },
+      character: savedDarkOilCharacter,
+    });
+    await presetModalRoot.querySelector(suite.Selector.TabGenerate).dispatchEvent(suite.Event.Click);
+    const detectedSelect = presetModalRoot.querySelector(suite.Selector.StyleSelect);
+    assert.equal(detectedSelect.value, suite.Preset.DarkOil);
+    detectedSelect.value = suite.Preset.Anime;
+    await detectedSelect.dispatchEvent(suite.Event.Change);
+    const swappedPrompt = presetModalRoot.querySelector(suite.Selector.PromptInput).value;
+    assert.equal(swappedPrompt.includes(darkOilPreset.promptSuffix), false);
+    assert.ok(swappedPrompt.endsWith(animePreset.promptSuffix));
+    presetModal.close({ restoreFocus: false, runAfterClose: false });
+
+    presetModal.open({
+      campaign: { ...BrowserCampaign, id: suite.Sample.CampOne },
+      character: { ...elara, avatarPrompt: suite.Sample.Empty },
+    });
+    await presetModalRoot.querySelector(suite.Selector.TabGenerate).dispatchEvent(suite.Event.Click);
+    await presetModalRoot.querySelector(suite.Selector.TabUpload).dispatchEvent(suite.Event.Click);
+    const cleanUploadInput = presetModalRoot.querySelector(suite.Selector.FileInput);
+    cleanUploadInput.files = [{ type: suite.Mime.Png }];
+    await cleanUploadInput.dispatchEvent(suite.Event.Change);
+    await waitUntil(() => presetEnv.drawCalls.length >= suite.Number.One);
+    await presetModalRoot.querySelector(suite.Selector.SaveBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(presetCheckPayloads.length, suite.Number.One);
+    assert.equal(presetCheckPayloads[suite.Number.Zero].prompt, suite.Sample.Empty);
+  });
+
+  it('runs WorldsApp end-to-end avatar generation, abort on campaign switch, Save live refresh across views + CharacterSheetModal, and Remove via ConfirmModal', async () => {
+    const suite = TaskFourAvatarSuite;
+    const env = createAvatarFakeEnvironment({ webpSupported: true, byteMode: 'small' });
+    const shell = env.createRootShell();
+
+    let currentSettings = { ...buildBrowserSettings(), avatarImageModel: suite.Sample.ImageModelOne };
+    let currentElara = {
+      ...buildCharacter({
+        id: suite.Sample.CharOneId,
+        name: suite.Sample.CharOneName,
+        slug: suite.Sample.CharOneSlug,
+        card: { hair: suite.Sample.CharOneHair, eyes: suite.Sample.CharOneEyes },
+      }),
+      tier: CharacterTier.Main,
+      hasAvatar: false,
+      avatarUpdatedAt: null,
+      avatarPrompt: suite.Sample.Empty,
+    };
+
+    const campaignOne = {
+      ...BrowserCampaign,
+      id: suite.Sample.CampOne,
+      campaignType: CampaignType.Ensemble,
+      sceneState: {
+        ...BrowserCampaign.sceneState,
+        presentIds: [currentElara.id],
+        remoteIds: [],
+      },
+    };
+    const campaignTwo = {
+      ...BrowserCampaign,
+      id: suite.Sample.CampTwo,
+      title: suite.Sample.CampTwo,
+      campaignType: CampaignType.Ensemble,
+    };
+
+    const catalogPayload = {
+      source: suite.Sample.CatalogSource,
+      fetchedAt: suite.Sample.CatalogFetchedAt,
+      stale: false,
+      warning: suite.Sample.Empty,
+      recommended: [],
+      openrouter: [
+        {
+          id: suite.Sample.TextModelOne,
+          name: suite.Sample.TextModelOne,
+          isImageOnly: false,
+          supportsImageOutput: false,
+        },
+        {
+          id: suite.Sample.ImageModelOne,
+          name: suite.Sample.ImageModelOne,
+          isImageOnly: false,
+          supportsImageOutput: true,
+        },
+        {
+          id: suite.Sample.ImageModelTwo,
+          name: suite.Sample.ImageModelTwo,
+          isImageOnly: true,
+          supportsImageOutput: true,
+        },
+      ],
+    };
+
+    const turnsList = [
+      {
+        id: suite.Sample.TurnOneId,
+        seq: suite.Number.One,
+        role: TurnRole.Assistant,
+        mode: TurnMode.Normal,
+        rawText: suite.Sample.BeatLine,
+        beats: [
+          {
+            id: suite.Sample.BeatOneId,
+            speakerType: SpeakerType.Character,
+            characterId: currentElara.id,
+            slug: currentElara.slug,
+            speakerName: currentElara.name,
+            text: suite.Sample.BeatLine,
+            mindPacket: null,
+          },
+        ],
+        sceneNumber: suite.Number.One,
+        sceneStateBefore: null,
+        sceneStateAfter: campaignOne.sceneState,
+        encounterNpcsBefore: [],
+      },
+    ];
+
+    const calls = {
+      settingsPut: [],
+      generateRequests: [],
+      saveAvatar: [],
+      deleteAvatar: [],
+      abortedSignals: [],
+    };
+    let pendingGenerateDeferred = null;
+
+    const api = new WorldsApi({
+      documentRef: env.documentRef,
+      fetchImpl: async (url, requestOptions = {}) => {
+        const method = requestOptions.method ?? suite.Flag.OkMethodGet;
+        const parsedUrl = new URL(url, 'http://localhost');
+        const pathname = parsedUrl.pathname;
+
+        if (pathname === suite.Route.Health && method === suite.Flag.OkMethodGet) {
+          return jsonResponse(HarnessDefaults.OkStatus, { status: 'ok', spend: { today: 0, limit: 5 } });
+        }
+        if (pathname === suite.Route.Settings && method === suite.Flag.OkMethodGet) {
+          return jsonResponse(HarnessDefaults.OkStatus, currentSettings);
+        }
+        if (pathname === suite.Route.Settings && method === suite.Flag.OkMethodPut) {
+          const body = JSON.parse(requestOptions.body);
+          calls.settingsPut.push(body);
+          currentSettings = { ...currentSettings, ...body, warnings: [] };
+          return jsonResponse(HarnessDefaults.OkStatus, currentSettings);
+        }
+        if (pathname === suite.Route.Models && method === suite.Flag.OkMethodGet) {
+          return jsonResponse(HarnessDefaults.OkStatus, catalogPayload);
+        }
+        if (pathname === suite.Route.Campaigns && method === suite.Flag.OkMethodGet) {
+          return jsonResponse(HarnessDefaults.OkStatus, {
+            items: [campaignOne, campaignTwo],
+            total: suite.Number.Two,
+            nextCursor: null,
+          });
+        }
+        if (pathname.endsWith(suite.Route.TurnsSuffix) && method === suite.Flag.OkMethodGet) {
+          return jsonResponse(HarnessDefaults.OkStatus, {
+            items: pathname.includes(suite.Sample.CampOne) ? turnsList : [],
+            nextCursor: null,
+          });
+        }
+        if (pathname.endsWith(suite.Route.CharactersSuffix) && method === suite.Flag.OkMethodGet) {
+          const items = pathname.includes(suite.Sample.CampOne) ? [currentElara] : [];
+          return jsonResponse(HarnessDefaults.OkStatus, { items, total: items.length, nextCursor: null });
+        }
+        if (
+          pathname === `${suite.Route.Campaigns}/${suite.Sample.CampOne}${suite.Route.CharactersSuffix}/${currentElara.id}` &&
+          method === suite.Flag.OkMethodGet
+        ) {
+          return jsonResponse(HarnessDefaults.OkStatus, currentElara);
+        }
+        if (pathname.endsWith(suite.Route.CardEntriesSuffix) && method === suite.Flag.OkMethodGet) {
+          return jsonResponse(HarnessDefaults.OkStatus, { items: [] });
+        }
+        if (pathname.endsWith(suite.Route.EncountersSuffix) && method === suite.Flag.OkMethodGet) {
+          return jsonResponse(HarnessDefaults.OkStatus, { items: [], total: suite.Number.Zero, nextCursor: null });
+        }
+        if (pathname.endsWith(suite.Route.HooksSuffix) && method === suite.Flag.OkMethodGet) {
+          return jsonResponse(HarnessDefaults.OkStatus, { items: [], total: suite.Number.Zero, nextCursor: null });
+        }
+        if (pathname.endsWith(suite.Route.FindingsSuffix) && method === suite.Flag.OkMethodGet) {
+          return jsonResponse(HarnessDefaults.OkStatus, { items: [], total: suite.Number.Zero, nextCursor: null });
+        }
+        if (pathname.endsWith(suite.Route.MemorySuffix) && method === suite.Flag.OkMethodGet) {
+          return jsonResponse(HarnessDefaults.OkStatus, {
+            section: 'subjects',
+            items: [],
+            total: suite.Number.Zero,
+            nextCursor: null,
+            counts: { subjects: 0, facts: 0, relations: 0, threads: 0, rulings: 0 },
+          });
+        }
+        if (pathname.endsWith(suite.Route.BrainSuffix) && method === suite.Flag.OkMethodGet) {
+          return jsonResponse(HarnessDefaults.OkStatus, HarnessDefaults.ZeroBrainStatus);
+        }
+        if (pathname.endsWith(suite.Route.BookkeepingSuffix) && method === suite.Flag.OkMethodGet) {
+          return jsonResponse(HarnessDefaults.OkStatus, HarnessDefaults.IdleBookkeepingStatus);
+        }
+        if (pathname.endsWith(suite.Route.AvatarGenerateSuffix) && method === suite.Flag.OkMethodPost) {
+          const body = JSON.parse(requestOptions.body);
+          calls.generateRequests.push(body);
+          if (requestOptions.signal !== undefined) {
+            requestOptions.signal.addEventListener(
+              'abort',
+              () => {
+                calls.abortedSignals.push(true);
+                if (pendingGenerateDeferred !== null) {
+                  const err = new Error('Aborted');
+                  err.name = suite.Sample.ErrorAbort;
+                  pendingGenerateDeferred.reject(err);
+                }
+              },
+              { once: true },
+            );
+          }
+          if (pendingGenerateDeferred !== null) {
+            return await pendingGenerateDeferred.promise;
+          }
+          return jsonResponse(HarnessDefaults.OkStatus, {
+            mimeType: suite.Mime.Png,
+            dataBase64: suite.Sample.Base64Chunk,
+            model: body.model,
+            prompt: body.prompt,
+          });
+        }
+        if (pathname.endsWith(suite.Route.AvatarSuffix) && method === suite.Flag.OkMethodPut) {
+          const body = JSON.parse(requestOptions.body);
+          calls.saveAvatar.push(body);
+          currentElara = {
+            ...currentElara,
+            hasAvatar: true,
+            avatarUpdatedAt: suite.Sample.UpdatedAtOne,
+            avatarPrompt: body.prompt,
+          };
+          return jsonResponse(HarnessDefaults.OkStatus, { character: currentElara });
+        }
+        if (pathname.endsWith(suite.Route.AvatarSuffix) && method === suite.Flag.OkMethodDelete) {
+          calls.deleteAvatar.push(true);
+          currentElara = {
+            ...currentElara,
+            hasAvatar: false,
+            avatarUpdatedAt: null,
+            avatarPrompt: suite.Sample.Empty,
+          };
+          return jsonResponse(HarnessDefaults.OkStatus, { character: currentElara });
+        }
+        throw new Error(`${suite.Sample.UnexpectedRoutePrefix}${method} ${pathname}`);
+      },
+    });
+
+    const app = new WorldsApp({
+      api,
+      rootElement: shell,
+      documentRef: env.documentRef,
+      windowRef: env.windowRef,
+      brainRefreshDebounceMs: HarnessDefaults.BrainRefreshDebounceMs,
+      bookkeepingPollIntervalMs: HarnessDefaults.BookkeepingPollIntervalMs,
+      healthPollIntervalMs: HarnessDefaults.HealthPollIntervalMs,
+    });
+    await app.init();
+    await waitUntil(() => shell.querySelector(suite.Selector.BeatSpeakerBtn) !== null);
+
+    await shell.querySelector(suite.Selector.RibbonCastChip).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => shell.querySelector(suite.Selector.SheetAvatarBtn) !== null);
+    await shell.querySelector(suite.Selector.SheetAvatarBtn).dispatchEvent(suite.Event.Click);
+
+    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
+    assert.equal(modalRoot.querySelector(suite.Selector.SheetTitle), null);
+    assert.notEqual(modalRoot.querySelector(suite.Selector.TabGenerate), null);
+
+    await modalRoot.querySelector(suite.Selector.TabGenerate).dispatchEvent(suite.Event.Click);
+    assert.equal(
+      modalRoot.querySelector(suite.Selector.TabGenerate).getAttribute(suite.Attr.AriaSelected),
+      suite.Flag.TrueText,
+    );
+
+    const modelOptions = modalRoot
+      .querySelector(suite.Selector.ModelSelect)
+      .querySelectorAll(suite.Selector.Option)
+      .map((opt) => opt.value)
+      .filter((val) => val.length > suite.Number.Zero);
+    assert.deepEqual(modelOptions, [suite.Sample.ImageModelOne, suite.Sample.ImageModelTwo]);
+
+    const filterInput = modalRoot.querySelector(suite.Selector.ModelFilter);
+    filterInput.value = suite.Sample.FilterFlux;
+    await filterInput.dispatchEvent(suite.Event.Input);
+    const filteredOptions = modalRoot
+      .querySelector(suite.Selector.ModelSelect)
+      .querySelectorAll(suite.Selector.Option)
+      .map((opt) => opt.value)
+      .filter((val) => val.length > suite.Number.Zero);
+    assert.deepEqual(filteredOptions, [suite.Sample.ImageModelTwo]);
+
+    const modelSelect = modalRoot.querySelector(suite.Selector.ModelSelect);
+    modelSelect.value = suite.Sample.ImageModelTwo;
+    await modelSelect.dispatchEvent(suite.Event.Change);
+    assert.equal(modalRoot.querySelector(suite.Selector.ModelInput).value, suite.Sample.ImageModelTwo);
+    await modalRoot.querySelector(suite.Selector.SetDefaultBtn).dispatchEvent(suite.Event.Click);
+    assert.deepEqual(calls.settingsPut, [{ avatarImageModel: suite.Sample.ImageModelTwo }]);
+
+    const promptInput = modalRoot.querySelector(suite.Selector.PromptInput);
+    promptInput.value = `${suite.Sample.ManualEdit}${promptInput.value}`;
+    await promptInput.dispatchEvent(suite.Event.Input);
+
+    const styleSelect = modalRoot.querySelector(suite.Selector.StyleSelect);
+    styleSelect.value = suite.Preset.Anime;
+    await styleSelect.dispatchEvent(suite.Event.Change);
+    assert.ok(promptInput.value.includes(suite.Sample.ManualEdit));
+
+    await modalRoot.querySelector(suite.Selector.ResetPromptBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(promptInput.value.includes(suite.Sample.ManualEdit), false);
+    promptInput.value = `${suite.Sample.ManualEdit}${promptInput.value}`;
+    await promptInput.dispatchEvent(suite.Event.Input);
+
+    await modalRoot.querySelector(suite.Selector.TabUpload).dispatchEvent(suite.Event.Click);
+    assert.notEqual(modalRoot.querySelector(suite.Selector.Dropzone), null);
+    await modalRoot.querySelector(suite.Selector.TabGenerate).dispatchEvent(suite.Event.Click);
+
+    await modalRoot.querySelector(suite.Selector.GenerateBtn).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => env.drawCalls.length >= suite.Number.One && calls.saveAvatar.length === suite.Number.Zero);
+    assert.equal(calls.generateRequests.length, suite.Number.One);
+    assert.equal(calls.generateRequests[suite.Number.Zero].model, suite.Sample.ImageModelTwo);
+    assert.equal(calls.saveAvatar.length, suite.Number.Zero);
+    assert.equal(modalRoot.querySelector(suite.Selector.SaveBtn).disabled, false);
+
+    await modalRoot.querySelector(suite.Selector.SaveBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(calls.saveAvatar.length, suite.Number.One);
+    assert.equal(calls.saveAvatar[suite.Number.Zero].mimeType, suite.Mime.Webp);
+    assert.ok(calls.saveAvatar[suite.Number.Zero].prompt.includes(suite.Sample.ManualEdit));
+
+    await waitUntil(() => modalRoot.querySelector(suite.Selector.SheetPortraitImg) !== null);
+    assert.notEqual(shell.querySelector(suite.Selector.ChatView).querySelector(suite.Selector.BeatAvatarImg), null);
+    assert.notEqual(shell.querySelector(suite.Selector.SceneRibbon).querySelector(suite.Selector.RibbonAvatarImg), null);
+    assert.notEqual(shell.querySelector(suite.Selector.Drawer).querySelector(suite.Selector.NowAvatarImg), null);
+    await shell.querySelector(suite.Selector.DrawerCastTab).dispatchEvent(suite.Event.Click);
+    assert.notEqual(shell.querySelector(suite.Selector.Drawer).querySelector(suite.Selector.CastAvatarImg), null);
+
+    await modalRoot.querySelector(suite.Selector.SheetAvatarBtn).dispatchEvent(suite.Event.Click);
+    assert.notEqual(modalRoot.querySelector(suite.Selector.RemoveBtn), null);
+    await modalRoot.querySelector(suite.Selector.RemoveBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(env.getPasteListenerCount(), suite.Number.Zero);
+    const confirmDeleteBtn = findButton(modalRoot, suite.Sample.ConfirmDeleteBtn);
+    await confirmDeleteBtn.dispatchEvent(suite.Event.Click);
+    await waitUntil(() => calls.deleteAvatar.length === suite.Number.One);
+    assert.equal(shell.querySelector(suite.Selector.ChatView).querySelector(suite.Selector.BeatAvatarImg), null);
+    assert.equal(shell.querySelector(suite.Selector.SceneRibbon).querySelector(suite.Selector.RibbonAvatarImg), null);
+    assert.equal(shell.querySelector(suite.Selector.Drawer).querySelector(suite.Selector.CastAvatarImg), null);
+
+    await shell.querySelector(suite.Selector.DrawerNowTab).dispatchEvent(suite.Event.Click);
+    await shell.querySelector(suite.Selector.BeatSpeakerBtn).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => modalRoot.querySelector(suite.Selector.SheetTitle) !== null);
+    await modalRoot.querySelector(suite.Selector.SheetEditBtn).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => modalRoot.querySelector(suite.Selector.CharChangeAvatarBtn) !== null);
+    assert.equal(modalRoot.querySelector(suite.Selector.CharChangeAvatarBtn).disabled, false);
+    await modalRoot.querySelector(suite.Selector.CharChangeAvatarBtn).dispatchEvent(suite.Event.Click);
+    assert.notEqual(modalRoot.querySelector(suite.Selector.TabGenerate), null);
+
+    await modalRoot.querySelector(suite.Selector.TabGenerate).dispatchEvent(suite.Event.Click);
+    let rejectPending;
+    const pendingPromise = new Promise((unusedResolve, reject) => {
+      rejectPending = reject;
+    });
+    pendingGenerateDeferred = { promise: pendingPromise, reject: rejectPending };
+    void modalRoot.querySelector(suite.Selector.GenerateBtn).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => calls.generateRequests.length === suite.Number.Two);
+
+    await app.selectCampaign(suite.Sample.CampTwo);
+    assert.equal(calls.abortedSignals.length, suite.Number.One);
+    assert.equal(env.getPasteListenerCount(), suite.Number.Zero);
+    assert.equal(modalRoot.children.length, suite.Number.Zero);
+
+    await app.selectCampaign(suite.Sample.CampOne);
+    await waitUntil(() => shell.querySelector(suite.Selector.BeatSpeakerBtn) !== null);
+    await shell.querySelector(suite.Selector.RibbonCastChip).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => shell.querySelector(suite.Selector.SheetAvatarBtn) !== null);
+    await shell.querySelector(suite.Selector.SheetAvatarBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(env.getPasteListenerCount(), suite.Number.One);
+    assert.equal(env.documentRef.getDocumentListenerCount(suite.Event.Keydown), suite.Number.One);
+
+    app.destroy();
+    assert.equal(env.getPasteListenerCount(), suite.Number.Zero);
+    assert.equal(env.documentRef.getDocumentListenerCount(suite.Event.Keydown), suite.Number.Zero);
+    assert.equal(modalRoot.children.length, suite.Number.Zero);
   });
 });

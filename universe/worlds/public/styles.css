@@ -808,9 +808,10 @@ textarea.field-control {
 
 .turn-card.beat-card-narrator,
 .turn-card.beat-card-continuation.beat-card-narrator {
-  align-self: center;
+  align-self: flex-start;
+  margin-right: auto;
   width: 100%;
-  max-width: 72ch;
+  max-width: 94%;
   margin-top: 0;
   padding: var(--space-2) var(--space-1);
   background: transparent;
@@ -1569,12 +1570,13 @@ textarea.field-control {
 
 .tab-btn {
   flex: 1 1 0;
+  min-width: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: var(--space-1);
   min-height: 44px;
-  padding: 0 var(--space-2);
+  padding: 0 var(--space-1);
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
   background-color: transparent;
@@ -2802,6 +2804,117 @@ textarea.field-control {
   overflow-wrap: anywhere;
 }
 
+.avatar-editor-card {
+  width: min(100%, 620px);
+}
+
+.avatar-source-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.avatar-upload-panel,
+.avatar-generate-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.avatar-dropzone {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  border: 2px dashed var(--border-strong);
+  background-color: var(--bg-surface-elevated);
+  transition: border-color var(--transition-fast), background-color var(--transition-fast);
+}
+
+.avatar-dropzone.is-dragover {
+  border-color: var(--accent-primary);
+  background-color: var(--status-info-bg);
+}
+
+.avatar-crop-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+}
+
+.avatar-crop-frame {
+  position: relative;
+  width: 256px;
+  height: 256px;
+  max-width: 100%;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 2px solid var(--border-strong);
+  background-color: var(--bg-input);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.avatar-crop-canvas {
+  display: block;
+  width: 256px;
+  height: 256px;
+  touch-action: none;
+  cursor: grab;
+}
+
+.avatar-crop-canvas:active {
+  cursor: grabbing;
+}
+
+.avatar-crop-canvas:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: -2px;
+}
+
+.avatar-crop-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+  text-align: center;
+  font-size: 0.875rem;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.avatar-zoom-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  width: 100%;
+}
+
+.avatar-zoom-slider {
+  flex: 1 1 140px;
+  min-width: 120px;
+  min-height: 44px;
+  accent-color: var(--accent-primary);
+}
+
+.avatar-footer-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 @media (min-width: 640px) {
   .weighted-row,
   .scene-fact-row {
@@ -2813,7 +2926,9 @@ textarea.field-control {
   }
 
   .turn-card.beat-card-npc,
-  .turn-card.beat-card-walkon {
+  .turn-card.beat-card-walkon,
+  .turn-card.beat-card-narrator,
+  .turn-card.beat-card-continuation.beat-card-narrator {
     max-width: 85%;
   }
 }
@@ -2870,7 +2985,7 @@ textarea.field-control {
 @media (min-width: 960px) {
   .workspace-grid {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 410px;
+    grid-template-columns: minmax(0, 1fr) 460px;
     grid-template-rows: minmax(0, 1fr);
   }
 
@@ -2879,7 +2994,7 @@ textarea.field-control {
   }
 
   .workspace-grid.is-sidebar-collapsed .story-pane {
-    max-width: 920px;
+    max-width: 860px;
     margin: 0 auto;
     width: 100%;
   }
@@ -2931,6 +3046,16 @@ textarea.field-control {
     grid-column: 2;
     grid-row: 1;
     order: 0;
+  }
+}
+
+@media (min-width: 1280px) {
+  .workspace-grid {
+    grid-template-columns: minmax(0, 1fr) 520px;
+  }
+
+  .workspace-grid.is-sidebar-collapsed {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

@@ -1,4 +1,5 @@
 import { WorldsApi } from './api.mjs';
+import { AvatarEditorModal } from './components/AvatarEditorModal.mjs';
 import { CampaignBuilderModal } from './components/CampaignBuilderModal.mjs';
 import { CampaignModal } from './components/CampaignModal.mjs';
 import { CharacterModal } from './components/CharacterModal.mjs';
@@ -213,6 +214,7 @@ export class WorldsApp {
     String: 'string',
     Function: 'function',
     Number: 'number',
+    Object: 'object',
   });
   static #Sidebar = Object.freeze({
     DesktopMinWidth: 960,
@@ -264,6 +266,7 @@ export class WorldsApp {
   #campaignBuilderModal;
   #characterModal;
   #characterSheetModal;
+  #avatarEditorModal;
   #confirmModal;
 
   #health = null;
@@ -414,6 +417,51 @@ export class WorldsApp {
       documentRef: this.#documentRef,
     });
 
+    this.#avatarEditorModal = new AvatarEditorModal({
+      modalRoot,
+      documentRef: this.#documentRef,
+      windowRef: this.#windowRef,
+      avatarUrlBuilder,
+      onSaveAvatar: async (campaignId, characterId, payload) => {
+        const result = await this.#api.saveCharacterAvatar(campaignId, characterId, payload);
+        const updatedCharacter = result?.character ?? result;
+        if (
+          this.#activeCampaignId === campaignId &&
+          updatedCharacter !== null &&
+          typeof updatedCharacter === WorldsApp.#ValueType.Object
+        ) {
+          this.#applyUpdatedCharacter(updatedCharacter);
+        }
+        return updatedCharacter;
+      },
+      onDeleteAvatar: async (campaignId, characterId) => {
+        const result = await this.#api.deleteCharacterAvatar(campaignId, characterId);
+        const updatedCharacter = result?.character ?? result;
+        if (
+          this.#activeCampaignId === campaignId &&
+          updatedCharacter !== null &&
+          typeof updatedCharacter === WorldsApp.#ValueType.Object
+        ) {
+          this.#applyUpdatedCharacter(updatedCharacter);
+        }
+        return updatedCharacter;
+      },
+      onGenerateAvatar: (campaignId, characterId, payload, { signal } = {}) => {
+        return this.#api.generateCharacterAvatar(campaignId, characterId, payload, { signal });
+      },
+      onSaveDefaultImageModel: async (avatarImageModel) => {
+        const updatedSettings = await this.#api.updateSettings({ avatarImageModel });
+        this.#settings = updatedSettings;
+        this.#inspectorDrawer.setSettings(updatedSettings);
+        this.#avatarEditorModal.setSettings(updatedSettings);
+        this.#renderTopBar();
+      },
+      onRefreshModels: () => this.#loadModels(true),
+      onRequestConfirm: (confirmOptions) => {
+        this.#confirmModal.open(confirmOptions);
+      },
+    });
+
     this.#campaignBuilderModal = new CampaignBuilderModal({
       modalRoot,
       documentRef: this.#documentRef,
@@ -525,6 +573,9 @@ export class WorldsApp {
       documentRef: this.#documentRef,
       api: this.#api,
       avatarUrlBuilder,
+      onChangeAvatar: (character, triggerElement) => {
+        this.#openAvatarEditor(character, triggerElement, { returnToSheet: false });
+      },
       /**
        * @returns {void}
        */
@@ -577,6 +628,9 @@ export class WorldsApp {
         }
         this.#characterSheetModal.close({ restoreFocus: false });
         this.#openCharacterModal(fullCharacter, campaignId);
+      },
+      onChangeAvatar: (character, triggerElement) => {
+        this.#openAvatarEditor(character, triggerElement, { returnToSheet: true });
       },
       onSetPresence: async (characterId, mode) => {
         await this.#setCharacterPresence(characterId, mode);
@@ -794,6 +848,7 @@ export class WorldsApp {
               const latestSettings = await this.#api.getSettings();
               this.#settings = latestSettings;
               this.#inspectorDrawer.setSettings(latestSettings);
+              this.#avatarEditorModal.setSettings(latestSettings);
               this.#renderTopBar();
             }
           } catch (tabError) {
@@ -1035,6 +1090,7 @@ export class WorldsApp {
           const updatedSettings = await this.#api.updateSettings(patch);
           this.#settings = updatedSettings;
           this.#inspectorDrawer.setSettings(updatedSettings);
+          this.#avatarEditorModal.setSettings(updatedSettings);
           if (replaceWarnings) {
             this.#inspectorDrawer.setSettingsWarnings(updatedSettings.warnings);
           }
@@ -1586,6 +1642,7 @@ export class WorldsApp {
    */
   destroy() {
     this.#destroyed = true;
+    this.#avatarEditorModal.close({ restoreFocus: false, runAfterClose: false });
     if (this.#healthPollTimer !== null) {
       clearInterval(this.#healthPollTimer);
       this.#healthPollTimer = null;
@@ -1775,6 +1832,7 @@ export class WorldsApp {
       this.#campaignsNextCursor = campaignsPage.nextCursor ?? null;
 
       this.#inspectorDrawer.setSettings(settings);
+      this.#avatarEditorModal.setSettings(settings);
       this.#renderTopBar();
 
       if (this.#health?.sync?.mode === WorldsApp.SyncUi.Modes.R2 && !this.#destroyed) {
@@ -2116,6 +2174,7 @@ export class WorldsApp {
     this.#encountersLoadSeq += 1;
     this.#characterSheetRequestSeq += 1;
     this.#characterSheetModal.close({ restoreFocus: false });
+    this.#avatarEditorModal.close({ restoreFocus: false, runAfterClose: false });
     if (this.#castAbortController !== null) {
       this.#castAbortController.abort();
       this.#castAbortController = null;
@@ -2394,6 +2453,7 @@ export class WorldsApp {
     this.#modelCatalogError = '';
     this.#inspectorDrawer.setModelCatalogLoading(true);
     this.#characterModal.setModelCatalogLoading(true);
+    this.#avatarEditorModal.setCatalog(this.#modelCatalog, { loading: true });
 
     try {
       const catalog = refresh
@@ -2407,6 +2467,7 @@ export class WorldsApp {
       this.#modelCatalogError = '';
       this.#inspectorDrawer.setModelCatalog(catalog);
       this.#characterModal.setModelCatalog(catalog);
+      this.#avatarEditorModal.setCatalog(catalog, { loading: false });
     } catch (loadError) {
       if (requestSeq !== this.#modelLoadSeq || controller.signal.aborted) {
         return;
@@ -2416,6 +2477,7 @@ export class WorldsApp {
       this.#modelCatalogError = message;
       this.#inspectorDrawer.setModelCatalogError(message);
       this.#characterModal.setModelCatalogError(message);
+      this.#avatarEditorModal.setCatalog(this.#modelCatalog, { loading: false, errorMessage: message });
     }
   }
 
@@ -2817,6 +2879,26 @@ export class WorldsApp {
 
   /**
    * @param {string} characterId
+   * @returns {string}
+   */
+  #characterPresence(characterId) {
+    const campaign = this.#getActiveCampaign();
+    if (campaign === null) {
+      return WorldsApp.#Presence.Absent;
+    }
+    const presentIds = Array.isArray(campaign.sceneState?.presentIds) ? campaign.sceneState.presentIds : [];
+    const remoteIds = Array.isArray(campaign.sceneState?.remoteIds) ? campaign.sceneState.remoteIds : [];
+    if (presentIds.includes(characterId)) {
+      return WorldsApp.#Presence.Present;
+    }
+    if (remoteIds.includes(characterId)) {
+      return WorldsApp.#Presence.Remote;
+    }
+    return WorldsApp.#Presence.Absent;
+  }
+
+  /**
+   * @param {string} characterId
    * @param {HTMLElement | null} [triggerElement]
    * @returns {Promise<void>}
    */
@@ -2840,23 +2922,87 @@ export class WorldsApp {
       if (campaign === null) {
         return;
       }
-      const presentIds = Array.isArray(campaign.sceneState?.presentIds) ? campaign.sceneState.presentIds : [];
-      const remoteIds = Array.isArray(campaign.sceneState?.remoteIds) ? campaign.sceneState.remoteIds : [];
-      const presence = presentIds.includes(characterId)
-        ? WorldsApp.#Presence.Present
-        : remoteIds.includes(characterId)
-          ? WorldsApp.#Presence.Remote
-          : WorldsApp.#Presence.Absent;
       await this.#characterSheetModal.open({
         campaign,
         character: fullCharacter,
-        presence,
+        presence: this.#characterPresence(characterId),
         triggerElement,
       });
     } catch (loadError) {
       if (this.#activeCampaignId === campaignId && requestSeq === this.#characterSheetRequestSeq) {
         this.#setGlobalBanner(ErrorText.of(loadError), WorldsApp.#BannerLevel.Danger);
       }
+    }
+  }
+
+  /**
+   * @param {object} character
+   * @param {HTMLElement | null} triggerElement
+   * @param {{returnToSheet?: boolean}} [options]
+   * @returns {void}
+   */
+  #openAvatarEditor(character, triggerElement, { returnToSheet = false } = {}) {
+    const campaign = this.#getActiveCampaign();
+    if (campaign === null || character === null || typeof character !== WorldsApp.#ValueType.Object) {
+      return;
+    }
+    if (returnToSheet) {
+      this.#characterSheetModal.close({ restoreFocus: false });
+    } else {
+      this.#characterModal.close();
+    }
+    this.#avatarEditorModal.open({
+      campaign,
+      character,
+      catalog: this.#modelCatalog,
+      settings: this.#settings,
+      triggerElement: null,
+      onAfterClose: returnToSheet
+        ? (latestCharacter) => {
+            if (
+              this.#activeCampaignId !== campaign.id ||
+              latestCharacter === null ||
+              typeof latestCharacter !== WorldsApp.#ValueType.Object
+            ) {
+              return;
+            }
+            const currentCampaign = this.#getActiveCampaign();
+            if (currentCampaign === null) {
+              return;
+            }
+            void this.#characterSheetModal.open({
+              campaign: currentCampaign,
+              character: latestCharacter,
+              presence: this.#characterPresence(latestCharacter.id),
+              triggerElement: null,
+            });
+          }
+        : null,
+    });
+  }
+
+  /**
+   * @param {object} updatedCharacter
+   * @returns {void}
+   */
+  #applyUpdatedCharacter(updatedCharacter) {
+    if (
+      updatedCharacter === null ||
+      typeof updatedCharacter !== WorldsApp.#ValueType.Object ||
+      typeof updatedCharacter.id !== WorldsApp.#ValueType.String
+    ) {
+      return;
+    }
+    const exists = this.#activeCharacters.some((entry) => entry.id === updatedCharacter.id);
+    this.#activeCharacters = exists
+      ? this.#activeCharacters.map((entry) => (entry.id === updatedCharacter.id ? updatedCharacter : entry))
+      : [...this.#activeCharacters, updatedCharacter];
+    this.#chatView.setCharacters(this.#activeCharacters);
+    this.#inspectorDrawer.updateCharacter(updatedCharacter);
+    this.#renderSceneRibbon();
+    this.#syncComposerSuggestions();
+    if (this.#characterSheetModal.isOpen()) {
+      this.#characterSheetModal.updateCharacter(updatedCharacter);
     }
   }
 

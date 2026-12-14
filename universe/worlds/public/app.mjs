@@ -247,6 +247,17 @@ export class WorldsApp {
     View: 'view',
     Edit: 'edit',
   });
+  static #FindingJump = Object.freeze({
+    MaxLoadPages: 5,
+    PageLimit: 50,
+    Zero: 0,
+    One: 1,
+    InfoLevel: 'info',
+    DangerLevel: 'danger',
+    EarlierNoticePrefix: 'Turn #',
+    EarlierNoticeSuffix: ' is further back — click Load earlier in chat.',
+    MissingTurnNotice: 'Source turn is not in the loaded chat history.',
+  });
 
   #api;
   #rootElement;
@@ -686,25 +697,10 @@ export class WorldsApp {
         void this.#openCharacterPopup(characterId, triggerElement);
       },
       onLoadEarlier: async () => {
-        const campaignId = this.#activeCampaignId;
-        if (campaignId === null) {
-          return;
-        }
-        const currentCursor = this.#turnsNextCursor === null ? null : (this.#oldestTurnSeq ?? this.#turnsNextCursor);
-        if (currentCursor === null) {
-          return;
-        }
-        this.#chatView.setLoadingEarlier(true);
         try {
-          const page = await this.#api.listTurns(campaignId, { limit: 50, beforeSeq: currentCursor });
-          this.#oldestTurnSeq = page.items.length > 0
-            ? Math.min(this.#oldestTurnSeq ?? page.items[0].seq, ...page.items.map((turn) => turn.seq))
-            : this.#oldestTurnSeq;
-          this.#turnsNextCursor = page.nextCursor;
-          this.#chatView.prependTurnsPage(page);
+          await this.#loadEarlierTurnsPage();
         } catch (loadError) {
-          this.#chatView.setLoadingEarlier(false);
-          this.#setGlobalBanner(ErrorText.of(loadError), 'danger');
+          this.#setGlobalBanner(ErrorText.of(loadError), WorldsApp.#FindingJump.DangerLevel);
         }
       },
       onRegenerate: async () => {
@@ -1106,6 +1102,49 @@ export class WorldsApp {
             this.#refreshRulings(campaignId),
             this.#refreshMemory(campaignId),
           ]);
+        },
+        /**
+         * @param {{turnId: string, turnSeq: number | null, beatId: string | null}} target
+         * @returns {Promise<void>}
+         * @throws {Error}
+         */
+        onJumpToTurn: async ({ turnId, turnSeq, beatId }) => {
+          const campaignId = this.#activeCampaignId;
+          const loadSeq = this.#campaignLoadSeq;
+          if (campaignId === null) {
+            return;
+          }
+          if (!this.#chatView.hasTurn(turnId)) {
+            for (
+              let loadedPages = WorldsApp.#FindingJump.Zero;
+              loadedPages < WorldsApp.#FindingJump.MaxLoadPages &&
+              this.#turnsNextCursor !== null &&
+              !this.#chatView.hasTurn(turnId);
+              loadedPages += WorldsApp.#FindingJump.One
+            ) {
+              if (turnSeq !== null && this.#oldestTurnSeq !== null && this.#oldestTurnSeq <= turnSeq) {
+                break;
+              }
+              const loadedCount = await this.#loadEarlierTurnsPage();
+              if (this.#activeCampaignId !== campaignId || this.#campaignLoadSeq !== loadSeq) {
+                return;
+              }
+              if (loadedCount === WorldsApp.#FindingJump.Zero) {
+                break;
+              }
+            }
+          }
+          const jumped = this.#chatView.scrollToTurn(turnId, { beatId });
+          if (jumped) {
+            this.#inspectorDrawer.setOpen(false);
+          } else {
+            this.#setGlobalBanner(
+              turnSeq !== null
+                ? `${WorldsApp.#FindingJump.EarlierNoticePrefix}${turnSeq}${WorldsApp.#FindingJump.EarlierNoticeSuffix}`
+                : WorldsApp.#FindingJump.MissingTurnNotice,
+              WorldsApp.#FindingJump.InfoLevel,
+            );
+          }
         },
         /**
          * @param {number} openTotal
@@ -1691,6 +1730,7 @@ export class WorldsApp {
    */
   destroy() {
     this.#destroyed = true;
+    this.#chatView.destroy();
     this.#characterModal.close({ restoreFocus: false });
     this.#avatarEditorModal.close({ restoreFocus: false, runAfterClose: false });
     if (this.#healthPollTimer !== null) {
@@ -1985,6 +2025,44 @@ export class WorldsApp {
       }
     } catch (bootError) {
       this.#setGlobalBanner(ErrorText.of(bootError), 'danger');
+    }
+  }
+
+  /**
+   * @returns {Promise<number>}
+   * @throws {Error}
+   */
+  async #loadEarlierTurnsPage() {
+    const campaignId = this.#activeCampaignId;
+    const loadSeq = this.#campaignLoadSeq;
+    const currentCursor = this.#turnsNextCursor === null ? null : (this.#oldestTurnSeq ?? this.#turnsNextCursor);
+    if (campaignId === null || currentCursor === null) {
+      return WorldsApp.#FindingJump.Zero;
+    }
+    this.#chatView.setLoadingEarlier(true);
+    try {
+      const page = await this.#api.listTurns(campaignId, {
+        limit: WorldsApp.#FindingJump.PageLimit,
+        beforeSeq: currentCursor,
+      });
+      if (this.#activeCampaignId !== campaignId || this.#campaignLoadSeq !== loadSeq) {
+        return WorldsApp.#FindingJump.Zero;
+      }
+      this.#oldestTurnSeq = page.items.length > WorldsApp.#FindingJump.Zero
+        ? Math.min(
+          this.#oldestTurnSeq ?? page.items[WorldsApp.#FindingJump.Zero].seq,
+          ...page.items.map((turn) => turn.seq),
+        )
+        : this.#oldestTurnSeq;
+      this.#turnsNextCursor = page.nextCursor ?? null;
+      this.#chatView.prependTurnsPage(page);
+      return page.items.length;
+    } catch (loadError) {
+      if (this.#activeCampaignId !== campaignId || this.#campaignLoadSeq !== loadSeq) {
+        return WorldsApp.#FindingJump.Zero;
+      }
+      this.#chatView.setLoadingEarlier(false);
+      throw loadError;
     }
   }
 

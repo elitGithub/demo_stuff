@@ -1,6 +1,6 @@
 # Worlds Major Tasks Ledger
 
-Last updated: 2026-12-14 (Pedant Scoping, Output Cap & Non-Reasoning Scratchpad complete [Tasks 1–2]; Findings Actions, Beat Inline Editor Width, Book Tab Indicator & Alias Hygiene complete [Tasks 1–3: `18a4cd2`, `aefe4be` + Task 3]; RP #23 Ensemble Narrator Cast Handoff complete [Task 1: `3fc608c`]; Unified In-Memory SceneRoster, Explicit-Delta Director Presence & Scene Participant UI complete [Tasks 1–3: `9cc8cea`, `4bc60e0`, `a742fcb` + `Walk-on` -> `NPC` UI copy]; UI & Workspace Overhaul Phase 1: Playtest Reading UI, Image Avatars & Live HUD complete [Tasks 1–4]; OpenRouter Reasoning-Exhaustion 1-Shot Retry & Pedant Default `none` complete [`ee693a1`]; Multi-Model Refusal & Explicit-Content Routing complete [`440b279`])
+Last updated: 2026-12-14 (Finding Source Context & Turn Jump complete [Tasks 1–2: `3c639d9` + Task 2]; Tell Scribe Placement, Button Copy & Composer Muse queued; Pedant Scoping, Output Cap & Non-Reasoning Scratchpad complete [Tasks 1–2]; Findings Actions, Beat Inline Editor Width, Book Tab Indicator & Alias Hygiene complete [Tasks 1–3: `18a4cd2`, `aefe4be` + Task 3]; RP #23 Ensemble Narrator Cast Handoff complete [Task 1: `3fc608c`]; Unified In-Memory SceneRoster, Explicit-Delta Director Presence & Scene Participant UI complete [Tasks 1–3: `9cc8cea`, `4bc60e0`, `a742fcb` + `Walk-on` -> `NPC` UI copy]; UI & Workspace Overhaul Phase 1: Playtest Reading UI, Image Avatars & Live HUD complete [Tasks 1–4]; OpenRouter Reasoning-Exhaustion 1-Shot Retry & Pedant Default `none` complete [`ee693a1`]; Multi-Model Refusal & Explicit-Content Routing complete [`440b279`])
 
 Living index of completed foundations and upcoming major initiatives discussed for `universe/worlds`. Nothing in the upcoming sections is approved for implementation until brainstormed, specified under `docs/superpowers/specs/`, planned under `docs/superpowers/plans/`, and ruled on by the operator.
 
@@ -47,10 +47,22 @@ Living index of completed foundations and upcoming major initiatives discussed f
 | RP #23 Ensemble Narrator Cast Handoff (prompt-only Ensemble cast boundary & recency handoff: tightened `Director.Settings.EnsembleWalkOnIntentRule` & Ensemble `<narrator>` template against anonymous cast cues, tightened `Narrator` Rule 2 against anonymous/`@:` cast voicing, added `stageCastNames` option & `In-scene cast` handoff line inside Ensemble `[Stage note]` with walk-on-inclusive paragraph-total phrasing while keeping `ProseGuidance` `ReplyLength` targets untouched, wired canonical deduplicated `ensembleStageCastNames` through `TurnEngine` budget assembly and narrator payload) | `docs/superpowers/specs/2026-12-13-ensemble-narrator-cast-handoff-design.md`, `docs/superpowers/plans/2026-12-14-ensemble-narrator-cast-handoff.md`, `docs/RP-TUNING-LEDGER.md` | Done (Task 1) | `3fc608c` |
 | Findings Actions, Beat Inline Editor Width, Book Tab Indicator & Alias Hygiene (Task 1 [`18a4cd2`]: `PedantService` `SecretLeak`-only `Told` guard, guaranteed `Ruled` overwrite across `Fixed`/`Build`/re-pinned/`Reported`/combine-collision paths; Task 2 [`aefe4be`]: `ScribeReplay` `Replaced` `aka` exclusion & `ScribeText.normaliseName` dedup, tightened `ScribeAnalyzer` `aka` rules, `ScribeOperationFilter` `Refine`/`Change`/`Fact`/`Alias` `aka` guards; Task 3: Fork 5 structured per-kind Findings cards & concise `PedantService` summaries, `.turn-card-editing` full-width `rows = 7` beat inline editor, top `Book` tab amber `.pending-dot` with `title`/`aria-label` & `.tab-btn` `overflow: hidden`) | `docs/superpowers/specs/2026-12-14-findings-editor-book-badge-fixes-design.md`, `docs/superpowers/plans/2026-12-14-findings-editor-book-badge-fixes.md` | Done (Tasks 1–3) | `18a4cd2`, `aefe4be` + Task 3 |
 | Pedant Scoping, Output Cap & Non-Reasoning Scratchpad (Task 1 [`d093c4c`]: optional `maxReasoningHeadroom` ceiling in `OpenRouterClient` and `FormatRepair`; Task 2: `PedantService` scoped `LEDGER` preserving full `SUBJECT ROSTER` and `DOES NOT KNOW` `(hidden)` facts, stored-message `sceneNumber`/`sceneStateAfter` backfill on `beats`, `8,000`-char / `20`-turn / `MinRecentMessages: 2` / `sceneNumber`-bounded `RECENT MESSAGES`, `1,500`-token output cap + `1,500` headroom ceiling, and `reasoning: none`-only `<check>` scratchpad with closed-tag stripping & repair fallback) | `docs/superpowers/specs/2026-12-13-pedant-scoping-cap-scratchpad-design.md`, `docs/superpowers/plans/2026-12-13-pedant-scoping-cap-scratchpad.md` | Done (Tasks 1–2) | `d093c4c` + Task 2 |
+| Finding Source Context & Turn Jump (Task 1 [`3c639d9`]: `FindingExcerpt` whole-word token matching & centered word-snapped excerpts, batched `SqliteStore.listFindings` `turns`/`beats` enrichment with zero schema changes; Task 2: `Turn #N` jump button & per-kind excerpt rendering in `InspectorDrawer`, `ChatView.hasTurn`/`scrollToTurn`/`destroy` highlight ring across NPC/player/narrator cards, shared `#loadEarlierTurnsPage` 5-page auto-load jump & campaign-switch race guards in `WorldsApp`, theme tokens in `styles.css`) | `docs/superpowers/specs/2026-12-14-finding-source-context-turn-jump-design.md`, `docs/superpowers/plans/2026-12-14-finding-source-context-turn-jump.md` | Done (Tasks 1–2) | `3c639d9` + Task 2 |
 
 ---
 
 ## Upcoming Major Tasks
+
+### Tell Scribe Placement, Button Copy & Composer Muse Surface
+
+- **Reference:** `public/components/InspectorDrawer.mjs`, `public/components/ComposerBar.mjs`, `public/app.mjs`
+- **Status:** Queued by operator 2026-12-14 (not yet brainstormed/specified).
+- **Goal:**
+  - Move `Tell Scribe` above the `Memory (Book)` list so operators do not scroll past the full book to file a ruling.
+  - Replace the ambiguous `'Work it out'` preview button label with clear copy.
+  - Surface `Muse` near the main chat composer bar alongside `Suggest a reply`.
+
+---
 
 ### Walk-On Promotion Wizard
 

@@ -700,6 +700,16 @@ export class InspectorDrawer {
     Zero: 0,
     FunctionType: 'function',
     StringType: 'string',
+    TurnPrefix: 'Turn #',
+    JumpToTurnAriaPrefix: 'Jump to turn ',
+    TurnJumpButtonClass: 'finding-turn-jump',
+    ExcerptClass: 'item-meta finding-excerpt',
+    StorySpeakerPrefix: 'Story (',
+    StorySpeakerSuffix: '): ',
+    SpeakerExcerptSuffix: ': "',
+    QuoteClose: '"',
+    JumpingLabel: 'Jumping...',
+    AriaLabelAttr: 'aria-label',
   });
 
   static #AppearanceUi = Object.freeze({
@@ -954,6 +964,7 @@ export class InspectorDrawer {
     rulingsNextCursor: null,
     rulingsLoadingMore: false,
   };
+  #jumpingFindingId = null;
 
   #settingsData = {
     serverSettings: null,
@@ -995,7 +1006,7 @@ export class InspectorDrawer {
   };
 
   /**
-   * @param {{drawerElement: HTMLElement, backdropElement: HTMLElement, documentRef?: Document | null, callbacks: Record<string, Function>, appearancePrefs?: unknown, onChangeAppearance?: ((prefs: Readonly<{theme: string, proseFont: string, proseSize: number}>) => void) | null}} [options]
+   * @param {{drawerElement: HTMLElement, backdropElement: HTMLElement, documentRef?: Document | null, callbacks: Record<string, Function> & {onJumpToTurn?: ((target: {turnId: string, turnSeq: number | null, beatId: string | null}) => Promise<void> | void) | null}, appearancePrefs?: unknown, onChangeAppearance?: ((prefs: Readonly<{theme: string, proseFont: string, proseSize: number}>) => void) | null}} [options]
    * @throws {TypeError}
    */
   constructor(options = {}) {
@@ -1340,6 +1351,7 @@ export class InspectorDrawer {
       this.#liveDepartedEncounterNpcsTotal = InspectorDrawer.#SettingsNumbers.Zero;
       this.#liveDepartedEncounterNpcsNextCursor = null;
       this.#liveDepartedLoadingMore = false;
+      this.#jumpingFindingId = null;
       this.#resetQuickAddNpcState();
     }
     if (resetDraft || previousId !== nextId) {
@@ -4501,6 +4513,7 @@ export class InspectorDrawer {
         openTitle.className = 'section-title';
         openTitle.textContent = `Open Findings (${this.#findingsData.total})`;
         openHeader.append(openTitle);
+        const isJumping = this.#jumpingFindingId !== null;
         if (
           this.#findingsData.total > InspectorDrawer.#Findings.Zero &&
           typeof this.#callbacks.onDismissAllFindings === InspectorDrawer.#Findings.FunctionType
@@ -4510,9 +4523,13 @@ export class InspectorDrawer {
               id: InspectorDrawer.#Findings.DismissAllButtonId,
               variant: InspectorDrawer.#Findings.GhostVariant,
               compact: true,
-              disabled: this.#findingsData.resolvingId !== null,
+              disabled: this.#findingsData.resolvingId !== null || isJumping,
               onClick: () => {
-                if (this.#findingsData.resolvingId !== null || this.#findingsData.total <= InspectorDrawer.#Findings.Zero) {
+                if (
+                  this.#findingsData.resolvingId !== null ||
+                  this.#jumpingFindingId !== null ||
+                  this.#findingsData.total <= InspectorDrawer.#Findings.Zero
+                ) {
                   return;
                 }
                 this.#callbacks.onDismissAllFindings(this.#findingsData.total);
@@ -4541,6 +4558,13 @@ export class InspectorDrawer {
             const bookText = this.#trimFindingText(finding.bookText);
             const quote = this.#trimFindingText(finding.quote);
             const summary = this.#trimFindingText(finding.summary);
+            const turnSeq = Number.isInteger(finding.turnSeq) && finding.turnSeq > findingsCopy.Zero
+              ? finding.turnSeq
+              : null;
+            const turnId = this.#trimFindingText(finding.turnId);
+            const turnBeatId = this.#trimFindingText(finding.turnBeatId) || null;
+            const turnSpeaker = this.#trimFindingText(finding.turnSpeaker);
+            const turnExcerpt = this.#trimFindingText(finding.turnExcerpt);
 
             const headRow = this.#documentRef.createElement(findingsCopy.DivTag);
             headRow.className = findingsCopy.HeaderRowClass;
@@ -4556,6 +4580,52 @@ export class InspectorDrawer {
               categoryEl.textContent = category;
               headRow.append(categoryEl);
             }
+            if (turnSeq !== null && turnId.length > findingsCopy.Zero) {
+              if (typeof this.#callbacks.onJumpToTurn === findingsCopy.FunctionType) {
+                const jumpBtn = this.#buildButton(`${findingsCopy.TurnPrefix}${turnSeq}`, {
+                  variant: findingsCopy.GhostVariant,
+                  compact: true,
+                  busy: this.#jumpingFindingId === finding.id,
+                  busyLabel: findingsCopy.JumpingLabel,
+                  disabled: isJumping || this.#findingsData.resolvingId !== null,
+                  onClick: async () => {
+                    if (this.#jumpingFindingId !== null || this.#findingsData.resolvingId !== null) {
+                      return;
+                    }
+                    const switchSeq = this.#castRequestSeq;
+                    this.#jumpingFindingId = finding.id;
+                    this.#findingsData.error = InspectorDrawer.#EmptyText;
+                    this.render();
+                    try {
+                      await this.#callbacks.onJumpToTurn({
+                        turnId,
+                        turnSeq,
+                        beatId: turnBeatId,
+                      });
+                    } catch (jumpError) {
+                      if (this.#castRequestSeq === switchSeq) {
+                        this.#findingsData.error = ErrorText.of(jumpError);
+                      }
+                    } finally {
+                      if (this.#castRequestSeq === switchSeq) {
+                        if (this.#jumpingFindingId === finding.id) {
+                          this.#jumpingFindingId = null;
+                        }
+                        this.render();
+                      }
+                    }
+                  },
+                });
+                jumpBtn.classList.add(findingsCopy.TurnJumpButtonClass);
+                jumpBtn.setAttribute(findingsCopy.AriaLabelAttr, `${findingsCopy.JumpToTurnAriaPrefix}${turnSeq}`);
+                headRow.append(jumpBtn);
+              } else {
+                const turnMetaEl = this.#documentRef.createElement(findingsCopy.SpanTag);
+                turnMetaEl.className = findingsCopy.ItemMetaClass;
+                turnMetaEl.textContent = `${findingsCopy.TurnPrefix}${turnSeq}`;
+                headRow.append(turnMetaEl);
+              }
+            }
             card.append(headRow);
 
             const isResolving = this.#findingsData.resolvingId === finding.id;
@@ -4565,7 +4635,7 @@ export class InspectorDrawer {
             switch (finding.kind) {
               case findingsCopy.KindSecretLeak: {
                 this.#appendFindingTitle(card, summary.length > findingsCopy.Zero ? summary : subjectName);
-                this.#appendFindingDetails(card, bookText, quote);
+                this.#appendFindingDetails(card, bookText, quote, turnExcerpt, turnSpeaker);
 
                 const speakerId = this.#trimFindingText(finding.speakerCharacterId);
                 const factId = this.#trimFindingText(finding.factId);
@@ -4591,6 +4661,7 @@ export class InspectorDrawer {
                     compact: true,
                     busy: isResolving,
                     busyLabel: findingsCopy.WorkingLabel,
+                    disabled: isJumping,
                     onClick: () => this.#resolveFindingCard(finding.id, { action: findingsCopy.ActionDismissed }),
                   }),
                   this.#buildButton(toldLabel, {
@@ -4598,7 +4669,7 @@ export class InspectorDrawer {
                     compact: true,
                     busy: isResolving,
                     busyLabel: findingsCopy.WorkingLabel,
-                    disabled: !canTell,
+                    disabled: !canTell || isJumping,
                     onClick: async () => {
                       if (!canTell) {
                         return;
@@ -4614,6 +4685,14 @@ export class InspectorDrawer {
                   ? `${findingsCopy.MisspellingQuoteOpen}${quote}${findingsCopy.MisspellingArrow}${subjectName}${findingsCopy.MisspellingQuestion}`
                   : summary;
                 this.#appendFindingTitle(card, titleText);
+                if (turnExcerpt.length > findingsCopy.Zero) {
+                  const excerptEl = this.#documentRef.createElement(findingsCopy.DivTag);
+                  excerptEl.className = findingsCopy.ExcerptClass;
+                  excerptEl.textContent = turnSpeaker.length > findingsCopy.Zero
+                    ? `${turnSpeaker}${findingsCopy.SpeakerExcerptSuffix}${turnExcerpt}${findingsCopy.QuoteClose}`
+                    : `${findingsCopy.MisspellingQuoteOpen}${turnExcerpt}${findingsCopy.QuoteClose}`;
+                  card.append(excerptEl);
+                }
 
                 const initialValue = this.#getFindingReplacementValue(finding);
                 const addAliasBtn = this.#buildButton(findingsCopy.AddAliasButtonLabel, {
@@ -4621,7 +4700,7 @@ export class InspectorDrawer {
                   compact: true,
                   busy: isResolving,
                   busyLabel: findingsCopy.WorkingLabel,
-                  disabled: isResolving || initialValue.trim().length === findingsCopy.Zero,
+                  disabled: isResolving || isJumping || initialValue.trim().length === findingsCopy.Zero,
                   onClick: async () => {
                     const trimmed = this.#getFindingReplacementValue(finding).trim();
                     if (trimmed.length === findingsCopy.Zero) {
@@ -4639,7 +4718,7 @@ export class InspectorDrawer {
                   findingsCopy.AliasPlaceholder,
                   isResolving,
                   () => {
-                    addAliasBtn.disabled = isResolving || replacementInput.value.trim().length === findingsCopy.Zero;
+                    addAliasBtn.disabled = isResolving || isJumping || replacementInput.value.trim().length === findingsCopy.Zero;
                   },
                 );
                 card.append(this.#buildField(findingsCopy.AliasInputLabel, replacementInput));
@@ -4655,6 +4734,7 @@ export class InspectorDrawer {
                     compact: true,
                     busy: isResolving,
                     busyLabel: findingsCopy.WorkingLabel,
+                    disabled: isJumping,
                     onClick: () => this.#resolveFindingCard(
                       finding.id,
                       { action: findingsCopy.ActionDismissed },
@@ -4668,7 +4748,7 @@ export class InspectorDrawer {
               case findingsCopy.KindContradiction:
               default: {
                 this.#appendFindingTitle(card, subjectName.length > findingsCopy.Zero ? subjectName : summary);
-                this.#appendFindingDetails(card, bookText, quote);
+                this.#appendFindingDetails(card, bookText, quote, turnExcerpt, turnSpeaker);
 
                 const replacementInput = this.#buildFindingReplacementInput(
                   finding,
@@ -4688,6 +4768,7 @@ export class InspectorDrawer {
                     compact: true,
                     busy: isResolving,
                     busyLabel: findingsCopy.WorkingLabel,
+                    disabled: isJumping,
                     onClick: () => this.#resolveFindingCard(
                       finding.id,
                       { action: findingsCopy.ActionDismissed },
@@ -4699,6 +4780,7 @@ export class InspectorDrawer {
                     compact: true,
                     busy: isResolving,
                     busyLabel: findingsCopy.WorkingLabel,
+                    disabled: isJumping,
                     onClick: async () => {
                       const trimmed = this.#getFindingReplacementValue(finding).trim();
                       await this.#resolveFindingCard(
@@ -6817,9 +6899,17 @@ export class InspectorDrawer {
    * @param {HTMLElement} card
    * @param {string} bookText
    * @param {string} quote
+   * @param {string} [turnExcerpt]
+   * @param {string} [turnSpeaker]
    * @returns {void}
    */
-  #appendFindingDetails(card, bookText, quote) {
+  #appendFindingDetails(
+    card,
+    bookText,
+    quote,
+    turnExcerpt = InspectorDrawer.#EmptyText,
+    turnSpeaker = InspectorDrawer.#EmptyText,
+  ) {
     const findingsCopy = InspectorDrawer.#Findings;
     if (bookText.length > findingsCopy.Zero) {
       const bookEl = this.#documentRef.createElement(findingsCopy.DivTag);
@@ -6827,10 +6917,14 @@ export class InspectorDrawer {
       bookEl.textContent = `${findingsCopy.BookPrefix}${bookText}`;
       card.append(bookEl);
     }
-    if (quote.length > findingsCopy.Zero) {
+    const hasExcerpt = turnExcerpt.length > findingsCopy.Zero;
+    const storyText = hasExcerpt ? turnExcerpt : quote;
+    if (storyText.length > findingsCopy.Zero) {
       const storyEl = this.#documentRef.createElement(findingsCopy.DivTag);
-      storyEl.className = findingsCopy.ItemMetaClass;
-      storyEl.textContent = `${findingsCopy.StoryPrefix}${quote}`;
+      storyEl.className = hasExcerpt ? findingsCopy.ExcerptClass : findingsCopy.ItemMetaClass;
+      storyEl.textContent = hasExcerpt && turnSpeaker.length > findingsCopy.Zero
+        ? `${findingsCopy.StorySpeakerPrefix}${turnSpeaker}${findingsCopy.StorySpeakerSuffix}${storyText}`
+        : `${findingsCopy.StoryPrefix}${storyText}`;
       card.append(storyEl);
     }
   }
@@ -6880,7 +6974,7 @@ export class InspectorDrawer {
    * @returns {Promise<void>}
    */
   async #resolveFindingCard(findingId, payload, options = {}) {
-    if (this.#findingsData.resolvingId !== null) {
+    if (this.#findingsData.resolvingId !== null || this.#jumpingFindingId !== null) {
       return;
     }
     this.#findingsData.resolvingId = findingId;

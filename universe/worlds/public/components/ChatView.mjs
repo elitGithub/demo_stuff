@@ -124,6 +124,15 @@ export class ChatView {
   static #One = 1;
   static #Two = 2;
   static #TurnCardEditingClass = 'turn-card-editing';
+  static #TurnCardHighlightedClass = 'turn-card-highlighted';
+  static #TurnCardSelector = '.turn-card';
+  static #HighlightDurationMs = 2400;
+  static #ScrollBehaviorSmooth = 'smooth';
+  static #ScrollBlockCenter = 'center';
+  static #FunctionType = 'function';
+  static #StringType = 'string';
+  static #NumberType = 'number';
+  static #HighlightDurationError = 'highlightDurationMs must be a non-negative finite number.';
   static #EditTextareaRows = 7;
   static #Event = Object.freeze({
     Click: 'click',
@@ -189,10 +198,13 @@ export class ChatView {
   #savingEdit = false;
   #editError = ChatView.#EmptyText;
   #actionBusy = false;
+  #highlightDurationMs;
+  #highlightTimer = null;
+  #highlightedElement = null;
 
   /**
-   * @param {{container: HTMLElement, documentRef?: Document | null, onLoadEarlier: () => Promise<void> | void, onRegenerate: () => Promise<void> | void, onSaveEdit: (turnId: string, payload: {text: string, beatId: string | null}) => Promise<void>, onRequestDelete: () => void, avatarUrlBuilder?: ((characterId: string, updatedAt: string | null) => string) | null, onOpenCharacterSheet?: ((characterId: string, triggerElement: HTMLElement) => void) | null}} [options]
-   * @throws {TypeError}
+   * @param {{container: HTMLElement, documentRef?: Document | null, onLoadEarlier: () => Promise<void> | void, onRegenerate: () => Promise<void> | void, onSaveEdit: (turnId: string, payload: {text: string, beatId: string | null}) => Promise<void>, onRequestDelete: () => void, avatarUrlBuilder?: ((characterId: string, updatedAt: string | null) => string) | null, onOpenCharacterSheet?: ((characterId: string, triggerElement: HTMLElement) => void) | null, highlightDurationMs?: number}} [options]
+   * @throws {TypeError | RangeError}
    */
   constructor(options = {}) {
     if (options === null || typeof options !== 'object' || Array.isArray(options)) {
@@ -207,6 +219,7 @@ export class ChatView {
       onRequestDelete,
       avatarUrlBuilder = null,
       onOpenCharacterSheet = null,
+      highlightDurationMs = ChatView.#HighlightDurationMs,
     } = options;
     if (container === null || typeof container !== 'object') {
       throw new TypeError('container element is required.');
@@ -225,6 +238,13 @@ export class ChatView {
     ) {
       throw new TypeError('ChatView optional callbacks must be functions or null.');
     }
+    if (
+      typeof highlightDurationMs !== ChatView.#NumberType ||
+      !Number.isFinite(highlightDurationMs) ||
+      highlightDurationMs < ChatView.#Zero
+    ) {
+      throw new RangeError(ChatView.#HighlightDurationError);
+    }
     this.#container = container;
     this.#documentRef = documentRef ?? (typeof document !== 'undefined' ? document : null);
     this.#onLoadEarlier = onLoadEarlier;
@@ -233,6 +253,7 @@ export class ChatView {
     this.#onRequestDelete = onRequestDelete;
     this.#avatarUrlBuilder = avatarUrlBuilder;
     this.#onOpenCharacterSheet = onOpenCharacterSheet;
+    this.#highlightDurationMs = highlightDurationMs;
   }
 
   /**
@@ -655,9 +676,88 @@ export class ChatView {
   }
 
   /**
+   * @param {string} turnId
+   * @returns {boolean}
+   */
+  hasTurn(turnId) {
+    return typeof turnId === ChatView.#StringType && this.#turns.some((turn) => turn.id === turnId);
+  }
+
+  /**
+   * @param {string} turnId
+   * @param {{beatId?: string | null}} [options]
+   * @returns {boolean}
+   */
+  scrollToTurn(turnId, options = {}) {
+    if (typeof turnId !== ChatView.#StringType || turnId.trim().length === ChatView.#Zero) {
+      return false;
+    }
+    const normalizedBeatId = typeof options?.beatId === ChatView.#StringType && options.beatId.trim().length > ChatView.#Zero
+      ? options.beatId.trim()
+      : null;
+    const cards = this.#container.querySelectorAll(ChatView.#TurnCardSelector);
+    let fallbackTarget = null;
+    let exactTarget = null;
+    for (const card of cards) {
+      if (card.getAttribute(ChatView.#DataTurnIdAttr) !== turnId) {
+        continue;
+      }
+      if (fallbackTarget === null) {
+        fallbackTarget = card;
+      }
+      if (normalizedBeatId !== null && card.getAttribute(ChatView.#DataBeatIdAttr) === normalizedBeatId) {
+        exactTarget = card;
+        break;
+      }
+    }
+    const target = exactTarget ?? fallbackTarget;
+    if (target === null) {
+      return false;
+    }
+    this.#clearTurnHighlight();
+    if (typeof target.scrollIntoView === ChatView.#FunctionType) {
+      target.scrollIntoView({
+        behavior: ChatView.#ScrollBehaviorSmooth,
+        block: ChatView.#ScrollBlockCenter,
+      });
+    }
+    target.classList.add(ChatView.#TurnCardHighlightedClass);
+    this.#highlightedElement = target;
+    this.#highlightTimer = setTimeout(() => {
+      this.#clearTurnHighlight();
+    }, this.#highlightDurationMs);
+    if (typeof this.#highlightTimer?.unref === ChatView.#FunctionType) {
+      this.#highlightTimer.unref();
+    }
+    return true;
+  }
+
+  /**
+   * @returns {void}
+   */
+  destroy() {
+    this.#clearTurnHighlight();
+  }
+
+  /**
+   * @returns {void}
+   */
+  #clearTurnHighlight() {
+    if (this.#highlightTimer !== null) {
+      clearTimeout(this.#highlightTimer);
+      this.#highlightTimer = null;
+    }
+    if (this.#highlightedElement !== null) {
+      this.#highlightedElement.classList.remove(ChatView.#TurnCardHighlightedClass);
+      this.#highlightedElement = null;
+    }
+  }
+
+  /**
    * @returns {void}
    */
   render() {
+    this.#clearTurnHighlight();
     if (this.#documentRef === null) {
       return;
     }

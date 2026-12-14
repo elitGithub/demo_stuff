@@ -38633,3 +38633,950 @@ describe(FindingsEditorBookBadgeSuite.SuiteName, () => {
     assert.equal(bookTabClean.getAttribute(suite.Attr.AriaLabel), null);
   });
 });
+
+const FindingSourceContextAndJumpUiSuite = Object.freeze({
+  SuiteName: 'Finding Source Context & Turn Jump UI (InspectorDrawer, ChatView, WorldsApp, styles.css)',
+  Number: Object.freeze({
+    Zero: 0,
+    One: 1,
+    Two: 2,
+    Three: 3,
+    Four: 4,
+    Five: 5,
+    SeqSeven: 7,
+    SeqFortyTwo: 42,
+    SeqFifty: 50,
+    SeqEighty: 80,
+    SeqNinety: 90,
+    SeqOneHundred: 100,
+    SeqTwoHundred: 200,
+    TotalTurns: 400,
+    MobileWidth: 390,
+    ShortHighlightMs: 25,
+    WaitHighlightMs: 55,
+    InitialFetchCount: 1,
+    TwoExtraFetchesCount: 3,
+    MaxCapTotalFetches: 6,
+  }),
+  Tab: Object.freeze({
+    Findings: 'findings',
+  }),
+  Selector: Object.freeze({
+    Drawer: '#inspector-drawer',
+    Backdrop: '#drawer-backdrop',
+    ChatView: '#chat-view',
+    InspectorToggleBtn: '#inspector-toggle-btn',
+    DrawerTabBook: '#drawer-tab-book',
+    DrawerSubTabFindings: '#drawer-subtab-findings',
+    GlobalStatusBanner: '#global-status-banner',
+    DismissAllBtn: '#findings-dismiss-all-btn',
+    ItemCard: '.item-card',
+    ItemCardRow: '.item-card-row',
+    ItemMeta: '.item-meta',
+    FindingTurnJump: '.finding-turn-jump',
+    FindingExcerpt: '.finding-excerpt',
+    TurnCard: '.turn-card',
+    TurnCardHighlighted: '.turn-card-highlighted',
+    DangerAlert: 'is-danger',
+    SpanTag: 'span',
+    ButtonTag: 'button',
+    ReplacementPrefix: '#finding-replacement-',
+  }),
+  ClassName: Object.freeze({
+    IsOpen: 'is-open',
+  }),
+  Attr: Object.freeze({
+    AriaLabel: 'aria-label',
+    DataTurnId: 'data-turn-id',
+    DataBeatId: 'data-beat-id',
+  }),
+  Event: Object.freeze({
+    Click: 'click',
+    Input: 'input',
+  }),
+  Method: Object.freeze({
+    Get: 'GET',
+  }),
+  Status: Object.freeze({
+    Ok: 200,
+    ServerError: 500,
+  }),
+  Route: Object.freeze({
+    CampOneTurns: '/api/campaigns/camp-1/turns',
+    CampOneFindings: '/api/campaigns/camp-1/findings',
+    CampTwoTurns: '/api/campaigns/camp-2/turns',
+    CampTwoFindings: '/api/campaigns/camp-2/findings',
+  }),
+  QueryParam: Object.freeze({
+    BeforeSeq: 'beforeSeq',
+  }),
+  Scroll: Object.freeze({
+    BehaviorSmooth: 'smooth',
+    BlockCenter: 'center',
+  }),
+  Label: Object.freeze({
+    TurnFortyTwo: 'Turn #42',
+    JumpToTurnFortyTwoAria: 'Jump to turn 42',
+    TurnSeven: 'Turn #7',
+    JumpToTurnSevenAria: 'Jump to turn 7',
+    TurnOneHundred: 'Turn #100',
+    Jumping: 'Jumping...',
+    Dismiss: 'Dismiss',
+    AddAlias: 'Add alias',
+    KeepBook: 'Keep book',
+    OverrideBook: 'Override book',
+    LoadEarlier: 'Load earlier',
+    TurnUndefinedPrefix: 'Turn #undefined',
+    LyraBranExcerpt: 'Lyra: "...asked Bran to check the gate..."',
+    AnonBranExcerpt: '"...asked Bran to check the gate..."',
+    StoryMaraPony: 'Story (Mara): ...the two small mountain ponies scrambled up the grade...',
+    StoryFallbackPony: 'Story: mountain ponies',
+    StoryMaraSecret: 'Story (Mara): ...she slipped the spare key beneath the hearthstone...',
+    FurtherBackBanner: 'Turn #7 is further back — click Load earlier in chat.',
+  }),
+  Sample: Object.freeze({
+    FindingNameId: 'find-name-42',
+    FindingContraId: 'find-contra-42',
+    FindingFallbackId: 'find-contra-fallback',
+    FindingLeakId: 'find-leak-7',
+    FindingNoSeqId: 'find-no-seq',
+    SubjectBram: 'Bram Oakhart',
+    SubjectRaiders: 'The Seven Raiders',
+    SubjectVault: 'Silver Vault',
+    CategoryFeature: 'feature',
+    CategorySecret: 'secret',
+    BookTwoHorses: 'Two tall warhorses',
+    BookHiddenKey: 'Only Mara knows the spare key location',
+    QuoteBran: 'Bran',
+    QuotePonies: 'mountain ponies',
+    QuoteSpareKey: 'spare key',
+    SummaryName: 'Name mismatch.',
+    SummaryContra: 'Mount mismatch.',
+    SummaryLeak: 'Key secret leaked.',
+    SpeakerLyra: 'Lyra',
+    SpeakerMara: 'Mara',
+    SpeakerNarrator: 'Narrator',
+    ExcerptBran: '...asked Bran to check the gate...',
+    ExcerptPonies: '...the two small mountain ponies scrambled up the grade...',
+    ExcerptSecret: '...she slipped the spare key beneath the hearthstone...',
+    WhitespaceOnly: '   ',
+    EmptyText: '',
+    TurnPrefix: 'turn-',
+    BeatPrefix: 'beat-',
+    BeatExtraSuffix: '-b',
+    TurnFortyTwoId: 'turn-42',
+    TurnNinetyNineId: 'turn-99',
+    TurnEightyId: 'turn-80',
+    TurnFiftyId: 'turn-50',
+    TurnSevenId: 'turn-7',
+    BeatFortyTwoAId: 'beat-42',
+    BeatFortyTwoBId: 'beat-42-b',
+    BeatMissingId: 'beat-missing',
+    TurnLineAlpha: 'The lantern flickered in the corridor.',
+    TurnLineBeta: 'Mara reached for the iron ring.',
+    TurnLineOlder: 'Older chronicle passage.',
+    TurnLineCampTwo: 'Second campaign harbor bell.',
+    CampTwoId: 'camp-2',
+    CampTwoTitle: 'Second Campaign',
+    CampTwoFindingId: 'find-camp-2',
+    CampTwoLineText: 'Harbor watch line.',
+    AliasTyped: 'Branley',
+    JumpNetworkError: 'Turns page fetch failed.',
+    StaleJumpError: 'Stale camp-1 jump rejected.',
+  }),
+  Css: Object.freeze({
+    StylesFile: 'styles.css',
+    Utf8: 'utf8',
+    RootSelector: ':root',
+    LightRootSelector: ':root[data-theme="light"]',
+    HighlightTokenDecl: '--highlight-ring-shadow:',
+    JumpSelector: '.finding-turn-jump',
+    JumpMarginDecl: 'margin-left: auto',
+    ExcerptSelector: '.finding-excerpt',
+    ExcerptStyleDecl: 'font-style: italic',
+    HighlightSelector: '.turn-card.turn-card-highlighted, .turn-card.beat-card-continuation.turn-card-highlighted, .turn-card.beat-card-narrator.turn-card-highlighted, .turn-card.beat-card-continuation.beat-card-narrator.turn-card-highlighted',
+    HighlightOutlineDecl: 'outline: 2px solid var(--border-accent)',
+    HighlightShadowDecl: 'box-shadow: var(--highlight-ring-shadow)',
+    ReducedMotionAtRule: '@media (prefers-reduced-motion: reduce)',
+  }),
+});
+
+describe(FindingSourceContextAndJumpUiSuite.SuiteName, () => {
+  /**
+   * @param {{onJumpToTurn?: ((target: {turnId: string, turnSeq: number | null, beatId: string | null}) => Promise<void> | void) | null, withDismissAll?: boolean}} [options]
+   * @returns {{drawer: InspectorDrawer, drawerEl: object}}
+   * @throws {TypeError}
+   */
+  function createJumpFindingsDrawer({ onJumpToTurn = null, withDismissAll = false } = {}) {
+    const suite = FindingSourceContextAndJumpUiSuite;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const drawerEl = shell.querySelector(suite.Selector.Drawer);
+    const callbacks = {
+      onOpenChange: () => {},
+      onTabChange: async () => {},
+      onResolveFinding: async () => {},
+    };
+    if (onJumpToTurn !== null) {
+      callbacks.onJumpToTurn = onJumpToTurn;
+    }
+    if (withDismissAll) {
+      callbacks.onDismissAllFindings = () => {};
+    }
+    const drawer = new InspectorDrawer({
+      drawerElement: drawerEl,
+      backdropElement: shell.querySelector(suite.Selector.Backdrop),
+      documentRef,
+      callbacks,
+    });
+    drawer.setCampaign(BrowserCampaign);
+    drawer.setTab(suite.Tab.Findings);
+    return { drawer, drawerEl };
+  }
+
+  /**
+   * @param {number} seq
+   * @param {string} text
+   * @returns {object}
+   */
+  function buildJumpTurn(seq, text) {
+    const suite = FindingSourceContextAndJumpUiSuite;
+    const turnId = `${suite.Sample.TurnPrefix}${seq}`;
+    const beatId = `${suite.Sample.BeatPrefix}${seq}`;
+    return {
+      id: turnId,
+      seq,
+      role: TurnRole.Assistant,
+      mode: TurnMode.Normal,
+      sceneNumber: suite.Number.One,
+      rawText: text,
+      beats: [
+        {
+          id: beatId,
+          seq: suite.Number.One,
+          speakerType: SpeakerType.Narrator,
+          characterId: null,
+          speakerName: suite.Sample.SpeakerNarrator,
+          text,
+        },
+        {
+          id: `${beatId}${suite.Sample.BeatExtraSuffix}`,
+          seq: suite.Number.Two,
+          speakerType: SpeakerType.Character,
+          characterId: null,
+          speakerName: suite.Sample.SpeakerMara,
+          text: suite.Sample.TurnLineBeta,
+        },
+      ],
+    };
+  }
+
+  /**
+   * @param {{findings: Array<object>, turnsPages: Map<number | null, {items: Array<object>, total: number, nextCursor: number | null}>, failBeforeSeq?: number | null, secondCampaign?: boolean, campTwoFindings?: Array<object>, campTwoTurnsPages?: Map<number | null, {items: Array<object>, total: number, nextCursor: number | null}>, beforeSeqGate?: {seq: number, promise: Promise<void>} | null}} options
+   * @returns {{app: WorldsApp, shell: object, documentRef: object, turnRequests: Array<number | null>}}
+   */
+  function createJumpBrowserApp({
+    findings,
+    turnsPages,
+    failBeforeSeq = null,
+    secondCampaign = false,
+    campTwoFindings = [],
+    campTwoTurnsPages = null,
+    beforeSeqGate = null,
+  }) {
+    const suite = FindingSourceContextAndJumpUiSuite;
+    const turnRequests = [];
+    const harness = createBrowserHarness({
+      secondCampaign,
+      windowRef: { innerWidth: suite.Number.MobileWidth },
+      routeOverride: async (request) => {
+        if (request.method === suite.Method.Get && request.path === suite.Route.CampOneFindings) {
+          return {
+            status: suite.Status.Ok,
+            body: buildPage(findings),
+          };
+        }
+        if (secondCampaign && request.method === suite.Method.Get && request.path === suite.Route.CampTwoFindings) {
+          return {
+            status: suite.Status.Ok,
+            body: buildPage(campTwoFindings),
+          };
+        }
+        if (
+          request.method === suite.Method.Get &&
+          (request.path === suite.Route.CampOneTurns || (secondCampaign && request.path === suite.Route.CampTwoTurns))
+        ) {
+          const rawBefore = request.search.get(suite.QueryParam.BeforeSeq);
+          const beforeSeq = rawBefore === null ? null : Number(rawBefore);
+          if (request.path === suite.Route.CampOneTurns) {
+            turnRequests.push(beforeSeq);
+            if (beforeSeqGate !== null && beforeSeq === beforeSeqGate.seq) {
+              await beforeSeqGate.promise;
+            }
+          }
+          if (failBeforeSeq !== null && request.path === suite.Route.CampOneTurns && beforeSeq === failBeforeSeq) {
+            return {
+              status: suite.Status.ServerError,
+              body: { error: suite.Sample.JumpNetworkError },
+            };
+          }
+          const sourceMap = request.path === suite.Route.CampTwoTurns && campTwoTurnsPages !== null
+            ? campTwoTurnsPages
+            : turnsPages;
+          const page = sourceMap.get(beforeSeq) ?? {
+            items: [],
+            total: suite.Number.Zero,
+            nextCursor: null,
+          };
+          return {
+            status: suite.Status.Ok,
+            body: page,
+          };
+        }
+        return null;
+      },
+    });
+    return {
+      app: harness.app,
+      shell: harness.shell,
+      documentRef: harness.documentRef,
+      turnRequests,
+    };
+  }
+
+  /**
+   * @param {object} shell
+   * @returns {Promise<object>}
+   */
+  async function openMobileFindingsTab(shell) {
+    const suite = FindingSourceContextAndJumpUiSuite;
+    await shell.querySelector(suite.Selector.InspectorToggleBtn).dispatchEvent(suite.Event.Click);
+    await shell.querySelector(suite.Selector.DrawerTabBook).dispatchEvent(suite.Event.Click);
+    await shell.querySelector(suite.Selector.DrawerSubTabFindings).dispatchEvent(suite.Event.Click);
+    return shell.querySelector(suite.Selector.Drawer);
+  }
+
+  it('renders Turn #N jump button, centered excerpts without input pollution, busy/error states, and missing-seq/missing-callback fallbacks', async () => {
+    const suite = FindingSourceContextAndJumpUiSuite;
+    const jumpCalls = [];
+    let pendingGate = null;
+    let shouldReject = false;
+
+    const { drawer, drawerEl } = createJumpFindingsDrawer({
+      withDismissAll: true,
+      onJumpToTurn: async (target) => {
+        jumpCalls.push(target);
+        if (pendingGate !== null) {
+          await pendingGate.promise;
+        }
+        if (shouldReject) {
+          throw new Error(suite.Sample.JumpNetworkError);
+        }
+      },
+    });
+
+    drawer.setFindingsPage({
+      total: suite.Number.Five,
+      nextCursor: null,
+      items: [
+        {
+          id: suite.Sample.FindingNameId,
+          kind: FindingKind.NameMismatch,
+          subjectName: suite.Sample.SubjectBram,
+          quote: suite.Sample.QuoteBran,
+          summary: suite.Sample.SummaryName,
+          turnId: suite.Sample.TurnFortyTwoId,
+          turnSeq: suite.Number.SeqFortyTwo,
+          turnBeatId: suite.Sample.BeatFortyTwoBId,
+          turnSpeaker: suite.Sample.SpeakerLyra,
+          turnExcerpt: suite.Sample.ExcerptBran,
+        },
+        {
+          id: suite.Sample.FindingContraId,
+          kind: FindingKind.Contradiction,
+          subjectName: suite.Sample.SubjectRaiders,
+          category: suite.Sample.CategoryFeature,
+          bookText: suite.Sample.BookTwoHorses,
+          quote: suite.Sample.QuotePonies,
+          summary: suite.Sample.SummaryContra,
+          turnId: suite.Sample.TurnFortyTwoId,
+          turnSeq: suite.Number.SeqFortyTwo,
+          turnBeatId: suite.Sample.BeatFortyTwoAId,
+          turnSpeaker: suite.Sample.SpeakerMara,
+          turnExcerpt: suite.Sample.ExcerptPonies,
+        },
+        {
+          id: suite.Sample.FindingFallbackId,
+          kind: FindingKind.Contradiction,
+          subjectName: suite.Sample.SubjectRaiders,
+          category: suite.Sample.CategoryFeature,
+          bookText: suite.Sample.BookTwoHorses,
+          quote: suite.Sample.QuotePonies,
+          summary: suite.Sample.SummaryContra,
+          turnId: suite.Sample.TurnFiftyId,
+          turnSeq: suite.Number.SeqFifty,
+          turnBeatId: null,
+          turnSpeaker: null,
+          turnExcerpt: null,
+        },
+        {
+          id: suite.Sample.FindingLeakId,
+          kind: FindingKind.SecretLeak,
+          subjectName: suite.Sample.SubjectVault,
+          category: suite.Sample.CategorySecret,
+          bookText: suite.Sample.BookHiddenKey,
+          quote: suite.Sample.QuoteSpareKey,
+          summary: suite.Sample.SummaryLeak,
+          turnId: suite.Sample.TurnSevenId,
+          turnSeq: suite.Number.SeqSeven,
+          turnBeatId: null,
+          turnSpeaker: suite.Sample.SpeakerMara,
+          turnExcerpt: suite.Sample.ExcerptSecret,
+        },
+        {
+          id: suite.Sample.FindingNoSeqId,
+          kind: FindingKind.NameMismatch,
+          subjectName: suite.Sample.SubjectBram,
+          quote: suite.Sample.QuoteBran,
+          summary: suite.Sample.SummaryName,
+          turnId: suite.Sample.TurnNinetyNineId,
+          turnSpeaker: null,
+          turnExcerpt: suite.Sample.ExcerptBran,
+        },
+      ],
+    });
+
+    const cards = drawerEl.querySelectorAll(suite.Selector.ItemCard);
+    const nameCard = cards[suite.Number.Zero];
+    const nameJumpBtn = nameCard.querySelector(suite.Selector.FindingTurnJump);
+    assert.notEqual(nameJumpBtn, null);
+    assert.equal(nameJumpBtn.textContent, suite.Label.TurnFortyTwo);
+    assert.equal(nameJumpBtn.getAttribute(suite.Attr.AriaLabel), suite.Label.JumpToTurnFortyTwoAria);
+    const nameExcerpt = nameCard.querySelector(suite.Selector.FindingExcerpt);
+    assert.notEqual(nameExcerpt, null);
+    assert.equal(nameExcerpt.textContent, suite.Label.LyraBranExcerpt);
+    const aliasInput = drawerEl.querySelector(`${suite.Selector.ReplacementPrefix}${suite.Sample.FindingNameId}`);
+    assert.equal(aliasInput.value, suite.Sample.QuoteBran);
+
+    const contraCard = cards[suite.Number.One];
+    assert.equal(contraCard.querySelector(suite.Selector.FindingTurnJump).textContent, suite.Label.TurnFortyTwo);
+    const contraExcerpt = contraCard.querySelector(suite.Selector.FindingExcerpt);
+    assert.notEqual(contraExcerpt, null);
+    assert.equal(contraExcerpt.textContent, suite.Label.StoryMaraPony);
+    const contraInput = drawerEl.querySelector(`${suite.Selector.ReplacementPrefix}${suite.Sample.FindingContraId}`);
+    assert.equal(contraInput.value, suite.Sample.QuotePonies);
+
+    const fallbackCard = cards[suite.Number.Two];
+    assert.equal(fallbackCard.querySelector(suite.Selector.FindingExcerpt), null);
+    const fallbackMetas = fallbackCard.querySelectorAll(suite.Selector.ItemMeta).map((metaEl) => metaEl.textContent);
+    assert.equal(fallbackMetas.includes(suite.Label.StoryFallbackPony), true);
+
+    const leakCard = cards[suite.Number.Three];
+    const leakJumpBtn = leakCard.querySelector(suite.Selector.FindingTurnJump);
+    assert.equal(leakJumpBtn.textContent, suite.Label.TurnSeven);
+    assert.equal(leakJumpBtn.getAttribute(suite.Attr.AriaLabel), suite.Label.JumpToTurnSevenAria);
+    assert.equal(leakCard.querySelector(suite.Selector.FindingExcerpt).textContent, suite.Label.StoryMaraSecret);
+
+    const noSeqCard = cards[suite.Number.Four];
+    assert.equal(noSeqCard.querySelector(suite.Selector.FindingTurnJump), null);
+    assert.equal(noSeqCard.textContent.includes(suite.Label.TurnUndefinedPrefix), false);
+    assert.equal(noSeqCard.querySelector(suite.Selector.FindingExcerpt).textContent, suite.Label.AnonBranExcerpt);
+
+    pendingGate = createDeferred();
+    const busyClickPromise = nameJumpBtn.dispatchEvent(suite.Event.Click);
+    const busyButtons = drawerEl.querySelectorAll(suite.Selector.FindingTurnJump);
+    assert.equal(busyButtons[suite.Number.Zero].textContent, suite.Label.Jumping);
+    assert.equal(busyButtons[suite.Number.Zero].disabled, true);
+    assert.equal(busyButtons[suite.Number.One].disabled, true);
+    assert.equal(drawerEl.querySelector(suite.Selector.DismissAllBtn).disabled, true);
+    assert.equal(findButton(drawerEl, suite.Label.AddAlias).disabled, true);
+    assert.equal(findButton(drawerEl, suite.Label.KeepBook).disabled, true);
+    assert.equal(findButton(drawerEl, suite.Label.OverrideBook).disabled, true);
+    assert.equal(
+      drawerEl.querySelectorAll(suite.Selector.ButtonTag).filter((btn) => btn.textContent === suite.Label.Dismiss).every((btn) => btn.disabled),
+      true,
+    );
+    const busyAliasInput = drawerEl.querySelector(`${suite.Selector.ReplacementPrefix}${suite.Sample.FindingNameId}`);
+    busyAliasInput.value = suite.Sample.AliasTyped;
+    await busyAliasInput.dispatchEvent(suite.Event.Input);
+    assert.equal(findButton(drawerEl, suite.Label.AddAlias).disabled, true);
+    pendingGate.resolve();
+    await busyClickPromise;
+    pendingGate = null;
+
+    assert.equal(drawerEl.querySelector(suite.Selector.DismissAllBtn).disabled, false);
+    assert.equal(findButton(drawerEl, suite.Label.AddAlias).disabled, false);
+    assert.equal(findButton(drawerEl, suite.Label.KeepBook).disabled, false);
+    assert.equal(findButton(drawerEl, suite.Label.OverrideBook).disabled, false);
+
+    assert.deepEqual(jumpCalls, [
+      {
+        turnId: suite.Sample.TurnFortyTwoId,
+        turnSeq: suite.Number.SeqFortyTwo,
+        beatId: suite.Sample.BeatFortyTwoBId,
+      },
+    ]);
+    assert.equal(
+      drawerEl.querySelectorAll(suite.Selector.FindingTurnJump)[suite.Number.Zero].textContent,
+      suite.Label.TurnFortyTwo,
+    );
+
+    shouldReject = true;
+    await drawerEl.querySelectorAll(suite.Selector.FindingTurnJump)[suite.Number.Three].dispatchEvent(suite.Event.Click);
+    assert.deepEqual(listAlertTexts(drawerEl, suite.Selector.DangerAlert), [suite.Sample.JumpNetworkError]);
+    assert.equal(
+      drawerEl.querySelectorAll(suite.Selector.FindingTurnJump)[suite.Number.Three].textContent,
+      suite.Label.TurnSeven,
+    );
+
+    const { drawer: staticDrawer, drawerEl: staticDrawerEl } = createJumpFindingsDrawer();
+    staticDrawer.setFindingsPage({
+      total: suite.Number.One,
+      nextCursor: null,
+      items: [
+        {
+          id: suite.Sample.FindingNameId,
+          kind: FindingKind.NameMismatch,
+          subjectName: suite.Sample.SubjectBram,
+          quote: suite.Sample.QuoteBran,
+          summary: suite.Sample.SummaryName,
+          turnId: suite.Sample.TurnFortyTwoId,
+          turnSeq: suite.Number.SeqFortyTwo,
+        },
+      ],
+    });
+    const staticCard = staticDrawerEl.querySelector(suite.Selector.ItemCard);
+    const staticHead = staticCard.querySelector(suite.Selector.ItemCardRow);
+    assert.equal(staticHead.querySelector(suite.Selector.ButtonTag), null);
+    const staticTurnSpan = staticHead.querySelectorAll(suite.Selector.SpanTag).find(
+      (spanEl) => spanEl.textContent === suite.Label.TurnFortyTwo,
+    );
+    assert.notEqual(staticTurnSpan, undefined);
+  });
+
+  it('matches exact beatId or falls back to turnId in ChatView.scrollToTurn, auto-clears highlight, and cleans up on destroy', async () => {
+    const suite = FindingSourceContextAndJumpUiSuite;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const chatContainer = shell.querySelector(suite.Selector.ChatView);
+
+    const chatView = new ChatView({
+      container: chatContainer,
+      documentRef,
+      highlightDurationMs: suite.Number.ShortHighlightMs,
+      onLoadEarlier: async () => {},
+      onRegenerate: async () => {},
+      onSaveEdit: async () => {},
+      onRequestDelete: () => {},
+    });
+    chatView.setCampaignActive(true);
+    chatView.setCampaignType(CampaignType.Ensemble);
+    chatView.setTurnsPage({
+      total: suite.Number.One,
+      nextCursor: null,
+      items: [buildJumpTurn(suite.Number.SeqFortyTwo, suite.Sample.TurnLineAlpha)],
+    });
+
+    assert.equal(chatView.hasTurn(suite.Sample.TurnFortyTwoId), true);
+    assert.equal(chatView.hasTurn(suite.Sample.TurnNinetyNineId), false);
+    assert.equal(chatView.scrollToTurn(suite.Sample.TurnNinetyNineId), false);
+    assert.equal(chatView.scrollToTurn(suite.Sample.WhitespaceOnly), false);
+    assert.equal(documentRef.scrollLog.length, suite.Number.Zero);
+
+    const exactBeatOk = chatView.scrollToTurn(suite.Sample.TurnFortyTwoId, {
+      beatId: suite.Sample.BeatFortyTwoBId,
+    });
+    assert.equal(exactBeatOk, true);
+    assert.equal(documentRef.scrollLog.length, suite.Number.One);
+    assert.equal(documentRef.scrollLog[suite.Number.Zero].element.getAttribute(suite.Attr.DataBeatId), suite.Sample.BeatFortyTwoBId);
+    assert.deepEqual(documentRef.scrollLog[suite.Number.Zero].options, {
+      behavior: suite.Scroll.BehaviorSmooth,
+      block: suite.Scroll.BlockCenter,
+    });
+    const highlightedCards = chatContainer.querySelectorAll(suite.Selector.TurnCardHighlighted);
+    assert.equal(highlightedCards.length, suite.Number.One);
+    assert.equal(highlightedCards[suite.Number.Zero].getAttribute(suite.Attr.DataBeatId), suite.Sample.BeatFortyTwoBId);
+
+    await new Promise((resolve) => {
+      setTimeout(resolve, suite.Number.WaitHighlightMs);
+    });
+    assert.equal(chatContainer.querySelectorAll(suite.Selector.TurnCardHighlighted).length, suite.Number.Zero);
+
+    const fallbackBeatOk = chatView.scrollToTurn(suite.Sample.TurnFortyTwoId, {
+      beatId: suite.Sample.BeatMissingId,
+    });
+    assert.equal(fallbackBeatOk, true);
+    assert.equal(documentRef.scrollLog[suite.Number.One].element.getAttribute(suite.Attr.DataTurnId), suite.Sample.TurnFortyTwoId);
+    assert.equal(documentRef.scrollLog[suite.Number.One].element.getAttribute(suite.Attr.DataBeatId), suite.Sample.BeatFortyTwoAId);
+    assert.equal(chatContainer.querySelectorAll(suite.Selector.TurnCardHighlighted).length, suite.Number.One);
+
+    chatView.destroy();
+    assert.equal(chatContainer.querySelectorAll(suite.Selector.TurnCardHighlighted).length, suite.Number.Zero);
+  });
+
+  it('auto-loads up to 5 pages on WorldsApp jump, closes mobile drawer on hit, shows info banner past cap, and surfaces errors in findings', async (testContext) => {
+    const suite = FindingSourceContextAndJumpUiSuite;
+
+    const loadedFindings = [
+      {
+        id: suite.Sample.FindingNameId,
+        kind: FindingKind.NameMismatch,
+        subjectName: suite.Sample.SubjectBram,
+        quote: suite.Sample.QuoteBran,
+        summary: suite.Sample.SummaryName,
+        turnId: `${suite.Sample.TurnPrefix}${suite.Number.SeqOneHundred}`,
+        turnSeq: suite.Number.SeqOneHundred,
+        turnBeatId: `${suite.Sample.BeatPrefix}${suite.Number.SeqOneHundred}${suite.Sample.BeatExtraSuffix}`,
+        turnSpeaker: suite.Sample.SpeakerMara,
+        turnExcerpt: suite.Sample.ExcerptBran,
+      },
+      {
+        id: suite.Sample.FindingContraId,
+        kind: FindingKind.Contradiction,
+        subjectName: suite.Sample.SubjectRaiders,
+        category: suite.Sample.CategoryFeature,
+        bookText: suite.Sample.BookTwoHorses,
+        quote: suite.Sample.QuotePonies,
+        summary: suite.Sample.SummaryContra,
+        turnId: suite.Sample.TurnEightyId,
+        turnSeq: suite.Number.SeqEighty,
+        turnBeatId: `${suite.Sample.BeatPrefix}${suite.Number.SeqEighty}${suite.Sample.BeatExtraSuffix}`,
+        turnSpeaker: suite.Sample.SpeakerMara,
+        turnExcerpt: suite.Sample.ExcerptPonies,
+      },
+      {
+        id: suite.Sample.FindingLeakId,
+        kind: FindingKind.SecretLeak,
+        subjectName: suite.Sample.SubjectVault,
+        category: suite.Sample.CategorySecret,
+        bookText: suite.Sample.BookHiddenKey,
+        quote: suite.Sample.QuoteSpareKey,
+        summary: suite.Sample.SummaryLeak,
+        turnId: suite.Sample.TurnSevenId,
+        turnSeq: suite.Number.SeqSeven,
+        turnBeatId: null,
+        turnSpeaker: suite.Sample.SpeakerMara,
+        turnExcerpt: suite.Sample.ExcerptSecret,
+      },
+    ];
+    const multiPageMap = new Map([
+      [
+        null,
+        {
+          items: [buildJumpTurn(suite.Number.SeqOneHundred, suite.Sample.TurnLineAlpha)],
+          total: suite.Number.TotalTurns,
+          nextCursor: suite.Number.SeqOneHundred,
+        },
+      ],
+      [
+        suite.Number.SeqOneHundred,
+        {
+          items: [buildJumpTurn(suite.Number.SeqNinety, suite.Sample.TurnLineOlder)],
+          total: suite.Number.TotalTurns,
+          nextCursor: suite.Number.SeqNinety,
+        },
+      ],
+      [
+        suite.Number.SeqNinety,
+        {
+          items: [buildJumpTurn(suite.Number.SeqEighty, suite.Sample.TurnLineOlder)],
+          total: suite.Number.TotalTurns,
+          nextCursor: suite.Number.SeqEighty,
+        },
+      ],
+      [
+        suite.Number.SeqEighty,
+        {
+          items: [buildJumpTurn(suite.Number.SeqFifty, suite.Sample.TurnLineOlder)],
+          total: suite.Number.TotalTurns,
+          nextCursor: suite.Number.SeqFifty,
+        },
+      ],
+      [
+        suite.Number.SeqFifty,
+        {
+          items: [buildJumpTurn(suite.Number.SeqFortyTwo, suite.Sample.TurnLineOlder)],
+          total: suite.Number.TotalTurns,
+          nextCursor: suite.Number.SeqFortyTwo,
+        },
+      ],
+      [
+        suite.Number.SeqFortyTwo,
+        {
+          items: [buildJumpTurn(suite.Number.SeqFortyTwo - suite.Number.One, suite.Sample.TurnLineOlder)],
+          total: suite.Number.TotalTurns,
+          nextCursor: suite.Number.SeqFortyTwo - suite.Number.One,
+        },
+      ],
+      [
+        suite.Number.SeqFortyTwo - suite.Number.One,
+        {
+          items: [buildJumpTurn(suite.Number.SeqFortyTwo - suite.Number.Two, suite.Sample.TurnLineOlder)],
+          total: suite.Number.TotalTurns,
+          nextCursor: suite.Number.SeqFortyTwo - suite.Number.Two,
+        },
+      ],
+      [
+        suite.Number.SeqFortyTwo - suite.Number.Two,
+        {
+          items: [buildJumpTurn(suite.Number.SeqFortyTwo - suite.Number.Three, suite.Sample.TurnLineOlder)],
+          total: suite.Number.TotalTurns,
+          nextCursor: suite.Number.SeqFortyTwo - suite.Number.Three,
+        },
+      ],
+    ]);
+
+    const mainHarness = createJumpBrowserApp({ findings: loadedFindings, turnsPages: multiPageMap });
+    await mainHarness.app.init();
+    testContext.after(() => mainHarness.app.destroy());
+
+    const drawerEl = await openMobileFindingsTab(mainHarness.shell);
+    assert.equal(drawerEl.classList.contains(suite.ClassName.IsOpen), true);
+    assert.equal(mainHarness.turnRequests.length, suite.Number.InitialFetchCount);
+
+    await findButton(drawerEl, suite.Label.TurnOneHundred).dispatchEvent(suite.Event.Click);
+    assert.equal(mainHarness.turnRequests.length, suite.Number.InitialFetchCount);
+    assert.equal(drawerEl.classList.contains(suite.ClassName.IsOpen), false);
+    assert.equal(mainHarness.documentRef.scrollLog.length, suite.Number.One);
+    assert.equal(
+      mainHarness.shell.querySelector(suite.Selector.ChatView).querySelector(suite.Selector.TurnCardHighlighted).getAttribute(suite.Attr.DataBeatId),
+      `${suite.Sample.BeatPrefix}${suite.Number.SeqOneHundred}${suite.Sample.BeatExtraSuffix}`,
+    );
+
+    await mainHarness.shell.querySelector(suite.Selector.InspectorToggleBtn).dispatchEvent(suite.Event.Click);
+    const jumpBtns = drawerEl.querySelectorAll(suite.Selector.FindingTurnJump);
+    await jumpBtns[suite.Number.One].dispatchEvent(suite.Event.Click);
+    assert.equal(mainHarness.turnRequests.length, suite.Number.TwoExtraFetchesCount);
+    assert.equal(drawerEl.classList.contains(suite.ClassName.IsOpen), false);
+    assert.equal(
+      mainHarness.shell.querySelector(suite.Selector.ChatView).querySelector(suite.Selector.TurnCardHighlighted).getAttribute(suite.Attr.DataBeatId),
+      `${suite.Sample.BeatPrefix}${suite.Number.SeqEighty}${suite.Sample.BeatExtraSuffix}`,
+    );
+
+    const beyondCapHarness = createJumpBrowserApp({
+      findings: [loadedFindings[suite.Number.Two]],
+      turnsPages: multiPageMap,
+    });
+    await beyondCapHarness.app.init();
+    testContext.after(() => beyondCapHarness.app.destroy());
+
+    const capDrawer = await openMobileFindingsTab(beyondCapHarness.shell);
+    await capDrawer.querySelector(suite.Selector.FindingTurnJump).dispatchEvent(suite.Event.Click);
+    assert.equal(beyondCapHarness.turnRequests.length, suite.Number.MaxCapTotalFetches);
+    assert.equal(
+      beyondCapHarness.shell.querySelector(suite.Selector.GlobalStatusBanner).textContent,
+      suite.Label.FurtherBackBanner,
+    );
+
+    const failingHarness = createJumpBrowserApp({
+      findings: [loadedFindings[suite.Number.Two]],
+      turnsPages: multiPageMap,
+      failBeforeSeq: suite.Number.SeqOneHundred,
+    });
+    await failingHarness.app.init();
+    testContext.after(() => failingHarness.app.destroy());
+
+    const failingDrawer = await openMobileFindingsTab(failingHarness.shell);
+    await failingDrawer.querySelector(suite.Selector.FindingTurnJump).dispatchEvent(suite.Event.Click);
+    assert.deepEqual(listAlertTexts(failingDrawer, suite.Selector.DangerAlert), [suite.Sample.JumpNetworkError]);
+    assert.equal(failingHarness.shell.querySelector(suite.Selector.GlobalStatusBanner).textContent, suite.Sample.EmptyText);
+  });
+
+  it('drops stale jump rejections on InspectorDrawer campaign switch and drops stale #loadEarlierTurnsPage resolutions and rejections on WorldsApp campaign switch', async (testContext) => {
+    const suite = FindingSourceContextAndJumpUiSuite;
+
+    let staleJumpGate = createDeferred();
+    const { drawer, drawerEl } = createJumpFindingsDrawer({
+      onJumpToTurn: async () => {
+        await staleJumpGate.promise;
+        throw new Error(suite.Sample.StaleJumpError);
+      },
+    });
+    drawer.setFindingsPage({
+      total: suite.Number.One,
+      nextCursor: null,
+      items: [
+        {
+          id: suite.Sample.FindingNameId,
+          kind: FindingKind.NameMismatch,
+          subjectName: suite.Sample.SubjectBram,
+          quote: suite.Sample.QuoteBran,
+          summary: suite.Sample.SummaryName,
+          turnId: suite.Sample.TurnFortyTwoId,
+          turnSeq: suite.Number.SeqFortyTwo,
+        },
+      ],
+    });
+
+    const staleJumpPromise = drawerEl.querySelector(suite.Selector.FindingTurnJump).dispatchEvent(suite.Event.Click);
+    assert.equal(drawerEl.querySelector(suite.Selector.FindingTurnJump).textContent, suite.Label.Jumping);
+
+    drawer.setCampaign({ ...BrowserCampaign, id: suite.Sample.CampTwoId, title: suite.Sample.CampTwoTitle });
+    drawer.setTab(suite.Tab.Findings);
+    drawer.setFindingsPage({
+      total: suite.Number.One,
+      nextCursor: null,
+      items: [
+        {
+          id: suite.Sample.CampTwoFindingId,
+          kind: FindingKind.NameMismatch,
+          subjectName: suite.Sample.SubjectBram,
+          quote: suite.Sample.QuoteBran,
+          summary: suite.Sample.CampTwoLineText,
+          turnId: `${suite.Sample.TurnPrefix}${suite.Number.SeqTwoHundred}`,
+          turnSeq: suite.Number.SeqTwoHundred,
+        },
+      ],
+    });
+
+    staleJumpGate.resolve();
+    await staleJumpPromise;
+    assert.deepEqual(listAlertTexts(drawerEl, suite.Selector.DangerAlert), []);
+    const campTwoJumpBtn = drawerEl.querySelector(suite.Selector.FindingTurnJump);
+    assert.notEqual(campTwoJumpBtn, null);
+    assert.equal(campTwoJumpBtn.disabled, false);
+
+    const campTwoTurnMap = new Map([
+      [
+        null,
+        {
+          items: [buildJumpTurn(suite.Number.SeqTwoHundred, suite.Sample.TurnLineCampTwo)],
+          total: suite.Number.Two,
+          nextCursor: suite.Number.SeqTwoHundred,
+        },
+      ],
+    ]);
+    const campOneTurnMap = new Map([
+      [
+        null,
+        {
+          items: [buildJumpTurn(suite.Number.SeqOneHundred, suite.Sample.TurnLineAlpha)],
+          total: suite.Number.TotalTurns,
+          nextCursor: suite.Number.SeqOneHundred,
+        },
+      ],
+      [
+        suite.Number.SeqOneHundred,
+        {
+          items: [buildJumpTurn(suite.Number.SeqEighty, suite.Sample.TurnLineOlder)],
+          total: suite.Number.TotalTurns,
+          nextCursor: suite.Number.SeqEighty,
+        },
+      ],
+    ]);
+    const campOneOlderFinding = {
+      id: suite.Sample.FindingContraId,
+      kind: FindingKind.Contradiction,
+      subjectName: suite.Sample.SubjectRaiders,
+      category: suite.Sample.CategoryFeature,
+      bookText: suite.Sample.BookTwoHorses,
+      quote: suite.Sample.QuotePonies,
+      summary: suite.Sample.SummaryContra,
+      turnId: suite.Sample.TurnEightyId,
+      turnSeq: suite.Number.SeqEighty,
+    };
+
+    const resolveGate = createDeferred();
+    const resolveSwitchHarness = createJumpBrowserApp({
+      findings: [campOneOlderFinding],
+      turnsPages: campOneTurnMap,
+      secondCampaign: true,
+      campTwoTurnsPages: campTwoTurnMap,
+      beforeSeqGate: { seq: suite.Number.SeqOneHundred, promise: resolveGate.promise },
+    });
+    await resolveSwitchHarness.app.init();
+    testContext.after(() => resolveSwitchHarness.app.destroy());
+
+    const resolveDrawer = await openMobileFindingsTab(resolveSwitchHarness.shell);
+    const pendingResolveJump = resolveDrawer.querySelector(suite.Selector.FindingTurnJump).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => resolveSwitchHarness.turnRequests.includes(suite.Number.SeqOneHundred));
+
+    await resolveSwitchHarness.app.selectCampaign(suite.Sample.CampTwoId);
+    const resolveChatEl = resolveSwitchHarness.shell.querySelector(suite.Selector.ChatView);
+    assert.equal(
+      resolveChatEl.querySelectorAll(suite.Selector.TurnCard).every(
+        (card) => card.getAttribute(suite.Attr.DataTurnId) === `${suite.Sample.TurnPrefix}${suite.Number.SeqTwoHundred}`,
+      ),
+      true,
+    );
+    assert.equal(findButton(resolveChatEl, suite.Label.LoadEarlier).disabled, false);
+
+    resolveGate.resolve();
+    await pendingResolveJump;
+    assert.equal(
+      resolveChatEl.querySelectorAll(suite.Selector.TurnCard).every(
+        (card) => card.getAttribute(suite.Attr.DataTurnId) === `${suite.Sample.TurnPrefix}${suite.Number.SeqTwoHundred}`,
+      ),
+      true,
+    );
+    assert.equal(findButton(resolveChatEl, suite.Label.LoadEarlier).disabled, false);
+    assert.equal(resolveSwitchHarness.documentRef.scrollLog.length, suite.Number.Zero);
+
+    const rejectGate = createDeferred();
+    const rejectSwitchHarness = createJumpBrowserApp({
+      findings: [campOneOlderFinding],
+      turnsPages: campOneTurnMap,
+      failBeforeSeq: suite.Number.SeqOneHundred,
+      secondCampaign: true,
+      campTwoTurnsPages: campTwoTurnMap,
+      beforeSeqGate: { seq: suite.Number.SeqOneHundred, promise: rejectGate.promise },
+    });
+    await rejectSwitchHarness.app.init();
+    testContext.after(() => rejectSwitchHarness.app.destroy());
+
+    const rejectDrawer = await openMobileFindingsTab(rejectSwitchHarness.shell);
+    const pendingRejectJump = rejectDrawer.querySelector(suite.Selector.FindingTurnJump).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => rejectSwitchHarness.turnRequests.includes(suite.Number.SeqOneHundred));
+
+    await rejectSwitchHarness.app.selectCampaign(suite.Sample.CampTwoId);
+    rejectGate.resolve();
+    await pendingRejectJump;
+
+    assert.equal(
+      rejectSwitchHarness.shell.querySelector(suite.Selector.GlobalStatusBanner).textContent,
+      suite.Sample.EmptyText,
+    );
+    assert.deepEqual(listAlertTexts(rejectDrawer, suite.Selector.DangerAlert), []);
+    assert.equal(
+      findButton(rejectSwitchHarness.shell.querySelector(suite.Selector.ChatView), suite.Label.LoadEarlier).disabled,
+      false,
+    );
+  });
+
+  it('defines --highlight-ring-shadow in both themes, .finding-turn-jump, .finding-excerpt, and narrator-safe .turn-card-highlighted in styles.css', () => {
+    const suite = FindingSourceContextAndJumpUiSuite;
+    const stylesCss = fs.readFileSync(path.join(PublicDirPath, suite.Css.StylesFile), suite.Css.Utf8);
+    const parsedRules = parseCssRules(stylesCss);
+
+    const darkRoot = parsedRules.find(
+      (rule) => rule.selector === suite.Css.RootSelector && rule.atRules.length === suite.Number.Zero,
+    );
+    const lightRoot = parsedRules.find(
+      (rule) => rule.selector === suite.Css.LightRootSelector && rule.atRules.length === suite.Number.Zero,
+    );
+    assert.notEqual(darkRoot, undefined);
+    assert.notEqual(lightRoot, undefined);
+    assert.equal(darkRoot.body.includes(suite.Css.HighlightTokenDecl), true);
+    assert.equal(lightRoot.body.includes(suite.Css.HighlightTokenDecl), true);
+
+    const jumpRule = parsedRules.find(
+      (rule) => rule.selector === suite.Css.JumpSelector && rule.atRules.length === suite.Number.Zero,
+    );
+    assert.notEqual(jumpRule, undefined);
+    assert.equal(jumpRule.body.includes(suite.Css.JumpMarginDecl), true);
+
+    const excerptRule = parsedRules.find(
+      (rule) => rule.selector === suite.Css.ExcerptSelector && rule.atRules.length === suite.Number.Zero,
+    );
+    assert.notEqual(excerptRule, undefined);
+    assert.equal(excerptRule.body.includes(suite.Css.ExcerptStyleDecl), true);
+
+    const highlightRule = parsedRules.find(
+      (rule) => rule.selector === suite.Css.HighlightSelector && rule.atRules.length === suite.Number.Zero,
+    );
+    assert.notEqual(highlightRule, undefined);
+    assert.equal(highlightRule.body.includes(suite.Css.HighlightOutlineDecl), true);
+    assert.equal(highlightRule.body.includes(suite.Css.HighlightShadowDecl), true);
+    assert.equal(stylesCss.includes(suite.Css.ReducedMotionAtRule), true);
+  });
+});

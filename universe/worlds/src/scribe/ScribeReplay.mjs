@@ -29,6 +29,8 @@ export const ScribeReplay = Object.freeze({
     TextKey: 'text',
     WordJoiner: ' ',
     Nothing: '',
+    StringType: 'string',
+    Zero: 0,
     PinnedPosition: 0,
   }),
 
@@ -1862,13 +1864,18 @@ export const ScribeReplay = Object.freeze({
     const survivors = [];
     for (const [id, declared] of book.subjects) {
       const name = ScribeLogCore.name(declared.label);
-      const seen = new Set([declared.label, name]);
+      const seen = new Set();
+      for (const baseLabel of [declared.label, name]) {
+        if (typeof baseLabel === settings.StringType) {
+          const normalizedBase = ScribeText.normaliseName(baseLabel);
+          if (normalizedBase.length > settings.Zero) {
+            seen.add(normalizedBase);
+          }
+        }
+      }
       const offered = [];
       for (const mention of book.mentions.get(id) ?? []) {
-        const live =
-          mention.fact === null ||
-          mention.fact.status === status.InForce ||
-          mention.fact.status === status.Replaced;
+        const live = mention.fact === null || mention.fact.status === status.InForce;
         if (live) {
           offered.push(mention.text);
         }
@@ -1879,9 +1886,11 @@ export const ScribeReplay = Object.freeze({
       }
       const aka = [];
       for (const text of offered) {
-        if (text && !seen.has(text)) {
-          seen.add(text);
-          aka.push(text);
+        const trimmed = typeof text === settings.StringType ? text.trim() : settings.Nothing;
+        const normalized = trimmed.length > settings.Zero ? ScribeText.normaliseName(trimmed) : settings.Nothing;
+        if (normalized.length > settings.Zero && !seen.has(normalized)) {
+          seen.add(normalized);
+          aka.push(trimmed);
         }
       }
       const assumed = declared.kind === null;

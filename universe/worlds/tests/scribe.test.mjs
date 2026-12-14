@@ -21,6 +21,7 @@ import { ScribeCategory } from '../src/scribe/ScribeCategory.mjs';
 import { ScribeIntakeAdapter } from '../src/scribe/ScribeIntakeAdapter.mjs';
 import { ScribeKnowledge } from '../src/scribe/ScribeKnowledge.mjs';
 import { ScribeLogCore } from '../src/scribe/ScribeLogCore.mjs';
+import { ScribeOperationFilter } from '../src/scribe/ScribeOperationFilter.mjs';
 import { ScribeReplay } from '../src/scribe/ScribeReplay.mjs';
 import { ScribeService } from '../src/scribe/ScribeService.mjs';
 import { ScribeText } from '../src/scribe/ScribeText.mjs';
@@ -13525,5 +13526,691 @@ describe(PEDANT_RESOLVE_GUARANTEES_SUITE.SuiteName, () => {
     }
   });
 });
+
+const AKA_HYGIENE_SUITE = Object.freeze({
+  SuiteName: 'Aka Replay, ScribeOperationFilter, and ScribeAnalyzer bare-name hygiene',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  TurnOneId: 'aka-turn-1',
+  TurnTwoId: 'aka-turn-2',
+  TurnThreeId: 'aka-turn-3',
+  CharOneId: 'aka-char-1',
+  CharTwoId: 'aka-char-2',
+  TurnOneText: 'Sir Gareth rode out at dawn.',
+  TurnTwoText: 'Frost Stormcrown spoke at noon.',
+  TurnThreeText: 'Frost of the North returned at dusk.',
+  GarethLabel: 'Gareth (the knight)',
+  GarethAliasSir: 'Sir Gareth',
+  GarethAliasSameLabel: 'gareth (the knight)',
+  GarethChainOne: 'White Wolf',
+  GarethChainTwo: 'Silver Wolf',
+  GarethChainThree: 'Frost of the North',
+  FrostLabel: 'Frost (the wanderer)',
+  FrostAliasSameName: '  FROST  ',
+  FrostStormcrownPadded: '  Frost Stormcrown  ',
+  FrostStormcrownTrimmed: 'Frost Stormcrown',
+  FrostStormcrownLower: 'frost stormcrown',
+  LordFrost: 'Lord Frost',
+  LordFrostSpaced: '  Lord   Frost  ',
+  LordFrostQuoted: 'The "Lord Frost"',
+  TraitCategory: 'trait',
+  AkaUpper: 'AKA',
+  AkaPadded: ' aka ',
+  TraitInitial: 'keeps a careful ledger',
+  TraitLongWithPunctuation: 'keeps a careful ledger, counts every coin; never trusts a harbor official at night',
+  TraitChangedLong: 'still keeps a careful ledger, counts every coin; refuses bribes from dockside smugglers',
+  TraitRefinedLong: 'keeps an immaculate ciphered ledger, counts every coin; never trusts any harbor official',
+  EmptyText: '',
+  WhitespaceText: '   ',
+  CommaAka: 'Frost Stormcrown, the name he gives strangers',
+  SemicolonAka: 'Frost; also Lord Frost',
+  SevenWordAka: 'Sir Gareth of the Silver Vale North',
+  SixWordTitleAka: 'Sir Gareth of the Silver Vale',
+  ExactSixtyCharAka: 'Maximilian Bartholomew Montgomery Fitzwilliam Kensington Van',
+  SixtyOneCharAka: 'Maximilian Bartholomew Montgomery Fitzwilliam Kensington Vane',
+  UnknownFactId: 'F999',
+  MaxAkaLength: 60,
+  MaxAkaWords: 6,
+  ExpectedAkaPromptLine:
+    '  aka (bare alternate name, full name, or nickname ONLY — no commentary, commas, semicolons, or usage notes, and never FULLER-expanded; put when or why they use a name in background or trait)',
+});
+
+describe(AKA_HYGIENE_SUITE.SuiteName, () => {
+  it('replays only InForce aka facts, keeps Alias mentions, and deduplicates case, spacing, punctuation, and declared label/name', () => {
+    const suite = AKA_HYGIENE_SUITE;
+    const log = ScribeLogCore.create();
+    const initialState = ScribeReplay.run(log, []);
+    const intake = ScribeIntakeAdapter.fromTurns([
+      {
+        id: suite.TurnOneId,
+        seq: suite.One,
+        role: TurnRole.Assistant,
+        mode: TurnMode.Normal,
+        rawText: suite.TurnOneText,
+        sceneNumber: suite.One,
+        witnessIds: [suite.CharOneId],
+        sceneStateAfter: null,
+        beats: [
+          {
+            seq: suite.One,
+            speakerType: SpeakerType.Character,
+            characterId: suite.CharOneId,
+            speakerName: suite.GarethLabel,
+            text: suite.TurnOneText,
+            witnessIds: [suite.CharOneId],
+          },
+        ],
+      },
+      {
+        id: suite.TurnTwoId,
+        seq: suite.Two,
+        role: TurnRole.Assistant,
+        mode: TurnMode.Normal,
+        rawText: suite.TurnTwoText,
+        sceneNumber: suite.One,
+        witnessIds: [suite.CharTwoId],
+        sceneStateAfter: null,
+        beats: [
+          {
+            seq: suite.One,
+            speakerType: SpeakerType.Character,
+            characterId: suite.CharTwoId,
+            speakerName: suite.FrostLabel,
+            text: suite.TurnTwoText,
+            witnessIds: [suite.CharTwoId],
+          },
+        ],
+      },
+      {
+        id: suite.TurnThreeId,
+        seq: suite.Three,
+        role: TurnRole.Assistant,
+        mode: TurnMode.Normal,
+        rawText: suite.TurnThreeText,
+        sceneNumber: suite.One,
+        witnessIds: [suite.CharOneId, suite.CharTwoId],
+        sceneStateAfter: null,
+        beats: [
+          {
+            seq: suite.One,
+            speakerType: SpeakerType.Character,
+            characterId: suite.CharOneId,
+            speakerName: suite.GarethLabel,
+            text: suite.TurnThreeText,
+            witnessIds: [suite.CharOneId, suite.CharTwoId],
+          },
+        ],
+      },
+    ]);
+
+    const firstAppend = ScribeLogCore.append(
+      log,
+      initialState,
+      [
+        {
+          type: ScribeAnswer.Type.Subject,
+          label: suite.GarethLabel,
+          kind: ScribeCategory.SubjectKinds.Character,
+        },
+        {
+          type: ScribeAnswer.Type.Subject,
+          label: suite.FrostLabel,
+          kind: ScribeCategory.SubjectKinds.Character,
+        },
+        {
+          type: ScribeAnswer.Type.Alias,
+          label: suite.GarethLabel,
+          name: suite.GarethAliasSir,
+          position: suite.One,
+        },
+        {
+          type: ScribeAnswer.Type.Alias,
+          label: suite.GarethLabel,
+          name: suite.GarethAliasSameLabel,
+          position: suite.One,
+        },
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: suite.GarethLabel,
+          category: ScribeLogCore.Settings.AkaCategory,
+          target: null,
+          text: suite.GarethChainOne,
+          position: suite.One,
+          hidden: false,
+        },
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: suite.FrostLabel,
+          category: ScribeLogCore.Settings.AkaCategory,
+          target: null,
+          text: suite.FrostStormcrownPadded,
+          position: suite.One,
+          hidden: false,
+        },
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: suite.FrostLabel,
+          category: ScribeLogCore.Settings.AkaCategory,
+          target: null,
+          text: suite.LordFrost,
+          position: suite.One,
+          hidden: false,
+        },
+      ],
+      { messages: intake.messages.slice(suite.Zero, suite.One), origin: ScribeLogCore.Origin.Story },
+    );
+    assert.equal(firstAppend.refused.length, suite.Zero);
+
+    const order = [suite.TurnOneId, suite.TurnTwoId, suite.TurnThreeId];
+    const afterOne = ScribeReplay.run(log, order);
+    const garethFirstFact = afterOne.facts.find(
+      (fact) => fact.category === ScribeLogCore.Settings.AkaCategory && fact.text === suite.GarethChainOne,
+    );
+    assert.notEqual(garethFirstFact, undefined);
+
+    const secondAppend = ScribeLogCore.append(
+      log,
+      afterOne,
+      [
+        {
+          type: ScribeAnswer.Type.Refine,
+          fact: garethFirstFact.id,
+          label: suite.GarethLabel,
+          category: ScribeLogCore.Settings.AkaCategory,
+          target: null,
+          text: suite.GarethChainTwo,
+          position: suite.Two,
+        },
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: suite.FrostLabel,
+          category: ScribeLogCore.Settings.AkaCategory,
+          target: null,
+          text: suite.FrostStormcrownLower,
+          position: suite.Two,
+          hidden: false,
+        },
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: suite.FrostLabel,
+          category: ScribeLogCore.Settings.AkaCategory,
+          target: null,
+          text: suite.LordFrostSpaced,
+          position: suite.Two,
+          hidden: false,
+        },
+        {
+          type: ScribeAnswer.Type.Alias,
+          label: suite.FrostLabel,
+          name: suite.FrostAliasSameName,
+          position: suite.Two,
+        },
+      ],
+      { messages: intake.messages.slice(suite.One, suite.Two), origin: ScribeLogCore.Origin.Story },
+    );
+    assert.equal(secondAppend.refused.length, suite.Zero);
+
+    const afterTwo = ScribeReplay.run(log, order);
+    const garethSecondFact = afterTwo.facts.find(
+      (fact) => fact.category === ScribeLogCore.Settings.AkaCategory && fact.text === suite.GarethChainTwo,
+    );
+    assert.notEqual(garethSecondFact, undefined);
+
+    const thirdAppend = ScribeLogCore.append(
+      log,
+      afterTwo,
+      [
+        {
+          type: ScribeAnswer.Type.Refine,
+          fact: garethSecondFact.id,
+          label: suite.GarethLabel,
+          category: ScribeLogCore.Settings.AkaCategory,
+          target: null,
+          text: suite.GarethChainThree,
+          position: suite.Three,
+        },
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: suite.FrostLabel,
+          category: ScribeLogCore.Settings.AkaCategory,
+          target: null,
+          text: suite.LordFrostQuoted,
+          position: suite.Three,
+          hidden: false,
+        },
+      ],
+      { messages: intake.messages.slice(suite.Two, suite.Three), origin: ScribeLogCore.Origin.Story },
+    );
+    assert.equal(thirdAppend.refused.length, suite.Zero);
+
+    const finalState = ScribeReplay.run(log, order);
+    const garethSubject = finalState.subjects.find((subject) => subject.label === suite.GarethLabel);
+    const frostSubject = finalState.subjects.find((subject) => subject.label === suite.FrostLabel);
+
+    assert.deepEqual(garethSubject.aka, [suite.GarethAliasSir, suite.GarethChainThree]);
+    assert.deepEqual(frostSubject.aka, [suite.FrostStormcrownTrimmed, suite.LordFrost]);
+  });
+
+  it('drops aka Refine and bloated or invalid aka/Alias ops while preserving valid aliases and non-aka operations', () => {
+    const suite = AKA_HYGIENE_SUITE;
+    assert.equal(suite.ExactSixtyCharAka.length, suite.MaxAkaLength);
+    assert.equal(suite.SixtyOneCharAka.length, suite.MaxAkaLength + suite.One);
+    assert.equal(suite.SixWordTitleAka.trim().split(ScribeOperationFilter.Settings.WordSplitPattern).length, suite.MaxAkaWords);
+    assert.equal(suite.SevenWordAka.trim().split(ScribeOperationFilter.Settings.WordSplitPattern).length, suite.MaxAkaWords + suite.One);
+
+    const log = ScribeLogCore.create();
+    const initialState = ScribeReplay.run(log, []);
+    const intake = ScribeIntakeAdapter.fromTurns([
+      {
+        id: suite.TurnOneId,
+        seq: suite.One,
+        role: TurnRole.Assistant,
+        mode: TurnMode.Normal,
+        rawText: suite.TurnOneText,
+        sceneNumber: suite.One,
+        witnessIds: [suite.CharOneId],
+        sceneStateAfter: null,
+        beats: [
+          {
+            seq: suite.One,
+            speakerType: SpeakerType.Character,
+            characterId: suite.CharOneId,
+            speakerName: suite.FrostLabel,
+            text: suite.TurnOneText,
+            witnessIds: [suite.CharOneId],
+          },
+        ],
+      },
+      {
+        id: suite.TurnTwoId,
+        seq: suite.Two,
+        role: TurnRole.Assistant,
+        mode: TurnMode.Normal,
+        rawText: suite.TurnTwoText,
+        sceneNumber: suite.One,
+        witnessIds: [suite.CharOneId],
+        sceneStateAfter: null,
+        beats: [
+          {
+            seq: suite.One,
+            speakerType: SpeakerType.Character,
+            characterId: suite.CharOneId,
+            speakerName: suite.FrostLabel,
+            text: suite.TurnTwoText,
+            witnessIds: [suite.CharOneId],
+          },
+        ],
+      },
+    ]);
+
+    ScribeLogCore.append(
+      log,
+      initialState,
+      [
+        {
+          type: ScribeAnswer.Type.Subject,
+          label: suite.FrostLabel,
+          kind: ScribeCategory.SubjectKinds.Character,
+        },
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: suite.FrostLabel,
+          category: ScribeLogCore.Settings.AkaCategory,
+          target: null,
+          text: suite.FrostStormcrownTrimmed,
+          position: suite.One,
+          hidden: false,
+        },
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: suite.FrostLabel,
+          category: suite.TraitCategory,
+          target: null,
+          text: suite.TraitInitial,
+          position: suite.One,
+          hidden: false,
+        },
+      ],
+      { messages: intake.messages.slice(suite.Zero, suite.One), origin: ScribeLogCore.Origin.Story },
+    );
+
+    const order = [suite.TurnOneId, suite.TurnTwoId];
+    const midState = ScribeReplay.run(log, order);
+    const replacedAkaFact = midState.facts.find(
+      (fact) => fact.category === ScribeLogCore.Settings.AkaCategory && fact.text === suite.FrostStormcrownTrimmed,
+    );
+    const traitFact = midState.facts.find((fact) => fact.category === suite.TraitCategory);
+    assert.notEqual(replacedAkaFact, undefined);
+    assert.notEqual(traitFact, undefined);
+
+    ScribeLogCore.append(
+      log,
+      midState,
+      [
+        {
+          type: ScribeAnswer.Type.Refine,
+          fact: replacedAkaFact.id,
+          label: suite.FrostLabel,
+          category: ScribeLogCore.Settings.AkaCategory,
+          target: null,
+          text: suite.LordFrost,
+          position: suite.Two,
+        },
+      ],
+      { messages: intake.messages.slice(suite.One, suite.Two), origin: ScribeLogCore.Origin.Story },
+    );
+
+    const state = ScribeReplay.run(log, order);
+    const inForceAkaFact = state.facts.find(
+      (fact) => fact.category === ScribeLogCore.Settings.AkaCategory && fact.status === ScribeReplay.Status.InForce,
+    );
+    assert.notEqual(inForceAkaFact, undefined);
+    const paddedLowerInForceId = ` ${inForceAkaFact.id.toLowerCase()} `;
+    const paddedLowerReplacedId = ` ${replacedAkaFact.id.toLowerCase()} `;
+
+    const droppedOperations = [
+      {
+        type: ScribeAnswer.Type.Refine,
+        fact: suite.UnknownFactId,
+        label: suite.FrostLabel,
+        category: ScribeLogCore.Settings.AkaCategory,
+        target: null,
+        text: suite.LordFrost,
+        position: suite.Two,
+      },
+      {
+        type: ScribeAnswer.Type.Refine,
+        fact: inForceAkaFact.id,
+        label: suite.FrostLabel,
+        target: null,
+        text: suite.LordFrost,
+        position: suite.Two,
+      },
+      {
+        type: ScribeAnswer.Type.Refine,
+        fact: inForceAkaFact.id,
+        label: suite.FrostLabel,
+        category: suite.TraitCategory,
+        target: null,
+        text: suite.LordFrost,
+        position: suite.Two,
+      },
+      {
+        type: ScribeAnswer.Type.Refine,
+        fact: paddedLowerInForceId,
+        label: suite.FrostLabel,
+        category: suite.TraitCategory,
+        target: null,
+        text: suite.LordFrost,
+        position: suite.Two,
+      },
+      {
+        type: ScribeAnswer.Type.Refine,
+        fact: paddedLowerReplacedId,
+        label: suite.FrostLabel,
+        category: suite.TraitCategory,
+        target: null,
+        text: suite.LordFrost,
+        position: suite.Two,
+      },
+      {
+        type: ScribeAnswer.Type.Fact,
+        label: suite.FrostLabel,
+        category: ScribeLogCore.Settings.AkaCategory,
+        target: null,
+        text: null,
+        position: suite.Two,
+        hidden: false,
+      },
+      {
+        type: ScribeAnswer.Type.Change,
+        fact: inForceAkaFact.id,
+        label: suite.FrostLabel,
+        category: suite.AkaUpper,
+        target: null,
+        position: suite.Two,
+      },
+      {
+        type: ScribeAnswer.Type.Fact,
+        label: suite.FrostLabel,
+        category: suite.AkaPadded,
+        target: null,
+        text: suite.EmptyText,
+        position: suite.Two,
+        hidden: false,
+      },
+      {
+        type: ScribeAnswer.Type.Fact,
+        label: suite.FrostLabel,
+        category: ScribeLogCore.Settings.AkaCategory,
+        target: null,
+        text: suite.WhitespaceText,
+        position: suite.Two,
+        hidden: false,
+      },
+      {
+        type: ScribeAnswer.Type.Fact,
+        label: suite.FrostLabel,
+        category: suite.AkaUpper,
+        target: null,
+        text: suite.CommaAka,
+        position: suite.Two,
+        hidden: false,
+      },
+      {
+        type: ScribeAnswer.Type.Change,
+        fact: inForceAkaFact.id,
+        label: suite.FrostLabel,
+        category: suite.AkaPadded,
+        target: null,
+        text: suite.SemicolonAka,
+        position: suite.Two,
+      },
+      {
+        type: ScribeAnswer.Type.Change,
+        fact: replacedAkaFact.id,
+        label: suite.FrostLabel,
+        category: suite.TraitCategory,
+        target: null,
+        text: suite.CommaAka,
+        position: suite.Two,
+      },
+      {
+        type: ScribeAnswer.Type.Change,
+        fact: paddedLowerReplacedId,
+        label: suite.FrostLabel,
+        target: null,
+        text: suite.SemicolonAka,
+        position: suite.Two,
+      },
+      {
+        type: ScribeAnswer.Type.Change,
+        fact: inForceAkaFact.id,
+        label: suite.FrostLabel,
+        target: null,
+        text: suite.SevenWordAka,
+        position: suite.Two,
+      },
+      {
+        type: ScribeAnswer.Type.Change,
+        fact: paddedLowerInForceId,
+        label: suite.FrostLabel,
+        category: suite.TraitCategory,
+        target: null,
+        text: suite.SixtyOneCharAka,
+        position: suite.Two,
+      },
+      {
+        type: ScribeAnswer.Type.Fact,
+        label: suite.FrostLabel,
+        category: ScribeLogCore.Settings.AkaCategory,
+        target: null,
+        text: suite.SevenWordAka,
+        position: suite.Two,
+        hidden: false,
+      },
+      {
+        type: ScribeAnswer.Type.Fact,
+        label: suite.FrostLabel,
+        category: ScribeLogCore.Settings.AkaCategory,
+        target: null,
+        text: suite.SixtyOneCharAka,
+        position: suite.Two,
+        hidden: false,
+      },
+      {
+        type: ScribeAnswer.Type.Alias,
+        label: suite.FrostLabel,
+        name: null,
+        position: suite.Two,
+      },
+      {
+        type: ScribeAnswer.Type.Alias,
+        label: suite.FrostLabel,
+        position: suite.Two,
+      },
+      {
+        type: ScribeAnswer.Type.Alias,
+        label: suite.FrostLabel,
+        name: suite.WhitespaceText,
+        position: suite.Two,
+      },
+      {
+        type: ScribeAnswer.Type.Alias,
+        label: suite.FrostLabel,
+        name: suite.CommaAka,
+        position: suite.Two,
+      },
+      {
+        type: ScribeAnswer.Type.Alias,
+        label: suite.FrostLabel,
+        name: suite.SemicolonAka,
+        position: suite.Two,
+      },
+      {
+        type: ScribeAnswer.Type.Alias,
+        label: suite.FrostLabel,
+        name: suite.SevenWordAka,
+        position: suite.Two,
+      },
+      {
+        type: ScribeAnswer.Type.Alias,
+        label: suite.FrostLabel,
+        name: suite.SixtyOneCharAka,
+        position: suite.Two,
+      },
+    ];
+
+    const keptFromDropped = ScribeOperationFilter.filter({
+      operations: droppedOperations,
+      state,
+      allCharacters: [],
+      charactersById: new Map(),
+      turns: [],
+      messages: [],
+    });
+    assert.deepEqual(keptFromDropped, []);
+
+    const preservedOperations = [
+      {
+        type: ScribeAnswer.Type.Fact,
+        label: suite.FrostLabel,
+        category: ScribeLogCore.Settings.AkaCategory,
+        target: null,
+        text: suite.LordFrost,
+        position: suite.Two,
+        hidden: false,
+      },
+      {
+        type: ScribeAnswer.Type.Change,
+        fact: inForceAkaFact.id,
+        label: suite.FrostLabel,
+        category: ScribeLogCore.Settings.AkaCategory,
+        target: null,
+        text: suite.FrostStormcrownTrimmed,
+        position: suite.Two,
+      },
+      {
+        type: ScribeAnswer.Type.Change,
+        fact: paddedLowerInForceId,
+        label: suite.FrostLabel,
+        category: suite.TraitCategory,
+        target: null,
+        text: suite.LordFrost,
+        position: suite.Two,
+      },
+      {
+        type: ScribeAnswer.Type.Change,
+        fact: replacedAkaFact.id,
+        label: suite.FrostLabel,
+        target: null,
+        text: suite.LordFrost,
+        position: suite.Two,
+      },
+      {
+        type: ScribeAnswer.Type.Fact,
+        label: suite.FrostLabel,
+        category: ScribeLogCore.Settings.AkaCategory,
+        target: null,
+        text: suite.SixWordTitleAka,
+        position: suite.Two,
+        hidden: false,
+      },
+      {
+        type: ScribeAnswer.Type.Alias,
+        label: suite.FrostLabel,
+        name: suite.ExactSixtyCharAka,
+        position: suite.Two,
+      },
+      {
+        type: ScribeAnswer.Type.Refine,
+        fact: traitFact.id,
+        label: suite.FrostLabel,
+        category: suite.TraitCategory,
+        target: null,
+        text: suite.TraitRefinedLong,
+        position: suite.Two,
+      },
+      {
+        type: ScribeAnswer.Type.Fact,
+        label: suite.FrostLabel,
+        category: suite.TraitCategory,
+        target: null,
+        text: suite.TraitLongWithPunctuation,
+        position: suite.Two,
+        hidden: false,
+      },
+      {
+        type: ScribeAnswer.Type.Change,
+        fact: traitFact.id,
+        label: suite.FrostLabel,
+        category: suite.TraitCategory,
+        target: null,
+        text: suite.TraitChangedLong,
+        position: suite.Two,
+      },
+    ];
+
+    const keptFromPreserved = ScribeOperationFilter.filter({
+      operations: preservedOperations,
+      state,
+      allCharacters: [],
+      charactersById: new Map(),
+      turns: [],
+      messages: [],
+    });
+    assert.equal(keptFromPreserved.length, preservedOperations.length);
+    assert.deepEqual(keptFromPreserved, preservedOperations);
+  });
+
+  it('includes the bare-name aka rule in both ScribeAnalyzer.Settings.PromptLines and NotesPromptLines', () => {
+    const suite = AKA_HYGIENE_SUITE;
+    assert.equal(ScribeAnalyzer.Settings.PromptLines.includes(suite.ExpectedAkaPromptLine), true);
+    assert.equal(ScribeAnalyzer.Settings.NotesPromptLines.includes(suite.ExpectedAkaPromptLine), true);
+  });
+});
+
 
 

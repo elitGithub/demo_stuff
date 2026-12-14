@@ -9,6 +9,12 @@ export class ScribeOperationFilter {
   static Settings = Object.freeze({
     Zero: 0,
     TraitCategory: 'trait',
+    AkaCategory: ScribeLogCore.Settings.AkaCategory,
+    AkaChangeTypes: Object.freeze([ScribeAnswer.Type.Fact, ScribeAnswer.Type.Change]),
+    AkaDisallowedPunctuationPattern: /[,;]/,
+    WordSplitPattern: /\s+/,
+    MaxAkaWords: 6,
+    MaxAkaLength: 60,
     QuotedDialogueTraitPattern: /^(?:states|says|said|asks|asked|tells|told|replies|replied|whispers|whispered|mutters|muttered|shouts|shouted|calls|called|remarks|remarked|declares|declared|adds|added|answers|answered|comments|commented)\s+["\u201c'\u2018]/i,
     FactOperationTypes: Object.freeze([
       ScribeAnswer.Type.Fact,
@@ -171,6 +177,34 @@ export class ScribeOperationFilter {
         settings.QuotedDialogueTraitPattern.test(operation.text.trim())
       ) {
         return false;
+      }
+      const isAkaCategory =
+        typeof operation.category === types.String &&
+        operation.category.trim().toLowerCase() === settings.AkaCategory;
+      const referencedAkaFact =
+        typeof operation.fact === types.String &&
+        ScribeLogCore.lookup(state.facts, operation.fact.trim().toUpperCase())?.category === settings.AkaCategory;
+      if (operation.type === ScribeAnswer.Type.Refine && (isAkaCategory || referencedAkaFact)) {
+        return false;
+      }
+      const isAkaFactOp =
+        settings.AkaChangeTypes.includes(operation.type) &&
+        (isAkaCategory || (operation.type === ScribeAnswer.Type.Change && referencedAkaFact));
+      const isAliasOp = operation.type === ScribeAnswer.Type.Alias;
+      if (isAkaFactOp || isAliasOp) {
+        const rawAlias = isAliasOp ? operation.name : operation.text;
+        if (typeof rawAlias !== types.String) {
+          return false;
+        }
+        const trimmedAlias = rawAlias.trim();
+        if (
+          trimmedAlias.length === settings.Zero ||
+          settings.AkaDisallowedPunctuationPattern.test(trimmedAlias) ||
+          trimmedAlias.length > settings.MaxAkaLength ||
+          trimmedAlias.split(settings.WordSplitPattern).length > settings.MaxAkaWords
+        ) {
+          return false;
+        }
       }
       if (settings.LabeledOperationTypes.includes(operation.type)) {
         for (const fieldValue of [operation.label, operation.name, operation.target, operation.owner]) {

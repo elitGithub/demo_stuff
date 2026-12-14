@@ -3,7 +3,7 @@
 Date: 2026-12-14
 Spec: `docs/superpowers/specs/2026-12-14-findings-editor-book-badge-fixes-design.md`
 Scope: `universe/worlds`
-Status: In progress — Task 1 complete (2026-12-14)
+Status: In progress — Tasks 1–2 complete (2026-12-14)
 
 ## Task 1 — `PedantService` `Told` Kind Guard & Guaranteed `Ruled` Overwrite
 

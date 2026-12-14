@@ -1579,7 +1579,7 @@ test('ZetaSeeder copies one alias record for a subject with an Alias op and a li
   assert.equal(seeded.subjects.find((subject) => subject.id === 'S1').aka.includes('The Wanderer'), true);
 });
 
-test('ZetaSeeder keeps an aka name that no copied aka fact gives back', () => {
+test('ZetaSeeder excludes a replaced aka fact from subject aka and recordAliases', () => {
   const bundle = buildAudienceBundleFixture();
   bundle.book.log.entries[0].operations.push(
     audienceFact('F4', 'S1', 'Ayla', ScribeLogCore.Settings.AkaCategory, 'The Wanderer', 1),
@@ -1592,10 +1592,10 @@ test('ZetaSeeder keeps an aka name that no copied aka fact gives back', () => {
   );
   const zeta = ScribeReplay.run(bundle.book.log, bundle.campaign.messages);
   assert.equal(zeta.facts.find((fact) => fact.id === 'F4').status, ScribeReplay.Status.Replaced);
-  assert.deepEqual(zeta.subjects.find((subject) => subject.id === 'S1').aka, ['The Wanderer', 'The Wandering Knight']);
+  assert.deepEqual(zeta.subjects.find((subject) => subject.id === 'S1').aka, ['The Wandering Knight']);
 
   const parsed = ZetaSeeder.parseExport(bundleText(bundle));
-  assert.deepEqual(parsed.subjects.find((subject) => subject.id === 'S1').recordAliases, ['The Wanderer']);
+  assert.deepEqual(parsed.subjects.find((subject) => subject.id === 'S1').recordAliases, []);
 });
 
 test('ZetaSeeder keeps the name of a merged subject even when a copied aka fact repeats it', () => {

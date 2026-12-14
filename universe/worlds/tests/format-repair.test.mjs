@@ -146,6 +146,14 @@ const Fixture = Object.freeze({
     reasoning: ReasoningEffort.Low,
   }),
   ForwardingMaxTokens: 777,
+  ForwardingMaxReasoningHeadroom: 1500,
+  InvalidMaxReasoningHeadroomValues: Object.freeze([
+    -1,
+    1.5,
+    '1500',
+    Number.NaN,
+    Number.MAX_SAFE_INTEGER + 1,
+  ]),
   IdleEncounterRoll: Object.freeze({
     triggered: false,
     forced: false,
@@ -689,6 +697,92 @@ describe('FormatRepair utility', () => {
     assert.equal(forwardedCall.maxTokens, Fixture.ForwardingMaxTokens);
     assert.equal(forwardedCall.logContext, logContext);
     assert.equal(forwardedCall.signal, activeController.signal);
+  });
+
+  it('forwards maxReasoningHeadroom or defaults to null and rejects invalid values with RangeError before calling client', async () => {
+    const openBudget = RequestBudget.create({
+      contextLength: null,
+      replyReserve: Fixture.ReplyReserve,
+      charsPerToken: Fixture.CharsPerToken,
+    });
+
+    const explicitMock = createScriptedClient([
+      { text: Fixture.DirectorRepairedSolo, spendId: Fixture.RepairSpendId },
+      { text: Fixture.DirectorRepairedSolo, spendId: Fixture.RepairSpendId },
+      { text: Fixture.DirectorRepairedSolo, spendId: Fixture.RepairSpendId },
+    ]);
+
+    await FormatRepair.run({
+      client: explicitMock.client,
+      model: Fixture.Model,
+      systemPrompt: Fixture.SystemPrompt,
+      originalUserPrompt: Fixture.OriginalUserPrompt,
+      invalidOutput: Fixture.InvalidOutputShort,
+      repairInstructions: Fixture.RepairInstructions,
+      budget: openBudget,
+      sampling: Fixture.ForwardingSampling,
+      maxTokens: Fixture.ForwardingMaxTokens,
+      maxReasoningHeadroom: Fixture.ForwardingMaxReasoningHeadroom,
+      stage: SpendStage.Pedant,
+      campaignId: Fixture.CampaignId,
+    });
+    await FormatRepair.run({
+      client: explicitMock.client,
+      model: Fixture.Model,
+      systemPrompt: Fixture.SystemPrompt,
+      originalUserPrompt: Fixture.OriginalUserPrompt,
+      invalidOutput: Fixture.InvalidOutputShort,
+      repairInstructions: Fixture.RepairInstructions,
+      budget: openBudget,
+      sampling: Fixture.ForwardingSampling,
+      maxTokens: Fixture.ForwardingMaxTokens,
+      maxReasoningHeadroom: Fixture.Zero,
+      stage: SpendStage.Pedant,
+      campaignId: Fixture.CampaignId,
+    });
+    await FormatRepair.run({
+      client: explicitMock.client,
+      model: Fixture.Model,
+      systemPrompt: Fixture.SystemPrompt,
+      originalUserPrompt: Fixture.OriginalUserPrompt,
+      invalidOutput: Fixture.InvalidOutputShort,
+      repairInstructions: Fixture.RepairInstructions,
+      budget: openBudget,
+      sampling: Fixture.ForwardingSampling,
+      maxTokens: Fixture.ForwardingMaxTokens,
+      stage: SpendStage.Pedant,
+      campaignId: Fixture.CampaignId,
+    });
+
+    assert.equal(explicitMock.calls.length, Fixture.Three);
+    assert.equal(explicitMock.calls[Fixture.Zero].maxReasoningHeadroom, Fixture.ForwardingMaxReasoningHeadroom);
+    assert.equal(explicitMock.calls[Fixture.One].maxReasoningHeadroom, Fixture.Zero);
+    assert.equal(explicitMock.calls[Fixture.Two].maxReasoningHeadroom, null);
+
+    const invalidMock = createScriptedClient([]);
+    for (const invalidHeadroom of Fixture.InvalidMaxReasoningHeadroomValues) {
+      await assert.rejects(
+        () => FormatRepair.run({
+          client: invalidMock.client,
+          model: Fixture.Model,
+          systemPrompt: Fixture.SystemPrompt,
+          originalUserPrompt: Fixture.OriginalUserPrompt,
+          invalidOutput: Fixture.InvalidOutputShort,
+          repairInstructions: Fixture.RepairInstructions,
+          budget: openBudget,
+          sampling: Fixture.ForwardingSampling,
+          maxTokens: Fixture.ForwardingMaxTokens,
+          maxReasoningHeadroom: invalidHeadroom,
+          stage: SpendStage.Pedant,
+          campaignId: Fixture.CampaignId,
+        }),
+        (error) => (
+          error instanceof RangeError &&
+          error.message === FormatRepair.Settings.Messages.InvalidMaxReasoningHeadroom
+        ),
+      );
+    }
+    assert.equal(invalidMock.calls.length, Fixture.Zero);
   });
 });
 

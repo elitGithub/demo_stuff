@@ -31,6 +31,7 @@ export class FormatRepair {
       InvalidBudget: 'budget must provide limitTokens, estimate(), and fits().',
       InvalidSampling: 'sampling must be a plain object.',
       InvalidMaxTokens: 'maxTokens must be null or a positive integer.',
+      InvalidMaxReasoningHeadroom: 'maxReasoningHeadroom must be null or a non-negative safe integer.',
       InvalidStage: 'stage must be a non-empty string.',
       InvalidCampaignId: 'campaignId must be a non-empty string.',
     }),
@@ -88,9 +89,9 @@ export class FormatRepair {
   }
 
   /**
-   * @param {{client: {complete: Function}, model: string, systemPrompt: string, originalUserPrompt: string, invalidOutput: string, repairInstructions: ReadonlyArray<string>, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, sampling: Readonly<{temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null}>, maxTokens?: number | null, stage: string, campaignId: string, logContext?: object | null, previousOutputHeading?: string, originalInputHeading?: string, signal?: AbortSignal | null}} [options]
+   * @param {{client: {complete: Function}, model: string, systemPrompt: string, originalUserPrompt: string, invalidOutput: string, repairInstructions: ReadonlyArray<string>, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, sampling: Readonly<{temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null}>, maxTokens?: number | null, maxReasoningHeadroom?: number | null, stage: string, campaignId: string, logContext?: object | null, previousOutputHeading?: string, originalInputHeading?: string, signal?: AbortSignal | null}} [options]
    * @returns {Promise<Readonly<{completion: object | null, skippedBudget: boolean}>>}
-   * @throws {TypeError | Error}
+   * @throws {TypeError | RangeError | Error}
    */
   static async run(options = {}) {
     const settings = FormatRepair.Settings;
@@ -109,6 +110,7 @@ export class FormatRepair {
       budget,
       sampling,
       maxTokens = null,
+      maxReasoningHeadroom = null,
       stage,
       campaignId,
       logContext = null,
@@ -151,6 +153,16 @@ export class FormatRepair {
       (typeof maxTokens !== types.Number || !Number.isInteger(maxTokens) || maxTokens <= settings.Zero)
     ) {
       throw new TypeError(messages.InvalidMaxTokens);
+    }
+    if (
+      maxReasoningHeadroom !== null &&
+      (
+        typeof maxReasoningHeadroom !== types.Number ||
+        !Number.isSafeInteger(maxReasoningHeadroom) ||
+        maxReasoningHeadroom < settings.Zero
+      )
+    ) {
+      throw new RangeError(messages.InvalidMaxReasoningHeadroom);
     }
     if (typeof stage !== types.String || stage.trim().length === settings.Zero) {
       throw new TypeError(messages.InvalidStage);
@@ -225,6 +237,7 @@ export class FormatRepair {
       presencePenalty: sampling.presencePenalty,
       reasoning: sampling.reasoning,
       maxTokens,
+      maxReasoningHeadroom,
       stage: stage.trim(),
       campaignId: campaignId.trim(),
       logContext,

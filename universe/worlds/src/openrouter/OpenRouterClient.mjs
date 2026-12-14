@@ -84,6 +84,7 @@ export class OpenRouterClient {
     FrequencyPenaltyError: 'frequencyPenalty must be a finite number between -2 and 2.',
     PresencePenaltyError: 'presencePenalty must be a finite number between -2 and 2.',
     ReasoningTypeError: 'reasoning must be null or a ReasoningEffort string.',
+    MaxReasoningHeadroomError: 'maxReasoningHeadroom must be null or a non-negative safe integer.',
     LogContextTypeError: 'logContext must be null or a plain object.',
     LogContextTurnSeqError: 'logContext.turnSeq must be null or a positive safe integer.',
     LogContextActionError: 'logContext.action must be null or a string.',
@@ -206,7 +207,7 @@ export class OpenRouterClient {
   }
 
   /**
-   * @param {{model: string, messages: readonly {role: string, content: string}[], temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, maxTokens?: number | null, responseFormat?: Record<string, unknown> | null, signal?: AbortSignal | null, stage: string, campaignId?: string | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, onRetry?: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>) | null}} [requestOptions]
+   * @param {{model: string, messages: readonly {role: string, content: string}[], temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, maxTokens?: number | null, maxReasoningHeadroom?: number | null, responseFormat?: Record<string, unknown> | null, signal?: AbortSignal | null, stage: string, campaignId?: string | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, onRetry?: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>) | null}} [requestOptions]
    * @returns {Promise<Readonly<{text: string, refusal: string | null, refused: boolean, finishReason: string | null, usage: Readonly<{promptTokens: number, completionTokens: number, costUsd: number | null}>, truncated: boolean, spendId: string | null}>>}
    * @throws {Error}
    */
@@ -511,7 +512,7 @@ export class OpenRouterClient {
   }
 
   /**
-   * @param {{model: string, messages: readonly {role: string, content: string}[], temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, maxTokens?: number | null, responseFormat?: Record<string, unknown> | null, signal?: AbortSignal | null, stage: string, campaignId?: string | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, onRetry?: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>) | null}} requestOptions
+   * @param {{model: string, messages: readonly {role: string, content: string}[], temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, maxTokens?: number | null, maxReasoningHeadroom?: number | null, responseFormat?: Record<string, unknown> | null, signal?: AbortSignal | null, stage: string, campaignId?: string | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, onRetry?: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>) | null}} requestOptions
    * @param {{allowMandatoryFallback?: boolean, allowReasoningExhaustedRetry?: boolean}} [retryControl]
    * @returns {Promise<Readonly<{text: string, refusal: string | null, refused: boolean, finishReason: string | null, usage: Readonly<{promptTokens: number, completionTokens: number, costUsd: number | null}>, truncated: boolean, spendId: string | null}>>}
    * @throws {Error}
@@ -794,7 +795,7 @@ export class OpenRouterClient {
   }
 
   /**
-   * @param {{model: string, messages: readonly {role: string, content: string}[], temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, maxTokens?: number | null, signal?: AbortSignal | null, stage: string, campaignId?: string | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, onDelta?: ((delta: string) => void | Promise<void>) | null, onRetry?: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>) | null}} [requestOptions]
+   * @param {{model: string, messages: readonly {role: string, content: string}[], temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, maxTokens?: number | null, maxReasoningHeadroom?: number | null, signal?: AbortSignal | null, stage: string, campaignId?: string | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, onDelta?: ((delta: string) => void | Promise<void>) | null, onRetry?: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>) | null}} [requestOptions]
    * @returns {Promise<Readonly<{text: string, refusal: string | null, refused: boolean, finishReason: string | null, usage: Readonly<{promptTokens: number, completionTokens: number, costUsd: number | null}>, truncated: boolean, spendId: string | null}>>}
    * @throws {Error}
    */
@@ -1287,7 +1288,7 @@ export class OpenRouterClient {
   }
 
   /**
-   * @param {{model?: string, messages?: readonly {role: string, content: string}[], temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, maxTokens?: number | null, responseFormat?: Record<string, unknown> | null, onDelta?: ((delta: string) => void | Promise<void>) | null, signal?: AbortSignal | null, stage?: string, campaignId?: string | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, onRetry?: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>) | null}} requestOptions
+   * @param {{model?: string, messages?: readonly {role: string, content: string}[], temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, maxTokens?: number | null, maxReasoningHeadroom?: number | null, responseFormat?: Record<string, unknown> | null, onDelta?: ((delta: string) => void | Promise<void>) | null, signal?: AbortSignal | null, stage?: string, campaignId?: string | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, onRetry?: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>) | null}} requestOptions
    * @param {boolean} isStream
    * @returns {Promise<{url: string, apiKey: string, model: string, stage: string, campaignId: string | null, logContext: Readonly<{runId: string | null, turnSeq: number | null, action: string | null, characterName: string | null, campaignTitle: string | null}>, sampling: Readonly<{temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string | null, maxTokens: number | null}>, promptChars: number, signal: AbortSignal | null, onDelta: ((delta: string) => void | Promise<void>) | null, notify: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => Promise<void>) | undefined, headers: Record<string, string>, payload: {model: string, messages: readonly {role: string, content: string}[], stream: boolean, usage: {include: boolean}, temperature?: number, min_p?: number, frequency_penalty?: number, presence_penalty?: number, reasoning?: {effort: string, exclude: boolean}, max_tokens?: number, response_format?: Record<string, unknown>}}>}
    * @throws {Error}
@@ -1307,6 +1308,7 @@ export class OpenRouterClient {
       presencePenalty,
       reasoning,
       maxTokens,
+      maxReasoningHeadroom = null,
       responseFormat,
       onDelta = null,
       signal = null,
@@ -1400,6 +1402,15 @@ export class OpenRouterClient {
         throw new RangeError('maxTokens must be a positive integer.');
       }
     }
+    if (maxReasoningHeadroom !== null && maxReasoningHeadroom !== undefined) {
+      if (
+        typeof maxReasoningHeadroom !== clientSettings.NumberType ||
+        !Number.isSafeInteger(maxReasoningHeadroom) ||
+        maxReasoningHeadroom < clientSettings.Zero
+      ) {
+        throw new RangeError(clientSettings.MaxReasoningHeadroomError);
+      }
+    }
     if (!isStream && responseFormat !== undefined && responseFormat !== null) {
       if (typeof responseFormat !== 'object' || Array.isArray(responseFormat)) {
         throw new TypeError('responseFormat must be a plain object.');
@@ -1429,7 +1440,11 @@ export class OpenRouterClient {
       normalizedReasoning !== ReasoningEffort.None &&
       Object.hasOwn(clientSettings.ReasoningMaxTokensHeadroom, normalizedReasoning)
     ) {
-      effectiveMaxTokens += clientSettings.ReasoningMaxTokensHeadroom[normalizedReasoning];
+      const rawHeadroom = clientSettings.ReasoningMaxTokensHeadroom[normalizedReasoning];
+      const appliedHeadroom = maxReasoningHeadroom === null || maxReasoningHeadroom === undefined
+        ? rawHeadroom
+        : Math.min(rawHeadroom, maxReasoningHeadroom);
+      effectiveMaxTokens += appliedHeadroom;
     }
 
     const sampling = Object.freeze({

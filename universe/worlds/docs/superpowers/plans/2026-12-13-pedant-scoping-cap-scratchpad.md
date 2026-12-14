@@ -3,7 +3,7 @@
 Date: 2026-12-13
 Spec: `docs/superpowers/specs/2026-12-13-pedant-scoping-cap-scratchpad-design.md`
 Scope: `universe/worlds`
-Status: Ready for operator approval (refreshed 2026-12-14 against HEAD `aefe4be` + uncommitted Findings Task 3)
+Status: In progress (Task 1 complete 2026-12-14; Task 2 pending)
 
 ## Task Breakdown
 

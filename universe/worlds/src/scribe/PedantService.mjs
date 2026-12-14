@@ -1,14 +1,17 @@
 import { ContentGuidance } from '../engine/ContentGuidance.mjs';
 import { RequestBudget } from '../engine/RequestBudget.mjs';
 import { FormatRepair } from '../openrouter/FormatRepair.mjs';
+import { OpenRouterClient } from '../openrouter/OpenRouterClient.mjs';
 import { RefusalRouter } from '../openrouter/RefusalRouter.mjs';
 import { ReplyLog } from '../openrouter/ReplyLog.mjs';
 import { ReplyLogAction } from '../openrouter/ReplyLogAction.mjs';
 import { AbortError } from '../store/AbortError.mjs';
 import { CampaignModelSettings } from '../store/CampaignModelSettings.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
+import { EncounterNpcPresence } from '../store/enums/EncounterNpcPresence.mjs';
 import { FindingKind } from '../store/enums/FindingKind.mjs';
 import { FindingStatus } from '../store/enums/FindingStatus.mjs';
+import { ReasoningEffort } from '../store/enums/ReasoningEffort.mjs';
 import { RefusalPolicy } from '../store/enums/RefusalPolicy.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
 import { TurnRole } from '../store/enums/TurnRole.mjs';
@@ -22,12 +25,16 @@ import { ScribeReplay } from './ScribeReplay.mjs';
 import { ScribeText } from './ScribeText.mjs';
 
 export class PedantService {
+  static #PromptFormatLine = 'Answer with these three blocks, each starting with its === line. Leave a block out if it has nothing. Write nothing else.';
+
+  static #ScratchpadFormatLine = 'First write a <check>...</check> block (at most 5 short lines) verifying each candidate against the LEDGER and REPLY—discarding anything about a different person/group/object or not a true factual impossibility, leak, or misspelling. Then answer with these three blocks, each starting with its === line (or (none) if nothing remains). Leave an empty block out. Write nothing else outside <check> and the === blocks.';
+
   static Prompt = Object.freeze([
     'You are the Pedant: a proofreader for an ongoing adult fiction roleplay between consenting adult characters. You never write story.',
     'You receive PLAYER CHARACTER, a LEDGER of facts with their IDs, what speakers DO NOT KNOW, RECENT MESSAGES, messages SINCE THE BOOK WAS LAST READ, the storyteller’s REPLY, and the book’s subject roster with IDs, kinds and aliases.',
     'Find contradictions, leaks and misspelled names in the REPLY.',
     '',
-    'Answer with these three blocks, each starting with its === line. Leave a block out if it has nothing. Write nothing else.',
+    PedantService.#PromptFormatLine,
     '',
     '=== CONTRADICTIONS',
     'F12 | Label | category | the words of the reply that say otherwise',
@@ -46,10 +53,30 @@ export class PedantService {
     ...ContentGuidance.logicLines(),
   ]).join('\n');
 
+  static PromptWithScratchpad = PedantService.Prompt.replace(
+    PedantService.#PromptFormatLine,
+    PedantService.#ScratchpadFormatLine,
+  );
+
   static Settings = Object.freeze({
-    MaxRecentMessages: 10,
-    FallbackRecentChars: 20000,
+    MaxRecentMessages: 20,
+    MinRecentMessages: 2,
+    RecentMessagesMaxChars: 8000,
     FallbackSinceChars: 20000,
+    MaxOutputTokens: 1500,
+    MaxReasoningHeadroom: 1500,
+    MentionWindowPrecedingMessages: 3,
+    MentionMinPhraseLength: 2,
+    MentionMinTokenLength: 4,
+    FuzzyMentionMinLength: 4,
+    FuzzyMentionMaxDistance: 1,
+    MentionStopTokens: Object.freeze([
+      'lord', 'lady', 'captain', 'master', 'mistress', 'high', 'archmage', 'marshal',
+      'warden', 'knight', 'princess', 'prince', 'king', 'queen', 'duke', 'duchess',
+      'baron', 'sir', 'dame', 'elder', 'steward', 'factor', 'house', 'order', 'guild',
+      'clan', 'from', 'with', 'that', 'this', 'into', 'over', 'under', 'near', 'back',
+      'here', 'there',
+    ]),
     MisspellingMinLength: 3,
     MisspellingMaxDistanceCap: 3,
     MisspellingDistanceRatio: 0.4,
@@ -120,6 +147,7 @@ export class PedantService {
     ExplicitNonePattern: /^(?:none|\(none\)|<none\s*\/>|no\s+(?:findings|issues(?:\s+found)?|contradictions|leaks|misspellings|errors|problems)(?:\s+found)?|nothing\s+to\s+report)\.?$/iu,
     FactNumberPattern: /^F0*(\d+)$/iu,
     CandidateNumberPattern: /^N\s*0*([1-9]\d*)$/iu,
+    CheckBlockPattern: /<check\b[^>]*>[\s\S]*?<\/check>/giu,
     InvalidTextMessage: 'text must be a string.',
   });
 
@@ -141,8 +169,21 @@ export class PedantService {
     RoleSystem: 'system',
     RoleUser: 'user',
     StringType: 'string',
+    FunctionType: 'function',
     Two: 2,
   });
+
+  /**
+   * @param {{nonExplicit?: boolean, includeScratchpad?: boolean}} [options]
+   * @returns {string}
+   * @throws {TypeError}
+   */
+  static buildSystemPrompt({ nonExplicit = false, includeScratchpad = false } = {}) {
+    return ContentGuidance.withLogicRetry(
+      includeScratchpad ? PedantService.PromptWithScratchpad : PedantService.Prompt,
+      nonExplicit,
+    );
+  }
 
   /**
    * @param {{store: object, client?: object | null, scribeService: object, modelProvider?: ((context: {stage: string, campaignId: string}) => string | Promise<string>) | null, modelCatalog?: {contextLength: (modelId: string) => number | null} | null}} options
@@ -281,13 +322,15 @@ export class PedantService {
     const parsedContradictions = [];
     const parsedLeaks = [];
     const parsedMisspellings = [];
+    const strippedText = text.replace(parse.CheckBlockPattern, parse.EmptyText);
+    const hadScratchpad = strippedText !== text;
     let activeBlock = null;
     let hasValidBlock = false;
     let unrecognizedContentLines = parse.Zero;
     let explicitNoneLines = parse.Zero;
     let sawIgnoredBlock = false;
 
-    for (const rawLine of text.split(ScribeAnswer.Settings.LineBreak)) {
+    for (const rawLine of strippedText.split(ScribeAnswer.Settings.LineBreak)) {
       const cleanedLine = rawLine
         .replace(parse.FormatControlPattern, parse.EmptyText)
         .trim()
@@ -383,8 +426,14 @@ export class PedantService {
       }
     }
 
-    const isExplicitNone = text.trim().length === parse.Zero
-      || (!hasValidBlock && !sawIgnoredBlock && explicitNoneLines > parse.Zero && unrecognizedContentLines === parse.Zero);
+    const hasScratchpadOnly = hadScratchpad && strippedText.trim().length === parse.Zero;
+    if (hasScratchpadOnly) {
+      unrecognizedContentLines = Math.max(unrecognizedContentLines, parse.One);
+    }
+    const isExplicitNone = hasScratchpadOnly
+      ? false
+      : ((!hadScratchpad && text.trim().length === parse.Zero)
+        || (!hasValidBlock && !sawIgnoredBlock && explicitNoneLines > parse.Zero && unrecognizedContentLines === parse.Zero));
 
     return Object.freeze({
       contradictions: Object.freeze(parsedContradictions),
@@ -453,23 +502,42 @@ export class PedantService {
     }
     const model = rawModel.trim();
 
+    const settings = PedantService.Settings;
+    const defaults = PedantService.#Defaults;
     const campaign = this.#store.getCampaign(campaignId);
     const allCharacters = this.#scribeService.listAllCharacters(campaignId);
     const charactersById = new Map(allCharacters.map((character) => [character.id, character]));
+    const storedMessage = messages.find((item) => item.id === turnWithBeats.id) ?? null;
 
     let message;
     if (beats !== null) {
-      message = ScribeIntakeAdapter.fromTurns([turnWithBeats], {
+      const hydratedTurn = {
+        ...turnWithBeats,
+        ...(
+          (turnWithBeats.sceneNumber === undefined || turnWithBeats.sceneNumber === null) &&
+          storedMessage !== null &&
+          Number.isInteger(storedMessage.sceneNumber)
+            ? { sceneNumber: storedMessage.sceneNumber }
+            : {}
+        ),
+        ...(
+          (turnWithBeats.sceneStateAfter === undefined || turnWithBeats.sceneStateAfter === null) &&
+          storedMessage !== null
+            ? { sceneStateAfter: storedMessage.sceneStateAfter ?? null }
+            : {}
+        ),
+      };
+      message = ScribeIntakeAdapter.fromTurns([hydratedTurn], {
         playerCharacterId: campaign?.playerCharacterId ?? null,
         playerName: player,
-      }).messages[0];
+      }).messages[settings.Zero];
     } else {
-      message = messages.find((item) => item.id === turnWithBeats.id);
-      if (message === undefined) {
+      message = storedMessage;
+      if (message === null) {
         message = ScribeIntakeAdapter.fromTurns([turnWithBeats], {
           playerCharacterId: campaign?.playerCharacterId ?? null,
           playerName: player,
-        }).messages[0];
+        }).messages[settings.Zero];
       }
     }
 
@@ -551,14 +619,176 @@ export class PedantService {
       }
     }
 
-    const ledgerFacts = activeFacts.filter((fact) => {
-      return publicFacts.includes(fact) || unknownPairs.some((pair) => pair.fact === fact);
-    });
+    const activeEncounterNpcs = typeof this.#store.listAllEncounterNpcs === defaults.FunctionType
+      ? this.#store.listAllEncounterNpcs(campaignId).filter(
+        (npc) => npc.presence === EncounterNpcPresence.Active || npc.presence === EncounterNpcPresence.Remote,
+      )
+      : [];
+    const relevantSubjectIds = new Set();
+
+    /**
+     * @param {string | null | undefined} rawId
+     * @returns {void}
+     */
+    const addSubjectId = (rawId) => {
+      if (typeof rawId === defaults.StringType && rawId.trim().length > settings.Zero) {
+        relevantSubjectIds.add(ScribeKnowledge.survivor(state, rawId.trim()));
+      }
+    };
+
+    /**
+     * @param {object | null | undefined} character
+     * @returns {void}
+     */
+    const addCharacterSubject = (character) => {
+      if (character === null || character === undefined) {
+        return;
+      }
+      if (typeof character.scribeSubjectId === defaults.StringType && character.scribeSubjectId.trim().length > settings.Zero) {
+        addSubjectId(character.scribeSubjectId);
+      } else {
+        const matchedSubject = this.#findSubject(state, character.name);
+        if (matchedSubject !== null) {
+          addSubjectId(matchedSubject.id);
+        }
+      }
+    };
+
+    const playerCharacter = (
+      typeof campaign?.playerCharacterId === defaults.StringType &&
+      campaign.playerCharacterId.length > settings.Zero
+        ? charactersById.get(campaign.playerCharacterId) ?? null
+        : null
+    ) ?? allCharacters.find((character) => character.isPlayer) ?? null;
+    addCharacterSubject(playerCharacter);
+    const playerSubject = this.#findSubject(state, playerCharacter?.name ?? player);
+    if (playerSubject !== null) {
+      addSubjectId(playerSubject.id);
+    }
+
+    for (const speakerEntry of speakers) {
+      addSubjectId(speakerEntry.subject.id);
+    }
+
+    const sceneState = message.sceneStateAfter ?? campaign?.sceneState ?? null;
+    for (const castId of [...(sceneState?.presentIds ?? []), ...(sceneState?.remoteIds ?? [])]) {
+      addCharacterSubject(charactersById.get(castId) ?? null);
+    }
+
+    for (const walkOnEntry of sceneState?.activeWalkOns ?? []) {
+      const directWalkOn = this.#findSubject(state, walkOnEntry);
+      if (directWalkOn !== null) {
+        addSubjectId(directWalkOn.id);
+      }
+      const matchedNpc = activeEncounterNpcs.find((npc) => npc.handle === walkOnEntry);
+      if (matchedNpc !== undefined) {
+        const npcSubject = this.#findSubject(state, matchedNpc.name);
+        if (npcSubject !== null) {
+          addSubjectId(npcSubject.id);
+        }
+      }
+    }
+    for (const npc of activeEncounterNpcs) {
+      const npcSubject = this.#findSubject(state, npc.name);
+      if (npcSubject !== null) {
+        addSubjectId(npcSubject.id);
+      }
+    }
+
+    const scanWindow = [
+      ...messages.filter((item) => item.position < message.position).slice(-settings.MentionWindowPrecedingMessages),
+      message,
+    ];
+    const scanWords = [];
+    for (const windowMessage of scanWindow) {
+      for (const block of windowMessage.blocks) {
+        scanWords.push(...ScribeText.words(block.speaker), ...ScribeText.words(block.text));
+      }
+    }
+    const locationText = typeof sceneState?.location === defaults.StringType
+      ? sceneState.location
+      : settings.EmptyText;
+    if (locationText.trim().length > settings.Zero) {
+      scanWords.push(...ScribeText.words(locationText));
+    }
+    const scanWordsJoined = scanWords.join(settings.Space);
+    const scanTokenSet = new Set(scanWords);
+    const fuzzyScanTokens = [...scanTokenSet].filter(
+      (token) => token.length >= settings.FuzzyMentionMinLength,
+    );
+    const stopTokenSet = new Set(settings.MentionStopTokens);
+
+    for (const subject of state.subjects) {
+      if (subject.mergedInto !== null || relevantSubjectIds.has(subject.id)) {
+        continue;
+      }
+      const baseNames = [ScribeLogCore.name(subject.label), subject.name, ...(subject.aka ?? [])];
+      const candidatePhrases = new Set();
+      for (const rawName of [subject.label, ...baseNames]) {
+        if (typeof rawName !== defaults.StringType) {
+          continue;
+        }
+        const phrase = ScribeText.words(rawName).join(settings.Space);
+        if (phrase.length >= settings.MentionMinPhraseLength) {
+          candidatePhrases.add(phrase);
+        }
+      }
+      let isMentioned = false;
+      for (const phrase of candidatePhrases) {
+        if (PedantService.#containsWordSequence(scanWordsJoined, phrase)) {
+          isMentioned = true;
+          break;
+        }
+      }
+      if (!isMentioned) {
+        const candidateTokens = new Set();
+        for (const rawName of baseNames) {
+          if (typeof rawName !== defaults.StringType) {
+            continue;
+          }
+          for (const token of ScribeText.words(rawName)) {
+            if (token.length >= settings.MentionMinTokenLength && !stopTokenSet.has(token)) {
+              candidateTokens.add(token);
+            }
+          }
+        }
+        for (const candidateToken of candidateTokens) {
+          if (scanTokenSet.has(candidateToken)) {
+            isMentioned = true;
+            break;
+          }
+          if (candidateToken.length < settings.FuzzyMentionMinLength) {
+            continue;
+          }
+          const fuzzyMatched = fuzzyScanTokens.some((scanToken) => {
+            return (
+              Math.abs(scanToken.length - candidateToken.length) <= settings.FuzzyMentionMaxDistance &&
+              ScribeText.distance(scanToken, candidateToken) <= settings.FuzzyMentionMaxDistance
+            );
+          });
+          if (fuzzyMatched) {
+            isMentioned = true;
+            break;
+          }
+        }
+      }
+      if (isMentioned) {
+        addSubjectId(subject.id);
+      }
+    }
+
+    const scopedPublicFacts = new Set(
+      publicFacts.filter(
+        (fact) => relevantSubjectIds.has(fact.subject) || (fact.target !== null && relevantSubjectIds.has(fact.target)),
+      ),
+    );
+    const unknownFactSet = new Set(unknownPairs.map((pair) => pair.fact));
+    const ledgerFacts = activeFacts.filter((fact) => scopedPublicFacts.has(fact) || unknownFactSet.has(fact));
 
     const seenEarlierIds = new Set(earlierUnread.map((item) => item.id));
     const candidateRecentMessages = messages
       .filter((item) => item.position < message.position && !seenEarlierIds.has(item.id))
-      .slice(-PedantService.Settings.MaxRecentMessages);
+      .slice(-settings.MaxRecentMessages);
 
     const labels = ScribeAnalyzer.labels(state);
     const ledgerLines = ledgerFacts.map((fact) => {
@@ -603,10 +833,9 @@ export class PedantService {
       return sections.join(analyzerSettings.BlankLine);
     };
 
-    const settings = PedantService.Settings;
-    const defaults = PedantService.#Defaults;
     const storeSettings = this.#store.getSettings();
     const replyReserve = storeSettings.replyReserve;
+    const pedantMaxTokens = Math.min(replyReserve, settings.MaxOutputTokens);
     const resolvedSettings = CampaignModelSettings.resolveForCampaign(
       this.#store,
       campaignId,
@@ -626,15 +855,38 @@ export class PedantService {
       : RefusalPolicy.Default;
 
     /**
+     * @param {object | null | undefined} attemptSampling
+     * @returns {number}
+     */
+    const effectiveAttemptReserve = (attemptSampling) => {
+      if (
+        typeof attemptSampling?.reasoning === defaults.StringType &&
+        attemptSampling.reasoning !== ReasoningEffort.None &&
+        Object.hasOwn(OpenRouterClient.Settings.ReasoningMaxTokensHeadroom, attemptSampling.reasoning)
+      ) {
+        return pedantMaxTokens + Math.min(
+          OpenRouterClient.Settings.ReasoningMaxTokensHeadroom[attemptSampling.reasoning],
+          settings.MaxReasoningHeadroom,
+        );
+      }
+      return pedantMaxTokens;
+    };
+
+    /**
      * @param {string} attemptModel
      * @param {string} attemptSystemPrompt
+     * @param {object | null | undefined} attemptSampling
      * @returns {{budget: ReturnType<typeof RequestBudget.create>, userPrompt: string}}
      * @throws {RangeError | TypeError | Error}
      */
-    const fitPromptForAttempt = (attemptModel, attemptSystemPrompt) => {
+    const fitPromptForAttempt = (attemptModel, attemptSystemPrompt, attemptSampling) => {
       const contextLength = this.#modelCatalog === null ? null : this.#modelCatalog.contextLength(attemptModel);
       const charsPerToken = RequestBudget.charsPerToken({ store: this.#store, model: attemptModel });
-      const attemptBudget = RequestBudget.create({ contextLength, replyReserve, charsPerToken });
+      const attemptBudget = RequestBudget.create({
+        contextLength,
+        replyReserve: effectiveAttemptReserve(attemptSampling),
+        charsPerToken,
+      });
       const systemTokens = attemptBudget.estimate(attemptSystemPrompt);
       const mandatoryPrompt = buildUserPrompt([], []);
       if (!attemptBudget.fits(systemTokens, mandatoryPrompt)) {
@@ -660,17 +912,30 @@ export class PedantService {
       }
       const selectedSince = earlierUnread.slice(earlierUnread.length - sinceLow);
 
+      const currentSceneNumber = Number.isInteger(message.sceneNumber) ? message.sceneNumber : null;
       let selectedRecent = [];
       for (let recentIndex = candidateRecentMessages.length - settings.One; recentIndex >= settings.Zero; recentIndex -= settings.One) {
-        const candidateRecent = [candidateRecentMessages[recentIndex], ...selectedRecent];
-        const isNewestException = attemptBudget.limitTokens === null && selectedRecent.length === settings.Zero;
-        const recentFits =
-          (
-            isNewestException ||
-            ScribeIntakeAdapter.transcript(candidateRecent).length <= settings.FallbackRecentChars
-          ) &&
-          attemptBudget.fits(systemTokens, buildUserPrompt(candidateRecent, selectedSince));
-        if (!recentFits) {
+        const candidateMessage = candidateRecentMessages[recentIndex];
+        const candidateRecent = [candidateMessage, ...selectedRecent];
+        const withinFloor = selectedRecent.length < settings.MinRecentMessages;
+        const transcriptChars = ScribeIntakeAdapter.transcript(candidateRecent).length;
+        if (!withinFloor) {
+          if (
+            currentSceneNumber !== null &&
+            Number.isInteger(candidateMessage.sceneNumber) &&
+            candidateMessage.sceneNumber !== currentSceneNumber
+          ) {
+            break;
+          }
+          if (transcriptChars > settings.RecentMessagesMaxChars) {
+            break;
+          }
+        }
+        if (attemptBudget.limitTokens !== null) {
+          if (!attemptBudget.fits(systemTokens, buildUserPrompt(candidateRecent, selectedSince))) {
+            break;
+          }
+        } else if (selectedRecent.length > settings.Zero && transcriptChars > settings.RecentMessagesMaxChars) {
           break;
         }
         selectedRecent = candidateRecent;
@@ -692,8 +957,9 @@ export class PedantService {
       stage: SpendStage.Pedant,
       signal,
       executeAttempt: async ({ model: attemptModel, sampling: attemptSampling, nonExplicit, action }) => {
-        const attemptSystemPrompt = ContentGuidance.withLogicRetry(PedantService.Prompt, nonExplicit);
-        const fitted = fitPromptForAttempt(attemptModel, attemptSystemPrompt);
+        const includeScratchpad = attemptSampling.reasoning === ReasoningEffort.None;
+        const attemptSystemPrompt = PedantService.buildSystemPrompt({ nonExplicit, includeScratchpad });
+        const fitted = fitPromptForAttempt(attemptModel, attemptSystemPrompt, attemptSampling);
         const attemptLogContext = action !== null
           ? ReplyLog.mergeContext(resolvedLogContext, action, { overrideAction: true })
           : resolvedLogContext;
@@ -708,7 +974,8 @@ export class PedantService {
           frequencyPenalty: attemptSampling.frequencyPenalty,
           presencePenalty: attemptSampling.presencePenalty,
           reasoning: attemptSampling.reasoning,
-          maxTokens: replyReserve,
+          maxTokens: pedantMaxTokens,
+          maxReasoningHeadroom: settings.MaxReasoningHeadroom,
           stage: SpendStage.Pedant,
           campaignId,
           logContext: attemptLogContext,
@@ -744,7 +1011,8 @@ export class PedantService {
         repairInstructions: settings.RepairLines,
         budget: completion.budget,
         sampling: finalSampling,
-        maxTokens: replyReserve,
+        maxTokens: pedantMaxTokens,
+        maxReasoningHeadroom: settings.MaxReasoningHeadroom,
         stage: SpendStage.Pedant,
         campaignId,
         logContext: ReplyLog.mergeContext(logContext, ReplyLogAction.PedantRepair, { overrideAction: true }),

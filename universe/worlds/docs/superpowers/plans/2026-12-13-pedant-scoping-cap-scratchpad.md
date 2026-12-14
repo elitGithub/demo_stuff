@@ -3,14 +3,14 @@
 Date: 2026-12-13
 Spec: `docs/superpowers/specs/2026-12-13-pedant-scoping-cap-scratchpad-design.md`
 Scope: `universe/worlds`
-Status: In progress (Task 1 complete 2026-12-14; Task 2 pending)
+Status: Complete (Tasks 1–2 finished 2026-12-14)
 
 ## Task Breakdown
 
 Two focused, commit-sized tasks executed strictly in topological order (Task 1 -> Task 2):
 
 1. **Task 1 — `OpenRouterClient` & `FormatRepair` `maxReasoningHeadroom` ceiling** (`src/openrouter/OpenRouterClient.mjs`, `src/openrouter/FormatRepair.mjs`, `tests/openrouter.test.mjs`, `tests/format-repair.test.mjs`)
-2. **Task 2 — `PedantService` scoped `LEDGER`, budgeted/scene-bounded `RECENT MESSAGES`, output cap, `<check>` scratchpad & ledger update** (`src/scribe/PedantService.mjs`, `tests/scribe.test.mjs`, `docs/MAJOR-TASKS-LEDGER.md`)
+2. **Task 2 — `PedantService` scoped `LEDGER`, budgeted/scene-bounded `RECENT MESSAGES`, output cap, `<check>` scratchpad & ledger update** (`src/scribe/PedantService.mjs`, `tests/scribe.test.mjs`, `tests/engine.test.mjs`, `docs/MAJOR-TASKS-LEDGER.md`)
 
 ---
 
@@ -143,6 +143,7 @@ Two focused, commit-sized tasks executed strictly in topological order (Task 1 -
    - `lines 7795, 7942-7970`: mandatory-overflow context calculation against Pedant's `1500` reserve.
    - `lines 7854-7861, 7872-7883, 7928-7940`: `MaxRecent` (`20`), `MinRecentMessages: 2` floor, `RecentMessagesMaxChars: 8000`, and `requestFits` system prompt/reserve.
    - `lines 11479-11515` (`SCRIBE_TASK1_HYGIENE_SUITE`): `HighReserve: 8000` -> Pedant `1500`; `LowReserve: 500` -> Pedant `500`.
+   - `tests/engine.test.mjs` (`line 1538`): compute Pedant mandatory-overflow `contextLength` against `Math.min(DEFAULT_REPLY_RESERVE, PedantService.Settings.MaxOutputTokens)` (`1500`).
 
 3. **New break-it tests to add in `tests/scribe.test.mjs`:**
    - Absent unmentioned character omitted from `LEDGER`, kept in `SUBJECT ROSTER`, and misspelling (`"Dorne"`) still flagged.

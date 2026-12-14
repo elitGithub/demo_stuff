@@ -29,6 +29,7 @@ import { AbortError } from '../src/store/AbortError.mjs';
 import { CharacterCard } from '../src/store/CharacterCard.mjs';
 import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
+import { EncounterNpcPresence } from '../src/store/enums/EncounterNpcPresence.mjs';
 import { FindingKind } from '../src/store/enums/FindingKind.mjs';
 import { FindingStatus } from '../src/store/enums/FindingStatus.mjs';
 import { HookStatus } from '../src/store/enums/HookStatus.mjs';
@@ -6581,9 +6582,24 @@ const BudgetSuite = Object.freeze({
     ]),
   }),
   ExpectedPedantSettings: Object.freeze({
-    MaxRecentMessages: 10,
-    FallbackRecentChars: 20000,
+    MaxRecentMessages: 20,
+    MinRecentMessages: 2,
+    RecentMessagesMaxChars: 8000,
     FallbackSinceChars: 20000,
+    MaxOutputTokens: 1500,
+    MaxReasoningHeadroom: 1500,
+    MentionWindowPrecedingMessages: 3,
+    MentionMinPhraseLength: 2,
+    MentionMinTokenLength: 4,
+    FuzzyMentionMinLength: 4,
+    FuzzyMentionMaxDistance: 1,
+    MentionStopTokens: Object.freeze([
+      'lord', 'lady', 'captain', 'master', 'mistress', 'high', 'archmage', 'marshal',
+      'warden', 'knight', 'princess', 'prince', 'king', 'queen', 'duke', 'duchess',
+      'baron', 'sir', 'dame', 'elder', 'steward', 'factor', 'house', 'order', 'guild',
+      'clan', 'from', 'with', 'that', 'this', 'into', 'over', 'under', 'near', 'back',
+      'here', 'there',
+    ]),
     MisspellingMinLength: 3,
     MisspellingMaxDistanceCap: 3,
     MisspellingDistanceRatio: 0.4,
@@ -6631,7 +6647,9 @@ const BudgetSuite = Object.freeze({
   KnownContext: 32768,
   TurnsWithTwelveRead: 14,
   ReadTwelve: 12,
-  MaxRecent: 10,
+  TurnsWithTwentyTwoRead: 24,
+  ReadTwentyTwo: 22,
+  MaxRecent: 20,
   FewChars: 9,
 });
 const MarkerPattern = new RegExp(`${BudgetSuite.MarkerPrefix}(\\d+)`, 'gu');
@@ -7680,7 +7698,7 @@ describe('Pedant context capping', () => {
           [ScribeIntakeAdapter.transcript(messages.slice(5))],
         ),
       ].join(BudgetSuite.BlankLine);
-      assert.equal(calls[0].messages[0].content, PedantService.Prompt);
+      assert.equal(calls[0].messages[0].content, PedantService.buildSystemPrompt({ includeScratchpad: true }));
       assert.equal(content.startsWith(ScribeAnalyzer.section(BudgetSuite.Heading.Player, [player])), true);
       assert.equal(content.endsWith(tail), true);
       const order = [
@@ -7696,7 +7714,7 @@ describe('Pedant context capping', () => {
       assert.equal(order.includes(-1), false);
       assert.equal(
         calls[0].max_tokens,
-        BudgetSuite.ReplyReserve,
+        Math.min(BudgetSuite.ReplyReserve, PedantService.Settings.MaxOutputTokens),
       );
     } finally {
       store.close();
@@ -7704,13 +7722,15 @@ describe('Pedant context capping', () => {
   });
 
   it('caps the since-section to the newest contiguous turns inside the context length and sends the reply cap', async () => {
+    const pedantReserve = Math.min(BudgetSuite.ReplyReserve, PedantService.Settings.MaxOutputTokens);
+    const pedantPrompt = PedantService.buildSystemPrompt({ includeScratchpad: true });
     const probeShort = await runPedant({ turnCount: 2, bodyCharsFor: uniformBody(BudgetSuite.PedantBodyChars) });
     const probeLong = await runPedant({ turnCount: 4, bodyCharsFor: uniformBody(BudgetSuite.PedantBodyChars) });
     const turnChars = (probeLong.content.length - probeShort.content.length) / 2;
     const mandatoryChars = probeShort.content.length - turnChars;
     const contextLength = contextLengthForChars({
-      replyReserve: BudgetSuite.ReplyReserve,
-      chars: PedantService.Prompt.length + mandatoryChars + BudgetSuite.PedantTightTurns * turnChars,
+      replyReserve: pedantReserve,
+      chars: pedantPrompt.length + mandatoryChars + BudgetSuite.PedantTightTurns * turnChars,
       charsPerToken: BudgetSuite.StartingCharsPerToken,
     });
 
@@ -7727,9 +7747,9 @@ describe('Pedant context capping', () => {
       requestFits({
         call: run.calls[0],
         userText: run.content + BudgetSuite.BlankLine + extraText,
-        systemPrompt: PedantService.Prompt,
+        systemPrompt: pedantPrompt,
         contextLength,
-        replyReserve: BudgetSuite.ReplyReserve,
+        replyReserve: pedantReserve,
         charsPerToken: BudgetSuite.StartingCharsPerToken,
       }),
       false,
@@ -7737,16 +7757,16 @@ describe('Pedant context capping', () => {
     assert.equal(
       requestFits({
         call: run.calls[0],
-        systemPrompt: PedantService.Prompt,
+        systemPrompt: pedantPrompt,
         contextLength,
-        replyReserve: BudgetSuite.ReplyReserve,
+        replyReserve: pedantReserve,
         charsPerToken: BudgetSuite.StartingCharsPerToken,
       }),
       true,
     );
     assert.equal(
       run.calls[0].max_tokens,
-      BudgetSuite.ReplyReserve,
+      pedantReserve,
     );
   });
 
@@ -7774,7 +7794,7 @@ describe('Pedant context capping', () => {
       assert.equal(content.includes(BudgetSuite.Heading.Recent), false);
       assert.equal(
         calls[0].max_tokens,
-        BudgetSuite.ReplyReserve,
+        Math.min(BudgetSuite.ReplyReserve, PedantService.Settings.MaxOutputTokens),
       );
     } finally {
       store.close();
@@ -7788,11 +7808,12 @@ describe('Pedant context capping', () => {
     });
     try {
       const { client, calls } = createFakeClient([BudgetSuite.PedantNone]);
+      const pedantReserve = Math.min(BudgetSuite.ReplyReserve, PedantService.Settings.MaxOutputTokens);
       const pedantService = new PedantService({
         store,
         client,
         scribeService,
-        modelCatalog: createCatalogStub(BudgetSuite.ReplyReserve + BudgetSuite.TinyInputTokens),
+        modelCatalog: createCatalogStub(pedantReserve + BudgetSuite.TinyInputTokens),
       });
       await assert.rejects(
         pedantService.checkTurn({ campaignId: campaign.id, turn: replyTurn }),
@@ -7833,7 +7854,7 @@ describe('Pedant context capping', () => {
     );
   });
 
-  it('keeps the single newest recent message even when it is over 20000 characters only when the model has no context length', async () => {
+  it('enforces the MinRecentMessages floor on known context while keeping only the single newest huge recent message when context length is null', async () => {
     /**
      * @param {number} turnNumber
      * @returns {number}
@@ -7857,7 +7878,7 @@ describe('Pedant context capping', () => {
       modelCatalog: createCatalogStub(BudgetSuite.HugeContext),
       readSeqs: numberRange(1, 4),
     });
-    assert.equal(limited.content.includes(BudgetSuite.Heading.Recent), false);
+    assert.deepEqual(markersIn(sectionOf(limited.content, BudgetSuite.Heading.Recent, BudgetSuite.Heading.Since)), [3, 4]);
   });
 
   it('keeps system plus user text inside the context length with both sections filled, SINCE taking the room before RECENT', async () => {
@@ -7871,9 +7892,9 @@ describe('Pedant context capping', () => {
     assert.equal(
       requestFits({
         call: run.calls[0],
-        systemPrompt: PedantService.Prompt,
+        systemPrompt: PedantService.buildSystemPrompt({ includeScratchpad: true }),
         contextLength: BudgetSuite.KnownContext,
-        replyReserve: BudgetSuite.ReplyReserve,
+        replyReserve: Math.min(BudgetSuite.ReplyReserve, PedantService.Settings.MaxOutputTokens),
         charsPerToken: BudgetSuite.StartingCharsPerToken,
       }),
       true,
@@ -7925,8 +7946,8 @@ describe('Pedant context capping', () => {
     assert.deepEqual(markersIn(sectionOf(single.content, BudgetSuite.Heading.Since, BudgetSuite.Heading.Reply)), [1]);
   });
 
-  it('gives RECENT exactly the newest ten of twelve small read messages', async () => {
-    const run = await runPedant({
+  it('keeps all twelve small read messages in RECENT and caps twenty-two read messages to the newest twenty', async () => {
+    const twelveRun = await runPedant({
       turnCount: BudgetSuite.TurnsWithTwelveRead,
       bodyCharsFor: uniformBody(BudgetSuite.SmallBodyChars),
       modelCatalog: null,
@@ -7934,8 +7955,20 @@ describe('Pedant context capping', () => {
     });
 
     assert.deepEqual(
-      markersIn(sectionOf(run.content, BudgetSuite.Heading.Recent, BudgetSuite.Heading.Since)),
-      numberRange(BudgetSuite.ReadTwelve - BudgetSuite.MaxRecent + 1, BudgetSuite.ReadTwelve),
+      markersIn(sectionOf(twelveRun.content, BudgetSuite.Heading.Recent, BudgetSuite.Heading.Since)),
+      numberRange(1, BudgetSuite.ReadTwelve),
+    );
+
+    const twentyTwoRun = await runPedant({
+      turnCount: BudgetSuite.TurnsWithTwentyTwoRead,
+      bodyCharsFor: uniformBody(BudgetSuite.SmallBodyChars),
+      modelCatalog: null,
+      readSeqs: numberRange(1, BudgetSuite.ReadTwentyTwo),
+    });
+
+    assert.deepEqual(
+      markersIn(sectionOf(twentyTwoRun.content, BudgetSuite.Heading.Recent, BudgetSuite.Heading.Since)),
+      numberRange(BudgetSuite.ReadTwentyTwo - BudgetSuite.MaxRecent + 1, BudgetSuite.ReadTwentyTwo),
     );
   });
 
@@ -7946,11 +7979,12 @@ describe('Pedant context capping', () => {
     });
     try {
       const { client } = createFakeClient([BudgetSuite.PedantNone]);
+      const pedantReserve = Math.min(BudgetSuite.ReplyReserve, PedantService.Settings.MaxOutputTokens);
       const pedantService = new PedantService({
         store,
         client,
         scribeService,
-        modelCatalog: createCatalogStub(BudgetSuite.ReplyReserve + BudgetSuite.TinyInputTokens),
+        modelCatalog: createCatalogStub(pedantReserve + BudgetSuite.TinyInputTokens),
       });
       await assert.rejects(
         pedantService.checkTurn({ campaignId: campaign.id, turn: replyTurn }),
@@ -11477,8 +11511,8 @@ describe(SCRIBE_TASK1_HYGIENE_SUITE.SuiteName, () => {
     const suite = SCRIBE_TASK1_HYGIENE_SUITE;
     const minimalHeadroom = OpenRouterClient.Settings.ReasoningMaxTokensHeadroom[ReasoningEffort.Minimal];
     for (const [reserveValue, expectedScribeTokens, expectedPedantTokens] of [
-      [suite.HighReserve, suite.HighReserve + minimalHeadroom, suite.HighReserve],
-      [suite.LowReserve, suite.LowReserve + minimalHeadroom, suite.LowReserve],
+      [suite.HighReserve, suite.HighReserve + minimalHeadroom, Math.min(suite.HighReserve, PedantService.Settings.MaxOutputTokens)],
+      [suite.LowReserve, suite.LowReserve + minimalHeadroom, Math.min(suite.LowReserve, PedantService.Settings.MaxOutputTokens)],
     ]) {
       const { store, campaign, rowan, mara } = createBudgetCampaign({ replyReserve: reserveValue });
       try {
@@ -14404,6 +14438,1355 @@ describe(PEDANT_FINDING_SUMMARY_SUITE.SuiteName, () => {
       assert.equal(secretLeak.summary.includes(suite.Sample.ForbiddenPluralPossessive), false);
     } finally {
       store.close();
+    }
+  });
+});
+
+const PEDANT_SCOPING_CAP_SCRATCHPAD_SUITE = Object.freeze({
+  SuiteName: 'Pedant Scoping, Output Cap & Non-Reasoning Scratchpad (Task 2)',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Four: 4,
+  Five: 5,
+  Six: 6,
+  Seven: 7,
+  Eighteen: 18,
+  Twenty: 20,
+  ShortBodyChars: 120,
+  DenseBodyChars: 3000,
+  ExtraDenseBodyChars: 5000,
+  HighReserve: 8000,
+  LowReserve: 500,
+  ExpectedCappedReserve: 1500,
+  ExpectedMinimalReserve: 3000,
+  DornSlug: 'dorn',
+  DornSubjectId: 'S5',
+  DornLabel: 'Lord-Marshal Garrick Dorn',
+  DornFuzzyInput: 'Rowan asks if Dorne sent any word from the north gate.',
+  DornExactReply: 'Mara glances toward the door. "Dorn never forgets a debt."',
+  DornMisspellingTwoEdits: 'Dorran',
+  DornFactCategory: 'eyes',
+  DornPublicFact: 'steel-grey eyes',
+  DornSecretCategory: 'secret',
+  DornSecretFact: 'forged the harbor seal',
+  DornRelationCategory: 'relation',
+  DornRelationToMara: 'sworn protector of Mara',
+  CaptainLabel: 'Captain Helena',
+  CaptainFact: 'lost three fingers at Redwater',
+  OswinLabel: "Oswin (Tamsin's uncle)",
+  OswinFact: 'retired clockmaker in Oakhaven',
+  OswinReply: 'Lord Vane spoke with Captain Vance while Tamsin watched the harbor.',
+  OswinPlayerInput: 'Rowan nods toward Tamsin and Lord Vane.',
+  NpcHandle: 'alric',
+  NpcName: 'Alric Vance',
+  NpcFact: 'notched left ear',
+  NpcRemoteHandle: 'brenna',
+  NpcRemoteName: 'Brenna Holt',
+  NpcRemoteFact: 'carries a silver whistle',
+  NpcDepartedHandle: 'tomas',
+  NpcDepartedName: 'Tomas Krell',
+  NpcDepartedFact: 'wore a scarred brass ring',
+  PlaceName: 'Lantern Bedroom',
+  PlaceCategory: 'setting',
+  PlaceFact: 'oak floorboards painted indigo',
+  RowanFactCategory: 'hair',
+  RowanFact: 'chestnut braid',
+  MaraFactCategory: 'eyes',
+  MaraFact: 'emerald green',
+  VesperFactCategory: 'eyes',
+  VesperFact: 'amber hazel',
+  CorinFactCategory: 'hair',
+  CorinFact: 'silver-streaked black',
+  NeutralPlayerText: 'Rowan checks the shutter latch.',
+  NeutralReplyText: 'Mara trims the lantern wick in silence.',
+  OldMentionPlayerText: 'Rowan recalls hearing Dorn once guarded the eastern bridge.',
+  LeakReplyText: 'Mara whispers, "Someone forged the harbor seal last winter."',
+  LeakQuote: 'forged the harbor seal',
+  MisspellingReplyText: 'Mara shakes her head. "Tell Dorran to stay away."',
+  PartialContradictionReply: 'Mara opens her bright blue eyes.',
+  PartialContradictionQuote: 'bright blue eyes',
+  ContradictionRow: '=== CONTRADICTIONS\nF1 | Mara | eyes | bright blue eyes',
+  MisspellingsHeading: '=== MISSPELLINGS',
+  LeaksHeading: '=== LEAKS',
+  ScratchpadAndContradiction: '<check>\nF1 Mara eyes vs bright blue eyes -> valid\n</check>\n=== CONTRADICTIONS\nF1 | Mara | eyes | bright blue eyes',
+  ScratchpadAndNone: '<check>\nChecked all ledger facts; no issues.\n</check>\n(none)',
+  ScratchpadOnlyReply: '<check>\nF1 | Mara | eyes | bright blue eyes\n</check>',
+  UnclosedScratchpadReply: '<check>\nChecking facts\n(none)',
+  GarbledReply: 'Let me check carefully: Mara has blue eyes.',
+  NoneReply: '(none)',
+  PromptNoneReply: '=== CONTRADICTIONS\n(none)',
+  SyntheticCampaignId: 'camp-synthetic-pedant',
+  SyntheticModel: 'openai/gpt-4.1-mini',
+  SyntheticLocation: 'Harbor Pier',
+  SyntheticPlayerName: 'Rowan',
+  SyntheticTurnId: 'turn-synth-2',
+  SyntheticUserTurnId: 'turn-synth-1',
+  SyntheticCharacterId: 'char-rowan',
+  SyntheticSubjectId: 'S1',
+  SyntheticMaraSubjectId: 'S2',
+  SyntheticMaraName: 'Mara',
+  SyntheticMaraId: 'char-mara',
+  CheckTagFragment: '<check>',
+  HiddenTag: '(hidden)',
+  TimeLabel: 'Night',
+  PipeSep: ' | ',
+  SamplingTemperature: 0.2,
+});
+
+describe(PEDANT_SCOPING_CAP_SCRATCHPAD_SUITE.SuiteName, () => {
+  /**
+   * @param {string} content
+   * @param {string} heading
+   * @param {string} nextHeading
+   * @returns {string}
+   */
+  function extractSection(content, heading, nextHeading) {
+    const startIndex = content.indexOf(heading);
+    if (startIndex === -PEDANT_SCOPING_CAP_SCRATCHPAD_SUITE.One) {
+      return BudgetSuite.Empty;
+    }
+    const endIndex = content.indexOf(nextHeading, startIndex);
+    return endIndex === -PEDANT_SCOPING_CAP_SCRATCHPAD_SUITE.One
+      ? content.slice(startIndex)
+      : content.slice(startIndex, endIndex);
+  }
+
+  /**
+   * @param {{store: SqliteStore, campaign: object, entries: ReadonlyArray<{subjectId?: string | null, name: string, aliases?: ReadonlyArray<string>, kind?: string, facts: ReadonlyArray<{category: string, text: string, target?: string | null, hidden?: boolean}>}>}} options
+   * @returns {Record<string, string>}
+   * @throws {Error}
+   */
+  function seedScopedLedger({ store, campaign, entries }) {
+    const suite = PEDANT_SCOPING_CAP_SCRATCHPAD_SUITE;
+    const log = ScribeLogCore.create();
+    let state = ScribeReplay.run(log, []);
+    const subjectIdsByName = {};
+    for (const entry of entries) {
+      const syncResult = ScribeLogCore.syncCharacterSubject(log, state, {
+        subjectId: entry.subjectId ?? null,
+        name: entry.name,
+        aliases: entry.aliases ?? [],
+        kind: entry.kind ?? ScribeCategory.SubjectKinds.Character,
+      });
+      subjectIdsByName[entry.name] = syncResult.subjectId;
+      state = ScribeReplay.run(log, []);
+    }
+    for (const entry of entries) {
+      const subjectId = subjectIdsByName[entry.name];
+      for (const factSpec of entry.facts) {
+        const targetId = factSpec.target ? subjectIdsByName[factSpec.target] ?? null : null;
+        ScribeLogCore.rule(log, state, {
+          type: ScribeLogCore.Ruling.AddFact,
+          subject: subjectId,
+          category: factSpec.category,
+          target: targetId,
+          text: factSpec.text,
+          hidden: factSpec.hidden ?? false,
+          cite: null,
+          position: suite.Zero,
+        });
+        state = ScribeReplay.run(log, []);
+      }
+    }
+    store.saveScribeBook(campaign.id, {
+      bookJson: JSON.stringify(log),
+      lastTurnSeq: suite.Zero,
+      dirty: false,
+    });
+    return subjectIdsByName;
+  }
+
+  it('excludes unmentioned absent subjects from LEDGER while keeping SUBJECT ROSTER full and flagging misspellings', async () => {
+    const suite = PEDANT_SCOPING_CAP_SCRATCHPAD_SUITE;
+    const { store, campaign, rowan, mara, vesper, corin } = createBudgetCampaign({ replyReserve: suite.HighReserve });
+    try {
+      const dorn = store.createCharacter(campaign.id, {
+        slug: suite.DornSlug,
+        scribeSubjectId: suite.DornSubjectId,
+        name: suite.DornLabel,
+        aliases: [],
+        isPlayer: false,
+        tier: CharacterTier.Recurring,
+        avatarToken: AvatarToken.Slate,
+      });
+      const subjectMap = seedScopedLedger({
+        store,
+        campaign,
+        entries: [
+          {
+            subjectId: rowan.scribeSubjectId,
+            name: rowan.name,
+            aliases: rowan.aliases,
+            facts: [{ category: suite.RowanFactCategory, text: suite.RowanFact }],
+          },
+          {
+            subjectId: mara.scribeSubjectId,
+            name: mara.name,
+            aliases: mara.aliases,
+            facts: [{ category: suite.MaraFactCategory, text: suite.MaraFact }],
+          },
+          {
+            subjectId: vesper.scribeSubjectId,
+            name: vesper.name,
+            aliases: vesper.aliases,
+            facts: [{ category: suite.VesperFactCategory, text: suite.VesperFact }],
+          },
+          {
+            subjectId: corin.scribeSubjectId,
+            name: corin.name,
+            aliases: corin.aliases,
+            facts: [{ category: suite.CorinFactCategory, text: suite.CorinFact }],
+          },
+          {
+            subjectId: dorn.scribeSubjectId,
+            name: dorn.name,
+            facts: [{ category: suite.DornFactCategory, text: suite.DornPublicFact }],
+          },
+        ],
+      });
+
+      const inserted = store.importTurns(campaign.id, [
+        {
+          role: TurnRole.User,
+          mode: TurnMode.Normal,
+          rawText: suite.NeutralPlayerText,
+          sceneNumber: suite.One,
+          witnessIds: [rowan.id, mara.id],
+          sceneStateBefore: campaign.sceneState,
+          sceneStateAfter: campaign.sceneState,
+          beats: [{
+            speakerType: SpeakerType.Player,
+            characterId: rowan.id,
+            speakerName: rowan.name,
+            text: suite.NeutralPlayerText,
+            witnessIds: [rowan.id, mara.id],
+          }],
+        },
+        {
+          role: TurnRole.Assistant,
+          mode: TurnMode.Normal,
+          rawText: suite.MisspellingReplyText,
+          sceneNumber: suite.One,
+          witnessIds: [rowan.id, mara.id],
+          sceneStateBefore: campaign.sceneState,
+          sceneStateAfter: campaign.sceneState,
+          beats: [{
+            speakerType: SpeakerType.Character,
+            characterId: mara.id,
+            speakerName: mara.name,
+            text: suite.MisspellingReplyText,
+            witnessIds: [rowan.id, mara.id],
+          }],
+        },
+      ]);
+
+      const dornId = subjectMap[suite.DornLabel];
+      const scriptedAnswer = `${suite.MisspellingsHeading}\n${suite.DornMisspellingTwoEdits}${suite.PipeSep}${dornId}`;
+      const { client, calls } = createFakeClient([scriptedAnswer], { store });
+      const scribeService = new ScribeService({ store });
+      const pedantService = new PedantService({ store, client, scribeService });
+      const findings = await pedantService.checkTurn({
+        campaignId: campaign.id,
+        turn: store.getTurn(campaign.id, inserted[suite.One].id),
+      });
+
+      const userPrompt = calls[suite.Zero].messages[suite.One].content;
+      const rosterSection = extractSection(
+        userPrompt,
+        PedantService.Settings.Heading.Roster,
+        PedantService.Settings.Heading.Ledger,
+      );
+      const ledgerSection = extractSection(
+        userPrompt,
+        PedantService.Settings.Heading.Ledger,
+        PedantService.Settings.Heading.Unknown,
+      );
+
+      assert.equal(rosterSection.includes(suite.DornLabel), true);
+      assert.equal(ledgerSection.includes(suite.DornPublicFact), false);
+      assert.equal(ledgerSection.includes(suite.CorinFact), false);
+      assert.equal(ledgerSection.includes(suite.RowanFact), true);
+      assert.equal(ledgerSection.includes(suite.MaraFact), true);
+      assert.equal(ledgerSection.includes(suite.VesperFact), true);
+      assert.equal(findings.length, suite.One);
+      assert.equal(findings[suite.Zero].kind, FindingKind.NameMismatch);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('includes absent subjects via exact, surname, and 1-edit fuzzy mentions in reply, player input, or previous turn within window, and excludes older mentions', async () => {
+    const suite = PEDANT_SCOPING_CAP_SCRATCHPAD_SUITE;
+    const mentionCases = [
+      {
+        turns: [
+          { role: TurnRole.User, text: suite.NeutralPlayerText },
+          { role: TurnRole.Assistant, text: suite.NeutralReplyText },
+          { role: TurnRole.User, text: suite.NeutralPlayerText },
+          { role: TurnRole.Assistant, text: suite.DornExactReply },
+        ],
+        expectIncluded: true,
+      },
+      {
+        turns: [
+          { role: TurnRole.User, text: suite.NeutralPlayerText },
+          { role: TurnRole.Assistant, text: suite.NeutralReplyText },
+          { role: TurnRole.User, text: suite.DornFuzzyInput },
+          { role: TurnRole.Assistant, text: suite.NeutralReplyText },
+        ],
+        expectIncluded: true,
+      },
+      {
+        turns: [
+          { role: TurnRole.User, text: suite.NeutralPlayerText },
+          { role: TurnRole.Assistant, text: suite.DornExactReply },
+          { role: TurnRole.User, text: suite.NeutralPlayerText },
+          { role: TurnRole.Assistant, text: suite.NeutralReplyText },
+        ],
+        expectIncluded: true,
+      },
+      {
+        turns: [
+          { role: TurnRole.User, text: suite.OldMentionPlayerText },
+          { role: TurnRole.Assistant, text: suite.NeutralReplyText },
+          { role: TurnRole.User, text: suite.NeutralPlayerText },
+          { role: TurnRole.Assistant, text: suite.NeutralReplyText },
+          { role: TurnRole.User, text: suite.NeutralPlayerText },
+          { role: TurnRole.Assistant, text: suite.NeutralReplyText },
+        ],
+        expectIncluded: false,
+      },
+    ];
+
+    for (const mentionCase of mentionCases) {
+      const { store, campaign, rowan, mara } = createBudgetCampaign({ replyReserve: suite.HighReserve });
+      try {
+        const dorn = store.createCharacter(campaign.id, {
+          slug: suite.DornSlug,
+          scribeSubjectId: suite.DornSubjectId,
+          name: suite.DornLabel,
+          aliases: [],
+          isPlayer: false,
+          tier: CharacterTier.Recurring,
+          avatarToken: AvatarToken.Slate,
+        });
+        seedScopedLedger({
+          store,
+          campaign,
+          entries: [
+            {
+              subjectId: rowan.scribeSubjectId,
+              name: rowan.name,
+              facts: [{ category: suite.RowanFactCategory, text: suite.RowanFact }],
+            },
+            {
+              subjectId: mara.scribeSubjectId,
+              name: mara.name,
+              facts: [{ category: suite.MaraFactCategory, text: suite.MaraFact }],
+            },
+            {
+              subjectId: dorn.scribeSubjectId,
+              name: dorn.name,
+              facts: [{ category: suite.DornFactCategory, text: suite.DornPublicFact }],
+            },
+          ],
+        });
+        const inserted = store.importTurns(
+          campaign.id,
+          mentionCase.turns.map((spec) => {
+            const isUser = spec.role === TurnRole.User;
+            return {
+              role: spec.role,
+              mode: TurnMode.Normal,
+              rawText: spec.text,
+              sceneNumber: suite.One,
+              witnessIds: [rowan.id, mara.id],
+              sceneStateBefore: campaign.sceneState,
+              sceneStateAfter: campaign.sceneState,
+              beats: [{
+                speakerType: isUser ? SpeakerType.Player : SpeakerType.Character,
+                characterId: isUser ? rowan.id : mara.id,
+                speakerName: isUser ? rowan.name : mara.name,
+                text: spec.text,
+                witnessIds: [rowan.id, mara.id],
+              }],
+            };
+          }),
+        );
+        const { client, calls } = createFakeClient([suite.PromptNoneReply], { store });
+        const scribeService = new ScribeService({ store });
+        const pedantService = new PedantService({ store, client, scribeService });
+        await pedantService.checkTurn({
+          campaignId: campaign.id,
+          turn: store.getTurn(campaign.id, inserted.at(-suite.One).id),
+        });
+        const ledgerSection = extractSection(
+          calls[suite.Zero].messages[suite.One].content,
+          PedantService.Settings.Heading.Ledger,
+          PedantService.Settings.Heading.Unknown,
+        );
+        assert.equal(ledgerSection.includes(suite.DornPublicFact), mentionCase.expectIncluded);
+      } finally {
+        store.close();
+      }
+    }
+  });
+
+  it('always includes present/remote cast, active/remote encounter NPCs, current location, player without playerCharacterId, speakers, and relation targets while ignoring departed NPCs and missing listAllEncounterNpcs', async () => {
+    const suite = PEDANT_SCOPING_CAP_SCRATCHPAD_SUITE;
+    const { store, campaign, rowan, mara, vesper, corin } = createBudgetCampaign({ replyReserve: suite.HighReserve });
+    try {
+      const dorn = store.createCharacter(campaign.id, {
+        slug: suite.DornSlug,
+        scribeSubjectId: suite.DornSubjectId,
+        name: suite.DornLabel,
+        aliases: [],
+        isPlayer: false,
+        tier: CharacterTier.Recurring,
+        avatarToken: AvatarToken.Slate,
+      });
+      store.updateCampaign(campaign.id, { playerCharacterId: null });
+      store.createEncounterNpc(campaign.id, {
+        handle: suite.NpcHandle,
+        name: suite.NpcName,
+        presence: EncounterNpcPresence.Active,
+      });
+      store.createEncounterNpc(campaign.id, {
+        handle: suite.NpcRemoteHandle,
+        name: suite.NpcRemoteName,
+        presence: EncounterNpcPresence.Remote,
+      });
+      store.createEncounterNpc(campaign.id, {
+        handle: suite.NpcDepartedHandle,
+        name: suite.NpcDepartedName,
+        presence: EncounterNpcPresence.Departed,
+      });
+
+      seedScopedLedger({
+        store,
+        campaign,
+        entries: [
+          {
+            subjectId: rowan.scribeSubjectId,
+            name: rowan.name,
+            facts: [{ category: suite.RowanFactCategory, text: suite.RowanFact }],
+          },
+          {
+            subjectId: mara.scribeSubjectId,
+            name: mara.name,
+            facts: [{ category: suite.MaraFactCategory, text: suite.MaraFact }],
+          },
+          {
+            subjectId: vesper.scribeSubjectId,
+            name: vesper.name,
+            facts: [{ category: suite.VesperFactCategory, text: suite.VesperFact }],
+          },
+          {
+            subjectId: corin.scribeSubjectId,
+            name: corin.name,
+            facts: [{ category: suite.CorinFactCategory, text: suite.CorinFact }],
+          },
+          {
+            subjectId: dorn.scribeSubjectId,
+            name: dorn.name,
+            facts: [
+              { category: suite.DornFactCategory, text: suite.DornPublicFact },
+              { category: suite.DornRelationCategory, target: mara.name, text: suite.DornRelationToMara },
+            ],
+          },
+          {
+            name: suite.NpcName,
+            facts: [{ category: suite.DornFactCategory, text: suite.NpcFact }],
+          },
+          {
+            name: suite.NpcRemoteName,
+            facts: [{ category: suite.DornFactCategory, text: suite.NpcRemoteFact }],
+          },
+          {
+            name: suite.NpcDepartedName,
+            facts: [{ category: suite.DornFactCategory, text: suite.NpcDepartedFact }],
+          },
+          {
+            name: suite.PlaceName,
+            kind: ScribeCategory.SubjectKinds.Place,
+            facts: [{ category: suite.PlaceCategory, text: suite.PlaceFact }],
+          },
+        ],
+      });
+
+      const inserted = store.importTurns(campaign.id, [
+        {
+          role: TurnRole.User,
+          mode: TurnMode.Normal,
+          rawText: suite.NeutralPlayerText,
+          sceneNumber: suite.One,
+          witnessIds: [rowan.id, mara.id],
+          sceneStateBefore: campaign.sceneState,
+          sceneStateAfter: campaign.sceneState,
+          beats: [{
+            speakerType: SpeakerType.Player,
+            characterId: rowan.id,
+            speakerName: rowan.name,
+            text: suite.NeutralPlayerText,
+            witnessIds: [rowan.id, mara.id],
+          }],
+        },
+        {
+          role: TurnRole.Assistant,
+          mode: TurnMode.Normal,
+          rawText: suite.NeutralReplyText,
+          sceneNumber: suite.One,
+          witnessIds: [rowan.id, mara.id, corin.id],
+          sceneStateBefore: campaign.sceneState,
+          sceneStateAfter: campaign.sceneState,
+          beats: [{
+            speakerType: SpeakerType.Character,
+            characterId: corin.id,
+            speakerName: corin.name,
+            text: suite.NeutralReplyText,
+            witnessIds: [rowan.id, mara.id, corin.id],
+          }],
+        },
+      ]);
+
+      const { client, calls } = createFakeClient([suite.PromptNoneReply], { store });
+      const scribeService = new ScribeService({ store });
+      const pedantService = new PedantService({ store, client, scribeService });
+      await pedantService.checkTurn({
+        campaignId: campaign.id,
+        turn: store.getTurn(campaign.id, inserted[suite.One].id),
+      });
+
+      const ledgerSection = extractSection(
+        calls[suite.Zero].messages[suite.One].content,
+        PedantService.Settings.Heading.Ledger,
+        PedantService.Settings.Heading.Unknown,
+      );
+      assert.equal(ledgerSection.includes(suite.RowanFact), true);
+      assert.equal(ledgerSection.includes(suite.MaraFact), true);
+      assert.equal(ledgerSection.includes(suite.VesperFact), true);
+      assert.equal(ledgerSection.includes(suite.CorinFact), true);
+      assert.equal(ledgerSection.includes(suite.NpcFact), true);
+      assert.equal(ledgerSection.includes(suite.NpcRemoteFact), true);
+      assert.equal(ledgerSection.includes(suite.PlaceFact), true);
+      assert.equal(ledgerSection.includes(suite.DornRelationToMara), true);
+      assert.equal(ledgerSection.includes(suite.DornPublicFact), false);
+      assert.equal(ledgerSection.includes(suite.NpcDepartedFact), false);
+    } finally {
+      store.close();
+    }
+
+    const log = ScribeLogCore.create();
+    let state = ScribeReplay.run(log, []);
+    ScribeLogCore.syncCharacterSubject(log, state, {
+      subjectId: suite.SyntheticSubjectId,
+      name: suite.SyntheticPlayerName,
+      kind: ScribeCategory.SubjectKinds.Character,
+    });
+    state = ScribeReplay.run(log, []);
+    ScribeLogCore.syncCharacterSubject(log, state, {
+      subjectId: suite.SyntheticMaraSubjectId,
+      name: suite.SyntheticMaraName,
+      kind: ScribeCategory.SubjectKinds.Character,
+    });
+    state = ScribeReplay.run(log, []);
+    ScribeLogCore.rule(log, state, {
+      type: ScribeLogCore.Ruling.AddFact,
+      subject: suite.SyntheticMaraSubjectId,
+      category: suite.MaraFactCategory,
+      target: null,
+      text: suite.MaraFact,
+      hidden: false,
+      cite: null,
+      position: suite.Zero,
+    });
+    const bookJson = JSON.stringify(log);
+    const syntheticUserTurn = {
+      id: suite.SyntheticUserTurnId,
+      seq: suite.One,
+      role: TurnRole.User,
+      mode: TurnMode.Normal,
+      rawText: suite.NeutralPlayerText,
+      sceneNumber: suite.One,
+      witnessIds: [suite.SyntheticCharacterId, suite.SyntheticMaraId],
+      sceneStateAfter: null,
+      beats: [{
+        speakerType: SpeakerType.Player,
+        characterId: suite.SyntheticCharacterId,
+        speakerName: suite.SyntheticPlayerName,
+        text: suite.NeutralPlayerText,
+      }],
+    };
+    const syntheticAssistantTurn = {
+      id: suite.SyntheticTurnId,
+      seq: suite.Two,
+      role: TurnRole.Assistant,
+      mode: TurnMode.Normal,
+      rawText: suite.NeutralReplyText,
+      sceneNumber: suite.One,
+      witnessIds: [suite.SyntheticCharacterId, suite.SyntheticMaraId],
+      sceneStateAfter: null,
+      beats: [{
+        speakerType: SpeakerType.Character,
+        characterId: suite.SyntheticMaraId,
+        speakerName: suite.SyntheticMaraName,
+        text: suite.NeutralReplyText,
+      }],
+    };
+    const syntheticCharacters = [
+      { id: suite.SyntheticCharacterId, name: suite.SyntheticPlayerName, aliases: [], isPlayer: true, scribeSubjectId: suite.SyntheticSubjectId },
+      { id: suite.SyntheticMaraId, name: suite.SyntheticMaraName, aliases: [], isPlayer: false, scribeSubjectId: suite.SyntheticMaraSubjectId },
+    ];
+    const syntheticStore = {
+      getSettings: () => ({
+        models: { pedant: suite.SyntheticModel },
+        sampling: {
+          pedant: {
+            temperature: suite.SamplingTemperature,
+            minP: null,
+            frequencyPenalty: null,
+            presencePenalty: null,
+            reasoning: ReasoningEffort.None,
+          },
+        },
+        replyReserve: suite.HighReserve,
+      }),
+      getCampaign: () => ({
+        id: suite.SyntheticCampaignId,
+        playerCharacterId: suite.SyntheticCharacterId,
+        sceneState: {
+          sceneNumber: suite.One,
+          location: suite.SyntheticLocation,
+          presentIds: [suite.SyntheticCharacterId, suite.SyntheticMaraId],
+          remoteIds: [],
+          activeWalkOns: [],
+        },
+      }),
+      getCharacter: (targetCampaignId, characterId) => syntheticCharacters.find((character) => character.id === characterId) ?? null,
+      listCharacters: () => ({ items: syntheticCharacters, nextCursor: null }),
+      listTurns: () => ({ items: [syntheticUserTurn, syntheticAssistantTurn], nextCursor: null }),
+      getScribeBook: () => ({ bookJson, lastTurnSeq: suite.Zero, dirty: false }),
+      saveScribeBook: () => {},
+      lowestCharsPerToken: () => null,
+      lowestCharsPerTokenOverall: () => null,
+      savePedantFindings: () => [],
+    };
+    const { client: synthClient, calls: synthCalls } = createFakeClient([suite.PromptNoneReply]);
+    const synthScribe = new ScribeService({ store: syntheticStore });
+    const synthPedant = new PedantService({
+      store: syntheticStore,
+      client: synthClient,
+      scribeService: synthScribe,
+      modelProvider: () => suite.SyntheticModel,
+    });
+    const synthFindings = await synthPedant.checkTurn({
+      campaignId: suite.SyntheticCampaignId,
+      turn: syntheticAssistantTurn,
+    });
+    assert.deepEqual(synthFindings, []);
+    assert.equal(synthCalls.length, suite.One);
+  });
+
+  it('ignores generic title stopwords and parenthetical disambiguator words when scoping LEDGER', async () => {
+    const suite = PEDANT_SCOPING_CAP_SCRATCHPAD_SUITE;
+    const { store, campaign, rowan, mara, vesper, corin } = createBudgetCampaign({ replyReserve: suite.HighReserve });
+    try {
+      seedScopedLedger({
+        store,
+        campaign,
+        entries: [
+          {
+            subjectId: rowan.scribeSubjectId,
+            name: rowan.name,
+            facts: [{ category: suite.RowanFactCategory, text: suite.RowanFact }],
+          },
+          {
+            subjectId: mara.scribeSubjectId,
+            name: mara.name,
+            facts: [{ category: suite.MaraFactCategory, text: suite.MaraFact }],
+          },
+          {
+            subjectId: vesper.scribeSubjectId,
+            name: vesper.name,
+            facts: [{ category: suite.VesperFactCategory, text: suite.VesperFact }],
+          },
+          {
+            subjectId: corin.scribeSubjectId,
+            name: corin.name,
+            facts: [{ category: suite.CorinFactCategory, text: suite.CorinFact }],
+          },
+          {
+            name: suite.DornLabel,
+            facts: [{ category: suite.DornFactCategory, text: suite.DornPublicFact }],
+          },
+          {
+            name: suite.CaptainLabel,
+            facts: [{ category: suite.DornFactCategory, text: suite.CaptainFact }],
+          },
+          {
+            name: suite.OswinLabel,
+            facts: [{ category: suite.DornFactCategory, text: suite.OswinFact }],
+          },
+        ],
+      });
+
+      const inserted = store.importTurns(campaign.id, [
+        {
+          role: TurnRole.User,
+          mode: TurnMode.Normal,
+          rawText: suite.OswinPlayerInput,
+          sceneNumber: suite.One,
+          witnessIds: [rowan.id, mara.id],
+          sceneStateBefore: campaign.sceneState,
+          sceneStateAfter: campaign.sceneState,
+          beats: [{
+            speakerType: SpeakerType.Player,
+            characterId: rowan.id,
+            speakerName: rowan.name,
+            text: suite.OswinPlayerInput,
+            witnessIds: [rowan.id, mara.id],
+          }],
+        },
+        {
+          role: TurnRole.Assistant,
+          mode: TurnMode.Normal,
+          rawText: suite.OswinReply,
+          sceneNumber: suite.One,
+          witnessIds: [rowan.id, mara.id],
+          sceneStateBefore: campaign.sceneState,
+          sceneStateAfter: campaign.sceneState,
+          beats: [{
+            speakerType: SpeakerType.Character,
+            characterId: mara.id,
+            speakerName: mara.name,
+            text: suite.OswinReply,
+            witnessIds: [rowan.id, mara.id],
+          }],
+        },
+      ]);
+
+      const { client, calls } = createFakeClient([suite.PromptNoneReply], { store });
+      const scribeService = new ScribeService({ store });
+      const pedantService = new PedantService({ store, client, scribeService });
+      await pedantService.checkTurn({
+        campaignId: campaign.id,
+        turn: store.getTurn(campaign.id, inserted[suite.One].id),
+      });
+
+      const ledgerSection = extractSection(
+        calls[suite.Zero].messages[suite.One].content,
+        PedantService.Settings.Heading.Ledger,
+        PedantService.Settings.Heading.Unknown,
+      );
+      assert.equal(ledgerSection.includes(suite.DornPublicFact), false);
+      assert.equal(ledgerSection.includes(suite.CaptainFact), false);
+      assert.equal(ledgerSection.includes(suite.OswinFact), false);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('keeps hidden facts of absent unmentioned subjects in both LEDGER and DOES NOT KNOW to catch indirect leaks', async () => {
+    const suite = PEDANT_SCOPING_CAP_SCRATCHPAD_SUITE;
+    const { store, campaign, rowan, mara } = createBudgetCampaign({ replyReserve: suite.HighReserve });
+    try {
+      const dorn = store.createCharacter(campaign.id, {
+        slug: suite.DornSlug,
+        scribeSubjectId: suite.DornSubjectId,
+        name: suite.DornLabel,
+        aliases: [],
+        isPlayer: false,
+        tier: CharacterTier.Recurring,
+        avatarToken: AvatarToken.Slate,
+      });
+      seedScopedLedger({
+        store,
+        campaign,
+        entries: [
+          {
+            subjectId: rowan.scribeSubjectId,
+            name: rowan.name,
+            facts: [{ category: suite.RowanFactCategory, text: suite.RowanFact }],
+          },
+          {
+            subjectId: mara.scribeSubjectId,
+            name: mara.name,
+            facts: [{ category: suite.MaraFactCategory, text: suite.MaraFact }],
+          },
+          {
+            subjectId: dorn.scribeSubjectId,
+            name: dorn.name,
+            facts: [
+              { category: suite.DornFactCategory, text: suite.DornPublicFact, hidden: false },
+              { category: suite.DornSecretCategory, text: suite.DornSecretFact, hidden: true },
+            ],
+          },
+        ],
+      });
+
+      const inserted = store.importTurns(campaign.id, [
+        {
+          role: TurnRole.User,
+          mode: TurnMode.Normal,
+          rawText: suite.NeutralPlayerText,
+          sceneNumber: suite.One,
+          witnessIds: [rowan.id, mara.id],
+          sceneStateBefore: campaign.sceneState,
+          sceneStateAfter: campaign.sceneState,
+          beats: [{
+            speakerType: SpeakerType.Player,
+            characterId: rowan.id,
+            speakerName: rowan.name,
+            text: suite.NeutralPlayerText,
+            witnessIds: [rowan.id, mara.id],
+          }],
+        },
+        {
+          role: TurnRole.Assistant,
+          mode: TurnMode.Normal,
+          rawText: suite.LeakReplyText,
+          sceneNumber: suite.One,
+          witnessIds: [rowan.id, mara.id],
+          sceneStateBefore: campaign.sceneState,
+          sceneStateAfter: campaign.sceneState,
+          beats: [{
+            speakerType: SpeakerType.Character,
+            characterId: mara.id,
+            speakerName: mara.name,
+            text: suite.LeakReplyText,
+            witnessIds: [rowan.id, mara.id],
+          }],
+        },
+      ]);
+
+      const scribeService = new ScribeService({ store });
+      const loadedState = scribeService.loadState(campaign.id).state;
+      const secretFact = loadedState.facts.find((fact) => fact.text === suite.DornSecretFact);
+      const leakReply = `${suite.LeaksHeading}\n${secretFact.id}${suite.PipeSep}${mara.name}${suite.PipeSep}${suite.LeakQuote}`;
+      const { client, calls } = createFakeClient([leakReply], { store });
+      const pedantService = new PedantService({ store, client, scribeService });
+      const findings = await pedantService.checkTurn({
+        campaignId: campaign.id,
+        turn: store.getTurn(campaign.id, inserted[suite.One].id),
+      });
+
+      const userPrompt = calls[suite.Zero].messages[suite.One].content;
+      const ledgerSection = extractSection(
+        userPrompt,
+        PedantService.Settings.Heading.Ledger,
+        PedantService.Settings.Heading.Unknown,
+      );
+      const unknownSection = extractSection(
+        userPrompt,
+        PedantService.Settings.Heading.Unknown,
+        PedantService.Settings.Heading.Since,
+      );
+
+      assert.equal(ledgerSection.includes(suite.DornPublicFact), false);
+      assert.equal(ledgerSection.includes(`${suite.DornSecretFact} ${suite.HiddenTag}`), true);
+      assert.equal(unknownSection.includes(secretFact.id), true);
+      assert.equal(findings.length, suite.One);
+      assert.equal(findings[suite.Zero].kind, FindingKind.SecretLeak);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('backfills sceneNumber and sceneStateAfter from stored messages when beats are passed on a partial turn', async () => {
+    const suite = PEDANT_SCOPING_CAP_SCRATCHPAD_SUITE;
+    const { store, campaign, rowan, mara, corin } = createBudgetCampaign({ replyReserve: suite.HighReserve });
+    try {
+      seedScopedLedger({
+        store,
+        campaign,
+        entries: [
+          {
+            subjectId: rowan.scribeSubjectId,
+            name: rowan.name,
+            facts: [{ category: suite.RowanFactCategory, text: suite.RowanFact }],
+          },
+          {
+            subjectId: mara.scribeSubjectId,
+            name: mara.name,
+            facts: [{ category: suite.MaraFactCategory, text: suite.MaraFact }],
+          },
+          {
+            subjectId: corin.scribeSubjectId,
+            name: corin.name,
+            facts: [{ category: suite.CorinFactCategory, text: suite.CorinFact }],
+          },
+        ],
+      });
+
+      const sceneTwoState = {
+        sceneNumber: suite.Two,
+        day: suite.One,
+        timeLabel: suite.TimeLabel,
+        location: campaign.sceneState.location,
+        sceneType: SceneType.Private,
+        presentIds: [rowan.id, mara.id, corin.id],
+        remoteIds: [],
+        offscreenNotes: {},
+        activeWalkOns: [],
+      };
+      const turnSpecs = [
+        { sceneNumber: suite.One, state: campaign.sceneState, role: TurnRole.User },
+        { sceneNumber: suite.One, state: campaign.sceneState, role: TurnRole.Assistant },
+        { sceneNumber: suite.Two, state: sceneTwoState, role: TurnRole.User },
+        { sceneNumber: suite.Two, state: sceneTwoState, role: TurnRole.Assistant },
+        { sceneNumber: suite.Two, state: sceneTwoState, role: TurnRole.User },
+        { sceneNumber: suite.Two, state: sceneTwoState, role: TurnRole.Assistant },
+      ];
+      const inserted = store.importTurns(
+        campaign.id,
+        turnSpecs.map((spec, index) => {
+          const turnNumber = index + suite.One;
+          const marker = `${BudgetSuite.MarkerPrefix}${String(turnNumber).padStart(BudgetSuite.MarkerWidth, BudgetSuite.MarkerPad)} `;
+          const isUser = spec.role === TurnRole.User;
+          const text = marker + suite.NeutralReplyText;
+          return {
+            role: spec.role,
+            mode: TurnMode.Normal,
+            rawText: text,
+            sceneNumber: spec.sceneNumber,
+            witnessIds: [rowan.id, mara.id],
+            sceneStateBefore: spec.state,
+            sceneStateAfter: spec.state,
+            beats: [{
+              speakerType: isUser ? SpeakerType.Player : SpeakerType.Character,
+              characterId: isUser ? rowan.id : mara.id,
+              speakerName: isUser ? rowan.name : mara.name,
+              text,
+              witnessIds: [rowan.id, mara.id],
+            }],
+          };
+        }),
+      );
+      markRead({ store, campaignId: campaign.id, seqs: numberRange(suite.One, suite.Five) });
+
+      const storedSixth = store.getTurn(campaign.id, inserted[suite.Five].id);
+      const { client, calls } = createFakeClient([suite.PromptNoneReply], { store });
+      const scribeService = new ScribeService({ store });
+      const pedantService = new PedantService({ store, client, scribeService });
+      await pedantService.checkTurn({
+        campaignId: campaign.id,
+        turn: {
+          id: storedSixth.id,
+          seq: storedSixth.seq,
+          role: storedSixth.role,
+          mode: storedSixth.mode,
+        },
+        beats: storedSixth.beats,
+      });
+
+      const userPrompt = calls[suite.Zero].messages[suite.One].content;
+      const ledgerSection = extractSection(
+        userPrompt,
+        PedantService.Settings.Heading.Ledger,
+        PedantService.Settings.Heading.Unknown,
+      );
+      const recentMarkers = markersIn(
+        extractSection(userPrompt, PedantService.Settings.Heading.Recent, PedantService.Settings.Heading.Since),
+      );
+      assert.equal(ledgerSection.includes(suite.CorinFact), true);
+      assert.deepEqual(recentMarkers, [suite.Three, suite.Four, suite.Five]);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('packs up to 18 short turns under 8000 chars, stops dense turns at 8000 while keeping MinRecentMessages 2, and stops at sceneNumber boundaries while preserving SINCE', async () => {
+    const suite = PEDANT_SCOPING_CAP_SCRATCHPAD_SUITE;
+
+    const shortWorld = createBudgetCampaign({ replyReserve: suite.HighReserve });
+    try {
+      const { store, campaign, rowan, mara } = shortWorld;
+      seedSubjects({ store, campaign, characters: [rowan, mara] });
+      const inserted = importTurnRun({
+        store,
+        campaign,
+        rowan,
+        mara,
+        firstNumber: suite.One,
+        count: suite.Twenty,
+        bodyCharsFor: uniformBody(suite.ShortBodyChars),
+      });
+      markRead({ store, campaignId: campaign.id, seqs: numberRange(suite.One, suite.Eighteen) });
+      const { client, calls } = createFakeClient([suite.PromptNoneReply], { store });
+      const pedantService = new PedantService({
+        store,
+        client,
+        scribeService: new ScribeService({ store }),
+        modelCatalog: createCatalogStub(BudgetSuite.HugeContext),
+      });
+      await pedantService.checkTurn({
+        campaignId: campaign.id,
+        turn: store.getTurn(campaign.id, inserted.at(-suite.One).id),
+      });
+      const recentMarkers = markersIn(
+        extractSection(
+          calls[suite.Zero].messages[suite.One].content,
+          PedantService.Settings.Heading.Recent,
+          PedantService.Settings.Heading.Since,
+        ),
+      );
+      assert.deepEqual(recentMarkers, numberRange(suite.One, suite.Eighteen));
+    } finally {
+      shortWorld.store.close();
+    }
+
+    const denseWorld = createBudgetCampaign({ replyReserve: suite.HighReserve });
+    try {
+      const { store, campaign, rowan, mara } = denseWorld;
+      seedSubjects({ store, campaign, characters: [rowan, mara] });
+      const inserted = importTurnRun({
+        store,
+        campaign,
+        rowan,
+        mara,
+        firstNumber: suite.One,
+        count: suite.Six,
+        bodyCharsFor: uniformBody(suite.DenseBodyChars),
+      });
+      markRead({ store, campaignId: campaign.id, seqs: numberRange(suite.One, suite.Four) });
+      const { client, calls } = createFakeClient([suite.PromptNoneReply], { store });
+      const pedantService = new PedantService({
+        store,
+        client,
+        scribeService: new ScribeService({ store }),
+        modelCatalog: createCatalogStub(BudgetSuite.HugeContext),
+      });
+      await pedantService.checkTurn({
+        campaignId: campaign.id,
+        turn: store.getTurn(campaign.id, inserted.at(-suite.One).id),
+      });
+      const recentMarkers = markersIn(
+        extractSection(
+          calls[suite.Zero].messages[suite.One].content,
+          PedantService.Settings.Heading.Recent,
+          PedantService.Settings.Heading.Since,
+        ),
+      );
+      assert.deepEqual(recentMarkers, [suite.Three, suite.Four]);
+    } finally {
+      denseWorld.store.close();
+    }
+
+    const floorWorld = createBudgetCampaign({ replyReserve: suite.HighReserve });
+    try {
+      const { store, campaign, rowan, mara } = floorWorld;
+      seedSubjects({ store, campaign, characters: [rowan, mara] });
+      const inserted = importTurnRun({
+        store,
+        campaign,
+        rowan,
+        mara,
+        firstNumber: suite.One,
+        count: suite.Six,
+        bodyCharsFor: uniformBody(suite.ExtraDenseBodyChars),
+      });
+      markRead({ store, campaignId: campaign.id, seqs: numberRange(suite.One, suite.Four) });
+      const { client, calls } = createFakeClient([suite.PromptNoneReply], { store });
+      const pedantService = new PedantService({
+        store,
+        client,
+        scribeService: new ScribeService({ store }),
+        modelCatalog: createCatalogStub(BudgetSuite.HugeContext),
+      });
+      await pedantService.checkTurn({
+        campaignId: campaign.id,
+        turn: store.getTurn(campaign.id, inserted.at(-suite.One).id),
+      });
+      const recentMarkers = markersIn(
+        extractSection(
+          calls[suite.Zero].messages[suite.One].content,
+          PedantService.Settings.Heading.Recent,
+          PedantService.Settings.Heading.Since,
+        ),
+      );
+      assert.deepEqual(recentMarkers, [suite.Three, suite.Four]);
+    } finally {
+      floorWorld.store.close();
+    }
+
+    const sceneBoundaryWorld = createBudgetCampaign({ replyReserve: suite.HighReserve });
+    try {
+      const { store, campaign, rowan, mara } = sceneBoundaryWorld;
+      seedSubjects({ store, campaign, characters: [rowan, mara] });
+      const sceneNumbers = [
+        suite.One, suite.One, suite.One, suite.One,
+        suite.Two, suite.Two, suite.Two, suite.Two,
+      ];
+      const inserted = store.importTurns(
+        campaign.id,
+        sceneNumbers.map((sceneNumber, index) => {
+          const turnNumber = index + suite.One;
+          const marker = `${BudgetSuite.MarkerPrefix}${String(turnNumber).padStart(BudgetSuite.MarkerWidth, BudgetSuite.MarkerPad)} `;
+          const isUser = turnNumber % suite.Two === suite.One;
+          const body = marker + suite.NeutralReplyText;
+          return {
+            role: isUser ? TurnRole.User : TurnRole.Assistant,
+            mode: TurnMode.Normal,
+            rawText: body,
+            sceneNumber,
+            witnessIds: [rowan.id, mara.id],
+            sceneStateBefore: campaign.sceneState,
+            sceneStateAfter: campaign.sceneState,
+            beats: [{
+              speakerType: isUser ? SpeakerType.Player : SpeakerType.Character,
+              characterId: isUser ? rowan.id : mara.id,
+              speakerName: isUser ? rowan.name : mara.name,
+              text: body,
+              witnessIds: [rowan.id, mara.id],
+            }],
+          };
+        }),
+      );
+      markRead({ store, campaignId: campaign.id, seqs: numberRange(suite.One, suite.Five) });
+      const { client, calls } = createFakeClient([suite.PromptNoneReply], { store });
+      const pedantService = new PedantService({
+        store,
+        client,
+        scribeService: new ScribeService({ store }),
+        modelCatalog: createCatalogStub(BudgetSuite.HugeContext),
+      });
+      await pedantService.checkTurn({
+        campaignId: campaign.id,
+        turn: store.getTurn(campaign.id, inserted.at(-suite.One).id),
+      });
+      const userPrompt = calls[suite.Zero].messages[suite.One].content;
+      assert.deepEqual(
+        markersIn(extractSection(userPrompt, PedantService.Settings.Heading.Recent, PedantService.Settings.Heading.Since)),
+        [suite.Four, suite.Five],
+      );
+      assert.deepEqual(
+        markersIn(extractSection(userPrompt, PedantService.Settings.Heading.Since, PedantService.Settings.Heading.ReplyOpen)),
+        [suite.Six, suite.Seven],
+      );
+    } finally {
+      sceneBoundaryWorld.store.close();
+    }
+  });
+
+  it('caps Pedant output tokens and reasoning headroom across reasoning modes and FormatRepair, and strips/validates <check> scratchpads', async () => {
+    const suite = PEDANT_SCOPING_CAP_SCRATCHPAD_SUITE;
+
+    assert.equal(PedantService.Prompt.includes(suite.CheckTagFragment), false);
+    assert.equal(PedantService.PromptWithScratchpad.includes(suite.CheckTagFragment), true);
+
+    const parsedWithCheck = PedantService.parseReply(suite.ScratchpadAndContradiction);
+    assert.equal(parsedWithCheck.hasValidBlock, true);
+    assert.equal(parsedWithCheck.isExplicitNone, false);
+    assert.equal(parsedWithCheck.unrecognizedContentLines, suite.Zero);
+    assert.equal(parsedWithCheck.contradictions.length, suite.One);
+
+    const parsedCheckNone = PedantService.parseReply(suite.ScratchpadAndNone);
+    assert.equal(parsedCheckNone.isExplicitNone, true);
+    assert.equal(parsedCheckNone.unrecognizedContentLines, suite.Zero);
+
+    const parsedCheckOnly = PedantService.parseReply(suite.ScratchpadOnlyReply);
+    assert.equal(parsedCheckOnly.hasValidBlock, false);
+    assert.equal(parsedCheckOnly.isExplicitNone, false);
+    assert.equal(parsedCheckOnly.unrecognizedContentLines >= suite.One, true);
+
+    const parsedUnclosed = PedantService.parseReply(suite.UnclosedScratchpadReply);
+    assert.equal(parsedUnclosed.hasValidBlock, false);
+    assert.equal(parsedUnclosed.isExplicitNone, false);
+    assert.equal(parsedUnclosed.unrecognizedContentLines >= suite.One, true);
+
+    const capCases = [
+      {
+        reserve: suite.HighReserve,
+        reasoning: ReasoningEffort.None,
+        expectedMaxTokens: suite.ExpectedCappedReserve,
+        expectedPrompt: PedantService.buildSystemPrompt({ includeScratchpad: true }),
+      },
+      {
+        reserve: suite.LowReserve,
+        reasoning: ReasoningEffort.None,
+        expectedMaxTokens: suite.LowReserve,
+        expectedPrompt: PedantService.buildSystemPrompt({ includeScratchpad: true }),
+      },
+      {
+        reserve: suite.HighReserve,
+        reasoning: ReasoningEffort.Minimal,
+        expectedMaxTokens: suite.ExpectedMinimalReserve,
+        expectedPrompt: PedantService.Prompt,
+      },
+      {
+        reserve: suite.HighReserve,
+        reasoning: ReasoningEffort.High,
+        expectedMaxTokens: suite.ExpectedMinimalReserve,
+        expectedPrompt: PedantService.Prompt,
+      },
+    ];
+
+    for (const capCase of capCases) {
+      const { store, campaign, rowan, mara } = createBudgetCampaign({ replyReserve: capCase.reserve });
+      try {
+        seedScopedLedger({
+          store,
+          campaign,
+          entries: [{
+            subjectId: mara.scribeSubjectId,
+            name: mara.name,
+            facts: [{ category: suite.MaraFactCategory, text: suite.MaraFact }],
+          }],
+        });
+        store.updateCampaign(campaign.id, {
+          sampling: {
+            pedant: {
+              ...campaign.sampling.pedant,
+              reasoning: capCase.reasoning,
+            },
+          },
+        });
+        const inserted = store.importTurns(campaign.id, [{
+          role: TurnRole.Assistant,
+          mode: TurnMode.Normal,
+          rawText: suite.NeutralReplyText,
+          sceneNumber: suite.One,
+          witnessIds: [rowan.id, mara.id],
+          sceneStateBefore: campaign.sceneState,
+          sceneStateAfter: campaign.sceneState,
+          beats: [{
+            speakerType: SpeakerType.Character,
+            characterId: mara.id,
+            speakerName: mara.name,
+            text: suite.NeutralReplyText,
+            witnessIds: [rowan.id, mara.id],
+          }],
+        }]);
+        const { client, calls } = createFakeClient([suite.PromptNoneReply], { store });
+        const pedantService = new PedantService({
+          store,
+          client,
+          scribeService: new ScribeService({ store }),
+        });
+        await pedantService.checkTurn({
+          campaignId: campaign.id,
+          turn: store.getTurn(campaign.id, inserted[suite.Zero].id),
+        });
+        assert.equal(calls.length, suite.One);
+        assert.equal(calls[suite.Zero].max_tokens, capCase.expectedMaxTokens);
+        assert.equal(calls[suite.Zero].messages[suite.Zero].content, capCase.expectedPrompt);
+      } finally {
+        store.close();
+      }
+    }
+
+    const repairWorld = createBudgetCampaign({ replyReserve: suite.HighReserve });
+    try {
+      const { store, campaign, rowan, mara } = repairWorld;
+      seedScopedLedger({
+        store,
+        campaign,
+        entries: [{
+          subjectId: mara.scribeSubjectId,
+          name: mara.name,
+          facts: [{ category: suite.MaraFactCategory, text: suite.MaraFact }],
+        }],
+      });
+      store.updateCampaign(campaign.id, {
+        sampling: {
+          pedant: {
+            ...campaign.sampling.pedant,
+            reasoning: ReasoningEffort.Minimal,
+          },
+        },
+      });
+      const inserted = store.importTurns(campaign.id, [{
+        role: TurnRole.Assistant,
+        mode: TurnMode.Normal,
+        rawText: suite.PartialContradictionReply,
+        sceneNumber: suite.One,
+        witnessIds: [rowan.id, mara.id],
+        sceneStateBefore: campaign.sceneState,
+        sceneStateAfter: campaign.sceneState,
+        beats: [{
+          speakerType: SpeakerType.Character,
+          characterId: mara.id,
+          speakerName: mara.name,
+          text: suite.PartialContradictionReply,
+          witnessIds: [rowan.id, mara.id],
+        }],
+      }]);
+      const { client, calls } = createFakeClient([suite.GarbledReply, suite.ContradictionRow], { store });
+      const pedantService = new PedantService({
+        store,
+        client,
+        scribeService: new ScribeService({ store }),
+      });
+      const findings = await pedantService.checkTurn({
+        campaignId: campaign.id,
+        turn: store.getTurn(campaign.id, inserted[suite.Zero].id),
+      });
+      assert.equal(calls.length, suite.Two);
+      assert.equal(calls[suite.Zero].max_tokens, suite.ExpectedMinimalReserve);
+      assert.equal(calls[suite.One].max_tokens, suite.ExpectedMinimalReserve);
+      assert.equal(findings.length, suite.One);
+      assert.equal(findings[suite.Zero].quote, suite.PartialContradictionQuote);
+    } finally {
+      repairWorld.store.close();
+    }
+
+    const scratchpadOnlyRepairWorld = createBudgetCampaign({ replyReserve: suite.HighReserve });
+    try {
+      const { store, campaign, rowan, mara } = scratchpadOnlyRepairWorld;
+      seedScopedLedger({
+        store,
+        campaign,
+        entries: [{
+          subjectId: mara.scribeSubjectId,
+          name: mara.name,
+          facts: [{ category: suite.MaraFactCategory, text: suite.MaraFact }],
+        }],
+      });
+      const inserted = store.importTurns(campaign.id, [{
+        role: TurnRole.Assistant,
+        mode: TurnMode.Normal,
+        rawText: suite.PartialContradictionReply,
+        sceneNumber: suite.One,
+        witnessIds: [rowan.id, mara.id],
+        sceneStateBefore: campaign.sceneState,
+        sceneStateAfter: campaign.sceneState,
+        beats: [{
+          speakerType: SpeakerType.Character,
+          characterId: mara.id,
+          speakerName: mara.name,
+          text: suite.PartialContradictionReply,
+          witnessIds: [rowan.id, mara.id],
+        }],
+      }]);
+      const { client, calls } = createFakeClient([
+        suite.ScratchpadOnlyReply,
+        suite.ContradictionRow,
+        suite.UnclosedScratchpadReply,
+        suite.NoneReply,
+      ], { store });
+      const pedantService = new PedantService({
+        store,
+        client,
+        scribeService: new ScribeService({ store }),
+      });
+      const repairedFindings = await pedantService.checkTurn({
+        campaignId: campaign.id,
+        turn: store.getTurn(campaign.id, inserted[suite.Zero].id),
+      });
+      assert.equal(calls.length, suite.Two);
+      assert.equal(calls[suite.One].max_tokens, suite.ExpectedCappedReserve);
+      assert.equal(repairedFindings.length, suite.One);
+
+      const unclosedFindings = await pedantService.checkTurn({
+        campaignId: campaign.id,
+        turn: store.getTurn(campaign.id, inserted[suite.Zero].id),
+      });
+      assert.equal(calls.length, suite.Four);
+      assert.deepEqual(unclosedFindings, []);
+    } finally {
+      scratchpadOnlyRepairWorld.store.close();
     }
   });
 });

@@ -1535,7 +1535,9 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
         store,
         client,
         scribeService,
-        modelCatalog: createContextCatalog({ [PEDANT_FIXTURE_MODEL]: DEFAULT_REPLY_RESERVE + PEDANT_TINY_INPUT_TOKENS }),
+        modelCatalog: createContextCatalog({
+          [PEDANT_FIXTURE_MODEL]: Math.min(DEFAULT_REPLY_RESERVE, PedantService.Settings.MaxOutputTokens) + PEDANT_TINY_INPUT_TOKENS,
+        }),
       });
       const engine = new TurnEngine({
         store,

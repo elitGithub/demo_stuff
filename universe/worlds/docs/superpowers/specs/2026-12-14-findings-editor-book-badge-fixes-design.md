@@ -1,4 +1,4 @@
-# Findings Actions, Beat Inline Editor Width & Book Tab Out-of-Date Indicator Design Spec
+# Findings Actions, Beat Inline Editor Width, Book Tab Indicator & Alias Hygiene Design Spec
 
 Date: 2026-12-14
 Scope: `universe/worlds`
@@ -6,7 +6,7 @@ Status: Draft — pending operator approval
 
 ## Summary
 
-Fixes three live playtest UI and resolution defects reported on 2026-12-14:
+Fixes four live playtest UI, resolution, and Scribe-book defects reported on 2026-12-14:
 
 1. **Findings card actions & override flow (`InspectorDrawer.mjs`, `PedantService.mjs`):**
    - `InspectorDrawer` rendered `They were told` on every finding kind (`contradiction`, `secret_leak`, `name_mismatch`) and enabled it whenever `factId` and `speakerCharacterId` existed. Because `PedantService` populates both on public-fact contradictions, clicking `They were told` on a `Contradiction` always failed with `RangeError: Fact ... is already known to everyone`.
@@ -16,6 +16,9 @@ Fixes three live playtest UI and resolution defects reported on 2026-12-14:
    - `.turn-card.beat-card-npc`, `.beat-card-walkon`, and `.beat-card-player` use `align-self` + `max-width` without `width: 100%`. Swapping beat prose for `.inline-editor` shrank the card to the `<textarea>`'s ~20-column intrinsic width (`rows = 4`, `min-height: 84px`), clipping multi-line beats while leaving a disabled `Edit` button floating in the header.
 3. **Top `Book` tab `Out of date` overflow (`InspectorDrawer.mjs`, `styles.css`):**
    - `.tab-btn` divides the top drawer tab bar into 5 equal `flex: 1 1 0; min-width: 0; white-space: nowrap` cells (~75px wide). `#applyBookBadgeContent` placed the full `Out of date` pill (~80px) beside `Book`, overflowing across both `World` and `Settings` and repeating the same label already shown on the `Memory` subtab and `Memory (Book)` card header.
+4. **Repeated / prose-bloated subject `aka` aliases (`ScribeReplay.mjs`, `ScribeAnalyzer.mjs`, `ScribeOperationFilter.mjs`):**
+   - `ScribeReplay.run` kept `status.Replaced` `aka` facts inside `subject.aka` and deduplicated case-sensitively, so every `FULLER:` refinement of an `aka` fact accumulated every superseded version (`Frost Stormcrown`, `Frost Stormcrown, the name he gives strangers`, `Frost Stormcrown, the name he gives strangers; also gives the short name Frost on the road`), wasting prompt tokens across Scribe, Pedant, and Memory UI.
+   - `ScribeAnalyzer` prompts did not forbid explanatory prose or `FULLER:` commentary on `aka`, and `ScribeOperationFilter` had no deterministic guard against `Refine` on `aka` or prose-bloated alias strings.
 
 ---
 
@@ -24,6 +27,7 @@ Fixes three live playtest UI and resolution defects reported on 2026-12-14:
 - **Fork 1 — Contradiction "book is right" (Option A):** Restrict `They were told` to `secret_leak` findings only (both UI and `PedantService`). On `Contradiction`, present two actions: `Keep book` (resolves as `dismissed`, leaving the Scribe Book untouched with no extra ruling) and `Override book` (resolves as `ruled`).
 - **Fork 2 — Contradiction override text input (Option 1):** Pre-fill the override input with `finding.quote`, clearly labeled (`Replacement book fact (leave empty to remove)`), and guarantee that submitting any non-empty value (pre-filled or edited) actually overwrites the Scribe Book fact.
 - **Fork 3 — Top `Book` tab out-of-date indicator (Option A):** Replace the `Out of date` pill on the top-level `Book` tab with the existing 8px amber `.pending-dot` (with tooltip + `aria-label`), keeping the full `Out of date` pill on the `Memory` subtab and `Memory (Book)` header.
+- **Fork 4 — Subject `aka` alias repetition & prose bloat (Option A):** Exclude `status.Replaced` `aka` facts from `subject.aka` and deduplicate via `ScribeText.normaliseName` in `ScribeReplay`; tighten `ScribeAnalyzer` prompts to require bare names/nicknames only; add deterministic `aka` guards in `ScribeOperationFilter` blocking `Refine` on `aka` and prose-bloated `aka` / `Alias` values.
 
 ---
 
@@ -35,6 +39,8 @@ Fixes three live playtest UI and resolution defects reported on 2026-12-14:
 - Re-rendering the entire `InspectorDrawer` on every keystroke inside a finding replacement input (breaks input focus and caret position).
 - Dropping the numeric `bookAlertCount` (`findings.total + brainWaiting`) warning badge on the top `Book` tab when alerts exist.
 - Removing or changing the `Out of date` pill on the `Memory` subtab (`#drawer-subtab-memory`) or `Memory (Book)` section header.
+- Blocking operator-filed `aka` rulings (`Tell Scribe` / `PedantService` `Add alias` / `CardFiling`) — the prose-bloat filter applies only inside `ScribeOperationFilter.filter` (LLM Scribe and Book Pass operations).
+- Dropping explicit `NAMES` (`Alias`) mentions (`mention.fact === null`) from `subject.aka` during `ScribeReplay.run`.
 
 ---
 
@@ -174,7 +180,40 @@ Fixes three live playtest UI and resolution defects reported on 2026-12-14:
 2. **`public/styles.css`:**
    - Add `overflow: hidden;` to `.tab-btn` as a defensive guard so no tab content can bleed across sibling borders on narrow viewports.
 
-### 5. Ledger Update (`docs/MAJOR-TASKS-LEDGER.md`)
+### 5. Subject `aka` Alias Deduplication & Prose-Bloat Guard (`src/scribe/ScribeReplay.mjs`, `src/scribe/ScribeAnalyzer.mjs`, `src/scribe/ScribeOperationFilter.mjs`)
+
+1. **`ScribeReplay.mjs` (`lines 1863-1886`):**
+   - Change the `live` predicate when collecting `book.mentions.get(id)` from:
+     `mention.fact === null || mention.fact.status === status.InForce || mention.fact.status === status.Replaced`
+     to:
+     `mention.fact === null || mention.fact.status === status.InForce`
+     so superseded (`Replaced`) `aka` facts are never retained in `subject.aka` (retroactively cleaning existing campaigns on replay), while explicit `NAMES` (`Alias`) mentions (`mention.fact === null`) remain preserved.
+   - Deduplicate `aka` case-insensitively and whitespace/punctuation-insensitively using `ScribeText.normaliseName`:
+     - Seed `seen` with non-empty `ScribeText.normaliseName(...)` of `declared.label` and `name`.
+     - For each `text` in `offered`, trim (`typeof text === 'string' ? text.trim() : settings.Nothing`), compute `normalized = trimmed.length > settings.Zero ? ScribeText.normaliseName(trimmed) : settings.Nothing`, and push `trimmed` only when `normalized.length > settings.Zero && !seen.has(normalized)`.
+     - Add `Zero: 0` and `StringType: 'string'` to `ScribeReplay.Settings` (no magic literals).
+
+2. **`ScribeAnalyzer.mjs` (`lines 151, 223`):**
+   - Update the `aka` category description in both `PromptLines` and `NotesPromptLines` to:
+     `'  aka (bare alternate name, full name, or nickname ONLY — no commentary, commas, semicolons, or usage notes, and never FULLER-expanded; put when or why they use a name in background or trait)'`
+
+3. **`ScribeOperationFilter.mjs`:**
+   - Add frozen constants on `ScribeOperationFilter.Settings`:
+     - `AkaCategory: ScribeLogCore.Settings.AkaCategory`
+     - `AkaChangeTypes: Object.freeze([ScribeAnswer.Type.Fact, ScribeAnswer.Type.Change])`
+     - `AkaDisallowedPunctuationPattern: /[,;]/`
+     - `WordSplitPattern: /\s+/`
+     - `MaxAkaWords: 6`
+     - `MaxAkaLength: 60`
+   - Inside `candidateOps = operations.filter(...)`:
+     - **Block `Refine` on `aka`:** When `operation.type === ScribeAnswer.Type.Refine`, drop the operation if `operation.category === settings.AkaCategory` OR if `typeof operation.fact === types.String` and `ScribeLogCore.lookup(state.facts, operation.fact)?.category === settings.AkaCategory` (`ScribeLogCore.lookup` resolves any fact ID in `state.facts`, including already-`Replaced` facts).
+     - **Block prose-bloated `aka` / `Alias` strings:** When `(settings.AkaChangeTypes.includes(operation.type) && operation.category === settings.AkaCategory)` (checking `operation.text`) OR `operation.type === ScribeAnswer.Type.Alias` (checking `operation.name`), drop the operation if the trimmed value:
+       - is empty, OR
+       - matches `settings.AkaDisallowedPunctuationPattern` (contains `,` or `;`), OR
+       - has `trimmed.length > settings.MaxAkaLength`, OR
+       - has `trimmed.split(settings.WordSplitPattern).length > settings.MaxAkaWords`.
+
+### 6. Ledger Update (`docs/MAJOR-TASKS-LEDGER.md`)
 
 - Record this completed polish pass in `universe/worlds/docs/MAJOR-TASKS-LEDGER.md` before final hand-off.
 
@@ -206,3 +245,10 @@ Fixes three live playtest UI and resolution defects reported on 2026-12-14:
    - When `memory.dirty === true` and `bookAlertCount === 0`, `#drawer-tab-book` renders `.pending-dot` (not `.tag-pill` / `Out of date` text), sets `title="Memory out of date"` and `aria-label="Book — Memory out of date"` (asserted via `getAttribute` for `FakeElement` compatibility), while `#drawer-subtab-memory` still renders the `Out of date` `.tag-pill`.
    - When `bookAlertCount > 0` while `memory.dirty === true`, `#drawer-tab-book` shows the numeric warning `.tag-pill` and clears `title` / `aria-label`.
    - When `memory.dirty` flips back to `false`, `#drawer-tab-book` removes `.pending-dot` and clears `title` / `aria-label`.
+5. **Alias hygiene & replay tests (`tests/scribe.test.mjs`):**
+   - `ScribeReplay.run`: refining an `aka` fact once or multiple times (`F1 -> F2 -> F3`) yields only the final `InForce` text in `subject.aka` (zero `Replaced` duplicates); explicit `NAMES` (`Alias`) mentions (`mention.fact === null`) remain in `subject.aka`; case/spacing duplicates (e.g. `"Frost Stormcrown"` vs `"frost stormcrown"`, `"Lord Frost"` vs `"  Lord   Frost  "`, or alias matching `declared.label` case-insensitively) deduplicate to one trimmed entry.
+   - `ScribeOperationFilter.filter`:
+     - Drops `Refine` targeting an `aka` fact (whether `operation.category` is `'aka'` or omitted/mismatched while the referenced `state.facts` entry has `category: 'aka'`).
+     - Drops `Fact`/`Change` (`category: 'aka'`) and `Alias` operations containing commas (`"Frost Stormcrown, the name he gives strangers"`), semicolons (`"Frost; also Lord Frost"`), > 6 words, or > 60 characters.
+     - Preserves valid bare names and multi-word fantasy titles (`"Lord Frost"`, `"Frost Stormcrown"`, `"Sir Gareth of the Silver Vale"` — 6 words, <= 60 chars, no comma/semicolon).
+   - `ScribeAnalyzer`: verifies both `PromptLines` and `NotesPromptLines` instruct bare names only with no `FULLER:` commentary on `aka`.

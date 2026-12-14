@@ -16267,3 +16267,348 @@ describe(ATOMIC_NPC_PRESENCE_HTTP_SUITE.SuiteName, () => {
     }
   });
 });
+
+const FINDINGS_RESOLVE_HTTP_SUITE = Object.freeze({
+  SuiteName: 'HTTP POST /api/campaigns/:id/findings/:findingId/resolve Told guard & Ruled memory persistence',
+  ApiKey: 'test-key-findings-resolve',
+  ModelDirector: 'openrouter/findings-director',
+  ModelComposer: 'openrouter/findings-composer',
+  CampaignTitle: 'Findings Resolve HTTP',
+  LocationPier: 'Lantern Pier',
+  TimeNight: 'Night',
+  HeroSlug: 'rowan',
+  HeroName: 'Rowan',
+  NpcSlug: 'mara',
+  NpcName: 'Mara',
+  ThirdSlug: 'corin',
+  ThirdName: 'Corin',
+  SubjectRowan: 'S1',
+  SubjectMara: 'S2',
+  SubjectCorin: 'S3',
+  TurnPrompt: 'Check the ledger and look at her eyes.',
+  TurnReply: 'Corin mentions the secret vault while Mara turns.',
+  CategoryEyes: 'eyes',
+  CategoryTrait: 'trait',
+  EyesInitial: 'Storm-colored blue-grey',
+  EyesOverride: 'storm-grey eyes',
+  SecretTrait: 'guards a hidden silver key',
+  ReportedTraitInitial: 'claims to fear deep water',
+  ReportedTraitOverride: 'swims the harbor channel at dusk',
+  SummaryText: 'Finding summary',
+  QuoteText: 'secret vault',
+  OriginHeader: 'Origin',
+  CsrfHeader: 'X-Worlds-CSRF',
+  ContentTypeHeader: 'Content-Type',
+  JsonMime: 'application/json',
+  MethodPost: 'POST',
+  CampaignsPrefix: '/api/campaigns/',
+  FindingsSegment: '/findings/',
+  ResolveSuffix: '/resolve',
+  MemoryFactsSuffix: '/memory?section=facts',
+  StatusOk: 200,
+  StatusBadRequest: 400,
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  ToldKindErrorPattern: /Told resolution is only valid for secret leak findings\./,
+});
+
+describe(FINDINGS_RESOLVE_HTTP_SUITE.SuiteName, () => {
+  it('returns 400 for Told on Contradiction, 200 for SecretLeak Told, and persists Ruled overrides in GET /memory', async () => {
+    const suite = FINDINGS_RESOLVE_HTTP_SUITE;
+    const env = createTempEnvironment({ envApiKey: suite.ApiKey });
+    const store = new SqliteStore(env.config.dbPath);
+    store.updateSettings({
+      models: {
+        director: suite.ModelDirector,
+        composer: suite.ModelComposer,
+        main: suite.ModelComposer,
+        recurring: suite.ModelComposer,
+        scribe: suite.ModelComposer,
+        pedant: suite.ModelComposer,
+      },
+      pedantEnabled: false,
+    });
+    const { client } = createScriptedOpenRouterClient([], { store });
+    const fakeCatalog = createFakeModelCatalog({
+      modelIds: [suite.ModelDirector, suite.ModelComposer],
+    });
+    const server = await WorldsServer.create({
+      config: env.config,
+      store,
+      client,
+      publicDir: env.publicDir,
+      modelCatalog: fakeCatalog.catalog,
+    });
+    const started = await server.start();
+    try {
+      const headers = {
+        [suite.OriginHeader]: started.url,
+        [suite.CsrfHeader]: started.csrfToken,
+        [suite.ContentTypeHeader]: suite.JsonMime,
+      };
+      const campaign = store.createCampaign({
+        title: suite.CampaignTitle,
+        sceneState: {
+          sceneNumber: suite.One,
+          day: suite.One,
+          timeLabel: suite.TimeNight,
+          location: suite.LocationPier,
+          sceneType: SceneType.Private,
+          presentIds: [],
+          remoteIds: [],
+          offscreenNotes: {},
+          activeWalkOns: [],
+        },
+      });
+      const rowan = store.createCharacter(campaign.id, {
+        slug: suite.HeroSlug,
+        scribeSubjectId: suite.SubjectRowan,
+        name: suite.HeroName,
+        isPlayer: true,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Slate,
+      });
+      const mara = store.createCharacter(campaign.id, {
+        slug: suite.NpcSlug,
+        scribeSubjectId: suite.SubjectMara,
+        name: suite.NpcName,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Rose,
+      });
+      const corin = store.createCharacter(campaign.id, {
+        slug: suite.ThirdSlug,
+        scribeSubjectId: suite.SubjectCorin,
+        name: suite.ThirdName,
+        tier: CharacterTier.Recurring,
+        avatarToken: AvatarToken.Amber,
+      });
+      store.updateCampaign(campaign.id, {
+        playerCharacterId: rowan.id,
+        sceneState: {
+          ...campaign.sceneState,
+          presentIds: [rowan.id, mara.id],
+          remoteIds: [],
+        },
+      });
+
+      const turnPair = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.TurnPrompt,
+          sceneNumber: suite.One,
+          witnessIds: [rowan.id, mara.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: rowan.id,
+          speakerName: rowan.name,
+          text: suite.TurnPrompt,
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.TurnReply,
+          sceneNumber: suite.One,
+          witnessIds: [rowan.id, mara.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: mara.id,
+            speakerName: mara.name,
+            text: suite.TurnReply,
+          },
+        ],
+        nextSceneState: {
+          ...campaign.sceneState,
+          presentIds: [rowan.id, mara.id],
+          remoteIds: [],
+        },
+      });
+
+      const log = ScribeLogCore.create();
+      let state = ScribeReplay.run(log, []);
+      ScribeLogCore.syncCharacterSubject(log, state, {
+        subjectId: suite.SubjectRowan,
+        name: rowan.name,
+        aliases: [],
+        kind: ScribeCategory.SubjectKinds.Character,
+      });
+      state = ScribeReplay.run(log, []);
+      ScribeLogCore.syncCharacterSubject(log, state, {
+        subjectId: suite.SubjectMara,
+        name: mara.name,
+        aliases: [],
+        kind: ScribeCategory.SubjectKinds.Character,
+      });
+      state = ScribeReplay.run(log, []);
+      ScribeLogCore.syncCharacterSubject(log, state, {
+        subjectId: suite.SubjectCorin,
+        name: corin.name,
+        aliases: [],
+        kind: ScribeCategory.SubjectKinds.Character,
+      });
+      state = ScribeReplay.run(log, []);
+
+      const messages = store.listTurns(campaign.id).items.map((turn) => ({
+        id: turn.id,
+        position: turn.seq,
+        fingerprint: turn.rawText,
+        fromPlayer: turn.role === TurnRole.User,
+        text: turn.rawText,
+      }));
+      const order = messages.map((message) => ({ id: message.id, position: message.position }));
+      const fingerprints = new Map(messages.map((message) => [message.id, message.fingerprint]));
+      ScribeLogCore.append(
+        log,
+        state,
+        [
+          {
+            type: ScribeAnswer.Type.Fact,
+            label: mara.name,
+            category: suite.CategoryEyes,
+            target: null,
+            text: suite.EyesInitial,
+            position: turnPair.assistantTurn.seq,
+            hidden: false,
+          },
+          {
+            type: ScribeAnswer.Type.Fact,
+            label: mara.name,
+            category: suite.CategoryTrait,
+            target: null,
+            text: suite.SecretTrait,
+            position: turnPair.assistantTurn.seq,
+            hidden: true,
+          },
+        ],
+        { messages, origin: ScribeLogCore.Origin.Story },
+      );
+      state = ScribeReplay.run(log, order, null, fingerprints, null, null, messages);
+      ScribeLogCore.rule(log, state, {
+        type: ScribeLogCore.Ruling.AddFact,
+        subject: suite.SubjectMara,
+        category: suite.CategoryTrait,
+        target: null,
+        text: suite.ReportedTraitInitial,
+        hidden: false,
+        cite: null,
+        position: suite.Zero,
+        reported: true,
+      });
+      store.saveScribeBook(campaign.id, {
+        bookJson: JSON.stringify(log),
+        lastTurnSeq: turnPair.assistantTurn.seq,
+        dirty: false,
+      });
+
+      const replayedState = ScribeReplay.run(log, order, null, fingerprints, null, null, messages);
+      const eyesFact = replayedState.facts.find((fact) => fact.category === suite.CategoryEyes);
+      const secretFact = replayedState.facts.find((fact) => fact.text === suite.SecretTrait);
+      const reportedTraitFact = replayedState.facts.find((fact) => fact.text === suite.ReportedTraitInitial);
+
+      const findings = store.insertFindings(campaign.id, turnPair.assistantTurn.id, [
+        {
+          kind: FindingKind.Contradiction,
+          subjectId: suite.SubjectMara,
+          subjectName: mara.name,
+          speakerCharacterId: corin.id,
+          factId: eyesFact.id,
+          category: suite.CategoryEyes,
+          bookText: suite.EyesInitial,
+          summary: suite.SummaryText,
+          quote: suite.EyesOverride,
+        },
+        {
+          kind: FindingKind.SecretLeak,
+          subjectId: suite.SubjectMara,
+          subjectName: mara.name,
+          speakerCharacterId: corin.id,
+          factId: secretFact.id,
+          category: suite.CategoryTrait,
+          bookText: suite.SecretTrait,
+          summary: suite.SummaryText,
+          quote: suite.QuoteText,
+        },
+        {
+          kind: FindingKind.Contradiction,
+          subjectId: suite.SubjectMara,
+          subjectName: mara.name,
+          speakerCharacterId: mara.id,
+          factId: reportedTraitFact.id,
+          category: suite.CategoryTrait,
+          bookText: suite.ReportedTraitInitial,
+          summary: suite.SummaryText,
+          quote: suite.ReportedTraitOverride,
+        },
+      ]);
+
+      const baseCampaignUrl = `${started.url}${suite.CampaignsPrefix}${campaign.id}`;
+      const badToldRes = await fetch(
+        `${baseCampaignUrl}${suite.FindingsSegment}${findings[suite.Zero].id}${suite.ResolveSuffix}`,
+        {
+          method: suite.MethodPost,
+          headers,
+          body: JSON.stringify({ action: FindingStatus.Told }),
+        },
+      );
+      assert.equal(badToldRes.status, suite.StatusBadRequest);
+      const badToldJson = await badToldRes.json();
+      assert.match(badToldJson.error, suite.ToldKindErrorPattern);
+
+      const validToldRes = await fetch(
+        `${baseCampaignUrl}${suite.FindingsSegment}${findings[suite.One].id}${suite.ResolveSuffix}`,
+        {
+          method: suite.MethodPost,
+          headers,
+          body: JSON.stringify({ action: FindingStatus.Told }),
+        },
+      );
+      assert.equal(validToldRes.status, suite.StatusOk);
+      assert.equal((await validToldRes.json()).status, FindingStatus.Told);
+
+      const ruleEyesRes = await fetch(
+        `${baseCampaignUrl}${suite.FindingsSegment}${findings[suite.Zero].id}${suite.ResolveSuffix}`,
+        {
+          method: suite.MethodPost,
+          headers,
+          body: JSON.stringify({ action: FindingStatus.Ruled, replacementText: suite.EyesOverride }),
+        },
+      );
+      assert.equal(ruleEyesRes.status, suite.StatusOk);
+      assert.equal((await ruleEyesRes.json()).status, FindingStatus.Ruled);
+
+      const ruleReportedRes = await fetch(
+        `${baseCampaignUrl}${suite.FindingsSegment}${findings[suite.Two].id}${suite.ResolveSuffix}`,
+        {
+          method: suite.MethodPost,
+          headers,
+          body: JSON.stringify({ action: FindingStatus.Ruled, replacementText: suite.ReportedTraitOverride }),
+        },
+      );
+      assert.equal(ruleReportedRes.status, suite.StatusOk);
+      assert.equal((await ruleReportedRes.json()).status, FindingStatus.Ruled);
+
+      const memoryRes = await fetch(`${baseCampaignUrl}${suite.MemoryFactsSuffix}`);
+      assert.equal(memoryRes.status, suite.StatusOk);
+      const memoryJson = await memoryRes.json();
+      const persistedEyes = memoryJson.items.find(
+        (item) => item.category === suite.CategoryEyes && item.text === suite.EyesOverride,
+      );
+      assert.notEqual(persistedEyes, undefined);
+      assert.equal(persistedEyes.status, ScribeReplay.Status.InForce);
+      assert.equal(persistedEyes.pinned, true);
+
+      const persistedReported = memoryJson.items.find(
+        (item) => item.category === suite.CategoryTrait && item.text === suite.ReportedTraitOverride,
+      );
+      assert.notEqual(persistedReported, undefined);
+      assert.equal(persistedReported.status, ScribeReplay.Status.InForce);
+    } finally {
+      await server.stop();
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    }
+  });
+});

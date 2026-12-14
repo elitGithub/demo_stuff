@@ -2,13 +2,14 @@
 
 Date: 2026-12-14
 Scope: `universe/worlds`
-Status: Draft — pending operator approval
+Status: Approved (revised after builder review)
 
 ## Summary
 
 Fixes four live playtest UI, resolution, and Scribe-book defects reported on 2026-12-14:
 
-1. **Findings card actions & override flow (`InspectorDrawer.mjs`, `PedantService.mjs`):**
+1. **Findings card copy, actions & override flow (`InspectorDrawer.mjs`, `PedantService.mjs`):**
+   - `PedantService.checkTurn` baked `fact.text` into `summary` (`Contradicts ${owner.label}'s ${fact.category}: book states "${fact.text}"`), and `InspectorDrawer` rendered `finding.summary` AND `Book: ${finding.bookText}` back-to-back — printing the full book fact twice verbatim, repeating `subjectName` after the header row, and producing broken plural possessives (`The Seven Raiders's feature`). `name_mismatch` cards likewise duplicated `subjectName` and `quote` across `summary`, `Book:`, and `Quote:`.
    - `InspectorDrawer` rendered `They were told` on every finding kind (`contradiction`, `secret_leak`, `name_mismatch`) and enabled it whenever `factId` and `speakerCharacterId` existed. Because `PedantService` populates both on public-fact contradictions, clicking `They were told` on a `Contradiction` always failed with `RangeError: Fact ... is already known to everyone`.
    - On `Contradiction` cards, `Dismiss` did not state that it preserves the Scribe Book, and the empty `"Optional replacement text for Override book"` box silently deleted the fact when left blank rather than showing or applying the story's quote.
    - In `PedantService.resolveFinding`, two `ruled` replacement edge cases could leave the Scribe Book without the replacement value (or unpinned): `Reported` non-`Fixed` facts skipped both `EditFact` and `Pin`, and `EditFact` falling back to `RemoveFact` on `'combine two facts'` skipped `Pin` / `AddFact`.
@@ -28,6 +29,7 @@ Fixes four live playtest UI, resolution, and Scribe-book defects reported on 202
 - **Fork 2 — Contradiction override text input (Option 1):** Pre-fill the override input with `finding.quote`, clearly labeled (`Replacement book fact (leave empty to remove)`), and guarantee that submitting any non-empty value (pre-filled or edited) actually overwrites the Scribe Book fact.
 - **Fork 3 — Top `Book` tab out-of-date indicator (Option A):** Replace the `Out of date` pill on the top-level `Book` tab with the existing 8px amber `.pending-dot` (with tooltip + `aria-label`), keeping the full `Out of date` pill on the `Memory` subtab and `Memory (Book)` header.
 - **Fork 4 — Subject `aka` alias repetition & prose bloat (Option A):** Exclude `status.Replaced` `aka` facts from `subject.aka` and deduplicate via `ScribeText.normaliseName` in `ScribeReplay`; tighten `ScribeAnalyzer` prompts to require bare names/nicknames only; add deterministic `aka` guards in `ScribeOperationFilter` blocking `Refine` on `aka` and prose-bloated `aka` / `Alias` values.
+- **Fork 5 — Findings card copy & deduplication (Option A):** Format findings cards in `InspectorDrawer` from structured fields (`subjectName`, `category`, `bookText`, `quote`) so both existing DB rows and new rows render without duplicated book text, redundant `Book:`/`Quote:` lines on `name_mismatch`, or mangled possessives; trim `PedantService` `summary` strings for new `contradiction` and `secret_leak` rows to concise `<Subject> (<category>)` phrasing with no duplicated `book states "..."`.
 
 ---
 
@@ -41,6 +43,8 @@ Fixes four live playtest UI, resolution, and Scribe-book defects reported on 202
 - Removing or changing the `Out of date` pill on the `Memory` subtab (`#drawer-subtab-memory`) or `Memory (Book)` section header.
 - Blocking operator-filed `aka` rulings (`Tell Scribe` / `PedantService` `Add alias` / `CardFiling`) — the prose-bloat filter applies only inside `ScribeOperationFilter.filter` (LLM Scribe and Book Pass operations).
 - Dropping explicit `NAMES` (`Alias`) mentions (`mention.fact === null`) from `subject.aka` during `ScribeReplay.run`.
+- Leaving legacy DB `contradiction` rows rendering duplicated `book states "..."` text in `InspectorDrawer` (UI formatting must use structured fields rather than printing `finding.summary` verbatim on `contradiction` cards when `subjectName` is present).
+- Breaking minimal test fixtures that pass `{ id, kind: 'contradiction', summary }` without `subjectName` or `category` (must fall back cleanly to `finding.summary`).
 
 ---
 
@@ -51,6 +55,7 @@ Fixes four live playtest UI, resolution, and Scribe-book defects reported on 202
 1. **Constants (`InspectorDrawer.#Findings`):**
    - Replace ad-hoc string literals in the Findings renderer with frozen constants on `InspectorDrawer.#Findings` (zero unused constants):
      - Kind values: `KindContradiction: 'contradiction'`, `KindSecretLeak: 'secret_leak'`, `KindNameMismatch: 'name_mismatch'`.
+     - Kind badge labels: `ContradictionBadgeLabel: 'Contradiction'`, `SecretLeakBadgeLabel: 'Secret Leak'`, `NameMismatchBadgeLabel: 'Name Mismatch'`.
      - Action values: `ActionDismissed: 'dismissed'`, `ActionTold: 'told'`, `ActionRuled: 'ruled'`.
      - Button labels: `KeepBookLabel: 'Keep book'`, `DismissLabel: 'Dismiss'`, `OverrideButtonLabel: 'Override book'`, `AddAliasButtonLabel: 'Add alias'`, `FallbackToldLabel: 'They were told'`, `ToldLabelSuffix: ' was told'`, `WorkingLabel: 'Working...'`.
      - Copy & accessibility:
@@ -62,7 +67,10 @@ Fixes four live playtest UI, resolution, and Scribe-book defects reported on 202
        - `AliasHelperNote: 'Dismiss ignores the misspelling. Add alias records the value above as a known name.'`
        - `ToldHelperNote: 'Records that this speaker already knew the hidden fact.'`
        - `ReplacementInputIdPrefix: 'finding-replacement-'`
-       - `PrimaryVariant: 'primary'`, `GhostVariant: 'ghost'`.
+       - `BookPrefix: 'Book: '`, `StoryPrefix: 'Story: '`
+       - `MisspellingQuoteOpen: '"'`, `MisspellingArrow: '" -> '`, `MisspellingQuestion: '?'`
+       - `SpanTag: 'span'`, `ItemMetaClass: 'item-meta'`, `ItemTitleClass: 'item-title'`, `StringType: 'string'`, `InputTag: 'input'`, `InputTypeText: 'text'`, `FieldControlClass: 'field-control'`, `InputEvent: 'input'`, `ActionRowEndClass: 'action-row-end'`, `CardClass: 'item-card'`, `CardListClass: 'card-list'`, `WarningBadgeClass: 'is-warning'`, `KindLabelContradiction: 'Contradiction'`, `KindLabelSecretLeak: 'Secret Leak'`, `KindLabelNameMismatch: 'Name Mismatch'`
+       - `PrimaryVariant: 'primary'`, `GhostVariant: 'ghost'` (reuse `GhostVariant` on `Dismiss all` too instead of keeping a duplicate `DismissAllVariant`).
    - Reuse existing `this.#buildField(labelText, controlElement)` (`InspectorDrawer.mjs:5703-5714`) to wrap labeled inputs (it creates `<div class="field-group"><label class="field-label" for="...">...</label><control></div>` using `controlElement.id`).
 
 2. **Replacement draft map lifecycle (`this.#findingsData.replacements`):**
@@ -77,32 +85,48 @@ Fixes four live playtest UI, resolution, and Scribe-book defects reported on 202
    - When `clearReplacement` is `true`, `this.#findingsData.replacements.delete(findingId)` runs inside `try` *after* `await this.#callbacks.onResolveFinding(findingId, payload)` resolves (never in `finally`), so a failed request preserves the user's draft text.
 
 4. **Per-kind card layout (dispatched via `switch (finding.kind)` with explicit `case KindSecretLeak:`, `case KindNameMismatch:`, `case KindContradiction: default:` so all three kind constants are referenced):**
-   - **`contradiction` (and any unknown fallback kind):**
-     - Creates `<input id="finding-replacement-<id>" type="text" class="field-control">` initialized via `#getFindingReplacementValue(finding)` and appends `this.#buildField(OverrideInputLabel, replacementInput)`.
-     - Renders `OverrideHelperNote`.
-     - Action row (non-destructive left, primary save right):
-       - `Keep book` (`ghost`, compact) -> `{ action: 'dismissed' }` (`clearReplacement: true`).
-       - `Override book` (`primary`, compact) -> `{ action: 'ruled', replacementText: trimmed.length > 0 ? trimmed : null }` (`clearReplacement: true`).
-     - Does **not** render `They were told`.
-   - **`secret_leak`:**
-     - Does **not** render the replacement input or `Override book`.
-     - Resolves speaker display name when `typeof finding.speakerCharacterId === 'string' && finding.speakerCharacterId.length > 0` by searching `this.#sceneCast` then `this.#castData.items`; if `typeof speaker?.name === 'string' && speaker.name.trim().length > 0`, button label is `${speaker.name.trim()} was told`, otherwise `'They were told'`.
-     - Renders `ToldHelperNote`.
-     - Action row:
-       - `Dismiss` (`ghost`, compact) -> `{ action: 'dismissed' }`.
-       - `${name} was told` / `They were told` (`primary`, compact, `disabled: !canTell` where `canTell = Boolean(finding.factId && finding.speakerCharacterId)`) -> `{ action: 'told' }`.
-   - **`name_mismatch`:**
-     - Creates `<input id="finding-replacement-<id>" type="text" class="field-control">` initialized via `#getFindingReplacementValue(finding)` and appends `this.#buildField(AliasInputLabel, replacementInput)`.
-     - Renders `AliasHelperNote`.
-     - Action row:
-       - `Dismiss` (`ghost`, compact) -> `{ action: 'dismissed' }` (`clearReplacement: true`).
-       - `Add alias` (`primary`, compact, initially `disabled: isResolving || initialValue.trim().length === 0`) -> `{ action: 'ruled', replacementText: trimmed }` (`clearReplacement: true`).
-     - In the `name_mismatch` input's `input` listener, update `this.#findingsData.replacements.set(finding.id, replacementInput.value)` and toggle `addAliasBtn.disabled = isResolving || replacementInput.value.trim().length === 0` directly without re-rendering the drawer.
-     - Does **not** render `They were told`.
+   - **Structured header, title & detail lines (eliminates duplicated book text on both existing DB rows and newly inserted rows):**
+     - Safely trim `subjectName`, `category`, `bookText`, `quote`, `summary` (treating non-strings or whitespace-only strings as empty).
+     - **`contradiction` (and any unknown fallback kind):**
+       - `headRow`: kind badge (`Contradiction`) + `category` as `.item-meta` on the right when non-empty (avoids repeating `subjectName` in both header and title).
+       - Title (`.item-title`): `subjectName` when non-empty (e.g. `The Seven Raiders`), falling back to `summary` only when `subjectName` is empty (preserves minimal test fixtures). Never prints legacy `Contradicts ...: book states "..."` when `subjectName` is present.
+       - Detail lines: render `Book: ${bookText}` (when `bookText` non-empty) and `Story: ${quote}` (when `quote` non-empty).
+       - Creates `<input id="finding-replacement-<id>" type="text" class="field-control">` initialized via `#getFindingReplacementValue(finding)`, with `placeholder = OverridePlaceholder`, `disabled = isResolving`, and an `input` listener updating `this.#findingsData.replacements.set(finding.id, replacementInput.value)`; appends `this.#buildField(OverrideInputLabel, replacementInput)`.
+       - Renders `OverrideHelperNote`.
+       - Action row (non-destructive left, primary save right):
+         - `Keep book` (`ghost`, compact) -> `{ action: 'dismissed' }` (`clearReplacement: true`).
+         - `Override book` (`primary`, compact) -> `{ action: 'ruled', replacementText: trimmed.length > 0 ? trimmed : null }` (`clearReplacement: true`).
+       - Does **not** render `They were told`.
+     - **`secret_leak`:**
+       - `headRow`: kind badge (`Secret Leak`) + `category` as `.item-meta` on the right when non-empty.
+       - Title (`.item-title`): `summary` when non-empty (already identifies the speaker even for walk-on speakers absent from `#castData`), falling back to `subjectName` when `summary` is empty.
+       - Detail lines: render `Book: ${bookText}` (when `bookText` non-empty) and `Story: ${quote}` (when `quote` non-empty).
+       - Does **not** render the replacement input or `Override book`.
+       - Resolves speaker display name when `typeof finding.speakerCharacterId === 'string' && finding.speakerCharacterId.length > 0` by searching `this.#sceneCast` then `this.#castData.items`; if `typeof speaker?.name === 'string' && speaker.name.trim().length > 0`, button label is `${speaker.name.trim()} was told`, otherwise `'They were told'`.
+       - Renders `ToldHelperNote`.
+       - Action row:
+         - `Dismiss` (`ghost`, compact) -> `{ action: 'dismissed' }`.
+         - `${name} was told` / `They were told` (`primary`, compact, `disabled: !canTell` where `canTell = Boolean(finding.factId && finding.speakerCharacterId)`) -> `{ action: 'told' }`.
+     - **`name_mismatch`:**
+       - `headRow`: kind badge (`Name Mismatch`) only (omits internal `'aka'` category meta).
+       - Title (`.item-title`): `"${quote}" -> ${subjectName}?` when both `quote` and `subjectName` are non-empty, falling back to `summary` otherwise.
+       - Detail lines: **omit** `Book:` and `Quote:` (both values are already in the title, and `quote` is pre-filled in the alias input right below).
+       - Creates `<input id="finding-replacement-<id>" type="text" class="field-control">` initialized via `#getFindingReplacementValue(finding)`, with `placeholder = AliasPlaceholder` and `disabled = isResolving`; appends `this.#buildField(AliasInputLabel, replacementInput)`.
+       - Renders `AliasHelperNote`.
+       - Action row:
+         - `Dismiss` (`ghost`, compact) -> `{ action: 'dismissed' }` (`clearReplacement: true`).
+         - `Add alias` (`primary`, compact, initially `disabled: isResolving || initialValue.trim().length === 0`) -> guards `if (trimmed.length === 0) return;` inside `onClick` (so programmatic/`FakeElement` clicks while disabled cannot fall through to `PedantService`'s `finding.quote` fallback), then resolves `{ action: 'ruled', replacementText: trimmed }` (`clearReplacement: true`).
+       - In the `name_mismatch` input's `input` listener, update `this.#findingsData.replacements.set(finding.id, replacementInput.value)` and toggle `addAliasBtn.disabled = isResolving || replacementInput.value.trim().length === 0` directly without re-rendering the drawer.
+       - Does **not** render `They were told`.
 
-### 2. Guaranteed Book Overwrite & `Told` Kind Guard (`src/scribe/PedantService.mjs`)
+### 2. Concise Finding Summaries, Guaranteed Book Overwrite & `Told` Kind Guard (`src/scribe/PedantService.mjs`)
 
-1. **`Told` kind guard:**
+1. **Concise `summary` formatting on new findings (`PedantService.checkTurn`):**
+   - `Contradiction` (`PedantService.mjs:813`): change `summary` from `` `Contradicts ${owner.label}'s ${fact.category}: book states "${fact.text}"` `` to `` `Contradicts ${owner.label} (${fact.category})` `` so API responses and newly stored rows do not duplicate `fact.text` or mangle plural possessives.
+   - `SecretLeak` (`PedantService.mjs:889`): change `summary` from `` `${speakerSubject.label} may have leaked ${owner.label}'s ${fact.category}` `` to `` `${speakerSubject.label} may have leaked ${owner.label} (${fact.category})` `` to avoid broken plural possessives (`The Seven Raiders's`).
+   - `NameMismatch` (`PedantService.mjs:1002`): keep `` `"${cleanedWritten}" may be a misspelling of ${subject.label}` ``.
+
+2. **`Told` kind guard:**
    - In `resolveFinding`, inside `if (action === FindingStatus.Told)`, first check:
      ```js
      if (finding.kind !== FindingKind.SecretLeak) {
@@ -111,7 +135,7 @@ Fixes four live playtest UI, resolution, and Scribe-book defects reported on 202
      ```
      adding `ToldKindError: 'Told resolution is only valid for secret leak findings.'` to `PedantService.#Messages` (`PedantService.mjs:132`). `Router.mjs` (`lines 3120-3123`) already maps `RangeError` from `resolveFinding` to HTTP `400`.
 
-2. **Guaranteed book overwrite for non-empty `replacementText`:**
+3. **Guaranteed book overwrite for non-empty `replacementText`:**
    - Extract shared helper `this.#resolveRelationTarget(state, existingFact)` (called lazily ONLY when filing a relation `AddFact` in Case C and in the no-live-fact `else` branch — 2 callers — never eagerly before `EditFact`, so editing an off-book `targetText` relation still succeeds).
    - Extract shared helper `this.#revokePinEntry(log, factId)` (called both in the empty-replacement `targetFact.made` removal path at `lines 1228-1239` and in Case A's `made` `'combine two facts'` fallback — 2 callers).
    - When `trimmedReplacement !== null` and `existingFact` is found with status `InForce`, `Disputed`, or `Reported`:
@@ -125,7 +149,7 @@ Fixes four live playtest UI, resolution, and Scribe-book defects reported on 202
        - Determine `isFixed = ScribeLogCore.categoryKind(existingFact.category) === ScribeCategory.Kind.Fixed`.
        - If `isFixed`:
          - If `refreshedFact !== undefined && refreshedFact.status !== ScribeReplay.Status.Removed`, file `Pin` exactly as today (keeping `keepsForm` handling for `Build`).
-         - Else if `removedDueToCombine`: compute `derivedReplacementForm = ScribeCategory.derive({ category: existingFact.category, text: trimmedReplacement }).form`; build `pinScope` from `preEditScope`, dropping `form` if `existingFact.category === ScribeCategory.Names.Build && derivedReplacementForm !== null` (so an explicit new form in `trimmedReplacement` is not overwritten by the old form), and keep `preEditForm` only when `existingFact.category === ScribeCategory.Names.Build && derivedReplacementForm === null && preEditForm !== null`. File `Pin` on `(ScribeKnowledge.survivor(state, existingFact.subject), existingFact.category, ...pinScope, text: trimmedReplacement, hidden: Boolean(existingFact.hidden))` so the book is guaranteed to hold `trimmedReplacement` as the pinned `InForce` fact.
+         - Else if `removedDueToCombine`: compute `derivedReplacement = ScribeCategory.derive({ category: existingFact.category, text: trimmedReplacement })`. When `existingFact.category === ScribeCategory.Names.Build`: if `derivedReplacement.form !== null`, set `pinScope = { form: derivedReplacement.form, dimension: derivedReplacement.dimension }` (preserving explicit replacement form and its own dimension rather than dropping `form` while leaving `dimension`, which would cause `ScribeCategory.derive` to force `form: null`); otherwise start from `{ ...preEditScope }`, set `pinScope.form = preEditForm` when `pinScope.form == null && preEditForm !== null`, and set `pinScope.dimension = derivedReplacement.dimension` when `derivedReplacement.dimension !== null`. For non-`Build` `Fixed` categories, `pinScope = preEditScope`. File `Pin` on `(ScribeKnowledge.survivor(state, existingFact.subject), existingFact.category, ...pinScope, text: trimmedReplacement, hidden: Boolean(existingFact.hidden))` so the book is guaranteed to hold `trimmedReplacement` as the pinned `InForce` fact.
      - **Case C (Post-edit guarantee for non-`Fixed` categories):**
        - If `!isFixed` and (`reported` OR `removedDueToCombine`):
          - Compute `resolvedSubjectId = ScribeKnowledge.survivor(state, existingFact.subject)`.
@@ -206,8 +230,8 @@ Fixes four live playtest UI, resolution, and Scribe-book defects reported on 202
      - `MaxAkaWords: 6`
      - `MaxAkaLength: 60`
    - Inside `candidateOps = operations.filter(...)`:
-     - **Block `Refine` on `aka`:** When `operation.type === ScribeAnswer.Type.Refine`, drop the operation if `operation.category === settings.AkaCategory` OR if `typeof operation.fact === types.String` and `ScribeLogCore.lookup(state.facts, operation.fact)?.category === settings.AkaCategory` (`ScribeLogCore.lookup` resolves any fact ID in `state.facts`, including already-`Replaced` facts).
-     - **Block prose-bloated `aka` / `Alias` strings:** When `(settings.AkaChangeTypes.includes(operation.type) && operation.category === settings.AkaCategory)` (checking `operation.text`) OR `operation.type === ScribeAnswer.Type.Alias` (checking `operation.name`), drop the operation if the trimmed value:
+     - **Block `Refine` on `aka`:** When `operation.type === ScribeAnswer.Type.Refine`, drop the operation if `operation.category === settings.AkaCategory` OR if `typeof operation.fact === types.String` and `ScribeLogCore.lookup(state.facts, operation.fact.trim().toUpperCase())?.category === settings.AkaCategory` (`ScribeLogCore.lookup` uses strict `item.id === id` against uppercase IDs and resolves any fact ID in `state.facts`, including already-`Replaced` facts).
+     - **Block prose-bloated `aka` / `Alias` strings:** When `(settings.AkaChangeTypes.includes(operation.type) && operation.category === settings.AkaCategory)` (checking `operation.text`) OR `operation.type === ScribeAnswer.Type.Alias` (checking `operation.name`), drop the operation if `typeof rawValue !== types.String`, OR if `trimmed = rawValue.trim()`:
        - is empty, OR
        - matches `settings.AkaDisallowedPunctuationPattern` (contains `,` or `;`), OR
        - has `trimmed.length > settings.MaxAkaLength`, OR
@@ -222,15 +246,16 @@ Fixes four live playtest UI, resolution, and Scribe-book defects reported on 202
 ## Verification & Break-It Tests
 
 1. **Findings UI tests (`tests/ui.test.mjs`):**
-   - `Contradiction` card renders `Keep book` + `Override book`, pre-fills input with `finding.quote`, shows `Replacement book fact (leave empty to remove)` label, and does **not** render `They were told`.
+   - `Contradiction` card renders `[Contradiction]` + `category` in header, `subjectName` as `.item-title` (even when `finding.summary` contains legacy `Contradicts ...: book states "..."` text), `Book: <bookText>` and `Story: <quote>` with zero duplication of `bookText`, falls back to `finding.summary` when `subjectName` is absent, renders `Keep book` + `Override book`, pre-fills input with `finding.quote`, shows `Replacement book fact (leave empty to remove)` label, and does **not** render `They were told`.
    - Clicking `Override book` immediately without editing sends `{ action: 'ruled', replacementText: finding.quote }`.
    - Editing the input to a custom value sends `{ action: 'ruled', replacementText: '<custom>' }`.
    - Clearing the input to empty/whitespace sends `{ action: 'ruled', replacementText: null }`.
    - Clicking `Keep book` sends `{ action: 'dismissed' }`.
-   - `Secret Leak` card renders `Dismiss` + `<SpeakerName> was told` (falling back to `They were told` when speaker is not in cast lists), renders **no** replacement input and **no** `Override book`, and disables the told button if `factId` or `speakerCharacterId` is missing.
-   - `Name Mismatch` card renders `Dismiss` + `Add alias` with pre-filled `finding.quote`, does **not** render `They were told`, and disables `Add alias` dynamically when the input is cleared without losing input focus/re-rendering.
+   - `Secret Leak` card renders `[Secret Leak]` + `category` in header, `finding.summary` as `.item-title`, `Book:` and `Story:` lines, `Dismiss` + `<SpeakerName> was told` (falling back to `They were told` when speaker is not in cast lists), renders **no** replacement input and **no** `Override book`, and disables the told button if `factId` or `speakerCharacterId` is missing.
+   - `Name Mismatch` card renders `[Name Mismatch]` without `'aka'` category meta, `"<quote>" -> <subjectName>?` as `.item-title`, omits redundant `Book:` and `Quote:` detail lines, renders `Dismiss` + `Add alias` with pre-filled `finding.quote`, does **not** render `They were told`, and disables `Add alias` dynamically when the input is cleared without losing input focus/re-rendering.
    - Update `DISMISS_ALL_FINDINGS_UI_SUITE` (`tests/ui.test.mjs:25169, 25386`) so its `contradiction` card dismissal clicks `Keep book` (replacing `Dismiss`), and verify `TaskThreeHudAndSheetSuite` (`tests/ui.test.mjs:34608-34623`) continues to pass.
 2. **PedantService backend tests (`tests/scribe.test.mjs`, `tests/http.test.mjs`):**
+   - Verifies `PedantService.checkTurn()` writes concise `summary` strings: `Contradicts <Subject> (<category>)` (zero `: book states "` duplication, zero `'s` mangling on plural names like `The Seven Raiders`) and `<Speaker> may have leaked <Subject> (<category>)`.
    - Rejects `action: FindingStatus.Told` on `Contradiction` and `NameMismatch` findings with `RangeError` (HTTP `400` through `Router`).
    - Verifies `action: FindingStatus.Ruled` with custom `replacementText` actually overwrites and persists in `scribe_books` (visible via `scribeService.loadState` + `GET /api/campaigns/:id/memory`) across:
      - `Fixed` fact (`eyes`: `"Storm-colored blue-grey"` -> `"storm-grey eyes"`), including pinning against later contradicting story turns.

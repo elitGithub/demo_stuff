@@ -12162,4 +12162,1368 @@ describe(LogicStageRefusalSuite.SuiteName, () => {
   });
 });
 
+const PEDANT_RESOLVE_GUARANTEES_SUITE = Object.freeze({
+  SuiteName: 'PedantService.resolveFinding Told guard and guaranteed Ruled overwrite',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  TurnUserAsk: 'What do we know now?',
+  TurnAssistantReply: 'She glanced across the pier.',
+  TurnUserSecond: 'And later that night?',
+  TurnAssistantSecond: 'A lantern flared on the quay.',
+  TimeMorning: 'Morning',
+  LocationPier: 'Pier',
+  LocationQuay: 'Quay',
+  CategoryEyes: 'eyes',
+  CategoryBuild: 'build',
+  CategoryTrait: 'trait',
+  CategoryCondition: 'condition',
+  CategoryRelation: 'relation',
+  EyesInitial: 'Storm-colored blue-grey',
+  EyesFirstOverride: 'storm-grey eyes',
+  EyesSecondOverride: 'pale amber eyes',
+  EyesConflictStory: 'crimson eyes',
+  EyesMadeInitial: 'hazel eyes',
+  EyesMadeEdited: 'golden eyes',
+  EyesMadeOverride: 'emerald eyes',
+  BuildHuman: '6 feet tall in human form',
+  BuildHumanLean: 'in human form she is lean',
+  BuildHumanWiry: 'wiry',
+  BuildHumanRefined: '5 feet 11 inches tall',
+  BuildHumanDecided: 'athletic in human form',
+  BuildHumanCompeting: '6 feet 2 inches tall in human form',
+  BuildDragon: '12 feet long in dragon form',
+  BuildBroadBare: 'broad-shouldered',
+  BuildFormHuman: 'human',
+  BuildFormDragon: 'dragon',
+  BuildDimHeight: 'height',
+  BuildDimLength: 'length',
+  OffBookTargetName: 'Vesper Ghost',
+  TraitInitial: 'keeps a hidden ledger',
+  TraitOverride: 'carries a weathered ledger',
+  ConditionInitial: 'wearing a torn velvet cloak',
+  ConditionOverride: 'wearing a fur-lined wool coat',
+  ReportedTraitInitial: 'claims to despise smugglers',
+  ReportedTraitOverride: 'quietly helps smugglers at midnight',
+  RelationTargetVesper: 'Vesper',
+  RelationInitial: 'distrusts Vesper on sight',
+  RelationOverride: 'relies on Vesper at night',
+  SummaryPlaceholder: 'Finding summary',
+  QuotePlaceholder: 'quote text',
+  NameMismatchQuote: 'Marra',
+  ToldKindErrorPattern: /Told resolution is only valid for secret leak findings\./,
+});
+
+describe(PEDANT_RESOLVE_GUARANTEES_SUITE.SuiteName, () => {
+  it('rejects Told on Contradiction and NameMismatch with RangeError while allowing SecretLeak Told', async () => {
+    const suite = PEDANT_RESOLVE_GUARANTEES_SUITE;
+    const { store, campaign, rowan, mara, corin } = createSeededCampaign();
+    try {
+      const firstPair = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.TurnUserAsk,
+          sceneNumber: suite.One,
+          witnessIds: [rowan.id, mara.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: rowan.id,
+          speakerName: rowan.name,
+          text: suite.TurnUserAsk,
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.TurnAssistantReply,
+          sceneNumber: suite.One,
+          witnessIds: [rowan.id, mara.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: mara.id,
+            speakerName: mara.name,
+            text: suite.TurnAssistantReply,
+          },
+        ],
+        nextSceneState: {
+          ...campaign.sceneState,
+          presentIds: [rowan.id, mara.id],
+          remoteIds: [],
+        },
+      });
+
+      const scribeService = new ScribeService({ store });
+      const initialLoaded = scribeService.loadState(campaign.id);
+      for (const character of [rowan, mara, corin]) {
+        ScribeLogCore.syncCharacterSubject(initialLoaded.log, initialLoaded.state, {
+          subjectId: character.scribeSubjectId,
+          name: character.name,
+          aliases: character.aliases,
+          kind: ScribeCategory.SubjectKinds.Character,
+        });
+        initialLoaded.state = ScribeReplay.run(initialLoaded.log, []);
+      }
+      ScribeLogCore.append(
+        initialLoaded.log,
+        initialLoaded.state,
+        [
+          {
+            type: ScribeAnswer.Type.Fact,
+            label: mara.name,
+            category: suite.CategoryTrait,
+            target: null,
+            text: suite.TraitInitial,
+            position: firstPair.assistantTurn.seq,
+            hidden: true,
+          },
+        ],
+        { messages: initialLoaded.messages, origin: ScribeLogCore.Origin.Story },
+      );
+      store.saveScribeBook(campaign.id, {
+        bookJson: JSON.stringify(initialLoaded.log),
+        lastTurnSeq: firstPair.assistantTurn.seq,
+        dirty: false,
+      });
+
+      const secondPair = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.TurnUserSecond,
+          sceneNumber: suite.Two,
+          witnessIds: [rowan.id, mara.id, corin.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: rowan.id,
+          speakerName: rowan.name,
+          text: suite.TurnUserSecond,
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.TurnAssistantSecond,
+          sceneNumber: suite.Two,
+          witnessIds: [rowan.id, mara.id, corin.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: corin.id,
+            speakerName: corin.name,
+            text: suite.TurnAssistantSecond,
+          },
+        ],
+        nextSceneState: {
+          sceneNumber: suite.Two,
+          day: suite.One,
+          timeLabel: suite.TimeMorning,
+          location: suite.LocationPier,
+          sceneType: SceneType.Public,
+          presentIds: [rowan.id, mara.id, corin.id],
+          remoteIds: [],
+          offscreenNotes: {},
+          activeWalkOns: [],
+        },
+      });
+
+      const factId = scribeService.loadState(campaign.id).state.facts[suite.Zero].id;
+      const inserted = store.insertFindings(campaign.id, secondPair.assistantTurn.id, [
+        {
+          kind: FindingKind.Contradiction,
+          subjectId: mara.scribeSubjectId,
+          subjectName: mara.name,
+          speakerCharacterId: corin.id,
+          factId,
+          category: suite.CategoryTrait,
+          bookText: suite.TraitInitial,
+          summary: suite.SummaryPlaceholder,
+          quote: suite.QuotePlaceholder,
+        },
+        {
+          kind: FindingKind.NameMismatch,
+          subjectId: mara.scribeSubjectId,
+          subjectName: mara.name,
+          speakerCharacterId: corin.id,
+          factId,
+          category: ScribeLogCore.Settings.AkaCategory,
+          bookText: mara.name,
+          summary: suite.SummaryPlaceholder,
+          quote: suite.NameMismatchQuote,
+        },
+        {
+          kind: FindingKind.SecretLeak,
+          subjectId: mara.scribeSubjectId,
+          subjectName: mara.name,
+          speakerCharacterId: corin.id,
+          factId,
+          category: suite.CategoryTrait,
+          bookText: suite.TraitInitial,
+          summary: suite.SummaryPlaceholder,
+          quote: suite.QuotePlaceholder,
+        },
+      ]);
+
+      const pedantService = new PedantService({ store, scribeService });
+      for (const disallowedFinding of [inserted[suite.Zero], inserted[suite.One]]) {
+        assert.throws(
+          () => pedantService.resolveFinding({
+            campaignId: campaign.id,
+            findingId: disallowedFinding.id,
+            action: FindingStatus.Told,
+          }),
+          (error) => error instanceof RangeError && suite.ToldKindErrorPattern.test(error.message),
+        );
+        const stillOpen = store.listFindings(campaign.id, { status: FindingStatus.Open }).items
+          .find((item) => item.id === disallowedFinding.id);
+        assert.notEqual(stillOpen, undefined);
+      }
+
+      const secretResult = pedantService.resolveFinding({
+        campaignId: campaign.id,
+        findingId: inserted[suite.Two].id,
+        action: FindingStatus.Told,
+      });
+      assert.equal(secretResult.status, FindingStatus.Told);
+      const afterTell = scribeService.loadState(campaign.id).state;
+      const toldFact = ScribeLogCore.lookup(afterTell.facts, factId);
+      assert.equal(ScribeKnowledge.knows(afterTell, corin.scribeSubjectId, toldFact), true);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('persists Ruled replacements across Fixed, re-pinned Fixed, Moving/Passing, Reported, Build combine-collisions, and off-book relations', async () => {
+    const suite = PEDANT_RESOLVE_GUARANTEES_SUITE;
+    const { store, campaign, rowan, mara, vesper } = createSeededCampaign();
+    try {
+      const firstPair = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.TurnUserAsk,
+          sceneNumber: suite.One,
+          witnessIds: [rowan.id, mara.id, vesper.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: rowan.id,
+          speakerName: rowan.name,
+          text: suite.TurnUserAsk,
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.TurnAssistantReply,
+          sceneNumber: suite.One,
+          witnessIds: [rowan.id, mara.id, vesper.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: mara.id,
+            speakerName: mara.name,
+            text: suite.TurnAssistantReply,
+          },
+        ],
+        nextSceneState: {
+          ...campaign.sceneState,
+          presentIds: [rowan.id, mara.id, vesper.id],
+          remoteIds: [],
+        },
+      });
+
+      const scribeService = new ScribeService({ store });
+      let initialLoaded = scribeService.loadState(campaign.id);
+      for (const character of [rowan, mara, vesper]) {
+        ScribeLogCore.syncCharacterSubject(initialLoaded.log, initialLoaded.state, {
+          subjectId: character.scribeSubjectId,
+          name: character.name,
+          aliases: character.aliases,
+          kind: ScribeCategory.SubjectKinds.Character,
+        });
+        initialLoaded.state = ScribeReplay.run(initialLoaded.log, []);
+      }
+      ScribeLogCore.append(
+        initialLoaded.log,
+        initialLoaded.state,
+        [
+          {
+            type: ScribeAnswer.Type.Fact,
+            label: mara.name,
+            category: suite.CategoryEyes,
+            target: null,
+            text: suite.EyesInitial,
+            position: firstPair.assistantTurn.seq,
+            hidden: false,
+          },
+          {
+            type: ScribeAnswer.Type.Fact,
+            label: mara.name,
+            category: suite.CategoryBuild,
+            target: null,
+            text: suite.BuildHuman,
+            position: firstPair.assistantTurn.seq,
+            hidden: false,
+          },
+          {
+            type: ScribeAnswer.Type.Fact,
+            label: mara.name,
+            category: suite.CategoryBuild,
+            target: null,
+            text: suite.BuildDragon,
+            position: firstPair.assistantTurn.seq,
+            hidden: false,
+          },
+          {
+            type: ScribeAnswer.Type.Fact,
+            label: mara.name,
+            category: suite.CategoryTrait,
+            target: null,
+            text: suite.TraitInitial,
+            position: firstPair.assistantTurn.seq,
+            hidden: false,
+          },
+          {
+            type: ScribeAnswer.Type.Fact,
+            label: mara.name,
+            category: suite.CategoryCondition,
+            target: null,
+            text: suite.ConditionInitial,
+            position: firstPair.assistantTurn.seq,
+            hidden: false,
+          },
+          {
+            type: ScribeAnswer.Type.Fact,
+            label: mara.name,
+            category: suite.CategoryRelation,
+            target: suite.RelationTargetVesper,
+            text: suite.RelationInitial,
+            position: firstPair.assistantTurn.seq,
+            hidden: false,
+          },
+        ],
+        { messages: initialLoaded.messages, origin: ScribeLogCore.Origin.Story },
+      );
+      store.saveScribeBook(campaign.id, {
+        bookJson: JSON.stringify(initialLoaded.log),
+        lastTurnSeq: firstPair.assistantTurn.seq,
+        dirty: false,
+      });
+
+      const secondPair = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.TurnUserSecond,
+          sceneNumber: suite.Two,
+          witnessIds: [rowan.id, mara.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: rowan.id,
+          speakerName: rowan.name,
+          text: suite.TurnUserSecond,
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.TurnAssistantSecond,
+          sceneNumber: suite.Two,
+          witnessIds: [rowan.id, mara.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: mara.id,
+            speakerName: mara.name,
+            text: suite.TurnAssistantSecond,
+          },
+        ],
+        nextSceneState: {
+          sceneNumber: suite.Two,
+          day: suite.One,
+          timeLabel: suite.TimeMorning,
+          location: suite.LocationQuay,
+          sceneType: SceneType.Public,
+          presentIds: [rowan.id, mara.id],
+          remoteIds: [],
+          offscreenNotes: {},
+          activeWalkOns: [],
+        },
+      });
+
+      let loaded = scribeService.loadState(campaign.id);
+      const unreadSecond = loaded.messages.filter((message) => !Object.hasOwn(loaded.log.read, message.id));
+      const humanBuildFact = loaded.state.facts.find(
+        (fact) => fact.category === suite.CategoryBuild && fact.text === suite.BuildHuman,
+      );
+      ScribeLogCore.append(
+        loaded.log,
+        loaded.state,
+        [
+          {
+            type: ScribeAnswer.Type.Refine,
+            fact: humanBuildFact.id,
+            label: mara.name,
+            category: suite.CategoryBuild,
+            target: null,
+            text: suite.BuildHumanRefined,
+            position: secondPair.assistantTurn.seq,
+          },
+        ],
+        { messages: unreadSecond, origin: ScribeLogCore.Origin.Story },
+      );
+      const replayed = ScribeReplay.run(
+        loaded.log,
+        loaded.turns.map((turn) => ({ id: turn.id, position: turn.seq })),
+        null,
+        new Map(loaded.messages.map((message) => [message.id, message.fingerprint])),
+        null,
+        null,
+        loaded.messages,
+      );
+      ScribeLogCore.rule(loaded.log, replayed, {
+        type: ScribeLogCore.Ruling.AddFact,
+        subject: mara.scribeSubjectId,
+        category: suite.CategoryTrait,
+        target: null,
+        text: suite.ReportedTraitInitial,
+        hidden: false,
+        cite: null,
+        position: suite.Zero,
+        reported: true,
+      });
+      store.saveScribeBook(campaign.id, {
+        bookJson: JSON.stringify(loaded.log),
+        lastTurnSeq: secondPair.assistantTurn.seq,
+        dirty: false,
+      });
+
+      loaded = scribeService.loadState(campaign.id);
+      const eyesOriginalFact = loaded.state.facts.find(
+        (fact) => fact.category === suite.CategoryEyes && fact.text === suite.EyesInitial,
+      );
+      const traitFact = loaded.state.facts.find(
+        (fact) => fact.category === suite.CategoryTrait && fact.text === suite.TraitInitial,
+      );
+      const conditionFact = loaded.state.facts.find(
+        (fact) => fact.category === suite.CategoryCondition && fact.text === suite.ConditionInitial,
+      );
+      const reportedTraitFact = loaded.state.facts.find(
+        (fact) => fact.category === suite.CategoryTrait && fact.text === suite.ReportedTraitInitial,
+      );
+      const dragonBuildFact = loaded.state.facts.find(
+        (fact) => fact.category === suite.CategoryBuild && fact.text === suite.BuildDragon,
+      );
+      const refinedHumanBuildFact = loaded.state.facts.find(
+        (fact) => fact.category === suite.CategoryBuild && fact.text === suite.BuildHumanRefined,
+      );
+      const relationFact = loaded.state.facts.find((fact) => fact.category === suite.CategoryRelation);
+      assert.equal(reportedTraitFact.status, ScribeReplay.Status.Reported);
+      assert.equal(ScribeReplay.decisionForm(loaded.state, refinedHumanBuildFact), suite.BuildFormHuman);
+
+      const pedantService = new PedantService({ store, scribeService });
+      const [
+        eyesFinding,
+        traitFinding,
+        conditionFinding,
+        reportedTraitFinding,
+        reportedDupFinding,
+        relationFinding,
+        buildSwitchFinding,
+      ] = store.insertFindings(campaign.id, secondPair.assistantTurn.id, [
+        {
+          kind: FindingKind.Contradiction,
+          subjectId: mara.scribeSubjectId,
+          subjectName: mara.name,
+          speakerCharacterId: mara.id,
+          factId: eyesOriginalFact.id,
+          category: suite.CategoryEyes,
+          bookText: suite.EyesInitial,
+          summary: suite.SummaryPlaceholder,
+          quote: suite.EyesFirstOverride,
+        },
+        {
+          kind: FindingKind.Contradiction,
+          subjectId: mara.scribeSubjectId,
+          subjectName: mara.name,
+          speakerCharacterId: mara.id,
+          factId: traitFact.id,
+          category: suite.CategoryTrait,
+          bookText: suite.TraitInitial,
+          summary: suite.SummaryPlaceholder,
+          quote: suite.TraitOverride,
+        },
+        {
+          kind: FindingKind.Contradiction,
+          subjectId: mara.scribeSubjectId,
+          subjectName: mara.name,
+          speakerCharacterId: mara.id,
+          factId: conditionFact.id,
+          category: suite.CategoryCondition,
+          bookText: suite.ConditionInitial,
+          summary: suite.SummaryPlaceholder,
+          quote: suite.ConditionOverride,
+        },
+        {
+          kind: FindingKind.Contradiction,
+          subjectId: mara.scribeSubjectId,
+          subjectName: mara.name,
+          speakerCharacterId: mara.id,
+          factId: reportedTraitFact.id,
+          category: suite.CategoryTrait,
+          bookText: suite.ReportedTraitInitial,
+          summary: suite.SummaryPlaceholder,
+          quote: suite.ReportedTraitOverride,
+        },
+        {
+          kind: FindingKind.Contradiction,
+          subjectId: mara.scribeSubjectId,
+          subjectName: mara.name,
+          speakerCharacterId: mara.id,
+          factId: reportedTraitFact.id,
+          category: suite.CategoryTrait,
+          bookText: suite.ReportedTraitInitial,
+          summary: suite.SummaryPlaceholder,
+          quote: suite.ReportedTraitOverride,
+        },
+        {
+          kind: FindingKind.Contradiction,
+          subjectId: mara.scribeSubjectId,
+          subjectName: mara.name,
+          speakerCharacterId: mara.id,
+          factId: relationFact.id,
+          category: suite.CategoryRelation,
+          bookText: suite.RelationInitial,
+          summary: suite.SummaryPlaceholder,
+          quote: suite.RelationOverride,
+        },
+        {
+          kind: FindingKind.Contradiction,
+          subjectId: mara.scribeSubjectId,
+          subjectName: mara.name,
+          speakerCharacterId: mara.id,
+          factId: refinedHumanBuildFact.id,
+          category: suite.CategoryBuild,
+          bookText: suite.BuildHumanRefined,
+          summary: suite.SummaryPlaceholder,
+          quote: suite.BuildDragon,
+        },
+      ]);
+
+      pedantService.resolveFinding({
+        campaignId: campaign.id,
+        findingId: eyesFinding.id,
+        action: FindingStatus.Ruled,
+        replacementText: suite.EyesFirstOverride,
+      });
+
+      const thirdPair = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.TurnUserAsk,
+          sceneNumber: suite.Three,
+          witnessIds: [rowan.id, mara.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: rowan.id,
+          speakerName: rowan.name,
+          text: suite.TurnUserAsk,
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.TurnAssistantReply,
+          sceneNumber: suite.Three,
+          witnessIds: [rowan.id, mara.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: mara.id,
+            speakerName: mara.name,
+            text: suite.TurnAssistantReply,
+          },
+        ],
+        nextSceneState: {
+          ...campaign.sceneState,
+          sceneNumber: suite.Three,
+          presentIds: [rowan.id, mara.id],
+          remoteIds: [],
+        },
+      });
+      loaded = scribeService.loadState(campaign.id);
+      const unreadThird = loaded.messages.filter((message) => !Object.hasOwn(loaded.log.read, message.id));
+      ScribeLogCore.append(
+        loaded.log,
+        loaded.state,
+        [
+          {
+            type: ScribeAnswer.Type.Fact,
+            label: mara.name,
+            category: suite.CategoryEyes,
+            target: null,
+            text: suite.EyesConflictStory,
+            position: thirdPair.assistantTurn.seq,
+            hidden: false,
+          },
+        ],
+        { messages: unreadThird, origin: ScribeLogCore.Origin.Story },
+      );
+      store.saveScribeBook(campaign.id, {
+        bookJson: JSON.stringify(loaded.log),
+        lastTurnSeq: thirdPair.assistantTurn.seq,
+        dirty: false,
+      });
+      let stateNow = scribeService.loadState(campaign.id).state;
+      const eyesAfterConflict = stateNow.facts.filter(
+        (fact) => fact.subject === mara.scribeSubjectId && fact.category === suite.CategoryEyes && fact.status === ScribeReplay.Status.InForce,
+      );
+      assert.equal(eyesAfterConflict.length, suite.One);
+      assert.equal(eyesAfterConflict[suite.Zero].text, suite.EyesFirstOverride);
+      assert.equal(eyesAfterConflict[suite.Zero].pinned, true);
+
+      const secondEyesFinding = store.insertFindings(campaign.id, thirdPair.assistantTurn.id, [
+        {
+          kind: FindingKind.Contradiction,
+          subjectId: mara.scribeSubjectId,
+          subjectName: mara.name,
+          speakerCharacterId: mara.id,
+          factId: eyesAfterConflict[suite.Zero].id,
+          category: suite.CategoryEyes,
+          bookText: suite.EyesFirstOverride,
+          summary: suite.SummaryPlaceholder,
+          quote: suite.EyesSecondOverride,
+        },
+      ])[suite.Zero];
+      pedantService.resolveFinding({
+        campaignId: campaign.id,
+        findingId: secondEyesFinding.id,
+        action: FindingStatus.Ruled,
+        replacementText: suite.EyesSecondOverride,
+      });
+      stateNow = scribeService.loadState(campaign.id).state;
+      const eyesAfterSecondPin = stateNow.facts.filter(
+        (fact) => fact.subject === mara.scribeSubjectId && fact.category === suite.CategoryEyes && fact.status === ScribeReplay.Status.InForce,
+      );
+      assert.equal(eyesAfterSecondPin.length, suite.One);
+      assert.equal(eyesAfterSecondPin[suite.Zero].text, suite.EyesSecondOverride);
+      assert.equal(eyesAfterSecondPin[suite.Zero].pinned, true);
+
+      loaded = scribeService.loadState(campaign.id);
+      const madePinFactId = (() => {
+        ScribeLogCore.rule(loaded.log, loaded.state, {
+          type: ScribeLogCore.Ruling.Pin,
+          subject: mara.scribeSubjectId,
+          category: suite.CategoryEyes,
+          target: null,
+          text: suite.EyesMadeInitial,
+          hidden: false,
+        });
+        let tempState = ScribeReplay.run(
+          loaded.log,
+          loaded.turns.map((turn) => ({ id: turn.id, position: turn.seq })),
+          null,
+          new Map(loaded.messages.map((message) => [message.id, message.fingerprint])),
+          null,
+          null,
+          loaded.messages,
+        );
+        const createdPinFact = tempState.facts.find(
+          (fact) => fact.category === suite.CategoryEyes && fact.text === suite.EyesMadeInitial && fact.made,
+        );
+        ScribeLogCore.rule(loaded.log, tempState, {
+          type: ScribeLogCore.Ruling.EditFact,
+          fact: createdPinFact.id,
+          expected: ScribeLogCore.editExpected(createdPinFact, tempState),
+          text: suite.EyesMadeEdited,
+        });
+        return createdPinFact.id;
+      })();
+      store.saveScribeBook(campaign.id, {
+        bookJson: JSON.stringify(loaded.log),
+        lastTurnSeq: thirdPair.assistantTurn.seq,
+        dirty: false,
+      });
+
+      const collideTurnPair = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.TurnUserAsk,
+          sceneNumber: suite.Three,
+          witnessIds: [rowan.id, mara.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: rowan.id,
+          speakerName: rowan.name,
+          text: suite.TurnUserAsk,
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.TurnAssistantReply,
+          sceneNumber: suite.Three,
+          witnessIds: [rowan.id, mara.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: mara.id,
+            speakerName: mara.name,
+            text: suite.TurnAssistantReply,
+          },
+        ],
+        nextSceneState: {
+          ...campaign.sceneState,
+          sceneNumber: suite.Three,
+          presentIds: [rowan.id, mara.id],
+          remoteIds: [],
+        },
+      });
+      loaded = scribeService.loadState(campaign.id);
+      const unreadCollide = loaded.messages.filter((message) => !Object.hasOwn(loaded.log.read, message.id));
+      ScribeLogCore.append(
+        loaded.log,
+        loaded.state,
+        [
+          {
+            type: ScribeAnswer.Type.Fact,
+            label: mara.name,
+            category: suite.CategoryEyes,
+            target: null,
+            text: suite.EyesMadeInitial,
+            position: collideTurnPair.assistantTurn.seq,
+            hidden: false,
+          },
+        ],
+        { messages: unreadCollide, origin: ScribeLogCore.Origin.Story },
+      );
+      store.saveScribeBook(campaign.id, {
+        bookJson: JSON.stringify(loaded.log),
+        lastTurnSeq: collideTurnPair.assistantTurn.seq,
+        dirty: false,
+      });
+
+      const collideMadeFinding = store.insertFindings(campaign.id, collideTurnPair.assistantTurn.id, [
+        {
+          kind: FindingKind.Contradiction,
+          subjectId: mara.scribeSubjectId,
+          subjectName: mara.name,
+          speakerCharacterId: mara.id,
+          factId: madePinFactId,
+          category: suite.CategoryEyes,
+          bookText: suite.EyesMadeEdited,
+          summary: suite.SummaryPlaceholder,
+          quote: suite.EyesMadeOverride,
+        },
+      ])[suite.Zero];
+      pedantService.resolveFinding({
+        campaignId: campaign.id,
+        findingId: collideMadeFinding.id,
+        action: FindingStatus.Ruled,
+        replacementText: suite.EyesMadeOverride,
+      });
+      stateNow = scribeService.loadState(campaign.id).state;
+      assert.equal(ScribeLogCore.lookup(stateNow.facts, madePinFactId), undefined);
+      const eyesAfterMadeCollide = stateNow.facts.filter(
+        (fact) => fact.subject === mara.scribeSubjectId && fact.category === suite.CategoryEyes && fact.status === ScribeReplay.Status.InForce,
+      );
+      assert.equal(eyesAfterMadeCollide.length, suite.One);
+      assert.equal(eyesAfterMadeCollide[suite.Zero].text, suite.EyesMadeOverride);
+      assert.equal(eyesAfterMadeCollide[suite.Zero].pinned, true);
+
+      pedantService.resolveFinding({
+        campaignId: campaign.id,
+        findingId: traitFinding.id,
+        action: FindingStatus.Ruled,
+        replacementText: suite.TraitOverride,
+      });
+      pedantService.resolveFinding({
+        campaignId: campaign.id,
+        findingId: conditionFinding.id,
+        action: FindingStatus.Ruled,
+        replacementText: suite.ConditionOverride,
+      });
+      pedantService.resolveFinding({
+        campaignId: campaign.id,
+        findingId: reportedTraitFinding.id,
+        action: FindingStatus.Ruled,
+        replacementText: suite.ReportedTraitOverride,
+      });
+      pedantService.resolveFinding({
+        campaignId: campaign.id,
+        findingId: reportedDupFinding.id,
+        action: FindingStatus.Ruled,
+        replacementText: suite.ReportedTraitOverride,
+      });
+      pedantService.resolveFinding({
+        campaignId: campaign.id,
+        findingId: relationFinding.id,
+        action: FindingStatus.Ruled,
+        replacementText: suite.RelationOverride,
+      });
+      pedantService.resolveFinding({
+        campaignId: campaign.id,
+        findingId: buildSwitchFinding.id,
+        action: FindingStatus.Ruled,
+        replacementText: suite.BuildDragon,
+      });
+
+      stateNow = scribeService.loadState(campaign.id).state;
+      assert.equal(
+        stateNow.facts.some((fact) => fact.category === suite.CategoryTrait && fact.text === suite.TraitOverride && fact.status === ScribeReplay.Status.InForce),
+        true,
+      );
+      assert.equal(
+        stateNow.facts.some((fact) => fact.category === suite.CategoryCondition && fact.text === suite.ConditionOverride && fact.status === ScribeReplay.Status.InForce),
+        true,
+      );
+      const matchingReportedTraits = stateNow.facts.filter(
+        (fact) => fact.category === suite.CategoryTrait && fact.text === suite.ReportedTraitOverride && fact.status === ScribeReplay.Status.InForce,
+      );
+      assert.equal(matchingReportedTraits.length, suite.One);
+      assert.equal(
+        stateNow.facts.some((fact) => fact.category === suite.CategoryRelation && fact.text === suite.RelationOverride && fact.status === ScribeReplay.Status.InForce),
+        true,
+      );
+      const switchedDragonBuild = stateNow.facts.find(
+        (fact) => fact.category === suite.CategoryBuild && fact.text === suite.BuildDragon && fact.status === ScribeReplay.Status.InForce && fact.pinned,
+      );
+      assert.notEqual(switchedDragonBuild, undefined);
+      assert.equal(ScribeReplay.decisionForm(stateNow, switchedDragonBuild), suite.BuildFormDragon);
+      assert.equal(ScribeCategory.scope(switchedDragonBuild).dimension, suite.BuildDimLength);
+      assert.equal(ScribeLogCore.lookup(stateNow.facts, refinedHumanBuildFact.id).status, ScribeReplay.Status.Removed);
+      assert.equal(
+        stateNow.facts.some((fact) => fact.text === suite.BuildDragon && fact.status === ScribeReplay.Status.Reported),
+        false,
+      );
+      assert.equal(ScribeLogCore.lookup(stateNow.facts, dragonBuildFact.id).status, ScribeReplay.Status.InForce);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('exercises real EditFact combine-two-facts collision on a Build fact and preserves inherited form', () => {
+    const suite = PEDANT_RESOLVE_GUARANTEES_SUITE;
+    const { store, campaign, rowan, mara } = createSeededCampaign();
+    try {
+      const firstPair = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.TurnUserAsk,
+          sceneNumber: suite.One,
+          witnessIds: [rowan.id, mara.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: rowan.id,
+          speakerName: rowan.name,
+          text: suite.TurnUserAsk,
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.TurnAssistantReply,
+          sceneNumber: suite.One,
+          witnessIds: [rowan.id, mara.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: mara.id,
+            speakerName: mara.name,
+            text: suite.TurnAssistantReply,
+          },
+        ],
+        nextSceneState: {
+          ...campaign.sceneState,
+          presentIds: [rowan.id, mara.id],
+          remoteIds: [],
+        },
+      });
+
+      const scribeService = new ScribeService({ store });
+      let loaded = scribeService.loadState(campaign.id);
+      for (const character of [rowan, mara]) {
+        ScribeLogCore.syncCharacterSubject(loaded.log, loaded.state, {
+          subjectId: character.scribeSubjectId,
+          name: character.name,
+          aliases: character.aliases,
+          kind: ScribeCategory.SubjectKinds.Character,
+        });
+        loaded.state = ScribeReplay.run(loaded.log, []);
+      }
+      ScribeLogCore.append(
+        loaded.log,
+        loaded.state,
+        [
+          {
+            type: ScribeAnswer.Type.Fact,
+            label: mara.name,
+            category: suite.CategoryBuild,
+            target: null,
+            text: suite.BuildHumanLean,
+            position: firstPair.assistantTurn.seq,
+            hidden: false,
+          },
+        ],
+        { messages: loaded.messages, origin: ScribeLogCore.Origin.Story },
+      );
+      store.saveScribeBook(campaign.id, {
+        bookJson: JSON.stringify(loaded.log),
+        lastTurnSeq: firstPair.assistantTurn.seq,
+        dirty: false,
+      });
+
+      const secondPair = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.TurnUserSecond,
+          sceneNumber: suite.Two,
+          witnessIds: [rowan.id, mara.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: rowan.id,
+          speakerName: rowan.name,
+          text: suite.TurnUserSecond,
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.TurnAssistantSecond,
+          sceneNumber: suite.Two,
+          witnessIds: [rowan.id, mara.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: mara.id,
+            speakerName: mara.name,
+            text: suite.TurnAssistantSecond,
+          },
+        ],
+        nextSceneState: {
+          ...campaign.sceneState,
+          sceneNumber: suite.Two,
+          presentIds: [rowan.id, mara.id],
+          remoteIds: [],
+        },
+      });
+      loaded = scribeService.loadState(campaign.id);
+      const unreadSecond = loaded.messages.filter((message) => !Object.hasOwn(loaded.log.read, message.id));
+      const baseHumanBuild = loaded.state.facts.find(
+        (fact) => fact.category === suite.CategoryBuild && fact.text === suite.BuildHumanLean,
+      );
+      ScribeLogCore.append(
+        loaded.log,
+        loaded.state,
+        [
+          {
+            type: ScribeAnswer.Type.Refine,
+            fact: baseHumanBuild.id,
+            label: mara.name,
+            category: suite.CategoryBuild,
+            target: null,
+            text: suite.BuildHumanWiry,
+            position: secondPair.assistantTurn.seq,
+          },
+        ],
+        { messages: unreadSecond, origin: ScribeLogCore.Origin.Story },
+      );
+      const replayedSecond = ScribeReplay.run(
+        loaded.log,
+        loaded.turns.map((turn) => ({ id: turn.id, position: turn.seq })),
+        null,
+        new Map(loaded.messages.map((message) => [message.id, message.fingerprint])),
+        null,
+        null,
+        loaded.messages,
+      );
+      ScribeLogCore.rule(loaded.log, replayedSecond, {
+        type: ScribeLogCore.Ruling.Pin,
+        subject: mara.scribeSubjectId,
+        category: suite.CategoryBuild,
+        target: null,
+        text: suite.BuildBroadBare,
+        hidden: false,
+      });
+      store.saveScribeBook(campaign.id, {
+        bookJson: JSON.stringify(loaded.log),
+        lastTurnSeq: secondPair.assistantTurn.seq,
+        dirty: false,
+      });
+
+      loaded = scribeService.loadState(campaign.id);
+      const initialPin = loaded.state.facts.find(
+        (fact) => fact.category === suite.CategoryBuild && fact.text === suite.BuildBroadBare && fact.made,
+      );
+      const disputedWiryFact = loaded.state.facts.find(
+        (fact) => fact.category === suite.CategoryBuild && fact.text === suite.BuildHumanWiry,
+      );
+      assert.notEqual(initialPin, undefined);
+      assert.equal(disputedWiryFact.status, ScribeReplay.Status.Disputed);
+      assert.equal(ScribeReplay.decisionForm(loaded.state, disputedWiryFact), suite.BuildFormHuman);
+
+      const keepFormFinding = store.insertFindings(campaign.id, secondPair.assistantTurn.id, [
+        {
+          kind: FindingKind.Contradiction,
+          subjectId: mara.scribeSubjectId,
+          subjectName: mara.name,
+          speakerCharacterId: mara.id,
+          factId: disputedWiryFact.id,
+          category: suite.CategoryBuild,
+          bookText: suite.BuildHumanWiry,
+          summary: suite.SummaryPlaceholder,
+          quote: suite.BuildBroadBare,
+        },
+      ])[suite.Zero];
+      const pedantService = new PedantService({ store, scribeService });
+      pedantService.resolveFinding({
+        campaignId: campaign.id,
+        findingId: keepFormFinding.id,
+        action: FindingStatus.Ruled,
+        replacementText: suite.BuildBroadBare,
+      });
+      const stateNow = scribeService.loadState(campaign.id).state;
+      assert.equal(ScribeLogCore.lookup(stateNow.facts, disputedWiryFact.id).status, ScribeReplay.Status.Removed);
+      const pinnedBareBuild = stateNow.facts.find(
+        (fact) =>
+          fact.id !== initialPin.id &&
+          fact.category === suite.CategoryBuild &&
+          fact.text === suite.BuildBroadBare &&
+          fact.status === ScribeReplay.Status.InForce &&
+          fact.pinned,
+      );
+      assert.notEqual(pinnedBareBuild, undefined);
+      assert.equal(ScribeReplay.decisionForm(stateNow, pinnedBareBuild), suite.BuildFormHuman);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('preserves inherited form on Reported Build facts with dimension when overridden with new or matching wording', () => {
+    const suite = PEDANT_RESOLVE_GUARANTEES_SUITE;
+    for (const replacementText of [suite.BuildBroadBare, suite.BuildHumanRefined]) {
+      const { store, campaign, rowan, mara } = createSeededCampaign();
+      try {
+        const firstPair = store.commitTurnPair({
+          campaignId: campaign.id,
+          userTurn: {
+            mode: TurnMode.Normal,
+            rawText: suite.TurnUserAsk,
+            sceneNumber: suite.One,
+            witnessIds: [rowan.id, mara.id],
+          },
+          userBeat: {
+            speakerType: SpeakerType.Player,
+            characterId: rowan.id,
+            speakerName: rowan.name,
+            text: suite.TurnUserAsk,
+          },
+          assistantTurn: {
+            mode: TurnMode.Normal,
+            rawText: suite.TurnAssistantReply,
+            sceneNumber: suite.One,
+            witnessIds: [rowan.id, mara.id],
+          },
+          assistantBeats: [
+            {
+              speakerType: SpeakerType.Character,
+              characterId: mara.id,
+              speakerName: mara.name,
+              text: suite.TurnAssistantReply,
+            },
+          ],
+          nextSceneState: {
+            ...campaign.sceneState,
+            presentIds: [rowan.id, mara.id],
+            remoteIds: [],
+          },
+        });
+        const scribeService = new ScribeService({ store });
+        let loaded = scribeService.loadState(campaign.id);
+        for (const character of [rowan, mara]) {
+          ScribeLogCore.syncCharacterSubject(loaded.log, loaded.state, {
+            subjectId: character.scribeSubjectId,
+            name: character.name,
+            aliases: character.aliases,
+            kind: ScribeCategory.SubjectKinds.Character,
+          });
+          loaded.state = ScribeReplay.run(loaded.log, []);
+        }
+        ScribeLogCore.append(
+          loaded.log,
+          loaded.state,
+          [
+            {
+              type: ScribeAnswer.Type.Fact,
+              label: mara.name,
+              category: suite.CategoryBuild,
+              target: null,
+              text: suite.BuildHuman,
+              position: firstPair.assistantTurn.seq,
+              hidden: false,
+            },
+          ],
+          { messages: loaded.messages, origin: ScribeLogCore.Origin.Story },
+        );
+        const replayedFirst = ScribeReplay.run(
+          loaded.log,
+          loaded.turns.map((turn) => ({ id: turn.id, position: turn.seq })),
+          null,
+          new Map(loaded.messages.map((message) => [message.id, message.fingerprint])),
+          null,
+          null,
+          loaded.messages,
+        );
+        ScribeLogCore.rule(loaded.log, replayedFirst, {
+          type: ScribeLogCore.Ruling.AddFact,
+          subject: mara.scribeSubjectId,
+          category: suite.CategoryBuild,
+          target: null,
+          text: suite.BuildHumanDecided,
+          hidden: false,
+          cite: null,
+          position: suite.Zero,
+          decided: true,
+        });
+        const replayedAfterDecided = ScribeReplay.run(
+          loaded.log,
+          loaded.turns.map((turn) => ({ id: turn.id, position: turn.seq })),
+          null,
+          new Map(loaded.messages.map((message) => [message.id, message.fingerprint])),
+          null,
+          null,
+          loaded.messages,
+        );
+        ScribeLogCore.rule(loaded.log, replayedAfterDecided, {
+          type: ScribeLogCore.Ruling.Pin,
+          subject: mara.scribeSubjectId,
+          category: suite.CategoryBuild,
+          form: suite.BuildFormHuman,
+          dimension: suite.BuildDimHeight,
+          target: null,
+          text: suite.BuildHumanCompeting,
+          hidden: false,
+        });
+        store.saveScribeBook(campaign.id, {
+          bookJson: JSON.stringify(loaded.log),
+          lastTurnSeq: firstPair.assistantTurn.seq,
+          dirty: false,
+        });
+
+        const secondPair = store.commitTurnPair({
+          campaignId: campaign.id,
+          userTurn: {
+            mode: TurnMode.Normal,
+            rawText: suite.TurnUserSecond,
+            sceneNumber: suite.Two,
+            witnessIds: [rowan.id, mara.id],
+          },
+          userBeat: {
+            speakerType: SpeakerType.Player,
+            characterId: rowan.id,
+            speakerName: rowan.name,
+            text: suite.TurnUserSecond,
+          },
+          assistantTurn: {
+            mode: TurnMode.Normal,
+            rawText: suite.TurnAssistantSecond,
+            sceneNumber: suite.Two,
+            witnessIds: [rowan.id, mara.id],
+          },
+          assistantBeats: [
+            {
+              speakerType: SpeakerType.Character,
+              characterId: mara.id,
+              speakerName: mara.name,
+              text: suite.TurnAssistantSecond,
+            },
+          ],
+          nextSceneState: {
+            ...campaign.sceneState,
+            sceneNumber: suite.Two,
+            presentIds: [rowan.id, mara.id],
+            remoteIds: [],
+          },
+        });
+        loaded = scribeService.loadState(campaign.id);
+        const unreadSecond = loaded.messages.filter((message) => !Object.hasOwn(loaded.log.read, message.id));
+        const originalHuman = loaded.state.facts.find(
+          (fact) => fact.category === suite.CategoryBuild && fact.text === suite.BuildHuman,
+        );
+        ScribeLogCore.append(
+          loaded.log,
+          loaded.state,
+          [
+            {
+              type: ScribeAnswer.Type.Refine,
+              fact: originalHuman.id,
+              label: mara.name,
+              category: suite.CategoryBuild,
+              target: null,
+              text: suite.BuildHumanRefined,
+              position: secondPair.assistantTurn.seq,
+            },
+          ],
+          { messages: unreadSecond, origin: ScribeLogCore.Origin.Story },
+        );
+        store.saveScribeBook(campaign.id, {
+          bookJson: JSON.stringify(loaded.log),
+          lastTurnSeq: secondPair.assistantTurn.seq,
+          dirty: false,
+        });
+
+        loaded = scribeService.loadState(campaign.id);
+        const reportedInherited = loaded.state.facts.find(
+          (fact) => fact.category === suite.CategoryBuild && fact.text === suite.BuildHumanRefined,
+        );
+        assert.equal(reportedInherited.status, ScribeReplay.Status.Reported);
+        assert.equal(ScribeReplay.decisionForm(loaded.state, reportedInherited), suite.BuildFormHuman);
+
+        const finding = store.insertFindings(campaign.id, secondPair.assistantTurn.id, [
+          {
+            kind: FindingKind.Contradiction,
+            subjectId: mara.scribeSubjectId,
+            subjectName: mara.name,
+            speakerCharacterId: mara.id,
+            factId: reportedInherited.id,
+            category: suite.CategoryBuild,
+            bookText: suite.BuildHumanRefined,
+            summary: suite.SummaryPlaceholder,
+            quote: replacementText,
+          },
+        ])[suite.Zero];
+
+        const pedantService = new PedantService({ store, scribeService });
+        pedantService.resolveFinding({
+          campaignId: campaign.id,
+          findingId: finding.id,
+          action: FindingStatus.Ruled,
+          replacementText,
+        });
+
+        const stateAfter = scribeService.loadState(campaign.id).state;
+        const pinnedWinner = stateAfter.facts.find(
+          (fact) => fact.category === suite.CategoryBuild && fact.text === replacementText && fact.status === ScribeReplay.Status.InForce && fact.pinned,
+        );
+        assert.notEqual(pinnedWinner, undefined);
+        assert.equal(ScribeReplay.decisionForm(stateAfter, pinnedWinner), suite.BuildFormHuman);
+        const competing = stateAfter.facts.find(
+          (fact) => fact.category === suite.CategoryBuild && fact.text === suite.BuildHumanCompeting,
+        );
+        assert.equal(competing.status, ScribeReplay.Status.Reported);
+      } finally {
+        store.close();
+      }
+    }
+  });
+
+  it('allows normal EditFact on an off-book relation without throwing missing-target error', () => {
+    const suite = PEDANT_RESOLVE_GUARANTEES_SUITE;
+    const { store, campaign, rowan, mara } = createSeededCampaign();
+    try {
+      const pair = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.TurnUserAsk,
+          sceneNumber: suite.One,
+          witnessIds: [rowan.id, mara.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: rowan.id,
+          speakerName: rowan.name,
+          text: suite.TurnUserAsk,
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.TurnAssistantReply,
+          sceneNumber: suite.One,
+          witnessIds: [rowan.id, mara.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: mara.id,
+            speakerName: mara.name,
+            text: suite.TurnAssistantReply,
+          },
+        ],
+        nextSceneState: {
+          ...campaign.sceneState,
+          presentIds: [rowan.id, mara.id],
+          remoteIds: [],
+        },
+      });
+      const scribeService = new ScribeService({ store });
+      const loaded = scribeService.loadState(campaign.id);
+      const unread = loaded.messages.filter((message) => !Object.hasOwn(loaded.log.read, message.id));
+      ScribeLogCore.append(
+        loaded.log,
+        loaded.state,
+        [
+          {
+            type: ScribeAnswer.Type.Fact,
+            label: mara.name,
+            category: suite.CategoryRelation,
+            target: suite.OffBookTargetName,
+            text: suite.RelationInitial,
+            position: pair.assistantTurn.seq,
+            hidden: false,
+          },
+        ],
+        { messages: unread, origin: ScribeLogCore.Origin.Story },
+      );
+      store.saveScribeBook(campaign.id, {
+        bookJson: JSON.stringify(loaded.log),
+        lastTurnSeq: pair.assistantTurn.seq,
+        dirty: false,
+      });
+
+      const offBookRelation = scribeService.loadState(campaign.id).state.facts.find(
+        (fact) => fact.category === suite.CategoryRelation && fact.target === null,
+      );
+      assert.notEqual(offBookRelation, undefined);
+
+      const finding = store.insertFindings(campaign.id, pair.assistantTurn.id, [
+        {
+          kind: FindingKind.Contradiction,
+          subjectId: mara.scribeSubjectId,
+          subjectName: mara.name,
+          speakerCharacterId: mara.id,
+          factId: offBookRelation.id,
+          category: suite.CategoryRelation,
+          bookText: suite.RelationInitial,
+          summary: suite.SummaryPlaceholder,
+          quote: suite.RelationOverride,
+        },
+      ])[suite.Zero];
+
+      const pedantService = new PedantService({ store, scribeService });
+      const resolved = pedantService.resolveFinding({
+        campaignId: campaign.id,
+        findingId: finding.id,
+        action: FindingStatus.Ruled,
+        replacementText: suite.RelationOverride,
+      });
+      assert.equal(resolved.status, FindingStatus.Ruled);
+      const reloaded = scribeService.loadState(campaign.id).state;
+      assert.equal(
+        reloaded.facts.some(
+          (fact) => fact.id === offBookRelation.id && fact.text === suite.RelationOverride && fact.status === ScribeReplay.Status.InForce,
+        ),
+        true,
+      );
+    } finally {
+      store.close();
+    }
+  });
+});
+
 

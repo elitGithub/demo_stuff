@@ -131,6 +131,10 @@ export class PedantService {
 
   static #Messages = Object.freeze({
     InvalidCampaignId: 'campaignId must be a non-empty string.',
+    ToldKindError: 'Told resolution is only valid for secret leak findings.',
+    CombineTwoFactsFragment: 'combine two facts',
+    MissingRelationTargetError: 'Cannot file relation ruling without a target subject.',
+    MissingPinEntryPrefix: 'Cannot locate Pin entry for fact ',
   });
 
   static #Defaults = Object.freeze({
@@ -1016,7 +1020,7 @@ export class PedantService {
   }
 
   /**
-   * @param {{campaignId: string, findingId: string, action: string, replacementText?: string | null}} options
+   * @param {{campaignId: string, findingId: string, action: string, replacementText?: string | null}} [options]
    * @returns {object}
    * @throws {Error}
    */
@@ -1064,6 +1068,9 @@ export class PedantService {
     const fingerprints = new Map(messages.map((message) => [message.id, message.fingerprint]));
 
     if (action === FindingStatus.Told) {
+      if (finding.kind !== FindingKind.SecretLeak) {
+        throw new RangeError(PedantService.#Messages.ToldKindError);
+      }
       if (typeof finding.factId !== 'string' || finding.factId.trim().length === 0) {
         throw new Error('Cannot apply Told resolution without finding.factId.');
       }
@@ -1132,52 +1139,106 @@ export class PedantService {
         existingFact !== undefined &&
         [ScribeReplay.Status.InForce, ScribeReplay.Status.Disputed, ScribeReplay.Status.Reported].includes(existingFact.status)
       ) {
+        const preEditScope = ScribeCategory.scope(existingFact);
+        const preEditForm = ScribeReplay.decisionForm(state, existingFact);
         const reported = existingFact.status === ScribeReplay.Status.Reported;
+        const derivedBuildForm = existingFact.category === ScribeCategory.Names.Build
+          ? ScribeCategory.derive({ category: existingFact.category, text: trimmedReplacement }).form
+          : null;
+        const switchesBuildForm = derivedBuildForm !== null && derivedBuildForm !== (preEditScope.form ?? preEditForm);
+        let removedBeforePin = false;
         if (existingFact.text !== trimmedReplacement && !reported) {
-          try {
-            ScribeLogCore.rule(log, state, {
-              type: ScribeLogCore.Ruling.EditFact,
-              fact: existingFact.id,
-              expected: ScribeLogCore.editExpected(existingFact, state),
-              text: trimmedReplacement,
-            });
-          } catch (editError) {
-            if (editError.message.includes('combine two facts') && !ScribeLogCore.unnamed(existingFact)) {
+          if (switchesBuildForm) {
+            removedBeforePin = this.#removeFactForReplacement(log, state, existingFact);
+          } else {
+            try {
               ScribeLogCore.rule(log, state, {
-                type: ScribeLogCore.Ruling.RemoveFact,
+                type: ScribeLogCore.Ruling.EditFact,
                 fact: existingFact.id,
+                expected: ScribeLogCore.editExpected(existingFact, state),
+                text: trimmedReplacement,
               });
-            } else {
-              throw editError;
+            } catch (editError) {
+              if (
+                editError.message.includes(PedantService.#Messages.CombineTwoFactsFragment) &&
+                this.#removeFactForReplacement(log, state, existingFact)
+              ) {
+                removedBeforePin = true;
+              } else {
+                throw editError;
+              }
             }
           }
           state = ScribeReplay.run(log, order, null, fingerprints, null, null, messages);
         }
+        const isFixed = ScribeLogCore.categoryKind(existingFact.category) === ScribeCategory.Kind.Fixed;
         const refreshedFact = ScribeLogCore.lookup(state.facts, existingFact.id);
-        if (
-          refreshedFact !== undefined &&
-          refreshedFact.status !== ScribeReplay.Status.Removed &&
-          ScribeLogCore.categoryKind(refreshedFact.category) === ScribeCategory.Kind.Fixed
-        ) {
-          const scope = ScribeCategory.scope(refreshedFact);
-          const form = ScribeReplay.decisionForm(state, refreshedFact);
-          const keepsForm =
-            reported &&
-            existingFact.text !== trimmedReplacement &&
-            refreshedFact.category === ScribeCategory.Names.Build &&
-            !Object.hasOwn(scope, 'form') &&
-            ScribeCategory.derive({ category: refreshedFact.category, text: trimmedReplacement }).form === null &&
-            form !== null;
-          ScribeLogCore.rule(log, state, {
-            type: ScribeLogCore.Ruling.Pin,
-            subject: refreshedFact.subject,
-            category: refreshedFact.category,
-            ...scope,
-            ...(keepsForm ? { form } : {}),
-            target: null,
-            text: trimmedReplacement,
-            hidden: refreshedFact.hidden,
+        if (isFixed) {
+          if (refreshedFact !== undefined && refreshedFact.status !== ScribeReplay.Status.Removed) {
+            const baseScope = ScribeCategory.scope(refreshedFact);
+            const preserveInheritedForm =
+              (reported && existingFact.text !== trimmedReplacement) || baseScope.form === null;
+            const pinScope = this.#buildPinScope(
+              refreshedFact.category,
+              baseScope,
+              ScribeReplay.decisionForm(state, refreshedFact),
+              trimmedReplacement,
+              preserveInheritedForm,
+            );
+            ScribeLogCore.rule(log, state, {
+              type: ScribeLogCore.Ruling.Pin,
+              subject: refreshedFact.subject,
+              category: refreshedFact.category,
+              ...pinScope,
+              target: null,
+              text: trimmedReplacement,
+              hidden: Boolean(refreshedFact.hidden),
+            });
+          } else if (removedBeforePin) {
+            const pinScope = this.#buildPinScope(
+              existingFact.category,
+              preEditScope,
+              preEditForm,
+              trimmedReplacement,
+              true,
+            );
+            ScribeLogCore.rule(log, state, {
+              type: ScribeLogCore.Ruling.Pin,
+              subject: ScribeKnowledge.survivor(state, existingFact.subject),
+              category: existingFact.category,
+              ...pinScope,
+              target: null,
+              text: trimmedReplacement,
+              hidden: Boolean(existingFact.hidden),
+            });
+          }
+        } else if (reported || removedBeforePin) {
+          const resolvedSubjectId = ScribeKnowledge.survivor(state, existingFact.subject);
+          const relationTarget = existingFact.category === ScribeCategory.Settings.RelationCategory
+            ? this.#resolveRelationTarget(state, existingFact)
+            : null;
+          const alreadyInForce = state.facts.some((fact) => {
+            return (
+              fact.subject === resolvedSubjectId &&
+              fact.status === ScribeReplay.Status.InForce &&
+              fact.category === existingFact.category &&
+              ScribeCategory.sameScope(fact, existingFact) &&
+              fact.target === relationTarget &&
+              ScribeCategory.same(fact.text, trimmedReplacement)
+            );
           });
+          if (!alreadyInForce) {
+            ScribeLogCore.rule(log, state, {
+              type: ScribeLogCore.Ruling.AddFact,
+              subject: resolvedSubjectId,
+              category: existingFact.category,
+              target: relationTarget,
+              text: trimmedReplacement,
+              hidden: Boolean(existingFact.hidden),
+              cite: null,
+              position: PedantService.Settings.Zero,
+            });
+          }
         }
       } else {
         if (typeof finding.subjectId !== 'string' || finding.subjectId.trim().length === 0) {
@@ -1187,17 +1248,9 @@ export class PedantService {
         const category = typeof finding.category === 'string' && finding.category.trim().length > 0
           ? finding.category.trim()
           : 'trait';
-        let relationTarget = null;
-        if (category === ScribeCategory.Settings.RelationCategory) {
-          if (typeof existingFact?.target === 'string' && existingFact.target.trim().length > 0) {
-            relationTarget = ScribeKnowledge.survivor(state, existingFact.target.trim());
-          } else if (typeof existingFact?.targetText === 'string' && existingFact.targetText.trim().length > 0) {
-            relationTarget = this.#findSubject(state, existingFact.targetText)?.id ?? null;
-          }
-          if (relationTarget === null) {
-            throw new Error('Cannot file relation ruling without a target subject.');
-          }
-        }
+        const relationTarget = category === ScribeCategory.Settings.RelationCategory
+          ? this.#resolveRelationTarget(state, existingFact)
+          : null;
         if (ScribeLogCore.categoryKind(category) === ScribeCategory.Kind.Fixed) {
           ScribeLogCore.rule(log, state, {
             type: ScribeLogCore.Ruling.Pin,
@@ -1226,17 +1279,7 @@ export class PedantService {
         throw new RangeError(`Fact not found: ${finding.factId}`);
       }
       if (targetFact.made) {
-        const pinEntry = log.entries.find((entry) => {
-          return (
-            entry.kind === ScribeLogCore.Kind.Operator &&
-            !entry.withdrawn &&
-            entry.operations.some((op) => op.type === ScribeLogCore.Ruling.Pin && op.fact === targetFact.id)
-          );
-        });
-        if (pinEntry === undefined) {
-          throw new Error(`Cannot locate Pin entry for fact ${targetFact.id}.`);
-        }
-        ScribeLogCore.revoke(log, pinEntry.sequence);
+        this.#revokePinEntry(log, targetFact.id);
       } else {
         ScribeLogCore.rule(log, state, {
           type: ScribeLogCore.Ruling.RemoveFact,
@@ -1270,6 +1313,98 @@ export class PedantService {
       dirty,
     });
     return this.#store.resolveFinding(validatedCampaignId, findingId, FindingStatus.Ruled);
+  }
+
+  /**
+   * @param {string} category
+   * @param {object} baseScope
+   * @param {string | null} inheritedForm
+   * @param {string} trimmedReplacement
+   * @param {boolean} preserveInheritedForm
+   * @returns {object}
+   */
+  #buildPinScope(category, baseScope, inheritedForm, trimmedReplacement, preserveInheritedForm) {
+    if (category !== ScribeCategory.Names.Build) {
+      return baseScope;
+    }
+    const derivedReplacement = ScribeCategory.derive({
+      category,
+      text: trimmedReplacement,
+    });
+    if (derivedReplacement.form !== null) {
+      return { form: derivedReplacement.form, dimension: derivedReplacement.dimension };
+    }
+    const pinScope = { ...baseScope };
+    if (preserveInheritedForm && pinScope.form == null && inheritedForm !== null) {
+      pinScope.form = inheritedForm;
+    }
+    if (derivedReplacement.dimension !== null) {
+      pinScope.dimension = derivedReplacement.dimension;
+    }
+    return pinScope;
+  }
+
+  /**
+   * @param {object} log
+   * @param {object} state
+   * @param {object} existingFact
+   * @returns {boolean}
+   * @throws {Error}
+   */
+  #removeFactForReplacement(log, state, existingFact) {
+    if (!ScribeLogCore.unnamed(existingFact)) {
+      ScribeLogCore.rule(log, state, {
+        type: ScribeLogCore.Ruling.RemoveFact,
+        fact: existingFact.id,
+      });
+      return true;
+    }
+    if (existingFact.made) {
+      this.#revokePinEntry(log, existingFact.id);
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * @param {object} state
+   * @param {object | undefined} existingFact
+   * @returns {string}
+   * @throws {Error}
+   */
+  #resolveRelationTarget(state, existingFact) {
+    const stringType = PedantService.#Defaults.StringType;
+    const zero = PedantService.Settings.Zero;
+    let relationTarget = null;
+    if (typeof existingFact?.target === stringType && existingFact.target.trim().length > zero) {
+      relationTarget = ScribeKnowledge.survivor(state, existingFact.target.trim());
+    } else if (typeof existingFact?.targetText === stringType && existingFact.targetText.trim().length > zero) {
+      relationTarget = this.#findSubject(state, existingFact.targetText)?.id ?? null;
+    }
+    if (relationTarget === null) {
+      throw new Error(PedantService.#Messages.MissingRelationTargetError);
+    }
+    return relationTarget;
+  }
+
+  /**
+   * @param {object} log
+   * @param {string} factId
+   * @returns {void}
+   * @throws {Error}
+   */
+  #revokePinEntry(log, factId) {
+    const pinEntry = log.entries.find((entry) => {
+      return (
+        entry.kind === ScribeLogCore.Kind.Operator &&
+        !entry.withdrawn &&
+        entry.operations.some((operation) => operation.type === ScribeLogCore.Ruling.Pin && operation.fact === factId)
+      );
+    });
+    if (pinEntry === undefined) {
+      throw new Error(`${PedantService.#Messages.MissingPinEntryPrefix}${factId}.`);
+    }
+    ScribeLogCore.revoke(log, pinEntry.sequence);
   }
 
   /**

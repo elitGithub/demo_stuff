@@ -603,6 +603,7 @@ export class WorldsApp {
                 this.#composerBar.setCampaignActive(false);
                 this.#composerBar.clearPreview();
                 this.#composerBar.clearReplySuggestions();
+                this.#composerBar.clearEventSuggestion();
                 this.#composerBar.resetContinueOptions();
                 this.#syncComposerSuggestions();
                 this.#inspectorDrawer.setCampaign(null);
@@ -842,6 +843,19 @@ export class WorldsApp {
         await this.#refreshHealth();
         return result;
       },
+      onSuggestEvent: async (excludeThreadIds, { signal } = {}) => {
+        const campaignId = this.#activeCampaignId;
+        if (campaignId === null) {
+          return null;
+        }
+        const loadSeq = this.#campaignLoadSeq;
+        const result = await this.#api.museSuggest(campaignId, { excludeThreadIds, signal });
+        if (this.#activeCampaignId !== campaignId || this.#campaignLoadSeq !== loadSeq) {
+          return null;
+        }
+        await this.#refreshHealth();
+        return result.suggestion ?? null;
+      },
     });
 
     this.#syncThemeToggleButton();
@@ -1074,23 +1088,6 @@ export class WorldsApp {
             this.#refreshMemory(campaignId),
             this.#refreshRulings(campaignId),
           ]);
-        },
-        onMuseSuggest: async (excludeThreadIds) => {
-          const campaignId = this.#activeCampaignId;
-          if (campaignId === null) {
-            return null;
-          }
-          const loadSeq = this.#campaignLoadSeq;
-          const result = await this.#api.museSuggest(campaignId, { excludeThreadIds });
-          if (this.#activeCampaignId !== campaignId || this.#campaignLoadSeq !== loadSeq) {
-            return null;
-          }
-          await this.#refreshHealth();
-          return result.suggestion ?? null;
-        },
-        onUseMuse: (suggestionText) => {
-          this.#composerBar.setDraftText(suggestionText);
-          this.#inspectorDrawer.setOpen(false);
         },
         onLoadMoreFindings: async (afterCursor) => {
           const campaignId = this.#activeCampaignId;
@@ -2107,6 +2104,7 @@ export class WorldsApp {
     this.#composerBar.setCampaignActive(activeCampaign !== null);
     this.#composerBar.clearPreview();
     this.#composerBar.clearReplySuggestions();
+    this.#composerBar.clearEventSuggestion();
     this.#composerBar.resetContinueOptions();
     this.#composerBar.setAlert(null);
     this.#syncComposerSuggestions();
@@ -3674,6 +3672,7 @@ export class WorldsApp {
     const controller = new AbortController();
     this.#activeTurnController = controller;
     this.#composerBar.clearReplySuggestions();
+    this.#composerBar.clearEventSuggestion();
     this.#composerBar.setStreaming(true);
     this.#composerBar.setAlert(null);
     this.#composerBar.setPhase(

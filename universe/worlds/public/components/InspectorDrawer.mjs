@@ -36,7 +36,6 @@ export class InspectorDrawer {
   static #WorldSub = Object.freeze({
     Lore: 'lore',
     Hooks: 'hooks',
-    Muse: 'muse',
   });
 
   static #SubTabButtonIdPrefix = 'drawer-subtab-';
@@ -63,7 +62,6 @@ export class InspectorDrawer {
     Encounters: 'Encounters',
     Lore: 'Lore',
     Hooks: 'Hooks',
-    Muse: 'Muse',
     Memory: 'Memory',
     Findings: 'Findings',
     Brain: 'Brain',
@@ -533,12 +531,35 @@ export class InspectorDrawer {
     Period: '.',
     One: 1,
   });
-  static #MuseCopy = Object.freeze({
-    EmptyInitial: 'No open hooks or threads available for Muse.',
-    EmptyExhausted: 'No more open hooks or threads available.',
-    SourceKindHook: 'hook',
-    HookPrefix: 'Hook: ',
-    ThreadPrefix: 'Thread: ',
+  static #TellScribe = Object.freeze({
+    Title: 'Tell Scribe',
+    InstructionLabel: 'Instruction',
+    Placeholder: 'State a canonical ruling or fact update directly to Scribe...',
+    InputId: 'tell-scribe-input',
+    InputRows: 2,
+    PreviewButtonLabel: 'Preview changes',
+    PreviewBusyLabel: 'Previewing...',
+    ApplyButtonLabel: 'Apply to book',
+    ApplyBusyLabel: 'Applying...',
+    CancelLabel: 'Cancel',
+    EmptyInstructionError: 'Enter an instruction for Scribe first.',
+    ProposedChangesTitle: 'Proposed book changes',
+    RefusedPrefix: 'Refused: ',
+    RefusedSeparator: '; ',
+    PrimaryVariant: 'primary',
+    SecondaryVariant: 'secondary',
+    SectionTag: 'section',
+    HeadingTag: 'h3',
+    TextareaTag: 'textarea',
+    DivTag: 'div',
+    InputEvent: 'input',
+    SectionClass: 'inspector-section',
+    SectionTitleClass: 'section-title',
+    FieldControlClass: 'field-control',
+    ActionRowClass: 'action-row-end',
+    CardClass: 'item-card',
+    ItemTitleClass: 'item-title',
+    ItemCopyClass: 'item-copy',
   });
   static #IntegerPattern = /^\d+$/;
   static #SceneStyleMetaClass = 'item-meta scene-style-meta';
@@ -950,10 +971,6 @@ export class InspectorDrawer {
     tellWorking: false,
     tellCommitting: false,
     tellError: '',
-    museSuggestion: null,
-    museExcludeIds: [],
-    museLoading: false,
-    museError: '',
   };
 
   #findingsData = {
@@ -1254,13 +1271,6 @@ export class InspectorDrawer {
         this.#activeGroup = InspectorDrawer.#Group.World;
         this.#worldSubTab = InspectorDrawer.#WorldSub.Hooks;
         break;
-      case InspectorDrawer.#WorldSub.Muse:
-        if (!isSolo) {
-          return;
-        }
-        this.#activeGroup = InspectorDrawer.#Group.World;
-        this.#worldSubTab = InspectorDrawer.#WorldSub.Muse;
-        break;
       case InspectorDrawer.#Group.Book:
         if (isSolo) {
           return;
@@ -1332,11 +1342,6 @@ export class InspectorDrawer {
     if (!allowedTabs.some((tab) => tab.id === this.#activeGroup)) {
       this.#activeGroup = InspectorDrawer.#Group.Now;
     }
-    const isSoloCampaign = campaign !== null && campaign.campaignType === InspectorDrawer.#SoloCampaignType;
-    if (!isSoloCampaign && this.#worldSubTab === InspectorDrawer.#WorldSub.Muse) {
-      this.#worldSubTab = InspectorDrawer.#WorldSub.Lore;
-      this.#glossaryTab.setViewMode(InspectorDrawer.#WorldSub.Lore, { render: false });
-    }
     if (previousId !== nextId) {
       this.#sceneEditing = false;
       this.#sceneSaving = false;
@@ -1374,7 +1379,7 @@ export class InspectorDrawer {
       }
     }
     this.#encountersTab.setCampaign(campaign, { resetDraft });
-    this.#glossaryTab.setCampaign(nextId, campaign?.campaignType ?? null);
+    this.#glossaryTab.setCampaign(nextId);
     if (previousId !== nextId) {
       this.#castLoadState = nextId === null
         ? InspectorDrawer.#CastLoadState.Ready
@@ -1409,10 +1414,6 @@ export class InspectorDrawer {
       this.#memoryData.tellInstruction = '';
       this.#memoryData.tellPreview = null;
       this.#memoryData.tellError = '';
-      this.#memoryData.museSuggestion = null;
-      this.#memoryData.museExcludeIds = [];
-      this.#memoryData.museLoading = false;
-      this.#memoryData.museError = '';
       this.#memoryData.query = '';
       this.#memoryData.queryDraft = '';
       this.#findingsData.replacements = new Map();
@@ -2175,9 +2176,6 @@ export class InspectorDrawer {
         { id: InspectorDrawer.#WorldSub.Lore, label: InspectorDrawer.#SubTabCopy.Lore },
         { id: InspectorDrawer.#WorldSub.Hooks, label: InspectorDrawer.#SubTabCopy.Hooks },
       ];
-      if (isSoloCampaign) {
-        subTabItems.push({ id: InspectorDrawer.#WorldSub.Muse, label: InspectorDrawer.#SubTabCopy.Muse });
-      }
       activeSubId = this.#worldSubTab;
       onSelectSubTab = (subId) => {
         this.#worldSubTab = subId;
@@ -3959,6 +3957,144 @@ export class InspectorDrawer {
           break;
         }
 
+        const tellCopy = InspectorDrawer.#TellScribe;
+        const tellSection = this.#documentRef.createElement(tellCopy.SectionTag);
+        tellSection.className = tellCopy.SectionClass;
+        const tellTitle = this.#documentRef.createElement(tellCopy.HeadingTag);
+        tellTitle.className = tellCopy.SectionTitleClass;
+        tellTitle.textContent = tellCopy.Title;
+        tellSection.append(tellTitle);
+
+        const tellArea = this.#documentRef.createElement(tellCopy.TextareaTag);
+        tellArea.id = tellCopy.InputId;
+        tellArea.rows = tellCopy.InputRows;
+        tellArea.className = tellCopy.FieldControlClass;
+        tellArea.placeholder = tellCopy.Placeholder;
+        tellArea.value = this.#memoryData.tellInstruction;
+        tellArea.disabled = this.#memoryData.tellWorking || this.#memoryData.tellCommitting;
+        tellArea.addEventListener(tellCopy.InputEvent, () => {
+          this.#memoryData.tellInstruction = tellArea.value;
+        });
+        tellSection.append(this.#buildField(tellCopy.InstructionLabel, tellArea));
+
+        const workRow = this.#documentRef.createElement(tellCopy.DivTag);
+        workRow.className = tellCopy.ActionRowClass;
+        workRow.append(
+          this.#buildButton(tellCopy.PreviewButtonLabel, {
+            variant: tellCopy.SecondaryVariant,
+            busy: this.#memoryData.tellWorking,
+            busyLabel: tellCopy.PreviewBusyLabel,
+            disabled: this.#memoryData.tellCommitting,
+            onClick: async () => {
+              if (
+                this.#memoryData.tellWorking ||
+                this.#memoryData.tellInstruction.trim().length === InspectorDrawer.#SettingsNumbers.Zero
+              ) {
+                this.#memoryData.tellError = tellCopy.EmptyInstructionError;
+                this.render();
+                return;
+              }
+              this.#memoryData.tellWorking = true;
+              this.#memoryData.tellError = InspectorDrawer.#EmptyText;
+              this.render();
+              try {
+                this.#memoryData.tellPreview = await this.#callbacks.onTellPreview(this.#memoryData.tellInstruction);
+              } catch (tellError) {
+                this.#memoryData.tellError = ErrorText.of(tellError);
+              } finally {
+                this.#memoryData.tellWorking = false;
+                this.render();
+              }
+            },
+          }),
+        );
+        tellSection.append(workRow);
+
+        if (this.#memoryData.tellError.length > InspectorDrawer.#SettingsNumbers.Zero) {
+          tellSection.append(
+            this.#buildAlert(this.#memoryData.tellError, InspectorDrawer.#SettingsText.DangerLevel, () => {
+              this.#memoryData.tellError = InspectorDrawer.#EmptyText;
+              this.#renderKeepingFocus();
+            }),
+          );
+        }
+
+        if (this.#memoryData.tellPreview !== null) {
+          const preview = this.#memoryData.tellPreview;
+          const previewBox = this.#documentRef.createElement(tellCopy.DivTag);
+          previewBox.className = tellCopy.CardClass;
+
+          const previewTitle = this.#documentRef.createElement(tellCopy.DivTag);
+          previewTitle.className = tellCopy.ItemTitleClass;
+          previewTitle.textContent = tellCopy.ProposedChangesTitle;
+          previewBox.append(previewTitle);
+
+          const changes = Array.isArray(preview.changes) ? preview.changes : [];
+          for (const line of changes) {
+            const lineEl = this.#documentRef.createElement(tellCopy.DivTag);
+            lineEl.className = tellCopy.ItemCopyClass;
+            lineEl.textContent = line;
+            previewBox.append(lineEl);
+          }
+
+          if (Array.isArray(preview.refused) && preview.refused.length > InspectorDrawer.#SettingsNumbers.Zero) {
+            const refusedMsg = preview.refused
+              .map((entry) => (typeof entry === 'string' ? entry : entry.reason ?? JSON.stringify(entry)))
+              .join(tellCopy.RefusedSeparator);
+            previewBox.append(
+              this.#buildAlert(`${tellCopy.RefusedPrefix}${refusedMsg}`, InspectorDrawer.#SettingsText.WarningLevel, () => {
+                preview.refused = [];
+                this.#renderKeepingFocus();
+              }),
+            );
+          }
+
+          const previewActions = this.#documentRef.createElement(tellCopy.DivTag);
+          previewActions.className = tellCopy.ActionRowClass;
+          previewActions.append(
+            this.#buildButton(tellCopy.CancelLabel, {
+              variant: tellCopy.SecondaryVariant,
+              compact: true,
+              disabled: this.#memoryData.tellCommitting,
+              onClick: () => {
+                this.#memoryData.tellPreview = null;
+                this.#memoryData.tellError = InspectorDrawer.#EmptyText;
+                this.render();
+              },
+            }),
+            this.#buildButton(tellCopy.ApplyButtonLabel, {
+              variant: tellCopy.PrimaryVariant,
+              compact: true,
+              busy: this.#memoryData.tellCommitting,
+              busyLabel: tellCopy.ApplyBusyLabel,
+              disabled:
+                !Array.isArray(preview.operations) ||
+                preview.operations.length === InspectorDrawer.#SettingsNumbers.Zero,
+              onClick: async () => {
+                if (this.#memoryData.tellCommitting) {
+                  return;
+                }
+                this.#memoryData.tellCommitting = true;
+                this.#memoryData.tellError = InspectorDrawer.#EmptyText;
+                this.render();
+                try {
+                  await this.#callbacks.onTellCommit(preview.operations);
+                  this.#memoryData.tellPreview = null;
+                  this.#memoryData.tellInstruction = InspectorDrawer.#EmptyText;
+                } catch (commitError) {
+                  this.#memoryData.tellError = ErrorText.of(commitError);
+                } finally {
+                  this.#memoryData.tellCommitting = false;
+                  this.render();
+                }
+              },
+            }),
+          );
+          previewBox.append(previewActions);
+          tellSection.append(previewBox);
+        }
+        body.append(tellSection);
+
         const bookSection = this.#documentRef.createElement('section');
         bookSection.className = 'inspector-section';
 
@@ -4284,261 +4420,6 @@ export class InspectorDrawer {
           }),
         );
         body.append(bookSection);
-
-        const tellSection = this.#documentRef.createElement('section');
-        tellSection.className = 'inspector-section';
-        const tellTitle = this.#documentRef.createElement('h3');
-        tellTitle.className = 'section-title';
-        tellTitle.textContent = 'Tell Scribe';
-        tellSection.append(tellTitle);
-
-        const tellArea = this.#documentRef.createElement('textarea');
-        tellArea.id = 'tell-scribe-input';
-        tellArea.rows = 2;
-        tellArea.className = 'field-control';
-        tellArea.placeholder = 'State a canonical ruling or fact update directly to Scribe...';
-        tellArea.value = this.#memoryData.tellInstruction;
-        tellArea.disabled = this.#memoryData.tellWorking || this.#memoryData.tellCommitting;
-        tellArea.addEventListener('input', () => {
-          this.#memoryData.tellInstruction = tellArea.value;
-        });
-        tellSection.append(this.#buildField('Instruction', tellArea));
-
-        const workRow = this.#documentRef.createElement('div');
-        workRow.className = 'action-row-end';
-        workRow.append(
-          this.#buildButton('Work it out', {
-            variant: 'secondary',
-            busy: this.#memoryData.tellWorking,
-            busyLabel: 'Working...',
-            disabled: this.#memoryData.tellCommitting,
-            onClick: async () => {
-              if (this.#memoryData.tellWorking || this.#memoryData.tellInstruction.trim().length === 0) {
-                this.#memoryData.tellError = 'Enter an instruction for Scribe first.';
-                this.render();
-                return;
-              }
-              this.#memoryData.tellWorking = true;
-              this.#memoryData.tellError = '';
-              this.render();
-              try {
-                this.#memoryData.tellPreview = await this.#callbacks.onTellPreview(this.#memoryData.tellInstruction);
-              } catch (tellError) {
-                this.#memoryData.tellError = ErrorText.of(tellError);
-              } finally {
-                this.#memoryData.tellWorking = false;
-                this.render();
-              }
-            },
-          }),
-        );
-        tellSection.append(workRow);
-
-        if (this.#memoryData.tellError.length > InspectorDrawer.#SettingsNumbers.Zero) {
-          tellSection.append(
-            this.#buildAlert(this.#memoryData.tellError, InspectorDrawer.#SettingsText.DangerLevel, () => {
-              this.#memoryData.tellError = InspectorDrawer.#EmptyText;
-              this.#renderKeepingFocus();
-            }),
-          );
-        }
-
-        if (this.#memoryData.tellPreview !== null) {
-          const preview = this.#memoryData.tellPreview;
-          const previewBox = this.#documentRef.createElement('div');
-          previewBox.className = 'item-card';
-
-          const previewTitle = this.#documentRef.createElement('div');
-          previewTitle.className = 'item-title';
-          previewTitle.textContent = 'Proposed book changes';
-          previewBox.append(previewTitle);
-
-          const changes = Array.isArray(preview.changes) ? preview.changes : [];
-          for (const line of changes) {
-            const lineEl = this.#documentRef.createElement('div');
-            lineEl.className = 'item-copy';
-            lineEl.textContent = line;
-            previewBox.append(lineEl);
-          }
-
-          if (Array.isArray(preview.refused) && preview.refused.length > InspectorDrawer.#SettingsNumbers.Zero) {
-            const refusedMsg = preview.refused
-              .map((entry) => (typeof entry === 'string' ? entry : entry.reason ?? JSON.stringify(entry)))
-              .join('; ');
-            previewBox.append(
-              this.#buildAlert(`Refused: ${refusedMsg}`, InspectorDrawer.#SettingsText.WarningLevel, () => {
-                preview.refused = [];
-                this.#renderKeepingFocus();
-              }),
-            );
-          }
-
-          const previewActions = this.#documentRef.createElement('div');
-          previewActions.className = 'action-row-end';
-          previewActions.append(
-            this.#buildButton('Cancel', {
-              variant: 'secondary',
-              compact: true,
-              disabled: this.#memoryData.tellCommitting,
-              onClick: () => {
-                this.#memoryData.tellPreview = null;
-                this.#memoryData.tellError = '';
-                this.render();
-              },
-            }),
-            this.#buildButton('File it', {
-              variant: 'primary',
-              compact: true,
-              busy: this.#memoryData.tellCommitting,
-              busyLabel: 'Filing...',
-              disabled: !Array.isArray(preview.operations) || preview.operations.length === 0,
-              onClick: async () => {
-                if (this.#memoryData.tellCommitting) {
-                  return;
-                }
-                this.#memoryData.tellCommitting = true;
-                this.#memoryData.tellError = '';
-                this.render();
-                try {
-                  await this.#callbacks.onTellCommit(preview.operations);
-                  this.#memoryData.tellPreview = null;
-                  this.#memoryData.tellInstruction = '';
-                } catch (commitError) {
-                  this.#memoryData.tellError = ErrorText.of(commitError);
-                } finally {
-                  this.#memoryData.tellCommitting = false;
-                  this.render();
-                }
-              },
-            }),
-          );
-          previewBox.append(previewActions);
-          tellSection.append(previewBox);
-        }
-        body.append(tellSection);
-
-        const museSection = this.#documentRef.createElement('section');
-        museSection.className = 'inspector-section';
-        const museHeader = this.#documentRef.createElement('div');
-        museHeader.className = 'section-header';
-        const museTitle = this.#documentRef.createElement('h3');
-        museTitle.className = 'section-title';
-        museTitle.textContent = 'Muse';
-        const suggestBtn = this.#buildButton('Suggest development', {
-          variant: 'secondary',
-          compact: true,
-          busy: this.#memoryData.museLoading,
-          busyLabel: 'Thinking...',
-          onClick: async () => {
-            if (this.#memoryData.museLoading) {
-              return;
-            }
-            const switchSeq = this.#castRequestSeq;
-            this.#memoryData.museExcludeIds = [];
-            this.#memoryData.museLoading = true;
-            this.#memoryData.museError = '';
-            this.render();
-            try {
-              const suggestion = await this.#callbacks.onMuseSuggest([...this.#memoryData.museExcludeIds]);
-              if (switchSeq !== this.#castRequestSeq) {
-                return;
-              }
-              this.#memoryData.museSuggestion = suggestion;
-              if (suggestion === null) {
-                this.#memoryData.museError = InspectorDrawer.#MuseCopy.EmptyInitial;
-              }
-            } catch (museError) {
-              if (switchSeq === this.#castRequestSeq) {
-                this.#memoryData.museError = ErrorText.of(museError);
-              }
-            } finally {
-              if (switchSeq === this.#castRequestSeq) {
-                this.#memoryData.museLoading = false;
-                this.render();
-              }
-            }
-          },
-        });
-        museHeader.append(museTitle, suggestBtn);
-        museSection.append(museHeader);
-
-        if (this.#memoryData.museError.length > InspectorDrawer.#SettingsNumbers.Zero) {
-          museSection.append(
-            this.#buildAlert(this.#memoryData.museError, InspectorDrawer.#SettingsText.WarningLevel, () => {
-              this.#memoryData.museError = InspectorDrawer.#EmptyText;
-              this.#renderKeepingFocus();
-            }),
-          );
-        }
-
-        if (this.#memoryData.museSuggestion !== null) {
-          const suggestion = this.#memoryData.museSuggestion;
-          const museCard = this.#documentRef.createElement('div');
-          museCard.className = 'item-card';
-
-          const threadMeta = this.#documentRef.createElement('div');
-          threadMeta.className = 'item-meta';
-          const sourcePrefix = suggestion.sourceKind === InspectorDrawer.#MuseCopy.SourceKindHook
-            ? InspectorDrawer.#MuseCopy.HookPrefix
-            : InspectorDrawer.#MuseCopy.ThreadPrefix;
-          threadMeta.textContent = `${sourcePrefix}${suggestion.threadTitle}`;
-
-          const textCopy = this.#documentRef.createElement('p');
-          textCopy.className = 'item-copy';
-          textCopy.textContent = suggestion.text;
-
-          const museActions = this.#documentRef.createElement('div');
-          museActions.className = 'action-row-end';
-          museActions.append(
-            this.#buildButton('Another', {
-              variant: 'ghost',
-              compact: true,
-              disabled: this.#memoryData.museLoading,
-              onClick: async () => {
-                if (this.#memoryData.museLoading) {
-                  return;
-                }
-                const switchSeq = this.#castRequestSeq;
-                if (typeof suggestion.threadId === 'string' && !this.#memoryData.museExcludeIds.includes(suggestion.threadId)) {
-                  this.#memoryData.museExcludeIds.push(suggestion.threadId);
-                }
-                this.#memoryData.museLoading = true;
-                this.#memoryData.museError = '';
-                this.render();
-                try {
-                  const nextSuggestion = await this.#callbacks.onMuseSuggest(this.#memoryData.museExcludeIds);
-                  if (switchSeq !== this.#castRequestSeq) {
-                    return;
-                  }
-                  this.#memoryData.museSuggestion = nextSuggestion;
-                  if (nextSuggestion === null) {
-                    this.#memoryData.museError = InspectorDrawer.#MuseCopy.EmptyExhausted;
-                  }
-                } catch (museError) {
-                  if (switchSeq === this.#castRequestSeq) {
-                    this.#memoryData.museError = ErrorText.of(museError);
-                  }
-                } finally {
-                  if (switchSeq === this.#castRequestSeq) {
-                    this.#memoryData.museLoading = false;
-                    this.render();
-                  }
-                }
-              },
-            }),
-            this.#buildButton('Use', {
-              variant: 'primary',
-              compact: true,
-              onClick: () => {
-                this.#callbacks.onUseMuse(suggestion.text);
-              },
-            }),
-          );
-
-          museCard.append(threadMeta, textCopy, museActions);
-          museSection.append(museCard);
-        }
-        body.append(museSection);
         break;
       }
 

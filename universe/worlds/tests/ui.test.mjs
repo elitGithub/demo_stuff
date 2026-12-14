@@ -2291,8 +2291,6 @@ describe('DOM XSS escaping, Screen-Law button order, and interactive workflows',
         onUpdateMemory: async () => {},
         onTellPreview: async () => ({ operations: [], refused: [], changes: [] }),
         onTellCommit: async () => {},
-        onMuseSuggest: async () => null,
-        onUseMuse: () => {},
         onLoadMoreFindings: async () => {},
         onLoadMoreRulings: async () => {},
         onResolveFinding: async () => {},
@@ -7714,7 +7712,6 @@ async function openDrawerTab(harness, tabId) {
     glossary: ['world', 'lore'],
     lore: ['world', 'lore'],
     hooks: ['world', 'hooks'],
-    muse: ['world', 'muse'],
     memory: [PolishConstants.Tab.Book, PolishConstants.Tab.Memory],
     findings: [PolishConstants.Tab.Book, PolishConstants.Tab.Findings],
     brain: [PolishConstants.Tab.Book, 'brain'],
@@ -30711,6 +30708,10 @@ const Rp18UiSuite = Object.freeze({
     ReplyOptionUseFirst: '#composer-reply-option-use-0',
     ReplyOptionsRefresh: '#composer-reply-options-refresh',
     ReplyOptionsDismiss: '#composer-reply-options-dismiss',
+    SuggestEventBtn: '#composer-suggest-event-btn',
+    EventSuggestion: '#composer-event-suggestion',
+    EventAnotherBtn: '#composer-event-another-btn',
+    EventUseBtn: '#composer-event-use-btn',
     TextInput: '#composer-text-input',
     OocInput: '#composer-ooc-input',
     ChatView: '#chat-view',
@@ -30725,9 +30726,6 @@ const Rp18UiSuite = Object.freeze({
     LoreSubTabBtn: '#drawer-subtab-lore',
     MuseSubTabBtn: '#drawer-subtab-muse',
     GlossaryMuseSection: '#glossary-muse-section',
-    GlossaryMuseSuggestBtn: '#glossary-muse-suggest-btn',
-    GlossaryMuseAnotherBtn: '#glossary-muse-another-btn',
-    GlossaryMuseUseBtn: '#glossary-muse-use-btn',
     ModalRoot: '#modal-root',
     ModelPrefix: '#settings-model-',
     TempPrefix: '#settings-temp-',
@@ -30801,7 +30799,7 @@ const Rp18UiSuite = Object.freeze({
   }),
   Labels: Object.freeze({
     Drafting: 'Drafting...',
-    SuggestReply: 'Suggest a reply',
+    SuggestReply: 'Suggest my reply',
     Auditing: 'Auditing...',
     RunBookPass: 'Run book pass',
     Search: 'Search',
@@ -30810,12 +30808,12 @@ const Rp18UiSuite = Object.freeze({
     Delete: 'Delete',
     DeleteTurnConfirm: 'Delete Turn',
     DeleteContinueTitle: 'Delete last continuation turn?',
-    SuggestDevelopment: 'Suggest development',
+    SuggestEvent: 'Suggest event',
     Thinking: 'Thinking...',
     Another: 'Another',
-    MuseEmptyInitial: 'No open hooks or threads available for Muse.',
-    MuseEmptyExhausted: 'No more open hooks or threads available.',
-    MuseEmptyReplies: 'Muse could not draft reply options.',
+    MuseEmptyInitial: 'No open hooks or story threads to suggest yet.',
+    MuseEmptyExhausted: 'No more open hooks or story threads to suggest.',
+    MuseEmptyReplies: 'Could not draft reply options.',
     HookLabelPrefix: 'Hook: ',
     ThreadLabelPrefix: 'Thread: ',
   }),
@@ -31525,58 +31523,53 @@ describe('RP #18 Task 5 UI (9 slots, bookPassInterval, Go on..., Suggest a reply
     await drawerEl.querySelector(suite.Selector.MemoryBookPassBtn).dispatchEvent(suite.Event.Click);
     await waitForUiSyncCondition(() => drawerEl.textContent.includes(suite.Errors.BookPassFailed));
 
-    /**
-     * @returns {HTMLElement | undefined}
-     */
-    const findSuggestBtn = () => {
-      return drawerEl
-        .querySelectorAll(suite.Selector.Button)
-        .find((btn) => btn.textContent === suite.Labels.SuggestDevelopment || btn.textContent === suite.Labels.Thinking);
-    };
-    await findSuggestBtn().dispatchEvent(suite.Event.Click);
-    await waitForUiSyncCondition(() => drawerEl.textContent.includes(suite.Labels.MuseEmptyInitial));
+    const composerEl = harness.shell.querySelector(suite.Selector.ComposerBar);
+    const suggestEventBtn = composerEl.querySelector(suite.Selector.SuggestEventBtn);
+    const eventTrayEl = composerEl.querySelector(suite.Selector.EventSuggestion);
+    assert.ok(suggestEventBtn !== null);
+    assert.equal(suggestEventBtn.textContent, suite.Labels.SuggestEvent);
 
-    await findSuggestBtn().dispatchEvent(suite.Event.Click);
-    await waitForUiSyncCondition(() => drawerEl.textContent.includes(suite.EnsembleSuggestions.Hook.text));
+    await suggestEventBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => composerEl.textContent.includes(suite.Labels.MuseEmptyInitial));
+
+    await suggestEventBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => eventTrayEl.textContent.includes(suite.EnsembleSuggestions.Hook.text));
     assert.ok(
-      drawerEl.textContent.includes(`${suite.Labels.HookLabelPrefix}${suite.EnsembleSuggestions.Hook.threadTitle}`),
+      eventTrayEl.textContent.includes(`${suite.Labels.HookLabelPrefix}${suite.EnsembleSuggestions.Hook.threadTitle}`),
     );
 
-    const anotherBtn = drawerEl
-      .querySelectorAll(suite.Selector.Button)
-      .find((btn) => btn.textContent === suite.Labels.Another);
-    assert.ok(anotherBtn !== undefined);
+    const anotherBtn = eventTrayEl.querySelector(suite.Selector.EventAnotherBtn);
+    assert.ok(anotherBtn !== null);
+    assert.equal(anotherBtn.textContent, suite.Labels.Another);
     await anotherBtn.dispatchEvent(suite.Event.Click);
-    await waitForUiSyncCondition(() => drawerEl.textContent.includes(suite.EnsembleSuggestions.Thread.text));
+    await waitForUiSyncCondition(() => eventTrayEl.textContent.includes(suite.EnsembleSuggestions.Thread.text));
     assert.ok(
-      drawerEl.textContent.includes(`${suite.Labels.ThreadLabelPrefix}${suite.EnsembleSuggestions.Thread.threadTitle}`),
+      eventTrayEl.textContent.includes(`${suite.Labels.ThreadLabelPrefix}${suite.EnsembleSuggestions.Thread.threadTitle}`),
     );
 
-    const anotherSecondBtn = drawerEl
-      .querySelectorAll(suite.Selector.Button)
-      .find((btn) => btn.textContent === suite.Labels.Another);
+    const anotherSecondBtn = eventTrayEl.querySelector(suite.Selector.EventAnotherBtn);
     await anotherSecondBtn.dispatchEvent(suite.Event.Click);
-    await waitForUiSyncCondition(() => drawerEl.textContent.includes(suite.Labels.MuseEmptyExhausted));
+    await waitForUiSyncCondition(() => composerEl.textContent.includes(suite.Labels.MuseEmptyExhausted));
+    assert.equal(eventTrayEl.classList.contains(suite.ClassHidden), true);
 
-    await findSuggestBtn().dispatchEvent(suite.Event.Click);
-    await waitForUiSyncCondition(() => drawerEl.textContent.includes(suite.EnsembleSuggestions.Hook.text));
+    await suggestEventBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => eventTrayEl.textContent.includes(suite.EnsembleSuggestions.Hook.text));
     assert.deepEqual(museExcludeHistory[museExcludeHistory.length - suite.One], []);
 
     releaseMuse = false;
-    const midFlightMusePromise = findSuggestBtn().dispatchEvent(suite.Event.Click);
+    const midFlightMusePromise = suggestEventBtn.dispatchEvent(suite.Event.Click);
     await waitForUiSyncCondition(() => typeof releaseMuse === 'function');
-    assert.equal(findSuggestBtn().textContent, suite.Labels.Thinking);
-    assert.equal(findSuggestBtn().disabled, true);
+    assert.equal(suggestEventBtn.textContent, suite.Labels.Thinking);
+    assert.equal(suggestEventBtn.disabled, true);
 
     await harness.app.selectCampaign(suite.CampaignTwoId);
-    const switchedSuggestBtn = findSuggestBtn();
-    assert.ok(switchedSuggestBtn !== undefined);
-    assert.equal(switchedSuggestBtn.disabled, false);
-    assert.equal(switchedSuggestBtn.textContent, suite.Labels.SuggestDevelopment);
+    assert.equal(suggestEventBtn.disabled, false);
+    assert.equal(suggestEventBtn.textContent, suite.Labels.SuggestEvent);
     releaseMuse();
     releaseMuse = null;
     await midFlightMusePromise;
-    assert.equal(drawerEl.textContent.includes(suite.EnsembleSuggestions.Hook.text), false);
+    assert.equal(eventTrayEl.classList.contains(suite.ClassHidden), true);
+    assert.equal(eventTrayEl.textContent.includes(suite.EnsembleSuggestions.Hook.text), false);
 
     await harness.app.selectCampaign(suite.CampaignOneId);
     bookPassMode = suite.BookPassMax;
@@ -31649,35 +31642,45 @@ describe('RP #18 Task 5 UI (9 slots, bookPassInterval, Go on..., Suggest a reply
     const drawerEl = harness.shell.querySelector(suite.Selector.Drawer);
     const glossaryTabBtn = drawerEl.querySelector(suite.Selector.GlossaryTabBtn);
     await glossaryTabBtn.dispatchEvent(suite.Event.Click);
-    await drawerEl.querySelector(suite.Selector.MuseSubTabBtn).dispatchEvent(suite.Event.Click);
-    await waitForUiSyncCondition(() => drawerEl.querySelector(suite.Selector.GlossaryMuseSection) !== null);
+    assert.equal(drawerEl.querySelector(suite.Selector.MuseSubTabBtn), null);
+    assert.equal(drawerEl.querySelector(suite.Selector.GlossaryMuseSection), null);
 
-    await drawerEl.querySelector(suite.Selector.GlossaryMuseSuggestBtn).dispatchEvent(suite.Event.Click);
-    await waitForUiSyncCondition(() => drawerEl.textContent.includes(suite.SoloSuggestions.First.text));
+    const composerEl = harness.shell.querySelector(suite.Selector.ComposerBar);
+    const suggestEventBtn = composerEl.querySelector(suite.Selector.SuggestEventBtn);
+    const eventTrayEl = composerEl.querySelector(suite.Selector.EventSuggestion);
+    const textarea = harness.shell.querySelector(suite.Selector.TextInput);
+
+    await suggestEventBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => eventTrayEl.textContent.includes(suite.SoloSuggestions.First.text));
     assert.deepEqual(museRequests[suite.Zero].excludeThreadIds, []);
 
-    await drawerEl.querySelector(suite.Selector.GlossaryMuseAnotherBtn).dispatchEvent(suite.Event.Click);
-    await waitForUiSyncCondition(() => drawerEl.textContent.includes(suite.SoloSuggestions.Second.text));
+    await eventTrayEl.querySelector(suite.Selector.EventAnotherBtn).dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => eventTrayEl.textContent.includes(suite.SoloSuggestions.Second.text));
     assert.deepEqual(museRequests[suite.One].excludeThreadIds, [suite.SoloSuggestions.First.threadId]);
 
-    await drawerEl.querySelector(suite.Selector.GlossaryMuseUseBtn).dispatchEvent(suite.Event.Click);
-    const textarea = harness.shell.querySelector(suite.Selector.TextInput);
+    await eventTrayEl.querySelector(suite.Selector.EventUseBtn).dispatchEvent(suite.Event.Click);
     assert.equal(textarea.value, suite.SoloSuggestions.Second.text);
     assert.equal(harness.documentRef.activeElement, textarea);
+    assert.equal(eventTrayEl.classList.contains(suite.ClassHidden), true);
 
-    await drawerEl.querySelector(suite.Selector.GlossaryMuseAnotherBtn).dispatchEvent(suite.Event.Click);
-    await waitForUiSyncCondition(() => drawerEl.textContent.includes(suite.Labels.MuseEmptyExhausted));
+    await suggestEventBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => eventTrayEl.textContent.includes(suite.SoloSuggestions.First.text));
+    await eventTrayEl.querySelector(suite.Selector.EventAnotherBtn).dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => eventTrayEl.textContent.includes(suite.SoloSuggestions.Second.text));
+    await eventTrayEl.querySelector(suite.Selector.EventAnotherBtn).dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => composerEl.textContent.includes(suite.Labels.MuseEmptyExhausted));
 
-    await drawerEl.querySelector(suite.Selector.GlossaryMuseSuggestBtn).dispatchEvent(suite.Event.Click);
-    await waitForUiSyncCondition(() => drawerEl.textContent.includes(suite.SoloSuggestions.First.text));
+    await suggestEventBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => eventTrayEl.textContent.includes(suite.SoloSuggestions.First.text));
     assert.deepEqual(museRequests[museRequests.length - suite.One].excludeThreadIds, []);
 
     await harness.app.selectCampaign(suite.SoloCampaignTwoId);
-    assert.equal(drawerEl.textContent.includes(suite.SoloSuggestions.First.text), false);
-    assert.equal(drawerEl.textContent.includes(suite.Labels.MuseEmptyExhausted), false);
+    assert.equal(eventTrayEl.classList.contains(suite.ClassHidden), true);
+    assert.equal(eventTrayEl.textContent.includes(suite.SoloSuggestions.First.text), false);
+    assert.equal(composerEl.textContent.includes(suite.Labels.MuseEmptyExhausted), false);
 
-    await drawerEl.querySelector(suite.Selector.GlossaryMuseSuggestBtn).dispatchEvent(suite.Event.Click);
-    await waitForUiSyncCondition(() => drawerEl.textContent.includes(suite.SoloSuggestions.First.text));
+    await suggestEventBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => eventTrayEl.textContent.includes(suite.SoloSuggestions.First.text));
     assert.deepEqual(museRequests[museRequests.length - suite.One].excludeThreadIds, []);
   });
 });
@@ -33646,7 +33649,6 @@ const TaskThreeHudAndSheetSuite = Object.freeze({
     Glossary: 'glossary',
     Lore: 'lore',
     Hooks: 'hooks',
-    Muse: 'muse',
     Book: 'book',
     Memory: 'memory',
     Findings: 'findings',
@@ -34144,15 +34146,15 @@ describe(TaskThreeHudAndSheetSuite.SuiteName, () => {
     assert.equal(drawerEl.querySelector(suite.Selector.DrawerTabBook), null);
     assert.equal(drawer.getActiveTab(), suite.Tab.Scene);
 
-    drawer.setTab(suite.Tab.Muse);
-    assert.equal(drawer.getActiveSubTab(), suite.Tab.Muse);
-    assert.notEqual(drawerEl.querySelector(suite.Selector.GlossaryMuseSection), null);
-    assert.equal(drawerEl.querySelector(suite.Selector.GlossarySearchInput), null);
+    drawer.setTab(suite.Tab.World);
+    assert.equal(drawerEl.querySelector(suite.Selector.DrawerSubTabMuse), null);
+    assert.equal(drawerEl.querySelector(suite.Selector.GlossaryMuseSection), null);
+    assert.equal(drawer.getActiveSubTab(), suite.Tab.Hooks);
 
     drawer.setCampaign({ ...BrowserCampaign, id: suite.Sample.CampOne, campaignType: CampaignType.Ensemble });
     drawer.setTab(suite.Tab.World);
     assert.equal(drawerEl.querySelector(suite.Selector.DrawerSubTabMuse), null);
-    assert.equal(drawer.getActiveSubTab(), suite.Tab.Lore);
+    assert.equal(drawer.getActiveSubTab(), suite.Tab.Hooks);
 
     const glossaryHost = documentRef.createElement(suite.Selector.Div);
     let glossaryRenders = suite.Number.Zero;
@@ -34166,7 +34168,7 @@ describe(TaskThreeHudAndSheetSuite.SuiteName, () => {
         glossaryHost.replaceChildren(glossaryTab.build());
       },
     });
-    glossaryTab.setCampaign(suite.Sample.CampTwo, CampaignType.Solo);
+    glossaryTab.setCampaign(suite.Sample.CampTwo);
     const rendersAfterCampaign = glossaryRenders;
 
     glossaryTab.setViewMode(GlossaryTab.ViewMode.Hooks, { render: false });
@@ -34181,11 +34183,7 @@ describe(TaskThreeHudAndSheetSuite.SuiteName, () => {
     assert.equal(glossaryHost.querySelector(suite.Selector.GlossarySearchInput), null);
     assert.notEqual(glossaryHost.querySelector(suite.Selector.GlossaryHookAddToggle), null);
     assert.equal(glossaryHost.querySelector(suite.Selector.GlossaryMuseSection), null);
-
-    glossaryTab.setViewMode(GlossaryTab.ViewMode.Muse);
-    assert.equal(glossaryHost.querySelector(suite.Selector.GlossarySearchInput), null);
-    assert.equal(glossaryHost.querySelector(suite.Selector.GlossaryHookAddToggle), null);
-    assert.notEqual(glossaryHost.querySelector(suite.Selector.GlossaryMuseSection), null);
+    assert.equal(GlossaryTab.ViewMode.Muse, undefined);
   });
 
   it('collapses and persists desktop sidebar state, sets inert, uncollapses on Review or Edit scene, and filters image-only models from CampaignBuilderModal', async () => {
@@ -39613,7 +39611,7 @@ const DismissibleAlertsUiSuite = Object.freeze({
     EncounterNpcGenSubmit: '#encounters-generate-npcs-submit',
     GlossaryGenerateToggle: '#glossary-generate-toggle',
     GlossaryGenerateSubmit: '#glossary-generate-submit',
-    GlossaryMuseBtn: '#glossary-muse-suggest-btn',
+    SuggestEventBtn: '#composer-suggest-event-btn',
     GlossaryHookAddToggle: '#glossary-hook-add-toggle',
     GlossaryHookAddSave: '#glossary-hook-add-save',
     GlossaryHookEditBtn: '#glossary-hook-edit-hook-1',
@@ -39710,7 +39708,8 @@ const DismissibleAlertsUiSuite = Object.freeze({
     BookPassSuccess: 'Book pass (Scene 1): Book already clean.',
     MemoryError: 'Memory refresh failed.',
     TellError: 'Enter an instruction for Scribe first.',
-    MuseError: 'Muse service unavailable.',
+    EventEmptyWarning: 'No open hooks or story threads to suggest yet.',
+    EventSuggestError: 'Event suggestion service unavailable.',
     FindingsError: 'Findings fetch failed.',
     CatalogError: 'OpenRouter catalog unreachable.',
     SettingsWarning: 'Model slot warning notice.',
@@ -39722,7 +39721,6 @@ const DismissibleAlertsUiSuite = Object.freeze({
     EncounterNpcGenError: 'Encounter NPC generation failed.',
     GlossaryError: 'Glossary load failed.',
     GlossaryGenError: 'Glossary generation failed.',
-    GlossaryMuseError: 'Glossary Muse failed.',
     GlossaryHookError: 'Hook save failed.',
     BrainError: 'Brain status fetch failed.',
     BrainReportError: 'Accept all failed.',
@@ -39739,8 +39737,7 @@ const DismissibleAlertsUiSuite = Object.freeze({
     ConfirmMessage: 'Delete this entry permanently?',
     ConfirmError: 'Confirm deletion rejected.',
     ChatEditError: 'Turn edit rejected.',
-    WorkItOutBtn: 'Work it out',
-    SuggestDevBtn: 'Suggest development',
+    PreviewChangesBtn: 'Preview changes',
     OpenBtn: 'Open',
     EditBtn: 'Edit',
     DeleteBtn: 'Delete',
@@ -40001,13 +39998,22 @@ describe('Task 3: Dismissible Alerts Across the App', () => {
     const { documentRef, createRootShell } = createFakeDomEnvironment();
     const shell = createRootShell();
     const composerEl = shell.querySelector(suite.Selector.ComposerBar);
+    let suggestEventCalls = suite.Number.Zero;
     const composer = new ComposerBar({
       container: composerEl,
       documentRef,
       onSend: () => {},
       onStop: () => {},
+      onSuggestEvent: async () => {
+        suggestEventCalls += suite.Number.One;
+        if (suggestEventCalls === suite.Number.One) {
+          return null;
+        }
+        throw new Error(suite.Text.EventSuggestError);
+      },
       successAutoDismissMs: suite.Delay.ShortAutoDismissMs,
     });
+    composer.setCampaignActive(true);
 
     composer.setAlert(suite.Text.ComposerError, { level: suite.AlertLevel.Error });
     const alertBox = composerEl.querySelector(suite.Selector.InlineAlert);
@@ -40020,6 +40026,18 @@ describe('Task 3: Dismissible Alerts Across the App', () => {
 
     composer.setAlert(suite.Text.ComposerWarning, { level: suite.AlertLevel.Warning });
     assert.equal(alertBox.textContent, suite.Text.ComposerWarning);
+    alertBox.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(alertBox.classList.contains(AlertBanner.Css.IsHidden), true);
+
+    await composerEl.querySelector(suite.Selector.SuggestEventBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(alertBox.classList.contains(AlertBanner.Css.IsWarning), true);
+    assert.equal(alertBox.textContent, suite.Text.EventEmptyWarning);
+    alertBox.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(alertBox.classList.contains(AlertBanner.Css.IsHidden), true);
+
+    await composerEl.querySelector(suite.Selector.SuggestEventBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(alertBox.classList.contains(AlertBanner.Css.IsDanger), true);
+    assert.equal(alertBox.textContent, suite.Text.EventSuggestError);
     alertBox.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
     assert.equal(alertBox.classList.contains(AlertBanner.Css.IsHidden), true);
 
@@ -40075,10 +40093,6 @@ describe('Task 3: Dismissible Alerts Across the App', () => {
         },
         onTellPreview: async () => ({ changes: [], operations: [] }),
         onTellCommit: async () => {},
-        onMuseSuggest: async () => {
-          throw new Error(suite.Text.MuseError);
-        },
-        onUseMuse: () => {},
         onResolveFinding: async () => {
           throw new Error(suite.Text.FindingsError);
         },
@@ -40152,19 +40166,12 @@ describe('Task 3: Dismissible Alerts Across the App', () => {
     drawer.render();
     assert.equal(findInlineAlertByLevel(drawerEl, AlertBanner.Css.IsDanger), null);
 
-    await findButton(drawerEl, suite.Text.WorkItOutBtn).dispatchEvent(suite.Event.Click);
+    await findButton(drawerEl, suite.Text.PreviewChangesBtn).dispatchEvent(suite.Event.Click);
     const tellErr = findInlineAlertByLevel(drawerEl, AlertBanner.Css.IsDanger);
     assert.equal(tellErr.textContent, suite.Text.TellError);
     tellErr.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
     drawer.render();
     assert.equal(findInlineAlertByLevel(drawerEl, AlertBanner.Css.IsDanger), null);
-
-    await findButton(drawerEl, suite.Text.SuggestDevBtn).dispatchEvent(suite.Event.Click);
-    const museWarn = findInlineAlertByLevel(drawerEl, AlertBanner.Css.IsWarning);
-    assert.equal(museWarn.textContent, suite.Text.MuseError);
-    museWarn.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
-    drawer.render();
-    assert.equal(findInlineAlertByLevel(drawerEl, AlertBanner.Css.IsWarning), null);
 
     drawer.setTab(suite.Tab.Findings);
     drawer.setFindingsPage({ items: [], total: suite.Number.Zero, nextCursor: null });
@@ -40283,9 +40290,6 @@ describe('Task 3: Dismissible Alerts Across the App', () => {
         onGenerateEntries: async () => {
           throw new Error(suite.Text.GlossaryGenError);
         },
-        onMuseSuggest: async () => {
-          throw new Error(suite.Text.GlossaryMuseError);
-        },
         onCreateHook: async () => {
           throw new Error(suite.Text.GlossaryHookError);
         },
@@ -40297,7 +40301,7 @@ describe('Task 3: Dismissible Alerts Across the App', () => {
         glossaryBox.replaceChildren(glossary.build());
       },
     });
-    glossary.setCampaign(suite.Text.CampId, suite.Text.SoloType);
+    glossary.setCampaign(suite.Text.CampId);
     glossary.setPage({ items: [], total: suite.Number.Zero, nextCursor: null });
     glossary.setHooks([{ id: suite.Text.HookId, text: suite.Text.HookText, status: HookStatus.Unused, consequence: suite.Text.Empty }]);
 
@@ -40321,13 +40325,6 @@ describe('Task 3: Dismissible Alerts Across the App', () => {
     glossGenErr.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
     glossaryBox.replaceChildren(glossary.build());
     assert.equal(findInlineAlertByLevel(glossaryBox, AlertBanner.Css.IsDanger), null);
-
-    await glossaryBox.querySelector(suite.Selector.GlossaryMuseBtn).dispatchEvent(suite.Event.Click);
-    const glossMuseWarn = findInlineAlertByLevel(glossaryBox, AlertBanner.Css.IsWarning);
-    assert.equal(glossMuseWarn.textContent, suite.Text.GlossaryMuseError);
-    glossMuseWarn.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
-    glossaryBox.replaceChildren(glossary.build());
-    assert.equal(findInlineAlertByLevel(glossaryBox, AlertBanner.Css.IsWarning), null);
 
     glossaryBox.querySelector(suite.Selector.GlossaryHookAddToggle).dispatchEvent(suite.Event.Click);
     await glossaryBox.querySelector(suite.Selector.GlossaryHookAddSave).dispatchEvent(suite.Event.Click);
@@ -40734,5 +40731,388 @@ describe('Task 3: Dismissible Alerts Across the App', () => {
     assert.notEqual(coarseRule, undefined);
     assert.equal(coarseRule.body.includes(suite.Css.MinWidth44), true);
     assert.equal(coarseRule.body.includes(suite.Css.MinHeight44), true);
+  });
+});
+
+const TellScribeAndComposerEventSuite = Object.freeze({
+  SuiteName: 'Task 2: Tell Scribe Placement/Copy & Paired Composer Suggest my reply / Suggest event',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Selector: Object.freeze({
+    Drawer: '#inspector-drawer',
+    Backdrop: '#drawer-backdrop',
+    ComposerBar: '#composer-bar',
+    Section: 'section',
+    SectionTitle: '.section-title',
+    Button: 'button',
+    TellInput: '#tell-scribe-input',
+    MetaRow: '.composer-meta-row',
+    SuggestRepliesBtn: '#composer-suggest-replies-btn',
+    ReplyOptions: '#composer-reply-options',
+    SuggestEventBtn: '#composer-suggest-event-btn',
+    EventSuggestion: '#composer-event-suggestion',
+    EventAnotherBtn: '#composer-event-another-btn',
+    EventDismissBtn: '#composer-event-dismiss-btn',
+    EventUseBtn: '#composer-event-use-btn',
+    ContinueBtn: '#composer-continue-btn',
+    TextInput: '#composer-text-input',
+    InlineAlert: '.inline-alert',
+    DrawerSubTabMuse: '#drawer-subtab-muse',
+    GlossaryMuseSection: '#glossary-muse-section',
+  }),
+  Tab: Object.freeze({
+    Memory: 'memory',
+    World: 'world',
+    Muse: 'muse',
+  }),
+  Event: Object.freeze({
+    Click: 'click',
+    Input: 'input',
+  }),
+  Attr: Object.freeze({
+    AriaExpanded: 'aria-expanded',
+    True: 'true',
+    False: 'false',
+  }),
+  Class: Object.freeze({
+    Hidden: 'is-hidden',
+  }),
+  Label: Object.freeze({
+    TellScribe: 'Tell Scribe',
+    MemoryBook: 'Memory (Book)',
+    PreviewChanges: 'Preview changes',
+    Previewing: 'Previewing...',
+    ApplyToBook: 'Apply to book',
+    Applying: 'Applying...',
+    ProposedChanges: 'Proposed book changes',
+    OldWorkItOut: 'Work it out',
+    OldWorking: 'Working...',
+    OldFileIt: 'File it',
+    OldFiling: 'Filing...',
+    OldSuggestDev: 'Suggest development',
+    MuseHeading: 'Muse',
+    SuggestMyReply: 'Suggest my reply',
+    MyReplyIdeas: 'My reply ideas',
+    OldSuggestReply: 'Suggest a reply',
+    SuggestEvent: 'Suggest event',
+    Thinking: 'Thinking...',
+    StoryEvent: 'Story event',
+    Another: 'Another',
+    Dismiss: 'Dismiss',
+    Use: 'Use',
+    Send: 'Send',
+    Encounter: 'Encounter',
+    HookPrefix: 'Hook: ',
+    ThreadPrefix: 'Thread: ',
+    EventEmptyExhausted: 'No more open hooks or story threads to suggest.',
+  }),
+  Sample: Object.freeze({
+    CampSoloId: 'camp-t2-solo',
+    TellInstruction: 'Captain Alric has iron-grey eyes.',
+    TellChangeLine: 'Set Alric eye color to iron-grey.',
+    TellOperation: Object.freeze({ op: 'set_fact', text: 'Captain Alric has iron-grey eyes.' }),
+    DraftLine: 'I check the lantern wick.',
+    ReplyOption: Object.freeze({ label: 'Ask directly', text: '"Who opened the north sluice?"' }),
+    HookEvent: Object.freeze({
+      sourceKind: 'hook',
+      threadId: 'hook:h-t2-1',
+      threadTitle: 'H1: Missing harbor manifest.',
+      text: '@: A harbor clerk drops the torn manifest near the bench.',
+    }),
+    ThreadEvent: Object.freeze({
+      sourceKind: 'thread',
+      threadId: 'T9',
+      threadTitle: 'The cellar grate beneath the inn.',
+      text: '@: Muffled knocking rises from the cellar grate.',
+    }),
+    BadCallbackValue: 'not-a-function',
+    InvalidViewModeError: 'GlossaryTab viewMode must be all, lore, or hooks.',
+  }),
+});
+
+describe(TellScribeAndComposerEventSuite.SuiteName, () => {
+  it('places Tell Scribe above Memory (Book), uses Preview changes / Apply to book copy, and removes Inspector and Glossary Muse UI', async (testContext) => {
+    const suite = TellScribeAndComposerEventSuite;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const drawerEl = shell.querySelector(suite.Selector.Drawer);
+    const previewGate = createDeferred();
+    const commitGate = createDeferred();
+    const committedOps = [];
+
+    const drawer = new InspectorDrawer({
+      drawerElement: drawerEl,
+      backdropElement: shell.querySelector(suite.Selector.Backdrop),
+      documentRef,
+      callbacks: {
+        onOpenChange: () => {},
+        onTabChange: async () => {},
+        onUpdateMemory: async () => {},
+        onTellPreview: async () => await previewGate.promise,
+        onTellCommit: async (operations) => {
+          committedOps.push(operations);
+          await commitGate.promise;
+        },
+        onSaveSettings: async () => {},
+      },
+    });
+    testContext.after(() => {
+      drawer.destroy();
+    });
+
+    drawer.setCampaign({ ...BrowserCampaign, campaignType: CampaignType.Ensemble });
+    drawer.setTab(suite.Tab.Memory);
+
+    const sectionTitles = drawerEl
+      .querySelectorAll(suite.Selector.Section)
+      .map((sectionEl) => sectionEl.querySelector(suite.Selector.SectionTitle)?.textContent ?? null);
+    const tellIndex = sectionTitles.indexOf(suite.Label.TellScribe);
+    const bookIndex = sectionTitles.indexOf(suite.Label.MemoryBook);
+    assert.ok(tellIndex >= suite.Zero);
+    assert.ok(bookIndex > tellIndex);
+    assert.equal(sectionTitles.includes(suite.Label.MuseHeading), false);
+    assert.equal(drawerEl.textContent.includes(suite.Label.OldWorkItOut), false);
+    assert.equal(drawerEl.textContent.includes(suite.Label.OldFileIt), false);
+    assert.equal(drawerEl.textContent.includes(suite.Label.OldSuggestDev), false);
+
+    const tellInput = drawerEl.querySelector(suite.Selector.TellInput);
+    assert.notEqual(tellInput, null);
+    tellInput.value = suite.Sample.TellInstruction;
+    await tellInput.dispatchEvent(suite.Event.Input);
+
+    const previewBtn = findButton(drawerEl, suite.Label.PreviewChanges);
+    assert.notEqual(previewBtn, undefined);
+    const previewClickPromise = previewBtn.dispatchEvent(suite.Event.Click);
+    assert.notEqual(findButton(drawerEl, suite.Label.Previewing), undefined);
+    assert.equal(drawerEl.textContent.includes(suite.Label.OldWorking), false);
+
+    previewGate.resolve({
+      changes: [suite.Sample.TellChangeLine],
+      operations: [suite.Sample.TellOperation],
+      refused: [],
+    });
+    await previewClickPromise;
+
+    assert.equal(drawerEl.textContent.includes(suite.Label.ProposedChanges), true);
+    assert.equal(drawerEl.textContent.includes(suite.Sample.TellChangeLine), true);
+    const applyBtn = findButton(drawerEl, suite.Label.ApplyToBook);
+    assert.notEqual(applyBtn, undefined);
+    assert.equal(
+      drawerEl.querySelectorAll(suite.Selector.Button).some((btn) => btn.textContent === suite.Label.OldFileIt),
+      false,
+    );
+
+    const applyClickPromise = applyBtn.dispatchEvent(suite.Event.Click);
+    assert.notEqual(findButton(drawerEl, suite.Label.Applying), undefined);
+    assert.equal(drawerEl.textContent.includes(suite.Label.OldFiling), false);
+
+    commitGate.resolve();
+    await applyClickPromise;
+    assert.equal(committedOps.length, suite.One);
+    assert.deepEqual(committedOps[suite.Zero], [suite.Sample.TellOperation]);
+    assert.equal(drawerEl.textContent.includes(suite.Label.ProposedChanges), false);
+
+    drawer.setCampaign({ ...BrowserCampaign, id: suite.Sample.CampSoloId, campaignType: CampaignType.Solo });
+    drawer.setTab(suite.Tab.World);
+    assert.equal(drawerEl.querySelector(suite.Selector.DrawerSubTabMuse), null);
+    assert.equal(drawerEl.querySelector(suite.Selector.GlossaryMuseSection), null);
+
+    const glossaryTab = new GlossaryTab({
+      documentRef,
+      callbacks: {},
+      requestRender: () => {},
+    });
+    assert.throws(
+      () => glossaryTab.setViewMode(suite.Tab.Muse),
+      { name: TypeError.name, message: suite.Sample.InvalidViewModeError },
+    );
+  });
+
+  it('pairs Suggest my reply and Suggest event with mutual exclusion, cycling, Use/Dismiss focus, and abort/stale-drop on clearDraft, Send, Go on, Encounter, and campaign switch', async (testContext) => {
+    const suite = TellScribeAndComposerEventSuite;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const composerEl = shell.querySelector(suite.Selector.ComposerBar);
+
+    assert.throws(
+      () =>
+        new ComposerBar({
+          container: composerEl,
+          documentRef,
+          onSend: () => {},
+          onStop: () => {},
+          onSuggestEvent: suite.Sample.BadCallbackValue,
+        }),
+      TypeError,
+    );
+
+    const excludeHistory = [];
+    const sentPayloads = [];
+    let pendingGate = null;
+    let pendingSignal = null;
+    let eventMode = suite.Zero;
+
+    const composer = new ComposerBar({
+      container: composerEl,
+      documentRef,
+      onSend: (payload) => {
+        sentPayloads.push(payload);
+      },
+      onStop: () => {},
+      onSuggestReplies: async () => ({ options: [suite.Sample.ReplyOption] }),
+      onSuggestEvent: async (excludeIds, options) => {
+        excludeHistory.push([...excludeIds]);
+        if (eventMode === suite.One) {
+          pendingSignal = options?.signal ?? null;
+          pendingGate = createDeferred();
+          return await pendingGate.promise;
+        }
+        if (excludeIds.length === suite.Zero) {
+          return suite.Sample.HookEvent;
+        }
+        if (excludeIds.length === suite.One) {
+          return suite.Sample.ThreadEvent;
+        }
+        return null;
+      },
+    });
+    testContext.after(() => {
+      composer.destroy();
+    });
+    composer.setCampaignActive(true);
+
+    const metaRow = composerEl.querySelector(suite.Selector.MetaRow);
+    const metaButtons = metaRow.querySelectorAll(suite.Selector.Button);
+    const suggestRepliesBtn = composerEl.querySelector(suite.Selector.SuggestRepliesBtn);
+    const suggestEventBtn = composerEl.querySelector(suite.Selector.SuggestEventBtn);
+    const replyTrayEl = composerEl.querySelector(suite.Selector.ReplyOptions);
+    const eventTrayEl = composerEl.querySelector(suite.Selector.EventSuggestion);
+    const textarea = composerEl.querySelector(suite.Selector.TextInput);
+
+    assert.equal(suggestRepliesBtn.textContent, suite.Label.SuggestMyReply);
+    assert.equal(suggestEventBtn.textContent, suite.Label.SuggestEvent);
+    assert.equal(composerEl.textContent.includes(suite.Label.OldSuggestReply), false);
+    assert.equal(metaButtons.indexOf(suggestEventBtn), metaButtons.indexOf(suggestRepliesBtn) + suite.One);
+
+    await suggestRepliesBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => !replyTrayEl.classList.contains(suite.Class.Hidden));
+    assert.equal(replyTrayEl.textContent.includes(suite.Label.MyReplyIdeas), true);
+    assert.equal(eventTrayEl.classList.contains(suite.Class.Hidden), true);
+
+    eventMode = suite.One;
+    const eventFetchPromise = suggestEventBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => pendingGate !== null);
+    assert.equal(replyTrayEl.classList.contains(suite.Class.Hidden), true);
+    assert.equal(suggestEventBtn.textContent, suite.Label.Thinking);
+    assert.equal(suggestEventBtn.disabled, true);
+    assert.equal(suggestRepliesBtn.disabled, true);
+
+    pendingGate.resolve(suite.Sample.HookEvent);
+    pendingGate = null;
+    await eventFetchPromise;
+    await waitForUiSyncCondition(() => !eventTrayEl.classList.contains(suite.Class.Hidden));
+
+    assert.equal(eventTrayEl.classList.contains(suite.Class.Hidden), false);
+    assert.equal(suggestEventBtn.getAttribute(suite.Attr.AriaExpanded), suite.Attr.True);
+    assert.equal(eventTrayEl.textContent.includes(suite.Label.StoryEvent), true);
+    assert.equal(
+      eventTrayEl.textContent.includes(`${suite.Label.HookPrefix}${suite.Sample.HookEvent.threadTitle}`),
+      true,
+    );
+    assert.equal(eventTrayEl.textContent.includes(suite.Sample.HookEvent.text), true);
+    assert.equal(eventTrayEl.querySelector(suite.Selector.EventAnotherBtn).textContent, suite.Label.Another);
+    assert.equal(eventTrayEl.querySelector(suite.Selector.EventDismissBtn).textContent, suite.Label.Dismiss);
+    assert.equal(eventTrayEl.querySelector(suite.Selector.EventUseBtn).textContent, suite.Label.Use);
+
+    await suggestRepliesBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => !replyTrayEl.classList.contains(suite.Class.Hidden));
+    assert.equal(eventTrayEl.classList.contains(suite.Class.Hidden), true);
+    assert.equal(suggestEventBtn.getAttribute(suite.Attr.AriaExpanded), suite.Attr.False);
+
+    eventMode = suite.Zero;
+    await suggestEventBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => !eventTrayEl.classList.contains(suite.Class.Hidden));
+    assert.deepEqual(excludeHistory[excludeHistory.length - suite.One], []);
+
+    await eventTrayEl.querySelector(suite.Selector.EventAnotherBtn).dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => eventTrayEl.textContent.includes(suite.Sample.ThreadEvent.text));
+    assert.deepEqual(excludeHistory[excludeHistory.length - suite.One], [suite.Sample.HookEvent.threadId]);
+    assert.equal(
+      eventTrayEl.textContent.includes(`${suite.Label.ThreadPrefix}${suite.Sample.ThreadEvent.threadTitle}`),
+      true,
+    );
+
+    await eventTrayEl.querySelector(suite.Selector.EventAnotherBtn).dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => eventTrayEl.classList.contains(suite.Class.Hidden));
+    assert.deepEqual(
+      excludeHistory[excludeHistory.length - suite.One],
+      [suite.Sample.HookEvent.threadId, suite.Sample.ThreadEvent.threadId],
+    );
+    assert.equal(composerEl.querySelector(suite.Selector.InlineAlert).textContent, suite.Label.EventEmptyExhausted);
+
+    await suggestEventBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => !eventTrayEl.classList.contains(suite.Class.Hidden));
+    await eventTrayEl.querySelector(suite.Selector.EventDismissBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(eventTrayEl.classList.contains(suite.Class.Hidden), true);
+    assert.equal(suggestEventBtn.getAttribute(suite.Attr.AriaExpanded), suite.Attr.False);
+    assert.equal(documentRef.activeElement, suggestEventBtn);
+
+    await suggestEventBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => !eventTrayEl.classList.contains(suite.Class.Hidden));
+    await eventTrayEl.querySelector(suite.Selector.EventUseBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(textarea.value, suite.Sample.HookEvent.text);
+    assert.equal(documentRef.activeElement, textarea);
+    assert.equal(eventTrayEl.classList.contains(suite.Class.Hidden), true);
+
+    const abortTriggers = [
+      () => composer.clearDraft(),
+      () => {
+        textarea.value = suite.Sample.DraftLine;
+        findButton(composerEl, suite.Label.Send).dispatchEvent(suite.Event.Click);
+      },
+      () => composerEl.querySelector(suite.Selector.ContinueBtn).dispatchEvent(suite.Event.Click),
+      () => findButton(composerEl, suite.Label.Encounter).dispatchEvent(suite.Event.Click),
+      () => {
+        composer.setCampaignActive(false);
+        composer.setCampaignActive(true);
+      },
+      () => {
+        composer.setStreaming(true);
+        composer.setStreaming(false);
+      },
+    ];
+
+    eventMode = suite.One;
+    for (const trigger of abortTriggers) {
+      pendingGate = null;
+      pendingSignal = null;
+      const inFlight = suggestEventBtn.dispatchEvent(suite.Event.Click);
+      await waitForUiSyncCondition(() => pendingGate !== null);
+      const capturedGate = pendingGate;
+      const capturedSignal = pendingSignal;
+      trigger();
+      assert.equal(capturedSignal.aborted, true);
+      capturedGate.resolve(suite.Sample.HookEvent);
+      await inFlight;
+      await Promise.resolve();
+      await Promise.resolve();
+      assert.equal(eventTrayEl.classList.contains(suite.Class.Hidden), true);
+    }
+    assert.equal(sentPayloads.length, suite.Two + suite.One);
+
+    pendingGate = null;
+    pendingSignal = null;
+    const destroyInFlight = suggestEventBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => pendingGate !== null);
+    const destroyGate = pendingGate;
+    const destroySignal = pendingSignal;
+    composer.destroy();
+    assert.equal(destroySignal.aborted, true);
+    destroyGate.resolve(suite.Sample.HookEvent);
+    await destroyInFlight;
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(eventTrayEl.classList.contains(suite.Class.Hidden), true);
   });
 });

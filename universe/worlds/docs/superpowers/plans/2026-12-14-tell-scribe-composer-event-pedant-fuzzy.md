@@ -3,7 +3,7 @@
 Date: 2026-12-14
 Spec: `docs/superpowers/specs/2026-12-14-tell-scribe-composer-event-pedant-fuzzy-design.md`
 Scope: `universe/worlds`
-Status: In progress — Task 1 complete (2026-12-14)
+Status: Complete (Tasks 1–2 finished 2026-12-14)
 
 ## Task 1 — `PedantService` Capitalized `>= 5`-Char Fuzzy Mention Scoping
 

@@ -14,6 +14,7 @@ import { ScribeText } from '../scribe/ScribeText.mjs';
 import { CharacterCard } from './CharacterCard.mjs';
 import { ConflictError } from './ConflictError.mjs';
 import { EncounterConfig } from './EncounterConfig.mjs';
+import { FindingExcerpt } from './FindingExcerpt.mjs';
 import { RuleDefaults } from './RuleDefaults.mjs';
 import { SchemaUpgrades } from './SchemaUpgrades.mjs';
 import { AvatarToken } from './enums/AvatarToken.mjs';
@@ -575,6 +576,9 @@ export class SqliteStore {
     ObjectType: 'object',
     StringType: 'string',
     ThenMethod: 'then',
+    SqlPlaceholder: '?',
+    SqlPlaceholderSeparator: ', ',
+    EmptyBeats: Object.freeze([]),
     OnChangeTypeError: 'onChange listener must be null or a function.',
     TransactionSyncError: 'runTransaction operation must be synchronous.',
     BeginImmediateSql: 'BEGIN IMMEDIATE',
@@ -4819,7 +4823,7 @@ export class SqliteStore {
 
   /**
    * @param {string} campaignId
-   * @param {{status?: string | null, limit?: number, after?: string | null}} options
+   * @param {{status?: string | null, limit?: number, after?: string | null}} [options]
    * @returns {{items: Array<object>, total: number, nextCursor: string | null}}
    * @throws {RangeError}
    */
@@ -4856,12 +4860,56 @@ export class SqliteStore {
     }
 
     const hasMore = rows.length > validLimit;
-    const pageRows = hasMore ? rows.slice(0, validLimit) : rows;
-    const items = pageRows.map((row) => this.#mapFinding(row));
+    const pageRows = hasMore ? rows.slice(SqliteStore.Settings.Zero, validLimit) : rows;
+    const mappedItems = pageRows.map((row) => this.#mapFinding(row));
+    const turnIds = Array.from(
+      new Set(
+        mappedItems
+          .map((item) => item.turnId)
+          .filter(
+            (turnId) => typeof turnId === SqliteStore.Settings.StringType
+              && turnId.trim().length > SqliteStore.Settings.Zero,
+          ),
+      ),
+    );
+    const turnsById = new Map();
+    const beatsByTurnId = new Map();
+    if (turnIds.length > SqliteStore.Settings.Zero) {
+      const placeholders = turnIds
+        .map(() => SqliteStore.Settings.SqlPlaceholder)
+        .join(SqliteStore.Settings.SqlPlaceholderSeparator);
+      const turnRows = this.#db.prepare(
+        `SELECT id, seq, role, raw_text FROM turns WHERE campaign_id = ? AND id IN (${placeholders})`,
+      ).all(campaignId, ...turnIds);
+      for (const turnRow of turnRows) {
+        turnsById.set(turnRow.id, turnRow);
+      }
+      const beatRows = this.#db.prepare(
+        `SELECT id, turn_id, seq, speaker_type, character_id, speaker_name, text FROM beats WHERE turn_id IN (${placeholders}) ORDER BY turn_id ASC, seq ASC`,
+      ).all(...turnIds);
+      for (const beatRow of beatRows) {
+        let turnBeats = beatsByTurnId.get(beatRow.turn_id);
+        if (turnBeats === undefined) {
+          turnBeats = [];
+          beatsByTurnId.set(beatRow.turn_id, turnBeats);
+        }
+        turnBeats.push(beatRow);
+      }
+    }
+    const items = mappedItems.map((item) => ({
+      ...item,
+      ...FindingExcerpt.build({
+        kind: item.kind,
+        quote: item.quote,
+        speakerCharacterId: item.speakerCharacterId,
+        turn: turnsById.get(item.turnId) ?? null,
+        beats: beatsByTurnId.get(item.turnId) ?? SqliteStore.Settings.EmptyBeats,
+      }),
+    }));
     const nextCursor = hasMore
       ? this.#encodeCursor({
-          createdAt: items[items.length - 1].createdAt,
-          id: items[items.length - 1].id,
+          createdAt: items[items.length - SqliteStore.Settings.One].createdAt,
+          id: items[items.length - SqliteStore.Settings.One].id,
         })
       : null;
     return { items, total: Number(totalRow.total), nextCursor };

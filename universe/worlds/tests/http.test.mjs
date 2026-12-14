@@ -16612,3 +16612,193 @@ describe(FINDINGS_RESOLVE_HTTP_SUITE.SuiteName, () => {
     }
   });
 });
+
+const FINDING_CONTEXT_HTTP_SUITE = Object.freeze({
+  SuiteName: 'HTTP GET /api/campaigns/:id/findings turn context enrichment',
+  ApiKey: 'test-key-finding-context-http',
+  ModelDirector: 'openrouter/context-director',
+  ModelComposer: 'openrouter/context-composer',
+  CampaignTitle: 'Finding Context HTTP',
+  LocationBridge: 'Old Stone Bridge',
+  TimeMorning: 'Morning',
+  HeroSlug: 'rowan',
+  HeroName: 'Rowan',
+  LyraSlug: 'lyra',
+  LyraName: 'Lyra',
+  SubjectBram: 'S_BRAM',
+  SubjectBramName: 'Bram Oakhart',
+  SubjectLyra: 'S_LYRA',
+  FactEyesId: 'fact-eyes',
+  CategoryEyes: 'eyes',
+  BookEyes: 'storm-grey eyes',
+  NameMismatchSummary: 'Unrecognized name Bran',
+  ContradictionSummary: 'Eye color mismatch',
+  TurnPrompt: 'Walk across the stone bridge.',
+  LeadChunk: 'alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa quebec romeo sierra tango uniform victor whiskey xray yankee zulu ',
+  TailChunk: 'amber bronze copper silver platinum cobalt nickel iron steel brass pewter granite marble basalt slate quartz flint jasper onyx opal ruby emerald sapphire topaz ',
+  BranSentence: 'and asked Bran to bar the lower gate before dusk ',
+  ContradictionQuote: 'bright green eyes',
+  ContradictionSentence: 'while Lyra stared back with bright green eyes across the bridge ',
+  RepeatTwo: 2,
+  CampaignsPrefix: '/api/campaigns/',
+  FindingsSuffix: '/findings',
+  StatusOk: 200,
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  NameMismatchMaxWithEllipses: 186,
+  DefaultMaxWithEllipses: 226,
+  BranQuote: 'Bran',
+});
+
+describe(FINDING_CONTEXT_HTTP_SUITE.SuiteName, () => {
+  it('returns turnSeq, turnBeatId, turnSpeaker, and centered turnExcerpt for NameMismatch and Contradiction findings', async () => {
+    const suite = FINDING_CONTEXT_HTTP_SUITE;
+    const env = createTempEnvironment({ envApiKey: suite.ApiKey });
+    const store = new SqliteStore(env.config.dbPath);
+    store.updateSettings({
+      models: {
+        director: suite.ModelDirector,
+        composer: suite.ModelComposer,
+        main: suite.ModelComposer,
+        recurring: suite.ModelComposer,
+        scribe: suite.ModelComposer,
+        pedant: suite.ModelComposer,
+      },
+      pedantEnabled: false,
+    });
+    const { client } = createScriptedOpenRouterClient([], { store });
+    const fakeCatalog = createFakeModelCatalog({
+      modelIds: [suite.ModelDirector, suite.ModelComposer],
+    });
+    const server = await WorldsServer.create({
+      config: env.config,
+      store,
+      client,
+      publicDir: env.publicDir,
+      modelCatalog: fakeCatalog.catalog,
+    });
+    const started = await server.start();
+    try {
+      const campaign = store.createCampaign({
+        title: suite.CampaignTitle,
+        sceneState: {
+          sceneNumber: suite.One,
+          day: suite.One,
+          timeLabel: suite.TimeMorning,
+          location: suite.LocationBridge,
+          sceneType: SceneType.Private,
+          presentIds: [],
+          remoteIds: [],
+          offscreenNotes: {},
+          activeWalkOns: [],
+        },
+      });
+      const rowan = store.createCharacter(campaign.id, {
+        slug: suite.HeroSlug,
+        name: suite.HeroName,
+        isPlayer: true,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Slate,
+      });
+      const lyra = store.createCharacter(campaign.id, {
+        slug: suite.LyraSlug,
+        name: suite.LyraName,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Rose,
+      });
+      const longPrefix = suite.LeadChunk.repeat(suite.RepeatTwo);
+      const longSuffix = suite.TailChunk.repeat(suite.RepeatTwo);
+      const beatOneText = `${longPrefix}${suite.BranSentence}${longSuffix}`;
+      const beatTwoText = `${longPrefix}${suite.ContradictionSentence}${longSuffix}`;
+      const turnPair = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.TurnPrompt,
+          sceneNumber: suite.One,
+          witnessIds: [rowan.id, lyra.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: rowan.id,
+          speakerName: rowan.name,
+          text: suite.TurnPrompt,
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: `${beatOneText} ${beatTwoText}`,
+          sceneNumber: suite.One,
+          witnessIds: [rowan.id, lyra.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: lyra.id,
+            speakerName: lyra.name,
+            text: beatOneText,
+          },
+          {
+            speakerType: SpeakerType.Character,
+            characterId: lyra.id,
+            speakerName: lyra.name,
+            text: beatTwoText,
+          },
+        ],
+        nextSceneState: campaign.sceneState,
+      });
+
+      const [nameFinding, contradictionFinding] = store.insertFindings(
+        campaign.id,
+        turnPair.assistantTurn.id,
+        [
+          {
+            kind: FindingKind.NameMismatch,
+            subjectId: suite.SubjectBram,
+            subjectName: suite.SubjectBramName,
+            speakerCharacterId: lyra.id,
+            summary: suite.NameMismatchSummary,
+            quote: suite.BranQuote,
+          },
+          {
+            kind: FindingKind.Contradiction,
+            subjectId: suite.SubjectLyra,
+            subjectName: lyra.name,
+            speakerCharacterId: lyra.id,
+            factId: suite.FactEyesId,
+            category: suite.CategoryEyes,
+            bookText: suite.BookEyes,
+            summary: suite.ContradictionSummary,
+            quote: suite.ContradictionQuote,
+          },
+        ],
+      );
+
+      const response = await fetch(
+        `${started.url}${suite.CampaignsPrefix}${campaign.id}${suite.FindingsSuffix}`,
+      );
+      assert.equal(response.status, suite.StatusOk);
+      const payload = await response.json();
+      assert.equal(payload.total, suite.Two);
+
+      const listedName = payload.items.find((item) => item.id === nameFinding.id);
+      const listedContradiction = payload.items.find((item) => item.id === contradictionFinding.id);
+
+      assert.equal(listedName.turnSeq, turnPair.assistantTurn.seq);
+      assert.equal(listedName.turnBeatId, turnPair.assistantTurn.beats[suite.Zero].id);
+      assert.equal(listedName.turnSpeaker, lyra.name);
+      assert.equal(listedName.turnExcerpt.includes(suite.BranQuote), true);
+      assert.equal(listedName.turnExcerpt.length <= suite.NameMismatchMaxWithEllipses, true);
+
+      assert.equal(listedContradiction.turnSeq, turnPair.assistantTurn.seq);
+      assert.equal(listedContradiction.turnBeatId, turnPair.assistantTurn.beats[suite.One].id);
+      assert.equal(listedContradiction.turnSpeaker, lyra.name);
+      assert.equal(listedContradiction.turnExcerpt.includes(suite.ContradictionQuote), true);
+      assert.equal(listedContradiction.turnExcerpt.length <= suite.DefaultMaxWithEllipses, true);
+    } finally {
+      await server.stop();
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    }
+  });
+});

@@ -9,6 +9,7 @@ import { CampaignModelSettings } from '../src/store/CampaignModelSettings.mjs';
 import { CardEntryRules } from '../src/store/CardEntryRules.mjs';
 import { CharacterCard } from '../src/store/CharacterCard.mjs';
 import { ConflictError } from '../src/store/ConflictError.mjs';
+import { FindingExcerpt } from '../src/store/FindingExcerpt.mjs';
 import { RuleDefaults } from '../src/store/RuleDefaults.mjs';
 import { SchemaUpgrades } from '../src/store/SchemaUpgrades.mjs';
 import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
@@ -11985,6 +11986,602 @@ describe(ATOMIC_NPC_PRESENCE_STORE_SUITE.SuiteName, () => {
       assert.equal(store.getLocalChangeSeq(), seqBeforeRollback);
     } finally {
       store.close();
+    }
+  });
+});
+
+const FINDING_EXCERPT_STORE_SUITE = Object.freeze({
+  SuiteName: 'FindingExcerpt & SqliteStore.listFindings context enrichment',
+  CampaignTitle: 'Excerpt Vale',
+  LocationGate: 'North Gate',
+  TimeDusk: 'Dusk',
+  HeroSlug: 'rowan',
+  HeroName: 'Rowan',
+  LyraSlug: 'lyra',
+  LyraName: 'Lyra',
+  CorinSlug: 'corin',
+  CorinName: 'Corin',
+  NarratorName: 'Narrator',
+  SubjectBram: 'S_BRAM',
+  SubjectBramName: 'Bram Oakhart',
+  SubjectLyra: 'S_LYRA',
+  FactEyesId: 'fact-eyes',
+  CategoryEyes: 'eyes',
+  BookEyes: 'storm-grey eyes',
+  NameMismatchSummary: 'Unrecognized name Bran',
+  ContradictionSummary: 'Eye color mismatch',
+  BranQuote: 'Bran',
+  ContradictionQuote: 'two small unshod mountain ponies',
+  SecretQuote: 'secret vault beneath the mill',
+  PunctuationQuote: '...',
+  TokenFallbackBeatText: 'Before the bell tolled, she whispered, "Ask BRAN — quickly!" while stepping back from the lantern.',
+  TokenFallbackQuote: 'ask bran quickly',
+  UserTurnPrompt: 'Check the north gate.',
+  SoloTurnReply: 'Rain hammered the cobbles beside the watchtower while the gatekeeper held the iron key.',
+  SoloQuote: 'gatekeeper held the iron key',
+  SharedPhraseQuote: 'silver lantern',
+  BeatOneId: 'beat-1',
+  BeatTwoId: 'beat-2',
+  BeatThreeId: 'beat-3',
+  CharLyraId: 'char-lyra',
+  CharCorinId: 'char-corin',
+  ShortText: 'Bran waited beside the north gate.',
+  LeadChunk: 'alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa quebec romeo sierra tango uniform victor whiskey xray yankee zulu ',
+  TailChunk: 'amber bronze copper silver platinum cobalt nickel iron steel brass pewter granite marble basalt slate quartz flint jasper onyx opal ruby emerald sapphire topaz ',
+  BranSentence: 'and asked Bran to check the north gate bolt before midnight ',
+  ContradictionSentence: 'while two small unshod mountain ponies scrambled up the rocky grade ',
+  SecretSentence: 'near the secret vault beneath the mill before the watch changed ',
+  NarratorNoMatchText: 'The fog rolled across the courtyard.',
+  SpeakerBeatText: 'Lyra spotted a silver lantern near the cellar steps.',
+  OtherBeatText: 'Corin raised a silver lantern over the gate.',
+  LongQuotePrefix: 'meadow ',
+  RepeatTwentyFour: 24,
+  RepeatTwo: 2,
+  TurnSeqOne: 1,
+  TurnSeqFour: 4,
+  TurnSeqSeven: 7,
+  NameMismatchMaxChars: 180,
+  DefaultMaxChars: 220,
+  EllipsisLength: 3,
+  DoubleEllipsisLength: 6,
+  One: 1,
+  Two: 2,
+  Ellipsis: '...',
+  EllipsisLeftSpace: '... ',
+  EllipsisRightSpace: ' ...',
+  BlankText: '   ',
+  TempPrefix: 'worlds-finding-excerpt-',
+  DbName: 'finding-excerpt.sqlite',
+  DeleteBeatsSql: 'DELETE FROM beats WHERE turn_id = ?',
+  BranchWord: 'branch',
+  BranchBeatText: 'She gripped the oak branch beside the stone wall.',
+  BranBeatText: 'Then she called out to Bran near the inner gate.',
+  DottedI: 'İ',
+  RepeatTwoHundred: 200,
+  BranSpaced: ' Bran ',
+});
+
+describe(FINDING_EXCERPT_STORE_SUITE.SuiteName, () => {
+  it('centers NameMismatch (~180 chars) and Contradiction/SecretLeak (~220 chars) excerpts cleanly, handles short text verbatim, and enforces boundary safety', () => {
+    const suite = FINDING_EXCERPT_STORE_SUITE;
+    const longPrefix = suite.LeadChunk.repeat(suite.RepeatTwo);
+    const longSuffix = suite.TailChunk.repeat(suite.RepeatTwo);
+
+    const branText = `${longPrefix}${suite.BranSentence}${longSuffix}`;
+    const branResult = FindingExcerpt.build({
+      kind: FindingKind.NameMismatch,
+      quote: suite.BranQuote,
+      speakerCharacterId: suite.CharLyraId,
+      turn: { seq: suite.TurnSeqFour, raw_text: branText },
+      beats: [
+        {
+          id: suite.BeatOneId,
+          character_id: suite.CharLyraId,
+          speaker_name: suite.LyraName,
+          text: branText,
+        },
+      ],
+    });
+    assert.equal(branResult.turnSeq, suite.TurnSeqFour);
+    assert.equal(branResult.turnBeatId, suite.BeatOneId);
+    assert.equal(branResult.turnSpeaker, suite.LyraName);
+    assert.equal(branResult.turnExcerpt.includes(suite.BranQuote), true);
+    assert.equal(branResult.turnExcerpt.startsWith(suite.Ellipsis), true);
+    assert.equal(branResult.turnExcerpt.endsWith(suite.Ellipsis), true);
+    assert.equal(branResult.turnExcerpt.startsWith(suite.EllipsisLeftSpace), false);
+    assert.equal(branResult.turnExcerpt.endsWith(suite.EllipsisRightSpace), false);
+    assert.equal(
+      branResult.turnExcerpt.length <= suite.NameMismatchMaxChars + suite.DoubleEllipsisLength,
+      true,
+    );
+
+    const contradictionText = `${longPrefix}${suite.ContradictionSentence}${longSuffix}`;
+    const contradictionResult = FindingExcerpt.build({
+      kind: FindingKind.Contradiction,
+      quote: suite.ContradictionQuote,
+      speakerCharacterId: suite.CharLyraId,
+      turn: { seq: suite.TurnSeqFour, raw_text: contradictionText },
+      beats: [
+        {
+          id: suite.BeatOneId,
+          character_id: suite.CharLyraId,
+          speaker_name: suite.LyraName,
+          text: contradictionText,
+        },
+      ],
+    });
+    assert.equal(contradictionResult.turnExcerpt.includes(suite.ContradictionQuote), true);
+    assert.equal(contradictionResult.turnExcerpt.startsWith(suite.Ellipsis), true);
+    assert.equal(contradictionResult.turnExcerpt.endsWith(suite.Ellipsis), true);
+    assert.equal(contradictionResult.turnExcerpt.startsWith(suite.EllipsisLeftSpace), false);
+    assert.equal(contradictionResult.turnExcerpt.endsWith(suite.EllipsisRightSpace), false);
+    assert.equal(
+      contradictionResult.turnExcerpt.length > suite.NameMismatchMaxChars + suite.DoubleEllipsisLength,
+      true,
+    );
+    assert.equal(
+      contradictionResult.turnExcerpt.length <= suite.DefaultMaxChars + suite.DoubleEllipsisLength,
+      true,
+    );
+
+    const secretText = `${longPrefix}${suite.SecretSentence}${longSuffix}`;
+    const secretResult = FindingExcerpt.build({
+      kind: FindingKind.SecretLeak,
+      quote: suite.SecretQuote,
+      speakerCharacterId: suite.CharCorinId,
+      turn: { seq: suite.TurnSeqSeven, raw_text: secretText },
+      beats: [
+        {
+          id: suite.BeatTwoId,
+          character_id: suite.CharCorinId,
+          speaker_name: suite.CorinName,
+          text: secretText,
+        },
+      ],
+    });
+    assert.equal(secretResult.turnSeq, suite.TurnSeqSeven);
+    assert.equal(secretResult.turnBeatId, suite.BeatTwoId);
+    assert.equal(secretResult.turnSpeaker, suite.CorinName);
+    assert.equal(secretResult.turnExcerpt.includes(suite.SecretQuote), true);
+    assert.equal(
+      secretResult.turnExcerpt.length <= suite.DefaultMaxChars + suite.DoubleEllipsisLength,
+      true,
+    );
+
+    const shortResult = FindingExcerpt.build({
+      kind: FindingKind.NameMismatch,
+      quote: suite.BranQuote,
+      speakerCharacterId: suite.CharLyraId,
+      turn: { seq: suite.TurnSeqOne, raw_text: suite.ShortText },
+      beats: [
+        {
+          id: suite.BeatOneId,
+          character_id: suite.CharLyraId,
+          speaker_name: suite.LyraName,
+          text: suite.ShortText,
+        },
+      ],
+    });
+    assert.equal(shortResult.turnExcerpt, suite.ShortText);
+    assert.equal(shortResult.turnExcerpt.includes(suite.Ellipsis), false);
+  });
+
+  it('enforces candidate priority, token-sequence matching, null-speaker safety, punctuation/long quotes, and empty/null turn fallbacks', () => {
+    const suite = FINDING_EXCERPT_STORE_SUITE;
+
+    const speakerPreferred = FindingExcerpt.build({
+      kind: FindingKind.Contradiction,
+      quote: suite.SharedPhraseQuote,
+      speakerCharacterId: suite.CharLyraId,
+      turn: { seq: suite.TurnSeqFour, raw_text: suite.OtherBeatText },
+      beats: [
+        {
+          id: suite.BeatOneId,
+          character_id: suite.CharCorinId,
+          speaker_name: suite.CorinName,
+          text: suite.OtherBeatText,
+        },
+        {
+          id: suite.BeatTwoId,
+          character_id: suite.CharLyraId,
+          speaker_name: suite.LyraName,
+          text: suite.SpeakerBeatText,
+        },
+      ],
+    });
+    assert.equal(speakerPreferred.turnBeatId, suite.BeatTwoId);
+    assert.equal(speakerPreferred.turnSpeaker, suite.LyraName);
+    assert.equal(speakerPreferred.turnExcerpt, suite.SpeakerBeatText);
+
+    const anyQuoteFallback = FindingExcerpt.build({
+      kind: FindingKind.Contradiction,
+      quote: suite.SharedPhraseQuote,
+      speakerCharacterId: suite.CharLyraId,
+      turn: { seq: suite.TurnSeqFour, raw_text: suite.OtherBeatText },
+      beats: [
+        {
+          id: suite.BeatOneId,
+          character_id: suite.CharLyraId,
+          speaker_name: suite.LyraName,
+          text: suite.NarratorNoMatchText,
+        },
+        {
+          id: suite.BeatTwoId,
+          character_id: suite.CharCorinId,
+          speaker_name: suite.CorinName,
+          text: suite.OtherBeatText,
+        },
+      ],
+    });
+    assert.equal(anyQuoteFallback.turnBeatId, suite.BeatTwoId);
+    assert.equal(anyQuoteFallback.turnSpeaker, suite.CorinName);
+
+    const tokenMatched = FindingExcerpt.build({
+      kind: FindingKind.NameMismatch,
+      quote: suite.TokenFallbackQuote,
+      speakerCharacterId: null,
+      turn: { seq: suite.TurnSeqFour, raw_text: suite.TokenFallbackBeatText },
+      beats: [
+        {
+          id: suite.BeatOneId,
+          character_id: null,
+          speaker_name: suite.NarratorName,
+          text: suite.NarratorNoMatchText,
+        },
+        {
+          id: suite.BeatThreeId,
+          character_id: suite.CharLyraId,
+          speaker_name: suite.LyraName,
+          text: suite.TokenFallbackBeatText,
+        },
+      ],
+    });
+    assert.equal(tokenMatched.turnBeatId, suite.BeatThreeId);
+    assert.equal(tokenMatched.turnSpeaker, suite.LyraName);
+    assert.equal(tokenMatched.turnExcerpt, suite.TokenFallbackBeatText);
+
+    const nullSpeakerNoMatch = FindingExcerpt.build({
+      kind: FindingKind.Contradiction,
+      quote: suite.SharedPhraseQuote,
+      speakerCharacterId: null,
+      turn: { seq: suite.TurnSeqFour, raw_text: suite.NarratorNoMatchText },
+      beats: [
+        {
+          id: suite.BeatOneId,
+          character_id: null,
+          speaker_name: suite.NarratorName,
+          text: suite.NarratorNoMatchText,
+        },
+        {
+          id: suite.BeatTwoId,
+          character_id: suite.CharCorinId,
+          speaker_name: suite.CorinName,
+          text: suite.OtherBeatText,
+        },
+      ],
+    });
+    assert.equal(nullSpeakerNoMatch.turnBeatId, suite.BeatTwoId);
+    assert.equal(nullSpeakerNoMatch.turnSpeaker, suite.CorinName);
+
+    const longText = `${suite.LeadChunk.repeat(suite.RepeatTwo)}${suite.TailChunk.repeat(suite.RepeatTwo)}`;
+    const punctuationResult = FindingExcerpt.build({
+      kind: FindingKind.Contradiction,
+      quote: suite.PunctuationQuote,
+      speakerCharacterId: null,
+      turn: { seq: suite.TurnSeqFour, raw_text: longText },
+      beats: [],
+    });
+    assert.equal(punctuationResult.turnBeatId, null);
+    assert.equal(punctuationResult.turnSpeaker, null);
+    assert.equal(punctuationResult.turnExcerpt.endsWith(suite.Ellipsis), true);
+    assert.equal(punctuationResult.turnExcerpt.startsWith(suite.Ellipsis), false);
+    assert.equal(
+      punctuationResult.turnExcerpt.length <= suite.DefaultMaxChars + suite.EllipsisLength,
+      true,
+    );
+
+    const hugeQuote = suite.LongQuotePrefix.repeat(suite.RepeatTwentyFour) + suite.LongQuotePrefix.repeat(suite.RepeatTwentyFour);
+    const hugeBeatText = `${suite.LeadChunk}${hugeQuote}${suite.TailChunk}`;
+    const hugeQuoteResult = FindingExcerpt.build({
+      kind: FindingKind.Contradiction,
+      quote: hugeQuote.trim(),
+      speakerCharacterId: suite.CharLyraId,
+      turn: { seq: suite.TurnSeqFour, raw_text: hugeBeatText },
+      beats: [
+        {
+          id: suite.BeatOneId,
+          character_id: suite.CharLyraId,
+          speaker_name: suite.LyraName,
+          text: hugeBeatText,
+        },
+      ],
+    });
+    assert.equal(
+      hugeQuoteResult.turnExcerpt.length <= suite.DefaultMaxChars + suite.DoubleEllipsisLength,
+      true,
+    );
+
+    const rawFallback = FindingExcerpt.build({
+      kind: FindingKind.Contradiction,
+      quote: suite.SoloQuote,
+      speakerCharacterId: null,
+      turn: { seq: suite.TurnSeqFour, raw_text: suite.SoloTurnReply },
+      beats: [],
+    });
+    assert.equal(rawFallback.turnSeq, suite.TurnSeqFour);
+    assert.equal(rawFallback.turnBeatId, null);
+    assert.equal(rawFallback.turnSpeaker, null);
+    assert.equal(rawFallback.turnExcerpt, suite.SoloTurnReply);
+
+    assert.deepEqual(
+      FindingExcerpt.build({ kind: FindingKind.NameMismatch, quote: suite.BranQuote, turn: null, beats: [] }),
+      { turnSeq: null, turnBeatId: null, turnSpeaker: null, turnExcerpt: null },
+    );
+    assert.deepEqual(
+      FindingExcerpt.build({
+        kind: FindingKind.NameMismatch,
+        quote: suite.BranQuote,
+        turn: { seq: suite.TurnSeqOne, raw_text: suite.BlankText },
+        beats: [{ id: suite.BeatOneId, text: suite.BlankText }],
+      }),
+      { turnSeq: suite.TurnSeqOne, turnBeatId: null, turnSpeaker: null, turnExcerpt: null },
+    );
+  });
+
+  it('enforces whole-word token boundaries against substring traps and preserves UTF-16 indices across case-folding expansion', () => {
+    const suite = FINDING_EXCERPT_STORE_SUITE;
+
+    const branchThenBran = `${suite.BranchBeatText} ${suite.LeadChunk.repeat(suite.RepeatTwo)}${suite.BranSentence}${suite.TailChunk.repeat(suite.RepeatTwo)}`;
+    const sameBeatResult = FindingExcerpt.build({
+      kind: FindingKind.NameMismatch,
+      quote: suite.BranQuote,
+      speakerCharacterId: suite.CharLyraId,
+      turn: { seq: suite.TurnSeqFour, raw_text: branchThenBran },
+      beats: [
+        {
+          id: suite.BeatOneId,
+          character_id: suite.CharLyraId,
+          speaker_name: suite.LyraName,
+          text: branchThenBran,
+        },
+      ],
+    });
+    assert.equal(sameBeatResult.turnExcerpt.includes(suite.BranQuote), true);
+    assert.equal(sameBeatResult.turnExcerpt.includes(suite.BranchWord), false);
+
+    const sameSpeakerMultiBeat = FindingExcerpt.build({
+      kind: FindingKind.NameMismatch,
+      quote: suite.BranQuote,
+      speakerCharacterId: suite.CharLyraId,
+      turn: { seq: suite.TurnSeqFour, raw_text: `${suite.BranchBeatText} ${suite.BranBeatText}` },
+      beats: [
+        {
+          id: suite.BeatOneId,
+          character_id: suite.CharLyraId,
+          speaker_name: suite.LyraName,
+          text: suite.BranchBeatText,
+        },
+        {
+          id: suite.BeatTwoId,
+          character_id: suite.CharLyraId,
+          speaker_name: suite.LyraName,
+          text: suite.BranBeatText,
+        },
+      ],
+    });
+    assert.equal(sameSpeakerMultiBeat.turnBeatId, suite.BeatTwoId);
+    assert.equal(sameSpeakerMultiBeat.turnExcerpt.includes(suite.BranQuote), true);
+
+    const nullSpeakerMultiBeat = FindingExcerpt.build({
+      kind: FindingKind.NameMismatch,
+      quote: suite.BranQuote,
+      speakerCharacterId: null,
+      turn: { seq: suite.TurnSeqFour, raw_text: `${suite.BranchBeatText} ${suite.BranBeatText}` },
+      beats: [
+        {
+          id: suite.BeatOneId,
+          character_id: null,
+          speaker_name: suite.NarratorName,
+          text: suite.BranchBeatText,
+        },
+        {
+          id: suite.BeatTwoId,
+          character_id: suite.CharLyraId,
+          speaker_name: suite.LyraName,
+          text: suite.BranBeatText,
+        },
+      ],
+    });
+    assert.equal(nullSpeakerMultiBeat.turnBeatId, suite.BeatTwoId);
+    assert.equal(nullSpeakerMultiBeat.turnSpeaker, suite.LyraName);
+    assert.equal(nullSpeakerMultiBeat.turnExcerpt.includes(suite.BranQuote), true);
+
+    const utf16ExpansionText = `${suite.DottedI.repeat(suite.RepeatTwoHundred)}${suite.BranSpaced}${suite.TailChunk.repeat(suite.RepeatTwo)}`;
+    const utf16Result = FindingExcerpt.build({
+      kind: FindingKind.NameMismatch,
+      quote: suite.BranQuote,
+      speakerCharacterId: suite.CharLyraId,
+      turn: { seq: suite.TurnSeqFour, raw_text: utf16ExpansionText },
+      beats: [
+        {
+          id: suite.BeatOneId,
+          character_id: suite.CharLyraId,
+          speaker_name: suite.LyraName,
+          text: utf16ExpansionText,
+        },
+      ],
+    });
+    assert.equal(utf16Result.turnExcerpt.includes(suite.BranQuote), true);
+  });
+
+  it('SqliteStore.listFindings batch-enriches multi-beat ensemble turns and solo raw_text turns while preserving all finding fields', () => {
+    const suite = FINDING_EXCERPT_STORE_SUITE;
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
+    tempDirs.push(tempDir);
+    const dbPath = path.join(tempDir, suite.DbName);
+    const store = new SqliteStore(dbPath);
+    let campaign;
+    let lyra;
+    let ensemblePair;
+    let soloPair;
+    let nameFinding;
+    let soloFinding;
+    try {
+      campaign = store.createCampaign({
+        title: suite.CampaignTitle,
+        sceneState: {
+          sceneNumber: suite.One,
+          day: suite.One,
+          timeLabel: suite.TimeDusk,
+          location: suite.LocationGate,
+          sceneType: SceneType.Private,
+          presentIds: [],
+          remoteIds: [],
+          offscreenNotes: {},
+          activeWalkOns: [],
+        },
+      });
+      const rowan = store.createCharacter(campaign.id, {
+        slug: suite.HeroSlug,
+        name: suite.HeroName,
+        isPlayer: true,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Slate,
+      });
+      lyra = store.createCharacter(campaign.id, {
+        slug: suite.LyraSlug,
+        name: suite.LyraName,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Rose,
+      });
+      const corin = store.createCharacter(campaign.id, {
+        slug: suite.CorinSlug,
+        name: suite.CorinName,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Amber,
+      });
+
+      const longPrefix = suite.LeadChunk.repeat(suite.RepeatTwo);
+      const longSuffix = suite.TailChunk.repeat(suite.RepeatTwo);
+      const lyraLongText = `${longPrefix}${suite.BranSentence}${longSuffix}`;
+      ensemblePair = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: { mode: TurnMode.Normal, rawText: suite.UserTurnPrompt, witnessIds: [rowan.id, lyra.id, corin.id] },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: rowan.id,
+          speakerName: rowan.name,
+          text: suite.UserTurnPrompt,
+        },
+        assistantTurn: { mode: TurnMode.Normal, rawText: lyraLongText, witnessIds: [rowan.id, lyra.id, corin.id] },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Narrator,
+            characterId: null,
+            speakerName: suite.NarratorName,
+            text: suite.OtherBeatText,
+          },
+          {
+            speakerType: SpeakerType.Character,
+            characterId: corin.id,
+            speakerName: corin.name,
+            text: suite.OtherBeatText,
+          },
+          {
+            speakerType: SpeakerType.Character,
+            characterId: lyra.id,
+            speakerName: lyra.name,
+            text: lyraLongText,
+          },
+        ],
+        nextSceneState: campaign.sceneState,
+      });
+
+      soloPair = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: { mode: TurnMode.Normal, rawText: suite.UserTurnPrompt, witnessIds: [rowan.id] },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: rowan.id,
+          speakerName: rowan.name,
+          text: suite.UserTurnPrompt,
+        },
+        assistantTurn: { mode: TurnMode.Normal, rawText: suite.SoloTurnReply, witnessIds: [rowan.id] },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Narrator,
+            characterId: null,
+            speakerName: suite.NarratorName,
+            text: suite.SoloTurnReply,
+          },
+        ],
+        nextSceneState: campaign.sceneState,
+      });
+
+      [nameFinding] = store.insertFindings(campaign.id, ensemblePair.assistantTurn.id, [
+        {
+          kind: FindingKind.NameMismatch,
+          subjectId: suite.SubjectBram,
+          subjectName: suite.SubjectBramName,
+          speakerCharacterId: lyra.id,
+          summary: suite.NameMismatchSummary,
+          quote: suite.BranQuote,
+        },
+      ]);
+      [soloFinding] = store.insertFindings(campaign.id, soloPair.assistantTurn.id, [
+        {
+          kind: FindingKind.Contradiction,
+          subjectId: suite.SubjectLyra,
+          subjectName: lyra.name,
+          speakerCharacterId: null,
+          factId: suite.FactEyesId,
+          category: suite.CategoryEyes,
+          bookText: suite.BookEyes,
+          summary: suite.ContradictionSummary,
+          quote: suite.SoloQuote,
+        },
+      ]);
+    } finally {
+      store.close();
+    }
+
+    const rawDb = new DatabaseSync(dbPath);
+    try {
+      rawDb.prepare(suite.DeleteBeatsSql).run(soloPair.assistantTurn.id);
+    } finally {
+      rawDb.close();
+    }
+
+    const reopened = new SqliteStore(dbPath);
+    try {
+      const page = reopened.listFindings(campaign.id);
+      assert.equal(page.total, suite.Two);
+      const listedName = page.items.find((item) => item.id === nameFinding.id);
+      const listedSolo = page.items.find((item) => item.id === soloFinding.id);
+
+      assert.equal(listedName.kind, FindingKind.NameMismatch);
+      assert.equal(listedName.quote, suite.BranQuote);
+      assert.equal(listedName.subjectName, suite.SubjectBramName);
+      assert.equal(listedName.speakerCharacterId, lyra.id);
+      assert.equal(listedName.turnSeq, ensemblePair.assistantTurn.seq);
+      assert.equal(listedName.turnBeatId, ensemblePair.assistantTurn.beats[suite.Two].id);
+      assert.equal(listedName.turnSpeaker, lyra.name);
+      assert.equal(listedName.turnExcerpt.includes(suite.BranQuote), true);
+      assert.equal(
+        listedName.turnExcerpt.length <= suite.NameMismatchMaxChars + suite.DoubleEllipsisLength,
+        true,
+      );
+
+      assert.equal(listedSolo.kind, FindingKind.Contradiction);
+      assert.equal(listedSolo.factId, suite.FactEyesId);
+      assert.equal(listedSolo.bookText, suite.BookEyes);
+      assert.equal(listedSolo.quote, suite.SoloQuote);
+      assert.equal(listedSolo.turnSeq, soloPair.assistantTurn.seq);
+      assert.equal(listedSolo.turnBeatId, null);
+      assert.equal(listedSolo.turnSpeaker, null);
+      assert.equal(listedSolo.turnExcerpt, suite.SoloTurnReply);
+    } finally {
+      reopened.close();
     }
   });
 });

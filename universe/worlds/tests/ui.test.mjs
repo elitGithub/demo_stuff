@@ -25166,7 +25166,7 @@ const DISMISS_ALL_FINDINGS_UI_SUITE = Object.freeze({
     DangerAlert: 'is-danger',
   }),
   ButtonLabel: Object.freeze({
-    Dismiss: 'Dismiss',
+    KeepBook: 'Keep book',
     DismissAll: 'Dismiss all',
     ConfirmDismissAll: 'Dismiss All',
     Dismissing: 'Dismissing...',
@@ -25383,7 +25383,7 @@ describe(DISMISS_ALL_FINDINGS_UI_SUITE.SuiteName, () => {
     assert.equal(prunedInputs[suite.Count.Zero].value, suite.Replacements.Keep);
     assert.equal(prunedInputs[suite.Count.One].value, suite.Replacements.Empty);
 
-    const cardDismissPromise = findButton(drawerHarness.drawerEl, suite.ButtonLabel.Dismiss).dispatchEvent(suite.Event.Click);
+    const cardDismissPromise = findButton(drawerHarness.drawerEl, suite.ButtonLabel.KeepBook).dispatchEvent(suite.Event.Click);
     const disabledDismissAll = drawerHarness.drawerEl.querySelector(suite.Selector.DismissAllBtn);
     assert.equal(disabledDismissAll.disabled, true);
     await disabledDismissAll.dispatchEvent(suite.Event.Click);
@@ -37917,5 +37917,719 @@ describe(UNIFIED_SCENE_ROSTER_UI_SUITE.SuiteName, () => {
         { id: suite.Sample.NpcPageTwoId, presence: EncountersTab.Presence.Active },
       ],
     });
+  });
+});
+
+const FindingsEditorBookBadgeSuite = Object.freeze({
+  SuiteName: 'Task 3 UI: Per-Kind Findings Cards, ChatView Inline Editor Geometry & Book Out-Of-Date Indicator',
+  Number: Object.freeze({
+    Zero: 0,
+    One: 1,
+    Two: 2,
+    Three: 3,
+    EditRows: 7,
+  }),
+  Tab: Object.freeze({
+    Findings: 'findings',
+    Memory: 'memory',
+  }),
+  Selector: Object.freeze({
+    Drawer: '#inspector-drawer',
+    Backdrop: '#drawer-backdrop',
+    ChatView: '#chat-view',
+    BookTabBtn: '#drawer-tab-book',
+    MemorySubtabBtn: '#drawer-subtab-memory',
+    PendingDot: '.pending-dot',
+    TagPill: '.tag-pill',
+    WarningClass: 'is-warning',
+    DangerAlert: 'is-danger',
+    ButtonTag: 'button',
+    LabelTag: 'label',
+    InputTag: 'input',
+    TextareaTag: 'textarea',
+    TurnCardEditing: '.turn-card-editing',
+    TurnHeader: '.turn-header',
+    InlineEditor: '.inline-editor',
+    BeatCardNpc: '.beat-card-npc',
+    BeatCardContinuation: '.beat-card-continuation',
+    BeatCardPlayer: '.beat-card-player',
+    ItemCard: '.item-card',
+    ItemCardRow: '.item-card-row',
+    ItemTitle: '.item-title',
+    ItemMeta: '.item-meta',
+    ReplacementPrefix: '#finding-replacement-',
+  }),
+  Attr: Object.freeze({
+    For: 'for',
+    Title: 'title',
+    AriaLabel: 'aria-label',
+    AriaHidden: 'aria-hidden',
+    TrueValue: 'true',
+  }),
+  Event: Object.freeze({
+    Click: 'click',
+    Input: 'input',
+    Submit: 'submit',
+  }),
+  Label: Object.freeze({
+    KeepBook: 'Keep book',
+    OverrideBook: 'Override book',
+    Dismiss: 'Dismiss',
+    AddAlias: 'Add alias',
+    TheyWereTold: 'They were told',
+    LyraWasTold: 'Lyra was told',
+    TobinWasTold: 'Tobin was told',
+    OverrideInput: 'Replacement book fact (leave empty to remove)',
+    BadgeContradiction: 'Contradiction',
+    BadgeSecretLeak: 'Secret Leak',
+    BadgeNameMismatch: 'Name Mismatch',
+    BookStatesFragment: 'book states',
+    BookLineSilverCloak: 'Book: Silver cloak',
+    StoryLineCrimsonCloak: 'Story: crimson cloak',
+    StoryLineWhisperedSecret: 'Story: whispered the code',
+    BookLinePrefix: 'Book:',
+    QuoteLinePrefix: 'Quote:',
+    StoryLinePrefix: 'Story:',
+    ExpectedAliasTitle: '"Alric Vane" -> Alric?',
+    Edit: 'Edit',
+    Cancel: 'Cancel',
+    OutOfDate: 'Out of date',
+    BookOutOfDateTitle: 'Memory out of date',
+    BookOutOfDateAriaLabel: 'Book — Memory out of date',
+    TwoBadge: '2',
+  }),
+  Action: Object.freeze({
+    Dismissed: 'dismissed',
+    Ruled: 'ruled',
+    Told: 'told',
+  }),
+  Css: Object.freeze({
+    StylesFile: 'styles.css',
+    Utf8: 'utf8',
+    EditingRuleSelector: '.turn-card.turn-card-editing',
+    EditingWidthDecl: 'width: 100%',
+    EditorTextareaSelector: '.inline-editor textarea.field-control',
+    EditorMinHeightDecl: 'min-height: 140px',
+    TabBtnSelector: '.tab-btn',
+    TabBtnOverflowDecl: 'overflow: hidden',
+  }),
+  Sample: Object.freeze({
+    FindingContraId: 'find-contra',
+    FindingLeakSceneId: 'find-leak-scene',
+    FindingLeakCastId: 'find-leak-cast',
+    FindingLeakFallbackId: 'find-leak-fallback',
+    FindingLeakNoFactId: 'find-leak-no-fact',
+    FindingLeakNoSpeakerId: 'find-leak-no-speaker',
+    FindingAliasId: 'find-alias',
+    CharLyraId: 'char-lyra',
+    CharLyraName: 'Lyra',
+    CharTobinId: 'char-tobin',
+    CharTobinName: 'Tobin',
+    CharMissingId: 'char-missing',
+    FactOneId: 'fact-1',
+    FactTwoId: 'fact-2',
+    FactThreeId: 'fact-3',
+    FactFiveId: 'fact-5',
+    SubjectRaiders: 'The Seven Raiders',
+    CategoryFeature: 'feature',
+    CategorySecret: 'secret',
+    CategoryAka: 'aka',
+    BookSilverCloak: 'Silver cloak',
+    LegacyContraSummary: 'Contradicts The Seven Raiders\'s feature: book states "Silver cloak"',
+    SummaryContra: 'Cloak color mismatch.',
+    SummaryLeak: 'Secret leaked.',
+    SummaryAlias: 'Name spelling mismatch.',
+    QuoteCrimsonCloak: 'crimson cloak',
+    QuoteWhisperedSecret: 'whispered the code',
+    CustomObsidianCloak: 'obsidian cloak',
+    WhitespaceOnly: '   ',
+    EmptyText: '',
+    PreservedDraft: 'preserved draft',
+    ResolveFailure: 'Save failed',
+    QuoteAlric: 'Alric',
+    EditedAlricVane: 'Alric Vane',
+    TurnOneId: 'turn-1',
+    TurnTwoId: 'turn-2',
+    BeatZeroId: 'beat-0',
+    BeatOneId: 'beat-1',
+    PlayerLabel: 'Player',
+    NarratorLabel: 'Narrator',
+    PlayerText: 'I step inside.',
+    NarratorText: 'Lantern light flickers.',
+    LyraText: 'Keep your voice down.',
+    EditedText: 'Updated line.',
+  }),
+});
+
+describe(FindingsEditorBookBadgeSuite.SuiteName, () => {
+  /**
+   * @param {((findingId: string, payload: object) => Promise<void>)} [onResolveFinding]
+   * @returns {{drawer: InspectorDrawer, drawerEl: object}}
+   */
+  function createFindingsTestDrawer(onResolveFinding = async () => {}) {
+    const suite = FindingsEditorBookBadgeSuite;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const drawerEl = shell.querySelector(suite.Selector.Drawer);
+    const drawer = new InspectorDrawer({
+      drawerElement: drawerEl,
+      backdropElement: shell.querySelector(suite.Selector.Backdrop),
+      documentRef,
+      callbacks: {
+        onOpenChange: () => {},
+        onTabChange: async () => {},
+        onResolveFinding,
+      },
+    });
+    drawer.setCampaign(BrowserCampaign);
+    drawer.setTab(suite.Tab.Findings);
+    return { drawer, drawerEl };
+  }
+
+  /**
+   * @returns {{chatView: ChatView, chatContainer: object, resolveSave: (() => void)}}
+   */
+  function createEditorChatHarness() {
+    const suite = FindingsEditorBookBadgeSuite;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const chatContainer = shell.querySelector(suite.Selector.ChatView);
+    let pendingResolve = () => {};
+    const chatView = new ChatView({
+      container: chatContainer,
+      documentRef,
+      onLoadEarlier: async () => {},
+      onRegenerate: async () => {},
+      onSaveEdit: async () => {
+        await new Promise((resolve) => {
+          pendingResolve = resolve;
+        });
+      },
+      onRequestDelete: () => {},
+    });
+    return {
+      chatView,
+      chatContainer,
+      resolveSave: () => pendingResolve(),
+    };
+  }
+
+  it('renders contradiction cards with Keep book, Override book, quote prefill, associated label, null on clear, and draft preservation on failure', async () => {
+    const suite = FindingsEditorBookBadgeSuite;
+    const resolvedCalls = [];
+    let shouldFail = false;
+    const { drawer, drawerEl } = createFindingsTestDrawer(async (findingId, payload) => {
+      resolvedCalls.push([findingId, payload]);
+      if (shouldFail) {
+        throw new Error(suite.Sample.ResolveFailure);
+      }
+    });
+
+    const contradictionFinding = {
+      id: suite.Sample.FindingContraId,
+      kind: FindingKind.Contradiction,
+      subjectName: suite.Sample.SubjectRaiders,
+      category: suite.Sample.CategoryFeature,
+      bookText: suite.Sample.BookSilverCloak,
+      summary: suite.Sample.LegacyContraSummary,
+      quote: suite.Sample.QuoteCrimsonCloak,
+    };
+    const seedContradiction = () => {
+      drawer.setFindingsPage({
+        total: suite.Number.One,
+        nextCursor: null,
+        items: [contradictionFinding],
+      });
+    };
+    seedContradiction();
+
+    const contraCard = drawerEl.querySelector(suite.Selector.ItemCard);
+    const contraHeadRow = contraCard.querySelector(suite.Selector.ItemCardRow);
+    assert.equal(contraHeadRow.querySelector(suite.Selector.TagPill).textContent, suite.Label.BadgeContradiction);
+    assert.equal(contraHeadRow.querySelector(suite.Selector.ItemMeta).textContent, suite.Sample.CategoryFeature);
+    assert.equal(
+      contraHeadRow.querySelectorAll(suite.Selector.ItemMeta).some((metaEl) => metaEl.textContent === suite.Sample.SubjectRaiders),
+      false,
+    );
+    const contraTitle = contraCard.querySelector(suite.Selector.ItemTitle);
+    assert.equal(contraTitle.textContent, suite.Sample.SubjectRaiders);
+    assert.equal(contraTitle.textContent.includes(suite.Label.BookStatesFragment), false);
+    const contraMetas = contraCard.querySelectorAll(suite.Selector.ItemMeta).map((metaEl) => metaEl.textContent);
+    assert.equal(contraMetas[suite.Number.One], suite.Label.BookLineSilverCloak);
+    assert.equal(contraMetas[suite.Number.Two], suite.Label.StoryLineCrimsonCloak);
+    assert.equal(
+      contraMetas.filter((metaText) => metaText.includes(suite.Sample.BookSilverCloak)).length,
+      suite.Number.One,
+    );
+
+    assert.equal(
+      drawerEl.querySelectorAll(suite.Selector.ButtonTag).some((btn) => btn.textContent === suite.Label.TheyWereTold),
+      false,
+    );
+    assert.notEqual(findButton(drawerEl, suite.Label.KeepBook), null);
+    assert.notEqual(findButton(drawerEl, suite.Label.OverrideBook), null);
+
+    const inputSelector = `${suite.Selector.ReplacementPrefix}${suite.Sample.FindingContraId}`;
+    const initialInput = drawerEl.querySelector(inputSelector);
+    assert.notEqual(initialInput, null);
+    assert.equal(initialInput.value, suite.Sample.QuoteCrimsonCloak);
+    const matchingLabel = drawerEl.querySelectorAll(suite.Selector.LabelTag).find(
+      (labelEl) => labelEl.getAttribute(suite.Attr.For) === initialInput.id,
+    );
+    assert.notEqual(matchingLabel, undefined);
+    assert.equal(matchingLabel.textContent, suite.Label.OverrideInput);
+
+    await findButton(drawerEl, suite.Label.OverrideBook).dispatchEvent(suite.Event.Click);
+    assert.deepEqual(resolvedCalls.pop(), [
+      suite.Sample.FindingContraId,
+      { action: suite.Action.Ruled, replacementText: suite.Sample.QuoteCrimsonCloak },
+    ]);
+
+    seedContradiction();
+    const customInput = drawerEl.querySelector(inputSelector);
+    customInput.value = suite.Sample.CustomObsidianCloak;
+    await customInput.dispatchEvent(suite.Event.Input);
+    await findButton(drawerEl, suite.Label.OverrideBook).dispatchEvent(suite.Event.Click);
+    assert.deepEqual(resolvedCalls.pop(), [
+      suite.Sample.FindingContraId,
+      { action: suite.Action.Ruled, replacementText: suite.Sample.CustomObsidianCloak },
+    ]);
+
+    seedContradiction();
+    const clearInput = drawerEl.querySelector(inputSelector);
+    clearInput.value = suite.Sample.WhitespaceOnly;
+    await clearInput.dispatchEvent(suite.Event.Input);
+    await findButton(drawerEl, suite.Label.OverrideBook).dispatchEvent(suite.Event.Click);
+    assert.deepEqual(resolvedCalls.pop(), [
+      suite.Sample.FindingContraId,
+      { action: suite.Action.Ruled, replacementText: null },
+    ]);
+
+    seedContradiction();
+    await findButton(drawerEl, suite.Label.KeepBook).dispatchEvent(suite.Event.Click);
+    assert.deepEqual(resolvedCalls.pop(), [
+      suite.Sample.FindingContraId,
+      { action: suite.Action.Dismissed },
+    ]);
+
+    seedContradiction();
+    const failInput = drawerEl.querySelector(inputSelector);
+    failInput.value = suite.Sample.PreservedDraft;
+    await failInput.dispatchEvent(suite.Event.Input);
+    shouldFail = true;
+    await findButton(drawerEl, suite.Label.OverrideBook).dispatchEvent(suite.Event.Click);
+    assert.deepEqual(listAlertTexts(drawerEl, suite.Selector.DangerAlert), [suite.Sample.ResolveFailure]);
+    assert.equal(drawerEl.querySelector(inputSelector).value, suite.Sample.PreservedDraft);
+
+    drawer.setFindingsPage({
+      total: suite.Number.One,
+      nextCursor: null,
+      items: [
+        {
+          id: suite.Sample.FindingContraId,
+          kind: FindingKind.Contradiction,
+          summary: suite.Sample.SummaryContra,
+        },
+      ],
+    });
+    assert.equal(drawerEl.querySelector(suite.Selector.ItemTitle).textContent, suite.Sample.SummaryContra);
+  });
+
+  it('renders secret_leak cards with speaker-named told button, fallback label, no replacement input, and missing-id guards', async () => {
+    const suite = FindingsEditorBookBadgeSuite;
+    const resolvedCalls = [];
+    const { drawer, drawerEl } = createFindingsTestDrawer(async (findingId, payload) => {
+      resolvedCalls.push([findingId, payload]);
+    });
+
+    drawer.setSceneCast([{ id: suite.Sample.CharLyraId, name: suite.Sample.CharLyraName, archived: false }]);
+    drawer.setCastPage({
+      items: [{ id: suite.Sample.CharTobinId, name: suite.Sample.CharTobinName, archived: false }],
+      total: suite.Number.One,
+      nextCursor: null,
+    });
+    drawer.setFindingsPage({
+      total: suite.Number.Three,
+      nextCursor: null,
+      items: [
+        {
+          id: suite.Sample.FindingLeakSceneId,
+          kind: FindingKind.SecretLeak,
+          category: suite.Sample.CategorySecret,
+          subjectName: suite.Sample.SubjectRaiders,
+          bookText: suite.Sample.BookSilverCloak,
+          quote: suite.Sample.QuoteWhisperedSecret,
+          summary: suite.Sample.SummaryLeak,
+          factId: suite.Sample.FactOneId,
+          speakerCharacterId: suite.Sample.CharLyraId,
+        },
+        {
+          id: suite.Sample.FindingLeakCastId,
+          kind: FindingKind.SecretLeak,
+          summary: suite.Sample.SummaryLeak,
+          factId: suite.Sample.FactTwoId,
+          speakerCharacterId: suite.Sample.CharTobinId,
+        },
+        {
+          id: suite.Sample.FindingLeakFallbackId,
+          kind: FindingKind.SecretLeak,
+          subjectName: suite.Sample.SubjectRaiders,
+          summary: suite.Sample.EmptyText,
+          factId: suite.Sample.FactThreeId,
+          speakerCharacterId: suite.Sample.CharMissingId,
+        },
+      ],
+    });
+
+    const leakCards = drawerEl.querySelectorAll(suite.Selector.ItemCard);
+    const firstLeakHead = leakCards[suite.Number.Zero].querySelector(suite.Selector.ItemCardRow);
+    assert.equal(firstLeakHead.querySelector(suite.Selector.TagPill).textContent, suite.Label.BadgeSecretLeak);
+    assert.equal(firstLeakHead.querySelector(suite.Selector.ItemMeta).textContent, suite.Sample.CategorySecret);
+    assert.equal(leakCards[suite.Number.Zero].querySelector(suite.Selector.ItemTitle).textContent, suite.Sample.SummaryLeak);
+    const firstLeakMetas = leakCards[suite.Number.Zero].querySelectorAll(suite.Selector.ItemMeta).map((metaEl) => metaEl.textContent);
+    assert.equal(firstLeakMetas.includes(suite.Label.BookLineSilverCloak), true);
+    assert.equal(firstLeakMetas.includes(suite.Label.StoryLineWhisperedSecret), true);
+    assert.equal(leakCards[suite.Number.Two].querySelector(suite.Selector.ItemTitle).textContent, suite.Sample.SubjectRaiders);
+
+    assert.equal(drawerEl.querySelectorAll(suite.Selector.InputTag).length, suite.Number.Zero);
+    assert.equal(
+      drawerEl.querySelectorAll(suite.Selector.ButtonTag).some((btn) => btn.textContent === suite.Label.OverrideBook),
+      false,
+    );
+    const lyraBtn = findButton(drawerEl, suite.Label.LyraWasTold);
+    const tobinBtn = findButton(drawerEl, suite.Label.TobinWasTold);
+    const fallbackBtn = findButton(drawerEl, suite.Label.TheyWereTold);
+    assert.equal(lyraBtn.disabled, false);
+    assert.equal(tobinBtn.disabled, false);
+    assert.equal(fallbackBtn.disabled, false);
+
+    await lyraBtn.dispatchEvent(suite.Event.Click);
+    assert.deepEqual(resolvedCalls.pop(), [suite.Sample.FindingLeakSceneId, { action: suite.Action.Told }]);
+
+    const dismissButtons = drawerEl.querySelectorAll(suite.Selector.ButtonTag).filter(
+      (btn) => btn.textContent === suite.Label.Dismiss,
+    );
+    assert.equal(dismissButtons.length, suite.Number.Three);
+    await dismissButtons[suite.Number.One].dispatchEvent(suite.Event.Click);
+    assert.deepEqual(resolvedCalls.pop(), [suite.Sample.FindingLeakCastId, { action: suite.Action.Dismissed }]);
+
+    drawer.setFindingsPage({
+      total: suite.Number.Two,
+      nextCursor: null,
+      items: [
+        {
+          id: suite.Sample.FindingLeakNoFactId,
+          kind: FindingKind.SecretLeak,
+          summary: suite.Sample.SummaryLeak,
+          factId: suite.Sample.WhitespaceOnly,
+          speakerCharacterId: suite.Sample.CharLyraId,
+        },
+        {
+          id: suite.Sample.FindingLeakNoSpeakerId,
+          kind: FindingKind.SecretLeak,
+          summary: suite.Sample.SummaryLeak,
+          factId: suite.Sample.FactFiveId,
+          speakerCharacterId: suite.Sample.WhitespaceOnly,
+        },
+      ],
+    });
+    const disabledLyraBtn = findButton(drawerEl, suite.Label.LyraWasTold);
+    const disabledFallbackBtn = findButton(drawerEl, suite.Label.TheyWereTold);
+    assert.equal(disabledLyraBtn.disabled, true);
+    assert.equal(disabledFallbackBtn.disabled, true);
+    await disabledLyraBtn.dispatchEvent(suite.Event.Click);
+    await disabledFallbackBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(resolvedCalls.length, suite.Number.Zero);
+  });
+
+  it('renders name_mismatch cards with Add alias, toggles disabled live without replacing the input element, and guards empty clicks', async () => {
+    const suite = FindingsEditorBookBadgeSuite;
+    const resolvedCalls = [];
+    const { drawer, drawerEl } = createFindingsTestDrawer(async (findingId, payload) => {
+      resolvedCalls.push([findingId, payload]);
+    });
+
+    drawer.setFindingsPage({
+      total: suite.Number.One,
+      nextCursor: null,
+      items: [
+        {
+          id: suite.Sample.FindingAliasId,
+          kind: FindingKind.NameMismatch,
+          subjectName: suite.Sample.QuoteAlric,
+          category: suite.Sample.CategoryAka,
+          bookText: suite.Sample.QuoteAlric,
+          summary: suite.Sample.SummaryAlias,
+          quote: suite.Sample.EditedAlricVane,
+        },
+      ],
+    });
+
+    const aliasCard = drawerEl.querySelector(suite.Selector.ItemCard);
+    const aliasHeadRow = aliasCard.querySelector(suite.Selector.ItemCardRow);
+    assert.equal(aliasHeadRow.querySelector(suite.Selector.TagPill).textContent, suite.Label.BadgeNameMismatch);
+    assert.equal(aliasHeadRow.querySelectorAll(suite.Selector.ItemMeta).length, suite.Number.Zero);
+    assert.equal(aliasCard.querySelector(suite.Selector.ItemTitle).textContent, suite.Label.ExpectedAliasTitle);
+    const aliasMetas = aliasCard.querySelectorAll(suite.Selector.ItemMeta).map((metaEl) => metaEl.textContent);
+    assert.equal(
+      aliasMetas.some((metaText) => (
+        metaText.startsWith(suite.Label.BookLinePrefix) ||
+        metaText.startsWith(suite.Label.QuoteLinePrefix) ||
+        metaText.startsWith(suite.Label.StoryLinePrefix)
+      )),
+      false,
+    );
+
+    assert.equal(
+      drawerEl.querySelectorAll(suite.Selector.ButtonTag).some((btn) => btn.textContent === suite.Label.TheyWereTold),
+      false,
+    );
+    assert.notEqual(findButton(drawerEl, suite.Label.Dismiss), null);
+
+    const inputSelector = `${suite.Selector.ReplacementPrefix}${suite.Sample.FindingAliasId}`;
+    const aliasInput = drawerEl.querySelector(inputSelector);
+    const addAliasBtn = findButton(drawerEl, suite.Label.AddAlias);
+    assert.equal(aliasInput.value, suite.Sample.EditedAlricVane);
+    assert.equal(addAliasBtn.disabled, false);
+
+    aliasInput.value = suite.Sample.WhitespaceOnly;
+    await aliasInput.dispatchEvent(suite.Event.Input);
+    assert.equal(drawerEl.querySelector(inputSelector), aliasInput);
+    assert.equal(addAliasBtn.disabled, true);
+    await addAliasBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(resolvedCalls.length, suite.Number.Zero);
+
+    aliasInput.value = suite.Sample.QuoteAlric;
+    await aliasInput.dispatchEvent(suite.Event.Input);
+    assert.equal(drawerEl.querySelector(inputSelector), aliasInput);
+    assert.equal(addAliasBtn.disabled, false);
+    await addAliasBtn.dispatchEvent(suite.Event.Click);
+    assert.deepEqual(resolvedCalls, [
+      [suite.Sample.FindingAliasId, { action: suite.Action.Ruled, replacementText: suite.Sample.QuoteAlric }],
+    ]);
+
+    drawer.setFindingsPage({
+      total: suite.Number.One,
+      nextCursor: null,
+      items: [
+        {
+          id: suite.Sample.FindingAliasId,
+          kind: FindingKind.NameMismatch,
+          summary: suite.Sample.SummaryAlias,
+          quote: suite.Sample.EditedAlricVane,
+        },
+      ],
+    });
+    assert.equal(drawerEl.querySelector(suite.Selector.ItemTitle).textContent, suite.Sample.SummaryAlias);
+  });
+
+  it('marks only the active card with .turn-card-editing, sets textarea rows=7, hides Edit, omits continuation header, and clears on Cancel/Save', async () => {
+    const suite = FindingsEditorBookBadgeSuite;
+    const harness = createEditorChatHarness();
+    harness.chatView.setCampaignActive(true);
+    harness.chatView.setCampaignType(CampaignType.Ensemble);
+    harness.chatView.setTurnsPage({
+      total: suite.Number.Two,
+      nextCursor: null,
+      items: [
+        {
+          id: suite.Sample.TurnOneId,
+          seq: suite.Number.One,
+          role: TurnRole.User,
+          mode: TurnMode.Normal,
+          sceneNumber: suite.Number.One,
+          rawText: suite.Sample.PlayerText,
+          beats: [
+            {
+              id: null,
+              speakerType: SpeakerType.Player,
+              characterId: null,
+              speakerName: suite.Sample.PlayerLabel,
+              text: suite.Sample.PlayerText,
+            },
+          ],
+        },
+        {
+          id: suite.Sample.TurnTwoId,
+          seq: suite.Number.Two,
+          role: TurnRole.Assistant,
+          mode: TurnMode.Normal,
+          sceneNumber: suite.Number.One,
+          rawText: suite.Sample.LyraText,
+          beats: [
+            {
+              id: suite.Sample.BeatZeroId,
+              speakerType: SpeakerType.Narrator,
+              characterId: null,
+              speakerName: suite.Sample.NarratorLabel,
+              text: suite.Sample.NarratorText,
+            },
+            {
+              id: suite.Sample.BeatOneId,
+              speakerType: SpeakerType.Character,
+              characterId: suite.Sample.CharLyraId,
+              speakerName: suite.Sample.CharLyraName,
+              text: suite.Sample.LyraText,
+            },
+          ],
+        },
+      ],
+    });
+
+    const editBtnsInitial = harness.chatContainer.querySelectorAll(suite.Selector.ButtonTag).filter(
+      (btn) => btn.textContent === suite.Label.Edit,
+    );
+    assert.equal(editBtnsInitial.length, suite.Number.Three);
+    await editBtnsInitial[suite.Number.Zero].dispatchEvent(suite.Event.Click);
+
+    const playerEditingCards = harness.chatContainer.querySelectorAll(suite.Selector.TurnCardEditing);
+    assert.equal(playerEditingCards.length, suite.Number.One);
+    assert.equal(playerEditingCards[suite.Number.Zero].classList.contains(suite.Selector.BeatCardPlayer.slice(suite.Number.One)), true);
+    assert.equal(playerEditingCards[suite.Number.Zero].querySelector(suite.Selector.TextareaTag).rows, suite.Number.EditRows);
+    assert.equal(
+      playerEditingCards[suite.Number.Zero].querySelectorAll(suite.Selector.ButtonTag).some((btn) => btn.textContent === suite.Label.Edit),
+      false,
+    );
+    await findButton(playerEditingCards[suite.Number.Zero], suite.Label.Cancel).dispatchEvent(suite.Event.Click);
+    assert.equal(harness.chatContainer.querySelectorAll(suite.Selector.TurnCardEditing).length, suite.Number.Zero);
+
+    const editBtnsBeforeBeatZero = harness.chatContainer.querySelectorAll(suite.Selector.ButtonTag).filter(
+      (btn) => btn.textContent === suite.Label.Edit,
+    );
+    await editBtnsBeforeBeatZero[suite.Number.One].dispatchEvent(suite.Event.Click);
+    const beatZeroEditingCards = harness.chatContainer.querySelectorAll(suite.Selector.TurnCardEditing);
+    assert.equal(beatZeroEditingCards.length, suite.Number.One);
+    assert.notEqual(beatZeroEditingCards[suite.Number.Zero].querySelector(suite.Selector.TurnHeader), null);
+    assert.equal(beatZeroEditingCards[suite.Number.Zero].querySelector(suite.Selector.TextareaTag).rows, suite.Number.EditRows);
+    assert.equal(
+      beatZeroEditingCards[suite.Number.Zero].querySelectorAll(suite.Selector.ButtonTag).some((btn) => btn.textContent === suite.Label.Edit),
+      false,
+    );
+    await findButton(beatZeroEditingCards[suite.Number.Zero], suite.Label.Cancel).dispatchEvent(suite.Event.Click);
+    assert.equal(harness.chatContainer.querySelectorAll(suite.Selector.TurnCardEditing).length, suite.Number.Zero);
+
+    const editBtnsBeforeNpc = harness.chatContainer.querySelectorAll(suite.Selector.ButtonTag).filter(
+      (btn) => btn.textContent === suite.Label.Edit,
+    );
+    await editBtnsBeforeNpc[suite.Number.Two].dispatchEvent(suite.Event.Click);
+    const npcEditingCards = harness.chatContainer.querySelectorAll(suite.Selector.TurnCardEditing);
+    assert.equal(npcEditingCards.length, suite.Number.One);
+    const npcCard = npcEditingCards[suite.Number.Zero];
+    assert.equal(npcCard.classList.contains(suite.Selector.BeatCardNpc.slice(suite.Number.One)), true);
+    assert.equal(npcCard.classList.contains(suite.Selector.BeatCardContinuation.slice(suite.Number.One)), true);
+    assert.equal(npcCard.querySelector(suite.Selector.TurnHeader), null);
+    assert.equal(npcCard.querySelector(suite.Selector.TextareaTag).rows, suite.Number.EditRows);
+    assert.equal(
+      npcCard.querySelectorAll(suite.Selector.ButtonTag).some((btn) => btn.textContent === suite.Label.Edit),
+      false,
+    );
+
+    const npcTextarea = npcCard.querySelector(suite.Selector.TextareaTag);
+    npcTextarea.value = suite.Sample.EditedText;
+    await npcTextarea.dispatchEvent(suite.Event.Input);
+    const savePromise = npcCard.querySelector(suite.Selector.InlineEditor).dispatchEvent(suite.Event.Submit);
+    harness.resolveSave();
+    await savePromise;
+    assert.equal(harness.chatContainer.querySelectorAll(suite.Selector.TurnCardEditing).length, suite.Number.Zero);
+
+    harness.chatView.setCampaignType(CampaignType.Solo);
+    harness.chatView.setTurnsPage({
+      total: suite.Number.One,
+      nextCursor: null,
+      items: [
+        {
+          id: suite.Sample.TurnOneId,
+          seq: suite.Number.One,
+          role: TurnRole.Assistant,
+          mode: TurnMode.Normal,
+          sceneNumber: suite.Number.One,
+          rawText: suite.Sample.NarratorText,
+          beats: [],
+        },
+      ],
+    });
+    await findButton(harness.chatContainer, suite.Label.Edit).dispatchEvent(suite.Event.Click);
+    const soloEditingCards = harness.chatContainer.querySelectorAll(suite.Selector.TurnCardEditing);
+    assert.equal(soloEditingCards.length, suite.Number.One);
+    assert.equal(soloEditingCards[suite.Number.Zero].querySelector(suite.Selector.TextareaTag).rows, suite.Number.EditRows);
+    assert.equal(
+      soloEditingCards[suite.Number.Zero].querySelectorAll(suite.Selector.ButtonTag).some((btn) => btn.textContent === suite.Label.Edit),
+      false,
+    );
+    const soloSavePromise = soloEditingCards[suite.Number.Zero].querySelector(suite.Selector.InlineEditor).dispatchEvent(suite.Event.Submit);
+    harness.resolveSave();
+    await soloSavePromise;
+    assert.equal(harness.chatContainer.querySelectorAll(suite.Selector.TurnCardEditing).length, suite.Number.Zero);
+  });
+
+  it('defines .turn-card.turn-card-editing, .inline-editor textarea height, and .tab-btn overflow: hidden in styles.css', () => {
+    const suite = FindingsEditorBookBadgeSuite;
+    const stylesCss = fs.readFileSync(path.join(PublicDirPath, suite.Css.StylesFile), suite.Css.Utf8);
+    const parsedRules = parseCssRules(stylesCss);
+
+    const editingRule = parsedRules.find(
+      (rule) => rule.selector === suite.Css.EditingRuleSelector && rule.atRules.length === suite.Number.Zero,
+    );
+    assert.notEqual(editingRule, undefined);
+    assert.equal(editingRule.body.includes(suite.Css.EditingWidthDecl), true);
+
+    const textareaRule = parsedRules.find(
+      (rule) => rule.selector === suite.Css.EditorTextareaSelector && rule.atRules.length === suite.Number.Zero,
+    );
+    assert.notEqual(textareaRule, undefined);
+    assert.equal(textareaRule.body.includes(suite.Css.EditorMinHeightDecl), true);
+
+    const tabBtnRule = parsedRules.find(
+      (rule) => rule.selector === suite.Css.TabBtnSelector && rule.atRules.length === suite.Number.Zero,
+    );
+    assert.notEqual(tabBtnRule, undefined);
+    assert.equal(tabBtnRule.body.includes(suite.Css.TabBtnOverflowDecl), true);
+  });
+
+  it('shows .pending-dot with title/aria-label on #drawer-tab-book when memory is dirty, prioritizes numeric alerts, and clears when clean', () => {
+    const suite = FindingsEditorBookBadgeSuite;
+    const { drawer, drawerEl } = createFindingsTestDrawer();
+    drawer.setTab(suite.Tab.Memory);
+
+    drawer.setBrainWaitingCounts({ pending: suite.Number.Zero, needsReview: suite.Number.Zero });
+    drawer.setFindingsPage({ total: suite.Number.Zero, nextCursor: null, items: [] });
+    drawer.setMemoryPage({ items: [], total: suite.Number.Zero, nextCursor: null, dirty: true });
+
+    const bookTab = drawerEl.querySelector(suite.Selector.BookTabBtn);
+    const pendingDot = bookTab.querySelector(suite.Selector.PendingDot);
+    assert.notEqual(pendingDot, null);
+    assert.equal(pendingDot.getAttribute(suite.Attr.AriaHidden), suite.Attr.TrueValue);
+    assert.equal(bookTab.querySelector(suite.Selector.TagPill), null);
+    assert.equal(bookTab.textContent.includes(suite.Label.OutOfDate), false);
+    assert.equal(bookTab.getAttribute(suite.Attr.Title), suite.Label.BookOutOfDateTitle);
+    assert.equal(bookTab.getAttribute(suite.Attr.AriaLabel), suite.Label.BookOutOfDateAriaLabel);
+
+    const memorySubtab = drawerEl.querySelector(suite.Selector.MemorySubtabBtn);
+    assert.equal(memorySubtab.querySelector(suite.Selector.TagPill).textContent, suite.Label.OutOfDate);
+
+    drawer.setFindingsPage({
+      total: suite.Number.Two,
+      nextCursor: null,
+      items: [
+        { id: suite.Sample.FindingContraId, kind: FindingKind.Contradiction, summary: suite.Sample.SummaryContra },
+        { id: suite.Sample.FindingAliasId, kind: FindingKind.NameMismatch, summary: suite.Sample.SummaryAlias },
+      ],
+    });
+    const bookTabWithAlerts = drawerEl.querySelector(suite.Selector.BookTabBtn);
+    assert.equal(bookTabWithAlerts.querySelector(suite.Selector.PendingDot), null);
+    const alertBadge = bookTabWithAlerts.querySelector(suite.Selector.TagPill);
+    assert.notEqual(alertBadge, null);
+    assert.equal(alertBadge.classList.contains(suite.Selector.WarningClass), true);
+    assert.equal(alertBadge.textContent, suite.Label.TwoBadge);
+    assert.equal(bookTabWithAlerts.getAttribute(suite.Attr.Title), null);
+    assert.equal(bookTabWithAlerts.getAttribute(suite.Attr.AriaLabel), null);
+
+    drawer.setFindingsPage({ total: suite.Number.Zero, nextCursor: null, items: [] });
+    drawer.setMemoryPage({ items: [], total: suite.Number.Zero, nextCursor: null, dirty: false });
+    const bookTabClean = drawerEl.querySelector(suite.Selector.BookTabBtn);
+    assert.equal(bookTabClean.querySelector(suite.Selector.PendingDot), null);
+    assert.equal(bookTabClean.querySelector(suite.Selector.TagPill), null);
+    assert.equal(bookTabClean.getAttribute(suite.Attr.Title), null);
+    assert.equal(bookTabClean.getAttribute(suite.Attr.AriaLabel), null);
   });
 });

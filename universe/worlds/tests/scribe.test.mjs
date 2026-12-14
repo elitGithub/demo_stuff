@@ -14212,5 +14212,201 @@ describe(AKA_HYGIENE_SUITE.SuiteName, () => {
   });
 });
 
+const PEDANT_FINDING_SUMMARY_SUITE = Object.freeze({
+  SuiteName: 'PedantService concise summaries (Fork 5 Spec §2.1)',
+  Number: Object.freeze({
+    Zero: 0,
+    Two: 2,
+    SceneOne: 1,
+    SceneTwo: 2,
+    Day: 1,
+  }),
+  Sample: Object.freeze({
+    GroupName: 'The Seven Raiders',
+    CategoryFeature: 'feature',
+    CategorySecret: 'secret',
+    FactCloaks: 'wear silver cloaks',
+    FactSluice: 'guard the north sluice',
+    SetupUserPrompt: 'Rowan checks the harbor ledger.',
+    SetupAssistantText: 'Mara notes the seven raiders wear silver cloaks and guard the north sluice.',
+    UserPrompt: 'Corin talks about the raiders.',
+    AssistantSummary: 'Corin speaks about the raiders.',
+    CorinText: 'The Seven Raiders wear crimson cloaks and guard the north sluice.',
+    TimeLabel: 'Dusk',
+    Location: 'Harbor Gate',
+    PedantReply: [
+      '=== CONTRADICTIONS',
+      'F1 | The Seven Raiders | feature | wear crimson cloaks',
+      '=== LEAKS',
+      'F2 | Corin | guard the north sluice',
+    ].join('\n'),
+    ExpectedContraSummary: 'Contradicts The Seven Raiders (feature)',
+    ExpectedLeakSummary: 'Corin may have leaked The Seven Raiders (secret)',
+    ForbiddenBookStates: 'book states',
+    ForbiddenPluralPossessive: '\'s',
+  }),
+});
+
+describe(PEDANT_FINDING_SUMMARY_SUITE.SuiteName, () => {
+  it('stores concise contradiction and secret_leak summaries without repeating bookText or pluralizing subject labels', async () => {
+    const suite = PEDANT_FINDING_SUMMARY_SUITE;
+    const { store, campaign, rowan, mara, corin } = createSeededCampaign();
+    try {
+      const log = ScribeLogCore.create();
+      let state = ScribeReplay.run(log, []);
+      for (const character of [rowan, mara, corin]) {
+        ScribeLogCore.syncCharacterSubject(log, state, {
+          subjectId: character.scribeSubjectId,
+          name: character.name,
+          aliases: character.aliases,
+        });
+        state = ScribeReplay.run(log, []);
+      }
+      store.saveScribeBook(campaign.id, { bookJson: JSON.stringify(log), lastTurnSeq: suite.Number.Zero, dirty: false });
+
+      const setupPair = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.Sample.SetupUserPrompt,
+          sceneNumber: suite.Number.SceneOne,
+          witnessIds: [rowan.id, mara.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: rowan.id,
+          speakerName: rowan.name,
+          text: suite.Sample.SetupUserPrompt,
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.Sample.SetupAssistantText,
+          sceneNumber: suite.Number.SceneOne,
+          witnessIds: [rowan.id, mara.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: mara.id,
+            speakerName: mara.name,
+            text: suite.Sample.SetupAssistantText,
+          },
+        ],
+        nextSceneState: {
+          ...campaign.sceneState,
+          sceneType: SceneType.Public,
+          presentIds: [rowan.id, mara.id],
+          remoteIds: [],
+        },
+      });
+
+      const scribeService = new ScribeService({ store });
+      const loaded = scribeService.loadState(campaign.id);
+      const sceneOps = scribeService.synthesizeSceneOperations(
+        loaded.turns,
+        new Map([[rowan.id, rowan], [mara.id, mara], [corin.id, corin]]),
+      );
+      ScribeLogCore.append(
+        loaded.log,
+        loaded.state,
+        [
+          ...sceneOps,
+          {
+            type: ScribeAnswer.Type.Subject,
+            label: suite.Sample.GroupName,
+            kind: ScribeCategory.SubjectKinds.Group,
+          },
+          {
+            type: ScribeAnswer.Type.Fact,
+            label: suite.Sample.GroupName,
+            category: suite.Sample.CategoryFeature,
+            target: null,
+            text: suite.Sample.FactCloaks,
+            position: suite.Number.Two,
+            hidden: false,
+          },
+          {
+            type: ScribeAnswer.Type.Fact,
+            label: suite.Sample.GroupName,
+            category: suite.Sample.CategorySecret,
+            target: null,
+            text: suite.Sample.FactSluice,
+            position: suite.Number.Two,
+            hidden: true,
+          },
+        ],
+        { messages: loaded.messages, origin: ScribeLogCore.Origin.Story },
+      );
+      store.saveScribeBook(campaign.id, {
+        bookJson: JSON.stringify(loaded.log),
+        lastTurnSeq: setupPair.assistantTurn.seq,
+        dirty: false,
+      });
+
+      const turnPair = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.Sample.UserPrompt,
+          sceneNumber: suite.Number.SceneTwo,
+          witnessIds: [rowan.id, mara.id, corin.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: rowan.id,
+          speakerName: rowan.name,
+          text: suite.Sample.UserPrompt,
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.Sample.AssistantSummary,
+          sceneNumber: suite.Number.SceneTwo,
+          witnessIds: [rowan.id, mara.id, corin.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: corin.id,
+            speakerName: corin.name,
+            text: suite.Sample.CorinText,
+          },
+        ],
+        nextSceneState: {
+          sceneNumber: suite.Number.SceneTwo,
+          day: suite.Number.Day,
+          timeLabel: suite.Sample.TimeLabel,
+          location: suite.Sample.Location,
+          sceneType: SceneType.Public,
+          presentIds: [rowan.id, mara.id, corin.id],
+          remoteIds: [],
+          offscreenNotes: {},
+          activeWalkOns: [],
+        },
+      });
+
+      const { client } = createFakeClient([suite.Sample.PedantReply], { store });
+      const pedantService = new PedantService({ store, client, scribeService });
+      const savedFindings = await pedantService.checkTurn({
+        campaignId: campaign.id,
+        turn: turnPair.assistantTurn,
+      });
+
+      assert.equal(savedFindings.length, suite.Number.Two);
+      const contradiction = savedFindings.find((item) => item.kind === FindingKind.Contradiction);
+      const secretLeak = savedFindings.find((item) => item.kind === FindingKind.SecretLeak);
+      assert.notEqual(contradiction, undefined);
+      assert.notEqual(secretLeak, undefined);
+
+      assert.equal(contradiction.summary, suite.Sample.ExpectedContraSummary);
+      assert.equal(contradiction.summary.includes(suite.Sample.ForbiddenBookStates), false);
+      assert.equal(contradiction.summary.includes(suite.Sample.ForbiddenPluralPossessive), false);
+      assert.equal(secretLeak.summary, suite.Sample.ExpectedLeakSummary);
+      assert.equal(secretLeak.summary.includes(suite.Sample.ForbiddenPluralPossessive), false);
+    } finally {
+      store.close();
+    }
+  });
+});
+
 
 

@@ -123,7 +123,8 @@ export class ChatView {
   static #Zero = 0;
   static #One = 1;
   static #Two = 2;
-  static #EditTextareaRows = 4;
+  static #TurnCardEditingClass = 'turn-card-editing';
+  static #EditTextareaRows = 7;
   static #Event = Object.freeze({
     Click: 'click',
     Change: 'change',
@@ -786,6 +787,7 @@ export class ChatView {
       if (isEnsemble) {
         for (let beatIndex = ChatView.#Zero; beatIndex < beats.length; beatIndex += ChatView.#One) {
           const beat = beats[beatIndex];
+          const isEditingBeat = this.#editingTurnId === turn.id && this.#editingBeatIndex === beatIndex;
           const beatCard = this.#documentRef.createElement(ChatView.#Tag.Article);
           const cardClasses = [ChatView.#TurnCardClass, ChatView.#BeatCardClass];
           if (beatIndex > ChatView.#Zero) {
@@ -798,29 +800,37 @@ export class ChatView {
             slug: null,
           });
           this.#applySpeakerCardClasses(cardClasses, speakerInfo);
+          if (isEditingBeat) {
+            cardClasses.push(ChatView.#TurnCardEditingClass);
+          }
           beatCard.className = cardClasses.join(ChatView.#Space);
           beatCard.setAttribute(ChatView.#DataTurnIdAttr, String(turn.id));
           beatCard.setAttribute(ChatView.#DataBeatIdAttr, beat.id ?? ChatView.#EmptyText);
 
-          const header = this.#documentRef.createElement(ChatView.#Tag.Div);
-          header.className = ChatView.#TurnHeaderClass;
-          let metaLeft = null;
-          if (beatIndex === ChatView.#Zero) {
-            metaLeft = this.#createTurnMeta(turn);
-          } else {
-            metaLeft = this.#documentRef.createElement(ChatView.#Tag.Div);
-            metaLeft.className = ChatView.#TurnMetaClass;
+          if (beatIndex === ChatView.#Zero || !isEditingBeat) {
+            const header = this.#documentRef.createElement(ChatView.#Tag.Div);
+            header.className = ChatView.#TurnHeaderClass;
+            let metaLeft = null;
+            if (beatIndex === ChatView.#Zero) {
+              metaLeft = this.#createTurnMeta(turn);
+            } else {
+              metaLeft = this.#documentRef.createElement(ChatView.#Tag.Div);
+              metaLeft.className = ChatView.#TurnMetaClass;
+            }
+            header.append(metaLeft);
+            if (!isEditingBeat) {
+              const editTrigger = this.#createEditButton(() => {
+                this.#editingTurnId = turn.id;
+                this.#editingBeatId = beat.id ?? null;
+                this.#editingBeatIndex = beatIndex;
+                this.#editingText = beat.text ?? ChatView.#EmptyText;
+                this.#editError = ChatView.#EmptyText;
+                this.render();
+              });
+              header.append(editTrigger);
+            }
+            beatCard.append(header);
           }
-          const editTrigger = this.#createEditButton(() => {
-            this.#editingTurnId = turn.id;
-            this.#editingBeatId = beat.id ?? null;
-            this.#editingBeatIndex = beatIndex;
-            this.#editingText = beat.text ?? ChatView.#EmptyText;
-            this.#editError = ChatView.#EmptyText;
-            this.render();
-          });
-          header.append(metaLeft, editTrigger);
-          beatCard.append(header);
 
           if (beatIndex === ChatView.#Zero && showOocPill) {
             const oocPill = this.#createOocPill(turn.oocNudge);
@@ -829,7 +839,7 @@ export class ChatView {
             }
           }
 
-          if (this.#editingTurnId === turn.id && this.#editingBeatIndex === beatIndex) {
+          if (isEditingBeat) {
             beatCard.append(this.#createInlineEditor(turn, beats, false));
           } else {
             const beatList = this.#documentRef.createElement(ChatView.#Tag.Div);
@@ -845,26 +855,34 @@ export class ChatView {
           nodes.push(beatCard);
         }
       } else {
+        const isEditingTurn = this.#editingTurnId === turn.id;
         const turnCard = this.#documentRef.createElement(ChatView.#Tag.Article);
         const soloRoleClass = turn.role === ChatView.#UserRole
           ? ChatView.#BeatCardPlayerClass
           : ChatView.#BeatCardNarratorClass;
-        turnCard.className = [ChatView.#TurnCardClass, roleClass, soloRoleClass].join(ChatView.#Space);
+        const turnCardClasses = [ChatView.#TurnCardClass, roleClass, soloRoleClass];
+        if (isEditingTurn) {
+          turnCardClasses.push(ChatView.#TurnCardEditingClass);
+        }
+        turnCard.className = turnCardClasses.join(ChatView.#Space);
         turnCard.setAttribute(ChatView.#DataTurnIdAttr, String(turn.id));
 
         const header = this.#documentRef.createElement(ChatView.#Tag.Div);
         header.className = ChatView.#TurnHeaderClass;
         const metaLeft = this.#createTurnMeta(turn);
-        const editTrigger = this.#createEditButton(() => {
-          const firstBeat = beats[ChatView.#Zero];
-          this.#editingTurnId = turn.id;
-          this.#editingBeatId = firstBeat.id ?? null;
-          this.#editingBeatIndex = ChatView.#Zero;
-          this.#editingText = firstBeat.text ?? turn.rawText ?? ChatView.#EmptyText;
-          this.#editError = ChatView.#EmptyText;
-          this.render();
-        });
-        header.append(metaLeft, editTrigger);
+        header.append(metaLeft);
+        if (!isEditingTurn) {
+          const editTrigger = this.#createEditButton(() => {
+            const firstBeat = beats[ChatView.#Zero];
+            this.#editingTurnId = turn.id;
+            this.#editingBeatId = firstBeat.id ?? null;
+            this.#editingBeatIndex = ChatView.#Zero;
+            this.#editingText = firstBeat.text ?? turn.rawText ?? ChatView.#EmptyText;
+            this.#editError = ChatView.#EmptyText;
+            this.render();
+          });
+          header.append(editTrigger);
+        }
         turnCard.append(header);
 
         if (showOocPill) {
@@ -874,7 +892,7 @@ export class ChatView {
           }
         }
 
-        if (this.#editingTurnId === turn.id) {
+        if (isEditingTurn) {
           turnCard.append(this.#createInlineEditor(turn, beats, beats.length > ChatView.#One));
         } else {
           const beatList = this.#documentRef.createElement(ChatView.#Tag.Div);

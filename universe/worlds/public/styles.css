@@ -1078,6 +1078,10 @@ textarea.field-control {
   color: var(--narrator-text);
 }
 
+.turn-card.turn-card-editing {
+  width: 100%;
+}
+
 .turn-card.beat-card-narrator .beat-action {
   color: var(--narrator-action);
 }
@@ -1523,6 +1527,11 @@ textarea.field-control {
   background-color: var(--bg-surface);
 }
 
+.inline-editor textarea.field-control {
+  min-height: 140px;
+  line-height: 1.55;
+}
+
 .composer-bar {
   position: relative;
   display: flex;
@@ -1846,6 +1855,7 @@ textarea.field-control {
   font-size: 0.8125rem;
   font-weight: 600;
   white-space: nowrap;
+  overflow: hidden;
   cursor: pointer;
   transition: background-color var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
 }

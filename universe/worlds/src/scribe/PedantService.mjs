@@ -814,7 +814,7 @@ export class PedantService {
         factId: fact.id,
         category: fact.category,
         bookText: fact.text,
-        summary: `Contradicts ${owner.label}'s ${fact.category}: book states "${fact.text}"`,
+        summary: `Contradicts ${owner.label} (${fact.category})`,
         quote: cleanedSaid,
       };
       const dedupeKey = JSON.stringify([item.kind, item.subjectId, item.speakerCharacterId, item.factId, item.quote]);
@@ -890,7 +890,7 @@ export class PedantService {
         factId: fact.id,
         category: fact.category,
         bookText: fact.text,
-        summary: `${speakerSubject.label} may have leaked ${owner.label}'s ${fact.category}`,
+        summary: `${speakerSubject.label} may have leaked ${owner.label} (${fact.category})`,
         quote: claim.words,
       };
       const dedupeKey = JSON.stringify([item.kind, item.subjectId, item.speakerCharacterId, item.factId, item.quote]);

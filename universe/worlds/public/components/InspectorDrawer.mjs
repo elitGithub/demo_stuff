@@ -72,6 +72,13 @@ export class InspectorDrawer {
     SubtabBtnClass: 'subtab-btn',
     SubtabActiveClass: 'subtab-btn is-active',
     PendingDotClass: 'pending-dot',
+    BookOutOfDateTitle: 'Memory out of date',
+    BookOutOfDateAriaLabel: 'Book — Memory out of date',
+    AriaLabel: 'aria-label',
+    AriaHidden: 'aria-hidden',
+    TitleAttr: 'title',
+    SpanTag: 'span',
+    WarningBadgeClass: 'is-warning',
     AriaSelected: 'aria-selected',
     RoleTablist: 'tablist',
     RoleTab: 'tab',
@@ -646,14 +653,53 @@ export class InspectorDrawer {
   static #Findings = Object.freeze({
     DismissAllButtonId: 'findings-dismiss-all-btn',
     DismissAllLabel: 'Dismiss all',
-    DismissAllVariant: 'ghost',
+    KindContradiction: 'contradiction',
+    KindSecretLeak: 'secret_leak',
+    KindNameMismatch: 'name_mismatch',
+    ContradictionBadgeLabel: 'Contradiction',
+    SecretLeakBadgeLabel: 'Secret Leak',
+    NameMismatchBadgeLabel: 'Name Mismatch',
+    ActionDismissed: 'dismissed',
+    ActionTold: 'told',
+    ActionRuled: 'ruled',
+    KeepBookLabel: 'Keep book',
+    DismissLabel: 'Dismiss',
     OverrideButtonLabel: 'Override book',
-    OverridePlaceholder: 'Optional replacement text for Override book',
-    OverrideHelperNote: 'Overriding replaces or removes the Scribe Book fact to match the story.',
+    AddAliasButtonLabel: 'Add alias',
+    FallbackToldLabel: 'They were told',
+    ToldLabelSuffix: ' was told',
+    WorkingLabel: 'Working...',
+    OverrideInputLabel: 'Replacement book fact (leave empty to remove)',
+    OverridePlaceholder: 'Leave empty to remove the book fact',
+    OverrideHelperNote: 'Keep book leaves the Scribe Book as-is. Override book writes the value above into the book (or removes the fact if empty).',
+    AliasInputLabel: 'Alias to add to book',
+    AliasPlaceholder: 'Enter alias to add',
+    AliasHelperNote: 'Dismiss ignores the misspelling. Add alias records the value above as a known name.',
+    ToldHelperNote: 'Records that this speaker already knew the hidden fact.',
+    BookPrefix: 'Book: ',
+    StoryPrefix: 'Story: ',
+    MisspellingQuoteOpen: '"',
+    MisspellingArrow: '" -> ',
+    MisspellingQuestion: '?',
+    ReplacementInputIdPrefix: 'finding-replacement-',
+    PrimaryVariant: 'primary',
+    GhostVariant: 'ghost',
+    CardListClass: 'card-list',
+    CardClass: 'item-card',
     HeaderRowClass: 'item-card-row',
+    ItemTitleClass: 'item-title',
+    ItemMetaClass: 'item-meta',
+    ActionRowClass: 'action-row-end',
+    FieldControlClass: 'field-control',
+    WarningBadgeClass: 'is-warning',
     DivTag: 'div',
+    SpanTag: 'span',
+    InputTag: 'input',
+    InputTypeText: 'text',
+    InputEvent: 'input',
     Zero: 0,
     FunctionType: 'function',
+    StringType: 'string',
   });
 
   static #AppearanceUi = Object.freeze({
@@ -4462,7 +4508,7 @@ export class InspectorDrawer {
           openHeader.append(
             this.#buildButton(InspectorDrawer.#Findings.DismissAllLabel, {
               id: InspectorDrawer.#Findings.DismissAllButtonId,
-              variant: InspectorDrawer.#Findings.DismissAllVariant,
+              variant: InspectorDrawer.#Findings.GhostVariant,
               compact: true,
               disabled: this.#findingsData.resolvingId !== null,
               onClick: () => {
@@ -4483,141 +4529,192 @@ export class InspectorDrawer {
         if (this.#findingsData.items.length === 0) {
           openSection.append(this.#buildAlert('No open Pedant findings.', 'info'));
         } else {
-          const findingsList = this.#documentRef.createElement('div');
-          findingsList.className = 'card-list';
+          const findingsCopy = InspectorDrawer.#Findings;
+          const findingsList = this.#documentRef.createElement(findingsCopy.DivTag);
+          findingsList.className = findingsCopy.CardListClass;
           for (const finding of this.#findingsData.items) {
-            const card = this.#documentRef.createElement('div');
-            card.className = 'item-card';
+            const card = this.#documentRef.createElement(findingsCopy.DivTag);
+            card.className = findingsCopy.CardClass;
 
-            const headRow = this.#documentRef.createElement('div');
-            headRow.className = 'item-card-row';
-            const kindLabel = finding.kind === 'secret_leak'
-              ? 'Secret Leak'
-              : finding.kind === 'name_mismatch'
-                ? 'Name Mismatch'
-                : 'Contradiction';
-            headRow.append(this.#buildBadge(kindLabel, 'is-warning'));
-            if (finding.subjectName) {
-              const subjectEl = this.#documentRef.createElement('span');
-              subjectEl.className = 'item-meta';
-              subjectEl.textContent = finding.subjectName;
-              headRow.append(subjectEl);
+            const subjectName = this.#trimFindingText(finding.subjectName);
+            const category = this.#trimFindingText(finding.category);
+            const bookText = this.#trimFindingText(finding.bookText);
+            const quote = this.#trimFindingText(finding.quote);
+            const summary = this.#trimFindingText(finding.summary);
+
+            const headRow = this.#documentRef.createElement(findingsCopy.DivTag);
+            headRow.className = findingsCopy.HeaderRowClass;
+            const kindLabel = finding.kind === findingsCopy.KindSecretLeak
+              ? findingsCopy.SecretLeakBadgeLabel
+              : finding.kind === findingsCopy.KindNameMismatch
+                ? findingsCopy.NameMismatchBadgeLabel
+                : findingsCopy.ContradictionBadgeLabel;
+            headRow.append(this.#buildBadge(kindLabel, findingsCopy.WarningBadgeClass));
+            if (finding.kind !== findingsCopy.KindNameMismatch && category.length > findingsCopy.Zero) {
+              const categoryEl = this.#documentRef.createElement(findingsCopy.SpanTag);
+              categoryEl.className = findingsCopy.ItemMetaClass;
+              categoryEl.textContent = category;
+              headRow.append(categoryEl);
             }
             card.append(headRow);
 
-            const summaryEl = this.#documentRef.createElement('div');
-            summaryEl.className = 'item-title';
-            summaryEl.textContent = finding.summary;
-            card.append(summaryEl);
-
-            if (finding.bookText) {
-              const bookEl = this.#documentRef.createElement('div');
-              bookEl.className = 'item-meta';
-              bookEl.textContent = `Book: ${finding.bookText}`;
-              card.append(bookEl);
-            }
-            if (finding.quote) {
-              const quoteEl = this.#documentRef.createElement('div');
-              quoteEl.className = 'item-meta';
-              quoteEl.textContent = `Quote: ${finding.quote}`;
-              card.append(quoteEl);
-            }
-
             const isResolving = this.#findingsData.resolvingId === finding.id;
-            const replacementInput = this.#documentRef.createElement('input');
-            replacementInput.type = 'text';
-            replacementInput.className = 'field-control';
-            replacementInput.placeholder = InspectorDrawer.#Findings.OverridePlaceholder;
-            replacementInput.value = this.#findingsData.replacements.get(finding.id) ?? '';
-            replacementInput.disabled = isResolving;
-            replacementInput.addEventListener('input', () => {
-              this.#findingsData.replacements.set(finding.id, replacementInput.value);
-            });
-            card.append(replacementInput);
+            const actionRow = this.#documentRef.createElement(findingsCopy.DivTag);
+            actionRow.className = findingsCopy.ActionRowClass;
 
-            const overrideHelp = this.#documentRef.createElement(InspectorDrawer.#Findings.DivTag);
-            overrideHelp.className = 'item-meta';
-            overrideHelp.textContent = InspectorDrawer.#Findings.OverrideHelperNote;
-            card.append(overrideHelp);
+            switch (finding.kind) {
+              case findingsCopy.KindSecretLeak: {
+                this.#appendFindingTitle(card, summary.length > findingsCopy.Zero ? summary : subjectName);
+                this.#appendFindingDetails(card, bookText, quote);
 
-            const actionRow = this.#documentRef.createElement('div');
-            actionRow.className = 'action-row-end';
-            const canTell = Boolean(finding.factId && finding.speakerCharacterId);
+                const speakerId = this.#trimFindingText(finding.speakerCharacterId);
+                const factId = this.#trimFindingText(finding.factId);
+                const speaker = speakerId.length === findingsCopy.Zero
+                  ? null
+                  : this.#sceneCast.find((character) => character.id === speakerId) ??
+                    this.#castData.items.find((character) => character.id === speakerId) ??
+                    null;
+                const speakerName = this.#trimFindingText(speaker?.name);
+                const toldLabel = speakerName.length > findingsCopy.Zero
+                  ? `${speakerName}${findingsCopy.ToldLabelSuffix}`
+                  : findingsCopy.FallbackToldLabel;
 
-            actionRow.append(
-              this.#buildButton('Dismiss', {
-                variant: 'ghost',
-                compact: true,
-                busy: isResolving,
-                busyLabel: 'Working...',
-                onClick: async () => {
-                  if (this.#findingsData.resolvingId !== null) {
-                    return;
-                  }
-                  this.#findingsData.resolvingId = finding.id;
-                  this.#findingsData.error = '';
-                  this.render();
-                  try {
-                    await this.#callbacks.onResolveFinding(finding.id, { action: 'dismissed' });
-                  } catch (resolveError) {
-                    this.#findingsData.error = ErrorText.of(resolveError);
-                  } finally {
-                    this.#findingsData.resolvingId = null;
-                    this.render();
-                  }
-                },
-              }),
-              this.#buildButton('They were told', {
-                variant: 'secondary',
-                compact: true,
-                busy: isResolving,
-                busyLabel: 'Working...',
-                disabled: !canTell,
-                onClick: async () => {
-                  if (this.#findingsData.resolvingId !== null || !canTell) {
-                    return;
-                  }
-                  this.#findingsData.resolvingId = finding.id;
-                  this.#findingsData.error = '';
-                  this.render();
-                  try {
-                    await this.#callbacks.onResolveFinding(finding.id, { action: 'told' });
-                  } catch (resolveError) {
-                    this.#findingsData.error = ErrorText.of(resolveError);
-                  } finally {
-                    this.#findingsData.resolvingId = null;
-                    this.render();
-                  }
-                },
-              }),
-              this.#buildButton(InspectorDrawer.#Findings.OverrideButtonLabel, {
-                variant: 'primary',
-                compact: true,
-                busy: isResolving,
-                busyLabel: 'Working...',
-                onClick: async () => {
-                  if (this.#findingsData.resolvingId !== null) {
-                    return;
-                  }
-                  const replacement = (this.#findingsData.replacements.get(finding.id) ?? '').trim();
-                  this.#findingsData.resolvingId = finding.id;
-                  this.#findingsData.error = '';
-                  this.render();
-                  try {
-                    await this.#callbacks.onResolveFinding(finding.id, {
-                      action: 'ruled',
-                      replacementText: replacement.length > 0 ? replacement : null,
-                    });
-                    this.#findingsData.replacements.delete(finding.id);
-                  } catch (resolveError) {
-                    this.#findingsData.error = ErrorText.of(resolveError);
-                  } finally {
-                    this.#findingsData.resolvingId = null;
-                    this.render();
-                  }
-                },
-              }),
-            );
+                const toldHelp = this.#documentRef.createElement(findingsCopy.DivTag);
+                toldHelp.className = findingsCopy.ItemMetaClass;
+                toldHelp.textContent = findingsCopy.ToldHelperNote;
+                card.append(toldHelp);
+
+                const canTell = factId.length > findingsCopy.Zero && speakerId.length > findingsCopy.Zero;
+                actionRow.append(
+                  this.#buildButton(findingsCopy.DismissLabel, {
+                    variant: findingsCopy.GhostVariant,
+                    compact: true,
+                    busy: isResolving,
+                    busyLabel: findingsCopy.WorkingLabel,
+                    onClick: () => this.#resolveFindingCard(finding.id, { action: findingsCopy.ActionDismissed }),
+                  }),
+                  this.#buildButton(toldLabel, {
+                    variant: findingsCopy.PrimaryVariant,
+                    compact: true,
+                    busy: isResolving,
+                    busyLabel: findingsCopy.WorkingLabel,
+                    disabled: !canTell,
+                    onClick: async () => {
+                      if (!canTell) {
+                        return;
+                      }
+                      await this.#resolveFindingCard(finding.id, { action: findingsCopy.ActionTold });
+                    },
+                  }),
+                );
+                break;
+              }
+              case findingsCopy.KindNameMismatch: {
+                const titleText = quote.length > findingsCopy.Zero && subjectName.length > findingsCopy.Zero
+                  ? `${findingsCopy.MisspellingQuoteOpen}${quote}${findingsCopy.MisspellingArrow}${subjectName}${findingsCopy.MisspellingQuestion}`
+                  : summary;
+                this.#appendFindingTitle(card, titleText);
+
+                const initialValue = this.#getFindingReplacementValue(finding);
+                const addAliasBtn = this.#buildButton(findingsCopy.AddAliasButtonLabel, {
+                  variant: findingsCopy.PrimaryVariant,
+                  compact: true,
+                  busy: isResolving,
+                  busyLabel: findingsCopy.WorkingLabel,
+                  disabled: isResolving || initialValue.trim().length === findingsCopy.Zero,
+                  onClick: async () => {
+                    const trimmed = this.#getFindingReplacementValue(finding).trim();
+                    if (trimmed.length === findingsCopy.Zero) {
+                      return;
+                    }
+                    await this.#resolveFindingCard(
+                      finding.id,
+                      { action: findingsCopy.ActionRuled, replacementText: trimmed },
+                      { clearReplacement: true },
+                    );
+                  },
+                });
+                const replacementInput = this.#buildFindingReplacementInput(
+                  finding,
+                  findingsCopy.AliasPlaceholder,
+                  isResolving,
+                  () => {
+                    addAliasBtn.disabled = isResolving || replacementInput.value.trim().length === findingsCopy.Zero;
+                  },
+                );
+                card.append(this.#buildField(findingsCopy.AliasInputLabel, replacementInput));
+
+                const aliasHelp = this.#documentRef.createElement(findingsCopy.DivTag);
+                aliasHelp.className = findingsCopy.ItemMetaClass;
+                aliasHelp.textContent = findingsCopy.AliasHelperNote;
+                card.append(aliasHelp);
+
+                actionRow.append(
+                  this.#buildButton(findingsCopy.DismissLabel, {
+                    variant: findingsCopy.GhostVariant,
+                    compact: true,
+                    busy: isResolving,
+                    busyLabel: findingsCopy.WorkingLabel,
+                    onClick: () => this.#resolveFindingCard(
+                      finding.id,
+                      { action: findingsCopy.ActionDismissed },
+                      { clearReplacement: true },
+                    ),
+                  }),
+                  addAliasBtn,
+                );
+                break;
+              }
+              case findingsCopy.KindContradiction:
+              default: {
+                this.#appendFindingTitle(card, subjectName.length > findingsCopy.Zero ? subjectName : summary);
+                this.#appendFindingDetails(card, bookText, quote);
+
+                const replacementInput = this.#buildFindingReplacementInput(
+                  finding,
+                  findingsCopy.OverridePlaceholder,
+                  isResolving,
+                );
+                card.append(this.#buildField(findingsCopy.OverrideInputLabel, replacementInput));
+
+                const overrideHelp = this.#documentRef.createElement(findingsCopy.DivTag);
+                overrideHelp.className = findingsCopy.ItemMetaClass;
+                overrideHelp.textContent = findingsCopy.OverrideHelperNote;
+                card.append(overrideHelp);
+
+                actionRow.append(
+                  this.#buildButton(findingsCopy.KeepBookLabel, {
+                    variant: findingsCopy.GhostVariant,
+                    compact: true,
+                    busy: isResolving,
+                    busyLabel: findingsCopy.WorkingLabel,
+                    onClick: () => this.#resolveFindingCard(
+                      finding.id,
+                      { action: findingsCopy.ActionDismissed },
+                      { clearReplacement: true },
+                    ),
+                  }),
+                  this.#buildButton(findingsCopy.OverrideButtonLabel, {
+                    variant: findingsCopy.PrimaryVariant,
+                    compact: true,
+                    busy: isResolving,
+                    busyLabel: findingsCopy.WorkingLabel,
+                    onClick: async () => {
+                      const trimmed = this.#getFindingReplacementValue(finding).trim();
+                      await this.#resolveFindingCard(
+                        finding.id,
+                        {
+                          action: findingsCopy.ActionRuled,
+                          replacementText: trimmed.length > findingsCopy.Zero ? trimmed : null,
+                        },
+                        { clearReplacement: true },
+                      );
+                    },
+                  }),
+                );
+                break;
+              }
+            }
             card.append(actionRow);
             findingsList.append(card);
           }
@@ -6694,6 +6791,115 @@ export class InspectorDrawer {
   }
 
   /**
+   * @param {unknown} value
+   * @returns {string}
+   */
+  #trimFindingText(value) {
+    return typeof value === InspectorDrawer.#Findings.StringType
+      ? value.trim()
+      : InspectorDrawer.#EmptyText;
+  }
+
+  /**
+   * @param {HTMLElement} card
+   * @param {string} titleText
+   * @returns {void}
+   */
+  #appendFindingTitle(card, titleText) {
+    const findingsCopy = InspectorDrawer.#Findings;
+    const titleEl = this.#documentRef.createElement(findingsCopy.DivTag);
+    titleEl.className = findingsCopy.ItemTitleClass;
+    titleEl.textContent = titleText;
+    card.append(titleEl);
+  }
+
+  /**
+   * @param {HTMLElement} card
+   * @param {string} bookText
+   * @param {string} quote
+   * @returns {void}
+   */
+  #appendFindingDetails(card, bookText, quote) {
+    const findingsCopy = InspectorDrawer.#Findings;
+    if (bookText.length > findingsCopy.Zero) {
+      const bookEl = this.#documentRef.createElement(findingsCopy.DivTag);
+      bookEl.className = findingsCopy.ItemMetaClass;
+      bookEl.textContent = `${findingsCopy.BookPrefix}${bookText}`;
+      card.append(bookEl);
+    }
+    if (quote.length > findingsCopy.Zero) {
+      const storyEl = this.#documentRef.createElement(findingsCopy.DivTag);
+      storyEl.className = findingsCopy.ItemMetaClass;
+      storyEl.textContent = `${findingsCopy.StoryPrefix}${quote}`;
+      card.append(storyEl);
+    }
+  }
+
+  /**
+   * @param {object} finding
+   * @returns {string}
+   */
+  #getFindingReplacementValue(finding) {
+    if (this.#findingsData.replacements.has(finding.id)) {
+      return this.#findingsData.replacements.get(finding.id);
+    }
+    return typeof finding.quote === InspectorDrawer.#Findings.StringType
+      ? finding.quote
+      : InspectorDrawer.#EmptyText;
+  }
+
+  /**
+   * @param {object} finding
+   * @param {string} placeholder
+   * @param {boolean} isResolving
+   * @param {(() => void) | null} [onInput]
+   * @returns {HTMLInputElement}
+   */
+  #buildFindingReplacementInput(finding, placeholder, isResolving, onInput = null) {
+    const findingsCopy = InspectorDrawer.#Findings;
+    const replacementInput = this.#documentRef.createElement(findingsCopy.InputTag);
+    replacementInput.id = `${findingsCopy.ReplacementInputIdPrefix}${finding.id}`;
+    replacementInput.type = findingsCopy.InputTypeText;
+    replacementInput.className = findingsCopy.FieldControlClass;
+    replacementInput.value = this.#getFindingReplacementValue(finding);
+    replacementInput.placeholder = placeholder;
+    replacementInput.disabled = isResolving;
+    replacementInput.addEventListener(findingsCopy.InputEvent, () => {
+      this.#findingsData.replacements.set(finding.id, replacementInput.value);
+      if (typeof onInput === findingsCopy.FunctionType) {
+        onInput();
+      }
+    });
+    return replacementInput;
+  }
+
+  /**
+   * @param {string} findingId
+   * @param {object} payload
+   * @param {{clearReplacement?: boolean}} [options]
+   * @returns {Promise<void>}
+   */
+  async #resolveFindingCard(findingId, payload, options = {}) {
+    if (this.#findingsData.resolvingId !== null) {
+      return;
+    }
+    this.#findingsData.resolvingId = findingId;
+    this.#findingsData.error = InspectorDrawer.#EmptyText;
+    this.render();
+    try {
+      await this.#callbacks.onResolveFinding(findingId, payload);
+      if (options.clearReplacement === true) {
+        this.#findingsData.replacements.delete(findingId);
+      }
+    } catch (resolveError) {
+      this.#findingsData.error = ErrorText.of(resolveError);
+    } finally {
+      this.#findingsData.resolvingId = null;
+      this.render();
+    }
+  }
+
+  /**
    * @param {HTMLButtonElement | null} bookButton
    * @returns {void}
    */
@@ -6701,14 +6907,25 @@ export class InspectorDrawer {
     if (bookButton === null) {
       return;
     }
-    const labelSpan = this.#documentRef.createElement('span');
-    labelSpan.textContent = InspectorDrawer.#SubTabCopy.Book;
+    const copy = InspectorDrawer.#SubTabCopy;
+    const labelSpan = this.#documentRef.createElement(copy.SpanTag);
+    labelSpan.textContent = copy.Book;
     const children = [labelSpan];
     const bookAlertCount = this.#findingsData.total + this.#brainWaiting;
     if (bookAlertCount > InspectorDrawer.#SettingsNumbers.Zero) {
-      children.push(this.#buildBadge(String(bookAlertCount), 'is-warning'));
+      children.push(this.#buildBadge(String(bookAlertCount), copy.WarningBadgeClass));
+      bookButton.removeAttribute(copy.TitleAttr);
+      bookButton.removeAttribute(copy.AriaLabel);
     } else if (this.#memoryData.dirty) {
-      children.push(this.#buildBadge(InspectorDrawer.#SubTabCopy.OutOfDate, 'is-dirty'));
+      const dot = this.#documentRef.createElement(copy.SpanTag);
+      dot.className = copy.PendingDotClass;
+      dot.setAttribute(copy.AriaHidden, copy.TrueValue);
+      children.push(dot);
+      bookButton.setAttribute(copy.TitleAttr, copy.BookOutOfDateTitle);
+      bookButton.setAttribute(copy.AriaLabel, copy.BookOutOfDateAriaLabel);
+    } else {
+      bookButton.removeAttribute(copy.TitleAttr);
+      bookButton.removeAttribute(copy.AriaLabel);
     }
     bookButton.replaceChildren(...children);
   }

@@ -1,9 +1,13 @@
+import { AlertBanner } from './AlertBanner.mjs';
 import { ErrorText } from './ErrorText.mjs';
 
 export class ConfirmModal {
   static #Css = Object.freeze({
     Card: 'modal-card confirm-modal-card',
+    AlertDanger: 'inline-alert is-danger',
   });
+  static #EmptyText = '';
+  static #Zero = 0;
 
   #modalRoot;
   #documentRef;
@@ -137,12 +141,19 @@ export class ConfirmModal {
     messageElement.textContent = state.message;
     body.append(messageElement);
 
-    if (state.errorMessage.length > 0) {
-      const errorBox = this.#documentRef.createElement('div');
-      errorBox.className = 'inline-alert is-danger';
-      errorBox.setAttribute('role', 'alert');
-      errorBox.textContent = state.errorMessage;
-      body.append(errorBox);
+    if (state.errorMessage.length > ConfirmModal.#Zero) {
+      body.append(
+        AlertBanner.build({
+          documentRef: this.#documentRef,
+          message: state.errorMessage,
+          className: ConfirmModal.#Css.AlertDanger,
+          isAlertRole: true,
+          onDismiss: () => {
+            state.errorMessage = ConfirmModal.#EmptyText;
+            this.#render();
+          },
+        }),
+      );
     }
 
     const footer = this.#documentRef.createElement('div');

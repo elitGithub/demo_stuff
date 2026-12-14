@@ -1,3 +1,4 @@
+import { AlertBanner } from './AlertBanner.mjs';
 import { AppearancePrefs } from './AppearancePrefs.mjs';
 import { BrainTab } from './BrainTab.mjs';
 import { CollapsibleSection } from './CollapsibleSection.mjs';
@@ -578,6 +579,7 @@ export class InspectorDrawer {
     SavingLabel: 'Saving...',
     SavedSuccess: 'Settings saved.',
     GlobalSavedSuccess: 'Global defaults saved.',
+    KeyClearedSuccess: 'Saved key override cleared.',
     PrefillNotice: 'Suggested unrestricted defaults are prefilled below. Review and click Save to apply.',
     ModelFilterLabel: 'Model picker filter',
     ModelFilterId: 'settings-model-filter',
@@ -849,6 +851,9 @@ export class InspectorDrawer {
   #brainTab;
   #glossaryTab;
   #encountersTab;
+  #successAutoDismissMs;
+  #bookPassSuccessCancel = null;
+  #settingsSuccessCancel = null;
   #brainWaiting = 0;
 
   #isOpen = false;
@@ -971,6 +976,7 @@ export class InspectorDrawer {
     modelCatalog: null,
     modelCatalogLoading: false,
     modelCatalogError: '',
+    dismissedCatalogWarning: '',
     refreshFocusPending: false,
     modelFilter: '',
     warnings: [],
@@ -1006,7 +1012,7 @@ export class InspectorDrawer {
   };
 
   /**
-   * @param {{drawerElement: HTMLElement, backdropElement: HTMLElement, documentRef?: Document | null, callbacks: Record<string, Function> & {onJumpToTurn?: ((target: {turnId: string, turnSeq: number | null, beatId: string | null}) => Promise<void> | void) | null}, appearancePrefs?: unknown, onChangeAppearance?: ((prefs: Readonly<{theme: string, proseFont: string, proseSize: number}>) => void) | null}} [options]
+   * @param {{drawerElement: HTMLElement, backdropElement: HTMLElement, documentRef?: Document | null, callbacks: Record<string, Function> & {onJumpToTurn?: ((target: {turnId: string, turnSeq: number | null, beatId: string | null}) => Promise<void> | void) | null}, appearancePrefs?: unknown, onChangeAppearance?: ((prefs: Readonly<{theme: string, proseFont: string, proseSize: number}>) => void) | null, successAutoDismissMs?: number}} [options]
    * @throws {TypeError}
    */
   constructor(options = {}) {
@@ -1020,6 +1026,7 @@ export class InspectorDrawer {
       callbacks,
       appearancePrefs = null,
       onChangeAppearance = null,
+      successAutoDismissMs = AlertBanner.DefaultSuccessAutoDismissMs,
     } = options;
     if (drawerElement === null || typeof drawerElement !== 'object' || backdropElement === null || typeof backdropElement !== 'object') {
       throw new TypeError('drawerElement and backdropElement are required.');
@@ -1031,6 +1038,7 @@ export class InspectorDrawer {
     this.#backdropElement = backdropElement;
     this.#documentRef = documentRef ?? (typeof document !== 'undefined' ? document : null);
     this.#callbacks = callbacks;
+    this.#successAutoDismissMs = successAutoDismissMs;
     this.#appearancePrefs = AppearancePrefs.normalize(appearancePrefs);
     this.#onChangeAppearance = typeof onChangeAppearance === 'function'
       ? onChangeAppearance
@@ -1090,6 +1098,7 @@ export class InspectorDrawer {
     this.#encountersTab = new EncountersTab({
       documentRef: this.#documentRef,
       callbacks: encountersCallbacks,
+      successAutoDismissMs: this.#successAutoDismissMs,
       /**
        * @param {string} [focusId]
        * @returns {void}
@@ -1335,7 +1344,7 @@ export class InspectorDrawer {
       this.#nowAbsentOpen.clear();
       this.#settingsData.editingGlobalDefaults = false;
       this.#settingsData.error = InspectorDrawer.#EmptyText;
-      this.#settingsData.success = InspectorDrawer.#EmptyText;
+      this.#setSettingsSuccess(InspectorDrawer.#EmptyText);
       this.#sceneStyleRequestSeq += InspectorDrawer.#SceneParticipants.One;
       this.#presenceRequestSeq += InspectorDrawer.#SceneParticipants.One;
       this.#walkOnRequestSeq += InspectorDrawer.#SceneParticipants.One;
@@ -1388,8 +1397,7 @@ export class InspectorDrawer {
       this.#memoryData.loadingMore = false;
       this.#memoryData.updating = false;
       this.#memoryData.bookPassRunning = false;
-      this.#memoryData.bookPassNotice = InspectorDrawer.#EmptyText;
-      this.#memoryData.bookPassNoticeLevel = InspectorDrawer.#SettingsText.InfoLevel;
+      this.#setBookPassNotice(InspectorDrawer.#EmptyText, InspectorDrawer.#SettingsText.InfoLevel);
       this.#findingsData.items = [];
       this.#findingsData.total = 0;
       this.#findingsData.nextCursor = null;
@@ -2042,7 +2050,8 @@ export class InspectorDrawer {
   setModelCatalog(modelCatalog) {
     this.#settingsData.modelCatalog = modelCatalog;
     this.#settingsData.modelCatalogLoading = false;
-    this.#settingsData.modelCatalogError = '';
+    this.#settingsData.modelCatalogError = InspectorDrawer.#EmptyText;
+    this.#settingsData.dismissedCatalogWarning = InspectorDrawer.#EmptyText;
     this.#applyBlankModelDefaults();
     this.#renderCatalogUpdate();
   }
@@ -2274,8 +2283,13 @@ export class InspectorDrawer {
           }
         }
 
-        if (this.#sceneError.length > 0) {
-          body.append(this.#buildAlert(this.#sceneError, 'danger'));
+        if (this.#sceneError.length > InspectorDrawer.#SettingsNumbers.Zero) {
+          body.append(
+            this.#buildAlert(this.#sceneError, InspectorDrawer.#SettingsText.DangerLevel, () => {
+              this.#sceneError = InspectorDrawer.#EmptyText;
+              this.#renderKeepingFocus();
+            }),
+          );
         }
 
         if (isEnsemble && (this.#findingsData.total > 0 || this.#brainWaiting > 0)) {
@@ -2791,7 +2805,10 @@ export class InspectorDrawer {
 
             if (this.#quickAddNpcError.length > InspectorDrawer.#SettingsNumbers.Zero) {
               quickAddPanel.append(
-                this.#buildAlert(this.#quickAddNpcError, InspectorDrawer.#SettingsText.DangerLevel),
+                this.#buildAlert(this.#quickAddNpcError, InspectorDrawer.#SettingsText.DangerLevel, () => {
+                  this.#quickAddNpcError = InspectorDrawer.#EmptyText;
+                  this.#renderKeepingFocus();
+                }),
               );
             }
 
@@ -3744,8 +3761,13 @@ export class InspectorDrawer {
         });
         castSection.append(castSearchForm);
 
-        if (this.#castData.error.length > 0) {
-          castSection.append(this.#buildAlert(this.#castData.error, 'danger'));
+        if (this.#castData.error.length > InspectorDrawer.#SettingsNumbers.Zero) {
+          castSection.append(
+            this.#buildAlert(this.#castData.error, InspectorDrawer.#SettingsText.DangerLevel, () => {
+              this.#castData.error = InspectorDrawer.#EmptyText;
+              this.#renderKeepingFocus();
+            }),
+          );
         }
 
         if (this.#castData.items.length === 0) {
@@ -3884,7 +3906,12 @@ export class InspectorDrawer {
             actions.append(openBtn, archiveBtn, deleteBtn);
             card.append(actions);
             if (this.#castData.editFailure !== null && this.#castData.editFailure.characterId === character.id) {
-              card.append(this.#buildAlert(this.#castData.editFailure.message, 'danger'));
+              card.append(
+                this.#buildAlert(this.#castData.editFailure.message, InspectorDrawer.#SettingsText.DangerLevel, () => {
+                  this.#castData.editFailure = null;
+                  this.#renderKeepingFocus();
+                }),
+              );
             }
             list.append(card);
           }
@@ -3972,7 +3999,7 @@ export class InspectorDrawer {
             const switchSeq = this.#castRequestSeq;
             this.#memoryData.bookPassRunning = true;
             this.#memoryData.error = InspectorDrawer.#EmptyText;
-            this.#memoryData.bookPassNotice = InspectorDrawer.#EmptyText;
+            this.#setBookPassNotice(InspectorDrawer.#EmptyText, InspectorDrawer.#SettingsText.InfoLevel);
             this.render();
             try {
               const summary = await this.#callbacks.onRunBookPass();
@@ -3981,20 +4008,21 @@ export class InspectorDrawer {
               }
               if (summary !== null && typeof summary === 'object') {
                 if (summary.ran !== true) {
-                  this.#memoryData.bookPassNoticeLevel = InspectorDrawer.#SettingsText.WarningLevel;
+                  let skippedNotice;
                   if (summary.skippedReason === InspectorDrawer.#MemoryBookPass.SkippedNoTurns) {
-                    this.#memoryData.bookPassNotice = InspectorDrawer.#MemoryBookPass.SkippedNoTurnsMessage;
+                    skippedNotice = InspectorDrawer.#MemoryBookPass.SkippedNoTurnsMessage;
                   } else if (summary.skippedReason === InspectorDrawer.#MemoryBookPass.SkippedNoModel) {
-                    this.#memoryData.bookPassNotice = InspectorDrawer.#MemoryBookPass.SkippedNoModelMessage;
+                    skippedNotice = InspectorDrawer.#MemoryBookPass.SkippedNoModelMessage;
                   } else {
-                    this.#memoryData.bookPassNotice = `${InspectorDrawer.#MemoryBookPass.SkippedGenericPrefix}${String(summary.skippedReason ?? InspectorDrawer.#EmptyText)}${InspectorDrawer.#MemoryBookPass.Period}`;
+                    skippedNotice = `${InspectorDrawer.#MemoryBookPass.SkippedGenericPrefix}${String(summary.skippedReason ?? InspectorDrawer.#EmptyText)}${InspectorDrawer.#MemoryBookPass.Period}`;
                   }
+                  this.#setBookPassNotice(skippedNotice, InspectorDrawer.#SettingsText.WarningLevel);
                 } else {
                   const scenePrefix = `${InspectorDrawer.#MemoryBookPass.ScenePrefix}${summary.sceneNumber}${InspectorDrawer.#MemoryBookPass.SceneSuffix}`;
-                  this.#memoryData.bookPassNoticeLevel = InspectorDrawer.#SettingsText.SuccessLevel;
                   const operationsAdded = Number(summary.operationsAdded ?? InspectorDrawer.#SettingsNumbers.Zero);
+                  let doneNotice;
                   if (operationsAdded <= InspectorDrawer.#SettingsNumbers.Zero) {
-                    this.#memoryData.bookPassNotice = `${scenePrefix}${InspectorDrawer.#MemoryBookPass.CleanSuffix}`;
+                    doneNotice = `${scenePrefix}${InspectorDrawer.#MemoryBookPass.CleanSuffix}`;
                   } else {
                     const summaryParts = [`${operationsAdded}${InspectorDrawer.#MemoryBookPass.UpdatedSuffix}`];
                     const threadsClosed = Number(summary.threadsClosed ?? InspectorDrawer.#SettingsNumbers.Zero);
@@ -4021,8 +4049,9 @@ export class InspectorDrawer {
                           : `${factsEnded}${InspectorDrawer.#MemoryBookPass.FactsEndedPluralSuffix}`,
                       );
                     }
-                    this.#memoryData.bookPassNotice = `${scenePrefix}${summaryParts.join(InspectorDrawer.#MemoryBookPass.PartSeparator)}${InspectorDrawer.#MemoryBookPass.Period}`;
+                    doneNotice = `${scenePrefix}${summaryParts.join(InspectorDrawer.#MemoryBookPass.PartSeparator)}${InspectorDrawer.#MemoryBookPass.Period}`;
                   }
+                  this.#setBookPassNotice(doneNotice, InspectorDrawer.#SettingsText.SuccessLevel);
                 }
               }
             } catch (bookPassError) {
@@ -4050,8 +4079,8 @@ export class InspectorDrawer {
             }
             const switchSeq = this.#castRequestSeq;
             this.#memoryData.updating = true;
-            this.#memoryData.error = '';
-            this.#memoryData.bookPassNotice = InspectorDrawer.#EmptyText;
+            this.#memoryData.error = InspectorDrawer.#EmptyText;
+            this.#setBookPassNotice(InspectorDrawer.#EmptyText, InspectorDrawer.#SettingsText.InfoLevel);
             this.render();
             try {
               await this.#callbacks.onUpdateMemory();
@@ -4159,12 +4188,20 @@ export class InspectorDrawer {
 
         if (this.#memoryData.bookPassNotice.length > InspectorDrawer.#SettingsNumbers.Zero) {
           bookSection.append(
-            this.#buildAlert(this.#memoryData.bookPassNotice, this.#memoryData.bookPassNoticeLevel),
+            this.#buildAlert(this.#memoryData.bookPassNotice, this.#memoryData.bookPassNoticeLevel, () => {
+              this.#setBookPassNotice(InspectorDrawer.#EmptyText, InspectorDrawer.#SettingsText.InfoLevel);
+              this.#renderKeepingFocus();
+            }),
           );
         }
 
-        if (this.#memoryData.error.length > 0) {
-          bookSection.append(this.#buildAlert(this.#memoryData.error, 'danger'));
+        if (this.#memoryData.error.length > InspectorDrawer.#SettingsNumbers.Zero) {
+          bookSection.append(
+            this.#buildAlert(this.#memoryData.error, InspectorDrawer.#SettingsText.DangerLevel, () => {
+              this.#memoryData.error = InspectorDrawer.#EmptyText;
+              this.#renderKeepingFocus();
+            }),
+          );
         }
 
         if (this.#memoryData.items.length === 0) {
@@ -4297,8 +4334,13 @@ export class InspectorDrawer {
         );
         tellSection.append(workRow);
 
-        if (this.#memoryData.tellError.length > 0) {
-          tellSection.append(this.#buildAlert(this.#memoryData.tellError, 'danger'));
+        if (this.#memoryData.tellError.length > InspectorDrawer.#SettingsNumbers.Zero) {
+          tellSection.append(
+            this.#buildAlert(this.#memoryData.tellError, InspectorDrawer.#SettingsText.DangerLevel, () => {
+              this.#memoryData.tellError = InspectorDrawer.#EmptyText;
+              this.#renderKeepingFocus();
+            }),
+          );
         }
 
         if (this.#memoryData.tellPreview !== null) {
@@ -4319,11 +4361,16 @@ export class InspectorDrawer {
             previewBox.append(lineEl);
           }
 
-          if (Array.isArray(preview.refused) && preview.refused.length > 0) {
+          if (Array.isArray(preview.refused) && preview.refused.length > InspectorDrawer.#SettingsNumbers.Zero) {
             const refusedMsg = preview.refused
               .map((entry) => (typeof entry === 'string' ? entry : entry.reason ?? JSON.stringify(entry)))
               .join('; ');
-            previewBox.append(this.#buildAlert(`Refused: ${refusedMsg}`, 'warning'));
+            previewBox.append(
+              this.#buildAlert(`Refused: ${refusedMsg}`, InspectorDrawer.#SettingsText.WarningLevel, () => {
+                preview.refused = [];
+                this.#renderKeepingFocus();
+              }),
+            );
           }
 
           const previewActions = this.#documentRef.createElement('div');
@@ -4415,8 +4462,13 @@ export class InspectorDrawer {
         museHeader.append(museTitle, suggestBtn);
         museSection.append(museHeader);
 
-        if (this.#memoryData.museError.length > 0) {
-          museSection.append(this.#buildAlert(this.#memoryData.museError, 'warning'));
+        if (this.#memoryData.museError.length > InspectorDrawer.#SettingsNumbers.Zero) {
+          museSection.append(
+            this.#buildAlert(this.#memoryData.museError, InspectorDrawer.#SettingsText.WarningLevel, () => {
+              this.#memoryData.museError = InspectorDrawer.#EmptyText;
+              this.#renderKeepingFocus();
+            }),
+          );
         }
 
         if (this.#memoryData.museSuggestion !== null) {
@@ -4539,8 +4591,13 @@ export class InspectorDrawer {
         }
         openSection.append(openHeader);
 
-        if (this.#findingsData.error.length > 0) {
-          openSection.append(this.#buildAlert(this.#findingsData.error, 'danger'));
+        if (this.#findingsData.error.length > InspectorDrawer.#SettingsNumbers.Zero) {
+          openSection.append(
+            this.#buildAlert(this.#findingsData.error, InspectorDrawer.#SettingsText.DangerLevel, () => {
+              this.#findingsData.error = InspectorDrawer.#EmptyText;
+              this.#renderKeepingFocus();
+            }),
+          );
         }
 
         if (this.#findingsData.items.length === 0) {
@@ -5060,7 +5117,7 @@ export class InspectorDrawer {
                 }
               }
               globalDraft.sampling = InspectorDrawer.#buildSamplingDraft(null);
-              this.#settingsData.success = InspectorDrawer.#EmptyText;
+              this.#setSettingsSuccess(InspectorDrawer.#EmptyText);
               this.render();
             },
           });
@@ -5127,7 +5184,7 @@ export class InspectorDrawer {
             }
             this.#settingsData.saving = true;
             this.#settingsData.error = InspectorDrawer.#EmptyText;
-            this.#settingsData.success = InspectorDrawer.#EmptyText;
+            this.#setSettingsSuccess(InspectorDrawer.#EmptyText);
             this.#settingsData.warnings = [];
             this.render();
             try {
@@ -5135,7 +5192,7 @@ export class InspectorDrawer {
                 models: { ...globalDraft.models },
                 sampling: samplingResult.sampling,
               });
-              this.#settingsData.success = InspectorDrawer.#SettingsText.GlobalSavedSuccess;
+              this.#setSettingsSuccess(InspectorDrawer.#SettingsText.GlobalSavedSuccess);
             } catch (saveError) {
               this.#settingsData.error = ErrorText.of(saveError);
             } finally {
@@ -5189,7 +5246,7 @@ export class InspectorDrawer {
                 }
               }
               draft.sampling = InspectorDrawer.#buildSamplingDraft(this.#settingsData.serverSettings?.sampling);
-              this.#settingsData.success = InspectorDrawer.#EmptyText;
+              this.#setSettingsSuccess(InspectorDrawer.#EmptyText);
               this.render();
             },
           });
@@ -5206,7 +5263,7 @@ export class InspectorDrawer {
               this.#hydrateGlobalModelDraft();
               this.#settingsData.editingGlobalDefaults = true;
               this.#settingsData.error = InspectorDrawer.#EmptyText;
-              this.#settingsData.success = InspectorDrawer.#EmptyText;
+              this.#setSettingsSuccess(InspectorDrawer.#EmptyText);
               this.render();
             },
           });
@@ -5228,7 +5285,7 @@ export class InspectorDrawer {
                 }
               }
               this.#settingsData.prefilledDefaults = true;
-              this.#settingsData.success = InspectorDrawer.#EmptyText;
+              this.#setSettingsSuccess(InspectorDrawer.#EmptyText);
               this.render();
             },
           });
@@ -5504,12 +5561,12 @@ export class InspectorDrawer {
                 return;
               }
               this.#settingsData.clearingKey = true;
-              this.#settingsData.error = '';
-              this.#settingsData.success = '';
+              this.#settingsData.error = InspectorDrawer.#EmptyText;
+              this.#setSettingsSuccess(InspectorDrawer.#EmptyText);
               this.render();
               try {
                 await this.#callbacks.onSaveSettings({ openRouterApiKey: null }, { replaceWarnings: false });
-                this.#settingsData.success = 'Saved key override cleared.';
+                this.#setSettingsSuccess(InspectorDrawer.#SettingsText.KeyClearedSuccess);
               } catch (clearError) {
                 this.#settingsData.error = ErrorText.of(clearError);
               } finally {
@@ -5536,7 +5593,7 @@ export class InspectorDrawer {
                 return;
               }
               if (hasCampaign) {
-                this.#settingsData.success = InspectorDrawer.#EmptyText;
+                this.#setSettingsSuccess(InspectorDrawer.#EmptyText);
                 this.#settingsData.error = InspectorDrawer.#EmptyText;
                 if (this.#settingsData.serverSettings !== null) {
                   this.#hydrateGlobalNonModelDraft(this.#settingsData.serverSettings);
@@ -5544,7 +5601,7 @@ export class InspectorDrawer {
                 this.#hydrateCampaignModelDraft();
                 this.render();
               } else if (this.#settingsData.serverSettings !== null) {
-                this.#settingsData.success = InspectorDrawer.#EmptyText;
+                this.#setSettingsSuccess(InspectorDrawer.#EmptyText);
                 this.setSettings(this.#settingsData.serverSettings);
               }
             },
@@ -5688,7 +5745,7 @@ export class InspectorDrawer {
 
           this.#settingsData.saving = true;
           this.#settingsData.error = InspectorDrawer.#EmptyText;
-          this.#settingsData.success = InspectorDrawer.#EmptyText;
+          this.#setSettingsSuccess(InspectorDrawer.#EmptyText);
           this.#settingsData.warnings = [];
           this.render();
           try {
@@ -5714,7 +5771,7 @@ export class InspectorDrawer {
                 ...campaignPatch,
               });
             }
-            this.#settingsData.success = InspectorDrawer.#SettingsText.SavedSuccess;
+            this.#setSettingsSuccess(InspectorDrawer.#SettingsText.SavedSuccess);
           } catch (saveError) {
             this.#settingsData.error = ErrorText.of(saveError);
           } finally {
@@ -5992,19 +6049,86 @@ export class InspectorDrawer {
   }
 
   /**
+   * @returns {void}
+   */
+  destroy() {
+    if (this.#bookPassSuccessCancel !== null) {
+      this.#bookPassSuccessCancel();
+      this.#bookPassSuccessCancel = null;
+    }
+    if (this.#settingsSuccessCancel !== null) {
+      this.#settingsSuccessCancel();
+      this.#settingsSuccessCancel = null;
+    }
+    this.#encountersTab.destroy();
+  }
+
+  /**
+   * @param {string} message
+   * @param {'info' | 'warning' | 'danger' | 'success'} level
+   * @returns {void}
+   */
+  #setBookPassNotice(message, level) {
+    if (this.#bookPassSuccessCancel !== null) {
+      this.#bookPassSuccessCancel();
+      this.#bookPassSuccessCancel = null;
+    }
+    this.#memoryData.bookPassNotice = message;
+    this.#memoryData.bookPassNoticeLevel = level;
+    if (message.length > InspectorDrawer.#SettingsNumbers.Zero && level === InspectorDrawer.#SettingsText.SuccessLevel) {
+      this.#bookPassSuccessCancel = AlertBanner.scheduleAutoDismiss(() => {
+        this.#bookPassSuccessCancel = null;
+        this.#memoryData.bookPassNotice = InspectorDrawer.#EmptyText;
+        this.#memoryData.bookPassNoticeLevel = InspectorDrawer.#SettingsText.InfoLevel;
+        this.#renderKeepingFocus();
+      }, this.#successAutoDismissMs);
+    }
+  }
+
+  /**
+   * @param {string} message
+   * @returns {void}
+   */
+  #setSettingsSuccess(message) {
+    if (this.#settingsSuccessCancel !== null) {
+      this.#settingsSuccessCancel();
+      this.#settingsSuccessCancel = null;
+    }
+    this.#settingsData.success = message;
+    if (message.length > InspectorDrawer.#SettingsNumbers.Zero) {
+      this.#settingsSuccessCancel = AlertBanner.scheduleAutoDismiss(() => {
+        this.#settingsSuccessCancel = null;
+        this.#settingsData.success = InspectorDrawer.#EmptyText;
+        this.#renderKeepingFocus();
+      }, this.#successAutoDismissMs);
+    }
+  }
+
+  /**
    * @param {string} message
    * @param {'info' | 'warning' | 'danger' | 'success'} [level]
+   * @param {(() => void) | null} [onDismiss]
    * @returns {HTMLElement}
    */
-  #buildAlert(message, level = 'danger') {
-    const alertBox = this.#documentRef.createElement('div');
-    const levelClass = level === 'info' ? '' : `is-${level}`;
-    alertBox.className = levelClass.length > 0 ? `inline-alert ${levelClass}` : 'inline-alert';
-    if (level === 'danger') {
-      alertBox.setAttribute('role', 'alert');
+  #buildAlert(message, level = InspectorDrawer.#SettingsText.DangerLevel, onDismiss = null) {
+    let levelClass = InspectorDrawer.#EmptyText;
+    if (level === InspectorDrawer.#SettingsText.WarningLevel) {
+      levelClass = AlertBanner.Css.IsWarning;
+    } else if (level === InspectorDrawer.#SettingsText.DangerLevel) {
+      levelClass = AlertBanner.Css.IsDanger;
+    } else if (level === InspectorDrawer.#SettingsText.SuccessLevel) {
+      levelClass = AlertBanner.Css.IsSuccess;
     }
-    alertBox.textContent = message;
-    return alertBox;
+    const className = levelClass.length > InspectorDrawer.#SettingsNumbers.Zero
+      ? `${AlertBanner.Css.InlineAlert} ${levelClass}`
+      : AlertBanner.Css.InlineAlert;
+    return AlertBanner.build({
+      documentRef: this.#documentRef,
+      message,
+      className,
+      isAlertRole: level === InspectorDrawer.#SettingsText.DangerLevel,
+      onDismiss,
+    });
   }
 
   /**
@@ -6163,7 +6287,7 @@ export class InspectorDrawer {
     this.#hydrateGlobalModelDraft();
     this.#settingsData.editingGlobalDefaults = false;
     this.#settingsData.error = InspectorDrawer.#EmptyText;
-    this.#settingsData.success = InspectorDrawer.#EmptyText;
+    this.#setSettingsSuccess(InspectorDrawer.#EmptyText);
     this.render();
   }
 
@@ -6191,10 +6315,24 @@ export class InspectorDrawer {
     }
 
     if (this.#settingsData.modelCatalogError.length > InspectorDrawer.#SettingsNumbers.Zero) {
-      catalogBar.append(this.#buildAlert(this.#settingsData.modelCatalogError, InspectorDrawer.#SettingsText.DangerLevel));
+      catalogBar.append(
+        this.#buildAlert(this.#settingsData.modelCatalogError, InspectorDrawer.#SettingsText.DangerLevel, () => {
+          this.#settingsData.modelCatalogError = InspectorDrawer.#EmptyText;
+          this.#renderKeepingFocus();
+        }),
+      );
     }
-    if (typeof catalog?.warning === 'string' && catalog.warning.length > InspectorDrawer.#SettingsNumbers.Zero) {
-      catalogBar.append(this.#buildAlert(catalog.warning, InspectorDrawer.#SettingsText.WarningLevel));
+    if (
+      typeof catalog?.warning === 'string' &&
+      catalog.warning.length > InspectorDrawer.#SettingsNumbers.Zero &&
+      catalog.warning !== this.#settingsData.dismissedCatalogWarning
+    ) {
+      catalogBar.append(
+        this.#buildAlert(catalog.warning, InspectorDrawer.#SettingsText.WarningLevel, () => {
+          this.#settingsData.dismissedCatalogWarning = catalog.warning;
+          this.#renderKeepingFocus();
+        }),
+      );
     }
     targetForm.append(catalogBar);
 
@@ -6353,13 +6491,29 @@ export class InspectorDrawer {
    */
   #appendSettingsAlerts(settingsForm) {
     if (this.#settingsData.error.length > InspectorDrawer.#SettingsNumbers.Zero) {
-      settingsForm.append(this.#buildAlert(this.#settingsData.error, InspectorDrawer.#SettingsText.DangerLevel));
+      settingsForm.append(
+        this.#buildAlert(this.#settingsData.error, InspectorDrawer.#SettingsText.DangerLevel, () => {
+          this.#settingsData.error = InspectorDrawer.#EmptyText;
+          this.#renderKeepingFocus();
+        }),
+      );
     }
     if (this.#settingsData.success.length > InspectorDrawer.#SettingsNumbers.Zero) {
-      settingsForm.append(this.#buildAlert(this.#settingsData.success, InspectorDrawer.#SettingsText.SuccessLevel));
+      settingsForm.append(
+        this.#buildAlert(this.#settingsData.success, InspectorDrawer.#SettingsText.SuccessLevel, () => {
+          this.#setSettingsSuccess(InspectorDrawer.#EmptyText);
+          this.#renderKeepingFocus();
+        }),
+      );
     }
-    for (const settingsWarning of this.#settingsData.warnings) {
-      const warningAlert = this.#buildAlert(settingsWarning, InspectorDrawer.#SettingsText.WarningLevel);
+    for (let warningIndex = InspectorDrawer.#SettingsNumbers.Zero; warningIndex < this.#settingsData.warnings.length; warningIndex += InspectorDrawer.#MemoryBookPass.One) {
+      const settingsWarning = this.#settingsData.warnings[warningIndex];
+      const warningAlert = this.#buildAlert(settingsWarning, InspectorDrawer.#SettingsText.WarningLevel, () => {
+        this.#settingsData.warnings = this.#settingsData.warnings.filter(
+          (entry, candidateIndex) => candidateIndex !== warningIndex,
+        );
+        this.#renderKeepingFocus();
+      });
       settingsForm.append(warningAlert);
       if (this.#firstWarningElement === null) {
         this.#firstWarningElement = warningAlert;

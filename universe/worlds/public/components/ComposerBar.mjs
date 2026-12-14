@@ -1,3 +1,4 @@
+import { AlertBanner } from './AlertBanner.mjs';
 import { ErrorText } from './ErrorText.mjs';
 
 export class ComposerBar {
@@ -141,7 +142,6 @@ export class ComposerBar {
 
   static #Attr = Object.freeze({
     Role: 'role',
-    Alert: 'alert',
     Group: 'group',
     AriaLive: 'aria-live',
     Polite: 'polite',
@@ -186,6 +186,8 @@ export class ComposerBar {
   #onStop;
   #onPreview;
   #onSuggestReplies;
+  #successAutoDismissMs;
+  #alertAutoDismissCancel = null;
   #campaignActive = false;
   #streaming = false;
   #oocExpanded = false;
@@ -216,7 +218,7 @@ export class ComposerBar {
   #previewEl;
 
   /**
-   * @param {{container: HTMLElement, documentRef?: Document | null, onSend: (payload: {text: string, mode: 'normal' | 'encounter', oocNudge: string | null, continueScene?: boolean, includePlayer?: boolean}) => Promise<void> | void, onStop: () => void, onPreview?: ((text: string, options: {signal: AbortSignal}) => Promise<{mode?: string, beats: Array<object>} | null>) | null, onSuggestReplies?: ((options: {signal: AbortSignal}) => Promise<{options?: Array<{label: string, text: string}>} | null>) | null}} [options]
+   * @param {{container: HTMLElement, documentRef?: Document | null, onSend: (payload: {text: string, mode: 'normal' | 'encounter', oocNudge: string | null, continueScene?: boolean, includePlayer?: boolean}) => Promise<void> | void, onStop: () => void, onPreview?: ((text: string, options: {signal: AbortSignal}) => Promise<{mode?: string, beats: Array<object>} | null>) | null, onSuggestReplies?: ((options: {signal: AbortSignal}) => Promise<{options?: Array<{label: string, text: string}>} | null>) | null, successAutoDismissMs?: number}} [options]
    * @throws {TypeError}
    */
   constructor(options = {}) {
@@ -230,6 +232,7 @@ export class ComposerBar {
       onStop,
       onPreview = null,
       onSuggestReplies = null,
+      successAutoDismissMs = AlertBanner.DefaultSuccessAutoDismissMs,
     } = options;
     if (container === null || typeof container !== 'object') {
       throw new TypeError(ComposerBar.#Error.ContainerRequired);
@@ -249,6 +252,7 @@ export class ComposerBar {
     this.#onStop = onStop;
     this.#onPreview = onPreview;
     this.#onSuggestReplies = onSuggestReplies;
+    this.#successAutoDismissMs = successAutoDismissMs;
     this.mount();
   }
 
@@ -265,8 +269,12 @@ export class ComposerBar {
     this.#phaseBanner.setAttribute(ComposerBar.#Attr.AriaLive, ComposerBar.#Attr.Polite);
 
     this.#alertBox = this.#documentRef.createElement(ComposerBar.#Tag.Div);
-    this.#alertBox.className = `${ComposerBar.#Class.InlineAlert} ${ComposerBar.#Class.IsHidden}`;
-    this.#alertBox.setAttribute(ComposerBar.#Attr.Role, ComposerBar.#Attr.Alert);
+    AlertBanner.populate({
+      documentRef: this.#documentRef,
+      container: this.#alertBox,
+      message: null,
+      baseClassName: ComposerBar.#Class.InlineAlert,
+    });
 
     const metaRow = this.#documentRef.createElement(ComposerBar.#Tag.Div);
     metaRow.className = ComposerBar.#Class.MetaRow;
@@ -651,9 +659,14 @@ export class ComposerBar {
    * @returns {void}
    */
   setAlert(message, { level = ComposerBar.#AlertLevel.Error } = {}) {
+    this.#cancelAlertAutoDismiss();
     if (typeof message !== 'string' || message.trim().length === ComposerBar.#Numbers.Zero) {
-      this.#alertBox.textContent = ComposerBar.#Label.Empty;
-      this.#alertBox.className = `${ComposerBar.#Class.InlineAlert} ${ComposerBar.#Class.IsHidden}`;
+      AlertBanner.populate({
+        documentRef: this.#documentRef,
+        container: this.#alertBox,
+        message: null,
+        baseClassName: ComposerBar.#Class.InlineAlert,
+      });
       return;
     }
     let levelClass = ComposerBar.#Class.IsDanger;
@@ -664,10 +677,40 @@ export class ComposerBar {
     } else if (level === ComposerBar.#AlertLevel.Success) {
       levelClass = ComposerBar.#Class.IsSuccess;
     }
-    this.#alertBox.textContent = message;
-    this.#alertBox.className = levelClass.length > ComposerBar.#Numbers.Zero
-      ? `${ComposerBar.#Class.InlineAlert} ${levelClass}`
-      : ComposerBar.#Class.InlineAlert;
+    AlertBanner.populate({
+      documentRef: this.#documentRef,
+      container: this.#alertBox,
+      message,
+      baseClassName: ComposerBar.#Class.InlineAlert,
+      levelClass,
+      isAlertRole: level === ComposerBar.#AlertLevel.Error,
+      onDismiss: () => {
+        this.setAlert(null);
+      },
+    });
+    if (level === ComposerBar.#AlertLevel.Success) {
+      this.#alertAutoDismissCancel = AlertBanner.scheduleAutoDismiss(() => {
+        this.#alertAutoDismissCancel = null;
+        this.setAlert(null);
+      }, this.#successAutoDismissMs);
+    }
+  }
+
+  /**
+   * @returns {void}
+   */
+  destroy() {
+    this.#cancelAlertAutoDismiss();
+  }
+
+  /**
+   * @returns {void}
+   */
+  #cancelAlertAutoDismiss() {
+    if (this.#alertAutoDismissCancel !== null) {
+      this.#alertAutoDismissCancel();
+      this.#alertAutoDismissCancel = null;
+    }
   }
 
   /**

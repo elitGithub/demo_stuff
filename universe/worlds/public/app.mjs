@@ -1,4 +1,5 @@
 import { WorldsApi } from './api.mjs';
+import { AlertBanner } from './components/AlertBanner.mjs';
 import { AppearancePrefs } from './components/AppearancePrefs.mjs';
 import { AvatarEditorModal } from './components/AvatarEditorModal.mjs';
 import { CampaignBuilderModal } from './components/CampaignBuilderModal.mjs';
@@ -247,6 +248,12 @@ export class WorldsApp {
     View: 'view',
     Edit: 'edit',
   });
+  static #SpendBanner = Object.freeze({
+    KeySeparator: '|',
+    Prefix: 'Daily UTC spend (',
+    Middle: ') reached your warning threshold ($',
+    Suffix: ').',
+  });
   static #FindingJump = Object.freeze({
     MaxLoadPages: 5,
     PageLimit: 50,
@@ -327,6 +334,9 @@ export class WorldsApp {
   #healthRefreshing = false;
   #visibilityListener = null;
   #lastSyncBannerKey = null;
+  #dismissedSpendBannerKey = null;
+  #successAutoDismissMs;
+  #globalBannerAutoDismissCancel = null;
   #destroyed = false;
   #brainRounds = new Map();
   #brainListSeq = 0;
@@ -344,7 +354,7 @@ export class WorldsApp {
   #resizeListener = null;
 
   /**
-   * @param {{api: WorldsApi, rootElement: HTMLElement, documentRef?: Document | null, windowRef?: Window | object | null, brainRefreshDebounceMs?: number, bookkeepingPollIntervalMs?: number, healthPollIntervalMs?: number}} [options]
+   * @param {{api: WorldsApi, rootElement: HTMLElement, documentRef?: Document | null, windowRef?: Window | object | null, brainRefreshDebounceMs?: number, bookkeepingPollIntervalMs?: number, healthPollIntervalMs?: number, successAutoDismissMs?: number}} [options]
    * @throws {TypeError | RangeError}
    */
   constructor(options = {}) {
@@ -359,6 +369,7 @@ export class WorldsApp {
       brainRefreshDebounceMs = WorldsApp.BrainRefreshDebounceMs,
       bookkeepingPollIntervalMs = WorldsApp.BookkeepingPollIntervalMs,
       healthPollIntervalMs = WorldsApp.SyncUi.HealthPollIntervalMs,
+      successAutoDismissMs = AlertBanner.DefaultSuccessAutoDismissMs,
     } = options;
     if (api === null || typeof api !== 'object') {
       throw new TypeError('WorldsApi instance is required.');
@@ -374,6 +385,7 @@ export class WorldsApp {
     this.#brainRefreshDebounceMs = brainRefreshDebounceMs;
     this.#bookkeepingPollIntervalMs = bookkeepingPollIntervalMs;
     this.#healthPollIntervalMs = healthPollIntervalMs;
+    this.#successAutoDismissMs = successAutoDismissMs;
     this.#rootElement = rootElement;
     this.#documentRef = documentRef ?? (typeof document !== 'undefined' ? document : null);
     this.#windowRef = windowRef ?? (typeof window !== 'undefined' ? window : null);
@@ -457,6 +469,7 @@ export class WorldsApp {
       documentRef: this.#documentRef,
       windowRef: this.#windowRef,
       avatarUrlBuilder,
+      successAutoDismissMs: this.#successAutoDismissMs,
       onSaveAvatar: async (campaignId, characterId, payload) => {
         const result = await this.#api.saveCharacterAvatar(campaignId, characterId, payload);
         const updatedCharacter = result?.character ?? result;
@@ -794,6 +807,7 @@ export class WorldsApp {
     this.#composerBar = new ComposerBar({
       container: composerContainer,
       documentRef: this.#documentRef,
+      successAutoDismissMs: this.#successAutoDismissMs,
       onSend: async ({ text, mode, oocNudge, continueScene = false, includePlayer = false }) => {
         await this.#executeSseTurn({
           text,
@@ -837,6 +851,7 @@ export class WorldsApp {
       backdropElement,
       documentRef: this.#documentRef,
       appearancePrefs: this.#appearancePrefs,
+      successAutoDismissMs: this.#successAutoDismissMs,
       onChangeAppearance: (nextPrefs) => {
         this.#appearancePrefs = AppearancePrefs.save(this.#storage, nextPrefs);
         AppearancePrefs.applyToDocument(this.#documentRef, this.#appearancePrefs);
@@ -1730,6 +1745,9 @@ export class WorldsApp {
    */
   destroy() {
     this.#destroyed = true;
+    this.#cancelGlobalBannerAutoDismiss();
+    this.#composerBar.destroy();
+    this.#inspectorDrawer.destroy();
     this.#chatView.destroy();
     this.#characterModal.close({ restoreFocus: false });
     this.#avatarEditorModal.close({ restoreFocus: false, runAfterClose: false });
@@ -2453,11 +2471,41 @@ export class WorldsApp {
     this.#spendBadge.className = overThreshold ? 'status-pill is-warning' : 'status-pill';
 
     if (overThreshold) {
-      this.#spendWarningBanner.className = 'alert-banner is-warning';
-      this.#spendWarningBanner.textContent = `Daily UTC spend (${spendLabel}) reached your warning threshold ($${warnThreshold.toFixed(2)}).`;
+      const spendBannerKey = `${spendLabel}${WorldsApp.#SpendBanner.KeySeparator}${warnThreshold}`;
+      if (this.#dismissedSpendBannerKey === spendBannerKey) {
+        AlertBanner.populate({
+          documentRef: this.#documentRef,
+          container: this.#spendWarningBanner,
+          message: null,
+          baseClassName: AlertBanner.Css.AlertBanner,
+        });
+      } else {
+        const spendMessage = `${WorldsApp.#SpendBanner.Prefix}${spendLabel}${WorldsApp.#SpendBanner.Middle}${warnThreshold.toFixed(WorldsApp.#Two)}${WorldsApp.#SpendBanner.Suffix}`;
+        AlertBanner.populate({
+          documentRef: this.#documentRef,
+          container: this.#spendWarningBanner,
+          message: spendMessage,
+          baseClassName: AlertBanner.Css.AlertBanner,
+          levelClass: AlertBanner.Css.IsWarning,
+          onDismiss: () => {
+            this.#dismissedSpendBannerKey = spendBannerKey;
+            AlertBanner.populate({
+              documentRef: this.#documentRef,
+              container: this.#spendWarningBanner,
+              message: null,
+              baseClassName: AlertBanner.Css.AlertBanner,
+            });
+          },
+        });
+      }
     } else {
-      this.#spendWarningBanner.className = 'alert-banner is-warning is-hidden';
-      this.#spendWarningBanner.textContent = '';
+      this.#dismissedSpendBannerKey = null;
+      AlertBanner.populate({
+        documentRef: this.#documentRef,
+        container: this.#spendWarningBanner,
+        message: null,
+        baseClassName: AlertBanner.Css.AlertBanner,
+      });
     }
 
     const syncInfo = this.#health?.sync ?? null;
@@ -2560,15 +2608,52 @@ export class WorldsApp {
    * @param {'info' | 'warning' | 'danger' | 'success'} [level]
    * @returns {void}
    */
-  #setGlobalBanner(message, level = 'info') {
-    if (typeof message !== 'string' || message.trim().length === 0) {
-      this.#globalStatusBanner.textContent = '';
-      this.#globalStatusBanner.className = 'alert-banner is-hidden';
+  #setGlobalBanner(message, level = WorldsApp.SyncUi.BannerLevels.Info) {
+    this.#cancelGlobalBannerAutoDismiss();
+    if (typeof message !== WorldsApp.#ValueType.String || message.trim().length === WorldsApp.#Zero) {
+      AlertBanner.populate({
+        documentRef: this.#documentRef,
+        container: this.#globalStatusBanner,
+        message: null,
+        baseClassName: AlertBanner.Css.AlertBanner,
+      });
       return;
     }
-    const levelClass = level === 'info' ? '' : ` is-${level}`;
-    this.#globalStatusBanner.textContent = message;
-    this.#globalStatusBanner.className = `alert-banner${levelClass}`;
+    let levelClass = WorldsApp.#EmptyText;
+    if (level === WorldsApp.SyncUi.BannerLevels.Warning) {
+      levelClass = AlertBanner.Css.IsWarning;
+    } else if (level === WorldsApp.SyncUi.BannerLevels.Danger) {
+      levelClass = AlertBanner.Css.IsDanger;
+    } else if (level === WorldsApp.SyncUi.BannerLevels.Success) {
+      levelClass = AlertBanner.Css.IsSuccess;
+    }
+    AlertBanner.populate({
+      documentRef: this.#documentRef,
+      container: this.#globalStatusBanner,
+      message,
+      baseClassName: AlertBanner.Css.AlertBanner,
+      levelClass,
+      isAlertRole: level === WorldsApp.SyncUi.BannerLevels.Danger,
+      onDismiss: () => {
+        this.#setGlobalBanner(null);
+      },
+    });
+    if (level === WorldsApp.SyncUi.BannerLevels.Success) {
+      this.#globalBannerAutoDismissCancel = AlertBanner.scheduleAutoDismiss(() => {
+        this.#globalBannerAutoDismissCancel = null;
+        this.#setGlobalBanner(null);
+      }, this.#successAutoDismissMs);
+    }
+  }
+
+  /**
+   * @returns {void}
+   */
+  #cancelGlobalBannerAutoDismiss() {
+    if (this.#globalBannerAutoDismissCancel !== null) {
+      this.#globalBannerAutoDismissCancel();
+      this.#globalBannerAutoDismissCancel = null;
+    }
   }
 
   /**

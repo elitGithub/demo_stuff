@@ -733,6 +733,52 @@ textarea.field-control {
   border-color: var(--status-success);
 }
 
+.alert-banner.is-dismissible,
+.inline-alert.is-dismissible {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.alert-message-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.alert-dismiss-btn {
+  flex: 0 0 auto;
+  min-width: 28px;
+  min-height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  color: currentColor;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: border-color var(--transition-fast), background-color var(--transition-fast);
+}
+
+.alert-dismiss-btn::before {
+  content: '\00d7';
+  font-size: 1.125rem;
+  line-height: 1;
+}
+
+.alert-dismiss-btn:hover {
+  border-color: currentColor;
+  background-color: var(--bg-surface-hover);
+}
+
+.alert-dismiss-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
 .workspace-grid {
   flex: 1 1 auto;
   min-height: 0;
@@ -3351,6 +3397,11 @@ textarea.field-control {
   .scene-ribbon-edit-btn,
   .turn-meta-bar .btn-compact,
   .beat-speaker-btn {
+    min-height: 44px;
+  }
+
+  .alert-dismiss-btn {
+    min-width: 44px;
     min-height: 44px;
   }
 }

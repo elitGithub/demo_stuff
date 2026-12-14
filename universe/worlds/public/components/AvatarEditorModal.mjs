@@ -1,3 +1,4 @@
+import { AlertBanner } from './AlertBanner.mjs';
 import { AvatarPromptBuilder } from './AvatarPromptBuilder.mjs';
 import { ErrorText } from './ErrorText.mjs';
 import { FocusKeeper } from './FocusKeeper.mjs';
@@ -119,7 +120,6 @@ export class AvatarEditorModal {
   static #Attr = Object.freeze({
     Role: 'role',
     Dialog: 'dialog',
-    Alert: 'alert',
     Status: 'status',
     Tablist: 'tablist',
     Tab: 'tab',
@@ -274,14 +274,16 @@ export class AvatarEditorModal {
   #onSaveDefaultImageModel;
   #onRefreshModels;
   #onRequestConfirm;
+  #successAutoDismissMs;
 
   #state = null;
   #keyHandler = null;
   #pasteHandler = null;
+  #statusAutoDismissCancel = null;
   #requestSeq = 0;
 
   /**
-   * @param {{modalRoot: HTMLElement, documentRef?: Document | null, windowRef?: Window | object | null, avatarUrlBuilder?: ((characterId: string, updatedAt: string | null) => string) | null, onSaveAvatar: (campaignId: string, characterId: string, payload: {mimeType: string, dataBase64: string, prompt: string}) => Promise<object>, onDeleteAvatar: (campaignId: string, characterId: string) => Promise<object>, onGenerateAvatar: (campaignId: string, characterId: string, payload: {model: string, prompt: string}, options?: {signal?: AbortSignal}) => Promise<{mimeType: string, dataBase64: string}>, onSaveDefaultImageModel?: ((modelId: string) => Promise<void>) | null, onRefreshModels?: (() => Promise<void>) | null, onRequestConfirm: (options: {title: string, message: string, confirmLabel: string, busyLabel: string, onConfirm: () => Promise<void>}) => void}} [options]
+   * @param {{modalRoot: HTMLElement, documentRef?: Document | null, windowRef?: Window | object | null, avatarUrlBuilder?: ((characterId: string, updatedAt: string | null) => string) | null, onSaveAvatar: (campaignId: string, characterId: string, payload: {mimeType: string, dataBase64: string, prompt: string}) => Promise<object>, onDeleteAvatar: (campaignId: string, characterId: string) => Promise<object>, onGenerateAvatar: (campaignId: string, characterId: string, payload: {model: string, prompt: string}, options?: {signal?: AbortSignal}) => Promise<{mimeType: string, dataBase64: string}>, onSaveDefaultImageModel?: ((modelId: string) => Promise<void>) | null, onRefreshModels?: (() => Promise<void>) | null, onRequestConfirm: (options: {title: string, message: string, confirmLabel: string, busyLabel: string, onConfirm: () => Promise<void>}) => void, successAutoDismissMs?: number}} [options]
    * @throws {TypeError}
    */
   constructor(options = {}) {
@@ -299,6 +301,7 @@ export class AvatarEditorModal {
       onSaveDefaultImageModel = null,
       onRefreshModels = null,
       onRequestConfirm,
+      successAutoDismissMs = AlertBanner.DefaultSuccessAutoDismissMs,
     } = options;
     if (modalRoot === null || typeof modalRoot !== AvatarEditorModal.#Type.Object) {
       throw new TypeError(AvatarEditorModal.#Error.ModalRoot);
@@ -324,6 +327,7 @@ export class AvatarEditorModal {
     this.#onSaveDefaultImageModel = onSaveDefaultImageModel;
     this.#onRefreshModels = onRefreshModels;
     this.#onRequestConfirm = onRequestConfirm;
+    this.#successAutoDismissMs = successAutoDismissMs;
   }
 
   /**
@@ -461,6 +465,8 @@ export class AvatarEditorModal {
       busyAction: null,
       catalogLoading: false,
       catalogError: AvatarEditorModal.#Copy.Empty,
+      dismissedCatalogWarning: AvatarEditorModal.#Copy.Empty,
+      dismissedNoImageModelsWarning: false,
       refreshFocusPending: false,
       invalidField: null,
       errorMessage: AvatarEditorModal.#Copy.Empty,
@@ -542,7 +548,7 @@ export class AvatarEditorModal {
         }
         if (pastedFile === null) {
           this.#state.errorMessage = AvatarEditorModal.#Copy.ErrorClipboardMissing;
-          this.#state.statusMessage = AvatarEditorModal.#Copy.Empty;
+          this.#setStatusMessage(this.#state, AvatarEditorModal.#Copy.Empty);
           this.#render({ revealAlert: true });
           return;
         }
@@ -578,6 +584,8 @@ export class AvatarEditorModal {
     this.#state.catalogError = typeof errorMessage === AvatarEditorModal.#Type.String
       ? errorMessage
       : String(errorMessage ?? AvatarEditorModal.#Copy.Empty);
+    this.#state.dismissedCatalogWarning = AvatarEditorModal.#Copy.Empty;
+    this.#state.dismissedNoImageModelsWarning = false;
 
     const refreshReturn = FocusKeeper.takeRefreshReturn({
       isLoading: this.#state.catalogLoading,
@@ -619,6 +627,7 @@ export class AvatarEditorModal {
     const latestCharacter = this.#state?.latestCharacter ?? null;
 
     this.#requestSeq += AvatarEditorModal.#Numbers.One;
+    this.#cancelStatusAutoDismiss();
     if (this.#state?.generateAbortController !== null && this.#state?.generateAbortController !== undefined) {
       this.#state.generateAbortController.abort();
       this.#state.generateAbortController = null;
@@ -653,6 +662,35 @@ export class AvatarEditorModal {
       typeof previousTrigger.focus === AvatarEditorModal.#Type.Function
     ) {
       previousTrigger.focus();
+    }
+  }
+
+  /**
+   * @returns {void}
+   */
+  #cancelStatusAutoDismiss() {
+    if (this.#statusAutoDismissCancel !== null) {
+      this.#statusAutoDismissCancel();
+      this.#statusAutoDismissCancel = null;
+    }
+  }
+
+  /**
+   * @param {object} state
+   * @param {string} message
+   * @returns {void}
+   */
+  #setStatusMessage(state, message) {
+    this.#cancelStatusAutoDismiss();
+    state.statusMessage = message;
+    if (message.length > AvatarEditorModal.#Numbers.Zero) {
+      this.#statusAutoDismissCancel = AlertBanner.scheduleAutoDismiss(() => {
+        this.#statusAutoDismissCancel = null;
+        if (this.#state === state) {
+          state.statusMessage = AvatarEditorModal.#Copy.Empty;
+          this.#render();
+        }
+      }, this.#successAutoDismissMs);
     }
   }
 
@@ -704,7 +742,7 @@ export class AvatarEditorModal {
       : AvatarEditorModal.#Copy.Empty;
     if (!AvatarEditorModal.AllowedMimeTypes.includes(rawMime)) {
       this.#state.errorMessage = AvatarEditorModal.#Copy.ErrorUnsupportedFile;
-      this.#state.statusMessage = AvatarEditorModal.#Copy.Empty;
+      this.#setStatusMessage(this.#state, AvatarEditorModal.#Copy.Empty);
       this.#render({ revealAlert: true });
       return;
     }
@@ -712,7 +750,7 @@ export class AvatarEditorModal {
     const urlApi = this.#windowRef?.URL ?? (typeof URL !== AvatarEditorModal.#Type.Undefined ? URL : null);
     if (urlApi === null || typeof urlApi.createObjectURL !== AvatarEditorModal.#Type.Function) {
       this.#state.errorMessage = AvatarEditorModal.#Copy.ErrorUrlApiMissing;
-      this.#state.statusMessage = AvatarEditorModal.#Copy.Empty;
+      this.#setStatusMessage(this.#state, AvatarEditorModal.#Copy.Empty);
       this.#render({ revealAlert: true });
       return;
     }
@@ -721,7 +759,7 @@ export class AvatarEditorModal {
     const blobUrl = urlApi.createObjectURL(file);
     this.#state.activeBlobUrl = blobUrl;
     this.#state.errorMessage = AvatarEditorModal.#Copy.Empty;
-    this.#state.statusMessage = AvatarEditorModal.#Copy.Empty;
+    this.#setStatusMessage(this.#state, AvatarEditorModal.#Copy.Empty);
     void this.#loadPreviewImage(blobUrl, { isBlobUrl: true, reportError: true });
   }
 
@@ -967,19 +1005,31 @@ export class AvatarEditorModal {
 
     let topAlertEl = null;
     if (state.errorMessage.length > AvatarEditorModal.#Numbers.Zero) {
-      const errorBox = this.#documentRef.createElement(AvatarEditorModal.#Tag.Div);
-      errorBox.className = AvatarEditorModal.#Class.AlertDanger;
-      errorBox.setAttribute(AvatarEditorModal.#Attr.Role, AvatarEditorModal.#Attr.Alert);
-      errorBox.textContent = state.errorMessage;
+      const errorBox = AlertBanner.build({
+        documentRef: this.#documentRef,
+        message: state.errorMessage,
+        className: AvatarEditorModal.#Class.AlertDanger,
+        isAlertRole: true,
+        onDismiss: () => {
+          state.errorMessage = AvatarEditorModal.#Copy.Empty;
+          this.#render();
+        },
+      });
       body.append(errorBox);
       topAlertEl = errorBox;
     }
 
     if (state.statusMessage.length > AvatarEditorModal.#Numbers.Zero) {
-      const statusBox = this.#documentRef.createElement(AvatarEditorModal.#Tag.Div);
-      statusBox.className = AvatarEditorModal.#Class.AlertSuccess;
+      const statusBox = AlertBanner.build({
+        documentRef: this.#documentRef,
+        message: state.statusMessage,
+        className: AvatarEditorModal.#Class.AlertSuccess,
+        onDismiss: () => {
+          this.#setStatusMessage(state, AvatarEditorModal.#Copy.Empty);
+          this.#render();
+        },
+      });
       statusBox.setAttribute(AvatarEditorModal.#Attr.Role, AvatarEditorModal.#Attr.Status);
-      statusBox.textContent = state.statusMessage;
       body.append(statusBox);
       if (topAlertEl === null) {
         topAlertEl = statusBox;
@@ -1194,20 +1244,20 @@ export class AvatarEditorModal {
           if (trimmedModel.length === AvatarEditorModal.#Numbers.Zero) {
             state.invalidField = AvatarEditorModal.#InvalidField.Model;
             state.errorMessage = AvatarEditorModal.#Copy.ErrorNoImageModel;
-            state.statusMessage = AvatarEditorModal.#Copy.Empty;
+            this.#setStatusMessage(state, AvatarEditorModal.#Copy.Empty);
             this.#render({ forceFocusId: AvatarEditorModal.#Id.ModelInput, revealAlert: true });
             return;
           }
           state.invalidField = null;
           state.busyAction = AvatarEditorModal.#Busy.SavingDefault;
           state.errorMessage = AvatarEditorModal.#Copy.Empty;
-          state.statusMessage = AvatarEditorModal.#Copy.Empty;
+          this.#setStatusMessage(state, AvatarEditorModal.#Copy.Empty);
           this.#render({ returnFocusId: AvatarEditorModal.#Id.SetDefaultModelBtn });
           try {
             await this.#onSaveDefaultImageModel(trimmedModel);
             if (this.#state === state) {
               state.busyAction = null;
-              state.statusMessage = AvatarEditorModal.#Copy.DefaultModelSaved;
+              this.#setStatusMessage(state, AvatarEditorModal.#Copy.DefaultModelSaved);
               this.#render({ returnFocusId: AvatarEditorModal.#Id.SetDefaultModelBtn, revealAlert: true });
             }
           } catch (saveDefaultError) {
@@ -1254,13 +1304,21 @@ export class AvatarEditorModal {
         modelGroup.append(catalogStatusEl);
       }
       if (state.catalogError.length > AvatarEditorModal.#Numbers.Zero) {
-        const catalogAlert = this.#documentRef.createElement(AvatarEditorModal.#Tag.Div);
-        catalogAlert.className = AvatarEditorModal.#Class.AlertDanger;
-        catalogAlert.setAttribute(AvatarEditorModal.#Attr.Role, AvatarEditorModal.#Attr.Alert);
-        catalogAlert.textContent = state.catalogError;
-        modelGroup.append(catalogAlert);
+        modelGroup.append(
+          AlertBanner.build({
+            documentRef: this.#documentRef,
+            message: state.catalogError,
+            className: AvatarEditorModal.#Class.AlertDanger,
+            isAlertRole: true,
+            onDismiss: () => {
+              state.catalogError = AvatarEditorModal.#Copy.Empty;
+              this.#render();
+            },
+          }),
+        );
       }
       if (
+        !state.dismissedNoImageModelsWarning &&
         state.catalog !== null &&
         !state.catalogLoading &&
         state.catalogError.length === AvatarEditorModal.#Numbers.Zero &&
@@ -1270,19 +1328,34 @@ export class AvatarEditorModal {
           imageCapableOnly: true,
         }).length === AvatarEditorModal.#Numbers.Zero
       ) {
-        const noImageModelsAlert = this.#documentRef.createElement(AvatarEditorModal.#Tag.Div);
-        noImageModelsAlert.className = AvatarEditorModal.#Class.AlertWarning;
-        noImageModelsAlert.textContent = AvatarEditorModal.#Copy.WarningNoImageModels;
-        modelGroup.append(noImageModelsAlert);
+        modelGroup.append(
+          AlertBanner.build({
+            documentRef: this.#documentRef,
+            message: AvatarEditorModal.#Copy.WarningNoImageModels,
+            className: AvatarEditorModal.#Class.AlertWarning,
+            onDismiss: () => {
+              state.dismissedNoImageModelsWarning = true;
+              this.#render();
+            },
+          }),
+        );
       }
       if (
         typeof state.catalog?.warning === AvatarEditorModal.#Type.String &&
-        state.catalog.warning.length > AvatarEditorModal.#Numbers.Zero
+        state.catalog.warning.length > AvatarEditorModal.#Numbers.Zero &&
+        state.catalog.warning !== state.dismissedCatalogWarning
       ) {
-        const warningAlert = this.#documentRef.createElement(AvatarEditorModal.#Tag.Div);
-        warningAlert.className = AvatarEditorModal.#Class.AlertWarning;
-        warningAlert.textContent = state.catalog.warning;
-        modelGroup.append(warningAlert);
+        modelGroup.append(
+          AlertBanner.build({
+            documentRef: this.#documentRef,
+            message: state.catalog.warning,
+            className: AvatarEditorModal.#Class.AlertWarning,
+            onDismiss: () => {
+              state.dismissedCatalogWarning = state.catalog.warning;
+              this.#render();
+            },
+          }),
+        );
       }
       generatePanel.append(modelGroup);
 
@@ -1379,14 +1452,14 @@ export class AvatarEditorModal {
           if (model.length === AvatarEditorModal.#Numbers.Zero) {
             state.invalidField = AvatarEditorModal.#InvalidField.Model;
             state.errorMessage = AvatarEditorModal.#Copy.ErrorNoImageModel;
-            state.statusMessage = AvatarEditorModal.#Copy.Empty;
+            this.#setStatusMessage(state, AvatarEditorModal.#Copy.Empty);
             this.#render({ forceFocusId: AvatarEditorModal.#Id.ModelInput, revealAlert: true });
             return;
           }
           if (prompt.length === AvatarEditorModal.#Numbers.Zero) {
             state.invalidField = AvatarEditorModal.#InvalidField.Prompt;
             state.errorMessage = AvatarEditorModal.#Copy.ErrorNoPrompt;
-            state.statusMessage = AvatarEditorModal.#Copy.Empty;
+            this.#setStatusMessage(state, AvatarEditorModal.#Copy.Empty);
             this.#render({ forceFocusId: AvatarEditorModal.#Id.PromptInput, revealAlert: true });
             return;
           }
@@ -1400,7 +1473,7 @@ export class AvatarEditorModal {
           state.busyAction = AvatarEditorModal.#Busy.Generating;
           state.promptDirty = true;
           state.errorMessage = AvatarEditorModal.#Copy.Empty;
-          state.statusMessage = AvatarEditorModal.#Copy.Empty;
+          this.#setStatusMessage(state, AvatarEditorModal.#Copy.Empty);
           this.#render({ returnFocusId: AvatarEditorModal.#Id.GenerateBtn });
 
           try {
@@ -1437,7 +1510,7 @@ export class AvatarEditorModal {
             state.generateAbortController = null;
             state.busyAction = null;
             if (loaded) {
-              state.statusMessage = AvatarEditorModal.#Copy.GeneratedLoaded;
+              this.#setStatusMessage(state, AvatarEditorModal.#Copy.GeneratedLoaded);
             }
             this.#render({ returnFocusId: AvatarEditorModal.#Id.SaveBtn, revealAlert: true });
           } catch (generateError) {
@@ -1686,7 +1759,7 @@ export class AvatarEditorModal {
         }
         state.busyAction = AvatarEditorModal.#Busy.Saving;
         state.errorMessage = AvatarEditorModal.#Copy.Empty;
-        state.statusMessage = AvatarEditorModal.#Copy.Empty;
+        this.#setStatusMessage(state, AvatarEditorModal.#Copy.Empty);
         this.#render({ returnFocusId: AvatarEditorModal.#Id.SaveBtn });
 
         try {

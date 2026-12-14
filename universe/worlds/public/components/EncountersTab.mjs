@@ -1,3 +1,4 @@
+import { AlertBanner } from './AlertBanner.mjs';
 import { CollapsibleSection } from './CollapsibleSection.mjs';
 import { ErrorText } from './ErrorText.mjs';
 
@@ -351,8 +352,6 @@ export class EncountersTab {
   });
 
   static #Attribute = Object.freeze({
-    Role: 'role',
-    Alert: 'alert',
     For: 'for',
   });
 
@@ -456,6 +455,8 @@ export class EncountersTab {
   #documentRef;
   #callbacks;
   #requestRender;
+  #successAutoDismissMs;
+  #configSuccessCancel = null;
   #campaign = null;
   #campaignVersion = 0;
   #openKeys = new Set();
@@ -680,14 +681,19 @@ export class EncountersTab {
   }
 
   /**
-   * @param {{documentRef: Document | null, callbacks: Record<string, Function>, requestRender: (focusId?: string) => void}} options
+   * @param {{documentRef: Document | null, callbacks: Record<string, Function>, requestRender: (focusId?: string) => void, successAutoDismissMs?: number}} [options]
    * @throws {TypeError}
    */
   constructor(options = {}) {
     if (options === null || typeof options !== 'object' || Array.isArray(options)) {
       throw new TypeError(EncountersTab.#Errors.Options);
     }
-    const { documentRef, callbacks, requestRender } = options;
+    const {
+      documentRef,
+      callbacks,
+      requestRender,
+      successAutoDismissMs = AlertBanner.DefaultSuccessAutoDismissMs,
+    } = options;
     if (documentRef !== null && typeof documentRef !== 'object') {
       throw new TypeError(EncountersTab.#Errors.DocumentRef);
     }
@@ -700,6 +706,17 @@ export class EncountersTab {
     this.#documentRef = documentRef;
     this.#callbacks = callbacks;
     this.#requestRender = requestRender;
+    this.#successAutoDismissMs = successAutoDismissMs;
+  }
+
+  /**
+   * @returns {void}
+   */
+  destroy() {
+    if (this.#configSuccessCancel !== null) {
+      this.#configSuccessCancel();
+      this.#configSuccessCancel = null;
+    }
   }
 
   /**
@@ -716,7 +733,7 @@ export class EncountersTab {
       this.#openKeys.clear();
       this.#configSaving = false;
       this.#configError = EncountersTab.#Empty;
-      this.#configSuccess = EncountersTab.#Empty;
+      this.#setConfigSuccess(EncountersTab.#Empty);
       this.#activeNpcs = { ...EncountersTab.#EmptyPage };
       this.#remoteNpcs = { ...EncountersTab.#EmptyPage };
       this.#pastNpcs = { ...EncountersTab.#EmptyPage };
@@ -748,7 +765,7 @@ export class EncountersTab {
     if (resetDraft || previousId !== nextId) {
       this.#configDraft = EncountersTab.#draftFromCampaign(campaign);
       this.#configError = EncountersTab.#Empty;
-      this.#configSuccess = EncountersTab.#Empty;
+      this.#setConfigSuccess(EncountersTab.#Empty);
     }
     this.#requestRender();
   }
@@ -900,6 +917,10 @@ export class EncountersTab {
             busy: isBusy,
             generating: this.#deriving,
             error: this.#deriveError,
+            onDismissError: () => {
+              this.#deriveError = EncountersTab.#Empty;
+              this.#requestRender();
+            },
             cancelId: EncountersTab.#Ids.DeriveCancel,
             submitId: EncountersTab.#Ids.DeriveSubmit,
             submitLabel: EncountersTab.#Text.Derive,
@@ -944,8 +965,13 @@ export class EncountersTab {
       }
 
       if (this.#derivedPreview !== null) {
-        if (!this.#deriveOpen && this.#deriveError.length > 0) {
-          panel.append(this.#buildAlert(this.#deriveError, EncountersTab.#Css.AlertDanger, true));
+        if (!this.#deriveOpen && this.#deriveError.length > EncountersTab.#MinOdds) {
+          panel.append(
+            this.#buildAlert(this.#deriveError, EncountersTab.#Css.AlertDanger, true, () => {
+              this.#deriveError = EncountersTab.#Empty;
+              this.#requestRender();
+            }),
+          );
         }
         const previewCard = this.#documentRef.createElement('div');
         previewCard.id = EncountersTab.#Ids.DerivePreview;
@@ -1046,7 +1072,7 @@ export class EncountersTab {
                 );
                 this.#derivedPreview = null;
                 this.#deriveOpen = false;
-                this.#configSuccess = EncountersTab.#Text.ConfigSaved;
+                this.#setConfigSuccess(EncountersTab.#Text.ConfigSaved);
               } catch (applyError) {
                 if (version !== this.#campaignVersion) {
                   return;
@@ -1083,7 +1109,7 @@ export class EncountersTab {
     forcedInput.disabled = this.#configSaving;
     forcedInput.addEventListener(EncountersTab.#Event.Input, () => {
       this.#configDraft.forcedRelation = forcedInput.value;
-      this.#configSuccess = EncountersTab.#Empty;
+      this.#setConfigSuccess(EncountersTab.#Empty);
     });
     const forcedField = this.#buildField(EncountersTab.#Text.ForcedRelationLabel, forcedInput);
 
@@ -1102,7 +1128,7 @@ export class EncountersTab {
       presetBtn.disabled = this.#configSaving;
       presetBtn.addEventListener(EncountersTab.#Event.Click, () => {
         this.#configDraft.forcedRelation = presetText;
-        this.#configSuccess = EncountersTab.#Empty;
+        this.#setConfigSuccess(EncountersTab.#Empty);
         this.#requestRender(presetBtn.id);
       });
       presetRow.append(presetBtn);
@@ -1115,7 +1141,7 @@ export class EncountersTab {
     clearBtn.disabled = this.#configSaving;
     clearBtn.addEventListener(EncountersTab.#Event.Click, () => {
       this.#configDraft.forcedRelation = EncountersTab.#Empty;
-      this.#configSuccess = EncountersTab.#Empty;
+      this.#setConfigSuccess(EncountersTab.#Empty);
       this.#requestRender(EncountersTab.#Ids.ForcedRelationInput);
     });
     presetRow.append(clearBtn);
@@ -1134,7 +1160,7 @@ export class EncountersTab {
           disabled: this.#configSaving,
           onInput: (nextValue) => {
             this.#configDraft.publicOdds = nextValue;
-            this.#configSuccess = EncountersTab.#Empty;
+            this.#setConfigSuccess(EncountersTab.#Empty);
           },
         }),
       ),
@@ -1147,7 +1173,7 @@ export class EncountersTab {
           disabled: this.#configSaving,
           onInput: (nextValue) => {
             this.#configDraft.privateOdds = nextValue;
-            this.#configSuccess = EncountersTab.#Empty;
+            this.#setConfigSuccess(EncountersTab.#Empty);
           },
         }),
       ),
@@ -1164,7 +1190,7 @@ export class EncountersTab {
             disabled: this.#configSaving,
             onInput: (nextValue) => {
               this.#configDraft.groupSizeMin = nextValue;
-              this.#configSuccess = EncountersTab.#Empty;
+              this.#setConfigSuccess(EncountersTab.#Empty);
             },
           }),
         ),
@@ -1178,7 +1204,7 @@ export class EncountersTab {
             disabled: this.#configSaving,
             onInput: (nextValue) => {
               this.#configDraft.groupSizeMax = nextValue;
-              this.#configSuccess = EncountersTab.#Empty;
+              this.#setConfigSuccess(EncountersTab.#Empty);
             },
           }),
         ),
@@ -1195,7 +1221,7 @@ export class EncountersTab {
     autoAdvanceBox.disabled = this.#configSaving;
     autoAdvanceBox.addEventListener(EncountersTab.#Event.Change, () => {
       this.#configDraft.autoAdvanceClock = autoAdvanceBox.checked;
-      this.#configSuccess = EncountersTab.#Empty;
+      this.#setConfigSuccess(EncountersTab.#Empty);
     });
     const autoAdvanceText = this.#documentRef.createElement(EncountersTab.#DomTag.Span);
     autoAdvanceText.textContent = EncountersTab.#Text.AutoAdvanceClockLabel;
@@ -1236,7 +1262,7 @@ export class EncountersTab {
               disabled: this.#configSaving,
               onInput: (nextValue) => {
                 this.#configDraft.encounterTable[busyDef.key][cellDef.settingKey][cellDef.daylightKey] = nextValue;
-                this.#configSuccess = EncountersTab.#Empty;
+                this.#setConfigSuccess(EncountersTab.#Empty);
               },
             }),
           ),
@@ -1257,7 +1283,7 @@ export class EncountersTab {
         onClick: () => {
           this.#configDraft.encounterTable = EncountersTab.#tableDraftFromSource(null);
           this.#configError = EncountersTab.#Empty;
-          this.#configSuccess = EncountersTab.#Empty;
+          this.#setConfigSuccess(EncountersTab.#Empty);
           this.#requestRender(EncountersTab.#Ids.TableReset);
         },
       }),
@@ -1286,7 +1312,7 @@ export class EncountersTab {
               label: EncountersTab.#Empty,
               weight: String(EncountersTab.#DefaultWeight),
             });
-            this.#configSuccess = EncountersTab.#Empty;
+            this.#setConfigSuccess(EncountersTab.#Empty);
             this.#requestRender(`${EncountersTab.#Ids.RowLabelPrefix}${group.key}-${nextIndex}`);
           },
         });
@@ -1309,7 +1335,7 @@ export class EncountersTab {
           labelInput.disabled = this.#configSaving;
           labelInput.addEventListener(EncountersTab.#Event.Input, () => {
             rowDraft.label = labelInput.value;
-            this.#configSuccess = EncountersTab.#Empty;
+            this.#setConfigSuccess(EncountersTab.#Empty);
           });
 
           const weightInput = this.#documentRef.createElement('input');
@@ -1324,7 +1350,7 @@ export class EncountersTab {
           weightInput.disabled = this.#configSaving;
           weightInput.addEventListener(EncountersTab.#Event.Input, () => {
             rowDraft.weight = weightInput.value;
-            this.#configSuccess = EncountersTab.#Empty;
+            this.#setConfigSuccess(EncountersTab.#Empty);
           });
 
           const removeBtn = this.#buildButton(EncountersTab.#Text.Remove, {
@@ -1334,7 +1360,7 @@ export class EncountersTab {
             disabled: this.#configSaving,
             onClick: () => {
               this.#configDraft[group.key].splice(rowIndex, 1);
-              this.#configSuccess = EncountersTab.#Empty;
+              this.#setConfigSuccess(EncountersTab.#Empty);
               this.#requestRender(`${EncountersTab.#Ids.AddRowPrefix}${group.key}`);
             },
           });
@@ -1356,16 +1382,26 @@ export class EncountersTab {
       regionArea.disabled = this.#configSaving;
       regionArea.addEventListener(EncountersTab.#Event.Input, () => {
         this.#configDraft.regionNotes = regionArea.value;
-        this.#configSuccess = EncountersTab.#Empty;
+        this.#setConfigSuccess(EncountersTab.#Empty);
       });
       configForm.append(this.#buildField(EncountersTab.#Text.RegionNotesLabel, regionArea));
     }
 
-    if (this.#configError.length > 0) {
-      configForm.append(this.#buildAlert(this.#configError, EncountersTab.#Css.AlertDanger, true));
+    if (this.#configError.length > EncountersTab.#MinOdds) {
+      configForm.append(
+        this.#buildAlert(this.#configError, EncountersTab.#Css.AlertDanger, true, () => {
+          this.#configError = EncountersTab.#Empty;
+          this.#requestRender();
+        }),
+      );
     }
-    if (this.#configSuccess.length > 0) {
-      configForm.append(this.#buildAlert(this.#configSuccess, EncountersTab.#Css.AlertSuccess, false));
+    if (this.#configSuccess.length > EncountersTab.#MinOdds) {
+      configForm.append(
+        this.#buildAlert(this.#configSuccess, EncountersTab.#Css.AlertSuccess, false, () => {
+          this.#setConfigSuccess(EncountersTab.#Empty);
+          this.#requestRender();
+        }),
+      );
     }
 
     const configActions = this.#documentRef.createElement('div');
@@ -1379,7 +1415,7 @@ export class EncountersTab {
         onClick: () => {
           this.#configDraft = EncountersTab.#draftFromCampaign(this.#campaign);
           this.#configError = EncountersTab.#Empty;
-          this.#configSuccess = EncountersTab.#Empty;
+          this.#setConfigSuccess(EncountersTab.#Empty);
           this.#requestRender();
         },
       }),
@@ -1406,7 +1442,7 @@ export class EncountersTab {
        */
       const failConfig = (message) => {
         this.#configError = message;
-        this.#configSuccess = EncountersTab.#Empty;
+        this.#setConfigSuccess(EncountersTab.#Empty);
         this.#requestRender();
       };
 
@@ -1551,7 +1587,7 @@ export class EncountersTab {
       const version = this.#campaignVersion;
       this.#configSaving = true;
       this.#configError = EncountersTab.#Empty;
-      this.#configSuccess = EncountersTab.#Empty;
+      this.#setConfigSuccess(EncountersTab.#Empty);
       this.#requestRender();
       try {
         await this.#callbacks[EncountersTab.#Callback.SaveConfig]({
@@ -1563,7 +1599,7 @@ export class EncountersTab {
         if (version !== this.#campaignVersion) {
           return;
         }
-        this.#configSuccess = EncountersTab.#Text.ConfigSaved;
+        this.#setConfigSuccess(EncountersTab.#Text.ConfigSaved);
       } catch (saveError) {
         if (version !== this.#campaignVersion) {
           return;
@@ -1633,8 +1669,13 @@ export class EncountersTab {
     }
     activeSection.append(activeHeader);
 
-    if (this.#npcsError.length > 0) {
-      activeSection.append(this.#buildAlert(this.#npcsError, EncountersTab.#Css.AlertDanger, true));
+    if (this.#npcsError.length > EncountersTab.#MinOdds) {
+      activeSection.append(
+        this.#buildAlert(this.#npcsError, EncountersTab.#Css.AlertDanger, true, () => {
+          this.#npcsError = EncountersTab.#Empty;
+          this.#requestRender();
+        }),
+      );
     }
 
     if (canGenerateNpcs && (this.#npcGenOpen || this.#npcPreviewList.length > 0)) {
@@ -1654,6 +1695,10 @@ export class EncountersTab {
             busy: isBusy,
             generating: this.#npcGenerating,
             error: this.#npcGenError,
+            onDismissError: () => {
+              this.#npcGenError = EncountersTab.#Empty;
+              this.#requestRender();
+            },
             cancelId: EncountersTab.#Ids.GenerateNpcsCancel,
             submitId: EncountersTab.#Ids.GenerateNpcsSubmit,
             submitLabel: EncountersTab.#Text.RollAndGenerate,
@@ -1712,9 +1757,14 @@ export class EncountersTab {
         );
       }
 
-      if (this.#npcPreviewList.length > 0) {
-        if (!this.#npcGenOpen && this.#npcGenError.length > 0) {
-          panel.append(this.#buildAlert(this.#npcGenError, EncountersTab.#Css.AlertDanger, true));
+      if (this.#npcPreviewList.length > EncountersTab.#MinOdds) {
+        if (!this.#npcGenOpen && this.#npcGenError.length > EncountersTab.#MinOdds) {
+          panel.append(
+            this.#buildAlert(this.#npcGenError, EncountersTab.#Css.AlertDanger, true, () => {
+              this.#npcGenError = EncountersTab.#Empty;
+              this.#requestRender();
+            }),
+          );
         }
 
         const previewHeader = this.#documentRef.createElement('div');
@@ -1850,6 +1900,10 @@ export class EncountersTab {
           draft: this.#addDraft,
           busy: this.#addSaving,
           error: this.#addError,
+          onDismissError: () => {
+            this.#addError = EncountersTab.#Empty;
+            this.#requestRender();
+          },
           onCancel: () => {
             this.#addOpen = false;
             this.#addDraft = EncountersTab.#emptyNpcDraft(true);
@@ -2067,6 +2121,10 @@ export class EncountersTab {
           draft: this.#editDraft,
           busy: this.#editSaving,
           error: this.#editError,
+          onDismissError: () => {
+            this.#editError = EncountersTab.#Empty;
+            this.#requestRender();
+          },
           onCancel: () => {
             this.#editingNpcId = null;
             this.#editError = EncountersTab.#Empty;
@@ -2315,7 +2373,7 @@ export class EncountersTab {
   }
 
   /**
-   * @param {{formId: string, formClass: string, fieldPrefix: string, includeHandle: boolean, includePresence?: boolean, draft: Record<string, string>, busy: boolean, error: string, onCancel: () => void, onSubmit: () => Promise<void>}} options
+   * @param {{formId: string, formClass: string, fieldPrefix: string, includeHandle: boolean, includePresence?: boolean, draft: Record<string, string>, busy: boolean, error: string, onDismissError?: (() => void) | null, onCancel: () => void, onSubmit: () => Promise<void>}} options
    * @returns {HTMLFormElement}
    */
   #buildNpcForm({
@@ -2327,6 +2385,7 @@ export class EncountersTab {
     draft,
     busy,
     error,
+    onDismissError = null,
     onCancel,
     onSubmit,
   }) {
@@ -2348,8 +2407,8 @@ export class EncountersTab {
       busy,
     });
 
-    if (error.length > 0) {
-      form.append(this.#buildAlert(error, EncountersTab.#Css.AlertDanger, true));
+    if (error.length > EncountersTab.#MinOdds) {
+      form.append(this.#buildAlert(error, EncountersTab.#Css.AlertDanger, true, onDismissError));
     }
 
     const actions = this.#documentRef.createElement('div');
@@ -2689,19 +2748,39 @@ export class EncountersTab {
   }
 
   /**
+   * @param {string} message
+   * @returns {void}
+   */
+  #setConfigSuccess(message) {
+    if (this.#configSuccessCancel !== null) {
+      this.#configSuccessCancel();
+      this.#configSuccessCancel = null;
+    }
+    this.#configSuccess = message;
+    if (message.length > EncountersTab.#MinOdds) {
+      this.#configSuccessCancel = AlertBanner.scheduleAutoDismiss(() => {
+        this.#configSuccessCancel = null;
+        this.#configSuccess = EncountersTab.#Empty;
+        this.#requestRender();
+      }, this.#successAutoDismissMs);
+    }
+  }
+
+  /**
    * @param {string} text
    * @param {string} className
    * @param {boolean} isAlertRole
+   * @param {(() => void) | null} [onDismiss]
    * @returns {HTMLElement}
    */
-  #buildAlert(text, className, isAlertRole) {
-    const box = this.#documentRef.createElement('div');
-    box.className = className;
-    if (isAlertRole) {
-      box.setAttribute(EncountersTab.#Attribute.Role, EncountersTab.#Attribute.Alert);
-    }
-    box.textContent = text;
-    return box;
+  #buildAlert(text, className, isAlertRole, onDismiss = null) {
+    return AlertBanner.build({
+      documentRef: this.#documentRef,
+      message: text,
+      className,
+      isAlertRole,
+      onDismiss,
+    });
   }
 
   /**
@@ -2753,7 +2832,7 @@ export class EncountersTab {
   }
 
   /**
-   * @param {{formId: string, promptId: string, promptLabel: string, promptPlaceholder: string, modelId: string, draft: {prompt: string, modelOverride: string}, busy: boolean, generating: boolean, error: string, cancelId: string, submitId: string, submitLabel: string, busyLabel: string, onCancel: () => void, onSubmit: () => Promise<void>}} options
+   * @param {{formId: string, promptId: string, promptLabel: string, promptPlaceholder: string, modelId: string, draft: {prompt: string, modelOverride: string}, busy: boolean, generating: boolean, error: string, onDismissError?: (() => void) | null, cancelId: string, submitId: string, submitLabel: string, busyLabel: string, onCancel: () => void, onSubmit: () => Promise<void>}} options
    * @returns {HTMLFormElement}
    */
   #buildGeneratorPromptForm({
@@ -2766,6 +2845,7 @@ export class EncountersTab {
     busy,
     generating,
     error,
+    onDismissError = null,
     cancelId,
     submitId,
     submitLabel,
@@ -2806,8 +2886,8 @@ export class EncountersTab {
       ),
     );
 
-    if (error.length > 0) {
-      form.append(this.#buildAlert(error, EncountersTab.#Css.AlertDanger, true));
+    if (error.length > EncountersTab.#MinOdds) {
+      form.append(this.#buildAlert(error, EncountersTab.#Css.AlertDanger, true, onDismissError));
     }
 
     const actions = this.#documentRef.createElement('div');

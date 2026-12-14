@@ -1,3 +1,4 @@
+import { AlertBanner } from './AlertBanner.mjs';
 import { CollapsibleSection } from './CollapsibleSection.mjs';
 import { ConfirmModal } from './ConfirmModal.mjs';
 import { ErrorText } from './ErrorText.mjs';
@@ -388,7 +389,6 @@ export class CampaignBuilderModal {
 
   static #Attr = Object.freeze({
     Role: 'role',
-    Alert: 'alert',
     Dialog: 'dialog',
     AriaModal: 'aria-modal',
     AriaLabelledBy: 'aria-labelledby',
@@ -2633,11 +2633,17 @@ export class CampaignBuilderModal {
     workspace.className = CampaignBuilderModal.#Css.Workspace;
 
     if (state.errorMessage.length > 0) {
-      const errorBox = this.#documentRef.createElement(CampaignBuilderModal.#Tag.Div);
+      const errorBox = AlertBanner.build({
+        documentRef: this.#documentRef,
+        message: state.errorMessage,
+        className: CampaignBuilderModal.#Css.AlertDanger,
+        isAlertRole: true,
+        onDismiss: () => {
+          state.errorMessage = CampaignBuilderModal.#Empty;
+          this.#keepRender();
+        },
+      });
       errorBox.id = CampaignBuilderModal.#Ids.ErrorAlert;
-      errorBox.className = CampaignBuilderModal.#Css.AlertDanger;
-      errorBox.setAttribute(CampaignBuilderModal.#Attr.Role, CampaignBuilderModal.#Attr.Alert);
-      errorBox.textContent = state.errorMessage;
       workspace.append(errorBox);
     }
 

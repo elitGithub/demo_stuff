@@ -1,3 +1,5 @@
+import { AlertBanner } from './AlertBanner.mjs';
+
 export class LorebookSection {
   static #PageSize = 25;
   static #DatePadLength = 2;
@@ -343,7 +345,12 @@ export class LorebookSection {
     );
     body.append(header);
     if (this.#alertMessage.length > 0) {
-      body.append(this.#buildAlert(this.#alertMessage));
+      body.append(
+        this.#buildAlert(this.#alertMessage, () => {
+          this.#clearAlert();
+          this.#requestRender();
+        }),
+      );
     }
     if (this.#staleLists.size > 0) {
       body.append(
@@ -1022,14 +1029,17 @@ export class LorebookSection {
 
   /**
    * @param {string} message
+   * @param {(() => void) | null} [onDismiss]
    * @returns {HTMLElement}
    */
-  #buildAlert(message) {
-    const alertBox = this.#documentRef.createElement('div');
-    alertBox.className = LorebookSection.#Css.Alert;
-    alertBox.setAttribute('role', 'alert');
-    alertBox.textContent = message;
-    return alertBox;
+  #buildAlert(message, onDismiss = null) {
+    return AlertBanner.build({
+      documentRef: this.#documentRef,
+      message,
+      className: LorebookSection.#Css.Alert,
+      isAlertRole: true,
+      onDismiss,
+    });
   }
 
   /**

@@ -2,7 +2,7 @@
 
 Date: 2026-12-13
 Design Spec: [2026-12-13-unified-character-modal-widescreen-design.md](../specs/2026-12-13-unified-character-modal-widescreen-design.md)
-Status: Approved — Task 1 complete (`6e51420`); Task 2 complete (commit-ready); Task 3 pending
+Status: Complete — Task 1 (`6e51420`), Task 2 (`fcfc9ab`), Task 3 finished 2026-12-14
 
 ---
 

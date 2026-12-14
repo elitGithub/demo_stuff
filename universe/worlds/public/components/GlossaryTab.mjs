@@ -1,3 +1,4 @@
+import { AlertBanner } from './AlertBanner.mjs';
 import { ErrorText } from './ErrorText.mjs';
 
 export class GlossaryTab {
@@ -303,8 +304,6 @@ export class GlossaryTab {
   });
 
   static #Attribute = Object.freeze({
-    Role: 'role',
-    Alert: 'alert',
     AriaRequired: 'aria-required',
     AriaLabel: 'aria-label',
     AriaHidden: 'aria-hidden',
@@ -587,16 +586,17 @@ export class GlossaryTab {
    * @param {string} text
    * @param {string} className
    * @param {boolean} isAlertRole
+   * @param {(() => void) | null} [onDismiss]
    * @returns {HTMLElement}
    */
-  static #buildAlertElement(documentRef, text, className, isAlertRole) {
-    const box = documentRef.createElement(GlossaryTab.#Tag.Div);
-    box.className = className;
-    if (isAlertRole) {
-      box.setAttribute(GlossaryTab.#Attribute.Role, GlossaryTab.#Attribute.Alert);
-    }
-    box.textContent = text;
-    return box;
+  static #buildAlertElement(documentRef, text, className, isAlertRole, onDismiss = null) {
+    return AlertBanner.build({
+      documentRef,
+      message: text,
+      className,
+      isAlertRole,
+      onDismiss,
+    });
   }
 
   /**
@@ -722,7 +722,12 @@ export class GlossaryTab {
       );
 
       if (state.addError.length > 0) {
-        addBox.append(GlossaryTab.#buildAlertElement(documentRef, state.addError, GlossaryTab.#Css.AlertDanger, true));
+        addBox.append(
+          GlossaryTab.#buildAlertElement(documentRef, state.addError, GlossaryTab.#Css.AlertDanger, true, () => {
+            state.addError = GlossaryTab.#Empty;
+            requestRender();
+          }),
+        );
       }
 
       const addActions = documentRef.createElement(GlossaryTab.#Tag.Div);
@@ -800,7 +805,12 @@ export class GlossaryTab {
     }
 
     if (state.error.length > 0) {
-      container.append(GlossaryTab.#buildAlertElement(documentRef, state.error, GlossaryTab.#Css.AlertDanger, true));
+      container.append(
+        GlossaryTab.#buildAlertElement(documentRef, state.error, GlossaryTab.#Css.AlertDanger, true, () => {
+          state.error = GlossaryTab.#Empty;
+          requestRender();
+        }),
+      );
     }
 
     if (!state.loaded && state.loading) {
@@ -881,7 +891,10 @@ export class GlossaryTab {
 
         if (state.editError.length > 0) {
           editBox.append(
-            GlossaryTab.#buildAlertElement(documentRef, state.editError, GlossaryTab.#Css.AlertDanger, true),
+            GlossaryTab.#buildAlertElement(documentRef, state.editError, GlossaryTab.#Css.AlertDanger, true, () => {
+              state.editError = GlossaryTab.#Empty;
+              requestRender();
+            }),
           );
         }
 
@@ -1490,7 +1503,12 @@ export class GlossaryTab {
     section.append(searchForm);
 
     if (this.#error.length > 0) {
-      section.append(this.#buildAlert(this.#error, GlossaryTab.#Css.AlertDanger, true));
+      section.append(
+        this.#buildAlert(this.#error, GlossaryTab.#Css.AlertDanger, true, () => {
+          this.#error = GlossaryTab.#Empty;
+          this.#requestRender();
+        }),
+      );
     }
 
     if (canGenerate && (this.#generateOpen || this.#generatePreview.length > 0)) {
@@ -1547,7 +1565,12 @@ export class GlossaryTab {
         form.append(optionsGrid);
 
         if (this.#generateError.length > 0) {
-          form.append(this.#buildAlert(this.#generateError, GlossaryTab.#Css.AlertDanger, true));
+          form.append(
+            this.#buildAlert(this.#generateError, GlossaryTab.#Css.AlertDanger, true, () => {
+              this.#generateError = GlossaryTab.#Empty;
+              this.#requestRender();
+            }),
+          );
         }
 
         const actions = this.#documentRef.createElement(GlossaryTab.#Tag.Div);
@@ -1633,7 +1656,12 @@ export class GlossaryTab {
 
       if (this.#generatePreview.length > 0) {
         if (!this.#generateOpen && this.#generateError.length > 0) {
-          panel.append(this.#buildAlert(this.#generateError, GlossaryTab.#Css.AlertDanger, true));
+          panel.append(
+            this.#buildAlert(this.#generateError, GlossaryTab.#Css.AlertDanger, true, () => {
+              this.#generateError = GlossaryTab.#Empty;
+              this.#requestRender();
+            }),
+          );
         }
         const previewHeader = this.#documentRef.createElement(GlossaryTab.#Tag.Div);
         previewHeader.className = GlossaryTab.#Css.Header;
@@ -1824,6 +1852,10 @@ export class GlossaryTab {
           draft: this.#addDraft,
           busy: this.#addSaving,
           error: this.#addError,
+          onDismissError: () => {
+            this.#addError = GlossaryTab.#Empty;
+            this.#requestRender();
+          },
           onCancel: () => {
             this.#addOpen = false;
             this.#addDraft = GlossaryTab.#emptyDraft();
@@ -1901,6 +1933,10 @@ export class GlossaryTab {
                 draft: this.#editDraft,
                 busy: this.#editSaving,
                 error: this.#editError,
+                onDismissError: () => {
+                  this.#editError = GlossaryTab.#Empty;
+                  this.#requestRender();
+                },
                 onCancel: () => {
                   this.#editingId = null;
                   this.#editDraft = GlossaryTab.#emptyDraft();
@@ -2108,7 +2144,12 @@ export class GlossaryTab {
     museSection.append(museHeader);
 
     if (this.#museError.length > 0) {
-      museSection.append(this.#buildAlert(this.#museError, GlossaryTab.#Css.AlertWarning, false));
+      museSection.append(
+        this.#buildAlert(this.#museError, GlossaryTab.#Css.AlertWarning, false, () => {
+          this.#museError = GlossaryTab.#Empty;
+          this.#requestRender();
+        }),
+      );
     }
 
     if (this.#museSuggestion !== null) {
@@ -2309,7 +2350,7 @@ export class GlossaryTab {
   }
 
   /**
-   * @param {{formId: string, formClass: string, termId: string, categoryId: string, aliasesId: string, definitionId: string, secretNotesId: string, alwaysId: string, draft: {term: string, category: string, aliasesText: string, definition: string, secretNotes: string, alwaysActive: boolean}, busy: boolean, error: string, onCancel: () => void, onSubmit: () => Promise<void>}} options
+   * @param {{formId: string, formClass: string, termId: string, categoryId: string, aliasesId: string, definitionId: string, secretNotesId: string, alwaysId: string, draft: {term: string, category: string, aliasesText: string, definition: string, secretNotes: string, alwaysActive: boolean}, busy: boolean, error: string, onDismissError?: (() => void) | null, onCancel: () => void, onSubmit: () => Promise<void>}} options
    * @returns {HTMLFormElement}
    */
   #buildEntryForm({
@@ -2324,6 +2365,7 @@ export class GlossaryTab {
     draft,
     busy,
     error,
+    onDismissError = null,
     onCancel,
     onSubmit,
   }) {
@@ -2414,7 +2456,7 @@ export class GlossaryTab {
     form.append(alwaysRow);
 
     if (error.length > 0) {
-      form.append(this.#buildAlert(error, GlossaryTab.#Css.AlertDanger, true));
+      form.append(this.#buildAlert(error, GlossaryTab.#Css.AlertDanger, true, onDismissError));
     }
 
     const actions = this.#documentRef.createElement(GlossaryTab.#Tag.Div);
@@ -2535,10 +2577,11 @@ export class GlossaryTab {
    * @param {string} text
    * @param {string} className
    * @param {boolean} isAlertRole
+   * @param {(() => void) | null} [onDismiss]
    * @returns {HTMLElement}
    */
-  #buildAlert(text, className, isAlertRole) {
-    return GlossaryTab.#buildAlertElement(this.#documentRef, text, className, isAlertRole);
+  #buildAlert(text, className, isAlertRole, onDismiss = null) {
+    return GlossaryTab.#buildAlertElement(this.#documentRef, text, className, isAlertRole, onDismiss);
   }
 
   /**

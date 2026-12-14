@@ -1,3 +1,4 @@
+import { AlertBanner } from './AlertBanner.mjs';
 import { CollapsibleSection } from './CollapsibleSection.mjs';
 import { ErrorText } from './ErrorText.mjs';
 import { FocusKeeper } from './FocusKeeper.mjs';
@@ -291,12 +292,6 @@ export class CampaignModal {
     ResetRulesError: 'resetRulesError',
     ResettingStyles: 'resettingStyles',
     ResetStylesError: 'resetStylesError',
-  });
-  static #Role = Object.freeze({
-    Alert: 'alert',
-  });
-  static #Attr = Object.freeze({
-    Role: 'role',
   });
   static #Tag = Object.freeze({
     Div: 'div',
@@ -1056,6 +1051,10 @@ export class CampaignModal {
       resetErrorText: state.resetRulesError.length > CampaignModal.#ZeroLength
         ? `${CampaignModal.#Text.ResetRulesFailed}${state.resetRulesError}`
         : CampaignModal.#Empty,
+      onDismissResetError: () => {
+        state.resetRulesError = CampaignModal.#Empty;
+        this.#renderKeepingFocus();
+      },
       appendLoaded: (section) => {
         for (const [groupIndex, group] of state.groups.entries()) {
           const groupSection = CollapsibleSection.build({
@@ -1100,10 +1099,17 @@ export class CampaignModal {
               });
               ruleBlock.append(this.#createField(CampaignModal.#Text.RuleTextLabel, textInput, { required: true }));
               if (state.ruleErrors.has(ruleId)) {
-                const errorLine = this.#documentRef.createElement('div');
+                const errorLine = AlertBanner.build({
+                  documentRef: this.#documentRef,
+                  message: CampaignModal.#Errors.RuleTextEmpty,
+                  className: CampaignModal.#Css.AlertDanger,
+                  isAlertRole: true,
+                  onDismiss: () => {
+                    state.ruleErrors.delete(ruleId);
+                    this.#renderKeepingFocus();
+                  },
+                });
                 errorLine.id = `${CampaignModal.#Ids.RuleErrorPrefix}${ruleId}`;
-                errorLine.className = CampaignModal.#Css.AlertDanger;
-                errorLine.textContent = CampaignModal.#Errors.RuleTextEmpty;
                 textInput.setAttribute(CampaignModal.#Aria.Invalid, CampaignModal.#Aria.True);
                 textInput.setAttribute(CampaignModal.#Aria.DescribedBy, errorLine.id);
                 ruleBlock.append(errorLine);
@@ -1183,6 +1189,10 @@ export class CampaignModal {
         resetErrorText: state.resetStylesError.length > CampaignModal.#ZeroLength
           ? `${CampaignModal.#Text.ResetStylesFailed}${state.resetStylesError}`
           : CampaignModal.#Empty,
+        onDismissResetError: () => {
+          state.resetStylesError = CampaignModal.#Empty;
+          this.#renderKeepingFocus();
+        },
         appendLoaded: (section) => {
           for (const styleEntry of state.styleEntries) {
             const styleTextarea = this.#documentRef.createElement('textarea');
@@ -1200,12 +1210,19 @@ export class CampaignModal {
       }));
     }
 
-    if (state.errorMessage.length > 0) {
-      const errorBox = this.#documentRef.createElement('div');
-      errorBox.className = CampaignModal.#Css.AlertDanger;
-      errorBox.setAttribute('role', 'alert');
-      errorBox.textContent = state.errorMessage;
-      body.append(errorBox);
+    if (state.errorMessage.length > CampaignModal.#ZeroLength) {
+      body.append(
+        AlertBanner.build({
+          documentRef: this.#documentRef,
+          message: state.errorMessage,
+          className: CampaignModal.#Css.AlertDanger,
+          isAlertRole: true,
+          onDismiss: () => {
+            state.errorMessage = CampaignModal.#Empty;
+            this.#renderKeepingFocus();
+          },
+        }),
+      );
     }
 
     const footer = this.#documentRef.createElement('div');
@@ -1491,7 +1508,7 @@ export class CampaignModal {
 
   /**
    * @param {object} state
-   * @param {{headingText: string, loadingText: string, failedText: string, headerAction?: HTMLElement | null, resetErrorText?: string, appendLoaded: (section: HTMLElement) => void}} options
+   * @param {{headingText: string, loadingText: string, failedText: string, headerAction?: HTMLElement | null, resetErrorText?: string, onDismissResetError?: (() => void) | null, appendLoaded: (section: HTMLElement) => void}} options
    * @returns {HTMLElement}
    */
   #createProtocolSection(state, {
@@ -1500,6 +1517,7 @@ export class CampaignModal {
     failedText,
     headerAction = null,
     resetErrorText = CampaignModal.#Empty,
+    onDismissResetError = null,
     appendLoaded,
   }) {
     const section = this.#documentRef.createElement(CampaignModal.#Tag.Div);
@@ -1519,11 +1537,15 @@ export class CampaignModal {
 
     if (state.protocolPhase === CampaignModal.#ProtocolPhase.Loaded) {
       if (resetErrorText.length > CampaignModal.#ZeroLength) {
-        const resetAlert = this.#documentRef.createElement(CampaignModal.#Tag.Div);
-        resetAlert.className = CampaignModal.#Css.AlertDanger;
-        resetAlert.setAttribute(CampaignModal.#Attr.Role, CampaignModal.#Role.Alert);
-        resetAlert.textContent = resetErrorText;
-        section.append(resetAlert);
+        section.append(
+          AlertBanner.build({
+            documentRef: this.#documentRef,
+            message: resetErrorText,
+            className: CampaignModal.#Css.AlertDanger,
+            isAlertRole: true,
+            onDismiss: onDismissResetError,
+          }),
+        );
       }
       appendLoaded(section);
       return section;

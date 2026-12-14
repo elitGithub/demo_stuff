@@ -1,3 +1,4 @@
+import { AlertBanner } from './AlertBanner.mjs';
 import { CollapsibleSection } from './CollapsibleSection.mjs';
 import { ErrorText } from './ErrorText.mjs';
 import { FocusKeeper } from './FocusKeeper.mjs';
@@ -356,7 +357,6 @@ export class CharacterModal {
     Dialog: 'dialog',
     RadioGroup: 'radiogroup',
     Radio: 'radio',
-    Alert: 'alert',
     AriaModal: 'aria-modal',
     AriaLabelledBy: 'aria-labelledby',
     AriaLabel: 'aria-label',
@@ -556,6 +556,7 @@ export class CharacterModal {
       catalogError: typeof modelCatalogError === CharacterModal.#Type.String
         ? modelCatalogError
         : CharacterModal.#Copy.Empty,
+      dismissedCatalogWarning: CharacterModal.#Copy.Empty,
       refreshFocusPending: false,
       modelFilter: CharacterModal.#Copy.Empty,
       slugManuallyEdited: hasCharacter,
@@ -624,6 +625,7 @@ export class CharacterModal {
     this.#state.modelCatalog = modelCatalog;
     this.#state.catalogLoading = false;
     this.#state.catalogError = CharacterModal.#Copy.Empty;
+    this.#state.dismissedCatalogWarning = CharacterModal.#Copy.Empty;
     this.#renderCatalogUpdate();
   }
 
@@ -1185,7 +1187,15 @@ export class CharacterModal {
 
     if (isViewMode) {
       if (state.presenceError.length > CharacterModal.#Numbers.Zero) {
-        body.append(this.#buildAlert(state.presenceError, CharacterModal.#Css.AlertDanger, { isAlertRole: true }));
+        body.append(
+          this.#buildAlert(state.presenceError, CharacterModal.#Css.AlertDanger, {
+            isAlertRole: true,
+            onDismiss: () => {
+              state.presenceError = CharacterModal.#Copy.Empty;
+              this.#keepRender();
+            },
+          }),
+        );
       }
 
       const cardFields = character.card !== null && typeof character.card === CharacterModal.#Type.Object
@@ -1268,7 +1278,13 @@ export class CharacterModal {
           lorebookSection.append(loadingMeta);
         } else if (state.viewLoreError.length > CharacterModal.#Numbers.Zero) {
           lorebookSection.append(
-            this.#buildAlert(state.viewLoreError, CharacterModal.#Css.AlertDanger, { isAlertRole: true }),
+            this.#buildAlert(state.viewLoreError, CharacterModal.#Css.AlertDanger, {
+              isAlertRole: true,
+              onDismiss: () => {
+                state.viewLoreError = CharacterModal.#Copy.Empty;
+                this.#keepRender();
+              },
+            }),
           );
         } else if (state.viewLoreEntries.length === CharacterModal.#Numbers.Zero) {
           const emptyMeta = this.#documentRef.createElement(CharacterModal.#Tag.Div);
@@ -1538,14 +1554,28 @@ export class CharacterModal {
       }
       if (state.catalogError.length > CharacterModal.#Numbers.Zero) {
         modelGroup.append(
-          this.#buildAlert(state.catalogError, CharacterModal.#Css.AlertDanger, { isAlertRole: true }),
+          this.#buildAlert(state.catalogError, CharacterModal.#Css.AlertDanger, {
+            isAlertRole: true,
+            onDismiss: () => {
+              state.catalogError = CharacterModal.#Copy.Empty;
+              this.#keepRender();
+            },
+          }),
         );
       }
       if (
         typeof state.modelCatalog?.warning === CharacterModal.#Type.String &&
-        state.modelCatalog.warning.length > CharacterModal.#Numbers.Zero
+        state.modelCatalog.warning.length > CharacterModal.#Numbers.Zero &&
+        state.modelCatalog.warning !== state.dismissedCatalogWarning
       ) {
-        modelGroup.append(this.#buildAlert(state.modelCatalog.warning, CharacterModal.#Css.AlertWarning));
+        modelGroup.append(
+          this.#buildAlert(state.modelCatalog.warning, CharacterModal.#Css.AlertWarning, {
+            onDismiss: () => {
+              state.dismissedCatalogWarning = state.modelCatalog.warning;
+              this.#keepRender();
+            },
+          }),
+        );
       }
     } else {
       modelInput.addEventListener(CharacterModal.#Event.Input, () => {
@@ -1702,11 +1732,27 @@ export class CharacterModal {
     body.append(editGrid);
 
     if (state.errorMessage.length > CharacterModal.#Numbers.Zero) {
-      body.append(this.#buildAlert(state.errorMessage, CharacterModal.#Css.AlertDanger, { isAlertRole: true }));
+      body.append(
+        this.#buildAlert(state.errorMessage, CharacterModal.#Css.AlertDanger, {
+          isAlertRole: true,
+          onDismiss: () => {
+            state.errorMessage = CharacterModal.#Copy.Empty;
+            this.#keepRender();
+          },
+        }),
+      );
     }
     this.#firstWarningElement = null;
-    for (const saveWarning of state.warnings) {
-      const warningBox = this.#buildAlert(saveWarning, CharacterModal.#Css.AlertWarning);
+    for (let warningIndex = CharacterModal.#Numbers.Zero; warningIndex < state.warnings.length; warningIndex += CharacterModal.#Numbers.One) {
+      const saveWarning = state.warnings[warningIndex];
+      const warningBox = this.#buildAlert(saveWarning, CharacterModal.#Css.AlertWarning, {
+        onDismiss: () => {
+          state.warnings = state.warnings.filter(
+            (entry, candidateIndex) => candidateIndex !== warningIndex,
+          );
+          this.#keepRender();
+        },
+      });
       body.append(warningBox);
       if (this.#firstWarningElement === null) {
         this.#firstWarningElement = warningBox;
@@ -1994,17 +2040,17 @@ export class CharacterModal {
   /**
    * @param {string} message
    * @param {string} className
-   * @param {{isAlertRole?: boolean}} [options]
+   * @param {{isAlertRole?: boolean, onDismiss?: (() => void) | null}} [options]
    * @returns {HTMLElement}
    */
-  #buildAlert(message, className, { isAlertRole = false } = {}) {
-    const alertBox = this.#documentRef.createElement(CharacterModal.#Tag.Div);
-    alertBox.className = className;
-    if (isAlertRole) {
-      alertBox.setAttribute(CharacterModal.#Attr.Role, CharacterModal.#Attr.Alert);
-    }
-    alertBox.textContent = message;
-    return alertBox;
+  #buildAlert(message, className, { isAlertRole = false, onDismiss = null } = {}) {
+    return AlertBanner.build({
+      documentRef: this.#documentRef,
+      message,
+      className,
+      isAlertRole,
+      onDismiss,
+    });
   }
 
   /**

@@ -5,10 +5,12 @@ import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { WorldsApi } from '../public/api.mjs';
 import { WorldsApp } from '../public/app.mjs';
+import { AlertBanner } from '../public/components/AlertBanner.mjs';
 import { AppearancePrefs } from '../public/components/AppearancePrefs.mjs';
 import { AvatarEditorModal } from '../public/components/AvatarEditorModal.mjs';
 import { AvatarPromptBuilder } from '../public/components/AvatarPromptBuilder.mjs';
 import { BeatTextFormatter } from '../public/components/BeatTextFormatter.mjs';
+import { BrainTab } from '../public/components/BrainTab.mjs';
 import { CampaignBuilderModal } from '../public/components/CampaignBuilderModal.mjs';
 import { CampaignModal } from '../public/components/CampaignModal.mjs';
 import { CharacterModal } from '../public/components/CharacterModal.mjs';
@@ -1307,6 +1309,7 @@ function createBrowserHarness({
   brainRefreshDebounceMs = HarnessDefaults.BrainRefreshDebounceMs,
   bookkeepingPollIntervalMs = HarnessDefaults.BookkeepingPollIntervalMs,
   healthPollIntervalMs = HarnessDefaults.HealthPollIntervalMs,
+  successAutoDismissMs = AlertBanner.DefaultSuccessAutoDismissMs,
 } = {}) {
   const { documentRef, createRootShell } = createFakeDomEnvironment();
   const shell = createRootShell();
@@ -1442,6 +1445,7 @@ function createBrowserHarness({
     brainRefreshDebounceMs,
     bookkeepingPollIntervalMs,
     healthPollIntervalMs,
+    successAutoDismissMs,
   });
   return { app, shell, documentRef, requests, unexpected };
 }
@@ -1556,6 +1560,7 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
     assert.deepEqual(relativePaths, [
       'api.mjs',
       'app.mjs',
+      'components/AlertBanner.mjs',
       'components/AppearancePrefs.mjs',
       'components/AvatarEditorModal.mjs',
       'components/AvatarPromptBuilder.mjs',
@@ -14484,7 +14489,13 @@ describe('Brain tab Round block', () => {
       assert.equal(alertBox.textContent, Text.Message);
       assert.equal(alertBox.classList.contains(BRAIN_SUITE.Class.Danger), true);
       assert.equal(readById(drawerEl, `${Id.EditTextPrefix}${ProposalId.First}`).value, Text.Typed);
-      assert.deepEqual(card.querySelectorAll(BRAIN_SUITE.Selector.Button).map((button) => button.disabled), [false, false, false]);
+      assert.deepEqual(
+        card
+          .querySelectorAll(BRAIN_SUITE.Selector.Button)
+          .filter((button) => !button.classList.contains(AlertBanner.Css.DismissButton))
+          .map((button) => button.disabled),
+        [false, false, false],
+      );
       assert.equal(readById(drawerEl, `${Id.AcceptPrefix}${ProposalId.First}`).textContent, Label.Accept);
 
       await press(drawerEl, `${Id.DropPrefix}${ProposalId.First}`);
@@ -30102,8 +30113,8 @@ const AutoSyncUiSuite = Object.freeze({
   SecondErrorMessage: 'R2 credentials still failing.',
   TransientPollFailureMessage: 'Temporary ECONNREFUSED on poll.',
   ModifiedBannerSentinel: 'User dismissed or saw later info.',
-  BannerWarningClass: 'alert-banner is-warning',
-  BannerDangerClass: 'alert-banner is-danger',
+  BannerWarningClass: 'alert-banner is-warning is-dismissible',
+  BannerDangerClass: 'alert-banner is-danger is-dismissible',
   EmptyText: '',
   TimeoutErrorMessage: 'Timed out waiting for AutoSyncUiSuite condition.',
   InvalidPollIntervalZero: 0,
@@ -39578,5 +39589,1150 @@ describe(FindingSourceContextAndJumpUiSuite.SuiteName, () => {
     assert.equal(highlightRule.body.includes(suite.Css.HighlightOutlineDecl), true);
     assert.equal(highlightRule.body.includes(suite.Css.HighlightShadowDecl), true);
     assert.equal(stylesCss.includes(suite.Css.ReducedMotionAtRule), true);
+  });
+});
+
+const DismissibleAlertsUiSuite = Object.freeze({
+  Selector: Object.freeze({
+    GlobalBanner: '#global-status-banner',
+    SpendBanner: '#spend-warning-banner',
+    SyncSaveBtn: '#sync-save-btn',
+    ComposerBar: '#composer-bar',
+    Drawer: '#inspector-drawer',
+    Backdrop: '#drawer-backdrop',
+    ModalRoot: '#modal-root',
+    ChatView: '#chat-view',
+    InlineAlert: '.inline-alert',
+    DismissBtn: '.alert-dismiss-btn',
+    BuilderErrorAlert: '#builder-error-alert',
+    BookPassBtn: '#memory-book-pass-btn',
+    EncounterDeriveToggle: '#encounters-derive-toggle',
+    EncounterDeriveSubmit: '#encounters-derive-submit',
+    EncounterConfigSave: '#encounters-config-save',
+    EncounterNpcGenToggle: '#encounters-generate-npcs-toggle',
+    EncounterNpcGenSubmit: '#encounters-generate-npcs-submit',
+    GlossaryGenerateToggle: '#glossary-generate-toggle',
+    GlossaryGenerateSubmit: '#glossary-generate-submit',
+    GlossaryMuseBtn: '#glossary-muse-suggest-btn',
+    GlossaryHookAddToggle: '#glossary-hook-add-toggle',
+    GlossaryHookAddSave: '#glossary-hook-add-save',
+    GlossaryHookEditBtn: '#glossary-hook-edit-hook-1',
+    GlossaryHookEditSave: '#glossary-hook-edit-save-hook-1',
+    GlossaryHookEditText: '#glossary-hook-edit-text-hook-1',
+    LorebookAddBtn: '#lorebook-add',
+    LorebookSaveBtn: '#lorebook-save',
+    CharPresencePresent: '#char-presence-present',
+    AvatarTabGenerate: '#avatar-tab-generate',
+    AvatarGenerateBtn: '#avatar-generate-btn',
+    AvatarModelInput: '#avatar-model-input',
+    AvatarSetDefaultBtn: '#avatar-set-default-model-btn',
+    CampaignTitleInput: '#campaign-title-input',
+    CampaignResetRulesBtn: '#campaign-reset-rules-btn',
+    CampaignResetStylesBtn: '#campaign-reset-styles-btn',
+    BuilderNextBtn: '#builder-step1-next-btn',
+    TurnEditTextarea: 'textarea',
+    Form: 'form',
+    DivTag: 'div',
+    BrainRetryBtn: '#brain-retry',
+  }),
+  Attr: Object.freeze({
+    AriaLabel: 'aria-label',
+    DismissLabel: 'Dismiss',
+  }),
+  Event: Object.freeze({
+    Click: 'click',
+    Change: 'change',
+    Input: 'input',
+    Submit: 'submit',
+  }),
+  Route: Object.freeze({
+    Health: 'GET /api/health',
+    Settings: 'GET /api/settings',
+    SyncSave: 'POST /api/sync/save',
+    Space: ' ',
+  }),
+  Status: Object.freeze({
+    Ok: 200,
+  }),
+  Delay: Object.freeze({
+    ShortAutoDismissMs: 30,
+    LongAutoDismissMs: 80,
+    WaitPastShortMs: 75,
+    PollMs: 15,
+    WaitPollMs: 35,
+  }),
+  Number: Object.freeze({
+    Zero: 0,
+    One: 1,
+    Two: 2,
+    SpendLow: 0.5,
+    SpendOverOne: 1.25,
+    SpendOverTwo: 2.5,
+    WarnThreshold: 1,
+    SeqOne: 1,
+  }),
+  Tab: Object.freeze({
+    Cast: 'cast',
+    Memory: 'memory',
+    Findings: 'findings',
+    Settings: 'settings',
+  }),
+  AlertLevel: Object.freeze({
+    Error: 'error',
+    Warning: 'warning',
+    Success: 'success',
+  }),
+  Mode: Object.freeze({
+    View: 'view',
+    Edit: 'edit',
+    Absent: 'absent',
+  }),
+  Proposal: Object.freeze({
+    TraitKind: 'trait',
+    AddOp: 'add',
+  }),
+  Mime: Object.freeze({
+    Png: 'image/png',
+  }),
+  Text: Object.freeze({
+    Empty: '',
+    SyncWarningOne: 'Sync backup warning alpha.',
+    SyncDangerError: 'Sync bucket error gamma.',
+    SyncSavedMsg: 'Saved snapshot to cloud.',
+    ComposerError: 'Composer send failed.',
+    ComposerWarning: 'Composer warning note.',
+    ComposerSuccess: 'Composer action completed.',
+    SceneSaveError: 'Scene save rejected.',
+    CastReloadError: 'Cast reload failed.',
+    CastOpenError: 'Character fetch failed.',
+    BookPassWarning: 'Book pass skipped: no completed scene turns to audit yet.',
+    BookPassSkippedReason: 'no_scene_turns',
+    BookPassSuccess: 'Book pass (Scene 1): Book already clean.',
+    MemoryError: 'Memory refresh failed.',
+    TellError: 'Enter an instruction for Scribe first.',
+    MuseError: 'Muse service unavailable.',
+    FindingsError: 'Findings fetch failed.',
+    CatalogError: 'OpenRouter catalog unreachable.',
+    SettingsWarning: 'Model slot warning notice.',
+    SettingsSuccess: 'Settings saved.',
+    EncounterDeriveError: 'Encounter derive failed.',
+    EncounterConfigError: 'Encounter config save failed.',
+    EncounterConfigSuccess: 'Encounter config saved.',
+    EncounterNpcsError: 'Encounter NPCs load failed.',
+    EncounterNpcGenError: 'Encounter NPC generation failed.',
+    GlossaryError: 'Glossary load failed.',
+    GlossaryGenError: 'Glossary generation failed.',
+    GlossaryMuseError: 'Glossary Muse failed.',
+    GlossaryHookError: 'Hook save failed.',
+    BrainError: 'Brain status fetch failed.',
+    BrainReportError: 'Accept all failed.',
+    BrainRowError: 'Row action refused.',
+    LorebookSaveError: 'Lorebook entry save failed.',
+    PresenceError: 'Presence update failed.',
+    CharSaveError: 'Character save failed.',
+    CharWarning: 'Character model override warning.',
+    AvatarModelError: 'Select or enter an image-capable OpenRouter model.',
+    AvatarDefaultSaved: 'Default avatar model saved.',
+    AvatarModelId: 'vendor/image-model-01',
+    CampaignResetRulesError: 'Default rules unavailable.',
+    ConfirmTitle: 'Delete entry?',
+    ConfirmMessage: 'Delete this entry permanently?',
+    ConfirmError: 'Confirm deletion rejected.',
+    ChatEditError: 'Turn edit rejected.',
+    WorkItOutBtn: 'Work it out',
+    SuggestDevBtn: 'Suggest development',
+    OpenBtn: 'Open',
+    EditBtn: 'Edit',
+    DeleteBtn: 'Delete',
+    UpdateMemoryBtn: 'Update Memory',
+    CastArchiveSelector: '#cast-include-archived',
+    BrainAcceptAllBtn: '#brain-accept-all-char-1',
+    BrainAcceptRowBtn: '#brain-accept-prop-1',
+    SoloType: 'solo',
+    CampId: 'camp-1',
+    CharId: 'char-1',
+    CharName: 'Maya',
+    HookId: 'hook-1',
+    HookText: 'A mysterious crate arrives.',
+    TurnId: 'turn-1',
+    TurnText: 'Original turn line.',
+    EditedTurnText: 'Updated turn line.',
+    PropId: 'prop-1',
+    PropText: 'Maya carries a brass compass.',
+    LoreEntryText: 'A concise lore entry.',
+    LoreInputSelector: '#lorebook-text',
+    LoreSectionId: 'char-section-lorebook',
+  }),
+  Css: Object.freeze({
+    StylesFile: 'styles.css',
+    Utf8: 'utf8',
+    DismissibleSelector: '.alert-banner.is-dismissible, .inline-alert.is-dismissible',
+    TextSelector: '.alert-message-text',
+    BtnSelector: '.alert-dismiss-btn',
+    BtnBeforeSelector: '.alert-dismiss-btn::before',
+    BtnHoverSelector: '.alert-dismiss-btn:hover',
+    BtnFocusSelector: '.alert-dismiss-btn:focus-visible',
+    CoarseAtRule: '@media (pointer: coarse)',
+    DisplayFlex: 'display: flex',
+    OverflowAnywhere: 'overflow-wrap: anywhere',
+    CrossContent: "content: '\\00d7'",
+    MinWidth44: 'min-width: 44px',
+    MinHeight44: 'min-height: 44px',
+    FocusRingDecl: 'var(--focus-ring)',
+  }),
+});
+
+/**
+ * @param {object} root
+ * @param {string} levelClass
+ * @returns {object | null}
+ */
+function findInlineAlertByLevel(root, levelClass) {
+  return (
+    root
+      .querySelectorAll(DismissibleAlertsUiSuite.Selector.InlineAlert)
+      .find((alertEl) => alertEl.classList.contains(levelClass)) ?? null
+  );
+}
+
+/**
+ * @param {number} delayMs
+ * @returns {Promise<void>}
+ */
+function waitMs(delayMs) {
+  return new Promise((resolve) => {
+    setTimeout(resolve, delayMs);
+  });
+}
+
+describe('Task 3: Dismissible Alerts Across the App', () => {
+  it('suppresses dismissed #global-status-banner sync warnings across identical polls, surfaces changed ones, auto-dismisses success, and cleans up timers on destroy', async (testContext) => {
+    const suite = DismissibleAlertsUiSuite;
+    const syncUi = WorldsApp.SyncUi;
+    let healthCount = suite.Number.Zero;
+    let currentSync = {
+      mode: syncUi.Modes.R2,
+      status: syncUi.Statuses.ConflictBackedUp,
+      warning: suite.Text.SyncWarningOne,
+      unsavedChanges: false,
+      saving: false,
+    };
+
+    const harness = createBrowserHarness({
+      healthPollIntervalMs: suite.Delay.PollMs,
+      successAutoDismissMs: suite.Delay.ShortAutoDismissMs,
+      routeOverride: (request) => {
+        const routeKey = `${request.method}${suite.Route.Space}${request.path}`;
+        if (routeKey === suite.Route.Health) {
+          healthCount += suite.Number.One;
+          return {
+            status: suite.Status.Ok,
+            body: {
+              status: UiConstants.HealthStatus.Ok,
+              sync: currentSync,
+              dailySpend: { totalUsd: suite.Number.Zero, unpricedCount: suite.Number.Zero, callCount: suite.Number.Zero },
+            },
+          };
+        }
+        if (routeKey === suite.Route.SyncSave) {
+          return {
+            status: suite.Status.Ok,
+            body: {
+              saved: true,
+              status: syncUi.Statuses.Saved,
+              message: suite.Text.SyncSavedMsg,
+              sync: {
+                mode: syncUi.Modes.R2,
+                status: syncUi.Statuses.Synced,
+                unsavedChanges: false,
+                saving: false,
+                lastSavedAt: AutoSyncUiSuite.LastSavedAt,
+              },
+            },
+          };
+        }
+        return null;
+      },
+    });
+    testContext.after(() => {
+      harness.app.destroy();
+    });
+
+    await harness.app.init();
+    const banner = harness.shell.querySelector(suite.Selector.GlobalBanner);
+    assert.equal(banner.classList.contains(AlertBanner.Css.IsHidden), false);
+    assert.equal(banner.textContent, suite.Text.SyncWarningOne);
+
+    await waitMs(suite.Delay.WaitPastShortMs);
+    assert.equal(banner.classList.contains(AlertBanner.Css.IsHidden), false);
+
+    const dismissBtn = banner.querySelector(suite.Selector.DismissBtn);
+    assert.notEqual(dismissBtn, null);
+    assert.equal(dismissBtn.getAttribute(suite.Attr.AriaLabel), suite.Attr.DismissLabel);
+    dismissBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(banner.classList.contains(AlertBanner.Css.IsHidden), true);
+    assert.equal(banner.textContent, suite.Text.Empty);
+
+    const pollsAfterDismiss = healthCount;
+    await waitUntil(() => healthCount >= pollsAfterDismiss + suite.Number.Two);
+    assert.equal(banner.classList.contains(AlertBanner.Css.IsHidden), true);
+
+    currentSync = {
+      mode: syncUi.Modes.R2,
+      status: syncUi.Statuses.Error,
+      warning: suite.Text.SyncDangerError,
+      unsavedChanges: false,
+      saving: false,
+    };
+    await waitUntil(() => banner.textContent === suite.Text.SyncDangerError);
+    assert.equal(banner.classList.contains(AlertBanner.Css.IsDanger), true);
+    await waitMs(suite.Delay.WaitPastShortMs);
+    assert.equal(banner.classList.contains(AlertBanner.Css.IsHidden), false);
+
+    currentSync = {
+      mode: syncUi.Modes.R2,
+      status: syncUi.Statuses.Synced,
+      unsavedChanges: false,
+      saving: false,
+    };
+    const syncSaveBtn = harness.shell.querySelector(suite.Selector.SyncSaveBtn);
+    await syncSaveBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(banner.classList.contains(AlertBanner.Css.IsSuccess), true);
+    assert.equal(banner.textContent, suite.Text.SyncSavedMsg);
+
+    await waitUntil(() => banner.classList.contains(AlertBanner.Css.IsHidden));
+    assert.equal(banner.textContent, suite.Text.Empty);
+
+    const destroyHarness = createBrowserHarness({
+      healthPollIntervalMs: HarnessDefaults.HealthPollIntervalMs,
+      successAutoDismissMs: suite.Delay.LongAutoDismissMs,
+      routeOverride: (request) => {
+        const routeKey = `${request.method}${suite.Route.Space}${request.path}`;
+        if (routeKey === suite.Route.SyncSave) {
+          return {
+            status: suite.Status.Ok,
+            body: {
+              saved: true,
+              status: syncUi.Statuses.Saved,
+              message: suite.Text.SyncSavedMsg,
+              sync: {
+                mode: syncUi.Modes.R2,
+                status: syncUi.Statuses.Synced,
+                unsavedChanges: false,
+                saving: false,
+              },
+            },
+          };
+        }
+        return null;
+      },
+    });
+    await destroyHarness.app.init();
+    const destroyBanner = destroyHarness.shell.querySelector(suite.Selector.GlobalBanner);
+    await destroyHarness.shell.querySelector(suite.Selector.SyncSaveBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(destroyBanner.classList.contains(AlertBanner.Css.IsHidden), false);
+    destroyHarness.app.destroy();
+    await waitMs(suite.Delay.LongAutoDismissMs + suite.Delay.WaitPollMs);
+    assert.equal(destroyBanner.classList.contains(AlertBanner.Css.IsHidden), false);
+  });
+
+  it('dismisses #spend-warning-banner across identical polls and re-shows when spend changes or crosses threshold again', async (testContext) => {
+    const suite = DismissibleAlertsUiSuite;
+    const syncUi = WorldsApp.SyncUi;
+    let healthCount = suite.Number.Zero;
+    let currentUsd = suite.Number.SpendOverOne;
+
+    const harness = createBrowserHarness({
+      healthPollIntervalMs: suite.Delay.PollMs,
+      routeOverride: (request) => {
+        const routeKey = `${request.method}${suite.Route.Space}${request.path}`;
+        if (routeKey === suite.Route.Settings) {
+          return {
+            status: suite.Status.Ok,
+            body: { ...buildBrowserSettings(), dailyWarnUsd: suite.Number.WarnThreshold },
+          };
+        }
+        if (routeKey === suite.Route.Health) {
+          healthCount += suite.Number.One;
+          return {
+            status: suite.Status.Ok,
+            body: {
+              status: UiConstants.HealthStatus.Ok,
+              sync: { mode: syncUi.Modes.R2, status: syncUi.Statuses.Synced, unsavedChanges: false, saving: false },
+              dailySpend: { totalUsd: currentUsd, unpricedCount: suite.Number.Zero, callCount: suite.Number.One },
+            },
+          };
+        }
+        return null;
+      },
+    });
+    testContext.after(() => {
+      harness.app.destroy();
+    });
+
+    await harness.app.init();
+    const spendBanner = harness.shell.querySelector(suite.Selector.SpendBanner);
+    assert.equal(spendBanner.classList.contains(AlertBanner.Css.IsHidden), false);
+    const dismissBtn = spendBanner.querySelector(suite.Selector.DismissBtn);
+    assert.notEqual(dismissBtn, null);
+    dismissBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(spendBanner.classList.contains(AlertBanner.Css.IsHidden), true);
+
+    const pollsAfterDismiss = healthCount;
+    await waitUntil(() => healthCount >= pollsAfterDismiss + suite.Number.Two);
+    assert.equal(spendBanner.classList.contains(AlertBanner.Css.IsHidden), true);
+
+    currentUsd = suite.Number.SpendOverTwo;
+    await waitUntil(() => !spendBanner.classList.contains(AlertBanner.Css.IsHidden));
+    spendBanner.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(spendBanner.classList.contains(AlertBanner.Css.IsHidden), true);
+
+    currentUsd = suite.Number.SpendLow;
+    const pollsBeforeDrop = healthCount;
+    await waitUntil(() => healthCount >= pollsBeforeDrop + suite.Number.Two);
+    assert.equal(spendBanner.classList.contains(AlertBanner.Css.IsHidden), true);
+
+    currentUsd = suite.Number.SpendOverTwo;
+    await waitUntil(() => !spendBanner.classList.contains(AlertBanner.Css.IsHidden));
+  });
+
+  it('makes ComposerBar alerts dismissible and auto-dismisses success alerts while cancelling timers on destroy', async () => {
+    const suite = DismissibleAlertsUiSuite;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const composerEl = shell.querySelector(suite.Selector.ComposerBar);
+    const composer = new ComposerBar({
+      container: composerEl,
+      documentRef,
+      onSend: () => {},
+      onStop: () => {},
+      successAutoDismissMs: suite.Delay.ShortAutoDismissMs,
+    });
+
+    composer.setAlert(suite.Text.ComposerError, { level: suite.AlertLevel.Error });
+    const alertBox = composerEl.querySelector(suite.Selector.InlineAlert);
+    assert.equal(alertBox.textContent, suite.Text.ComposerError);
+    assert.equal(alertBox.classList.contains(AlertBanner.Css.IsHidden), false);
+    await waitMs(suite.Delay.WaitPastShortMs);
+    assert.equal(alertBox.classList.contains(AlertBanner.Css.IsHidden), false);
+    alertBox.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(alertBox.classList.contains(AlertBanner.Css.IsHidden), true);
+
+    composer.setAlert(suite.Text.ComposerWarning, { level: suite.AlertLevel.Warning });
+    assert.equal(alertBox.textContent, suite.Text.ComposerWarning);
+    alertBox.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(alertBox.classList.contains(AlertBanner.Css.IsHidden), true);
+
+    composer.setAlert(suite.Text.ComposerSuccess, { level: suite.AlertLevel.Success });
+    assert.equal(alertBox.textContent, suite.Text.ComposerSuccess);
+    assert.equal(alertBox.classList.contains(AlertBanner.Css.IsSuccess), true);
+    await waitUntil(() => alertBox.classList.contains(AlertBanner.Css.IsHidden));
+
+    composer.setAlert(suite.Text.ComposerSuccess, { level: suite.AlertLevel.Success });
+    composer.destroy();
+    await waitMs(suite.Delay.WaitPastShortMs);
+    assert.equal(alertBox.classList.contains(AlertBanner.Css.IsHidden), false);
+  });
+
+  it('dismisses InspectorDrawer transient alerts, auto-dismisses success notices, and keeps empty-state info alerts non-dismissible', async (testContext) => {
+    const suite = DismissibleAlertsUiSuite;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const drawerEl = shell.querySelector(suite.Selector.Drawer);
+    const backdropEl = shell.querySelector(suite.Selector.Backdrop);
+    let bookPassMode = suite.AlertLevel.Warning;
+
+    const drawer = new InspectorDrawer({
+      drawerElement: drawerEl,
+      backdropElement: backdropEl,
+      documentRef,
+      successAutoDismissMs: suite.Delay.ShortAutoDismissMs,
+      callbacks: {
+        onTabChange: () => {},
+        onSaveScene: async () => {
+          throw new Error(suite.Text.SceneSaveError);
+        },
+        onSetPresence: async () => {},
+        onAddCharacter: () => {},
+        onOpenCharacter: async () => {
+          throw new Error(suite.Text.CastOpenError);
+        },
+        onReloadCast: async () => {
+          throw new Error(suite.Text.CastReloadError);
+        },
+        onToggleArchiveCharacter: async () => {},
+        onDeleteCharacter: () => {},
+        onLoadMoreCast: async () => {},
+        onSelectMemorySection: async () => {},
+        onUpdateMemory: async () => {
+          throw new Error(suite.Text.MemoryError);
+        },
+        onRunBookPass: async () => {
+          if (bookPassMode === suite.AlertLevel.Warning) {
+            return { ran: false, skippedReason: suite.Text.BookPassSkippedReason };
+          }
+          return { ran: true, sceneNumber: suite.Number.One, operationsAdded: suite.Number.Zero };
+        },
+        onTellPreview: async () => ({ changes: [], operations: [] }),
+        onTellCommit: async () => {},
+        onMuseSuggest: async () => {
+          throw new Error(suite.Text.MuseError);
+        },
+        onUseMuse: () => {},
+        onResolveFinding: async () => {
+          throw new Error(suite.Text.FindingsError);
+        },
+        onDeleteRuling: async () => {},
+        onLoadMoreFindings: async () => {},
+        onLoadMoreRulings: async () => {},
+        onSaveSettings: async () => {},
+        onSaveCampaignModels: async () => {},
+      },
+    });
+    testContext.after(() => {
+      drawer.destroy();
+    });
+
+    drawer.setCampaign(BrowserCampaign);
+    drawer.setSettings(buildBrowserSettings());
+    drawer.setOpen(true);
+
+    drawer.openSceneEditor();
+    await drawerEl.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    const sceneAlert = findInlineAlertByLevel(drawerEl, AlertBanner.Css.IsDanger);
+    assert.equal(sceneAlert.textContent, suite.Text.SceneSaveError);
+    sceneAlert.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
+    drawer.render();
+    assert.equal(findInlineAlertByLevel(drawerEl, AlertBanner.Css.IsDanger), null);
+
+    drawer.setTab(suite.Tab.Cast);
+    drawer.setCastPage({ items: [], total: suite.Number.Zero, nextCursor: null });
+    const emptyCastInfo = drawerEl.querySelector(suite.Selector.InlineAlert);
+    assert.notEqual(emptyCastInfo, null);
+    assert.equal(emptyCastInfo.querySelector(suite.Selector.DismissBtn), null);
+
+    drawer.setCastPage({ items: [buildCharacter()], total: suite.Number.One, nextCursor: null });
+    const archiveCheck = drawerEl.querySelector(suite.Text.CastArchiveSelector);
+    archiveCheck.checked = true;
+    await archiveCheck.dispatchEvent(suite.Event.Change);
+    const castErr = findInlineAlertByLevel(drawerEl, AlertBanner.Css.IsDanger);
+    assert.equal(castErr.textContent, suite.Text.CastReloadError);
+    castErr.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
+    drawer.render();
+    assert.equal(findInlineAlertByLevel(drawerEl, AlertBanner.Css.IsDanger), null);
+
+    await findButton(drawerEl, suite.Text.OpenBtn).dispatchEvent(suite.Event.Click);
+    const openErr = findInlineAlertByLevel(drawerEl, AlertBanner.Css.IsDanger);
+    assert.equal(openErr.textContent, suite.Text.CastOpenError);
+    openErr.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
+    drawer.render();
+    assert.equal(findInlineAlertByLevel(drawerEl, AlertBanner.Css.IsDanger), null);
+
+    drawer.setTab(suite.Tab.Memory);
+    const emptyMemInfo = drawerEl.querySelector(suite.Selector.InlineAlert);
+    assert.notEqual(emptyMemInfo, null);
+    assert.equal(emptyMemInfo.querySelector(suite.Selector.DismissBtn), null);
+
+    await drawerEl.querySelector(suite.Selector.BookPassBtn).dispatchEvent(suite.Event.Click);
+    const bookWarn = findInlineAlertByLevel(drawerEl, AlertBanner.Css.IsWarning);
+    assert.equal(bookWarn.textContent, suite.Text.BookPassWarning);
+    bookWarn.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
+    drawer.render();
+    assert.equal(findInlineAlertByLevel(drawerEl, AlertBanner.Css.IsWarning), null);
+
+    bookPassMode = suite.AlertLevel.Success;
+    await drawerEl.querySelector(suite.Selector.BookPassBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(findInlineAlertByLevel(drawerEl, AlertBanner.Css.IsSuccess).textContent, suite.Text.BookPassSuccess);
+    await waitUntil(() => findInlineAlertByLevel(drawerEl, AlertBanner.Css.IsSuccess) === null);
+
+    await findButton(drawerEl, suite.Text.UpdateMemoryBtn).dispatchEvent(suite.Event.Click);
+    const memErr = findInlineAlertByLevel(drawerEl, AlertBanner.Css.IsDanger);
+    assert.equal(memErr.textContent, suite.Text.MemoryError);
+    memErr.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
+    drawer.render();
+    assert.equal(findInlineAlertByLevel(drawerEl, AlertBanner.Css.IsDanger), null);
+
+    await findButton(drawerEl, suite.Text.WorkItOutBtn).dispatchEvent(suite.Event.Click);
+    const tellErr = findInlineAlertByLevel(drawerEl, AlertBanner.Css.IsDanger);
+    assert.equal(tellErr.textContent, suite.Text.TellError);
+    tellErr.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
+    drawer.render();
+    assert.equal(findInlineAlertByLevel(drawerEl, AlertBanner.Css.IsDanger), null);
+
+    await findButton(drawerEl, suite.Text.SuggestDevBtn).dispatchEvent(suite.Event.Click);
+    const museWarn = findInlineAlertByLevel(drawerEl, AlertBanner.Css.IsWarning);
+    assert.equal(museWarn.textContent, suite.Text.MuseError);
+    museWarn.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
+    drawer.render();
+    assert.equal(findInlineAlertByLevel(drawerEl, AlertBanner.Css.IsWarning), null);
+
+    drawer.setTab(suite.Tab.Findings);
+    drawer.setFindingsPage({ items: [], total: suite.Number.Zero, nextCursor: null });
+    const findingsInfos = drawerEl.querySelectorAll(suite.Selector.InlineAlert);
+    assert.equal(findingsInfos.length > suite.Number.Zero, true);
+    assert.equal(findingsInfos.every((el) => el.querySelector(suite.Selector.DismissBtn) === null), true);
+
+    drawer.setTab(suite.Tab.Settings);
+    drawer.setModelCatalogError(suite.Text.CatalogError);
+    const catalogErr = findInlineAlertByLevel(drawerEl, AlertBanner.Css.IsDanger);
+    assert.equal(catalogErr.textContent, suite.Text.CatalogError);
+    catalogErr.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
+    drawer.render();
+    assert.equal(findInlineAlertByLevel(drawerEl, AlertBanner.Css.IsDanger), null);
+
+    drawer.setSettingsWarnings([suite.Text.SettingsWarning]);
+    const settingsWarn = findInlineAlertByLevel(drawerEl, AlertBanner.Css.IsWarning);
+    assert.equal(settingsWarn.textContent, suite.Text.SettingsWarning);
+    settingsWarn.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
+    drawer.render();
+    assert.equal(findInlineAlertByLevel(drawerEl, AlertBanner.Css.IsWarning), null);
+
+    await drawerEl.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.equal(findInlineAlertByLevel(drawerEl, AlertBanner.Css.IsSuccess).textContent, suite.Text.SettingsSuccess);
+    await waitUntil(() => findInlineAlertByLevel(drawerEl, AlertBanner.Css.IsSuccess) === null);
+  });
+
+  it('dismisses transient alerts in EncountersTab, GlossaryTab, BrainTab, and LorebookSection while keeping neutral info boxes non-dismissible', async (testContext) => {
+    const suite = DismissibleAlertsUiSuite;
+    const { documentRef } = createFakeDomEnvironment();
+    const mountBox = documentRef.createElement(suite.Selector.DivTag);
+    let failConfigSave = true;
+
+    const encounters = new EncountersTab({
+      documentRef,
+      successAutoDismissMs: suite.Delay.ShortAutoDismissMs,
+      callbacks: {
+        onSaveEncounterConfig: async () => {
+          if (failConfigSave) {
+            throw new Error(suite.Text.EncounterConfigError);
+          }
+        },
+        onDeriveConfig: async () => {
+          throw new Error(suite.Text.EncounterDeriveError);
+        },
+        onGenerateNpcs: async () => {
+          throw new Error(suite.Text.EncounterNpcGenError);
+        },
+        onCreateEncounterNpc: async () => {
+          throw new Error(suite.Text.EncounterNpcsError);
+        },
+      },
+      requestRender: () => {
+        mountBox.replaceChildren(encounters.build());
+      },
+    });
+    testContext.after(() => {
+      encounters.destroy();
+    });
+    encounters.setCampaign({ ...BrowserCampaign, campaignType: suite.Text.SoloType });
+
+    const neutralEncounterAlerts = mountBox
+      .querySelectorAll(suite.Selector.InlineAlert)
+      .filter(
+        (el) =>
+          !el.classList.contains(AlertBanner.Css.IsDanger) &&
+          !el.classList.contains(AlertBanner.Css.IsWarning) &&
+          !el.classList.contains(AlertBanner.Css.IsSuccess),
+      );
+    assert.equal(neutralEncounterAlerts.length > suite.Number.Zero, true);
+    assert.equal(neutralEncounterAlerts.every((el) => el.querySelector(suite.Selector.DismissBtn) === null), true);
+
+    encounters.setError(suite.Text.EncounterNpcsError);
+    const npcsErr = findInlineAlertByLevel(mountBox, AlertBanner.Css.IsDanger);
+    assert.equal(npcsErr.textContent, suite.Text.EncounterNpcsError);
+    npcsErr.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
+    mountBox.replaceChildren(encounters.build());
+    assert.equal(findInlineAlertByLevel(mountBox, AlertBanner.Css.IsDanger), null);
+
+    mountBox.querySelector(suite.Selector.EncounterDeriveToggle).dispatchEvent(suite.Event.Click);
+    await mountBox.querySelector(suite.Selector.EncounterDeriveSubmit).parentNode.parentNode.dispatchEvent(suite.Event.Submit);
+    const deriveErr = findInlineAlertByLevel(mountBox, AlertBanner.Css.IsDanger);
+    assert.equal(deriveErr.textContent, suite.Text.EncounterDeriveError);
+    deriveErr.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
+    mountBox.replaceChildren(encounters.build());
+    assert.equal(findInlineAlertByLevel(mountBox, AlertBanner.Css.IsDanger), null);
+
+    mountBox.querySelector(suite.Selector.EncounterNpcGenToggle).dispatchEvent(suite.Event.Click);
+    await mountBox.querySelector(suite.Selector.EncounterNpcGenSubmit).parentNode.parentNode.dispatchEvent(suite.Event.Submit);
+    const npcGenErr = findInlineAlertByLevel(mountBox, AlertBanner.Css.IsDanger);
+    assert.equal(npcGenErr.textContent, suite.Text.EncounterNpcGenError);
+    npcGenErr.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
+    mountBox.replaceChildren(encounters.build());
+    assert.equal(findInlineAlertByLevel(mountBox, AlertBanner.Css.IsDanger), null);
+
+    await mountBox.querySelector(suite.Selector.EncounterConfigSave).parentNode.parentNode.dispatchEvent(suite.Event.Submit);
+    const cfgErr = findInlineAlertByLevel(mountBox, AlertBanner.Css.IsDanger);
+    assert.equal(cfgErr.textContent, suite.Text.EncounterConfigError);
+    cfgErr.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
+    mountBox.replaceChildren(encounters.build());
+    assert.equal(findInlineAlertByLevel(mountBox, AlertBanner.Css.IsDanger), null);
+
+    failConfigSave = false;
+    await mountBox.querySelector(suite.Selector.EncounterConfigSave).parentNode.parentNode.dispatchEvent(suite.Event.Submit);
+    assert.equal(findInlineAlertByLevel(mountBox, AlertBanner.Css.IsSuccess).textContent, suite.Text.EncounterConfigSuccess);
+    await waitUntil(() => findInlineAlertByLevel(mountBox, AlertBanner.Css.IsSuccess) === null);
+
+    const glossaryBox = documentRef.createElement(suite.Selector.DivTag);
+    const glossary = new GlossaryTab({
+      documentRef,
+      callbacks: {
+        onLoadGlossary: async () => {},
+        onCreateGlossaryEntry: async () => {
+          throw new Error(suite.Text.GlossaryError);
+        },
+        onGenerateEntries: async () => {
+          throw new Error(suite.Text.GlossaryGenError);
+        },
+        onMuseSuggest: async () => {
+          throw new Error(suite.Text.GlossaryMuseError);
+        },
+        onCreateHook: async () => {
+          throw new Error(suite.Text.GlossaryHookError);
+        },
+        onUpdateHook: async () => {
+          throw new Error(suite.Text.GlossaryHookError);
+        },
+      },
+      requestRender: () => {
+        glossaryBox.replaceChildren(glossary.build());
+      },
+    });
+    glossary.setCampaign(suite.Text.CampId, suite.Text.SoloType);
+    glossary.setPage({ items: [], total: suite.Number.Zero, nextCursor: null });
+    glossary.setHooks([{ id: suite.Text.HookId, text: suite.Text.HookText, status: HookStatus.Unused, consequence: suite.Text.Empty }]);
+
+    const glossaryEmptyInfos = glossaryBox
+      .querySelectorAll(suite.Selector.InlineAlert)
+      .filter((el) => !el.classList.contains(AlertBanner.Css.IsDanger) && !el.classList.contains(AlertBanner.Css.IsWarning));
+    assert.equal(glossaryEmptyInfos.length > suite.Number.Zero, true);
+    assert.equal(glossaryEmptyInfos.every((el) => el.querySelector(suite.Selector.DismissBtn) === null), true);
+
+    glossary.setError(suite.Text.GlossaryError);
+    const glossErr = findInlineAlertByLevel(glossaryBox, AlertBanner.Css.IsDanger);
+    assert.equal(glossErr.textContent, suite.Text.GlossaryError);
+    glossErr.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
+    glossaryBox.replaceChildren(glossary.build());
+    assert.equal(findInlineAlertByLevel(glossaryBox, AlertBanner.Css.IsDanger), null);
+
+    glossaryBox.querySelector(suite.Selector.GlossaryGenerateToggle).dispatchEvent(suite.Event.Click);
+    await glossaryBox.querySelector(suite.Selector.GlossaryGenerateSubmit).parentNode.parentNode.dispatchEvent(suite.Event.Submit);
+    const glossGenErr = findInlineAlertByLevel(glossaryBox, AlertBanner.Css.IsDanger);
+    assert.equal(glossGenErr.textContent, suite.Text.GlossaryGenError);
+    glossGenErr.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
+    glossaryBox.replaceChildren(glossary.build());
+    assert.equal(findInlineAlertByLevel(glossaryBox, AlertBanner.Css.IsDanger), null);
+
+    await glossaryBox.querySelector(suite.Selector.GlossaryMuseBtn).dispatchEvent(suite.Event.Click);
+    const glossMuseWarn = findInlineAlertByLevel(glossaryBox, AlertBanner.Css.IsWarning);
+    assert.equal(glossMuseWarn.textContent, suite.Text.GlossaryMuseError);
+    glossMuseWarn.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
+    glossaryBox.replaceChildren(glossary.build());
+    assert.equal(findInlineAlertByLevel(glossaryBox, AlertBanner.Css.IsWarning), null);
+
+    glossaryBox.querySelector(suite.Selector.GlossaryHookAddToggle).dispatchEvent(suite.Event.Click);
+    await glossaryBox.querySelector(suite.Selector.GlossaryHookAddSave).dispatchEvent(suite.Event.Click);
+    const hookAddErr = findInlineAlertByLevel(glossaryBox, AlertBanner.Css.IsDanger);
+    assert.notEqual(hookAddErr, null);
+    hookAddErr.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
+    glossaryBox.replaceChildren(glossary.build());
+    assert.equal(findInlineAlertByLevel(glossaryBox, AlertBanner.Css.IsDanger), null);
+
+    glossary.setHooksError(suite.Text.GlossaryHookError);
+    const hooksErr = findInlineAlertByLevel(glossaryBox, AlertBanner.Css.IsDanger);
+    assert.equal(hooksErr.textContent, suite.Text.GlossaryHookError);
+    hooksErr.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
+    glossaryBox.replaceChildren(glossary.build());
+    assert.equal(findInlineAlertByLevel(glossaryBox, AlertBanner.Css.IsDanger), null);
+
+    glossaryBox.querySelector(suite.Selector.GlossaryHookEditBtn).dispatchEvent(suite.Event.Click);
+    const hookEditText = glossaryBox.querySelector(suite.Selector.GlossaryHookEditText);
+    hookEditText.value = suite.Text.Empty;
+    hookEditText.dispatchEvent(suite.Event.Input);
+    await glossaryBox.querySelector(suite.Selector.GlossaryHookEditSave).dispatchEvent(suite.Event.Click);
+    const hookEditErr = findInlineAlertByLevel(glossaryBox, AlertBanner.Css.IsDanger);
+    assert.notEqual(hookEditErr, null);
+    hookEditErr.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
+    glossaryBox.replaceChildren(glossary.build());
+    assert.equal(findInlineAlertByLevel(glossaryBox, AlertBanner.Css.IsDanger), null);
+
+    const brainBox = documentRef.createElement(suite.Selector.DivTag);
+    const brainTab = new BrainTab({
+      documentRef,
+      callbacks: {
+        onAcceptAllBrainProposals: async () => {
+          throw new Error(suite.Text.BrainReportError);
+        },
+        onAcceptBrainProposal: async () => {
+          throw new Error(suite.Text.BrainRowError);
+        },
+      },
+      requestRender: () => {
+        brainBox.replaceChildren(brainTab.build());
+      },
+    });
+    brainTab.setCampaign(suite.Text.CampId);
+    brainTab.setError(suite.Text.BrainError);
+    const initialBrainLoadErr = findInlineAlertByLevel(brainBox, AlertBanner.Css.IsDanger);
+    assert.equal(initialBrainLoadErr.textContent, suite.Text.BrainError);
+    assert.equal(initialBrainLoadErr.querySelector(suite.Selector.DismissBtn), null);
+    assert.notEqual(brainBox.querySelector(suite.Selector.BrainRetryBtn), null);
+
+    brainTab.setStatus({
+      covered: suite.Number.Zero,
+      pending: suite.Number.One,
+      needsReview: suite.Number.Zero,
+      running: false,
+      modelConfigured: false,
+      lastRound: null,
+    });
+    brainTab.setProposalsPage(
+      {
+        items: [
+          {
+            id: suite.Text.PropId,
+            characterId: suite.Text.CharId,
+            characterName: suite.Text.CharName,
+            kind: suite.Proposal.TraitKind,
+            operation: suite.Proposal.AddOp,
+            text: suite.Text.PropText,
+            refusal: null,
+          },
+        ],
+        total: suite.Number.One,
+        nextCursor: null,
+      },
+      { append: false },
+    );
+
+    const brainWarn = findInlineAlertByLevel(brainBox, AlertBanner.Css.IsWarning);
+    assert.notEqual(brainWarn, null);
+    brainWarn.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
+    brainBox.replaceChildren(brainTab.build());
+    assert.equal(findInlineAlertByLevel(brainBox, AlertBanner.Css.IsWarning), null);
+
+    brainTab.setError(suite.Text.BrainError);
+    const brainErr = findInlineAlertByLevel(brainBox, AlertBanner.Css.IsDanger);
+    assert.equal(brainErr.textContent, suite.Text.BrainError);
+    brainErr.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
+    brainBox.replaceChildren(brainTab.build());
+    assert.equal(findInlineAlertByLevel(brainBox, AlertBanner.Css.IsDanger), null);
+
+    await brainBox.querySelector(suite.Text.BrainAcceptAllBtn).dispatchEvent(suite.Event.Click);
+    const brainReportErr = findInlineAlertByLevel(brainBox, AlertBanner.Css.IsDanger);
+    assert.equal(brainReportErr.textContent, suite.Text.BrainReportError);
+    brainReportErr.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
+    brainBox.replaceChildren(brainTab.build());
+    assert.equal(findInlineAlertByLevel(brainBox, AlertBanner.Css.IsDanger), null);
+
+    await brainBox.querySelector(suite.Text.BrainAcceptRowBtn).dispatchEvent(suite.Event.Click);
+    const brainRowErr = findInlineAlertByLevel(brainBox, AlertBanner.Css.IsDanger);
+    assert.equal(brainRowErr.textContent, suite.Text.BrainRowError);
+    brainRowErr.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
+    brainBox.replaceChildren(brainTab.build());
+    assert.equal(findInlineAlertByLevel(brainBox, AlertBanner.Css.IsDanger), null);
+
+    const loreBox = documentRef.createElement(suite.Selector.DivTag);
+    const lorebook = new LorebookSection({
+      documentRef,
+      api: {
+        listCardEntries: async () => ({ items: [], total: suite.Number.Zero, nextCursor: null }),
+        createCardEntry: async () => {
+          throw new Error(suite.Text.LorebookSaveError);
+        },
+      },
+      campaignId: suite.Text.CampId,
+      character: buildCharacter(),
+      sectionId: suite.Text.LoreSectionId,
+      isOpen: true,
+      onChanged: () => {},
+      isCurrent: () => true,
+      requestRender: () => {
+        loreBox.replaceChildren(lorebook.build());
+      },
+    });
+    lorebook.load();
+    await waitUntil(() => loreBox.querySelector(suite.Selector.LorebookAddBtn) !== null);
+    loreBox.querySelector(suite.Selector.LorebookAddBtn).dispatchEvent(suite.Event.Click);
+    const loreTextInput = loreBox.querySelector(suite.Text.LoreInputSelector);
+    loreTextInput.value = suite.Text.LoreEntryText;
+    loreTextInput.dispatchEvent(suite.Event.Input);
+    await loreBox.querySelector(suite.Selector.LorebookSaveBtn).dispatchEvent(suite.Event.Click);
+    const loreErr = findInlineAlertByLevel(loreBox, AlertBanner.Css.IsDanger);
+    assert.equal(loreErr.textContent, suite.Text.LorebookSaveError);
+    loreErr.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
+    loreBox.replaceChildren(lorebook.build());
+    assert.equal(findInlineAlertByLevel(loreBox, AlertBanner.Css.IsDanger), null);
+  });
+
+  it('dismisses transient alerts in CharacterModal, AvatarEditorModal, CampaignModal, CampaignBuilderModal, ConfirmModal, and ChatView', async (testContext) => {
+    const suite = DismissibleAlertsUiSuite;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
+    let charSaveMode = suite.AlertLevel.Error;
+
+    const charModal = new CharacterModal({
+      modalRoot,
+      documentRef,
+      api: UnusedApi,
+      onSetPresence: async () => {
+        throw new Error(suite.Text.PresenceError);
+      },
+      onSave: async () => {
+        if (charSaveMode === suite.AlertLevel.Error) {
+          throw new Error(suite.Text.CharSaveError);
+        }
+        return { ...buildCharacter(), warnings: [suite.Text.CharWarning] };
+      },
+    });
+    testContext.after(() => {
+      charModal.close({ restoreFocus: false });
+    });
+
+    charModal.open({
+      character: buildCharacter(),
+      campaignId: suite.Text.CampId,
+      mode: suite.Mode.View,
+      presence: suite.Mode.Absent,
+      showPresence: true,
+    });
+    await modalRoot.querySelector(suite.Selector.CharPresencePresent).dispatchEvent(suite.Event.Click);
+    const presErr = findInlineAlertByLevel(modalRoot, AlertBanner.Css.IsDanger);
+    assert.equal(presErr.textContent, suite.Text.PresenceError);
+    presErr.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(findInlineAlertByLevel(modalRoot, AlertBanner.Css.IsDanger), null);
+
+    charModal.open({
+      character: buildCharacter(),
+      campaignId: suite.Text.CampId,
+      mode: suite.Mode.Edit,
+      modelCatalog: buildCatalog(suite.Number.One),
+      modelCatalogError: suite.Text.CatalogError,
+    });
+    const charCatErr = findInlineAlertByLevel(modalRoot, AlertBanner.Css.IsDanger);
+    assert.equal(charCatErr.textContent, suite.Text.CatalogError);
+    charCatErr.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(findInlineAlertByLevel(modalRoot, AlertBanner.Css.IsDanger), null);
+
+    await modalRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    const charSaveErr = findInlineAlertByLevel(modalRoot, AlertBanner.Css.IsDanger);
+    assert.equal(charSaveErr.textContent, suite.Text.CharSaveError);
+    charSaveErr.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(findInlineAlertByLevel(modalRoot, AlertBanner.Css.IsDanger), null);
+
+    charSaveMode = suite.AlertLevel.Warning;
+    await modalRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    const charSaveWarn = findInlineAlertByLevel(modalRoot, AlertBanner.Css.IsWarning);
+    assert.equal(charSaveWarn.textContent, suite.Text.CharWarning);
+    charSaveWarn.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(findInlineAlertByLevel(modalRoot, AlertBanner.Css.IsWarning), null);
+    charModal.close({ restoreFocus: false });
+
+    const avatarModal = new AvatarEditorModal({
+      modalRoot,
+      documentRef,
+      successAutoDismissMs: suite.Delay.ShortAutoDismissMs,
+      onSaveAvatar: async () => buildCharacter(),
+      onDeleteAvatar: async () => buildCharacter(),
+      onGenerateAvatar: async () => ({ mimeType: suite.Mime.Png, dataBase64: suite.Text.Empty }),
+      onSaveDefaultImageModel: async () => {},
+      onRequestConfirm: () => {},
+    });
+    testContext.after(() => {
+      avatarModal.close({ restoreFocus: false, runAfterClose: false });
+    });
+
+    avatarModal.open({
+      campaign: BrowserCampaign,
+      character: buildCharacter(),
+      catalog: buildCatalog(suite.Number.One),
+      settings: buildBrowserSettings(),
+    });
+    modalRoot.querySelector(suite.Selector.AvatarTabGenerate).dispatchEvent(suite.Event.Click);
+    await modalRoot.querySelector(suite.Selector.AvatarGenerateBtn).dispatchEvent(suite.Event.Click);
+    const avatarErr = findInlineAlertByLevel(modalRoot, AlertBanner.Css.IsDanger);
+    assert.equal(avatarErr.textContent, suite.Text.AvatarModelError);
+    avatarErr.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(findInlineAlertByLevel(modalRoot, AlertBanner.Css.IsDanger), null);
+
+    const avatarModelInput = modalRoot.querySelector(suite.Selector.AvatarModelInput);
+    avatarModelInput.value = suite.Text.AvatarModelId;
+    avatarModelInput.dispatchEvent(suite.Event.Input);
+    await modalRoot.querySelector(suite.Selector.AvatarSetDefaultBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(findInlineAlertByLevel(modalRoot, AlertBanner.Css.IsSuccess).textContent, suite.Text.AvatarDefaultSaved);
+    await waitUntil(() => findInlineAlertByLevel(modalRoot, AlertBanner.Css.IsSuccess) === null);
+    avatarModal.close({ restoreFocus: false, runAfterClose: false });
+
+    const campaignModal = new CampaignModal({
+      modalRoot,
+      documentRef,
+      onSave: async () => {},
+      onRequestDelete: () => {},
+    });
+    testContext.after(() => {
+      campaignModal.close();
+    });
+
+    campaignModal.open({
+      campaign: BrowserCampaign,
+      characters: [],
+      loadProtocol: async () => HarnessDefaults.Protocol,
+      loadDefaultProtocol: async () => {
+        throw new Error(suite.Text.CampaignResetRulesError);
+      },
+    });
+    await waitUntil(() => modalRoot.querySelector(suite.Selector.CampaignResetRulesBtn) !== null);
+    await modalRoot.querySelector(suite.Selector.CampaignResetRulesBtn).dispatchEvent(suite.Event.Click);
+    const resetRulesErr = findInlineAlertByLevel(modalRoot, AlertBanner.Css.IsDanger);
+    assert.equal(resetRulesErr.textContent.includes(suite.Text.CampaignResetRulesError), true);
+    resetRulesErr.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(findInlineAlertByLevel(modalRoot, AlertBanner.Css.IsDanger), null);
+
+    await modalRoot.querySelector(suite.Selector.CampaignResetStylesBtn).dispatchEvent(suite.Event.Click);
+    const resetStylesErr = findInlineAlertByLevel(modalRoot, AlertBanner.Css.IsDanger);
+    assert.notEqual(resetStylesErr, null);
+    resetStylesErr.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(findInlineAlertByLevel(modalRoot, AlertBanner.Css.IsDanger), null);
+
+    const titleInput = modalRoot.querySelector(suite.Selector.CampaignTitleInput);
+    titleInput.value = suite.Text.Empty;
+    titleInput.dispatchEvent(suite.Event.Input);
+    await modalRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    const campErr = findInlineAlertByLevel(modalRoot, AlertBanner.Css.IsDanger);
+    assert.notEqual(campErr, null);
+    campErr.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(findInlineAlertByLevel(modalRoot, AlertBanner.Css.IsDanger), null);
+    campaignModal.close();
+
+    const builderModal = new CampaignBuilderModal({
+      modalRoot,
+      documentRef,
+      callbacks: {
+        generateScenario: async () => ({}),
+        generatePlayer: async () => ({}),
+        generateCharacter: async () => ({}),
+        regenerateCharacterField: async () => ({}),
+        generateEncounterConfig: async () => ({}),
+        generateGlossary: async () => [],
+        generateOpening: async () => ({}),
+        createCampaignFromWizard: async () => ({}),
+      },
+    });
+    testContext.after(() => {
+      builderModal.close();
+    });
+    builderModal.open({ settings: buildBrowserSettings() });
+    modalRoot.querySelector(suite.Selector.BuilderNextBtn).dispatchEvent(suite.Event.Click);
+    const builderErr = modalRoot.querySelector(suite.Selector.BuilderErrorAlert);
+    assert.notEqual(builderErr, null);
+    builderErr.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(modalRoot.querySelector(suite.Selector.BuilderErrorAlert), null);
+    builderModal.close();
+
+    const confirmModal = new ConfirmModal({ modalRoot, documentRef });
+    testContext.after(() => {
+      confirmModal.close();
+    });
+    confirmModal.open({
+      title: suite.Text.ConfirmTitle,
+      message: suite.Text.ConfirmMessage,
+      onConfirm: async () => {
+        throw new Error(suite.Text.ConfirmError);
+      },
+    });
+    await findButton(modalRoot, suite.Text.DeleteBtn).dispatchEvent(suite.Event.Click);
+    const confirmErr = findInlineAlertByLevel(modalRoot, AlertBanner.Css.IsDanger);
+    assert.equal(confirmErr.textContent, suite.Text.ConfirmError);
+    confirmErr.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(findInlineAlertByLevel(modalRoot, AlertBanner.Css.IsDanger), null);
+    confirmModal.close();
+
+    const chatEl = shell.querySelector(suite.Selector.ChatView);
+    const chatView = new ChatView({
+      container: chatEl,
+      documentRef,
+      onLoadEarlier: () => {},
+      onRegenerate: () => {},
+      onSaveEdit: async () => {
+        throw new Error(suite.Text.ChatEditError);
+      },
+      onRequestDelete: () => {},
+    });
+    testContext.after(() => {
+      chatView.destroy();
+    });
+    chatView.setCampaignActive(true);
+    chatView.setTurnsPage({
+      items: [
+        {
+          id: suite.Text.TurnId,
+          seq: suite.Number.SeqOne,
+          role: TurnRole.User,
+          mode: TurnMode.Normal,
+          sceneNumber: suite.Number.One,
+          rawText: suite.Text.TurnText,
+          beats: [],
+        },
+      ],
+      total: suite.Number.One,
+      nextCursor: null,
+    });
+    findButton(chatEl, suite.Text.EditBtn).dispatchEvent(suite.Event.Click);
+    const editArea = chatEl.querySelector(suite.Selector.TurnEditTextarea);
+    editArea.value = suite.Text.EditedTurnText;
+    editArea.dispatchEvent(suite.Event.Input);
+    await chatEl.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    const chatErr = findInlineAlertByLevel(chatEl, AlertBanner.Css.IsDanger);
+    assert.equal(chatErr.textContent, suite.Text.ChatEditError);
+    chatErr.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
+    chatView.render();
+    assert.equal(findInlineAlertByLevel(chatEl, AlertBanner.Css.IsDanger), null);
+  });
+
+  it('defines dismissible alert layout, cross glyph, focus-visible, and 44px coarse-pointer rules in styles.css', () => {
+    const suite = DismissibleAlertsUiSuite;
+    const stylesCss = fs.readFileSync(path.join(PublicDirPath, suite.Css.StylesFile), suite.Css.Utf8);
+    const parsedRules = parseCssRules(stylesCss);
+
+    const dismissibleRule = parsedRules.find(
+      (rule) => rule.selector === suite.Css.DismissibleSelector && rule.atRules.length === suite.Number.Zero,
+    );
+    assert.notEqual(dismissibleRule, undefined);
+    assert.equal(dismissibleRule.body.includes(suite.Css.DisplayFlex), true);
+
+    const textRule = parsedRules.find(
+      (rule) => rule.selector === suite.Css.TextSelector && rule.atRules.length === suite.Number.Zero,
+    );
+    assert.notEqual(textRule, undefined);
+    assert.equal(textRule.body.includes(suite.Css.OverflowAnywhere), true);
+
+    const btnRule = parsedRules.find(
+      (rule) => rule.selector === suite.Css.BtnSelector && rule.atRules.length === suite.Number.Zero,
+    );
+    assert.notEqual(btnRule, undefined);
+
+    const beforeRule = parsedRules.find(
+      (rule) => rule.selector === suite.Css.BtnBeforeSelector && rule.atRules.length === suite.Number.Zero,
+    );
+    assert.notEqual(beforeRule, undefined);
+    assert.equal(beforeRule.body.includes(suite.Css.CrossContent), true);
+
+    const hoverRule = parsedRules.find(
+      (rule) => rule.selector === suite.Css.BtnHoverSelector && rule.atRules.length === suite.Number.Zero,
+    );
+    assert.notEqual(hoverRule, undefined);
+
+    const focusRule = parsedRules.find(
+      (rule) => rule.selector === suite.Css.BtnFocusSelector && rule.atRules.length === suite.Number.Zero,
+    );
+    assert.notEqual(focusRule, undefined);
+    assert.equal(focusRule.body.includes(suite.Css.FocusRingDecl), true);
+
+    const coarseRule = parsedRules.find(
+      (rule) => rule.selector === suite.Css.BtnSelector && rule.atRules.includes(suite.Css.CoarseAtRule),
+    );
+    assert.notEqual(coarseRule, undefined);
+    assert.equal(coarseRule.body.includes(suite.Css.MinWidth44), true);
+    assert.equal(coarseRule.body.includes(suite.Css.MinHeight44), true);
   });
 });

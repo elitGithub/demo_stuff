@@ -1,3 +1,4 @@
+import { AlertBanner } from './AlertBanner.mjs';
 import { CharacterModal } from './CharacterModal.mjs';
 import { LorebookSection } from './LorebookSection.mjs';
 
@@ -11,8 +12,6 @@ export class BrainTab {
   static #AriaExpanded = 'aria-expanded';
   static #AriaTrue = 'true';
   static #AriaFalse = 'false';
-  static #RoleAttribute = 'role';
-  static #RoleAlert = 'alert';
   static #ClickEvent = 'click';
   static #ButtonType = 'button';
   static #ClassSeparator = ' ';
@@ -455,6 +454,7 @@ export class BrainTab {
   #edits = new Map();
   #report = null;
   #reportError = BrainTab.#Empty;
+  #notConfiguredDismissed = false;
 
   /**
    * @param {{documentRef: Document | null, callbacks: Record<string, Function>, requestRender: (focusId?: string) => void}} options
@@ -502,6 +502,7 @@ export class BrainTab {
     this.#edits = new Map();
     this.#report = null;
     this.#reportError = BrainTab.#Empty;
+    this.#notConfiguredDismissed = false;
     this.#requestRender();
   }
 
@@ -737,7 +738,20 @@ export class BrainTab {
     title.textContent = Text.Title;
     section.append(title);
     if (this.#error.length > Count.None) {
-      section.append(this.#buildAlert(this.#error, Css.AlertDanger, true));
+      const canDismissError = this.#status !== null || this.#running !== null;
+      section.append(
+        this.#buildAlert(
+          this.#error,
+          Css.AlertDanger,
+          true,
+          canDismissError
+            ? () => {
+                this.#error = BrainTab.#Empty;
+                this.#requestRender();
+              }
+            : null,
+        ),
+      );
     }
 
     if (this.#running !== null) {
@@ -792,8 +806,13 @@ export class BrainTab {
 
     const status = this.#status;
     const isUnconfigured = status.modelConfigured === false;
-    if (isUnconfigured) {
-      section.append(this.#buildAlert(Text.NotConfigured, Css.AlertWarning, false));
+    if (isUnconfigured && !this.#notConfiguredDismissed) {
+      section.append(
+        this.#buildAlert(Text.NotConfigured, Css.AlertWarning, false, () => {
+          this.#notConfiguredDismissed = true;
+          this.#requestRender();
+        }),
+      );
     }
 
     if (this.#characters.total > Count.None) {
@@ -1311,7 +1330,12 @@ export class BrainTab {
       );
     }
     if (isProposals && this.#reportError.length > Count.None) {
-      block.append(this.#buildAlert(this.#reportError, Css.AlertDanger, true));
+      block.append(
+        this.#buildAlert(this.#reportError, Css.AlertDanger, true, () => {
+          this.#reportError = BrainTab.#Empty;
+          this.#requestRender();
+        }),
+      );
     }
     if (!list.loaded) {
       block.append(this.#buildText(Text.Working, Css.ListLine));
@@ -1533,7 +1557,12 @@ export class BrainTab {
         }
         card.append(actions);
         if (row.message.length > Count.None) {
-          card.append(this.#buildAlert(row.message, Css.AlertDanger, true));
+          card.append(
+            this.#buildAlert(row.message, Css.AlertDanger, true, () => {
+              row.message = BrainTab.#Empty;
+              this.#requestRender();
+            }),
+          );
         }
         cards.append(card);
       }
@@ -1600,16 +1629,17 @@ export class BrainTab {
    * @param {string} message
    * @param {string} cssClass
    * @param {boolean} hasAlertRole
+   * @param {(() => void) | null} [onDismiss]
    * @returns {HTMLElement}
    */
-  #buildAlert(message, cssClass, hasAlertRole) {
-    const alertBox = this.#documentRef.createElement('div');
-    alertBox.className = cssClass;
-    if (hasAlertRole) {
-      alertBox.setAttribute(BrainTab.#RoleAttribute, BrainTab.#RoleAlert);
-    }
-    alertBox.textContent = message;
-    return alertBox;
+  #buildAlert(message, cssClass, hasAlertRole, onDismiss = null) {
+    return AlertBanner.build({
+      documentRef: this.#documentRef,
+      message,
+      className: cssClass,
+      isAlertRole: hasAlertRole,
+      onDismiss,
+    });
   }
 
   /**

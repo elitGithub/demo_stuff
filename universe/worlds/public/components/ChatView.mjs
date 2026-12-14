@@ -1,3 +1,4 @@
+import { AlertBanner } from './AlertBanner.mjs';
 import { BeatTextFormatter } from './BeatTextFormatter.mjs';
 import { ErrorText } from './ErrorText.mjs';
 import { SceneChangeSummary } from './SceneChangeSummary.mjs';
@@ -99,7 +100,6 @@ export class ChatView {
   static #DataTurnIdAttr = 'data-turn-id';
   static #DataBeatIdAttr = 'data-beat-id';
   static #RoleAttr = 'role';
-  static #AlertRole = 'alert';
   static #ForAttr = 'for';
   static #EditBeatSelectIdPrefix = 'edit-beat-select-';
   static #EditButtonText = 'Edit';
@@ -1593,11 +1593,18 @@ export class ChatView {
     editorForm.append(editArea);
 
     if (this.#editError.length > ChatView.#Zero) {
-      const errorBox = this.#documentRef.createElement(ChatView.#Tag.Div);
-      errorBox.className = ChatView.#InlineAlertDangerClass;
-      errorBox.setAttribute(ChatView.#RoleAttr, ChatView.#AlertRole);
-      errorBox.textContent = this.#editError;
-      editorForm.append(errorBox);
+      editorForm.append(
+        AlertBanner.build({
+          documentRef: this.#documentRef,
+          message: this.#editError,
+          className: ChatView.#InlineAlertDangerClass,
+          isAlertRole: true,
+          onDismiss: () => {
+            this.#editError = ChatView.#EmptyText;
+            this.render();
+          },
+        }),
+      );
     }
 
     const editorButtons = this.#documentRef.createElement(ChatView.#Tag.Div);

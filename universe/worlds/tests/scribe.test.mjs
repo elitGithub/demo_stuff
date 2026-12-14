@@ -6599,11 +6599,14 @@ const BudgetSuite = Object.freeze({
       'warden', 'knight', 'princess', 'prince', 'king', 'queen', 'duke', 'duchess',
       'baron', 'sir', 'dame', 'elder', 'steward', 'factor', 'house', 'order', 'guild',
       'clan', 'from', 'with', 'that', 'this', 'into', 'over', 'under', 'near', 'back',
-      'here', 'there',
+      'here', 'there', 'sergeant', 'corporal', 'lieutenant', 'general', 'guard', 'guards',
+      'watchman', 'officer', 'chief', 'doctor', 'brother', 'sister', 'father', 'mother',
+      'old', 'young',
     ]),
     MisspellingMinLength: 3,
+    KnownNameMaxTokenCount: 4,
     MisspellingMaxDistanceCap: 3,
-    MisspellingDistanceRatio: 0.4,
+    MisspellingDistanceRatio: 0.3,
     OuterQuotePairs: Object.freeze([
       Object.freeze(['"', '"']),
       Object.freeze(["'", "'"]),
@@ -6630,6 +6633,7 @@ const BudgetSuite = Object.freeze({
     Heading: Object.freeze({
       Player: 'PLAYER CHARACTER:',
       Roster: 'SUBJECT ROSTER:',
+      SceneEncounterNpcs: 'SCENE ENCOUNTER NPCS:',
       Ledger: 'LEDGER:',
       Unknown: 'DOES NOT KNOW:',
       Recent: 'RECENT MESSAGES:',
@@ -10189,7 +10193,7 @@ describe('PedantService sanity guards', () => {
         nextSceneState: {
           ...campaign.sceneState,
           sceneType: SceneType.Public,
-          presentIds: [rowan.id, corin.id],
+          presentIds: [rowan.id, corin.id, jeanLuc.id],
           remoteIds: [],
         },
       });
@@ -14476,6 +14480,7 @@ const PEDANT_SCOPING_CAP_SCRATCHPAD_SUITE = Object.freeze({
   CapitalizedGarrikReply: 'Mara glances out. "Garrik left a chalk mark on the post."',
   DornExactReply: 'Mara glances toward the door. "Dorn never forgets a debt."',
   DornMisspellingTwoEdits: 'Dorran',
+  GarrikTypo: 'Garrik',
   DornFactCategory: 'eyes',
   DornPublicFact: 'steel-grey eyes',
   DornSecretCategory: 'secret',
@@ -14607,7 +14612,7 @@ describe(PEDANT_SCOPING_CAP_SCRATCHPAD_SUITE.SuiteName, () => {
     return subjectIdsByName;
   }
 
-  it('excludes unmentioned absent subjects from LEDGER while keeping SUBJECT ROSTER full and flagging misspellings', async () => {
+  it('excludes unmentioned absent subjects from both LEDGER and SUBJECT ROSTER while flagging capitalized 1-edit mentions', async () => {
     const suite = PEDANT_SCOPING_CAP_SCRATCHPAD_SUITE;
     const { store, campaign, rowan, mara, vesper, corin } = createBudgetCampaign({ replyReserve: suite.HighReserve });
     try {
@@ -14689,38 +14694,91 @@ describe(PEDANT_SCOPING_CAP_SCRATCHPAD_SUITE.SuiteName, () => {
             witnessIds: [rowan.id, mara.id],
           }],
         },
+        {
+          role: TurnRole.User,
+          mode: TurnMode.Normal,
+          rawText: suite.NeutralPlayerText,
+          sceneNumber: suite.One,
+          witnessIds: [rowan.id, mara.id],
+          sceneStateBefore: campaign.sceneState,
+          sceneStateAfter: campaign.sceneState,
+          beats: [{
+            speakerType: SpeakerType.Player,
+            characterId: rowan.id,
+            speakerName: rowan.name,
+            text: suite.NeutralPlayerText,
+            witnessIds: [rowan.id, mara.id],
+          }],
+        },
+        {
+          role: TurnRole.Assistant,
+          mode: TurnMode.Normal,
+          rawText: suite.CapitalizedGarrikReply,
+          sceneNumber: suite.One,
+          witnessIds: [rowan.id, mara.id],
+          sceneStateBefore: campaign.sceneState,
+          sceneStateAfter: campaign.sceneState,
+          beats: [{
+            speakerType: SpeakerType.Character,
+            characterId: mara.id,
+            speakerName: mara.name,
+            text: suite.CapitalizedGarrikReply,
+            witnessIds: [rowan.id, mara.id],
+          }],
+        },
       ]);
 
       const dornId = subjectMap[suite.DornLabel];
-      const scriptedAnswer = `${suite.MisspellingsHeading}\n${suite.DornMisspellingTwoEdits}${suite.PipeSep}${dornId}`;
-      const { client, calls } = createFakeClient([scriptedAnswer], { store });
+      const unmentionedAnswer = `${suite.MisspellingsHeading}\n${suite.DornMisspellingTwoEdits}${suite.PipeSep}${dornId}`;
+      const garrikAnswer = `${suite.MisspellingsHeading}\n${suite.GarrikTypo}${suite.PipeSep}${dornId}`;
+      const { client, calls } = createFakeClient([unmentionedAnswer, garrikAnswer], { store });
       const scribeService = new ScribeService({ store });
       const pedantService = new PedantService({ store, client, scribeService });
-      const findings = await pedantService.checkTurn({
+      const unmentionedFindings = await pedantService.checkTurn({
         campaignId: campaign.id,
         turn: store.getTurn(campaign.id, inserted[suite.One].id),
       });
 
-      const userPrompt = calls[suite.Zero].messages[suite.One].content;
-      const rosterSection = extractSection(
-        userPrompt,
+      const unmentionedPrompt = calls[suite.Zero].messages[suite.One].content;
+      const unmentionedRoster = extractSection(
+        unmentionedPrompt,
         PedantService.Settings.Heading.Roster,
         PedantService.Settings.Heading.Ledger,
       );
-      const ledgerSection = extractSection(
-        userPrompt,
+      const unmentionedLedger = extractSection(
+        unmentionedPrompt,
         PedantService.Settings.Heading.Ledger,
         PedantService.Settings.Heading.Unknown,
       );
 
-      assert.equal(rosterSection.includes(suite.DornLabel), true);
-      assert.equal(ledgerSection.includes(suite.DornPublicFact), false);
-      assert.equal(ledgerSection.includes(suite.CorinFact), false);
-      assert.equal(ledgerSection.includes(suite.RowanFact), true);
-      assert.equal(ledgerSection.includes(suite.MaraFact), true);
-      assert.equal(ledgerSection.includes(suite.VesperFact), true);
-      assert.equal(findings.length, suite.One);
-      assert.equal(findings[suite.Zero].kind, FindingKind.NameMismatch);
+      assert.equal(unmentionedRoster.includes(suite.DornLabel), false);
+      assert.equal(unmentionedLedger.includes(suite.DornPublicFact), false);
+      assert.equal(unmentionedLedger.includes(suite.CorinFact), false);
+      assert.equal(unmentionedLedger.includes(suite.RowanFact), true);
+      assert.equal(unmentionedLedger.includes(suite.MaraFact), true);
+      assert.equal(unmentionedLedger.includes(suite.VesperFact), true);
+      assert.equal(unmentionedFindings.length, suite.Zero);
+
+      const garrikFindings = await pedantService.checkTurn({
+        campaignId: campaign.id,
+        turn: store.getTurn(campaign.id, inserted[suite.Three].id),
+      });
+      const garrikPrompt = calls[suite.One].messages[suite.One].content;
+      const garrikRoster = extractSection(
+        garrikPrompt,
+        PedantService.Settings.Heading.Roster,
+        PedantService.Settings.Heading.Ledger,
+      );
+      const garrikLedger = extractSection(
+        garrikPrompt,
+        PedantService.Settings.Heading.Ledger,
+        PedantService.Settings.Heading.Unknown,
+      );
+
+      assert.equal(garrikRoster.includes(suite.DornLabel), true);
+      assert.equal(garrikLedger.includes(suite.DornPublicFact), true);
+      assert.equal(garrikFindings.length, suite.One);
+      assert.equal(garrikFindings[suite.Zero].kind, FindingKind.NameMismatch);
     } finally {
       store.close();
     }
@@ -15923,6 +15981,564 @@ describe(PEDANT_SCOPING_CAP_SCRATCHPAD_SUITE.SuiteName, () => {
     } finally {
       scratchpadOnlyRepairWorld.store.close();
     }
+  });
+});
+
+const PEDANT_ENCOUNTER_MISSPELLING_SUITE = Object.freeze({
+  SuiteName: 'Pedant scoped roster, SCENE ENCOUNTER NPCS, token-aware knownNames & tightened ratio',
+  Zero: 0,
+  One: 1,
+  HighReserve: 8000,
+  Newline: '\n',
+  PipeSep: ' | ',
+  MisspellingsHeading: '=== MISSPELLINGS',
+  NeutralPlayerText: 'Rowan studies the courtyard.',
+  FactCategoryEyes: 'eyes',
+  FactCategoryTrait: 'trait',
+  FactCategorySetting: 'setting',
+  FactTextAmberEyes: 'amber eyes',
+  FactTextSilverHair: 'silver hair',
+  FactTextStoneKeep: 'weathered granite walls',
+  OronSlug: 'oron',
+  OronSubjectId: 'S34',
+  OronName: 'Oron',
+  OrrinHandle: 'fort-sergeant',
+  OrrinName: 'Sergeant Orrin',
+  OrrinRole: "gate sergeant of Dadario's fort",
+  OrrinExpectedLine: "Sergeant Orrin | gate sergeant of Dadario's fort",
+  OrrinWritten: 'Orrin',
+  Turn61ReplyText: 'Sergeant Orrin steps forward. "Keep your hands where I can see them, Orrin says nothing else."',
+  OrrenSlug: 'orren',
+  OrrenSubjectId: 'S35',
+  OrrenName: 'Orren',
+  SargeantSlug: 'sargeant',
+  SargeantSubjectId: 'S36',
+  SargeantName: 'Sargeant',
+  SergeantWritten: 'Sergeant',
+  BrodenSlug: 'broden',
+  BrodenSubjectId: 'S37',
+  BrodenName: 'Broden',
+  BrokenWardSubjectId: 'S38',
+  BrokenWardName: 'The Broken Ward',
+  BrokenWritten: 'Broken',
+  StrangerSlug: 'stranger',
+  StrangerSubjectId: 'S39',
+  StrangerName: 'Stranger',
+  FrostProseAlias: 'Frost Stormcrown, the name he gives strangers',
+  StrangersWritten: 'strangers',
+  SafetyReplyText: 'Sergeant Orrin points toward the Broken arch where strangers and Orren wait near Sargeant and Broden.',
+  AlricSlug: 'alric',
+  AlricSubjectId: 'S23',
+  AlricName: 'Alric',
+  AlaricWritten: 'Alaric',
+  SeraphinaSlug: 'seraphina-valecrest',
+  SeraphinaSubjectId: 'S2',
+  SeraphinaName: 'Seraphina Valecrest',
+  ValecraftWritten: 'Valecraft',
+  DornSlug: 'dorn',
+  DornSubjectId: 'S5',
+  DornName: 'Lord-Marshal Garrick Dorn',
+  GarrikWritten: 'Garrik',
+  RealTyposReplyText: 'Alaric met Valecraft by the east stair after Garrik sent word.',
+  BramSlug: 'bram-oakhart',
+  BramSubjectId: 'S15',
+  BramName: 'Bram Oakhart',
+  BranWritten: 'Bran',
+  RaidersSubjectId: 'S21',
+  RaidersName: 'The Seven Raiders',
+  WildersWritten: 'Wilders',
+  Turn38And44ReplyText: 'Bran muttered about Wilders along the road.',
+  DadarioHandle: 'dadario',
+  DadarioName: 'Dadario',
+  DadarioSubjectId: 'S40',
+  WalkOnVance: 'Gatekeeper Vance',
+  PromptNoneReply: '=== CONTRADICTIONS\n(none)',
+});
+
+describe(PEDANT_ENCOUNTER_MISSPELLING_SUITE.SuiteName, () => {
+  /**
+   * @param {string} content
+   * @param {string} heading
+   * @param {string} nextHeading
+   * @returns {string}
+   */
+  function extractPromptSection(content, heading, nextHeading) {
+    const startIndex = content.indexOf(heading);
+    if (startIndex === -PEDANT_ENCOUNTER_MISSPELLING_SUITE.One) {
+      return BudgetSuite.Empty;
+    }
+    const endIndex = content.indexOf(nextHeading, startIndex);
+    return endIndex === -PEDANT_ENCOUNTER_MISSPELLING_SUITE.One
+      ? content.slice(startIndex)
+      : content.slice(startIndex, endIndex);
+  }
+
+  /**
+   * @param {{extraCharacters?: ReadonlyArray<{slug: string, scribeSubjectId: string, name: string, aliases?: ReadonlyArray<string>, present?: boolean}>, encounterNpcs?: ReadonlyArray<{handle: string, name: string, role?: string, presence: string}>, bookSubjects?: ReadonlyArray<{subjectId: string, name: string, aliases?: ReadonlyArray<string>, kind?: string, factCategory: string, factText: string}>, activeWalkOns?: ReadonlyArray<string>, replyText: string, scriptedRows: ReadonlyArray<string>}} options
+   * @returns {Promise<{findings: ReadonlyArray<object>, userPrompt: string}>}
+   * @throws {Error}
+   */
+  async function runEncounterPedantScenario({
+    extraCharacters = [],
+    encounterNpcs = [],
+    bookSubjects = [],
+    activeWalkOns = [],
+    replyText,
+    scriptedRows,
+  }) {
+    const suite = PEDANT_ENCOUNTER_MISSPELLING_SUITE;
+    const { store, campaign, rowan, mara } = createBudgetCampaign({ replyReserve: suite.HighReserve });
+    try {
+      const presentIds = [rowan.id, mara.id];
+      for (const spec of extraCharacters) {
+        const created = store.createCharacter(campaign.id, {
+          slug: spec.slug,
+          scribeSubjectId: spec.scribeSubjectId,
+          name: spec.name,
+          aliases: spec.aliases ?? [],
+          isPlayer: false,
+          tier: CharacterTier.Recurring,
+          avatarToken: AvatarToken.Slate,
+        });
+        if (spec.present === true) {
+          presentIds.push(created.id);
+        }
+      }
+      for (const npcSpec of encounterNpcs) {
+        store.createEncounterNpc(campaign.id, {
+          handle: npcSpec.handle,
+          name: npcSpec.name,
+          role: npcSpec.role,
+          presence: npcSpec.presence,
+        });
+      }
+
+      const log = ScribeLogCore.create();
+      let state = ScribeReplay.run(log, []);
+      const allBookEntries = [
+        {
+          subjectId: rowan.scribeSubjectId,
+          name: rowan.name,
+          aliases: rowan.aliases,
+          kind: ScribeCategory.SubjectKinds.Character,
+          factCategory: suite.FactCategoryEyes,
+          factText: suite.FactTextAmberEyes,
+        },
+        {
+          subjectId: mara.scribeSubjectId,
+          name: mara.name,
+          aliases: mara.aliases,
+          kind: ScribeCategory.SubjectKinds.Character,
+          factCategory: suite.FactCategoryTrait,
+          factText: suite.FactTextSilverHair,
+        },
+        ...bookSubjects,
+      ];
+      for (const entry of allBookEntries) {
+        const synced = ScribeLogCore.syncCharacterSubject(log, state, {
+          subjectId: entry.subjectId,
+          name: entry.name,
+          aliases: entry.aliases ?? [],
+          kind: entry.kind ?? ScribeCategory.SubjectKinds.Character,
+        });
+        state = ScribeReplay.run(log, []);
+        ScribeLogCore.rule(log, state, {
+          type: ScribeLogCore.Ruling.AddFact,
+          subject: synced.subjectId,
+          category: entry.factCategory,
+          target: null,
+          text: entry.factText,
+          hidden: false,
+          cite: null,
+          position: suite.Zero,
+        });
+        state = ScribeReplay.run(log, []);
+      }
+      store.saveScribeBook(campaign.id, {
+        bookJson: JSON.stringify(log),
+        lastTurnSeq: suite.Zero,
+        dirty: false,
+      });
+
+      const sceneAfter = {
+        ...campaign.sceneState,
+        presentIds,
+        remoteIds: [],
+        activeWalkOns,
+      };
+      const inserted = store.importTurns(campaign.id, [
+        {
+          role: TurnRole.User,
+          mode: TurnMode.Normal,
+          rawText: suite.NeutralPlayerText,
+          sceneNumber: suite.One,
+          witnessIds: presentIds,
+          sceneStateBefore: campaign.sceneState,
+          sceneStateAfter: sceneAfter,
+          beats: [{
+            speakerType: SpeakerType.Player,
+            characterId: rowan.id,
+            speakerName: rowan.name,
+            text: suite.NeutralPlayerText,
+            witnessIds: presentIds,
+          }],
+        },
+        {
+          role: TurnRole.Assistant,
+          mode: TurnMode.Normal,
+          rawText: replyText,
+          sceneNumber: suite.One,
+          witnessIds: presentIds,
+          sceneStateBefore: sceneAfter,
+          sceneStateAfter: sceneAfter,
+          beats: [{
+            speakerType: SpeakerType.Character,
+            characterId: mara.id,
+            speakerName: mara.name,
+            text: replyText,
+            witnessIds: presentIds,
+          }],
+        },
+      ]);
+
+      const scriptedAnswer = scriptedRows.length > suite.Zero
+        ? [suite.MisspellingsHeading, ...scriptedRows].join(suite.Newline)
+        : suite.PromptNoneReply;
+      const { client, calls } = createFakeClient([scriptedAnswer], { store });
+      const pedantService = new PedantService({
+        store,
+        client,
+        scribeService: new ScribeService({ store }),
+      });
+      const findings = await pedantService.checkTurn({
+        campaignId: campaign.id,
+        turn: store.getTurn(campaign.id, inserted[suite.One].id),
+      });
+      return {
+        findings,
+        userPrompt: calls[suite.Zero].messages[suite.One].content,
+      };
+    } finally {
+      store.close();
+    }
+  }
+
+  it('Turn 61 replay: exposes active unfiled Sergeant Orrin in SCENE ENCOUNTER NPCS, excludes absent Oron from SUBJECT ROSTER, and drops Orrin -> Oron', async () => {
+    const suite = PEDANT_ENCOUNTER_MISSPELLING_SUITE;
+    const { findings, userPrompt } = await runEncounterPedantScenario({
+      extraCharacters: [{
+        slug: suite.OronSlug,
+        scribeSubjectId: suite.OronSubjectId,
+        name: suite.OronName,
+        present: false,
+      }],
+      encounterNpcs: [{
+        handle: suite.OrrinHandle,
+        name: suite.OrrinName,
+        role: suite.OrrinRole,
+        presence: EncounterNpcPresence.Active,
+      }],
+      bookSubjects: [{
+        subjectId: suite.OronSubjectId,
+        name: suite.OronName,
+        factCategory: suite.FactCategoryEyes,
+        factText: suite.FactTextAmberEyes,
+      }],
+      replyText: suite.Turn61ReplyText,
+      scriptedRows: [`${suite.OrrinWritten}${suite.PipeSep}${suite.OronSubjectId}`],
+    });
+
+    const rosterSection = extractPromptSection(
+      userPrompt,
+      PedantService.Settings.Heading.Roster,
+      PedantService.Settings.Heading.SceneEncounterNpcs,
+    );
+    const encounterSection = extractPromptSection(
+      userPrompt,
+      PedantService.Settings.Heading.SceneEncounterNpcs,
+      PedantService.Settings.Heading.Ledger,
+    );
+
+    assert.equal(rosterSection.includes(suite.OronName), false);
+    assert.equal(encounterSection.includes(suite.OrrinExpectedLine), true);
+    assert.equal(findings.length, suite.Zero);
+  });
+
+  it('same-scene Orrin vs Oron guard: blocks Orrin -> Oron even when Oron is present alongside active or departed Sergeant Orrin', async () => {
+    const suite = PEDANT_ENCOUNTER_MISSPELLING_SUITE;
+    for (const presence of [EncounterNpcPresence.Active, EncounterNpcPresence.Departed]) {
+      const { findings } = await runEncounterPedantScenario({
+        extraCharacters: [{
+          slug: suite.OronSlug,
+          scribeSubjectId: suite.OronSubjectId,
+          name: suite.OronName,
+          present: true,
+        }],
+        encounterNpcs: [{
+          handle: suite.OrrinHandle,
+          name: suite.OrrinName,
+          role: suite.OrrinRole,
+          presence,
+        }],
+        bookSubjects: [{
+          subjectId: suite.OronSubjectId,
+          name: suite.OronName,
+          factCategory: suite.FactCategoryEyes,
+          factText: suite.FactTextAmberEyes,
+        }],
+        replyText: suite.Turn61ReplyText,
+        scriptedRows: [`${suite.OrrinWritten}${suite.PipeSep}${suite.OronSubjectId}`],
+      });
+      assert.equal(findings.length, suite.Zero);
+    }
+  });
+
+  it('whitelists non-title character tokens (orrin) while excluding stop tokens (sergeant), non-character subjects, and >4-token prose aliases', async () => {
+    const suite = PEDANT_ENCOUNTER_MISSPELLING_SUITE;
+    const { findings } = await runEncounterPedantScenario({
+      extraCharacters: [
+        {
+          slug: suite.OrrenSlug,
+          scribeSubjectId: suite.OrrenSubjectId,
+          name: suite.OrrenName,
+          aliases: [suite.FrostProseAlias],
+          present: true,
+        },
+        {
+          slug: suite.SargeantSlug,
+          scribeSubjectId: suite.SargeantSubjectId,
+          name: suite.SargeantName,
+          present: true,
+        },
+        {
+          slug: suite.BrodenSlug,
+          scribeSubjectId: suite.BrodenSubjectId,
+          name: suite.BrodenName,
+          present: true,
+        },
+        {
+          slug: suite.StrangerSlug,
+          scribeSubjectId: suite.StrangerSubjectId,
+          name: suite.StrangerName,
+          present: true,
+        },
+      ],
+      encounterNpcs: [{
+        handle: suite.OrrinHandle,
+        name: suite.OrrinName,
+        role: suite.OrrinRole,
+        presence: EncounterNpcPresence.Active,
+      }],
+      bookSubjects: [
+        {
+          subjectId: suite.OrrenSubjectId,
+          name: suite.OrrenName,
+          aliases: [suite.FrostProseAlias],
+          factCategory: suite.FactCategoryEyes,
+          factText: suite.FactTextAmberEyes,
+        },
+        {
+          subjectId: suite.SargeantSubjectId,
+          name: suite.SargeantName,
+          factCategory: suite.FactCategoryEyes,
+          factText: suite.FactTextAmberEyes,
+        },
+        {
+          subjectId: suite.BrodenSubjectId,
+          name: suite.BrodenName,
+          factCategory: suite.FactCategoryEyes,
+          factText: suite.FactTextAmberEyes,
+        },
+        {
+          subjectId: suite.StrangerSubjectId,
+          name: suite.StrangerName,
+          factCategory: suite.FactCategoryEyes,
+          factText: suite.FactTextAmberEyes,
+        },
+        {
+          subjectId: suite.BrokenWardSubjectId,
+          name: suite.BrokenWardName,
+          kind: ScribeCategory.SubjectKinds.Place,
+          factCategory: suite.FactCategorySetting,
+          factText: suite.FactTextStoneKeep,
+        },
+      ],
+      replyText: suite.SafetyReplyText,
+      scriptedRows: [
+        `${suite.OrrinWritten}${suite.PipeSep}${suite.OrrenSubjectId}`,
+        `${suite.SergeantWritten}${suite.PipeSep}${suite.SargeantSubjectId}`,
+        `${suite.BrokenWritten}${suite.PipeSep}${suite.BrodenSubjectId}`,
+        `${suite.StrangersWritten}${suite.PipeSep}${suite.StrangerSubjectId}`,
+      ],
+    });
+
+    const flaggedPairs = findings.map((item) => [item.quote, item.subjectId]);
+    assert.deepEqual(flaggedPairs, [
+      [suite.SergeantWritten, suite.SargeantSubjectId],
+      [suite.BrokenWritten, suite.BrodenSubjectId],
+      [suite.StrangersWritten, suite.StrangerSubjectId],
+    ]);
+  });
+
+  it('preserves real typos: in-scene Alaric -> Alric, in-scene Valecraft -> Seraphina Valecrest, and absent Garrik -> Lord-Marshal Garrick Dorn', async () => {
+    const suite = PEDANT_ENCOUNTER_MISSPELLING_SUITE;
+    const { findings } = await runEncounterPedantScenario({
+      extraCharacters: [
+        {
+          slug: suite.AlricSlug,
+          scribeSubjectId: suite.AlricSubjectId,
+          name: suite.AlricName,
+          present: true,
+        },
+        {
+          slug: suite.SeraphinaSlug,
+          scribeSubjectId: suite.SeraphinaSubjectId,
+          name: suite.SeraphinaName,
+          present: true,
+        },
+        {
+          slug: suite.DornSlug,
+          scribeSubjectId: suite.DornSubjectId,
+          name: suite.DornName,
+          present: false,
+        },
+      ],
+      bookSubjects: [
+        {
+          subjectId: suite.AlricSubjectId,
+          name: suite.AlricName,
+          factCategory: suite.FactCategoryEyes,
+          factText: suite.FactTextAmberEyes,
+        },
+        {
+          subjectId: suite.SeraphinaSubjectId,
+          name: suite.SeraphinaName,
+          factCategory: suite.FactCategoryEyes,
+          factText: suite.FactTextAmberEyes,
+        },
+        {
+          subjectId: suite.DornSubjectId,
+          name: suite.DornName,
+          factCategory: suite.FactCategoryEyes,
+          factText: suite.FactTextAmberEyes,
+        },
+      ],
+      replyText: suite.RealTyposReplyText,
+      scriptedRows: [
+        `${suite.AlaricWritten}${suite.PipeSep}${suite.AlricSubjectId}`,
+        `${suite.ValecraftWritten}${suite.PipeSep}${suite.SeraphinaSubjectId}`,
+        `${suite.GarrikWritten}${suite.PipeSep}${suite.DornSubjectId}`,
+      ],
+    });
+
+    const flaggedPairs = findings.map((item) => [item.quote, item.subjectId, item.kind]);
+    assert.deepEqual(flaggedPairs, [
+      [suite.AlaricWritten, suite.AlricSubjectId, FindingKind.NameMismatch],
+      [suite.ValecraftWritten, suite.SeraphinaSubjectId, FindingKind.NameMismatch],
+      [suite.GarrikWritten, suite.DornSubjectId, FindingKind.NameMismatch],
+    ]);
+  });
+
+  it('Turn 38 & Turn 44 regressions: excludes absent Bram Oakhart and The Seven Raiders from SUBJECT ROSTER and drops Bran and Wilders', async () => {
+    const suite = PEDANT_ENCOUNTER_MISSPELLING_SUITE;
+    const { findings, userPrompt } = await runEncounterPedantScenario({
+      extraCharacters: [{
+        slug: suite.BramSlug,
+        scribeSubjectId: suite.BramSubjectId,
+        name: suite.BramName,
+        present: false,
+      }],
+      bookSubjects: [
+        {
+          subjectId: suite.BramSubjectId,
+          name: suite.BramName,
+          factCategory: suite.FactCategoryEyes,
+          factText: suite.FactTextAmberEyes,
+        },
+        {
+          subjectId: suite.RaidersSubjectId,
+          name: suite.RaidersName,
+          kind: ScribeCategory.SubjectKinds.Group,
+          factCategory: suite.FactCategoryTrait,
+          factText: suite.FactTextSilverHair,
+        },
+      ],
+      replyText: suite.Turn38And44ReplyText,
+      scriptedRows: [
+        `${suite.BranWritten}${suite.PipeSep}${suite.BramSubjectId}`,
+        `${suite.WildersWritten}${suite.PipeSep}${suite.RaidersSubjectId}`,
+      ],
+    });
+
+    const rosterSection = extractPromptSection(
+      userPrompt,
+      PedantService.Settings.Heading.Roster,
+      PedantService.Settings.Heading.Ledger,
+    );
+    assert.equal(rosterSection.includes(suite.BramName), false);
+    assert.equal(rosterSection.includes(suite.RaidersName), false);
+    assert.equal(findings.length, suite.Zero);
+  });
+
+  it('deduplicates already-filed encounter NPCs, lists plain non-handle walk-ons, and omits SCENE ENCOUNTER NPCS when none are unfiled', async () => {
+    const suite = PEDANT_ENCOUNTER_MISSPELLING_SUITE;
+    const withUnfiled = await runEncounterPedantScenario({
+      encounterNpcs: [
+        {
+          handle: suite.DadarioHandle,
+          name: suite.DadarioName,
+          presence: EncounterNpcPresence.Active,
+        },
+        {
+          handle: suite.OrrinHandle,
+          name: suite.OrrinName,
+          role: suite.OrrinRole,
+          presence: EncounterNpcPresence.Active,
+        },
+      ],
+      bookSubjects: [{
+        subjectId: suite.DadarioSubjectId,
+        name: suite.DadarioName,
+        factCategory: suite.FactCategoryEyes,
+        factText: suite.FactTextAmberEyes,
+      }],
+      activeWalkOns: [suite.OrrinHandle, suite.WalkOnVance],
+      replyText: suite.Turn61ReplyText,
+      scriptedRows: [],
+    });
+
+    const encounterSection = extractPromptSection(
+      withUnfiled.userPrompt,
+      PedantService.Settings.Heading.SceneEncounterNpcs,
+      PedantService.Settings.Heading.Ledger,
+    );
+    const encounterLines = encounterSection.split(suite.Newline);
+    assert.equal(encounterLines.includes(suite.DadarioName), false);
+    assert.equal(encounterLines.includes(suite.OrrinExpectedLine), true);
+    assert.equal(encounterLines.includes(suite.OrrinHandle), false);
+    assert.equal(encounterLines.includes(suite.WalkOnVance), true);
+
+    const onlyFiled = await runEncounterPedantScenario({
+      encounterNpcs: [{
+        handle: suite.DadarioHandle,
+        name: suite.DadarioName,
+        presence: EncounterNpcPresence.Active,
+      }],
+      bookSubjects: [{
+        subjectId: suite.DadarioSubjectId,
+        name: suite.DadarioName,
+        factCategory: suite.FactCategoryEyes,
+        factText: suite.FactTextAmberEyes,
+      }],
+      activeWalkOns: [suite.DadarioHandle],
+      replyText: suite.NeutralPlayerText,
+      scriptedRows: [],
+    });
+
+    assert.equal(
+      onlyFiled.userPrompt.includes(PedantService.Settings.Heading.SceneEncounterNpcs),
+      false,
+    );
   });
 });
 

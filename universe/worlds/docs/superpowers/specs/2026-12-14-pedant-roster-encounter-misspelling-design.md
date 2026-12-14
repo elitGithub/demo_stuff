@@ -53,17 +53,19 @@ Operator selected **Option A** (full structural fix across all three gaps):
      - `allEncounterNpcs`: `typeof this.#store.listAllEncounterNpcs === defaults.FunctionType ? this.#store.listAllEncounterNpcs(campaignId) : []`
      - `activeEncounterNpcs`: `allEncounterNpcs.filter((npc) => npc.presence === EncounterNpcPresence.Active || npc.presence === EncounterNpcPresence.Remote)`
    - Existing `relevantSubjectIds` matching against `activeEncounterNpcs` (`:684-697`) stays unchanged.
-   - Collect `encounterHandleSet = new Set(allEncounterNpcs.map((npc) => npc.handle).filter((handle) => typeof handle === defaults.StringType && handle.length > settings.Zero))` (case-insensitive / trimmed).
+   - Build `encounterHandleSet = new Set()`: for each `npc` of `allEncounterNpcs`, if `typeof npc.handle === defaults.StringType`, compute `const trimmedHandle = npc.handle.trim()`; if `trimmedHandle.length > settings.Zero`, add `trimmedHandle.toLowerCase()`.
 
 2. **Build `sceneEncounterNpcLines` for the prompt:**
+   - Maintain `seenEncounterNames = new Set()` keyed by `ScribeText.normaliseName(...)`.
    - Iterate `activeEncounterNpcs`:
-     - Trim `npc.name`; skip if empty.
-     - Skip if `this.#findSubject(state, npc.name) !== null` (already in `SUBJECT ROSTER` via `relevantSubjectIds`).
-     - Deduplicate by `ScribeText.normaliseName(npc.name)`.
-     - Format as `npc.role` present ? `${trimmedName} | ${trimmedRole}` : `trimmedName`.
+     - Require `typeof npc.name === defaults.StringType`; compute `const trimmedName = npc.name.trim()`; skip if `trimmedName.length === settings.Zero`.
+     - Skip if `this.#findSubject(state, trimmedName) !== null` (already in `SUBJECT ROSTER` via `relevantSubjectIds`).
+     - Compute `const normalizedName = ScribeText.normaliseName(trimmedName)`; skip if `normalizedName.length === settings.Zero || seenEncounterNames.has(normalizedName)`; add `normalizedName` to `seenEncounterNames`.
+     - Check role via `typeof npc.role === defaults.StringType && npc.role.trim().length > settings.Zero`; when present, format `${trimmedName}${PedantService.#Parse.PipeJoin}${npc.role.trim()}` (reusing `#Parse.PipeJoin`, no inline `' | '` literal), else `trimmedName`.
    - Also iterate `sceneState?.activeWalkOns ?? []`:
-     - Skip non-strings, empty strings, entries matching `encounterHandleSet` (already covered via `activeEncounterNpcs`), entries where `this.#findSubject(state, entry) !== null`, or entries already seen by `ScribeText.normaliseName(entry)`.
-     - Append `trimmedWalkOn`.
+     - Require `typeof walkOnEntry === defaults.StringType`; compute `const trimmedWalkOn = walkOnEntry.trim()`; skip if `trimmedWalkOn.length === settings.Zero`.
+     - Skip if `encounterHandleSet.has(trimmedWalkOn.toLowerCase())` (already covered via `activeEncounterNpcs`), if `this.#findSubject(state, trimmedWalkOn) !== null`, or if `seenEncounterNames` already contains `ScribeText.normaliseName(trimmedWalkOn)` (or normalized length is `0`).
+     - Add normalized name to `seenEncounterNames` and push `trimmedWalkOn`.
    - In `buildUserPrompt(recentSlice, sinceSlice)`:
      - Immediately after `ScribeAnalyzer.section(heading.Roster, rosterLines)`, push `ScribeAnalyzer.section(heading.SceneEncounterNpcs, sceneEncounterNpcLines)` **only when `sceneEncounterNpcLines.length > settings.Zero`**.
      - This keeps the section mandatory (inside `buildUserPrompt([], [])` budget check) when unfiled encounter NPCs are active, and completely omitted when none exist.
@@ -84,24 +86,24 @@ Operator selected **Option A** (full structural fix across all three gaps):
    - Reject any parsed misspelling row whose resolved `subject` is not in `relevantSubjectIds` (`!relevantSubjectIds.has(subject.id)`).
 
 3. **Token-aware `knownNames` (`:1185-1200`):**
-   - Extract a small private static helper `PedantService.#addKnownName(knownNames, rawName, stopTokenSet, { includeTokens })` (reused across all four sources — subjects, characters, encounter NPCs, walk-ons; >= 2 callers):
-     - Ignore non-strings or blank strings.
+   - Extract a private static helper `PedantService.#addKnownName(knownNames, rawName, stopTokenSet, includeTokens)` (plain boolean `includeTokens`, tag-only JSDoc `@param`/`@returns`, using `PedantService.#Defaults.StringType`, reused across all four sources — subjects, characters, encounter NPCs, walk-ons):
+     - Ignore `typeof rawName !== defaults.StringType` or blank strings.
      - Always add `ScribeText.normaliseName(rawName)` if non-empty.
      - If `includeTokens` is `true`:
        - Strip any parenthetical disambiguator via `ScribeLogCore.name(rawName)` so words inside `(...)` (e.g. `"(Tamsin's uncle)"` or `"(Frost's household)"`) never enter `knownNames`.
        - Normalize the stripped name via `ScribeText.normaliseName(...)`, split on `settings.TokenSplitPattern`, filter non-empty tokens.
-       - If the token list length is `> 0` and `<= settings.KnownNameMaxTokenCount` (`4`), add each token with `token.length >= settings.MisspellingMinLength` (`3`) and `!stopTokenSet.has(token)`.
+       - If the token list length is `> settings.Zero` and `<= settings.KnownNameMaxTokenCount` (`4`), add each token with `token.length >= settings.MisspellingMinLength` (`3`) and `!stopTokenSet.has(token)`.
    - Populate `knownNames`:
      - Unmerged `state.subjects`:
-       - `includeTokens = subjectEntry.kind === ScribeCategory.SubjectKinds.Character`
+       - `const includeTokens = subjectEntry.kind === ScribeCategory.SubjectKinds.Character;`
        - Call `#addKnownName` on `subjectEntry.label`, `subjectEntry.name`, and each `subjectEntry.aka`.
        - (Places and groups still add their full normalized names/aliases, without adding generic place/group words like `"broken"`, `"three"`, or `"red"` as standalone tokens.)
      - `allCharacters` (includes archived characters):
-       - Call `#addKnownName` with `includeTokens: true` on `character.name` and each `character.aliases`.
+       - Call `#addKnownName` with `includeTokens = true` on `character.name` and each `character.aliases`.
      - `allEncounterNpcs` (includes `Active`, `Remote`, and `Departed`):
-       - Call `#addKnownName` with `includeTokens: true` on `npc.name`.
+       - Call `#addKnownName` with `includeTokens = true` on `npc.name`.
      - `sceneState?.activeWalkOns ?? []`:
-       - For each non-handle string, call `#addKnownName` with `includeTokens: true`.
+       - For each `walkOnEntry` where `typeof walkOnEntry === defaults.StringType`, compute `const trimmedWalkOn = walkOnEntry.trim()`; if `trimmedWalkOn.length > settings.Zero && !encounterHandleSet.has(trimmedWalkOn.toLowerCase())`, call `#addKnownName` with `includeTokens = true`.
 
 4. **Check against all real logged cases:**
    - **Turn 61 (`Orrin -> S34 | Oron`):** Blocked at three layers — `Sergeant Orrin` is in `SCENE ENCOUNTER NPCS`, `"orrin"` is in `knownNames`, `S34 | Oron` is excluded from `relevantSubjectIds`/`SUBJECT ROSTER`, AND `distance("orrin", "oron") = 2 > floor(5 * 0.3) = 1`.
@@ -114,17 +116,17 @@ Operator selected **Option A** (full structural fix across all three gaps):
 ## Affected Existing Tests & New Regression Tests (`tests/scribe.test.mjs`)
 
 1. **Existing tests updated to match the new contract:**
-   - `BudgetSuite.ExpectedPedantSettings` (`:6584`, `:8182`): update `MisspellingDistanceRatio: 0.3`, `MentionStopTokens`, add `KnownNameMaxTokenCount: 4` and `Heading.SceneEncounterNpcs: 'SCENE ENCOUNTER NPCS:'`.
+   - `BudgetSuite.ExpectedPedantSettings` (`:6584`, `:8182`): update `MisspellingDistanceRatio: 0.3`, append new `MentionStopTokens` in identical element order to `PedantService.Settings.MentionStopTokens`, and add `KnownNameMaxTokenCount: 4` and `Heading.SceneEncounterNpcs: 'SCENE ENCOUNTER NPCS:'`.
    - `PedantGuardsSuite` (`:10077-10235`): include `jeanLuc.id` in `presentIds` so `"Luk" -> Jean-Luc` (a `3`-char typo on a `"here"` character) exercises an in-scene short-token misspelling rather than an absent unmentioned `3`-char subject; `"Tamsins"` and `"uncle"` remain rejected because `#addKnownName` strips `"(Tamsin's uncle)"` via `ScribeLogCore.name`.
    - `PEDANT_SCOPING_CAP_SCRATCHPAD_SUITE` (`:14610-14727`): update test title and assertions from "keeping SUBJECT ROSTER full and flagging Dorran -> Dorn" to verify:
      - absent unmentioned `Dorn` is excluded from BOTH `LEDGER` and `SUBJECT ROSTER`, and `Dorran -> Dorn` (absent + `2` edits on `4`-char name) produces `0` findings;
      - capitalized `>= 5`-char distance-1 mention (`Garrik`) DOES include `Dorn` in `SUBJECT ROSTER` and flags `Garrik -> Dorn`.
 
 2. **New break-it regression tests (`tests/scribe.test.mjs`):**
-   - **Turn 61 replay (`Sergeant Orrin` vs `Oron`):** Active `<npc_add>` `Sergeant Orrin` (unfiled in Scribe) + absent `Oron` in book -> prompt includes `SCENE ENCOUNTER NPCS:` with `Sergeant Orrin`, excludes `Oron` from `SUBJECT ROSTER`, and even if a scripted Pedant response returns `Orrin | S_Oron`, `checkTurn()` drops it (`0` findings).
+   - **Turn 61 replay (`Sergeant Orrin` vs `Oron`):** Active `<npc_add>` `Sergeant Orrin` (unfiled in Scribe) + absent `Oron` in book -> slice `Heading.Roster` -> `Heading.SceneEncounterNpcs` (asserting `Oron` is absent) and `Heading.SceneEncounterNpcs` -> `Heading.Ledger` (asserting `Sergeant Orrin` with role is present), and even if a scripted Pedant response returns `Orrin | S_Oron`, `checkTurn()` drops it (`0` findings).
    - **Same-scene `Orrin` vs `Oron` guard:** Even if `Oron` IS present in-scene alongside active/departed encounter NPC `Sergeant Orrin`, `"Orrin" -> Oron` is still blocked by both token-level `knownNames` (`"orrin"`) and `MisspellingDistanceRatio: 0.3` (`distance 2 > 1`).
    - **Title stop-token safety:** Active encounter NPC `Sergeant Orrin` does NOT add `"sergeant"` to `knownNames`, while `"orrin"` IS added; prose alias `> 4` tokens and place/group subjects (`"The Broken Ward"`) do NOT pollute single-token `knownNames`.
-   - **Real typos still caught:** In-scene `Alaric -> Alric` (len `6`, dist `1`), in-scene `Valecraft -> Seraphina Valecrest` (len `9`, dist `2`), and absent `Garrik -> Lord-Marshal Garrick Dorn` (len `7`, dist `1`) all still produce `FindingKind.NameMismatch`.
+   - **Real typos still caught:** In-scene `Alaric -> Alric` (len `6`, dist `1`), in-scene `Valecraft -> Seraphina Valecrest` (with Seraphina in `presentIds`, len `9`, dist `2`), and absent `Garrik -> Lord-Marshal Garrick Dorn` (len `7`, dist `1`) all still produce `FindingKind.NameMismatch`.
    - **Turn 38 & Turn 44 regressions:** Absent `Bram Oakhart` with `"Bran"` (len `4`) and absent `The Seven Raiders` with `"Wilders"` (dist `2`) are excluded from `SUBJECT ROSTER` and produce `0` findings even if scripted by the model.
    - **Unfiled walk-on & deduplication:** Already-filed encounter NPC (`Dadario`) is NOT duplicated under `SCENE ENCOUNTER NPCS:`, and `SCENE ENCOUNTER NPCS:` is omitted completely when no unfiled encounter NPCs/walk-ons exist.
 

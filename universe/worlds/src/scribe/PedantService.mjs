@@ -49,7 +49,7 @@ export class PedantService {
     "3. A leak is a line spoken by a speaker that states or uses a fact listed for that speaker under DOES NOT KNOW. Copy the few words of that speaker's own line that show it, exactly as the REPLY has them. What the narrator says, or what another character says or thinks, is not that speaker's leak.",
     '4. It is not a leak if the speaker was told or shown the fact earlier in the REPLY, or anywhere in the messages since the book was last read.',
     '5. Report only what the REPLY itself shows. Never guess. When in doubt, leave it out.',
-    '6. Judge from context whether a name in the REPLY is a misspelling of a known subject. The written spelling must appear verbatim in the REPLY, must NOT already appear as any subject name or alias in SUBJECT ROSTER, and must map to the roster ID of the subject whose name was actually misspelled—never the speaker addressing them. Give the written name and intended roster ID, one pair per line.',
+    '6. Judge from context whether a name in the REPLY is a misspelling of a known subject. The written spelling must appear verbatim in the REPLY, must NOT already appear as any subject name or alias in SUBJECT ROSTER or as an established name in SCENE ENCOUNTER NPCS, and must map to the roster ID of the subject whose name was actually misspelled—never the speaker addressing them. Give the written name and intended roster ID, one pair per line.',
     ...ContentGuidance.logicLines(),
   ]).join('\n');
 
@@ -76,11 +76,14 @@ export class PedantService {
       'warden', 'knight', 'princess', 'prince', 'king', 'queen', 'duke', 'duchess',
       'baron', 'sir', 'dame', 'elder', 'steward', 'factor', 'house', 'order', 'guild',
       'clan', 'from', 'with', 'that', 'this', 'into', 'over', 'under', 'near', 'back',
-      'here', 'there',
+      'here', 'there', 'sergeant', 'corporal', 'lieutenant', 'general', 'guard', 'guards',
+      'watchman', 'officer', 'chief', 'doctor', 'brother', 'sister', 'father', 'mother',
+      'old', 'young',
     ]),
     MisspellingMinLength: 3,
+    KnownNameMaxTokenCount: 4,
     MisspellingMaxDistanceCap: 3,
-    MisspellingDistanceRatio: 0.4,
+    MisspellingDistanceRatio: 0.3,
     OuterQuotePairs: Object.freeze([
       Object.freeze(['"', '"']),
       Object.freeze(["'", "'"]),
@@ -107,6 +110,7 @@ export class PedantService {
     Heading: Object.freeze({
       Player: 'PLAYER CHARACTER:',
       Roster: 'SUBJECT ROSTER:',
+      SceneEncounterNpcs: 'SCENE ENCOUNTER NPCS:',
       Ledger: 'LEDGER:',
       Unknown: 'DOES NOT KNOW:',
       Recent: 'RECENT MESSAGES:',
@@ -265,6 +269,39 @@ export class PedantService {
       }
     }
     return current;
+  }
+
+  /**
+   * @param {Set<string>} knownNames
+   * @param {unknown} rawName
+   * @param {ReadonlySet<string>} stopTokenSet
+   * @param {boolean} includeTokens
+   * @returns {void}
+   */
+  static #addKnownName(knownNames, rawName, stopTokenSet, includeTokens) {
+    const settings = PedantService.Settings;
+    const defaults = PedantService.#Defaults;
+    if (typeof rawName !== defaults.StringType) {
+      return;
+    }
+    const normalized = ScribeText.normaliseName(rawName);
+    if (normalized.length === settings.Zero) {
+      return;
+    }
+    knownNames.add(normalized);
+    if (includeTokens) {
+      const stripped = ScribeText.normaliseName(ScribeLogCore.name(rawName));
+      const tokens = stripped
+        .split(settings.TokenSplitPattern)
+        .filter((token) => token.length > settings.Zero);
+      if (tokens.length > settings.Zero && tokens.length <= settings.KnownNameMaxTokenCount) {
+        for (const token of tokens) {
+          if (token.length >= settings.MisspellingMinLength && !stopTokenSet.has(token)) {
+            knownNames.add(token);
+          }
+        }
+      }
+    }
   }
 
   /**
@@ -620,11 +657,21 @@ export class PedantService {
       }
     }
 
-    const activeEncounterNpcs = typeof this.#store.listAllEncounterNpcs === defaults.FunctionType
-      ? this.#store.listAllEncounterNpcs(campaignId).filter(
-        (npc) => npc.presence === EncounterNpcPresence.Active || npc.presence === EncounterNpcPresence.Remote,
-      )
+    const allEncounterNpcs = typeof this.#store.listAllEncounterNpcs === defaults.FunctionType
+      ? this.#store.listAllEncounterNpcs(campaignId)
       : [];
+    const activeEncounterNpcs = allEncounterNpcs.filter(
+      (npc) => npc.presence === EncounterNpcPresence.Active || npc.presence === EncounterNpcPresence.Remote,
+    );
+    const encounterHandleSet = new Set();
+    for (const npc of allEncounterNpcs) {
+      if (typeof npc.handle === defaults.StringType) {
+        const trimmedHandle = npc.handle.trim();
+        if (trimmedHandle.length > settings.Zero) {
+          encounterHandleSet.add(trimmedHandle.toLowerCase());
+        }
+      }
+    }
     const relevantSubjectIds = new Set();
 
     /**
@@ -814,8 +861,47 @@ export class PedantService {
     });
     const unknownLines = unknownPairs.map((pair) => `${pair.speaker.label} does not know ${pair.fact.id}`);
     const rosterLines = state.subjects
-      .filter((subject) => subject.mergedInto === null)
-      .map((subject) => [subject.id, subject.label, subject.kind, ...subject.aka].join(' | '));
+      .filter((subject) => subject.mergedInto === null && relevantSubjectIds.has(subject.id))
+      .map((subject) => [subject.id, subject.label, subject.kind, ...subject.aka].join(PedantService.#Parse.PipeJoin));
+    const sceneEncounterNpcLines = [];
+    const seenEncounterNames = new Set();
+    for (const npc of activeEncounterNpcs) {
+      if (typeof npc.name !== defaults.StringType) {
+        continue;
+      }
+      const trimmedName = npc.name.trim();
+      if (trimmedName.length === settings.Zero || this.#findSubject(state, trimmedName) !== null) {
+        continue;
+      }
+      const normalizedName = ScribeText.normaliseName(trimmedName);
+      if (normalizedName.length === settings.Zero || seenEncounterNames.has(normalizedName)) {
+        continue;
+      }
+      seenEncounterNames.add(normalizedName);
+      const hasRole = typeof npc.role === defaults.StringType && npc.role.trim().length > settings.Zero;
+      sceneEncounterNpcLines.push(
+        hasRole ? `${trimmedName}${PedantService.#Parse.PipeJoin}${npc.role.trim()}` : trimmedName,
+      );
+    }
+    for (const walkOnEntry of sceneState?.activeWalkOns ?? []) {
+      if (typeof walkOnEntry !== defaults.StringType) {
+        continue;
+      }
+      const trimmedWalkOn = walkOnEntry.trim();
+      if (
+        trimmedWalkOn.length === settings.Zero ||
+        encounterHandleSet.has(trimmedWalkOn.toLowerCase()) ||
+        this.#findSubject(state, trimmedWalkOn) !== null
+      ) {
+        continue;
+      }
+      const normalizedWalkOn = ScribeText.normaliseName(trimmedWalkOn);
+      if (normalizedWalkOn.length === settings.Zero || seenEncounterNames.has(normalizedWalkOn)) {
+        continue;
+      }
+      seenEncounterNames.add(normalizedWalkOn);
+      sceneEncounterNpcLines.push(trimmedWalkOn);
+    }
 
     /**
      * @param {ReadonlyArray<object>} recentSlice
@@ -831,9 +917,14 @@ export class PedantService {
       const sections = [
         ScribeAnalyzer.section(heading.Player, [player]),
         ScribeAnalyzer.section(heading.Roster, rosterLines),
+      ];
+      if (sceneEncounterNpcLines.length > settings.Zero) {
+        sections.push(ScribeAnalyzer.section(heading.SceneEncounterNpcs, sceneEncounterNpcLines));
+      }
+      sections.push(
         ScribeAnalyzer.section(heading.Ledger, ledgerLines),
         ScribeAnalyzer.section(heading.Unknown, unknownLines),
-      ];
+      );
       if (recentTranscript !== analyzerSettings.Nothing) {
         sections.push(ScribeAnalyzer.section(heading.Recent, [recentTranscript]));
       }
@@ -1183,18 +1274,33 @@ export class PedantService {
     }
 
     const knownNames = new Set();
-    const rawKnownNames = [
-      ...state.subjects
-        .filter((subjectEntry) => subjectEntry.mergedInto === null)
-        .flatMap((subjectEntry) => [subjectEntry.label, subjectEntry.name, ...(subjectEntry.aka ?? [])]),
-      ...allCharacters.flatMap((character) => [character.name, ...(character.aliases ?? [])]),
-    ];
-    for (const rawName of rawKnownNames) {
-      if (typeof rawName === 'string') {
-        const normalized = ScribeText.normaliseName(rawName);
-        if (normalized.length > settings.Zero) {
-          knownNames.add(normalized);
-        }
+    for (const subjectEntry of state.subjects) {
+      if (subjectEntry.mergedInto !== null) {
+        continue;
+      }
+      const includeTokens = subjectEntry.kind === ScribeCategory.SubjectKinds.Character;
+      PedantService.#addKnownName(knownNames, subjectEntry.label, stopTokenSet, includeTokens);
+      PedantService.#addKnownName(knownNames, subjectEntry.name, stopTokenSet, includeTokens);
+      for (const alias of subjectEntry.aka ?? []) {
+        PedantService.#addKnownName(knownNames, alias, stopTokenSet, includeTokens);
+      }
+    }
+    for (const character of allCharacters) {
+      PedantService.#addKnownName(knownNames, character.name, stopTokenSet, true);
+      for (const alias of character.aliases ?? []) {
+        PedantService.#addKnownName(knownNames, alias, stopTokenSet, true);
+      }
+    }
+    for (const npc of allEncounterNpcs) {
+      PedantService.#addKnownName(knownNames, npc.name, stopTokenSet, true);
+    }
+    for (const walkOnEntry of sceneState?.activeWalkOns ?? []) {
+      if (typeof walkOnEntry !== defaults.StringType) {
+        continue;
+      }
+      const trimmedWalkOn = walkOnEntry.trim();
+      if (trimmedWalkOn.length > settings.Zero && !encounterHandleSet.has(trimmedWalkOn.toLowerCase())) {
+        PedantService.#addKnownName(knownNames, trimmedWalkOn, stopTokenSet, true);
       }
     }
 
@@ -1202,7 +1308,7 @@ export class PedantService {
       const subject =
         state.subjects.find((item) => item.id === row.intended && item.mergedInto === null) ??
         this.#findSubject(state, row.intended);
-      if (subject === null || subject === undefined) {
+      if (subject === null || subject === undefined || !relevantSubjectIds.has(subject.id)) {
         continue;
       }
       const cleanedWritten = PedantService.#stripOuterQuotes(row.written);

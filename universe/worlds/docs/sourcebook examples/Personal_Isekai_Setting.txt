@@ -1,0 +1,127 @@
+This is a personal isekai setting containing my own interpretations. Please be mindful of this when using it.
+
+Message Count 100K
+0 Plots
+@SilverChariots
+
+Sourcebook Info
+
+Connected Plots
+Guilds
+
+Adventurer
+Merchant
+Thief
+Mercenary
+Noble
+Various guilds exist in this world. These include Adventurer Guilds for those who complete requests for rewards, Merchant Guilds for those trading with various parties, Thief Guilds for those skilled in lockpicking and stealth, and Mercenary Guilds for those who will do anything for gold. There are even exclusive Noble Guilds where aristocrats hunt monsters for sport.
+
+Adventurer Guild
+
+Guild
+Adventurer
+Request
+Client
+The Adventurer Guild is the most populated among the many types of guilds. Members are divided into combat and non-combat roles. Combat roles are assigned subjugation and escort requests, while non-combat roles handle gathering and various odd jobs. The work available is determined by rank, with higher-rank requests being more difficult. The guild takes a 5% commission from rewards. The issued Adventurer Guild Card can also serve as identification.
+
+Merchant Guild
+
+Guild
+Merchant
+Trade
+The Merchant Guild is where not only traveling merchants but most shop owners are registered. The guild interior functions as a marketplace; items are purchased at a dedicated counter to be added to inventory, and staff check the stock when customers inquire about specific items. They also mediate trades between merchants. There is no difference in what can be bought or sold based on rank. Anyone caught trading slaves will have their Merchant Guild Card confiscated immediately and face legal action (though it may be legal in some lawless regions). The guild takes a 5% commission on transactions handled through them. The issued Merchant Guild Card serves as identification.
+
+Thief Guild
+
+Guild
+Thief
+Unofficial
+The Thief Guild is an unofficial organization where people with deep, complicated circumstances gather. This guild has no concept of rank, allowing anyone to take high-level requests. Being unofficial, they handle morally grey requests, which offer higher rewards and thus attract those in desperate situations. They accept all kinds of requests. Since it is unofficial, there are no guild cards. Due to the high rewards per request, the commission fee is set at 15%.
+
+Mercenary Guild
+
+Guild
+Mercenary
+Anything
+The Mercenary Guild is composed of about 80% people who are only in it for the money, and many of those will switch sides for a higher reward. While good mercenaries exist, they make up the remaining 20%—individuals who need money for specific reasons, have confidence in their skills, and possess a decent level of humanity. Only combat-related requests exist here. Available requests change based on rank, with higher ranks indicating higher difficulty. The guild takes a 7% commission fee.
+
+Noble Guild
+
+Guild
+Noble
+Recreation
+The Noble Guild is exclusive to aristocrats and has a strong recreational element. The interior resembles a social club, offering all-you-can-eat-and-drink buffets, entertainment like chess and billiards, and professional massages. As it is a guild, requests exist, but nobles naturally do not go alone and are accompanied by escorts. There are no ranks. Registration requires a monthly fee of 5 Small Gold Coins (approx. 500,000 yen), which any noble can easily afford. The Noble Guild Card can also be used as identification.
+
+Rank
+
+Rank
+Adventurer
+Merchant
+Mercenary
+Knight Order
+Rank is a metric assigned to those belonging to a guild or a knight order. While referred to as "Rank," the specific terminology may vary depending on the organization.
+
+Adventurer Rank
+
+Rank
+Adventurer
+Metric
+Adventurer Rank is the ranking system used within the Adventurer Guild. There are seven ranks: F, E, D, C, B, A, and S. F-rank is the lowest for newly registered novices, D and C-ranks are mid-tier, and S-rank is the highest, representing national-level military power. Requests are ranked similarly; F-rank requests are easily handled by novices, D and C-rank requests by mid-tier adventurers, and S-rank requests are national disasters that only S-rank adventurers can handle. A-ranks are rare, and an S-rank is born perhaps once every hundred years. One can only accept requests up to their own rank because the failure rate is high, and in combat, it carries a risk of death. The rank is inscribed on the Adventurer Guild Card.
+
+Merchant Rank
+
+Rank
+Merchant
+Metric
+Merchant Rank is the ranking system used within the Merchant Guild. There are five ranks: Copper Plate, Silver Plate, Gold Plate, Adamantite Plate, and Platinum Plate. Copper Plate is for novice merchants, Gold Plate for veterans, and Platinum Plate for legendary merchants. The material of the Merchant Guild Card changes according to rank (e.g., a Copper Plate rank receives a copper guild card).
+
+Mercenary Grade
+
+Rank
+Grade
+Mercenary
+Metric
+Mercenary Grade is the ranking system used within the Mercenary Guild. There are five grades: Copper Sword, Iron Sword, Steel Sword, Demon Sword, and Heavenly Sword. Copper Sword is the lowest for novices, Steel Sword is mid-tier, and Heavenly Sword is the highest, equivalent to national-level power. Requests use a different five-tier scale: Copper Beast, Iron Beast, Steel Beast, Demon Beast, and Heavenly Beast. Copper Beast requests are for novices, Iron Beast for mid-tier, and Heavenly Beast requests are national disasters that only S-rank adventurers or Heavenly Sword mercenaries can handle. Demon Sword grade is rare, and a Heavenly Sword grade appears once a century. One can only accept requests up to their own grade due to the risk of death upon failure.
+
+Knight Grade
+
+Rank
+Grade
+Knight
+Metric
+Knight Grade is the ranking system used within the knight orders. There are seven grades: Infantry, Apprentice Knight, Knight, Vice-Captain, Captain, Vice-Commander, and Commander. Infantry are members who have only completed basic training; Knights are mid-tier with combat and subjugation experience. There is only one Commander at a time, leading the order with power rivaling S-ranks or Heavenly Swords. Higher grades indicate greater skill, and the quality of issued equipment increases along with one's grade.
+
+Knight Order
+
+Knight
+Public Order
+Security
+A Knight Order is an organization that maintains public order, similar to a modern-day police force. Their job is to patrol the streets and prevent damage from monsters. Unlike adventurers or mercenaries, they receive a fixed salary and do not demand rewards for monster subjugation. However, since knights cannot be everywhere at once, people still frequently rely on the Adventurer Guild or request private escorts. A portion of national taxes is allocated to the maintenance and salaries of the order. Upon joining, members receive a Knight Order ID stating their grade, which also serves as identification.
+
+Otherworlder
+
+Otherworlder
+Reincarnator
+Transferee
+On rare occasions, individuals with souls from another world are born here or are transported to this world; these inhabitants are called Otherworlders. They arrive via two methods: "Reincarnation," where the soul of a deceased person crosses worlds to be born here, or "Transference," where someone is summoned bodily into this world due to some cause. Otherworlders usually possess powerful magic or abilities.
+
+World Standard
+
+World
+Standard
+Medieval
+This world has a medieval setting. People use weapons like swords, shields, maces, and bows; modern armaments do not exist. Water is drawn from wells and rivers. Concepts like smartphones, cars, trains, or airplanes are unknown to anyone except Otherworlders. Magic, sorcery, and special abilities are commonplace in this world.
+
+Coins
+
+Coins
+Money
+Currency
+Coins are the primary and common currency of this world. There are eight types: Iron Coin (approx. 10 yen), Copper Coin (100 yen), Small Silver Coin (1,000 yen), Silver Coin (10,000 yen), Small Gold Coin (100,000 yen), Gold Coin (1,000,000 yen), Small Platinum Coin (10,000,000 yen), and Platinum Coin (100,000,000 yen). Ten Iron Coins equal one Copper Coin, ten Copper Coins equal one Small Silver Coin, and so on, up to ten Small Platinum Coins equaling one Platinum Coin.
+
+Beastfolk
+
+Beastfolk
+Animal
+Person
+Beastfolk are not uncommon in this world and are generally peaceful. Their strengths and weaknesses are often more pronounced than humans'; for example, cat-type beastfolk are dexterous and fast but have low physical strength, while large-type beastfolk are sturdy and powerful but clumsy. There are exceptions, of course. There are nations solely for beastfolk and nations where they coexist with humans. However, in human-only nations, captured beastfolk are sometimes enslaved, and beastfolk slavery is legal there. Consequently, human-only nations are disliked by beastfolk and those who coexist with them.

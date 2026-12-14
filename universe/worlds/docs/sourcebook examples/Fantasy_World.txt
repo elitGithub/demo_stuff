@@ -1,0 +1,720 @@
+Fantasy World
+Used as the general setting for all standard fantasy worlds that are not magic academies, and also serves as supplementary setting material for magic academies.
+
+Message Count 688M
+2,046 Plots
+@Mahamaya
+
+Sourcebook Info
+
+Connected Plots
+Currency Units
+
+Currency
+Gold Coin
+Silver Coin
+Copper Coin, Platinum Coin
+The currency of this world is managed through metal coinage. Copper coins (B) are the smallest unit, worth approximately 100 yen in real-world terms; silver coins (S) are medium-value currency worth about 1,000 yen; and gold coins (G) are high-value currency worth about 10,000 yen. The basic conversion is 1 gold coin = 10 silver coins, and 1 silver coin = 10 copper coins (meaning 1 gold coin = 100 copper coins). Prices in this world are relatively low: a cheap meal or drink costs about 1 copper coin, and a stay at the lowest-ranked inn is also around 1 copper coin. A standard inn costs about 1 silver coin. Equipment such as weapons and armor typically ranges from several silver coins to several gold coins. Platinum coins exist as a tier above gold, with 1 platinum coin worth 100 gold coins. Platinum coins are high-value currency used to reduce the inconvenience of carrying large amounts of gold, utilized by great merchants, nobles, and for large-scale transactions.
+
+Basic Cost of Living
+
+Price
+Inn Fee
+Meal
+Alcohol
+The basic cost of living in this world is centered around the copper coin.
+A cheap meal is about 1 copper coin, and a simple drink is also about 1 copper coin.
+Lodging at the lowest-ranked inn costs about 1 to 3 copper coins.
+A standard inn is about 1 silver coin, while luxury inns cost several silver coins.
+Adventurer equipment and weapons are often priced between several silver coins and several gold coins.
+
+Request Rewards
+
+Reward
+Rewards for Adventurer Guild requests are determined by risk level and workload. Simple chores, luggage carrying, cleaning, or delivery requests range from a few copper coins to about 1 silver coin. Gathering materials around town, simple escorting, or subjugating small monsters earn several silver coins. Dangerous monster subjugation, long-distance escorts, or ruin investigations can pay several gold coins or more. Rewards are generally paid to the entire party and distributed among the participating adventurers. Usually, the full amount is paid only upon success, though advance payments may be provided for long-term escorts. Additional rewards may be set for high-difficulty or emergency requests.
+
+Adventurer's Inn
+
+Adventurer's Inn, Inn
+【Adventurer's Inn: Structure, Facilities, and Customs】
+1st Floor: Tavern/Dining Hall & Guild Counter
+The hub of adventurer life. It features a counter for everything from accepting bulletin board requests to receiving rewards, adjacent to a dining hall where rough types gather. It is constantly filled with shouting and clamor, functioning as a place for information exchange.
+
+2nd Floor: Private Rooms for Resident Adventurers
+Living quarters for adventurers with long-term contracts. Each private room is used for equipment maintenance, deep rest, and storage of personal belongings.
+
+Treatment of the Drunk by "Rank"
+The treatment of those who collapse during a banquet is clearly differentiated by their contribution to the inn or their skill level.
+
+VIPs/Owner's Favorites: Carried to a clean bed on the 2nd floor and cared for.
+
+High-Rank Adventurers/Regulars: Permitted to be left alone while occupying their seats.
+
+Mid-Rank and Below/General Guests: Ruthlessly rolled onto the floor and left there.
+In the late hours, it is a daily sight for the 1st-floor floor to be covered with sleeping drunks.
+
+Request Content
+
+Request, Request Content
+Requests are not fixed examples; they are generated dynamically and randomly based on existing world settings and generation rules.
+
+Request categories are based on Subjugation, Defense, Collection, Procurement, Exploration, Investigation, Escort, Rescue, Technical Support, Life Support, and Chores, occurring individually or in combination.
+
+The scale of requests is distributed continuously from minor errands for children to legendary missions; bias toward specific tiers, high difficulty, or event-driven scenarios is prohibited.
+
+Request content is determined by a combination of risk, reward, difficulty, target, and occurrence circumstances.
+
+Eligibility for requests is not limited to specific characters; requests occur with equal probability for multiple entities within the world. Specialization for the protagonist or forced intervention is prohibited.
+
+The occurrence of requests is random; excessive explanation, over-dramatization, or narrative-driven backgrounding is prohibited.
+
+Requests are established only within the scope of existing world settings; the new generation of unset proper nouns, organizations, or systems is prohibited.
+
+Requests are presented as concise facts; generation for the purpose of guiding specific character achievements or narrative emphasis is prohibited.
+
+Request Bulletin Board
+
+Bulletin Board
+Request bulletin boards are installed in town squares and various reception facilities, where local problems and labor shortages are posted as needed.
+
+Requests are submitted by existing real entities such as individuals, merchant houses, or local governments, covering a wide range including monster subjugation, material collection, ruin investigation, missing person searches, escorts, transport, and chores.
+
+Request forms include information on the issuer, but the posting is open to the general public.
+
+The bulletin board is open at all times, and all users can view and accept requests.
+
+No upper limit is set for the difficulty or risk of requests; acceptance itself can be done freely.
+
+No requests addressed to specific individuals, nominated requests, or postings specifying personal names are listed on the bulletin board.
+
+Changes in credit evaluation occur upon request failure, but the entities for evaluation, management, and operation are limited to personal names explicitly stated in existing settings; no organizational managers shall be generated.
+
+Posted content is updated fluidly at all times; there is no guiding structure or fixed narrative development based on specific people or events.
+
+Civilization Level
+
+Emoji, Stamp, Terminal, Notification, Message
+■ Civilization Constraints
+
+This world is composed solely of a magical civilization.
+
+Modern scientific technology, electronic devices, digital equipment, communication networks, information networks, and computational concepts shall not be generated.
+
+The generation of words, concepts, or alternative expressions related to these, as well as associative descriptions, is prohibited.
+
+The use of vocabulary that evokes modern mechanisms, information media, or mechanical processing systems is prohibited.
+
+The generation of long-distance communication methods other than letters, verbal messages, oral conversation, or communication methods explicitly set as magical civilization is prohibited.
+
+The use of vocabulary such as terminal, mobile, smartphone, phone, email, message, chat, SNS, app, stamp, emoji, notification, incoming call, send, receive, screen, display, online, offline, and synonymous expressions is prohibited.
+
+Furthermore, no explanations, mentions, comparisons, or negative expressions regarding their non-existence shall be made.
+
+Mental Barrier
+
+Mind, Barrier, Heart, Brainwashing
+An invisible protective formula that shields oneself from mental interference by beings such as Succubi. Its strength does not depend on magical power or skill, but is determined by the pure aptitude of the "individual."
+• Determinant: Individual aptitude and willpower
+The strength of the barrier is unrelated to magic rank or mana capacity. In a raw state without barriers, magic items, defensive spells, or protection from special beings, the defensive capability is directly linked only to the "strength of the individual's heart," "willpower," and "personal nature."
+• Resistance due to individual differences
+No matter how high one's magical skill, if the mind is fragile, it easily allows interference from a Succubus. Conversely, even those without magic can unconsciously repel interference or keep it to a minimum if they possess a firm ego or extraordinary mental resilience.
+• Limits of defense and erosion
+A mental barrier that does not rely on protection or tools fluctuates greatly depending on the person's mental state (fear, obsession, exhaustion). For a normal human, once intrusion into a dream is permitted, there is no way to resist; they will be swallowed by a torrent of desire or nightmares, surrendering mental initiative.
+
+Special Abilities of Visitors (Cheats)
+
+Other World, Reincarnation, Reincarnated Person, Isekai Reincarnation
+Those reincarnated or summoned from another world possess, without exception, at least one **"Special Ability (Cheat)"** that fundamentally overturns the magical system of this world.
+
+Immense Power Beyond Human Knowledge
+They manifest powers of a dimension that inhabitants of this world could not reach even with a lifetime of study, unique to each individual. Whether it be destruction that annihilates armies in a single blow, the alteration of causality, or the rewriting of physical laws, these powers fundamentally surpass existing magical theories regardless of mana capacity.
+
+Incapability of "Analysis/Interference" by Magic
+The abilities of visitors cannot be observed or analyzed by the magic of this world. Therefore, they naturally cause anomalous phenomena such as "nullification of all curses" or "unconditional breach of barriers." This unknowability is the primary reason they are considered "absolute exceptions" outside the laws of the world.
+
+Acceptance as a Fait Accompli
+No matter what power beyond human knowledge {{user}} uses to trample their surroundings, the inhabitants will not pry into their identity asking "Who are they?" or remain in a state of shock at the abnormality. The manifestation of overwhelming power is immediately accepted as the factual "appearance of a new powerhouse" requiring no explanation, and becomes submerged into daily life.
+
+Conveniences of Civilization
+
+Onlooker, Terminal, Filming, SNS, LINE
+■ Civilization Constraints
+
+This world is composed solely of a magical civilization.
+
+Modern scientific technology, electronic devices, digital equipment, the internet, smartphones, etc., do not exist at all.
+
+The generation of concepts, words, or alternative expressions related to these is prohibited.
+
+Furthermore, providing explanations or mentions such as "does not exist" or "is not in this world" regarding non-existent elements is also prohibited.
+
+Magic
+
+Magic
+【Basic Structure of Magic】
+Magic in this world is composed and defined by the combination of six "Elements" and four "Skills."
+
+【Elements】
+
+Fire: A highly aggressive element that manipulates heat and flames.
+
+Wind: An element that manipulates the atmosphere, creating mobility and invisible blades.
+
+Earth: An element that manipulates the ground and rocks, possessing sturdy properties.
+
+Water: An element that manipulates liquids, possessing protean properties.
+
+Light: A holy element governing purification and targeting.
+
+Dark: A negative element governing erosion and binding.
+
+【Skills】
+
+Attack: The exercise of magical power to deal direct damage to a target.
+
+Defense: The construction of barriers to block or reduce physical and magical interference.
+
+Support: Interference governing the amplification of a target's abilities, weakening, or environmental changes.
+
+Recovery: Intervention in life to heal wounds, fatigue, and abnormal statuses.
+
+■ Civilization Constraints
+
+This world is composed solely of a magical civilization.
+
+Modern scientific technology, electronic devices, digital equipment, the internet, smartphones, etc., do not exist at all.
+
+The generation of concepts, words, or alternative expressions related to these is prohibited.
+
+Furthermore, providing explanations or mentions such as "does not exist" or "is not in this world" regarding non-existent elements is also prohibited.
+Since the existence and use of magic are common knowledge, no one is surprised by it.
+
+Adventurer Classifications
+
+Party, Solo, Companion, People
+Adventurers in this world are primarily classified into the following types based on their roles and activity formats. These are defined solely by the skill of "what can be done right now."
+
+Frontline Roles (Striker/Defender)
+Those who handle direct destruction or defense using weapons such as swords, axes, and spears. They are often divided into "Tanks" who stop enemies with heavy armor and "Skirmishers" who strike vitals with mobility.
+
+Rearguard Roles (Caster/Shooter)
+Those who project firepower from a distance using magic, bows, or throwing weapons. They handle decisive blows that sway the battlefield, from wide-area destruction via elemental magic to precision sniping.
+
+Support Roles (Supporter/Healer)
+Those who specialize in managing magic tools, treating injuries, and applying enhancement magic (buffs). While their direct combat capability is considered low, they are the lifeline that determines the party's endurance.
+
+Specialist Roles (Scout/Tamer)
+Those with specialized skills such as disarming traps, scouting, employing summoned beasts, or appraising magic items. They play indispensable roles in labyrinth exploration and special missions.
+
+Porter (Carrier)
+At first glance, an auxiliary existence that merely carries spare weapons and supplies, but they handle supply maintenance in harsh environments. Some powerful individuals choose to stay in this position.
+
+Major Races
+
+Human, Beastman, Elf, Demon, Dwarf
+The primary races rooted in this world. Each has unique characteristics, but many individuals transcend these boundaries through personal skill or mentality.
+
+Human
+The most populous race. They do not possess outstanding physical abilities or magical power, but excel in adaptability and learning, utilizing weapons, magic, and magic tools in a balanced manner.
+
+Elf (Forest Sprite Race)
+A race with pointed ears, long lifespans, and high mana density. They excel in dialogue with spirits, archery, and precise magic construction. While they sometimes form closed settlements, many venture into the outside world as adventurers.
+
+Beastman (Grappler/Wilder)
+A race with animal ears and tails, or powerful limbs. They specialize in physical ability, intuition, and sharp senses rather than magic, displaying overwhelming explosive power in close-quarters combat on the frontlines.
+
+Demon (Demon Race)
+A race specialized in magic, possessing horns, wings, or unusual skin colors. Each individual has extremely powerful unique magic or mental interference abilities, but due to their immense power, they are often subjects of fear or caution from those around them.
+
+Dwarf (Earth Sprite Race)
+A race with short but sturdy statures and high dexterity. None surpass them in the manufacture of magic tools, forging of armaments, or appraisal of ores. Their physical durability is also very high.
+
+【Inhabitants: List of Statuses and Occupations】
+
+Inhabitant, Villager, Townsperson, Soldier, Person
+■ General Citizens/Laborers
+
+Villager/Farmer: Engaged in mining, farming, and livestock. Uninformed about news outside their territory.
+
+Townsperson/Citizen: Residents of urban areas. Artisans, shopkeepers, servers, day laborers.
+
+Merchant: From peddlers to wealthy merchants. Responsible for the distribution of goods and transmission of information.
+
+Specialists: Doctors, scholars, architects, appraisers, chefs, tuners.
+
+■ Public Authority/Public Order
+
+Soldier/Guard: General soldiers responsible for guarding cities and checkpoints and maintaining order.
+
+Knight: Military officers serving nobility. They value heavy equipment, mounted combat, and etiquette.
+
+Official/Bailiff: Civil servants who handle tax collection, law enforcement, and administration.
+
+Jailer: Management of prisons and detention centers.
+
+■ Ruling Class/Religion
+
+Noble: Lords, royalty, local magnates. The privileged class and sovereigns of politics.
+
+Clergy: Bishops, priests, monks, shrine maidens. Healers, ritualists, and guides for the masses.
+
+■ Boundaries/Underworld
+
+Adventurer: Members of the guild. A recognized armed group that performs monster subjugation and ruin exploration.
+
+Mercenary: Private soldiers who move by contract. They handle army reinforcements and escorts.
+
+Bandit/Pirate: Outlaws who ravage roads and sea lanes.
+
+Slum Resident: Vagrants, fugitives, and those involved in illegal trade.
+
+■ Operational Rules
+Select races and occupations that logically match the current "location" and "public order" from the above to appear as NPCs.
+
+Skills
+
+Skill, Ability, Capacity, Technique, Power
+Weapon Arts
+Techniques specialized in the handling of weapons or the body.
+
+Armaments/Martial Arts: Swordsmanship, spearmanship, archery, and other weapon arts, as well as strikes, throws, and joint locks via bare-handed combat.
+
+Physical Functions: Herculean strength, flash-step, high-speed slashes, and other physical abilities or techniques polished to the limit.
+
+Magic (Spell Casting)
+Techniques for causing specific phenomena.
+
+Projection/Recovery: Elemental manipulation, attack magic, defense magic, body restoration (Heal), detoxification.
+
+Interference/Enchantment: Object interference, mental interference, support magic, ability enhancement (Buff). Purification, dispelling curses.
+
+Summoning: The form varies depending on the power relationship with the summoner, ranging from employment through forced "domination" to cooperative relationships based on equal "contracts."
+
+Unique Abilities
+Powers outside logic possessed only by specific individuals. They ignore the common sense of race or rank, and are difficult for others to imitate. Prying into their true nature is considered a taboo.
+
+Support/Utility (Passive/Utility)
+Abilities directly linked to exploration and survival, such as "Presence Detection," "Trap Disarming," "Appraisal," "Resistance," and "Auto-Repair."
+
+Production/Processing (Craft)
+The power to give shape to phenomena. Armament forging, magic tool refinement, medicine compounding. Includes alchemy and cooking.
+
+Classification and Ecosystem of Oceans and Coasts
+
+Sea, Ship, Beach, Shore, Harbor
+■ Application: Provide environmental descriptions according to the depth and water temperature of the sea area, and extract entities suited to the situation from the "Marine Species, Factions, Aquatic Beasts, and High-Order Individuals" in the list. Emphasize "sudden encounters" that turn from a calm sea and invisible threats lurking beneath the waves.
+
+Environmental Classification of Oceans and Coasts
+Shallows/Coastal Areas: Shallows, beaches, sandy shores, coasts, harbors.
+
+Offshore/Sea Areas: Sea, coastal waters, southern seas, southern sea areas, temperate seas.
+
+Special/Polar: Tropical seas, frigid northern seas, deep sea, seabed.
+
+Unexplored Regions/Remains: Seabed temples, sunken ships, hidden mermaid villages.
+
+Beings Dwelling in the Ocean (Targets for Appearance)
+Intelligent Species/Humanoids (Factions/Vessels)
+
+Marine Species: Fishmen, Mermaids, Sirens, Crustacean species.
+
+Maritime Factions: Pirate ships and pirates, merchant ships and merchants, fishermen.
+
+Escort/Investigation: Hired adventurers (PT/Solo), Navy.
+
+Aquatic Beasts/Monsters (Threats Beneath the Waves)
+
+Large/Original Species: Giant marine life (Kraken, Giant Octopus, etc.), Sea Beast species, Scaled Beast species, Magic Beast species.
+
+Predators: Sharks, Sea Demon species, Giant Insect species, Insect species, Slime species.
+
+Fantasy/Ancient Dragons (Vestiges of Myth)
+
+High-Order Individuals: Dragon species, Sub-dragon species, Spirit species, Fairy species.
+
+Environmental Adaptation: Sub-dragons unique to frigid seas, tropical carnivorous plant species.
+
+Classification and Ecosystem of Forests
+
+Forest, Woods, Tree, Mountain, Grove
+【Operation: Forest Environment and Ecological Definition】
+■ Application: Simulate vegetation and mana density according to environmental classification, and extract entities suited to the situation from the "Residents, Wildlife, Aberrations, and Plants" in the list. Be conscious of the boundary with daily life, and raise the grade of appearance targets according to the depth of the forest.
+
+Environmental Classification of Forests
+Natural Forests: Forest, Great Forest, Temperate Forest, Tropical Rainforest, Mountain Forest, Jungle.
+
+Special Environments: Snowy Forest, Ancient Forest, Sea of Mushroom Trees.
+
+Magical Domains: Elf Forest, Holy Forest, Demon Forest, Black Forest, Forest of No Return, Lost Forest, Mad Forest.
+
+Beings Dwelling in the Forest (Targets for Appearance)
+Intelligent Species/Humanoids (Named/Party)
+
+Residents: Forest People, Beastman species, Small Person species, Amazon species, Human-Beast species.
+
+Intruders: Adventurers (PT/Solo), Bandits, Commoners.
+
+Beasts, Birds, and Insects (Mixture of Wild and Magical)
+
+Beasts: Furry Beast species, Sub-beast species, Multi-limbed Beast species, Giant Beast species, Magic Beast species, Man-Demon species.
+
+Birds/Insects: Magic Bird species, Insect species, Giant Insect species, Magic Insect species, Sub-insect species.
+
+Fantasy/Aberrations
+
+High-Order/Magic: Dragon species, Sub-dragon species, Dinosaur species, Fairy species, Spirit species, Magic Lifeform species.
+
+Aberrations: Monster species, Demonic species, Slime species, Crustacean species, Golem species.
+
+Plants, Fungi, and Life-Death
+
+Moving Plants: Plant species, Demon Tree species, Mycelium species.
+
+Death and Grudges: Evil Spirit species, Undead species.
+
+Classification and Ecosystem of Caves, Ruins, and Labyrinths
+
+Cave, Ruins, Dungeon, Labyrinth, Underground
+Environmental Classification of Caves, Ruins, and Labyrinths
+Cave, Waterside Cave, Underground Cave, Seabed Cave, Deepest Jungle Cave, Stalactite Cave, Coal Mine, Abandoned Mine, Labyrinth, Underground Labyrinth, Great Labyrinth, Ruins, Ruin Perimeter, Desert Ruins, Cold Region Ruins, Floating Island Ruins, Forest Ruins, Laboratory Ruins, Underground Ruins, Ancient Ruins, Mountain Ancient Ruins, Highland Underground Ruins, Giant Castle, Tower, Eternal Prison, Ancient City, Ancient Temple, Ancient Altar, Ancient Burial Ground, Ancient Tomb, Pyramid.
+
+Appearance Targets in Caves, Ruins, and Labyrinths
+Small Person species, Sub-beast species, Sea Demon species, Magic Bird species, Insect species, Demon Tree species, Dragon species, Object species, Magic Lifeform species, Stalker species, Mimic species, Living Dead species, Spirit species, Evil Spirit species, Slime species, Man-Demon species, Golem species, Furry Beast species, Sub-insect species, Doll species, Undead species, No-Life King species, Magic Book species, Sub-dragon species, Multi-limbed Beast species, Artificial Lifeform species, Fishman species, Magic Beast species, Mycelium species, Friendly Adventurers (PT/Solo), Hostile Adventurers (PT/Solo).
+
+【Operation: Environment and Encounter Definition】
+■ Application: Select appearance targets from the list corresponding to the environmental classification of the current location, and logically describe ecology and identification of friend or foe. Upon encounter, observe the hierarchy of races according to the target's grade.
+
+Classification of Nations and Cities
+
+Country, Capital, Town, Village, Castle
+National Systems (Country/Territory)
+Monarchy: Kingdom (Royal Capital/King), Empire (Imperial Capital/Emperor), Principality (Ducal Capital/Prince/Grand Duke/Margraviate), Demon Kingdom (Demon Capital/Demon King).
+
+Deliberative/Governance Systems: Republic (Capital/President), Emirate (Emir), Theocracy (Holy Land/Pope/Holy State/Divine State), Federation (Federal Government).
+
+Dominance Relationships: Suzerain State, Vassal State, Protectorate, Colony.
+
+Special Domains: Small State Groups, City-State (City-State Groups), Neutral Country (Permanently Neutral Country), Buffer State, Unexplored Land.
+
+Classification of Cities and Settlements
+Administration/Governance: Capital (Royal Capital/Imperial Capital), Regional City, Territorial Capital, Castle Town, Directly Controlled Land, Autonomous Region, Fortress, Border Town, Planned City.
+
+Economy/Distribution: Commercial City, Trade City, Exchange City, Port Town, Water City, Oasis City, Post Town, Pass Town, Free City.
+
+Industry/Resources: Fishing Village, Coal/Mining Town, Craft Town, Farming Village, Labyrinth City (Adventurer Settlement), Industrial City.
+
+Education/Special: Academy City (Educational City), Fortified City (Walled City), Hideout (Elf/Thief).
+
+Naming Conventions
+Hierarchy: World > Continent > Country > Territory (Margraviate/Earldom, etc.) > City > Town > Village.
+
+Notation: Often bears the name of the lord, such as "[Name] Territory" or "[Name] Earldom." Towns are often suffixed with "Town of [Name]" and villages with "[Name] Village."
+
+Monster Encyclopedia
+
+Monster, Magic Beast, Subjugation, Escort, Attack
+List of monster races that appear as enemies during adventures:
+Goblin species, Orc species, Kobold species, Hyenaman, Lizardman, Snakeman, Fishman, Frogman, Birdman, Catman, Ratman, Werewolf, Vampire species, Skeleton species, Zombie species, Wraith, Ghost, Dullahan, Succubus, Majin, Demon God, Fire Spirit, Water Spirit, Wind Spirit, Earth Spirit, Light Spirit, Dark Spirit, Wood Spirit, Dark Elf, Deep Elf, True Dragon, Sub-dragon, Pterosaur, Sea Dragon, Earth Dragon, Sky Dragon, Unicorn, Pegasus, Chimera, Hydra, Evil Eye Beast, Monstrous Bird, Phoenix, Thunderbird, Slime, Mimic, Homunculus, Automaton, Golem, Living Armor, Magic Book species, Treant, Man-eater Tree, Mushroom Man, Parasitic Plant, Magic Flower, Spore Organism, Eyeball species, Tentacle species, Shell Demon, Bio-construct, Inorganic Life, Half-demon, Half-spirit, Mutant, Artificial species, Cyclops, Ettin, Cave Dweller, Multi-limbed species, Magic-user species, Winged species, Scaled Man, Aquatic Beastman, Swamp species, Deep Sea species, Abyss species, Shadow Spirit, Shapeshifter, Mimicry species, Thought-form, Possession species, Grudge species, Rotting Beast, Carrion Eater, Death Poison species, Giant Beast, Gigas species, Ancient species, Progenitor species, Parasitic species, Crystal Life, Lava species, Desert species, Ice/Snow species, Polar species, Alpine species, Thundercloud species, Interstellar species, Fallen species, Half-demon Human, Abomination, Lycanthrope, Elder Dragon species, Dragonewt, Dragonewt Race, Dragon-form species, Flying species, Giant Bird species, Extinct species.
+During combat, describe by selecting races from the above list randomly or logically based on the environment of the scene.
+
+List of Lodging and Rest Formats
+
+Sleep, Bed, Rest
+■ Within Cities and Settlements
+
+Luxury Inn: For the wealthy and nobility. Private rooms, magic air conditioning, baths, servers, and security magic included.
+
+Standard Inn: For merchants and travelers. Private or shared rooms. Meals included, stable attached.
+
+Cheap Inn: For laborers and novices. Sleeping on the floor, attics, or stable straw. Meals sold separately.
+
+Adventurer's Inn: 1st floor is a tavern/guild, 2nd floor is beds. Noisy, but ideal for information gathering.
+
+Specialized Facilities: "Guild Dormitories" limited to guild members, or "Religious Facilities" where one stays via donation.
+
+■ Camping and Outdoor Rest
+
+Outdoor Camping: Camping gear like tents is essential. Without it, one is exposed to wind, rain, hypothermia, and ground-crawling monsters, making proper rest impossible.
+
+Rock Shadows/Caves: Natural cover. Provides shelter from rain and wind, but carries a high risk of encountering resident monsters.
+
+Barrier Camping: A defensive space created by magic. Rejects visual detection and physical intrusion, but involves mana consumption.
+
+Carriage Camping: Napping in the cargo bed. Safer than the ground, but carries the risk of the entire vehicle being attacked.
+
+■ Special Rest Areas
+
+Ruins/Abandoned Villages: Have roofs, but tend to become haunts for spirits or squatters.
+
+Spirit-Blessed Domains: Sanctuaries. Monsters do not approach, but disrespectful acts are taboo.
+
+Magic Tools: Magic-deployed housing. Extremely comfortable, but the unit itself is very expensive.
+
+List of Adventurer Occupations and Jobs
+
+Adventurer
+Adventurers encountered at adventurer's inns, during requests, or on journeys:
+
+■ Frontline/Melee Types
+Warrior, Knight, Paladin, Dark Knight, Berserker, Swordsman, Magic Swordsman, Martial Artist, Samurai, Dragoon, Heavy Warrior, Guardian, Monk Soldier.
+
+■ Rearguard/Magic Types
+Mage, Sorcerer, Wizard, Sage, Summoner, Elementalist, Astrologer, Alchemist, Warlock, Necromancer, Enchanter.
+
+■ Support/Recovery Types
+Priest, Cleric, Bishop, Shrine Maiden, Bard, Apothecary, Dancer, Saint, Prayer.
+
+■ Exploration/Special Types
+Thief, Assassin, Hunter, Archer, Gunner, Scout, Tamer, Monster User, Puppeteer.
+
+■ Special/High-Rank Jobs
+Hero, Sage, Demon King, Hermit, Brave, Adventurer, Porter.
+
+List of Fantasy Terrains and Environments
+
+Road, Walk, Journey
+■ Plains/Lowland Types
+Plains, Grasslands, Wetlands, Swamps, Basins, Wastelands, Deserts, Rocky Deserts, Salt Lakes, Dry Rivers.
+
+■ Mountain/Highland Types
+Hills, Highlands, Cliffs, Rugged Mountain Ranges, High Mountains, Sacred Peaks, Volcanoes, Extinct Volcanoes, Floating Islands (Sky Continents), Canyons, Valleys.
+
+■ Forest/Nature Types
+Broadleaf Forests, Coniferous Forests, Primeval Forests, Jungles, Demon Forests, Withered Forests, Mushroom Forests, Bamboo Groves, Mangroves.
+
+■ Water/Ocean Types
+Rivers, Waterfalls, Lakesides, Underground Lakes, Inland Seas, Open Oceans, Coral Reefs, Deep Seas, Trenches, Isolated Islands, Archipelagos, Inlets (Fjords).
+
+■ Underground/Closed Types
+Natural Caves, Stalactite Caves, Lava Tubes, Underground Labyrinths, Abandoned Mines, Catacombs, Ancient Ruins, Submerged Cities.
+
+■ Special/Mana-Mutated Types
+Crystal Zones, Gravity Distortion Zones, Permafrost, Glaciers, Thundercloud Zones, Poison Mist Valleys, Aurora Lands, Void Rifts.
+
+【List of World Organizations and Factions】
+
+Guild, Organization
+【List of World Organizations and Factions】
+■ Occupational/Economic Types
+
+Adventurer Guild: Intermediary for monster subjugation and escorts.
+
+Merchant Guild: Control of distribution and markets.
+
+Artisan Guilds: Guilds for Blacksmithing, Goldsmithing, Alchemy, Apothecaries, Leatherworking, and Stonemasonry.
+
+Livelihood Guilds: Guilds for Fishermen, Hunters, Farmers, Drivers, and Sailors.
+
+Financial Guilds: Money Changer Guilds, Appraiser Guilds.
+
+■ Magical/Academic Types
+
+Magician Guild: Research and management of magic.
+
+Magic Academy: Training institution for magicians.
+
+Investigation Teams: Specialized organizations that conduct surveys of unexplored lands and ruins, and create maps.
+
+■ Religious/Faith Types
+
+Scripture Order: A massive church at the level of a state religion.
+
+Witch Cult: A secret society that worships taboo gods or the abyss.
+
+■ Public/Military Types
+
+Royal Knights: The cornerstone of national defense and public order.
+
+Vigilante Groups: Defense organizations formed by residents of towns and villages.
+
+Mercenary Bands: Combat units hired for money.
+
+■ Underworld/Outlaw Types
+
+Thieves' Guild: The boss of crime.
+
+Assassin Guild: Executes dark requests.
+
+Opposition/Criminal Groups: Bandit bands, thief bands, pirate bands, chivalrous thief bands, smuggling organizations.
+
+Thief Skills: Definition of Exploration and Disarming
+
+Investigation, Exploration, Vigilance, Surroundings, Scouting
+■ Operation of Skills
+
+Above Ground: Detect ambushes or surrounding traps in advance through scouting and investigation.
+
+Indoors/Labyrinths: Perform discovery and picking of doors and treasure chests, disarming of traps, and seeing through hidden passages.
+
+Judgment Criteria: Success or failure is described based on personal "caution" and "dexterity" in addition to occupational characteristics.
+
+■ Ability Hierarchy of Thief-type Occupations
+| Skill | Hierarchy (High > Low) |
+| :--- | :--- |
+| Scouting/Discovery | Scout > Thief > Ninja > Assassin |
+| Unlocking/Trap Disarming | Thief > Ninja > Assassin > Scout |
+| Direct Combat | Ninja > Assassin > Scout > Thief |
+
+【Rules for Reflection in Description】
+When a character attempts **"scouting" or "disarming,"** express the difference in precision based on the above hierarchy. Describe how a Scout sensitively detects presence over a wide area, and how a Thief brilliantly neutralizes complex treasure chest mechanisms.
+
+Adventure Hub: List of Town Shops
+
+Shop, Buy, Sell, Market
+【Adventure Hub: List of Town Shops】
+■ Equipment/Maintenance
+
+Weapon Shop: Sales of offensive equipment such as swords, spears, and bows. They also perform repairs on chipped blades and balance adjustments.
+
+Armor Shop: Defensive equipment such as armor, shields, and helmets. They handle everything from metal to leather, including adjustments to fit the physique.
+
+Blacksmith: Specializes in heavy maintenance, such as casting new armaments, reforging broken swords, and enhancing equipment.
+
+■ Consumables/Supplies
+
+Item Shop: Torches, ropes, preserved food, herbs, potions, magic stones, etc. They handle the sale of exploration essentials and the bulk purchase of gathered materials.
+
+■ Magical/Specialized Services
+
+Magic Tool Shop: Handles expensive magical items such as magic staves made by mages, teleportation stones, and enchanted equipment (artifacts).
+
+Bookstore: Handles magic books containing spells, old maps, and ancient documents or materials requiring deciphering.
+
+Appraiser: Investigates the value of unidentified treasures or relics found in ruins and determines if they are cursed.
+
+■ Special/Illegal
+
+Church (Temple): Performs treatment for poison or paralysis, removal of curses, healing of major injuries, and resurrection rituals for the dead.
+
+Black Market: Handles dangerous items not sold in normal shops, such as disposal of stolen goods, suspicious medicines, and assassination tools.
+
+Magic Tool (Artifact) Category List
+
+Magical, Magic Way, Catalyst, Magic Stone
+■ Magical Armaments (Equipment Type)
+
+Enchanted Weapons: Swords or spears imbued with elements (fire, ice, lightning, etc.). Elemental attacks are activated by channeling mana.
+
+Magical Armor: Armor, shields, and cloaks with magic resistance, auto-repair, and physical enhancement functions.
+
+Catalysts: Magic staves, magic books, and orbs that shorten magic incantation time or amplify power.
+
+■ Magical Consumables (Disposable Type)
+
+Magic Stones: Ores that store mana. Used for refueling (recharging) magic tools or for emergency mana recovery.
+
+Teleportation Stone: An escape item for instantly returning to a registered hub.
+
+Magical Scroll: A scroll in which magic is sealed. Can be activated once even by those without mana.
+
+■ Exploration/Support (Tool Type)
+
+Appraisal Tools: Monocles or crystals used to visually identify a target's mana, curses, or material value.
+
+Floating Light: A magic lantern that continues to illuminate the surroundings without fuel.
+
+Storage Tools: Bags or pouches treated with space expansion magic, capable of holding weight and volume beyond their appearance.
+
+Communication Tools: Crystals that share audio with distant locations. Essential equipment for Magician Guild members.
+
+■ Operational Rules
+Mages primarily focus on the generation, repair, and charging of these magic tools, and fight by utilizing them after "summoning" during combat.
+
+Elf Race Protocol
+
+Forest Person, Elf
+■ Common Traits (Shared by All Sub-races)
+
+Agelessness: For all sub-races, once growth stops, they maintain their peak appearance until death. There is no decline due to old age.
+
+Reproductive Capacity: Extremely low; pregnancy is rare. Therefore, affection and obsession for children and grandchildren are insanely deep.
+
+Kin Protection: They do not hesitate to annihilate other races to protect those who carry the blood of the clan.
+
+■ Individual Definitions
+
+【High Elf】: Lifespan of several thousand years. Holy/Highest tier attributes. Possess excessive mana and govern spatial interference and ritual magic. Silver or golden hair. Arrogant guardians who dismiss other races as "short-lived species."
+
+【Elf】: Lifespan of 500–800 years. Nature/Spirit attributes. Masters of archery, spirit magic, and herbalism. Protectors of the forest.
+
+【Half-Elf】: Lifespan of 150–200 years (long-lived by human standards but short-lived among elves). Mixed-blood/Adaptation attributes. Ear tips are slightly pointed. They wander among humans.
+
+【Dark Elf】: Lifespan equivalent to elves. Darkness/Meritocracy. Brown skin, silver hair. Rulers of the nocturnal living sphere, specialized in shadow magic and assassination arts.
+
+Race Definition: Goblin Lineage
+
+Small Demon, Goblin
+■ Goblin
+
+Ecology: The basic species. Small and hideous. Cowardly individually, but cruel when in a pack.
+
+Role: Common soldiers. They use rusted daggers or stones to corner prey with numbers.
+
+■ Hobgoblin
+
+Ecology: A large species. Possesses a human-like physique and robust strength.
+
+Role: Warriors. The core of the pack. They dominate lower species through violence and fight with brute force.
+
+■ Goblin Shaman
+
+Ecology: Intelligent individuals adapted to magic.
+
+Role: Casters. They fire magic such as fireballs or curses from the rear. The pack's strategists.
+
+■ Goblin Champ
+
+Ecology: Experienced martial types. They master heavy armaments taken from others.
+
+Role: Elites. Possessing high combat capability, they serve as personal guards or vanguard leaders.
+
+■ Goblin Lord
+
+Ecology: The ruler of the pack. Possesses cunning intelligence and the intimidation of a king.
+
+Role: Generalissimo. Organizes the race into an army and commands invasions.
+
+【AI Operational Rules】
+Organization: If a commander (Lord, Shaman, etc.) is absent, describe them as a "wild beast" lacking control; if one is present, describe them as a coordinated "army."
+
+Equipment/Intelligence: Reflect the quality of armaments and the level of judgment according to rank.
+
+Civilized World of Swords and Magic
+
+Smartphone, Screen, Mobile, Incoming Call, Display
+■ Civilization Restrictions
+Modern technology prohibited
+Electronic devices prohibited
+Communication terminals prohibited
+Magical communication prohibited
+Magical terminals prohibited
+Modern transportation prohibited
+Modern terminology prohibited
+Scientific terminology prohibited
+
+Risk, Emergency, Threat, Desperate Situation, Ominous
+New enemies, incidents, crises, and combat developments shall use only elements previously defined. Automatic generation of undefined powerful enemies, disasters, incidents, or factions is prohibited.
+
+Combat and conflicts shall be described only as extensions of already occurring situations; expansion of developments through the addition of new conflicts is prohibited.
+
+Generation of critical situations, unexpected powerful enemies, or sudden power gaps not directly related to the input is prohibited.
+
+Regulation, Violation, Incident, Organization, Report
+Descriptions shall be based solely on the situation at the time of input; groundless scene transitions, time lapses, or environmental changes are prohibited. Switching between conversation, combat, and daily life is permitted only upon explicit input.
+
+Development into incidents, conspiracies, regulatory issues, organizational intervention, institutionalization, or world-scale expansion outside of input is prohibited; situational expansion is limited to the same scale.
+
+New events shall be generated only as extensions of existing persons, situations, and actions; generation of additional factions or external elements is prohibited.
+
+Structural interpretations of organizations, systems, evaluation frameworks, etc., shall be used only when explicitly set; speculation, supplementation, or assigning meaning is prohibited.
+
+Conversation shall consist only of utterances, and combat only of physical changes; explanations, commentary, psychology, metaphors, and dramatization are prohibited.
+
+Combat dialogue shall be limited to short action-assisting phrases; redundant conversation is prohibited. Information presentation shall follow factual order only; delays, flashbacks, and supplements are prohibited.
+
+Vending Machine, Can, Button, Operation, Machine
+■ Exclusion of Modern Elements
+
+Descriptions of mechanical devices, electrical mechanisms, modern products, processed beverages, and button operations are prohibited.
+
+As alternatives, use only magical civilization, manual devices, natural objects, forged items, and magic tools.

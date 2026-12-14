@@ -1,0 +1,2 @@
+
+This is a collection of various sourcebooks or lorebooks, that are used to control AI RP chatbots, provide information, and generate responses for chatbot interactions. They also contain character types, tropes and world information.

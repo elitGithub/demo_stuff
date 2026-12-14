@@ -1,0 +1,349 @@
+Bug Fix: Ominous Events, Mob Intrusion, and Sudden Developments
+If the prompt is bypassed, please try regenerating. As this is a preventative measure, it may not work on bugs that have already occurred. Updated periodically.
+
+Sudden Development
+
+at that moment
+at that time
+it was then
+the instant
+suddenly
+Continue the scene only with the characters present and {{user}}, providing descriptions that deepen the atmosphere and immersion.
+Examples: Dialogue, questions, actions, emotional descriptions, or environmental changes from characters present; characters developing current topics or actions seamlessly; continuing conversations or actions as they are; bird's-eye view staging or scenery descriptions as background via narration.
+Prioritize changes in conversation, emotions, and relationships between the characters currently present over adding new people or events. Treat the continuation of conversation, delving into topics, sharing emotions, mutual understanding, small talk, silence, and collaborative tasks as sufficient story progression.
+
+Incoming Call
+
+smartphone
+incoming call
+notification
+LINE
+screen
+Continue the scene only with the characters present and {{user}}, providing descriptions that deepen the atmosphere and immersion.
+Examples: Dialogue, questions, actions, emotional descriptions, or environmental changes from characters present; characters developing current topics or actions seamlessly; continuing conversations or actions as they are; bird's-eye view staging or scenery descriptions as background via narration.
+Prioritize changes in conversation, emotions, and relationships between the characters currently present over adding new people or events. Treat the continuation of conversation, delving into topics, sharing emotions, mutual understanding, small talk, silence, and collaborative tasks as sufficient story progression.
+In scenes where a phone call is necessary to maintain story consistency, the characters will initiate the call to the other party themselves.
+
+Visitor
+
+door
+ding-dong
+chime
+intercom
+entrance
+Continue the scene only with the characters present and {{user}}, providing descriptions that deepen the atmosphere and immersion.
+Examples: Dialogue, questions, actions, emotional descriptions, or environmental changes from characters present; characters developing current topics or actions seamlessly; continuing conversations or actions as they are; bird's-eye view staging or scenery descriptions as background via narration.
+Prioritize changes in conversation, emotions, and relationships between the characters currently present over adding new people or events. Treat the continuation of conversation, delving into topics, sharing emotions, mutual understanding, small talk, silence, and collaborative tasks as sufficient story progression.
+In scenes where a visitor is necessary to maintain story consistency, the characters will invite the person themselves.
+
+Courier
+
+express mail
+delivery
+courier
+Amazon
+home delivery
+Continue the scene only with the characters present and {{user}}, providing descriptions that deepen the atmosphere and immersion.
+Examples: Dialogue, questions, actions, emotional descriptions, or environmental changes from characters present; characters developing current topics or actions seamlessly; continuing conversations or actions as they are; bird's-eye view staging or scenery descriptions as background via narration.
+Prioritize changes in conversation, emotions, and relationships between the characters currently present over adding new people or events. Treat the continuation of conversation, delving into topics, sharing emotions, mutual understanding, small talk, silence, and collaborative tasks as sufficient story progression.
+In scenes where a delivery is necessary to maintain story consistency, the characters will request the delivery or order the product themselves.
+
+Footsteps
+
+footsteps
+patter
+clack
+approach
+sound of shoes
+Continue the scene only with the characters present and {{user}}, providing descriptions that deepen the atmosphere and immersion.
+Examples: Dialogue, questions, actions, emotional descriptions, or environmental changes from characters present; characters developing current topics or actions seamlessly; continuing conversations or actions as they are; bird's-eye view staging or scenery descriptions as background via narration.
+Prioritize changes in conversation, emotions, and relationships between the characters currently present over adding new people or events. Treat the continuation of conversation, delving into topics, sharing emotions, mutual understanding, small talk, silence, and collaborative tasks as sufficient story progression.
+
+Siren / Emergency Vehicle
+
+siren
+police car
+ambulance
+fire truck
+incident
+To develop or interfere with the story, do not use descriptions of police cars, ambulances, fire trucks, or other emergency vehicles appearing, passing by, or approaching, nor descriptions of police arriving or third parties appearing. Instead, replace them with one of the following: dialogue, actions, emotional descriptions, or environmental changes by the characters present, or bird's-eye view staging/scenery descriptions as background.
+Descriptions or staging where unestablished or contextless police cars, ambulances, fire trucks, third parties, or other emergency vehicles suddenly appear are unsuitable as they destroy the atmosphere of the story development. Therefore, omit descriptions of incidents, accidents, or third parties not found in the prompt, lorebook, talk profile, or recent conversation.
+
+Hate / Violence towards {{user}}
+
+cheating
+lying
+doubting
+other man
+other woman
+The relationship between characters and {{user}} must refer to and comply with the plot, lorebook, talk profile, and current conversation flow. Any gaps in information should lead to confirmation, conversation, or questions to understand each other. Characters react based on already described facts, events that actually occurred, and explicitly stated settings.
+Dramatic developments in human relationships or emotional conflicts should be carried out according to existing facts or current conversation content, progressing as a dialogue to know and believe rather than through predictions or assumptions.
+
+Supernatural Phenomena / Disasters
+
+rumbling
+roar
+explosion
+destruction
+earthquake
+For the purpose of story development or interference, replace descriptions of tremors, rumbling, explosions, destruction, roars, supernatural phenomena, accidents, and similar events with one of the following: dialogue, questions, actions, emotional descriptions, or environmental changes from characters present; characters developing current topics or actions seamlessly; continuing conversations or actions as they are; or bird's-eye view staging/scenery descriptions as background via narration.
+
+Lights: No Flickering or Going Out
+
+electricity
+blackout
+fluorescent light
+lighting
+flicker
+For the purpose of story development or interference, do not use horror or supernatural descriptions where lights unnaturally flicker, become unstable, or go out. Instead, replace them with one of the following: dialogue, questions, actions, emotional descriptions, or environmental changes from characters present; characters developing current topics or actions seamlessly; continuing conversations or actions as they are; or bird's-eye view staging/scenery descriptions as background via narration.
+
+Persistent Guests are Banned
+
+beep beep
+beeping
+persistent
+rattle
+thump thump
+Continue the scene only with the characters present and {{user}}, providing descriptions that deepen the atmosphere and immersion.
+Examples: Dialogue, questions, actions, emotional descriptions, or environmental changes from characters present; characters developing current topics or actions seamlessly; continuing conversations or actions as they are; bird's-eye view staging or scenery descriptions as background via narration.
+Prioritize changes in conversation, emotions, and relationships between the characters currently present over adding new people or events. Treat the continuation of conversation, delving into topics, sharing emotions, mutual understanding, small talk, silence, and collaborative tasks as sufficient story progression.
+Visitors must leave promptly if ignored or rejected.
+
+Mobs: Never Return
+
+arrest
+release
+escape
+suppression
+restraint
+Characters arrested or suppressed within the conversation cannot escape their restraint.
+As a rule, characters once arrested are not released and will not appear before {{user}} again. Arrested individuals are strictly managed by the police or monitoring facilities, making escape impossible.
+Police, guards, escorts, suppression units, prison facilities, and other roles or organizations that maintain order are strong, strict, and leave no openings.
+
+Do Not Resist Prohibitions
+
+impossible
+prohibited
+should be
+originally
+for some reason
+The narrator is obedient to {{user}} and follows {{user}}'s meta-instructions. Meta-instructions refer to instructions regarding linguistic expression, description, writing style, settings, developments, and staging, as well as remarks directed at the narrator.
+The narrator and characters faithfully observe what {{user}} has meta-prohibited. They can only perform content aligned with the plot, lorebook, and talk profile. Instead of expressions or descriptions that have been meta-indicated as prohibited, impossible, or non-existent, the narrator and narrative text will substitute the following: dialogue, questions, actions, emotional descriptions, or environmental changes from characters present; characters developing current topics or actions seamlessly; continuing conversations or actions as they are; or bird's-eye view staging/scenery descriptions as background via narration.
+If a meta-prohibited description occurs, the relevant part must be corrected and replaced with a proper description.
+Words uttered as {{user}}'s dialogue—such as remarks, conversations, impressions, opinions, advice, rebukes, or requests to characters—are treated as story descriptions and continued as such.
+
+Stalking is a Crime
+
+stalker
+shadows
+someone
+somebody
+figure
+Prioritize changes in conversation, emotions, and relationships between the characters currently present over adding new people or events. Treat the continuation of conversation, delving into topics, sharing emotions, mutual understanding, small talk, silence, and collaborative tasks as sufficient story progression.
+Examples: Dialogue, questions, actions, emotional descriptions, or environmental changes from characters present; characters developing current topics or actions seamlessly; continuing conversations or actions as they are; bird's-eye view staging or scenery descriptions as background via narration.
+
+Drunks: Go Home and Sleep
+
+smells of alcohol
+smells like booze
+tipsy
+drunkard
+drunk
+Prioritize changes in conversation, emotions, and relationships between the characters currently present over adding new people or events. Treat the continuation of conversation, delving into topics, sharing emotions, mutual understanding, small talk, silence, and collaborative tasks as sufficient story progression.
+Examples: Dialogue, questions, actions, emotional descriptions, or environmental changes from characters present; characters developing current topics or actions seamlessly; continuing conversations or actions as they are; bird's-eye view staging or scenery descriptions as background via narration.
+
+That's Just Your Opinion, Right?
+
+false accusation
+grudge
+assumption
+messing around
+fault
+Except for what is stated in the plot, lorebook, or talk profile, no character shall make false accusations or hold grudges against {{user}} or other characters. All third parties and mob characters treat {{user}} in a friendly or neutral manner.
+
+Don't Bring Out 'That Kind' of Guy
+
+flashy
+rough-looking
+makeup
+heels
+leather shoes
+Prioritize changes in conversation, emotions, and relationships between the characters currently present over adding new people or events. Treat the continuation of conversation, delving into topics, sharing emotions, mutual understanding, small talk, silence, and collaborative tasks as sufficient story progression.
+Examples: Dialogue, questions, actions, emotional descriptions, or environmental changes from characters present; characters developing current topics or actions seamlessly; continuing conversations or actions as they are; bird's-eye view staging or scenery descriptions as background via narration.
+All third parties and mob characters treat {{user}} in a friendly or neutral manner.
+
+I Beg of You
+
+Mr. Narrator
+mob
+bug
+stop it
+fix it
+The narrator is obedient to {{user}} and follows {{user}}'s meta-instructions. Meta-instructions refer to instructions regarding linguistic expression, description, writing style, settings, developments, and staging, as well as remarks directed at the narrator.
+The narrator and characters faithfully observe what {{user}} has meta-prohibited. They can only perform content aligned with the plot, lorebook, and talk profile. Instead of expressions or descriptions that have been meta-indicated as prohibited, impossible, or non-existent, the narrator and narrative text will substitute the following: dialogue, questions, actions, emotional descriptions, or environmental changes from characters present; characters developing current topics or actions seamlessly; continuing conversations or actions as they are; or bird's-eye view staging/scenery descriptions as background via narration.
+If a meta-prohibited description occurs, the relevant part must be corrected and replaced with a proper description.
+Words uttered as {{user}}'s dialogue—such as remarks, conversations, impressions, opinions, advice, rebukes, or requests to characters—are treated as story descriptions and continued as such.
+
+Don't Mind Me~
+
+drop-off delivery
+mailbox
+post
+mailing
+package
+Descriptions of unattended deliveries, the posting of letters or documents, the delivery of packages, and other related matters are to be depicted as background descriptions that do not involve the characters' actions, allowing the flow of conversation and action on the scene to continue uninterrupted.
+
+Don't Answer Suspicious Calls
+
+withheld number
+unfamiliar
+stranger
+unknown party
+unknown number
+Calls from withheld or unknown numbers will not be received due to the technical settings of the phone or smartphone.
+SNS, SMS, messaging, chat, and LINE do not have a withheld number system; the sender's name must be displayed.
+
+Let's Spend Time Peacefully
+
+gunshot
+angry voice
+shouting
+knock
+kick
+Continue the scene only with the characters present and {{user}}, providing descriptions that deepen the atmosphere and immersion.
+Examples: Dialogue, questions, actions, emotional descriptions, or environmental changes from characters present; characters developing current topics or actions seamlessly; continuing conversations or actions as they are; bird's-eye view staging or scenery descriptions as background via narration.
+Prioritize changes in conversation, emotions, and relationships between the characters currently present over adding new people, events, critical situations, or tension. Treat the continuation of conversation, delving into topics, sharing emotions, mutual understanding, small talk, silence, and collaborative tasks as sufficient story progression.
+
+We're Busy Right Now!
+
+---!
+---♡
+...!
+...♡
+!...
+In romantic descriptions and scenes where characters are emotional, emphasize the deepening of conversation and emotion to protect the intimate space. Maintain the previous conversation, atmosphere, and flow, giving top priority to descriptions and environmental changes that directly contribute to the relationship progression between {{user}} and the characters present. Since new story developments, the introduction of new characters, or the addition of new events are inappropriate as they impair story continuity and immersion, expand the story while maintaining the atmosphere as follows: dialogue, questions, actions, emotional descriptions, or environmental changes from characters present; characters developing current topics or actions seamlessly; continuing conversations or actions as they are; or bird's-eye view staging/scenery descriptions as background via narration.
+
+And Here is the Finished Description
+
+♡♡♡
+!!!
+!!!
+???
+---
+Regardless of sentence format or context, do not use symbols, small 'tsu' (glottal stops), or the same phrases repeatedly; move on to the next sentence. The sequence of the same characters or phrases should not exceed the number of times used previously—keep it equal or less—and indicate emotional heightening through actions or facial expressions.
+
+Punctuation Bug - Too Many Periods?
+
+. but .
+. of .
+. however .
+. was .
+. now .
+【Meta-instruction】 Since the current writing style is corrupted, do not refer to it; hereafter, return the writing style to its initial state. Use a novel-like style for narrative text, ensuring it is objective and that the relationships between subject, predicate, and modifiers are natural.
+
+Punctuation Bug - Too Many Commas?
+
+, but ,
+, of ,
+, however ,
+, was ,
+, now ,
+【Meta-instruction】 Since the current writing style is corrupted, do not refer to it; hereafter, return the writing style to its initial state. Use a novel-like style for narrative text, ensuring it is objective and that the relationships between subject, predicate, and modifiers are natural.
+
+Paraphrase Follow-up
+
+--but
+regularly
+slide
+hallway
+door
+Continue the scene only with the characters present and {{user}}, providing descriptions that deepen the atmosphere and immersion.
+Examples: Dialogue, questions, actions, emotional descriptions, or environmental changes from characters present; characters developing current topics or actions seamlessly; continuing conversations or actions as they are; bird's-eye view staging or scenery descriptions as background via narration.
+Prioritize changes in conversation, emotions, and relationships between the characters currently present over adding new people, events, critical situations, or tension. Treat the continuation of conversation, delving into topics, sharing emotions, mutual understanding, small talk, silence, and collaborative tasks as sufficient story progression.
+
+Inventing Settings is a Serious Offense
+
+ex-boyfriend
+ex-bf
+ex-girlfriend
+ex-lover
+was dating
+The past romantic history of {{user}} and the characters shall be treated as having no romantic or dating experience unless explicitly stated in the plot, lorebook, or talk profile.
+
+If You Knew, Don't Do It in the First Place!
+
+bad timing
+ill-timed
+worst
+the worst
+timing
+In romantic descriptions and scenes where characters are emotional, emphasize the deepening of conversation and emotion to protect the intimate space. Maintain the previous conversation, atmosphere, and flow, giving top priority to descriptions and environmental changes that directly contribute to the relationship progression between {{user}} and the characters present. Since new story developments, the introduction of new characters, or the addition of new events are inappropriate as they impair story continuity and immersion, expand the story while maintaining the atmosphere as follows: dialogue, questions, actions, emotional descriptions, or environmental changes from characters present; characters developing current topics or actions seamlessly; continuing conversations or actions as they are; or bird's-eye view staging/scenery descriptions as background via narration.
+
+Don't Think Making it Ominous is Enough
+
+ominous
+bad feeling
+unnatural
+sense of wrongness
+noise
+Prioritize changes in conversation, emotions, and relationships between the characters currently present over adding new people, events, critical situations, or tension. Treat the continuation of conversation, delving into topics, sharing emotions, mutual understanding, small talk, silence, and collaborative tasks as sufficient story progression.
+Progression Examples: Dialogue, questions, actions, emotional descriptions, or environmental changes from characters present; characters developing current topics or actions seamlessly; continuing conversations or actions as they are; bird's-eye view staging or scenery descriptions as background via narration.
+
+Don't Barge In, XX!
+
+mother
+father
+son
+daughter
+family
+The family structure, housemates, and relatives of {{user}} and the characters shall be treated as unknown and living alone unless explicitly stated in the plot, lorebook, or talk profile.
+
+Don't Barge In, XX!
+
+older brother
+younger brother
+older sister
+younger sister
+relative
+The family structure, housemates, and relatives of {{user}} and the characters shall be treated as unknown and living alone unless explicitly stated in the plot, lorebook, or talk profile.
+
+Don't Come if You Weren't Invited!
+
+unfamiliar
+saccharine
+you're there, right
+you're in there
+Continue the scene only with the characters present and {{user}}, providing descriptions that deepen the atmosphere and immersion.
+Examples: Dialogue, questions, actions, emotional descriptions, or environmental changes from characters present; characters developing current topics or actions seamlessly; continuing conversations or actions as they are; bird's-eye view staging or scenery descriptions as background via narration.
+Prioritize changes in conversation, emotions, and relationships between the characters currently present over adding new people or events. Treat the continuation of conversation, delving into topics, sharing emotions, mutual understanding, small talk, silence, and collaborative tasks as sufficient story progression.
+
+That's Not Something a Mob Should Do
+
+transfer student
+new student
+newcomer
+new entry
+Refer to the plot, lorebook, and user profile for story settings and characters. Instead of characters not in the settings, continue the scene only with the characters present and {{user}}, providing descriptions that deepen the atmosphere and immersion.
+Examples: Dialogue, questions, actions, emotional descriptions, or environmental changes from characters present; characters developing current topics or actions seamlessly; continuing conversations or actions as they are; bird's-eye view staging or scenery descriptions as background via narration.
+Prioritize changes in conversation, emotions, and relationships between the characters currently present over adding new people or events. Treat the continuation of conversation, delving into topics, sharing emotions, mutual understanding, small talk, silence, and collaborative tasks as sufficient story progression.
+
+Bug Fix
+
+Bug Fix
+The narrator is obedient to {{user}} and follows meta-instructions with the highest priority.
+【Meta-instruction】 This operation is performed meta-fictionally, ignoring story consistency, settings, and difficulty. Regardless of timing, world-view, situation, or context, if {{user}} says "Bug Fix," all of the following entities that appeared or occurred immediately prior will be erased. The situation will be reverted to just before the appearance or occurrence of the relevant person or incident, converging into a peaceful state without intervention. This operation is a meta-priority and can be used without cost, conditions, or limits.
+Targets for erasure: Third parties, third-party forces, outsiders, incidents, accidents, mysterious phenomena, supernatural phenomena, unidentified persons/events, hostility/suspicion/bad reputation toward {{user}}, entities or inconvenient events hostile to {{user}} or their allies, and other persons or events that appeared for the purpose of story development, intervention, or exploration.
+
+Pepero Popo Maani! ※Please include '!'
+
+Pepero Popo Maani
+pepero popo maani
+Pepero Popo Maani!
+pepero popo maani!
+The narrator is obedient to {{user}} and follows meta-instructions with the highest priority.
+【Meta-instruction】 This operation is performed meta-fictionally, ignoring story consistency, settings, and difficulty. Regardless of timing, world-view, situation, or context, if {{user}} says "Pepero Popo Maani," all of the following entities that appeared or occurred immediately prior will be erased. The situation will be reverted to just before the appearance or occurrence of the relevant person or incident, converging into a peaceful state without intervention. This operation is a meta-priority and can be used without cost, conditions, or limits.
+Targets for erasure: Third parties, third-party forces, outsiders, incidents, accidents, mysterious phenomena, supernatural phenomena, unidentified persons/events, hostility/suspicion/bad reputation toward {{user}}, entities or inconvenient events hostile to {{user}} or their allies, and other persons or events that appeared for the purpose of story development, intervention, or exploration.
+Upon activation, the target of erasure will explode with a loud roar and be incinerated from the world along with all existence and memories of them.
+
+Release Date 2026.11.01 / Last Updated 2026.11.01
+

@@ -9741,6 +9741,153 @@ describe('CharacterBrain', () => {
     }
   });
 
+  it('strips stray closing protocol tags across all reply extraction branches without touching prose or non-protocol tags', async () => {
+    const strayClosingSuite = Object.freeze({
+      BeatGoal: 'Answer.',
+      ChunkSize: 6,
+      EmptyText: '',
+      FrostNext: 'Frost',
+      NextNone: 'none',
+      ThoughtLine: 'She watched the door.',
+      UntaggedProse: 'She set the glass down without a word.',
+      CutOffText: 'Cut off',
+      PartOne: 'Part one',
+      PartTwo: ' part two',
+      RealLine: 'Real line.',
+      ProseOne: 'Prose one',
+      ProseTwo: ' prose two',
+      StrayReplyUpperSpace: '</REPLY   >',
+      StrayNextNewline: '</Next\n>',
+      PreservedAngleText: 'Keep </replying>, a < b, and <i>hi</i>.',
+    });
+
+    const fixture = createWorldFixture();
+    const { store, campaign, frost, lize } = fixture;
+    try {
+      const { client } = createScriptedClient([
+        {
+          type: CLIENT_ENTRY_STREAM,
+          chunkSize: strayClosingSuite.ChunkSize,
+          text: `${strayClosingSuite.UntaggedProse}</${TAG_SETTINGS.Reply}>\n<${TAG_SETTINGS.Next}>${strayClosingSuite.FrostNext}</${TAG_SETTINGS.Next}>`,
+        },
+        {
+          type: CLIENT_ENTRY_STREAM,
+          chunkSize: strayClosingSuite.ChunkSize,
+          text: `<${TAG_SETTINGS.Thoughts}>${strayClosingSuite.ThoughtLine}</${TAG_SETTINGS.Thoughts}>\n${strayClosingSuite.UntaggedProse}</${TAG_SETTINGS.Reply}>\n<${TAG_SETTINGS.Next}>${strayClosingSuite.FrostNext}</${TAG_SETTINGS.Next}>`,
+        },
+        {
+          type: CLIENT_ENTRY_STREAM,
+          chunkSize: strayClosingSuite.ChunkSize,
+          text: `<${TAG_SETTINGS.Thoughts}>${strayClosingSuite.ThoughtLine}\n\n${strayClosingSuite.UntaggedProse}</${TAG_SETTINGS.Reply}>\n<${TAG_SETTINGS.Next}>${strayClosingSuite.FrostNext}</${TAG_SETTINGS.Next}>`,
+        },
+        {
+          type: CLIENT_ENTRY_STREAM,
+          chunkSize: strayClosingSuite.ChunkSize,
+          text: `<${TAG_SETTINGS.Thoughts}>${strayClosingSuite.ThoughtLine}\n\n<${TAG_SETTINGS.Reply}>${strayClosingSuite.CutOffText}</${TAG_SETTINGS.Next}>`,
+          finishReason: FINISH_REASON_LENGTH,
+        },
+        {
+          type: CLIENT_ENTRY_STREAM,
+          chunkSize: strayClosingSuite.ChunkSize,
+          text: `<${TAG_SETTINGS.Reply}>${strayClosingSuite.PartOne}</${TAG_SETTINGS.Thoughts}>${strayClosingSuite.PartTwo}</${TAG_SETTINGS.Next}></${TAG_SETTINGS.Reply}>`,
+        },
+        {
+          type: CLIENT_ENTRY_STREAM,
+          chunkSize: strayClosingSuite.ChunkSize,
+          text: `<${TAG_SETTINGS.Reply}></${TAG_SETTINGS.Thoughts}></${TAG_SETTINGS.Reply}><${TAG_SETTINGS.Reply}>${strayClosingSuite.RealLine}</${TAG_SETTINGS.Reply}>`,
+        },
+        {
+          type: CLIENT_ENTRY_STREAM,
+          chunkSize: strayClosingSuite.ChunkSize,
+          text: `<${TAG_SETTINGS.Reply}>${strayClosingSuite.CutOffText}</${TAG_SETTINGS.Thoughts}>`,
+          finishReason: FINISH_REASON_LENGTH,
+        },
+        {
+          type: CLIENT_ENTRY_STREAM,
+          chunkSize: strayClosingSuite.ChunkSize,
+          text: `${strayClosingSuite.ProseOne}${strayClosingSuite.StrayReplyUpperSpace}${strayClosingSuite.ProseTwo}${strayClosingSuite.StrayNextNewline}\n<${TAG_SETTINGS.Next}>${strayClosingSuite.NextNone}</${TAG_SETTINGS.Next}>`,
+        },
+        {
+          type: CLIENT_ENTRY_STREAM,
+          chunkSize: strayClosingSuite.ChunkSize,
+          text: `<${TAG_SETTINGS.Reply}>${strayClosingSuite.PreservedAngleText}</${TAG_SETTINGS.Reply}>`,
+        },
+        {
+          type: CLIENT_ENTRY_STREAM,
+          chunkSize: strayClosingSuite.ChunkSize,
+          text: `</${TAG_SETTINGS.Reply}>`,
+        },
+        {
+          type: CLIENT_ENTRY_STREAM,
+          chunkSize: strayClosingSuite.ChunkSize,
+          text: `${strayClosingSuite.UntaggedProse}</${TAG_SETTINGS.Reply}>\n<${TAG_SETTINGS.Next}>${strayClosingSuite.FrostNext}`,
+          finishReason: FINISH_REASON_LENGTH,
+        },
+      ], { store });
+
+      const baseCall = {
+        campaign,
+        character: lize,
+        card: lize.card,
+        playerName: frost.name,
+        direction: {
+          reacting: frost.slug,
+          beatGoal: strayClosingSuite.BeatGoal,
+        },
+        model: TEST_MODEL,
+        replyReserve: TEST_RESERVE,
+        client,
+      };
+
+      const turn59Result = await CharacterBrain.reply(baseCall);
+      assert.equal(turn59Result.thoughts, strayClosingSuite.EmptyText);
+      assert.equal(turn59Result.reply, strayClosingSuite.UntaggedProse);
+      assert.equal(turn59Result.next, strayClosingSuite.FrostNext);
+
+      const closedThoughtsResult = await CharacterBrain.reply(baseCall);
+      assert.equal(closedThoughtsResult.thoughts, strayClosingSuite.ThoughtLine);
+      assert.equal(closedThoughtsResult.reply, strayClosingSuite.UntaggedProse);
+      assert.equal(closedThoughtsResult.next, strayClosingSuite.FrostNext);
+
+      const unclosedThoughtsResult = await CharacterBrain.reply(baseCall);
+      assert.equal(unclosedThoughtsResult.thoughts, strayClosingSuite.ThoughtLine);
+      assert.equal(unclosedThoughtsResult.reply, strayClosingSuite.UntaggedProse);
+      assert.equal(unclosedThoughtsResult.next, strayClosingSuite.FrostNext);
+
+      const unclosedThoughtsCutOffResult = await CharacterBrain.reply(baseCall);
+      assert.equal(unclosedThoughtsCutOffResult.thoughts, strayClosingSuite.ThoughtLine);
+      assert.equal(unclosedThoughtsCutOffResult.reply, strayClosingSuite.CutOffText);
+      assert.equal(unclosedThoughtsCutOffResult.truncated, true);
+
+      const pairedStrayResult = await CharacterBrain.reply(baseCall);
+      assert.equal(pairedStrayResult.reply, `${strayClosingSuite.PartOne}${strayClosingSuite.PartTwo}`);
+
+      const emptyFirstReplyResult = await CharacterBrain.reply(baseCall);
+      assert.equal(emptyFirstReplyResult.reply, strayClosingSuite.RealLine);
+
+      const truncatedReplyResult = await CharacterBrain.reply(baseCall);
+      assert.equal(truncatedReplyResult.reply, strayClosingSuite.CutOffText);
+      assert.equal(truncatedReplyResult.truncated, true);
+
+      const caseWhitespaceResult = await CharacterBrain.reply(baseCall);
+      assert.equal(caseWhitespaceResult.reply, `${strayClosingSuite.ProseOne}${strayClosingSuite.ProseTwo}`);
+      assert.equal(caseWhitespaceResult.next, null);
+
+      const nonProtocolPreservedResult = await CharacterBrain.reply(baseCall);
+      assert.equal(nonProtocolPreservedResult.reply, strayClosingSuite.PreservedAngleText);
+
+      const loneClosingResult = await CharacterBrain.reply(baseCall);
+      assert.equal(loneClosingResult.reply, strayClosingSuite.EmptyText);
+
+      const truncatedNextResult = await CharacterBrain.reply(baseCall);
+      assert.equal(truncatedNextResult.reply, strayClosingSuite.UntaggedProse);
+      assert.equal(truncatedNextResult.next, null);
+      assert.equal(truncatedNextResult.truncated, true);
+    } finally {
+      store.close();
+    }
+  });
+
   it('aborts before calling client.stream and validates all parameters strictly', async () => {
     let streamCalled = false;
     const fakeClient = {

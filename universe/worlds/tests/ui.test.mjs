@@ -1567,6 +1567,7 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
       'components/BeatTextFormatter.mjs',
       'components/BrainTab.mjs',
       'components/CampaignBuilderModal.mjs',
+      'components/CampaignIcon.mjs',
       'components/CampaignModal.mjs',
       'components/CharacterModal.mjs',
       'components/ChatView.mjs',
@@ -1584,6 +1585,7 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
       'components/SceneRibbon.mjs',
       'components/SceneStyleOptions.mjs',
       'components/TimeOfDayOptions.mjs',
+      'favicon.svg',
       ...BundledFontFiles,
       'index.html',
       'styles.css',
@@ -2863,10 +2865,12 @@ describe('Live WorldsServer static serving and WorldsApp boot integration', () =
     assert.equal(rootHtml.includes(`<meta name="worlds-csrf" content="${started.csrfToken}">`), true);
 
     const staticAssets = [
+      ['/favicon.svg', 'image/svg+xml'],
       ['/styles.css', 'text/css; charset=utf-8'],
       ['/app.mjs', 'application/javascript; charset=utf-8'],
       ['/api.mjs', 'application/javascript; charset=utf-8'],
       ['/components/AppearancePrefs.mjs', 'application/javascript; charset=utf-8'],
+      ['/components/CampaignIcon.mjs', 'application/javascript; charset=utf-8'],
       ['/components/ChatView.mjs', 'application/javascript; charset=utf-8'],
       ['/components/BeatTextFormatter.mjs', 'application/javascript; charset=utf-8'],
       ['/components/ComposerBar.mjs', 'application/javascript; charset=utf-8'],

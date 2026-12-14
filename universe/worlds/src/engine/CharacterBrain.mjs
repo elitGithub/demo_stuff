@@ -113,6 +113,7 @@ export class CharacterBrain {
     NextCharOffset: 1,
     ParagraphBreakPattern: /\r?\n[ \t]*\r?\n/,
     ReplyOpenTagPattern: /(?:^|\r?\n)[ \t]*(?=<reply(?:\s|>))/i,
+    StrayClosingTagPattern: /<\/(?:reply|thoughts|next)\s*>/gi,
   });
 
   /**
@@ -169,6 +170,15 @@ export class CharacterBrain {
       }
     }
     return earliestIndex === -1 ? text : text.slice(0, earliestIndex);
+  }
+
+  /**
+   * @param {string} text
+   * @returns {string}
+   */
+  static #stripStrayClosingTags(text) {
+    const settings = CharacterBrain.Settings;
+    return text.replace(settings.StrayClosingTagPattern, settings.EmptyText).trim();
   }
 
   /**
@@ -653,17 +663,19 @@ export class CharacterBrain {
     const thoughts = thoughtParts.join(settings.SectionSeparator);
 
     const replyBodies = TagReader.read(sanitizedForReplyAndNext, settings.Tag.Reply)
-      .map((tag) => TagReader.outside(tag.body, [settings.Tag.Next]).trim())
+      .map((tag) => CharacterBrain.#stripStrayClosingTags(TagReader.outside(tag.body, [settings.Tag.Next])))
       .filter((body) => body.length > settings.Zero);
     let reply;
     if (replyBodies.length > settings.Zero) {
       reply = replyBodies.join(settings.SectionSeparator);
     } else if (!recoveredUnclosedThoughts && resolvedVisible.trim().length > settings.Zero) {
       const cleanedVisible = TagReader.outside(resolvedVisible, [settings.Tag.Thoughts, settings.Tag.Next]);
-      reply = CharacterBrain.#stripAtEarliestMatch(cleanedVisible, [
-        settings.UnclosedThoughtsPattern,
-        settings.UnclosedNextPattern,
-      ]).trim();
+      reply = CharacterBrain.#stripStrayClosingTags(
+        CharacterBrain.#stripAtEarliestMatch(cleanedVisible, [
+          settings.UnclosedThoughtsPattern,
+          settings.UnclosedNextPattern,
+        ]),
+      );
     } else {
       const outsideText = TagReader.outside(sanitizedForReplyAndNext, [
         settings.Tag.Reply,
@@ -681,15 +693,19 @@ export class CharacterBrain {
         const combinedReplyText = beforeUnclosedReply.length > settings.Zero
           ? `${beforeUnclosedReply}${settings.SectionSeparator}${afterReplyOpen}`
           : afterReplyOpen;
-        reply = CharacterBrain.#stripAtEarliestMatch(combinedReplyText, [
-          settings.UnclosedThoughtsPattern,
-          settings.UnclosedNextPattern,
-        ]).trim();
+        reply = CharacterBrain.#stripStrayClosingTags(
+          CharacterBrain.#stripAtEarliestMatch(combinedReplyText, [
+            settings.UnclosedThoughtsPattern,
+            settings.UnclosedNextPattern,
+          ]),
+        );
       } else {
-        reply = CharacterBrain.#stripAtEarliestMatch(outsideText, [
-          settings.UnclosedReplyPattern,
-          settings.UnclosedNextPattern,
-        ]).trim();
+        reply = CharacterBrain.#stripStrayClosingTags(
+          CharacterBrain.#stripAtEarliestMatch(outsideText, [
+            settings.UnclosedReplyPattern,
+            settings.UnclosedNextPattern,
+          ]),
+        );
       }
     }
 

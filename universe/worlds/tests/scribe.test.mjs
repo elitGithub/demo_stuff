@@ -6591,8 +6591,9 @@ const BudgetSuite = Object.freeze({
     MentionWindowPrecedingMessages: 3,
     MentionMinPhraseLength: 2,
     MentionMinTokenLength: 4,
-    FuzzyMentionMinLength: 4,
+    FuzzyMentionMinLength: 5,
     FuzzyMentionMaxDistance: 1,
+    CapitalizedTokenPattern: /\p{Lu}[\p{L}\p{N}'’-]*/gu,
     MentionStopTokens: Object.freeze([
       'lord', 'lady', 'captain', 'master', 'mistress', 'high', 'archmage', 'marshal',
       'warden', 'knight', 'princess', 'prince', 'king', 'queen', 'duke', 'duchess',
@@ -14464,7 +14465,15 @@ const PEDANT_SCOPING_CAP_SCRATCHPAD_SUITE = Object.freeze({
   DornSlug: 'dorn',
   DornSubjectId: 'S5',
   DornLabel: 'Lord-Marshal Garrick Dorn',
-  DornFuzzyInput: 'Rowan asks if Dorne sent any word from the north gate.',
+  DornFuzzyInput: 'Rowan asks if Garrik sent any word from the north gate.',
+  AlricSubjectId: 'S6',
+  AlricName: 'Alric',
+  AlricFactCategory: 'attire',
+  AlricFact: 'braided leather belt',
+  DownAndLowercaseNearMissReply: 'Mara mutters, "Down in the pit, the ponies waited down by the runnel where garrik and alrik left the crates."',
+  LowercaseExactDornReply: 'Mara whispers, "The watchman said dorn rode east at dusk."',
+  CapitalizedAlrikReply: 'Mara glances out. "Alrik left a chalk mark on the post."',
+  CapitalizedGarrikReply: 'Mara glances out. "Garrik left a chalk mark on the post."',
   DornExactReply: 'Mara glances toward the door. "Dorn never forgets a debt."',
   DornMisspellingTwoEdits: 'Dorran',
   DornFactCategory: 'eyes',
@@ -14828,6 +14837,132 @@ describe(PEDANT_SCOPING_CAP_SCRATCHPAD_SUITE.SuiteName, () => {
           PedantService.Settings.Heading.Unknown,
         );
         assert.equal(ledgerSection.includes(suite.DornPublicFact), mentionCase.expectIncluded);
+      } finally {
+        store.close();
+      }
+    }
+  });
+
+  it('requires capitalized >= 5-char tokens for fuzzy mentions while preserving exact lowercase mentions', async () => {
+    const suite = PEDANT_SCOPING_CAP_SCRATCHPAD_SUITE;
+    const fuzzyScopingCases = [
+      {
+        replyText: suite.DownAndLowercaseNearMissReply,
+        expectDorn: false,
+        expectAlric: false,
+      },
+      {
+        replyText: suite.LowercaseExactDornReply,
+        expectDorn: true,
+        expectAlric: false,
+      },
+      {
+        replyText: suite.CapitalizedAlrikReply,
+        expectDorn: false,
+        expectAlric: true,
+      },
+      {
+        replyText: suite.CapitalizedGarrikReply,
+        expectDorn: true,
+        expectAlric: false,
+      },
+    ];
+
+    for (const scopingCase of fuzzyScopingCases) {
+      const { store, campaign, rowan, mara } = createBudgetCampaign({ replyReserve: suite.HighReserve });
+      try {
+        const dorn = store.createCharacter(campaign.id, {
+          slug: suite.DornSlug,
+          scribeSubjectId: suite.DornSubjectId,
+          name: suite.DornLabel,
+          aliases: [],
+          isPlayer: false,
+          tier: CharacterTier.Recurring,
+          avatarToken: AvatarToken.Slate,
+        });
+        const alric = store.createCharacter(campaign.id, {
+          slug: suite.NpcHandle,
+          scribeSubjectId: suite.AlricSubjectId,
+          name: suite.AlricName,
+          aliases: [],
+          isPlayer: false,
+          tier: CharacterTier.Recurring,
+          avatarToken: AvatarToken.Slate,
+        });
+        seedScopedLedger({
+          store,
+          campaign,
+          entries: [
+            {
+              subjectId: rowan.scribeSubjectId,
+              name: rowan.name,
+              facts: [{ category: suite.RowanFactCategory, text: suite.RowanFact }],
+            },
+            {
+              subjectId: mara.scribeSubjectId,
+              name: mara.name,
+              facts: [{ category: suite.MaraFactCategory, text: suite.MaraFact }],
+            },
+            {
+              subjectId: dorn.scribeSubjectId,
+              name: dorn.name,
+              facts: [{ category: suite.DornFactCategory, text: suite.DornPublicFact }],
+            },
+            {
+              subjectId: alric.scribeSubjectId,
+              name: alric.name,
+              facts: [{ category: suite.AlricFactCategory, text: suite.AlricFact }],
+            },
+          ],
+        });
+        const inserted = store.importTurns(campaign.id, [
+          {
+            role: TurnRole.User,
+            mode: TurnMode.Normal,
+            rawText: suite.NeutralPlayerText,
+            sceneNumber: suite.One,
+            witnessIds: [rowan.id, mara.id],
+            sceneStateBefore: campaign.sceneState,
+            sceneStateAfter: campaign.sceneState,
+            beats: [{
+              speakerType: SpeakerType.Player,
+              characterId: rowan.id,
+              speakerName: rowan.name,
+              text: suite.NeutralPlayerText,
+              witnessIds: [rowan.id, mara.id],
+            }],
+          },
+          {
+            role: TurnRole.Assistant,
+            mode: TurnMode.Normal,
+            rawText: scopingCase.replyText,
+            sceneNumber: suite.One,
+            witnessIds: [rowan.id, mara.id],
+            sceneStateBefore: campaign.sceneState,
+            sceneStateAfter: campaign.sceneState,
+            beats: [{
+              speakerType: SpeakerType.Character,
+              characterId: mara.id,
+              speakerName: mara.name,
+              text: scopingCase.replyText,
+              witnessIds: [rowan.id, mara.id],
+            }],
+          },
+        ]);
+        const { client, calls } = createFakeClient([suite.PromptNoneReply], { store });
+        const scribeService = new ScribeService({ store });
+        const pedantService = new PedantService({ store, client, scribeService });
+        await pedantService.checkTurn({
+          campaignId: campaign.id,
+          turn: store.getTurn(campaign.id, inserted.at(-suite.One).id),
+        });
+        const ledgerSection = extractSection(
+          calls[suite.Zero].messages[suite.One].content,
+          PedantService.Settings.Heading.Ledger,
+          PedantService.Settings.Heading.Unknown,
+        );
+        assert.equal(ledgerSection.includes(suite.DornPublicFact), scopingCase.expectDorn);
+        assert.equal(ledgerSection.includes(suite.AlricFact), scopingCase.expectAlric);
       } finally {
         store.close();
       }

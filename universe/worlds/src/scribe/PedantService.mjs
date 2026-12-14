@@ -68,8 +68,9 @@ export class PedantService {
     MentionWindowPrecedingMessages: 3,
     MentionMinPhraseLength: 2,
     MentionMinTokenLength: 4,
-    FuzzyMentionMinLength: 4,
+    FuzzyMentionMinLength: 5,
     FuzzyMentionMaxDistance: 1,
+    CapitalizedTokenPattern: /\p{Lu}[\p{L}\p{N}'’-]*/gu,
     MentionStopTokens: Object.freeze([
       'lord', 'lady', 'captain', 'master', 'mistress', 'high', 'archmage', 'marshal',
       'warden', 'knight', 'princess', 'prince', 'king', 'queen', 'duke', 'duchess',
@@ -700,9 +701,11 @@ export class PedantService {
       message,
     ];
     const scanWords = [];
+    const capitalizedSources = [];
     for (const windowMessage of scanWindow) {
       for (const block of windowMessage.blocks) {
         scanWords.push(...ScribeText.words(block.speaker), ...ScribeText.words(block.text));
+        capitalizedSources.push(block.speaker, block.text);
       }
     }
     const locationText = typeof sceneState?.location === defaults.StringType
@@ -710,13 +713,24 @@ export class PedantService {
       : settings.EmptyText;
     if (locationText.trim().length > settings.Zero) {
       scanWords.push(...ScribeText.words(locationText));
+      capitalizedSources.push(locationText);
     }
     const scanWordsJoined = scanWords.join(settings.Space);
     const scanTokenSet = new Set(scanWords);
-    const fuzzyScanTokens = [...scanTokenSet].filter(
-      (token) => token.length >= settings.FuzzyMentionMinLength,
-    );
     const stopTokenSet = new Set(settings.MentionStopTokens);
+    const fuzzyScanTokenSet = new Set();
+    for (const rawSource of capitalizedSources) {
+      if (typeof rawSource === defaults.StringType && rawSource.length > settings.Zero) {
+        for (const match of rawSource.matchAll(settings.CapitalizedTokenPattern)) {
+          for (const token of ScribeText.words(match[settings.Zero])) {
+            if (token.length >= settings.FuzzyMentionMinLength && !stopTokenSet.has(token)) {
+              fuzzyScanTokenSet.add(token);
+            }
+          }
+        }
+      }
+    }
+    const fuzzyScanTokens = [...fuzzyScanTokenSet];
 
     for (const subject of state.subjects) {
       if (subject.mergedInto !== null || relevantSubjectIds.has(subject.id)) {

@@ -2,7 +2,7 @@
 
 Date: 2026-12-13
 Scope: `universe/worlds`
-Status: Builder-reviewed draft (pending operator approval — do not implement yet)
+Status: Approved (2026-12-14)
 
 ## Summary
 
@@ -139,7 +139,7 @@ Add a private helper `this.#collectRelevantSubjectIds({ state, message, messages
    - `MaxReasoningHeadroom: 1500`
    - Keep `PedantService.Prompt` intact as the base prompt for reasoning-enabled attempts.
    - Add `PedantService.PromptWithScratchpad`: identical to `PedantService.Prompt` except the format sentence replaces `'Answer with these three blocks, each starting with its === line. Leave a block out if it has nothing. Write nothing else.'` with:
-     `'First write a <check>...</check> block (at most 5 short lines) verifying each candidate against the LEDGER and REPLY—discarding anything that is not a true factual impossibility, leak, or misspelling. Then answer with these three blocks, each starting with its === line (or (none) if nothing remains). Leave an empty block out. Write nothing else outside <check> and the === blocks.'`
+     `'First write a <check>...</check> block (at most 5 short lines) verifying each candidate against the LEDGER and REPLY—discarding anything about a different person/group/object or not a true factual impossibility, leak, or misspelling. Then answer with these three blocks, each starting with its === line (or (none) if nothing remains). Leave an empty block out. Write nothing else outside <check> and the === blocks.'`
    - Add static `PedantService.buildSystemPrompt({ nonExplicit = false, includeScratchpad = false } = {})`:
      - Picks `includeScratchpad ? PedantService.PromptWithScratchpad : PedantService.Prompt`, then applies `ContentGuidance.withLogicRetry(basePrompt, nonExplicit)`.
 

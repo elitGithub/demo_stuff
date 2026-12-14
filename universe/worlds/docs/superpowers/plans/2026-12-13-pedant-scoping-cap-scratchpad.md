@@ -3,14 +3,14 @@
 Date: 2026-12-13
 Spec: `docs/superpowers/specs/2026-12-13-pedant-scoping-cap-scratchpad-design.md`
 Scope: `universe/worlds`
-Status: Draft (deferred by operator while UI Overhaul Phase 1 is in progress — do not implement yet)
+Status: Ready for operator approval (refreshed 2026-12-14 against HEAD `aefe4be` + uncommitted Findings Task 3)
 
 ## Task Breakdown
 
 Two focused, commit-sized tasks executed strictly in topological order (Task 1 -> Task 2):
 
 1. **Task 1 — `OpenRouterClient` & `FormatRepair` `maxReasoningHeadroom` ceiling** (`src/openrouter/OpenRouterClient.mjs`, `src/openrouter/FormatRepair.mjs`, `tests/openrouter.test.mjs`, `tests/format-repair.test.mjs`)
-2. **Task 2 — `PedantService` scoped `LEDGER`, budgeted/scene-bounded `RECENT MESSAGES`, output cap, and `<check>` scratchpad** (`src/scribe/PedantService.mjs`, `tests/scribe.test.mjs`)
+2. **Task 2 — `PedantService` scoped `LEDGER`, budgeted/scene-bounded `RECENT MESSAGES`, output cap, `<check>` scratchpad & ledger update** (`src/scribe/PedantService.mjs`, `tests/scribe.test.mjs`, `docs/MAJOR-TASKS-LEDGER.md`)
 
 ---
 
@@ -82,7 +82,7 @@ Two focused, commit-sized tasks executed strictly in topological order (Task 1 -
      - `import { ReasoningEffort } from '../store/enums/ReasoningEffort.mjs';`
    - Prompt constants & helper:
      - Keep `PedantService.Prompt` unchanged for reasoning-enabled attempts.
-     - Add `PedantService.PromptWithScratchpad`: built from the same prompt lines except the format instruction requests a brief `<check>...</check>` block (at most 5 short lines) before the `===` blocks (or `(none)`).
+     - Add `PedantService.PromptWithScratchpad`: built from the same prompt lines except the format instruction requests a brief `<check>...</check>` block (at most 5 short lines) verifying each candidate against `LEDGER` and `REPLY`—discarding anything about a different person/group/object or not a true factual impossibility, leak, or misspelling—before the `===` blocks (or `(none)`).
      - Add static `PedantService.buildSystemPrompt({ nonExplicit = false, includeScratchpad = false } = {})` returning `ContentGuidance.withLogicRetry(includeScratchpad ? PedantService.PromptWithScratchpad : PedantService.Prompt, nonExplicit)`.
    - Update `PedantService.Settings`:
      - `MaxRecentMessages: 20` (replaces `10`).
@@ -109,7 +109,7 @@ Two focused, commit-sized tasks executed strictly in topological order (Task 1 -
      - Otherwise `isExplicitNone = (!hadScratchpad && text.trim().length === parse.Zero) || (!hasValidBlock && !sawIgnoredBlock && explicitNoneLines > parse.Zero && unrecognizedContentLines === parse.Zero)`.
    - Stored-message backfill when `beats !== null` in `checkTurn()`:
      - Look up `storedMessage = messages.find((item) => item.id === turnWithBeats.id) ?? null`.
-     - If `turnWithBeats.sceneNumber === undefined || turnWithBeats.sceneNumber === null`, preserve `storedMessage?.sceneNumber` when constructing `message`; same for `sceneStateAfter`.
+     - Because `ScribeIntakeAdapter.fromTurns` defaults missing `turn.sceneNumber` to `1` (`ScribeIntakeAdapter.mjs:216`), check `turnWithBeats` BEFORE calling `fromTurns` (never rely on `message.sceneNumber` being null/undefined): pass `{ ...turnWithBeats, ...(turnWithBeats.sceneNumber === undefined || turnWithBeats.sceneNumber === null ? { sceneNumber: storedMessage?.sceneNumber } : {}), ...(turnWithBeats.sceneStateAfter === undefined || turnWithBeats.sceneStateAfter === null ? { sceneStateAfter: storedMessage?.sceneStateAfter ?? null } : {}) }` into `ScribeIntakeAdapter.fromTurns([hydratedTurn], ...)`.
    - Scoped `LEDGER` subject resolution in `checkTurn()`:
      - Collect `activeEncounterNpcs = typeof this.#store.listAllEncounterNpcs === 'function' ? this.#store.listAllEncounterNpcs(campaignId).filter((npc) => npc.presence === EncounterNpcPresence.Active || npc.presence === EncounterNpcPresence.Remote) : []`.
      - Resolve `relevantSubjectIds` (Set of `ScribeKnowledge.survivor(state, id)`):
@@ -137,12 +137,12 @@ Two focused, commit-sized tasks executed strictly in topological order (Task 1 -
 
 ### Tests to Update & Add (`universe/worlds/tests/scribe.test.mjs`)
 
-2. **Existing tests to update for the new contract:**
-   - `ExpectedPedantSettings` (`lines 6582-6627`, `8146`).
-   - `lines 7682, 7697, 7710-7749, 7775`: `PedantService.buildSystemPrompt({ includeScratchpad: true })` and `Math.min(BudgetSuite.ReplyReserve, PedantService.Settings.MaxOutputTokens)` (`1500`).
-   - `lines 7794, 7941-7969`: mandatory-overflow context calculation against Pedant's `1500` reserve.
-   - `lines 7853-7860, 7873-7882, 7927-7939`: `MaxRecent` (`20`), `MinRecentMessages: 2` floor, `RecentMessagesMaxChars: 8000`, and `requestFits` system prompt/reserve.
-   - `lines 11478-11517` (`SCRIBE_TASK1_HYGIENE_SUITE`): `HighReserve: 8000` -> Pedant `1500`; `LowReserve: 500` -> Pedant `500`.
+2. **Existing tests to update for the new contract (line numbers verified against current `tests/scribe.test.mjs`):**
+   - `ExpectedPedantSettings` (`lines 6583-6628`, `8147`).
+   - `lines 7683, 7698-7700, 7711-7750, 7776-7778`: `PedantService.buildSystemPrompt({ includeScratchpad: true })` and `Math.min(BudgetSuite.ReplyReserve, PedantService.Settings.MaxOutputTokens)` (`1500`).
+   - `lines 7795, 7942-7970`: mandatory-overflow context calculation against Pedant's `1500` reserve.
+   - `lines 7854-7861, 7872-7883, 7928-7940`: `MaxRecent` (`20`), `MinRecentMessages: 2` floor, `RecentMessagesMaxChars: 8000`, and `requestFits` system prompt/reserve.
+   - `lines 11479-11515` (`SCRIBE_TASK1_HYGIENE_SUITE`): `HighReserve: 8000` -> Pedant `1500`; `LowReserve: 500` -> Pedant `500`.
 
 3. **New break-it tests to add in `tests/scribe.test.mjs`:**
    - Absent unmentioned character omitted from `LEDGER`, kept in `SUBJECT ROSTER`, and misspelling (`"Dorne"`) still flagged.
@@ -156,7 +156,10 @@ Two focused, commit-sized tasks executed strictly in topological order (Task 1 -
    - `reasoning: none` -> `max_tokens: 1500` + `<check>` prompt; `reasoning: minimal` -> `max_tokens: 3000` + base `Prompt` (no `<check>`); Pedant `FormatRepair` forwards `maxTokens: 1500` + `maxReasoningHeadroom: 1500`.
    - `PedantService.parseReply`: strips `<check>...</check>` before `===` blocks and before `(none)`; rejects scratchpad-only `<check>...</check>` and unclosed `<check>` so `FormatRepair` triggers instead of silently dropping findings.
 
+4. **Ledger (`universe/worlds/docs/MAJOR-TASKS-LEDGER.md`):**
+   - Move `Pedant Scoping, Output Cap & Non-Reasoning Scratchpad` from `Upcoming Major Tasks` to `Completed Major Tasks` once Task 2 passes review.
+
 ### Verification
 
-- Run `node --test tests/scribe.test.mjs` and the full suite `npm test` in `universe/worlds`.
-- Run `node /var/www/demo_stuff/.agents/skills/code-law-audit/scripts/audit-js-diff.mjs` before reviewer dispatch.
+- Run `node --test tests/scribe.test.mjs` and the full suite `node --test tests/*.test.mjs` in `universe/worlds`.
+- Run `node /var/www/demo_stuff/.agents/skills/code-law-audit/scripts/audit-js-diff.mjs --git-changed` before reviewer dispatch.

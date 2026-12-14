@@ -3,7 +3,7 @@
 Date: 2026-12-14
 Spec: `docs/superpowers/specs/2026-12-14-campaign-favicon-and-title-design.md`
 Scope: `universe/worlds`
-Status: Approved (2026-12-14; Task 1 complete, awaiting operator commit before Task 2)
+Status: Complete (Tasks 1–2 finished 2026-12-14)
 
 ## Task 1 — `CampaignIcon` Module, Static `/favicon.svg` & Unit Tests
 

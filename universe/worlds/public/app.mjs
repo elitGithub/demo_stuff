@@ -3,6 +3,7 @@ import { AlertBanner } from './components/AlertBanner.mjs';
 import { AppearancePrefs } from './components/AppearancePrefs.mjs';
 import { AvatarEditorModal } from './components/AvatarEditorModal.mjs';
 import { CampaignBuilderModal } from './components/CampaignBuilderModal.mjs';
+import { CampaignIcon } from './components/CampaignIcon.mjs';
 import { CampaignModal } from './components/CampaignModal.mjs';
 import { CharacterModal } from './components/CharacterModal.mjs';
 import { ChatView } from './components/ChatView.mjs';
@@ -265,6 +266,9 @@ export class WorldsApp {
     EarlierNoticeSuffix: ' is further back — click Load earlier in chat.',
     MissingTurnNotice: 'Source turn is not in the loaded chat history.',
   });
+  static #Identity = Object.freeze({
+    BadgeSelector: '#campaign-icon-badge',
+  });
 
   #api;
   #rootElement;
@@ -272,7 +276,11 @@ export class WorldsApp {
   #windowRef;
   #storage = null;
   #appearancePrefs;
+  #iconStyle = CampaignIcon.DefaultStyle;
+  #lastDocumentTitle = null;
+  #lastCampaignIconKey = null;
 
+  #campaignIconBadge;
   #campaignSelect;
   #loadMoreCampaignsBtn;
   #newCampaignBtn;
@@ -398,6 +406,7 @@ export class WorldsApp {
     this.#appearancePrefs = AppearancePrefs.load(this.#storage);
     AppearancePrefs.applyToDocument(this.#documentRef, this.#appearancePrefs);
 
+    this.#campaignIconBadge = this.#rootElement.querySelector(WorldsApp.#Identity.BadgeSelector);
     this.#campaignSelect = this.#rootElement.querySelector('#campaign-select');
     this.#loadMoreCampaignsBtn = this.#rootElement.querySelector('#load-more-campaigns-btn');
     this.#newCampaignBtn = this.#rootElement.querySelector('#new-campaign-btn');
@@ -416,6 +425,7 @@ export class WorldsApp {
     this.#approvalBanner = this.#rootElement.querySelector(WorldsApp.#ApprovalNotice.BannerSelector);
     this.#approvalBannerText = this.#rootElement.querySelector(WorldsApp.#ApprovalNotice.TextSelector);
     this.#approvalBannerReviewBtn = this.#rootElement.querySelector(WorldsApp.#ApprovalNotice.ReviewSelector);
+    this.#syncDocumentIdentity(null);
 
     const sceneRibbonContainer = this.#rootElement.querySelector('#scene-ribbon');
     const chatContainer = this.#rootElement.querySelector('#chat-view');
@@ -2412,10 +2422,42 @@ export class WorldsApp {
   }
 
   /**
+   * @param {object | null} activeCampaign
+   * @returns {void}
+   */
+  #syncDocumentIdentity(activeCampaign) {
+    const nextTitle = CampaignIcon.resolveTitle(activeCampaign);
+    const nextIconKey = JSON.stringify([
+      typeof activeCampaign?.id === WorldsApp.#ValueType.String
+        ? activeCampaign.id.trim()
+        : WorldsApp.#EmptyText,
+      typeof activeCampaign?.iconUrl === WorldsApp.#ValueType.String
+        ? activeCampaign.iconUrl.trim()
+        : WorldsApp.#EmptyText,
+      this.#iconStyle,
+    ]);
+    if (nextTitle !== this.#lastDocumentTitle) {
+      CampaignIcon.applyTitle(this.#documentRef, activeCampaign);
+      this.#lastDocumentTitle = nextTitle;
+    }
+    if (nextIconKey !== this.#lastCampaignIconKey) {
+      CampaignIcon.applyIcon({
+        documentRef: this.#documentRef,
+        windowRef: this.#windowRef,
+        badgeElement: this.#campaignIconBadge,
+        campaign: activeCampaign,
+        style: this.#iconStyle,
+      });
+      this.#lastCampaignIconKey = nextIconKey;
+    }
+  }
+
+  /**
    * @returns {void}
    */
   #renderTopBar() {
     const activeCampaign = this.#getActiveCampaign();
+    this.#syncDocumentIdentity(activeCampaign);
     const isTurnRunning = this.#activeTurnController !== null;
 
     const options = [];

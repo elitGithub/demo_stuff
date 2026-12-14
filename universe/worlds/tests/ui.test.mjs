@@ -12,6 +12,7 @@ import { AvatarPromptBuilder } from '../public/components/AvatarPromptBuilder.mj
 import { BeatTextFormatter } from '../public/components/BeatTextFormatter.mjs';
 import { BrainTab } from '../public/components/BrainTab.mjs';
 import { CampaignBuilderModal } from '../public/components/CampaignBuilderModal.mjs';
+import { CampaignIcon } from '../public/components/CampaignIcon.mjs';
 import { CampaignModal } from '../public/components/CampaignModal.mjs';
 import { CharacterModal } from '../public/components/CharacterModal.mjs';
 import { ChatView } from '../public/components/ChatView.mjs';
@@ -278,6 +279,28 @@ function listFilesRecursively(directoryPath) {
   }
   return results.sort();
 }
+
+const FakeDomConstants = Object.freeze({
+  IdPrefix: '#',
+  ClassPrefix: '.',
+  IdSelectorPattern: /^#[A-Za-z_-][A-Za-z0-9_-]*$/,
+  AttrSelectorPattern: /^([a-zA-Z][a-zA-Z0-9-]*)\[([a-zA-Z][a-zA-Z0-9-]*)="([^"]+)"\]$/,
+  FirstSlice: 1,
+  TagCaptureIndex: 1,
+  AttrCaptureIndex: 2,
+  ValueCaptureIndex: 3,
+  HeadTag: 'head',
+  LinkTag: 'link',
+  AttrId: 'id',
+  AttrRel: 'rel',
+  AttrType: 'type',
+  AttrHref: 'href',
+  AttrSrc: 'src',
+  RelIcon: 'icon',
+  SvgMime: 'image/svg+xml',
+  BadgeTag: 'img',
+  BadgeId: 'campaign-icon-badge',
+});
 
 /**
  * @returns {{documentRef: object, createRootShell: () => object}}
@@ -764,18 +787,22 @@ function createFakeDomEnvironment() {
    * @throws {SyntaxError}
    */
   function matchesSelector(element, selector) {
-    if (selector.startsWith('#')) {
-      if (!/^#[A-Za-z_-][A-Za-z0-9_-]*$/.test(selector)) {
+    if (selector.startsWith(FakeDomConstants.IdPrefix)) {
+      if (!FakeDomConstants.IdSelectorPattern.test(selector)) {
         throw new SyntaxError(`'${selector}' is not a valid selector.`);
       }
-      return element.id === selector.slice(1);
+      return element.id === selector.slice(FakeDomConstants.FirstSlice);
     }
-    if (selector.startsWith('.')) {
-      return element.classList.contains(selector.slice(1));
+    if (selector.startsWith(FakeDomConstants.ClassPrefix)) {
+      return element.classList.contains(selector.slice(FakeDomConstants.FirstSlice));
     }
-    const metaMatch = /^meta\[name="([^"]+)"\]$/.exec(selector);
-    if (metaMatch !== null) {
-      return element.tagName === 'META' && element.getAttribute('name') === metaMatch[1];
+    const attrMatch = FakeDomConstants.AttrSelectorPattern.exec(selector);
+    if (attrMatch !== null) {
+      return (
+        element.tagName === attrMatch[FakeDomConstants.TagCaptureIndex].toUpperCase() &&
+        element.getAttribute(attrMatch[FakeDomConstants.AttrCaptureIndex]) ===
+          attrMatch[FakeDomConstants.ValueCaptureIndex]
+      );
     }
     return element.tagName === selector.toUpperCase();
   }
@@ -785,12 +812,23 @@ function createFakeDomEnvironment() {
   metaTag.setAttribute('name', 'worlds-csrf');
   metaTag.setAttribute('content', 'test-csrf-token-hex');
 
+  const faviconLink = new FakeElement(FakeDomConstants.LinkTag);
+  faviconLink.setAttribute(FakeDomConstants.AttrId, CampaignIcon.Dom.FaviconId);
+  faviconLink.setAttribute(FakeDomConstants.AttrRel, FakeDomConstants.RelIcon);
+  faviconLink.setAttribute(FakeDomConstants.AttrType, FakeDomConstants.SvgMime);
+  faviconLink.setAttribute(FakeDomConstants.AttrHref, CampaignIcon.DefaultFaviconHref);
+
+  const headElement = new FakeElement(FakeDomConstants.HeadTag);
+  headElement.append(metaTag, faviconLink);
+
   const bodyElement = new FakeElement('body');
   const documentElement = new FakeElement('html');
 
   const documentRef = {
+    head: headElement,
     body: bodyElement,
     documentElement,
+    title: CampaignIcon.DefaultTitle,
     hidden: false,
     scrollLog,
     /**
@@ -875,7 +913,8 @@ function createFakeDomEnvironment() {
      * @throws {SyntaxError}
      */
     getElementById(elementId) {
-      return bodyElement.querySelector(`#${elementId}`);
+      const idSelector = `${FakeDomConstants.IdPrefix}${elementId}`;
+      return headElement.querySelector(idSelector) ?? bodyElement.querySelector(idSelector);
     },
     /**
      * @param {string} selector
@@ -883,10 +922,7 @@ function createFakeDomEnvironment() {
      * @throws {SyntaxError}
      */
     querySelector(selector) {
-      if (matchesSelector(metaTag, selector)) {
-        return metaTag;
-      }
-      return bodyElement.querySelector(selector);
+      return headElement.querySelector(selector) ?? bodyElement.querySelector(selector);
     },
   };
 
@@ -900,6 +936,7 @@ function createFakeDomEnvironment() {
     workspaceGrid.className = 'workspace-grid';
     root.append(workspaceGrid);
     const ids = [
+      [FakeDomConstants.BadgeTag, FakeDomConstants.BadgeId],
       ['select', 'campaign-select'],
       ['button', 'load-more-campaigns-btn'],
       ['button', 'new-campaign-btn'],
@@ -926,6 +963,9 @@ function createFakeDomEnvironment() {
     for (const [tag, elementId] of ids) {
       const node = new FakeElement(tag);
       node.id = elementId;
+      if (elementId === FakeDomConstants.BadgeId) {
+        node.setAttribute(FakeDomConstants.AttrSrc, CampaignIcon.DefaultFaviconHref);
+      }
       root.append(node);
     }
     bodyElement.append(root);
@@ -1624,6 +1664,7 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
 
     const indexHtml = fs.readFileSync(path.join(PublicDirPath, 'index.html'), 'utf8');
     assert.ok(indexHtml.includes('<meta name="worlds-csrf" content="__CSRF_TOKEN__">'));
+    assert.ok(indexHtml.includes('<link id="app-favicon" rel="icon" type="image/svg+xml" href="/favicon.svg">'));
     assert.ok(indexHtml.includes('<link rel="stylesheet" href="/styles.css">'));
     assert.ok(indexHtml.includes('<script type="module" src="/app.mjs"></script>'));
 
@@ -1635,6 +1676,7 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
       }
     }
     for (const requiredClass of [
+      '.campaign-icon-badge',
       '.avatar-sage',
       '.avatar-rose',
       '.avatar-amber',
@@ -41118,5 +41160,421 @@ describe(TellScribeAndComposerEventSuite.SuiteName, () => {
     await Promise.resolve();
     await Promise.resolve();
     assert.equal(eventTrayEl.classList.contains(suite.Class.Hidden), true);
+  });
+});
+
+const CampaignIdentityUiSuite = Object.freeze({
+  SuiteTitle: 'Campaign favicon, top-bar badge, and dynamic document.title integration',
+  BaseOrigin: 'http://localhost',
+  DataUriPrefix: 'data:image/svg+xml;charset=utf-8,',
+  Number: Object.freeze({
+    Zero: 0,
+    One: 1,
+    StatusOk: 200,
+  }),
+  Method: Object.freeze({
+    Get: 'GET',
+    Patch: 'PATCH',
+    Delete: 'DELETE',
+  }),
+  Route: Object.freeze({
+    Health: '/api/health',
+    Settings: '/api/settings',
+    Models: '/api/models',
+    Campaigns: '/api/campaigns',
+    ProtocolDefaults: '/api/protocol/defaults',
+    TurnsSuffix: '/turns',
+    CharactersSuffix: '/characters',
+    EncountersSuffix: '/encounter-npcs',
+    HooksSuffix: '/hooks',
+    FindingsSuffix: '/findings',
+    MemorySuffix: '/memory',
+    BrainSuffix: '/brain',
+    BookkeepingSuffix: '/bookkeeping',
+    ProtocolSuffix: '/protocol',
+    UnexpectedPrefix: 'Unexpected route: ',
+  }),
+  Selector: Object.freeze({
+    Badge: '#campaign-icon-badge',
+    CampaignSelect: '#campaign-select',
+    EditCampaignBtn: '#edit-campaign-btn',
+    ModalRoot: '#modal-root',
+    CampaignTitleInput: '#campaign-title-input',
+    Form: 'form',
+  }),
+  Attr: Object.freeze({
+    Href: 'href',
+    Type: 'type',
+    Src: 'src',
+  }),
+  Event: Object.freeze({
+    Input: 'input',
+    Change: 'change',
+    Click: 'click',
+    Submit: 'submit',
+    VisibilityChange: 'visibilitychange',
+  }),
+  Label: Object.freeze({
+    SaveButton: 'Save',
+    DeleteButton: 'Delete',
+    ConfirmDeleteButton: 'Delete Campaign',
+    OkStatus: 'ok',
+    CatalogSource: 'cache',
+    CatalogFetchedAt: '2026-12-14T00:00:00.000Z',
+    MemorySectionSubjects: 'subjects',
+    EmptyText: '',
+  }),
+  Sample: Object.freeze({
+    CampaignA: Object.freeze({
+      id: 'camp-identity-alpha',
+      title: 'Ashen Crown',
+      campaignType: CampaignType.Ensemble,
+      premise: 'Two rival guilds bargain over a frozen lighthouse.',
+      secretPremise: '',
+      setting: 'Harbor watch',
+      turnDuration: 5,
+      autoAdvanceClock: true,
+      sceneState: {
+        location: 'Outer Pier',
+        daylight: 'dusk',
+        busyLevel: 'quiet',
+        summary: 'Fog gathers at the breakwater.',
+      },
+      playerCharacterId: null,
+      narratorEnabled: true,
+      directorEnabled: true,
+      scribeInterval: 10,
+      bookPassInterval: 50,
+      modelSettings: {},
+      createdAt: '2026-12-14T10:00:00.000Z',
+      updatedAt: '2026-12-14T10:00:00.000Z',
+    }),
+    CampaignB: Object.freeze({
+      id: 'camp-identity-beta',
+      title: 'Sunken Observatory',
+      campaignType: CampaignType.Ensemble,
+      premise: 'Scholars map stars beneath a flooded dome.',
+      secretPremise: '',
+      setting: 'Tidal vault',
+      turnDuration: 5,
+      autoAdvanceClock: true,
+      sceneState: {
+        location: 'Astrolabe Well',
+        daylight: 'night',
+        busyLevel: 'busy',
+        summary: 'Water laps the brass plinth.',
+      },
+      playerCharacterId: null,
+      narratorEnabled: true,
+      directorEnabled: true,
+      scribeInterval: 10,
+      bookPassInterval: 50,
+      modelSettings: {},
+      createdAt: '2026-12-14T11:00:00.000Z',
+      updatedAt: '2026-12-14T11:00:00.000Z',
+    }),
+    RenamedTitleA: 'Ashen Crown: Second Bell',
+  }),
+});
+
+/**
+ * @param {Array<object>} initialCampaigns
+ * @returns {{app: WorldsApp, shell: object, documentRef: object, faviconEl: object, badgeEl: object, calls: {health: number}, getHrefSetCount: () => number, resetHrefSetCount: () => void}}
+ * @throws {Error}
+ */
+function createCampaignIdentityHarness(initialCampaigns) {
+  const suite = CampaignIdentityUiSuite;
+  const { documentRef, createRootShell } = createFakeDomEnvironment();
+  const { windowRef } = createDesktopWindowMock();
+  const shell = createRootShell();
+  const faviconEl = documentRef.getElementById(CampaignIcon.Dom.FaviconId);
+  const badgeEl = shell.querySelector(suite.Selector.Badge);
+
+  let hrefSetCount = suite.Number.Zero;
+  const originalSetAttribute = faviconEl.setAttribute.bind(faviconEl);
+  /**
+   * @param {string} attrName
+   * @param {string} attrValue
+   * @returns {void}
+   */
+  faviconEl.setAttribute = (attrName, attrValue) => {
+    if (attrName === suite.Attr.Href) {
+      hrefSetCount += suite.Number.One;
+    }
+    originalSetAttribute(attrName, attrValue);
+  };
+
+  let campaigns = initialCampaigns.map((entry) => ({ ...entry }));
+  const currentSettings = buildBrowserSettings();
+  const calls = { health: suite.Number.Zero };
+
+  const api = new WorldsApi({
+    documentRef,
+    fetchImpl: async (url, requestOptions = {}) => {
+      const method = requestOptions.method ?? suite.Method.Get;
+      const pathname = new URL(url, suite.BaseOrigin).pathname;
+
+      if (pathname === suite.Route.Health && method === suite.Method.Get) {
+        calls.health += suite.Number.One;
+        return jsonResponse(suite.Number.StatusOk, {
+          status: suite.Label.OkStatus,
+          dailySpend: { totalUsd: suite.Number.Zero, unpricedCount: suite.Number.Zero },
+          sync: {
+            mode: WorldsApp.SyncUi.Modes.R2,
+            status: WorldsApp.SyncUi.Statuses.Synced,
+          },
+        });
+      }
+      if (pathname === suite.Route.Settings && method === suite.Method.Get) {
+        return jsonResponse(suite.Number.StatusOk, currentSettings);
+      }
+      if (pathname === suite.Route.Models && method === suite.Method.Get) {
+        return jsonResponse(suite.Number.StatusOk, {
+          source: suite.Label.CatalogSource,
+          fetchedAt: suite.Label.CatalogFetchedAt,
+          stale: false,
+          warning: suite.Label.EmptyText,
+          recommended: [],
+          openrouter: [],
+        });
+      }
+      if (pathname === suite.Route.Campaigns && method === suite.Method.Get) {
+        return jsonResponse(suite.Number.StatusOk, {
+          items: campaigns,
+          total: campaigns.length,
+          nextCursor: null,
+        });
+      }
+      if (pathname === suite.Route.ProtocolDefaults && method === suite.Method.Get) {
+        return jsonResponse(suite.Number.StatusOk, HarnessDefaults.Protocol);
+      }
+      if (pathname.endsWith(suite.Route.ProtocolSuffix) && method === suite.Method.Get) {
+        return jsonResponse(suite.Number.StatusOk, HarnessDefaults.Protocol);
+      }
+      if (pathname.endsWith(suite.Route.TurnsSuffix) && method === suite.Method.Get) {
+        return jsonResponse(suite.Number.StatusOk, { items: [], nextCursor: null });
+      }
+      if (pathname.endsWith(suite.Route.CharactersSuffix) && method === suite.Method.Get) {
+        return jsonResponse(suite.Number.StatusOk, {
+          items: [],
+          total: suite.Number.Zero,
+          nextCursor: null,
+        });
+      }
+      if (pathname.endsWith(suite.Route.EncountersSuffix) && method === suite.Method.Get) {
+        return jsonResponse(suite.Number.StatusOk, {
+          items: [],
+          total: suite.Number.Zero,
+          nextCursor: null,
+        });
+      }
+      if (pathname.endsWith(suite.Route.HooksSuffix) && method === suite.Method.Get) {
+        return jsonResponse(suite.Number.StatusOk, {
+          items: [],
+          total: suite.Number.Zero,
+          nextCursor: null,
+        });
+      }
+      if (pathname.endsWith(suite.Route.FindingsSuffix) && method === suite.Method.Get) {
+        return jsonResponse(suite.Number.StatusOk, {
+          items: [],
+          total: suite.Number.Zero,
+          nextCursor: null,
+        });
+      }
+      if (pathname.endsWith(suite.Route.MemorySuffix) && method === suite.Method.Get) {
+        return jsonResponse(suite.Number.StatusOk, {
+          section: suite.Label.MemorySectionSubjects,
+          items: [],
+          total: suite.Number.Zero,
+          nextCursor: null,
+          counts: {
+            subjects: suite.Number.Zero,
+            facts: suite.Number.Zero,
+            relations: suite.Number.Zero,
+            threads: suite.Number.Zero,
+            rulings: suite.Number.Zero,
+          },
+        });
+      }
+      if (pathname.endsWith(suite.Route.BrainSuffix) && method === suite.Method.Get) {
+        return jsonResponse(suite.Number.StatusOk, HarnessDefaults.ZeroBrainStatus);
+      }
+      if (pathname.endsWith(suite.Route.BookkeepingSuffix) && method === suite.Method.Get) {
+        return jsonResponse(suite.Number.StatusOk, HarnessDefaults.IdleBookkeepingStatus);
+      }
+      if (pathname.startsWith(`${suite.Route.Campaigns}/`) && method === suite.Method.Patch) {
+        const campaignId = decodeURIComponent(pathname.slice(`${suite.Route.Campaigns}/`.length));
+        const patch = JSON.parse(requestOptions.body);
+        campaigns = campaigns.map((entry) => (
+          entry.id === campaignId ? { ...entry, ...patch } : entry
+        ));
+        const updated = campaigns.find((entry) => entry.id === campaignId) ?? null;
+        return jsonResponse(suite.Number.StatusOk, updated);
+      }
+      if (pathname.startsWith(`${suite.Route.Campaigns}/`) && method === suite.Method.Delete) {
+        const campaignId = decodeURIComponent(pathname.slice(`${suite.Route.Campaigns}/`.length));
+        campaigns = campaigns.filter((entry) => entry.id !== campaignId);
+        return jsonResponse(suite.Number.StatusOk, { deleted: true });
+      }
+      throw new Error(`${suite.Route.UnexpectedPrefix}${method} ${pathname}`);
+    },
+  });
+
+  const app = new WorldsApp({
+    api,
+    rootElement: shell,
+    documentRef,
+    windowRef,
+    brainRefreshDebounceMs: HarnessDefaults.BrainRefreshDebounceMs,
+    bookkeepingPollIntervalMs: HarnessDefaults.BookkeepingPollIntervalMs,
+    healthPollIntervalMs: HarnessDefaults.HealthPollIntervalMs,
+  });
+
+  return {
+    app,
+    shell,
+    documentRef,
+    faviconEl,
+    badgeEl,
+    calls,
+    /**
+     * @returns {number}
+     */
+    getHrefSetCount() {
+      return hrefSetCount;
+    },
+    /**
+     * @returns {void}
+     */
+    resetHrefSetCount() {
+      hrefSetCount = suite.Number.Zero;
+    },
+  };
+}
+
+describe(CampaignIdentityUiSuite.SuiteTitle, () => {
+  it('keeps default Worlds title and /favicon.svg when booting with zero campaigns', async (testContext) => {
+    const suite = CampaignIdentityUiSuite;
+    const harness = createCampaignIdentityHarness([]);
+    testContext.after(() => {
+      harness.app.destroy();
+    });
+
+    await harness.app.init();
+
+    assert.equal(harness.documentRef.title, CampaignIcon.DefaultTitle);
+    assert.equal(harness.faviconEl.getAttribute(suite.Attr.Href), CampaignIcon.DefaultFaviconHref);
+    assert.equal(harness.faviconEl.getAttribute(suite.Attr.Type), FakeDomConstants.SvgMime);
+    assert.equal(harness.badgeEl.getAttribute(suite.Attr.Src), CampaignIcon.DefaultFaviconHref);
+    assert.equal(harness.badgeEl.getAttribute(CampaignIcon.Dom.BadgeKindAttr), CampaignIcon.Kind.Default);
+  });
+
+  it('sets active campaign title and deterministic procedural SVG on both favicon and badge, and updates on switch', async (testContext) => {
+    const suite = CampaignIdentityUiSuite;
+    const harness = createCampaignIdentityHarness([suite.Sample.CampaignA, suite.Sample.CampaignB]);
+    testContext.after(() => {
+      harness.app.destroy();
+    });
+
+    await harness.app.init();
+    await waitForUiSyncCondition(() => harness.documentRef.title === suite.Sample.CampaignA.title);
+
+    const hrefA = harness.faviconEl.getAttribute(suite.Attr.Href);
+    assert.ok(hrefA.startsWith(suite.DataUriPrefix));
+    assert.equal(harness.badgeEl.getAttribute(suite.Attr.Src), hrefA);
+    assert.equal(harness.badgeEl.getAttribute(CampaignIcon.Dom.BadgeKindAttr), CampaignIcon.Kind.Procedural);
+
+    const campaignSelect = harness.shell.querySelector(suite.Selector.CampaignSelect);
+    campaignSelect.value = suite.Sample.CampaignB.id;
+    await campaignSelect.dispatchEvent(suite.Event.Change);
+    await waitForUiSyncCondition(() => harness.documentRef.title === suite.Sample.CampaignB.title);
+
+    const hrefB = harness.faviconEl.getAttribute(suite.Attr.Href);
+    assert.ok(hrefB.startsWith(suite.DataUriPrefix));
+    assert.notEqual(hrefB, hrefA);
+    assert.equal(harness.badgeEl.getAttribute(suite.Attr.Src), hrefB);
+    assert.equal(harness.badgeEl.getAttribute(CampaignIcon.Dom.BadgeKindAttr), CampaignIcon.Kind.Procedural);
+  });
+
+  it('updates document.title when renaming active campaign without rewriting favicon href', async (testContext) => {
+    const suite = CampaignIdentityUiSuite;
+    const harness = createCampaignIdentityHarness([suite.Sample.CampaignA]);
+    testContext.after(() => {
+      harness.app.destroy();
+    });
+
+    await harness.app.init();
+    await waitForUiSyncCondition(() => harness.documentRef.title === suite.Sample.CampaignA.title);
+
+    const initialHref = harness.faviconEl.getAttribute(suite.Attr.Href);
+    harness.resetHrefSetCount();
+
+    const editBtn = harness.shell.querySelector(suite.Selector.EditCampaignBtn);
+    await editBtn.dispatchEvent(suite.Event.Click);
+
+    const modalRoot = harness.shell.querySelector(suite.Selector.ModalRoot);
+    await waitForUiSyncCondition(() => {
+      const saveBtn = findButton(modalRoot, suite.Label.SaveButton);
+      return saveBtn !== null && saveBtn.disabled === false;
+    });
+
+    const titleInput = modalRoot.querySelector(suite.Selector.CampaignTitleInput);
+    titleInput.value = suite.Sample.RenamedTitleA;
+    await titleInput.dispatchEvent(suite.Event.Input);
+    await modalRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    await waitForUiSyncCondition(() => harness.documentRef.title === suite.Sample.RenamedTitleA);
+
+    assert.equal(harness.faviconEl.getAttribute(suite.Attr.Href), initialHref);
+    assert.equal(harness.badgeEl.getAttribute(suite.Attr.Src), initialHref);
+    assert.equal(harness.getHrefSetCount(), suite.Number.Zero);
+  });
+
+  it('reverts document.title, favicon, and badge to defaults when deleting the last active campaign', async (testContext) => {
+    const suite = CampaignIdentityUiSuite;
+    const harness = createCampaignIdentityHarness([suite.Sample.CampaignA]);
+    testContext.after(() => {
+      harness.app.destroy();
+    });
+
+    await harness.app.init();
+    await waitForUiSyncCondition(() => harness.documentRef.title === suite.Sample.CampaignA.title);
+
+    await harness.shell.querySelector(suite.Selector.EditCampaignBtn).dispatchEvent(suite.Event.Click);
+    const modalRoot = harness.shell.querySelector(suite.Selector.ModalRoot);
+    await waitForUiSyncCondition(() => findButton(modalRoot, suite.Label.DeleteButton) !== null);
+    await findButton(modalRoot, suite.Label.DeleteButton).dispatchEvent(suite.Event.Click);
+
+    await waitForUiSyncCondition(() => findButton(modalRoot, suite.Label.ConfirmDeleteButton) !== null);
+    await findButton(modalRoot, suite.Label.ConfirmDeleteButton).dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => harness.documentRef.title === CampaignIcon.DefaultTitle);
+
+    assert.equal(harness.faviconEl.getAttribute(suite.Attr.Href), CampaignIcon.DefaultFaviconHref);
+    assert.equal(harness.badgeEl.getAttribute(suite.Attr.Src), CampaignIcon.DefaultFaviconHref);
+    assert.equal(harness.badgeEl.getAttribute(CampaignIcon.Dom.BadgeKindAttr), CampaignIcon.Kind.Default);
+  });
+
+  it('does not redundantly overwrite favicon href during unrelated top-bar re-renders', async (testContext) => {
+    const suite = CampaignIdentityUiSuite;
+    const harness = createCampaignIdentityHarness([suite.Sample.CampaignA]);
+    testContext.after(() => {
+      harness.app.destroy();
+    });
+
+    await harness.app.init();
+    await waitForUiSyncCondition(() => harness.documentRef.title === suite.Sample.CampaignA.title);
+
+    const initialHref = harness.faviconEl.getAttribute(suite.Attr.Href);
+    const initialHealthCalls = harness.calls.health;
+    harness.resetHrefSetCount();
+
+    await harness.documentRef.dispatchDocumentEvent(suite.Event.VisibilityChange);
+    await waitForUiSyncCondition(() => harness.calls.health >= initialHealthCalls + suite.Number.One);
+    await Promise.resolve();
+
+    assert.equal(harness.documentRef.title, suite.Sample.CampaignA.title);
+    assert.equal(harness.faviconEl.getAttribute(suite.Attr.Href), initialHref);
+    assert.equal(harness.badgeEl.getAttribute(suite.Attr.Src), initialHref);
+    assert.equal(harness.getHrefSetCount(), suite.Number.Zero);
   });
 });

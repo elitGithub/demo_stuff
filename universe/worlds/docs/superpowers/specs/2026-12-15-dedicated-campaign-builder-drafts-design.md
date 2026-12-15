@@ -2,7 +2,7 @@
 
 Date: 2026-12-15
 Scope: `universe/worlds`
-Status: Builder-reviewed (pending operator approval)
+Status: Implemented (Tasks 1–4 complete, 2026-12-15)
 
 ## 1. Goal & Strategic Context
 

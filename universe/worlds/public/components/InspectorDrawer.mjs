@@ -1379,7 +1379,9 @@ export class InspectorDrawer {
       }
     }
     this.#encountersTab.setCampaign(campaign, { resetDraft });
-    this.#glossaryTab.setCampaign(nextId);
+    this.#glossaryTab.setCampaign(nextId, {
+      campaignTitle: campaign?.title ?? InspectorDrawer.#EmptyText,
+    });
     if (previousId !== nextId) {
       this.#castLoadState = nextId === null
         ? InspectorDrawer.#CastLoadState.Ready

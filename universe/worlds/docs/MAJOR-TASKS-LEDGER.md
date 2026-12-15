@@ -77,7 +77,7 @@ Living index of completed foundations and upcoming major initiatives discussed f
 
 - **Reference:** `public/app.mjs`, `public/components/CampaignBuilderModal.mjs`, `public/components/InspectorDrawer.mjs`, `src/sync/WorldSync.mjs`, `docs/superpowers/specs/2026-12-15-world-templates-character-library-design.md`, `docs/superpowers/plans/2026-12-15-world-templates-character-library.md`
 - **Status:** Split into three waves (`2A -> 2B -> 2C`) by operator ruling on 2026-12-15. General UI principle (operator 2026-12-15): remove most large modals unless they are for small focused tasks (`ConfirmModal`, `AvatarEditorModal`).
-- **Wave 2A — World Templates & Character Library (In progress — Task 1 [`9281076`] & Task 2 complete, Tasks 3–4 remaining):**
+- **Wave 2A — World Templates & Character Library (In progress — Task 1 [`9281076`], Task 2 [`22e9fb5`] & Task 3 complete, Task 4 remaining):**
   - SQLite v15 + R2-synced `world_templates` (typed `[[key]]` variables, modular World Lore entries, extensible `defaults_json` with optional `EncounterConfig` pools & `CampaignRule` toggles) and unified `character_templates` (`role: 'player' | 'cast'` + `character_template_avatars` + `characters.source_template_id` provenance FK for 1-to-many reusable-but-isolated cloning).
   - Six starter fantasy/magic templates seeded once as editable templates with **Restore starters** on demand.
   - Full-page **Library** workspace view (`Play` / `Library` in `#top-bar`), inline editors with AI generation help (`/api/generator/*`) & `AvatarEditorModal` adapter, plus **Save as World Template** / **Save to Library** from existing campaigns/characters. Zero edits to `CampaignBuilderModal.mjs`; no applying templates onto running campaigns.

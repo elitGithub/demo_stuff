@@ -121,6 +121,15 @@ export class GlossaryTab {
     DeleteButtonPrefix: 'glossary-delete-',
     LoadMore: 'glossary-load-more',
     HookPrefix: 'glossary-hook-',
+    SaveTemplateToggle: 'glossary-save-template-toggle',
+    SaveTemplateForm: 'glossary-save-template-form',
+    SaveTemplateName: 'glossary-save-template-name',
+    SaveTemplateDescription: 'glossary-save-template-description',
+    SaveTemplateEncounters: 'glossary-save-template-encounters',
+    SaveTemplateRules: 'glossary-save-template-rules',
+    SaveTemplateCancel: 'glossary-save-template-cancel',
+    SaveTemplateSubmit: 'glossary-save-template-submit',
+    OpenLibraryBtn: 'glossary-open-library-btn',
   });
 
   static #HookSuffix = Object.freeze({
@@ -168,7 +177,10 @@ export class GlossaryTab {
     Actions: 'action-row-end',
     Pager: 'pager-footer',
     AlertInfo: 'inline-alert',
+    AlertSuccess: 'inline-alert is-success',
     AlertDanger: 'inline-alert is-danger',
+    SaveTemplateForm: 'lorebook-form save-template-form',
+    SaveTemplateSuccessRow: 'save-template-success-row',
     PillDefault: 'tag-pill',
     PillWarning: 'tag-pill is-warning',
     PillSuccess: 'tag-pill is-success',
@@ -197,6 +209,8 @@ export class GlossaryTab {
     CreateHook: 'onCreateHook',
     UpdateHook: 'onUpdateHook',
     RequestDeleteHook: 'onRequestDeleteHook',
+    SaveAsTemplate: 'onSaveAsWorldTemplate',
+    OpenLibrary: 'onOpenLibrary',
   });
 
   static #Text = Object.freeze({
@@ -256,6 +270,17 @@ export class GlossaryTab {
     HooksLoading: 'Loading story hooks...',
     HooksEmpty: 'No story hooks yet.',
     RequiredStar: '*',
+    SaveAsTemplate: 'Save as template',
+    SaveTemplateNameLabel: 'Name',
+    SaveTemplateNamePlaceholder: 'World template name',
+    SaveTemplateDescriptionLabel: 'Description',
+    SaveTemplateDescriptionPlaceholder: 'Optional summary of this world template',
+    SaveTemplateEncountersLabel: 'Include encounter defaults',
+    SaveTemplateRulesLabel: 'Include rule toggles',
+    SaveTemplateSubmit: 'Save template',
+    SaveTemplateSuccessPrefix: 'Saved "',
+    SaveTemplateSuccessSuffix: '" to Library.',
+    OpenLibrary: 'Open Library',
   });
 
   static #Errors = Object.freeze({
@@ -283,10 +308,27 @@ export class GlossaryTab {
     HookConsequenceTooLong: `Consequence must be at most ${GlossaryTab.Limits.MaxHookConsequenceLength} characters.`,
     HookConsequenceForbidden: 'Consequence must not contain <, >, or unsupported control characters.',
     InvalidViewMode: 'GlossaryTab viewMode must be all, lore, or hooks.',
+    TemplateNameRequired: 'Template name is required.',
+    TemplateNameTooLong: 'Template name must be at most 120 characters.',
+    TemplateNameForbidden: 'Template name must not contain <, >, or control characters.',
+    TemplateDescriptionTooLong: 'Template description must be at most 1000 characters.',
+    TemplateDescriptionForbidden: 'Template description must not contain <, >, or unsupported control characters.',
+  });
+
+  static #SaveTemplateLimits = Object.freeze({
+    MaxNameLength: 120,
+    MaxDescriptionLength: 1000,
+    DescriptionRows: 2,
+    WorldTemplatesTab: 'world_templates',
+    Zero: 0,
+    FunctionType: 'function',
+    StringType: 'string',
+    ObjectType: 'object',
   });
 
   static #Attribute = Object.freeze({
     AriaRequired: 'aria-required',
+    AriaInvalid: 'aria-invalid',
     AriaLabel: 'aria-label',
     AriaHidden: 'aria-hidden',
     For: 'for',
@@ -343,6 +385,7 @@ export class GlossaryTab {
   #callbacks;
   #requestRender;
   #campaignId = null;
+  #campaignTitle = GlossaryTab.#Empty;
   #campaignVersion = 0;
   #query = GlossaryTab.#Empty;
   #queryDraft = GlossaryTab.#Empty;
@@ -367,6 +410,13 @@ export class GlossaryTab {
   #generatePreview = [];
   #previewBusyIndex = null;
   #previewAddingAll = false;
+  #saveTemplateOpen = false;
+  #saveTemplateDraft = GlossaryTab.#emptySaveTemplateDraft();
+  #saveTemplateSaving = false;
+  #saveTemplateError = GlossaryTab.#Empty;
+  #saveTemplateInvalidName = false;
+  #saveTemplateInvalidDescription = false;
+  #savedTemplateNotice = null;
   #hooksState = GlossaryTab.createEmptyHooksState();
   #viewMode = GlossaryTab.ViewMode.All;
 
@@ -475,6 +525,19 @@ export class GlossaryTab {
       guidance: GlossaryTab.#Empty,
       count: String(GlossaryTab.#DefaultGenerateCount),
       modelOverride: GlossaryTab.#Empty,
+    };
+  }
+
+  /**
+   * @param {string} [defaultName]
+   * @returns {{name: string, description: string, includeEncounters: boolean, includeRules: boolean}}
+   */
+  static #emptySaveTemplateDraft(defaultName = GlossaryTab.#Empty) {
+    return {
+      name: defaultName,
+      description: GlossaryTab.#Empty,
+      includeEncounters: false,
+      includeRules: false,
     };
   }
 
@@ -1143,14 +1206,20 @@ export class GlossaryTab {
 
   /**
    * @param {string | null} campaignId
+   * @param {{campaignTitle?: string}} [options]
    * @returns {void}
    */
-  setCampaign(campaignId) {
+  setCampaign(campaignId, { campaignTitle = GlossaryTab.#Empty } = {}) {
+    const nextTitle = typeof campaignTitle === GlossaryTab.#SaveTemplateLimits.StringType
+      ? campaignTitle.trim()
+      : GlossaryTab.#Empty;
     if (campaignId === this.#campaignId) {
+      this.#campaignTitle = nextTitle;
       return;
     }
     this.#campaignVersion += 1;
     this.#campaignId = campaignId;
+    this.#campaignTitle = nextTitle;
     this.#query = GlossaryTab.#Empty;
     this.#queryDraft = GlossaryTab.#Empty;
     this.#categoryFilter = GlossaryTab.#Empty;
@@ -1174,6 +1243,13 @@ export class GlossaryTab {
     this.#generatePreview = [];
     this.#previewBusyIndex = null;
     this.#previewAddingAll = false;
+    this.#saveTemplateOpen = false;
+    this.#saveTemplateDraft = GlossaryTab.#emptySaveTemplateDraft();
+    this.#saveTemplateSaving = false;
+    this.#saveTemplateError = GlossaryTab.#Empty;
+    this.#saveTemplateInvalidName = false;
+    this.#saveTemplateInvalidDescription = false;
+    this.#savedTemplateNotice = null;
     this.#hooksState = GlossaryTab.createEmptyHooksState();
     this.#requestRender();
   }
@@ -1334,6 +1410,29 @@ export class GlossaryTab {
 
     const headerActions = this.#documentRef.createElement(GlossaryTab.#Tag.Div);
     headerActions.className = GlossaryTab.#Css.HeaderActions;
+    const canSaveAsTemplate = typeof this.#callbacks[GlossaryTab.#Callback.SaveAsTemplate] === GlossaryTab.#SaveTemplateLimits.FunctionType;
+    if (canSaveAsTemplate && !this.#saveTemplateOpen) {
+      headerActions.append(
+        this.#buildButton(GlossaryTab.#Text.SaveAsTemplate, {
+          id: GlossaryTab.#Ids.SaveTemplateToggle,
+          variant: GlossaryTab.#Variant.Secondary,
+          compact: true,
+          disabled: this.#saveTemplateSaving,
+          onClick: () => {
+            this.#saveTemplateOpen = true;
+            this.#saveTemplateDraft = GlossaryTab.#emptySaveTemplateDraft(this.#campaignTitle);
+            this.#saveTemplateError = GlossaryTab.#Empty;
+            this.#saveTemplateInvalidName = false;
+            this.#saveTemplateInvalidDescription = false;
+            this.#savedTemplateNotice = null;
+            this.#addOpen = false;
+            this.#generateOpen = false;
+            this.#editingId = null;
+            this.#requestRender(GlossaryTab.#Ids.SaveTemplateName);
+          },
+        }),
+      );
+    }
     const canGenerate = typeof this.#callbacks[GlossaryTab.#Callback.Generate] === 'function';
     if (canGenerate && !this.#generateOpen) {
       headerActions.append(
@@ -1346,6 +1445,7 @@ export class GlossaryTab {
             this.#generateOpen = true;
             this.#generateError = GlossaryTab.#Empty;
             this.#addOpen = false;
+            this.#saveTemplateOpen = false;
             this.#editingId = null;
             this.#requestRender(GlossaryTab.#Ids.GenerateGuidance);
           },
@@ -1364,6 +1464,7 @@ export class GlossaryTab {
             this.#addError = GlossaryTab.#Empty;
             this.#editingId = null;
             this.#generateOpen = false;
+            this.#saveTemplateOpen = false;
             this.#requestRender(GlossaryTab.#Ids.AddTerm);
           },
         }),
@@ -1373,6 +1474,236 @@ export class GlossaryTab {
       header.append(headerActions);
     }
     section.append(header);
+
+    if (this.#savedTemplateNotice !== null) {
+      const noticeRow = this.#documentRef.createElement(GlossaryTab.#Tag.Div);
+      noticeRow.className = GlossaryTab.#Css.SaveTemplateSuccessRow;
+      noticeRow.append(
+        this.#buildAlert(
+          `${GlossaryTab.#Text.SaveTemplateSuccessPrefix}${this.#savedTemplateNotice.name}${GlossaryTab.#Text.SaveTemplateSuccessSuffix}`,
+          GlossaryTab.#Css.AlertSuccess,
+          false,
+          () => {
+            this.#savedTemplateNotice = null;
+            this.#requestRender();
+          },
+        ),
+      );
+      if (typeof this.#callbacks[GlossaryTab.#Callback.OpenLibrary] === GlossaryTab.#SaveTemplateLimits.FunctionType) {
+        const savedTemplateId = this.#savedTemplateNotice.templateId;
+        noticeRow.append(
+          this.#buildButton(GlossaryTab.#Text.OpenLibrary, {
+            id: GlossaryTab.#Ids.OpenLibraryBtn,
+            variant: GlossaryTab.#Variant.Secondary,
+            compact: true,
+            onClick: () => {
+              this.#callbacks[GlossaryTab.#Callback.OpenLibrary]({
+                tab: GlossaryTab.#SaveTemplateLimits.WorldTemplatesTab,
+                templateId: savedTemplateId,
+              });
+            },
+          }),
+        );
+      }
+      section.append(noticeRow);
+    }
+
+    if (canSaveAsTemplate && this.#saveTemplateOpen) {
+      const saveForm = this.#documentRef.createElement(GlossaryTab.#Tag.Form);
+      saveForm.id = GlossaryTab.#Ids.SaveTemplateForm;
+      saveForm.className = GlossaryTab.#Css.SaveTemplateForm;
+      saveForm.noValidate = true;
+
+      const nameInput = this.#documentRef.createElement(GlossaryTab.#Tag.Input);
+      nameInput.id = GlossaryTab.#Ids.SaveTemplateName;
+      nameInput.type = GlossaryTab.#InputType.Text;
+      nameInput.className = GlossaryTab.#Css.FieldControl;
+      nameInput.required = true;
+      nameInput.setAttribute(GlossaryTab.#Attribute.AriaRequired, GlossaryTab.#Attribute.True);
+      if (this.#saveTemplateInvalidName) {
+        nameInput.setAttribute(GlossaryTab.#Attribute.AriaInvalid, GlossaryTab.#Attribute.True);
+      }
+      nameInput.maxLength = GlossaryTab.#SaveTemplateLimits.MaxNameLength;
+      nameInput.placeholder = GlossaryTab.#Text.SaveTemplateNamePlaceholder;
+      nameInput.value = this.#saveTemplateDraft.name;
+      nameInput.disabled = this.#saveTemplateSaving;
+      nameInput.addEventListener(GlossaryTab.#Event.Input, () => {
+        this.#saveTemplateDraft.name = nameInput.value;
+        this.#saveTemplateInvalidName = false;
+        nameInput.removeAttribute(GlossaryTab.#Attribute.AriaInvalid);
+      });
+      saveForm.append(this.#buildField(GlossaryTab.#Text.SaveTemplateNameLabel, nameInput, { required: true }));
+
+      const descArea = this.#documentRef.createElement(GlossaryTab.#Tag.Textarea);
+      descArea.id = GlossaryTab.#Ids.SaveTemplateDescription;
+      descArea.className = GlossaryTab.#Css.FieldControl;
+      descArea.rows = GlossaryTab.#SaveTemplateLimits.DescriptionRows;
+      descArea.maxLength = GlossaryTab.#SaveTemplateLimits.MaxDescriptionLength;
+      if (this.#saveTemplateInvalidDescription) {
+        descArea.setAttribute(GlossaryTab.#Attribute.AriaInvalid, GlossaryTab.#Attribute.True);
+      }
+      descArea.placeholder = GlossaryTab.#Text.SaveTemplateDescriptionPlaceholder;
+      descArea.value = this.#saveTemplateDraft.description;
+      descArea.disabled = this.#saveTemplateSaving;
+      descArea.addEventListener(GlossaryTab.#Event.Input, () => {
+        this.#saveTemplateDraft.description = descArea.value;
+        this.#saveTemplateInvalidDescription = false;
+        descArea.removeAttribute(GlossaryTab.#Attribute.AriaInvalid);
+      });
+      saveForm.append(this.#buildField(GlossaryTab.#Text.SaveTemplateDescriptionLabel, descArea));
+
+      const encRow = this.#documentRef.createElement(GlossaryTab.#Tag.Label);
+      encRow.className = GlossaryTab.#Css.CheckboxRow;
+      const encCheck = this.#documentRef.createElement(GlossaryTab.#Tag.Input);
+      encCheck.id = GlossaryTab.#Ids.SaveTemplateEncounters;
+      encCheck.type = GlossaryTab.#InputType.Checkbox;
+      encCheck.checked = this.#saveTemplateDraft.includeEncounters;
+      encCheck.disabled = this.#saveTemplateSaving;
+      encCheck.addEventListener(GlossaryTab.#Event.Change, () => {
+        this.#saveTemplateDraft.includeEncounters = encCheck.checked;
+      });
+      const encSpan = this.#documentRef.createElement(GlossaryTab.#Tag.Span);
+      encSpan.textContent = GlossaryTab.#Text.SaveTemplateEncountersLabel;
+      encRow.append(encCheck, encSpan);
+      saveForm.append(encRow);
+
+      const rulesRow = this.#documentRef.createElement(GlossaryTab.#Tag.Label);
+      rulesRow.className = GlossaryTab.#Css.CheckboxRow;
+      const rulesCheck = this.#documentRef.createElement(GlossaryTab.#Tag.Input);
+      rulesCheck.id = GlossaryTab.#Ids.SaveTemplateRules;
+      rulesCheck.type = GlossaryTab.#InputType.Checkbox;
+      rulesCheck.checked = this.#saveTemplateDraft.includeRules;
+      rulesCheck.disabled = this.#saveTemplateSaving;
+      rulesCheck.addEventListener(GlossaryTab.#Event.Change, () => {
+        this.#saveTemplateDraft.includeRules = rulesCheck.checked;
+      });
+      const rulesSpan = this.#documentRef.createElement(GlossaryTab.#Tag.Span);
+      rulesSpan.textContent = GlossaryTab.#Text.SaveTemplateRulesLabel;
+      rulesRow.append(rulesCheck, rulesSpan);
+      saveForm.append(rulesRow);
+
+      if (this.#saveTemplateError.length > GlossaryTab.#SaveTemplateLimits.Zero) {
+        saveForm.append(
+          this.#buildAlert(this.#saveTemplateError, GlossaryTab.#Css.AlertDanger, true, () => {
+            this.#saveTemplateError = GlossaryTab.#Empty;
+            this.#requestRender();
+          }),
+        );
+      }
+
+      const saveActions = this.#documentRef.createElement(GlossaryTab.#Tag.Div);
+      saveActions.className = GlossaryTab.#Css.Actions;
+      saveActions.append(
+        this.#buildButton(GlossaryTab.#Text.Cancel, {
+          id: GlossaryTab.#Ids.SaveTemplateCancel,
+          variant: GlossaryTab.#Variant.Secondary,
+          compact: true,
+          disabled: this.#saveTemplateSaving,
+          onClick: () => {
+            this.#saveTemplateOpen = false;
+            this.#saveTemplateDraft = GlossaryTab.#emptySaveTemplateDraft();
+            this.#saveTemplateError = GlossaryTab.#Empty;
+            this.#saveTemplateInvalidName = false;
+            this.#saveTemplateInvalidDescription = false;
+            this.#requestRender(GlossaryTab.#Ids.SaveTemplateToggle);
+          },
+        }),
+        this.#buildButton(GlossaryTab.#Text.SaveTemplateSubmit, {
+          id: GlossaryTab.#Ids.SaveTemplateSubmit,
+          variant: GlossaryTab.#Variant.Primary,
+          compact: true,
+          type: GlossaryTab.#InputType.Submit,
+          busy: this.#saveTemplateSaving,
+          busyLabel: GlossaryTab.#Text.Saving,
+        }),
+      );
+      saveForm.append(saveActions);
+
+      saveForm.addEventListener(GlossaryTab.#Event.Submit, async (event) => {
+        event.preventDefault();
+        if (this.#saveTemplateSaving) {
+          return;
+        }
+        const rawName = this.#saveTemplateDraft.name;
+        if (GlossaryTab.#ForbiddenPattern.test(rawName)) {
+          this.#saveTemplateError = GlossaryTab.#Errors.TemplateNameForbidden;
+          this.#saveTemplateInvalidName = true;
+          this.#requestRender(GlossaryTab.#Ids.SaveTemplateName);
+          return;
+        }
+        const trimmedName = rawName.trim();
+        if (trimmedName.length === GlossaryTab.#SaveTemplateLimits.Zero) {
+          this.#saveTemplateError = GlossaryTab.#Errors.TemplateNameRequired;
+          this.#saveTemplateInvalidName = true;
+          this.#requestRender(GlossaryTab.#Ids.SaveTemplateName);
+          return;
+        }
+        if (Array.from(trimmedName).length > GlossaryTab.#SaveTemplateLimits.MaxNameLength) {
+          this.#saveTemplateError = GlossaryTab.#Errors.TemplateNameTooLong;
+          this.#saveTemplateInvalidName = true;
+          this.#requestRender(GlossaryTab.#Ids.SaveTemplateName);
+          return;
+        }
+        const descCheck = GlossaryTab.validateMultilineText(this.#saveTemplateDraft.description, {
+          required: false,
+          maxLength: GlossaryTab.#SaveTemplateLimits.MaxDescriptionLength,
+          requiredError: GlossaryTab.#Empty,
+          tooLongError: GlossaryTab.#Errors.TemplateDescriptionTooLong,
+          forbiddenError: GlossaryTab.#Errors.TemplateDescriptionForbidden,
+        });
+        if (descCheck.error !== null) {
+          this.#saveTemplateError = descCheck.error;
+          this.#saveTemplateInvalidDescription = true;
+          this.#requestRender(GlossaryTab.#Ids.SaveTemplateDescription);
+          return;
+        }
+
+        const version = this.#campaignVersion;
+        this.#saveTemplateSaving = true;
+        this.#saveTemplateError = GlossaryTab.#Empty;
+        this.#saveTemplateInvalidName = false;
+        this.#saveTemplateInvalidDescription = false;
+        this.#requestRender(GlossaryTab.#Ids.SaveTemplateSubmit);
+        let returnFocusId = GlossaryTab.#Empty;
+        try {
+          const saved = await this.#callbacks[GlossaryTab.#Callback.SaveAsTemplate]({
+            name: trimmedName,
+            description: descCheck.value,
+            includeEncounters: Boolean(this.#saveTemplateDraft.includeEncounters),
+            includeRules: Boolean(this.#saveTemplateDraft.includeRules),
+          });
+          if (version !== this.#campaignVersion) {
+            return;
+          }
+          const savedObj = saved !== null && typeof saved === GlossaryTab.#SaveTemplateLimits.ObjectType
+            ? saved
+            : null;
+          const templateId = typeof savedObj?.id === GlossaryTab.#SaveTemplateLimits.StringType
+            ? savedObj.id
+            : GlossaryTab.#Empty;
+          const templateName = typeof savedObj?.name === GlossaryTab.#SaveTemplateLimits.StringType
+            ? savedObj.name
+            : trimmedName;
+          this.#saveTemplateOpen = false;
+          this.#saveTemplateDraft = GlossaryTab.#emptySaveTemplateDraft();
+          this.#savedTemplateNotice = { templateId, name: templateName };
+          returnFocusId = GlossaryTab.#Ids.OpenLibraryBtn;
+        } catch (saveError) {
+          if (version !== this.#campaignVersion) {
+            return;
+          }
+          this.#saveTemplateError = ErrorText.of(saveError);
+          returnFocusId = GlossaryTab.#Ids.SaveTemplateName;
+        } finally {
+          if (version === this.#campaignVersion) {
+            this.#saveTemplateSaving = false;
+            this.#requestRender(returnFocusId);
+          }
+        }
+      });
+
+      section.append(saveForm);
+    }
 
     const searchForm = this.#documentRef.createElement(GlossaryTab.#Tag.Form);
     searchForm.className = GlossaryTab.#Css.SplitRow;

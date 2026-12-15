@@ -97,6 +97,18 @@ export class WorldsApi {
     MethodDelete: 'DELETE',
   });
 
+  static Builder = Object.freeze({
+    Root: '/api',
+    Segment: 'builder',
+    DraftsSegment: 'drafts',
+    DuplicateSegment: 'duplicate',
+    DefaultLimit: 25,
+    MethodGet: 'GET',
+    MethodPost: 'POST',
+    MethodPatch: 'PATCH',
+    MethodDelete: 'DELETE',
+  });
+
   static #Findings = Object.freeze({
     MethodPost: 'POST',
     PathPrefix: '/api/campaigns/',
@@ -1951,6 +1963,97 @@ export class WorldsApi {
   }
 
   /**
+   * @param {{limit?: number, after?: string | null, q?: string | null, signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{items: Array<object>, total: number, nextCursor: string | null}>}
+   * @throws {Error}
+   */
+  async listBuilderDrafts({
+    limit = WorldsApi.Builder.DefaultLimit,
+    after = null,
+    q: query = null,
+    signal = null,
+  } = {}) {
+    const queryString = this.#buildLibraryQuery({ limit, after, query });
+    return await this.#requestJson(
+      WorldsApi.Builder.MethodGet,
+      `${this.#builderDraftsPath()}?${queryString}`,
+      { signal },
+    );
+  }
+
+  /**
+   * @param {string} draftId
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{draft: object}>}
+   * @throws {Error}
+   */
+  async getBuilderDraft(draftId, { signal = null } = {}) {
+    return await this.#requestJson(
+      WorldsApi.Builder.MethodGet,
+      this.#builderDraftsPath(draftId),
+      { signal },
+    );
+  }
+
+  /**
+   * @param {Record<string, unknown>} [payload]
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{draft: object}>}
+   * @throws {Error}
+   */
+  async createBuilderDraft(payload = {}, { signal = null } = {}) {
+    return await this.#requestJson(
+      WorldsApi.Builder.MethodPost,
+      this.#builderDraftsPath(),
+      { body: payload, signal },
+    );
+  }
+
+  /**
+   * @param {string} draftId
+   * @param {Record<string, unknown>} payload
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{draft: object}>}
+   * @throws {Error}
+   */
+  async updateBuilderDraft(draftId, payload, { signal = null } = {}) {
+    return await this.#requestJson(
+      WorldsApi.Builder.MethodPatch,
+      this.#builderDraftsPath(draftId),
+      { body: payload, signal },
+    );
+  }
+
+  /**
+   * @param {string} draftId
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{deleted: boolean, id: string}>}
+   * @throws {Error}
+   */
+  async deleteBuilderDraft(draftId, { signal = null } = {}) {
+    return await this.#requestJson(
+      WorldsApi.Builder.MethodDelete,
+      this.#builderDraftsPath(draftId),
+      { signal },
+    );
+  }
+
+  /**
+   * @param {string} draftId
+   * @param {{title?: string}} [payload]
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{draft: object}>}
+   * @throws {Error}
+   */
+  async duplicateBuilderDraft(draftId, payload = {}, { signal = null } = {}) {
+    return await this.#requestJson(
+      WorldsApi.Builder.MethodPost,
+      `${this.#builderDraftsPath(draftId)}/${WorldsApi.Builder.DuplicateSegment}`,
+      { body: payload, signal },
+    );
+  }
+
+  /**
    * @param {string} basePath
    * @param {string | null} [updatedAt]
    * @returns {string}
@@ -2014,6 +2117,15 @@ export class WorldsApi {
    */
   #characterTemplateAvatarPath(templateId) {
     return `${this.#characterTemplatesPath(templateId)}/${WorldsApi.#Avatar.Segment}`;
+  }
+
+  /**
+   * @param {string | null} [draftId]
+   * @returns {string}
+   */
+  #builderDraftsPath(draftId = null) {
+    const basePath = `${WorldsApi.Builder.Root}/${WorldsApi.Builder.Segment}/${WorldsApi.Builder.DraftsSegment}`;
+    return draftId === null ? basePath : `${basePath}/${encodeURIComponent(draftId)}`;
   }
 
   /**

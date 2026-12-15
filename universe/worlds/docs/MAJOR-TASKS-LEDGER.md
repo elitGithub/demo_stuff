@@ -79,7 +79,7 @@ Living index of completed foundations and upcoming major initiatives discussed f
 - **Reference:** `public/app.mjs`, `public/components/CampaignBuilderModal.mjs`, `public/components/InspectorDrawer.mjs`, `src/sync/WorldSync.mjs`, `docs/superpowers/specs/2026-12-15-world-templates-character-library-design.md`, `docs/superpowers/plans/2026-12-15-world-templates-character-library.md`
 - **Status:** Split into three waves (`2A -> 2B -> 2C`) by operator ruling on 2026-12-15. General UI principle (operator 2026-12-15): remove most large modals unless they are for small focused tasks (`ConfirmModal`, `AvatarEditorModal`).
 - **Wave 2A — World Templates & Character Library:** **Done** (`Tasks 1–4`: `9281076`, `22e9fb5`, `8cf76ac`, `46c54f7`).
-- **Wave 2B — Dedicated Campaign Builder Screen & Synced Drafts (In progress — Task 1 complete, Tasks 2–4 remaining; deletion of `CampaignBuilderModal.mjs` approved for Task 4):**
+- **Wave 2B — Dedicated Campaign Builder Screen & Synced Drafts (In progress — Task 1 [`5406958`] & Task 2 complete, Tasks 3–4 remaining; deletion of `CampaignBuilderModal.mjs` approved for Task 4; see `docs/superpowers/specs/2026-12-15-dedicated-campaign-builder-drafts-design.md` and `docs/superpowers/plans/2026-12-15-dedicated-campaign-builder-drafts.md`):**
   - Replace the 5,251-line `CampaignBuilderModal.mjs` with a full-page **Builder** screen built natively around Wave 2A's World Templates and Character Templates (use/clone and save-back), plus Step 3 Remove-button alignment and Step 4 auto-expand on validation error.
   - SQLite-backed Campaign Builder drafts synced via Cloudflare R2 (replacing `localStorage`-only drafts).
 - **Wave 2C — Campaign Management Screen, Direct Book Editing & Deduplication (Queued after 2B):**

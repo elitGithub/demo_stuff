@@ -262,6 +262,7 @@ export class AvatarEditorModal {
     CallbacksRequired: 'onSaveAvatar, onDeleteAvatar, onGenerateAvatar, and onRequestConfirm callbacks are required.',
     OptionalCallback: 'Optional AvatarEditorModal callbacks must be functions or null.',
     OpenOptions: 'AvatarEditorModal.open requires campaign and character objects.',
+    InvalidAvatarAdapter: 'AvatarEditorModal avatarAdapter must provide putAvatar, deleteAvatar, generateAvatar, and avatarUrl functions.',
   });
 
   #modalRoot;
@@ -398,7 +399,42 @@ export class AvatarEditorModal {
   }
 
   /**
-   * @param {{campaign: object, character: object, catalog?: object | null, settings?: object | null, triggerElement?: HTMLElement | null, onAfterClose?: ((latestCharacter: object) => void) | null}} [options]
+   * @param {object | null} campaign
+   * @param {object} character
+   * @returns {object}
+   */
+  static #resolvePromptCampaign(campaign, character) {
+    if (campaign !== null && typeof campaign === AvatarEditorModal.#Type.Object) {
+      return campaign;
+    }
+    const card = character?.card !== null && typeof character?.card === AvatarEditorModal.#Type.Object
+      ? character.card
+      : null;
+    const scenarioText = typeof card?.scenario === AvatarEditorModal.#Type.String
+      ? card.scenario.trim()
+      : AvatarEditorModal.#Copy.Empty;
+    const summaryText = typeof card?.personalitySummary === AvatarEditorModal.#Type.String
+      ? card.personalitySummary.trim()
+      : AvatarEditorModal.#Copy.Empty;
+    return {
+      premise: scenarioText.length > AvatarEditorModal.#Numbers.Zero ? scenarioText : summaryText,
+      styleNotes: AvatarEditorModal.#Copy.Empty,
+    };
+  }
+
+  /**
+   * @param {unknown} response
+   * @returns {object | null}
+   */
+  static #unwrapEntity(response) {
+    const candidate = response?.character ?? response?.characterTemplate ?? response;
+    return candidate !== null && typeof candidate === AvatarEditorModal.#Type.Object && !Array.isArray(candidate)
+      ? candidate
+      : null;
+  }
+
+  /**
+   * @param {{campaign?: object | null, character: object, avatarAdapter?: {putAvatar: (payload: {mimeType: string, dataBase64: string, prompt: string}, opts?: object) => Promise<object>, deleteAvatar: (opts?: object) => Promise<object>, generateAvatar: (payload: {model: string, prompt: string}, opts?: {signal?: AbortSignal}) => Promise<{mimeType: string, dataBase64: string}>, avatarUrl: (entity: object) => string} | null, catalog?: object | null, settings?: object | null, triggerElement?: HTMLElement | null, onAfterClose?: ((latestCharacter: object) => void) | null}} [options]
    * @returns {void}
    * @throws {TypeError}
    */
@@ -406,8 +442,7 @@ export class AvatarEditorModal {
     if (
       options === null ||
       typeof options !== AvatarEditorModal.#Type.Object ||
-      options.campaign === null ||
-      typeof options.campaign !== AvatarEditorModal.#Type.Object ||
+      Array.isArray(options) ||
       options.character === null ||
       typeof options.character !== AvatarEditorModal.#Type.Object
     ) {
@@ -415,13 +450,32 @@ export class AvatarEditorModal {
     }
 
     const {
-      campaign,
+      campaign = null,
       character,
+      avatarAdapter = null,
       catalog = null,
       settings = null,
       triggerElement = null,
       onAfterClose = null,
     } = options;
+
+    if (avatarAdapter !== null) {
+      if (
+        typeof avatarAdapter !== AvatarEditorModal.#Type.Object ||
+        Array.isArray(avatarAdapter) ||
+        typeof avatarAdapter.putAvatar !== AvatarEditorModal.#Type.Function ||
+        typeof avatarAdapter.deleteAvatar !== AvatarEditorModal.#Type.Function ||
+        typeof avatarAdapter.generateAvatar !== AvatarEditorModal.#Type.Function ||
+        typeof avatarAdapter.avatarUrl !== AvatarEditorModal.#Type.Function
+      ) {
+        throw new TypeError(AvatarEditorModal.#Error.InvalidAvatarAdapter);
+      }
+      if (campaign !== null && (typeof campaign !== AvatarEditorModal.#Type.Object || Array.isArray(campaign))) {
+        throw new TypeError(AvatarEditorModal.#Error.OpenOptions);
+      }
+    } else if (campaign === null || typeof campaign !== AvatarEditorModal.#Type.Object || Array.isArray(campaign)) {
+      throw new TypeError(AvatarEditorModal.#Error.OpenOptions);
+    }
 
     this.close({ restoreFocus: false, runAfterClose: false });
     this.#requestSeq += AvatarEditorModal.#Numbers.One;
@@ -432,7 +486,11 @@ export class AvatarEditorModal {
       : AvatarEditorModal.#Copy.Empty;
     const initialPrompt = savedPrompt.length > AvatarEditorModal.#Numbers.Zero
       ? savedPrompt
-      : AvatarPromptBuilder.build({ character, campaign, stylePresetId: defaultPresetId });
+      : AvatarPromptBuilder.build({
+          character,
+          campaign: AvatarEditorModal.#resolvePromptCampaign(campaign, character),
+          stylePresetId: defaultPresetId,
+        });
     const initialStylePresetId = savedPrompt.length > AvatarEditorModal.#Numbers.Zero
       ? AvatarPromptBuilder.detectStylePreset(savedPrompt)
       : defaultPresetId;
@@ -443,6 +501,7 @@ export class AvatarEditorModal {
     this.#state = {
       campaign,
       character,
+      avatarAdapter,
       latestCharacter: character,
       catalog,
       settings,
@@ -559,8 +618,12 @@ export class AvatarEditorModal {
 
     this.#render({ focusClose: true });
 
-    if (character.hasAvatar === true && this.#avatarUrlBuilder !== null) {
-      const existingUrl = this.#avatarUrlBuilder(character.id, character.avatarUpdatedAt ?? null);
+    if (character.hasAvatar === true) {
+      const existingUrl = avatarAdapter !== null
+        ? avatarAdapter.avatarUrl(character)
+        : (this.#avatarUrlBuilder !== null
+            ? this.#avatarUrlBuilder(character.id, character.avatarUpdatedAt ?? null)
+            : AvatarEditorModal.#Copy.Empty);
       if (
         typeof existingUrl === AvatarEditorModal.#Type.String &&
         existingUrl.length > AvatarEditorModal.#Numbers.Zero
@@ -1424,7 +1487,7 @@ export class AvatarEditorModal {
           }
           const rebuilt = AvatarPromptBuilder.build({
             character: state.character,
-            campaign: state.campaign,
+            campaign: AvatarEditorModal.#resolvePromptCampaign(state.campaign, state.character),
             stylePresetId: state.stylePresetId,
           });
           state.promptText = rebuilt;
@@ -1477,12 +1540,17 @@ export class AvatarEditorModal {
           this.#render({ returnFocusId: AvatarEditorModal.#Id.GenerateBtn });
 
           try {
-            const result = await this.#onGenerateAvatar(
-              state.campaign.id,
-              state.character.id,
-              { model, prompt },
-              { signal: controller.signal },
-            );
+            const result = state.avatarAdapter !== null
+              ? await state.avatarAdapter.generateAvatar(
+                  { model, prompt },
+                  { signal: controller.signal },
+                )
+              : await this.#onGenerateAvatar(
+                  state.campaign.id,
+                  state.character.id,
+                  { model, prompt },
+                  { signal: controller.signal },
+                );
             if (this.#state !== state || controller.signal.aborted) {
               return;
             }
@@ -1714,8 +1782,10 @@ export class AvatarEditorModal {
           if (isBusy) {
             return;
           }
-          const campaignId = state.campaign.id;
+          const adapter = state.avatarAdapter;
+          const campaignId = adapter === null ? state.campaign.id : null;
           const characterId = state.character.id;
+          const afterClose = state.onAfterClose;
           const characterDisplayName = charName;
           this.close({ restoreFocus: false, runAfterClose: false });
           this.#onRequestConfirm({
@@ -1724,7 +1794,15 @@ export class AvatarEditorModal {
             confirmLabel: AvatarEditorModal.#Copy.ConfirmRemoveAction,
             busyLabel: AvatarEditorModal.#Copy.ConfirmRemoveBusy,
             onConfirm: async () => {
-              await this.#onDeleteAvatar(campaignId, characterId);
+              const deleteResponse = adapter !== null
+                ? await adapter.deleteAvatar({})
+                : await this.#onDeleteAvatar(campaignId, characterId);
+              if (adapter !== null && afterClose !== null) {
+                const updatedEntity = AvatarEditorModal.#unwrapEntity(deleteResponse);
+                if (updatedEntity !== null) {
+                  afterClose(updatedEntity);
+                }
+              }
             },
           });
         },
@@ -1840,16 +1918,19 @@ export class AvatarEditorModal {
             AvatarPromptBuilder.MaxPromptChars,
           );
 
-          const savedResponse = await this.#onSaveAvatar(state.campaign.id, state.character.id, {
+          const savePayload = {
             mimeType: exportedPayload.mimeType,
             dataBase64: exportedPayload.dataBase64,
             prompt: promptValue,
-          });
+          };
+          const savedResponse = state.avatarAdapter !== null
+            ? await state.avatarAdapter.putAvatar(savePayload, {})
+            : await this.#onSaveAvatar(state.campaign.id, state.character.id, savePayload);
           if (this.#state !== state) {
             return;
           }
-          const updatedCharacter = savedResponse?.character ?? savedResponse;
-          if (updatedCharacter !== null && typeof updatedCharacter === AvatarEditorModal.#Type.Object) {
+          const updatedCharacter = AvatarEditorModal.#unwrapEntity(savedResponse);
+          if (updatedCharacter !== null) {
             state.latestCharacter = updatedCharacter;
           }
           this.close({ restoreFocus: true, runAfterClose: true });

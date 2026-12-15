@@ -4,10 +4,15 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { WorldsApi } from '../public/api.mjs';
 import { WorldsApp } from '../public/app.mjs';
+import { AvatarEditorModal } from '../public/components/AvatarEditorModal.mjs';
+import { CharacterModal } from '../public/components/CharacterModal.mjs';
+import { CharacterTemplateEditor } from '../public/components/CharacterTemplateEditor.mjs';
 import { ConfirmModal } from '../public/components/ConfirmModal.mjs';
 import { GlossaryTab } from '../public/components/GlossaryTab.mjs';
 import { LibraryView } from '../public/components/LibraryView.mjs';
 import { WorldTemplateEditor } from '../public/components/WorldTemplateEditor.mjs';
+import { CharacterCard } from '../src/store/CharacterCard.mjs';
+import { CharacterTemplate } from '../src/store/CharacterTemplate.mjs';
 import { RuleDefaults } from '../src/store/RuleDefaults.mjs';
 import { RuleGroups } from '../src/store/RuleGroups.mjs';
 import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
@@ -781,6 +786,24 @@ function createFakeDom() {
     scrollIntoView() {}
 
     /**
+     * @returns {{clearRect: () => void, drawImage: () => void}}
+     */
+    getContext() {
+      return {
+        clearRect: () => {},
+        drawImage: () => {},
+      };
+    }
+
+    /**
+     * @param {string} [mimeType]
+     * @returns {string}
+     */
+    toDataURL(mimeType = Task4Fixtures.Avatar.WebpMime) {
+      return `${Task4Fixtures.Avatar.DataUriPrefix}${mimeType}${Task4Fixtures.Avatar.Base64Marker}${Task4Fixtures.Avatar.SampleBase64}`;
+    }
+
+    /**
      * @param {FakeElement | null} other
      * @returns {boolean}
      */
@@ -977,10 +1000,51 @@ function createFakeDom() {
   };
 
   const storageMap = new Map();
+  let blobCounter = Fixtures.Zero;
+  class FakeImage {
+    naturalWidth = Task4Fixtures.Avatar.ImageSize;
+    naturalHeight = Task4Fixtures.Avatar.ImageSize;
+    width = Task4Fixtures.Avatar.ImageSize;
+    height = Task4Fixtures.Avatar.ImageSize;
+    onload = null;
+    onerror = null;
+    #src = Fixtures.Empty;
+
+    /**
+     * @returns {string}
+     */
+    get src() {
+      return this.#src;
+    }
+
+    /**
+     * @param {string} nextSrc
+     */
+    set src(nextSrc) {
+      this.#src = nextSrc;
+      queueMicrotask(() => {
+        if (typeof this.onload === Task4Fixtures.FunctionType) {
+          this.onload();
+        }
+      });
+    }
+  }
+
   const windowRef = {
     innerWidth: Fixtures.MobileInnerWidth,
     location: { search: Fixtures.Empty, pathname: Fixtures.RootPath, href: Fixtures.BaseHref },
     history: { replaceState: () => {} },
+    Image: FakeImage,
+    URL: {
+      /**
+       * @returns {string}
+       */
+      createObjectURL: () => {
+        blobCounter += Fixtures.One;
+        return `${Task4Fixtures.Avatar.BlobUrlPrefix}${blobCounter}`;
+      },
+      revokeObjectURL: () => {},
+    },
     localStorage: {
       /**
        * @param {string} key
@@ -2522,5 +2586,1330 @@ describe('Task 3 — Library Workspace Shell, LibraryView, WorldTemplateEditor &
     tab.setCampaign(Fixtures.SecondCampaignId, { campaignTitle: Fixtures.SecondCampaignTitle });
     const builtAfterSwitch = tab.build();
     assert.equal(builtAfterSwitch.querySelector(Fixtures.Selector.SaveTemplateForm), null);
+  });
+});
+
+const Task4Fixtures = Object.freeze({
+  FunctionType: 'function',
+  ViewMode: 'view',
+  RoleParam: 'role',
+  Slash: '/',
+  EntriesPathSegment: '/entries',
+  MaxLabelLength: 120,
+  OverMaxNameLen: 61,
+  OverMaxCampaignLen: 115,
+  CharRepeatA: 'A',
+  CharRepeatB: 'B',
+  RolePlayer: 'player',
+  RoleCast: 'cast',
+  TierMain: 'main',
+  TierRecurring: 'recurring',
+  TokenRose: 'rose',
+  TokenTeal: 'teal',
+  InitialsRw: 'RW',
+  InitialsBad: 'ABCDE',
+  NarratorName: '  Narrator  ',
+  NarratorDot: 'Narrator.',
+  NarratorQuoted: "'Narrator'",
+  NarratorHonorific: 'Narrator-san',
+  PunctuationAbout: '...',
+  DirtyCampaignTitle: 'Act 1 -> Harbor <Draft>',
+  SanitizedDefaultLabel: 'Lyra (Act 1 - Harbor Draft)',
+  UpdatedTwoWordName: 'Maren Sol',
+  DerivedAutoInitials: 'MS',
+  MissingTemplateId: 'missing-404',
+  NotFoundErrorText: 'Character template not found.',
+  TabCastCards: 'cast_cards',
+  TabCastCountOne: 'Cast Cards (1)',
+  ValidPlayerLabel: 'Stormwatch Explorer',
+  ValidPlayerName: 'Kaelen',
+  ValidAliases: 'Kael, Stormblade',
+  AliasKael: 'Kael',
+  AliasStormblade: 'Stormblade',
+  CardAge: '28',
+  CardHair: 'Dark windswept hair',
+  CardEyes: 'Amber',
+  CardHeight: '5ft 11in',
+  CardBody: 'Lean climber build',
+  CardFace: 'Weathered features',
+  CardFeatures: 'Silver compass pendant',
+  CardPersonality: 'Curious, calm under pressure.',
+  CardTraits: 'Observant, stubborn',
+  CardHabits: 'Sketches maps in margins',
+  CardBehavior: 'Measures exits first',
+  CardLikes: 'Warm tea, old charts',
+  CardDislikes: 'Broken oaths',
+  CardOrientation: 'Bisexual',
+  CardKinks: 'Slow-burn trust',
+  CardSexLikes: 'Quiet closeness',
+  CardSexDislikes: 'Coercion',
+  CardSpeakingStyle: 'Dry and measured',
+  CardSpeakingQuirks: 'Uses nautical metaphors',
+  CardScenario: 'Charting the sunken straits.',
+  CardNote: 'Keeps a hidden ledger.',
+  SpeechLineOne: 'Check the tide before you cast off.',
+  SpeechLineTwo: 'Every harbor has two ledgers.',
+  LoreKindStatus: 'status',
+  LoreKindRelationship: 'relationship',
+  LoreAboutMira: 'Mira',
+  LoreTextStatus: 'Carries an expired guild charter.',
+  LoreTextRel: 'Owes Mira a safe passage south.',
+  LoreTextBad: 'Bad <tag> lore entry',
+  AiWorldName: 'Sunken Straits',
+  AiWorldDesc: 'Flooded archipelagos and lantern-lit trade guilds.',
+  AiConcept: 'Disgraced cartographer turned harbor courier',
+  AiGenPlayerName: 'Orin',
+  AiGenCastName: 'Vespera',
+  AiGenPersonality: 'Sharp-tongued tactician who never forgets a debt.',
+  AiRegenPersonality: 'Quietly calculating, masking warmth behind crisp formality.',
+  AiRegenSpeech: 'If the lanterns go dark, follow the bell.',
+  PlayerTemplateId: 'ct-player-new-1',
+  CastTemplateId: 'ct-cast-new-1',
+  CastTemplateDupId: 'ct-cast-dup-1',
+  CampaignPlayerId: 'char-player-1',
+  CampaignCastId: 'char-cast-1',
+  CampaignPlayerName: 'Lyra',
+  CampaignPlayerSlug: 'lyra',
+  CampaignCastName: 'Dorian',
+  CampaignCastSlug: 'dorian',
+  SavedPlayerTemplateId: 'ct-saved-player-1',
+  SavedCastTemplateId: 'ct-saved-cast-1',
+  ForbiddenLabel: 'Bad <script> Label',
+  AllowedPlayerGenKeys: Object.freeze(['scenario', 'nameHint', 'concept', 'modelOverride']),
+  AllowedCharacterGenKeys: Object.freeze(['scenario', 'player', 'existingCast', 'concept', 'tier', 'modelOverride']),
+  AllowedFieldGenKeys: Object.freeze(['scenario', 'player', 'characterDraft', 'fieldName', 'guidance', 'modelOverride']),
+  ForbiddenCardKeys: Object.freeze(['filedFactIds', 'persona', 'voiceNotes']),
+  FieldPersonality: 'personalitySummary',
+  FieldSpeechExample: 'speechExample',
+  Avatar: Object.freeze({
+    ImageSize: 256,
+    WebpMime: 'image/webp',
+    PngMime: 'image/png',
+    DataUriPrefix: 'data:',
+    Base64Marker: ';base64,',
+    SampleBase64: 'UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=',
+    BlobUrlPrefix: 'blob:test-avatar-',
+    ModelId: 'openai/gpt-image-1',
+    PromptText: 'Detailed lantern-lit fantasy portrait',
+    UpdatedAtOne: '2026-12-15T10:00:00Z',
+    UpdatedAtTwo: '2026-12-15T11:00:00Z',
+    UrlPrefix: '/api/library/characters/',
+    UrlSuffix: '/avatar?v=',
+  }),
+  Http: Object.freeze({
+    GetCharacterPrefix: 'GET /api/campaigns/',
+    CharactersSegment: '/characters/',
+    SaveToLibrarySuffix: '/save-to-library',
+    LibraryCharactersPrefix: 'GET /api/library/characters/',
+    LibraryAvatarSuffix: '/avatar',
+    LibraryAvatarGenSuffix: '/avatar/generate',
+    PutPrefix: 'PUT ',
+    PostPrefix: 'POST ',
+  }),
+  Selector: Object.freeze({
+    EditorRoot: '#character-template-editor',
+    BackBtn: '#ct-editor-back-btn',
+    DuplicateBtn: '#ct-editor-duplicate-btn',
+    DeleteBtn: '#ct-editor-delete-btn',
+    SaveBtn: '#ct-editor-save-btn',
+    EditPortraitBtn: '#ct-edit-portrait-btn',
+    RoleSelect: '#ct-role-select',
+    LabelInput: '#ct-label-input',
+    NameInput: '#ct-name-input',
+    AliasesInput: '#ct-aliases-input',
+    TierSelect: '#ct-tier-select',
+    InitialsInput: '#ct-initials-input',
+    AiToggleBtn: '#ct-ai-toggle-btn',
+    AiWorldSelect: '#ct-ai-world-select',
+    AiContextInput: '#ct-ai-context-input',
+    AiConceptInput: '#ct-ai-concept-input',
+    AiCancelBtn: '#ct-ai-cancel-btn',
+    AiGenerateBtn: '#ct-ai-generate-btn',
+    CardFieldPrefix: '#ct-card-',
+    SpeechExamplesInput: '#ct-card-speechExamples',
+    RegenPersonalityBtn: '#ct-regen-personalitySummary',
+    RegenSpeechBtn: '#ct-regen-speechExample',
+    AddLorebookBtn: '#ct-add-lorebook-btn',
+    LoreTextZero: '#ct-lore-text-0',
+    LoreKindOne: '#ct-lore-kind-1',
+    LoreAboutOne: '#ct-lore-about-1',
+    LoreTextOne: '#ct-lore-text-1',
+    PortraitImg: '.char-avatar-preview-img',
+    AvatarTabGenerate: '#avatar-tab-generate',
+    AvatarPromptInput: '#avatar-prompt-input',
+    AvatarResetPromptBtn: '#avatar-reset-prompt-btn',
+    AvatarGenerateBtn: '#avatar-generate-btn',
+    AvatarSaveBtn: '#avatar-save-btn',
+    AvatarRemoveBtn: '#avatar-remove-btn',
+    CharSaveLibToggle: '#char-save-library-toggle',
+    CharSaveLibForm: '#char-save-library-form',
+    CharSaveLibLabel: '#char-save-library-label',
+    CharSaveLibSubmit: '#char-save-library-submit',
+    CharOpenLibBtn: '#char-open-library-btn',
+    CharViewEditBtn: '#char-view-edit-btn',
+    AlertSuccess: '.inline-alert.is-success',
+    DrawerTabCast: '#drawer-tab-cast',
+    CastOpenBtnPrefix: '#cast-open-',
+  }),
+  Copy: Object.freeze({
+    ConfirmRemoveAvatar: 'Remove Avatar',
+    ExpectedPlayerDefaultLabel: 'Lyra (Iron Crown)',
+    ExpectedCastDefaultLabel: 'Dorian (Iron Crown)',
+    SavedNoticeText: 'Saved "Lyra (Iron Crown)" to Library.',
+    ExpectedContextJoin: 'Sunken Straits: Flooded archipelagos and lantern-lit trade guilds.',
+    CampaignCallbackError: 'Campaign avatar callback must not be called when avatarAdapter is supplied.',
+  }),
+});
+
+describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter & CharacterModal Save-to-Library', () => {
+  it('validates CharacterTemplateEditor fields with aria-invalid, enforces Player vs Cast rules, round-trips through real CharacterTemplate.validateInput, and guards dirty Back/Duplicate/Delete', async () => {
+    const { documentRef } = createFakeDom();
+    const container = documentRef.createElement(Fixtures.Dom.HtmlSection);
+    const modalRoot = documentRef.createElement(Fixtures.Dom.HtmlDiv);
+    documentRef.body.append(container, modalRoot);
+
+    const confirmModal = new ConfirmModal({ modalRoot, documentRef });
+    const createdPayloads = [];
+    const updatedPayloads = [];
+    let duplicatedCount = Fixtures.Zero;
+    let deletedId = null;
+    let backCount = Fixtures.Zero;
+
+    const fakeApi = {
+      listWorldTemplates: async () => ({ items: [], total: Fixtures.Zero, nextCursor: null }),
+      createCharacterTemplate: async (payload) => {
+        createdPayloads.push(payload);
+        return {
+          characterTemplate: {
+            id: Task4Fixtures.PlayerTemplateId,
+            slug: Fixtures.PlayerSlug,
+            hasAvatar: false,
+            avatarUpdatedAt: null,
+            avatarPrompt: Fixtures.Empty,
+            ...payload,
+          },
+        };
+      },
+      updateCharacterTemplate: async (templateId, payload) => {
+        updatedPayloads.push({ templateId, payload });
+        return {
+          characterTemplate: {
+            id: templateId,
+            slug: Fixtures.CastSlug,
+            hasAvatar: false,
+            avatarUpdatedAt: null,
+            avatarPrompt: Fixtures.Empty,
+            ...payload,
+          },
+        };
+      },
+      duplicateCharacterTemplate: async (templateId) => {
+        duplicatedCount += Fixtures.One;
+        return {
+          characterTemplate: {
+            id: Task4Fixtures.CastTemplateDupId,
+            role: Task4Fixtures.RoleCast,
+            label: `${Fixtures.CopyPrefix}${Task4Fixtures.ValidPlayerLabel}`,
+            name: Task4Fixtures.ValidPlayerName,
+            slug: Fixtures.CastSlug,
+            aliases: [],
+            tier: Task4Fixtures.TierRecurring,
+            card: CharacterCard.empty().toObject(),
+            lorebookEntries: [],
+            avatarToken: Task4Fixtures.TokenTeal,
+            avatarInitials: Task4Fixtures.InitialsRw,
+            hasAvatar: false,
+            avatarUpdatedAt: null,
+            avatarPrompt: Fixtures.Empty,
+          },
+        };
+      },
+      deleteCharacterTemplate: async (templateId) => {
+        deletedId = templateId;
+        return { deleted: true, id: templateId };
+      },
+      characterTemplateAvatarUrl: (templateId, updatedAt) => `${Task4Fixtures.Avatar.UrlPrefix}${templateId}${Task4Fixtures.Avatar.UrlSuffix}${updatedAt ?? Fixtures.Empty}`,
+    };
+
+    const editor = new CharacterTemplateEditor({
+      container,
+      documentRef,
+      api: fakeApi,
+      confirmModal,
+      onBack: () => {
+        backCount += Fixtures.One;
+      },
+    });
+
+    editor.open(null, { defaultRole: Task4Fixtures.RolePlayer });
+
+    assert.equal(container.querySelector(Task4Fixtures.Selector.TierSelect), null);
+    assert.equal(container.querySelector(Task4Fixtures.Selector.EditPortraitBtn).disabled, true);
+    assert.ok(container.querySelectorAll(Fixtures.RequiredMarkerSelector).length >= Fixtures.Two);
+
+    const headerBtns = container.querySelectorAll(Fixtures.Selector.HeaderActionsButtons);
+    assert.equal(headerBtns[headerBtns.length - Fixtures.Two].textContent, Fixtures.Dom.CancelLabel);
+    assert.equal(headerBtns[headerBtns.length - Fixtures.One].textContent, Fixtures.Dom.SaveLabel);
+
+    container.querySelector(Task4Fixtures.Selector.SaveBtn).click();
+    assert.equal(
+      container.querySelector(Task4Fixtures.Selector.LabelInput).getAttribute(Fixtures.AriaInvalid),
+      Fixtures.TrueStr,
+    );
+    assert.equal(
+      container.querySelector(Task4Fixtures.Selector.NameInput).getAttribute(Fixtures.AriaInvalid),
+      Fixtures.TrueStr,
+    );
+    assert.equal(documentRef.activeElement.id, container.querySelector(Task4Fixtures.Selector.LabelInput).id);
+    assert.equal(createdPayloads.length, Fixtures.Zero);
+
+    const labelInput = container.querySelector(Task4Fixtures.Selector.LabelInput);
+    labelInput.value = Task4Fixtures.ValidPlayerLabel;
+    labelInput.dispatchEvent({ type: Fixtures.InputEvent, target: labelInput });
+
+    const nameInput = container.querySelector(Task4Fixtures.Selector.NameInput);
+    nameInput.value = Task4Fixtures.NarratorName;
+    nameInput.dispatchEvent({ type: Fixtures.InputEvent, target: nameInput });
+    container.querySelector(Task4Fixtures.Selector.SaveBtn).click();
+    assert.equal(
+      container.querySelector(Task4Fixtures.Selector.NameInput).getAttribute(Fixtures.AriaInvalid),
+      Fixtures.TrueStr,
+    );
+    assert.equal(createdPayloads.length, Fixtures.Zero);
+
+    const overlongName = Task4Fixtures.CharRepeatA.repeat(Task4Fixtures.OverMaxNameLen);
+    const nameInputTwo = container.querySelector(Task4Fixtures.Selector.NameInput);
+    nameInputTwo.value = overlongName;
+    nameInputTwo.dispatchEvent({ type: Fixtures.InputEvent, target: nameInputTwo });
+    container.querySelector(Task4Fixtures.Selector.SaveBtn).click();
+    assert.equal(
+      container.querySelector(Task4Fixtures.Selector.NameInput).getAttribute(Fixtures.AriaInvalid),
+      Fixtures.TrueStr,
+    );
+    assert.equal(createdPayloads.length, Fixtures.Zero);
+
+    const validNameInput = container.querySelector(Task4Fixtures.Selector.NameInput);
+    validNameInput.value = Task4Fixtures.ValidPlayerName;
+    validNameInput.dispatchEvent({ type: Fixtures.InputEvent, target: validNameInput });
+
+    const aliasesInput = container.querySelector(Task4Fixtures.Selector.AliasesInput);
+    aliasesInput.value = Task4Fixtures.ValidAliases;
+    aliasesInput.dispatchEvent({ type: Fixtures.InputEvent, target: aliasesInput });
+
+    const initialsInput = container.querySelector(Task4Fixtures.Selector.InitialsInput);
+    initialsInput.value = Task4Fixtures.InitialsBad;
+    initialsInput.dispatchEvent({ type: Fixtures.InputEvent, target: initialsInput });
+    container.querySelector(Task4Fixtures.Selector.SaveBtn).click();
+    assert.equal(
+      container.querySelector(Task4Fixtures.Selector.InitialsInput).getAttribute(Fixtures.AriaInvalid),
+      Fixtures.TrueStr,
+    );
+    assert.equal(createdPayloads.length, Fixtures.Zero);
+
+    const validInitials = container.querySelector(Task4Fixtures.Selector.InitialsInput);
+    validInitials.value = Task4Fixtures.InitialsRw;
+    validInitials.dispatchEvent({ type: Fixtures.InputEvent, target: validInitials });
+
+    const cardFieldValues = {
+      age: Task4Fixtures.CardAge,
+      hair: Task4Fixtures.CardHair,
+      eyes: Task4Fixtures.CardEyes,
+      height: Task4Fixtures.CardHeight,
+      body: Task4Fixtures.CardBody,
+      face: Task4Fixtures.CardFace,
+      features: Task4Fixtures.CardFeatures,
+      personalitySummary: Task4Fixtures.CardPersonality,
+      traits: Task4Fixtures.CardTraits,
+      habits: Task4Fixtures.CardHabits,
+      behavior: Task4Fixtures.CardBehavior,
+      likes: Task4Fixtures.CardLikes,
+      dislikes: Task4Fixtures.CardDislikes,
+      sexualityOrientation: Task4Fixtures.CardOrientation,
+      sexualityKinks: Task4Fixtures.CardKinks,
+      sexualityLikes: Task4Fixtures.CardSexLikes,
+      sexualityDislikes: Task4Fixtures.CardSexDislikes,
+      speakingStyle: Task4Fixtures.CardSpeakingStyle,
+      speakingQuirks: Task4Fixtures.CardSpeakingQuirks,
+      scenario: Task4Fixtures.CardScenario,
+      characterNote: Task4Fixtures.CardNote,
+    };
+    for (const [fieldName, fieldVal] of Object.entries(cardFieldValues)) {
+      const control = container.querySelector(`${Task4Fixtures.Selector.CardFieldPrefix}${fieldName}`);
+      assert.ok(control !== null);
+      control.value = fieldVal;
+      control.dispatchEvent({ type: Fixtures.InputEvent, target: control });
+    }
+    const speechArea = container.querySelector(Task4Fixtures.Selector.SpeechExamplesInput);
+    speechArea.value = `${Task4Fixtures.SpeechLineOne}${Fixtures.Newline}${Task4Fixtures.SpeechLineTwo}`;
+    speechArea.dispatchEvent({ type: Fixtures.InputEvent, target: speechArea });
+
+    container.querySelector(Task4Fixtures.Selector.SaveBtn).click();
+    await waitUntil(() => createdPayloads.length === Fixtures.One);
+
+    const playerPayload = createdPayloads[Fixtures.Zero];
+    assert.equal(playerPayload.role, Task4Fixtures.RolePlayer);
+    assert.equal(playerPayload.tier, Task4Fixtures.TierMain);
+    assert.deepEqual(playerPayload.aliases, [Task4Fixtures.AliasKael, Task4Fixtures.AliasStormblade]);
+    assert.deepEqual(playerPayload.card.speechExamples, [Task4Fixtures.SpeechLineOne, Task4Fixtures.SpeechLineTwo]);
+    for (const forbiddenKey of Task4Fixtures.ForbiddenCardKeys) {
+      assert.equal(Object.hasOwn(playerPayload, forbiddenKey), false);
+      assert.equal(Object.hasOwn(playerPayload.card, forbiddenKey), false);
+    }
+    const validatedPlayer = CharacterTemplate.validateInput(playerPayload);
+    assert.equal(validatedPlayer.role, Task4Fixtures.RolePlayer);
+    assert.equal(validatedPlayer.tier, Task4Fixtures.TierMain);
+
+    const roleSelect = container.querySelector(Task4Fixtures.Selector.RoleSelect);
+    roleSelect.value = Task4Fixtures.RoleCast;
+    roleSelect.dispatchEvent({ type: Fixtures.ChangeEvent, target: roleSelect });
+    assert.ok(container.querySelector(Task4Fixtures.Selector.TierSelect) !== null);
+
+    const tierSelect = container.querySelector(Task4Fixtures.Selector.TierSelect);
+    tierSelect.value = Task4Fixtures.TierRecurring;
+    tierSelect.dispatchEvent({ type: Fixtures.ChangeEvent, target: tierSelect });
+
+    container.querySelector(Task4Fixtures.Selector.AddLorebookBtn).click();
+    const loreTextZero = container.querySelector(Task4Fixtures.Selector.LoreTextZero);
+    loreTextZero.value = Task4Fixtures.LoreTextStatus;
+    loreTextZero.dispatchEvent({ type: Fixtures.InputEvent, target: loreTextZero });
+
+    container.querySelector(Task4Fixtures.Selector.AddLorebookBtn).click();
+    const loreKindOne = container.querySelector(Task4Fixtures.Selector.LoreKindOne);
+    loreKindOne.value = Task4Fixtures.LoreKindRelationship;
+    loreKindOne.dispatchEvent({ type: Fixtures.ChangeEvent, target: loreKindOne });
+    assert.ok(container.querySelector(Task4Fixtures.Selector.LoreAboutOne) !== null);
+
+    const loreTextOneBad = container.querySelector(Task4Fixtures.Selector.LoreTextOne);
+    loreTextOneBad.value = Task4Fixtures.LoreTextBad;
+    loreTextOneBad.dispatchEvent({ type: Fixtures.InputEvent, target: loreTextOneBad });
+    container.querySelector(Task4Fixtures.Selector.SaveBtn).click();
+    assert.equal(
+      container.querySelector(Task4Fixtures.Selector.LoreAboutOne).getAttribute(Fixtures.AriaInvalid),
+      Fixtures.TrueStr,
+    );
+    assert.equal(
+      container.querySelector(Task4Fixtures.Selector.LoreTextOne).getAttribute(Fixtures.AriaInvalid),
+      Fixtures.TrueStr,
+    );
+    assert.equal(updatedPayloads.length, Fixtures.Zero);
+
+    const loreAboutOne = container.querySelector(Task4Fixtures.Selector.LoreAboutOne);
+    loreAboutOne.value = Task4Fixtures.LoreAboutMira;
+    loreAboutOne.dispatchEvent({ type: Fixtures.InputEvent, target: loreAboutOne });
+    const loreTextOneGood = container.querySelector(Task4Fixtures.Selector.LoreTextOne);
+    loreTextOneGood.value = Task4Fixtures.LoreTextRel;
+    loreTextOneGood.dispatchEvent({ type: Fixtures.InputEvent, target: loreTextOneGood });
+
+    container.querySelector(Task4Fixtures.Selector.SaveBtn).click();
+    await waitUntil(() => updatedPayloads.length === Fixtures.One);
+
+    const castPayload = updatedPayloads[Fixtures.Zero].payload;
+    assert.equal(castPayload.role, Task4Fixtures.RoleCast);
+    assert.equal(castPayload.tier, Task4Fixtures.TierRecurring);
+    assert.deepEqual(castPayload.lorebookEntries, [
+      { kind: Task4Fixtures.LoreKindStatus, about: null, text: Task4Fixtures.LoreTextStatus },
+      { kind: Task4Fixtures.LoreKindRelationship, about: Task4Fixtures.LoreAboutMira, text: Task4Fixtures.LoreTextRel },
+    ]);
+    const validatedCast = CharacterTemplate.validateInput(castPayload, {
+      partial: true,
+      existingRole: Task4Fixtures.RoleCast,
+    });
+    assert.equal(validatedCast.tier, Task4Fixtures.TierRecurring);
+    assert.equal(validatedCast.lorebookEntries.length, Fixtures.Two);
+
+    const dirtyLabel = container.querySelector(Task4Fixtures.Selector.LabelInput);
+    dirtyLabel.value = Fixtures.UnsavedEditTitle;
+    dirtyLabel.dispatchEvent({ type: Fixtures.InputEvent, target: dirtyLabel });
+    assert.equal(editor.hasUnsavedChanges(), true);
+
+    container.querySelector(Task4Fixtures.Selector.DuplicateBtn).click();
+    assert.ok(modalRoot.textContent.includes(Fixtures.Messages.DiscardDuplicatePrompt));
+    findButtonByText(modalRoot, Fixtures.Dom.ConfirmDiscardDuplicateLabel).click();
+    await waitUntil(() => duplicatedCount === Fixtures.One);
+    assert.equal(editor.hasUnsavedChanges(), false);
+
+    const dirtyAgain = container.querySelector(Task4Fixtures.Selector.LabelInput);
+    dirtyAgain.value = Fixtures.UnsavedEditTitle;
+    dirtyAgain.dispatchEvent({ type: Fixtures.InputEvent, target: dirtyAgain });
+    container.querySelector(Task4Fixtures.Selector.BackBtn).click();
+    assert.ok(modalRoot.textContent.includes(Fixtures.Messages.DiscardPrompt));
+    findButtonByText(modalRoot, Fixtures.Dom.CancelLabel).click();
+    assert.equal(backCount, Fixtures.Zero);
+
+    container.querySelector(Task4Fixtures.Selector.DeleteBtn).click();
+    findButtonByText(modalRoot, Fixtures.Dom.ConfirmDeleteLabel).click();
+    await waitUntil(() => deletedId === Task4Fixtures.CastTemplateDupId);
+    editor.destroy();
+  });
+
+  it('routes CharacterTemplateEditor AI generation (generatePlayer, generateCharacter, regenerateCharacterField) with exact Router keys, loading/abort, quick-fill world templates, and closed-editor stale guards', async () => {
+    const { documentRef } = createFakeDom();
+    const container = documentRef.createElement(Fixtures.Dom.HtmlSection);
+    const modalRoot = documentRef.createElement(Fixtures.Dom.HtmlDiv);
+    documentRef.body.append(container, modalRoot);
+
+    const confirmModal = new ConfirmModal({ modalRoot, documentRef });
+    const worldListGate = createDeferred();
+    const playerGenGate = createDeferred();
+    const castGenGate = createDeferred();
+    const fieldRegenGate = createDeferred();
+    const speechRegenGate = createDeferred();
+
+    let playerAborted = false;
+    const recordedPlayerPayloads = [];
+    const recordedCastPayloads = [];
+    const recordedFieldPayloads = [];
+    let worldListCallCount = Fixtures.Zero;
+
+    const fakeApi = {
+      listWorldTemplates: async ({ signal }) => {
+        worldListCallCount += Fixtures.One;
+        if (worldListCallCount === Fixtures.One) {
+          return {
+            items: [{ id: Fixtures.WorldTemplateId, name: Task4Fixtures.AiWorldName, description: Task4Fixtures.AiWorldDesc }],
+            total: Fixtures.One,
+            nextCursor: null,
+          };
+        }
+        if (signal !== null && signal !== undefined) {
+          signal.addEventListener(Fixtures.AbortEvent, () => {
+            worldListGate.resolve({ items: [], total: Fixtures.Zero, nextCursor: null });
+          });
+        }
+        return await worldListGate.promise;
+      },
+      generatePlayer: async (payload, { signal }) => {
+        recordedPlayerPayloads.push(payload);
+        if (recordedPlayerPayloads.length === Fixtures.One) {
+          return await new Promise((resolve, reject) => {
+            signal.addEventListener(Fixtures.AbortEvent, () => {
+              playerAborted = true;
+              const abortErr = new Error(Fixtures.AbortMessage);
+              abortErr.name = Fixtures.AbortErrorName;
+              reject(abortErr);
+            });
+          });
+        }
+        return await playerGenGate.promise;
+      },
+      generateCharacter: async (payload) => {
+        recordedCastPayloads.push(payload);
+        return await castGenGate.promise;
+      },
+      regenerateCharacterField: async (payload) => {
+        recordedFieldPayloads.push(payload);
+        if (payload.fieldName === Task4Fixtures.FieldSpeechExample) {
+          return await speechRegenGate.promise;
+        }
+        return await fieldRegenGate.promise;
+      },
+    };
+
+    const editor = new CharacterTemplateEditor({
+      container,
+      documentRef,
+      api: fakeApi,
+      confirmModal,
+      successAutoDismissMs: Fixtures.TinyAutoDismissMs,
+    });
+
+    editor.open(null, { defaultRole: Task4Fixtures.RolePlayer });
+    await waitUntil(() => worldListCallCount === Fixtures.One);
+
+    const typedLabel = container.querySelector(Task4Fixtures.Selector.LabelInput);
+    typedLabel.value = Task4Fixtures.ValidPlayerLabel;
+    typedLabel.dispatchEvent({ type: Fixtures.InputEvent, target: typedLabel });
+
+    container.querySelector(Task4Fixtures.Selector.AiToggleBtn).click();
+    const worldSelect = container.querySelector(Task4Fixtures.Selector.AiWorldSelect);
+    worldSelect.value = Fixtures.WorldTemplateId;
+    worldSelect.dispatchEvent({ type: Fixtures.ChangeEvent, target: worldSelect });
+    assert.equal(
+      container.querySelector(Task4Fixtures.Selector.AiContextInput).value,
+      Task4Fixtures.Copy.ExpectedContextJoin,
+    );
+
+    const conceptInput = container.querySelector(Task4Fixtures.Selector.AiConceptInput);
+    conceptInput.value = Task4Fixtures.AiConcept;
+    conceptInput.dispatchEvent({ type: Fixtures.InputEvent, target: conceptInput });
+
+    container.querySelector(Task4Fixtures.Selector.AiGenerateBtn).click();
+    assert.equal(container.querySelector(Task4Fixtures.Selector.AiGenerateBtn).textContent, Fixtures.Dom.GeneratingLabel);
+    container.querySelector(Task4Fixtures.Selector.AiCancelBtn).click();
+    await waitUntil(() => playerAborted === true);
+
+    container.querySelector(Task4Fixtures.Selector.AiToggleBtn).click();
+    container.querySelector(Task4Fixtures.Selector.AiGenerateBtn).click();
+    playerGenGate.resolve({
+      name: Task4Fixtures.AiGenPlayerName,
+      slug: Fixtures.PlayerSlug,
+      aliases: [Task4Fixtures.AliasKael],
+      card: {
+        ...CharacterCard.empty().toObject(),
+        personalitySummary: Task4Fixtures.AiGenPersonality,
+        speechExamples: [Task4Fixtures.SpeechLineOne],
+      },
+    });
+    await waitUntil(() => container.querySelector(Task4Fixtures.Selector.NameInput).value === Task4Fixtures.AiGenPlayerName);
+    assert.equal(container.querySelector(Task4Fixtures.Selector.LabelInput).value, Task4Fixtures.ValidPlayerLabel);
+    for (const key of Object.keys(recordedPlayerPayloads[Fixtures.One])) {
+      assert.ok(Task4Fixtures.AllowedPlayerGenKeys.includes(key));
+    }
+
+    const roleSelect = container.querySelector(Task4Fixtures.Selector.RoleSelect);
+    roleSelect.value = Task4Fixtures.RoleCast;
+    roleSelect.dispatchEvent({ type: Fixtures.ChangeEvent, target: roleSelect });
+
+    container.querySelector(Task4Fixtures.Selector.AiGenerateBtn).click();
+    castGenGate.resolve({
+      name: Task4Fixtures.AiGenCastName,
+      slug: Fixtures.CastSlug,
+      aliases: [],
+      tier: Task4Fixtures.TierMain,
+      card: {
+        ...CharacterCard.empty().toObject(),
+        personalitySummary: Task4Fixtures.AiGenPersonality,
+      },
+      lorebookEntries: [
+        { kind: Task4Fixtures.LoreKindStatus, about: null, text: Task4Fixtures.LoreTextStatus },
+      ],
+    });
+    await waitUntil(() => container.querySelector(Task4Fixtures.Selector.NameInput).value === Task4Fixtures.AiGenCastName);
+    assert.equal(container.querySelector(Task4Fixtures.Selector.LoreTextZero).value, Task4Fixtures.LoreTextStatus);
+    for (const key of Object.keys(recordedCastPayloads[Fixtures.Zero])) {
+      assert.ok(Task4Fixtures.AllowedCharacterGenKeys.includes(key));
+    }
+
+    container.querySelector(Task4Fixtures.Selector.RegenPersonalityBtn).click();
+    fieldRegenGate.resolve({
+      fieldName: Task4Fixtures.FieldPersonality,
+      value: Task4Fixtures.AiRegenPersonality,
+    });
+    await waitUntil(
+      () => container.querySelector(`${Task4Fixtures.Selector.CardFieldPrefix}${Task4Fixtures.FieldPersonality}`).value === Task4Fixtures.AiRegenPersonality,
+    );
+    for (const key of Object.keys(recordedFieldPayloads[Fixtures.Zero])) {
+      assert.ok(Task4Fixtures.AllowedFieldGenKeys.includes(key));
+    }
+    for (const forbiddenKey of Task4Fixtures.ForbiddenCardKeys) {
+      assert.equal(Object.hasOwn(recordedFieldPayloads[Fixtures.Zero].characterDraft.card, forbiddenKey), false);
+    }
+
+    container.querySelector(Task4Fixtures.Selector.RegenSpeechBtn).click();
+    speechRegenGate.resolve({
+      fieldName: Task4Fixtures.FieldSpeechExample,
+      value: Task4Fixtures.AiRegenSpeech,
+    });
+    await waitUntil(() => container.querySelector(Task4Fixtures.Selector.SpeechExamplesInput).value.includes(Task4Fixtures.AiRegenSpeech));
+
+    editor.open(null, { defaultRole: Task4Fixtures.RoleCast });
+    editor.close();
+    const sentinel = documentRef.createElement(Fixtures.Dom.HtmlDiv);
+    sentinel.id = Fixtures.Selector.Shell.slice(Fixtures.One);
+    container.replaceChildren(sentinel);
+
+    worldListGate.resolve({
+      items: [{ id: Fixtures.WorldTemplateId, name: Task4Fixtures.AiWorldName, description: Task4Fixtures.AiWorldDesc }],
+      total: Fixtures.One,
+      nextCursor: null,
+    });
+    await new Promise((resolve) => setTimeout(resolve, Fixtures.TinySettleWaitMs));
+    assert.ok(container.querySelector(Fixtures.Selector.Shell) !== null);
+    assert.equal(container.querySelector(Task4Fixtures.Selector.EditorRoot), null);
+    editor.destroy();
+  });
+
+  it('supports AvatarEditorModal library avatarAdapter with campaign: null for load, generate, save, and delete without breaking campaign mode', async () => {
+    const { documentRef, windowRef } = createFakeDom();
+    const modalRoot = documentRef.createElement(Fixtures.Dom.HtmlDiv);
+    documentRef.body.append(modalRoot);
+    const confirmModal = new ConfirmModal({ modalRoot, documentRef });
+
+    const avatarModal = new AvatarEditorModal({
+      modalRoot,
+      documentRef,
+      windowRef,
+      onSaveAvatar: async () => {
+        throw new Error(Task4Fixtures.Copy.CampaignCallbackError);
+      },
+      onDeleteAvatar: async () => {
+        throw new Error(Task4Fixtures.Copy.CampaignCallbackError);
+      },
+      onGenerateAvatar: async () => {
+        throw new Error(Task4Fixtures.Copy.CampaignCallbackError);
+      },
+      onRequestConfirm: (confirmOptions) => {
+        confirmModal.open(confirmOptions);
+      },
+    });
+
+    assert.throws(() => {
+      avatarModal.open({ campaign: null, character: { id: Task4Fixtures.CastTemplateId, name: Fixtures.CastName } });
+    }, TypeError);
+
+    assert.throws(() => {
+      avatarModal.open({
+        campaign: null,
+        character: { id: Task4Fixtures.CastTemplateId, name: Fixtures.CastName },
+        avatarAdapter: { putAvatar: async () => ({}) },
+      });
+    }, TypeError);
+
+    const adapterCalls = { url: [], generate: [], put: [], remove: [] };
+    const closedEntities = [];
+    const libraryTemplate = {
+      id: Task4Fixtures.CastTemplateId,
+      name: Fixtures.CastName,
+      hasAvatar: true,
+      avatarUpdatedAt: Task4Fixtures.Avatar.UpdatedAtOne,
+      avatarPrompt: Fixtures.Empty,
+      card: {
+        ...CharacterCard.empty().toObject(),
+        scenario: Task4Fixtures.CardScenario,
+      },
+    };
+    const avatarAdapter = {
+      avatarUrl: (entity) => {
+        adapterCalls.url.push(entity.id);
+        return `${Task4Fixtures.Avatar.UrlPrefix}${entity.id}${Task4Fixtures.Avatar.UrlSuffix}${entity.avatarUpdatedAt}`;
+      },
+      generateAvatar: async (payload) => {
+        adapterCalls.generate.push(payload);
+        return {
+          mimeType: Task4Fixtures.Avatar.PngMime,
+          dataBase64: Task4Fixtures.Avatar.SampleBase64,
+        };
+      },
+      putAvatar: async (payload) => {
+        adapterCalls.put.push(payload);
+        return {
+          characterTemplate: {
+            ...libraryTemplate,
+            hasAvatar: true,
+            avatarUpdatedAt: Task4Fixtures.Avatar.UpdatedAtTwo,
+            avatarPrompt: payload.prompt,
+          },
+        };
+      },
+      deleteAvatar: async () => {
+        adapterCalls.remove.push(Task4Fixtures.CastTemplateId);
+        return {
+          characterTemplate: {
+            ...libraryTemplate,
+            hasAvatar: false,
+            avatarUpdatedAt: null,
+          },
+        };
+      },
+    };
+
+    avatarModal.open({
+      campaign: null,
+      character: libraryTemplate,
+      avatarAdapter,
+      settings: { avatarImageModel: Task4Fixtures.Avatar.ModelId },
+      onAfterClose: (latestEntity) => {
+        closedEntities.push(latestEntity);
+      },
+    });
+
+    await waitUntil(() => adapterCalls.url.length === Fixtures.One);
+    modalRoot.querySelector(Task4Fixtures.Selector.AvatarTabGenerate).click();
+    assert.ok(modalRoot.querySelector(Task4Fixtures.Selector.AvatarPromptInput).value.includes(Task4Fixtures.CardScenario));
+
+    const promptInput = modalRoot.querySelector(Task4Fixtures.Selector.AvatarPromptInput);
+    promptInput.value = Task4Fixtures.Avatar.PromptText;
+    promptInput.dispatchEvent({ type: Fixtures.InputEvent, target: promptInput });
+    modalRoot.querySelector(Task4Fixtures.Selector.AvatarResetPromptBtn).click();
+    assert.ok(modalRoot.querySelector(Task4Fixtures.Selector.AvatarPromptInput).value.includes(Task4Fixtures.CardScenario));
+
+    modalRoot.querySelector(Task4Fixtures.Selector.AvatarGenerateBtn).click();
+    await waitUntil(() => adapterCalls.generate.length === Fixtures.One);
+    assert.equal(adapterCalls.generate[Fixtures.Zero].model, Task4Fixtures.Avatar.ModelId);
+
+    await waitUntil(() => modalRoot.querySelector(Task4Fixtures.Selector.AvatarSaveBtn).disabled === false);
+    modalRoot.querySelector(Task4Fixtures.Selector.AvatarSaveBtn).click();
+    await waitUntil(() => adapterCalls.put.length === Fixtures.One);
+    assert.equal(closedEntities.length, Fixtures.One);
+    assert.equal(closedEntities[Fixtures.Zero].avatarUpdatedAt, Task4Fixtures.Avatar.UpdatedAtTwo);
+
+    avatarModal.open({
+      campaign: null,
+      character: closedEntities[Fixtures.Zero],
+      avatarAdapter,
+      onAfterClose: (latestEntity) => {
+        closedEntities.push(latestEntity);
+      },
+    });
+    modalRoot.querySelector(Task4Fixtures.Selector.AvatarRemoveBtn).click();
+    findButtonByText(modalRoot, Task4Fixtures.Copy.ConfirmRemoveAvatar).click();
+    await waitUntil(() => adapterCalls.remove.length === Fixtures.One);
+    assert.equal(closedEntities.length, Fixtures.Two);
+    assert.equal(closedEntities[Fixtures.One].hasAvatar, false);
+  });
+
+  it('wires LibraryView CharacterTemplateEditor + AvatarEditorModal end-to-end and CharacterModal Save-to-Library with Open Library jump & stale guards', async () => {
+    const { documentRef, windowRef, createShellRoot } = createFakeDom();
+    const root = createShellRoot();
+    documentRef.body.append(root);
+
+    const playerCharacter = {
+      id: Task4Fixtures.CampaignPlayerId,
+      campaignId: Fixtures.CampaignId,
+      name: Task4Fixtures.CampaignPlayerName,
+      slug: Task4Fixtures.CampaignPlayerSlug,
+      aliases: [],
+      tier: Task4Fixtures.TierMain,
+      isPlayer: true,
+      archived: false,
+      avatarToken: Task4Fixtures.TokenRose,
+      avatarInitials: Task4Fixtures.InitialsRw,
+      hasAvatar: false,
+      avatarUpdatedAt: null,
+      card: CharacterCard.empty().toObject(),
+    };
+    const castCharacter = {
+      id: Task4Fixtures.CampaignCastId,
+      campaignId: Fixtures.CampaignId,
+      name: Task4Fixtures.CampaignCastName,
+      slug: Task4Fixtures.CampaignCastSlug,
+      aliases: [],
+      tier: Task4Fixtures.TierMain,
+      isPlayer: false,
+      archived: false,
+      avatarToken: Task4Fixtures.TokenTeal,
+      avatarInitials: Fixtures.CastInitials,
+      hasAvatar: false,
+      avatarUpdatedAt: null,
+      card: CharacterCard.empty().toObject(),
+    };
+
+    const savedTemplatesById = new Map();
+    const saveToLibraryRequests = [];
+    const putAvatarPayloads = [];
+
+    /**
+     * @param {string} url
+     * @param {RequestInit} [init]
+     * @returns {Promise<Response>}
+     */
+    const fakeFetch = async (url, init = {}) => {
+      const parsed = new URL(url, Fixtures.BaseOrigin);
+      const method = init.method ?? Fixtures.Http.Get;
+      const route = `${method} ${parsed.pathname}`;
+
+      if (route === Fixtures.Http.HealthRoute) {
+        return jsonResponse(Fixtures.OkStatus, {
+          status: Fixtures.HealthStatusOk,
+          apiKeyConfigured: true,
+          sync: { mode: Fixtures.SyncModeLocalOnly, status: Fixtures.SyncModeLocalOnly },
+          dailySpend: { totalUsd: Fixtures.Zero, unpricedCount: Fixtures.Zero, callCount: Fixtures.Zero },
+        });
+      }
+      if (route === Fixtures.Http.SettingsRoute) {
+        return jsonResponse(Fixtures.OkStatus, {
+          models: { director: Fixtures.ModelDirector, composer: Fixtures.ModelComposer },
+          sceneStyles: SceneStyle.Defaults,
+          publicOdds: Fixtures.Ten,
+          privateOdds: Fixtures.Five,
+          scribeInterval: Fixtures.Five,
+          pedantEnabled: false,
+          dailyWarnUsd: null,
+          avatarImageModel: Task4Fixtures.Avatar.ModelId,
+          apiKey: { configured: true, source: Fixtures.ApiKeySourceEnv },
+        });
+      }
+      if (route === Fixtures.Http.ModelsRoute) {
+        return jsonResponse(Fixtures.OkStatus, {
+          defaults: {},
+          openrouter: [],
+          fetchedAt: null,
+          stale: false,
+          warning: null,
+        });
+      }
+      if (route === Fixtures.Http.CampaignsRoute) {
+        return jsonResponse(Fixtures.OkStatus, {
+          items: [
+            {
+              id: Fixtures.CampaignId,
+              title: Fixtures.CampaignTitle,
+              campaignType: Fixtures.CampaignTypeEnsemble,
+              premise: Fixtures.CampaignPremise,
+              styleNotes: Fixtures.Empty,
+              playerCharacterId: Task4Fixtures.CampaignPlayerId,
+              sceneState: {
+                location: Fixtures.CampaignLocation,
+                day: Fixtures.One,
+                timeLabel: Fixtures.CampaignTimeMorning,
+                type: Fixtures.CampaignScenePublic,
+                present: [Task4Fixtures.CampaignCastId],
+                remote: [],
+              },
+              encounterConfig: { species: [], genders: [], ageBrackets: [], stances: [], regionNotes: Fixtures.Empty },
+            },
+          ],
+          total: Fixtures.One,
+          nextCursor: null,
+        });
+      }
+      if (route === `${Fixtures.Http.CampaignsPrefix}${Fixtures.CampaignId}${Fixtures.Http.CharactersSuffix}`) {
+        return jsonResponse(Fixtures.OkStatus, {
+          items: [playerCharacter, castCharacter],
+          total: Fixtures.Two,
+          nextCursor: null,
+        });
+      }
+      if (route === `${Task4Fixtures.Http.GetCharacterPrefix}${Fixtures.CampaignId}${Task4Fixtures.Http.CharactersSegment}${Task4Fixtures.CampaignPlayerId}`) {
+        return jsonResponse(Fixtures.OkStatus, playerCharacter);
+      }
+      if (route === `${Task4Fixtures.Http.GetCharacterPrefix}${Fixtures.CampaignId}${Task4Fixtures.Http.CharactersSegment}${Task4Fixtures.CampaignCastId}`) {
+        return jsonResponse(Fixtures.OkStatus, castCharacter);
+      }
+      if (route.endsWith(Task4Fixtures.Http.SaveToLibrarySuffix) && method === Fixtures.Http.Post) {
+        const body = JSON.parse(init.body);
+        saveToLibraryRequests.push({ path: parsed.pathname, body });
+        const isPlayerSave = parsed.pathname.includes(Task4Fixtures.CampaignPlayerId);
+        const created = {
+          id: isPlayerSave ? Task4Fixtures.SavedPlayerTemplateId : Task4Fixtures.SavedCastTemplateId,
+          role: isPlayerSave ? Task4Fixtures.RolePlayer : Task4Fixtures.RoleCast,
+          label: body.label,
+          name: isPlayerSave ? Task4Fixtures.CampaignPlayerName : Task4Fixtures.CampaignCastName,
+          slug: isPlayerSave ? Task4Fixtures.CampaignPlayerSlug : Task4Fixtures.CampaignCastSlug,
+          aliases: [],
+          tier: Task4Fixtures.TierMain,
+          card: CharacterCard.empty().toObject(),
+          lorebookEntries: [],
+          avatarToken: isPlayerSave ? Task4Fixtures.TokenRose : Task4Fixtures.TokenTeal,
+          avatarInitials: isPlayerSave ? Task4Fixtures.InitialsRw : Fixtures.CastInitials,
+          hasAvatar: false,
+          avatarUpdatedAt: null,
+          avatarPrompt: Fixtures.Empty,
+        };
+        savedTemplatesById.set(created.id, created);
+        return jsonResponse(Fixtures.CreatedStatus, { characterTemplate: created });
+      }
+      if (route.startsWith(Task4Fixtures.Http.LibraryCharactersPrefix)) {
+        const targetId = parsed.pathname.split(Task4Fixtures.Slash).pop();
+        return jsonResponse(Fixtures.OkStatus, { characterTemplate: savedTemplatesById.get(targetId) ?? null });
+      }
+      if (route === `${Task4Fixtures.Http.PutPrefix}${Task4Fixtures.Avatar.UrlPrefix}${Task4Fixtures.SavedPlayerTemplateId}${Task4Fixtures.Http.LibraryAvatarSuffix}`) {
+        const body = JSON.parse(init.body);
+        putAvatarPayloads.push(body);
+        const updated = {
+          ...savedTemplatesById.get(Task4Fixtures.SavedPlayerTemplateId),
+          hasAvatar: true,
+          avatarUpdatedAt: Task4Fixtures.Avatar.UpdatedAtOne,
+          avatarPrompt: body.prompt ?? Fixtures.Empty,
+        };
+        savedTemplatesById.set(updated.id, updated);
+        return jsonResponse(Fixtures.OkStatus, { characterTemplate: updated });
+      }
+      if (route === `${Task4Fixtures.Http.PostPrefix}${Task4Fixtures.Avatar.UrlPrefix}${Task4Fixtures.SavedPlayerTemplateId}${Task4Fixtures.Http.LibraryAvatarGenSuffix}`) {
+        return jsonResponse(Fixtures.OkStatus, {
+          mimeType: Task4Fixtures.Avatar.PngMime,
+          dataBase64: Task4Fixtures.Avatar.SampleBase64,
+          model: Task4Fixtures.Avatar.ModelId,
+          prompt: Task4Fixtures.Avatar.PromptText,
+          usage: {},
+        });
+      }
+      if (route === Fixtures.Http.WorldTemplatesRoute) {
+        return jsonResponse(Fixtures.OkStatus, { items: [], total: Fixtures.Zero, nextCursor: null });
+      }
+      if (route === Fixtures.Http.CharacterTemplatesRoute) {
+        const roleFilter = parsed.searchParams.get(Task4Fixtures.RoleParam);
+        const allItems = [...savedTemplatesById.values()].filter((item) => roleFilter === null || item.role === roleFilter);
+        return jsonResponse(Fixtures.OkStatus, { items: allItems, total: allItems.length, nextCursor: null });
+      }
+      if (
+        route.endsWith(Fixtures.Http.TurnsSuffix) ||
+        route.endsWith(Fixtures.Http.EncounterNpcsSuffix) ||
+        route.endsWith(Fixtures.Http.HooksSuffix) ||
+        route.endsWith(Fixtures.Http.MemorySuffix) ||
+        route.endsWith(Fixtures.Http.FindingsSuffix) ||
+        route.endsWith(Fixtures.Http.RulingsSuffix) ||
+        route.includes(Task4Fixtures.EntriesPathSegment)
+      ) {
+        return jsonResponse(Fixtures.OkStatus, { items: [], total: Fixtures.Zero, nextCursor: null });
+      }
+      if (route.endsWith(Fixtures.Http.BrainSuffix)) {
+        return jsonResponse(Fixtures.OkStatus, {
+          covered: Fixtures.Zero,
+          pending: Fixtures.Zero,
+          needsReview: Fixtures.Zero,
+          running: false,
+          modelConfigured: true,
+          lastRound: null,
+        });
+      }
+      if (route.endsWith(Fixtures.Http.BookkeepingSuffix)) {
+        return jsonResponse(Fixtures.OkStatus, { pending: false, lastCompletedSeq: Fixtures.Zero, lastError: null });
+      }
+      return jsonResponse(Fixtures.OkStatus, {});
+    };
+
+    const api = new WorldsApi({ csrfToken: Fixtures.CsrfToken, fetchImpl: fakeFetch, documentRef });
+    const app = new WorldsApp({
+      api,
+      rootElement: root,
+      documentRef,
+      windowRef,
+      brainRefreshDebounceMs: Fixtures.Zero,
+      successAutoDismissMs: Fixtures.ShortAutoDismissMs,
+    });
+
+    try {
+      await app.init();
+      await waitUntil(() => documentRef.title === Fixtures.CampaignDocumentTitle);
+
+      root.querySelector(Fixtures.InspectorToggleBtnSelector).click();
+      root.querySelector(Task4Fixtures.Selector.DrawerTabCast).click();
+      await waitUntil(() => root.querySelector(`${Task4Fixtures.Selector.CastOpenBtnPrefix}${Task4Fixtures.CampaignPlayerId}`) !== null);
+      root.querySelector(`${Task4Fixtures.Selector.CastOpenBtnPrefix}${Task4Fixtures.CampaignPlayerId}`).click();
+      await waitUntil(() => root.querySelector(Task4Fixtures.Selector.CharSaveLibToggle) !== null);
+
+      root.querySelector(Task4Fixtures.Selector.CharSaveLibToggle).click();
+      const labelInput = root.querySelector(Task4Fixtures.Selector.CharSaveLibLabel);
+      assert.equal(labelInput.value, Task4Fixtures.Copy.ExpectedPlayerDefaultLabel);
+
+      const stripButtons = root.querySelector(Task4Fixtures.Selector.CharSaveLibForm).querySelectorAll(Fixtures.Selector.ActionRowButtons);
+      assert.equal(stripButtons[Fixtures.Zero].textContent, Fixtures.Dom.CancelLabel);
+      assert.equal(stripButtons[Fixtures.One].textContent, Fixtures.Dom.SaveLabel);
+
+      labelInput.value = Fixtures.Empty;
+      labelInput.dispatchEvent({ type: Fixtures.InputEvent, target: labelInput });
+      root.querySelector(Task4Fixtures.Selector.CharSaveLibForm).dispatchEvent({
+        type: Fixtures.SubmitEvent,
+        target: root.querySelector(Task4Fixtures.Selector.CharSaveLibForm),
+      });
+      assert.equal(
+        root.querySelector(Task4Fixtures.Selector.CharSaveLibLabel).getAttribute(Fixtures.AriaInvalid),
+        Fixtures.TrueStr,
+      );
+
+      const badLabelInput = root.querySelector(Task4Fixtures.Selector.CharSaveLibLabel);
+      badLabelInput.value = Task4Fixtures.ForbiddenLabel;
+      badLabelInput.dispatchEvent({ type: Fixtures.InputEvent, target: badLabelInput });
+      root.querySelector(Task4Fixtures.Selector.CharSaveLibForm).dispatchEvent({
+        type: Fixtures.SubmitEvent,
+        target: root.querySelector(Task4Fixtures.Selector.CharSaveLibForm),
+      });
+      assert.equal(
+        root.querySelector(Task4Fixtures.Selector.CharSaveLibLabel).getAttribute(Fixtures.AriaInvalid),
+        Fixtures.TrueStr,
+      );
+      assert.equal(saveToLibraryRequests.length, Fixtures.Zero);
+
+      const goodLabelInput = root.querySelector(Task4Fixtures.Selector.CharSaveLibLabel);
+      goodLabelInput.value = Task4Fixtures.Copy.ExpectedPlayerDefaultLabel;
+      goodLabelInput.dispatchEvent({ type: Fixtures.InputEvent, target: goodLabelInput });
+      root.querySelector(Task4Fixtures.Selector.CharSaveLibForm).dispatchEvent({
+        type: Fixtures.SubmitEvent,
+        target: root.querySelector(Task4Fixtures.Selector.CharSaveLibForm),
+      });
+      await waitUntil(() => root.querySelector(Task4Fixtures.Selector.CharOpenLibBtn) !== null);
+      assert.equal(saveToLibraryRequests.length, Fixtures.One);
+      assert.ok(root.querySelector(Task4Fixtures.Selector.AlertSuccess).textContent.includes(Task4Fixtures.Copy.SavedNoticeText));
+
+      root.querySelector(Task4Fixtures.Selector.CharOpenLibBtn).click();
+      await waitUntil(() => root.querySelector(Task4Fixtures.Selector.EditorRoot) !== null);
+      assert.equal(root.querySelector(Fixtures.ModalRootSelector).children.length, Fixtures.Zero);
+      assert.equal(root.querySelector(Task4Fixtures.Selector.LabelInput).value, Task4Fixtures.Copy.ExpectedPlayerDefaultLabel);
+      assert.equal(root.querySelector(Task4Fixtures.Selector.EditPortraitBtn).disabled, false);
+
+      root.querySelector(Task4Fixtures.Selector.EditPortraitBtn).click();
+      const modalRoot = root.querySelector(Fixtures.ModalRootSelector);
+      modalRoot.querySelector(Task4Fixtures.Selector.AvatarTabGenerate).click();
+      modalRoot.querySelector(Task4Fixtures.Selector.AvatarGenerateBtn).click();
+      await waitUntil(() => modalRoot.querySelector(Task4Fixtures.Selector.AvatarSaveBtn).disabled === false);
+      modalRoot.querySelector(Task4Fixtures.Selector.AvatarSaveBtn).click();
+      await waitUntil(() => putAvatarPayloads.length === Fixtures.One);
+      await waitUntil(() => root.querySelector(Task4Fixtures.Selector.PortraitImg) !== null);
+      assert.ok(
+        root.querySelector(Task4Fixtures.Selector.PortraitImg).src.includes(Task4Fixtures.SavedPlayerTemplateId),
+      );
+
+      root.querySelector(Task4Fixtures.Selector.BackBtn).click();
+      await waitUntil(() => root.querySelector(Fixtures.Selector.AvatarImg) !== null);
+      assert.ok(
+        root.querySelector(Fixtures.Selector.AvatarImg).src.includes(Task4Fixtures.SavedPlayerTemplateId),
+      );
+      assert.ok(
+        root.querySelector(Fixtures.Selector.AvatarImg).src.includes(
+          encodeURIComponent(Task4Fixtures.Avatar.UpdatedAtOne),
+        ),
+      );
+    } finally {
+      app.destroy();
+    }
+
+    const standaloneDom = createFakeDom();
+    const standaloneModalRoot = standaloneDom.documentRef.createElement(Fixtures.Dom.HtmlDiv);
+    standaloneDom.documentRef.body.append(standaloneModalRoot);
+    const slowSaveGate = createDeferred();
+    const charModal = new CharacterModal({
+      modalRoot: standaloneModalRoot,
+      documentRef: standaloneDom.documentRef,
+      api: { listCardEntries: async () => ({ items: [] }) },
+      onSave: async () => {},
+      onSaveToLibrary: async () => await slowSaveGate.promise,
+      onOpenLibrary: () => {},
+    });
+
+    const longCampaignTitle = Task4Fixtures.CharRepeatB.repeat(Task4Fixtures.OverMaxCampaignLen);
+    charModal.open({
+      character: castCharacter,
+      campaignId: Fixtures.CampaignId,
+      campaignTitle: longCampaignTitle,
+      mode: Task4Fixtures.ViewMode,
+    });
+    standaloneModalRoot.querySelector(Task4Fixtures.Selector.CharSaveLibToggle).click();
+    assert.equal(
+      standaloneModalRoot.querySelector(Task4Fixtures.Selector.CharSaveLibLabel).value.length,
+      Task4Fixtures.MaxLabelLength,
+    );
+
+    standaloneModalRoot.querySelector(Task4Fixtures.Selector.CharViewEditBtn).click();
+    assert.equal(standaloneModalRoot.querySelector(Task4Fixtures.Selector.CharSaveLibForm), null);
+
+    charModal.open({
+      character: castCharacter,
+      campaignId: Fixtures.CampaignId,
+      campaignTitle: Fixtures.CampaignTitle,
+      mode: Task4Fixtures.ViewMode,
+    });
+    standaloneModalRoot.querySelector(Task4Fixtures.Selector.CharSaveLibToggle).click();
+    assert.equal(
+      standaloneModalRoot.querySelector(Task4Fixtures.Selector.CharSaveLibLabel).value,
+      Task4Fixtures.Copy.ExpectedCastDefaultLabel,
+    );
+    standaloneModalRoot.querySelector(Task4Fixtures.Selector.CharSaveLibForm).dispatchEvent({
+      type: Fixtures.SubmitEvent,
+      target: standaloneModalRoot.querySelector(Task4Fixtures.Selector.CharSaveLibForm),
+    });
+    assert.equal(
+      standaloneModalRoot.querySelector(Task4Fixtures.Selector.CharSaveLibSubmit).textContent,
+      Fixtures.Dom.SavingLabel,
+    );
+    charModal.close({ restoreFocus: false });
+    slowSaveGate.resolve({
+      characterTemplate: {
+        id: Task4Fixtures.SavedCastTemplateId,
+        role: Task4Fixtures.RoleCast,
+        label: Task4Fixtures.Copy.ExpectedCastDefaultLabel,
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, Fixtures.TinySettleWaitMs));
+    assert.equal(standaloneModalRoot.children.length, Fixtures.Zero);
+  });
+
+  it('sanitizes CharacterModal Save-to-Library default label, resets cleared avatarInitials to derived Auto on PATCH, closes CharacterTemplateEditor & loads list on 404 deep-link, and blocks Narrator/punctuation-only about client-side', async () => {
+    const { documentRef } = createFakeDom();
+    const modalRoot = documentRef.createElement(Fixtures.Dom.HtmlDiv);
+    const libraryContainer = documentRef.createElement(Fixtures.Dom.HtmlSection);
+    documentRef.body.append(modalRoot, libraryContainer);
+
+    const savedLibraryCalls = [];
+    const charModal = new CharacterModal({
+      modalRoot,
+      documentRef,
+      api: { listCardEntries: async () => ({ items: [] }) },
+      onSave: async () => {},
+      onSaveToLibrary: async (character, payload) => {
+        savedLibraryCalls.push({ characterId: character.id, payload });
+        return {
+          characterTemplate: {
+            id: Task4Fixtures.SavedPlayerTemplateId,
+            role: Task4Fixtures.RolePlayer,
+            label: payload.label,
+          },
+        };
+      },
+      onOpenLibrary: () => {},
+    });
+
+    charModal.open({
+      character: {
+        id: Task4Fixtures.CampaignPlayerId,
+        name: Task4Fixtures.CampaignPlayerName,
+        slug: Task4Fixtures.CampaignPlayerSlug,
+        isPlayer: true,
+        tier: Task4Fixtures.TierMain,
+        card: CharacterCard.empty().toObject(),
+      },
+      campaignId: Fixtures.CampaignId,
+      campaignTitle: Task4Fixtures.DirtyCampaignTitle,
+      mode: Task4Fixtures.ViewMode,
+    });
+    modalRoot.querySelector(Task4Fixtures.Selector.CharSaveLibToggle).click();
+    const sanitizedInput = modalRoot.querySelector(Task4Fixtures.Selector.CharSaveLibLabel);
+    assert.equal(sanitizedInput.value, Task4Fixtures.SanitizedDefaultLabel);
+
+    modalRoot.querySelector(Task4Fixtures.Selector.CharSaveLibForm).dispatchEvent({
+      type: Fixtures.SubmitEvent,
+      target: modalRoot.querySelector(Task4Fixtures.Selector.CharSaveLibForm),
+    });
+    await waitUntil(() => savedLibraryCalls.length === Fixtures.One);
+    assert.equal(savedLibraryCalls[Fixtures.Zero].payload.label, Task4Fixtures.SanitizedDefaultLabel);
+    assert.equal(modalRoot.querySelector(Fixtures.Selector.AlertDanger), null);
+    charModal.close({ restoreFocus: false });
+
+    const confirmModal = new ConfirmModal({ modalRoot, documentRef });
+    const patchCalls = [];
+    const editorApi = {
+      listWorldTemplates: async () => ({ items: [], total: Fixtures.Zero, nextCursor: null }),
+      updateCharacterTemplate: async (templateId, payload) => {
+        patchCalls.push({ templateId, payload });
+        return {
+          characterTemplate: {
+            id: templateId,
+            slug: Fixtures.CastSlug,
+            hasAvatar: false,
+            avatarUpdatedAt: null,
+            avatarPrompt: Fixtures.Empty,
+            ...payload,
+          },
+        };
+      },
+    };
+
+    const editor = new CharacterTemplateEditor({
+      container: libraryContainer,
+      documentRef,
+      api: editorApi,
+      confirmModal,
+    });
+    editor.open({
+      id: Task4Fixtures.CastTemplateId,
+      role: Task4Fixtures.RoleCast,
+      label: Fixtures.CastLabel,
+      name: Fixtures.CastName,
+      slug: Fixtures.CastSlug,
+      aliases: [],
+      tier: Task4Fixtures.TierMain,
+      card: CharacterCard.empty().toObject(),
+      lorebookEntries: [
+        { kind: Task4Fixtures.LoreKindRelationship, about: Task4Fixtures.LoreAboutMira, text: Task4Fixtures.LoreTextRel },
+      ],
+      avatarToken: Task4Fixtures.TokenTeal,
+      avatarInitials: Task4Fixtures.InitialsRw,
+      hasAvatar: false,
+      avatarUpdatedAt: null,
+      avatarPrompt: Fixtures.Empty,
+    });
+
+    for (const badNarratorName of [
+      Task4Fixtures.NarratorDot,
+      Task4Fixtures.NarratorQuoted,
+      Task4Fixtures.NarratorHonorific,
+    ]) {
+      const nameInput = libraryContainer.querySelector(Task4Fixtures.Selector.NameInput);
+      nameInput.value = badNarratorName;
+      nameInput.dispatchEvent({ type: Fixtures.InputEvent, target: nameInput });
+      libraryContainer.querySelector(Task4Fixtures.Selector.SaveBtn).click();
+      assert.equal(
+        libraryContainer.querySelector(Task4Fixtures.Selector.NameInput).getAttribute(Fixtures.AriaInvalid),
+        Fixtures.TrueStr,
+      );
+      assert.equal(patchCalls.length, Fixtures.Zero);
+    }
+
+    const updatedNameInput = libraryContainer.querySelector(Task4Fixtures.Selector.NameInput);
+    updatedNameInput.value = Task4Fixtures.UpdatedTwoWordName;
+    updatedNameInput.dispatchEvent({ type: Fixtures.InputEvent, target: updatedNameInput });
+
+    const loreAboutZero = libraryContainer.querySelector(
+      `${Task4Fixtures.Selector.LoreAboutOne.slice(Fixtures.Zero, -Fixtures.One)}${Fixtures.Zero}`,
+    );
+    loreAboutZero.value = Task4Fixtures.PunctuationAbout;
+    loreAboutZero.dispatchEvent({ type: Fixtures.InputEvent, target: loreAboutZero });
+    libraryContainer.querySelector(Task4Fixtures.Selector.SaveBtn).click();
+    assert.equal(
+      libraryContainer
+        .querySelector(`${Task4Fixtures.Selector.LoreAboutOne.slice(Fixtures.Zero, -Fixtures.One)}${Fixtures.Zero}`)
+        .getAttribute(Fixtures.AriaInvalid),
+      Fixtures.TrueStr,
+    );
+    assert.equal(patchCalls.length, Fixtures.Zero);
+
+    const fixedAboutZero = libraryContainer.querySelector(
+      `${Task4Fixtures.Selector.LoreAboutOne.slice(Fixtures.Zero, -Fixtures.One)}${Fixtures.Zero}`,
+    );
+    fixedAboutZero.value = Task4Fixtures.LoreAboutMira;
+    fixedAboutZero.dispatchEvent({ type: Fixtures.InputEvent, target: fixedAboutZero });
+
+    const clearedInitials = libraryContainer.querySelector(Task4Fixtures.Selector.InitialsInput);
+    clearedInitials.value = Fixtures.Empty;
+    clearedInitials.dispatchEvent({ type: Fixtures.InputEvent, target: clearedInitials });
+
+    libraryContainer.querySelector(Task4Fixtures.Selector.SaveBtn).click();
+    await waitUntil(() => patchCalls.length === Fixtures.One);
+    assert.equal(patchCalls[Fixtures.Zero].payload.avatarInitials, Task4Fixtures.DerivedAutoInitials);
+    const validatedPatch = CharacterTemplate.validateInput(patchCalls[Fixtures.Zero].payload, {
+      partial: true,
+      existingRole: Task4Fixtures.RoleCast,
+    });
+    assert.equal(validatedPatch.avatarInitials, Task4Fixtures.DerivedAutoInitials);
+    editor.destroy();
+
+    const castCardRecord = {
+      id: Task4Fixtures.CastTemplateId,
+      role: Task4Fixtures.RoleCast,
+      label: Fixtures.CastLabel,
+      name: Fixtures.CastName,
+      slug: Fixtures.CastSlug,
+      aliases: [],
+      tier: Task4Fixtures.TierMain,
+      card: CharacterCard.empty().toObject(),
+      lorebookEntries: [],
+      avatarToken: Task4Fixtures.TokenTeal,
+      avatarInitials: Fixtures.CastInitials,
+      hasAvatar: false,
+      avatarUpdatedAt: null,
+      avatarPrompt: Fixtures.Empty,
+    };
+    const libraryApi = {
+      listWorldTemplates: async () => ({ items: [], total: Fixtures.Zero, nextCursor: null }),
+      listCharacterTemplates: async ({ role }) => (
+        role === Task4Fixtures.RoleCast
+          ? { items: [castCardRecord], total: Fixtures.One, nextCursor: null }
+          : { items: [], total: Fixtures.Zero, nextCursor: null }
+      ),
+      getCharacterTemplate: async (templateId) => {
+        if (templateId === Task4Fixtures.MissingTemplateId) {
+          throw new Error(Task4Fixtures.NotFoundErrorText);
+        }
+        return { characterTemplate: castCardRecord };
+      },
+      updateCharacterTemplate: async (templateId, payload) => ({
+        characterTemplate: { ...castCardRecord, id: templateId, ...payload },
+      }),
+      characterTemplateAvatarUrl: (templateId, updatedAt) => `${Task4Fixtures.Avatar.UrlPrefix}${templateId}${Task4Fixtures.Avatar.UrlSuffix}${updatedAt ?? Fixtures.Empty}`,
+    };
+
+    const libraryView = new LibraryView({
+      container: libraryContainer,
+      documentRef,
+      api: libraryApi,
+      confirmModal,
+      successAutoDismissMs: Fixtures.TinyAutoDismissMs,
+    });
+    await libraryView.open({ tab: Task4Fixtures.TabCastCards, characterTemplateId: Task4Fixtures.CastTemplateId });
+    assert.ok(libraryContainer.querySelector(Task4Fixtures.Selector.EditorRoot) !== null);
+    libraryContainer.querySelector(Task4Fixtures.Selector.SaveBtn).click();
+    await waitUntil(() => libraryContainer.querySelector(Task4Fixtures.Selector.AlertSuccess) !== null);
+
+    await libraryView.open({ tab: Task4Fixtures.TabCastCards, characterTemplateId: Task4Fixtures.MissingTemplateId });
+    assert.equal(libraryContainer.querySelector(Task4Fixtures.Selector.EditorRoot), null);
+    assert.ok(libraryContainer.querySelector(Fixtures.Selector.Shell) !== null);
+    assert.ok(libraryContainer.querySelector(Fixtures.Selector.AlertDanger).textContent.includes(Task4Fixtures.NotFoundErrorText));
+    assert.ok(libraryContainer.querySelector(Fixtures.Selector.TabCast).textContent.includes(Task4Fixtures.TabCastCountOne));
+    assert.ok(libraryContainer.textContent.includes(Fixtures.CastLabel));
+
+    await new Promise((resolve) => setTimeout(resolve, Fixtures.TinySettleWaitMs));
+    assert.equal(libraryContainer.querySelector(Task4Fixtures.Selector.EditorRoot), null);
+    assert.ok(libraryContainer.querySelector(Fixtures.Selector.Shell) !== null);
+    libraryView.destroy();
   });
 });

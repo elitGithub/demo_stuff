@@ -3716,6 +3716,63 @@ textarea.field-control {
   flex: 1 1 200px;
 }
 
+.character-template-editor {
+  gap: var(--space-4);
+}
+
+.ct-portrait-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  background-color: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
+
+.ct-portrait-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.ct-ai-bar {
+  padding: var(--space-3);
+  background-color: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.ct-fields-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+.ct-field-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.ct-lorebook-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.char-save-library-form {
+  margin-top: var(--space-2);
+}
+
 @media (min-width: 640px) {
   .campaign-field-pair {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -3840,6 +3897,11 @@ textarea.field-control {
 @media (min-width: 900px) {
   .library-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ct-fields-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
   }
 }
 

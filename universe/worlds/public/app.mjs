@@ -497,16 +497,6 @@ export class WorldsApp {
       documentRef: this.#documentRef,
     });
 
-    this.#libraryView = this.#libraryViewContainer !== null
-      ? new LibraryView({
-          container: this.#libraryViewContainer,
-          documentRef: this.#documentRef,
-          api: this.#api,
-          confirmModal: this.#confirmModal,
-          successAutoDismissMs: this.#successAutoDismissMs,
-        })
-      : null;
-
     this.#avatarEditorModal = new AvatarEditorModal({
       modalRoot,
       documentRef: this.#documentRef,
@@ -552,6 +542,19 @@ export class WorldsApp {
         this.#confirmModal.open(confirmOptions);
       },
     });
+
+    this.#libraryView = this.#libraryViewContainer !== null
+      ? new LibraryView({
+          container: this.#libraryViewContainer,
+          documentRef: this.#documentRef,
+          api: this.#api,
+          confirmModal: this.#confirmModal,
+          avatarEditorModal: this.#avatarEditorModal,
+          getCatalog: () => this.#modelCatalog,
+          getSettings: () => this.#settings,
+          successAutoDismissMs: this.#successAutoDismissMs,
+        })
+      : null;
 
     this.#campaignBuilderModal = new CampaignBuilderModal({
       modalRoot,
@@ -693,6 +696,7 @@ export class WorldsApp {
             this.#characterModal.open({
               character: latestCharacter,
               campaignId: currentCampaign.id,
+              campaignTitle: currentCampaign.title ?? WorldsApp.#EmptyText,
               mode: WorldsApp.#CharacterModalMode.View,
               presence: this.#characterPresence(latestCharacter.id),
               showPresence: this.#showCharacterPresence(currentCampaign, latestCharacter),
@@ -708,6 +712,16 @@ export class WorldsApp {
       },
       onSetPresence: async (characterId, mode) => {
         await this.#setCharacterPresence(characterId, mode);
+      },
+      onSaveToLibrary: async (character, payload) => {
+        const campaignId = this.#activeCampaignId;
+        if (campaignId === null || character === null || typeof character !== WorldsApp.#ValueType.Object) {
+          return null;
+        }
+        return await this.#api.saveCharacterToLibrary(campaignId, character.id, payload);
+      },
+      onOpenLibrary: (libraryOptions = {}) => {
+        this.#setWorkspaceView(WorldsApp.#WorkspaceView.Library, libraryOptions);
       },
       /**
        * @returns {void}
@@ -1007,6 +1021,7 @@ export class WorldsApp {
           this.#characterModal.open({
             character: null,
             campaignId: this.#activeCampaignId,
+            campaignTitle: this.#getActiveCampaign()?.title ?? WorldsApp.#EmptyText,
             mode: WorldsApp.#CharacterModalMode.Edit,
             modelCatalog: this.#modelCatalog,
             modelCatalogLoading: this.#modelCatalogLoading,
@@ -3370,6 +3385,7 @@ export class WorldsApp {
       this.#characterModal.open({
         character: fullCharacter,
         campaignId,
+        campaignTitle: campaign.title ?? WorldsApp.#EmptyText,
         mode: WorldsApp.#CharacterModalMode.View,
         presence: this.#characterPresence(characterId),
         showPresence: this.#showCharacterPresence(campaign, fullCharacter),

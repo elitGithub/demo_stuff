@@ -1610,6 +1610,7 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
       'components/CampaignIcon.mjs',
       'components/CampaignModal.mjs',
       'components/CharacterModal.mjs',
+      'components/CharacterTemplateEditor.mjs',
       'components/ChatView.mjs',
       'components/CollapsibleSection.mjs',
       'components/ComposerBar.mjs',

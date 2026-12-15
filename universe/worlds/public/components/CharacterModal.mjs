@@ -171,6 +171,12 @@ export class CharacterModal {
     Save: 'char-modal-save',
     ViewEdit: 'char-view-edit-btn',
     ChangeAvatar: 'char-change-avatar-btn',
+    SaveLibraryToggle: 'char-save-library-toggle',
+    SaveLibraryForm: 'char-save-library-form',
+    SaveLibraryLabel: 'char-save-library-label',
+    SaveLibraryCancel: 'char-save-library-cancel',
+    SaveLibrarySubmit: 'char-save-library-submit',
+    OpenLibraryBtn: 'char-open-library-btn',
     PresencePrefix: 'char-presence-',
     ViewIntimateSection: 'char-view-intimate-section',
     ViewIntimateKey: 'view-intimate',
@@ -226,6 +232,10 @@ export class CharacterModal {
     TagDanger: 'is-danger',
     AlertDanger: 'inline-alert is-danger',
     AlertWarning: 'inline-alert is-warning',
+    AlertSuccess: 'inline-alert is-success',
+    SaveLibraryForm: 'lorebook-form char-save-library-form',
+    SaveLibrarySuccessRow: 'save-template-success-row',
+    ActionRowEnd: 'action-row-end',
     Button: 'btn',
     Primary: 'btn-primary',
     Secondary: 'btn-secondary',
@@ -274,6 +284,20 @@ export class CharacterModal {
     Close: 'Close',
     Edit: 'Edit',
     ChangeAvatar: 'Change avatar',
+    SaveToLibrary: 'Save to Library',
+    SaveLibraryLabel: 'Label',
+    SaveLibraryPlaceholder: 'Character template label (max 120 chars)',
+    SaveLibrarySuccessPrefix: 'Saved "',
+    SaveLibrarySuccessSuffix: '" to Library.',
+    OpenLibrary: 'Open Library',
+    SaveLibraryLabelParenOpen: ' (',
+    SaveLibraryLabelParenClose: ')',
+    ErrorLibraryLabelRequired: 'Label is required.',
+    ErrorLibraryLabelTooLong: 'Label must be at most 120 characters.',
+    ErrorLibraryLabelForbidden: 'Label must not contain <, >, or control characters.',
+    PlayerRoleValue: 'player',
+    PlayerLibraryTab: 'player_personas',
+    CastLibraryTab: 'cast_cards',
     UnsavedAvatarHint: 'Save character first to add or generate an avatar.',
     Cancel: 'Cancel',
     Save: 'Save',
@@ -361,6 +385,7 @@ export class CharacterModal {
     AriaLabelledBy: 'aria-labelledby',
     AriaLabel: 'aria-label',
     AriaRequired: 'aria-required',
+    AriaInvalid: 'aria-invalid',
     AriaChecked: 'aria-checked',
     AriaHidden: 'aria-hidden',
     For: 'for',
@@ -397,6 +422,7 @@ export class CharacterModal {
     Three: 3,
     Four: 4,
     MaxNameLength: 60,
+    MaxLibraryLabelLength: 120,
     MaxSlugLength: 48,
     ViewLoreLimit: 50,
   });
@@ -406,6 +432,9 @@ export class CharacterModal {
     SlugReplace: /[^a-z0-9_-]+/g,
     SlugTrimEdges: /^[_-]+|[_-]+$/g,
     Whitespace: /\s+/,
+    CollapseWhitespace: /\s+/g,
+    SingleLineForbidden: /[\p{Cc}\u2028\u2029<>]/u,
+    SingleLineForbiddenGlobal: /[\p{Cc}\u2028\u2029<>]+/gu,
     Comma: ',',
   });
 
@@ -417,6 +446,8 @@ export class CharacterModal {
     AvatarUrlBuilder: 'avatarUrlBuilder must be a function or null.',
     OnChangeAvatar: 'onChangeAvatar must be a function or null.',
     OnSetPresence: 'onSetPresence must be a function or null.',
+    OnSaveToLibrary: 'onSaveToLibrary must be a function or null.',
+    OnOpenLibrary: 'onOpenLibrary must be a function or null.',
   });
 
   static #ValidAvatarTokens = new Set(CharacterModal.#AvatarTokens.map((entry) => entry.value));
@@ -429,14 +460,17 @@ export class CharacterModal {
   #avatarUrlBuilder;
   #onChangeAvatar;
   #onSetPresence;
+  #onSaveToLibrary;
+  #onOpenLibrary;
   #lorebook = null;
   #state = null;
   #keyHandler = null;
   #firstWarningElement = null;
   #viewLoreSeq = 0;
+  #saveLibrarySeq = 0;
 
   /**
-   * @param {{modalRoot: HTMLElement, documentRef?: Document | null, onSave: (payload: Record<string, unknown>, existingCharacter: object | null) => Promise<object | void>, api: object, onEntriesChanged?: (() => void) | null, avatarUrlBuilder?: ((characterId: string, updatedAt: string | null) => string) | null, onChangeAvatar?: ((character: object, triggerElement: HTMLElement) => void) | null, onSetPresence?: ((characterId: string, mode: string) => Promise<void>) | null}} [options]
+   * @param {{modalRoot: HTMLElement, documentRef?: Document | null, onSave: (payload: Record<string, unknown>, existingCharacter: object | null) => Promise<object | void>, api: object, onEntriesChanged?: (() => void) | null, avatarUrlBuilder?: ((characterId: string, updatedAt: string | null) => string) | null, onChangeAvatar?: ((character: object, triggerElement: HTMLElement) => void) | null, onSetPresence?: ((characterId: string, mode: string) => Promise<void>) | null, onSaveToLibrary?: ((character: object, payload: {label: string}) => Promise<object | null>) | null, onOpenLibrary?: ((options: {tab: string, characterTemplateId: string | null}) => void) | null}} [options]
    * @throws {TypeError}
    */
   constructor(options = {}) {
@@ -452,6 +486,8 @@ export class CharacterModal {
       avatarUrlBuilder = null,
       onChangeAvatar = null,
       onSetPresence = null,
+      onSaveToLibrary = null,
+      onOpenLibrary = null,
     } = options;
     if (modalRoot === null || typeof modalRoot !== CharacterModal.#Type.Object) {
       throw new TypeError(CharacterModal.#Error.ModalRoot);
@@ -471,6 +507,12 @@ export class CharacterModal {
     if (onSetPresence !== null && typeof onSetPresence !== CharacterModal.#Type.Function) {
       throw new TypeError(CharacterModal.#Error.OnSetPresence);
     }
+    if (onSaveToLibrary !== null && typeof onSaveToLibrary !== CharacterModal.#Type.Function) {
+      throw new TypeError(CharacterModal.#Error.OnSaveToLibrary);
+    }
+    if (onOpenLibrary !== null && typeof onOpenLibrary !== CharacterModal.#Type.Function) {
+      throw new TypeError(CharacterModal.#Error.OnOpenLibrary);
+    }
     this.#modalRoot = modalRoot;
     this.#documentRef = documentRef ?? (typeof document !== CharacterModal.#Type.Undefined ? document : null);
     this.#onSave = onSave;
@@ -479,6 +521,8 @@ export class CharacterModal {
     this.#avatarUrlBuilder = avatarUrlBuilder;
     this.#onChangeAvatar = onChangeAvatar;
     this.#onSetPresence = onSetPresence;
+    this.#onSaveToLibrary = onSaveToLibrary;
+    this.#onOpenLibrary = onOpenLibrary;
   }
 
   /**
@@ -506,12 +550,13 @@ export class CharacterModal {
   }
 
   /**
-   * @param {{character?: object | null, campaignId?: string | null, mode?: string, presence?: string, showPresence?: boolean, triggerElement?: HTMLElement | null, bookHints?: Record<string, string> | null, modelCatalog?: object | null, modelCatalogLoading?: boolean, modelCatalogError?: string | null, onRefreshModels?: (() => Promise<void>) | null}} [options]
+   * @param {{character?: object | null, campaignId?: string | null, campaignTitle?: string, mode?: string, presence?: string, showPresence?: boolean, triggerElement?: HTMLElement | null, bookHints?: Record<string, string> | null, modelCatalog?: object | null, modelCatalogLoading?: boolean, modelCatalogError?: string | null, onRefreshModels?: (() => Promise<void>) | null}} [options]
    * @returns {void}
    */
   open({
     character = null,
     campaignId = null,
+    campaignTitle = CharacterModal.#Copy.Empty,
     mode = CharacterModal.#Mode.Edit,
     presence = CharacterModal.#Presence.Absent,
     showPresence = false,
@@ -544,6 +589,9 @@ export class CharacterModal {
     this.#state = {
       character: normalizedCharacter,
       campaignId,
+      campaignTitle: typeof campaignTitle === CharacterModal.#Type.String
+        ? campaignTitle.trim()
+        : CharacterModal.#Copy.Empty,
       mode: normalizedMode,
       openedInView: normalizedMode === CharacterModal.#Mode.View && normalizedCharacter !== null,
       presence: CharacterModal.#normalizePresence(presence),
@@ -566,6 +614,12 @@ export class CharacterModal {
       busy: false,
       presenceBusy: false,
       presenceError: CharacterModal.#Copy.Empty,
+      saveLibraryOpen: false,
+      saveLibraryLabel: CharacterModal.#Copy.Empty,
+      saveLibraryBusy: false,
+      saveLibraryError: CharacterModal.#Copy.Empty,
+      saveLibraryInvalid: false,
+      savedLibraryNotice: null,
       errorMessage: CharacterModal.#Copy.Empty,
       warnings: [],
       viewLoreLoading: false,
@@ -667,6 +721,7 @@ export class CharacterModal {
     const previousTrigger = this.#state?.triggerElement ?? null;
     const previousTriggerId = this.#state?.triggerId ?? null;
     this.#viewLoreSeq += CharacterModal.#Numbers.One;
+    this.#saveLibrarySeq += CharacterModal.#Numbers.One;
     if (
       this.#keyHandler !== null &&
       this.#documentRef !== null &&
@@ -741,7 +796,20 @@ export class CharacterModal {
    * @returns {boolean}
    */
   #isBusy() {
-    return this.#state !== null && (this.#state.busy || this.#state.presenceBusy);
+    return this.#state !== null && (this.#state.busy || this.#state.presenceBusy || this.#state.saveLibraryBusy);
+  }
+
+  /**
+   * @param {object} state
+   * @returns {void}
+   */
+  #resetSaveLibraryState(state) {
+    this.#saveLibrarySeq += CharacterModal.#Numbers.One;
+    state.saveLibraryOpen = false;
+    state.saveLibraryLabel = CharacterModal.#Copy.Empty;
+    state.saveLibraryBusy = false;
+    state.saveLibraryError = CharacterModal.#Copy.Empty;
+    state.saveLibraryInvalid = false;
   }
 
   /**
@@ -831,6 +899,7 @@ export class CharacterModal {
     }
 
     this.#viewLoreSeq += CharacterModal.#Numbers.One;
+    this.#saveLibrarySeq += CharacterModal.#Numbers.One;
     const loreSeq = this.#viewLoreSeq;
     state.viewLoreLoading = true;
     state.viewLoreEntries = [];
@@ -1085,6 +1154,8 @@ export class CharacterModal {
           if (this.#isBusy()) {
             return;
           }
+          this.#resetSaveLibraryState(state);
+          state.savedLibraryNotice = null;
           state.mode = CharacterModal.#Mode.Edit;
           state.openEditSections.add(CharacterModal.#BasicsSectionKey);
           state.values = CharacterModal.#buildValues(state.character);
@@ -1108,6 +1179,40 @@ export class CharacterModal {
         },
       });
       actionButtons.append(viewEditButton, changeAvatarButton);
+      if (this.#onSaveToLibrary !== null && !state.saveLibraryOpen) {
+        const saveLibraryToggle = this.#buildButton(CharacterModal.#Copy.SaveToLibrary, {
+          id: CharacterModal.#Ids.SaveLibraryToggle,
+          variant: CharacterModal.#Variant.Secondary,
+          compact: true,
+          disabled: this.#isBusy(),
+          onClick: () => {
+            if (this.#isBusy()) {
+              return;
+            }
+            const cleanName = displayName
+              .replace(CharacterModal.#Pattern.SingleLineForbiddenGlobal, CharacterModal.#Copy.Space)
+              .replace(CharacterModal.#Pattern.CollapseWhitespace, CharacterModal.#Copy.Space)
+              .trim();
+            const cleanTitle = state.campaignTitle
+              .replace(CharacterModal.#Pattern.SingleLineForbiddenGlobal, CharacterModal.#Copy.Space)
+              .replace(CharacterModal.#Pattern.CollapseWhitespace, CharacterModal.#Copy.Space)
+              .trim();
+            const rawDefault = cleanTitle.length > CharacterModal.#Numbers.Zero
+              ? `${cleanName}${CharacterModal.#Copy.SaveLibraryLabelParenOpen}${cleanTitle}${CharacterModal.#Copy.SaveLibraryLabelParenClose}`
+              : cleanName;
+            state.saveLibraryOpen = true;
+            state.saveLibraryLabel = Array.from(rawDefault)
+              .slice(CharacterModal.#Numbers.Zero, CharacterModal.#Numbers.MaxLibraryLabelLength)
+              .join(CharacterModal.#Copy.Empty)
+              .trim();
+            state.saveLibraryError = CharacterModal.#Copy.Empty;
+            state.saveLibraryInvalid = false;
+            state.savedLibraryNotice = null;
+            this.#keepRender(CharacterModal.#Ids.SaveLibraryLabel, { takeFocus: true });
+          },
+        });
+        actionButtons.append(saveLibraryToggle);
+      }
       actionBar.append(actionButtons);
 
       if (state.showPresence && character.archived !== true && this.#onSetPresence !== null) {
@@ -1186,6 +1291,187 @@ export class CharacterModal {
     body.append(actionBar);
 
     if (isViewMode) {
+      if (state.savedLibraryNotice !== null) {
+        const noticeRow = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+        noticeRow.className = CharacterModal.#Css.SaveLibrarySuccessRow;
+        noticeRow.append(
+          this.#buildAlert(
+            `${CharacterModal.#Copy.SaveLibrarySuccessPrefix}${state.savedLibraryNotice.label}${CharacterModal.#Copy.SaveLibrarySuccessSuffix}`,
+            CharacterModal.#Css.AlertSuccess,
+            {
+              onDismiss: () => {
+                state.savedLibraryNotice = null;
+                this.#keepRender();
+              },
+            },
+          ),
+        );
+        if (this.#onOpenLibrary !== null) {
+          const noticeTab = state.savedLibraryNotice.tab;
+          const noticeTemplateId = state.savedLibraryNotice.templateId;
+          noticeRow.append(
+            this.#buildButton(CharacterModal.#Copy.OpenLibrary, {
+              id: CharacterModal.#Ids.OpenLibraryBtn,
+              variant: CharacterModal.#Variant.Secondary,
+              compact: true,
+              disabled: this.#isBusy(),
+              onClick: () => {
+                if (this.#isBusy()) {
+                  return;
+                }
+                this.close({ restoreFocus: false });
+                this.#onOpenLibrary({
+                  tab: noticeTab,
+                  characterTemplateId: noticeTemplateId,
+                });
+              },
+            }),
+          );
+        }
+        body.append(noticeRow);
+      }
+
+      if (this.#onSaveToLibrary !== null && state.saveLibraryOpen) {
+        const saveLibraryForm = this.#documentRef.createElement(CharacterModal.#Tag.Form);
+        saveLibraryForm.id = CharacterModal.#Ids.SaveLibraryForm;
+        saveLibraryForm.className = CharacterModal.#Css.SaveLibraryForm;
+        saveLibraryForm.noValidate = true;
+
+        const labelInput = this.#documentRef.createElement(CharacterModal.#Tag.Input);
+        labelInput.id = CharacterModal.#Ids.SaveLibraryLabel;
+        labelInput.type = CharacterModal.#Attr.TextType;
+        labelInput.className = CharacterModal.#Css.Control;
+        labelInput.maxLength = CharacterModal.#Numbers.MaxLibraryLabelLength;
+        labelInput.required = true;
+        labelInput.setAttribute(CharacterModal.#Attr.AriaRequired, CharacterModal.#Attr.True);
+        if (state.saveLibraryInvalid) {
+          labelInput.setAttribute(CharacterModal.#Attr.AriaInvalid, CharacterModal.#Attr.True);
+        }
+        labelInput.placeholder = CharacterModal.#Copy.SaveLibraryPlaceholder;
+        labelInput.value = state.saveLibraryLabel;
+        labelInput.disabled = state.saveLibraryBusy;
+        labelInput.addEventListener(CharacterModal.#Event.Input, () => {
+          state.saveLibraryLabel = labelInput.value;
+          state.saveLibraryInvalid = false;
+          labelInput.removeAttribute(CharacterModal.#Attr.AriaInvalid);
+        });
+        saveLibraryForm.append(
+          this.#createField(CharacterModal.#Copy.SaveLibraryLabel, labelInput, { required: true }),
+        );
+
+        if (state.saveLibraryError.length > CharacterModal.#Numbers.Zero) {
+          saveLibraryForm.append(
+            this.#buildAlert(state.saveLibraryError, CharacterModal.#Css.AlertDanger, {
+              isAlertRole: true,
+              onDismiss: () => {
+                state.saveLibraryError = CharacterModal.#Copy.Empty;
+                this.#keepRender();
+              },
+            }),
+          );
+        }
+
+        const saveLibraryActions = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+        saveLibraryActions.className = CharacterModal.#Css.ActionRowEnd;
+        saveLibraryActions.append(
+          this.#buildButton(CharacterModal.#Copy.Cancel, {
+            id: CharacterModal.#Ids.SaveLibraryCancel,
+            variant: CharacterModal.#Variant.Secondary,
+            compact: true,
+            disabled: state.saveLibraryBusy,
+            onClick: () => {
+              if (state.saveLibraryBusy) {
+                return;
+              }
+              this.#resetSaveLibraryState(state);
+              this.#keepRender(CharacterModal.#Ids.SaveLibraryToggle, { takeFocus: true });
+            },
+          }),
+          this.#buildButton(CharacterModal.#Copy.Save, {
+            id: CharacterModal.#Ids.SaveLibrarySubmit,
+            variant: CharacterModal.#Variant.Primary,
+            compact: true,
+            type: CharacterModal.#Attr.SubmitType,
+            busy: state.saveLibraryBusy,
+            busyLabel: CharacterModal.#Copy.Saving,
+          }),
+        );
+        saveLibraryForm.append(saveLibraryActions);
+
+        saveLibraryForm.addEventListener(CharacterModal.#Event.Submit, async (event) => {
+          event.preventDefault();
+          if (state.saveLibraryBusy || this.#onSaveToLibrary === null) {
+            return;
+          }
+          const rawLabel = typeof state.saveLibraryLabel === CharacterModal.#Type.String
+            ? state.saveLibraryLabel
+            : CharacterModal.#Copy.Empty;
+          const trimmedLabel = rawLabel.trim();
+          let validationError = null;
+          if (!rawLabel.isWellFormed() || CharacterModal.#Pattern.SingleLineForbidden.test(rawLabel)) {
+            validationError = CharacterModal.#Copy.ErrorLibraryLabelForbidden;
+          } else if (trimmedLabel.length === CharacterModal.#Numbers.Zero) {
+            validationError = CharacterModal.#Copy.ErrorLibraryLabelRequired;
+          } else if (Array.from(trimmedLabel).length > CharacterModal.#Numbers.MaxLibraryLabelLength) {
+            validationError = CharacterModal.#Copy.ErrorLibraryLabelTooLong;
+          }
+          if (validationError !== null) {
+            state.saveLibraryInvalid = true;
+            state.saveLibraryError = validationError;
+            this.#keepRender(CharacterModal.#Ids.SaveLibraryLabel, { takeFocus: true });
+            return;
+          }
+
+          this.#saveLibrarySeq += CharacterModal.#Numbers.One;
+          const saveSeq = this.#saveLibrarySeq;
+          state.saveLibraryBusy = true;
+          state.saveLibraryInvalid = false;
+          state.saveLibraryError = CharacterModal.#Copy.Empty;
+          this.#keepRender(CharacterModal.#Ids.SaveLibrarySubmit);
+          try {
+            const response = await this.#onSaveToLibrary(state.character, { label: trimmedLabel });
+            if (
+              this.#state !== state ||
+              saveSeq !== this.#saveLibrarySeq ||
+              state.mode !== CharacterModal.#Mode.View
+            ) {
+              return;
+            }
+            const savedTemplate = response?.characterTemplate ?? response ?? null;
+            const resolvedRole = typeof savedTemplate?.role === CharacterModal.#Type.String
+              ? savedTemplate.role
+              : (state.character.isPlayer === true ? CharacterModal.#Copy.PlayerRoleValue : CharacterModal.#Copy.Empty);
+            const targetTab = resolvedRole === CharacterModal.#Copy.PlayerRoleValue
+              ? CharacterModal.#Copy.PlayerLibraryTab
+              : CharacterModal.#Copy.CastLibraryTab;
+            state.saveLibraryBusy = false;
+            state.saveLibraryOpen = false;
+            state.saveLibraryLabel = CharacterModal.#Copy.Empty;
+            state.savedLibraryNotice = {
+              label: typeof savedTemplate?.label === CharacterModal.#Type.String && savedTemplate.label.length > CharacterModal.#Numbers.Zero
+                ? savedTemplate.label
+                : trimmedLabel,
+              templateId: typeof savedTemplate?.id === CharacterModal.#Type.String ? savedTemplate.id : null,
+              tab: targetTab,
+            };
+            this.#keepRender(CharacterModal.#Ids.SaveLibraryToggle, { takeFocus: true });
+          } catch (saveLibraryErr) {
+            if (
+              this.#state !== state ||
+              saveSeq !== this.#saveLibrarySeq ||
+              state.mode !== CharacterModal.#Mode.View
+            ) {
+              return;
+            }
+            state.saveLibraryBusy = false;
+            state.saveLibraryError = ErrorText.of(saveLibraryErr);
+            this.#keepRender(CharacterModal.#Ids.SaveLibraryLabel, { takeFocus: true });
+          }
+        });
+
+        body.append(saveLibraryForm);
+      }
+
       if (state.presenceError.length > CharacterModal.#Numbers.Zero) {
         body.append(
           this.#buildAlert(state.presenceError, CharacterModal.#Css.AlertDanger, {

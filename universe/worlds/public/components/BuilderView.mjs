@@ -1,7 +1,9 @@
 import { AlertBanner } from './AlertBanner.mjs';
 import { BuilderCharactersSection } from './BuilderCharactersSection.mjs';
 import { BuilderDraftState } from './BuilderDraftState.mjs';
+import { BuilderOpeningSection } from './BuilderOpeningSection.mjs';
 import { BuilderScenarioSection } from './BuilderScenarioSection.mjs';
+import { BuilderWorldSection } from './BuilderWorldSection.mjs';
 import { ErrorText } from './ErrorText.mjs';
 import { FocusKeeper } from './FocusKeeper.mjs';
 
@@ -52,7 +54,6 @@ export class BuilderView {
       Nav: 'nav',
       Section: 'section',
       HeadingTwo: 'h2',
-      HeadingThree: 'h3',
       Paragraph: 'p',
       Span: 'span',
       Input: 'input',
@@ -116,8 +117,6 @@ export class BuilderView {
       RailBtn: 'builder-rail-btn',
       RailBtnActive: 'builder-rail-btn is-active',
       Main: 'builder-main',
-      SectionCard: 'builder-section-card',
-      SectionTitle: 'section-title',
       Footer: 'builder-footer',
       HeaderActions: 'header-actions',
       ActionsSplit: 'action-row-split',
@@ -176,10 +175,6 @@ export class BuilderView {
       CastCountSuffix: ' cast',
       HooksCountSuffix: ' hooks',
       LoreCountSuffix: ' lore',
-      WorldPlaceholderHeading: 'World & Encounters',
-      WorldPlaceholderCopy: 'World templates, world lore, encounter odds, and rule toggles appear in this section.',
-      OpeningPlaceholderHeading: 'Opening Scene & Launch',
-      OpeningPlaceholderCopy: 'Opening scene details, opening turns, and launch summary appear in this section. Click Create Campaign below when ready.',
     }),
     Errors: Object.freeze({
       Options: 'BuilderView options must be a plain object.',
@@ -299,8 +294,6 @@ export class BuilderView {
       ? searchDebounceMs
       : cfg.DefaultSearchDebounceMs;
     this.#successAutoDismissMs = successAutoDismissMs;
-    this.#worldSection = worldSection;
-    this.#openingSection = openingSection;
 
     if (storage !== undefined) {
       this.#storage = storage;
@@ -342,6 +335,18 @@ export class BuilderView {
     this.#charactersSection = new BuilderCharactersSection({
       ...sectionCallbacks,
       searchDebounceMs: this.#searchDebounceMs,
+    });
+
+    this.#worldSection = worldSection ?? new BuilderWorldSection({
+      ...sectionCallbacks,
+      searchDebounceMs: this.#searchDebounceMs,
+    });
+
+    this.#openingSection = openingSection ?? new BuilderOpeningSection({
+      ...sectionCallbacks,
+      onJumpToSection: (sectionId) => {
+        this.#selectSection(sectionId);
+      },
     });
   }
 
@@ -528,7 +533,16 @@ export class BuilderView {
     this.#saveStatus = this.#activeDraftId !== null ? cfg.SaveStatus.Saved : cfg.SaveStatus.Idle;
     this.#saveError = cfg.Empty;
     this.#invalidFieldId = null;
+    this.#resetSectionsDraftUiState();
+  }
+
+  /**
+   * @returns {void}
+   */
+  #resetSectionsDraftUiState() {
     this.#charactersSection.resetDraftUiState();
+    this.#worldSection?.resetDraftUiState?.();
+    this.#openingSection?.resetDraftUiState?.();
   }
 
   /**
@@ -572,7 +586,7 @@ export class BuilderView {
     if (!this.#dirty && this.#inFlightSavePromise === null) {
       return true;
     }
-    if (this.#inFlightSavePromise !== null) {
+    while (this.#inFlightSavePromise !== null) {
       try {
         await this.#inFlightSavePromise;
       } catch {
@@ -580,7 +594,7 @@ export class BuilderView {
       if (this.#destroyed || this.#launching || (!this.#isOpen && !forClose)) {
         return false;
       }
-      if (!this.#dirty) {
+      if (!this.#dirty && this.#inFlightSavePromise === null) {
         return true;
       }
     }
@@ -1032,7 +1046,7 @@ export class BuilderView {
         this.#saveError = cfg.Empty;
         this.#invalidFieldId = null;
         this.#draftsOpen = false;
-        this.#charactersSection.resetDraftUiState();
+        this.#resetSectionsDraftUiState();
         this.#clearBanner();
         this.#render();
       },
@@ -1216,7 +1230,7 @@ export class BuilderView {
                       this.#saveError = cfg.Empty;
                       this.#draft = BuilderDraftState.createEmptyDraft({ settings: this.#getSettings() });
                       this.#activeSection = BuilderDraftState.Section.Scenario;
-                      this.#charactersSection.resetDraftUiState();
+                      this.#resetSectionsDraftUiState();
                     }
                     this.#setBanner(cfg.Text.DeletedDraftSuccess, cfg.BannerLevel.Success);
                     this.#render();
@@ -1304,35 +1318,9 @@ export class BuilderView {
     } else if (this.#activeSection === BuilderDraftState.Section.Cast) {
       this.#charactersSection.renderCast(sectionHost, this.#draft, { disabled: isBusy });
     } else if (this.#activeSection === BuilderDraftState.Section.World) {
-      if (this.#worldSection !== null && typeof this.#worldSection.render === cfg.ValueType.Function) {
-        this.#worldSection.render(sectionHost, this.#draft, { disabled: isBusy });
-      } else {
-        const placeholder = this.#documentRef.createElement(cfg.Tag.Section);
-        placeholder.className = cfg.Css.SectionCard;
-        const heading = this.#documentRef.createElement(cfg.Tag.HeadingThree);
-        heading.className = cfg.Css.SectionTitle;
-        heading.textContent = cfg.Text.WorldPlaceholderHeading;
-        const copy = this.#documentRef.createElement(cfg.Tag.Paragraph);
-        copy.className = cfg.Css.Meta;
-        copy.textContent = cfg.Text.WorldPlaceholderCopy;
-        placeholder.append(heading, copy);
-        sectionHost.replaceChildren(placeholder);
-      }
+      this.#worldSection.render(sectionHost, this.#draft, { disabled: isBusy });
     } else if (this.#activeSection === BuilderDraftState.Section.Opening) {
-      if (this.#openingSection !== null && typeof this.#openingSection.render === cfg.ValueType.Function) {
-        this.#openingSection.render(sectionHost, this.#draft, { disabled: isBusy });
-      } else {
-        const placeholder = this.#documentRef.createElement(cfg.Tag.Section);
-        placeholder.className = cfg.Css.SectionCard;
-        const heading = this.#documentRef.createElement(cfg.Tag.HeadingThree);
-        heading.className = cfg.Css.SectionTitle;
-        heading.textContent = cfg.Text.OpeningPlaceholderHeading;
-        const copy = this.#documentRef.createElement(cfg.Tag.Paragraph);
-        copy.className = cfg.Css.Meta;
-        copy.textContent = cfg.Text.OpeningPlaceholderCopy;
-        placeholder.append(heading, copy);
-        sectionHost.replaceChildren(placeholder);
-      }
+      this.#openingSection.render(sectionHost, this.#draft, { disabled: isBusy });
     }
 
     mainCol.append(sectionHost);
@@ -1378,6 +1366,9 @@ export class BuilderView {
                 firstError.fieldId.startsWith(BuilderDraftState.FieldIds.CadencePrefix);
               if (shouldExpandCadence) {
                 this.#scenarioSection.expandModelsCadence();
+              }
+              if (firstError.expandTableSection === true) {
+                this.#worldSection.expandTableSection?.();
               }
               this.#setBanner(firstError.message, cfg.BannerLevel.Danger);
               this.#render();
@@ -1434,7 +1425,7 @@ export class BuilderView {
               this.#saveStatus = cfg.SaveStatus.Idle;
               this.#draft = BuilderDraftState.createEmptyDraft({ settings: this.#getSettings() });
               this.#activeSection = BuilderDraftState.Section.Scenario;
-              this.#charactersSection.resetDraftUiState();
+              this.#resetSectionsDraftUiState();
               this.#launching = false;
               await this.#onCampaignCreated(created);
             } catch (launchError) {

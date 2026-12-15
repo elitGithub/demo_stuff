@@ -11,7 +11,6 @@ import { AvatarEditorModal } from '../public/components/AvatarEditorModal.mjs';
 import { AvatarPromptBuilder } from '../public/components/AvatarPromptBuilder.mjs';
 import { BeatTextFormatter } from '../public/components/BeatTextFormatter.mjs';
 import { BrainTab } from '../public/components/BrainTab.mjs';
-import { CampaignBuilderModal } from '../public/components/CampaignBuilderModal.mjs';
 import { CampaignIcon } from '../public/components/CampaignIcon.mjs';
 import { CampaignModal } from '../public/components/CampaignModal.mjs';
 import { CharacterModal } from '../public/components/CharacterModal.mjs';
@@ -1608,9 +1607,10 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
       'components/BrainTab.mjs',
       'components/BuilderCharactersSection.mjs',
       'components/BuilderDraftState.mjs',
+      'components/BuilderOpeningSection.mjs',
       'components/BuilderScenarioSection.mjs',
       'components/BuilderView.mjs',
-      'components/CampaignBuilderModal.mjs',
+      'components/BuilderWorldSection.mjs',
       'components/CampaignIcon.mjs',
       'components/CampaignModal.mjs',
       'components/CharacterModal.mjs',
@@ -1722,13 +1722,14 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
       '.npc-locked-bar',
       '.npc-locked-appearance',
       '.npc-mutable-grid',
-      '.builder-card',
-      '.builder-layout',
-      '.builder-steps',
-      '.builder-step-pill',
+      '.builder-view',
+      '.builder-shell',
+      '.builder-rail',
+      '.builder-section-card',
+      '.builder-odds-table-grid',
+      '.builder-summary-stats',
+      '.builder-summary-jump-btn',
       '.builder-mode-bar',
-      '.builder-summary-desktop',
-      '.builder-summary-mobile',
       '.scene-ribbon',
       '.scene-divider',
       '.scene-change-pill',
@@ -1741,7 +1742,6 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
       '.builder-turn-card',
       '.builder-cast-card',
       '.builder-field-row',
-      '.builder-confirm-host',
       '.avatar-editor-card',
       '.avatar-editor-layout',
       '.avatar-editor-controls',
@@ -19419,6 +19419,7 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
         ResetRulesBtn: '#campaign-reset-rules-btn',
         ResetStylesBtn: '#campaign-reset-styles-btn',
         AutoAdvanceClockInput: '#campaign-auto-advance-clock',
+        NewCampaignBtn: '#new-campaign-btn',
       }),
       Key: Object.freeze({
         Rules: 'rules',
@@ -19791,7 +19792,7 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
       await harness.app.init();
       const modalRoot = harness.shell.querySelector(SoloUiSuite.Id.ModalRoot);
 
-      await harness.shell.querySelector(BuilderUiSuite.Selector.NewCampaignBtn).dispatchEvent(SoloUiSuite.Event.Click);
+      await harness.shell.querySelector(RulesSuite.Id.NewCampaignBtn).dispatchEvent(SoloUiSuite.Event.Click);
       await waitForRules(modalRoot);
       assert.equal(hasProtocolRequest(harness, RulesSuite.Route.DefaultsPath), true);
       assert.equal(readGroupLabels(modalRoot)[SoloUiSuite.Sample.Zero], FixtureLabels[SoloUiSuite.Sample.Zero]);
@@ -20580,1164 +20581,6 @@ describe('In-Play Inspector Generators (GlossaryTab, EncountersTab, InspectorDra
       true,
     );
     assert.deepEqual(harness.unexpected, []);
-  });
-});
-
-const BuilderUiSuite = Object.freeze({
-  DraftStorageKey: 'worlds_campaign_builder_draft_v1',
-  Zero: 0,
-  One: 1,
-  Two: 2,
-  Three: 3,
-  Four: 4,
-  Five: 5,
-  CampaignType: Object.freeze({
-    Solo: 'solo',
-    Ensemble: 'ensemble',
-  }),
-  OpeningMode: Object.freeze({
-    Automatic: 'automatic',
-    Player: 'player',
-    Assisted: 'assisted',
-  }),
-  TurnRole: Object.freeze({
-    Assistant: 'assistant',
-    User: 'user',
-  }),
-  Method: Object.freeze({
-    Get: 'GET',
-    Post: 'POST',
-  }),
-  Status: Object.freeze({
-    Ok: 200,
-    Created: 201,
-  }),
-  Key: Object.freeze({
-    Escape: 'Escape',
-  }),
-  Event: Object.freeze({
-    Click: 'click',
-    Input: 'input',
-    Change: 'change',
-  }),
-  Route: Object.freeze({
-    Campaigns: '/api/campaigns',
-    FromWizard: '/api/campaigns/from-wizard',
-    GeneratorScenario: '/api/generator/scenario',
-    GeneratorPlayer: '/api/generator/player',
-    GeneratorCharacter: '/api/generator/character',
-    GeneratorCharacterField: '/api/generator/character-field',
-    GeneratorEncounterConfig: '/api/generator/encounter-config',
-    GeneratorGlossary: '/api/generator/glossary',
-    GeneratorOpening: '/api/generator/opening',
-  }),
-  Selector: Object.freeze({
-    ModalRoot: '#modal-root',
-    BuilderBtn: '#campaign-builder-btn',
-    NewCampaignBtn: '#new-campaign-btn',
-    OpenBuilderFromCampaignModal: '#campaign-open-builder-btn',
-    CampaignTypeSelect: '#builder-campaign-type',
-    ModelOverrideInput: '#builder-model-override',
-    ResetDraftBtn: '#builder-reset-btn',
-    CloseBtn: '#builder-close-btn',
-    ConfirmHost: '#builder-confirm-host',
-    ResumeBanner: '#builder-resume-banner',
-    ResumeDraftBtn: '#builder-resume-draft-btn',
-    StartNewBtn: '#builder-start-new-btn',
-    SummaryDetails: '#builder-summary-details',
-    StepIndicator: '#builder-step-indicator',
-    ErrorAlert: '#builder-error-alert',
-    StepPillOne: '#builder-step-pill-1',
-    StepPillTwo: '#builder-step-pill-2',
-    StepPillThree: '#builder-step-pill-3',
-    StepPillFour: '#builder-step-pill-4',
-    StepPillFive: '#builder-step-pill-5',
-    PlotIdeaInput: '#builder-plot-idea',
-    HooksCountInput: '#builder-hooks-count',
-    GenerateScenarioBtn: '#builder-generate-scenario-btn',
-    ScenarioTitleInput: '#builder-scenario-title',
-    ScenarioPremiseInput: '#builder-scenario-premise',
-    ScenarioStyleInput: '#builder-scenario-style',
-    Step1NextBtn: '#builder-step1-next-btn',
-    PlayerNameHintInput: '#builder-player-name-hint',
-    PlayerConceptInput: '#builder-player-concept',
-    GeneratePlayerBtn: '#builder-generate-player-btn',
-    PlayerNameInput: '#builder-player-name',
-    PlayerSlugInput: '#builder-player-slug',
-    Step2NextBtn: '#builder-step2-next-btn',
-    Step2SkipBtn: '#builder-step2-skip-btn',
-    CastSkipBtn: '#builder-cast-skip-btn',
-    CastConceptInput: '#builder-cast-concept',
-    GenerateCastBtn: '#builder-generate-cast-btn',
-    CastNameInput: '#builder-cast-name',
-    CastSlugInput: '#builder-cast-slug',
-    CastCardAgeInput: '#builder-cast-card-field-age',
-    CastCardHairInput: '#builder-cast-card-field-hair',
-    CastRegenHairBtn: '#builder-cast-regen-hair',
-    CastRegenExampleBtn: '#builder-cast-regen-speechExample',
-    CastExampleZeroInput: '#builder-cast-example-0',
-    CastLoreKindSelect: '#builder-cast-lore-kind',
-    CastLoreAboutInput: '#builder-cast-lore-about',
-    CastLoreTextInput: '#builder-cast-lore-text',
-    CastLoreAddBtn: '#builder-cast-lore-add',
-    CastLoreList: '#builder-cast-lore-list',
-    CastAcceptBtn: '#builder-cast-accept-btn',
-    Step3NextBtn: '#builder-step3-next-btn',
-    EncounterRegionPromptInput: '#builder-encounter-region-prompt',
-    WeightedAddSpeciesBtn: '#builder-weighted-add-species',
-    GenerateEncounterBtn: '#builder-generate-encounter-btn',
-    ForcedRelationInput: '#builder-forced-relation',
-    GlossaryGuidanceInput: '#builder-glossary-guidance',
-    GlossaryCountInput: '#builder-glossary-count',
-    GenerateGlossaryBtn: '#builder-generate-glossary-btn',
-    GlossaryTermZeroInput: '#builder-glossary-term-0',
-    GlossaryTermOneInput: '#builder-glossary-term-1',
-    GlossaryDefOneInput: '#builder-glossary-definition-1',
-    GlossaryItemGuidanceZero: '#builder-glossary-item-guidance-0',
-    GlossaryRegenZeroBtn: '#builder-glossary-regen-0',
-    Step4NextBtn: '#builder-step4-next-btn',
-    OpeningLocationInput: '#builder-opening-location',
-    OpeningDayInput: '#builder-opening-day',
-    OpeningTimeLabelInput: '#builder-opening-time-label',
-    OpeningSceneTypeSelect: '#builder-opening-scene-type',
-    OpeningModeAutomaticBtn: '#builder-opening-mode-automatic',
-    OpeningModePlayerBtn: '#builder-opening-mode-player',
-    OpeningModeAssistedBtn: '#builder-opening-mode-assisted',
-    GenerateOpeningBtn: '#builder-generate-opening-btn',
-    OpeningMessageTextarea: '#builder-opening-message',
-    AssistedPromptInput: '#builder-assisted-prompt',
-    AssistedDraftInput: '#builder-assisted-draft',
-    AssistedGenerateBtn: '#builder-assisted-generate-btn',
-    AddNarratorTurnBtn: '#builder-add-narrator-turn-btn',
-    AddPlayerTurnBtn: '#builder-add-player-turn-btn',
-    TurnZeroUpBtn: '#builder-turn-up-0',
-    TurnOneUpBtn: '#builder-turn-up-1',
-    TurnZeroTextInput: '#builder-turn-text-0',
-    TurnOneTextInput: '#builder-turn-text-1',
-    AddOpeningNpcBtn: '#builder-add-opening-npc-btn',
-    OpeningNpcZeroNameInput: '#builder-opening-npc-field-0-name',
-    OpeningNpcZeroSpeciesInput: '#builder-opening-npc-field-0-species',
-    OpeningNpcZeroAppearanceInput: '#builder-opening-npc-field-0-appearance',
-    OpeningNpcZeroHandleInput: '#builder-opening-npc-field-0-handle',
-    RequiredMarkerClass: '.required-marker',
-    CancelBtn: '#builder-cancel-btn',
-    CreateCampaignBtn: '#builder-create-btn',
-    ChatView: '#chat-view',
-    Drawer: '#inspector-drawer',
-    DrawerTabCast: '#drawer-tab-cast',
-    DrawerTabEncounters: '#drawer-subtab-encounters',
-  }),
-  Label: Object.freeze({
-    Cancel: 'Cancel',
-    ResetDraftConfirm: 'Reset Draft',
-    LoadingClass: 'is-loading',
-    Generating: 'Generating...',
-  }),
-  Fixture: Object.freeze({
-    PlotIdea: 'Clockwork border post guarding a misty pass.',
-    HooksCount: '3',
-    ModelOverride: 'anthropic/claude-test-model',
-    ScenarioTitle: 'Mistgate Watch',
-    ScenarioPremise: 'A lone courier arrives at the clockwork border.',
-    ScenarioStyle: 'Crisp tactile fantasy.',
-    Hooks: Object.freeze(['Missing courier seal', 'Cracked brass pendulum', 'Snowed-in bridge']),
-    PlayerNameHint: 'Rowan',
-    PlayerConcept: 'Veteran dispatch rider',
-    PlayerName: 'Rowan Vale',
-    PlayerSlug: 'rowan-vale',
-    PlayerAliases: Object.freeze(['Row']),
-    CastOneConcept: 'Suspicious toll captain',
-    CastOneName: 'Captain Maren',
-    CastOneSlug: 'captain-maren',
-    CastOneAge: '38',
-    CastOneHair: 'Steel gray braid',
-    CastOneHairRegen: 'Short-cropped silver hair',
-    CastOneExampleOriginal: 'Show your brass pass or step back.',
-    CastOneExampleRegen: 'Papers first, traveler, excuses never.',
-    CastOneLoreKind: 'trait',
-    CastOneLoreText: 'Never accepts bribes while on watch.',
-    CastTwoName: 'Soren',
-    CastTwoSlug: 'soren',
-    CastTwoHair: 'Copper curls',
-    RegionPrompt: 'Elven frontier guards',
-    EncounterConfig: Object.freeze({
-      species: Object.freeze([{ label: 'Elf', weight: 80 }, { label: 'Human', weight: 20 }]),
-      genders: Object.freeze([{ label: 'Female', weight: 60 }, { label: 'Male', weight: 40 }]),
-      ageBrackets: Object.freeze([{ label: 'Adult', weight: 100 }]),
-      stances: Object.freeze([{ label: 'wary', weight: 100 }]),
-      forcedRelation: 'Wary / guarded',
-      groupSizeMin: 1,
-      groupSizeMax: 3,
-      regionNotes: 'Border patrols check every seal.',
-    }),
-    GlossaryEntryOne: Object.freeze({
-      term: 'Mistgate',
-      aliases: Object.freeze(['The Gate']),
-      definition: 'Ancient brass lock between valleys.',
-      alwaysActive: true,
-    }),
-    GlossaryEntryTwo: Object.freeze({
-      term: 'Brass Seal',
-      aliases: Object.freeze(['Courier Seal']),
-      definition: 'Stamped copper-brass travel token.',
-      alwaysActive: false,
-    }),
-    GlossaryEntryOneReplaced: Object.freeze({
-      term: 'High Mistgate',
-      aliases: Object.freeze(['Upper Lock']),
-      definition: 'Fortified brass tollhouse above the gorge.',
-      alwaysActive: true,
-    }),
-    GlossaryEntryOneGuidance: 'Make Mistgate more specific to the gorge.',
-    OpeningLocation: 'Mistgate Courtyard',
-    OpeningDay: 2,
-    OpeningTimeLabel: 'Dusk',
-    OpeningSceneType: 'public',
-    OpeningMessage: 'Lanterns sway above the slick flagstones as the iron portcullis groans.',
-    AssistedPrompt: 'Arrival during sleet storm',
-    AssistedDraft: 'The gate stood half open in the sleet.',
-    AssistedReply: 'Sleet hammers the brass arch while a sentry raises her lantern.',
-    PlayerTurnOne: '@: Rain drums across the cobbles.\n@Sentry: Halt and state your business.',
-    PlayerTurnTwo: '@Rowan Vale: I carry urgent sealed dispatches from the capital.',
-    OpeningNpcGenerated: Object.freeze({
-      handle: 'gate-sentry',
-      name: 'Lyra',
-      species: 'Elf',
-      gender: 'Female',
-      age: 'Late 20s',
-      appearance: 'Oilskin cloak over brass-buckled leathers.',
-      role: 'Gate sentry',
-      demeanor: 'Guarded',
-      status: 'Holding a storm lantern.',
-    }),
-    OpeningNpcManual: Object.freeze({
-      handle: 'bridge-smith',
-      name: 'Bram',
-      species: 'Human',
-      gender: 'Male',
-      age: '50s',
-      appearance: 'Broad shoulders and soot-stained apron.',
-      role: 'Locksmith',
-      demeanor: 'Gruff',
-      status: 'Checking the winch chain.',
-    }),
-    SoloCampaignId: 'camp-wizard-solo',
-    EnsembleCampaignId: 'camp-wizard-ensemble',
-    FiledFactIdKey: 'filedFactIds',
-    FiledFactIdSample: Object.freeze({ hair: 'fact-hair-1' }),
-    ThrowingStorageError: 'Storage unavailable',
-    DraftTitle: 'Saved Draft Title',
-    DraftPremise: 'Saved Draft Premise',
-    DraftPlotIdea: 'Saved Draft Idea',
-    EditedTurnSuffix: ' Turn edited by player.',
-    BlankText: '   ',
-    PlayerAge: '29',
-    PlayerPersonality: 'Quietly observant.',
-    SpeechExampleField: 'speechExample',
-    OpeningMessageKey: 'openingMessage',
-    OpeningTurnsKey: 'openingTurns',
-    OpeningEncounterNpcsKey: 'openingEncounterNpcs',
-    OpenTurnId: 'turn-open-1',
-    OpenBeatId: 'beat-open-1',
-    NarratorMode: 'narrator',
-    NarratorSpeaker: 'Narrator',
-    OpenNpcId: 'npc-open-1',
-    ActiveParam: 'active',
-    InactiveQueryValue: '0',
-    RequiredStar: '*',
-    AriaRequiredAttr: 'aria-required',
-    AriaTrue: 'true',
-    RelationshipKind: 'relationship',
-    PunctuationAbout: '...',
-    RelationshipAboutPrimary: 'Rowan Vale',
-    RelationshipAboutDuplicate: ' rowan vale ',
-    RelationshipTextPrimary: 'Owes her a favor from the pass.',
-    RelationshipTextDuplicate: 'Second entry that must be blocked.',
-    MarkerOnlyTurn: '@:   ',
-    NonAsciiPlayerName: 'あきら',
-    FallbackPlayerSlug: 'player-character',
-    EmptyText: '',
-  }),
-});
-
-/**
- * @param {Record<string, string>} [cardOverrides]
- * @param {Array<string>} [speechExamples]
- * @param {boolean} [includeFiledFactIds]
- * @returns {Record<string, unknown>}
- */
-function buildBuilderTestCard(cardOverrides = {}, speechExamples = [], includeFiledFactIds = false) {
-  const card = {
-    age: '',
-    hair: '',
-    eyes: '',
-    height: '',
-    body: '',
-    face: '',
-    features: '',
-    traits: '',
-    habits: '',
-    behavior: '',
-    likes: '',
-    dislikes: '',
-    sexualityOrientation: '',
-    sexualityKinks: '',
-    sexualityLikes: '',
-    sexualityDislikes: '',
-    speakingStyle: '',
-    speakingQuirks: '',
-    personalitySummary: '',
-    scenario: '',
-    characterNote: '',
-    speechExamples: [...speechExamples],
-    ...cardOverrides,
-  };
-  if (includeFiledFactIds) {
-    card[BuilderUiSuite.Fixture.FiledFactIdKey] = { ...BuilderUiSuite.Fixture.FiledFactIdSample };
-  }
-  return card;
-}
-
-/**
- * @param {{initialDraft?: object | null, throwing?: boolean}} [options]
- * @returns {{storage: object, store: Map<string, string>, removedKeys: Array<string>}}
- */
-function createMemoryStorage({ initialDraft = null, throwing = false } = {}) {
-  const store = new Map();
-  const removedKeys = [];
-  if (initialDraft !== null) {
-    store.set(BuilderUiSuite.DraftStorageKey, JSON.stringify(initialDraft));
-  }
-  const storage = {
-    /**
-     * @param {string} key
-     * @returns {string | null}
-     * @throws {Error}
-     */
-    getItem(key) {
-      if (throwing) {
-        throw new Error(BuilderUiSuite.Fixture.ThrowingStorageError);
-      }
-      return store.get(key) ?? null;
-    },
-    /**
-     * @param {string} key
-     * @param {string} value
-     * @returns {void}
-     * @throws {Error}
-     */
-    setItem(key, value) {
-      if (throwing) {
-        throw new Error(BuilderUiSuite.Fixture.ThrowingStorageError);
-      }
-      store.set(key, String(value));
-    },
-    /**
-     * @param {string} key
-     * @returns {void}
-     * @throws {Error}
-     */
-    removeItem(key) {
-      if (throwing) {
-        throw new Error(BuilderUiSuite.Fixture.ThrowingStorageError);
-      }
-      removedKeys.push(key);
-      store.delete(key);
-    },
-  };
-  return { storage, store, removedKeys };
-}
-
-/**
- * @param {object} [overrides]
- * @returns {{callbacks: Record<string, Function>, calls: Record<string, Array<object>>}}
- */
-function createBuilderCallbacks(overrides = {}) {
-  const calls = {
-    generateScenario: [],
-    generatePlayer: [],
-    generateCharacter: [],
-    regenerateCharacterField: [],
-    generateEncounterConfig: [],
-    generateGlossary: [],
-    generateOpening: [],
-    createCampaignFromWizard: [],
-  };
-
-  const defaults = {
-    generateScenario: async (payload) => {
-      calls.generateScenario.push(payload);
-      return {
-        title: BuilderUiSuite.Fixture.ScenarioTitle,
-        premise: BuilderUiSuite.Fixture.ScenarioPremise,
-        styleNotes: BuilderUiSuite.Fixture.ScenarioStyle,
-        hooks: [...BuilderUiSuite.Fixture.Hooks],
-      };
-    },
-    generatePlayer: async (payload) => {
-      calls.generatePlayer.push(payload);
-      return {
-        name: BuilderUiSuite.Fixture.PlayerName,
-        slug: BuilderUiSuite.Fixture.PlayerSlug,
-        aliases: [...BuilderUiSuite.Fixture.PlayerAliases],
-        card: buildBuilderTestCard(
-          { age: BuilderUiSuite.Fixture.PlayerAge, personalitySummary: BuilderUiSuite.Fixture.PlayerPersonality },
-          [],
-          true,
-        ),
-      };
-    },
-    generateCharacter: async (payload) => {
-      calls.generateCharacter.push(payload);
-      const isSecond = calls.generateCharacter.length >= BuilderUiSuite.Two;
-      return {
-        name: isSecond ? BuilderUiSuite.Fixture.CastTwoName : BuilderUiSuite.Fixture.CastOneName,
-        slug: isSecond ? BuilderUiSuite.Fixture.CastTwoSlug : BuilderUiSuite.Fixture.CastOneSlug,
-        aliases: [],
-        tier: payload.tier,
-        card: buildBuilderTestCard(
-          isSecond
-            ? { hair: BuilderUiSuite.Fixture.CastTwoHair }
-            : {
-                age: BuilderUiSuite.Fixture.CastOneAge,
-                hair: BuilderUiSuite.Fixture.CastOneHair,
-              },
-          isSecond ? [] : [BuilderUiSuite.Fixture.CastOneExampleOriginal],
-          true,
-        ),
-        lorebookEntries: [],
-      };
-    },
-    regenerateCharacterField: async (payload) => {
-      calls.regenerateCharacterField.push(payload);
-      return {
-        fieldName: payload.fieldName,
-        value: payload.fieldName === BuilderUiSuite.Fixture.SpeechExampleField
-          ? BuilderUiSuite.Fixture.CastOneExampleRegen
-          : BuilderUiSuite.Fixture.CastOneHairRegen,
-      };
-    },
-    generateEncounterConfig: async (payload) => {
-      calls.generateEncounterConfig.push(payload);
-      return {
-        ...BuilderUiSuite.Fixture.EncounterConfig,
-        species: BuilderUiSuite.Fixture.EncounterConfig.species.map((row) => ({ ...row })),
-        genders: BuilderUiSuite.Fixture.EncounterConfig.genders.map((row) => ({ ...row })),
-        ageBrackets: BuilderUiSuite.Fixture.EncounterConfig.ageBrackets.map((row) => ({ ...row })),
-        stances: BuilderUiSuite.Fixture.EncounterConfig.stances.map((row) => ({ ...row })),
-      };
-    },
-    generateGlossary: async (payload) => {
-      calls.generateGlossary.push(payload);
-      if (payload.count === BuilderUiSuite.One) {
-        return [{ ...BuilderUiSuite.Fixture.GlossaryEntryOneReplaced, aliases: [...BuilderUiSuite.Fixture.GlossaryEntryOneReplaced.aliases] }];
-      }
-      return [
-        { ...BuilderUiSuite.Fixture.GlossaryEntryOne, aliases: [...BuilderUiSuite.Fixture.GlossaryEntryOne.aliases] },
-        { ...BuilderUiSuite.Fixture.GlossaryEntryTwo, aliases: [...BuilderUiSuite.Fixture.GlossaryEntryTwo.aliases] },
-      ];
-    },
-    generateOpening: async (payload) => {
-      calls.generateOpening.push(payload);
-      const isAssisted = typeof payload.scenePrompt === 'string' && payload.scenePrompt.length > BuilderUiSuite.Zero;
-      return {
-        location: BuilderUiSuite.Fixture.OpeningLocation,
-        day: BuilderUiSuite.Fixture.OpeningDay,
-        timeLabel: BuilderUiSuite.Fixture.OpeningTimeLabel,
-        sceneType: BuilderUiSuite.Fixture.OpeningSceneType,
-        openingMessage: isAssisted ? BuilderUiSuite.Fixture.AssistedReply : BuilderUiSuite.Fixture.OpeningMessage,
-        openingEncounterNpcs: payload.campaignType === BuilderUiSuite.CampaignType.Solo
-          ? [{ ...BuilderUiSuite.Fixture.OpeningNpcGenerated }]
-          : [],
-      };
-    },
-    createCampaignFromWizard: async (payload) => {
-      calls.createCampaignFromWizard.push(payload);
-      return {
-        campaign: {
-          id: payload.campaignType === BuilderUiSuite.CampaignType.Solo
-            ? BuilderUiSuite.Fixture.SoloCampaignId
-            : BuilderUiSuite.Fixture.EnsembleCampaignId,
-          title: payload.title,
-          campaignType: payload.campaignType,
-          sceneState: { ...payload.sceneState, sceneNumber: BuilderUiSuite.One, presentIds: [], remoteIds: [], activeWalkOns: [] },
-        },
-        characters: [],
-        glossaryCount: payload.glossary.length,
-        encounterNpcCount: Array.isArray(payload.openingEncounterNpcs) ? payload.openingEncounterNpcs.length : BuilderUiSuite.Zero,
-        openingTurnCount: BuilderUiSuite.One,
-        hasOpeningTurn: true,
-      };
-    },
-  };
-
-  return {
-    callbacks: { ...defaults, ...overrides },
-    calls,
-  };
-}
-
-/**
- * @param {object} modal
- * @param {HTMLElement} modalRoot
- * @returns {Promise<void>}
- */
-async function navigateBuilderToStepFive(modal, modalRoot) {
-  modal.open({ defaultCampaignType: BuilderUiSuite.CampaignType.Solo });
-  modalRoot.querySelector(BuilderUiSuite.Selector.ScenarioTitleInput).value = BuilderUiSuite.Fixture.ScenarioTitle;
-  await modalRoot.querySelector(BuilderUiSuite.Selector.ScenarioTitleInput).dispatchEvent(BuilderUiSuite.Event.Input);
-  await modalRoot.querySelector(BuilderUiSuite.Selector.Step1NextBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-  await modalRoot.querySelector(BuilderUiSuite.Selector.Step2SkipBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-  await modalRoot.querySelector(BuilderUiSuite.Selector.CastSkipBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-  await modalRoot.querySelector(BuilderUiSuite.Selector.Step4NextBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-}
-
-describe('CampaignBuilderModal 5-Step Wizard & WorldsApp Wiring', () => {
-  it('handles localStorage Resume / Start New, Reset Draft ConfirmModal, and missing/throwing localStorage safely', async () => {
-    const { documentRef, createRootShell } = createFakeDomEnvironment();
-    const shell = createRootShell();
-    const modalRoot = shell.querySelector(BuilderUiSuite.Selector.ModalRoot);
-    const savedDraft = {
-      step: BuilderUiSuite.Two,
-      highestStep: BuilderUiSuite.Three,
-      campaignType: BuilderUiSuite.CampaignType.Solo,
-      scenario: {
-        plotIdea: BuilderUiSuite.Fixture.DraftPlotIdea,
-        hooksCount: BuilderUiSuite.Fixture.HooksCount,
-        title: BuilderUiSuite.Fixture.DraftTitle,
-        premise: BuilderUiSuite.Fixture.DraftPremise,
-        styleNotes: '',
-        hooks: [],
-        generated: true,
-      },
-      playerIncluded: true,
-      player: {
-        name: BuilderUiSuite.Fixture.PlayerName,
-        slug: BuilderUiSuite.Fixture.PlayerSlug,
-        aliasesText: '',
-        card: buildBuilderTestCard(),
-      },
-    };
-
-    const memOne = createMemoryStorage({ initialDraft: savedDraft });
-    const { callbacks } = createBuilderCallbacks();
-    const modal = new CampaignBuilderModal({
-      modalRoot,
-      documentRef,
-      storage: memOne.storage,
-      callbacks,
-    });
-
-    modal.open({ defaultCampaignType: BuilderUiSuite.CampaignType.Solo });
-    assert.notEqual(modalRoot.querySelector(BuilderUiSuite.Selector.ResumeBanner), null);
-    assert.equal(memOne.store.has(BuilderUiSuite.DraftStorageKey), true);
-
-    await modalRoot.querySelector(BuilderUiSuite.Selector.ResumeDraftBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    assert.equal(modalRoot.querySelector(BuilderUiSuite.Selector.ResumeBanner), null);
-    assert.equal(
-      modalRoot.querySelector(BuilderUiSuite.Selector.StepIndicator).textContent,
-      `Step ${BuilderUiSuite.Two} of ${BuilderUiSuite.Five}`,
-    );
-    assert.equal(modalRoot.querySelector(BuilderUiSuite.Selector.PlayerNameInput).value, BuilderUiSuite.Fixture.PlayerName);
-    assert.equal(modalRoot.querySelector(BuilderUiSuite.Selector.SummaryDetails).textContent.includes(BuilderUiSuite.Fixture.DraftTitle), true);
-
-    await modalRoot.querySelector(BuilderUiSuite.Selector.ResetDraftBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    const confirmHost = modalRoot.querySelector(BuilderUiSuite.Selector.ConfirmHost);
-    assert.equal(confirmHost.children.length, BuilderUiSuite.One);
-    await findButton(confirmHost, BuilderUiSuite.Label.Cancel).dispatchEvent(BuilderUiSuite.Event.Click);
-    assert.equal(confirmHost.children.length, BuilderUiSuite.Zero);
-    assert.equal(
-      modalRoot.querySelector(BuilderUiSuite.Selector.StepIndicator).textContent,
-      `Step ${BuilderUiSuite.Two} of ${BuilderUiSuite.Five}`,
-    );
-
-    await modalRoot.querySelector(BuilderUiSuite.Selector.ResetDraftBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    await findButton(confirmHost, BuilderUiSuite.Label.ResetDraftConfirm).dispatchEvent(BuilderUiSuite.Event.Click);
-    assert.equal(
-      modalRoot.querySelector(BuilderUiSuite.Selector.StepIndicator).textContent,
-      `Step ${BuilderUiSuite.One} of ${BuilderUiSuite.Five}`,
-    );
-    assert.equal(memOne.removedKeys.includes(BuilderUiSuite.DraftStorageKey), true);
-    assert.equal(memOne.store.has(BuilderUiSuite.DraftStorageKey), false);
-    modal.close();
-
-    const memTwo = createMemoryStorage({ initialDraft: savedDraft });
-    const modalStartNew = new CampaignBuilderModal({
-      modalRoot,
-      documentRef,
-      storage: memTwo.storage,
-      callbacks,
-    });
-    modalStartNew.open();
-    await modalRoot.querySelector(BuilderUiSuite.Selector.StartNewBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    assert.equal(modalRoot.querySelector(BuilderUiSuite.Selector.ResumeBanner), null);
-    assert.equal(modalRoot.querySelector(BuilderUiSuite.Selector.ScenarioTitleInput).value, '');
-    assert.equal(memTwo.store.has(BuilderUiSuite.DraftStorageKey), false);
-    modalStartNew.close();
-
-    const memThrow = createMemoryStorage({ throwing: true });
-    const modalThrowing = new CampaignBuilderModal({
-      modalRoot,
-      documentRef,
-      storage: memThrow.storage,
-      callbacks,
-    });
-    modalThrowing.open();
-    modalThrowing.close();
-
-    const modalNullStorage = new CampaignBuilderModal({
-      modalRoot,
-      documentRef,
-      storage: null,
-      callbacks,
-    });
-    modalNullStorage.open();
-    assert.equal(modalRoot.querySelector(BuilderUiSuite.Selector.ResumeBanner), null);
-    modalNullStorage.close();
-  });
-
-  it('walks Solo flow (Scenario -> Player -> Cast skip -> World -> Automatic Opening -> Create) with context accumulation and zero filedFactIds', async () => {
-    const { documentRef, createRootShell } = createFakeDomEnvironment();
-    const shell = createRootShell();
-    const modalRoot = shell.querySelector(BuilderUiSuite.Selector.ModalRoot);
-    const mem = createMemoryStorage();
-    const { callbacks, calls } = createBuilderCallbacks();
-
-    const modal = new CampaignBuilderModal({
-      modalRoot,
-      documentRef,
-      storage: mem.storage,
-      callbacks,
-    });
-
-    modal.open({ defaultCampaignType: BuilderUiSuite.CampaignType.Solo });
-
-    modalRoot.querySelector(BuilderUiSuite.Selector.ModelOverrideInput).value = BuilderUiSuite.Fixture.ModelOverride;
-    await modalRoot.querySelector(BuilderUiSuite.Selector.ModelOverrideInput).dispatchEvent(BuilderUiSuite.Event.Input);
-    modalRoot.querySelector(BuilderUiSuite.Selector.PlotIdeaInput).value = BuilderUiSuite.Fixture.PlotIdea;
-    await modalRoot.querySelector(BuilderUiSuite.Selector.PlotIdeaInput).dispatchEvent(BuilderUiSuite.Event.Input);
-    modalRoot.querySelector(BuilderUiSuite.Selector.HooksCountInput).value = BuilderUiSuite.Fixture.HooksCount;
-    await modalRoot.querySelector(BuilderUiSuite.Selector.HooksCountInput).dispatchEvent(BuilderUiSuite.Event.Input);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.GenerateScenarioBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-
-    assert.equal(calls.generateScenario.length, BuilderUiSuite.One);
-    assert.equal(calls.generateScenario[BuilderUiSuite.Zero].hooksCount, BuilderUiSuite.Three);
-    assert.equal(calls.generateScenario[BuilderUiSuite.Zero].modelOverride, BuilderUiSuite.Fixture.ModelOverride);
-    assert.equal(modalRoot.querySelector(BuilderUiSuite.Selector.ScenarioTitleInput).value, BuilderUiSuite.Fixture.ScenarioTitle);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.Step1NextBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-
-    modalRoot.querySelector(BuilderUiSuite.Selector.PlayerNameHintInput).value = BuilderUiSuite.Fixture.PlayerNameHint;
-    await modalRoot.querySelector(BuilderUiSuite.Selector.PlayerNameHintInput).dispatchEvent(BuilderUiSuite.Event.Input);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.GeneratePlayerBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    assert.equal(calls.generatePlayer.length, BuilderUiSuite.One);
-    assert.equal(calls.generatePlayer[BuilderUiSuite.Zero].scenario.title, BuilderUiSuite.Fixture.ScenarioTitle);
-    assert.equal(calls.generatePlayer[BuilderUiSuite.Zero].scenario.hooks.length, BuilderUiSuite.Three);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.Step2NextBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-
-    await modalRoot.querySelector(BuilderUiSuite.Selector.CastSkipBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-
-    modalRoot.querySelector(BuilderUiSuite.Selector.EncounterRegionPromptInput).value = BuilderUiSuite.Fixture.RegionPrompt;
-    await modalRoot.querySelector(BuilderUiSuite.Selector.EncounterRegionPromptInput).dispatchEvent(BuilderUiSuite.Event.Input);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.GenerateEncounterBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    assert.equal(calls.generateEncounterConfig.length, BuilderUiSuite.One);
-    assert.equal(calls.generateEncounterConfig[BuilderUiSuite.Zero].player.name, BuilderUiSuite.Fixture.PlayerName);
-
-    await modalRoot.querySelector(BuilderUiSuite.Selector.GenerateGlossaryBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    assert.equal(calls.generateGlossary.length, BuilderUiSuite.One);
-    assert.equal(calls.generateGlossary[BuilderUiSuite.Zero].player.slug, BuilderUiSuite.Fixture.PlayerSlug);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.Step4NextBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-
-    await modalRoot.querySelector(BuilderUiSuite.Selector.GenerateOpeningBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    assert.equal(calls.generateOpening.length, BuilderUiSuite.One);
-    assert.equal(calls.generateOpening[BuilderUiSuite.Zero].glossary.length, BuilderUiSuite.Two);
-    assert.equal(
-      modalRoot.querySelector(BuilderUiSuite.Selector.OpeningNpcZeroNameInput).value,
-      BuilderUiSuite.Fixture.OpeningNpcGenerated.name,
-    );
-
-    await modalRoot.querySelector(BuilderUiSuite.Selector.CreateCampaignBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    assert.equal(calls.createCampaignFromWizard.length, BuilderUiSuite.One);
-    const submitted = calls.createCampaignFromWizard[BuilderUiSuite.Zero];
-    assert.equal(submitted.campaignType, BuilderUiSuite.CampaignType.Solo);
-    assert.equal(submitted.scribeInterval, BuilderUiSuite.Zero);
-    assert.equal(submitted.openingMessage, BuilderUiSuite.Fixture.OpeningMessage);
-    assert.equal(Object.hasOwn(submitted, BuilderUiSuite.Fixture.OpeningTurnsKey), false);
-    assert.equal(Object.hasOwn(submitted.player.card, BuilderUiSuite.Fixture.FiledFactIdKey), false);
-    assert.equal(submitted.openingEncounterNpcs.length, BuilderUiSuite.One);
-    assert.equal(submitted.openingEncounterNpcs[BuilderUiSuite.Zero].handle, BuilderUiSuite.Fixture.OpeningNpcGenerated.handle);
-    assert.equal(mem.store.has(BuilderUiSuite.DraftStorageKey), false);
-    assert.equal(modalRoot.children.length, BuilderUiSuite.Zero);
-  });
-
-  it('supports Step 5 Player-written (1-turn & multi-turn with reorder) and AI-assisted modes preserving openingTurns', async () => {
-    const { documentRef, createRootShell } = createFakeDomEnvironment();
-    const shell = createRootShell();
-    const modalRoot = shell.querySelector(BuilderUiSuite.Selector.ModalRoot);
-    const { callbacks, calls } = createBuilderCallbacks();
-
-    const modal = new CampaignBuilderModal({
-      modalRoot,
-      documentRef,
-      storage: null,
-      callbacks,
-    });
-    await navigateBuilderToStepFive(modal, modalRoot);
-
-    await modalRoot.querySelector(BuilderUiSuite.Selector.OpeningModePlayerBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.AddPlayerTurnBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    modalRoot.querySelector(BuilderUiSuite.Selector.TurnZeroTextInput).value = BuilderUiSuite.Fixture.PlayerTurnTwo;
-    await modalRoot.querySelector(BuilderUiSuite.Selector.TurnZeroTextInput).dispatchEvent(BuilderUiSuite.Event.Input);
-
-    await modalRoot.querySelector(BuilderUiSuite.Selector.AddOpeningNpcBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    modalRoot.querySelector(BuilderUiSuite.Selector.OpeningNpcZeroHandleInput).value = BuilderUiSuite.Fixture.OpeningNpcManual.handle;
-    await modalRoot.querySelector(BuilderUiSuite.Selector.OpeningNpcZeroHandleInput).dispatchEvent(BuilderUiSuite.Event.Input);
-    modalRoot.querySelector(BuilderUiSuite.Selector.OpeningNpcZeroNameInput).value = BuilderUiSuite.Fixture.OpeningNpcManual.name;
-    await modalRoot.querySelector(BuilderUiSuite.Selector.OpeningNpcZeroNameInput).dispatchEvent(BuilderUiSuite.Event.Input);
-    modalRoot.querySelector(BuilderUiSuite.Selector.OpeningNpcZeroSpeciesInput).value = BuilderUiSuite.Fixture.OpeningNpcManual.species;
-    await modalRoot.querySelector(BuilderUiSuite.Selector.OpeningNpcZeroSpeciesInput).dispatchEvent(BuilderUiSuite.Event.Input);
-    modalRoot.querySelector(BuilderUiSuite.Selector.OpeningNpcZeroAppearanceInput).value = BuilderUiSuite.Fixture.OpeningNpcManual.appearance;
-    await modalRoot.querySelector(BuilderUiSuite.Selector.OpeningNpcZeroAppearanceInput).dispatchEvent(BuilderUiSuite.Event.Input);
-
-    await modalRoot.querySelector(BuilderUiSuite.Selector.CreateCampaignBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    assert.equal(calls.generateOpening.length, BuilderUiSuite.Zero);
-    assert.equal(calls.createCampaignFromWizard.length, BuilderUiSuite.One);
-    const singlePlayerTurnPayload = calls.createCampaignFromWizard[BuilderUiSuite.Zero];
-    assert.equal(Object.hasOwn(singlePlayerTurnPayload, BuilderUiSuite.Fixture.OpeningMessageKey), false);
-    assert.deepEqual(singlePlayerTurnPayload.openingTurns, [
-      { role: BuilderUiSuite.TurnRole.User, text: BuilderUiSuite.Fixture.PlayerTurnTwo },
-    ]);
-    assert.equal(singlePlayerTurnPayload.openingEncounterNpcs.length, BuilderUiSuite.One);
-
-    await navigateBuilderToStepFive(modal, modalRoot);
-
-    await modalRoot.querySelector(BuilderUiSuite.Selector.OpeningModePlayerBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.AddPlayerTurnBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    modalRoot.querySelector(BuilderUiSuite.Selector.TurnZeroTextInput).value = BuilderUiSuite.Fixture.PlayerTurnTwo;
-    await modalRoot.querySelector(BuilderUiSuite.Selector.TurnZeroTextInput).dispatchEvent(BuilderUiSuite.Event.Input);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.AddNarratorTurnBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    modalRoot.querySelector(BuilderUiSuite.Selector.TurnOneTextInput).value = BuilderUiSuite.Fixture.PlayerTurnOne;
-    await modalRoot.querySelector(BuilderUiSuite.Selector.TurnOneTextInput).dispatchEvent(BuilderUiSuite.Event.Input);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.TurnOneUpBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.CreateCampaignBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-
-    assert.equal(calls.generateOpening.length, BuilderUiSuite.Zero);
-    assert.deepEqual(calls.createCampaignFromWizard[BuilderUiSuite.One].openingTurns, [
-      { role: BuilderUiSuite.TurnRole.Assistant, text: BuilderUiSuite.Fixture.PlayerTurnOne },
-      { role: BuilderUiSuite.TurnRole.User, text: BuilderUiSuite.Fixture.PlayerTurnTwo },
-    ]);
-
-    await navigateBuilderToStepFive(modal, modalRoot);
-
-    await modalRoot.querySelector(BuilderUiSuite.Selector.OpeningModeAssistedBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    modalRoot.querySelector(BuilderUiSuite.Selector.AssistedPromptInput).value = BuilderUiSuite.Fixture.AssistedPrompt;
-    await modalRoot.querySelector(BuilderUiSuite.Selector.AssistedPromptInput).dispatchEvent(BuilderUiSuite.Event.Input);
-    modalRoot.querySelector(BuilderUiSuite.Selector.AssistedDraftInput).value = BuilderUiSuite.Fixture.AssistedDraft;
-    await modalRoot.querySelector(BuilderUiSuite.Selector.AssistedDraftInput).dispatchEvent(BuilderUiSuite.Event.Input);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.AssistedGenerateBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-
-    assert.equal(calls.generateOpening.length, BuilderUiSuite.One);
-    assert.equal(calls.generateOpening[BuilderUiSuite.Zero].scenePrompt, BuilderUiSuite.Fixture.AssistedPrompt);
-    assert.equal(calls.generateOpening[BuilderUiSuite.Zero].draftText, BuilderUiSuite.Fixture.AssistedDraft);
-    assert.equal(modalRoot.querySelector(BuilderUiSuite.Selector.TurnZeroTextInput).value, BuilderUiSuite.Fixture.AssistedReply);
-
-    modalRoot.querySelector(BuilderUiSuite.Selector.TurnZeroTextInput).value = `${BuilderUiSuite.Fixture.AssistedReply}${BuilderUiSuite.Fixture.EditedTurnSuffix}`;
-    await modalRoot.querySelector(BuilderUiSuite.Selector.TurnZeroTextInput).dispatchEvent(BuilderUiSuite.Event.Input);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.CreateCampaignBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-
-    const assistedSubmit = calls.createCampaignFromWizard[BuilderUiSuite.Two];
-    assert.equal(Object.hasOwn(assistedSubmit, BuilderUiSuite.Fixture.OpeningMessageKey), false);
-    assert.deepEqual(assistedSubmit.openingTurns, [
-      {
-        role: BuilderUiSuite.TurnRole.Assistant,
-        text: `${BuilderUiSuite.Fixture.AssistedReply}${BuilderUiSuite.Fixture.EditedTurnSuffix}`,
-      },
-    ]);
-    assert.equal(assistedSubmit.openingEncounterNpcs.length, BuilderUiSuite.One);
-  });
-
-  it('handles Ensemble cast (2 members, per-field & speech-example regen without clobbering) and per-entry Glossary regen', async () => {
-    const { documentRef, createRootShell } = createFakeDomEnvironment();
-    const shell = createRootShell();
-    const modalRoot = shell.querySelector(BuilderUiSuite.Selector.ModalRoot);
-    const { callbacks, calls } = createBuilderCallbacks();
-
-    const modal = new CampaignBuilderModal({
-      modalRoot,
-      documentRef,
-      storage: null,
-      callbacks,
-    });
-    modal.open({ defaultCampaignType: BuilderUiSuite.CampaignType.Ensemble });
-
-    modalRoot.querySelector(BuilderUiSuite.Selector.ScenarioTitleInput).value = BuilderUiSuite.Fixture.ScenarioTitle;
-    await modalRoot.querySelector(BuilderUiSuite.Selector.ScenarioTitleInput).dispatchEvent(BuilderUiSuite.Event.Input);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.Step1NextBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.Step2SkipBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-
-    await modalRoot.querySelector(BuilderUiSuite.Selector.GenerateCastBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    assert.equal(modalRoot.querySelector(BuilderUiSuite.Selector.CastCardAgeInput).value, BuilderUiSuite.Fixture.CastOneAge);
-    assert.equal(modalRoot.querySelector(BuilderUiSuite.Selector.CastCardHairInput).value, BuilderUiSuite.Fixture.CastOneHair);
-
-    await modalRoot.querySelector(BuilderUiSuite.Selector.CastRegenHairBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    assert.equal(calls.regenerateCharacterField.length, BuilderUiSuite.One);
-    assert.equal(modalRoot.querySelector(BuilderUiSuite.Selector.CastCardHairInput).value, BuilderUiSuite.Fixture.CastOneHairRegen);
-    assert.equal(modalRoot.querySelector(BuilderUiSuite.Selector.CastCardAgeInput).value, BuilderUiSuite.Fixture.CastOneAge);
-
-    await modalRoot.querySelector(BuilderUiSuite.Selector.CastRegenExampleBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    assert.equal(calls.regenerateCharacterField.length, BuilderUiSuite.Two);
-    assert.equal(modalRoot.querySelector(BuilderUiSuite.Selector.CastExampleZeroInput).value, BuilderUiSuite.Fixture.CastOneExampleRegen);
-
-    modalRoot.querySelector(BuilderUiSuite.Selector.CastLoreKindSelect).value = BuilderUiSuite.Fixture.CastOneLoreKind;
-    await modalRoot.querySelector(BuilderUiSuite.Selector.CastLoreKindSelect).dispatchEvent(BuilderUiSuite.Event.Change);
-    modalRoot.querySelector(BuilderUiSuite.Selector.CastLoreTextInput).value = BuilderUiSuite.Fixture.CastOneLoreText;
-    await modalRoot.querySelector(BuilderUiSuite.Selector.CastLoreTextInput).dispatchEvent(BuilderUiSuite.Event.Input);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.CastLoreAddBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-
-    await modalRoot.querySelector(BuilderUiSuite.Selector.CastAcceptBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-
-    await modalRoot.querySelector(BuilderUiSuite.Selector.GenerateCastBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    assert.equal(calls.generateCharacter[BuilderUiSuite.One].existingCast.length, BuilderUiSuite.One);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.CastAcceptBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.Step3NextBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-
-    await modalRoot.querySelector(BuilderUiSuite.Selector.GenerateGlossaryBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    modalRoot.querySelector(BuilderUiSuite.Selector.GlossaryItemGuidanceZero).value = BuilderUiSuite.Fixture.GlossaryEntryOneGuidance;
-    await modalRoot.querySelector(BuilderUiSuite.Selector.GlossaryItemGuidanceZero).dispatchEvent(BuilderUiSuite.Event.Input);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.GlossaryRegenZeroBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-
-    assert.equal(modalRoot.querySelector(BuilderUiSuite.Selector.GlossaryTermZeroInput).value, BuilderUiSuite.Fixture.GlossaryEntryOneReplaced.term);
-    assert.equal(modalRoot.querySelector(BuilderUiSuite.Selector.GlossaryTermOneInput).value, BuilderUiSuite.Fixture.GlossaryEntryTwo.term);
-    assert.equal(modalRoot.querySelector(BuilderUiSuite.Selector.GlossaryDefOneInput).value, BuilderUiSuite.Fixture.GlossaryEntryTwo.definition);
-
-    await modalRoot.querySelector(BuilderUiSuite.Selector.Step4NextBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.CreateCampaignBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-
-    const ensemblePayload = calls.createCampaignFromWizard[BuilderUiSuite.Zero];
-    assert.equal(ensemblePayload.campaignType, BuilderUiSuite.CampaignType.Ensemble);
-    assert.equal(ensemblePayload.cast.length, BuilderUiSuite.Two);
-    assert.equal(ensemblePayload.cast[BuilderUiSuite.Zero].card.hair, BuilderUiSuite.Fixture.CastOneHairRegen);
-    assert.equal(ensemblePayload.cast[BuilderUiSuite.Zero].lorebookEntries.length, BuilderUiSuite.One);
-    assert.equal(Object.hasOwn(ensemblePayload.cast[BuilderUiSuite.Zero].card, BuilderUiSuite.Fixture.FiledFactIdKey), false);
-    assert.equal(Object.hasOwn(ensemblePayload.cast[BuilderUiSuite.One].card, BuilderUiSuite.Fixture.FiledFactIdKey), false);
-    assert.equal(Object.hasOwn(ensemblePayload, BuilderUiSuite.Fixture.OpeningEncounterNpcsKey), false);
-  });
-
-  it('enforces required fields, loading states blocking double-submit, Escape guard while busy, and WorldsApp wiring', async () => {
-    const { documentRef, createRootShell } = createFakeDomEnvironment();
-    const shell = createRootShell();
-    const modalRoot = shell.querySelector(BuilderUiSuite.Selector.ModalRoot);
-    const deferredScenario = createDeferred();
-    const { callbacks, calls } = createBuilderCallbacks({
-      generateScenario: async (payload) => {
-        calls.generateScenario.push(payload);
-        return await deferredScenario.promise;
-      },
-    });
-
-    const modal = new CampaignBuilderModal({
-      modalRoot,
-      documentRef,
-      storage: null,
-      callbacks,
-    });
-    modal.open();
-
-    modalRoot.querySelector(BuilderUiSuite.Selector.PlotIdeaInput).value = BuilderUiSuite.Fixture.BlankText;
-    await modalRoot.querySelector(BuilderUiSuite.Selector.PlotIdeaInput).dispatchEvent(BuilderUiSuite.Event.Input);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.GenerateScenarioBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    assert.equal(calls.generateScenario.length, BuilderUiSuite.Zero);
-    assert.notEqual(modalRoot.querySelector(BuilderUiSuite.Selector.ErrorAlert), null);
-
-    await modalRoot.querySelector(BuilderUiSuite.Selector.Step1NextBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    assert.equal(
-      modalRoot.querySelector(BuilderUiSuite.Selector.StepIndicator).textContent,
-      `Step ${BuilderUiSuite.One} of ${BuilderUiSuite.Five}`,
-    );
-
-    modalRoot.querySelector(BuilderUiSuite.Selector.PlotIdeaInput).value = BuilderUiSuite.Fixture.PlotIdea;
-    await modalRoot.querySelector(BuilderUiSuite.Selector.PlotIdeaInput).dispatchEvent(BuilderUiSuite.Event.Input);
-    const pendingGen = modalRoot.querySelector(BuilderUiSuite.Selector.GenerateScenarioBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-
-    const genBtnWhileBusy = modalRoot.querySelector(BuilderUiSuite.Selector.GenerateScenarioBtn);
-    assert.equal(genBtnWhileBusy.disabled, true);
-    assert.equal(genBtnWhileBusy.classList.contains(BuilderUiSuite.Label.LoadingClass), true);
-    assert.equal(genBtnWhileBusy.textContent, BuilderUiSuite.Label.Generating);
-    await genBtnWhileBusy.dispatchEvent(BuilderUiSuite.Event.Click);
-    assert.equal(calls.generateScenario.length, BuilderUiSuite.One);
-
-    await documentRef.dispatchKeydown(BuilderUiSuite.Key.Escape);
-    assert.equal(modalRoot.children.length, BuilderUiSuite.One);
-
-    deferredScenario.resolve({
-      title: BuilderUiSuite.Fixture.ScenarioTitle,
-      premise: BuilderUiSuite.Fixture.ScenarioPremise,
-      styleNotes: BuilderUiSuite.Fixture.ScenarioStyle,
-      hooks: [],
-    });
-    await pendingGen;
-
-    await documentRef.dispatchKeydown(BuilderUiSuite.Key.Escape);
-    assert.equal(modalRoot.children.length, BuilderUiSuite.Zero);
-
-    let wizardCampaign = null;
-    const harness = createBrowserHarness({
-      /**
-       * @param {object} record
-       * @returns {Promise<{status: number, body: object} | null>}
-       */
-      routeOverride: async (record) => {
-        if (record.method === BuilderUiSuite.Method.Get && record.path === BuilderUiSuite.Route.Campaigns) {
-          return {
-            status: BuilderUiSuite.Status.Ok,
-            body: buildPage(wizardCampaign === null ? [] : [wizardCampaign]),
-          };
-        }
-        if (record.method === BuilderUiSuite.Method.Post && record.path === BuilderUiSuite.Route.GeneratorScenario) {
-          return {
-            status: BuilderUiSuite.Status.Ok,
-            body: {
-              title: BuilderUiSuite.Fixture.ScenarioTitle,
-              premise: BuilderUiSuite.Fixture.ScenarioPremise,
-              styleNotes: BuilderUiSuite.Fixture.ScenarioStyle,
-              hooks: [...BuilderUiSuite.Fixture.Hooks],
-            },
-          };
-        }
-        if (record.method === BuilderUiSuite.Method.Post && record.path === BuilderUiSuite.Route.GeneratorOpening) {
-          return {
-            status: BuilderUiSuite.Status.Ok,
-            body: {
-              location: BuilderUiSuite.Fixture.OpeningLocation,
-              day: BuilderUiSuite.Fixture.OpeningDay,
-              timeLabel: BuilderUiSuite.Fixture.OpeningTimeLabel,
-              sceneType: BuilderUiSuite.Fixture.OpeningSceneType,
-              openingMessage: BuilderUiSuite.Fixture.OpeningMessage,
-              openingEncounterNpcs: [{ ...BuilderUiSuite.Fixture.OpeningNpcGenerated }],
-            },
-          };
-        }
-        if (record.method === BuilderUiSuite.Method.Post && record.path === BuilderUiSuite.Route.FromWizard) {
-          wizardCampaign = {
-            id: BuilderUiSuite.Fixture.SoloCampaignId,
-            title: record.body.title,
-            premise: record.body.premise,
-            styleNotes: record.body.styleNotes,
-            campaignType: record.body.campaignType,
-            encounterConfig: record.body.encounterConfig,
-            encounterPublicOdds: record.body.encounterPublicOdds,
-            encounterPrivateOdds: record.body.encounterPrivateOdds,
-            scribeInterval: record.body.scribeInterval,
-            playerCharacterId: null,
-            sceneState: {
-              ...record.body.sceneState,
-              sceneNumber: BuilderUiSuite.One,
-              presentIds: [],
-              remoteIds: [],
-              offscreenNotes: {},
-              activeWalkOns: [],
-            },
-          };
-          return {
-            status: BuilderUiSuite.Status.Created,
-            body: {
-              campaign: wizardCampaign,
-              characters: [],
-              glossaryCount: BuilderUiSuite.Zero,
-              encounterNpcCount: BuilderUiSuite.One,
-              openingTurnCount: BuilderUiSuite.One,
-              hasOpeningTurn: true,
-            },
-          };
-        }
-        if (wizardCampaign !== null && record.method === BuilderUiSuite.Method.Get) {
-          if (record.path === `${BuilderUiSuite.Route.Campaigns}/${BuilderUiSuite.Fixture.SoloCampaignId}/characters`) {
-            return { status: BuilderUiSuite.Status.Ok, body: buildPage([]) };
-          }
-          if (record.path === `${BuilderUiSuite.Route.Campaigns}/${BuilderUiSuite.Fixture.SoloCampaignId}/turns`) {
-            return {
-              status: BuilderUiSuite.Status.Ok,
-              body: buildPage([
-                {
-                  id: BuilderUiSuite.Fixture.OpenTurnId,
-                  seq: BuilderUiSuite.One,
-                  role: BuilderUiSuite.TurnRole.Assistant,
-                  mode: BuilderUiSuite.Fixture.NarratorMode,
-                  rawText: BuilderUiSuite.Fixture.OpeningMessage,
-                  beats: [
-                    {
-                      id: BuilderUiSuite.Fixture.OpenBeatId,
-                      speakerType: BuilderUiSuite.Fixture.NarratorMode,
-                      characterId: null,
-                      speakerName: BuilderUiSuite.Fixture.NarratorSpeaker,
-                      text: BuilderUiSuite.Fixture.OpeningMessage,
-                      thoughts: null,
-                      witnessIds: [],
-                    },
-                  ],
-                },
-              ]),
-            };
-          }
-          if (record.path === `${BuilderUiSuite.Route.Campaigns}/${BuilderUiSuite.Fixture.SoloCampaignId}/hooks`) {
-            return { status: BuilderUiSuite.Status.Ok, body: { items: [] } };
-          }
-          if (record.path === `${BuilderUiSuite.Route.Campaigns}/${BuilderUiSuite.Fixture.SoloCampaignId}/encounter-npcs`) {
-            const presenceParam = record.search.get(WorldsApi.EncounterNpcs.PresenceParam);
-            const wantActive = presenceParam !== null
-              ? presenceParam === EncountersTab.Presence.Active
-              : record.search.get(BuilderUiSuite.Fixture.ActiveParam) !== BuilderUiSuite.Fixture.InactiveQueryValue;
-            return {
-              status: BuilderUiSuite.Status.Ok,
-              body: buildPage(wantActive ? [{ id: BuilderUiSuite.Fixture.OpenNpcId, active: true, ...BuilderUiSuite.Fixture.OpeningNpcGenerated }] : []),
-            };
-          }
-        }
-        return null;
-      },
-    });
-
-    await harness.app.init();
-
-    await harness.shell.querySelector(BuilderUiSuite.Selector.NewCampaignBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    const appModalRoot = harness.shell.querySelector(BuilderUiSuite.Selector.ModalRoot);
-    assert.notEqual(appModalRoot.querySelector(BuilderUiSuite.Selector.OpenBuilderFromCampaignModal), null);
-    await appModalRoot.querySelector(BuilderUiSuite.Selector.OpenBuilderFromCampaignModal).dispatchEvent(BuilderUiSuite.Event.Click);
-    assert.notEqual(appModalRoot.querySelector(BuilderUiSuite.Selector.PlotIdeaInput), null);
-    await appModalRoot.querySelector(BuilderUiSuite.Selector.CloseBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    assert.equal(appModalRoot.children.length, BuilderUiSuite.Zero);
-
-    await harness.shell.querySelector(BuilderUiSuite.Selector.BuilderBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    appModalRoot.querySelector(BuilderUiSuite.Selector.PlotIdeaInput).value = BuilderUiSuite.Fixture.PlotIdea;
-    await appModalRoot.querySelector(BuilderUiSuite.Selector.PlotIdeaInput).dispatchEvent(BuilderUiSuite.Event.Input);
-    await appModalRoot.querySelector(BuilderUiSuite.Selector.GenerateScenarioBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    await waitUntil(() => appModalRoot.querySelector(BuilderUiSuite.Selector.ScenarioTitleInput).value === BuilderUiSuite.Fixture.ScenarioTitle);
-    await appModalRoot.querySelector(BuilderUiSuite.Selector.Step1NextBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    await appModalRoot.querySelector(BuilderUiSuite.Selector.Step2SkipBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    await appModalRoot.querySelector(BuilderUiSuite.Selector.CastSkipBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    await appModalRoot.querySelector(BuilderUiSuite.Selector.Step4NextBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    await appModalRoot.querySelector(BuilderUiSuite.Selector.GenerateOpeningBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    await waitUntil(() => appModalRoot.querySelector(BuilderUiSuite.Selector.OpeningMessageTextarea).value === BuilderUiSuite.Fixture.OpeningMessage);
-    await appModalRoot.querySelector(BuilderUiSuite.Selector.CreateCampaignBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-
-    await waitUntil(() => harness.shell.querySelector(BuilderUiSuite.Selector.ChatView).textContent.includes(BuilderUiSuite.Fixture.OpeningMessage));
-    await harness.shell.querySelector(BuilderUiSuite.Selector.DrawerTabCast).dispatchEvent(BuilderUiSuite.Event.Click);
-    await harness.shell.querySelector(BuilderUiSuite.Selector.DrawerTabEncounters).dispatchEvent(BuilderUiSuite.Event.Click);
-    await waitUntil(() => harness.shell.querySelector(BuilderUiSuite.Selector.Drawer).textContent.includes(BuilderUiSuite.Fixture.OpeningNpcGenerated.name));
-
-    assert.equal(
-      harness.requests.some((req) => req.path === BuilderUiSuite.Route.FromWizard && req.method === BuilderUiSuite.Method.Post),
-      true,
-    );
-    assert.deepEqual(harness.unexpected, []);
-  });
-
-  it('passes currentConfig null when Step 4 draft has incomplete weighted rows and validates relationships, marker-only beats, required Day, and non-ASCII fallback slugs', async () => {
-    const { documentRef, createRootShell } = createFakeDomEnvironment();
-    const shell = createRootShell();
-    const modalRoot = shell.querySelector(BuilderUiSuite.Selector.ModalRoot);
-    const { callbacks, calls } = createBuilderCallbacks();
-
-    const modal = new CampaignBuilderModal({
-      modalRoot,
-      documentRef,
-      storage: null,
-      callbacks,
-    });
-    modal.open({ defaultCampaignType: BuilderUiSuite.CampaignType.Ensemble });
-
-    modalRoot.querySelector(BuilderUiSuite.Selector.ScenarioTitleInput).value = BuilderUiSuite.Fixture.ScenarioTitle;
-    await modalRoot.querySelector(BuilderUiSuite.Selector.ScenarioTitleInput).dispatchEvent(BuilderUiSuite.Event.Input);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.Step1NextBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.Step2SkipBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-
-    modalRoot.querySelector(BuilderUiSuite.Selector.CastLoreKindSelect).value = BuilderUiSuite.Fixture.RelationshipKind;
-    await modalRoot.querySelector(BuilderUiSuite.Selector.CastLoreKindSelect).dispatchEvent(BuilderUiSuite.Event.Change);
-
-    modalRoot.querySelector(BuilderUiSuite.Selector.CastLoreAboutInput).value = BuilderUiSuite.Fixture.PunctuationAbout;
-    await modalRoot.querySelector(BuilderUiSuite.Selector.CastLoreAboutInput).dispatchEvent(BuilderUiSuite.Event.Input);
-    modalRoot.querySelector(BuilderUiSuite.Selector.CastLoreTextInput).value = BuilderUiSuite.Fixture.RelationshipTextPrimary;
-    await modalRoot.querySelector(BuilderUiSuite.Selector.CastLoreTextInput).dispatchEvent(BuilderUiSuite.Event.Input);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.CastLoreAddBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    assert.notEqual(modalRoot.querySelector(BuilderUiSuite.Selector.ErrorAlert), null);
-    assert.equal(modalRoot.querySelector(BuilderUiSuite.Selector.CastLoreList), null);
-
-    modalRoot.querySelector(BuilderUiSuite.Selector.CastLoreAboutInput).value = BuilderUiSuite.Fixture.RelationshipAboutPrimary;
-    await modalRoot.querySelector(BuilderUiSuite.Selector.CastLoreAboutInput).dispatchEvent(BuilderUiSuite.Event.Input);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.CastLoreAddBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    assert.equal(modalRoot.querySelector(BuilderUiSuite.Selector.ErrorAlert), null);
-    assert.notEqual(modalRoot.querySelector(BuilderUiSuite.Selector.CastLoreList), null);
-
-    modalRoot.querySelector(BuilderUiSuite.Selector.CastLoreAboutInput).value = BuilderUiSuite.Fixture.RelationshipAboutDuplicate;
-    await modalRoot.querySelector(BuilderUiSuite.Selector.CastLoreAboutInput).dispatchEvent(BuilderUiSuite.Event.Input);
-    modalRoot.querySelector(BuilderUiSuite.Selector.CastLoreTextInput).value = BuilderUiSuite.Fixture.RelationshipTextDuplicate;
-    await modalRoot.querySelector(BuilderUiSuite.Selector.CastLoreTextInput).dispatchEvent(BuilderUiSuite.Event.Input);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.CastLoreAddBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    assert.notEqual(modalRoot.querySelector(BuilderUiSuite.Selector.ErrorAlert), null);
-    assert.equal(modalRoot.querySelector(BuilderUiSuite.Selector.CastLoreList).children.length, BuilderUiSuite.One);
-
-    await modalRoot.querySelector(BuilderUiSuite.Selector.Step3NextBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.WeightedAddSpeciesBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.GenerateEncounterBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    assert.equal(calls.generateEncounterConfig.length, BuilderUiSuite.One);
-    assert.equal(calls.generateEncounterConfig[BuilderUiSuite.Zero].currentConfig, null);
-    assert.equal(modalRoot.querySelector(BuilderUiSuite.Selector.ErrorAlert), null);
-
-    modal.close();
-
-    await navigateBuilderToStepFive(modal, modalRoot);
-    const dayInput = modalRoot.querySelector(BuilderUiSuite.Selector.OpeningDayInput);
-    assert.equal(dayInput.required, true);
-    assert.equal(dayInput.getAttribute(BuilderUiSuite.Fixture.AriaRequiredAttr), BuilderUiSuite.Fixture.AriaTrue);
-    const dayFieldGroup = dayInput.parentNode;
-    const dayMarker = dayFieldGroup.querySelector(BuilderUiSuite.Selector.RequiredMarkerClass);
-    assert.notEqual(dayMarker, null);
-    assert.equal(dayMarker.textContent, BuilderUiSuite.Fixture.RequiredStar);
-
-    await modalRoot.querySelector(BuilderUiSuite.Selector.OpeningModePlayerBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.AddPlayerTurnBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    modalRoot.querySelector(BuilderUiSuite.Selector.TurnZeroTextInput).value = BuilderUiSuite.Fixture.MarkerOnlyTurn;
-    await modalRoot.querySelector(BuilderUiSuite.Selector.TurnZeroTextInput).dispatchEvent(BuilderUiSuite.Event.Input);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.CreateCampaignBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    assert.notEqual(modalRoot.querySelector(BuilderUiSuite.Selector.ErrorAlert), null);
-    assert.equal(calls.createCampaignFromWizard.length, BuilderUiSuite.Zero);
-
-    modal.close();
-
-    const nonAsciiStorage = createMemoryStorage({
-      initialDraft: {
-        step: BuilderUiSuite.Four,
-        highestStep: BuilderUiSuite.Four,
-        campaignType: BuilderUiSuite.CampaignType.Solo,
-        scenario: {
-          plotIdea: BuilderUiSuite.Fixture.PlotIdea,
-          hooksCount: BuilderUiSuite.Fixture.HooksCount,
-          title: BuilderUiSuite.Fixture.ScenarioTitle,
-          premise: BuilderUiSuite.Fixture.ScenarioPremise,
-          styleNotes: BuilderUiSuite.Fixture.ScenarioStyle,
-          hooks: [],
-          generated: true,
-        },
-        playerIncluded: true,
-        player: {
-          name: BuilderUiSuite.Fixture.NonAsciiPlayerName,
-          slug: BuilderUiSuite.Fixture.EmptyText,
-          aliasesText: BuilderUiSuite.Fixture.EmptyText,
-          card: buildBuilderTestCard(),
-        },
-      },
-    });
-    const fallbackModal = new CampaignBuilderModal({
-      modalRoot,
-      documentRef,
-      storage: nonAsciiStorage.storage,
-      callbacks,
-    });
-    fallbackModal.open({ defaultCampaignType: BuilderUiSuite.CampaignType.Solo });
-    await modalRoot.querySelector(BuilderUiSuite.Selector.ResumeDraftBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.GenerateGlossaryBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    assert.equal(calls.generateGlossary.length, BuilderUiSuite.One);
-    assert.equal(calls.generateGlossary[BuilderUiSuite.Zero].player.slug, BuilderUiSuite.Fixture.FallbackPlayerSlug);
-    fallbackModal.close();
   });
 });
 
@@ -23142,66 +21985,6 @@ describe('Time of day choices and time roll odds in the browser', () => {
     assert.equal(drawerEl.textContent.includes(TimeOfDay.label(TimeOfDay.Evening)), true);
     await drawerEl.querySelector(ClockUiSuite.Label.EditSceneBtn).dispatchEvent(SoloUiSuite.Event.Click);
     assert.equal(drawerEl.querySelector(ClockUiSuite.Id.SceneTime).value, TimeOfDay.label(TimeOfDay.Evening));
-  });
-
-  it('Builder opening time is a select of the eight steps that starts at Morning, takes the generated step and sends the chosen one', async () => {
-    const { documentRef, createRootShell } = createFakeDomEnvironment();
-    const shell = createRootShell();
-    const modalRoot = shell.querySelector(BuilderUiSuite.Selector.ModalRoot);
-    const { callbacks, calls } = createBuilderCallbacks();
-    const modal = new CampaignBuilderModal({
-      modalRoot,
-      documentRef,
-      storage: null,
-      callbacks,
-    });
-    await navigateBuilderToStepFive(modal, modalRoot);
-
-    const startSelect = modalRoot.querySelector(BuilderUiSuite.Selector.OpeningTimeLabelInput);
-    assert.equal(startSelect.tagName, ClockUiSuite.Tag.Select);
-    assert.deepEqual(readOptionPairs(startSelect), ClockUiSuite.StepPairs);
-    assert.equal(startSelect.value, TimeOfDay.label(TimeOfDay.Default));
-
-    await modalRoot.querySelector(BuilderUiSuite.Selector.GenerateOpeningBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-    assert.equal(calls.generateOpening.length, BuilderUiSuite.One);
-    const generatedSelect = modalRoot.querySelector(BuilderUiSuite.Selector.OpeningTimeLabelInput);
-    assert.equal(generatedSelect.value, BuilderUiSuite.Fixture.OpeningTimeLabel);
-
-    generatedSelect.value = TimeOfDay.label(TimeOfDay.Evening);
-    await generatedSelect.dispatchEvent(BuilderUiSuite.Event.Change);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.CreateCampaignBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-
-    assert.equal(calls.createCampaignFromWizard.length, BuilderUiSuite.One);
-    assert.equal(
-      calls.createCampaignFromWizard[BuilderUiSuite.Zero].sceneState.timeLabel,
-      TimeOfDay.label(TimeOfDay.Evening),
-    );
-  });
-
-  it('Builder shows Morning for a resumed draft whose time is not a step', async () => {
-    const { documentRef, createRootShell } = createFakeDomEnvironment();
-    const shell = createRootShell();
-    const modalRoot = shell.querySelector(BuilderUiSuite.Selector.ModalRoot);
-    const memory = createMemoryStorage({
-      initialDraft: {
-        step: BuilderUiSuite.Five,
-        highestStep: BuilderUiSuite.Five,
-        campaignType: BuilderUiSuite.CampaignType.Solo,
-        scenario: { title: BuilderUiSuite.Fixture.ScenarioTitle },
-        opening: { timeLabel: ClockUiSuite.Value.NotAStep },
-      },
-    });
-    const { callbacks } = createBuilderCallbacks();
-    const modal = new CampaignBuilderModal({
-      modalRoot,
-      documentRef,
-      storage: memory.storage,
-      callbacks,
-    });
-    modal.open({ defaultCampaignType: BuilderUiSuite.CampaignType.Solo });
-    await modalRoot.querySelector(BuilderUiSuite.Selector.ResumeDraftBtn).dispatchEvent(BuilderUiSuite.Event.Click);
-
-    assert.equal(modalRoot.querySelector(BuilderUiSuite.Selector.OpeningTimeLabelInput).value, TimeOfDay.label(TimeOfDay.Default));
   });
 
   it('Encounters tab shows the auto-advance clock checkbox hydrated from campaign and saves autoAdvanceClock', async () => {
@@ -26122,43 +24905,28 @@ describe(PINNING_AND_RESET_APP_SUITE.SuiteName, () => {
 });
 
 const SECRET_ISOLATION_UI_SUITE = Object.freeze({
-  SuiteName: 'RP #4 Secret Isolation UI (CampaignModal & CampaignBuilderModal)',
+  SuiteName: 'RP #4 Secret Isolation UI (CampaignModal)',
   TestCampaignModalCreate: 'CampaignModal create renders secretPremise right after premise, starts empty, and submits multiline input verbatim',
   TestCampaignModalEdit: 'CampaignModal edit hydrates secretPremise, defaults missing/null to empty, disables while busy, and submits updates',
-  TestBuilderStepOneHydration: 'CampaignBuilderModal Step 1 renders secretPremise after premise, hydrates generateScenario, and persists to localStorage',
-  TestBuilderDraftRestore: 'CampaignBuilderModal resumes legacy drafts without secretPremise as empty and preserves drafts with secretPremise',
-  TestBuilderGeneratorIsolation: 'CampaignBuilderModal isolates secretPremise to generatePlayer, generateOpening, and final wizard payload only',
   Empty: '',
   Zero: 0,
   One: 1,
-  Two: 2,
-  InvalidSecretNumber: 42,
-  FieldKey: Object.freeze({
-    SecretPremise: 'secretPremise',
-  }),
   Selector: Object.freeze({
     ModalRoot: '#modal-root',
     Form: 'form',
     CampaignTitleInput: '#campaign-title-input',
     CampaignPremiseInput: '#campaign-premise-input',
     CampaignSecretInput: '#campaign-secret-premise-input',
-    BuilderSecretInput: '#builder-scenario-secret-premise',
   }),
   Event: Object.freeze({
     Input: 'input',
     Submit: 'submit',
-    Click: 'click',
   }),
   Sample: Object.freeze({
     CreateTitle: 'Secret Isolation Create',
     MultilineSecret: 'Hidden guild oath.\nLine two secret.',
     InitialSecret: 'Original secret setup.',
     UpdatedSecret: 'Updated secret setup.\nSecond line.',
-    DraftSecret: 'Persisted draft secret.',
-    ScenarioTitle: 'Guild Secrets',
-    ScenarioPremise: 'Public tavern opening.',
-    ScenarioStyle: 'Grounded prose.',
-    PlotIdea: 'A courier carries a hidden warrant.',
   }),
 });
 
@@ -26274,209 +25042,17 @@ describe(SECRET_ISOLATION_UI_SUITE.SuiteName, () => {
     assert.equal(savedPayloads.length, suite.One);
     assert.equal(savedPayloads[suite.Zero].payload.secretPremise, suite.Sample.UpdatedSecret);
   });
-
-  it(SECRET_ISOLATION_UI_SUITE.TestBuilderStepOneHydration, async () => {
-    const suite = SECRET_ISOLATION_UI_SUITE;
-    const { documentRef, createRootShell } = createFakeDomEnvironment();
-    const shell = createRootShell();
-    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
-    const mem = createMemoryStorage();
-    let scenarioResponse = {
-      title: suite.Sample.ScenarioTitle,
-      premise: suite.Sample.ScenarioPremise,
-      secretPremise: suite.Sample.MultilineSecret,
-      styleNotes: suite.Sample.ScenarioStyle,
-      hooks: [...BuilderUiSuite.Fixture.Hooks],
-    };
-
-    const { callbacks } = createBuilderCallbacks({
-      generateScenario: async () => scenarioResponse,
-    });
-
-    const modal = new CampaignBuilderModal({
-      modalRoot,
-      documentRef,
-      storage: mem.storage,
-      callbacks,
-    });
-
-    modal.open({ defaultCampaignType: BuilderUiSuite.CampaignType.Solo });
-
-    const premiseInput = modalRoot.querySelector(BuilderUiSuite.Selector.ScenarioPremiseInput);
-    const secretInput = modalRoot.querySelector(suite.Selector.BuilderSecretInput);
-    assert.notEqual(premiseInput, null);
-    assert.notEqual(secretInput, null);
-    assert.equal(secretInput.value, suite.Empty);
-
-    const sectionChildren = premiseInput.parentNode.parentNode.children;
-    assert.equal(
-      sectionChildren.indexOf(secretInput.parentNode),
-      sectionChildren.indexOf(premiseInput.parentNode) + suite.One,
-    );
-
-    modalRoot.querySelector(BuilderUiSuite.Selector.PlotIdeaInput).value = suite.Sample.PlotIdea;
-    await modalRoot.querySelector(BuilderUiSuite.Selector.PlotIdeaInput).dispatchEvent(suite.Event.Input);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.GenerateScenarioBtn).dispatchEvent(suite.Event.Click);
-
-    assert.equal(modalRoot.querySelector(suite.Selector.BuilderSecretInput).value, suite.Sample.MultilineSecret);
-    const storedAfterGenerate = JSON.parse(mem.store.get(BuilderUiSuite.DraftStorageKey));
-    assert.equal(storedAfterGenerate.scenario.secretPremise, suite.Sample.MultilineSecret);
-
-    scenarioResponse = {
-      title: suite.Sample.ScenarioTitle,
-      premise: suite.Sample.ScenarioPremise,
-      styleNotes: suite.Sample.ScenarioStyle,
-      hooks: [],
-    };
-    await modalRoot.querySelector(BuilderUiSuite.Selector.GenerateScenarioBtn).dispatchEvent(suite.Event.Click);
-    assert.equal(modalRoot.querySelector(suite.Selector.BuilderSecretInput).value, suite.Empty);
-
-    scenarioResponse = {
-      title: suite.Sample.ScenarioTitle,
-      premise: suite.Sample.ScenarioPremise,
-      secretPremise: suite.InvalidSecretNumber,
-      styleNotes: suite.Sample.ScenarioStyle,
-      hooks: [],
-    };
-    await modalRoot.querySelector(BuilderUiSuite.Selector.GenerateScenarioBtn).dispatchEvent(suite.Event.Click);
-    assert.equal(modalRoot.querySelector(suite.Selector.BuilderSecretInput).value, suite.Empty);
-  });
-
-  it(SECRET_ISOLATION_UI_SUITE.TestBuilderDraftRestore, async () => {
-    const suite = SECRET_ISOLATION_UI_SUITE;
-    const { documentRef, createRootShell } = createFakeDomEnvironment();
-    const shell = createRootShell();
-    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
-    const { callbacks } = createBuilderCallbacks();
-
-    const legacyDraft = {
-      step: BuilderUiSuite.One,
-      highestStep: BuilderUiSuite.One,
-      campaignType: BuilderUiSuite.CampaignType.Solo,
-      scenario: {
-        plotIdea: BuilderUiSuite.Fixture.DraftPlotIdea,
-        hooksCount: BuilderUiSuite.Fixture.HooksCount,
-        title: BuilderUiSuite.Fixture.DraftTitle,
-        premise: BuilderUiSuite.Fixture.DraftPremise,
-        styleNotes: suite.Empty,
-        hooks: [],
-        generated: true,
-      },
-    };
-    const legacyMem = createMemoryStorage({ initialDraft: legacyDraft });
-    const legacyModal = new CampaignBuilderModal({
-      modalRoot,
-      documentRef,
-      storage: legacyMem.storage,
-      callbacks,
-    });
-    legacyModal.open();
-    await modalRoot.querySelector(BuilderUiSuite.Selector.ResumeDraftBtn).dispatchEvent(suite.Event.Click);
-    assert.equal(modalRoot.querySelector(suite.Selector.BuilderSecretInput).value, suite.Empty);
-    legacyModal.close();
-
-    const secretDraft = {
-      ...legacyDraft,
-      scenario: {
-        ...legacyDraft.scenario,
-        secretPremise: suite.Sample.DraftSecret,
-      },
-    };
-    const secretMem = createMemoryStorage({ initialDraft: secretDraft });
-    const secretModal = new CampaignBuilderModal({
-      modalRoot,
-      documentRef,
-      storage: secretMem.storage,
-      callbacks,
-    });
-    secretModal.open();
-    await modalRoot.querySelector(BuilderUiSuite.Selector.ResumeDraftBtn).dispatchEvent(suite.Event.Click);
-    assert.equal(modalRoot.querySelector(suite.Selector.BuilderSecretInput).value, suite.Sample.DraftSecret);
-    secretModal.close();
-  });
-
-  it(SECRET_ISOLATION_UI_SUITE.TestBuilderGeneratorIsolation, async () => {
-    const suite = SECRET_ISOLATION_UI_SUITE;
-    const { documentRef, createRootShell } = createFakeDomEnvironment();
-    const shell = createRootShell();
-    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
-    const { callbacks, calls } = createBuilderCallbacks();
-
-    const modal = new CampaignBuilderModal({
-      modalRoot,
-      documentRef,
-      storage: null,
-      callbacks,
-    });
-    modal.open({ defaultCampaignType: BuilderUiSuite.CampaignType.Ensemble });
-
-    modalRoot.querySelector(BuilderUiSuite.Selector.ScenarioTitleInput).value = suite.Sample.ScenarioTitle;
-    await modalRoot.querySelector(BuilderUiSuite.Selector.ScenarioTitleInput).dispatchEvent(suite.Event.Input);
-    modalRoot.querySelector(BuilderUiSuite.Selector.ScenarioPremiseInput).value = suite.Sample.ScenarioPremise;
-    await modalRoot.querySelector(BuilderUiSuite.Selector.ScenarioPremiseInput).dispatchEvent(suite.Event.Input);
-    modalRoot.querySelector(suite.Selector.BuilderSecretInput).value = suite.Sample.MultilineSecret;
-    await modalRoot.querySelector(suite.Selector.BuilderSecretInput).dispatchEvent(suite.Event.Input);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.Step1NextBtn).dispatchEvent(suite.Event.Click);
-
-    await modalRoot.querySelector(BuilderUiSuite.Selector.GeneratePlayerBtn).dispatchEvent(suite.Event.Click);
-    assert.equal(calls.generatePlayer.length, suite.One);
-    assert.equal(calls.generatePlayer[suite.Zero].scenario.secretPremise, suite.Sample.MultilineSecret);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.Step2NextBtn).dispatchEvent(suite.Event.Click);
-
-    await modalRoot.querySelector(BuilderUiSuite.Selector.GenerateCastBtn).dispatchEvent(suite.Event.Click);
-    assert.equal(calls.generateCharacter.length, suite.One);
-    assert.equal(Object.hasOwn(calls.generateCharacter[suite.Zero].scenario, suite.FieldKey.SecretPremise), false);
-
-    await modalRoot.querySelector(BuilderUiSuite.Selector.CastRegenHairBtn).dispatchEvent(suite.Event.Click);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.CastRegenExampleBtn).dispatchEvent(suite.Event.Click);
-    assert.equal(calls.regenerateCharacterField.length, suite.Two);
-    assert.equal(
-      Object.hasOwn(calls.regenerateCharacterField[suite.Zero].scenario, suite.FieldKey.SecretPremise),
-      false,
-    );
-    assert.equal(
-      Object.hasOwn(calls.regenerateCharacterField[suite.One].scenario, suite.FieldKey.SecretPremise),
-      false,
-    );
-    await modalRoot.querySelector(BuilderUiSuite.Selector.CastAcceptBtn).dispatchEvent(suite.Event.Click);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.Step3NextBtn).dispatchEvent(suite.Event.Click);
-
-    await modalRoot.querySelector(BuilderUiSuite.Selector.GenerateEncounterBtn).dispatchEvent(suite.Event.Click);
-    assert.equal(calls.generateEncounterConfig.length, suite.One);
-    assert.equal(
-      Object.hasOwn(calls.generateEncounterConfig[suite.Zero].scenario, suite.FieldKey.SecretPremise),
-      false,
-    );
-
-    await modalRoot.querySelector(BuilderUiSuite.Selector.GenerateGlossaryBtn).dispatchEvent(suite.Event.Click);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.GlossaryRegenZeroBtn).dispatchEvent(suite.Event.Click);
-    assert.equal(calls.generateGlossary.length, suite.Two);
-    assert.equal(Object.hasOwn(calls.generateGlossary[suite.Zero].scenario, suite.FieldKey.SecretPremise), false);
-    assert.equal(Object.hasOwn(calls.generateGlossary[suite.One].scenario, suite.FieldKey.SecretPremise), false);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.Step4NextBtn).dispatchEvent(suite.Event.Click);
-
-    await modalRoot.querySelector(BuilderUiSuite.Selector.GenerateOpeningBtn).dispatchEvent(suite.Event.Click);
-    assert.equal(calls.generateOpening.length, suite.One);
-    assert.equal(calls.generateOpening[suite.Zero].scenario.secretPremise, suite.Sample.MultilineSecret);
-
-    await modalRoot.querySelector(BuilderUiSuite.Selector.CreateCampaignBtn).dispatchEvent(suite.Event.Click);
-    assert.equal(calls.createCampaignFromWizard.length, suite.One);
-    assert.equal(calls.createCampaignFromWizard[suite.Zero].secretPremise, suite.Sample.MultilineSecret);
-  });
 });
 
 const WAVE_4_PROSE_AND_SAMPLING_UI_SUITE = Object.freeze({
-  SuiteName: 'RP Tuning Wave 4 UI (CampaignModal, CampaignBuilderModal, InspectorDrawer)',
+  SuiteName: 'RP Tuning Wave 4 UI (CampaignModal, InspectorDrawer)',
   TestCampaignModalCreateAndValidation: 'CampaignModal renders prose controls after styleNotes with defaults, validates astral codepoints and control chars, and submits all 4 fields',
   TestCampaignModalEditAndBusy: 'CampaignModal edit hydrates prose fields with legacy/unknown fallbacks, disables all 4 controls while busy, and submits updates',
-  TestBuilderStepOneAndDraftRestore: 'CampaignBuilderModal Step 1 renders prose controls, persists to localStorage, and restores legacy/invalid drafts cleanly',
-  TestBuilderValidationAndIsolation: 'CampaignBuilderModal validates proseSample across Step 1 Next, generateOpening (auto/assisted), and Create, and isolates proseSample to generateOpening and wizard payload',
   TestInspectorSamplingControls: 'InspectorDrawer renders 5 sampling controls per slot in Campaign Settings and Global Default Editor, hydrates legacy sampling, rejects invalid penalties, disables while busy, and submits cleanly',
   Empty: '',
   Zero: 0,
   One: 1,
   Two: 2,
-  Five: 5,
   MaxProseSampleLength: 2000,
   OverProseSampleLength: 2001,
   UnknownString: 'legacy-unknown',
@@ -26509,10 +25085,6 @@ const WAVE_4_PROSE_AND_SAMPLING_UI_SUITE = Object.freeze({
     Composer: 'composer',
     Scribe: 'scribe',
   }),
-  FieldKey: Object.freeze({
-    ReplyLength: 'replyLength',
-    ProseSample: 'proseSample',
-  }),
   Tag: Object.freeze({
     Div: 'div',
   }),
@@ -26532,10 +25104,6 @@ const WAVE_4_PROSE_AND_SAMPLING_UI_SUITE = Object.freeze({
     CampaignProsePov: '#campaign-prose-pov-select',
     CampaignProseTense: '#campaign-prose-tense-select',
     CampaignProseSample: '#campaign-prose-sample-input',
-    BuilderReplyLength: '#builder-scenario-reply-length',
-    BuilderProsePov: '#builder-scenario-prose-pov',
-    BuilderProseTense: '#builder-scenario-prose-tense',
-    BuilderProseSample: '#builder-scenario-prose-sample',
     SettingsTempPrefix: '#settings-temp-',
     SettingsMinPPrefix: '#settings-minp-',
     SettingsFreqPenPrefix: '#settings-freqpen-',
@@ -26556,10 +25124,6 @@ const WAVE_4_PROSE_AND_SAMPLING_UI_SUITE = Object.freeze({
   Sample: Object.freeze({
     Title: 'Wave 4 Prose Title',
     ProseText: 'Rain tapped the copper gutters.\nA brass key turned once.',
-    UpdatedProseText: 'You step over the wet threshold.\nThe candle gutters beside your hand.',
-    ScenarioTitle: 'Lantern Quay',
-    ScenarioPremise: 'Fog clings to the customs dock.',
-    ScenarioStyle: 'Tactile maritime prose.',
     LegacyDirectorTemp: 0.42,
     LegacyDirectorTempText: '0.42',
     LegacyDirectorMinP: 0.08,
@@ -26755,240 +25319,6 @@ describe(WAVE_4_PROSE_AND_SAMPLING_UI_SUITE.SuiteName, () => {
     assert.equal(savedPayloads[suite.Zero].payload.proseSample, suite.ValidPunctuatedSample);
   });
 
-  it(WAVE_4_PROSE_AND_SAMPLING_UI_SUITE.TestBuilderStepOneAndDraftRestore, async () => {
-    const suite = WAVE_4_PROSE_AND_SAMPLING_UI_SUITE;
-    const { documentRef, createRootShell } = createFakeDomEnvironment();
-    const shell = createRootShell();
-    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
-    const mem = createMemoryStorage();
-    const { callbacks } = createBuilderCallbacks();
-
-    const modal = new CampaignBuilderModal({
-      modalRoot,
-      documentRef,
-      storage: mem.storage,
-      callbacks,
-    });
-    modal.open({ defaultCampaignType: BuilderUiSuite.CampaignType.Solo });
-
-    const styleInput = modalRoot.querySelector(BuilderUiSuite.Selector.ScenarioStyleInput);
-    const replyLengthSelect = modalRoot.querySelector(suite.Selector.BuilderReplyLength);
-    const prosePovSelect = modalRoot.querySelector(suite.Selector.BuilderProsePov);
-    const proseTenseSelect = modalRoot.querySelector(suite.Selector.BuilderProseTense);
-    const proseSampleInput = modalRoot.querySelector(suite.Selector.BuilderProseSample);
-
-    assert.notEqual(replyLengthSelect, null);
-    assert.notEqual(prosePovSelect, null);
-    assert.notEqual(proseTenseSelect, null);
-    assert.notEqual(proseSampleInput, null);
-    assert.equal(replyLengthSelect.value, suite.ReplyLength.Detailed);
-    assert.equal(prosePovSelect.value, suite.ProsePov.ThirdPerson);
-    assert.equal(proseTenseSelect.value, suite.ProseTense.Past);
-    assert.equal(proseSampleInput.value, suite.Empty);
-    assert.equal(proseSampleInput.maxLength, suite.MaxProseSampleLength);
-
-    const proseGrid = replyLengthSelect.parentNode.parentNode;
-    assert.equal(proseGrid.className, suite.Selector.GridTwoClass);
-    const sectionChildren = styleInput.parentNode.parentNode.children;
-    const styleIndex = sectionChildren.indexOf(styleInput.parentNode);
-    assert.equal(sectionChildren.indexOf(proseGrid), styleIndex + suite.One);
-    assert.equal(sectionChildren.indexOf(proseSampleInput.parentNode), styleIndex + suite.Two);
-
-    replyLengthSelect.value = suite.ReplyLength.Novelistic;
-    await replyLengthSelect.dispatchEvent(suite.Event.Change);
-    prosePovSelect.value = suite.ProsePov.SecondPerson;
-    await prosePovSelect.dispatchEvent(suite.Event.Change);
-    proseTenseSelect.value = suite.ProseTense.Present;
-    await proseTenseSelect.dispatchEvent(suite.Event.Change);
-    proseSampleInput.value = suite.Sample.ProseText;
-    await proseSampleInput.dispatchEvent(suite.Event.Input);
-
-    const savedDraft = JSON.parse(mem.store.get(BuilderUiSuite.DraftStorageKey));
-    assert.equal(savedDraft.scenario.replyLength, suite.ReplyLength.Novelistic);
-    assert.equal(savedDraft.scenario.prosePov, suite.ProsePov.SecondPerson);
-    assert.equal(savedDraft.scenario.proseTense, suite.ProseTense.Present);
-    assert.equal(savedDraft.scenario.proseSample, suite.Sample.ProseText);
-    modal.close();
-
-    const legacyDraft = {
-      step: BuilderUiSuite.One,
-      highestStep: BuilderUiSuite.One,
-      campaignType: BuilderUiSuite.CampaignType.Solo,
-      scenario: {
-        plotIdea: BuilderUiSuite.Fixture.DraftPlotIdea,
-        hooksCount: BuilderUiSuite.Fixture.HooksCount,
-        title: BuilderUiSuite.Fixture.DraftTitle,
-        premise: BuilderUiSuite.Fixture.DraftPremise,
-        styleNotes: suite.Empty,
-        hooks: [],
-        generated: true,
-      },
-    };
-    const legacyMem = createMemoryStorage({ initialDraft: legacyDraft });
-    const legacyModal = new CampaignBuilderModal({
-      modalRoot,
-      documentRef,
-      storage: legacyMem.storage,
-      callbacks,
-    });
-    legacyModal.open();
-    await modalRoot.querySelector(BuilderUiSuite.Selector.ResumeDraftBtn).dispatchEvent(suite.Event.Click);
-    assert.equal(modalRoot.querySelector(suite.Selector.BuilderReplyLength).value, suite.ReplyLength.Detailed);
-    assert.equal(modalRoot.querySelector(suite.Selector.BuilderProsePov).value, suite.ProsePov.ThirdPerson);
-    assert.equal(modalRoot.querySelector(suite.Selector.BuilderProseTense).value, suite.ProseTense.Past);
-    assert.equal(modalRoot.querySelector(suite.Selector.BuilderProseSample).value, suite.Empty);
-    legacyModal.close();
-
-    const invalidDraft = {
-      ...legacyDraft,
-      scenario: {
-        ...legacyDraft.scenario,
-        replyLength: suite.UnknownString,
-        prosePov: suite.UnknownString,
-        proseTense: suite.UnknownString,
-        proseSample: suite.InvalidNumber,
-      },
-    };
-    const invalidMem = createMemoryStorage({ initialDraft: invalidDraft });
-    const invalidModal = new CampaignBuilderModal({
-      modalRoot,
-      documentRef,
-      storage: invalidMem.storage,
-      callbacks,
-    });
-    invalidModal.open();
-    await modalRoot.querySelector(BuilderUiSuite.Selector.ResumeDraftBtn).dispatchEvent(suite.Event.Click);
-    assert.equal(modalRoot.querySelector(suite.Selector.BuilderReplyLength).value, suite.ReplyLength.Detailed);
-    assert.equal(modalRoot.querySelector(suite.Selector.BuilderProsePov).value, suite.ProsePov.ThirdPerson);
-    assert.equal(modalRoot.querySelector(suite.Selector.BuilderProseTense).value, suite.ProseTense.Past);
-    assert.equal(modalRoot.querySelector(suite.Selector.BuilderProseSample).value, suite.Empty);
-    invalidModal.close();
-  });
-
-  it(WAVE_4_PROSE_AND_SAMPLING_UI_SUITE.TestBuilderValidationAndIsolation, async () => {
-    const suite = WAVE_4_PROSE_AND_SAMPLING_UI_SUITE;
-    const { documentRef, createRootShell } = createFakeDomEnvironment();
-    const shell = createRootShell();
-    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
-    const { callbacks: guardedCallbacks, calls: guardedCalls } = createBuilderCallbacks();
-
-    const stepFiveBadDraft = {
-      step: suite.Five,
-      highestStep: suite.Five,
-      campaignType: BuilderUiSuite.CampaignType.Solo,
-      scenario: {
-        plotIdea: BuilderUiSuite.Fixture.DraftPlotIdea,
-        hooksCount: BuilderUiSuite.Fixture.HooksCount,
-        title: suite.Sample.ScenarioTitle,
-        premise: suite.Sample.ScenarioPremise,
-        styleNotes: suite.Sample.ScenarioStyle,
-        replyLength: suite.ReplyLength.Standard,
-        prosePov: suite.ProsePov.SecondPerson,
-        proseTense: suite.ProseTense.Present,
-        proseSample: suite.AstralChar.repeat(suite.OverProseSampleLength),
-        hooks: [],
-        generated: true,
-      },
-    };
-    const badMem = createMemoryStorage({ initialDraft: stepFiveBadDraft });
-    const badModal = new CampaignBuilderModal({
-      modalRoot,
-      documentRef,
-      storage: badMem.storage,
-      callbacks: guardedCallbacks,
-    });
-    badModal.open();
-    await modalRoot.querySelector(BuilderUiSuite.Selector.ResumeDraftBtn).dispatchEvent(suite.Event.Click);
-
-    await modalRoot.querySelector(BuilderUiSuite.Selector.GenerateOpeningBtn).dispatchEvent(suite.Event.Click);
-    assert.equal(guardedCalls.generateOpening.length, suite.Zero);
-    assert.deepEqual(listAlertTexts(modalRoot, suite.Selector.DangerAlert), [suite.ErrorText.ProseSampleLength]);
-
-    await modalRoot.querySelector(BuilderUiSuite.Selector.OpeningModeAssistedBtn).dispatchEvent(suite.Event.Click);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.AssistedGenerateBtn).dispatchEvent(suite.Event.Click);
-    assert.equal(guardedCalls.generateOpening.length, suite.Zero);
-    assert.deepEqual(listAlertTexts(modalRoot, suite.Selector.DangerAlert), [suite.ErrorText.ProseSampleLength]);
-
-    await modalRoot.querySelector(BuilderUiSuite.Selector.CreateCampaignBtn).dispatchEvent(suite.Event.Click);
-    assert.equal(guardedCalls.createCampaignFromWizard.length, suite.Zero);
-    assert.deepEqual(listAlertTexts(modalRoot, suite.Selector.DangerAlert), [suite.ErrorText.ProseSampleLength]);
-    badModal.close();
-
-    const { callbacks, calls } = createBuilderCallbacks();
-    const modal = new CampaignBuilderModal({
-      modalRoot,
-      documentRef,
-      storage: null,
-      callbacks,
-    });
-    modal.open({ defaultCampaignType: BuilderUiSuite.CampaignType.Ensemble });
-
-    modalRoot.querySelector(BuilderUiSuite.Selector.ScenarioTitleInput).value = suite.Sample.ScenarioTitle;
-    await modalRoot.querySelector(BuilderUiSuite.Selector.ScenarioTitleInput).dispatchEvent(suite.Event.Input);
-    modalRoot.querySelector(BuilderUiSuite.Selector.ScenarioPremiseInput).value = suite.Sample.ScenarioPremise;
-    await modalRoot.querySelector(BuilderUiSuite.Selector.ScenarioPremiseInput).dispatchEvent(suite.Event.Input);
-
-    modalRoot.querySelector(suite.Selector.BuilderProseSample).value = suite.ControlCharSample;
-    await modalRoot.querySelector(suite.Selector.BuilderProseSample).dispatchEvent(suite.Event.Input);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.Step1NextBtn).dispatchEvent(suite.Event.Click);
-    assert.notEqual(modalRoot.querySelector(suite.Selector.BuilderProseSample), null);
-    assert.deepEqual(listAlertTexts(modalRoot, suite.Selector.DangerAlert), [suite.ErrorText.ProseSampleChars]);
-
-    modalRoot.querySelector(suite.Selector.BuilderReplyLength).value = suite.ReplyLength.Compact;
-    await modalRoot.querySelector(suite.Selector.BuilderReplyLength).dispatchEvent(suite.Event.Change);
-    modalRoot.querySelector(suite.Selector.BuilderProsePov).value = suite.ProsePov.SecondPerson;
-    await modalRoot.querySelector(suite.Selector.BuilderProsePov).dispatchEvent(suite.Event.Change);
-    modalRoot.querySelector(suite.Selector.BuilderProseTense).value = suite.ProseTense.Present;
-    await modalRoot.querySelector(suite.Selector.BuilderProseTense).dispatchEvent(suite.Event.Change);
-    modalRoot.querySelector(suite.Selector.BuilderProseSample).value = suite.Sample.UpdatedProseText;
-    await modalRoot.querySelector(suite.Selector.BuilderProseSample).dispatchEvent(suite.Event.Input);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.Step1NextBtn).dispatchEvent(suite.Event.Click);
-
-    await modalRoot.querySelector(BuilderUiSuite.Selector.GeneratePlayerBtn).dispatchEvent(suite.Event.Click);
-    assert.equal(calls.generatePlayer.length, suite.One);
-    assert.equal(Object.hasOwn(calls.generatePlayer[suite.Zero].scenario, suite.FieldKey.ProseSample), false);
-    assert.equal(Object.hasOwn(calls.generatePlayer[suite.Zero].scenario, suite.FieldKey.ReplyLength), false);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.Step2NextBtn).dispatchEvent(suite.Event.Click);
-
-    await modalRoot.querySelector(BuilderUiSuite.Selector.GenerateCastBtn).dispatchEvent(suite.Event.Click);
-    assert.equal(calls.generateCharacter.length, suite.One);
-    assert.equal(Object.hasOwn(calls.generateCharacter[suite.Zero].scenario, suite.FieldKey.ProseSample), false);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.CastRegenHairBtn).dispatchEvent(suite.Event.Click);
-    assert.equal(Object.hasOwn(calls.regenerateCharacterField[suite.Zero].scenario, suite.FieldKey.ProseSample), false);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.CastAcceptBtn).dispatchEvent(suite.Event.Click);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.Step3NextBtn).dispatchEvent(suite.Event.Click);
-
-    await modalRoot.querySelector(BuilderUiSuite.Selector.GenerateEncounterBtn).dispatchEvent(suite.Event.Click);
-    assert.equal(calls.generateEncounterConfig.length, suite.One);
-    assert.equal(Object.hasOwn(calls.generateEncounterConfig[suite.Zero].scenario, suite.FieldKey.ProseSample), false);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.GenerateGlossaryBtn).dispatchEvent(suite.Event.Click);
-    assert.equal(calls.generateGlossary.length, suite.One);
-    assert.equal(Object.hasOwn(calls.generateGlossary[suite.Zero].scenario, suite.FieldKey.ProseSample), false);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.Step4NextBtn).dispatchEvent(suite.Event.Click);
-
-    await modalRoot.querySelector(BuilderUiSuite.Selector.GenerateOpeningBtn).dispatchEvent(suite.Event.Click);
-    assert.equal(calls.generateOpening.length, suite.One);
-    assert.equal(calls.generateOpening[suite.Zero].scenario.replyLength, suite.ReplyLength.Compact);
-    assert.equal(calls.generateOpening[suite.Zero].scenario.prosePov, suite.ProsePov.SecondPerson);
-    assert.equal(calls.generateOpening[suite.Zero].scenario.proseTense, suite.ProseTense.Present);
-    assert.equal(calls.generateOpening[suite.Zero].scenario.proseSample, suite.Sample.UpdatedProseText);
-
-    await modalRoot.querySelector(BuilderUiSuite.Selector.OpeningModeAssistedBtn).dispatchEvent(suite.Event.Click);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.AssistedGenerateBtn).dispatchEvent(suite.Event.Click);
-    assert.equal(calls.generateOpening.length, suite.Two);
-    assert.equal(calls.generateOpening[suite.One].scenario.replyLength, suite.ReplyLength.Compact);
-    assert.equal(calls.generateOpening[suite.One].scenario.prosePov, suite.ProsePov.SecondPerson);
-    assert.equal(calls.generateOpening[suite.One].scenario.proseTense, suite.ProseTense.Present);
-    assert.equal(calls.generateOpening[suite.One].scenario.proseSample, suite.Sample.UpdatedProseText);
-
-    await modalRoot.querySelector(BuilderUiSuite.Selector.CreateCampaignBtn).dispatchEvent(suite.Event.Click);
-    assert.equal(calls.createCampaignFromWizard.length, suite.One);
-    assert.equal(calls.createCampaignFromWizard[suite.Zero].replyLength, suite.ReplyLength.Compact);
-    assert.equal(calls.createCampaignFromWizard[suite.Zero].prosePov, suite.ProsePov.SecondPerson);
-    assert.equal(calls.createCampaignFromWizard[suite.Zero].proseTense, suite.ProseTense.Present);
-    assert.equal(calls.createCampaignFromWizard[suite.Zero].proseSample, suite.Sample.UpdatedProseText);
-  });
-
   it(WAVE_4_PROSE_AND_SAMPLING_UI_SUITE.TestInspectorSamplingControls, async () => {
     const suite = WAVE_4_PROSE_AND_SAMPLING_UI_SUITE;
     const legacySampling = {
@@ -27180,7 +25510,7 @@ describe(WAVE_4_PROSE_AND_SAMPLING_UI_SUITE.SuiteName, () => {
   });
 });
 
-describe('Story Drive Stage 3 UI (CampaignModal, EncountersTab, CampaignBuilderModal, InspectorDrawer, WorldsApp)', () => {
+describe('Story Drive Stage 3 UI (CampaignModal, EncountersTab, InspectorDrawer, WorldsApp)', () => {
   const Stage3UiSuite = Object.freeze({
     Zero: 0,
     One: 1,
@@ -27209,13 +25539,6 @@ describe('Story Drive Stage 3 UI (CampaignModal, EncountersTab, CampaignBuilderM
       EncountersDeriveToggle: '#encounters-derive-toggle',
       EncountersDeriveForm: '#encounters-derive-form',
       EncountersDeriveApply: '#encounters-derive-preview-apply',
-      BuilderTableSection: '#builder-table-section',
-      BuilderTablePrefix: '#builder-table-',
-      BuilderTableReset: '#builder-table-reset',
-      BuilderGenEncounter: '#builder-generate-encounter-btn',
-      BuilderStep4Next: '#builder-step4-next-btn',
-      BuilderCreateBtn: '#builder-create-btn',
-      BuilderResumeBtn: '#builder-resume-draft-btn',
       SceneTime: '#scene-time-input',
       SceneBusy: '#scene-busy-select',
       SceneSetting: '#scene-setting-select',
@@ -27279,8 +25602,6 @@ describe('Story Drive Stage 3 UI (CampaignModal, EncountersTab, CampaignBuilderM
       OtherCellNum: 55,
       OtherCellText: '55',
       DerivedCellNum: 19,
-      PartialDraftCellText: '42',
-      PartialDraftCellNum: 42,
       DayOfWeekOverLimit: 33,
       FactKeyOverLimit: 41,
       FactTextOverLimit: 201,
@@ -27548,140 +25869,6 @@ describe('Story Drive Stage 3 UI (CampaignModal, EncountersTab, CampaignBuilderM
     await host.querySelector(Stage3UiSuite.Selector.EncountersDeriveApply).dispatchEvent(Stage3UiSuite.Event.Click);
     assert.equal(savedConfigs.length, Stage3UiSuite.Two + Stage3UiSuite.One);
     assert.deepEqual(savedConfigs[Stage3UiSuite.Two].encounterConfig.encounterTable, customDerivedTable);
-  });
-
-  it('CampaignBuilderModal Step 4 renders collapsed 16-cell table, hydrates legacy drafts, validates cells, resets, preserves on Generate, and submits in Create', async () => {
-    const { documentRef, createRootShell } = createFakeDomEnvironment();
-    const shell = createRootShell();
-    const modalRoot = shell.querySelector(Stage3UiSuite.Selector.ModalRoot);
-    const memory = createMemoryStorage({
-      initialDraft: {
-        step: BuilderUiSuite.Four,
-        highestStep: BuilderUiSuite.Four,
-        campaignType: BuilderUiSuite.CampaignType.Solo,
-        scenario: { title: BuilderUiSuite.Fixture.ScenarioTitle },
-        encounterConfig: {
-          species: [],
-          genders: [],
-          ageBrackets: [],
-          stances: [],
-          forcedRelation: Stage3UiSuite.Empty,
-          groupSizeMin: Stage3UiSuite.One,
-          groupSizeMax: Stage3UiSuite.Two,
-          regionNotes: Stage3UiSuite.Empty,
-        },
-      },
-    });
-    const { callbacks, calls } = createBuilderCallbacks();
-    let generatedEncounterOverride = {
-      species: [{ label: SoloUiSuite.Sample.LabelElf, weight: SoloUiSuite.Sample.WeightElf }],
-      genders: [],
-      ageBrackets: [],
-      stances: [],
-      forcedRelation: Stage3UiSuite.Text.ForcedRelationWary,
-      groupSizeMin: Stage3UiSuite.One,
-      groupSizeMax: Stage3UiSuite.Two,
-      regionNotes: Stage3UiSuite.Text.RegionNotesText,
-    };
-    callbacks.generateEncounterConfig = async () => generatedEncounterOverride;
-
-    const modal = new CampaignBuilderModal({
-      modalRoot,
-      documentRef,
-      storage: memory.storage,
-      callbacks,
-    });
-    modal.open({ defaultCampaignType: BuilderUiSuite.CampaignType.Solo });
-    await modalRoot.querySelector(Stage3UiSuite.Selector.BuilderResumeBtn).dispatchEvent(Stage3UiSuite.Event.Click);
-
-    const builderTableSection = modalRoot.querySelector(Stage3UiSuite.Selector.BuilderTableSection);
-    assert.notEqual(builderTableSection, null);
-    assert.equal(builderTableSection.open, false);
-    assert.ok(builderTableSection.textContent.includes(Stage3UiSuite.Text.TableTitle));
-    assertTableInputsMatch(modalRoot, Stage3UiSuite.Selector.BuilderTablePrefix, Stage3UiSuite.DefaultTable);
-
-    const partialStorage = createMemoryStorage({
-      initialDraft: {
-        step: BuilderUiSuite.Four,
-        highestStep: BuilderUiSuite.Four,
-        campaignType: BuilderUiSuite.CampaignType.Solo,
-        scenario: { title: BuilderUiSuite.Fixture.ScenarioTitle },
-        encounterConfig: {
-          encounterTable: {
-            empty: { indoors: { day: Stage3UiSuite.Counts.PartialDraftCellNum } },
-          },
-        },
-      },
-    });
-    const modalPartial = new CampaignBuilderModal({
-      modalRoot,
-      documentRef,
-      storage: partialStorage.storage,
-      callbacks,
-    });
-    modalPartial.open({ defaultCampaignType: BuilderUiSuite.CampaignType.Solo });
-    await modalRoot.querySelector(Stage3UiSuite.Selector.BuilderResumeBtn).dispatchEvent(Stage3UiSuite.Event.Click);
-    assert.equal(
-      modalRoot.querySelector(
-        `${Stage3UiSuite.Selector.BuilderTablePrefix}${Stage3UiSuite.Text.BusyEmpty}-${Stage3UiSuite.Text.SettingIndoors}-${Stage3UiSuite.Text.DaylightDay}`,
-      ).value,
-      Stage3UiSuite.Counts.PartialDraftCellText,
-    );
-    assert.equal(
-      modalRoot.querySelector(
-        `${Stage3UiSuite.Selector.BuilderTablePrefix}${Stage3UiSuite.Text.BusyEmpty}-${Stage3UiSuite.Text.SettingIndoors}-${Stage3UiSuite.Text.DaylightNight}`,
-      ).value,
-      String(Stage3UiSuite.DefaultTable.empty.indoors.night),
-    );
-
-    const sparseInput = modalRoot.querySelector(
-      `${Stage3UiSuite.Selector.BuilderTablePrefix}${Stage3UiSuite.Text.BusySparse}-${Stage3UiSuite.Text.SettingOutdoors}-${Stage3UiSuite.Text.DaylightNight}`,
-    );
-    sparseInput.value = Stage3UiSuite.InvalidCells[Stage3UiSuite.Zero];
-    await sparseInput.dispatchEvent(Stage3UiSuite.Event.Input);
-    await modalRoot.querySelector(Stage3UiSuite.Selector.BuilderStep4Next).dispatchEvent(Stage3UiSuite.Event.Click);
-    assert.notEqual(modalRoot.querySelector(Stage3UiSuite.Selector.BuilderTableSection), null);
-    assert.notEqual(modalRoot.querySelector(Stage3UiSuite.Selector.DangerAlert), null);
-
-    sparseInput.value = Stage3UiSuite.Counts.OtherCellText;
-    await sparseInput.dispatchEvent(Stage3UiSuite.Event.Input);
-    const savedDraft = JSON.parse(partialStorage.storage.getItem(BuilderUiSuite.DraftStorageKey));
-    assert.equal(
-      savedDraft.encounterConfig.encounterTable.sparse.outdoors.night,
-      Stage3UiSuite.Counts.OtherCellText,
-    );
-
-    await modalRoot.querySelector(Stage3UiSuite.Selector.BuilderGenEncounter).dispatchEvent(Stage3UiSuite.Event.Click);
-    assert.equal(
-      modalRoot.querySelector(
-        `${Stage3UiSuite.Selector.BuilderTablePrefix}${Stage3UiSuite.Text.BusySparse}-${Stage3UiSuite.Text.SettingOutdoors}-${Stage3UiSuite.Text.DaylightNight}`,
-      ).value,
-      Stage3UiSuite.Counts.OtherCellText,
-    );
-
-    const derivedTable = buildUniformTable(Stage3UiSuite.Counts.DerivedCellNum);
-    generatedEncounterOverride = { ...generatedEncounterOverride, encounterTable: derivedTable };
-    await modalRoot.querySelector(Stage3UiSuite.Selector.BuilderGenEncounter).dispatchEvent(Stage3UiSuite.Event.Click);
-    assertTableInputsMatch(modalRoot, Stage3UiSuite.Selector.BuilderTablePrefix, derivedTable);
-
-    await modalRoot.querySelector(Stage3UiSuite.Selector.BuilderTableReset).dispatchEvent(Stage3UiSuite.Event.Click);
-    assertTableInputsMatch(modalRoot, Stage3UiSuite.Selector.BuilderTablePrefix, Stage3UiSuite.DefaultTable);
-
-    const customCreateCell = modalRoot.querySelector(
-      `${Stage3UiSuite.Selector.BuilderTablePrefix}${Stage3UiSuite.Text.BusyPacked}-${Stage3UiSuite.Text.SettingIndoors}-${Stage3UiSuite.Text.DaylightDay}`,
-    );
-    customCreateCell.value = Stage3UiSuite.Counts.CustomCellText;
-    await customCreateCell.dispatchEvent(Stage3UiSuite.Event.Input);
-
-    await modalRoot.querySelector(Stage3UiSuite.Selector.BuilderStep4Next).dispatchEvent(Stage3UiSuite.Event.Click);
-    assert.notEqual(modalRoot.querySelector(Stage3UiSuite.Selector.BuilderCreateBtn), null);
-
-    await modalRoot.querySelector(Stage3UiSuite.Selector.BuilderCreateBtn).dispatchEvent(Stage3UiSuite.Event.Click);
-    assert.equal(calls.createCampaignFromWizard.length, Stage3UiSuite.One);
-    assert.equal(
-      calls.createCampaignFromWizard[Stage3UiSuite.Zero].encounterConfig.encounterTable.packed.indoors.day,
-      Stage3UiSuite.Counts.CustomCellNum,
-    );
   });
 
   it('InspectorDrawer Scene tab edits busyLevel, setting, dayOfWeek, and Scene facts with validation, 20-fact cap, and app.mjs onSaveScene omits stale slotMinutes', async () => {
@@ -29440,11 +27627,10 @@ describe(Stage4UiSuite.SuiteName, () => {
 });
 
 const Stage5UiSuite = Object.freeze({
-  SuiteName: 'Story Drive Stage 5 UI (World Lorebook category/multiline & Story Hooks in Inspector, CampaignModal, Builder)',
+  SuiteName: 'Story Drive Stage 5 UI (World Lorebook category/multiline & Story Hooks in Inspector, CampaignModal)',
   TestGlossaryAndHooksName: 'renders World Lore tab, filters by category, escapes XSS multiline content & secretNotes, and keeps Story Hooks visible while lore loads',
   TestAppHooksLifecycleName: 'supports Inspector Story Hooks CRUD via ConfirmModal, SSE live hooks updates, and DELETE /turns/last restoredHooks',
   TestCampaignModalHooksName: 'supports CampaignModal edit-mode Story Hooks CRUD, inline 409 lock error without closing, and InspectorDrawer sync',
-  TestBuilderStep1AndStep4Name: 'validates Step 1 hooks, submits hooks in wizard payload, upgrades Step 4 to World Lore, and migrates legacy drafts',
   CampaignId: 'camp-stage5-1',
   CampaignTitle: 'Echoes of Eldoria UI',
   GlossaryIdOne: 'gloss-s5-1',
@@ -29483,9 +27669,6 @@ const Stage5UiSuite = Object.freeze({
   Zero: 0,
   One: 1,
   Two: 2,
-  HookTooLongLen: 601,
-  FillCharH: 'h',
-  ScenarioTitle: 'Echoes of Eldoria Builder',
   OpeningProse: 'Mist clings to the broken wardstone.',
   PlayerAction: 'Frost checks the courier coat.',
   TurnIdOne: 'turn-s5-1',
@@ -29498,8 +27681,6 @@ const Stage5UiSuite = Object.freeze({
   SseCommittedPrefix: 'event: committed\ndata: ',
   SseDonePrefix: 'event: done\ndata: ',
   NewlinePair: '\n\n',
-  LegacyTerm: 'First Concord',
-  LegacyDef: 'Ancient magical era.',
   Path: Object.freeze({
     Campaigns: '/api/campaigns',
     Characters: '/api/campaigns/camp-stage5-1/characters',
@@ -29552,22 +27733,6 @@ const Stage5UiSuite = Object.freeze({
     ComposerBar: '#composer-bar',
     ComposerText: '#composer-text-input',
     ChatView: '#chat-view',
-    BuilderStep1Next: '#builder-step1-next-btn',
-    BuilderTitle: '#builder-scenario-title',
-    BuilderAddHook: '#builder-add-hook-btn',
-    BuilderHookInputZero: '#builder-hook-input-0',
-    BuilderStep2Skip: '#builder-step2-skip-btn',
-    BuilderStep3Skip: '#builder-cast-skip-btn',
-    BuilderStep4Next: '#builder-step4-next-btn',
-    BuilderAddGlossaryTerm: '#builder-glossary-add-term',
-    BuilderAddGlossaryCategory: '#builder-glossary-add-category',
-    BuilderAddGlossaryDefinition: '#builder-glossary-add-definition',
-    BuilderAddGlossarySecret: '#builder-glossary-add-secret',
-    BuilderAddGlossaryBtn: '#builder-glossary-add-btn',
-    BuilderGlossaryCategoryZero: '#builder-glossary-category-0',
-    BuilderGlossarySecretZero: '#builder-glossary-secret-0',
-    BuilderCreateBtn: '#builder-create-btn',
-    BuilderResumeBtn: '#builder-resume-draft-btn',
     Option: 'option',
     StyleAttr: 'style',
   }),
@@ -30038,91 +28203,6 @@ describe(Stage5UiSuite.SuiteName, () => {
     await waitUntil(() => !modalRoot.textContent.includes(suite.HookTextTwo));
     assert.equal(drawerEl.textContent.includes(suite.HookTextTwo), false);
     assert.deepEqual(harness.unexpected, []);
-  });
-
-  it(Stage5UiSuite.TestBuilderStep1AndStep4Name, async () => {
-    const suite = Stage5UiSuite;
-    const { documentRef, createRootShell } = createFakeDomEnvironment();
-    const shell = createRootShell();
-    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
-    const { storage } = createMemoryStorage();
-    const { callbacks, calls } = createBuilderCallbacks();
-
-    const legacyDraft = {
-      step: BuilderUiSuite.Four,
-      highestStep: BuilderUiSuite.Four,
-      campaignType: CampaignType.Solo,
-      scenario: {
-        title: suite.ScenarioTitle,
-        premise: suite.OpeningProse,
-        styleNotes: suite.EmptyText,
-        hooks: [suite.HookTextOne],
-      },
-      glossary: [
-        {
-          term: suite.LegacyTerm,
-          aliases: [],
-          definition: suite.LegacyDef,
-          alwaysActive: false,
-        },
-      ],
-    };
-    storage.setItem(BuilderUiSuite.DraftStorageKey, JSON.stringify(legacyDraft));
-
-    const modal = new CampaignBuilderModal({
-      modalRoot,
-      documentRef,
-      storage,
-      callbacks,
-    });
-    modal.open({ defaultCampaignType: CampaignType.Solo });
-    await modalRoot.querySelector(suite.Selector.BuilderResumeBtn).dispatchEvent(suite.Event.Click);
-    assert.equal(modalRoot.textContent.includes(suite.WorldLoreTabLabel), true);
-    assert.equal(modalRoot.querySelector(suite.Selector.BuilderGlossaryCategoryZero).value, LoreCategory.Default);
-    assert.equal(modalRoot.querySelector(suite.Selector.BuilderGlossarySecretZero).value, suite.EmptyText);
-
-    modal.close();
-    storage.removeItem(BuilderUiSuite.DraftStorageKey);
-
-    modal.open({ defaultCampaignType: CampaignType.Solo });
-    modalRoot.querySelector(suite.Selector.BuilderTitle).value = suite.ScenarioTitle;
-    await modalRoot.querySelector(suite.Selector.BuilderTitle).dispatchEvent(suite.Event.Input);
-    await modalRoot.querySelector(suite.Selector.BuilderAddHook).dispatchEvent(suite.Event.Click);
-
-    modalRoot.querySelector(suite.Selector.BuilderHookInputZero).value = suite.FillCharH.repeat(suite.HookTooLongLen);
-    await modalRoot.querySelector(suite.Selector.BuilderHookInputZero).dispatchEvent(suite.Event.Input);
-    await modalRoot.querySelector(suite.Selector.BuilderStep1Next).dispatchEvent(suite.Event.Click);
-    assert.notEqual(modalRoot.querySelector(suite.Selector.BuilderHookInputZero), null);
-    assert.notEqual(modalRoot.querySelector(suite.Selector.Alert), null);
-
-    modalRoot.querySelector(suite.Selector.BuilderHookInputZero).value = suite.HookTextOne;
-    await modalRoot.querySelector(suite.Selector.BuilderHookInputZero).dispatchEvent(suite.Event.Input);
-    await modalRoot.querySelector(suite.Selector.BuilderStep1Next).dispatchEvent(suite.Event.Click);
-
-    await modalRoot.querySelector(suite.Selector.BuilderStep2Skip).dispatchEvent(suite.Event.Click);
-    await modalRoot.querySelector(suite.Selector.BuilderStep3Skip).dispatchEvent(suite.Event.Click);
-
-    assert.equal(modalRoot.textContent.includes(suite.WorldLoreTabLabel), true);
-    modalRoot.querySelector(suite.Selector.BuilderAddGlossaryTerm).value = suite.TermRegency;
-    await modalRoot.querySelector(suite.Selector.BuilderAddGlossaryTerm).dispatchEvent(suite.Event.Input);
-    modalRoot.querySelector(suite.Selector.BuilderAddGlossaryCategory).value = LoreCategory.Faction;
-    await modalRoot.querySelector(suite.Selector.BuilderAddGlossaryCategory).dispatchEvent(suite.Event.Change);
-    modalRoot.querySelector(suite.Selector.BuilderAddGlossaryDefinition).value = suite.MultilineDef;
-    await modalRoot.querySelector(suite.Selector.BuilderAddGlossaryDefinition).dispatchEvent(suite.Event.Input);
-    modalRoot.querySelector(suite.Selector.BuilderAddGlossarySecret).value = suite.MultilineSecret;
-    await modalRoot.querySelector(suite.Selector.BuilderAddGlossarySecret).dispatchEvent(suite.Event.Input);
-    await modalRoot.querySelector(suite.Selector.BuilderAddGlossaryBtn).dispatchEvent(suite.Event.Click);
-
-    await modalRoot.querySelector(suite.Selector.BuilderStep4Next).dispatchEvent(suite.Event.Click);
-    await modalRoot.querySelector(suite.Selector.BuilderCreateBtn).dispatchEvent(suite.Event.Click);
-
-    assert.equal(calls.createCampaignFromWizard.length, suite.One);
-    const submitted = calls.createCampaignFromWizard[suite.Zero];
-    assert.deepEqual(submitted.hooks, [suite.HookTextOne]);
-    assert.equal(submitted.glossary.length, suite.One);
-    assert.equal(submitted.glossary[suite.Zero].category, LoreCategory.Faction);
-    assert.equal(submitted.glossary[suite.Zero].definition, suite.MultilineDef);
-    assert.equal(submitted.glossary[suite.Zero].secretNotes, suite.MultilineSecret);
   });
 });
 
@@ -32319,9 +30399,6 @@ const RefusalRoutingUiSuite = Object.freeze({
     CampaignReplyLength: '#campaign-reply-length-select',
     CampaignContentCeiling: '#campaign-content-ceiling-select',
     CampaignRefusalPolicy: '#campaign-refusal-policy-select',
-    BuilderReplyLength: '#builder-scenario-reply-length',
-    BuilderContentCeiling: '#builder-scenario-content-ceiling',
-    BuilderRefusalPolicy: '#builder-scenario-refusal-policy',
     ModelProseFallback: '#settings-model-proseFallback',
     ModelLogicFallback: '#settings-model-logicFallback',
     PickerProseFallback: '#settings-model-picker-proseFallback',
@@ -32365,8 +30442,6 @@ const RefusalRoutingUiSuite = Object.freeze({
     CampaignId: 'camp-refusal-1',
     CampaignTitle: 'Harbor Refusal Test',
     UpdatedTitle: 'Updated Refusal Title',
-    BuilderTitle: 'Builder Refusal World',
-    BuilderPremise: 'An intrigue set in a lantern-lit port.',
     UserInput: 'We step past the velvet curtain.',
     StaleBeatZero: 'Partial opening before filter...',
     StaleBeatOne: 'Walk-on partial text before retry...',
@@ -32699,7 +30774,7 @@ describe('Multi-Model Refusal & Explicit-Content Routing Task 4 UI', () => {
     assert.deepEqual(harness.unexpected, []);
   });
 
-  it('CampaignModal (create & edit) and CampaignBuilderModal (Step 1, draft, reset, wizard submit) default, render, and submit contentCeiling and refusalPolicy', async () => {
+  it('CampaignModal (create & edit) defaults, renders, and submits contentCeiling and refusalPolicy', async () => {
     const suite = RefusalRoutingUiSuite;
     const { documentRef, createRootShell } = createFakeDomEnvironment();
     const shell = createRootShell();
@@ -32780,119 +30855,6 @@ describe('Multi-Model Refusal & Explicit-Content Routing Task 4 UI', () => {
     assert.equal(savedCampaigns.length, suite.Two);
     assert.equal(savedCampaigns[suite.One].payload.contentCeiling, suite.ContentCeiling.Explicit);
     assert.equal(savedCampaigns[suite.One].payload.refusalPolicy, suite.RefusalPolicy.FallbackOnly);
-
-    const mem = createMemoryStorage();
-    const { callbacks, calls } = createBuilderCallbacks();
-    const builderModal = new CampaignBuilderModal({
-      modalRoot,
-      documentRef,
-      storage: mem.storage,
-      callbacks,
-    });
-    builderModal.open({ defaultCampaignType: BuilderUiSuite.CampaignType.Solo });
-
-    const builderCeiling = modalRoot.querySelector(suite.Selector.BuilderContentCeiling);
-    const builderPolicy = modalRoot.querySelector(suite.Selector.BuilderRefusalPolicy);
-    const builderReplyLength = modalRoot.querySelector(suite.Selector.BuilderReplyLength);
-    assert.notEqual(builderCeiling, null);
-    assert.notEqual(builderPolicy, null);
-    assert.equal(builderCeiling.parentNode.parentNode, builderReplyLength.parentNode.parentNode);
-    assert.equal(builderPolicy.parentNode.parentNode, builderReplyLength.parentNode.parentNode);
-    assert.equal(builderCeiling.value, suite.ContentCeiling.Sensual);
-    assert.equal(builderPolicy.value, suite.RefusalPolicy.NonExplicitThenFallback);
-
-    modalRoot.querySelector(BuilderUiSuite.Selector.ScenarioTitleInput).value = suite.Text.BuilderTitle;
-    await modalRoot.querySelector(BuilderUiSuite.Selector.ScenarioTitleInput).dispatchEvent(suite.Event.Input);
-    modalRoot.querySelector(BuilderUiSuite.Selector.ScenarioPremiseInput).value = suite.Text.BuilderPremise;
-    await modalRoot.querySelector(BuilderUiSuite.Selector.ScenarioPremiseInput).dispatchEvent(suite.Event.Input);
-    builderCeiling.value = suite.ContentCeiling.FadeToBlack;
-    await builderCeiling.dispatchEvent(suite.Event.Change);
-    builderPolicy.value = suite.RefusalPolicy.FallbackOnly;
-    await builderPolicy.dispatchEvent(suite.Event.Change);
-
-    const savedDraft = JSON.parse(mem.store.get(BuilderUiSuite.DraftStorageKey));
-    assert.equal(savedDraft.scenario.contentCeiling, suite.ContentCeiling.FadeToBlack);
-    assert.equal(savedDraft.scenario.refusalPolicy, suite.RefusalPolicy.FallbackOnly);
-    builderModal.close();
-
-    const resumedModal = new CampaignBuilderModal({
-      modalRoot,
-      documentRef,
-      storage: mem.storage,
-      callbacks,
-    });
-    resumedModal.open({ defaultCampaignType: BuilderUiSuite.CampaignType.Solo });
-    await modalRoot.querySelector(BuilderUiSuite.Selector.ResumeDraftBtn).dispatchEvent(suite.Event.Click);
-    assert.equal(modalRoot.querySelector(suite.Selector.BuilderContentCeiling).value, suite.ContentCeiling.FadeToBlack);
-    assert.equal(modalRoot.querySelector(suite.Selector.BuilderRefusalPolicy).value, suite.RefusalPolicy.FallbackOnly);
-
-    await modalRoot.querySelector(BuilderUiSuite.Selector.Step1NextBtn).dispatchEvent(suite.Event.Click);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.Step2SkipBtn).dispatchEvent(suite.Event.Click);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.CastSkipBtn).dispatchEvent(suite.Event.Click);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.Step4NextBtn).dispatchEvent(suite.Event.Click);
-    await modalRoot.querySelector(BuilderUiSuite.Selector.CreateCampaignBtn).dispatchEvent(suite.Event.Click);
-
-    assert.equal(calls.createCampaignFromWizard.length, suite.One);
-    assert.equal(calls.createCampaignFromWizard[suite.Zero].contentCeiling, suite.ContentCeiling.FadeToBlack);
-    assert.equal(calls.createCampaignFromWizard[suite.Zero].refusalPolicy, suite.RefusalPolicy.FallbackOnly);
-
-    const invalidDraftMem = createMemoryStorage({
-      initialDraft: {
-        step: suite.One,
-        highestStep: suite.One,
-        campaignType: BuilderUiSuite.CampaignType.Solo,
-        scenario: {
-          title: suite.Text.BuilderTitle,
-          premise: suite.Text.BuilderPremise,
-          contentCeiling: suite.UnknownValue,
-          refusalPolicy: suite.UnknownValue,
-          hooks: [],
-        },
-      },
-    });
-    const fallbackModal = new CampaignBuilderModal({
-      modalRoot,
-      documentRef,
-      storage: invalidDraftMem.storage,
-      callbacks,
-    });
-    fallbackModal.open({ defaultCampaignType: BuilderUiSuite.CampaignType.Solo });
-    await modalRoot.querySelector(BuilderUiSuite.Selector.ResumeDraftBtn).dispatchEvent(suite.Event.Click);
-    assert.equal(modalRoot.querySelector(suite.Selector.BuilderContentCeiling).value, suite.ContentCeiling.Sensual);
-    assert.equal(
-      modalRoot.querySelector(suite.Selector.BuilderRefusalPolicy).value,
-      suite.RefusalPolicy.NonExplicitThenFallback,
-    );
-    fallbackModal.close();
-
-    const resetMem = createMemoryStorage({
-      initialDraft: {
-        step: suite.One,
-        highestStep: suite.One,
-        campaignType: BuilderUiSuite.CampaignType.Solo,
-        scenario: {
-          title: suite.Text.BuilderTitle,
-          premise: suite.Text.BuilderPremise,
-          contentCeiling: suite.ContentCeiling.Explicit,
-          refusalPolicy: suite.RefusalPolicy.NonExplicitOnly,
-          hooks: [],
-        },
-      },
-    });
-    const resetModal = new CampaignBuilderModal({
-      modalRoot,
-      documentRef,
-      storage: resetMem.storage,
-      callbacks,
-    });
-    resetModal.open({ defaultCampaignType: BuilderUiSuite.CampaignType.Solo });
-    await modalRoot.querySelector(BuilderUiSuite.Selector.StartNewBtn).dispatchEvent(suite.Event.Click);
-    assert.equal(modalRoot.querySelector(suite.Selector.BuilderContentCeiling).value, suite.ContentCeiling.Sensual);
-    assert.equal(
-      modalRoot.querySelector(suite.Selector.BuilderRefusalPolicy).value,
-      suite.RefusalPolicy.NonExplicitThenFallback,
-    );
-    resetModal.close();
   });
 
   it('InspectorDrawer renders optional Prose/Logic Fallback slots, suppresses prefill banner when only optional slots are blank, allows blank & explicit saves, and handles campaign Use defaults cleanly', async () => {
@@ -33782,8 +31744,6 @@ const TaskThreeHudAndSheetSuite = Object.freeze({
     GlossarySearchInput: '#glossary-search-input',
     GlossaryHookAddToggle: '#glossary-hook-add-toggle',
     GlossaryMuseSection: '#glossary-muse-section',
-    CampaignBuilderBtn: '#campaign-builder-btn',
-    BuilderStep1ModelSelect: '#builder-model-options',
   }),
   ElementId: Object.freeze({
     SceneLocationInput: 'scene-location-input',
@@ -34239,7 +32199,7 @@ describe(TaskThreeHudAndSheetSuite.SuiteName, () => {
     assert.equal(GlossaryTab.ViewMode.Muse, undefined);
   });
 
-  it('collapses and persists desktop sidebar state, sets inert, uncollapses on Review or Edit scene, and filters image-only models from CampaignBuilderModal', async () => {
+  it('collapses and persists desktop sidebar state, sets inert, and uncollapses on Review or Edit scene', async () => {
     const suite = TaskThreeHudAndSheetSuite;
     const desktopMock = createDesktopWindowMock();
     desktopMock.store.set(suite.Key.SidebarCollapsedStorage, suite.Flag.TrueText);
@@ -34319,17 +32279,6 @@ describe(TaskThreeHudAndSheetSuite.SuiteName, () => {
     assert.equal(grid.classList.contains(suite.Css.SidebarCollapsed), false);
     assert.equal(drawerEl.inert, false);
     assert.equal(desktopMock.store.get(suite.Key.SidebarCollapsedStorage), suite.Flag.FalseText);
-
-    await harness.shell.querySelector(suite.Selector.CampaignBuilderBtn).dispatchEvent(suite.Event.Click);
-    const modalRoot = harness.shell.querySelector(suite.Selector.ModalRoot);
-    const builderDirectorSelect = modalRoot.querySelector(suite.Selector.BuilderStep1ModelSelect);
-    assert.notEqual(builderDirectorSelect, null);
-    const builderModelValues = builderDirectorSelect
-      .querySelectorAll(suite.Selector.Option)
-      .map((opt) => opt.value)
-      .filter((val) => val.length > suite.Number.Zero);
-    assert.deepEqual(builderModelValues, [suite.Sample.TextModelIdOne]);
-    assert.equal(builderModelValues.includes(suite.Sample.ImageModelIdTwo), false);
     assert.deepEqual(harness.unexpected, []);
   });
 
@@ -39655,7 +37604,6 @@ const DismissibleAlertsUiSuite = Object.freeze({
     ChatView: '#chat-view',
     InlineAlert: '.inline-alert',
     DismissBtn: '.alert-dismiss-btn',
-    BuilderErrorAlert: '#builder-error-alert',
     BookPassBtn: '#memory-book-pass-btn',
     EncounterDeriveToggle: '#encounters-derive-toggle',
     EncounterDeriveSubmit: '#encounters-derive-submit',
@@ -39680,7 +37628,6 @@ const DismissibleAlertsUiSuite = Object.freeze({
     CampaignTitleInput: '#campaign-title-input',
     CampaignResetRulesBtn: '#campaign-reset-rules-btn',
     CampaignResetStylesBtn: '#campaign-reset-styles-btn',
-    BuilderNextBtn: '#builder-step1-next-btn',
     TurnEditTextarea: 'textarea',
     Form: 'form',
     DivTag: 'div',
@@ -40514,7 +38461,7 @@ describe('Task 3: Dismissible Alerts Across the App', () => {
     assert.equal(findInlineAlertByLevel(loreBox, AlertBanner.Css.IsDanger), null);
   });
 
-  it('dismisses transient alerts in CharacterModal, AvatarEditorModal, CampaignModal, CampaignBuilderModal, ConfirmModal, and ChatView', async (testContext) => {
+  it('dismisses transient alerts in CharacterModal, AvatarEditorModal, CampaignModal, ConfirmModal, and ChatView', async (testContext) => {
     const suite = DismissibleAlertsUiSuite;
     const { documentRef, createRootShell } = createFakeDomEnvironment();
     const shell = createRootShell();
@@ -40653,31 +38600,6 @@ describe('Task 3: Dismissible Alerts Across the App', () => {
     campErr.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
     assert.equal(findInlineAlertByLevel(modalRoot, AlertBanner.Css.IsDanger), null);
     campaignModal.close();
-
-    const builderModal = new CampaignBuilderModal({
-      modalRoot,
-      documentRef,
-      callbacks: {
-        generateScenario: async () => ({}),
-        generatePlayer: async () => ({}),
-        generateCharacter: async () => ({}),
-        regenerateCharacterField: async () => ({}),
-        generateEncounterConfig: async () => ({}),
-        generateGlossary: async () => [],
-        generateOpening: async () => ({}),
-        createCampaignFromWizard: async () => ({}),
-      },
-    });
-    testContext.after(() => {
-      builderModal.close();
-    });
-    builderModal.open({ settings: buildBrowserSettings() });
-    modalRoot.querySelector(suite.Selector.BuilderNextBtn).dispatchEvent(suite.Event.Click);
-    const builderErr = modalRoot.querySelector(suite.Selector.BuilderErrorAlert);
-    assert.notEqual(builderErr, null);
-    builderErr.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
-    assert.equal(modalRoot.querySelector(suite.Selector.BuilderErrorAlert), null);
-    builderModal.close();
 
     const confirmModal = new ConfirmModal({ modalRoot, documentRef });
     testContext.after(() => {

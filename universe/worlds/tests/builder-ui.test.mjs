@@ -5,10 +5,14 @@ import { describe, it } from 'node:test';
 import { WorldsApi } from '../public/api.mjs';
 import { WorldsApp } from '../public/app.mjs';
 import { BuilderDraftState } from '../public/components/BuilderDraftState.mjs';
+import { BuilderOpeningSection } from '../public/components/BuilderOpeningSection.mjs';
 import { BuilderView } from '../public/components/BuilderView.mjs';
+import { BuilderWorldSection } from '../public/components/BuilderWorldSection.mjs';
 import { ConfirmModal } from '../public/components/ConfirmModal.mjs';
+import { TimeOfDayOptions } from '../public/components/TimeOfDayOptions.mjs';
 import { RuleDefaults } from '../src/store/RuleDefaults.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
+import { WorldTemplate } from '../src/store/WorldTemplate.mjs';
 import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
 
 const Fixtures = Object.freeze({
@@ -358,6 +362,191 @@ const Fixtures = Object.freeze({
     SavingStatus: 'Saving...',
     SavedStatus: 'Saved',
     SaveFailedStatus: 'Save failed',
+  }),
+  Task4: Object.freeze({
+    WorldTplIdOne: 'wt-1',
+    WorldTplIdTwo: 'wt-2',
+    WorldTplIdCreated: 'wt-created',
+    WorldTplNameOne: 'Amber Coast Setting',
+    WorldTplNameTwo: 'Sunken Citadel Setting',
+    WorldTplDescOne: 'A salt-misted maritime province.',
+    WorldTplSearchQuery: 'Amber',
+    VarTypeText: 'text',
+    VarTypeSelect: 'select',
+    VarTypeMultiline: 'multiline',
+    RuleGroupKeyCore: 'core',
+    RuleGroupLabelCore: 'Core Rules',
+    ErrorFieldTerm: 'term',
+    EncounterKeyForcedRelation: 'forcedRelation',
+    EncounterKeyGroupMin: 'groupSizeMin',
+    EncounterKeyGroupMax: 'groupSizeMax',
+    EncounterKeyTable: 'encounterTable',
+    NpcFieldName: 'name',
+    NpcFieldAppearance: 'appearance',
+    VarKeyRealm: 'realm_name',
+    VarLabelRealm: 'Realm Name',
+    VarDefaultRealm: 'Valenmark',
+    VarOverrideRealm: 'Stormhaven',
+    VarKeyMagic: 'magic_tier',
+    VarLabelMagic: 'Magic Tier',
+    VarOptionCommaOne: 'High, Volatile Magic',
+    VarOptionCommaTwo: 'Low, Grounded Magic',
+    VarKeyEdict: 'edict_text',
+    VarLabelEdict: 'Guild Edict',
+    VarDefaultEdict: 'All vessels declare cargo.',
+    VarOverrideEdict: 'No lantern burns past midnight.',
+    EntryIdOne: 'wte-1',
+    EntryIdTwo: 'wte-2',
+    EntryIdThree: 'wte-3',
+    TermShared: 'Harbor Guild',
+    TermSharedDefOriginal: 'Original local harbor draft definition.',
+    TermSharedDefTemplate: 'In [[realm_name]], the Harbor Guild enforces [[magic_tier]] trade with [[missing_var]].',
+    TermSecond: '[[realm_name]] Charter',
+    TermSecondDef: 'Edict: [[edict_text]]',
+    TermOptional: 'Optional Smuggler Cove',
+    TermOptionalDef: 'Unchecked by default.',
+    CategoryFaction: 'faction',
+    CategoryRule: 'rule',
+    CategoryLocation: 'location',
+    ResolveErrorMsg: 'Resolved entry term must not contain <, >, or control characters.',
+    WarningPlaceholderText: 'missing_var',
+    CollisionReplace: 'replace',
+    SpeciesElf: 'Elf',
+    SpeciesDwarf: 'Dwarf',
+    WeightSeventy: 70,
+    WeightThirty: 30,
+    RegionNotesTemplate: 'Foggy coast patrols.',
+    RegionNotesCustom: 'Single-line custom harbor notes.',
+    ForcedRelationCustom: 'Wary / guarded',
+    SavedTemplateName: 'Exported Harbor World',
+    SavedTemplateDesc: 'Saved cleanly from Builder.',
+    BadTagName: 'Bad <script> World',
+    AiGlossGuidance: 'Port factions',
+    AiGlossCountTwo: '2',
+    AiGlossTerm: 'Lantern Watch',
+    AiGlossDef: 'Night patrol keeping signal fires lit.',
+    AiEncPrompt: 'Maritime smugglers',
+    CustomCellText: '77',
+    CustomCellNum: 77,
+    DerivedCellNum: 19,
+    RuleToggleOn: 'on',
+    RuleToggleOff: 'off',
+    RuleToggleInherit: 'inherit',
+    GlossaryKeys: Object.freeze(['cast', 'count', 'existingEntries', 'guidance', 'modelOverride', 'player', 'scenario']),
+    EncounterConfigKeys: Object.freeze(['cast', 'currentConfig', 'modelOverride', 'player', 'regionPrompt', 'scenario']),
+    OpeningKeysAuto: Object.freeze(['campaignType', 'cast', 'encounterConfig', 'glossary', 'modelOverride', 'player', 'scenario']),
+    OpeningKeysAssisted: Object.freeze(['campaignType', 'cast', 'draftText', 'encounterConfig', 'glossary', 'modelOverride', 'player', 'scenario', 'scenePrompt']),
+    OpeningLocation: 'North Pier Tavern',
+    OpeningDayTwo: '2',
+    OpeningTimeDusk: 'Dusk',
+    OpeningTimeEvening: 'Evening',
+    OpeningSettingIndoors: 'indoors',
+    OpeningBusySparse: 'sparse',
+    FactTextRain: 'Cold sleet rattling the shuttered glass.',
+    FactKeyLight: 'lighting',
+    FactTextLight: 'Single tallow lantern over the chart table.',
+    OpeningAutoMessage: 'Sleet hammers the north pier as the ferry bell tolls.',
+    AssistedPrompt: 'Arrive during a storm',
+    AssistedDraft: 'The ferry scrapes against the pilings.',
+    AssistedMessage: 'Storm spray sweeps the quay while a watchman lowers his lantern.',
+    NpcHandle: 'ferry-watch',
+    NpcName: 'Bram',
+    NpcSpecies: 'Human',
+    NpcGender: 'Male',
+    NpcAge: '44',
+    NpcRole: 'Ferryman',
+    NpcDemeanor: 'Guarded',
+    NpcStatus: 'Coiling wet rope',
+    NpcAppearance: 'Oilskin coat and scarred knuckles.',
+    LaunchTitle: 'Tides of Stormhaven',
+    LaunchTitleV2: 'Tides of Stormhaven v2',
+    LaunchPremise: 'A sealed ledger washes ashore at dawn.',
+    LaunchHook: 'A brass key bears the guildmaster mark.',
+    DefCounterSuffix: ' / 4000',
+    SecretCounterSuffix: ' / 2000',
+    SecretNoteText: 'Hidden director secret note.',
+    CountAddedOne: '1 added',
+    CountSkippedOne: '1 skipped',
+    CountReplacedOne: '1 replaced',
+    InvalidGlossaryCount: '99',
+    RulesSummaryZero: '(0)',
+    RulesSummaryOne: '(1)',
+    StatusReadyLabel: 'Ready',
+    StatusAttentionLabel: 'Needs attention',
+    StatusDotReadyClass: 'builder-status-dot is-ready',
+    StatusDotAttentionClass: 'builder-status-dot is-attention',
+    Selector: Object.freeze({
+      SectionWorldBtn: '#builder-section-btn-world',
+      SectionScenarioBtn: '#builder-section-btn-scenario',
+      WtLoadToggle: '#builder-wt-load-toggle',
+      WtSaveToggle: '#builder-wt-save-toggle',
+      WtPickerSearch: '#builder-wt-picker-search',
+      WtPickerLoadMore: '#builder-wt-picker-load-more',
+      WtPickOne: '#builder-wt-pick-wt-1',
+      WtPickTwo: '#builder-wt-pick-wt-2',
+      WtVarRealm: '#builder-wt-var-realm_name',
+      WtVarMagic: '#builder-wt-var-magic_tier',
+      WtVarEdict: '#builder-wt-var-edict_text',
+      WtEntryOne: '#builder-wt-entry-wte-1',
+      WtEntryThree: '#builder-wt-entry-wte-3',
+      WtCollisionMode: '#builder-wt-collision-mode',
+      WtIncludeEncounter: '#builder-wt-include-encounter',
+      WtIncludeRules: '#builder-wt-include-rules',
+      WtApplyErrors: '#builder-wt-apply-errors',
+      WtApplyBtn: '#builder-wt-apply-btn',
+      WtSaveName: '#builder-wt-save-name',
+      WtSaveDesc: '#builder-wt-save-description',
+      WtSaveSubmit: '#builder-wt-save-submit-btn',
+      GlossaryAddBtn: '#builder-glossary-add-btn',
+      GlossaryTermZero: '#builder-glossary-term-0',
+      GlossaryDefZero: '#builder-glossary-definition-0',
+      GlossaryDefCounterZero: '#builder-glossary-def-counter-0',
+      GlossarySecretZero: '#builder-glossary-secret-0',
+      GlossarySecretCounterZero: '#builder-glossary-secret-counter-0',
+      GlossaryGuidance: '#builder-glossary-guidance',
+      GlossaryCount: '#builder-glossary-count',
+      GlossaryGenerateBtn: '#builder-glossary-generate-btn',
+      EncounterRegionPrompt: '#builder-encounter-region-prompt',
+      EncounterGenerateBtn: '#builder-encounter-generate-btn',
+      ForcedPresetThree: '#builder-forced-preset-3',
+      RegionNotes: '#builder-region-notes',
+      TableSection: '#builder-table-section',
+      TableCellPackedIndoorsDay: '#builder-table-packed-indoors-day',
+      TableCellSparseOutdoorsNight: '#builder-table-sparse-outdoors-night',
+      TableResetBtn: '#builder-table-reset-btn',
+      RuleTogglePrefix: '#builder-rule-toggle-',
+      OpeningLocation: '#builder-opening-location',
+      OpeningDay: '#builder-opening-day',
+      OpeningTimeLabel: '#builder-opening-time-label',
+      OpeningSetting: '#builder-opening-setting',
+      OpeningBusyLevel: '#builder-opening-busy-level',
+      OpeningWeatherNonExistent: '#builder-opening-weather',
+      OpeningAddFactBtn: '#builder-opening-add-fact-btn',
+      OpeningFactKeyZero: '#builder-opening-fact-key-0',
+      OpeningFactTextZero: '#builder-opening-fact-text-0',
+      OpeningFactKeyOne: '#builder-opening-fact-key-1',
+      OpeningFactTextOne: '#builder-opening-fact-text-1',
+      OpeningFactRemoveOne: '#builder-opening-fact-remove-1',
+      OpeningModeAuto: '#builder-opening-mode-automatic',
+      OpeningModeAssisted: '#builder-opening-mode-assisted',
+      GenerateOpeningBtn: '#builder-generate-opening-btn',
+      OpeningMessage: '#builder-opening-message',
+      AssistedPrompt: '#builder-assisted-prompt',
+      AssistedDraft: '#builder-assisted-draft',
+      AssistedGenerateBtn: '#builder-assisted-generate-btn',
+      TurnTextZero: '#builder-turn-text-0',
+      OpeningAddNpcBtn: '#builder-opening-add-npc-btn',
+      OpeningNpcRemoveZero: '#builder-opening-npc-remove-0',
+      OpeningNpcFieldZeroPrefix: '#builder-opening-npc-field-0-',
+      LaunchSummary: '#builder-launch-summary',
+      SummaryJumpWorld: '#builder-summary-jump-world',
+      SummaryJumpOpening: '#builder-summary-jump-opening',
+      RulesSectionSummary: '#builder-rules-section-summary',
+      StatusDot: '.builder-status-dot',
+      AlertDismissBtn: '.alert-dismiss-btn',
+      AddHookBtn: '#builder-add-hook-btn',
+      ScenarioPremise: '#builder-scenario-premise',
+    }),
   }),
 });
 
@@ -2293,6 +2482,932 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
       assert.equal(container.querySelector(Fixtures.Selector.CastLoreTextZero).value, Fixtures.CastLoreDraftText);
       assert.ok(container.querySelector(Fixtures.Selector.CastSaveLibLabelZero) !== null);
       assert.equal(container.querySelector(Fixtures.Selector.CastGroupZeroPersonality).open, true);
+    } finally {
+      view.destroy();
+    }
+  });
+
+  it('BuilderWorldSection applies stackable World Templates (variables with commas, skip vs replace, errors blocking, warnings, encounterDefaults, ruleToggles) and Save World as Template passes WorldTemplate.validateInput', async () => {
+    const t4 = Fixtures.Task4;
+    const ruleDefaults = new RuleDefaults();
+    const firstRuleId = ruleDefaults.list()[Fixtures.Zero].ruleId;
+    const secondRuleId = ruleDefaults.list()[Fixtures.One].ruleId;
+
+    const fullTemplateOne = {
+      id: t4.WorldTplIdOne,
+      name: t4.WorldTplNameOne,
+      description: t4.WorldTplDescOne,
+      tags: [],
+      variables: [
+        {
+          key: t4.VarKeyRealm,
+          label: t4.VarLabelRealm,
+          type: t4.VarTypeText,
+          defaultValue: t4.VarDefaultRealm,
+          options: [],
+          helpText: Fixtures.Empty,
+        },
+        {
+          key: t4.VarKeyMagic,
+          label: t4.VarLabelMagic,
+          type: t4.VarTypeSelect,
+          defaultValue: t4.VarOptionCommaOne,
+          options: [t4.VarOptionCommaOne, t4.VarOptionCommaTwo],
+          helpText: Fixtures.Empty,
+        },
+        {
+          key: t4.VarKeyEdict,
+          label: t4.VarLabelEdict,
+          type: t4.VarTypeMultiline,
+          defaultValue: t4.VarDefaultEdict,
+          options: [],
+          helpText: Fixtures.Empty,
+        },
+      ],
+      entries: [
+        {
+          id: t4.EntryIdOne,
+          term: t4.TermShared,
+          aliases: [],
+          category: t4.CategoryFaction,
+          definition: t4.TermSharedDefTemplate,
+          secretNotes: Fixtures.Empty,
+          alwaysActive: true,
+          defaultIncluded: true,
+        },
+        {
+          id: t4.EntryIdTwo,
+          term: t4.TermSecond,
+          aliases: [],
+          category: t4.CategoryRule,
+          definition: t4.TermSecondDef,
+          secretNotes: Fixtures.Empty,
+          alwaysActive: false,
+          defaultIncluded: true,
+        },
+        {
+          id: t4.EntryIdThree,
+          term: t4.TermOptional,
+          aliases: [],
+          category: t4.CategoryLocation,
+          definition: t4.TermOptionalDef,
+          secretNotes: Fixtures.Empty,
+          alwaysActive: false,
+          defaultIncluded: false,
+        },
+      ],
+      defaults: {
+        encounterDefaults: {
+          species: [{ label: t4.SpeciesElf, weight: t4.WeightSeventy }],
+          genders: [],
+          ageBrackets: [],
+          stances: [],
+          regionNotes: t4.RegionNotesTemplate,
+        },
+        ruleToggles: [{ ruleId: firstRuleId, enabled: false }],
+      },
+    };
+
+    let forcePreviewError = true;
+    const listQueries = [];
+    const createdTemplates = [];
+    const { documentRef, createShellRoot } = createFakeDom();
+    const root = createShellRoot();
+    const container = root.querySelector(Fixtures.Selector.BuilderView);
+    const modalRoot = root.querySelector(Fixtures.Selector.ModalRoot);
+    const confirmModal = new ConfirmModal({ modalRoot, documentRef });
+
+    const view = new BuilderView({
+      container,
+      documentRef,
+      storage: null,
+      api: {
+        listBuilderDrafts: async () => ({ items: [], total: Fixtures.Zero, nextCursor: null }),
+        createBuilderDraft: async (payload) => ({ draft: { id: Fixtures.DraftIdOne, ...payload } }),
+        updateBuilderDraft: async (id, payload) => ({ draft: { id, ...payload } }),
+        getProtocolDefaults: async () => ({
+          groups: [
+            {
+              key: t4.RuleGroupKeyCore,
+              label: t4.RuleGroupLabelCore,
+              rules: [
+                { ruleId: firstRuleId, label: firstRuleId, summary: Fixtures.Empty, enabled: true },
+                { ruleId: secondRuleId, label: secondRuleId, summary: Fixtures.Empty, enabled: true },
+              ],
+            },
+          ],
+        }),
+        listWorldTemplates: async ({ after = null, q = null } = {}) => {
+          listQueries.push({ after, q });
+          if (after === Fixtures.CursorNext) {
+            return {
+              items: [{ id: t4.WorldTplIdTwo, name: t4.WorldTplNameTwo, entryCount: Fixtures.One, variableCount: Fixtures.Zero }],
+              total: Fixtures.Two,
+              nextCursor: null,
+            };
+          }
+          return {
+            items: [{ id: t4.WorldTplIdOne, name: t4.WorldTplNameOne, entryCount: Fixtures.Three, variableCount: Fixtures.Three }],
+            total: Fixtures.Two,
+            nextCursor: Fixtures.CursorNext,
+          };
+        },
+        getWorldTemplate: async () => ({ template: fullTemplateOne }),
+        previewWorldTemplate: async (id, { variableValues, selectedEntryIds }) => {
+          if (forcePreviewError) {
+            return {
+              resolved: {
+                entries: [],
+                defaults: fullTemplateOne.defaults,
+                resolvedVariables: variableValues,
+                warnings: [],
+                errors: [{ entryId: t4.EntryIdOne, field: t4.ErrorFieldTerm, message: t4.ResolveErrorMsg }],
+              },
+            };
+          }
+          return {
+            resolved: WorldTemplate.resolve(fullTemplateOne, { variableValues, selectedEntryIds }),
+          };
+        },
+        createWorldTemplate: async (payload) => {
+          createdTemplates.push(payload);
+          return { template: { id: t4.WorldTplIdCreated, ...payload } };
+        },
+      },
+      confirmModal,
+      autoSaveDebounceMs: Fixtures.TimeoutMs,
+      searchDebounceMs: Fixtures.FastDebounceMs,
+    });
+
+    try {
+      await view.open();
+      container.querySelector(t4.Selector.SectionWorldBtn).click();
+      await waitUntil(() => container.querySelector(`${t4.Selector.RuleTogglePrefix}${firstRuleId}`) !== null);
+
+      container.querySelector(t4.Selector.GlossaryAddBtn).click();
+      const termZero = container.querySelector(t4.Selector.GlossaryTermZero);
+      termZero.focus();
+      termZero.value = t4.TermShared;
+      termZero.dispatchEvent({ type: Fixtures.InputEvent, target: termZero });
+      assert.equal(documentRef.activeElement, termZero);
+
+      const defZero = container.querySelector(t4.Selector.GlossaryDefZero);
+      defZero.focus();
+      defZero.value = t4.TermSharedDefOriginal;
+      defZero.dispatchEvent({ type: Fixtures.InputEvent, target: defZero });
+      assert.equal(documentRef.activeElement, defZero);
+      assert.equal(
+        container.querySelector(t4.Selector.GlossaryDefCounterZero).textContent,
+        `${t4.TermSharedDefOriginal.length}${t4.DefCounterSuffix}`,
+      );
+
+      const secretZero = container.querySelector(t4.Selector.GlossarySecretZero);
+      secretZero.value = t4.SecretNoteText;
+      secretZero.dispatchEvent({ type: Fixtures.InputEvent, target: secretZero });
+      assert.equal(
+        container.querySelector(t4.Selector.GlossarySecretCounterZero).textContent,
+        `${t4.SecretNoteText.length}${t4.SecretCounterSuffix}`,
+      );
+
+      container.querySelector(t4.Selector.WtLoadToggle).click();
+      await waitUntil(() => container.querySelector(t4.Selector.WtPickOne) !== null);
+      const wtSearch = container.querySelector(t4.Selector.WtPickerSearch);
+      wtSearch.value = t4.WorldTplSearchQuery;
+      wtSearch.dispatchEvent({ type: Fixtures.InputEvent, target: wtSearch });
+      await waitUntil(() => listQueries.some((entry) => entry.q === t4.WorldTplSearchQuery));
+      container.querySelector(t4.Selector.WtPickerLoadMore).click();
+      await waitUntil(() => container.querySelector(t4.Selector.WtPickTwo) !== null);
+      assert.equal(listQueries.some((entry) => entry.after === Fixtures.CursorNext), true);
+
+      container.querySelector(t4.Selector.WtPickOne).click();
+      await waitUntil(() => container.querySelector(t4.Selector.WtApplyBtn) !== null);
+
+      const magicSelect = container.querySelector(t4.Selector.WtVarMagic);
+      const magicOpts = magicSelect.querySelectorAll(Fixtures.Selector.OptionTag).map((opt) => opt.value);
+      assert.deepEqual(magicOpts, [t4.VarOptionCommaOne, t4.VarOptionCommaTwo]);
+      assert.equal(container.querySelector(t4.Selector.WtEntryOne).checked, true);
+      assert.equal(container.querySelector(t4.Selector.WtEntryThree).checked, false);
+
+      container.querySelector(t4.Selector.WtApplyBtn).click();
+      await waitUntil(() => container.querySelector(t4.Selector.WtApplyErrors) !== null);
+      assert.ok(container.querySelector(t4.Selector.WtApplyErrors).textContent.includes(t4.ResolveErrorMsg));
+      assert.equal(container.querySelector(t4.Selector.GlossaryDefZero).value, t4.TermSharedDefOriginal);
+
+      forcePreviewError = false;
+      const realmInput = container.querySelector(t4.Selector.WtVarRealm);
+      realmInput.value = t4.VarOverrideRealm;
+      realmInput.dispatchEvent({ type: Fixtures.InputEvent, target: realmInput });
+      magicSelect.value = t4.VarOptionCommaTwo;
+      magicSelect.dispatchEvent({ type: Fixtures.ChangeEvent, target: magicSelect });
+      const edictInput = container.querySelector(t4.Selector.WtVarEdict);
+      edictInput.value = t4.VarOverrideEdict;
+      edictInput.dispatchEvent({ type: Fixtures.InputEvent, target: edictInput });
+
+      const includeEnc = container.querySelector(t4.Selector.WtIncludeEncounter);
+      includeEnc.checked = true;
+      includeEnc.dispatchEvent({ type: Fixtures.ChangeEvent, target: includeEnc });
+      const includeRules = container.querySelector(t4.Selector.WtIncludeRules);
+      includeRules.checked = true;
+      includeRules.dispatchEvent({ type: Fixtures.ChangeEvent, target: includeRules });
+
+      container.querySelector(t4.Selector.WtApplyBtn).click();
+      await waitUntil(() => container.querySelector(Fixtures.Selector.AlertHost).textContent.includes(t4.CountAddedOne));
+      const alertTextSkip = container.querySelector(Fixtures.Selector.AlertHost).textContent;
+      assert.ok(alertTextSkip.includes(t4.CountSkippedOne));
+      assert.ok(alertTextSkip.includes(t4.WarningPlaceholderText));
+      assert.equal(container.querySelector(t4.Selector.GlossaryDefZero).value, t4.TermSharedDefOriginal);
+      assert.equal(container.querySelector(t4.Selector.RegionNotes).value, t4.RegionNotesTemplate);
+      assert.equal(container.querySelector(`${t4.Selector.RuleTogglePrefix}${firstRuleId}`).value, t4.RuleToggleOff);
+
+      container.querySelector(t4.Selector.WtLoadToggle).click();
+      await waitUntil(() => container.querySelector(t4.Selector.WtPickOne) !== null);
+      container.querySelector(t4.Selector.WtPickOne).click();
+      await waitUntil(() => container.querySelector(t4.Selector.WtCollisionMode) !== null);
+      const collisionSelect = container.querySelector(t4.Selector.WtCollisionMode);
+      collisionSelect.value = t4.CollisionReplace;
+      collisionSelect.dispatchEvent({ type: Fixtures.ChangeEvent, target: collisionSelect });
+      container.querySelector(t4.Selector.WtApplyBtn).click();
+      await waitUntil(() => container.querySelector(Fixtures.Selector.AlertHost).textContent.includes(t4.CountReplacedOne));
+      assert.ok(container.querySelector(t4.Selector.GlossaryDefZero).value.includes(t4.VarOptionCommaOne));
+
+      const alertDismissBtn = container.querySelector(Fixtures.Selector.AlertHost).querySelector(t4.Selector.AlertDismissBtn);
+      assert.notEqual(alertDismissBtn, null);
+      alertDismissBtn.click();
+      assert.equal(container.querySelector(Fixtures.Selector.AlertHost).children.length, Fixtures.Zero);
+
+      container.querySelector(t4.Selector.ForcedPresetThree).click();
+      const regionNotesInput = container.querySelector(t4.Selector.RegionNotes);
+      regionNotesInput.value = t4.RegionNotesCustom;
+      regionNotesInput.dispatchEvent({ type: Fixtures.InputEvent, target: regionNotesInput });
+
+      const ruleTwoSelect = container.querySelector(`${t4.Selector.RuleTogglePrefix}${secondRuleId}`);
+      ruleTwoSelect.value = t4.RuleToggleOn;
+      ruleTwoSelect.dispatchEvent({ type: Fixtures.ChangeEvent, target: ruleTwoSelect });
+      ruleTwoSelect.value = t4.RuleToggleInherit;
+      ruleTwoSelect.dispatchEvent({ type: Fixtures.ChangeEvent, target: ruleTwoSelect });
+      ruleTwoSelect.value = t4.RuleToggleOn;
+      ruleTwoSelect.dispatchEvent({ type: Fixtures.ChangeEvent, target: ruleTwoSelect });
+
+      container.querySelector(t4.Selector.WtSaveToggle).click();
+      const saveNameInput = container.querySelector(t4.Selector.WtSaveName);
+      saveNameInput.value = t4.BadTagName;
+      saveNameInput.dispatchEvent({ type: Fixtures.InputEvent, target: saveNameInput });
+      container.querySelector(t4.Selector.WtSaveSubmit).click();
+      assert.equal(createdTemplates.length, Fixtures.Zero);
+
+      saveNameInput.value = t4.SavedTemplateName;
+      saveNameInput.dispatchEvent({ type: Fixtures.InputEvent, target: saveNameInput });
+      const saveDescInput = container.querySelector(t4.Selector.WtSaveDesc);
+      saveDescInput.value = t4.SavedTemplateDesc;
+      saveDescInput.dispatchEvent({ type: Fixtures.InputEvent, target: saveDescInput });
+      container.querySelector(t4.Selector.WtSaveSubmit).click();
+      await waitUntil(() => createdTemplates.length === Fixtures.One);
+
+      const exported = createdTemplates[Fixtures.Zero];
+      assert.equal(Object.hasOwn(exported.defaults.encounterDefaults, t4.EncounterKeyForcedRelation), false);
+      assert.equal(Object.hasOwn(exported.defaults.encounterDefaults, t4.EncounterKeyGroupMin), false);
+      assert.equal(Object.hasOwn(exported.defaults.encounterDefaults, t4.EncounterKeyGroupMax), false);
+      assert.equal(Object.hasOwn(exported.defaults.encounterDefaults, t4.EncounterKeyTable), false);
+      const validated = WorldTemplate.validateInput(exported, { ruleDefaults });
+      assert.equal(validated.name, t4.SavedTemplateName);
+      assert.equal(validated.entries.length, Fixtures.Three);
+      assert.equal(validated.defaults.encounterDefaults.regionNotes, t4.RegionNotesCustom);
+      assert.equal(validated.defaults.ruleToggles.length, Fixtures.Two);
+    } finally {
+      view.destroy();
+    }
+  });
+
+  it('BuilderWorldSection enforces generator key isolation, preserves customized 16-cell table, auto-expands #builder-table-section on validation error, resets defaults, and aborts on close', async () => {
+    const t4 = Fixtures.Task4;
+    const glossCalls = [];
+    const encCalls = [];
+    let generatedTableOverride = null;
+    let closeAbortFired = false;
+    const closeGate = createDeferred();
+
+    const { documentRef, createShellRoot } = createFakeDom();
+    const root = createShellRoot();
+    const container = root.querySelector(Fixtures.Selector.BuilderView);
+    const modalRoot = root.querySelector(Fixtures.Selector.ModalRoot);
+    const confirmModal = new ConfirmModal({ modalRoot, documentRef });
+
+    const view = new BuilderView({
+      container,
+      documentRef,
+      storage: null,
+      api: {
+        listBuilderDrafts: async () => ({ items: [], total: Fixtures.Zero, nextCursor: null }),
+        createBuilderDraft: async (payload) => ({ draft: { id: Fixtures.DraftIdOne, ...payload } }),
+        updateBuilderDraft: async (id, payload) => ({ draft: { id, ...payload } }),
+        getProtocolDefaults: async () => ({ groups: [] }),
+        generateGlossary: async (payload, { signal } = {}) => {
+          glossCalls.push(payload);
+          if (glossCalls.length === Fixtures.Two) {
+            signal?.addEventListener(Fixtures.AbortEvent, () => {
+              closeAbortFired = true;
+            });
+            await closeGate.promise;
+          }
+          return [{ term: t4.AiGlossTerm, category: t4.CategoryFaction, aliases: [], definition: t4.AiGlossDef, secretNotes: Fixtures.Empty, alwaysActive: true }];
+        },
+        generateEncounterConfig: async (payload) => {
+          encCalls.push(payload);
+          const result = {
+            species: [{ label: t4.SpeciesDwarf, weight: t4.WeightThirty }],
+            genders: [],
+            ageBrackets: [],
+            stances: [],
+            forcedRelation: t4.ForcedRelationCustom,
+            groupSizeMin: Fixtures.One,
+            groupSizeMax: Fixtures.Three,
+            regionNotes: t4.RegionNotesCustom,
+          };
+          if (generatedTableOverride !== null) {
+            result.encounterTable = generatedTableOverride;
+          }
+          return result;
+        },
+      },
+      confirmModal,
+      autoSaveDebounceMs: Fixtures.TimeoutMs,
+    });
+
+    try {
+      await view.open();
+      const titleInput = container.querySelector(Fixtures.Selector.ScenarioTitle);
+      titleInput.value = t4.LaunchTitle;
+      titleInput.dispatchEvent({ type: Fixtures.InputEvent, target: titleInput });
+      const secretInput = container.querySelector(Fixtures.Selector.ScenarioSecretPremise);
+      secretInput.value = Fixtures.SecretPremise;
+      secretInput.dispatchEvent({ type: Fixtures.InputEvent, target: secretInput });
+      const proseInput = container.querySelector(Fixtures.Selector.ScenarioProseSample);
+      proseInput.value = Fixtures.ProseSampleText;
+      proseInput.dispatchEvent({ type: Fixtures.InputEvent, target: proseInput });
+
+      container.querySelector(t4.Selector.SectionWorldBtn).click();
+      const tableDetails = container.querySelector(t4.Selector.TableSection);
+      assert.equal(tableDetails.open, false);
+
+      const packedCell = container.querySelector(t4.Selector.TableCellPackedIndoorsDay);
+      packedCell.value = t4.CustomCellText;
+      packedCell.dispatchEvent({ type: Fixtures.InputEvent, target: packedCell });
+
+      const encPrompt = container.querySelector(t4.Selector.EncounterRegionPrompt);
+      encPrompt.value = t4.AiEncPrompt;
+      encPrompt.dispatchEvent({ type: Fixtures.InputEvent, target: encPrompt });
+      container.querySelector(t4.Selector.EncounterGenerateBtn).click();
+      await waitUntil(() => encCalls.length === Fixtures.One);
+
+      assert.deepEqual(Object.keys(encCalls[Fixtures.Zero]).sort(), [...t4.EncounterConfigKeys]);
+      assert.equal(Object.hasOwn(encCalls[Fixtures.Zero].scenario, Fixtures.FieldSecretPremise), false);
+      assert.equal(Object.hasOwn(encCalls[Fixtures.Zero].scenario, Fixtures.FieldProseSample), false);
+      assert.equal(container.querySelector(t4.Selector.TableCellPackedIndoorsDay).value, t4.CustomCellText);
+
+      generatedTableOverride = {
+        empty: { indoors: { day: t4.DerivedCellNum, night: t4.DerivedCellNum }, outdoors: { day: t4.DerivedCellNum, night: t4.DerivedCellNum } },
+        sparse: { indoors: { day: t4.DerivedCellNum, night: t4.DerivedCellNum }, outdoors: { day: t4.DerivedCellNum, night: t4.DerivedCellNum } },
+        busy: { indoors: { day: t4.DerivedCellNum, night: t4.DerivedCellNum }, outdoors: { day: t4.DerivedCellNum, night: t4.DerivedCellNum } },
+        packed: { indoors: { day: t4.DerivedCellNum, night: t4.DerivedCellNum }, outdoors: { day: t4.DerivedCellNum, night: t4.DerivedCellNum } },
+      };
+      container.querySelector(t4.Selector.EncounterGenerateBtn).click();
+      await waitUntil(() => encCalls.length === Fixtures.Two);
+      assert.equal(container.querySelector(t4.Selector.TableCellPackedIndoorsDay).value, String(t4.DerivedCellNum));
+
+      container.querySelector(t4.Selector.TableResetBtn).click();
+      assert.equal(
+        container.querySelector(t4.Selector.TableCellPackedIndoorsDay).value,
+        String(BuilderDraftState.DefaultEncounterTable.packed.indoors.day),
+      );
+
+      const glossGuidance = container.querySelector(t4.Selector.GlossaryGuidance);
+      glossGuidance.value = t4.AiGlossGuidance;
+      glossGuidance.dispatchEvent({ type: Fixtures.InputEvent, target: glossGuidance });
+      const glossCount = container.querySelector(t4.Selector.GlossaryCount);
+      glossCount.value = t4.AiGlossCountTwo;
+      glossCount.dispatchEvent({ type: Fixtures.InputEvent, target: glossCount });
+      container.querySelector(t4.Selector.GlossaryGenerateBtn).click();
+      await waitUntil(() => glossCalls.length === Fixtures.One);
+
+      assert.deepEqual(Object.keys(glossCalls[Fixtures.Zero]).sort(), [...t4.GlossaryKeys]);
+      assert.equal(Object.hasOwn(glossCalls[Fixtures.Zero].scenario, Fixtures.FieldSecretPremise), false);
+      assert.equal(Object.hasOwn(glossCalls[Fixtures.Zero].scenario, Fixtures.FieldProseSample), false);
+      assert.equal(container.querySelector(t4.Selector.GlossaryTermZero).value, t4.AiGlossTerm);
+
+      const sparseCell = container.querySelector(t4.Selector.TableCellSparseOutdoorsNight);
+      sparseCell.value = Fixtures.InvalidCellValue;
+      sparseCell.dispatchEvent({ type: Fixtures.InputEvent, target: sparseCell });
+      assert.equal(container.querySelector(t4.Selector.TableSection).open, false);
+
+      container.querySelector(Fixtures.Selector.SectionOpeningBtn).click();
+      container.querySelector(Fixtures.Selector.CreateCampaignBtn).click();
+
+      const expandedTable = container.querySelector(t4.Selector.TableSection);
+      assert.notEqual(expandedTable, null);
+      assert.equal(expandedTable.open, true);
+      const invalidCellAfter = container.querySelector(t4.Selector.TableCellSparseOutdoorsNight);
+      assert.equal(invalidCellAfter.getAttribute(Fixtures.AriaInvalid), Fixtures.TrueStr);
+      assert.equal(documentRef.activeElement, invalidCellAfter);
+
+      container.querySelector(t4.Selector.GlossaryGenerateBtn).click();
+      await waitUntil(() => glossCalls.length === Fixtures.Two);
+      await view.flushAndClose();
+      assert.equal(closeAbortFired, true);
+      const snapshotAfterClose = container.textContent;
+      closeGate.resolve();
+      await new Promise((resolve) => setTimeout(resolve, Fixtures.FastDebounceMs));
+      assert.equal(container.textContent, snapshotAfterClose);
+    } finally {
+      view.destroy();
+    }
+  });
+
+  it('BuilderOpeningSection supports facts (no weather field), Auto/Assisted AI Opening with secretPremise & proseSample, Solo NPCs CRUD, and Launch Readiness Summary jumps', async () => {
+    const t4 = Fixtures.Task4;
+    const openingCalls = [];
+    const { documentRef, createShellRoot } = createFakeDom();
+    const root = createShellRoot();
+    const container = root.querySelector(Fixtures.Selector.BuilderView);
+    const modalRoot = root.querySelector(Fixtures.Selector.ModalRoot);
+    const confirmModal = new ConfirmModal({ modalRoot, documentRef });
+
+    const view = new BuilderView({
+      container,
+      documentRef,
+      storage: null,
+      api: {
+        listBuilderDrafts: async () => ({ items: [], total: Fixtures.Zero, nextCursor: null }),
+        createBuilderDraft: async (payload) => ({ draft: { id: Fixtures.DraftIdOne, ...payload } }),
+        updateBuilderDraft: async (id, payload) => ({ draft: { id, ...payload } }),
+        getProtocolDefaults: async () => ({ groups: [] }),
+        generateOpening: async (payload) => {
+          openingCalls.push(payload);
+          const isAssisted = typeof payload.scenePrompt === Fixtures.Dom.StringType && payload.scenePrompt.length > Fixtures.Zero;
+          return {
+            location: t4.OpeningLocation,
+            day: Fixtures.Two,
+            timeLabel: t4.OpeningTimeDusk,
+            sceneType: Fixtures.CampaignScenePublic,
+            openingMessage: isAssisted ? t4.AssistedMessage : t4.OpeningAutoMessage,
+            openingEncounterNpcs: [
+              {
+                handle: t4.NpcHandle,
+                name: t4.NpcName,
+                species: t4.NpcSpecies,
+                gender: t4.NpcGender,
+                age: t4.NpcAge,
+                role: t4.NpcRole,
+                demeanor: t4.NpcDemeanor,
+                status: t4.NpcStatus,
+                appearance: t4.NpcAppearance,
+              },
+            ],
+          };
+        },
+      },
+      confirmModal,
+      autoSaveDebounceMs: Fixtures.TimeoutMs,
+    });
+
+    try {
+      await view.open();
+      const typeSelect = container.querySelector(Fixtures.Selector.CampaignTypeSelect);
+      typeSelect.value = Fixtures.CampaignTypeSolo;
+      typeSelect.dispatchEvent({ type: Fixtures.ChangeEvent, target: typeSelect });
+
+      const titleInput = container.querySelector(Fixtures.Selector.ScenarioTitle);
+      titleInput.value = t4.LaunchTitle;
+      titleInput.dispatchEvent({ type: Fixtures.InputEvent, target: titleInput });
+      const secretInput = container.querySelector(Fixtures.Selector.ScenarioSecretPremise);
+      secretInput.value = Fixtures.SecretPremise;
+      secretInput.dispatchEvent({ type: Fixtures.InputEvent, target: secretInput });
+      const proseInput = container.querySelector(Fixtures.Selector.ScenarioProseSample);
+      proseInput.value = Fixtures.ProseSampleHtml;
+      proseInput.dispatchEvent({ type: Fixtures.InputEvent, target: proseInput });
+
+      container.querySelector(Fixtures.Selector.SectionOpeningBtn).click();
+      assert.equal(container.querySelector(t4.Selector.OpeningWeatherNonExistent), null);
+      const timeOptions = container
+        .querySelector(t4.Selector.OpeningTimeLabel)
+        .querySelectorAll(Fixtures.Selector.OptionTag)
+        .map((opt) => opt.value);
+      assert.deepEqual(timeOptions, [...TimeOfDayOptions.Labels]);
+
+      container.querySelector(t4.Selector.GenerateOpeningBtn).click();
+      assert.equal(openingCalls.length, Fixtures.Zero);
+      assert.notEqual(container.querySelector(Fixtures.Selector.AlertHost).children.length, Fixtures.Zero);
+
+      container.querySelector(t4.Selector.SectionScenarioBtn).click();
+      const proseFixed = container.querySelector(Fixtures.Selector.ScenarioProseSample);
+      proseFixed.value = Fixtures.ProseSampleText;
+      proseFixed.dispatchEvent({ type: Fixtures.InputEvent, target: proseFixed });
+
+      container.querySelector(Fixtures.Selector.SectionOpeningBtn).click();
+      container.querySelector(t4.Selector.OpeningAddFactBtn).click();
+      container.querySelector(t4.Selector.OpeningAddFactBtn).click();
+      const factKeyZero = container.querySelector(t4.Selector.OpeningFactKeyZero);
+      factKeyZero.focus();
+      factKeyZero.value = Fixtures.FactKeyWeather;
+      factKeyZero.dispatchEvent({ type: Fixtures.InputEvent, target: factKeyZero });
+      assert.equal(documentRef.activeElement, factKeyZero);
+      const factTextZero = container.querySelector(t4.Selector.OpeningFactTextZero);
+      factTextZero.value = t4.FactTextRain;
+      factTextZero.dispatchEvent({ type: Fixtures.InputEvent, target: factTextZero });
+      const factKeyOne = container.querySelector(t4.Selector.OpeningFactKeyOne);
+      factKeyOne.value = t4.FactKeyLight;
+      factKeyOne.dispatchEvent({ type: Fixtures.InputEvent, target: factKeyOne });
+      const factTextOne = container.querySelector(t4.Selector.OpeningFactTextOne);
+      factTextOne.value = t4.FactTextLight;
+      factTextOne.dispatchEvent({ type: Fixtures.InputEvent, target: factTextOne });
+      container.querySelector(t4.Selector.OpeningFactRemoveOne).click();
+      assert.equal(container.querySelector(t4.Selector.OpeningFactKeyOne), null);
+
+      container.querySelector(t4.Selector.GenerateOpeningBtn).click();
+      await waitUntil(() => openingCalls.length === Fixtures.One);
+      assert.deepEqual(Object.keys(openingCalls[Fixtures.Zero]).sort(), [...t4.OpeningKeysAuto]);
+      assert.equal(openingCalls[Fixtures.Zero].scenario.secretPremise, Fixtures.SecretPremise);
+      assert.equal(openingCalls[Fixtures.Zero].scenario.proseSample, Fixtures.ProseSampleText);
+      assert.equal(container.querySelector(t4.Selector.OpeningLocation).value, t4.OpeningLocation);
+      assert.equal(container.querySelector(t4.Selector.OpeningDay).value, t4.OpeningDayTwo);
+      assert.equal(container.querySelector(t4.Selector.OpeningTimeLabel).value, t4.OpeningTimeDusk);
+      assert.equal(container.querySelector(t4.Selector.OpeningMessage).value, t4.OpeningAutoMessage);
+      assert.equal(container.querySelector(`${t4.Selector.OpeningNpcFieldZeroPrefix}${t4.NpcFieldName}`).value, t4.NpcName);
+
+      container.querySelector(t4.Selector.OpeningModeAssisted).click();
+      const assistPrompt = container.querySelector(t4.Selector.AssistedPrompt);
+      assistPrompt.value = t4.AssistedPrompt;
+      assistPrompt.dispatchEvent({ type: Fixtures.InputEvent, target: assistPrompt });
+      const assistDraft = container.querySelector(t4.Selector.AssistedDraft);
+      assistDraft.value = t4.AssistedDraft;
+      assistDraft.dispatchEvent({ type: Fixtures.InputEvent, target: assistDraft });
+      container.querySelector(t4.Selector.AssistedGenerateBtn).click();
+      await waitUntil(() => openingCalls.length === Fixtures.Two);
+      assert.deepEqual(Object.keys(openingCalls[Fixtures.One]).sort(), [...t4.OpeningKeysAssisted]);
+      assert.equal(openingCalls[Fixtures.One].scenario.secretPremise, Fixtures.SecretPremise);
+      assert.equal(openingCalls[Fixtures.One].scenario.proseSample, Fixtures.ProseSampleText);
+      assert.equal(container.querySelector(t4.Selector.TurnTextZero).value, t4.AssistedMessage);
+
+      container.querySelector(t4.Selector.OpeningModeAuto).click();
+      assert.equal(container.querySelector(t4.Selector.OpeningMessage).value, t4.OpeningAutoMessage);
+
+      container.querySelector(t4.Selector.OpeningNpcRemoveZero).click();
+      assert.equal(container.querySelector(`${t4.Selector.OpeningNpcFieldZeroPrefix}${t4.NpcFieldName}`), null);
+      container.querySelector(t4.Selector.OpeningAddNpcBtn).click();
+      const npcNameInput = container.querySelector(`${t4.Selector.OpeningNpcFieldZeroPrefix}${t4.NpcFieldName}`);
+      npcNameInput.focus();
+      npcNameInput.value = t4.NpcName;
+      npcNameInput.dispatchEvent({ type: Fixtures.InputEvent, target: npcNameInput });
+      assert.equal(documentRef.activeElement, npcNameInput);
+
+      const summaryEl = container.querySelector(t4.Selector.LaunchSummary);
+      assert.notEqual(summaryEl, null);
+      assert.ok(summaryEl.textContent.includes(t4.LaunchTitle));
+      container.querySelector(t4.Selector.SummaryJumpWorld).click();
+      assert.notEqual(container.querySelector(t4.Selector.TableSection), null);
+    } finally {
+      view.destroy();
+    }
+  });
+
+  it('launches full draft end-to-end through real SqliteStore.createCampaignFromWizard with ruleToggles, facts, 16-cell table, and atomic draftId deletion, and serializes concurrent #flushSave calls', async () => {
+    const t4 = Fixtures.Task4;
+    const ruleDefaults = new RuleDefaults();
+    const targetRuleId = ruleDefaults.list()[Fixtures.Zero].ruleId;
+    const store = new SqliteStore(Fixtures.MemoryDbPath);
+
+    const { documentRef, createShellRoot } = createFakeDom();
+    const root = createShellRoot();
+    const container = root.querySelector(Fixtures.Selector.BuilderView);
+    const modalRoot = root.querySelector(Fixtures.Selector.ModalRoot);
+    const confirmModal = new ConfirmModal({ modalRoot, documentRef });
+
+    let activePatchCount = Fixtures.Zero;
+    let maxConcurrentPatches = Fixtures.Zero;
+    let createdResult = null;
+    const patchGate = createDeferred();
+    let gatePatch = false;
+
+    const api = {
+      listBuilderDrafts: async (params) => store.listBuilderDrafts(params),
+      getBuilderDraft: async (id) => ({ draft: store.getBuilderDraft(id) }),
+      createBuilderDraft: async (payload) => ({ draft: store.createBuilderDraft(payload) }),
+      updateBuilderDraft: async (id, payload) => {
+        activePatchCount += Fixtures.One;
+        if (activePatchCount > maxConcurrentPatches) {
+          maxConcurrentPatches = activePatchCount;
+        }
+        try {
+          if (gatePatch) {
+            gatePatch = false;
+            await patchGate.promise;
+          }
+          return { draft: store.updateBuilderDraft(id, payload) };
+        } finally {
+          activePatchCount -= Fixtures.One;
+        }
+      },
+      deleteBuilderDraft: async (id) => ({ deleted: store.deleteBuilderDraft(id), id }),
+      getProtocolDefaults: async () => ({
+        groups: [
+          {
+            key: t4.RuleGroupKeyCore,
+            label: t4.RuleGroupLabelCore,
+            rules: [{ ruleId: targetRuleId, label: targetRuleId, summary: Fixtures.Empty, enabled: true }],
+          },
+        ],
+      }),
+      createCampaignFromWizard: async (payload) => store.createCampaignFromWizard(payload),
+    };
+
+    const view = new BuilderView({
+      container,
+      documentRef,
+      storage: null,
+      api,
+      confirmModal,
+      autoSaveDebounceMs: Fixtures.FastDebounceMs,
+      onCampaignCreated: (created) => {
+        createdResult = created;
+      },
+    });
+
+    try {
+      await view.open();
+      const typeSelect = container.querySelector(Fixtures.Selector.CampaignTypeSelect);
+      typeSelect.value = Fixtures.CampaignTypeSolo;
+      typeSelect.dispatchEvent({ type: Fixtures.ChangeEvent, target: typeSelect });
+
+      const titleInput = container.querySelector(Fixtures.Selector.ScenarioTitle);
+      titleInput.value = t4.LaunchTitle;
+      titleInput.dispatchEvent({ type: Fixtures.InputEvent, target: titleInput });
+      const premiseInput = container.querySelector(t4.Selector.ScenarioPremise);
+      premiseInput.value = t4.LaunchPremise;
+      premiseInput.dispatchEvent({ type: Fixtures.InputEvent, target: premiseInput });
+      const secretInput = container.querySelector(Fixtures.Selector.ScenarioSecretPremise);
+      secretInput.value = Fixtures.SecretPremise;
+      secretInput.dispatchEvent({ type: Fixtures.InputEvent, target: secretInput });
+      const proseInput = container.querySelector(Fixtures.Selector.ScenarioProseSample);
+      proseInput.value = Fixtures.ProseSampleText;
+      proseInput.dispatchEvent({ type: Fixtures.InputEvent, target: proseInput });
+      const ceilingSelect = container.querySelector(Fixtures.Selector.ContentCeiling);
+      ceilingSelect.value = BuilderDraftState.ContentCeiling.Explicit;
+      ceilingSelect.dispatchEvent({ type: Fixtures.ChangeEvent, target: ceilingSelect });
+      const policySelect = container.querySelector(Fixtures.Selector.RefusalPolicy);
+      policySelect.value = BuilderDraftState.RefusalPolicy.FallbackThenNonExplicit;
+      policySelect.dispatchEvent({ type: Fixtures.ChangeEvent, target: policySelect });
+
+      container.querySelector(t4.Selector.AddHookBtn).click();
+      const hookZero = container.querySelector(Fixtures.Selector.HookInputZero);
+      hookZero.value = t4.LaunchHook;
+      hookZero.dispatchEvent({ type: Fixtures.InputEvent, target: hookZero });
+
+      await waitUntil(() => store.listBuilderDrafts().total === Fixtures.One);
+      const savedDraftId = store.listBuilderDrafts().items[Fixtures.Zero].id;
+
+      gatePatch = true;
+      titleInput.value = t4.LaunchTitleV2;
+      titleInput.dispatchEvent({ type: Fixtures.InputEvent, target: titleInput });
+      await waitUntil(() => activePatchCount === Fixtures.One);
+      titleInput.value = t4.LaunchTitle;
+      titleInput.dispatchEvent({ type: Fixtures.InputEvent, target: titleInput });
+      const concurrentCloseA = view.flushAndClose();
+      const concurrentCloseB = view.flushAndClose();
+      patchGate.resolve();
+      await Promise.all([concurrentCloseA, concurrentCloseB]);
+      assert.equal(maxConcurrentPatches, Fixtures.One);
+
+      await view.open({ draftId: savedDraftId });
+
+      container.querySelector(t4.Selector.SectionWorldBtn).click();
+      await waitUntil(() => container.querySelector(`${t4.Selector.RuleTogglePrefix}${targetRuleId}`) !== null);
+      const packedCell = container.querySelector(t4.Selector.TableCellPackedIndoorsDay);
+      packedCell.value = t4.CustomCellText;
+      packedCell.dispatchEvent({ type: Fixtures.InputEvent, target: packedCell });
+      const ruleToggle = container.querySelector(`${t4.Selector.RuleTogglePrefix}${targetRuleId}`);
+      ruleToggle.value = t4.RuleToggleOff;
+      ruleToggle.dispatchEvent({ type: Fixtures.ChangeEvent, target: ruleToggle });
+
+      container.querySelector(Fixtures.Selector.SectionOpeningBtn).click();
+      const locInput = container.querySelector(t4.Selector.OpeningLocation);
+      locInput.value = t4.OpeningLocation;
+      locInput.dispatchEvent({ type: Fixtures.InputEvent, target: locInput });
+      const timeSelect = container.querySelector(t4.Selector.OpeningTimeLabel);
+      timeSelect.value = t4.OpeningTimeEvening;
+      timeSelect.dispatchEvent({ type: Fixtures.ChangeEvent, target: timeSelect });
+      const settingSelect = container.querySelector(t4.Selector.OpeningSetting);
+      settingSelect.value = t4.OpeningSettingIndoors;
+      settingSelect.dispatchEvent({ type: Fixtures.ChangeEvent, target: settingSelect });
+      const busySelect = container.querySelector(t4.Selector.OpeningBusyLevel);
+      busySelect.value = t4.OpeningBusySparse;
+      busySelect.dispatchEvent({ type: Fixtures.ChangeEvent, target: busySelect });
+
+      container.querySelector(t4.Selector.OpeningAddFactBtn).click();
+      const factKey = container.querySelector(t4.Selector.OpeningFactKeyZero);
+      factKey.value = Fixtures.FactKeyWeather;
+      factKey.dispatchEvent({ type: Fixtures.InputEvent, target: factKey });
+      const factText = container.querySelector(t4.Selector.OpeningFactTextZero);
+      factText.value = t4.FactTextRain;
+      factText.dispatchEvent({ type: Fixtures.InputEvent, target: factText });
+
+      const openingMsg = container.querySelector(t4.Selector.OpeningMessage);
+      openingMsg.value = t4.OpeningAutoMessage;
+      openingMsg.dispatchEvent({ type: Fixtures.InputEvent, target: openingMsg });
+
+      container.querySelector(t4.Selector.OpeningAddNpcBtn).click();
+      const npcName = container.querySelector(`${t4.Selector.OpeningNpcFieldZeroPrefix}${t4.NpcFieldName}`);
+      npcName.value = t4.NpcName;
+      npcName.dispatchEvent({ type: Fixtures.InputEvent, target: npcName });
+      const npcAppearance = container.querySelector(`${t4.Selector.OpeningNpcFieldZeroPrefix}${t4.NpcFieldAppearance}`);
+      npcAppearance.value = t4.NpcAppearance;
+      npcAppearance.dispatchEvent({ type: Fixtures.InputEvent, target: npcAppearance });
+
+      container.querySelector(Fixtures.Selector.CreateCampaignBtn).click();
+      await waitUntil(() => createdResult !== null);
+
+      assert.equal(createdResult.campaign.title, t4.LaunchTitle);
+      assert.equal(createdResult.campaign.secretPremise, Fixtures.SecretPremise);
+      assert.equal(createdResult.campaign.proseSample, Fixtures.ProseSampleText);
+      assert.equal(createdResult.campaign.contentCeiling, BuilderDraftState.ContentCeiling.Explicit);
+      assert.equal(createdResult.campaign.refusalPolicy, BuilderDraftState.RefusalPolicy.FallbackThenNonExplicit);
+      assert.equal(createdResult.campaign.encounterConfig.encounterTable.packed.indoors.day, t4.CustomCellNum);
+      assert.deepEqual(createdResult.campaign.sceneState.facts, [{ key: Fixtures.FactKeyWeather, text: t4.FactTextRain }]);
+      assert.equal(store.getBuilderDraft(savedDraftId), null);
+      assert.equal(store.listBuilderDrafts().total, Fixtures.Zero);
+
+      const rules = store.listCampaignRules(createdResult.campaign.id);
+      const matchedRule = rules.find((rule) => rule.ruleId === targetRuleId);
+      assert.notEqual(matchedRule, undefined);
+      assert.equal(matchedRule.enabled, false);
+    } finally {
+      view.destroy();
+      store.close();
+    }
+
+    assert.throws(() => new BuilderWorldSection(null), TypeError);
+    assert.throws(() => new BuilderOpeningSection(null), TypeError);
+  });
+
+  it('Task 4 fix-round regressions: protocol rapid switch guard, live rules summary count, live opening summary status, and aria-invalid on Save/AI validation', async () => {
+    const t4 = Fixtures.Task4;
+    const ruleDefaults = new RuleDefaults();
+    const targetRuleId = ruleDefaults.list()[Fixtures.Zero].ruleId;
+
+    const draftOne = {
+      id: Fixtures.DraftIdOne,
+      title: Fixtures.DraftTitleOne,
+      activeSection: BuilderDraftState.Section.World,
+      draft: BuilderDraftState.createEmptyDraft(),
+      updatedAt: Fixtures.PlayerTemplateUpdatedAt,
+    };
+    const draftTwo = {
+      id: Fixtures.DraftIdTwo,
+      title: Fixtures.DraftTitleTwo,
+      activeSection: BuilderDraftState.Section.World,
+      draft: BuilderDraftState.createEmptyDraft(),
+      updatedAt: Fixtures.CastTemplateUpdatedAt,
+    };
+
+    const protocolCalls = [];
+    const deferredOne = createDeferred();
+    const deferredTwo = createDeferred();
+    const { documentRef, createShellRoot } = createFakeDom();
+    const root = createShellRoot();
+    const container = root.querySelector(Fixtures.Selector.BuilderView);
+    const modalRoot = root.querySelector(Fixtures.Selector.ModalRoot);
+    const confirmModal = new ConfirmModal({ modalRoot, documentRef });
+
+    const view = new BuilderView({
+      container,
+      documentRef,
+      storage: null,
+      api: {
+        listBuilderDrafts: async () => ({
+          items: [
+            { id: draftOne.id, title: draftOne.title, activeSection: draftOne.activeSection, updatedAt: draftOne.updatedAt },
+            { id: draftTwo.id, title: draftTwo.title, activeSection: draftTwo.activeSection, updatedAt: draftTwo.updatedAt },
+          ],
+          total: Fixtures.Two,
+          nextCursor: null,
+        }),
+        getBuilderDraft: async (id) => ({ draft: id === draftTwo.id ? draftTwo : draftOne }),
+        createBuilderDraft: async (payload) => ({ draft: { id: Fixtures.DraftIdOne, ...payload } }),
+        updateBuilderDraft: async (id, payload) => ({ draft: { id, ...payload } }),
+        getProtocolDefaults: ({ signal } = {}) => {
+          const callIndex = protocolCalls.length;
+          const gate = callIndex === Fixtures.Zero ? deferredOne : deferredTwo;
+          protocolCalls.push({ signal });
+          return new Promise((resolve, reject) => {
+            if (signal?.aborted) {
+              const abortErr = new Error(Fixtures.AbortMessage);
+              abortErr.name = Fixtures.AbortErrorName;
+              reject(abortErr);
+              return;
+            }
+            if (signal) {
+              signal.addEventListener(Fixtures.AbortEvent, () => {
+                const abortErr = new Error(Fixtures.AbortMessage);
+                abortErr.name = Fixtures.AbortErrorName;
+                reject(abortErr);
+              });
+            }
+            gate.promise.then(resolve, reject);
+          });
+        },
+      },
+      confirmModal,
+      autoSaveDebounceMs: Fixtures.TimeoutMs,
+    });
+
+    try {
+      await view.open({ draftId: draftOne.id });
+      await waitUntil(() => protocolCalls.length === Fixtures.One);
+
+      await view.open({ draftId: draftTwo.id });
+      await waitUntil(() => protocolCalls.length === Fixtures.Two);
+      assert.equal(protocolCalls[Fixtures.Zero].signal.aborted, true);
+      assert.equal(protocolCalls[Fixtures.One].signal.aborted, false);
+
+      await new Promise((resolve) => setTimeout(resolve, Fixtures.FastDebounceMs));
+      container.querySelector(t4.Selector.GlossaryAddBtn).click();
+      assert.equal(protocolCalls.length, Fixtures.Two);
+      assert.equal(protocolCalls[Fixtures.One].signal.aborted, false);
+
+      deferredTwo.resolve({
+        groups: [
+          {
+            key: t4.RuleGroupKeyCore,
+            label: t4.RuleGroupLabelCore,
+            rules: [{ ruleId: targetRuleId, label: targetRuleId, summary: Fixtures.Empty, enabled: true }],
+          },
+        ],
+      });
+      await waitUntil(() => container.querySelector(`${t4.Selector.RuleTogglePrefix}${targetRuleId}`) !== null);
+      assert.equal(protocolCalls.length, Fixtures.Two);
+
+      const rulesSummary = container.querySelector(t4.Selector.RulesSectionSummary);
+      assert.notEqual(rulesSummary, null);
+      assert.ok(rulesSummary.textContent.includes(t4.RulesSummaryZero));
+
+      const ruleSelect = container.querySelector(`${t4.Selector.RuleTogglePrefix}${targetRuleId}`);
+      ruleSelect.value = t4.RuleToggleOn;
+      ruleSelect.dispatchEvent({ type: Fixtures.ChangeEvent, target: ruleSelect });
+      assert.equal(container.querySelector(t4.Selector.RulesSectionSummary), rulesSummary);
+      assert.ok(rulesSummary.textContent.includes(t4.RulesSummaryOne));
+
+      ruleSelect.value = t4.RuleToggleOff;
+      ruleSelect.dispatchEvent({ type: Fixtures.ChangeEvent, target: ruleSelect });
+      assert.ok(rulesSummary.textContent.includes(t4.RulesSummaryOne));
+
+      ruleSelect.value = t4.RuleToggleInherit;
+      ruleSelect.dispatchEvent({ type: Fixtures.ChangeEvent, target: ruleSelect });
+      assert.ok(rulesSummary.textContent.includes(t4.RulesSummaryZero));
+
+      container.querySelector(t4.Selector.WtSaveToggle).click();
+      const saveNameInput = container.querySelector(t4.Selector.WtSaveName);
+      saveNameInput.value = t4.BadTagName;
+      saveNameInput.dispatchEvent({ type: Fixtures.InputEvent, target: saveNameInput });
+      container.querySelector(t4.Selector.WtSaveSubmit).click();
+
+      const invalidSaveName = container.querySelector(t4.Selector.WtSaveName);
+      assert.equal(invalidSaveName.getAttribute(Fixtures.AriaInvalid), Fixtures.TrueStr);
+      invalidSaveName.value = t4.SavedTemplateName;
+      invalidSaveName.dispatchEvent({ type: Fixtures.InputEvent, target: invalidSaveName });
+      assert.equal(invalidSaveName.getAttribute(Fixtures.AriaInvalid), null);
+
+      const glossCountInput = container.querySelector(t4.Selector.GlossaryCount);
+      glossCountInput.value = t4.InvalidGlossaryCount;
+      glossCountInput.dispatchEvent({ type: Fixtures.InputEvent, target: glossCountInput });
+      container.querySelector(t4.Selector.GlossaryGenerateBtn).click();
+
+      const invalidCountInput = container.querySelector(t4.Selector.GlossaryCount);
+      assert.equal(invalidCountInput.getAttribute(Fixtures.AriaInvalid), Fixtures.TrueStr);
+      invalidCountInput.value = t4.AiGlossCountTwo;
+      invalidCountInput.dispatchEvent({ type: Fixtures.InputEvent, target: invalidCountInput });
+      assert.equal(invalidCountInput.getAttribute(Fixtures.AriaInvalid), null);
+
+      container.querySelector(Fixtures.Selector.SectionOpeningBtn).click();
+      const locInput = container.querySelector(t4.Selector.OpeningLocation);
+      locInput.value = t4.OpeningLocation;
+      locInput.dispatchEvent({ type: Fixtures.InputEvent, target: locInput });
+
+      const summaryOpeningBtn = container.querySelector(t4.Selector.SummaryJumpOpening);
+      assert.notEqual(summaryOpeningBtn, null);
+      const summaryDot = summaryOpeningBtn.querySelector(t4.Selector.StatusDot);
+      assert.notEqual(summaryDot, null);
+      assert.ok(summaryOpeningBtn.textContent.includes(t4.StatusReadyLabel));
+      assert.equal(summaryDot.className, t4.StatusDotReadyClass);
+
+      const dayInput = container.querySelector(t4.Selector.OpeningDay);
+      dayInput.value = Fixtures.InvalidDayValue;
+      dayInput.dispatchEvent({ type: Fixtures.InputEvent, target: dayInput });
+      assert.equal(container.querySelector(t4.Selector.SummaryJumpOpening), summaryOpeningBtn);
+      assert.ok(summaryOpeningBtn.textContent.includes(t4.StatusAttentionLabel));
+      assert.equal(summaryDot.className, t4.StatusDotAttentionClass);
+
+      dayInput.value = t4.OpeningDayTwo;
+      dayInput.dispatchEvent({ type: Fixtures.InputEvent, target: dayInput });
+      assert.ok(summaryOpeningBtn.textContent.includes(t4.StatusReadyLabel));
+      assert.equal(summaryDot.className, t4.StatusDotReadyClass);
     } finally {
       view.destroy();
     }

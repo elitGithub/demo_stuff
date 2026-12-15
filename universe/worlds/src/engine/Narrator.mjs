@@ -82,6 +82,7 @@ export class Narrator {
     RemoteEncountersRule: '<remote_encounters> are off-screen contacts communicating remotely (phone, text, radio, letter)—never describe them as physically present in the room, and honor their locked traits, manner, wants, and limit.',
     EpistemicRule: 'Information boundary: Treat shared world narration, established routines, and visible actions inside *asterisks* as canon relevant NPCs know or see; however, NPCs and walk-ons NEVER hear or read unspoken inner thoughts, silent memories, or secrets framed as unshared unless spoken aloud or revealed in play.',
     PhysicalStateAndPropRule: 'Physical state & prop ownership: Ground sensory texture in the environment and established canon—never invent unestablished physical conditions, injuries, blood, stains, bindings, or carried items on the player or named cast members. Keep every prop and held object anchored strictly to the specific character holding or using it; never drift or copy one character\'s prop onto another.',
+    HostileOutcomeRule: 'Canon defenses & hostile outcomes on the player: Obey established armor, barriers, durability, and power scale from canon and recent turns—mundane attacks never bypass established defenses for drama. When established canon logic clearly determines a harmless defensive result (such as an ordinary bolt stopping dead or glancing off impervious armor), you may narrate that canon-grounded effect without inventing wounds or controlling the player. Otherwise—whenever no established logic settles the outcome, or an attack would wound, grab, restrain, disarm, or damage the player—never auto-hit or pre-resolve the impact unless the player conceded it; narrate the attempt or incoming strike and pause for the player to react.',
     StringType: 'string',
     BooleanType: 'boolean',
     HasSceneFactsTypeError: 'hasSceneFacts must be a boolean.',
@@ -338,6 +339,7 @@ export class Narrator {
         settings.RemoteEncountersRule,
         settings.EpistemicRule,
         settings.PhysicalStateAndPropRule,
+        settings.HostileOutcomeRule,
         ...contentGuidanceLines,
       );
       if (!(continueScene && includePlayer)) {
@@ -355,6 +357,7 @@ export class Narrator {
         settings.RemoteEncountersRule,
         settings.EpistemicRule,
         settings.PhysicalStateAndPropRule,
+        settings.HostileOutcomeRule,
         ...contentGuidanceLines,
         settings.EnsembleSecretRule,
         '6. Output: Write ONLY the in-scene prose directly (using @Name: / @: lines for walk-on beats)—no XML tags, no headings, and no commentary before or after.',

@@ -3,7 +3,6 @@ import { AlertBanner } from './components/AlertBanner.mjs';
 import { AppearancePrefs } from './components/AppearancePrefs.mjs';
 import { AvatarEditorModal } from './components/AvatarEditorModal.mjs';
 import { BuilderView } from './components/BuilderView.mjs';
-import { CampaignBuilderModal } from './components/CampaignBuilderModal.mjs';
 import { CampaignIcon } from './components/CampaignIcon.mjs';
 import { CampaignModal } from './components/CampaignModal.mjs';
 import { CharacterModal } from './components/CharacterModal.mjs';
@@ -13,7 +12,6 @@ import { ConfirmModal } from './components/ConfirmModal.mjs';
 import { ErrorText } from './components/ErrorText.mjs';
 import { InspectorDrawer } from './components/InspectorDrawer.mjs';
 import { LibraryView } from './components/LibraryView.mjs';
-import { ModelCatalogView } from './components/ModelCatalogView.mjs';
 import { SceneRibbon } from './components/SceneRibbon.mjs';
 
 export class WorldsApp {
@@ -337,7 +335,6 @@ export class WorldsApp {
   #builderView = null;
   #libraryView = null;
   #campaignModal;
-  #campaignBuilderModal;
   #characterModal;
   #avatarEditorModal;
   #confirmModal;
@@ -583,7 +580,19 @@ export class WorldsApp {
           getSettings: () => this.#settings,
           successAutoDismissMs: this.#successAutoDismissMs,
           onCampaignCreated: async (created) => {
-            await this.#handleWizardCampaignCreated(created);
+            const campaignsPage = await this.#api.listCampaigns({ limit: WorldsApp.#CampaignPinning.ListLimit });
+            const fetchedItems = Array.isArray(campaignsPage.items) ? campaignsPage.items : [];
+            const hasCreated = fetchedItems.some((entry) => entry.id === created.campaign.id);
+            this.#campaigns = hasCreated ? fetchedItems : [created.campaign, ...fetchedItems];
+            this.#campaignsTotal = Number.isInteger(campaignsPage.total) ? campaignsPage.total : this.#campaigns.length;
+            this.#campaignsNextCursor = campaignsPage.nextCursor ?? null;
+            await this.selectCampaign(created.campaign.id);
+            if (Array.isArray(created?.warnings) && created.warnings.length > WorldsApp.#Zero) {
+              this.#setGlobalBanner(
+                created.warnings.join(WorldsApp.#Suggestion.ColonSpace),
+                WorldsApp.#BannerLevel.Warning,
+              );
+            }
             await this.#setWorkspaceView(WorldsApp.#WorkspaceView.Play);
           },
           onBackToPlay: () => {
@@ -591,25 +600,6 @@ export class WorldsApp {
           },
         })
       : null;
-
-    this.#campaignBuilderModal = new CampaignBuilderModal({
-      modalRoot,
-      documentRef: this.#documentRef,
-      callbacks: {
-        generateScenario: (payload) => this.#api.generateScenario(payload),
-        generatePlayer: (payload) => this.#api.generatePlayer(payload),
-        generateCharacter: (payload) => this.#api.generateCharacter(payload),
-        regenerateCharacterField: (payload) => this.#api.regenerateCharacterField(payload),
-        generateEncounterConfig: (payload) => this.#api.generateEncounterConfig(payload),
-        generateGlossary: (payload) => this.#api.generateGlossary(payload),
-        generateOpening: (payload) => this.#api.generateOpening(payload),
-        createCampaignFromWizard: async (payload) => {
-          const created = await this.#api.createCampaignFromWizard(payload);
-          await this.#handleWizardCampaignCreated(created);
-          return created;
-        },
-      },
-    });
 
     this.#campaignModal = new CampaignModal({
       modalRoot,
@@ -3832,41 +3822,16 @@ export class WorldsApp {
   }
 
   /**
-   * @param {{campaign: object, warnings?: Array<string>}} created
-   * @returns {Promise<void>}
-   */
-  async #handleWizardCampaignCreated(created) {
-    const campaignsPage = await this.#api.listCampaigns({ limit: WorldsApp.#CampaignPinning.ListLimit });
-    const fetchedItems = Array.isArray(campaignsPage.items) ? campaignsPage.items : [];
-    const hasCreated = fetchedItems.some((entry) => entry.id === created.campaign.id);
-    this.#campaigns = hasCreated ? fetchedItems : [created.campaign, ...fetchedItems];
-    this.#campaignsTotal = Number.isInteger(campaignsPage.total) ? campaignsPage.total : this.#campaigns.length;
-    this.#campaignsNextCursor = campaignsPage.nextCursor ?? null;
-    await this.selectCampaign(created.campaign.id);
-    if (Array.isArray(created?.warnings) && created.warnings.length > WorldsApp.#Zero) {
-      this.#setGlobalBanner(created.warnings.join(WorldsApp.#Suggestion.ColonSpace), WorldsApp.#BannerLevel.Warning);
-    }
-  }
-
-  /**
    * @returns {void}
    */
   #openCampaignBuilder() {
-    if (this.#builderView !== null) {
-      const targetView = this.#activeWorkspaceView === WorldsApp.#WorkspaceView.Builder
-        ? WorldsApp.#WorkspaceView.Play
-        : WorldsApp.#WorkspaceView.Builder;
-      void this.#setWorkspaceView(targetView);
+    if (this.#builderView === null) {
       return;
     }
-    const modelOptions = ModelCatalogView.matchingModels(this.#modelCatalog, WorldsApp.#EmptyText).map(
-      (entry) => entry.id,
-    );
-    this.#campaignBuilderModal.open({
-      defaultCampaignType: WorldsApp.#CampaignType.Solo,
-      settings: this.#settings,
-      modelOptions,
-    });
+    const targetView = this.#activeWorkspaceView === WorldsApp.#WorkspaceView.Builder
+      ? WorldsApp.#WorkspaceView.Play
+      : WorldsApp.#WorkspaceView.Builder;
+    void this.#setWorkspaceView(targetView);
   }
 
   /**

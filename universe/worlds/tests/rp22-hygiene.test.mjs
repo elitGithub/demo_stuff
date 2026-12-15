@@ -5,6 +5,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
 import { CharacterBrain } from '../src/engine/CharacterBrain.mjs';
+import { ContentGuidance } from '../src/engine/ContentGuidance.mjs';
 import { Director } from '../src/engine/Director.mjs';
 import { Narrator } from '../src/engine/Narrator.mjs';
 import { SceneGate } from '../src/engine/SceneGate.mjs';
@@ -17,6 +18,7 @@ import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { BusyLevel } from '../src/store/enums/BusyLevel.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
+import { RefusalPolicy } from '../src/store/enums/RefusalPolicy.mjs';
 import { SceneSetting } from '../src/store/enums/SceneSetting.mjs';
 import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
 import { SceneType } from '../src/store/enums/SceneType.mjs';
@@ -1275,6 +1277,232 @@ describe('TurnEngine 1-shot SceneGate Director re-plan and fallback safety', () 
     } finally {
       noFlagWorld.store.close();
       travelWorld.store.close();
+    }
+  });
+});
+
+const HostileOutcomeSuite = Object.freeze({
+  StringType: 'string',
+  EmptyTurnInput: '',
+  SoloAgencyMarker: '9. Player agency',
+  EnsembleAgencyMarker: '12. Player agency',
+  RefusalProseSample: 'I cannot fulfill this explicit request.',
+  CampaignSpecificNames: Object.freeze(['Frost', 'Bob', 'Vess', 'Silver-Skin', 'Seraphina']),
+  ModeVariants: Object.freeze([
+    Object.freeze({
+      continueScene: false,
+      includePlayer: false,
+      nonExplicitRetry: false,
+    }),
+    Object.freeze({
+      continueScene: true,
+      includePlayer: true,
+      nonExplicitRetry: false,
+    }),
+    Object.freeze({
+      continueScene: false,
+      includePlayer: false,
+      nonExplicitRetry: true,
+    }),
+  ]),
+  PlayerNameVariants: Object.freeze([Fixture.PlayerName, null]),
+});
+
+describe('RP #27 canon defenses and no auto-hit hostile outcome rules', () => {
+  it('freezes all Director, Narrator, and CharacterBrain hostile outcome constants without campaign-specific names', () => {
+    assert.equal(Object.isFrozen(Director.Settings), true);
+    assert.equal(Object.isFrozen(Narrator.Settings), true);
+    assert.equal(Object.isFrozen(CharacterBrain.Settings), true);
+
+    const constants = [
+      Director.Settings.HostileOutcomeRule,
+      Director.Settings.HostileOutcomeWrongExample,
+      Director.Settings.HostileOutcomeRightExample,
+      Director.Settings.EnsembleHostileOutcomeWrongExample,
+      Director.Settings.EnsembleHostileOutcomeRightExample,
+      Narrator.Settings.HostileOutcomeRule,
+      CharacterBrain.Settings.HostileOutcomeRule,
+    ];
+
+    for (const ruleText of constants) {
+      assert.equal(typeof ruleText, HostileOutcomeSuite.StringType);
+      assert.ok(ruleText.trim().length > Fixture.Zero);
+      const lowerText = ruleText.toLowerCase();
+      for (const bannedName of HostileOutcomeSuite.CampaignSpecificNames) {
+        assert.equal(lowerText.includes(bannedName.toLowerCase()), false);
+      }
+    }
+  });
+
+  it('includes Solo hostile outcome rule and examples after AntiLoopRule without Ensemble examples or shifting 9. Player agency', async () => {
+    const world = createTavernNightWorld({ campaignType: CampaignType.Solo });
+    try {
+      const steadyReply = buildDirectorXml({
+        campaignType: CampaignType.Solo,
+        sceneChanged: false,
+        location: Fixture.LocationTavern,
+        day: Fixture.One,
+        timeLabel: TimeOfDay.label(TimeOfDay.Night),
+        situation: Fixture.TavernNightSituation,
+        narratorDirective: Fixture.TavernNightNarratorDirective,
+      });
+
+      for (const variant of HostileOutcomeSuite.ModeVariants) {
+        const responses = variant.nonExplicitRetry
+          ? [{ text: HostileOutcomeSuite.RefusalProseSample }, { text: steadyReply }]
+          : [{ text: steadyReply }];
+        const { client, calls } = createScriptedClient(responses);
+        await Director.planTurn({
+          campaign: world.campaign,
+          characters: [world.player],
+          preState: world.campaign.sceneState,
+          turnInput: variant.continueScene ? HostileOutcomeSuite.EmptyTurnInput : Fixture.PlayerDrinkText,
+          mode: TurnMode.Normal,
+          continueScene: variant.continueScene,
+          includePlayer: variant.includePlayer,
+          refusalPolicy: variant.nonExplicitRetry ? RefusalPolicy.NonExplicitOnly : null,
+          encounterRoll: Fixture.EmptyRollObject,
+          model: Fixture.Models.director,
+          client,
+        });
+
+        const callIndex = variant.nonExplicitRetry ? Fixture.One : Fixture.Zero;
+        const systemPrompt = calls[callIndex].payload.messages[Fixture.Zero].content;
+        assert.equal(
+          systemPrompt.includes(ContentGuidance.Settings.LogicNonExplicitRetryLine),
+          variant.nonExplicitRetry,
+        );
+        const antiLoopIndex = systemPrompt.indexOf(Director.Settings.AntiLoopRule);
+        const hostileIndex = systemPrompt.indexOf(Director.Settings.HostileOutcomeRule);
+        const wrongIndex = systemPrompt.indexOf(Director.Settings.HostileOutcomeWrongExample);
+        const rightIndex = systemPrompt.indexOf(Director.Settings.HostileOutcomeRightExample);
+        assert.ok(antiLoopIndex >= Fixture.Zero);
+        assert.ok(hostileIndex > antiLoopIndex);
+        assert.ok(wrongIndex > hostileIndex);
+        assert.ok(rightIndex > wrongIndex);
+        assert.equal(systemPrompt.includes(Director.Settings.EnsembleHostileOutcomeWrongExample), false);
+        assert.equal(systemPrompt.includes(Director.Settings.EnsembleHostileOutcomeRightExample), false);
+        assert.equal(systemPrompt.includes(HostileOutcomeSuite.SoloAgencyMarker), true);
+      }
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('includes Ensemble hostile outcome rule and examples after AntiLoopRule without Solo examples or shifting 12. Player agency', async () => {
+    const world = createTavernNightWorld({ campaignType: CampaignType.Ensemble });
+    try {
+      const steadyReply = buildDirectorXml({
+        campaignType: CampaignType.Ensemble,
+        sceneChanged: false,
+        location: Fixture.LocationTavern,
+        day: Fixture.One,
+        timeLabel: TimeOfDay.label(TimeOfDay.Night),
+        situation: Fixture.TavernNightSituation,
+        narratorDirective: Fixture.TavernNightNarratorDirective,
+      });
+
+      for (const variant of HostileOutcomeSuite.ModeVariants) {
+        const responses = variant.nonExplicitRetry
+          ? [{ text: HostileOutcomeSuite.RefusalProseSample }, { text: steadyReply }]
+          : [{ text: steadyReply }];
+        const { client, calls } = createScriptedClient(responses);
+        await Director.planTurn({
+          campaign: world.campaign,
+          characters: [world.player, world.castMember],
+          preState: world.campaign.sceneState,
+          turnInput: variant.continueScene ? HostileOutcomeSuite.EmptyTurnInput : Fixture.PlayerDrinkText,
+          mode: TurnMode.Normal,
+          continueScene: variant.continueScene,
+          includePlayer: variant.includePlayer,
+          refusalPolicy: variant.nonExplicitRetry ? RefusalPolicy.NonExplicitOnly : null,
+          encounterRoll: Fixture.EmptyRollObject,
+          model: Fixture.Models.director,
+          client,
+        });
+
+        const callIndex = variant.nonExplicitRetry ? Fixture.One : Fixture.Zero;
+        const systemPrompt = calls[callIndex].payload.messages[Fixture.Zero].content;
+        assert.equal(
+          systemPrompt.includes(ContentGuidance.Settings.LogicNonExplicitRetryLine),
+          variant.nonExplicitRetry,
+        );
+        const antiLoopIndex = systemPrompt.indexOf(Director.Settings.AntiLoopRule);
+        const hostileIndex = systemPrompt.indexOf(Director.Settings.HostileOutcomeRule);
+        const wrongIndex = systemPrompt.indexOf(Director.Settings.EnsembleHostileOutcomeWrongExample);
+        const rightIndex = systemPrompt.indexOf(Director.Settings.EnsembleHostileOutcomeRightExample);
+        assert.ok(antiLoopIndex >= Fixture.Zero);
+        assert.ok(hostileIndex > antiLoopIndex);
+        assert.ok(wrongIndex > hostileIndex);
+        assert.ok(rightIndex > wrongIndex);
+        assert.equal(systemPrompt.includes(Director.Settings.HostileOutcomeWrongExample), false);
+        assert.equal(systemPrompt.includes(Director.Settings.HostileOutcomeRightExample), false);
+        assert.equal(systemPrompt.includes(HostileOutcomeSuite.EnsembleAgencyMarker), true);
+      }
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('includes Narrator HostileOutcomeRule right after PhysicalStateAndPropRule across Solo and Ensemble modes', () => {
+    for (const campaignType of [CampaignType.Solo, CampaignType.Ensemble]) {
+      const world = createTavernNightWorld({ campaignType });
+      try {
+        for (const variant of HostileOutcomeSuite.ModeVariants) {
+          const messages = Narrator.buildMessages({
+            campaign: world.campaign,
+            campaignType,
+            playerName: Fixture.PlayerName,
+            storyState: campaignType === CampaignType.Ensemble ? Fixture.StoryStateStub : HostileOutcomeSuite.EmptyTurnInput,
+            thisTurn: variant.continueScene ? HostileOutcomeSuite.EmptyTurnInput : Fixture.PlayerDrinkText,
+            direction: Fixture.TavernNightNarratorDirective,
+            continueScene: variant.continueScene,
+            includePlayer: variant.includePlayer,
+            nonExplicitRetry: variant.nonExplicitRetry,
+          });
+          const systemPrompt = messages[Fixture.Zero].content;
+          assert.equal(
+            systemPrompt.includes(ContentGuidance.Settings.ProseNonExplicitRetryLine),
+            variant.nonExplicitRetry,
+          );
+          const physicalIndex = systemPrompt.indexOf(Narrator.Settings.PhysicalStateAndPropRule);
+          const hostileIndex = systemPrompt.indexOf(Narrator.Settings.HostileOutcomeRule);
+          assert.ok(physicalIndex >= Fixture.Zero);
+          assert.ok(hostileIndex > physicalIndex);
+        }
+      } finally {
+        world.store.close();
+      }
+    }
+  });
+
+  it('includes CharacterBrain HostileOutcomeRule right after PhysicalStateAndPropRule with and without playerName', () => {
+    const world = createTavernNightWorld({ campaignType: CampaignType.Ensemble });
+    try {
+      for (const playerName of HostileOutcomeSuite.PlayerNameVariants) {
+        const messages = CharacterBrain.buildMessages({
+          campaign: world.campaign,
+          character: world.castMember,
+          card: world.castMember.card,
+          entries: Fixture.EmptyArray,
+          playerName,
+          storyState: Fixture.StoryStateStub,
+          thisTurn: Fixture.PlayerDrinkText,
+          direction: {
+            reacting: Director.Settings.ReactingPlayer,
+            beatGoal: Fixture.TavernBeatGoal,
+          },
+        });
+        const systemPrompt = messages[Fixture.Zero].content;
+        const physicalIndex = systemPrompt.indexOf(CharacterBrain.Settings.PhysicalStateAndPropRule);
+        const hostileIndex = systemPrompt.indexOf(CharacterBrain.Settings.HostileOutcomeRule);
+        const canonIndex = systemPrompt.indexOf(CharacterBrain.Settings.CanonRuleWithoutGlossary);
+        assert.ok(physicalIndex >= Fixture.Zero);
+        assert.ok(hostileIndex > physicalIndex);
+        assert.ok(canonIndex > hostileIndex);
+      }
+    } finally {
+      world.store.close();
     }
   });
 });

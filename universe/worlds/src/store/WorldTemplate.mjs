@@ -88,11 +88,15 @@ export class WorldTemplate {
       'regionNotes',
     ]),
     AllowedRuleToggleKeys: Object.freeze(['ruleId', 'enabled']),
+    AllowedRuleTogglesOptionsKeys: Object.freeze(['ruleDefaults', 'fieldLabel']),
     AllowedValidateOptionsKeys: Object.freeze(['ruleDefaults', 'partial']),
     AllowedResolveOptionsKeys: Object.freeze(['variableValues', 'selectedEntryIds']),
+    ArrayItemSuffix: '[]',
+    ColonSpace: ': ',
     Fields: Object.freeze({
       Template: 'worldTemplate',
       ValidateOptions: 'validateInput options',
+      RuleTogglesOptions: 'validateRuleToggles options',
       ResolveOptions: 'resolve options',
       VariableValues: 'variableValues',
       BuiltinKey: 'builtinKey',
@@ -119,7 +123,6 @@ export class WorldTemplate {
       Defaults: 'defaults',
       EncounterDefaults: 'defaults.encounterDefaults',
       RuleToggles: 'defaults.ruleToggles',
-      RuleToggle: 'defaults.ruleToggles[]',
       Term: 'term',
       Aliases: 'aliases',
       Definition: 'definition',
@@ -158,12 +161,13 @@ export class WorldTemplate {
       EntryAliasesMaxPrefix: 'entries[].aliases must contain at most ',
       AlwaysActiveBoolean: 'entries[].alwaysActive must be a boolean.',
       DefaultIncludedBoolean: 'entries[].defaultIncluded must be a boolean.',
-      RuleTogglesArray: 'defaults.ruleToggles must be an array.',
-      RuleTogglesMaxPrefix: 'defaults.ruleToggles must contain at most ',
-      RuleToggleIdString: 'defaults.ruleToggles[].ruleId must be a non-empty string.',
-      RuleToggleUnknown: 'Unknown ruleId in defaults.ruleToggles: ',
-      RuleToggleDuplicate: 'Duplicate ruleId in defaults.ruleToggles: ',
-      RuleToggleEnabledBoolean: 'defaults.ruleToggles[].enabled must be a boolean.',
+      FieldLabelString: 'fieldLabel must be a non-empty string.',
+      MustBeArraySuffix: ' must be an array.',
+      MaxItemsMid: ' must contain at most ',
+      RuleToggleIdSuffix: '.ruleId must be a non-empty string.',
+      RuleToggleUnknownPrefix: 'Unknown ruleId in ',
+      RuleToggleDuplicatePrefix: 'Duplicate ruleId in ',
+      RuleToggleEnabledSuffix: '.enabled must be a boolean.',
       TemplateInvalid: 'template must be a plain object with variables and entries arrays.',
       UnknownVariableOverride: 'Unknown template variable value key: ',
       SelectedEntryIdsArray: 'selectedEntryIds must be null or an array of non-empty strings.',
@@ -495,43 +499,71 @@ export class WorldTemplate {
       }
 
       if (rawDefaults.ruleToggles !== undefined) {
-        if (!Array.isArray(rawDefaults.ruleToggles)) {
-          throw new TypeError(messages.RuleTogglesArray);
-        }
-        if (rawDefaults.ruleToggles.length > settings.MaxRuleToggles) {
-          throw new RangeError(
-            `${messages.RuleTogglesMaxPrefix}${settings.MaxRuleToggles}${messages.ItemsSuffix}`,
-          );
-        }
-        const effectiveRuleDefaults = ruleDefaults ?? new RuleDefaults();
-        const validRuleIds = new Set(effectiveRuleDefaults.list().map((rule) => rule.ruleId));
-        const seenRuleIds = new Set();
-        const normalizedToggles = [];
-        for (const rawToggle of rawDefaults.ruleToggles) {
-          PlainObjectCheck.assert(rawToggle, fields.RuleToggle, settings.AllowedRuleToggleKeys);
-          if (typeof rawToggle.ruleId !== settings.StringType || rawToggle.ruleId.trim().length === settings.Zero) {
-            throw new RangeError(messages.RuleToggleIdString);
-          }
-          const ruleId = rawToggle.ruleId.trim();
-          if (!validRuleIds.has(ruleId)) {
-            throw new RangeError(`${messages.RuleToggleUnknown}${ruleId}`);
-          }
-          if (seenRuleIds.has(ruleId)) {
-            throw new RangeError(`${messages.RuleToggleDuplicate}${ruleId}`);
-          }
-          seenRuleIds.add(ruleId);
-          if (typeof rawToggle.enabled !== settings.BooleanType) {
-            throw new TypeError(messages.RuleToggleEnabledBoolean);
-          }
-          normalizedToggles.push(Object.freeze({ ruleId, enabled: rawToggle.enabled }));
-        }
-        normalizedDefaults.ruleToggles = Object.freeze(normalizedToggles);
+        normalizedDefaults.ruleToggles = WorldTemplate.validateRuleToggles(rawDefaults.ruleToggles, {
+          ruleDefaults,
+          fieldLabel: fields.RuleToggles,
+        });
       }
 
       result.defaults = Object.freeze(normalizedDefaults);
     }
 
     return Object.freeze(result);
+  }
+
+  /**
+   * @param {unknown} raw
+   * @param {{ruleDefaults?: RuleDefaults | null, fieldLabel?: string}} [options]
+   * @returns {ReadonlyArray<Readonly<{ruleId: string, enabled: boolean}>>}
+   * @throws {TypeError | RangeError}
+   */
+  static validateRuleToggles(raw, options = {}) {
+    const settings = WorldTemplate.Settings;
+    const fields = settings.Fields;
+    const messages = settings.Messages;
+
+    PlainObjectCheck.assert(options, fields.RuleTogglesOptions, settings.AllowedRuleTogglesOptionsKeys);
+    const {
+      ruleDefaults = null,
+      fieldLabel = fields.RuleToggles,
+    } = options;
+    if (typeof fieldLabel !== settings.StringType || fieldLabel.trim().length === settings.Zero) {
+      throw new TypeError(messages.FieldLabelString);
+    }
+    const label = fieldLabel.trim();
+    const itemLabel = `${label}${settings.ArrayItemSuffix}`;
+
+    if (!Array.isArray(raw)) {
+      throw new TypeError(`${label}${messages.MustBeArraySuffix}`);
+    }
+    if (raw.length > settings.MaxRuleToggles) {
+      throw new RangeError(
+        `${label}${messages.MaxItemsMid}${settings.MaxRuleToggles}${messages.ItemsSuffix}`,
+      );
+    }
+    const effectiveRuleDefaults = ruleDefaults ?? new RuleDefaults();
+    const validRuleIds = new Set(effectiveRuleDefaults.list().map((rule) => rule.ruleId));
+    const seenRuleIds = new Set();
+    const normalizedToggles = [];
+    for (const rawToggle of raw) {
+      PlainObjectCheck.assert(rawToggle, itemLabel, settings.AllowedRuleToggleKeys);
+      if (typeof rawToggle.ruleId !== settings.StringType || rawToggle.ruleId.trim().length === settings.Zero) {
+        throw new RangeError(`${itemLabel}${messages.RuleToggleIdSuffix}`);
+      }
+      const ruleId = rawToggle.ruleId.trim();
+      if (!validRuleIds.has(ruleId)) {
+        throw new RangeError(`${messages.RuleToggleUnknownPrefix}${label}${settings.ColonSpace}${ruleId}`);
+      }
+      if (seenRuleIds.has(ruleId)) {
+        throw new RangeError(`${messages.RuleToggleDuplicatePrefix}${label}${settings.ColonSpace}${ruleId}`);
+      }
+      seenRuleIds.add(ruleId);
+      if (typeof rawToggle.enabled !== settings.BooleanType) {
+        throw new TypeError(`${itemLabel}${messages.RuleToggleEnabledSuffix}`);
+      }
+      normalizedToggles.push(Object.freeze({ ruleId, enabled: rawToggle.enabled }));
+    }
+    return Object.freeze(normalizedToggles);
   }
 
   /**

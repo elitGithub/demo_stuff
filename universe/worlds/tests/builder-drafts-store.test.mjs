@@ -1,0 +1,890 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { describe, it } from 'node:test';
+import { AvatarImage } from '../src/store/AvatarImage.mjs';
+import { BuilderDraft } from '../src/store/BuilderDraft.mjs';
+import { BuilderDraftStore } from '../src/store/BuilderDraftStore.mjs';
+import { RuleDefaults } from '../src/store/RuleDefaults.mjs';
+import { SchemaUpgrades } from '../src/store/SchemaUpgrades.mjs';
+import { SqliteStore } from '../src/store/SqliteStore.mjs';
+import { WorldTemplate } from '../src/store/WorldTemplate.mjs';
+import { BuilderSection } from '../src/store/enums/BuilderSection.mjs';
+import { CampaignType } from '../src/store/enums/CampaignType.mjs';
+import { CharacterTemplateRole } from '../src/store/enums/CharacterTemplateRole.mjs';
+
+const Fixture = Object.freeze({
+  MemoryDb: ':memory:',
+  TempPrefix: 'worlds-builder-drafts-store-test-',
+  FreshDbName: 'fresh-v16.sqlite',
+  UpgradeDbName: 'upgrade-v15.sqlite',
+  ExpectedLatestVersion: 16,
+  VersionSixteen: 16,
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Five: 5,
+  PageSizeTwo: 2,
+  FillerChar: 'a',
+  MultiByteFiller: 'é',
+  TitleOverflowLength: 121,
+  LongTitleLength: 120,
+  WebpPaddingBytes: 12,
+  PngPaddingBytes: 8,
+  EmptyText: '',
+  WhitespaceOnly: '   ',
+  PragmaUserVersionSql: 'PRAGMA user_version',
+  SetVersionFifteenSql: 'PRAGMA user_version = 15',
+  DropV16Sql: `
+    DROP INDEX IF EXISTS idx_campaign_builder_drafts_updated_at;
+    DROP TABLE IF EXISTS campaign_builder_drafts;
+  `,
+  DraftsTableName: 'campaign_builder_drafts',
+  SelectIndexExistsSql: "SELECT 1 AS present FROM sqlite_master WHERE type = 'index' AND name = ?",
+  DraftsIndexName: 'idx_campaign_builder_drafts_updated_at',
+  SetDraftUpdatedAtSql: 'UPDATE campaign_builder_drafts SET updated_at = ? WHERE id = ?',
+  SectionLabels: Object.freeze({
+    Scenario: 'Scenario',
+    Player: 'Player',
+    Cast: 'Cast',
+    World: 'World',
+    Opening: 'Opening',
+  }),
+  SectionNameMixed: '  wOrLd ',
+  UnknownEnumValue: 'unknown-section',
+  NumericValue: 42,
+  CampaignTitle: 'Iron Watchtower',
+  WizardCampaignTitle: 'Cinder Basin',
+  DraftTitleOne: 'Sunken Citadel',
+  DraftTitleTwo: 'Ashen Coast',
+  DraftTitleExplicit: 'Pinned Draft Title',
+  DraftTitleDirty: '  Realm of <Shadows>\nWest  ',
+  DraftTitleSanitized: 'Realm of  Shadows  West',
+  DraftTitleCustomCopy: '  Sunken Citadel Variant  ',
+  DraftTitleCustomCopyTrimmed: 'Sunken Citadel Variant',
+  UntitledCopyTitle: 'Untitled draft (Copy)',
+  ExpectedCopySuffix: ' (Copy)',
+  WildcardDraftTitle: '100% Pure_Wildcard\\Draft',
+  WildcardPlainTitle: '1000 PureXWildcardYDraft',
+  WildcardSearchQuery: '100% pure_wildcard\\',
+  NoMatchSearchQuery: 'no-matching-draft-xyz',
+  ForbiddenTitles: Object.freeze(['Bad <tag>', 'Bad >tag', 'Bad\tTab', 'Bad\nLine', 'Bad\u2028Sep']),
+  UnknownKeyName: 'unexpectedField',
+  UnknownKeyValue: 'nope',
+  NotPlainValues: Object.freeze([null, [], 'text', 123, new Date()]),
+  InvalidContainerValue: 'not-a-container',
+  InvalidBooleanValue: 'yes',
+  MissingId: '00000000-0000-0000-0000-000000000000',
+  TieTimestamp: '2026-12-15T12:00:00.000Z',
+  BadCursor: 'not-valid-cursor!!!',
+  ExtraCursorKey: 'extra',
+  ExtraCursorValue: 'boom',
+  NonCanonicalBase64Suffix: 'A',
+  Utf8Encoding: 'utf8',
+  Base64UrlEncoding: 'base64url',
+  RollbackErrorMessage: 'Force transaction rollback',
+  PlayerSlug: 'rowan-ash',
+  PlayerName: 'Rowan Ash',
+  PlayerLabel: 'Rowan Ash Persona',
+  CastSlugOne: 'ser-corvus',
+  CastNameOne: 'Ser Corvus',
+  CastLabelOne: 'Ser Corvus Card',
+  CastSlugTwo: 'mira-vale',
+  CastNameTwo: 'Mira Vale',
+  CastLabelTwo: 'Mira Vale Card',
+  MimeWebp: AvatarImage.Settings.MimeWebp,
+  MimePng: AvatarImage.Settings.MimePng,
+  PlayerAvatarPrompt: 'Warm lantern portrait of Rowan Ash.',
+  CastAvatarPrompt: 'Charcoal portrait of Ser Corvus.',
+  UpdatedTemplateAvatarPrompt: 'Replaced template prompt.',
+  RuleToggleFieldLabel: 'ruleToggles',
+  DefaultsRuleToggleFieldLabel: 'defaults.ruleToggles',
+  UnknownRuleId: 'Z999',
+  DraftIdWithControl: 'draft-\t-bad',
+  GlossaryTermOne: 'Salt Gate',
+  GlossaryDefinitionOne: 'Fortified toll bridge across the tidal flats.',
+  GlossaryTermInvalid: 'Bad <Term>',
+  HookTextOne: 'The harbor lantern went dark before midnight.',
+  HookTextTwo: 'A sealed warrant bears the warden crest.',
+  DraftModelName: 'anthropic/claude-sonnet-4.5',
+  WorldTemplateName: 'Borderlands Pack',
+  SummaryDraftTitlePrefix: 'Draft ',
+  SymbolKeyDescription: 'draftSymbol',
+  DuplicateErrorText: 'Duplicate',
+  UnknownErrorText: 'Unknown',
+  BadDraftDepsMessage: 'BuilderDraftStore',
+  ClockValue: '2026-12-15T00:00:00.000Z',
+  SoloExpeditionTitle: 'Solo Expedition',
+  SoloExpeditionCopyTitle: 'Solo Expedition (Copy)',
+  FoggyCoastPremise: 'Foggy coast',
+});
+
+/**
+ * @param {import('node:test').TestContext} testContext
+ * @returns {string}
+ * @throws {Error}
+ */
+function createTempDir(testContext) {
+  const dirPath = fs.mkdtempSync(path.join(os.tmpdir(), Fixture.TempPrefix));
+  testContext.after(() => {
+    fs.rmSync(dirPath, { recursive: true, force: true });
+  });
+  return dirPath;
+}
+
+/**
+ * @param {string} dbPath
+ * @returns {number}
+ * @throws {Error}
+ */
+function readUserVersion(dbPath) {
+  const rawDb = new DatabaseSync(dbPath);
+  try {
+    return Number(rawDb.prepare(Fixture.PragmaUserVersionSql).get().user_version);
+  } finally {
+    rawDb.close();
+  }
+}
+
+/**
+ * @param {string} mimeType
+ * @param {number} paddingBytes
+ * @returns {Buffer}
+ */
+function buildImageBytes(mimeType, paddingBytes) {
+  const padding = Buffer.alloc(paddingBytes, Fixture.One);
+  if (mimeType === AvatarImage.Settings.MimeWebp) {
+    const header = Buffer.from([
+      ...AvatarImage.Settings.WebpRiffBytes,
+      Fixture.Zero,
+      Fixture.Zero,
+      Fixture.Zero,
+      Fixture.Zero,
+      ...AvatarImage.Settings.WebpBrandBytes,
+    ]);
+    return Buffer.concat([header, padding]);
+  }
+  return Buffer.concat([Buffer.from(AvatarImage.Settings.PngSignatureBytes), padding]);
+}
+
+describe('BuilderSection enum', () => {
+  it('exposes all sections, validates labels, and resolves fromName cleanly', () => {
+    assert.deepEqual(BuilderSection.AllValues, [
+      BuilderSection.Scenario,
+      BuilderSection.Player,
+      BuilderSection.Cast,
+      BuilderSection.World,
+      BuilderSection.Opening,
+    ]);
+    assert.equal(BuilderSection.label(BuilderSection.Scenario), Fixture.SectionLabels.Scenario);
+    assert.equal(BuilderSection.label(BuilderSection.Player), Fixture.SectionLabels.Player);
+    assert.equal(BuilderSection.label(BuilderSection.Cast), Fixture.SectionLabels.Cast);
+    assert.equal(BuilderSection.label(BuilderSection.World), Fixture.SectionLabels.World);
+    assert.equal(BuilderSection.label(BuilderSection.Opening), Fixture.SectionLabels.Opening);
+    assert.throws(() => BuilderSection.label(Fixture.UnknownEnumValue), RangeError);
+
+    assert.equal(BuilderSection.fromName(Fixture.SectionNameMixed), BuilderSection.World);
+    assert.equal(BuilderSection.fromName(Fixture.UnknownEnumValue), null);
+    assert.throws(() => BuilderSection.fromName(Fixture.NumericValue), TypeError);
+  });
+});
+
+describe('Schema v16 & v15 -> v16 upgrade', () => {
+  it('boots a fresh database at v16 with zero local_change_seq and drafts table + index', (testContext) => {
+    const tempDir = createTempDir(testContext);
+    const dbPath = path.join(tempDir, Fixture.FreshDbName);
+    const store = new SqliteStore(dbPath);
+    try {
+      assert.equal(SchemaUpgrades.Latest, Fixture.ExpectedLatestVersion);
+      assert.equal(readUserVersion(dbPath), Fixture.ExpectedLatestVersion);
+      assert.equal(store.getLocalChangeSeq(), Fixture.Zero);
+      const created = store.createBuilderDraft();
+      assert.equal(created.title, Fixture.EmptyText);
+      assert.equal(created.campaignType, CampaignType.Ensemble);
+      assert.equal(created.activeSection, BuilderSection.Scenario);
+    } finally {
+      store.close();
+    }
+
+    const rawDb = new DatabaseSync(dbPath);
+    try {
+      assert.equal(SchemaUpgrades.hasTable(rawDb, Fixture.DraftsTableName), true);
+      const indexRow = rawDb.prepare(Fixture.SelectIndexExistsSql).get(Fixture.DraftsIndexName);
+      assert.notEqual(indexRow, undefined);
+    } finally {
+      rawDb.close();
+    }
+  });
+
+  it('upgrades an existing v15 database idempotently without bumping local_change_seq', (testContext) => {
+    const tempDir = createTempDir(testContext);
+    const dbPath = path.join(tempDir, Fixture.UpgradeDbName);
+    let campaignId;
+    let worldTemplateId;
+    let characterTemplateId;
+    let characterId;
+    let seqBeforeUpgrade;
+
+    const seedStore = new SqliteStore(dbPath);
+    try {
+      const campaign = seedStore.createCampaign({ title: Fixture.CampaignTitle });
+      campaignId = campaign.id;
+      const worldTemplate = seedStore.createWorldTemplate({ name: Fixture.WorldTemplateName });
+      worldTemplateId = worldTemplate.id;
+      const charTemplate = seedStore.createCharacterTemplate({
+        role: CharacterTemplateRole.Cast,
+        label: Fixture.CastLabelOne,
+        name: Fixture.CastNameOne,
+        slug: Fixture.CastSlugOne,
+      });
+      characterTemplateId = charTemplate.id;
+      const character = seedStore.createCharacter(campaignId, {
+        slug: Fixture.CastSlugOne,
+        name: Fixture.CastNameOne,
+        sourceTemplateId: characterTemplateId,
+      });
+      characterId = character.id;
+      seqBeforeUpgrade = seedStore.getLocalChangeSeq();
+    } finally {
+      seedStore.close();
+    }
+
+    const rawDb = new DatabaseSync(dbPath);
+    try {
+      rawDb.exec(Fixture.DropV16Sql);
+      rawDb.exec(Fixture.SetVersionFifteenSql);
+      assert.equal(SchemaUpgrades.hasTable(rawDb, Fixture.DraftsTableName), false);
+    } finally {
+      rawDb.close();
+    }
+
+    const upgraded = new SqliteStore(dbPath);
+    try {
+      assert.equal(readUserVersion(dbPath), Fixture.ExpectedLatestVersion);
+      assert.equal(upgraded.getLocalChangeSeq(), seqBeforeUpgrade);
+      assert.equal(upgraded.getCampaign(campaignId).title, Fixture.CampaignTitle);
+      assert.equal(upgraded.getWorldTemplate(worldTemplateId).name, Fixture.WorldTemplateName);
+      assert.equal(upgraded.getCharacterTemplate(characterTemplateId).name, Fixture.CastNameOne);
+      assert.equal(upgraded.getCharacter(campaignId, characterId).sourceTemplateId, characterTemplateId);
+
+      const createdDraft = upgraded.createBuilderDraft({ title: Fixture.DraftTitleOne });
+      assert.equal(upgraded.getBuilderDraft(createdDraft.id).title, Fixture.DraftTitleOne);
+    } finally {
+      upgraded.close();
+    }
+
+    const checkDb = new DatabaseSync(dbPath);
+    try {
+      const stepSixteen = SchemaUpgrades.steps.find((step) => step.version === Fixture.VersionSixteen);
+      assert.notEqual(stepSixteen, undefined);
+      stepSixteen.apply(checkDb);
+      assert.equal(SchemaUpgrades.hasTable(checkDb, Fixture.DraftsTableName), true);
+    } finally {
+      checkDb.close();
+    }
+  });
+});
+
+describe('BuilderDraft validation', () => {
+  it('validates emptyDraft and rejects unknown keys, invalid types, forbidden title chars, and >900 KB payloads', () => {
+    const empty = BuilderDraft.emptyDraft();
+    const validatedDefault = BuilderDraft.validateInput({ draft: empty });
+    assert.equal(validatedDefault.title, Fixture.EmptyText);
+    assert.equal(validatedDefault.campaignType, CampaignType.Ensemble);
+    assert.equal(validatedDefault.activeSection, BuilderSection.Scenario);
+
+    assert.throws(
+      () => BuilderDraft.validateInput({ [Fixture.UnknownKeyName]: Fixture.UnknownKeyValue }),
+      RangeError,
+    );
+    assert.throws(
+      () => BuilderDraft.validateInput({ draft: { [Fixture.UnknownKeyName]: Fixture.UnknownKeyValue } }),
+      RangeError,
+    );
+    assert.throws(
+      () => BuilderDraft.validateInput({}, { partial: Fixture.InvalidBooleanValue }),
+      TypeError,
+    );
+
+    for (const nonPlain of Fixture.NotPlainValues) {
+      assert.throws(() => BuilderDraft.validateInput({ draft: nonPlain }), TypeError);
+    }
+    const symbolDraft = { [Symbol(Fixture.SymbolKeyDescription)]: Fixture.One };
+    assert.throws(() => BuilderDraft.validateInput({ draft: symbolDraft }), TypeError);
+
+    assert.throws(() => BuilderDraft.validateInput({ activeSection: Fixture.UnknownEnumValue }), RangeError);
+    assert.throws(() => BuilderDraft.validateInput({ activeSection: Fixture.NumericValue }), TypeError);
+    assert.throws(() => BuilderDraft.validateInput({ campaignType: Fixture.UnknownEnumValue }), RangeError);
+    assert.throws(() => BuilderDraft.validateInput({ campaignType: Fixture.NumericValue }), TypeError);
+    assert.throws(
+      () => BuilderDraft.validateInput({ draft: { campaignType: Fixture.UnknownEnumValue } }),
+      RangeError,
+    );
+
+    assert.throws(() => BuilderDraft.validateInput({ title: Fixture.NumericValue }), TypeError);
+    assert.throws(
+      () => BuilderDraft.validateInput({ title: Fixture.FillerChar.repeat(Fixture.TitleOverflowLength) }),
+      RangeError,
+    );
+    for (const forbiddenTitle of Fixture.ForbiddenTitles) {
+      assert.throws(() => BuilderDraft.validateInput({ title: forbiddenTitle }), RangeError);
+    }
+
+    for (const objectKey of BuilderDraft.Settings.PlainObjectDraftKeys) {
+      assert.throws(
+        () => BuilderDraft.validateInput({ draft: { [objectKey]: Fixture.InvalidContainerValue } }),
+        TypeError,
+      );
+      assert.throws(
+        () => BuilderDraft.validateInput({ draft: { [objectKey]: [] } }),
+        TypeError,
+      );
+    }
+    for (const arrayKey of BuilderDraft.Settings.ArrayDraftKeys) {
+      assert.throws(
+        () => BuilderDraft.validateInput({ draft: { [arrayKey]: {} } }),
+        TypeError,
+      );
+    }
+    for (const stringKey of BuilderDraft.Settings.StringDraftKeys) {
+      assert.throws(
+        () => BuilderDraft.validateInput({ draft: { [stringKey]: Fixture.NumericValue } }),
+        TypeError,
+      );
+    }
+    for (const booleanKey of BuilderDraft.Settings.BooleanDraftKeys) {
+      assert.throws(
+        () => BuilderDraft.validateInput({ draft: { [booleanKey]: Fixture.InvalidBooleanValue } }),
+        TypeError,
+      );
+    }
+
+    const oversizedAscii = Fixture.FillerChar.repeat(BuilderDraft.Settings.MaxDraftJsonBytes);
+    assert.throws(
+      () => BuilderDraft.validateInput({ draft: { scenario: { premise: oversizedAscii } } }),
+      RangeError,
+    );
+
+    const multiByteCharCount = Math.floor(BuilderDraft.Settings.MaxDraftJsonBytes / Fixture.Two) + Fixture.One;
+    const oversizedUtf8 = Fixture.MultiByteFiller.repeat(multiByteCharCount);
+    assert.equal(oversizedUtf8.length < BuilderDraft.Settings.MaxDraftJsonBytes, true);
+    assert.throws(
+      () => BuilderDraft.validateInput({ draft: { scenario: { premise: oversizedUtf8 } } }),
+      RangeError,
+    );
+  });
+});
+
+describe('BuilderDraftStore CRUD, auto-sync, pagination, search & rollback', () => {
+  it('validates constructor dependencies cleanly', () => {
+    assert.throws(() => new BuilderDraftStore(null), TypeError);
+    assert.throws(() => new BuilderDraftStore({}), (error) => {
+      return error instanceof TypeError && error.message.includes(Fixture.BadDraftDepsMessage);
+    });
+    assert.throws(
+      () => new BuilderDraftStore({
+        db: null,
+        runTransaction: (operation) => operation(),
+        bumpChangeSeq: () => {},
+        clock: () => Fixture.ClockValue,
+      }),
+      TypeError,
+    );
+  });
+
+  it('auto-syncs title/campaignType on update only when omitted, handles duplicate/delete seq, and rolls back cleanly', () => {
+    const store = new SqliteStore(Fixture.MemoryDb);
+    const observedSeqs = [];
+    store.setOnChange((seq) => {
+      observedSeqs.push(seq);
+    });
+    try {
+      const created = store.createBuilderDraft({
+        draft: {
+          campaignType: CampaignType.Solo,
+          generatorModelOverride: Fixture.DraftModelName,
+          scenario: {
+            title: Fixture.DraftTitleOne,
+            hooks: [Fixture.HookTextOne, Fixture.HookTextTwo],
+          },
+          cast: [{ name: Fixture.CastNameOne }],
+          world: {
+            glossary: [{ term: Fixture.GlossaryTermOne, definition: Fixture.GlossaryDefinitionOne }],
+          },
+        },
+      });
+      assert.equal(created.title, Fixture.DraftTitleOne);
+      assert.equal(created.campaignType, CampaignType.Solo);
+      assert.equal(created.activeSection, BuilderSection.Scenario);
+      assert.equal(store.getLocalChangeSeq(), Fixture.One);
+
+      const sectionOnly = store.updateBuilderDraft(created.id, {
+        activeSection: BuilderSection.World,
+      });
+      assert.equal(sectionOnly.title, Fixture.DraftTitleOne);
+      assert.equal(sectionOnly.campaignType, CampaignType.Solo);
+      assert.equal(sectionOnly.activeSection, BuilderSection.World);
+
+      const syncedDirty = store.updateBuilderDraft(created.id, {
+        draft: {
+          campaignType: CampaignType.Ensemble,
+          scenario: { title: Fixture.DraftTitleDirty },
+        },
+      });
+      assert.equal(syncedDirty.title, Fixture.DraftTitleSanitized);
+      assert.equal(syncedDirty.campaignType, CampaignType.Ensemble);
+
+      const explicitOverrides = store.updateBuilderDraft(created.id, {
+        title: Fixture.DraftTitleExplicit,
+        campaignType: CampaignType.Solo,
+        draft: {
+          campaignType: CampaignType.Ensemble,
+          scenario: { title: Fixture.DraftTitleTwo },
+        },
+      });
+      assert.equal(explicitOverrides.title, Fixture.DraftTitleExplicit);
+      assert.equal(explicitOverrides.campaignType, CampaignType.Solo);
+
+      const withoutScenarioTitle = store.updateBuilderDraft(created.id, {
+        draft: {
+          world: { glossary: [] },
+        },
+      });
+      assert.equal(withoutScenarioTitle.title, Fixture.DraftTitleExplicit);
+
+      const clearedTitle = store.updateBuilderDraft(created.id, {
+        draft: {
+          scenario: { title: Fixture.EmptyText },
+        },
+      });
+      assert.equal(clearedTitle.title, Fixture.EmptyText);
+
+      const seqBeforeMissing = store.getLocalChangeSeq();
+      assert.equal(store.updateBuilderDraft(Fixture.MissingId, { title: Fixture.DraftTitleTwo }), null);
+      assert.equal(store.duplicateBuilderDraft(Fixture.MissingId), null);
+      assert.equal(store.deleteBuilderDraft(Fixture.MissingId), false);
+      assert.equal(store.getLocalChangeSeq(), seqBeforeMissing);
+
+      const untitledCopy = store.duplicateBuilderDraft(created.id);
+      assert.equal(untitledCopy.title, Fixture.UntitledCopyTitle);
+      assert.equal(untitledCopy.draft.scenario.title, Fixture.UntitledCopyTitle);
+      assert.notEqual(untitledCopy.id, created.id);
+
+      const maxLenTitle = Fixture.FillerChar.repeat(Fixture.LongTitleLength);
+      const longDraft = store.createBuilderDraft({ title: maxLenTitle });
+      const clampedCopy = store.duplicateBuilderDraft(longDraft.id);
+      assert.equal(clampedCopy.title.length, BuilderDraft.Settings.MaxTitleLength);
+      assert.equal(clampedCopy.title.endsWith(Fixture.ExpectedCopySuffix), true);
+
+      const customCopy = store.duplicateBuilderDraft(longDraft.id, { title: Fixture.DraftTitleCustomCopy });
+      assert.equal(customCopy.title, Fixture.DraftTitleCustomCopyTrimmed);
+      assert.equal(customCopy.draft.scenario.title, Fixture.DraftTitleCustomCopyTrimmed);
+
+      const seqBeforeDelete = store.getLocalChangeSeq();
+      assert.equal(store.deleteBuilderDraft(customCopy.id), true);
+      assert.equal(store.getLocalChangeSeq(), seqBeforeDelete + Fixture.One);
+      assert.equal(store.getBuilderDraft(customCopy.id), null);
+
+      const seqBeforeRollback = store.getLocalChangeSeq();
+      const observedBeforeRollback = observedSeqs.length;
+      let rolledBackId = null;
+      assert.throws(() => {
+        store.runTransaction(() => {
+          const tempDraft = store.createBuilderDraft({ title: Fixture.DraftTitleTwo });
+          rolledBackId = tempDraft.id;
+          throw new Error(Fixture.RollbackErrorMessage);
+        });
+      }, Error);
+      assert.equal(store.getBuilderDraft(rolledBackId), null);
+      assert.equal(store.getLocalChangeSeq(), seqBeforeRollback);
+      assert.equal(observedSeqs.length, observedBeforeRollback);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('mirrors explicit title and campaignType into default draft on create and syncs campaignType on duplicate', () => {
+    const store = new SqliteStore(Fixture.MemoryDb);
+    try {
+      const created = store.createBuilderDraft({
+        title: Fixture.SoloExpeditionTitle,
+        campaignType: CampaignType.Solo,
+      });
+      assert.equal(created.title, Fixture.SoloExpeditionTitle);
+      assert.equal(created.campaignType, CampaignType.Solo);
+      assert.equal(created.draft.campaignType, CampaignType.Solo);
+      assert.equal(created.draft.scenario.title, Fixture.SoloExpeditionTitle);
+
+      const updated = store.updateBuilderDraft(created.id, {
+        draft: {
+          ...created.draft,
+          scenario: {
+            ...created.draft.scenario,
+            premise: Fixture.FoggyCoastPremise,
+          },
+        },
+      });
+      assert.equal(updated.title, Fixture.SoloExpeditionTitle);
+      assert.equal(updated.campaignType, CampaignType.Solo);
+      assert.equal(updated.draft.scenario.premise, Fixture.FoggyCoastPremise);
+
+      const duplicated = store.duplicateBuilderDraft(created.id);
+      assert.equal(duplicated.title, Fixture.SoloExpeditionCopyTitle);
+      assert.equal(duplicated.campaignType, CampaignType.Solo);
+      assert.equal(duplicated.draft.campaignType, CampaignType.Solo);
+      assert.equal(duplicated.draft.scenario.title, Fixture.SoloExpeditionCopyTitle);
+
+      const overridden = store.updateBuilderDraft(created.id, {
+        campaignType: CampaignType.Solo,
+        draft: {
+          ...created.draft,
+          campaignType: CampaignType.Ensemble,
+        },
+      });
+      assert.equal(overridden.campaignType, CampaignType.Solo);
+      const duplicatedOverride = store.duplicateBuilderDraft(created.id);
+      assert.equal(duplicatedOverride.campaignType, CampaignType.Solo);
+      assert.equal(duplicatedOverride.draft.campaignType, CampaignType.Solo);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('lists drafts with accurate counts, wildcard-escaped search, id DESC tie-breaking, and strict cursor validation', (testContext) => {
+    const tempDir = createTempDir(testContext);
+    const dbPath = path.join(tempDir, Fixture.FreshDbName);
+    const store = new SqliteStore(dbPath);
+    try {
+      const createdIds = [];
+      for (let index = Fixture.Zero; index < Fixture.Five; index += Fixture.One) {
+        const draft = store.createBuilderDraft({
+          title: `${Fixture.SummaryDraftTitlePrefix}${index}`,
+          draft: {
+            scenario: {
+              title: `${Fixture.SummaryDraftTitlePrefix}${index}`,
+              hooks: [Fixture.HookTextOne, Fixture.HookTextTwo],
+            },
+            cast: [{ name: Fixture.CastNameOne }, { name: Fixture.CastNameTwo }],
+            world: {
+              glossary: [
+                { term: Fixture.GlossaryTermOne, definition: Fixture.GlossaryDefinitionOne },
+              ],
+            },
+          },
+        });
+        createdIds.push(draft.id);
+      }
+
+      const rawDb = new DatabaseSync(dbPath);
+      try {
+        const updateStmt = rawDb.prepare(Fixture.SetDraftUpdatedAtSql);
+        for (const draftId of createdIds) {
+          updateStmt.run(Fixture.TieTimestamp, draftId);
+        }
+      } finally {
+        rawDb.close();
+      }
+
+      const collectedIds = [];
+      let cursor = null;
+      do {
+        const page = store.listBuilderDrafts({ limit: Fixture.PageSizeTwo, after: cursor });
+        assert.equal(page.total, Fixture.Five);
+        for (const item of page.items) {
+          assert.equal(item.castCount, Fixture.Two);
+          assert.equal(item.glossaryCount, Fixture.One);
+          assert.equal(item.hookCount, Fixture.Two);
+          collectedIds.push(item.id);
+        }
+        cursor = page.nextCursor;
+      } while (cursor !== null);
+
+      const expectedTieOrder = [...createdIds].sort((leftId, rightId) => {
+        if (leftId < rightId) {
+          return Fixture.One;
+        }
+        if (leftId > rightId) {
+          return -Fixture.One;
+        }
+        return Fixture.Zero;
+      });
+      assert.deepEqual(collectedIds, expectedTieOrder);
+
+      const firstPage = store.listBuilderDrafts({ limit: Fixture.PageSizeTwo });
+      assert.notEqual(firstPage.nextCursor, null);
+      assert.throws(() => store.listBuilderDrafts({ after: Fixture.BadCursor }), RangeError);
+      assert.throws(
+        () => store.listBuilderDrafts({ after: `${firstPage.nextCursor}${Fixture.NonCanonicalBase64Suffix}` }),
+        RangeError,
+      );
+      const extraKeyCursor = Buffer.from(
+        JSON.stringify({
+          updatedAt: Fixture.TieTimestamp,
+          id: Fixture.MissingId,
+          [Fixture.ExtraCursorKey]: Fixture.ExtraCursorValue,
+        }),
+        Fixture.Utf8Encoding,
+      ).toString(Fixture.Base64UrlEncoding);
+      assert.throws(() => store.listBuilderDrafts({ after: extraKeyCursor }), RangeError);
+      const missingKeyCursor = Buffer.from(
+        JSON.stringify({ updatedAt: Fixture.TieTimestamp }),
+        Fixture.Utf8Encoding,
+      ).toString(Fixture.Base64UrlEncoding);
+      assert.throws(() => store.listBuilderDrafts({ after: missingKeyCursor }), RangeError);
+
+      const wildcardDraft = store.createBuilderDraft({ title: Fixture.WildcardDraftTitle });
+      store.createBuilderDraft({ title: Fixture.WildcardPlainTitle });
+      const wildcardMatches = store.listBuilderDrafts({ q: Fixture.WildcardSearchQuery });
+      assert.equal(wildcardMatches.total, Fixture.One);
+      assert.equal(wildcardMatches.items[Fixture.Zero].id, wildcardDraft.id);
+      assert.equal(store.listBuilderDrafts({ q: Fixture.NoMatchSearchQuery }).total, Fixture.Zero);
+    } finally {
+      store.close();
+    }
+  });
+});
+
+describe('createCampaignFromWizard ruleToggles, template avatar copy & atomic draftId cleanup', () => {
+  it('applies ruleToggles to campaign_rules and rejects unknown/duplicate/non-boolean toggles with ruleToggles label', () => {
+    const store = new SqliteStore(Fixture.MemoryDb);
+    try {
+      const defaultRules = new RuleDefaults().list();
+      const firstEnabledRule = defaultRules.find((rule) => rule.enabled === true);
+      const firstDisabledRule = defaultRules.find((rule) => rule.enabled === false);
+      assert.notEqual(firstEnabledRule, undefined);
+      assert.notEqual(firstDisabledRule, undefined);
+
+      const toggles = [
+        { ruleId: firstEnabledRule.ruleId, enabled: false },
+        { ruleId: firstDisabledRule.ruleId, enabled: true },
+      ];
+      const created = store.createCampaignFromWizard({
+        title: Fixture.WizardCampaignTitle,
+        ruleToggles: toggles,
+      });
+      const rules = store.listCampaignRules(created.campaign.id);
+      const enabledById = new Map(rules.map((rule) => [rule.ruleId, rule.enabled]));
+      assert.equal(enabledById.get(firstEnabledRule.ruleId), false);
+      assert.equal(enabledById.get(firstDisabledRule.ruleId), true);
+
+      const campaignCountBeforeErrors = store.listCampaigns().total;
+      assert.throws(
+        () => store.createCampaignFromWizard({
+          title: Fixture.CampaignTitle,
+          ruleToggles: [{ ruleId: Fixture.UnknownRuleId, enabled: true }],
+        }),
+        (error) => {
+          return (
+            error instanceof RangeError &&
+            error.message.includes(Fixture.UnknownErrorText) &&
+            error.message.includes(Fixture.RuleToggleFieldLabel) &&
+            !error.message.includes(Fixture.DefaultsRuleToggleFieldLabel)
+          );
+        },
+      );
+      assert.throws(
+        () => store.createCampaignFromWizard({
+          title: Fixture.CampaignTitle,
+          ruleToggles: [
+            { ruleId: firstEnabledRule.ruleId, enabled: false },
+            { ruleId: firstEnabledRule.ruleId, enabled: true },
+          ],
+        }),
+        (error) => {
+          return (
+            error instanceof RangeError &&
+            error.message.includes(Fixture.DuplicateErrorText) &&
+            error.message.includes(Fixture.RuleToggleFieldLabel) &&
+            !error.message.includes(Fixture.DefaultsRuleToggleFieldLabel)
+          );
+        },
+      );
+      assert.throws(
+        () => store.createCampaignFromWizard({
+          title: Fixture.CampaignTitle,
+          ruleToggles: [{ ruleId: firstEnabledRule.ruleId, enabled: Fixture.InvalidBooleanValue }],
+        }),
+        (error) => {
+          return (
+            error instanceof TypeError &&
+            error.message.includes(Fixture.RuleToggleFieldLabel) &&
+            !error.message.includes(Fixture.DefaultsRuleToggleFieldLabel)
+          );
+        },
+      );
+      assert.equal(store.listCampaigns().total, campaignCountBeforeErrors);
+
+      const directValidated = WorldTemplate.validateRuleToggles(toggles, {
+        ruleDefaults: new RuleDefaults(),
+        fieldLabel: Fixture.RuleToggleFieldLabel,
+      });
+      assert.equal(directValidated.length, Fixture.Two);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('atomically copies template avatars for player and cast, handles avatarless templates, and isolates post-launch edits/deletes', () => {
+    const store = new SqliteStore(Fixture.MemoryDb);
+    try {
+      const playerTemplate = store.createCharacterTemplate({
+        role: CharacterTemplateRole.Player,
+        label: Fixture.PlayerLabel,
+        name: Fixture.PlayerName,
+        slug: Fixture.PlayerSlug,
+      });
+      const castWithAvatarTemplate = store.createCharacterTemplate({
+        role: CharacterTemplateRole.Cast,
+        label: Fixture.CastLabelOne,
+        name: Fixture.CastNameOne,
+        slug: Fixture.CastSlugOne,
+      });
+      const castWithoutAvatarTemplate = store.createCharacterTemplate({
+        role: CharacterTemplateRole.Cast,
+        label: Fixture.CastLabelTwo,
+        name: Fixture.CastNameTwo,
+        slug: Fixture.CastSlugTwo,
+      });
+
+      const playerBlob = buildImageBytes(Fixture.MimeWebp, Fixture.WebpPaddingBytes);
+      const castBlob = buildImageBytes(Fixture.MimePng, Fixture.PngPaddingBytes);
+      const replacedBlob = buildImageBytes(Fixture.MimePng, Fixture.WebpPaddingBytes);
+
+      store.upsertCharacterTemplateAvatar(playerTemplate.id, {
+        mimeType: Fixture.MimeWebp,
+        imageBlob: playerBlob,
+        prompt: Fixture.PlayerAvatarPrompt,
+      });
+      store.upsertCharacterTemplateAvatar(castWithAvatarTemplate.id, {
+        mimeType: Fixture.MimePng,
+        imageBlob: castBlob,
+        prompt: Fixture.CastAvatarPrompt,
+      });
+
+      const created = store.createCampaignFromWizard({
+        title: Fixture.WizardCampaignTitle,
+        player: {
+          slug: Fixture.PlayerSlug,
+          name: Fixture.PlayerName,
+          sourceTemplateId: playerTemplate.id,
+        },
+        cast: [
+          {
+            slug: Fixture.CastSlugOne,
+            name: Fixture.CastNameOne,
+            sourceTemplateId: castWithAvatarTemplate.id,
+          },
+          {
+            slug: Fixture.CastSlugTwo,
+            name: Fixture.CastNameTwo,
+            sourceTemplateId: castWithoutAvatarTemplate.id,
+          },
+        ],
+      });
+
+      assert.equal(created.characters.length, Fixture.Three);
+      const returnedPlayer = created.characters.find((character) => character.slug === Fixture.PlayerSlug);
+      const returnedCastWithAvatar = created.characters.find((character) => character.slug === Fixture.CastSlugOne);
+      const returnedCastWithoutAvatar = created.characters.find((character) => character.slug === Fixture.CastSlugTwo);
+
+      assert.equal(returnedPlayer.hasAvatar, true);
+      assert.notEqual(returnedPlayer.avatarUpdatedAt, null);
+      assert.equal(returnedPlayer.avatarPrompt, Fixture.PlayerAvatarPrompt);
+
+      assert.equal(returnedCastWithAvatar.hasAvatar, true);
+      assert.notEqual(returnedCastWithAvatar.avatarUpdatedAt, null);
+      assert.equal(returnedCastWithAvatar.avatarPrompt, Fixture.CastAvatarPrompt);
+
+      assert.equal(returnedCastWithoutAvatar.hasAvatar, false);
+      assert.equal(returnedCastWithoutAvatar.avatarUpdatedAt, null);
+
+      const playerAvatarBeforeEdit = store.getCharacterAvatar(created.campaign.id, returnedPlayer.id);
+      const castAvatarBeforeDelete = store.getCharacterAvatar(created.campaign.id, returnedCastWithAvatar.id);
+      assert.equal(playerAvatarBeforeEdit.mimeType, Fixture.MimeWebp);
+      assert.equal(playerAvatarBeforeEdit.imageBlob.equals(playerBlob), true);
+      assert.equal(castAvatarBeforeDelete.mimeType, Fixture.MimePng);
+      assert.equal(castAvatarBeforeDelete.imageBlob.equals(castBlob), true);
+
+      store.upsertCharacterTemplateAvatar(playerTemplate.id, {
+        mimeType: Fixture.MimePng,
+        imageBlob: replacedBlob,
+        prompt: Fixture.UpdatedTemplateAvatarPrompt,
+      });
+      store.deleteCharacterTemplateAvatar(castWithAvatarTemplate.id);
+      store.deleteCharacterTemplate(castWithAvatarTemplate.id);
+
+      const playerAvatarAfterEdit = store.getCharacterAvatar(created.campaign.id, returnedPlayer.id);
+      const castAvatarAfterDelete = store.getCharacterAvatar(created.campaign.id, returnedCastWithAvatar.id);
+      assert.equal(playerAvatarAfterEdit.mimeType, Fixture.MimeWebp);
+      assert.equal(playerAvatarAfterEdit.imageBlob.equals(playerBlob), true);
+      assert.equal(playerAvatarAfterEdit.prompt, Fixture.PlayerAvatarPrompt);
+      assert.equal(castAvatarAfterDelete.mimeType, Fixture.MimePng);
+      assert.equal(castAvatarAfterDelete.imageBlob.equals(castBlob), true);
+      assert.equal(castAvatarAfterDelete.prompt, Fixture.CastAvatarPrompt);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('deletes draftId atomically on success, ignores missing draftId, rejects invalid draftId, and preserves draft on rollback', () => {
+    const store = new SqliteStore(Fixture.MemoryDb);
+    try {
+      const keptDraft = store.createBuilderDraft({ title: Fixture.DraftTitleOne });
+      const deletedDraft = store.createBuilderDraft({ title: Fixture.DraftTitleTwo });
+
+      assert.throws(
+        () => store.createCampaignFromWizard({
+          title: Fixture.CampaignTitle,
+          draftId: Fixture.NumericValue,
+        }),
+        TypeError,
+      );
+      assert.throws(
+        () => store.createCampaignFromWizard({
+          title: Fixture.CampaignTitle,
+          draftId: Fixture.WhitespaceOnly,
+        }),
+        RangeError,
+      );
+      assert.throws(
+        () => store.createCampaignFromWizard({
+          title: Fixture.CampaignTitle,
+          draftId: Fixture.DraftIdWithControl,
+        }),
+        RangeError,
+      );
+
+      const campaignsBeforeRollback = store.listCampaigns().total;
+      assert.throws(
+        () => store.createCampaignFromWizard({
+          title: Fixture.CampaignTitle,
+          draftId: keptDraft.id,
+          glossary: [{ term: Fixture.GlossaryTermInvalid, definition: Fixture.GlossaryDefinitionOne }],
+        }),
+        RangeError,
+      );
+      assert.equal(store.listCampaigns().total, campaignsBeforeRollback);
+      assert.notEqual(store.getBuilderDraft(keptDraft.id), null);
+      assert.equal(store.getBuilderDraft(keptDraft.id).title, Fixture.DraftTitleOne);
+
+      const launchedWithDraft = store.createCampaignFromWizard({
+        title: Fixture.WizardCampaignTitle,
+        draftId: deletedDraft.id,
+      });
+      assert.notEqual(store.getCampaign(launchedWithDraft.campaign.id), null);
+      assert.equal(store.getBuilderDraft(deletedDraft.id), null);
+      assert.notEqual(store.getBuilderDraft(keptDraft.id), null);
+
+      const launchedWithMissingDraft = store.createCampaignFromWizard({
+        title: Fixture.CampaignTitle,
+        draftId: Fixture.MissingId,
+      });
+      assert.notEqual(store.getCampaign(launchedWithMissingDraft.campaign.id), null);
+    } finally {
+      store.close();
+    }
+  });
+});

@@ -5,6 +5,7 @@ import { CharacterTemplate } from './CharacterTemplate.mjs';
 import { ConflictError } from './ConflictError.mjs';
 import { EncounterConfig } from './EncounterConfig.mjs';
 import { PlainObjectCheck } from './PlainObjectCheck.mjs';
+import { StorePagination } from './StorePagination.mjs';
 import { WorldTemplate } from './WorldTemplate.mjs';
 import { WorldTemplateSeeds } from './WorldTemplateSeeds.mjs';
 import { CharacterTemplateRole } from './enums/CharacterTemplateRole.mjs';
@@ -12,10 +13,9 @@ import { CharacterTier } from './enums/CharacterTier.mjs';
 
 export class LibraryStore {
   static Settings = Object.freeze({
-    DefaultLimit: 25,
-    MinLimit: 1,
-    MaxLimit: 50,
-    MaxQueryLength: 100,
+    DefaultLimit: StorePagination.Settings.DefaultLimit,
+    MinLimit: StorePagination.Settings.MinLimit,
+    MaxLimit: StorePagination.Settings.MaxLimit,
     Zero: 0,
     One: 1,
     EmptyText: '',
@@ -24,20 +24,10 @@ export class LibraryStore {
     BooleanType: 'boolean',
     FunctionType: 'function',
     ObjectType: 'object',
-    Utf8Encoding: 'utf8',
-    Base64UrlEncoding: 'base64url',
-    LikeEscapeChar: '\\',
-    LikeWildcard: '%',
-    LikeUnderscore: '_',
-    CopySuffix: ' (Copy)',
     DefaultLabelOpen: ' (',
     DefaultLabelClose: ')',
     SeedMarkerKey: 'worldTemplatesSeeded',
     SeedMarkerValueJson: 'true',
-    ControlCharPattern: /\p{Cc}/u,
-    AsciiUpperPattern: /[A-Z]/g,
-    Base64UrlPattern: /^[A-Za-z0-9_-]+$/,
-    CursorKeys: Object.freeze(['updatedAt', 'id']),
     RequiredFunctionDependencies: Object.freeze([
       'runTransaction',
       'bumpChangeSeq',
@@ -149,17 +139,8 @@ export class LibraryStore {
     Messages: Object.freeze({
       DepsNotPlainObject: 'LibraryStore dependencies must be a plain object.',
       MissingDependencyPrefix: 'LibraryStore missing required dependency: ',
-      NonEmptyStringSuffix: ' must be a non-empty string.',
       LabelType: 'label must be a string.',
       LabelForbidden: 'label must not contain <, >, or control characters.',
-      LimitInvalidPrefix: 'limit must be an integer between ',
-      LimitInvalidMid: ' and ',
-      LimitInvalidColon: ': ',
-      QueryType: 'q must be null or a string.',
-      QueryMaxPrefix: 'q must be at most ',
-      QueryMaxSuffix: ' characters.',
-      QueryControl: 'q must not contain control characters.',
-      BadCursor: 'Invalid pagination cursor.',
       DuplicateBuiltinKeyPrefix: 'A world template with builtinKey already exists: ',
       OverwriteBoolean: 'overwriteExisting must be a boolean.',
       UnknownStarterKeyPrefix: 'Unknown starter template key: ',
@@ -269,13 +250,13 @@ export class LibraryStore {
       after = null,
       q = settings.EmptyText,
     } = options;
-    const validLimit = this.#validateLimit(limit);
-    const normalizedQuery = this.#normalizeSearchQuery(q);
+    const validLimit = StorePagination.validateLimit(limit);
+    const normalizedQuery = StorePagination.normalizeSearchQuery(q);
 
     const whereClauses = [];
     const filterParams = [];
     if (normalizedQuery !== null) {
-      const likePattern = this.#buildLikePattern(normalizedQuery);
+      const likePattern = StorePagination.buildLikePattern(normalizedQuery);
       whereClauses.push(settings.Sql.WorldTemplateSearchClause);
       filterParams.push(likePattern, likePattern, likePattern);
     }
@@ -289,7 +270,7 @@ export class LibraryStore {
 
     let rows;
     if (after !== null) {
-      const cursor = this.#decodeCursor(after);
+      const cursor = StorePagination.decodeCursor(after);
       const cursorWhere = whereClauses.length > settings.Zero
         ? `${baseWhereSql}${settings.Sql.AndPrefix}${settings.Sql.WorldTemplateCursorClause}`
         : `${settings.Sql.WherePrefix}${settings.Sql.WorldTemplateCursorClause}`;
@@ -337,7 +318,7 @@ export class LibraryStore {
 
     const lastItem = items[items.length - settings.One];
     const nextCursor = hasMore
-      ? this.#encodeCursor({ updatedAt: lastItem.updatedAt, id: lastItem.id })
+      ? StorePagination.encodeCursor({ updatedAt: lastItem.updatedAt, id: lastItem.id })
       : null;
     return { items, total: Number(totalRow.total), nextCursor };
   }
@@ -348,7 +329,7 @@ export class LibraryStore {
    * @throws {RangeError | SyntaxError}
    */
   getWorldTemplate(id) {
-    this.#validateNonEmptyString(id, LibraryStore.Settings.Fields.Id);
+    StorePagination.validateNonEmptyString(id, LibraryStore.Settings.Fields.Id);
     const row = this.#db.prepare(LibraryStore.Settings.Sql.SelectWorldTemplateById).get(id.trim());
     if (row === undefined) {
       return null;
@@ -404,7 +385,7 @@ export class LibraryStore {
    */
   updateWorldTemplate(id, patch) {
     const settings = LibraryStore.Settings;
-    this.#validateNonEmptyString(id, settings.Fields.Id);
+    StorePagination.validateNonEmptyString(id, settings.Fields.Id);
     const trimmedId = id.trim();
     const validatedPatch = WorldTemplate.validateInput(patch, {
       ruleDefaults: this.#ruleDefaults,
@@ -446,7 +427,7 @@ export class LibraryStore {
    */
   deleteWorldTemplate(id) {
     const settings = LibraryStore.Settings;
-    this.#validateNonEmptyString(id, settings.Fields.Id);
+    StorePagination.validateNonEmptyString(id, settings.Fields.Id);
     const trimmedId = id.trim();
 
     return this.#runTransaction(() => {
@@ -467,7 +448,7 @@ export class LibraryStore {
    */
   duplicateWorldTemplate(id, options = {}) {
     const settings = LibraryStore.Settings;
-    this.#validateNonEmptyString(id, settings.Fields.Id);
+    StorePagination.validateNonEmptyString(id, settings.Fields.Id);
     PlainObjectCheck.assert(options, settings.Fields.DuplicateWorldOptions, settings.DuplicateWorldOptionsKeys);
     const trimmedId = id.trim();
 
@@ -478,7 +459,11 @@ export class LibraryStore {
       }
       const copyName = options.name !== undefined
         ? options.name
-        : this.#clampCopyLabel(existing.name, settings.CopySuffix, WorldTemplate.Settings.MaxNameLength);
+        : StorePagination.clampCopyLabel(
+            existing.name,
+            StorePagination.Settings.CopySuffix,
+            WorldTemplate.Settings.MaxNameLength,
+          );
       const clonedEntries = existing.entries.map((entry) => ({
         ...entry,
         id: randomUUID(),
@@ -517,7 +502,7 @@ export class LibraryStore {
       throw new TypeError(settings.Messages.OverwriteBoolean);
     }
     if (builtinKey !== null) {
-      this.#validateNonEmptyString(builtinKey, settings.Fields.BuiltinKey);
+      StorePagination.validateNonEmptyString(builtinKey, settings.Fields.BuiltinKey);
     }
 
     const seeds = WorldTemplateSeeds.load({ ruleDefaults: this.#ruleDefaults });
@@ -580,7 +565,7 @@ export class LibraryStore {
    */
   saveWorldTemplateFromCampaign(campaignId, options = {}) {
     const settings = LibraryStore.Settings;
-    this.#validateNonEmptyString(campaignId, settings.Fields.CampaignId);
+    StorePagination.validateNonEmptyString(campaignId, settings.Fields.CampaignId);
     PlainObjectCheck.assert(options, settings.Fields.SaveWorldOptions, settings.SaveWorldOptionsKeys);
     const {
       name,
@@ -694,8 +679,8 @@ export class LibraryStore {
     if (role !== null) {
       CharacterTemplateRole.label(role);
     }
-    const validLimit = this.#validateLimit(limit);
-    const normalizedQuery = this.#normalizeSearchQuery(q);
+    const validLimit = StorePagination.validateLimit(limit);
+    const normalizedQuery = StorePagination.normalizeSearchQuery(q);
 
     const whereClauses = [];
     const filterParams = [];
@@ -704,7 +689,7 @@ export class LibraryStore {
       filterParams.push(role);
     }
     if (normalizedQuery !== null) {
-      const likePattern = this.#buildLikePattern(normalizedQuery);
+      const likePattern = StorePagination.buildLikePattern(normalizedQuery);
       whereClauses.push(settings.Sql.CharacterTemplateSearchClause);
       filterParams.push(likePattern, likePattern, likePattern);
     }
@@ -718,7 +703,7 @@ export class LibraryStore {
 
     let rows;
     if (after !== null) {
-      const cursor = this.#decodeCursor(after);
+      const cursor = StorePagination.decodeCursor(after);
       const cursorWhere = whereClauses.length > settings.Zero
         ? `${baseWhereSql}${settings.Sql.AndPrefix}${settings.Sql.CharacterTemplateCursorClause}`
         : `${settings.Sql.WherePrefix}${settings.Sql.CharacterTemplateCursorClause}`;
@@ -736,7 +721,7 @@ export class LibraryStore {
     const items = pageRows.map((row) => this.#mapCharacterTemplate(row));
     const lastItem = items[items.length - settings.One];
     const nextCursor = hasMore
-      ? this.#encodeCursor({ updatedAt: lastItem.updatedAt, id: lastItem.id })
+      ? StorePagination.encodeCursor({ updatedAt: lastItem.updatedAt, id: lastItem.id })
       : null;
     return { items, total: Number(totalRow.total), nextCursor };
   }
@@ -747,7 +732,7 @@ export class LibraryStore {
    * @throws {RangeError | SyntaxError}
    */
   getCharacterTemplate(id) {
-    this.#validateNonEmptyString(id, LibraryStore.Settings.Fields.Id);
+    StorePagination.validateNonEmptyString(id, LibraryStore.Settings.Fields.Id);
     const row = this.#db.prepare(LibraryStore.Settings.Sql.SelectCharacterTemplateById).get(id.trim());
     if (row === undefined) {
       return null;
@@ -779,7 +764,7 @@ export class LibraryStore {
    */
   updateCharacterTemplate(id, patch) {
     const settings = LibraryStore.Settings;
-    this.#validateNonEmptyString(id, settings.Fields.Id);
+    StorePagination.validateNonEmptyString(id, settings.Fields.Id);
     const trimmedId = id.trim();
 
     return this.#runTransaction(() => {
@@ -832,7 +817,7 @@ export class LibraryStore {
    */
   deleteCharacterTemplate(id) {
     const settings = LibraryStore.Settings;
-    this.#validateNonEmptyString(id, settings.Fields.Id);
+    StorePagination.validateNonEmptyString(id, settings.Fields.Id);
     const trimmedId = id.trim();
 
     return this.#runTransaction(() => {
@@ -853,7 +838,7 @@ export class LibraryStore {
    */
   duplicateCharacterTemplate(id, options = {}) {
     const settings = LibraryStore.Settings;
-    this.#validateNonEmptyString(id, settings.Fields.Id);
+    StorePagination.validateNonEmptyString(id, settings.Fields.Id);
     PlainObjectCheck.assert(
       options,
       settings.Fields.DuplicateCharacterOptions,
@@ -869,7 +854,11 @@ export class LibraryStore {
       const nextRole = options.role !== undefined ? options.role : existing.role;
       const nextLabel = options.label !== undefined
         ? options.label
-        : this.#clampCopyLabel(existing.label, settings.CopySuffix, CharacterTemplate.Settings.MaxLabelLength);
+        : StorePagination.clampCopyLabel(
+            existing.label,
+            StorePagination.Settings.CopySuffix,
+            CharacterTemplate.Settings.MaxLabelLength,
+          );
       const nextTier = nextRole === CharacterTemplateRole.Player ? CharacterTier.Main : existing.tier;
 
       const validated = CharacterTemplate.validateInput(
@@ -914,7 +903,7 @@ export class LibraryStore {
    * @throws {RangeError}
    */
   getCharacterTemplateAvatar(templateId) {
-    this.#validateNonEmptyString(templateId, LibraryStore.Settings.Fields.TemplateId);
+    StorePagination.validateNonEmptyString(templateId, LibraryStore.Settings.Fields.TemplateId);
     const row = this.#db.prepare(LibraryStore.Settings.Sql.SelectCharacterTemplateAvatar).get(
       templateId.trim(),
     );
@@ -939,7 +928,7 @@ export class LibraryStore {
    */
   upsertCharacterTemplateAvatar(templateId, payload) {
     const settings = LibraryStore.Settings;
-    this.#validateNonEmptyString(templateId, settings.Fields.TemplateId);
+    StorePagination.validateNonEmptyString(templateId, settings.Fields.TemplateId);
     PlainObjectCheck.assert(payload, settings.Fields.AvatarPayload, settings.UpsertAvatarPayloadKeys);
 
     const { mimeType, imageBlob, prompt = settings.EmptyText } = payload;
@@ -996,7 +985,7 @@ export class LibraryStore {
    */
   deleteCharacterTemplateAvatar(templateId) {
     const settings = LibraryStore.Settings;
-    this.#validateNonEmptyString(templateId, settings.Fields.TemplateId);
+    StorePagination.validateNonEmptyString(templateId, settings.Fields.TemplateId);
     const trimmedId = templateId.trim();
 
     return this.#runTransaction(() => {
@@ -1021,8 +1010,8 @@ export class LibraryStore {
    */
   saveCharacterTemplateFromCampaign(campaignId, characterId, options = {}) {
     const settings = LibraryStore.Settings;
-    this.#validateNonEmptyString(campaignId, settings.Fields.CampaignId);
-    this.#validateNonEmptyString(characterId, settings.Fields.CharacterId);
+    StorePagination.validateNonEmptyString(campaignId, settings.Fields.CampaignId);
+    StorePagination.validateNonEmptyString(characterId, settings.Fields.CharacterId);
     PlainObjectCheck.assert(
       options,
       settings.Fields.SaveCharacterOptions,
@@ -1194,139 +1183,5 @@ export class LibraryStore {
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
-  }
-
-  /**
-   * @param {unknown} value
-   * @param {string} fieldName
-   * @returns {void}
-   * @throws {RangeError}
-   */
-  #validateNonEmptyString(value, fieldName) {
-    const settings = LibraryStore.Settings;
-    if (typeof value !== settings.StringType || value.trim().length === settings.Zero) {
-      throw new RangeError(`${fieldName}${settings.Messages.NonEmptyStringSuffix}`);
-    }
-  }
-
-  /**
-   * @param {unknown} limit
-   * @returns {number}
-   * @throws {RangeError}
-   */
-  #validateLimit(limit) {
-    const settings = LibraryStore.Settings;
-    if (!Number.isInteger(limit) || limit < settings.MinLimit || limit > settings.MaxLimit) {
-      throw new RangeError(
-        `${settings.Messages.LimitInvalidPrefix}${settings.MinLimit}${settings.Messages.LimitInvalidMid}${settings.MaxLimit}${settings.Messages.LimitInvalidColon}${String(limit)}`,
-      );
-    }
-    return limit;
-  }
-
-  /**
-   * @param {unknown} query
-   * @returns {string | null}
-   * @throws {TypeError | RangeError}
-   */
-  #normalizeSearchQuery(query) {
-    const settings = LibraryStore.Settings;
-    if (query === null || query === undefined) {
-      return null;
-    }
-    if (typeof query !== settings.StringType) {
-      throw new TypeError(settings.Messages.QueryType);
-    }
-    if (query.length > settings.MaxQueryLength) {
-      throw new RangeError(
-        `${settings.Messages.QueryMaxPrefix}${settings.MaxQueryLength}${settings.Messages.QueryMaxSuffix}`,
-      );
-    }
-    if (settings.ControlCharPattern.test(query)) {
-      throw new RangeError(settings.Messages.QueryControl);
-    }
-    const trimmed = query.trim();
-    return trimmed.length > settings.Zero ? trimmed : null;
-  }
-
-  /**
-   * @param {string} normalizedQuery
-   * @returns {string}
-   */
-  #buildLikePattern(normalizedQuery) {
-    const settings = LibraryStore.Settings;
-    const escapeChar = settings.LikeEscapeChar;
-    const foldedQuery = normalizedQuery.replace(
-      settings.AsciiUpperPattern,
-      (letter) => letter.toLowerCase(),
-    );
-    const escapedQuery = foldedQuery
-      .replaceAll(escapeChar, `${escapeChar}${escapeChar}`)
-      .replaceAll(settings.LikeWildcard, `${escapeChar}${settings.LikeWildcard}`)
-      .replaceAll(settings.LikeUnderscore, `${escapeChar}${settings.LikeUnderscore}`);
-    return `${settings.LikeWildcard}${escapedQuery}${settings.LikeWildcard}`;
-  }
-
-  /**
-   * @param {Record<string, string>} payload
-   * @returns {string}
-   */
-  #encodeCursor(payload) {
-    const settings = LibraryStore.Settings;
-    return Buffer.from(JSON.stringify(payload), settings.Utf8Encoding).toString(settings.Base64UrlEncoding);
-  }
-
-  /**
-   * @param {string} cursor
-   * @returns {Record<string, string>}
-   * @throws {RangeError}
-   */
-  #decodeCursor(cursor) {
-    const settings = LibraryStore.Settings;
-    if (typeof cursor !== settings.StringType || !settings.Base64UrlPattern.test(cursor)) {
-      throw new RangeError(settings.Messages.BadCursor);
-    }
-    let decoded;
-    try {
-      decoded = JSON.parse(
-        Buffer.from(cursor, settings.Base64UrlEncoding).toString(settings.Utf8Encoding),
-      );
-    } catch {
-      throw new RangeError(settings.Messages.BadCursor);
-    }
-    if (
-      !EncounterConfig.isPlainObject(decoded) ||
-      Object.getOwnPropertySymbols(decoded).length > settings.Zero ||
-      Object.keys(decoded).length !== settings.CursorKeys.length
-    ) {
-      throw new RangeError(settings.Messages.BadCursor);
-    }
-    for (const requiredKey of settings.CursorKeys) {
-      if (
-        !Object.hasOwn(decoded, requiredKey) ||
-        typeof decoded[requiredKey] !== settings.StringType ||
-        decoded[requiredKey].length === settings.Zero
-      ) {
-        throw new RangeError(settings.Messages.BadCursor);
-      }
-    }
-    return decoded;
-  }
-
-  /**
-   * @param {string} baseText
-   * @param {string} suffix
-   * @param {number} maxLength
-   * @returns {string}
-   */
-  #clampCopyLabel(baseText, suffix, maxLength) {
-    const settings = LibraryStore.Settings;
-    const suffixLength = Array.from(suffix).length;
-    const maxBaseLength = maxLength - suffixLength;
-    const clampedBase = Array.from(baseText)
-      .slice(settings.Zero, maxBaseLength)
-      .join(settings.EmptyText)
-      .trim();
-    return `${clampedBase}${suffix}`;
   }
 }

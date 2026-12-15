@@ -4,6 +4,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Clock } from '../engine/Clock.mjs';
 import { AvatarImage } from './AvatarImage.mjs';
+import { BuilderDraftStore } from './BuilderDraftStore.mjs';
 import { CampaignModelSettings } from './CampaignModelSettings.mjs';
 import { CampaignProtocolCopy } from './CampaignProtocolCopy.mjs';
 import { CampaignRule } from './CampaignRule.mjs';
@@ -214,9 +215,17 @@ export class SqliteStore {
       'openingMessage',
       'openingEncounterNpcs',
       'openingTurns',
+      'ruleToggles',
+      'draftId',
       CampaignModelSettings.Settings.ModelsKey,
       CampaignModelSettings.Settings.SamplingKey,
     ]),
+    WizardRuleTogglesField: 'ruleToggles',
+    WizardDraftIdControlPattern: /\p{Cc}/u,
+    WizardDraftIdTypeError: 'draftId must be null or a string.',
+    WizardDraftIdEmptyError: 'draftId must be a non-empty string.',
+    WizardDraftIdControlError: 'draftId must not contain control characters.',
+    DeleteBuilderDraftSql: 'DELETE FROM campaign_builder_drafts WHERE id = ?',
     TimeRollOddsField: 'timeRollOdds',
     AutoAdvanceClockField: 'autoAdvanceClock',
     AutoAdvanceClockTypeError: 'autoAdvanceClock must be a boolean.',
@@ -612,6 +621,7 @@ export class SqliteStore {
   #txBumpStack = [];
   #ruleDefaults;
   #libraryStore;
+  #builderDraftStore;
 
   /**
    * @param {string} dbPath
@@ -699,6 +709,12 @@ export class SqliteStore {
         listCampaignRules: (campaignId) => this.listCampaignRules(campaignId),
       });
       this.#libraryStore.seedStarterWorldTemplatesIfNeeded();
+      this.#builderDraftStore = new BuilderDraftStore({
+        db: this.#db,
+        runTransaction: (operation) => this.#runTransaction(operation),
+        bumpChangeSeq: () => this.#bumpChangeSeq(),
+        clock: () => new Date().toISOString(),
+      });
     } catch (error) {
       this.close();
       throw error;
@@ -6378,11 +6394,40 @@ export class SqliteStore {
       openingNpcDrafts.push(this.#normalizeNpcCreateDto(npcItem));
     }
 
+    let ruleSwitches = undefined;
+    if (payload.ruleToggles !== undefined) {
+      const validatedToggles = WorldTemplate.validateRuleToggles(payload.ruleToggles, {
+        ruleDefaults: this.#ruleDefaults,
+        fieldLabel: settings.WizardRuleTogglesField,
+      });
+      ruleSwitches = Object.fromEntries(
+        validatedToggles.map((toggle) => [toggle.ruleId, toggle.enabled]),
+      );
+    }
+
+    let draftId = null;
+    if (payload.draftId !== undefined && payload.draftId !== null) {
+      if (typeof payload.draftId !== settings.StringType) {
+        throw new TypeError(settings.WizardDraftIdTypeError);
+      }
+      if (settings.WizardDraftIdControlPattern.test(payload.draftId)) {
+        throw new RangeError(settings.WizardDraftIdControlError);
+      }
+      const trimmedDraftId = payload.draftId.trim();
+      if (trimmedDraftId.length === settings.ZeroValue) {
+        throw new RangeError(settings.WizardDraftIdEmptyError);
+      }
+      draftId = trimmedDraftId;
+    }
+
     const campaignDto = { title: payload.title };
     for (const campaignField of settings.WizardCampaignFields) {
       if (payload[campaignField] !== undefined) {
         campaignDto[campaignField] = payload[campaignField];
       }
+    }
+    if (ruleSwitches !== undefined) {
+      campaignDto.ruleSwitches = ruleSwitches;
     }
 
     return this.#runTransaction(() => {
@@ -6401,10 +6446,13 @@ export class SqliteStore {
       const createdCast = [];
 
       if (playerDraft !== null) {
-        createdPlayer = this.createCharacter(campaignId, {
-          ...playerDraft,
-          isPlayer: true,
-        });
+        createdPlayer = this.#copyTemplateAvatarIfPresent(
+          campaignId,
+          this.createCharacter(campaignId, {
+            ...playerDraft,
+            isPlayer: true,
+          }),
+        );
         characters.push(createdPlayer);
         playerCharacterId = createdPlayer.id;
         presentSet.add(createdPlayer.id);
@@ -6413,10 +6461,13 @@ export class SqliteStore {
       const castRecords = [];
       for (const memberDraft of castDrafts) {
         this.assertUniqueCharacterName(campaignId, memberDraft.characterDto.name);
-        const castCharacter = this.createCharacter(campaignId, {
-          ...memberDraft.characterDto,
-          isPlayer: false,
-        });
+        const castCharacter = this.#copyTemplateAvatarIfPresent(
+          campaignId,
+          this.createCharacter(campaignId, {
+            ...memberDraft.characterDto,
+            isPlayer: false,
+          }),
+        );
         characters.push(castCharacter);
         createdCast.push(castCharacter);
         if (memberDraft.present) {
@@ -6616,6 +6667,10 @@ export class SqliteStore {
         this.#bumpChangeSeq();
       }
 
+      if (draftId !== null) {
+        this.#db.prepare(settings.DeleteBuilderDraftSql).run(draftId);
+      }
+
       return {
         campaign: finalCampaign,
         characters,
@@ -6796,6 +6851,62 @@ export class SqliteStore {
    */
   saveCharacterTemplateFromCampaign(campaignId, characterId, options = {}) {
     return this.#libraryStore.saveCharacterTemplateFromCampaign(campaignId, characterId, options);
+  }
+
+  /**
+   * @param {{limit?: number, after?: string | null, q?: string | null}} [options]
+   * @returns {{items: Array<object>, total: number, nextCursor: string | null}}
+   * @throws {TypeError | RangeError | SyntaxError}
+   */
+  listBuilderDrafts(options = {}) {
+    return this.#builderDraftStore.listBuilderDrafts(options);
+  }
+
+  /**
+   * @param {string} id
+   * @returns {object | null}
+   * @throws {RangeError | SyntaxError}
+   */
+  getBuilderDraft(id) {
+    return this.#builderDraftStore.getBuilderDraft(id);
+  }
+
+  /**
+   * @param {Record<string, unknown>} [input]
+   * @returns {object}
+   * @throws {TypeError | RangeError}
+   */
+  createBuilderDraft(input = {}) {
+    return this.#builderDraftStore.createBuilderDraft(input);
+  }
+
+  /**
+   * @param {string} id
+   * @param {Record<string, unknown>} patch
+   * @returns {object | null}
+   * @throws {TypeError | RangeError}
+   */
+  updateBuilderDraft(id, patch) {
+    return this.#builderDraftStore.updateBuilderDraft(id, patch);
+  }
+
+  /**
+   * @param {string} id
+   * @param {{title?: string}} [options]
+   * @returns {object | null}
+   * @throws {TypeError | RangeError}
+   */
+  duplicateBuilderDraft(id, options = {}) {
+    return this.#builderDraftStore.duplicateBuilderDraft(id, options);
+  }
+
+  /**
+   * @param {string} id
+   * @returns {boolean}
+   * @throws {RangeError}
+   */
+  deleteBuilderDraft(id) {
+    return this.#builderDraftStore.deleteBuilderDraft(id);
   }
 
   /**
@@ -8704,6 +8815,27 @@ export class SqliteStore {
       }
     }
     return dto;
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {object} character
+   * @returns {object}
+   * @throws {TypeError | RangeError}
+   */
+  #copyTemplateAvatarIfPresent(campaignId, character) {
+    if (character.sourceTemplateId === null) {
+      return character;
+    }
+    const templateAvatar = this.getCharacterTemplateAvatar(character.sourceTemplateId);
+    if (templateAvatar === null) {
+      return character;
+    }
+    return this.upsertCharacterAvatar(campaignId, character.id, {
+      mimeType: templateAvatar.mimeType,
+      imageBlob: templateAvatar.imageBlob,
+      prompt: templateAvatar.prompt,
+    });
   }
 
   /**

@@ -8,7 +8,7 @@ import { CharacterCard } from './CharacterCard.mjs';
 import { RuleDefaults } from './RuleDefaults.mjs';
 
 export class SchemaUpgrades {
-  static Latest = 15;
+  static Latest = 16;
 
   static Settings = Object.freeze({
     SceneStylesKey: 'sceneStyles',
@@ -159,6 +159,17 @@ export class SchemaUpgrades {
       'ALTER TABLE characters ADD COLUMN source_template_id TEXT REFERENCES character_templates(id) ON DELETE SET NULL',
     CreateCharacterSourceTemplateIdIndexSql:
       'CREATE INDEX IF NOT EXISTS idx_characters_source_template_id ON characters (source_template_id)',
+    CreateCampaignBuilderDraftsTableSql: `CREATE TABLE IF NOT EXISTS campaign_builder_drafts (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL DEFAULT '',
+      campaign_type TEXT NOT NULL DEFAULT 'ensemble' CHECK (campaign_type IN ('ensemble', 'solo')),
+      active_section TEXT NOT NULL DEFAULT 'scenario' CHECK (active_section IN ('scenario', 'player', 'cast', 'world', 'opening')),
+      draft_json TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+    CreateCampaignBuilderDraftsIndexSql: `CREATE INDEX IF NOT EXISTS idx_campaign_builder_drafts_updated_at
+      ON campaign_builder_drafts (updated_at DESC, id DESC)`,
   });
 
   static steps = Object.freeze([
@@ -647,6 +658,20 @@ export class SchemaUpgrades {
           db.exec(settings.AddCharacterSourceTemplateIdSql);
         }
         db.exec(settings.CreateCharacterSourceTemplateIdIndexSql);
+      },
+    }),
+    Object.freeze({
+      version: 16,
+
+      /**
+       * @param {import('node:sqlite').DatabaseSync} db
+       * @returns {void}
+       * @throws {Error}
+       */
+      apply(db) {
+        const settings = SchemaUpgrades.Settings;
+        db.exec(settings.CreateCampaignBuilderDraftsTableSql);
+        db.exec(settings.CreateCampaignBuilderDraftsIndexSql);
       },
     }),
   ]);

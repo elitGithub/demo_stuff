@@ -386,3 +386,16 @@ CREATE TABLE IF NOT EXISTS character_avatars (
   prompt TEXT NOT NULL DEFAULT '',
   updated_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS campaign_builder_drafts (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL DEFAULT '',
+  campaign_type TEXT NOT NULL DEFAULT 'ensemble' CHECK (campaign_type IN ('ensemble', 'solo')),
+  active_section TEXT NOT NULL DEFAULT 'scenario' CHECK (active_section IN ('scenario', 'player', 'cast', 'world', 'opening')),
+  draft_json TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_campaign_builder_drafts_updated_at
+  ON campaign_builder_drafts (updated_at DESC, id DESC);

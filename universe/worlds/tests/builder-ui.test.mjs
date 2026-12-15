@@ -130,6 +130,7 @@ const Fixtures = Object.freeze({
   ClickEvent: 'click',
   InputEvent: 'input',
   ChangeEvent: 'change',
+  ToggleEvent: 'toggle',
   SubmitEvent: 'submit',
   AriaPressed: 'aria-pressed',
   AriaInvalid: 'aria-invalid',
@@ -152,6 +153,13 @@ const Fixtures = Object.freeze({
   AvatarUrlSuffix: '/avatar?v=',
   DotClassPrefix: '.',
   CommaSep: ',',
+  FactKeyWeather: 'weather',
+  InvalidCadenceText: 'bad-cadence',
+  FreshUserTitle: 'Typed Before Draft List Landed',
+  CastCustomName: 'Elena Vance',
+  CastCustomSlug: 'elena-vance',
+  CastManualSlug: 'captain-elena',
+  CastLoreDraftText: 'Pending lore draft for second member',
   SaveErrorMessage: 'Temporary save failure',
   HtmlSnippets: Object.freeze({
     BuilderBtnMarkup: 'id="campaign-builder-btn" type="button" class="btn btn-secondary btn-compact" aria-pressed="false"',
@@ -244,16 +252,14 @@ const Fixtures = Object.freeze({
     DraftsToggleBtn: '#builder-drafts-toggle-btn',
     DraftsPanel: '#builder-drafts-panel',
     DraftsSearch: '#builder-drafts-search',
-    DraftsLoadMoreBtn: '#builder-drafts-load-more-btn',
     NewDraftBtn: '#builder-new-draft-btn',
     AlertHost: '#builder-alert-host',
-    SectionScenarioBtn: '#builder-section-btn-scenario',
     SectionPlayerBtn: '#builder-section-btn-player',
     SectionCastBtn: '#builder-section-btn-cast',
     SectionOpeningBtn: '#builder-section-btn-opening',
     CreateCampaignBtn: '#builder-create-campaign-btn',
+    CampaignTypeSelect: '#builder-campaign-type',
     ScenarioTitle: '#builder-scenario-title',
-    ScenarioPremise: '#builder-scenario-premise',
     ScenarioSecretPremise: '#builder-scenario-secret-premise',
     ScenarioProseSample: '#builder-scenario-prose-sample',
     ProseCounter: '#builder-prose-sample-counter',
@@ -264,8 +270,10 @@ const Fixtures = Object.freeze({
     ModelOverride: '#builder-model-override',
     ModelOptions: '#builder-model-options',
     GenerateScenarioBtn: '#builder-generate-scenario-btn',
-    AddHookBtn: '#builder-add-hook-btn',
     HookInputZero: '#builder-hook-input-0',
+    ModelsCadenceSection: '#builder-models-cadence-section',
+    CadenceScribeInterval: '#builder-cadence-scribeInterval',
+    CadenceTimeRollOdds: '#builder-cadence-timeRollOdds',
     ModelSlotDirector: '#builder-model-slot-director',
     PlayerLibraryToggle: '#builder-player-library-toggle',
     PlayerLibraryCrossRole: '#builder-library-cross-role-player',
@@ -281,19 +289,30 @@ const Fixtures = Object.freeze({
     CastLibraryCrossRole: '#builder-library-cross-role-cast',
     CastAiToggle: '#builder-cast-ai-toggle',
     GenerateCastBtn: '#builder-generate-cast-btn',
+    CastAddBlankBtn: '#builder-cast-add-blank-btn',
     CastCardZero: '#builder-cast-card-0',
     CastCardOne: '#builder-cast-card-1',
+    CastNameZero: '#builder-cast-name-0',
+    CastSlugZero: '#builder-cast-slug-0',
     CastSlugOne: '#builder-cast-slug-1',
+    CastRemoveZero: '#builder-cast-remove-0',
     CastRegenFaceZero: '#builder-cast-regen-0-face',
     CastSaveLibToggleZero: '#builder-cast-save-library-toggle-0',
+    CastSaveLibToggleOne: '#builder-cast-save-library-toggle-1',
     CastSaveLibLabelZero: '#builder-save-lib-label-cast-0',
     CastSaveLibSubmitZero: '#builder-save-lib-submit-cast-0',
     CastLoreKindZero: '#builder-cast-lore-kind-0',
     CastLoreAboutZero: '#builder-cast-lore-about-0',
     CastLoreTextZero: '#builder-cast-lore-text-0',
+    CastLoreTextOne: '#builder-cast-lore-text-1',
     CastLoreAddZero: '#builder-cast-lore-add-0',
     CastLoreListZero: '#builder-cast-lore-list-0',
     CastPresentZero: '#builder-cast-present-0',
+    CastGroupZeroAppearance: '#builder-cast-group-0-appearance',
+    CastGroupOnePersonality: '#builder-cast-group-1-personality',
+    CastGroupZeroPersonality: '#builder-cast-group-0-personality',
+    DraftResumePrefix: '#builder-draft-resume-',
+    ItemTitleClass: '.item-title',
     ImgTag: 'img',
     OptionTag: 'option',
     ButtonTag: 'button',
@@ -306,9 +325,7 @@ const Fixtures = Object.freeze({
   }),
   Http: Object.freeze({
     Get: 'GET',
-    Post: 'POST',
     Patch: 'PATCH',
-    Delete: 'DELETE',
     ContentTypeHeader: 'Content-Type',
     JsonContentType: 'application/json',
     HealthRoute: 'GET /api/health',
@@ -319,9 +336,7 @@ const Fixtures = Object.freeze({
     WorldTemplatesRoute: 'GET /api/library/world-templates',
     CharacterTemplatesRoute: 'GET /api/library/characters',
     DraftsRoute: 'GET /api/builder/drafts',
-    DraftsCreateRoute: 'POST /api/builder/drafts',
     DraftsPathPrefix: '/api/builder/drafts/',
-    DuplicateSuffix: '/duplicate',
     CampaignsPrefix: '/api/campaigns/',
     TurnsSuffix: '/turns',
     CharactersSuffix: '/characters',
@@ -340,6 +355,7 @@ const Fixtures = Object.freeze({
     WaitTimeout: 'Timed out waiting for condition.',
     ButtonNotFoundPrefix: 'Button not found: ',
     ImportedNotice: 'Imported your previous browser draft',
+    SavingStatus: 'Saving...',
     SavedStatus: 'Saved',
     SaveFailedStatus: 'Save failed',
   }),
@@ -1938,6 +1954,345 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
       await waitUntil(() => genCharCalls.length === Fixtures.Two);
       await view.flushAndClose();
       assert.equal(castGenAborted, true);
+    } finally {
+      view.destroy();
+    }
+  });
+
+  it('aborts auto-save on launch, guards open() against wiping typed edits, preserves edits on failed flush before New/Resume, and drops late saves on active draft delete', async () => {
+    const { documentRef, createShellRoot } = createFakeDom();
+    const root = createShellRoot();
+    const container = root.querySelector(Fixtures.Selector.BuilderView);
+    const modalRoot = root.querySelector(Fixtures.Selector.ModalRoot);
+    const confirmModal = new ConfirmModal({ modalRoot, documentRef });
+
+    const listGate = createDeferred();
+    let getDraftCalledDuringOpen = false;
+    const raceOpenView = new BuilderView({
+      container,
+      documentRef,
+      storage: null,
+      api: {
+        listBuilderDrafts: async () => {
+          await listGate.promise;
+          return {
+            items: [
+              {
+                id: Fixtures.DraftIdOne,
+                title: Fixtures.DraftTitleOne,
+                campaignType: Fixtures.CampaignTypeEnsemble,
+                activeSection: BuilderDraftState.Section.Scenario,
+              },
+            ],
+            total: Fixtures.One,
+            nextCursor: null,
+          };
+        },
+        getBuilderDraft: async () => {
+          getDraftCalledDuringOpen = true;
+          return { draft: { id: Fixtures.DraftIdOne, title: Fixtures.DraftTitleOne, draft: BuilderDraftState.createEmptyDraft() } };
+        },
+        createBuilderDraft: async (payload) => ({ draft: { id: Fixtures.DraftIdTwo, ...payload } }),
+      },
+      confirmModal,
+      autoSaveDebounceMs: Fixtures.TimeoutMs,
+    });
+
+    try {
+      const openPromise = raceOpenView.open();
+      const titleInput = container.querySelector(Fixtures.Selector.ScenarioTitle);
+      titleInput.value = Fixtures.FreshUserTitle;
+      titleInput.dispatchEvent({ type: Fixtures.InputEvent, target: titleInput });
+      listGate.resolve();
+      await openPromise;
+      assert.equal(getDraftCalledDuringOpen, false);
+      assert.equal(container.querySelector(Fixtures.Selector.ScenarioTitle).value, Fixtures.FreshUserTitle);
+    } finally {
+      raceOpenView.destroy();
+    }
+
+    let saveAbortedOnLaunch = false;
+    const launchSaveGate = createDeferred();
+    let launchCalls = Fixtures.Zero;
+    let savedAfterLaunch = false;
+    const launchView = new BuilderView({
+      container,
+      documentRef,
+      storage: null,
+      api: {
+        listBuilderDrafts: async () => ({
+          items: [
+            {
+              id: Fixtures.DraftIdOne,
+              title: Fixtures.DraftTitleOne,
+              campaignType: Fixtures.CampaignTypeEnsemble,
+              activeSection: BuilderDraftState.Section.Scenario,
+            },
+          ],
+          total: Fixtures.One,
+          nextCursor: null,
+        }),
+        getBuilderDraft: async () => {
+          const loaded = BuilderDraftState.createEmptyDraft();
+          loaded.scenario.title = Fixtures.DraftTitleOne;
+          return {
+            draft: {
+              id: Fixtures.DraftIdOne,
+              title: Fixtures.DraftTitleOne,
+              campaignType: Fixtures.CampaignTypeEnsemble,
+              activeSection: BuilderDraftState.Section.Scenario,
+              draft: loaded,
+            },
+          };
+        },
+        updateBuilderDraft: async (id, payload, { signal } = {}) => {
+          if (launchCalls > Fixtures.Zero) {
+            savedAfterLaunch = true;
+          }
+          signal?.addEventListener(Fixtures.AbortEvent, () => {
+            saveAbortedOnLaunch = true;
+            const abortErr = new Error(Fixtures.AbortMessage);
+            abortErr.name = Fixtures.AbortErrorName;
+            launchSaveGate.reject(abortErr);
+          });
+          await launchSaveGate.promise;
+          return { draft: { id, ...payload } };
+        },
+        createCampaignFromWizard: async () => {
+          launchCalls += Fixtures.One;
+          return { campaign: { id: Fixtures.CampaignId, title: Fixtures.DraftTitleEdited } };
+        },
+      },
+      confirmModal,
+      autoSaveDebounceMs: Fixtures.FastDebounceMs,
+    });
+
+    try {
+      await launchView.open();
+      const titleInput = container.querySelector(Fixtures.Selector.ScenarioTitle);
+      titleInput.value = Fixtures.DraftTitleEdited;
+      titleInput.dispatchEvent({ type: Fixtures.InputEvent, target: titleInput });
+      await waitUntil(() => container.querySelector(Fixtures.Selector.AutoSaveStatus)?.textContent === Fixtures.Messages.SavingStatus);
+
+      container.querySelector(Fixtures.Selector.SectionOpeningBtn).click();
+      container.querySelector(Fixtures.Selector.CreateCampaignBtn).click();
+      await waitUntil(() => launchCalls === Fixtures.One);
+      assert.equal(saveAbortedOnLaunch, true);
+      assert.equal(savedAfterLaunch, false);
+    } finally {
+      launchView.destroy();
+    }
+
+    let failFlush = true;
+    let resumeFetched = false;
+    const lateDeleteSaveGate = createDeferred();
+    let deleteSaveAborted = false;
+    let updateCount = Fixtures.Zero;
+    const guardView = new BuilderView({
+      container,
+      documentRef,
+      storage: null,
+      api: {
+        listBuilderDrafts: async () => ({
+          items: [
+            {
+              id: Fixtures.DraftIdOne,
+              title: Fixtures.DraftTitleOne,
+              campaignType: Fixtures.CampaignTypeEnsemble,
+              activeSection: BuilderDraftState.Section.Scenario,
+            },
+            {
+              id: Fixtures.DraftIdTwo,
+              title: Fixtures.DraftTitleTwo,
+              campaignType: Fixtures.CampaignTypeSolo,
+              activeSection: BuilderDraftState.Section.Scenario,
+            },
+          ],
+          total: Fixtures.Two,
+          nextCursor: null,
+        }),
+        getBuilderDraft: async (id) => {
+          if (id === Fixtures.DraftIdTwo) {
+            resumeFetched = true;
+          }
+          const loaded = BuilderDraftState.createEmptyDraft();
+          loaded.scenario.title = id === Fixtures.DraftIdOne ? Fixtures.DraftTitleOne : Fixtures.DraftTitleTwo;
+          return {
+            draft: {
+              id,
+              title: loaded.scenario.title,
+              campaignType: Fixtures.CampaignTypeEnsemble,
+              activeSection: BuilderDraftState.Section.Scenario,
+              draft: loaded,
+            },
+          };
+        },
+        updateBuilderDraft: async (id, payload, { signal } = {}) => {
+          updateCount += Fixtures.One;
+          if (failFlush) {
+            throw new Error(Fixtures.SaveErrorMessage);
+          }
+          signal?.addEventListener(Fixtures.AbortEvent, () => {
+            deleteSaveAborted = true;
+          });
+          await lateDeleteSaveGate.promise;
+          return { draft: { id, ...payload } };
+        },
+        deleteBuilderDraft: async (id) => ({ deleted: true, id }),
+      },
+      confirmModal,
+      autoSaveDebounceMs: Fixtures.FastDebounceMs,
+      searchDebounceMs: Fixtures.FastDebounceMs,
+    });
+
+    try {
+      await guardView.open();
+      const titleInput = container.querySelector(Fixtures.Selector.ScenarioTitle);
+      titleInput.value = Fixtures.DraftTitleEdited;
+      titleInput.dispatchEvent({ type: Fixtures.InputEvent, target: titleInput });
+
+      container.querySelector(Fixtures.Selector.NewDraftBtn).click();
+      await waitUntil(() => container.querySelector(Fixtures.Selector.AutoSaveStatus)?.textContent === Fixtures.Messages.SaveFailedStatus);
+      assert.equal(container.querySelector(Fixtures.Selector.ScenarioTitle).value, Fixtures.DraftTitleEdited);
+      assert.ok(container.querySelector(Fixtures.Selector.AlertHost).textContent.includes(Fixtures.SaveErrorMessage));
+
+      container.querySelector(Fixtures.Selector.DraftsToggleBtn).click();
+      const searchInput = container.querySelector(Fixtures.Selector.DraftsSearch);
+      searchInput.focus();
+      searchInput.value = Fixtures.DraftTitleTwo;
+      searchInput.dispatchEvent({ type: Fixtures.InputEvent, target: searchInput });
+      await new Promise((resolve) => setTimeout(resolve, Fixtures.FastDebounceMs * Fixtures.Three));
+      assert.equal(documentRef.activeElement?.id, container.querySelector(Fixtures.Selector.DraftsSearch)?.id);
+
+      container.querySelector(`${Fixtures.Selector.DraftResumePrefix}${Fixtures.DraftIdTwo}`).click();
+      await new Promise((resolve) => setTimeout(resolve, Fixtures.FastDebounceMs * Fixtures.Two));
+      assert.equal(resumeFetched, false);
+      assert.equal(container.querySelector(Fixtures.Selector.ScenarioTitle).value, Fixtures.DraftTitleEdited);
+
+      failFlush = false;
+      const callsBeforeDeleteRace = updateCount;
+      titleInput.value = Fixtures.FreshUserTitle;
+      titleInput.dispatchEvent({ type: Fixtures.InputEvent, target: titleInput });
+      await waitUntil(() => updateCount > callsBeforeDeleteRace);
+
+      container.querySelector(`${Fixtures.Selector.DraftDeletePrefix}${Fixtures.DraftIdOne}`).click();
+      findButtonByText(modalRoot, Fixtures.Dom.DeleteDraftConfirmLabel).click();
+      await waitUntil(() => container.querySelector(Fixtures.Selector.ScenarioTitle)?.value === Fixtures.Empty);
+      assert.equal(deleteSaveAborted, true);
+
+      lateDeleteSaveGate.resolve();
+      await new Promise((resolve) => setTimeout(resolve, Fixtures.FastDebounceMs * Fixtures.Two));
+      assert.equal(container.querySelector(`${Fixtures.Selector.DraftDeletePrefix}${Fixtures.DraftIdOne}`), null);
+    } finally {
+      guardView.destroy();
+    }
+  });
+
+  it('validates empty fact text, skips stale scribeInterval for Solo, auto-expands cadence on error, clears aria-invalid on edit, and fixes Cast re-indexing, live slug title, and Appearance collapse', async () => {
+    const factDraft = BuilderDraftState.createEmptyDraft();
+    factDraft.scenario.title = Fixtures.DraftTitleOne;
+    factDraft.opening.facts.push({ key: Fixtures.FactKeyWeather, text: Fixtures.Empty });
+    const factValidation = BuilderDraftState.validateFullDraft(factDraft);
+    assert.equal(factValidation.valid, false);
+    assert.ok(
+      factValidation.errors.some(
+        (err) => err.fieldId === `${BuilderDraftState.FieldIds.OpeningFactTextPrefix}${Fixtures.Zero}`,
+      ),
+    );
+
+    const soloDraft = BuilderDraftState.createEmptyDraft({ campaignType: Fixtures.CampaignTypeSolo });
+    soloDraft.scenario.title = Fixtures.DraftTitleOne;
+    soloDraft.cadence.scribeInterval = Fixtures.InvalidCadenceText;
+    assert.equal(BuilderDraftState.validateFullDraft(soloDraft).valid, true);
+
+    const { documentRef, createShellRoot } = createFakeDom();
+    const root = createShellRoot();
+    const container = root.querySelector(Fixtures.Selector.BuilderView);
+    const modalRoot = root.querySelector(Fixtures.Selector.ModalRoot);
+    const confirmModal = new ConfirmModal({ modalRoot, documentRef });
+
+    const view = new BuilderView({
+      container,
+      documentRef,
+      storage: null,
+      api: {
+        listBuilderDrafts: async () => ({ items: [], total: Fixtures.Zero, nextCursor: null }),
+        createBuilderDraft: async (payload) => ({ draft: { id: Fixtures.DraftIdOne, ...payload } }),
+        updateBuilderDraft: async (id, payload) => ({ draft: { id, ...payload } }),
+      },
+      confirmModal,
+      autoSaveDebounceMs: Fixtures.TimeoutMs,
+    });
+
+    try {
+      await view.open();
+      const titleInput = container.querySelector(Fixtures.Selector.ScenarioTitle);
+      titleInput.value = Fixtures.DraftTitleOne;
+      titleInput.dispatchEvent({ type: Fixtures.InputEvent, target: titleInput });
+
+      const timeRollInput = container.querySelector(Fixtures.Selector.CadenceTimeRollOdds);
+      timeRollInput.value = Fixtures.InvalidCadenceText;
+      timeRollInput.dispatchEvent({ type: Fixtures.InputEvent, target: timeRollInput });
+
+      const cadenceSectionBefore = container.querySelector(Fixtures.Selector.ModelsCadenceSection);
+      assert.equal(cadenceSectionBefore.open, false);
+
+      container.querySelector(Fixtures.Selector.SectionOpeningBtn).click();
+      container.querySelector(Fixtures.Selector.CreateCampaignBtn).click();
+
+      const cadenceSectionAfter = container.querySelector(Fixtures.Selector.ModelsCadenceSection);
+      assert.equal(cadenceSectionAfter.open, true);
+      const focusedTimeRoll = container.querySelector(Fixtures.Selector.CadenceTimeRollOdds);
+      assert.equal(focusedTimeRoll.getAttribute(Fixtures.AriaInvalid), Fixtures.TrueStr);
+      assert.equal(documentRef.activeElement, focusedTimeRoll);
+
+      focusedTimeRoll.value = String(Fixtures.Six);
+      focusedTimeRoll.dispatchEvent({ type: Fixtures.InputEvent, target: focusedTimeRoll });
+      assert.equal(focusedTimeRoll.getAttribute(Fixtures.AriaInvalid), null);
+
+      const typeSelect = container.querySelector(Fixtures.Selector.CampaignTypeSelect);
+      const scribeInput = container.querySelector(Fixtures.Selector.CadenceScribeInterval);
+      scribeInput.value = Fixtures.InvalidCadenceText;
+      scribeInput.dispatchEvent({ type: Fixtures.InputEvent, target: scribeInput });
+      typeSelect.value = Fixtures.CampaignTypeSolo;
+      typeSelect.dispatchEvent({ type: Fixtures.ChangeEvent, target: typeSelect });
+      assert.equal(container.querySelector(Fixtures.Selector.CadenceTimeRollOdds).getAttribute(Fixtures.AriaInvalid), null);
+
+      container.querySelector(Fixtures.Selector.SectionCastBtn).click();
+      container.querySelector(Fixtures.Selector.CastAddBlankBtn).click();
+      container.querySelector(Fixtures.Selector.CastAddBlankBtn).click();
+
+      const castNameZero = container.querySelector(Fixtures.Selector.CastNameZero);
+      castNameZero.value = Fixtures.CastCustomName;
+      castNameZero.dispatchEvent({ type: Fixtures.InputEvent, target: castNameZero });
+      const cardZeroTitle = container.querySelector(Fixtures.Selector.CastCardZero).querySelector(Fixtures.Selector.ItemTitleClass);
+      assert.ok(cardZeroTitle.textContent.includes(Fixtures.CastCustomSlug));
+
+      const castSlugZero = container.querySelector(Fixtures.Selector.CastSlugZero);
+      castSlugZero.value = Fixtures.CastManualSlug;
+      castSlugZero.dispatchEvent({ type: Fixtures.InputEvent, target: castSlugZero });
+      assert.ok(cardZeroTitle.textContent.includes(Fixtures.CastManualSlug));
+
+      const appearanceDetails = container.querySelector(Fixtures.Selector.CastGroupZeroAppearance);
+      assert.equal(appearanceDetails.open, true);
+      appearanceDetails.open = false;
+      appearanceDetails.dispatchEvent({ type: Fixtures.ToggleEvent, target: appearanceDetails });
+
+      const personalityOne = container.querySelector(Fixtures.Selector.CastGroupOnePersonality);
+      personalityOne.open = true;
+      personalityOne.dispatchEvent({ type: Fixtures.ToggleEvent, target: personalityOne });
+
+      const loreTextOne = container.querySelector(Fixtures.Selector.CastLoreTextOne);
+      loreTextOne.value = Fixtures.CastLoreDraftText;
+      loreTextOne.dispatchEvent({ type: Fixtures.InputEvent, target: loreTextOne });
+
+      container.querySelector(Fixtures.Selector.CastSaveLibToggleOne).click();
+      assert.equal(container.querySelector(Fixtures.Selector.CastGroupZeroAppearance).open, false);
+
+      container.querySelector(Fixtures.Selector.CastRemoveZero).click();
+      assert.equal(container.querySelector(Fixtures.Selector.CastLoreTextZero).value, Fixtures.CastLoreDraftText);
+      assert.ok(container.querySelector(Fixtures.Selector.CastSaveLibLabelZero) !== null);
+      assert.equal(container.querySelector(Fixtures.Selector.CastGroupZeroPersonality).open, true);
     } finally {
       view.destroy();
     }

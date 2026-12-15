@@ -999,6 +999,9 @@ export class InspectorDrawer {
     warnings: [],
     prefilledDefaults: false,
     editingGlobalDefaults: false,
+    modelDraftDirty: false,
+    nonModelDraftDirty: false,
+    globalDraftDirty: false,
     draft: {
       models: InspectorDrawer.#buildEmptyModelsDraft(),
       sampling: InspectorDrawer.#buildSamplingDraft(null),
@@ -1140,7 +1143,8 @@ export class InspectorDrawer {
     this.#isOpen = Boolean(open);
     const wasEditingGlobal = this.#settingsData.editingGlobalDefaults;
     this.#settingsData.editingGlobalDefaults = false;
-    if (this.#campaign !== null) {
+    this.#settingsData.globalDraftDirty = false;
+    if (this.#campaign !== null && !this.#settingsData.modelDraftDirty) {
       this.#hydrateCampaignModelDraft();
     }
     if (this.#isOpen) {
@@ -1331,10 +1335,10 @@ export class InspectorDrawer {
 
   /**
    * @param {object | null} campaign
-   * @param {{resetDraft?: boolean, skipEncounterLoad?: boolean}} [options]
+   * @param {{resetDraft?: boolean, skipEncounterLoad?: boolean, forceSettingsHydrate?: boolean}} [options]
    * @returns {void}
    */
-  setCampaign(campaign, { resetDraft = true, skipEncounterLoad = false } = {}) {
+  setCampaign(campaign, { resetDraft = true, skipEncounterLoad = false, forceSettingsHydrate = false } = {}) {
     const previousId = this.#campaign?.id ?? null;
     this.#campaign = campaign;
     const nextId = campaign?.id ?? null;
@@ -1348,6 +1352,8 @@ export class InspectorDrawer {
       this.#liveHooks = [];
       this.#nowAbsentOpen.clear();
       this.#settingsData.editingGlobalDefaults = false;
+      this.#settingsData.modelDraftDirty = false;
+      this.#settingsData.globalDraftDirty = false;
       this.#settingsData.error = InspectorDrawer.#EmptyText;
       this.#setSettingsSuccess(InspectorDrawer.#EmptyText);
       this.#sceneStyleRequestSeq += InspectorDrawer.#SceneParticipants.One;
@@ -1372,10 +1378,13 @@ export class InspectorDrawer {
       this.#hydrateSceneDraftFromCampaign(campaign);
       this.#resetQuickAddNpcState();
       this.#sceneError = InspectorDrawer.#EmptyText;
-      if (campaign !== null) {
-        this.#hydrateCampaignModelDraft();
-      } else if (this.#settingsData.serverSettings !== null) {
-        this.#hydrateNoCampaignModelDraft(this.#settingsData.serverSettings);
+      if (previousId !== nextId || forceSettingsHydrate || !this.#settingsData.modelDraftDirty) {
+        this.#settingsData.modelDraftDirty = false;
+        if (campaign !== null) {
+          this.#hydrateCampaignModelDraft();
+        } else if (this.#settingsData.serverSettings !== null) {
+          this.#hydrateNoCampaignModelDraft(this.#settingsData.serverSettings);
+        }
       }
     }
     this.#encountersTab.setCampaign(campaign, { resetDraft });
@@ -1899,20 +1908,46 @@ export class InspectorDrawer {
 
   /**
    * @param {object} settings
+   * @param {{forceModelHydrate?: boolean, forceNonModelHydrate?: boolean, forceGlobalHydrate?: boolean}} [options]
    * @returns {void}
    */
-  setSettings(settings) {
+  setSettings(settings, { forceModelHydrate = false, forceNonModelHydrate = false, forceGlobalHydrate = false } = {}) {
     this.#settingsData.serverSettings = settings;
-    this.#hydrateGlobalNonModelDraft(settings);
-    this.#hydrateGlobalModelDraft();
+    this.#brainTab.setTurnsInFull(settings.brainRoundTurns);
+    const anyForce = forceModelHydrate || forceNonModelHydrate || forceGlobalHydrate;
+    const anyDirtyBefore =
+      this.#settingsData.modelDraftDirty ||
+      this.#settingsData.nonModelDraftDirty ||
+      this.#settingsData.globalDraftDirty;
+    if (forceNonModelHydrate || !this.#settingsData.nonModelDraftDirty) {
+      this.#settingsData.nonModelDraftDirty = false;
+      this.#hydrateGlobalNonModelDraft(settings);
+    }
+    if (forceGlobalHydrate || !this.#settingsData.globalDraftDirty) {
+      this.#settingsData.globalDraftDirty = false;
+      this.#hydrateGlobalModelDraft();
+    }
     if (this.#campaign === null) {
-      this.#hydrateNoCampaignModelDraft(settings);
-    } else if (!this.#settingsData.clearingKey) {
+      if (forceModelHydrate || !this.#settingsData.modelDraftDirty) {
+        this.#settingsData.modelDraftDirty = false;
+        this.#hydrateNoCampaignModelDraft(settings);
+      }
+    } else if (!this.#settingsData.clearingKey && (forceModelHydrate || !this.#settingsData.modelDraftDirty)) {
+      this.#settingsData.modelDraftDirty = false;
       this.#hydrateCampaignModelDraft();
     }
-    this.#settingsData.error = InspectorDrawer.#EmptyText;
-    this.#brainTab.setTurnsInFull(settings.brainRoundTurns);
-    this.render();
+    if (anyForce || !anyDirtyBefore) {
+      this.#settingsData.error = InspectorDrawer.#EmptyText;
+    }
+    const hasAnyDirty =
+      this.#settingsData.modelDraftDirty ||
+      this.#settingsData.nonModelDraftDirty ||
+      this.#settingsData.globalDraftDirty;
+    if (this.getActiveTab() === InspectorDrawer.#SettingsTabId && hasAnyDirty) {
+      this.#renderKeepingFocus();
+    } else {
+      this.render();
+    }
   }
 
   /**
@@ -4994,6 +5029,7 @@ export class InspectorDrawer {
               if (!catalog?.defaults) {
                 return;
               }
+              this.#settingsData.globalDraftDirty = true;
               for (const slot of InspectorDrawer.#ModelSlots) {
                 if (typeof catalog.defaults[slot.key] === 'string') {
                   globalDraft.models[slot.key] = catalog.defaults[slot.key];
@@ -5027,6 +5063,9 @@ export class InspectorDrawer {
             targetSampling: globalDraft.sampling,
             busy,
             isCampaignMode: false,
+            onDirty: () => {
+              this.#settingsData.globalDraftDirty = true;
+            },
           });
           this.#appendSettingsAlerts(settingsForm);
 
@@ -5075,6 +5114,7 @@ export class InspectorDrawer {
                 models: { ...globalDraft.models },
                 sampling: samplingResult.sampling,
               });
+              this.#settingsData.globalDraftDirty = false;
               this.#setSettingsSuccess(InspectorDrawer.#SettingsText.GlobalSavedSuccess);
             } catch (saveError) {
               this.#settingsData.error = ErrorText.of(saveError);
@@ -5108,6 +5148,7 @@ export class InspectorDrawer {
             compact: true,
             disabled: busy || (this.#settingsData.serverSettings === null && !catalog?.defaults),
             onClick: () => {
+              this.#settingsData.modelDraftDirty = true;
               const serverModels = this.#settingsData.serverSettings?.models;
               const catalogDefaults = catalog?.defaults;
               for (const slot of InspectorDrawer.#ModelSlots) {
@@ -5143,6 +5184,7 @@ export class InspectorDrawer {
               if (busy) {
                 return;
               }
+              this.#settingsData.globalDraftDirty = false;
               this.#hydrateGlobalModelDraft();
               this.#settingsData.editingGlobalDefaults = true;
               this.#settingsData.error = InspectorDrawer.#EmptyText;
@@ -5162,6 +5204,7 @@ export class InspectorDrawer {
               if (!catalog?.defaults) {
                 return;
               }
+              this.#settingsData.modelDraftDirty = true;
               for (const slot of InspectorDrawer.#ModelSlots) {
                 if (typeof catalog.defaults[slot.key] === 'string') {
                   draft.models[slot.key] = catalog.defaults[slot.key];
@@ -5183,6 +5226,9 @@ export class InspectorDrawer {
           targetSampling: draft.sampling,
           busy,
           isCampaignMode: hasCampaign,
+          onDirty: () => {
+            this.#settingsData.modelDraftDirty = true;
+          },
         });
 
         const oddsGrid = this.#documentRef.createElement('div');
@@ -5198,6 +5244,7 @@ export class InspectorDrawer {
         pubInput.disabled = busy;
         pubInput.addEventListener('input', () => {
           draft.publicOdds = pubInput.value;
+          this.#settingsData.nonModelDraftDirty = true;
         });
         oddsGrid.append(this.#buildField('Default public odds', pubInput));
 
@@ -5211,6 +5258,7 @@ export class InspectorDrawer {
         privInput.disabled = busy;
         privInput.addEventListener('input', () => {
           draft.privateOdds = privInput.value;
+          this.#settingsData.nonModelDraftDirty = true;
         });
         oddsGrid.append(this.#buildField('Default private odds', privInput));
 
@@ -5224,6 +5272,7 @@ export class InspectorDrawer {
         intervalInput.disabled = busy;
         intervalInput.addEventListener('input', () => {
           draft.scribeInterval = intervalInput.value;
+          this.#settingsData.nonModelDraftDirty = true;
         });
         oddsGrid.append(this.#buildField('Default Scribe interval', intervalInput));
 
@@ -5238,6 +5287,7 @@ export class InspectorDrawer {
         bookPassIntervalInput.disabled = busy;
         bookPassIntervalInput.addEventListener(InspectorDrawer.#SettingsText.InputEvent, () => {
           draft.bookPassInterval = bookPassIntervalInput.value;
+          this.#settingsData.nonModelDraftDirty = true;
         });
         oddsGrid.append(this.#buildField(InspectorDrawer.#BookPassIntervalLabel, bookPassIntervalInput));
 
@@ -5252,6 +5302,7 @@ export class InspectorDrawer {
         warnInput.disabled = busy;
         warnInput.addEventListener('input', () => {
           draft.dailyWarnUsd = warnInput.value;
+          this.#settingsData.nonModelDraftDirty = true;
         });
         oddsGrid.append(this.#buildField('Daily spend warning ($)', warnInput));
 
@@ -5266,6 +5317,7 @@ export class InspectorDrawer {
         maxRepliesInput.disabled = busy;
         maxRepliesInput.addEventListener('input', () => {
           draft.maxRepliesPerCharacter = maxRepliesInput.value;
+          this.#settingsData.nonModelDraftDirty = true;
         });
         oddsGrid.append(this.#buildField('Replies per character per turn', maxRepliesInput));
 
@@ -5279,6 +5331,7 @@ export class InspectorDrawer {
         replyReserveInput.disabled = busy;
         replyReserveInput.addEventListener('input', () => {
           draft.replyReserve = replyReserveInput.value;
+          this.#settingsData.nonModelDraftDirty = true;
         });
         oddsGrid.append(this.#buildField('Reply length cap (tokens)', replyReserveInput));
 
@@ -5292,6 +5345,7 @@ export class InspectorDrawer {
         brainRoundTurnsInput.disabled = busy;
         brainRoundTurnsInput.addEventListener('input', () => {
           draft.brainRoundTurns = brainRoundTurnsInput.value;
+          this.#settingsData.nonModelDraftDirty = true;
         });
         oddsGrid.append(this.#buildField(InspectorDrawer.#BrainRoundTurnsLabel, brainRoundTurnsInput));
 
@@ -5306,6 +5360,7 @@ export class InspectorDrawer {
         soloDirectorHistoryTurnsInput.disabled = busy;
         soloDirectorHistoryTurnsInput.addEventListener(InspectorDrawer.#SettingsText.InputEvent, () => {
           draft.soloDirectorHistoryTurns = soloDirectorHistoryTurnsInput.value;
+          this.#settingsData.nonModelDraftDirty = true;
         });
         oddsGrid.append(this.#buildField(InspectorDrawer.#SoloDirectorHistoryTurnsLabel, soloDirectorHistoryTurnsInput));
 
@@ -5320,6 +5375,7 @@ export class InspectorDrawer {
         pedantCheck.disabled = busy;
         pedantCheck.addEventListener('change', () => {
           draft.pedantEnabled = pedantCheck.checked;
+          this.#settingsData.nonModelDraftDirty = true;
         });
         const pedantLabel = this.#documentRef.createElement('span');
         pedantLabel.textContent = 'Enable Pedant continuity checks';
@@ -5342,6 +5398,7 @@ export class InspectorDrawer {
           styleTextarea.disabled = busy;
           styleTextarea.addEventListener('input', () => {
             draft.sceneStyles[styleOpt.value] = styleTextarea.value;
+            this.#settingsData.nonModelDraftDirty = true;
           });
           stylesSection.append(this.#buildField(styleOpt.label, styleTextarea));
         }
@@ -5379,6 +5436,7 @@ export class InspectorDrawer {
 
         avatarModelInput.addEventListener(InspectorDrawer.#SettingsText.InputEvent, () => {
           draft.avatarImageModel = avatarModelInput.value;
+          this.#settingsData.nonModelDraftDirty = true;
           this.#populateModelSelect(avatarModelSelect, draft.avatarImageModel, this.#settingsData.modelFilter, {
             emptyOptionText: InspectorDrawer.#AvatarSettings.EmptyOption,
             imageCapableOnly: true,
@@ -5388,6 +5446,7 @@ export class InspectorDrawer {
         avatarModelSelect.addEventListener(InspectorDrawer.#SettingsText.ChangeEvent, () => {
           draft.avatarImageModel = avatarModelSelect.value;
           avatarModelInput.value = avatarModelSelect.value;
+          this.#settingsData.nonModelDraftDirty = true;
         });
 
         avatarModelGroup.append(
@@ -5426,6 +5485,7 @@ export class InspectorDrawer {
         apiKeyInput.disabled = busy;
         apiKeyInput.addEventListener('input', () => {
           draft.openRouterApiKey = apiKeyInput.value;
+          this.#settingsData.nonModelDraftDirty = true;
         });
         keyCard.append(this.#buildField('Override key (saved to local/secrets.json)', apiKeyInput));
 
@@ -5449,6 +5509,7 @@ export class InspectorDrawer {
               this.render();
               try {
                 await this.#callbacks.onSaveSettings({ openRouterApiKey: null }, { replaceWarnings: false });
+                draft.openRouterApiKey = InspectorDrawer.#EmptyText;
                 this.#setSettingsSuccess(InspectorDrawer.#SettingsText.KeyClearedSuccess);
               } catch (clearError) {
                 this.#settingsData.error = ErrorText.of(clearError);
@@ -5475,6 +5536,8 @@ export class InspectorDrawer {
               if (busy) {
                 return;
               }
+              this.#settingsData.modelDraftDirty = false;
+              this.#settingsData.nonModelDraftDirty = false;
               if (hasCampaign) {
                 this.#setSettingsSuccess(InspectorDrawer.#EmptyText);
                 this.#settingsData.error = InspectorDrawer.#EmptyText;
@@ -5485,7 +5548,11 @@ export class InspectorDrawer {
                 this.render();
               } else if (this.#settingsData.serverSettings !== null) {
                 this.#setSettingsSuccess(InspectorDrawer.#EmptyText);
-                this.setSettings(this.#settingsData.serverSettings);
+                this.setSettings(this.#settingsData.serverSettings, {
+                  forceModelHydrate: true,
+                  forceNonModelHydrate: true,
+                  forceGlobalHydrate: true,
+                });
               }
             },
           }),
@@ -5639,20 +5706,26 @@ export class InspectorDrawer {
             if (hasCampaign) {
               if (typeof this.#callbacks.onSaveCampaignModels === 'function') {
                 await this.#callbacks.onSaveCampaignModels(this.#campaign.id, campaignPatch);
+                this.#settingsData.modelDraftDirty = false;
                 await this.#callbacks.onSaveSettings(globalNonModelPatch, {
                   [InspectorDrawer.#SettingsText.ReplaceWarningsOption]: false,
                 });
+                this.#settingsData.nonModelDraftDirty = false;
               } else {
                 await this.#callbacks.onSaveSettings({
                   ...globalNonModelPatch,
                   ...campaignPatch,
                 });
+                this.#settingsData.modelDraftDirty = false;
+                this.#settingsData.nonModelDraftDirty = false;
               }
             } else {
               await this.#callbacks.onSaveSettings({
                 ...globalNonModelPatch,
                 ...campaignPatch,
               });
+              this.#settingsData.modelDraftDirty = false;
+              this.#settingsData.nonModelDraftDirty = false;
             }
             this.#setSettingsSuccess(InspectorDrawer.#SettingsText.SavedSuccess);
           } catch (saveError) {
@@ -6167,6 +6240,7 @@ export class InspectorDrawer {
    * @returns {void}
    */
   #exitGlobalDefaultsEditor() {
+    this.#settingsData.globalDraftDirty = false;
     this.#hydrateGlobalModelDraft();
     this.#settingsData.editingGlobalDefaults = false;
     this.#settingsData.error = InspectorDrawer.#EmptyText;
@@ -6175,10 +6249,18 @@ export class InspectorDrawer {
   }
 
   /**
-   * @param {{targetForm: HTMLElement, catalogBar: HTMLElement, targetModels: Record<string, string>, targetSampling: Record<string, {temperature: string, minP: string, frequencyPenalty: string, presencePenalty: string, reasoning: string}>, busy: boolean, isCampaignMode?: boolean}} options
+   * @param {{targetForm: HTMLElement, catalogBar: HTMLElement, targetModels: Record<string, string>, targetSampling: Record<string, {temperature: string, minP: string, frequencyPenalty: string, presencePenalty: string, reasoning: string}>, busy: boolean, isCampaignMode?: boolean, onDirty?: (() => void) | null}} options
    * @returns {void}
    */
-  #renderModelAndSamplingFields({ targetForm, catalogBar, targetModels, targetSampling, busy, isCampaignMode = false }) {
+  #renderModelAndSamplingFields({
+    targetForm,
+    catalogBar,
+    targetModels,
+    targetSampling,
+    busy,
+    isCampaignMode = false,
+    onDirty = null,
+  }) {
     const catalog = this.#settingsData.modelCatalog;
     const filterInput = this.#documentRef.createElement(InspectorDrawer.#SettingsText.InputTag);
     filterInput.id = InspectorDrawer.#SettingsText.ModelFilterId;
@@ -6251,6 +6333,7 @@ export class InspectorDrawer {
 
       slotInput.addEventListener(InspectorDrawer.#SettingsText.InputEvent, () => {
         targetModels[slot.key] = slotInput.value;
+        onDirty?.();
         this.#populateModelSelect(slotSelect, targetModels[slot.key], this.#settingsData.modelFilter, {
           emptyOptionText,
         });
@@ -6260,6 +6343,7 @@ export class InspectorDrawer {
         if (slotSelect.value.length > InspectorDrawer.#SettingsNumbers.Zero || isOptionalSlot) {
           targetModels[slot.key] = slotSelect.value;
           slotInput.value = slotSelect.value;
+          onDirty?.();
         }
       });
 
@@ -6281,6 +6365,7 @@ export class InspectorDrawer {
            */
           onInput: (nextValue) => {
             targetSampling[slot.key][spec.field] = nextValue;
+            onDirty?.();
           },
         });
         samplingGrid.append(this.#buildField(spec.label, numericInput));
@@ -6299,6 +6384,7 @@ export class InspectorDrawer {
       reasoningSelect.value = targetSampling[slot.key][InspectorDrawer.#SamplingFields.Reasoning];
       reasoningSelect.addEventListener(InspectorDrawer.#SamplingLabels.ChangeEvent, () => {
         targetSampling[slot.key][InspectorDrawer.#SamplingFields.Reasoning] = reasoningSelect.value;
+        onDirty?.();
       });
       samplingGrid.append(this.#buildField(InspectorDrawer.#SamplingLabels.Reasoning, reasoningSelect));
 

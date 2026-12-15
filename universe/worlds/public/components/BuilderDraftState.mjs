@@ -525,6 +525,7 @@ export class BuilderDraftState {
       FactKeyRequired: 'Opening scene fact key is required.',
       FactKeyInvalid: `Scene fact key must be <= ${BuilderDraftState.Limits.MaxSceneFactKeyLength} chars without <, >, :, or control characters.`,
       FactKeyDuplicate: 'Duplicate opening scene fact key.',
+      FactTextRequired: 'Opening scene fact text is required.',
       FactTextInvalid: `Scene fact text must be <= ${BuilderDraftState.Limits.MaxSceneFactTextLength} chars without <, >, or control characters.`,
       TooManyOpeningTurns: `At most ${BuilderDraftState.Limits.MaxOpeningTurns} opening turns are allowed.`,
       OpeningTurnEmptyBeat: 'Each opening turn must contain at least one non-empty beat after @speaker: markers.',
@@ -1278,7 +1279,12 @@ export class BuilderDraftState {
       });
     }
 
+    const isSoloCampaign = draft.campaignType === BuilderDraftState.CampaignType.Solo;
+    const scribeCadenceKey = BuilderDraftState.CadenceKeys[limits.Zero];
     for (const cadenceKey of BuilderDraftState.CadenceKeys) {
+      if (isSoloCampaign && cadenceKey === scribeCadenceKey) {
+        continue;
+      }
       const rawCadence = String(draft.cadence?.[cadenceKey] ?? cfg.Empty).trim();
       if (rawCadence.length > limits.Zero) {
         const parsedCadence = Number.parseInt(rawCadence, limits.DecimalRadix);
@@ -1287,6 +1293,7 @@ export class BuilderDraftState {
             section: sec.Scenario,
             fieldId: `${ids.CadencePrefix}${cadenceKey}`,
             message: cfg.Errors.CadenceInvalid,
+            expandCadenceSection: true,
           });
         }
       }
@@ -1550,7 +1557,13 @@ export class BuilderDraftState {
           seenFactKeys.add(foldedKey);
         }
       }
-      if (
+      if (cleanText.length === limits.Zero) {
+        errors.push({
+          section: sec.Opening,
+          fieldId: `${ids.OpeningFactTextPrefix}${factIdx}`,
+          message: cfg.Errors.FactTextRequired,
+        });
+      } else if (
         Array.from(cleanText).length > limits.MaxSceneFactTextLength ||
         cfg.Patterns.ForbiddenText.test(cleanText)
       ) {

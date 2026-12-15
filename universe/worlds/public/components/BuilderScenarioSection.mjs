@@ -205,6 +205,13 @@ export class BuilderScenarioSection {
   /**
    * @returns {void}
    */
+  expandModelsCadence() {
+    this.#openKeys.add(BuilderScenarioSection.Settings.ModelsCadenceKey);
+  }
+
+  /**
+   * @returns {void}
+   */
   close() {
     this.#generation += BuilderScenarioSection.Settings.One;
     this.#generating = false;

@@ -291,6 +291,11 @@ export class WorldsApp {
     FalseValue: 'false',
     ClickEvent: 'click',
   });
+  static #SettingsPatchKeys = Object.freeze({
+    Models: 'models',
+    Sampling: 'sampling',
+    OpenRouterApiKey: 'openRouterApiKey',
+  });
 
   #api;
   #rootElement;
@@ -345,6 +350,7 @@ export class WorldsApp {
   #modelCatalogLoading = false;
   #modelCatalogError = '';
   #modelLoadSeq = 0;
+  #settingsRequestSeq = WorldsApp.#Zero;
   #modelAbortController = null;
   #campaigns = [];
   #campaignsTotal = 0;
@@ -540,6 +546,7 @@ export class WorldsApp {
         return this.#api.generateCharacterAvatar(campaignId, characterId, payload, { signal });
       },
       onSaveDefaultImageModel: async (avatarImageModel) => {
+        this.#settingsRequestSeq += WorldsApp.#One;
         const updatedSettings = await this.#api.updateSettings({ avatarImageModel });
         this.#settings = updatedSettings;
         this.#inspectorDrawer.setSettings(updatedSettings);
@@ -993,7 +1000,12 @@ export class WorldsApp {
             } else if (tabId === 'cast' || tabId === 'scene') {
               await this.#refreshCast({ includeArchived: this.#castIncludeArchived });
             } else if (tabId === 'settings') {
+              this.#settingsRequestSeq += WorldsApp.#One;
+              const requestSeq = this.#settingsRequestSeq;
               const latestSettings = await this.#api.getSettings();
+              if (requestSeq !== this.#settingsRequestSeq) {
+                return;
+              }
               this.#settings = latestSettings;
               this.#inspectorDrawer.setSettings(latestSettings);
               this.#avatarEditorModal.setSettings(latestSettings);
@@ -1266,10 +1278,27 @@ export class WorldsApp {
             },
           });
         },
+        /**
+         * @param {Record<string, unknown>} patch
+         * @param {{replaceWarnings?: boolean}} [options]
+         * @returns {Promise<void>}
+         * @throws {Error}
+         */
         onSaveSettings: async (patch, { replaceWarnings = true } = {}) => {
+          this.#settingsRequestSeq += WorldsApp.#One;
           const updatedSettings = await this.#api.updateSettings(patch);
+          const patchKeys = WorldsApp.#SettingsPatchKeys;
+          const hasModelOrSamplingPatch =
+            Object.hasOwn(patch, patchKeys.Models) || Object.hasOwn(patch, patchKeys.Sampling);
+          const hasNonModelPatch = Object.keys(patch).some(
+            (key) => key !== patchKeys.Models && key !== patchKeys.Sampling && key !== patchKeys.OpenRouterApiKey,
+          );
           this.#settings = updatedSettings;
-          this.#inspectorDrawer.setSettings(updatedSettings);
+          this.#inspectorDrawer.setSettings(updatedSettings, {
+            forceModelHydrate: this.#activeCampaignId === null && hasModelOrSamplingPatch,
+            forceNonModelHydrate: hasNonModelPatch,
+            forceGlobalHydrate: hasModelOrSamplingPatch,
+          });
           this.#avatarEditorModal.setSettings(updatedSettings);
           if (replaceWarnings) {
             this.#inspectorDrawer.setSettingsWarnings(updatedSettings.warnings);
@@ -1283,6 +1312,7 @@ export class WorldsApp {
          * @throws {Error}
          */
         onSaveCampaignModels: async (campaignId, patch) => {
+          this.#settingsRequestSeq += WorldsApp.#One;
           const response = await this.#api.updateCampaign(campaignId, patch);
           const { warnings = [], ...cleanCampaign } = response;
           const cleanWarnings = Array.isArray(warnings) ? warnings : [];
@@ -1290,7 +1320,11 @@ export class WorldsApp {
             return entry.id === cleanCampaign.id ? cleanCampaign : entry;
           });
           if (this.#activeCampaignId === cleanCampaign.id) {
-            this.#inspectorDrawer.setCampaign(cleanCampaign, { resetDraft: true, skipEncounterLoad: true });
+            this.#inspectorDrawer.setCampaign(cleanCampaign, {
+              resetDraft: true,
+              skipEncounterLoad: true,
+              forceSettingsHydrate: true,
+            });
           }
           this.#inspectorDrawer.setSettingsWarnings(cleanWarnings);
           return { warnings: cleanWarnings };

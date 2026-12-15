@@ -31,6 +31,7 @@ export class BuilderCharactersSection {
     LorebookPatternSingleLine: /[\p{Cc}\p{Zl}\p{Zp}<>]/u,
     NameCharPattern: /[\p{L}\p{N}]/u,
     WhitespaceSplitPattern: /\s+/,
+    CastGroupKeyPattern: /^builder-cast-group-(\d+)-(.+)$/,
     ValueType: Object.freeze({
       Object: 'object',
       String: 'string',
@@ -282,6 +283,7 @@ export class BuilderCharactersSection {
 
   #generation = BuilderCharactersSection.Settings.Zero;
   #openKeys = new Set();
+  #initializedGroupKeys = new Set();
   #expandedCastIndices = new Set();
   #playerSlugManual = false;
   #castSlugManual = new Set();
@@ -366,6 +368,8 @@ export class BuilderCharactersSection {
    */
   resetDraftUiState() {
     const cfg = BuilderCharactersSection.Settings;
+    this.#openKeys.clear();
+    this.#initializedGroupKeys.clear();
     this.#expandedCastIndices.clear();
     this.#playerSlugManual = false;
     this.#castSlugManual.clear();
@@ -1177,10 +1181,32 @@ export class BuilderCharactersSection {
                 }
               }
               this.#castSlugManual = nextManual;
-              this.#castLoreDrafts.delete(castIndex);
+              const nextLoreDrafts = new Map();
+              for (const [entryIdx, entryDraft] of this.#castLoreDrafts.entries()) {
+                if (entryIdx < castIndex) {
+                  nextLoreDrafts.set(entryIdx, entryDraft);
+                } else if (entryIdx > castIndex) {
+                  nextLoreDrafts.set(entryIdx - cfg.One, entryDraft);
+                }
+              }
+              this.#castLoreDrafts = nextLoreDrafts;
+              const castSavePrefix = `${cfg.RoleCast}${cfg.Hyphen}`;
               if (this.#saveLibTargetKey === saveKey) {
                 this.#saveLibTargetKey = null;
+              } else if (
+                typeof this.#saveLibTargetKey === cfg.ValueType.String &&
+                this.#saveLibTargetKey.startsWith(castSavePrefix)
+              ) {
+                const targetIdx = Number.parseInt(
+                  this.#saveLibTargetKey.slice(castSavePrefix.length),
+                  limits.DecimalRadix,
+                );
+                if (Number.isInteger(targetIdx) && targetIdx > castIndex) {
+                  this.#saveLibTargetKey = `${castSavePrefix}${targetIdx - cfg.One}`;
+                }
               }
+              this.#openKeys = this.#reindexGroupKeySet(this.#openKeys, castIndex);
+              this.#initializedGroupKeys = this.#reindexGroupKeySet(this.#initializedGroupKeys, castIndex);
               this.#onDraftMutated();
               this.#onRerender();
             },
@@ -1202,6 +1228,17 @@ export class BuilderCharactersSection {
           const idGrid = this.#documentRef.createElement(cfg.Tag.Div);
           idGrid.className = cfg.Css.GridTwo;
 
+          /**
+           * @returns {void}
+           */
+          const syncCardTitle = () => {
+            const nextDisplayName = member.name.trim() || cfg.Text.UnnamedCharacter;
+            const nextSlugText = member.slug.trim();
+            titleEl.textContent = nextSlugText.length > cfg.Zero
+              ? `${nextDisplayName} (${cfg.AtPrefix}${nextSlugText})`
+              : nextDisplayName;
+          };
+
           const slugInput = this.#createTextControl({
             id: `${cfg.Ids.CastSlugPrefix}${castIndex}`,
             value: member.slug,
@@ -1212,6 +1249,7 @@ export class BuilderCharactersSection {
             onInput: (nextSlug) => {
               this.#castSlugManual.add(castIndex);
               member.slug = nextSlug;
+              syncCardTitle();
               this.#onDraftMutated();
             },
           });
@@ -1224,14 +1262,12 @@ export class BuilderCharactersSection {
             placeholder: cfg.Text.NamePlaceholder,
             onInput: (nextName) => {
               member.name = nextName;
-              titleEl.textContent = member.slug.trim().length > cfg.Zero
-                ? `${nextName.trim() || cfg.Text.UnnamedCharacter} (${cfg.AtPrefix}${member.slug.trim()})`
-                : (nextName.trim() || cfg.Text.UnnamedCharacter);
               if (!this.#castSlugManual.has(castIndex)) {
                 const takenSlugs = this.#collectTakenSlugs(draft, castIndex);
                 member.slug = BuilderDraftState.deduplicateSlug(nextName, takenSlugs);
                 slugInput.value = member.slug;
               }
+              syncCardTitle();
               this.#onDraftMutated();
             },
           });
@@ -2013,7 +2049,11 @@ export class BuilderCharactersSection {
         continue;
       }
       const sectionKey = `${groupPrefix}${groupDef.key}`;
-      if (groupDef.key === BuilderDraftState.CardGroups[cfg.Zero].key && !this.#openKeys.has(sectionKey)) {
+      if (
+        groupDef.key === BuilderDraftState.CardGroups[cfg.Zero].key &&
+        !this.#initializedGroupKeys.has(sectionKey)
+      ) {
+        this.#initializedGroupKeys.add(sectionKey);
         this.#openKeys.add(sectionKey);
       }
       const collapsible = CollapsibleSection.build({
@@ -2200,6 +2240,31 @@ export class BuilderCharactersSection {
       wrap.append(createBadge());
     }
     return wrap;
+  }
+
+  /**
+   * @param {Set<string>} keySet
+   * @param {number} removedIndex
+   * @returns {Set<string>}
+   */
+  #reindexGroupKeySet(keySet, removedIndex) {
+    const cfg = BuilderCharactersSection.Settings;
+    const limits = BuilderDraftState.Limits;
+    const nextSet = new Set();
+    for (const key of keySet) {
+      const match = cfg.CastGroupKeyPattern.exec(key);
+      if (match === null) {
+        nextSet.add(key);
+        continue;
+      }
+      const keyIdx = Number.parseInt(match[cfg.One], limits.DecimalRadix);
+      if (keyIdx < removedIndex) {
+        nextSet.add(key);
+      } else if (keyIdx > removedIndex) {
+        nextSet.add(`${cfg.Ids.CastGroupPrefix}${keyIdx - cfg.One}${cfg.Hyphen}${match[cfg.Two]}`);
+      }
+    }
+    return nextSet;
   }
 
   /**

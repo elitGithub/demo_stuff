@@ -41585,3 +41585,560 @@ describe(CampaignIdentityUiSuite.SuiteTitle, () => {
     assert.equal(harness.getHrefSetCount(), suite.Number.Zero);
   });
 });
+
+const SettingsDraftHygieneSuite = Object.freeze({
+  SuiteName: 'Settings save & draft-wipe protection (RP #26 Task 3)',
+  Selector: Object.freeze({
+    Drawer: '#inspector-drawer',
+    Backdrop: '#drawer-backdrop',
+    ToggleBtn: '#inspector-toggle-btn',
+    CampaignSelect: '#campaign-select',
+    Form: 'form',
+    SettingsTabLabel: 'Settings',
+    ReasoningPedant: '#settings-reasoning-pedant',
+    PublicOdds: '#settings-public-odds',
+    ModelDirector: '#settings-model-director',
+    GlobalEditorBtn: '#settings-global-defaults-editor',
+    BackToCampaignBtn: '#settings-back-to-campaign',
+    CancelBtn: '#settings-cancel',
+    ComposerBar: '#composer-bar',
+    ComposerInput: '#composer-text-input',
+    SendLabel: 'Send',
+    SceneRibbon: '#scene-ribbon',
+    DangerAlert: 'is-danger',
+  }),
+  Method: Object.freeze({
+    Get: 'GET',
+    Put: 'PUT',
+    Patch: 'PATCH',
+    Post: 'POST',
+  }),
+  Route: Object.freeze({
+    Settings: '/api/settings',
+    CampaignOne: '/api/campaigns/camp-1',
+    CampOneTurns: '/api/campaigns/camp-1/turns',
+  }),
+  Event: Object.freeze({
+    Click: 'click',
+    Input: 'input',
+    Change: 'change',
+    Submit: 'submit',
+    Phase: 'phase',
+    Committed: 'committed',
+    Done: 'done',
+  }),
+  Headers: Object.freeze({
+    ContentType: 'content-type',
+    ContentTypeSse: 'text/event-stream',
+  }),
+  Status: Object.freeze({
+    Ok: 200,
+  }),
+  CampaignId: Object.freeze({
+    Two: 'camp-2',
+  }),
+  Slot: Object.freeze({
+    Pedant: 'pedant',
+  }),
+  Reasoning: Object.freeze({
+    None: 'none',
+    Minimal: 'minimal',
+    Low: 'low',
+    High: 'high',
+  }),
+  Model: Object.freeze({
+    GlobalEditedDirector: 'global/edited-director-hygiene',
+  }),
+  Text: Object.freeze({
+    SettingsTab: 'settings',
+    PublicOddsDefault: '8',
+    PublicOddsEdited: '12',
+    PublicOddsInvalid: '-1',
+    PublicOddsStale: '99',
+    PlayerInput: 'Check the pier gate.',
+    AssistantText: 'Rain slicks the timber pilings.',
+    PlayerName: 'Frost',
+    NarratorName: 'Narrator',
+    UpdatedLocation: 'Moonlit Pier',
+    SaveSettingsError: 'Settings write failed',
+    SseLinePrefixEvent: 'event: ',
+    SseLinePrefixData: '\ndata: ',
+    SseFrameEnd: '\n\n',
+    UserTurnId: 'turn-hygiene-u-1',
+    AssistantTurnId: 'turn-hygiene-a-1',
+    UserBeatId: 'beat-hygiene-u-1',
+    AssistantBeatId: 'beat-hygiene-a-1',
+  }),
+  Number: Object.freeze({
+    Zero: 0,
+    One: 1,
+    Two: 2,
+    PublicOddsEditedNum: 12,
+    PublicOddsStaleNum: 99,
+  }),
+});
+
+describe(SettingsDraftHygieneSuite.SuiteName, () => {
+  /**
+   * @param {Array<{event: string, data: object}>} events
+   * @returns {Response}
+   */
+  function createTurnSseResponse(events) {
+    const suite = SettingsDraftHygieneSuite;
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream({
+      /**
+       * @param {ReadableStreamDefaultController<Uint8Array>} controller
+       * @returns {void}
+       */
+      start(controller) {
+        for (const streamEvent of events) {
+          const frame = `${suite.Text.SseLinePrefixEvent}${streamEvent.event}${suite.Text.SseLinePrefixData}${JSON.stringify(streamEvent.data)}${suite.Text.SseFrameEnd}`;
+          controller.enqueue(encoder.encode(frame));
+        }
+        controller.close();
+      },
+    });
+    return new Response(stream, {
+      status: suite.Status.Ok,
+      headers: { [suite.Headers.ContentType]: suite.Headers.ContentTypeSse },
+    });
+  }
+
+  /**
+   * @param {string} pedantReasoning
+   * @param {number} [publicOdds]
+   * @returns {object}
+   */
+  function buildSettingsWithPedantReasoning(pedantReasoning, publicOdds = Number(SettingsDraftHygieneSuite.Text.PublicOddsDefault)) {
+    const baseSettings = buildBrowserSettings();
+    return {
+      ...baseSettings,
+      publicOdds,
+      sampling: {
+        ...baseSettings.sampling,
+        [SettingsDraftHygieneSuite.Slot.Pedant]: {
+          ...baseSettings.sampling[SettingsDraftHygieneSuite.Slot.Pedant],
+          reasoning: pedantReasoning,
+        },
+      },
+    };
+  }
+
+  it('preserves unsaved Pedant reasoning edit when a slow GET /api/settings resolves after editing and persists on Save', async (testContext) => {
+    const suite = SettingsDraftHygieneSuite;
+    const deferredGetSettings = createDeferred();
+    let settingsGetCount = suite.Number.Zero;
+    let currentSettings = buildSettingsWithPedantReasoning(suite.Reasoning.Minimal);
+    let currentCampaign = {
+      ...BrowserCampaign,
+      models: { ...currentSettings.models },
+      sampling: { ...currentSettings.sampling },
+    };
+
+    const harness = createBrowserHarness({
+      routeOverride: async (request) => {
+        if (request.method === suite.Method.Get && request.path === suite.Route.Settings) {
+          settingsGetCount += suite.Number.One;
+          if (settingsGetCount === suite.Number.One) {
+            return { status: suite.Status.Ok, body: currentSettings };
+          }
+          const resolvedBody = await deferredGetSettings.promise;
+          return { status: suite.Status.Ok, body: resolvedBody };
+        }
+        if (request.method === suite.Method.Patch && request.path === suite.Route.CampaignOne) {
+          currentCampaign = { ...currentCampaign, ...request.body };
+          return { status: suite.Status.Ok, body: currentCampaign };
+        }
+        if (request.method === suite.Method.Put && request.path === suite.Route.Settings) {
+          currentSettings = { ...currentSettings, ...request.body, warnings: [] };
+          return { status: suite.Status.Ok, body: currentSettings };
+        }
+        return null;
+      },
+    });
+    testContext.after(() => {
+      harness.app.destroy();
+    });
+
+    await harness.app.init();
+    const drawerEl = harness.shell.querySelector(suite.Selector.Drawer);
+    await findButton(drawerEl, suite.Selector.SettingsTabLabel).dispatchEvent(suite.Event.Click);
+
+    const pedantSelect = drawerEl.querySelector(suite.Selector.ReasoningPedant);
+    assert.equal(pedantSelect.value, suite.Reasoning.Minimal);
+    pedantSelect.value = suite.Reasoning.Low;
+    await pedantSelect.dispatchEvent(suite.Event.Change);
+
+    deferredGetSettings.resolve(buildSettingsWithPedantReasoning(suite.Reasoning.Minimal));
+    await settleApp();
+
+    assert.equal(drawerEl.querySelector(suite.Selector.ReasoningPedant).value, suite.Reasoning.Low);
+
+    await drawerEl.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    const patchRequests = harness.requests.filter(
+      (request) => request.method === suite.Method.Patch && request.path === suite.Route.CampaignOne,
+    );
+    assert.equal(patchRequests.length, suite.Number.One);
+    assert.equal(
+      patchRequests[suite.Number.Zero].body.sampling[suite.Slot.Pedant].reasoning,
+      suite.Reasoning.Low,
+    );
+    assert.deepEqual(harness.unexpected, []);
+  });
+
+  it('discards stale GET /api/settings arriving after Save completes', async (testContext) => {
+    const suite = SettingsDraftHygieneSuite;
+    const deferredGetSettings = createDeferred();
+    let settingsGetCount = suite.Number.Zero;
+    let currentSettings = buildSettingsWithPedantReasoning(suite.Reasoning.Minimal);
+    let currentCampaign = {
+      ...BrowserCampaign,
+      models: { ...currentSettings.models },
+      sampling: { ...currentSettings.sampling },
+    };
+
+    const harness = createBrowserHarness({
+      routeOverride: async (request) => {
+        if (request.method === suite.Method.Get && request.path === suite.Route.Settings) {
+          settingsGetCount += suite.Number.One;
+          if (settingsGetCount === suite.Number.One) {
+            return { status: suite.Status.Ok, body: currentSettings };
+          }
+          const resolvedBody = await deferredGetSettings.promise;
+          return { status: suite.Status.Ok, body: resolvedBody };
+        }
+        if (request.method === suite.Method.Patch && request.path === suite.Route.CampaignOne) {
+          currentCampaign = { ...currentCampaign, ...request.body };
+          return { status: suite.Status.Ok, body: currentCampaign };
+        }
+        if (request.method === suite.Method.Put && request.path === suite.Route.Settings) {
+          currentSettings = { ...currentSettings, ...request.body, warnings: [] };
+          return { status: suite.Status.Ok, body: currentSettings };
+        }
+        return null;
+      },
+    });
+    testContext.after(() => {
+      harness.app.destroy();
+    });
+
+    await harness.app.init();
+    const drawerEl = harness.shell.querySelector(suite.Selector.Drawer);
+    await findButton(drawerEl, suite.Selector.SettingsTabLabel).dispatchEvent(suite.Event.Click);
+
+    const pedantSelect = drawerEl.querySelector(suite.Selector.ReasoningPedant);
+    pedantSelect.value = suite.Reasoning.Low;
+    await pedantSelect.dispatchEvent(suite.Event.Change);
+
+    await drawerEl.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.equal(drawerEl.querySelector(suite.Selector.ReasoningPedant).value, suite.Reasoning.Low);
+
+    deferredGetSettings.resolve(
+      buildSettingsWithPedantReasoning(suite.Reasoning.Minimal, suite.Number.PublicOddsStaleNum),
+    );
+    await settleApp();
+
+    assert.equal(drawerEl.querySelector(suite.Selector.ReasoningPedant).value, suite.Reasoning.Low);
+    assert.equal(drawerEl.querySelector(suite.Selector.PublicOdds).value, suite.Text.PublicOddsDefault);
+    assert.notEqual(drawerEl.querySelector(suite.Selector.PublicOdds).value, suite.Text.PublicOddsStale);
+    assert.deepEqual(harness.unexpected, []);
+  });
+
+  it('preserves dirty Pedant reasoning edit across a background turn commit while editing Settings and saves it', async (testContext) => {
+    const suite = SettingsDraftHygieneSuite;
+    const initialSettings = buildSettingsWithPedantReasoning(suite.Reasoning.Minimal);
+    let currentCampaign = {
+      ...BrowserCampaign,
+      models: { ...initialSettings.models },
+      sampling: { ...initialSettings.sampling },
+    };
+    const updatedSceneState = {
+      ...BrowserCampaign.sceneState,
+      location: suite.Text.UpdatedLocation,
+    };
+
+    const harness = createBrowserHarness({
+      routeOverride: (request) => {
+        if (request.method === suite.Method.Get && request.path === suite.Route.Settings) {
+          return { status: suite.Status.Ok, body: initialSettings };
+        }
+        if (request.method === suite.Method.Post && request.path === suite.Route.CampOneTurns) {
+          return createTurnSseResponse([
+            {
+              event: suite.Event.Phase,
+              data: { phase: TurnEngine.Settings.Phase.Narrating },
+            },
+            {
+              event: suite.Event.Committed,
+              data: {
+                sceneState: updatedSceneState,
+                userTurn: {
+                  id: suite.Text.UserTurnId,
+                  seq: suite.Number.One,
+                  role: TurnRole.User,
+                  mode: TurnMode.Normal,
+                  rawText: suite.Text.PlayerInput,
+                  beats: [
+                    {
+                      id: suite.Text.UserBeatId,
+                      seq: suite.Number.One,
+                      speakerType: SpeakerType.Player,
+                      speakerName: suite.Text.PlayerName,
+                      text: suite.Text.PlayerInput,
+                    },
+                  ],
+                },
+                assistantTurn: {
+                  id: suite.Text.AssistantTurnId,
+                  seq: suite.Number.Two,
+                  role: TurnRole.Assistant,
+                  mode: TurnMode.Normal,
+                  rawText: suite.Text.AssistantText,
+                  beats: [
+                    {
+                      id: suite.Text.AssistantBeatId,
+                      seq: suite.Number.One,
+                      speakerType: SpeakerType.Narrator,
+                      speakerName: suite.Text.NarratorName,
+                      text: suite.Text.AssistantText,
+                    },
+                  ],
+                },
+              },
+            },
+            {
+              event: suite.Event.Done,
+              data: {
+                sceneState: updatedSceneState,
+                bookkeepingPending: false,
+              },
+            },
+          ]);
+        }
+        if (request.method === suite.Method.Patch && request.path === suite.Route.CampaignOne) {
+          currentCampaign = { ...currentCampaign, ...request.body };
+          return { status: suite.Status.Ok, body: currentCampaign };
+        }
+        return null;
+      },
+    });
+    testContext.after(() => {
+      harness.app.destroy();
+    });
+
+    await harness.app.init();
+    const drawerEl = harness.shell.querySelector(suite.Selector.Drawer);
+    await findButton(drawerEl, suite.Selector.SettingsTabLabel).dispatchEvent(suite.Event.Click);
+    await settleApp();
+
+    const pedantSelect = drawerEl.querySelector(suite.Selector.ReasoningPedant);
+    pedantSelect.value = suite.Reasoning.Low;
+    await pedantSelect.dispatchEvent(suite.Event.Change);
+
+    const composerBar = harness.shell.querySelector(suite.Selector.ComposerBar);
+    const composerInput = composerBar.querySelector(suite.Selector.ComposerInput);
+    composerInput.value = suite.Text.PlayerInput;
+    await composerInput.dispatchEvent(suite.Event.Input);
+    await findButton(composerBar, suite.Selector.SendLabel).dispatchEvent(suite.Event.Click);
+
+    await waitForUiSyncCondition(
+      () => harness.shell.querySelector(suite.Selector.SceneRibbon).textContent.includes(suite.Text.UpdatedLocation),
+    );
+    assert.equal(drawerEl.querySelector(suite.Selector.ReasoningPedant).value, suite.Reasoning.Low);
+
+    await drawerEl.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    const patchRequests = harness.requests.filter(
+      (request) => request.method === suite.Method.Patch && request.path === suite.Route.CampaignOne,
+    );
+    assert.equal(patchRequests.length, suite.Number.One);
+    assert.equal(
+      patchRequests[suite.Number.Zero].body.sampling[suite.Slot.Pedant].reasoning,
+      suite.Reasoning.Low,
+    );
+    assert.deepEqual(harness.unexpected, []);
+  });
+
+  it('survives drawer close/reopen, resets on Cancel, and hydrates target campaign on campaign switch', async (testContext) => {
+    const suite = SettingsDraftHygieneSuite;
+    const { harness } = createPerCampaignHarness();
+    testContext.after(() => {
+      harness.app.destroy();
+    });
+
+    await harness.app.init();
+    const drawerEl = harness.shell.querySelector(suite.Selector.Drawer);
+    await findButton(drawerEl, suite.Selector.SettingsTabLabel).dispatchEvent(suite.Event.Click);
+    await settleApp();
+
+    const pedantSelect = drawerEl.querySelector(suite.Selector.ReasoningPedant);
+    assert.equal(pedantSelect.value, suite.Reasoning.None);
+    pedantSelect.value = suite.Reasoning.Low;
+    await pedantSelect.dispatchEvent(suite.Event.Change);
+
+    const toggleButton = harness.shell.querySelector(suite.Selector.ToggleBtn);
+    await toggleButton.dispatchEvent(suite.Event.Click);
+    await toggleButton.dispatchEvent(suite.Event.Click);
+    assert.equal(drawerEl.querySelector(suite.Selector.ReasoningPedant).value, suite.Reasoning.Low);
+
+    await drawerEl.querySelector(suite.Selector.CancelBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(drawerEl.querySelector(suite.Selector.ReasoningPedant).value, suite.Reasoning.None);
+
+    const editedSelect = drawerEl.querySelector(suite.Selector.ReasoningPedant);
+    editedSelect.value = suite.Reasoning.Low;
+    await editedSelect.dispatchEvent(suite.Event.Change);
+
+    const campaignSelect = harness.shell.querySelector(suite.Selector.CampaignSelect);
+    campaignSelect.value = suite.CampaignId.Two;
+    await campaignSelect.dispatchEvent(suite.Event.Change);
+    await waitForUiSyncCondition(
+      () => drawerEl.querySelector(suite.Selector.ReasoningPedant).value === suite.Reasoning.None,
+    );
+    assert.equal(drawerEl.querySelector(suite.Selector.ReasoningPedant).value, suite.Reasoning.None);
+    assert.deepEqual(harness.unexpected, []);
+  });
+
+  it('preserves unsaved campaign Pedant reasoning edit when saving inside Global Default Editor', async (testContext) => {
+    const suite = SettingsDraftHygieneSuite;
+    const { harness } = createPerCampaignHarness();
+    testContext.after(() => {
+      harness.app.destroy();
+    });
+
+    await harness.app.init();
+    const drawerEl = harness.shell.querySelector(suite.Selector.Drawer);
+    await findButton(drawerEl, suite.Selector.SettingsTabLabel).dispatchEvent(suite.Event.Click);
+    await settleApp();
+
+    const pedantSelect = drawerEl.querySelector(suite.Selector.ReasoningPedant);
+    pedantSelect.value = suite.Reasoning.Low;
+    await pedantSelect.dispatchEvent(suite.Event.Change);
+
+    await drawerEl.querySelector(suite.Selector.GlobalEditorBtn).dispatchEvent(suite.Event.Click);
+    const globalDirector = drawerEl.querySelector(suite.Selector.ModelDirector);
+    globalDirector.value = suite.Model.GlobalEditedDirector;
+    await globalDirector.dispatchEvent(suite.Event.Input);
+    const globalPedantReasoning = drawerEl.querySelector(suite.Selector.ReasoningPedant);
+    globalPedantReasoning.value = suite.Reasoning.High;
+    await globalPedantReasoning.dispatchEvent(suite.Event.Change);
+
+    await drawerEl.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    await drawerEl.querySelector(suite.Selector.BackToCampaignBtn).dispatchEvent(suite.Event.Click);
+
+    assert.equal(drawerEl.querySelector(suite.Selector.ReasoningPedant).value, suite.Reasoning.Low);
+    assert.deepEqual(harness.unexpected, []);
+  });
+
+  it('keeps active Settings validation error visible across background setSettings when a draft section is dirty', async () => {
+    const suite = SettingsDraftHygieneSuite;
+    const { drawer, drawerEl } = createDrawerHarness();
+    drawer.setSettings(buildSettingsWithPedantReasoning(suite.Reasoning.Minimal));
+
+    const publicOddsInput = drawerEl.querySelector(suite.Selector.PublicOdds);
+    publicOddsInput.value = suite.Text.PublicOddsInvalid;
+    await publicOddsInput.dispatchEvent(suite.Event.Input);
+    await drawerEl.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+
+    const errorsBefore = listAlertTexts(drawerEl, suite.Selector.DangerAlert);
+    assert.equal(errorsBefore.length, suite.Number.One);
+
+    drawer.setSettings(buildSettingsWithPedantReasoning(suite.Reasoning.Minimal));
+    assert.deepEqual(listAlertTexts(drawerEl, suite.Selector.DangerAlert), errorsBefore);
+    assert.equal(drawerEl.querySelector(suite.Selector.PublicOdds).value, suite.Text.PublicOddsInvalid);
+
+    await drawerEl.querySelector(suite.Selector.CancelBtn).dispatchEvent(suite.Event.Click);
+    assert.deepEqual(listAlertTexts(drawerEl, suite.Selector.DangerAlert), []);
+    assert.equal(drawerEl.querySelector(suite.Selector.PublicOdds).value, suite.Text.PublicOddsDefault);
+  });
+
+  it('clears campaign model dirty flag on onSaveCampaignModels success while preserving unsaved non-model edit when onSaveSettings rejects', async () => {
+    const suite = SettingsDraftHygieneSuite;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const drawerEl = shell.querySelector(suite.Selector.Drawer);
+    const baseSettings = buildSettingsWithPedantReasoning(suite.Reasoning.Minimal);
+    let activeCampaign = {
+      ...BrowserCampaign,
+      models: { ...baseSettings.models },
+      sampling: { ...baseSettings.sampling },
+    };
+    let rejectNextSettingsSave = true;
+    const savedSettingsPatches = [];
+
+    const drawer = new InspectorDrawer({
+      drawerElement: drawerEl,
+      backdropElement: shell.querySelector(suite.Selector.Backdrop),
+      documentRef,
+      callbacks: {
+        /**
+         * @param {string} campaignId
+         * @param {object} patch
+         * @returns {Promise<{warnings: Array<string>}>}
+         */
+        onSaveCampaignModels: async (campaignId, patch) => {
+          activeCampaign = {
+            ...activeCampaign,
+            id: campaignId,
+            models: patch.models,
+            sampling: patch.sampling,
+          };
+          drawer.setCampaign(activeCampaign, {
+            resetDraft: true,
+            skipEncounterLoad: true,
+            forceSettingsHydrate: true,
+          });
+          return { warnings: [] };
+        },
+        /**
+         * @param {object} patch
+         * @returns {Promise<void>}
+         * @throws {Error}
+         */
+        onSaveSettings: async (patch) => {
+          if (rejectNextSettingsSave) {
+            throw new Error(suite.Text.SaveSettingsError);
+          }
+          savedSettingsPatches.push(patch);
+          drawer.setSettings(
+            { ...baseSettings, ...patch },
+            { forceModelHydrate: false, forceNonModelHydrate: true, forceGlobalHydrate: false },
+          );
+        },
+      },
+    });
+
+    drawer.setSettings(baseSettings);
+    drawer.setCampaign(activeCampaign);
+    drawer.setTab(suite.Text.SettingsTab);
+
+    const pedantSelect = drawerEl.querySelector(suite.Selector.ReasoningPedant);
+    pedantSelect.value = suite.Reasoning.Low;
+    await pedantSelect.dispatchEvent(suite.Event.Change);
+
+    const publicOddsInput = drawerEl.querySelector(suite.Selector.PublicOdds);
+    publicOddsInput.value = suite.Text.PublicOddsEdited;
+    await publicOddsInput.dispatchEvent(suite.Event.Input);
+
+    await drawerEl.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+
+    assert.deepEqual(
+      listAlertTexts(drawerEl, suite.Selector.DangerAlert),
+      [suite.Text.SaveSettingsError],
+    );
+    assert.equal(drawerEl.querySelector(suite.Selector.ReasoningPedant).value, suite.Reasoning.Low);
+    assert.equal(drawerEl.querySelector(suite.Selector.PublicOdds).value, suite.Text.PublicOddsEdited);
+
+    drawer.setCampaign(activeCampaign, { resetDraft: true, skipEncounterLoad: true });
+    assert.equal(drawerEl.querySelector(suite.Selector.ReasoningPedant).value, suite.Reasoning.Low);
+    assert.equal(drawerEl.querySelector(suite.Selector.PublicOdds).value, suite.Text.PublicOddsEdited);
+
+    rejectNextSettingsSave = false;
+    await drawerEl.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.equal(savedSettingsPatches.length, suite.Number.One);
+    assert.equal(
+      savedSettingsPatches[suite.Number.Zero].publicOdds,
+      suite.Number.PublicOddsEditedNum,
+    );
+    assert.deepEqual(listAlertTexts(drawerEl, suite.Selector.DangerAlert), []);
+  });
+});

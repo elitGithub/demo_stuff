@@ -18,6 +18,7 @@ export class BuilderView {
     StatusDotPrefix: 'builder-status-dot is-',
     SectionBtnPrefix: 'builder-section-btn-',
     TableSectionId: 'builder-table-section',
+    ModelsCadenceSectionId: BuilderScenarioSection.Settings.Ids.ModelsCadenceSection,
     CastFieldPrefix: 'builder-cast-',
     CastIndexPattern: /^builder-cast-[a-z-]+-(\d+)$/,
     ValueType: Object.freeze({
@@ -216,6 +217,7 @@ export class BuilderView {
   #draft;
   #dirty = false;
   #saveSeq = BuilderView.Settings.Zero;
+  #draftSessionSeq = BuilderView.Settings.Zero;
   #saveStatus = BuilderView.Settings.SaveStatus.Idle;
   #saveError = BuilderView.Settings.Empty;
   #saveTimer = null;
@@ -423,10 +425,12 @@ export class BuilderView {
         : null;
       if (requestedId !== null) {
         await this.#loadDraftById(requestedId, openGen);
-      } else if (this.#activeDraftId === null && this.#draftsPage.items.length > cfg.Zero) {
+      } else if (this.#activeDraftId === null && !this.#dirty && this.#draftsPage.items.length > cfg.Zero) {
         await this.#loadDraftById(this.#draftsPage.items[cfg.Zero].id, openGen);
+      } else if (!this.#dirty) {
+        this.#keepRender();
       } else {
-        this.#render();
+        this.#syncHeaderAndRailInPlace();
       }
     } else {
       this.#render();
@@ -514,6 +518,7 @@ export class BuilderView {
    */
   #applyLoadedDraftRecord(record) {
     const cfg = BuilderView.Settings;
+    this.#draftSessionSeq += cfg.One;
     this.#activeDraftId = typeof record?.id === cfg.ValueType.String ? record.id : null;
     this.#activeSection = BuilderDraftState.SectionOrder.includes(record?.activeSection)
       ? record.activeSection
@@ -531,6 +536,16 @@ export class BuilderView {
    */
   #markDraftMutated() {
     const cfg = BuilderView.Settings;
+    if (this.#launching) {
+      return;
+    }
+    if (this.#invalidFieldId !== null) {
+      const invalidEl = this.#container.querySelector(`#${this.#invalidFieldId}`);
+      if (invalidEl !== null) {
+        invalidEl.removeAttribute(cfg.Attr.AriaInvalid);
+      }
+      this.#invalidFieldId = null;
+    }
     this.#dirty = true;
     this.#saveSeq += cfg.One;
     if (this.#saveStatus !== cfg.SaveStatus.Saving) {
@@ -546,26 +561,33 @@ export class BuilderView {
 
   /**
    * @param {{forClose?: boolean}} [options]
-   * @returns {Promise<void>}
+   * @returns {Promise<boolean>}
    */
   async #flushSave({ forClose = false } = {}) {
     const cfg = BuilderView.Settings;
-    if (this.#destroyed || (!this.#isOpen && !forClose)) {
-      return;
+    if (this.#destroyed || this.#launching || (!this.#isOpen && !forClose)) {
+      return false;
     }
     this.#clearSaveTimer();
+    if (!this.#dirty && this.#inFlightSavePromise === null) {
+      return true;
+    }
     if (this.#inFlightSavePromise !== null) {
       try {
         await this.#inFlightSavePromise;
       } catch {
       }
-      if (this.#destroyed || (!this.#isOpen && !forClose) || !this.#dirty) {
-        return;
+      if (this.#destroyed || this.#launching || (!this.#isOpen && !forClose)) {
+        return false;
+      }
+      if (!this.#dirty) {
+        return true;
       }
     }
 
-    while (this.#dirty && !this.#destroyed && (this.#isOpen || forClose)) {
+    while (this.#dirty && !this.#destroyed && !this.#launching && (this.#isOpen || forClose)) {
       const targetSeq = this.#saveSeq;
+      const sessionSeq = this.#draftSessionSeq;
       const draftIdAtStart = this.#activeDraftId;
       const payload = {
         title: BuilderDraftState.sanitizeTitle(this.#draft.scenario.title),
@@ -594,8 +616,13 @@ export class BuilderView {
         if (this.#inFlightSavePromise === savePromise) {
           this.#inFlightSavePromise = null;
         }
-        if (this.#destroyed) {
-          return;
+        if (
+          this.#destroyed ||
+          this.#launching ||
+          sessionSeq !== this.#draftSessionSeq ||
+          (draftIdAtStart !== null && this.#activeDraftId !== draftIdAtStart)
+        ) {
+          return false;
         }
         const savedRecord = response?.draft ?? response;
         if (typeof savedRecord?.id === cfg.ValueType.String) {
@@ -610,7 +637,7 @@ export class BuilderView {
           if (this.#isOpen) {
             this.#syncHeaderAndRailInPlace();
           }
-          break;
+          return true;
         }
       } catch (saveError) {
         if (this.#saveAbort === controller) {
@@ -620,18 +647,29 @@ export class BuilderView {
           this.#inFlightSavePromise = null;
         }
         if (saveError instanceof Error && saveError.name === cfg.AbortErrorName) {
-          return;
+          return false;
         }
-        if (!this.#destroyed) {
-          this.#saveStatus = cfg.SaveStatus.Error;
-          this.#saveError = ErrorText.of(saveError);
-          if (this.#isOpen) {
-            this.#syncHeaderAndRailInPlace();
+        if (
+          this.#destroyed ||
+          this.#launching ||
+          sessionSeq !== this.#draftSessionSeq ||
+          (draftIdAtStart !== null && this.#activeDraftId !== draftIdAtStart)
+        ) {
+          return false;
+        }
+        this.#saveStatus = cfg.SaveStatus.Error;
+        this.#saveError = ErrorText.of(saveError);
+        if (this.#isOpen) {
+          this.#syncHeaderAndRailInPlace();
+          if (!forClose) {
+            this.#setBanner(this.#saveError, cfg.BannerLevel.Danger);
+            this.#renderBannerOnly();
           }
         }
-        break;
+        return false;
       }
     }
+    return !this.#dirty;
   }
 
   /**
@@ -689,7 +727,7 @@ export class BuilderView {
       this.#draftsLoading = true;
     }
     if (!this.#destroyed && this.#isOpen && this.#draftsOpen) {
-      this.#render();
+      this.#keepRender();
     }
 
     try {
@@ -723,7 +761,7 @@ export class BuilderView {
         this.#draftsLoading = false;
         this.#draftsLoadingMore = false;
         if (this.#draftsOpen) {
-          this.#render();
+          this.#keepRender();
         } else {
           this.#syncHeaderAndRailInPlace();
         }
@@ -916,6 +954,7 @@ export class BuilderView {
 
   /**
    * @returns {void}
+   * @throws {Error}
    */
   #render() {
     if (this.#documentRef === null || this.#destroyed || !this.#isOpen) {
@@ -976,11 +1015,15 @@ export class BuilderView {
       disabled: isBusy,
       onClick: async () => {
         if (this.#dirty || this.#inFlightSavePromise !== null) {
-          await this.#flushSave({ forClose: false });
+          const saved = await this.#flushSave({ forClose: false });
+          if (!saved) {
+            return;
+          }
         }
         if (this.#destroyed || !this.#isOpen) {
           return;
         }
+        this.#draftSessionSeq += cfg.One;
         this.#activeDraftId = null;
         this.#activeSection = BuilderDraftState.Section.Scenario;
         this.#draft = BuilderDraftState.createEmptyDraft({ settings: this.#getSettings() });
@@ -1080,7 +1123,10 @@ export class BuilderView {
               disabled: isBusy || isCurrent,
               onClick: async () => {
                 if (this.#dirty || this.#inFlightSavePromise !== null) {
-                  await this.#flushSave({ forClose: false });
+                  const saved = await this.#flushSave({ forClose: false });
+                  if (!saved) {
+                    return;
+                  }
                 }
                 if (!this.#destroyed && this.#isOpen) {
                   await this.#loadDraftById(item.id);
@@ -1141,16 +1187,33 @@ export class BuilderView {
                   busyLabel: cfg.Text.DeleteDraftBusy,
                   onConfirm: async () => {
                     const openGen = this.#openGeneration;
-                    await this.#api.deleteBuilderDraft(item.id);
+                    const isDeletingActive = this.#activeDraftId === item.id;
+                    const wasDirty = this.#dirty;
+                    if (isDeletingActive) {
+                      this.#clearSaveTimer();
+                      this.#abortController(this.#saveAbort);
+                      this.#saveAbort = null;
+                      this.#draftSessionSeq += cfg.One;
+                      this.#dirty = false;
+                    }
+                    try {
+                      await this.#api.deleteBuilderDraft(item.id);
+                    } catch (deleteError) {
+                      if (isDeletingActive && this.#activeDraftId === item.id) {
+                        this.#dirty = wasDirty;
+                      }
+                      throw deleteError;
+                    }
                     if (this.#destroyed || !this.#isOpen || openGen !== this.#openGeneration) {
                       return;
                     }
                     this.#draftsPage.items = this.#draftsPage.items.filter((entry) => entry.id !== item.id);
                     this.#draftsPage.total = Math.max(cfg.Zero, this.#draftsPage.total - cfg.One);
-                    if (this.#activeDraftId === item.id) {
+                    if (isDeletingActive) {
                       this.#activeDraftId = null;
                       this.#dirty = false;
                       this.#saveStatus = cfg.SaveStatus.Idle;
+                      this.#saveError = cfg.Empty;
                       this.#draft = BuilderDraftState.createEmptyDraft({ settings: this.#getSettings() });
                       this.#activeSection = BuilderDraftState.Section.Scenario;
                       this.#charactersSection.resetDraftUiState();
@@ -1310,12 +1373,24 @@ export class BuilderView {
                   this.#charactersSection.expandCastIndex(Number.parseInt(match[cfg.One], BuilderDraftState.Limits.DecimalRadix));
                 }
               }
+              const shouldExpandCadence =
+                firstError.expandCadenceSection === true ||
+                firstError.fieldId.startsWith(BuilderDraftState.FieldIds.CadencePrefix);
+              if (shouldExpandCadence) {
+                this.#scenarioSection.expandModelsCadence();
+              }
               this.#setBanner(firstError.message, cfg.BannerLevel.Danger);
               this.#render();
               if (firstError.expandTableSection === true) {
                 const tableSection = this.#container.querySelector(`#${cfg.TableSectionId}`);
                 if (tableSection !== null) {
                   tableSection.open = true;
+                }
+              }
+              if (shouldExpandCadence) {
+                const cadenceSection = this.#container.querySelector(`#${cfg.ModelsCadenceSectionId}`);
+                if (cadenceSection !== null) {
+                  cadenceSection.open = true;
                 }
               }
               const targetField = this.#container.querySelector(`#${firstError.fieldId}`);
@@ -1329,6 +1404,10 @@ export class BuilderView {
             }
 
             const openGen = this.#openGeneration;
+            this.#clearSaveTimer();
+            this.#abortController(this.#saveAbort);
+            this.#saveAbort = null;
+            this.#draftSessionSeq += cfg.One;
             this.#abortController(this.#launchAbort);
             const controller = new AbortController();
             this.#launchAbort = controller;

@@ -15,9 +15,12 @@ import { AvatarImage } from '../store/AvatarImage.mjs';
 import { CampaignModelSettings } from '../store/CampaignModelSettings.mjs';
 import { CardEntryRules } from '../store/CardEntryRules.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
+import { CharacterTemplate } from '../store/CharacterTemplate.mjs';
+import { LibraryStore } from '../store/LibraryStore.mjs';
 import { RuleDefaults } from '../store/RuleDefaults.mjs';
 import { RuleGroups } from '../store/RuleGroups.mjs';
 import { SqliteStore } from '../store/SqliteStore.mjs';
+import { WorldTemplate } from '../store/WorldTemplate.mjs';
 import { CampaignType } from '../store/enums/CampaignType.mjs';
 import { EncounterNpcPresence } from '../store/enums/EncounterNpcPresence.mjs';
 import { EntryKind } from '../store/enums/EntryKind.mjs';
@@ -543,6 +546,80 @@ export class Router {
       lastError: null,
     }),
   });
+  static #Library = Object.freeze({
+    Segment: 'library',
+    WorldTemplatesSegment: 'world-templates',
+    CharactersSegment: 'characters',
+    RestoreStartersSegment: 'restore-starters',
+    DuplicateSegment: 'duplicate',
+    PreviewSegment: 'preview',
+    SaveAsWorldTemplateSegment: 'save-as-world-template',
+    SaveToLibrarySegment: 'save-to-library',
+    WorldTemplateMaxBodyBytes: 768 * 1024,
+    SegmentCountCollection: 3,
+    SegmentCountItem: 4,
+    SegmentCountAction: 5,
+    SegmentCountAvatarGenerate: 6,
+    SegmentCountSaveWorld: 4,
+    SegmentCountSaveCharacter: 6,
+    LibrarySegmentIndex: 1,
+    ResourceSegmentIndex: 2,
+    ItemIdIndex: 3,
+    ActionSegmentIndex: 4,
+    SubActionSegmentIndex: 5,
+    CampaignActionIndex: 3,
+    CharacterIdIndex: 4,
+    CharacterActionIndex: 5,
+    Param: Object.freeze({
+      Query: 'q',
+      Role: 'role',
+    }),
+    LimitRule: Object.freeze({
+      name: 'limit',
+      min: LibraryStore.Settings.MinLimit,
+      max: LibraryStore.Settings.MaxLimit,
+      defaultValue: LibraryStore.Settings.DefaultLimit,
+    }),
+    Label: Object.freeze({
+      WorldTemplate: 'worldTemplate',
+      WorldTemplateDuplicate: 'worldTemplateDuplicate',
+      WorldTemplatePreview: 'worldTemplatePreview',
+      WorldTemplateRestore: 'worldTemplateRestore',
+      SaveWorldTemplate: 'saveWorldTemplate',
+      CharacterTemplate: 'characterTemplate',
+      CharacterTemplateDuplicate: 'characterTemplateDuplicate',
+      SaveCharacterTemplate: 'saveCharacterTemplate',
+    }),
+    Status: Object.freeze({
+      Ok: 200,
+      Created: 201,
+      NotFound: 404,
+    }),
+    Zero: 0,
+    Messages: Object.freeze({
+      /**
+       * @param {string} templateId
+       * @returns {string}
+       */
+      worldTemplateNotFound(templateId) {
+        return `World template not found: ${templateId}`;
+      },
+      /**
+       * @param {string} templateId
+       * @returns {string}
+       */
+      characterTemplateNotFound(templateId) {
+        return `Character template not found: ${templateId}`;
+      },
+      /**
+       * @param {string} templateId
+       * @returns {string}
+       */
+      characterTemplateAvatarNotFound(templateId) {
+        return `Avatar not found for character template: ${templateId}`;
+      },
+    }),
+  });
 
   #config;
   #store;
@@ -868,6 +945,12 @@ export class Router {
         method === 'POST' &&
         (
           (segments.length >= 2 && segments[1] === Router.#Generator.Segment) ||
+          (segments.length === Router.#Library.SegmentCountAvatarGenerate &&
+            segments[Router.#Library.LibrarySegmentIndex] === Router.#Library.Segment &&
+            segments[Router.#Library.ResourceSegmentIndex] === Router.#Library.CharactersSegment &&
+            segments[Router.#Library.ItemIdIndex].length > Router.#Library.Zero &&
+            segments[Router.#Library.ActionSegmentIndex] === Router.#Avatar.Segment &&
+            segments[Router.#Library.SubActionSegmentIndex] === Router.#Avatar.GenerateSegment) ||
           (segments.length >= 4 &&
             segments[1] === 'campaigns' &&
             segments[2].length > 0 &&
@@ -1666,6 +1749,7 @@ export class Router {
                 'avatarToken',
                 'avatarInitials',
                 'archived',
+                SqliteStore.Settings.SourceTemplateIdField,
               ],
               'character',
             );
@@ -2032,37 +2116,11 @@ export class Router {
                 Router.#Avatar.Messages.avatarNotFound(characterId),
               );
             }
-            const etag = `${Router.#Avatar.ETagPrefix}${characterId}${Router.#Avatar.ETagDash}${avatar.updatedAt}${Router.#Avatar.ETagSuffix}`;
-            const versionParam = searchParams.get(Router.#Avatar.VersionParam);
-            const cacheControl = versionParam !== null && versionParam === avatar.updatedAt
-              ? Router.#Avatar.ImmutableCacheControl
-              : Router.#Avatar.NoStoreCacheControl;
-            const ifNoneMatch = request.headers?.[Router.#Avatar.HeaderIfNoneMatch];
-            if (typeof ifNoneMatch === Router.#Logging.TypeNames.String) {
-              const etagTokens = ifNoneMatch.split(Router.#Avatar.CommaSeparator).map((token) => {
-                const trimmedToken = token.trim();
-                return trimmedToken.startsWith(Router.#Avatar.WeakETagPrefix)
-                  ? trimmedToken.slice(Router.#Avatar.WeakETagPrefix.length).trim()
-                  : trimmedToken;
-              });
-              if (etagTokens.includes(etag) || etagTokens.includes(Router.#Avatar.WildcardETag)) {
-                response.writeHead(Router.#Avatar.StatusNotModified, {
-                  ...Security.SecurityHeaders,
-                  [Router.#Avatar.HeaderCacheControl]: cacheControl,
-                  [Router.#Avatar.HeaderETag]: etag,
-                });
-                response.end();
-                return;
-              }
-            }
-            response.writeHead(Router.#Avatar.StatusOk, {
-              ...Security.SecurityHeaders,
-              [Router.#Avatar.HeaderCacheControl]: cacheControl,
-              [Router.#Avatar.HeaderContentType]: avatar.mimeType,
-              [Router.#Avatar.HeaderContentLength]: String(avatar.imageBlob.length),
-              [Router.#Avatar.HeaderETag]: etag,
+            this.#sendAvatarBlob(request, response, {
+              entityId: character.id,
+              avatar,
+              searchParams,
             });
-            response.end(avatar.imageBlob);
             return;
           }
           if (method === Router.#Avatar.MethodPut) {
@@ -2074,19 +2132,8 @@ export class Router {
                 Router.#Avatar.Messages.characterNotFound(characterId),
               );
             }
-            const body = await Security.readJsonBody(request, { maxBytes: Router.#Avatar.PutMaxBodyBytes });
-            this.#assertAllowedKeys(body, Router.#Avatar.PutKeys, Router.#Avatar.Label);
-            const normalizedPrompt = body.prompt === undefined
-              ? Router.#Avatar.EmptyText
-              : AvatarImage.normalizePrompt(body.prompt);
-            const decoded = AvatarImage.decodeAndValidate(body.mimeType, body.dataBase64, {
-              maxBytes: AvatarImage.Settings.MaxBytes,
-            });
-            const updatedCharacter = this.#store.upsertCharacterAvatar(campaignId, characterId, {
-              mimeType: decoded.mimeType,
-              imageBlob: decoded.imageBlob,
-              prompt: normalizedPrompt,
-            });
+            const upload = await this.#readValidatedAvatarUpload(request);
+            const updatedCharacter = this.#store.upsertCharacterAvatar(campaignId, characterId, upload);
             if (updatedCharacter === null) {
               throw this.#createHttpError(
                 Router.#Avatar.StatusNotFound,
@@ -2127,89 +2174,83 @@ export class Router {
             });
             return;
           }
-          await this.#runWithAbortController(request, response, async (signal) => {
-            const campaign = this.#requireCampaign(campaignId);
-            const character = this.#store.getCharacter(campaignId, segments[Router.#Avatar.CharacterIdIndex]);
-            if (character === null) {
-              throw this.#createHttpError(
-                Router.#Avatar.StatusNotFound,
-                Router.#Avatar.Messages.characterNotFound(segments[Router.#Avatar.CharacterIdIndex]),
-              );
-            }
-            const body = await Security.readJsonBody(request);
-            this.#assertAllowedKeys(body, Router.#Avatar.GenerateKeys, Router.#Avatar.Label);
-            if (typeof body.model !== Router.#Logging.TypeNames.String || body.model.trim().length === Router.#Avatar.Zero) {
-              throw this.#createHttpError(
-                Router.#Avatar.StatusBadRequest,
-                Router.#Avatar.Messages.InvalidModelType,
-              );
-            }
-            const model = body.model.trim();
-            if (!ModelCatalog.isValidModelId(model)) {
-              throw this.#createHttpError(
-                Router.#Avatar.StatusBadRequest,
-                Router.#Avatar.Messages.invalidModelId(model),
-              );
-            }
-            if (typeof body.prompt !== Router.#Logging.TypeNames.String) {
-              throw this.#createHttpError(
-                Router.#Avatar.StatusBadRequest,
-                Router.#Avatar.Messages.InvalidPrompt,
-              );
-            }
-            const prompt = AvatarImage.normalizePrompt(body.prompt);
-            if (prompt.length === Router.#Avatar.Zero) {
-              throw this.#createHttpError(
-                Router.#Avatar.StatusBadRequest,
-                Router.#Avatar.Messages.InvalidPrompt,
-              );
-            }
-            const catalogEntry = typeof this.#modelCatalog.getModel === Router.#Logging.TypeNames.Function
-              ? this.#modelCatalog.getModel(model)
-              : null;
-            if (catalogEntry !== null && !catalogEntry.supportsImageOutput) {
-              throw this.#createHttpError(
-                Router.#Avatar.StatusBadRequest,
-                Router.#Avatar.Messages.UnsupportedImageModel,
-              );
-            }
-            const resolvedKey = WorldsConfig.resolveApiKey(this.#config);
-            if (resolvedKey.key === null || resolvedKey.key.trim().length === Router.#Avatar.Zero) {
-              throw this.#createHttpError(
-                Router.#Avatar.StatusServiceUnavailable,
-                Router.#Avatar.Messages.MissingApiKey,
-              );
-            }
-            if (this.#client === null || typeof this.#client.generateImage !== Router.#Logging.TypeNames.Function) {
-              throw this.#createHttpError(
-                Router.#Avatar.StatusServiceUnavailable,
-                Router.#Avatar.Messages.UnavailableClient,
-              );
-            }
-            const modalities = catalogEntry?.isImageOnly
-              ? Router.#Avatar.ImageOnlyModalities
-              : Router.#Avatar.MultimodalModalities;
-            const generated = await this.#client.generateImage({
-              model,
-              prompt,
-              modalities,
-              aspectRatio: Router.#Avatar.DefaultAspectRatio,
-              campaignId,
-              signal,
-              logContext: {
-                action: ReplyLogAction.GenerateAvatar,
-                characterName: character.name,
-                campaignTitle: campaign.title,
-              },
-            });
-            this.#sendJson(response, Router.#Avatar.StatusOk, {
-              mimeType: generated.mimeType,
-              dataBase64: generated.dataBase64,
-              model: generated.model,
-              prompt,
-              usage: generated.usage,
-            });
+          const campaign = this.#requireCampaign(campaignId);
+          const characterId = segments[Router.#Avatar.CharacterIdIndex];
+          const character = this.#store.getCharacter(campaignId, characterId);
+          if (character === null) {
+            throw this.#createHttpError(
+              Router.#Avatar.StatusNotFound,
+              Router.#Avatar.Messages.characterNotFound(characterId),
+            );
+          }
+          const generated = await this.#generateAvatarImage(request, response, {
+            campaignId,
+            campaignTitle: campaign.title,
+            characterName: character.name,
           });
+          this.#sendJson(response, Router.#Avatar.StatusOk, generated);
+          return;
+        }
+
+        if (
+          segments.length === Router.#Library.SegmentCountSaveCharacter &&
+          segments[Router.#Library.CampaignActionIndex] === Router.#Avatar.CharactersSegment &&
+          segments[Router.#Library.CharacterIdIndex].length > Router.#Library.Zero &&
+          segments[Router.#Library.CharacterActionIndex] === Router.#Library.SaveToLibrarySegment
+        ) {
+          if (method !== Router.#Solo.Method.Post) {
+            this.#sendMethodNotAllowed(response);
+            return;
+          }
+          const characterId = segments[Router.#Library.CharacterIdIndex];
+          this.#requireCampaign(campaignId);
+          const character = this.#store.getCharacter(campaignId, characterId);
+          if (character === null) {
+            throw this.#createHttpError(
+              Router.#Avatar.StatusNotFound,
+              Router.#Avatar.Messages.characterNotFound(characterId),
+            );
+          }
+          const body = await Security.readJsonBody(request, { allowEmpty: true });
+          this.#assertAllowedKeys(
+            body,
+            LibraryStore.Settings.SaveCharacterOptionsKeys,
+            Router.#Library.Label.SaveCharacterTemplate,
+          );
+          const characterTemplate = this.#store.saveCharacterTemplateFromCampaign(campaignId, characterId, body);
+          if (characterTemplate === null) {
+            throw this.#createHttpError(
+              Router.#Avatar.StatusNotFound,
+              Router.#Avatar.Messages.characterNotFound(characterId),
+            );
+          }
+          this.#sendJson(response, Router.#Library.Status.Created, { characterTemplate });
+          return;
+        }
+
+        if (
+          segments.length === Router.#Library.SegmentCountSaveWorld &&
+          segments[Router.#Library.CampaignActionIndex] === Router.#Library.SaveAsWorldTemplateSegment
+        ) {
+          if (method !== Router.#Solo.Method.Post) {
+            this.#sendMethodNotAllowed(response);
+            return;
+          }
+          this.#requireCampaign(campaignId);
+          const body = await Security.readJsonBody(request);
+          this.#assertAllowedKeys(
+            body,
+            LibraryStore.Settings.SaveWorldOptionsKeys,
+            Router.#Library.Label.SaveWorldTemplate,
+          );
+          const template = this.#store.saveWorldTemplateFromCampaign(campaignId, body);
+          if (template === null) {
+            throw this.#createHttpError(
+              Router.#Solo.Status.NotFound,
+              Router.#Solo.Messages.campaignNotFound(campaignId),
+            );
+          }
+          this.#sendJson(response, Router.#Library.Status.Created, { template });
           return;
         }
 
@@ -3481,6 +3522,372 @@ export class Router {
         }
       }
 
+      if (
+        segments.length >= Router.#Library.SegmentCountCollection &&
+        segments[Router.#Library.LibrarySegmentIndex] === Router.#Library.Segment
+      ) {
+        const resourceSegment = segments[Router.#Library.ResourceSegmentIndex];
+
+        if (resourceSegment === Router.#Library.WorldTemplatesSegment) {
+          if (segments.length === Router.#Library.SegmentCountCollection) {
+            if (method === Router.#Solo.Method.Get) {
+              const limit = this.#parseIntParam(
+                searchParams.get(Router.#Library.LimitRule.name),
+                Router.#Library.LimitRule,
+              );
+              const after = this.#parseCursorParam(searchParams);
+              const query = searchParams.get(Router.#Library.Param.Query);
+              this.#sendJson(
+                response,
+                Router.#Library.Status.Ok,
+                this.#store.listWorldTemplates({ limit, after, q: query }),
+              );
+              return;
+            }
+            if (method === Router.#Solo.Method.Post) {
+              const body = await Security.readJsonBody(request, {
+                maxBytes: Router.#Library.WorldTemplateMaxBodyBytes,
+              });
+              this.#assertAllowedKeys(
+                body,
+                WorldTemplate.Settings.AllowedInputKeys,
+                Router.#Library.Label.WorldTemplate,
+              );
+              const template = this.#store.createWorldTemplate(body);
+              this.#sendJson(response, Router.#Library.Status.Created, { template });
+              return;
+            }
+            this.#sendMethodNotAllowed(response);
+            return;
+          }
+
+          if (
+            segments.length === Router.#Library.SegmentCountItem &&
+            segments[Router.#Library.ItemIdIndex] === Router.#Library.RestoreStartersSegment
+          ) {
+            if (method !== Router.#Solo.Method.Post) {
+              this.#sendMethodNotAllowed(response);
+              return;
+            }
+            const body = await Security.readJsonBody(request, { allowEmpty: true });
+            this.#assertAllowedKeys(
+              body,
+              LibraryStore.Settings.RestoreStarterOptionsKeys,
+              Router.#Library.Label.WorldTemplateRestore,
+            );
+            const restored = this.#store.restoreStarterWorldTemplates(body);
+            this.#sendJson(response, Router.#Library.Status.Ok, restored);
+            return;
+          }
+
+          if (
+            segments.length === Router.#Library.SegmentCountItem &&
+            segments[Router.#Library.ItemIdIndex].length > Router.#Library.Zero
+          ) {
+            const templateId = segments[Router.#Library.ItemIdIndex];
+            if (method === Router.#Solo.Method.Get) {
+              const template = this.#store.getWorldTemplate(templateId);
+              if (template === null) {
+                throw this.#createHttpError(
+                  Router.#Library.Status.NotFound,
+                  Router.#Library.Messages.worldTemplateNotFound(templateId),
+                );
+              }
+              this.#sendJson(response, Router.#Library.Status.Ok, { template });
+              return;
+            }
+            if (method === Router.#Solo.Method.Patch) {
+              const body = await Security.readJsonBody(request, {
+                maxBytes: Router.#Library.WorldTemplateMaxBodyBytes,
+              });
+              this.#assertAllowedKeys(
+                body,
+                WorldTemplate.Settings.AllowedPatchKeys,
+                Router.#Library.Label.WorldTemplate,
+              );
+              const template = this.#store.updateWorldTemplate(templateId, body);
+              if (template === null) {
+                throw this.#createHttpError(
+                  Router.#Library.Status.NotFound,
+                  Router.#Library.Messages.worldTemplateNotFound(templateId),
+                );
+              }
+              this.#sendJson(response, Router.#Library.Status.Ok, { template });
+              return;
+            }
+            if (method === Router.#Solo.Method.Delete) {
+              const deleted = this.#store.deleteWorldTemplate(templateId);
+              if (!deleted) {
+                throw this.#createHttpError(
+                  Router.#Library.Status.NotFound,
+                  Router.#Library.Messages.worldTemplateNotFound(templateId),
+                );
+              }
+              this.#sendJson(response, Router.#Library.Status.Ok, { deleted: true, id: templateId.trim() });
+              return;
+            }
+            this.#sendMethodNotAllowed(response);
+            return;
+          }
+
+          if (
+            segments.length === Router.#Library.SegmentCountAction &&
+            segments[Router.#Library.ItemIdIndex].length > Router.#Library.Zero &&
+            segments[Router.#Library.ActionSegmentIndex] === Router.#Library.DuplicateSegment
+          ) {
+            if (method !== Router.#Solo.Method.Post) {
+              this.#sendMethodNotAllowed(response);
+              return;
+            }
+            const templateId = segments[Router.#Library.ItemIdIndex];
+            const body = await Security.readJsonBody(request, { allowEmpty: true });
+            this.#assertAllowedKeys(
+              body,
+              LibraryStore.Settings.DuplicateWorldOptionsKeys,
+              Router.#Library.Label.WorldTemplateDuplicate,
+            );
+            const template = this.#store.duplicateWorldTemplate(templateId, body);
+            if (template === null) {
+              throw this.#createHttpError(
+                Router.#Library.Status.NotFound,
+                Router.#Library.Messages.worldTemplateNotFound(templateId),
+              );
+            }
+            this.#sendJson(response, Router.#Library.Status.Created, { template });
+            return;
+          }
+
+          if (
+            segments.length === Router.#Library.SegmentCountAction &&
+            segments[Router.#Library.ItemIdIndex].length > Router.#Library.Zero &&
+            segments[Router.#Library.ActionSegmentIndex] === Router.#Library.PreviewSegment
+          ) {
+            if (method !== Router.#Solo.Method.Post) {
+              this.#sendMethodNotAllowed(response);
+              return;
+            }
+            const templateId = segments[Router.#Library.ItemIdIndex];
+            const body = await Security.readJsonBody(request, { allowEmpty: true });
+            this.#assertAllowedKeys(
+              body,
+              WorldTemplate.Settings.AllowedResolveOptionsKeys,
+              Router.#Library.Label.WorldTemplatePreview,
+            );
+            const template = this.#store.getWorldTemplate(templateId);
+            if (template === null) {
+              throw this.#createHttpError(
+                Router.#Library.Status.NotFound,
+                Router.#Library.Messages.worldTemplateNotFound(templateId),
+              );
+            }
+            const resolved = WorldTemplate.resolve(template, body);
+            this.#sendJson(response, Router.#Library.Status.Ok, { resolved });
+            return;
+          }
+        }
+
+        if (resourceSegment === Router.#Library.CharactersSegment) {
+          if (segments.length === Router.#Library.SegmentCountCollection) {
+            if (method === Router.#Solo.Method.Get) {
+              const limit = this.#parseIntParam(
+                searchParams.get(Router.#Library.LimitRule.name),
+                Router.#Library.LimitRule,
+              );
+              const after = this.#parseCursorParam(searchParams);
+              const query = searchParams.get(Router.#Library.Param.Query);
+              const rawRole = searchParams.get(Router.#Library.Param.Role);
+              const trimmedRole = typeof rawRole === Router.#Logging.TypeNames.String
+                ? rawRole.trim()
+                : Router.#Avatar.EmptyText;
+              const role = trimmedRole.length > Router.#Library.Zero ? trimmedRole : null;
+              this.#sendJson(
+                response,
+                Router.#Library.Status.Ok,
+                this.#store.listCharacterTemplates({ role, limit, after, q: query }),
+              );
+              return;
+            }
+            if (method === Router.#Solo.Method.Post) {
+              const body = await Security.readJsonBody(request);
+              this.#assertAllowedKeys(
+                body,
+                CharacterTemplate.Settings.AllowedInputKeys,
+                Router.#Library.Label.CharacterTemplate,
+              );
+              const characterTemplate = this.#store.createCharacterTemplate(body);
+              this.#sendJson(response, Router.#Library.Status.Created, { characterTemplate });
+              return;
+            }
+            this.#sendMethodNotAllowed(response);
+            return;
+          }
+
+          if (
+            segments.length === Router.#Library.SegmentCountItem &&
+            segments[Router.#Library.ItemIdIndex].length > Router.#Library.Zero
+          ) {
+            const templateId = segments[Router.#Library.ItemIdIndex];
+            if (method === Router.#Solo.Method.Get) {
+              const characterTemplate = this.#store.getCharacterTemplate(templateId);
+              if (characterTemplate === null) {
+                throw this.#createHttpError(
+                  Router.#Library.Status.NotFound,
+                  Router.#Library.Messages.characterTemplateNotFound(templateId),
+                );
+              }
+              this.#sendJson(response, Router.#Library.Status.Ok, { characterTemplate });
+              return;
+            }
+            if (method === Router.#Solo.Method.Patch) {
+              const body = await Security.readJsonBody(request);
+              this.#assertAllowedKeys(
+                body,
+                CharacterTemplate.Settings.AllowedInputKeys,
+                Router.#Library.Label.CharacterTemplate,
+              );
+              const characterTemplate = this.#store.updateCharacterTemplate(templateId, body);
+              if (characterTemplate === null) {
+                throw this.#createHttpError(
+                  Router.#Library.Status.NotFound,
+                  Router.#Library.Messages.characterTemplateNotFound(templateId),
+                );
+              }
+              this.#sendJson(response, Router.#Library.Status.Ok, { characterTemplate });
+              return;
+            }
+            if (method === Router.#Solo.Method.Delete) {
+              const deleted = this.#store.deleteCharacterTemplate(templateId);
+              if (!deleted) {
+                throw this.#createHttpError(
+                  Router.#Library.Status.NotFound,
+                  Router.#Library.Messages.characterTemplateNotFound(templateId),
+                );
+              }
+              this.#sendJson(response, Router.#Library.Status.Ok, { deleted: true, id: templateId.trim() });
+              return;
+            }
+            this.#sendMethodNotAllowed(response);
+            return;
+          }
+
+          if (
+            segments.length === Router.#Library.SegmentCountAction &&
+            segments[Router.#Library.ItemIdIndex].length > Router.#Library.Zero &&
+            segments[Router.#Library.ActionSegmentIndex] === Router.#Library.DuplicateSegment
+          ) {
+            if (method !== Router.#Solo.Method.Post) {
+              this.#sendMethodNotAllowed(response);
+              return;
+            }
+            const templateId = segments[Router.#Library.ItemIdIndex];
+            const body = await Security.readJsonBody(request, { allowEmpty: true });
+            this.#assertAllowedKeys(
+              body,
+              LibraryStore.Settings.DuplicateCharacterOptionsKeys,
+              Router.#Library.Label.CharacterTemplateDuplicate,
+            );
+            const characterTemplate = this.#store.duplicateCharacterTemplate(templateId, body);
+            if (characterTemplate === null) {
+              throw this.#createHttpError(
+                Router.#Library.Status.NotFound,
+                Router.#Library.Messages.characterTemplateNotFound(templateId),
+              );
+            }
+            this.#sendJson(response, Router.#Library.Status.Created, { characterTemplate });
+            return;
+          }
+
+          if (
+            segments.length === Router.#Library.SegmentCountAction &&
+            segments[Router.#Library.ItemIdIndex].length > Router.#Library.Zero &&
+            segments[Router.#Library.ActionSegmentIndex] === Router.#Avatar.Segment
+          ) {
+            const templateId = segments[Router.#Library.ItemIdIndex];
+            if (method === Router.#Avatar.MethodGet) {
+              const template = this.#store.getCharacterTemplate(templateId);
+              if (template === null) {
+                throw this.#createHttpError(
+                  Router.#Library.Status.NotFound,
+                  Router.#Library.Messages.characterTemplateNotFound(templateId),
+                );
+              }
+              const avatar = this.#store.getCharacterTemplateAvatar(templateId);
+              if (avatar === null) {
+                throw this.#createHttpError(
+                  Router.#Library.Status.NotFound,
+                  Router.#Library.Messages.characterTemplateAvatarNotFound(templateId),
+                );
+              }
+              this.#sendAvatarBlob(request, response, {
+                entityId: template.id,
+                avatar,
+                searchParams,
+              });
+              return;
+            }
+            if (method === Router.#Avatar.MethodPut) {
+              const existingTemplate = this.#store.getCharacterTemplate(templateId);
+              if (existingTemplate === null) {
+                throw this.#createHttpError(
+                  Router.#Library.Status.NotFound,
+                  Router.#Library.Messages.characterTemplateNotFound(templateId),
+                );
+              }
+              const upload = await this.#readValidatedAvatarUpload(request);
+              const characterTemplate = this.#store.upsertCharacterTemplateAvatar(templateId, upload);
+              if (characterTemplate === null) {
+                throw this.#createHttpError(
+                  Router.#Library.Status.NotFound,
+                  Router.#Library.Messages.characterTemplateNotFound(templateId),
+                );
+              }
+              this.#sendJson(response, Router.#Library.Status.Ok, { characterTemplate });
+              return;
+            }
+            if (method === Router.#Avatar.MethodDelete) {
+              const characterTemplate = this.#store.deleteCharacterTemplateAvatar(templateId);
+              if (characterTemplate === null) {
+                throw this.#createHttpError(
+                  Router.#Library.Status.NotFound,
+                  Router.#Library.Messages.characterTemplateNotFound(templateId),
+                );
+              }
+              this.#sendJson(response, Router.#Library.Status.Ok, { characterTemplate });
+              return;
+            }
+            this.#sendMethodNotAllowed(response);
+            return;
+          }
+
+          if (
+            segments.length === Router.#Library.SegmentCountAvatarGenerate &&
+            segments[Router.#Library.ItemIdIndex].length > Router.#Library.Zero &&
+            segments[Router.#Library.ActionSegmentIndex] === Router.#Avatar.Segment &&
+            segments[Router.#Library.SubActionSegmentIndex] === Router.#Avatar.GenerateSegment
+          ) {
+            if (method !== Router.#Avatar.MethodPost) {
+              this.#sendMethodNotAllowed(response);
+              return;
+            }
+            const templateId = segments[Router.#Library.ItemIdIndex];
+            const template = this.#store.getCharacterTemplate(templateId);
+            if (template === null) {
+              throw this.#createHttpError(
+                Router.#Library.Status.NotFound,
+                Router.#Library.Messages.characterTemplateNotFound(templateId),
+              );
+            }
+            const generated = await this.#generateAvatarImage(request, response, {
+              campaignId: null,
+              campaignTitle: null,
+              characterName: template.name,
+            });
+            this.#sendJson(response, Router.#Avatar.StatusOk, generated);
+            return;
+          }
+        }
+      }
+
       this.#sendJson(response, 404, { error: 'Not found.' });
     } catch (error) {
       const statusCode = this.#mapErrorStatusCode(error, Router.#Logging.StatusCodeServerError);
@@ -3509,6 +3916,152 @@ export class Router {
         response.end();
       }
     }
+  }
+
+  /**
+   * @param {import('node:http').IncomingMessage} request
+   * @param {import('node:http').ServerResponse} response
+   * @param {{entityId: string, avatar: {mimeType: string, imageBlob: Buffer, updatedAt: string}, searchParams: URLSearchParams}} options
+   * @returns {void}
+   */
+  #sendAvatarBlob(request, response, { entityId, avatar, searchParams }) {
+    const etag = `${Router.#Avatar.ETagPrefix}${entityId}${Router.#Avatar.ETagDash}${avatar.updatedAt}${Router.#Avatar.ETagSuffix}`;
+    const versionParam = searchParams.get(Router.#Avatar.VersionParam);
+    const cacheControl = versionParam !== null && versionParam === avatar.updatedAt
+      ? Router.#Avatar.ImmutableCacheControl
+      : Router.#Avatar.NoStoreCacheControl;
+    const ifNoneMatch = request.headers?.[Router.#Avatar.HeaderIfNoneMatch];
+    if (typeof ifNoneMatch === Router.#Logging.TypeNames.String) {
+      const etagTokens = ifNoneMatch.split(Router.#Avatar.CommaSeparator).map((token) => {
+        const trimmedToken = token.trim();
+        return trimmedToken.startsWith(Router.#Avatar.WeakETagPrefix)
+          ? trimmedToken.slice(Router.#Avatar.WeakETagPrefix.length).trim()
+          : trimmedToken;
+      });
+      if (etagTokens.includes(etag) || etagTokens.includes(Router.#Avatar.WildcardETag)) {
+        response.writeHead(Router.#Avatar.StatusNotModified, {
+          ...Security.SecurityHeaders,
+          [Router.#Avatar.HeaderCacheControl]: cacheControl,
+          [Router.#Avatar.HeaderETag]: etag,
+        });
+        response.end();
+        return;
+      }
+    }
+    response.writeHead(Router.#Avatar.StatusOk, {
+      ...Security.SecurityHeaders,
+      [Router.#Avatar.HeaderCacheControl]: cacheControl,
+      [Router.#Avatar.HeaderContentType]: avatar.mimeType,
+      [Router.#Avatar.HeaderContentLength]: String(avatar.imageBlob.length),
+      [Router.#Avatar.HeaderETag]: etag,
+    });
+    response.end(avatar.imageBlob);
+  }
+
+  /**
+   * @param {import('node:http').IncomingMessage} request
+   * @returns {Promise<{mimeType: string, imageBlob: Buffer, prompt: string}>}
+   * @throws {Error}
+   */
+  async #readValidatedAvatarUpload(request) {
+    const body = await Security.readJsonBody(request, { maxBytes: Router.#Avatar.PutMaxBodyBytes });
+    this.#assertAllowedKeys(body, Router.#Avatar.PutKeys, Router.#Avatar.Label);
+    const normalizedPrompt = body.prompt === undefined
+      ? Router.#Avatar.EmptyText
+      : AvatarImage.normalizePrompt(body.prompt);
+    const decoded = AvatarImage.decodeAndValidate(body.mimeType, body.dataBase64, {
+      maxBytes: AvatarImage.Settings.MaxBytes,
+    });
+    return {
+      mimeType: decoded.mimeType,
+      imageBlob: decoded.imageBlob,
+      prompt: normalizedPrompt,
+    };
+  }
+
+  /**
+   * @param {import('node:http').IncomingMessage} request
+   * @param {import('node:http').ServerResponse} response
+   * @param {{campaignId: string | null, campaignTitle: string | null, characterName: string}} options
+   * @returns {Promise<{mimeType: string, dataBase64: string, model: string, prompt: string, usage: object}>}
+   * @throws {Error}
+   */
+  async #generateAvatarImage(request, response, { campaignId, campaignTitle, characterName }) {
+    return await this.#runWithAbortController(request, response, async (signal) => {
+      const body = await Security.readJsonBody(request);
+      this.#assertAllowedKeys(body, Router.#Avatar.GenerateKeys, Router.#Avatar.Label);
+      if (typeof body.model !== Router.#Logging.TypeNames.String || body.model.trim().length === Router.#Avatar.Zero) {
+        throw this.#createHttpError(
+          Router.#Avatar.StatusBadRequest,
+          Router.#Avatar.Messages.InvalidModelType,
+        );
+      }
+      const model = body.model.trim();
+      if (!ModelCatalog.isValidModelId(model)) {
+        throw this.#createHttpError(
+          Router.#Avatar.StatusBadRequest,
+          Router.#Avatar.Messages.invalidModelId(model),
+        );
+      }
+      if (typeof body.prompt !== Router.#Logging.TypeNames.String) {
+        throw this.#createHttpError(
+          Router.#Avatar.StatusBadRequest,
+          Router.#Avatar.Messages.InvalidPrompt,
+        );
+      }
+      const prompt = AvatarImage.normalizePrompt(body.prompt);
+      if (prompt.length === Router.#Avatar.Zero) {
+        throw this.#createHttpError(
+          Router.#Avatar.StatusBadRequest,
+          Router.#Avatar.Messages.InvalidPrompt,
+        );
+      }
+      const catalogEntry = typeof this.#modelCatalog.getModel === Router.#Logging.TypeNames.Function
+        ? this.#modelCatalog.getModel(model)
+        : null;
+      if (catalogEntry !== null && !catalogEntry.supportsImageOutput) {
+        throw this.#createHttpError(
+          Router.#Avatar.StatusBadRequest,
+          Router.#Avatar.Messages.UnsupportedImageModel,
+        );
+      }
+      const resolvedKey = WorldsConfig.resolveApiKey(this.#config);
+      if (resolvedKey.key === null || resolvedKey.key.trim().length === Router.#Avatar.Zero) {
+        throw this.#createHttpError(
+          Router.#Avatar.StatusServiceUnavailable,
+          Router.#Avatar.Messages.MissingApiKey,
+        );
+      }
+      if (this.#client === null || typeof this.#client.generateImage !== Router.#Logging.TypeNames.Function) {
+        throw this.#createHttpError(
+          Router.#Avatar.StatusServiceUnavailable,
+          Router.#Avatar.Messages.UnavailableClient,
+        );
+      }
+      const modalities = catalogEntry?.isImageOnly
+        ? Router.#Avatar.ImageOnlyModalities
+        : Router.#Avatar.MultimodalModalities;
+      const generated = await this.#client.generateImage({
+        model,
+        prompt,
+        modalities,
+        aspectRatio: Router.#Avatar.DefaultAspectRatio,
+        campaignId,
+        signal,
+        logContext: {
+          action: ReplyLogAction.GenerateAvatar,
+          characterName,
+          campaignTitle,
+        },
+      });
+      return {
+        mimeType: generated.mimeType,
+        dataBase64: generated.dataBase64,
+        model: generated.model,
+        prompt,
+        usage: generated.usage,
+      };
+    });
   }
 
   /**

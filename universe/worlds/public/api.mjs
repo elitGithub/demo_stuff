@@ -75,6 +75,28 @@ export class WorldsApi {
     EncounterNpcs: 'encounter-npcs',
   });
 
+  static Library = Object.freeze({
+    Root: '/api',
+    Segment: 'library',
+    WorldTemplatesSegment: 'world-templates',
+    CharactersSegment: 'characters',
+    RestoreStartersSegment: 'restore-starters',
+    DuplicateSegment: 'duplicate',
+    PreviewSegment: 'preview',
+    CampaignsSegment: 'campaigns',
+    SaveAsWorldTemplateSegment: 'save-as-world-template',
+    SaveToLibrarySegment: 'save-to-library',
+    DefaultLimit: 25,
+    LimitParam: 'limit',
+    AfterParam: 'after',
+    QueryParam: 'q',
+    RoleParam: 'role',
+    MethodGet: 'GET',
+    MethodPost: 'POST',
+    MethodPatch: 'PATCH',
+    MethodDelete: 'DELETE',
+  });
+
   static #Findings = Object.freeze({
     MethodPost: 'POST',
     PathPrefix: '/api/campaigns/',
@@ -732,14 +754,7 @@ export class WorldsApi {
    * @returns {string}
    */
   characterAvatarUrl(campaignId, characterId, updatedAt = null) {
-    const base = this.#avatarPath(campaignId, characterId);
-    if (typeof updatedAt === WorldsApi.#Avatar.StringType && updatedAt.trim().length > WorldsApi.#Avatar.Zero) {
-      const params = new URLSearchParams({
-        [WorldsApi.#Avatar.VersionParam]: updatedAt.trim(),
-      });
-      return `${base}?${params.toString()}`;
-    }
-    return base;
+    return this.#versionedUrl(this.#avatarPath(campaignId, characterId), updatedAt);
   }
 
   /**
@@ -1637,6 +1652,368 @@ export class WorldsApi {
    */
   #campaignGeneratorPath(campaignId, action) {
     return `/api/campaigns/${encodeURIComponent(campaignId)}/${WorldsApi.Generator.Segment}/${action}`;
+  }
+
+  /**
+   * @param {{limit?: number, after?: string | null, q?: string | null, signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{items: Array<object>, total: number, nextCursor: string | null}>}
+   * @throws {Error}
+   */
+  async listWorldTemplates({
+    limit = WorldsApi.Library.DefaultLimit,
+    after = null,
+    q: query = null,
+    signal = null,
+  } = {}) {
+    const queryString = this.#buildLibraryQuery({ limit, after, query });
+    return await this.#requestJson(
+      WorldsApi.Library.MethodGet,
+      `${this.#worldTemplatesPath()}?${queryString}`,
+      { signal },
+    );
+  }
+
+  /**
+   * @param {string} templateId
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{template: object}>}
+   * @throws {Error}
+   */
+  async getWorldTemplate(templateId, { signal = null } = {}) {
+    return await this.#requestJson(
+      WorldsApi.Library.MethodGet,
+      this.#worldTemplatesPath(templateId),
+      { signal },
+    );
+  }
+
+  /**
+   * @param {Record<string, unknown>} payload
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{template: object}>}
+   * @throws {Error}
+   */
+  async createWorldTemplate(payload, { signal = null } = {}) {
+    return await this.#requestJson(
+      WorldsApi.Library.MethodPost,
+      this.#worldTemplatesPath(),
+      { body: payload, signal },
+    );
+  }
+
+  /**
+   * @param {string} templateId
+   * @param {Record<string, unknown>} payload
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{template: object}>}
+   * @throws {Error}
+   */
+  async updateWorldTemplate(templateId, payload, { signal = null } = {}) {
+    return await this.#requestJson(
+      WorldsApi.Library.MethodPatch,
+      this.#worldTemplatesPath(templateId),
+      { body: payload, signal },
+    );
+  }
+
+  /**
+   * @param {string} templateId
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{deleted: boolean, id: string}>}
+   * @throws {Error}
+   */
+  async deleteWorldTemplate(templateId, { signal = null } = {}) {
+    return await this.#requestJson(
+      WorldsApi.Library.MethodDelete,
+      this.#worldTemplatesPath(templateId),
+      { signal },
+    );
+  }
+
+  /**
+   * @param {string} templateId
+   * @param {{name?: string}} [payload]
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{template: object}>}
+   * @throws {Error}
+   */
+  async duplicateWorldTemplate(templateId, payload = {}, { signal = null } = {}) {
+    return await this.#requestJson(
+      WorldsApi.Library.MethodPost,
+      `${this.#worldTemplatesPath(templateId)}/${WorldsApi.Library.DuplicateSegment}`,
+      { body: payload, signal },
+    );
+  }
+
+  /**
+   * @param {string} templateId
+   * @param {{variableValues?: Record<string, unknown>, selectedEntryIds?: ReadonlyArray<string> | null}} [payload]
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{resolved: object}>}
+   * @throws {Error}
+   */
+  async previewWorldTemplate(templateId, payload = {}, { signal = null } = {}) {
+    return await this.#requestJson(
+      WorldsApi.Library.MethodPost,
+      `${this.#worldTemplatesPath(templateId)}/${WorldsApi.Library.PreviewSegment}`,
+      { body: payload, signal },
+    );
+  }
+
+  /**
+   * @param {{builtinKey?: string | null, overwriteExisting?: boolean}} [payload]
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{restoredIds: Array<string>, skippedKeys: Array<string>}>}
+   * @throws {Error}
+   */
+  async restoreStarterWorldTemplates(payload = {}, { signal = null } = {}) {
+    return await this.#requestJson(
+      WorldsApi.Library.MethodPost,
+      `${this.#worldTemplatesPath()}/${WorldsApi.Library.RestoreStartersSegment}`,
+      { body: payload, signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{name: string, description?: string, tags?: ReadonlyArray<string>, includeEncounters?: boolean, includeRules?: boolean}} payload
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{template: object}>}
+   * @throws {Error}
+   */
+  async saveCampaignAsWorldTemplate(campaignId, payload, { signal = null } = {}) {
+    return await this.#requestJson(
+      WorldsApi.Library.MethodPost,
+      `${WorldsApi.Library.Root}/${WorldsApi.Library.CampaignsSegment}/${encodeURIComponent(campaignId)}/${WorldsApi.Library.SaveAsWorldTemplateSegment}`,
+      { body: payload, signal },
+    );
+  }
+
+  /**
+   * @param {{role?: string | null, limit?: number, after?: string | null, q?: string | null, signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{items: Array<object>, total: number, nextCursor: string | null}>}
+   * @throws {Error}
+   */
+  async listCharacterTemplates({
+    role = null,
+    limit = WorldsApi.Library.DefaultLimit,
+    after = null,
+    q: query = null,
+    signal = null,
+  } = {}) {
+    const queryString = this.#buildLibraryQuery({ role, limit, after, query });
+    return await this.#requestJson(
+      WorldsApi.Library.MethodGet,
+      `${this.#characterTemplatesPath()}?${queryString}`,
+      { signal },
+    );
+  }
+
+  /**
+   * @param {string} templateId
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{characterTemplate: object}>}
+   * @throws {Error}
+   */
+  async getCharacterTemplate(templateId, { signal = null } = {}) {
+    return await this.#requestJson(
+      WorldsApi.Library.MethodGet,
+      this.#characterTemplatesPath(templateId),
+      { signal },
+    );
+  }
+
+  /**
+   * @param {Record<string, unknown>} payload
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{characterTemplate: object}>}
+   * @throws {Error}
+   */
+  async createCharacterTemplate(payload, { signal = null } = {}) {
+    return await this.#requestJson(
+      WorldsApi.Library.MethodPost,
+      this.#characterTemplatesPath(),
+      { body: payload, signal },
+    );
+  }
+
+  /**
+   * @param {string} templateId
+   * @param {Record<string, unknown>} payload
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{characterTemplate: object}>}
+   * @throws {Error}
+   */
+  async updateCharacterTemplate(templateId, payload, { signal = null } = {}) {
+    return await this.#requestJson(
+      WorldsApi.Library.MethodPatch,
+      this.#characterTemplatesPath(templateId),
+      { body: payload, signal },
+    );
+  }
+
+  /**
+   * @param {string} templateId
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{deleted: boolean, id: string}>}
+   * @throws {Error}
+   */
+  async deleteCharacterTemplate(templateId, { signal = null } = {}) {
+    return await this.#requestJson(
+      WorldsApi.Library.MethodDelete,
+      this.#characterTemplatesPath(templateId),
+      { signal },
+    );
+  }
+
+  /**
+   * @param {string} templateId
+   * @param {{label?: string, role?: string}} [payload]
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{characterTemplate: object}>}
+   * @throws {Error}
+   */
+  async duplicateCharacterTemplate(templateId, payload = {}, { signal = null } = {}) {
+    return await this.#requestJson(
+      WorldsApi.Library.MethodPost,
+      `${this.#characterTemplatesPath(templateId)}/${WorldsApi.Library.DuplicateSegment}`,
+      { body: payload, signal },
+    );
+  }
+
+  /**
+   * @param {string} templateId
+   * @param {string | null} [updatedAt]
+   * @returns {string}
+   */
+  characterTemplateAvatarUrl(templateId, updatedAt = null) {
+    return this.#versionedUrl(this.#characterTemplateAvatarPath(templateId), updatedAt);
+  }
+
+  /**
+   * @param {string} templateId
+   * @param {{mimeType: string, dataBase64: string, prompt?: string}} payload
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{characterTemplate: object}>}
+   * @throws {Error}
+   */
+  async putCharacterTemplateAvatar(templateId, payload, { signal = null } = {}) {
+    return await this.#requestJson(
+      WorldsApi.#Avatar.MethodPut,
+      this.#characterTemplateAvatarPath(templateId),
+      { body: payload, signal },
+    );
+  }
+
+  /**
+   * @param {string} templateId
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{characterTemplate: object}>}
+   * @throws {Error}
+   */
+  async deleteCharacterTemplateAvatar(templateId, { signal = null } = {}) {
+    return await this.#requestJson(
+      WorldsApi.#Avatar.MethodDelete,
+      this.#characterTemplateAvatarPath(templateId),
+      { signal },
+    );
+  }
+
+  /**
+   * @param {string} templateId
+   * @param {{model: string, prompt: string}} payload
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{mimeType: string, dataBase64: string, model: string, prompt: string, usage: object}>}
+   * @throws {Error}
+   */
+  async generateCharacterTemplateAvatar(templateId, payload, { signal = null } = {}) {
+    return await this.#requestJson(
+      WorldsApi.#Avatar.MethodPost,
+      `${this.#characterTemplateAvatarPath(templateId)}/${WorldsApi.#Avatar.GenerateSegment}`,
+      { body: payload, signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} characterId
+   * @param {{label?: string, role?: string | null}} [payload]
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{characterTemplate: object}>}
+   * @throws {Error}
+   */
+  async saveCharacterToLibrary(campaignId, characterId, payload = {}, { signal = null } = {}) {
+    return await this.#requestJson(
+      WorldsApi.Library.MethodPost,
+      `${WorldsApi.Library.Root}/${WorldsApi.Library.CampaignsSegment}/${encodeURIComponent(campaignId)}/${WorldsApi.Library.CharactersSegment}/${encodeURIComponent(characterId)}/${WorldsApi.Library.SaveToLibrarySegment}`,
+      { body: payload, signal },
+    );
+  }
+
+  /**
+   * @param {string} basePath
+   * @param {string | null} [updatedAt]
+   * @returns {string}
+   */
+  #versionedUrl(basePath, updatedAt = null) {
+    if (typeof updatedAt === WorldsApi.#Avatar.StringType && updatedAt.trim().length > WorldsApi.#Avatar.Zero) {
+      const params = new URLSearchParams({
+        [WorldsApi.#Avatar.VersionParam]: updatedAt.trim(),
+      });
+      return `${basePath}?${params.toString()}`;
+    }
+    return basePath;
+  }
+
+  /**
+   * @param {{role?: string | null, limit?: number, after?: string | null, query?: string | null}} [options]
+   * @returns {string}
+   */
+  #buildLibraryQuery({
+    role = null,
+    limit = WorldsApi.Library.DefaultLimit,
+    after = null,
+    query = null,
+  } = {}) {
+    const params = new URLSearchParams({
+      [WorldsApi.Library.LimitParam]: String(limit),
+    });
+    if (typeof role === WorldsApi.#Avatar.StringType && role.trim().length > WorldsApi.#Avatar.Zero) {
+      params.set(WorldsApi.Library.RoleParam, role.trim());
+    }
+    if (typeof after === WorldsApi.#Avatar.StringType && after.length > WorldsApi.#Avatar.Zero) {
+      params.set(WorldsApi.Library.AfterParam, after);
+    }
+    if (typeof query === WorldsApi.#Avatar.StringType && query.trim().length > WorldsApi.#Avatar.Zero) {
+      params.set(WorldsApi.Library.QueryParam, query.trim());
+    }
+    return params.toString();
+  }
+
+  /**
+   * @param {string | null} [templateId]
+   * @returns {string}
+   */
+  #worldTemplatesPath(templateId = null) {
+    const basePath = `${WorldsApi.Library.Root}/${WorldsApi.Library.Segment}/${WorldsApi.Library.WorldTemplatesSegment}`;
+    return templateId === null ? basePath : `${basePath}/${encodeURIComponent(templateId)}`;
+  }
+
+  /**
+   * @param {string | null} [templateId]
+   * @returns {string}
+   */
+  #characterTemplatesPath(templateId = null) {
+    const basePath = `${WorldsApi.Library.Root}/${WorldsApi.Library.Segment}/${WorldsApi.Library.CharactersSegment}`;
+    return templateId === null ? basePath : `${basePath}/${encodeURIComponent(templateId)}`;
+  }
+
+  /**
+   * @param {string} templateId
+   * @returns {string}
+   */
+  #characterTemplateAvatarPath(templateId) {
+    return `${this.#characterTemplatesPath(templateId)}/${WorldsApi.#Avatar.Segment}`;
   }
 
   /**

@@ -411,10 +411,10 @@ describe('SchemaUpgrades v13 -> v14 & SqliteStore character avatars', () => {
     const checkDb = new DatabaseSync(dbPath);
     assert.equal(
       Number(checkDb.prepare(AvatarsSuite.PragmaUserVersionSql).get().user_version),
-      AvatarsSuite.V14Version,
+      SchemaUpgrades.Latest,
     );
     assert.equal(SchemaUpgrades.hasTable(checkDb, AvatarsSuite.CharacterAvatarsTable), true);
-    SchemaUpgrades.steps[SchemaUpgrades.steps.length - AvatarsSuite.One].apply(checkDb);
+    SchemaUpgrades.steps.find((step) => step.version === AvatarsSuite.V14Version).apply(checkDb);
     checkDb.close();
 
     const webpBytes = buildImageBytes(AvatarsSuite.MimeWebp, AvatarsSuite.WebpPaddingBytes);

@@ -15,8 +15,10 @@ import { CharacterCard } from './CharacterCard.mjs';
 import { ConflictError } from './ConflictError.mjs';
 import { EncounterConfig } from './EncounterConfig.mjs';
 import { FindingExcerpt } from './FindingExcerpt.mjs';
+import { LibraryStore } from './LibraryStore.mjs';
 import { RuleDefaults } from './RuleDefaults.mjs';
 import { SchemaUpgrades } from './SchemaUpgrades.mjs';
+import { WorldTemplate } from './WorldTemplate.mjs';
 import { AvatarToken } from './enums/AvatarToken.mjs';
 import { BusyLevel } from './enums/BusyLevel.mjs';
 import { CampaignType } from './enums/CampaignType.mjs';
@@ -61,7 +63,7 @@ export class SqliteStore {
     MaxHookTextLength: 600,
     MaxHookConsequenceLength: 600,
     MaxHooksPerCampaign: 50,
-    MultilineForbiddenPattern: /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u2028\u2029<>]/u,
+    MultilineForbiddenPattern: WorldTemplate.Settings.MultilineForbiddenPattern,
     CrLfPattern: /\r\n?/g,
     LineSeparator: '\n',
     HookCodePrefix: 'H',
@@ -94,7 +96,7 @@ export class SqliteStore {
     NpcActiveFlag: 1,
     NpcInactiveFlag: 0,
     BooleanType: 'boolean',
-    GlossaryForbiddenPattern: /[\p{Cc}<>]/u,
+    GlossaryForbiddenPattern: WorldTemplate.Settings.GlossaryForbiddenPattern,
     NpcHandleFallback: 'npc',
     NpcHandlePattern: /^[a-z0-9-]+$/,
     NpcHandleSlugStripPattern: /[^a-z0-9]+/g,
@@ -271,6 +273,7 @@ export class SqliteStore {
       'card',
       'avatarToken',
       'avatarInitials',
+      'sourceTemplateId',
     ]),
     WizardCastKeys: Object.freeze([
       'slug',
@@ -283,6 +286,7 @@ export class SqliteStore {
       'avatarInitials',
       'present',
       'lorebookEntries',
+      'sourceTemplateId',
     ]),
     WizardCampaignFields: Object.freeze([
       'campaignType',
@@ -312,6 +316,7 @@ export class SqliteStore {
       'card',
       'avatarToken',
       'avatarInitials',
+      'sourceTemplateId',
     ]),
     WizardLorebookEntryKeys: Object.freeze(['kind', 'about', 'text']),
     SoloMessages: Object.freeze({
@@ -539,6 +544,9 @@ export class SqliteStore {
         updated_at = excluded.updated_at`,
     DeleteCharacterAvatarSql: 'DELETE FROM character_avatars WHERE character_id = ?',
     SelectCharacterIdInCampaignSql: 'SELECT id FROM characters WHERE campaign_id = ? AND id = ?',
+    SourceTemplateIdField: 'sourceTemplateId',
+    SelectCharacterTemplateExistsSql: 'SELECT id FROM character_templates WHERE id = ?',
+    UnknownSourceTemplatePrefix: 'Character template not found: ',
     AvatarImageModelKey: 'avatarImageModel',
     AvatarImageModelStringError: 'avatarImageModel must be a string.',
     AvatarImageModelControlCharError: 'avatarImageModel must not contain CR, LF, or NUL characters.',
@@ -603,6 +611,7 @@ export class SqliteStore {
   #onChange = null;
   #txBumpStack = [];
   #ruleDefaults;
+  #libraryStore;
 
   /**
    * @param {string} dbPath
@@ -648,6 +657,22 @@ export class SqliteStore {
             presenceStep.apply(this.#db);
           }
         }
+        if (
+          existedBefore &&
+          storedVersion < SchemaUpgrades.Latest &&
+          !SchemaUpgrades.hasColumn(
+            this.#db,
+            SchemaUpgrades.Settings.CharactersTable,
+            SchemaUpgrades.Settings.SourceTemplateIdColumn,
+          )
+        ) {
+          const libraryStep = SchemaUpgrades.steps.find(
+            (step) => step.version === SchemaUpgrades.Settings.LibraryStepVersion,
+          );
+          if (libraryStep !== undefined) {
+            libraryStep.apply(this.#db);
+          }
+        }
         this.#db.exec(schemaSql);
         if (existedBefore) {
           for (const step of SchemaUpgrades.steps) {
@@ -660,6 +685,20 @@ export class SqliteStore {
           this.#db.exec(`PRAGMA user_version = ${SchemaUpgrades.Latest}`);
         }
       });
+      this.#libraryStore = new LibraryStore({
+        db: this.#db,
+        runTransaction: (operation) => this.#runTransaction(operation),
+        bumpChangeSeq: () => this.#bumpChangeSeq(),
+        ruleDefaults: this.#ruleDefaults,
+        clock: () => new Date().toISOString(),
+        getCampaign: (campaignId) => this.getCampaign(campaignId),
+        listAllGlossaryEntries: (campaignId) => this.listAllGlossaryEntries(campaignId),
+        getCharacter: (campaignId, characterId) => this.getCharacter(campaignId, characterId),
+        getCharacterAvatar: (campaignId, characterId) => this.getCharacterAvatar(campaignId, characterId),
+        loadCurrentCardEntries: (campaignId, characterIds) => this.loadCurrentCardEntries(campaignId, characterIds),
+        listCampaignRules: (campaignId) => this.listCampaignRules(campaignId),
+      });
+      this.#libraryStore.seedStarterWorldTemplatesIfNeeded();
     } catch (error) {
       this.close();
       throw error;
@@ -1620,22 +1659,36 @@ export class SqliteStore {
       this.#validateNonEmptyString(dto.scribeSubjectId, 'scribeSubjectId');
       scribeSubjectId = dto.scribeSubjectId.trim();
     }
+    let sourceTemplateId = null;
+    if (dto.sourceTemplateId !== undefined && dto.sourceTemplateId !== null) {
+      this.#validateNonEmptyString(dto.sourceTemplateId, SqliteStore.Settings.SourceTemplateIdField);
+      sourceTemplateId = dto.sourceTemplateId.trim();
+    }
 
     const characterId = randomUUID();
     const now = new Date().toISOString();
 
     return this.#runTransaction(() => {
+      if (sourceTemplateId !== null) {
+        const templateRow = this.#db.prepare(
+          SqliteStore.Settings.SelectCharacterTemplateExistsSql,
+        ).get(sourceTemplateId);
+        if (templateRow === undefined) {
+          throw new RangeError(`${SqliteStore.Settings.UnknownSourceTemplatePrefix}${sourceTemplateId}`);
+        }
+      }
       this.#db.prepare(
         `INSERT INTO characters (
-          id, campaign_id, slug, scribe_subject_id, name, aliases_json, is_player,
+          id, campaign_id, slug, scribe_subject_id, source_template_id, name, aliases_json, is_player,
           tier, model_override, card_json, avatar_token, avatar_initials,
           archived, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         characterId,
         campaignId,
         dto.slug,
         scribeSubjectId,
+        sourceTemplateId,
         name,
         JSON.stringify(aliases),
         isPlayer ? 1 : 0,
@@ -6576,6 +6629,176 @@ export class SqliteStore {
   }
 
   /**
+   * @param {{limit?: number, after?: string | null, q?: string | null}} [options]
+   * @returns {{items: Array<object>, total: number, nextCursor: string | null}}
+   * @throws {TypeError | RangeError | SyntaxError}
+   */
+  listWorldTemplates(options = {}) {
+    return this.#libraryStore.listWorldTemplates(options);
+  }
+
+  /**
+   * @param {string} id
+   * @returns {object | null}
+   * @throws {RangeError | SyntaxError}
+   */
+  getWorldTemplate(id) {
+    return this.#libraryStore.getWorldTemplate(id);
+  }
+
+  /**
+   * @param {Record<string, unknown>} input
+   * @returns {object}
+   * @throws {TypeError | RangeError | ConflictError}
+   */
+  createWorldTemplate(input) {
+    return this.#libraryStore.createWorldTemplate(input);
+  }
+
+  /**
+   * @param {string} id
+   * @param {Record<string, unknown>} patch
+   * @returns {object | null}
+   * @throws {TypeError | RangeError}
+   */
+  updateWorldTemplate(id, patch) {
+    return this.#libraryStore.updateWorldTemplate(id, patch);
+  }
+
+  /**
+   * @param {string} id
+   * @returns {boolean}
+   * @throws {RangeError}
+   */
+  deleteWorldTemplate(id) {
+    return this.#libraryStore.deleteWorldTemplate(id);
+  }
+
+  /**
+   * @param {string} id
+   * @param {{name?: string}} [options]
+   * @returns {object | null}
+   * @throws {TypeError | RangeError}
+   */
+  duplicateWorldTemplate(id, options = {}) {
+    return this.#libraryStore.duplicateWorldTemplate(id, options);
+  }
+
+  /**
+   * @param {{builtinKey?: string | null, overwriteExisting?: boolean}} [options]
+   * @returns {{restoredIds: Array<string>, skippedKeys: Array<string>}}
+   * @throws {TypeError | RangeError | Error}
+   */
+  restoreStarterWorldTemplates(options = {}) {
+    return this.#libraryStore.restoreStarterWorldTemplates(options);
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{name: string, description?: string, tags?: ReadonlyArray<string>, includeEncounters?: boolean, includeRules?: boolean}} [options]
+   * @returns {object | null}
+   * @throws {TypeError | RangeError}
+   */
+  saveWorldTemplateFromCampaign(campaignId, options = {}) {
+    return this.#libraryStore.saveWorldTemplateFromCampaign(campaignId, options);
+  }
+
+  /**
+   * @param {{role?: string | null, limit?: number, after?: string | null, q?: string | null}} [options]
+   * @returns {{items: Array<object>, total: number, nextCursor: string | null}}
+   * @throws {TypeError | RangeError | SyntaxError}
+   */
+  listCharacterTemplates(options = {}) {
+    return this.#libraryStore.listCharacterTemplates(options);
+  }
+
+  /**
+   * @param {string} id
+   * @returns {object | null}
+   * @throws {RangeError | SyntaxError}
+   */
+  getCharacterTemplate(id) {
+    return this.#libraryStore.getCharacterTemplate(id);
+  }
+
+  /**
+   * @param {Record<string, unknown>} input
+   * @returns {object}
+   * @throws {TypeError | RangeError}
+   */
+  createCharacterTemplate(input) {
+    return this.#libraryStore.createCharacterTemplate(input);
+  }
+
+  /**
+   * @param {string} id
+   * @param {Record<string, unknown>} patch
+   * @returns {object | null}
+   * @throws {TypeError | RangeError}
+   */
+  updateCharacterTemplate(id, patch) {
+    return this.#libraryStore.updateCharacterTemplate(id, patch);
+  }
+
+  /**
+   * @param {string} id
+   * @returns {boolean}
+   * @throws {RangeError}
+   */
+  deleteCharacterTemplate(id) {
+    return this.#libraryStore.deleteCharacterTemplate(id);
+  }
+
+  /**
+   * @param {string} id
+   * @param {{label?: string, role?: string}} [options]
+   * @returns {object | null}
+   * @throws {TypeError | RangeError}
+   */
+  duplicateCharacterTemplate(id, options = {}) {
+    return this.#libraryStore.duplicateCharacterTemplate(id, options);
+  }
+
+  /**
+   * @param {string} templateId
+   * @returns {{templateId: string, mimeType: string, imageBlob: Buffer, prompt: string, updatedAt: string} | null}
+   * @throws {RangeError}
+   */
+  getCharacterTemplateAvatar(templateId) {
+    return this.#libraryStore.getCharacterTemplateAvatar(templateId);
+  }
+
+  /**
+   * @param {string} templateId
+   * @param {{mimeType: string, imageBlob: Buffer | Uint8Array, prompt?: string}} payload
+   * @returns {object | null}
+   * @throws {TypeError | RangeError}
+   */
+  upsertCharacterTemplateAvatar(templateId, payload) {
+    return this.#libraryStore.upsertCharacterTemplateAvatar(templateId, payload);
+  }
+
+  /**
+   * @param {string} templateId
+   * @returns {object | null}
+   * @throws {RangeError}
+   */
+  deleteCharacterTemplateAvatar(templateId) {
+    return this.#libraryStore.deleteCharacterTemplateAvatar(templateId);
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} characterId
+   * @param {{label?: string, role?: string | null}} [options]
+   * @returns {object | null}
+   * @throws {TypeError | RangeError}
+   */
+  saveCharacterTemplateFromCampaign(campaignId, characterId, options = {}) {
+    return this.#libraryStore.saveCharacterTemplateFromCampaign(campaignId, characterId, options);
+  }
+
+  /**
    * @template ResultType
    * @param {() => ResultType} operation
    * @returns {ResultType}
@@ -7246,6 +7469,7 @@ export class SqliteStore {
       campaignId: row.campaign_id,
       slug: row.slug,
       scribeSubjectId: row.scribe_subject_id,
+      sourceTemplateId: row.source_template_id ?? null,
       name: row.name,
       aliases: JSON.parse(row.aliases_json),
       isPlayer: row.is_player === 1,

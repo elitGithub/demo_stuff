@@ -1,0 +1,612 @@
+[
+  {
+    "builtinKey": "grounded-medieval-fantasy",
+    "name": "Grounded Low/Mid-Fantasy",
+    "description": "Pre-industrial medieval fantasy with strict coinage and wage baselines, realistic steel and archery combat, hazardous incantation magic, rudimentary medicine, guild hierarchies, and regional law.",
+    "tags": ["fantasy", "medieval", "grounded", "guilds", "low-magic"],
+    "variables": [
+      {
+        "key": "world_name",
+        "label": "World or Realm Name",
+        "type": "text",
+        "defaultValue": "the realm",
+        "options": [],
+        "helpText": "Name used in core lore entries when referring to the wider realm."
+      },
+      {
+        "key": "coin_ladder",
+        "label": "Coinage Conversion Ladder",
+        "type": "text",
+        "defaultValue": "1 Platinum = 10 Gold = 100 Silver = 1,000 Copper",
+        "options": [],
+        "helpText": "Base exchange rate between metal coins."
+      },
+      {
+        "key": "adventurer_ranks",
+        "label": "Adventurer Rank Ladder",
+        "type": "text",
+        "defaultValue": "E to S",
+        "options": [],
+        "helpText": "Lowest to highest public guild rank."
+      },
+      {
+        "key": "guild_fee",
+        "label": "Standard Guild Commission",
+        "type": "text",
+        "defaultValue": "5%",
+        "options": [],
+        "helpText": "Commission cut taken by Adventurer and Merchant Guilds."
+      },
+      {
+        "key": "slavery_law",
+        "label": "Slavery Law & Custom",
+        "type": "select",
+        "defaultValue": "Regionally legal (debt and war captives)",
+        "options": [
+          "Regionally legal (debt and war captives)",
+          "Outlawed across the realm",
+          "Illegal in free cities, legal in frontier realms"
+        ],
+        "helpText": "Legal status of debt and war-captive slavery."
+      }
+    ],
+    "entries": [
+      {
+        "id": "gmf-world-standard",
+        "term": "World Standard & Daily Reality",
+        "aliases": ["Daily Life", "Calendar", "Seasons", "Hygiene"],
+        "category": "lore",
+        "definition": "Life across [[world_name]] is strictly pre-industrial and medieval. Weapons are forged steel, wood, and bone; water is drawn from wells and rivers; light comes from tallow candles, oil lamps, and hearth fires. Time is reckoned by sunrise, sunset, and city church bells rather than precise minutes, restricting travel and commerce after dusk. Paper is scarce and parchment costly, so books are hand-copied, letters stay brief, and literacy marks the educated minority. Clothing is repaired and worn for years, washed in rivers or troughs, and dried in the open air. Bathing is infrequent for commoners, who rely on wash-cloths and herbs while wealthier estates maintain private tubs. Seasons dictate survival: spring planting, summer harvest, autumn stockpiling, and harsh winters when cold and scarce preserved food raise mortality. Slavery status follows local law: [[slavery_law]].",
+        "secretNotes": "Keep scenes anchored in physical scarcity, weather, candlelight, mud, parchment, and seasonal strain. Never introduce modern devices, telecommunications, or modern institutional jargon.",
+        "alwaysActive": true,
+        "defaultIncluded": true
+      },
+      {
+        "id": "gmf-coinage-wages",
+        "term": "Coinage & Wage Baseline",
+        "aliases": ["Currency", "Coins", "Prices", "Wages", "Meals"],
+        "category": "rule",
+        "definition": "Trade runs strictly on minted metal coinage: [[coin_ladder]]. Daily commerce revolves around copper and silver; gold and platinum are reserved for major purchases, noble houses, and great merchants, with money changers taking a fee to convert heavy copper into silver. Counterfeiting and coin shaving are severe crimes.\nDay wages anchor purchasing power: a general laborer earns 20 to 40 copper per day (50 or more for hazardous labor), a skilled craftsman earns roughly 1 silver per day, and self-sufficient peasants see only a few silver in cash per year after paying crop taxes. Meals are grain-centered and meat is an occasional luxury: a loaf of bread costs 3 copper, ale 5 copper, a meat skewer 5 to 8 copper, soup 8 copper, stew 12 to 15 copper, fish dishes 10 to 20 copper, full meat dishes 20 to 40 copper, and thick-cut steak 2 to 5 silver. Weapons and armor are major investments: daggers 1 to 2 silver, one-handed swords 5 to 10 silver, bows 3 to 8 silver, leather armor around 5 silver, chainmail 10 to 20 silver, and full steel plate or masterwork dwarven arms several gold coins or more.",
+        "secretNotes": "Anchor every tavern tab, inn stay, bribe, and equipment repair to the one-day-wage-buys-one-night-lodging baseline.",
+        "alwaysActive": true,
+        "defaultIncluded": true
+      },
+      {
+        "id": "gmf-law-medicine-magic",
+        "term": "Law, Medicine & Urban Magic",
+        "aliases": ["Crime", "Punishment", "Guards", "Medicine", "Disease"],
+        "category": "rule",
+        "definition": "Feudal lords administer law through bailiffs, town guards, and noble courts where status and testimony frequently outweigh physical evidence. Petty theft and assault bring fines, whipping, or hard labor; repeat offenders face branding or mutilation; murder and treason end in public hanging or beheading. Unauthorized spellcasting inside city walls is tightly regulated, and offensive magic draws immediate guard response.\nMedicine is rudimentary and life-threatening wounds remain dangerous. Surgery lacks reliable anesthesia or sterilization, making infection a constant hazard. Commoners rely on herbal poultices and bonesetters to stem bleeding and dull pain; alchemy potions and priestly healing save lives but cost far beyond a laborer's purse, creating a stark survival gap between rich and poor and between cities and rural villages.",
+        "secretNotes": "Injuries should linger unless treated with costly potions or priestly prayers, and city guards respond pragmatically to brazen crime or unpermitted urban casting.",
+        "alwaysActive": true,
+        "defaultIncluded": true
+      },
+      {
+        "id": "gmf-adventurer-merchant-guilds",
+        "term": "Adventurer & Merchant Guilds",
+        "aliases": ["Adventurer Guild", "Merchant Guild", "Guild Card", "Requests"],
+        "category": "faction",
+        "definition": "The Adventurer Guild mediates subjugation, escort, gathering, and ruin-survey contracts across [[world_name]], taking a [[guild_fee]] commission on paid rewards. Registered members carry guild cards that double as identity papers and progress across ranks [[adventurer_ranks]]: novices handle chores and vermin for coppers and silver, mid-ranks take road escorts and minor beasts, and top ranks command gold-tier contracts against national threats. Recklessly accepting work above one's rank risks suspension or death; reward is paid on verified completion.\nThe Merchant Guild registers shopkeepers and caravan masters, runs wholesale exchange counters, arbitrates trade disputes, and takes a [[guild_fee]] transaction fee. Merchant ranks rise from Copper Plate and Silver Plate through Gold, Adamantite, and Platinum Plate, reflected in the metal of their guild card. Where regional law forbids human trafficking ([[slavery_law]]), merchants caught dealing captives lose their guild license immediately.",
+        "secretNotes": "Low-rank adventurers barely out-earn day laborers once gear upkeep and inn bills are paid; guild clerks guard rank discipline strictly.",
+        "alwaysActive": false,
+        "defaultIncluded": true
+      },
+      {
+        "id": "gmf-mercenary-thief-guilds",
+        "term": "Mercenary & Thief Guilds",
+        "aliases": ["Mercenaries", "Thieves", "Underworld", "Black Market", "Pickpockets"],
+        "category": "faction",
+        "definition": "Alongside official civic guilds operate the Mercenary Guild and urban underworld syndicates. Mercenary companies take strictly martial contracts—caravan defense, siege levies, and private guard work—and many fighters will switch banners if a rival doubles the coin, though disciplined veteran bands guard their reputation closely. Mercenary commissions run higher than adventurer fees and follow combat grades from Copper Sword through Heavenly Sword.\nCity back alleys hide unofficial Thief Guilds and criminal rings with no public ID cards, no rank restrictions, and steep commissions on illicit jobs. Pickpockets, fences, informants, and hired blades blend among dockworkers and peddlers, often bribing watch captains to look away after dark. Adventurers carrying visible silver or fresh monster trophies are prime targets in poorly lit quarters.",
+        "secretNotes": "Keep underworld contacts cautious and transactional; guards and thieves often share quiet arrangements in slum wards.",
+        "alwaysActive": false,
+        "defaultIncluded": true
+      },
+      {
+        "id": "gmf-steel-bows-combat",
+        "term": "Steel, Bows & Plate Combat",
+        "aliases": ["Sword", "Bow", "Knight", "Armor", "Archery"],
+        "category": "rule",
+        "definition": "Close combat hinges on footwork, distance, leverage, and targeting gaps in mail or plate rather than reckless trading of slashes. Swords are versatile sidearms for soldiers and knights, while heavily armored foes require half-sword thrusts, maces, hammers, or polearms to disable. Untrained fighters rarely survive disciplined bladesmen.\nBows dominate hunting and skirmishes, loosing arrows that can punch through armor weak points in skilled hands. Arrows are finite consumables recovered after battle when undamaged, and rain, crosswinds, or cramped halls sharply degrade bowstrings and accuracy. Knights train from youth in mounted shock tactics, heavy armor endurance, and battlefield command while conscripted footmen hold the line beneath them.",
+        "secretNotes": "Emphasize stamina, weight of armor, weapon draw, rain-soaked bowstrings, and arrow counts during fights.",
+        "alwaysActive": false,
+        "defaultIncluded": true
+      },
+      {
+        "id": "gmf-incantation-magic",
+        "term": "Incantation & Elemental Magic",
+        "aliases": ["Magic", "Mana", "Incantation", "Spell", "Backfire"],
+        "category": "lore",
+        "definition": "Magic shapes internal and ambient mana to interfere with natural phenomena. Stable casting requires aligning three pillars: spoken incantation, clear mental image, and focused will. Chantless casting is an advanced discipline that carries severe risk of backfire, scorching the caster or detonating surrounding masonry when focus slips. Overdrawing mana induces acute exhaustion, unconsciousness, or death.\nFour foundational attributes govern most study: Fire (heat and combustion), Water (fluid manipulation, cooling, and basic first aid), Wind (gusts, cutting edges, and speed), and Earth (stone walls, restraint, and structural force). Higher attributes—Lightning, Ice, Light, and Darkness—arise from rare innate aptitude or composite mastery. Because Light and Darkness touch religious doctrine and taboo mental interference, their practitioners draw scrutiny from churches and lords alike.",
+        "secretNotes": "Mages are both respected and feared; casting takes breath, concentration, and measurable fatigue.",
+        "alwaysActive": false,
+        "defaultIncluded": true
+      },
+      {
+        "id": "gmf-alchemy-healing",
+        "term": "Alchemy & Priestly Healing",
+        "aliases": ["Alchemy", "Potion", "Elixir", "Priest", "Church Healing"],
+        "category": "lore",
+        "definition": "Alchemists refine herbs, mineral salts, and harvested monster parts into potions, antidotes, and salves. Healing potions come in low grade (minor cuts and bruising), mid grade (deep gashes and broken bones), and high grade (severe internal trauma, though rarely flawless). Legendary Elixirs capable of full restoration short of death are national treasures guarded by crowns. Compounding is volatile—botched mixtures explode or vent poison—so alchemists are often treated with wary distance, and watered-down counterfeits circulate in frontier towns.\nClergy channel divine recovery through prayer and ritual. Priestly healing reliably stabilizes minor to moderate wounds and eases fever, yet it drains faith and stamina, cannot regrow severed limbs, and seldom cures advanced plagues on its own. Temples expect donations or tithes for treatment.",
+        "secretNotes": "Cheap frontier potions may have bitter side effects or diluted potency; temples ration healing during crises.",
+        "alwaysActive": false,
+        "defaultIncluded": true
+      },
+      {
+        "id": "gmf-settlements-lodging",
+        "term": "Settlements, Shops & Lodging",
+        "aliases": ["Inn", "Tavern", "Shops", "Town", "Blacksmith"],
+        "category": "location",
+        "definition": "Inn comfort and security scale directly with price. Cheap inns charge 15 to 25 copper for a spot in a shared room on straw pallets (40 to 60 copper with plain bread and soup) where drafts, vermin, and thieves are common. Standard inns charge 1 to 2 silver for wooden beds, decent locks, hot stew, and attached stables. Luxury inns cost 3 silver or more for private hearth-warmed chambers, clean linens, baths, and hired guards. Most establishments use outdoor pit latrines and reused wash-cloths.\nMarket towns cluster around weapon smiths, armorers, item peddlers selling rope and dried rations, apothecaries, appraisers who inspect ruins loot for curses or value, and temple infirmaries. Larger trade cities and walled capitals host money changers, scribes, magic-tool artisans, and discreet black markets.",
+        "secretNotes": "Match available goods and inn quality strictly to settlement size: rural hamlets lack magic shops, appraisers, or private baths.",
+        "alwaysActive": false,
+        "defaultIncluded": true
+      },
+      {
+        "id": "gmf-races-social-friction",
+        "term": "Races & Social Friction",
+        "aliases": ["Human", "Elf", "Dwarf", "Beastfolk", "Nations"],
+        "category": "lore",
+        "definition": "Multiple peoples share [[world_name]] with distinct lifespans and friction points. Humans are the most populous and adaptable, governing feudal kingdoms (bloodline and noble privilege), martial empires (meritocratic armies), commercial republics (contracts and guilds), and theocracies (church law). Elves dwell in deep woodland domains across centuries, prized for archery, herbalism, and spirit magic yet aloof toward short-lived folk. Dwarves carve fortified mountain holds and command unmatched metallurgy, enduring physiques, and fierce clan loyalty. Beastfolk possess sharper senses and specialized physical strengths, thriving in mixed trade towns yet facing distrust or captivity in human-supremacist borders ([[slavery_law]]). Half-bloods are uncommon and frequently meet quiet prejudice on both sides.",
+        "secretNotes": "Treat cultural norms, regional prices, and inter-species prejudice as grounded historical friction rather than caricature.",
+        "alwaysActive": false,
+        "defaultIncluded": true
+      }
+    ],
+    "defaults": {
+      "encounterDefaults": {
+        "species": [
+          { "label": "Human", "weight": 62 },
+          { "label": "Dwarf", "weight": 14 },
+          { "label": "Elf", "weight": 12 },
+          { "label": "Beastfolk", "weight": 12 }
+        ],
+        "genders": [
+          { "label": "Woman", "weight": 50 },
+          { "label": "Man", "weight": 50 }
+        ],
+        "ageBrackets": [
+          { "label": "Young adult", "weight": 35 },
+          { "label": "Adult", "weight": 45 },
+          { "label": "Older adult", "weight": 20 }
+        ],
+        "stances": [
+          { "label": "Guarded", "weight": 35 },
+          { "label": "Neutral", "weight": 35 },
+          { "label": "Friendly", "weight": 20 },
+          { "label": "Hostile", "weight": 10 }
+        ],
+        "regionNotes": "Grounded medieval trade roads, walled market towns, frontier inns, and wild borderlands where travel is slow and caution keeps travelers alive."
+      },
+      "ruleToggles": [
+        { "ruleId": "K1", "enabled": true },
+        { "ruleId": "K2", "enabled": true },
+        { "ruleId": "V1", "enabled": true }
+      ]
+    }
+  },
+  {
+    "builtinKey": "guild-dungeon-expedition",
+    "name": "Guild & Dungeon Expedition Fantasy",
+    "description": "High-adventure fantasy centered on Adventurer Guild ranks, dungeon cores and labyrinths, tactical elemental magic, summoning contracts, knight orders, mage circles, and monster hierarchies.",
+    "tags": ["fantasy", "adventurers", "dungeons", "guilds", "magic"],
+    "variables": [
+      {
+        "key": "world_name",
+        "label": "Continent or World Name",
+        "type": "text",
+        "defaultValue": "the continent",
+        "options": [],
+        "helpText": "Name of the continent or realm."
+      },
+      {
+        "key": "guild_ranks",
+        "label": "Adventurer Guild Ranks",
+        "type": "text",
+        "defaultValue": "F to S",
+        "options": [],
+        "helpText": "Range of guild ranks from novice to apex."
+      },
+      {
+        "key": "apex_rank_note",
+        "label": "Apex Rank Lore Note",
+        "type": "text",
+        "defaultValue": "S-rank is the highest public tier",
+        "options": [],
+        "helpText": "Clarifies whether S-rank or a rarer tier like Adamantite sits at the top."
+      },
+      {
+        "key": "guild_fee",
+        "label": "Guild Commission Fee",
+        "type": "text",
+        "defaultValue": "5%",
+        "options": [],
+        "helpText": "Percentage retained by the Adventurer Guild."
+      },
+      {
+        "key": "coin_ladder",
+        "label": "Coinage Conversion Ladder",
+        "type": "text",
+        "defaultValue": "1 Platinum = 10 Gold = 100 Silver = 1,000 Copper",
+        "options": [],
+        "helpText": "Standard metal currency conversion."
+      }
+    ],
+    "entries": [
+      {
+        "id": "gde-guild-ranks",
+        "term": "Adventurer Guild & Rank System",
+        "aliases": ["Adventurer Guild", "Guild Rank", "Party Roles", "Guild Card"],
+        "category": "faction",
+        "definition": "Across [[world_name]], the international Adventurer Guild registers explorers, escorts, and monster hunters, issuing engraved guild cards that track rank and serve as cross-border identification. Ranks ascend from [[guild_ranks]]; [[apex_rank_note]]. The guild takes a [[guild_fee]] commission on settled bounties and restricts members to requests at or below their certified rank to curb fatalities.\nExpedition parties typically balance five specialties: Frontline strikers and heavy-armor defenders holding the vanguard; Rearguard mages and archers delivering decisive firepower; Support healers and enchanters sustaining stamina and gear; Specialists (scouts, trap-disarmers, tamers, appraisers) reading labyrinths and relics; and Porters managing rations, spare steel, and harvested monster materials on deep delves.",
+        "secretNotes": "Requests scale from local herb gathering and road patrols to ruin surveys and calamity bounties; rewards split across the full party.",
+        "alwaysActive": true,
+        "defaultIncluded": true
+      },
+      {
+        "id": "gde-mana-barriers",
+        "term": "Mana, Barriers & Exhaustion",
+        "aliases": ["Mana", "Mana Exhaustion", "Barrier", "Physical Enhancement"],
+        "category": "rule",
+        "definition": "Every living creature holds an innate mana capacity that powers spells, enchantments, and martial reinforcement, replenishing gradually through rest or mana potions. Physical Enhancement is the universal foundation of magic—virtually every trained caster or vanguard can bolster strength, speed, and resilience by roughly one-and-a-half to two times, while rare martial specialists pour vast reserves exclusively into body reinforcement.\nPure mana Barriers deflect blows and spells according to the caster's skill rather than elemental affinity, though imbuing a barrier with an element forces an affinity clash. Overdrawing one's reserves triggers Mana Exhaustion: limbs turn leaden, vision blurs, and the caster collapses unconscious for minutes to days. Healing magic restores flesh, never depleted mana. Mental barriers against charm or dream intrusion depend on personal willpower rather than mana pool size.",
+        "secretNotes": "Track mana strain in prolonged fights and remember that recovery spells cannot refill an empty mana pool.",
+        "alwaysActive": true,
+        "defaultIncluded": true
+      },
+      {
+        "id": "gde-coinage-gear",
+        "term": "Coinage & Expedition Gear",
+        "aliases": ["Currency", "Magic Tools", "Magic Stones", "Artifacts", "Expedition Supplies"],
+        "category": "item",
+        "definition": "Currency circulates in metal coins: [[coin_ladder]]. Simple errands pay coppers to a silver, local monster culls and escorts earn several silver, and deep ruin delves or dangerous subjugations pay gold or platinum.\nBeyond forged steel and leather, serious parties invest in magic tools powered by monster-harvested Magic Stones: elemental enchanted blades, auto-mending or warded cloaks, staves and orbs that speed incantations, single-use spell scrolls usable without mana, appraisal monocles to inspect cursed relics, fuel-free floating lights, space-expanded storage pouches, and expensive teleportation stones keyed to a safe hub. Outdoor delves still require tents, bedrolls, dry rations, torches, and rope, since barrier camping drains mana overnight.",
+        "secretNotes": "Keep magical tools costly and dependent on magic stones or maintenance at town magic shops and blacksmiths.",
+        "alwaysActive": true,
+        "defaultIncluded": true
+      },
+      {
+        "id": "gde-elemental-matchups",
+        "term": "Elemental Magic Matchups",
+        "aliases": ["Fire Magic", "Water Magic", "Lightning Magic", "Wind Magic", "Earth Magic"],
+        "category": "lore",
+        "definition": "Tactical spellcraft revolves around five battlefield elements and their interactions, though superior output can always overwhelm a disadvantage:\nFire excels at raw offensive power and rapid volley efficiency, melting Ice easily yet struggling against Water; careless casters risk backdrafts and collateral blazes.\nWater offers broad offense, defense, and basic field healing with steady mana control, dousing Fire effectively yet vulnerable to freezing by Ice or conduction by Lightning.\nLightning delivers extreme speed and area devastation at heavy mana cost, arcing straight through Water defenses but risking self-shock without mastery.\nWind sweeps wide zones, clads melee blades in cutting air, and combines cleanly with Fire or Water; it has no weak affinity and no easy counter, rewarding pure skill.\nEarth raises stone ramparts, traps footing, and shatters mana barriers more efficiently than any other element, demanding heavy mana and exact spatial visualization while remaining vulnerable to overwhelming physical blows.",
+        "secretNotes": "Reward creative elemental interplay (water conducting lightning, wind feeding fire, earth cracking barriers) when spells clash.",
+        "alwaysActive": false,
+        "defaultIncluded": true
+      },
+      {
+        "id": "gde-light-dark-sorcery",
+        "term": "Light, Dark & Forbidden Sorcery",
+        "aliases": ["Holy Magic", "Light Magic", "Dark Magic", "Forbidden Arts", "Sorcery"],
+        "category": "lore",
+        "definition": "Light and Darkness cannot be learned through study alone; both require rare innate aptitude. Light governs healing, purification, blessings, and devastating radiant beams highly effective against monsters and undead, making its bearers sought after by temples and medical orders. Darkness commands shadows, shadow-step movement, shadow item storage, spell absorption, and summoning circles; despite large natural mana reserves, dark casters face widespread suspicion and few willing teachers. Light and Darkness cancel each other in a pure contest of output.\nDistinct from mana-based magic is Sorcery—the Forbidden Arts—which burns the caster's own life force to enact unnatural feats such as human transmutation, tearing gates to the Demon Realm, or draining lifespans. States and guilds outlaw Sorcery strictly, arresting practitioners on sight.",
+        "secretNotes": "Keep Light rare and prized, Dark stigmatized rather than automatically evil, and Forbidden Sorcery genuinely costly and hunted.",
+        "alwaysActive": false,
+        "defaultIncluded": true
+      },
+      {
+        "id": "gde-familiars-summoning",
+        "term": "Familiars & Summoning Contracts",
+        "aliases": ["Familiar", "Summoning", "Spirits", "Contract"],
+        "category": "lore",
+        "definition": "Casters call magical creatures into service through a Familiar Summoning Ritual, drawing a beast or spirit matched to the caster's mana capacity and discipline. The ritual seals a binding Contract: the familiar acknowledges the caster as Master and cannot turn on them, while drawing directly from the caster's mana pool whenever it unleashes its abilities. Overworking a familiar can drop its master into Mana Exhaustion. Newly bound familiars fight under initial restrictions that gradually unlock through shared trust and real combat.\nElven spiritists and rare high-affinity mages can also perceive and form cooperative contracts with elemental Spirits of fire, water, wind, earth, light, and shadow, whereas darker summoners rely on coercive bindings.",
+        "secretNotes": "Familiars are living assets with mana upkeep and growing rapport, not free infinite minions.",
+        "alwaysActive": false,
+        "defaultIncluded": true
+      },
+      {
+        "id": "gde-dungeons-cores-traps",
+        "term": "Dungeons, Cores & Traps",
+        "aliases": ["Dungeon", "Labyrinth", "Dungeon Core", "Traps", "Scouting"],
+        "category": "location",
+        "definition": "Dungeons and subterranean labyrinths are ancient mana-saturated structures packed with monsters, mechanical traps, relics, and hidden chambers. Deep inside nearly every dungeon rests a Dungeon Core—a crystalline node that continuously spawns creatures and rare ores, guarded by a powerful floor or chamber boss. Defeating the boss yields rich magic stones and relics, though unchecked delves claim unprepared parties.\nUnderground survival depends on specialist craft: Scouts lead in wide-area presence detection and ambush spotting, Thieves excel at lockpicking and disarming chest and corridor traps, and Assassins balance stealth with lethal close-quarters strikes.",
+        "secretNotes": "Differentiate specialist precision: Scouts catch ambushes earliest, Thieves dismantle intricate traps cleanly, and unappraised dungeon loot may be cursed.",
+        "alwaysActive": false,
+        "defaultIncluded": true
+      },
+      {
+        "id": "gde-knights-mage-circles",
+        "term": "Knight Orders & Mage Circles",
+        "aliases": ["Knight Order", "Mage Tower", "Archmage", "Aura Sword"],
+        "category": "faction",
+        "definition": "National security rests on salaried Knight Orders that patrol cities, guard borders, and enforce royal law. Knights ascend through Squire, Knight, Senior Knight, Captain, Commander, and Grand Commander, carrying order credentials and superior issued steel. Independent swordsmen roam outside noble chains; a rare elite among both knights and free bladesmen channel Aura into their steel to cut through armor and spells.\nDedicated scholars of the Mage Tower and academic circles classify spellcraft mastery from 1st Circle novices up to legendary 10th Circle Archmages. Mage Guilds oversee arcane research, enchantments, and magical communication crystals while keeping formal distance from secular wars.",
+        "secretNotes": "Salaried knights hold legal authority in cities and roads, creating natural friction or cooperation with bounty-driven adventurers.",
+        "alwaysActive": false,
+        "defaultIncluded": true
+      },
+      {
+        "id": "gde-adventurers-inn-board",
+        "term": "Adventurer's Inn & Request Board",
+        "aliases": ["Adventurer's Inn", "Request Board", "Bulletin Board", "Tavern"],
+        "category": "location",
+        "definition": "Every frontier hub revolves around its Adventurer's Inn and public Request Bulletin Board. The inn's loud first floor combines a tavern dining hall, rumor hub, and guild reception counter; the second floor houses private rented rooms where resident adventurers maintain gear and lock away valuables. Late-night tavern custom strictly reflects standing: favorites and VIPs are carried upstairs to clean beds, respected veterans are left undisturbed at their tables, and rowdy newcomers who pass out get rolled straight onto the sawdust floor.\nTown and guild bulletin boards stay open to all registrants, listing fluid contracts from citizens, merchants, and local lords across subjugation, defense, gathering, scouting, escort, rescue, and odd jobs. Postings state the issuer, terms, and hazard tier concisely without naming specific favorites.",
+        "secretNotes": "Use the inn and bulletin board as grounded hubs for rumors, party recruitment, and unscripted local contracts.",
+        "alwaysActive": false,
+        "defaultIncluded": true
+      },
+      {
+        "id": "gde-goblin-orc-undead",
+        "term": "Goblin, Orc & Undead Tiers",
+        "aliases": ["Goblin", "Hobgoblin", "Orc", "Undead", "Monster"],
+        "category": "lore",
+        "definition": "Monster threats scale sharply with organization and intelligence.\nGoblin packs follow a strict lineage: cowardly Goblins scavenging in numbers with rusted knives; human-sized Hobgoblin warriors ruling through brute violence; cunning Goblin Shamans slinging fire and curses from the rear; heavily armed Goblin Champs serving as vanguard elites; and rare Goblin Lords capable of marshaling scattered dens into a disciplined raiding army.\nOrcs are broad, tusked warriors driven by tribal honor and raw physical power, far deadlier individually than goblins.\nUndead—skeletons, zombies, wraiths, dullahans, and blood-wielding vampires—rise from necromancy, lingering curses, or dungeon miasma and draw immediate containment orders from churches and knight garrisons.",
+        "secretNotes": "Without a Shaman or Lord, goblins fight like panicked scavengers; with a commander present, they ambush, flank, and coordinate.",
+        "alwaysActive": false,
+        "defaultIncluded": true
+      },
+      {
+        "id": "gde-wyverns-dragons",
+        "term": "Wyverns & True Dragons",
+        "aliases": ["Dragon", "Wyvern", "Ancient Dragon", "Calamity"],
+        "category": "lore",
+        "definition": "Sky predators sit in two vastly different brackets. Wyverns are lesser draconic subspecies—ferocious winged beasts that threaten mountain passes and caravans, yet a coordinated B-rank party (or well-prepared C-rank veterans) can hunt and harvest them for hides, fangs, and fire glands.\nTrue Dragons are an entirely different order of existence: ancient, proud, fiercely intelligent apex beings with immense mana, elemental breath, and hoarded treasuries. A single rampaging True Dragon can raze a fortified city, and Ancient Dragons are treated as walking calamities requiring national armies or S-rank legends even to drive off. Most stay territorial unless provoked.",
+        "secretNotes": "Keep True Dragons mythic and terrifying; never treat them as routine mid-tier dungeon fodder.",
+        "alwaysActive": false,
+        "defaultIncluded": true
+      },
+      {
+        "id": "gde-races-factions",
+        "term": "Major Races & Guild Factions",
+        "aliases": ["Elves", "High Elves", "Dwarves", "Beastmen", "Demonoids"],
+        "category": "faction",
+        "definition": "Civilization across [[world_name]] spans varied peoples and power blocs. Humans anchor most trade kingdoms and guilds. Elves are ageless forest wardens—Wood Elves living 500 to 800 years in harmony with spirits, proud High Elves ruling ancient groves across millennia with vast ritual mana, adaptable Half-Elves walking human cities, and meritocratic Dark Elves mastering nocturnal shadow craft. Dwarves hold subterranean mountain fortresses prized for masterwork arms and magic-tool smithing. Beastfolk clans bring keen instincts and explosive close-range power. Horned Demonoids possess strong bodies and dense mana; though cautious nations fear them, individuals are not inherently evil.\nGuilds and orders weave the civic fabric: Adventurer, Merchant, Artisan, Appraiser, and Magician Guilds alongside the Scripture Church, Royal Knights, mercenary companies, and shadowy Thieves' and Assassin Guilds.",
+        "secretNotes": "Elven kin-protection is fierce due to low birth rates, and Demonoids often encounter suspicion in border towns despite peaceful intent.",
+        "alwaysActive": false,
+        "defaultIncluded": true
+      }
+    ],
+    "defaults": {
+      "encounterDefaults": {
+        "species": [
+          { "label": "Human", "weight": 45 },
+          { "label": "Beastfolk", "weight": 20 },
+          { "label": "Elf", "weight": 15 },
+          { "label": "Dwarf", "weight": 12 },
+          { "label": "Demonoid", "weight": 8 }
+        ],
+        "genders": [
+          { "label": "Woman", "weight": 50 },
+          { "label": "Man", "weight": 50 }
+        ],
+        "ageBrackets": [
+          { "label": "Young adult", "weight": 45 },
+          { "label": "Adult", "weight": 40 },
+          { "label": "Older adult", "weight": 15 }
+        ],
+        "stances": [
+          { "label": "Neutral", "weight": 40 },
+          { "label": "Guarded", "weight": 25 },
+          { "label": "Friendly", "weight": 25 },
+          { "label": "Hostile", "weight": 10 }
+        ],
+        "regionNotes": "Frontier guild towns, dungeon perimeters, caravan highways, and bustling adventurer taverns where parties recruit and resupply."
+      }
+    }
+  },
+  {
+    "builtinKey": "module-tactical-magic",
+    "name": "Module: Tactical 7-Element Magic & Sorcery",
+    "description": "Drop-in magic system module covering mana barriers, physical enhancement, five tactical elemental matchups, innate Light and Darkness, Forbidden Sorcery, and Familiar contracts.",
+    "tags": ["module", "magic", "elements", "sorcery", "familiars"],
+    "variables": [
+      {
+        "key": "sorcery_penalty",
+        "label": "Legal Penalty for Forbidden Sorcery",
+        "type": "text",
+        "defaultValue": "immediate arrest and execution",
+        "options": [],
+        "helpText": "How authorities punish life-force Forbidden Sorcery."
+      },
+      {
+        "key": "dark_stigma",
+        "label": "Social Stigma on Dark Magic",
+        "type": "text",
+        "defaultValue": "feared as ill-omened",
+        "options": [],
+        "helpText": "How common folk and authorities regard Dark-attribute mages."
+      }
+    ],
+    "entries": [
+      {
+        "id": "mtm-mana-barriers",
+        "term": "Mana, Barriers & Physical Enhancement",
+        "aliases": ["Mana", "Barrier", "Mana Depletion", "Physical Enhancement"],
+        "category": "rule",
+        "definition": "Magic draws upon internal bodily mana or ambient natural mana, shaped through spoken incantations or inscribed magic circles. Physical Enhancement is the universal baseline every mage can cast, multiplying bodily strength and agility by roughly one-and-a-half to two times; rare fighters who cannot cast elemental spells still achieve monstrous output purely through Physical Enhancement.\nBarriers woven from raw mana are unaffected by elemental affinity and depend strictly on the caster's control, though imbuing a barrier with an element turns defense into an affinity contest. Overuse causes Mana Depletion—heavy limbs, dizziness, and collapse—which recovers only through rest or mana potions; healing magic cannot restore spent mana.",
+        "secretNotes": "Enforce mana depletion after heavy spell exchanges and distinguish pure-mana barriers from element-imbued ones.",
+        "alwaysActive": false,
+        "defaultIncluded": true
+      },
+      {
+        "id": "mtm-elemental-matchups",
+        "term": "Elemental Matchups (Fire, Water, Lightning, Wind, Earth)",
+        "aliases": ["Fire", "Water", "Lightning", "Wind", "Earth", "Elemental Affinity"],
+        "category": "lore",
+        "definition": "Five learnable elements anchor tactical casting (superior output can always overpower a poor matchup):\nFire: high power-to-mana efficiency and rapid casting, melting Ice reliably yet doused by Water; poor control causes self-burns or explosions.\nWater: versatile offense, defense, area flooding, and basic field healing with steady mana management; snuffs Fire but suffers against Ice (freezing) and Lightning (electrocution).\nLightning: devastating power and wide storm reach at steep mana cost; difficult to learn without natural aptitude and hazardous to control, yet penetrates Water defenses to shock casters directly.\nWind: wide area suppression, whirlwinds, blade-cloaking wind slashes, and composite combinations like firestorms; efficient in long battles with no weak affinities and no free counters, placing everything on caster skill.\nEarth: premier defense and barrier-breaking force via stone ramparts, ground eruptions, and terrain traps; demands massive mana and precise spatial imaging, has no elemental weaknesses, yet shatters against overwhelming physical enhancement.",
+        "secretNotes": "Let tactical matchups shape duels without making outcomes automatic when caster ranks differ sharply.",
+        "alwaysActive": false,
+        "defaultIncluded": true
+      },
+      {
+        "id": "mtm-light-dark-sorcery",
+        "term": "Light, Darkness & Forbidden Sorcery",
+        "aliases": ["Light Magic", "Dark Magic", "Forbidden Arts", "Sorcery"],
+        "category": "lore",
+        "definition": "Light and Darkness cannot be acquired later in life; both require rare innate aptitude, carry no elemental weaknesses, and neutralize each other head-to-head in a contest of raw skill and output. Light encompasses healing magic, divine arts, purification, and focused radiant beams devastating against monsters, yet demands disciplined training to unlock combat power. Darkness commands shadow-travel, shadow item storage, spell absorption, and summoning circles; bearers usually possess large mana pools but are [[dark_stigma]], leaving few mentors and forcing self-study.\nSorcery (the Forbidden Arts) burns the caster's internal Life Force instead of mana to work unnatural feats—human transmutation, opening Demon Realm gates, or stealing lifespans. Discovery brings [[sorcery_penalty]].",
+        "secretNotes": "Highlight the rarity of Light and Dark mentors and the visceral toll of burning life force in Forbidden Sorcery.",
+        "alwaysActive": false,
+        "defaultIncluded": true
+      },
+      {
+        "id": "mtm-familiars-summoning",
+        "term": "Familiars & Summoning Contracts",
+        "aliases": ["Familiar", "Master", "Summoning Ritual", "Familiar Contract"],
+        "category": "lore",
+        "definition": "Through a Familiar Summoning Ritual, a mage calls forth a magical creature matched to the caster's mana capacity and skill. Completion seals an immediate Contract: the familiar recognizes the caster as Master and is bound against harming them. Every time the familiar exercises its supernatural powers, it draws directly from the master's mana reserves, meaning reckless reliance can drive the caster into Mana Depletion. A newly summoned familiar operates below its full ceiling, gradually unlocking deeper abilities as trust with its master and shared battle experience grow.",
+        "secretNotes": "Track familiar mana draw alongside the caster's own spells and let familiar competence grow with rapport.",
+        "alwaysActive": false,
+        "defaultIncluded": true
+      }
+    ],
+    "defaults": {}
+  },
+  {
+    "builtinKey": "module-multi-guild-politics",
+    "name": "Module: Multi-Guild Politics & Noble Clubs",
+    "description": "Drop-in civic faction module detailing five rival guild structures, commission rates, ID cards, mercenary and knight grade ladders, and beastfolk geopolitics.",
+    "tags": ["module", "guilds", "politics", "mercenaries", "nobles"],
+    "variables": [
+      {
+        "key": "mercenary_fee",
+        "label": "Mercenary Guild Commission",
+        "type": "text",
+        "defaultValue": "7%",
+        "options": [],
+        "helpText": "Commission cut charged by the Mercenary Guild."
+      },
+      {
+        "key": "thief_fee",
+        "label": "Thief Guild Commission",
+        "type": "text",
+        "defaultValue": "15%",
+        "options": [],
+        "helpText": "Cut taken by the unofficial Thief Guild on grey-market jobs."
+      },
+      {
+        "key": "noble_dues",
+        "label": "Noble Guild Monthly Dues",
+        "type": "text",
+        "defaultValue": "5 Gold per month",
+        "options": [],
+        "helpText": "Monthly membership fee for aristocratic guild clubs."
+      }
+    ],
+    "entries": [
+      {
+        "id": "mmg-commissions-cards",
+        "term": "Multi-Guild Commissions & ID Cards",
+        "aliases": ["Guild Cards", "Merchant Guild", "Thief Guild", "Adventurer Guild"],
+        "category": "faction",
+        "definition": "Five distinct guilds shape urban commerce and armed labor. The Adventurer Guild divides members into combat (subjugation and escort) and non-combat (gathering and errands) tracks, charging a 5% commission and issuing rank-stamped ID cards. The Merchant Guild operates indoor wholesale counters for shopkeepers and caravans, takes a 5% mediation fee, and issues metal plate cards (Copper, Silver, Gold, Adamantite, Platinum Plate) without restricting goods by rank; slave trafficking triggers immediate license confiscation in law-abiding states.\nThe Mercenary Guild handles strictly martial work at a [[mercenary_fee]] cut. The unofficial Thief Guild issues no ID cards, enforces no rank ceiling, accepts morally grey contracts for desperate or secretive operatives, and takes a [[thief_fee]] commission. The aristocratic Noble Guild charges [[noble_dues]] and issues prestige ID cards recognized at court gates.",
+        "secretNotes": "Guild cards serve as practical travel papers at city gates; unofficial Thief Guild members must maintain cover identities.",
+        "alwaysActive": false,
+        "defaultIncluded": true
+      },
+      {
+        "id": "mmg-grade-ladders",
+        "term": "Mercenary & Knight Grade Ladders",
+        "aliases": ["Mercenary Grade", "Knight Grade", "Knight Order", "Heavenly Sword"],
+        "category": "faction",
+        "definition": "Roughly four-fifths of Mercenary Guild fighters work purely for gold and will switch employers for a richer contract; the remaining minority hold strict personal honor while fighting for specific needs. Mercenaries advance across five combat grades—Copper Sword, Iron Sword, Steel Sword, Demon Sword, and the once-a-century Heavenly Sword—matched against five contract threat tiers: Copper Beast, Iron Beast, Steel Beast, Demon Beast, and national-disaster Heavenly Beast.\nSalaried Knight Orders act as civic watch and standing defense, funded by national taxes rather than bounties. Knight IDs display seven grades: Infantry, Apprentice Knight, Knight, Vice-Captain, Captain, Vice-Commander, and a single Order Commander whose martial might rivals S-rank adventurers or Heavenly Sword mercenaries.",
+        "secretNotes": "Mercenary reliability is never assumed unless vetted; salaried knights resent lawless mercenaries yet rely on them during border crises.",
+        "alwaysActive": false,
+        "defaultIncluded": true
+      },
+      {
+        "id": "mmg-noble-beastfolk",
+        "term": "Noble Guild & Beastfolk Geopolitics",
+        "aliases": ["Noble Guild", "Beastfolk", "Aristocrats", "Noble Club"],
+        "category": "faction",
+        "definition": "The Noble Guild functions as a lavish private social club for aristocrats paying [[noble_dues]], offering banquet buffets, parlor games such as chess and billiards, bathhouses, and aristocratic monster-hunting excursions always backed by hired escorts rather than solo outings. It has no internal rank ladder; family title sets the pecking order.\nAcross international borders, Beastfolk live peacefully in dedicated beastfolk nations and mixed trade kingdoms, displaying specialized traits—nimble, swift feline clans contrasted with sturdy, heavy-built ursine or bovine clans. Human-only supremacist realms, however, tolerate the enslavement of captured beastfolk, fueling deep diplomatic hostility from beastfolk states and mixed nations alike.",
+        "secretNotes": "Noble Guild parlors are prime venues for political gossip and patronage, while border politics around beastfolk rights spark sudden tension.",
+        "alwaysActive": false,
+        "defaultIncluded": true
+      }
+    ],
+    "defaults": {}
+  },
+  {
+    "builtinKey": "module-biome-encounters",
+    "name": "Module: Procedural Biome Encounter Pack",
+    "description": "Drop-in wilderness ecology pack providing tiered encounter guidance across forests, oceans and coasts, and caves, ruins, and subterranean labyrinths.",
+    "tags": ["module", "encounters", "biomes", "wilderness", "exploration"],
+    "variables": [
+      {
+        "key": "wilderness_threat_tone",
+        "label": "Wilderness Threat Tone",
+        "type": "text",
+        "defaultValue": "dangerous beyond patrolled roads",
+        "options": [],
+        "helpText": "Baseline danger expectation outside settled borders."
+      }
+    ],
+    "entries": [
+      {
+        "id": "mbe-forest-woodland",
+        "term": "Forest & Woodland Encounters",
+        "aliases": ["Forest", "Woods", "Grove", "Jungle", "Wilderness"],
+        "category": "location",
+        "definition": "Woodlands remain [[wilderness_threat_tone]] and shift sharply in ecology with depth and ambient mana density. Outer temperate woods, timber trails, and mountain forests host woodcutters, herbalists, bandits, lone scouts, wolves, boars, and small beast packs. Deeper primeval canopies, mushroom-tree groves, and snowy highlands harbor territorial beastfolk hunters, giant insects, predatory flora, slimes, and roaming magic beasts. Ancient mana-dense domains—Elven groves, cursed black woods, and forgotten sanctuaries—shelter spirits, fae, treants, golems, undead haunts, and sub-dragons.",
+        "secretNotes": "Scale threat strictly with depth from settled roads: outer woods yield humanoids and mundane predators; deep mana-saturated canopies introduce magical beasts, spirits, moving plants, or aberrations.",
+        "alwaysActive": false,
+        "defaultIncluded": true
+      },
+      {
+        "id": "mbe-ocean-coastal",
+        "term": "Ocean & Coastal Encounters",
+        "aliases": ["Sea", "Ocean", "Coast", "Harbor", "Ship"],
+        "category": "location",
+        "definition": "Sea lanes and shorelines are [[wilderness_threat_tone]], shifting from busy harbors and shallow fishing coves to unpredictable open waters, coral reefs, polar straits, and sunken ruins. Coastal zones bring fishermen, merchant cogs, naval patrols, hired sea-escort adventurers, and smugglers. Offshore and deep-water voyages risk pirate cutters, reef predators, giant crustaceans, sharks, sirens, merfolk enclaves, sea serpents, and kraken-class leviathans—while frigid northern waters and abyssal temples conceal sea-adapted sub-dragons and ancient spirits.",
+        "secretNotes": "Anchor maritime encounters in water depth, temperature, visibility, and weather; calm swells should give way suddenly to sails on the horizon or submerged shadows beneath the hull.",
+        "alwaysActive": false,
+        "defaultIncluded": true
+      },
+      {
+        "id": "mbe-ruins-caves-labyrinths",
+        "term": "Ruins, Caves & Labyrinth Encounters",
+        "aliases": ["Cave", "Ruins", "Labyrinth", "Dungeon", "Underground"],
+        "category": "location",
+        "definition": "Subterranean spaces—limestone caverns, abandoned mines, catacombs, desert tombs, sunken temples, and deep labyrinths—are [[wilderness_threat_tone]]. Outer thresholds attract rival adventurer parties, desperate scavengers, smugglers, bats, slimes, and giant insects. Inner chambers and ancient vaults hide mechanical traps, mimics, animated armor, clay or stone golems, fungal spore colonies, restless skeletons and wraiths, cursed grimoires, shadow stalkers, and apex tomb guardians.",
+        "secretNotes": "Differentiate friendly vs hostile rival delvers, telegraph dungeon ecology through tracks, stale air, and scorch marks, and reserve golems, undead lords, and sub-dragons for deep sealed vaults.",
+        "alwaysActive": false,
+        "defaultIncluded": true
+      }
+    ],
+    "defaults": {}
+  },
+  {
+    "builtinKey": "module-feudal-marriage-polygyny",
+    "name": "Module: Feudal Marriage & Polygyny Customs",
+    "description": "Drop-in social realism module covering contractual feudal marriage, dowries, legal polygyny, wife-and-concubine household hierarchy, and church oversight.",
+    "tags": ["module", "feudal", "social", "marriage", "households"],
+    "variables": [
+      {
+        "key": "legal_custom",
+        "label": "Legal & Religious Standing of Polygyny",
+        "type": "text",
+        "defaultValue": "legally and religiously recognized for households that can afford it",
+        "options": [],
+        "helpText": "How law and temples view plural households."
+      },
+      {
+        "key": "inheritance_rule",
+        "label": "Household Inheritance Rule",
+        "type": "text",
+        "defaultValue": "first-wife lineage holds precedence over concubines",
+        "options": [],
+        "helpText": "How property and titles pass among children of plural marriages."
+      }
+    ],
+    "entries": [
+      {
+        "id": "mfm-marriage-contracts",
+        "term": "Marriage Contracts & Dowries",
+        "aliases": ["Marriage", "Dowry", "Betrothal", "Divorce"],
+        "category": "lore",
+        "definition": "Marriage operates primarily as an economic and familial contract rather than a purely romantic arrangement. The bride's kin often negotiate a dowry while the husband's household must prove land, residence, or steady income sufficient to sustain a family. Noble and merchant houses routinely cement trade pacts and territorial alliances through strategic matches. A priest's blessing formalizes the union and anchors social standing; divorce is legally possible yet tightly constrained by contract terms and dowry return clauses. Romantic affection exists alongside marriage, though wealthy houses enjoy far wider personal leeway than laboring families bound by economic necessity.",
+        "secretNotes": "Treat betrothals, dowries, and household upkeep as real social leverage rather than modern individualist romance norms.",
+        "alwaysActive": false,
+        "defaultIncluded": true
+      },
+      {
+        "id": "mfm-polygyny-household-rank",
+        "term": "Polygyny, Concubines & Household Rank",
+        "aliases": ["Polygyny", "Legal Wife", "Concubine", "Household Hierarchy"],
+        "category": "lore",
+        "definition": "Plural marriage is [[legal_custom]]. Because supporting multiple spouses requires substantial wealth, housing, and household staff, commoners rarely maintain more than one wife while prosperous merchants, landed knights, and nobles frequently keep larger households. Clergy tolerate plural unions on condition of responsible stewardship and condemn men who take spouses they cannot support.\nInside plural estates, strict precedence governs daily authority: the Legal Wife serves as official mistress of the house, overseeing ledgers, staff, and family representation, while concubines hold subordinate rank and share domestic management, trade duties, or childrearing. Inheritance follows established order—[[inheritance_rule]]—making household politics sharper the higher the family's noble standing.",
+        "secretNotes": "Reflect household rank subtly in forms of address, seating, ledger authority, and family negotiation without flattening characters into stereotypes.",
+        "alwaysActive": false,
+        "defaultIncluded": true
+      }
+    ],
+    "defaults": {}
+  }
+]

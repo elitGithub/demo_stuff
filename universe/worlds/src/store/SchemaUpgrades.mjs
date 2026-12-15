@@ -8,7 +8,7 @@ import { CharacterCard } from './CharacterCard.mjs';
 import { RuleDefaults } from './RuleDefaults.mjs';
 
 export class SchemaUpgrades {
-  static Latest = 14;
+  static Latest = 15;
 
   static Settings = Object.freeze({
     SceneStylesKey: 'sceneStyles',
@@ -115,6 +115,50 @@ export class SchemaUpgrades {
       prompt TEXT NOT NULL DEFAULT '',
       updated_at TEXT NOT NULL
     )`,
+    LibraryStepVersion: 15,
+    SourceTemplateIdColumn: 'source_template_id',
+    CreateWorldTemplatesTableSql: `CREATE TABLE IF NOT EXISTS world_templates (
+      id TEXT PRIMARY KEY,
+      builtin_key TEXT UNIQUE,
+      name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+      description TEXT NOT NULL DEFAULT '',
+      tags_json TEXT NOT NULL DEFAULT '[]',
+      variables_json TEXT NOT NULL DEFAULT '[]',
+      entries_json TEXT NOT NULL DEFAULT '[]',
+      defaults_json TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+    CreateWorldTemplatesIndexSql: `CREATE INDEX IF NOT EXISTS idx_world_templates_updated_at
+      ON world_templates (updated_at DESC, id DESC)`,
+    CreateCharacterTemplatesTableSql: `CREATE TABLE IF NOT EXISTS character_templates (
+      id TEXT PRIMARY KEY,
+      role TEXT NOT NULL CHECK (role IN ('player', 'cast')),
+      label TEXT NOT NULL CHECK (length(trim(label)) > 0),
+      name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+      slug TEXT NOT NULL CHECK (length(slug) > 0),
+      aliases_json TEXT NOT NULL DEFAULT '[]',
+      tier TEXT NOT NULL DEFAULT 'main' CHECK (tier IN ('main', 'recurring')),
+      card_json TEXT NOT NULL DEFAULT '{}',
+      lorebook_entries_json TEXT NOT NULL DEFAULT '[]',
+      avatar_token TEXT NOT NULL CHECK (avatar_token IN ('sage', 'rose', 'amber', 'slate', 'plum', 'teal', 'indigo', 'coral')),
+      avatar_initials TEXT NOT NULL CHECK (length(trim(avatar_initials)) > 0),
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+    CreateCharacterTemplatesIndexSql: `CREATE INDEX IF NOT EXISTS idx_character_templates_role_updated
+      ON character_templates (role, updated_at DESC, id DESC)`,
+    CreateCharacterTemplateAvatarsTableSql: `CREATE TABLE IF NOT EXISTS character_template_avatars (
+      template_id TEXT PRIMARY KEY REFERENCES character_templates(id) ON DELETE CASCADE,
+      mime_type TEXT NOT NULL CHECK (mime_type IN ('image/webp', 'image/jpeg', 'image/png')),
+      image_blob BLOB NOT NULL,
+      prompt TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL
+    )`,
+    AddCharacterSourceTemplateIdSql:
+      'ALTER TABLE characters ADD COLUMN source_template_id TEXT REFERENCES character_templates(id) ON DELETE SET NULL',
+    CreateCharacterSourceTemplateIdIndexSql:
+      'CREATE INDEX IF NOT EXISTS idx_characters_source_template_id ON characters (source_template_id)',
   });
 
   static steps = Object.freeze([
@@ -582,6 +626,27 @@ export class SchemaUpgrades {
        */
       apply(db) {
         db.exec(SchemaUpgrades.Settings.CreateCharacterAvatarsTableSql);
+      },
+    }),
+    Object.freeze({
+      version: 15,
+
+      /**
+       * @param {import('node:sqlite').DatabaseSync} db
+       * @returns {void}
+       * @throws {Error}
+       */
+      apply(db) {
+        const settings = SchemaUpgrades.Settings;
+        db.exec(settings.CreateWorldTemplatesTableSql);
+        db.exec(settings.CreateWorldTemplatesIndexSql);
+        db.exec(settings.CreateCharacterTemplatesTableSql);
+        db.exec(settings.CreateCharacterTemplatesIndexSql);
+        db.exec(settings.CreateCharacterTemplateAvatarsTableSql);
+        if (!SchemaUpgrades.hasColumn(db, settings.CharactersTable, settings.SourceTemplateIdColumn)) {
+          db.exec(settings.AddCharacterSourceTemplateIdSql);
+        }
+        db.exec(settings.CreateCharacterSourceTemplateIdIndexSql);
       },
     }),
   ]);

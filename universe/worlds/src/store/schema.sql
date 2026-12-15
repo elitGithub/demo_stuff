@@ -36,11 +36,55 @@ CREATE TABLE IF NOT EXISTS campaigns (
   updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS world_templates (
+  id TEXT PRIMARY KEY,
+  builtin_key TEXT UNIQUE,
+  name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+  description TEXT NOT NULL DEFAULT '',
+  tags_json TEXT NOT NULL DEFAULT '[]',
+  variables_json TEXT NOT NULL DEFAULT '[]',
+  entries_json TEXT NOT NULL DEFAULT '[]',
+  defaults_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_world_templates_updated_at
+  ON world_templates (updated_at DESC, id DESC);
+
+CREATE TABLE IF NOT EXISTS character_templates (
+  id TEXT PRIMARY KEY,
+  role TEXT NOT NULL CHECK (role IN ('player', 'cast')),
+  label TEXT NOT NULL CHECK (length(trim(label)) > 0),
+  name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+  slug TEXT NOT NULL CHECK (length(slug) > 0),
+  aliases_json TEXT NOT NULL DEFAULT '[]',
+  tier TEXT NOT NULL DEFAULT 'main' CHECK (tier IN ('main', 'recurring')),
+  card_json TEXT NOT NULL DEFAULT '{}',
+  lorebook_entries_json TEXT NOT NULL DEFAULT '[]',
+  avatar_token TEXT NOT NULL CHECK (avatar_token IN ('sage', 'rose', 'amber', 'slate', 'plum', 'teal', 'indigo', 'coral')),
+  avatar_initials TEXT NOT NULL CHECK (length(trim(avatar_initials)) > 0),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_character_templates_role_updated
+  ON character_templates (role, updated_at DESC, id DESC);
+
+CREATE TABLE IF NOT EXISTS character_template_avatars (
+  template_id TEXT PRIMARY KEY REFERENCES character_templates(id) ON DELETE CASCADE,
+  mime_type TEXT NOT NULL CHECK (mime_type IN ('image/webp', 'image/jpeg', 'image/png')),
+  image_blob BLOB NOT NULL,
+  prompt TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS characters (
   id TEXT PRIMARY KEY,
   campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
   slug TEXT NOT NULL CHECK (length(slug) > 0),
   scribe_subject_id TEXT,
+  source_template_id TEXT REFERENCES character_templates(id) ON DELETE SET NULL,
   name TEXT NOT NULL CHECK (length(trim(name)) > 0),
   aliases_json TEXT NOT NULL DEFAULT '[]',
   is_player INTEGER NOT NULL DEFAULT 0 CHECK (is_player IN (0, 1)),
@@ -137,6 +181,7 @@ CREATE INDEX IF NOT EXISTS idx_findings_campaign_created ON findings (campaign_i
 CREATE INDEX IF NOT EXISTS idx_spend_log_created_at ON spend_log (created_at);
 CREATE INDEX IF NOT EXISTS idx_campaigns_updated_at ON campaigns (updated_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_characters_campaign_name ON characters (campaign_id, archived, name, id);
+CREATE INDEX IF NOT EXISTS idx_characters_source_template_id ON characters (source_template_id);
 
 CREATE TABLE IF NOT EXISTS brain_rounds (
   id TEXT PRIMARY KEY,

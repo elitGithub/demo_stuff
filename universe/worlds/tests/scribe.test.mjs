@@ -6588,6 +6588,11 @@ const BudgetSuite = Object.freeze({
     FallbackSinceChars: 20000,
     MaxOutputTokens: 1500,
     MaxReasoningHeadroom: 1500,
+    ScratchpadReasoningEfforts: Object.freeze([
+      ReasoningEffort.None,
+      ReasoningEffort.Minimal,
+      ReasoningEffort.Default,
+    ]),
     MentionWindowPrecedingMessages: 3,
     MentionMinPhraseLength: 2,
     MentionMinTokenLength: 4,
@@ -8182,6 +8187,7 @@ describe('Scribe fix round: cut-off shapes, state between batches, constants and
     assert.equal(Object.isFrozen(PedantService.Settings.OuterQuotePairs), true);
     assert.equal(Object.isFrozen(PedantService.Settings.NegationWords), true);
     assert.equal(Object.isFrozen(PedantService.Settings.SingleCloseQuotes), true);
+    assert.equal(Object.isFrozen(PedantService.Settings.ScratchpadReasoningEfforts), true);
     assert.deepEqual(ScribeService.Settings, BudgetSuite.ExpectedScribeSettings);
     assert.deepEqual(PedantService.Settings, BudgetSuite.ExpectedPedantSettings);
   });
@@ -14526,11 +14532,24 @@ const PEDANT_SCOPING_CAP_SCRATCHPAD_SUITE = Object.freeze({
   LeaksHeading: '=== LEAKS',
   ScratchpadAndContradiction: '<check>\nF1 Mara eyes vs bright blue eyes -> valid\n</check>\n=== CONTRADICTIONS\nF1 | Mara | eyes | bright blue eyes',
   ScratchpadAndNone: '<check>\nChecked all ledger facts; no issues.\n</check>\n(none)',
+  ScratchpadKeepDropNoneReply: '<check>\nF1 Mara eyes vs bright eyes -> same subject but not mutually exclusive DROP\nF2 Rowan hair vs chestnut -> restatement DROP\n</check>\n(none)',
+  ScratchpadKeepDropContradictionReply: '<check>\nF1 Mara eyes vs bright blue eyes -> same subject, mutually exclusive KEEP\nF2 Mara hair vs silver light -> unrelated DROP\n</check>\n=== CONTRADICTIONS\nF1 | Mara | eyes | bright blue eyes',
   ScratchpadOnlyReply: '<check>\nF1 | Mara | eyes | bright blue eyes\n</check>',
   UnclosedScratchpadReply: '<check>\nChecking facts\n(none)',
   GarbledReply: 'Let me check carefully: Mara has blue eyes.',
   NoneReply: '(none)',
   PromptNoneReply: '=== CONTRADICTIONS\n(none)',
+  KeepMarker: 'KEEP',
+  DropMarker: 'DROP',
+  StrictWriteNothingElseLine: 'Write nothing else.',
+  RequiredContradictionExampleFragments: Object.freeze([
+    'Added detail or hyperbole: LEDGER "Alden | belonging | a broadsword in a worn scabbard" vs REPLY "forty pounds of broadsword leans on it" -> NOT a contradiction.',
+    'Restatement or spelling variant: LEDGER "Mirelle | hair | collar-length dark ash-blonde hair" vs REPLY "ash-blond sellsword" -> NOT a contradiction.',
+    'Different subject or pronoun: LEDGER "Mirelle | belonging | a broadsword in a worn scabbard" vs REPLY "empty scabbard slapping against his wet knee" (another person) -> NOT a contradiction.',
+    'Generic, hypothetical, or rhetorical line: LEDGER "The Marsh Hound | status | dead" vs REPLY "impale a charging rift-beast", or LEDGER "Alden | background | an instructor gave up on him" vs REPLY "who spent ten winters teaching you" -> NOT a contradiction.',
+    'Unrelated action vs behavioral habit: LEDGER "Isolde | trait | refuses to sleep inside stone walls" vs REPLY "walked to the hearth and crouched by the stone coping" -> NOT a contradiction.',
+    'LEDGER "F12 | Alden | eyes | dark brown eyes" vs REPLY "his pale green eyes narrowed" -> F12 | Alden | eyes | pale green eyes',
+  ]),
   SyntheticCampaignId: 'camp-synthetic-pedant',
   SyntheticModel: 'openai/gpt-4.1-mini',
   SyntheticLocation: 'Harbor Pier',
@@ -15766,8 +15785,16 @@ describe(PEDANT_SCOPING_CAP_SCRATCHPAD_SUITE.SuiteName, () => {
   it('caps Pedant output tokens and reasoning headroom across reasoning modes and FormatRepair, and strips/validates <check> scratchpads', async () => {
     const suite = PEDANT_SCOPING_CAP_SCRATCHPAD_SUITE;
 
+    assert.notEqual(PedantService.PromptWithScratchpad, PedantService.Prompt);
     assert.equal(PedantService.Prompt.includes(suite.CheckTagFragment), false);
     assert.equal(PedantService.PromptWithScratchpad.includes(suite.CheckTagFragment), true);
+    assert.equal(PedantService.PromptWithScratchpad.includes(suite.KeepMarker), true);
+    assert.equal(PedantService.PromptWithScratchpad.includes(suite.DropMarker), true);
+    assert.equal(PedantService.PromptWithScratchpad.includes(suite.StrictWriteNothingElseLine), false);
+    for (const exampleFragment of suite.RequiredContradictionExampleFragments) {
+      assert.equal(PedantService.Prompt.includes(exampleFragment), true);
+      assert.equal(PedantService.PromptWithScratchpad.includes(exampleFragment), true);
+    }
 
     const parsedWithCheck = PedantService.parseReply(suite.ScratchpadAndContradiction);
     assert.equal(parsedWithCheck.hasValidBlock, true);
@@ -15778,6 +15805,18 @@ describe(PEDANT_SCOPING_CAP_SCRATCHPAD_SUITE.SuiteName, () => {
     const parsedCheckNone = PedantService.parseReply(suite.ScratchpadAndNone);
     assert.equal(parsedCheckNone.isExplicitNone, true);
     assert.equal(parsedCheckNone.unrecognizedContentLines, suite.Zero);
+
+    const parsedKeepDropNone = PedantService.parseReply(suite.ScratchpadKeepDropNoneReply);
+    assert.equal(parsedKeepDropNone.isExplicitNone, true);
+    assert.equal(parsedKeepDropNone.contradictions.length, suite.Zero);
+    assert.equal(parsedKeepDropNone.unrecognizedContentLines, suite.Zero);
+
+    const parsedKeepDropContradiction = PedantService.parseReply(suite.ScratchpadKeepDropContradictionReply);
+    assert.equal(parsedKeepDropContradiction.hasValidBlock, true);
+    assert.equal(parsedKeepDropContradiction.isExplicitNone, false);
+    assert.equal(parsedKeepDropContradiction.unrecognizedContentLines, suite.Zero);
+    assert.equal(parsedKeepDropContradiction.contradictions.length, suite.One);
+    assert.equal(parsedKeepDropContradiction.contradictions[suite.Zero].said, suite.PartialContradictionQuote);
 
     const parsedCheckOnly = PedantService.parseReply(suite.ScratchpadOnlyReply);
     assert.equal(parsedCheckOnly.hasValidBlock, false);
@@ -15805,6 +15844,24 @@ describe(PEDANT_SCOPING_CAP_SCRATCHPAD_SUITE.SuiteName, () => {
       {
         reserve: suite.HighReserve,
         reasoning: ReasoningEffort.Minimal,
+        expectedMaxTokens: suite.ExpectedMinimalReserve,
+        expectedPrompt: PedantService.buildSystemPrompt({ includeScratchpad: true }),
+      },
+      {
+        reserve: suite.HighReserve,
+        reasoning: ReasoningEffort.Default,
+        expectedMaxTokens: suite.ExpectedCappedReserve,
+        expectedPrompt: PedantService.buildSystemPrompt({ includeScratchpad: true }),
+      },
+      {
+        reserve: suite.HighReserve,
+        reasoning: ReasoningEffort.Low,
+        expectedMaxTokens: suite.ExpectedMinimalReserve,
+        expectedPrompt: PedantService.Prompt,
+      },
+      {
+        reserve: suite.HighReserve,
+        reasoning: ReasoningEffort.Medium,
         expectedMaxTokens: suite.ExpectedMinimalReserve,
         expectedPrompt: PedantService.Prompt,
       },

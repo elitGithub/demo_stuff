@@ -27,7 +27,7 @@ import { ScribeText } from './ScribeText.mjs';
 export class PedantService {
   static #PromptFormatLine = 'Answer with these three blocks, each starting with its === line. Leave a block out if it has nothing. Write nothing else.';
 
-  static #ScratchpadFormatLine = 'First write a <check>...</check> block (at most 5 short lines) verifying each candidate against the LEDGER and REPLY—discarding anything about a different person/group/object or not a true factual impossibility, leak, or misspelling. Then answer with these three blocks, each starting with its === line (or (none) if nothing remains). Leave an empty block out. Write nothing else outside <check> and the === blocks.';
+  static #ScratchpadFormatLine = 'First write a <check>...</check> block (at most 5 short lines). On each line, verify the candidate has the same subject and states a mutually exclusive impossibility (or an unshared leak / true misspelling), and end the line with KEEP or DROP. Then emit ONLY rows marked KEEP using these three blocks, each starting with its === line, or reply (none) if every line is DROP or nothing applies. Leave empty blocks out. Write nothing else outside <check> and the === blocks.';
 
   static Prompt = Object.freeze([
     'You are the Pedant: a proofreader for an ongoing adult fiction roleplay between consenting adult characters. You never write story.',
@@ -46,6 +46,14 @@ export class PedantService {
     'Rules.',
     "1. A contradiction is a mutually exclusive factual impossibility in the REPLY, about the LEDGER fact's own subject, that cannot be true together with that fact: another age, species, number, colour, name, impossible place, or mutually exclusive description. Give the fact's id, its subject's label and its category exactly as the LEDGER shows them, and copy ONLY exact contiguous words directly from the REPLY that state the opposing value. Never write \"X\" vs \"Y\" comparisons, never copy placeholder text, never quote the player's message, and never echo the LEDGER text back as a quote. Never report a (hidden) fact or a passing condition as contradicted.",
     '2. Echoing or restating the LEDGER fact is not a contradiction. More detail about the same thing is not a contradiction. Less detail is not a contradiction. The same thing in other words is not a contradiction. Normal scene progression or something the story has plainly changed (unshackling, standing up, moving, changing posture or mood, a promotion, a wound), in the REPLY or in the messages since the book was last read, is not a contradiction.',
+    'Contradiction examples (NOT contradictions — leave out):',
+    '- Added detail or hyperbole: LEDGER "Alden | belonging | a broadsword in a worn scabbard" vs REPLY "forty pounds of broadsword leans on it" -> NOT a contradiction.',
+    '- Restatement or spelling variant: LEDGER "Mirelle | hair | collar-length dark ash-blonde hair" vs REPLY "ash-blond sellsword" -> NOT a contradiction.',
+    '- Different subject or pronoun: LEDGER "Mirelle | belonging | a broadsword in a worn scabbard" vs REPLY "empty scabbard slapping against his wet knee" (another person) -> NOT a contradiction.',
+    '- Generic, hypothetical, or rhetorical line: LEDGER "The Marsh Hound | status | dead" vs REPLY "impale a charging rift-beast", or LEDGER "Alden | background | an instructor gave up on him" vs REPLY "who spent ten winters teaching you" -> NOT a contradiction.',
+    '- Unrelated action vs behavioral habit: LEDGER "Isolde | trait | refuses to sleep inside stone walls" vs REPLY "walked to the hearth and crouched by the stone coping" -> NOT a contradiction.',
+    'True contradiction (report):',
+    '- LEDGER "F12 | Alden | eyes | dark brown eyes" vs REPLY "his pale green eyes narrowed" -> F12 | Alden | eyes | pale green eyes',
     "3. A leak is a line spoken by a speaker that states or uses a fact listed for that speaker under DOES NOT KNOW. Copy the few words of that speaker's own line that show it, exactly as the REPLY has them. What the narrator says, or what another character says or thinks, is not that speaker's leak.",
     '4. It is not a leak if the speaker was told or shown the fact earlier in the REPLY, or anywhere in the messages since the book was last read.',
     '5. Report only what the REPLY itself shows. Never guess. When in doubt, leave it out.',
@@ -65,6 +73,11 @@ export class PedantService {
     FallbackSinceChars: 20000,
     MaxOutputTokens: 1500,
     MaxReasoningHeadroom: 1500,
+    ScratchpadReasoningEfforts: Object.freeze([
+      ReasoningEffort.None,
+      ReasoningEffort.Minimal,
+      ReasoningEffort.Default,
+    ]),
     MentionWindowPrecedingMessages: 3,
     MentionMinPhraseLength: 2,
     MentionMinTokenLength: 4,
@@ -1062,7 +1075,7 @@ export class PedantService {
       stage: SpendStage.Pedant,
       signal,
       executeAttempt: async ({ model: attemptModel, sampling: attemptSampling, nonExplicit, action }) => {
-        const includeScratchpad = attemptSampling.reasoning === ReasoningEffort.None;
+        const includeScratchpad = settings.ScratchpadReasoningEfforts.includes(attemptSampling.reasoning);
         const attemptSystemPrompt = PedantService.buildSystemPrompt({ nonExplicit, includeScratchpad });
         const fitted = fitPromptForAttempt(attemptModel, attemptSystemPrompt, attemptSampling);
         const attemptLogContext = action !== null

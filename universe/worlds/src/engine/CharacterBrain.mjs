@@ -102,6 +102,7 @@ export class CharacterBrain {
     PlayerNotePrefix: 'Player note: ',
     ReactingPrefix: 'Reacting to: ',
     IntentPrefix: 'Intent: ',
+    StageEpistemicCue: 'Epistemic boundary: Honor every player-stated blind spot, private thought, or unnoticed detail in this turn—stay completely oblivious to anything the player marked as unseen or unshared in both <thoughts> and <reply>.',
     VoiceCalibrationOpen: '[Voice calibration — sample of how ',
     VoiceCalibrationClose: ' speaks and moves; not part of the current scene.]',
     DefaultCueTarget: 'the scene',
@@ -380,7 +381,7 @@ export class CharacterBrain {
       `Play "yes, and" in character with room to expand: accept what just happened and move the exchange forward by 1–2 beats—even when ${characterName} resists, challenges, or sets terms, give a vivid reaction, physical movement, counter-move, or fresh hook.`,
       `Write ${characterName}'s spoken dialogue in "double quotes" woven naturally into continuous ${characterRuleVoice} book prose (for example, ${characterDialogueExample}), unless <${settings.Tag.CampaignRules}> ask for *asterisk* actions. Aim for ${characterRuleParagraphTarget}.${secondPersonRuleHint}`,
       boundaryLine,
-      `Information boundary: Treat shared world narration, routines, and visible actions in the transcript as canon; however, ${characterName} NEVER hears or reads unspoken inner thoughts, silent memories, or secrets framed as unshared unless spoken aloud or revealed in play.`,
+      `Information boundary: Treat shared world narration, routines, and visible actions in the transcript as canon; however, ${characterName} NEVER hears or reads unspoken inner thoughts, silent memories, or secrets framed as unshared unless spoken aloud or revealed in play. When the player's narration explicitly states that bystanders or ${characterName} do not notice, recognize, or realize something, ${characterName} MUST stay completely oblivious to it in both <thoughts> and <reply>—even though it appears in the transcript.`,
       settings.AntiLoopRule,
       settings.PhysicalStateAndPropRule,
       settings.HostileOutcomeRule,
@@ -442,6 +443,7 @@ export class CharacterBrain {
       stageLines.push(`${settings.IntentPrefix}${trimmedBeatGoal}`);
     }
     const playerCueTarget = trimmedPlayerName.length > settings.Zero ? trimmedPlayerName : settings.DefaultCueTarget;
+    stageLines.push(settings.StageEpistemicCue);
     stageLines.push(
       `Yes, and: react directly in ${characterName}'s voice with ${ensembleStageParagraphTarget} of ${characterStageVoice} prose, giving ${playerCueTarget} a vivid beat to play off.`,
     );

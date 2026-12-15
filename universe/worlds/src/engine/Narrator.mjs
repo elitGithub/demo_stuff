@@ -77,10 +77,11 @@ export class Narrator {
     StageNoteClose: '[/Stage note]',
     IntentPrefix: 'Intent: ',
     StageCastPrefix: 'In-scene cast (they have their own turns—do not speak, answer direct questions, or act for them, even anonymously as "the woman"/"the stranger" or under @:): ',
+    StageEpistemicCue: 'Epistemic boundary: Honor every player-stated blind spot, private thought, and unnoticed detail in this turn—never dramatize an unnoticed detail into an observable tell or let any NPC react to it.',
     SoloSecretRule: 'Secret boundaries: Treat <secret_premise> and private <player> details as GM-only knowledge—NPCs and walk-ons NEVER know, suspect, or reference them unless explicitly revealed in play.',
-    EnsembleSecretRule: 'Secret boundaries: Treat <secret_premise> as GM-only knowledge—walk-ons and non-cast NPCs NEVER know, suspect, or reference anything in <secret_premise> unless explicitly revealed in play.',
+    EnsembleSecretRule: 'Secret boundaries: Treat <secret_premise> as GM-only knowledge—your narration is the shared sensory transcript read by every cast member, so NEVER reveal <secret_premise> or expose player-private observations as visible tells in prose, and walk-ons and non-cast NPCs NEVER know, suspect, or reference anything in <secret_premise> unless explicitly revealed in play.',
     RemoteEncountersRule: '<remote_encounters> are off-screen contacts communicating remotely (phone, text, radio, letter)—never describe them as physically present in the room, and honor their locked traits, manner, wants, and limit.',
-    EpistemicRule: 'Information boundary: Treat shared world narration, established routines, and visible actions inside *asterisks* as canon relevant NPCs know or see; however, NPCs and walk-ons NEVER hear or read unspoken inner thoughts, silent memories, or secrets framed as unshared unless spoken aloud or revealed in play.',
+    EpistemicRule: 'Information boundary: Treat shared world narration, established routines, and visible actions inside *asterisks* as canon relevant NPCs know or see; however, NPCs and walk-ons NEVER hear or read unspoken inner thoughts, silent memories, or secrets framed as unshared unless spoken aloud or revealed in play. When the player\'s narration states a detail is subtle, internal, or unnoticed by bystanders, NEVER amplify or dramatize it into loud observable tells (stumbles, sparks, obvious glitches, audible misfires) that expose it to others in the scene.',
     PhysicalStateAndPropRule: 'Physical state & prop ownership: Ground sensory texture in the environment and established canon—never invent unestablished physical conditions, injuries, blood, stains, bindings, or carried items on the player or named cast members. Keep every prop and held object anchored strictly to the specific character holding or using it; never drift or copy one character\'s prop onto another.',
     HostileOutcomeRule: 'Canon defenses & hostile outcomes on the player: Obey established armor, barriers, durability, and power scale from canon and recent turns—mundane attacks never bypass established defenses for drama. When established canon logic clearly determines a harmless defensive result (such as an ordinary bolt stopping dead or glancing off impervious armor), you may narrate that canon-grounded effect without inventing wounds or controlling the player. Otherwise—whenever no established logic settles the outcome, or an attack would wound, grab, restrain, disarm, or damage the player—never auto-hit or pre-resolve the impact unless the player conceded it; narrate the attempt or incoming strike and pause for the player to react.',
     StringType: 'string',
@@ -408,6 +409,7 @@ export class Narrator {
     if (!isSolo && normalizedStageCastNames.length > settings.Zero) {
       stageLines.push(`${settings.StageCastPrefix}${normalizedStageCastNames.join(settings.CastNameSeparator)}`);
     }
+    stageLines.push(settings.StageEpistemicCue);
     const stageParagraphTarget = isSolo
       ? ProseGuidance.soloStageParagraphTarget(prose.replyLength)
       : ProseGuidance.ensembleStageParagraphTarget(prose.replyLength);

@@ -204,6 +204,7 @@ function buildSseStream(
  * @param {Array<{usage?: object | ((payload: object) => object)} | ((context: {payload: object, url: string, init: object, callIndex: number}) => Promise<Response> | Response)>} handlers
  * @param {{store?: SqliteStore | null}} [options]
  * @returns {{client: OpenRouterClient, calls: Array<{payload: object, signal: AbortSignal | undefined}>}}
+ * @throws {Error}
  */
 function createScriptedClient(handlers, { store = null } = {}) {
   const queue = [...handlers];
@@ -19832,12 +19833,15 @@ describe('Narrator multi-turn history and dialogue prompts', () => {
     const ensembleWithDirection = readNarratorDialogueStageNote({ campaignType: CampaignType.Ensemble, direction: suite.Direction });
     assert.equal(
       soloWithDirection,
-      `${Narrator.Settings.IntentPrefix}${suite.Direction}${Narrator.Settings.LineSeparator}${suite.SoloCueFrost}`,
+      `${Narrator.Settings.IntentPrefix}${suite.Direction}${Narrator.Settings.LineSeparator}${Narrator.Settings.StageEpistemicCue}${Narrator.Settings.LineSeparator}${suite.SoloCueFrost}`,
     );
-    assert.equal(soloBlankDirection, suite.SoloCueFrost);
+    assert.equal(
+      soloBlankDirection,
+      `${Narrator.Settings.StageEpistemicCue}${Narrator.Settings.LineSeparator}${suite.SoloCueFrost}`,
+    );
     assert.equal(
       ensembleWithDirection,
-      `${Narrator.Settings.IntentPrefix}${suite.Direction}${Narrator.Settings.LineSeparator}${suite.EnsembleCueFrost}`,
+      `${Narrator.Settings.IntentPrefix}${suite.Direction}${Narrator.Settings.LineSeparator}${Narrator.Settings.StageEpistemicCue}${Narrator.Settings.LineSeparator}${suite.EnsembleCueFrost}`,
     );
     for (const stageBody of [soloWithDirection, soloBlankDirection, ensembleWithDirection]) {
       assert.equal(stageBody.includes(suite.BoundaryPrefix), false);
@@ -20154,6 +20158,7 @@ describe('Solo book prose & Ensemble cast isolation', () => {
     ZeroCount: 0,
     OneCount: 1,
     TwoCount: 2,
+    ThreeCount: 3,
     BudgetHeadroomTokens: 1,
     RoomyHeadroomTokens: 1000,
     ExpectedBudgetStoryState: 'Location: Oak Bedroom | Time: Day 1, Evening | private\nSituation: Scene in progress.',
@@ -20312,7 +20317,8 @@ describe('Solo book prose & Ensemble cast isolation', () => {
       const intentIndex = stageNoteLines.indexOf(expectedDirectionLine);
       assert.equal(intentIndex >= suite.ZeroCount, true);
       assert.equal(stageNoteLines[intentIndex + suite.OneCount], suite.ExpectedStageCastLine);
-      assert.equal(stageNoteLines[intentIndex + suite.TwoCount], stageCueMode.expectedCue);
+      assert.equal(stageNoteLines[intentIndex + suite.TwoCount], Narrator.Settings.StageEpistemicCue);
+      assert.equal(stageNoteLines[intentIndex + suite.ThreeCount], stageCueMode.expectedCue);
     }
 
     const fallbackMessages = Narrator.buildMessages(buildIsolationNarratorOptions({

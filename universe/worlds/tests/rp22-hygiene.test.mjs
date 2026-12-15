@@ -1506,3 +1506,355 @@ describe('RP #27 canon defenses and no auto-hit hostile outcome rules', () => {
     }
   });
 });
+
+const EpistemicBlindSpotSuite = Object.freeze({
+  StringType: 'string',
+  EmptyTurnInput: '',
+  FactTagPrefix: '<fact ',
+  FactPublicMarker: 'public scene fact visible to all cast',
+  FactPrivateExclusionMarker: 'details the player marked unnoticed by bystanders',
+  SoloAgencyMarker: '9. Player agency',
+  EnsembleAgencyMarker: '12. Player agency',
+  RefusalProseSample: 'I cannot fulfill this explicit request.',
+  CharacterYesAndPrefix: 'Yes, and:',
+  CharacterContinuePrefix: 'Continue scene:',
+  CharacterInfoBoundaryMarker: 'Information boundary:',
+  CharacterObliviousMarker: 'MUST stay completely oblivious to it in both <thoughts> and <reply>',
+  CampaignSpecificNames: Object.freeze([
+    'Frost',
+    'Taryn',
+    'Morwen',
+    'Sylphira',
+    'Lysandra',
+    'Silver-Skin',
+    'Bob',
+    'Vess',
+    'Seraphina',
+  ]),
+  DirectorModeVariants: Object.freeze([
+    Object.freeze({
+      continueScene: false,
+      includePlayer: false,
+      nonExplicitRetry: false,
+    }),
+    Object.freeze({
+      continueScene: true,
+      includePlayer: true,
+      nonExplicitRetry: false,
+    }),
+    Object.freeze({
+      continueScene: false,
+      includePlayer: false,
+      nonExplicitRetry: true,
+    }),
+  ]),
+  NarratorModeVariants: Object.freeze([
+    Object.freeze({
+      continueScene: false,
+      includePlayer: false,
+      nonExplicitRetry: false,
+      expectedCuePrefix: 'Yes, and:',
+    }),
+    Object.freeze({
+      continueScene: true,
+      includePlayer: false,
+      nonExplicitRetry: false,
+      expectedCuePrefix: 'Continue the scene',
+    }),
+    Object.freeze({
+      continueScene: true,
+      includePlayer: true,
+      nonExplicitRetry: false,
+      expectedCuePrefix: 'Continue the scene',
+    }),
+    Object.freeze({
+      continueScene: false,
+      includePlayer: false,
+      nonExplicitRetry: true,
+      expectedCuePrefix: 'Yes, and:',
+    }),
+  ]),
+  CharacterModeVariants: Object.freeze([
+    Object.freeze({
+      continueScene: false,
+      includePlayer: false,
+    }),
+    Object.freeze({
+      continueScene: true,
+      includePlayer: false,
+    }),
+    Object.freeze({
+      continueScene: true,
+      includePlayer: true,
+    }),
+  ]),
+  PlayerNameVariants: Object.freeze([Fixture.PlayerName, null]),
+});
+
+/**
+ * @param {string} userContent
+ * @param {{StageNoteOpen: string, StageNoteClose: string, LineSeparator: string}} stageSettings
+ * @returns {ReadonlyArray<string>}
+ */
+function extractStageNoteLines(userContent, stageSettings) {
+  const openIndex = userContent.indexOf(stageSettings.StageNoteOpen);
+  const closeIndex = userContent.indexOf(stageSettings.StageNoteClose);
+  assert.ok(openIndex >= Fixture.Zero);
+  assert.ok(closeIndex > openIndex);
+  const body = userContent.slice(openIndex + stageSettings.StageNoteOpen.length, closeIndex).trim();
+  return body.split(stageSettings.LineSeparator);
+}
+
+describe('RP #28 player-stated non-observation & epistemic boundary rules', () => {
+  it('freezes all new epistemic blind-spot constants and public <fact> line without campaign-specific names', () => {
+    assert.equal(Object.isFrozen(Director.Settings), true);
+    assert.equal(Object.isFrozen(Director.Settings.ClockFormatLines), true);
+    assert.equal(Object.isFrozen(Narrator.Settings), true);
+    assert.equal(Object.isFrozen(CharacterBrain.Settings), true);
+
+    const factFormatLine = Director.Settings.ClockFormatLines.find((line) =>
+      line.startsWith(EpistemicBlindSpotSuite.FactTagPrefix),
+    );
+    assert.equal(typeof factFormatLine, EpistemicBlindSpotSuite.StringType);
+    assert.equal(factFormatLine.includes(EpistemicBlindSpotSuite.FactPublicMarker), true);
+    assert.equal(factFormatLine.includes(EpistemicBlindSpotSuite.FactPrivateExclusionMarker), true);
+
+    const auditedTexts = [
+      factFormatLine,
+      Director.Settings.EpistemicRule,
+      Director.Settings.BlindSpotWrongExample,
+      Director.Settings.BlindSpotRightExample,
+      Director.Settings.EnsembleBlindSpotWrongExample,
+      Director.Settings.EnsembleBlindSpotRightExample,
+      Narrator.Settings.EnsembleSecretRule,
+      Narrator.Settings.EpistemicRule,
+      Narrator.Settings.StageEpistemicCue,
+      CharacterBrain.Settings.StageEpistemicCue,
+    ];
+
+    for (const ruleText of auditedTexts) {
+      assert.equal(typeof ruleText, EpistemicBlindSpotSuite.StringType);
+      assert.ok(ruleText.trim().length > Fixture.Zero);
+      const lowerText = ruleText.toLowerCase();
+      for (const bannedName of EpistemicBlindSpotSuite.CampaignSpecificNames) {
+        assert.equal(lowerText.includes(bannedName.toLowerCase()), false);
+      }
+    }
+  });
+
+  it('includes Solo Director EpistemicRule, BlindSpot examples, and public <fact> warning without Ensemble examples or shifting 9. Player agency:', async () => {
+    const world = createTavernNightWorld({ campaignType: CampaignType.Solo });
+    try {
+      const steadyReply = buildDirectorXml({
+        campaignType: CampaignType.Solo,
+        sceneChanged: false,
+        location: Fixture.LocationTavern,
+        day: Fixture.One,
+        timeLabel: TimeOfDay.label(TimeOfDay.Night),
+        situation: Fixture.TavernNightSituation,
+        narratorDirective: Fixture.TavernNightNarratorDirective,
+      });
+      const factFormatLine = Director.Settings.ClockFormatLines.find((line) =>
+        line.startsWith(EpistemicBlindSpotSuite.FactTagPrefix),
+      );
+
+      for (const variant of EpistemicBlindSpotSuite.DirectorModeVariants) {
+        const responses = variant.nonExplicitRetry
+          ? [{ text: EpistemicBlindSpotSuite.RefusalProseSample }, { text: steadyReply }]
+          : [{ text: steadyReply }];
+        const { client, calls } = createScriptedClient(responses);
+        await Director.planTurn({
+          campaign: world.campaign,
+          characters: [world.player],
+          preState: world.campaign.sceneState,
+          turnInput: variant.continueScene ? EpistemicBlindSpotSuite.EmptyTurnInput : Fixture.PlayerDrinkText,
+          mode: TurnMode.Normal,
+          continueScene: variant.continueScene,
+          includePlayer: variant.includePlayer,
+          refusalPolicy: variant.nonExplicitRetry ? RefusalPolicy.NonExplicitOnly : null,
+          encounterRoll: Fixture.EmptyRollObject,
+          model: Fixture.Models.director,
+          client,
+        });
+
+        const callIndex = variant.nonExplicitRetry ? Fixture.One : Fixture.Zero;
+        const systemPrompt = calls[callIndex].payload.messages[Fixture.Zero].content;
+        assert.equal(
+          systemPrompt.includes(ContentGuidance.Settings.LogicNonExplicitRetryLine),
+          variant.nonExplicitRetry,
+        );
+        const epistemicIndex = systemPrompt.indexOf(Director.Settings.EpistemicRule);
+        const existingWrongIndex = systemPrompt.indexOf(Director.Settings.EpistemicWrongExample);
+        const existingRightIndex = systemPrompt.indexOf(Director.Settings.EpistemicRightExample);
+        const blindWrongIndex = systemPrompt.indexOf(Director.Settings.BlindSpotWrongExample);
+        const blindRightIndex = systemPrompt.indexOf(Director.Settings.BlindSpotRightExample);
+        assert.ok(epistemicIndex >= Fixture.Zero);
+        assert.ok(existingWrongIndex > epistemicIndex);
+        assert.ok(existingRightIndex > existingWrongIndex);
+        assert.ok(blindWrongIndex > existingRightIndex);
+        assert.ok(blindRightIndex > blindWrongIndex);
+        assert.equal(systemPrompt.includes(Director.Settings.EnsembleBlindSpotWrongExample), false);
+        assert.equal(systemPrompt.includes(Director.Settings.EnsembleBlindSpotRightExample), false);
+        assert.equal(systemPrompt.includes(EpistemicBlindSpotSuite.SoloAgencyMarker), true);
+        assert.equal(systemPrompt.includes(factFormatLine), true);
+      }
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('includes Ensemble Director EpistemicRule, EnsembleBlindSpot examples, and public <fact> warning without Solo examples or shifting 12. Player agency:', async () => {
+    const world = createTavernNightWorld({ campaignType: CampaignType.Ensemble });
+    try {
+      const steadyReply = buildDirectorXml({
+        campaignType: CampaignType.Ensemble,
+        sceneChanged: false,
+        location: Fixture.LocationTavern,
+        day: Fixture.One,
+        timeLabel: TimeOfDay.label(TimeOfDay.Night),
+        situation: Fixture.TavernNightSituation,
+        narratorDirective: Fixture.TavernNightNarratorDirective,
+      });
+      const factFormatLine = Director.Settings.ClockFormatLines.find((line) =>
+        line.startsWith(EpistemicBlindSpotSuite.FactTagPrefix),
+      );
+
+      for (const variant of EpistemicBlindSpotSuite.DirectorModeVariants) {
+        const responses = variant.nonExplicitRetry
+          ? [{ text: EpistemicBlindSpotSuite.RefusalProseSample }, { text: steadyReply }]
+          : [{ text: steadyReply }];
+        const { client, calls } = createScriptedClient(responses);
+        await Director.planTurn({
+          campaign: world.campaign,
+          characters: [world.player, world.castMember],
+          preState: world.campaign.sceneState,
+          turnInput: variant.continueScene ? EpistemicBlindSpotSuite.EmptyTurnInput : Fixture.PlayerDrinkText,
+          mode: TurnMode.Normal,
+          continueScene: variant.continueScene,
+          includePlayer: variant.includePlayer,
+          refusalPolicy: variant.nonExplicitRetry ? RefusalPolicy.NonExplicitOnly : null,
+          encounterRoll: Fixture.EmptyRollObject,
+          model: Fixture.Models.director,
+          client,
+        });
+
+        const callIndex = variant.nonExplicitRetry ? Fixture.One : Fixture.Zero;
+        const systemPrompt = calls[callIndex].payload.messages[Fixture.Zero].content;
+        assert.equal(
+          systemPrompt.includes(ContentGuidance.Settings.LogicNonExplicitRetryLine),
+          variant.nonExplicitRetry,
+        );
+        const epistemicIndex = systemPrompt.indexOf(Director.Settings.EpistemicRule);
+        const existingWrongIndex = systemPrompt.indexOf(Director.Settings.EnsembleEpistemicWrongExample);
+        const existingRightIndex = systemPrompt.indexOf(Director.Settings.EnsembleEpistemicRightExample);
+        const blindWrongIndex = systemPrompt.indexOf(Director.Settings.EnsembleBlindSpotWrongExample);
+        const blindRightIndex = systemPrompt.indexOf(Director.Settings.EnsembleBlindSpotRightExample);
+        assert.ok(epistemicIndex >= Fixture.Zero);
+        assert.ok(existingWrongIndex > epistemicIndex);
+        assert.ok(existingRightIndex > existingWrongIndex);
+        assert.ok(blindWrongIndex > existingRightIndex);
+        assert.ok(blindRightIndex > blindWrongIndex);
+        assert.equal(systemPrompt.includes(Director.Settings.BlindSpotWrongExample), false);
+        assert.equal(systemPrompt.includes(Director.Settings.BlindSpotRightExample), false);
+        assert.equal(systemPrompt.includes(EpistemicBlindSpotSuite.EnsembleAgencyMarker), true);
+        assert.equal(systemPrompt.includes(factFormatLine), true);
+      }
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('includes Narrator EpistemicRule, EnsembleSecretRule, and StageEpistemicCue right before the final cue across Solo and Ensemble modes', () => {
+    for (const campaignType of [CampaignType.Solo, CampaignType.Ensemble]) {
+      const world = createTavernNightWorld({ campaignType });
+      try {
+        for (const variant of EpistemicBlindSpotSuite.NarratorModeVariants) {
+          const messages = Narrator.buildMessages({
+            campaign: world.campaign,
+            campaignType,
+            playerName: Fixture.PlayerName,
+            storyState: campaignType === CampaignType.Ensemble ? Fixture.StoryStateStub : EpistemicBlindSpotSuite.EmptyTurnInput,
+            thisTurn: variant.continueScene ? EpistemicBlindSpotSuite.EmptyTurnInput : Fixture.PlayerDrinkText,
+            direction: Fixture.TavernNightNarratorDirective,
+            stageCastNames: campaignType === CampaignType.Ensemble ? [Fixture.CastName] : Fixture.EmptyArray,
+            continueScene: variant.continueScene,
+            includePlayer: variant.includePlayer,
+            nonExplicitRetry: variant.nonExplicitRetry,
+          });
+          const systemPrompt = messages[Fixture.Zero].content;
+          assert.equal(
+            systemPrompt.includes(ContentGuidance.Settings.ProseNonExplicitRetryLine),
+            variant.nonExplicitRetry,
+          );
+          const epistemicIndex = systemPrompt.indexOf(Narrator.Settings.EpistemicRule);
+          const physicalIndex = systemPrompt.indexOf(Narrator.Settings.PhysicalStateAndPropRule);
+          assert.ok(epistemicIndex >= Fixture.Zero);
+          assert.ok(physicalIndex > epistemicIndex);
+          assert.equal(
+            systemPrompt.includes(Narrator.Settings.EnsembleSecretRule),
+            campaignType === CampaignType.Ensemble,
+          );
+
+          const stageLines = extractStageNoteLines(messages[Fixture.One].content, Narrator.Settings);
+          assert.ok(stageLines.length >= Fixture.Two);
+          assert.equal(stageLines[stageLines.length - Fixture.Two], Narrator.Settings.StageEpistemicCue);
+          assert.equal(stageLines[stageLines.length - Fixture.One].startsWith(variant.expectedCuePrefix), true);
+        }
+      } finally {
+        world.store.close();
+      }
+    }
+  });
+
+  it('includes CharacterBrain Information boundary obliviousness rule and StageEpistemicCue right before Yes, and: across modes', () => {
+    const world = createTavernNightWorld({ campaignType: CampaignType.Ensemble });
+    try {
+      for (const playerName of EpistemicBlindSpotSuite.PlayerNameVariants) {
+        for (const variant of EpistemicBlindSpotSuite.CharacterModeVariants) {
+          const messages = CharacterBrain.buildMessages({
+            campaign: world.campaign,
+            character: world.castMember,
+            card: world.castMember.card,
+            entries: Fixture.EmptyArray,
+            playerName,
+            storyState: Fixture.StoryStateStub,
+            thisTurn: variant.continueScene ? EpistemicBlindSpotSuite.EmptyTurnInput : Fixture.PlayerDrinkText,
+            continueScene: variant.continueScene,
+            includePlayer: variant.includePlayer,
+            direction: {
+              reacting: Director.Settings.ReactingPlayer,
+              beatGoal: Fixture.TavernBeatGoal,
+            },
+          });
+          const systemPrompt = messages[Fixture.Zero].content;
+          const infoStart = systemPrompt.indexOf(EpistemicBlindSpotSuite.CharacterInfoBoundaryMarker);
+          assert.ok(infoStart >= Fixture.Zero);
+          const infoEnd = systemPrompt.indexOf(Fixture.LineSeparator, infoStart);
+          const infoLine = infoEnd >= Fixture.Zero ? systemPrompt.slice(infoStart, infoEnd) : systemPrompt.slice(infoStart);
+          assert.equal(infoLine.includes(EpistemicBlindSpotSuite.CharacterObliviousMarker), true);
+          const lowerInfoLine = infoLine.toLowerCase();
+          for (const bannedName of EpistemicBlindSpotSuite.CampaignSpecificNames) {
+            assert.equal(lowerInfoLine.includes(bannedName.toLowerCase()), false);
+          }
+
+          const stageLines = extractStageNoteLines(messages[messages.length - Fixture.One].content, CharacterBrain.Settings);
+          const yesAndIndex = stageLines.findIndex((line) =>
+            line.startsWith(EpistemicBlindSpotSuite.CharacterYesAndPrefix),
+          );
+          assert.ok(yesAndIndex >= Fixture.One);
+          assert.equal(stageLines[yesAndIndex - Fixture.One], CharacterBrain.Settings.StageEpistemicCue);
+          if (variant.continueScene) {
+            assert.equal(
+              stageLines[stageLines.length - Fixture.One].startsWith(EpistemicBlindSpotSuite.CharacterContinuePrefix),
+              true,
+            );
+          } else {
+            assert.equal(yesAndIndex, stageLines.length - Fixture.One);
+          }
+        }
+      }
+    } finally {
+      world.store.close();
+    }
+  });
+});

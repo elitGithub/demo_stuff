@@ -6588,11 +6588,7 @@ const BudgetSuite = Object.freeze({
     FallbackSinceChars: 20000,
     MaxOutputTokens: 1500,
     MaxReasoningHeadroom: 1500,
-    ScratchpadReasoningEfforts: Object.freeze([
-      ReasoningEffort.None,
-      ReasoningEffort.Minimal,
-      ReasoningEffort.Default,
-    ]),
+    ScratchpadReasoningEfforts: ReasoningEffort.AllValues,
     MentionWindowPrecedingMessages: 3,
     MentionMinPhraseLength: 2,
     MentionMinTokenLength: 4,
@@ -14555,6 +14551,7 @@ const PEDANT_SCOPING_CAP_SCRATCHPAD_SUITE = Object.freeze({
   GarbledReply: 'Let me check carefully: Mara has blue eyes.',
   NoneReply: '(none)',
   PromptNoneReply: '=== CONTRADICTIONS\n(none)',
+  InlineProseRefusal: "I'm sorry, I cannot fulfill this explicit request.",
   KeepMarker: 'KEEP',
   DropMarker: 'DROP',
   StrictWriteNothingElseLine: 'Write nothing else.',
@@ -15844,6 +15841,11 @@ describe(PEDANT_SCOPING_CAP_SCRATCHPAD_SUITE.SuiteName, () => {
     assert.equal(parsedUnclosed.isExplicitNone, false);
     assert.equal(parsedUnclosed.unrecognizedContentLines >= suite.One, true);
 
+    assert.equal(Object.isFrozen(PedantService.Settings.ScratchpadReasoningEfforts), true);
+    for (const effort of ReasoningEffort.AllValues) {
+      assert.equal(PedantService.Settings.ScratchpadReasoningEfforts.includes(effort), true);
+    }
+
     const capCases = [
       {
         reserve: suite.HighReserve,
@@ -15873,19 +15875,19 @@ describe(PEDANT_SCOPING_CAP_SCRATCHPAD_SUITE.SuiteName, () => {
         reserve: suite.HighReserve,
         reasoning: ReasoningEffort.Low,
         expectedMaxTokens: suite.ExpectedMinimalReserve,
-        expectedPrompt: PedantService.Prompt,
+        expectedPrompt: PedantService.buildSystemPrompt({ includeScratchpad: true }),
       },
       {
         reserve: suite.HighReserve,
         reasoning: ReasoningEffort.Medium,
         expectedMaxTokens: suite.ExpectedMinimalReserve,
-        expectedPrompt: PedantService.Prompt,
+        expectedPrompt: PedantService.buildSystemPrompt({ includeScratchpad: true }),
       },
       {
         reserve: suite.HighReserve,
         reasoning: ReasoningEffort.High,
         expectedMaxTokens: suite.ExpectedMinimalReserve,
-        expectedPrompt: PedantService.Prompt,
+        expectedPrompt: PedantService.buildSystemPrompt({ includeScratchpad: true }),
       },
     ];
 
@@ -16053,6 +16055,69 @@ describe(PEDANT_SCOPING_CAP_SCRATCHPAD_SUITE.SuiteName, () => {
       assert.deepEqual(unclosedFindings, []);
     } finally {
       scratchpadOnlyRepairWorld.store.close();
+    }
+
+    const lowReasoningRefusalWorld = createBudgetCampaign({ replyReserve: suite.HighReserve });
+    try {
+      const { store, campaign, rowan, mara } = lowReasoningRefusalWorld;
+      seedScopedLedger({
+        store,
+        campaign,
+        entries: [{
+          subjectId: mara.scribeSubjectId,
+          name: mara.name,
+          facts: [{ category: suite.MaraFactCategory, text: suite.MaraFact }],
+        }],
+      });
+      store.updateCampaign(campaign.id, {
+        refusalPolicy: RefusalPolicy.NonExplicitOnly,
+        sampling: {
+          pedant: {
+            ...campaign.sampling.pedant,
+            reasoning: ReasoningEffort.Low,
+          },
+        },
+      });
+      const inserted = store.importTurns(campaign.id, [{
+        role: TurnRole.Assistant,
+        mode: TurnMode.Normal,
+        rawText: suite.NeutralReplyText,
+        sceneNumber: suite.One,
+        witnessIds: [rowan.id, mara.id],
+        sceneStateBefore: campaign.sceneState,
+        sceneStateAfter: campaign.sceneState,
+        beats: [{
+          speakerType: SpeakerType.Character,
+          characterId: mara.id,
+          speakerName: mara.name,
+          text: suite.NeutralReplyText,
+          witnessIds: [rowan.id, mara.id],
+        }],
+      }]);
+      const { client, calls } = createFakeClient([suite.InlineProseRefusal, suite.PromptNoneReply], { store });
+      const pedantService = new PedantService({
+        store,
+        client,
+        scribeService: new ScribeService({ store }),
+      });
+      const findings = await pedantService.checkTurn({
+        campaignId: campaign.id,
+        turn: store.getTurn(campaign.id, inserted[suite.Zero].id),
+      });
+      assert.equal(calls.length, suite.Two);
+      assert.equal(calls[suite.Zero].max_tokens, suite.ExpectedMinimalReserve);
+      assert.equal(
+        calls[suite.Zero].messages[suite.Zero].content,
+        PedantService.buildSystemPrompt({ includeScratchpad: true }),
+      );
+      assert.equal(calls[suite.One].max_tokens, suite.ExpectedMinimalReserve);
+      assert.equal(
+        calls[suite.One].messages[suite.Zero].content,
+        PedantService.buildSystemPrompt({ nonExplicit: true, includeScratchpad: true }),
+      );
+      assert.deepEqual(findings, []);
+    } finally {
+      lowReasoningRefusalWorld.store.close();
     }
   });
 });

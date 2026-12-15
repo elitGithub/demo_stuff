@@ -73,11 +73,7 @@ export class PedantService {
     FallbackSinceChars: 20000,
     MaxOutputTokens: 1500,
     MaxReasoningHeadroom: 1500,
-    ScratchpadReasoningEfforts: Object.freeze([
-      ReasoningEffort.None,
-      ReasoningEffort.Minimal,
-      ReasoningEffort.Default,
-    ]),
+    ScratchpadReasoningEfforts: ReasoningEffort.AllValues,
     MentionWindowPrecedingMessages: 3,
     MentionMinPhraseLength: 2,
     MentionMinTokenLength: 4,

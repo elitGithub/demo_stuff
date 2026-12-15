@@ -670,7 +670,7 @@ export class ScribeService {
       }
       if (Array.isArray(entry.sources)) {
         for (const source of entry.sources) {
-          if (typeof source?.id === 'string' && Object.hasOwn(log.read, source.id)) {
+          if (typeof source?.id === 'string' && log.read[source.id] === entry.sequence) {
             const currentFingerprint = fingerprints.get(source.id);
             if (currentFingerprint === undefined || currentFingerprint !== source.fingerprint) {
               changedTurnIds.add(source.id);

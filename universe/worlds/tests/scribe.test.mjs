@@ -10635,6 +10635,7 @@ const ScribePromptHygieneSuite = Object.freeze({
   SuiteName: 'ScribeAnalyzer anti-bloat prompt hygiene',
   Tests: Object.freeze({
     StoryPrompt: 'StoryPrompt enforces anti-bloat trait, condition, decision rule, examples, and Rule 2 while dropping permissive wording',
+    PlaytestTraitPrompt: 'StoryPrompt includes playtest Right/Wrong trait examples and most-turns-zero-traits rule',
     NotesPrompt: 'NotesPrompt enforces anti-bloat trait and condition constraints while dropping old permissive wording',
     FrozenSettings: 'PromptLines and NotesPromptLines remain frozen settings arrays',
   }),
@@ -10648,6 +10649,13 @@ const ScribePromptHygieneSuite = Object.freeze({
     '  Mirelle | trait | quotes three hundred gold for the captive        (one-off dialogue or offer: omit)',
     '  Halvard | relation to Kira | she slapped him                       (an event, not a standing relation)',
     '2. Facts are what stays true: what a storyteller must know to keep this person consistent next scene or next month. Never file quoted dialogue, single-turn actions, haggling, or fleeting visual beats as trait or condition. An event produces a fact only through what it leaves behind: a title, a belonging, a scar, a lasting wound, or a changed relation.',
+  ]),
+  StoryPlaytestTraitRequired: Object.freeze([
+    '  Isolde | trait | refuses to sleep inside stone walls, insisting they trap dead air | #19',
+    '  Mirelle | trait | orders the column dismounted and horses led by the bit   (single-turn tactical order: omit)',
+    '  Halvard | trait | apologizes for his poor swordsmanship before witnesses   (one-off reaction: omit)',
+    '  Isolde | trait | plants her staff between two people to break a standoff   (one-turn scene action: omit)',
+    'Most turns add zero trait facts. Record a trait only when a character shows a lasting habit, taboo, or core temperament that still defines them next month.',
   ]),
   StoryForbidden: Object.freeze([
     'flushed cheeks, hair in disarray      (passing: condition)',
@@ -10685,6 +10693,14 @@ describe(ScribePromptHygieneSuite.SuiteName, () => {
     assertPromptHygiene(
       ScribeAnalyzer.StoryPrompt,
       ScribePromptHygieneSuite.StoryRequired,
+      ScribePromptHygieneSuite.StoryForbidden,
+    );
+  });
+
+  it(ScribePromptHygieneSuite.Tests.PlaytestTraitPrompt, () => {
+    assertPromptHygiene(
+      ScribeAnalyzer.StoryPrompt,
+      ScribePromptHygieneSuite.StoryPlaytestTraitRequired,
       ScribePromptHygieneSuite.StoryForbidden,
     );
   });
@@ -10823,7 +10839,7 @@ const SCRIBE_HYGIENE_GUARD_SUITE = Object.freeze({
     'Dockhand | f174 | #2',
     '=== FACTS',
     'Mara | trait | speaks softly | #2',
-    'Mara | trait | always says "never trust a guard" | #2',
+    'Mara | trait | always says "never trust a guard" | #4',
     'Mara | trait | states "Pay up." | #2',
     'Mara | trait | states \u201cCurly quote.\u201d | #2',
     'Mara | background | states "I was born in Rye." | #2',
@@ -16596,6 +16612,649 @@ describe(PEDANT_ENCOUNTER_MISSPELLING_SUITE.SuiteName, () => {
       onlyFiled.userPrompt.includes(PedantService.Settings.Heading.SceneEncounterNpcs),
       false,
     );
+  });
+});
+
+const SCRIBE_TRAIT_CAP_SUITE = Object.freeze({
+  SuiteName: 'ScribeOperationFilter trait caps',
+  Tests: Object.freeze({
+    EnforcesSubjectTurnAndBatchCaps: 'enforces 1 new trait per (subject, turn) including aliases and 2 new traits per batch while preserving order',
+    DropsQuotedAndAbsentBeforeCounting: 'drops quoted-dialogue and absent-cast trait rows before counting toward subject-turn and batch caps',
+    ExemptsLifecycleAndNonTraitCategories: 'never caps Change, Refine, End on trait or 3+ non-trait Fact operations',
+    ValidatesAndOverridesCaps: 'allows null/zero overrides and throws TypeError/RangeError on invalid cap values',
+  }),
+  Zero: 0,
+  One: 1,
+  Four: 4,
+  Nine: 9,
+  NegativeOne: -1,
+  Fractional: 1.5,
+  StringOne: '1',
+  TurnTwoSeq: 2,
+  TurnFourSeq: 4,
+  MaraName: 'Mara',
+  MaraAlias: 'Lady Mara',
+  RowanName: 'Rowan',
+  CorinName: 'Corin',
+  Categories: Object.freeze({
+    Trait: 'trait',
+    Belonging: 'belonging',
+    Ability: 'ability',
+    Condition: 'condition',
+    Background: 'background',
+  }),
+  UserTurnOneText: 'Rowan checks the harbor gate.',
+  AssistantTurnOneText: 'Mara inspects the lantern latch.',
+  UserTurnTwoText: 'Rowan walks along the pier.',
+  AssistantTurnTwoText: 'Mara checks the tide gauge.',
+  SeededResponse: [
+    '=== FACTS',
+    'Mara | trait | taps twice before opening any locked box | #2',
+  ].join('\n'),
+  TraitMaraStoneWalls: 'refuses to sleep inside stone walls',
+  TraitMaraAliasSalt: 'counts salt barrels before dusk',
+  TraitRowanLantern: 'always carries a brass compass',
+  TraitMaraTurnFour: 'never drinks wine on watch',
+  TraitRowanTurnFour: 'keeps spare flint in both boots',
+  TraitMaraThird: 'whistles when uneasy',
+  QuotedTraitOne: 'states "Pay up."',
+  QuotedTraitTwo: 'says "Leave now."',
+  AbsentTraitText: 'fears open water',
+  ChangedTraitText: 'taps three times before opening any locked box',
+  RefinedTraitText: 'taps twice with her left knuckles before opening any locked box',
+  EndedTraitReason: 'broke the habit after the vault fire',
+  NonTraitBelongingText: 'an iron lantern',
+  NonTraitAbilityText: 'reads ciphered shipping ledgers',
+  NonTraitConditionText: 'splintered left knuckles',
+  NonTraitBackgroundText: 'apprenticed to a drydock locksmith',
+});
+
+describe(SCRIBE_TRAIT_CAP_SUITE.SuiteName, () => {
+  /**
+   * @returns {Promise<{store: SqliteStore, state: object, allCharacters: ReadonlyArray<object>, charactersById: Map<string, object>, turns: ReadonlyArray<object>, messages: ReadonlyArray<object>, seededTraitFactId: string}>}
+   * @throws {Error}
+   */
+  async function buildCapFixture() {
+    const suite = SCRIBE_TRAIT_CAP_SUITE;
+    const { store, campaign, rowan, mara } = createSeededCampaign();
+    const pairInputs = [
+      [suite.UserTurnOneText, suite.AssistantTurnOneText],
+      [suite.UserTurnTwoText, suite.AssistantTurnTwoText],
+    ];
+    for (const [userText, assistantText] of pairInputs) {
+      store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: { mode: TurnMode.Normal, rawText: userText, sceneNumber: suite.One, witnessIds: [rowan.id, mara.id] },
+        userBeat: { speakerType: SpeakerType.Player, characterId: rowan.id, speakerName: rowan.name, text: userText },
+        assistantTurn: { mode: TurnMode.Normal, rawText: assistantText, sceneNumber: suite.One, witnessIds: [rowan.id, mara.id] },
+        assistantBeats: [{ speakerType: SpeakerType.Character, characterId: mara.id, speakerName: mara.name, text: assistantText }],
+        nextSceneState: campaign.sceneState,
+      });
+    }
+    const { client } = createFakeClient([suite.SeededResponse], { store });
+    const scribeService = new ScribeService({ store, client });
+    await scribeService.updateMemory({ campaignId: campaign.id });
+    const loaded = scribeService.loadState(campaign.id);
+    const allCharacters = scribeService.listAllCharacters(campaign.id);
+    const charactersById = new Map(allCharacters.map((character) => [character.id, character]));
+    return {
+      store,
+      state: loaded.state,
+      allCharacters,
+      charactersById,
+      turns: loaded.turns,
+      messages: loaded.messages,
+      seededTraitFactId: loaded.state.facts[suite.Zero].id,
+    };
+  }
+
+  it(SCRIBE_TRAIT_CAP_SUITE.Tests.EnforcesSubjectTurnAndBatchCaps, async () => {
+    const suite = SCRIBE_TRAIT_CAP_SUITE;
+    const fixture = await buildCapFixture();
+    try {
+      const operations = [
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: suite.MaraName,
+          category: suite.Categories.Trait,
+          target: null,
+          text: suite.TraitMaraStoneWalls,
+          position: suite.TurnTwoSeq,
+          hidden: false,
+        },
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: suite.MaraAlias,
+          category: suite.Categories.Trait,
+          target: null,
+          text: suite.TraitMaraAliasSalt,
+          position: suite.TurnTwoSeq,
+          hidden: false,
+        },
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: suite.RowanName,
+          category: suite.Categories.Trait,
+          target: null,
+          text: suite.TraitRowanLantern,
+          position: suite.TurnTwoSeq,
+          hidden: false,
+        },
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: suite.MaraName,
+          category: suite.Categories.Trait,
+          target: null,
+          text: suite.TraitMaraTurnFour,
+          position: suite.TurnFourSeq,
+          hidden: false,
+        },
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: suite.RowanName,
+          category: suite.Categories.Trait,
+          target: null,
+          text: suite.TraitRowanTurnFour,
+          position: suite.TurnFourSeq,
+          hidden: false,
+        },
+      ];
+
+      const defaultKept = ScribeOperationFilter.filter({
+        operations,
+        state: fixture.state,
+        allCharacters: fixture.allCharacters,
+        charactersById: fixture.charactersById,
+        turns: fixture.turns,
+        messages: fixture.messages,
+      });
+      assert.equal(Array.isArray(defaultKept), true);
+      assert.deepEqual(
+        defaultKept.map((item) => item.text),
+        [suite.TraitMaraStoneWalls, suite.TraitRowanLantern],
+      );
+
+      const perSubjectOnlyKept = ScribeOperationFilter.filter({
+        operations,
+        state: fixture.state,
+        allCharacters: fixture.allCharacters,
+        charactersById: fixture.charactersById,
+        turns: fixture.turns,
+        messages: fixture.messages,
+        maxNewTraitsPerBatch: null,
+      });
+      assert.deepEqual(
+        perSubjectOnlyKept.map((item) => item.text),
+        [
+          suite.TraitMaraStoneWalls,
+          suite.TraitRowanLantern,
+          suite.TraitMaraTurnFour,
+          suite.TraitRowanTurnFour,
+        ],
+      );
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it(SCRIBE_TRAIT_CAP_SUITE.Tests.DropsQuotedAndAbsentBeforeCounting, async () => {
+    const suite = SCRIBE_TRAIT_CAP_SUITE;
+    const fixture = await buildCapFixture();
+    try {
+      const quotedPlusValidOps = [
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: suite.MaraName,
+          category: suite.Categories.Trait,
+          target: null,
+          text: suite.QuotedTraitOne,
+          position: suite.TurnTwoSeq,
+          hidden: false,
+        },
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: suite.MaraName,
+          category: suite.Categories.Trait,
+          target: null,
+          text: suite.QuotedTraitTwo,
+          position: suite.TurnTwoSeq,
+          hidden: false,
+        },
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: suite.MaraName,
+          category: suite.Categories.Trait,
+          target: null,
+          text: suite.TraitMaraStoneWalls,
+          position: suite.TurnTwoSeq,
+          hidden: false,
+        },
+      ];
+      const keptAfterQuoted = ScribeOperationFilter.filter({
+        operations: quotedPlusValidOps,
+        state: fixture.state,
+        allCharacters: fixture.allCharacters,
+        charactersById: fixture.charactersById,
+        turns: fixture.turns,
+        messages: fixture.messages,
+      });
+      assert.deepEqual(keptAfterQuoted.map((item) => item.text), [suite.TraitMaraStoneWalls]);
+
+      const absentPlusValidOps = [
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: suite.CorinName,
+          category: suite.Categories.Trait,
+          target: null,
+          text: suite.AbsentTraitText,
+          position: suite.TurnTwoSeq,
+          hidden: false,
+        },
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: suite.MaraName,
+          category: suite.Categories.Trait,
+          target: null,
+          text: suite.TraitMaraStoneWalls,
+          position: suite.TurnTwoSeq,
+          hidden: false,
+        },
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: suite.RowanName,
+          category: suite.Categories.Trait,
+          target: null,
+          text: suite.TraitRowanLantern,
+          position: suite.TurnTwoSeq,
+          hidden: false,
+        },
+      ];
+      const keptAfterAbsent = ScribeOperationFilter.filter({
+        operations: absentPlusValidOps,
+        state: fixture.state,
+        allCharacters: fixture.allCharacters,
+        charactersById: fixture.charactersById,
+        turns: fixture.turns,
+        messages: fixture.messages,
+      });
+      assert.deepEqual(
+        keptAfterAbsent.map((item) => item.text),
+        [suite.TraitMaraStoneWalls, suite.TraitRowanLantern],
+      );
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it(SCRIBE_TRAIT_CAP_SUITE.Tests.ExemptsLifecycleAndNonTraitCategories, async () => {
+    const suite = SCRIBE_TRAIT_CAP_SUITE;
+    const fixture = await buildCapFixture();
+    try {
+      const operations = [
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: suite.MaraName,
+          category: suite.Categories.Trait,
+          target: null,
+          text: suite.TraitMaraStoneWalls,
+          position: suite.TurnTwoSeq,
+          hidden: false,
+        },
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: suite.RowanName,
+          category: suite.Categories.Trait,
+          target: null,
+          text: suite.TraitRowanLantern,
+          position: suite.TurnTwoSeq,
+          hidden: false,
+        },
+        {
+          type: ScribeAnswer.Type.Change,
+          fact: fixture.seededTraitFactId,
+          label: suite.MaraName,
+          category: suite.Categories.Trait,
+          target: null,
+          text: suite.ChangedTraitText,
+          position: suite.TurnTwoSeq,
+        },
+        {
+          type: ScribeAnswer.Type.Refine,
+          fact: fixture.seededTraitFactId,
+          label: suite.MaraName,
+          category: suite.Categories.Trait,
+          target: null,
+          text: suite.RefinedTraitText,
+          position: suite.TurnTwoSeq,
+        },
+        {
+          type: ScribeAnswer.Type.End,
+          fact: fixture.seededTraitFactId,
+          label: suite.MaraName,
+          category: suite.Categories.Trait,
+          target: null,
+          reason: suite.EndedTraitReason,
+          position: suite.TurnTwoSeq,
+        },
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: suite.MaraName,
+          category: suite.Categories.Belonging,
+          target: null,
+          text: suite.NonTraitBelongingText,
+          position: suite.TurnTwoSeq,
+          hidden: false,
+        },
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: suite.MaraName,
+          category: suite.Categories.Ability,
+          target: null,
+          text: suite.NonTraitAbilityText,
+          position: suite.TurnTwoSeq,
+          hidden: false,
+        },
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: suite.MaraName,
+          category: suite.Categories.Condition,
+          target: null,
+          text: suite.NonTraitConditionText,
+          position: suite.TurnTwoSeq,
+          hidden: false,
+        },
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: suite.MaraName,
+          category: suite.Categories.Background,
+          target: null,
+          text: suite.NonTraitBackgroundText,
+          position: suite.TurnTwoSeq,
+          hidden: false,
+        },
+      ];
+
+      const kept = ScribeOperationFilter.filter({
+        operations,
+        state: fixture.state,
+        allCharacters: fixture.allCharacters,
+        charactersById: fixture.charactersById,
+        turns: fixture.turns,
+        messages: fixture.messages,
+      });
+      assert.equal(kept.length, suite.Nine);
+      assert.deepEqual(kept, operations);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it(SCRIBE_TRAIT_CAP_SUITE.Tests.ValidatesAndOverridesCaps, async () => {
+    const suite = SCRIBE_TRAIT_CAP_SUITE;
+    const fixture = await buildCapFixture();
+    try {
+      const operations = [
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: suite.MaraName,
+          category: suite.Categories.Trait,
+          target: null,
+          text: suite.TraitMaraStoneWalls,
+          position: suite.TurnTwoSeq,
+          hidden: false,
+        },
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: suite.MaraName,
+          category: suite.Categories.Trait,
+          target: null,
+          text: suite.TraitMaraAliasSalt,
+          position: suite.TurnTwoSeq,
+          hidden: false,
+        },
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: suite.MaraName,
+          category: suite.Categories.Trait,
+          target: null,
+          text: suite.TraitMaraThird,
+          position: suite.TurnTwoSeq,
+          hidden: false,
+        },
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: suite.MaraName,
+          category: suite.Categories.Belonging,
+          target: null,
+          text: suite.NonTraitBelongingText,
+          position: suite.TurnTwoSeq,
+          hidden: false,
+        },
+      ];
+
+      const uncapped = ScribeOperationFilter.filter({
+        operations,
+        state: fixture.state,
+        allCharacters: fixture.allCharacters,
+        charactersById: fixture.charactersById,
+        turns: fixture.turns,
+        messages: fixture.messages,
+        maxNewTraitsPerSubjectPerTurn: null,
+        maxNewTraitsPerBatch: null,
+      });
+      assert.equal(uncapped.length, suite.Four);
+
+      const zeroBatchCap = ScribeOperationFilter.filter({
+        operations,
+        state: fixture.state,
+        allCharacters: fixture.allCharacters,
+        charactersById: fixture.charactersById,
+        turns: fixture.turns,
+        messages: fixture.messages,
+        maxNewTraitsPerBatch: suite.Zero,
+      });
+      assert.deepEqual(zeroBatchCap.map((item) => item.text), [suite.NonTraitBelongingText]);
+
+      const zeroSubjectCap = ScribeOperationFilter.filter({
+        operations,
+        state: fixture.state,
+        allCharacters: fixture.allCharacters,
+        charactersById: fixture.charactersById,
+        turns: fixture.turns,
+        messages: fixture.messages,
+        maxNewTraitsPerSubjectPerTurn: suite.Zero,
+      });
+      assert.deepEqual(zeroSubjectCap.map((item) => item.text), [suite.NonTraitBelongingText]);
+
+      for (const badRangeValue of [suite.NegativeOne, suite.Fractional]) {
+        assert.throws(
+          () => ScribeOperationFilter.filter({
+            operations,
+            state: fixture.state,
+            allCharacters: fixture.allCharacters,
+            charactersById: fixture.charactersById,
+            turns: fixture.turns,
+            messages: fixture.messages,
+            maxNewTraitsPerSubjectPerTurn: badRangeValue,
+          }),
+          RangeError,
+        );
+        assert.throws(
+          () => ScribeOperationFilter.filter({
+            operations,
+            state: fixture.state,
+            allCharacters: fixture.allCharacters,
+            charactersById: fixture.charactersById,
+            turns: fixture.turns,
+            messages: fixture.messages,
+            maxNewTraitsPerBatch: badRangeValue,
+          }),
+          RangeError,
+        );
+      }
+
+      assert.throws(
+        () => ScribeOperationFilter.filter({
+          operations,
+          state: fixture.state,
+          allCharacters: fixture.allCharacters,
+          charactersById: fixture.charactersById,
+          turns: fixture.turns,
+          messages: fixture.messages,
+          maxNewTraitsPerSubjectPerTurn: suite.StringOne,
+        }),
+        TypeError,
+      );
+      assert.throws(
+        () => ScribeOperationFilter.filter({
+          operations,
+          state: fixture.state,
+          allCharacters: fixture.allCharacters,
+          charactersById: fixture.charactersById,
+          turns: fixture.turns,
+          messages: fixture.messages,
+          maxNewTraitsPerBatch: suite.StringOne,
+        }),
+        TypeError,
+      );
+    } finally {
+      fixture.store.close();
+    }
+  });
+});
+
+const SCRIBE_REREAD_REGRESSION_SUITE = Object.freeze({
+  SuiteName: 'ScribeService Scribe #7 infinite re-read regression',
+  TestName: 'does not infinitely re-read an edited turn after partial entry retirement while genuinely re-reading on a second edit',
+  Zero: 0,
+  One: 1,
+  RoleUser: 'user',
+  TurnOneText: 'Rowan unlatches the harbor gate.',
+  TurnTwoText: 'Mara holds the lantern low.',
+  EditedTurnOneText: 'Rowan unbolts the outer harbor gate.',
+  SecondEditTurnOneText: 'Rowan forces the rusted harbor gate open.',
+  TurnThreeText: 'Rowan steps onto the slick quay.',
+  TurnFourText: 'Mara points toward the moored cutter.',
+  FirstResponse: [
+    '=== FACTS',
+    'Mara | belonging | iron lantern | #2',
+  ].join('\n'),
+  ReReadTurnOneResponse: [
+    '=== FACTS',
+    'Rowan | belonging | brass compass | #1',
+  ].join('\n'),
+  TurnThreeFourResponse: [
+    '=== FACTS',
+    'Mara | belonging | cedar whistle | #4',
+  ].join('\n'),
+  SecondReReadTurnOneResponse: [
+    '=== FACTS',
+    'Rowan | belonging | silver key | #1',
+  ].join('\n'),
+  NewMessagesOneHeading: 'NEW MESSAGES (#1 to #1):',
+  NewMessagesOneThreeFourHeading: 'NEW MESSAGES (#1, #3, #4):',
+  NewMessagesThreeFourHeading: 'NEW MESSAGES (#3 to #4):',
+});
+
+describe(SCRIBE_REREAD_REGRESSION_SUITE.SuiteName, () => {
+  it(SCRIBE_REREAD_REGRESSION_SUITE.TestName, async () => {
+    const suite = SCRIBE_REREAD_REGRESSION_SUITE;
+    const { store, campaign, rowan, mara } = createSeededCampaign();
+    try {
+      const pairOne = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: { mode: TurnMode.Normal, rawText: suite.TurnOneText, sceneNumber: suite.One, witnessIds: [rowan.id, mara.id] },
+        userBeat: { speakerType: SpeakerType.Player, characterId: rowan.id, speakerName: rowan.name, text: suite.TurnOneText },
+        assistantTurn: { mode: TurnMode.Normal, rawText: suite.TurnTwoText, sceneNumber: suite.One, witnessIds: [rowan.id, mara.id] },
+        assistantBeats: [{ speakerType: SpeakerType.Character, characterId: mara.id, speakerName: mara.name, text: suite.TurnTwoText }],
+        nextSceneState: campaign.sceneState,
+      });
+
+      const firstClientBundle = createFakeClient([suite.FirstResponse], { store });
+      await new ScribeService({ store, client: firstClientBundle.client }).updateMemory({ campaignId: campaign.id });
+      const loadedInitial = new ScribeService({ store }).loadState(campaign.id);
+      const entryOne = loadedInitial.log.entries.find((entry) => entry.origin === ScribeLogCore.Origin.Story);
+      assert.notEqual(entryOne, undefined);
+      assert.equal(loadedInitial.log.read[pairOne.userTurn.id], entryOne.sequence);
+      assert.equal(loadedInitial.log.read[pairOne.assistantTurn.id], entryOne.sequence);
+      const originalTurnOneSource = entryOne.sources.find((source) => source.id === pairOne.userTurn.id);
+      assert.notEqual(originalTurnOneSource, undefined);
+
+      store.updateBeatText(campaign.id, pairOne.userTurn.beats[suite.Zero].id, suite.EditedTurnOneText);
+
+      const secondClientBundle = createFakeClient([suite.ReReadTurnOneResponse], { store });
+      const afterFirstEdit = await new ScribeService({ store, client: secondClientBundle.client }).updateMemory({ campaignId: campaign.id });
+      assert.equal(afterFirstEdit.updated, true);
+      assert.equal(secondClientBundle.calls.length, suite.One);
+
+      const entryOneAfterFirstEdit = afterFirstEdit.log.entries.find((entry) => entry.sequence === entryOne.sequence);
+      const entryTwo = afterFirstEdit.log.entries.find(
+        (entry) => entry.origin === ScribeLogCore.Origin.Story && entry.sequence > entryOne.sequence,
+      );
+      assert.equal(entryOneAfterFirstEdit.withdrawn, false);
+      assert.equal(entryOneAfterFirstEdit.retired.includes(pairOne.userTurn.id), true);
+      assert.equal(
+        entryOneAfterFirstEdit.sources.some(
+          (source) => source.id === pairOne.userTurn.id && source.fingerprint === originalTurnOneSource.fingerprint,
+        ),
+        true,
+      );
+      assert.notEqual(entryTwo, undefined);
+      assert.equal(afterFirstEdit.log.read[pairOne.userTurn.id], entryTwo.sequence);
+      assert.equal(afterFirstEdit.log.read[pairOne.assistantTurn.id], entryOneAfterFirstEdit.sequence);
+
+      store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: { mode: TurnMode.Normal, rawText: suite.TurnThreeText, sceneNumber: suite.One, witnessIds: [rowan.id, mara.id] },
+        userBeat: { speakerType: SpeakerType.Player, characterId: rowan.id, speakerName: rowan.name, text: suite.TurnThreeText },
+        assistantTurn: { mode: TurnMode.Normal, rawText: suite.TurnFourText, sceneNumber: suite.One, witnessIds: [rowan.id, mara.id] },
+        assistantBeats: [{ speakerType: SpeakerType.Character, characterId: mara.id, speakerName: mara.name, text: suite.TurnFourText }],
+        nextSceneState: campaign.sceneState,
+      });
+
+      const thirdClientBundle = createFakeClient([suite.TurnThreeFourResponse], { store });
+      const afterTurnsThreeFour = await new ScribeService({ store, client: thirdClientBundle.client }).updateMemory({ campaignId: campaign.id });
+      assert.equal(afterTurnsThreeFour.updated, true);
+      assert.equal(thirdClientBundle.calls.length, suite.One);
+      const thirdPrompt = thirdClientBundle.calls[suite.Zero].messages.find((message) => message.role === suite.RoleUser).content;
+      assert.equal(thirdPrompt.includes(suite.NewMessagesThreeFourHeading), true);
+      assert.equal(thirdPrompt.includes(suite.NewMessagesOneThreeFourHeading), false);
+      assert.equal(thirdPrompt.includes(suite.NewMessagesOneHeading), false);
+      assert.equal(thirdPrompt.includes(suite.EditedTurnOneText), false);
+      assert.equal(thirdPrompt.includes(suite.TurnThreeText), true);
+      assert.equal(thirdPrompt.includes(suite.TurnFourText), true);
+      const entryTwoAfterTurnsThreeFour = afterTurnsThreeFour.log.entries.find((entry) => entry.sequence === entryTwo.sequence);
+      const entryThree = afterTurnsThreeFour.log.entries.find(
+        (entry) => entry.origin === ScribeLogCore.Origin.Story && entry.sequence > entryTwo.sequence,
+      );
+      assert.equal(entryTwoAfterTurnsThreeFour.withdrawn, false);
+      assert.notEqual(entryThree, undefined);
+      assert.equal(afterTurnsThreeFour.log.read[pairOne.userTurn.id], entryTwo.sequence);
+
+      const noOpClientBundle = createFakeClient([], { store });
+      const noOpResult = await new ScribeService({ store, client: noOpClientBundle.client }).updateMemory({ campaignId: campaign.id });
+      assert.equal(noOpResult.updated, false);
+      assert.equal(noOpClientBundle.calls.length, suite.Zero);
+
+      store.updateBeatText(campaign.id, pairOne.userTurn.beats[suite.Zero].id, suite.SecondEditTurnOneText);
+
+      const fourthClientBundle = createFakeClient([suite.SecondReReadTurnOneResponse], { store });
+      const afterSecondEdit = await new ScribeService({ store, client: fourthClientBundle.client }).updateMemory({ campaignId: campaign.id });
+      assert.equal(afterSecondEdit.updated, true);
+      assert.equal(fourthClientBundle.calls.length, suite.One);
+      const fourthPrompt = fourthClientBundle.calls[suite.Zero].messages.find((message) => message.role === suite.RoleUser).content;
+      assert.equal(fourthPrompt.includes(suite.NewMessagesOneHeading), true);
+      assert.equal(fourthPrompt.includes(suite.SecondEditTurnOneText), true);
+      const entryTwoAfterSecondEdit = afterSecondEdit.log.entries.find((entry) => entry.sequence === entryTwo.sequence);
+      const entryFour = afterSecondEdit.log.entries.find(
+        (entry) => entry.origin === ScribeLogCore.Origin.Story && entry.sequence > entryThree.sequence,
+      );
+      assert.equal(entryTwoAfterSecondEdit.withdrawn, true);
+      assert.notEqual(entryFour, undefined);
+      assert.equal(afterSecondEdit.log.read[pairOne.userTurn.id], entryFour.sequence);
+    } finally {
+      store.close();
+    }
   });
 });
 

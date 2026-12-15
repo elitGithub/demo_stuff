@@ -8,6 +8,11 @@ import { ScribeText } from './ScribeText.mjs';
 export class ScribeOperationFilter {
   static Settings = Object.freeze({
     Zero: 0,
+    One: 1,
+    MaxNewTraitsPerSubjectPerTurn: 1,
+    MaxNewTraitsPerBatch: 2,
+    UnknownPositionKey: '',
+    TraitCapKeySeparator: '::',
     TraitCategory: 'trait',
     AkaCategory: ScribeLogCore.Settings.AkaCategory,
     AkaChangeTypes: Object.freeze([ScribeAnswer.Type.Fact, ScribeAnswer.Type.Change]),
@@ -46,6 +51,7 @@ export class ScribeOperationFilter {
       Object: 'object',
       String: 'string',
       Boolean: 'boolean',
+      Number: 'number',
     }),
     Errors: Object.freeze({
       OptionsObject: 'ScribeOperationFilter.filter options must be a plain object.',
@@ -59,6 +65,8 @@ export class ScribeOperationFilter {
       AllowedTypesList: 'allowedTypes must be null, an array, or a Set.',
       ExcludedTypesList: 'excludedTypes must be null, an array, or a Set.',
       ProtectPinnedFactsBoolean: 'protectPinnedFacts must be a boolean.',
+      MaxNewTraitsPerSubjectPerTurnInvalid: 'maxNewTraitsPerSubjectPerTurn must be null or a non-negative safe integer.',
+      MaxNewTraitsPerBatchInvalid: 'maxNewTraitsPerBatch must be null or a non-negative safe integer.',
     }),
   });
 
@@ -82,9 +90,29 @@ export class ScribeOperationFilter {
   }
 
   /**
-   * @param {{operations: ReadonlyArray<object>, state: object, allCharacters: ReadonlyArray<object>, charactersById: ReadonlyMap<string, object>, turns: ReadonlyArray<object>, messages: ReadonlyArray<object>, sceneOps?: ReadonlyArray<object>, allowedTypes?: ReadonlyArray<string> | ReadonlySet<string> | null, excludedTypes?: ReadonlyArray<string> | ReadonlySet<string> | null, protectPinnedFacts?: boolean}} options
+   * @param {unknown} value
+   * @param {string} errorMessage
+   * @returns {number | null}
+   * @throws {TypeError | RangeError}
+   */
+  static #validateOptionalCap(value, errorMessage) {
+    const settings = ScribeOperationFilter.Settings;
+    if (value === null) {
+      return null;
+    }
+    if (typeof value !== settings.Types.Number) {
+      throw new TypeError(errorMessage);
+    }
+    if (!Number.isSafeInteger(value) || value < settings.Zero) {
+      throw new RangeError(errorMessage);
+    }
+    return value;
+  }
+
+  /**
+   * @param {{operations: ReadonlyArray<object>, state: object, allCharacters: ReadonlyArray<object>, charactersById: ReadonlyMap<string, object>, turns: ReadonlyArray<object>, messages: ReadonlyArray<object>, sceneOps?: ReadonlyArray<object>, allowedTypes?: ReadonlyArray<string> | ReadonlySet<string> | null, excludedTypes?: ReadonlyArray<string> | ReadonlySet<string> | null, protectPinnedFacts?: boolean, maxNewTraitsPerSubjectPerTurn?: number | null, maxNewTraitsPerBatch?: number | null}} options
    * @returns {Array<object>}
-   * @throws {TypeError}
+   * @throws {TypeError | RangeError}
    */
   static filter(options) {
     const settings = ScribeOperationFilter.Settings;
@@ -111,6 +139,8 @@ export class ScribeOperationFilter {
       allowedTypes = null,
       excludedTypes = null,
       protectPinnedFacts = false,
+      maxNewTraitsPerSubjectPerTurn = settings.MaxNewTraitsPerSubjectPerTurn,
+      maxNewTraitsPerBatch = settings.MaxNewTraitsPerBatch,
     } = options;
 
     if (!Array.isArray(operations)) {
@@ -145,6 +175,14 @@ export class ScribeOperationFilter {
 
     const allowedSet = ScribeOperationFilter.#toTypeSet(allowedTypes, errors.AllowedTypesList);
     const excludedSet = ScribeOperationFilter.#toTypeSet(excludedTypes, errors.ExcludedTypesList);
+    const resolvedSubjectTurnCap = ScribeOperationFilter.#validateOptionalCap(
+      maxNewTraitsPerSubjectPerTurn,
+      errors.MaxNewTraitsPerSubjectPerTurnInvalid,
+    );
+    const resolvedBatchCap = ScribeOperationFilter.#validateOptionalCap(
+      maxNewTraitsPerBatch,
+      errors.MaxNewTraitsPerBatchInvalid,
+    );
     const refinementTargetByFrom = new Map();
     if (protectPinnedFacts && Array.isArray(state.refinements)) {
       for (const refinement of state.refinements) {
@@ -360,7 +398,7 @@ export class ScribeOperationFilter {
     }
 
     const turnTextBySeq = new Map(messages.map((message) => [message.position, message.text]));
-    return CastNameMatcher.filterAbsentCastOperations({
+    const castFilteredOps = CastNameMatcher.filterAbsentCastOperations({
       operations: candidateOps,
       castBySubjectId,
       subjectIdByNormName,
@@ -373,6 +411,39 @@ export class ScribeOperationFilter {
       toldType: ScribeAnswer.Type.Told,
       normaliseName: ScribeText.normaliseName,
     });
+
+    const keptOps = [];
+    let batchTraitCount = settings.Zero;
+    const subjectTurnTraitCounts = new Map();
+    for (const operation of castFilteredOps) {
+      const isNewTraitFact =
+        operation.type === ScribeAnswer.Type.Fact &&
+        typeof operation.category === types.String &&
+        operation.category.trim().toLowerCase() === settings.TraitCategory;
+      if (!isNewTraitFact) {
+        keptOps.push(operation);
+        continue;
+      }
+      const normLabel = typeof operation.label === types.String
+        ? ScribeText.normaliseName(operation.label)
+        : settings.UnknownPositionKey;
+      const subjectKey = subjectIdByNormName.get(normLabel) ?? normLabel;
+      const positionKey = Number.isInteger(operation.position)
+        ? String(operation.position)
+        : settings.UnknownPositionKey;
+      const subjectTurnKey = `${subjectKey}${settings.TraitCapKeySeparator}${positionKey}`;
+      const currentSubjectTurnCount = subjectTurnTraitCounts.get(subjectTurnKey) ?? settings.Zero;
+      if (
+        (resolvedBatchCap !== null && batchTraitCount >= resolvedBatchCap) ||
+        (resolvedSubjectTurnCap !== null && currentSubjectTurnCount >= resolvedSubjectTurnCap)
+      ) {
+        continue;
+      }
+      batchTraitCount += settings.One;
+      subjectTurnTraitCounts.set(subjectTurnKey, currentSubjectTurnCount + settings.One);
+      keptOps.push(operation);
+    }
+    return keptOps;
   }
 
   static {

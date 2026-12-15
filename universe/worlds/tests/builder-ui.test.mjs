@@ -139,6 +139,19 @@ const Fixtures = Object.freeze({
   SyncModeR2: 'r2',
   SyncStatusSynced: 'synced',
   StorageFailureMessage: 'Storage denied',
+  FieldHair: 'hair',
+  FieldLorebookEntries: 'lorebookEntries',
+  FieldAutoAdvanceClock: 'autoAdvanceClock',
+  FieldHasAvatar: 'hasAvatar',
+  FieldAvatarUpdatedAt: 'avatarUpdatedAt',
+  FieldSecretPremise: 'secretPremise',
+  FieldProseSample: 'proseSample',
+  BogusReplyLength: 'bogus_length',
+  BogusContentCeiling: 'bogus_ceiling',
+  AvatarUrlPrefix: '/api/library/characters/',
+  AvatarUrlSuffix: '/avatar?v=',
+  DotClassPrefix: '.',
+  CommaSep: ',',
   SaveErrorMessage: 'Temporary save failure',
   HtmlSnippets: Object.freeze({
     BuilderBtnMarkup: 'id="campaign-builder-btn" type="button" class="btn btn-secondary btn-compact" aria-pressed="false"',
@@ -238,6 +251,7 @@ const Fixtures = Object.freeze({
     SectionPlayerBtn: '#builder-section-btn-player',
     SectionCastBtn: '#builder-section-btn-cast',
     SectionOpeningBtn: '#builder-section-btn-opening',
+    CreateCampaignBtn: '#builder-create-campaign-btn',
     ScenarioTitle: '#builder-scenario-title',
     ScenarioPremise: '#builder-scenario-premise',
     ScenarioSecretPremise: '#builder-scenario-secret-premise',
@@ -283,6 +297,11 @@ const Fixtures = Object.freeze({
     ImgTag: 'img',
     OptionTag: 'option',
     ButtonTag: 'button',
+    DraftDuplicatePrefix: '#builder-draft-duplicate-',
+    DraftDeletePrefix: '#builder-draft-delete-',
+    PickPlayerPrefix: '#builder-library-pick-player-',
+    PickCastPrefix: '#builder-library-pick-cast-',
+    CastCardTwo: '#builder-cast-card-2',
     ItemCopyClass: '.item-copy',
   }),
   Http: Object.freeze({
@@ -722,8 +741,8 @@ function createFakeDom() {
         }
         return this.getAttribute(attrName) === attrVal;
       }
-      if (trimmed.startsWith('.')) {
-        const classes = trimmed.slice(Fixtures.One).split('.');
+      if (trimmed.startsWith(Fixtures.DotClassPrefix)) {
+        const classes = trimmed.slice(Fixtures.One).split(Fixtures.DotClassPrefix);
         return classes.every((cls) => this.classList.contains(cls));
       }
       return this.tagName === trimmed.toUpperCase();
@@ -734,7 +753,7 @@ function createFakeDom() {
      * @returns {Array<FakeElement>}
      */
     querySelectorAll(selector) {
-      const parts = selector.split(',').map((part) => part.trim()).filter((part) => part.length > Fixtures.Zero);
+      const parts = selector.split(Fixtures.CommaSep).map((part) => part.trim()).filter((part) => part.length > Fixtures.Zero);
       const found = [];
       /**
        * @param {FakeElement} node
@@ -909,8 +928,8 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
       scenario: {
         title: Fixtures.DraftTitleLegacy,
         premise: Fixtures.CampaignPremise,
-        replyLength: 'bogus_length',
-        contentCeiling: 'bogus_ceiling',
+        replyLength: Fixtures.BogusReplyLength,
+        contentCeiling: Fixtures.BogusContentCeiling,
         hooks: [Fixtures.HookOne],
       },
       playerIncluded: true,
@@ -950,7 +969,7 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
       legacyMapped.draft.world.encounterConfig.encounterTable.packed.outdoors.night,
       String(BuilderDraftState.DefaultEncounterTable.packed.outdoors.night),
     );
-    assert.equal(Object.hasOwn(legacyMapped.draft.player, 'lorebookEntries'), false);
+    assert.equal(Object.hasOwn(legacyMapped.draft.player, Fixtures.FieldLorebookEntries), false);
 
     const badDraft = BuilderDraftState.createEmptyDraft();
     badDraft.scenario.proseSample = Fixtures.ProseSampleHtml;
@@ -1017,13 +1036,13 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
 
       assert.equal(BuilderDraftState.validateFullDraft(readyDraft).valid, true);
       const wizardPayload = BuilderDraftState.toWizardPayload(readyDraft, { draftId: savedDraft.id });
-      assert.equal(Object.hasOwn(wizardPayload, 'autoAdvanceClock'), false);
+      assert.equal(Object.hasOwn(wizardPayload, Fixtures.FieldAutoAdvanceClock), false);
       assert.equal(wizardPayload.timeRollOdds, Fixtures.Six);
-      assert.equal(Object.hasOwn(wizardPayload.player, 'hasAvatar'), false);
-      assert.equal(Object.hasOwn(wizardPayload.player, 'avatarUpdatedAt'), false);
-      assert.equal(Object.hasOwn(wizardPayload.player, 'lorebookEntries'), false);
-      assert.equal(Object.hasOwn(wizardPayload.cast[Fixtures.Zero], 'hasAvatar'), false);
-      assert.equal(Object.hasOwn(wizardPayload.cast[Fixtures.Zero], 'avatarUpdatedAt'), false);
+      assert.equal(Object.hasOwn(wizardPayload.player, Fixtures.FieldHasAvatar), false);
+      assert.equal(Object.hasOwn(wizardPayload.player, Fixtures.FieldAvatarUpdatedAt), false);
+      assert.equal(Object.hasOwn(wizardPayload.player, Fixtures.FieldLorebookEntries), false);
+      assert.equal(Object.hasOwn(wizardPayload.cast[Fixtures.Zero], Fixtures.FieldHasAvatar), false);
+      assert.equal(Object.hasOwn(wizardPayload.cast[Fixtures.Zero], Fixtures.FieldAvatarUpdatedAt), false);
 
       const created = store.createCampaignFromWizard(wizardPayload);
       assert.equal(created.campaign.title, Fixtures.DraftTitleOne);
@@ -1102,7 +1121,7 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
           nextCursor: Fixtures.CursorNext,
         });
       }
-      if (route === `${Fixtures.Http.CampaignsPrefix}${Fixtures.CampaignId}${Fixtures.Http.TurnsSuffix}`) {
+      if (route === `${Fixtures.Http.Get} ${Fixtures.Http.CampaignsPrefix}${Fixtures.CampaignId}${Fixtures.Http.TurnsSuffix}`) {
         return jsonResponse(Fixtures.OkStatus, {
           items: [
             {
@@ -1562,12 +1581,12 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
       container.querySelector(Fixtures.Selector.DraftsToggleBtn).click();
       await waitUntil(() => container.querySelector(Fixtures.Selector.DraftsPanel) !== null);
 
-      const dupBtn = container.querySelector(`#builder-draft-duplicate-${Fixtures.DraftIdOne}`);
+      const dupBtn = container.querySelector(`${Fixtures.Selector.DraftDuplicatePrefix}${Fixtures.DraftIdOne}`);
       assert.ok(dupBtn !== null);
       dupBtn.click();
       await waitUntil(() => savedDrafts.has(Fixtures.DraftIdDup));
 
-      const delBtn = container.querySelector(`#builder-draft-delete-${Fixtures.DraftIdDup}`);
+      const delBtn = container.querySelector(`${Fixtures.Selector.DraftDeletePrefix}${Fixtures.DraftIdDup}`);
       assert.ok(delBtn !== null);
       delBtn.click();
       findButtonByText(modalRoot, Fixtures.Dom.DeleteDraftConfirmLabel).click();
@@ -1578,8 +1597,10 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
       searchInput.dispatchEvent({ type: Fixtures.InputEvent, target: searchInput });
       await waitUntil(() => listCallCount === Fixtures.Two);
 
+      container.querySelector(Fixtures.Selector.NewDraftBtn).click();
+      await waitUntil(() => container.querySelector(Fixtures.Selector.ScenarioTitle)?.value === Fixtures.Empty);
       container.querySelector(Fixtures.Selector.SectionOpeningBtn).click();
-      container.querySelector('#builder-create-campaign-btn').click();
+      container.querySelector(Fixtures.Selector.CreateCampaignBtn).click();
       assert.equal(container.querySelector(Fixtures.Selector.ScenarioTitle).getAttribute(Fixtures.AriaInvalid), Fixtures.TrueStr);
 
       await view.flushAndClose();
@@ -1677,7 +1698,7 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
       listBuilderDrafts: async () => ({ items: [], total: Fixtures.Zero, nextCursor: null }),
       createBuilderDraft: async (payload) => ({ draft: { id: Fixtures.DraftIdOne, ...payload } }),
       updateBuilderDraft: async (id, payload) => ({ draft: { id, ...payload } }),
-      characterTemplateAvatarUrl: (templateId, updatedAt) => `/api/library/characters/${templateId}/avatar?v=${updatedAt}`,
+      characterTemplateAvatarUrl: (templateId, updatedAt) => `${Fixtures.AvatarUrlPrefix}${templateId}${Fixtures.AvatarUrlSuffix}${updatedAt}`,
       listCharacterTemplates: async ({ role = null, after = null } = {}) => {
         listCharCalls.push({ role, after });
         if (after === Fixtures.CursorNext) {
@@ -1745,7 +1766,7 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
       regenerateCharacterField: async (payload) => {
         regenFieldCalls.push(payload);
         return {
-          value: payload.fieldName === 'hair' ? Fixtures.AiRegenHair : Fixtures.AiRegenFace,
+          value: payload.fieldName === Fixtures.FieldHair ? Fixtures.AiRegenHair : Fixtures.AiRegenFace,
         };
       },
     };
@@ -1825,14 +1846,14 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
       await waitUntil(() => listCharCalls.length === Fixtures.Three);
       assert.equal(listCharCalls[Fixtures.Two].role, null);
 
-      container.querySelector(`#builder-library-pick-player-${Fixtures.PlayerTemplateId}`).click();
+      container.querySelector(`${Fixtures.Selector.PickPlayerPrefix}${Fixtures.PlayerTemplateId}`).click();
       await waitUntil(() => container.querySelector(Fixtures.Selector.PlayerName)?.value === Fixtures.PlayerTemplateName);
       assert.equal(container.querySelectorAll(Fixtures.Selector.ImgTag).length, Fixtures.One);
 
       container.querySelector(Fixtures.Selector.PlayerRegenHair).click();
       await waitUntil(() => regenFieldCalls.length === Fixtures.One);
       assert.equal(regenFieldCalls[Fixtures.Zero].scenario.secretPremise, Fixtures.SecretPremise);
-      assert.equal(Object.hasOwn(regenFieldCalls[Fixtures.Zero].scenario, 'proseSample'), false);
+      assert.equal(Object.hasOwn(regenFieldCalls[Fixtures.Zero].scenario, Fixtures.FieldProseSample), false);
       assert.equal(regenFieldCalls[Fixtures.Zero].modelOverride, Fixtures.ModelOverride);
 
       container.querySelector(Fixtures.Selector.PlayerSaveLibToggle).click();
@@ -1842,13 +1863,13 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
       container.querySelector(Fixtures.Selector.PlayerSaveLibSubmit).click();
       await waitUntil(() => createdTemplates.length === Fixtures.One);
       assert.equal(createdTemplates[Fixtures.Zero].role, Fixtures.RolePlayer);
-      assert.equal(Object.hasOwn(createdTemplates[Fixtures.Zero], 'lorebookEntries'), false);
+      assert.equal(Object.hasOwn(createdTemplates[Fixtures.Zero], Fixtures.FieldLorebookEntries), false);
 
       container.querySelector(Fixtures.Selector.PlayerAiToggle).click();
       container.querySelector(Fixtures.Selector.GeneratePlayerBtn).click();
       await waitUntil(() => genPlayerCalls.length === Fixtures.One);
       assert.equal(genPlayerCalls[Fixtures.Zero].scenario.secretPremise, Fixtures.SecretPremise);
-      assert.equal(Object.hasOwn(genPlayerCalls[Fixtures.Zero].scenario, 'proseSample'), false);
+      assert.equal(Object.hasOwn(genPlayerCalls[Fixtures.Zero].scenario, Fixtures.FieldProseSample), false);
       assert.equal(container.querySelectorAll(Fixtures.Selector.ImgTag).length, Fixtures.Zero);
 
       container.querySelector(Fixtures.Selector.SectionCastBtn).click();
@@ -1856,17 +1877,17 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
       await waitUntil(() => listCharCalls.length === Fixtures.Four);
       assert.equal(listCharCalls[Fixtures.Three].role, Fixtures.RoleCast);
 
-      container.querySelector(`#builder-library-pick-cast-${Fixtures.CastTemplateIdWithAvatar}`).click();
+      container.querySelector(`${Fixtures.Selector.PickCastPrefix}${Fixtures.CastTemplateIdWithAvatar}`).click();
       await waitUntil(() => container.querySelector(Fixtures.Selector.CastCardZero) !== null);
       assert.equal(container.querySelector(Fixtures.Selector.CastCardZero).querySelectorAll(Fixtures.Selector.ImgTag).length, Fixtures.One);
 
-      container.querySelector(`#builder-library-pick-cast-${Fixtures.CastTemplateIdWithAvatar}`).click();
+      container.querySelector(`${Fixtures.Selector.PickCastPrefix}${Fixtures.CastTemplateIdWithAvatar}`).click();
       await waitUntil(() => container.querySelector(Fixtures.Selector.CastCardOne) !== null);
       assert.equal(container.querySelector(Fixtures.Selector.CastSlugOne).value, Fixtures.CastTemplateDedupeSlug);
 
-      container.querySelector(`#builder-library-pick-cast-${Fixtures.CastTemplateIdNoAvatar}`).click();
-      await waitUntil(() => container.querySelector('#builder-cast-card-2') !== null);
-      assert.equal(container.querySelector('#builder-cast-card-2').querySelectorAll(Fixtures.Selector.ImgTag).length, Fixtures.Zero);
+      container.querySelector(`${Fixtures.Selector.PickCastPrefix}${Fixtures.CastTemplateIdNoAvatar}`).click();
+      await waitUntil(() => container.querySelector(Fixtures.Selector.CastCardTwo) !== null);
+      assert.equal(container.querySelector(Fixtures.Selector.CastCardTwo).querySelectorAll(Fixtures.Selector.ImgTag).length, Fixtures.Zero);
 
       const crossRoleCast = container.querySelector(Fixtures.Selector.CastLibraryCrossRole);
       crossRoleCast.checked = true;
@@ -1895,8 +1916,8 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
 
       container.querySelector(Fixtures.Selector.CastRegenFaceZero).click();
       await waitUntil(() => regenFieldCalls.length === Fixtures.Two);
-      assert.equal(Object.hasOwn(regenFieldCalls[Fixtures.One].scenario, 'secretPremise'), false);
-      assert.equal(Object.hasOwn(regenFieldCalls[Fixtures.One].scenario, 'proseSample'), false);
+      assert.equal(Object.hasOwn(regenFieldCalls[Fixtures.One].scenario, Fixtures.FieldSecretPremise), false);
+      assert.equal(Object.hasOwn(regenFieldCalls[Fixtures.One].scenario, Fixtures.FieldProseSample), false);
 
       container.querySelector(Fixtures.Selector.CastSaveLibToggleZero).click();
       const saveCastLabel = container.querySelector(Fixtures.Selector.CastSaveLibLabelZero);
@@ -1910,8 +1931,8 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
       container.querySelector(Fixtures.Selector.CastAiToggle).click();
       container.querySelector(Fixtures.Selector.GenerateCastBtn).click();
       await waitUntil(() => genCharCalls.length === Fixtures.One);
-      assert.equal(Object.hasOwn(genCharCalls[Fixtures.Zero].scenario, 'secretPremise'), false);
-      assert.equal(Object.hasOwn(genCharCalls[Fixtures.Zero].scenario, 'proseSample'), false);
+      assert.equal(Object.hasOwn(genCharCalls[Fixtures.Zero].scenario, Fixtures.FieldSecretPremise), false);
+      assert.equal(Object.hasOwn(genCharCalls[Fixtures.Zero].scenario, Fixtures.FieldProseSample), false);
 
       container.querySelector(Fixtures.Selector.GenerateCastBtn).click();
       await waitUntil(() => genCharCalls.length === Fixtures.Two);

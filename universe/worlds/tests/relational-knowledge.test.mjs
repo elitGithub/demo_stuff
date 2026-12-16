@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { BrainRoundAnswer } from '../src/brain/BrainRoundAnswer.mjs';
 import { BrainRoundRequest } from '../src/brain/BrainRoundRequest.mjs';
 import { BrainRoundService } from '../src/brain/BrainRoundService.mjs';
@@ -45,11 +46,18 @@ const Suite = Object.freeze({
   MemoryDb: ':memory:',
   TempPrefix: 'worlds-relational-knowledge-',
   MigrationDbName: 'v20-to-v21.sqlite',
+  SeedImportDbName: 'finally-unsealed-seed.sqlite',
+  Utf8Encoding: 'utf8',
+  ParentSegment: '..',
+  SeedPlotsDir: 'seed-plots',
+  SeedPlotFilename: 'finally-unsealed-expanded.json',
+  MissingSeedPlotReason: 'Optional local seed plot finally-unsealed-expanded.json is absent.',
   Zero: 0,
   One: 1,
   Two: 2,
   Three: 3,
   Four: 4,
+  Fifteen: 15,
   StatusOk: 200,
   StatusCreated: 201,
   StatusBadRequest: 400,
@@ -276,6 +284,30 @@ const Suite = Object.freeze({
   PathCampaignsPrefix: '/api/campaigns/',
   SegmentCharacters: '/characters',
   SegmentGlossary: '/glossary',
+  SeedMorwenSlug: 'morwen-halgrave',
+  SeedTarynSlug: 'taryn-greymark',
+  SeedLysandraSlug: 'lysandra-mirelen',
+  SeedSylphiraSlug: 'sylphira-redbrook',
+  SeedBastianSlug: 'bastian-hale',
+  SeedAstorionSlug: 'astorion',
+  SeedClaraSlug: 'clara-veren',
+  SeedEdricSlug: 'edric-halloway',
+  SeedMagicTerm: 'Magic, Barrier Rune Circles & Forbidden Sorcery',
+  SeedGlossaryHaystack: 'They studied Rune Circles and whispered of the Cabal of the Returning Crown.',
+  SeedForbiddenMorwenSecrets: Object.freeze([
+    "demon's skin",
+    'Silver-Skin',
+    'artificial body',
+    'artificial bodies',
+    'varies by vessel',
+    'traveling shell',
+    'incarnation',
+    'mana-burn',
+    'Solene',
+    'concealed sleeve stiletto',
+  ]),
+  SeedTralliskaHiddenSnippet: 'artificial bodies',
+  SeedFrostHiddenSnippet: 'Silver-Skin',
 });
 
 /**
@@ -1644,6 +1676,261 @@ describe('Relational Character Knowledge & EntryKind.Knowledge (Schema v21)', ()
       assert.equal(structuredLorebook[Suite.Two].about, null);
     } finally {
       store.close();
+    }
+  });
+
+  it('imports finally-unsealed-expanded.json cleanly into temp SQLite with hidden feature gating, glossary domains, and cast knowledge entries', (testContext) => {
+    const seedPath = path.resolve(
+      path.dirname(fileURLToPath(import.meta.url)),
+      Suite.ParentSegment,
+      Suite.ParentSegment,
+      Suite.SeedPlotsDir,
+      Suite.SeedPlotFilename,
+    );
+    if (!fs.existsSync(seedPath)) {
+      testContext.skip(Suite.MissingSeedPlotReason);
+      return;
+    }
+    const seedPayload = JSON.parse(fs.readFileSync(seedPath, Suite.Utf8Encoding));
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), Suite.TempPrefix));
+    const dbPath = path.join(tempDir, Suite.SeedImportDbName);
+    let store = null;
+    try {
+      store = new SqliteStore(dbPath);
+      const created = store.createCampaignFromWizard(seedPayload);
+      const campaignId = created.campaign.id;
+      assert.equal(created.characters.length, Suite.Fifteen);
+      assert.equal(created.glossaryCount, Suite.Fifteen);
+
+      const allGlossary = store.listAllGlossaryEntries(campaignId);
+      assert.equal(allGlossary.length, Suite.Fifteen);
+
+      const scribeService = new ScribeService({ store });
+      const syncedCharacters = [];
+      for (const character of created.characters) {
+        const loaded = scribeService.loadState(campaignId);
+        const excludeSubjectIds = new Set();
+        for (const otherCharacter of scribeService.listAllCharacters(campaignId)) {
+          if (otherCharacter.id !== character.id && otherCharacter.scribeSubjectId !== null) {
+            excludeSubjectIds.add(otherCharacter.scribeSubjectId);
+            excludeSubjectIds.add(ScribeKnowledge.survivor(loaded.state, otherCharacter.scribeSubjectId));
+          }
+        }
+        const synced = ScribeLogCore.syncCharacterSubject(loaded.log, loaded.state, {
+          subjectId: character.scribeSubjectId,
+          name: character.name,
+          aliases: character.aliases,
+          kind: ScribeCategory.SubjectKinds.Character,
+          excludeSubjectIds,
+        });
+        if (synced.changed) {
+          store.saveScribeBook(campaignId, {
+            bookJson: JSON.stringify(loaded.log),
+            lastTurnSeq: loaded.lastTurnSeq,
+            dirty: loaded.dirty,
+          });
+        }
+        const updatedCharacter = store.updateCharacter(campaignId, character.id, {
+          scribeSubjectId: synced.subjectId,
+        });
+        syncedCharacters.push(updatedCharacter);
+      }
+
+      const filedCharacters = [];
+      for (const character of syncedCharacters) {
+        const filedCard = scribeService.fileCardAppearance({
+          campaignId,
+          subjectId: character.scribeSubjectId,
+          before: CharacterCard.empty(),
+          after: character.card,
+        });
+        filedCharacters.push(store.setCardFiledFactIds(campaignId, character.id, filedCard.filedFactIds));
+      }
+
+      const charactersBySlug = new Map(filedCharacters.map((member) => [member.slug, member]));
+      const frost = charactersBySlug.get(Suite.FrostSlug);
+      const tralliska = charactersBySlug.get(Suite.TralliskaSlug);
+      const morwen = charactersBySlug.get(Suite.SeedMorwenSlug);
+      const taryn = charactersBySlug.get(Suite.SeedTarynSlug);
+      const lysandra = charactersBySlug.get(Suite.SeedLysandraSlug);
+      const sylphira = charactersBySlug.get(Suite.SeedSylphiraSlug);
+      const bastian = charactersBySlug.get(Suite.SeedBastianSlug);
+      const astorion = charactersBySlug.get(Suite.SeedAstorionSlug);
+      const evander = charactersBySlug.get(Suite.EvanderSlug);
+      const clara = charactersBySlug.get(Suite.SeedClaraSlug);
+      const edric = charactersBySlug.get(Suite.SeedEdricSlug);
+
+      const loadedBook = scribeService.loadState(campaignId);
+      const frostHiddenFact = loadedBook.state.facts.find(
+        (fact) =>
+          fact.subject === frost.scribeSubjectId &&
+          fact.category === ScribeCategory.Names.Feature &&
+          fact.hidden === true &&
+          ScribeReplay.live(fact),
+      );
+      const tralliskaHiddenFact = loadedBook.state.facts.find(
+        (fact) =>
+          fact.subject === tralliska.scribeSubjectId &&
+          fact.category === ScribeCategory.Names.Feature &&
+          fact.hidden === true &&
+          ScribeReplay.live(fact),
+      );
+      assert.notEqual(frostHiddenFact, undefined);
+      assert.notEqual(tralliskaHiddenFact, undefined);
+
+      assert.equal(ScribeKnowledge.knows(loadedBook.state, frost.scribeSubjectId, frostHiddenFact), true);
+      assert.equal(ScribeKnowledge.knows(loadedBook.state, tralliska.scribeSubjectId, frostHiddenFact), true);
+      assert.equal(ScribeKnowledge.knows(loadedBook.state, morwen.scribeSubjectId, frostHiddenFact), false);
+      assert.equal(ScribeKnowledge.knows(loadedBook.state, taryn.scribeSubjectId, frostHiddenFact), false);
+      assert.equal(ScribeKnowledge.knows(loadedBook.state, lysandra.scribeSubjectId, frostHiddenFact), false);
+      assert.equal(ScribeKnowledge.knows(loadedBook.state, sylphira.scribeSubjectId, frostHiddenFact), false);
+
+      assert.equal(ScribeKnowledge.knows(loadedBook.state, tralliska.scribeSubjectId, tralliskaHiddenFact), true);
+      assert.equal(ScribeKnowledge.knows(loadedBook.state, frost.scribeSubjectId, tralliskaHiddenFact), true);
+      assert.equal(ScribeKnowledge.knows(loadedBook.state, morwen.scribeSubjectId, tralliskaHiddenFact), false);
+
+      const sliceBudget = RequestBudget.create({
+        contextLength: null,
+        replyReserve: Suite.DefaultReplyReserve,
+        charsPerToken: Suite.Four,
+      });
+      const secretHoldersSubjectIds = [
+        frost.scribeSubjectId,
+        tralliska.scribeSubjectId,
+        evander.scribeSubjectId,
+        astorion.scribeSubjectId,
+        bastian.scribeSubjectId,
+      ];
+
+      /**
+       * @param {object} viewerMember
+       * @returns {string}
+       * @throws {TypeError | RangeError | Error}
+       */
+      const buildViewerSlice = (viewerMember) => {
+        return StorySlice.build({
+          state: loadedBook.state,
+          viewer: {
+            subjectId: viewerMember.scribeSubjectId,
+            omniscient: false,
+            characterId: viewerMember.id,
+          },
+          scene: null,
+          presentSubjectIds: secretHoldersSubjectIds,
+          remoteSubjectIds: [],
+          namedText: Suite.EmptyText,
+          playerName: frost.name,
+          budget: sliceBudget,
+          usedTokens: Suite.Zero,
+          turnsById: new Map(),
+        }).text;
+      };
+
+      const morwenSliceText = buildViewerSlice(morwen);
+      for (const presentMember of [frost, tralliska, evander, astorion, bastian]) {
+        assert.equal(morwenSliceText.includes(presentMember.name), true);
+      }
+      for (const forbiddenSecret of Suite.SeedForbiddenMorwenSecrets) {
+        assert.equal(morwenSliceText.includes(forbiddenSecret), false);
+      }
+
+      const frostSliceText = buildViewerSlice(frost);
+      assert.equal(frostSliceText.includes(Suite.SeedTralliskaHiddenSnippet), true);
+      assert.equal(frostSliceText.includes(tralliska.card.hiddenFeatures), true);
+
+      const tralliskaSliceText = buildViewerSlice(tralliska);
+      assert.equal(tralliskaSliceText.includes(Suite.SeedFrostHiddenSnippet), true);
+      assert.equal(tralliskaSliceText.includes(frost.card.hiddenFeatures), true);
+
+      const magicEntry = allGlossary.find((entry) => entry.term === Suite.SeedMagicTerm);
+      const cabalEntry = allGlossary.find((entry) => entry.term === Suite.GlossaryTermOne);
+      assert.notEqual(magicEntry, undefined);
+      assert.notEqual(cabalEntry, undefined);
+
+      const glossaryBudget = RequestBudget.create({
+        contextLength: null,
+        replyReserve: Suite.DefaultReplyReserve,
+        charsPerToken: Suite.Four,
+      });
+
+      /**
+       * @param {object} member
+       * @returns {string}
+       * @throws {TypeError | RangeError}
+       */
+      const selectGlossaryText = (member) => {
+        return GlossaryMatcher.selectForCharacter({
+          entries: allGlossary,
+          haystackText: Suite.SeedGlossaryHaystack,
+          characterId: member.id,
+          characterDomains: member.knowledgeDomains,
+          budget: glossaryBudget,
+          usedTokens: Suite.Zero,
+        }).text;
+      };
+
+      const morwenGlossary = selectGlossaryText(morwen);
+      const morwenMagicBlock = morwenGlossary
+        .split(GlossaryMatcher.Settings.HeadingPrefix)
+        .find((section) => section.includes(Suite.SeedMagicTerm));
+      assert.notEqual(morwenMagicBlock, undefined);
+      assert.equal(morwenMagicBlock.includes(GlossaryMatcher.Settings.DeepKnowledgePrefix), false);
+      assert.equal(morwenMagicBlock.includes(magicEntry.deepNotes), false);
+      assert.equal(morwenGlossary.includes(Suite.GlossaryTermOne), false);
+
+      const tarynGlossary = selectGlossaryText(taryn);
+      const tarynMagicBlock = tarynGlossary
+        .split(GlossaryMatcher.Settings.HeadingPrefix)
+        .find((section) => section.includes(Suite.SeedMagicTerm));
+      assert.notEqual(tarynMagicBlock, undefined);
+      assert.equal(tarynMagicBlock.includes(GlossaryMatcher.Settings.DeepKnowledgePrefix), true);
+      assert.equal(tarynMagicBlock.includes(magicEntry.deepNotes), true);
+      assert.equal(tarynGlossary.includes(Suite.GlossaryTermOne), true);
+      assert.equal(
+        tarynGlossary.includes(`${GlossaryMatcher.Settings.DeepKnowledgePrefix}${cabalEntry.deepNotes}`),
+        true,
+      );
+
+      for (const cabalKnower of [bastian, astorion, evander]) {
+        const knowerGlossary = selectGlossaryText(cabalKnower);
+        assert.equal(knowerGlossary.includes(Suite.GlossaryTermOne), true);
+        assert.equal(
+          knowerGlossary.includes(`${GlossaryMatcher.Settings.DeepKnowledgePrefix}${cabalEntry.deepNotes}`),
+          true,
+        );
+      }
+
+      const bookRow = store.getScribeBook(campaignId);
+      assert.notEqual(bookRow, null);
+      assert.equal(store.listCardEntries(campaignId, frost.id).items.length, Suite.Zero);
+      const expectedKnowledgeCounts = [
+        { character: astorion, count: Suite.Two },
+        { character: evander, count: Suite.Two },
+        { character: bastian, count: Suite.Two },
+        { character: tralliska, count: Suite.Two },
+        { character: clara, count: Suite.One },
+        { character: edric, count: Suite.One },
+      ];
+      for (const { character: intelHolder, count: expectedCount } of expectedKnowledgeCounts) {
+        const knowledgeEntries = store
+          .listCardEntries(campaignId, intelHolder.id)
+          .items.filter((entry) => entry.kind === EntryKind.Knowledge);
+        assert.equal(knowledgeEntries.length, expectedCount);
+        for (const knowledgeEntry of knowledgeEntries) {
+          const formatted = CardEntryRules.requestLine(knowledgeEntry);
+          assert.equal(formatted.startsWith(CardEntryRules.Settings.KnowledgePrefix), true);
+          assert.equal(
+            formatted,
+            `${CardEntryRules.Settings.KnowledgePrefix}${knowledgeEntry.aboutName}${CardEntryRules.Settings.LineSeparator}${knowledgeEntry.text}`,
+          );
+          assert.equal(bookRow.bookJson.includes(knowledgeEntry.text), false);
+        }
+      }
+    } finally {
+      if (store !== null) {
+        store.close();
+      }
+      fs.rmSync(tempDir, { recursive: true, force: true });
     }
   });
 });

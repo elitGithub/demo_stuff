@@ -3478,6 +3478,12 @@ textarea.field-control {
   gap: var(--space-3);
 }
 
+.knows-about-hint {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  font-style: italic;
+}
+
 .template-var-list {
   display: flex;
   flex-direction: column;

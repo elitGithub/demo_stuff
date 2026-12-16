@@ -84,10 +84,12 @@ export class CharacterTemplateEditor {
     LorebookKind: Object.freeze({
       Status: 'status',
       Relationship: 'relationship',
+      Knowledge: 'knowledge',
     }),
     LorebookKindOptions: Object.freeze([
       Object.freeze({ value: 'status', label: 'Status' }),
       Object.freeze({ value: 'relationship', label: 'Relationship' }),
+      Object.freeze({ value: 'knowledge', label: 'Knowledge' }),
       Object.freeze({ value: 'want', label: 'Want' }),
       Object.freeze({ value: 'belief', label: 'Belief' }),
       Object.freeze({ value: 'like', label: 'Like' }),
@@ -101,6 +103,7 @@ export class CharacterTemplateEditor {
     ValidLorebookKinds: new Set([
       'status',
       'relationship',
+      'knowledge',
       'want',
       'belief',
       'like',
@@ -328,6 +331,8 @@ export class CharacterTemplateEditor {
       LorebookKindLabel: 'Kind',
       LorebookAboutLabel: 'About',
       LorebookAboutPlaceholder: 'Name of person or faction',
+      LorebookTopicLabel: 'Topic or person (optional)',
+      LorebookTopicPlaceholder: 'Optional person, faction, or topic',
       LorebookTextLabel: 'Entry Text',
       LorebookTextPlaceholder: 'Single-line canonical fact (max 500 chars)',
       Remove: 'Remove',
@@ -667,8 +672,10 @@ export class CharacterTemplateEditor {
             : settings.LorebookKind.Status;
           return {
             kind: entryKind,
-            about: entryKind === settings.LorebookKind.Relationship &&
-              typeof entry?.about === settings.ValueType.String
+            about: (
+              entryKind === settings.LorebookKind.Relationship ||
+              entryKind === settings.LorebookKind.Knowledge
+            ) && typeof entry?.about === settings.ValueType.String
               ? entry.about
               : settings.Empty,
             text: typeof entry?.text === settings.ValueType.String ? entry.text : settings.Empty,
@@ -1209,10 +1216,13 @@ export class CharacterTemplateEditor {
                   const kind = settings.ValidLorebookKinds.has(entry.kind)
                     ? entry.kind
                     : settings.LorebookKind.Status;
+                  const isRelationship = kind === settings.LorebookKind.Relationship;
+                  const isKnowledge = kind === settings.LorebookKind.Knowledge;
                   let aboutValue = null;
-                  if (kind === settings.LorebookKind.Relationship) {
+                  let aboutValid = true;
+                  if (isRelationship || isKnowledge) {
                     const aboutCheck = this.#validateSingleLine(entry.about, {
-                      required: true,
+                      required: isRelationship,
                       maxLength: settings.MaxLorebookAboutLength,
                       requiredError: settings.Errors.LorebookAboutRequired,
                       tooLongError: settings.Errors.LorebookAboutTooLong,
@@ -1221,13 +1231,17 @@ export class CharacterTemplateEditor {
                       visibleError: settings.Errors.LorebookAboutVisible,
                     });
                     if (aboutCheck.error !== null) {
+                      aboutValid = false;
                       hasInvalidLorebook = true;
                       recordInvalid(`${settings.Ids.LorebookAboutPrefix}${index}`, aboutCheck.error);
-                    } else if (!settings.AboutNameCharPattern.test(aboutCheck.value)) {
-                      hasInvalidLorebook = true;
-                      recordInvalid(`${settings.Ids.LorebookAboutPrefix}${index}`, settings.Errors.LorebookAboutNeedsName);
-                    } else {
-                      aboutValue = aboutCheck.value;
+                    } else if (aboutCheck.value.length > settings.Zero) {
+                      if (!settings.AboutNameCharPattern.test(aboutCheck.value)) {
+                        aboutValid = false;
+                        hasInvalidLorebook = true;
+                        recordInvalid(`${settings.Ids.LorebookAboutPrefix}${index}`, settings.Errors.LorebookAboutNeedsName);
+                      } else {
+                        aboutValue = aboutCheck.value;
+                      }
                     }
                   }
                   const textCheck = this.#validateSingleLine(entry.text, {
@@ -1243,7 +1257,7 @@ export class CharacterTemplateEditor {
                     hasInvalidLorebook = true;
                     recordInvalid(`${settings.Ids.LorebookTextPrefix}${index}`, textCheck.error);
                   }
-                  if (textCheck.error === null && (kind !== settings.LorebookKind.Relationship || aboutValue !== null)) {
+                  if (textCheck.error === null && aboutValid) {
                     validatedLorebook.push({
                       kind,
                       about: aboutValue,
@@ -1803,8 +1817,10 @@ export class CharacterTemplateEditor {
                             : settings.LorebookKind.Status;
                           return {
                             kind: entryKind,
-                            about: entryKind === settings.LorebookKind.Relationship &&
-                              typeof entry.about === settings.ValueType.String
+                            about: (
+                              entryKind === settings.LorebookKind.Relationship ||
+                              entryKind === settings.LorebookKind.Knowledge
+                            ) && typeof entry.about === settings.ValueType.String
                               ? entry.about
                               : settings.Empty,
                             text: typeof entry.text === settings.ValueType.String ? entry.text : settings.Empty,
@@ -1990,7 +2006,10 @@ export class CharacterTemplateEditor {
             kindSelect.value = entry.kind;
             kindSelect.addEventListener(settings.Event.Change, () => {
               entry.kind = kindSelect.value;
-              if (entry.kind !== settings.LorebookKind.Relationship) {
+              if (
+                entry.kind !== settings.LorebookKind.Relationship &&
+                entry.kind !== settings.LorebookKind.Knowledge
+              ) {
                 entry.about = settings.Empty;
               }
               this.#render(kindSelect.id);
@@ -2010,26 +2029,38 @@ export class CharacterTemplateEditor {
             rowHead.append(this.#buildField(settings.Text.LorebookKindLabel, kindSelect), removeBtn);
             row.append(rowHead);
 
-            if (entry.kind === settings.LorebookKind.Relationship) {
+            const isRelationshipRow = entry.kind === settings.LorebookKind.Relationship;
+            const isKnowledgeRow = entry.kind === settings.LorebookKind.Knowledge;
+            if (isRelationshipRow || isKnowledgeRow) {
               const aboutId = `${settings.Ids.LorebookAboutPrefix}${index}`;
               const aboutInput = doc.createElement(settings.Tag.Input);
               aboutInput.id = aboutId;
               aboutInput.type = settings.InputType.Text;
               aboutInput.className = settings.Css.FieldControl;
               aboutInput.maxLength = settings.MaxLorebookAboutLength;
-              aboutInput.required = true;
-              aboutInput.setAttribute(settings.Attr.AriaRequired, settings.Attr.True);
+              if (isRelationshipRow) {
+                aboutInput.required = true;
+                aboutInput.setAttribute(settings.Attr.AriaRequired, settings.Attr.True);
+              }
               if (this.#invalidFields.has(aboutId)) {
                 aboutInput.setAttribute(settings.Attr.AriaInvalid, settings.Attr.True);
               }
-              aboutInput.placeholder = settings.Text.LorebookAboutPlaceholder;
+              aboutInput.placeholder = isRelationshipRow
+                ? settings.Text.LorebookAboutPlaceholder
+                : settings.Text.LorebookTopicPlaceholder;
               aboutInput.value = entry.about;
               aboutInput.disabled = isBusy;
               aboutInput.addEventListener(settings.Event.Input, () => {
                 entry.about = aboutInput.value;
                 this.#clearInvalidField(aboutId, aboutInput);
               });
-              row.append(this.#buildField(settings.Text.LorebookAboutLabel, aboutInput, { required: true }));
+              row.append(
+                this.#buildField(
+                  isRelationshipRow ? settings.Text.LorebookAboutLabel : settings.Text.LorebookTopicLabel,
+                  aboutInput,
+                  { required: isRelationshipRow },
+                ),
+              );
             }
 
             const textId = `${settings.Ids.LorebookTextPrefix}${index}`;

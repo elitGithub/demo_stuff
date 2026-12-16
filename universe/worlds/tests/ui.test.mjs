@@ -1460,6 +1460,9 @@ function createBrowserHarness({
       if (/^GET \/api\/campaigns\/camp-[12]\/hooks$/.test(routeKey)) {
         return jsonResponse(200, { items: [] });
       }
+      if (/^GET \/api\/campaigns\/camp-[12]\/glossary$/.test(routeKey)) {
+        return jsonResponse(200, buildPage([]));
+      }
       if (HarnessDefaults.BrainStatusRoute.test(routeKey)) {
         return jsonResponse(HarnessDefaults.OkStatus, HarnessDefaults.ZeroBrainStatus);
       }
@@ -9646,6 +9649,7 @@ const LorebookSuite = Object.freeze({
     Direction: 'direction',
     Status: 'status',
     Relationship: 'relationship',
+    Knowledge: 'knowledge',
     Want: 'want',
     Belief: 'belief',
     Like: 'like',
@@ -9660,6 +9664,7 @@ const LorebookSuite = Object.freeze({
     'direction',
     'status',
     'relationship',
+    'knowledge',
     'want',
     'belief',
     'like',
@@ -9674,6 +9679,7 @@ const LorebookSuite = Object.freeze({
     'Direction',
     'Status',
     'Relationship',
+    'Knowledge',
     'Want',
     'Belief',
     'Like',
@@ -10517,7 +10523,7 @@ describe('Card window Lorebook section (fake network)', () => {
     assert.deepEqual(titles, [
       LorebookSuite.KindLabels[0],
       `${LorebookSuite.Label.RelationshipPrefix}${LorebookSuite.Text.PartnerName}`,
-      LorebookSuite.KindLabels[5],
+      LorebookSuite.KindLabels[6],
     ]);
     const pillsByRow = lorebookSection(harness)
       .querySelectorAll(LorebookSuite.Css.Card)
@@ -12359,7 +12365,20 @@ describe('Card window Lorebook section (fake network)', () => {
     assert.equal(harness.savedPayloads.length, 1);
     assert.deepEqual(
       Object.keys(harness.savedPayloads[0]).sort(),
-      ['aliases', 'avatarInitials', 'avatarToken', 'card', 'isPlayer', 'knowledgeDomains', 'modelOverride', 'name', 'slug', 'tier'],
+      [
+        'aliases',
+        'avatarInitials',
+        'avatarToken',
+        'card',
+        'isPlayer',
+        'knowledgeDomains',
+        'knownGlossaryIds',
+        'knownHiddenFeatureCharacterIds',
+        'modelOverride',
+        'name',
+        'slug',
+        'tier',
+      ],
     );
     assert.equal(JSON.stringify(harness.savedPayloads[0]).includes(LorebookSuite.Text.Added), false);
 
@@ -24446,6 +24465,7 @@ const PINNING_AND_RESET_APP_SUITE = Object.freeze({
     BrainSuffix: 'brain',
     HooksSuffix: 'hooks',
     EncounterNpcsSuffix: 'encounter-npcs',
+    GlossarySuffix: 'glossary',
   }),
   Sample: Object.freeze({
     NewRuleId: 'C13',
@@ -24563,7 +24583,8 @@ describe(PINNING_AND_RESET_APP_SUITE.SuiteName, () => {
       suffix === suite.Route.CharactersSuffix ||
       suffix === suite.Route.TurnsSuffix ||
       suffix === suite.Route.FindingsSuffix ||
-      suffix === suite.Route.EncounterNpcsSuffix
+      suffix === suite.Route.EncounterNpcsSuffix ||
+      suffix === suite.Route.GlossarySuffix
     ) {
       return { status: suite.StatusOk, body: buildPage([]) };
     }
@@ -40730,5 +40751,805 @@ describe(TASK_D2_UI_SUITE.SuiteName, () => {
       factId: suite.FactId,
       knowerSubjectIds: [suite.TarynSubjectId],
     });
+  });
+});
+
+const RELATIONAL_KNOWLEDGE_UI_SUITE = Object.freeze({
+  SuiteName: 'Task 2 UI: Relational Knows-About CharacterModal, Knowledge Lorebook/BrainTab & WorldsApp Glossary Sync',
+  TestCharacterModalKnowsAbout: 'renders View/Edit Knows about, enforces self/empty filtering, updates via-domain hints live, handles stale IDs, and submits both relation arrays on edit & create',
+  TestLorebookAndBrainKnowledge: 'supports optional about on knowledge in LorebookSection without required marker, prevents about leak across kinds, validates invalid about, and formats BrainTab proposals',
+  TestWorldsAppGlossarySync: 'paginates all campaign glossary entries, wires all 3 CharacterModal.open sites, syncs CharacterModal <-> GlossaryTab, and drops stale campaign-switch glossary loads',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  MaxAboutLength: 60,
+  StatusOk: 200,
+  StatusCreated: 201,
+  EmptyText: '',
+  Space: ' ',
+  CampaignIdOne: 'camp-1',
+  CampaignIdTwo: 'camp-2',
+  CampaignTitle: 'Finally Unsealed',
+  CursorPageTwo: 'gloss-cursor-p2',
+  QueryAfter: 'after',
+  FrostId: 'char-frost',
+  FrostSlug: 'frost',
+  FrostName: 'Frost Stormcrown',
+  TralliskaId: 'char-tralliska',
+  TralliskaSlug: 'tralliska',
+  TralliskaName: 'Tralliska the Gray',
+  MorwenId: 'char-morwen',
+  MorwenSlug: 'morwen',
+  MorwenName: 'Morwen',
+  ArchivedId: 'char-archived',
+  ArchivedName: 'Old Spy',
+  NewCharName: 'Bastian Hale',
+  NewCharSlug: 'bastian-hale',
+  StaleGlossaryId: 'gloss-deleted-99',
+  StaleCharacterId: 'char-deleted-99',
+  GlossarySealId: 'gloss-seal',
+  GlossarySealTerm: 'Pre-Schism Seal',
+  GlossarySealDeep: 'Counter-rotating glyph ring requires three lodestones.',
+  GlossaryCabalId: 'gloss-cabal',
+  GlossaryCabalTerm: 'Cabal of the Returning Crown',
+  GlossaryCabalDeep: 'Inner circle meets beneath the old aqueduct.',
+  GlossaryInnId: 'gloss-inn',
+  GlossaryInnTerm: 'Blue Boar Inn',
+  GlossaryPageTwoId: 'gloss-p2-vault',
+  GlossaryPageTwoTerm: 'Obsidian Vault',
+  GlossaryPageTwoDeep: 'Sealed with a blood-key inside the bell tower.',
+  GlossaryCreatedId: 'gloss-created-3',
+  GlossaryCreatedTerm: 'Silver Ledger',
+  GlossaryCreatedDeep: 'Tracks every smuggled relic through Bellford.',
+  GlossaryUpdatedTerm: 'Silver Ledger Revised',
+  GlossaryUpdatedDeep: 'Includes the harbor magistrate seal.',
+  GlossaryCampTwoId: 'gloss-camp2-only',
+  GlossaryCampTwoTerm: 'Sunspire Beacon',
+  GlossaryCampTwoDeep: 'Lit only when the eastern pass closes.',
+  FrostHiddenFeatures: 'Carries an unsealed storm rune beneath his tunic.',
+  TralliskaHiddenFeatures: 'Wears a forged council signet inside her sleeve.',
+  ArchivedHiddenFeatures: 'Old hidden mark.',
+  DomainArcane: 'arcane',
+  DomainUnderworld: 'underworld',
+  LoreKindKnowledge: 'knowledge',
+  LoreKindRelationship: 'relationship',
+  LoreKindWant: 'want',
+  LoreTopicSilverSkin: 'Silver-Skin',
+  LoreTopicPadded: '  Silver-Skin  ',
+  LoreTopicWhitespace: '   ',
+  LoreTopicInvalid: 'bad<tag>',
+  LoreTextTopic: 'Suspects the silver brooch hides a ward.',
+  LoreTextGeneral: 'Knows the lower canal floods at midnight.',
+  LoreTextWant: 'Wants to leave Bellford before winter.',
+  ExpectedKnowsAboutTopic: 'Knows about Silver-Skin',
+  ExpectedKnowledgeLabel: 'Knowledge',
+  ExpectedTopicFieldLabel: 'Topic or person (optional)',
+  ExpectedPersonFieldLabel: 'Person*',
+  ExpectedCategoryLore: 'Lore',
+  ExpectedViaDomain: '(via domain)',
+  ExpectedRemovedSuffix: '(removed)',
+  ExpectedArchivedLabel: 'Old Spy (archived)',
+  ExpectedArchivedRemovedLabel: 'char-archived (removed)',
+  ExpectedKnowsAboutHeading: 'Knows about',
+  ExpectedGlossaryRowLabel: 'Glossary deep knowledge',
+  ExpectedHiddenRowLabel: "Other characters' hidden features",
+  LabelAddCharacter: 'Add Character',
+  LabelDeleteEntry: 'Delete Entry',
+  ModeView: 'view',
+  ModeEdit: 'edit',
+  EntryIdTopic: 'entry-k-topic',
+  EntryIdGeneral: 'entry-k-general',
+  ProposalIdTopic: 'prop-k-topic',
+  ProposalIdGeneral: 'prop-k-general',
+  AuthorOperator: 'operator',
+  ProposalActionAdd: 'add',
+  AboutKey: 'about',
+  AttrAriaRequired: 'aria-required',
+  AttrTrue: 'true',
+  CssIsHidden: 'is-hidden',
+  Method: Object.freeze({
+    Get: 'GET',
+    Post: 'POST',
+    Patch: 'PATCH',
+    Delete: 'DELETE',
+  }),
+  Route: Object.freeze({
+    CampOneGlossary: '/api/campaigns/camp-1/glossary',
+    CampTwoGlossary: '/api/campaigns/camp-2/glossary',
+    CampOneGlossaryCreated: '/api/campaigns/camp-1/glossary/gloss-created-3',
+    CampOneChars: '/api/campaigns/camp-1/characters',
+    CampOneCharOne: '/api/campaigns/camp-1/characters/char-1',
+    CampOneCharOneEntries: '/api/campaigns/camp-1/characters/char-1/entries',
+  }),
+  Selector: Object.freeze({
+    ModalRoot: '#modal-root',
+    Form: 'form',
+    ViewEditBtn: '#char-view-edit-btn',
+    ChangeAvatarBtn: '#char-change-avatar-btn',
+    AvatarCloseBtn: '#avatar-editor-close-btn',
+    DomainsInput: '#char-knowledge-domains-input',
+    NameInput: '#char-name-input',
+    SlugInput: '#char-slug-input',
+    KnowsAboutSection: '#char-section-knows-about',
+    KnownGlossarySeal: '#char-known-glossary-gloss-seal',
+    KnownGlossaryCabal: '#char-known-glossary-gloss-cabal',
+    KnownGlossaryInn: '#char-known-glossary-gloss-inn',
+    KnownGlossaryStale: '#char-known-glossary-gloss-deleted-99',
+    KnownGlossaryPageTwo: '#char-known-glossary-gloss-p2-vault',
+    KnownGlossaryCreated: '#char-known-glossary-gloss-created-3',
+    KnownGlossaryCampTwo: '#char-known-glossary-gloss-camp2-only',
+    KnownHiddenFrost: '#char-known-hidden-feature-char-frost',
+    KnownHiddenTralliska: '#char-known-hidden-feature-char-tralliska',
+    KnownHiddenMorwen: '#char-known-hidden-feature-char-morwen',
+    KnownHiddenArchived: '#char-known-hidden-feature-char-archived',
+    KnownHiddenStale: '#char-known-hidden-feature-char-deleted-99',
+    CheckboxRow: '.checkbox-row',
+    KnowsAboutHint: '.knows-about-hint',
+    FieldLabel: '.field-label',
+    RequiredMarker: '.required-marker',
+    Alert: '.inline-alert',
+    LorebookAdd: '#lorebook-add',
+    LorebookKind: '#lorebook-kind',
+    LorebookAbout: '#lorebook-about',
+    LorebookText: '#lorebook-text',
+    LorebookSave: '#lorebook-save',
+    LorebookTitle: '.item-title',
+    DrawerCastTab: '#drawer-tab-cast',
+    DrawerWorldTab: '#drawer-tab-world',
+    CastOpenCharOne: '#cast-open-char-1',
+    GlossaryAddToggle: '#glossary-add-toggle',
+    GlossaryAddForm: '#glossary-add-form',
+    GlossaryAddTerm: '#glossary-add-term',
+    GlossaryAddDeep: '#glossary-add-deep-notes',
+    GlossaryEditCreated: '#glossary-edit-gloss-created-3',
+    GlossaryEditFormCreated: '#glossary-edit-form-gloss-created-3',
+    GlossaryEditTermCreated: '#glossary-edit-term-gloss-created-3',
+    GlossaryEditDeepCreated: '#glossary-edit-deep-notes-gloss-created-3',
+    GlossaryDeleteCreated: '#glossary-delete-gloss-created-3',
+    CampaignSelect: '#campaign-select',
+  }),
+  Event: Object.freeze({
+    Click: 'click',
+    Input: 'input',
+    Change: 'change',
+    Submit: 'submit',
+  }),
+});
+
+describe(RELATIONAL_KNOWLEDGE_UI_SUITE.SuiteName, () => {
+  it(RELATIONAL_KNOWLEDGE_UI_SUITE.TestCharacterModalKnowsAbout, async () => {
+    const suite = RELATIONAL_KNOWLEDGE_UI_SUITE;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
+    const savedCalls = [];
+
+    const glossaryEntries = [
+      {
+        id: suite.GlossarySealId,
+        term: suite.GlossarySealTerm,
+        category: LoreCategory.Lore,
+        deepNotes: suite.GlossarySealDeep,
+        knowledgeDomains: [suite.DomainArcane],
+        knownBy: [],
+      },
+      {
+        id: suite.GlossaryCabalId,
+        term: suite.GlossaryCabalTerm,
+        category: LoreCategory.Faction,
+        deepNotes: suite.GlossaryCabalDeep,
+        knowledgeDomains: [suite.DomainUnderworld],
+        knownBy: [suite.TralliskaId],
+      },
+      {
+        id: suite.GlossaryInnId,
+        term: suite.GlossaryInnTerm,
+        category: LoreCategory.Location,
+        deepNotes: suite.EmptyText,
+        knowledgeDomains: [],
+        knownBy: [],
+      },
+    ];
+    const castCharacters = [
+      {
+        id: suite.FrostId,
+        slug: suite.FrostSlug,
+        name: suite.FrostName,
+        isPlayer: true,
+        archived: false,
+        card: { hiddenFeatures: suite.FrostHiddenFeatures },
+      },
+      {
+        id: suite.TralliskaId,
+        slug: suite.TralliskaSlug,
+        name: suite.TralliskaName,
+        isPlayer: false,
+        archived: false,
+        card: { hiddenFeatures: suite.TralliskaHiddenFeatures },
+      },
+      {
+        id: suite.MorwenId,
+        slug: suite.MorwenSlug,
+        name: suite.MorwenName,
+        isPlayer: false,
+        archived: false,
+        card: { hiddenFeatures: suite.EmptyText },
+      },
+      {
+        id: suite.ArchivedId,
+        slug: suite.ArchivedId,
+        name: suite.ArchivedName,
+        isPlayer: false,
+        archived: true,
+        card: { hiddenFeatures: suite.ArchivedHiddenFeatures },
+      },
+    ];
+
+    const tralliska = {
+      ...buildCharacter({
+        id: suite.TralliskaId,
+        slug: suite.TralliskaSlug,
+        name: suite.TralliskaName,
+        card: { hiddenFeatures: suite.TralliskaHiddenFeatures },
+      }),
+      knowledgeDomains: [suite.DomainArcane],
+      knownGlossaryIds: [suite.GlossaryCabalId],
+      knownHiddenFeatureCharacterIds: [suite.FrostId],
+    };
+
+    const modal = new CharacterModal({
+      modalRoot,
+      documentRef,
+      api: {
+        /**
+         * @returns {Promise<{items: Array<object>, total: number, nextCursor: null}>}
+         */
+        async listCardEntries() {
+          return {
+            items: [
+              {
+                id: suite.EntryIdTopic,
+                kind: suite.LoreKindKnowledge,
+                aboutName: suite.LoreTopicSilverSkin,
+                text: suite.LoreTextTopic,
+                author: suite.AuthorOperator,
+              },
+              {
+                id: suite.EntryIdGeneral,
+                kind: suite.LoreKindKnowledge,
+                aboutName: null,
+                text: suite.LoreTextGeneral,
+                author: suite.AuthorOperator,
+              },
+            ],
+            total: suite.Two,
+            nextCursor: null,
+          };
+        },
+      },
+      /**
+       * @param {object} payload
+       * @param {object | null} existing
+       * @returns {Promise<object>}
+       */
+      onSave: async (payload, existing) => {
+        savedCalls.push({ payload, existing });
+        return {
+          ...(existing ?? {}),
+          ...payload,
+          id: existing?.id ?? suite.NewCharSlug,
+        };
+      },
+    });
+
+    modal.open({
+      character: tralliska,
+      campaignId: suite.CampaignIdOne,
+      campaignTitle: suite.CampaignTitle,
+      castCharacters,
+      glossaryEntries,
+      mode: suite.ModeView,
+    });
+    await waitUntil(() => modalRoot.textContent.includes(suite.LoreTextTopic));
+
+    assert.equal(modalRoot.textContent.includes(suite.ExpectedKnowsAboutHeading), true);
+    assert.equal(modalRoot.textContent.includes(suite.ExpectedGlossaryRowLabel), true);
+    assert.equal(modalRoot.textContent.includes(suite.GlossaryCabalTerm), true);
+    assert.equal(modalRoot.textContent.includes(suite.ExpectedHiddenRowLabel), true);
+    assert.equal(modalRoot.textContent.includes(suite.FrostName), true);
+    assert.equal(modalRoot.textContent.includes(suite.ExpectedKnowsAboutTopic), true);
+    assert.equal(modalRoot.textContent.includes(suite.LoreTextTopic), true);
+    assert.equal(modalRoot.textContent.includes(suite.ExpectedKnowledgeLabel), true);
+    assert.equal(modalRoot.textContent.includes(suite.LoreTextGeneral), true);
+
+    await modalRoot.querySelector(suite.Selector.ViewEditBtn).dispatchEvent(suite.Event.Click);
+    assert.notEqual(modalRoot.querySelector(suite.Selector.KnowsAboutSection), null);
+
+    const sealCheck = modalRoot.querySelector(suite.Selector.KnownGlossarySeal);
+    const cabalCheck = modalRoot.querySelector(suite.Selector.KnownGlossaryCabal);
+    assert.notEqual(sealCheck, null);
+    assert.equal(sealCheck.checked, false);
+    assert.equal(sealCheck.disabled, false);
+    assert.notEqual(cabalCheck, null);
+    assert.equal(cabalCheck.checked, true);
+    assert.equal(modalRoot.querySelector(suite.Selector.KnownGlossaryInn), null);
+
+    const sealRow = modalRoot
+      .querySelectorAll(suite.Selector.CheckboxRow)
+      .find((row) => row.querySelector(suite.Selector.KnownGlossarySeal) !== null);
+    const cabalRow = modalRoot
+      .querySelectorAll(suite.Selector.CheckboxRow)
+      .find((row) => row.querySelector(suite.Selector.KnownGlossaryCabal) !== null);
+    assert.equal(sealRow.textContent.includes(suite.ExpectedCategoryLore), true);
+    assert.equal(sealRow.textContent.includes(suite.ExpectedViaDomain), true);
+    assert.equal(sealRow.querySelector(suite.Selector.KnowsAboutHint).classList.contains(suite.CssIsHidden), false);
+    assert.equal(cabalRow.querySelector(suite.Selector.KnowsAboutHint).classList.contains(suite.CssIsHidden), true);
+
+    const domainsInput = modalRoot.querySelector(suite.Selector.DomainsInput);
+    domainsInput.value = suite.DomainUnderworld;
+    await domainsInput.dispatchEvent(suite.Event.Input);
+    assert.equal(sealRow.querySelector(suite.Selector.KnowsAboutHint).classList.contains(suite.CssIsHidden), true);
+    assert.equal(cabalRow.querySelector(suite.Selector.KnowsAboutHint).classList.contains(suite.CssIsHidden), false);
+
+    const frostCheck = modalRoot.querySelector(suite.Selector.KnownHiddenFrost);
+    assert.notEqual(frostCheck, null);
+    assert.equal(frostCheck.checked, true);
+    assert.equal(modalRoot.querySelector(suite.Selector.KnownHiddenTralliska), null);
+    assert.equal(modalRoot.querySelector(suite.Selector.KnownHiddenMorwen), null);
+    assert.equal(modalRoot.querySelector(suite.Selector.KnownHiddenArchived), null);
+
+    sealCheck.checked = true;
+    await sealCheck.dispatchEvent(suite.Event.Change);
+    cabalCheck.checked = false;
+    await cabalCheck.dispatchEvent(suite.Event.Change);
+    frostCheck.checked = false;
+    await frostCheck.dispatchEvent(suite.Event.Change);
+    await modalRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+
+    assert.equal(savedCalls.length, suite.One);
+    assert.deepEqual(savedCalls[suite.Zero].payload.knownGlossaryIds, [suite.GlossarySealId]);
+    assert.deepEqual(savedCalls[suite.Zero].payload.knownHiddenFeatureCharacterIds, []);
+    assert.equal(modalRoot.textContent.includes(suite.GlossarySealTerm), true);
+
+    modal.open({
+      character: null,
+      campaignId: suite.CampaignIdOne,
+      campaignTitle: suite.CampaignTitle,
+      castCharacters,
+      glossaryEntries,
+      mode: suite.ModeEdit,
+    });
+    assert.notEqual(modalRoot.querySelector(suite.Selector.KnownHiddenFrost), null);
+    assert.notEqual(modalRoot.querySelector(suite.Selector.KnownHiddenTralliska), null);
+    assert.equal(modalRoot.querySelector(suite.Selector.KnownHiddenMorwen), null);
+    assert.equal(modalRoot.querySelector(suite.Selector.KnownHiddenArchived), null);
+
+    const newNameInput = modalRoot.querySelector(suite.Selector.NameInput);
+    newNameInput.value = suite.NewCharName;
+    await newNameInput.dispatchEvent(suite.Event.Input);
+    const newSlugInput = modalRoot.querySelector(suite.Selector.SlugInput);
+    newSlugInput.value = suite.NewCharSlug;
+    await newSlugInput.dispatchEvent(suite.Event.Input);
+    const newGlossCheck = modalRoot.querySelector(suite.Selector.KnownGlossaryCabal);
+    newGlossCheck.checked = true;
+    await newGlossCheck.dispatchEvent(suite.Event.Change);
+    const newHiddenCheck = modalRoot.querySelector(suite.Selector.KnownHiddenTralliska);
+    newHiddenCheck.checked = true;
+    await newHiddenCheck.dispatchEvent(suite.Event.Change);
+    await modalRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+
+    assert.equal(savedCalls.length, suite.Two);
+    assert.equal(savedCalls[suite.One].existing, null);
+    assert.deepEqual(savedCalls[suite.One].payload.knownGlossaryIds, [suite.GlossaryCabalId]);
+    assert.deepEqual(savedCalls[suite.One].payload.knownHiddenFeatureCharacterIds, [suite.TralliskaId]);
+
+    const staleCharacter = {
+      ...buildCharacter({
+        id: suite.TralliskaId,
+        slug: suite.TralliskaSlug,
+        name: suite.TralliskaName,
+      }),
+      knownGlossaryIds: [suite.StaleGlossaryId],
+      knownHiddenFeatureCharacterIds: [suite.StaleCharacterId, suite.ArchivedId, suite.TralliskaId],
+    };
+    modal.open({
+      character: staleCharacter,
+      campaignId: suite.CampaignIdOne,
+      campaignTitle: suite.CampaignTitle,
+      castCharacters,
+      glossaryEntries,
+      mode: suite.ModeEdit,
+    });
+    assert.equal(modalRoot.querySelector(suite.Selector.KnownHiddenTralliska), null);
+    const staleGlossaryCheck = modalRoot.querySelector(suite.Selector.KnownGlossaryStale);
+    const staleHiddenCheck = modalRoot.querySelector(suite.Selector.KnownHiddenStale);
+    const archivedHiddenCheck = modalRoot.querySelector(suite.Selector.KnownHiddenArchived);
+    assert.notEqual(staleGlossaryCheck, null);
+    assert.equal(staleGlossaryCheck.checked, true);
+    assert.notEqual(staleHiddenCheck, null);
+    assert.equal(staleHiddenCheck.checked, true);
+    assert.notEqual(archivedHiddenCheck, null);
+    assert.equal(archivedHiddenCheck.checked, true);
+    assert.equal(modalRoot.textContent.includes(suite.ExpectedRemovedSuffix), true);
+    assert.equal(modalRoot.textContent.includes(suite.ExpectedArchivedLabel), true);
+    assert.equal(modalRoot.textContent.includes(suite.ExpectedArchivedRemovedLabel), false);
+
+    staleGlossaryCheck.checked = false;
+    await staleGlossaryCheck.dispatchEvent(suite.Event.Change);
+    staleHiddenCheck.checked = false;
+    await staleHiddenCheck.dispatchEvent(suite.Event.Change);
+    await modalRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.deepEqual(savedCalls[suite.Two].payload.knownGlossaryIds, []);
+    assert.deepEqual(savedCalls[suite.Two].payload.knownHiddenFeatureCharacterIds, [suite.ArchivedId]);
+  });
+
+  it(RELATIONAL_KNOWLEDGE_UI_SUITE.TestLorebookAndBrainKnowledge, async () => {
+    const suite = RELATIONAL_KNOWLEDGE_UI_SUITE;
+    assert.equal(
+      LorebookSection.kindLabel(suite.LoreKindKnowledge, suite.LoreTopicSilverSkin),
+      suite.ExpectedKnowsAboutTopic,
+    );
+    assert.equal(
+      LorebookSection.kindLabel(suite.LoreKindKnowledge, suite.LoreTopicPadded),
+      suite.ExpectedKnowsAboutTopic,
+    );
+    assert.equal(
+      LorebookSection.kindLabel(suite.LoreKindKnowledge, null),
+      suite.ExpectedKnowledgeLabel,
+    );
+    assert.equal(
+      LorebookSection.kindLabel(suite.LoreKindKnowledge, suite.LoreTopicWhitespace),
+      suite.ExpectedKnowledgeLabel,
+    );
+
+    const harness = createLorebookHarness({ entries: [] });
+    await openLorebook(harness);
+    await clickLorebook(harness, LorebookSuite.Id.Add);
+
+    const kindSelect = lorebookById(harness, LorebookSuite.Id.Kind);
+    kindSelect.value = suite.LoreKindRelationship;
+    await kindSelect.dispatchEvent(suite.Event.Change);
+    const relAbout = lorebookById(harness, LorebookSuite.Id.About);
+    assert.notEqual(relAbout, null);
+    assert.equal(relAbout.required, true);
+    assert.equal(relAbout.getAttribute(suite.AttrAriaRequired), suite.AttrTrue);
+    assert.equal(relAbout.maxLength, suite.MaxAboutLength);
+    assert.equal(
+      lorebookSection(harness)
+        .querySelectorAll(suite.Selector.FieldLabel)
+        .some((label) => label.textContent === suite.ExpectedPersonFieldLabel),
+      true,
+    );
+
+    lorebookById(harness, LorebookSuite.Id.Kind).value = suite.LoreKindKnowledge;
+    await lorebookById(harness, LorebookSuite.Id.Kind).dispatchEvent(suite.Event.Change);
+    const knowledgeAbout = lorebookById(harness, LorebookSuite.Id.About);
+    assert.notEqual(knowledgeAbout, null);
+    assert.equal(knowledgeAbout.required, false);
+    assert.equal(knowledgeAbout.getAttribute(suite.AttrAriaRequired), null);
+    assert.equal(knowledgeAbout.maxLength, suite.MaxAboutLength);
+    const topicFieldLabel = lorebookSection(harness)
+      .querySelectorAll(suite.Selector.FieldLabel)
+      .find((label) => label.textContent.includes(suite.ExpectedTopicFieldLabel));
+    assert.notEqual(topicFieldLabel, undefined);
+    assert.equal(topicFieldLabel.querySelector(suite.Selector.RequiredMarker), null);
+
+    await typeIntoLorebook(harness, LorebookSuite.Id.About, suite.LoreTopicSilverSkin);
+    lorebookById(harness, LorebookSuite.Id.Kind).value = suite.LoreKindWant;
+    await lorebookById(harness, LorebookSuite.Id.Kind).dispatchEvent(suite.Event.Change);
+    assert.equal(lorebookById(harness, LorebookSuite.Id.About), null);
+    await typeIntoLorebook(harness, LorebookSuite.Id.Text, suite.LoreTextWant);
+    await clickLorebook(harness, LorebookSuite.Id.Save);
+    assert.deepEqual(listServerRequests(harness, suite.Method.Post)[suite.Zero].body, {
+      kind: suite.LoreKindWant,
+      text: suite.LoreTextWant,
+    });
+
+    await clickLorebook(harness, LorebookSuite.Id.Add);
+    lorebookById(harness, LorebookSuite.Id.Kind).value = suite.LoreKindKnowledge;
+    await lorebookById(harness, LorebookSuite.Id.Kind).dispatchEvent(suite.Event.Change);
+    await typeIntoLorebook(harness, LorebookSuite.Id.About, suite.LoreTopicInvalid);
+    await typeIntoLorebook(harness, LorebookSuite.Id.Text, suite.LoreTextTopic);
+    await clickLorebook(harness, LorebookSuite.Id.Save);
+    assert.equal(listServerRequests(harness, suite.Method.Post).length, suite.One);
+    assert.notEqual(lorebookSection(harness).querySelector(suite.Selector.Alert), null);
+
+    await typeIntoLorebook(harness, LorebookSuite.Id.About, suite.LoreTopicWhitespace);
+    await clickLorebook(harness, LorebookSuite.Id.Save);
+    const generalPost = listServerRequests(harness, suite.Method.Post)[suite.One];
+    assert.deepEqual(generalPost.body, {
+      kind: suite.LoreKindKnowledge,
+      text: suite.LoreTextTopic,
+    });
+    assert.equal(Object.hasOwn(generalPost.body, suite.AboutKey), false);
+
+    await clickLorebook(harness, LorebookSuite.Id.Add);
+    lorebookById(harness, LorebookSuite.Id.Kind).value = suite.LoreKindKnowledge;
+    await lorebookById(harness, LorebookSuite.Id.Kind).dispatchEvent(suite.Event.Change);
+    await typeIntoLorebook(harness, LorebookSuite.Id.About, suite.LoreTopicPadded);
+    await typeIntoLorebook(harness, LorebookSuite.Id.Text, suite.LoreTextGeneral);
+    await clickLorebook(harness, LorebookSuite.Id.Save);
+    const topicPost = listServerRequests(harness, suite.Method.Post)[suite.Two];
+    assert.deepEqual(topicPost.body, {
+      kind: suite.LoreKindKnowledge,
+      about: suite.LoreTopicSilverSkin,
+      text: suite.LoreTextGeneral,
+    });
+
+    const renderedTitles = lorebookSection(harness)
+      .querySelectorAll(suite.Selector.LorebookTitle)
+      .map((el) => el.textContent);
+    assert.equal(renderedTitles.includes(suite.ExpectedKnowledgeLabel), true);
+    assert.equal(renderedTitles.includes(suite.ExpectedKnowsAboutTopic), true);
+
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const brainRoot = createRootShell();
+    const brainTab = new BrainTab({ documentRef, callbacks: {}, requestRender: () => {} });
+    brainTab.setProposalsPage(
+      {
+        items: [
+          {
+            id: suite.ProposalIdTopic,
+            characterId: suite.TralliskaId,
+            characterName: suite.TralliskaName,
+            action: suite.ProposalActionAdd,
+            kind: suite.LoreKindKnowledge,
+            aboutName: suite.LoreTopicSilverSkin,
+            text: suite.LoreTextTopic,
+          },
+          {
+            id: suite.ProposalIdGeneral,
+            characterId: suite.TralliskaId,
+            characterName: suite.TralliskaName,
+            action: suite.ProposalActionAdd,
+            kind: suite.LoreKindKnowledge,
+            aboutName: null,
+            text: suite.LoreTextGeneral,
+          },
+        ],
+        total: suite.Two,
+        nextCursor: null,
+      },
+      { append: false },
+    );
+    brainRoot.replaceChildren(brainTab.build());
+    assert.equal(brainRoot.textContent.includes(suite.ExpectedKnowsAboutTopic), true);
+    assert.equal(brainRoot.textContent.includes(suite.ExpectedKnowledgeLabel), true);
+  });
+
+  it(RELATIONAL_KNOWLEDGE_UI_SUITE.TestWorldsAppGlossarySync, async () => {
+    const suite = RELATIONAL_KNOWLEDGE_UI_SUITE;
+    let campOneGlossary = [
+      {
+        id: suite.GlossarySealId,
+        term: suite.GlossarySealTerm,
+        category: LoreCategory.Lore,
+        aliases: [],
+        definition: suite.EmptyText,
+        deepNotes: suite.GlossarySealDeep,
+        knowledgeDomains: [suite.DomainArcane],
+        knownBy: [],
+        secretNotes: suite.EmptyText,
+        alwaysActive: false,
+      },
+      {
+        id: suite.GlossaryPageTwoId,
+        term: suite.GlossaryPageTwoTerm,
+        category: LoreCategory.Location,
+        aliases: [],
+        definition: suite.EmptyText,
+        deepNotes: suite.GlossaryPageTwoDeep,
+        knowledgeDomains: [],
+        knownBy: [],
+        secretNotes: suite.EmptyText,
+        alwaysActive: false,
+      },
+    ];
+    let charOneRecord = {
+      ...buildCharacter(),
+      knownGlossaryIds: [],
+      knownHiddenFeatureCharacterIds: [],
+    };
+    const deferredCampOneLatePage = createDeferred();
+    let holdNextCampOneGlossaryPageTwo = false;
+
+    const harness = createBrowserHarness({
+      secondCampaign: true,
+      /**
+       * @param {object} request
+       * @returns {{status: number, body: object} | Promise<{status: number, body: object}> | null}
+       */
+      routeOverride: (request) => {
+        if (request.method === suite.Method.Get && request.path === suite.Route.CampOneGlossary) {
+          const after = request.search.get(suite.QueryAfter);
+          if (after === suite.CursorPageTwo) {
+            if (holdNextCampOneGlossaryPageTwo) {
+              holdNextCampOneGlossaryPageTwo = false;
+              return deferredCampOneLatePage.promise.then(() => ({
+                status: suite.StatusOk,
+                body: { items: campOneGlossary.slice(suite.One), total: campOneGlossary.length, nextCursor: null },
+              }));
+            }
+            return {
+              status: suite.StatusOk,
+              body: { items: campOneGlossary.slice(suite.One), total: campOneGlossary.length, nextCursor: null },
+            };
+          }
+          return {
+            status: suite.StatusOk,
+            body: {
+              items: campOneGlossary.slice(suite.Zero, suite.One),
+              total: campOneGlossary.length,
+              nextCursor: campOneGlossary.length > suite.One ? suite.CursorPageTwo : null,
+            },
+          };
+        }
+        if (request.method === suite.Method.Get && request.path === suite.Route.CampTwoGlossary) {
+          return {
+            status: suite.StatusOk,
+            body: {
+              items: [
+                {
+                  id: suite.GlossaryCampTwoId,
+                  term: suite.GlossaryCampTwoTerm,
+                  category: LoreCategory.Lore,
+                  aliases: [],
+                  definition: suite.EmptyText,
+                  deepNotes: suite.GlossaryCampTwoDeep,
+                  knowledgeDomains: [],
+                  knownBy: [],
+                  secretNotes: suite.EmptyText,
+                  alwaysActive: false,
+                },
+              ],
+              total: suite.One,
+              nextCursor: null,
+            },
+          };
+        }
+        if (request.method === suite.Method.Post && request.path === suite.Route.CampOneGlossary) {
+          const created = {
+            id: suite.GlossaryCreatedId,
+            term: request.body.term,
+            category: request.body.category ?? LoreCategory.Lore,
+            aliases: request.body.aliases ?? [],
+            definition: request.body.definition ?? suite.EmptyText,
+            deepNotes: request.body.deepNotes ?? suite.EmptyText,
+            knowledgeDomains: request.body.knowledgeDomains ?? [],
+            knownBy: request.body.knownBy ?? [],
+            secretNotes: request.body.secretNotes ?? suite.EmptyText,
+            alwaysActive: Boolean(request.body.alwaysActive),
+          };
+          campOneGlossary = [created, ...campOneGlossary];
+          return { status: suite.StatusCreated, body: created };
+        }
+        if (request.method === suite.Method.Patch && request.path === suite.Route.CampOneGlossaryCreated) {
+          campOneGlossary = campOneGlossary.map((entry) =>
+            entry.id === suite.GlossaryCreatedId ? { ...entry, ...request.body } : entry,
+          );
+          const updated = campOneGlossary.find((entry) => entry.id === suite.GlossaryCreatedId);
+          return { status: suite.StatusOk, body: updated };
+        }
+        if (request.method === suite.Method.Delete && request.path === suite.Route.CampOneGlossaryCreated) {
+          campOneGlossary = campOneGlossary.filter((entry) => entry.id !== suite.GlossaryCreatedId);
+          return { status: suite.StatusOk, body: { ok: true } };
+        }
+        if (request.method === suite.Method.Get && request.path === suite.Route.CampOneChars) {
+          return {
+            status: suite.StatusOk,
+            body: { items: [charOneRecord], total: suite.One, nextCursor: null },
+          };
+        }
+        if (request.method === suite.Method.Get && request.path === suite.Route.CampOneCharOne) {
+          return { status: suite.StatusOk, body: charOneRecord };
+        }
+        if (request.method === suite.Method.Patch && request.path === suite.Route.CampOneCharOne) {
+          charOneRecord = { ...charOneRecord, ...request.body };
+          return { status: suite.StatusOk, body: charOneRecord };
+        }
+        if (request.method === suite.Method.Get && request.path === suite.Route.CampOneCharOneEntries) {
+          return { status: suite.StatusOk, body: buildPage([]) };
+        }
+        return null;
+      },
+    });
+
+    await harness.app.init();
+
+    const pageTwoRequests = harness.requests.filter(
+      (req) =>
+        req.method === suite.Method.Get &&
+        req.path === suite.Route.CampOneGlossary &&
+        req.search.get(suite.QueryAfter) === suite.CursorPageTwo,
+    );
+    assert.equal(pageTwoRequests.length >= suite.One, true);
+
+    await harness.shell.querySelector(suite.Selector.DrawerCastTab).dispatchEvent(suite.Event.Click);
+    await findButton(harness.shell, suite.LabelAddCharacter).dispatchEvent(suite.Event.Click);
+    const modalRoot = harness.shell.querySelector(suite.Selector.ModalRoot);
+    assert.notEqual(modalRoot.querySelector(suite.Selector.KnownGlossaryPageTwo), null);
+
+    await harness.shell.querySelector(suite.Selector.CastOpenCharOne).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => modalRoot.querySelector(suite.Selector.ViewEditBtn) !== null);
+    await modalRoot.querySelector(suite.Selector.ChangeAvatarBtn).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => modalRoot.querySelector(suite.Selector.AvatarCloseBtn) !== null);
+    await modalRoot.querySelector(suite.Selector.AvatarCloseBtn).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => modalRoot.querySelector(suite.Selector.ViewEditBtn) !== null);
+    await modalRoot.querySelector(suite.Selector.ViewEditBtn).dispatchEvent(suite.Event.Click);
+    assert.notEqual(modalRoot.querySelector(suite.Selector.KnownGlossaryPageTwo), null);
+
+    await harness.shell.querySelector(suite.Selector.DrawerWorldTab).dispatchEvent(suite.Event.Click);
+    const glossRequestsBeforeSave = harness.requests.filter(
+      (req) => req.method === suite.Method.Get && req.path === suite.Route.CampOneGlossary,
+    ).length;
+
+    const pageTwoCheck = modalRoot.querySelector(suite.Selector.KnownGlossaryPageTwo);
+    pageTwoCheck.checked = true;
+    await pageTwoCheck.dispatchEvent(suite.Event.Change);
+    await modalRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    await waitUntil(() => modalRoot.querySelector(suite.Selector.ViewEditBtn) !== null);
+    assert.equal(modalRoot.textContent.includes(suite.GlossaryPageTwoTerm), true);
+
+    const glossRequestsAfterSave = harness.requests.filter(
+      (req) => req.method === suite.Method.Get && req.path === suite.Route.CampOneGlossary,
+    ).length;
+    assert.equal(glossRequestsAfterSave > glossRequestsBeforeSave, true);
+
+    await harness.shell.querySelector(suite.Selector.GlossaryAddToggle).dispatchEvent(suite.Event.Click);
+    const addTermInput = harness.shell.querySelector(suite.Selector.GlossaryAddTerm);
+    addTermInput.value = suite.GlossaryCreatedTerm;
+    await addTermInput.dispatchEvent(suite.Event.Input);
+    const addDeepInput = harness.shell.querySelector(suite.Selector.GlossaryAddDeep);
+    addDeepInput.value = suite.GlossaryCreatedDeep;
+    await addDeepInput.dispatchEvent(suite.Event.Input);
+    const charsBeforeCreate = harness.requests.filter(
+      (req) => req.method === suite.Method.Get && req.path === suite.Route.CampOneChars,
+    ).length;
+    await harness.shell.querySelector(suite.Selector.GlossaryAddForm).dispatchEvent(suite.Event.Submit);
+    await waitUntil(
+      () =>
+        harness.requests.filter(
+          (req) => req.method === suite.Method.Get && req.path === suite.Route.CampOneChars,
+        ).length > charsBeforeCreate,
+    );
+
+    await harness.shell.querySelector(suite.Selector.DrawerCastTab).dispatchEvent(suite.Event.Click);
+    await findButton(harness.shell, suite.LabelAddCharacter).dispatchEvent(suite.Event.Click);
+    assert.notEqual(modalRoot.querySelector(suite.Selector.KnownGlossaryCreated), null);
+
+    await harness.shell.querySelector(suite.Selector.DrawerWorldTab).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => harness.shell.querySelector(suite.Selector.GlossaryEditCreated) !== null);
+    await harness.shell.querySelector(suite.Selector.GlossaryEditCreated).dispatchEvent(suite.Event.Click);
+    const editTermInput = harness.shell.querySelector(suite.Selector.GlossaryEditTermCreated);
+    editTermInput.value = suite.GlossaryUpdatedTerm;
+    await editTermInput.dispatchEvent(suite.Event.Input);
+    const editDeepInput = harness.shell.querySelector(suite.Selector.GlossaryEditDeepCreated);
+    editDeepInput.value = suite.GlossaryUpdatedDeep;
+    await editDeepInput.dispatchEvent(suite.Event.Input);
+    await harness.shell.querySelector(suite.Selector.GlossaryEditFormCreated).dispatchEvent(suite.Event.Submit);
+    await waitUntil(() => harness.shell.textContent.includes(suite.GlossaryUpdatedTerm));
+
+    await harness.shell.querySelector(suite.Selector.GlossaryDeleteCreated).dispatchEvent(suite.Event.Click);
+    await findButton(modalRoot, suite.LabelDeleteEntry).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => harness.shell.querySelector(suite.Selector.GlossaryDeleteCreated) === null);
+
+    await harness.shell.querySelector(suite.Selector.DrawerCastTab).dispatchEvent(suite.Event.Click);
+    await findButton(harness.shell, suite.LabelAddCharacter).dispatchEvent(suite.Event.Click);
+    assert.equal(modalRoot.querySelector(suite.Selector.KnownGlossaryCreated), null);
+
+    holdNextCampOneGlossaryPageTwo = true;
+    const selectEl = harness.shell.querySelector(suite.Selector.CampaignSelect);
+    const campOneReload = harness.app.selectCampaign(suite.CampaignIdOne);
+    await waitUntil(() => !holdNextCampOneGlossaryPageTwo);
+    selectEl.value = suite.CampaignIdTwo;
+    await harness.app.selectCampaign(suite.CampaignIdTwo);
+    deferredCampOneLatePage.resolve();
+    await campOneReload;
+
+    await harness.shell.querySelector(suite.Selector.DrawerCastTab).dispatchEvent(suite.Event.Click);
+    await findButton(harness.shell, suite.LabelAddCharacter).dispatchEvent(suite.Event.Click);
+    assert.notEqual(modalRoot.querySelector(suite.Selector.KnownGlossaryCampTwo), null);
+    assert.equal(modalRoot.querySelector(suite.Selector.KnownGlossaryPageTwo), null);
+    assert.deepEqual(harness.unexpected, []);
   });
 });

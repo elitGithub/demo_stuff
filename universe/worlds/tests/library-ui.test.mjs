@@ -3912,4 +3912,151 @@ describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter 
     assert.ok(libraryContainer.querySelector(Fixtures.Selector.Shell) !== null);
     libraryView.destroy();
   });
+
+  it('Task 2 relational knowledge: CharacterTemplateEditor supports knowledge lorebook kind with optional about, omits required marker, validates invalid about, and round-trips through CharacterTemplate.validateInput', async () => {
+    const suite = Object.freeze({
+      Zero: 0,
+      One: 1,
+      Two: 2,
+      MaxAboutLength: 60,
+      EmptyText: '',
+      KindKnowledge: 'knowledge',
+      KindRelationship: 'relationship',
+      KindWant: 'want',
+      TopicSilverSkin: 'Silver-Skin',
+      TopicPadded: '  Silver-Skin  ',
+      TopicInvalid: 'bad<tag>',
+      TextTopic: 'Suspects the silver brooch hides a storm ward.',
+      TextNoTopic: 'Knows the harbor gates lock after dusk.',
+      ExpectedTopicLabel: 'Topic or person (optional)',
+      ExpectedRelLabel: 'About',
+      AttrAriaRequired: 'aria-required',
+      AttrTrue: 'true',
+      Selector: Object.freeze({
+        LoreKindZero: '#ct-lore-kind-0',
+        LoreAboutZero: '#ct-lore-about-0',
+        LoreTextZero: '#ct-lore-text-0',
+        LoreKindOne: '#ct-lore-kind-1',
+        LoreAboutOne: '#ct-lore-about-1',
+        LoreTextOne: '#ct-lore-text-1',
+        FieldLabel: '.field-label',
+        RequiredMarker: '.required-marker',
+      }),
+    });
+
+    const { documentRef } = createFakeDom();
+    const modalRoot = documentRef.createElement(Fixtures.Dom.HtmlDiv);
+    const editorContainer = documentRef.createElement(Fixtures.Dom.HtmlSection);
+    documentRef.body.append(modalRoot, editorContainer);
+    const confirmModal = new ConfirmModal({ modalRoot, documentRef });
+    const savedPayloads = [];
+
+    const editor = new CharacterTemplateEditor({
+      container: editorContainer,
+      documentRef,
+      confirmModal,
+      api: {
+        listWorldTemplates: async () => ({ items: [], total: suite.Zero, nextCursor: null }),
+        updateCharacterTemplate: async (templateId, payload) => {
+          savedPayloads.push(payload);
+          return {
+            characterTemplate: {
+              id: templateId,
+              slug: Fixtures.CastSlug,
+              hasAvatar: false,
+              avatarUpdatedAt: null,
+              avatarPrompt: suite.EmptyText,
+              ...payload,
+            },
+          };
+        },
+      },
+    });
+
+    try {
+      editor.open({
+        id: Task4Fixtures.CastTemplateId,
+        role: Task4Fixtures.RoleCast,
+        label: Fixtures.CastLabel,
+        name: Fixtures.CastName,
+        slug: Fixtures.CastSlug,
+        aliases: [],
+        tier: Task4Fixtures.TierMain,
+        card: CharacterCard.empty().toObject(),
+        lorebookEntries: [
+          { kind: suite.KindKnowledge, about: suite.TopicSilverSkin, text: suite.TextTopic },
+          { kind: suite.KindKnowledge, about: null, text: suite.TextNoTopic },
+        ],
+        avatarToken: Task4Fixtures.TokenTeal,
+        avatarInitials: Fixtures.CastInitials,
+        hasAvatar: false,
+        avatarUpdatedAt: null,
+        avatarPrompt: suite.EmptyText,
+      });
+
+      const kindZero = editorContainer.querySelector(suite.Selector.LoreKindZero);
+      assert.equal(kindZero.value, suite.KindKnowledge);
+      const aboutZero = editorContainer.querySelector(suite.Selector.LoreAboutZero);
+      assert.notEqual(aboutZero, null);
+      assert.equal(aboutZero.value, suite.TopicSilverSkin);
+      assert.equal(aboutZero.maxLength, suite.MaxAboutLength);
+      assert.equal(aboutZero.required, false);
+      assert.equal(aboutZero.getAttribute(suite.AttrAriaRequired), null);
+      const topicFieldLabels = editorContainer
+        .querySelectorAll(suite.Selector.FieldLabel)
+        .filter((label) => label.textContent.includes(suite.ExpectedTopicLabel));
+      assert.equal(topicFieldLabels.length, suite.Two);
+      for (const topicLabel of topicFieldLabels) {
+        assert.equal(topicLabel.querySelector(suite.Selector.RequiredMarker), null);
+      }
+
+      aboutZero.value = suite.TopicInvalid;
+      aboutZero.dispatchEvent({ type: Fixtures.InputEvent, target: aboutZero });
+      editorContainer.querySelector(Task4Fixtures.Selector.SaveBtn).click();
+      assert.equal(savedPayloads.length, suite.Zero);
+      assert.equal(
+        editorContainer.querySelector(suite.Selector.LoreAboutZero).getAttribute(Fixtures.AriaInvalid),
+        Fixtures.TrueStr,
+      );
+
+      const aboutZeroFixed = editorContainer.querySelector(suite.Selector.LoreAboutZero);
+      aboutZeroFixed.value = suite.TopicPadded;
+      aboutZeroFixed.dispatchEvent({ type: Fixtures.InputEvent, target: aboutZeroFixed });
+      const aboutOne = editorContainer.querySelector(suite.Selector.LoreAboutOne);
+      assert.equal(aboutOne.value, suite.EmptyText);
+
+      editorContainer.querySelector(Task4Fixtures.Selector.SaveBtn).click();
+      await waitUntil(() => savedPayloads.length === suite.One);
+      assert.deepEqual(savedPayloads[suite.Zero].lorebookEntries, [
+        { kind: suite.KindKnowledge, about: suite.TopicSilverSkin, text: suite.TextTopic },
+        { kind: suite.KindKnowledge, about: null, text: suite.TextNoTopic },
+      ]);
+      const validated = CharacterTemplate.validateInput(savedPayloads[suite.Zero], {
+        partial: true,
+        existingRole: Task4Fixtures.RoleCast,
+      });
+      assert.deepEqual(validated.lorebookEntries, [
+        { kind: suite.KindKnowledge, about: suite.TopicSilverSkin, text: suite.TextTopic },
+        { kind: suite.KindKnowledge, about: null, text: suite.TextNoTopic },
+      ]);
+
+      const switchToRel = editorContainer.querySelector(suite.Selector.LoreKindOne);
+      switchToRel.value = suite.KindRelationship;
+      switchToRel.dispatchEvent({ type: Fixtures.ChangeEvent, target: switchToRel });
+      const relAboutOne = editorContainer.querySelector(suite.Selector.LoreAboutOne);
+      assert.equal(relAboutOne.required, true);
+      assert.equal(relAboutOne.getAttribute(suite.AttrAriaRequired), suite.AttrTrue);
+      const relLabel = editorContainer
+        .querySelectorAll(suite.Selector.FieldLabel)
+        .find((label) => label.textContent.startsWith(suite.ExpectedRelLabel));
+      assert.notEqual(relLabel.querySelector(suite.Selector.RequiredMarker), null);
+
+      const switchToWant = editorContainer.querySelector(suite.Selector.LoreKindOne);
+      switchToWant.value = suite.KindWant;
+      switchToWant.dispatchEvent({ type: Fixtures.ChangeEvent, target: switchToWant });
+      assert.equal(editorContainer.querySelector(suite.Selector.LoreAboutOne), null);
+    } finally {
+      editor.destroy();
+    }
+  });
 });

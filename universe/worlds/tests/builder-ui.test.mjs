@@ -4,6 +4,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { WorldsApi } from '../public/api.mjs';
 import { WorldsApp } from '../public/app.mjs';
+import { BuilderCharactersSection } from '../public/components/BuilderCharactersSection.mjs';
 import { BuilderDraftState } from '../public/components/BuilderDraftState.mjs';
 import { BuilderOpeningSection } from '../public/components/BuilderOpeningSection.mjs';
 import { BuilderView } from '../public/components/BuilderView.mjs';
@@ -3648,6 +3649,216 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
       );
     } finally {
       worldSection.destroy();
+    }
+  });
+
+  it('Task 2 relational knowledge: supports optional about on knowledge entries across BuilderDraftState, BuilderCharactersSection, Save to Library, and SqliteStore launch', async () => {
+    const suite = Object.freeze({
+      Zero: 0,
+      One: 1,
+      Two: 2,
+      MaxAboutLength: 60,
+      OverMaxAboutLength: 61,
+      EmptyText: '',
+      RepeatChar: 'a',
+      CampaignTitle: 'Knowledge Builder Campaign',
+      AstorionName: 'Astorion',
+      AstorionSlug: 'astorion',
+      KindKnowledge: 'knowledge',
+      KindRelationship: 'relationship',
+      TopicSilverSkin: 'Silver-Skin',
+      TopicPadded: '  Silver-Skin  ',
+      TopicInvalid: 'bad<tag>',
+      TopicPunctuation: '---',
+      TextWithTopic: 'Knows the brooch channels storm magic.',
+      TextSecondSameTopic: 'Also suspects its twin sits in the vault.',
+      TextNoTopic: 'Knows the city gates lock after curfew.',
+      ExpectedRowWithTopic: 'Knows about Silver-Skin: Knows the brooch channels storm magic.',
+      ExpectedRowNoTopic: 'Knowledge: Knows the city gates lock after curfew.',
+      ExpectedTopicLabel: 'Topic or person (optional)',
+      ExpectedRelLabel: 'About character',
+      SaveLabel: 'Astorion Card',
+      AttrAriaRequired: 'aria-required',
+      AttrTrue: 'true',
+      Selector: Object.freeze({
+        CastLoreKindZero: '#builder-cast-lore-kind-0',
+        CastLoreAboutZero: '#builder-cast-lore-about-0',
+        CastLoreTextZero: '#builder-cast-lore-text-0',
+        CastLoreAddZero: '#builder-cast-lore-add-0',
+        CastLoreListZero: '#builder-cast-lore-list-0',
+        CastSaveLibToggleZero: '#builder-cast-save-library-toggle-0',
+        SaveLibLabelCastZero: '#builder-save-lib-label-cast-0',
+        SaveLibSubmitCastZero: '#builder-save-lib-submit-cast-0',
+        FieldLabel: '.field-label',
+        RequiredMarker: '.required-marker',
+      }),
+    });
+
+    const badTopicDraft = BuilderDraftState.createEmptyDraft();
+    badTopicDraft.scenario.title = suite.CampaignTitle;
+    const badMember = BuilderDraftState.createEmptyCharacter({ isPlayer: false });
+    badMember.name = suite.AstorionName;
+    badMember.slug = suite.AstorionSlug;
+    badMember.lorebookEntries = [
+      { kind: suite.KindKnowledge, about: suite.TopicInvalid, text: suite.TextWithTopic },
+    ];
+    badTopicDraft.cast.push(badMember);
+    assert.equal(BuilderDraftState.validateFullDraft(badTopicDraft).valid, false);
+
+    badMember.lorebookEntries = [
+      {
+        kind: suite.KindKnowledge,
+        about: suite.RepeatChar.repeat(suite.OverMaxAboutLength),
+        text: suite.TextWithTopic,
+      },
+    ];
+    assert.equal(BuilderDraftState.validateFullDraft(badTopicDraft).valid, false);
+
+    badMember.lorebookEntries = [
+      { kind: suite.KindKnowledge, about: suite.TopicPunctuation, text: suite.TextWithTopic },
+    ];
+    assert.equal(BuilderDraftState.validateFullDraft(badTopicDraft).valid, false);
+
+    const { documentRef, createShellRoot } = createFakeDom();
+    const root = createShellRoot();
+    const container = root.querySelector(Fixtures.Selector.BuilderView);
+    const draft = BuilderDraftState.createEmptyDraft();
+    draft.scenario.title = suite.CampaignTitle;
+    const castMember = BuilderDraftState.createEmptyCharacter({ isPlayer: false });
+    castMember.name = suite.AstorionName;
+    castMember.slug = suite.AstorionSlug;
+    draft.cast.push(castMember);
+
+    const savedTemplatePayloads = [];
+    const alerts = [];
+    const charsSection = new BuilderCharactersSection({
+      documentRef,
+      api: {
+        createCharacterTemplate: async (payload) => {
+          savedTemplatePayloads.push(payload);
+          return { characterTemplate: { id: suite.AstorionSlug, ...payload } };
+        },
+      },
+      onDraftMutated: () => {},
+      onRerender: () => {
+        charsSection.renderCast(container, draft);
+      },
+      onAlert: (message, level) => {
+        alerts.push({ message, level });
+      },
+      isOpenCheck: () => true,
+    });
+    charsSection.expandCastIndex(suite.Zero);
+    charsSection.renderCast(container, draft);
+
+    const kindSelect = container.querySelector(suite.Selector.CastLoreKindZero);
+    kindSelect.value = suite.KindRelationship;
+    kindSelect.dispatchEvent({ type: Fixtures.ChangeEvent, target: kindSelect });
+    const relAbout = container.querySelector(suite.Selector.CastLoreAboutZero);
+    assert.notEqual(relAbout, null);
+    assert.equal(relAbout.required, true);
+    assert.equal(relAbout.getAttribute(suite.AttrAriaRequired), suite.AttrTrue);
+    assert.equal(relAbout.maxLength, suite.MaxAboutLength);
+    const relLabel = container
+      .querySelectorAll(suite.Selector.FieldLabel)
+      .find((label) => label.textContent.includes(suite.ExpectedRelLabel));
+    assert.notEqual(relLabel.querySelector(suite.Selector.RequiredMarker), null);
+
+    const knowledgeSelect = container.querySelector(suite.Selector.CastLoreKindZero);
+    knowledgeSelect.value = suite.KindKnowledge;
+    knowledgeSelect.dispatchEvent({ type: Fixtures.ChangeEvent, target: knowledgeSelect });
+    const knowledgeAbout = container.querySelector(suite.Selector.CastLoreAboutZero);
+    assert.notEqual(knowledgeAbout, null);
+    assert.equal(knowledgeAbout.required, false);
+    assert.equal(knowledgeAbout.getAttribute(suite.AttrAriaRequired), null);
+    assert.equal(knowledgeAbout.maxLength, suite.MaxAboutLength);
+    const topicLabel = container
+      .querySelectorAll(suite.Selector.FieldLabel)
+      .find((label) => label.textContent.includes(suite.ExpectedTopicLabel));
+    assert.notEqual(topicLabel, undefined);
+    assert.equal(topicLabel.querySelector(suite.Selector.RequiredMarker), null);
+
+    knowledgeAbout.value = suite.TopicInvalid;
+    knowledgeAbout.dispatchEvent({ type: Fixtures.InputEvent, target: knowledgeAbout });
+    const textInputBad = container.querySelector(suite.Selector.CastLoreTextZero);
+    textInputBad.value = suite.TextWithTopic;
+    textInputBad.dispatchEvent({ type: Fixtures.InputEvent, target: textInputBad });
+    container.querySelector(suite.Selector.CastLoreAddZero).click();
+    assert.equal(castMember.lorebookEntries.length, suite.Zero);
+    assert.equal(alerts.length, suite.One);
+
+    const aboutWithTopic = container.querySelector(suite.Selector.CastLoreAboutZero);
+    aboutWithTopic.value = suite.TopicPadded;
+    aboutWithTopic.dispatchEvent({ type: Fixtures.InputEvent, target: aboutWithTopic });
+    const textWithTopic = container.querySelector(suite.Selector.CastLoreTextZero);
+    textWithTopic.value = suite.TextWithTopic;
+    textWithTopic.dispatchEvent({ type: Fixtures.InputEvent, target: textWithTopic });
+    container.querySelector(suite.Selector.CastLoreAddZero).click();
+
+    const aboutSecondTopic = container.querySelector(suite.Selector.CastLoreAboutZero);
+    aboutSecondTopic.value = suite.TopicSilverSkin;
+    aboutSecondTopic.dispatchEvent({ type: Fixtures.InputEvent, target: aboutSecondTopic });
+    const textSecondTopic = container.querySelector(suite.Selector.CastLoreTextZero);
+    textSecondTopic.value = suite.TextSecondSameTopic;
+    textSecondTopic.dispatchEvent({ type: Fixtures.InputEvent, target: textSecondTopic });
+    container.querySelector(suite.Selector.CastLoreAddZero).click();
+
+    const aboutEmpty = container.querySelector(suite.Selector.CastLoreAboutZero);
+    aboutEmpty.value = suite.EmptyText;
+    aboutEmpty.dispatchEvent({ type: Fixtures.InputEvent, target: aboutEmpty });
+    const textNoTopic = container.querySelector(suite.Selector.CastLoreTextZero);
+    textNoTopic.value = suite.TextNoTopic;
+    textNoTopic.dispatchEvent({ type: Fixtures.InputEvent, target: textNoTopic });
+    container.querySelector(suite.Selector.CastLoreAddZero).click();
+
+    assert.deepEqual(castMember.lorebookEntries, [
+      { kind: suite.KindKnowledge, about: suite.TopicSilverSkin, text: suite.TextWithTopic },
+      { kind: suite.KindKnowledge, about: suite.TopicSilverSkin, text: suite.TextSecondSameTopic },
+      { kind: suite.KindKnowledge, about: null, text: suite.TextNoTopic },
+    ]);
+
+    const loreListEl = container.querySelector(suite.Selector.CastLoreListZero);
+    assert.equal(loreListEl.textContent.includes(suite.ExpectedRowWithTopic), true);
+    assert.equal(loreListEl.textContent.includes(suite.ExpectedRowNoTopic), true);
+
+    container.querySelector(suite.Selector.CastSaveLibToggleZero).click();
+    const saveLibLabel = container.querySelector(suite.Selector.SaveLibLabelCastZero);
+    saveLibLabel.value = suite.SaveLabel;
+    saveLibLabel.dispatchEvent({ type: Fixtures.InputEvent, target: saveLibLabel });
+    container.querySelector(suite.Selector.SaveLibSubmitCastZero).click();
+    await waitUntil(() => savedTemplatePayloads.length === suite.One);
+    assert.deepEqual(savedTemplatePayloads[suite.Zero].lorebookEntries, [
+      { kind: suite.KindKnowledge, about: suite.TopicSilverSkin, text: suite.TextWithTopic },
+      { kind: suite.KindKnowledge, about: suite.TopicSilverSkin, text: suite.TextSecondSameTopic },
+      { kind: suite.KindKnowledge, about: null, text: suite.TextNoTopic },
+    ]);
+
+    const validation = BuilderDraftState.validateFullDraft(draft);
+    assert.equal(validation.valid, true);
+    const wizardPayload = BuilderDraftState.toWizardPayload(draft);
+    assert.deepEqual(wizardPayload.cast[suite.Zero].lorebookEntries, [
+      { kind: suite.KindKnowledge, about: suite.TopicSilverSkin, text: suite.TextWithTopic },
+      { kind: suite.KindKnowledge, about: suite.TopicSilverSkin, text: suite.TextSecondSameTopic },
+      { kind: suite.KindKnowledge, about: null, text: suite.TextNoTopic },
+    ]);
+
+    const store = new SqliteStore(Fixtures.MemoryDbPath);
+    try {
+      const created = store.createCampaignFromWizard(wizardPayload);
+      const createdAstorion = created.characters.find((character) => character.slug === suite.AstorionSlug);
+      const entriesPage = store.listCardEntries(created.campaign.id, createdAstorion.id, {});
+      assert.equal(entriesPage.items.length, castMember.lorebookEntries.length);
+      assert.deepEqual(
+        entriesPage.items.map((entry) => ({ kind: entry.kind, aboutName: entry.aboutName, text: entry.text })),
+        [
+          { kind: suite.KindKnowledge, aboutName: suite.TopicSilverSkin, text: suite.TextWithTopic },
+          { kind: suite.KindKnowledge, aboutName: suite.TopicSilverSkin, text: suite.TextSecondSameTopic },
+          { kind: suite.KindKnowledge, aboutName: null, text: suite.TextNoTopic },
+        ],
+      );
+    } finally {
+      store.close();
+      charsSection.destroy();
     }
   });
 });

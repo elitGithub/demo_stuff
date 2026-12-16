@@ -250,6 +250,10 @@ export class BuilderCharactersSection {
       LorebookKindLabel: 'Kind',
       LorebookAboutLabel: 'About character',
       LorebookAboutPlaceholder: 'Name of related character',
+      LorebookTopicLabel: 'Topic or person (optional)',
+      LorebookTopicPlaceholder: 'Optional person, faction, or topic',
+      LorebookKnowledgePrefix: 'Knows about ',
+      LorebookKnowledgeLabel: 'Knowledge',
       LorebookTextPlaceholder: 'Single-line lorebook fact (<= 500 chars)',
       AddLorebookEntry: 'Add entry',
       LoadedPlayerSuccess: 'Loaded player persona from Library.',
@@ -1452,10 +1456,17 @@ export class BuilderCharactersSection {
               loreRow.className = cfg.Css.HookRow;
               const loreCopy = this.#documentRef.createElement(cfg.Tag.Span);
               loreCopy.className = cfg.Css.Copy;
-              const prefix = loreItem.kind === BuilderDraftState.LorebookKind.Relationship && loreItem.about
-                ? `${cfg.BracketOpen}${loreItem.kind}${cfg.ColonSpace}${loreItem.about}${cfg.BracketCloseSpace}`
-                : `${cfg.BracketOpen}${loreItem.kind}${cfg.BracketCloseSpace}`;
-              loreCopy.textContent = `${prefix}${loreItem.text}`;
+              if (loreItem.kind === BuilderDraftState.LorebookKind.Knowledge) {
+                const trimmedTopic = typeof loreItem.about === cfg.ValueType.String ? loreItem.about.trim() : cfg.Empty;
+                loreCopy.textContent = trimmedTopic.length > cfg.Zero
+                  ? `${cfg.Text.LorebookKnowledgePrefix}${trimmedTopic}${cfg.ColonSpace}${loreItem.text}`
+                  : `${cfg.Text.LorebookKnowledgeLabel}${cfg.ColonSpace}${loreItem.text}`;
+              } else {
+                const prefix = loreItem.kind === BuilderDraftState.LorebookKind.Relationship && loreItem.about
+                  ? `${cfg.BracketOpen}${loreItem.kind}${cfg.ColonSpace}${loreItem.about}${cfg.BracketCloseSpace}`
+                  : `${cfg.BracketOpen}${loreItem.kind}${cfg.BracketCloseSpace}`;
+                loreCopy.textContent = `${prefix}${loreItem.text}`;
+              }
               const removeLoreBtn = this.#createButton(cfg.Text.Remove, {
                 id: `${cfg.Ids.CastLoreRemovePrefix}${castIndex}${cfg.Hyphen}${loreIdx}`,
                 variant: cfg.Variant.Danger,
@@ -1493,24 +1504,37 @@ export class BuilderCharactersSection {
                 disabled: isBusy,
                 onChange: (nextKind) => {
                   loreDraft.kind = nextKind;
+                  if (
+                    nextKind !== BuilderDraftState.LorebookKind.Relationship &&
+                    nextKind !== BuilderDraftState.LorebookKind.Knowledge
+                  ) {
+                    loreDraft.about = cfg.Empty;
+                  }
                   this.#onRerender(`${cfg.Ids.CastLoreKindPrefix}${castIndex}`);
                 },
               }),
             ),
           );
-          if (loreDraft.kind === BuilderDraftState.LorebookKind.Relationship) {
+          const isRelationshipDraft = loreDraft.kind === BuilderDraftState.LorebookKind.Relationship;
+          const isKnowledgeDraft = loreDraft.kind === BuilderDraftState.LorebookKind.Knowledge;
+          if (isRelationshipDraft || isKnowledgeDraft) {
             loreGrid.append(
               this.#createField(
-                cfg.Text.LorebookAboutLabel,
+                isRelationshipDraft ? cfg.Text.LorebookAboutLabel : cfg.Text.LorebookTopicLabel,
                 this.#createTextControl({
                   id: `${cfg.Ids.CastLoreAboutPrefix}${castIndex}`,
                   value: loreDraft.about,
                   disabled: isBusy,
-                  placeholder: cfg.Text.LorebookAboutPlaceholder,
+                  required: isRelationshipDraft,
+                  maxLength: limits.MaxLorebookAboutLength,
+                  placeholder: isRelationshipDraft
+                    ? cfg.Text.LorebookAboutPlaceholder
+                    : cfg.Text.LorebookTopicPlaceholder,
                   onInput: (nextAbout) => {
                     loreDraft.about = nextAbout;
                   },
                 }),
+                { required: isRelationshipDraft },
               ),
             );
           }
@@ -1580,6 +1604,24 @@ export class BuilderCharactersSection {
                     this.#onAlert(cfg.Errors.LorebookDuplicateRelationship, cfg.BannerLevel.Danger);
                     this.#onRerender(`${cfg.Ids.CastLoreAboutPrefix}${castIndex}`);
                     return;
+                  }
+                } else if (loreDraft.kind === BuilderDraftState.LorebookKind.Knowledge) {
+                  const trimmedAbout = loreDraft.about.trim();
+                  if (trimmedAbout.length > cfg.Zero) {
+                    if (
+                      Array.from(trimmedAbout).length > limits.MaxLorebookAboutLength ||
+                      cfg.LorebookPatternSingleLine.test(trimmedAbout)
+                    ) {
+                      this.#onAlert(cfg.Errors.LorebookAboutInvalid, cfg.BannerLevel.Danger);
+                      this.#onRerender(`${cfg.Ids.CastLoreAboutPrefix}${castIndex}`);
+                      return;
+                    }
+                    if (!cfg.NameCharPattern.test(trimmedAbout)) {
+                      this.#onAlert(cfg.Errors.LorebookAboutNeedsName, cfg.BannerLevel.Danger);
+                      this.#onRerender(`${cfg.Ids.CastLoreAboutPrefix}${castIndex}`);
+                      return;
+                    }
+                    cleanAbout = trimmedAbout;
                   }
                 } else if (
                   loreDraft.kind === BuilderDraftState.LorebookKind.Status &&
@@ -1992,11 +2034,7 @@ export class BuilderCharactersSection {
               payload.avatarInitials = cleanInitials;
             }
             if (role === cfg.RoleCast && Array.isArray(character.lorebookEntries)) {
-              payload.lorebookEntries = character.lorebookEntries.map((entry) => ({
-                kind: entry.kind,
-                about: entry.kind === BuilderDraftState.LorebookKind.Relationship ? entry.about : null,
-                text: entry.text,
-              }));
+              payload.lorebookEntries = BuilderDraftState.mapLorebookEntries(character.lorebookEntries);
             }
             await this.#api.createCharacterTemplate(payload, { signal: controller.signal });
             if (gen !== this.#generation || !this.#isOpenCheck()) {

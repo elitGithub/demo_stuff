@@ -41,10 +41,16 @@ export class CharacterModal {
     Object.freeze({ value: CharacterModal.#Presence.Absent, label: 'Absent' }),
   ]);
 
+  static #LorebookKind = Object.freeze({
+    Relationship: 'relationship',
+    Knowledge: 'knowledge',
+  });
+
   static #LorebookKindLabels = Object.freeze({
     direction: 'Direction',
     status: 'Status',
     relationship: 'Relationship',
+    knowledge: 'Knowledge',
     want: 'Want',
     belief: 'Belief',
     like: 'Like',
@@ -58,6 +64,7 @@ export class CharacterModal {
 
   static #BasicsSectionKey = 'basics';
   static #AppearanceSectionKey = 'appearance';
+  static #KnowsAboutSectionKey = 'knows-about';
   static #LorebookSectionKey = 'lorebook';
   static #HintPrefix = 'In the book now: ';
   static #ExampleAddButtonId = 'char-example-add';
@@ -195,6 +202,8 @@ export class CharacterModal {
     ModelPicker: 'char-model-picker',
     AvatarTokenPrefix: 'char-avatar-',
     HiddenKnownByPrefix: 'char-hidden-known-by-',
+    KnownGlossaryPrefix: 'char-known-glossary-',
+    KnownHiddenFeaturePrefix: 'char-known-hidden-feature-',
   });
 
   static #Css = Object.freeze({
@@ -255,6 +264,8 @@ export class CharacterModal {
     GridTwo: 'form-grid-two',
     CheckboxRow: 'checkbox-row',
     CheckboxGrid: 'template-checkbox-grid',
+    KnowsAboutHint: 'knows-about-hint',
+    KnowsAboutHintHidden: 'knows-about-hint is-hidden',
     ModelSlotGroup: 'model-slot-group',
     ActionRowSplit: 'action-row-split',
     ModelPickerSelect: 'field-control model-picker-select',
@@ -292,6 +303,11 @@ export class CharacterModal {
     KnowledgeDomainsPlaceholder: 'Comma-separated domains (e.g. arcane, nobility, military)',
     HiddenFeaturesKnownByLabel: 'Hidden features known by',
     RemovedKnowerSuffix: ' (removed)',
+    ArchivedKnowerSuffix: ' (archived)',
+    KnowsAboutTitle: 'Knows about',
+    KnownGlossaryLabel: 'Glossary deep knowledge',
+    KnownHiddenFeaturesLabel: "Other characters' hidden features",
+    ViaDomainHint: '(via domain)',
     Close: 'Close',
     Edit: 'Edit',
     ChangeAvatar: 'Change avatar',
@@ -323,6 +339,7 @@ export class CharacterModal {
     LorebookLoading: 'Loading lorebook...',
     LorebookEmpty: 'No current lorebook entries yet.',
     RelationshipPrefix: 'Relationship with ',
+    KnowledgePrefix: 'Knows about ',
     MissingAboutName: 'someone',
     BasicsTitle: 'Basics',
     NameLabel: 'Name (max 60)',
@@ -561,7 +578,7 @@ export class CharacterModal {
   }
 
   /**
-   * @param {{character?: object | null, campaignId?: string | null, campaignTitle?: string, castCharacters?: ReadonlyArray<object>, mode?: string, presence?: string, showPresence?: boolean, triggerElement?: HTMLElement | null, bookHints?: Record<string, string> | null, modelCatalog?: object | null, modelCatalogLoading?: boolean, modelCatalogError?: string | null, onRefreshModels?: (() => Promise<void>) | null}} [options]
+   * @param {{character?: object | null, campaignId?: string | null, campaignTitle?: string, castCharacters?: ReadonlyArray<object>, glossaryEntries?: ReadonlyArray<object>, mode?: string, presence?: string, showPresence?: boolean, triggerElement?: HTMLElement | null, bookHints?: Record<string, string> | null, modelCatalog?: object | null, modelCatalogLoading?: boolean, modelCatalogError?: string | null, onRefreshModels?: (() => Promise<void>) | null}} [options]
    * @returns {void}
    */
   open({
@@ -569,6 +586,7 @@ export class CharacterModal {
     campaignId = null,
     campaignTitle = CharacterModal.#Copy.Empty,
     castCharacters = [],
+    glossaryEntries = [],
     mode = CharacterModal.#Mode.Edit,
     presence = CharacterModal.#Presence.Absent,
     showPresence = false,
@@ -605,6 +623,7 @@ export class CharacterModal {
         ? campaignTitle.trim()
         : CharacterModal.#Copy.Empty,
       castCharacters: Array.isArray(castCharacters) ? [...castCharacters] : [],
+      glossaryEntries: Array.isArray(glossaryEntries) ? [...glossaryEntries] : [],
       mode: normalizedMode,
       openedInView: normalizedMode === CharacterModal.#Mode.View && normalizedCharacter !== null,
       presence: CharacterModal.#normalizePresence(presence),
@@ -662,10 +681,10 @@ export class CharacterModal {
 
   /**
    * @param {object} character
-   * @param {{presence?: string}} [options]
+   * @param {{presence?: string, castCharacters?: ReadonlyArray<object>, glossaryEntries?: ReadonlyArray<object>}} [options]
    * @returns {void}
    */
-  updateCharacter(character, { presence } = {}) {
+  updateCharacter(character, { presence, castCharacters, glossaryEntries } = {}) {
     if (
       this.#state === null ||
       character === null ||
@@ -678,6 +697,24 @@ export class CharacterModal {
     if (typeof presence === CharacterModal.#Type.String) {
       this.#state.presence = CharacterModal.#normalizePresence(presence);
     }
+    if (Array.isArray(castCharacters)) {
+      this.#state.castCharacters = [...castCharacters];
+    }
+    if (Array.isArray(glossaryEntries)) {
+      this.#state.glossaryEntries = [...glossaryEntries];
+    }
+    this.#keepRender();
+  }
+
+  /**
+   * @param {ReadonlyArray<object>} glossaryEntries
+   * @returns {void}
+   */
+  setGlossaryEntries(glossaryEntries) {
+    if (this.#state === null || !Array.isArray(glossaryEntries)) {
+      return;
+    }
+    this.#state.glossaryEntries = [...glossaryEntries];
     this.#keepRender();
   }
 
@@ -842,12 +879,13 @@ export class CharacterModal {
   }
 
   /**
-   * @param {{name?: string, slug?: string, aliases?: Array<string>, knowledgeDomains?: Array<string>, tier?: string, isPlayer?: boolean, modelOverride?: string | null, card?: Record<string, string | Array<string>>, bookHints?: Record<string, string>, avatarToken?: string, avatarInitials?: string} | null} character
+   * @param {{id?: string, name?: string, slug?: string, aliases?: Array<string>, knowledgeDomains?: Array<string>, knownGlossaryIds?: Array<string>, knownHiddenFeatureCharacterIds?: Array<string>, tier?: string, isPlayer?: boolean, modelOverride?: string | null, card?: Record<string, string | Array<string>>, bookHints?: Record<string, string>, avatarToken?: string, avatarInitials?: string} | null} character
    * @param {Record<string, string> | null} [bookHintsOverride]
-   * @returns {{name: string, slug: string, aliasesText: string, knowledgeDomainsText: string, tier: string, isPlayer: boolean, modelOverride: string, card: Record<string, string>, speechExamples: Array<string>, hiddenFeaturesKnownBy: Array<string>, bookHints: Record<string, string>, avatarToken: string, avatarInitials: string}}
+   * @returns {{name: string, slug: string, aliasesText: string, knowledgeDomainsText: string, tier: string, isPlayer: boolean, modelOverride: string, card: Record<string, string>, speechExamples: Array<string>, hiddenFeaturesKnownBy: Array<string>, knownGlossaryIds: Array<string>, knownHiddenFeatureCharacterIds: Array<string>, bookHints: Record<string, string>, avatarToken: string, avatarInitials: string}}
    */
   static #buildValues(character, bookHintsOverride = null) {
     const isExisting = character !== null;
+    const currentId = isExisting && typeof character.id === CharacterModal.#Type.String ? character.id : null;
     const cardSource = isExisting && character.card !== null && typeof character.card === CharacterModal.#Type.Object
       ? character.card
       : {};
@@ -889,6 +927,26 @@ export class CharacterModal {
               typeof knowerId === CharacterModal.#Type.String &&
               knowerId.trim().length > CharacterModal.#Numbers.Zero,
           )
+        : [],
+      knownGlossaryIds: isExisting && Array.isArray(character.knownGlossaryIds)
+        ? [...new Set(
+            character.knownGlossaryIds
+              .filter((entryId) => typeof entryId === CharacterModal.#Type.String)
+              .map((entryId) => entryId.trim())
+              .filter((entryId) => entryId.length > CharacterModal.#Numbers.Zero),
+          )]
+        : [],
+      knownHiddenFeatureCharacterIds: isExisting && Array.isArray(character.knownHiddenFeatureCharacterIds)
+        ? [...new Set(
+            character.knownHiddenFeatureCharacterIds
+              .filter((subjectId) => typeof subjectId === CharacterModal.#Type.String)
+              .map((subjectId) => subjectId.trim())
+              .filter(
+                (subjectId) =>
+                  subjectId.length > CharacterModal.#Numbers.Zero &&
+                  subjectId !== currentId,
+              ),
+          )]
         : [],
       bookHints: hintsSource,
       avatarToken: isExisting && typeof character.avatarToken === CharacterModal.#Type.String
@@ -1011,7 +1069,11 @@ export class CharacterModal {
         }
       }
     } else {
-      for (const sectionKey of [CharacterModal.#BasicsSectionKey, ...CharacterModal.#CardSections.map((section) => section.key)]) {
+      for (const sectionKey of [
+        CharacterModal.#BasicsSectionKey,
+        ...CharacterModal.#CardSections.map((section) => section.key),
+        CharacterModal.#KnowsAboutSectionKey,
+      ]) {
         const shownSection = this.#modalRoot.querySelector(`#${CharacterModal.#SectionIdPrefix}${sectionKey}`);
         if (shownSection !== null) {
           if (shownSection.open) {
@@ -1524,6 +1586,18 @@ export class CharacterModal {
       const viewRightCol = this.#documentRef.createElement(CharacterModal.#Tag.Div);
       viewRightCol.className = CharacterModal.#Css.Column;
 
+      const castNameById = new Map(
+        state.castCharacters
+          .filter(
+            (member) =>
+              member !== null &&
+              typeof member === CharacterModal.#Type.Object &&
+              typeof member.id === CharacterModal.#Type.String &&
+              typeof member.name === CharacterModal.#Type.String,
+          )
+          .map((member) => [member.id, member.name]),
+      );
+
       const appearanceList = this.#renderFieldRows(cardFields, CharacterModal.#ViewFieldGroups.Appearance);
       if (appearanceList !== null) {
         if (
@@ -1532,17 +1606,6 @@ export class CharacterModal {
           Array.isArray(cardFields.hiddenFeaturesKnownBy) &&
           cardFields.hiddenFeaturesKnownBy.length > CharacterModal.#Numbers.Zero
         ) {
-          const castNameById = new Map(
-            state.castCharacters
-              .filter(
-                (member) =>
-                  member !== null &&
-                  typeof member === CharacterModal.#Type.Object &&
-                  typeof member.id === CharacterModal.#Type.String &&
-                  typeof member.name === CharacterModal.#Type.String,
-              )
-              .map((member) => [member.id, member.name]),
-          );
           const knowerNames = cardFields.hiddenFeaturesKnownBy
             .filter(
               (knowerId) =>
@@ -1551,16 +1614,12 @@ export class CharacterModal {
             )
             .map((knowerId) => castNameById.get(knowerId) ?? knowerId);
           if (knowerNames.length > CharacterModal.#Numbers.Zero) {
-            const knownByRow = this.#documentRef.createElement(CharacterModal.#Tag.Div);
-            knownByRow.className = CharacterModal.#Css.FieldRow;
-            const knownByLabel = this.#documentRef.createElement(CharacterModal.#Tag.Span);
-            knownByLabel.className = CharacterModal.#Css.FieldLabel;
-            knownByLabel.textContent = CharacterModal.#Copy.HiddenFeaturesKnownByLabel;
-            const knownByValue = this.#documentRef.createElement(CharacterModal.#Tag.Paragraph);
-            knownByValue.className = CharacterModal.#Css.FieldValue;
-            knownByValue.textContent = knowerNames.join(CharacterModal.#Copy.AliasesSeparator);
-            knownByRow.append(knownByLabel, knownByValue);
-            appearanceList.append(knownByRow);
+            appearanceList.append(
+              this.#buildViewFieldRow(
+                CharacterModal.#Copy.HiddenFeaturesKnownByLabel,
+                knowerNames.join(CharacterModal.#Copy.AliasesSeparator),
+              ),
+            );
           }
         }
         const appearanceSection = this.#buildSection(CharacterModal.#Copy.AppearanceTitle);
@@ -1624,6 +1683,63 @@ export class CharacterModal {
         viewRightCol.append(intimateCollapsible.details);
       }
 
+      const glossaryTermById = new Map(
+        state.glossaryEntries
+          .filter(
+            (entry) =>
+              entry !== null &&
+              typeof entry === CharacterModal.#Type.Object &&
+              typeof entry.id === CharacterModal.#Type.String &&
+              typeof entry.term === CharacterModal.#Type.String,
+          )
+          .map((entry) => [entry.id, entry.term]),
+      );
+      const knownGlossaryTerms = Array.isArray(character.knownGlossaryIds)
+        ? character.knownGlossaryIds
+            .filter(
+              (entryId) =>
+                typeof entryId === CharacterModal.#Type.String &&
+                entryId.trim().length > CharacterModal.#Numbers.Zero,
+            )
+            .map((entryId) => glossaryTermById.get(entryId) ?? entryId)
+        : [];
+      const knownHiddenNames = Array.isArray(character.knownHiddenFeatureCharacterIds)
+        ? character.knownHiddenFeatureCharacterIds
+            .filter(
+              (subjectId) =>
+                typeof subjectId === CharacterModal.#Type.String &&
+                subjectId.trim().length > CharacterModal.#Numbers.Zero &&
+                subjectId !== character.id,
+            )
+            .map((subjectId) => castNameById.get(subjectId) ?? subjectId)
+        : [];
+      if (
+        knownGlossaryTerms.length > CharacterModal.#Numbers.Zero ||
+        knownHiddenNames.length > CharacterModal.#Numbers.Zero
+      ) {
+        const knowsAboutList = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+        knowsAboutList.className = CharacterModal.#Css.FieldGrid;
+        if (knownGlossaryTerms.length > CharacterModal.#Numbers.Zero) {
+          knowsAboutList.append(
+            this.#buildViewFieldRow(
+              CharacterModal.#Copy.KnownGlossaryLabel,
+              knownGlossaryTerms.join(CharacterModal.#Copy.AliasesSeparator),
+            ),
+          );
+        }
+        if (knownHiddenNames.length > CharacterModal.#Numbers.Zero) {
+          knowsAboutList.append(
+            this.#buildViewFieldRow(
+              CharacterModal.#Copy.KnownHiddenFeaturesLabel,
+              knownHiddenNames.join(CharacterModal.#Copy.AliasesSeparator),
+            ),
+          );
+        }
+        const knowsAboutSection = this.#buildSection(CharacterModal.#Copy.KnowsAboutTitle);
+        knowsAboutSection.append(knowsAboutList);
+        viewRightCol.append(knowsAboutSection);
+      }
+
       if (character.isPlayer !== true) {
         const lorebookSection = this.#buildSection(CharacterModal.#Copy.LorebookTitle);
         if (state.viewLoreLoading) {
@@ -1658,14 +1774,21 @@ export class CharacterModal {
             const rawKind = typeof entry?.kind === CharacterModal.#Type.String
               ? entry.kind
               : CharacterModal.#Copy.Empty;
-            const kindLabel = rawKind === CharacterModal.#LorebookKindLabels.relationship.toLowerCase()
-              ? `${CharacterModal.#Copy.RelationshipPrefix}${
-                  typeof entry?.aboutName === CharacterModal.#Type.String &&
-                    entry.aboutName.trim().length > CharacterModal.#Numbers.Zero
-                    ? entry.aboutName.trim()
-                    : CharacterModal.#Copy.MissingAboutName
-                }`
-              : (CharacterModal.#LorebookKindLabels[rawKind] ?? rawKind);
+            const trimmedAbout = typeof entry?.aboutName === CharacterModal.#Type.String
+              ? entry.aboutName.trim()
+              : CharacterModal.#Copy.Empty;
+            let kindLabel;
+            if (rawKind === CharacterModal.#LorebookKind.Relationship) {
+              kindLabel = `${CharacterModal.#Copy.RelationshipPrefix}${
+                trimmedAbout.length > CharacterModal.#Numbers.Zero
+                  ? trimmedAbout
+                  : CharacterModal.#Copy.MissingAboutName
+              }`;
+            } else if (rawKind === CharacterModal.#LorebookKind.Knowledge && trimmedAbout.length > CharacterModal.#Numbers.Zero) {
+              kindLabel = `${CharacterModal.#Copy.KnowledgePrefix}${trimmedAbout}`;
+            } else {
+              kindLabel = CharacterModal.#LorebookKindLabels[rawKind] ?? rawKind;
+            }
             entryHead.append(this.#buildPill(kindLabel));
 
             const entryText = this.#documentRef.createElement(CharacterModal.#Tag.Paragraph);
@@ -1779,6 +1902,7 @@ export class CharacterModal {
     });
     basics.content.append(this.#createField(CharacterModal.#Copy.AliasesLabel, aliasesInput));
 
+    const domainHintTrackers = [];
     const knowledgeDomainsInput = this.#documentRef.createElement(CharacterModal.#Tag.Input);
     knowledgeDomainsInput.id = CharacterModal.#Ids.KnowledgeDomainsInput;
     knowledgeDomainsInput.type = CharacterModal.#Attr.TextType;
@@ -1788,6 +1912,13 @@ export class CharacterModal {
     knowledgeDomainsInput.placeholder = CharacterModal.#Copy.KnowledgeDomainsPlaceholder;
     knowledgeDomainsInput.addEventListener(CharacterModal.#Event.Input, () => {
       state.values.knowledgeDomainsText = knowledgeDomainsInput.value;
+      const liveDomains = new Set(GlossaryTab.parseKnowledgeDomains(state.values.knowledgeDomainsText).domains);
+      for (const tracker of domainHintTrackers) {
+        const matched = tracker.domains.some((domain) => liveDomains.has(domain));
+        tracker.hintEl.className = matched
+          ? CharacterModal.#Css.KnowsAboutHint
+          : CharacterModal.#Css.KnowsAboutHintHidden;
+      }
     });
     basics.content.append(this.#createField(CharacterModal.#Copy.KnowledgeDomainsLabel, knowledgeDomainsInput));
 
@@ -2059,40 +2190,26 @@ export class CharacterModal {
           ...staleKnowers,
         ];
         if (knowerChoices.length > CharacterModal.#Numbers.Zero) {
-          const knownByGroup = this.#documentRef.createElement(CharacterModal.#Tag.Div);
-          knownByGroup.className = CharacterModal.#Css.FieldGroup;
-          const knownByLabel = this.#documentRef.createElement(CharacterModal.#Tag.Span);
-          knownByLabel.className = CharacterModal.#Css.ControlLabel;
-          knownByLabel.textContent = CharacterModal.#Copy.HiddenFeaturesKnownByLabel;
-          const knownByGrid = this.#documentRef.createElement(CharacterModal.#Tag.Div);
-          knownByGrid.className = CharacterModal.#Css.CheckboxGrid;
-          const selectedKnowers = new Set(state.values.hiddenFeaturesKnownBy);
-          for (const knowerChoice of knowerChoices) {
-            const knowerRow = this.#documentRef.createElement(CharacterModal.#Tag.Label);
-            knowerRow.className = CharacterModal.#Css.CheckboxRow;
-            const knowerCheck = this.#documentRef.createElement(CharacterModal.#Tag.Input);
-            knowerCheck.id = `${CharacterModal.#Ids.HiddenKnownByPrefix}${knowerChoice.id}`;
-            knowerCheck.type = CharacterModal.#Attr.CheckboxType;
-            knowerCheck.checked = selectedKnowers.has(knowerChoice.id);
-            knowerCheck.disabled = state.busy;
-            knowerCheck.addEventListener(CharacterModal.#Event.Change, () => {
-              if (knowerCheck.checked) {
-                if (!state.values.hiddenFeaturesKnownBy.includes(knowerChoice.id)) {
-                  state.values.hiddenFeaturesKnownBy = [...state.values.hiddenFeaturesKnownBy, knowerChoice.id];
+          cardSection.content.append(
+            this.#buildCheckboxGroupField({
+              labelText: CharacterModal.#Copy.HiddenFeaturesKnownByLabel,
+              idPrefix: CharacterModal.#Ids.HiddenKnownByPrefix,
+              choices: knowerChoices,
+              selectedIds: state.values.hiddenFeaturesKnownBy,
+              disabled: state.busy,
+              onToggle: (choiceId, checked) => {
+                if (checked) {
+                  if (!state.values.hiddenFeaturesKnownBy.includes(choiceId)) {
+                    state.values.hiddenFeaturesKnownBy = [...state.values.hiddenFeaturesKnownBy, choiceId];
+                  }
+                } else {
+                  state.values.hiddenFeaturesKnownBy = state.values.hiddenFeaturesKnownBy.filter(
+                    (existingId) => existingId !== choiceId,
+                  );
                 }
-              } else {
-                state.values.hiddenFeaturesKnownBy = state.values.hiddenFeaturesKnownBy.filter(
-                  (existingId) => existingId !== knowerChoice.id,
-                );
-              }
-            });
-            const knowerName = this.#documentRef.createElement(CharacterModal.#Tag.Span);
-            knowerName.textContent = knowerChoice.label;
-            knowerRow.append(knowerCheck, knowerName);
-            knownByGrid.append(knowerRow);
-          }
-          knownByGroup.append(knownByLabel, knownByGrid);
-          cardSection.content.append(knownByGroup);
+              },
+            }),
+          );
         }
       }
       if (section.hasExamples) {
@@ -2153,6 +2270,173 @@ export class CharacterModal {
       } else {
         editRightCol.append(cardSection.details);
       }
+    }
+
+    const editCharacterId = state.character?.id ?? null;
+    const currentParsedDomains = new Set(
+      GlossaryTab.parseKnowledgeDomains(state.values.knowledgeDomainsText).domains,
+    );
+    const validGlossaryEntries = state.glossaryEntries.filter(
+      (entry) =>
+        entry !== null &&
+        typeof entry === CharacterModal.#Type.Object &&
+        typeof entry.id === CharacterModal.#Type.String &&
+        entry.id.length > CharacterModal.#Numbers.Zero,
+    );
+    const glossaryById = new Map(validGlossaryEntries.map((entry) => [entry.id, entry]));
+    const deepGlossaryEntries = validGlossaryEntries.filter(
+      (entry) =>
+        typeof entry.deepNotes === CharacterModal.#Type.String &&
+        entry.deepNotes.trim().length > CharacterModal.#Numbers.Zero,
+    );
+    const deepGlossaryIds = new Set(deepGlossaryEntries.map((entry) => entry.id));
+    const glossaryChoices = [
+      ...deepGlossaryEntries.map((entry) => {
+        const entryDomains = GlossaryTab.parseKnowledgeDomains(entry.knowledgeDomains).domains;
+        const hintEl = this.#documentRef.createElement(CharacterModal.#Tag.Span);
+        hintEl.className = entryDomains.some((domain) => currentParsedDomains.has(domain))
+          ? CharacterModal.#Css.KnowsAboutHint
+          : CharacterModal.#Css.KnowsAboutHintHidden;
+        hintEl.textContent = CharacterModal.#Copy.ViaDomainHint;
+        domainHintTrackers.push({ domains: entryDomains, hintEl });
+        return {
+          id: entry.id,
+          label: typeof entry.term === CharacterModal.#Type.String && entry.term.trim().length > CharacterModal.#Numbers.Zero
+            ? entry.term
+            : entry.id,
+          badgeText: GlossaryTab.categoryLabel(entry.category),
+          hintEl,
+        };
+      }),
+      ...state.values.knownGlossaryIds
+        .filter((entryId) => !deepGlossaryIds.has(entryId))
+        .map((extraId) => {
+          const matchedEntry = glossaryById.get(extraId) ?? null;
+          if (matchedEntry !== null) {
+            return {
+              id: extraId,
+              label: typeof matchedEntry.term === CharacterModal.#Type.String &&
+                matchedEntry.term.trim().length > CharacterModal.#Numbers.Zero
+                ? matchedEntry.term
+                : extraId,
+              badgeText: GlossaryTab.categoryLabel(matchedEntry.category),
+              hintEl: null,
+            };
+          }
+          return {
+            id: extraId,
+            label: `${extraId}${CharacterModal.#Copy.RemovedKnowerSuffix}`,
+            badgeText: null,
+            hintEl: null,
+          };
+        }),
+    ];
+
+    const validCastMembers = state.castCharacters.filter(
+      (member) =>
+        member !== null &&
+        typeof member === CharacterModal.#Type.Object &&
+        typeof member.id === CharacterModal.#Type.String &&
+        member.id.length > CharacterModal.#Numbers.Zero,
+    );
+    const castById = new Map(validCastMembers.map((member) => [member.id, member]));
+    const hiddenFeatureSubjects = validCastMembers.filter(
+      (member) =>
+        member.archived !== true &&
+        member.id !== editCharacterId &&
+        typeof member.card?.hiddenFeatures === CharacterModal.#Type.String &&
+        member.card.hiddenFeatures.trim().length > CharacterModal.#Numbers.Zero,
+    );
+    const hiddenFeatureSubjectIds = new Set(hiddenFeatureSubjects.map((member) => member.id));
+    const hiddenFeatureChoices = [
+      ...hiddenFeatureSubjects.map((member) => ({
+        id: member.id,
+        label: typeof member.name === CharacterModal.#Type.String && member.name.trim().length > CharacterModal.#Numbers.Zero
+          ? member.name
+          : member.id,
+      })),
+      ...state.values.knownHiddenFeatureCharacterIds
+        .filter((subjectId) => subjectId !== editCharacterId && !hiddenFeatureSubjectIds.has(subjectId))
+        .map((extraId) => {
+          const matchedMember = castById.get(extraId) ?? null;
+          if (matchedMember !== null) {
+            const memberLabel = typeof matchedMember.name === CharacterModal.#Type.String &&
+              matchedMember.name.trim().length > CharacterModal.#Numbers.Zero
+              ? matchedMember.name
+              : extraId;
+            return {
+              id: extraId,
+              label: matchedMember.archived === true
+                ? `${memberLabel}${CharacterModal.#Copy.ArchivedKnowerSuffix}`
+                : memberLabel,
+            };
+          }
+          return {
+            id: extraId,
+            label: `${extraId}${CharacterModal.#Copy.RemovedKnowerSuffix}`,
+          };
+        }),
+    ];
+
+    if (
+      glossaryChoices.length > CharacterModal.#Numbers.Zero ||
+      hiddenFeatureChoices.length > CharacterModal.#Numbers.Zero
+    ) {
+      const knowsAboutCollapsible = CollapsibleSection.build({
+        documentRef: this.#documentRef,
+        id: `${CharacterModal.#SectionIdPrefix}${CharacterModal.#KnowsAboutSectionKey}`,
+        key: CharacterModal.#KnowsAboutSectionKey,
+        title: CharacterModal.#Copy.KnowsAboutTitle,
+        openKeys: state.openEditSections,
+      });
+      if (glossaryChoices.length > CharacterModal.#Numbers.Zero) {
+        knowsAboutCollapsible.content.append(
+          this.#buildCheckboxGroupField({
+            labelText: CharacterModal.#Copy.KnownGlossaryLabel,
+            idPrefix: CharacterModal.#Ids.KnownGlossaryPrefix,
+            choices: glossaryChoices,
+            selectedIds: state.values.knownGlossaryIds,
+            disabled: state.busy,
+            onToggle: (choiceId, checked) => {
+              if (checked) {
+                if (!state.values.knownGlossaryIds.includes(choiceId)) {
+                  state.values.knownGlossaryIds = [...state.values.knownGlossaryIds, choiceId];
+                }
+              } else {
+                state.values.knownGlossaryIds = state.values.knownGlossaryIds.filter(
+                  (existingId) => existingId !== choiceId,
+                );
+              }
+            },
+          }),
+        );
+      }
+      if (hiddenFeatureChoices.length > CharacterModal.#Numbers.Zero) {
+        knowsAboutCollapsible.content.append(
+          this.#buildCheckboxGroupField({
+            labelText: CharacterModal.#Copy.KnownHiddenFeaturesLabel,
+            idPrefix: CharacterModal.#Ids.KnownHiddenFeaturePrefix,
+            choices: hiddenFeatureChoices,
+            selectedIds: state.values.knownHiddenFeatureCharacterIds,
+            disabled: state.busy,
+            onToggle: (choiceId, checked) => {
+              if (checked) {
+                if (!state.values.knownHiddenFeatureCharacterIds.includes(choiceId)) {
+                  state.values.knownHiddenFeatureCharacterIds = [
+                    ...state.values.knownHiddenFeatureCharacterIds,
+                    choiceId,
+                  ];
+                }
+              } else {
+                state.values.knownHiddenFeatureCharacterIds = state.values.knownHiddenFeatureCharacterIds.filter(
+                  (existingId) => existingId !== choiceId,
+                );
+              }
+            },
+          }),
+        );
+      }
+      editRightCol.append(knowsAboutCollapsible.details);
     }
 
     if (this.#lorebook !== null) {
@@ -2270,11 +2554,16 @@ export class CharacterModal {
       const trimmedOverride = state.values.modelOverride.trim();
       const trimmedInitials = state.values.avatarInitials.trim();
 
+      const submitCharacterId = state.character?.id ?? null;
       const payload = {
         name: trimmedSubmitName,
         slug: normalizedSlug,
         aliases,
         knowledgeDomains: domainsCheck.domains,
+        knownGlossaryIds: [...state.values.knownGlossaryIds],
+        knownHiddenFeatureCharacterIds: state.values.knownHiddenFeatureCharacterIds.filter(
+          (subjectId) => subjectId !== submitCharacterId,
+        ),
         tier: state.values.tier,
         isPlayer: state.values.isPlayer,
         modelOverride: trimmedOverride.length > CharacterModal.#Numbers.Zero ? trimmedOverride : null,
@@ -2442,16 +2731,7 @@ export class CharacterModal {
       if (trimmed.length === CharacterModal.#Numbers.Zero) {
         continue;
       }
-      const row = this.#documentRef.createElement(CharacterModal.#Tag.Div);
-      row.className = CharacterModal.#Css.FieldRow;
-      const labelEl = this.#documentRef.createElement(CharacterModal.#Tag.Span);
-      labelEl.className = CharacterModal.#Css.FieldLabel;
-      labelEl.textContent = spec.label;
-      const valueEl = this.#documentRef.createElement(CharacterModal.#Tag.Paragraph);
-      valueEl.className = CharacterModal.#Css.FieldValue;
-      valueEl.textContent = trimmed;
-      row.append(labelEl, valueEl);
-      rows.push(row);
+      rows.push(this.#buildViewFieldRow(spec.label, trimmed));
     }
     if (rows.length === CharacterModal.#Numbers.Zero) {
       return null;
@@ -2460,6 +2740,63 @@ export class CharacterModal {
     listEl.className = CharacterModal.#Css.FieldGrid;
     listEl.append(...rows);
     return listEl;
+  }
+
+  /**
+   * @param {string} labelText
+   * @param {string} valueText
+   * @returns {HTMLElement}
+   */
+  #buildViewFieldRow(labelText, valueText) {
+    const row = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+    row.className = CharacterModal.#Css.FieldRow;
+    const labelEl = this.#documentRef.createElement(CharacterModal.#Tag.Span);
+    labelEl.className = CharacterModal.#Css.FieldLabel;
+    labelEl.textContent = labelText;
+    const valueEl = this.#documentRef.createElement(CharacterModal.#Tag.Paragraph);
+    valueEl.className = CharacterModal.#Css.FieldValue;
+    valueEl.textContent = valueText;
+    row.append(labelEl, valueEl);
+    return row;
+  }
+
+  /**
+   * @param {{labelText: string, idPrefix: string, choices: ReadonlyArray<{id: string, label: string, badgeText?: string | null, hintEl?: HTMLElement | null}>, selectedIds: ReadonlyArray<string>, disabled: boolean, onToggle: (choiceId: string, checked: boolean) => void}} config
+   * @returns {HTMLElement}
+   */
+  #buildCheckboxGroupField({ labelText, idPrefix, choices, selectedIds, disabled, onToggle }) {
+    const group = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+    group.className = CharacterModal.#Css.FieldGroup;
+    const groupLabel = this.#documentRef.createElement(CharacterModal.#Tag.Span);
+    groupLabel.className = CharacterModal.#Css.ControlLabel;
+    groupLabel.textContent = labelText;
+    const grid = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+    grid.className = CharacterModal.#Css.CheckboxGrid;
+    const selectedSet = new Set(selectedIds);
+    for (const choice of choices) {
+      const row = this.#documentRef.createElement(CharacterModal.#Tag.Label);
+      row.className = CharacterModal.#Css.CheckboxRow;
+      const checkbox = this.#documentRef.createElement(CharacterModal.#Tag.Input);
+      checkbox.id = `${idPrefix}${choice.id}`;
+      checkbox.type = CharacterModal.#Attr.CheckboxType;
+      checkbox.checked = selectedSet.has(choice.id);
+      checkbox.disabled = disabled;
+      checkbox.addEventListener(CharacterModal.#Event.Change, () => {
+        onToggle(choice.id, checkbox.checked);
+      });
+      const nameSpan = this.#documentRef.createElement(CharacterModal.#Tag.Span);
+      nameSpan.textContent = choice.label;
+      row.append(checkbox, nameSpan);
+      if (typeof choice.badgeText === CharacterModal.#Type.String && choice.badgeText.length > CharacterModal.#Numbers.Zero) {
+        row.append(this.#buildPill(choice.badgeText));
+      }
+      if (choice.hintEl !== undefined && choice.hintEl !== null) {
+        row.append(choice.hintEl);
+      }
+      grid.append(row);
+    }
+    group.append(groupLabel, grid);
+    return group;
   }
 
   /**

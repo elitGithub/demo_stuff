@@ -145,6 +145,7 @@ export class WorldsApp {
   static #BrainRefreshEvents = Object.freeze(['character_done', 'done']);
   static #BrainCount = Object.freeze({ Pending: 'pending', NeedsReview: 'needsReview', Step: 1 });
   static #GlossaryPageSize = 25;
+  static #GlossaryFetchLimit = 50;
   static #EncountersPageSize = 25;
   static #NpcPresence = Object.freeze({
     Active: 'active',
@@ -358,6 +359,9 @@ export class WorldsApp {
   #activeCharacters = [];
   #activeEncounterNpcs = [];
   #activeHooks = [];
+  #allCampaignGlossary = [];
+  #allGlossaryLoadedCampaignId = null;
+  #allGlossaryLoadSeq = 0;
   #castIncludeArchived = false;
   #castQuery = '';
   #castRequestSeq = 0;
@@ -718,6 +722,7 @@ export class WorldsApp {
               campaignId: currentCampaign.id,
               campaignTitle: currentCampaign.title ?? WorldsApp.#EmptyText,
               castCharacters: this.#activeCharacters,
+              glossaryEntries: this.#allCampaignGlossary,
               mode: WorldsApp.#CharacterModalMode.View,
               presence: this.#characterPresence(latestCharacter.id),
               showPresence: this.#showCharacterPresence(currentCampaign, latestCharacter),
@@ -728,6 +733,9 @@ export class WorldsApp {
               modelCatalogError: this.#modelCatalogError,
               onRefreshModels: () => this.#loadModels(true),
             });
+            if (this.#allGlossaryLoadedCampaignId !== currentCampaign.id) {
+              void this.#loadAllCampaignGlossary(currentCampaign.id);
+            }
           },
         });
       },
@@ -776,7 +784,30 @@ export class WorldsApp {
             });
           }
         }
-        await this.#refreshCast({ includeArchived: this.#castIncludeArchived });
+        const refreshTasks = [
+          this.#refreshCast({ includeArchived: this.#castIncludeArchived }),
+          this.#loadAllCampaignGlossary(campaignId),
+        ];
+        if (this.#inspectorDrawer.getActiveTab() === WorldsApp.#GlossaryTabId) {
+          refreshTasks.push(
+            this.#loadGlossary(campaignId, {
+              query: this.#inspectorDrawer.getGlossaryQuery(),
+              category: this.#inspectorDrawer.getGlossaryCategory(),
+            }),
+          );
+        }
+        await Promise.all(refreshTasks);
+        if (
+          this.#activeCampaignId === campaignId &&
+          this.#characterModal.isOpen() &&
+          savedCharacter !== null &&
+          typeof savedCharacter === WorldsApp.#ValueType.Object
+        ) {
+          this.#characterModal.updateCharacter(savedCharacter, {
+            castCharacters: this.#activeCharacters,
+            glossaryEntries: this.#allCampaignGlossary,
+          });
+        }
         return savedCharacter;
       },
     });
@@ -1044,17 +1075,22 @@ export class WorldsApp {
           await this.#setCharacterPresence(characterId, mode);
         },
         onAddCharacter: () => {
+          const activeId = this.#activeCampaignId;
           this.#characterModal.open({
             character: null,
-            campaignId: this.#activeCampaignId,
+            campaignId: activeId,
             campaignTitle: this.#getActiveCampaign()?.title ?? WorldsApp.#EmptyText,
             castCharacters: this.#activeCharacters,
+            glossaryEntries: this.#allCampaignGlossary,
             mode: WorldsApp.#CharacterModalMode.Edit,
             modelCatalog: this.#modelCatalog,
             modelCatalogLoading: this.#modelCatalogLoading,
             modelCatalogError: this.#modelCatalogError,
             onRefreshModels: () => this.#loadModels(true),
           });
+          if (activeId !== null && this.#allGlossaryLoadedCampaignId !== activeId) {
+            void this.#loadAllCampaignGlossary(activeId);
+          }
         },
         onOpenCharacter: async (character, triggerElement = null) => {
           await this.#openCharacterPopup(character.id, triggerElement, { throwOnError: true });
@@ -1565,12 +1601,7 @@ export class WorldsApp {
             return;
           }
           await this.#api.createGlossaryEntry(campaignId, payload);
-          if (this.#activeCampaignId === campaignId) {
-            await this.#loadGlossary(campaignId, {
-              query: this.#inspectorDrawer.getGlossaryQuery(),
-              category: this.#inspectorDrawer.getGlossaryCategory(),
-            });
-          }
+          await this.#refreshAfterGlossaryChange(campaignId);
         },
         /**
          * @param {string} entryId
@@ -1584,12 +1615,7 @@ export class WorldsApp {
             return;
           }
           await this.#api.updateGlossaryEntry(campaignId, entryId, patch);
-          if (this.#activeCampaignId === campaignId) {
-            await this.#loadGlossary(campaignId, {
-              query: this.#inspectorDrawer.getGlossaryQuery(),
-              category: this.#inspectorDrawer.getGlossaryCategory(),
-            });
-          }
+          await this.#refreshAfterGlossaryChange(campaignId);
         },
         /**
          * @param {{guidance?: string, count?: number, modelOverride?: string | null}} payload
@@ -1643,12 +1669,7 @@ export class WorldsApp {
              */
             onConfirm: async () => {
               await this.#api.deleteGlossaryEntry(campaignId, entry.id);
-              if (this.#activeCampaignId === campaignId) {
-                await this.#loadGlossary(campaignId, {
-                  query: this.#inspectorDrawer.getGlossaryQuery(),
-                  category: this.#inspectorDrawer.getGlossaryCategory(),
-                });
-              }
+              await this.#refreshAfterGlossaryChange(campaignId);
             },
           });
         },
@@ -2323,11 +2344,13 @@ export class WorldsApp {
         await Promise.all([
           this.#loadEncounterNpcs(campaignId, { loadSeq }),
           this.#loadHooks(campaignId, { loadSeq }),
+          this.#loadAllCampaignGlossary(campaignId, { loadSeq }),
         ]);
       } else {
         await Promise.all([
           this.#loadEncounterNpcs(campaignId, { loadSeq }),
           this.#loadHooks(campaignId, { loadSeq }),
+          this.#loadAllCampaignGlossary(campaignId, { loadSeq }),
           this.#refreshFindings(campaignId, { loadSeq }),
           this.#refreshMemory(campaignId, { loadSeq }),
           this.#refreshRulings(campaignId, { loadSeq }),
@@ -2487,6 +2510,9 @@ export class WorldsApp {
       this.#brainRefreshTimer = null;
     }
     this.#glossaryLoadSeq += 1;
+    this.#allGlossaryLoadSeq += WorldsApp.#One;
+    this.#allCampaignGlossary = [];
+    this.#allGlossaryLoadedCampaignId = null;
     this.#hooksLoadSeq += 1;
     this.#encountersLoadSeq += 1;
     this.#characterPopupRequestSeq += 1;
@@ -2497,6 +2523,79 @@ export class WorldsApp {
       this.#castAbortController = null;
     }
     this.#castQuery = '';
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{loadSeq?: number | null}} [options]
+   * @returns {Promise<Array<object>>}
+   */
+  async #loadAllCampaignGlossary(campaignId, { loadSeq = null } = {}) {
+    if (
+      typeof campaignId !== WorldsApp.#ValueType.String ||
+      campaignId.length === WorldsApp.#Zero ||
+      this.#activeCampaignId !== campaignId
+    ) {
+      return [];
+    }
+    this.#allGlossaryLoadSeq += WorldsApp.#One;
+    const requestSeq = this.#allGlossaryLoadSeq;
+    const collected = [];
+    let afterCursor = null;
+    try {
+      while (true) {
+        const page = await this.#api.listGlossary(campaignId, {
+          limit: WorldsApp.#GlossaryFetchLimit,
+          after: afterCursor,
+        });
+        if (
+          this.#activeCampaignId !== campaignId ||
+          requestSeq !== this.#allGlossaryLoadSeq ||
+          (loadSeq !== null && loadSeq !== this.#campaignLoadSeq)
+        ) {
+          return [];
+        }
+        collected.push(...(page.items ?? []));
+        if (page.nextCursor === null || page.nextCursor === undefined) {
+          break;
+        }
+        afterCursor = page.nextCursor;
+      }
+      this.#allCampaignGlossary = collected;
+      this.#allGlossaryLoadedCampaignId = campaignId;
+      if (this.#characterModal.isOpen()) {
+        this.#characterModal.setGlossaryEntries(collected);
+      }
+      return collected;
+    } catch (loadError) {
+      if (
+        this.#activeCampaignId === campaignId &&
+        requestSeq === this.#allGlossaryLoadSeq &&
+        (loadSeq === null || loadSeq === this.#campaignLoadSeq)
+      ) {
+        this.#setGlobalBanner(ErrorText.of(loadError), WorldsApp.#BannerLevel.Danger);
+      }
+      return [];
+    }
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  async #refreshAfterGlossaryChange(campaignId) {
+    if (this.#activeCampaignId !== campaignId) {
+      return;
+    }
+    await Promise.all([
+      this.#loadGlossary(campaignId, {
+        query: this.#inspectorDrawer.getGlossaryQuery(),
+        category: this.#inspectorDrawer.getGlossaryCategory(),
+      }),
+      this.#loadAllCampaignGlossary(campaignId),
+      this.#refreshCast({ includeArchived: this.#castIncludeArchived }),
+    ]);
   }
 
   /**
@@ -3109,7 +3208,10 @@ export class WorldsApp {
     this.#syncComposerSuggestions();
     if (this.#characterModal.isOpen()) {
       for (const charEntry of allActiveCast) {
-        this.#characterModal.updateCharacter(charEntry);
+        this.#characterModal.updateCharacter(charEntry, {
+          castCharacters: allActiveCast,
+          glossaryEntries: this.#allCampaignGlossary,
+        });
       }
     }
   }
@@ -3500,7 +3602,11 @@ export class WorldsApp {
     this.#characterPopupRequestSeq += WorldsApp.#One;
     const requestSeq = this.#characterPopupRequestSeq;
     try {
-      const fullCharacter = await this.#api.getCharacter(campaignId, characterId);
+      const needsGlossary = this.#allGlossaryLoadedCampaignId !== campaignId;
+      const [fullCharacter] = await Promise.all([
+        this.#api.getCharacter(campaignId, characterId),
+        needsGlossary ? this.#loadAllCampaignGlossary(campaignId) : Promise.resolve(this.#allCampaignGlossary),
+      ]);
       if (this.#activeCampaignId !== campaignId || requestSeq !== this.#characterPopupRequestSeq) {
         return;
       }
@@ -3513,6 +3619,7 @@ export class WorldsApp {
         campaignId,
         campaignTitle: campaign.title ?? WorldsApp.#EmptyText,
         castCharacters: this.#activeCharacters,
+        glossaryEntries: this.#allCampaignGlossary,
         mode: WorldsApp.#CharacterModalMode.View,
         presence: this.#characterPresence(characterId),
         showPresence: this.#showCharacterPresence(campaign, fullCharacter),

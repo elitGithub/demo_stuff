@@ -196,3 +196,52 @@ Adapted and unified from `Medieval_Fantasy.txt`, `Fantasy_World.txt`, `Magic_Att
   8. **Tralliska's Trail & The Vessel Hunt:** Rumors of "the Gray Wanderer" point toward Tralliska — while Astorion's and Solene's agents quietly hunt her artificial-body craft to bypass Celestial body-restoration costs.
   9. **Solene's Ancient Construct (Tiriath Thread):** Whispers from the elven sub-continent of Tiriath tell of Lord Evander Belmere funding deep expeditions to awaken a buried War-of-Elune monster/construct.
   10. **Echo of a Benevolent Celestial:** A surviving shrine or dying echo of one of the benevolent Celestials from 15,000 years ago surfaces in the ruins, testing Frost's 12,000-year hatred of their entire kind.
+
+---
+
+## 10. Knowledge Domains, Glossary Gating & Hidden Feature Visibility
+
+Aligned with [finally-unsealed-expanded.json](file:///var/www/demo_stuff/universe/seed-plots/finally-unsealed-expanded.json) under Schema v21 relational knowledge:
+
+### Character Knowledge Domains
+| Character | Slug | `knowledgeDomains` |
+| --- | --- | --- |
+| Frost Stormcrown (Player) | `frost-stormcrown` | `pre_schism`, `arcane_theory` |
+| Lysandra Mirelen | `lysandra-mirelen` | `court_politics`, `elven_heritage` |
+| Taryn Greymark | `taryn-greymark` | `arcane_theory`, `elven_heritage` |
+| Morwen Halgrave | `morwen-halgrave` | `martial_guild`, `elven_heritage` |
+| Sylphira Redbrook | `sylphira-redbrook` | `martial_guild`, `underworld`, `elven_heritage` |
+| Tralliska the Gray | `tralliska-the-gray` | `pre_schism`, `arcane_theory` |
+| Inquisitor Clara Veren | `clara-veren` | `church_doctrine`, `court_politics` |
+| Harlan Pike | `harlan-pike` | `martial_guild` |
+| Nora Bramble | `nora-bramble` | *(none)* |
+| Bastian Hale | `bastian-hale` | `underworld`, `court_politics` |
+| Lord Edric Halloway | `edric-halloway` | `court_politics` |
+| General Henrik Stannard | `henrik-stannard` | `martial_guild`, `court_politics` |
+| Gundar Brassforge | `gundar-brassforge` | `dwarven_craft` |
+| Lord Evander Belmere | `evander-belmere` | `pre_schism`, `arcane_theory`, `court_politics`, `elven_heritage` |
+| Astorion | `astorion` | `pre_schism`, `arcane_theory` |
+
+### Character `hiddenFeatures` Visibility Boundaries
+Only surface-observable appearance stays in `age`, `hair`, `eyes`, `height`, `body`, `face`, and `features`; secrets live strictly in `hiddenFeatures` with explicit Turn-0 `hiddenFeaturesKnownBy` links:
+- **Frost Stormcrown (`frost-stormcrown`):** Apparent age `"Appears late 20s to early 30s (ageless)"` and scrubbed surface face description; `hiddenFeatures` holds Silver-Skin armor nature and 12,000+ true age; `hiddenFeaturesKnownBy`: `["tralliska-the-gray"]`.
+- **Tralliska the Gray (`tralliska-the-gray`):** Apparent age `"Appears mid-30s"` and surface traveler appearance (`"Slate-gray hair"`, `"5'8\""`, `"Spare, poised traveler's build"`) with zero vessel-swapping hints in public fields; `hiddenFeatures` holds immortal mana-core vessel craft, pre-Schism resonance, and 12,000+ true age; `hiddenFeaturesKnownBy`: `["frost-stormcrown"]`.
+- **Lord Evander Belmere (`evander-belmere`):** Apparent age `"340"` and scrubbed court appearance; `hiddenFeatures` holds possession by Solene (>15,000 years old) and the subtle iris shimmer; `hiddenFeaturesKnownBy`: `[]`.
+- **Astorion (`astorion`):** Apparent age `"Appears mid-30s (ageless)"` and surface frail regal frame (`"Tall, gauntly regal frame carrying quiet physical frailty"`) with zero incarnation hints in public fields; `hiddenFeatures` holds collarbone mana-burn veins from Forbidden-Sorcery re-embodiment and 15,000+ true age; `hiddenFeaturesKnownBy`: `[]`.
+- **Bastian Hale (`bastian-hale`):** `hiddenFeatures` holds his concealed sleeve stiletto; `hiddenFeaturesKnownBy`: `[]`.
+
+### Glossary Common (`definition`) vs. Gated (`deepNotes`) Split
+All 15 entries retain their Director-only `secretNotes`. Five common entries (`Waking Ancient Creatures & Monster Ecology`, `Bellford & The Free City-States`, `Currency & Daily Economy`, `The Glass-Fissure Vault`, `Silver-Skin & Pre-Schism Relics`) carry no `deepNotes` or domain gate (`knowledgeDomains: []`, `knownBy: []`). Ten specialist entries split common folklore (`definition`) from specialist detail (`deepNotes`):
+- **The Great Schism & War of Elune** (`arcane_theory`, `church_doctrine`, `pre_schism`): common Schism/Shattersea folklore vs. ~7,140-year consensus, War of Elune scripture, and dismissal of Fa-Anoum.
+- **Magic, Barrier Rune Circles & Forbidden Sorcery** (`arcane_theory`, `pre_schism`): common spoken casting, 1.5x–2x Physical Enhancement, Mana Depletion, D-rank stigma, and outlawed Sorcery vs. words/image/will elemental alignment (including Darkness / Omen Children), bloated modern barrier geometry, and chantless-casting theory.
+- **The Adventurer's Guild** (`martial_guild`, `underworld`): common F-to-S ranks, 5% cut, and Guild Cards vs. exact tier-gating rules, criminal ban, and Bellford's C/B-rank losses.
+- **Kingdom of Aldermere** (`court_politics`, `martial_guild`, `church_doctrine`): common feudal kingdom and House Mirelen stripping vs. seven-grade Knight Orders, Commissioner Halloway's seizure, and General Stannard's buildup.
+- **The Scripture Order** (`church_doctrine`, `court_politics`): common benevolent-Celestial state church and Inquisitors vs. Light/purification doctrine, scrying/ward networks, and cross-border warrant jurisdiction.
+- **The Mage Tower & Legendary Founders** (`arcane_theory`, `court_politics`, `church_doctrine`): common veneration of the five mythic founders vs. spell-licensing monopoly, rank grading, fragment hoarding, and D-rank barrier sneering.
+- **The Ironspine Holds** (`dwarven_craft`, `martial_guild`): common mountain holds, steel, ale, and oaths vs. Council of Lords governance, rune-forged arms trade, and deep-shaft ancient beasts.
+- **Tiriath & Elven Society** (`elven_heritage`, `court_politics`): common sub-continent and bloodline courts vs. Forest/Silver vs. High Elf lifespans, low fertility, fierce kin protection, and dishonor stigma.
+- **Cabal of the Returning Crown** (`underworld`, `church_doctrine`, `arcane_theory`; `knownBy`: `["bastian-hale", "astorion", "evander-belmere"]`): empty `definition` (unknown to ordinary folk); whispered Witch Cult rumors live strictly in `deepNotes`.
+- **Merchant, Financial & Underworld Guilds** (`underworld`, `court_politics`): common Merchant (5% cut, slave-trade ban), Appraiser, Artisan, and Mercenary charters vs. relic valuation politics and dockside Thieves'/Assassins' Guilds.
+
+### Cast-Scoped `knowledge` Lorebook Entries
+Private per-character intel lives in `lorebookEntries` with `kind: "knowledge"` (never on the player card and never filed into `scribe_books`) for **Tralliska the Gray** (`The Old Era`, `Celestial Hunters`), **Inquisitor Clara Veren** (`Glass-Fissure Mana Spike`), **Bastian Hale** (`Glass-Fissure Vault`, `House Mirelen Downfall`), **Lord Edric Halloway** (`House Mirelen Charter`), **Lord Evander Belmere** (`Frost Stormcrown`, `Tralliska the Gray`), and **Astorion** (`Glass-Fissure Vault`, `Tralliska the Gray`).

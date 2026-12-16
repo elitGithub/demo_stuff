@@ -247,11 +247,13 @@ export class BuilderDraftState {
   static LorebookKind = Object.freeze({
     Status: 'status',
     Relationship: 'relationship',
+    Knowledge: 'knowledge',
   });
 
   static LorebookKinds = Object.freeze([
     Object.freeze({ value: 'status', label: 'Status' }),
     Object.freeze({ value: 'relationship', label: 'Relationship' }),
+    Object.freeze({ value: 'knowledge', label: 'Knowledge' }),
     Object.freeze({ value: 'want', label: 'Want' }),
     Object.freeze({ value: 'belief', label: 'Belief' }),
     Object.freeze({ value: 'like', label: 'Like' }),
@@ -1115,7 +1117,7 @@ export class BuilderDraftState {
         tier: member.tier,
         present: Boolean(member.present),
         card: BuilderDraftState.buildCardPayload(member.card, member.speechExamples),
-        lorebookEntries: BuilderDraftState.#mapLorebookEntries(member.lorebookEntries),
+        lorebookEntries: BuilderDraftState.mapLorebookEntries(member.lorebookEntries),
       }));
   }
 
@@ -2022,15 +2024,26 @@ export class BuilderDraftState {
    * @param {Array<{kind: string, about: string | null, text: string}>} entries
    * @returns {Array<{kind: string, about: string | null, text: string}>}
    */
-  static #mapLorebookEntries(entries) {
+  static mapLorebookEntries(entries) {
+    const cfg = BuilderDraftState.#Settings;
+    const limits = BuilderDraftState.Limits;
     if (!Array.isArray(entries)) {
       return [];
     }
-    return entries.map((entry) => ({
-      kind: entry.kind,
-      about: entry.kind === BuilderDraftState.LorebookKind.Relationship ? entry.about : null,
-      text: entry.text,
-    }));
+    return entries.map((entry) => {
+      let mappedAbout = null;
+      if (entry.kind === BuilderDraftState.LorebookKind.Relationship) {
+        mappedAbout = typeof entry.about === cfg.ValueType.String ? entry.about.trim() : null;
+      } else if (entry.kind === BuilderDraftState.LorebookKind.Knowledge) {
+        const trimmedAbout = typeof entry.about === cfg.ValueType.String ? entry.about.trim() : cfg.Empty;
+        mappedAbout = trimmedAbout.length > limits.Zero ? trimmedAbout : null;
+      }
+      return {
+        kind: entry.kind,
+        about: mappedAbout,
+        text: entry.text,
+      };
+    });
   }
 
   /**
@@ -2143,6 +2156,21 @@ export class BuilderDraftState {
             break;
           }
           seenRelationships.add(foldedAbout);
+        } else if (entry.kind === BuilderDraftState.LorebookKind.Knowledge) {
+          const cleanAbout = typeof entry.about === cfg.ValueType.String ? entry.about.trim() : cfg.Empty;
+          if (cleanAbout.length > limits.Zero) {
+            if (
+              Array.from(cleanAbout).length > limits.MaxLorebookAboutLength ||
+              cfg.Patterns.SingleLineForbidden.test(cleanAbout)
+            ) {
+              errors.push({ section, fieldId: loreFieldId, message: cfg.Errors.LorebookAboutInvalid });
+              break;
+            }
+            if (!cfg.Patterns.NameChar.test(cleanAbout)) {
+              errors.push({ section, fieldId: loreFieldId, message: cfg.Errors.LorebookAboutNeedsName });
+              break;
+            }
+          }
         } else if (entry.kind === BuilderDraftState.LorebookKind.Status) {
           if (hasStatus) {
             errors.push({ section, fieldId: loreFieldId, message: cfg.Errors.LorebookDuplicateStatus });
@@ -2191,7 +2219,7 @@ export class BuilderDraftState {
         ? BuilderDraftState.Tier.Recurring
         : BuilderDraftState.Tier.Main;
       dto.present = Boolean(character.present);
-      dto.lorebookEntries = BuilderDraftState.#mapLorebookEntries(character.lorebookEntries);
+      dto.lorebookEntries = BuilderDraftState.mapLorebookEntries(character.lorebookEntries);
     }
     return dto;
   }

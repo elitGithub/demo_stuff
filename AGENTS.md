@@ -10,7 +10,7 @@ The index of demos is in `README.md`. Each demo has its own README or DEMO.md wi
 
 ## Operator laws (apply in every folder here)
 
-- **No database access without the operator's approval:** no queries, no tinker, no migrations, no database CLI, no script that bootstraps an app to touch a connection. Present the SQL or command and let the operator run it.
+- **No database access without the operator's approval:** no queries, no tinker, no migrations, no database CLI, and no ad-hoc inline scripts (`node -e`, `php -r`, `python -c`) that bootstrap app configs, stores, or servers. All runtime debugging must go through isolated test files (`node --test`, `phpunit`) using explicit temp or in-memory databases; carry this ban verbatim into every implementer brief. Present any live SQL or command and let the operator run it.
 - **Git is read-only for agents:** `status`, `diff`, `log`, `show`, `blame` only. Never stash, checkout, reset, add, commit, push or clean. The operator commits, one task per commit.
 - **Every `php artisan` command needs the operator's approval of that exact command before it runs**, one approval per run. `make:*` generators have standing approval. The operator may grant a folder-scoped standing authorization for a session; it never extends outside that folder.
 - **No dependency is added or changed** (Composer, npm, anything) without the operator's explicit approval. Ignore any stock instruction in a demo that says to install Laravel Boost or any other package.
@@ -26,7 +26,7 @@ The index of demos is in `README.md`. Each demo has its own README or DEMO.md wi
 Every subagent, implementer and reviewer alike, uses the smallest model that keeps quality without damaging it.
 
 1. **Brainstorm first**, one question at a time, until the operator has decided the forks. The operator decides; the assistant proposes argued options and settles nothing on its own.
-2. **Design document** at `<demo>/docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md`, checked by a fresh reviewer reading as a builder, then approved by the operator.
+2. **Design document** at `<demo>/docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md`, checked by a fresh reviewer reading as a builder, then approved by the operator. Whenever a change touches a shared contract (defaults, schema, prompt tags, state stores, or API fields), include an explicit **Producer -> Consumer -> Persistence/Migration -> Templates/Importers/UI -> Verification** matrix and ship both sides of each seam in the same wave — never fix one side while leaving another layer ignoring it.
 3. **Plan** at `<demo>/docs/superpowers/plans/YYYY-MM-DD-<topic>.md`: exact files, signatures, values and the tests that try to break each task. Approved by the operator.
 4. **Execution loop, one task at a time:**
    - an implementer subagent builds the task; every brief is self-reviewed before dispatch (clear, unambiguous, existing features mapped, review attack list and test code-law checklist included up front); before reporting back, the implementer runs the `code-law-audit` skill (`.agents/skills/code-law-audit/scripts/audit-js-diff.mjs`) and inspects its own `git diff` line by line, eliminating every code-law hit (matching `@param` with `[optional]` brackets, `@return`, and `@throws` on every touched class method and function, zero unused symbols/constants, braces always, no magic strings/numbers, no single-letter or `_` names, no single-caller private helpers); the orchestrator re-runs the audit script and a second diff check, bouncing any hit back to the implementer before dispatching the reviewer so zero code-law hits ever reach the reviewer; implementers do not run mutant checks (reviewers keep them);
@@ -48,14 +48,14 @@ Every subagent, implementer and reviewer alike, uses the smallest model that kee
 - Docblocks on every method, tag-only (`@param`, `@return`, `@throws`), no prose in comments anywhere. Braces always. No single-letter variables. Named arguments on DTO construction. Carbon for dates. `?type` for nullables, never implicit nulls. No `declare(strict_types=1)` in Laravel code.
 - No single-use wrappers, no private method with one caller, no defensive null-coalescing on guaranteed values, no swallowed errors, no magic strings or inline mode/phase literals (use booleans, enums, or frozen constants), no sorting in PHP that the query can do, no hardcoded data that belongs in config or the database. Code laws apply to test files and test helpers too (including no magic strings, no single-letter or `_` throwaway names, and tag-only docblocks with `@throws`).
 - Reuse code wherever possible: when code appears verbatim more than once in the same class, extract a small helper and reuse it; when code appears verbatim across multiple classes, extract a helper class and call it.
-- Security: validate every input, derive identity from the authenticated principal, escape output, CSRF on every mutation, rate-limit entry points, serve private files through authorized routes, fail loudly on missing credentials.
+- Security: validate every input, reject unknown config or option keys loudly (`TypeError` — never silently fall back to live/default paths on misspelled keys), derive identity from the authenticated principal, escape output, CSRF on every mutation, rate-limit entry points, serve private files through authorized routes, fail loudly on missing credentials.
 - Pint output is canonical; run it on touched files only (`vendor/bin/pint <files>`). A `pint.json` in a demo keeps bare docblock tags alive.
 
 ## Screen laws
 
 - Every screen is phone-first; a desktop-only layout is a defect.
 - Every server round-trip shows an immediate loading state.
-- Save is the rightmost action; Cancel sits left. Required fields carry a visible marker. Confirmation dialogs only for destructive actions.
+- Save is the rightmost action; Cancel sits left. Required fields carry a visible marker. Confirmation dialogs only for destructive actions. Feature `'enabled'` toggle checkboxes sit at the top of their section or form, never buried below the settings they govern.
 - No inline `style` attributes and no raw colours in templates; tokens in the stylesheet. Keyboard focus visible, reduced-motion respected, opaque fallbacks for glass effects.
 - Lists paginate; never render an unbounded list. Counts shown on screen agree with the records.
 - A click shows its result where the user is looking.

@@ -3,10 +3,19 @@ import { TurnMode } from '../store/enums/TurnMode.mjs';
 import { CastNameMatcher } from './CastNameMatcher.mjs';
 import { EncounterNpcRoster } from './EncounterNpcRoster.mjs';
 import { GlossaryMatcher } from './GlossaryMatcher.mjs';
+import { PrivateThoughts } from './PrivateThoughts.mjs';
 import { RequestBudget } from './RequestBudget.mjs';
 import { SceneGate } from './SceneGate.mjs';
 
 export class SceneRoster {
+  static #PacingModes = Object.freeze({
+    IntimateDeep: 'intimate_deep',
+    FocusedOne: 'focused_one',
+    GroupBanter: 'group_banter',
+    FullGroup: 'full_group',
+    NarratorOnly: 'narrator_only',
+  });
+
   static Kind = Object.freeze({
     Cast: 'cast',
     Npc: 'npc',
@@ -68,11 +77,13 @@ export class SceneRoster {
       PlayerInScene: 'player_in_scene',
       NarratorDirection: 'narrator_direction',
     }),
-    Pacing: Object.freeze({
-      IntimateDeep: 'intimate_deep',
-      FocusedOne: 'focused_one',
-      GroupBanter: 'group_banter',
-      NarratorOnly: 'narrator_only',
+    Pacing: SceneRoster.#PacingModes,
+    PacingCaps: Object.freeze({
+      [SceneRoster.#PacingModes.IntimateDeep]: 2,
+      [SceneRoster.#PacingModes.FocusedOne]: 1,
+      [SceneRoster.#PacingModes.GroupBanter]: 3,
+      [SceneRoster.#PacingModes.FullGroup]: Infinity,
+      [SceneRoster.#PacingModes.NarratorOnly]: 0,
     }),
     ResolutionStatus: Object.freeze({
       Matched: 'matched',
@@ -176,6 +187,11 @@ export class SceneRoster {
       NonArchivedCharsArray: 'nonArchivedChars must be an array.',
       GateCorrectionOptionsObject: 'formatGateCorrection options must be a plain object.',
       RosterRejectionsArray: 'rosterRejections must be an array.',
+      FindAddressedOptionsObject: 'findAddressedCastIds options must be a plain object.',
+      ParticipantIdsType: 'participantIds must be an Array or a Set.',
+      ParticipantIdString: 'Each id in participantIds must be a non-empty string.',
+      EncounterNpcsArray: 'encounterNpcs must be an array.',
+      AddressedCastIdsArray: 'addressedCastIds must be an array of non-empty strings.',
     }),
   });
 
@@ -530,6 +546,7 @@ export class SceneRoster {
       const npcPresence = EncounterNpcRoster.presenceOf(rawNpc);
       const frozenNpc = Object.freeze({
         ...rawNpc,
+        knowledgeDomains: EncounterNpcRoster.parseKnowledgeDomains(rawNpc.knowledgeDomains),
         presence: npcPresence,
         active: npcPresence === EncounterNpcPresence.Active,
       });
@@ -882,8 +899,264 @@ export class SceneRoster {
   }
 
   /**
-   * @param {{preRoster: SceneRoster, plan: object, sceneChanged?: boolean, encounterAccepted?: boolean, playerText?: string, oocNudge?: string | null, mode: string, playerChar?: object | null, userInputKind?: string, isSolo?: boolean, maxResponders?: number | null, pacing?: string, sceneNumber: number, turnSeq?: number, nowIso?: string}} [options]
-   * @returns {Readonly<{nextRoster: SceneRoster, nextPresentIds: ReadonlyArray<string>, nextRemoteIds: ReadonlyArray<string>, nextEncounterNpcs: ReadonlyArray<Readonly<object>>, arrivedCastIds: ReadonlyArray<string>, remoteConnectedCastIds: ReadonlyArray<string>, leftCastIds: ReadonlyArray<string>, arrivedEncounterNpcs: ReadonlyArray<Readonly<object>>, remoteConnectedEncounterNpcs: ReadonlyArray<Readonly<object>>, leftEncounterNpcs: ReadonlyArray<Readonly<object>>, responders: ReadonlyArray<Readonly<object>>, walkOnDirections: ReadonlyArray<Readonly<object>>, rosterRejections: ReadonlyArray<Readonly<object>>, hasActionableRosterRejection: boolean}>}
+   * @param {{npcReturns?: ReadonlyArray<string | object>, npcRemotes?: ReadonlyArray<string | object>}} [plan]
+   * @returns {ReadonlyArray<string>}
+   * @throws {TypeError}
+   */
+  candidateParticipantIds(plan = {}) {
+    const settings = SceneRoster.Settings;
+    if (!SceneRoster.#isPlainObject(plan)) {
+      throw new TypeError(settings.Errors.PlanObject);
+    }
+    const candidateIds = [...this.#presentCastIds, ...this.#remoteCastIds];
+    const seenIds = new Set(candidateIds);
+    const castOnlyOptions = { allowedKinds: [SceneRoster.Kind.Cast] };
+    for (const rawList of [plan.npcReturns, plan.npcRemotes]) {
+      if (!Array.isArray(rawList)) {
+        continue;
+      }
+      for (const rawEntry of rawList) {
+        let rawHandle = settings.EmptyText;
+        let rawName = settings.EmptyText;
+        if (typeof rawEntry === settings.StringType) {
+          rawHandle = rawEntry;
+        } else if (SceneRoster.#isPlainObject(rawEntry)) {
+          rawHandle = typeof rawEntry.handle === settings.StringType ? rawEntry.handle : settings.EmptyText;
+          rawName = typeof rawEntry.name === settings.StringType ? rawEntry.name : settings.EmptyText;
+        } else {
+          continue;
+        }
+        const resolution = this.resolve(rawHandle, { ...castOnlyOptions, rawName });
+        if (resolution.status === settings.ResolutionStatus.Matched && !seenIds.has(resolution.entry.id)) {
+          seenIds.add(resolution.entry.id);
+          candidateIds.push(resolution.entry.id);
+        }
+      }
+    }
+    return Object.freeze(candidateIds);
+  }
+
+  /**
+   * @param {{playerText?: string, characters?: ReadonlyArray<object>, participantIds?: ReadonlyArray<string> | ReadonlySet<string>, playerCharacterId?: string | null, encounterNpcs?: ReadonlyArray<object>}} [options]
+   * @returns {ReadonlyArray<string>}
+   * @throws {TypeError | RangeError}
+   */
+  static findAddressedCastIds(options = {}) {
+    const settings = SceneRoster.Settings;
+    if (!SceneRoster.#isPlainObject(options)) {
+      throw new TypeError(settings.Errors.FindAddressedOptionsObject);
+    }
+    const {
+      playerText = settings.EmptyText,
+      characters = [],
+      participantIds = [],
+      playerCharacterId = null,
+      encounterNpcs = [],
+    } = options;
+
+    if (typeof playerText !== settings.StringType) {
+      throw new TypeError(settings.Errors.PlayerTextString);
+    }
+    if (!Array.isArray(characters)) {
+      throw new TypeError(settings.Errors.CharactersArray);
+    }
+    let participantIdList;
+    if (participantIds instanceof Set) {
+      participantIdList = [...participantIds];
+    } else if (Array.isArray(participantIds)) {
+      participantIdList = participantIds;
+    } else {
+      throw new TypeError(settings.Errors.ParticipantIdsType);
+    }
+    const participantIdSet = new Set();
+    for (const participantId of participantIdList) {
+      if (typeof participantId !== settings.StringType || participantId.trim().length === settings.Zero) {
+        throw new TypeError(settings.Errors.ParticipantIdString);
+      }
+      participantIdSet.add(participantId);
+    }
+    if (playerCharacterId !== null) {
+      if (typeof playerCharacterId !== settings.StringType) {
+        throw new TypeError(settings.Errors.PlayerCharacterIdType);
+      }
+      if (playerCharacterId.trim().length === settings.Zero) {
+        throw new RangeError(settings.Errors.PlayerCharacterIdType);
+      }
+    }
+    if (!Array.isArray(encounterNpcs)) {
+      throw new TypeError(settings.Errors.EncounterNpcsArray);
+    }
+
+    const strippedPlayerText = PrivateThoughts.strip(playerText);
+    if (strippedPlayerText.length === settings.Zero || participantIdSet.size === settings.Zero) {
+      return Object.freeze([]);
+    }
+    const playerTokens = GlossaryMatcher.tokenize(strippedPlayerText);
+    if (playerTokens.length === settings.Zero) {
+      return Object.freeze([]);
+    }
+
+    const eligibleCharacters = [];
+    const seenCharIds = new Set();
+    const firstNameTokenCounts = new Map();
+
+    /**
+     * @param {Set<string>} tokenSet
+     * @returns {void}
+     */
+    const recordParticipantTokens = (tokenSet) => {
+      for (const token of tokenSet) {
+        firstNameTokenCounts.set(
+          token,
+          (firstNameTokenCounts.get(token) ?? settings.Zero) + settings.One,
+        );
+      }
+    };
+
+    for (const character of characters) {
+      if (!SceneRoster.#isPlainObject(character)) {
+        throw new TypeError(settings.Errors.CharacterObject);
+      }
+      if (character.archived === true) {
+        continue;
+      }
+      if (typeof character.id !== settings.StringType || character.id.trim().length === settings.Zero) {
+        throw new RangeError(settings.Errors.CharacterId);
+      }
+      if (typeof character.name !== settings.StringType) {
+        throw new TypeError(settings.Errors.CharacterName);
+      }
+      if (seenCharIds.has(character.id) || !participantIdSet.has(character.id)) {
+        continue;
+      }
+      seenCharIds.add(character.id);
+      const isPlayer = character.isPlayer === true ||
+        (playerCharacterId !== null && character.id === playerCharacterId);
+      const trimmedName = character.name.trim();
+      const aliases = Array.isArray(character.aliases) ? character.aliases : [];
+      const participantSingleTokens = new Set();
+      let safeFirstNameToken = null;
+      if (trimmedName.length > settings.Zero) {
+        const nameTokens = GlossaryMatcher.tokenize(trimmedName);
+        if (nameTokens.length === settings.One) {
+          participantSingleTokens.add(nameTokens[settings.Zero]);
+        }
+        const extractedFirstName = CastNameMatcher.extractFirstName(trimmedName);
+        if (extractedFirstName !== null) {
+          const firstNameTokens = GlossaryMatcher.tokenize(extractedFirstName);
+          if (
+            firstNameTokens.length === settings.One &&
+            !settings.HonorificStopTokens.has(firstNameTokens[settings.Zero])
+          ) {
+            safeFirstNameToken = firstNameTokens[settings.Zero];
+            participantSingleTokens.add(safeFirstNameToken);
+          }
+        }
+      }
+      for (const alias of aliases) {
+        if (typeof alias !== settings.StringType) {
+          continue;
+        }
+        const trimmedAlias = alias.trim();
+        if (trimmedAlias.length === settings.Zero) {
+          continue;
+        }
+        const aliasTokens = GlossaryMatcher.tokenize(trimmedAlias);
+        if (aliasTokens.length === settings.One) {
+          participantSingleTokens.add(aliasTokens[settings.Zero]);
+        }
+      }
+      recordParticipantTokens(participantSingleTokens);
+
+      if (!isPlayer) {
+        eligibleCharacters.push({
+          id: character.id,
+          trimmedName,
+          aliases,
+          safeFirstNameToken,
+        });
+      }
+    }
+
+    for (const rawNpc of encounterNpcs) {
+      if (!SceneRoster.#isPlainObject(rawNpc)) {
+        throw new TypeError(settings.Errors.NpcObject);
+      }
+      if (EncounterNpcRoster.presenceOf(rawNpc) === EncounterNpcPresence.Departed) {
+        continue;
+      }
+      const npcSingleTokens = new Set();
+      if (typeof rawNpc.name === settings.StringType) {
+        const trimmedNpcName = rawNpc.name.trim();
+        if (trimmedNpcName.length > settings.Zero) {
+          const npcNameTokens = GlossaryMatcher.tokenize(trimmedNpcName);
+          if (npcNameTokens.length === settings.One) {
+            npcSingleTokens.add(npcNameTokens[settings.Zero]);
+          }
+          const npcFirstName = CastNameMatcher.extractFirstName(trimmedNpcName);
+          if (npcFirstName !== null) {
+            const npcFirstTokens = GlossaryMatcher.tokenize(npcFirstName);
+            if (npcFirstTokens.length === settings.One) {
+              npcSingleTokens.add(npcFirstTokens[settings.Zero]);
+            }
+          }
+        }
+      }
+      if (typeof rawNpc.handle === settings.StringType) {
+        const trimmedHandle = rawNpc.handle.trim();
+        if (trimmedHandle.length > settings.Zero) {
+          const handleTokens = GlossaryMatcher.tokenize(trimmedHandle);
+          if (handleTokens.length === settings.One) {
+            npcSingleTokens.add(handleTokens[settings.Zero]);
+          }
+        }
+      }
+      recordParticipantTokens(npcSingleTokens);
+    }
+
+    const addressedIds = [];
+    for (const candidate of eligibleCharacters) {
+      const matchTokenPhrases = [];
+      if (candidate.trimmedName.length > settings.Zero) {
+        const nameTokens = GlossaryMatcher.tokenize(candidate.trimmedName);
+        if (nameTokens.length > settings.Zero) {
+          matchTokenPhrases.push(nameTokens);
+        }
+      }
+      for (const alias of candidate.aliases) {
+        if (typeof alias !== settings.StringType) {
+          continue;
+        }
+        const trimmedAlias = alias.trim();
+        if (trimmedAlias.length === settings.Zero) {
+          continue;
+        }
+        const aliasTokens = GlossaryMatcher.tokenize(trimmedAlias);
+        if (aliasTokens.length > settings.Zero) {
+          matchTokenPhrases.push(aliasTokens);
+        }
+      }
+      if (
+        candidate.safeFirstNameToken !== null &&
+        firstNameTokenCounts.get(candidate.safeFirstNameToken) === settings.One
+      ) {
+        matchTokenPhrases.push([candidate.safeFirstNameToken]);
+      }
+
+      const isAddressed = matchTokenPhrases.some((phraseTokens) => {
+        return GlossaryMatcher.containsTokenPhrase(playerTokens, phraseTokens);
+      });
+      if (isAddressed) {
+        addressedIds.push(candidate.id);
+      }
+    }
+
+    return Object.freeze(addressedIds);
+  }
+
+  /**
+   * @param {{preRoster: SceneRoster, plan: object, sceneChanged?: boolean, encounterAccepted?: boolean, playerText?: string, oocNudge?: string | null, mode: string, playerChar?: object | null, userInputKind?: string, isSolo?: boolean, addressedCastIds?: ReadonlyArray<string>, maxResponders?: number | null, pacing?: string, sceneNumber: number, turnSeq?: number, nowIso?: string}} [options]
+   * @returns {Readonly<{nextRoster: SceneRoster, nextPresentIds: ReadonlyArray<string>, nextRemoteIds: ReadonlyArray<string>, nextEncounterNpcs: ReadonlyArray<Readonly<object>>, arrivedCastIds: ReadonlyArray<string>, remoteConnectedCastIds: ReadonlyArray<string>, leftCastIds: ReadonlyArray<string>, arrivedEncounterNpcs: ReadonlyArray<Readonly<object>>, remoteConnectedEncounterNpcs: ReadonlyArray<Readonly<object>>, leftEncounterNpcs: ReadonlyArray<Readonly<object>>, responders: ReadonlyArray<Readonly<object>>, walkOnDirections: ReadonlyArray<Readonly<object>>, effectiveResponderCap: number | null, rosterRejections: ReadonlyArray<Readonly<object>>, hasActionableRosterRejection: boolean}>}
    * @throws {TypeError | RangeError}
    */
   static applyPlan(options = {}) {
@@ -902,6 +1175,7 @@ export class SceneRoster {
       playerChar = null,
       userInputKind = settings.InputKind.PlayerInScene,
       isSolo = false,
+      addressedCastIds = [],
       maxResponders = null,
       pacing = settings.Pacing.FocusedOne,
       sceneNumber,
@@ -943,6 +1217,14 @@ export class SceneRoster {
     }
     if (typeof isSolo !== settings.BooleanType) {
       throw new TypeError(settings.Errors.IsSoloBoolean);
+    }
+    if (!Array.isArray(addressedCastIds)) {
+      throw new TypeError(settings.Errors.AddressedCastIdsArray);
+    }
+    for (const addressedId of addressedCastIds) {
+      if (typeof addressedId !== settings.StringType || addressedId.trim().length === settings.Zero) {
+        throw new TypeError(settings.Errors.AddressedCastIdsArray);
+      }
     }
     if (maxResponders !== null) {
       if (typeof maxResponders !== settings.NumberType) {
@@ -1140,6 +1422,8 @@ export class SceneRoster {
               manner: returnEntry.manner,
               wants: returnEntry.wants,
               limit: returnEntry.limit,
+              ...(returnEntry.knowledgeDomains !== undefined ? { knowledgeDomains: returnEntry.knowledgeDomains } : {}),
+              ...(returnEntry.knowledge !== undefined ? { knowledge: returnEntry.knowledge } : {}),
             },
             {
               playerText,
@@ -1204,6 +1488,8 @@ export class SceneRoster {
               manner: remoteEntry.manner,
               wants: remoteEntry.wants,
               limit: remoteEntry.limit,
+              ...(remoteEntry.knowledgeDomains !== undefined ? { knowledgeDomains: remoteEntry.knowledgeDomains } : {}),
+              ...(remoteEntry.knowledge !== undefined ? { knowledge: remoteEntry.knowledge } : {}),
             },
             {
               playerText,
@@ -1340,6 +1626,8 @@ export class SceneRoster {
               manner: rawUpdate.manner,
               wants: rawUpdate.wants,
               limit: rawUpdate.limit,
+              ...(rawUpdate.knowledgeDomains !== undefined ? { knowledgeDomains: rawUpdate.knowledgeDomains } : {}),
+              ...(rawUpdate.knowledge !== undefined ? { knowledge: rawUpdate.knowledge } : {}),
             },
             {
               playerText,
@@ -1371,10 +1659,10 @@ export class SceneRoster {
       isSolo,
     });
 
-    const responders = [];
+    const candidateResponders = [];
     const walkOnDirections = [];
-    if (!isSolo && pacing !== settings.Pacing.NarratorOnly) {
-      const seenCastIds = new Set();
+    const seenCastIds = new Set();
+    if (!isSolo) {
       const seenNpcIds = new Set();
       for (const rawDirection of rawDirections) {
         if (!SceneRoster.#isPlainObject(rawDirection)) {
@@ -1448,11 +1736,8 @@ export class SceneRoster {
           if (seenCastIds.has(entry.id)) {
             continue;
           }
-          if (maxResponders !== null && responders.length >= maxResponders) {
-            continue;
-          }
           seenCastIds.add(entry.id);
-          responders.push(
+          candidateResponders.push(
             Object.freeze({
               characterId: entry.id,
               slug: entry.key,
@@ -1483,6 +1768,78 @@ export class SceneRoster {
     const nextRemoteIds = nextRoster.remoteCastIds;
     const nextPresentIdSet = new Set(nextPresentIds);
     const nextRemoteIdSet = new Set(nextRemoteIds);
+    const nextParticipantSet = new Set([...nextPresentIds, ...nextRemoteIds]);
+    const resolvedPlayerId = playerChar !== null ? playerChar.id : prePlayerId;
+    const playerInScene = resolvedPlayerId === null || nextParticipantSet.has(resolvedPlayerId);
+    const nextCastEntryById = new Map(
+      nextRoster.entries
+        .filter((entry) => entry.kind === SceneRoster.Kind.Cast)
+        .map((entry) => [entry.id, entry]),
+    );
+
+    const validAddressedIds = [];
+    const seenAddressedIds = new Set();
+    if (!isSolo && playerInScene) {
+      for (const addressedId of addressedCastIds) {
+        if (seenAddressedIds.has(addressedId)) {
+          continue;
+        }
+        const castEntry = nextCastEntryById.get(addressedId);
+        if (castEntry === undefined || castEntry.isPlayer || !nextParticipantSet.has(addressedId)) {
+          continue;
+        }
+        seenAddressedIds.add(addressedId);
+        validAddressedIds.push(addressedId);
+      }
+    }
+
+    let effectiveResponderCap;
+    if (isSolo) {
+      effectiveResponderCap = settings.Zero;
+    } else if (pacing === settings.Pacing.NarratorOnly && validAddressedIds.length === settings.Zero) {
+      effectiveResponderCap = settings.Zero;
+    } else {
+      const pacingCap = settings.PacingCaps[pacing];
+      const rawCap = Math.max(pacingCap, validAddressedIds.length);
+      effectiveResponderCap = maxResponders === null
+        ? (Number.isFinite(rawCap) ? rawCap : null)
+        : Math.min(maxResponders, rawCap);
+    }
+
+    let responders = [];
+    if (!isSolo && effectiveResponderCap !== settings.Zero) {
+      for (const addressedId of validAddressedIds) {
+        if (seenCastIds.has(addressedId)) {
+          continue;
+        }
+        seenCastIds.add(addressedId);
+        const addressedEntry = nextCastEntryById.get(addressedId);
+        candidateResponders.push(
+          Object.freeze({
+            characterId: addressedEntry.id,
+            slug: addressedEntry.key,
+            name: addressedEntry.name,
+            beatGoal: settings.EmptyText,
+            reacting: settings.ReactingPlayer,
+          }),
+        );
+      }
+
+      if (effectiveResponderCap === null || candidateResponders.length <= effectiveResponderCap) {
+        responders = candidateResponders;
+      } else {
+        const addressedResponders = candidateResponders.filter((responder) => {
+          return seenAddressedIds.has(responder.characterId);
+        });
+        const unaddressedResponders = candidateResponders.filter((responder) => {
+          return !seenAddressedIds.has(responder.characterId);
+        });
+        responders = [...addressedResponders, ...unaddressedResponders].slice(
+          settings.Zero,
+          effectiveResponderCap,
+        );
+      }
+    }
 
     const arrivedCastIds = Object.freeze(
       nextPresentIds.filter((charId) => {
@@ -1550,6 +1907,7 @@ export class SceneRoster {
       leftEncounterNpcs,
       responders: Object.freeze(responders),
       walkOnDirections: Object.freeze(walkOnDirections),
+      effectiveResponderCap,
       rosterRejections: Object.freeze(rosterRejections),
       hasActionableRosterRejection,
     });

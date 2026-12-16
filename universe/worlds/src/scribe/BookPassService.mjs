@@ -21,7 +21,8 @@ export class BookPassService {
   static Settings = Object.freeze({
     Zero: 0,
     One: 1,
-    MaxTokensCap: 3000,
+    MaxTokensCap: 2500,
+    MaxReasoningHeadroom: 2000,
     DefaultReplyReserve: 1200,
     RoleSystem: 'system',
     RoleUser: 'user',
@@ -49,6 +50,7 @@ export class BookPassService {
       ScribeAnswer.Type.Change,
       ScribeAnswer.Type.Refine,
       ScribeAnswer.Type.End,
+      ScribeAnswer.Type.Conceal,
       ScribeAnswer.Type.Fact,
       ScribeAnswer.Type.Told,
       ScribeAnswer.Type.ThreadOpen,
@@ -102,6 +104,7 @@ export class BookPassService {
     'F12 | Label | category | the new statement | #n',
     'F12 | Label | category | FULLER: the same fact with more detail | #n',
     'F45 | Label | category | ENDED: why it is no longer true | #n',
+    'F12 | Label | category | CONCEALED: why it is now hidden from newcomers | #n',
     '=== THREADS',
     'CLOSE T3 | how it resolved | #n',
     'OPEN | something left hanging | #n',
@@ -113,7 +116,7 @@ export class BookPassService {
     '',
     'Rules.',
     '1. If the book already reflects the completed scene accurately, reply with (none) only.',
-    '2. CHANGES: Retire obsolete temporary conditions, resolved statuses, or duplicate facts from this scene with ENDED: reason, add missing detail with FULLER:, or replace a changed fact. NEVER change, refine, extend, or end any fact marked pinned.',
+    '2. CHANGES: Retire obsolete temporary conditions, resolved statuses, or duplicate facts from this scene with ENDED: reason, add missing detail with FULLER:, replace a changed fact, or mark a previously open fact actively hidden from newcomers with CONCEALED: reason. NEVER change, refine, extend, or end any fact marked pinned (CONCEALED: is still allowed on pinned facts).',
     '3. THREADS: Close every thread in OPEN THREADS that resolved or was superseded in this scene using CLOSE T# | reason | #n. Open at most 2 major unresolved plot threads missed during the scene using OPEN | ... | #n.',
     '4. FACTS: Emit ONLY major durable facts or standing relation shifts missed during the scene. Never repeat facts already in LEDGER. Never file quoted dialogue, single-turn reactions, haggling, or fleeting surface beats as trait or condition.',
     '5. TOLD: Emit missed reveals where a character was told or shown a hidden fact during this scene.',
@@ -487,6 +490,7 @@ export class BookPassService {
           presencePenalty: attemptSampling.presencePenalty,
           reasoning: attemptSampling.reasoning,
           maxTokens,
+          maxReasoningHeadroom: settings.MaxReasoningHeadroom,
           stage: SpendStage.Scribe,
           campaignId,
           logContext: attemptLogContext,
@@ -524,6 +528,7 @@ export class BookPassService {
           budget: completion.budget,
           sampling: finalSampling,
           maxTokens,
+          maxReasoningHeadroom: settings.MaxReasoningHeadroom,
           stage: SpendStage.Scribe,
           campaignId,
           logContext: repairLogContext,
@@ -576,7 +581,13 @@ export class BookPassService {
       const sourcesByPosition = new Map(sceneMessages.map((message) => [message.position, message]));
       const order = turns.map((turn) => ({ id: turn.id, position: turn.seq }));
       const fingerprints = new Map(messages.map((message) => [message.id, message.fingerprint]));
-      const appendResult = ScribeLogCore.append(log, state, keptOps, {
+      const preparedOps = ScribeIntakeAdapter.attachConcealKnowers({
+        state,
+        operations: keptOps,
+        turns,
+        charactersById,
+      });
+      const appendResult = ScribeLogCore.append(log, state, preparedOps, {
         origin: ScribeLogCore.Origin.Story,
         messages: sceneMessages,
         sources: sourcesByPosition,

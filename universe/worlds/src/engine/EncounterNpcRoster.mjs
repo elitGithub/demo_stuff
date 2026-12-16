@@ -26,6 +26,7 @@ export class EncounterNpcRoster {
     LineSeparator: '\n',
     PipeSeparator: ' | ',
     CommaSeparator: ', ',
+    CommaDelimiter: ',',
     SemicolonSeparator: '; ',
     ActiveOpenTag: '<active_encounters>',
     ActiveCloseTag: '</active_encounters>',
@@ -44,6 +45,14 @@ export class EncounterNpcRoster {
     MannerPrefix: 'Manner: ',
     WantsPrefix: 'Wants: ',
     LimitPrefix: 'Limit: ',
+    KnowledgePrefix: 'Knowledge: ',
+    KnowledgeCommonOnly: 'common only',
+    MaxKnowledgeDomainLength: 60,
+    MaxKnowledgeDomains: 20,
+    EmptyKnowledgeDomains: Object.freeze([]),
+    KnowledgeDomainsTypeError: 'NPC knowledge domains must be a string, array of strings, null, or undefined.',
+    Zero: 0,
+    StringType: 'string',
     PersonalityRejectionKind: 'npc_personality',
     PersonalityRejectionReason: 'npc_personality_blocked',
     PersonalityFields: Object.freeze(['manner', 'wants', 'limit']),
@@ -156,6 +165,45 @@ export class EncounterNpcRoster {
   }
 
   /**
+   * @param {unknown} rawValue
+   * @returns {ReadonlyArray<string>}
+   * @throws {TypeError}
+   */
+  static parseKnowledgeDomains(rawValue) {
+    const settings = EncounterNpcRoster.Settings;
+    if (rawValue === null || rawValue === undefined) {
+      return settings.EmptyKnowledgeDomains;
+    }
+    let rawItems;
+    if (typeof rawValue === settings.StringType) {
+      rawItems = rawValue.split(settings.CommaDelimiter);
+    } else if (Array.isArray(rawValue)) {
+      for (const item of rawValue) {
+        if (typeof item !== settings.StringType) {
+          throw new TypeError(settings.KnowledgeDomainsTypeError);
+        }
+      }
+      rawItems = rawValue;
+    } else {
+      throw new TypeError(settings.KnowledgeDomainsTypeError);
+    }
+    const seenDomains = new Set();
+    const normalized = [];
+    for (const rawItem of rawItems) {
+      const cleaned = EncounterNpcRoster.sanitizeText(rawItem, settings.MaxKnowledgeDomainLength).toLowerCase();
+      if (cleaned.length === settings.Zero || seenDomains.has(cleaned)) {
+        continue;
+      }
+      seenDomains.add(cleaned);
+      normalized.push(cleaned);
+      if (normalized.length >= settings.MaxKnowledgeDomains) {
+        break;
+      }
+    }
+    return Object.freeze(normalized);
+  }
+
+  /**
    * @param {object} npc
    * @param {{includePrivatePersonality?: boolean}} [options]
    * @returns {string}
@@ -201,6 +249,13 @@ export class EncounterNpcRoster {
       if (typeof npc.limit === 'string' && npc.limit.trim().length > 0) {
         segments.push(`${settings.LimitPrefix}${npc.limit.trim()}`);
       }
+      const knowledgeDomains = EncounterNpcRoster.parseKnowledgeDomains(
+        npc.knowledgeDomains !== undefined ? npc.knowledgeDomains : npc.knowledge,
+      );
+      const knowledgeLabel = knowledgeDomains.length > settings.Zero
+        ? knowledgeDomains.join(settings.CommaSeparator)
+        : settings.KnowledgeCommonOnly;
+      segments.push(`${settings.KnowledgePrefix}${knowledgeLabel}`);
     }
     return segments.join(settings.PipeSeparator);
   }
@@ -297,7 +352,7 @@ export class EncounterNpcRoster {
 
   /**
    * @param {object} targetNpc
-   * @param {{name?: unknown, role?: unknown, demeanor?: unknown, status?: unknown, manner?: unknown, wants?: unknown, limit?: unknown}} fields
+   * @param {{name?: unknown, role?: unknown, demeanor?: unknown, status?: unknown, manner?: unknown, wants?: unknown, limit?: unknown, knowledge?: unknown, knowledgeDomains?: unknown}} fields
    * @param {{playerText?: string, rejectedChanges?: Array<object>, nowIso: string, forceTimestamp?: boolean}} [options]
    * @returns {void}
    * @throws {TypeError | RangeError}
@@ -354,6 +409,21 @@ export class EncounterNpcRoster {
     if (cleanStatus.length > 0 && targetNpc.status !== cleanStatus) {
       targetNpc.status = cleanStatus;
       mutableChanged = true;
+    }
+    if (fields.knowledgeDomains !== undefined || fields.knowledge !== undefined) {
+      const nextKnowledge = EncounterNpcRoster.parseKnowledgeDomains(
+        fields.knowledgeDomains !== undefined ? fields.knowledgeDomains : fields.knowledge,
+      );
+      if (nextKnowledge.length > settings.Zero) {
+        const existingKnowledge = EncounterNpcRoster.parseKnowledgeDomains(targetNpc.knowledgeDomains);
+        const knowledgeChanged =
+          nextKnowledge.length !== existingKnowledge.length ||
+          nextKnowledge.some((domain, domainIndex) => domain !== existingKnowledge[domainIndex]);
+        if (knowledgeChanged) {
+          targetNpc.knowledgeDomains = nextKnowledge;
+          mutableChanged = true;
+        }
+      }
     }
 
     let personalityChanged = false;
@@ -512,6 +582,9 @@ export class EncounterNpcRoster {
     const cleanManner = EncounterNpcRoster.sanitizeText(rawAdd.manner, settings.MaxPersonalityLength);
     const cleanWants = EncounterNpcRoster.sanitizeText(rawAdd.wants, settings.MaxPersonalityLength);
     const cleanLimit = EncounterNpcRoster.sanitizeText(rawAdd.limit, settings.MaxPersonalityLength);
+    const cleanKnowledgeDomains = EncounterNpcRoster.parseKnowledgeDomains(
+      rawAdd.knowledgeDomains !== undefined ? rawAdd.knowledgeDomains : rawAdd.knowledge,
+    );
 
     const fallbackSeed = cleanName.length > 0 ? cleanName : cleanSpecies;
     const explicitHandleSlug = EncounterNpcRoster.slugify(rawAdd.handle);
@@ -566,6 +639,7 @@ export class EncounterNpcRoster {
               manner: cleanManner,
               wants: cleanWants,
               limit: cleanLimit,
+              ...(cleanKnowledgeDomains.length > settings.Zero ? { knowledgeDomains: cleanKnowledgeDomains } : {}),
             }
           : {
               role: cleanRole,
@@ -574,6 +648,7 @@ export class EncounterNpcRoster {
               manner: cleanManner,
               wants: cleanWants,
               limit: cleanLimit,
+              ...(cleanKnowledgeDomains.length > settings.Zero ? { knowledgeDomains: cleanKnowledgeDomains } : {}),
             },
         { playerText, rejectedChanges, nowIso, forceTimestamp: presenceChanged },
       );
@@ -617,6 +692,7 @@ export class EncounterNpcRoster {
           manner: cleanManner,
           wants: cleanWants,
           limit: cleanLimit,
+          ...(cleanKnowledgeDomains.length > settings.Zero ? { knowledgeDomains: cleanKnowledgeDomains } : {}),
         },
         { playerText, rejectedChanges, nowIso, forceTimestamp: true },
       );
@@ -649,6 +725,7 @@ export class EncounterNpcRoster {
       manner: cleanManner,
       wants: cleanWants,
       limit: cleanLimit,
+      knowledgeDomains: cleanKnowledgeDomains,
       presence: targetPresence,
       active: targetIsActive,
       introducedScene: sceneNumber,
@@ -821,6 +898,7 @@ export class EncounterNpcRoster {
         manner: typeof rawNpc.manner === 'string' ? rawNpc.manner : settings.EmptyText,
         wants: typeof rawNpc.wants === 'string' ? rawNpc.wants : settings.EmptyText,
         limit: typeof rawNpc.limit === 'string' ? rawNpc.limit : settings.EmptyText,
+        knowledgeDomains: EncounterNpcRoster.parseKnowledgeDomains(rawNpc.knowledgeDomains),
         presence: normalizedPresence,
         active: normalizedPresence === EncounterNpcPresence.Active,
         introducedScene: rawNpc.introducedScene,
@@ -872,6 +950,8 @@ export class EncounterNpcRoster {
           manner: returnEntry.manner,
           wants: returnEntry.wants,
           limit: returnEntry.limit,
+          ...(returnEntry.knowledgeDomains !== undefined ? { knowledgeDomains: returnEntry.knowledgeDomains } : {}),
+          ...(returnEntry.knowledge !== undefined ? { knowledge: returnEntry.knowledge } : {}),
         },
         { playerText, rejectedChanges, nowIso, forceTimestamp: true },
       );
@@ -913,6 +993,8 @@ export class EncounterNpcRoster {
           manner: remoteEntry.manner,
           wants: remoteEntry.wants,
           limit: remoteEntry.limit,
+          ...(remoteEntry.knowledgeDomains !== undefined ? { knowledgeDomains: remoteEntry.knowledgeDomains } : {}),
+          ...(remoteEntry.knowledge !== undefined ? { knowledge: remoteEntry.knowledge } : {}),
         },
         { playerText, rejectedChanges, nowIso, forceTimestamp: !alreadyRemote },
       );
@@ -963,6 +1045,8 @@ export class EncounterNpcRoster {
           manner: rawUpdate.manner,
           wants: rawUpdate.wants,
           limit: rawUpdate.limit,
+          ...(rawUpdate.knowledgeDomains !== undefined ? { knowledgeDomains: rawUpdate.knowledgeDomains } : {}),
+          ...(rawUpdate.knowledge !== undefined ? { knowledge: rawUpdate.knowledge } : {}),
         },
         { playerText, rejectedChanges, nowIso },
       );

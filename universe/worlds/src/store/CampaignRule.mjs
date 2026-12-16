@@ -13,6 +13,7 @@ export class CampaignRule {
     StyleTypeMessage: 'CampaignRule style must be null or a string.',
     StyleUnknownMessage: 'CampaignRule style is not an editable SceneStyle: ',
     EnabledMessage: 'CampaignRule enabled must be a boolean.',
+    TextCustomizedMessage: 'CampaignRule textCustomized must be a boolean.',
     PositionTypeMessage: 'CampaignRule position must be an integer.',
     PositionRangeMessage: 'CampaignRule position must be at least 1.',
     StringPrefix: 'CampaignRule ',
@@ -35,14 +36,14 @@ export class CampaignRule {
   }
 
   /**
-   * @param {{ruleId: string, title: string, stages: ReadonlyArray<string>, style: ?string, text: string, enabled: boolean, position: number}} fields
+   * @param {{ruleId: string, title: string, stages: ReadonlyArray<string>, style: ?string, text: string, enabled: boolean, position: number, textCustomized?: boolean}} fields
    * @throws {TypeError | RangeError}
    */
   constructor(fields) {
     if (!CampaignRule.isPlainObject(fields)) {
       throw new TypeError(CampaignRule.Settings.ArgumentsMessage);
     }
-    const { ruleId, title, stages, style, text, enabled, position } = fields;
+    const { ruleId, title, stages, style, text, enabled, position, textCustomized = false } = fields;
 
     ArgumentCheck.requireNonEmptyStrings(
       [
@@ -78,6 +79,9 @@ export class CampaignRule {
     if (typeof enabled !== 'boolean') {
       throw new TypeError(CampaignRule.Settings.EnabledMessage);
     }
+    if (typeof textCustomized !== 'boolean') {
+      throw new TypeError(CampaignRule.Settings.TextCustomizedMessage);
+    }
     if (!Number.isInteger(position)) {
       throw new TypeError(CampaignRule.Settings.PositionTypeMessage);
     }
@@ -91,6 +95,7 @@ export class CampaignRule {
     this.style = style;
     this.text = text;
     this.enabled = enabled;
+    this.textCustomized = textCustomized;
     this.position = position;
     Object.freeze(this);
   }

@@ -2,6 +2,7 @@ import { AlertBanner } from './AlertBanner.mjs';
 import { CollapsibleSection } from './CollapsibleSection.mjs';
 import { ErrorText } from './ErrorText.mjs';
 import { FocusKeeper } from './FocusKeeper.mjs';
+import { GlossaryTab } from './GlossaryTab.mjs';
 import { LorebookSection } from './LorebookSection.mjs';
 import { ModelCatalogView } from './ModelCatalogView.mjs';
 
@@ -79,6 +80,7 @@ export class CharacterModal {
         Object.freeze({ name: 'body', label: 'Body', single: false, book: 'build' }),
         Object.freeze({ name: 'face', label: 'Face', single: false, book: 'face' }),
         Object.freeze({ name: 'features', label: 'Distinguishing features', single: false, book: 'features' }),
+        Object.freeze({ name: 'hiddenFeatures', label: 'Hidden features', single: false, book: 'hiddenFeatures' }),
       ]),
     }),
     Object.freeze({
@@ -134,6 +136,7 @@ export class CharacterModal {
       Object.freeze({ key: 'eyes', label: 'Eyes' }),
       Object.freeze({ key: 'face', label: 'Face' }),
       Object.freeze({ key: 'features', label: 'Distinguishing features' }),
+      Object.freeze({ key: 'hiddenFeatures', label: 'Hidden features' }),
     ]),
     Personality: Object.freeze([
       Object.freeze({ key: 'personalitySummary', label: 'Personality summary' }),
@@ -183,6 +186,7 @@ export class CharacterModal {
     NameInput: 'char-name-input',
     SlugInput: 'char-slug-input',
     AliasesInput: 'char-aliases-input',
+    KnowledgeDomainsInput: 'char-knowledge-domains-input',
     TierSelect: 'char-tier-select',
     InitialsInput: 'char-initials-input',
     PlayerCheckbox: 'char-player-checkbox',
@@ -190,6 +194,7 @@ export class CharacterModal {
     ModelFilter: 'char-model-filter',
     ModelPicker: 'char-model-picker',
     AvatarTokenPrefix: 'char-avatar-',
+    HiddenKnownByPrefix: 'char-hidden-known-by-',
   });
 
   static #Css = Object.freeze({
@@ -249,6 +254,7 @@ export class CharacterModal {
     RequiredMarker: 'required-marker',
     GridTwo: 'form-grid-two',
     CheckboxRow: 'checkbox-row',
+    CheckboxGrid: 'template-checkbox-grid',
     ModelSlotGroup: 'model-slot-group',
     ActionRowSplit: 'action-row-split',
     ModelPickerSelect: 'field-control model-picker-select',
@@ -281,6 +287,11 @@ export class CharacterModal {
     ArchivedBadge: 'Archived',
     AliasesPrefix: 'Aliases: ',
     AliasesSeparator: ', ',
+    KnowledgeDomainsPrefix: 'Knowledge domains: ',
+    KnowledgeDomainsLabel: 'Knowledge domains',
+    KnowledgeDomainsPlaceholder: 'Comma-separated domains (e.g. arcane, nobility, military)',
+    HiddenFeaturesKnownByLabel: 'Hidden features known by',
+    RemovedKnowerSuffix: ' (removed)',
     Close: 'Close',
     Edit: 'Edit',
     ChangeAvatar: 'Change avatar',
@@ -550,13 +561,14 @@ export class CharacterModal {
   }
 
   /**
-   * @param {{character?: object | null, campaignId?: string | null, campaignTitle?: string, mode?: string, presence?: string, showPresence?: boolean, triggerElement?: HTMLElement | null, bookHints?: Record<string, string> | null, modelCatalog?: object | null, modelCatalogLoading?: boolean, modelCatalogError?: string | null, onRefreshModels?: (() => Promise<void>) | null}} [options]
+   * @param {{character?: object | null, campaignId?: string | null, campaignTitle?: string, castCharacters?: ReadonlyArray<object>, mode?: string, presence?: string, showPresence?: boolean, triggerElement?: HTMLElement | null, bookHints?: Record<string, string> | null, modelCatalog?: object | null, modelCatalogLoading?: boolean, modelCatalogError?: string | null, onRefreshModels?: (() => Promise<void>) | null}} [options]
    * @returns {void}
    */
   open({
     character = null,
     campaignId = null,
     campaignTitle = CharacterModal.#Copy.Empty,
+    castCharacters = [],
     mode = CharacterModal.#Mode.Edit,
     presence = CharacterModal.#Presence.Absent,
     showPresence = false,
@@ -592,6 +604,7 @@ export class CharacterModal {
       campaignTitle: typeof campaignTitle === CharacterModal.#Type.String
         ? campaignTitle.trim()
         : CharacterModal.#Copy.Empty,
+      castCharacters: Array.isArray(castCharacters) ? [...castCharacters] : [],
       mode: normalizedMode,
       openedInView: normalizedMode === CharacterModal.#Mode.View && normalizedCharacter !== null,
       presence: CharacterModal.#normalizePresence(presence),
@@ -829,9 +842,9 @@ export class CharacterModal {
   }
 
   /**
-   * @param {{name?: string, slug?: string, aliases?: Array<string>, tier?: string, isPlayer?: boolean, modelOverride?: string | null, card?: Record<string, string | Array<string>>, bookHints?: Record<string, string>, avatarToken?: string, avatarInitials?: string} | null} character
+   * @param {{name?: string, slug?: string, aliases?: Array<string>, knowledgeDomains?: Array<string>, tier?: string, isPlayer?: boolean, modelOverride?: string | null, card?: Record<string, string | Array<string>>, bookHints?: Record<string, string>, avatarToken?: string, avatarInitials?: string} | null} character
    * @param {Record<string, string> | null} [bookHintsOverride]
-   * @returns {{name: string, slug: string, aliasesText: string, tier: string, isPlayer: boolean, modelOverride: string, card: Record<string, string>, speechExamples: Array<string>, bookHints: Record<string, string>, avatarToken: string, avatarInitials: string}}
+   * @returns {{name: string, slug: string, aliasesText: string, knowledgeDomainsText: string, tier: string, isPlayer: boolean, modelOverride: string, card: Record<string, string>, speechExamples: Array<string>, hiddenFeaturesKnownBy: Array<string>, bookHints: Record<string, string>, avatarToken: string, avatarInitials: string}}
    */
   static #buildValues(character, bookHintsOverride = null) {
     const isExisting = character !== null;
@@ -848,6 +861,9 @@ export class CharacterModal {
       slug: isExisting ? String(character.slug ?? CharacterModal.#Copy.Empty) : CharacterModal.#Copy.Empty,
       aliasesText: isExisting && Array.isArray(character.aliases)
         ? character.aliases.join(CharacterModal.#Copy.AliasesSeparator)
+        : CharacterModal.#Copy.Empty,
+      knowledgeDomainsText: isExisting && Array.isArray(character.knowledgeDomains)
+        ? character.knowledgeDomains.join(CharacterModal.#Copy.AliasesSeparator)
         : CharacterModal.#Copy.Empty,
       tier: isExisting && character.tier === CharacterModal.#Tier.Recurring
         ? CharacterModal.#Tier.Recurring
@@ -866,6 +882,13 @@ export class CharacterModal {
       ),
       speechExamples: isExisting && Array.isArray(cardSource.speechExamples)
         ? [...cardSource.speechExamples]
+        : [],
+      hiddenFeaturesKnownBy: isExisting && Array.isArray(cardSource.hiddenFeaturesKnownBy)
+        ? cardSource.hiddenFeaturesKnownBy.filter(
+            (knowerId) =>
+              typeof knowerId === CharacterModal.#Type.String &&
+              knowerId.trim().length > CharacterModal.#Numbers.Zero,
+          )
         : [],
       bookHints: hintsSource,
       avatarToken: isExisting && typeof character.avatarToken === CharacterModal.#Type.String
@@ -1118,6 +1141,15 @@ export class CharacterModal {
         aliasesMeta.className = CharacterModal.#Css.Meta;
         aliasesMeta.textContent = `${CharacterModal.#Copy.AliasesPrefix}${character.aliases.join(CharacterModal.#Copy.AliasesSeparator)}`;
         identity.append(aliasesMeta);
+      }
+      if (
+        Array.isArray(character.knowledgeDomains) &&
+        character.knowledgeDomains.length > CharacterModal.#Numbers.Zero
+      ) {
+        const domainsMeta = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+        domainsMeta.className = CharacterModal.#Css.Meta;
+        domainsMeta.textContent = `${CharacterModal.#Copy.KnowledgeDomainsPrefix}${character.knowledgeDomains.join(CharacterModal.#Copy.AliasesSeparator)}`;
+        identity.append(domainsMeta);
       }
     }
 
@@ -1494,6 +1526,43 @@ export class CharacterModal {
 
       const appearanceList = this.#renderFieldRows(cardFields, CharacterModal.#ViewFieldGroups.Appearance);
       if (appearanceList !== null) {
+        if (
+          typeof cardFields.hiddenFeatures === CharacterModal.#Type.String &&
+          cardFields.hiddenFeatures.trim().length > CharacterModal.#Numbers.Zero &&
+          Array.isArray(cardFields.hiddenFeaturesKnownBy) &&
+          cardFields.hiddenFeaturesKnownBy.length > CharacterModal.#Numbers.Zero
+        ) {
+          const castNameById = new Map(
+            state.castCharacters
+              .filter(
+                (member) =>
+                  member !== null &&
+                  typeof member === CharacterModal.#Type.Object &&
+                  typeof member.id === CharacterModal.#Type.String &&
+                  typeof member.name === CharacterModal.#Type.String,
+              )
+              .map((member) => [member.id, member.name]),
+          );
+          const knowerNames = cardFields.hiddenFeaturesKnownBy
+            .filter(
+              (knowerId) =>
+                typeof knowerId === CharacterModal.#Type.String &&
+                knowerId.trim().length > CharacterModal.#Numbers.Zero,
+            )
+            .map((knowerId) => castNameById.get(knowerId) ?? knowerId);
+          if (knowerNames.length > CharacterModal.#Numbers.Zero) {
+            const knownByRow = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+            knownByRow.className = CharacterModal.#Css.FieldRow;
+            const knownByLabel = this.#documentRef.createElement(CharacterModal.#Tag.Span);
+            knownByLabel.className = CharacterModal.#Css.FieldLabel;
+            knownByLabel.textContent = CharacterModal.#Copy.HiddenFeaturesKnownByLabel;
+            const knownByValue = this.#documentRef.createElement(CharacterModal.#Tag.Paragraph);
+            knownByValue.className = CharacterModal.#Css.FieldValue;
+            knownByValue.textContent = knowerNames.join(CharacterModal.#Copy.AliasesSeparator);
+            knownByRow.append(knownByLabel, knownByValue);
+            appearanceList.append(knownByRow);
+          }
+        }
         const appearanceSection = this.#buildSection(CharacterModal.#Copy.AppearanceTitle);
         appearanceSection.append(appearanceList);
         viewLeftCol.append(appearanceSection);
@@ -1709,6 +1778,18 @@ export class CharacterModal {
       state.values.aliasesText = aliasesInput.value;
     });
     basics.content.append(this.#createField(CharacterModal.#Copy.AliasesLabel, aliasesInput));
+
+    const knowledgeDomainsInput = this.#documentRef.createElement(CharacterModal.#Tag.Input);
+    knowledgeDomainsInput.id = CharacterModal.#Ids.KnowledgeDomainsInput;
+    knowledgeDomainsInput.type = CharacterModal.#Attr.TextType;
+    knowledgeDomainsInput.className = CharacterModal.#Css.Control;
+    knowledgeDomainsInput.value = state.values.knowledgeDomainsText;
+    knowledgeDomainsInput.disabled = state.busy;
+    knowledgeDomainsInput.placeholder = CharacterModal.#Copy.KnowledgeDomainsPlaceholder;
+    knowledgeDomainsInput.addEventListener(CharacterModal.#Event.Input, () => {
+      state.values.knowledgeDomainsText = knowledgeDomainsInput.value;
+    });
+    basics.content.append(this.#createField(CharacterModal.#Copy.KnowledgeDomainsLabel, knowledgeDomainsInput));
 
     const tierRow = this.#documentRef.createElement(CharacterModal.#Tag.Div);
     tierRow.className = CharacterModal.#Css.GridTwo;
@@ -1950,6 +2031,70 @@ export class CharacterModal {
         }
         cardSection.content.append(group);
       }
+      if (section.key === CharacterModal.#AppearanceSectionKey) {
+        const currentCharacterId = state.character?.id ?? null;
+        const castKnowers = state.castCharacters.filter(
+          (member) =>
+            member !== null &&
+            typeof member === CharacterModal.#Type.Object &&
+            member.archived !== true &&
+            typeof member.id === CharacterModal.#Type.String &&
+            member.id.length > CharacterModal.#Numbers.Zero &&
+            member.id !== currentCharacterId,
+        );
+        const activeKnowerIds = new Set(castKnowers.map((member) => member.id));
+        const staleKnowers = state.values.hiddenFeaturesKnownBy
+          .filter((knowerId) => !activeKnowerIds.has(knowerId))
+          .map((staleId) => ({
+            id: staleId,
+            label: `${staleId}${CharacterModal.#Copy.RemovedKnowerSuffix}`,
+          }));
+        const knowerChoices = [
+          ...castKnowers.map((member) => ({
+            id: member.id,
+            label: typeof member.name === CharacterModal.#Type.String && member.name.trim().length > CharacterModal.#Numbers.Zero
+              ? member.name
+              : member.id,
+          })),
+          ...staleKnowers,
+        ];
+        if (knowerChoices.length > CharacterModal.#Numbers.Zero) {
+          const knownByGroup = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+          knownByGroup.className = CharacterModal.#Css.FieldGroup;
+          const knownByLabel = this.#documentRef.createElement(CharacterModal.#Tag.Span);
+          knownByLabel.className = CharacterModal.#Css.ControlLabel;
+          knownByLabel.textContent = CharacterModal.#Copy.HiddenFeaturesKnownByLabel;
+          const knownByGrid = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+          knownByGrid.className = CharacterModal.#Css.CheckboxGrid;
+          const selectedKnowers = new Set(state.values.hiddenFeaturesKnownBy);
+          for (const knowerChoice of knowerChoices) {
+            const knowerRow = this.#documentRef.createElement(CharacterModal.#Tag.Label);
+            knowerRow.className = CharacterModal.#Css.CheckboxRow;
+            const knowerCheck = this.#documentRef.createElement(CharacterModal.#Tag.Input);
+            knowerCheck.id = `${CharacterModal.#Ids.HiddenKnownByPrefix}${knowerChoice.id}`;
+            knowerCheck.type = CharacterModal.#Attr.CheckboxType;
+            knowerCheck.checked = selectedKnowers.has(knowerChoice.id);
+            knowerCheck.disabled = state.busy;
+            knowerCheck.addEventListener(CharacterModal.#Event.Change, () => {
+              if (knowerCheck.checked) {
+                if (!state.values.hiddenFeaturesKnownBy.includes(knowerChoice.id)) {
+                  state.values.hiddenFeaturesKnownBy = [...state.values.hiddenFeaturesKnownBy, knowerChoice.id];
+                }
+              } else {
+                state.values.hiddenFeaturesKnownBy = state.values.hiddenFeaturesKnownBy.filter(
+                  (existingId) => existingId !== knowerChoice.id,
+                );
+              }
+            });
+            const knowerName = this.#documentRef.createElement(CharacterModal.#Tag.Span);
+            knowerName.textContent = knowerChoice.label;
+            knowerRow.append(knowerCheck, knowerName);
+            knownByGrid.append(knowerRow);
+          }
+          knownByGroup.append(knownByLabel, knownByGrid);
+          cardSection.content.append(knownByGroup);
+        }
+      }
       if (section.hasExamples) {
         const examplesGroup = this.#documentRef.createElement(CharacterModal.#Tag.Div);
         examplesGroup.className = CharacterModal.#Css.FieldGroup;
@@ -2116,6 +2261,12 @@ export class CharacterModal {
         .split(CharacterModal.#Pattern.Comma)
         .map((entry) => entry.trim())
         .filter((entry) => entry.length > CharacterModal.#Numbers.Zero);
+      const domainsCheck = GlossaryTab.parseKnowledgeDomains(state.values.knowledgeDomainsText);
+      if (domainsCheck.error !== null) {
+        state.errorMessage = domainsCheck.error;
+        this.#keepRender();
+        return;
+      }
       const trimmedOverride = state.values.modelOverride.trim();
       const trimmedInitials = state.values.avatarInitials.trim();
 
@@ -2123,6 +2274,7 @@ export class CharacterModal {
         name: trimmedSubmitName,
         slug: normalizedSlug,
         aliases,
+        knowledgeDomains: domainsCheck.domains,
         tier: state.values.tier,
         isPlayer: state.values.isPlayer,
         modelOverride: trimmedOverride.length > CharacterModal.#Numbers.Zero ? trimmedOverride : null,
@@ -2133,6 +2285,7 @@ export class CharacterModal {
           speechExamples: state.values.speechExamples
             .map((example) => example.trim())
             .filter((example) => example.length > CharacterModal.#Numbers.Zero),
+          hiddenFeaturesKnownBy: [...state.values.hiddenFeaturesKnownBy],
         },
         avatarToken: state.values.avatarToken,
       };

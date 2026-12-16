@@ -34,7 +34,11 @@ export class WorldTemplate {
     MaxEntryTermLength: 120,
     MaxEntryAliases: 20,
     MaxEntryDefinitionLength: 4000,
+    MaxEntryDeepNotesLength: 4000,
     MaxEntrySecretNotesLength: 2000,
+    MaxKnowledgeDomains: 20,
+    MaxKnowledgeDomainLength: 60,
+    MaxEntryKnownBy: 50,
     MaxRuleToggles: 60,
     MaxWeightedEntries: EncounterConfig.Settings.MaxWeightedEntries,
     MaxEncounterLabelLength: EncounterConfig.Settings.MaxLabelLength,
@@ -75,6 +79,9 @@ export class WorldTemplate {
       'aliases',
       'category',
       'definition',
+      'deepNotes',
+      'knowledgeDomains',
+      'knownBy',
       'secretNotes',
       'alwaysActive',
       'defaultIncluded',
@@ -119,6 +126,9 @@ export class WorldTemplate {
       EntryAliases: 'entries[].aliases',
       EntryAlias: 'entries[].aliases[]',
       EntryDefinition: 'entries[].definition',
+      EntryDeepNotes: 'entries[].deepNotes',
+      EntryKnowledgeDomains: 'entries[].knowledgeDomains',
+      EntryKnownBy: 'entries[].knownBy',
       EntrySecretNotes: 'entries[].secretNotes',
       Defaults: 'defaults',
       EncounterDefaults: 'defaults.encounterDefaults',
@@ -126,6 +136,7 @@ export class WorldTemplate {
       Term: 'term',
       Aliases: 'aliases',
       Definition: 'definition',
+      DeepNotes: 'deepNotes',
       SecretNotes: 'secretNotes',
       SelectedEntryIds: 'selectedEntryIds',
     }),
@@ -159,6 +170,12 @@ export class WorldTemplate {
       EntryTermDuplicate: 'Duplicate world template entry term: ',
       EntryAliasesArray: 'entries[].aliases must be an array.',
       EntryAliasesMaxPrefix: 'entries[].aliases must contain at most ',
+      EntryContentRequired: 'At least one of definition, deepNotes, or secretNotes must be non-empty.',
+      ListEntryStringSuffix: ' entries must be strings.',
+      ListEntryWellFormedSuffix: ' entries must be well-formed text.',
+      ListEntryForbiddenSuffix: ' entries must not contain <, >, or control characters.',
+      ListEntryMaxLengthMid: ' entries must be at most ',
+      ListEntryNonEmptySuffix: ' entries must be non-empty strings.',
       AlwaysActiveBoolean: 'entries[].alwaysActive must be a boolean.',
       DefaultIncludedBoolean: 'entries[].defaultIncluded must be a boolean.',
       FieldLabelString: 'fieldLabel must be a non-empty string.',
@@ -179,7 +196,10 @@ export class WorldTemplate {
       ResolvedAliasLengthPrefix: 'Resolved entry alias must be 1 to ',
       ResolvedAliasesMaxPrefix: 'Resolved entry aliases must contain at most ',
       ResolvedDefinitionForbidden: 'Resolved entry definition must not contain <, >, or forbidden control characters.',
-      ResolvedDefinitionLengthPrefix: 'Resolved entry definition must be 1 to ',
+      ResolvedDefinitionLengthPrefix: 'Resolved entry definition must be at most ',
+      ResolvedDeepNotesForbidden: 'Resolved entry deepNotes must not contain <, >, or forbidden control characters.',
+      ResolvedDeepNotesLengthPrefix: 'Resolved entry deepNotes must be at most ',
+      ResolvedContentRequired: 'At least one of resolved definition, deepNotes, or secretNotes must be non-empty.',
       ResolvedSecretForbidden: 'Resolved entry secretNotes must not contain <, >, or forbidden control characters.',
       ResolvedSecretLengthPrefix: 'Resolved entry secretNotes must be at most ',
     }),
@@ -430,11 +450,19 @@ export class WorldTemplate {
         const category = rawEntry.category === undefined ? LoreCategory.Default : rawEntry.category;
         LoreCategory.label(category);
 
+        const rawDefinition = rawEntry.definition === undefined ? settings.EmptyText : rawEntry.definition;
         const definition = WorldTemplate.#validateMultilineText(
-          rawEntry.definition,
+          rawDefinition,
           fields.EntryDefinition,
           settings.MaxEntryDefinitionLength,
-          { allowEmpty: false },
+          { allowEmpty: true },
+        );
+        const rawDeepNotes = rawEntry.deepNotes === undefined ? settings.EmptyText : rawEntry.deepNotes;
+        const deepNotes = WorldTemplate.#validateMultilineText(
+          rawDeepNotes,
+          fields.EntryDeepNotes,
+          settings.MaxEntryDeepNotesLength,
+          { allowEmpty: true },
         );
         const rawSecretNotes = rawEntry.secretNotes === undefined ? settings.EmptyText : rawEntry.secretNotes;
         const secretNotes = WorldTemplate.#validateMultilineText(
@@ -443,6 +471,46 @@ export class WorldTemplate {
           settings.MaxEntrySecretNotesLength,
           { allowEmpty: true },
         );
+        if (
+          definition.length === settings.Zero &&
+          deepNotes.length === settings.Zero &&
+          secretNotes.length === settings.Zero
+        ) {
+          throw new RangeError(messages.EntryContentRequired);
+        }
+        const knowledgeDomains = rawEntry.knowledgeDomains === undefined
+          ? Object.freeze([])
+          : WorldTemplate.normalizeKnowledgeDomains(rawEntry.knowledgeDomains, fields.EntryKnowledgeDomains);
+        let knownBy = Object.freeze([]);
+        if (rawEntry.knownBy !== undefined) {
+          if (!Array.isArray(rawEntry.knownBy)) {
+            throw new TypeError(`${fields.EntryKnownBy}${messages.MustBeArraySuffix}`);
+          }
+          const seenKnownBy = new Set();
+          const normalizedKnownBy = [];
+          for (const rawKnower of rawEntry.knownBy) {
+            if (typeof rawKnower !== settings.StringType) {
+              throw new TypeError(`${fields.EntryKnownBy}${messages.ListEntryStringSuffix}`);
+            }
+            if (!rawKnower.isWellFormed() || settings.GlossaryForbiddenPattern.test(rawKnower)) {
+              throw new RangeError(`${fields.EntryKnownBy}${messages.ListEntryForbiddenSuffix}`);
+            }
+            const trimmedKnower = rawKnower.trim();
+            if (trimmedKnower.length === settings.Zero) {
+              throw new RangeError(`${fields.EntryKnownBy}${messages.ListEntryNonEmptySuffix}`);
+            }
+            if (!seenKnownBy.has(trimmedKnower)) {
+              seenKnownBy.add(trimmedKnower);
+              normalizedKnownBy.push(trimmedKnower);
+            }
+          }
+          if (normalizedKnownBy.length > settings.MaxEntryKnownBy) {
+            throw new RangeError(
+              `${fields.EntryKnownBy}${messages.MaxItemsMid}${settings.MaxEntryKnownBy}${messages.ItemsSuffix}`,
+            );
+          }
+          knownBy = Object.freeze(normalizedKnownBy);
+        }
         const alwaysActive = rawEntry.alwaysActive === undefined ? false : rawEntry.alwaysActive;
         if (typeof alwaysActive !== settings.BooleanType) {
           throw new TypeError(messages.AlwaysActiveBoolean);
@@ -459,6 +527,9 @@ export class WorldTemplate {
             aliases: Object.freeze(normalizedAliases),
             category,
             definition,
+            deepNotes,
+            knowledgeDomains,
+            knownBy,
             secretNotes,
             alwaysActive,
             defaultIncluded,
@@ -509,6 +580,52 @@ export class WorldTemplate {
     }
 
     return Object.freeze(result);
+  }
+
+  /**
+   * @param {unknown} rawDomains
+   * @param {string} fieldName
+   * @returns {ReadonlyArray<string>}
+   * @throws {TypeError | RangeError}
+   */
+  static normalizeKnowledgeDomains(rawDomains, fieldName) {
+    const settings = WorldTemplate.Settings;
+    const messages = settings.Messages;
+    if (!Array.isArray(rawDomains)) {
+      throw new TypeError(`${fieldName}${messages.MustBeArraySuffix}`);
+    }
+    const seenDomains = new Set();
+    const normalized = [];
+    for (const rawDomain of rawDomains) {
+      if (typeof rawDomain !== settings.StringType) {
+        throw new TypeError(`${fieldName}${messages.ListEntryStringSuffix}`);
+      }
+      if (!rawDomain.isWellFormed()) {
+        throw new RangeError(`${fieldName}${messages.ListEntryWellFormedSuffix}`);
+      }
+      if (settings.GlossaryForbiddenPattern.test(rawDomain)) {
+        throw new RangeError(`${fieldName}${messages.ListEntryForbiddenSuffix}`);
+      }
+      const cleaned = rawDomain.trim().toLowerCase();
+      if (cleaned.length === settings.Zero) {
+        continue;
+      }
+      if (Array.from(cleaned).length > settings.MaxKnowledgeDomainLength) {
+        throw new RangeError(
+          `${fieldName}${messages.ListEntryMaxLengthMid}${settings.MaxKnowledgeDomainLength}${messages.LengthRangeSuffix}`,
+        );
+      }
+      if (!seenDomains.has(cleaned)) {
+        seenDomains.add(cleaned);
+        normalized.push(cleaned);
+      }
+    }
+    if (normalized.length > settings.MaxKnowledgeDomains) {
+      throw new RangeError(
+        `${fieldName}${messages.MaxItemsMid}${settings.MaxKnowledgeDomains}${messages.ItemsSuffix}`,
+      );
+    }
+    return Object.freeze(normalized);
   }
 
   /**
@@ -736,7 +853,7 @@ export class WorldTemplate {
       }
 
       const rawResolvedDef = WorldTemplate.#substitutePlaceholders(
-        entry.definition,
+        entry.definition ?? settings.EmptyText,
         resolvedVariablesMap,
         warnings,
         entry.id,
@@ -753,12 +870,39 @@ export class WorldTemplate {
       }
       const resolvedDefinition = rawResolvedDef.trim();
       const definitionLength = Array.from(resolvedDefinition).length;
-      if (definitionLength < settings.One || definitionLength > settings.MaxEntryDefinitionLength) {
+      if (definitionLength > settings.MaxEntryDefinitionLength) {
         errors.push(
           Object.freeze({
             entryId: entry.id,
             field: fields.Definition,
             message: `${messages.ResolvedDefinitionLengthPrefix}${settings.MaxEntryDefinitionLength}${messages.LengthRangeSuffix}`,
+          }),
+        );
+      }
+
+      const rawResolvedDeep = WorldTemplate.#substitutePlaceholders(
+        entry.deepNotes ?? settings.EmptyText,
+        resolvedVariablesMap,
+        warnings,
+        entry.id,
+        fields.DeepNotes,
+      ).replace(settings.CrLfPattern, settings.LineSeparator);
+      if (settings.MultilineForbiddenPattern.test(rawResolvedDeep)) {
+        errors.push(
+          Object.freeze({
+            entryId: entry.id,
+            field: fields.DeepNotes,
+            message: messages.ResolvedDeepNotesForbidden,
+          }),
+        );
+      }
+      const resolvedDeepNotes = rawResolvedDeep.trim();
+      if (Array.from(resolvedDeepNotes).length > settings.MaxEntryDeepNotesLength) {
+        errors.push(
+          Object.freeze({
+            entryId: entry.id,
+            field: fields.DeepNotes,
+            message: `${messages.ResolvedDeepNotesLengthPrefix}${settings.MaxEntryDeepNotesLength}${messages.LengthRangeSuffix}`,
           }),
         );
       }
@@ -790,6 +934,27 @@ export class WorldTemplate {
         );
       }
 
+      if (
+        resolvedDefinition.length === settings.Zero &&
+        resolvedDeepNotes.length === settings.Zero &&
+        resolvedSecretNotes.length === settings.Zero
+      ) {
+        errors.push(
+          Object.freeze({
+            entryId: entry.id,
+            field: fields.Definition,
+            message: messages.ResolvedContentRequired,
+          }),
+        );
+      }
+
+      const resolvedKnowledgeDomains = Array.isArray(entry.knowledgeDomains)
+        ? Object.freeze([...entry.knowledgeDomains])
+        : Object.freeze([]);
+      const resolvedKnownBy = Array.isArray(entry.knownBy)
+        ? Object.freeze([...entry.knownBy])
+        : Object.freeze([]);
+
       resolvedEntries.push(
         Object.freeze({
           id: entry.id,
@@ -797,6 +962,9 @@ export class WorldTemplate {
           aliases: Object.freeze(resolvedAliases),
           category: entry.category ?? LoreCategory.Default,
           definition: resolvedDefinition,
+          deepNotes: resolvedDeepNotes,
+          knowledgeDomains: resolvedKnowledgeDomains,
+          knownBy: resolvedKnownBy,
           secretNotes: resolvedSecretNotes,
           alwaysActive: Boolean(entry.alwaysActive),
         }),

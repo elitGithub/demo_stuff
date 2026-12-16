@@ -5,6 +5,7 @@ import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { Director } from '../src/engine/Director.mjs';
 import { GlossaryMatcher } from '../src/engine/GlossaryMatcher.mjs';
+import { Narrator } from '../src/engine/Narrator.mjs';
 import { RequestBudget } from '../src/engine/RequestBudget.mjs';
 import { SceneGate } from '../src/engine/SceneGate.mjs';
 import { TurnEngine } from '../src/engine/TurnEngine.mjs';
@@ -626,7 +627,10 @@ describe('Stage 5 Director & TurnEngine hooks and World Lorebook integration', (
         store,
         client,
         scribeService: {
-          loadState: () => ({ log: { read: {}, revision: Fixture.Zero }, state: null }),
+          loadState: () => ({
+            log: { read: {}, revision: Fixture.Zero },
+            state: { subjects: [], facts: [], threads: [], scenes: [] },
+          }),
           updateMemory: async () => ({ updated: false }),
         },
         pedantService: null,
@@ -746,7 +750,10 @@ describe('Stage 5 Director & TurnEngine hooks and World Lorebook integration', (
         store,
         client,
         scribeService: {
-          loadState: () => ({ log: { read: {}, revision: Fixture.Zero }, state: null }),
+          loadState: () => ({
+            log: { read: {}, revision: Fixture.Zero },
+            state: { subjects: [], facts: [], threads: [], scenes: [] },
+          }),
           updateMemory: async () => ({ updated: false }),
         },
         pedantService: null,
@@ -950,6 +957,156 @@ describe('Stage 5 CampaignGeneratorService.generateGlossary fixes & ZetaPlotStru
       }
     } finally {
       dummyStore.close();
+    }
+  });
+});
+
+describe('Task C1: End-to-end 3-tier glossary RAG & Director NPC knowledge domains', () => {
+  const depthSuite = Object.freeze({
+    TarynSlug: 'taryn',
+    TarynName: 'Taryn',
+    MorwenSlug: 'morwen',
+    MorwenName: 'Morwen',
+    MainTier: 'main',
+    DomainArcane: 'arcane',
+    DomainNobility: 'nobility',
+    DomainMilitary: 'military',
+    SpecialistTerm: 'Pre-Schism Runes',
+    SpecialistDeep: 'Pre-Schism rune geometry anchors planar wards along ley lines.',
+    TwoTierTerm: 'Covenant Seals',
+    TwoTierCommon: 'Ancient wax-and-iron wards marking royal treaties.',
+    TwoTierDeep: 'True Covenant Seals bind bloodline oaths across generations.',
+    TwoTierSecret: 'Calderon mages forged three counter-seals.',
+    TurnInput: 'We examine the Pre-Schism Runes beside the Covenant Seals while Archivist Renn approaches.',
+    DirectorReply: [
+      '<scene changed="no">Obsidian Keep | day 1 | Morning | public</scene>',
+      '<duration>short</duration>',
+      '<busy>sparse</busy>',
+      '<setting>indoors</setting>',
+      '<situation>Archivist Renn approaches the rune dais alongside Taryn and Morwen.</situation>',
+      '<input>player</input>',
+      '<encounter accepted="no"></encounter>',
+      '<pacing>intimate_deep</pacing>',
+      '<narrator>Archivist Renn steps beside the dais holding a brass caliper.</narrator>',
+      '<npc_add handle="archivist-renn" name="Archivist Renn" presence="active" species="Human" gender="Male" age="Middle-aged" role="Archivist" demeanor="Measured" status="Inspecting runes" manner="Adjusts brass spectacles before speaking" wants="Catalog the seal markings" limit="Never alters a charter record" knowledge="Arcane, Nobility">Ink-stained sleeves and a waxed ledger</npc_add>',
+      '<direction to="taryn" reacting="player">Examine the rune geometry.</direction>',
+      '<direction to="morwen" reacting="player">Keep watch on the corridor.</direction>',
+      '<style>investigation</style>',
+    ].join('\n'),
+    NarratorProse: 'Archivist Renn lowers his lantern over the carved rim.',
+    TarynReply: '<thoughts>The seventh arc bends inward.</thoughts><reply>"Those angles are Pre-Schism," Taryn says.</reply><next>none</next>',
+    MorwenReply: '<thoughts>Keep the flank clear.</thoughts><reply>"Looks like old treaty wax to me," Morwen murmurs.</reply><next>none</next>',
+    ExpectedDirectorDomainsText: 'Active campaign glossary domains: arcane.',
+    ExpectedNpcKnowledgeLine: 'Knowledge: arcane, nobility',
+    ExpectedNarratorDeepLine: 'Deep knowledge [domains: arcane]: True Covenant Seals bind bloodline oaths across generations.',
+    ExpectedCharacterDeepLine: 'Deep knowledge: True Covenant Seals bind bloodline oaths across generations.',
+    ExpectedSpecialistDeepLine: 'Deep knowledge: Pre-Schism rune geometry anchors planar wards along ley lines.',
+    ArchivistHandle: 'archivist-renn',
+    ExpectedCallCount: 4,
+    NarratorCallIndex: 1,
+    TarynCallIndex: 2,
+    MorwenCallIndex: 3,
+  });
+
+  it('propagates glossary domains to Director, persists NPC knowledge to SQLite, renders Knowledge in Narrator, and gates deepNotes per character', async () => {
+    const { store, campaign, player } = setupCampaignStore(CampaignType.Ensemble);
+    try {
+      const taryn = store.createCharacter(campaign.id, {
+        slug: depthSuite.TarynSlug,
+        name: depthSuite.TarynName,
+        isPlayer: false,
+        tier: depthSuite.MainTier,
+        knowledgeDomains: [depthSuite.DomainArcane],
+      });
+      const morwen = store.createCharacter(campaign.id, {
+        slug: depthSuite.MorwenSlug,
+        name: depthSuite.MorwenName,
+        isPlayer: false,
+        tier: depthSuite.MainTier,
+        knowledgeDomains: [depthSuite.DomainMilitary],
+      });
+      store.updateCampaign(campaign.id, {
+        sceneState: {
+          ...store.getCampaign(campaign.id).sceneState,
+          presentIds: [player.id, taryn.id, morwen.id],
+        },
+      });
+      store.createGlossaryEntry(campaign.id, {
+        term: depthSuite.SpecialistTerm,
+        definition: Fixture.EmptyText,
+        deepNotes: depthSuite.SpecialistDeep,
+        knowledgeDomains: [depthSuite.DomainArcane],
+      });
+      store.createGlossaryEntry(campaign.id, {
+        term: depthSuite.TwoTierTerm,
+        definition: depthSuite.TwoTierCommon,
+        deepNotes: depthSuite.TwoTierDeep,
+        knowledgeDomains: [depthSuite.DomainArcane],
+        secretNotes: depthSuite.TwoTierSecret,
+      });
+
+      const { client, calls } = createScriptedClient(
+        [
+          { text: depthSuite.DirectorReply },
+          { chunks: [depthSuite.NarratorProse] },
+          { chunks: [depthSuite.TarynReply] },
+          { chunks: [depthSuite.MorwenReply] },
+        ],
+        store,
+      );
+
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: {
+          loadState: () => ({
+            log: { read: {}, revision: Fixture.Zero },
+            state: { subjects: [], facts: [], threads: [], scenes: [] },
+          }),
+          updateMemory: async () => ({ updated: false }),
+        },
+        pedantService: null,
+        modelCatalog: createCatalogStub(),
+      });
+
+      await engine.runTurn({
+        campaignId: campaign.id,
+        text: depthSuite.TurnInput,
+      });
+
+      assert.equal(calls.length, depthSuite.ExpectedCallCount);
+
+      const directorSystem = calls[Fixture.Zero].payload.messages[Fixture.Zero].content;
+      assert.equal(directorSystem.includes(depthSuite.ExpectedDirectorDomainsText), true);
+
+      const savedNpcs = store.listAllEncounterNpcs(campaign.id);
+      const archivist = savedNpcs.find((npc) => npc.handle === depthSuite.ArchivistHandle);
+      assert.notEqual(archivist, undefined);
+      assert.deepEqual(archivist.knowledgeDomains, [depthSuite.DomainArcane, depthSuite.DomainNobility]);
+
+      const narratorSystem = calls[depthSuite.NarratorCallIndex].payload.messages[Fixture.Zero].content;
+      assert.equal(narratorSystem.includes(depthSuite.ExpectedNpcKnowledgeLine), true);
+      assert.equal(narratorSystem.includes(depthSuite.ExpectedNarratorDeepLine), true);
+      assert.equal(narratorSystem.includes(depthSuite.TwoTierSecret), true);
+      assert.equal(narratorSystem.includes(Narrator.Settings.GlossaryKnowledgeDepthRule), true);
+
+      const tarynSystem = calls[depthSuite.TarynCallIndex].payload.messages[Fixture.Zero].content;
+      assert.equal(tarynSystem.includes(depthSuite.SpecialistTerm), true);
+      assert.equal(tarynSystem.includes(depthSuite.ExpectedSpecialistDeepLine), true);
+      assert.equal(tarynSystem.includes(depthSuite.TwoTierCommon), true);
+      assert.equal(tarynSystem.includes(depthSuite.ExpectedCharacterDeepLine), true);
+      assert.equal(tarynSystem.includes(depthSuite.TwoTierSecret), false);
+      assert.equal(tarynSystem.includes(GlossaryMatcher.Settings.SecretPrefix), false);
+
+      const morwenSystem = calls[depthSuite.MorwenCallIndex].payload.messages[Fixture.Zero].content;
+      assert.equal(morwenSystem.includes(depthSuite.SpecialistTerm), false);
+      assert.equal(morwenSystem.includes(depthSuite.SpecialistDeep), false);
+      assert.equal(morwenSystem.includes(depthSuite.TwoTierCommon), true);
+      assert.equal(morwenSystem.includes(depthSuite.TwoTierDeep), false);
+      assert.equal(morwenSystem.includes(depthSuite.TwoTierSecret), false);
+      assert.equal(morwenSystem.includes(GlossaryMatcher.Settings.SecretPrefix), false);
+    } finally {
+      store.close();
     }
   });
 });

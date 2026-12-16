@@ -20,7 +20,7 @@ const Fixture = Object.freeze({
   TempPrefix: 'worlds-builder-drafts-store-test-',
   FreshDbName: 'fresh-v16.sqlite',
   UpgradeDbName: 'upgrade-v15.sqlite',
-  ExpectedLatestVersion: 16,
+  ExpectedLatestVersion: 21,
   VersionSixteen: 16,
   Zero: 0,
   One: 1,
@@ -883,6 +883,67 @@ describe('createCampaignFromWizard ruleToggles, template avatar copy & atomic dr
         draftId: Fixture.MissingId,
       });
       assert.notEqual(store.getCampaign(launchedWithMissingDraft.campaign.id), null);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('Task C2: BuilderDraft round-trips glossary deepNotes/knowledgeDomains/knownBy and character knowledgeDomains without stripping', () => {
+    const suite = Object.freeze({
+      Zero: 0,
+      EmptyText: '',
+      DraftTitle: 'Knowledge Depth Draft',
+      TermText: 'Cipher Gate',
+      DeepNotesText: 'Unlocked only with resonant silver.',
+      DomainsArcaneRuins: Object.freeze(['arcane', 'ruins']),
+      DomainsMilitary: Object.freeze(['military']),
+      KnownByIds: Object.freeze(['char-taryn']),
+      CastName: 'Taryn',
+      CastSlug: 'taryn',
+      PlayerName: 'Frost',
+      PlayerSlug: 'frost',
+    });
+
+    const store = new SqliteStore(Fixture.MemoryDb);
+    try {
+      const created = store.createBuilderDraft({
+        title: suite.DraftTitle,
+        draft: {
+          ...BuilderDraft.emptyDraft(),
+          playerIncluded: true,
+          player: {
+            slug: suite.PlayerSlug,
+            name: suite.PlayerName,
+            knowledgeDomains: [...suite.DomainsMilitary],
+          },
+          cast: [
+            {
+              slug: suite.CastSlug,
+              name: suite.CastName,
+              knowledgeDomains: [...suite.DomainsArcaneRuins],
+            },
+          ],
+          world: {
+            glossary: [
+              {
+                term: suite.TermText,
+                definition: suite.EmptyText,
+                deepNotes: suite.DeepNotesText,
+                knowledgeDomains: [...suite.DomainsArcaneRuins],
+                knownBy: [...suite.KnownByIds],
+              },
+            ],
+          },
+        },
+      });
+
+      const fetched = store.getBuilderDraft(created.id);
+      assert.deepEqual(fetched.draft.player.knowledgeDomains, [...suite.DomainsMilitary]);
+      assert.deepEqual(fetched.draft.cast[suite.Zero].knowledgeDomains, [...suite.DomainsArcaneRuins]);
+      assert.equal(fetched.draft.world.glossary[suite.Zero].definition, suite.EmptyText);
+      assert.equal(fetched.draft.world.glossary[suite.Zero].deepNotes, suite.DeepNotesText);
+      assert.deepEqual(fetched.draft.world.glossary[suite.Zero].knowledgeDomains, [...suite.DomainsArcaneRuins]);
+      assert.deepEqual(fetched.draft.world.glossary[suite.Zero].knownBy, [...suite.KnownByIds]);
     } finally {
       store.close();
     }

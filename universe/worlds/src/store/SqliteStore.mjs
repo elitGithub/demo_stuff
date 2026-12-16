@@ -59,8 +59,53 @@ export class SqliteStore {
     MaxGlossaryTermLength: 120,
     MaxGlossaryAliases: 20,
     MaxGlossaryDefinitionLength: 4000,
+    MaxGlossaryDeepNotesLength: 4000,
     MaxGlossarySecretNotesLength: 2000,
+    MaxKnowledgeDomains: 20,
+    MaxKnowledgeDomainLength: 60,
+    MaxGlossaryKnownBy: 50,
+    MaxCharacterKnownGlossaryIds: 500,
+    MaxCharacterKnownHiddenFeatures: 200,
     MaxGlossaryQueryLength: 100,
+    CharacterRelationFields: Object.freeze({
+      KnownGlossaryIds: 'knownGlossaryIds',
+      KnownHiddenFeatureCharacterIds: 'knownHiddenFeatureCharacterIds',
+    }),
+    PragmaForeignKeysOnSql: 'PRAGMA foreign_keys = ON;',
+    PragmaForeignKeysOffSql: 'PRAGMA foreign_keys = OFF;',
+    PragmaForeignKeyCheckSql: 'PRAGMA foreign_key_check;',
+    ForeignKeyCheckFailedMessage: 'Database upgrade failed foreign key integrity check.',
+    SelectCharactersInCampaignSql: 'SELECT id FROM characters WHERE campaign_id = ? AND id IN (SELECT value FROM json_each(?))',
+    SelectGlossaryEntriesInCampaignSql: 'SELECT id FROM glossary_entries WHERE campaign_id = ? AND id IN (SELECT value FROM json_each(?))',
+    DeleteGlossaryKnowersByEntrySql: 'DELETE FROM glossary_entry_knowers WHERE glossary_entry_id = ?',
+    DeleteGlossaryKnowersByCharacterSql: 'DELETE FROM glossary_entry_knowers WHERE character_id = ?',
+    InsertGlossaryKnowerSql: 'INSERT INTO glossary_entry_knowers (glossary_entry_id, character_id) VALUES (?, ?)',
+    DeleteHiddenKnowersBySubjectSql: 'DELETE FROM character_hidden_feature_knowers WHERE subject_character_id = ?',
+    DeleteHiddenKnowersByKnowerSql: 'DELETE FROM character_hidden_feature_knowers WHERE knower_character_id = ?',
+    InsertHiddenKnowerSql: 'INSERT INTO character_hidden_feature_knowers (subject_character_id, knower_character_id) VALUES (?, ?)',
+    InsertIgnoreHiddenKnowerSql: 'INSERT OR IGNORE INTO character_hidden_feature_knowers (subject_character_id, knower_character_id) VALUES (?, ?)',
+    SelectHiddenKnowersBySubjectsSql: `SELECT subject_character_id, knower_character_id
+      FROM character_hidden_feature_knowers
+      WHERE subject_character_id IN (SELECT value FROM json_each(?))
+      ORDER BY subject_character_id ASC, knower_character_id ASC`,
+    SelectHiddenSubjectsByKnowersSql: `SELECT knower_character_id, subject_character_id
+      FROM character_hidden_feature_knowers
+      WHERE knower_character_id IN (SELECT value FROM json_each(?))
+      ORDER BY knower_character_id ASC, subject_character_id ASC`,
+    SelectGlossaryByCharactersSql: `SELECT character_id, glossary_entry_id
+      FROM glossary_entry_knowers
+      WHERE character_id IN (SELECT value FROM json_each(?))
+      ORDER BY character_id ASC, glossary_entry_id ASC`,
+    SelectKnowersByGlossaryEntriesSql: `SELECT glossary_entry_id, character_id
+      FROM glossary_entry_knowers
+      WHERE glossary_entry_id IN (SELECT value FROM json_each(?))
+      ORDER BY glossary_entry_id ASC, character_id ASC`,
+    RelationMessages: Object.freeze({
+      UnknownCharacterPrefix: 'Character does not belong to campaign: ',
+      UnknownGlossaryPrefix: 'Glossary entry does not belong to campaign: ',
+      SelfHiddenFeatureKnower: 'knownHiddenFeatureCharacterIds cannot include the character itself.',
+      UnknownWizardCharacterPrefix: 'Unknown wizard character reference: ',
+    }),
     MaxHookTextLength: 600,
     MaxHookConsequenceLength: 600,
     MaxHooksPerCampaign: 50,
@@ -82,8 +127,12 @@ export class SqliteStore {
     }),
     GlossaryFieldNames: Object.freeze({
       Definition: 'definition',
+      DeepNotes: 'deepNotes',
+      KnowledgeDomains: 'knowledgeDomains',
+      KnownBy: 'knownBy',
       SecretNotes: 'secretNotes',
     }),
+    GlossaryContentRequiredError: 'At least one of definition, deepNotes, or secretNotes must be non-empty.',
     HookMessages: Object.freeze({
       CapReached: 'Campaign has reached the maximum of 50 hooks.',
       HooksArrayType: 'hooks must be an array.',
@@ -154,6 +203,9 @@ export class SqliteStore {
       'term',
       'aliases',
       'definition',
+      'deepNotes',
+      'knowledgeDomains',
+      'knownBy',
       'category',
       'secretNotes',
       'alwaysActive',
@@ -171,6 +223,7 @@ export class SqliteStore {
       'manner',
       'wants',
       'limit',
+      'knowledgeDomains',
       'active',
       'presence',
     ]),
@@ -186,6 +239,7 @@ export class SqliteStore {
       'manner',
       'wants',
       'limit',
+      'knowledgeDomains',
       'active',
       'presence',
     ]),
@@ -205,6 +259,7 @@ export class SqliteStore {
       'encounterPublicOdds',
       'encounterPrivateOdds',
       'scribeInterval',
+      'brainAutoApply',
       'timeRollOdds',
       'autoAdvanceClock',
       'sceneState',
@@ -270,6 +325,7 @@ export class SqliteStore {
       'manner',
       'wants',
       'limit',
+      'knowledgeDomains',
       'active',
       'presence',
     ]),
@@ -280,6 +336,8 @@ export class SqliteStore {
       'tier',
       'modelOverride',
       'card',
+      'knowledgeDomains',
+      'knownHiddenFeatureCharacterIds',
       'avatarToken',
       'avatarInitials',
       'sourceTemplateId',
@@ -291,6 +349,8 @@ export class SqliteStore {
       'tier',
       'modelOverride',
       'card',
+      'knowledgeDomains',
+      'knownHiddenFeatureCharacterIds',
       'avatarToken',
       'avatarInitials',
       'present',
@@ -312,6 +372,7 @@ export class SqliteStore {
       'encounterPublicOdds',
       'encounterPrivateOdds',
       'scribeInterval',
+      'brainAutoApply',
       'timeRollOdds',
       'autoAdvanceClock',
       'sceneState',
@@ -323,6 +384,8 @@ export class SqliteStore {
       'tier',
       'modelOverride',
       'card',
+      'knowledgeDomains',
+      'knownHiddenFeatureCharacterIds',
       'avatarToken',
       'avatarInitials',
       'sourceTemplateId',
@@ -366,18 +429,35 @@ export class SqliteStore {
       CampaignRule.Settings.FieldNames.Enabled,
       CampaignRule.Settings.FieldNames.Text,
     ]),
-    SelectCampaignRulesSql: `SELECT rule_id, title, stages_json, style, text, enabled, position
+    SelectCampaignRulesSql: `SELECT rule_id, title, stages_json, style, text, enabled, text_customized, position
                              FROM campaign_rules
                              WHERE campaign_id = ?
                              ORDER BY position, rule_id`,
-    SelectCampaignStylesSql: 'SELECT style, text FROM campaign_scene_styles WHERE campaign_id = ?',
+    SelectCampaignStylesSql: 'SELECT style, text, customized FROM campaign_scene_styles WHERE campaign_id = ?',
     UpdateCampaignRuleSql: `UPDATE campaign_rules
-      SET enabled = COALESCE(?, enabled), text = COALESCE(?, text), updated_at = ?
+      SET enabled = COALESCE(?, enabled),
+          text = COALESCE(?, text),
+          text_customized = COALESCE(?, text_customized),
+          updated_at = ?
       WHERE campaign_id = ? AND rule_id = ?`,
-    UpdateCampaignStyleSql: `UPDATE campaign_scene_styles SET text = ?, updated_at = ?
+    UpdateCampaignStyleSql: `UPDATE campaign_scene_styles SET text = ?, customized = ?, updated_at = ?
       WHERE campaign_id = ? AND style = ?`,
     BrainRoundTurnsMin: 10,
     BrainRoundTurnsDefault: 50,
+    BrainRoundAutoApplyKey: 'brainRoundAutoApply',
+    BrainRoundAutoApplyDefault: true,
+    BrainRoundAutoApplyTypeError: 'brainRoundAutoApply must be a boolean.',
+    BrainAutoApplyField: 'brainAutoApply',
+    BrainAutoApplyTypeError: 'brainAutoApply must be null or a boolean.',
+    RowIdField: 'rowId',
+    CharacterIdField: 'characterId',
+    SummaryIdField: 'summaryId',
+    TextField: 'text',
+    SpendIdField: 'spendId',
+    ReadTurnsField: 'readTurns',
+    SummarisedTurnsField: 'summarisedTurns',
+    SkippedTurnsField: 'skippedTurns',
+    DroppedTagsField: 'droppedTags',
     SoloDirectorHistoryTurnsKey: 'soloDirectorHistoryTurns',
     SoloDirectorHistoryTurnsDefault: 24,
     SoloDirectorHistoryTurnsMin: 2,
@@ -444,10 +524,13 @@ export class SqliteStore {
       ReadRangeInvalid: 'readFromSeq and readToSeq must both be null or both be positive integers in order.',
       TruncatedNotBoolean: 'truncated must be a boolean.',
       SummaryRangeInvalid: 'fromSeq and toSeq must be positive integers in order.',
+      SummarySceneNumberInvalid: 'sceneNumber must be null or a positive integer.',
       TurnCountInvalid: 'turnCount must be a positive integer.',
+      AutoApplyNotBoolean: 'autoApply must be a boolean.',
       AlreadyDecided: 'This proposal has already been decided.',
       EntryChanged: 'This entry changed since the round ran.',
       FieldFilled: 'This field has been filled in since the round ran.',
+      ProtectedField: 'This card field cannot be changed by a brain round.',
       TextNotString: 'text must be a string or null.',
       ChangedTurnsNotArray: 'turns must be a non-empty array.',
       ChangedTurnNotObject: 'each turn must be an object with seq and witnessIds.',
@@ -570,17 +653,44 @@ export class SqliteStore {
     InsertCampaignSql: `INSERT INTO campaigns (
       id, title, premise, secret_premise, style_notes, reply_length, prose_pov, prose_tense,
       prose_sample, content_ceiling, refusal_policy, player_character_id, scene_state_json,
-      encounter_public_odds, encounter_private_odds, scribe_interval, time_roll_odds,
+      encounter_public_odds, encounter_private_odds, scribe_interval, brain_auto_apply, time_roll_odds,
       campaign_type, encounter_config_json, models_json, sampling_json, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     UpdateCampaignSql: `UPDATE campaigns
       SET title = ?, premise = ?, secret_premise = ?, style_notes = ?, reply_length = ?,
           prose_pov = ?, prose_tense = ?, prose_sample = ?, content_ceiling = ?,
           refusal_policy = ?, player_character_id = ?, scene_state_json = ?,
           encounter_config_json = ?, encounter_public_odds = ?, encounter_private_odds = ?,
-          scribe_interval = ?, time_roll_odds = ?, models_json = ?, sampling_json = ?,
+          scribe_interval = ?, brain_auto_apply = ?, time_roll_odds = ?, models_json = ?, sampling_json = ?,
           updated_at = ?
       WHERE id = ?`,
+    SelectSummaryCharacterSql: `SELECT id AS character_id, campaign_id, name, tier, is_player, archived
+      FROM characters
+      WHERE campaign_id = ? AND id = ?`,
+    InsertBrainSummarySql: `INSERT INTO brain_summaries (
+      id, campaign_id, character_id, from_seq, to_seq, turn_count, scene_number, text, stale,
+      round_character_id, spend_id, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)`,
+    UpsertDirectBrainSummarySql: `INSERT INTO brain_summaries (
+      id, campaign_id, character_id, from_seq, to_seq, turn_count, scene_number, text, stale,
+      round_character_id, spend_id, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?, ?)
+    ON CONFLICT(character_id, from_seq) DO UPDATE SET
+      to_seq = excluded.to_seq,
+      turn_count = excluded.turn_count,
+      scene_number = excluded.scene_number,
+      text = excluded.text,
+      stale = 0,
+      round_character_id = NULL,
+      spend_id = excluded.spend_id,
+      updated_at = excluded.updated_at`,
+    RewriteBrainSummaryKeepSceneSql: `UPDATE brain_summaries
+      SET turn_count = ?, text = ?, spend_id = ?, round_character_id = ?, stale = 0, updated_at = ?
+      WHERE id = ? AND character_id = ?`,
+    RewriteBrainSummaryWithSceneSql: `UPDATE brain_summaries
+      SET turn_count = ?, scene_number = ?, text = ?, spend_id = ?, round_character_id = ?, stale = 0, updated_at = ?
+      WHERE id = ? AND character_id = ?`,
+    DropBrainProposalSql: 'UPDATE brain_proposals SET state = ?, decided_at = ? WHERE id = ?',
     SamplingKey: CampaignModelSettings.Settings.SamplingKey,
     SamplingSlots: CampaignModelSettings.Settings.Slots,
     SamplingFields: CampaignModelSettings.Settings.SamplingFields,
@@ -645,56 +755,72 @@ export class SqliteStore {
         );
       }
       this.#db.exec('PRAGMA journal_mode = WAL;');
-      this.#db.exec('PRAGMA foreign_keys = ON;');
+      this.#db.exec(SqliteStore.Settings.PragmaForeignKeysOnSql);
       const schemaPath = new URL('./schema.sql', import.meta.url);
       const schemaSql = fs.readFileSync(schemaPath, 'utf8');
       const existedBefore = SchemaUpgrades.hasTable(this.#db, SchemaUpgrades.Settings.CharactersTable);
-      this.#runTransaction(() => {
-        if (
-          existedBefore &&
-          storedVersion < SchemaUpgrades.Latest &&
-          SchemaUpgrades.hasTable(this.#db, SchemaUpgrades.Settings.EncounterNpcsTable) &&
-          !SchemaUpgrades.hasColumn(
-            this.#db,
-            SchemaUpgrades.Settings.EncounterNpcsTable,
-            SchemaUpgrades.Settings.PresenceColumn,
-          )
-        ) {
-          const presenceStep = SchemaUpgrades.steps.find(
-            (step) => step.version === SchemaUpgrades.Settings.PresenceStepVersion,
-          );
-          if (presenceStep !== undefined) {
-            presenceStep.apply(this.#db);
-          }
-        }
-        if (
-          existedBefore &&
-          storedVersion < SchemaUpgrades.Latest &&
-          !SchemaUpgrades.hasColumn(
-            this.#db,
-            SchemaUpgrades.Settings.CharactersTable,
-            SchemaUpgrades.Settings.SourceTemplateIdColumn,
-          )
-        ) {
-          const libraryStep = SchemaUpgrades.steps.find(
-            (step) => step.version === SchemaUpgrades.Settings.LibraryStepVersion,
-          );
-          if (libraryStep !== undefined) {
-            libraryStep.apply(this.#db);
-          }
-        }
-        this.#db.exec(schemaSql);
-        if (existedBefore) {
-          for (const step of SchemaUpgrades.steps) {
-            if (step.version > storedVersion) {
-              step.apply(this.#db);
+      const needsUpgrade = existedBefore && storedVersion < SchemaUpgrades.Latest;
+      if (needsUpgrade) {
+        this.#db.exec(SqliteStore.Settings.PragmaForeignKeysOffSql);
+      }
+      try {
+        this.#runTransaction(() => {
+          if (
+            existedBefore &&
+            storedVersion < SchemaUpgrades.Latest &&
+            SchemaUpgrades.hasTable(this.#db, SchemaUpgrades.Settings.EncounterNpcsTable) &&
+            !SchemaUpgrades.hasColumn(
+              this.#db,
+              SchemaUpgrades.Settings.EncounterNpcsTable,
+              SchemaUpgrades.Settings.PresenceColumn,
+            )
+          ) {
+            const presenceStep = SchemaUpgrades.steps.find(
+              (step) => step.version === SchemaUpgrades.Settings.PresenceStepVersion,
+            );
+            if (presenceStep !== undefined) {
+              presenceStep.apply(this.#db);
             }
           }
+          if (
+            existedBefore &&
+            storedVersion < SchemaUpgrades.Latest &&
+            !SchemaUpgrades.hasColumn(
+              this.#db,
+              SchemaUpgrades.Settings.CharactersTable,
+              SchemaUpgrades.Settings.SourceTemplateIdColumn,
+            )
+          ) {
+            const libraryStep = SchemaUpgrades.steps.find(
+              (step) => step.version === SchemaUpgrades.Settings.LibraryStepVersion,
+            );
+            if (libraryStep !== undefined) {
+              libraryStep.apply(this.#db);
+            }
+          }
+          this.#db.exec(schemaSql);
+          if (existedBefore) {
+            for (const step of SchemaUpgrades.steps) {
+              if (step.version > storedVersion) {
+                step.apply(this.#db);
+              }
+            }
+          }
+          if (storedVersion < SchemaUpgrades.Latest) {
+            this.#db.exec(`PRAGMA user_version = ${SchemaUpgrades.Latest}`);
+          }
+          if (needsUpgrade) {
+            const violations = this.#db.prepare(SqliteStore.Settings.PragmaForeignKeyCheckSql).all();
+            if (violations.length > SqliteStore.Settings.ZeroValue) {
+              throw new Error(SqliteStore.Settings.ForeignKeyCheckFailedMessage);
+            }
+          }
+        });
+      } finally {
+        if (needsUpgrade) {
+          this.#db.exec(SqliteStore.Settings.PragmaForeignKeysOnSql);
         }
-        if (storedVersion < SchemaUpgrades.Latest) {
-          this.#db.exec(`PRAGMA user_version = ${SchemaUpgrades.Latest}`);
-        }
-      });
+      }
       this.#libraryStore = new LibraryStore({
         db: this.#db,
         runTransaction: (operation) => this.#runTransaction(operation),
@@ -771,7 +897,7 @@ export class SqliteStore {
   }
 
   /**
-   * @returns {{models: {director: string, composer: string, main: string, recurring: string, scribe: string, pedant: string, muse: string, bookPass: string, brainRound: string}, sampling: {director: {temperature: number | null, minP: number | null}, composer: {temperature: number | null, minP: number | null}, main: {temperature: number | null, minP: number | null}, recurring: {temperature: number | null, minP: number | null}, scribe: {temperature: number | null, minP: number | null}, pedant: {temperature: number | null, minP: number | null}, muse: {temperature: number | null, minP: number | null}, bookPass: {temperature: number | null, minP: number | null}, brainRound: {temperature: number | null, minP: number | null}}, sceneStyles: {explicit: string, combat: string, tension: string, emotional: string, banter: string, travel: string, investigation: string}, publicOdds: number, privateOdds: number, scribeInterval: number, pedantEnabled: boolean, dailyWarnUsd: number | null, maxRepliesPerCharacter: number, replyReserve: number, brainRoundTurns: number, soloDirectorHistoryTurns: number, bookPassInterval: number, avatarImageModel: string}}
+   * @returns {{models: {director: string, composer: string, main: string, recurring: string, scribe: string, pedant: string, muse: string, bookPass: string, brainRound: string}, sampling: {director: {temperature: number | null, minP: number | null}, composer: {temperature: number | null, minP: number | null}, main: {temperature: number | null, minP: number | null}, recurring: {temperature: number | null, minP: number | null}, scribe: {temperature: number | null, minP: number | null}, pedant: {temperature: number | null, minP: number | null}, muse: {temperature: number | null, minP: number | null}, bookPass: {temperature: number | null, minP: number | null}, brainRound: {temperature: number | null, minP: number | null}}, sceneStyles: {explicit: string, combat: string, tension: string, emotional: string, banter: string, travel: string, investigation: string}, publicOdds: number, privateOdds: number, scribeInterval: number, pedantEnabled: boolean, dailyWarnUsd: number | null, maxRepliesPerCharacter: number, replyReserve: number, brainRoundTurns: number, brainRoundAutoApply: boolean, soloDirectorHistoryTurns: number, bookPassInterval: number, avatarImageModel: string}}
    * @throws {SyntaxError}
    */
   getSettings() {
@@ -787,6 +913,7 @@ export class SqliteStore {
       maxRepliesPerCharacter: 1,
       replyReserve: 3000,
       brainRoundTurns: SqliteStore.Settings.BrainRoundTurnsDefault,
+      brainRoundAutoApply: SqliteStore.Settings.BrainRoundAutoApplyDefault,
       soloDirectorHistoryTurns: SqliteStore.Settings.SoloDirectorHistoryTurnsDefault,
       bookPassInterval: SqliteStore.Settings.BookPassIntervalDefault,
       avatarImageModel: SqliteStore.Settings.EmptyText,
@@ -809,7 +936,7 @@ export class SqliteStore {
 
   /**
    * @param {Record<string, unknown>} patch
-   * @returns {{models: {director: string, composer: string, main: string, recurring: string, scribe: string, pedant: string, muse: string, bookPass: string, brainRound: string}, sampling: {director: {temperature: number | null, minP: number | null}, composer: {temperature: number | null, minP: number | null}, main: {temperature: number | null, minP: number | null}, recurring: {temperature: number | null, minP: number | null}, scribe: {temperature: number | null, minP: number | null}, pedant: {temperature: number | null, minP: number | null}, muse: {temperature: number | null, minP: number | null}, bookPass: {temperature: number | null, minP: number | null}, brainRound: {temperature: number | null, minP: number | null}}, sceneStyles: {explicit: string, combat: string, tension: string, emotional: string, banter: string, travel: string, investigation: string}, publicOdds: number, privateOdds: number, scribeInterval: number, pedantEnabled: boolean, dailyWarnUsd: number | null, maxRepliesPerCharacter: number, replyReserve: number, brainRoundTurns: number, soloDirectorHistoryTurns: number, bookPassInterval: number, avatarImageModel: string}}
+   * @returns {{models: {director: string, composer: string, main: string, recurring: string, scribe: string, pedant: string, muse: string, bookPass: string, brainRound: string}, sampling: {director: {temperature: number | null, minP: number | null}, composer: {temperature: number | null, minP: number | null}, main: {temperature: number | null, minP: number | null}, recurring: {temperature: number | null, minP: number | null}, scribe: {temperature: number | null, minP: number | null}, pedant: {temperature: number | null, minP: number | null}, muse: {temperature: number | null, minP: number | null}, bookPass: {temperature: number | null, minP: number | null}, brainRound: {temperature: number | null, minP: number | null}}, sceneStyles: {explicit: string, combat: string, tension: string, emotional: string, banter: string, travel: string, investigation: string}, publicOdds: number, privateOdds: number, scribeInterval: number, pedantEnabled: boolean, dailyWarnUsd: number | null, maxRepliesPerCharacter: number, replyReserve: number, brainRoundTurns: number, brainRoundAutoApply: boolean, soloDirectorHistoryTurns: number, bookPassInterval: number, avatarImageModel: string}}
    * @throws {TypeError | RangeError | SyntaxError}
    */
   updateSettings(patch) {
@@ -828,6 +955,7 @@ export class SqliteStore {
       'maxRepliesPerCharacter',
       'replyReserve',
       'brainRoundTurns',
+      SqliteStore.Settings.BrainRoundAutoApplyKey,
       SqliteStore.Settings.SoloDirectorHistoryTurnsKey,
       SqliteStore.Settings.BookPassIntervalKey,
       SqliteStore.Settings.AvatarImageModelKey,
@@ -882,7 +1010,8 @@ export class SqliteStore {
             stylesChanged = true;
           }
           if (stylesChanged) {
-            updates.push(['sceneStyles', JSON.stringify(nextStyles)]);
+            const overridesOnly = CampaignProtocolCopy.styleOverridesFrom(nextStyles);
+            updates.push(['sceneStyles', JSON.stringify(overridesOnly)]);
           }
         } else if (patchKey === 'publicOdds' || patchKey === 'privateOdds' || patchKey === 'scribeInterval') {
           this.#validateNonNegativeInt(patchValue, patchKey);
@@ -902,6 +1031,11 @@ export class SqliteStore {
             throw new RangeError(
               `${patchKey} must be an integer of at least ${SqliteStore.Settings.BrainRoundTurnsMin}.`,
             );
+          }
+          updates.push([patchKey, JSON.stringify(patchValue)]);
+        } else if (patchKey === SqliteStore.Settings.BrainRoundAutoApplyKey) {
+          if (typeof patchValue !== SqliteStore.Settings.BooleanType) {
+            throw new TypeError(SqliteStore.Settings.BrainRoundAutoApplyTypeError);
           }
           updates.push([patchKey, JSON.stringify(patchValue)]);
         } else if (patchKey === SqliteStore.Settings.SoloDirectorHistoryTurnsKey) {
@@ -1068,6 +1202,11 @@ export class SqliteStore {
       : dto.scribeInterval;
     this.#validateNonNegativeInt(scribeInterval, 'scribeInterval');
 
+    const brainAutoApply = this.#validateBrainAutoApply(dto.brainAutoApply);
+    const brainAutoApplyDbValue = brainAutoApply === null
+      ? null
+      : (brainAutoApply ? SqliteStore.Settings.One : SqliteStore.Settings.Zero);
+
     const timeRollOdds = this.#resolveTimeRollOdds(dto, this.#ruleDefaults.timeRollOdds());
 
     const defaultSceneState = {
@@ -1142,6 +1281,7 @@ export class SqliteStore {
         encounterPublicOdds,
         encounterPrivateOdds,
         scribeInterval,
+        brainAutoApplyDbValue,
         timeRollOdds,
         campaignType,
         encounterConfig.toJson(),
@@ -1189,6 +1329,7 @@ export class SqliteStore {
       'encounterPublicOdds',
       'encounterPrivateOdds',
       'scribeInterval',
+      SqliteStore.Settings.BrainAutoApplyField,
       SqliteStore.Settings.TimeRollOddsField,
       SqliteStore.Settings.AutoAdvanceClockField,
       'rules',
@@ -1293,6 +1434,13 @@ export class SqliteStore {
         this.#validateNonNegativeInt(patch.scribeInterval, 'scribeInterval');
         scribeInterval = patch.scribeInterval;
       }
+      let brainAutoApply = existing.brainAutoApply;
+      if (patch.brainAutoApply !== undefined) {
+        brainAutoApply = this.#validateBrainAutoApply(patch.brainAutoApply);
+      }
+      const brainAutoApplyDbValue = brainAutoApply === null
+        ? null
+        : (brainAutoApply ? SqliteStore.Settings.One : SqliteStore.Settings.Zero);
       const timeRollOdds = this.#resolveTimeRollOdds(patch, existing.timeRollOdds);
       let modelsJson = existingRow.models_json;
       if (patch.models !== undefined) {
@@ -1330,6 +1478,7 @@ export class SqliteStore {
         encounterPublicOdds,
         encounterPrivateOdds,
         scribeInterval,
+        brainAutoApplyDbValue,
         timeRollOdds,
         modelsJson,
         JSON.stringify(sampling),
@@ -1360,16 +1509,20 @@ export class SqliteStore {
             ? null
             : CampaignProtocolCopy.flagFrom(ruleEdit.enabled);
           const trimmedText = ruleEdit.text === undefined ? null : ruleEdit.text.trim();
+          const defaultRule = this.#ruleDefaults.byId(ruleEdit.ruleId);
+          const textCustomizedFlag = trimmedText === null
+            ? null
+            : CampaignProtocolCopy.flagFrom(defaultRule === null || trimmedText !== defaultRule.text);
           const result = this.#db.prepare(SqliteStore.Settings.UpdateCampaignRuleSql).run(
             enabledFlag,
             trimmedText,
+            textCustomizedFlag,
             now,
             campaignId,
             ruleEdit.ruleId,
           );
           if (Number(result.changes) === SqliteStore.Settings.NoRows) {
-            const defaultRule = this.#ruleDefaults.list().find((candidate) => candidate.ruleId === ruleEdit.ruleId);
-            if (defaultRule === undefined) {
+            if (defaultRule === null) {
               throw new RangeError(`${messages.RuleUnknown}${ruleEdit.ruleId}`);
             }
             const insertedRule = new CampaignRule({
@@ -1380,6 +1533,7 @@ export class SqliteStore {
               text: trimmedText ?? defaultRule.text,
               enabled: ruleEdit.enabled ?? defaultRule.enabled,
               position: defaultRule.position,
+              textCustomized: textCustomizedFlag === CampaignProtocolCopy.Settings.EnabledFlag,
             });
             CampaignProtocolCopy.insertRules(this.#db, campaignId, [insertedRule], now);
           }
@@ -1391,7 +1545,14 @@ export class SqliteStore {
           if (typeof styleText !== 'string') {
             throw new TypeError(messages.StyleTextType);
           }
-          this.#db.prepare(SqliteStore.Settings.UpdateCampaignStyleSql).run(styleText, now, campaignId, style);
+          const customizedFlag = CampaignProtocolCopy.flagFrom(styleText !== SceneStyle.Defaults[style]);
+          this.#db.prepare(SqliteStore.Settings.UpdateCampaignStyleSql).run(
+            styleText,
+            customizedFlag,
+            now,
+            campaignId,
+            style,
+          );
         }
       }
       if (patch.encounterNpcPresence !== undefined) {
@@ -1589,7 +1750,7 @@ export class SqliteStore {
 
     const hasMore = rows.length > validLimit;
     const pageRows = hasMore ? rows.slice(0, validLimit) : rows;
-    const items = pageRows.map((row) => this.#mapCharacter(row));
+    const items = this.#mapCharacters(pageRows);
     const nextCursor = hasMore
       ? this.#encodeCursor({
           name: items[items.length - 1].name,
@@ -1661,7 +1822,25 @@ export class SqliteStore {
         throw new TypeError(`Unsupported character field: ${removedKey}`);
       }
     }
+    const settings = SqliteStore.Settings;
     const card = dto.card === undefined ? CharacterCard.empty() : CharacterCard.fromObject(dto.card);
+    const knowledgeDomains = dto.knowledgeDomains === undefined
+      ? Object.freeze([])
+      : this.#normalizeKnowledgeDomains(dto.knowledgeDomains);
+    const knownGlossaryIds = dto.knownGlossaryIds === undefined
+      ? Object.freeze([])
+      : this.#normalizeKnownBy(
+          dto.knownGlossaryIds,
+          settings.CharacterRelationFields.KnownGlossaryIds,
+          settings.MaxCharacterKnownGlossaryIds,
+        );
+    const knownHiddenFeatureCharacterIds = dto.knownHiddenFeatureCharacterIds === undefined
+      ? Object.freeze([])
+      : this.#normalizeKnownBy(
+          dto.knownHiddenFeatureCharacterIds,
+          settings.CharacterRelationFields.KnownHiddenFeatureCharacterIds,
+          settings.MaxCharacterKnownHiddenFeatures,
+        );
     let modelOverride = null;
     if (dto.modelOverride !== undefined && dto.modelOverride !== null) {
       if (typeof dto.modelOverride !== 'string') {
@@ -1696,9 +1875,9 @@ export class SqliteStore {
       this.#db.prepare(
         `INSERT INTO characters (
           id, campaign_id, slug, scribe_subject_id, source_template_id, name, aliases_json, is_player,
-          tier, model_override, card_json, avatar_token, avatar_initials,
+          tier, model_override, card_json, knowledge_domains_json, avatar_token, avatar_initials,
           archived, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         characterId,
         campaignId,
@@ -1710,13 +1889,23 @@ export class SqliteStore {
         isPlayer ? 1 : 0,
         tier,
         modelOverride,
-        JSON.stringify(card.toObject()),
+        this.#serializeCardForStore(card),
+        JSON.stringify(knowledgeDomains),
         avatarToken,
         avatarInitials,
         archived ? 1 : 0,
         now,
         now,
       );
+      if (card.hiddenFeaturesKnownBy.length > settings.ZeroValue) {
+        this.#replaceSubjectHiddenFeatureKnowers(campaignId, characterId, card.hiddenFeaturesKnownBy);
+      }
+      if (knownGlossaryIds.length > settings.ZeroValue) {
+        this.#replaceCharacterKnownGlossary(campaignId, characterId, knownGlossaryIds);
+      }
+      if (knownHiddenFeatureCharacterIds.length > settings.ZeroValue) {
+        this.#replaceKnowerHiddenFeatureSubjects(campaignId, characterId, knownHiddenFeatureCharacterIds);
+      }
       if (isPlayer) {
         const campaignRow = this.#db.prepare(
           'SELECT campaign_type, scene_state_json FROM campaigns WHERE id = ?',
@@ -1755,6 +1944,7 @@ export class SqliteStore {
     if (patch === null || typeof patch !== 'object' || Array.isArray(patch)) {
       throw new TypeError('Character patch must be an object.');
     }
+    const settings = SqliteStore.Settings;
     const allowedKeys = new Set([
       'slug',
       'scribeSubjectId',
@@ -1764,6 +1954,9 @@ export class SqliteStore {
       'tier',
       'modelOverride',
       'card',
+      'knowledgeDomains',
+      settings.CharacterRelationFields.KnownGlossaryIds,
+      settings.CharacterRelationFields.KnownHiddenFeatureCharacterIds,
       'avatarToken',
       'avatarInitials',
       'archived',
@@ -1833,12 +2026,16 @@ export class SqliteStore {
         }
       }
       let card = existing.card;
+      let hasHiddenFeaturesKnownByPatch = false;
       if (patch.card !== undefined) {
         const patchCard = patch.card;
         if (!(patchCard instanceof CharacterCard) && !CharacterCard.isPlainObject(patchCard)) {
           throw new TypeError('card must be an object.');
         }
         const snapshot = Object.fromEntries(Object.keys(patchCard).map((cardKey) => [cardKey, patchCard[cardKey]]));
+        hasHiddenFeaturesKnownByPatch =
+          Object.hasOwn(snapshot, CharacterCard.SpecialField.HiddenFeaturesKnownBy) &&
+          snapshot[CharacterCard.SpecialField.HiddenFeaturesKnownBy] !== undefined;
         const validatedPatch = CharacterCard.fromObject(snapshot);
         const mergedCard = existing.card.toObject();
         for (const cardKey of Object.keys(snapshot)) {
@@ -1848,6 +2045,24 @@ export class SqliteStore {
         }
         card = CharacterCard.fromObject(mergedCard);
       }
+      let knowledgeDomains = existing.knowledgeDomains;
+      if (patch.knowledgeDomains !== undefined) {
+        knowledgeDomains = this.#normalizeKnowledgeDomains(patch.knowledgeDomains);
+      }
+      const nextKnownGlossaryIds = patch.knownGlossaryIds === undefined
+        ? null
+        : this.#normalizeKnownBy(
+            patch.knownGlossaryIds,
+            settings.CharacterRelationFields.KnownGlossaryIds,
+            settings.MaxCharacterKnownGlossaryIds,
+          );
+      const nextKnownHiddenFeatureCharacterIds = patch.knownHiddenFeatureCharacterIds === undefined
+        ? null
+        : this.#normalizeKnownBy(
+            patch.knownHiddenFeatureCharacterIds,
+            settings.CharacterRelationFields.KnownHiddenFeatureCharacterIds,
+            settings.MaxCharacterKnownHiddenFeatures,
+          );
       let avatarToken = existing.avatarToken;
       if (patch.avatarToken !== undefined) {
         AvatarToken.label(patch.avatarToken);
@@ -1870,7 +2085,7 @@ export class SqliteStore {
       this.#db.prepare(
         `UPDATE characters
          SET slug = ?, scribe_subject_id = ?, name = ?, aliases_json = ?, is_player = ?,
-             tier = ?, model_override = ?, card_json = ?, avatar_token = ?,
+             tier = ?, model_override = ?, card_json = ?, knowledge_domains_json = ?, avatar_token = ?,
              avatar_initials = ?, archived = ?, updated_at = ?
          WHERE campaign_id = ? AND id = ?`,
       ).run(
@@ -1881,7 +2096,8 @@ export class SqliteStore {
         isPlayer ? 1 : 0,
         tier,
         modelOverride,
-        JSON.stringify(card.toObject()),
+        this.#serializeCardForStore(card),
+        JSON.stringify(knowledgeDomains),
         avatarToken,
         avatarInitials,
         archived ? 1 : 0,
@@ -1889,6 +2105,15 @@ export class SqliteStore {
         campaignId,
         characterId,
       );
+      if (hasHiddenFeaturesKnownByPatch) {
+        this.#replaceSubjectHiddenFeatureKnowers(campaignId, characterId, card.hiddenFeaturesKnownBy);
+      }
+      if (nextKnownGlossaryIds !== null) {
+        this.#replaceCharacterKnownGlossary(campaignId, characterId, nextKnownGlossaryIds);
+      }
+      if (nextKnownHiddenFeatureCharacterIds !== null) {
+        this.#replaceKnowerHiddenFeatureSubjects(campaignId, characterId, nextKnownHiddenFeatureCharacterIds);
+      }
       if (!existing.isPlayer && isPlayer) {
         this.#db.prepare(
           'UPDATE card_entries SET needs_review = 0, updated_at = ? WHERE character_id = ? AND needs_review = 1',
@@ -2420,9 +2645,9 @@ export class SqliteStore {
 
   /**
    * @param {string} rowId
-   * @param {{proposals: ReadonlyArray<{action: string, entryId: string | null, kind: string | null, aboutName: string | null, field: string | null, text: string | null}>, readFromSeq: number | null, readToSeq: number | null, readTurns: number, summarisedTurns: number, skippedTurns: number, droppedTags: number, truncated: boolean, spendId: string | null, repairSpendId?: string | null}} result
+   * @param {{proposals: ReadonlyArray<{action: string, entryId: string | null, kind: string | null, aboutName: string | null, field: string | null, text: string | null}>, readFromSeq: number | null, readToSeq: number | null, readTurns: number, summarisedTurns: number, skippedTurns: number, droppedTags: number, truncated: boolean, spendId: string | null, repairSpendId?: string | null, autoApply?: boolean}} result
    * @returns {boolean}
-   * @throws {TypeError|RangeError}
+   * @throws {TypeError | RangeError | Error}
    */
   finishBrainRoundCharacter(rowId, {
     proposals,
@@ -2435,9 +2660,11 @@ export class SqliteStore {
     truncated,
     spendId,
     repairSpendId = null,
+    autoApply = false,
   }) {
-    this.#validateNonEmptyString(rowId, 'rowId');
-    const messages = SqliteStore.Settings.BrainMessages;
+    const storeSettings = SqliteStore.Settings;
+    this.#validateNonEmptyString(rowId, storeSettings.RowIdField);
+    const messages = storeSettings.BrainMessages;
     if (!Array.isArray(proposals)) {
       throw new TypeError(messages.ProposalsNotArray);
     }
@@ -2445,27 +2672,33 @@ export class SqliteStore {
       if (!ProposalAction.AllValues.includes(proposal.action)) {
         throw new RangeError(messages.UnknownAction);
       }
+      if (proposal.action === ProposalAction.Field && proposal.field === CharacterCard.Field.HiddenFeatures) {
+        throw new RangeError(messages.ProtectedField);
+      }
     }
     const rangeIsEmpty = readFromSeq === null && readToSeq === null;
     const rangeIsOrdered = Number.isInteger(readFromSeq)
       && Number.isInteger(readToSeq)
-      && readFromSeq > 0
+      && readFromSeq > storeSettings.Zero
       && readFromSeq <= readToSeq;
     if (!rangeIsEmpty && !rangeIsOrdered) {
       throw new RangeError(messages.ReadRangeInvalid);
     }
-    this.#validateNonNegativeInt(readTurns, 'readTurns');
-    this.#validateNonNegativeInt(summarisedTurns, 'summarisedTurns');
-    this.#validateNonNegativeInt(skippedTurns, 'skippedTurns');
-    this.#validateNonNegativeInt(droppedTags, 'droppedTags');
-    if (typeof truncated !== 'boolean') {
+    this.#validateNonNegativeInt(readTurns, storeSettings.ReadTurnsField);
+    this.#validateNonNegativeInt(summarisedTurns, storeSettings.SummarisedTurnsField);
+    this.#validateNonNegativeInt(skippedTurns, storeSettings.SkippedTurnsField);
+    this.#validateNonNegativeInt(droppedTags, storeSettings.DroppedTagsField);
+    if (typeof truncated !== storeSettings.BooleanType) {
       throw new TypeError(messages.TruncatedNotBoolean);
     }
+    if (typeof autoApply !== storeSettings.BooleanType) {
+      throw new TypeError(messages.AutoApplyNotBoolean);
+    }
     if (spendId !== null) {
-      this.#validateNonEmptyString(spendId, 'spendId');
+      this.#validateNonEmptyString(spendId, storeSettings.SpendIdField);
     }
     if (repairSpendId !== null) {
-      this.#validateNonEmptyString(repairSpendId, SqliteStore.Settings.RepairSpendIdField);
+      this.#validateNonEmptyString(repairSpendId, storeSettings.RepairSpendIdField);
     }
     return this.#runTransaction(() => {
       const row = this.#checkRoundCharacter(rowId, RoundCharacterState.Running, spendId, repairSpendId);
@@ -2479,9 +2712,11 @@ export class SqliteStore {
            state, created_at
          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
+      const dropProposalStmt = autoApply ? this.#db.prepare(storeSettings.DropBrainProposalSql) : null;
       for (const proposal of proposals) {
+        const proposalId = randomUUID();
         insertProposalStmt.run(
-          randomUUID(),
+          proposalId,
           row.campaign_id,
           rowId,
           row.character_id,
@@ -2494,6 +2729,35 @@ export class SqliteStore {
           ProposalState.Pending,
           now,
         );
+        if (autoApply) {
+          const proposalRow = {
+            id: proposalId,
+            campaign_id: row.campaign_id,
+            round_character_id: rowId,
+            character_id: row.character_id,
+            action: proposal.action,
+            entry_id: proposal.entryId,
+            kind: proposal.kind,
+            about_name: proposal.aboutName,
+            field: proposal.field,
+            text: proposal.text,
+          };
+          let appliedRefusal = null;
+          let failedApply = false;
+          try {
+            const applied = this.#applyBrainProposal(proposalRow, proposal.text, now);
+            appliedRefusal = applied.refusal;
+          } catch (applyError) {
+            if (applyError instanceof RangeError || applyError instanceof TypeError) {
+              failedApply = true;
+            } else {
+              throw applyError;
+            }
+          }
+          if (failedApply || appliedRefusal !== null) {
+            dropProposalStmt.run(ProposalState.Dropped, now, proposalId);
+          }
+        }
       }
       this.#db.prepare(
         `UPDATE brain_round_characters
@@ -2508,7 +2772,7 @@ export class SqliteStore {
         summarisedTurns,
         skippedTurns,
         droppedTags,
-        truncated ? 1 : 0,
+        truncated ? storeSettings.One : storeSettings.Zero,
         spendId,
         repairSpendId,
         now,
@@ -2621,85 +2885,150 @@ export class SqliteStore {
   }
 
   /**
-   * @param {string} rowId
-   * @param {{fromSeq: number, toSeq: number, turnCount: number, text: string, spendId: string | null}} summary
+   * @param {string | null} rowId
+   * @param {{fromSeq: number, toSeq: number, turnCount: number, text: string, spendId?: string | null, sceneNumber?: number | null, campaignId?: string | null, characterId?: string | null}} summary
    * @returns {boolean}
-   * @throws {TypeError|RangeError|Error}
+   * @throws {TypeError | RangeError | Error}
    */
-  saveBrainSummary(rowId, { fromSeq, toSeq, turnCount, text, spendId }) {
-    this.#validateNonEmptyString(rowId, 'rowId');
-    const messages = SqliteStore.Settings.BrainMessages;
+  saveBrainSummary(rowId, {
+    fromSeq,
+    toSeq,
+    turnCount,
+    text,
+    spendId = null,
+    sceneNumber = null,
+    campaignId = null,
+    characterId = null,
+  }) {
+    const storeSettings = SqliteStore.Settings;
+    if (rowId !== null) {
+      this.#validateNonEmptyString(rowId, storeSettings.RowIdField);
+    } else {
+      this.#validateNonEmptyString(campaignId, storeSettings.CampaignIdField);
+      this.#validateNonEmptyString(characterId, storeSettings.CharacterIdField);
+    }
+    const messages = storeSettings.BrainMessages;
     const rangeIsOrdered = Number.isInteger(fromSeq)
       && Number.isInteger(toSeq)
-      && fromSeq > 0
+      && fromSeq > storeSettings.Zero
       && fromSeq <= toSeq;
     if (!rangeIsOrdered) {
       throw new RangeError(messages.SummaryRangeInvalid);
     }
-    if (!Number.isInteger(turnCount) || turnCount < 1) {
+    if (!Number.isInteger(turnCount) || turnCount < storeSettings.One) {
       throw new RangeError(messages.TurnCountInvalid);
     }
-    this.#validateNonEmptyString(text, 'text');
+    const validSceneNumber = this.#validateOptionalSceneNumber(sceneNumber);
+    this.#validateNonEmptyString(text, storeSettings.TextField);
     if (spendId !== null) {
-      this.#validateNonEmptyString(spendId, 'spendId');
+      this.#validateNonEmptyString(spendId, storeSettings.SpendIdField);
     }
     return this.#runTransaction(() => {
-      const row = this.#checkRoundCharacter(rowId, RoundCharacterState.Running, spendId);
-      if (row === null) {
-        return false;
-      }
       const now = new Date().toISOString();
-      this.#db.prepare(
-        `INSERT INTO brain_summaries (
-           id, campaign_id, character_id, from_seq, to_seq, turn_count, text, stale, round_character_id, spend_id,
-           created_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)`,
-      ).run(
-        randomUUID(),
-        row.campaign_id,
-        row.character_id,
-        fromSeq,
-        toSeq,
-        turnCount,
-        text,
-        rowId,
-        spendId,
-        now,
-        now,
-      );
+      if (rowId !== null) {
+        const row = this.#checkRoundCharacter(rowId, RoundCharacterState.Running, spendId);
+        if (row === null) {
+          return false;
+        }
+        this.#db.prepare(storeSettings.InsertBrainSummarySql).run(
+          randomUUID(),
+          row.campaign_id,
+          row.character_id,
+          fromSeq,
+          toSeq,
+          turnCount,
+          validSceneNumber,
+          text,
+          rowId,
+          spendId,
+          now,
+          now,
+        );
+      } else {
+        const summaryCharacter = this.#checkSummaryCharacter(campaignId, characterId);
+        if (summaryCharacter === null) {
+          return false;
+        }
+        this.#db.prepare(storeSettings.UpsertDirectBrainSummarySql).run(
+          randomUUID(),
+          summaryCharacter.campaign_id,
+          summaryCharacter.character_id,
+          fromSeq,
+          toSeq,
+          turnCount,
+          validSceneNumber,
+          text,
+          spendId,
+          now,
+          now,
+        );
+      }
       this.#bumpChangeSeq();
       return true;
     });
   }
 
   /**
-   * @param {string} rowId
+   * @param {string | null} rowId
    * @param {string} summaryId
-   * @param {{turnCount: number, text: string, spendId: string | null}} summary
+   * @param {{turnCount: number, text: string, spendId?: string | null, sceneNumber?: number | null, campaignId?: string | null, characterId?: string | null}} summary
    * @returns {boolean}
-   * @throws {TypeError|RangeError}
+   * @throws {TypeError | RangeError | Error}
    */
-  rewriteBrainSummary(rowId, summaryId, { turnCount, text, spendId }) {
-    this.#validateNonEmptyString(rowId, 'rowId');
-    this.#validateNonEmptyString(summaryId, 'summaryId');
-    if (!Number.isInteger(turnCount) || turnCount < 1) {
-      throw new RangeError(SqliteStore.Settings.BrainMessages.TurnCountInvalid);
+  rewriteBrainSummary(rowId, summaryId, {
+    turnCount,
+    text,
+    spendId = null,
+    sceneNumber = undefined,
+    campaignId = null,
+    characterId = null,
+  }) {
+    const storeSettings = SqliteStore.Settings;
+    if (rowId !== null) {
+      this.#validateNonEmptyString(rowId, storeSettings.RowIdField);
+    } else {
+      this.#validateNonEmptyString(campaignId, storeSettings.CampaignIdField);
+      this.#validateNonEmptyString(characterId, storeSettings.CharacterIdField);
     }
-    this.#validateNonEmptyString(text, 'text');
+    this.#validateNonEmptyString(summaryId, storeSettings.SummaryIdField);
+    if (!Number.isInteger(turnCount) || turnCount < storeSettings.One) {
+      throw new RangeError(storeSettings.BrainMessages.TurnCountInvalid);
+    }
+    const hasSceneNumber = sceneNumber !== undefined;
+    const validSceneNumber = hasSceneNumber ? this.#validateOptionalSceneNumber(sceneNumber) : null;
+    this.#validateNonEmptyString(text, storeSettings.TextField);
     if (spendId !== null) {
-      this.#validateNonEmptyString(spendId, 'spendId');
+      this.#validateNonEmptyString(spendId, storeSettings.SpendIdField);
     }
     return this.#runTransaction(() => {
-      const row = this.#checkRoundCharacter(rowId, RoundCharacterState.Running, spendId);
-      if (row === null) {
+      const targetCharacter = rowId !== null
+        ? this.#checkRoundCharacter(rowId, RoundCharacterState.Running, spendId)
+        : this.#checkSummaryCharacter(campaignId, characterId);
+      if (targetCharacter === null) {
         return false;
       }
-      const rewritten = this.#db.prepare(
-        `UPDATE brain_summaries
-         SET turn_count = ?, text = ?, spend_id = ?, round_character_id = ?, stale = 0, updated_at = ?
-         WHERE id = ? AND character_id = ?`,
-      ).run(turnCount, text, spendId, rowId, new Date().toISOString(), summaryId, row.character_id);
-      if (Number(rewritten.changes) === 0) {
+      const now = new Date().toISOString();
+      const rewritten = hasSceneNumber
+        ? this.#db.prepare(storeSettings.RewriteBrainSummaryWithSceneSql).run(
+            turnCount,
+            validSceneNumber,
+            text,
+            spendId,
+            rowId,
+            now,
+            summaryId,
+            targetCharacter.character_id,
+          )
+        : this.#db.prepare(storeSettings.RewriteBrainSummaryKeepSceneSql).run(
+            turnCount,
+            text,
+            spendId,
+            rowId,
+            now,
+            summaryId,
+            targetCharacter.character_id,
+          );
+      if (Number(rewritten.changes) === storeSettings.NoRows) {
         return false;
       }
       this.#bumpChangeSeq();
@@ -3280,7 +3609,7 @@ export class SqliteStore {
       });
       this.#db.prepare(
         'UPDATE characters SET card_json = ?, updated_at = ? WHERE campaign_id = ? AND id = ?',
-      ).run(JSON.stringify(card.toObject()), new Date().toISOString(), campaignId, characterId);
+      ).run(this.#serializeCardForStore(card), new Date().toISOString(), campaignId, characterId);
       this.#bumpChangeSeq();
       const updatedRow = this.#db.prepare(
         `${SqliteStore.Settings.CharacterSelectFromSql} WHERE c.campaign_id = ? AND c.id = ?`,
@@ -5302,20 +5631,25 @@ export class SqliteStore {
   /**
    * @param {string} campaignId
    * @returns {ReadonlyArray<CampaignRule>}
-   * @throws {TypeError | RangeError}
+   * @throws {TypeError | RangeError | SyntaxError}
    */
   listCampaignRules(campaignId) {
     this.#validateNonEmptyString(campaignId, 'campaignId');
     const rows = this.#db.prepare(SqliteStore.Settings.SelectCampaignRulesSql).all(campaignId);
-    return Object.freeze(rows.map((row) => new CampaignRule({
-      ruleId: row.rule_id,
-      title: row.title,
-      stages: JSON.parse(row.stages_json),
-      style: row.style,
-      text: row.text,
-      enabled: row.enabled === CampaignProtocolCopy.Settings.EnabledFlag,
-      position: row.position,
-    })));
+    return Object.freeze(rows.map((row) => {
+      const isTextCustomized = row.text_customized === CampaignProtocolCopy.Settings.EnabledFlag;
+      const defaultRule = isTextCustomized ? null : this.#ruleDefaults.byId(row.rule_id);
+      return new CampaignRule({
+        ruleId: row.rule_id,
+        title: row.title,
+        stages: JSON.parse(row.stages_json),
+        style: row.style,
+        text: defaultRule === null ? row.text : defaultRule.text,
+        enabled: row.enabled === CampaignProtocolCopy.Settings.EnabledFlag,
+        position: row.position,
+        textCustomized: isTextCustomized,
+      });
+    }));
   }
 
   /**
@@ -5329,7 +5663,28 @@ export class SqliteStore {
     if (rows.length === SqliteStore.Settings.NoRows) {
       return null;
     }
-    return Object.freeze(Object.fromEntries(rows.map((row) => [row.style, row.text])));
+    return Object.freeze(Object.fromEntries(rows.map((row) => {
+      const isCustomized = row.customized === CampaignProtocolCopy.Settings.EnabledFlag;
+      const resolvedText = !isCustomized && Object.hasOwn(SceneStyle.Defaults, row.style)
+        ? SceneStyle.Defaults[row.style]
+        : row.text;
+      return [row.style, resolvedText];
+    })));
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {ReadonlyArray<string>}
+   * @throws {TypeError | RangeError}
+   */
+  listCampaignCustomizedSceneStyles(campaignId) {
+    this.#validateNonEmptyString(campaignId, 'campaignId');
+    const rows = this.#db.prepare(SqliteStore.Settings.SelectCampaignStylesSql).all(campaignId);
+    return Object.freeze(
+      rows
+        .filter((row) => row.customized === CampaignProtocolCopy.Settings.EnabledFlag)
+        .map((row) => row.style),
+    );
   }
 
   /**
@@ -5380,6 +5735,7 @@ export class SqliteStore {
         AND (
           lower(term) LIKE ? ESCAPE '${escapeChar}'
           OR lower(definition) LIKE ? ESCAPE '${escapeChar}'
+          OR lower(deep_notes) LIKE ? ESCAPE '${escapeChar}'
           OR lower(secret_notes) LIKE ? ESCAPE '${escapeChar}'
           OR EXISTS (
             SELECT 1
@@ -5387,7 +5743,7 @@ export class SqliteStore {
             WHERE lower(CAST(value AS TEXT)) LIKE ? ESCAPE '${escapeChar}'
           )
         )`;
-      filterParams.push(likePattern, likePattern, likePattern, likePattern);
+      filterParams.push(likePattern, likePattern, likePattern, likePattern, likePattern);
     }
 
     const totalRow = this.#db.prepare(
@@ -5446,7 +5802,7 @@ export class SqliteStore {
         })
       : null;
     return {
-      items: pageRows.map((row) => this.#mapGlossaryEntry(row)),
+      items: this.#mapGlossaryEntries(pageRows),
       total: Number(totalRow.total),
       nextCursor,
     };
@@ -5464,7 +5820,7 @@ export class SqliteStore {
        WHERE campaign_id = ?
        ORDER BY always_active DESC, position ASC, id ASC`,
     ).all(campaignId);
-    return rows.map((row) => this.#mapGlossaryEntry(row));
+    return this.#mapGlossaryEntries(rows);
   }
 
   /**
@@ -5484,7 +5840,7 @@ export class SqliteStore {
 
   /**
    * @param {string} campaignId
-   * @param {{term: string, aliases?: Array<string>, definition: string, category?: string, secretNotes?: string, alwaysActive?: boolean}} payload
+   * @param {{term: string, aliases?: Array<string>, definition?: string, deepNotes?: string, knowledgeDomains?: ReadonlyArray<string>, knownBy?: ReadonlyArray<string>, category?: string, secretNotes?: string, alwaysActive?: boolean}} payload
    * @returns {object}
    * @throws {Error}
    */
@@ -5496,12 +5852,28 @@ export class SqliteStore {
     const aliases = payload.aliases === undefined
       ? []
       : this.#validateGlossaryAliases(payload.aliases, term);
-    const definition = this.#validateMultilineText(
-      payload.definition,
-      settings.GlossaryFieldNames.Definition,
-      settings.MaxGlossaryDefinitionLength,
-      { allowEmpty: false },
-    );
+    const definition = payload.definition === undefined
+      ? settings.EmptyText
+      : this.#validateMultilineText(
+          payload.definition,
+          settings.GlossaryFieldNames.Definition,
+          settings.MaxGlossaryDefinitionLength,
+          { allowEmpty: true },
+        );
+    const deepNotes = payload.deepNotes === undefined
+      ? settings.EmptyText
+      : this.#validateMultilineText(
+          payload.deepNotes,
+          settings.GlossaryFieldNames.DeepNotes,
+          settings.MaxGlossaryDeepNotesLength,
+          { allowEmpty: true },
+        );
+    const knowledgeDomains = payload.knowledgeDomains === undefined
+      ? Object.freeze([])
+      : this.#normalizeKnowledgeDomains(payload.knowledgeDomains);
+    const knownBy = payload.knownBy === undefined
+      ? Object.freeze([])
+      : this.#normalizeKnownBy(payload.knownBy);
     const category = payload.category === undefined ? LoreCategory.Default : payload.category;
     LoreCategory.label(category);
     const secretNotes = payload.secretNotes === undefined
@@ -5512,6 +5884,13 @@ export class SqliteStore {
           settings.MaxGlossarySecretNotesLength,
           { allowEmpty: true },
         );
+    if (
+      definition.length === settings.ZeroValue &&
+      deepNotes.length === settings.ZeroValue &&
+      secretNotes.length === settings.ZeroValue
+    ) {
+      throw new RangeError(settings.GlossaryContentRequiredError);
+    }
     const alwaysActive = payload.alwaysActive === undefined ? false : payload.alwaysActive;
     if (typeof alwaysActive !== 'boolean') {
       throw new TypeError('alwaysActive must be a boolean.');
@@ -5532,15 +5911,18 @@ export class SqliteStore {
       const position = Number(posRow.next_pos);
       this.#db.prepare(
         `INSERT INTO glossary_entries (
-          id, campaign_id, term, aliases_json, definition, category, secret_notes,
+          id, campaign_id, term, aliases_json, definition, deep_notes,
+          knowledge_domains_json, category, secret_notes,
           always_active, position, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         entryId,
         campaignId,
         term,
         JSON.stringify(aliases),
         definition,
+        deepNotes,
+        JSON.stringify(knowledgeDomains),
         category,
         secretNotes,
         alwaysActive ? 1 : 0,
@@ -5548,6 +5930,9 @@ export class SqliteStore {
         now,
         now,
       );
+      if (knownBy.length > settings.ZeroValue) {
+        this.#replaceGlossaryKnowers(campaignId, entryId, knownBy);
+      }
       this.#bumpChangeSeq();
       const insertedRow = this.#db.prepare('SELECT * FROM glossary_entries WHERE id = ?').get(entryId);
       return this.#mapGlossaryEntry(insertedRow);
@@ -5595,8 +5980,28 @@ export class SqliteStore {
           patch.definition,
           settings.GlossaryFieldNames.Definition,
           settings.MaxGlossaryDefinitionLength,
-          { allowEmpty: false },
+          { allowEmpty: true },
         );
+      }
+
+      let deepNotes = existing.deepNotes;
+      if (patch.deepNotes !== undefined) {
+        deepNotes = this.#validateMultilineText(
+          patch.deepNotes,
+          settings.GlossaryFieldNames.DeepNotes,
+          settings.MaxGlossaryDeepNotesLength,
+          { allowEmpty: true },
+        );
+      }
+
+      let knowledgeDomains = existing.knowledgeDomains;
+      if (patch.knowledgeDomains !== undefined) {
+        knowledgeDomains = this.#normalizeKnowledgeDomains(patch.knowledgeDomains);
+      }
+
+      let knownBy = existing.knownBy;
+      if (patch.knownBy !== undefined) {
+        knownBy = this.#normalizeKnownBy(patch.knownBy);
       }
 
       let category = existing.category;
@@ -5615,6 +6020,14 @@ export class SqliteStore {
         );
       }
 
+      if (
+        definition.length === settings.ZeroValue &&
+        deepNotes.length === settings.ZeroValue &&
+        secretNotes.length === settings.ZeroValue
+      ) {
+        throw new RangeError(settings.GlossaryContentRequiredError);
+      }
+
       let alwaysActive = existing.alwaysActive;
       if (patch.alwaysActive !== undefined) {
         if (typeof patch.alwaysActive !== 'boolean') {
@@ -5626,13 +6039,16 @@ export class SqliteStore {
       const now = new Date().toISOString();
       this.#db.prepare(
         `UPDATE glossary_entries
-         SET term = ?, aliases_json = ?, definition = ?, category = ?, secret_notes = ?,
+         SET term = ?, aliases_json = ?, definition = ?, deep_notes = ?,
+             knowledge_domains_json = ?, category = ?, secret_notes = ?,
              always_active = ?, updated_at = ?
          WHERE campaign_id = ? AND id = ?`,
       ).run(
         term,
         JSON.stringify(aliases),
         definition,
+        deepNotes,
+        JSON.stringify(knowledgeDomains),
         category,
         secretNotes,
         alwaysActive ? 1 : 0,
@@ -5640,6 +6056,9 @@ export class SqliteStore {
         campaignId,
         entryId,
       );
+      if (patch.knownBy !== undefined) {
+        this.#replaceGlossaryKnowers(campaignId, entryId, knownBy);
+      }
       this.#bumpChangeSeq();
       const updatedRow = this.#db.prepare(
         'SELECT * FROM glossary_entries WHERE campaign_id = ? AND id = ?',
@@ -6161,6 +6580,9 @@ export class SqliteStore {
       const limit = patch.limit === undefined
         ? existing.limit
         : this.#validateNpcText(patch.limit, 'limit', settings.MaxNpcAppearanceLength);
+      const knowledgeDomains = patch.knowledgeDomains === undefined
+        ? existing.knowledgeDomains
+        : this.#normalizeKnowledgeDomains(patch.knowledgeDomains);
 
       if (name.length === 0 && species.length === 0 && appearance.length === 0) {
         throw new RangeError(settings.SoloMessages.NpcIdentityRequired);
@@ -6191,7 +6613,7 @@ export class SqliteStore {
         `UPDATE encounter_npcs
          SET name = ?, species = ?, gender = ?, age = ?, appearance = ?,
              role = ?, demeanor = ?, status = ?, manner = ?, wants = ?, npc_limit = ?,
-             active = ?, presence = ?, left_turn_seq = ?, updated_at = ?
+             knowledge_domains_json = ?, active = ?, presence = ?, left_turn_seq = ?, updated_at = ?
          WHERE campaign_id = ? AND id = ?`,
       ).run(
         name,
@@ -6205,6 +6627,7 @@ export class SqliteStore {
         manner,
         wants,
         limit,
+        JSON.stringify(knowledgeDomains),
         activeFlag,
         presence,
         leftTurnSeq,
@@ -6440,20 +6863,27 @@ export class SqliteStore {
       }
       const campaignId = createdCampaign.id;
       const characters = [];
+      const deferredHiddenFeatureRefs = [];
       const presentSet = new Set(createdCampaign.sceneState.presentIds);
       let playerCharacterId = null;
       let createdPlayer = null;
       const createdCast = [];
 
       if (playerDraft !== null) {
+        const strippedPlayer = this.#stripWizardHiddenFeatureRefs(playerDraft);
         createdPlayer = this.#copyTemplateAvatarIfPresent(
           campaignId,
           this.createCharacter(campaignId, {
-            ...playerDraft,
+            ...strippedPlayer.characterDto,
             isPlayer: true,
           }),
         );
         characters.push(createdPlayer);
+        deferredHiddenFeatureRefs.push({
+          character: createdPlayer,
+          rawSubjectKnowers: strippedPlayer.rawSubjectKnowers,
+          rawKnowerSubjects: strippedPlayer.rawKnowerSubjects,
+        });
         playerCharacterId = createdPlayer.id;
         presentSet.add(createdPlayer.id);
       }
@@ -6461,15 +6891,21 @@ export class SqliteStore {
       const castRecords = [];
       for (const memberDraft of castDrafts) {
         this.assertUniqueCharacterName(campaignId, memberDraft.characterDto.name);
+        const strippedMember = this.#stripWizardHiddenFeatureRefs(memberDraft.characterDto);
         const castCharacter = this.#copyTemplateAvatarIfPresent(
           campaignId,
           this.createCharacter(campaignId, {
-            ...memberDraft.characterDto,
+            ...strippedMember.characterDto,
             isPlayer: false,
           }),
         );
         characters.push(castCharacter);
         createdCast.push(castCharacter);
+        deferredHiddenFeatureRefs.push({
+          character: castCharacter,
+          rawSubjectKnowers: strippedMember.rawSubjectKnowers,
+          rawKnowerSubjects: strippedMember.rawKnowerSubjects,
+        });
         if (memberDraft.present) {
           presentSet.add(castCharacter.id);
         }
@@ -6477,6 +6913,33 @@ export class SqliteStore {
           character: castCharacter,
           lorebookEntries: memberDraft.lorebookEntries,
         });
+      }
+
+      const characterLookup = new Map();
+      for (const createdCharacter of characters) {
+        characterLookup.set(createdCharacter.id, createdCharacter.id);
+        characterLookup.set(createdCharacter.slug.trim().toLowerCase(), createdCharacter.id);
+      }
+
+      const insertIgnoreHiddenKnowerStmt = this.#db.prepare(settings.InsertIgnoreHiddenKnowerSql);
+      for (const deferredRef of deferredHiddenFeatureRefs) {
+        if (deferredRef.rawSubjectKnowers.length > settings.ZeroValue) {
+          const resolvedKnowers = this.#resolveWizardCharacterIds(deferredRef.rawSubjectKnowers, characterLookup);
+          for (const knowerId of resolvedKnowers) {
+            if (knowerId !== deferredRef.character.id) {
+              insertIgnoreHiddenKnowerStmt.run(deferredRef.character.id, knowerId);
+            }
+          }
+        }
+        if (deferredRef.rawKnowerSubjects.length > settings.ZeroValue) {
+          const resolvedSubjects = this.#resolveWizardCharacterIds(deferredRef.rawKnowerSubjects, characterLookup);
+          for (const subjectId of resolvedSubjects) {
+            if (subjectId === deferredRef.character.id) {
+              throw new RangeError(settings.RelationMessages.SelfHiddenFeatureKnower);
+            }
+            insertIgnoreHiddenKnowerStmt.run(subjectId, deferredRef.character.id);
+          }
+        }
       }
 
       const nextPresentIds = [...presentSet];
@@ -6500,7 +6963,16 @@ export class SqliteStore {
       }
 
       for (const glossaryItem of rawGlossary) {
-        this.createGlossaryEntry(campaignId, glossaryItem);
+        if (CharacterCard.isPlainObject(glossaryItem) && glossaryItem.knownBy !== undefined) {
+          const normalizedKnownBy = this.#normalizeKnownBy(glossaryItem.knownBy);
+          const resolvedKnownBy = this.#resolveWizardCharacterIds(normalizedKnownBy, characterLookup);
+          this.createGlossaryEntry(campaignId, {
+            ...glossaryItem,
+            knownBy: resolvedKnownBy,
+          });
+        } else {
+          this.createGlossaryEntry(campaignId, glossaryItem);
+        }
       }
 
       for (const hookText of hookDrafts) {
@@ -6671,9 +7143,16 @@ export class SqliteStore {
         this.#db.prepare(settings.DeleteBuilderDraftSql).run(draftId);
       }
 
+      const hydratedById = new Map(
+        this.#mapCharacters(
+          this.#db.prepare(`${settings.CharacterSelectFromSql} WHERE c.campaign_id = ?`).all(campaignId),
+        ).map((character) => [character.id, character]),
+      );
+      const hydratedCharacters = characters.map((character) => hydratedById.get(character.id));
+
       return {
         campaign: finalCampaign,
-        characters,
+        characters: hydratedCharacters,
         glossaryCount: rawGlossary.length,
         hookCount: hookDrafts.length,
         encounterNpcCount: initialEncounterNpcs.length,
@@ -7560,6 +8039,9 @@ export class SqliteStore {
       encounterPublicOdds: Number(row.encounter_public_odds),
       encounterPrivateOdds: Number(row.encounter_private_odds),
       scribeInterval: Number(row.scribe_interval),
+      brainAutoApply: row.brain_auto_apply === null || row.brain_auto_apply === undefined
+        ? null
+        : Number(row.brain_auto_apply) === SqliteStore.Settings.One,
       timeRollOdds: Number(row.time_roll_odds),
       autoAdvanceClock: Number(row.time_roll_odds) > SqliteStore.Settings.ZeroValue,
       models: CampaignModelSettings.normalizeModels(JSON.parse(row.models_json), defaultSettings.models),
@@ -7570,34 +8052,217 @@ export class SqliteStore {
   }
 
   /**
+   * @param {CharacterCard} card
+   * @returns {string}
+   */
+  #serializeCardForStore(card) {
+    const rawCard = card.toObject();
+    delete rawCard[CharacterCard.SpecialField.HiddenFeaturesKnownBy];
+    return JSON.stringify(rawCard);
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {ReadonlyArray<string>} characterIds
+   * @returns {void}
+   * @throws {RangeError}
+   */
+  #assertCampaignCharactersExist(campaignId, characterIds) {
+    const settings = SqliteStore.Settings;
+    if (characterIds.length === settings.ZeroValue) {
+      return;
+    }
+    const existingRows = this.#db.prepare(settings.SelectCharactersInCampaignSql).all(
+      campaignId,
+      JSON.stringify(characterIds),
+    );
+    const existingIds = new Set(existingRows.map((row) => row.id));
+    for (const candidateId of characterIds) {
+      if (!existingIds.has(candidateId)) {
+        throw new RangeError(`${settings.RelationMessages.UnknownCharacterPrefix}${candidateId}`);
+      }
+    }
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} glossaryEntryId
+   * @param {ReadonlyArray<string>} knowerIds
+   * @returns {void}
+   * @throws {RangeError}
+   */
+  #replaceGlossaryKnowers(campaignId, glossaryEntryId, knowerIds) {
+    const settings = SqliteStore.Settings;
+    const uniqueKnowers = [...new Set(knowerIds)];
+    this.#assertCampaignCharactersExist(campaignId, uniqueKnowers);
+    this.#db.prepare(settings.DeleteGlossaryKnowersByEntrySql).run(glossaryEntryId);
+    if (uniqueKnowers.length === settings.ZeroValue) {
+      return;
+    }
+    const insertStmt = this.#db.prepare(settings.InsertGlossaryKnowerSql);
+    for (const knowerId of uniqueKnowers) {
+      insertStmt.run(glossaryEntryId, knowerId);
+    }
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} characterId
+   * @param {ReadonlyArray<string>} glossaryEntryIds
+   * @returns {void}
+   * @throws {RangeError}
+   */
+  #replaceCharacterKnownGlossary(campaignId, characterId, glossaryEntryIds) {
+    const settings = SqliteStore.Settings;
+    const uniqueEntryIds = [...new Set(glossaryEntryIds)];
+    if (uniqueEntryIds.length > settings.ZeroValue) {
+      const existingRows = this.#db.prepare(settings.SelectGlossaryEntriesInCampaignSql).all(
+        campaignId,
+        JSON.stringify(uniqueEntryIds),
+      );
+      const existingIds = new Set(existingRows.map((row) => row.id));
+      for (const candidateId of uniqueEntryIds) {
+        if (!existingIds.has(candidateId)) {
+          throw new RangeError(`${settings.RelationMessages.UnknownGlossaryPrefix}${candidateId}`);
+        }
+      }
+    }
+    this.#db.prepare(settings.DeleteGlossaryKnowersByCharacterSql).run(characterId);
+    if (uniqueEntryIds.length === settings.ZeroValue) {
+      return;
+    }
+    const insertStmt = this.#db.prepare(settings.InsertGlossaryKnowerSql);
+    for (const glossaryEntryId of uniqueEntryIds) {
+      insertStmt.run(glossaryEntryId, characterId);
+    }
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} subjectCharacterId
+   * @param {ReadonlyArray<string>} knowerIds
+   * @returns {void}
+   * @throws {RangeError}
+   */
+  #replaceSubjectHiddenFeatureKnowers(campaignId, subjectCharacterId, knowerIds) {
+    const settings = SqliteStore.Settings;
+    const uniqueKnowers = [...new Set(knowerIds)].filter((knowerId) => knowerId !== subjectCharacterId);
+    this.#assertCampaignCharactersExist(campaignId, uniqueKnowers);
+    this.#db.prepare(settings.DeleteHiddenKnowersBySubjectSql).run(subjectCharacterId);
+    if (uniqueKnowers.length === settings.ZeroValue) {
+      return;
+    }
+    const insertStmt = this.#db.prepare(settings.InsertHiddenKnowerSql);
+    for (const knowerId of uniqueKnowers) {
+      insertStmt.run(subjectCharacterId, knowerId);
+    }
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} knowerCharacterId
+   * @param {ReadonlyArray<string>} subjectIds
+   * @returns {void}
+   * @throws {RangeError}
+   */
+  #replaceKnowerHiddenFeatureSubjects(campaignId, knowerCharacterId, subjectIds) {
+    const settings = SqliteStore.Settings;
+    const uniqueSubjects = [...new Set(subjectIds)];
+    if (uniqueSubjects.includes(knowerCharacterId)) {
+      throw new RangeError(settings.RelationMessages.SelfHiddenFeatureKnower);
+    }
+    this.#assertCampaignCharactersExist(campaignId, uniqueSubjects);
+    this.#db.prepare(settings.DeleteHiddenKnowersByKnowerSql).run(knowerCharacterId);
+    if (uniqueSubjects.length === settings.ZeroValue) {
+      return;
+    }
+    const insertStmt = this.#db.prepare(settings.InsertHiddenKnowerSql);
+    for (const subjectId of uniqueSubjects) {
+      insertStmt.run(subjectId, knowerCharacterId);
+    }
+  }
+
+  /**
+   * @param {ReadonlyArray<Record<string, unknown>>} rows
+   * @returns {Array<object>}
+   * @throws {Error}
+   */
+  #mapCharacters(rows) {
+    const settings = SqliteStore.Settings;
+    if (rows.length === settings.ZeroValue) {
+      return [];
+    }
+    const characterIdsJson = JSON.stringify(rows.map((row) => row.id));
+    const hiddenKnowersBySubject = new Map();
+    for (const relationRow of this.#db.prepare(settings.SelectHiddenKnowersBySubjectsSql).all(characterIdsJson)) {
+      let knowerIds = hiddenKnowersBySubject.get(relationRow.subject_character_id);
+      if (knowerIds === undefined) {
+        knowerIds = [];
+        hiddenKnowersBySubject.set(relationRow.subject_character_id, knowerIds);
+      }
+      knowerIds.push(relationRow.knower_character_id);
+    }
+    const hiddenSubjectsByKnower = new Map();
+    for (const relationRow of this.#db.prepare(settings.SelectHiddenSubjectsByKnowersSql).all(characterIdsJson)) {
+      let subjectIds = hiddenSubjectsByKnower.get(relationRow.knower_character_id);
+      if (subjectIds === undefined) {
+        subjectIds = [];
+        hiddenSubjectsByKnower.set(relationRow.knower_character_id, subjectIds);
+      }
+      subjectIds.push(relationRow.subject_character_id);
+    }
+    const glossaryByCharacter = new Map();
+    for (const relationRow of this.#db.prepare(settings.SelectGlossaryByCharactersSql).all(characterIdsJson)) {
+      let glossaryIds = glossaryByCharacter.get(relationRow.character_id);
+      if (glossaryIds === undefined) {
+        glossaryIds = [];
+        glossaryByCharacter.set(relationRow.character_id, glossaryIds);
+      }
+      glossaryIds.push(relationRow.glossary_entry_id);
+    }
+
+    return rows.map((row) => {
+      const parsedCard = JSON.parse(row.card_json);
+      const card = CharacterCard.fromObject({
+        ...parsedCard,
+        hiddenFeaturesKnownBy: hiddenKnowersBySubject.get(row.id) ?? [],
+      });
+      return {
+        id: row.id,
+        campaignId: row.campaign_id,
+        slug: row.slug,
+        scribeSubjectId: row.scribe_subject_id,
+        sourceTemplateId: row.source_template_id ?? null,
+        name: row.name,
+        aliases: JSON.parse(row.aliases_json),
+        isPlayer: row.is_player === settings.StepOne,
+        tier: row.tier,
+        modelOverride: row.model_override,
+        card,
+        knowledgeDomains: Object.freeze(JSON.parse(row.knowledge_domains_json)),
+        knownGlossaryIds: Object.freeze(glossaryByCharacter.get(row.id) ?? []),
+        knownHiddenFeatureCharacterIds: Object.freeze(hiddenSubjectsByKnower.get(row.id) ?? []),
+        avatarToken: row.avatar_token,
+        avatarInitials: row.avatar_initials,
+        hasAvatar: row.avatar_updated_at !== null && row.avatar_updated_at !== undefined,
+        avatarUpdatedAt: row.avatar_updated_at ?? null,
+        avatarPrompt: typeof row.avatar_prompt === settings.StringType
+          ? row.avatar_prompt
+          : settings.EmptyText,
+        archived: row.archived === settings.StepOne,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      };
+    });
+  }
+
+  /**
    * @param {Record<string, unknown>} row
    * @returns {object}
    * @throws {Error}
    */
   #mapCharacter(row) {
-    return {
-      id: row.id,
-      campaignId: row.campaign_id,
-      slug: row.slug,
-      scribeSubjectId: row.scribe_subject_id,
-      sourceTemplateId: row.source_template_id ?? null,
-      name: row.name,
-      aliases: JSON.parse(row.aliases_json),
-      isPlayer: row.is_player === 1,
-      tier: row.tier,
-      modelOverride: row.model_override,
-      card: CharacterCard.fromObject(JSON.parse(row.card_json)),
-      avatarToken: row.avatar_token,
-      avatarInitials: row.avatar_initials,
-      hasAvatar: row.avatar_updated_at !== null && row.avatar_updated_at !== undefined,
-      avatarUpdatedAt: row.avatar_updated_at ?? null,
-      avatarPrompt: typeof row.avatar_prompt === SqliteStore.Settings.StringType
-        ? row.avatar_prompt
-        : SqliteStore.Settings.EmptyText,
-      archived: row.archived === 1,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-    };
+    return this.#mapCharacters([row])[SqliteStore.Settings.ZeroValue];
   }
 
   /**
@@ -7757,6 +8422,54 @@ export class SqliteStore {
   }
 
   /**
+   * @param {unknown} value
+   * @returns {boolean | null}
+   * @throws {TypeError}
+   */
+  #validateBrainAutoApply(value) {
+    if (value === null || value === undefined) {
+      return null;
+    }
+    if (typeof value !== SqliteStore.Settings.BooleanType) {
+      throw new TypeError(SqliteStore.Settings.BrainAutoApplyTypeError);
+    }
+    return value;
+  }
+
+  /**
+   * @param {unknown} sceneNumber
+   * @returns {number | null}
+   * @throws {RangeError}
+   */
+  #validateOptionalSceneNumber(sceneNumber) {
+    if (sceneNumber === null || sceneNumber === undefined) {
+      return null;
+    }
+    if (!Number.isInteger(sceneNumber) || sceneNumber < SqliteStore.Settings.One) {
+      throw new RangeError(SqliteStore.Settings.BrainMessages.SummarySceneNumberInvalid);
+    }
+    return sceneNumber;
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} characterId
+   * @returns {{character_id: string, campaign_id: string, name: string, tier: string, is_player: number, archived: number} | null}
+   */
+  #checkSummaryCharacter(campaignId, characterId) {
+    const row = this.#db.prepare(SqliteStore.Settings.SelectSummaryCharacterSql).get(campaignId, characterId);
+    if (
+      row === undefined ||
+      row.archived === SqliteStore.Settings.One ||
+      row.is_player === SqliteStore.Settings.One ||
+      (row.tier !== CharacterTier.Main && row.tier !== CharacterTier.Recurring)
+    ) {
+      return null;
+    }
+    return row;
+  }
+
+  /**
    * @param {string} rowId
    * @param {string} requiredState
    * @param {string | null} spendId
@@ -7857,8 +8570,8 @@ export class SqliteStore {
        FROM brain_round_characters
        WHERE round_id = ? AND character_id = ?`,
     );
-    return characterRows.map((characterRow) => {
-      const character = this.#mapCharacter(characterRow);
+    const hydratedCharacters = this.#mapCharacters(characterRows);
+    return hydratedCharacters.map((character) => {
       const readRow = readStmt.get(character.id);
       const readSeq = readRow === undefined ? 0 : Number(readRow.read_seq);
       const newTurns = this.countWitnessedTurns(campaignId, character.id, { afterSeq: readSeq });
@@ -7940,8 +8653,13 @@ export class SqliteStore {
     }
     if (row.action === ProposalAction.Field) {
       const character = this.getCharacter(row.campaign_id, row.character_id);
+      const fieldRefusal = row.field === CharacterCard.Field.HiddenFeatures
+        ? SqliteStore.Settings.BrainMessages.ProtectedField
+        : character.card[row.field].length > SqliteStore.Settings.Zero
+          ? SqliteStore.Settings.BrainMessages.FieldFilled
+          : null;
       return {
-        refusal: character.card[row.field].length > 0 ? SqliteStore.Settings.BrainMessages.FieldFilled : null,
+        refusal: fieldRefusal,
         character,
         aboutCharacterId: null,
         target: null,
@@ -7975,12 +8693,18 @@ export class SqliteStore {
     let entryId = null;
     if (row.action === ProposalAction.Add) {
       const cleanText = CardEntryRules.checkText(text);
+      const cleanAboutName = CardEntryRules.checkAbout(row.kind, row.about_name);
+      const resolvedAboutCharacterId = cleanAboutName === null
+        ? null
+        : (cleanAboutName === row.about_name
+          ? aboutCharacterId
+          : this.#findLinkedCharacterId(row.campaign_id, cleanAboutName));
       entryId = this.#insertCardEntry({
         campaignId: row.campaign_id,
         characterId: row.character_id,
         kind: row.kind,
-        aboutName: row.about_name,
-        aboutCharacterId,
+        aboutName: cleanAboutName,
+        aboutCharacterId: resolvedAboutCharacterId,
         text: cleanText,
         author: EntryAuthor.Round,
         roundCharacterId: row.round_character_id,
@@ -7993,7 +8717,7 @@ export class SqliteStore {
       const card = CharacterCard.fromObject({ ...character.card.toObject(), [row.field]: text });
       this.#db.prepare(
         'UPDATE characters SET card_json = ?, updated_at = ? WHERE campaign_id = ? AND id = ?',
-      ).run(JSON.stringify(card.toObject()), now, row.campaign_id, row.character_id);
+      ).run(this.#serializeCardForStore(card), now, row.campaign_id, row.character_id);
     } else {
       if (row.action === ProposalAction.Replace) {
         const cleanText = CardEntryRules.checkText(text);
@@ -8034,7 +8758,7 @@ export class SqliteStore {
 
   /**
    * @param {Record<string, unknown>} row
-   * @returns {{id: string, characterId: string, fromSeq: number, toSeq: number, turnCount: number, text: string, stale: boolean, createdAt: string, updatedAt: string}}
+   * @returns {{id: string, characterId: string, fromSeq: number, toSeq: number, turnCount: number, sceneNumber: number | null, text: string, stale: boolean, createdAt: string, updatedAt: string}}
    */
   #mapBrainSummary(row) {
     return {
@@ -8043,8 +8767,9 @@ export class SqliteStore {
       fromSeq: Number(row.from_seq),
       toSeq: Number(row.to_seq),
       turnCount: Number(row.turn_count),
+      sceneNumber: row.scene_number === null || row.scene_number === undefined ? null : Number(row.scene_number),
       text: row.text,
-      stale: row.stale === 1,
+      stale: row.stale === SqliteStore.Settings.One,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
@@ -8229,24 +8954,133 @@ export class SqliteStore {
   }
 
   /**
-   * @param {Record<string, unknown>} row
-   * @returns {object}
+   * @param {unknown} rawDomains
+   * @param {string} [fieldName]
+   * @returns {ReadonlyArray<string>}
+   * @throws {TypeError | RangeError}
+   */
+  #normalizeKnowledgeDomains(rawDomains, fieldName = SqliteStore.Settings.GlossaryFieldNames.KnowledgeDomains) {
+    const settings = SqliteStore.Settings;
+    if (!Array.isArray(rawDomains)) {
+      throw new TypeError(`${fieldName} must be an array.`);
+    }
+    const seenDomains = new Set();
+    const normalized = [];
+    for (const rawDomain of rawDomains) {
+      if (typeof rawDomain !== settings.StringType) {
+        throw new TypeError(`${fieldName} entries must be strings.`);
+      }
+      if (!rawDomain.isWellFormed()) {
+        throw new RangeError(`${fieldName} entries must be well-formed text.`);
+      }
+      if (settings.GlossaryForbiddenPattern.test(rawDomain)) {
+        throw new RangeError(`${fieldName} entries must not contain <, >, or control characters.`);
+      }
+      const cleaned = rawDomain.trim().toLowerCase();
+      if (cleaned.length === settings.ZeroValue) {
+        continue;
+      }
+      if (Array.from(cleaned).length > settings.MaxKnowledgeDomainLength) {
+        throw new RangeError(`${fieldName} entries must be at most ${settings.MaxKnowledgeDomainLength} characters.`);
+      }
+      if (seenDomains.has(cleaned)) {
+        continue;
+      }
+      seenDomains.add(cleaned);
+      normalized.push(cleaned);
+    }
+    if (normalized.length > settings.MaxKnowledgeDomains) {
+      throw new RangeError(`${fieldName} must contain at most ${settings.MaxKnowledgeDomains} items.`);
+    }
+    return Object.freeze(normalized);
+  }
+
+  /**
+   * @param {unknown} rawKnownBy
+   * @param {string} [fieldName]
+   * @param {number} [maxItems]
+   * @returns {ReadonlyArray<string>}
+   * @throws {TypeError | RangeError}
+   */
+  #normalizeKnownBy(
+    rawKnownBy,
+    fieldName = SqliteStore.Settings.GlossaryFieldNames.KnownBy,
+    maxItems = SqliteStore.Settings.MaxGlossaryKnownBy,
+  ) {
+    const settings = SqliteStore.Settings;
+    if (!Array.isArray(rawKnownBy)) {
+      throw new TypeError(`${fieldName} must be an array.`);
+    }
+    const seenIds = new Set();
+    const normalized = [];
+    for (const rawId of rawKnownBy) {
+      if (typeof rawId !== settings.StringType) {
+        throw new TypeError(`${fieldName} entries must be strings.`);
+      }
+      if (!rawId.isWellFormed() || settings.GlossaryForbiddenPattern.test(rawId)) {
+        throw new RangeError(`${fieldName} entries must not contain <, >, or control characters.`);
+      }
+      const trimmedId = rawId.trim();
+      if (trimmedId.length === settings.ZeroValue) {
+        throw new RangeError(`${fieldName} entries must be non-empty strings.`);
+      }
+      if (seenIds.has(trimmedId)) {
+        continue;
+      }
+      seenIds.add(trimmedId);
+      normalized.push(trimmedId);
+    }
+    if (normalized.length > maxItems) {
+      throw new RangeError(`${fieldName} must contain at most ${maxItems} items.`);
+    }
+    return Object.freeze(normalized);
+  }
+
+  /**
+   * @param {ReadonlyArray<Record<string, unknown>>} rows
+   * @returns {Array<object>}
    * @throws {SyntaxError}
    */
-  #mapGlossaryEntry(row) {
-    return {
+  #mapGlossaryEntries(rows) {
+    const settings = SqliteStore.Settings;
+    if (rows.length === settings.ZeroValue) {
+      return [];
+    }
+    const entryIdsJson = JSON.stringify(rows.map((row) => row.id));
+    const knowersByEntryId = new Map();
+    for (const relationRow of this.#db.prepare(settings.SelectKnowersByGlossaryEntriesSql).all(entryIdsJson)) {
+      let knowerIds = knowersByEntryId.get(relationRow.glossary_entry_id);
+      if (knowerIds === undefined) {
+        knowerIds = [];
+        knowersByEntryId.set(relationRow.glossary_entry_id, knowerIds);
+      }
+      knowerIds.push(relationRow.character_id);
+    }
+    return rows.map((row) => ({
       id: row.id,
       campaignId: row.campaign_id,
       term: row.term,
       aliases: JSON.parse(row.aliases_json),
       definition: row.definition,
+      deepNotes: row.deep_notes,
+      knowledgeDomains: Object.freeze(JSON.parse(row.knowledge_domains_json)),
+      knownBy: Object.freeze(knowersByEntryId.get(row.id) ?? []),
       category: row.category,
       secretNotes: row.secret_notes,
-      alwaysActive: row.always_active === 1,
+      alwaysActive: row.always_active === settings.StepOne,
       position: Number(row.position),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
-    };
+    }));
+  }
+
+  /**
+   * @param {Record<string, unknown>} row
+   * @returns {object}
+   * @throws {SyntaxError}
+   */
+  #mapGlossaryEntry(row) {
+    return this.#mapGlossaryEntries([row])[SqliteStore.Settings.ZeroValue];
   }
 
   /**
@@ -8455,6 +9289,9 @@ export class SqliteStore {
     const limit = dto.limit === undefined
       ? ''
       : this.#validateNpcText(dto.limit, 'limit', settings.MaxNpcAppearanceLength);
+    const knowledgeDomains = dto.knowledgeDomains === undefined
+      ? Object.freeze([])
+      : this.#normalizeKnowledgeDomains(dto.knowledgeDomains);
 
     const presence = this.#resolveNpcPresenceInput({
       presence: dto.presence,
@@ -8489,6 +9326,7 @@ export class SqliteStore {
       manner,
       wants,
       limit,
+      knowledgeDomains,
       presence,
       active,
     };
@@ -8520,7 +9358,7 @@ export class SqliteStore {
   }
 
   /**
-   * @param {{id: string, campaignId: string, handle: string, name: string, species: string, gender: string, age: string, appearance: string, role: string, demeanor: string, status: string, manner: string, wants: string, limit: string, presence: string, active: boolean, introducedScene: number, introducedTurnSeq: number, now: string}} npcFields
+   * @param {{id: string, campaignId: string, handle: string, name: string, species: string, gender: string, age: string, appearance: string, role: string, demeanor: string, status: string, manner: string, wants: string, limit: string, knowledgeDomains?: ReadonlyArray<string>, presence: string, active: boolean, introducedScene: number, introducedTurnSeq: number, now: string}} npcFields
    * @returns {void}
    */
   #insertEncounterNpcRow(npcFields) {
@@ -8529,12 +9367,15 @@ export class SqliteStore {
     const leftTurnSeq = npcFields.presence === EncounterNpcPresence.Departed
       ? npcFields.introducedTurnSeq
       : null;
+    const knowledgeDomainsJson = JSON.stringify(
+      Array.isArray(npcFields.knowledgeDomains) ? npcFields.knowledgeDomains : [],
+    );
     this.#db.prepare(
       `INSERT INTO encounter_npcs (
         id, campaign_id, handle, name, species, gender, age, appearance,
-        role, demeanor, status, manner, wants, npc_limit, active, presence,
+        role, demeanor, status, manner, wants, npc_limit, knowledge_domains_json, active, presence,
         introduced_scene, introduced_turn_seq, left_turn_seq, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       npcFields.id,
       npcFields.campaignId,
@@ -8550,6 +9391,7 @@ export class SqliteStore {
       npcFields.manner,
       npcFields.wants,
       npcFields.limit,
+      knowledgeDomainsJson,
       isActive ? settings.NpcActiveFlag : settings.NpcInactiveFlag,
       npcFields.presence,
       npcFields.introducedScene,
@@ -8587,6 +9429,7 @@ export class SqliteStore {
   /**
    * @param {Record<string, unknown>} row
    * @returns {object}
+   * @throws {SyntaxError}
    */
   #mapEncounterNpc(row) {
     return {
@@ -8604,6 +9447,7 @@ export class SqliteStore {
       manner: row.manner,
       wants: row.wants,
       limit: row.npc_limit,
+      knowledgeDomains: Object.freeze(JSON.parse(row.knowledge_domains_json)),
       presence: row.presence,
       active: row.presence === EncounterNpcPresence.Active,
       introducedScene: Number(row.introduced_scene),
@@ -8679,6 +9523,12 @@ export class SqliteStore {
       const limit = rawNpc.limit === undefined
         ? ''
         : this.#validateNpcText(rawNpc.limit, `${fieldName}.limit`, settings.MaxNpcAppearanceLength);
+      const knowledgeDomains = rawNpc.knowledgeDomains === undefined
+        ? Object.freeze([])
+        : this.#normalizeKnowledgeDomains(
+            rawNpc.knowledgeDomains,
+            `${fieldName}.${settings.GlossaryFieldNames.KnowledgeDomains}`,
+          );
 
       const presence = this.#resolveNpcPresenceInput({
         presence: rawNpc.presence,
@@ -8710,6 +9560,7 @@ export class SqliteStore {
         manner,
         wants,
         limit,
+        knowledgeDomains,
         presence,
         active: presence === EncounterNpcPresence.Active,
         introducedScene: rawNpc.introducedScene,
@@ -8733,9 +9584,9 @@ export class SqliteStore {
     const insertStmt = this.#db.prepare(
       `INSERT INTO encounter_npcs (
         id, campaign_id, handle, name, species, gender, age, appearance,
-        role, demeanor, status, manner, wants, npc_limit, active, presence,
+        role, demeanor, status, manner, wants, npc_limit, knowledge_domains_json, active, presence,
         introduced_scene, introduced_turn_seq, left_turn_seq, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     for (const npcRow of validatedRows) {
       insertStmt.run(
@@ -8753,6 +9604,7 @@ export class SqliteStore {
         npcRow.manner,
         npcRow.wants,
         npcRow.limit,
+        JSON.stringify(npcRow.knowledgeDomains),
         npcRow.presence === EncounterNpcPresence.Active ? settings.NpcActiveFlag : settings.NpcInactiveFlag,
         npcRow.presence,
         npcRow.introducedScene,
@@ -8805,6 +9657,14 @@ export class SqliteStore {
       CharacterCard.fromObject(characterDraft.card);
     }
 
+    if (characterDraft.knownHiddenFeatureCharacterIds !== undefined) {
+      this.#normalizeKnownBy(
+        characterDraft.knownHiddenFeatureCharacterIds,
+        settings.CharacterRelationFields.KnownHiddenFeatureCharacterIds,
+        settings.MaxCharacterKnownHiddenFeatures,
+      );
+    }
+
     const dto = {
       slug: characterDraft.slug,
       name: trimmedName,
@@ -8815,6 +9675,61 @@ export class SqliteStore {
       }
     }
     return dto;
+  }
+
+  /**
+   * @param {Record<string, unknown>} characterDto
+   * @returns {{characterDto: Record<string, unknown>, rawSubjectKnowers: ReadonlyArray<string>, rawKnowerSubjects: ReadonlyArray<string>}}
+   * @throws {TypeError | RangeError}
+   */
+  #stripWizardHiddenFeatureRefs(characterDto) {
+    const settings = SqliteStore.Settings;
+    const strippedDto = { ...characterDto };
+    let rawSubjectKnowers = Object.freeze([]);
+    if (strippedDto.card !== undefined) {
+      const normalizedCard = CharacterCard.fromObject(strippedDto.card);
+      rawSubjectKnowers = normalizedCard.hiddenFeaturesKnownBy;
+      const cardWithoutKnowers = normalizedCard.toObject();
+      cardWithoutKnowers[CharacterCard.SpecialField.HiddenFeaturesKnownBy] = [];
+      strippedDto.card = cardWithoutKnowers;
+    }
+    const rawKnowerSubjects = strippedDto.knownHiddenFeatureCharacterIds === undefined
+      ? Object.freeze([])
+      : this.#normalizeKnownBy(
+          strippedDto.knownHiddenFeatureCharacterIds,
+          settings.CharacterRelationFields.KnownHiddenFeatureCharacterIds,
+          settings.MaxCharacterKnownHiddenFeatures,
+        );
+    delete strippedDto[settings.CharacterRelationFields.KnownHiddenFeatureCharacterIds];
+    return {
+      characterDto: strippedDto,
+      rawSubjectKnowers,
+      rawKnowerSubjects,
+    };
+  }
+
+  /**
+   * @param {ReadonlyArray<string>} rawRefs
+   * @param {Map<string, string>} characterLookup
+   * @returns {Array<string>}
+   * @throws {RangeError}
+   */
+  #resolveWizardCharacterIds(rawRefs, characterLookup) {
+    const settings = SqliteStore.Settings;
+    const seenIds = new Set();
+    const resolvedIds = [];
+    for (const rawRef of rawRefs) {
+      const trimmedRef = rawRef.trim();
+      const resolvedId = characterLookup.get(trimmedRef) ?? characterLookup.get(trimmedRef.toLowerCase());
+      if (resolvedId === undefined) {
+        throw new RangeError(`${settings.RelationMessages.UnknownWizardCharacterPrefix}${trimmedRef}`);
+      }
+      if (!seenIds.has(resolvedId)) {
+        seenIds.add(resolvedId);
+        resolvedIds.push(resolvedId);
+      }
+    }
+    return resolvedIds;
   }
 
   /**

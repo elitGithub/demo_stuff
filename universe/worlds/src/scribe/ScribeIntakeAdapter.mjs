@@ -4,6 +4,8 @@ import { SpeakerLabel } from '../engine/SpeakerLabel.mjs';
 import { SpeakerType } from '../store/enums/SpeakerType.mjs';
 import { TurnMode } from '../store/enums/TurnMode.mjs';
 import { TurnRole } from '../store/enums/TurnRole.mjs';
+import { ScribeAnswer } from './ScribeAnswer.mjs';
+import { ScribeKnowledge } from './ScribeKnowledge.mjs';
 import { ScribeText } from './ScribeText.mjs';
 
 export const ScribeIntakeAdapter = Object.freeze({
@@ -23,6 +25,9 @@ export const ScribeIntakeAdapter = Object.freeze({
     PositionOpen: '[#',
     PositionClose: '] ',
     UnorderedMessage: 'Messages must be given oldest first.',
+    Zero: 0,
+    StringType: 'string',
+    ObjectType: 'object',
 
     /**
      * @returns {RegExp}
@@ -226,5 +231,227 @@ export const ScribeIntakeAdapter = Object.freeze({
       messages: Object.freeze(messages),
       player: detectedPlayerName ?? settings.UnknownPlayer,
     });
+  },
+
+  /**
+   * @param {{state: object, operations: ReadonlyArray<object>, turns?: ReadonlyArray<object>, charactersById?: ReadonlyMap<string, object> | Record<string, object>, sceneOps?: ReadonlyArray<object>}} options
+   * @returns {readonly object[]}
+   * @throws {TypeError}
+   */
+  attachConcealKnowers({ state, operations, turns = [], charactersById = new Map(), sceneOps = [] }) {
+    const settings = ScribeIntakeAdapter.Settings;
+    if (state === null || typeof state !== settings.ObjectType || !Array.isArray(state.facts) || !Array.isArray(state.subjects)) {
+      throw new TypeError('state must be a valid Scribe replay state.');
+    }
+    if (!Array.isArray(operations)) {
+      throw new TypeError('operations must be an array.');
+    }
+    if (!Array.isArray(turns)) {
+      throw new TypeError('turns must be an array.');
+    }
+    if (!Array.isArray(sceneOps)) {
+      throw new TypeError('sceneOps must be an array.');
+    }
+    const lookupCharacter = charactersById instanceof Map
+      ? (characterId) => charactersById.get(characterId)
+      : charactersById !== null && typeof charactersById === settings.ObjectType && !Array.isArray(charactersById)
+        ? (characterId) => charactersById[characterId]
+        : null;
+    if (lookupCharacter === null) {
+      throw new TypeError('charactersById must be a Map or plain object.');
+    }
+
+    const activeSubjectIds = new Set();
+    const subjectIdByNormName = new Map();
+    for (const subject of state.subjects) {
+      if (subject.mergedInto !== null) {
+        continue;
+      }
+      activeSubjectIds.add(subject.id);
+      for (const candidateName of [subject.label, subject.name, ...(Array.isArray(subject.aka) ? subject.aka : [])]) {
+        if (typeof candidateName === settings.StringType && candidateName.trim().length > settings.Zero) {
+          const normName = ScribeText.normaliseName(candidateName);
+          if (normName.length > settings.Zero && !subjectIdByNormName.has(normName)) {
+            subjectIdByNormName.set(normName, subject.id);
+          }
+        }
+      }
+    }
+
+    const factsById = new Map(state.facts.map((fact) => [fact.id, fact]));
+    const nextRefinementByFrom = new Map();
+    if (Array.isArray(state.refinements)) {
+      for (const refinement of state.refinements) {
+        if (
+          refinement !== null &&
+          typeof refinement === settings.ObjectType &&
+          typeof refinement.from === settings.StringType &&
+          typeof refinement.to === settings.StringType
+        ) {
+          nextRefinementByFrom.set(refinement.from, refinement.to);
+        }
+      }
+    }
+    const turnsBySeq = new Map(turns.map((turn) => [turn.seq, turn]));
+
+    /**
+     * @param {Set<string>} targetSet
+     * @param {unknown} rawSubjectId
+     * @returns {void}
+     */
+    const addSubjectId = (targetSet, rawSubjectId) => {
+      if (typeof rawSubjectId !== settings.StringType || rawSubjectId.trim().length === settings.Zero) {
+        return;
+      }
+      const survivorId = ScribeKnowledge.survivor(state, rawSubjectId.trim());
+      if (activeSubjectIds.has(survivorId)) {
+        targetSet.add(survivorId);
+      }
+    };
+
+    /**
+     * @param {Set<string>} targetSet
+     * @param {unknown} characterId
+     * @returns {void}
+     */
+    const addCharacterId = (targetSet, characterId) => {
+      if (typeof characterId !== settings.StringType || characterId.trim().length === settings.Zero) {
+        return;
+      }
+      const character = lookupCharacter(characterId);
+      if (character !== undefined && character !== null) {
+        addSubjectId(targetSet, character.scribeSubjectId);
+      }
+    };
+
+    /**
+     * @param {Set<string>} targetSet
+     * @param {ReadonlyArray<object>} attendees
+     * @param {number} position
+     * @returns {void}
+     */
+    const addAttendeesAtPosition = (targetSet, attendees, position) => {
+      for (const attendee of attendees) {
+        if (!ScribeKnowledge.within(attendee, position)) {
+          continue;
+        }
+        if (typeof attendee.subject === settings.StringType && attendee.subject.trim().length > settings.Zero) {
+          addSubjectId(targetSet, attendee.subject);
+        } else if (typeof attendee.label === settings.StringType && attendee.label.trim().length > settings.Zero) {
+          const matchedId = subjectIdByNormName.get(ScribeText.normaliseName(attendee.label));
+          if (matchedId !== undefined) {
+            targetSet.add(matchedId);
+          }
+        }
+      }
+    };
+
+    /**
+     * @param {Set<string>} targetSet
+     * @param {number} position
+     * @returns {void}
+     */
+    const addParticipantsAtPosition = (targetSet, position) => {
+      if (!Number.isInteger(position) || position <= settings.Zero) {
+        return;
+      }
+      for (const scene of state.scenes) {
+        if (scene.firstPosition <= position && position <= scene.lastPosition && Array.isArray(scene.present)) {
+          addAttendeesAtPosition(targetSet, scene.present, position);
+        }
+      }
+      for (const sceneOp of sceneOps) {
+        if (sceneOp.first <= position && position <= sceneOp.last && Array.isArray(sceneOp.present)) {
+          addAttendeesAtPosition(targetSet, sceneOp.present, position);
+        }
+      }
+      const turn = turnsBySeq.get(position);
+      if (turn === undefined) {
+        return;
+      }
+      for (const stateSnapshot of [turn.sceneStateBefore, turn.sceneStateAfter]) {
+        if (stateSnapshot === null || typeof stateSnapshot !== settings.ObjectType) {
+          continue;
+        }
+        for (const idList of [stateSnapshot.presentIds, stateSnapshot.remoteIds]) {
+          if (Array.isArray(idList)) {
+            for (const characterId of idList) {
+              addCharacterId(targetSet, characterId);
+            }
+          }
+        }
+      }
+      if (Array.isArray(turn.witnessIds)) {
+        for (const witnessId of turn.witnessIds) {
+          addCharacterId(targetSet, witnessId);
+        }
+      }
+      if (Array.isArray(turn.beats)) {
+        for (const beat of turn.beats) {
+          if (PlayerMessageReader.isAwayStoredBeat(turn, beat)) {
+            continue;
+          }
+          addCharacterId(targetSet, beat?.characterId);
+          if (Array.isArray(beat?.witnessIds)) {
+            for (const witnessId of beat.witnessIds) {
+              addCharacterId(targetSet, witnessId);
+            }
+          }
+        }
+      }
+    };
+
+    return Object.freeze(
+      operations.map((operation) => {
+        if (
+          operation === null ||
+          typeof operation !== settings.ObjectType ||
+          operation.type !== ScribeAnswer.Type.Conceal ||
+          (Array.isArray(operation.knowers) && operation.knowers.length > settings.Zero)
+        ) {
+          return operation;
+        }
+        let resolvedFact = typeof operation.fact === settings.StringType ? factsById.get(operation.fact) : undefined;
+        const visitedFactIds = new Set();
+        while (
+          resolvedFact !== undefined &&
+          nextRefinementByFrom.has(resolvedFact.id) &&
+          !visitedFactIds.has(resolvedFact.id)
+        ) {
+          visitedFactIds.add(resolvedFact.id);
+          const nextFact = factsById.get(nextRefinementByFrom.get(resolvedFact.id));
+          if (nextFact === undefined) {
+            break;
+          }
+          resolvedFact = nextFact;
+        }
+        if (resolvedFact === undefined) {
+          return operation;
+        }
+        const factOwner = ScribeKnowledge.survivor(state, resolvedFact.subject);
+        const knowerSet = new Set();
+        addSubjectId(knowerSet, factOwner);
+
+        const currentAudience = ScribeKnowledge.audience(state, resolvedFact);
+        if (Array.isArray(currentAudience)) {
+          for (const listenerId of currentAudience) {
+            addSubjectId(knowerSet, listenerId);
+          }
+        } else {
+          if (Array.isArray(resolvedFact.told)) {
+            for (const toldId of resolvedFact.told) {
+              addSubjectId(knowerSet, toldId);
+            }
+          }
+          addParticipantsAtPosition(knowerSet, resolvedFact.position);
+          addParticipantsAtPosition(knowerSet, operation.position);
+        }
+
+        return Object.freeze({
+          ...operation,
+          knowers: Object.freeze([...knowerSet]),
+        });
+      }),
+    );
   },
 });

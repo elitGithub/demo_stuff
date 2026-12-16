@@ -1299,3 +1299,110 @@ describe('WorldsApi library URL encoding & query parameter helpers', () => {
     );
   });
 });
+
+describe('Task C2: Library HTTP knowledge depth round-trip & validation', () => {
+  const suite = Object.freeze({
+    Zero: 0,
+    EmptyText: '',
+    WorldName: 'Arcane Depth World',
+    EntryTerm: 'Moon Gate',
+    DeepNotesInitial: 'Opens only when two silver mirrors align.',
+    DeepNotesUpdated: 'Requires three silver mirrors during an eclipse.',
+    DomainArcaneRaw: ' Arcane ',
+    DomainRuinsRaw: 'RUINS',
+    DomainMilitary: 'military',
+    ExpectedDomainsArcaneRuins: Object.freeze(['arcane', 'ruins']),
+    ExpectedDomainsMilitary: Object.freeze(['military']),
+    KnowerId: 'char-taryn',
+    InvalidArrayValue: 'not-an-array',
+    CharLabel: 'Taryn Specialist',
+    CharName: 'Taryn',
+  });
+
+  it('round-trips deepNotes, knowledgeDomains, and knownBy on WorldTemplate and CharacterTemplate HTTP routes and rejects invalid shapes with 400', async (testContext) => {
+    const { api } = await createTestHarness(testContext);
+
+    const createdWorld = await api.createWorldTemplate({
+      name: suite.WorldName,
+      entries: [
+        {
+          term: suite.EntryTerm,
+          definition: suite.EmptyText,
+          deepNotes: suite.DeepNotesInitial,
+          knowledgeDomains: [suite.DomainArcaneRaw, suite.DomainRuinsRaw],
+          knownBy: [suite.KnowerId],
+        },
+      ],
+    });
+    assert.equal(createdWorld.template.entries[suite.Zero].definition, suite.EmptyText);
+    assert.equal(createdWorld.template.entries[suite.Zero].deepNotes, suite.DeepNotesInitial);
+    assert.deepEqual(createdWorld.template.entries[suite.Zero].knowledgeDomains, [...suite.ExpectedDomainsArcaneRuins]);
+    assert.deepEqual(createdWorld.template.entries[suite.Zero].knownBy, [suite.KnowerId]);
+
+    const updatedWorld = await api.updateWorldTemplate(createdWorld.template.id, {
+      entries: [
+        {
+          term: suite.EntryTerm,
+          definition: suite.EmptyText,
+          deepNotes: suite.DeepNotesUpdated,
+          knowledgeDomains: [suite.DomainMilitary],
+          knownBy: [],
+        },
+      ],
+    });
+    assert.equal(updatedWorld.template.entries[suite.Zero].deepNotes, suite.DeepNotesUpdated);
+    assert.deepEqual(updatedWorld.template.entries[suite.Zero].knowledgeDomains, [...suite.ExpectedDomainsMilitary]);
+    assert.deepEqual(updatedWorld.template.entries[suite.Zero].knownBy, []);
+
+    await assert.rejects(
+      () => api.createWorldTemplate({
+        name: suite.WorldName,
+        entries: [
+          {
+            term: suite.EntryTerm,
+            definition: suite.EmptyText,
+            deepNotes: suite.EmptyText,
+            secretNotes: suite.EmptyText,
+          },
+        ],
+      }),
+      (err) => err.statusCode === LibraryHttpSuite.StatusBadRequest,
+    );
+    await assert.rejects(
+      () => api.createWorldTemplate({
+        name: suite.WorldName,
+        entries: [
+          {
+            term: suite.EntryTerm,
+            deepNotes: suite.DeepNotesInitial,
+            knowledgeDomains: suite.InvalidArrayValue,
+          },
+        ],
+      }),
+      (err) => err.statusCode === LibraryHttpSuite.StatusBadRequest,
+    );
+
+    const createdChar = await api.createCharacterTemplate({
+      role: CharacterTemplateRole.Cast,
+      label: suite.CharLabel,
+      name: suite.CharName,
+      knowledgeDomains: [suite.DomainArcaneRaw, suite.DomainRuinsRaw],
+    });
+    assert.deepEqual(createdChar.characterTemplate.knowledgeDomains, [...suite.ExpectedDomainsArcaneRuins]);
+
+    const fetchedChar = await api.getCharacterTemplate(createdChar.characterTemplate.id);
+    assert.deepEqual(fetchedChar.characterTemplate.knowledgeDomains, [...suite.ExpectedDomainsArcaneRuins]);
+
+    const updatedChar = await api.updateCharacterTemplate(createdChar.characterTemplate.id, {
+      knowledgeDomains: [suite.DomainMilitary],
+    });
+    assert.deepEqual(updatedChar.characterTemplate.knowledgeDomains, [...suite.ExpectedDomainsMilitary]);
+
+    await assert.rejects(
+      () => api.updateCharacterTemplate(createdChar.characterTemplate.id, {
+        knowledgeDomains: suite.InvalidArrayValue,
+      }),
+      (err) => err.statusCode === LibraryHttpSuite.StatusBadRequest,
+    );
+  });
+});

@@ -35,6 +35,7 @@ export const ScribeLogCore = Object.freeze({
     Distinct: 'Distinct',
     Narrow: 'Narrow',
     Widen: 'Widen',
+    ConcealFact: 'ConcealFact',
     AddFact: 'AddFact',
     RemoveFact: 'RemoveFact',
     EditFact: 'EditFact',
@@ -387,6 +388,7 @@ export const ScribeLogCore = Object.freeze({
    */
   editExpected(fact, state = null) {
     const audience = state ? ScribeKnowledge.audience(state, fact) : null;
+    const factAudience = Array.isArray(fact.audience) ? [...new Set(fact.audience)].sort() : null;
     return {
       ...ScribeLogCore.mark(fact),
       cite: fact.cite,
@@ -399,6 +401,7 @@ export const ScribeLogCore = Object.freeze({
           }
         : {}),
       hidden: fact.hidden,
+      factAudience,
       widened: Array.isArray(fact.widened) ? [...new Set(fact.widened)].sort() : fact.widened,
       told: [...new Set(fact.told)].sort(),
     };
@@ -637,6 +640,53 @@ export const ScribeLogCore = Object.freeze({
         ...ScribeCategory.scope(named),
         label: operation.label,
         reason: operation.reason,
+        cite,
+        position: operation.position,
+      };
+      return null;
+    },
+
+    /**
+     * @param {object} operation
+     * @param {object} context
+     * @param {{subjects: object[], draft: object | null, checks: object[]}} outcome
+     * @returns {string | null}
+     */
+    Conceal(operation, context, outcome) {
+      const reasons = ScribeLogCore.Reason;
+      const cite = context.cites.get(operation.position);
+      if (cite === undefined) {
+        return reasons.Citation;
+      }
+      const named = context.facts.get(operation.fact);
+      if (named === undefined || named.status === ScribeReplay.Status.Removed) {
+        return reasons.Reference;
+      }
+      if (!ScribeLogCore.ids(operation.knowers)) {
+        return ScribeLogCore.Settings.InvalidOperation;
+      }
+      if (!operation.knowers.every((id) => context.subjects.has(id))) {
+        return reasons.Reference;
+      }
+      const declared =
+        typeof operation.label === 'string' &&
+        typeof operation.category === 'string' &&
+        !ScribeLogCore.fits(context, operation, named)
+          ? {
+              label: operation.label,
+              category: operation.category,
+              target: operation.target ?? null,
+              ...ScribeCategory.scope(operation),
+            }
+          : null;
+      outcome.draft = {
+        type: ScribeAnswer.Type.Conceal,
+        ...(declared ? { declared } : {}),
+        fact: operation.fact,
+        ...ScribeCategory.scope(named),
+        ...(typeof operation.label === 'string' ? { label: operation.label } : {}),
+        knowers: [...operation.knowers],
+        ...(typeof operation.text === 'string' ? { text: operation.text } : {}),
         cite,
         position: operation.position,
       };
@@ -1178,6 +1228,37 @@ export const ScribeLogCore = Object.freeze({
         type: operation.type,
         fact,
         to: everyone ? to : [...to],
+        mark: ScribeLogCore.mark(named),
+        ...(exact === true ? { exact: true } : {}),
+      };
+      return null;
+    },
+
+    /**
+     * @param {object} operation
+     * @param {object} view
+     * @param {{counters: object, stored: object | null}} outcome
+     * @returns {string | null}
+     */
+    ConcealFact(operation, view, outcome) {
+      const { fact, knowers, exact } = operation;
+      const named = view.facts.get(fact);
+      if (
+        typeof fact !== 'string' ||
+        !ScribeLogCore.ids(knowers) ||
+        (exact !== undefined && exact !== true) ||
+        (named !== undefined && named.status === ScribeReplay.Status.Removed)
+      ) {
+        return ScribeLogCore.Settings.InvalidOperation;
+      }
+      const known = knowers.every((id) => view.subjects.has(id));
+      if (named === undefined || !known) {
+        return ScribeLogCore.Reason.Reference;
+      }
+      outcome.stored = {
+        type: operation.type,
+        fact,
+        knowers: [...knowers],
         mark: ScribeLogCore.mark(named),
         ...(exact === true ? { exact: true } : {}),
       };
@@ -1826,7 +1907,12 @@ export const ScribeLogCore = Object.freeze({
     if (outcome.stored === null) {
       return null;
     }
-    if ([ScribeLogCore.Ruling.Widen, ScribeLogCore.Ruling.RemoveFact].includes(operation.type) && state.editOrigins?.[operation.fact]) {
+    if (
+      [ScribeLogCore.Ruling.Widen, ScribeLogCore.Ruling.ConcealFact, ScribeLogCore.Ruling.RemoveFact].includes(
+        operation.type,
+      ) &&
+      state.editOrigins?.[operation.fact]
+    ) {
       outcome.stored.editedSource = { ...state.editOrigins[operation.fact] };
     }
     if (operation.type === ScribeLogCore.Ruling.Pin && state.editOrigins?.[outcome.stored.winner]) {

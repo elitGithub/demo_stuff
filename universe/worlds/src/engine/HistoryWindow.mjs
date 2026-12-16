@@ -38,6 +38,8 @@ export class HistoryWindow {
     Zero: 0,
     One: 1,
     NotFound: -1,
+    MaxFullPacketOwnBeats: 3,
+    BeatKeySeparator: ':',
     OptionsError: 'HistoryWindow options must be a plain object.',
     TurnsArrayError: 'turns must be an array.',
     MaxTurnsTypeError: 'maxTurns must be a positive integer.',
@@ -396,8 +398,8 @@ export class HistoryWindow {
         }
       }
 
-      let latestOwnTurnIndex = settings.NotFound;
-      let latestOwnBeatIndex = settings.NotFound;
+      let latestOwnKey = null;
+      const ownBeatKeysWithThoughts = [];
       for (let turnIndex = settings.Zero; turnIndex < validTurns.length; turnIndex += settings.One) {
         const turn = validTurns[turnIndex];
         if (turn.role !== TurnRole.Assistant) {
@@ -406,10 +408,17 @@ export class HistoryWindow {
         for (let beatIndex = settings.Zero; beatIndex < turn.beats.length; beatIndex += settings.One) {
           const beat = turn.beats[beatIndex];
           if (beat.speakerType === SpeakerType.Character && beat.characterId === trimmedCharacterId) {
-            latestOwnTurnIndex = turnIndex;
-            latestOwnBeatIndex = beatIndex;
+            const beatKey = `${turnIndex}${settings.BeatKeySeparator}${beatIndex}`;
+            latestOwnKey = beatKey;
+            if (beat.mindPacket !== null && beat.mindPacket.thoughts.trim().length > settings.Zero) {
+              ownBeatKeysWithThoughts.push(beatKey);
+            }
           }
         }
+      }
+      const fullPacketOwnKeys = new Set(ownBeatKeysWithThoughts.slice(-settings.MaxFullPacketOwnBeats));
+      if (latestOwnKey !== null) {
+        fullPacketOwnKeys.add(latestOwnKey);
       }
 
       for (let turnIndex = settings.Zero; turnIndex < validTurns.length; turnIndex += settings.One) {
@@ -429,8 +438,8 @@ export class HistoryWindow {
           const beat = turn.beats[beatIndex];
           if (beat.speakerType === SpeakerType.Character && beat.characterId === trimmedCharacterId) {
             const trimmedText = beat.text.trim();
-            const isLatestOwn = turnIndex === latestOwnTurnIndex && beatIndex === latestOwnBeatIndex;
-            if (isLatestOwn && beat.mindPacket !== null) {
+            const beatKey = `${turnIndex}${settings.BeatKeySeparator}${beatIndex}`;
+            if (fullPacketOwnKeys.has(beatKey) && beat.mindPacket !== null) {
               const parts = [];
               const trimmedThoughts = beat.mindPacket.thoughts.trim();
               if (trimmedThoughts.length > settings.Zero) {

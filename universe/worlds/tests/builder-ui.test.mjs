@@ -3412,4 +3412,242 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
       view.destroy();
     }
   });
+
+  it('Task C2 fixes: validates character knowledgeDomains and glossary knownBy in BuilderDraftState, and preserves deepNotes/knowledgeDomains across BuilderWorldSection template apply, AI generate, and template save', async () => {
+    const suite = Object.freeze({
+      Zero: 0,
+      One: 1,
+      Two: 2,
+      EmptyText: '',
+      CampaignTitle: 'Depth Validation Campaign',
+      TarynName: 'Taryn',
+      TarynSlug: 'taryn',
+      TermApplied: 'Vault Seal',
+      DeepApplied: 'Counter-rotating inner ring.',
+      TermGenerated: 'Silent Sigil',
+      DeepGenerated: 'Chalk mark above cellar lintel.',
+      DomainsArcaneRuins: Object.freeze(['arcane', 'ruins']),
+      DomainsUnderworld: Object.freeze(['underworld']),
+      BadDomainHtml: 'bad<tag>',
+      BadDomainLineSep: 'bad\u2028domain',
+      BadDomainSurrogate: 'bad\uD800domain',
+      BadKnownByString: 'not-an-array',
+      BadKnownByForbidden: Object.freeze(['char<bad>']),
+      BadKnownByEmpty: Object.freeze(['   ']),
+      BadKnownByLineSep: Object.freeze(['char\u2029id']),
+      BadKnownBySurrogate: Object.freeze(['char\uD800id']),
+      TemplateId: 'wt-c2-depth',
+      TemplateName: 'Specialist World',
+      SavedTemplateName: 'Saved Specialist World',
+      SavedTemplateId: 'wt-c2-saved',
+      CategoryLore: 'lore',
+      WtLoadToggle: '#builder-wt-load-toggle',
+      WtPickPrefix: '#builder-wt-pick-',
+      WtApplyBtn: '#builder-wt-apply-btn',
+      GenerateBtn: '#builder-glossary-generate-btn',
+      WtSaveToggle: '#builder-wt-save-toggle',
+      WtSaveName: '#builder-wt-save-name',
+      WtSaveSubmit: '#builder-wt-save-submit-btn',
+    });
+
+    for (const badDomain of [suite.BadDomainHtml, suite.BadDomainLineSep, suite.BadDomainSurrogate]) {
+      const charDraft = BuilderDraftState.createEmptyDraft();
+      charDraft.scenario.title = suite.CampaignTitle;
+      const castMember = BuilderDraftState.createEmptyCharacter({ isPlayer: false });
+      castMember.name = suite.TarynName;
+      castMember.slug = suite.TarynSlug;
+      castMember.knowledgeDomainsText = badDomain;
+      charDraft.cast.push(castMember);
+      const validation = BuilderDraftState.validateFullDraft(charDraft);
+      assert.equal(validation.valid, false);
+      assert.ok(
+        validation.errors.some(
+          (err) => err.fieldId === `${BuilderDraftState.FieldIds.CastAliasesPrefix}${suite.Zero}`,
+        ),
+      );
+    }
+
+    for (const badKnownBy of [
+      suite.BadKnownByString,
+      suite.BadKnownByForbidden,
+      suite.BadKnownByEmpty,
+      suite.BadKnownByLineSep,
+      suite.BadKnownBySurrogate,
+    ]) {
+      const glossaryDraft = BuilderDraftState.createEmptyDraft();
+      glossaryDraft.scenario.title = suite.CampaignTitle;
+      glossaryDraft.world.glossary.push({
+        term: suite.TermApplied,
+        category: suite.CategoryLore,
+        aliases: [],
+        definition: suite.EmptyText,
+        deepNotes: suite.DeepApplied,
+        knowledgeDomains: [...suite.DomainsArcaneRuins],
+        knownBy: badKnownBy,
+        secretNotes: suite.EmptyText,
+        alwaysActive: false,
+      });
+      const validation = BuilderDraftState.validateFullDraft(glossaryDraft);
+      assert.equal(validation.valid, false);
+      assert.ok(
+        validation.errors.some(
+          (err) => err.fieldId === `${BuilderDraftState.FieldIds.GlossaryDefinitionPrefix}${suite.Zero}`,
+        ),
+      );
+    }
+
+    const { documentRef, createShellRoot } = createFakeDom();
+    const root = createShellRoot();
+    const container = root.querySelector(Fixtures.Selector.BuilderView);
+    const draft = BuilderDraftState.createEmptyDraft();
+    draft.scenario.title = suite.CampaignTitle;
+    const savedWorldPayloads = [];
+    const generateCalls = [];
+
+    const worldSection = new BuilderWorldSection({
+      documentRef,
+      api: {
+        getProtocolDefaults: async () => ({ groups: [] }),
+        listWorldTemplates: async () => ({
+          items: [
+            {
+              id: suite.TemplateId,
+              name: suite.TemplateName,
+              description: suite.EmptyText,
+              tags: [],
+              variableCount: suite.Zero,
+              entryCount: suite.One,
+              hasEncounterDefaults: false,
+              hasRuleDefaults: false,
+            },
+          ],
+          total: suite.One,
+          nextCursor: null,
+        }),
+        getWorldTemplate: async () => ({
+          template: {
+            id: suite.TemplateId,
+            name: suite.TemplateName,
+            description: suite.EmptyText,
+            tags: [],
+            variables: [],
+            entries: [
+              {
+                id: suite.TemplateId,
+                term: suite.TermApplied,
+                category: suite.CategoryLore,
+                aliases: [],
+                definition: suite.EmptyText,
+                deepNotes: suite.DeepApplied,
+                knowledgeDomains: [...suite.DomainsArcaneRuins],
+                knownBy: [],
+                secretNotes: suite.EmptyText,
+                alwaysActive: false,
+                defaultIncluded: true,
+              },
+            ],
+            defaults: {},
+          },
+        }),
+        previewWorldTemplate: async () => ({
+          resolved: {
+            entries: [
+              {
+                id: suite.TemplateId,
+                term: suite.TermApplied,
+                category: suite.CategoryLore,
+                aliases: [],
+                definition: suite.EmptyText,
+                deepNotes: suite.DeepApplied,
+                knowledgeDomains: [...suite.DomainsArcaneRuins],
+                knownBy: [],
+                secretNotes: suite.EmptyText,
+                alwaysActive: false,
+              },
+            ],
+            defaults: {},
+            warnings: [],
+            errors: [],
+          },
+        }),
+        generateGlossary: async (payload) => {
+          generateCalls.push(payload);
+          return [
+            {
+              term: suite.TermGenerated,
+              category: suite.CategoryLore,
+              aliases: [],
+              definition: suite.EmptyText,
+              deepNotes: suite.DeepGenerated,
+              knowledgeDomains: [...suite.DomainsUnderworld],
+              knownBy: [],
+              secretNotes: suite.EmptyText,
+              alwaysActive: false,
+            },
+          ];
+        },
+        createWorldTemplate: async (payload) => {
+          savedWorldPayloads.push(payload);
+          WorldTemplate.validateInput(payload);
+          return { template: { id: suite.SavedTemplateId, ...payload } };
+        },
+      },
+      onDraftMutated: () => {},
+      onRerender: () => {
+        worldSection.render(container, draft);
+      },
+      onAlert: () => {},
+      isOpen: () => true,
+    });
+
+    try {
+      worldSection.render(container, draft);
+      container.querySelector(suite.WtLoadToggle).click();
+      await waitUntil(() => container.querySelector(`${suite.WtPickPrefix}${suite.TemplateId}`) !== null);
+      container.querySelector(`${suite.WtPickPrefix}${suite.TemplateId}`).click();
+      await waitUntil(() => container.querySelector(suite.WtApplyBtn) !== null);
+      container.querySelector(suite.WtApplyBtn).click();
+      await waitUntil(() => draft.world.glossary.length === suite.One);
+
+      assert.equal(draft.world.glossary[suite.Zero].definition, suite.EmptyText);
+      assert.equal(draft.world.glossary[suite.Zero].deepNotes, suite.DeepApplied);
+      assert.deepEqual(draft.world.glossary[suite.Zero].knowledgeDomains, [...suite.DomainsArcaneRuins]);
+      assert.deepEqual(draft.world.glossary[suite.Zero].knownBy, []);
+
+      container.querySelector(suite.GenerateBtn).click();
+      await waitUntil(() => draft.world.glossary.length === suite.Two);
+
+      assert.equal(generateCalls[suite.Zero].existingEntries[suite.Zero].deepNotes, suite.DeepApplied);
+      assert.deepEqual(
+        generateCalls[suite.Zero].existingEntries[suite.Zero].knowledgeDomains,
+        [...suite.DomainsArcaneRuins],
+      );
+      assert.equal(draft.world.glossary[suite.One].definition, suite.EmptyText);
+      assert.equal(draft.world.glossary[suite.One].deepNotes, suite.DeepGenerated);
+      assert.deepEqual(draft.world.glossary[suite.One].knowledgeDomains, [...suite.DomainsUnderworld]);
+      assert.deepEqual(draft.world.glossary[suite.One].knownBy, []);
+
+      container.querySelector(suite.WtSaveToggle).click();
+      const saveNameInput = container.querySelector(suite.WtSaveName);
+      saveNameInput.value = suite.SavedTemplateName;
+      saveNameInput.dispatchEvent({ type: Fixtures.InputEvent, target: saveNameInput });
+      container.querySelector(suite.WtSaveSubmit).click();
+      await waitUntil(() => savedWorldPayloads.length === suite.One);
+
+      assert.equal(savedWorldPayloads[suite.Zero].entries.length, suite.Two);
+      assert.equal(savedWorldPayloads[suite.Zero].entries[suite.Zero].definition, suite.EmptyText);
+      assert.equal(savedWorldPayloads[suite.Zero].entries[suite.Zero].deepNotes, suite.DeepApplied);
+      assert.deepEqual(
+        savedWorldPayloads[suite.Zero].entries[suite.Zero].knowledgeDomains,
+        [...suite.DomainsArcaneRuins],
+      );
+      assert.equal(savedWorldPayloads[suite.Zero].entries[suite.One].deepNotes, suite.DeepGenerated);
+      assert.deepEqual(
+        savedWorldPayloads[suite.Zero].entries[suite.One].knowledgeDomains,
+        [...suite.DomainsUnderworld],
+      );
+    } finally {
+      worldSection.destroy();
+    }
+  });
 });

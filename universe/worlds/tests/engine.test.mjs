@@ -99,6 +99,7 @@ const CLIENT_STREAM_ENTRY = 'stream';
 const CLIENT_ERROR_ENTRY = 'error';
 const CLIENT_FINISH_LENGTH = 'length';
 const DEFAULT_REPLY_RESERVE = 3000;
+const BRAIN_ROUND_REPLY_RESERVE = Math.min(DEFAULT_REPLY_RESERVE, BrainRoundService.Settings.MaxOutputTokens);
 const NO_TIME_ROLL_ODDS = 0;
 const PEDANT_FIXTURE_MODEL = 'openai/gpt-4.1-mini';
 const PEDANT_TINY_INPUT_TOKENS = 20;
@@ -1961,7 +1962,7 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
           npcReturns: ['collette'],
           encounterAccepted: true,
           encounterBrief: 'Collette walks up to the door.',
-          pacing: Director.Settings.Pacing.FocusedOne,
+          pacing: Director.Settings.Pacing.GroupBanter,
           responders: [
             { slug: 'lize', beatGoal: 'Hide Ember' },
             { slug: 'collette', beatGoal: 'Step in' },
@@ -2089,7 +2090,7 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
           '<remote></remote>',
           '<walkons enter="" leave=""/>',
           '<encounter accepted="false">Should be ignored</encounter>',
-          `<pacing>${Director.Settings.Pacing.GroupBanter}</pacing>`,
+          `<pacing>${Director.Settings.Pacing.FullGroup}</pacing>`,
           '<narrator>All four respond.</narrator>',
           '<direction to="lize" length="short">Speak 1</direction>',
           '<direction to="collette" length="short">Speak 2</direction>',
@@ -2125,7 +2126,7 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
       {
         text: buildTaggedDirectorPlan({
           presentSlugs: ['frost', 'lize', 'collette', 'viola', 'mirra'],
-          pacing: Director.Settings.Pacing.GroupBanter,
+          pacing: Director.Settings.Pacing.FullGroup,
           responders: [
             { slug: 'lize', beatGoal: '1' },
             { slug: 'collette', beatGoal: '2' },
@@ -4547,7 +4548,7 @@ describe('HistoryWindow.buildMessages multi-turn hygiene and Director ambience g
     RuleFourteenPrefix: '14. Forced encounter disposition:',
     EnsembleRuleFourPlaceNative: '<npc_add> for walk-on people who naturally belong to the current place',
     EnsembleRuleFourNoExternal: 'NEVER invent unprompted named cast arrivals or external interruptions when encounterRoll.triggered is false and neither CURRENT TURN INPUT nor oocNudge explicitly brings them in.',
-    EnsembleNarratorAmbience: '1–2 sentence macro intent note ONLY for room ambience, location shifts, arrivals, or unscripted background crowd (leave empty on tight rapid 1-on-1 exchanges); direct specific active or remote walk-ons via <direction to="{handle}"> instead; leave specific gestures, phrasing, and pacing to the Narrator; NEVER put cast reactions, dialogue, or replies here—even under an anonymous label like "the stranger" or "the woman"',
+    EnsembleNarratorAmbience: 'OPTIONAL 1–2 sentence macro intent note: fill ONLY when location or time changed, a physical world event or magic effect occurred, walk-ons act/arrive/depart, or <pacing> is narrator_only; leave empty (<narrator/>) on pure cast-to-player dialogue or banter in an established room with no walk-ons or environmental shifts; direct specific active or remote walk-ons via <direction to="{handle}"> instead; leave specific gestures, phrasing, and pacing to the Narrator; NEVER put cast reactions, dialogue, or replies here—even under an anonymous label like "the stranger" or "the woman"',
     EnsembleNarratorNoQuotes: 'NEVER write quoted dialogue ("...") or finished prose',
     DirectorReply: [
       '<scene changed="no">Slaver Hall | day 1 | Morning | public</scene>',
@@ -8982,7 +8983,11 @@ describe('CharacterBrain', () => {
       );
       assert.equal(
         sentPayload.messages[BRAIN_SUITE.CalibrationAssistantIndex].content,
-        `<${TAG_SETTINGS.Reply}>${CharacterCard.Unknown}${CharacterBrain.Settings.SectionSeparator}"Count the coin before the gate closes."</${TAG_SETTINGS.Reply}>`,
+        [
+          `<${TAG_SETTINGS.Thoughts}>Stay true to ${lize.name}'s voice and instincts in the moment.</${TAG_SETTINGS.Thoughts}>`,
+          `<${TAG_SETTINGS.Reply}>${CharacterCard.Unknown}${CharacterBrain.Settings.SectionSeparator}"Count the coin before the gate closes."</${TAG_SETTINGS.Reply}>`,
+          `<${TAG_SETTINGS.Next}>${CharacterBrain.Settings.NextNone}</${TAG_SETTINGS.Next}>`,
+        ].join(CharacterBrain.Settings.LineSeparator),
       );
 
       assert.equal(
@@ -10791,15 +10796,18 @@ describe('Character lorebook in the reply request', () => {
     }
   });
 
-  it('keeps the plain zero-box sentence when nothing failed and no warning was raised', async () => {
+  it('falls back to Narrator when zero responders and empty <narrator/> are planned, and still fails with zero DB writes when that Narrator returns empty', async () => {
     const world = openLoreWorld();
     try {
       const { engine } = openLoreEngine(world, [
         { text: buildLorePlan(world, []) },
+        buildNarratorStreamEntry(NO_NARRATION),
       ]);
       await assert.rejects(
         () => engine.runTurn({ campaignId: world.campaign.id, text: PLAYER_TEXT }),
-        { message: ZERO_BOXES_MESSAGE },
+        {
+          message: [ZERO_BOXES_MESSAGE, TurnEngine.Settings.NarratorEmptyText].join(ZERO_BOXES_SEPARATOR),
+        },
       );
       assert.equal(world.store.listTurns(world.campaign.id).total, 0);
     } finally {
@@ -12057,6 +12065,7 @@ describe('ToneBlock', () => {
     });
     assert.deepEqual(lines, [
       ToneBlock.Settings.FixedLine,
+      ToneBlock.Settings.LengthHierarchyLine,
       expectedLine(ToneBlock.Settings.Label.Tone, TONE_SUITE.Notes),
       expectedLine(ToneBlock.Settings.Label.SceneStyle, TONE_SUITE.Text),
       ...TONE_SUITE.RuleLines,
@@ -12067,6 +12076,7 @@ describe('ToneBlock', () => {
     const lines = ToneBlock.lines({ styleNotes: TONE_SUITE.Notes, styleText: TONE_SUITE.Empty, styleRuleLines: TONE_SUITE.NoLines });
     assert.deepEqual(lines, [
       ToneBlock.Settings.FixedLine,
+      ToneBlock.Settings.LengthHierarchyLine,
       expectedLine(ToneBlock.Settings.Label.Tone, TONE_SUITE.Notes),
     ]);
   });
@@ -12075,13 +12085,18 @@ describe('ToneBlock', () => {
     const lines = ToneBlock.lines({ styleNotes: undefined, styleText: TONE_SUITE.Text, styleRuleLines: TONE_SUITE.NoLines });
     assert.deepEqual(lines, [
       ToneBlock.Settings.FixedLine,
+      ToneBlock.Settings.LengthHierarchyLine,
       expectedLine(ToneBlock.Settings.Label.SceneStyle, TONE_SUITE.Text),
     ]);
   });
 
   it('sends the fixed line and the rule lines for rule lines only', () => {
     const lines = ToneBlock.lines({ styleNotes: TONE_SUITE.Empty, styleText: TONE_SUITE.Empty, styleRuleLines: TONE_SUITE.RuleLines });
-    assert.deepEqual(lines, [ToneBlock.Settings.FixedLine, ...TONE_SUITE.RuleLines]);
+    assert.deepEqual(lines, [
+      ToneBlock.Settings.FixedLine,
+      ToneBlock.Settings.LengthHierarchyLine,
+      ...TONE_SUITE.RuleLines,
+    ]);
   });
 
   it('trims padded notes and text', () => {
@@ -12092,6 +12107,7 @@ describe('ToneBlock', () => {
     });
     assert.deepEqual(lines, [
       ToneBlock.Settings.FixedLine,
+      ToneBlock.Settings.LengthHierarchyLine,
       expectedLine(ToneBlock.Settings.Label.Tone, TONE_SUITE.TrimmedNotes),
       expectedLine(ToneBlock.Settings.Label.SceneStyle, TONE_SUITE.TrimmedText),
     ]);
@@ -13174,7 +13190,7 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
             sceneType: SceneType.Public,
             presentSlugs: ['frost', 'lize', 'collette', 'mirra', 'kira'],
             remoteSlugs: ['viola'],
-            pacing: Director.Settings.Pacing.GroupBanter,
+            pacing: Director.Settings.Pacing.FullGroup,
             responders: [
               { slug: 'lize', beatGoal: 'Check absent' },
               { slug: 'collette', beatGoal: 'Check player name' },
@@ -13194,7 +13210,7 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
             sceneType: SceneType.Public,
             presentSlugs: ['frost', 'lize', 'collette', 'mirra', 'kira'],
             remoteSlugs: ['viola'],
-            pacing: Director.Settings.Pacing.GroupBanter,
+            pacing: Director.Settings.Pacing.FullGroup,
             responders: [
               { slug: 'lize', beatGoal: 'Point to Collette' },
               { slug: 'collette', beatGoal: 'Call Viola' },
@@ -13212,7 +13228,7 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
             sceneType: SceneType.Public,
             presentSlugs: ['frost', 'lize', 'collette', 'mirra', 'kira'],
             remoteSlugs: ['viola'],
-            pacing: Director.Settings.Pacing.FocusedOne,
+            pacing: Director.Settings.Pacing.FullGroup,
             responders: [{ slug: 'lize', beatGoal: 'Open cap loop' }],
             narratorDirective: EMPTY_TEXT,
           }),
@@ -14298,6 +14314,7 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
           const endText = NarratorMessageShape.finalUserContent(messages);
           const expectedToneLines = [
             ToneBlock.Settings.FixedLine,
+            ToneBlock.Settings.LengthHierarchyLine,
             expectedLine(ToneBlock.Settings.Label.Tone, world.campaign.styleNotes),
             expectedLine(ToneBlock.Settings.Label.SceneStyle, campaignStyleText(world, SceneStyle.Tension)),
             ...styleRuleLines,
@@ -14338,6 +14355,7 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
           const endText = NarratorMessageShape.finalUserContent(calls[stage.index].payload.messages);
           const expectedToneLines = [
             ToneBlock.Settings.FixedLine,
+            ToneBlock.Settings.LengthHierarchyLine,
             expectedLine(ToneBlock.Settings.Label.Tone, world.campaign.styleNotes),
           ].join(stage.settings.LineSeparator);
           const nextPrefix = stage.stage === RuleStage.Narrator
@@ -14923,7 +14941,7 @@ const ROUND_REQUEST_SUITE = Object.freeze({
   IdentityRule: 'Never restate <identity>. Never propose a change to name, appearance or way of speaking.',
   DraftCoreRule: 'Never propose a change to name or appearance.',
   OneLine: 'One entry is one short line of at most 500 characters, written as Lize sees it.',
-  AddShape: '<add kind="status|relationship|want|belief|like|dislike|sexual_preference|trait|habit|ability|other" about="{person, for a relationship}">text</add>',
+  AddShape: '<add kind="status|relationship|knowledge|want|belief|like|dislike|sexual_preference|trait|habit|ability|other" about="{person for relationship; optional topic or person for knowledge}">text</add>',
   DraftLine: "Lize's card is empty. Also draft it from <story_state>, <earlier> and <witnessed>:",
   FieldShape: '<field name="personalitySummary|traits|habits|behavior|likes|dislikes|sexualityOrientation|sexualityKinks|sexualityLikes|sexualityDislikes|speakingStyle|speakingQuirks|scenario">text</field>',
   Titles: Object.freeze({
@@ -16261,7 +16279,7 @@ async function withRunWorld(options, body) {
 function budgetFor(context, model, contextLength) {
   return RequestBudget.create({
     contextLength,
-    replyReserve: DEFAULT_REPLY_RESERVE,
+    replyReserve: BRAIN_ROUND_REPLY_RESERVE,
     charsPerToken: RequestBudget.charsPerToken({ store: context.store, model }),
   });
 }
@@ -16295,7 +16313,7 @@ function tokensOfMessages(budget, messages) {
  */
 function summaryContextFor(context, firstSeq, lastSeq) {
   const messages = BrainSummaryRequest.buildMessages({ name: context.lize.name, turnsText: runLines(firstSeq, lastSeq) });
-  return tokensOfMessages(unlimitedBudget(context, RUN_SUITE.ScribeModel), messages) + DEFAULT_REPLY_RESERVE;
+  return tokensOfMessages(unlimitedBudget(context, RUN_SUITE.ScribeModel), messages) + BRAIN_ROUND_REPLY_RESERVE;
 }
 
 /**
@@ -16634,7 +16652,10 @@ describe('BrainRoundService run', () => {
       for (const call of context.calls) {
         assert.equal(
           call.payload.max_tokens,
-          DEFAULT_REPLY_RESERVE + OpenRouterClient.Settings.ReasoningMaxTokensHeadroom[ReasoningEffort.Minimal],
+          BRAIN_ROUND_REPLY_RESERVE + Math.min(
+            OpenRouterClient.Settings.ReasoningMaxTokensHeadroom[ReasoningEffort.Minimal],
+            BrainRoundService.Settings.MaxReasoningHeadroom,
+          ),
         );
       }
     });
@@ -16654,7 +16675,7 @@ describe('BrainRoundService run', () => {
       const fitting = brainBudget.estimate(runLines(newer.lastSeq - suite.SmallModelTurns + suite.One, newer.lastSeq));
       const oneMore = brainBudget.estimate(runLines(newer.lastSeq - suite.SmallModelTurns, newer.lastSeq));
       assert.ok(oneMore > fitting);
-      contextLengths[suite.BrainModel] = witnessedUsedTokens + fitting + DEFAULT_REPLY_RESERVE;
+      contextLengths[suite.BrainModel] = witnessedUsedTokens + fitting + BRAIN_ROUND_REPLY_RESERVE;
       await runRound(context);
       const older = suite.SecondRoundTurns - suite.SmallModelTurns;
       assert.deepEqual(spansOf(context.store.loadBrainSummaries(context.lize.id)), [
@@ -16747,8 +16768,8 @@ describe('BrainRoundService run', () => {
       const newer = playTurns(context, { count: suite.SplitTurns, witnessIds: [context.lize.id] });
       contextLengths[suite.ScribeModel] = summaryContextFor(
         context,
-        newer.firstSeq,
-        newer.firstSeq + suite.ScribeFitTurns - suite.One,
+        newer.firstSeq + suite.ScribeFitTurns,
+        newer.firstSeq + suite.Two * suite.ScribeFitTurns - suite.One,
       );
       await runRound(context);
       const older = suite.SplitTurns - suite.Limit;
@@ -17374,7 +17395,7 @@ describe('BrainRoundService run', () => {
       const witnessedUsedTokens = roundTokens(context, lize, unlimited, {
         witnessed: BrainRoundService.Settings.MeasureText,
       });
-      contextLengths[suite.BrainModel] = mandatoryTokens + Math.floor(giantTokens / suite.Two) + DEFAULT_REPLY_RESERVE;
+      contextLengths[suite.BrainModel] = mandatoryTokens + Math.floor(giantTokens / suite.Two) + BRAIN_ROUND_REPLY_RESERVE;
       const budget = budgetFor(context, suite.BrainModel, contextLengths[suite.BrainModel]);
       const outcome = await runRound(context);
       assert.equal(outcome.state, RoundState.Done);
@@ -17401,7 +17422,7 @@ describe('BrainRoundService run', () => {
       playTurns(context, { count: suite.FirstRoundTurns, witnessIds: [lize.id] });
       const unlimited = unlimitedBudget(context, suite.BrainModel);
       const mandatoryTokens = roundTokens(context, lize, unlimited);
-      contextLengths[suite.BrainModel] = mandatoryTokens - suite.One + DEFAULT_REPLY_RESERVE;
+      contextLengths[suite.BrainModel] = mandatoryTokens - suite.One + BRAIN_ROUND_REPLY_RESERVE;
       const budget = budgetFor(context, suite.BrainModel, contextLengths[suite.BrainModel]);
       await runRound(context);
       const row = latestRow(context, lize.id);
@@ -17524,7 +17545,7 @@ describe('BrainRoundService run', () => {
         + budget.estimate(settings.SectionSeparator)
         + budget.estimate(sliceText);
       assert.ok(tokensOfMessages(budget, sentRequest) > limit);
-      tightContext = limit + DEFAULT_REPLY_RESERVE;
+      tightContext = limit + BRAIN_ROUND_REPLY_RESERVE;
     });
     await withRunWorld({ handlers: [answerNone()], contextLengths: { [suite.BrainModel]: tightContext } }, async (context) => {
       prepareFactWorld(context);
@@ -17746,7 +17767,7 @@ describe('BrainRoundService run', () => {
       }) - mandatoryTokens;
       assert.ok(olderDelta <= limitedTurns);
       assert.ok(mandatoryTokens + newerDelta > witnessedUsedTokens + limitedTurns);
-      wideContexts[suite.BrainModel] = witnessedUsedTokens + limitedTurns + DEFAULT_REPLY_RESERVE;
+      wideContexts[suite.BrainModel] = witnessedUsedTokens + limitedTurns + BRAIN_ROUND_REPLY_RESERVE;
       await runRound(context);
       assert.deepEqual(spansOf(context.store.loadBrainSummaries(lize.id)), [olderRange, newerRange]);
       assert.equal(tagBody(context.calls.at(suite.Last), settings.Tag.Earlier), null);
@@ -17792,7 +17813,7 @@ describe('BrainRoundService run', () => {
           > limitTokens,
       );
       assert.ok(roundTokens(context, lize, unlimited, { earlier, witnessed: oldestShort }) <= limitTokens);
-      narrowContexts[suite.BrainModel] = limitTokens + DEFAULT_REPLY_RESERVE;
+      narrowContexts[suite.BrainModel] = limitTokens + BRAIN_ROUND_REPLY_RESERVE;
       await runRound(context);
       const request = context.calls.at(suite.Last);
       assert.equal(tagBody(request, settings.Tag.Earlier), suite.Summary.First);
@@ -17881,7 +17902,7 @@ describe('BrainRoundService run', () => {
         witnessed: BrainRoundService.Settings.MeasureText,
       });
       const wrappedTokens = roundTokens(context, lize, unlimited, { witnessed: newestLine });
-      contextLengths[suite.BrainModel] = wrappedTokens - suite.Two + DEFAULT_REPLY_RESERVE;
+      contextLengths[suite.BrainModel] = wrappedTokens - suite.Two + BRAIN_ROUND_REPLY_RESERVE;
       const budget = budgetFor(context, suite.BrainModel, contextLengths[suite.BrainModel]);
       assert.ok(mandatoryTokens + turnTokens <= budget.limitTokens);
       assert.ok(wrappedTokens - budget.limitTokens >= suite.Two);
@@ -17915,7 +17936,7 @@ describe('BrainRoundService run', () => {
         witnessed: BrainRoundService.Settings.MeasureText,
       });
       assert.ok(witnessedUsedTokens > mandatoryTokens);
-      contextLengths[suite.BrainModel] = witnessedUsedTokens - suite.One + DEFAULT_REPLY_RESERVE;
+      contextLengths[suite.BrainModel] = witnessedUsedTokens - suite.One + BRAIN_ROUND_REPLY_RESERVE;
       const budget = budgetFor(context, suite.BrainModel, contextLengths[suite.BrainModel]);
       assert.ok(budget.limitTokens >= mandatoryTokens);
       assert.ok(budget.limitTokens - witnessedUsedTokens < suite.None);
@@ -18003,7 +18024,7 @@ describe('BrainRoundService run', () => {
   it(suite.Titles.SliceWithEarlier, async () => {
     const open = await runFactsSecondRound(null);
     const limitTokens = open.sentTokens - suite.SliceCut;
-    const tight = await runFactsSecondRound(limitTokens + DEFAULT_REPLY_RESERVE);
+    const tight = await runFactsSecondRound(limitTokens + BRAIN_ROUND_REPLY_RESERVE);
     assert.notEqual(tight.earlier, null);
     assert.equal(tight.earlier.includes(suite.Summary.LongOne), true);
     assert.equal(tight.earlier.includes(suite.Summary.LongTwo), true);
@@ -19150,7 +19171,7 @@ describe('Changed turns from the turn engine', () => {
         .join(lineSettings.LineSeparator);
       const rangeMessages = BrainSummaryRequest.buildMessages({ name: viola.name, turnsText });
       const neededTokens = tokensOfMessages(unlimitedBudget(context, RUN_SUITE.ScribeModel), rangeMessages);
-      const contextLength = neededTokens + DEFAULT_REPLY_RESERVE - suite.One;
+      const contextLength = neededTokens + BRAIN_ROUND_REPLY_RESERVE - suite.One;
       contextLengths[RUN_SUITE.ScribeModel] = contextLength;
       const scribeBudget = budgetFor(context, RUN_SUITE.ScribeModel, contextLength);
       const callsBefore = context.calls.length;
@@ -19580,7 +19601,7 @@ const NARRATOR_DIALOGUE_SUITE = Object.freeze({
   SoloRoleLine: 'You are the Game Master and voice of every non-player character in an ongoing solo adult fiction roleplay. Bring active NPCs to life through spoken dialogue, reactions, and actions woven with concrete scene prose; the player controls the player character.',
   EnsembleRoleLine: 'You are the Narrator and voice of walk-ons and non-cast NPCs in an ongoing adult fiction roleplay. Ground the scene in concrete prose and voice walk-ons or non-cast characters with active spoken dialogue and reactions while leaving named cast members to their own turns.',
   SoloRuleOne: '1. Role, "Yes, and" & room to play: You bring the world, active NPCs, and walk-ons to life while the player controls Frost (the player character). Embrace "yes, and"—accept what the player just introduced and feel free to expand the moment by 1–2 beats with lively NPC dialogue, physical movement, grounded props, and fresh hooks.',
-  SoloRuleThree: '3. Prose style & richness: Write continuous third-person past-tense book prose with double-quoted ("...") dialogue woven naturally into action (for example, "Another curiosity," she said, tilting her head as the chain clanked). Never prefix lines with Name: speaker labels and never wrap narration or actions in *asterisks*. Aim for 3–5 full, lively paragraphs mixing dialogue, physical action, and sensory texture before pausing at a clear opening for Frost.',
+  SoloRuleThree: '3. Prose style & richness: Write continuous third-person past-tense book prose with double-quoted ("...") dialogue woven naturally into action (for example, "Another curiosity," she said, tilting her head as the chain clanked). Never prefix lines with Name: speaker labels and never wrap narration or actions in *asterisks*. Aim for 3–5 full paragraphs (~400–580 words) mixing dialogue, physical action, and sensory texture before pausing at a clear opening for Frost.',
   SoloRuleFour: `4. Continuity & canon: Treat <glossary>, <scene_state>, and <active_encounters> as binding canon; never alter an active NPC's locked species, gender, age, appearance, or core manner, wants, and limit unless the player overrides them. Follow player-established facts, ${SpeakerLabel.PlayerNarratorName}: lines, walk-on lines, and OOC notes without contradiction. Never repeat or summarize what the player just wrote—pick up immediately with what happens next.`,
   SoloRuleFive: '5. Stage note: Treat [Stage note] as loose creative intent for this turn, never prose to echo or a script that limits your details.',
   WrongFrost: 'WRONG: As Frost stepped inside, Frost\'s eyes scanned the booth. "Must be closing soon," Frost mused.',
@@ -19589,11 +19610,11 @@ const NARRATOR_DIALOGUE_SUITE = Object.freeze({
   EnsembleRuleOne: '1. Role, "Yes, and" & walk-ons: Embrace "yes, and"—accept what the player just introduced and ground the room with vivid sensory texture, expanding the beat with grounded props and movement. Voice walk-on or non-cast NPCs when they are already in the scene (listed in <active_encounters>), called or introduced by the player, or entering in [Stage note]—never invent uninvited visitors in a private or empty room. Drive active walk-on NPCs in <active_encounters> from their manner and wants within their limit while never voicing or using @Name: for named cast members. When a walk-on or unnamed NPC acts or speaks in a distinct beat (including recurring walk-ons like an innkeeper or slaver), start a new line with @Name: (such as @Slaver: or @Barkeep:) so both their action and double-quoted ("...") dialogue stay in their beat, woven in third-person past-tense book prose; start a new line with @: to return to scene narration.',
   EnsembleRuleTwo: '2. Cast boundary: Never decide a named cast member\'s choices, dialogue, or private thoughts.',
   EnsembleRuleFour: `4. Canon & stage note: Treat <glossary>, <story_state>, <active_encounters>, and any ${SpeakerLabel.PlayerNarratorName}: lines as binding canon; never alter an active walk-on's locked species, gender, age, appearance, or core manner/limit unless the player overrides them. Treat [Stage note] as loose creative intent for this turn, not prose to echo.`,
-  EnsembleRuleFive: '5. Prose style & richness: Write 2–3 full, lively paragraphs of continuous third-person past-tense book prose with double-quoted ("...") dialogue (no Name: speaker prefixes inside prose and no *asterisk* stage-direction blocks; use @Name: / @: on its own line only to switch between scene narration and walk-on beats).',
+  EnsembleRuleFive: '5. Prose style & richness: Write 3–4 full paragraphs (~320–460 words) of continuous third-person past-tense book prose with double-quoted ("...") dialogue (no Name: speaker prefixes inside prose and no *asterisk* stage-direction blocks; use @Name: / @: on its own line only to switch between scene narration and walk-on beats).',
   EnsembleOutputRule: '6. Output: Write ONLY the in-scene prose directly (using @Name: / @: lines for walk-on beats)—no XML tags, no headings, and no commentary before or after.',
   ForcedLineFrost: 'Forced encounter disposition: Every newly arriving encounter NPC or walk-on starts with this attitude toward Frost unless the player explicitly overrides it: Wary.',
-  SoloCueFrost: 'Yes, and: build directly on Frost\'s latest move with 3–5 full paragraphs of third-person past prose, lively NPC dialogue, and grounded world follow-through, then pause at an opening for Frost.',
-  EnsembleCueFrost: 'Yes, and: build on Frost\'s latest move with 2–3 full paragraphs of third-person past prose total (room texture plus any walk-on beats in the scene), leaving named cast replies and Frost\'s next move open.',
+  SoloCueFrost: 'Yes, and: build directly on Frost\'s latest move with 3–5 full paragraphs (~400–580 words) of third-person past prose, lively NPC dialogue, and grounded world follow-through, then pause at an opening for Frost.',
+  EnsembleCueFrost: 'Yes, and: build on Frost\'s latest move with 3–4 full paragraphs (~320–460 words) of third-person past prose total (room texture plus any walk-on beats in the scene), leaving named cast replies and Frost\'s next move open.',
   BoundaryPrefix: 'Player agency:',
   WrongPrefix: 'WRONG:',
   OldCameraFragment: 'External-camera boundary',
@@ -20128,14 +20149,14 @@ describe('Solo book prose & Ensemble cast isolation', () => {
     DuplicateCastBoundary: '2. Cast boundary: Never write dialogue, answers, choices, actions, or private thoughts for named cast members (Faye Summerspire, faye summerspire, Lize, lize)—they have their own turns right after yours. Never use @Name: for them, and never voice or answer for them anonymously (such as "the woman" or "the stranger") or inside @: narration.',
     ExpectedStageCastLine: `${Narrator.Settings.StageCastPrefix}Faye Summerspire, Lize`,
     ExpectedTurnStageCastLine: `${Narrator.Settings.StageCastPrefix}Lize, Viola`,
-    ExpectedEnsembleNormalCueDefault: 'Yes, and: build on the player character\'s latest move with 2–3 full paragraphs of third-person past prose total (room texture plus any walk-on beats in the scene), leaving named cast replies and the player character\'s next move open.',
-    ExpectedEnsembleContinueCueDefault: 'Continue the scene naturally from the previous beat with 2–3 full paragraphs of third-person past prose total (room texture plus any walk-on beats in the scene). Do not speak, act, or decide for the player character; leave named cast replies and the player character\'s next move open.',
-    ExpectedEnsembleIncludePlayerCueDefault: 'Continue the scene naturally from the previous beat with 2–3 full paragraphs of third-person past prose total (room texture plus any walk-on beats in the scene). Weave in a brief, natural in-character reaction or short response (1–2 sentences) from the player character grounded in their voice, leaving named cast replies and the player character\'s next move open.',
+    ExpectedEnsembleNormalCueDefault: 'Yes, and: build on the player character\'s latest move with 3–4 full paragraphs (~320–460 words) of third-person past prose total (room texture plus any walk-on beats in the scene), leaving named cast replies and the player character\'s next move open.',
+    ExpectedEnsembleContinueCueDefault: 'Continue the scene naturally from the previous beat with 3–4 full paragraphs (~320–460 words) of third-person past prose total (room texture plus any walk-on beats in the scene). Do not speak, act, or decide for the player character; leave named cast replies and the player character\'s next move open.',
+    ExpectedEnsembleIncludePlayerCueDefault: 'Continue the scene naturally from the previous beat with 3–4 full paragraphs (~320–460 words) of third-person past prose total (room texture plus any walk-on beats in the scene). Weave in a brief, natural in-character reaction or short response (1–2 sentences) from the player character grounded in their voice, leaving named cast replies and the player character\'s next move open.',
     ExpectedProseGuidanceTargets: Object.freeze({
-      [ReplyLength.Compact]: Object.freeze({ rule: '1–2 short paragraphs', stage: '1–2 short paragraphs' }),
-      [ReplyLength.Standard]: Object.freeze({ rule: '1–2 full paragraphs', stage: '1–2 full paragraphs' }),
-      [ReplyLength.Detailed]: Object.freeze({ rule: '2–3 full, lively paragraphs', stage: '2–3 full paragraphs' }),
-      [ReplyLength.Novelistic]: Object.freeze({ rule: '3–5 rich paragraphs', stage: '3–5 rich paragraphs' }),
+      [ReplyLength.Compact]: Object.freeze({ rule: '1–2 paragraphs (~120–200 words)', stage: '1–2 paragraphs (~120–200 words)' }),
+      [ReplyLength.Standard]: Object.freeze({ rule: '2–3 paragraphs (~220–340 words)', stage: '2–3 paragraphs (~220–340 words)' }),
+      [ReplyLength.Detailed]: Object.freeze({ rule: '3–4 full paragraphs (~320–460 words)', stage: '3–4 full paragraphs (~320–460 words)' }),
+      [ReplyLength.Novelistic]: Object.freeze({ rule: '4–6 rich paragraphs (~480–700 words)', stage: '4–6 rich paragraphs (~480–700 words)' }),
     }),
     FrostBoundaryToken: 'named cast members (Frost',
     EnsembleCastBoundaryPrefix: '2. Cast boundary:',
@@ -20569,6 +20590,7 @@ describe('Solo book prose & Ensemble cast isolation', () => {
         direction: `${suite.DirectorDirective}${TurnEngine.Settings.LineSeparator}${TurnEngine.Settings.EnsembleQuietRoomNote}`,
         forcedRelation: updatedCampaign.encounterConfig.forcedRelation,
         hasSceneFacts: false,
+        hasCastResponders: true,
         continueScene: false,
         includePlayer: false,
         nonExplicitRetry: false,
@@ -22209,6 +22231,11 @@ describe('Wave 3 Task 2 Engine Primitives', () => {
         HistoryMessageText.speakerLine(suite.SlaverName, suite.SlaverLine),
         HistoryMessageText.speakerLine(fixture.collette.name, suite.ColletteLine),
       ].join(settings.ParagraphSeparator);
+      const expectedEarlierLize = [
+        `<${suite.ThoughtsTag}>${suite.LizeSecretOne}</${suite.ThoughtsTag}>`,
+        `<${suite.ReplyTag}>${suite.LizeFirstLine}</${suite.ReplyTag}>`,
+        `<${suite.NextTag}>${suite.LizeNext}</${suite.NextTag}>`,
+      ].join(settings.LineSeparator);
       const expectedLatestLize = [
         `<${suite.ThoughtsTag}>${suite.LizeSecretTwo}</${suite.ThoughtsTag}>`,
         `<${suite.ReplyTag}>${suite.LizeSecondLine}</${suite.ReplyTag}>`,
@@ -22216,12 +22243,12 @@ describe('Wave 3 Task 2 Engine Primitives', () => {
       ].join(settings.LineSeparator);
       assert.deepEqual(fullResult.messages, [
         { role: TurnRole.User, content: settings.OpeningLeadIn },
-        { role: TurnRole.Assistant, content: `<${suite.ReplyTag}>${suite.LizeFirstLine}</${suite.ReplyTag}>` },
+        { role: TurnRole.Assistant, content: expectedEarlierLize },
         { role: TurnRole.User, content: expectedMergedUser },
         { role: TurnRole.Assistant, content: expectedLatestLize },
       ]);
       assert.equal(fullResult.turnCount, suite.Three);
-      assert.equal(JSON.stringify(fullResult.messages).includes(suite.LizeSecretOne), false);
+      assert.equal(JSON.stringify(fullResult.messages).includes(suite.LizeSecretOne), true);
       assert.equal(JSON.stringify(fullResult.messages).includes(suite.ColletteSecret), false);
 
       const emptyThoughtsAndNullPacketTurns = [
@@ -22352,8 +22379,8 @@ describe('Wave 3 Task 3: Tagless Narrator & clean story stream', () => {
       '<glossary>',
       '<story_state>',
     ]),
-    SoloRuleTarget: '3–5 full, lively paragraphs',
-    EnsembleRuleTarget: '2–3 full, lively paragraphs',
+    SoloRuleTarget: '3–5 full paragraphs (~400–580 words)',
+    EnsembleRuleTarget: '3–4 full paragraphs (~320–460 words)',
     EnsembleWalkOnRuleFragment: 'including recurring walk-ons like an innkeeper or slaver',
     SoloWrongPastTense: 'WRONG: As Frost stepped inside, Frost\'s eyes scanned the booth.',
     SoloRightPastTense: 'RIGHT: Rain ticked against the streaked glass as the back door swung shut.',
@@ -22662,7 +22689,7 @@ describe('Wave 3 Task 4: State & Intent Director', () => {
     EnsembleYesAndRule: '13. Collaborative "Yes, and": Accept the player\'s stated actions, tone, framing, and player narration immediately as established canon, and direct present cast, walk-ons, and the environment to build forward with concrete reactions, grounded follow-through, or fresh beats that fit the campaign premise and tone.',
     EnsembleForcedWithoutScene: '14. Forced encounter disposition:',
     EnsembleForcedWithScene: '17. Forced encounter disposition:',
-    EnsembleNarratorTemplate: '<narrator>{1–2 sentence macro intent note ONLY for room ambience, location shifts, arrivals, or unscripted background crowd (leave empty on tight rapid 1-on-1 exchanges); direct specific active or remote walk-ons via <direction to="{handle}"> instead; leave specific gestures, phrasing, and pacing to the Narrator; NEVER put cast reactions, dialogue, or replies here—even under an anonymous label like "the stranger" or "the woman"—and NEVER write quoted dialogue ("...") or finished prose}</narrator>',
+    EnsembleNarratorTemplate: '<narrator>{OPTIONAL 1–2 sentence macro intent note: fill ONLY when location or time changed, a physical world event or magic effect occurred, walk-ons act/arrive/depart, or <pacing> is narrator_only; leave empty (<narrator/>) on pure cast-to-player dialogue or banter in an established room with no walk-ons or environmental shifts; direct specific active or remote walk-ons via <direction to="{handle}"> instead; leave specific gestures, phrasing, and pacing to the Narrator; NEVER put cast reactions, dialogue, or replies here—even under an anonymous label like "the stranger" or "the woman"—and NEVER write quoted dialogue ("...") or finished prose}</narrator>',
     EnsembleAnonymousCastBanFragment: 'anonymous label like "the stranger" or "the woman"',
     EnsembleWrongExample: 'WRONG <narrator>: "Nine gold, take it or leave it," the slaver snaps, tapping his thumb against the wax tablet while Mirra glares from the post.',
     EnsembleRightExample: 'RIGHT <narrator>: The slaver presses his price and house rules for the sale while the noisy hall carries on around them.',
@@ -22988,7 +23015,7 @@ describe('Wave 3 Task 5: CharacterBrain native history, voice priming & clean st
     Context128k: 128000,
     ReplyReserve: 3000,
     RuleYesAnd: 'Play "yes, and" in character with room to expand:',
-    RuleThirdPersonProse: 'continuous third-person past-tense book prose (for example, "Nine," she said, setting the brush down on the wet stone), unless <campaign_rules> ask for *asterisk* actions. Aim for 2–3 full, expressive paragraphs.',
+    RuleThirdPersonProse: 'continuous third-person past-tense book prose (for example, "Nine," she said, setting the brush down on the wet stone), unless <campaign_rules> ask for *asterisk* actions. Aim for 2–3 full, expressive paragraphs (~210–320 words).',
     RuleThoughtsBrief: 'Keep <thoughts> brief (1–2 punchy sentences of raw private intent, never a summary of your reply).',
     RuleThoughtsShape: '<thoughts>1–2 short private sentences on what Lize feels and wants now</thoughts>',
     RuleBoundaryWithPlayer: 'Write only Lize\'s own speech, actions, and private thoughts; leave Frost and every other character to their own turns.',
@@ -23099,7 +23126,11 @@ describe('Wave 3 Task 5: CharacterBrain native history, voice priming & clean st
     assert.equal(calibrationAssistant.role, TurnRole.Assistant);
     assert.equal(
       calibrationAssistant.content,
-      `<${CharacterBrain.Settings.Tag.Reply}>${TASK5_SUITE.SpeechOne}${CharacterBrain.Settings.SectionSeparator}${TASK5_SUITE.SpeechTwo}</${CharacterBrain.Settings.Tag.Reply}>`,
+      [
+        `<${CharacterBrain.Settings.Tag.Thoughts}>Stay true to ${TASK5_SUITE.CharacterName}'s voice and instincts in the moment.</${CharacterBrain.Settings.Tag.Thoughts}>`,
+        `<${CharacterBrain.Settings.Tag.Reply}>${TASK5_SUITE.SpeechOne}${CharacterBrain.Settings.SectionSeparator}${TASK5_SUITE.SpeechTwo}</${CharacterBrain.Settings.Tag.Reply}>`,
+        `<${CharacterBrain.Settings.Tag.Next}>${CharacterBrain.Settings.NextNone}</${CharacterBrain.Settings.Tag.Next}>`,
+      ].join(CharacterBrain.Settings.LineSeparator),
     );
     for (const disallowedTag of TASK5_SUITE.DisallowedFinalUserTags) {
       assert.equal(finalUserText.includes(disallowedTag), false);
@@ -23230,7 +23261,7 @@ describe('Wave 3 Task 5: CharacterBrain native history, voice priming & clean st
     const fullMessages = CharacterBrain.buildMessages(buildTask5Options());
     const fullFinalUser = NarratorMessageShape.finalUserContent(fullMessages);
     const fullStageBody = NarratorMessageShape.stageNoteBody(fullFinalUser);
-    const expectedCueWithPlayer = `Yes, and: react directly in ${TASK5_SUITE.CharacterName}'s voice with 2–3 full paragraphs of third-person past prose, giving ${TASK5_SUITE.PlayerName} a vivid beat to play off.`;
+    const expectedCueWithPlayer = `Yes, and: react directly in ${TASK5_SUITE.CharacterName}'s voice with 2–3 full, expressive paragraphs (~210–320 words) of third-person past prose—build on established scene details through ${TASK5_SUITE.CharacterName}'s own perspective without re-inventorying the room, giving ${TASK5_SUITE.PlayerName} a vivid beat to play off.`;
 
     assert.notEqual(fullStageBody, null);
     assert.equal(fullStageBody.includes(ToneBlock.Settings.FixedLine), true);
@@ -23262,7 +23293,7 @@ describe('Wave 3 Task 5: CharacterBrain native history, voice priming & clean st
       }),
     );
     const minimalFinalUser = NarratorMessageShape.finalUserContent(minimalMessages);
-    const expectedCueDefault = `Yes, and: react directly in ${TASK5_SUITE.CharacterName}'s voice with 2–3 full paragraphs of third-person past prose, giving ${CharacterBrain.Settings.DefaultCueTarget} a vivid beat to play off.`;
+    const expectedCueDefault = `Yes, and: react directly in ${TASK5_SUITE.CharacterName}'s voice with 2–3 full, expressive paragraphs (~210–320 words) of third-person past prose—build on established scene details through ${TASK5_SUITE.CharacterName}'s own perspective without re-inventorying the room, giving ${CharacterBrain.Settings.DefaultCueTarget} a vivid beat to play off.`;
     assert.equal(minimalFinalUser.endsWith(CharacterBrain.Settings.StageNoteClose), true);
     assert.equal(minimalFinalUser.includes(CharacterBrain.Settings.PlayerNotePrefix), false);
     assert.equal(minimalFinalUser.includes(CharacterBrain.Settings.IntentPrefix), false);
@@ -23428,11 +23459,12 @@ describe('Wave 3 Task 5: CharacterBrain native history, voice priming & clean st
       const earlierOwnMessage = assistantHistory[TASK5_SUITE.FirstIndex].content;
       assert.equal(
         earlierOwnMessage,
-        `<${CharacterBrain.Settings.Tag.Reply}>${TASK5_SUITE.LizeReplyOne}</${CharacterBrain.Settings.Tag.Reply}>`,
+        [
+          `<${CharacterBrain.Settings.Tag.Thoughts}>${TASK5_SUITE.LizeThoughtOne}</${CharacterBrain.Settings.Tag.Thoughts}>`,
+          `<${CharacterBrain.Settings.Tag.Reply}>${TASK5_SUITE.LizeReplyOne}</${CharacterBrain.Settings.Tag.Reply}>`,
+          `<${CharacterBrain.Settings.Tag.Next}>${TASK5_SUITE.LizeNextOne}</${CharacterBrain.Settings.Tag.Next}>`,
+        ].join(CharacterBrain.Settings.LineSeparator),
       );
-      assert.equal(earlierOwnMessage.includes(TASK5_SUITE.LizeThoughtOne), false);
-      assert.equal(earlierOwnMessage.includes(`<${CharacterBrain.Settings.Tag.Thoughts}>`), false);
-      assert.equal(earlierOwnMessage.includes(`<${CharacterBrain.Settings.Tag.Next}>`), false);
 
       const latestOwnMessage = assistantHistory[TASK5_SUITE.SecondIndex].content;
       assert.equal(latestOwnMessage.includes(`<${CharacterBrain.Settings.Tag.Thoughts}>${TASK5_SUITE.LizeThoughtTwo}</${CharacterBrain.Settings.Tag.Thoughts}>`), true);
@@ -23442,7 +23474,7 @@ describe('Wave 3 Task 5: CharacterBrain native history, voice priming & clean st
       const fullText = lizeBrainMessages
         .map((message) => message.content)
         .join(CharacterBrain.Settings.LineSeparator);
-      assert.equal(fullText.includes(TASK5_SUITE.LizeThoughtOne), false);
+      assert.equal(fullText.includes(TASK5_SUITE.LizeThoughtOne), true);
       assert.equal(fullText.includes(TASK5_SUITE.ColletteThoughtOne), false);
       assert.equal(fullText.includes(TASK5_SUITE.ColletteThoughtTwo), false);
       assert.equal(fullText.includes(`<${CharacterBrain.Settings.Tag.History}>`), false);
@@ -24405,7 +24437,9 @@ describe(WAVE_4_PROSE_ENGINE_SUITE.SuiteName, () => {
       const rules = readCharacterRuleLines(messages[suite.Zero].content);
       assert.equal(rules[suite.One].includes(ProseGuidance.characterBrainRuleParagraphTarget(replyLength)), true);
       assert.equal(
-        messages[messages.length - suite.One].content.includes(ProseGuidance.ensembleStageParagraphTarget(replyLength)),
+        messages[messages.length - suite.One].content.includes(
+          ProseGuidance.characterBrainStageParagraphTarget(replyLength),
+        ),
         true,
       );
     }
@@ -24590,9 +24624,10 @@ describe(PLAYTEST_HYGIENE_TASK1_SUITE.SuiteName, () => {
     }
 
     const minimalHeadroom = OpenRouterClient.Settings.ReasoningMaxTokensHeadroom[ReasoningEffort.Minimal];
+    const cappedBrainHeadroom = Math.min(minimalHeadroom, BrainRoundService.Settings.MaxReasoningHeadroom);
     for (const [reserveSetting, expectedBrainTokens] of [
-      [suite.HighReserve, suite.HighReserve + minimalHeadroom],
-      [suite.LowBrainReserve, suite.LowBrainReserve + minimalHeadroom],
+      [suite.HighReserve, Math.min(suite.HighReserve, BrainRoundService.Settings.MaxOutputTokens) + cappedBrainHeadroom],
+      [suite.LowBrainReserve, Math.min(suite.LowBrainReserve, BrainRoundService.Settings.MaxOutputTokens) + cappedBrainHeadroom],
     ]) {
       const handlers = [
         answerNone(),
@@ -27651,6 +27686,1124 @@ describe(UNIFIED_SCENE_ROSTER_SUITE.SuiteName, () => {
       assert.equal(savedScout.introducedScene, suite.SceneThree);
       const narratorPrompt = JSON.stringify(calls[suite.Two].payload.messages);
       assert.equal(narratorPrompt.includes(TurnEngine.Settings.BindingSceneAnchorPrefix), true);
+    } finally {
+      store.close();
+    }
+  });
+});
+
+describe('Wave A Task A2: Single Length Owner, Perspective Split, <pacing> & Conditional Narrator', () => {
+  const A2_SUITE = Object.freeze({
+    Zero: 0,
+    One: 1,
+    Two: 2,
+    Three: 3,
+    Four: 4,
+    Five: 5,
+    Six: 6,
+    NegativeOne: -1,
+    Fractional: 1.5,
+    NotABoolean: 'true',
+    NotANumber: '2',
+    CampaignId: 'a2-campaign',
+    Premise: 'An ember-lit tavern at dusk.',
+    StyleNotes: 'Wry and taut.',
+    StyleText: 'Sharp banter with unspoken stakes.',
+    PlayerName: 'Frost',
+    CharacterName: 'Taryn',
+    ReactingPlayer: 'player',
+    BeatGoal: 'Weigh the offer.',
+    ThisTurn: 'Frost: "What do you make of that seal?"',
+    Direction: 'The hearth embers settle as rain ticks against the shutters.',
+    ModelMini: 'openai/gpt-4.1-mini',
+    EmptyText: '',
+    PerspectiveRuleFragment: 'Build on what the Narrator and earlier speakers just established without re-inventorying the scene',
+    PerspectiveStageFragment: 'without re-inventorying the room',
+    FullGroupPacingTemplate: '<pacing>intimate_deep|focused_one|group_banter|full_group|narrator_only</pacing>',
+    OptionalNarratorFragment: 'leave empty (<narrator/>) on pure cast-to-player dialogue or banter in an established room',
+    ExpectedSoloTargets: Object.freeze({
+      [ReplyLength.Compact]: '1–2 paragraphs (~120–200 words)',
+      [ReplyLength.Standard]: '2–3 paragraphs (~250–380 words)',
+      [ReplyLength.Detailed]: '3–5 full paragraphs (~400–580 words)',
+      [ReplyLength.Novelistic]: '5–8 rich paragraphs (~650–900 words)',
+    }),
+    ExpectedNarratorWithCastTargets: Object.freeze({
+      [ReplyLength.Compact]: '1 short paragraph (~50–90 words)',
+      [ReplyLength.Standard]: '1 paragraph (~80–130 words)',
+      [ReplyLength.Detailed]: '1–2 paragraphs (~110–190 words)',
+      [ReplyLength.Novelistic]: '2 paragraphs (~180–260 words)',
+    }),
+    ExpectedNarratorStandaloneTargets: Object.freeze({
+      [ReplyLength.Compact]: '1–2 paragraphs (~120–200 words)',
+      [ReplyLength.Standard]: '2–3 paragraphs (~220–340 words)',
+      [ReplyLength.Detailed]: '3–4 full paragraphs (~320–460 words)',
+      [ReplyLength.Novelistic]: '4–6 rich paragraphs (~480–700 words)',
+    }),
+    ExpectedBrainOneTargets: Object.freeze({
+      [ReplyLength.Compact]: '1–2 short paragraphs (~80–140 words)',
+      [ReplyLength.Standard]: '1–2 full paragraphs (~140–220 words)',
+      [ReplyLength.Detailed]: '2–3 full, expressive paragraphs (~210–320 words)',
+      [ReplyLength.Novelistic]: '3–4 rich paragraphs (~320–460 words)',
+    }),
+    ExpectedBrainTwoTargets: Object.freeze({
+      [ReplyLength.Compact]: '1 paragraph (~60–100 words)',
+      [ReplyLength.Standard]: '1–2 paragraphs (~100–160 words)',
+      [ReplyLength.Detailed]: '1–2 full paragraphs (~140–220 words)',
+      [ReplyLength.Novelistic]: '2–3 paragraphs (~220–320 words)',
+    }),
+    ExpectedBrainThreePlusTargets: Object.freeze({
+      [ReplyLength.Compact]: '1 crisp paragraph (~45–80 words)',
+      [ReplyLength.Standard]: '1–2 short paragraphs (~70–115 words)',
+      [ReplyLength.Detailed]: '1–2 crisp paragraphs (~95–155 words)',
+      [ReplyLength.Novelistic]: '2 paragraphs (~150–220 words)',
+    }),
+    IdleEncounterRoll: Object.freeze({
+      triggered: false,
+      forced: false,
+      plausibilityRequired: false,
+      targetKind: null,
+      stance: null,
+    }),
+    Slugs: Object.freeze({
+      Lize: 'lize',
+      Collette: 'collette',
+      Viola: 'viola',
+      Mirra: 'mirra',
+    }),
+    PlayerPrompts: Object.freeze({
+      QuietRoom: 'I lean back and watch the hearth.',
+      AddressTwoAndThinkOne: '"Collette, check the latch. Viola, hold the lantern." ((Mirra looks tired.))',
+      PureDialogue: 'I smirk at Lize. "Your move."',
+      GroupBanterStart: 'I toss the dice onto the table.',
+      StandaloneAwayAndPrefix: 'Viola (away, not in the scene): First away line.\n  She tells Collette to hide.\nLize: "Quiet evening."',
+      MultiBeatAwayMentioningCollette: '@Viola: She paces outside.\nShe tells Collette to wait.\n@Frost: I stir the embers quietly.',
+    }),
+    StreamTexts: Object.freeze({
+      NarratorFraming: 'Embers snap in the grate while rainwater slides down the leaded panes.',
+      NarratorSoloRoom: 'Only the ticking hearth breaks the silence of the oak room.',
+      ThoughtsOne: 'Answer fast.',
+      ReplyOne: '"Fine," Lize said, leaning over the table.',
+      ThoughtsTwo: 'Jump in.',
+      ReplyTwo: '"Not so fast," Collette cut in.',
+      ThoughtsThree: 'Hold the floor.',
+      ReplyThree: '"Both of you are bluffing," Viola drawled.',
+    }),
+    GoalText: 'Answer in character.',
+    NarratorDirectiveText: 'Describe the hearth embers shifting.',
+  });
+
+  it('provides word-anchored Solo targets, framing vs standalone Ensemble Narrator targets, speaker-scaled CharacterBrain targets, and ToneBlock length hierarchy', () => {
+    const suite = A2_SUITE;
+    for (const replyLength of ReplyLength.AllValues) {
+      assert.equal(ProseGuidance.soloRuleParagraphTarget(replyLength), suite.ExpectedSoloTargets[replyLength]);
+      assert.equal(ProseGuidance.soloStageParagraphTarget(replyLength), suite.ExpectedSoloTargets[replyLength]);
+      assert.equal(
+        ProseGuidance.ensembleNarratorRuleParagraphTarget(replyLength, true),
+        suite.ExpectedNarratorWithCastTargets[replyLength],
+      );
+      assert.equal(
+        ProseGuidance.ensembleNarratorStageParagraphTarget(replyLength, true),
+        suite.ExpectedNarratorWithCastTargets[replyLength],
+      );
+      assert.equal(
+        ProseGuidance.ensembleNarratorRuleParagraphTarget(replyLength, false),
+        suite.ExpectedNarratorStandaloneTargets[replyLength],
+      );
+      assert.equal(
+        ProseGuidance.ensembleNarratorStageParagraphTarget(replyLength, false),
+        suite.ExpectedNarratorStandaloneTargets[replyLength],
+      );
+      assert.equal(
+        ProseGuidance.ensembleStageParagraphTarget(replyLength),
+        suite.ExpectedNarratorStandaloneTargets[replyLength],
+      );
+      assert.equal(
+        ProseGuidance.characterBrainRuleParagraphTarget(replyLength, suite.One),
+        suite.ExpectedBrainOneTargets[replyLength],
+      );
+      assert.equal(
+        ProseGuidance.characterBrainStageParagraphTarget(replyLength, suite.One),
+        suite.ExpectedBrainOneTargets[replyLength],
+      );
+      assert.equal(
+        ProseGuidance.characterBrainRuleParagraphTarget(replyLength, suite.Two),
+        suite.ExpectedBrainTwoTargets[replyLength],
+      );
+      assert.equal(
+        ProseGuidance.characterBrainStageParagraphTarget(replyLength, suite.Two),
+        suite.ExpectedBrainTwoTargets[replyLength],
+      );
+      assert.equal(
+        ProseGuidance.characterBrainRuleParagraphTarget(replyLength, suite.Three),
+        suite.ExpectedBrainThreePlusTargets[replyLength],
+      );
+      assert.equal(
+        ProseGuidance.characterBrainStageParagraphTarget(replyLength, suite.Four),
+        suite.ExpectedBrainThreePlusTargets[replyLength],
+      );
+    }
+
+    assert.throws(
+      () => ProseGuidance.ensembleNarratorRuleParagraphTarget(ReplyLength.Standard, suite.NotABoolean),
+      TypeError,
+    );
+    assert.throws(
+      () => ProseGuidance.ensembleNarratorStageParagraphTarget(ReplyLength.Standard, suite.NotABoolean),
+      TypeError,
+    );
+    assert.throws(
+      () => ProseGuidance.characterBrainRuleParagraphTarget(ReplyLength.Standard, suite.NotANumber),
+      TypeError,
+    );
+    assert.throws(
+      () => ProseGuidance.characterBrainRuleParagraphTarget(ReplyLength.Standard, suite.Zero),
+      RangeError,
+    );
+    assert.throws(
+      () => ProseGuidance.characterBrainStageParagraphTarget(ReplyLength.Standard, suite.NegativeOne),
+      RangeError,
+    );
+    assert.throws(
+      () => ProseGuidance.characterBrainStageParagraphTarget(ReplyLength.Standard, suite.Fractional),
+      RangeError,
+    );
+
+    const toneLines = ToneBlock.lines({
+      styleNotes: suite.StyleNotes,
+      styleText: suite.StyleText,
+      styleRuleLines: [],
+    });
+    assert.equal(toneLines.includes(ToneBlock.Settings.LengthHierarchyLine), true);
+    assert.equal(toneLines[suite.Zero], ToneBlock.Settings.FixedLine);
+    assert.equal(toneLines[suite.One], ToneBlock.Settings.LengthHierarchyLine);
+  });
+
+  it('enforces Narrator hasCastResponders boundary and CharacterBrain speakerCount + perspective split in prompts', () => {
+    const suite = A2_SUITE;
+    const baseCampaign = {
+      id: suite.CampaignId,
+      premise: suite.Premise,
+      styleNotes: suite.StyleNotes,
+      replyLength: ReplyLength.Detailed,
+    };
+
+    const withCastMessages = Narrator.buildMessages({
+      campaign: baseCampaign,
+      campaignType: CampaignType.Ensemble,
+      playerName: suite.PlayerName,
+      direction: suite.Direction,
+      hasCastResponders: true,
+    });
+    assert.equal(withCastMessages[suite.Zero].content.includes(Narrator.Settings.CastHandoffBoundaryRule), true);
+    assert.equal(
+      withCastMessages[suite.Zero].content.includes(suite.ExpectedNarratorWithCastTargets[ReplyLength.Detailed]),
+      true,
+    );
+    assert.equal(
+      withCastMessages[suite.One].content.includes(suite.ExpectedNarratorWithCastTargets[ReplyLength.Detailed]),
+      true,
+    );
+
+    const standaloneEnsembleMessages = Narrator.buildMessages({
+      campaign: baseCampaign,
+      campaignType: CampaignType.Ensemble,
+      playerName: suite.PlayerName,
+      direction: suite.Direction,
+      hasCastResponders: false,
+    });
+    assert.equal(
+      standaloneEnsembleMessages[suite.Zero].content.includes(Narrator.Settings.CastHandoffBoundaryRule),
+      false,
+    );
+    assert.equal(
+      standaloneEnsembleMessages[suite.Zero].content.includes(
+        suite.ExpectedNarratorStandaloneTargets[ReplyLength.Detailed],
+      ),
+      true,
+    );
+
+    const soloMessages = Narrator.buildMessages({
+      campaign: baseCampaign,
+      campaignType: CampaignType.Solo,
+      playerName: suite.PlayerName,
+      direction: suite.Direction,
+      hasCastResponders: true,
+    });
+    assert.equal(soloMessages[suite.Zero].content.includes(Narrator.Settings.CastHandoffBoundaryRule), false);
+    assert.equal(soloMessages[suite.Zero].content.includes(suite.ExpectedSoloTargets[ReplyLength.Detailed]), true);
+
+    assert.throws(
+      () => Narrator.buildMessages({ campaign: baseCampaign, hasCastResponders: suite.NotABoolean }),
+      TypeError,
+    );
+
+    const threeSpeakerBrain = CharacterBrain.buildMessages({
+      campaign: baseCampaign,
+      character: { name: suite.CharacterName },
+      card: CharacterCard.fromObject({}),
+      playerName: suite.PlayerName,
+      thisTurn: suite.ThisTurn,
+      direction: { reacting: suite.ReactingPlayer, beatGoal: suite.BeatGoal },
+      speakerCount: suite.Three,
+    });
+    assert.equal(
+      threeSpeakerBrain[suite.Zero].content.includes(suite.ExpectedBrainThreePlusTargets[ReplyLength.Detailed]),
+      true,
+    );
+    assert.equal(
+      threeSpeakerBrain[suite.One].content.includes(suite.ExpectedBrainThreePlusTargets[ReplyLength.Detailed]),
+      true,
+    );
+    assert.equal(threeSpeakerBrain[suite.Zero].content.includes(suite.PerspectiveRuleFragment), true);
+    assert.equal(threeSpeakerBrain[suite.One].content.includes(suite.PerspectiveStageFragment), true);
+
+    assert.throws(
+      () => CharacterBrain.buildMessages({
+        campaign: baseCampaign,
+        character: { name: suite.CharacterName },
+        card: CharacterCard.fromObject({}),
+        direction: { reacting: suite.ReactingPlayer, beatGoal: suite.BeatGoal },
+        speakerCount: suite.NotANumber,
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => CharacterBrain.buildMessages({
+        campaign: baseCampaign,
+        character: { name: suite.CharacterName },
+        card: CharacterCard.fromObject({}),
+        direction: { reacting: suite.ReactingPlayer, beatGoal: suite.BeatGoal },
+        speakerCount: suite.Zero,
+      }),
+      RangeError,
+    );
+  });
+
+  it('emits full_group + player-addressed + optional narrator guidance in Director.planTurn and enforces addressing on focused_one', async () => {
+    const suite = A2_SUITE;
+    const fixture = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { store, campaign, frost, lize, collette, viola, mirra } = fixture;
+      const partyState = {
+        ...campaign.sceneState,
+        presentIds: [frost.id, lize.id, collette.id, viola.id, mirra.id],
+      };
+      const focusedFourPlan = buildTaggedDirectorPlan({
+        pacing: Director.Settings.Pacing.FocusedOne,
+        narratorDirective: suite.EmptyText,
+        responders: [
+          { slug: suite.Slugs.Lize, beatGoal: suite.GoalText },
+          { slug: suite.Slugs.Collette, beatGoal: suite.GoalText },
+          { slug: suite.Slugs.Mirra, beatGoal: suite.GoalText },
+        ],
+      });
+      const { client, calls } = createScriptedClient([
+        { text: focusedFourPlan },
+        { text: focusedFourPlan },
+      ], { store });
+
+      const unaddressed = await Director.planTurn({
+        campaign,
+        characters: [frost, lize, collette, viola, mirra],
+        preState: partyState,
+        turnInput: suite.PlayerPrompts.QuietRoom,
+        mode: TurnMode.Normal,
+        encounterRoll: suite.IdleEncounterRoll,
+        model: suite.ModelMini,
+        client,
+      });
+      const directorSystem = calls[suite.Zero].payload.messages[suite.Zero].content;
+      assert.equal(directorSystem.includes(suite.FullGroupPacingTemplate), true);
+      assert.equal(directorSystem.includes(Director.Settings.EnsemblePacingRule), true);
+      assert.equal(directorSystem.includes(suite.OptionalNarratorFragment), true);
+      assert.deepEqual(
+        unaddressed.plan.responders.map((entry) => entry.slug),
+        [suite.Slugs.Lize],
+      );
+
+      const addressedTwo = await Director.planTurn({
+        campaign,
+        characters: [frost, lize, collette, viola, mirra],
+        preState: partyState,
+        turnInput: suite.PlayerPrompts.AddressTwoAndThinkOne,
+        mode: TurnMode.Normal,
+        encounterRoll: suite.IdleEncounterRoll,
+        model: suite.ModelMini,
+        client,
+      });
+      assert.deepEqual(
+        addressedTwo.plan.responders.map((entry) => entry.slug),
+        [suite.Slugs.Collette, suite.Slugs.Viola],
+      );
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('skips composer on empty <narrator/>, gates <next> by effectiveResponderCap, scales speakerCount, and forwards hasCastResponders in TurnEngine', async () => {
+    const suite = A2_SUITE;
+    const fixture = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { store, campaign, frost, lize, collette, viola, mirra } = fixture;
+      store.updateCampaign(campaign.id, {
+        replyLength: ReplyLength.Detailed,
+        sceneState: {
+          ...campaign.sceneState,
+          presentIds: [frost.id, lize.id, collette.id, viola.id, mirra.id],
+        },
+      });
+      const { client, calls } = createScriptedClient([
+        {
+          text: buildTaggedDirectorPlan({
+            pacing: Director.Settings.Pacing.FocusedOne,
+            narratorDirective: suite.EmptyText,
+            responders: [
+              { slug: suite.Slugs.Lize, beatGoal: suite.GoalText },
+              { slug: suite.Slugs.Collette, beatGoal: suite.GoalText },
+            ],
+          }),
+        },
+        buildBrainStreamEntry({
+          thoughts: suite.StreamTexts.ThoughtsOne,
+          reply: suite.StreamTexts.ReplyOne,
+          next: suite.Slugs.Collette,
+        }),
+        {
+          text: buildTaggedDirectorPlan({
+            pacing: Director.Settings.Pacing.GroupBanter,
+            narratorDirective: suite.NarratorDirectiveText,
+            responders: [{ slug: suite.Slugs.Lize, beatGoal: suite.GoalText }],
+          }),
+        },
+        buildNarratorStreamEntry(suite.StreamTexts.NarratorFraming),
+        buildBrainStreamEntry({
+          thoughts: suite.StreamTexts.ThoughtsOne,
+          reply: suite.StreamTexts.ReplyOne,
+          next: suite.Slugs.Collette,
+        }),
+        buildBrainStreamEntry({
+          thoughts: suite.StreamTexts.ThoughtsTwo,
+          reply: suite.StreamTexts.ReplyTwo,
+          next: suite.Slugs.Viola,
+        }),
+        buildBrainStreamEntry({
+          thoughts: suite.StreamTexts.ThoughtsThree,
+          reply: suite.StreamTexts.ReplyThree,
+          next: suite.Slugs.Mirra,
+        }),
+        {
+          text: buildTaggedDirectorPlan({
+            pacing: Director.Settings.Pacing.NarratorOnly,
+            narratorDirective: suite.NarratorDirectiveText,
+            responders: [],
+          }),
+        },
+        buildNarratorStreamEntry(suite.StreamTexts.NarratorSoloRoom),
+      ], { store });
+
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: new ScribeService({ store }),
+        modelCatalog: createContextCatalog(),
+      });
+
+      const pureDialogueTurn = await engine.runTurn({
+        campaignId: campaign.id,
+        text: suite.PlayerPrompts.PureDialogue,
+      });
+      assert.equal(calls.length, suite.Two);
+      assert.deepEqual(
+        pureDialogueTurn.assistantTurn.beats.map((beat) => beat.speakerName),
+        [lize.name],
+      );
+      assert.equal(
+        calls[suite.One].payload.messages[suite.Zero].content.includes(
+          suite.ExpectedBrainOneTargets[ReplyLength.Detailed],
+        ),
+        true,
+      );
+
+      const banterTurn = await engine.runTurn({
+        campaignId: campaign.id,
+        text: suite.PlayerPrompts.GroupBanterStart,
+      });
+      assert.deepEqual(
+        banterTurn.assistantTurn.beats.map((beat) => beat.speakerName),
+        [SpeakerType.label(SpeakerType.Narrator), lize.name, collette.name, viola.name],
+      );
+      const framingNarratorSystem = calls[suite.Three].payload.messages[suite.Zero].content;
+      assert.equal(framingNarratorSystem.includes(Narrator.Settings.CastHandoffBoundaryRule), true);
+      assert.equal(
+        framingNarratorSystem.includes(suite.ExpectedNarratorWithCastTargets[ReplyLength.Detailed]),
+        true,
+      );
+      assert.equal(
+        calls[suite.Four].payload.messages[suite.Zero].content.includes(
+          suite.ExpectedBrainOneTargets[ReplyLength.Detailed],
+        ),
+        true,
+      );
+      assert.equal(
+        calls[suite.Five].payload.messages[suite.Zero].content.includes(
+          suite.ExpectedBrainTwoTargets[ReplyLength.Detailed],
+        ),
+        true,
+      );
+      assert.equal(
+        calls[suite.Six].payload.messages[suite.Zero].content.includes(
+          suite.ExpectedBrainThreePlusTargets[ReplyLength.Detailed],
+        ),
+        true,
+      );
+
+      const narratorOnlyTurn = await engine.runTurn({
+        campaignId: campaign.id,
+        text: suite.PlayerPrompts.QuietRoom,
+      });
+      assert.deepEqual(
+        narratorOnlyTurn.assistantTurn.beats.map((beat) => beat.speakerName),
+        [SpeakerType.label(SpeakerType.Narrator)],
+      );
+      const standaloneNarratorSystem = calls[calls.length - suite.One].payload.messages[suite.Zero].content;
+      assert.equal(standaloneNarratorSystem.includes(Narrator.Settings.CastHandoffBoundaryRule), false);
+      assert.equal(
+        standaloneNarratorSystem.includes(suite.ExpectedNarratorStandaloneTargets[ReplyLength.Detailed]),
+        true,
+      );
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('prevents standalone multi-line away/prefix false addressing, aligns TurnEngine addressedPlayerText, and falls back to Narrator on zero cast + empty <narrator/>', async () => {
+    const suite = A2_SUITE;
+    const fixture = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { store, campaign, frost, lize, collette, viola } = fixture;
+      const roomState = {
+        ...campaign.sceneState,
+        presentIds: [frost.id, lize.id, collette.id],
+      };
+      store.updateCampaign(campaign.id, {
+        replyLength: ReplyLength.Detailed,
+        sceneState: roomState,
+      });
+
+      const emptyFocusedPlan = buildTaggedDirectorPlan({
+        pacing: Director.Settings.Pacing.FocusedOne,
+        narratorDirective: suite.EmptyText,
+        responders: [],
+      });
+      const singleMirraFocusedPlan = buildTaggedDirectorPlan({
+        pacing: Director.Settings.Pacing.FocusedOne,
+        narratorDirective: suite.EmptyText,
+        responders: [{ slug: suite.Slugs.Lize, beatGoal: suite.GoalText }],
+      });
+
+      const { client: directorClient } = createScriptedClient([
+        { text: emptyFocusedPlan },
+        { text: emptyFocusedPlan },
+      ], { store });
+
+      const standaloneResult = await Director.planTurn({
+        campaign,
+        characters: [frost, lize, collette, viola],
+        preState: roomState,
+        turnInput: suite.PlayerPrompts.StandaloneAwayAndPrefix,
+        mode: TurnMode.Normal,
+        encounterRoll: suite.IdleEncounterRoll,
+        model: suite.ModelMini,
+        client: directorClient,
+      });
+      assert.deepEqual(standaloneResult.plan.responders, []);
+
+      const overrideAddressedResult = await Director.planTurn({
+        campaign,
+        characters: [frost, lize, collette, viola],
+        preState: roomState,
+        turnInput: suite.PlayerPrompts.StandaloneAwayAndPrefix,
+        addressedPlayerText: suite.PlayerPrompts.PureDialogue,
+        mode: TurnMode.Normal,
+        encounterRoll: suite.IdleEncounterRoll,
+        model: suite.ModelMini,
+        client: directorClient,
+      });
+      assert.deepEqual(
+        overrideAddressedResult.plan.responders.map((entry) => entry.slug),
+        [suite.Slugs.Lize],
+      );
+
+      await assert.rejects(
+        () => Director.planTurn({
+          campaign,
+          characters: [frost, lize, collette, viola],
+          preState: roomState,
+          turnInput: suite.PlayerPrompts.QuietRoom,
+          addressedPlayerText: suite.Two,
+          mode: TurnMode.Normal,
+          encounterRoll: suite.IdleEncounterRoll,
+          model: suite.ModelMini,
+          client: directorClient,
+        }),
+        TypeError,
+      );
+
+      const { client: engineClient, calls: engineCalls } = createScriptedClient([
+        { text: singleMirraFocusedPlan },
+        buildBrainStreamEntry({
+          thoughts: suite.StreamTexts.ThoughtsOne,
+          reply: suite.StreamTexts.ReplyOne,
+        }),
+        { text: emptyFocusedPlan },
+        buildNarratorStreamEntry(suite.StreamTexts.NarratorSoloRoom),
+      ], { store });
+
+      const engine = new TurnEngine({
+        store,
+        client: engineClient,
+        scribeService: new ScribeService({ store }),
+        modelCatalog: createContextCatalog(),
+      });
+
+      const awayBeatTurn = await engine.runTurn({
+        campaignId: campaign.id,
+        text: suite.PlayerPrompts.MultiBeatAwayMentioningCollette,
+      });
+      assert.deepEqual(
+        awayBeatTurn.plan.responders.map((entry) => entry.slug),
+        [suite.Slugs.Lize],
+      );
+      assert.deepEqual(
+        awayBeatTurn.assistantTurn.beats.map((beat) => beat.speakerName),
+        [lize.name],
+      );
+
+      const zeroCastFallbackTurn = await engine.runTurn({
+        campaignId: campaign.id,
+        text: suite.PlayerPrompts.QuietRoom,
+      });
+      assert.deepEqual(
+        zeroCastFallbackTurn.assistantTurn.beats.map((beat) => beat.speakerName),
+        [SpeakerType.label(SpeakerType.Narrator)],
+      );
+      const fallbackNarratorMessages = engineCalls[engineCalls.length - suite.One].payload.messages;
+      assert.equal(
+        fallbackNarratorMessages[suite.Zero].content.includes(Narrator.Settings.CastHandoffBoundaryRule),
+        false,
+      );
+      assert.equal(
+        fallbackNarratorMessages[suite.One].content.includes(TurnEngine.Settings.DefaultSceneDirection),
+        true,
+      );
+    } finally {
+      fixture.store.close();
+    }
+  });
+});
+
+describe('Task B1: Current-scene CharacterBrain history, 3-turn thoughts anchor, chronological witnessed_memory, and scene-break auto Brain Round', () => {
+  const suite = Object.freeze({
+    MemoryDb: ':memory:',
+    ModelMini: 'openai/gpt-4.1-mini',
+    ModelMain: 'openai/gpt-4.1',
+    ModelScribe: 'openai/gpt-4.1-mini',
+    ModelBrain: 'openai/gpt-4.1',
+    ContextLength: 128000,
+    ReplyReserve: 3000,
+    Zero: 0,
+    One: 1,
+    Two: 2,
+    Three: 3,
+    Four: 4,
+    Five: 5,
+    Six: 6,
+    Seven: 7,
+    Eight: 8,
+    Nine: 9,
+    Ten: 10,
+    MaxTurns: 50,
+    CampaignTitle: 'B1 Four-Channel Memory',
+    Premise: 'An expedition tracks relics across the northern marches.',
+    LocationOne: 'Harbor Gate',
+    LocationTwo: 'Watchtower',
+    TimeLabel: 'Evening',
+    PlayerName: 'Frost',
+    PlayerSlug: 'frost',
+    PlayerId: 'char-frost',
+    MainName: 'Lize',
+    MainSlug: 'lize',
+    MainId: 'char-lize',
+    RecurringName: 'Bram',
+    RecurringSlug: 'bram',
+    LineSeparator: '\n',
+    AbortEvent: 'abort',
+    ThoughtPrefix: 'THOUGHT_TURN_',
+    ReplyPrefix: 'REPLY_TURN_',
+    SceneOneMarker: 'SCENE_ONE_OLD_TRANSCRIPT_MARKER',
+    SceneTwoMarker: 'SCENE_TWO_LIVE_TRANSCRIPT_MARKER',
+    SummaryOneText: 'Scene one concluded with the harbor oath.',
+    SummaryTwoText: 'Scene two revealed the watchtower key.',
+    SummaryCurrentSceneText: 'Current scene draft summary must be excluded.',
+    UserInputSceneTwo: 'Frost asks Lize what she makes of the watchtower key.',
+    UserInputSceneBreak: 'Frost leads everyone up to the Watchtower.',
+    UserInputSceneThree: 'Frost climbs up to the Signal Spire.',
+    DirectorStaySceneTwo: buildTaggedDirectorPlan({
+      sceneChanged: false,
+      location: 'Watchtower',
+      timeLabel: 'Evening',
+      sceneType: SceneType.Public,
+      pacing: Director.Settings.Pacing.FocusedOne,
+      narratorDirective: '',
+      responders: [{ slug: 'lize', reacting: 'player', beatGoal: 'Answer Frost about the key.' }],
+    }),
+    DirectorMoveToSceneTwo: buildTaggedDirectorPlan({
+      sceneChanged: true,
+      location: 'Watchtower',
+      timeLabel: 'Evening',
+      sceneType: SceneType.Public,
+      pacing: Director.Settings.Pacing.FocusedOne,
+      narratorDirective: 'Cold wind cuts across the Watchtower battlements.',
+      responders: [{ slug: 'lize', reacting: 'player', beatGoal: 'Survey the watchtower.' }],
+    }),
+    DirectorMoveToSceneThree: buildTaggedDirectorPlan({
+      sceneChanged: true,
+      location: 'Signal Spire',
+      timeLabel: 'Evening',
+      sceneType: SceneType.Public,
+      pacing: Director.Settings.Pacing.FocusedOne,
+      narratorDirective: 'Lanterns flare atop the Signal Spire.',
+      responders: [{ slug: 'lize', reacting: 'player', beatGoal: 'Check the beacon.' }],
+    }),
+    ScribeNoOps: '=== FACTS\n(none)',
+    NarratorSceneTwoText: 'Cold wind cuts across the Watchtower battlements.',
+    BrainThoughts: 'Check the key markings before answering.',
+    BrainReply: '"The watchtower key matches the harbor seal."',
+    BrainAddStatusXml: '<add kind="status">Focused on the watchtower beacon.</add>',
+    ExpectedAppliedStatus: 'Focused on the watchtower beacon.',
+    MainSceneSummaryXml: '<summary>Lize watched the harbor gate with Frost and Bram.</summary>',
+    RecurringSceneSummaryXml: '<summary>Bram stood guard beside Frost and Lize at the harbor gate.</summary>',
+    ExpectedMainSummary: 'Lize watched the harbor gate with Frost and Bram.',
+    ExpectedRecurringSummary: 'Bram stood guard beside Frost and Lize at the harbor gate.',
+    VoiceExample: '"Count the rivets before trusting the bridge."',
+    BadMemoryValue: 42,
+    EmptyText: '',
+    ReactingPlayer: 'player',
+    BeatGoal: 'Respond directly.',
+    StoryStateSample: 'Frost holds the bronze seal.',
+  });
+
+  it('retains <thoughts>/<reply>/<next> on the last 3 own beats with thoughts and wraps voice calibration with <thoughts> and <next>', () => {
+    const budget = RequestBudget.create({
+      contextLength: suite.ContextLength,
+      replyReserve: suite.ReplyReserve,
+      charsPerToken: RequestBudget.StartingCharsPerToken,
+    });
+    const ownCharacterId = suite.MainId;
+    const playerCharacterId = suite.PlayerId;
+    const turns = [];
+    for (let index = suite.One; index <= suite.Five; index += suite.One) {
+      const userSeq = index * suite.Two - suite.One;
+      const assistantSeq = index * suite.Two;
+      turns.push({
+        id: `u-${index}`,
+        seq: userSeq,
+        role: TurnRole.User,
+        sceneNumber: suite.One,
+        witnessIds: [playerCharacterId, ownCharacterId],
+        beats: [
+          {
+            seq: suite.One,
+            speakerType: SpeakerType.Player,
+            characterId: playerCharacterId,
+            speakerName: suite.PlayerName,
+            text: `Player beat ${index}`,
+            witnessIds: [playerCharacterId, ownCharacterId],
+            mindPacket: null,
+          },
+        ],
+      });
+      turns.push({
+        id: `a-${index}`,
+        seq: assistantSeq,
+        role: TurnRole.Assistant,
+        sceneNumber: suite.One,
+        witnessIds: [playerCharacterId, ownCharacterId],
+        beats: [
+          {
+            seq: suite.One,
+            speakerType: SpeakerType.Character,
+            characterId: ownCharacterId,
+            speakerName: suite.MainName,
+            text: `${suite.ReplyPrefix}${index}`,
+            witnessIds: [playerCharacterId, ownCharacterId],
+            mindPacket: {
+              thoughts: index === suite.Five ? suite.EmptyText : `${suite.ThoughtPrefix}${index}`,
+              next: CharacterBrain.Settings.NextNone,
+            },
+          },
+        ],
+      });
+    }
+
+    const built = HistoryWindow.buildMessages({
+      turns,
+      characterId: ownCharacterId,
+      maxTurns: suite.MaxTurns,
+      budget,
+    });
+    const assistantMessages = built.messages.filter((message) => message.role === TurnRole.Assistant);
+    assert.equal(assistantMessages.length, suite.Five);
+    assert.equal(assistantMessages[suite.Zero].content, `<reply>${suite.ReplyPrefix}${suite.One}</reply>`);
+    assert.equal(assistantMessages[suite.One].content.includes(`${suite.ThoughtPrefix}${suite.Two}`), true);
+    assert.equal(assistantMessages[suite.Two].content.includes(`${suite.ThoughtPrefix}${suite.Three}`), true);
+    assert.equal(assistantMessages[suite.Three].content.includes(`${suite.ThoughtPrefix}${suite.Four}`), true);
+    assert.equal(assistantMessages[suite.Four].content.includes(`<next>${CharacterBrain.Settings.NextNone}</next>`), true);
+    assert.equal(assistantMessages[suite.Four].content.includes(`<${CharacterBrain.Settings.Tag.Thoughts}>`), false);
+
+    const messages = CharacterBrain.buildMessages({
+      campaign: { premise: suite.Premise },
+      character: { name: suite.MainName },
+      card: CharacterCard.fromObject({ speechExamples: [suite.VoiceExample] }),
+      storyState: suite.StoryStateSample,
+      witnessedMemory: `[Scene #1] ${suite.SummaryOneText}`,
+      direction: { reacting: suite.ReactingPlayer, beatGoal: suite.BeatGoal },
+    });
+    const systemContent = messages[suite.Zero].content;
+    const storyPos = systemContent.indexOf(`<${CharacterBrain.Settings.Tag.StoryState}>`);
+    const memoryPos = systemContent.lastIndexOf(`<${CharacterBrain.Settings.Tag.WitnessedMemory}>`);
+    assert.equal(storyPos > suite.Zero, true);
+    assert.equal(memoryPos > storyPos, true);
+    const parsedMemory = TagReader.read(systemContent, CharacterBrain.Settings.Tag.WitnessedMemory);
+    assert.equal(parsedMemory.length, suite.One);
+    assert.equal(parsedMemory[suite.Zero].body.includes(suite.SummaryOneText), true);
+    assert.equal(systemContent.includes(CharacterBrain.Settings.CanonRuleWithoutGlossary), true);
+    const voiceReply = messages[suite.Two].content;
+    assert.equal(voiceReply.startsWith(`<${CharacterBrain.Settings.Tag.Thoughts}>`), true);
+    assert.equal(voiceReply.includes(`<${CharacterBrain.Settings.Tag.Reply}>${suite.VoiceExample}</${CharacterBrain.Settings.Tag.Reply}>`), true);
+    assert.equal(voiceReply.endsWith(`<${CharacterBrain.Settings.Tag.Next}>${CharacterBrain.Settings.NextNone}</${CharacterBrain.Settings.Tag.Next}>`), true);
+    assert.throws(
+      () => CharacterBrain.buildMessages({
+        campaign: { premise: suite.Premise },
+        character: { name: suite.MainName },
+        card: CharacterCard.empty(),
+        witnessedMemory: suite.BadMemoryValue,
+        direction: { reacting: suite.ReactingPlayer, beatGoal: suite.BeatGoal },
+      }),
+      TypeError,
+    );
+  });
+
+  it('passes only currentSceneTurns to CharacterBrain history and injects prior-scene chronological witnessed_memory excluding current scene', async () => {
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      store.updateSettings({
+        models: {
+          director: suite.ModelMini,
+          composer: suite.ModelMain,
+          main: suite.ModelMain,
+          recurring: suite.ModelMain,
+          scribe: suite.ModelScribe,
+          brainRound: suite.ModelBrain,
+        },
+        pedantEnabled: false,
+      });
+      const campaign = store.createCampaign({
+        title: suite.CampaignTitle,
+        premise: suite.Premise,
+        scribeInterval: suite.Zero,
+      });
+      const player = store.createCharacter(campaign.id, {
+        slug: suite.PlayerSlug,
+        name: suite.PlayerName,
+        isPlayer: true,
+        tier: CharacterTier.Main,
+      });
+      const lize = store.createCharacter(campaign.id, {
+        slug: suite.MainSlug,
+        name: suite.MainName,
+        tier: CharacterTier.Main,
+      });
+      const sceneTwoState = {
+        ...campaign.sceneState,
+        sceneNumber: suite.Three,
+        location: suite.LocationTwo,
+        timeLabel: suite.TimeLabel,
+        sceneType: SceneType.Public,
+        presentIds: [player.id, lize.id],
+      };
+      store.updateCampaign(campaign.id, {
+        playerCharacterId: player.id,
+        sceneState: sceneTwoState,
+      });
+      const allWitnesses = [player.id, lize.id];
+      store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: { mode: TurnMode.Normal, rawText: suite.SceneOneMarker, sceneNumber: suite.One, witnessIds: allWitnesses },
+        userBeat: { speakerType: SpeakerType.Player, characterId: player.id, speakerName: player.name, text: suite.SceneOneMarker, witnessIds: allWitnesses },
+        assistantTurn: { mode: TurnMode.Normal, rawText: suite.SceneOneMarker, sceneNumber: suite.One, witnessIds: allWitnesses },
+        assistantBeats: [{ speakerType: SpeakerType.Character, characterId: lize.id, speakerName: lize.name, text: suite.SceneOneMarker, witnessIds: allWitnesses }],
+        nextSceneState: sceneTwoState,
+      });
+      store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: { mode: TurnMode.Normal, rawText: suite.SceneTwoMarker, sceneNumber: suite.Three, witnessIds: allWitnesses },
+        userBeat: { speakerType: SpeakerType.Player, characterId: player.id, speakerName: player.name, text: suite.SceneTwoMarker, witnessIds: allWitnesses },
+        assistantTurn: { mode: TurnMode.Normal, rawText: suite.SceneTwoMarker, sceneNumber: suite.Three, witnessIds: allWitnesses },
+        assistantBeats: [{ speakerType: SpeakerType.Character, characterId: lize.id, speakerName: lize.name, text: suite.SceneTwoMarker, witnessIds: allWitnesses }],
+        nextSceneState: sceneTwoState,
+      });
+
+      store.saveBrainSummary(null, {
+        campaignId: campaign.id,
+        characterId: lize.id,
+        fromSeq: suite.Three,
+        toSeq: suite.Four,
+        turnCount: suite.Two,
+        sceneNumber: suite.Three,
+        text: suite.SummaryCurrentSceneText,
+      });
+      store.saveBrainSummary(null, {
+        campaignId: campaign.id,
+        characterId: lize.id,
+        fromSeq: suite.Two,
+        toSeq: suite.Two,
+        turnCount: suite.One,
+        sceneNumber: suite.Two,
+        text: suite.SummaryTwoText,
+      });
+      store.saveBrainSummary(null, {
+        campaignId: campaign.id,
+        characterId: lize.id,
+        fromSeq: suite.One,
+        toSeq: suite.One,
+        turnCount: suite.One,
+        sceneNumber: suite.One,
+        text: suite.SummaryOneText,
+      });
+
+      const { client, calls } = createScriptedClient([
+        { text: suite.DirectorStaySceneTwo },
+        buildBrainStreamEntry({ thoughts: suite.BrainThoughts, reply: suite.BrainReply }),
+      ], { store });
+
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: new ScribeService({ store }),
+        modelCatalog: createContextCatalog(),
+      });
+      await engine.runTurn({ campaignId: campaign.id, text: suite.UserInputSceneTwo });
+
+      const brainCall = calls[suite.One].payload.messages;
+      const brainSystem = brainCall[suite.Zero].content;
+      const nonSystemText = brainCall.slice(suite.One).map((message) => message.content).join(suite.LineSeparator);
+
+      assert.equal(nonSystemText.includes(suite.SceneOneMarker), false);
+      assert.equal(nonSystemText.includes(suite.SceneTwoMarker), true);
+      const memoryTag = TagReader.read(brainSystem, CharacterBrain.Settings.Tag.WitnessedMemory);
+      assert.equal(memoryTag.length, suite.One);
+      const memoryBody = memoryTag[suite.Zero].body;
+      const firstIdx = memoryBody.indexOf(`[Scene #1] ${suite.SummaryOneText}`);
+      const secondIdx = memoryBody.indexOf(`[Scene #2] ${suite.SummaryTwoText}`);
+      assert.equal(firstIdx >= suite.Zero, true);
+      assert.equal(secondIdx > firstIdx, true);
+      assert.equal(memoryBody.includes(suite.SummaryCurrentSceneText), false);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('runs scene-break BrainRoundService in bookkeeping on scene change and aborts cleanly on regenerateLastTurn', async () => {
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      store.updateSettings({
+        models: {
+          director: suite.ModelMini,
+          composer: suite.ModelMain,
+          main: suite.ModelMain,
+          recurring: suite.ModelMain,
+          scribe: suite.ModelScribe,
+          brainRound: suite.ModelBrain,
+        },
+        pedantEnabled: false,
+        bookPassInterval: suite.Zero,
+      });
+      const campaign = store.createCampaign({
+        title: suite.CampaignTitle,
+        premise: suite.Premise,
+        scribeInterval: suite.Zero,
+      });
+      const player = store.createCharacter(campaign.id, {
+        slug: suite.PlayerSlug,
+        name: suite.PlayerName,
+        isPlayer: true,
+        tier: CharacterTier.Main,
+      });
+      const lize = store.createCharacter(campaign.id, {
+        slug: suite.MainSlug,
+        name: suite.MainName,
+        tier: CharacterTier.Main,
+      });
+      const bram = store.createCharacter(campaign.id, {
+        slug: suite.RecurringSlug,
+        name: suite.RecurringName,
+        tier: CharacterTier.Recurring,
+      });
+      const sceneOneState = {
+        ...campaign.sceneState,
+        sceneNumber: suite.One,
+        location: suite.LocationOne,
+        timeLabel: suite.TimeLabel,
+        sceneType: SceneType.Public,
+        presentIds: [player.id, lize.id, bram.id],
+      };
+      store.updateCampaign(campaign.id, {
+        playerCharacterId: player.id,
+        sceneState: sceneOneState,
+      });
+      const allWitnesses = [player.id, lize.id, bram.id];
+      store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: { mode: TurnMode.Normal, rawText: suite.SceneOneMarker, sceneNumber: suite.One, witnessIds: allWitnesses },
+        userBeat: { speakerType: SpeakerType.Player, characterId: player.id, speakerName: player.name, text: suite.SceneOneMarker, witnessIds: allWitnesses },
+        assistantTurn: { mode: TurnMode.Normal, rawText: suite.SceneOneMarker, sceneNumber: suite.One, witnessIds: allWitnesses },
+        assistantBeats: [{ speakerType: SpeakerType.Character, characterId: lize.id, speakerName: lize.name, text: suite.SceneOneMarker, witnessIds: allWitnesses }],
+        nextSceneState: sceneOneState,
+      });
+
+      const { client } = createScriptedClient([
+        { text: suite.DirectorMoveToSceneTwo },
+        buildNarratorStreamEntry(suite.NarratorSceneTwoText),
+        buildBrainStreamEntry({ thoughts: suite.BrainThoughts, reply: suite.BrainReply }),
+        { text: suite.ScribeNoOps },
+        { text: suite.BrainAddStatusXml },
+        { text: suite.RecurringSceneSummaryXml },
+        { text: suite.MainSceneSummaryXml },
+      ], { store });
+
+      const scribeService = new ScribeService({
+        store,
+        client,
+        modelCatalog: createContextCatalog(),
+      });
+      const brainRoundService = new BrainRoundService({
+        store,
+        client,
+        scribeService,
+        modelCatalog: createContextCatalog(),
+        modelAvailability: {
+          /**
+           * @returns {null}
+           */
+          blockingMessage() {
+            return null;
+          },
+        },
+      });
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService,
+        brainRoundService,
+        modelCatalog: createContextCatalog(),
+      });
+
+      const turnResult = await engine.runTurn({
+        campaignId: campaign.id,
+        text: suite.UserInputSceneBreak,
+      });
+      assert.equal(turnResult.sceneState.sceneNumber, suite.Two);
+      assert.equal(turnResult.bookkeepingPending, true);
+      await engine.awaitBookkeeping(campaign.id);
+
+      assert.equal(store.countBrainWaiting(campaign.id).pending, suite.Zero);
+      const lizeEntries = store.loadCurrentCardEntries(campaign.id, [lize.id]).get(lize.id);
+      assert.equal(
+        lizeEntries.some((entry) => entry.kind === EntryKind.Status && entry.text === suite.ExpectedAppliedStatus),
+        true,
+      );
+      const lizeSummaries = store.loadBrainSummaries(lize.id);
+      const bramSummaries = store.loadBrainSummaries(bram.id);
+      assert.equal(lizeSummaries.length, suite.One);
+      assert.equal(lizeSummaries[suite.Zero].sceneNumber, suite.One);
+      assert.equal(lizeSummaries[suite.Zero].text, suite.ExpectedMainSummary);
+      assert.equal(bramSummaries.length, suite.One);
+      assert.equal(bramSummaries[suite.Zero].sceneNumber, suite.One);
+      assert.equal(bramSummaries[suite.Zero].text, suite.ExpectedRecurringSummary);
+      assert.equal(store.getBrainReadSeq(bram.id), suite.Zero);
+
+      let abortedSignalSeen = false;
+      let resolveBrainStarted = null;
+      const brainStarted = new Promise((resolve) => {
+        resolveBrainStarted = resolve;
+      });
+      const hangingBrainService = {
+        /**
+         * @param {{signal?: AbortSignal | null}} options
+         * @returns {Promise<object>}
+         */
+        async runForScene({ signal }) {
+          resolveBrainStarted();
+          return await new Promise((resolve, reject) => {
+            if (signal?.aborted) {
+              abortedSignalSeen = true;
+              reject(new AbortError(AbortError.Settings.RequestMessage));
+              return;
+            }
+            signal?.addEventListener(suite.AbortEvent, () => {
+              abortedSignalSeen = true;
+              reject(new AbortError(AbortError.Settings.RequestMessage));
+            }, { once: true });
+          });
+        },
+      };
+
+      const abortScribeService = {
+        /**
+         * @param {string} targetCampaignId
+         * @returns {object}
+         */
+        loadState(targetCampaignId) {
+          return scribeService.loadState(targetCampaignId);
+        },
+        /**
+         * @returns {Promise<{updated: boolean}>}
+         */
+        async updateMemory() {
+          return { updated: false };
+        },
+      };
+      const { client: regenClient } = createScriptedClient([
+        { text: suite.DirectorMoveToSceneThree },
+        buildNarratorStreamEntry(suite.NarratorSceneTwoText),
+        buildBrainStreamEntry({ thoughts: suite.BrainThoughts, reply: suite.BrainReply }),
+        { text: suite.DirectorMoveToSceneThree },
+        buildNarratorStreamEntry(suite.NarratorSceneTwoText),
+        buildBrainStreamEntry({ thoughts: suite.BrainThoughts, reply: suite.BrainReply }),
+      ], { store });
+
+      const abortEngine = new TurnEngine({
+        store,
+        client: regenClient,
+        scribeService: abortScribeService,
+        brainRoundService: hangingBrainService,
+        modelCatalog: createContextCatalog(),
+      });
+
+      const sceneThreeTurn = await abortEngine.runTurn({
+        campaignId: campaign.id,
+        text: suite.UserInputSceneThree,
+      });
+      assert.equal(sceneThreeTurn.sceneState.sceneNumber, suite.Three);
+      assert.equal(sceneThreeTurn.bookkeepingPending, true);
+      await brainStarted;
+      assert.equal(abortEngine.isBookkeepingPending(campaign.id), true);
+
+      const regenResult = await abortEngine.regenerateLastTurn({ campaignId: campaign.id });
+      assert.equal(abortedSignalSeen, true);
+      assert.equal(regenResult.sceneState.sceneNumber, suite.Three);
+      await abortEngine.abortBookkeeping(campaign.id, { clearStatus: true });
     } finally {
       store.close();
     }

@@ -26,7 +26,7 @@ const Fixture = Object.freeze({
   FreshDbName: 'fresh-library.sqlite',
   UpgradeDbName: 'v14-upgrade.sqlite',
   PersistDbName: 'starter-persist.sqlite',
-  ExpectedLatestVersion: 16,
+  ExpectedLatestVersion: 21,
   VersionFourteen: 14,
   Zero: 0,
   One: 1,
@@ -1283,6 +1283,210 @@ describe('Save from campaign, pagination, search & commit-safe onChange', () => 
         () => store.listCharacterTemplates({ after: Fixture.BadCursor }),
         RangeError,
       );
+    } finally {
+      store.close();
+    }
+  });
+
+  it('Task C2: WorldTemplate, CharacterTemplate, and LibraryStore round-trip knowledge depth fields and reject invalid shapes', () => {
+    const suite = Object.freeze({
+      Zero: 0,
+      One: 1,
+      EmptyText: '',
+      TemplateName: 'Knowledge Depth World',
+      VariableKey: 'vault_key',
+      VariableLabel: 'Vault Key',
+      VariableDefault: 'silver',
+      EntryTerm: 'Archon Seal',
+      EntryDeepTemplate: 'Turn the [[vault_key]] latch counterclockwise.',
+      EntryDeepResolved: 'Turn the silver latch counterclockwise.',
+      DomainArcaneRaw: ' Arcane ',
+      DomainRuinsRaw: 'RUINS',
+      DomainArcaneDup: 'arcane',
+      ExpectedDomains: Object.freeze(['arcane', 'ruins']),
+      DomainMilitary: 'military',
+      KnowerOneRaw: ' char-1 ',
+      KnowerOneTrimmed: 'char-1',
+      KnowerTwo: 'char-2',
+      ForbiddenDomain: 'bad<tag>',
+      NotAnArray: 'arcane',
+      WhitespaceOnly: '   ',
+      CharLabel: 'Taryn Template',
+      CharName: 'Taryn',
+      CharSlug: 'taryn',
+      CampaignTitle: 'Depth Export Campaign',
+      SavedWorldName: 'Saved Depth World',
+      SavedCharLabel: 'Saved Taryn',
+    });
+
+    const validatedWorld = WorldTemplate.validateInput({
+      name: suite.TemplateName,
+      variables: [
+        {
+          key: suite.VariableKey,
+          label: suite.VariableLabel,
+          type: TemplateVariableType.Text,
+          defaultValue: suite.VariableDefault,
+        },
+      ],
+      entries: [
+        {
+          term: suite.EntryTerm,
+          definition: suite.EmptyText,
+          deepNotes: suite.EntryDeepTemplate,
+          knowledgeDomains: [suite.DomainArcaneRaw, suite.DomainRuinsRaw, suite.DomainArcaneDup, suite.WhitespaceOnly],
+          knownBy: [suite.KnowerOneRaw, suite.KnowerTwo, suite.KnowerOneTrimmed],
+        },
+      ],
+    });
+    assert.equal(validatedWorld.entries[suite.Zero].definition, suite.EmptyText);
+    assert.equal(validatedWorld.entries[suite.Zero].deepNotes, suite.EntryDeepTemplate);
+    assert.deepEqual(validatedWorld.entries[suite.Zero].knowledgeDomains, [...suite.ExpectedDomains]);
+    assert.deepEqual(validatedWorld.entries[suite.Zero].knownBy, [suite.KnowerOneTrimmed, suite.KnowerTwo]);
+
+    const resolvedWorld = WorldTemplate.resolve(validatedWorld);
+    assert.equal(resolvedWorld.errors.length, suite.Zero);
+    assert.equal(resolvedWorld.entries[suite.Zero].deepNotes, suite.EntryDeepResolved);
+    assert.deepEqual(resolvedWorld.entries[suite.Zero].knowledgeDomains, [...suite.ExpectedDomains]);
+    assert.deepEqual(resolvedWorld.entries[suite.Zero].knownBy, [suite.KnowerOneTrimmed, suite.KnowerTwo]);
+
+    const emptyAfterResolve = WorldTemplate.resolve(
+      WorldTemplate.validateInput({
+        name: suite.TemplateName,
+        variables: [
+          {
+            key: suite.VariableKey,
+            label: suite.VariableLabel,
+            type: TemplateVariableType.Text,
+            defaultValue: suite.EmptyText,
+          },
+        ],
+        entries: [
+          {
+            term: suite.EntryTerm,
+            definition: suite.EmptyText,
+            deepNotes: `[[${suite.VariableKey}]]`,
+          },
+        ],
+      }),
+    );
+    assert.equal(emptyAfterResolve.errors.length, suite.One);
+    assert.equal(emptyAfterResolve.errors[suite.Zero].field, WorldTemplate.Settings.Fields.Definition);
+
+    assert.throws(
+      () => WorldTemplate.validateInput({
+        name: suite.TemplateName,
+        entries: [{ term: suite.EntryTerm, definition: suite.EmptyText, deepNotes: suite.EmptyText, secretNotes: suite.EmptyText }],
+      }),
+      RangeError,
+    );
+    assert.throws(
+      () => WorldTemplate.validateInput({
+        name: suite.TemplateName,
+        entries: [{ term: suite.EntryTerm, deepNotes: suite.EntryDeepResolved, knowledgeDomains: suite.NotAnArray }],
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => WorldTemplate.validateInput({
+        name: suite.TemplateName,
+        entries: [{ term: suite.EntryTerm, deepNotes: suite.EntryDeepResolved, knownBy: suite.NotAnArray }],
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => WorldTemplate.validateInput({
+        name: suite.TemplateName,
+        entries: [{ term: suite.EntryTerm, deepNotes: suite.EntryDeepResolved, knownBy: [suite.WhitespaceOnly] }],
+      }),
+      RangeError,
+    );
+
+    const validatedChar = CharacterTemplate.validateInput({
+      role: CharacterTemplateRole.Cast,
+      label: suite.CharLabel,
+      name: suite.CharName,
+      knowledgeDomains: [suite.DomainArcaneRaw, suite.DomainRuinsRaw, suite.DomainArcaneDup],
+    });
+    assert.deepEqual(validatedChar.knowledgeDomains, [...suite.ExpectedDomains]);
+    assert.throws(
+      () => CharacterTemplate.validateInput({
+        role: CharacterTemplateRole.Cast,
+        label: suite.CharLabel,
+        name: suite.CharName,
+        knowledgeDomains: suite.NotAnArray,
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => CharacterTemplate.validateInput({
+        role: CharacterTemplateRole.Cast,
+        label: suite.CharLabel,
+        name: suite.CharName,
+        knowledgeDomains: [suite.ForbiddenDomain],
+      }),
+      RangeError,
+    );
+
+    const store = new SqliteStore(Fixture.MemoryDb);
+    try {
+      const createdWorld = store.createWorldTemplate({
+        name: suite.TemplateName,
+        entries: [
+          {
+            term: suite.EntryTerm,
+            definition: suite.EmptyText,
+            deepNotes: suite.EntryDeepResolved,
+            knowledgeDomains: [suite.DomainArcaneRaw, suite.DomainRuinsRaw],
+            knownBy: [suite.KnowerOneTrimmed],
+          },
+        ],
+      });
+      const fetchedWorld = store.getWorldTemplate(createdWorld.id);
+      assert.equal(fetchedWorld.entries[suite.Zero].deepNotes, suite.EntryDeepResolved);
+      assert.deepEqual(fetchedWorld.entries[suite.Zero].knowledgeDomains, [...suite.ExpectedDomains]);
+      assert.deepEqual(fetchedWorld.entries[suite.Zero].knownBy, [suite.KnowerOneTrimmed]);
+
+      const createdCharTemplate = store.createCharacterTemplate({
+        role: CharacterTemplateRole.Cast,
+        label: suite.CharLabel,
+        name: suite.CharName,
+        knowledgeDomains: [suite.DomainArcaneRaw, suite.DomainRuinsRaw],
+      });
+      assert.deepEqual(createdCharTemplate.knowledgeDomains, [...suite.ExpectedDomains]);
+
+      const updatedCharTemplate = store.updateCharacterTemplate(createdCharTemplate.id, {
+        knowledgeDomains: [suite.DomainMilitary],
+      });
+      assert.deepEqual(updatedCharTemplate.knowledgeDomains, [suite.DomainMilitary]);
+
+      const duplicatedCharTemplate = store.duplicateCharacterTemplate(createdCharTemplate.id);
+      assert.deepEqual(duplicatedCharTemplate.knowledgeDomains, [suite.DomainMilitary]);
+
+      const campaign = store.createCampaign({ title: suite.CampaignTitle });
+      const campaignChar = store.createCharacter(campaign.id, {
+        slug: suite.CharSlug,
+        name: suite.CharName,
+        knowledgeDomains: [suite.DomainArcaneRaw, suite.DomainRuinsRaw],
+      });
+      store.createGlossaryEntry(campaign.id, {
+        term: suite.EntryTerm,
+        definition: suite.EmptyText,
+        deepNotes: suite.EntryDeepResolved,
+        knowledgeDomains: [suite.DomainArcaneRaw],
+        knownBy: [campaignChar.id],
+      });
+
+      const savedWorld = store.saveWorldTemplateFromCampaign(campaign.id, { name: suite.SavedWorldName });
+      assert.equal(savedWorld.entries[suite.Zero].definition, suite.EmptyText);
+      assert.equal(savedWorld.entries[suite.Zero].deepNotes, suite.EntryDeepResolved);
+      assert.deepEqual(savedWorld.entries[suite.Zero].knowledgeDomains, [suite.DomainArcaneDup]);
+      assert.deepEqual(savedWorld.entries[suite.Zero].knownBy, []);
+
+      const savedChar = store.saveCharacterTemplateFromCampaign(campaign.id, campaignChar.id, {
+        label: suite.SavedCharLabel,
+      });
+      assert.deepEqual(savedChar.knowledgeDomains, [...suite.ExpectedDomains]);
     } finally {
       store.close();
     }

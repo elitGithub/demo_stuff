@@ -18,7 +18,23 @@ export class GlossaryMatcher {
     AliasesPrefix: ' (also: ',
     AliasesSuffix: ')',
     CommaSeparator: ', ',
+    DeepKnowledgeLabel: 'Deep knowledge',
+    DeepKnowledgePrefix: 'Deep knowledge: ',
+    DomainsOpen: ' [domains: ',
+    DomainsClose: ']',
+    ColonSpace: ': ',
     SecretPrefix: 'Secret: ',
+    StringType: 'string',
+    Zero: 0,
+    EmptyList: Object.freeze([]),
+    CharacterIdTypeError: 'characterId must be null or a string.',
+    CharacterDomainsTypeError: 'characterDomains must be an array of strings.',
+    EntryDefinitionTypeError: 'Each glossary entry must have a string definition.',
+    EntryDeepNotesTypeError: 'Glossary entry deepNotes must be a string.',
+    EntrySecretNotesTypeError: 'Glossary entry secretNotes must be a string.',
+    EntryKnowledgeDomainsTypeError: 'Glossary entry knowledgeDomains must be an array of strings.',
+    EntryKnownByTypeError: 'Glossary entry knownBy must be an array of strings.',
+    EntryContentRangeError: 'Each glossary entry must have non-empty definition, deepNotes, or secretNotes.',
     IndexPrefix: 'Available world lore entries (mention in your plan to load full canon for the Narrator): ',
   });
 
@@ -98,12 +114,12 @@ export class GlossaryMatcher {
   }
 
   /**
-   * @param {{entries: ReadonlyArray<object>, haystackText?: string, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, usedTokens?: number}} options
-   * @param {{includeUnmatchedIndex: boolean, includeSecrets: boolean}} selectionFlags
+   * @param {{entries: ReadonlyArray<object>, haystackText?: string, characterId?: string | null, characterDomains?: ReadonlyArray<string>, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, usedTokens?: number}} options
+   * @param {{includeUnmatchedIndex: boolean, includeSecrets: boolean, filterByCharacterKnowledge: boolean}} selectionFlags
    * @returns {Readonly<{text: string, tokens: number, matchedIds: ReadonlyArray<string>, alwaysIds: ReadonlyArray<string>, indexedTerms?: ReadonlyArray<string>}>}
    * @throws {TypeError | RangeError}
    */
-  static #select(options, { includeUnmatchedIndex, includeSecrets }) {
+  static #select(options, { includeUnmatchedIndex, includeSecrets, filterByCharacterKnowledge }) {
     if (
       options === null ||
       typeof options !== 'object' ||
@@ -112,36 +128,56 @@ export class GlossaryMatcher {
     ) {
       throw new TypeError('GlossaryMatcher options must be a plain object.');
     }
+    const settings = GlossaryMatcher.Settings;
     const {
       entries,
-      haystackText = GlossaryMatcher.Settings.EmptyText,
+      haystackText = settings.EmptyText,
+      characterId = null,
+      characterDomains = settings.EmptyList,
       budget,
-      usedTokens = 0,
+      usedTokens = settings.Zero,
     } = options;
 
     if (!Array.isArray(entries)) {
       throw new TypeError('entries must be an array.');
     }
-    if (typeof haystackText !== 'string') {
+    if (typeof haystackText !== settings.StringType) {
       throw new TypeError('haystackText must be a string.');
+    }
+    if (characterId !== null && typeof characterId !== settings.StringType) {
+      throw new TypeError(settings.CharacterIdTypeError);
+    }
+    if (
+      !Array.isArray(characterDomains) ||
+      characterDomains.some((domain) => typeof domain !== settings.StringType)
+    ) {
+      throw new TypeError(settings.CharacterDomainsTypeError);
     }
     RequestBudget.validateUsage(budget, usedTokens);
 
-    const settings = GlossaryMatcher.Settings;
+    const normalizedCharacterId = characterId === null ? null : characterId.trim();
+    const charDomainSet = new Set();
+    for (const rawDomain of characterDomains) {
+      const cleanedDomain = rawDomain.trim().toLowerCase();
+      if (cleanedDomain.length > settings.Zero) {
+        charDomainSet.add(cleanedDomain);
+      }
+    }
+
     const normalizedEntries = [];
-    for (let index = 0; index < entries.length; index += 1) {
+    for (let index = settings.Zero; index < entries.length; index += 1) {
       const entry = entries[index];
       if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) {
         throw new TypeError('Each glossary entry must be an object.');
       }
-      if (typeof entry.id !== 'string' || entry.id.trim().length === 0) {
+      if (typeof entry.id !== settings.StringType || entry.id.trim().length === settings.Zero) {
         throw new RangeError('Each glossary entry must have a non-empty string id.');
       }
-      if (typeof entry.term !== 'string' || entry.term.trim().length === 0) {
+      if (typeof entry.term !== settings.StringType || entry.term.trim().length === settings.Zero) {
         throw new RangeError('Each glossary entry must have a non-empty string term.');
       }
-      if (typeof entry.definition !== 'string' || entry.definition.trim().length === 0) {
-        throw new RangeError('Each glossary entry must have a non-empty string definition.');
+      if (typeof entry.definition !== settings.StringType) {
+        throw new TypeError(settings.EntryDefinitionTypeError);
       }
       if (typeof entry.alwaysActive !== 'boolean') {
         throw new TypeError('Each glossary entry must have a boolean alwaysActive flag.');
@@ -154,29 +190,106 @@ export class GlossaryMatcher {
       }
       const rawCategory = entry.category === undefined ? LoreCategory.Default : entry.category;
       const categoryLabel = LoreCategory.label(rawCategory);
-      const rawSecretNotes = entry.secretNotes === undefined ? settings.EmptyText : entry.secretNotes;
-      if (typeof rawSecretNotes !== 'string') {
-        throw new TypeError('Glossary entry secretNotes must be a string.');
+      const rawDeepNotes = entry.deepNotes === undefined ? settings.EmptyText : entry.deepNotes;
+      if (typeof rawDeepNotes !== settings.StringType) {
+        throw new TypeError(settings.EntryDeepNotesTypeError);
       }
+      const rawKnowledgeDomains = entry.knowledgeDomains === undefined ? settings.EmptyList : entry.knowledgeDomains;
+      if (
+        !Array.isArray(rawKnowledgeDomains) ||
+        rawKnowledgeDomains.some((domain) => typeof domain !== settings.StringType)
+      ) {
+        throw new TypeError(settings.EntryKnowledgeDomainsTypeError);
+      }
+      const rawKnownBy = entry.knownBy === undefined ? settings.EmptyList : entry.knownBy;
+      if (!Array.isArray(rawKnownBy) || rawKnownBy.some((knowerId) => typeof knowerId !== settings.StringType)) {
+        throw new TypeError(settings.EntryKnownByTypeError);
+      }
+      const rawSecretNotes = entry.secretNotes === undefined ? settings.EmptyText : entry.secretNotes;
+      if (typeof rawSecretNotes !== settings.StringType) {
+        throw new TypeError(settings.EntrySecretNotesTypeError);
+      }
+      const trimmedDefinition = entry.definition.trim();
+      const trimmedDeepNotes = rawDeepNotes.trim();
       const trimmedSecretNotes = rawSecretNotes.trim();
+      if (
+        trimmedDefinition.length === settings.Zero &&
+        trimmedDeepNotes.length === settings.Zero &&
+        trimmedSecretNotes.length === settings.Zero
+      ) {
+        throw new RangeError(settings.EntryContentRangeError);
+      }
+
+      const knowledgeDomains = [];
+      const seenDomains = new Set();
+      for (const rawDomain of rawKnowledgeDomains) {
+        const cleanedDomain = rawDomain.trim().toLowerCase();
+        if (cleanedDomain.length > settings.Zero && !seenDomains.has(cleanedDomain)) {
+          seenDomains.add(cleanedDomain);
+          knowledgeDomains.push(cleanedDomain);
+        }
+      }
+
+      const knownBy = [];
+      const seenKnowers = new Set();
+      for (const rawKnower of rawKnownBy) {
+        const trimmedKnower = rawKnower.trim();
+        if (trimmedKnower.length > settings.Zero && !seenKnowers.has(trimmedKnower)) {
+          seenKnowers.add(trimmedKnower);
+          knownBy.push(trimmedKnower);
+        }
+      }
+
       const aliases = entry.aliases.map((alias) => {
-        if (typeof alias !== 'string') {
+        if (typeof alias !== settings.StringType) {
           throw new TypeError('Glossary alias must be a string.');
         }
         return alias.trim();
-      }).filter((alias) => alias.length > 0);
+      }).filter((alias) => alias.length > settings.Zero);
+
+      const bodyParts = [];
+      if (filterByCharacterKnowledge) {
+        const hasDeepAccess =
+          trimmedDeepNotes.length > settings.Zero &&
+          (
+            (
+              normalizedCharacterId !== null &&
+              normalizedCharacterId.length > settings.Zero &&
+              knownBy.includes(normalizedCharacterId)
+            ) ||
+            knowledgeDomains.some((domain) => charDomainSet.has(domain))
+          );
+        if (trimmedDefinition.length === settings.Zero && !hasDeepAccess) {
+          continue;
+        }
+        if (trimmedDefinition.length > settings.Zero) {
+          bodyParts.push(trimmedDefinition);
+        }
+        if (hasDeepAccess) {
+          bodyParts.push(`${settings.DeepKnowledgePrefix}${trimmedDeepNotes}`);
+        }
+      } else {
+        if (trimmedDefinition.length > settings.Zero) {
+          bodyParts.push(trimmedDefinition);
+        }
+        if (trimmedDeepNotes.length > settings.Zero) {
+          const domainSuffix = knowledgeDomains.length > settings.Zero
+            ? `${settings.DomainsOpen}${knowledgeDomains.join(settings.CommaSeparator)}${settings.DomainsClose}`
+            : settings.EmptyText;
+          bodyParts.push(`${settings.DeepKnowledgeLabel}${domainSuffix}${settings.ColonSpace}${trimmedDeepNotes}`);
+        }
+        if (includeSecrets && trimmedSecretNotes.length > settings.Zero) {
+          bodyParts.push(`${settings.SecretPrefix}${trimmedSecretNotes}`);
+        }
+      }
 
       const trimmedTerm = entry.term.trim();
-      const trimmedDefinition = entry.definition.trim();
-      const aliasesSuffix = aliases.length > 0
+      const aliasesSuffix = aliases.length > settings.Zero
         ? `${settings.AliasesPrefix}${aliases.join(settings.CommaSeparator)}${settings.AliasesSuffix}`
         : settings.EmptyText;
       const categoryBadge = `${settings.CategoryOpen}${categoryLabel}${settings.CategoryClose}`;
       const header = `${settings.HeadingPrefix}${categoryBadge}${trimmedTerm}${aliasesSuffix}`;
-      const body = `${header}${settings.LineSeparator}${trimmedDefinition}`;
-      const block = includeSecrets && trimmedSecretNotes.length > 0
-        ? `${body}${settings.BlockSeparator}${settings.SecretPrefix}${trimmedSecretNotes}`
-        : body;
+      const block = `${header}${settings.LineSeparator}${bodyParts.join(settings.BlockSeparator)}`;
       normalizedEntries.push({
         id: entry.id,
         term: trimmedTerm,
@@ -305,7 +418,11 @@ export class GlossaryMatcher {
    * @throws {TypeError | RangeError}
    */
   static selectForDirector(options = {}) {
-    return GlossaryMatcher.#select(options, { includeUnmatchedIndex: true, includeSecrets: true });
+    return GlossaryMatcher.#select(options, {
+      includeUnmatchedIndex: true,
+      includeSecrets: true,
+      filterByCharacterKnowledge: false,
+    });
   }
 
   /**
@@ -314,16 +431,24 @@ export class GlossaryMatcher {
    * @throws {TypeError | RangeError}
    */
   static selectForNarrator(options = {}) {
-    return GlossaryMatcher.#select(options, { includeUnmatchedIndex: false, includeSecrets: true });
+    return GlossaryMatcher.#select(options, {
+      includeUnmatchedIndex: false,
+      includeSecrets: true,
+      filterByCharacterKnowledge: false,
+    });
   }
 
   /**
-   * @param {{entries: ReadonlyArray<object>, haystackText?: string, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, usedTokens?: number}} [options]
+   * @param {{entries: ReadonlyArray<object>, haystackText?: string, characterId?: string | null, characterDomains?: ReadonlyArray<string>, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, usedTokens?: number}} [options]
    * @returns {Readonly<{text: string, tokens: number, matchedIds: ReadonlyArray<string>, alwaysIds: ReadonlyArray<string>}>}
    * @throws {TypeError | RangeError}
    */
   static selectForCharacter(options = {}) {
-    return GlossaryMatcher.#select(options, { includeUnmatchedIndex: false, includeSecrets: false });
+    return GlossaryMatcher.#select(options, {
+      includeUnmatchedIndex: false,
+      includeSecrets: false,
+      filterByCharacterKnowledge: true,
+    });
   }
 
   static {

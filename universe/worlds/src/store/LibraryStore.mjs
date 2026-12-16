@@ -115,12 +115,13 @@ export class LibraryStore {
         WHERE ct.id = ?`,
       SelectCharacterTemplateId: 'SELECT id FROM character_templates WHERE id = ?',
       InsertCharacterTemplate: `INSERT INTO character_templates (
-        id, role, label, name, slug, aliases_json, tier, card_json, lorebook_entries_json,
-        avatar_token, avatar_initials, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        id, role, label, name, slug, aliases_json, tier, card_json, knowledge_domains_json,
+        lorebook_entries_json, avatar_token, avatar_initials, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       UpdateCharacterTemplate: `UPDATE character_templates
         SET role = ?, label = ?, name = ?, slug = ?, aliases_json = ?, tier = ?, card_json = ?,
-            lorebook_entries_json = ?, avatar_token = ?, avatar_initials = ?, updated_at = ?
+            knowledge_domains_json = ?, lorebook_entries_json = ?, avatar_token = ?,
+            avatar_initials = ?, updated_at = ?
         WHERE id = ?`,
       DeleteCharacterTemplate: 'DELETE FROM character_templates WHERE id = ?',
       SelectCharacterTemplateAvatar: `SELECT template_id, mime_type, image_blob, prompt, updated_at
@@ -334,6 +335,16 @@ export class LibraryStore {
     if (row === undefined) {
       return null;
     }
+    const settings = LibraryStore.Settings;
+    const rawEntries = JSON.parse(row.entries_json);
+    const normalizedEntries = Array.isArray(rawEntries)
+      ? rawEntries.map((entry) => ({
+          ...entry,
+          deepNotes: typeof entry?.deepNotes === settings.StringType ? entry.deepNotes : settings.EmptyText,
+          knowledgeDomains: Array.isArray(entry?.knowledgeDomains) ? entry.knowledgeDomains : [],
+          knownBy: Array.isArray(entry?.knownBy) ? entry.knownBy : [],
+        }))
+      : [];
     return {
       id: row.id,
       builtinKey: row.builtin_key,
@@ -341,7 +352,7 @@ export class LibraryStore {
       description: row.description,
       tags: JSON.parse(row.tags_json),
       variables: JSON.parse(row.variables_json),
-      entries: JSON.parse(row.entries_json),
+      entries: normalizedEntries,
       defaults: JSON.parse(row.defaults_json),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
@@ -600,6 +611,9 @@ export class LibraryStore {
         aliases: entry.aliases,
         category: entry.category,
         definition: entry.definition,
+        deepNotes: entry.deepNotes,
+        knowledgeDomains: entry.knowledgeDomains,
+        knownBy: [],
         secretNotes: entry.secretNotes,
         alwaysActive: entry.alwaysActive,
         defaultIncluded: true,
@@ -786,6 +800,7 @@ export class LibraryStore {
         ? CharacterTier.Main
         : (validatedPatch.tier ?? existing.tier);
       const nextCard = validatedPatch.card ?? existing.card;
+      const nextKnowledgeDomains = validatedPatch.knowledgeDomains ?? existing.knowledgeDomains;
       const nextLorebook = validatedPatch.lorebookEntries ?? existing.lorebookEntries;
       const nextAvatarToken = validatedPatch.avatarToken ?? existing.avatarToken;
       const nextAvatarInitials = validatedPatch.avatarInitials ?? existing.avatarInitials;
@@ -799,6 +814,7 @@ export class LibraryStore {
         JSON.stringify(nextAliases),
         nextTier,
         JSON.stringify(nextCard.toObject()),
+        JSON.stringify(nextKnowledgeDomains),
         JSON.stringify(nextLorebook),
         nextAvatarToken,
         nextAvatarInitials,
@@ -870,6 +886,7 @@ export class LibraryStore {
           aliases: existing.aliases,
           tier: nextTier,
           card: existing.card.toObject(),
+          knowledgeDomains: existing.knowledgeDomains,
           lorebookEntries: existing.lorebookEntries,
           avatarToken: existing.avatarToken,
           avatarInitials: existing.avatarInitials,
@@ -1084,6 +1101,7 @@ export class LibraryStore {
           aliases: character.aliases,
           tier: resolvedRole === CharacterTemplateRole.Player ? CharacterTier.Main : character.tier,
           card: character.card.toObject(),
+          knowledgeDomains: character.knowledgeDomains,
           lorebookEntries,
           avatarToken: character.avatarToken,
           avatarInitials: character.avatarInitials,
@@ -1148,6 +1166,7 @@ export class LibraryStore {
       JSON.stringify(validated.aliases),
       validated.tier,
       JSON.stringify(validated.card.toObject()),
+      JSON.stringify(validated.knowledgeDomains),
       JSON.stringify(validated.lorebookEntries),
       validated.avatarToken,
       validated.avatarInitials,
@@ -1172,6 +1191,9 @@ export class LibraryStore {
       aliases: JSON.parse(row.aliases_json),
       tier: row.tier,
       card: CharacterCard.fromObject(JSON.parse(row.card_json)),
+      knowledgeDomains: typeof row.knowledge_domains_json === settings.StringType
+        ? JSON.parse(row.knowledge_domains_json)
+        : [],
       lorebookEntries: JSON.parse(row.lorebook_entries_json),
       avatarToken: row.avatar_token,
       avatarInitials: row.avatar_initials,

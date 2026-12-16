@@ -56,6 +56,7 @@ export class CharacterTemplate {
       'aliases',
       'tier',
       'card',
+      'knowledgeDomains',
       'lorebookEntries',
       'avatarToken',
       'avatarInitials',
@@ -69,6 +70,7 @@ export class CharacterTemplate {
       Name: 'name',
       Alias: 'aliases[]',
       Card: 'card',
+      KnowledgeDomains: 'knowledgeDomains',
       LorebookEntry: 'lorebookEntries[]',
       AvatarInitials: 'avatarInitials',
     }),
@@ -286,8 +288,15 @@ export class CharacterTemplate {
       const rawCardObject = rawCard instanceof CharacterCard ? rawCard.toObject() : rawCard;
       result.card = new CharacterCard({
         ...rawCardObject,
+        hiddenFeaturesKnownBy: [],
         filedFactIds: {},
       });
+    }
+
+    if (!partial || raw.knowledgeDomains !== undefined) {
+      result.knowledgeDomains = raw.knowledgeDomains === undefined
+        ? Object.freeze([])
+        : WorldTemplate.normalizeKnowledgeDomains(raw.knowledgeDomains, fields.KnowledgeDomains);
     }
 
     if (!partial || raw.lorebookEntries !== undefined) {

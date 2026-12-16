@@ -2,6 +2,7 @@ export const EntryKind = Object.freeze({
   Direction: 'direction',
   Status: 'status',
   Relationship: 'relationship',
+  Knowledge: 'knowledge',
   Want: 'want',
   Belief: 'belief',
   Like: 'like',
@@ -15,6 +16,7 @@ export const EntryKind = Object.freeze({
     'direction',
     'status',
     'relationship',
+    'knowledge',
     'want',
     'belief',
     'like',
@@ -41,6 +43,9 @@ export const EntryKind = Object.freeze({
       }
       case 'relationship': {
         return 'Relationship';
+      }
+      case 'knowledge': {
+        return 'Knowledge';
       }
       case 'want': {
         return 'Want';

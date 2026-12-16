@@ -4432,3 +4432,207 @@ describe('OpenRouterClient maxReasoningHeadroom ceiling', () => {
     assert.equal(exhaustionPayloads[suite.SecondIndex].max_tokens, suite.BaseMaxTokens);
   });
 });
+
+const TASK_D2_FALLBACK_VISIBILITY_SUITE = Object.freeze({
+  SuiteName: 'Task D2: OpenRouterClient reasoningFallback visibility, ServerLog warnings, and ReplyLog tagging',
+  TestFallbackVisibility: 'marks reasoningFallback, logs serverLog.warn, tags Attempt 2 in ReplyLog with reasoning_fallback, and defaults to false/null on normal completions',
+  TestStreamMandatoryWarnAndValidation: 'validates serverLog constructor option and logs openrouter.reasoning_mandatory_retry when stream() retries None -> Minimal',
+  TempPrefix: 'worlds-or-d2-fallback-',
+  Encoding: 'utf8',
+  ApiKey: 'sk-or-test-d2-fallback',
+  Model: 'deepseek/deepseek-v4.1-flash-1017',
+  CampaignId: 'camp-d2-fallback',
+  RunId: 'run-d2-1',
+  StatusOk: 200,
+  StatusBadRequest: 400,
+  JsonHeaders: Object.freeze({ 'content-type': 'application/json' }),
+  EventStreamHeaders: Object.freeze({ 'content-type': 'text/event-stream' }),
+  NoRetries: Object.freeze([]),
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  BaseMaxTokens: 1500,
+  HeadroomCap: 4000,
+  ExpectedAttemptOneMaxTokens: 5500,
+  NormalReplyText: '=== CONTRADICTIONS\n(none)',
+  FallbackReplyText: '=== CONTRADICTIONS\nF1 | Mara | eyes | bright blue eyes',
+  StreamChunks: Object.freeze([
+    'data: {"choices":[{"delta":{"content":"Streamed prose."},"finish_reason":null}]}\n\n',
+    'data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"cost":0.0001}}\n\n',
+    'data: [DONE]\n\n',
+  ]),
+  StreamExpectedText: 'Streamed prose.',
+  MandatoryBody: JSON.stringify({ error: { message: 'Reasoning is mandatory for this model.' } }),
+  ExhaustedBody: JSON.stringify({
+    choices: [{ message: { content: null }, finish_reason: 'length' }],
+    usage: { prompt_tokens: 100, completion_tokens: 5500, cost: 0.004 },
+  }),
+  FallbackSuccessBody: JSON.stringify({
+    choices: [{ message: { content: '=== CONTRADICTIONS\nF1 | Mara | eyes | bright blue eyes' }, finish_reason: 'stop' }],
+    usage: { prompt_tokens: 100, completion_tokens: 40, cost: 0.0005 },
+  }),
+  Messages: Object.freeze([Object.freeze({ role: 'user', content: 'Check turn for contradictions.' })]),
+  InvalidServerLogs: Object.freeze(['not-an-object', [], {}, { warn: 'not-a-function' }]),
+});
+
+describe(TASK_D2_FALLBACK_VISIBILITY_SUITE.SuiteName, () => {
+  it(TASK_D2_FALLBACK_VISIBILITY_SUITE.TestFallbackVisibility, async () => {
+    const suite = TASK_D2_FALLBACK_VISIBILITY_SUITE;
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
+    try {
+      const replyLog = new ReplyLog({ logDir: tempDir });
+      const warnings = [];
+      const serverLog = {
+        /**
+         * @param {string} scope
+         * @param {Record<string, unknown>} fields
+         * @returns {void}
+         */
+        warn(scope, fields) {
+          warnings.push({ scope, fields });
+        },
+      };
+
+      const normalClient = new OpenRouterClient({
+        apiKeyProvider: () => suite.ApiKey,
+        retryOptions: { delaysMs: suite.NoRetries },
+        replyLog,
+        serverLog,
+        fetchImpl: async () => createCompletionResponse(suite.NormalReplyText),
+      });
+      const normalResult = await normalClient.complete({
+        model: suite.Model,
+        messages: suite.Messages,
+        stage: SpendStage.Pedant,
+        campaignId: suite.CampaignId,
+        reasoning: ReasoningEffort.Low,
+        maxTokens: suite.BaseMaxTokens,
+        maxReasoningHeadroom: suite.HeadroomCap,
+        logContext: { runId: suite.RunId, action: ReplyLogAction.PedantCheck },
+      });
+      assert.equal(normalResult.text, suite.NormalReplyText);
+      assert.equal(normalResult.reasoningFallback, false);
+      assert.equal(normalResult.fallbackFromReasoning, null);
+      assert.equal(warnings.length, suite.Zero);
+
+      let attemptCount = suite.Zero;
+      const fallbackClient = new OpenRouterClient({
+        apiKeyProvider: () => suite.ApiKey,
+        retryOptions: { delaysMs: suite.NoRetries },
+        replyLog,
+        serverLog,
+        fetchImpl: async () => {
+          attemptCount += suite.One;
+          if (attemptCount === suite.One) {
+            return new Response(suite.ExhaustedBody, {
+              status: suite.StatusOk,
+              headers: suite.JsonHeaders,
+            });
+          }
+          return new Response(suite.FallbackSuccessBody, {
+            status: suite.StatusOk,
+            headers: suite.JsonHeaders,
+          });
+        },
+      });
+      const fallbackResult = await fallbackClient.complete({
+        model: suite.Model,
+        messages: suite.Messages,
+        stage: SpendStage.Pedant,
+        campaignId: suite.CampaignId,
+        reasoning: ReasoningEffort.Low,
+        maxTokens: suite.BaseMaxTokens,
+        maxReasoningHeadroom: suite.HeadroomCap,
+        logContext: { runId: suite.RunId, action: ReplyLogAction.PedantCheck },
+      });
+
+      assert.equal(attemptCount, suite.Two);
+      assert.equal(fallbackResult.text, suite.FallbackReplyText);
+      assert.equal(fallbackResult.reasoningFallback, true);
+      assert.equal(fallbackResult.fallbackFromReasoning, ReasoningEffort.Low);
+      assert.equal(warnings.length, suite.One);
+      assert.deepEqual(warnings[suite.Zero], {
+        scope: OpenRouterClient.Settings.LogScopeReasoningFallback,
+        fields: {
+          model: suite.Model,
+          stage: SpendStage.Pedant,
+          fromReasoning: ReasoningEffort.Low,
+          maxTokens: suite.ExpectedAttemptOneMaxTokens,
+        },
+      });
+
+      const logFiles = fs.readdirSync(tempDir);
+      assert.equal(logFiles.length, suite.One);
+      const logLines = fs
+        .readFileSync(path.join(tempDir, logFiles[suite.Zero]), suite.Encoding)
+        .trim()
+        .split(ReplyLog.Settings.Newline)
+        .map((lineText) => JSON.parse(lineText));
+      const fallbackEntries = logLines.filter((entry) => entry.action === ReplyLogAction.ReasoningFallback);
+      assert.equal(fallbackEntries.length, suite.One);
+      assert.equal(fallbackEntries[suite.Zero].runId, suite.RunId);
+      assert.equal(fallbackEntries[suite.Zero].sampling.reasoning, ReasoningEffort.None);
+      assert.equal(fallbackEntries[suite.Zero].reply, suite.FallbackReplyText);
+    } finally {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it(TASK_D2_FALLBACK_VISIBILITY_SUITE.TestStreamMandatoryWarnAndValidation, async () => {
+    const suite = TASK_D2_FALLBACK_VISIBILITY_SUITE;
+    for (const invalidLog of suite.InvalidServerLogs) {
+      assert.throws(
+        () => new OpenRouterClient({ apiKeyProvider: () => suite.ApiKey, serverLog: invalidLog }),
+        (error) => error instanceof TypeError && error.message === OpenRouterClient.Settings.InvalidServerLogMessage,
+      );
+    }
+
+    const warnings = [];
+    const serverLog = {
+      /**
+       * @param {string} scope
+       * @param {Record<string, unknown>} fields
+       * @returns {void}
+       */
+      warn(scope, fields) {
+        warnings.push({ scope, fields });
+      },
+    };
+    let streamAttempts = suite.Zero;
+    const streamClient = new OpenRouterClient({
+      apiKeyProvider: () => suite.ApiKey,
+      retryOptions: { delaysMs: suite.NoRetries },
+      serverLog,
+      fetchImpl: async () => {
+        streamAttempts += suite.One;
+        if (streamAttempts === suite.One) {
+          return new Response(suite.MandatoryBody, {
+            status: suite.StatusBadRequest,
+            headers: suite.JsonHeaders,
+          });
+        }
+        return new Response(createChunkedStream(suite.StreamChunks), {
+          status: suite.StatusOk,
+          headers: suite.EventStreamHeaders,
+        });
+      },
+    });
+    const streamResult = await streamClient.stream({
+      model: suite.Model,
+      messages: suite.Messages,
+      stage: SpendStage.Composer,
+      reasoning: ReasoningEffort.None,
+      maxTokens: suite.BaseMaxTokens,
+    });
+    assert.equal(streamAttempts, suite.Two);
+    assert.equal(streamResult.text, suite.StreamExpectedText);
+    assert.equal(warnings.length, suite.One);
+    assert.deepEqual(warnings[suite.Zero], {
+      scope: OpenRouterClient.Settings.LogScopeReasoningMandatoryRetry,
+      fields: {
+        model: suite.Model,
+        stage: SpendStage.Composer,
+      },
+    });
+  });
+});

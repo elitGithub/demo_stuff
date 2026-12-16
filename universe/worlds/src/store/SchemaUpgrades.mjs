@@ -2,13 +2,18 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import { EncounterNpcRoster } from '../engine/EncounterNpcRoster.mjs';
 import { ModelCatalog } from '../openrouter/ModelCatalog.mjs';
+import { CardFiling } from '../scribe/CardFiling.mjs';
+import { ScribeCategory } from '../scribe/ScribeCategory.mjs';
+import { ScribeLogCore } from '../scribe/ScribeLogCore.mjs';
+import { ScribeReplay } from '../scribe/ScribeReplay.mjs';
 import { CampaignModelSettings } from './CampaignModelSettings.mjs';
 import { CampaignProtocolCopy } from './CampaignProtocolCopy.mjs';
 import { CharacterCard } from './CharacterCard.mjs';
 import { RuleDefaults } from './RuleDefaults.mjs';
+import { SceneStyle } from './enums/SceneStyle.mjs';
 
 export class SchemaUpgrades {
-  static Latest = 16;
+  static Latest = 21;
 
   static Settings = Object.freeze({
     SceneStylesKey: 'sceneStyles',
@@ -170,6 +175,183 @@ export class SchemaUpgrades {
     )`,
     CreateCampaignBuilderDraftsIndexSql: `CREATE INDEX IF NOT EXISTS idx_campaign_builder_drafts_updated_at
       ON campaign_builder_drafts (updated_at DESC, id DESC)`,
+    CampaignSceneStylesTable: 'campaign_scene_styles',
+    CustomizedColumn: 'customized',
+    AddStyleCustomizedSql: 'ALTER TABLE campaign_scene_styles ADD COLUMN customized INTEGER NOT NULL DEFAULT 0 CHECK (customized IN (0, 1))',
+    CampaignRulesTable: 'campaign_rules',
+    TextCustomizedColumn: 'text_customized',
+    AddRuleTextCustomizedSql: 'ALTER TABLE campaign_rules ADD COLUMN text_customized INTEGER NOT NULL DEFAULT 0 CHECK (text_customized IN (0, 1))',
+    SelectAllCampaignStylesSql: 'SELECT campaign_id, style, text FROM campaign_scene_styles',
+    UpdateCampaignStyleMigrationSql: 'UPDATE campaign_scene_styles SET text = ?, customized = ? WHERE campaign_id = ? AND style = ?',
+    SelectAllCampaignRulesSql: 'SELECT id, rule_id, text FROM campaign_rules',
+    UpdateCampaignRuleMigrationSql: 'UPDATE campaign_rules SET text = ?, text_customized = ? WHERE id = ?',
+    BrainAutoApplyColumn: 'brain_auto_apply',
+    AddBrainAutoApplySql: 'ALTER TABLE campaigns ADD COLUMN brain_auto_apply INTEGER CHECK (brain_auto_apply IS NULL OR brain_auto_apply IN (0, 1))',
+    BrainSummariesTable: 'brain_summaries',
+    SceneNumberColumn: 'scene_number',
+    AddBrainSummarySceneNumberSql: 'ALTER TABLE brain_summaries ADD COLUMN scene_number INTEGER CHECK (scene_number IS NULL OR scene_number >= 1)',
+    DeepNotesColumn: 'deep_notes',
+    KnowledgeDomainsColumn: 'knowledge_domains_json',
+    CreateGlossaryEntriesNewSql: `CREATE TABLE glossary_entries_new (
+      id TEXT PRIMARY KEY,
+      campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+      term TEXT NOT NULL CHECK (length(trim(term)) > 0),
+      aliases_json TEXT NOT NULL DEFAULT '[]',
+      definition TEXT NOT NULL DEFAULT '',
+      deep_notes TEXT NOT NULL DEFAULT '',
+      knowledge_domains_json TEXT NOT NULL DEFAULT '[]',
+      known_by_json TEXT NOT NULL DEFAULT '[]',
+      category TEXT NOT NULL DEFAULT 'lore' CHECK (category IN ('faction', 'location', 'lore', 'rule', 'item', 'other')),
+      secret_notes TEXT NOT NULL DEFAULT '',
+      always_active INTEGER NOT NULL DEFAULT 0 CHECK (always_active IN (0, 1)),
+      position INTEGER NOT NULL CHECK (position >= 1),
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      CHECK (length(trim(definition)) > 0 OR length(trim(deep_notes)) > 0 OR length(trim(secret_notes)) > 0)
+    )`,
+    CopyGlossaryEntriesToNewSql: `INSERT INTO glossary_entries_new (
+      id, campaign_id, term, aliases_json, definition, deep_notes,
+      knowledge_domains_json, known_by_json, category, secret_notes,
+      always_active, position, created_at, updated_at
+    )
+    SELECT
+      id, campaign_id, term, aliases_json, definition, '',
+      '[]', '[]', category, secret_notes,
+      always_active, position, created_at, updated_at
+    FROM glossary_entries`,
+    DropOldGlossaryEntriesSql: 'DROP TABLE glossary_entries',
+    RenameNewGlossaryEntriesSql: 'ALTER TABLE glossary_entries_new RENAME TO glossary_entries',
+    CreateGlossaryCampaignPosIndexSql:
+      'CREATE INDEX IF NOT EXISTS idx_glossary_campaign_pos ON glossary_entries (campaign_id, always_active DESC, position ASC, id ASC)',
+    AddCharacterKnowledgeDomainsSql:
+      "ALTER TABLE characters ADD COLUMN knowledge_domains_json TEXT NOT NULL DEFAULT '[]'",
+    CharacterTemplatesTable: 'character_templates',
+    AddCharacterTemplateKnowledgeDomainsSql:
+      "ALTER TABLE character_templates ADD COLUMN knowledge_domains_json TEXT NOT NULL DEFAULT '[]'",
+    AddEncounterNpcKnowledgeDomainsSql:
+      "ALTER TABLE encounter_npcs ADD COLUMN knowledge_domains_json TEXT NOT NULL DEFAULT '[]'",
+    SelectScribeBooksSql: 'SELECT campaign_id, book_json FROM scribe_books',
+    SelectCampaignTurnOrderSql: 'SELECT id, seq FROM turns WHERE campaign_id = ? ORDER BY seq ASC',
+    SelectCampaignCharacterCardsSql: 'SELECT id, card_json FROM characters WHERE campaign_id = ?',
+    UpdateScribeBookJsonSql: 'UPDATE scribe_books SET book_json = ? WHERE campaign_id = ?',
+    KnownByColumn: 'known_by_json',
+    CardEntriesTable: 'card_entries',
+    BrainProposalsTable: 'brain_proposals',
+    CreateGlossaryEntryKnowersTableSql: `CREATE TABLE IF NOT EXISTS glossary_entry_knowers (
+      glossary_entry_id TEXT NOT NULL REFERENCES glossary_entries(id) ON DELETE CASCADE,
+      character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+      PRIMARY KEY (glossary_entry_id, character_id)
+    )`,
+    CreateGlossaryEntryKnowersIndexSql: `CREATE INDEX IF NOT EXISTS idx_glossary_entry_knowers_character
+      ON glossary_entry_knowers (character_id, glossary_entry_id)`,
+    CreateHiddenFeatureKnowersTableSql: `CREATE TABLE IF NOT EXISTS character_hidden_feature_knowers (
+      subject_character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+      knower_character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+      PRIMARY KEY (subject_character_id, knower_character_id),
+      CHECK (subject_character_id <> knower_character_id)
+    )`,
+    CreateHiddenFeatureKnowersIndexSql: `CREATE INDEX IF NOT EXISTS idx_hidden_feature_knowers_knower
+      ON character_hidden_feature_knowers (knower_character_id, subject_character_id)`,
+    SelectAllCharactersCampaignSql: 'SELECT id, campaign_id FROM characters',
+    SelectGlossaryKnownBySql: 'SELECT id, campaign_id, known_by_json FROM glossary_entries',
+    InsertGlossaryKnowerSql: 'INSERT OR IGNORE INTO glossary_entry_knowers (glossary_entry_id, character_id) VALUES (?, ?)',
+    CreateGlossaryEntriesV21Sql: `CREATE TABLE glossary_entries_v21 (
+      id TEXT PRIMARY KEY,
+      campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+      term TEXT NOT NULL CHECK (length(trim(term)) > 0),
+      aliases_json TEXT NOT NULL DEFAULT '[]',
+      definition TEXT NOT NULL DEFAULT '',
+      deep_notes TEXT NOT NULL DEFAULT '',
+      knowledge_domains_json TEXT NOT NULL DEFAULT '[]',
+      category TEXT NOT NULL DEFAULT 'lore' CHECK (category IN ('faction', 'location', 'lore', 'rule', 'item', 'other')),
+      secret_notes TEXT NOT NULL DEFAULT '',
+      always_active INTEGER NOT NULL DEFAULT 0 CHECK (always_active IN (0, 1)),
+      position INTEGER NOT NULL CHECK (position >= 1),
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      CHECK (length(trim(definition)) > 0 OR length(trim(deep_notes)) > 0 OR length(trim(secret_notes)) > 0)
+    )`,
+    CopyGlossaryEntriesV21Sql: `INSERT INTO glossary_entries_v21 (
+      id, campaign_id, term, aliases_json, definition, deep_notes,
+      knowledge_domains_json, category, secret_notes,
+      always_active, position, created_at, updated_at
+    )
+    SELECT
+      id, campaign_id, term, aliases_json, definition, deep_notes,
+      knowledge_domains_json, category, secret_notes,
+      always_active, position, created_at, updated_at
+    FROM glossary_entries`,
+    RenameGlossaryEntriesV21Sql: 'ALTER TABLE glossary_entries_v21 RENAME TO glossary_entries',
+    SelectAllCharacterCardsSql: 'SELECT id, campaign_id, card_json FROM characters',
+    InsertHiddenFeatureKnowerSql: 'INSERT OR IGNORE INTO character_hidden_feature_knowers (subject_character_id, knower_character_id) VALUES (?, ?)',
+    UpdateCharacterCardJsonSql: 'UPDATE characters SET card_json = ? WHERE id = ?',
+    CreateCardEntriesV21Sql: `CREATE TABLE card_entries_v21 (
+      id TEXT PRIMARY KEY,
+      campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+      character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL CHECK (kind IN ('direction', 'status', 'relationship', 'knowledge', 'want', 'belief', 'like', 'dislike',
+        'sexual_preference', 'trait', 'habit', 'ability', 'other')),
+      about_name TEXT,
+      about_character_id TEXT REFERENCES characters(id) ON DELETE SET NULL,
+      text TEXT NOT NULL CHECK (length(trim(text)) > 0),
+      author TEXT NOT NULL CHECK (author IN ('operator', 'round')),
+      round_character_id TEXT REFERENCES brain_round_characters(id) ON DELETE SET NULL,
+      retired_by_round_character_id TEXT REFERENCES brain_round_characters(id) ON DELETE SET NULL,
+      state TEXT NOT NULL CHECK (state IN ('current', 'replaced', 'retired')),
+      replaces_entry_id TEXT REFERENCES card_entries(id) ON DELETE SET NULL,
+      position INTEGER NOT NULL CHECK (position >= 1),
+      needs_review INTEGER NOT NULL DEFAULT 0 CHECK (needs_review IN (0, 1)),
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      CHECK (
+        (kind = 'relationship' AND about_name IS NOT NULL AND length(trim(about_name)) > 0)
+        OR (kind = 'knowledge' AND (
+          (about_name IS NULL AND about_character_id IS NULL)
+          OR (about_name IS NOT NULL AND length(trim(about_name)) > 0)
+        ))
+        OR (kind NOT IN ('relationship', 'knowledge') AND about_name IS NULL AND about_character_id IS NULL)
+      )
+    )`,
+    CopyCardEntriesV21Sql: `INSERT INTO card_entries_v21 (
+      id, campaign_id, character_id, kind, about_name, about_character_id, text, author,
+      round_character_id, retired_by_round_character_id, state, replaces_entry_id, position,
+      needs_review, created_at, updated_at
+    )
+    SELECT
+      id, campaign_id, character_id, kind, about_name, about_character_id, text, author,
+      round_character_id, retired_by_round_character_id, state, replaces_entry_id, position,
+      needs_review, created_at, updated_at
+    FROM card_entries`,
+    DropOldCardEntriesSql: 'DROP TABLE card_entries',
+    RenameCardEntriesV21Sql: 'ALTER TABLE card_entries_v21 RENAME TO card_entries',
+    CreateCardEntriesIndexSql: 'CREATE INDEX IF NOT EXISTS idx_card_entries_character_state ON card_entries(character_id, state, kind, position)',
+    CreateBrainProposalsV21Sql: `CREATE TABLE brain_proposals_v21 (
+      id TEXT PRIMARY KEY,
+      campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+      round_character_id TEXT NOT NULL REFERENCES brain_round_characters(id) ON DELETE CASCADE,
+      character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+      action TEXT NOT NULL CHECK (action IN ('add', 'replace', 'retire', 'field')),
+      entry_id TEXT REFERENCES card_entries(id) ON DELETE CASCADE,
+      kind TEXT CHECK (kind IS NULL OR kind IN ('direction', 'status', 'relationship', 'knowledge', 'want', 'belief', 'like',
+        'dislike', 'sexual_preference', 'trait', 'habit', 'ability', 'other')),
+      about_name TEXT,
+      field TEXT,
+      text TEXT,
+      state TEXT NOT NULL CHECK (state IN ('pending', 'accepted', 'dropped')),
+      created_at TEXT NOT NULL,
+      decided_at TEXT
+    )`,
+    CopyBrainProposalsV21Sql: `INSERT INTO brain_proposals_v21 (
+      id, campaign_id, round_character_id, character_id, action, entry_id, kind, about_name,
+      field, text, state, created_at, decided_at
+    )
+    SELECT
+      id, campaign_id, round_character_id, character_id, action, entry_id, kind, about_name,
+      field, text, state, created_at, decided_at
+    FROM brain_proposals`,
+    DropOldBrainProposalsSql: 'DROP TABLE brain_proposals',
+    RenameBrainProposalsV21Sql: 'ALTER TABLE brain_proposals_v21 RENAME TO brain_proposals',
+    CreateBrainProposalsIndexSql: 'CREATE INDEX IF NOT EXISTS idx_brain_proposals_campaign_state ON brain_proposals(campaign_id, state)',
   });
 
   static steps = Object.freeze([
@@ -672,6 +854,352 @@ export class SchemaUpgrades {
         const settings = SchemaUpgrades.Settings;
         db.exec(settings.CreateCampaignBuilderDraftsTableSql);
         db.exec(settings.CreateCampaignBuilderDraftsIndexSql);
+      },
+    }),
+    Object.freeze({
+      version: 17,
+
+      /**
+       * @param {import('node:sqlite').DatabaseSync} db
+       * @returns {void}
+       * @throws {Error}
+       */
+      apply(db) {
+        const settings = SchemaUpgrades.Settings;
+        if (!SchemaUpgrades.hasColumn(db, settings.CampaignSceneStylesTable, settings.CustomizedColumn)) {
+          db.exec(settings.AddStyleCustomizedSql);
+        }
+        if (!SchemaUpgrades.hasColumn(db, settings.CampaignRulesTable, settings.TextCustomizedColumn)) {
+          db.exec(settings.AddRuleTextCustomizedSql);
+        }
+
+        const styleSettingRow = db.prepare(settings.SelectSettingSql).get(settings.SceneStylesKey);
+        if (styleSettingRow !== undefined && typeof styleSettingRow.value_json === settings.StringType) {
+          let parsedStyles = null;
+          try {
+            parsedStyles = JSON.parse(styleSettingRow.value_json);
+          } catch {
+            parsedStyles = null;
+          }
+          if (SchemaUpgrades.#isPlainObject(parsedStyles)) {
+            const overridesOnly = {};
+            for (const styleKey of SceneStyle.EditableValues) {
+              if (
+                Object.hasOwn(parsedStyles, styleKey) &&
+                typeof parsedStyles[styleKey] === settings.StringType &&
+                !SceneStyle.isStockDefaultText(styleKey, parsedStyles[styleKey])
+              ) {
+                overridesOnly[styleKey] = parsedStyles[styleKey];
+              }
+            }
+            const nextJson = JSON.stringify(overridesOnly);
+            if (nextJson !== styleSettingRow.value_json) {
+              db.prepare(settings.UpdateSettingSql).run(nextJson, settings.SceneStylesKey);
+            }
+          }
+        }
+
+        const updateStyleStmt = db.prepare(settings.UpdateCampaignStyleMigrationSql);
+        for (const styleRow of db.prepare(settings.SelectAllCampaignStylesSql).all()) {
+          if (SceneStyle.isStockDefaultText(styleRow.style, styleRow.text)) {
+            updateStyleStmt.run(
+              SceneStyle.Defaults[styleRow.style],
+              CampaignProtocolCopy.Settings.DisabledFlag,
+              styleRow.campaign_id,
+              styleRow.style,
+            );
+          } else {
+            updateStyleStmt.run(
+              styleRow.text,
+              CampaignProtocolCopy.Settings.EnabledFlag,
+              styleRow.campaign_id,
+              styleRow.style,
+            );
+          }
+        }
+
+        const ruleDefaults = new RuleDefaults();
+        const updateRuleStmt = db.prepare(settings.UpdateCampaignRuleMigrationSql);
+        for (const ruleRow of db.prepare(settings.SelectAllCampaignRulesSql).all()) {
+          const currentRule = ruleDefaults.byId(ruleRow.rule_id);
+          if (currentRule !== null && ruleDefaults.isStockDefaultText(ruleRow.rule_id, ruleRow.text)) {
+            updateRuleStmt.run(
+              currentRule.text,
+              CampaignProtocolCopy.Settings.DisabledFlag,
+              ruleRow.id,
+            );
+          } else {
+            updateRuleStmt.run(
+              ruleRow.text,
+              CampaignProtocolCopy.Settings.EnabledFlag,
+              ruleRow.id,
+            );
+          }
+        }
+      },
+    }),
+    Object.freeze({
+      version: 18,
+
+      /**
+       * @param {import('node:sqlite').DatabaseSync} db
+       * @returns {void}
+       * @throws {Error}
+       */
+      apply(db) {
+        const settings = SchemaUpgrades.Settings;
+        if (!SchemaUpgrades.hasColumn(db, settings.CampaignsTable, settings.BrainAutoApplyColumn)) {
+          db.exec(settings.AddBrainAutoApplySql);
+        }
+        if (!SchemaUpgrades.hasColumn(db, settings.BrainSummariesTable, settings.SceneNumberColumn)) {
+          db.exec(settings.AddBrainSummarySceneNumberSql);
+        }
+      },
+    }),
+    Object.freeze({
+      version: 19,
+
+      /**
+       * @param {import('node:sqlite').DatabaseSync} db
+       * @returns {void}
+       * @throws {Error}
+       */
+      apply(db) {
+        const settings = SchemaUpgrades.Settings;
+        if (!SchemaUpgrades.hasColumn(db, settings.GlossaryEntriesTable, settings.DeepNotesColumn)) {
+          db.exec(settings.CreateGlossaryEntriesNewSql);
+          db.exec(settings.CopyGlossaryEntriesToNewSql);
+          db.exec(settings.DropOldGlossaryEntriesSql);
+          db.exec(settings.RenameNewGlossaryEntriesSql);
+          db.exec(settings.CreateGlossaryCampaignPosIndexSql);
+        }
+        if (!SchemaUpgrades.hasColumn(db, settings.CharactersTable, settings.KnowledgeDomainsColumn)) {
+          db.exec(settings.AddCharacterKnowledgeDomainsSql);
+        }
+        if (!SchemaUpgrades.hasColumn(db, settings.CharacterTemplatesTable, settings.KnowledgeDomainsColumn)) {
+          db.exec(settings.AddCharacterTemplateKnowledgeDomainsSql);
+        }
+        if (!SchemaUpgrades.hasColumn(db, settings.EncounterNpcsTable, settings.KnowledgeDomainsColumn)) {
+          db.exec(settings.AddEncounterNpcKnowledgeDomainsSql);
+        }
+      },
+    }),
+    Object.freeze({
+      version: 20,
+
+      /**
+       * @param {import('node:sqlite').DatabaseSync} db
+       * @returns {void}
+       * @throws {Error}
+       */
+      apply(db) {
+        const settings = SchemaUpgrades.Settings;
+        if (
+          !SchemaUpgrades.hasTable(db, settings.ScribeBooksTable) ||
+          !SchemaUpgrades.hasTable(db, settings.CharactersTable)
+        ) {
+          return;
+        }
+        const selectTurnsStmt = db.prepare(settings.SelectCampaignTurnOrderSql);
+        const selectCardsStmt = db.prepare(settings.SelectCampaignCharacterCardsSql);
+        const updateBookStmt = db.prepare(settings.UpdateScribeBookJsonSql);
+        const books = db.prepare(settings.SelectScribeBooksSql).all();
+
+        for (const bookRow of books) {
+          if (typeof bookRow.book_json !== settings.StringType) {
+            continue;
+          }
+          let log = null;
+          try {
+            log = JSON.parse(bookRow.book_json);
+          } catch {
+            continue;
+          }
+          if (
+            !SchemaUpgrades.#isPlainObject(log) ||
+            !Array.isArray(log.entries) ||
+            !Number.isInteger(log.revision)
+          ) {
+            continue;
+          }
+          const turnRows = selectTurnsStmt.all(bookRow.campaign_id);
+          const order = turnRows.map((turnRow) => ({ id: turnRow.id, position: Number(turnRow.seq) }));
+          let state = ScribeReplay.run(log, order);
+          let bookChanged = false;
+
+          for (const characterRow of selectCardsStmt.all(bookRow.campaign_id)) {
+            if (typeof characterRow.card_json !== settings.StringType) {
+              continue;
+            }
+            let parsedCard = null;
+            try {
+              parsedCard = JSON.parse(characterRow.card_json);
+            } catch {
+              continue;
+            }
+            if (
+              !SchemaUpgrades.#isPlainObject(parsedCard) ||
+              !SchemaUpgrades.#isPlainObject(parsedCard.filedFactIds)
+            ) {
+              continue;
+            }
+            const rawFeatureFactId = parsedCard.filedFactIds[CharacterCard.Field.Features];
+            if (typeof rawFeatureFactId !== settings.StringType || rawFeatureFactId.trim().length === settings.Zero) {
+              continue;
+            }
+            const featureFactId = rawFeatureFactId.trim();
+            const featureFact = state.facts.find((fact) => fact.id === featureFactId);
+            if (
+              featureFact === undefined ||
+              !ScribeReplay.live(featureFact) ||
+              featureFact.position !== CardFiling.CardPosition ||
+              featureFact.origin !== ScribeLogCore.Origin.Operator ||
+              featureFact.category !== ScribeCategory.Names.Feature ||
+              featureFact.hidden !== true ||
+              featureFact.widened === ScribeLogCore.Settings.Everyone
+            ) {
+              continue;
+            }
+            ScribeLogCore.rule(log, state, {
+              type: ScribeLogCore.Ruling.Widen,
+              fact: featureFact.id,
+              to: ScribeLogCore.Settings.Everyone,
+              exact: true,
+            });
+            state = ScribeReplay.run(log, order);
+            bookChanged = true;
+          }
+
+          if (bookChanged) {
+            updateBookStmt.run(JSON.stringify(log), bookRow.campaign_id);
+          }
+        }
+      },
+    }),
+    Object.freeze({
+      version: 21,
+
+      /**
+       * @param {import('node:sqlite').DatabaseSync} db
+       * @returns {void}
+       * @throws {Error}
+       */
+      apply(db) {
+        const settings = SchemaUpgrades.Settings;
+        db.exec(settings.CreateGlossaryEntryKnowersTableSql);
+        db.exec(settings.CreateGlossaryEntryKnowersIndexSql);
+        db.exec(settings.CreateHiddenFeatureKnowersTableSql);
+        db.exec(settings.CreateHiddenFeatureKnowersIndexSql);
+
+        const characterIdsByCampaign = new Map();
+        if (SchemaUpgrades.hasTable(db, settings.CharactersTable)) {
+          for (const characterRow of db.prepare(settings.SelectAllCharactersCampaignSql).all()) {
+            let campaignCharacters = characterIdsByCampaign.get(characterRow.campaign_id);
+            if (campaignCharacters === undefined) {
+              campaignCharacters = new Set();
+              characterIdsByCampaign.set(characterRow.campaign_id, campaignCharacters);
+            }
+            campaignCharacters.add(characterRow.id);
+          }
+        }
+
+        if (
+          SchemaUpgrades.hasTable(db, settings.GlossaryEntriesTable) &&
+          SchemaUpgrades.hasColumn(db, settings.GlossaryEntriesTable, settings.KnownByColumn)
+        ) {
+          const insertGlossaryKnowerStmt = db.prepare(settings.InsertGlossaryKnowerSql);
+          for (const glossaryRow of db.prepare(settings.SelectGlossaryKnownBySql).all()) {
+            if (typeof glossaryRow.known_by_json !== settings.StringType) {
+              continue;
+            }
+            let parsedKnownBy = null;
+            try {
+              parsedKnownBy = JSON.parse(glossaryRow.known_by_json);
+            } catch {
+              continue;
+            }
+            if (!Array.isArray(parsedKnownBy)) {
+              continue;
+            }
+            const campaignCharacters = characterIdsByCampaign.get(glossaryRow.campaign_id);
+            if (campaignCharacters === undefined) {
+              continue;
+            }
+            for (const rawKnowerId of parsedKnownBy) {
+              if (typeof rawKnowerId !== settings.StringType) {
+                continue;
+              }
+              const trimmedKnowerId = rawKnowerId.trim();
+              if (trimmedKnowerId.length > settings.Zero && campaignCharacters.has(trimmedKnowerId)) {
+                insertGlossaryKnowerStmt.run(glossaryRow.id, trimmedKnowerId);
+              }
+            }
+          }
+          db.exec(settings.CreateGlossaryEntriesV21Sql);
+          db.exec(settings.CopyGlossaryEntriesV21Sql);
+          db.exec(settings.DropOldGlossaryEntriesSql);
+          db.exec(settings.RenameGlossaryEntriesV21Sql);
+          db.exec(settings.CreateGlossaryCampaignPosIndexSql);
+        }
+
+        if (SchemaUpgrades.hasTable(db, settings.CharactersTable)) {
+          const insertHiddenKnowerStmt = db.prepare(settings.InsertHiddenFeatureKnowerSql);
+          const updateCharacterCardStmt = db.prepare(settings.UpdateCharacterCardJsonSql);
+          const hiddenKnownByKey = CharacterCard.SpecialField.HiddenFeaturesKnownBy;
+          for (const characterRow of db.prepare(settings.SelectAllCharacterCardsSql).all()) {
+            if (typeof characterRow.card_json !== settings.StringType) {
+              continue;
+            }
+            let parsedCard = null;
+            try {
+              parsedCard = JSON.parse(characterRow.card_json);
+            } catch {
+              continue;
+            }
+            if (!SchemaUpgrades.#isPlainObject(parsedCard)) {
+              continue;
+            }
+            const rawKnownBy = parsedCard[hiddenKnownByKey];
+            if (Array.isArray(rawKnownBy)) {
+              const campaignCharacters = characterIdsByCampaign.get(characterRow.campaign_id);
+              if (campaignCharacters !== undefined) {
+                for (const rawKnowerId of rawKnownBy) {
+                  if (typeof rawKnowerId !== settings.StringType) {
+                    continue;
+                  }
+                  const trimmedKnowerId = rawKnowerId.trim();
+                  if (
+                    trimmedKnowerId.length > settings.Zero &&
+                    trimmedKnowerId !== characterRow.id &&
+                    campaignCharacters.has(trimmedKnowerId)
+                  ) {
+                    insertHiddenKnowerStmt.run(characterRow.id, trimmedKnowerId);
+                  }
+                }
+              }
+            }
+            if (Object.hasOwn(parsedCard, hiddenKnownByKey)) {
+              delete parsedCard[hiddenKnownByKey];
+              updateCharacterCardStmt.run(JSON.stringify(parsedCard), characterRow.id);
+            }
+          }
+        }
+
+        if (SchemaUpgrades.hasTable(db, settings.CardEntriesTable)) {
+          db.exec(settings.CreateCardEntriesV21Sql);
+          db.exec(settings.CopyCardEntriesV21Sql);
+          db.exec(settings.DropOldCardEntriesSql);
+          db.exec(settings.RenameCardEntriesV21Sql);
+          db.exec(settings.CreateCardEntriesIndexSql);
+        }
+
+        if (SchemaUpgrades.hasTable(db, settings.BrainProposalsTable)) {
+          db.exec(settings.CreateBrainProposalsV21Sql);
+          db.exec(settings.CopyBrainProposalsV21Sql);
+          db.exec(settings.DropOldBrainProposalsSql);
+          db.exec(settings.RenameBrainProposalsV21Sql);
+          db.exec(settings.CreateBrainProposalsIndexSql);
+        }
       },
     }),
   ]);

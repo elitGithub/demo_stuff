@@ -7,6 +7,7 @@ import { RequestBudget } from '../src/engine/RequestBudget.mjs';
 import { ReplyLogAction } from '../src/openrouter/ReplyLogAction.mjs';
 import { BookPassService } from '../src/scribe/BookPassService.mjs';
 import { ScribeAnswer } from '../src/scribe/ScribeAnswer.mjs';
+import { ScribeKnowledge } from '../src/scribe/ScribeKnowledge.mjs';
 import { ScribeLogCore } from '../src/scribe/ScribeLogCore.mjs';
 import { ScribeOperationFilter } from '../src/scribe/ScribeOperationFilter.mjs';
 import { ScribeReplay } from '../src/scribe/ScribeReplay.mjs';
@@ -32,9 +33,11 @@ const Suite = Object.freeze({
   TightContextLength: 4500,
   TinyContextLength: 3200,
   TranscriptTightContextLength: 4100,
-  TrimContextLength: 4250,
+  TrimContextLength: 3750,
   RepairMarginTokens: 5,
   ThreeThousand: 3000,
+  CappedMaxTokens: 2500,
+  ExpectedReasoningHeadroom: 2000,
   LongPaddingRepeat: 900,
   MediumPaddingRepeat: 320,
   PaddingUnit: 'harbor ',
@@ -859,7 +862,7 @@ describe('BookPassService', () => {
     }
   });
 
-  it('uses capped maxTokens (min(replyReserve, 3000)) for both RequestBudget and client.complete', async () => {
+  it('uses capped maxTokens (min(replyReserve, 2500)) and maxReasoningHeadroom (2000) for both RequestBudget and client.complete', async () => {
     const { store, campaign } = createSeededWorld();
     try {
       store.updateSettings({ replyReserve: Suite.EightThousand });
@@ -882,7 +885,8 @@ describe('BookPassService', () => {
       });
       assert.equal(result.ran, true);
       assert.equal(calls.length, Suite.One);
-      assert.equal(calls[Suite.Zero].maxTokens, Suite.ThreeThousand);
+      assert.equal(calls[Suite.Zero].maxTokens, Suite.CappedMaxTokens);
+      assert.equal(calls[Suite.Zero].maxReasoningHeadroom, Suite.ExpectedReasoningHeadroom);
     } finally {
       store.close();
     }
@@ -1033,12 +1037,12 @@ describe('BookPassService', () => {
 
       const measureBudget = RequestBudget.create({
         contextLength: null,
-        replyReserve: Suite.ThreeThousand,
+        replyReserve: Suite.CappedMaxTokens,
         charsPerToken: RequestBudget.charsPerToken({ store, model: Suite.Models.BookPass }),
       });
       const exactUsedTokens =
         measureBudget.estimate(BookPassService.Prompt) + measureBudget.estimate(sentPrompt);
-      const tightRepairContext = Suite.ThreeThousand + exactUsedTokens + Suite.RepairMarginTokens;
+      const tightRepairContext = Suite.CappedMaxTokens + exactUsedTokens + Suite.RepairMarginTokens;
       const repairBudgetCatalog = {
         /**
          * @returns {number}
@@ -1058,6 +1062,89 @@ describe('BookPassService', () => {
         Suite.Errors.RepairBudgetExceeded,
       );
       assert.equal(calls.length, Suite.Two);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('allows CONCEALED in BookPass even on a pinned fact and snapshots scene participants deterministically', async () => {
+    const concealFixture = Object.freeze({
+      NewcomerName: 'Oren',
+      NewcomerSlug: 'oren',
+      NewcomerInitials: 'OR',
+      PinnedHairCategory: 'hair',
+      PinnedHairText: 'silver',
+      ConcealReply: [
+        '=== CHANGES',
+        'F1 | Mara | hair | CONCEALED: pulls her hood low before entering town | #2',
+      ].join('\n'),
+      FactPlaceholder: 'F1',
+      PromptMarker: 'CONCEALED:',
+    });
+    const { store, campaign, rowan, mara } = createSeededWorld();
+    try {
+      const oren = store.createCharacter(campaign.id, {
+        slug: concealFixture.NewcomerSlug,
+        name: concealFixture.NewcomerName,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Slate,
+        avatarInitials: concealFixture.NewcomerInitials,
+      });
+      const scribeService = await seedScribeBook(store, campaign.id);
+      const loadedBefore = scribeService.loadState(campaign.id);
+      const maraRow = store.getCharacter(campaign.id, mara.id);
+      const rowanRow = store.getCharacter(campaign.id, rowan.id);
+      const orenSynced = ScribeLogCore.syncCharacterSubject(loadedBefore.log, loadedBefore.state, {
+        name: oren.name,
+        aliases: oren.aliases,
+      });
+      store.updateCharacter(campaign.id, oren.id, { scribeSubjectId: orenSynced.subjectId });
+      const stateWithOren = ScribeReplay.run(
+        loadedBefore.log,
+        loadedBefore.turns.map((turn) => ({ id: turn.id, position: turn.seq })),
+        null,
+        new Map(loadedBefore.messages.map((message) => [message.id, message.fingerprint])),
+        null,
+        null,
+        loadedBefore.messages,
+      );
+      const pinEntry = ScribeLogCore.rule(loadedBefore.log, stateWithOren, {
+        type: ScribeLogCore.Ruling.Pin,
+        subject: maraRow.scribeSubjectId,
+        category: concealFixture.PinnedHairCategory,
+        target: null,
+        text: concealFixture.PinnedHairText,
+        hidden: false,
+      });
+      const pinnedFactId = pinEntry.operations[Suite.Zero].fact;
+      store.saveScribeBook(campaign.id, {
+        bookJson: JSON.stringify(loadedBefore.log),
+        lastTurnSeq: loadedBefore.lastTurnSeq,
+        dirty: false,
+      });
+
+      assert.equal(BookPassService.Prompt.includes(concealFixture.PromptMarker), true);
+      assert.equal(BookPassService.Settings.AllowedTypes.includes(ScribeAnswer.Type.Conceal), true);
+
+      const concealLine = concealFixture.ConcealReply.replace(concealFixture.FactPlaceholder, pinnedFactId);
+      const { client } = createFakeClient([concealLine], { store });
+      const bookPassService = new BookPassService({ store, client, scribeService });
+      const result = await bookPassService.runForScene({
+        campaignId: campaign.id,
+        sceneNumber: Suite.One,
+        force: true,
+      });
+      assert.equal(result.ran, true);
+      assert.equal(result.operationsAdded, Suite.One);
+
+      const afterState = scribeService.loadState(campaign.id).state;
+      const pinnedFact = afterState.facts.find((fact) => fact.id === pinnedFactId);
+      assert.equal(pinnedFact.pinned, true);
+      assert.equal(pinnedFact.text, concealFixture.PinnedHairText);
+      assert.equal(pinnedFact.hidden, true);
+      assert.equal(ScribeKnowledge.knows(afterState, maraRow.scribeSubjectId, pinnedFact), true);
+      assert.equal(ScribeKnowledge.knows(afterState, rowanRow.scribeSubjectId, pinnedFact), true);
+      assert.equal(ScribeKnowledge.knows(afterState, orenSynced.subjectId, pinnedFact), false);
     } finally {
       store.close();
     }

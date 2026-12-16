@@ -315,6 +315,60 @@ describe('RuleDefaults shipped file', () => {
     assert.equal(shippedRule(Suite.RuleIds.Conflict).style, Suite.ConflictStyle);
     assert.deepEqual(shippedRule(Suite.RuleIds.Conflict).stages, Suite.ConflictStages);
   });
+
+  it('looks up rules via byId and identifies current and legacy stock rule and style texts', () => {
+    const lookupSuite = Object.freeze({
+      UnknownId: 'ZZ99',
+      ProtoKey: 'toString',
+      CustomText: 'Operator-authored custom wording.',
+      LegacyD2Index: 0,
+      LegacyBanterIndex: 0,
+      LegacyTensionIndex: 1,
+    });
+    const defaults = new RuleDefaults();
+    const plotRule = defaults.byId(Suite.RuleIds.Plot);
+    assert.ok(plotRule);
+    assert.equal(plotRule.ruleId, Suite.RuleIds.Plot);
+    assert.equal(plotRule.text, Suite.Texts.D7);
+    assert.equal(plotRule.textCustomized, false);
+    assert.equal(defaults.byId(lookupSuite.UnknownId), null);
+    assert.equal(defaults.byId(lookupSuite.ProtoKey), null);
+    assert.equal(defaults.byId(Suite.Bad.NotAString), null);
+
+    assert.equal(defaults.isStockDefaultText(Suite.RuleIds.Plot, Suite.Texts.D7), true);
+    assert.equal(
+      defaults.isStockDefaultText(
+        Suite.RuleIds.BuildOnPlayer,
+        RuleDefaults.LegacyRuleTexts[Suite.RuleIds.BuildOnPlayer][lookupSuite.LegacyD2Index],
+      ),
+      true,
+    );
+    assert.equal(defaults.isStockDefaultText(Suite.RuleIds.Plot, lookupSuite.CustomText), false);
+    assert.equal(defaults.isStockDefaultText(lookupSuite.UnknownId, lookupSuite.CustomText), false);
+    assert.equal(defaults.isStockDefaultText(lookupSuite.ProtoKey, lookupSuite.CustomText), false);
+    assert.equal(defaults.isStockDefaultText(Suite.RuleIds.Plot, Suite.Bad.NotAString), false);
+
+    assert.equal(SceneStyle.isStockDefaultText(SceneStyle.Banter, SceneStyle.Defaults[SceneStyle.Banter]), true);
+    assert.equal(
+      SceneStyle.isStockDefaultText(
+        SceneStyle.Banter,
+        SceneStyle.LegacyDefaults[SceneStyle.Banter][lookupSuite.LegacyBanterIndex],
+      ),
+      true,
+    );
+    assert.equal(
+      SceneStyle.isStockDefaultText(
+        SceneStyle.Tension,
+        SceneStyle.LegacyDefaults[SceneStyle.Tension][lookupSuite.LegacyTensionIndex],
+      ),
+      true,
+    );
+    assert.equal(SceneStyle.isStockDefaultText(SceneStyle.Banter, lookupSuite.CustomText), false);
+    assert.equal(SceneStyle.isStockDefaultText(SceneStyle.Banter, Suite.Bad.EmptyString), false);
+    assert.equal(SceneStyle.isStockDefaultText(SceneStyle.None, lookupSuite.CustomText), false);
+    assert.equal(SceneStyle.isStockDefaultText(lookupSuite.ProtoKey, lookupSuite.CustomText), false);
+    assert.equal(SceneStyle.isStockDefaultText(Suite.Bad.NotAString, lookupSuite.CustomText), false);
+  });
 });
 
 describe('RuleDefaults refuses malformed files', () => {
@@ -438,7 +492,16 @@ describe('CampaignRule', () => {
     assert.throws(() => new CampaignRule(validFields({ stages: [Suite.Bad.NotAString] })), TypeError);
     assert.throws(() => new CampaignRule(validFields({ style: Suite.Bad.NotAString })), TypeError);
     assert.throws(() => new CampaignRule(validFields({ enabled: Suite.Bad.NotABoolean })), TypeError);
+    assert.throws(() => new CampaignRule(validFields({ textCustomized: Suite.Bad.NotABoolean })), TypeError);
     assert.throws(() => new CampaignRule(validFields({ position: Suite.Bad.NotAnInteger })), TypeError);
+  });
+
+  it('tracks optional textCustomized flag defaulting to false', () => {
+    const defaultRule = new CampaignRule(validFields());
+    const customRule = new CampaignRule(validFields({ textCustomized: true }));
+
+    assert.equal(defaultRule.textCustomized, false);
+    assert.equal(customRule.textCustomized, true);
   });
 
   it('refuses a bad value with a RangeError', () => {

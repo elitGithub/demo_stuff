@@ -3,6 +3,7 @@ import { AvatarImage } from '../store/AvatarImage.mjs';
 import { ReasoningEffort } from '../store/enums/ReasoningEffort.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
 import { RefusalDetector } from './RefusalDetector.mjs';
+import { ReplyLog } from './ReplyLog.mjs';
 import { ReplyLogAction } from './ReplyLogAction.mjs';
 import { ReplyStatus } from './ReplyStatus.mjs';
 import { RetryPolicy } from './RetryPolicy.mjs';
@@ -88,6 +89,9 @@ export class OpenRouterClient {
     LogContextTypeError: 'logContext must be null or a plain object.',
     LogContextTurnSeqError: 'logContext.turnSeq must be null or a positive safe integer.',
     LogContextActionError: 'logContext.action must be null or a string.',
+    InvalidServerLogMessage: 'serverLog must be null or provide warn().',
+    LogScopeReasoningFallback: 'openrouter.reasoning_fallback',
+    LogScopeReasoningMandatoryRetry: 'openrouter.reasoning_mandatory_retry',
     LogContextFieldDescriptors: Object.freeze([
       Object.freeze({ key: 'runId', errorMessage: 'logContext.runId must be null or a string.' }),
       Object.freeze({ key: 'characterName', errorMessage: 'logContext.characterName must be null or a string.' }),
@@ -97,6 +101,7 @@ export class OpenRouterClient {
 
   #replyLog;
   #logRequests;
+  #serverLog;
   #apiKeyProvider;
   #fetchImpl;
   #baseUrl;
@@ -108,7 +113,7 @@ export class OpenRouterClient {
   #appReferer;
 
   /**
-   * @param {{apiKeyProvider: () => string | null | undefined | Promise<string | null | undefined>, fetchImpl?: typeof fetch, baseUrl?: string, retryOptions?: {wait?: (delayMs: number, signal?: AbortSignal | null) => Promise<void>, notify?: (info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>, delaysMs?: ReadonlyArray<number>}, onSpend?: ((dto: {campaignId: string | null, turnId: null, stage: string, model: string, promptChars: number, promptTokens: number, completionTokens: number, costUsd: number | null}) => {id?: string} | null | undefined | Promise<{id?: string} | null | undefined>) | null, appTitle?: string, appReferer?: string, replyLog?: import('./ReplyLog.mjs').ReplyLog | null, logRequests?: boolean}} options
+   * @param {{apiKeyProvider: () => string | null | undefined | Promise<string | null | undefined>, fetchImpl?: typeof fetch, baseUrl?: string, retryOptions?: {wait?: (delayMs: number, signal?: AbortSignal | null) => Promise<void>, notify?: (info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>, delaysMs?: ReadonlyArray<number>}, onSpend?: ((dto: {campaignId: string | null, turnId: null, stage: string, model: string, promptChars: number, promptTokens: number, completionTokens: number, costUsd: number | null}) => {id?: string} | null | undefined | Promise<{id?: string} | null | undefined>) | null, appTitle?: string, appReferer?: string, replyLog?: import('./ReplyLog.mjs').ReplyLog | null, logRequests?: boolean, serverLog?: {warn: (scope: string, fields?: Record<string, unknown>, error?: unknown) => void} | null}} [options]
    * @throws {TypeError | RangeError}
    */
   constructor(options = {}) {
@@ -126,6 +131,7 @@ export class OpenRouterClient {
       appReferer = 'http://127.0.0.1',
       replyLog = null,
       logRequests = false,
+      serverLog = null,
     } = options;
 
     if (replyLog !== null && (typeof replyLog !== 'object' || typeof replyLog.append !== 'function')) {
@@ -133,6 +139,16 @@ export class OpenRouterClient {
     }
     if (typeof logRequests !== 'boolean') {
       throw new TypeError('logRequests must be a boolean.');
+    }
+    if (
+      serverLog !== null &&
+      (
+        typeof serverLog !== OpenRouterClient.Settings.ObjectType ||
+        Array.isArray(serverLog) ||
+        typeof serverLog.warn !== OpenRouterClient.Settings.FunctionType
+      )
+    ) {
+      throw new TypeError(OpenRouterClient.Settings.InvalidServerLogMessage);
     }
 
     if (typeof apiKeyProvider !== 'function') {
@@ -195,6 +211,7 @@ export class OpenRouterClient {
 
     this.#replyLog = replyLog;
     this.#logRequests = logRequests;
+    this.#serverLog = serverLog;
     this.#apiKeyProvider = apiKeyProvider;
     this.#fetchImpl = fetchImpl;
     this.#baseUrl = trimmedBaseUrl.replace(/\/+$/, '');
@@ -208,7 +225,7 @@ export class OpenRouterClient {
 
   /**
    * @param {{model: string, messages: readonly {role: string, content: string}[], temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, maxTokens?: number | null, maxReasoningHeadroom?: number | null, responseFormat?: Record<string, unknown> | null, signal?: AbortSignal | null, stage: string, campaignId?: string | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, onRetry?: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>) | null}} [requestOptions]
-   * @returns {Promise<Readonly<{text: string, refusal: string | null, refused: boolean, finishReason: string | null, usage: Readonly<{promptTokens: number, completionTokens: number, costUsd: number | null}>, truncated: boolean, spendId: string | null}>>}
+   * @returns {Promise<Readonly<{text: string, refusal: string | null, refused: boolean, finishReason: string | null, usage: Readonly<{promptTokens: number, completionTokens: number, costUsd: number | null}>, truncated: boolean, spendId: string | null, reasoningFallback: boolean, fallbackFromReasoning: string | null}>>}
    * @throws {Error}
    */
   async complete(requestOptions = {}) {
@@ -514,7 +531,7 @@ export class OpenRouterClient {
   /**
    * @param {{model: string, messages: readonly {role: string, content: string}[], temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, maxTokens?: number | null, maxReasoningHeadroom?: number | null, responseFormat?: Record<string, unknown> | null, signal?: AbortSignal | null, stage: string, campaignId?: string | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, onRetry?: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>) | null}} requestOptions
    * @param {{allowMandatoryFallback?: boolean, allowReasoningExhaustedRetry?: boolean}} [retryControl]
-   * @returns {Promise<Readonly<{text: string, refusal: string | null, refused: boolean, finishReason: string | null, usage: Readonly<{promptTokens: number, completionTokens: number, costUsd: number | null}>, truncated: boolean, spendId: string | null}>>}
+   * @returns {Promise<Readonly<{text: string, refusal: string | null, refused: boolean, finishReason: string | null, usage: Readonly<{promptTokens: number, completionTokens: number, costUsd: number | null}>, truncated: boolean, spendId: string | null, reasoningFallback: boolean, fallbackFromReasoning: string | null}>>}
    * @throws {Error}
    */
   async #completeInternal(requestOptions, retryControl = {}) {
@@ -741,10 +758,21 @@ export class OpenRouterClient {
         error.reasoningExhausted === true
       ) {
         AbortError.throwIfAborted(prepared.signal, AbortError.Settings.RequestMessage);
+        this.#serverLog?.warn(clientSettings.LogScopeReasoningFallback, {
+          model: prepared.model,
+          stage: prepared.stage,
+          fromReasoning: prepared.sampling.reasoning,
+          maxTokens: prepared.sampling.maxTokens,
+        });
+        const fallbackLogContext = ReplyLog.mergeContext(
+          prepared.logContext,
+          ReplyLogAction.ReasoningFallback,
+          { overrideAction: true },
+        );
         let retryResult;
         try {
           retryResult = await this.#completeInternal(
-            { ...requestOptions, reasoning: ReasoningEffort.None },
+            { ...requestOptions, reasoning: ReasoningEffort.None, logContext: fallbackLogContext },
             { allowMandatoryFallback: false, allowReasoningExhaustedRetry: false },
           );
         } catch (retryError) {
@@ -770,7 +798,11 @@ export class OpenRouterClient {
         ) {
           throw error;
         }
-        return retryResult;
+        return Object.freeze({
+          ...retryResult,
+          reasoningFallback: true,
+          fallbackFromReasoning: prepared.sampling.reasoning,
+        });
       }
       throw error;
     }
@@ -791,6 +823,8 @@ export class OpenRouterClient {
       usage: Object.freeze(completionResult.usage),
       truncated: completionResult.finishReason === OpenRouterClient.Settings.FinishReasonLength,
       spendId,
+      reasoningFallback: false,
+      fallbackFromReasoning: null,
     });
   }
 
@@ -1215,6 +1249,10 @@ export class OpenRouterClient {
     } catch (error) {
       if (this.#shouldFallbackMandatoryReasoning(prepared, error)) {
         AbortError.throwIfAborted(prepared.signal, AbortError.Settings.RequestMessage);
+        this.#serverLog?.warn(OpenRouterClient.Settings.LogScopeReasoningMandatoryRetry, {
+          model: prepared.model,
+          stage: prepared.stage,
+        });
         return await this.stream({ ...requestOptions, reasoning: ReasoningEffort.Minimal });
       }
       throw error;

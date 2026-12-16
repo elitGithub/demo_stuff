@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { HistoryWindow } from '../engine/HistoryWindow.mjs';
 import { RequestBudget } from '../engine/RequestBudget.mjs';
 import { SpeakerLabel } from '../engine/SpeakerLabel.mjs';
@@ -10,6 +11,7 @@ import { AbortError } from '../store/AbortError.mjs';
 import { CampaignModelSettings } from '../store/CampaignModelSettings.mjs';
 import { CardEntryRules } from '../store/CardEntryRules.mjs';
 import { ConflictError } from '../store/ConflictError.mjs';
+import { CharacterTier } from '../store/enums/CharacterTier.mjs';
 import { CoverageReason } from '../store/enums/CoverageReason.mjs';
 import { EntryKind } from '../store/enums/EntryKind.mjs';
 import { RefusalPolicy } from '../store/enums/RefusalPolicy.mjs';
@@ -26,10 +28,21 @@ export class BrainRoundService {
   static Settings = Object.freeze({
     NotFoundStatus: 404,
     NewestTurnLimit: 1,
+    MaxOutputTokens: 2500,
+    MaxReasoningHeadroom: 2000,
     EmptySeq: 0,
     EmptyText: '',
     MeasureText: '.',
     StringType: 'string',
+    BooleanType: 'boolean',
+    SkippedReason: Object.freeze({
+      ModelUnconfigured: 'model_unconfigured',
+      RoundRunning: 'round_running',
+      NoSceneTurns: 'no_scene_turns',
+      NoParticipants: 'no_participants',
+      ProposalsWaiting: 'proposals_waiting',
+      NothingToUpdate: 'nothing_to_update',
+    }),
     Slot: Object.freeze({
       BrainRound: 'brainRound',
       Scribe: 'scribe',
@@ -57,6 +70,11 @@ export class BrainRoundService {
       NobodyCovered: 'Nothing new for any main character since the last round.',
       BrainModelMissing: 'Brain round model is not configured.',
       ScribeModelMissing: 'Scribe model is not configured.',
+      BadSceneNumber: 'sceneNumber must be a positive integer.',
+      BadAutoApply: 'autoApply must be null or a boolean.',
+      BadAutoApplyRun: 'autoApply must be a boolean.',
+      BadCharacterIds: 'characterIds must be null or an array of non-empty strings.',
+      BadUpToSeq: 'upToSeq must be null or a positive integer.',
       /**
        * @param {string} name
        * @returns {string}
@@ -177,17 +195,45 @@ export class BrainRoundService {
   }
 
   /**
-   * @param {{campaignId: string, characterIds?: readonly string[] | null}} options
+   * @param {{campaignId: string, characterIds?: readonly string[] | null, upToSeq?: number | null}} options
    * @returns {Readonly<{model: string, scribeModel: string, maxTurns: number, replyReserve: number, roundSampling: Readonly<{temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}>, summarySampling: Readonly<{temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}>, toSeq: number, characters: readonly Readonly<{characterId: string, name: string, fromSeq: number, firstRound: boolean, newTurns: number, draft: boolean}>[], needsScribe: boolean}>}
    * @throws {Error}
    */
-  plan({ campaignId, characterIds = null }) {
+  plan({ campaignId, characterIds = null, upToSeq = null }) {
     const settings = BrainRoundService.Settings;
     const messages = settings.Messages;
+    if (upToSeq !== null && (!Number.isInteger(upToSeq) || upToSeq < settings.Count.Unit)) {
+      throw new RangeError(messages.BadUpToSeq);
+    }
     if (this.#store.getCampaign(campaignId) === null) {
       throw BrainRoundService.#notFoundError();
     }
-    const coverage = this.#store.loadBrainCoverage(campaignId);
+    const newest = this.#store.listTurns(campaignId, { limit: settings.NewestTurnLimit }).items;
+    const latestSeq = newest.length === settings.Count.None ? settings.EmptySeq : newest[settings.Index.First].seq;
+    const effectiveToSeq = upToSeq === null ? latestSeq : Math.min(latestSeq, upToSeq);
+    const rawCoverage = this.#store.loadBrainCoverage(campaignId);
+    const coverage = upToSeq === null
+      ? rawCoverage
+      : rawCoverage.map((item) => {
+          const scopedNewTurns = this.#store.countWitnessedTurns(campaignId, item.characterId, {
+            afterSeq: item.readSeq,
+            upToSeq: effectiveToSeq,
+          });
+          const scopedCovered = item.pendingProposals === settings.Count.None
+            && (scopedNewTurns > settings.Count.None || item.staleSummaries > settings.Count.None);
+          let scopedReason = null;
+          if (item.pendingProposals > settings.Count.None) {
+            scopedReason = CoverageReason.ProposalsWaiting;
+          } else if (!scopedCovered) {
+            scopedReason = CoverageReason.NothingNew;
+          }
+          return {
+            ...item,
+            newTurns: scopedNewTurns,
+            covered: scopedCovered,
+            reason: scopedReason,
+          };
+        });
     let chosen = coverage.filter((item) => item.covered);
     if (characterIds !== null) {
       const listed = characterIds.map((characterId) => this.#store.getCharacter(campaignId, characterId));
@@ -224,7 +270,6 @@ export class BrainRoundService {
     }
     const roundSampling = resolvedSettings.sampling[settings.Slot.BrainRound];
     const summarySampling = resolvedSettings.sampling[settings.Slot.Scribe];
-    const newest = this.#store.listTurns(campaignId, { limit: settings.NewestTurnLimit }).items;
     return Object.freeze({
       model,
       scribeModel,
@@ -244,7 +289,7 @@ export class BrainRoundService {
         presencePenalty: summarySampling.presencePenalty,
         reasoning: summarySampling.reasoning,
       }),
-      toSeq: newest.length === settings.Count.None ? settings.EmptySeq : newest[settings.Index.First].seq,
+      toSeq: effectiveToSeq,
       characters: Object.freeze(chosen.map((item) => Object.freeze({
         characterId: item.characterId,
         name: item.name,
@@ -281,15 +326,18 @@ export class BrainRoundService {
   }
 
   /**
-   * @param {{campaignId: string, characterIds?: ReadonlyArray<string> | null, signal?: AbortSignal | null, emit?: ((eventName: string, payload: object) => void | Promise<void>) | null}} options
+   * @param {{campaignId: string, characterIds?: ReadonlyArray<string> | null, autoApply?: boolean, upToSeq?: number | null, signal?: AbortSignal | null, emit?: ((eventName: string, payload: object) => void | Promise<void>) | null}} options
    * @returns {Promise<Readonly<{roundId: string, state: string, pending: number, needsReview: number}>>}
    * @throws {Error}
    */
-  async run({ campaignId, characterIds = null, signal = null, emit = null }) {
+  async run({ campaignId, characterIds = null, autoApply = false, upToSeq = null, signal = null, emit = null }) {
     const settings = BrainRoundService.Settings;
     const messages = settings.Messages;
+    if (typeof autoApply !== settings.BooleanType) {
+      throw new TypeError(messages.BadAutoApplyRun);
+    }
     const store = this.#store;
-    const planned = this.plan({ campaignId, characterIds });
+    const planned = this.plan({ campaignId, characterIds, upToSeq });
     const { round, rows } = store.createBrainRound(campaignId, {
       model: planned.model,
       toSeq: planned.toSeq,
@@ -302,38 +350,18 @@ export class BrainRoundService {
       const allCharacters = this.#scribeService.listAllCharacters(campaignId);
       const campaign = store.getCampaign(campaignId);
       const resolvedRunSettings = CampaignModelSettings.resolveForCampaign(store, campaignId);
-      const rawLogicFallback = resolvedRunSettings.models[settings.Slot.LogicFallback];
-      const logicFallbackModel =
-        typeof rawLogicFallback === settings.StringType && rawLogicFallback.trim().length > settings.Count.None
-          ? rawLogicFallback.trim()
-          : null;
-      const rawFallbackSampling = resolvedRunSettings.sampling[settings.Slot.LogicFallback]
-        ?? CampaignModelSettings.Settings.DefaultSampling[settings.Slot.LogicFallback];
-      const logicFallbackSampling = Object.freeze({
-        temperature: rawFallbackSampling.temperature,
-        minP: rawFallbackSampling.minP,
-        frequencyPenalty: rawFallbackSampling.frequencyPenalty,
-        presencePenalty: rawFallbackSampling.presencePenalty,
-        reasoning: rawFallbackSampling.reasoning,
-      });
-      const refusalPolicy = RefusalPolicy.isValid(campaign.refusalPolicy)
-        ? campaign.refusalPolicy
-        : RefusalPolicy.Default;
-      const refusalConfig = Object.freeze({
-        refusalPolicy,
-        logicFallbackModel,
-        logicFallbackSampling,
-      });
+      const refusalConfig = this.#buildRefusalConfig(campaign, resolvedRunSettings);
       const player = allCharacters.find((candidate) => candidate.id === campaign.playerCharacterId);
       const playerName = player === undefined ? null : player.name;
       const turnsById = new Map(turns.map((turn) => [turn.id, turn]));
       const members = allCharacters.filter((candidate) => !candidate.archived);
       const memberById = new Map(members.map((member) => [member.id, member]));
       const cast = members.map(({ id, name, slug, aliases, archived }) => ({ id, name, slug, aliases, archived }));
-      const roundBudget = this.#createBudget(planned.model, planned.replyReserve);
+      const roundMaxTokens = Math.min(planned.replyReserve, settings.MaxOutputTokens);
+      const roundBudget = this.#createBudget(planned.model, roundMaxTokens);
       const scribeBudget = planned.scribeModel.length === settings.Count.None
         ? null
-        : this.#createBudget(planned.scribeModel, planned.replyReserve);
+        : this.#createBudget(planned.scribeModel, roundMaxTokens);
       await this.#emit(emit, BrainRoundEvent.RoundStarted, {
         roundId: round.id,
         characters: planned.characters.map(({ characterId, name, newTurns }) => ({ characterId, name, newTurns })),
@@ -614,7 +642,10 @@ export class BrainRoundService {
             )));
             const aboutIds = new Set();
             const unlinkedNames = [];
-            for (const entry of entries.filter((candidate) => candidate.kind === EntryKind.Relationship)) {
+            for (const entry of entries.filter((candidate) => (
+              candidate.kind === EntryKind.Relationship
+              || (candidate.kind === EntryKind.Knowledge && candidate.aboutName !== null)
+            ))) {
               const linked = entry.aboutCharacterId === null ? CardEntryRules.findLinked(cast, entry.aboutName) : null;
               const aboutId = linked === null ? entry.aboutCharacterId : linked.id;
               if (aboutId === null || !memberById.has(aboutId)) {
@@ -677,7 +708,7 @@ export class BrainRoundService {
             executeAttempt: async ({ model: attemptModel, sampling: attemptSampling, nonExplicit, action }) => {
               const attemptBudget = attemptModel === planned.model
                 ? roundBudget
-                : this.#createBudget(attemptModel, planned.replyReserve);
+                : this.#createBudget(attemptModel, roundMaxTokens);
               const packed = packRoundForBudget(attemptBudget, nonExplicit, attemptModel);
               const attemptCompletion = await this.#client.complete({
                 model: attemptModel,
@@ -687,7 +718,8 @@ export class BrainRoundService {
                 frequencyPenalty: attemptSampling.frequencyPenalty,
                 presencePenalty: attemptSampling.presencePenalty,
                 reasoning: attemptSampling.reasoning,
-                maxTokens: planned.replyReserve,
+                maxTokens: roundMaxTokens,
+                maxReasoningHeadroom: settings.MaxReasoningHeadroom,
                 stage: SpendStage.Mind,
                 campaignId,
                 logContext: Object.freeze({
@@ -733,7 +765,8 @@ export class BrainRoundService {
               repairInstructions: row.draft ? settings.DraftRepairLines : settings.RepairLines,
               budget: finalBudget,
               sampling: finalSampling,
-              maxTokens: planned.replyReserve,
+              maxTokens: roundMaxTokens,
+              maxReasoningHeadroom: settings.MaxReasoningHeadroom,
               stage: SpendStage.Mind,
               campaignId,
               logContext: Object.freeze({
@@ -776,6 +809,7 @@ export class BrainRoundService {
             truncated: effectiveTruncated,
             spendId: result.spendId,
             repairSpendId: unstoredRepairSpendId,
+            autoApply,
           })) {
             await this.#emitSilentEnd({ emit, rowId: row.id, characterId, name });
           } else {
@@ -815,6 +849,307 @@ export class BrainRoundService {
       await this.#emit(emit, BrainRoundEvent.Done, { roundId: round.id, state: endState, pending, needsReview });
     }
     return Object.freeze({ roundId: round.id, state: endState, pending, needsReview });
+  }
+
+  /**
+   * @param {{campaignId: string, sceneNumber: number, characterIds?: ReadonlyArray<string> | null, autoApply?: boolean | null, signal?: AbortSignal | null, emit?: ((eventName: string, payload: object) => void | Promise<void>) | null}} options
+   * @returns {Promise<Readonly<{ran: boolean, sceneNumber: number, summariesWritten: number, mainUpdated: number, autoApplied: boolean, skippedReason: string | null, errors: readonly string[]}>>}
+   * @throws {TypeError | RangeError | Error}
+   */
+  async runForScene({ campaignId, sceneNumber, characterIds = null, autoApply = null, signal = null, emit = null }) {
+    const settings = BrainRoundService.Settings;
+    const messages = settings.Messages;
+    if (!Number.isInteger(sceneNumber) || sceneNumber < settings.Count.Unit) {
+      throw new RangeError(messages.BadSceneNumber);
+    }
+    if (autoApply !== null && typeof autoApply !== settings.BooleanType) {
+      throw new TypeError(messages.BadAutoApply);
+    }
+    if (characterIds !== null) {
+      if (
+        !Array.isArray(characterIds) ||
+        characterIds.some((characterId) => typeof characterId !== settings.StringType || characterId.trim().length === settings.Count.None)
+      ) {
+        throw new TypeError(messages.BadCharacterIds);
+      }
+    }
+    const campaign = this.#store.getCampaign(campaignId);
+    if (campaign === null) {
+      throw BrainRoundService.#notFoundError();
+    }
+    const appSettings = this.#store.getSettings();
+    const effectiveAutoApply = autoApply !== null
+      ? autoApply
+      : (campaign.brainAutoApply ?? appSettings.brainRoundAutoApply);
+    if (this.#store.getRunningBrainRound(campaignId) !== null) {
+      return Object.freeze({
+        ran: false,
+        sceneNumber,
+        summariesWritten: settings.Count.None,
+        mainUpdated: settings.Count.None,
+        autoApplied: effectiveAutoApply,
+        skippedReason: settings.SkippedReason.RoundRunning,
+        errors: Object.freeze([]),
+      });
+    }
+    const resolvedSettings = CampaignModelSettings.resolveForCampaign(this.#store, campaignId, appSettings);
+    const rawBrainModel = resolvedSettings.models[settings.Slot.BrainRound].trim();
+    const brainModelReady = rawBrainModel.length > settings.Count.None
+      && this.#modelAvailability.blockingMessage(campaignId, {
+        slots: [settings.Slot.BrainRound],
+        includeOverrides: false,
+      }) === null;
+    const rawScribeModel = resolvedSettings.models[settings.Slot.Scribe].trim();
+    const scribeModelReady = rawScribeModel.length > settings.Count.None
+      && this.#modelAvailability.blockingMessage(campaignId, {
+        slots: [settings.Slot.Scribe],
+        includeOverrides: false,
+      }) === null;
+    if (!brainModelReady && !scribeModelReady) {
+      return Object.freeze({
+        ran: false,
+        sceneNumber,
+        summariesWritten: settings.Count.None,
+        mainUpdated: settings.Count.None,
+        autoApplied: effectiveAutoApply,
+        skippedReason: settings.SkippedReason.ModelUnconfigured,
+        errors: Object.freeze([]),
+      });
+    }
+
+    const loaded = this.#scribeService.loadState(campaignId);
+    const sceneTurns = loaded.turns.filter((turn) => turn.sceneNumber === sceneNumber);
+    if (sceneTurns.length === settings.Count.None) {
+      return Object.freeze({
+        ran: false,
+        sceneNumber,
+        summariesWritten: settings.Count.None,
+        mainUpdated: settings.Count.None,
+        autoApplied: effectiveAutoApply,
+        skippedReason: settings.SkippedReason.NoSceneTurns,
+        errors: Object.freeze([]),
+      });
+    }
+    const maxSceneSeq = sceneTurns.reduce(
+      (highestSeq, turn) => Math.max(highestSeq, turn.seq),
+      settings.EmptySeq,
+    );
+    const allCharacters = this.#scribeService.listAllCharacters(campaignId);
+    const filterSet = characterIds === null ? null : new Set(characterIds);
+    const participants = [];
+    for (const character of allCharacters) {
+      if (
+        character.archived ||
+        character.isPlayer ||
+        (character.tier !== CharacterTier.Main && character.tier !== CharacterTier.Recurring) ||
+        (filterSet !== null && !filterSet.has(character.id))
+      ) {
+        continue;
+      }
+      const witnessed = this.#witnessedTurns(sceneTurns, character.id);
+      if (witnessed.length > settings.Count.None) {
+        participants.push({ character, witnessed });
+      }
+    }
+    if (participants.length === settings.Count.None) {
+      return Object.freeze({
+        ran: false,
+        sceneNumber,
+        summariesWritten: settings.Count.None,
+        mainUpdated: settings.Count.None,
+        autoApplied: effectiveAutoApply,
+        skippedReason: settings.SkippedReason.NoParticipants,
+        errors: Object.freeze([]),
+      });
+    }
+
+    let summariesWritten = settings.Count.None;
+    let mainUpdated = settings.Count.None;
+    let skippedReason = null;
+    const errors = [];
+
+    const mainParticipants = participants.filter((entry) => entry.character.tier === CharacterTier.Main);
+    if (mainParticipants.length > settings.Count.None) {
+      if (!brainModelReady) {
+        skippedReason = settings.SkippedReason.ModelUnconfigured;
+      } else {
+        const coverage = this.#store.loadBrainCoverage(campaignId);
+        const runnableMainIds = [];
+        let hadProposalsWaiting = false;
+        let blockedByMissingScribe = false;
+        for (const entry of mainParticipants) {
+          const item = coverage.find((candidate) => candidate.characterId === entry.character.id);
+          if (item === undefined) {
+            continue;
+          }
+          if (item.pendingProposals > settings.Count.None) {
+            hadProposalsWaiting = true;
+            continue;
+          }
+          const scopedNewTurns = this.#store.countWitnessedTurns(campaignId, item.characterId, {
+            afterSeq: item.readSeq,
+            upToSeq: maxSceneSeq,
+          });
+          if (scopedNewTurns === settings.Count.None && item.staleSummaries === settings.Count.None) {
+            continue;
+          }
+          if (!item.firstRound && !scribeModelReady) {
+            blockedByMissingScribe = true;
+            continue;
+          }
+          runnableMainIds.push(item.characterId);
+        }
+        if (runnableMainIds.length > settings.Count.None) {
+          AbortError.throwIfAborted(signal, AbortError.Settings.RequestMessage);
+          await this.run({
+            campaignId,
+            characterIds: runnableMainIds,
+            autoApply: effectiveAutoApply,
+            upToSeq: maxSceneSeq,
+            signal,
+            emit: async (eventName, payload) => {
+              if (eventName === BrainRoundEvent.CharacterDone) {
+                mainUpdated += settings.Count.Unit;
+              } else if (
+                eventName === BrainRoundEvent.CharacterFailed &&
+                typeof payload.message === settings.StringType &&
+                payload.message.trim().length > settings.Count.None
+              ) {
+                errors.push(payload.message);
+              }
+              await this.#emit(emit, eventName, payload);
+            },
+          });
+          AbortError.throwIfAborted(signal, AbortError.Settings.RequestMessage);
+        } else if (hadProposalsWaiting) {
+          skippedReason = settings.SkippedReason.ProposalsWaiting;
+        } else if (blockedByMissingScribe) {
+          skippedReason = settings.SkippedReason.ModelUnconfigured;
+        }
+      }
+    }
+
+    if (scribeModelReady) {
+      const refusalConfig = this.#buildRefusalConfig(campaign, resolvedSettings);
+      const rawSummarySampling = resolvedSettings.sampling[settings.Slot.Scribe];
+      const sceneSummaryMaxTokens = Math.min(appSettings.replyReserve, settings.MaxOutputTokens);
+      const scenePlanned = Object.freeze({
+        scribeModel: rawScribeModel,
+        replyReserve: sceneSummaryMaxTokens,
+        summarySampling: Object.freeze({
+          temperature: rawSummarySampling.temperature,
+          minP: rawSummarySampling.minP,
+          frequencyPenalty: rawSummarySampling.frequencyPenalty,
+          presencePenalty: rawSummarySampling.presencePenalty,
+          reasoning: rawSummarySampling.reasoning,
+        }),
+      });
+      const scribeBudget = this.#createBudget(rawScribeModel, sceneSummaryMaxTokens);
+      const sceneRunId = randomUUID();
+      for (const { character, witnessed } of participants) {
+        AbortError.throwIfAborted(signal, AbortError.Settings.RequestMessage);
+        const freshSummaries = this.#store.loadBrainSummaries(character.id).filter((stored) => !stored.stale);
+        const alreadyFresh = witnessed.every((turn) => (
+          freshSummaries.some((stored) => stored.fromSeq <= turn.seq && turn.seq <= stored.toSeq)
+        ));
+        if (alreadyFresh) {
+          continue;
+        }
+        try {
+          let cursor = settings.Index.First;
+          while (cursor < witnessed.length) {
+            const batch = [];
+            while (
+              cursor < witnessed.length
+              && this.#fits(this.#summaryMessages(character.name, [...batch, witnessed[cursor]]), scribeBudget)
+            ) {
+              batch.push(witnessed[cursor]);
+              cursor += settings.Count.Unit;
+            }
+            if (batch.length === settings.Count.None) {
+              throw new Error(messages.tooLong(witnessed[cursor].seq));
+            }
+            const batchSummary = await this.#summarise({
+              planned: scenePlanned,
+              refusalConfig,
+              campaignId,
+              roundId: sceneRunId,
+              name: character.name,
+              turns: batch,
+              signal,
+            });
+            if (batchSummary.lines.length === settings.Count.None) {
+              throw new Error(messages.olderTurnsFailed(character.name));
+            }
+            const saved = this.#store.saveBrainSummary(null, {
+              campaignId,
+              characterId: character.id,
+              fromSeq: batch[settings.Index.First].seq,
+              toSeq: batch.at(settings.Index.Last).seq,
+              turnCount: batch.length,
+              sceneNumber,
+              text: batchSummary.lines.join(BrainSummaryRequest.Settings.LineSeparator),
+              spendId: batchSummary.spendId,
+            });
+            if (saved) {
+              summariesWritten += settings.Count.Unit;
+            }
+          }
+        } catch (summaryError) {
+          if (signal?.aborted || AbortError.is(summaryError)) {
+            throw summaryError;
+          }
+          errors.push(summaryError instanceof Error ? summaryError.message : String(summaryError));
+        }
+      }
+    }
+
+    const ran = summariesWritten > settings.Count.None || mainUpdated > settings.Count.None;
+    if (ran) {
+      skippedReason = null;
+    } else if (skippedReason === null && errors.length === settings.Count.None) {
+      skippedReason = settings.SkippedReason.NothingToUpdate;
+    }
+    return Object.freeze({
+      ran,
+      sceneNumber,
+      summariesWritten,
+      mainUpdated,
+      autoApplied: effectiveAutoApply,
+      skippedReason,
+      errors: Object.freeze(errors),
+    });
+  }
+
+  /**
+   * @param {{refusalPolicy?: string}} campaign
+   * @param {{models: Record<string, string>, sampling: Record<string, {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}>}} resolvedRunSettings
+   * @returns {Readonly<{refusalPolicy: string, logicFallbackModel: string | null, logicFallbackSampling: Readonly<{temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}>}>}
+   */
+  #buildRefusalConfig(campaign, resolvedRunSettings) {
+    const settings = BrainRoundService.Settings;
+    const rawLogicFallback = resolvedRunSettings.models[settings.Slot.LogicFallback];
+    const logicFallbackModel =
+      typeof rawLogicFallback === settings.StringType && rawLogicFallback.trim().length > settings.Count.None
+        ? rawLogicFallback.trim()
+        : null;
+    const rawFallbackSampling = resolvedRunSettings.sampling[settings.Slot.LogicFallback]
+      ?? CampaignModelSettings.Settings.DefaultSampling[settings.Slot.LogicFallback];
+    const logicFallbackSampling = Object.freeze({
+      temperature: rawFallbackSampling.temperature,
+      minP: rawFallbackSampling.minP,
+      frequencyPenalty: rawFallbackSampling.frequencyPenalty,
+      presencePenalty: rawFallbackSampling.presencePenalty,
+      reasoning: rawFallbackSampling.reasoning,
+    });
+    const refusalPolicy = RefusalPolicy.isValid(campaign.refusalPolicy)
+      ? campaign.refusalPolicy
+      : RefusalPolicy.Default;
+    return Object.freeze({
+      refusalPolicy,
+      logicFallbackModel,
+      logicFallbackSampling,
+    });
   }
 
   /**
@@ -908,6 +1243,8 @@ export class BrainRoundService {
    * @throws {Error}
    */
   async #summarise({ planned, refusalConfig, campaignId, roundId, name, turns, signal }) {
+    const settings = BrainRoundService.Settings;
+    const summaryMaxTokens = Math.min(planned.replyReserve, settings.MaxOutputTokens);
     const routed = await RefusalRouter.run({
       policy: refusalConfig.refusalPolicy,
       primaryModel: planned.scribeModel,
@@ -920,9 +1257,9 @@ export class BrainRoundService {
       executeAttempt: async ({ model: attemptModel, sampling: attemptSampling, nonExplicit, action }) => {
         const summaryMessages = this.#summaryMessages(name, turns, nonExplicit);
         if (attemptModel !== planned.scribeModel) {
-          const fallbackBudget = this.#createBudget(attemptModel, planned.replyReserve);
+          const fallbackBudget = this.#createBudget(attemptModel, summaryMaxTokens);
           if (!this.#fits(summaryMessages, fallbackBudget)) {
-            throw new Error(BrainRoundService.Settings.Messages.olderTurnsFailed(name));
+            throw new Error(settings.Messages.olderTurnsFailed(name));
           }
         }
         return await this.#client.complete({
@@ -933,7 +1270,8 @@ export class BrainRoundService {
           frequencyPenalty: attemptSampling.frequencyPenalty,
           presencePenalty: attemptSampling.presencePenalty,
           reasoning: attemptSampling.reasoning,
-          maxTokens: planned.replyReserve,
+          maxTokens: summaryMaxTokens,
+          maxReasoningHeadroom: settings.MaxReasoningHeadroom,
           stage: SpendStage.Scribe,
           campaignId,
           logContext: Object.freeze({

@@ -326,8 +326,9 @@ export class BuilderWorldSection {
       GlossaryTermDuplicate: 'Duplicate lore entry term: ',
       GlossaryAliasesTooMany: 'Each lore entry can have at most 20 aliases.',
       GlossaryAliasInvalid: 'Lore entry aliases must be 1 to 120 characters without <, >, or control characters.',
-      GlossaryDefRequired: 'Every lore entry must have a non-empty definition before saving as a template.',
-      GlossaryDefInvalid: 'Lore entry definitions must be 1 to 4000 characters without <, >, or forbidden control characters.',
+      GlossaryDefRequired: 'Every lore entry must have at least one of definition, deep notes, or secret notes before saving as a template.',
+      GlossaryDefInvalid: 'Lore entry definitions must be at most 4000 characters without <, >, or forbidden control characters.',
+      GlossaryDeepInvalid: 'Deep / Specialist notes must be at most 4000 characters without <, >, or forbidden control characters.',
       GlossarySecretInvalid: 'Secret notes must be at most 2000 characters without <, >, or forbidden control characters.',
       EncounterPoolTooMany: 'Each encounter pool can have at most 30 rows.',
       EncounterLabelInvalid: 'Encounter pool labels must be 1 to 80 characters without <, >, or control characters.',
@@ -847,6 +848,9 @@ export class BuilderWorldSection {
                     category: GlossaryTab.normalizeCategory(resolvedEntry.category),
                     aliases: BuilderDraftState.parseAliases(resolvedEntry.aliases),
                     definition: String(resolvedEntry.definition ?? cfg.Empty).trim(),
+                    deepNotes: String(resolvedEntry.deepNotes ?? cfg.Empty).trim(),
+                    knowledgeDomains: GlossaryTab.parseKnowledgeDomains(resolvedEntry.knowledgeDomains).domains,
+                    knownBy: [],
                     secretNotes: String(resolvedEntry.secretNotes ?? cfg.Empty).trim(),
                     alwaysActive: Boolean(resolvedEntry.alwaysActive),
                   };
@@ -1275,26 +1279,52 @@ export class BuilderWorldSection {
               }
 
               const rawDef = String(entry.definition ?? cfg.Empty).replace(cfg.NewlinePattern, cfg.NewlineChar);
-              if (cfg.MultilineForbiddenPattern.test(rawDef)) {
+              if (
+                !rawDef.isWellFormed() ||
+                cfg.MultilineForbiddenPattern.test(rawDef) ||
+                Array.from(rawDef.trim()).length > limits.MaxGlossaryDefinitionLength
+              ) {
                 this.#failValidation(`${cfg.Ids.GlossaryDefinitionPrefix}${idx}`, cfg.Errors.GlossaryDefInvalid);
                 return;
               }
               const cleanDef = rawDef.trim();
-              if (cleanDef.length === cfg.Zero) {
-                this.#failValidation(`${cfg.Ids.GlossaryDefinitionPrefix}${idx}`, cfg.Errors.GlossaryDefRequired);
+
+              const rawDeep = String(entry.deepNotes ?? cfg.Empty).replace(cfg.NewlinePattern, cfg.NewlineChar);
+              if (
+                !rawDeep.isWellFormed() ||
+                cfg.MultilineForbiddenPattern.test(rawDeep) ||
+                Array.from(rawDeep.trim()).length > GlossaryTab.Limits.MaxDeepNotesLength
+              ) {
+                this.#failValidation(`${cfg.Ids.GlossaryDefinitionPrefix}${idx}`, cfg.Errors.GlossaryDeepInvalid);
                 return;
               }
-              if (Array.from(cleanDef).length > limits.MaxGlossaryDefinitionLength) {
-                this.#failValidation(`${cfg.Ids.GlossaryDefinitionPrefix}${idx}`, cfg.Errors.GlossaryDefInvalid);
-                return;
-              }
+              const cleanDeep = rawDeep.trim();
 
               const rawSecret = String(entry.secretNotes ?? cfg.Empty).replace(cfg.NewlinePattern, cfg.NewlineChar);
               if (
+                !rawSecret.isWellFormed() ||
                 cfg.MultilineForbiddenPattern.test(rawSecret) ||
                 Array.from(rawSecret.trim()).length > limits.MaxGlossarySecretNotesLength
               ) {
                 this.#failValidation(`${cfg.Ids.GlossarySecretPrefix}${idx}`, cfg.Errors.GlossarySecretInvalid);
+                return;
+              }
+              const cleanSecret = rawSecret.trim();
+
+              if (
+                cleanDef.length === cfg.Zero &&
+                cleanDeep.length === cfg.Zero &&
+                cleanSecret.length === cfg.Zero
+              ) {
+                this.#failValidation(`${cfg.Ids.GlossaryDefinitionPrefix}${idx}`, cfg.Errors.GlossaryDefRequired);
+                return;
+              }
+
+              const domainsCheck = GlossaryTab.parseKnowledgeDomains(
+                entry.knowledgeDomains ?? entry.knowledgeDomainsText,
+              );
+              if (domainsCheck.error !== null) {
+                this.#failValidation(`${cfg.Ids.GlossaryDefinitionPrefix}${idx}`, domainsCheck.error);
                 return;
               }
 
@@ -1303,7 +1333,9 @@ export class BuilderWorldSection {
                 category: GlossaryTab.normalizeCategory(entry.category),
                 aliases: cleanAliases,
                 definition: cleanDef,
-                secretNotes: rawSecret.trim(),
+                deepNotes: cleanDeep,
+                knowledgeDomains: domainsCheck.domains,
+                secretNotes: cleanSecret,
                 alwaysActive: Boolean(entry.alwaysActive),
                 defaultIncluded: true,
               });
@@ -1461,6 +1493,9 @@ export class BuilderWorldSection {
             category: GlossaryTab.DefaultLoreCategory,
             aliases: [],
             definition: cfg.Empty,
+            deepNotes: cfg.Empty,
+            knowledgeDomains: [],
+            knownBy: [],
             secretNotes: cfg.Empty,
             alwaysActive: false,
           });
@@ -1553,6 +1588,10 @@ export class BuilderWorldSection {
                   category: GlossaryTab.normalizeCategory(entry.category),
                   aliases: BuilderDraftState.parseAliases(entry.aliases),
                   definition: entry.definition,
+                  deepNotes: typeof entry.deepNotes === cfg.ValueType.String ? entry.deepNotes : cfg.Empty,
+                  knowledgeDomains: GlossaryTab.parseKnowledgeDomains(
+                    entry.knowledgeDomains ?? entry.knowledgeDomainsText,
+                  ).domains,
                   secretNotes: entry.secretNotes,
                   alwaysActive: Boolean(entry.alwaysActive),
                 })),
@@ -1588,6 +1627,9 @@ export class BuilderWorldSection {
                   category: GlossaryTab.normalizeCategory(item.category),
                   aliases: BuilderDraftState.parseAliases(item.aliases),
                   definition: typeof item.definition === cfg.ValueType.String ? item.definition.trim() : cfg.Empty,
+                  deepNotes: typeof item.deepNotes === cfg.ValueType.String ? item.deepNotes.trim() : cfg.Empty,
+                  knowledgeDomains: GlossaryTab.parseKnowledgeDomains(item.knowledgeDomains).domains,
+                  knownBy: [],
                   secretNotes: typeof item.secretNotes === cfg.ValueType.String ? item.secretNotes.trim() : cfg.Empty,
                   alwaysActive: Boolean(item.alwaysActive),
                 });

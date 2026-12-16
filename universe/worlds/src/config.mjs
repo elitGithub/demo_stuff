@@ -4,6 +4,17 @@ import path from 'node:path';
 import dotenv from 'dotenv';
 
 export class WorldsConfig {
+  static Settings = Object.freeze({
+    AllowedLoadOptionKeys: Object.freeze(['rootDir', 'env']),
+    OptionsTypeError: 'WorldsConfig.load options must be a plain object.',
+    UnknownOptionPrefix: 'Unknown WorldsConfig.load option: ',
+    RootDirError: 'WorldsConfig.load rootDir must be a non-empty string.',
+    EnvTypeError: 'WorldsConfig.load env must be an object.',
+    ObjectType: 'object',
+    StringType: 'string',
+    Zero: 0,
+  });
+
   static #SwitchOn = '1';
   static #SwitchOff = '0';
   static #LogRepliesVariable = 'WORLDS_LOG_REPLIES';
@@ -26,11 +37,40 @@ export class WorldsConfig {
   }
 
   /**
-   * @param {{rootDir?: string, env?: Record<string, string | undefined>}} options
+   * @param {{rootDir?: string, env?: Record<string, string | undefined>}} [options]
    * @returns {Readonly<{port: number, rootDir: string, localDir: string, dbPath: string, secretsPath: string, syncStatePath: string, conflictsDir: string, envApiKey: string | null, r2: Readonly<{account: string, accessKey: string, secret: string, bucket: string}> | null, logReplies: boolean, logRequests: boolean, logServer: boolean, replyLogDir: string, serverLogPath: string, modelCachePath: string}>}
-   * @throws {Error}
+   * @throws {TypeError | RangeError | Error}
    */
-  static load({ rootDir = path.resolve(import.meta.dirname, '..'), env = process.env } = {}) {
+  static load(options = {}) {
+    const settings = WorldsConfig.Settings;
+    if (options === null || typeof options !== settings.ObjectType || Array.isArray(options)) {
+      throw new TypeError(settings.OptionsTypeError);
+    }
+    const optionsPrototype = Object.getPrototypeOf(options);
+    if (optionsPrototype !== Object.prototype && optionsPrototype !== null) {
+      throw new TypeError(settings.OptionsTypeError);
+    }
+    for (const optionKey of Object.keys(options)) {
+      if (!settings.AllowedLoadOptionKeys.includes(optionKey)) {
+        throw new TypeError(`${settings.UnknownOptionPrefix}${optionKey}`);
+      }
+    }
+
+    const rootDir = options.rootDir !== undefined
+      ? options.rootDir
+      : path.resolve(import.meta.dirname, '..');
+    if (typeof rootDir !== settings.StringType) {
+      throw new TypeError(settings.RootDirError);
+    }
+    if (rootDir.trim().length === settings.Zero) {
+      throw new RangeError(settings.RootDirError);
+    }
+
+    const env = options.env !== undefined ? options.env : process.env;
+    if (env === null || typeof env !== settings.ObjectType || Array.isArray(env)) {
+      throw new TypeError(settings.EnvTypeError);
+    }
+
     const resolvedRootDir = path.resolve(rootDir);
     const envFilePath = path.join(resolvedRootDir, '.env');
     let fileValues = {};

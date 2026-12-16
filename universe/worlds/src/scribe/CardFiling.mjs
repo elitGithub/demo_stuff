@@ -48,8 +48,15 @@ export class CardFiling {
       key: CharacterCard.Field.Features,
       category: ScribeCategory.Names.Feature,
       kind: ScribeCategory.Kind.List,
-      hidden: true,
+      hidden: false,
       fields: Object.freeze([CharacterCard.Field.Features]),
+    }),
+    Object.freeze({
+      key: CharacterCard.Field.HiddenFeatures,
+      category: ScribeCategory.Names.Feature,
+      kind: ScribeCategory.Kind.List,
+      hidden: true,
+      fields: Object.freeze([CharacterCard.Field.HiddenFeatures]),
     }),
   ]);
 
@@ -58,13 +65,30 @@ export class CardFiling {
   );
 
   /**
+   * @param {readonly string[]} first
+   * @param {readonly string[]} second
+   * @returns {boolean}
+   */
+  static sameStringList(first, second) {
+    return first.length === second.length && first.every((entry) => second.includes(entry));
+  }
+
+  /**
    * @param {CharacterCard} before
    * @param {CharacterCard} after
    * @returns {readonly string[]}
    */
   static changedFields(before, after) {
     return Object.freeze(
-      CharacterCard.AppearanceFields.filter((field) => before[field].trim() !== after[field].trim()),
+      CharacterCard.AppearanceFields.filter((field) => {
+        if (before[field].trim() !== after[field].trim()) {
+          return true;
+        }
+        if (field === CharacterCard.Field.HiddenFeatures && after[field].trim().length > 0) {
+          return !CardFiling.sameStringList(before.hiddenFeaturesKnownBy, after.hiddenFeaturesKnownBy);
+        }
+        return false;
+      }),
     );
   }
 
@@ -80,13 +104,24 @@ export class CardFiling {
   }
 
   /**
-   * @param {{state: object, subjectId: string, before: CharacterCard, after: CharacterCard}} options
-   * @returns {readonly Readonly<{field: string, operation: Readonly<{type: string, fact?: string, exact?: boolean, subject?: string, category?: string, target?: null, text?: string, hidden?: boolean, cite?: null, position?: number, decided?: boolean}>}>[]}
+   * @param {{state: object, subjectId: string, before: CharacterCard, after: CharacterCard, hiddenFeaturesAudience?: readonly string[] | null}} options
+   * @returns {readonly Readonly<{field: string, operation: Readonly<{type: string, fact?: string, exact?: boolean, subject?: string, category?: string, target?: null, text?: string, hidden?: boolean, audience?: readonly string[], cite?: null, position?: number, decided?: boolean}>}>[]}
    * @throws {TypeError}
    */
-  static operations({ state, subjectId, before, after }) {
+  static operations({ state, subjectId, before, after, hiddenFeaturesAudience = null }) {
     const changed = CardFiling.changedFields(before, after);
     const owner = ScribeKnowledge.survivor(state, subjectId);
+    const resolvedHiddenAudience = [];
+    if (Array.isArray(hiddenFeaturesAudience) && hiddenFeaturesAudience.length > 0) {
+      for (const candidateId of hiddenFeaturesAudience) {
+        if (typeof candidateId === 'string' && candidateId.trim().length > 0) {
+          const survivorId = ScribeKnowledge.survivor(state, candidateId.trim());
+          if (!resolvedHiddenAudience.includes(survivorId)) {
+            resolvedHiddenAudience.push(survivorId);
+          }
+        }
+      }
+    }
     const steps = [];
     for (const slot of CardFiling.Slots) {
       if (!slot.fields.some((field) => changed.includes(field))) {
@@ -124,9 +159,13 @@ export class CardFiling {
           }
         }
         const duplicated = state.facts.some((fact) => {
+          const sameVisibility =
+            slot.category !== ScribeCategory.Names.Feature ||
+            (fact.hidden && fact.widened !== ScribeLogCore.Settings.Everyone) === slot.hidden;
           return (
             fact.subject === owner &&
             fact.category === slot.category &&
+            sameVisibility &&
             ScribeReplay.live(fact) &&
             !replaced.has(fact.id) &&
             ScribeCategory.value(fact) === ScribeCategory.value({ text })
@@ -139,6 +178,10 @@ export class CardFiling {
       if (text.length === 0) {
         continue;
       }
+      const audience =
+        slot.key === CharacterCard.Field.HiddenFeatures && resolvedHiddenAudience.length > 0
+          ? Object.freeze([...new Set([owner, ...resolvedHiddenAudience])])
+          : null;
       steps.push(
         Object.freeze({
           field: slot.key,
@@ -151,6 +194,7 @@ export class CardFiling {
             hidden: slot.hidden,
             cite: null,
             position: CardFiling.CardPosition,
+            ...(audience !== null ? { audience } : {}),
             ...(slot.kind === ScribeCategory.Kind.Fixed ? { decided: true } : {}),
           }),
         }),

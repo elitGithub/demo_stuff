@@ -22,14 +22,32 @@ const Fixture = Object.freeze({
   MemoryDb: ':memory:',
   TempPrefix: 'worlds-stage5-core-',
   UpgradeDbName: 'v9-upgrade.sqlite',
-  ExpectedLatestVersion: 16,
+  ExpectedLatestVersion: 21,
   SetVersionNineSql: 'PRAGMA user_version = 9',
   ReadUserVersionSql: 'PRAGMA user_version',
   TableInfoHooksSql: 'PRAGMA table_info(campaign_hooks)',
   TableInfoTurnsSql: 'PRAGMA table_info(turns)',
   DropV10ColumnsSql: `
-    ALTER TABLE glossary_entries DROP COLUMN category;
-    ALTER TABLE glossary_entries DROP COLUMN secret_notes;
+    CREATE TABLE glossary_entries_v9 (
+      id TEXT PRIMARY KEY,
+      campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+      term TEXT NOT NULL CHECK (length(trim(term)) > 0),
+      aliases_json TEXT NOT NULL DEFAULT '[]',
+      definition TEXT NOT NULL CHECK (length(trim(definition)) > 0),
+      always_active INTEGER NOT NULL DEFAULT 0 CHECK (always_active IN (0, 1)),
+      position INTEGER NOT NULL CHECK (position >= 1),
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    INSERT INTO glossary_entries_v9 (
+      id, campaign_id, term, aliases_json, definition, always_active, position, created_at, updated_at
+    )
+    SELECT id, campaign_id, term, aliases_json, definition, always_active, position, created_at, updated_at
+    FROM glossary_entries;
+    DROP TABLE glossary_entries;
+    ALTER TABLE glossary_entries_v9 RENAME TO glossary_entries;
+    CREATE INDEX idx_glossary_campaign_pos
+      ON glossary_entries (campaign_id, always_active DESC, position ASC, id ASC);
     ALTER TABLE turns DROP COLUMN hooks_before_json;
     DROP TABLE campaign_hooks;
   `,
@@ -1269,6 +1287,185 @@ describe('CampaignHookRoster state machine & Director blocks', () => {
     assert.equal(
       Array.from(clampedOutcome.resolvedHooks[Fixture.Zero].consequence).length,
       CampaignHookRoster.Settings.MaxConsequenceLength,
+    );
+  });
+});
+
+describe('Task C1: GlossaryMatcher 3-tier knowledge depth gating', () => {
+  const depthFixture = Object.freeze({
+    TarynId: 'char-taryn',
+    MorwenId: 'char-morwen',
+    DomainArcaneMixed: '  Arcane ',
+    DomainMilitary: 'military',
+    SpecialistEntry: Object.freeze({
+      id: 'lore-specialist',
+      term: 'Pre-Schism Runes',
+      aliases: Object.freeze(['Schism Runes']),
+      category: LoreCategory.Lore,
+      definition: '',
+      deepNotes: 'Pre-Schism rune geometry anchors planar wards.',
+      knowledgeDomains: Object.freeze(['arcane']),
+      knownBy: Object.freeze([]),
+      secretNotes: 'The seventh glyph is inverted on purpose.',
+      alwaysActive: false,
+      position: 1,
+    }),
+    TwoTierEntry: Object.freeze({
+      id: 'lore-two-tier',
+      term: 'Covenant Seals',
+      aliases: Object.freeze([]),
+      category: LoreCategory.Lore,
+      definition: 'Ancient wax-and-iron wards marking royal treaties.',
+      deepNotes: 'True Covenant Seals bind bloodline oaths across generations.',
+      knowledgeDomains: Object.freeze(['arcane']),
+      knownBy: Object.freeze([]),
+      secretNotes: 'Calderon mages forged three counter-seals.',
+      alwaysActive: false,
+      position: 2,
+    }),
+    KnownBySpecialistEntry: Object.freeze({
+      id: 'lore-known-by',
+      term: 'Sunken Cipher',
+      aliases: Object.freeze([]),
+      category: LoreCategory.Rule,
+      definition: '',
+      deepNotes: 'Reads bottom-to-top using watch-tower bell intervals.',
+      knowledgeDomains: Object.freeze(['arcane']),
+      knownBy: Object.freeze(['char-morwen']),
+      secretNotes: '',
+      alwaysActive: false,
+      position: 3,
+    }),
+    EmptyAllThreeEntry: Object.freeze({
+      id: 'lore-empty',
+      term: 'Empty Entry',
+      aliases: Object.freeze([]),
+      category: LoreCategory.Lore,
+      definition: '   ',
+      deepNotes: '',
+      secretNotes: '',
+      alwaysActive: false,
+      position: 4,
+    }),
+    HaystackAll: 'We study the Pre-Schism Runes, Covenant Seals, and Sunken Cipher.',
+    ExpectedDeepCharacterLine: 'Deep knowledge: Pre-Schism rune geometry anchors planar wards.',
+    ExpectedTwoTierDeepCharacterLine: 'Deep knowledge: True Covenant Seals bind bloodline oaths across generations.',
+    ExpectedNarratorDeepLine: 'Deep knowledge [domains: arcane]: True Covenant Seals bind bloodline oaths across generations.',
+    ExpectedKnownByDeepLine: 'Deep knowledge: Reads bottom-to-top using watch-tower bell intervals.',
+    BadCharacterId: 99,
+    BadDomainsString: 'arcane',
+    BadDomainItem: 7,
+  });
+
+  it('gates specialist-only and two-tier deepNotes by domain and explicit knownBy while emitting labeled tiers for Narrator and Director', () => {
+    const budget = createBudget(null);
+    const entries = [
+      depthFixture.SpecialistEntry,
+      depthFixture.TwoTierEntry,
+      depthFixture.KnownBySpecialistEntry,
+    ];
+
+    const tarynSelection = GlossaryMatcher.selectForCharacter({
+      entries,
+      haystackText: depthFixture.HaystackAll,
+      characterId: depthFixture.TarynId,
+      characterDomains: [depthFixture.DomainArcaneMixed],
+      budget,
+      usedTokens: Fixture.UsedTokensZero,
+    });
+    assert.deepEqual(tarynSelection.matchedIds, [
+      depthFixture.SpecialistEntry.id,
+      depthFixture.TwoTierEntry.id,
+      depthFixture.KnownBySpecialistEntry.id,
+    ]);
+    assert.equal(tarynSelection.text.includes(depthFixture.ExpectedDeepCharacterLine), true);
+    assert.equal(tarynSelection.text.includes(depthFixture.TwoTierEntry.definition), true);
+    assert.equal(tarynSelection.text.includes(depthFixture.ExpectedTwoTierDeepCharacterLine), true);
+    assert.equal(tarynSelection.text.includes(Fixture.SecretPrefix), false);
+    assert.equal(tarynSelection.text.includes(depthFixture.SpecialistEntry.secretNotes), false);
+    assert.equal(tarynSelection.text.includes(depthFixture.TwoTierEntry.secretNotes), false);
+
+    const morwenSelection = GlossaryMatcher.selectForCharacter({
+      entries,
+      haystackText: depthFixture.HaystackAll,
+      characterId: depthFixture.MorwenId,
+      characterDomains: [depthFixture.DomainMilitary],
+      budget,
+      usedTokens: Fixture.UsedTokensZero,
+    });
+    assert.deepEqual(morwenSelection.matchedIds, [
+      depthFixture.TwoTierEntry.id,
+      depthFixture.KnownBySpecialistEntry.id,
+    ]);
+    assert.equal(morwenSelection.text.includes(depthFixture.SpecialistEntry.term), false);
+    assert.equal(morwenSelection.text.includes(depthFixture.SpecialistEntry.deepNotes), false);
+    assert.equal(morwenSelection.text.includes(depthFixture.TwoTierEntry.definition), true);
+    assert.equal(morwenSelection.text.includes(depthFixture.TwoTierEntry.deepNotes), false);
+    assert.equal(morwenSelection.text.includes(depthFixture.ExpectedKnownByDeepLine), true);
+    assert.equal(morwenSelection.text.includes(Fixture.SecretPrefix), false);
+
+    const narratorSelection = GlossaryMatcher.selectForNarrator({
+      entries,
+      haystackText: depthFixture.HaystackAll,
+      budget,
+      usedTokens: Fixture.UsedTokensZero,
+    });
+    assert.equal(narratorSelection.text.includes(depthFixture.ExpectedNarratorDeepLine), true);
+    assert.equal(
+      narratorSelection.text.includes(`${Fixture.SecretPrefix}${depthFixture.TwoTierEntry.secretNotes}`),
+      true,
+    );
+    assert.equal(
+      narratorSelection.text.includes(`${Fixture.SecretPrefix}${depthFixture.SpecialistEntry.secretNotes}`),
+      true,
+    );
+
+    const directorSelection = GlossaryMatcher.selectForDirector({
+      entries,
+      haystackText: depthFixture.HaystackAll,
+      budget,
+      usedTokens: Fixture.UsedTokensZero,
+    });
+    assert.equal(directorSelection.text.includes(depthFixture.ExpectedNarratorDeepLine), true);
+    assert.equal(
+      directorSelection.text.includes(`${Fixture.SecretPrefix}${depthFixture.TwoTierEntry.secretNotes}`),
+      true,
+    );
+
+    assert.throws(
+      () => GlossaryMatcher.selectForCharacter({
+        entries: [depthFixture.EmptyAllThreeEntry],
+        haystackText: depthFixture.EmptyAllThreeEntry.term,
+        budget,
+      }),
+      RangeError,
+    );
+    assert.throws(
+      () => GlossaryMatcher.selectForCharacter({
+        entries,
+        haystackText: depthFixture.HaystackAll,
+        characterId: depthFixture.BadCharacterId,
+        budget,
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => GlossaryMatcher.selectForCharacter({
+        entries,
+        haystackText: depthFixture.HaystackAll,
+        characterDomains: depthFixture.BadDomainsString,
+        budget,
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => GlossaryMatcher.selectForCharacter({
+        entries,
+        haystackText: depthFixture.HaystackAll,
+        characterDomains: [depthFixture.BadDomainItem],
+        budget,
+      }),
+      TypeError,
     );
   });
 });

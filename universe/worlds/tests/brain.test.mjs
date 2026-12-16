@@ -8,6 +8,7 @@ import { RequestBudget } from '../src/engine/RequestBudget.mjs';
 import { OpenRouterClient } from '../src/openrouter/OpenRouterClient.mjs';
 import { ReplyLogAction } from '../src/openrouter/ReplyLogAction.mjs';
 import { ScribeService } from '../src/scribe/ScribeService.mjs';
+import { AbortError } from '../src/store/AbortError.mjs';
 import { CharacterCard } from '../src/store/CharacterCard.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
@@ -40,9 +41,9 @@ const BrainRefusalSuite = Object.freeze({
   PrimaryScribeModel: 'openai/gpt-4.1-mini',
   LogicFallbackModel: 'deepseek/deepseek-brain-fallback',
   LargeContext: 128000,
-  SmallFallbackContext: 5600,
-  TooSmallForNewestTurnFallbackContext: 4400,
-  TooSmallForMandatoryFallbackContext: 3200,
+  SmallFallbackContext: 5650,
+  TooSmallForNewestTurnFallbackContext: 3900,
+  TooSmallForMandatoryFallbackContext: 2700,
   NewestTurnTooBigPhrase: 'newest turn does not fit',
   MandatoryTooBigPhrase: 'Mandatory prompt exceeds context budget',
   FallbackSampling: Object.freeze({
@@ -539,6 +540,439 @@ describe(BrainRefusalSuite.SuiteName, () => {
       assert.equal(lizeCoverage.lastRow.message.includes(suite.MandatoryTooBigPhrase), true);
     } finally {
       mandatoryWorld.store.close();
+    }
+  });
+});
+
+const BrainRunForSceneSuite = Object.freeze({
+  SuiteName: 'Task B1: BrainRoundService.runForScene (Main auto-apply, Recurring summaries, manual proposals, and skip paths)',
+  MemoryDb: ':memory:',
+  ApiKey: 'sk-test-brain-scene',
+  StatusOk: 200,
+  ContentTypeHeader: 'content-type',
+  JsonContentType: 'application/json',
+  FinishStop: 'stop',
+  EmptyText: '',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Four: 4,
+  LargeContext: 128000,
+  BrainModel: 'openai/gpt-4.1',
+  ScribeModel: 'openai/gpt-4.1-mini',
+  CampaignTitle: 'Harbor Watch',
+  PlayerName: 'Frost',
+  PlayerSlug: 'frost',
+  MainName: 'Lize',
+  MainSlug: 'lize',
+  RecurringName: 'Bram',
+  RecurringSlug: 'bram',
+  AbsentName: 'Taryn',
+  AbsentSlug: 'taryn',
+  LocationOne: 'North Quay',
+  LocationTwo: 'Watchtower',
+  TimeLabel: 'Dusk',
+  SceneOneUser: 'Frost checks the harbor chain with Lize and Bram.',
+  SceneOneAssistant: 'Lize bolts the winch while Bram signals the gate.',
+  SceneTwoUser: 'Frost climbs to the watchtower alone.',
+  SceneTwoAssistant: 'Cold rain sweeps across the empty battlements.',
+  BrainAddXml: '<add kind="status">Watching the harbor chain with steady resolve.</add>',
+  BrainWantXml: '<add kind="want">Inspect the eastern signal fire before midnight.</add>',
+  MainSummaryXml: '<summary>Lize secured the north quay winch alongside Frost and Bram.</summary>',
+  RecurringSummaryXml: '<summary>Bram signaled the harbor gate as Frost and Lize locked the chain.</summary>',
+  ExpectedStatusText: 'Watching the harbor chain with steady resolve.',
+  ExpectedMainSummary: 'Lize secured the north quay winch alongside Frost and Bram.',
+  ExpectedRecurringSummary: 'Bram signaled the harbor gate as Frost and Lize locked the chain.',
+  BatchSummaryOne: 'First half of scene one at the north quay.',
+  BatchSummaryTwo: 'Second half of scene one at the harbor gate.',
+  AbortReasonMessage: 'Scene round cancelled mid-flight.',
+  PromptTokens: 200,
+  CompletionTokens: 45,
+  CostUsd: 0.001,
+});
+
+describe(BrainRunForSceneSuite.SuiteName, () => {
+  const suite = BrainRunForSceneSuite;
+
+  /**
+   * @param {ReadonlyArray<string>} replies
+   * @param {SqliteStore} store
+   * @returns {{client: OpenRouterClient, calls: Array<object>}}
+   * @throws {TypeError | RangeError}
+   */
+  function createSceneClient(replies, store) {
+    const queue = [...replies];
+    const calls = [];
+    const client = new OpenRouterClient({
+      apiKeyProvider: () => suite.ApiKey,
+      retryOptions: { delaysMs: [suite.Zero], wait: async () => {} },
+      onSpend: (spendDto) => store.recordSpend(spendDto),
+      fetchImpl: async (url, init) => {
+        const body = JSON.parse(init.body);
+        calls.push(body);
+        const replyText = queue.shift();
+        if (replyText === undefined) {
+          throw new Error(`Unexpected scene brain call #${calls.length}`);
+        }
+        return new Response(
+          JSON.stringify({
+            choices: [{ finish_reason: suite.FinishStop, message: { content: replyText } }],
+            usage: {
+              prompt_tokens: suite.PromptTokens,
+              completion_tokens: suite.CompletionTokens,
+              cost: suite.CostUsd,
+            },
+          }),
+          {
+            status: suite.StatusOk,
+            headers: { [suite.ContentTypeHeader]: suite.JsonContentType },
+          },
+        );
+      },
+    });
+    return { client, calls };
+  }
+
+  /**
+   * @param {{brainAutoApply?: boolean | null, configureModels?: boolean}} [options]
+   * @returns {{store: SqliteStore, campaign: object, player: object, mainChar: object, recurringChar: object, absentChar: object}}
+   * @throws {Error}
+   */
+  function createSceneWorld({ brainAutoApply = null, configureModels = true } = {}) {
+    const store = new SqliteStore(suite.MemoryDb);
+    if (configureModels) {
+      store.updateSettings({
+        models: {
+          brainRound: suite.BrainModel,
+          scribe: suite.ScribeModel,
+        },
+      });
+    }
+    const campaign = store.createCampaign({
+      title: suite.CampaignTitle,
+      brainAutoApply,
+    });
+    const player = store.createCharacter(campaign.id, {
+      slug: suite.PlayerSlug,
+      name: suite.PlayerName,
+      isPlayer: true,
+      tier: CharacterTier.Main,
+      avatarToken: AvatarToken.Slate,
+    });
+    const mainChar = store.createCharacter(campaign.id, {
+      slug: suite.MainSlug,
+      name: suite.MainName,
+      tier: CharacterTier.Main,
+      avatarToken: AvatarToken.Sage,
+    });
+    const recurringChar = store.createCharacter(campaign.id, {
+      slug: suite.RecurringSlug,
+      name: suite.RecurringName,
+      tier: CharacterTier.Recurring,
+      avatarToken: AvatarToken.Amber,
+    });
+    const absentChar = store.createCharacter(campaign.id, {
+      slug: suite.AbsentSlug,
+      name: suite.AbsentName,
+      tier: CharacterTier.Main,
+      avatarToken: AvatarToken.Plum,
+    });
+    const sceneOneState = {
+      ...campaign.sceneState,
+      sceneNumber: suite.One,
+      location: suite.LocationOne,
+      timeLabel: suite.TimeLabel,
+      sceneType: SceneType.Public,
+      presentIds: [player.id, mainChar.id, recurringChar.id],
+    };
+    const sceneTwoState = {
+      ...sceneOneState,
+      sceneNumber: suite.Two,
+      location: suite.LocationTwo,
+      presentIds: [player.id],
+    };
+    store.updateCampaign(campaign.id, {
+      playerCharacterId: player.id,
+      sceneState: sceneOneState,
+    });
+    store.commitTurnPair({
+      campaignId: campaign.id,
+      userTurn: {
+        mode: TurnMode.Normal,
+        rawText: suite.SceneOneUser,
+        sceneNumber: suite.One,
+        witnessIds: [player.id, mainChar.id, recurringChar.id],
+      },
+      userBeat: {
+        speakerType: SpeakerType.Player,
+        characterId: player.id,
+        speakerName: player.name,
+        text: suite.SceneOneUser,
+        witnessIds: [player.id, mainChar.id, recurringChar.id],
+      },
+      assistantTurn: {
+        mode: TurnMode.Normal,
+        rawText: suite.SceneOneAssistant,
+        sceneNumber: suite.One,
+        witnessIds: [player.id, mainChar.id, recurringChar.id],
+      },
+      assistantBeats: [
+        {
+          speakerType: SpeakerType.Character,
+          characterId: mainChar.id,
+          speakerName: mainChar.name,
+          text: suite.SceneOneAssistant,
+          witnessIds: [player.id, mainChar.id, recurringChar.id],
+        },
+      ],
+      nextSceneState: sceneOneState,
+    });
+    store.commitTurnPair({
+      campaignId: campaign.id,
+      userTurn: {
+        mode: TurnMode.Normal,
+        rawText: suite.SceneTwoUser,
+        sceneNumber: suite.Two,
+        witnessIds: [player.id],
+      },
+      userBeat: {
+        speakerType: SpeakerType.Player,
+        characterId: player.id,
+        speakerName: player.name,
+        text: suite.SceneTwoUser,
+        witnessIds: [player.id],
+      },
+      assistantTurn: {
+        mode: TurnMode.Normal,
+        rawText: suite.SceneTwoAssistant,
+        sceneNumber: suite.Two,
+        witnessIds: [player.id],
+      },
+      assistantBeats: [
+        {
+          speakerType: SpeakerType.Narrator,
+          characterId: null,
+          speakerName: SpeakerType.label(SpeakerType.Narrator),
+          text: suite.SceneTwoAssistant,
+          witnessIds: [player.id],
+        },
+      ],
+      nextSceneState: sceneTwoState,
+    });
+    return { store, campaign, player, mainChar, recurringChar, absentChar };
+  }
+
+  /**
+   * @param {SqliteStore} store
+   * @param {OpenRouterClient} client
+   * @returns {BrainRoundService}
+   * @throws {TypeError}
+   */
+  function createSceneService(store, client) {
+    return new BrainRoundService({
+      store,
+      client,
+      scribeService: new ScribeService({ store }),
+      modelCatalog: {
+        /**
+         * @returns {number}
+         */
+        contextLength() {
+          return suite.LargeContext;
+        },
+      },
+      modelAvailability: {
+        /**
+         * @returns {null}
+         */
+        blockingMessage() {
+          return null;
+        },
+      },
+    });
+  }
+
+  it('auto-applies Main lorebook entries with zero pending proposals, writes scene summaries for Main and Recurring, skips absent cast, and is idempotent', async () => {
+    const world = createSceneWorld();
+    try {
+      const { store, campaign, mainChar, recurringChar, absentChar } = world;
+      const { client } = createSceneClient([
+        suite.BrainAddXml,
+        suite.RecurringSummaryXml,
+        suite.MainSummaryXml,
+      ], store);
+      const service = createSceneService(store, client);
+
+      const firstOutcome = await service.runForScene({
+        campaignId: campaign.id,
+        sceneNumber: suite.One,
+      });
+      assert.equal(firstOutcome.ran, true);
+      assert.equal(firstOutcome.sceneNumber, suite.One);
+      assert.equal(firstOutcome.mainUpdated, suite.One);
+      assert.equal(firstOutcome.summariesWritten, suite.Two);
+      assert.equal(firstOutcome.autoApplied, true);
+      assert.equal(firstOutcome.skippedReason, null);
+      assert.deepEqual(firstOutcome.errors, []);
+
+      assert.equal(store.countBrainWaiting(campaign.id).pending, suite.Zero);
+      assert.equal(store.getBrainReadSeq(mainChar.id), suite.Two);
+      assert.equal(store.getBrainReadSeq(recurringChar.id), suite.Zero);
+      assert.equal(store.getBrainReadSeq(absentChar.id), suite.Zero);
+
+      const mainEntries = store.loadCurrentCardEntries(campaign.id, [mainChar.id]).get(mainChar.id);
+      assert.equal(
+        mainEntries.some((entry) => entry.kind === EntryKind.Status && entry.text === suite.ExpectedStatusText),
+        true,
+      );
+      const recurringEntries = store.loadCurrentCardEntries(campaign.id, [recurringChar.id]).get(recurringChar.id);
+      assert.equal(recurringEntries.length, suite.Zero);
+
+      const mainSummaries = store.loadBrainSummaries(mainChar.id);
+      const recurringSummaries = store.loadBrainSummaries(recurringChar.id);
+      const absentSummaries = store.loadBrainSummaries(absentChar.id);
+      assert.equal(mainSummaries.length, suite.One);
+      assert.equal(mainSummaries[suite.Zero].sceneNumber, suite.One);
+      assert.equal(mainSummaries[suite.Zero].text, suite.ExpectedMainSummary);
+      assert.equal(recurringSummaries.length, suite.One);
+      assert.equal(recurringSummaries[suite.Zero].sceneNumber, suite.One);
+      assert.equal(recurringSummaries[suite.Zero].text, suite.ExpectedRecurringSummary);
+      assert.equal(absentSummaries.length, suite.Zero);
+
+      const secondOutcome = await service.runForScene({
+        campaignId: campaign.id,
+        sceneNumber: suite.One,
+      });
+      assert.equal(secondOutcome.ran, false);
+      assert.equal(secondOutcome.summariesWritten, suite.Zero);
+      assert.equal(secondOutcome.mainUpdated, suite.Zero);
+      assert.equal(secondOutcome.skippedReason, BrainRoundService.Settings.SkippedReason.NothingToUpdate);
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('queues pending proposals when campaign brainAutoApply is false and skips cleanly on ProposalsWaiting or unconfigured models', async () => {
+    const manualWorld = createSceneWorld({ brainAutoApply: false });
+    try {
+      const { store, campaign, mainChar } = manualWorld;
+      const { client } = createSceneClient([
+        suite.BrainWantXml,
+        suite.MainSummaryXml,
+        suite.RecurringSummaryXml,
+      ], store);
+      const service = createSceneService(store, client);
+
+      const outcome = await service.runForScene({
+        campaignId: campaign.id,
+        sceneNumber: suite.One,
+      });
+      assert.equal(outcome.ran, true);
+      assert.equal(outcome.autoApplied, false);
+      assert.equal(outcome.mainUpdated, suite.One);
+      assert.equal(store.countBrainWaiting(campaign.id).pending, suite.One);
+      assert.equal(store.loadCurrentCardEntries(campaign.id, [mainChar.id]).get(mainChar.id).length, suite.Zero);
+
+      const blockedOutcome = await service.runForScene({
+        campaignId: campaign.id,
+        sceneNumber: suite.One,
+      });
+      assert.equal(blockedOutcome.ran, false);
+      assert.equal(blockedOutcome.skippedReason, BrainRoundService.Settings.SkippedReason.ProposalsWaiting);
+    } finally {
+      manualWorld.store.close();
+    }
+
+    const unconfiguredWorld = createSceneWorld({ configureModels: false });
+    try {
+      const { store, campaign } = unconfiguredWorld;
+      const { client } = createSceneClient([], store);
+      const service = createSceneService(store, client);
+      const skipped = await service.runForScene({
+        campaignId: campaign.id,
+        sceneNumber: suite.One,
+      });
+      assert.equal(skipped.ran, false);
+      assert.equal(skipped.skippedReason, BrainRoundService.Settings.SkippedReason.ModelUnconfigured);
+    } finally {
+      unconfiguredWorld.store.close();
+    }
+  });
+
+  it('rejects with AbortError when aborted mid-round without a configured scribe model and skips multi-batch already-covered summaries', async () => {
+    const abortWorld = createSceneWorld({ configureModels: false });
+    try {
+      const { store, campaign } = abortWorld;
+      store.updateCampaign(campaign.id, {
+        models: {
+          brainRound: suite.BrainModel,
+          scribe: suite.EmptyText,
+        },
+      });
+      const controller = new AbortController();
+      let completeCalled = false;
+      const abortingClient = {
+        /**
+         * @returns {Promise<never>}
+         * @throws {AbortError}
+         */
+        async complete() {
+          completeCalled = true;
+          controller.abort(new Error(suite.AbortReasonMessage));
+          throw new AbortError(suite.AbortReasonMessage);
+        },
+      };
+      const service = createSceneService(store, abortingClient);
+      await assert.rejects(
+        () => service.runForScene({
+          campaignId: campaign.id,
+          sceneNumber: suite.One,
+          signal: controller.signal,
+        }),
+        (error) => AbortError.is(error),
+      );
+      assert.equal(completeCalled, true);
+      assert.equal(store.getRunningBrainRound(campaign.id), null);
+    } finally {
+      abortWorld.store.close();
+    }
+
+    const multiBatchWorld = createSceneWorld();
+    try {
+      const { store, campaign, mainChar, recurringChar } = multiBatchWorld;
+      for (const participant of [mainChar, recurringChar]) {
+        store.saveBrainSummary(null, {
+          campaignId: campaign.id,
+          characterId: participant.id,
+          fromSeq: suite.One,
+          toSeq: suite.One,
+          turnCount: suite.One,
+          sceneNumber: suite.One,
+          text: suite.BatchSummaryOne,
+        });
+        store.saveBrainSummary(null, {
+          campaignId: campaign.id,
+          characterId: participant.id,
+          fromSeq: suite.Two,
+          toSeq: suite.Two,
+          turnCount: suite.One,
+          sceneNumber: suite.One,
+          text: suite.BatchSummaryTwo,
+        });
+      }
+      const { client, calls } = createSceneClient([suite.BrainAddXml], store);
+      const service = createSceneService(store, client);
+      const outcome = await service.runForScene({
+        campaignId: campaign.id,
+        sceneNumber: suite.One,
+      });
+      assert.equal(outcome.ran, true);
+      assert.equal(outcome.mainUpdated, suite.One);
+      assert.equal(outcome.summariesWritten, suite.Zero);
+      assert.equal(calls.length, suite.One);
+    } finally {
+      multiBatchWorld.store.close();
     }
   });
 });

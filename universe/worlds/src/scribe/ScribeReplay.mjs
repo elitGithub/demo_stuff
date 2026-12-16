@@ -648,11 +648,13 @@ export const ScribeReplay = Object.freeze({
     ) {
       fact.status = ScribeReplay.Status.Reported;
       ScribeReplay.keep(book, fact);
+      book.factSequences.set(fact.id, item.sequence ?? ScribeReplay.Settings.Zero);
       return fact;
     }
     fact.status = ScribeReplay.Status.InForce;
     ScribeReplay.enter(book, fact, keys);
     ScribeReplay.keep(book, fact);
+    book.factSequences.set(fact.id, item.sequence ?? ScribeReplay.Settings.Zero);
     if (typeof operation.other === 'string') {
       ScribeReplay.link(book, fact.subject, ScribeReplay.resolve(book, operation.other));
     }
@@ -705,6 +707,7 @@ export const ScribeReplay = Object.freeze({
       ended: null,
       pinned: false,
       made: false,
+      ...(Array.isArray(named.audience) ? { audience: ScribeReplay.resolveAll(book, named.audience) } : {}),
     };
     book.sources?.push(fact);
     if (ScribeReplay.erase(book, fact)) {
@@ -721,6 +724,7 @@ export const ScribeReplay = Object.freeze({
     named.status = status.Replaced;
     named.replacedBy = fact.id;
     ScribeReplay.keep(book, fact);
+    book.factSequences.set(fact.id, item.sequence ?? ScribeReplay.Settings.Zero);
     if (operation.other !== null && operation.other !== undefined) {
       ScribeReplay.link(book, fact.subject, ScribeReplay.resolve(book, operation.other));
     }
@@ -815,11 +819,31 @@ export const ScribeReplay = Object.freeze({
      * @param {{operation: object, position: number, origin: string}} item
      * @returns {void}
      */
+    Conceal(book, item) {
+      const operation = item.operation;
+      const fact = ScribeReplay.follow(book, operation.fact);
+      if (fact === undefined || fact.status === ScribeReplay.Status.Removed) {
+        return;
+      }
+      const validKnowers = Array.isArray(operation.knowers)
+        ? operation.knowers.filter((id) => book.subjects.has(id))
+        : [];
+      fact.hidden = true;
+      fact.audience = ScribeReplay.resolveAll(book, [fact.subject, ...validKnowers]);
+      fact.widened = null;
+      fact.told = [];
+    },
+
+    /**
+     * @param {object} book
+     * @param {{operation: object, position: number, origin: string}} item
+     * @returns {void}
+     */
     Told(book, item) {
       const operation = item.operation;
-      const fact = book.byId.get(operation.fact);
+      const fact = ScribeReplay.follow(book, operation.fact);
       const subject = ScribeReplay.resolve(book, operation.subject);
-      if (fact !== undefined && !fact.told.includes(subject)) {
+      if (fact !== undefined && fact.status !== ScribeReplay.Status.Removed && !fact.told.includes(subject)) {
         fact.told.push(subject);
       }
     },
@@ -1113,6 +1137,7 @@ export const ScribeReplay = Object.freeze({
           return;
         }
         ScribeReplay.keep(book, winner);
+        book.factSequences.set(winner.id, book.rulingSequences.get(operation) ?? ScribeReplay.Settings.Zero);
         ScribeReplay.inherit(book, winner, operation);
         const [copySlot] = ScribeReplay.keys(winner, ScribeCategory.Kind.Fixed);
         book.held.set(copySlot, [...(book.held.get(copySlot) ?? []), winner]);
@@ -1155,30 +1180,6 @@ export const ScribeReplay = Object.freeze({
   }),
 
   Finishing: Object.freeze({
-    /**
-     * @param {object} book
-     * @param {object} operation
-     * @param {number} order
-     * @returns {void}
-     * @throws {TypeError}
-     */
-    Widen(book, operation, order) {
-      const known =
-        operation.to === ScribeLogCore.Settings.Everyone ||
-        operation.to.every((id) => book.subjects.has(id));
-      if (!known) {
-        return;
-      }
-      const ruling = { order, operation };
-      book.widenings.set(operation.fact, ruling);
-      if (operation.editedSource || operation.exact === true) {
-        return;
-      }
-      for (const key of ScribeReplay.markKeys(book, operation.mark)) {
-        book.widenedMarks.set(key, ruling);
-      }
-    },
-
     /**
      * @param {object} book
      * @param {object} operation
@@ -1346,8 +1347,7 @@ export const ScribeReplay = Object.freeze({
       pins: new Map(),
       held: new Map(),
       pinned: new Set(),
-      widenings: new Map(),
-      widenedMarks: new Map(),
+      factSequences: new Map(),
       answers: new Map(),
       dismissals: new Map(),
       contradictions: new Map(),
@@ -1364,6 +1364,7 @@ export const ScribeReplay = Object.freeze({
     const counted = [];
     const showings = [];
     const rulings = [];
+    const visibilityEvents = [];
     const decisions = [];
     const claims = [];
     const withdrawnQuestions = new Map();
@@ -1507,6 +1508,9 @@ export const ScribeReplay = Object.freeze({
             const filed = targets.has(operation) ? { ...operation, [address]: targets.get(operation) } : operation;
             rulings.push(filed);
             book.rulingSequences.set(filed, entry.sequence);
+            if (filed.type === rulingTypes.Widen || filed.type === rulingTypes.ConcealFact) {
+              visibilityEvents.push({ type: filed.type, operation: filed, sequence: entry.sequence, index });
+            }
           }
           continue;
         }
@@ -1532,7 +1536,17 @@ export const ScribeReplay = Object.freeze({
           position = operation.position;
         }
         if (position !== undefined) {
-          counted.push({ operation, position, ruled, sequence: entry.sequence, index, origin: entry.origin });
+          const countedItem = { operation, position, ruled, sequence: entry.sequence, index, origin: entry.origin };
+          counted.push(countedItem);
+          if (operation.type === types.Conceal || operation.type === types.Told) {
+            visibilityEvents.push({
+              type: operation.type,
+              operation,
+              item: countedItem,
+              sequence: entry.sequence,
+              index,
+            });
+          }
           if (
             entry.origin === ScribeLogCore.Origin.Story &&
             [types.Fact, types.Change, types.Refine].includes(operation.type) &&
@@ -1575,12 +1589,14 @@ export const ScribeReplay = Object.freeze({
       while (next && !applied.has(next)) {
         applied.add(next);
         chain.push(next);
-        next = [types.Change, types.Refine, types.End, types.Told].includes(next.operation.type)
+        next = [types.Change, types.Refine, types.End, types.Told, types.Conceal].includes(next.operation.type)
           ? producers.get(next.operation.fact)
           : null;
       }
       for (const dependent of chain.reverse()) {
-        ScribeReplay.Handlers[dependent.operation.type](book, dependent);
+        if (dependent.operation.type !== types.Told) {
+          ScribeReplay.Handlers[dependent.operation.type](book, dependent);
+        }
       }
     }
 
@@ -1811,29 +1827,154 @@ export const ScribeReplay = Object.freeze({
     });
     ScribeReplay.apply(book, rulings, ScribeReplay.Finishing);
 
-    for (const fact of book.facts) {
-      if (book.widenings.size === 0 || fact.status === status.Removed) {
+    const exactWidenedFacts = new Set();
+    /**
+     * @param {object} targetFact
+     * @param {readonly string[]} knowers
+     * @param {number} eventSequence
+     * @returns {void}
+     */
+    const applyConcealment = (targetFact, knowers, eventSequence) => {
+      const validKnowers = knowers.filter((id) => book.subjects.has(id));
+      targetFact.hidden = true;
+      targetFact.audience = ScribeReplay.resolveAll(book, [targetFact.subject, ...validKnowers]);
+      targetFact.widened = null;
+      targetFact.told = [];
+      exactWidenedFacts.delete(targetFact.id);
+      let successorId = targetFact.replacedBy;
+      const visited = new Set([targetFact.id]);
+      while (successorId !== null && !visited.has(successorId)) {
+        visited.add(successorId);
+        const successor = book.byId.get(successorId);
+        if (successor === undefined) {
+          break;
+        }
+        if (
+          successor.status !== status.Removed &&
+          (book.factSequences.get(successor.id) ?? settings.Zero) > eventSequence
+        ) {
+          successor.hidden = true;
+          successor.audience = ScribeReplay.resolveAll(book, [successor.subject, ...validKnowers]);
+          successor.widened = null;
+          successor.told = [];
+          exactWidenedFacts.delete(successor.id);
+        }
+        successorId = successor.replacedBy;
+      }
+    };
+
+    for (const event of visibilityEvents) {
+      const operation = event.operation;
+      if (event.type === rulingTypes.Widen) {
+        const known =
+          operation.to === ScribeLogCore.Settings.Everyone ||
+          operation.to.every((id) => book.subjects.has(id));
+        if (!known) {
+          continue;
+        }
+        const widenedValue =
+          operation.to === ScribeLogCore.Settings.Everyone
+            ? operation.to
+            : ScribeReplay.resolveAll(book, operation.to);
+        const directFact = book.byId.get(operation.fact);
+        if (directFact !== undefined && directFact.status !== status.Removed) {
+          directFact.widened = Array.isArray(widenedValue) ? [...widenedValue] : widenedValue;
+          if (operation.exact === true) {
+            exactWidenedFacts.add(directFact.id);
+          } else {
+            exactWidenedFacts.delete(directFact.id);
+          }
+        }
+        if (operation.exact !== true) {
+          let refinedId = book.fuller.get(operation.fact);
+          const visitedRefined = new Set([operation.fact]);
+          while (refinedId !== undefined && !visitedRefined.has(refinedId)) {
+            visitedRefined.add(refinedId);
+            const refinedFact = book.byId.get(refinedId);
+            if (
+              refinedFact !== undefined &&
+              refinedFact.status !== status.Removed &&
+              !exactWidenedFacts.has(refinedFact.id)
+            ) {
+              refinedFact.widened = Array.isArray(widenedValue) ? [...widenedValue] : widenedValue;
+            }
+            refinedId = book.fuller.get(refinedId);
+          }
+        }
+        if (!operation.editedSource && operation.exact !== true) {
+          const markKeySet = new Set(ScribeReplay.markKeys(book, operation.mark));
+          for (const fact of book.facts) {
+            if (fact.status === status.Removed || fact.id === operation.fact || exactWidenedFacts.has(fact.id)) {
+              continue;
+            }
+            const edit = edits.get(fact.id);
+            const factKeys = ScribeReplay.statementKeys(edit ? { ...fact, text: edit.source.book } : fact);
+            if (factKeys.some((key) => markKeySet.has(key))) {
+              fact.widened = Array.isArray(widenedValue) ? [...widenedValue] : widenedValue;
+            }
+          }
+        }
         continue;
       }
-      const own = book.widenings.get(fact.id);
-      const edit = edits.get(fact.id);
-      const keys = ScribeReplay.statementKeys(edit ? { ...fact, text: edit.source.book } : fact);
-      const ruling = own?.operation.exact === true ? own : ScribeReplay.latest(book.widenedMarks, keys, own);
-      if (ruling === undefined) {
+      if (event.type === rulingTypes.ConcealFact) {
+        const known =
+          Array.isArray(operation.knowers) &&
+          operation.knowers.length > settings.Zero &&
+          operation.knowers.every((id) => book.subjects.has(id));
+        if (!known) {
+          continue;
+        }
+        const targetFact = ScribeReplay.follow(book, operation.fact);
+        if (targetFact !== undefined && targetFact.status !== status.Removed) {
+          applyConcealment(targetFact, operation.knowers, event.sequence);
+        }
+        if (!operation.editedSource && operation.exact !== true && operation.mark) {
+          const markKeySet = new Set(ScribeReplay.markKeys(book, operation.mark));
+          for (const fact of book.facts) {
+            if (fact.status === status.Removed || fact.id === targetFact?.id) {
+              continue;
+            }
+            const edit = edits.get(fact.id);
+            const factKeys = ScribeReplay.statementKeys(edit ? { ...fact, text: edit.source.book } : fact);
+            if (factKeys.some((key) => markKeySet.has(key))) {
+              applyConcealment(fact, operation.knowers, event.sequence);
+            }
+          }
+        }
         continue;
       }
-      if (ruling.operation.to === ScribeLogCore.Settings.Everyone) {
-        fact.widened = ruling.operation.to;
+      if (event.type === types.Conceal) {
+        const targetFact = ScribeReplay.follow(book, operation.fact);
+        if (targetFact !== undefined && targetFact.status !== status.Removed && Array.isArray(operation.knowers)) {
+          applyConcealment(targetFact, operation.knowers, event.sequence);
+        }
         continue;
       }
-      const widened = [];
-      for (const id of ruling.operation.to) {
-        const subject = ScribeReplay.resolve(book, id);
-        if (!widened.includes(subject)) {
-          widened.push(subject);
+      if (event.type === types.Told) {
+        ScribeReplay.Handlers.Told(book, event.item);
+        const targetFact = ScribeReplay.follow(book, operation.fact);
+        const subject = ScribeReplay.resolve(book, operation.subject);
+        if (targetFact !== undefined) {
+          let successorId = targetFact.replacedBy;
+          const visitedTold = new Set([targetFact.id]);
+          while (successorId !== null && !visitedTold.has(successorId)) {
+            visitedTold.add(successorId);
+            const successor = book.byId.get(successorId);
+            if (successor === undefined) {
+              break;
+            }
+            if (
+              successor.status !== status.Removed &&
+              successor.hidden === true &&
+              Array.isArray(successor.audience) &&
+              !successor.told.includes(subject)
+            ) {
+              successor.told.push(subject);
+            }
+            successorId = successor.replacedBy;
+          }
         }
       }
-      fact.widened = widened;
     }
 
     for (const question of book.questions) {

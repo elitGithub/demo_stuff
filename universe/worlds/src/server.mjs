@@ -302,6 +302,7 @@ export class WorldsServer {
         onSpend: (spendDto) => activeStore.recordSpend(spendDto),
         replyLog: activeReplyLog,
         logRequests: resolvedConfig.logRequests,
+        serverLog,
       });
 
       const scribeService = new ScribeService({
@@ -345,6 +346,7 @@ export class WorldsServer {
         scribeService,
         pedantService,
         bookPassService,
+        brainRoundService,
         modelCatalog: activeModelCatalog,
         replyLog: activeReplyLog,
         serverLog,

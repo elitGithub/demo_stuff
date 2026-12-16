@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS campaigns (
   encounter_public_odds INTEGER NOT NULL DEFAULT 8 CHECK (encounter_public_odds >= 0),
   encounter_private_odds INTEGER NOT NULL DEFAULT 30 CHECK (encounter_private_odds >= 0),
   scribe_interval INTEGER NOT NULL DEFAULT 1 CHECK (scribe_interval >= 0),
+  brain_auto_apply INTEGER CHECK (brain_auto_apply IS NULL OR brain_auto_apply IN (0, 1)),
   campaign_type TEXT NOT NULL DEFAULT 'ensemble' CHECK (campaign_type IN ('ensemble', 'solo')),
   encounter_config_json TEXT NOT NULL DEFAULT '{}',
   time_roll_odds INTEGER NOT NULL DEFAULT 4 CHECK (time_roll_odds >= 0),
@@ -61,6 +62,7 @@ CREATE TABLE IF NOT EXISTS character_templates (
   aliases_json TEXT NOT NULL DEFAULT '[]',
   tier TEXT NOT NULL DEFAULT 'main' CHECK (tier IN ('main', 'recurring')),
   card_json TEXT NOT NULL DEFAULT '{}',
+  knowledge_domains_json TEXT NOT NULL DEFAULT '[]',
   lorebook_entries_json TEXT NOT NULL DEFAULT '[]',
   avatar_token TEXT NOT NULL CHECK (avatar_token IN ('sage', 'rose', 'amber', 'slate', 'plum', 'teal', 'indigo', 'coral')),
   avatar_initials TEXT NOT NULL CHECK (length(trim(avatar_initials)) > 0),
@@ -93,6 +95,7 @@ CREATE TABLE IF NOT EXISTS characters (
   persona TEXT NOT NULL DEFAULT '',
   voice_notes TEXT NOT NULL DEFAULT '',
   card_json TEXT NOT NULL DEFAULT '{}',
+  knowledge_domains_json TEXT NOT NULL DEFAULT '[]',
   avatar_token TEXT NOT NULL CHECK (avatar_token IN ('sage', 'rose', 'amber', 'slate', 'plum', 'teal', 'indigo', 'coral')),
   avatar_initials TEXT NOT NULL CHECK (length(trim(avatar_initials)) > 0),
   archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1)),
@@ -225,7 +228,7 @@ CREATE TABLE IF NOT EXISTS card_entries (
   id TEXT PRIMARY KEY,
   campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
   character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
-  kind TEXT NOT NULL CHECK (kind IN ('direction', 'status', 'relationship', 'want', 'belief', 'like', 'dislike',
+  kind TEXT NOT NULL CHECK (kind IN ('direction', 'status', 'relationship', 'knowledge', 'want', 'belief', 'like', 'dislike',
     'sexual_preference', 'trait', 'habit', 'ability', 'other')),
   about_name TEXT,
   about_character_id TEXT REFERENCES characters(id) ON DELETE SET NULL,
@@ -241,7 +244,11 @@ CREATE TABLE IF NOT EXISTS card_entries (
   updated_at TEXT NOT NULL,
   CHECK (
     (kind = 'relationship' AND about_name IS NOT NULL AND length(trim(about_name)) > 0)
-    OR (kind <> 'relationship' AND about_name IS NULL AND about_character_id IS NULL)
+    OR (kind = 'knowledge' AND (
+      (about_name IS NULL AND about_character_id IS NULL)
+      OR (about_name IS NOT NULL AND length(trim(about_name)) > 0)
+    ))
+    OR (kind NOT IN ('relationship', 'knowledge') AND about_name IS NULL AND about_character_id IS NULL)
   )
 );
 
@@ -254,7 +261,7 @@ CREATE TABLE IF NOT EXISTS brain_proposals (
   character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
   action TEXT NOT NULL CHECK (action IN ('add', 'replace', 'retire', 'field')),
   entry_id TEXT REFERENCES card_entries(id) ON DELETE CASCADE,
-  kind TEXT CHECK (kind IS NULL OR kind IN ('direction', 'status', 'relationship', 'want', 'belief', 'like',
+  kind TEXT CHECK (kind IS NULL OR kind IN ('direction', 'status', 'relationship', 'knowledge', 'want', 'belief', 'like',
     'dislike', 'sexual_preference', 'trait', 'habit', 'ability', 'other')),
   about_name TEXT,
   field TEXT,
@@ -279,6 +286,7 @@ CREATE TABLE IF NOT EXISTS brain_summaries (
   from_seq INTEGER NOT NULL,
   to_seq INTEGER NOT NULL,
   turn_count INTEGER NOT NULL,
+  scene_number INTEGER CHECK (scene_number IS NULL OR scene_number >= 1),
   text TEXT NOT NULL,
   stale INTEGER NOT NULL DEFAULT 0 CHECK (stale IN (0, 1)),
   round_character_id TEXT REFERENCES brain_round_characters(id) ON DELETE SET NULL,
@@ -294,17 +302,39 @@ CREATE TABLE IF NOT EXISTS glossary_entries (
   campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
   term TEXT NOT NULL CHECK (length(trim(term)) > 0),
   aliases_json TEXT NOT NULL DEFAULT '[]',
-  definition TEXT NOT NULL CHECK (length(trim(definition)) > 0),
+  definition TEXT NOT NULL DEFAULT '',
+  deep_notes TEXT NOT NULL DEFAULT '',
+  knowledge_domains_json TEXT NOT NULL DEFAULT '[]',
   category TEXT NOT NULL DEFAULT 'lore' CHECK (category IN ('faction', 'location', 'lore', 'rule', 'item', 'other')),
   secret_notes TEXT NOT NULL DEFAULT '',
   always_active INTEGER NOT NULL DEFAULT 0 CHECK (always_active IN (0, 1)),
   position INTEGER NOT NULL CHECK (position >= 1),
   created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
+  updated_at TEXT NOT NULL,
+  CHECK (length(trim(definition)) > 0 OR length(trim(deep_notes)) > 0 OR length(trim(secret_notes)) > 0)
 );
 
 CREATE INDEX IF NOT EXISTS idx_glossary_campaign_pos
   ON glossary_entries (campaign_id, always_active DESC, position ASC, id ASC);
+
+CREATE TABLE IF NOT EXISTS glossary_entry_knowers (
+  glossary_entry_id TEXT NOT NULL REFERENCES glossary_entries(id) ON DELETE CASCADE,
+  character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  PRIMARY KEY (glossary_entry_id, character_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_glossary_entry_knowers_character
+  ON glossary_entry_knowers (character_id, glossary_entry_id);
+
+CREATE TABLE IF NOT EXISTS character_hidden_feature_knowers (
+  subject_character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  knower_character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  PRIMARY KEY (subject_character_id, knower_character_id),
+  CHECK (subject_character_id <> knower_character_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_hidden_feature_knowers_knower
+  ON character_hidden_feature_knowers (knower_character_id, subject_character_id);
 
 CREATE TABLE IF NOT EXISTS encounter_npcs (
   id TEXT PRIMARY KEY,
@@ -321,6 +351,7 @@ CREATE TABLE IF NOT EXISTS encounter_npcs (
   manner TEXT NOT NULL DEFAULT '',
   wants TEXT NOT NULL DEFAULT '',
   npc_limit TEXT NOT NULL DEFAULT '',
+  knowledge_domains_json TEXT NOT NULL DEFAULT '[]',
   active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
   presence TEXT NOT NULL DEFAULT 'active' CHECK (presence IN ('active', 'remote', 'departed')),
   introduced_scene INTEGER NOT NULL DEFAULT 1 CHECK (introduced_scene >= 1),
@@ -364,6 +395,7 @@ CREATE TABLE IF NOT EXISTS campaign_rules (
   style TEXT,
   text TEXT NOT NULL CHECK (length(trim(text)) > 0),
   enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+  text_customized INTEGER NOT NULL DEFAULT 0 CHECK (text_customized IN (0, 1)),
   position INTEGER NOT NULL CHECK (position >= 1),
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
@@ -374,6 +406,7 @@ CREATE TABLE IF NOT EXISTS campaign_scene_styles (
   campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
   style TEXT NOT NULL,
   text TEXT NOT NULL,
+  customized INTEGER NOT NULL DEFAULT 0 CHECK (customized IN (0, 1)),
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   PRIMARY KEY (campaign_id, style)

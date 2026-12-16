@@ -149,7 +149,7 @@ export class ZetaPlotStructurer {
         'Emit <flag>...</flag> for contradictions or unusable instructions.',
       ]),
       LorebookGuidePrefix: 'For this non-player character, you may also emit <lorebook kind="..." about="...">single-line fact</lorebook> using kinds: ',
-      LorebookAboutRule: 'Set about="Target Name" ONLY when kind="relationship"; omit about for all other kinds.',
+      LorebookAboutRule: 'Set about="Target Name" when kind="relationship" (required) or optionally about="Topic or Person" when kind="knowledge"; omit about for all other kinds.',
       SoloNpcSystemHeader: 'You are extracting a Solo campaign opening encounter NPC from a Zeta character profile.',
       SoloNpcSystemTags: Object.freeze([
         '<npc_add handle="slug" name="Name" species="Species" gender="Gender" age="Age" role="Role" demeanor="Demeanor" status="Current status">Concise appearance summary (at most 600 chars)</npc_add>',
@@ -260,7 +260,7 @@ export class ZetaPlotStructurer {
    * @param {string[] | null} warnings
    * @param {boolean} allowEmptyIdentityFallback
    * @param {boolean} [active]
-   * @returns {Readonly<{handle: string, name: string, species: string, gender: string, age: string, appearance: string, role: string, demeanor: string, status: string, active: boolean}> | null}
+   * @returns {Readonly<{handle: string, name: string, species: string, gender: string, age: string, appearance: string, role: string, demeanor: string, status: string, knowledgeDomains: readonly string[], active: boolean}> | null}
    * @throws {TypeError | RangeError}
    */
   static #sanitizeNpcRecord(
@@ -344,6 +344,7 @@ export class ZetaPlotStructurer {
       role,
       demeanor,
       status,
+      knowledgeDomains: Object.freeze([]),
       active: Boolean(active),
     });
   }
@@ -727,6 +728,7 @@ export class ZetaPlotStructurer {
         aliases: Object.freeze([]),
         tier: CharacterTier.Main,
         avatarToken: parsedPlot.player.avatarToken ?? AvatarToken.Sage,
+        knowledgeDomains: Object.freeze([]),
         card: ZetaPlotStructurer.#buildCardObject({ personalitySummary: parsedPlot.player.description }, []),
       });
     }
@@ -738,6 +740,7 @@ export class ZetaPlotStructurer {
         aliases: Object.freeze([]),
         tier: member.tier ?? CharacterTier.Main,
         avatarToken: member.avatarToken ?? AvatarToken.Slate,
+        knowledgeDomains: Object.freeze([]),
         card: ZetaPlotStructurer.#buildCardObject({ personalitySummary: member.description }, []),
         present: allPresent ? true : openingPresentSlugs.has(member.slug.trim().toLowerCase()),
         lorebookEntries: Object.freeze([]),
@@ -1032,6 +1035,9 @@ export class ZetaPlotStructurer {
           category,
           aliases: Object.freeze(aliases),
           definition,
+          deepNotes: settings.EmptyString,
+          knowledgeDomains: Object.freeze([]),
+          knownBy: Object.freeze([]),
           secretNotes,
           alwaysActive,
         }));
@@ -1170,7 +1176,7 @@ export class ZetaPlotStructurer {
               );
               continue;
             }
-            const rawAbout = rawKind === EntryKind.Relationship
+            const rawAbout = (rawKind === EntryKind.Relationship || rawKind === EntryKind.Knowledge)
               ? (typeof loreTag.attributes[settings.Attr.About] === 'string'
                 ? loreTag.attributes[settings.Attr.About]
                 : null)

@@ -23,7 +23,7 @@ const Fixture = Object.freeze({
   MemoryDb: ':memory:',
   TempPrefix: 'worlds-stage4-core-',
   UpgradeDbName: 'v7-upgrade.sqlite',
-  ExpectedLatestVersion: 16,
+  ExpectedLatestVersion: 21,
   Zero: 0,
   One: 1,
   Two: 2,
@@ -1304,5 +1304,144 @@ describe('EncounterRoller scene-aware stance weighting', () => {
       random: createQueuedRandom([Fixture.Zero, Fixture.Zero, Fixture.Zero, Fixture.Zero, Fixture.Zero]),
     });
     assert.equal(forcedSoloPrivate.stance, Fixture.ForcedRelationWary);
+  });
+});
+
+describe('Task C1: EncounterNpcRoster knowledge domains parsing, update preservation, and detail rendering', () => {
+  const knowledgeFixture = Object.freeze({
+    RawKnowledgeList: ' Arcane , Nobility, arcane ,  ',
+    UpdatedKnowledgeList: 'Law, Ruins',
+    EmptyText: '',
+    DomainArcane: 'arcane',
+    DomainNobility: 'nobility',
+    DomainLaw: 'law',
+    DomainRuins: 'ruins',
+    HandleArchivist: 'archivist-renn',
+    NameArchivist: 'Archivist Renn',
+    HandleCommoner: 'porter-pip',
+    NameCommoner: 'Pip',
+    SpeciesHuman: 'Human',
+    StatusReading: 'Inspecting ledger',
+    StatusAlert: 'Looking up sharply',
+    ExpectedSpecialistLabel: 'Knowledge: arcane, nobility',
+    ExpectedCommonLabel: 'Knowledge: common only',
+    KnowledgePrefix: 'Knowledge: ',
+    InvalidKnowledgeNumber: 123,
+  });
+
+  it('parses, persists, preserves on omitted update, updates on explicit attribute, and formats Knowledge lines', () => {
+    assert.deepEqual(
+      EncounterNpcRoster.parseKnowledgeDomains(knowledgeFixture.RawKnowledgeList),
+      [knowledgeFixture.DomainArcane, knowledgeFixture.DomainNobility],
+    );
+    assert.throws(
+      () => EncounterNpcRoster.parseKnowledgeDomains(knowledgeFixture.InvalidKnowledgeNumber),
+      TypeError,
+    );
+
+    const addedResult = EncounterNpcRoster.applyPlan({
+      preNpcs: [],
+      plan: {
+        npcAdds: [
+          {
+            handle: knowledgeFixture.HandleArchivist,
+            name: knowledgeFixture.NameArchivist,
+            species: knowledgeFixture.SpeciesHuman,
+            status: knowledgeFixture.StatusReading,
+            knowledge: knowledgeFixture.RawKnowledgeList,
+          },
+          {
+            handle: knowledgeFixture.HandleCommoner,
+            name: knowledgeFixture.NameCommoner,
+            species: knowledgeFixture.SpeciesHuman,
+          },
+        ],
+      },
+      sceneNumber: Fixture.One,
+      turnSeq: Fixture.One,
+      nowIso: Fixture.TimestampOne,
+    });
+    assert.deepEqual(addedResult.nextNpcs[Fixture.Zero].knowledgeDomains, [
+      knowledgeFixture.DomainArcane,
+      knowledgeFixture.DomainNobility,
+    ]);
+    assert.deepEqual(addedResult.nextNpcs[Fixture.One].knowledgeDomains, []);
+
+    const omittedUpdateResult = EncounterNpcRoster.applyPlan({
+      preNpcs: addedResult.nextNpcs,
+      plan: {
+        npcUpdates: [
+          {
+            handle: knowledgeFixture.HandleArchivist,
+            status: knowledgeFixture.StatusAlert,
+          },
+        ],
+      },
+      sceneNumber: Fixture.One,
+      turnSeq: Fixture.Two,
+      nowIso: Fixture.TimestampTwo,
+    });
+    assert.deepEqual(omittedUpdateResult.nextNpcs[Fixture.Zero].knowledgeDomains, [
+      knowledgeFixture.DomainArcane,
+      knowledgeFixture.DomainNobility,
+    ]);
+
+    const explicitUpdateResult = EncounterNpcRoster.applyPlan({
+      preNpcs: omittedUpdateResult.nextNpcs,
+      plan: {
+        npcUpdates: [
+          {
+            handle: knowledgeFixture.HandleArchivist,
+            knowledge: knowledgeFixture.UpdatedKnowledgeList,
+          },
+        ],
+      },
+      sceneNumber: Fixture.One,
+      turnSeq: Fixture.Three,
+      nowIso: Fixture.TimestampTwo,
+    });
+    assert.deepEqual(explicitUpdateResult.nextNpcs[Fixture.Zero].knowledgeDomains, [
+      knowledgeFixture.DomainLaw,
+      knowledgeFixture.DomainRuins,
+    ]);
+
+    const blankKnowledgeUpdateResult = EncounterNpcRoster.applyPlan({
+      preNpcs: explicitUpdateResult.nextNpcs,
+      plan: {
+        npcUpdates: [
+          {
+            handle: knowledgeFixture.HandleArchivist,
+            knowledge: knowledgeFixture.EmptyText,
+          },
+        ],
+      },
+      sceneNumber: Fixture.One,
+      turnSeq: Fixture.Four,
+      nowIso: Fixture.TimestampTwo,
+    });
+    assert.deepEqual(blankKnowledgeUpdateResult.nextNpcs[Fixture.Zero].knowledgeDomains, [
+      knowledgeFixture.DomainLaw,
+      knowledgeFixture.DomainRuins,
+    ]);
+
+    const budget = RequestBudget.create({
+      contextLength: null,
+      replyReserve: Fixture.One,
+      charsPerToken: Fixture.One,
+    });
+    const narratorActiveBlock = EncounterNpcRoster.formatActiveBlock({
+      npcs: addedResult.nextNpcs,
+      budget,
+      includePrivatePersonality: true,
+    });
+    assert.equal(narratorActiveBlock.text.includes(knowledgeFixture.ExpectedSpecialistLabel), true);
+    assert.equal(narratorActiveBlock.text.includes(knowledgeFixture.ExpectedCommonLabel), true);
+
+    const brainActiveBlock = EncounterNpcRoster.formatActiveBlock({
+      npcs: addedResult.nextNpcs,
+      budget,
+      includePrivatePersonality: false,
+    });
+    assert.equal(brainActiveBlock.text.includes(knowledgeFixture.KnowledgePrefix), false);
   });
 });

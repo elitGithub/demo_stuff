@@ -1,4 +1,5 @@
 import { TagReader } from '../engine/TagReader.mjs';
+import { ScribeText } from '../scribe/ScribeText.mjs';
 import { CardEntryRules } from '../store/CardEntryRules.mjs';
 import { EntryKind } from '../store/enums/EntryKind.mjs';
 import { EntryState } from '../store/enums/EntryState.mjs';
@@ -6,6 +7,8 @@ import { ProposalAction } from '../store/enums/ProposalAction.mjs';
 import { BrainRoundRequest } from './BrainRoundRequest.mjs';
 
 export class BrainRoundAnswer {
+  static #EmptyText = '';
+
   /**
    * @param {string} first
    * @param {string} second
@@ -13,6 +16,18 @@ export class BrainRoundAnswer {
    */
   static #sameText(first, second) {
     return first.trim().toLowerCase() === second.trim().toLowerCase();
+  }
+
+  /**
+   * @param {string | null} first
+   * @param {string | null} second
+   * @returns {boolean}
+   * @throws {TypeError}
+   */
+  static #sameAbout(first, second) {
+    const firstNormalised = first === null ? null : ScribeText.normaliseName(first);
+    const secondNormalised = second === null ? null : ScribeText.normaliseName(second);
+    return firstNormalised === secondNormalised;
   }
 
   /**
@@ -78,19 +93,31 @@ export class BrainRoundAnswer {
       const kind = tag.attributes[request.Attr.Kind];
       const about = tag.attributes[request.Attr.About];
       const isRelationship = kind === EntryKind.Relationship;
+      const isKnowledge = kind === EntryKind.Knowledge;
+      const trimmedKnowledgeAbout = isKnowledge && typeof about === rules.StringType
+        ? about.trim()
+        : BrainRoundAnswer.#EmptyText;
+      const knowledgeAboutValid = !isKnowledge
+        || about === undefined
+        || trimmedKnowledgeAbout.length === rules.ZeroLength
+        || CardEntryRules.findAboutProblem(about) === null;
       const isReadable = rules.RoundKinds.includes(kind)
         && CardEntryRules.findLineProblem(tag.body, rules.TextField, rules.MaxTextLength) === null
-        && (!isRelationship || (about !== undefined && CardEntryRules.findAboutProblem(about) === null));
+        && (!isRelationship || (about !== undefined && CardEntryRules.findAboutProblem(about) === null))
+        && knowledgeAboutValid;
       if (!isReadable) {
         droppedTags += 1;
         continue;
       }
       const addText = tag.body.trim();
       let person = null;
+      let aboutName = null;
       if (isRelationship) {
-        const aboutName = about.trim();
+        aboutName = about.trim();
         const linked = CardEntryRules.findLinked(linkable, aboutName);
         person = { aboutName, aboutCharacterId: linked === null ? null : linked.id, linked };
+      } else if (isKnowledge && trimmedKnowledgeAbout.length > rules.ZeroLength) {
+        aboutName = trimmedKnowledgeAbout;
       }
       const target = current.find((entry) => entry.kind === kind && (kind === EntryKind.Status
         || (isRelationship && CardEntryRules.samePerson(person, {
@@ -114,7 +141,14 @@ export class BrainRoundAnswer {
       const slotTaken = rules.SingleSlotKinds.includes(kind) && keptSlots.some((slot) => slot.kind === kind
         && (person === null || CardEntryRules.samePerson(person, slot.person)));
       const isRepeat = !isRelationship
-        && current.some((entry) => entry.kind === kind && BrainRoundAnswer.#sameText(entry.text, addText));
+        && (
+          current.some((entry) => entry.kind === kind
+            && BrainRoundAnswer.#sameAbout(entry.aboutName, aboutName)
+            && BrainRoundAnswer.#sameText(entry.text, addText))
+          || adds.some((added) => added.kind === kind
+            && BrainRoundAnswer.#sameAbout(added.aboutName, aboutName)
+            && BrainRoundAnswer.#sameText(added.text, addText))
+        );
       if (slotTaken || isRepeat) {
         droppedTags += 1;
         continue;
@@ -124,7 +158,7 @@ export class BrainRoundAnswer {
         action: ProposalAction.Add,
         entryId: null,
         kind,
-        aboutName: person === null ? null : person.aboutName,
+        aboutName,
         field: null,
         text: addText,
       }));

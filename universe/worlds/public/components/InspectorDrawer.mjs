@@ -497,6 +497,16 @@ export class InspectorDrawer {
   static #BrainRoundTurnsLabel = 'Turns a brain round reads in full';
   static #BrainRoundTurnsMin = 10;
   static #DefaultBrainRoundTurns = 50;
+  static #BrainRoundAutoApply = Object.freeze({
+    InputId: 'settings-brain-round-auto-apply',
+    Label: 'Auto-apply scene-break Brain Rounds',
+    LabelTag: 'label',
+    InputTag: 'input',
+    SpanTag: 'span',
+    RowClass: 'checkbox-row',
+    CheckboxType: 'checkbox',
+    ChangeEvent: 'change',
+  });
   static #SoloDirectorHistoryTurnsInputId = 'settings-solo-director-history-turns';
   static #SoloDirectorHistoryTurnsLabel = 'Solo Director history (turns)';
   static #DefaultSoloDirectorHistoryTurns = 24;
@@ -560,6 +570,39 @@ export class InspectorDrawer {
     CardClass: 'item-card',
     ItemTitleClass: 'item-title',
     ItemCopyClass: 'item-copy',
+  });
+  static #BookConceal = Object.freeze({
+    ButtonLabel: 'Conceal',
+    ButtonIdPrefix: 'memory-conceal-btn-',
+    FormIdPrefix: 'memory-conceal-form-',
+    CheckboxIdPrefix: 'memory-conceal-knower-',
+    CancelIdPrefix: 'memory-conceal-cancel-',
+    SaveIdPrefix: 'memory-conceal-save-',
+    HeadingLabel: 'Who currently knows this fact?',
+    CancelLabel: 'Cancel',
+    SaveLabel: 'Save',
+    SavingLabel: 'Saving...',
+    EmptyKnowersError: 'Select at least one character who knows this fact.',
+    EveryoneValue: 'Everyone',
+    FormTag: 'form',
+    DivTag: 'div',
+    SpanTag: 'span',
+    LabelTag: 'label',
+    InputTag: 'input',
+    CheckboxType: 'checkbox',
+    SubmitType: 'submit',
+    ChangeEvent: 'change',
+    SubmitEvent: 'submit',
+    PrimaryVariant: 'primary',
+    SecondaryVariant: 'secondary',
+    FormClass: 'lorebook-form',
+    FieldGroupClass: 'field-group',
+    FieldLabelClass: 'field-label',
+    CheckboxGridClass: 'template-checkbox-grid',
+    CheckboxRowClass: 'checkbox-row',
+    ActionRowClass: 'action-row-end',
+    StringType: 'string',
+    FunctionType: 'function',
   });
   static #IntegerPattern = /^\d+$/;
   static #SceneStyleMetaClass = 'item-meta scene-style-meta';
@@ -971,6 +1014,10 @@ export class InspectorDrawer {
     tellWorking: false,
     tellCommitting: false,
     tellError: '',
+    concealingFactId: null,
+    concealSelectedSubjectIds: [],
+    concealSaving: false,
+    concealError: '',
   };
 
   #findingsData = {
@@ -1015,6 +1062,7 @@ export class InspectorDrawer {
       maxRepliesPerCharacter: String(InspectorDrawer.#DefaultMaxReplies),
       replyReserve: String(InspectorDrawer.#DefaultReplyReserve),
       brainRoundTurns: String(InspectorDrawer.#DefaultBrainRoundTurns),
+      brainRoundAutoApply: true,
       soloDirectorHistoryTurns: String(InspectorDrawer.#DefaultSoloDirectorHistoryTurns),
       pedantEnabled: true,
       dailyWarnUsd: '',
@@ -1425,6 +1473,10 @@ export class InspectorDrawer {
       this.#memoryData.tellInstruction = '';
       this.#memoryData.tellPreview = null;
       this.#memoryData.tellError = '';
+      this.#memoryData.concealingFactId = null;
+      this.#memoryData.concealSelectedSubjectIds = [];
+      this.#memoryData.concealSaving = false;
+      this.#memoryData.concealError = '';
       this.#memoryData.query = '';
       this.#memoryData.queryDraft = '';
       this.#findingsData.replacements = new Map();
@@ -1497,6 +1549,7 @@ export class InspectorDrawer {
     if (!isSameSet) {
       this.#resortSceneCast();
     }
+    this.#glossaryTab.setCharacters(this.#sceneCast);
     if (this.#sceneEditing) {
       const modeOf = this.#buildModeResolver();
       for (const character of this.#sceneCast) {
@@ -1547,6 +1600,7 @@ export class InspectorDrawer {
       changed = true;
     }
     if (changed) {
+      this.#glossaryTab.setCharacters(this.#sceneCast);
       this.#renderKeepingFocus();
     }
   }
@@ -4297,6 +4351,9 @@ export class InspectorDrawer {
               return;
             }
             this.#memoryData.section = sectionEntry.id;
+            this.#memoryData.concealingFactId = null;
+            this.#memoryData.concealSelectedSubjectIds = [];
+            this.#memoryData.concealError = InspectorDrawer.#EmptyText;
             await this.#loadMemory(InspectorDrawer.#MemoryBusyKey.Loading, {
               section: sectionEntry.id,
               query: this.#memoryData.query,
@@ -4434,6 +4491,219 @@ export class InspectorDrawer {
               copyEl.className = 'item-copy';
               copyEl.textContent = item.text;
               card.append(headerRow, copyEl, this.#buildKnownByRow(item.knownByLabels));
+
+              const concealCfg = InspectorDrawer.#BookConceal;
+              const canConceal =
+                typeof this.#callbacks.onConcealBookFact === concealCfg.FunctionType &&
+                typeof item.id === concealCfg.StringType &&
+                item.id.length > InspectorDrawer.#SettingsNumbers.Zero &&
+                (item.knownBy === concealCfg.EveryoneValue || !item.hidden);
+              if (canConceal) {
+                const isConcealOpen = this.#memoryData.concealingFactId === item.id;
+                if (!isConcealOpen) {
+                  const concealActionRow = this.#documentRef.createElement(concealCfg.DivTag);
+                  concealActionRow.className = concealCfg.ActionRowClass;
+                  concealActionRow.append(
+                    this.#buildButton(concealCfg.ButtonLabel, {
+                      id: `${concealCfg.ButtonIdPrefix}${item.id}`,
+                      variant: concealCfg.SecondaryVariant,
+                      compact: true,
+                      disabled: this.#memoryData.concealSaving || memoryNavigationBusy,
+                      onClick: () => {
+                        if (this.#memoryData.concealSaving) {
+                          return;
+                        }
+                        const presentSet = new Set(
+                          Array.isArray(this.#campaign?.sceneState?.presentIds)
+                            ? this.#campaign.sceneState.presentIds
+                            : [],
+                        );
+                        const defaultKnowers = [];
+                        const addDefaultKnower = (rawSubjectId) => {
+                          if (
+                            typeof rawSubjectId === concealCfg.StringType &&
+                            rawSubjectId.trim().length > InspectorDrawer.#SettingsNumbers.Zero
+                          ) {
+                            const trimmedSubjectId = rawSubjectId.trim();
+                            if (!defaultKnowers.includes(trimmedSubjectId)) {
+                              defaultKnowers.push(trimmedSubjectId);
+                            }
+                          }
+                        };
+                        addDefaultKnower(item.subjectId);
+                        for (const castMember of this.#sceneCast) {
+                          if (presentSet.has(castMember.id)) {
+                            addDefaultKnower(castMember.scribeSubjectId);
+                          }
+                        }
+                        this.#memoryData.concealingFactId = item.id;
+                        this.#memoryData.concealSelectedSubjectIds = defaultKnowers;
+                        this.#memoryData.concealError = InspectorDrawer.#EmptyText;
+                        const firstFocusId = defaultKnowers.length > InspectorDrawer.#SettingsNumbers.Zero
+                          ? `${concealCfg.CheckboxIdPrefix}${item.id}-${defaultKnowers[InspectorDrawer.#SettingsNumbers.Zero]}`
+                          : `${concealCfg.CancelIdPrefix}${item.id}`;
+                        this.#renderMovingFocus(firstFocusId);
+                      },
+                    }),
+                  );
+                  card.append(concealActionRow);
+                } else {
+                  const concealForm = this.#documentRef.createElement(concealCfg.FormTag);
+                  concealForm.id = `${concealCfg.FormIdPrefix}${item.id}`;
+                  concealForm.className = concealCfg.FormClass;
+
+                  const knowerChoices = [];
+                  const seenSubjects = new Set();
+                  if (
+                    typeof item.subjectId === concealCfg.StringType &&
+                    item.subjectId.trim().length > InspectorDrawer.#SettingsNumbers.Zero
+                  ) {
+                    const ownerSubjectId = item.subjectId.trim();
+                    seenSubjects.add(ownerSubjectId);
+                    knowerChoices.push({
+                      subjectId: ownerSubjectId,
+                      label:
+                        typeof item.subjectLabel === concealCfg.StringType &&
+                        item.subjectLabel.trim().length > InspectorDrawer.#SettingsNumbers.Zero
+                          ? item.subjectLabel
+                          : ownerSubjectId,
+                    });
+                  }
+                  for (const castMember of this.#sceneCast) {
+                    if (
+                      typeof castMember.scribeSubjectId !== concealCfg.StringType ||
+                      castMember.scribeSubjectId.trim().length === InspectorDrawer.#SettingsNumbers.Zero
+                    ) {
+                      continue;
+                    }
+                    const memberSubjectId = castMember.scribeSubjectId.trim();
+                    if (seenSubjects.has(memberSubjectId)) {
+                      continue;
+                    }
+                    seenSubjects.add(memberSubjectId);
+                    knowerChoices.push({
+                      subjectId: memberSubjectId,
+                      label:
+                        typeof castMember.name === concealCfg.StringType &&
+                        castMember.name.trim().length > InspectorDrawer.#SettingsNumbers.Zero
+                          ? castMember.name
+                          : memberSubjectId,
+                    });
+                  }
+
+                  const concealGroup = this.#documentRef.createElement(concealCfg.DivTag);
+                  concealGroup.className = concealCfg.FieldGroupClass;
+                  const concealHeading = this.#documentRef.createElement(concealCfg.SpanTag);
+                  concealHeading.className = concealCfg.FieldLabelClass;
+                  concealHeading.textContent = concealCfg.HeadingLabel;
+                  const knowerGrid = this.#documentRef.createElement(concealCfg.DivTag);
+                  knowerGrid.className = concealCfg.CheckboxGridClass;
+                  const selectedSet = new Set(this.#memoryData.concealSelectedSubjectIds);
+                  for (const knowerChoice of knowerChoices) {
+                    const knowerRow = this.#documentRef.createElement(concealCfg.LabelTag);
+                    knowerRow.className = concealCfg.CheckboxRowClass;
+                    const knowerCheck = this.#documentRef.createElement(concealCfg.InputTag);
+                    knowerCheck.id = `${concealCfg.CheckboxIdPrefix}${item.id}-${knowerChoice.subjectId}`;
+                    knowerCheck.type = concealCfg.CheckboxType;
+                    knowerCheck.checked = selectedSet.has(knowerChoice.subjectId);
+                    knowerCheck.disabled = this.#memoryData.concealSaving;
+                    knowerCheck.addEventListener(concealCfg.ChangeEvent, () => {
+                      if (knowerCheck.checked) {
+                        if (!this.#memoryData.concealSelectedSubjectIds.includes(knowerChoice.subjectId)) {
+                          this.#memoryData.concealSelectedSubjectIds = [
+                            ...this.#memoryData.concealSelectedSubjectIds,
+                            knowerChoice.subjectId,
+                          ];
+                        }
+                      } else {
+                        this.#memoryData.concealSelectedSubjectIds = this.#memoryData.concealSelectedSubjectIds.filter(
+                          (existingId) => existingId !== knowerChoice.subjectId,
+                        );
+                      }
+                    });
+                    const knowerName = this.#documentRef.createElement(concealCfg.SpanTag);
+                    knowerName.textContent = knowerChoice.label;
+                    knowerRow.append(knowerCheck, knowerName);
+                    knowerGrid.append(knowerRow);
+                  }
+                  concealGroup.append(concealHeading, knowerGrid);
+                  concealForm.append(concealGroup);
+
+                  if (this.#memoryData.concealError.length > InspectorDrawer.#SettingsNumbers.Zero) {
+                    concealForm.append(
+                      this.#buildAlert(this.#memoryData.concealError, InspectorDrawer.#SettingsText.DangerLevel, () => {
+                        this.#memoryData.concealError = InspectorDrawer.#EmptyText;
+                        this.#renderKeepingFocus();
+                      }),
+                    );
+                  }
+
+                  const formActions = this.#documentRef.createElement(concealCfg.DivTag);
+                  formActions.className = concealCfg.ActionRowClass;
+                  formActions.append(
+                    this.#buildButton(concealCfg.CancelLabel, {
+                      id: `${concealCfg.CancelIdPrefix}${item.id}`,
+                      variant: concealCfg.SecondaryVariant,
+                      compact: true,
+                      disabled: this.#memoryData.concealSaving,
+                      onClick: () => {
+                        if (this.#memoryData.concealSaving) {
+                          return;
+                        }
+                        this.#memoryData.concealingFactId = null;
+                        this.#memoryData.concealSelectedSubjectIds = [];
+                        this.#memoryData.concealError = InspectorDrawer.#EmptyText;
+                        this.#renderMovingFocus(`${concealCfg.ButtonIdPrefix}${item.id}`);
+                      },
+                    }),
+                    this.#buildButton(concealCfg.SaveLabel, {
+                      id: `${concealCfg.SaveIdPrefix}${item.id}`,
+                      variant: concealCfg.PrimaryVariant,
+                      compact: true,
+                      type: concealCfg.SubmitType,
+                      busy: this.#memoryData.concealSaving,
+                      busyLabel: concealCfg.SavingLabel,
+                    }),
+                  );
+                  concealForm.append(formActions);
+
+                  concealForm.addEventListener(concealCfg.SubmitEvent, async (submitEvent) => {
+                    submitEvent.preventDefault();
+                    if (this.#memoryData.concealSaving) {
+                      return;
+                    }
+                    if (this.#memoryData.concealSelectedSubjectIds.length === InspectorDrawer.#SettingsNumbers.Zero) {
+                      this.#memoryData.concealError = concealCfg.EmptyKnowersError;
+                      this.#renderKeepingFocus();
+                      return;
+                    }
+                    const campaignAtSubmit = this.#campaign?.id ?? null;
+                    this.#memoryData.concealSaving = true;
+                    this.#memoryData.concealError = InspectorDrawer.#EmptyText;
+                    this.#renderKeepingFocus(`${concealCfg.SaveIdPrefix}${item.id}`);
+                    try {
+                      await this.#callbacks.onConcealBookFact({
+                        factId: item.id,
+                        knowerSubjectIds: [...this.#memoryData.concealSelectedSubjectIds],
+                      });
+                      if ((this.#campaign?.id ?? null) === campaignAtSubmit) {
+                        this.#memoryData.concealingFactId = null;
+                        this.#memoryData.concealSelectedSubjectIds = [];
+                        this.#memoryData.concealSaving = false;
+                        this.#memoryData.concealError = InspectorDrawer.#EmptyText;
+                        this.#renderKeepingFocus();
+                      }
+                    } catch (concealSubmitError) {
+                      if ((this.#campaign?.id ?? null) === campaignAtSubmit) {
+                        this.#memoryData.concealSaving = false;
+                        this.#memoryData.concealError = ErrorText.of(concealSubmitError);
+                        this.#renderKeepingFocus();
+                      }
+                    }
+                  });
+                  card.append(concealForm);
+                }
+              }
             }
             itemList.append(card);
           }
@@ -5382,6 +5652,23 @@ export class InspectorDrawer {
         pedantRow.append(pedantCheck, pedantLabel);
         settingsForm.append(pedantRow);
 
+        const brainAutoApplyConfig = InspectorDrawer.#BrainRoundAutoApply;
+        const brainAutoApplyRow = this.#documentRef.createElement(brainAutoApplyConfig.LabelTag);
+        brainAutoApplyRow.className = brainAutoApplyConfig.RowClass;
+        const brainAutoApplyCheck = this.#documentRef.createElement(brainAutoApplyConfig.InputTag);
+        brainAutoApplyCheck.id = brainAutoApplyConfig.InputId;
+        brainAutoApplyCheck.type = brainAutoApplyConfig.CheckboxType;
+        brainAutoApplyCheck.checked = draft.brainRoundAutoApply;
+        brainAutoApplyCheck.disabled = busy;
+        brainAutoApplyCheck.addEventListener(brainAutoApplyConfig.ChangeEvent, () => {
+          draft.brainRoundAutoApply = brainAutoApplyCheck.checked;
+          this.#settingsData.nonModelDraftDirty = true;
+        });
+        const brainAutoApplyLabel = this.#documentRef.createElement(brainAutoApplyConfig.SpanTag);
+        brainAutoApplyLabel.textContent = brainAutoApplyConfig.Label;
+        brainAutoApplyRow.append(brainAutoApplyCheck, brainAutoApplyLabel);
+        settingsForm.append(brainAutoApplyRow);
+
         const stylesSection = this.#documentRef.createElement('div');
         stylesSection.className = InspectorDrawer.#SettingsStylesSectionClass;
         const stylesTitle = this.#documentRef.createElement('h4');
@@ -5683,6 +5970,7 @@ export class InspectorDrawer {
             maxRepliesPerCharacter,
             replyReserve,
             brainRoundTurns,
+            brainRoundAutoApply: draft.brainRoundAutoApply,
             soloDirectorHistoryTurns,
             pedantEnabled: draft.pedantEnabled,
             dailyWarnUsd,
@@ -6168,6 +6456,7 @@ export class InspectorDrawer {
     this.#settingsData.draft.maxRepliesPerCharacter = String(settings.maxRepliesPerCharacter);
     this.#settingsData.draft.replyReserve = String(settings.replyReserve);
     this.#settingsData.draft.brainRoundTurns = String(settings.brainRoundTurns);
+    this.#settingsData.draft.brainRoundAutoApply = settings.brainRoundAutoApply !== false;
     this.#settingsData.draft.soloDirectorHistoryTurns = String(
       settings.soloDirectorHistoryTurns ?? InspectorDrawer.#DefaultSoloDirectorHistoryTurns,
     );

@@ -26,6 +26,8 @@ import { ScribeText } from './ScribeText.mjs';
 export class ScribeService {
   static Settings = Object.freeze({
     MaxBatchTurns: 20,
+    MaxOutputTokens: 2500,
+    MaxReasoningHeadroom: 2000,
     AbortMessage: 'Scribe update aborted.',
     ReadResultStatus: 'read',
     RepairLines: Object.freeze([
@@ -70,6 +72,11 @@ export class ScribeService {
   static #Messages = Object.freeze({
     RepairBudgetExceeded: 'Scribe returned unparseable output and repair prompt exceeds model context budget.',
     RepairUnparseable: 'Scribe returned unparseable output after repair retry.',
+    InvalidFactId: 'factId must be a non-empty string.',
+    InvalidKnowerList: 'knowerSubjectIds must be a non-empty array of subject IDs.',
+    FactNotFoundPrefix: 'Fact not found or removed: ',
+    InvalidKnowerId: 'Each knower subject ID must be a non-empty string.',
+    SubjectNotFoundPrefix: 'Subject not found: ',
   });
 
   #store;
@@ -204,22 +211,54 @@ export class ScribeService {
     const { log, turns, messages } = loaded;
     const order = turns.map((turn) => ({ id: turn.id, position: turn.seq }));
     const fingerprints = new Map(messages.map((message) => [message.id, message.fingerprint]));
-    const steps = CardFiling.operations({ state: loaded.state, subjectId, before, after });
+    const defaults = ScribeService.#Defaults;
+    let hiddenFeaturesAudience = null;
+    if (after.hiddenFeaturesKnownBy.length > defaults.Zero) {
+      const allCharacters = this.listAllCharacters(campaignId);
+      const charactersById = new Map(allCharacters.map((character) => [character.id, character]));
+      const activeSubjectIds = new Set(
+        loaded.state.subjects.filter((subject) => subject.mergedInto === null).map((subject) => subject.id),
+      );
+      const resolvedAudience = [];
+      for (const characterId of after.hiddenFeaturesKnownBy) {
+        const knowerCharacter = charactersById.get(characterId);
+        if (
+          knowerCharacter !== undefined &&
+          typeof knowerCharacter.scribeSubjectId === defaults.StringType &&
+          knowerCharacter.scribeSubjectId.trim().length > defaults.Zero
+        ) {
+          const survivorId = ScribeKnowledge.survivor(loaded.state, knowerCharacter.scribeSubjectId.trim());
+          if (activeSubjectIds.has(survivorId) && !resolvedAudience.includes(survivorId)) {
+            resolvedAudience.push(survivorId);
+          }
+        }
+      }
+      if (resolvedAudience.length > defaults.Zero) {
+        hiddenFeaturesAudience = resolvedAudience;
+      }
+    }
+    const steps = CardFiling.operations({
+      state: loaded.state,
+      subjectId,
+      before,
+      after,
+      hiddenFeaturesAudience,
+    });
     const filedFactIds = { ...before.filedFactIds };
     for (const field of CardFiling.changedFields(before, after)) {
       delete filedFactIds[field];
     }
     let state = loaded.state;
     for (const [index, step] of steps.entries()) {
-      if (index > 0) {
+      if (index > defaults.Zero) {
         state = ScribeReplay.run(log, order, null, fingerprints, null, null, messages);
       }
       const entry = ScribeLogCore.rule(log, state, step.operation);
       if (step.operation.type === ScribeLogCore.Ruling.AddFact && CardFiling.ListFields.includes(step.field)) {
-        filedFactIds[step.field] = entry.operations[0].fact;
+        filedFactIds[step.field] = entry.operations[defaults.Zero].fact;
       }
     }
-    if (steps.length > 0) {
+    if (steps.length > defaults.Zero) {
       this.#store.saveScribeBook(campaignId, {
         bookJson: JSON.stringify(log),
         lastTurnSeq: loaded.lastTurnSeq,
@@ -227,6 +266,65 @@ export class ScribeService {
       });
     }
     return CharacterCard.fromObject({ ...after.toObject(), filedFactIds });
+  }
+
+  /**
+   * @param {{campaignId: string, factId: string, knowerSubjectIds: ReadonlyArray<string>}} [options]
+   * @returns {Readonly<{log: object, state: object, factId: string, knowers: readonly string[]}>}
+   * @throws {Error}
+   */
+  concealFact({ campaignId, factId, knowerSubjectIds } = {}) {
+    const defaults = ScribeService.#Defaults;
+    const messages = ScribeService.#Messages;
+    if (typeof factId !== defaults.StringType || factId.trim().length === defaults.Zero) {
+      throw new RangeError(messages.InvalidFactId);
+    }
+    if (!Array.isArray(knowerSubjectIds) || knowerSubjectIds.length === defaults.Zero) {
+      throw new RangeError(messages.InvalidKnowerList);
+    }
+    const loaded = this.loadState(campaignId);
+    const { log, turns, messages: intakeMessages } = loaded;
+    const trimmedFactId = factId.trim();
+    const targetFact = ScribeLogCore.lookup(loaded.state.facts, trimmedFactId);
+    if (targetFact === undefined || targetFact.status === ScribeReplay.Status.Removed) {
+      throw new RangeError(`${messages.FactNotFoundPrefix}${trimmedFactId}`);
+    }
+    const activeSubjectIds = new Set(
+      loaded.state.subjects.filter((subject) => subject.mergedInto === null).map((subject) => subject.id),
+    );
+    const factOwner = ScribeKnowledge.survivor(loaded.state, targetFact.subject);
+    const knowers = [factOwner];
+    for (const rawSubjectId of knowerSubjectIds) {
+      if (typeof rawSubjectId !== defaults.StringType || rawSubjectId.trim().length === defaults.Zero) {
+        throw new RangeError(messages.InvalidKnowerId);
+      }
+      const survivorId = ScribeKnowledge.survivor(loaded.state, rawSubjectId.trim());
+      if (!activeSubjectIds.has(survivorId)) {
+        throw new RangeError(`${messages.SubjectNotFoundPrefix}${rawSubjectId}`);
+      }
+      if (!knowers.includes(survivorId)) {
+        knowers.push(survivorId);
+      }
+    }
+    ScribeLogCore.rule(log, loaded.state, {
+      type: ScribeLogCore.Ruling.ConcealFact,
+      fact: targetFact.id,
+      knowers,
+    });
+    const order = turns.map((turn) => ({ id: turn.id, position: turn.seq }));
+    const fingerprints = new Map(intakeMessages.map((message) => [message.id, message.fingerprint]));
+    const nextState = ScribeReplay.run(log, order, null, fingerprints, null, null, intakeMessages);
+    this.#store.saveScribeBook(campaignId, {
+      bookJson: JSON.stringify(log),
+      lastTurnSeq: loaded.lastTurnSeq,
+      dirty: loaded.dirty,
+    });
+    return Object.freeze({
+      log,
+      state: nextState,
+      factId: targetFact.id,
+      knowers: Object.freeze(knowers),
+    });
   }
 
   /**
@@ -239,9 +337,13 @@ export class ScribeService {
     for (const slot of CardFiling.Slots) {
       const texts = state.facts
         .filter((fact) => {
+          const matchesVisibility =
+            slot.category !== ScribeCategory.Names.Feature ||
+            (fact.hidden && fact.widened !== ScribeLogCore.Settings.Everyone) === slot.hidden;
           return (
             fact.subject === owner &&
             fact.category === slot.category &&
+            matchesVisibility &&
             fact.status === ScribeReplay.Status.InForce
           );
         })
@@ -832,12 +934,12 @@ export class ScribeService {
 
     const model = await this.#resolveModel(campaignId);
     const storeSettings = this.#store.getSettings();
-    const replyReserve = storeSettings.replyReserve;
+    const defaults = ScribeService.#Defaults;
+    const settings = ScribeService.Settings;
+    const scribeMaxTokens = Math.min(storeSettings.replyReserve, settings.MaxOutputTokens);
     const resolvedSettings = CampaignModelSettings.resolveForCampaign(this.#store, campaignId, storeSettings);
     const scribeSampling = resolvedSettings.sampling[CampaignModelSettings.Settings.SlotNames.Scribe];
     const logicFallback = ScribeService.#resolveLogicFallback(resolvedSettings);
-    const defaults = ScribeService.#Defaults;
-    const settings = ScribeService.Settings;
     const analyzerSettings = ScribeAnalyzer.Settings;
     let remainingMissingSceneTurns = [...missingSceneTurns];
     let unpersistedSubjectUpdates = pendingSubjectUpdates;
@@ -862,7 +964,7 @@ export class ScribeService {
       const buildBatchForAttempt = (attemptModel, attemptSystemPrompt) => {
         const charsPerToken = RequestBudget.charsPerToken({ store: this.#store, model: attemptModel });
         const contextLength = this.#modelCatalog === null ? null : this.#modelCatalog.contextLength(attemptModel);
-        const attemptBudget = RequestBudget.create({ contextLength, replyReserve, charsPerToken });
+        const attemptBudget = RequestBudget.create({ contextLength, replyReserve: scribeMaxTokens, charsPerToken });
         const systemTokens = attemptBudget.estimate(attemptSystemPrompt);
 
         let selectedTurns = [];
@@ -925,7 +1027,8 @@ export class ScribeService {
             frequencyPenalty: attemptSampling.frequencyPenalty,
             presencePenalty: attemptSampling.presencePenalty,
             reasoning: attemptSampling.reasoning,
-            maxTokens: replyReserve,
+            maxTokens: scribeMaxTokens,
+            maxReasoningHeadroom: settings.MaxReasoningHeadroom,
             stage: SpendStage.Scribe,
             campaignId,
             logContext: attemptLogContext,
@@ -965,7 +1068,8 @@ export class ScribeService {
             repairInstructions: settings.RepairLines,
             budget: finalBudget,
             sampling: finalSampling,
-            maxTokens: replyReserve,
+            maxTokens: scribeMaxTokens,
+            maxReasoningHeadroom: settings.MaxReasoningHeadroom,
             stage: SpendStage.Scribe,
             campaignId,
             logContext: repairLogContext,
@@ -987,7 +1091,7 @@ export class ScribeService {
       if (answer.truncated === true) {
         if (batchTurns.length === defaults.One) {
           throw new RangeError(
-            `Scribe answer for turn #${batchTurns[defaults.Zero].seq} was cut off at the reply length cap (${replyReserve} tokens) on ${finalModel}. Raise the reply length cap.`,
+            `Scribe answer for turn #${batchTurns[defaults.Zero].seq} was cut off at the reply length cap (${scribeMaxTokens} tokens) on ${finalModel}. Raise the reply length cap.`,
           );
         }
         batchCeiling = Math.floor(batchTurns.length / 2);
@@ -1018,7 +1122,15 @@ export class ScribeService {
         excludedTypes: ScribeService.#ExcludedStoryTypes,
       });
 
-      const appendResult = ScribeLogCore.append(log, state, [...sceneOps, ...filteredLlmOps], {
+      const preparedLlmOps = ScribeIntakeAdapter.attachConcealKnowers({
+        state,
+        operations: filteredLlmOps,
+        turns,
+        charactersById,
+        sceneOps,
+      });
+
+      const appendResult = ScribeLogCore.append(log, state, [...sceneOps, ...preparedLlmOps], {
         messages: batchMessages,
         origin: ScribeLogCore.Origin.Story,
         sources: sourcesByPosition,
@@ -1090,6 +1202,7 @@ export class ScribeService {
     );
 
     const storeSettings = this.#store.getSettings();
+    const tellMaxTokens = Math.min(storeSettings.replyReserve, ScribeService.Settings.MaxOutputTokens);
     const resolvedSettings = CampaignModelSettings.resolveForCampaign(this.#store, campaignId, storeSettings);
     const scribeSampling = resolvedSettings.sampling[CampaignModelSettings.Settings.SlotNames.Scribe];
     const logicFallback = ScribeService.#resolveLogicFallback(resolvedSettings);
@@ -1116,7 +1229,8 @@ export class ScribeService {
           frequencyPenalty: attemptSampling.frequencyPenalty,
           presencePenalty: attemptSampling.presencePenalty,
           reasoning: attemptSampling.reasoning,
-          maxTokens: storeSettings.replyReserve,
+          maxTokens: tellMaxTokens,
+          maxReasoningHeadroom: ScribeService.Settings.MaxReasoningHeadroom,
           stage: SpendStage.Scribe,
           campaignId,
           logContext: Object.freeze({ action: action ?? ReplyLogAction.ScribeTell }),
@@ -1137,9 +1251,11 @@ export class ScribeService {
     );
 
     const previewLog = structuredClone(loaded.log);
+    const charactersById = new Map(this.listAllCharacters(campaignId).map((character) => [character.id, character]));
     const applied = this.#applyTellOperations(previewLog, loaded.state, operations, loaded.turns, loaded.messages, {
       anchorPosition,
       anchorId,
+      charactersById,
     });
 
     return Object.freeze({
@@ -1172,9 +1288,11 @@ export class ScribeService {
     const anchorId = latestTurn?.id ?? null;
 
     const commitLog = structuredClone(loaded.log);
+    const charactersById = new Map(this.listAllCharacters(campaignId).map((character) => [character.id, character]));
     const applied = this.#applyTellOperations(commitLog, loaded.state, operations, loaded.turns, loaded.messages, {
       anchorPosition,
       anchorId,
+      charactersById,
     });
 
     if (applied.refused.length > 0) {
@@ -1222,7 +1340,7 @@ export class ScribeService {
       'decidedFacts',
     ];
     const subjectCoveredKeys = ['id', 'kind', 'label', 'aka'];
-    const factCoveredKeys = ['id', 'status', 'hidden', 'told', 'widened'];
+    const factCoveredKeys = ['id', 'status', 'hidden', 'told', 'widened', 'audience'];
     const factLinkKeys = ['replacedBy', 'ended'];
     const status = ScribeReplay.Status;
 
@@ -1430,7 +1548,8 @@ export class ScribeService {
       const earlier = facts.get(fact.id);
       if (
         earlier !== undefined &&
-        JSON.stringify([earlier.told, earlier.widened]) !== JSON.stringify([fact.told, fact.widened])
+        JSON.stringify([earlier.told, earlier.widened, earlier.audience ?? null]) !==
+          JSON.stringify([fact.told, fact.widened, fact.audience ?? null])
       ) {
         lines.push(`${mark(fact)}, who knows it changes: ${describeFact(labelOf, fact)}`);
       }
@@ -1553,7 +1672,7 @@ export class ScribeService {
    * @param {ReadonlyArray<object>} operations
    * @param {ReadonlyArray<object>} turns
    * @param {readonly object[]} messages
-   * @param {{anchorPosition: number, anchorId: string | null}} anchor
+   * @param {{anchorPosition: number, anchorId: string | null, charactersById?: ReadonlyMap<string, object>}} anchor
    * @returns {{afterState: object, changes: readonly string[], refused: readonly object[]}}
    * @throws {Error}
    */
@@ -1591,7 +1710,13 @@ export class ScribeService {
           noteMessagesMap.set(turn.seq, { id: turn.id, position: turn.seq, text: 'note' });
         }
       }
-      const appendResult = ScribeLogCore.append(log, currentState, answerOps, {
+      const preparedAnswerOps = ScribeIntakeAdapter.attachConcealKnowers({
+        state: currentState,
+        operations: answerOps,
+        turns,
+        charactersById: anchor.charactersById ?? new Map(),
+      });
+      const appendResult = ScribeLogCore.append(log, currentState, preparedAnswerOps, {
         messages: [...noteMessagesMap.values()],
         origin: ScribeLogCore.Origin.Notes,
       });

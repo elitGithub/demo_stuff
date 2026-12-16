@@ -16,6 +16,7 @@ export const ScribeAnswer = Object.freeze({
     Change: 'Change',
     Refine: 'Refine',
     End: 'End',
+    Conceal: 'Conceal',
     Told: 'Told',
     Scene: 'Scene',
     Night: 'Night',
@@ -58,6 +59,7 @@ export const ScribeAnswer = Object.freeze({
     FromWord: 'from',
     EndedWord: 'ended',
     FullerWord: 'fuller',
+    ConcealedWord: 'CONCEALED:',
     NarratorName: 'narrator',
     HiddenWord: 'hidden',
     LabelEdges: '*_`',
@@ -514,7 +516,11 @@ export const ScribeAnswer = Object.freeze({
       }
       const word = statement.match(settings.MarkerWord);
       const lower = word === null ? settings.Nothing : word[1].toLowerCase();
-      const marked = lower === settings.EndedWord || lower === settings.FullerWord;
+      const concealedWord = ScribeAnswer.bare(settings.ConcealedWord);
+      const marked =
+        lower === settings.EndedWord ||
+        lower === settings.FullerWord ||
+        lower === concealedWord;
       let hasMarker = false;
       if (marked) {
         let after = word[0].length;
@@ -538,7 +544,10 @@ export const ScribeAnswer = Object.freeze({
         }
         rest = statement.slice(start, end).trim();
         const hollow = rest !== settings.Nothing && !settings.HasContent.test(rest);
-        if (hollow || (lower === settings.FullerWord && rest === settings.Nothing)) {
+        if (
+          hollow ||
+          ((lower === settings.FullerWord || lower === concealedWord) && rest === settings.Nothing)
+        ) {
           return reasons.Shape;
         }
       }
@@ -562,6 +571,9 @@ export const ScribeAnswer = Object.freeze({
       };
       if (hasMarker && lower === settings.EndedWord) {
         return Object.freeze({ type: types.End, ...named, reason: rest, position: cited.first });
+      }
+      if (hasMarker && lower === concealedWord) {
+        return Object.freeze({ type: types.Conceal, ...named, text: rest, position: cited.first });
       }
       if (hasMarker) {
         return Object.freeze({ type: types.Refine, ...named, text: rest, position: cited.first });

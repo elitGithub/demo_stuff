@@ -5,6 +5,12 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, describe, it } from 'node:test';
 import { AbortError } from '../src/store/AbortError.mjs';
+import { BrainRoundAnswer } from '../src/brain/BrainRoundAnswer.mjs';
+import { CardFiling } from '../src/scribe/CardFiling.mjs';
+import { ScribeCategory } from '../src/scribe/ScribeCategory.mjs';
+import { ScribeKnowledge } from '../src/scribe/ScribeKnowledge.mjs';
+import { ScribeLogCore } from '../src/scribe/ScribeLogCore.mjs';
+import { ScribeReplay } from '../src/scribe/ScribeReplay.mjs';
 import { CampaignModelSettings } from '../src/store/CampaignModelSettings.mjs';
 import { CardEntryRules } from '../src/store/CardEntryRules.mjs';
 import { CharacterCard } from '../src/store/CharacterCard.mjs';
@@ -171,6 +177,7 @@ describe('SqliteStore settings and campaigns', () => {
         maxRepliesPerCharacter: 1,
         replyReserve: 3000,
         brainRoundTurns: SqliteStore.Settings.BrainRoundTurnsDefault,
+        brainRoundAutoApply: SqliteStore.Settings.BrainRoundAutoApplyDefault,
         soloDirectorHistoryTurns: SqliteStore.Settings.SoloDirectorHistoryTurnsDefault,
         bookPassInterval: SqliteStore.Settings.BookPassIntervalDefault,
         avatarImageModel: '',
@@ -1956,8 +1963,8 @@ describe('SqliteStore schema upgrades', () => {
       store.close();
     }
     const expectedSchema = Object.freeze({
-      LatestVersion: 16,
-      Steps: Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]),
+      LatestVersion: 21,
+      Steps: Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]),
     });
     assert.equal(readUserVersion(dbPath), SchemaUpgrades.Latest);
     assert.equal(SchemaUpgrades.Latest, expectedSchema.LatestVersion);
@@ -2575,11 +2582,12 @@ describe('CharacterCard and character card storage', () => {
       assert.equal(emptyObject[field], '');
     }
     assert.deepEqual(emptyObject.speechExamples, []);
+    assert.deepEqual(emptyObject.hiddenFeaturesKnownBy, []);
     assert.deepEqual(emptyObject.filedFactIds, {});
-    assert.equal(CharacterCard.TextFields.length, 21);
+    assert.equal(CharacterCard.TextFields.length, 22);
     assert.deepEqual(
       [...CharacterCard.AppearanceFields],
-      ['age', 'hair', 'eyes', 'height', 'body', 'face', 'features'],
+      ['age', 'hair', 'eyes', 'height', 'body', 'face', 'features', 'hiddenFeatures'],
     );
   });
 
@@ -3641,6 +3649,7 @@ const ENTRY_SUITE = Object.freeze({
     Object.freeze({ caseName: 'Direction', stored: 'direction', label: 'Direction' }),
     Object.freeze({ caseName: 'Status', stored: 'status', label: 'Status' }),
     Object.freeze({ caseName: 'Relationship', stored: 'relationship', label: 'Relationship' }),
+    Object.freeze({ caseName: 'Knowledge', stored: 'knowledge', label: 'Knowledge' }),
     Object.freeze({ caseName: 'Want', stored: 'want', label: 'Want' }),
     Object.freeze({ caseName: 'Belief', stored: 'belief', label: 'Belief' }),
     Object.freeze({ caseName: 'Like', stored: 'like', label: 'Like' }),
@@ -3662,8 +3671,8 @@ const ENTRY_SUITE = Object.freeze({
   ]),
   ConflictName: 'ConflictError',
   ConflictStatus: 409,
-  RoundKindCount: 11,
-  KindCount: 12,
+  RoundKindCount: 12,
+  KindCount: 13,
   BadKindValues: Object.freeze(['Status', 'STATUS', ' status', '', null, undefined, 5, {}, ['status']]),
   BadPayloads: Object.freeze([null, undefined, [], 'text', 5]),
   InvalidIds: Object.freeze(['', '   ', null, undefined, 5]),
@@ -4102,7 +4111,9 @@ describe('CardEntryRules', () => {
         refusal.message,
       );
     }
-    for (const kind of EntryKind.AllValues.filter((candidate) => candidate !== EntryKind.Relationship)) {
+    for (const kind of EntryKind.AllValues.filter(
+      (candidate) => candidate !== EntryKind.Relationship && candidate !== EntryKind.Knowledge,
+    )) {
       assert.equal(CardEntryRules.checkAbout(kind, undefined), null);
       assert.equal(CardEntryRules.checkAbout(kind, null), null);
       for (const about of [ENTRY_SUITE.GamelName, ENTRY_SUITE.EmptyText, 0, false, {}]) {
@@ -6417,6 +6428,7 @@ describe('SqliteStore brain rounds: summaries, coverage and the last round', () 
         id: saved.id,
         characterId: lizeId,
         ...Oldest,
+        sceneNumber: null,
         stale: false,
         createdAt: saved.createdAt,
         updatedAt: saved.createdAt,
@@ -9240,7 +9252,7 @@ const SECRET_PREMISE_STORE_SUITE = Object.freeze({
   DbName: 'v5-upgrade.sqlite',
   DropSecretPremiseSql: 'ALTER TABLE campaigns DROP COLUMN secret_premise',
   SetVersionFiveSql: 'PRAGMA user_version = 5',
-  ExpectedLatest: 16,
+  ExpectedLatest: 21,
   EmptyText: '',
   Newline: '\n',
   CampaignTitle: 'Lantern Harbor',
@@ -9363,7 +9375,7 @@ const WAVE_4_PROSE_STORE_SUITE = Object.freeze({
   TempPrefix: 'worlds-store-wave4-prose-',
   FullUpgradeDbName: 'v6-full-upgrade.sqlite',
   PartialUpgradeDbName: 'v6-partial-upgrade.sqlite',
-  ExpectedLatest: 16,
+  ExpectedLatest: 21,
   EmptyText: '',
   CampaignTitle: 'Ashen Spire',
   OtherCampaignTitle: 'Default Prose',
@@ -9816,7 +9828,7 @@ const V9_RETIRED_MODEL_UPGRADE_SUITE = Object.freeze({
   SelectCampaignModelsSql: 'SELECT models_json FROM campaigns WHERE id = ?',
   UpdateCampaignModelsSql: 'UPDATE campaigns SET models_json = ? WHERE id = ?',
   ModelsKey: 'models',
-  ExpectedLatest: 16,
+  ExpectedLatest: 21,
   ParentDir: '..',
   SrcDir: 'src',
   OpenRouterDir: 'openrouter',
@@ -11101,7 +11113,7 @@ const ENCOUNTER_NPC_PRESENCE_STORE_SUITE = Object.freeze({
   UpdateLegacySnapshotSql: 'UPDATE turns SET encounter_npcs_before_json = ? WHERE id = ?',
   ReadIndexSql: "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_encounter_npcs_campaign_presence'",
   MemoryDb: ':memory:',
-  ExpectedLatest: 16,
+  ExpectedLatest: 21,
   LabelActive: 'In scene',
   LabelRemote: 'Remote',
   LabelDeparted: 'Departed',
@@ -11438,7 +11450,7 @@ const REFUSAL_ROUTING_TASK1_STORE_SUITE = Object.freeze({
   TableInfoCampaignsSql: 'PRAGMA table_info(campaigns)',
   ContentCeilingColumn: 'content_ceiling',
   RefusalPolicyColumn: 'refusal_policy',
-  ExpectedLatest: 16,
+  ExpectedLatest: 21,
   EmptyModelsJson: '{}',
   EmptyText: '',
   WhitespaceText: '   ',
@@ -12582,6 +12594,1386 @@ describe(FINDING_EXCERPT_STORE_SUITE.SuiteName, () => {
       assert.equal(listedSolo.turnExcerpt, suite.SoloTurnReply);
     } finally {
       reopened.close();
+    }
+  });
+});
+
+describe('Task A1: Schema v17 live protocol defaults and legacy stock upgrade', () => {
+  const LiveDefaultsSuite = Object.freeze({
+    TempPrefix: 'worlds-store-v17-',
+    DbName: 'v17-protocol.sqlite',
+    VersionSeventeen: 17,
+    Zero: 0,
+    One: 1,
+    FirstIndex: 0,
+    SecondIndex: 1,
+    CampaignTitle: 'V17 Upgraded Campaign',
+    FreshTitle: 'Fresh Post-V17 Campaign',
+    SecondFreshTitle: 'Second Fresh Campaign',
+    ThirdFreshTitle: 'Third Fresh Campaign',
+    CustomCombatStyle: 'Custom combat style preserved across v17.',
+    CustomTravelStyle: 'Custom travel global style.',
+    CustomCampaignBanter: 'Operator custom banter for one campaign.',
+    CustomRuleText: 'Operator custom rule text preserved across v17.',
+    StaleDbStyleText: 'Stale snapshot text that live default must shadow.',
+    StaleDbRuleText: 'Stale rule snapshot text that live default must shadow.',
+    LegacyRuleId: 'D2',
+    LegacyDisabledRuleId: 'N12',
+    CustomRuleId: 'W1',
+    ToggleRuleId: 'D5',
+    SceneStylesKey: 'sceneStyles',
+    SetVersionSixteenSql: 'PRAGMA user_version = 16',
+    SelectSettingSql: 'SELECT value_json FROM settings WHERE key = ?',
+    UpsertSettingSql: 'INSERT OR REPLACE INTO settings (key, value_json) VALUES (?, ?)',
+    RebuildV16StylesSql: `
+      CREATE TABLE campaign_scene_styles_v16 (
+        campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+        style TEXT NOT NULL,
+        text TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (campaign_id, style)
+      );
+      INSERT INTO campaign_scene_styles_v16 (campaign_id, style, text, created_at, updated_at)
+      SELECT campaign_id, style, text, created_at, updated_at FROM campaign_scene_styles;
+      DROP TABLE campaign_scene_styles;
+      ALTER TABLE campaign_scene_styles_v16 RENAME TO campaign_scene_styles;
+    `,
+    RebuildV16RulesSql: `
+      CREATE TABLE campaign_rules_v16 (
+        id TEXT PRIMARY KEY,
+        campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+        rule_id TEXT NOT NULL CHECK (length(trim(rule_id)) > 0),
+        title TEXT NOT NULL CHECK (length(trim(title)) > 0),
+        stages_json TEXT NOT NULL,
+        style TEXT,
+        text TEXT NOT NULL CHECK (length(trim(text)) > 0),
+        enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+        position INTEGER NOT NULL CHECK (position >= 1),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (campaign_id, rule_id)
+      );
+      INSERT INTO campaign_rules_v16 (id, campaign_id, rule_id, title, stages_json, style, text, enabled, position, created_at, updated_at)
+      SELECT id, campaign_id, rule_id, title, stages_json, style, text, enabled, position, created_at, updated_at FROM campaign_rules;
+      DROP TABLE campaign_rules;
+      ALTER TABLE campaign_rules_v16 RENAME TO campaign_rules;
+      CREATE INDEX IF NOT EXISTS idx_campaign_rules_campaign_pos ON campaign_rules (campaign_id, position);
+    `,
+    UpdateRawStyleSql: 'UPDATE campaign_scene_styles SET text = ? WHERE campaign_id = ? AND style = ?',
+    UpdateRawRuleSql: 'UPDATE campaign_rules SET text = ?, enabled = ? WHERE campaign_id = ? AND rule_id = ?',
+    SelectStyleMetaSql: 'SELECT style, text, customized FROM campaign_scene_styles WHERE campaign_id = ?',
+    SelectRuleMetaSql: 'SELECT rule_id, text, enabled, text_customized FROM campaign_rules WHERE campaign_id = ?',
+    UpdateRawRuleTextOnlySql: 'UPDATE campaign_rules SET text = ? WHERE campaign_id = ? AND rule_id = ?',
+  });
+
+  it('upgrades v16 stale stock styles and rules to live defaults without bumping local_change_seq while preserving custom edits and enabled flags', () => {
+    const suite = LiveDefaultsSuite;
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
+    tempDirs.push(tempDir);
+    const dbPath = path.join(tempDir, suite.DbName);
+    const ruleDefaults = new RuleDefaults();
+
+    let campaignId;
+    let changeSeqBefore;
+    const seeded = new SqliteStore(dbPath);
+    try {
+      campaignId = seeded.createCampaign({ title: suite.CampaignTitle }).id;
+      changeSeqBefore = seeded.getLocalChangeSeq();
+    } finally {
+      seeded.close();
+    }
+
+    const legacyBanter = SceneStyle.LegacyDefaults[SceneStyle.Banter][suite.FirstIndex];
+    const legacyTensionOld = SceneStyle.LegacyDefaults[SceneStyle.Tension][suite.FirstIndex];
+    const legacyTensionWave3 = SceneStyle.LegacyDefaults[SceneStyle.Tension][suite.SecondIndex];
+    const legacyExplicit = SceneStyle.LegacyDefaults[SceneStyle.Explicit][suite.FirstIndex];
+    const legacyEmotional = SceneStyle.LegacyDefaults[SceneStyle.Emotional][suite.FirstIndex];
+    const legacyD2Text = RuleDefaults.LegacyRuleTexts[suite.LegacyRuleId][suite.FirstIndex];
+    const legacyN12Text = RuleDefaults.LegacyRuleTexts[suite.LegacyDisabledRuleId][suite.SecondIndex];
+
+    const rawDb = new DatabaseSync(dbPath);
+    try {
+      rawDb.exec(suite.RebuildV16StylesSql);
+      rawDb.exec(suite.RebuildV16RulesSql);
+
+      rawDb.prepare(suite.UpsertSettingSql).run(
+        suite.SceneStylesKey,
+        JSON.stringify({
+          [SceneStyle.Banter]: legacyBanter,
+          [SceneStyle.Tension]: legacyTensionOld,
+          [SceneStyle.Explicit]: legacyExplicit,
+          [SceneStyle.Emotional]: legacyEmotional,
+          [SceneStyle.Combat]: suite.CustomCombatStyle,
+          [SceneStyle.Travel]: SceneStyle.Defaults[SceneStyle.Travel],
+          [SceneStyle.Investigation]: SceneStyle.Defaults[SceneStyle.Investigation],
+        }),
+      );
+
+      const updateStyle = rawDb.prepare(suite.UpdateRawStyleSql);
+      updateStyle.run(legacyBanter, campaignId, SceneStyle.Banter);
+      updateStyle.run(legacyTensionWave3, campaignId, SceneStyle.Tension);
+      updateStyle.run(legacyExplicit, campaignId, SceneStyle.Explicit);
+      updateStyle.run(legacyEmotional, campaignId, SceneStyle.Emotional);
+      updateStyle.run(suite.CustomCombatStyle, campaignId, SceneStyle.Combat);
+
+      const updateRule = rawDb.prepare(suite.UpdateRawRuleSql);
+      updateRule.run(legacyD2Text, suite.One, campaignId, suite.LegacyRuleId);
+      updateRule.run(legacyN12Text, suite.Zero, campaignId, suite.LegacyDisabledRuleId);
+      updateRule.run(suite.CustomRuleText, suite.Zero, campaignId, suite.CustomRuleId);
+
+      rawDb.exec(suite.SetVersionSixteenSql);
+    } finally {
+      rawDb.close();
+    }
+
+    const upgraded = new SqliteStore(dbPath);
+    try {
+      assert.equal(upgraded.getLocalChangeSeq(), changeSeqBefore);
+
+      const settings = upgraded.getSettings();
+      assert.equal(settings.sceneStyles[SceneStyle.Banter], SceneStyle.Defaults[SceneStyle.Banter]);
+      assert.equal(settings.sceneStyles[SceneStyle.Tension], SceneStyle.Defaults[SceneStyle.Tension]);
+      assert.equal(settings.sceneStyles[SceneStyle.Explicit], SceneStyle.Defaults[SceneStyle.Explicit]);
+      assert.equal(settings.sceneStyles[SceneStyle.Emotional], SceneStyle.Defaults[SceneStyle.Emotional]);
+      assert.equal(settings.sceneStyles[SceneStyle.Combat], suite.CustomCombatStyle);
+
+      const styles = upgraded.getCampaignSceneStyles(campaignId);
+      assert.equal(styles[SceneStyle.Banter], SceneStyle.Defaults[SceneStyle.Banter]);
+      assert.equal(styles[SceneStyle.Tension], SceneStyle.Defaults[SceneStyle.Tension]);
+      assert.equal(styles[SceneStyle.Explicit], SceneStyle.Defaults[SceneStyle.Explicit]);
+      assert.equal(styles[SceneStyle.Emotional], SceneStyle.Defaults[SceneStyle.Emotional]);
+      assert.equal(styles[SceneStyle.Combat], suite.CustomCombatStyle);
+      assert.deepEqual(upgraded.listCampaignCustomizedSceneStyles(campaignId), [SceneStyle.Combat]);
+
+      const rules = upgraded.listCampaignRules(campaignId);
+      const migratedD2 = rules.find((rule) => rule.ruleId === suite.LegacyRuleId);
+      const migratedN12 = rules.find((rule) => rule.ruleId === suite.LegacyDisabledRuleId);
+      const preservedW1 = rules.find((rule) => rule.ruleId === suite.CustomRuleId);
+
+      assert.equal(migratedD2.text, ruleDefaults.byId(suite.LegacyRuleId).text);
+      assert.equal(migratedD2.enabled, true);
+      assert.equal(migratedD2.textCustomized, false);
+
+      assert.equal(migratedN12.text, ruleDefaults.byId(suite.LegacyDisabledRuleId).text);
+      assert.equal(migratedN12.enabled, false);
+      assert.equal(migratedN12.textCustomized, false);
+
+      assert.equal(preservedW1.text, suite.CustomRuleText);
+      assert.equal(preservedW1.enabled, false);
+      assert.equal(preservedW1.textCustomized, true);
+    } finally {
+      upgraded.close();
+    }
+
+    const inspectDb = new DatabaseSync(dbPath);
+    try {
+      assert.equal(readUserVersion(dbPath), SchemaUpgrades.Latest);
+      const rawSettingRow = inspectDb.prepare(suite.SelectSettingSql).get(suite.SceneStylesKey);
+      assert.deepEqual(JSON.parse(rawSettingRow.value_json), {
+        [SceneStyle.Combat]: suite.CustomCombatStyle,
+      });
+
+      const styleRows = new Map(
+        inspectDb.prepare(suite.SelectStyleMetaSql).all(campaignId).map((row) => [row.style, row]),
+      );
+      assert.equal(styleRows.get(SceneStyle.Banter).customized, suite.Zero);
+      assert.equal(styleRows.get(SceneStyle.Tension).customized, suite.Zero);
+      assert.equal(styleRows.get(SceneStyle.Combat).customized, suite.One);
+
+      const ruleRows = new Map(
+        inspectDb.prepare(suite.SelectRuleMetaSql).all(campaignId).map((row) => [row.rule_id, row]),
+      );
+      assert.equal(ruleRows.get(suite.LegacyRuleId).text_customized, suite.Zero);
+      assert.equal(ruleRows.get(suite.LegacyDisabledRuleId).text_customized, suite.Zero);
+      assert.equal(ruleRows.get(suite.LegacyDisabledRuleId).enabled, suite.Zero);
+      assert.equal(ruleRows.get(suite.CustomRuleId).text_customized, suite.One);
+
+      const stepSeventeen = SchemaUpgrades.steps.find((step) => step.version === suite.VersionSeventeen);
+      stepSeventeen.apply(inspectDb);
+      const styleRowsAfterReplay = new Map(
+        inspectDb.prepare(suite.SelectStyleMetaSql).all(campaignId).map((row) => [row.style, row]),
+      );
+      assert.equal(styleRowsAfterReplay.get(SceneStyle.Banter).customized, suite.Zero);
+      assert.equal(styleRowsAfterReplay.get(SceneStyle.Combat).customized, suite.One);
+      assert.equal(styleRowsAfterReplay.get(SceneStyle.Combat).text, suite.CustomCombatStyle);
+    } finally {
+      inspectDb.close();
+    }
+  });
+
+  it('tracks live inheritance on untouched rows, persists global overrides only, preserves text_customized on enabled toggles, and resets flags on restore', () => {
+    const suite = LiveDefaultsSuite;
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
+    tempDirs.push(tempDir);
+    const dbPath = path.join(tempDir, suite.DbName);
+    const ruleDefaults = new RuleDefaults();
+
+    let firstCampaignId;
+    let secondCampaignId;
+    let thirdCampaignId;
+    const store = new SqliteStore(dbPath);
+    try {
+      firstCampaignId = store.createCampaign({ title: suite.FreshTitle }).id;
+      assert.deepEqual(store.listCampaignCustomizedSceneStyles(firstCampaignId), []);
+      assert.deepEqual(store.getCampaignSceneStyles(firstCampaignId), SceneStyle.Defaults);
+
+      store.updateSettings({ sceneStyles: { [SceneStyle.Travel]: suite.CustomTravelStyle } });
+      secondCampaignId = store.createCampaign({ title: suite.SecondFreshTitle }).id;
+      assert.deepEqual(store.listCampaignCustomizedSceneStyles(secondCampaignId), [SceneStyle.Travel]);
+      assert.equal(store.getCampaignSceneStyles(secondCampaignId)[SceneStyle.Travel], suite.CustomTravelStyle);
+      assert.equal(
+        store.getCampaignSceneStyles(secondCampaignId)[SceneStyle.Banter],
+        SceneStyle.Defaults[SceneStyle.Banter],
+      );
+
+      store.updateSettings({ sceneStyles: { [SceneStyle.Travel]: SceneStyle.Defaults[SceneStyle.Travel] } });
+      thirdCampaignId = store.createCampaign({ title: suite.ThirdFreshTitle }).id;
+      assert.deepEqual(store.listCampaignCustomizedSceneStyles(thirdCampaignId), []);
+      assert.equal(
+        store.getCampaignSceneStyles(thirdCampaignId)[SceneStyle.Travel],
+        SceneStyle.Defaults[SceneStyle.Travel],
+      );
+
+      store.updateCampaign(firstCampaignId, {
+        rules: [
+          { ruleId: suite.ToggleRuleId, enabled: false },
+          { ruleId: suite.CustomRuleId, text: suite.CustomRuleText },
+        ],
+        sceneStyles: { [SceneStyle.Banter]: suite.CustomCampaignBanter },
+      });
+
+      const rulesAfterEdit = store.listCampaignRules(firstCampaignId);
+      const toggledRule = rulesAfterEdit.find((rule) => rule.ruleId === suite.ToggleRuleId);
+      const editedRule = rulesAfterEdit.find((rule) => rule.ruleId === suite.CustomRuleId);
+      assert.equal(toggledRule.enabled, false);
+      assert.equal(toggledRule.textCustomized, false);
+      assert.equal(toggledRule.text, ruleDefaults.byId(suite.ToggleRuleId).text);
+      assert.equal(editedRule.textCustomized, true);
+      assert.equal(editedRule.text, suite.CustomRuleText);
+      assert.deepEqual(store.listCampaignCustomizedSceneStyles(firstCampaignId), [SceneStyle.Banter]);
+
+      store.updateCampaign(firstCampaignId, {
+        rules: [{ ruleId: suite.CustomRuleId, text: ruleDefaults.byId(suite.CustomRuleId).text }],
+        sceneStyles: { [SceneStyle.Banter]: SceneStyle.Defaults[SceneStyle.Banter] },
+      });
+      assert.equal(
+        store.listCampaignRules(firstCampaignId).find((rule) => rule.ruleId === suite.CustomRuleId).textCustomized,
+        false,
+      );
+      assert.deepEqual(store.listCampaignCustomizedSceneStyles(firstCampaignId), []);
+    } finally {
+      store.close();
+    }
+
+    const rawDb = new DatabaseSync(dbPath);
+    try {
+      const storedSetting = rawDb.prepare(suite.SelectSettingSql).get(suite.SceneStylesKey);
+      assert.deepEqual(JSON.parse(storedSetting.value_json), {});
+
+      rawDb.prepare(suite.UpdateRawStyleSql).run(suite.StaleDbStyleText, firstCampaignId, SceneStyle.Banter);
+      rawDb.prepare(suite.UpdateRawRuleTextOnlySql).run(suite.StaleDbRuleText, firstCampaignId, suite.ToggleRuleId);
+    } finally {
+      rawDb.close();
+    }
+
+    const reopened = new SqliteStore(dbPath);
+    try {
+      assert.equal(
+        reopened.getCampaignSceneStyles(firstCampaignId)[SceneStyle.Banter],
+        SceneStyle.Defaults[SceneStyle.Banter],
+      );
+      const liveRule = reopened.listCampaignRules(firstCampaignId).find((rule) => rule.ruleId === suite.ToggleRuleId);
+      assert.equal(liveRule.enabled, false);
+      assert.equal(liveRule.textCustomized, false);
+      assert.equal(liveRule.text, ruleDefaults.byId(suite.ToggleRuleId).text);
+    } finally {
+      reopened.close();
+    }
+  });
+});
+
+describe('Task B1: Schema v18 upgrade, brainRoundAutoApply/brainAutoApply, Recurring summaries & direct auto-apply', () => {
+  const suite = Object.freeze({
+    TempPrefix: 'worlds-store-v18-',
+    DbName: 'v18-memory.sqlite',
+    MemoryDb: ':memory:',
+    VersionSeventeen: 17,
+    VersionEighteen: 18,
+    ExpectedLatest: 21,
+    DropV18ColumnsSql: `
+      ALTER TABLE campaigns DROP COLUMN brain_auto_apply;
+      ALTER TABLE brain_summaries DROP COLUMN scene_number;
+    `,
+    SetVersionSeventeenSql: 'PRAGMA user_version = 17',
+    TableInfoCampaignsSql: 'PRAGMA table_info(campaigns)',
+    TableInfoSummariesSql: 'PRAGMA table_info(brain_summaries)',
+    BrainAutoApplyColumn: 'brain_auto_apply',
+    SceneNumberColumn: 'scene_number',
+    CampaignTitle: 'V18 Frontier',
+    WizardTitle: 'V18 Wizard Frontier',
+    PlayerSlug: 'frost',
+    PlayerName: 'Frost',
+    MainSlug: 'lize',
+    MainName: 'Lize',
+    RecurringSlug: 'bram',
+    RecurringName: 'Bram',
+    ArchivedSlug: 'ghost',
+    ArchivedName: 'Ghost',
+    SummaryTextOne: 'Scene one ended at the harbor watchtower.',
+    SummaryTextUpdated: 'Scene one ended at the harbor watchtower after the oath.',
+    SummaryTextRewritten: 'Scene one revised summary after transcript edit.',
+    StatusTextFirst: 'Alert and watching the quay.',
+    StatusTextDuplicate: 'Second conflicting status in same round.',
+    BeliefTextInitial: 'Frost keeps his word.',
+    BeliefTextReplaced: 'Frost acts fast when cornered.',
+    WantTextRetire: 'Secure dry lantern oil before dusk.',
+    BadBoolText: 'yes',
+    Zero: 0,
+    One: 1,
+    Two: 2,
+    Three: 3,
+    Four: 4,
+    ModelId: 'openrouter/b1-brain',
+  });
+
+  it('upgrades a v17 database to v18 idempotently without bumping local_change_seq', () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
+    const dbPath = path.join(tempDir, suite.DbName);
+    try {
+      const seedStore = new SqliteStore(dbPath);
+      const campaign = seedStore.createCampaign({ title: suite.CampaignTitle });
+      const seqBeforeUpgrade = seedStore.getLocalChangeSeq();
+      seedStore.close();
+
+      const rawDb = new DatabaseSync(dbPath);
+      try {
+        rawDb.exec(suite.DropV18ColumnsSql);
+        rawDb.exec(suite.SetVersionSeventeenSql);
+      } finally {
+        rawDb.close();
+      }
+
+      const upgraded = new SqliteStore(dbPath);
+      try {
+        assert.equal(readUserVersion(dbPath), SchemaUpgrades.Latest);
+        assert.equal(SchemaUpgrades.Latest, suite.ExpectedLatest);
+        assert.equal(upgraded.getLocalChangeSeq(), seqBeforeUpgrade);
+        const loaded = upgraded.getCampaign(campaign.id);
+        assert.equal(loaded.brainAutoApply, null);
+        assert.equal(upgraded.getSettings().brainRoundAutoApply, true);
+      } finally {
+        upgraded.close();
+      }
+
+      const inspectDb = new DatabaseSync(dbPath);
+      try {
+        const campaignColumns = inspectDb.prepare(suite.TableInfoCampaignsSql).all().map((column) => column.name);
+        const summaryColumns = inspectDb.prepare(suite.TableInfoSummariesSql).all().map((column) => column.name);
+        assert.equal(campaignColumns.includes(suite.BrainAutoApplyColumn), true);
+        assert.equal(summaryColumns.includes(suite.SceneNumberColumn), true);
+
+        const stepEighteen = SchemaUpgrades.steps.find((step) => step.version === suite.VersionEighteen);
+        stepEighteen.apply(inspectDb);
+      } finally {
+        inspectDb.close();
+      }
+
+      const reopened = new SqliteStore(dbPath);
+      try {
+        assert.equal(reopened.getLocalChangeSeq(), seqBeforeUpgrade);
+      } finally {
+        reopened.close();
+      }
+    } finally {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it('persists brainRoundAutoApply, campaign brainAutoApply, Recurring scene summaries, and transactional autoApply rounds', () => {
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      assert.equal(store.getSettings().brainRoundAutoApply, true);
+      assert.equal(store.updateSettings({ brainRoundAutoApply: false }).brainRoundAutoApply, false);
+      assert.throws(() => store.updateSettings({ brainRoundAutoApply: suite.BadBoolText }), TypeError);
+
+      const campaign = store.createCampaign({ title: suite.CampaignTitle, brainAutoApply: false });
+      assert.equal(campaign.brainAutoApply, false);
+      assert.equal(store.updateCampaign(campaign.id, { brainAutoApply: true }).brainAutoApply, true);
+      assert.equal(store.updateCampaign(campaign.id, { brainAutoApply: null }).brainAutoApply, null);
+      assert.throws(() => store.updateCampaign(campaign.id, { brainAutoApply: suite.BadBoolText }), TypeError);
+
+      const wizardResult = store.createCampaignFromWizard({
+        title: suite.WizardTitle,
+        brainAutoApply: false,
+      });
+      assert.equal(wizardResult.campaign.brainAutoApply, false);
+
+      const player = store.createCharacter(campaign.id, {
+        slug: suite.PlayerSlug,
+        name: suite.PlayerName,
+        isPlayer: true,
+        tier: CharacterTier.Main,
+      });
+      const mainChar = store.createCharacter(campaign.id, {
+        slug: suite.MainSlug,
+        name: suite.MainName,
+        tier: CharacterTier.Main,
+      });
+      const recurringChar = store.createCharacter(campaign.id, {
+        slug: suite.RecurringSlug,
+        name: suite.RecurringName,
+        tier: CharacterTier.Recurring,
+      });
+      const archivedChar = store.createCharacter(campaign.id, {
+        slug: suite.ArchivedSlug,
+        name: suite.ArchivedName,
+        tier: CharacterTier.Recurring,
+      });
+      store.updateCharacter(campaign.id, archivedChar.id, { archived: true });
+
+      assert.equal(
+        store.saveBrainSummary(null, {
+          campaignId: campaign.id,
+          characterId: recurringChar.id,
+          fromSeq: suite.One,
+          toSeq: suite.Three,
+          turnCount: suite.Two,
+          sceneNumber: suite.One,
+          text: suite.SummaryTextOne,
+        }),
+        true,
+      );
+      assert.equal(
+        store.saveBrainSummary(null, {
+          campaignId: campaign.id,
+          characterId: recurringChar.id,
+          fromSeq: suite.One,
+          toSeq: suite.Four,
+          turnCount: suite.Three,
+          sceneNumber: suite.One,
+          text: suite.SummaryTextUpdated,
+        }),
+        true,
+      );
+      const recurringSummaries = store.loadBrainSummaries(recurringChar.id);
+      assert.equal(recurringSummaries.length, suite.One);
+      assert.equal(recurringSummaries[suite.Zero].sceneNumber, suite.One);
+      assert.equal(recurringSummaries[suite.Zero].toSeq, suite.Four);
+      assert.equal(recurringSummaries[suite.Zero].text, suite.SummaryTextUpdated);
+      assert.equal(store.getBrainReadSeq(recurringChar.id), suite.Zero);
+
+      assert.equal(
+        store.rewriteBrainSummary(null, recurringSummaries[suite.Zero].id, {
+          campaignId: campaign.id,
+          characterId: recurringChar.id,
+          turnCount: suite.Three,
+          text: suite.SummaryTextRewritten,
+        }),
+        true,
+      );
+      const afterRewrite = store.loadBrainSummaries(recurringChar.id);
+      assert.equal(afterRewrite[suite.Zero].sceneNumber, suite.One);
+      assert.equal(afterRewrite[suite.Zero].text, suite.SummaryTextRewritten);
+
+      assert.equal(
+        store.saveBrainSummary(null, {
+          campaignId: campaign.id,
+          characterId: player.id,
+          fromSeq: suite.One,
+          toSeq: suite.Two,
+          turnCount: suite.One,
+          sceneNumber: suite.One,
+          text: suite.SummaryTextOne,
+        }),
+        false,
+      );
+      assert.equal(
+        store.saveBrainSummary(null, {
+          campaignId: campaign.id,
+          characterId: archivedChar.id,
+          fromSeq: suite.One,
+          toSeq: suite.Two,
+          turnCount: suite.One,
+          sceneNumber: suite.One,
+          text: suite.SummaryTextOne,
+        }),
+        false,
+      );
+      assert.throws(
+        () => store.saveBrainSummary(null, {
+          campaignId: campaign.id,
+          characterId: recurringChar.id,
+          fromSeq: suite.One,
+          toSeq: suite.Two,
+          turnCount: suite.One,
+          sceneNumber: suite.Zero,
+          text: suite.SummaryTextOne,
+        }),
+        RangeError,
+      );
+
+      const initialBelief = store.createCardEntry(campaign.id, mainChar.id, {
+        kind: EntryKind.Belief,
+        text: suite.BeliefTextInitial,
+      });
+      const initialWant = store.createCardEntry(campaign.id, mainChar.id, {
+        kind: EntryKind.Want,
+        text: suite.WantTextRetire,
+      });
+
+      const createdRound = store.createBrainRound(campaign.id, {
+        model: suite.ModelId,
+        toSeq: suite.Four,
+        characters: [{ characterId: mainChar.id, fromSeq: suite.Zero, draft: false }],
+      });
+      const roundRowId = createdRound.rows[suite.Zero].id;
+      assert.equal(store.startBrainRoundCharacter(roundRowId), true);
+      assert.equal(
+        store.finishBrainRoundCharacter(roundRowId, {
+          proposals: [
+            {
+              action: ProposalAction.Add,
+              entryId: null,
+              kind: EntryKind.Status,
+              aboutName: null,
+              field: null,
+              text: suite.StatusTextFirst,
+            },
+            {
+              action: ProposalAction.Add,
+              entryId: null,
+              kind: EntryKind.Status,
+              aboutName: null,
+              field: null,
+              text: suite.StatusTextDuplicate,
+            },
+            {
+              action: ProposalAction.Replace,
+              entryId: initialBelief.id,
+              kind: null,
+              aboutName: null,
+              field: null,
+              text: suite.BeliefTextReplaced,
+            },
+            {
+              action: ProposalAction.Retire,
+              entryId: initialWant.id,
+              kind: null,
+              aboutName: null,
+              field: null,
+              text: null,
+            },
+          ],
+          readFromSeq: suite.One,
+          readToSeq: suite.Four,
+          readTurns: suite.Four,
+          summarisedTurns: suite.Zero,
+          skippedTurns: suite.Zero,
+          droppedTags: suite.Zero,
+          truncated: false,
+          spendId: null,
+          autoApply: true,
+        }),
+        true,
+      );
+      store.endBrainRound(createdRound.round.id, RoundState.Done);
+
+      assert.equal(store.countBrainWaiting(campaign.id).pending, suite.Zero);
+      assert.equal(store.getBrainReadSeq(mainChar.id), suite.Four);
+      const currentEntries = store.loadCurrentCardEntries(campaign.id, [mainChar.id]).get(mainChar.id);
+      assert.equal(
+        currentEntries.some((entry) => entry.kind === EntryKind.Status && entry.text === suite.StatusTextFirst),
+        true,
+      );
+      assert.equal(
+        currentEntries.some((entry) => entry.kind === EntryKind.Status && entry.text === suite.StatusTextDuplicate),
+        false,
+      );
+      assert.equal(
+        currentEntries.some((entry) => entry.kind === EntryKind.Belief && entry.text === suite.BeliefTextReplaced),
+        true,
+      );
+      assert.equal(
+        currentEntries.some((entry) => entry.kind === EntryKind.Want && entry.text === suite.WantTextRetire),
+        false,
+      );
+    } finally {
+      store.close();
+    }
+  });
+});
+
+describe('Task C1: Schema v19 upgrade & 3-tier knowledge depth store CRUD', () => {
+  const suite = Object.freeze({
+    TempPrefix: 'worlds-store-v19-',
+    DbName: 'v19-knowledge-depth.sqlite',
+    MemoryDb: ':memory:',
+    VersionNineteen: 19,
+    ExpectedLatestVersion: 21,
+    DowngradeToV18Sql: `
+      CREATE TABLE glossary_entries_v18 (
+        id TEXT PRIMARY KEY,
+        campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+        term TEXT NOT NULL CHECK (length(trim(term)) > 0),
+        aliases_json TEXT NOT NULL DEFAULT '[]',
+        definition TEXT NOT NULL CHECK (length(trim(definition)) > 0),
+        category TEXT NOT NULL DEFAULT 'lore' CHECK (category IN ('faction', 'location', 'lore', 'rule', 'item', 'other')),
+        secret_notes TEXT NOT NULL DEFAULT '',
+        always_active INTEGER NOT NULL DEFAULT 0 CHECK (always_active IN (0, 1)),
+        position INTEGER NOT NULL CHECK (position >= 1),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      INSERT INTO glossary_entries_v18 (
+        id, campaign_id, term, aliases_json, definition, category, secret_notes,
+        always_active, position, created_at, updated_at
+      )
+      SELECT
+        id, campaign_id, term, aliases_json, definition, category, secret_notes,
+        always_active, position, created_at, updated_at
+      FROM glossary_entries;
+      DROP TABLE glossary_entries;
+      ALTER TABLE glossary_entries_v18 RENAME TO glossary_entries;
+      CREATE INDEX idx_glossary_campaign_pos
+        ON glossary_entries (campaign_id, always_active DESC, position ASC, id ASC);
+      ALTER TABLE characters DROP COLUMN knowledge_domains_json;
+      ALTER TABLE encounter_npcs DROP COLUMN knowledge_domains_json;
+      PRAGMA user_version = 18;
+    `,
+    IndexListGlossarySql: 'PRAGMA index_list(glossary_entries)',
+    TableInfoGlossarySql: 'PRAGMA table_info(glossary_entries)',
+    TableInfoCharactersSql: 'PRAGMA table_info(characters)',
+    TableInfoEncounterNpcsSql: 'PRAGMA table_info(encounter_npcs)',
+    GlossaryIndexName: 'idx_glossary_campaign_pos',
+    DeepNotesColumn: 'deep_notes',
+    KnowledgeDomainsColumn: 'knowledge_domains_json',
+    KnownByColumn: 'known_by_json',
+    CampaignTitle: 'V19 Eldoria Depth',
+    WizardTitle: 'V19 Wizard Depth',
+    TarynSlug: 'taryn',
+    TarynName: 'Taryn',
+    MorwenSlug: 'morwen',
+    MorwenName: 'Morwen',
+    NpcHandle: 'archivist-renn',
+    NpcName: 'Archivist Renn',
+    NpcSpecies: 'Human',
+    NpcAppearance: 'Ink-stained sleeves and brass spectacles',
+    LegacyTermOne: 'Schism Pillars',
+    LegacyDefOne: 'Broken basalt monoliths ringing the valley.',
+    LegacyTermTwo: 'Silver Charter',
+    LegacyDefTwo: 'Guild compact governing river tolls.',
+    SpecialistTerm: 'Pre-Schism Runes',
+    SpecialistDeepNotes: 'Pre-Schism rune geometry anchors planar wards along ley intersections.',
+    TwoTierTerm: 'Amber Vault',
+    TwoTierCommon: 'A locked treasury beneath the old citadel.',
+    TwoTierDeep: 'Requires a twin-resonance harmonic key to unseal.',
+    TwoTierSecret: 'The Regent emptied the vault two winters ago.',
+    SearchDeepQuery: 'harmonic key',
+    DomainArcaneRaw: '  Arcane ',
+    DomainArcane: 'arcane',
+    DomainNobilityRaw: 'Nobility',
+    DomainNobility: 'nobility',
+    DomainMilitary: 'military',
+    DomainRuins: 'ruins',
+    EmptyText: '',
+    SpaceOnly: '   ',
+    BlankSpaces: '   \n  ',
+    InvalidStringInput: 'arcane',
+    InvalidNumberItem: 42,
+    Zero: 0,
+    One: 1,
+    Two: 2,
+    Timestamp: '2026-12-16T12:00:00.000Z',
+  });
+
+  it('upgrades v18 database to v19 rebuilding glossary_entries, preserving order and index, adding knowledge_domains_json, staying idempotent with zero seq bump', () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
+    const dbPath = path.join(tempDir, suite.DbName);
+    try {
+      const seedStore = new SqliteStore(dbPath);
+      const campaign = seedStore.createCampaign({ title: suite.CampaignTitle });
+      const firstEntry = seedStore.createGlossaryEntry(campaign.id, {
+        term: suite.LegacyTermOne,
+        definition: suite.LegacyDefOne,
+      });
+      const secondEntry = seedStore.createGlossaryEntry(campaign.id, {
+        term: suite.LegacyTermTwo,
+        definition: suite.LegacyDefTwo,
+      });
+      const character = seedStore.createCharacter(campaign.id, {
+        slug: suite.TarynSlug,
+        name: suite.TarynName,
+      });
+      const npc = seedStore.createEncounterNpc(campaign.id, {
+        handle: suite.NpcHandle,
+        name: suite.NpcName,
+        species: suite.NpcSpecies,
+      });
+      const seqBeforeUpgrade = seedStore.getLocalChangeSeq();
+      seedStore.close();
+
+      const rawDb = new DatabaseSync(dbPath);
+      try {
+        rawDb.exec(suite.DowngradeToV18Sql);
+      } finally {
+        rawDb.close();
+      }
+
+      const upgraded = new SqliteStore(dbPath);
+      try {
+        assert.equal(readUserVersion(dbPath), suite.ExpectedLatestVersion);
+        assert.equal(SchemaUpgrades.Latest, suite.ExpectedLatestVersion);
+        assert.equal(upgraded.getLocalChangeSeq(), seqBeforeUpgrade);
+
+        const entries = upgraded.listAllGlossaryEntries(campaign.id);
+        assert.equal(entries.length, suite.Two);
+        assert.equal(entries[suite.Zero].id, firstEntry.id);
+        assert.equal(entries[suite.One].id, secondEntry.id);
+        assert.equal(entries[suite.Zero].position, suite.One);
+        assert.equal(entries[suite.One].position, suite.Two);
+        assert.equal(entries[suite.Zero].deepNotes, suite.EmptyText);
+        assert.deepEqual(entries[suite.Zero].knowledgeDomains, []);
+        assert.deepEqual(entries[suite.Zero].knownBy, []);
+
+        const loadedChar = upgraded.getCharacter(campaign.id, character.id);
+        assert.deepEqual(loadedChar.knowledgeDomains, []);
+        const loadedNpc = upgraded.getEncounterNpc(campaign.id, npc.id);
+        assert.deepEqual(loadedNpc.knowledgeDomains, []);
+
+        const specialist = upgraded.createGlossaryEntry(campaign.id, {
+          term: suite.SpecialistTerm,
+          definition: suite.EmptyText,
+          deepNotes: suite.SpecialistDeepNotes,
+          knowledgeDomains: [suite.DomainArcaneRaw],
+        });
+        assert.equal(specialist.definition, suite.EmptyText);
+        assert.equal(specialist.deepNotes, suite.SpecialistDeepNotes);
+        assert.deepEqual(specialist.knowledgeDomains, [suite.DomainArcane]);
+      } finally {
+        upgraded.close();
+      }
+
+      const inspectDb = new DatabaseSync(dbPath);
+      try {
+        const glossaryCols = inspectDb.prepare(suite.TableInfoGlossarySql).all().map((column) => column.name);
+        const charCols = inspectDb.prepare(suite.TableInfoCharactersSql).all().map((column) => column.name);
+        const npcCols = inspectDb.prepare(suite.TableInfoEncounterNpcsSql).all().map((column) => column.name);
+        const glossaryIndexes = inspectDb.prepare(suite.IndexListGlossarySql).all().map((indexRow) => indexRow.name);
+
+        assert.equal(glossaryCols.includes(suite.DeepNotesColumn), true);
+        assert.equal(glossaryCols.includes(suite.KnowledgeDomainsColumn), true);
+        assert.equal(glossaryCols.includes(suite.KnownByColumn), false);
+        assert.equal(charCols.includes(suite.KnowledgeDomainsColumn), true);
+        assert.equal(npcCols.includes(suite.KnowledgeDomainsColumn), true);
+        assert.equal(glossaryIndexes.includes(suite.GlossaryIndexName), true);
+
+        const stepNineteen = SchemaUpgrades.steps.find((step) => step.version === suite.VersionNineteen);
+        stepNineteen.apply(inspectDb);
+      } finally {
+        inspectDb.close();
+      }
+
+      const seqAfterSpecialist = new SqliteStore(dbPath);
+      try {
+        assert.equal(seqAfterSpecialist.getLocalChangeSeq(), seqBeforeUpgrade + suite.One);
+      } finally {
+        seqAfterSpecialist.close();
+      }
+    } finally {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it('validates and persists 3-tier glossary entries, character knowledgeDomains, and encounter NPC knowledgeDomains', () => {
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      const campaign = store.createCampaign({ title: suite.CampaignTitle });
+      const taryn = store.createCharacter(campaign.id, {
+        slug: suite.TarynSlug,
+        name: suite.TarynName,
+        knowledgeDomains: [suite.DomainArcaneRaw, suite.DomainArcane, suite.DomainRuins, suite.SpaceOnly],
+      });
+      assert.deepEqual(taryn.knowledgeDomains, [suite.DomainArcane, suite.DomainRuins]);
+      assert.equal(Object.isFrozen(taryn.knowledgeDomains), true);
+
+      const morwen = store.updateCharacter(
+        campaign.id,
+        store.createCharacter(campaign.id, { slug: suite.MorwenSlug, name: suite.MorwenName }).id,
+        { knowledgeDomains: [suite.DomainMilitary] },
+      );
+      assert.deepEqual(morwen.knowledgeDomains, [suite.DomainMilitary]);
+
+      const specialistEntry = store.createGlossaryEntry(campaign.id, {
+        term: suite.SpecialistTerm,
+        definition: suite.EmptyText,
+        deepNotes: suite.SpecialistDeepNotes,
+        knowledgeDomains: [suite.DomainArcaneRaw, suite.DomainArcane],
+        knownBy: [morwen.id, morwen.id],
+      });
+      assert.equal(specialistEntry.definition, suite.EmptyText);
+      assert.equal(specialistEntry.deepNotes, suite.SpecialistDeepNotes);
+      assert.deepEqual(specialistEntry.knowledgeDomains, [suite.DomainArcane]);
+      assert.deepEqual(specialistEntry.knownBy, [morwen.id]);
+      assert.equal(Object.isFrozen(specialistEntry.knowledgeDomains), true);
+      assert.equal(Object.isFrozen(specialistEntry.knownBy), true);
+
+      const twoTierEntry = store.createGlossaryEntry(campaign.id, {
+        term: suite.TwoTierTerm,
+        definition: suite.TwoTierCommon,
+        deepNotes: suite.TwoTierDeep,
+        knowledgeDomains: [suite.DomainArcane],
+        secretNotes: suite.TwoTierSecret,
+      });
+      const deepSearch = store.listGlossaryEntries(campaign.id, { query: suite.SearchDeepQuery });
+      assert.equal(deepSearch.items.length, suite.One);
+      assert.equal(deepSearch.items[suite.Zero].id, twoTierEntry.id);
+
+      assert.throws(
+        () => store.createGlossaryEntry(campaign.id, {
+          term: suite.LegacyTermOne,
+          definition: suite.BlankSpaces,
+          deepNotes: suite.BlankSpaces,
+          secretNotes: suite.BlankSpaces,
+        }),
+        RangeError,
+      );
+      assert.throws(
+        () => store.updateGlossaryEntry(campaign.id, specialistEntry.id, {
+          definition: suite.EmptyText,
+          deepNotes: suite.EmptyText,
+          secretNotes: suite.EmptyText,
+        }),
+        RangeError,
+      );
+      assert.throws(
+        () => store.createGlossaryEntry(campaign.id, {
+          term: suite.LegacyTermOne,
+          definition: suite.LegacyDefOne,
+          knowledgeDomains: suite.InvalidStringInput,
+        }),
+        TypeError,
+      );
+      assert.throws(
+        () => store.createGlossaryEntry(campaign.id, {
+          term: suite.LegacyTermOne,
+          definition: suite.LegacyDefOne,
+          knowledgeDomains: [suite.InvalidNumberItem],
+        }),
+        TypeError,
+      );
+      assert.throws(
+        () => store.createGlossaryEntry(campaign.id, {
+          term: suite.LegacyTermOne,
+          definition: suite.LegacyDefOne,
+          knownBy: suite.InvalidStringInput,
+        }),
+        TypeError,
+      );
+      assert.throws(
+        () => store.createGlossaryEntry(campaign.id, {
+          term: suite.LegacyTermOne,
+          definition: suite.LegacyDefOne,
+          knownBy: [suite.InvalidNumberItem],
+        }),
+        TypeError,
+      );
+      assert.throws(
+        () => store.createGlossaryEntry(campaign.id, {
+          term: suite.LegacyTermOne,
+          definition: suite.LegacyDefOne,
+          knownBy: [suite.BlankSpaces],
+        }),
+        RangeError,
+      );
+
+      const npc = store.createEncounterNpc(campaign.id, {
+        handle: suite.NpcHandle,
+        name: suite.NpcName,
+        species: suite.NpcSpecies,
+        appearance: suite.NpcAppearance,
+        knowledgeDomains: [suite.DomainArcaneRaw, suite.DomainNobilityRaw],
+      });
+      assert.deepEqual(npc.knowledgeDomains, [suite.DomainArcane, suite.DomainNobility]);
+      const updatedNpc = store.updateEncounterNpc(campaign.id, npc.id, {
+        knowledgeDomains: [suite.DomainNobilityRaw],
+      });
+      assert.deepEqual(updatedNpc.knowledgeDomains, [suite.DomainNobility]);
+
+      const replacedNpcs = store.replaceEncounterNpcs(campaign.id, [
+        {
+          id: npc.id,
+          handle: npc.handle,
+          name: npc.name,
+          species: npc.species,
+          appearance: npc.appearance,
+          knowledgeDomains: [suite.DomainArcaneRaw, suite.DomainNobilityRaw],
+          presence: EncounterNpcPresence.Active,
+          introducedScene: suite.One,
+          introducedTurnSeq: suite.Zero,
+          createdAt: suite.Timestamp,
+          updatedAt: suite.Timestamp,
+        },
+      ]);
+      assert.deepEqual(replacedNpcs[suite.Zero].knowledgeDomains, [suite.DomainArcane, suite.DomainNobility]);
+
+      const wizardResult = store.createCampaignFromWizard({
+        title: suite.WizardTitle,
+        cast: [
+          {
+            slug: suite.TarynSlug,
+            name: suite.TarynName,
+            knowledgeDomains: [suite.DomainArcaneRaw],
+          },
+        ],
+        openingEncounterNpcs: [
+          {
+            handle: suite.NpcHandle,
+            name: suite.NpcName,
+            species: suite.NpcSpecies,
+            knowledgeDomains: [suite.DomainNobilityRaw],
+          },
+        ],
+      });
+      assert.deepEqual(wizardResult.characters[suite.Zero].knowledgeDomains, [suite.DomainArcane]);
+      const wizardNpcs = store.listAllEncounterNpcs(wizardResult.campaign.id);
+      assert.deepEqual(wizardNpcs[suite.Zero].knowledgeDomains, [suite.DomainNobility]);
+    } finally {
+      store.close();
+    }
+  });
+});
+
+describe('Task D1: CharacterCard hiddenFeaturesKnownBy, BrainRound hiddenFeatures guard, and Schema v20 upgrade', () => {
+  const suite = Object.freeze({
+    MemoryDb: ':memory:',
+    EmptyText: '',
+    TempPrefix: 'worlds-v20-upgrade-',
+    DbFileName: 'v19-to-v20.sqlite',
+    VersionTwenty: 20,
+    ExpectedLatestVersion: 21,
+    Zero: 0,
+    One: 1,
+    TurnLimit: 10,
+    CampaignTitle: 'V20 Visibility',
+    PlayerName: 'Frost',
+    PlayerSlug: 'frost',
+    CastName: 'Lysandra',
+    CastSlug: 'lysandra',
+    TarynName: 'Taryn',
+    TarynSlug: 'taryn',
+    InitialsFrost: 'FR',
+    InitialsLysandra: 'LM',
+    InitialsTaryn: 'TA',
+    Space: ' ',
+    VisibleFeature: 'silver house brooch',
+    HiddenFeature: 'hidden brand beneath cloak',
+    StoryHiddenSecret: 'forged travel papers',
+    TurnUserText: 'They walk toward Bellford.',
+    TurnAssistantText: 'Lysandra adjusts her silver house brooch.',
+    KnownByRawFirst: ' char-frost ',
+    KnownByFirst: 'char-frost',
+    KnownBySecond: 'char-taryn',
+    InvalidKnownByString: 'char-frost',
+    InvalidKnownByBlank: '   ',
+    InvalidKnownByNumber: 42,
+    DraftHiddenFeaturesXml: '<field name="hiddenFeatures">secret brand</field>',
+    FieldProposalText: 'attempted overwrite',
+    Timestamp: '2026-12-16T12:00:00.000Z',
+    ProposalId: 'prop-hidden-field',
+    SetVersionNineteenSql: 'PRAGMA user_version = 19',
+    InsertProposalSql: `INSERT INTO brain_proposals (
+      id, campaign_id, round_character_id, character_id, action, entry_id, kind, about_name, field, text, state, created_at
+    ) VALUES (?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?, ?, ?)`,
+  });
+
+  it('validates, trims, deduplicates, freezes, and persists hiddenFeatures and hiddenFeaturesKnownBy', () => {
+    const sparse = [];
+    sparse[suite.One] = suite.KnownByFirst;
+    assert.throws(() => CharacterCard.fromObject({ hiddenFeaturesKnownBy: suite.InvalidKnownByString }), TypeError);
+    assert.throws(() => CharacterCard.fromObject({ hiddenFeaturesKnownBy: [suite.InvalidKnownByBlank] }), TypeError);
+    assert.throws(() => CharacterCard.fromObject({ hiddenFeaturesKnownBy: [suite.InvalidKnownByNumber] }), TypeError);
+    assert.throws(() => CharacterCard.fromObject({ hiddenFeaturesKnownBy: sparse }), TypeError);
+
+    const card = CharacterCard.fromObject({
+      hiddenFeatures: suite.HiddenFeature,
+      hiddenFeaturesKnownBy: [suite.KnownByRawFirst, suite.KnownByFirst, suite.KnownBySecond],
+    });
+    assert.equal(Object.isFrozen(card.hiddenFeaturesKnownBy), true);
+    assert.deepEqual(card.hiddenFeaturesKnownBy, [suite.KnownByFirst, suite.KnownBySecond]);
+    assert.equal(CharacterCard.TextFields.includes(CharacterCard.Field.HiddenFeatures), true);
+    assert.equal(CharacterCard.AppearanceFields.includes(CharacterCard.Field.HiddenFeatures), true);
+    assert.equal(CharacterCard.TextFields.includes(CharacterCard.SpecialField.HiddenFeaturesKnownBy), false);
+    assert.equal(CharacterCard.AppearanceFields.includes(CharacterCard.SpecialField.HiddenFeaturesKnownBy), false);
+
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      const campaign = store.createCampaign({ title: suite.CampaignTitle });
+      const frost = store.createCharacter(campaign.id, {
+        slug: suite.PlayerSlug,
+        name: suite.PlayerName,
+        isPlayer: true,
+        avatarToken: AvatarToken.Slate,
+        avatarInitials: suite.InitialsFrost,
+      });
+      const taryn = store.createCharacter(campaign.id, {
+        slug: suite.TarynSlug,
+        name: suite.TarynName,
+        avatarToken: AvatarToken.Sage,
+        avatarInitials: suite.InitialsTaryn,
+      });
+      const created = store.createCharacter(campaign.id, {
+        slug: suite.CastSlug,
+        name: suite.CastName,
+        avatarToken: AvatarToken.Rose,
+        avatarInitials: suite.InitialsLysandra,
+        card: {
+          hiddenFeatures: suite.HiddenFeature,
+          hiddenFeaturesKnownBy: [`${suite.Space}${frost.id}${suite.Space}`, taryn.id],
+        },
+      });
+      assert.equal(created.card.hiddenFeatures, suite.HiddenFeature);
+      assert.deepEqual(created.card.hiddenFeaturesKnownBy, [frost.id, taryn.id].sort());
+
+      const updated = store.updateCharacter(campaign.id, created.id, {
+        card: { hiddenFeaturesKnownBy: [taryn.id] },
+      });
+      assert.equal(updated.card.hiddenFeatures, suite.HiddenFeature);
+      assert.deepEqual(updated.card.hiddenFeaturesKnownBy, [taryn.id]);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('blocks BrainRound Field proposals from mutating hiddenFeatures in parser, finishBrainRoundCharacter, and acceptBrainProposal', () => {
+    const parsedAnswer = BrainRoundAnswer.read({
+      text: suite.DraftHiddenFeaturesXml,
+      aliases: new Map(),
+      entries: [],
+      draft: true,
+      cast: [],
+    });
+    assert.equal(parsedAnswer.proposals.length, suite.Zero);
+    assert.equal(parsedAnswer.droppedTags, suite.One);
+
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      const campaign = store.createCampaign({ title: suite.CampaignTitle });
+      const character = store.createCharacter(campaign.id, {
+        slug: suite.CastSlug,
+        name: suite.CastName,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Rose,
+        avatarInitials: suite.InitialsLysandra,
+      });
+      const { rows } = openBrainRound(store, campaign.id, [character]);
+      const roundCharacterId = rows[suite.Zero].id;
+      store.startBrainRoundCharacter(roundCharacterId);
+
+      assert.throws(
+        () => store.finishBrainRoundCharacter(roundCharacterId, {
+          proposals: [
+            {
+              action: ProposalAction.Field,
+              entryId: null,
+              kind: null,
+              aboutName: null,
+              field: CharacterCard.Field.HiddenFeatures,
+              text: suite.FieldProposalText,
+            },
+          ],
+          readFromSeq: null,
+          readToSeq: null,
+          readTurns: suite.Zero,
+          summarisedTurns: suite.Zero,
+          skippedTurns: suite.Zero,
+          droppedTags: suite.Zero,
+          truncated: false,
+          autoApply: true,
+        }),
+        RangeError,
+      );
+      assert.equal(store.getCharacter(campaign.id, character.id).card.hiddenFeatures, suite.EmptyText);
+
+      const dbDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
+      tempDirs.push(dbDir);
+      const dbPath = path.join(dbDir, suite.DbFileName);
+      const fileStore = new SqliteStore(dbPath);
+      let fileCampaignId = '';
+      let fileCharId = '';
+      let fileRoundCharId = '';
+      try {
+        const fileCampaign = fileStore.createCampaign({ title: suite.CampaignTitle });
+        fileCampaignId = fileCampaign.id;
+        const fileChar = fileStore.createCharacter(fileCampaign.id, {
+          slug: suite.CastSlug,
+          name: suite.CastName,
+          tier: CharacterTier.Main,
+          avatarToken: AvatarToken.Rose,
+          avatarInitials: suite.InitialsLysandra,
+        });
+        fileCharId = fileChar.id;
+        const { rows: fileRows } = openBrainRound(fileStore, fileCampaign.id, [fileChar]);
+        fileRoundCharId = fileRows[suite.Zero].id;
+        fileStore.startBrainRoundCharacter(fileRoundCharId);
+        fileStore.finishBrainRoundCharacter(fileRoundCharId, {
+          proposals: [],
+          readFromSeq: null,
+          readToSeq: null,
+          readTurns: suite.Zero,
+          summarisedTurns: suite.Zero,
+          skippedTurns: suite.Zero,
+          droppedTags: suite.Zero,
+          truncated: false,
+          spendId: null,
+        });
+      } finally {
+        fileStore.close();
+      }
+
+      const rawDb = new DatabaseSync(dbPath);
+      try {
+        rawDb.prepare(suite.InsertProposalSql).run(
+          suite.ProposalId,
+          fileCampaignId,
+          fileRoundCharId,
+          fileCharId,
+          ProposalAction.Field,
+          CharacterCard.Field.HiddenFeatures,
+          suite.FieldProposalText,
+          ProposalState.Pending,
+          suite.Timestamp,
+        );
+      } finally {
+        rawDb.close();
+      }
+
+      const reopened = new SqliteStore(dbPath);
+      try {
+        assert.throws(
+          () => reopened.acceptBrainProposal(fileCampaignId, suite.ProposalId),
+          ConflictError,
+        );
+        assert.equal(reopened.getCharacter(fileCampaignId, fileCharId).card.hiddenFeatures, suite.EmptyText);
+      } finally {
+        reopened.close();
+      }
+    } finally {
+      store.close();
+    }
+  });
+
+  it('upgrades v19 to v20 widening Turn-0 card-filed features without touching position > 0 hidden facts, hiddenFeatures, or local_change_seq', () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
+    tempDirs.push(tempDir);
+    const dbPath = path.join(tempDir, suite.DbFileName);
+    let campaignId = '';
+    let frostSubjectId = '';
+    let lysandraSubjectId = '';
+    let cardFeatureFactId = '';
+    let hiddenFeatureFactId = '';
+    let storyHiddenFactId = '';
+    let sameTextStoryHiddenFactId = '';
+    let seqBeforeUpgrade = suite.Zero;
+
+    const initialStore = new SqliteStore(dbPath);
+    try {
+      const campaign = initialStore.createCampaign({ title: suite.CampaignTitle });
+      campaignId = campaign.id;
+      const frost = initialStore.createCharacter(campaign.id, {
+        slug: suite.PlayerSlug,
+        name: suite.PlayerName,
+        isPlayer: true,
+        avatarToken: AvatarToken.Sage,
+        avatarInitials: suite.InitialsFrost,
+      });
+      const lysandra = initialStore.createCharacter(campaign.id, {
+        slug: suite.CastSlug,
+        name: suite.CastName,
+        avatarToken: AvatarToken.Rose,
+        avatarInitials: suite.InitialsLysandra,
+        card: {
+          features: suite.VisibleFeature,
+          hiddenFeatures: suite.HiddenFeature,
+        },
+      });
+      const pair = initialStore.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.TurnUserText,
+          sceneNumber: suite.One,
+          witnessIds: [frost.id, lysandra.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: frost.id,
+          speakerName: frost.name,
+          text: suite.TurnUserText,
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.TurnAssistantText,
+          sceneNumber: suite.One,
+          witnessIds: [frost.id, lysandra.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: lysandra.id,
+            speakerName: lysandra.name,
+            text: suite.TurnAssistantText,
+          },
+        ],
+        nextSceneState: {
+          ...campaign.sceneState,
+          presentIds: [frost.id, lysandra.id],
+        },
+      });
+
+      const log = ScribeLogCore.create();
+      let state = ScribeReplay.run(log, []);
+      frostSubjectId = ScribeLogCore.syncCharacterSubject(log, state, { name: frost.name }).subjectId;
+      state = ScribeReplay.run(log, []);
+      lysandraSubjectId = ScribeLogCore.syncCharacterSubject(log, state, { name: lysandra.name }).subjectId;
+      state = ScribeReplay.run(log, []);
+      initialStore.updateCharacter(campaign.id, frost.id, { scribeSubjectId: frostSubjectId });
+      initialStore.updateCharacter(campaign.id, lysandra.id, { scribeSubjectId: lysandraSubjectId });
+
+      const featureEntry = ScribeLogCore.rule(log, state, {
+        type: ScribeLogCore.Ruling.AddFact,
+        subject: lysandraSubjectId,
+        category: ScribeCategory.Names.Feature,
+        target: null,
+        text: suite.VisibleFeature,
+        hidden: true,
+        cite: null,
+        position: CardFiling.CardPosition,
+      });
+      cardFeatureFactId = featureEntry.operations[suite.Zero].fact;
+      state = ScribeReplay.run(log, []);
+
+      const hiddenFeatureEntry = ScribeLogCore.rule(log, state, {
+        type: ScribeLogCore.Ruling.AddFact,
+        subject: lysandraSubjectId,
+        category: ScribeCategory.Names.Feature,
+        target: null,
+        text: suite.HiddenFeature,
+        hidden: true,
+        cite: null,
+        position: CardFiling.CardPosition,
+      });
+      hiddenFeatureFactId = hiddenFeatureEntry.operations[suite.Zero].fact;
+      state = ScribeReplay.run(log, []);
+
+      const storyHiddenEntry = ScribeLogCore.rule(log, state, {
+        type: ScribeLogCore.Ruling.AddFact,
+        subject: lysandraSubjectId,
+        category: ScribeCategory.Names.Feature,
+        target: null,
+        text: suite.StoryHiddenSecret,
+        hidden: true,
+        cite: pair.assistantTurn.id,
+        position: pair.assistantTurn.seq,
+      });
+      storyHiddenFactId = storyHiddenEntry.operations[suite.Zero].fact;
+      state = ScribeReplay.run(log, [{ id: pair.userTurn.id, position: pair.userTurn.seq }, { id: pair.assistantTurn.id, position: pair.assistantTurn.seq }]);
+
+      const sameTextStoryHiddenEntry = ScribeLogCore.rule(log, state, {
+        type: ScribeLogCore.Ruling.AddFact,
+        subject: lysandraSubjectId,
+        category: ScribeCategory.Names.Feature,
+        target: null,
+        text: suite.VisibleFeature,
+        hidden: true,
+        cite: pair.assistantTurn.id,
+        position: pair.assistantTurn.seq,
+      });
+      sameTextStoryHiddenFactId = sameTextStoryHiddenEntry.operations[suite.Zero].fact;
+
+      initialStore.setCardFiledFactIds(campaign.id, lysandra.id, {
+        features: cardFeatureFactId,
+        hiddenFeatures: hiddenFeatureFactId,
+      });
+      initialStore.saveScribeBook(campaign.id, {
+        bookJson: JSON.stringify(log),
+        lastTurnSeq: pair.assistantTurn.seq,
+        dirty: false,
+      });
+      seqBeforeUpgrade = initialStore.getLocalChangeSeq();
+    } finally {
+      initialStore.close();
+    }
+
+    const rawDb = new DatabaseSync(dbPath);
+    try {
+      rawDb.exec(suite.SetVersionNineteenSql);
+    } finally {
+      rawDb.close();
+    }
+
+    const upgradedStore = new SqliteStore(dbPath);
+    let widenCountAfterFirstRun = suite.Zero;
+    try {
+      assert.equal(readUserVersion(dbPath), suite.ExpectedLatestVersion);
+      assert.equal(SchemaUpgrades.Latest, suite.ExpectedLatestVersion);
+      assert.equal(upgradedStore.getLocalChangeSeq(), seqBeforeUpgrade);
+
+      const book = upgradedStore.getScribeBook(campaignId);
+      const upgradedLog = JSON.parse(book.bookJson);
+      const turns = upgradedStore.listTurns(campaignId, { limit: suite.TurnLimit }).items;
+      const order = turns.map((turn) => ({ id: turn.id, position: turn.seq }));
+      const replayed = ScribeReplay.run(upgradedLog, order);
+
+      const widenedFeature = replayed.facts.find((fact) => fact.id === cardFeatureFactId);
+      const keptHiddenFeature = replayed.facts.find((fact) => fact.id === hiddenFeatureFactId);
+      const keptStoryHidden = replayed.facts.find((fact) => fact.id === storyHiddenFactId);
+      const keptSameTextStoryHidden = replayed.facts.find((fact) => fact.id === sameTextStoryHiddenFactId);
+
+      assert.equal(widenedFeature.widened, ScribeLogCore.Settings.Everyone);
+      assert.equal(ScribeKnowledge.knows(replayed, frostSubjectId, widenedFeature), true);
+
+      assert.equal(keptHiddenFeature.hidden, true);
+      assert.equal(keptHiddenFeature.widened, null);
+      assert.equal(ScribeKnowledge.knows(replayed, frostSubjectId, keptHiddenFeature), false);
+
+      assert.equal(keptStoryHidden.hidden, true);
+      assert.equal(keptStoryHidden.widened, null);
+      assert.equal(ScribeKnowledge.knows(replayed, frostSubjectId, keptStoryHidden), false);
+
+      assert.equal(keptSameTextStoryHidden.hidden, true);
+      assert.equal(keptSameTextStoryHidden.widened, null);
+      assert.equal(ScribeKnowledge.knows(replayed, frostSubjectId, keptSameTextStoryHidden), false);
+
+      const widenOperations = upgradedLog.entries
+        .flatMap((entry) => entry.operations)
+        .filter((operation) => operation.type === ScribeLogCore.Ruling.Widen);
+      widenCountAfterFirstRun = widenOperations.length;
+      assert.equal(widenCountAfterFirstRun, suite.One);
+      assert.equal(widenOperations[suite.Zero].exact, true);
+    } finally {
+      upgradedStore.close();
+    }
+
+    const rawDbAgain = new DatabaseSync(dbPath);
+    try {
+      const stepTwenty = SchemaUpgrades.steps.find((step) => step.version === suite.VersionTwenty);
+      stepTwenty.apply(rawDbAgain);
+    } finally {
+      rawDbAgain.close();
+    }
+
+    const recheckedStore = new SqliteStore(dbPath);
+    try {
+      assert.equal(recheckedStore.getLocalChangeSeq(), seqBeforeUpgrade);
+      const bookAgain = recheckedStore.getScribeBook(campaignId);
+      const logAgain = JSON.parse(bookAgain.bookJson);
+      const widenCountAfterSecondRun = logAgain.entries
+        .flatMap((entry) => entry.operations)
+        .filter((operation) => operation.type === ScribeLogCore.Ruling.Widen).length;
+      assert.equal(widenCountAfterSecondRun, widenCountAfterFirstRun);
+    } finally {
+      recheckedStore.close();
     }
   });
 });

@@ -42,6 +42,42 @@ export const SceneStyle = Object.freeze({
     investigation:
       'Focus on detail and clues: what can be seen, read, overheard or worked out. Characters reason aloud only from what they actually know and never reveal more than the scene supports. Leave the conclusions for the player to draw.',
   }),
+  LegacyDefaults: Object.freeze({
+    explicit: Object.freeze([
+      'Match the tone and pace of the scene. Describe sexual activity in vivid, explicit detail: bodies, touch, taste, sound, breath, reactions. Build a hot scene loaded with sexual tension; let each beat escalate or linger instead of rushing to the end. Desire, hesitation and dominance follow who the character is.',
+    ]),
+    tension: Object.freeze([
+      'Focus on a tense atmosphere: what is left unsaid, small sounds, glances, held breath, the sense that something is about to break. Slow the pace and hold back resolution. Characters guard their words and watch each other.',
+      'Build taut, charged atmosphere through subtext, small sounds, glances, shifting weight, and what hangs unsaid. Give every exchange full dramatic weight and forward edge—let characters press, probe, or test each other rather than stalling.',
+    ]),
+    emotional: Object.freeze([
+      'Focus on feelings and the space between people: vulnerability, warmth, regret, comfort. Show emotion through small gestures, silences and tone of voice rather than naming it. Let moments breathe; no jokes that break the mood unless that is who the character is.',
+    ]),
+    banter: Object.freeze([
+      'Light, quick, playful exchanges. Wit, teasing and personality over plot. Keep replies short and reactive, let characters bounce off each other, and keep descriptions brief.',
+    ]),
+  }),
+
+  /**
+   * @param {string} style
+   * @param {string} text
+   * @returns {boolean}
+   */
+  isStockDefaultText(style, text) {
+    if (typeof style !== 'string' || typeof text !== 'string') {
+      return false;
+    }
+    if (!Object.hasOwn(SceneStyle.Defaults, style)) {
+      return false;
+    }
+    if (SceneStyle.Defaults[style] === text) {
+      return true;
+    }
+    if (!Object.hasOwn(SceneStyle.LegacyDefaults, style)) {
+      return false;
+    }
+    return SceneStyle.LegacyDefaults[style].includes(text);
+  },
 
   /**
    * @param {string} value

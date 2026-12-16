@@ -32,6 +32,7 @@ import { ScribeAnswer } from '../src/scribe/ScribeAnswer.mjs';
 import { ScribeCategory } from '../src/scribe/ScribeCategory.mjs';
 import { ScribeLogCore } from '../src/scribe/ScribeLogCore.mjs';
 import { ScribeReplay } from '../src/scribe/ScribeReplay.mjs';
+import { ScribeService } from '../src/scribe/ScribeService.mjs';
 import { WorldsServer } from '../src/server.mjs';
 import { AbortError } from '../src/store/AbortError.mjs';
 import { CampaignModelSettings } from '../src/store/CampaignModelSettings.mjs';
@@ -9316,6 +9317,83 @@ describe('Solo HTTP API, Wizard, Glossary, Encounter NPCs, and WorldsApi client'
         ],
       );
     });
+
+    it('exposes customizedStyles and rule textCustomized on campaign protocol and persists only overrides via PUT /api/settings', async () => {
+      const liveHttp = Object.freeze({
+        SettingsPath: '/api/settings',
+        CustomGlobalBanter: 'Global banter override via HTTP.',
+        AfterSetTitle: 'Campaign After Global Override',
+        AfterResetTitle: 'Campaign After Global Reset',
+      });
+      const context = await startSoloHttpServer();
+      const campaign = context.store.createCampaign({ title: ProtocolHttp.FirstCampaignTitle });
+      const defaultRules = new RuleDefaults().list();
+      const editedRule = defaultRules[SoloHttp.Values.Zero];
+      const toggledRule = defaultRules[SoloHttp.Values.One];
+
+      const initialProtocol = await getProtocol(context, campaign.id);
+      assert.equal(initialProtocol.status, SoloHttp.Status.Ok);
+      assert.deepEqual(initialProtocol.json.customizedStyles, []);
+      assert.equal(findRule(initialProtocol.json.groups, editedRule.ruleId).textCustomized, false);
+      assert.equal(findRule(initialProtocol.json.groups, toggledRule.ruleId).textCustomized, false);
+
+      const patched = await requestSoloJson(context, SoloHttp.Methods.Patch, campaignRoute(campaign.id), {
+        rules: [
+          { ruleId: editedRule.ruleId, text: ProtocolHttp.EditedRuleText },
+          { ruleId: toggledRule.ruleId, enabled: !toggledRule.enabled },
+        ],
+        sceneStyles: { [SceneStyle.Tension]: ProtocolHttp.EditedStyleText },
+      });
+      assert.equal(patched.status, SoloHttp.Status.Ok);
+
+      const afterEdit = await getProtocol(context, campaign.id);
+      assert.deepEqual(afterEdit.json.customizedStyles, [SceneStyle.Tension]);
+      assert.equal(afterEdit.json.sceneStyles[SceneStyle.Tension], ProtocolHttp.EditedStyleText);
+      assert.equal(findRule(afterEdit.json.groups, editedRule.ruleId).textCustomized, true);
+      assert.equal(findRule(afterEdit.json.groups, toggledRule.ruleId).textCustomized, false);
+      assert.equal(findRule(afterEdit.json.groups, toggledRule.ruleId).enabled, !toggledRule.enabled);
+
+      const resetCampaign = await requestSoloJson(context, SoloHttp.Methods.Patch, campaignRoute(campaign.id), {
+        rules: [{ ruleId: editedRule.ruleId, text: editedRule.text }],
+        sceneStyles: { [SceneStyle.Tension]: SceneStyle.Defaults[SceneStyle.Tension] },
+      });
+      assert.equal(resetCampaign.status, SoloHttp.Status.Ok);
+
+      const afterReset = await getProtocol(context, campaign.id);
+      assert.deepEqual(afterReset.json.customizedStyles, []);
+      assert.equal(findRule(afterReset.json.groups, editedRule.ruleId).textCustomized, false);
+
+      const setGlobal = await requestSoloJson(context, SoloHttp.Methods.Put, liveHttp.SettingsPath, {
+        sceneStyles: {
+          ...SceneStyle.Defaults,
+          [SceneStyle.Banter]: liveHttp.CustomGlobalBanter,
+        },
+      });
+      assert.equal(setGlobal.status, SoloHttp.Status.Ok);
+      assert.equal(setGlobal.json.sceneStyles[SceneStyle.Banter], liveHttp.CustomGlobalBanter);
+
+      const createdWithOverride = await requestSoloJson(context, SoloHttp.Methods.Post, SoloHttp.Segments.Campaigns, {
+        title: liveHttp.AfterSetTitle,
+      });
+      assert.equal(createdWithOverride.status, SoloHttp.Status.Created);
+      const overrideProtocol = await getProtocol(context, createdWithOverride.json.id);
+      assert.deepEqual(overrideProtocol.json.customizedStyles, [SceneStyle.Banter]);
+      assert.equal(overrideProtocol.json.sceneStyles[SceneStyle.Banter], liveHttp.CustomGlobalBanter);
+
+      const resetGlobal = await requestSoloJson(context, SoloHttp.Methods.Put, liveHttp.SettingsPath, {
+        sceneStyles: { ...SceneStyle.Defaults },
+      });
+      assert.equal(resetGlobal.status, SoloHttp.Status.Ok);
+      assert.deepEqual(resetGlobal.json.sceneStyles, SceneStyle.Defaults);
+
+      const createdAfterReset = await requestSoloJson(context, SoloHttp.Methods.Post, SoloHttp.Segments.Campaigns, {
+        title: liveHttp.AfterResetTitle,
+      });
+      assert.equal(createdAfterReset.status, SoloHttp.Status.Created);
+      const resetProtocol = await getProtocol(context, createdAfterReset.json.id);
+      assert.deepEqual(resetProtocol.json.customizedStyles, []);
+      assert.deepEqual(resetProtocol.json.sceneStyles, SceneStyle.Defaults);
+    });
   });
 
   describe('Campaign time roll odds on the campaign routes', () => {
@@ -16800,5 +16878,767 @@ describe(FINDING_CONTEXT_HTTP_SUITE.SuiteName, () => {
       store.close();
       fs.rmSync(env.tempRoot, { recursive: true, force: true });
     }
+  });
+});
+
+describe('Task B1 HTTP API: brainRoundAutoApply setting and campaign brainAutoApply override', () => {
+  const suite = Object.freeze({
+    SettingsPath: '/api/settings',
+    CampaignsPath: '/api/campaigns',
+    WizardPath: '/api/campaigns/from-wizard',
+    ContentTypeHeader: 'content-type',
+    JsonMime: 'application/json',
+    CsrfHeader: 'x-worlds-csrf',
+    OriginHeader: 'origin',
+    MethodPut: 'PUT',
+    MethodPost: 'POST',
+    MethodPatch: 'PATCH',
+    StatusOk: 200,
+    StatusCreated: 201,
+    StatusBadRequest: 400,
+    CampaignTitle: 'B1 HTTP Campaign',
+    WizardTitle: 'B1 HTTP Wizard Campaign',
+    InvalidBooleanValue: 'nope',
+    ApiKey: 'sk-test-b1-http',
+    ModelId: 'openai/gpt-4.1-mini',
+  });
+
+  it('persists brainRoundAutoApply on PUT /api/settings and brainAutoApply on campaign POST, wizard, and PATCH with 400 validation', async () => {
+    const env = createTempEnvironment({ envApiKey: suite.ApiKey });
+    const store = new SqliteStore(env.config.dbPath);
+    const { client } = createScriptedOpenRouterClient([], { store });
+    const fakeCatalog = createFakeModelCatalog({ modelIds: [suite.ModelId] });
+    const server = await WorldsServer.create({
+      config: env.config,
+      store,
+      client,
+      publicDir: env.publicDir,
+      modelCatalog: fakeCatalog.catalog,
+    });
+    const started = await server.start();
+    try {
+      const headers = {
+        [suite.ContentTypeHeader]: suite.JsonMime,
+        [suite.CsrfHeader]: started.csrfToken,
+        [suite.OriginHeader]: started.url,
+      };
+
+      const initialGet = await fetch(`${started.url}${suite.SettingsPath}`);
+      assert.equal(initialGet.status, suite.StatusOk);
+      const initialSettings = await initialGet.json();
+      assert.equal(initialSettings.brainRoundAutoApply, true);
+
+      const putFalse = await fetch(`${started.url}${suite.SettingsPath}`, {
+        method: suite.MethodPut,
+        headers,
+        body: JSON.stringify({ brainRoundAutoApply: false }),
+      });
+      assert.equal(putFalse.status, suite.StatusOk);
+      assert.equal((await putFalse.json()).brainRoundAutoApply, false);
+
+      const putBad = await fetch(`${started.url}${suite.SettingsPath}`, {
+        method: suite.MethodPut,
+        headers,
+        body: JSON.stringify({ brainRoundAutoApply: suite.InvalidBooleanValue }),
+      });
+      assert.equal(putBad.status, suite.StatusBadRequest);
+
+      const postCampaign = await fetch(`${started.url}${suite.CampaignsPath}`, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({ title: suite.CampaignTitle, brainAutoApply: false }),
+      });
+      assert.equal(postCampaign.status, suite.StatusCreated);
+      const created = await postCampaign.json();
+      assert.equal(created.brainAutoApply, false);
+
+      const patchTrue = await fetch(`${started.url}${suite.CampaignsPath}/${created.id}`, {
+        method: suite.MethodPatch,
+        headers,
+        body: JSON.stringify({ brainAutoApply: true }),
+      });
+      assert.equal(patchTrue.status, suite.StatusOk);
+      assert.equal((await patchTrue.json()).brainAutoApply, true);
+
+      const patchNull = await fetch(`${started.url}${suite.CampaignsPath}/${created.id}`, {
+        method: suite.MethodPatch,
+        headers,
+        body: JSON.stringify({ brainAutoApply: null }),
+      });
+      assert.equal(patchNull.status, suite.StatusOk);
+      assert.equal((await patchNull.json()).brainAutoApply, null);
+
+      const patchBad = await fetch(`${started.url}${suite.CampaignsPath}/${created.id}`, {
+        method: suite.MethodPatch,
+        headers,
+        body: JSON.stringify({ brainAutoApply: suite.InvalidBooleanValue }),
+      });
+      assert.equal(patchBad.status, suite.StatusBadRequest);
+
+      const postWizard = await fetch(`${started.url}${suite.WizardPath}`, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({ title: suite.WizardTitle, brainAutoApply: true }),
+      });
+      assert.equal(postWizard.status, suite.StatusCreated);
+      const wizardCreated = await postWizard.json();
+      assert.equal(wizardCreated.campaign.brainAutoApply, true);
+    } finally {
+      await server.stop();
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('Task C2: Knowledge depth HTTP routes', () => {
+  const suite = Object.freeze({
+    ApiKey: 'test-key-c2',
+    CampaignsPath: '/api/campaigns',
+    WizardPath: '/api/campaigns/from-wizard',
+    GlossarySegment: 'glossary',
+    CharactersSegment: 'characters',
+    EncounterNpcsSegment: 'encounter-npcs',
+    ContentTypeHeader: 'content-type',
+    CsrfHeader: 'x-worlds-csrf',
+    OriginHeader: 'origin',
+    JsonMime: 'application/json',
+    MethodGet: 'GET',
+    MethodPost: 'POST',
+    MethodPatch: 'PATCH',
+    StatusOk: 200,
+    StatusCreated: 201,
+    StatusBadRequest: 400,
+    Zero: 0,
+    One: 1,
+    CampaignTitle: 'Knowledge Depth Ensemble',
+    SoloTitle: 'Knowledge Depth Solo',
+    WizardTitle: 'Knowledge Depth Wizard',
+    TarynName: 'Taryn',
+    TarynSlug: 'taryn',
+    TermRuneSeal: 'Pre-Schism Seal',
+    EmptyText: '',
+    DeepNotesInitial: 'Counter-rotating glyph matrix requires twin lodestones.',
+    DeepNotesUpdated: 'Three lodestones when the moon is dark.',
+    DomainArcaneRaw: ' Arcane ',
+    DomainRuinsRaw: 'RUINS',
+    DomainArcaneDup: 'arcane',
+    DomainMilitary: 'military',
+    DomainNobilityRaw: ' Nobility ',
+    DomainLawRaw: 'LAW',
+    ExpectedDomainsArcaneRuins: Object.freeze(['arcane', 'ruins']),
+    ExpectedDomainsMilitary: Object.freeze(['military']),
+    ExpectedDomainsNobilityLaw: Object.freeze(['nobility', 'law']),
+    InvalidArrayValue: 'not-an-array',
+    InvalidDeepNotesValue: 123,
+    NpcName: 'Archivist Vel',
+    NpcHandle: 'archivist-vel',
+    TermWizardLore: 'Vault Protocol',
+    WizardDeepNotes: 'Only vault wardens know the third turn of the key.',
+  });
+
+  it('validates, persists, and returns deepNotes, knowledgeDomains, and knownBy across glossary, character, encounter NPC, and wizard routes', async () => {
+    const env = createTempEnvironment({ envApiKey: suite.ApiKey });
+    const store = new SqliteStore(env.config.dbPath);
+    const { client } = createScriptedOpenRouterClient([], { store });
+    const fakeCatalog = createFakeModelCatalog();
+    const server = await WorldsServer.create({
+      config: env.config,
+      store,
+      client,
+      publicDir: env.publicDir,
+      modelCatalog: fakeCatalog.catalog,
+    });
+    const started = await server.start();
+    try {
+      const headers = {
+        [suite.ContentTypeHeader]: suite.JsonMime,
+        [suite.CsrfHeader]: started.csrfToken,
+        [suite.OriginHeader]: started.url,
+      };
+
+      const campaignRes = await fetch(`${started.url}${suite.CampaignsPath}`, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({ title: suite.CampaignTitle, campaignType: CampaignType.Ensemble }),
+      });
+      assert.equal(campaignRes.status, suite.StatusCreated);
+      const campaign = await campaignRes.json();
+
+      const createCharRes = await fetch(
+        `${started.url}${suite.CampaignsPath}/${campaign.id}/${suite.CharactersSegment}`,
+        {
+          method: suite.MethodPost,
+          headers,
+          body: JSON.stringify({
+            name: suite.TarynName,
+            slug: suite.TarynSlug,
+            knowledgeDomains: [suite.DomainArcaneRaw, suite.DomainRuinsRaw, suite.DomainArcaneDup],
+          }),
+        },
+      );
+      assert.equal(createCharRes.status, suite.StatusCreated);
+      const taryn = await createCharRes.json();
+      assert.deepEqual(taryn.knowledgeDomains, [...suite.ExpectedDomainsArcaneRuins]);
+
+      const getCharRes = await fetch(
+        `${started.url}${suite.CampaignsPath}/${campaign.id}/${suite.CharactersSegment}/${taryn.id}`,
+      );
+      assert.equal(getCharRes.status, suite.StatusOk);
+      assert.deepEqual((await getCharRes.json()).knowledgeDomains, [...suite.ExpectedDomainsArcaneRuins]);
+
+      const patchCharRes = await fetch(
+        `${started.url}${suite.CampaignsPath}/${campaign.id}/${suite.CharactersSegment}/${taryn.id}`,
+        {
+          method: suite.MethodPatch,
+          headers,
+          body: JSON.stringify({ knowledgeDomains: [suite.DomainMilitary] }),
+        },
+      );
+      assert.equal(patchCharRes.status, suite.StatusOk);
+      assert.deepEqual((await patchCharRes.json()).knowledgeDomains, [...suite.ExpectedDomainsMilitary]);
+
+      const badCharRes = await fetch(
+        `${started.url}${suite.CampaignsPath}/${campaign.id}/${suite.CharactersSegment}/${taryn.id}`,
+        {
+          method: suite.MethodPatch,
+          headers,
+          body: JSON.stringify({ knowledgeDomains: suite.InvalidArrayValue }),
+        },
+      );
+      assert.equal(badCharRes.status, suite.StatusBadRequest);
+
+      const createGlossaryRes = await fetch(
+        `${started.url}${suite.CampaignsPath}/${campaign.id}/${suite.GlossarySegment}`,
+        {
+          method: suite.MethodPost,
+          headers,
+          body: JSON.stringify({
+            term: suite.TermRuneSeal,
+            definition: suite.EmptyText,
+            deepNotes: suite.DeepNotesInitial,
+            knowledgeDomains: [suite.DomainArcaneRaw, suite.DomainRuinsRaw, suite.DomainArcaneDup],
+            knownBy: [taryn.id, taryn.id],
+          }),
+        },
+      );
+      assert.equal(createGlossaryRes.status, suite.StatusCreated);
+      const createdEntry = await createGlossaryRes.json();
+      assert.equal(createdEntry.definition, suite.EmptyText);
+      assert.equal(createdEntry.deepNotes, suite.DeepNotesInitial);
+      assert.deepEqual(createdEntry.knowledgeDomains, [...suite.ExpectedDomainsArcaneRuins]);
+      assert.deepEqual(createdEntry.knownBy, [taryn.id]);
+
+      const listGlossaryRes = await fetch(
+        `${started.url}${suite.CampaignsPath}/${campaign.id}/${suite.GlossarySegment}`,
+      );
+      assert.equal(listGlossaryRes.status, suite.StatusOk);
+      const listGlossary = await listGlossaryRes.json();
+      assert.equal(listGlossary.items.length, suite.One);
+      assert.equal(listGlossary.items[suite.Zero].deepNotes, suite.DeepNotesInitial);
+      assert.deepEqual(listGlossary.items[suite.Zero].knowledgeDomains, [...suite.ExpectedDomainsArcaneRuins]);
+      assert.deepEqual(listGlossary.items[suite.Zero].knownBy, [taryn.id]);
+
+      const patchGlossaryRes = await fetch(
+        `${started.url}${suite.CampaignsPath}/${campaign.id}/${suite.GlossarySegment}/${createdEntry.id}`,
+        {
+          method: suite.MethodPatch,
+          headers,
+          body: JSON.stringify({
+            deepNotes: suite.DeepNotesUpdated,
+            knowledgeDomains: [suite.DomainMilitary],
+            knownBy: [],
+          }),
+        },
+      );
+      assert.equal(patchGlossaryRes.status, suite.StatusOk);
+      const updatedEntry = await patchGlossaryRes.json();
+      assert.equal(updatedEntry.deepNotes, suite.DeepNotesUpdated);
+      assert.deepEqual(updatedEntry.knowledgeDomains, [...suite.ExpectedDomainsMilitary]);
+      assert.deepEqual(updatedEntry.knownBy, []);
+
+      const emptyGlossaryRes = await fetch(
+        `${started.url}${suite.CampaignsPath}/${campaign.id}/${suite.GlossarySegment}`,
+        {
+          method: suite.MethodPost,
+          headers,
+          body: JSON.stringify({
+            term: suite.TermWizardLore,
+            definition: suite.EmptyText,
+            deepNotes: suite.EmptyText,
+            secretNotes: suite.EmptyText,
+          }),
+        },
+      );
+      assert.equal(emptyGlossaryRes.status, suite.StatusBadRequest);
+
+      const patchAllEmptyRes = await fetch(
+        `${started.url}${suite.CampaignsPath}/${campaign.id}/${suite.GlossarySegment}/${createdEntry.id}`,
+        {
+          method: suite.MethodPatch,
+          headers,
+          body: JSON.stringify({
+            definition: suite.EmptyText,
+            deepNotes: suite.EmptyText,
+            secretNotes: suite.EmptyText,
+          }),
+        },
+      );
+      assert.equal(patchAllEmptyRes.status, suite.StatusBadRequest);
+
+      const badDomainsGlossaryRes = await fetch(
+        `${started.url}${suite.CampaignsPath}/${campaign.id}/${suite.GlossarySegment}`,
+        {
+          method: suite.MethodPost,
+          headers,
+          body: JSON.stringify({
+            term: suite.TermWizardLore,
+            deepNotes: suite.DeepNotesInitial,
+            knowledgeDomains: suite.InvalidArrayValue,
+          }),
+        },
+      );
+      assert.equal(badDomainsGlossaryRes.status, suite.StatusBadRequest);
+
+      const badKnownByGlossaryRes = await fetch(
+        `${started.url}${suite.CampaignsPath}/${campaign.id}/${suite.GlossarySegment}`,
+        {
+          method: suite.MethodPost,
+          headers,
+          body: JSON.stringify({
+            term: suite.TermWizardLore,
+            deepNotes: suite.DeepNotesInitial,
+            knownBy: suite.InvalidArrayValue,
+          }),
+        },
+      );
+      assert.equal(badKnownByGlossaryRes.status, suite.StatusBadRequest);
+
+      const badDeepNotesGlossaryRes = await fetch(
+        `${started.url}${suite.CampaignsPath}/${campaign.id}/${suite.GlossarySegment}/${createdEntry.id}`,
+        {
+          method: suite.MethodPatch,
+          headers,
+          body: JSON.stringify({ deepNotes: suite.InvalidDeepNotesValue }),
+        },
+      );
+      assert.equal(badDeepNotesGlossaryRes.status, suite.StatusBadRequest);
+
+      const soloRes = await fetch(`${started.url}${suite.CampaignsPath}`, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({ title: suite.SoloTitle, campaignType: CampaignType.Solo }),
+      });
+      assert.equal(soloRes.status, suite.StatusCreated);
+      const soloCampaign = await soloRes.json();
+
+      const createNpcRes = await fetch(
+        `${started.url}${suite.CampaignsPath}/${soloCampaign.id}/${suite.EncounterNpcsSegment}`,
+        {
+          method: suite.MethodPost,
+          headers,
+          body: JSON.stringify({
+            handle: suite.NpcHandle,
+            name: suite.NpcName,
+            knowledgeDomains: [suite.DomainNobilityRaw, suite.DomainLawRaw],
+          }),
+        },
+      );
+      assert.equal(createNpcRes.status, suite.StatusCreated);
+      const createdNpc = await createNpcRes.json();
+      assert.deepEqual(createdNpc.knowledgeDomains, [...suite.ExpectedDomainsNobilityLaw]);
+
+      const patchNpcRes = await fetch(
+        `${started.url}${suite.CampaignsPath}/${soloCampaign.id}/${suite.EncounterNpcsSegment}/${createdNpc.id}`,
+        {
+          method: suite.MethodPatch,
+          headers,
+          body: JSON.stringify({ knowledgeDomains: [suite.DomainMilitary] }),
+        },
+      );
+      assert.equal(patchNpcRes.status, suite.StatusOk);
+      assert.deepEqual((await patchNpcRes.json()).knowledgeDomains, [...suite.ExpectedDomainsMilitary]);
+
+      const listNpcRes = await fetch(
+        `${started.url}${suite.CampaignsPath}/${soloCampaign.id}/${suite.EncounterNpcsSegment}`,
+      );
+      assert.equal(listNpcRes.status, suite.StatusOk);
+      assert.deepEqual((await listNpcRes.json()).items[suite.Zero].knowledgeDomains, [...suite.ExpectedDomainsMilitary]);
+
+      const badNpcRes = await fetch(
+        `${started.url}${suite.CampaignsPath}/${soloCampaign.id}/${suite.EncounterNpcsSegment}/${createdNpc.id}`,
+        {
+          method: suite.MethodPatch,
+          headers,
+          body: JSON.stringify({ knowledgeDomains: suite.InvalidArrayValue }),
+        },
+      );
+      assert.equal(badNpcRes.status, suite.StatusBadRequest);
+
+      const wizardRes = await fetch(`${started.url}${suite.WizardPath}`, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({
+          title: suite.WizardTitle,
+          campaignType: CampaignType.Ensemble,
+          cast: [
+            {
+              slug: suite.TarynSlug,
+              name: suite.TarynName,
+              knowledgeDomains: [suite.DomainArcaneRaw],
+            },
+          ],
+          glossary: [
+            {
+              term: suite.TermWizardLore,
+              definition: suite.EmptyText,
+              deepNotes: suite.WizardDeepNotes,
+              knowledgeDomains: [suite.DomainArcaneRaw],
+            },
+          ],
+        }),
+      });
+      assert.equal(wizardRes.status, suite.StatusCreated);
+      const wizardPayload = await wizardRes.json();
+      assert.deepEqual(wizardPayload.characters[suite.Zero].knowledgeDomains, [suite.DomainArcaneDup]);
+      const wizardGlossary = store.listAllGlossaryEntries(wizardPayload.campaign.id);
+      assert.equal(wizardGlossary.length, suite.One);
+      assert.equal(wizardGlossary[suite.Zero].definition, suite.EmptyText);
+      assert.equal(wizardGlossary[suite.Zero].deepNotes, suite.WizardDeepNotes);
+      assert.deepEqual(wizardGlossary[suite.Zero].knowledgeDomains, [suite.DomainArcaneDup]);
+    } finally {
+      await server.stop();
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    }
+  });
+});
+
+const TASK_D2_HTTP_CONCEAL_SUITE = Object.freeze({
+  SuiteName: 'Task D2 HTTP: POST /api/campaigns/:id/book/conceal & CharacterCard hiddenFeatures validation',
+  TestConcealAndCards: 'narrows a public fact to selected knowers (surviving reload), rejects invalid CSRF/factId/knowers/campaign/busy, and round-trips card.hiddenFeatures + hiddenFeaturesKnownBy',
+  ApiKey: 'sk-test-d2-conceal-http',
+  CampaignTitle: 'Bellford Gate',
+  PlayerSlug: 'frost',
+  PlayerName: 'Frost',
+  PlayerHair: 'dark',
+  LysandraSlug: 'lysandra',
+  LysandraName: 'Lysandra Mirelen',
+  TarynSlug: 'taryn',
+  TarynName: 'Taryn Vance',
+  TarynHair: 'auburn',
+  NewcomerSlug: 'bram',
+  NewcomerName: 'Bram Holt',
+  FactCategory: 'role',
+  FactText: 'noblewoman of House Mirelen',
+  HiddenFeaturesText: 'carries a concealed house signet ring inside her boot',
+  UpdatedHiddenFeaturesText: 'wears a silver crest clasp beneath her cloak lining',
+  UnknownCampaignId: 'camp-does-not-exist',
+  UnknownFactId: 'F999',
+  UnknownSubjectId: 'S999',
+  EmptyText: '',
+  WhitespaceText: '   ',
+  MethodPost: 'POST',
+  MethodPatch: 'PATCH',
+  MethodGet: 'GET',
+  CampaignsPath: '/api/campaigns',
+  CharactersSegment: 'characters',
+  BookConcealPath: '/book/conceal',
+  MemoryFactsQuery: '/memory?section=facts',
+  OriginHeader: 'origin',
+  CsrfHeader: 'x-worlds-csrf',
+  ContentTypeHeader: 'content-type',
+  JsonMime: 'application/json',
+  StatusOk: 200,
+  StatusCreated: 201,
+  StatusBadRequest: 400,
+  StatusForbidden: 403,
+  StatusNotFound: 404,
+  StatusMethodNotAllowed: 405,
+  StatusConflict: 409,
+  Zero: 0,
+  One: 1,
+  DirectorModel: 'openai/gpt-4.1-mini',
+  ComposerModel: 'openai/gpt-4.1-mini',
+  Location: 'Bellford Road',
+  TimeLabel: 'Morning',
+  DirectorDirective: 'Describe the approach.',
+  NarratorLine: 'Bellford gates rise out of the morning fog.',
+  ScribeEmptyReply: '=== FACTS\n(none)',
+  UserTurnText: 'Frost steps toward the town gate.',
+  TurnsSegment: 'turns',
+  StreamType: 'stream',
+  DoneEvent: 'done',
+  FinishStop: 'stop',
+  TestTimeoutMs: 10000,
+});
+
+describe(TASK_D2_HTTP_CONCEAL_SUITE.SuiteName, () => {
+  it(TASK_D2_HTTP_CONCEAL_SUITE.TestConcealAndCards, { timeout: TASK_D2_HTTP_CONCEAL_SUITE.TestTimeoutMs }, async (testContext) => {
+    const suite = TASK_D2_HTTP_CONCEAL_SUITE;
+    const env = createTempEnvironment({ envApiKey: suite.ApiKey });
+    const store = new SqliteStore(env.config.dbPath);
+    const scribeStarted = createGate();
+    const releaseScribe = createGate();
+    const { client } = createScriptedOpenRouterClient([
+      {
+        text: buildTaggedDirectorReply({
+          location: suite.Location,
+          day: suite.One,
+          timeLabel: suite.TimeLabel,
+          sceneType: SceneType.Public,
+          pacing: Director.Settings.Pacing.NarratorOnly,
+          narratorDirective: suite.DirectorDirective,
+        }),
+      },
+      { type: suite.StreamType, text: buildNarratorTaggedText(suite.NarratorLine) },
+      async () => {
+        scribeStarted.open();
+        await releaseScribe.promise;
+        return new Response(
+          JSON.stringify({
+            choices: [{ message: { content: suite.ScribeEmptyReply }, finish_reason: suite.FinishStop }],
+            usage: { prompt_tokens: suite.One, completion_tokens: suite.One, cost: suite.Zero },
+          }),
+          { status: suite.StatusOk, headers: { [suite.ContentTypeHeader]: suite.JsonMime } },
+        );
+      },
+    ], { store });
+    store.updateSettings({
+      models: {
+        director: suite.DirectorModel,
+        composer: suite.ComposerModel,
+        main: suite.ComposerModel,
+        recurring: suite.ComposerModel,
+        scribe: suite.ComposerModel,
+      },
+      scribeInterval: suite.One,
+      pedantEnabled: false,
+    });
+    const fake = createFakeModelCatalog({ modelIds: [suite.DirectorModel] });
+    const server = await WorldsServer.create({
+      config: env.config,
+      store,
+      client,
+      publicDir: env.publicDir,
+      modelCatalog: fake.catalog,
+    });
+    const started = await server.start();
+    testContext.after(async () => {
+      releaseScribe.open();
+      await server.stop();
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    });
+    const headers = {
+        [suite.OriginHeader]: started.url,
+        [suite.CsrfHeader]: started.csrfToken,
+        [suite.ContentTypeHeader]: suite.JsonMime,
+      };
+      const campaign = store.createCampaign({
+        title: suite.CampaignTitle,
+        campaignType: CampaignType.Ensemble,
+        scribeInterval: suite.One,
+      });
+
+      const createPlayerRes = await fetch(
+        `${started.url}${suite.CampaignsPath}/${campaign.id}/${suite.CharactersSegment}`,
+        {
+          method: suite.MethodPost,
+          headers,
+          body: JSON.stringify({
+            slug: suite.PlayerSlug,
+            name: suite.PlayerName,
+            isPlayer: true,
+            card: { hair: suite.PlayerHair },
+          }),
+        },
+      );
+      assert.equal(createPlayerRes.status, suite.StatusCreated);
+      const player = await createPlayerRes.json();
+
+      const createTarynRes = await fetch(
+        `${started.url}${suite.CampaignsPath}/${campaign.id}/${suite.CharactersSegment}`,
+        {
+          method: suite.MethodPost,
+          headers,
+          body: JSON.stringify({
+            slug: suite.TarynSlug,
+            name: suite.TarynName,
+            card: { hair: suite.TarynHair },
+          }),
+        },
+      );
+      assert.equal(createTarynRes.status, suite.StatusCreated);
+      const taryn = await createTarynRes.json();
+
+      const createLysandraRes = await fetch(
+        `${started.url}${suite.CampaignsPath}/${campaign.id}/${suite.CharactersSegment}`,
+        {
+          method: suite.MethodPost,
+          headers,
+          body: JSON.stringify({
+            slug: suite.LysandraSlug,
+            name: suite.LysandraName,
+            card: {
+              hiddenFeatures: suite.HiddenFeaturesText,
+              hiddenFeaturesKnownBy: [taryn.id],
+            },
+          }),
+        },
+      );
+      assert.equal(createLysandraRes.status, suite.StatusCreated);
+      const lysandra = await createLysandraRes.json();
+      assert.equal(lysandra.card.hiddenFeatures, suite.HiddenFeaturesText);
+      assert.deepEqual(lysandra.card.hiddenFeaturesKnownBy, [taryn.id]);
+
+      const patchLysandraRes = await fetch(
+        `${started.url}${suite.CampaignsPath}/${campaign.id}/${suite.CharactersSegment}/${lysandra.id}`,
+        {
+          method: suite.MethodPatch,
+          headers,
+          body: JSON.stringify({
+            card: {
+              hiddenFeatures: suite.UpdatedHiddenFeaturesText,
+              hiddenFeaturesKnownBy: [taryn.id],
+            },
+          }),
+        },
+      );
+      assert.equal(patchLysandraRes.status, suite.StatusOk);
+      const patchedLysandra = await patchLysandraRes.json();
+      assert.equal(patchedLysandra.card.hiddenFeatures, suite.UpdatedHiddenFeaturesText);
+      assert.deepEqual(patchedLysandra.card.hiddenFeaturesKnownBy, [taryn.id]);
+
+      const createNewcomerRes = await fetch(
+        `${started.url}${suite.CampaignsPath}/${campaign.id}/${suite.CharactersSegment}`,
+        {
+          method: suite.MethodPost,
+          headers,
+          body: JSON.stringify({ slug: suite.NewcomerSlug, name: suite.NewcomerName }),
+        },
+      );
+      assert.equal(createNewcomerRes.status, suite.StatusCreated);
+
+      const scribeService = new ScribeService({ store });
+      const syncLoaded = scribeService.loadState(campaign.id);
+      const refreshedLysandra = store.getCharacter(campaign.id, lysandra.id);
+      const refreshedPlayer = store.getCharacter(campaign.id, player.id);
+      const refreshedTaryn = store.getCharacter(campaign.id, taryn.id);
+      const addedRule = ScribeLogCore.rule(syncLoaded.log, syncLoaded.state, {
+        type: ScribeLogCore.Ruling.AddFact,
+        subject: refreshedLysandra.scribeSubjectId,
+        category: suite.FactCategory,
+        target: null,
+        text: suite.FactText,
+        hidden: false,
+        cite: null,
+        position: suite.Zero,
+      });
+      const publicFactId = addedRule.operations[suite.Zero].fact;
+      store.saveScribeBook(campaign.id, {
+        bookJson: JSON.stringify(syncLoaded.log),
+        lastTurnSeq: suite.Zero,
+        dirty: false,
+      });
+
+      const concealUrl = `${started.url}${suite.CampaignsPath}/${campaign.id}${suite.BookConcealPath}`;
+
+      const getNotAllowed = await fetch(concealUrl, { method: suite.MethodGet });
+      assert.equal(getNotAllowed.status, suite.StatusMethodNotAllowed);
+
+      const noCsrfRes = await fetch(concealUrl, {
+        method: suite.MethodPost,
+        headers: { [suite.OriginHeader]: started.url, [suite.ContentTypeHeader]: suite.JsonMime },
+        body: JSON.stringify({ factId: publicFactId, knowerSubjectIds: [refreshedTaryn.scribeSubjectId] }),
+      });
+      assert.equal(noCsrfRes.status, suite.StatusForbidden);
+
+      const unknownCampaignRes = await fetch(
+        `${started.url}${suite.CampaignsPath}/${suite.UnknownCampaignId}${suite.BookConcealPath}`,
+        {
+          method: suite.MethodPost,
+          headers,
+          body: JSON.stringify({ factId: publicFactId, knowerSubjectIds: [refreshedTaryn.scribeSubjectId] }),
+        },
+      );
+      assert.equal(unknownCampaignRes.status, suite.StatusNotFound);
+
+      for (const badBody of [
+        { factId: suite.EmptyText, knowerSubjectIds: [refreshedTaryn.scribeSubjectId] },
+        { factId: suite.UnknownFactId, knowerSubjectIds: [refreshedTaryn.scribeSubjectId] },
+        { factId: publicFactId, knowerSubjectIds: [] },
+        { factId: publicFactId, knowerSubjectIds: [suite.WhitespaceText] },
+        { factId: publicFactId, knowerSubjectIds: [suite.UnknownSubjectId] },
+      ]) {
+        const badRes = await fetch(concealUrl, {
+          method: suite.MethodPost,
+          headers,
+          body: JSON.stringify(badBody),
+        });
+        assert.equal(badRes.status, suite.StatusBadRequest);
+      }
+
+      const concealRes = await fetch(concealUrl, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({
+          factId: publicFactId,
+          knowerSubjectIds: [refreshedPlayer.scribeSubjectId, refreshedTaryn.scribeSubjectId],
+        }),
+      });
+      assert.equal(concealRes.status, suite.StatusOk);
+      const concealBody = await concealRes.json();
+      assert.equal(concealBody.ok, true);
+      assert.equal(concealBody.book.factId, publicFactId);
+      assert.deepEqual(concealBody.book.knowers, [
+        refreshedLysandra.scribeSubjectId,
+        refreshedPlayer.scribeSubjectId,
+        refreshedTaryn.scribeSubjectId,
+      ]);
+
+      const memoryRes = await fetch(
+        `${started.url}${suite.CampaignsPath}/${campaign.id}${suite.MemoryFactsQuery}`,
+      );
+      assert.equal(memoryRes.status, suite.StatusOk);
+      const memoryBody = await memoryRes.json();
+      const reloadedFact = memoryBody.items.find((entry) => entry.id === publicFactId);
+      assert.notEqual(reloadedFact, undefined);
+      assert.equal(reloadedFact.hidden, true);
+      assert.deepEqual(reloadedFact.knownBy, [
+        refreshedLysandra.scribeSubjectId,
+        refreshedPlayer.scribeSubjectId,
+        refreshedTaryn.scribeSubjectId,
+      ]);
+
+      store.updateCampaign(campaign.id, {
+        sceneState: {
+          ...campaign.sceneState,
+          location: suite.Location,
+          presentIds: [player.id, lysandra.id],
+        },
+      });
+      const turnRes = await fetch(
+        `${started.url}${suite.CampaignsPath}/${campaign.id}/${suite.TurnsSegment}`,
+        {
+          method: suite.MethodPost,
+          headers,
+          body: JSON.stringify({ text: suite.UserTurnText, mode: TurnMode.Normal }),
+        },
+      );
+      const turnEvents = await readAllSseEvents(turnRes);
+      assert.equal(turnEvents.find((eventItem) => eventItem.event === suite.DoneEvent).data.bookkeepingPending, true);
+      await scribeStarted.promise;
+
+      const busyConcealRes = await fetch(concealUrl, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({
+          factId: publicFactId,
+          knowerSubjectIds: [refreshedTaryn.scribeSubjectId],
+        }),
+      });
+      assert.equal(busyConcealRes.status, suite.StatusConflict);
+      releaseScribe.open();
   });
 });

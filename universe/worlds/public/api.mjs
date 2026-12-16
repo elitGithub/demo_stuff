@@ -140,6 +140,12 @@ export class WorldsApi {
     PathSuffix: '/memory/book-pass',
   });
 
+  static #BookConceal = Object.freeze({
+    MethodPost: 'POST',
+    PathPrefix: '/api/campaigns/',
+    PathSuffix: '/book/conceal',
+  });
+
   static #Avatar = Object.freeze({
     Segment: 'avatar',
     GenerateSegment: 'generate',
@@ -1193,6 +1199,24 @@ export class WorldsApi {
       body: { action: 'commit', operations },
       signal,
     });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{factId: string, knowerSubjectIds: ReadonlyArray<string>}} payload
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{ok: boolean, factId: string, knowers: Array<string>, book: {revision: number, factId: string, knowers: Array<string>, knownByLabels: Array<string>}}>}
+   * @throws {Error}
+   */
+  async concealBookFact(campaignId, { factId, knowerSubjectIds }, { signal = null } = {}) {
+    return await this.#requestJson(
+      WorldsApi.#BookConceal.MethodPost,
+      `${WorldsApi.#BookConceal.PathPrefix}${encodeURIComponent(campaignId)}${WorldsApi.#BookConceal.PathSuffix}`,
+      {
+        body: { factId, knowerSubjectIds },
+        signal,
+      },
+    );
   }
 
   /**

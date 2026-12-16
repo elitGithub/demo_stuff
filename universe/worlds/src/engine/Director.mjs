@@ -76,6 +76,7 @@ export class Director {
     Manner: 'manner',
     Wants: 'wants',
     Limit: 'limit',
+    Knowledge: 'knowledge',
     Cause: 'cause',
     Key: 'key',
     Carry: 'carry',
@@ -86,6 +87,7 @@ export class Director {
     IntimateDeep: 'intimate_deep',
     FocusedOne: 'focused_one',
     GroupBanter: 'group_banter',
+    FullGroup: 'full_group',
     NarratorOnly: 'narrator_only',
   });
 
@@ -151,6 +153,7 @@ export class Director {
         Director.#PacingModes.IntimateDeep,
         Director.#PacingModes.FocusedOne,
         Director.#PacingModes.GroupBanter,
+        Director.#PacingModes.FullGroup,
         Director.#PacingModes.NarratorOnly,
       ]),
     }),
@@ -175,9 +178,9 @@ export class Director {
       '<fact_drop key="{short-key}"/>',
     ]),
     NpcFormatLines: Object.freeze([
-      '<npc_add handle="{slug}" name="{optional}" presence="active|remote" species="{species}" gender="{gender}" age="{age}" role="{role}" demeanor="{demeanor}" status="{status}" manner="{behavioural manner}" wants="{scene goal}" limit="{line not crossed}">{appearance}</npc_add>',
+      '<npc_add handle="{slug}" name="{optional}" presence="active|remote" species="{species}" gender="{gender}" age="{age}" role="{role}" demeanor="{demeanor}" status="{status}" manner="{behavioural manner}" wants="{scene goal}" limit="{line not crossed}" knowledge="{comma-separated domains or blank}">{appearance}</npc_add>',
       '<npc_remote handle="{slug-or-handle}" role="{optional}" demeanor="{optional}" status="{optional}" manner="{optional}" wants="{optional}" limit="{optional}"/>',
-      '<npc_update handle="{slug}" name="{optional}" role="{optional}" demeanor="{optional}" status="{optional}" manner="{optional}" wants="{optional}" limit="{optional}"/>',
+      '<npc_update handle="{slug}" name="{optional}" role="{optional}" demeanor="{optional}" status="{optional}" manner="{optional}" wants="{optional}" limit="{optional}" knowledge="{optional}"/>',
       '<npc_leave handle="{slug-or-handle}"/>',
       '<npc_return handle="{slug-or-handle}" role="{optional}" demeanor="{optional}" status="{optional}" manner="{optional}" wants="{optional}" limit="{optional}"/>',
     ]),
@@ -205,10 +208,17 @@ export class Director {
     EnsembleHostileOutcomeRightExample: 'RIGHT <direction to="guard" reacting="player">: Loose a bolt at his chest—stopping harmlessly against his established impervious armor (only if canon confirms that defense), or pausing with the shot in flight so the player answers.',
     GateCorrectionTag: 'gate_correction',
     GateCorrectionTypeError: 'gateCorrection must be null or a string.',
+    AddressedPlayerTextTypeError: 'addressedPlayerText must be null or a string.',
+    SpeakerPrefixPattern: /^([^:\r\n]+):[ \t]*(.*)$/,
     EmptyEncounterInputCue: '[Forced encounter trigger — no player message; introduce the rolled encounter naturally into the current scene]',
     BehaviouralPersonalityRule: 'NPC personality (manner, wants, limit): When adding an NPC via <npc_add>, describe manner by concrete observable behaviour (never bare adjectives like "sleazy"), wants as what they are after in this scene, and limit as a concrete line they will not cross (e.g. manner="oily flattery, upsells everything" wants="push the price up before handing over the key" limit="keeps a deal once coin is paid"). For existing active or remote NPCs in <scene_roster> with blank manner, wants, or limit, fill them via <npc_update>.',
+    NpcKnowledgeBaseRule: 'NPC knowledge domains (knowledge): When adding or updating a non-major NPC via <npc_add> or <npc_update>, assign comma-separated specialist knowledge domains matching their profession or background (leave blank for ordinary civilians who know only common world lore).',
+    NpcKnowledgeDomainsSuffixPrefix: ' Active campaign glossary domains: ',
+    NpcKnowledgeDomainsSuffixEnd: '.',
+    GlossaryDomainsTypeError: 'glossaryDomains must be an array of strings.',
     SceneAwareStanceRule: 'Scene-checked encounter stance: When no forcedRelation is set, treat encounterRoll.stance as a scene-checked baseline, not a rigid mandate—weigh current location, scene visibility (public/private), busy level, and story context. In safe or controlled spaces (such as the player\'s own room in their castle, a friendly home, or a guarded ally hub), downgrade an enemy or hostile roll to a neutral, curious, or friendly arrival unless active story threats (ongoing siege, active bounty/assassin plot, enemy territory) make hostility plausible.',
     EnsembleWalkOnIntentRule: 'Walk-on direction & intent: Emit <direction to="{handle}"> for active or remote walk-ons in <scene_roster> who should take a beat this turn; use <narrator> ONLY for room ambience, transitions, arrivals, and unscripted background crowd—never cue a cast member\'s reaction, dialogue, or reply inside <narrator>, even under an anonymous label like "the stranger" or "the woman".',
+    EnsemblePacingRule: 'Pacing & responder routing: Match <pacing> to the beat and cap <direction> cast counts accordingly: narrator_only = 0 cast responders (world/walk-on beat); focused_one = 1 cast responder (1-on-1 exchange or single directly engaged character); intimate_deep = 1–2 cast responders (close personal, emotional, or intimate beat); group_banter = 2–3 cast responders (lively multi-character exchange—quiet characters stay quiet); full_group = all present cast responders (reserved for whole-party shocks, reveals, or group-wide actions). Player-addressed rule: Every present or remote cast member the player directly names or addresses MUST receive a <direction> tag.',
     EncounterTableKey: 'encounterTable',
     UnsetLabel: '(unset)',
     CurrentSceneStateHeader: 'CURRENT SCENE STATE (preState):\n',
@@ -230,6 +240,7 @@ export class Director {
     StoreTypeError: 'store must be null or an object.',
     Zero: 0,
     One: 1,
+    Two: 2,
     Radix: 10,
     HistoryMaxTurns: 8,
     SoloHistoryMaxTurns: 24,
@@ -474,7 +485,7 @@ export class Director {
 
   /**
    * @param {ReadonlyArray<{body: string, attributes: Readonly<Record<string, string>>}>} tags
-   * @returns {Array<Readonly<{handle: string, name: string, role: string, demeanor: string, status: string, manner: string, wants: string, limit: string}>>}
+   * @returns {Array<Readonly<{handle: string, name: string, role: string, demeanor: string, status: string, manner: string, wants: string, limit: string, knowledgeDomains?: ReadonlyArray<string>}>>}
    */
   static #parseNpcDeltaTags(tags) {
     const settings = Director.Settings;
@@ -498,6 +509,9 @@ export class Director {
       const manner = Director.#readAttr(deltaTag.attributes, settings.Attr.Manner);
       const wants = Director.#readAttr(deltaTag.attributes, settings.Attr.Wants);
       const limit = Director.#readAttr(deltaTag.attributes, settings.Attr.Limit);
+      const knowledgeDomains = Object.hasOwn(deltaTag.attributes, settings.Attr.Knowledge)
+        ? EncounterNpcRoster.parseKnowledgeDomains(deltaTag.attributes[settings.Attr.Knowledge])
+        : EncounterNpcRoster.Settings.EmptyKnowledgeDomains;
       entries.push(
         Object.freeze({
           handle,
@@ -508,6 +522,7 @@ export class Director {
           manner,
           wants,
           limit,
+          ...(knowledgeDomains.length > settings.Zero ? { knowledgeDomains } : {}),
         }),
       );
     }
@@ -607,7 +622,7 @@ export class Director {
   }
 
   /**
-   * @param {{campaign: object, characters: readonly object[], preState: object, recentTurns?: readonly object[], turnInput: string, mode: string, continueScene?: boolean, includePlayer?: boolean, playerHeader?: {rawHeader: string} | null, oocNudge?: string | null, gateCorrection?: string | null, encounterRoll: object, openThreadTitles?: readonly string[], glossaryEntries?: readonly object[], campaignHooks?: readonly object[], wantLines?: readonly {slug: string, text: string}[], preferenceLines?: readonly {slug: string, text: string}[], ruleLines?: readonly string[], overruleLines?: readonly string[], encounterNpcs?: readonly object[], encounterConfig?: EncounterConfig | Record<string, unknown> | null, priorSituation?: string, model: string, client: object, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, refusalPolicy?: string | null, fallbackModel?: string | null, fallbackSampling?: {temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null} | null, modelCatalog?: {contextLength: (modelId: string) => number | null} | null, store?: object | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, signal?: AbortSignal | null, maxResponders?: number | null, replyReserve?: number | null, soloHistoryMaxTurns?: number | null, budget?: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean} | null}} [options]
+   * @param {{campaign: object, characters: readonly object[], preState: object, recentTurns?: readonly object[], turnInput: string, addressedPlayerText?: string | null, mode: string, continueScene?: boolean, includePlayer?: boolean, playerHeader?: {rawHeader: string} | null, oocNudge?: string | null, gateCorrection?: string | null, encounterRoll: object, openThreadTitles?: readonly string[], glossaryEntries?: readonly object[], glossaryDomains?: readonly string[], campaignHooks?: readonly object[], wantLines?: readonly {slug: string, text: string}[], preferenceLines?: readonly {slug: string, text: string}[], ruleLines?: readonly string[], overruleLines?: readonly string[], encounterNpcs?: readonly object[], encounterConfig?: EncounterConfig | Record<string, unknown> | null, priorSituation?: string, model: string, client: object, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, refusalPolicy?: string | null, fallbackModel?: string | null, fallbackSampling?: {temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null} | null, modelCatalog?: {contextLength: (modelId: string) => number | null} | null, store?: object | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, signal?: AbortSignal | null, maxResponders?: number | null, replyReserve?: number | null, soloHistoryMaxTurns?: number | null, budget?: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean} | null}} [options]
    * @returns {Promise<Readonly<{plan: object, nextState: object, spendIds: readonly string[]}>>}
    * @throws {Error}
    */
@@ -623,6 +638,7 @@ export class Director {
       preState,
       recentTurns = [],
       turnInput,
+      addressedPlayerText = null,
       mode,
       continueScene = false,
       includePlayer = false,
@@ -632,6 +648,7 @@ export class Director {
       encounterRoll,
       openThreadTitles = [],
       glossaryEntries = [],
+      glossaryDomains = [],
       campaignHooks = [],
       wantLines = [],
       preferenceLines = [],
@@ -694,6 +711,9 @@ export class Director {
     if (typeof turnInput !== 'string') {
       throw new TypeError('turnInput must be a string.');
     }
+    if (addressedPlayerText !== null && typeof addressedPlayerText !== settings.StringType) {
+      throw new TypeError(settings.AddressedPlayerTextTypeError);
+    }
     TurnMode.label(mode);
     if (typeof continueScene !== settings.BooleanType) {
       throw new TypeError(settings.ContinueSceneTypeError);
@@ -739,6 +759,16 @@ export class Director {
     if (!Array.isArray(glossaryEntries)) {
       throw new TypeError('glossaryEntries must be an array.');
     }
+    if (
+      !Array.isArray(glossaryDomains) ||
+      glossaryDomains.some((domain) => typeof domain !== settings.StringType)
+    ) {
+      throw new TypeError(settings.GlossaryDomainsTypeError);
+    }
+    const normalizedGlossaryDomains = EncounterNpcRoster.parseKnowledgeDomains(glossaryDomains);
+    const npcKnowledgeRule = normalizedGlossaryDomains.length > settings.Zero
+      ? `${settings.NpcKnowledgeBaseRule}${settings.NpcKnowledgeDomainsSuffixPrefix}${normalizedGlossaryDomains.join(settings.CommaSpaceSeparator)}${settings.NpcKnowledgeDomainsSuffixEnd}`
+      : settings.NpcKnowledgeBaseRule;
     if (!Array.isArray(campaignHooks)) {
       throw new TypeError('campaignHooks must be an array.');
     }
@@ -1026,6 +1056,7 @@ export class Director {
           'Strict rules:',
           ...soloStrictRules,
           settings.BehaviouralPersonalityRule,
+          npcKnowledgeRule,
           ...(forcedRelation.length === 0 ? [settings.SceneAwareStanceRule] : []),
           settings.EpistemicRule,
           settings.EpistemicWrongExample,
@@ -1265,7 +1296,9 @@ export class Director {
             'Strict rules:',
             ...numberedRules,
             settings.BehaviouralPersonalityRule,
+            npcKnowledgeRule,
             settings.EnsembleWalkOnIntentRule,
+            settings.EnsemblePacingRule,
             ...(forcedRelation.length === 0 ? [settings.SceneAwareStanceRule] : []),
             settings.EpistemicRule,
             settings.EnsembleEpistemicWrongExample,
@@ -1290,8 +1323,8 @@ export class Director {
             '<input>player|narrator</input>',
             '<offscreen to="{slug}">{note}</offscreen>',
             '<encounter accepted="yes|no">{brief}</encounter>',
-            '<pacing>intimate_deep|focused_one|group_banter|narrator_only</pacing>',
-            '<narrator>{1–2 sentence macro intent note ONLY for room ambience, location shifts, arrivals, or unscripted background crowd (leave empty on tight rapid 1-on-1 exchanges); direct specific active or remote walk-ons via <direction to="{handle}"> instead; leave specific gestures, phrasing, and pacing to the Narrator; NEVER put cast reactions, dialogue, or replies here—even under an anonymous label like "the stranger" or "the woman"—and NEVER write quoted dialogue ("...") or finished prose}</narrator>',
+            '<pacing>intimate_deep|focused_one|group_banter|full_group|narrator_only</pacing>',
+            '<narrator>{OPTIONAL 1–2 sentence macro intent note: fill ONLY when location or time changed, a physical world event or magic effect occurred, walk-ons act/arrive/depart, or <pacing> is narrator_only; leave empty (<narrator/>) on pure cast-to-player dialogue or banter in an established room with no walk-ons or environmental shifts; direct specific active or remote walk-ons via <direction to="{handle}"> instead; leave specific gestures, phrasing, and pacing to the Narrator; NEVER put cast reactions, dialogue, or replies here—even under an anonymous label like "the stranger" or "the woman"—and NEVER write quoted dialogue ("...") or finished prose}</narrator>',
             'WRONG <narrator>: "Nine gold, take it or leave it," the slaver snaps, tapping his thumb against the wax tablet while Mirra glares from the post.',
             'RIGHT <narrator>: The slaver presses his price and house rules for the sale while the noisy hall carries on around them.',
             '<direction to="{slug-or-handle}" reacting="{slug-or-handle or player}">{optional 1-line macro intent, emotional stake, or hook for a Present or Remote Cast member or Walk-on; leave phrasing, gestures, and pacing to the character or Narrator}</direction>',
@@ -1841,6 +1874,9 @@ export class Director {
           const manner = Director.#readAttr(addTag.attributes, settings.Attr.Manner);
           const wants = Director.#readAttr(addTag.attributes, settings.Attr.Wants);
           const limit = Director.#readAttr(addTag.attributes, settings.Attr.Limit);
+          const knowledgeDomains = EncounterNpcRoster.parseKnowledgeDomains(
+            Director.#readAttr(addTag.attributes, settings.Attr.Knowledge),
+          );
           if (
             handle.length === settings.Zero &&
             name.length === settings.Zero &&
@@ -1853,7 +1889,8 @@ export class Director {
             status.length === settings.Zero &&
             manner.length === settings.Zero &&
             wants.length === settings.Zero &&
-            limit.length === settings.Zero
+            limit.length === settings.Zero &&
+            knowledgeDomains.length === settings.Zero
           ) {
             continue;
           }
@@ -1872,6 +1909,7 @@ export class Director {
               manner,
               wants,
               limit,
+              knowledgeDomains,
             }),
           );
         }
@@ -1889,6 +1927,9 @@ export class Director {
           const manner = Director.#readAttr(updateTag.attributes, settings.Attr.Manner);
           const wants = Director.#readAttr(updateTag.attributes, settings.Attr.Wants);
           const limit = Director.#readAttr(updateTag.attributes, settings.Attr.Limit);
+          const knowledgeDomains = Object.hasOwn(updateTag.attributes, settings.Attr.Knowledge)
+            ? EncounterNpcRoster.parseKnowledgeDomains(updateTag.attributes[settings.Attr.Knowledge])
+            : EncounterNpcRoster.Settings.EmptyKnowledgeDomains;
           npcUpdates.push(
             Object.freeze({
               handle,
@@ -1899,6 +1940,7 @@ export class Director {
               manner,
               wants,
               limit,
+              ...(knowledgeDomains.length > settings.Zero ? { knowledgeDomains } : {}),
             }),
           );
         }
@@ -1999,11 +2041,48 @@ export class Director {
     }
 
     if (!directorMissed) {
-      const awayMarker = PlayerMessageReader.Settings.AwayDirectorSuffix.trim();
-      const inSceneTurnInput = turnInput
-        .split(PlayerMessageReader.Settings.LineSplitPattern)
-        .filter((line) => !line.includes(awayMarker))
-        .join(settings.LineSeparator);
+      let inSceneTurnInput;
+      if (addressedPlayerText !== null) {
+        inSceneTurnInput = addressedPlayerText;
+      } else {
+        const awayMarker = PlayerMessageReader.Settings.AwayDirectorSuffix.trim();
+        const knownSpeakerLabels = new Set([
+          SpeakerLabel.PlayerNarratorName.toLowerCase(),
+          PlayerMessageReader.Settings.NarratorLower,
+        ]);
+        for (const character of nonArchivedChars) {
+          for (const rawLabel of [character.name, character.slug, ...(Array.isArray(character.aliases) ? character.aliases : [])]) {
+            if (typeof rawLabel === settings.StringType && rawLabel.trim().length > settings.Zero) {
+              knownSpeakerLabels.add(rawLabel.trim().toLowerCase());
+            }
+          }
+        }
+        for (const npc of preRoster.encounterNpcs) {
+          for (const rawNpcLabel of [npc.name, npc.handle]) {
+            if (typeof rawNpcLabel === settings.StringType && rawNpcLabel.trim().length > settings.Zero) {
+              knownSpeakerLabels.add(rawNpcLabel.trim().toLowerCase());
+            }
+          }
+        }
+        const keptLines = [];
+        let insideAwayBlock = false;
+        for (const rawLine of turnInput.split(PlayerMessageReader.Settings.LineSplitPattern)) {
+          if (rawLine.includes(awayMarker)) {
+            insideAwayBlock = true;
+            continue;
+          }
+          const prefixMatch = settings.SpeakerPrefixPattern.exec(rawLine);
+          if (prefixMatch !== null && knownSpeakerLabels.has(prefixMatch[settings.One].trim().toLowerCase())) {
+            insideAwayBlock = false;
+            keptLines.push(prefixMatch[settings.Two]);
+            continue;
+          }
+          if (!insideAwayBlock) {
+            keptLines.push(rawLine);
+          }
+        }
+        inSceneTurnInput = keptLines.join(settings.LineSeparator);
+      }
       const turnSeq =
         logContext !== null &&
         typeof logContext === settings.ObjectType &&
@@ -2011,16 +2090,26 @@ export class Director {
         logContext.turnSeq >= settings.Zero
           ? logContext.turnSeq
           : settings.Zero;
+      const rawPlanDelta = {
+        npcLeaves,
+        npcReturns,
+        npcRemotes,
+        npcAdds,
+        npcUpdates,
+        rawDirections,
+      };
+      const addressedCastIds = isSolo
+        ? []
+        : SceneRoster.findAddressedCastIds({
+            playerText: inSceneTurnInput,
+            characters: nonArchivedChars,
+            participantIds: preRoster.candidateParticipantIds(rawPlanDelta),
+            playerCharacterId: playerChar !== null ? playerChar.id : null,
+            encounterNpcs: preRoster.encounterNpcs,
+          });
       const rosterResult = SceneRoster.applyPlan({
         preRoster,
-        plan: {
-          npcLeaves,
-          npcReturns,
-          npcRemotes,
-          npcAdds,
-          npcUpdates,
-          rawDirections,
-        },
+        plan: rawPlanDelta,
         sceneChanged,
         encounterAccepted,
         playerText: inSceneTurnInput,
@@ -2029,6 +2118,7 @@ export class Director {
         playerChar,
         userInputKind,
         isSolo,
+        addressedCastIds,
         maxResponders,
         pacing,
         sceneNumber,

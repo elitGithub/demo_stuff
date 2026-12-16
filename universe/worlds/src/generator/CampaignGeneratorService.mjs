@@ -55,8 +55,14 @@ export class CampaignGeneratorService {
     WhitespaceCollapsePattern: /\s+/g,
     CrLfPattern: /\r\n?/g,
     MultilineForbiddenGlobalPattern: new RegExp(SqliteStore.Settings.MultilineForbiddenPattern.source, 'gu'),
-    UnclosedSecretPattern: /<secret(?:\s[^>]*)?>[\s\S]*$/i,
-    LeftoverGlossaryTagPattern: /<\/?(?:content|secret)(?:\s[^>]*)?>/gi,
+    UnclosedSecretPattern: /<(?:deep|secret)(?:\s[^>]*)?>[\s\S]*$/i,
+    LeftoverGlossaryTagPattern: /<\/?(?:content|deep|secret)(?:\s[^>]*)?>/gi,
+    DeepKnowledgePrefix: ' | Deep knowledge',
+    DomainsOpen: ' [',
+    DomainsClose: ']',
+    DomainsLabelPrefix: ' [domains: ',
+    ColonSpace: ': ',
+    StringType: 'string',
     PlaceholderAliases: Object.freeze(new Set(['none', 'n/a', 'na', 'null', 'nil', 'unknown', '-', '—', '–'])),
     DayExtractPattern: /^(?:day\s+)?(\d+)$/i,
     AnySlotValue: 'any',
@@ -75,6 +81,7 @@ export class CampaignGeneratorService {
       Name: 'name',
       Slug: 'slug',
       Aliases: 'aliases',
+      KnowledgeDomains: 'knowledge_domains',
       SpeechExample: 'speech_example',
       Lorebook: 'lorebook',
       Value: 'value',
@@ -87,6 +94,7 @@ export class CampaignGeneratorService {
       Stance: 'stance',
       Entry: 'entry',
       Content: 'content',
+      Deep: 'deep',
       Secret: 'secret',
       Scene: 'scene',
       Location: 'location',
@@ -106,6 +114,7 @@ export class CampaignGeneratorService {
       Term: 'term',
       Category: 'category',
       Aliases: 'aliases',
+      Domains: 'domains',
       AlwaysActive: 'always_active',
       Location: 'location',
       Day: 'day',
@@ -123,6 +132,7 @@ export class CampaignGeneratorService {
       Manner: 'manner',
       Wants: 'wants',
       Limit: 'limit',
+      Knowledge: 'knowledge',
     }),
     EncounterConfigTags: Object.freeze([
       'forced_relation',
@@ -315,7 +325,7 @@ export class CampaignGeneratorService {
 
   /**
    * @param {{scenario: object, nameHint?: string, concept?: string, modelOverride?: string | null, signal?: AbortSignal | null}} [options]
-   * @returns {Promise<Readonly<{name: string, slug: string, aliases: ReadonlyArray<string>, card: Readonly<object>}>>}
+   * @returns {Promise<Readonly<{name: string, slug: string, aliases: ReadonlyArray<string>, knowledgeDomains: ReadonlyArray<string>, card: Readonly<object>}>>}
    * @throws {TypeError | RangeError | Error}
    */
   async generatePlayer(options = {}) {
@@ -347,6 +357,7 @@ export class CampaignGeneratorService {
       '<name>Character name (max 60 chars, never "Narrator")</name>',
       '<slug>lowercase-ascii-slug</slug>',
       '<aliases>comma-separated optional aliases</aliases>',
+      '<knowledge_domains>optional comma-separated lowercase specialist domains (e.g. arcane, nobility, military)</knowledge_domains>',
       '<speech_example>Optional example line of dialogue</speech_example>',
       CampaignGeneratorService.#CardTagGuide,
     ].join(settings.Newline);
@@ -385,13 +396,14 @@ export class CampaignGeneratorService {
       name: parsed.name,
       slug: parsed.slug,
       aliases: parsed.aliases,
+      knowledgeDomains: parsed.knowledgeDomains,
       card: parsed.card,
     });
   }
 
   /**
    * @param {{scenario: object, player?: object | null, existingCast?: ReadonlyArray<object>, concept?: string, tier?: string, modelOverride?: string | null, signal?: AbortSignal | null}} [options]
-   * @returns {Promise<Readonly<{name: string, slug: string, aliases: ReadonlyArray<string>, tier: string, card: Readonly<object>, lorebookEntries: ReadonlyArray<Readonly<{kind: string, about: string | null, text: string}>>}>>}
+   * @returns {Promise<Readonly<{name: string, slug: string, aliases: ReadonlyArray<string>, knowledgeDomains: ReadonlyArray<string>, tier: string, card: Readonly<object>, lorebookEntries: ReadonlyArray<Readonly<{kind: string, about: string | null, text: string}>>}>>}
    * @throws {TypeError | RangeError | Error}
    */
   async generateCharacter(options = {}) {
@@ -423,9 +435,10 @@ export class CampaignGeneratorService {
       '<name>Character name (max 60 chars, never "Narrator")</name>',
       '<slug>lowercase-ascii-slug</slug>',
       '<aliases>comma-separated optional aliases</aliases>',
+      '<knowledge_domains>optional comma-separated lowercase specialist domains (e.g. arcane, nobility, military)</knowledge_domains>',
       '<speech_example>Optional example line of dialogue</speech_example>',
       CampaignGeneratorService.#CardTagGuide,
-      `Emit optional <lorebook kind="..." about="...">single-line fact <= 500 chars</lorebook> tags. Valid kinds: ${allowedLoreKinds}. Include about="..." ONLY when kind="relationship".`,
+      `Emit optional <lorebook kind="..." about="...">single-line fact <= 500 chars</lorebook> tags. Valid kinds: ${allowedLoreKinds}. Include about="..." when kind="relationship" (required) or optionally when kind="knowledge"; omit about for all other kinds.`,
     ].join(settings.Newline);
 
     const userSections = this.#buildContextSections({ scenario, player, cast: existingCast });
@@ -486,6 +499,7 @@ export class CampaignGeneratorService {
       name: parsed.name,
       slug: parsed.slug,
       aliases: parsed.aliases,
+      knowledgeDomains: parsed.knowledgeDomains,
       tier,
       card: parsed.card,
       lorebookEntries: parsed.lorebookEntries,
@@ -745,13 +759,18 @@ export class CampaignGeneratorService {
 
   /**
    * @param {string} rawBody
-   * @returns {Readonly<{rawContent: string, rawSecret: string}>}
+   * @returns {Readonly<{rawContent: string, rawDeep: string, rawSecret: string}>}
    * @throws {TypeError | RangeError}
    */
   static parseGlossaryEntryBody(rawBody) {
     const settings = CampaignGeneratorService.Settings;
     const contentTags = TagReader.read(rawBody, settings.Tag.Content);
+    const deepTags = TagReader.read(rawBody, settings.Tag.Deep);
     const secretTags = TagReader.read(rawBody, settings.Tag.Secret);
+    const rawDeep = deepTags
+      .map((tag) => tag.body.trim())
+      .filter((text) => text.length > settings.Zero)
+      .join(settings.SectionSeparator);
     const rawSecret = secretTags
       .map((tag) => tag.body.trim())
       .filter((text) => text.length > settings.Zero)
@@ -763,19 +782,20 @@ export class CampaignGeneratorService {
         .filter((text) => text.length > settings.Zero)
         .join(settings.SectionSeparator);
     } else {
-      rawContent = TagReader.outside(rawBody, [settings.Tag.Secret])
+      rawContent = TagReader.outside(rawBody, [settings.Tag.Deep, settings.Tag.Secret])
         .replace(settings.UnclosedSecretPattern, settings.EmptyText)
         .replace(settings.LeftoverGlossaryTagPattern, settings.EmptyText);
     }
     return Object.freeze({
       rawContent,
+      rawDeep,
       rawSecret,
     });
   }
 
   /**
    * @param {{scenario?: object | null, player?: object | null, cast?: ReadonlyArray<object>, existingEntries?: ReadonlyArray<object>, guidance?: string, count?: number, campaignId?: string | null, modelOverride?: string | null, signal?: AbortSignal | null}} [options]
-   * @returns {Promise<ReadonlyArray<Readonly<{term: string, category: string, aliases: ReadonlyArray<string>, definition: string, secretNotes: string, alwaysActive: boolean}>>>}
+   * @returns {Promise<ReadonlyArray<Readonly<{term: string, category: string, aliases: ReadonlyArray<string>, definition: string, deepNotes: string, knowledgeDomains: ReadonlyArray<string>, knownBy: ReadonlyArray<string>, secretNotes: string, alwaysActive: boolean}>>>}
    * @throws {TypeError | RangeError | Error}
    */
   async generateGlossary(options = {}) {
@@ -842,9 +862,9 @@ export class CampaignGeneratorService {
 
     const systemLines = [
       'You are generating canonical world lorebook entries for a roleplay campaign.',
-      `Emit up to ${count} <entry term="..." category="faction|location|lore|rule|item|other" aliases="..." always_active="yes|no"><content>public world canon (1–3 paragraphs)</content><secret>optional GM/Narrator-only hidden facts (leave empty if none)</secret></entry> tags.`,
-      'Leave aliases="" empty when a term has no aliases—never write "None" or "N/A".',
-      'Do NOT repeat any existing glossary terms. Do NOT include < or > inside term, aliases, content, or secret.',
+      `Emit up to ${count} <entry term="..." category="faction|location|lore|rule|item|other" aliases="..." domains="optional,comma,domains" always_active="yes|no"><content>common public world canon (1–3 paragraphs; may be empty if strictly specialist-only)</content><deep>optional specialist lore unlocked by matching knowledge domains (leave empty if none)</deep><secret>optional GM/Narrator-only hidden facts (leave empty if none)</secret></entry> tags.`,
+      'Leave aliases="" and domains="" empty when none apply—never write "None" or "N/A".',
+      'Do NOT repeat any existing glossary terms. Do NOT include < or > inside term, aliases, domains, content, deep, or secret.',
     ];
     if (excludedDisplayNames.length > settings.Zero) {
       systemLines.push(
@@ -889,12 +909,12 @@ export class CampaignGeneratorService {
 
     const entries = [];
     for (const entryTag of entryTags) {
-      const rawTerm = typeof entryTag.attributes[settings.Attr.Term] === 'string'
+      const rawTerm = typeof entryTag.attributes[settings.Attr.Term] === settings.StringType
         ? entryTag.attributes[settings.Attr.Term].trim()
         : settings.EmptyText;
-      const { rawContent, rawSecret } = CampaignGeneratorService.parseGlossaryEntryBody(entryTag.body);
+      const { rawContent, rawDeep, rawSecret } = CampaignGeneratorService.parseGlossaryEntryBody(entryTag.body);
 
-      if (rawTerm.length === 0 || rawContent.trim().length === 0) {
+      if (rawTerm.length === settings.Zero) {
         continue;
       }
       if (
@@ -910,7 +930,19 @@ export class CampaignGeneratorService {
         rawContent,
         storeSettings.MaxGlossaryDefinitionLength,
       );
-      if (cleanDefinition.length === 0) {
+      const cleanDeepNotes = CampaignGeneratorService.sanitizeMultilineText(
+        rawDeep,
+        storeSettings.MaxGlossaryDeepNotesLength,
+      );
+      const cleanSecretNotes = CampaignGeneratorService.sanitizeMultilineText(
+        rawSecret,
+        storeSettings.MaxGlossarySecretNotesLength,
+      );
+      if (
+        cleanDefinition.length === settings.Zero &&
+        cleanDeepNotes.length === settings.Zero &&
+        cleanSecretNotes.length === settings.Zero
+      ) {
         continue;
       }
 
@@ -920,15 +952,11 @@ export class CampaignGeneratorService {
       }
       seenTerms.add(foldedTerm);
 
-      const rawCategory = typeof entryTag.attributes[settings.Attr.Category] === 'string'
+      const rawCategory = typeof entryTag.attributes[settings.Attr.Category] === settings.StringType
         ? entryTag.attributes[settings.Attr.Category]
         : settings.EmptyText;
       const category = LoreCategory.fromName(rawCategory) ?? LoreCategory.Default;
-
-      const cleanSecretNotes = CampaignGeneratorService.sanitizeMultilineText(
-        rawSecret,
-        storeSettings.MaxGlossarySecretNotesLength,
-      );
+      const knowledgeDomains = this.#parseKnowledgeDomains(entryTag.attributes[settings.Attr.Domains]);
 
       const rawAliasesText = typeof entryTag.attributes[settings.Attr.Aliases] === 'string'
         ? entryTag.attributes[settings.Attr.Aliases]
@@ -972,6 +1000,9 @@ export class CampaignGeneratorService {
           category,
           aliases: Object.freeze(aliases),
           definition: cleanDefinition,
+          deepNotes: cleanDeepNotes,
+          knowledgeDomains,
+          knownBy: Object.freeze([]),
           secretNotes: cleanSecretNotes,
           alwaysActive,
         }),
@@ -1472,7 +1503,7 @@ export class CampaignGeneratorService {
 
   /**
    * @param {{rawReply: string, fallbackName: string, defaultName: string, fallbackSlug: string, takenSlugs: Set<string>, allowLorebook: boolean, knownCast: ReadonlyArray<{id: string, name: string, slug: string, aliases: ReadonlyArray<string>}>}} options
-   * @returns {Readonly<{name: string, slug: string, aliases: ReadonlyArray<string>, card: Readonly<object>, lorebookEntries: ReadonlyArray<Readonly<{kind: string, about: string | null, text: string}>>}> | null}
+   * @returns {Readonly<{name: string, slug: string, aliases: ReadonlyArray<string>, knowledgeDomains: ReadonlyArray<string>, card: Readonly<object>, lorebookEntries: ReadonlyArray<Readonly<{kind: string, about: string | null, text: string}>>}> | null}
    */
   #parseCharacterProfile({
     rawReply,
@@ -1568,6 +1599,10 @@ export class CampaignGeneratorService {
       }
     }
 
+    const knowledgeDomains = this.#parseKnowledgeDomains(
+      this.#readFirstTagBody(rawReply, settings.Tag.KnowledgeDomains),
+    );
+
     const normalizedCard = CharacterCard.fromObject(cardInput);
     const cardWithoutFiled = {};
     for (const fieldName of CharacterCard.TextFields) {
@@ -1618,6 +1653,17 @@ export class CampaignGeneratorService {
             continue;
           }
           seenRelEntries.push(candidate);
+        } else if (rawKind === EntryKind.Knowledge) {
+          const rawAbout = typeof loreTag.attributes[settings.Attr.About] === settings.StringType
+            ? loreTag.attributes[settings.Attr.About]
+            : settings.EmptyText;
+          if (rawAbout.trim().length > settings.Zero) {
+            const sanitizedAbout = this.#sanitizeText(rawAbout, ruleSettings.MaxAboutLength);
+            if (sanitizedAbout.length === settings.Zero || CardEntryRules.findAboutProblem(sanitizedAbout) !== null) {
+              continue;
+            }
+            cleanAbout = sanitizedAbout;
+          }
         } else if (rawKind === EntryKind.Status) {
           if (hasStatus) {
             continue;
@@ -1644,15 +1690,45 @@ export class CampaignGeneratorService {
       name: safeName,
       slug: candidateSlug,
       aliases: Object.freeze(aliases),
+      knowledgeDomains,
       card: cardWithoutFiled,
       lorebookEntries: Object.freeze(lorebookEntries),
     });
   }
 
   /**
+   * @param {unknown} rawText
+   * @returns {ReadonlyArray<string>}
+   */
+  #parseKnowledgeDomains(rawText) {
+    const settings = CampaignGeneratorService.Settings;
+    if (typeof rawText !== settings.StringType) {
+      return Object.freeze([]);
+    }
+    const storeSettings = SqliteStore.Settings;
+    const seenDomains = new Set();
+    const domains = [];
+    for (const domainPart of rawText.split(settings.CommaSeparator)) {
+      const cleanDomain = this.#sanitizeText(domainPart, storeSettings.MaxKnowledgeDomainLength).toLowerCase();
+      if (cleanDomain.length === settings.Zero || settings.PlaceholderAliases.has(cleanDomain)) {
+        continue;
+      }
+      if (storeSettings.GlossaryForbiddenPattern.test(cleanDomain) || seenDomains.has(cleanDomain)) {
+        continue;
+      }
+      seenDomains.add(cleanDomain);
+      domains.push(cleanDomain);
+      if (domains.length >= storeSettings.MaxKnowledgeDomains) {
+        break;
+      }
+    }
+    return Object.freeze(domains);
+  }
+
+  /**
    * @param {string} rawReply
    * @param {Set<string>} takenHandles
-   * @returns {ReadonlyArray<Readonly<{handle: string, name: string, species: string, gender: string, age: string, appearance: string, role: string, demeanor: string, status: string, manner: string, wants: string, limit: string}>>}
+   * @returns {ReadonlyArray<Readonly<{handle: string, name: string, species: string, gender: string, age: string, appearance: string, role: string, demeanor: string, status: string, manner: string, wants: string, limit: string, knowledgeDomains: ReadonlyArray<string>}>>}
    */
   #parseNpcAddTags(rawReply, takenHandles) {
     const settings = CampaignGeneratorService.Settings;
@@ -1675,6 +1751,7 @@ export class CampaignGeneratorService {
       const manner = this.#sanitizeText(attrs[settings.Attr.Manner], rosterSettings.MaxPersonalityLength);
       const wants = this.#sanitizeText(attrs[settings.Attr.Wants], rosterSettings.MaxPersonalityLength);
       const limit = this.#sanitizeText(attrs[settings.Attr.Limit], rosterSettings.MaxPersonalityLength);
+      const knowledgeDomains = this.#parseKnowledgeDomains(attrs[settings.Attr.Knowledge]);
 
       if (name.length === 0 && species.length === 0 && appearance.length === 0) {
         continue;
@@ -1700,6 +1777,7 @@ export class CampaignGeneratorService {
           manner,
           wants,
           limit,
+          knowledgeDomains,
         }),
       );
     }
@@ -1784,8 +1862,27 @@ export class CampaignGeneratorService {
       if (termText.length === 0) {
         continue;
       }
-      const defText = typeof entry.definition === 'string' ? entry.definition.trim() : settings.EmptyText;
-      lines.push(defText.length > 0 ? `- ${termText}: ${defText}` : `- ${termText}`);
+      const defText = typeof entry.definition === settings.StringType
+        ? entry.definition.trim()
+        : settings.EmptyText;
+      const deepText = typeof entry.deepNotes === settings.StringType
+        ? entry.deepNotes.trim()
+        : settings.EmptyText;
+      const domains = Array.isArray(entry.knowledgeDomains)
+        ? entry.knowledgeDomains
+            .filter((domainItem) => typeof domainItem === settings.StringType && domainItem.trim().length > settings.Zero)
+            .map((domainItem) => domainItem.trim().toLowerCase())
+        : [];
+      let formattedLine = defText.length > settings.Zero ? `- ${termText}: ${defText}` : `- ${termText}`;
+      if (deepText.length > settings.Zero) {
+        const domainSuffix = domains.length > settings.Zero
+          ? `${settings.DomainsOpen}${domains.join(settings.CommaSpace)}${settings.DomainsClose}`
+          : settings.EmptyText;
+        formattedLine = `${formattedLine}${settings.DeepKnowledgePrefix}${domainSuffix}${settings.ColonSpace}${deepText}`;
+      } else if (domains.length > settings.Zero) {
+        formattedLine = `${formattedLine}${settings.DomainsLabelPrefix}${domains.join(settings.CommaSpace)}${settings.DomainsClose}`;
+      }
+      lines.push(formattedLine);
     }
     return lines.join(settings.Newline);
   }

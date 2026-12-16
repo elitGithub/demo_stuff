@@ -9,6 +9,13 @@ export class CharacterCard {
     Body: 'body',
     Face: 'face',
     Features: 'features',
+    HiddenFeatures: 'hiddenFeatures',
+  });
+
+  static SpecialField = Object.freeze({
+    SpeechExamples: 'speechExamples',
+    HiddenFeaturesKnownBy: 'hiddenFeaturesKnownBy',
+    FiledFactIds: 'filedFactIds',
   });
 
   static AppearanceFields = Object.freeze(Object.values(CharacterCard.Field));
@@ -24,6 +31,7 @@ export class CharacterCard {
     'body',
     'face',
     'features',
+    'hiddenFeatures',
     'traits',
     'habits',
     'behavior',
@@ -48,7 +56,13 @@ export class CharacterCard {
     if (!CharacterCard.isPlainObject(values)) {
       throw new TypeError('card must be a plain object.');
     }
-    const knownFields = new Set([...CharacterCard.TextFields, 'speechExamples', 'filedFactIds']);
+    const specialFields = CharacterCard.SpecialField;
+    const knownFields = new Set([
+      ...CharacterCard.TextFields,
+      specialFields.SpeechExamples,
+      specialFields.HiddenFeaturesKnownBy,
+      specialFields.FiledFactIds,
+    ]);
     for (const key of Object.keys(values)) {
       if (!knownFields.has(key)) {
         throw new TypeError(`Unsupported card field: ${key}`);
@@ -94,7 +108,26 @@ export class CharacterCard {
       }
     }
 
+    const rawKnownBy = values.hiddenFeaturesKnownBy;
+    const hiddenFeaturesKnownBy = rawKnownBy === undefined ? [] : rawKnownBy;
+    if (!Array.isArray(hiddenFeaturesKnownBy)) {
+      throw new TypeError('hiddenFeaturesKnownBy must be an array of non-empty strings.');
+    }
+    const seenKnownBy = new Set();
+    const knownByCopy = [];
+    for (const entry of [...hiddenFeaturesKnownBy]) {
+      if (typeof entry !== 'string' || entry.trim().length === 0) {
+        throw new TypeError('hiddenFeaturesKnownBy must be an array of non-empty strings.');
+      }
+      const trimmedEntry = entry.trim();
+      if (!seenKnownBy.has(trimmedEntry)) {
+        seenKnownBy.add(trimmedEntry);
+        knownByCopy.push(trimmedEntry);
+      }
+    }
+
     this.speechExamples = Object.freeze(exampleCopy);
+    this.hiddenFeaturesKnownBy = Object.freeze(knownByCopy);
     this.filedFactIds = Object.freeze(filedCopy);
     Object.freeze(this);
   }
@@ -156,6 +189,7 @@ export class CharacterCard {
       result[field] = this[field];
     }
     result.speechExamples = [...this.speechExamples];
+    result.hiddenFeaturesKnownBy = [...this.hiddenFeaturesKnownBy];
     result.filedFactIds = { ...this.filedFactIds };
     return result;
   }

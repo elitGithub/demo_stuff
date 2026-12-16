@@ -1219,6 +1219,7 @@ function buildCard(overrides = {}) {
     body: '',
     face: '',
     features: '',
+    hiddenFeatures: '',
     traits: '',
     habits: '',
     behavior: '',
@@ -1234,6 +1235,7 @@ function buildCard(overrides = {}) {
     scenario: '',
     characterNote: '',
     speechExamples: [],
+    hiddenFeaturesKnownBy: [],
     filedFactIds: {},
     ...overrides,
   };
@@ -3723,7 +3725,7 @@ describe('Browser model catalog: boot, races, dropdowns, status lines, alerts an
       return { text: hint.textContent, hidden: hint.classList.contains('is-hidden') };
     };
 
-    assert.equal(modalRoot.querySelectorAll('.field-hint').length, 6);
+    assert.equal(modalRoot.querySelectorAll('.field-hint').length, 7);
     assert.equal(modalRoot.querySelector('#char-card-hint-height'), null);
     assert.deepEqual(hintOf('hair'), { text: 'In the book now: black', hidden: false });
     assert.deepEqual(hintOf('features'), { text: 'In the book now: a scar', hidden: false });
@@ -12357,7 +12359,7 @@ describe('Card window Lorebook section (fake network)', () => {
     assert.equal(harness.savedPayloads.length, 1);
     assert.deepEqual(
       Object.keys(harness.savedPayloads[0]).sort(),
-      ['aliases', 'avatarInitials', 'avatarToken', 'card', 'isPlayer', 'modelOverride', 'name', 'slug', 'tier'],
+      ['aliases', 'avatarInitials', 'avatarToken', 'card', 'isPlayer', 'knowledgeDomains', 'modelOverride', 'name', 'slug', 'tier'],
     );
     assert.equal(JSON.stringify(harness.savedPayloads[0]).includes(LorebookSuite.Text.Added), false);
 
@@ -27883,6 +27885,9 @@ describe(Stage5UiSuite.SuiteName, () => {
       category: LoreCategory.Location,
       aliases: [],
       definition: suite.MultilineDef,
+      deepNotes: suite.EmptyText,
+      knowledgeDomains: [],
+      knownBy: [],
       secretNotes: suite.MultilineSecret,
       alwaysActive: false,
     });
@@ -40062,5 +40067,668 @@ describe(SettingsDraftHygieneSuite.SuiteName, () => {
       suite.Number.PublicOddsEditedNum,
     );
     assert.deepEqual(listAlertTexts(drawerEl, suite.Selector.DangerAlert), []);
+  });
+});
+
+describe('Task C2: Knowledge depth UI in GlossaryTab & CharacterModal', () => {
+  const suite = Object.freeze({
+    Zero: 0,
+    One: 1,
+    EmptyText: '',
+    CampaignId: 'camp-c2-ui',
+    CampaignTitle: 'Eldoria Depth',
+    TarynId: 'char-taryn',
+    TarynName: 'Taryn',
+    TarynSlug: 'taryn',
+    MorwenId: 'char-morwen',
+    MorwenName: 'Morwen',
+    MorwenSlug: 'morwen',
+    FrostId: 'char-frost',
+    FrostName: 'Frost',
+    FrostSlug: 'frost',
+    EntryId: 'gloss-c2-1',
+    TermRuneSeal: 'Pre-Schism Seal',
+    DeepNotesInitial: 'Counter-rotating glyph ring requires lodestones.',
+    DeepNotesUpdated: 'Requires three lodestones under a dark moon.',
+    DomainsRaw: ' Arcane, RUINS, arcane ',
+    DomainsUpdatedRaw: 'military, tactics',
+    DomainsJoinedInitial: 'arcane, ruins',
+    DomainsJoinedUpdated: 'military, tactics',
+    ExpectedDomainsInitial: Object.freeze(['arcane', 'ruins']),
+    ExpectedDomainsUpdated: Object.freeze(['military', 'tactics']),
+    InvalidDomainsText: 'bad<tag>',
+    ViewMode: 'view',
+    TarynInitials: 'TA',
+    DeepDisplayToken: 'Deep / Specialist: ',
+    DomainsDisplayToken: 'Knowledge domains: ',
+    KnownByDisplayToken: 'Known by: ',
+    GlossaryTabId: 'glossary',
+    Selector: Object.freeze({
+      Drawer: '#inspector-drawer',
+      Backdrop: '#drawer-backdrop',
+      ModalRoot: '#modal-root',
+      AddToggle: '#glossary-add-toggle',
+      AddForm: '#glossary-add-form',
+      AddTerm: '#glossary-add-term',
+      AddDefinition: '#glossary-add-definition',
+      AddDeepNotes: '#glossary-add-deep-notes',
+      AddKnowledgeDomains: '#glossary-add-knowledge-domains',
+      AddKnownByTaryn: '#glossary-add-known-by-char-taryn',
+      AddKnownByFrost: '#glossary-add-known-by-char-frost',
+      EditBtn: '#glossary-edit-gloss-c2-1',
+      EditForm: '#glossary-edit-form-gloss-c2-1',
+      EditDeepNotes: '#glossary-edit-deep-notes-gloss-c2-1',
+      EditKnowledgeDomains: '#glossary-edit-knowledge-domains-gloss-c2-1',
+      EditKnownByTaryn: '#glossary-edit-known-by-gloss-c2-1-char-taryn',
+      EditKnownByMorwen: '#glossary-edit-known-by-gloss-c2-1-char-morwen',
+      Alert: '.inline-alert',
+      CharDomainsInput: '#char-knowledge-domains-input',
+      CharViewEditBtn: '#char-view-edit-btn',
+      CharForm: 'form',
+    }),
+    Event: Object.freeze({
+      Click: 'click',
+      Input: 'input',
+      Change: 'change',
+      Submit: 'submit',
+    }),
+  });
+
+  it('allows creating and editing specialist-only glossary entries with deepNotes, knowledgeDomains, and cast knownBy checkboxes', async () => {
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const drawerEl = shell.querySelector(suite.Selector.Drawer);
+    const createdPayloads = [];
+    const updatedCalls = [];
+    let currentItems = [];
+
+    const drawer = new InspectorDrawer({
+      drawerElement: drawerEl,
+      backdropElement: shell.querySelector(suite.Selector.Backdrop),
+      documentRef,
+      callbacks: {
+        /**
+         * @returns {Promise<void>}
+         */
+        onLoadGlossary: async () => {
+          drawer.setGlossaryPage({ items: currentItems, total: currentItems.length, nextCursor: null });
+        },
+        /**
+         * @param {object} payload
+         * @returns {Promise<void>}
+         */
+        onCreateGlossaryEntry: async (payload) => {
+          createdPayloads.push(payload);
+          currentItems = [{ id: suite.EntryId, ...payload }];
+          drawer.setGlossaryPage({ items: currentItems, total: currentItems.length, nextCursor: null });
+        },
+        /**
+         * @param {string} entryId
+         * @param {object} patch
+         * @returns {Promise<void>}
+         */
+        onUpdateGlossaryEntry: async (entryId, patch) => {
+          updatedCalls.push({ entryId, patch });
+          currentItems = [{ id: entryId, ...patch }];
+          drawer.setGlossaryPage({ items: currentItems, total: currentItems.length, nextCursor: null });
+        },
+      },
+    });
+
+    drawer.setCampaign({ id: suite.CampaignId, title: suite.CampaignTitle, campaignType: CampaignType.Ensemble });
+    drawer.setSceneCast([
+      { id: suite.FrostId, name: suite.FrostName, slug: suite.FrostSlug, isPlayer: true, archived: false },
+      { id: suite.TarynId, name: suite.TarynName, slug: suite.TarynSlug, isPlayer: false, archived: false },
+      { id: suite.MorwenId, name: suite.MorwenName, slug: suite.MorwenSlug, isPlayer: false, archived: false },
+    ]);
+    drawer.setTab(suite.GlossaryTabId);
+    drawer.setGlossaryPage({ items: [], total: suite.Zero, nextCursor: null });
+
+    await drawerEl.querySelector(suite.Selector.AddToggle).dispatchEvent(suite.Event.Click);
+    assert.equal(drawerEl.querySelector(suite.Selector.AddKnownByFrost), null);
+    assert.notEqual(drawerEl.querySelector(suite.Selector.AddKnownByTaryn), null);
+
+    drawerEl.querySelector(suite.Selector.AddTerm).value = suite.TermRuneSeal;
+    await drawerEl.querySelector(suite.Selector.AddTerm).dispatchEvent(suite.Event.Input);
+    await drawerEl.querySelector(suite.Selector.AddForm).dispatchEvent(suite.Event.Submit);
+    assert.equal(createdPayloads.length, suite.Zero);
+    assert.notEqual(drawerEl.querySelector(suite.Selector.AddForm).querySelector(suite.Selector.Alert), null);
+
+    drawerEl.querySelector(suite.Selector.AddDeepNotes).value = suite.DeepNotesInitial;
+    await drawerEl.querySelector(suite.Selector.AddDeepNotes).dispatchEvent(suite.Event.Input);
+    drawerEl.querySelector(suite.Selector.AddKnowledgeDomains).value = suite.DomainsRaw;
+    await drawerEl.querySelector(suite.Selector.AddKnowledgeDomains).dispatchEvent(suite.Event.Input);
+    const tarynCheck = drawerEl.querySelector(suite.Selector.AddKnownByTaryn);
+    tarynCheck.checked = true;
+    await tarynCheck.dispatchEvent(suite.Event.Change);
+
+    await drawerEl.querySelector(suite.Selector.AddForm).dispatchEvent(suite.Event.Submit);
+    assert.equal(createdPayloads.length, suite.One);
+    assert.equal(createdPayloads[suite.Zero].definition, suite.EmptyText);
+    assert.equal(createdPayloads[suite.Zero].deepNotes, suite.DeepNotesInitial);
+    assert.deepEqual(createdPayloads[suite.Zero].knowledgeDomains, [...suite.ExpectedDomainsInitial]);
+    assert.deepEqual(createdPayloads[suite.Zero].knownBy, [suite.TarynId]);
+
+    assert.equal(drawerEl.textContent.includes(`${suite.DeepDisplayToken}${suite.DeepNotesInitial}`), true);
+    assert.equal(drawerEl.textContent.includes(`${suite.DomainsDisplayToken}${suite.DomainsJoinedInitial}`), true);
+    assert.equal(drawerEl.textContent.includes(`${suite.KnownByDisplayToken}${suite.TarynName}`), true);
+
+    await drawerEl.querySelector(suite.Selector.EditBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(drawerEl.querySelector(suite.Selector.EditDeepNotes).value, suite.DeepNotesInitial);
+    assert.equal(drawerEl.querySelector(suite.Selector.EditKnowledgeDomains).value, suite.DomainsJoinedInitial);
+    assert.equal(drawerEl.querySelector(suite.Selector.EditKnownByTaryn).checked, true);
+
+    drawerEl.querySelector(suite.Selector.EditDeepNotes).value = suite.DeepNotesUpdated;
+    await drawerEl.querySelector(suite.Selector.EditDeepNotes).dispatchEvent(suite.Event.Input);
+    drawerEl.querySelector(suite.Selector.EditKnowledgeDomains).value = suite.DomainsUpdatedRaw;
+    await drawerEl.querySelector(suite.Selector.EditKnowledgeDomains).dispatchEvent(suite.Event.Input);
+    const editTarynCheck = drawerEl.querySelector(suite.Selector.EditKnownByTaryn);
+    editTarynCheck.checked = false;
+    await editTarynCheck.dispatchEvent(suite.Event.Change);
+    const editMorwenCheck = drawerEl.querySelector(suite.Selector.EditKnownByMorwen);
+    editMorwenCheck.checked = true;
+    await editMorwenCheck.dispatchEvent(suite.Event.Change);
+
+    await drawerEl.querySelector(suite.Selector.EditForm).dispatchEvent(suite.Event.Submit);
+    assert.equal(updatedCalls.length, suite.One);
+    assert.equal(updatedCalls[suite.Zero].entryId, suite.EntryId);
+    assert.equal(updatedCalls[suite.Zero].patch.deepNotes, suite.DeepNotesUpdated);
+    assert.deepEqual(updatedCalls[suite.Zero].patch.knowledgeDomains, [...suite.ExpectedDomainsUpdated]);
+    assert.deepEqual(updatedCalls[suite.Zero].patch.knownBy, [suite.MorwenId]);
+    assert.equal(drawerEl.textContent.includes(`${suite.KnownByDisplayToken}${suite.MorwenName}`), true);
+  });
+
+  it('displays knowledgeDomains in CharacterModal read-only sheet and edits/validates them in Edit mode', async () => {
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
+    const savedPayloads = [];
+    const modal = new CharacterModal({
+      modalRoot,
+      documentRef,
+      api: UnusedApi,
+      /**
+       * @param {object} payload
+       * @param {object | null} existing
+       * @returns {Promise<object>}
+       */
+      onSave: async (payload, existing) => {
+        savedPayloads.push(payload);
+        return { ...(existing ?? {}), ...payload, id: suite.TarynId };
+      },
+    });
+
+    modal.open({
+      mode: suite.ViewMode,
+      campaignId: suite.CampaignId,
+      character: {
+        id: suite.TarynId,
+        name: suite.TarynName,
+        slug: suite.TarynSlug,
+        aliases: [],
+        knowledgeDomains: [...suite.ExpectedDomainsInitial],
+        tier: CharacterTier.Main,
+        isPlayer: false,
+        card: {},
+        avatarToken: AvatarToken.Sage,
+        avatarInitials: suite.TarynInitials,
+      },
+    });
+    assert.equal(modalRoot.textContent.includes(`${suite.DomainsDisplayToken}${suite.DomainsJoinedInitial}`), true);
+
+    await modalRoot.querySelector(suite.Selector.CharViewEditBtn).dispatchEvent(suite.Event.Click);
+    const domainsInput = modalRoot.querySelector(suite.Selector.CharDomainsInput);
+    assert.equal(domainsInput.value, suite.DomainsJoinedInitial);
+
+    domainsInput.value = suite.InvalidDomainsText;
+    await domainsInput.dispatchEvent(suite.Event.Input);
+    await modalRoot.querySelector(suite.Selector.CharForm).dispatchEvent(suite.Event.Submit);
+    assert.equal(savedPayloads.length, suite.Zero);
+    assert.notEqual(modalRoot.querySelector(suite.Selector.Alert), null);
+
+    const retryInput = modalRoot.querySelector(suite.Selector.CharDomainsInput);
+    retryInput.value = suite.DomainsUpdatedRaw;
+    await retryInput.dispatchEvent(suite.Event.Input);
+    await modalRoot.querySelector(suite.Selector.CharForm).dispatchEvent(suite.Event.Submit);
+
+    assert.equal(savedPayloads.length, suite.One);
+    assert.deepEqual(savedPayloads[suite.Zero].knowledgeDomains, [...suite.ExpectedDomainsUpdated]);
+    assert.equal(modalRoot.textContent.includes(`${suite.DomainsDisplayToken}${suite.DomainsJoinedUpdated}`), true);
+  });
+
+  it('Task C2 fixes: renders stale removed cast knowers as removable checkboxes and rejects U+2028, U+2029, and lone surrogates in knowledgeDomains', async () => {
+    const fixSuite = Object.freeze({
+      StaleKnowerId: 'char-archived-old',
+      RemovedLabel: 'char-archived-old (removed)',
+      EditStaleSelector: '#glossary-edit-known-by-gloss-c2-1-char-archived-old',
+      LineSeparatorDomain: 'arcane\u2028ruins',
+      ParagraphSeparatorDomain: 'arcane\u2029ruins',
+      LoneSurrogateDomain: 'arcane\uD800ruins',
+    });
+
+    for (const badDomain of [
+      fixSuite.LineSeparatorDomain,
+      fixSuite.ParagraphSeparatorDomain,
+      fixSuite.LoneSurrogateDomain,
+    ]) {
+      const parsed = GlossaryTab.parseKnowledgeDomains(badDomain);
+      assert.notEqual(parsed.error, null);
+      assert.deepEqual(parsed.domains, []);
+    }
+
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const drawerEl = shell.querySelector(suite.Selector.Drawer);
+    const updatedCalls = [];
+    let currentItems = [
+      {
+        id: suite.EntryId,
+        term: suite.TermRuneSeal,
+        category: LoreCategory.Lore,
+        aliases: [],
+        definition: suite.EmptyText,
+        deepNotes: suite.DeepNotesInitial,
+        knowledgeDomains: [...suite.ExpectedDomainsInitial],
+        knownBy: [suite.TarynId, fixSuite.StaleKnowerId],
+        secretNotes: suite.EmptyText,
+        alwaysActive: false,
+      },
+    ];
+
+    const drawer = new InspectorDrawer({
+      drawerElement: drawerEl,
+      backdropElement: shell.querySelector(suite.Selector.Backdrop),
+      documentRef,
+      callbacks: {
+        /**
+         * @returns {Promise<void>}
+         */
+        onLoadGlossary: async () => {
+          drawer.setGlossaryPage({ items: currentItems, total: currentItems.length, nextCursor: null });
+        },
+        /**
+         * @param {string} entryId
+         * @param {object} patch
+         * @returns {Promise<void>}
+         */
+        onUpdateGlossaryEntry: async (entryId, patch) => {
+          updatedCalls.push({ entryId, patch });
+          currentItems = [{ id: entryId, ...patch }];
+          drawer.setGlossaryPage({ items: currentItems, total: currentItems.length, nextCursor: null });
+        },
+      },
+    });
+
+    drawer.setCampaign({ id: suite.CampaignId, title: suite.CampaignTitle, campaignType: CampaignType.Ensemble });
+    drawer.setSceneCast([
+      { id: suite.TarynId, name: suite.TarynName, slug: suite.TarynSlug, isPlayer: false, archived: false },
+    ]);
+    drawer.setTab(suite.GlossaryTabId);
+    drawer.setGlossaryPage({ items: currentItems, total: currentItems.length, nextCursor: null });
+
+    await drawerEl.querySelector(suite.Selector.EditBtn).dispatchEvent(suite.Event.Click);
+    const staleCheckbox = drawerEl.querySelector(fixSuite.EditStaleSelector);
+    assert.notEqual(staleCheckbox, null);
+    assert.equal(staleCheckbox.checked, true);
+    assert.equal(drawerEl.textContent.includes(fixSuite.RemovedLabel), true);
+
+    staleCheckbox.checked = false;
+    await staleCheckbox.dispatchEvent(suite.Event.Change);
+    await drawerEl.querySelector(suite.Selector.EditForm).dispatchEvent(suite.Event.Submit);
+
+    assert.equal(updatedCalls.length, suite.One);
+    assert.deepEqual(updatedCalls[suite.Zero].patch.knownBy, [suite.TarynId]);
+  });
+});
+
+const TASK_D2_UI_SUITE = Object.freeze({
+  SuiteName: 'Task D2 UI: CharacterModal hiddenFeatures/knownBy & InspectorDrawer Book Conceal action',
+  TestCharacterModalHiddenFeatures: 'edits and submits hiddenFeatures + hiddenFeaturesKnownBy cast checkboxes and renders them in View mode',
+  TestInspectorBookConceal: 'renders Conceal button on visible Book facts, defaults knowers to owner + present cast, shows loading state, and calls onConcealBookFact',
+  TestApiConcealBookFact: 'WorldsApi.concealBookFact posts to /api/campaigns/:id/book/conceal with CSRF token',
+  CampaignId: 'camp-d2-ui',
+  CampaignTitle: 'Bellford Gate',
+  PlayerId: 'char-frost',
+  PlayerName: 'Frost',
+  PlayerSubjectId: 'S1',
+  LysandraId: 'char-lysandra',
+  LysandraSlug: 'lysandra',
+  LysandraName: 'Lysandra Mirelen',
+  LysandraSubjectId: 'S2',
+  TarynId: 'char-taryn',
+  TarynName: 'Taryn Vance',
+  TarynSubjectId: 'S3',
+  MorwenId: 'char-morwen',
+  MorwenName: 'Morwen',
+  MorwenSubjectId: 'S4',
+  ArchivedId: 'char-old',
+  ArchivedName: 'Old Guard',
+  FactId: 'F12',
+  HiddenFactId: 'F13',
+  WidenedFactId: 'F14',
+  FactCategory: 'role',
+  FactText: 'noblewoman of House Mirelen',
+  HiddenFactText: 'secretly keeps a spare key',
+  WidenedFactText: 'wears an unsealed silver brooch in public',
+  HiddenFeaturesInitial: 'carries a silver signet inside her boot',
+  HiddenFeaturesUpdated: 'hides a crest medallion beneath her collar',
+  RemovedLabelFragment: '(removed)',
+  MemoryTabId: 'memory',
+  FactsSection: 'facts',
+  Everyone: 'Everyone',
+  CsrfToken: 'csrf-d2-test-token',
+  MethodPost: 'POST',
+  ExpectedConcealPath: '/api/campaigns/camp-d2-ui/book/conceal',
+  CsrfHeader: 'X-Worlds-CSRF',
+  ContentTypeHeader: 'content-type',
+  JsonMime: 'application/json',
+  StatusOk: 200,
+  Zero: 0,
+  One: 1,
+  Three: 3,
+  ViewMode: 'view',
+  EditMode: 'edit',
+  Selector: Object.freeze({
+    Drawer: '#inspector-drawer',
+    Backdrop: '#drawer-backdrop',
+    ModalRoot: '#modal-root',
+    HiddenFeaturesInput: '#char-card-hiddenFeatures',
+    HiddenKnownByTaryn: '#char-hidden-known-by-char-taryn',
+    HiddenKnownByMorwen: '#char-hidden-known-by-char-morwen',
+    HiddenKnownByPlayer: '#char-hidden-known-by-char-frost',
+    HiddenKnownBySelf: '#char-hidden-known-by-char-lysandra',
+    HiddenKnownByArchived: '#char-hidden-known-by-char-old',
+    CheckboxGrid: '.template-checkbox-grid',
+    Form: 'form',
+    ConcealBtn: '#memory-conceal-btn-F12',
+    HiddenConcealBtn: '#memory-conceal-btn-F13',
+    WidenedConcealBtn: '#memory-conceal-btn-F14',
+    ConcealForm: '#memory-conceal-form-F12',
+    ConcealCheckLysandra: '#memory-conceal-knower-F12-S2',
+    ConcealCheckFrost: '#memory-conceal-knower-F12-S1',
+    ConcealCheckTaryn: '#memory-conceal-knower-F12-S3',
+    ConcealCheckMorwen: '#memory-conceal-knower-F12-S4',
+    ConcealCancel: '#memory-conceal-cancel-F12',
+    ConcealSave: '#memory-conceal-save-F12',
+    Alert: '.inline-alert',
+  }),
+  Event: Object.freeze({
+    Input: 'input',
+    Change: 'change',
+    Click: 'click',
+    Submit: 'submit',
+  }),
+});
+
+describe(TASK_D2_UI_SUITE.SuiteName, () => {
+  it(TASK_D2_UI_SUITE.TestCharacterModalHiddenFeatures, async () => {
+    const suite = TASK_D2_UI_SUITE;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
+    const savedPayloads = [];
+    const castCharacters = [
+      { id: suite.PlayerId, name: suite.PlayerName, isPlayer: true, archived: false },
+      { id: suite.LysandraId, name: suite.LysandraName, isPlayer: false, archived: false },
+      { id: suite.TarynId, name: suite.TarynName, isPlayer: false, archived: false },
+      { id: suite.MorwenId, name: suite.MorwenName, isPlayer: false, archived: false },
+      { id: suite.ArchivedId, name: suite.ArchivedName, isPlayer: false, archived: true },
+    ];
+    const lysandra = buildCharacter({
+      id: suite.LysandraId,
+      slug: suite.LysandraSlug,
+      name: suite.LysandraName,
+      card: {
+        hiddenFeatures: suite.HiddenFeaturesInitial,
+        hiddenFeaturesKnownBy: [suite.TarynId],
+      },
+    });
+    const modal = new CharacterModal({
+      modalRoot,
+      documentRef,
+      api: {
+        /**
+         * @returns {Promise<{items: Array<object>, total: number, nextCursor: null}>}
+         */
+        async listCardEntries() {
+          return { items: [], total: suite.Zero, nextCursor: null };
+        },
+      },
+      onSave: async (payload) => {
+        savedPayloads.push(payload);
+        return { ...lysandra, card: payload.card };
+      },
+    });
+
+    modal.open({
+      character: lysandra,
+      campaignId: suite.CampaignId,
+      campaignTitle: suite.CampaignTitle,
+      castCharacters,
+      mode: suite.ViewMode,
+    });
+    assert.equal(modalRoot.textContent.includes(suite.HiddenFeaturesInitial), true);
+    assert.equal(modalRoot.textContent.includes(suite.TarynName), true);
+
+    modal.open({
+      character: lysandra,
+      campaignId: suite.CampaignId,
+      campaignTitle: suite.CampaignTitle,
+      castCharacters,
+      mode: suite.EditMode,
+    });
+    assert.notEqual(modalRoot.querySelector(suite.Selector.CheckboxGrid), null);
+    const hiddenInput = modalRoot.querySelector(suite.Selector.HiddenFeaturesInput);
+    assert.equal(hiddenInput.value, suite.HiddenFeaturesInitial);
+    const playerCheck = modalRoot.querySelector(suite.Selector.HiddenKnownByPlayer);
+    assert.notEqual(playerCheck, null);
+    assert.equal(playerCheck.checked, false);
+    assert.equal(modalRoot.textContent.includes(suite.RemovedLabelFragment), false);
+    assert.equal(modalRoot.querySelector(suite.Selector.HiddenKnownBySelf), null);
+    assert.equal(modalRoot.querySelector(suite.Selector.HiddenKnownByArchived), null);
+
+    const tarynCheck = modalRoot.querySelector(suite.Selector.HiddenKnownByTaryn);
+    const morwenCheck = modalRoot.querySelector(suite.Selector.HiddenKnownByMorwen);
+    assert.equal(tarynCheck.checked, true);
+    assert.equal(morwenCheck.checked, false);
+
+    hiddenInput.value = suite.HiddenFeaturesUpdated;
+    await hiddenInput.dispatchEvent(suite.Event.Input);
+    playerCheck.checked = true;
+    await playerCheck.dispatchEvent(suite.Event.Change);
+    morwenCheck.checked = true;
+    await morwenCheck.dispatchEvent(suite.Event.Change);
+    await modalRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+
+    assert.equal(savedPayloads.length, suite.One);
+    assert.equal(savedPayloads[suite.Zero].card.hiddenFeatures, suite.HiddenFeaturesUpdated);
+    assert.deepEqual(savedPayloads[suite.Zero].card.hiddenFeaturesKnownBy, [suite.TarynId, suite.PlayerId, suite.MorwenId]);
+
+    modal.open({
+      character: { ...lysandra, card: savedPayloads[suite.Zero].card },
+      campaignId: suite.CampaignId,
+      campaignTitle: suite.CampaignTitle,
+      castCharacters,
+      mode: suite.EditMode,
+    });
+    assert.equal(modalRoot.querySelector(suite.Selector.HiddenKnownByPlayer).checked, true);
+    assert.equal(modalRoot.textContent.includes(suite.RemovedLabelFragment), false);
+  });
+
+  it(TASK_D2_UI_SUITE.TestInspectorBookConceal, async () => {
+    const suite = TASK_D2_UI_SUITE;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const drawerEl = shell.querySelector(suite.Selector.Drawer);
+    const concealCalls = [];
+    const deferredConceal = createDeferred();
+
+    const drawer = new InspectorDrawer({
+      drawerElement: drawerEl,
+      backdropElement: shell.querySelector(suite.Selector.Backdrop),
+      documentRef,
+      callbacks: {
+        /**
+         * @param {{factId: string, knowerSubjectIds: Array<string>}} payload
+         * @returns {Promise<void>}
+         */
+        onConcealBookFact: async (payload) => {
+          concealCalls.push(payload);
+          await deferredConceal.promise;
+        },
+      },
+    });
+
+    drawer.setCampaign({
+      id: suite.CampaignId,
+      title: suite.CampaignTitle,
+      campaignType: CampaignType.Ensemble,
+      sceneState: {
+        presentIds: [suite.PlayerId, suite.LysandraId, suite.TarynId],
+        remoteIds: [],
+      },
+    });
+    drawer.setSceneCast([
+      { id: suite.PlayerId, name: suite.PlayerName, scribeSubjectId: suite.PlayerSubjectId, isPlayer: true, archived: false },
+      { id: suite.LysandraId, name: suite.LysandraName, scribeSubjectId: suite.LysandraSubjectId, isPlayer: false, archived: false },
+      { id: suite.TarynId, name: suite.TarynName, scribeSubjectId: suite.TarynSubjectId, isPlayer: false, archived: false },
+      { id: suite.MorwenId, name: suite.MorwenName, scribeSubjectId: suite.MorwenSubjectId, isPlayer: false, archived: false },
+    ]);
+    drawer.setTab(suite.MemoryTabId);
+    drawer.setMemoryPage({
+      section: suite.FactsSection,
+      items: [
+        {
+          id: suite.FactId,
+          subjectId: suite.LysandraSubjectId,
+          subjectLabel: suite.LysandraName,
+          category: suite.FactCategory,
+          text: suite.FactText,
+          hidden: false,
+          pinned: false,
+          knownBy: suite.Everyone,
+          knownByLabels: suite.Everyone,
+        },
+        {
+          id: suite.HiddenFactId,
+          subjectId: suite.LysandraSubjectId,
+          subjectLabel: suite.LysandraName,
+          category: suite.FactCategory,
+          text: suite.HiddenFactText,
+          hidden: true,
+          pinned: false,
+          knownBy: [suite.LysandraSubjectId],
+          knownByLabels: [suite.LysandraName],
+        },
+        {
+          id: suite.WidenedFactId,
+          subjectId: suite.LysandraSubjectId,
+          subjectLabel: suite.LysandraName,
+          category: suite.FactCategory,
+          text: suite.WidenedFactText,
+          hidden: true,
+          pinned: false,
+          knownBy: suite.Everyone,
+          knownByLabels: suite.Everyone,
+        },
+      ],
+      total: suite.Three,
+      nextCursor: null,
+      counts: { subjects: suite.Zero, facts: suite.Three, relations: suite.Zero, threads: suite.Zero, rulings: suite.Zero },
+    });
+
+    assert.notEqual(drawerEl.querySelector(suite.Selector.ConcealBtn), null);
+    assert.equal(drawerEl.querySelector(suite.Selector.HiddenConcealBtn), null);
+    assert.notEqual(drawerEl.querySelector(suite.Selector.WidenedConcealBtn), null);
+
+    await drawerEl.querySelector(suite.Selector.ConcealBtn).dispatchEvent(suite.Event.Click);
+    assert.notEqual(drawerEl.querySelector(suite.Selector.ConcealForm), null);
+    assert.equal(documentRef.activeElement, drawerEl.querySelector(suite.Selector.ConcealCheckLysandra));
+    assert.equal(drawerEl.querySelector(suite.Selector.ConcealCheckLysandra).checked, true);
+    assert.equal(drawerEl.querySelector(suite.Selector.ConcealCheckFrost).checked, true);
+    assert.equal(drawerEl.querySelector(suite.Selector.ConcealCheckTaryn).checked, true);
+    assert.equal(drawerEl.querySelector(suite.Selector.ConcealCheckMorwen).checked, false);
+
+    const cancelBtn = drawerEl.querySelector(suite.Selector.ConcealCancel);
+    const saveBtn = drawerEl.querySelector(suite.Selector.ConcealSave);
+    assert.equal(cancelBtn.parentNode.children[suite.Zero], cancelBtn);
+    assert.equal(cancelBtn.parentNode.children[suite.One], saveBtn);
+
+    for (const checkSelector of [
+      suite.Selector.ConcealCheckLysandra,
+      suite.Selector.ConcealCheckFrost,
+      suite.Selector.ConcealCheckTaryn,
+    ]) {
+      const checkEl = drawerEl.querySelector(checkSelector);
+      checkEl.checked = false;
+      await checkEl.dispatchEvent(suite.Event.Change);
+    }
+    await drawerEl.querySelector(suite.Selector.ConcealForm).dispatchEvent(suite.Event.Submit);
+    assert.notEqual(drawerEl.querySelector(suite.Selector.Alert), null);
+    assert.equal(concealCalls.length, suite.Zero);
+
+    for (const checkSelector of [
+      suite.Selector.ConcealCheckLysandra,
+      suite.Selector.ConcealCheckFrost,
+      suite.Selector.ConcealCheckTaryn,
+    ]) {
+      const checkEl = drawerEl.querySelector(checkSelector);
+      checkEl.checked = true;
+      await checkEl.dispatchEvent(suite.Event.Change);
+    }
+
+    const submitPromise = drawerEl.querySelector(suite.Selector.ConcealForm).dispatchEvent(suite.Event.Submit);
+    assert.equal(drawerEl.querySelector(suite.Selector.ConcealSave).disabled, true);
+    assert.equal(concealCalls.length, suite.One);
+    assert.deepEqual(concealCalls[suite.Zero], {
+      factId: suite.FactId,
+      knowerSubjectIds: [suite.LysandraSubjectId, suite.PlayerSubjectId, suite.TarynSubjectId],
+    });
+
+    deferredConceal.resolve();
+    await submitPromise;
+    assert.equal(drawerEl.querySelector(suite.Selector.ConcealForm), null);
+  });
+
+  it(TASK_D2_UI_SUITE.TestApiConcealBookFact, async () => {
+    const suite = TASK_D2_UI_SUITE;
+    const requests = [];
+    const api = new WorldsApi({
+      csrfToken: suite.CsrfToken,
+      fetchImpl: async (url, init) => {
+        requests.push({ url, init });
+        const payload = {
+          ok: true,
+          factId: suite.FactId,
+          knowers: [suite.LysandraSubjectId, suite.TarynSubjectId],
+          book: {
+            revision: suite.One,
+            factId: suite.FactId,
+            knowers: [suite.LysandraSubjectId, suite.TarynSubjectId],
+            knownByLabels: [suite.LysandraName, suite.TarynName],
+          },
+        };
+        return {
+          ok: true,
+          status: suite.StatusOk,
+          headers: new Headers({ [suite.ContentTypeHeader]: suite.JsonMime }),
+          json: async () => payload,
+          text: async () => JSON.stringify(payload),
+        };
+      },
+    });
+    const response = await api.concealBookFact(suite.CampaignId, {
+      factId: suite.FactId,
+      knowerSubjectIds: [suite.TarynSubjectId],
+    });
+    assert.equal(response.ok, true);
+    assert.equal(requests.length, suite.One);
+    assert.equal(requests[suite.Zero].url, suite.ExpectedConcealPath);
+    assert.equal(requests[suite.Zero].init.method, suite.MethodPost);
+    assert.equal(requests[suite.Zero].init.headers[suite.CsrfHeader], suite.CsrfToken);
+    assert.deepEqual(JSON.parse(requests[suite.Zero].init.body), {
+      factId: suite.FactId,
+      knowerSubjectIds: [suite.TarynSubjectId],
+    });
   });
 });

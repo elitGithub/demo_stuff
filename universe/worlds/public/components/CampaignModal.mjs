@@ -126,6 +126,27 @@ export class CampaignModal {
     new Set(CampaignModal.#RefusalPolicyOptions.map((optionDef) => optionDef.value)),
   );
 
+  static #BrainAutoApplyMode = Object.freeze({
+    Inherit: 'inherit',
+    Auto: 'auto',
+    Manual: 'manual',
+  });
+
+  static #BrainAutoApplyOptions = Object.freeze([
+    Object.freeze({
+      value: CampaignModal.#BrainAutoApplyMode.Inherit,
+      label: 'Inherit global setting',
+    }),
+    Object.freeze({
+      value: CampaignModal.#BrainAutoApplyMode.Auto,
+      label: 'Auto-apply at scene breaks',
+    }),
+    Object.freeze({
+      value: CampaignModal.#BrainAutoApplyMode.Manual,
+      label: 'Queue proposals for review',
+    }),
+  ]);
+
   static #Defaults = Object.freeze({
     PublicOdds: 8,
     PrivateOdds: 30,
@@ -159,6 +180,7 @@ export class CampaignModal {
     PublicOddsInput: 'campaign-public-odds-input',
     PrivateOddsInput: 'campaign-private-odds-input',
     AutoAdvanceClockInput: 'campaign-auto-advance-clock',
+    BrainAutoApplySelect: 'campaign-brain-auto-apply-select',
     ScribeIntervalInput: 'campaign-scribe-interval-input',
     PlayerSelect: 'campaign-player-select',
     BuilderButton: 'campaign-open-builder-btn',
@@ -244,6 +266,7 @@ export class CampaignModal {
     PrivateOddsLabel: 'Private odds (1/N, 0=off)',
     AutoAdvanceClockLabel: 'Auto-advance clock',
     ScribeIntervalLabel: 'Scribe interval (0=manual)',
+    BrainAutoApplyLabel: 'Scene-break Brain Rounds',
     PlayerLabel: 'Player character',
     PlayerNoneOption: '(None - Ensemble / Spectator)',
     RulesHeading: 'Rules',
@@ -457,6 +480,11 @@ export class CampaignModal {
               : campaign.timeRollOdds !== CampaignModal.#ZeroLength)
           : true,
         scribeInterval: initialScribeInterval,
+        brainAutoApply: isEdit && typeof campaign.brainAutoApply === CampaignModal.#ValueType.Boolean
+          ? (campaign.brainAutoApply
+              ? CampaignModal.#BrainAutoApplyMode.Auto
+              : CampaignModal.#BrainAutoApplyMode.Manual)
+          : CampaignModal.#BrainAutoApplyMode.Inherit,
         playerCharacterId: isEdit && typeof campaign.playerCharacterId === 'string'
           ? campaign.playerCharacterId
           : '',
@@ -966,6 +994,21 @@ export class CampaignModal {
     autoAdvanceRow.append(autoAdvanceBox, autoAdvanceText);
     body.append(autoAdvanceRow);
 
+    if (!isSolo) {
+      body.append(this.#createField(
+        CampaignModal.#Text.BrainAutoApplyLabel,
+        this.#createSelect({
+          id: CampaignModal.#Ids.BrainAutoApplySelect,
+          value: state.values.brainAutoApply,
+          options: CampaignModal.#BrainAutoApplyOptions,
+          disabled: isBusy,
+          onChange: (nextValue) => {
+            state.values.brainAutoApply = nextValue;
+          },
+        }),
+      ));
+    }
+
     if (isEdit) {
       const playerSelect = this.#documentRef.createElement('select');
       playerSelect.id = CampaignModal.#Ids.PlayerSelect;
@@ -1375,6 +1418,15 @@ export class CampaignModal {
         autoAdvanceClock: state.values.autoAdvanceClock,
         scribeInterval,
       };
+      if (!isSolo) {
+        if (state.values.brainAutoApply === CampaignModal.#BrainAutoApplyMode.Auto) {
+          payload.brainAutoApply = true;
+        } else if (state.values.brainAutoApply === CampaignModal.#BrainAutoApplyMode.Manual) {
+          payload.brainAutoApply = false;
+        } else {
+          payload.brainAutoApply = null;
+        }
+      }
       if (!isEdit) {
         payload.campaignType = state.values.campaignType;
         if (trimmedForcedRelation.length > 0) {

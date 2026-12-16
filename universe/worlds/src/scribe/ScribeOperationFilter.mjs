@@ -33,6 +33,7 @@ export class ScribeOperationFilter {
       ScribeAnswer.Type.Change,
       ScribeAnswer.Type.Refine,
       ScribeAnswer.Type.End,
+      ScribeAnswer.Type.Conceal,
       ScribeAnswer.Type.Told,
     ]),
     AbsentCastFilterTypes: Object.freeze([

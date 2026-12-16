@@ -32,6 +32,7 @@ export class CharacterBrain {
       RemoteEncounters: 'remote_encounters',
       Glossary: 'glossary',
       StoryState: 'story_state',
+      WitnessedMemory: 'witnessed_memory',
       History: 'history',
       Portrayal: 'portrayal',
     }),
@@ -44,6 +45,7 @@ export class CharacterBrain {
       RemoteEncountersText: 'remoteEncountersText',
       GlossaryText: 'glossaryText',
       StoryState: 'storyState',
+      WitnessedMemory: 'witnessedMemory',
       History: 'history',
       ThisTurn: 'thisTurn',
       StyleText: 'styleText',
@@ -73,8 +75,8 @@ export class CharacterBrain {
     PlayerNameTypeError: 'playerName must be null or a string.',
     DirectionObjectError: 'direction must be a plain object.',
     LorebookRule: 'Your lorebook is what you have come to feel, believe and want. Let it colour what you say and do; do not recite it.',
-    CanonRuleWithGlossary: 'Act only on what is in your story state, world glossary, and what you witnessed.',
-    CanonRuleWithoutGlossary: 'Act only on what is in your story state and what you witnessed.',
+    CanonRuleWithGlossary: 'Act only on what is in your story state, chronological witnessed memory of prior scenes (<witnessed_memory>), world glossary, and what you witnessed.',
+    CanonRuleWithoutGlossary: 'Act only on what is in your story state, chronological witnessed memory of prior scenes (<witnessed_memory>), and what you witnessed.',
     AntiLoopRule: 'Anti-loop & pushback: Never repeat arguments, lectures, or points you already made in recent turns. When the player pushes back, deflects, or changes the subject, react naturally in the moment and move the exchange forward instead of rehashing your prior speech.',
     PhysicalStateAndPropRule: 'Physical state & prop ownership: Never invent unestablished injuries, blood, stains, bindings, or carried items on yourself, the player, or other characters, and keep props anchored strictly to whoever actually holds them—never copy another character\'s prop onto yourself.',
     HostileOutcomeRule: 'Canon defenses & hostile outcomes on the player: Obey established armor, barriers, durability, and power scale from canon and recent turns—never bypass established defenses for drama. When established canon logic clearly determines a harmless defensive result (such as a mundane strike stopping against impervious armor), you may describe that canon-grounded effect without inventing wounds or controlling the player. Otherwise—whenever no established logic settles the outcome, or a move would wound, grab, restrain, disarm, or damage the player—never auto-hit or pre-resolve the impact unless the player conceded it; narrate your attempt or incoming strike and leave the outcome open for the player to react.',
@@ -90,9 +92,12 @@ export class CharacterBrain {
     ColonSeparator: ': ',
     EmptyText: '',
     Zero: 0,
+    One: 1,
     StringType: 'string',
     BooleanType: 'boolean',
+    NumberType: 'number',
     HasSceneFactsTypeError: 'hasSceneFacts must be a boolean.',
+    SpeakerCountTypeError: 'speakerCount must be a positive integer.',
     ContinueSceneTypeError: 'continueScene must be a boolean.',
     IncludePlayerTypeError: 'includePlayer must be a boolean.',
     NonExplicitRetryTypeError: 'nonExplicitRetry must be a boolean.',
@@ -231,7 +236,7 @@ export class CharacterBrain {
   }
 
   /**
-   * @param {{campaign: {id?: string, premise?: string, styleNotes?: string, replyLength?: string, prosePov?: string, proseTense?: string, contentCeiling?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: ReadonlyArray<object>, playerName?: string | null, activeEncountersText?: string, remoteEncountersText?: string, glossaryText?: string, storyState?: string, history?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, sceneAnchor?: string, clockLine?: string, hasSceneFacts?: boolean, continueScene?: boolean, includePlayer?: boolean, nonExplicitRetry?: boolean, ruleLines?: ReadonlyArray<string>, styleRuleLines?: ReadonlyArray<string>, overruleLines?: ReadonlyArray<string>, playerNote?: string, direction: {reacting: string, beatGoal: string}}} [options]
+   * @param {{campaign: {id?: string, premise?: string, styleNotes?: string, replyLength?: string, prosePov?: string, proseTense?: string, contentCeiling?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: ReadonlyArray<object>, playerName?: string | null, activeEncountersText?: string, remoteEncountersText?: string, glossaryText?: string, storyState?: string, witnessedMemory?: string, history?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, sceneAnchor?: string, clockLine?: string, hasSceneFacts?: boolean, speakerCount?: number, continueScene?: boolean, includePlayer?: boolean, nonExplicitRetry?: boolean, ruleLines?: ReadonlyArray<string>, styleRuleLines?: ReadonlyArray<string>, overruleLines?: ReadonlyArray<string>, playerNote?: string, direction: {reacting: string, beatGoal: string}}} [options]
    * @returns {readonly Readonly<{role: string, content: string}>[]}
    * @throws {TypeError | RangeError}
    */
@@ -251,6 +256,7 @@ export class CharacterBrain {
       remoteEncountersText = settings.EmptyText,
       glossaryText = settings.EmptyText,
       storyState = settings.EmptyText,
+      witnessedMemory = settings.EmptyText,
       history = settings.EmptyText,
       historyMessages = settings.EmptyHistoryMessages,
       thisTurn = settings.EmptyText,
@@ -258,6 +264,7 @@ export class CharacterBrain {
       sceneAnchor = settings.EmptyText,
       clockLine = settings.EmptyText,
       hasSceneFacts = false,
+      speakerCount = settings.One,
       continueScene = false,
       includePlayer = false,
       nonExplicitRetry = false,
@@ -270,6 +277,12 @@ export class CharacterBrain {
 
     if (typeof hasSceneFacts !== settings.BooleanType) {
       throw new TypeError(settings.HasSceneFactsTypeError);
+    }
+    if (typeof speakerCount !== settings.NumberType) {
+      throw new TypeError(settings.SpeakerCountTypeError);
+    }
+    if (!Number.isInteger(speakerCount) || speakerCount < settings.One) {
+      throw new RangeError(settings.SpeakerCountTypeError);
     }
     if (typeof continueScene !== settings.BooleanType) {
       throw new TypeError(settings.ContinueSceneTypeError);
@@ -304,8 +317,14 @@ export class CharacterBrain {
     const characterRuleVoice = ProseGuidance.characterRuleVoice(prose.proseTense);
     const characterStageVoice = ProseGuidance.characterStageVoice(prose.proseTense);
     const characterDialogueExample = ProseGuidance.characterDialogueExample(prose.proseTense);
-    const characterRuleParagraphTarget = ProseGuidance.characterBrainRuleParagraphTarget(prose.replyLength);
-    const ensembleStageParagraphTarget = ProseGuidance.ensembleStageParagraphTarget(prose.replyLength);
+    const characterRuleParagraphTarget = ProseGuidance.characterBrainRuleParagraphTarget(
+      prose.replyLength,
+      speakerCount,
+    );
+    const characterStageParagraphTarget = ProseGuidance.characterBrainStageParagraphTarget(
+      prose.replyLength,
+      speakerCount,
+    );
 
     if (character === null || typeof character !== 'object' || Array.isArray(character)) {
       throw new TypeError(settings.CharacterObjectError);
@@ -327,6 +346,7 @@ export class CharacterBrain {
     ).trim();
     const trimmedGlossaryText = ArgumentCheck.requireString(glossaryText, settings.Field.GlossaryText).trim();
     const trimmedStoryState = ArgumentCheck.requireString(storyState, settings.Field.StoryState).trim();
+    const trimmedWitnessedMemory = ArgumentCheck.requireString(witnessedMemory, settings.Field.WitnessedMemory).trim();
     const trimmedHistory = ArgumentCheck.requireString(history, settings.Field.History).trim();
     const normalizedHistory = HistoryMessages.normalize(historyMessages, {
       openingLeadIn: settings.OpeningLeadIn,
@@ -380,6 +400,7 @@ export class CharacterBrain {
     const rulesLines = [
       `Play "yes, and" in character with room to expand: accept what just happened and move the exchange forward by 1–2 beats—even when ${characterName} resists, challenges, or sets terms, give a vivid reaction, physical movement, counter-move, or fresh hook.`,
       `Write ${characterName}'s spoken dialogue in "double quotes" woven naturally into continuous ${characterRuleVoice} book prose (for example, ${characterDialogueExample}), unless <${settings.Tag.CampaignRules}> ask for *asterisk* actions. Aim for ${characterRuleParagraphTarget}.${secondPersonRuleHint}`,
+      `Build on what the Narrator and earlier speakers just established without re-inventorying the scene—do not re-list the same object counts, aromas, or room descriptions from scratch. React directly through ${characterName}'s own senses, physical impulse, perspective, and voice.`,
       boundaryLine,
       `Information boundary: Treat shared world narration, routines, and visible actions in the transcript as canon; however, ${characterName} NEVER hears or reads unspoken inner thoughts, silent memories, or secrets framed as unshared unless spoken aloud or revealed in play. When the player's narration explicitly states that bystanders or ${characterName} do not notice, recognize, or realize something, ${characterName} MUST stay completely oblivious to it in both <thoughts> and <reply>—even though it appears in the transcript.`,
       settings.AntiLoopRule,
@@ -409,10 +430,14 @@ export class CharacterBrain {
     if (trimmedStoryState.length > settings.Zero) {
       systemSections.push(TagBlock.wrapIfNeeded(settings.Tag.StoryState, trimmedStoryState));
     }
+    if (trimmedWitnessedMemory.length > settings.Zero) {
+      systemSections.push(...TagBlock.wrapTextIfAny(settings.Tag.WitnessedMemory, trimmedWitnessedMemory));
+    }
 
     const voiceExamples = parsedCard.speechExamples
       .map((example) => example.trim())
       .filter((example) => example.length > settings.Zero);
+    const voiceCalibrationThoughts = `Stay true to ${characterName}'s voice and instincts in the moment.`;
     const voiceFewShotMessages = voiceExamples.length > settings.Zero
       ? [
           Object.freeze({
@@ -421,7 +446,11 @@ export class CharacterBrain {
           }),
           Object.freeze({
             role: settings.RoleAssistant,
-            content: `<${settings.Tag.Reply}>${voiceExamples.join(settings.SectionSeparator)}</${settings.Tag.Reply}>`,
+            content: [
+              `<${settings.Tag.Thoughts}>${voiceCalibrationThoughts}</${settings.Tag.Thoughts}>`,
+              `<${settings.Tag.Reply}>${voiceExamples.join(settings.SectionSeparator)}</${settings.Tag.Reply}>`,
+              `<${settings.Tag.Next}>${settings.NextNone}</${settings.Tag.Next}>`,
+            ].join(settings.LineSeparator),
           }),
         ]
       : settings.EmptyHistoryMessages;
@@ -445,7 +474,7 @@ export class CharacterBrain {
     const playerCueTarget = trimmedPlayerName.length > settings.Zero ? trimmedPlayerName : settings.DefaultCueTarget;
     stageLines.push(settings.StageEpistemicCue);
     stageLines.push(
-      `Yes, and: react directly in ${characterName}'s voice with ${ensembleStageParagraphTarget} of ${characterStageVoice} prose, giving ${playerCueTarget} a vivid beat to play off.`,
+      `Yes, and: react directly in ${characterName}'s voice with ${characterStageParagraphTarget} of ${characterStageVoice} prose—build on established scene details through ${characterName}'s own perspective without re-inventorying the room, giving ${playerCueTarget} a vivid beat to play off.`,
     );
     if (continueScene) {
       stageLines.push(
@@ -481,7 +510,7 @@ export class CharacterBrain {
   }
 
   /**
-   * @param {{campaign: {id: string, premise?: string, styleNotes?: string, replyLength?: string, prosePov?: string, proseTense?: string, contentCeiling?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: readonly object[], playerName?: string | null, activeEncountersText?: string, remoteEncountersText?: string, glossaryText?: string, storyState?: string, history?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, sceneAnchor?: string, clockLine?: string, hasSceneFacts?: boolean, continueScene?: boolean, includePlayer?: boolean, nonExplicitRetry?: boolean, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], playerNote?: string, direction: {reacting: string, beatGoal: string}, model: string, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null, refused?: boolean, refusal?: string | null, finishReason?: string | null}>}, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
+   * @param {{campaign: {id: string, premise?: string, styleNotes?: string, replyLength?: string, prosePov?: string, proseTense?: string, contentCeiling?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: readonly object[], playerName?: string | null, activeEncountersText?: string, remoteEncountersText?: string, glossaryText?: string, storyState?: string, witnessedMemory?: string, history?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, sceneAnchor?: string, clockLine?: string, hasSceneFacts?: boolean, speakerCount?: number, continueScene?: boolean, includePlayer?: boolean, nonExplicitRetry?: boolean, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], playerNote?: string, direction: {reacting: string, beatGoal: string}, model: string, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null, refused?: boolean, refusal?: string | null, finishReason?: string | null}>}, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
    * @returns {Promise<Readonly<{reply: string, thoughts: string, next: string | null, truncated: boolean, spendId: string | null, refused: boolean, refusal: string | null, finishReason: string | null, raw: string}>>}
    * @throws {TypeError | RangeError | Error}
    */
@@ -501,6 +530,7 @@ export class CharacterBrain {
       remoteEncountersText = settings.EmptyText,
       glossaryText = settings.EmptyText,
       storyState = settings.EmptyText,
+      witnessedMemory = settings.EmptyText,
       history = settings.EmptyText,
       historyMessages = settings.EmptyHistoryMessages,
       thisTurn = settings.EmptyText,
@@ -508,6 +538,7 @@ export class CharacterBrain {
       sceneAnchor = settings.EmptyText,
       clockLine = settings.EmptyText,
       hasSceneFacts = false,
+      speakerCount = settings.One,
       continueScene = false,
       includePlayer = false,
       nonExplicitRetry = false,
@@ -543,6 +574,7 @@ export class CharacterBrain {
       remoteEncountersText,
       glossaryText,
       storyState,
+      witnessedMemory,
       history,
       historyMessages,
       thisTurn,
@@ -550,6 +582,7 @@ export class CharacterBrain {
       sceneAnchor,
       clockLine,
       hasSceneFacts,
+      speakerCount,
       continueScene,
       includePlayer,
       nonExplicitRetry,

@@ -24,6 +24,20 @@ const SERVER_LOG_CONFIG_SUITE = Object.freeze({
   LocalDirName: 'local',
   InvalidPrefix: 'Invalid WORLDS_LOG_SERVER: ',
 });
+const LOAD_OPTIONS_GUARD_SUITE = Object.freeze({
+  LocalDir: '/tmp/foo',
+  DbPath: '/tmp/x.sqlite',
+  EmptyRootDir: '',
+  WhitespaceRootDir: '   ',
+  NumericRootDir: 42,
+  PortNumber: 9999,
+  PrimitiveOption: 'bad-options',
+  EnvDirName: '.env',
+  EisdirCode: 'EISDIR',
+  LocalDirKey: 'localDir',
+  DbPathKey: 'dbPath',
+  PortKey: 'port',
+});
 
 /**
  * @returns {string}
@@ -324,6 +338,74 @@ describe('WorldsConfig.load', () => {
     assert.throws(
       () => WorldsConfig.load({ rootDir, env: { OPENROUTER_API_KEY: 12345 } }),
       TypeError,
+    );
+  });
+
+  it('rejects non-plain options, unknown option keys, invalid rootDir, and invalid env before reading .env', () => {
+    const suite = LOAD_OPTIONS_GUARD_SUITE;
+    const settings = WorldsConfig.Settings;
+    const trapRootDir = createTempDir();
+    fs.mkdirSync(path.join(trapRootDir, suite.EnvDirName));
+
+    assert.throws(
+      () => WorldsConfig.load({ localDir: suite.LocalDir }),
+      new TypeError(`${settings.UnknownOptionPrefix}${suite.LocalDirKey}`),
+    );
+    assert.throws(
+      () => WorldsConfig.load({ dbPath: suite.DbPath }),
+      new TypeError(`${settings.UnknownOptionPrefix}${suite.DbPathKey}`),
+    );
+    assert.throws(
+      () => WorldsConfig.load({ port: suite.PortNumber }),
+      new TypeError(`${settings.UnknownOptionPrefix}${suite.PortKey}`),
+    );
+    assert.throws(
+      () => WorldsConfig.load(null),
+      new TypeError(settings.OptionsTypeError),
+    );
+    assert.throws(
+      () => WorldsConfig.load([]),
+      new TypeError(settings.OptionsTypeError),
+    );
+    assert.throws(
+      () => WorldsConfig.load(suite.PrimitiveOption),
+      new TypeError(settings.OptionsTypeError),
+    );
+    assert.throws(
+      () => WorldsConfig.load(new Date()),
+      new TypeError(settings.OptionsTypeError),
+    );
+    assert.throws(
+      () => WorldsConfig.load({ rootDir: suite.EmptyRootDir }),
+      new RangeError(settings.RootDirError),
+    );
+    assert.throws(
+      () => WorldsConfig.load({ rootDir: suite.WhitespaceRootDir }),
+      new RangeError(settings.RootDirError),
+    );
+    assert.throws(
+      () => WorldsConfig.load({ rootDir: suite.NumericRootDir }),
+      new TypeError(settings.RootDirError),
+    );
+    assert.throws(
+      () => WorldsConfig.load({ env: null }),
+      new TypeError(settings.EnvTypeError),
+    );
+    assert.throws(
+      () => WorldsConfig.load({ env: [] }),
+      new TypeError(settings.EnvTypeError),
+    );
+    assert.throws(
+      () => WorldsConfig.load({ rootDir: trapRootDir, localDir: suite.LocalDir }),
+      new TypeError(`${settings.UnknownOptionPrefix}${suite.LocalDirKey}`),
+    );
+    assert.throws(
+      () => WorldsConfig.load({ rootDir: trapRootDir, env: null }),
+      new TypeError(settings.EnvTypeError),
+    );
+    assert.throws(
+      () => WorldsConfig.load({ rootDir: trapRootDir, env: {} }),
+      (error) => error.code === suite.EisdirCode,
     );
   });
 });

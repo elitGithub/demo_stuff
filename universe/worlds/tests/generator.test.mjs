@@ -1330,4 +1330,124 @@ describe('CampaignGeneratorService', () => {
       RangeError,
     );
   });
+
+  it('Task C2: parses deepNotes and knowledgeDomains in generateGlossary/generateCharacter/generatePlayer, formats them in glossary context, and defaults cleanly when omitted', async () => {
+    const suite = Object.freeze({
+      Zero: 0,
+      One: 1,
+      Two: 2,
+      Three: 3,
+      Four: 4,
+      EmptyText: '',
+      ExistingTerm: 'Old Compact',
+      ExistingDef: 'Signed after the flood.',
+      ExistingDeep: 'Includes a secret succession clause.',
+      ExistingDomains: Object.freeze(['nobility', 'law']),
+      GlossaryReplyWithDepth: [
+        '<entry term="Ley Conduit" category="lore" aliases="Conduit" domains="Arcane, ruins, arcane, None" always_active="no">',
+        '<content>Stone channels beneath the citadel.</content>',
+        '<deep>Reversing the keystone polarity drains nearby wards.</deep>',
+        '<secret>The central conduit is cracked.</secret>',
+        '</entry>',
+        '<entry term="Silent Cipher" category="rule" domains="Underworld" always_active="no">',
+        '<content></content>',
+        '<deep>Chalk marks on lintels mark safe houses.</deep>',
+        '</entry>',
+        '<entry term="Plain Landmark" category="location" always_active="yes">',
+        '<content>An old brass bell at the harbor gate.</content>',
+        '</entry>',
+        '<entry term="Empty Entry" category="other"><content></content><deep></deep><secret></secret></entry>',
+      ].join('\n'),
+      CharacterWithDomainsXml: [
+        '<name>Taryn Vance</name>',
+        '<slug>taryn-vance</slug>',
+        '<knowledge_domains>Arcane, Ruins, arcane, N/A</knowledge_domains>',
+        '<personalitySummary>Focused arcanist.</personalitySummary>',
+      ].join('\n'),
+      CharacterWithoutDomainsXml: [
+        '<name>Bran Miller</name>',
+        '<slug>bran-miller</slug>',
+        '<personalitySummary>Plainspoken carpenter.</personalitySummary>',
+      ].join('\n'),
+      PlayerWithDomainsXml: [
+        '<name>Kestrel Vale</name>',
+        '<slug>kestrel-vale</slug>',
+        '<knowledge_domains>Military, Tactics</knowledge_domains>',
+        '<personalitySummary>Retired scout captain.</personalitySummary>',
+      ].join('\n'),
+      ExpectedTermLey: 'Ley Conduit',
+      ExpectedDeepLey: 'Reversing the keystone polarity drains nearby wards.',
+      ExpectedSecretLey: 'The central conduit is cracked.',
+      ExpectedDomainsLey: Object.freeze(['arcane', 'ruins']),
+      ExpectedTermCipher: 'Silent Cipher',
+      ExpectedDeepCipher: 'Chalk marks on lintels mark safe houses.',
+      ExpectedDomainsCipher: Object.freeze(['underworld']),
+      ExpectedTermPlain: 'Plain Landmark',
+      ExpectedDomainsPlayer: Object.freeze(['military', 'tactics']),
+      ExpectedContextSnippet: 'Deep knowledge [nobility, law]: Includes a secret succession clause.',
+      ExpectedSystemTagToken: '<deep>',
+      ExpectedDomainsAttrToken: 'domains=',
+    });
+    const { calls, service } = createHarness([
+      suite.GlossaryReplyWithDepth,
+      suite.CharacterWithDomainsXml,
+      suite.CharacterWithoutDomainsXml,
+      suite.PlayerWithDomainsXml,
+    ]);
+
+    const entries = await service.generateGlossary({
+      scenario: { title: GeneratorFixture.TitleExpected, premise: GeneratorFixture.PremiseExpected },
+      existingEntries: [
+        {
+          term: suite.ExistingTerm,
+          definition: suite.ExistingDef,
+          deepNotes: suite.ExistingDeep,
+          knowledgeDomains: suite.ExistingDomains,
+        },
+      ],
+      count: suite.Four,
+    });
+    assert.equal(entries.length, suite.Three);
+
+    const glossarySystemPrompt = calls[suite.Zero].payload.messages.find(
+      (msg) => msg.role === GeneratorFixture.RoleSystem,
+    ).content;
+    const glossaryUserPrompt = calls[suite.Zero].payload.messages.find(
+      (msg) => msg.role === GeneratorFixture.RoleUser,
+    ).content;
+    assert.equal(glossarySystemPrompt.includes(suite.ExpectedSystemTagToken), true);
+    assert.equal(glossarySystemPrompt.includes(suite.ExpectedDomainsAttrToken), true);
+    assert.equal(glossaryUserPrompt.includes(suite.ExpectedContextSnippet), true);
+
+    assert.equal(entries[suite.Zero].term, suite.ExpectedTermLey);
+    assert.equal(entries[suite.Zero].deepNotes, suite.ExpectedDeepLey);
+    assert.equal(entries[suite.Zero].secretNotes, suite.ExpectedSecretLey);
+    assert.deepEqual(entries[suite.Zero].knowledgeDomains, [...suite.ExpectedDomainsLey]);
+    assert.deepEqual(entries[suite.Zero].knownBy, []);
+
+    assert.equal(entries[suite.One].term, suite.ExpectedTermCipher);
+    assert.equal(entries[suite.One].definition, suite.EmptyText);
+    assert.equal(entries[suite.One].deepNotes, suite.ExpectedDeepCipher);
+    assert.deepEqual(entries[suite.One].knowledgeDomains, [...suite.ExpectedDomainsCipher]);
+
+    assert.equal(entries[suite.Two].term, suite.ExpectedTermPlain);
+    assert.equal(entries[suite.Two].deepNotes, suite.EmptyText);
+    assert.deepEqual(entries[suite.Two].knowledgeDomains, []);
+    assert.deepEqual(entries[suite.Two].knownBy, []);
+
+    const charWithDomains = await service.generateCharacter({
+      scenario: { title: GeneratorFixture.TitleExpected, premise: GeneratorFixture.PremiseExpected },
+    });
+    assert.deepEqual(charWithDomains.knowledgeDomains, [...suite.ExpectedDomainsLey]);
+
+    const charWithoutDomains = await service.generateCharacter({
+      scenario: { title: GeneratorFixture.TitleExpected, premise: GeneratorFixture.PremiseExpected },
+    });
+    assert.deepEqual(charWithoutDomains.knowledgeDomains, []);
+
+    const playerWithDomains = await service.generatePlayer({
+      scenario: { title: GeneratorFixture.TitleExpected, premise: GeneratorFixture.PremiseExpected },
+    });
+    assert.deepEqual(playerWithDomains.knowledgeDomains, [...suite.ExpectedDomainsPlayer]);
+  });
 });

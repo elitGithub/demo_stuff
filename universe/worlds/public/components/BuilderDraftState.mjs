@@ -517,8 +517,9 @@ export class BuilderDraftState {
       GlossaryTermDuplicate: 'Glossary term already exists.',
       GlossaryAliasInvalid: 'Glossary aliases must be <= 120 characters without <, >, or control characters.',
       GlossaryTooManyAliases: `At most ${BuilderDraftState.Limits.MaxGlossaryAliases} aliases are allowed.`,
-      GlossaryDefRequired: 'World lore content is required.',
+      GlossaryDefRequired: 'At least one of world lore content, deep notes, or secret notes is required.',
       GlossaryDefInvalid: `World lore content must be <= ${BuilderDraftState.Limits.MaxGlossaryDefinitionLength} characters without <, >, or unsupported control characters.`,
+      GlossaryDeepInvalid: `Deep / Specialist notes must be <= ${GlossaryTab.Limits.MaxDeepNotesLength} characters without <, >, or unsupported control characters.`,
       GlossarySecretInvalid: `Secret notes must be <= ${BuilderDraftState.Limits.MaxGlossarySecretNotesLength} characters without <, >, or unsupported control characters.`,
       DayInvalid: 'Day must be a positive integer.',
       TooManyFacts: `At most ${BuilderDraftState.Limits.MaxSceneFacts} opening scene facts are allowed.`,
@@ -615,6 +616,7 @@ export class BuilderDraftState {
       name: cfg.Empty,
       slug: cfg.Empty,
       aliasesText: cfg.Empty,
+      knowledgeDomainsText: cfg.Empty,
       tier: tier === BuilderDraftState.Tier.Recurring ? BuilderDraftState.Tier.Recurring : BuilderDraftState.Tier.Main,
       avatarToken: cfg.DefaultAvatarToken,
       avatarInitials: cfg.Empty,
@@ -789,6 +791,11 @@ export class BuilderDraftState {
           category: GlossaryTab.normalizeCategory(entry.category),
           aliases: BuilderDraftState.parseAliases(entry.aliases ?? entry.aliasesText),
           definition: typeof entry.definition === cfg.ValueType.String ? entry.definition : cfg.Empty,
+          deepNotes: typeof entry.deepNotes === cfg.ValueType.String ? entry.deepNotes : cfg.Empty,
+          knowledgeDomains: GlossaryTab.parseKnowledgeDomains(entry.knowledgeDomains ?? entry.knowledgeDomainsText).domains,
+          knownBy: Array.isArray(entry.knownBy)
+            ? entry.knownBy.filter((knowerId) => typeof knowerId === cfg.ValueType.String && knowerId.trim().length > limits.Zero)
+            : [],
           secretNotes: typeof entry.secretNotes === cfg.ValueType.String ? entry.secretNotes : cfg.Empty,
           alwaysActive: Boolean(entry.alwaysActive),
         }))
@@ -1477,9 +1484,9 @@ export class BuilderDraftState {
       }
 
       const defCheck = GlossaryTab.validateMultilineText(entry.definition, {
-        required: true,
+        required: false,
         maxLength: limits.MaxGlossaryDefinitionLength,
-        requiredError: cfg.Errors.GlossaryDefRequired,
+        requiredError: cfg.Empty,
         tooLongError: cfg.Errors.GlossaryDefInvalid,
         forbiddenError: cfg.Errors.GlossaryDefInvalid,
       });
@@ -1488,6 +1495,21 @@ export class BuilderDraftState {
           section: sec.World,
           fieldId: `${ids.GlossaryDefinitionPrefix}${glossIdx}`,
           message: defCheck.error,
+        });
+      }
+
+      const deepCheck = GlossaryTab.validateMultilineText(entry.deepNotes, {
+        required: false,
+        maxLength: GlossaryTab.Limits.MaxDeepNotesLength,
+        requiredError: cfg.Empty,
+        tooLongError: cfg.Errors.GlossaryDeepInvalid,
+        forbiddenError: cfg.Errors.GlossaryDeepInvalid,
+      });
+      if (deepCheck.error !== null) {
+        errors.push({
+          section: sec.World,
+          fieldId: `${ids.GlossaryDefinitionPrefix}${glossIdx}`,
+          message: deepCheck.error,
         });
       }
 
@@ -1503,6 +1525,39 @@ export class BuilderDraftState {
           section: sec.World,
           fieldId: `${ids.GlossarySecretPrefix}${glossIdx}`,
           message: secretCheck.error,
+        });
+      }
+
+      if (
+        defCheck.error === null &&
+        deepCheck.error === null &&
+        secretCheck.error === null &&
+        defCheck.value.length === limits.Zero &&
+        deepCheck.value.length === limits.Zero &&
+        secretCheck.value.length === limits.Zero
+      ) {
+        errors.push({
+          section: sec.World,
+          fieldId: `${ids.GlossaryDefinitionPrefix}${glossIdx}`,
+          message: cfg.Errors.GlossaryDefRequired,
+        });
+      }
+
+      const domainsCheck = GlossaryTab.parseKnowledgeDomains(entry.knowledgeDomains ?? entry.knowledgeDomainsText);
+      if (domainsCheck.error !== null) {
+        errors.push({
+          section: sec.World,
+          fieldId: `${ids.GlossaryDefinitionPrefix}${glossIdx}`,
+          message: domainsCheck.error,
+        });
+      }
+
+      const knownByCheck = GlossaryTab.validateKnownBy(entry.knownBy);
+      if (knownByCheck.error !== null) {
+        errors.push({
+          section: sec.World,
+          fieldId: `${ids.GlossaryDefinitionPrefix}${glossIdx}`,
+          message: knownByCheck.error,
         });
       }
     }
@@ -1729,6 +1784,16 @@ export class BuilderDraftState {
         category: GlossaryTab.normalizeCategory(entry.category),
         aliases,
         definition: String(entry.definition ?? cfg.Empty).trim(),
+        deepNotes: String(entry.deepNotes ?? cfg.Empty).trim(),
+        knowledgeDomains: GlossaryTab.parseKnowledgeDomains(entry.knowledgeDomains ?? entry.knowledgeDomainsText).domains,
+        knownBy: Array.isArray(entry.knownBy)
+          ? [...new Set(
+              entry.knownBy
+                .filter((knowerId) => typeof knowerId === cfg.ValueType.String)
+                .map((knowerId) => knowerId.trim())
+                .filter((knowerId) => knowerId.length > limits.Zero),
+            )]
+          : [],
         secretNotes: String(entry.secretNotes ?? cfg.Empty).trim(),
         alwaysActive: Boolean(entry.alwaysActive),
       };
@@ -1885,6 +1950,13 @@ export class BuilderDraftState {
         .filter((aliasVal) => typeof aliasVal === cfg.ValueType.String)
         .join(cfg.CommaSpace);
     }
+    if (typeof rawCharacter.knowledgeDomainsText === cfg.ValueType.String) {
+      base.knowledgeDomainsText = rawCharacter.knowledgeDomainsText;
+    } else if (Array.isArray(rawCharacter.knowledgeDomains)) {
+      base.knowledgeDomainsText = rawCharacter.knowledgeDomains
+        .filter((domainVal) => typeof domainVal === cfg.ValueType.String)
+        .join(cfg.CommaSpace);
+    }
     if (BuilderDraftState.ValidAvatarTokens.has(rawCharacter.avatarToken)) {
       base.avatarToken = rawCharacter.avatarToken;
     }
@@ -2018,6 +2090,13 @@ export class BuilderDraftState {
       }
     }
 
+    const knowledgeDomainsCheck = GlossaryTab.parseKnowledgeDomains(
+      character.knowledgeDomainsText ?? character.knowledgeDomains,
+    );
+    if (knowledgeDomainsCheck.error !== null) {
+      errors.push({ section, fieldId: aliasesFieldId, message: knowledgeDomainsCheck.error });
+    }
+
     if (!isPlayer && Array.isArray(character.lorebookEntries)) {
       if (character.lorebookEntries.length > limits.MaxLorebookEntries) {
         errors.push({ section, fieldId: loreFieldId, message: cfg.Errors.TooManyLorebook });
@@ -2087,6 +2166,9 @@ export class BuilderDraftState {
       slug: character.slug.trim(),
       name: character.name.trim(),
       aliases: BuilderDraftState.parseAliases(character.aliasesText),
+      knowledgeDomains: GlossaryTab.parseKnowledgeDomains(
+        character.knowledgeDomainsText ?? character.knowledgeDomains,
+      ).domains,
       card: BuilderDraftState.buildCardPayload(character.card, character.speechExamples),
     };
     if (BuilderDraftState.ValidAvatarTokens.has(character.avatarToken)) {

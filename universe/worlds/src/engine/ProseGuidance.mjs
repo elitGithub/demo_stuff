@@ -6,41 +6,56 @@ import { ArgumentCheck } from './ArgumentCheck.mjs';
 export class ProseGuidance {
   static Settings = Object.freeze({
     EmptyText: '',
+    One: 1,
+    Two: 2,
+    BooleanType: 'boolean',
+    NumberType: 'number',
+    ObjectType: 'object',
     SourceObjectError: 'ProseGuidance source must be a plain object.',
+    HasCastRespondersTypeError: 'hasCastResponders must be a boolean.',
+    SpeakerCountTypeError: 'speakerCount must be a positive integer.',
     Field: Object.freeze({
       ProseSample: 'proseSample',
     }),
     NarratorCalibrationUserLine:
       '[Style calibration — sample of the target narrative prose voice, cadence, and diction; not part of the current scene or canon.]',
-    SoloRuleParagraphTargets: Object.freeze({
-      [ReplyLength.Compact]: '1–2 paragraphs',
-      [ReplyLength.Standard]: '2–3 paragraphs',
-      [ReplyLength.Detailed]: '3–5 full, lively paragraphs',
-      [ReplyLength.Novelistic]: '5–8 rich paragraphs',
+    SoloParagraphTargets: Object.freeze({
+      [ReplyLength.Compact]: '1–2 paragraphs (~120–200 words)',
+      [ReplyLength.Standard]: '2–3 paragraphs (~250–380 words)',
+      [ReplyLength.Detailed]: '3–5 full paragraphs (~400–580 words)',
+      [ReplyLength.Novelistic]: '5–8 rich paragraphs (~650–900 words)',
     }),
-    SoloStageParagraphTargets: Object.freeze({
-      [ReplyLength.Compact]: '1–2 paragraphs',
-      [ReplyLength.Standard]: '2–3 paragraphs',
-      [ReplyLength.Detailed]: '3–5 full paragraphs',
-      [ReplyLength.Novelistic]: '5–8 rich paragraphs',
+    EnsembleNarratorWithCastParagraphTargets: Object.freeze({
+      [ReplyLength.Compact]: '1 short paragraph (~50–90 words)',
+      [ReplyLength.Standard]: '1 paragraph (~80–130 words)',
+      [ReplyLength.Detailed]: '1–2 paragraphs (~110–190 words)',
+      [ReplyLength.Novelistic]: '2 paragraphs (~180–260 words)',
     }),
-    EnsembleNarratorRuleParagraphTargets: Object.freeze({
-      [ReplyLength.Compact]: '1–2 short paragraphs',
-      [ReplyLength.Standard]: '1–2 full paragraphs',
-      [ReplyLength.Detailed]: '2–3 full, lively paragraphs',
-      [ReplyLength.Novelistic]: '3–5 rich paragraphs',
+    EnsembleNarratorStandaloneParagraphTargets: Object.freeze({
+      [ReplyLength.Compact]: '1–2 paragraphs (~120–200 words)',
+      [ReplyLength.Standard]: '2–3 paragraphs (~220–340 words)',
+      [ReplyLength.Detailed]: '3–4 full paragraphs (~320–460 words)',
+      [ReplyLength.Novelistic]: '4–6 rich paragraphs (~480–700 words)',
     }),
-    CharacterBrainRuleParagraphTargets: Object.freeze({
-      [ReplyLength.Compact]: '1–2 short paragraphs',
-      [ReplyLength.Standard]: '1–2 full paragraphs',
-      [ReplyLength.Detailed]: '2–3 full, expressive paragraphs',
-      [ReplyLength.Novelistic]: '3–5 rich paragraphs',
-    }),
-    EnsembleStageParagraphTargets: Object.freeze({
-      [ReplyLength.Compact]: '1–2 short paragraphs',
-      [ReplyLength.Standard]: '1–2 full paragraphs',
-      [ReplyLength.Detailed]: '2–3 full paragraphs',
-      [ReplyLength.Novelistic]: '3–5 rich paragraphs',
+    CharacterBrainParagraphTargets: Object.freeze({
+      OneSpeaker: Object.freeze({
+        [ReplyLength.Compact]: '1–2 short paragraphs (~80–140 words)',
+        [ReplyLength.Standard]: '1–2 full paragraphs (~140–220 words)',
+        [ReplyLength.Detailed]: '2–3 full, expressive paragraphs (~210–320 words)',
+        [ReplyLength.Novelistic]: '3–4 rich paragraphs (~320–460 words)',
+      }),
+      TwoSpeakers: Object.freeze({
+        [ReplyLength.Compact]: '1 paragraph (~60–100 words)',
+        [ReplyLength.Standard]: '1–2 paragraphs (~100–160 words)',
+        [ReplyLength.Detailed]: '1–2 full paragraphs (~140–220 words)',
+        [ReplyLength.Novelistic]: '2–3 paragraphs (~220–320 words)',
+      }),
+      ThreePlusSpeakers: Object.freeze({
+        [ReplyLength.Compact]: '1 crisp paragraph (~45–80 words)',
+        [ReplyLength.Standard]: '1–2 short paragraphs (~70–115 words)',
+        [ReplyLength.Detailed]: '1–2 crisp paragraphs (~95–155 words)',
+        [ReplyLength.Novelistic]: '2 paragraphs (~150–220 words)',
+      }),
     }),
     NarratorRuleVoices: Object.freeze({
       [ProsePov.ThirdPerson]: Object.freeze({
@@ -124,7 +139,7 @@ export class ProseGuidance {
     const settings = ProseGuidance.Settings;
     if (
       source === null ||
-      typeof source !== 'object' ||
+      typeof source !== settings.ObjectType ||
       Array.isArray(source) ||
       (Object.getPrototypeOf(source) !== Object.prototype && Object.getPrototypeOf(source) !== null)
     ) {
@@ -152,11 +167,53 @@ export class ProseGuidance {
 
   /**
    * @param {string} replyLength
+   * @param {boolean} hasCastResponders
+   * @returns {string}
+   * @throws {TypeError | RangeError}
+   */
+  static #lookupEnsembleNarratorParagraphTarget(replyLength, hasCastResponders) {
+    const settings = ProseGuidance.Settings;
+    if (typeof hasCastResponders !== settings.BooleanType) {
+      throw new TypeError(settings.HasCastRespondersTypeError);
+    }
+    const table = hasCastResponders
+      ? settings.EnsembleNarratorWithCastParagraphTargets
+      : settings.EnsembleNarratorStandaloneParagraphTargets;
+    return ProseGuidance.#lookupByReplyLength(table, replyLength);
+  }
+
+  /**
+   * @param {string} replyLength
+   * @param {number} speakerCount
+   * @returns {string}
+   * @throws {TypeError | RangeError}
+   */
+  static #lookupCharacterBrainParagraphTarget(replyLength, speakerCount) {
+    const settings = ProseGuidance.Settings;
+    if (typeof speakerCount !== settings.NumberType) {
+      throw new TypeError(settings.SpeakerCountTypeError);
+    }
+    if (!Number.isInteger(speakerCount) || speakerCount < settings.One) {
+      throw new RangeError(settings.SpeakerCountTypeError);
+    }
+    let table;
+    if (speakerCount === settings.One) {
+      table = settings.CharacterBrainParagraphTargets.OneSpeaker;
+    } else if (speakerCount === settings.Two) {
+      table = settings.CharacterBrainParagraphTargets.TwoSpeakers;
+    } else {
+      table = settings.CharacterBrainParagraphTargets.ThreePlusSpeakers;
+    }
+    return ProseGuidance.#lookupByReplyLength(table, replyLength);
+  }
+
+  /**
+   * @param {string} replyLength
    * @returns {string}
    * @throws {RangeError}
    */
   static soloRuleParagraphTarget(replyLength) {
-    return ProseGuidance.#lookupByReplyLength(ProseGuidance.Settings.SoloRuleParagraphTargets, replyLength);
+    return ProseGuidance.#lookupByReplyLength(ProseGuidance.Settings.SoloParagraphTargets, replyLength);
   }
 
   /**
@@ -165,40 +222,56 @@ export class ProseGuidance {
    * @throws {RangeError}
    */
   static soloStageParagraphTarget(replyLength) {
-    return ProseGuidance.#lookupByReplyLength(ProseGuidance.Settings.SoloStageParagraphTargets, replyLength);
+    return ProseGuidance.#lookupByReplyLength(ProseGuidance.Settings.SoloParagraphTargets, replyLength);
   }
 
   /**
    * @param {string} replyLength
+   * @param {boolean} [hasCastResponders]
    * @returns {string}
-   * @throws {RangeError}
+   * @throws {TypeError | RangeError}
    */
-  static ensembleNarratorRuleParagraphTarget(replyLength) {
-    return ProseGuidance.#lookupByReplyLength(
-      ProseGuidance.Settings.EnsembleNarratorRuleParagraphTargets,
-      replyLength,
-    );
+  static ensembleNarratorRuleParagraphTarget(replyLength, hasCastResponders = false) {
+    return ProseGuidance.#lookupEnsembleNarratorParagraphTarget(replyLength, hasCastResponders);
   }
 
   /**
    * @param {string} replyLength
+   * @param {boolean} [hasCastResponders]
    * @returns {string}
-   * @throws {RangeError}
+   * @throws {TypeError | RangeError}
    */
-  static characterBrainRuleParagraphTarget(replyLength) {
-    return ProseGuidance.#lookupByReplyLength(
-      ProseGuidance.Settings.CharacterBrainRuleParagraphTargets,
-      replyLength,
-    );
+  static ensembleNarratorStageParagraphTarget(replyLength, hasCastResponders = false) {
+    return ProseGuidance.#lookupEnsembleNarratorParagraphTarget(replyLength, hasCastResponders);
+  }
+
+  /**
+   * @param {string} replyLength
+   * @param {number} [speakerCount]
+   * @returns {string}
+   * @throws {TypeError | RangeError}
+   */
+  static characterBrainRuleParagraphTarget(replyLength, speakerCount = ProseGuidance.Settings.One) {
+    return ProseGuidance.#lookupCharacterBrainParagraphTarget(replyLength, speakerCount);
+  }
+
+  /**
+   * @param {string} replyLength
+   * @param {number} [speakerCount]
+   * @returns {string}
+   * @throws {TypeError | RangeError}
+   */
+  static characterBrainStageParagraphTarget(replyLength, speakerCount = ProseGuidance.Settings.One) {
+    return ProseGuidance.#lookupCharacterBrainParagraphTarget(replyLength, speakerCount);
   }
 
   /**
    * @param {string} replyLength
    * @returns {string}
-   * @throws {RangeError}
+   * @throws {TypeError | RangeError}
    */
   static ensembleStageParagraphTarget(replyLength) {
-    return ProseGuidance.#lookupByReplyLength(ProseGuidance.Settings.EnsembleStageParagraphTargets, replyLength);
+    return ProseGuidance.ensembleNarratorStageParagraphTarget(replyLength, false);
   }
 
   /**

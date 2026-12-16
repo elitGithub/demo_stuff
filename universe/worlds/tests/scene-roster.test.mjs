@@ -24,7 +24,7 @@ const Fixtures = Object.freeze({
   ReplyReserve: 100,
   GenerousContext: 4000,
   TightContext: 285,
-  NewestFirstContext: 185,
+  NewestFirstContext: 205,
   VeryTightContext: 110,
   CastIds: Object.freeze({
     Frost: 'char-frost',
@@ -1079,6 +1079,14 @@ describe('SceneRoster.applyPlan arrival guard, player leave invariant, and direc
       plan: {
         rawDirections: [
           {
+            to: Fixtures.CastSlugs.Seraphina,
+            beatGoal: Fixtures.BeatGoals.SeraphinaBeat,
+          },
+          {
+            to: Fixtures.NpcHandles.Alric,
+            beatGoal: Fixtures.BeatGoals.AlricBeat,
+          },
+          {
             to: Fixtures.NpcHandles.UnknownHandle,
             beatGoal: Fixtures.BeatGoals.AlricBeat,
           },
@@ -1092,8 +1100,14 @@ describe('SceneRoster.applyPlan arrival guard, player leave invariant, and direc
       nowIso: Fixtures.NowIso,
     });
     assert.deepEqual(narratorOnlyResult.responders, []);
-    assert.deepEqual(narratorOnlyResult.walkOnDirections, []);
-    assert.deepEqual(narratorOnlyResult.rosterRejections, []);
+    assert.equal(narratorOnlyResult.walkOnDirections.length, Fixtures.One);
+    assert.equal(narratorOnlyResult.walkOnDirections[Fixtures.Zero].handle, Fixtures.NpcHandles.Alric);
+    assert.equal(narratorOnlyResult.effectiveResponderCap, Fixtures.Zero);
+    assert.equal(narratorOnlyResult.rosterRejections.length, Fixtures.One);
+    assert.equal(
+      narratorOnlyResult.rosterRejections[Fixtures.Zero].reason,
+      SceneRoster.RejectionReason.UnknownHandle,
+    );
 
     const soloRoster = buildBaseRoster({ isSolo: true });
     const soloResult = SceneRoster.applyPlan({
@@ -1471,5 +1485,647 @@ describe('SceneRoster.resolveOffscreenNotes, formatForDirector, formatGateCorrec
       }),
       RangeError,
     );
+  });
+});
+
+describe('SceneRoster Task A2: findAddressedCastIds, pacing ceilings, and player-addressed protection', () => {
+  const A2_ROSTER_SUITE = Object.freeze({
+    Zero: 0,
+    One: 1,
+    Two: 2,
+    Three: 3,
+    Four: 4,
+    SceneNumber: 2,
+    TurnSeq: 7,
+    NowIso: '2026-12-16T12:00:00.000Z',
+    EmptyText: '',
+    BlankText: '   ',
+    InvalidNotArray: 'not-an-array',
+    InvalidNumber: 42,
+    CharacterIds: Object.freeze({
+      Frost: 'char-frost',
+      Taryn: 'char-taryn',
+      Lysandra: 'char-lysandra',
+      Morwen: 'char-morwen',
+      Sylphira: 'char-sylphira',
+      ElenaVance: 'char-elena-vance',
+      ElenaGrey: 'char-elena-grey',
+      ElenaSingle: 'char-elena-single',
+      AlexPlayer: 'char-alex-player',
+      AlexVance: 'char-alex-vance',
+      GraceMiller: 'char-grace-miller',
+      KiraAliasBram: 'char-kira-bram',
+      BramOakhart: 'char-bram-oakhart',
+      AbsentArch: 'char-absent-arch',
+    }),
+    Slugs: Object.freeze({
+      Frost: 'frost',
+      Taryn: 'taryn',
+      Lysandra: 'lysandra',
+      Morwen: 'morwen',
+      Sylphira: 'sylphira',
+      ElenaVance: 'elena_vance',
+      ElenaGrey: 'elena_grey',
+      ElenaSingle: 'elena',
+      AlexPlayer: 'alex_frost',
+      AlexVance: 'alex_vance',
+      GraceMiller: 'grace_miller',
+      KiraAliasBram: 'kira',
+      BramOakhart: 'bram_oakhart',
+      AbsentArch: 'absent_arch',
+    }),
+    Names: Object.freeze({
+      Frost: 'Frost Vance',
+      Taryn: 'Taryn Velis',
+      Lysandra: 'Lady Lysandra Mirelen',
+      Morwen: 'Captain Morwen Thorne',
+      Sylphira: 'Sylphira Ashwind',
+      ElenaVance: 'Elena Vance',
+      ElenaGrey: 'Elena Grey',
+      ElenaSingle: 'Elena',
+      AlexPlayer: 'Alex Frost',
+      AlexVance: 'Alex Vance',
+      GraceMiller: 'Grace Miller',
+      KiraAliasBram: 'Kira Thorne',
+      BramOakhart: 'Bram Oakhart',
+      AbsentArch: 'Archon Malrik',
+    }),
+    Aliases: Object.freeze({
+      Taryn: Object.freeze(['Archivist']),
+      Lysandra: Object.freeze(['Lady Mirelen']),
+      Morwen: Object.freeze(['Shieldmaiden']),
+      Sylphira: Object.freeze(['Syl']),
+      KiraBram: Object.freeze(['Bram']),
+      TarynSelfAlias: Object.freeze(['Taryn']),
+      Empty: Object.freeze([]),
+    }),
+    NpcIds: Object.freeze({
+      Barkeep: 'npc-barkeep',
+      GraceWalkOn: 'npc-grace',
+    }),
+    NpcHandles: Object.freeze({
+      Barkeep: 'barkeep',
+      GraceWalkOn: 'grace',
+    }),
+    NpcNames: Object.freeze({
+      Barkeep: 'Old Garran',
+      GraceWalkOn: 'Grace',
+    }),
+    BeatGoals: Object.freeze({
+      Taryn: 'Check the seal',
+      Lysandra: 'Smooth over the room',
+      Morwen: 'Test the blade',
+      Sylphira: 'Snatch the bread',
+      Barkeep: 'Pour ale',
+    }),
+    Texts: Object.freeze({
+      DirectTwoAndThought: '"Taryn, check the wards. Syl, watch the door." ((I wonder if Morwen noticed.))',
+      HonorificAndAlias: 'Lady Mirelen, did the Archivist send word to Frost and Archon Malrik?',
+      AmbiguousFirstName: 'Elena, hand me the map.',
+      ExplicitFullName: 'Elena Vance, hand me the map.',
+      PlayerFirstNameAction: 'Alex stepped forward and checked the lock.',
+      ExplicitAlexVance: 'Alex Vance, check the lock.',
+      GraceWalkOnCall: 'Grace, pour another ale.',
+      GraceFullNameCall: 'Grace Miller, check the ledger.',
+      BramAliasCall: 'Bram, listen to this.',
+      TarynSelfCall: 'Taryn, check the wards.',
+      GenericRoomAction: 'I set the lantern on the oak table.',
+    }),
+  });
+
+  /**
+   * @returns {ReadonlyArray<object>}
+   */
+  function buildFourCastParty() {
+    const suite = A2_ROSTER_SUITE;
+    return Object.freeze([
+      Object.freeze({
+        id: suite.CharacterIds.Frost,
+        slug: suite.Slugs.Frost,
+        name: suite.Names.Frost,
+        aliases: suite.Aliases.Empty,
+        isPlayer: true,
+        archived: false,
+      }),
+      Object.freeze({
+        id: suite.CharacterIds.Taryn,
+        slug: suite.Slugs.Taryn,
+        name: suite.Names.Taryn,
+        aliases: suite.Aliases.Taryn,
+        isPlayer: false,
+        archived: false,
+      }),
+      Object.freeze({
+        id: suite.CharacterIds.Lysandra,
+        slug: suite.Slugs.Lysandra,
+        name: suite.Names.Lysandra,
+        aliases: suite.Aliases.Lysandra,
+        isPlayer: false,
+        archived: false,
+      }),
+      Object.freeze({
+        id: suite.CharacterIds.Morwen,
+        slug: suite.Slugs.Morwen,
+        name: suite.Names.Morwen,
+        aliases: suite.Aliases.Morwen,
+        isPlayer: false,
+        archived: false,
+      }),
+      Object.freeze({
+        id: suite.CharacterIds.Sylphira,
+        slug: suite.Slugs.Sylphira,
+        name: suite.Names.Sylphira,
+        aliases: suite.Aliases.Sylphira,
+        isPlayer: false,
+        archived: false,
+      }),
+      Object.freeze({
+        id: suite.CharacterIds.AbsentArch,
+        slug: suite.Slugs.AbsentArch,
+        name: suite.Names.AbsentArch,
+        aliases: suite.Aliases.Empty,
+        isPlayer: false,
+        archived: false,
+      }),
+    ]);
+  }
+
+  /**
+   * @returns {SceneRoster}
+   * @throws {TypeError | RangeError}
+   */
+  function buildFourCastRoster() {
+    const suite = A2_ROSTER_SUITE;
+    return SceneRoster.fromState({
+      characters: buildFourCastParty(),
+      playerCharacterId: suite.CharacterIds.Frost,
+      preState: {
+        presentIds: [
+          suite.CharacterIds.Frost,
+          suite.CharacterIds.Taryn,
+          suite.CharacterIds.Lysandra,
+          suite.CharacterIds.Morwen,
+        ],
+        remoteIds: [suite.CharacterIds.Sylphira],
+      },
+      preEncounterNpcs: [
+        {
+          id: suite.NpcIds.Barkeep,
+          handle: suite.NpcHandles.Barkeep,
+          name: suite.NpcNames.Barkeep,
+          presence: EncounterNpcPresence.Active,
+          active: true,
+        },
+      ],
+    });
+  }
+
+  it('matches present/remote names, aliases, and unique first names while stripping private thoughts and avoiding collisions', () => {
+    const suite = A2_ROSTER_SUITE;
+    const party = buildFourCastParty();
+    const activeParticipants = [
+      suite.CharacterIds.Frost,
+      suite.CharacterIds.Taryn,
+      suite.CharacterIds.Lysandra,
+      suite.CharacterIds.Morwen,
+      suite.CharacterIds.Sylphira,
+    ];
+
+    const directMatches = SceneRoster.findAddressedCastIds({
+      playerText: suite.Texts.DirectTwoAndThought,
+      characters: party,
+      participantIds: activeParticipants,
+      playerCharacterId: suite.CharacterIds.Frost,
+    });
+    assert.deepEqual(directMatches, [suite.CharacterIds.Taryn, suite.CharacterIds.Sylphira]);
+
+    const aliasMatches = SceneRoster.findAddressedCastIds({
+      playerText: suite.Texts.HonorificAndAlias,
+      characters: party,
+      participantIds: new Set(activeParticipants),
+      playerCharacterId: suite.CharacterIds.Frost,
+    });
+    assert.deepEqual(aliasMatches, [suite.CharacterIds.Taryn, suite.CharacterIds.Lysandra]);
+
+    const collisionChars = [
+      {
+        id: suite.CharacterIds.ElenaVance,
+        slug: suite.Slugs.ElenaVance,
+        name: suite.Names.ElenaVance,
+        aliases: suite.Aliases.Empty,
+        isPlayer: false,
+        archived: false,
+      },
+      {
+        id: suite.CharacterIds.ElenaGrey,
+        slug: suite.Slugs.ElenaGrey,
+        name: suite.Names.ElenaGrey,
+        aliases: suite.Aliases.Empty,
+        isPlayer: false,
+        archived: false,
+      },
+    ];
+    const collisionParticipants = [suite.CharacterIds.ElenaVance, suite.CharacterIds.ElenaGrey];
+    assert.deepEqual(
+      SceneRoster.findAddressedCastIds({
+        playerText: suite.Texts.AmbiguousFirstName,
+        characters: collisionChars,
+        participantIds: collisionParticipants,
+      }),
+      [],
+    );
+    assert.deepEqual(
+      SceneRoster.findAddressedCastIds({
+        playerText: suite.Texts.ExplicitFullName,
+        characters: collisionChars,
+        participantIds: collisionParticipants,
+      }),
+      [suite.CharacterIds.ElenaVance],
+    );
+
+    assert.throws(() => SceneRoster.findAddressedCastIds(null), TypeError);
+    assert.throws(
+      () => SceneRoster.findAddressedCastIds({ playerText: suite.InvalidNumber, characters: party, participantIds: activeParticipants }),
+      TypeError,
+    );
+    assert.throws(
+      () => SceneRoster.findAddressedCastIds({ playerText: suite.Texts.GenericRoomAction, characters: suite.InvalidNotArray, participantIds: activeParticipants }),
+      TypeError,
+    );
+    assert.throws(
+      () => SceneRoster.findAddressedCastIds({ playerText: suite.Texts.GenericRoomAction, characters: party, participantIds: suite.InvalidNotArray }),
+      TypeError,
+    );
+    assert.throws(
+      () => SceneRoster.findAddressedCastIds({ playerText: suite.Texts.GenericRoomAction, characters: party, participantIds: activeParticipants, playerCharacterId: suite.BlankText }),
+      RangeError,
+    );
+    assert.throws(
+      () => SceneRoster.findAddressedCastIds({ playerText: suite.Texts.GenericRoomAction, characters: party, participantIds: activeParticipants, encounterNpcs: suite.InvalidNotArray }),
+      TypeError,
+    );
+  });
+
+  it('blocks first-name false matches across player name, single-word cast, cast alias, and active walk-on NPC collisions without self-colliding', () => {
+    const suite = A2_ROSTER_SUITE;
+
+    const playerCollisionChars = [
+      {
+        id: suite.CharacterIds.AlexPlayer,
+        slug: suite.Slugs.AlexPlayer,
+        name: suite.Names.AlexPlayer,
+        aliases: suite.Aliases.Empty,
+        isPlayer: true,
+        archived: false,
+      },
+      {
+        id: suite.CharacterIds.AlexVance,
+        slug: suite.Slugs.AlexVance,
+        name: suite.Names.AlexVance,
+        aliases: suite.Aliases.Empty,
+        isPlayer: false,
+        archived: false,
+      },
+    ];
+    const alexParticipants = [suite.CharacterIds.AlexPlayer, suite.CharacterIds.AlexVance];
+    assert.deepEqual(
+      SceneRoster.findAddressedCastIds({
+        playerText: suite.Texts.PlayerFirstNameAction,
+        characters: playerCollisionChars,
+        participantIds: alexParticipants,
+        playerCharacterId: suite.CharacterIds.AlexPlayer,
+      }),
+      [],
+    );
+    assert.deepEqual(
+      SceneRoster.findAddressedCastIds({
+        playerText: suite.Texts.ExplicitAlexVance,
+        characters: playerCollisionChars,
+        participantIds: alexParticipants,
+        playerCharacterId: suite.CharacterIds.AlexPlayer,
+      }),
+      [suite.CharacterIds.AlexVance],
+    );
+
+    const singleVsMultiChars = [
+      {
+        id: suite.CharacterIds.ElenaSingle,
+        slug: suite.Slugs.ElenaSingle,
+        name: suite.Names.ElenaSingle,
+        aliases: suite.Aliases.Empty,
+        isPlayer: false,
+        archived: false,
+      },
+      {
+        id: suite.CharacterIds.ElenaVance,
+        slug: suite.Slugs.ElenaVance,
+        name: suite.Names.ElenaVance,
+        aliases: suite.Aliases.Empty,
+        isPlayer: false,
+        archived: false,
+      },
+    ];
+    assert.deepEqual(
+      SceneRoster.findAddressedCastIds({
+        playerText: suite.Texts.AmbiguousFirstName,
+        characters: singleVsMultiChars,
+        participantIds: [suite.CharacterIds.ElenaSingle, suite.CharacterIds.ElenaVance],
+      }),
+      [suite.CharacterIds.ElenaSingle],
+    );
+
+    const aliasCollisionChars = [
+      {
+        id: suite.CharacterIds.KiraAliasBram,
+        slug: suite.Slugs.KiraAliasBram,
+        name: suite.Names.KiraAliasBram,
+        aliases: suite.Aliases.KiraBram,
+        isPlayer: false,
+        archived: false,
+      },
+      {
+        id: suite.CharacterIds.BramOakhart,
+        slug: suite.Slugs.BramOakhart,
+        name: suite.Names.BramOakhart,
+        aliases: suite.Aliases.Empty,
+        isPlayer: false,
+        archived: false,
+      },
+    ];
+    assert.deepEqual(
+      SceneRoster.findAddressedCastIds({
+        playerText: suite.Texts.BramAliasCall,
+        characters: aliasCollisionChars,
+        participantIds: [suite.CharacterIds.KiraAliasBram, suite.CharacterIds.BramOakhart],
+      }),
+      [suite.CharacterIds.KiraAliasBram],
+    );
+
+    const selfAliasChars = [
+      {
+        id: suite.CharacterIds.Taryn,
+        slug: suite.Slugs.Taryn,
+        name: suite.Names.Taryn,
+        aliases: suite.Aliases.TarynSelfAlias,
+        isPlayer: false,
+        archived: false,
+      },
+    ];
+    assert.deepEqual(
+      SceneRoster.findAddressedCastIds({
+        playerText: suite.Texts.TarynSelfCall,
+        characters: selfAliasChars,
+        participantIds: [suite.CharacterIds.Taryn],
+      }),
+      [suite.CharacterIds.Taryn],
+    );
+
+    const walkOnCollisionChars = [
+      {
+        id: suite.CharacterIds.GraceMiller,
+        slug: suite.Slugs.GraceMiller,
+        name: suite.Names.GraceMiller,
+        aliases: suite.Aliases.Empty,
+        isPlayer: false,
+        archived: false,
+      },
+    ];
+    const activeWalkOn = [
+      {
+        id: suite.NpcIds.GraceWalkOn,
+        handle: suite.NpcHandles.GraceWalkOn,
+        name: suite.NpcNames.GraceWalkOn,
+        presence: EncounterNpcPresence.Active,
+        active: true,
+      },
+    ];
+    const departedWalkOn = [
+      {
+        id: suite.NpcIds.GraceWalkOn,
+        handle: suite.NpcHandles.GraceWalkOn,
+        name: suite.NpcNames.GraceWalkOn,
+        presence: EncounterNpcPresence.Departed,
+        active: false,
+      },
+    ];
+    assert.deepEqual(
+      SceneRoster.findAddressedCastIds({
+        playerText: suite.Texts.GraceWalkOnCall,
+        characters: walkOnCollisionChars,
+        participantIds: [suite.CharacterIds.GraceMiller],
+        encounterNpcs: activeWalkOn,
+      }),
+      [],
+    );
+    assert.deepEqual(
+      SceneRoster.findAddressedCastIds({
+        playerText: suite.Texts.GraceFullNameCall,
+        characters: walkOnCollisionChars,
+        participantIds: [suite.CharacterIds.GraceMiller],
+        encounterNpcs: activeWalkOn,
+      }),
+      [suite.CharacterIds.GraceMiller],
+    );
+    assert.deepEqual(
+      SceneRoster.findAddressedCastIds({
+        playerText: suite.Texts.GraceWalkOnCall,
+        characters: walkOnCollisionChars,
+        participantIds: [suite.CharacterIds.GraceMiller],
+        encounterNpcs: departedWalkOn,
+      }),
+      [suite.CharacterIds.GraceMiller],
+    );
+  });
+
+  it('enforces pacing ceilings across focused_one, intimate_deep, group_banter, full_group, and protects/synthesizes addressed cast', () => {
+    const suite = A2_ROSTER_SUITE;
+    const preRoster = buildFourCastRoster();
+    const playerChar = buildFourCastParty()[suite.Zero];
+    const fourDirections = [
+      { to: suite.Slugs.Taryn, beatGoal: suite.BeatGoals.Taryn },
+      { to: suite.Slugs.Lysandra, beatGoal: suite.BeatGoals.Lysandra },
+      { to: suite.Slugs.Morwen, beatGoal: suite.BeatGoals.Morwen },
+      { to: suite.Slugs.Sylphira, beatGoal: suite.BeatGoals.Sylphira },
+    ];
+
+    const focusedClamped = SceneRoster.applyPlan({
+      preRoster,
+      plan: { rawDirections: fourDirections },
+      mode: TurnMode.Normal,
+      playerChar,
+      pacing: SceneRoster.Settings.Pacing.FocusedOne,
+      sceneNumber: suite.SceneNumber,
+      turnSeq: suite.TurnSeq,
+      nowIso: suite.NowIso,
+    });
+    assert.equal(focusedClamped.effectiveResponderCap, suite.One);
+    assert.deepEqual(
+      focusedClamped.responders.map((entry) => entry.slug),
+      [suite.Slugs.Taryn],
+    );
+
+    const focusedAddressedTwo = SceneRoster.applyPlan({
+      preRoster,
+      plan: { rawDirections: fourDirections },
+      mode: TurnMode.Normal,
+      playerChar,
+      addressedCastIds: [suite.CharacterIds.Morwen, suite.CharacterIds.Sylphira],
+      pacing: SceneRoster.Settings.Pacing.FocusedOne,
+      sceneNumber: suite.SceneNumber,
+      turnSeq: suite.TurnSeq,
+      nowIso: suite.NowIso,
+    });
+    assert.equal(focusedAddressedTwo.effectiveResponderCap, suite.Two);
+    assert.deepEqual(
+      focusedAddressedTwo.responders.map((entry) => entry.slug),
+      [suite.Slugs.Morwen, suite.Slugs.Sylphira],
+    );
+
+    const synthesizedOmitted = SceneRoster.applyPlan({
+      preRoster,
+      plan: {
+        rawDirections: [{ to: suite.Slugs.Taryn, beatGoal: suite.BeatGoals.Taryn }],
+      },
+      mode: TurnMode.Normal,
+      playerChar,
+      addressedCastIds: [suite.CharacterIds.Morwen, suite.CharacterIds.Morwen],
+      pacing: SceneRoster.Settings.Pacing.FocusedOne,
+      sceneNumber: suite.SceneNumber,
+      turnSeq: suite.TurnSeq,
+      nowIso: suite.NowIso,
+    });
+    assert.equal(synthesizedOmitted.effectiveResponderCap, suite.One);
+    assert.equal(synthesizedOmitted.responders.length, suite.One);
+    assert.equal(synthesizedOmitted.responders[suite.Zero].characterId, suite.CharacterIds.Morwen);
+    assert.equal(synthesizedOmitted.responders[suite.Zero].slug, suite.Slugs.Morwen);
+    assert.equal(synthesizedOmitted.responders[suite.Zero].name, suite.Names.Morwen);
+    assert.equal(synthesizedOmitted.responders[suite.Zero].reacting, SceneRoster.Settings.ReactingPlayer);
+    assert.equal(synthesizedOmitted.responders[suite.Zero].beatGoal, suite.EmptyText);
+
+    const intimateResult = SceneRoster.applyPlan({
+      preRoster,
+      plan: { rawDirections: fourDirections },
+      mode: TurnMode.Normal,
+      playerChar,
+      pacing: SceneRoster.Settings.Pacing.IntimateDeep,
+      sceneNumber: suite.SceneNumber,
+      turnSeq: suite.TurnSeq,
+      nowIso: suite.NowIso,
+    });
+    assert.equal(intimateResult.effectiveResponderCap, suite.Two);
+    assert.deepEqual(
+      intimateResult.responders.map((entry) => entry.slug),
+      [suite.Slugs.Taryn, suite.Slugs.Lysandra],
+    );
+
+    const groupBanterResult = SceneRoster.applyPlan({
+      preRoster,
+      plan: { rawDirections: fourDirections },
+      mode: TurnMode.Normal,
+      playerChar,
+      pacing: SceneRoster.Settings.Pacing.GroupBanter,
+      sceneNumber: suite.SceneNumber,
+      turnSeq: suite.TurnSeq,
+      nowIso: suite.NowIso,
+    });
+    assert.equal(groupBanterResult.effectiveResponderCap, suite.Three);
+    assert.deepEqual(
+      groupBanterResult.responders.map((entry) => entry.slug),
+      [suite.Slugs.Taryn, suite.Slugs.Lysandra, suite.Slugs.Morwen],
+    );
+
+    const fullGroupResult = SceneRoster.applyPlan({
+      preRoster,
+      plan: { rawDirections: fourDirections },
+      mode: TurnMode.Normal,
+      playerChar,
+      pacing: SceneRoster.Settings.Pacing.FullGroup,
+      sceneNumber: suite.SceneNumber,
+      turnSeq: suite.TurnSeq,
+      nowIso: suite.NowIso,
+    });
+    assert.equal(fullGroupResult.effectiveResponderCap, null);
+    assert.equal(fullGroupResult.responders.length, suite.Four);
+
+    const hardMaxCapped = SceneRoster.applyPlan({
+      preRoster,
+      plan: { rawDirections: fourDirections },
+      mode: TurnMode.Normal,
+      playerChar,
+      addressedCastIds: [suite.CharacterIds.Morwen, suite.CharacterIds.Sylphira],
+      maxResponders: suite.One,
+      pacing: SceneRoster.Settings.Pacing.FullGroup,
+      sceneNumber: suite.SceneNumber,
+      turnSeq: suite.TurnSeq,
+      nowIso: suite.NowIso,
+    });
+    assert.equal(hardMaxCapped.effectiveResponderCap, suite.One);
+    assert.deepEqual(
+      hardMaxCapped.responders.map((entry) => entry.slug),
+      [suite.Slugs.Morwen],
+    );
+
+    assert.throws(
+      () => SceneRoster.applyPlan({
+        preRoster,
+        plan: { rawDirections: [] },
+        mode: TurnMode.Normal,
+        addressedCastIds: suite.InvalidNotArray,
+        sceneNumber: suite.SceneNumber,
+      }),
+      TypeError,
+    );
+  });
+
+  it('handles narrator_only walk-on preservation, cutaway player-absent drop, and in-scene addressed preservation', () => {
+    const suite = A2_ROSTER_SUITE;
+    const preRoster = buildFourCastRoster();
+    const playerChar = buildFourCastParty()[suite.Zero];
+
+    const cutawayResult = SceneRoster.applyPlan({
+      preRoster,
+      plan: {
+        npcLeaves: [suite.Slugs.Frost],
+        rawDirections: [
+          { to: suite.Slugs.Taryn, beatGoal: suite.BeatGoals.Taryn },
+          { to: suite.NpcHandles.Barkeep, beatGoal: suite.BeatGoals.Barkeep },
+        ],
+      },
+      mode: TurnMode.Narrator,
+      playerChar,
+      userInputKind: SceneRoster.Settings.InputKind.NarratorDirection,
+      addressedCastIds: [suite.CharacterIds.Taryn],
+      pacing: SceneRoster.Settings.Pacing.NarratorOnly,
+      sceneNumber: suite.SceneNumber,
+      turnSeq: suite.TurnSeq,
+      nowIso: suite.NowIso,
+    });
+    assert.equal(cutawayResult.effectiveResponderCap, suite.Zero);
+    assert.deepEqual(cutawayResult.responders, []);
+    assert.equal(cutawayResult.walkOnDirections.length, suite.One);
+    assert.equal(cutawayResult.walkOnDirections[suite.Zero].handle, suite.NpcHandles.Barkeep);
+
+    const inSceneAddressedNarratorOnly = SceneRoster.applyPlan({
+      preRoster,
+      plan: {
+        rawDirections: [
+          { to: suite.Slugs.Lysandra, beatGoal: suite.BeatGoals.Lysandra },
+          { to: suite.NpcHandles.Barkeep, beatGoal: suite.BeatGoals.Barkeep },
+        ],
+      },
+      mode: TurnMode.Normal,
+      playerChar,
+      addressedCastIds: [suite.CharacterIds.Taryn],
+      pacing: SceneRoster.Settings.Pacing.NarratorOnly,
+      sceneNumber: suite.SceneNumber,
+      turnSeq: suite.TurnSeq,
+      nowIso: suite.NowIso,
+    });
+    assert.equal(inSceneAddressedNarratorOnly.effectiveResponderCap, suite.One);
+    assert.deepEqual(
+      inSceneAddressedNarratorOnly.responders.map((entry) => entry.slug),
+      [suite.Slugs.Taryn],
+    );
+    assert.equal(inSceneAddressedNarratorOnly.walkOnDirections.length, suite.One);
   });
 });

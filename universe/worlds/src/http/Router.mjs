@@ -56,6 +56,7 @@ export class Router {
     'maxRepliesPerCharacter',
     'replyReserve',
     'brainRoundTurns',
+    SqliteStore.Settings.BrainRoundAutoApplyKey,
     SqliteStore.Settings.SoloDirectorHistoryTurnsKey,
     SqliteStore.Settings.BookPassIntervalKey,
     SqliteStore.Settings.AvatarImageModelKey,
@@ -261,6 +262,7 @@ export class Router {
       'encounterPublicOdds',
       'encounterPrivateOdds',
       'scribeInterval',
+      SqliteStore.Settings.BrainAutoApplyField,
       'timeRollOdds',
       'autoAdvanceClock',
       'sceneState',
@@ -489,6 +491,26 @@ export class Router {
       Unavailable: 'Book pass service is not available.',
       InvalidSceneNumber: 'sceneNumber must be a positive integer.',
       ModelNotConfigured: 'Book pass model is not configured.',
+    }),
+  });
+  static #BookConceal = Object.freeze({
+    BookSegment: 'book',
+    Segment: 'conceal',
+    Label: 'bookConceal',
+    AllowedKeys: Object.freeze(['factId', 'knowerSubjectIds']),
+    MethodPost: 'POST',
+    SegmentCount: 5,
+    RouteIndex: 3,
+    SubRouteIndex: 4,
+    StatusOk: 200,
+    StatusBadRequest: 400,
+    StatusConflict: 409,
+    StatusMethodNotAllowed: 405,
+    Zero: 0,
+    Messages: Object.freeze({
+      MethodNotAllowed: 'Method not allowed.',
+      InvalidFactId: 'factId must be a non-empty string.',
+      InvalidKnowers: 'knowerSubjectIds must be a non-empty array of non-empty strings.',
     }),
   });
   static #Logging = Object.freeze({
@@ -1556,16 +1578,21 @@ export class Router {
           let characters = created.characters;
           if (created.campaign.campaignType === CampaignType.Ensemble && characters.length > Router.#Solo.Zero) {
             characters = this.#store.runTransaction(() => {
-              const firstPass = created.characters.map((character) => {
-                return this.#syncCharacterInBook(created.campaign.id, character, CharacterCard.empty());
-              });
-              if (this.#store.getScribeBook(created.campaign.id) === null) {
-                return firstPass;
+              const hasAppearanceToFile = created.characters.some(
+                (character) =>
+                  !character.archived &&
+                  CardFiling.changedFields(CharacterCard.empty(), character.card).length > Router.#Solo.Zero,
+              );
+              if (!hasAppearanceToFile && this.#store.getScribeBook(created.campaign.id) === null) {
+                return created.characters;
               }
-              return firstPass.map((character) => {
-                if (character.scribeSubjectId !== null) {
+              const withSubjects = created.characters.map((character) => {
+                if (character.archived && character.scribeSubjectId === null) {
                   return character;
                 }
+                return this.#syncCharacterSubjectInBook(created.campaign.id, character);
+              });
+              return withSubjects.map((character) => {
                 return this.#syncCharacterInBook(created.campaign.id, character, CharacterCard.empty());
               });
             });
@@ -1789,6 +1816,9 @@ export class Router {
                 'tier',
                 'modelOverride',
                 'card',
+                SqliteStore.Settings.GlossaryFieldNames.KnowledgeDomains,
+                SqliteStore.Settings.CharacterRelationFields.KnownGlossaryIds,
+                SqliteStore.Settings.CharacterRelationFields.KnownHiddenFeatureCharacterIds,
                 'avatarToken',
                 'avatarInitials',
                 'archived',
@@ -1815,6 +1845,10 @@ export class Router {
                 if (typeof body.name === 'string' && body.name.trim().length > 0) {
                   this.#store.assertUniqueCharacterName(campaignId, body.name);
                 }
+                const affectedSubjects = this.#snapshotHiddenFeatureSubjects(
+                  campaignId,
+                  body.knownHiddenFeatureCharacterIds,
+                );
                 let character = this.#store.createCharacter(campaignId, body);
                 const latestCampaign = this.#store.getCampaign(campaignId);
                 if (character.isPlayer && latestCampaign !== null) {
@@ -1827,6 +1861,8 @@ export class Router {
                   this.#store.updateCampaign(campaignId, { playerCharacterId: character.id });
                 }
                 character = this.#syncCharacterInBook(campaignId, character, CharacterCard.empty());
+                character = this.#ensureKnowerSubjectIfNeeded(campaignId, character, affectedSubjects);
+                this.#resyncHiddenFeatureSubjects(campaignId, affectedSubjects);
                 return { ...character, bookHints: this.#bookHints(campaignId, character) };
               });
             });
@@ -2325,6 +2361,9 @@ export class Router {
                 'tier',
                 'modelOverride',
                 'card',
+                SqliteStore.Settings.GlossaryFieldNames.KnowledgeDomains,
+                SqliteStore.Settings.CharacterRelationFields.KnownGlossaryIds,
+                SqliteStore.Settings.CharacterRelationFields.KnownHiddenFeatureCharacterIds,
                 'avatarToken',
                 'avatarInitials',
                 'archived',
@@ -2363,6 +2402,32 @@ export class Router {
                   ? { ...body, isPlayer: false }
                   : body;
 
+                let affectedSubjects = [];
+                if (Array.isArray(body.knownHiddenFeatureCharacterIds)) {
+                  const previousSubjectIds = new Set(freshExisting.knownHiddenFeatureCharacterIds);
+                  const nextSubjectIds = new Set();
+                  for (const candidateId of body.knownHiddenFeatureCharacterIds) {
+                    if (
+                      typeof candidateId === SqliteStore.Settings.StringType &&
+                      candidateId.trim().length > Router.#Solo.Zero
+                    ) {
+                      nextSubjectIds.add(candidateId.trim());
+                    }
+                  }
+                  const changedSubjectIds = [];
+                  for (const previousId of previousSubjectIds) {
+                    if (!nextSubjectIds.has(previousId)) {
+                      changedSubjectIds.push(previousId);
+                    }
+                  }
+                  for (const nextId of nextSubjectIds) {
+                    if (!previousSubjectIds.has(nextId)) {
+                      changedSubjectIds.push(nextId);
+                    }
+                  }
+                  affectedSubjects = this.#snapshotHiddenFeatureSubjects(campaignId, changedSubjectIds);
+                }
+
                 let character = this.#store.updateCharacter(campaignId, characterId, effectivePatch);
                 if (character === null) {
                   throw this.#createHttpError(404, `Character not found: ${characterId}`);
@@ -2381,7 +2446,32 @@ export class Router {
                 } else if (!character.isPlayer && latestCampaign !== null && latestCampaign.playerCharacterId === character.id) {
                   this.#store.updateCampaign(campaignId, { playerCharacterId: null });
                 }
+                const isUnarchiving = freshExisting.archived === true && body.archived === false;
+                if (isUnarchiving && character.knownHiddenFeatureCharacterIds.length > Router.#Solo.Zero) {
+                  const alreadyAffectedIds = new Set(affectedSubjects.map((snapshot) => snapshot.id));
+                  for (const linkedSubjectId of character.knownHiddenFeatureCharacterIds) {
+                    if (alreadyAffectedIds.has(linkedSubjectId)) {
+                      continue;
+                    }
+                    const linkedSubject = this.#store.getCharacter(campaignId, linkedSubjectId);
+                    if (linkedSubject !== null) {
+                      const priorKnowers = linkedSubject.card.hiddenFeaturesKnownBy.filter(
+                        (knowerId) => knowerId !== character.id,
+                      );
+                      affectedSubjects.push({
+                        id: linkedSubject.id,
+                        beforeCard: new CharacterCard({
+                          ...linkedSubject.card.toObject(),
+                          hiddenFeaturesKnownBy: priorKnowers,
+                        }),
+                      });
+                      alreadyAffectedIds.add(linkedSubject.id);
+                    }
+                  }
+                }
                 character = this.#syncCharacterInBook(campaignId, character, freshExisting.card);
+                character = this.#ensureKnowerSubjectIfNeeded(campaignId, character, affectedSubjects);
+                this.#resyncHiddenFeatureSubjects(campaignId, affectedSubjects);
                 return { ...character, bookHints: this.#bookHints(campaignId, character) };
               });
             });
@@ -2398,7 +2488,22 @@ export class Router {
             this.#requireIdleCampaign(campaignId);
             const deleted = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
               await this.#awaitCampaignBookkeeping(campaignId);
-              return this.#store.deleteCharacter(campaignId, characterId);
+              return this.#store.runTransaction(() => {
+                const freshExisting = this.#store.getCharacter(campaignId, characterId);
+                if (freshExisting === null) {
+                  return false;
+                }
+                const affectedSubjects = this.#snapshotHiddenFeatureSubjects(
+                  campaignId,
+                  freshExisting.knownHiddenFeatureCharacterIds,
+                );
+                const wasDeleted = this.#store.deleteCharacter(campaignId, characterId);
+                if (!wasDeleted) {
+                  return false;
+                }
+                this.#resyncHiddenFeatureSubjects(campaignId, affectedSubjects);
+                return true;
+              });
             });
             if (!deleted) {
               throw this.#createHttpError(404, `Character not found: ${characterId}`);
@@ -3044,6 +3149,90 @@ export class Router {
           return;
         }
 
+        if (
+          segments.length === Router.#BookConceal.SegmentCount &&
+          segments[Router.#BookConceal.RouteIndex] === Router.#BookConceal.BookSegment &&
+          segments[Router.#BookConceal.SubRouteIndex] === Router.#BookConceal.Segment
+        ) {
+          const concealConfig = Router.#BookConceal;
+          if (method !== concealConfig.MethodPost) {
+            this.#sendJson(response, concealConfig.StatusMethodNotAllowed, {
+              error: concealConfig.Messages.MethodNotAllowed,
+            });
+            return;
+          }
+          this.#requireEnsembleCampaign(campaignId);
+          const body = await Security.readJsonBody(request);
+          this.#assertAllowedKeys(body, concealConfig.AllowedKeys, concealConfig.Label);
+          if (
+            typeof body.factId !== Router.#Logging.TypeNames.String ||
+            body.factId.trim().length === concealConfig.Zero
+          ) {
+            throw this.#createHttpError(concealConfig.StatusBadRequest, concealConfig.Messages.InvalidFactId);
+          }
+          if (
+            !Array.isArray(body.knowerSubjectIds) ||
+            body.knowerSubjectIds.length === concealConfig.Zero ||
+            body.knowerSubjectIds.some(
+              (knowerId) =>
+                typeof knowerId !== Router.#Logging.TypeNames.String ||
+                knowerId.trim().length === concealConfig.Zero,
+            )
+          ) {
+            throw this.#createHttpError(concealConfig.StatusBadRequest, concealConfig.Messages.InvalidKnowers);
+          }
+          this.#requireIdleCampaign(campaignId);
+          if (
+            typeof this.#turnEngine.getBookkeepingStatus === Router.#Bookkeeping.FunctionType &&
+            this.#turnEngine.getBookkeepingStatus(campaignId)?.pending === true
+          ) {
+            throw this.#createHttpError(concealConfig.StatusConflict, Router.#CampaignBusyMessage);
+          }
+          const trimmedFactId = body.factId.trim();
+          const trimmedKnowers = body.knowerSubjectIds.map((knowerId) => knowerId.trim());
+          try {
+            const concealed = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+              await this.#awaitCampaignBookkeeping(campaignId);
+              return this.#scribeService.concealFact({
+                campaignId,
+                factId: trimmedFactId,
+                knowerSubjectIds: trimmedKnowers,
+              });
+            });
+            const subjectLabels = ScribeAnalyzer.labels(concealed.state);
+            const knownByLabels = concealed.knowers.map((subjectId) => subjectLabels.get(subjectId) ?? subjectId);
+            this.#sendJson(response, concealConfig.StatusOk, {
+              ok: true,
+              factId: concealed.factId,
+              knowers: concealed.knowers,
+              book: {
+                revision: concealed.log.revision,
+                factId: concealed.factId,
+                knowers: concealed.knowers,
+                knownByLabels,
+              },
+            });
+          } catch (concealError) {
+            if (concealError instanceof Error) {
+              if (
+                concealError.message === ScribeLogCore.Settings.StaleState ||
+                concealError.message.includes(ScribeLogCore.Settings.StaleState)
+              ) {
+                throw this.#createHttpError(concealConfig.StatusConflict, concealError.message);
+              }
+              if (
+                concealError instanceof TypeError ||
+                concealError instanceof RangeError ||
+                Object.values(ScribeLogCore.Reason).includes(concealError.message)
+              ) {
+                throw this.#createHttpError(concealConfig.StatusBadRequest, concealError.message);
+              }
+            }
+            throw concealError;
+          }
+          return;
+        }
+
         if (segments.length === 5 && segments[3] === 'memory' && segments[4] === 'muse') {
           if (method !== 'POST') {
             this.#sendJson(response, 405, { error: 'Method not allowed.' });
@@ -3218,6 +3407,7 @@ export class Router {
           this.#sendJson(response, Router.#Solo.Status.Ok, {
             groups: RuleGroups.group(this.#store.listCampaignRules(campaignId)),
             sceneStyles: this.#store.getCampaignSceneStyles(campaignId),
+            customizedStyles: this.#store.listCampaignCustomizedSceneStyles(campaignId),
           });
           return;
         }
@@ -4720,28 +4910,83 @@ export class Router {
 
   /**
    * @param {string} campaignId
+   * @param {unknown} rawSubjectIds
+   * @returns {Array<{id: string, beforeCard: CharacterCard}>}
+   * @throws {RangeError}
+   */
+  #snapshotHiddenFeatureSubjects(campaignId, rawSubjectIds) {
+    if (!Array.isArray(rawSubjectIds) || rawSubjectIds.length === Router.#Solo.Zero) {
+      return [];
+    }
+    const seenIds = new Set();
+    const snapshots = [];
+    for (const candidateId of rawSubjectIds) {
+      if (typeof candidateId !== SqliteStore.Settings.StringType) {
+        continue;
+      }
+      const trimmedId = candidateId.trim();
+      if (trimmedId.length === Router.#Solo.Zero || seenIds.has(trimmedId)) {
+        continue;
+      }
+      seenIds.add(trimmedId);
+      const subject = this.#store.getCharacter(campaignId, trimmedId);
+      if (subject !== null) {
+        snapshots.push({ id: subject.id, beforeCard: subject.card });
+      }
+    }
+    return snapshots;
+  }
+
+  /**
+   * @param {string} campaignId
    * @param {object} character
-   * @param {CharacterCard} before
+   * @param {ReadonlyArray<{id: string, beforeCard: CharacterCard}>} subjectSnapshots
    * @returns {object}
    * @throws {Error}
    */
-  #syncCharacterInBook(campaignId, character, before) {
-    const bookRow = this.#store.getScribeBook(campaignId);
-    const baseline = character.scribeSubjectId === null ? CharacterCard.empty() : before;
-    const appearanceChanged = CardFiling.changedFields(baseline, character.card).length > 0;
-    if (bookRow === null && !appearanceChanged) {
-      return character;
+  #ensureKnowerSubjectIfNeeded(campaignId, character, subjectSnapshots) {
+    if (
+      subjectSnapshots.length > Router.#Solo.Zero &&
+      character.scribeSubjectId === null &&
+      !character.archived &&
+      subjectSnapshots.some(
+        (snapshot) => snapshot.beforeCard.hiddenFeatures.trim().length > Router.#Solo.Zero,
+      )
+    ) {
+      return this.#syncCharacterSubjectInBook(campaignId, character);
     }
-    if (character.archived && character.scribeSubjectId === null) {
-      return character;
+    return character;
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {ReadonlyArray<{id: string, beforeCard: CharacterCard}>} subjectSnapshots
+   * @returns {void}
+   * @throws {Error}
+   */
+  #resyncHiddenFeatureSubjects(campaignId, subjectSnapshots) {
+    for (const snapshot of subjectSnapshots) {
+      const updatedSubject = this.#store.getCharacter(campaignId, snapshot.id);
+      if (updatedSubject !== null) {
+        this.#syncCharacterInBook(campaignId, updatedSubject, snapshot.beforeCard);
+      }
     }
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {object} character
+   * @returns {object}
+   * @throws {Error}
+   */
+  #syncCharacterSubjectInBook(campaignId, character) {
     const loaded = this.#scribeService.loadState(campaignId);
     const excludeSubjectIds = new Set();
     for (const otherCharacter of this.#scribeService.listAllCharacters(campaignId)) {
       if (
         otherCharacter.id !== character.id &&
-        typeof otherCharacter.scribeSubjectId === 'string' &&
-        otherCharacter.scribeSubjectId.trim().length > 0
+        typeof otherCharacter.scribeSubjectId === SqliteStore.Settings.StringType &&
+        otherCharacter.scribeSubjectId.trim().length > Router.#Solo.Zero
       ) {
         const trimmedId = otherCharacter.scribeSubjectId.trim();
         excludeSubjectIds.add(trimmedId);
@@ -4762,21 +5007,52 @@ export class Router {
         dirty: loaded.dirty,
       });
     }
-    let synchronized = character;
     if (character.scribeSubjectId !== synced.subjectId) {
       const updated = this.#store.updateCharacter(campaignId, character.id, {
         scribeSubjectId: synced.subjectId,
       });
       if (updated !== null) {
-        synchronized = updated;
+        return updated;
       }
     }
+    return character;
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {object} character
+   * @param {CharacterCard} before
+   * @returns {object}
+   * @throws {Error}
+   */
+  #syncCharacterInBook(campaignId, character, before) {
+    const bookRow = this.#store.getScribeBook(campaignId);
+    const baseline = character.scribeSubjectId === null ? CharacterCard.empty() : before;
+    const appearanceChanged = CardFiling.changedFields(baseline, character.card).length > Router.#Solo.Zero;
+    if (bookRow === null && !appearanceChanged) {
+      return character;
+    }
+    if (character.archived && character.scribeSubjectId === null) {
+      return character;
+    }
+    const synchronized = this.#syncCharacterSubjectInBook(campaignId, character);
     if (!appearanceChanged) {
       return synchronized;
     }
+    if (
+      synchronized.card.hiddenFeatures.trim().length > Router.#Solo.Zero &&
+      synchronized.card.hiddenFeaturesKnownBy.length > Router.#Solo.Zero
+    ) {
+      for (const knowerId of synchronized.card.hiddenFeaturesKnownBy) {
+        const knower = this.#store.getCharacter(campaignId, knowerId);
+        if (knower !== null && !knower.archived && knower.scribeSubjectId === null) {
+          this.#syncCharacterSubjectInBook(campaignId, knower);
+        }
+      }
+    }
     const filedCard = this.#scribeService.fileCardAppearance({
       campaignId,
-      subjectId: synced.subjectId,
+      subjectId: synchronized.scribeSubjectId,
       before: baseline,
       after: synchronized.card,
     });

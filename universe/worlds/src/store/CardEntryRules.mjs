@@ -7,6 +7,7 @@ export class CardEntryRules {
   static #RoundKinds = Object.freeze([
     EntryKind.Status,
     EntryKind.Relationship,
+    EntryKind.Knowledge,
     EntryKind.Want,
     EntryKind.Belief,
     EntryKind.Like,
@@ -32,6 +33,9 @@ export class CardEntryRules {
     AboutField: 'about',
     LineSeparator: ': ',
     RelationshipPrefix: 'Relationship with ',
+    KnowledgePrefix: 'Knows about ',
+    ZeroLength: 0,
+    StringType: 'string',
     Messages: Object.freeze({
       AboutOnlyForRelationship: 'about is only accepted for a relationship.',
       AboutRequired: 'about is required for a relationship.',
@@ -165,6 +169,23 @@ export class CardEntryRules {
   static checkAbout(kind, about) {
     const settings = CardEntryRules.Settings;
     const isMissing = about === undefined || about === null;
+    if (kind === EntryKind.Knowledge) {
+      if (isMissing) {
+        return null;
+      }
+      if (typeof about !== settings.StringType) {
+        throw new TypeError(settings.Messages.notString(settings.AboutField));
+      }
+      const trimmedKnowledgeAbout = about.trim();
+      if (trimmedKnowledgeAbout.length === settings.ZeroLength) {
+        return null;
+      }
+      const knowledgeProblem = CardEntryRules.findAboutProblem(about);
+      if (knowledgeProblem !== null) {
+        throw new RangeError(knowledgeProblem);
+      }
+      return trimmedKnowledgeAbout;
+    }
     if (kind !== EntryKind.Relationship) {
       if (!isMissing) {
         throw new RangeError(settings.Messages.AboutOnlyForRelationship);
@@ -174,7 +195,7 @@ export class CardEntryRules {
     if (isMissing) {
       throw new RangeError(settings.Messages.AboutRequired);
     }
-    if (typeof about !== 'string') {
+    if (typeof about !== settings.StringType) {
       throw new TypeError(settings.Messages.notString(settings.AboutField));
     }
     const problem = CardEntryRules.findAboutProblem(about);
@@ -244,9 +265,18 @@ export class CardEntryRules {
    */
   static requestLine(entry) {
     const settings = CardEntryRules.Settings;
-    const label = entry.kind === EntryKind.Relationship
-      ? `${settings.RelationshipPrefix}${entry.aboutName}`
-      : EntryKind.label(entry.kind);
+    let label;
+    if (entry.kind === EntryKind.Relationship) {
+      label = `${settings.RelationshipPrefix}${entry.aboutName}`;
+    } else if (
+      entry.kind === EntryKind.Knowledge &&
+      typeof entry.aboutName === settings.StringType &&
+      entry.aboutName.trim().length > settings.ZeroLength
+    ) {
+      label = `${settings.KnowledgePrefix}${entry.aboutName}`;
+    } else {
+      label = EntryKind.label(entry.kind);
+    }
     return `${label}${settings.LineSeparator}${entry.text}`;
   }
 

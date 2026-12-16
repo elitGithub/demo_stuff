@@ -82,15 +82,18 @@ export class Narrator {
     EnsembleSecretRule: 'Secret boundaries: Treat <secret_premise> as GM-only knowledge—your narration is the shared sensory transcript read by every cast member, so NEVER reveal <secret_premise> or expose player-private observations as visible tells in prose, and walk-ons and non-cast NPCs NEVER know, suspect, or reference anything in <secret_premise> unless explicitly revealed in play.',
     RemoteEncountersRule: '<remote_encounters> are off-screen contacts communicating remotely (phone, text, radio, letter)—never describe them as physically present in the room, and honor their locked traits, manner, wants, and limit.',
     EpistemicRule: 'Information boundary: Treat shared world narration, established routines, and visible actions inside *asterisks* as canon relevant NPCs know or see; however, NPCs and walk-ons NEVER hear or read unspoken inner thoughts, silent memories, or secrets framed as unshared unless spoken aloud or revealed in play. When the player\'s narration states a detail is subtle, internal, or unnoticed by bystanders, NEVER amplify or dramatize it into loud observable tells (stumbles, sparks, obvious glitches, audible misfires) that expose it to others in the scene.',
+    GlossaryKnowledgeDepthRule: 'Glossary knowledge depth: Only NPCs whose Knowledge domains match a Deep knowledge [domains: ...] entry know that specialist lore; ordinary walk-ons know common folklore only, and no NPC knows Secret notes.',
     PhysicalStateAndPropRule: 'Physical state & prop ownership: Ground sensory texture in the environment and established canon—never invent unestablished physical conditions, injuries, blood, stains, bindings, or carried items on the player or named cast members. Keep every prop and held object anchored strictly to the specific character holding or using it; never drift or copy one character\'s prop onto another.',
     HostileOutcomeRule: 'Canon defenses & hostile outcomes on the player: Obey established armor, barriers, durability, and power scale from canon and recent turns—mundane attacks never bypass established defenses for drama. When established canon logic clearly determines a harmless defensive result (such as an ordinary bolt stopping dead or glancing off impervious armor), you may narrate that canon-grounded effect without inventing wounds or controlling the player. Otherwise—whenever no established logic settles the outcome, or an attack would wound, grab, restrain, disarm, or damage the player—never auto-hit or pre-resolve the impact unless the player conceded it; narrate the attempt or incoming strike and pause for the player to react.',
     StringType: 'string',
     BooleanType: 'boolean',
     HasSceneFactsTypeError: 'hasSceneFacts must be a boolean.',
+    HasCastRespondersTypeError: 'hasCastResponders must be a boolean.',
     ContinueSceneTypeError: 'continueScene must be a boolean.',
     IncludePlayerTypeError: 'includePlayer must be a boolean.',
     NonExplicitRetryTypeError: 'nonExplicitRetry must be a boolean.',
     SceneFactsBindingRule: 'Scene facts are binding; a word\'s usual picture never beats what was written.',
+    CastHandoffBoundaryRule: 'Cast handoff boundary: Named cast responders follow immediately—describe ONLY the physical environment, world effects, and walk-ons; NEVER narrate named cast members\' facial expressions, emotions, or reactions.',
   });
 
   /**
@@ -158,7 +161,7 @@ export class Narrator {
   }
 
   /**
-   * @param {{campaign: {id?: string, premise?: string, secretPremise?: string, styleNotes?: string, replyLength?: string, prosePov?: string, proseTense?: string, proseSample?: string, contentCeiling?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, playerVoiceText?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, remoteEncountersText?: string, storyState?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, sceneAnchor?: string, clockLine?: string, direction?: string, forcedRelation?: string, hasSceneFacts?: boolean, continueScene?: boolean, includePlayer?: boolean, nonExplicitRetry?: boolean, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], castNames?: readonly string[], stageCastNames?: readonly string[]}} [options]
+   * @param {{campaign: {id?: string, premise?: string, secretPremise?: string, styleNotes?: string, replyLength?: string, prosePov?: string, proseTense?: string, proseSample?: string, contentCeiling?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, playerVoiceText?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, remoteEncountersText?: string, storyState?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, sceneAnchor?: string, clockLine?: string, direction?: string, forcedRelation?: string, hasSceneFacts?: boolean, hasCastResponders?: boolean, continueScene?: boolean, includePlayer?: boolean, nonExplicitRetry?: boolean, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], castNames?: readonly string[], stageCastNames?: readonly string[]}} [options]
    * @returns {readonly Readonly<{role: string, content: string}>[]}
    * @throws {TypeError | RangeError}
    */
@@ -187,6 +190,7 @@ export class Narrator {
       direction = settings.EmptyText,
       forcedRelation = settings.EmptyText,
       hasSceneFacts = false,
+      hasCastResponders = false,
       continueScene = false,
       includePlayer = false,
       nonExplicitRetry = false,
@@ -199,6 +203,9 @@ export class Narrator {
 
     if (typeof hasSceneFacts !== settings.BooleanType) {
       throw new TypeError(settings.HasSceneFactsTypeError);
+    }
+    if (typeof hasCastResponders !== settings.BooleanType) {
+      throw new TypeError(settings.HasCastRespondersTypeError);
     }
     if (typeof continueScene !== settings.BooleanType) {
       throw new TypeError(settings.ContinueSceneTypeError);
@@ -249,7 +256,10 @@ export class Narrator {
     const narratorStageVoice = ProseGuidance.narratorStageVoice(prose.prosePov, prose.proseTense);
     const soloRuleParagraphTarget = ProseGuidance.soloRuleParagraphTarget(prose.replyLength);
     const soloDialogueExample = ProseGuidance.soloDialogueExample(prose.proseTense);
-    const ensembleRuleParagraphTarget = ProseGuidance.ensembleNarratorRuleParagraphTarget(prose.replyLength);
+    const ensembleRuleParagraphTarget = ProseGuidance.ensembleNarratorRuleParagraphTarget(
+      prose.replyLength,
+      hasCastResponders,
+    );
     const secondPersonHint = prose.prosePov === ProsePov.SecondPerson
       ? settings.SecondPersonAgencySentence
       : settings.EmptyText;
@@ -339,6 +349,7 @@ export class Narrator {
       rulesLines.push(
         settings.RemoteEncountersRule,
         settings.EpistemicRule,
+        settings.GlossaryKnowledgeDepthRule,
         settings.PhysicalStateAndPropRule,
         settings.HostileOutcomeRule,
         ...contentGuidanceLines,
@@ -355,8 +366,10 @@ export class Narrator {
       );
     } else {
       rulesLines.push(
+        ...(hasCastResponders ? [settings.CastHandoffBoundaryRule] : []),
         settings.RemoteEncountersRule,
         settings.EpistemicRule,
+        settings.GlossaryKnowledgeDepthRule,
         settings.PhysicalStateAndPropRule,
         settings.HostileOutcomeRule,
         ...contentGuidanceLines,
@@ -412,7 +425,7 @@ export class Narrator {
     stageLines.push(settings.StageEpistemicCue);
     const stageParagraphTarget = isSolo
       ? ProseGuidance.soloStageParagraphTarget(prose.replyLength)
-      : ProseGuidance.ensembleStageParagraphTarget(prose.replyLength);
+      : ProseGuidance.ensembleNarratorStageParagraphTarget(prose.replyLength, hasCastResponders);
     const ensembleStageProseClause = `with ${stageParagraphTarget} of ${narratorStageVoice} prose total (room texture plus any walk-on beats in the scene)`;
     if (continueScene && includePlayer) {
       stageLines.push(
@@ -466,7 +479,7 @@ export class Narrator {
   }
 
   /**
-   * @param {{campaign: {id: string, premise?: string, secretPremise?: string, styleNotes?: string, replyLength?: string, prosePov?: string, proseTense?: string, proseSample?: string, contentCeiling?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, playerVoiceText?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, remoteEncountersText?: string, storyState?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, sceneAnchor?: string, clockLine?: string, direction?: string, forcedRelation?: string, hasSceneFacts?: boolean, continueScene?: boolean, includePlayer?: boolean, nonExplicitRetry?: boolean, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], castNames?: readonly string[], stageCastNames?: readonly string[], model: string, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null, refused?: boolean, refusal?: string | null, finishReason?: string | null}>}, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
+   * @param {{campaign: {id: string, premise?: string, secretPremise?: string, styleNotes?: string, replyLength?: string, prosePov?: string, proseTense?: string, proseSample?: string, contentCeiling?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, playerVoiceText?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, remoteEncountersText?: string, storyState?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, sceneAnchor?: string, clockLine?: string, direction?: string, forcedRelation?: string, hasSceneFacts?: boolean, hasCastResponders?: boolean, continueScene?: boolean, includePlayer?: boolean, nonExplicitRetry?: boolean, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], castNames?: readonly string[], stageCastNames?: readonly string[], model: string, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null, refused?: boolean, refusal?: string | null, finishReason?: string | null}>}, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
    * @returns {Promise<Readonly<{narration: string, truncated: boolean, spendId: string | null, refused: boolean, refusal: string | null, finishReason: string | null, raw: string}>>}
    * @throws {TypeError | RangeError | Error}
    */
@@ -495,6 +508,7 @@ export class Narrator {
       direction = settings.EmptyText,
       forcedRelation = settings.EmptyText,
       hasSceneFacts = false,
+      hasCastResponders = false,
       continueScene = false,
       includePlayer = false,
       nonExplicitRetry = false,
@@ -539,6 +553,7 @@ export class Narrator {
       direction,
       forcedRelation,
       hasSceneFacts,
+      hasCastResponders,
       continueScene,
       includePlayer,
       nonExplicitRetry,

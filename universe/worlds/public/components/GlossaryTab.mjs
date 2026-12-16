@@ -34,7 +34,11 @@ export class GlossaryTab {
 
   static Limits = Object.freeze({
     MaxDefinitionLength: 4000,
+    MaxDeepNotesLength: 4000,
     MaxSecretNotesLength: 2000,
+    MaxKnowledgeDomains: 20,
+    MaxKnowledgeDomainLength: 60,
+    MaxKnownBy: 50,
     MaxHookTextLength: 600,
     MaxHookConsequenceLength: 600,
   });
@@ -66,7 +70,7 @@ export class GlossaryTab {
   });
 
   static #ControlCharPattern = /\p{Cc}/u;
-  static #ForbiddenPattern = /[\p{Cc}<>]/u;
+  static #ForbiddenPattern = /[\p{Cc}\u2028\u2029<>]/u;
 
   static #CategoryAllOption = Object.freeze({ value: '', label: 'All categories' });
   static #CategoryLabelByValue = Object.freeze({
@@ -107,6 +111,9 @@ export class GlossaryTab {
     AddCategory: 'glossary-add-category',
     AddAliases: 'glossary-add-aliases',
     AddDefinition: 'glossary-add-definition',
+    AddDeepNotes: 'glossary-add-deep-notes',
+    AddKnowledgeDomains: 'glossary-add-knowledge-domains',
+    AddKnownByPrefix: 'glossary-add-known-by-',
     AddSecretNotes: 'glossary-add-secret-notes',
     AddAlways: 'glossary-add-always',
     EditFormPrefix: 'glossary-edit-form-',
@@ -114,6 +121,9 @@ export class GlossaryTab {
     EditCategoryPrefix: 'glossary-edit-category-',
     EditAliasesPrefix: 'glossary-edit-aliases-',
     EditDefinitionPrefix: 'glossary-edit-definition-',
+    EditDeepNotesPrefix: 'glossary-edit-deep-notes-',
+    EditKnowledgeDomainsPrefix: 'glossary-edit-knowledge-domains-',
+    EditKnownByPrefix: 'glossary-edit-known-by-',
     EditSecretNotesPrefix: 'glossary-edit-secret-notes-',
     EditAlwaysPrefix: 'glossary-edit-always-',
     CardPrefix: 'glossary-card-',
@@ -163,6 +173,7 @@ export class GlossaryTab {
     FieldControl: 'field-control',
     RequiredMarker: 'required-marker',
     CheckboxRow: 'checkbox-row',
+    CheckboxGrid: 'template-checkbox-grid',
     FormBox: 'lorebook-form',
     GeneratorPanel: 'generator-panel',
     PreviewList: 'generator-preview-list',
@@ -230,7 +241,7 @@ export class GlossaryTab {
     Discard: 'Discard',
     AddAll: 'Add All',
     ClearPreview: 'Clear Preview',
-    SearchPlaceholder: 'Search term, alias, content, or secret notes...',
+    SearchPlaceholder: 'Search term, alias, content, deep, or secret notes...',
     CategoryFilterLabel: 'Filter world lore by category',
     Search: 'Search',
     Clear: 'Clear',
@@ -244,7 +255,16 @@ export class GlossaryTab {
     AliasesLabel: 'Aliases (comma-separated)',
     AliasesPlaceholder: 'Optional comma-separated aliases',
     DefinitionLabel: 'Content',
-    DefinitionPlaceholder: 'Canonical meaning, history, or lore rule (multi-paragraph supported)',
+    DefinitionPlaceholder: 'Common world knowledge (optional if Deep or Secret notes are filled)',
+    DeepNotesLabel: 'Deep / Specialist notes (optional)',
+    DeepNotesPlaceholder: 'Specialist lore unlocked by matching knowledge domains or specific cast knowers',
+    DeepDisplayPrefix: 'Deep / Specialist: ',
+    KnowledgeDomainsLabel: 'Knowledge domains (comma-separated)',
+    KnowledgeDomainsPlaceholder: 'Optional domains (e.g. arcane, nobility, military)',
+    KnowledgeDomainsDisplayPrefix: 'Knowledge domains: ',
+    KnownByLabel: 'Specific cast knowers (optional)',
+    KnownByDisplayPrefix: 'Known by: ',
+    RemovedKnowerSuffix: ' (removed)',
     SecretNotesLabel: 'Secret Notes (optional — Director & Narrator only)',
     SecretNotesPlaceholder: 'Optional GM/Narrator-only hidden facts (never shown to characters)',
     SecretDisplayPrefix: 'Secret (Director & Narrator only): ',
@@ -297,9 +317,16 @@ export class GlossaryTab {
     AliasTooLong: `Each alias must be at most ${GlossaryTab.#MaxTermLength} characters.`,
     AliasForbidden: 'Aliases must not contain <, >, or control characters.',
     TooManyAliases: `Aliases must contain at most ${GlossaryTab.#MaxAliases} items.`,
-    DefinitionRequired: 'Content is required.',
+    ContentRequired: 'At least one of Content, Deep / Specialist notes, or Secret notes is required.',
     DefinitionTooLong: `Content must be at most ${GlossaryTab.Limits.MaxDefinitionLength} characters.`,
     DefinitionForbidden: 'Content must not contain <, >, or unsupported control characters.',
+    DeepNotesTooLong: `Deep / Specialist notes must be at most ${GlossaryTab.Limits.MaxDeepNotesLength} characters.`,
+    DeepNotesForbidden: 'Deep / Specialist notes must not contain <, >, or unsupported control characters.',
+    KnowledgeDomainsForbidden: 'Knowledge domains must be well-formed text without <, >, or control characters.',
+    KnowledgeDomainTooLong: `Each knowledge domain must be at most ${GlossaryTab.Limits.MaxKnowledgeDomainLength} characters.`,
+    TooManyKnowledgeDomains: `Knowledge domains must contain at most ${GlossaryTab.Limits.MaxKnowledgeDomains} items.`,
+    KnownByInvalid: 'Specific cast knowers must be well-formed non-empty strings without <, >, or control characters.',
+    TooManyKnownBy: `Specific cast knowers must contain at most ${GlossaryTab.Limits.MaxKnownBy} items.`,
     SecretNotesTooLong: `Secret notes must be at most ${GlossaryTab.Limits.MaxSecretNotesLength} characters.`,
     SecretNotesForbidden: 'Secret notes must not contain <, >, or unsupported control characters.',
     HookTextRequired: 'Hook text is required.',
@@ -419,6 +446,90 @@ export class GlossaryTab {
   #savedTemplateNotice = null;
   #hooksState = GlossaryTab.createEmptyHooksState();
   #viewMode = GlossaryTab.ViewMode.All;
+  #characters = [];
+
+  /**
+   * @param {unknown} rawValue
+   * @returns {{domains: Array<string>, error: string | null}}
+   */
+  static parseKnowledgeDomains(rawValue) {
+    if (rawValue === undefined || rawValue === null) {
+      return { domains: [], error: null };
+    }
+    let rawParts = [];
+    if (Array.isArray(rawValue)) {
+      for (const item of rawValue) {
+        if (typeof item !== GlossaryTab.#SaveTemplateLimits.StringType) {
+          return { domains: [], error: GlossaryTab.#Errors.KnowledgeDomainsForbidden };
+        }
+        rawParts.push(item);
+      }
+    } else if (typeof rawValue === GlossaryTab.#SaveTemplateLimits.StringType) {
+      if (!rawValue.isWellFormed() || GlossaryTab.#ForbiddenPattern.test(rawValue)) {
+        return { domains: [], error: GlossaryTab.#Errors.KnowledgeDomainsForbidden };
+      }
+      rawParts = rawValue.split(GlossaryTab.#CommaSeparator);
+    } else {
+      return { domains: [], error: GlossaryTab.#Errors.KnowledgeDomainsForbidden };
+    }
+    const seenDomains = new Set();
+    const domains = [];
+    for (const part of rawParts) {
+      if (!part.isWellFormed() || GlossaryTab.#ForbiddenPattern.test(part)) {
+        return { domains: [], error: GlossaryTab.#Errors.KnowledgeDomainsForbidden };
+      }
+      const cleaned = part.trim().toLowerCase();
+      if (cleaned.length === GlossaryTab.#SaveTemplateLimits.Zero) {
+        continue;
+      }
+      if (Array.from(cleaned).length > GlossaryTab.Limits.MaxKnowledgeDomainLength) {
+        return { domains: [], error: GlossaryTab.#Errors.KnowledgeDomainTooLong };
+      }
+      if (!seenDomains.has(cleaned)) {
+        seenDomains.add(cleaned);
+        domains.push(cleaned);
+      }
+    }
+    if (domains.length > GlossaryTab.Limits.MaxKnowledgeDomains) {
+      return { domains: [], error: GlossaryTab.#Errors.TooManyKnowledgeDomains };
+    }
+    return { domains, error: null };
+  }
+
+  /**
+   * @param {unknown} rawValue
+   * @returns {{knownBy: Array<string>, error: string | null}}
+   */
+  static validateKnownBy(rawValue) {
+    if (rawValue === undefined || rawValue === null) {
+      return { knownBy: [], error: null };
+    }
+    if (!Array.isArray(rawValue)) {
+      return { knownBy: [], error: GlossaryTab.#Errors.KnownByInvalid };
+    }
+    const seenIds = new Set();
+    const knownBy = [];
+    for (const rawId of rawValue) {
+      if (typeof rawId !== GlossaryTab.#SaveTemplateLimits.StringType) {
+        return { knownBy: [], error: GlossaryTab.#Errors.KnownByInvalid };
+      }
+      if (!rawId.isWellFormed() || GlossaryTab.#ForbiddenPattern.test(rawId)) {
+        return { knownBy: [], error: GlossaryTab.#Errors.KnownByInvalid };
+      }
+      const trimmedId = rawId.trim();
+      if (trimmedId.length === GlossaryTab.#SaveTemplateLimits.Zero) {
+        return { knownBy: [], error: GlossaryTab.#Errors.KnownByInvalid };
+      }
+      if (!seenIds.has(trimmedId)) {
+        seenIds.add(trimmedId);
+        knownBy.push(trimmedId);
+      }
+    }
+    if (knownBy.length > GlossaryTab.Limits.MaxKnownBy) {
+      return { knownBy: [], error: GlossaryTab.#Errors.TooManyKnownBy };
+    }
+    return { knownBy, error: null };
+  }
 
   /**
    * @param {unknown} value
@@ -542,7 +653,7 @@ export class GlossaryTab {
   }
 
   /**
-   * @returns {{term: string, category: string, aliasesText: string, definition: string, secretNotes: string, alwaysActive: boolean}}
+   * @returns {{term: string, category: string, aliasesText: string, definition: string, deepNotes: string, knowledgeDomainsText: string, knownBy: Array<string>, secretNotes: string, alwaysActive: boolean}}
    */
   static #emptyDraft() {
     return {
@@ -550,6 +661,9 @@ export class GlossaryTab {
       category: GlossaryTab.DefaultLoreCategory,
       aliasesText: GlossaryTab.#Empty,
       definition: GlossaryTab.#Empty,
+      deepNotes: GlossaryTab.#Empty,
+      knowledgeDomainsText: GlossaryTab.#Empty,
+      knownBy: [],
       secretNotes: GlossaryTab.#Empty,
       alwaysActive: false,
     };
@@ -1251,7 +1365,34 @@ export class GlossaryTab {
     this.#saveTemplateInvalidDescription = false;
     this.#savedTemplateNotice = null;
     this.#hooksState = GlossaryTab.createEmptyHooksState();
+    this.#characters = [];
     this.#requestRender();
+  }
+
+  /**
+   * @param {ReadonlyArray<object>} characters
+   * @returns {void}
+   */
+  setCharacters(characters) {
+    if (!Array.isArray(characters)) {
+      this.#characters = [];
+      return;
+    }
+    this.#characters = characters
+      .filter((member) => (
+        member !== null &&
+        typeof member === GlossaryTab.#SaveTemplateLimits.ObjectType &&
+        typeof member.id === GlossaryTab.#SaveTemplateLimits.StringType &&
+        member.id.trim().length > GlossaryTab.#SaveTemplateLimits.Zero &&
+        member.archived !== true
+      ))
+      .map((member) => ({
+        id: member.id,
+        name: typeof member.name === GlossaryTab.#SaveTemplateLimits.StringType
+          ? member.name
+          : member.id,
+        isPlayer: Boolean(member.isPlayer),
+      }));
   }
 
   /**
@@ -2128,6 +2269,9 @@ export class GlossaryTab {
           categoryId: GlossaryTab.#Ids.AddCategory,
           aliasesId: GlossaryTab.#Ids.AddAliases,
           definitionId: GlossaryTab.#Ids.AddDefinition,
+          deepNotesId: GlossaryTab.#Ids.AddDeepNotes,
+          knowledgeDomainsId: GlossaryTab.#Ids.AddKnowledgeDomains,
+          knownByIdPrefix: GlossaryTab.#Ids.AddKnownByPrefix,
           secretNotesId: GlossaryTab.#Ids.AddSecretNotes,
           alwaysId: GlossaryTab.#Ids.AddAlways,
           draft: this.#addDraft,
@@ -2209,6 +2353,9 @@ export class GlossaryTab {
                 categoryId: `${GlossaryTab.#Ids.EditCategoryPrefix}${entry.id}`,
                 aliasesId: `${GlossaryTab.#Ids.EditAliasesPrefix}${entry.id}`,
                 definitionId: `${GlossaryTab.#Ids.EditDefinitionPrefix}${entry.id}`,
+                deepNotesId: `${GlossaryTab.#Ids.EditDeepNotesPrefix}${entry.id}`,
+                knowledgeDomainsId: `${GlossaryTab.#Ids.EditKnowledgeDomainsPrefix}${entry.id}`,
+                knownByIdPrefix: `${GlossaryTab.#Ids.EditKnownByPrefix}${entry.id}-`,
                 secretNotesId: `${GlossaryTab.#Ids.EditSecretNotesPrefix}${entry.id}`,
                 alwaysId: `${GlossaryTab.#Ids.EditAlwaysPrefix}${entry.id}`,
                 draft: this.#editDraft,
@@ -2279,8 +2426,15 @@ export class GlossaryTab {
                     term: entry.term,
                     category: GlossaryTab.normalizeCategory(entry.category),
                     aliasesText: Array.isArray(entry.aliases) ? entry.aliases.join(GlossaryTab.#JoinSeparator) : GlossaryTab.#Empty,
-                    definition: entry.definition,
-                    secretNotes: typeof entry.secretNotes === 'string' ? entry.secretNotes : GlossaryTab.#Empty,
+                    definition: typeof entry.definition === GlossaryTab.#SaveTemplateLimits.StringType ? entry.definition : GlossaryTab.#Empty,
+                    deepNotes: typeof entry.deepNotes === GlossaryTab.#SaveTemplateLimits.StringType ? entry.deepNotes : GlossaryTab.#Empty,
+                    knowledgeDomainsText: Array.isArray(entry.knowledgeDomains)
+                      ? entry.knowledgeDomains.join(GlossaryTab.#JoinSeparator)
+                      : GlossaryTab.#Empty,
+                    knownBy: Array.isArray(entry.knownBy)
+                      ? entry.knownBy.filter((knowerId) => typeof knowerId === GlossaryTab.#SaveTemplateLimits.StringType && knowerId.trim().length > GlossaryTab.#SaveTemplateLimits.Zero)
+                      : [],
+                    secretNotes: typeof entry.secretNotes === GlossaryTab.#SaveTemplateLimits.StringType ? entry.secretNotes : GlossaryTab.#Empty,
                     alwaysActive: Boolean(entry.alwaysActive),
                   };
                   this.#editError = GlossaryTab.#Empty;
@@ -2419,19 +2573,29 @@ export class GlossaryTab {
   }
 
   /**
-   * @param {{term: string, category?: string, aliases?: ReadonlyArray<string>, definition: string, secretNotes?: string, alwaysActive?: boolean}} entry
-   * @returns {{payload: {term: string, category: string, aliases: Array<string>, definition: string, secretNotes: string, alwaysActive: boolean} | null, error: string | null}}
+   * @param {{term: string, category?: string, aliases?: ReadonlyArray<string>, definition?: string, deepNotes?: string, knowledgeDomains?: ReadonlyArray<string>, knownBy?: ReadonlyArray<string>, secretNotes?: string, alwaysActive?: boolean}} entry
+   * @returns {{payload: {term: string, category: string, aliases: Array<string>, definition: string, deepNotes: string, knowledgeDomains: Array<string>, knownBy: Array<string>, secretNotes: string, alwaysActive: boolean} | null, error: string | null}}
    */
   #buildEntryPayload(entry) {
     const defCheck = GlossaryTab.validateMultilineText(entry.definition, {
-      required: true,
+      required: false,
       maxLength: GlossaryTab.Limits.MaxDefinitionLength,
-      requiredError: GlossaryTab.#Errors.DefinitionRequired,
+      requiredError: GlossaryTab.#Empty,
       tooLongError: GlossaryTab.#Errors.DefinitionTooLong,
       forbiddenError: GlossaryTab.#Errors.DefinitionForbidden,
     });
     if (defCheck.error !== null) {
       return { payload: null, error: defCheck.error };
+    }
+    const deepCheck = GlossaryTab.validateMultilineText(entry.deepNotes, {
+      required: false,
+      maxLength: GlossaryTab.Limits.MaxDeepNotesLength,
+      requiredError: GlossaryTab.#Empty,
+      tooLongError: GlossaryTab.#Errors.DeepNotesTooLong,
+      forbiddenError: GlossaryTab.#Errors.DeepNotesForbidden,
+    });
+    if (deepCheck.error !== null) {
+      return { payload: null, error: deepCheck.error };
     }
     const secretCheck = GlossaryTab.validateMultilineText(entry.secretNotes, {
       required: false,
@@ -2443,12 +2607,30 @@ export class GlossaryTab {
     if (secretCheck.error !== null) {
       return { payload: null, error: secretCheck.error };
     }
+    if (
+      defCheck.value.length === GlossaryTab.#SaveTemplateLimits.Zero &&
+      deepCheck.value.length === GlossaryTab.#SaveTemplateLimits.Zero &&
+      secretCheck.value.length === GlossaryTab.#SaveTemplateLimits.Zero
+    ) {
+      return { payload: null, error: GlossaryTab.#Errors.ContentRequired };
+    }
+    const domainsCheck = GlossaryTab.parseKnowledgeDomains(entry.knowledgeDomains);
+    if (domainsCheck.error !== null) {
+      return { payload: null, error: domainsCheck.error };
+    }
+    const knownByCheck = GlossaryTab.validateKnownBy(entry.knownBy);
+    if (knownByCheck.error !== null) {
+      return { payload: null, error: knownByCheck.error };
+    }
     return {
       payload: {
         term: entry.term,
         category: GlossaryTab.normalizeCategory(entry.category),
         aliases: Array.isArray(entry.aliases) ? entry.aliases : [],
         definition: defCheck.value,
+        deepNotes: deepCheck.value,
+        knowledgeDomains: domainsCheck.domains,
+        knownBy: knownByCheck.knownBy,
         secretNotes: secretCheck.value,
         alwaysActive: Boolean(entry.alwaysActive),
       },
@@ -2458,7 +2640,7 @@ export class GlossaryTab {
 
   /**
    * @param {HTMLElement} card
-   * @param {{term: string, category?: string, aliases?: ReadonlyArray<string>, definition: string, secretNotes?: string, alwaysActive?: boolean}} entry
+   * @param {{term: string, category?: string, aliases?: ReadonlyArray<string>, definition?: string, deepNotes?: string, knowledgeDomains?: ReadonlyArray<string>, knownBy?: ReadonlyArray<string>, secretNotes?: string, alwaysActive?: boolean}} entry
    * @returns {void}
    */
   #populateEntryCardContent(card, entry) {
@@ -2484,15 +2666,46 @@ export class GlossaryTab {
       card.append(this.#buildMeta(`${GlossaryTab.#Text.AliasesPrefix}${entry.aliases.join(GlossaryTab.#JoinSeparator)}`));
     }
 
-    const defEl = this.#documentRef.createElement(GlossaryTab.#Tag.Paragraph);
-    defEl.className = GlossaryTab.#Css.Copy;
-    defEl.textContent = entry.definition;
-    card.append(defEl);
+    if (Array.isArray(entry.knowledgeDomains) && entry.knowledgeDomains.length > GlossaryTab.#SaveTemplateLimits.Zero) {
+      card.append(
+        this.#buildMeta(
+          `${GlossaryTab.#Text.KnowledgeDomainsDisplayPrefix}${entry.knowledgeDomains.join(GlossaryTab.#JoinSeparator)}`,
+        ),
+      );
+    }
 
-    const secretText = typeof entry.secretNotes === 'string'
+    if (Array.isArray(entry.knownBy) && entry.knownBy.length > GlossaryTab.#SaveTemplateLimits.Zero) {
+      const nameById = new Map(this.#characters.map((member) => [member.id, member.name]));
+      const knowerLabels = entry.knownBy.map((knowerId) => nameById.get(knowerId) ?? knowerId);
+      card.append(
+        this.#buildMeta(`${GlossaryTab.#Text.KnownByDisplayPrefix}${knowerLabels.join(GlossaryTab.#JoinSeparator)}`),
+      );
+    }
+
+    const defText = typeof entry.definition === GlossaryTab.#SaveTemplateLimits.StringType
+      ? entry.definition.trim()
+      : GlossaryTab.#Empty;
+    if (defText.length > GlossaryTab.#SaveTemplateLimits.Zero) {
+      const defEl = this.#documentRef.createElement(GlossaryTab.#Tag.Paragraph);
+      defEl.className = GlossaryTab.#Css.Copy;
+      defEl.textContent = defText;
+      card.append(defEl);
+    }
+
+    const deepText = typeof entry.deepNotes === GlossaryTab.#SaveTemplateLimits.StringType
+      ? entry.deepNotes.trim()
+      : GlossaryTab.#Empty;
+    if (deepText.length > GlossaryTab.#SaveTemplateLimits.Zero) {
+      const deepEl = this.#documentRef.createElement(GlossaryTab.#Tag.Paragraph);
+      deepEl.className = GlossaryTab.#Css.Copy;
+      deepEl.textContent = `${GlossaryTab.#Text.DeepDisplayPrefix}${deepText}`;
+      card.append(deepEl);
+    }
+
+    const secretText = typeof entry.secretNotes === GlossaryTab.#SaveTemplateLimits.StringType
       ? entry.secretNotes.trim()
       : GlossaryTab.#Empty;
-    if (secretText.length > 0) {
+    if (secretText.length > GlossaryTab.#SaveTemplateLimits.Zero) {
       const secretEl = this.#documentRef.createElement(GlossaryTab.#Tag.Paragraph);
       secretEl.className = GlossaryTab.#Css.Copy;
       secretEl.textContent = `${GlossaryTab.#Text.SecretDisplayPrefix}${secretText}`;
@@ -2501,7 +2714,7 @@ export class GlossaryTab {
   }
 
   /**
-   * @param {{formId: string, formClass: string, termId: string, categoryId: string, aliasesId: string, definitionId: string, secretNotesId: string, alwaysId: string, draft: {term: string, category: string, aliasesText: string, definition: string, secretNotes: string, alwaysActive: boolean}, busy: boolean, error: string, onDismissError?: (() => void) | null, onCancel: () => void, onSubmit: () => Promise<void>}} options
+   * @param {{formId: string, formClass: string, termId: string, categoryId: string, aliasesId: string, definitionId: string, deepNotesId: string, knowledgeDomainsId: string, knownByIdPrefix: string, secretNotesId: string, alwaysId: string, draft: {term: string, category: string, aliasesText: string, definition: string, deepNotes: string, knowledgeDomainsText: string, knownBy: Array<string>, secretNotes: string, alwaysActive: boolean}, busy: boolean, error: string, onDismissError?: (() => void) | null, onCancel: () => void, onSubmit: () => Promise<void>}} options
    * @returns {HTMLFormElement}
    */
   #buildEntryForm({
@@ -2511,6 +2724,9 @@ export class GlossaryTab {
     categoryId,
     aliasesId,
     definitionId,
+    deepNotesId,
+    knowledgeDomainsId,
+    knownByIdPrefix,
     secretNotesId,
     alwaysId,
     draft,
@@ -2567,8 +2783,6 @@ export class GlossaryTab {
     definitionArea.id = definitionId;
     definitionArea.className = GlossaryTab.#Css.FieldControl;
     definitionArea.rows = GlossaryTab.#DefinitionRows;
-    definitionArea.required = true;
-    definitionArea.setAttribute(GlossaryTab.#Attribute.AriaRequired, GlossaryTab.#Attribute.True);
     definitionArea.maxLength = GlossaryTab.Limits.MaxDefinitionLength;
     definitionArea.placeholder = GlossaryTab.#Text.DefinitionPlaceholder;
     definitionArea.value = draft.definition;
@@ -2576,7 +2790,84 @@ export class GlossaryTab {
     definitionArea.addEventListener(GlossaryTab.#Event.Input, () => {
       draft.definition = definitionArea.value;
     });
-    form.append(this.#buildField(GlossaryTab.#Text.DefinitionLabel, definitionArea, { required: true }));
+    form.append(this.#buildField(GlossaryTab.#Text.DefinitionLabel, definitionArea));
+
+    const deepNotesArea = this.#documentRef.createElement(GlossaryTab.#Tag.Textarea);
+    deepNotesArea.id = deepNotesId;
+    deepNotesArea.className = GlossaryTab.#Css.FieldControl;
+    deepNotesArea.rows = GlossaryTab.#SecretNotesRows;
+    deepNotesArea.maxLength = GlossaryTab.Limits.MaxDeepNotesLength;
+    deepNotesArea.placeholder = GlossaryTab.#Text.DeepNotesPlaceholder;
+    deepNotesArea.value = draft.deepNotes;
+    deepNotesArea.disabled = busy;
+    deepNotesArea.addEventListener(GlossaryTab.#Event.Input, () => {
+      draft.deepNotes = deepNotesArea.value;
+    });
+    form.append(this.#buildField(GlossaryTab.#Text.DeepNotesLabel, deepNotesArea));
+
+    const domainsInput = this.#documentRef.createElement(GlossaryTab.#Tag.Input);
+    domainsInput.id = knowledgeDomainsId;
+    domainsInput.type = GlossaryTab.#InputType.Text;
+    domainsInput.className = GlossaryTab.#Css.FieldControl;
+    domainsInput.placeholder = GlossaryTab.#Text.KnowledgeDomainsPlaceholder;
+    domainsInput.value = draft.knowledgeDomainsText;
+    domainsInput.disabled = busy;
+    domainsInput.addEventListener(GlossaryTab.#Event.Input, () => {
+      draft.knowledgeDomainsText = domainsInput.value;
+    });
+    form.append(this.#buildField(GlossaryTab.#Text.KnowledgeDomainsLabel, domainsInput));
+
+    const castKnowers = this.#characters.filter((member) => !member.isPlayer);
+    const activeKnowerIds = new Set(castKnowers.map((member) => member.id));
+    const staleKnowers = (Array.isArray(draft.knownBy) ? draft.knownBy : [])
+      .filter((knowerId) => (
+        typeof knowerId === GlossaryTab.#SaveTemplateLimits.StringType &&
+        knowerId.trim().length > GlossaryTab.#SaveTemplateLimits.Zero &&
+        !activeKnowerIds.has(knowerId)
+      ))
+      .map((staleId) => ({
+        id: staleId,
+        label: `${staleId}${GlossaryTab.#Text.RemovedKnowerSuffix}`,
+      }));
+    const knowerChoices = [
+      ...castKnowers.map((member) => ({ id: member.id, label: member.name })),
+      ...staleKnowers,
+    ];
+    if (knowerChoices.length > GlossaryTab.#SaveTemplateLimits.Zero) {
+      const knownByGroup = this.#documentRef.createElement(GlossaryTab.#Tag.Div);
+      knownByGroup.className = GlossaryTab.#Css.FieldGroup;
+      const knownByLabel = this.#documentRef.createElement(GlossaryTab.#Tag.Span);
+      knownByLabel.className = GlossaryTab.#Css.FieldLabel;
+      knownByLabel.textContent = GlossaryTab.#Text.KnownByLabel;
+      const knownByGrid = this.#documentRef.createElement(GlossaryTab.#Tag.Div);
+      knownByGrid.className = GlossaryTab.#Css.CheckboxGrid;
+      const selectedSet = new Set(Array.isArray(draft.knownBy) ? draft.knownBy : []);
+      for (const knowerChoice of knowerChoices) {
+        const knowerRow = this.#documentRef.createElement(GlossaryTab.#Tag.Label);
+        knowerRow.className = GlossaryTab.#Css.CheckboxRow;
+        const knowerCheck = this.#documentRef.createElement(GlossaryTab.#Tag.Input);
+        knowerCheck.id = `${knownByIdPrefix}${knowerChoice.id}`;
+        knowerCheck.type = GlossaryTab.#InputType.Checkbox;
+        knowerCheck.checked = selectedSet.has(knowerChoice.id);
+        knowerCheck.disabled = busy;
+        knowerCheck.addEventListener(GlossaryTab.#Event.Change, () => {
+          const currentKnown = Array.isArray(draft.knownBy) ? draft.knownBy : [];
+          if (knowerCheck.checked) {
+            if (!currentKnown.includes(knowerChoice.id)) {
+              draft.knownBy = [...currentKnown, knowerChoice.id];
+            }
+          } else {
+            draft.knownBy = currentKnown.filter((existingId) => existingId !== knowerChoice.id);
+          }
+        });
+        const knowerName = this.#documentRef.createElement(GlossaryTab.#Tag.Span);
+        knowerName.textContent = knowerChoice.label;
+        knowerRow.append(knowerCheck, knowerName);
+        knownByGrid.append(knowerRow);
+      }
+      knownByGroup.append(knownByLabel, knownByGrid);
+      form.append(knownByGroup);
+    }
 
     const secretArea = this.#documentRef.createElement(GlossaryTab.#Tag.Textarea);
     secretArea.id = secretNotesId;
@@ -2637,8 +2928,8 @@ export class GlossaryTab {
   }
 
   /**
-   * @param {{term: string, category: string, aliasesText: string, definition: string, secretNotes: string, alwaysActive: boolean}} draft
-   * @returns {{payload: {term: string, category: string, aliases: Array<string>, definition: string, secretNotes: string, alwaysActive: boolean} | null, error: string | null}}
+   * @param {{term: string, category: string, aliasesText: string, definition: string, deepNotes: string, knowledgeDomainsText: string, knownBy: Array<string>, secretNotes: string, alwaysActive: boolean}} draft
+   * @returns {{payload: {term: string, category: string, aliases: Array<string>, definition: string, deepNotes: string, knowledgeDomains: Array<string>, knownBy: Array<string>, secretNotes: string, alwaysActive: boolean} | null, error: string | null}}
    */
   #validateDraft(draft) {
     if (GlossaryTab.#ForbiddenPattern.test(draft.term)) {
@@ -2669,14 +2960,25 @@ export class GlossaryTab {
     }
 
     const defCheck = GlossaryTab.validateMultilineText(draft.definition, {
-      required: true,
+      required: false,
       maxLength: GlossaryTab.Limits.MaxDefinitionLength,
-      requiredError: GlossaryTab.#Errors.DefinitionRequired,
+      requiredError: GlossaryTab.#Empty,
       tooLongError: GlossaryTab.#Errors.DefinitionTooLong,
       forbiddenError: GlossaryTab.#Errors.DefinitionForbidden,
     });
     if (defCheck.error !== null) {
       return { payload: null, error: defCheck.error };
+    }
+
+    const deepCheck = GlossaryTab.validateMultilineText(draft.deepNotes, {
+      required: false,
+      maxLength: GlossaryTab.Limits.MaxDeepNotesLength,
+      requiredError: GlossaryTab.#Empty,
+      tooLongError: GlossaryTab.#Errors.DeepNotesTooLong,
+      forbiddenError: GlossaryTab.#Errors.DeepNotesForbidden,
+    });
+    if (deepCheck.error !== null) {
+      return { payload: null, error: deepCheck.error };
     }
 
     const secretCheck = GlossaryTab.validateMultilineText(draft.secretNotes, {
@@ -2690,12 +2992,33 @@ export class GlossaryTab {
       return { payload: null, error: secretCheck.error };
     }
 
+    if (
+      defCheck.value.length === GlossaryTab.#SaveTemplateLimits.Zero &&
+      deepCheck.value.length === GlossaryTab.#SaveTemplateLimits.Zero &&
+      secretCheck.value.length === GlossaryTab.#SaveTemplateLimits.Zero
+    ) {
+      return { payload: null, error: GlossaryTab.#Errors.ContentRequired };
+    }
+
+    const domainsCheck = GlossaryTab.parseKnowledgeDomains(draft.knowledgeDomainsText);
+    if (domainsCheck.error !== null) {
+      return { payload: null, error: domainsCheck.error };
+    }
+
+    const knownByCheck = GlossaryTab.validateKnownBy(draft.knownBy);
+    if (knownByCheck.error !== null) {
+      return { payload: null, error: knownByCheck.error };
+    }
+
     return {
       payload: {
         term,
         category: GlossaryTab.normalizeCategory(draft.category),
         aliases,
         definition: defCheck.value,
+        deepNotes: deepCheck.value,
+        knowledgeDomains: domainsCheck.domains,
+        knownBy: knownByCheck.knownBy,
         secretNotes: secretCheck.value,
         alwaysActive: Boolean(draft.alwaysActive),
       },

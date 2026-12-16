@@ -717,6 +717,7 @@ export class WorldsApp {
               character: latestCharacter,
               campaignId: currentCampaign.id,
               campaignTitle: currentCampaign.title ?? WorldsApp.#EmptyText,
+              castCharacters: this.#activeCharacters,
               mode: WorldsApp.#CharacterModalMode.View,
               presence: this.#characterPresence(latestCharacter.id),
               showPresence: this.#showCharacterPresence(currentCampaign, latestCharacter),
@@ -1047,6 +1048,7 @@ export class WorldsApp {
             character: null,
             campaignId: this.#activeCampaignId,
             campaignTitle: this.#getActiveCampaign()?.title ?? WorldsApp.#EmptyText,
+            castCharacters: this.#activeCharacters,
             mode: WorldsApp.#CharacterModalMode.Edit,
             modelCatalog: this.#modelCatalog,
             modelCatalogLoading: this.#modelCatalogLoading,
@@ -1167,6 +1169,17 @@ export class WorldsApp {
             return;
           }
           await this.#api.tellCommit(campaignId, operations);
+          await Promise.all([
+            this.#refreshMemory(campaignId),
+            this.#refreshRulings(campaignId),
+          ]);
+        },
+        onConcealBookFact: async ({ factId, knowerSubjectIds }) => {
+          const campaignId = this.#activeCampaignId;
+          if (campaignId === null) {
+            return;
+          }
+          await this.#api.concealBookFact(campaignId, { factId, knowerSubjectIds });
           await Promise.all([
             this.#refreshMemory(campaignId),
             this.#refreshRulings(campaignId),
@@ -3499,6 +3512,7 @@ export class WorldsApp {
         character: fullCharacter,
         campaignId,
         campaignTitle: campaign.title ?? WorldsApp.#EmptyText,
+        castCharacters: this.#activeCharacters,
         mode: WorldsApp.#CharacterModalMode.View,
         presence: this.#characterPresence(characterId),
         showPresence: this.#showCharacterPresence(campaign, fullCharacter),

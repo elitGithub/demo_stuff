@@ -48,7 +48,7 @@ export class BrainRoundRequest {
       NoCoreChange: 'Never propose a change to name, appearance or way of speaking.',
       NoCoreChangeDraft: 'Never propose a change to name or appearance.',
       AnswerShape: 'Answer only with these tags, attribute values in double quotes:',
-      AddShape: `<${BrainRoundRequest.#AnswerTag.Add} ${BrainRoundRequest.#Attr.Kind}="${CardEntryRules.Settings.RoundKinds.join(BrainRoundRequest.#ChoiceSeparator)}" ${BrainRoundRequest.#Attr.About}="{person, for a relationship}">text</${BrainRoundRequest.#AnswerTag.Add}>`,
+      AddShape: `<${BrainRoundRequest.#AnswerTag.Add} ${BrainRoundRequest.#Attr.Kind}="${CardEntryRules.Settings.RoundKinds.join(BrainRoundRequest.#ChoiceSeparator)}" ${BrainRoundRequest.#Attr.About}="{person for relationship; optional topic or person for knowledge}">text</${BrainRoundRequest.#AnswerTag.Add}>`,
       ReplaceShape: `<${BrainRoundRequest.#AnswerTag.Replace} ${BrainRoundRequest.#Attr.Id}="e2">new text</${BrainRoundRequest.#AnswerTag.Replace}>`,
       RetireShape: `<${BrainRoundRequest.#AnswerTag.Retire} ${BrainRoundRequest.#Attr.Id}="e3"/>`,
       NoneShape: `<${BrainRoundRequest.#AnswerTag.None}/>`,

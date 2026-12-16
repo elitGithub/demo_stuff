@@ -72,7 +72,7 @@ export class PedantService {
     RecentMessagesMaxChars: 8000,
     FallbackSinceChars: 20000,
     MaxOutputTokens: 1500,
-    MaxReasoningHeadroom: 1500,
+    MaxReasoningHeadroom: 4000,
     ScratchpadReasoningEfforts: ReasoningEffort.AllValues,
     MentionWindowPrecedingMessages: 3,
     MentionMinPhraseLength: 2,
@@ -657,15 +657,6 @@ export class PedantService {
       .filter((item) => !Object.hasOwn(log.read, item.id) && item.position < message.position)
       .sort((left, right) => left.position - right.position);
 
-    const unknownPairs = [];
-    for (const speakerEntry of speakers) {
-      for (const fact of activeFacts) {
-        if (!ScribeKnowledge.knows(state, speakerEntry.subject.id, fact)) {
-          unknownPairs.push({ speaker: speakerEntry.subject, fact });
-        }
-      }
-    }
-
     const allEncounterNpcs = typeof this.#store.listAllEncounterNpcs === defaults.FunctionType
       ? this.#store.listAllEncounterNpcs(campaignId)
       : [];
@@ -844,6 +835,18 @@ export class PedantService {
       }
       if (isMentioned) {
         addSubjectId(subject.id);
+      }
+    }
+
+    const unknownPairs = [];
+    for (const speakerEntry of speakers) {
+      for (const fact of activeFacts) {
+        if (
+          relevantSubjectIds.has(ScribeKnowledge.survivor(state, fact.subject)) &&
+          !ScribeKnowledge.knows(state, speakerEntry.subject.id, fact)
+        ) {
+          unknownPairs.push({ speaker: speakerEntry.subject, fact });
+        }
       }
     }
 

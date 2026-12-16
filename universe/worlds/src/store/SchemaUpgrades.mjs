@@ -13,7 +13,7 @@ import { RuleDefaults } from './RuleDefaults.mjs';
 import { SceneStyle } from './enums/SceneStyle.mjs';
 
 export class SchemaUpgrades {
-  static Latest = 21;
+  static Latest = 22;
 
   static Settings = Object.freeze({
     SceneStylesKey: 'sceneStyles',
@@ -352,6 +352,35 @@ export class SchemaUpgrades {
     DropOldBrainProposalsSql: 'DROP TABLE brain_proposals',
     RenameBrainProposalsV21Sql: 'ALTER TABLE brain_proposals_v21 RENAME TO brain_proposals',
     CreateBrainProposalsIndexSql: 'CREATE INDEX IF NOT EXISTS idx_brain_proposals_campaign_state ON brain_proposals(campaign_id, state)',
+    VisualStyleColumn: 'visual_style_json',
+    AddVisualStyleJsonSql: "ALTER TABLE campaigns ADD COLUMN visual_style_json TEXT NOT NULL DEFAULT '{}'",
+    CreateSceneImagesTableSql: `CREATE TABLE IF NOT EXISTS scene_images (
+      id TEXT PRIMARY KEY,
+      campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+      turn_id TEXT REFERENCES turns(id) ON DELETE CASCADE,
+      scene_number INTEGER NOT NULL CHECK (scene_number >= 1),
+      mime_type TEXT NOT NULL CHECK (mime_type IN ('image/webp', 'image/jpeg', 'image/png')),
+      image_blob BLOB NOT NULL,
+      byte_length INTEGER NOT NULL CHECK (byte_length > 0),
+      width INTEGER CHECK (width IS NULL OR width > 0),
+      height INTEGER CHECK (height IS NULL OR height > 0),
+      aspect_ratio TEXT NOT NULL CHECK (aspect_ratio IN ('16:9', '4:3', '1:1', '3:4', '9:16')),
+      user_focus TEXT NOT NULL DEFAULT '',
+      prompt TEXT NOT NULL CHECK (length(trim(prompt)) > 0),
+      style_preset TEXT NOT NULL DEFAULT 'painterly_fantasy',
+      custom_style TEXT NOT NULL DEFAULT '',
+      safe_framing INTEGER NOT NULL DEFAULT 1 CHECK (safe_framing IN (0, 1)),
+      model TEXT NOT NULL CHECK (length(trim(model)) > 0),
+      prompt_model TEXT NOT NULL DEFAULT '',
+      reference_character_ids_json TEXT NOT NULL DEFAULT '[]',
+      used_previous_scene_image_id TEXT REFERENCES scene_images(id) ON DELETE SET NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+    CreateSceneImagesCampaignTurnIndexSql: `CREATE INDEX IF NOT EXISTS idx_scene_images_campaign_turn
+      ON scene_images (campaign_id, turn_id, created_at ASC, id ASC)`,
+    CreateSceneImagesCampaignSceneIndexSql: `CREATE INDEX IF NOT EXISTS idx_scene_images_campaign_scene
+      ON scene_images (campaign_id, scene_number, created_at DESC, id DESC)`,
   });
 
   static steps = Object.freeze([
@@ -1200,6 +1229,27 @@ export class SchemaUpgrades {
           db.exec(settings.RenameBrainProposalsV21Sql);
           db.exec(settings.CreateBrainProposalsIndexSql);
         }
+      },
+    }),
+    Object.freeze({
+      version: 22,
+
+      /**
+       * @param {import('node:sqlite').DatabaseSync} db
+       * @returns {void}
+       * @throws {Error}
+       */
+      apply(db) {
+        const settings = SchemaUpgrades.Settings;
+        if (
+          SchemaUpgrades.hasTable(db, settings.CampaignsTable) &&
+          !SchemaUpgrades.hasColumn(db, settings.CampaignsTable, settings.VisualStyleColumn)
+        ) {
+          db.exec(settings.AddVisualStyleJsonSql);
+        }
+        db.exec(settings.CreateSceneImagesTableSql);
+        db.exec(settings.CreateSceneImagesCampaignTurnIndexSql);
+        db.exec(settings.CreateSceneImagesCampaignSceneIndexSql);
       },
     }),
   ]);

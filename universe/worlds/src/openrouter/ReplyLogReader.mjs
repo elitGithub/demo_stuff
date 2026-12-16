@@ -126,6 +126,10 @@ export class ReplyLogReader {
     CorruptNoticePrefix: 'Note: Skipped ',
     CorruptNoticeSuffix: ' corrupt JSONL line(s).',
     DefaultFinishReasonLength: 'length',
+    ContentPartTypeText: 'text',
+    ContentPartTypeImageUrl: 'image_url',
+    ImageUrlPlaceholderPrefix: '[image_url: ',
+    ImageUrlPlaceholderSuffix: ']',
     FileNamePattern: /^(.+\.jsonl)(?:\.(\d+))?$/,
     LineSplitPattern: /\r?\n/,
     LineBreakPattern: /[\r\n]+/g,
@@ -853,7 +857,7 @@ export class ReplyLogReader {
               } else {
                 lines.push(settings.PromptsLabel);
                 for (const message of call.requestMessages) {
-                  const contentText = String(message.content ?? settings.EmptyString);
+                  const contentText = ReplyLogReader.#formatMessageContent(message.content);
                   const promptFence = ReplyLogReader.#fenceForText(contentText);
                   lines.push(`${settings.OpenBracket}${message.role}${settings.CloseBracket}`);
                   lines.push(promptFence);
@@ -889,7 +893,8 @@ export class ReplyLogReader {
               } else {
                 lines.push(`${settings.IndentFour}${settings.PromptsLabel}`);
                 for (const message of call.requestMessages) {
-                  lines.push(`${settings.IndentFour}${settings.IndentTwo}${settings.OpenBracket}${message.role}${settings.CloseBracket} ${String(message.content ?? settings.EmptyString)}`);
+                  const contentText = ReplyLogReader.#formatMessageContent(message.content);
+                  lines.push(`${settings.IndentFour}${settings.IndentTwo}${settings.OpenBracket}${message.role}${settings.CloseBracket} ${contentText}`);
                 }
               }
             }
@@ -1594,6 +1599,42 @@ export class ReplyLogReader {
       statusCell,
       attemptCell,
     ];
+  }
+
+  /**
+   * @param {unknown} content
+   * @returns {string}
+   */
+  static #formatMessageContent(content) {
+    const settings = ReplyLogReader.Settings;
+    if (typeof content === settings.TypeNames.String) {
+      return content;
+    }
+    if (!Array.isArray(content)) {
+      return String(content ?? settings.EmptyString);
+    }
+    const formattedParts = [];
+    for (const part of content) {
+      if (typeof part === settings.TypeNames.String) {
+        formattedParts.push(part);
+      } else if (part !== null && typeof part === settings.TypeNames.Object && !Array.isArray(part)) {
+        if (part.type === settings.ContentPartTypeText && typeof part.text === settings.TypeNames.String) {
+          formattedParts.push(part.text);
+        } else if (
+          part.type === settings.ContentPartTypeImageUrl &&
+          part.image_url !== null &&
+          typeof part.image_url === settings.TypeNames.Object &&
+          typeof part.image_url.url === settings.TypeNames.String
+        ) {
+          formattedParts.push(`${settings.ImageUrlPlaceholderPrefix}${part.image_url.url}${settings.ImageUrlPlaceholderSuffix}`);
+        } else {
+          formattedParts.push(JSON.stringify(part));
+        }
+      } else if (part !== null && part !== undefined) {
+        formattedParts.push(String(part));
+      }
+    }
+    return formattedParts.join(settings.Newline);
   }
 
   /**

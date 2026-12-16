@@ -1,10 +1,16 @@
+import { PlainObjectCheck } from './PlainObjectCheck.mjs';
+
 export class AvatarImage {
   static #AllowedMimeTypes = Object.freeze(['image/webp', 'image/jpeg', 'image/png']);
 
   static Settings = Object.freeze({
     MaxBytes: 256 * 1024,
+    SceneImageMaxBytes: 512 * 1024,
     MaxGeneratedBytes: 8 * 1024 * 1024,
     MaxPromptChars: 2000,
+    MaxScenePromptChars: 4000,
+    AllowedNormalizePromptOptionKeys: Object.freeze(['maxChars']),
+    NormalizePromptOptionsLabel: 'normalizePrompt options',
     Zero: 0,
     One: 1,
     MimeCaptureIndex: 1,
@@ -38,6 +44,10 @@ export class AvatarImage {
       PromptType: 'Avatar prompt must be a string.',
       PromptNul: 'Avatar prompt must not contain NUL characters.',
       PromptLength: 'Avatar prompt must be at most 2000 characters.',
+      UnknownNormalizeOptionPrefix: 'Unsupported normalizePrompt option: ',
+      InvalidMaxChars: 'maxChars must be a positive integer.',
+      DynamicPromptLengthPrefix: 'Prompt must be at most ',
+      DynamicPromptLengthSuffix: ' characters.',
     }),
   });
 
@@ -162,11 +172,23 @@ export class AvatarImage {
 
   /**
    * @param {unknown} rawPrompt
+   * @param {{maxChars?: number}} [options]
    * @returns {string}
    * @throws {TypeError | RangeError}
    */
-  static normalizePrompt(rawPrompt) {
+  static normalizePrompt(rawPrompt, options = {}) {
     const settings = AvatarImage.Settings;
+    PlainObjectCheck.assert(options, settings.NormalizePromptOptionsLabel);
+    const allowedSet = new Set(settings.AllowedNormalizePromptOptionKeys);
+    for (const optionKey of Object.keys(options)) {
+      if (!allowedSet.has(optionKey)) {
+        throw new TypeError(`${settings.Messages.UnknownNormalizeOptionPrefix}${optionKey}`);
+      }
+    }
+    const { maxChars = settings.MaxPromptChars } = options;
+    if (!Number.isInteger(maxChars) || maxChars <= settings.Zero) {
+      throw AvatarImage.#createRangeError(settings.BadRequestStatus, settings.Messages.InvalidMaxChars);
+    }
     if (typeof rawPrompt !== settings.StringType) {
       throw new TypeError(settings.Messages.PromptType);
     }
@@ -174,8 +196,11 @@ export class AvatarImage {
       throw AvatarImage.#createRangeError(settings.BadRequestStatus, settings.Messages.PromptNul);
     }
     const trimmedPrompt = rawPrompt.trim();
-    if (trimmedPrompt.length > settings.MaxPromptChars) {
-      throw AvatarImage.#createRangeError(settings.BadRequestStatus, settings.Messages.PromptLength);
+    if (trimmedPrompt.length > maxChars) {
+      const lengthMessage = maxChars === settings.MaxPromptChars
+        ? settings.Messages.PromptLength
+        : `${settings.Messages.DynamicPromptLengthPrefix}${maxChars}${settings.Messages.DynamicPromptLengthSuffix}`;
+      throw AvatarImage.#createRangeError(settings.BadRequestStatus, lengthMessage);
     }
     return trimmedPrompt;
   }

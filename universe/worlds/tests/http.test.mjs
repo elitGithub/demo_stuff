@@ -2558,7 +2558,7 @@ describe('Model availability over HTTP', () => {
      */
     const writeFixture = (env, fetchedAtMs) => {
       fs.writeFileSync(path.join(env.config.localDir, 'cache.json'), JSON.stringify({
-        version: 3,
+        version: 4,
         fetchedAtMs,
         fetchedAt: new Date(fetchedAtMs).toISOString(),
         models: [],

@@ -1,3 +1,4 @@
+import { CampaignVisualStyle } from './CampaignVisualStyle.mjs';
 import { EncounterConfig } from './EncounterConfig.mjs';
 import { PlainObjectCheck } from './PlainObjectCheck.mjs';
 import { WorldTemplate } from './WorldTemplate.mjs';
@@ -191,6 +192,14 @@ export class BuilderDraft {
         }
       }
 
+      let normalizedVisualStyle = null;
+      if (
+        raw.draft.scenario !== undefined &&
+        raw.draft.scenario.visualStyle !== undefined
+      ) {
+        normalizedVisualStyle = CampaignVisualStyle.normalize(raw.draft.scenario.visualStyle);
+      }
+
       for (const arrayKey of settings.ArrayDraftKeys) {
         if (raw.draft[arrayKey] !== undefined && !Array.isArray(raw.draft[arrayKey])) {
           throw new TypeError(`${fields.Draft}${settings.Dot}${arrayKey}${messages.MustBeArray}`);
@@ -216,6 +225,9 @@ export class BuilderDraft {
         );
       }
       result.draft = JSON.parse(serializedDraft);
+      if (normalizedVisualStyle !== null && result.draft.scenario !== undefined) {
+        result.draft.scenario.visualStyle = { ...normalizedVisualStyle };
+      }
     }
 
     if (!partial) {

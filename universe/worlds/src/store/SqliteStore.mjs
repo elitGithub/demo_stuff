@@ -8,6 +8,7 @@ import { BuilderDraftStore } from './BuilderDraftStore.mjs';
 import { CampaignModelSettings } from './CampaignModelSettings.mjs';
 import { CampaignProtocolCopy } from './CampaignProtocolCopy.mjs';
 import { CampaignRule } from './CampaignRule.mjs';
+import { CampaignVisualStyle } from './CampaignVisualStyle.mjs';
 import { CardEntryRules } from './CardEntryRules.mjs';
 import { OpeningTurnParser } from '../engine/OpeningTurnParser.mjs';
 import { ScribeAnswer } from '../scribe/ScribeAnswer.mjs';
@@ -17,6 +18,7 @@ import { ConflictError } from './ConflictError.mjs';
 import { EncounterConfig } from './EncounterConfig.mjs';
 import { FindingExcerpt } from './FindingExcerpt.mjs';
 import { LibraryStore } from './LibraryStore.mjs';
+import { PlainObjectCheck } from './PlainObjectCheck.mjs';
 import { RuleDefaults } from './RuleDefaults.mjs';
 import { SchemaUpgrades } from './SchemaUpgrades.mjs';
 import { WorldTemplate } from './WorldTemplate.mjs';
@@ -272,6 +274,7 @@ export class SqliteStore {
       'openingTurns',
       'ruleToggles',
       'draftId',
+      'visualStyle',
       CampaignModelSettings.Settings.ModelsKey,
       CampaignModelSettings.Settings.SamplingKey,
     ]),
@@ -376,6 +379,7 @@ export class SqliteStore {
       'timeRollOdds',
       'autoAdvanceClock',
       'sceneState',
+      'visualStyle',
       CampaignModelSettings.Settings.ModelsKey,
       CampaignModelSettings.Settings.SamplingKey,
     ]),
@@ -642,6 +646,10 @@ export class SqliteStore {
     AvatarImageModelKey: 'avatarImageModel',
     AvatarImageModelStringError: 'avatarImageModel must be a string.',
     AvatarImageModelControlCharError: 'avatarImageModel must not contain CR, LF, or NUL characters.',
+    SceneImageModelKey: 'sceneImageModel',
+    SceneImageModelStringError: 'sceneImageModel must be a string.',
+    SceneImageModelControlCharError: 'sceneImageModel must not contain CR, LF, or NUL characters.',
+    VisualStyleKey: 'visualStyle',
     AvatarImageModelControlPattern: /[\r\n\0]/,
     AvatarBlobTypeError: 'imageBlob must be a Buffer or Uint8Array.',
     AvatarPayloadObjectError: 'Avatar payload must be an object.',
@@ -649,20 +657,171 @@ export class SqliteStore {
     AvatarBlobSizeError: 'Avatar image exceeds maximum allowed byte size.',
     AvatarBlobMagicError: 'Avatar image binary header does not match declared MIME type.',
     AvatarMimeError: 'Avatar image must be WebP, JPEG, or PNG.',
+    EmptySceneImages: Object.freeze([]),
+    MaxSceneImageReferenceCharacters: 4,
+    MaxSceneImageUserFocusChars: 500,
+    DefaultSceneImageListLimit: 50,
+    SceneImageCreateKeys: Object.freeze([
+      'mimeType',
+      'dataBase64',
+      'width',
+      'height',
+      'aspectRatio',
+      'userFocus',
+      'prompt',
+      'stylePreset',
+      'customStyle',
+      'safeFraming',
+      'model',
+      'promptModel',
+      'referenceCharacterIds',
+      'usedPreviousSceneImageId',
+      'turnId',
+      'sceneNumber',
+    ]),
+    SceneImageUpdateKeys: Object.freeze([
+      'mimeType',
+      'dataBase64',
+      'width',
+      'height',
+      'aspectRatio',
+      'userFocus',
+      'prompt',
+      'stylePreset',
+      'customStyle',
+      'safeFraming',
+      'model',
+      'promptModel',
+      'referenceCharacterIds',
+      'usedPreviousSceneImageId',
+    ]),
+    SceneImageListOptionKeys: Object.freeze(['limit', 'beforeId', 'sceneNumber']),
+    SceneImageLabels: Object.freeze({
+      CreatePayload: 'sceneImage payload',
+      UpdatePayload: 'sceneImage update payload',
+      ListOptions: 'listSceneImages options',
+      ImageId: 'imageId',
+    }),
+    SceneImageDimensions: Object.freeze({
+      Width: 'width',
+      Height: 'height',
+    }),
+    SceneImageMessages: Object.freeze({
+      UnknownKeyPrefix: 'Unsupported ',
+      UnknownKeyJoin: ' key: ',
+      EmptyPrompt: 'Scene image prompt must not be empty.',
+      UserFocusType: 'userFocus must be a string.',
+      UserFocusNul: 'userFocus must not contain NUL characters.',
+      UserFocusLength: 'userFocus must be at most 500 characters.',
+      SafeFramingType: 'safeFraming must be a boolean.',
+      ModelType: 'model must be a string.',
+      ModelEmpty: 'model must be a non-empty single-line string.',
+      PromptModelType: 'promptModel must be a string.',
+      PromptModelControl: 'promptModel must not contain CR, LF, or NUL characters.',
+      DimensionInvalidSuffix: ' must be null or a positive safe integer.',
+      ReferenceIdsType: 'referenceCharacterIds must be an array.',
+      ReferenceIdItemType: 'Each referenceCharacterIds entry must be a non-empty string.',
+      ReferenceIdsLimit: 'referenceCharacterIds must contain at most 4 unique character IDs.',
+      PreviousImageIdType: 'usedPreviousSceneImageId must be null or a non-empty string.',
+      PreviousImageNotFoundPrefix: 'Previous scene image does not belong to campaign: ',
+      PreviousImageSelfRef: 'usedPreviousSceneImageId cannot reference the image being updated.',
+      TurnIdType: 'turnId must be null or a non-empty string.',
+      TurnNotFoundPrefix: 'Turn does not belong to campaign: ',
+      TurnSceneMismatch: 'sceneNumber must match the anchored turn sceneNumber.',
+      NullTurnRequiresZeroTurns: 'turnId may only be null when the campaign has no turns yet.',
+      SceneNumberInvalid: 'sceneNumber must be a positive integer.',
+      BeforeIdType: 'beforeId must be null or a non-empty string.',
+      BeforeIdNotFoundPrefix: 'Unknown scene image cursor: ',
+      CampaignNotFoundPrefix: 'Campaign not found: ',
+    }),
+    SelectSceneImagesByTurnIdsSql: `SELECT id, campaign_id, turn_id, scene_number, mime_type, byte_length, width, height,
+      aspect_ratio, user_focus, prompt, style_preset, custom_style, safe_framing, model, prompt_model,
+      reference_character_ids_json, used_previous_scene_image_id, created_at, updated_at
+      FROM scene_images
+      WHERE campaign_id = ? AND turn_id IN (SELECT value FROM json_each(?))
+      ORDER BY created_at ASC, id ASC`,
+    SelectOpeningSceneImagesSql: `SELECT id, campaign_id, turn_id, scene_number, mime_type, byte_length, width, height,
+      aspect_ratio, user_focus, prompt, style_preset, custom_style, safe_framing, model, prompt_model,
+      reference_character_ids_json, used_previous_scene_image_id, created_at, updated_at
+      FROM scene_images
+      WHERE campaign_id = ? AND turn_id IS NULL
+      ORDER BY created_at ASC, id ASC`,
+    SelectSceneImageMetaByIdSql: `SELECT id, campaign_id, turn_id, scene_number, mime_type, byte_length, width, height,
+      aspect_ratio, user_focus, prompt, style_preset, custom_style, safe_framing, model, prompt_model,
+      reference_character_ids_json, used_previous_scene_image_id, created_at, updated_at
+      FROM scene_images
+      WHERE campaign_id = ? AND id = ?`,
+    SelectSceneImageFileByIdSql: `SELECT id, mime_type, image_blob, byte_length, updated_at
+      FROM scene_images
+      WHERE campaign_id = ? AND id = ?`,
+    SelectLatestSceneImageForSceneSql: `SELECT id, campaign_id, turn_id, scene_number, mime_type, byte_length, width, height,
+      aspect_ratio, user_focus, prompt, style_preset, custom_style, safe_framing, model, prompt_model,
+      reference_character_ids_json, used_previous_scene_image_id, created_at, updated_at
+      FROM scene_images
+      WHERE campaign_id = ? AND scene_number = ?
+      ORDER BY created_at DESC, id DESC
+      LIMIT 1`,
+    SelectSceneImageCursorSql: 'SELECT created_at, id FROM scene_images WHERE campaign_id = ? AND id = ?',
+    SelectSceneImageExistsSql: 'SELECT id FROM scene_images WHERE campaign_id = ? AND id = ?',
+    SelectMaxSceneImageCreatedAtSql: 'SELECT MAX(created_at) AS max_created_at FROM scene_images WHERE campaign_id = ?',
+    SelectCampaignSceneStateSql: 'SELECT id, scene_state_json FROM campaigns WHERE id = ?',
+    SelectTurnForCampaignSql: 'SELECT id, scene_number FROM turns WHERE campaign_id = ? AND id = ?',
+    SelectLatestTurnForCampaignSql: 'SELECT id, scene_number FROM turns WHERE campaign_id = ? ORDER BY seq DESC LIMIT 1',
+    InsertSceneImageSql: `INSERT INTO scene_images (
+      id, campaign_id, turn_id, scene_number, mime_type, image_blob, byte_length, width, height,
+      aspect_ratio, user_focus, prompt, style_preset, custom_style, safe_framing, model, prompt_model,
+      reference_character_ids_json, used_previous_scene_image_id, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    UpdateSceneImageSql: `UPDATE scene_images
+      SET mime_type = ?, image_blob = ?, byte_length = ?, width = ?, height = ?, aspect_ratio = ?,
+          user_focus = ?, prompt = ?, style_preset = ?, custom_style = ?, safe_framing = ?, model = ?,
+          prompt_model = ?, reference_character_ids_json = ?, used_previous_scene_image_id = ?, updated_at = ?
+      WHERE campaign_id = ? AND id = ?`,
+    DeleteSceneImageSql: 'DELETE FROM scene_images WHERE campaign_id = ? AND id = ?',
+    CountSceneImagesSql: 'SELECT COUNT(*) AS total FROM scene_images WHERE campaign_id = ?',
+    CountSceneImagesBySceneSql: 'SELECT COUNT(*) AS total FROM scene_images WHERE campaign_id = ? AND scene_number = ?',
+    ListSceneImagesSql: `SELECT id, campaign_id, turn_id, scene_number, mime_type, byte_length, width, height,
+      aspect_ratio, user_focus, prompt, style_preset, custom_style, safe_framing, model, prompt_model,
+      reference_character_ids_json, used_previous_scene_image_id, created_at, updated_at
+      FROM scene_images
+      WHERE campaign_id = ?
+      ORDER BY created_at DESC, id DESC
+      LIMIT ?`,
+    ListSceneImagesBeforeSql: `SELECT id, campaign_id, turn_id, scene_number, mime_type, byte_length, width, height,
+      aspect_ratio, user_focus, prompt, style_preset, custom_style, safe_framing, model, prompt_model,
+      reference_character_ids_json, used_previous_scene_image_id, created_at, updated_at
+      FROM scene_images
+      WHERE campaign_id = ? AND (created_at < ? OR (created_at = ? AND id < ?))
+      ORDER BY created_at DESC, id DESC
+      LIMIT ?`,
+    ListSceneImagesBySceneSql: `SELECT id, campaign_id, turn_id, scene_number, mime_type, byte_length, width, height,
+      aspect_ratio, user_focus, prompt, style_preset, custom_style, safe_framing, model, prompt_model,
+      reference_character_ids_json, used_previous_scene_image_id, created_at, updated_at
+      FROM scene_images
+      WHERE campaign_id = ? AND scene_number = ?
+      ORDER BY created_at DESC, id DESC
+      LIMIT ?`,
+    ListSceneImagesBySceneBeforeSql: `SELECT id, campaign_id, turn_id, scene_number, mime_type, byte_length, width, height,
+      aspect_ratio, user_focus, prompt, style_preset, custom_style, safe_framing, model, prompt_model,
+      reference_character_ids_json, used_previous_scene_image_id, created_at, updated_at
+      FROM scene_images
+      WHERE campaign_id = ? AND scene_number = ? AND (created_at < ? OR (created_at = ? AND id < ?))
+      ORDER BY created_at DESC, id DESC
+      LIMIT ?`,
     SelectAllCampaignModelsSql: 'SELECT models_json FROM campaigns',
     InsertCampaignSql: `INSERT INTO campaigns (
       id, title, premise, secret_premise, style_notes, reply_length, prose_pov, prose_tense,
       prose_sample, content_ceiling, refusal_policy, player_character_id, scene_state_json,
       encounter_public_odds, encounter_private_odds, scribe_interval, brain_auto_apply, time_roll_odds,
-      campaign_type, encounter_config_json, models_json, sampling_json, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      campaign_type, encounter_config_json, models_json, sampling_json, visual_style_json, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     UpdateCampaignSql: `UPDATE campaigns
       SET title = ?, premise = ?, secret_premise = ?, style_notes = ?, reply_length = ?,
           prose_pov = ?, prose_tense = ?, prose_sample = ?, content_ceiling = ?,
           refusal_policy = ?, player_character_id = ?, scene_state_json = ?,
           encounter_config_json = ?, encounter_public_odds = ?, encounter_private_odds = ?,
           scribe_interval = ?, brain_auto_apply = ?, time_roll_odds = ?, models_json = ?, sampling_json = ?,
-          updated_at = ?
+          visual_style_json = ?, updated_at = ?
       WHERE id = ?`,
     SelectSummaryCharacterSql: `SELECT id AS character_id, campaign_id, name, tier, is_player, archived
       FROM characters
@@ -897,7 +1056,7 @@ export class SqliteStore {
   }
 
   /**
-   * @returns {{models: {director: string, composer: string, main: string, recurring: string, scribe: string, pedant: string, muse: string, bookPass: string, brainRound: string}, sampling: {director: {temperature: number | null, minP: number | null}, composer: {temperature: number | null, minP: number | null}, main: {temperature: number | null, minP: number | null}, recurring: {temperature: number | null, minP: number | null}, scribe: {temperature: number | null, minP: number | null}, pedant: {temperature: number | null, minP: number | null}, muse: {temperature: number | null, minP: number | null}, bookPass: {temperature: number | null, minP: number | null}, brainRound: {temperature: number | null, minP: number | null}}, sceneStyles: {explicit: string, combat: string, tension: string, emotional: string, banter: string, travel: string, investigation: string}, publicOdds: number, privateOdds: number, scribeInterval: number, pedantEnabled: boolean, dailyWarnUsd: number | null, maxRepliesPerCharacter: number, replyReserve: number, brainRoundTurns: number, brainRoundAutoApply: boolean, soloDirectorHistoryTurns: number, bookPassInterval: number, avatarImageModel: string}}
+   * @returns {{models: {director: string, composer: string, main: string, recurring: string, scribe: string, pedant: string, muse: string, bookPass: string, brainRound: string}, sampling: {director: {temperature: number | null, minP: number | null}, composer: {temperature: number | null, minP: number | null}, main: {temperature: number | null, minP: number | null}, recurring: {temperature: number | null, minP: number | null}, scribe: {temperature: number | null, minP: number | null}, pedant: {temperature: number | null, minP: number | null}, muse: {temperature: number | null, minP: number | null}, bookPass: {temperature: number | null, minP: number | null}, brainRound: {temperature: number | null, minP: number | null}}, sceneStyles: {explicit: string, combat: string, tension: string, emotional: string, banter: string, travel: string, investigation: string}, publicOdds: number, privateOdds: number, scribeInterval: number, pedantEnabled: boolean, dailyWarnUsd: number | null, maxRepliesPerCharacter: number, replyReserve: number, brainRoundTurns: number, brainRoundAutoApply: boolean, soloDirectorHistoryTurns: number, bookPassInterval: number, avatarImageModel: string, sceneImageModel: string}}
    * @throws {SyntaxError}
    */
   getSettings() {
@@ -917,6 +1076,7 @@ export class SqliteStore {
       soloDirectorHistoryTurns: SqliteStore.Settings.SoloDirectorHistoryTurnsDefault,
       bookPassInterval: SqliteStore.Settings.BookPassIntervalDefault,
       avatarImageModel: SqliteStore.Settings.EmptyText,
+      sceneImageModel: SqliteStore.Settings.EmptyText,
     };
     const rows = this.#db.prepare('SELECT key, value_json FROM settings').all();
     for (const row of rows) {
@@ -936,7 +1096,7 @@ export class SqliteStore {
 
   /**
    * @param {Record<string, unknown>} patch
-   * @returns {{models: {director: string, composer: string, main: string, recurring: string, scribe: string, pedant: string, muse: string, bookPass: string, brainRound: string}, sampling: {director: {temperature: number | null, minP: number | null}, composer: {temperature: number | null, minP: number | null}, main: {temperature: number | null, minP: number | null}, recurring: {temperature: number | null, minP: number | null}, scribe: {temperature: number | null, minP: number | null}, pedant: {temperature: number | null, minP: number | null}, muse: {temperature: number | null, minP: number | null}, bookPass: {temperature: number | null, minP: number | null}, brainRound: {temperature: number | null, minP: number | null}}, sceneStyles: {explicit: string, combat: string, tension: string, emotional: string, banter: string, travel: string, investigation: string}, publicOdds: number, privateOdds: number, scribeInterval: number, pedantEnabled: boolean, dailyWarnUsd: number | null, maxRepliesPerCharacter: number, replyReserve: number, brainRoundTurns: number, brainRoundAutoApply: boolean, soloDirectorHistoryTurns: number, bookPassInterval: number, avatarImageModel: string}}
+   * @returns {{models: {director: string, composer: string, main: string, recurring: string, scribe: string, pedant: string, muse: string, bookPass: string, brainRound: string}, sampling: {director: {temperature: number | null, minP: number | null}, composer: {temperature: number | null, minP: number | null}, main: {temperature: number | null, minP: number | null}, recurring: {temperature: number | null, minP: number | null}, scribe: {temperature: number | null, minP: number | null}, pedant: {temperature: number | null, minP: number | null}, muse: {temperature: number | null, minP: number | null}, bookPass: {temperature: number | null, minP: number | null}, brainRound: {temperature: number | null, minP: number | null}}, sceneStyles: {explicit: string, combat: string, tension: string, emotional: string, banter: string, travel: string, investigation: string}, publicOdds: number, privateOdds: number, scribeInterval: number, pedantEnabled: boolean, dailyWarnUsd: number | null, maxRepliesPerCharacter: number, replyReserve: number, brainRoundTurns: number, brainRoundAutoApply: boolean, soloDirectorHistoryTurns: number, bookPassInterval: number, avatarImageModel: string, sceneImageModel: string}}
    * @throws {TypeError | RangeError | SyntaxError}
    */
   updateSettings(patch) {
@@ -959,6 +1119,7 @@ export class SqliteStore {
       SqliteStore.Settings.SoloDirectorHistoryTurnsKey,
       SqliteStore.Settings.BookPassIntervalKey,
       SqliteStore.Settings.AvatarImageModelKey,
+      SqliteStore.Settings.SceneImageModelKey,
     ]);
     const editableStyleSet = new Set(SceneStyle.EditableValues);
     const patchEntries = Object.entries(patch);
@@ -1080,6 +1241,17 @@ export class SqliteStore {
           const trimmedAvatarModel = patchValue.trim();
           if (trimmedAvatarModel !== current.avatarImageModel) {
             updates.push([patchKey, JSON.stringify(trimmedAvatarModel)]);
+          }
+        } else if (patchKey === SqliteStore.Settings.SceneImageModelKey) {
+          if (typeof patchValue !== SqliteStore.Settings.StringType) {
+            throw new TypeError(SqliteStore.Settings.SceneImageModelStringError);
+          }
+          if (SqliteStore.Settings.AvatarImageModelControlPattern.test(patchValue)) {
+            throw new RangeError(SqliteStore.Settings.SceneImageModelControlCharError);
+          }
+          const trimmedSceneModel = patchValue.trim();
+          if (trimmedSceneModel !== current.sceneImageModel) {
+            updates.push([patchKey, JSON.stringify(trimmedSceneModel)]);
           }
         }
       }
@@ -1260,6 +1432,7 @@ export class SqliteStore {
     const sampling = dto.sampling === undefined
       ? CampaignModelSettings.normalizeSampling(settings.sampling)
       : CampaignModelSettings.mergeSamplingPatch(settings.sampling, dto.sampling).sampling;
+    const visualStyle = CampaignVisualStyle.normalize(dto.visualStyle);
 
     const campaignId = randomUUID();
     const now = new Date().toISOString();
@@ -1287,6 +1460,7 @@ export class SqliteStore {
         encounterConfig.toJson(),
         JSON.stringify(models),
         JSON.stringify(sampling),
+        JSON.stringify(visualStyle),
         now,
         now,
       );
@@ -1335,6 +1509,7 @@ export class SqliteStore {
       'rules',
       'sceneStyles',
       SqliteStore.Settings.EncounterNpcPresenceField,
+      SqliteStore.Settings.VisualStyleKey,
       CampaignModelSettings.Settings.ModelsKey,
       CampaignModelSettings.Settings.SamplingKey,
     ]);
@@ -1459,6 +1634,10 @@ export class SqliteStore {
       if (patch.sampling !== undefined) {
         sampling = CampaignModelSettings.mergeSamplingPatch(existing.sampling, patch.sampling).sampling;
       }
+      let visualStyle = existing.visualStyle;
+      if (patch.visualStyle !== undefined) {
+        visualStyle = CampaignVisualStyle.normalize(patch.visualStyle);
+      }
 
       const now = new Date().toISOString();
       this.#db.prepare(SqliteStore.Settings.UpdateCampaignSql).run(
@@ -1482,6 +1661,7 @@ export class SqliteStore {
         timeRollOdds,
         modelsJson,
         JSON.stringify(sampling),
+        JSON.stringify(visualStyle),
         now,
         campaignId,
       );
@@ -3785,8 +3965,8 @@ export class SqliteStore {
 
   /**
    * @param {string} campaignId
-   * @param {{limit?: number, beforeSeq?: number | null}} options
-   * @returns {{items: Array<object>, total: number, nextCursor: number | null}}
+   * @param {{limit?: number, beforeSeq?: number | null}} [options]
+   * @returns {{items: Array<object>, total: number, nextCursor: number | null, openingSceneImages: ReadonlyArray<object>}}
    * @throws {RangeError}
    */
   listTurns(campaignId, { limit = 50, beforeSeq = null } = {}) {
@@ -3821,9 +4001,18 @@ export class SqliteStore {
     const pageRows = hasMore ? rows.slice(0, validLimit) : rows;
     const turnIds = pageRows.map((row) => row.id);
     const beatsByTurnId = this.#loadBeatsForTurnIds(turnIds);
-    const items = pageRows.map((row) => this.#mapTurn(row, beatsByTurnId.get(row.id)));
+    const sceneImagesByTurnId = this.#loadSceneImagesForTurnIds(campaignId, turnIds);
+    const items = pageRows.map((row) => this.#mapTurn(row, beatsByTurnId.get(row.id), sceneImagesByTurnId.get(row.id)));
     const nextCursor = hasMore ? items[items.length - 1].seq : null;
-    return { items, total: Number(totalRow.total), nextCursor };
+    const openingSceneImages = nextCursor === null
+      ? Object.freeze(
+          this.#db
+            .prepare(SqliteStore.Settings.SelectOpeningSceneImagesSql)
+            .all(campaignId)
+            .map((imageRow) => this.#mapSceneImageMeta(imageRow)),
+        )
+      : SqliteStore.Settings.EmptySceneImages;
+    return { items, total: Number(totalRow.total), nextCursor, openingSceneImages };
   }
 
   /**
@@ -3842,7 +4031,8 @@ export class SqliteStore {
       return null;
     }
     const beatsByTurnId = this.#loadBeatsForTurnIds([row.id]);
-    return this.#mapTurn(row, beatsByTurnId.get(row.id));
+    const sceneImagesByTurnId = this.#loadSceneImagesForTurnIds(campaignId, [row.id]);
+    return this.#mapTurn(row, beatsByTurnId.get(row.id), sceneImagesByTurnId.get(row.id));
   }
 
   /**
@@ -3858,13 +4048,15 @@ export class SqliteStore {
     if (rows.length === 0) {
       return null;
     }
-    const beatsByTurnId = this.#loadBeatsForTurnIds(rows.map((row) => row.id));
+    const turnIds = rows.map((row) => row.id);
+    const beatsByTurnId = this.#loadBeatsForTurnIds(turnIds);
+    const sceneImagesByTurnId = this.#loadSceneImagesForTurnIds(campaignId, turnIds);
     const latestRow = rows[0];
-    const latestTurn = this.#mapTurn(latestRow, beatsByTurnId.get(latestRow.id));
+    const latestTurn = this.#mapTurn(latestRow, beatsByTurnId.get(latestRow.id), sceneImagesByTurnId.get(latestRow.id));
     if (latestTurn.role === TurnRole.Assistant) {
       const previousRow = rows[1];
       const userTurn = previousRow !== undefined && previousRow.role === TurnRole.User
-        ? this.#mapTurn(previousRow, beatsByTurnId.get(previousRow.id))
+        ? this.#mapTurn(previousRow, beatsByTurnId.get(previousRow.id), sceneImagesByTurnId.get(previousRow.id))
         : null;
       return { userTurn, assistantTurn: latestTurn };
     }
@@ -3885,22 +4077,363 @@ export class SqliteStore {
       return null;
     }
     if (rows[0].role === TurnRole.Assistant && rows.length >= 2 && rows[1].role === TurnRole.User) {
-      const beatsByTurnId = this.#loadBeatsForTurnIds([rows[1].id, rows[0].id]);
+      const pairTurnIds = [rows[1].id, rows[0].id];
+      const beatsByTurnId = this.#loadBeatsForTurnIds(pairTurnIds);
+      const sceneImagesByTurnId = this.#loadSceneImagesForTurnIds(campaignId, pairTurnIds);
       return {
         kind: SqliteStore.Settings.RegenerableKindPair,
-        userTurn: this.#mapTurn(rows[1], beatsByTurnId.get(rows[1].id)),
-        assistantTurn: this.#mapTurn(rows[0], beatsByTurnId.get(rows[0].id)),
+        userTurn: this.#mapTurn(rows[1], beatsByTurnId.get(rows[1].id), sceneImagesByTurnId.get(rows[1].id)),
+        assistantTurn: this.#mapTurn(rows[0], beatsByTurnId.get(rows[0].id), sceneImagesByTurnId.get(rows[0].id)),
       };
     }
     if (this.#isStandaloneAssistantTail(rows)) {
-      const beatsByTurnId = this.#loadBeatsForTurnIds([rows[0].id]);
+      const standaloneTurnIds = [rows[0].id];
+      const beatsByTurnId = this.#loadBeatsForTurnIds(standaloneTurnIds);
+      const sceneImagesByTurnId = this.#loadSceneImagesForTurnIds(campaignId, standaloneTurnIds);
       return {
         kind: SqliteStore.Settings.RegenerableKindStandaloneEncounter,
         userTurn: null,
-        assistantTurn: this.#mapTurn(rows[0], beatsByTurnId.get(rows[0].id)),
+        assistantTurn: this.#mapTurn(rows[0], beatsByTurnId.get(rows[0].id), sceneImagesByTurnId.get(rows[0].id)),
       };
     }
     return null;
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {Record<string, unknown>} payload
+   * @returns {Readonly<Record<string, unknown>>}
+   * @throws {TypeError | RangeError | Error}
+   */
+  createSceneImage(campaignId, payload) {
+    const settings = SqliteStore.Settings;
+    const messages = settings.SceneImageMessages;
+    this.#validateNonEmptyString(campaignId, settings.CampaignIdField);
+    const validated = this.#validateSceneImagePayload(payload, { isUpdate: false });
+
+    return this.#runTransaction(() => {
+      const campaignRow = this.#db.prepare(settings.SelectCampaignSceneStateSql).get(campaignId);
+      if (campaignRow === undefined) {
+        throw new Error(`${messages.CampaignNotFoundPrefix}${campaignId}`);
+      }
+      const campaignSceneState = this.#parseSceneState(campaignRow.scene_state_json);
+
+      this.#assertCampaignCharactersExist(campaignId, validated.referenceCharacterIds);
+      if (validated.usedPreviousSceneImageId !== null) {
+        const previousRow = this.#db
+          .prepare(settings.SelectSceneImageExistsSql)
+          .get(campaignId, validated.usedPreviousSceneImageId);
+        if (previousRow === undefined) {
+          throw new RangeError(`${messages.PreviousImageNotFoundPrefix}${validated.usedPreviousSceneImageId}`);
+        }
+      }
+
+      let resolvedTurnId = null;
+      let resolvedSceneNumber = campaignSceneState.sceneNumber;
+      if (validated.turnIdProvided) {
+        if (validated.turnId !== null) {
+          const turnRow = this.#db
+            .prepare(settings.SelectTurnForCampaignSql)
+            .get(campaignId, validated.turnId);
+          if (turnRow === undefined) {
+            throw new RangeError(`${messages.TurnNotFoundPrefix}${validated.turnId}`);
+          }
+          resolvedTurnId = turnRow.id;
+          resolvedSceneNumber = Number(turnRow.scene_number);
+          if (validated.sceneNumber !== null && validated.sceneNumber !== resolvedSceneNumber) {
+            throw new RangeError(messages.TurnSceneMismatch);
+          }
+        } else {
+          const existingLatestTurn = this.#db
+            .prepare(settings.SelectLatestTurnForCampaignSql)
+            .get(campaignId);
+          if (existingLatestTurn !== undefined) {
+            throw new RangeError(messages.NullTurnRequiresZeroTurns);
+          }
+          if (validated.sceneNumber !== null) {
+            resolvedSceneNumber = validated.sceneNumber;
+          }
+        }
+      } else {
+        const latestTurnRow = this.#db
+          .prepare(settings.SelectLatestTurnForCampaignSql)
+          .get(campaignId);
+        if (latestTurnRow !== undefined) {
+          resolvedTurnId = latestTurnRow.id;
+          resolvedSceneNumber = Number(latestTurnRow.scene_number);
+          if (validated.sceneNumber !== null && validated.sceneNumber !== resolvedSceneNumber) {
+            throw new RangeError(messages.TurnSceneMismatch);
+          }
+        } else if (validated.sceneNumber !== null) {
+          resolvedSceneNumber = validated.sceneNumber;
+        }
+      }
+
+      const maxCreatedRow = this.#db
+        .prepare(settings.SelectMaxSceneImageCreatedAtSql)
+        .get(campaignId);
+      const maxCreatedMs = maxCreatedRow !== undefined && typeof maxCreatedRow.max_created_at === settings.StringType
+        ? Date.parse(maxCreatedRow.max_created_at)
+        : Number.NaN;
+      const nowMs = Date.now();
+      const nextMs = Number.isFinite(maxCreatedMs) && nowMs <= maxCreatedMs
+        ? maxCreatedMs + settings.StepOne
+        : nowMs;
+      const imageId = randomUUID();
+      const now = new Date(nextMs).toISOString();
+      this.#db.prepare(settings.InsertSceneImageSql).run(
+        imageId,
+        campaignId,
+        resolvedTurnId,
+        resolvedSceneNumber,
+        validated.mimeType,
+        validated.imageBlob,
+        validated.byteLength,
+        validated.width,
+        validated.height,
+        validated.aspectRatio,
+        validated.userFocus,
+        validated.prompt,
+        validated.stylePreset,
+        validated.customStyle,
+        validated.safeFraming ? settings.One : settings.Zero,
+        validated.model,
+        validated.promptModel,
+        JSON.stringify(validated.referenceCharacterIds),
+        validated.usedPreviousSceneImageId,
+        now,
+        now,
+      );
+      this.#bumpChangeSeq();
+      const insertedRow = this.#db
+        .prepare(settings.SelectSceneImageMetaByIdSql)
+        .get(campaignId, imageId);
+      return this.#mapSceneImageMeta(insertedRow);
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} imageId
+   * @param {Record<string, unknown>} payload
+   * @returns {Readonly<Record<string, unknown>> | null}
+   * @throws {TypeError | RangeError | Error}
+   */
+  updateSceneImage(campaignId, imageId, payload) {
+    const settings = SqliteStore.Settings;
+    const messages = settings.SceneImageMessages;
+    this.#validateNonEmptyString(campaignId, settings.CampaignIdField);
+    this.#validateNonEmptyString(imageId, settings.SceneImageLabels.ImageId);
+    const validated = this.#validateSceneImagePayload(payload, { isUpdate: true });
+
+    return this.#runTransaction(() => {
+      const existingRow = this.#db
+        .prepare(settings.SelectSceneImageMetaByIdSql)
+        .get(campaignId, imageId);
+      if (existingRow === undefined) {
+        return null;
+      }
+      this.#assertCampaignCharactersExist(campaignId, validated.referenceCharacterIds);
+      if (validated.usedPreviousSceneImageId !== null) {
+        if (validated.usedPreviousSceneImageId === imageId) {
+          throw new RangeError(messages.PreviousImageSelfRef);
+        }
+        const previousRow = this.#db
+          .prepare(settings.SelectSceneImageExistsSql)
+          .get(campaignId, validated.usedPreviousSceneImageId);
+        if (previousRow === undefined) {
+          throw new RangeError(`${messages.PreviousImageNotFoundPrefix}${validated.usedPreviousSceneImageId}`);
+        }
+      }
+
+      const existingMs = Date.parse(existingRow.updated_at);
+      const nowMs = Date.now();
+      const nextMs = Number.isFinite(existingMs) && nowMs <= existingMs
+        ? existingMs + settings.StepOne
+        : nowMs;
+      const updatedAt = new Date(nextMs).toISOString();
+
+      this.#db.prepare(settings.UpdateSceneImageSql).run(
+        validated.mimeType,
+        validated.imageBlob,
+        validated.byteLength,
+        validated.width,
+        validated.height,
+        validated.aspectRatio,
+        validated.userFocus,
+        validated.prompt,
+        validated.stylePreset,
+        validated.customStyle,
+        validated.safeFraming ? settings.One : settings.Zero,
+        validated.model,
+        validated.promptModel,
+        JSON.stringify(validated.referenceCharacterIds),
+        validated.usedPreviousSceneImageId,
+        updatedAt,
+        campaignId,
+        imageId,
+      );
+      this.#bumpChangeSeq();
+      const updatedRow = this.#db
+        .prepare(settings.SelectSceneImageMetaByIdSql)
+        .get(campaignId, imageId);
+      return this.#mapSceneImageMeta(updatedRow);
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} imageId
+   * @returns {boolean}
+   * @throws {RangeError}
+   */
+  deleteSceneImage(campaignId, imageId) {
+    const settings = SqliteStore.Settings;
+    this.#validateNonEmptyString(campaignId, settings.CampaignIdField);
+    this.#validateNonEmptyString(imageId, settings.SceneImageLabels.ImageId);
+    return this.#runTransaction(() => {
+      const result = this.#db.prepare(settings.DeleteSceneImageSql).run(campaignId, imageId);
+      if (Number(result.changes) > settings.Zero) {
+        this.#bumpChangeSeq();
+        return true;
+      }
+      return false;
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} imageId
+   * @returns {Readonly<Record<string, unknown>> | null}
+   * @throws {RangeError | SyntaxError}
+   */
+  getSceneImage(campaignId, imageId) {
+    const settings = SqliteStore.Settings;
+    this.#validateNonEmptyString(campaignId, settings.CampaignIdField);
+    this.#validateNonEmptyString(imageId, settings.SceneImageLabels.ImageId);
+    const row = this.#db.prepare(settings.SelectSceneImageMetaByIdSql).get(campaignId, imageId);
+    if (row === undefined) {
+      return null;
+    }
+    return this.#mapSceneImageMeta(row);
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} imageId
+   * @returns {Readonly<{id: string, mimeType: string, imageBlob: Buffer, byteLength: number, updatedAt: string}> | null}
+   * @throws {RangeError}
+   */
+  getSceneImageFile(campaignId, imageId) {
+    const settings = SqliteStore.Settings;
+    this.#validateNonEmptyString(campaignId, settings.CampaignIdField);
+    this.#validateNonEmptyString(imageId, settings.SceneImageLabels.ImageId);
+    const row = this.#db.prepare(settings.SelectSceneImageFileByIdSql).get(campaignId, imageId);
+    if (row === undefined) {
+      return null;
+    }
+    const imageBlob = Buffer.isBuffer(row.image_blob) ? row.image_blob : Buffer.from(row.image_blob);
+    return Object.freeze({
+      id: row.id,
+      mimeType: row.mime_type,
+      imageBlob,
+      byteLength: Number(row.byte_length),
+      updatedAt: row.updated_at,
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {number} sceneNumber
+   * @returns {Readonly<Record<string, unknown>> | null}
+   * @throws {RangeError | SyntaxError}
+   */
+  getLatestSceneImageForScene(campaignId, sceneNumber) {
+    const settings = SqliteStore.Settings;
+    this.#validateNonEmptyString(campaignId, settings.CampaignIdField);
+    if (!Number.isInteger(sceneNumber) || sceneNumber < settings.One) {
+      throw new RangeError(settings.SceneImageMessages.SceneNumberInvalid);
+    }
+    const row = this.#db
+      .prepare(settings.SelectLatestSceneImageForSceneSql)
+      .get(campaignId, sceneNumber);
+    if (row === undefined) {
+      return null;
+    }
+    return this.#mapSceneImageMeta(row);
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{limit?: number, beforeId?: string | null, sceneNumber?: number | null}} [options]
+   * @returns {{items: ReadonlyArray<object>, total: number, nextCursor: string | null}}
+   * @throws {TypeError | RangeError | SyntaxError}
+   */
+  listSceneImages(campaignId, options = {}) {
+    const settings = SqliteStore.Settings;
+    const messages = settings.SceneImageMessages;
+    this.#validateNonEmptyString(campaignId, settings.CampaignIdField);
+    this.#assertSceneImagePlainObject(options, settings.SceneImageLabels.ListOptions, settings.SceneImageListOptionKeys);
+
+    const {
+      limit = settings.DefaultSceneImageListLimit,
+      beforeId = null,
+      sceneNumber = null,
+    } = options;
+    const validLimit = this.#validateLimit(limit);
+    if (sceneNumber !== null && (!Number.isInteger(sceneNumber) || sceneNumber < settings.One)) {
+      throw new RangeError(messages.SceneNumberInvalid);
+    }
+    let normalizedBeforeId = null;
+    if (beforeId !== null) {
+      if (typeof beforeId !== settings.StringType) {
+        throw new TypeError(messages.BeforeIdType);
+      }
+      normalizedBeforeId = beforeId.trim();
+      if (normalizedBeforeId.length === settings.Zero) {
+        throw new RangeError(messages.BeforeIdType);
+      }
+    }
+
+    const totalRow = sceneNumber === null
+      ? this.#db.prepare(settings.CountSceneImagesSql).get(campaignId)
+      : this.#db.prepare(settings.CountSceneImagesBySceneSql).get(campaignId, sceneNumber);
+
+    let rows;
+    if (normalizedBeforeId !== null) {
+      const cursorRow = this.#db
+        .prepare(settings.SelectSceneImageCursorSql)
+        .get(campaignId, normalizedBeforeId);
+      if (cursorRow === undefined) {
+        throw new RangeError(`${messages.BeforeIdNotFoundPrefix}${normalizedBeforeId}`);
+      }
+      rows = sceneNumber === null
+        ? this.#db.prepare(settings.ListSceneImagesBeforeSql).all(
+            campaignId,
+            cursorRow.created_at,
+            cursorRow.created_at,
+            cursorRow.id,
+            validLimit + settings.StepOne,
+          )
+        : this.#db.prepare(settings.ListSceneImagesBySceneBeforeSql).all(
+            campaignId,
+            sceneNumber,
+            cursorRow.created_at,
+            cursorRow.created_at,
+            cursorRow.id,
+            validLimit + settings.StepOne,
+          );
+    } else {
+      rows = sceneNumber === null
+        ? this.#db.prepare(settings.ListSceneImagesSql).all(campaignId, validLimit + settings.StepOne)
+        : this.#db.prepare(settings.ListSceneImagesBySceneSql).all(campaignId, sceneNumber, validLimit + settings.StepOne);
+    }
+
+    const hasMore = rows.length > validLimit;
+    const pageRows = hasMore ? rows.slice(settings.Zero, validLimit) : rows;
+    const items = Object.freeze(pageRows.map((row) => this.#mapSceneImageMeta(row)));
+    const nextCursor = hasMore ? items[items.length - settings.StepOne].id : null;
+    return { items, total: Number(totalRow.total), nextCursor };
   }
 
   /**
@@ -4933,7 +5466,8 @@ export class SqliteStore {
         'SELECT * FROM turns WHERE campaign_id = ? AND id = ?',
       ).get(campaignId, beatRow.turn_id);
       const beatsByTurnId = this.#loadBeatsForTurnIds([beatRow.turn_id]);
-      return this.#mapTurn(updatedTurnRow, beatsByTurnId.get(beatRow.turn_id));
+      const sceneImagesByTurnId = this.#loadSceneImagesForTurnIds(campaignId, [beatRow.turn_id]);
+      return this.#mapTurn(updatedTurnRow, beatsByTurnId.get(beatRow.turn_id), sceneImagesByTurnId.get(beatRow.turn_id));
     });
   }
 
@@ -7972,6 +8506,253 @@ export class SqliteStore {
   }
 
   /**
+   * @param {string} campaignId
+   * @param {ReadonlyArray<string>} turnIds
+   * @returns {Map<string, ReadonlyArray<object>>}
+   * @throws {SyntaxError}
+   */
+  #loadSceneImagesForTurnIds(campaignId, turnIds) {
+    const settings = SqliteStore.Settings;
+    const imagesByTurnId = new Map();
+    if (turnIds.length === settings.Zero) {
+      return imagesByTurnId;
+    }
+    for (const turnId of turnIds) {
+      imagesByTurnId.set(turnId, []);
+    }
+    const rows = this.#db
+      .prepare(settings.SelectSceneImagesByTurnIdsSql)
+      .all(campaignId, JSON.stringify(turnIds));
+    for (const row of rows) {
+      imagesByTurnId.get(row.turn_id).push(this.#mapSceneImageMeta(row));
+    }
+    for (const [turnId, imageList] of imagesByTurnId.entries()) {
+      imagesByTurnId.set(turnId, imageList.length === settings.Zero ? settings.EmptySceneImages : Object.freeze(imageList));
+    }
+    return imagesByTurnId;
+  }
+
+  /**
+   * @param {Record<string, unknown>} row
+   * @returns {Readonly<Record<string, unknown>>}
+   * @throws {SyntaxError}
+   */
+  #mapSceneImageMeta(row) {
+    return Object.freeze({
+      id: row.id,
+      campaignId: row.campaign_id,
+      turnId: row.turn_id,
+      sceneNumber: Number(row.scene_number),
+      mimeType: row.mime_type,
+      byteLength: Number(row.byte_length),
+      width: row.width === null ? null : Number(row.width),
+      height: row.height === null ? null : Number(row.height),
+      aspectRatio: row.aspect_ratio,
+      userFocus: row.user_focus,
+      prompt: row.prompt,
+      stylePreset: row.style_preset,
+      customStyle: row.custom_style,
+      safeFraming: Number(row.safe_framing) === SqliteStore.Settings.One,
+      model: row.model,
+      promptModel: row.prompt_model,
+      referenceCharacterIds: Object.freeze(JSON.parse(row.reference_character_ids_json)),
+      usedPreviousSceneImageId: row.used_previous_scene_image_id,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    });
+  }
+
+  /**
+   * @param {unknown} value
+   * @param {string} label
+   * @param {ReadonlyArray<string>} allowedKeys
+   * @returns {void}
+   * @throws {TypeError}
+   */
+  #assertSceneImagePlainObject(value, label, allowedKeys) {
+    const messages = SqliteStore.Settings.SceneImageMessages;
+    PlainObjectCheck.assert(value, label);
+    const allowedSet = new Set(allowedKeys);
+    for (const key of Object.keys(value)) {
+      if (!allowedSet.has(key)) {
+        throw new TypeError(`${messages.UnknownKeyPrefix}${label}${messages.UnknownKeyJoin}${key}`);
+      }
+    }
+  }
+
+  /**
+   * @param {unknown} payload
+   * @param {{isUpdate: boolean}} options
+   * @returns {{mimeType: string, imageBlob: Buffer, byteLength: number, width: number | null, height: number | null, aspectRatio: string, userFocus: string, prompt: string, stylePreset: string, customStyle: string, safeFraming: boolean, model: string, promptModel: string, referenceCharacterIds: Array<string>, usedPreviousSceneImageId: string | null, turnIdProvided: boolean, turnId: string | null, sceneNumber: number | null}}
+   * @throws {TypeError | RangeError}
+   */
+  #validateSceneImagePayload(payload, { isUpdate }) {
+    const settings = SqliteStore.Settings;
+    const messages = settings.SceneImageMessages;
+    const allowedKeys = isUpdate ? settings.SceneImageUpdateKeys : settings.SceneImageCreateKeys;
+    const label = isUpdate ? settings.SceneImageLabels.UpdatePayload : settings.SceneImageLabels.CreatePayload;
+    this.#assertSceneImagePlainObject(payload, label, allowedKeys);
+
+    const decoded = AvatarImage.decodeAndValidate(payload.mimeType, payload.dataBase64, {
+      maxBytes: AvatarImage.Settings.SceneImageMaxBytes,
+    });
+    const normalizedPrompt = AvatarImage.normalizePrompt(payload.prompt, {
+      maxChars: AvatarImage.Settings.MaxScenePromptChars,
+    });
+    if (normalizedPrompt.length === settings.Zero) {
+      const emptyPromptError = new RangeError(messages.EmptyPrompt);
+      emptyPromptError.statusCode = AvatarImage.Settings.BadRequestStatus;
+      throw emptyPromptError;
+    }
+
+    const rawUserFocus = payload.userFocus === undefined ? settings.EmptyText : payload.userFocus;
+    if (typeof rawUserFocus !== settings.StringType) {
+      throw new TypeError(messages.UserFocusType);
+    }
+    if (AvatarImage.Settings.NulBytePattern.test(rawUserFocus)) {
+      throw new RangeError(messages.UserFocusNul);
+    }
+    const userFocus = rawUserFocus.trim();
+    if (userFocus.length > settings.MaxSceneImageUserFocusChars) {
+      throw new RangeError(messages.UserFocusLength);
+    }
+
+    const visualStyleInput = {};
+    if (payload.stylePreset !== undefined) {
+      visualStyleInput.stylePreset = payload.stylePreset;
+    }
+    if (payload.customStyle !== undefined) {
+      visualStyleInput.customStyle = payload.customStyle;
+    }
+    if (payload.aspectRatio !== undefined) {
+      visualStyleInput.aspectRatio = payload.aspectRatio;
+    }
+    const normalizedVisualStyle = CampaignVisualStyle.normalize(visualStyleInput);
+
+    const safeFraming = payload.safeFraming === undefined ? true : payload.safeFraming;
+    if (typeof safeFraming !== settings.BooleanType) {
+      throw new TypeError(messages.SafeFramingType);
+    }
+
+    if (typeof payload.model !== settings.StringType) {
+      throw new TypeError(messages.ModelType);
+    }
+    if (settings.AvatarImageModelControlPattern.test(payload.model)) {
+      throw new RangeError(messages.ModelEmpty);
+    }
+    const model = payload.model.trim();
+    if (model.length === settings.Zero) {
+      throw new RangeError(messages.ModelEmpty);
+    }
+
+    const rawPromptModel = payload.promptModel === undefined ? settings.EmptyText : payload.promptModel;
+    if (typeof rawPromptModel !== settings.StringType) {
+      throw new TypeError(messages.PromptModelType);
+    }
+    if (settings.AvatarImageModelControlPattern.test(rawPromptModel)) {
+      throw new RangeError(messages.PromptModelControl);
+    }
+    const promptModel = rawPromptModel.trim();
+
+    let width = null;
+    if (payload.width !== undefined && payload.width !== null) {
+      if (!Number.isSafeInteger(payload.width) || payload.width <= settings.Zero) {
+        throw new RangeError(`${settings.SceneImageDimensions.Width}${messages.DimensionInvalidSuffix}`);
+      }
+      width = payload.width;
+    }
+
+    let height = null;
+    if (payload.height !== undefined && payload.height !== null) {
+      if (!Number.isSafeInteger(payload.height) || payload.height <= settings.Zero) {
+        throw new RangeError(`${settings.SceneImageDimensions.Height}${messages.DimensionInvalidSuffix}`);
+      }
+      height = payload.height;
+    }
+
+    const rawRefIds = payload.referenceCharacterIds === undefined ? [] : payload.referenceCharacterIds;
+    if (!Array.isArray(rawRefIds)) {
+      throw new TypeError(messages.ReferenceIdsType);
+    }
+    const uniqueRefIds = [];
+    const seenRefIds = new Set();
+    for (const rawRefId of rawRefIds) {
+      if (typeof rawRefId !== settings.StringType) {
+        throw new TypeError(messages.ReferenceIdItemType);
+      }
+      const trimmedRefId = rawRefId.trim();
+      if (trimmedRefId.length === settings.Zero) {
+        throw new RangeError(messages.ReferenceIdItemType);
+      }
+      if (!seenRefIds.has(trimmedRefId)) {
+        seenRefIds.add(trimmedRefId);
+        uniqueRefIds.push(trimmedRefId);
+      }
+    }
+    if (uniqueRefIds.length > settings.MaxSceneImageReferenceCharacters) {
+      throw new RangeError(messages.ReferenceIdsLimit);
+    }
+
+    let usedPreviousSceneImageId = null;
+    if (payload.usedPreviousSceneImageId !== undefined && payload.usedPreviousSceneImageId !== null) {
+      if (typeof payload.usedPreviousSceneImageId !== settings.StringType) {
+        throw new TypeError(messages.PreviousImageIdType);
+      }
+      const trimmedPreviousId = payload.usedPreviousSceneImageId.trim();
+      if (trimmedPreviousId.length === settings.Zero) {
+        throw new RangeError(messages.PreviousImageIdType);
+      }
+      usedPreviousSceneImageId = trimmedPreviousId;
+    }
+
+    let turnIdProvided = false;
+    let turnId = null;
+    let sceneNumber = null;
+    if (!isUpdate) {
+      if (payload.turnId !== undefined) {
+        turnIdProvided = true;
+        if (payload.turnId !== null) {
+          if (typeof payload.turnId !== settings.StringType) {
+            throw new TypeError(messages.TurnIdType);
+          }
+          const trimmedTurnId = payload.turnId.trim();
+          if (trimmedTurnId.length === settings.Zero) {
+            throw new RangeError(messages.TurnIdType);
+          }
+          turnId = trimmedTurnId;
+        }
+      }
+      if (payload.sceneNumber !== undefined && payload.sceneNumber !== null) {
+        if (!Number.isInteger(payload.sceneNumber) || payload.sceneNumber < settings.One) {
+          throw new RangeError(messages.SceneNumberInvalid);
+        }
+        sceneNumber = payload.sceneNumber;
+      }
+    }
+
+    return {
+      mimeType: decoded.mimeType,
+      imageBlob: decoded.imageBlob,
+      byteLength: decoded.byteLength,
+      width,
+      height,
+      aspectRatio: normalizedVisualStyle.aspectRatio,
+      userFocus,
+      prompt: normalizedPrompt,
+      stylePreset: normalizedVisualStyle.stylePreset,
+      customStyle: normalizedVisualStyle.customStyle,
+      safeFraming,
+      model,
+      promptModel,
+      referenceCharacterIds: uniqueRefIds,
+      usedPreviousSceneImageId,
+      turnIdProvided,
+      turnId,
+      sceneNumber,
+    };
+  }
+
+  /**
    * @param {Record<string, unknown>} input
    * @param {{replyLength: string, prosePov: string, proseTense: string, proseSample: string, contentCeiling: string, refusalPolicy: string}} fallback
    * @returns {{replyLength: string, prosePov: string, proseTense: string, proseSample: string, contentCeiling: string, refusalPolicy: string}}
@@ -8046,6 +8827,10 @@ export class SqliteStore {
       autoAdvanceClock: Number(row.time_roll_odds) > SqliteStore.Settings.ZeroValue,
       models: CampaignModelSettings.normalizeModels(JSON.parse(row.models_json), defaultSettings.models),
       sampling: CampaignModelSettings.normalizeSampling(JSON.parse(row.sampling_json), defaultSettings.sampling),
+      visualStyle: CampaignVisualStyle.normalize(
+        typeof row.visual_style_json === SqliteStore.Settings.StringType ? JSON.parse(row.visual_style_json) : null,
+        { strict: false },
+      ),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
@@ -8797,10 +9582,11 @@ export class SqliteStore {
   /**
    * @param {Record<string, unknown>} row
    * @param {Array<object>} beats
+   * @param {ReadonlyArray<object>} [sceneImages]
    * @returns {object}
    * @throws {SyntaxError | TypeError}
    */
-  #mapTurn(row, beats) {
+  #mapTurn(row, beats, sceneImages = SqliteStore.Settings.EmptySceneImages) {
     return {
       id: row.id,
       campaignId: row.campaign_id,
@@ -8823,6 +9609,7 @@ export class SqliteStore {
       truncated: row.truncated === 1,
       createdAt: row.created_at,
       beats,
+      sceneImages,
     };
   }
 

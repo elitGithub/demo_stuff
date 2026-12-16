@@ -33,7 +33,7 @@ const AvatarsSuite = Object.freeze({
   V13Version: 13,
   V14Version: 14,
   CacheVersionV2: 2,
-  CacheVersionV3: 3,
+  CacheVersionV4: 4,
   FillByte: 0x41,
   MethodGet: 'GET',
   MethodPut: 'PUT',
@@ -621,7 +621,7 @@ describe('ModelCatalog v3 output_modalities & getModel', () => {
     assert.equal(textOnlyEntry.isImageOnly, false);
 
     const writtenCache = JSON.parse(fs.readFileSync(cachePath, AvatarsSuite.Utf8));
-    assert.equal(writtenCache.version, AvatarsSuite.CacheVersionV3);
+    assert.equal(writtenCache.version, AvatarsSuite.CacheVersionV4);
 
     const hydratedCatalog = new ModelCatalog({
       cachePath,

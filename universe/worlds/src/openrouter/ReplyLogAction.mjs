@@ -26,6 +26,9 @@ export const ReplyLogAction = Object.freeze({
   GenerateOpening: 'generate_opening',
   GenerateEncounterNpcs: 'generate_encounter_npcs',
   GenerateAvatar: 'generate_avatar',
+  DraftScenePrompt: 'draft_scene_prompt',
+  DraftScenePromptRepair: 'draft_scene_prompt_repair',
+  GenerateSceneImage: 'generate_scene_image',
   ZetaImport: 'zeta_import',
   RefusalRetryNonExplicit: 'refusal_retry_non_explicit',
   RefusalFallback: 'refusal_fallback',
@@ -58,6 +61,9 @@ export const ReplyLogAction = Object.freeze({
     'generate_opening',
     'generate_encounter_npcs',
     'generate_avatar',
+    'draft_scene_prompt',
+    'draft_scene_prompt_repair',
+    'generate_scene_image',
     'zeta_import',
     'refusal_retry_non_explicit',
     'refusal_fallback',
@@ -151,6 +157,15 @@ export const ReplyLogAction = Object.freeze({
       }
       case ReplyLogAction.GenerateAvatar: {
         return 'Generate Avatar';
+      }
+      case ReplyLogAction.DraftScenePrompt: {
+        return 'Draft Scene Prompt';
+      }
+      case ReplyLogAction.DraftScenePromptRepair: {
+        return 'Draft Scene Prompt Repair';
+      }
+      case ReplyLogAction.GenerateSceneImage: {
+        return 'Generate Scene Image';
       }
       case ReplyLogAction.ZetaImport: {
         return 'Zeta Import';

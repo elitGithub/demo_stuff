@@ -21,6 +21,7 @@ export class ModelCatalog {
     ModalityText: 'text',
     ModalityImage: 'image',
     DefaultOutputModalities: Object.freeze(['text']),
+    DefaultInputModalities: Object.freeze(['text']),
     /**
      * @param {string} slotKey
      * @returns {string}
@@ -47,7 +48,7 @@ export class ModelCatalog {
 
   static #DefaultSlots = CampaignModelSettings.Settings.Slots;
   static #ModelIdPattern = /^~?[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._:-]*$/;
-  static #CacheVersion = 3;
+  static #CacheVersion = 4;
   static #ProviderConcurrency = 10;
   static #HttpNotFound = 404;
   static #MalformedReason = 'malformed response';
@@ -288,7 +289,7 @@ export class ModelCatalog {
                 : null,
               isModerated: typeof entry.isModerated === 'boolean' ? entry.isModerated : null,
               supportsStructuredOutput: entry.supportsStructuredOutput === true,
-              ...ModelCatalog.#buildModalityFields(entry.outputModalities),
+              ...ModelCatalog.#buildModalityFields(entry.outputModalities, entry.inputModalities),
               providerCount: entry.providerCount,
             }));
           }
@@ -437,7 +438,10 @@ export class ModelCatalog {
               : null,
             supportsStructuredOutput:
               supportedParams.includes('response_format') || supportedParams.includes('structured_outputs'),
-            ...ModelCatalog.#buildModalityFields(rawEntry.architecture?.output_modalities),
+            ...ModelCatalog.#buildModalityFields(
+              rawEntry.architecture?.output_modalities,
+              rawEntry.architecture?.input_modalities,
+            ),
           });
         }
         listedModels.sort((leftModel, rightModel) => leftModel.id.localeCompare(rightModel.id));
@@ -659,9 +663,10 @@ export class ModelCatalog {
 
   /**
    * @param {unknown} rawModalities
-   * @returns {{outputModalities: ReadonlyArray<string>, supportsImageOutput: boolean, isImageOnly: boolean}}
+   * @param {ReadonlyArray<string>} fallbackModalities
+   * @returns {ReadonlyArray<string>}
    */
-  static #buildModalityFields(rawModalities) {
+  static #normalizeModalities(rawModalities, fallbackModalities) {
     const settings = ModelCatalog.Settings;
     const normalized = [];
     const seen = new Set();
@@ -678,14 +683,26 @@ export class ModelCatalog {
         normalized.push(trimmed);
       }
     }
-    const outputModalities = normalized.length > settings.Zero
-      ? Object.freeze(normalized)
-      : settings.DefaultOutputModalities;
+    return normalized.length > settings.Zero ? Object.freeze(normalized) : fallbackModalities;
+  }
+
+  /**
+   * @param {unknown} rawOutputModalities
+   * @param {unknown} rawInputModalities
+   * @returns {{outputModalities: ReadonlyArray<string>, inputModalities: ReadonlyArray<string>, supportsImageOutput: boolean, supportsImageInput: boolean, isImageOnly: boolean}}
+   */
+  static #buildModalityFields(rawOutputModalities, rawInputModalities) {
+    const settings = ModelCatalog.Settings;
+    const outputModalities = ModelCatalog.#normalizeModalities(rawOutputModalities, settings.DefaultOutputModalities);
+    const inputModalities = ModelCatalog.#normalizeModalities(rawInputModalities, settings.DefaultInputModalities);
     const supportsImageOutput = outputModalities.includes(settings.ModalityImage);
+    const supportsImageInput = inputModalities.includes(settings.ModalityImage);
     const isImageOnly = supportsImageOutput && !outputModalities.includes(settings.ModalityText);
     return {
       outputModalities,
+      inputModalities,
       supportsImageOutput,
+      supportsImageInput,
       isImageOnly,
     };
   }

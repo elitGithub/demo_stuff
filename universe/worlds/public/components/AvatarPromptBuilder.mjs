@@ -1,39 +1,18 @@
+import { VisualStylePresets } from './VisualStylePresets.mjs';
+
 export class AvatarPromptBuilder {
   static MaxPromptChars = 2000;
-  static #CustomPresetId = 'custom';
+  static #CustomPresetId = VisualStylePresets.CustomPresetId;
 
-  static StylePresets = Object.freeze([
-    Object.freeze({
-      id: 'painterly_fantasy',
-      label: 'Painterly Fantasy',
-      promptSuffix: 'Painterly fantasy portrait, rich brushwork, warm rim lighting, detailed face',
-    }),
-    Object.freeze({
-      id: 'cinematic_portrait',
-      label: 'Cinematic Portrait',
-      promptSuffix: 'Cinematic portrait, dramatic film lighting, shallow depth of field, 85mm lens',
-    }),
-    Object.freeze({
-      id: 'anime_cel',
-      label: 'Anime / Cel',
-      promptSuffix: 'Anime cel-shaded portrait, crisp linework, luminous shading, expressive eyes',
-    }),
-    Object.freeze({
-      id: 'dark_oil',
-      label: 'Dark Oil Painting',
-      promptSuffix: 'Dark oil painting portrait, chiaroscuro lighting, textured canvas, moody palette',
-    }),
-    Object.freeze({
-      id: 'photorealistic',
-      label: 'Photorealistic',
-      promptSuffix: 'Photorealistic studio portrait, natural skin texture, soft directional lighting, sharp focus',
-    }),
-    Object.freeze({
-      id: AvatarPromptBuilder.#CustomPresetId,
-      label: 'Custom',
-      promptSuffix: '',
-    }),
-  ]);
+  static StylePresets = Object.freeze(
+    VisualStylePresets.Presets.map((preset) =>
+      Object.freeze({
+        id: preset.id,
+        label: preset.label,
+        promptSuffix: preset.portraitSuffix,
+      }),
+    ),
+  );
 
   static #Numbers = Object.freeze({
     Zero: 0,
@@ -202,10 +181,15 @@ export class AvatarPromptBuilder {
   }
 
   /**
-   * @param {{character?: object | null, campaign?: object | null, stylePresetId?: string}} [options]
+   * @param {{character?: object | null, campaign?: object | null, stylePresetId?: string, customStyle?: string}} [options]
    * @returns {string}
    */
-  static build({ character = null, campaign = null, stylePresetId = 'painterly_fantasy' } = {}) {
+  static build({
+    character = null,
+    campaign = null,
+    stylePresetId = VisualStylePresets.DefaultStylePreset,
+    customStyle = AvatarPromptBuilder.#Copy.Empty,
+  } = {}) {
     const validCharacter = character !== null && typeof character === AvatarPromptBuilder.#Type.Object
       ? character
       : null;
@@ -260,7 +244,25 @@ export class AvatarPromptBuilder {
     const baseText = parts.join(AvatarPromptBuilder.#Copy.CommaSpace);
     const preset = AvatarPromptBuilder.#findPreset(stylePresetId) ??
       AvatarPromptBuilder.StylePresets[AvatarPromptBuilder.#Numbers.Zero];
-    return AvatarPromptBuilder.#joinWithClamp(baseText, preset.promptSuffix);
+    const cleanedCustom = AvatarPromptBuilder.#cleanValue(customStyle);
+    let combinedSuffix = preset.promptSuffix;
+    if (cleanedCustom.length > AvatarPromptBuilder.#Numbers.Zero) {
+      if (preset.promptSuffix.length > AvatarPromptBuilder.#Numbers.Zero) {
+        const suffixSeparator = AvatarPromptBuilder.#EndingPunctuationPattern.test(cleanedCustom)
+          ? AvatarPromptBuilder.#Copy.Space
+          : AvatarPromptBuilder.#Copy.SentenceSeparator;
+        const maxCustomBudget = AvatarPromptBuilder.MaxPromptChars - suffixSeparator.length - preset.promptSuffix.length;
+        const fittedCustom = maxCustomBudget > AvatarPromptBuilder.#Numbers.Zero
+          ? AvatarPromptBuilder.#truncateAtWord(cleanedCustom, maxCustomBudget)
+          : AvatarPromptBuilder.#Copy.Empty;
+        combinedSuffix = fittedCustom.length > AvatarPromptBuilder.#Numbers.Zero
+          ? `${fittedCustom}${suffixSeparator}${preset.promptSuffix}`
+          : preset.promptSuffix;
+      } else {
+        combinedSuffix = AvatarPromptBuilder.#truncateAtWord(cleanedCustom, AvatarPromptBuilder.MaxPromptChars);
+      }
+    }
+    return AvatarPromptBuilder.#joinWithClamp(baseText, combinedSuffix);
   }
 
   /**

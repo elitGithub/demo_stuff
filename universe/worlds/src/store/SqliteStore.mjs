@@ -658,7 +658,7 @@ export class SqliteStore {
     AvatarBlobMagicError: 'Avatar image binary header does not match declared MIME type.',
     AvatarMimeError: 'Avatar image must be WebP, JPEG, or PNG.',
     EmptySceneImages: Object.freeze([]),
-    MaxSceneImageReferenceCharacters: 4,
+    MaxSceneImageReferenceCharacters: 8,
     MaxSceneImageUserFocusChars: 500,
     DefaultSceneImageListLimit: 50,
     SceneImageCreateKeys: Object.freeze([
@@ -721,7 +721,7 @@ export class SqliteStore {
       DimensionInvalidSuffix: ' must be null or a positive safe integer.',
       ReferenceIdsType: 'referenceCharacterIds must be an array.',
       ReferenceIdItemType: 'Each referenceCharacterIds entry must be a non-empty string.',
-      ReferenceIdsLimit: 'referenceCharacterIds must contain at most 4 unique character IDs.',
+      ReferenceIdsLimit: 'referenceCharacterIds must contain at most 8 entries.',
       PreviousImageIdType: 'usedPreviousSceneImageId must be null or a non-empty string.',
       PreviousImageNotFoundPrefix: 'Previous scene image does not belong to campaign: ',
       PreviousImageSelfRef: 'usedPreviousSceneImageId cannot reference the image being updated.',

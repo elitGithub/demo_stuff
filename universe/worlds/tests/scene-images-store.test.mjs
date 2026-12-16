@@ -81,6 +81,7 @@ const SceneImagesSuite = Object.freeze({
   Two: 2,
   Three: 3,
   Six: 6,
+  Eight: 8,
   Five: 5,
   BurstImageCount: 16,
   WidthPx: 1280,
@@ -135,7 +136,12 @@ const SceneImagesSuite = Object.freeze({
     Object.freeze({ slug: 'tessa', name: 'Tessa' }),
     Object.freeze({ slug: 'corin', name: 'Corin' }),
     Object.freeze({ slug: 'sera', name: 'Sera' }),
+    Object.freeze({ slug: 'daria', name: 'Daria' }),
+    Object.freeze({ slug: 'kellan', name: 'Kellan' }),
+    Object.freeze({ slug: 'mira', name: 'Mira' }),
+    Object.freeze({ slug: 'soren', name: 'Soren' }),
   ]),
+  ExpectedReferenceLimitError: 'referenceCharacterIds must contain at most 8 entries.',
   TurnTextOne: 'Rowan steps onto the dock.',
   TurnTextThree: 'Fog rolls across the cobblestones.',
   AssistantBeatOne: 'Lantern light shimmers across the wet timbers.',
@@ -632,6 +638,38 @@ describe('SqliteStore visualStyle, scene_images CRUD, cascades, pagination, and 
         }),
         TypeError,
       );
+      const eightRefIds = charactersA.slice(SceneImagesSuite.Zero, SceneImagesSuite.Eight).map((character) => character.id);
+      const eightRefImage = store.createSceneImage(campaignA.id, {
+        mimeType: SceneImagesSuite.MimeWebp,
+        dataBase64: webpBase64,
+        prompt: SceneImagesSuite.ScenePromptOne,
+        model: SceneImagesSuite.ModelId,
+        referenceCharacterIds: eightRefIds,
+      });
+      assert.deepEqual(eightRefImage.referenceCharacterIds, eightRefIds);
+
+      const updatedEightRefImage = store.updateSceneImage(campaignA.id, eightRefImage.id, {
+        mimeType: SceneImagesSuite.MimeWebp,
+        dataBase64: webpBase64,
+        prompt: SceneImagesSuite.ScenePromptUpdated,
+        model: SceneImagesSuite.ModelId,
+        referenceCharacterIds: eightRefIds,
+      });
+      assert.deepEqual(updatedEightRefImage.referenceCharacterIds, eightRefIds);
+
+      assert.throws(
+        () => store.updateSceneImage(campaignA.id, eightRefImage.id, {
+          mimeType: SceneImagesSuite.MimeWebp,
+          dataBase64: webpBase64,
+          prompt: SceneImagesSuite.ScenePromptUpdated,
+          model: SceneImagesSuite.ModelId,
+          referenceCharacterIds: charactersA.map((character) => character.id),
+        }),
+        (error) => error instanceof RangeError && error.message === SceneImagesSuite.ExpectedReferenceLimitError,
+      );
+
+      assert.equal(store.deleteSceneImage(campaignA.id, eightRefImage.id), true);
+
       assert.throws(
         () => store.createSceneImage(campaignA.id, {
           mimeType: SceneImagesSuite.MimeWebp,
@@ -640,7 +678,7 @@ describe('SqliteStore visualStyle, scene_images CRUD, cascades, pagination, and 
           model: SceneImagesSuite.ModelId,
           referenceCharacterIds: charactersA.map((character) => character.id),
         }),
-        RangeError,
+        (error) => error instanceof RangeError && error.message === SceneImagesSuite.ExpectedReferenceLimitError,
       );
       assert.throws(
         () => store.createSceneImage(campaignA.id, {

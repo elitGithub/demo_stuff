@@ -36,7 +36,10 @@ const ServiceSuite = Object.freeze({
   One: 1,
   Two: 2,
   Three: 3,
-  Four: 4,
+  Six: 6,
+  Eight: 8,
+  Ten: 10,
+  Eleven: 11,
   HttpOk: 200,
   StatusBadRequest: 400,
   StatusNotFound: 404,
@@ -132,6 +135,21 @@ const ServiceSuite = Object.freeze({
   DevonName: 'Devon Cross',
   MirekSlug: 'mirek',
   MirekName: 'Mirek Vale',
+  TessaSlug: 'tessa',
+  TessaName: 'Tessa Moore',
+  CorinSlug: 'corin',
+  CorinName: 'Corin Bell',
+  SeraSlug: 'sera',
+  SeraName: 'Sera Lind',
+  GarrickSlug: 'garrick',
+  GarrickName: 'Garrick Moss',
+  ElenaSlug: 'elena',
+  ElenaName: 'Elena Frost',
+  OverflowMainFeatureSentinel: 'SENTINEL_OVERFLOW_MAIN_TRAIT',
+  RecurringFeatureSentinel: 'SENTINEL_RECURRING_TRAIT',
+  BackgroundCrowdMarker: 'Background crowd / additional cast',
+  CrowdRuleMarker: 'cohesive background crowd or entourage',
+  ExpectedTooManyRefsError: 'referenceCharacterIds must contain at most 8 entries.',
   AwayCharSlug: 'cora',
   AwayCharName: 'Cora',
   NoAvatarSlug: 'orin',
@@ -171,6 +189,28 @@ const ServiceSuite = Object.freeze({
     '<setting>Rain-streaked customs hall with stacked crates.</setting>',
     '<lighting>Warm lantern glow against late evening mist.</lighting>',
   ].join('\n'),
+  ElevenCharacterDraftXml: [
+    '<depicted_characters>Rowan, Lucia Vance, Tomas Hale, Nadia Sol, Devon Cross, Mirek Vale, Tessa Moore, Corin Bell, Sera Lind, Garrick Moss, Elena Frost</depicted_characters>',
+    '<camera>Wide hall shot across the lantern-lit guild chamber.</camera>',
+    '<subjects>Rowan and seven main companions stand around the central map table with a background crowd behind them.</subjects>',
+    '<setting>Vaulted harbor guild hall lined with banners and shadowed alcoves.</setting>',
+    '<lighting>Warm chandelier light against blue rain outside tall arched windows.</lighting>',
+  ].join('\n'),
+  CrowdFocusDraftXml: [
+    '<depicted_characters>Garrick Moss, Sera Lind, Rowan</depicted_characters>',
+    '<camera>Medium three-shot near the vaulted doorway.</camera>',
+    '<subjects>Garrick Moss speaks with Sera Lind while Rowan listens nearby.</subjects>',
+    '<setting>Vaulted harbor guild hall lined with banners and shadowed alcoves.</setting>',
+    '<lighting>Warm chandelier light against blue rain outside tall arched windows.</lighting>',
+  ].join('\n'),
+  SmallRoomRecurringDraftXml: [
+    '<depicted_characters>Rowan, Garrick Moss</depicted_characters>',
+    '<camera>Medium two-shot beside the harbor stove.</camera>',
+    '<subjects>Rowan stands across from Garrick Moss in a quiet watch room.</subjects>',
+    '<setting>Timber customs office with rain-streaked glass panes.</setting>',
+    '<lighting>Warm oil lamp light in evening drizzle.</lighting>',
+  ].join('\n'),
+  CrowdFocusPromptText: 'Show me Garrick Moss and Sera Lind speaking with Rowan',
   SoloDraftXml: [
     '<depicted_characters>Rowan</depicted_characters>',
     '<camera>Medium close-up from the doorway.</camera>',
@@ -936,7 +976,7 @@ describe('SceneImageService.draftPrompt', () => {
     }
   });
 
-  it('caps suggestedReferenceCharacterIds at 4 avatar-bearing characters, matches aliases, and works in Solo campaigns', async () => {
+  it('matches all 6 avatar-bearing featured characters under the 8-ref cap, matches aliases, and works in Solo campaigns', async () => {
     const store = new SqliteStore(ServiceSuite.MemoryDb);
     try {
       store.updateSettings({ models: { muse: ServiceSuite.MuseModel } });
@@ -1014,8 +1054,10 @@ describe('SceneImageService.draftPrompt', () => {
         rowan.id,
         tomas.id,
         nadia.id,
+        devon.id,
+        mirek.id,
       ]);
-      assert.equal(ensembleDraft.suggestedReferenceCharacterIds.length, ServiceSuite.Four);
+      assert.equal(ensembleDraft.suggestedReferenceCharacterIds.length, ServiceSuite.Six);
       assert.equal(
         ensembleDraft.availableReferences.some((entry) => entry.id === orinNoAvatar.id),
         false,
@@ -1025,6 +1067,270 @@ describe('SceneImageService.draftPrompt', () => {
       assert.deepEqual(soloDraft.suggestedReferenceCharacterIds, [soloPlayer.id]);
       assert.equal(soloDraft.availableReferences.length, ServiceSuite.One);
       assert.equal(soloDraft.availableReferences[ServiceSuite.Zero].id, soloPlayer.id);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('partitions Player + 7 Main featured cast vs overflow Main and Recurring crowd, sorts availableReferences Player -> Main -> Recurring, and caps suggestions at 8 featured refs', async () => {
+    const store = new SqliteStore(ServiceSuite.MemoryDb);
+    try {
+      store.updateSettings({ models: { muse: ServiceSuite.MuseModel } });
+      const campaign = store.createCampaign({ title: ServiceSuite.CampaignTitle });
+
+      const rowan = store.createCharacter(campaign.id, {
+        slug: ServiceSuite.PlayerSlug,
+        name: ServiceSuite.PlayerName,
+        isPlayer: true,
+        tier: CharacterTier.Main,
+        card: { hair: ServiceSuite.PlayerHair, eyes: ServiceSuite.PlayerEyes },
+      });
+      const lucia = store.createCharacter(campaign.id, {
+        slug: ServiceSuite.LuciaSlug,
+        name: ServiceSuite.LuciaName,
+        tier: CharacterTier.Main,
+        card: { hair: ServiceSuite.LuciaHair, features: ServiceSuite.VisibleFeatureText },
+      });
+      const tomas = store.createCharacter(campaign.id, {
+        slug: ServiceSuite.TomasSlug,
+        name: ServiceSuite.TomasName,
+        tier: CharacterTier.Main,
+      });
+      const nadia = store.createCharacter(campaign.id, {
+        slug: ServiceSuite.NadiaSlug,
+        name: ServiceSuite.NadiaName,
+        tier: CharacterTier.Main,
+      });
+      const devon = store.createCharacter(campaign.id, {
+        slug: ServiceSuite.DevonSlug,
+        name: ServiceSuite.DevonName,
+        tier: CharacterTier.Main,
+      });
+      const mirek = store.createCharacter(campaign.id, {
+        slug: ServiceSuite.MirekSlug,
+        name: ServiceSuite.MirekName,
+        tier: CharacterTier.Main,
+      });
+      const tessa = store.createCharacter(campaign.id, {
+        slug: ServiceSuite.TessaSlug,
+        name: ServiceSuite.TessaName,
+        tier: CharacterTier.Main,
+      });
+      const corin = store.createCharacter(campaign.id, {
+        slug: ServiceSuite.CorinSlug,
+        name: ServiceSuite.CorinName,
+        tier: CharacterTier.Main,
+      });
+      const seraOverflow = store.createCharacter(campaign.id, {
+        slug: ServiceSuite.SeraSlug,
+        name: ServiceSuite.SeraName,
+        tier: CharacterTier.Main,
+        card: { features: ServiceSuite.OverflowMainFeatureSentinel },
+      });
+      const garrickRecurring = store.createCharacter(campaign.id, {
+        slug: ServiceSuite.GarrickSlug,
+        name: ServiceSuite.GarrickName,
+        tier: CharacterTier.Recurring,
+        card: { features: ServiceSuite.RecurringFeatureSentinel },
+      });
+      const elenaRecurring = store.createCharacter(campaign.id, {
+        slug: ServiceSuite.ElenaSlug,
+        name: ServiceSuite.ElenaName,
+        tier: CharacterTier.Recurring,
+      });
+
+      const allPresentChars = [
+        garrickRecurring,
+        lucia,
+        tomas,
+        nadia,
+        devon,
+        mirek,
+        tessa,
+        corin,
+        seraOverflow,
+        elenaRecurring,
+        rowan,
+      ];
+      for (const character of allPresentChars) {
+        attachAvatar(store, campaign.id, character.id);
+      }
+
+      store.createEncounterNpc(campaign.id, {
+        handle: ServiceSuite.ActiveNpcHandle,
+        name: ServiceSuite.ActiveNpcName,
+        appearance: ServiceSuite.ActiveNpcAppearance,
+        presence: EncounterNpcPresence.Active,
+      });
+
+      store.updateCampaign(campaign.id, {
+        playerCharacterId: rowan.id,
+        sceneState: {
+          ...campaign.sceneState,
+          presentIds: allPresentChars.map((character) => character.id),
+        },
+      });
+
+      const modelCatalog = createMockCatalog();
+      const { client, calls } = createMockClient({
+        store,
+        responses: [
+          makeTextCompletionBody(ServiceSuite.ElevenCharacterDraftXml),
+          makeTextCompletionBody(ServiceSuite.CrowdFocusDraftXml),
+        ],
+      });
+      const service = new SceneImageService({ store, client, modelCatalog });
+
+      const draft = await service.draftPrompt({ campaignId: campaign.id });
+      const sentMessages = calls[ServiceSuite.Zero].body.messages;
+      const systemPrompt = sentMessages.find((msg) => msg.role === ServiceSuite.RoleSystem).content;
+      const userPrompt = sentMessages.find((msg) => msg.role === ServiceSuite.RoleUser).content;
+
+      assert.ok(systemPrompt.includes(ServiceSuite.CrowdRuleMarker));
+      assert.ok(userPrompt.includes(ServiceSuite.VisibleFeatureText));
+      assert.ok(userPrompt.includes(ServiceSuite.BackgroundCrowdMarker));
+      assert.ok(userPrompt.includes(ServiceSuite.SeraName));
+      assert.ok(userPrompt.includes(ServiceSuite.GarrickName));
+      assert.ok(userPrompt.includes(ServiceSuite.ElenaName));
+      assert.ok(userPrompt.includes(ServiceSuite.ActiveNpcName));
+      assert.equal(userPrompt.includes(ServiceSuite.OverflowMainFeatureSentinel), false);
+      assert.equal(userPrompt.includes(ServiceSuite.RecurringFeatureSentinel), false);
+
+      assert.equal(draft.suggestedReferenceCharacterIds.length, ServiceSuite.Eight);
+      assert.deepEqual(draft.suggestedReferenceCharacterIds, [
+        rowan.id,
+        lucia.id,
+        tomas.id,
+        nadia.id,
+        devon.id,
+        mirek.id,
+        tessa.id,
+        corin.id,
+      ]);
+      assert.equal(draft.suggestedReferenceCharacterIds.includes(seraOverflow.id), false);
+      assert.equal(draft.suggestedReferenceCharacterIds.includes(garrickRecurring.id), false);
+      assert.equal(draft.suggestedReferenceCharacterIds.includes(elenaRecurring.id), false);
+
+      const focusedDraft = await service.draftPrompt({
+        campaignId: campaign.id,
+        userFocus: ServiceSuite.CrowdFocusPromptText,
+      });
+      assert.deepEqual(focusedDraft.suggestedReferenceCharacterIds, [
+        garrickRecurring.id,
+        seraOverflow.id,
+        rowan.id,
+      ]);
+
+      assert.equal(draft.availableReferences.length, ServiceSuite.Eleven);
+      assert.deepEqual(
+        draft.availableReferences.map((entry) => entry.id),
+        [
+          rowan.id,
+          corin.id,
+          devon.id,
+          lucia.id,
+          mirek.id,
+          nadia.id,
+          seraOverflow.id,
+          tessa.id,
+          tomas.id,
+          elenaRecurring.id,
+          garrickRecurring.id,
+        ],
+      );
+    } finally {
+      store.close();
+    }
+  });
+
+  it('keeps Recurring cast featured ahead of walk-on encounter NPCs in small rooms with full traits, Scribe facts, and auto-suggested avatar refs', async () => {
+    const store = new SqliteStore(ServiceSuite.MemoryDb);
+    try {
+      store.updateSettings({ models: { muse: ServiceSuite.MuseModel } });
+      const campaign = store.createCampaign({ title: ServiceSuite.CampaignTitle });
+
+      const rowan = store.createCharacter(campaign.id, {
+        slug: ServiceSuite.PlayerSlug,
+        name: ServiceSuite.PlayerName,
+        isPlayer: true,
+        tier: CharacterTier.Main,
+        card: { hair: ServiceSuite.PlayerHair, eyes: ServiceSuite.PlayerEyes },
+      });
+      const garrickRecurring = store.createCharacter(campaign.id, {
+        slug: ServiceSuite.GarrickSlug,
+        name: ServiceSuite.GarrickName,
+        tier: CharacterTier.Recurring,
+        card: { features: ServiceSuite.RecurringFeatureSentinel },
+      });
+
+      attachAvatar(store, campaign.id, rowan.id);
+      attachAvatar(store, campaign.id, garrickRecurring.id);
+
+      store.createEncounterNpc(campaign.id, {
+        handle: ServiceSuite.ActiveNpcHandle,
+        name: ServiceSuite.ActiveNpcName,
+        appearance: ServiceSuite.ActiveNpcAppearance,
+        presence: EncounterNpcPresence.Active,
+      });
+
+      const log = ScribeLogCore.create();
+      const scribeState = ScribeReplay.run(log, []);
+      const syncedGarrick = ScribeLogCore.syncCharacterSubject(log, scribeState, {
+        subjectId: garrickRecurring.scribeSubjectId,
+        name: garrickRecurring.name,
+        aliases: garrickRecurring.aliases,
+      });
+      store.updateCharacter(campaign.id, garrickRecurring.id, { scribeSubjectId: syncedGarrick.subjectId });
+      log.entries.push({
+        sequence: log.nextSequence,
+        kind: ScribeLogCore.Kind.Operator,
+        origin: ScribeLogCore.Origin.Operator,
+        messageIds: [],
+        operations: [
+          {
+            type: ScribeAnswer.Type.Fact,
+            id: ServiceSuite.FactIdPublicTwo,
+            subject: syncedGarrick.subjectId,
+            category: ServiceSuite.FactCategoryAppearance,
+            text: ServiceSuite.PublicScribeAppearance,
+            hidden: false,
+            cite: null,
+            position: ServiceSuite.Zero,
+          },
+        ],
+      });
+      log.nextSequence += ServiceSuite.One;
+      store.saveScribeBook(campaign.id, {
+        bookJson: JSON.stringify(log),
+        lastTurnSeq: ServiceSuite.Zero,
+        dirty: false,
+      });
+
+      store.updateCampaign(campaign.id, {
+        playerCharacterId: rowan.id,
+        sceneState: {
+          ...campaign.sceneState,
+          presentIds: [rowan.id, garrickRecurring.id],
+        },
+      });
+
+      const modelCatalog = createMockCatalog();
+      const { client, calls } = createMockClient({
+        store,
+        responses: [makeTextCompletionBody(ServiceSuite.SmallRoomRecurringDraftXml)],
+      });
+      const scribeService = new ScribeService({ store, client, modelCatalog });
+      const service = new SceneImageService({ store, client, modelCatalog, scribeService });
+
+      const draft = await service.draftPrompt({ campaignId: campaign.id });
+      const userPrompt = calls[ServiceSuite.Zero].body.messages
+        .find((msg) => msg.role === ServiceSuite.RoleUser).content;
+
+      assert.ok(userPrompt.includes(ServiceSuite.RecurringFeatureSentinel));
+      assert.ok(userPrompt.includes(ServiceSuite.PublicScribeAppearance));
+      assert.ok(userPrompt.includes(ServiceSuite.ActiveNpcAppearance));
+      assert.equal(userPrompt.includes(ServiceSuite.BackgroundCrowdMarker), false);
+      assert.deepEqual(draft.suggestedReferenceCharacterIds, [rowan.id, garrickRecurring.id]);
     } finally {
       store.close();
     }
@@ -1149,7 +1455,7 @@ describe('SceneImageService.renderImage', () => {
     }
   });
 
-  it('clamps character anchor traits so 4 verbose character cards never crowd out scenePrompt or styleSuffix', async () => {
+  it('accepts 8 verbose character cards plus 1 previous-scene image (9 refs total) without crowding out scenePrompt or styleSuffix', async () => {
     const store = new SqliteStore(ServiceSuite.MemoryDb);
     try {
       const campaign = store.createCampaign({
@@ -1161,12 +1467,16 @@ describe('SceneImageService.renderImage', () => {
         },
       });
       const verboseFeatures = ServiceSuite.LongFeatureChunk.repeat(ServiceSuite.LongFeatureRepeatCount).trim();
-      const fourRefIds = [];
+      const eightRefIds = [];
       for (const [slug, name] of [
+        [ServiceSuite.PlayerSlug, ServiceSuite.PlayerName],
         [ServiceSuite.LuciaSlug, ServiceSuite.LuciaName],
         [ServiceSuite.TomasSlug, ServiceSuite.TomasName],
         [ServiceSuite.NadiaSlug, ServiceSuite.NadiaName],
         [ServiceSuite.DevonSlug, ServiceSuite.DevonName],
+        [ServiceSuite.MirekSlug, ServiceSuite.MirekName],
+        [ServiceSuite.TessaSlug, ServiceSuite.TessaName],
+        [ServiceSuite.CorinSlug, ServiceSuite.CorinName],
       ]) {
         const created = store.createCharacter(campaign.id, {
           slug,
@@ -1178,11 +1488,18 @@ describe('SceneImageService.renderImage', () => {
           },
         });
         attachAvatar(store, campaign.id, created.id);
-        fourRefIds.push(created.id);
+        eightRefIds.push(created.id);
       }
 
+      const prevImage = store.createSceneImage(campaign.id, {
+        mimeType: ServiceSuite.MimePng,
+        dataBase64: buildImageBase64(ServiceSuite.PngHeaderBytes),
+        prompt: ServiceSuite.RenderScenePrompt,
+        model: ServiceSuite.MultimodalImageModel,
+      });
+
       const modelCatalog = createMockCatalog();
-      const { client } = createMockClient({
+      const { client, calls } = createMockClient({
         store,
         responses: [makeImageCompletionBody(ServiceSuite.MimeWebp, ServiceSuite.WebpHeaderBytes)],
       });
@@ -1192,19 +1509,24 @@ describe('SceneImageService.renderImage', () => {
         campaignId: campaign.id,
         prompt: `${ServiceSuite.RenderScenePrompt}${ServiceSuite.Space}${ServiceSuite.UniqueScenePromptMarker}`,
         imageModel: ServiceSuite.MultimodalImageModel,
-        referenceCharacterIds: fourRefIds,
+        referenceCharacterIds: eightRefIds,
+        previousSceneImageId: prevImage.id,
       });
 
       const expectedStyleSuffix = CampaignVisualStyle.resolveStyleSuffix(campaign.visualStyle);
+      assert.equal(result.appliedReferenceCharacterIds.length, ServiceSuite.Eight);
+      assert.equal(result.usedPreviousSceneImageId, prevImage.id);
+      assert.equal(calls[ServiceSuite.Zero].body.messages[ServiceSuite.Zero].content.length, ServiceSuite.Ten);
       assert.ok(result.finalPrompt.length <= AvatarImage.Settings.MaxScenePromptChars);
       assert.ok(result.finalPrompt.includes(ServiceSuite.UniqueScenePromptMarker));
+      assert.ok(result.finalPrompt.includes(ServiceSuite.PreviousShotMarker));
       assert.ok(result.finalPrompt.endsWith(expectedStyleSuffix));
     } finally {
       store.close();
     }
   });
 
-  it('rejects non-image models, cross-campaign IDs, avatar-less characters, > 4 refs, and unknown keys', async () => {
+  it('rejects non-image models, cross-campaign IDs, avatar-less characters, > 8 refs, and unknown keys', async () => {
     const store = new SqliteStore(ServiceSuite.MemoryDb);
     try {
       const campaignA = store.createCampaign({ title: ServiceSuite.CampaignTitle });
@@ -1226,17 +1548,21 @@ describe('SceneImageService.renderImage', () => {
         model: ServiceSuite.MultimodalImageModel,
       });
 
-      const fiveLocalIds = [];
+      const nineLocalIds = [];
       for (const [slug, name] of [
+        [ServiceSuite.PlayerSlug, ServiceSuite.PlayerName],
         [ServiceSuite.LuciaSlug, ServiceSuite.LuciaName],
         [ServiceSuite.TomasSlug, ServiceSuite.TomasName],
         [ServiceSuite.NadiaSlug, ServiceSuite.NadiaName],
         [ServiceSuite.DevonSlug, ServiceSuite.DevonName],
         [ServiceSuite.MirekSlug, ServiceSuite.MirekName],
+        [ServiceSuite.TessaSlug, ServiceSuite.TessaName],
+        [ServiceSuite.CorinSlug, ServiceSuite.CorinName],
+        [ServiceSuite.SeraSlug, ServiceSuite.SeraName],
       ]) {
         const created = store.createCharacter(campaignA.id, { slug, name });
         attachAvatar(store, campaignA.id, created.id);
-        fiveLocalIds.push(created.id);
+        nineLocalIds.push(created.id);
       }
 
       const modelCatalog = createMockCatalog();
@@ -1283,9 +1609,9 @@ describe('SceneImageService.renderImage', () => {
           campaignId: campaignA.id,
           prompt: ServiceSuite.RenderScenePrompt,
           imageModel: ServiceSuite.MultimodalImageModel,
-          referenceCharacterIds: fiveLocalIds,
+          referenceCharacterIds: nineLocalIds,
         }),
-        (error) => error.statusCode === ServiceSuite.StatusBadRequest,
+        (error) => error.statusCode === ServiceSuite.StatusBadRequest && error.message === ServiceSuite.ExpectedTooManyRefsError,
       );
       await assert.rejects(
         () => service.renderImage({

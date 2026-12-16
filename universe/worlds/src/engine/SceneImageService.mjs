@@ -20,6 +20,7 @@ import { CampaignVisualStyle } from '../store/CampaignVisualStyle.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
 import { PlainObjectCheck } from '../store/PlainObjectCheck.mjs';
 import { BusyLevel } from '../store/enums/BusyLevel.mjs';
+import { CharacterTier } from '../store/enums/CharacterTier.mjs';
 import { EncounterNpcPresence } from '../store/enums/EncounterNpcPresence.mjs';
 import { RefusalPolicy } from '../store/enums/RefusalPolicy.mjs';
 import { SceneSetting } from '../store/enums/SceneSetting.mjs';
@@ -51,8 +52,8 @@ export class SceneImageService {
       'previousSceneImageId',
       'signal',
     ]),
-    MaxReferenceCharacters: 4,
-    MaxReferenceAnchorChars: 140,
+    MaxReferenceCharacters: 8,
+    MaxReferenceAnchorChars: 110,
     MaxUserFocusChars: 500,
     MaxPremiseChars: 1200,
     MaxPreviousPromptChars: 800,
@@ -64,6 +65,7 @@ export class SceneImageService {
     DraftMaxReasoningHeadroom: 1500,
     Zero: 0,
     One: 1,
+    Two: 2,
     EmptyText: '',
     Space: ' ',
     LineSeparator: '\n',
@@ -126,6 +128,9 @@ export class SceneImageService {
       Situation: 'Situation',
       SceneFacts: 'Scene facts:',
       ActiveEncounters: 'Active encounter NPCs:',
+      BackgroundCrowdPrefix: 'Background crowd / additional cast (depict as cohesive atmospheric background crowd or entourage, not individual detailed portraits): ',
+      CrowdOtherSingular: 'other',
+      CrowdOtherPlural: 'others',
       CurrentScene: 'Current scene',
       UnnamedNpc: 'Unnamed NPC',
       PlayerTag: 'player',
@@ -168,12 +173,13 @@ export class SceneImageService {
     BaseSystemLines: Object.freeze([
       'You are a Visual Art Director translating the current roleplay moment into a single still-frame visual prompt for an image generator.',
       'Output ONLY the following 5 XML tags in exact order, with no commentary, markdown, or text outside them:',
-      '<depicted_characters>Comma-separated canonical names of characters visibly in frame (prioritize characters active in the latest beat or named in <user_focus>; prefer 1 to 4 characters rather than crowding the frame; write none for environment or prop-only shots).</depicted_characters>',
+      '<depicted_characters>Comma-separated canonical names of featured characters visibly in frame (prioritize up to 8 featured cast characters: Player and up to 7 main cast active in the latest beat or named in <user_focus>; write none for environment or prop-only shots).</depicted_characters>',
       '<camera>Shot type, angle, framing, and focal depth in one concise sentence.</camera>',
       '<subjects>Concrete visible physical appearance (hair, build, clothing, pose, expression, and left/center/right spatial placement) for every depicted character or focal object. Never rely on proper names alone.</subjects>',
       '<setting>Concrete environment, architecture, foreground and background props, and crowd density matching busyLevel and setting.</setting>',
       '<lighting>Time-of-day light sources, color temperature, weather, and atmosphere.</lighting>',
       'Rules:',
+      '- Depict up to 8 featured cast characters individually with concrete visual traits; depict everyone else present (overflow cast, recurring background characters, extra NPCs, and ambient bystanders) as a cohesive background crowd or entourage without rendering individual detailed faces for them.',
       '- Never include art medium, brushwork, camera/lens brand, or negative prompts; the application appends the campaign visual style and guardrails verbatim.',
       '- Never include dialogue quotes, speech bubbles, internal thoughts, UI overlays, or readable text signs.',
       '- If <previous_scene_image> is present, keep room architecture, lighting palette, and character outfits consistent unless recent scene events changed them.',
@@ -220,7 +226,7 @@ export class SceneImageService {
       InvalidImageModelIdPrefix: 'imageModel is not a valid OpenRouter model ID: ',
       UnsupportedImageModel: 'Selected model does not support image generation.',
       InvalidReferenceIdsType: 'referenceCharacterIds must be an array of non-empty strings.',
-      TooManyReferenceCharacters: 'At most 4 character references are allowed.',
+      TooManyReferenceCharacters: 'referenceCharacterIds must contain at most 8 entries.',
       InvalidPreviousImageId: 'previousSceneImageId must be null or a non-empty string.',
       CharacterNotInCampaignPrefix: 'Character does not belong to campaign: ',
       CharacterMissingAvatarPrefix: 'Character does not have a saved avatar: ',
@@ -544,9 +550,34 @@ export class SceneImageService {
       presentCharacters.push(playerCharacter);
     }
 
+    /**
+     * @param {object} character
+     * @returns {boolean}
+     */
+    const isPlayerCharacter = (character) =>
+      character.id === campaign.playerCharacterId || character.isPlayer === true;
+    const playerPresent = [];
+    const mainPresent = [];
+    const recurringPresent = [];
+    for (const character of presentCharacters) {
+      if (isPlayerCharacter(character)) {
+        playerPresent.push(character);
+      } else if (character.tier === CharacterTier.Recurring) {
+        recurringPresent.push(character);
+      } else {
+        mainPresent.push(character);
+      }
+    }
+    const orderedFeaturedCandidates = [...playerPresent, ...mainPresent, ...recurringPresent];
+    const featuredCharacters = orderedFeaturedCandidates.slice(settings.Zero, settings.MaxReferenceCharacters);
+    const crowdCharacters = orderedFeaturedCandidates.slice(settings.MaxReferenceCharacters);
+
     const activeNpcs = this.#store
       .listAllEncounterNpcs(trimmedCampaignId)
       .filter((npc) => npc !== null && typeof npc === types.Object && npc.presence === EncounterNpcPresence.Active);
+    const remainingNpcSlots = Math.max(settings.Zero, settings.MaxReferenceCharacters - featuredCharacters.length);
+    const featuredActiveNpcs = activeNpcs.slice(settings.Zero, remainingNpcSlots);
+    const overflowActiveNpcs = activeNpcs.slice(remainingNpcSlots);
 
     const recentTurnsDesc = this.#store.listTurns(trimmedCampaignId, {
       limit: settings.RecentTurnFetchLimit,
@@ -625,7 +656,7 @@ export class SceneImageService {
       const scribeState = loadedScribe?.state ?? null;
       if (scribeState !== null && Array.isArray(scribeState.facts)) {
         const presentSubjectNames = new Map();
-        for (const character of presentCharacters) {
+        for (const character of featuredCharacters) {
           if (typeof character.scribeSubjectId === types.String && character.scribeSubjectId.trim().length > settings.Zero) {
             const survivorId = ScribeKnowledge.survivor(scribeState, character.scribeSubjectId.trim());
             presentSubjectNames.set(survivorId, character.name);
@@ -728,7 +759,7 @@ export class SceneImageService {
     }
 
     const participantLines = [];
-    for (const character of presentCharacters) {
+    for (const character of featuredCharacters) {
       const aliases = Array.isArray(character.aliases)
         ? character.aliases
             .filter((alias) => typeof alias === types.String && alias.trim().length > settings.Zero)
@@ -738,7 +769,7 @@ export class SceneImageService {
         ? `${labels.AliasesOpen}${aliases.join(settings.CommaSpace)}${settings.CloseParen}`
         : settings.EmptyText;
       const tagsList = [];
-      if (character.id === campaign.playerCharacterId || character.isPlayer === true) {
+      if (isPlayerCharacter(character)) {
         tagsList.push(labels.PlayerTag);
       }
       if (character.hasAvatar === true) {
@@ -760,13 +791,23 @@ export class SceneImageService {
       );
     }
 
-    if (activeNpcs.length > settings.Zero) {
-      const npcLines = activeNpcs.map((npc) => {
-        const displayName = typeof npc.name === types.String && npc.name.trim().length > settings.Zero
-          ? npc.name.trim()
-          : (typeof npc.handle === types.String && npc.handle.trim().length > settings.Zero
-            ? npc.handle.trim()
-            : labels.UnnamedNpc);
+    /**
+     * @param {object} npc
+     * @returns {string}
+     */
+    const resolveNpcDisplayName = (npc) => {
+      if (typeof npc.name === types.String && npc.name.trim().length > settings.Zero) {
+        return npc.name.trim();
+      }
+      if (typeof npc.handle === types.String && npc.handle.trim().length > settings.Zero) {
+        return npc.handle.trim();
+      }
+      return labels.UnnamedNpc;
+    };
+
+    if (featuredActiveNpcs.length > settings.Zero) {
+      const npcLines = featuredActiveNpcs.map((npc) => {
+        const displayName = resolveNpcDisplayName(npc);
         const npcFields = [
           [labels.NpcSpecies, npc.species],
           [labels.NpcGender, npc.gender],
@@ -783,6 +824,19 @@ export class SceneImageService {
           : `${settings.BulletPrefix}${displayName}`;
       });
       participantLines.push(labels.ActiveEncounters, ...npcLines);
+    }
+
+    if (crowdCharacters.length > settings.Zero || overflowActiveNpcs.length > settings.Zero) {
+      const crowdNames = [
+        ...crowdCharacters.map((character) => character.name),
+        ...overflowActiveNpcs.map((npc) => resolveNpcDisplayName(npc)),
+      ];
+      const crowdWord = crowdNames.length === settings.One
+        ? labels.CrowdOtherSingular
+        : labels.CrowdOtherPlural;
+      participantLines.push(
+        `${labels.BackgroundCrowdPrefix}${crowdNames.length}${settings.Space}${crowdWord}${settings.OpenParen}${crowdNames.join(settings.CommaSpace)}${settings.CloseParen}`,
+      );
     }
 
     const previousPromptLines = previousSceneImage !== null &&
@@ -949,8 +1003,20 @@ export class SceneImageService {
       throw this.#createStatusError(settings.Status.BadGateway, messages.InvalidDraftFormat, Error);
     }
 
-    const availableReferences = presentCharacters
+    const availableReferences = [...presentCharacters]
       .filter((character) => character.hasAvatar === true)
+      .sort((firstCharacter, secondCharacter) => {
+        const firstRank = isPlayerCharacter(firstCharacter)
+          ? settings.Zero
+          : (firstCharacter.tier === CharacterTier.Recurring ? settings.Two : settings.One);
+        const secondRank = isPlayerCharacter(secondCharacter)
+          ? settings.Zero
+          : (secondCharacter.tier === CharacterTier.Recurring ? settings.Two : settings.One);
+        if (firstRank !== secondRank) {
+          return firstRank - secondRank;
+        }
+        return firstCharacter.name.localeCompare(secondCharacter.name);
+      })
       .map((character) => Object.freeze({
         id: character.id,
         name: character.name,
@@ -964,11 +1030,11 @@ export class SceneImageService {
         break;
       }
       const lowerTarget = rawDepictedName.toLowerCase();
-      let matchedCharacter = presentCharacters.find(
+      let matchedCharacter = orderedFeaturedCandidates.find(
         (character) => character.name.trim().toLowerCase() === lowerTarget,
       ) ?? null;
       if (matchedCharacter === null) {
-        matchedCharacter = presentCharacters.find((character) => {
+        matchedCharacter = orderedFeaturedCandidates.find((character) => {
           return Array.isArray(character.aliases) && character.aliases.some(
             (alias) => typeof alias === types.String && alias.trim().toLowerCase() === lowerTarget,
           );

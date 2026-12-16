@@ -3,6 +3,7 @@ import { AvatarPromptBuilder } from './AvatarPromptBuilder.mjs';
 import { ErrorText } from './ErrorText.mjs';
 import { FocusKeeper } from './FocusKeeper.mjs';
 import { ModelCatalogView } from './ModelCatalogView.mjs';
+import { VisualStylePresets } from './VisualStylePresets.mjs';
 
 export class AvatarEditorModal {
   static ViewportSize = 256;
@@ -423,6 +424,23 @@ export class AvatarEditorModal {
   }
 
   /**
+   * @param {object | null} campaign
+   * @returns {string}
+   */
+  static #resolveCampaignCustomStyle(campaign) {
+    if (
+      campaign === null ||
+      typeof campaign !== AvatarEditorModal.#Type.Object ||
+      campaign.visualStyle === null ||
+      typeof campaign.visualStyle !== AvatarEditorModal.#Type.Object ||
+      typeof campaign.visualStyle.customStyle !== AvatarEditorModal.#Type.String
+    ) {
+      return AvatarEditorModal.#Copy.Empty;
+    }
+    return campaign.visualStyle.customStyle.trim();
+  }
+
+  /**
    * @param {unknown} response
    * @returns {object | null}
    */
@@ -480,7 +498,16 @@ export class AvatarEditorModal {
     this.close({ restoreFocus: false, runAfterClose: false });
     this.#requestSeq += AvatarEditorModal.#Numbers.One;
 
-    const defaultPresetId = AvatarPromptBuilder.StylePresets[AvatarEditorModal.#Numbers.Zero].id;
+    const rawCampaignStylePreset = campaign !== null &&
+      typeof campaign === AvatarEditorModal.#Type.Object &&
+      campaign.visualStyle !== null &&
+      typeof campaign.visualStyle === AvatarEditorModal.#Type.Object
+      ? campaign.visualStyle.stylePreset
+      : null;
+    const defaultPresetId = VisualStylePresets.isValidStylePreset(rawCampaignStylePreset)
+      ? rawCampaignStylePreset
+      : AvatarPromptBuilder.StylePresets[AvatarEditorModal.#Numbers.Zero].id;
+    const campaignCustomStyle = AvatarEditorModal.#resolveCampaignCustomStyle(campaign);
     const savedPrompt = typeof character.avatarPrompt === AvatarEditorModal.#Type.String
       ? character.avatarPrompt.trim()
       : AvatarEditorModal.#Copy.Empty;
@@ -490,6 +517,7 @@ export class AvatarEditorModal {
           character,
           campaign: AvatarEditorModal.#resolvePromptCampaign(campaign, character),
           stylePresetId: defaultPresetId,
+          customStyle: campaignCustomStyle,
         });
     const initialStylePresetId = savedPrompt.length > AvatarEditorModal.#Numbers.Zero
       ? AvatarPromptBuilder.detectStylePreset(savedPrompt)
@@ -1489,6 +1517,7 @@ export class AvatarEditorModal {
             character: state.character,
             campaign: AvatarEditorModal.#resolvePromptCampaign(state.campaign, state.character),
             stylePresetId: state.stylePresetId,
+            customStyle: AvatarEditorModal.#resolveCampaignCustomStyle(state.campaign),
           });
           state.promptText = rebuilt;
           state.promptDirty = true;

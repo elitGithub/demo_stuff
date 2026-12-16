@@ -242,3 +242,21 @@ For each Task (one task per commit; stop for operator review after each task):
 2. Run `.agents/skills/code-law-audit/scripts/audit-js-diff.mjs` and inspect `git diff` line by line — zero code-law violations before review.
 3. Run targeted test files plus full `npm test` under `universe/worlds/` using isolated temp/in-memory databases only.
 4. Adversarial reviewer pass -> orchestrator verification -> hand-off to operator.
+
+---
+
+## Amendment 1 (2026-12-16): Raise Reference Cap to 8 (Player + 7 Main Cast) & Crowd Handling
+
+Triggered during live playtest on *Finally Unsealed* (Player + 4 vault elves = 5 characters in scene; 4-ref cap locked out the 5th character).
+
+### Shared Contract Seams (Shipped Together)
+1. **[src/store/SqliteStore.mjs](file:///var/www/demo_stuff/universe/worlds/src/store/SqliteStore.mjs):** Raise `MaxSceneImageReferenceCharacters` `4 -> 8` and update `ReferenceIdsLimit` error copy (`'referenceCharacterIds must contain at most 8 entries.'`).
+2. **[src/openrouter/OpenRouterClient.mjs](file:///var/www/demo_stuff/universe/worlds/src/openrouter/OpenRouterClient.mjs):** Raise `MaxReferenceImages` `5 -> 9` (8 character avatars + 1 previous-scene continuity ref) and update `ReferenceImagesLimitError` (`'referenceImages must contain at most 9 entries.'`).
+3. **[src/engine/SceneImageService.mjs](file:///var/www/demo_stuff/universe/worlds/src/engine/SceneImageService.mjs):**
+   - Raise `MaxReferenceCharacters` `4 -> 8`, update limit message, and tighten `MaxReferenceAnchorChars` `140 -> 110` so 8 verbose character cards + previous-shot line + locked `styleSuffix` still leave ample `scenePrompt` budget inside `4000` chars.
+   - Partition present participants in `draftPrompt`: prioritize **up to 8 featured cast** (Player + up to 7 `tier === 'main'` cast; if player is absent, up to 8 `tier === 'main'` cast) for individual depiction and avatar reference auto-suggestion. Group all overflow present characters (cast beyond the 8 featured slots, non-featured `recurring` cast, and extra background encounter NPCs) into a dedicated **Crowd / background presence** block in `<participants>`, and instruct the Visual Director to depict up to 8 featured cast individually while treating all others as cohesive background crowd/entourage.
+   - Return `availableReferences` sorted Player -> Main -> Recurring (keeping recurring avatar-bearing cast selectable if manually desired, while auto-suggesting from the featured Player + up to 7 Main pool).
+4. **[public/components/SceneImageModal.mjs](file:///var/www/demo_stuff/universe/worlds/public/components/SceneImageModal.mjs)** & **[public/styles.css](file:///var/www/demo_stuff/universe/worlds/public/styles.css):**
+   - Raise `MaxReferenceCharacters` `4 -> 8` (`N / 8 selected`), sort references Player -> Main -> Recurring.
+   - Display a non-blocking soft hint when `> 4` refs are checked (`5+ character references may soften individual likeness on some models.`), and add a clear `title` tooltip on disabled checkboxes when at `8 / 8` (`Uncheck a character to pick another (max 8).`).
+5. **Adversarial tests:** Update cap tests across `tests/scene-images-store.test.mjs` (accept 8, reject 9), `tests/openrouter.test.mjs` (accept 9, reject 10), `tests/scene-image-service.test.mjs` (accept 8 + 1 previous = 9, reject 9 character refs; verify Player + 7 Main featured vs overflow/recurring crowd handling; verify 8 verbose cards preserve `scenePrompt` + `styleSuffix`), and `tests/ui.test.mjs` (5-character party selects all 5 without disabling 5th; > 4 shows soft hint; 9th disables at `8 / 8` with explanatory `title`; unchecking re-enables).

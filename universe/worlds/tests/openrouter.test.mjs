@@ -4669,7 +4669,9 @@ const SCENE_IMAGE_OPENROUTER_SUITE = Object.freeze({
   One: 1,
   Two: 2,
   Three: 3,
-  Six: 6,
+  Nine: 9,
+  Ten: 10,
+  ExpectedRefImagesLimitError: 'referenceImages must contain at most 9 entries.',
   LongPromptLength: 3500,
   FillerChar: 'x',
   NoRetries: Object.freeze([]),
@@ -4889,15 +4891,26 @@ describe('ModelCatalog v4 inputModalities and OpenRouterClient multimodal genera
     assert.equal(multimodalRecord.requestMessages[suite.Zero].content[suite.Zero].text.includes(suite.ApiKey), false);
     assert.equal(multimodalRecord.requestMessages[suite.Zero].content[suite.Zero].text.includes(suite.RedactedToken), true);
 
-    const sixRefs = Array.from({ length: suite.Six }, () => ({ mimeType: suite.MimeWebp, dataBase64: webpBase64 }));
+    const nineRefs = Array.from({ length: suite.Nine }, () => ({ mimeType: suite.MimeWebp, dataBase64: webpBase64 }));
+    await client.generateImage({
+      model: suite.ImageModel,
+      prompt: suite.PromptPlain,
+      modalities: [suite.ModalityImage, suite.ModalityText],
+      referenceImages: nineRefs,
+    });
+    const nineRefsPayload = capturedPayloads[suite.Two].messages[suite.Zero];
+    assert.equal(Array.isArray(nineRefsPayload.content), true);
+    assert.equal(nineRefsPayload.content.length, suite.Ten);
+
+    const tenRefs = Array.from({ length: suite.Ten }, () => ({ mimeType: suite.MimeWebp, dataBase64: webpBase64 }));
     await assert.rejects(
       () => client.generateImage({
         model: suite.ImageModel,
         prompt: suite.PromptPlain,
         modalities: [suite.ModalityImage],
-        referenceImages: sixRefs,
+        referenceImages: tenRefs,
       }),
-      RangeError,
+      (error) => error instanceof RangeError && error.message === suite.ExpectedRefImagesLimitError,
     );
     await assert.rejects(
       () => client.generateImage({

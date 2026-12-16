@@ -12,6 +12,7 @@ import { ConfirmModal } from './components/ConfirmModal.mjs';
 import { ErrorText } from './components/ErrorText.mjs';
 import { InspectorDrawer } from './components/InspectorDrawer.mjs';
 import { LibraryView } from './components/LibraryView.mjs';
+import { SceneImageModal } from './components/SceneImageModal.mjs';
 import { SceneRibbon } from './components/SceneRibbon.mjs';
 
 export class WorldsApp {
@@ -294,6 +295,12 @@ export class WorldsApp {
     Sampling: 'sampling',
     OpenRouterApiKey: 'openRouterApiKey',
   });
+  static #SceneImageDeleteModal = Object.freeze({
+    Title: 'Delete scene image?',
+    Message: 'Delete this visual snapshot from the chat? This cannot be undone.',
+    ConfirmLabel: 'Delete image',
+    BusyLabel: 'Deleting...',
+  });
 
   #api;
   #rootElement;
@@ -337,6 +344,7 @@ export class WorldsApp {
   #campaignModal;
   #characterModal;
   #avatarEditorModal;
+  #sceneImageModal;
   #confirmModal;
   #activeWorkspaceView = WorldsApp.#WorkspaceView.Play;
   #workspaceSwitchInFlight = false;
@@ -481,6 +489,18 @@ export class WorldsApp {
       return this.#api.characterAvatarUrl(this.#activeCampaignId, characterId, updatedAt);
     };
 
+    /**
+     * @param {string} imageId
+     * @param {string | null} [updatedAt]
+     * @returns {string}
+     */
+    const sceneImageUrlBuilder = (imageId, updatedAt = null) => {
+      if (this.#activeCampaignId === null) {
+        return WorldsApp.#EmptyText;
+      }
+      return this.#api.sceneImageFileUrl(this.#activeCampaignId, imageId, updatedAt);
+    };
+
     try {
       this.#sidebarCollapsed = this.#windowRef?.localStorage?.getItem(WorldsApp.#Sidebar.StorageKey) === WorldsApp.#Sidebar.TrueValue;
     } catch {}
@@ -490,6 +510,9 @@ export class WorldsApp {
           container: sceneRibbonContainer,
           documentRef: this.#documentRef,
           avatarUrlBuilder,
+          onShowScene: (triggerElement = null) => {
+            this.#openSceneImageModal({ triggerElement });
+          },
           onEditScene: () => {
             this.#ensureInspectorVisible();
             this.#inspectorDrawer.openSceneEditor();
@@ -548,12 +571,47 @@ export class WorldsApp {
         this.#settings = updatedSettings;
         this.#inspectorDrawer.setSettings(updatedSettings);
         this.#avatarEditorModal.setSettings(updatedSettings);
+        this.#sceneImageModal.setSettings(updatedSettings);
         this.#renderTopBar();
       },
       onRefreshModels: () => this.#loadModels(true),
       onRequestConfirm: (confirmOptions) => {
         this.#confirmModal.open(confirmOptions);
       },
+    });
+
+    this.#sceneImageModal = new SceneImageModal({
+      modalRoot,
+      documentRef: this.#documentRef,
+      windowRef: this.#windowRef,
+      api: this.#api,
+      successAutoDismissMs: this.#successAutoDismissMs,
+      onSaved: (sceneImage) => {
+        if (this.#activeCampaignId === sceneImage.campaignId) {
+          this.#chatView.appendSceneImage(sceneImage);
+        }
+      },
+      onReplaced: (sceneImage) => {
+        if (this.#activeCampaignId === sceneImage.campaignId) {
+          this.#chatView.updateSceneImage(sceneImage);
+          this.#chatView.focusSceneImageAction(sceneImage.id);
+        }
+      },
+      onSaveDefaultSceneImageModel: async (sceneImageModel) => {
+        this.#settingsRequestSeq += WorldsApp.#One;
+        const updatedSettings = await this.#api.updateSettings({ sceneImageModel });
+        this.#settings = updatedSettings;
+        this.#inspectorDrawer.setSettings(updatedSettings);
+        this.#avatarEditorModal.setSettings(updatedSettings);
+        this.#sceneImageModal.setSettings(updatedSettings);
+        this.#renderTopBar();
+      },
+      onSaveCampaignVisualStyle: async (campaignId, visualStyle) => {
+        const updated = await this.#api.updateCampaign(campaignId, { visualStyle });
+        this.#applyUpdatedCampaign(updated);
+        return updated;
+      },
+      onRefreshModels: () => this.#loadModels(true),
     });
 
     this.#libraryView = this.#libraryViewContainer !== null
@@ -785,8 +843,34 @@ export class WorldsApp {
       container: chatContainer,
       documentRef: this.#documentRef,
       avatarUrlBuilder,
+      sceneImageUrlBuilder,
       onOpenCharacterSheet: (characterId, triggerElement = null) => {
         void this.#openCharacterPopup(characterId, triggerElement);
+      },
+      onRegenerateSceneImage: (sceneImage, triggerElement = null) => {
+        this.#openSceneImageModal({ existingImage: sceneImage, triggerElement });
+      },
+      onDeleteSceneImage: (sceneImage) => {
+        const campaignId = this.#activeCampaignId;
+        if (campaignId === null || sceneImage === null || typeof sceneImage !== WorldsApp.#ValueType.Object) {
+          return;
+        }
+        this.#confirmModal.open({
+          title: WorldsApp.#SceneImageDeleteModal.Title,
+          message: WorldsApp.#SceneImageDeleteModal.Message,
+          confirmLabel: WorldsApp.#SceneImageDeleteModal.ConfirmLabel,
+          busyLabel: WorldsApp.#SceneImageDeleteModal.BusyLabel,
+          /**
+           * @returns {Promise<void>}
+           * @throws {Error}
+           */
+          onConfirm: async () => {
+            await this.#api.deleteSceneImage(campaignId, sceneImage.id);
+            if (this.#activeCampaignId === campaignId) {
+              this.#chatView.removeSceneImage(sceneImage.id);
+            }
+          },
+        });
       },
       onLoadEarlier: async () => {
         try {
@@ -951,6 +1035,9 @@ export class WorldsApp {
       },
       callbacks: {
         avatarUrlBuilder,
+        onShowScene: (triggerElement = null) => {
+          this.#openSceneImageModal({ triggerElement });
+        },
         onOpenCharacterSheet: (characterId, triggerElement = null) => {
           void this.#openCharacterPopup(characterId, triggerElement);
         },
@@ -1000,6 +1087,7 @@ export class WorldsApp {
               this.#settings = latestSettings;
               this.#inspectorDrawer.setSettings(latestSettings);
               this.#avatarEditorModal.setSettings(latestSettings);
+              this.#sceneImageModal.setSettings(latestSettings);
               this.#renderTopBar();
             }
           } catch (tabError) {
@@ -1303,6 +1391,7 @@ export class WorldsApp {
             forceGlobalHydrate: hasModelOrSamplingPatch,
           });
           this.#avatarEditorModal.setSettings(updatedSettings);
+          this.#sceneImageModal.setSettings(updatedSettings);
           if (replaceWarnings) {
             this.#inspectorDrawer.setSettingsWarnings(updatedSettings.warnings);
           }
@@ -1888,6 +1977,7 @@ export class WorldsApp {
     this.#libraryView?.destroy();
     this.#characterModal.close({ restoreFocus: false });
     this.#avatarEditorModal.close({ restoreFocus: false, runAfterClose: false });
+    this.#sceneImageModal.close({ restoreFocus: false });
     if (this.#healthPollTimer !== null) {
       clearInterval(this.#healthPollTimer);
       this.#healthPollTimer = null;
@@ -2111,6 +2201,7 @@ export class WorldsApp {
 
       this.#inspectorDrawer.setSettings(settings);
       this.#avatarEditorModal.setSettings(settings);
+      this.#sceneImageModal.setSettings(settings);
       this.#renderTopBar();
 
       if (this.#health?.sync?.mode === WorldsApp.SyncUi.Modes.R2 && !this.#destroyed) {
@@ -2492,6 +2583,7 @@ export class WorldsApp {
     this.#characterPopupRequestSeq += 1;
     this.#characterModal.close({ restoreFocus: false });
     this.#avatarEditorModal.close({ restoreFocus: false, runAfterClose: false });
+    this.#sceneImageModal.close({ restoreFocus: false });
     if (this.#castAbortController !== null) {
       this.#castAbortController.abort();
       this.#castAbortController = null;
@@ -2633,6 +2725,7 @@ export class WorldsApp {
     const viewSpec = WorldsApp.#WorkspaceView;
     if (targetView === viewSpec.Library) {
       this.#activeWorkspaceView = viewSpec.Library;
+      this.#sceneImageModal.close({ restoreFocus: false });
       this.#inspectorDrawer.setOpen(false);
       this.#workspaceGrid?.classList.add(viewSpec.HiddenClass);
       this.#builderViewContainer?.classList.add(viewSpec.HiddenClass);
@@ -2644,6 +2737,7 @@ export class WorldsApp {
 
     if (targetView === viewSpec.Builder && this.#builderView !== null) {
       this.#activeWorkspaceView = viewSpec.Builder;
+      this.#sceneImageModal.close({ restoreFocus: false });
       this.#inspectorDrawer.setOpen(false);
       this.#workspaceGrid?.classList.add(viewSpec.HiddenClass);
       this.#libraryViewContainer?.classList.add(viewSpec.HiddenClass);
@@ -3028,6 +3122,7 @@ export class WorldsApp {
     this.#inspectorDrawer.setModelCatalogLoading(true);
     this.#characterModal.setModelCatalogLoading(true);
     this.#avatarEditorModal.setCatalog(this.#modelCatalog, { loading: true });
+    this.#sceneImageModal.setCatalog(this.#modelCatalog, { loading: true });
 
     try {
       const catalog = refresh
@@ -3042,6 +3137,7 @@ export class WorldsApp {
       this.#inspectorDrawer.setModelCatalog(catalog);
       this.#characterModal.setModelCatalog(catalog);
       this.#avatarEditorModal.setCatalog(catalog, { loading: false });
+      this.#sceneImageModal.setCatalog(catalog, { loading: false });
       this.#builderView?.setModelCatalog();
     } catch (loadError) {
       if (requestSeq !== this.#modelLoadSeq || controller.signal.aborted) {
@@ -3053,7 +3149,36 @@ export class WorldsApp {
       this.#inspectorDrawer.setModelCatalogError(message);
       this.#characterModal.setModelCatalogError(message);
       this.#avatarEditorModal.setCatalog(this.#modelCatalog, { loading: false, errorMessage: message });
+      this.#sceneImageModal.setCatalog(this.#modelCatalog, { loading: false, errorMessage: message });
     }
+  }
+
+  /**
+   * @param {{existingImage?: object | null, triggerElement?: HTMLElement | null}} [options]
+   * @returns {void}
+   */
+  #openSceneImageModal({ existingImage = null, triggerElement = null } = {}) {
+    const activeCampaign = this.#getActiveCampaign();
+    if (activeCampaign === null) {
+      return;
+    }
+    const targetSceneNumber = Number.isInteger(existingImage?.sceneNumber)
+      ? existingImage.sceneNumber
+      : (Number.isInteger(activeCampaign.sceneState?.sceneNumber)
+          ? activeCampaign.sceneState.sceneNumber
+          : WorldsApp.#One);
+    const previousSceneImage = this.#chatView.getLatestSceneImageForScene(targetSceneNumber, {
+      beforeImage: existingImage,
+    });
+    this.#sceneImageModal.open({
+      campaign: activeCampaign,
+      characters: this.#activeCharacters,
+      catalog: this.#modelCatalog,
+      settings: this.#settings,
+      existingImage,
+      previousSceneImage,
+      triggerElement,
+    });
   }
 
   /**

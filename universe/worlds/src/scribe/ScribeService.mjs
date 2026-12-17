@@ -49,6 +49,12 @@ export class ScribeService {
     RoleSystem: 'system',
     RoleUser: 'user',
     StringType: 'string',
+    NumberType: 'number',
+    EmptyText: '',
+    Space: ' ',
+    FlashbackDefaultEra: 'Past',
+    FlashbackSummaryPrefix: '[Flashback — ',
+    FlashbackSummarySuffix: ']',
   });
 
   /**
@@ -77,6 +83,12 @@ export class ScribeService {
     FactNotFoundPrefix: 'Fact not found or removed: ',
     InvalidKnowerId: 'Each knower subject ID must be a non-empty string.',
     SubjectNotFoundPrefix: 'Subject not found: ',
+    InvalidPrepareWideningOptions: 'prepareFlashbackExitWidening options must be a plain object.',
+    InvalidCampaignId: 'campaignId must be a non-empty string.',
+    InvalidFlashbackId: 'flashbackId must be a non-empty string.',
+    InvalidSeqRange: 'firstSeq and lastSeq must be positive integers with firstSeq <= lastSeq.',
+    InvalidPovSubjectId: 'povSubjectId must be a non-empty string.',
+    InvalidListenerSubjectIds: 'listenerSubjectIds must be an array of non-empty strings.',
   });
 
   #store;
@@ -567,8 +579,18 @@ export class ScribeService {
       return memberIds;
     };
 
+    const defaults = ScribeService.#Defaults;
     for (const turn of sortedTurns) {
       const sceneState = turn.sceneStateAfter ?? null;
+      const turnFlashbackId = typeof turn.flashbackId === defaults.StringType && turn.flashbackId.trim().length > defaults.Zero
+        ? turn.flashbackId.trim()
+        : null;
+      const isFlashbackTurn = turnFlashbackId !== null;
+      const rawEraLabel = typeof sceneState?.flashback?.eraLabel === defaults.StringType
+        ? sceneState.flashback.eraLabel.trim()
+        : typeof turn.sceneStateBefore?.flashback?.eraLabel === defaults.StringType
+          ? turn.sceneStateBefore.flashback.eraLabel.trim()
+          : defaults.EmptyText;
       const sceneNumber = Number.isInteger(turn.sceneNumber)
         ? turn.sceneNumber
         : Number.isInteger(sceneState?.sceneNumber)
@@ -581,7 +603,7 @@ export class ScribeService {
       const timeLabel = typeof sceneState?.timeLabel === 'string' && sceneState.timeLabel.trim().length > 0
         ? sceneState.timeLabel.trim()
         : '';
-      const reach = sceneState?.sceneType === SceneType.Private
+      const reach = isFlashbackTurn || sceneState?.sceneType === SceneType.Private
         ? ScribeAnswer.Reach.Private
         : ScribeAnswer.Reach.Public;
 
@@ -608,7 +630,9 @@ export class ScribeService {
       }
 
       let activeCharacterIds;
-      if (turn.role === TurnRole.User && turn.sceneStateBefore !== null && turn.sceneStateBefore !== undefined) {
+      if (isFlashbackTurn) {
+        activeCharacterIds = witnessUnion.size > defaults.Zero ? [...witnessUnion] : sceneMemberIds;
+      } else if (turn.role === TurnRole.User && turn.sceneStateBefore !== null && turn.sceneStateBefore !== undefined) {
         if (Array.isArray(turn.beats) && turn.beats.length > 0) {
           const inSceneBeats = turn.beats.filter((beat) => !PlayerMessageReader.isAwayStoredBeat(turn, beat));
           if (inSceneBeats.length > 0) {
@@ -654,6 +678,7 @@ export class ScribeService {
 
       const canExtendGroup =
         currentGroup !== null &&
+        currentGroup.flashbackId === turnFlashbackId &&
         currentGroup.sceneNumber === sceneNumber &&
         currentGroup.reach === reach &&
         currentGroup.place === place &&
@@ -661,6 +686,8 @@ export class ScribeService {
 
       if (!canExtendGroup) {
         currentGroup = {
+          flashbackId: turnFlashbackId,
+          flashbackEraLabel: rawEraLabel,
           sceneNumber,
           day,
           place,
@@ -670,8 +697,13 @@ export class ScribeService {
           turnSubjects: [],
         };
         groups.push(currentGroup);
-      } else if (timeLabel.length > 0) {
-        currentGroup.timeLabel = timeLabel;
+      } else {
+        if (timeLabel.length > 0) {
+          currentGroup.timeLabel = timeLabel;
+        }
+        if (currentGroup.flashbackEraLabel.length === defaults.Zero && rawEraLabel.length > defaults.Zero) {
+          currentGroup.flashbackEraLabel = rawEraLabel;
+        }
       }
       currentGroup.turns.push(turn);
       currentGroup.turnSubjects.push(subjectMap);
@@ -727,7 +759,16 @@ export class ScribeService {
 
       const timePart = group.timeLabel.length > 0 ? ` (${group.timeLabel})` : '';
       const castPart = seenLabels.length > 0 ? ` with ${seenLabels.join(', ')}` : '';
-      const summary = `${group.place}${timePart}${castPart}`.trim();
+      let summary;
+      if (group.flashbackId !== null) {
+        const eraText = group.flashbackEraLabel.length > defaults.Zero
+          ? group.flashbackEraLabel
+          : defaults.FlashbackDefaultEra;
+        const flashbackPrefix = `${defaults.FlashbackSummaryPrefix}${eraText}${defaults.FlashbackSummarySuffix}`;
+        summary = `${flashbackPrefix}${defaults.Space}${group.place}${castPart}`.trim();
+      } else {
+        summary = `${group.place}${timePart}${castPart}`.trim();
+      }
 
       operations.push(Object.freeze({
         type: ScribeAnswer.Type.Scene,
@@ -742,6 +783,186 @@ export class ScribeService {
     }
 
     return Object.freeze(operations);
+  }
+
+  /**
+   * @param {{campaignId: string, flashbackId: string, firstSeq: number, lastSeq: number, povSubjectId: string, listenerSubjectIds: ReadonlyArray<string>}} [options]
+   * @returns {Readonly<{scribeBookUpdate: Readonly<{bookJson: string, lastTurnSeq: number, lastBookPassScene: number, dirty: boolean}> | null, widenedFactCount: number}>}
+   * @throws {TypeError | RangeError | Error}
+   */
+  prepareFlashbackExitWidening(options = {}) {
+    const defaults = ScribeService.#Defaults;
+    const messages = ScribeService.#Messages;
+    if (!CharacterCard.isPlainObject(options)) {
+      throw new TypeError(messages.InvalidPrepareWideningOptions);
+    }
+    const { campaignId, flashbackId, firstSeq, lastSeq, povSubjectId, listenerSubjectIds } = options;
+    if (typeof campaignId !== defaults.StringType || campaignId.trim().length === defaults.Zero) {
+      throw new RangeError(messages.InvalidCampaignId);
+    }
+    if (typeof flashbackId !== defaults.StringType || flashbackId.trim().length === defaults.Zero) {
+      throw new RangeError(messages.InvalidFlashbackId);
+    }
+    if (
+      !Number.isInteger(firstSeq) ||
+      !Number.isInteger(lastSeq) ||
+      firstSeq < defaults.One ||
+      lastSeq < firstSeq
+    ) {
+      throw new RangeError(messages.InvalidSeqRange);
+    }
+    if (typeof povSubjectId !== defaults.StringType || povSubjectId.trim().length === defaults.Zero) {
+      throw new RangeError(messages.InvalidPovSubjectId);
+    }
+    if (!Array.isArray(listenerSubjectIds)) {
+      throw new TypeError(messages.InvalidListenerSubjectIds);
+    }
+    for (const rawListenerId of listenerSubjectIds) {
+      if (typeof rawListenerId !== defaults.StringType || rawListenerId.trim().length === defaults.Zero) {
+        throw new RangeError(messages.InvalidListenerSubjectIds);
+      }
+    }
+
+    const loaded = this.loadState(campaignId);
+    const existingBookRow = this.#store.getScribeBook(campaignId);
+    const lastBookPassScene = existingBookRow === null ? defaults.Zero : existingBookRow.lastBookPassScene;
+    const activeSubjectIds = new Set(
+      loaded.state.subjects
+        .filter((subject) => subject.mergedInto === null)
+        .map((subject) => subject.id),
+    );
+    const resolvedPovSubjectId = ScribeKnowledge.survivor(loaded.state, povSubjectId.trim());
+    if (!activeSubjectIds.has(resolvedPovSubjectId)) {
+      return Object.freeze({ scribeBookUpdate: null, widenedFactCount: defaults.Zero });
+    }
+
+    const validListenerIds = [];
+    for (const rawListenerId of listenerSubjectIds) {
+      const survivorId = ScribeKnowledge.survivor(loaded.state, rawListenerId.trim());
+      if (activeSubjectIds.has(survivorId) && !validListenerIds.includes(survivorId)) {
+        validListenerIds.push(survivorId);
+      }
+    }
+    if (validListenerIds.length === defaults.Zero) {
+      return Object.freeze({ scribeBookUpdate: null, widenedFactCount: defaults.Zero });
+    }
+
+    const clonedLog = structuredClone(loaded.log);
+    const stateView = ScribeLogCore.view(loaded.state);
+    const widenOps = [];
+
+    for (const fact of loaded.state.facts) {
+      if (fact.status === ScribeReplay.Status.Removed) {
+        continue;
+      }
+      if (
+        typeof fact.position !== defaults.NumberType ||
+        fact.position < firstSeq ||
+        fact.position > lastSeq
+      ) {
+        continue;
+      }
+      const currentAudience = ScribeKnowledge.audience(loaded.state, fact);
+      if (currentAudience === ScribeKnowledge.Everyone) {
+        continue;
+      }
+      if (!ScribeKnowledge.heard(currentAudience, resolvedPovSubjectId)) {
+        continue;
+      }
+      const addsListener = validListenerIds.some((listenerId) => !currentAudience.includes(listenerId));
+      if (!addsListener) {
+        continue;
+      }
+
+      const mergedKnowers = [];
+      const candidateKnowers = [
+        ...currentAudience,
+        ...(Array.isArray(fact.widened) ? fact.widened : []),
+        ...validListenerIds,
+      ];
+      for (const rawKnowerId of candidateKnowers) {
+        const survivorId = ScribeKnowledge.survivor(loaded.state, rawKnowerId);
+        if (activeSubjectIds.has(survivorId) && !mergedKnowers.includes(survivorId)) {
+          mergedKnowers.push(survivorId);
+        }
+      }
+
+      const outcome = {
+        counters: { nextFact: clonedLog.nextFact, nextSubject: clonedLog.nextSubject },
+        stored: null,
+      };
+      const reason = ScribeLogCore.Rulers.Widen(
+        {
+          type: ScribeLogCore.Ruling.Widen,
+          fact: fact.id,
+          to: mergedKnowers,
+          exact: true,
+        },
+        stateView,
+        outcome,
+      );
+      if (reason !== null) {
+        throw new Error(reason);
+      }
+      if (loaded.state.editOrigins?.[fact.id]) {
+        outcome.stored.editedSource = { ...loaded.state.editOrigins[fact.id] };
+      }
+      widenOps.push(outcome.stored);
+    }
+
+    if (widenOps.length === defaults.Zero) {
+      return Object.freeze({ scribeBookUpdate: null, widenedFactCount: defaults.Zero });
+    }
+
+    ScribeLogCore.fileBatch(clonedLog, widenOps, { flashbackExitId: flashbackId.trim() });
+    const order = loaded.turns.map((turn) => ({ id: turn.id, position: turn.seq }));
+    const fingerprints = new Map(loaded.messages.map((message) => [message.id, message.fingerprint]));
+    ScribeReplay.run(clonedLog, order, null, fingerprints, null, null, loaded.messages);
+
+    return Object.freeze({
+      scribeBookUpdate: Object.freeze({
+        bookJson: JSON.stringify(clonedLog),
+        lastTurnSeq: loaded.lastTurnSeq,
+        lastBookPassScene,
+        dirty: loaded.dirty,
+      }),
+      widenedFactCount: widenOps.length,
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} flashbackId
+   * @returns {number}
+   * @throws {RangeError | Error}
+   */
+  withdrawFlashbackExit(campaignId, flashbackId) {
+    const defaults = ScribeService.#Defaults;
+    const messages = ScribeService.#Messages;
+    if (typeof campaignId !== defaults.StringType || campaignId.trim().length === defaults.Zero) {
+      throw new RangeError(messages.InvalidCampaignId);
+    }
+    if (typeof flashbackId !== defaults.StringType || flashbackId.trim().length === defaults.Zero) {
+      throw new RangeError(messages.InvalidFlashbackId);
+    }
+    const existingBookRow = this.#store.getScribeBook(campaignId);
+    if (existingBookRow === null) {
+      return defaults.Zero;
+    }
+    const loaded = this.loadState(campaignId);
+    const withdrawnCount = ScribeLogCore.withdrawFlashbackExit(loaded.log, flashbackId.trim());
+    if (withdrawnCount === defaults.Zero) {
+      return defaults.Zero;
+    }
+    const order = loaded.turns.map((turn) => ({ id: turn.id, position: turn.seq }));
+    const fingerprints = new Map(loaded.messages.map((message) => [message.id, message.fingerprint]));
+    ScribeReplay.run(loaded.log, order, null, fingerprints, null, null, loaded.messages);
+    this.#store.saveScribeBook(campaignId, {
+      bookJson: JSON.stringify(loaded.log),
+      lastTurnSeq: loaded.lastTurnSeq,
+      dirty: loaded.dirty,
+    });
+    return withdrawnCount;
   }
 
   /**

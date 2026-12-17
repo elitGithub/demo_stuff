@@ -13,7 +13,7 @@ import { RuleDefaults } from './RuleDefaults.mjs';
 import { SceneStyle } from './enums/SceneStyle.mjs';
 
 export class SchemaUpgrades {
-  static Latest = 22;
+  static Latest = 23;
 
   static Settings = Object.freeze({
     SceneStylesKey: 'sceneStyles',
@@ -381,6 +381,12 @@ export class SchemaUpgrades {
       ON scene_images (campaign_id, turn_id, created_at ASC, id ASC)`,
     CreateSceneImagesCampaignSceneIndexSql: `CREATE INDEX IF NOT EXISTS idx_scene_images_campaign_scene
       ON scene_images (campaign_id, scene_number, created_at DESC, id DESC)`,
+    FlashbackStepVersion: 23,
+    FlashbackIdColumn: 'flashback_id',
+    FlashbackModeColumn: 'flashback_mode',
+    AddTurnsFlashbackIdSql: 'ALTER TABLE turns ADD COLUMN flashback_id TEXT',
+    AddTurnsFlashbackModeSql: "ALTER TABLE turns ADD COLUMN flashback_mode TEXT CHECK (flashback_mode IS NULL OR flashback_mode IN ('told', 'private'))",
+    CreateTurnsCampaignFlashbackIndexSql: 'CREATE INDEX IF NOT EXISTS idx_turns_campaign_flashback ON turns (campaign_id, flashback_id, seq)',
   });
 
   static steps = Object.freeze([
@@ -1250,6 +1256,27 @@ export class SchemaUpgrades {
         db.exec(settings.CreateSceneImagesTableSql);
         db.exec(settings.CreateSceneImagesCampaignTurnIndexSql);
         db.exec(settings.CreateSceneImagesCampaignSceneIndexSql);
+      },
+    }),
+    Object.freeze({
+      version: 23,
+
+      /**
+       * @param {import('node:sqlite').DatabaseSync} db
+       * @returns {void}
+       * @throws {Error}
+       */
+      apply(db) {
+        const settings = SchemaUpgrades.Settings;
+        if (SchemaUpgrades.hasTable(db, settings.TurnsTable)) {
+          if (!SchemaUpgrades.hasColumn(db, settings.TurnsTable, settings.FlashbackIdColumn)) {
+            db.exec(settings.AddTurnsFlashbackIdSql);
+          }
+          if (!SchemaUpgrades.hasColumn(db, settings.TurnsTable, settings.FlashbackModeColumn)) {
+            db.exec(settings.AddTurnsFlashbackModeSql);
+          }
+          db.exec(settings.CreateTurnsCampaignFlashbackIndexSql);
+        }
       },
     }),
   ]);

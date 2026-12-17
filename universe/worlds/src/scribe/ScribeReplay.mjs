@@ -1863,6 +1863,25 @@ export const ScribeReplay = Object.freeze({
       }
     };
 
+    /**
+     * @param {string | string[] | null} existingWidened
+     * @param {string | string[]} nextWidened
+     * @param {boolean} isExact
+     * @returns {string | string[]}
+     */
+    const mergeWidened = (existingWidened, nextWidened, isExact) => {
+      if (
+        nextWidened === ScribeLogCore.Settings.Everyone ||
+        (isExact && existingWidened === ScribeLogCore.Settings.Everyone)
+      ) {
+        return ScribeLogCore.Settings.Everyone;
+      }
+      if (Array.isArray(nextWidened) && Array.isArray(existingWidened)) {
+        return [...new Set([...existingWidened, ...nextWidened])];
+      }
+      return Array.isArray(nextWidened) ? [...nextWidened] : nextWidened;
+    };
+
     for (const event of visibilityEvents) {
       const operation = event.operation;
       if (event.type === rulingTypes.Widen) {
@@ -1878,7 +1897,7 @@ export const ScribeReplay = Object.freeze({
             : ScribeReplay.resolveAll(book, operation.to);
         const directFact = book.byId.get(operation.fact);
         if (directFact !== undefined && directFact.status !== status.Removed) {
-          directFact.widened = Array.isArray(widenedValue) ? [...widenedValue] : widenedValue;
+          directFact.widened = mergeWidened(directFact.widened, widenedValue, operation.exact === true);
           if (operation.exact === true) {
             exactWidenedFacts.add(directFact.id);
           } else {
@@ -1896,7 +1915,7 @@ export const ScribeReplay = Object.freeze({
               refinedFact.status !== status.Removed &&
               !exactWidenedFacts.has(refinedFact.id)
             ) {
-              refinedFact.widened = Array.isArray(widenedValue) ? [...widenedValue] : widenedValue;
+              refinedFact.widened = mergeWidened(refinedFact.widened, widenedValue, false);
             }
             refinedId = book.fuller.get(refinedId);
           }
@@ -1910,7 +1929,7 @@ export const ScribeReplay = Object.freeze({
             const edit = edits.get(fact.id);
             const factKeys = ScribeReplay.statementKeys(edit ? { ...fact, text: edit.source.book } : fact);
             if (factKeys.some((key) => markKeySet.has(key))) {
-              fact.widened = Array.isArray(widenedValue) ? [...widenedValue] : widenedValue;
+              fact.widened = mergeWidened(fact.widened, widenedValue, false);
             }
           }
         }

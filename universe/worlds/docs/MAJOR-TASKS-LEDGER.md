@@ -63,8 +63,8 @@ Living index of completed foundations and upcoming major initiatives discussed f
 
 ### Flashback Mode (Suspend-and-Resume Interludes)
 
-- **Reference:** `docs/superpowers/specs/2026-12-16-flashback-mode-design.md`, `docs/superpowers/plans/2026-12-16-flashback-mode.md` (Schema v22 — builds on Schema v21 `docs/superpowers/specs/2026-12-16-relational-character-knowledge-design.md`)
-- **Status:** Design approved and 3-task plan written on 2026-12-16; implementation held until the concurrent Schema v21 session finishes and is committed.
+- **Reference:** `docs/superpowers/specs/2026-12-16-flashback-mode-design.md`, `docs/superpowers/plans/2026-12-16-flashback-mode.md` (Schema v23 — builds on Schema v21 `docs/superpowers/specs/2026-12-16-relational-character-knowledge-design.md` and Schema v22 `docs/superpowers/specs/2026-12-16-scene-image-generation-design.md`)
+- **Status:** Design approved and 3-task plan rebased to Schema v23 (+ `Show scene` `SceneImageService` parity) on 2026-12-17; **Task 1 complete** (Schema v23, Store flashback lifecycle, Scribe batch/union widening, `FlashbackSummarizer`, adversarial review + fix round clean; pending operator commit before Task 2).
 - **Goal:** Operator-triggered `Flashback` / `End flashback` mode with two states (`Told to present company` vs `Private memory / dream`), suspending the present scene and `encounter_npcs` without removing anyone, supporting `@Name:` auto-join for cast or flashback-scoped walk-on NPCs, freezing present clock/encounters/hooks/Pedant/auto Brain Rounds, and cleanly restoring the present scene on exit with 3-layer `"as told by"` handoff (bridge beat + `EntryKind.Knowledge` `"Knows about..."` entries + POV-known Scribe `Widen`). Deferred V2 additions: editable exit-summary preview before commit, Director-triggered single-turn cutaways, inline `<flashback>` shorthand, and historical-only Cast cards.
 
 ---

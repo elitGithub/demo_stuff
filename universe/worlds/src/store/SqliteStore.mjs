@@ -34,6 +34,7 @@ import { EntryKind } from './enums/EntryKind.mjs';
 import { EntryState } from './enums/EntryState.mjs';
 import { FindingKind } from './enums/FindingKind.mjs';
 import { FindingStatus } from './enums/FindingStatus.mjs';
+import { FlashbackMode } from './enums/FlashbackMode.mjs';
 import { HookStatus } from './enums/HookStatus.mjs';
 import { LoreCategory } from './enums/LoreCategory.mjs';
 import { ProposalAction } from './enums/ProposalAction.mjs';
@@ -875,6 +876,96 @@ export class SqliteStore {
     ReleaseSavepointPrefix: 'RELEASE SAVEPOINT ',
     RollbackToSavepointPrefix: 'ROLLBACK TO SAVEPOINT ',
     BumpChangeSeqSql: 'UPDATE sync_meta SET local_change_seq = local_change_seq + 1 WHERE id = 1',
+    FlashbackAllowedKeys: Object.freeze([
+      'id',
+      'mode',
+      'povCharacterId',
+      'povName',
+      'eraLabel',
+      'startedAfterSeq',
+      'listenerIds',
+      'suspendedScene',
+      'suspendedEncounterNpcs',
+    ]),
+    FlashbackScribeBookUpdateKeys: Object.freeze([
+      'bookJson',
+      'lastTurnSeq',
+      'lastBookPassScene',
+      'dirty',
+    ]),
+    FlashbackMaxNameLength: 120,
+    FlashbackMaxEraLength: 120,
+    FlashbackMaxLocationLength: 120,
+    FlashbackFields: Object.freeze({
+      FlashbackId: 'flashbackId',
+      FlashbackMode: 'flashbackMode',
+      PovCharacterId: 'povCharacterId',
+      PovName: 'povName',
+      EraLabel: 'eraLabel',
+      Location: 'location',
+      StartedAfterSeq: 'startedAfterSeq',
+      ListenerIds: 'listenerIds',
+      CastIds: 'castIds',
+      InitialNpcEntry: 'initialNpcs entry',
+      SuspendedEncounterNpcs: 'sceneState.flashback.suspendedEncounterNpcs',
+      SceneFlashbackId: 'sceneState.flashback.id',
+      SceneFlashbackPovCharacterId: 'sceneState.flashback.povCharacterId',
+      SceneFlashbackPovName: 'sceneState.flashback.povName',
+      SceneFlashbackEraLabel: 'sceneState.flashback.eraLabel',
+      SceneFlashbackStartedAfterSeq: 'sceneState.flashback.startedAfterSeq',
+      SceneFlashbackListenerIds: 'sceneState.flashback.listenerIds',
+      UserTurnPrefix: 'userTurn',
+      AssistantTurnPrefix: 'assistantTurn',
+      ImportTurnPrefix: 'turn',
+      ScribeBookLastTurnSeq: 'scribeBookUpdate.lastTurnSeq',
+      ScribeBookLastBookPassScene: 'scribeBookUpdate.lastBookPassScene',
+      SpendIds: 'spendIds',
+    }),
+    FlashbackMessages: Object.freeze({
+      OptionsType: 'Flashback options must be a plain object.',
+      AlreadyInFlashback: 'Campaign is already in flashback mode.',
+      NotInFlashback: 'Campaign is not currently in flashback mode.',
+      ExitModeNotTold: 'Flashback exit commit is only valid for told flashbacks.',
+      NestedNotAllowed: 'suspendedScene cannot contain a nested flashback.',
+      InvalidFrame: 'sceneState.flashback must be null or a plain object.',
+      UnknownFrameKeyPrefix: 'Unsupported sceneState.flashback field: ',
+      FrameSymbolKeys: 'sceneState.flashback must not have symbol keys.',
+      InvalidSuspendedScene: 'sceneState.flashback.suspendedScene must be a plain object.',
+      SuspendedSceneSymbolKeys: 'sceneState.flashback.suspendedScene must not have symbol keys.',
+      InvalidModeType: 'flashbackMode must be a string.',
+      FlashbackPairMismatch: 'flashbackId and flashbackMode must either both be null or both be valid.',
+      InvalidCharacterPrefix: 'Character is missing, archived, or does not belong to campaign: ',
+      PovRequiredForEnsemble: 'povCharacterId is required for ensemble flashbacks.',
+      InvalidInitialNpcs: 'initialNpcs must be an array.',
+      InvalidBridgeTextType: 'bridgeText must be a string.',
+      EmptyBridgeText: 'bridgeText must be a non-empty string.',
+      InvalidScribeBookUpdate: 'scribeBookUpdate must be null or a plain object.',
+      ScribeBookSymbolKeys: 'scribeBookUpdate must not have symbol keys.',
+      UnknownScribeBookKeyPrefix: 'Unsupported scribeBookUpdate field: ',
+      InvalidScribeBookJson: 'scribeBookUpdate.bookJson must be a JSON string.',
+      InvalidScribeBookObject: 'scribeBookUpdate.bookJson must serialize a JSON object.',
+      InvalidScribeBookDirty: 'scribeBookUpdate.dirty must be a boolean.',
+      CampaignNotFoundPrefix: 'Campaign not found: ',
+      EmptyListItemSuffix: ' must contain non-empty strings.',
+    }),
+    SelectFlashbackTurnsSql: 'SELECT * FROM turns WHERE campaign_id = ? AND flashback_id = ? ORDER BY seq ASC',
+    SelectTurnByIdSql: 'SELECT * FROM turns WHERE id = ?',
+    SelectMaxTurnSceneNumberSql: 'SELECT COALESCE(MAX(scene_number), 0) AS max_scene_number FROM turns WHERE campaign_id = ?',
+    SelectActiveCharactersInCampaignSql: `SELECT id, is_player FROM characters
+      WHERE campaign_id = ? AND archived = 0 AND id IN (SELECT value FROM json_each(?))`,
+    SelectCharacterExistsInCampaignSql: 'SELECT id FROM characters WHERE campaign_id = ? AND id = ?',
+    UpdateCampaignSceneStateSql: 'UPDATE campaigns SET scene_state_json = ?, updated_at = ? WHERE id = ?',
+    DeleteCardEntriesByIdsSql: `DELETE FROM card_entries
+      WHERE campaign_id = ? AND id IN (SELECT value FROM json_each(?))`,
+    UpsertScribeBookWithPassSceneSql: `INSERT INTO scribe_books (
+      campaign_id, book_json, last_turn_seq, last_book_pass_scene, dirty, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(campaign_id) DO UPDATE SET
+      book_json = excluded.book_json,
+      last_turn_seq = excluded.last_turn_seq,
+      last_book_pass_scene = excluded.last_book_pass_scene,
+      dirty = excluded.dirty,
+      updated_at = excluded.updated_at`,
     /**
      * @returns {RegExp}
      */
@@ -955,6 +1046,23 @@ export class SqliteStore {
             );
             if (libraryStep !== undefined) {
               libraryStep.apply(this.#db);
+            }
+          }
+          if (
+            existedBefore &&
+            storedVersion < SchemaUpgrades.Latest &&
+            SchemaUpgrades.hasTable(this.#db, SchemaUpgrades.Settings.TurnsTable) &&
+            !SchemaUpgrades.hasColumn(
+              this.#db,
+              SchemaUpgrades.Settings.TurnsTable,
+              SchemaUpgrades.Settings.FlashbackIdColumn,
+            )
+          ) {
+            const flashbackStep = SchemaUpgrades.steps.find(
+              (step) => step.version === SchemaUpgrades.Settings.FlashbackStepVersion,
+            );
+            if (flashbackStep !== undefined) {
+              flashbackStep.apply(this.#db);
             }
           }
           this.#db.exec(schemaSql);
@@ -4037,6 +4145,43 @@ export class SqliteStore {
 
   /**
    * @param {string} campaignId
+   * @param {string} flashbackId
+   * @returns {Array<object>}
+   * @throws {RangeError | SyntaxError | TypeError}
+   */
+  listFlashbackTurns(campaignId, flashbackId) {
+    const settings = SqliteStore.Settings;
+    this.#validateNonEmptyString(campaignId, settings.CampaignIdField);
+    this.#validateNonEmptyString(flashbackId, settings.FlashbackFields.FlashbackId);
+    const rows = this.#db.prepare(settings.SelectFlashbackTurnsSql).all(campaignId, flashbackId.trim());
+    if (rows.length === settings.ZeroValue) {
+      return [];
+    }
+    const turnIds = rows.map((row) => row.id);
+    const beatsByTurnId = this.#loadBeatsForTurnIds(turnIds);
+    const sceneImagesByTurnId = this.#loadSceneImagesForTurnIds(campaignId, turnIds);
+    return rows.map((row) => this.#mapTurn(row, beatsByTurnId.get(row.id), sceneImagesByTurnId.get(row.id)));
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {number}
+   * @throws {Error}
+   */
+  getMaxSceneNumber(campaignId) {
+    const settings = SqliteStore.Settings;
+    this.#validateNonEmptyString(campaignId, settings.CampaignIdField);
+    const campaignRow = this.#db.prepare(settings.SelectCampaignSceneStateSql).get(campaignId);
+    if (campaignRow === undefined) {
+      throw new Error(`${settings.FlashbackMessages.CampaignNotFoundPrefix}${campaignId}`);
+    }
+    const sceneState = this.#parseSceneState(campaignRow.scene_state_json);
+    const maxTurnRow = this.#db.prepare(settings.SelectMaxTurnSceneNumberSql).get(campaignId);
+    return Math.max(sceneState.sceneNumber, Number(maxTurnRow.max_scene_number));
+  }
+
+  /**
+   * @param {string} campaignId
    * @returns {{userTurn: object | null, assistantTurn: object | null} | null}
    * @throws {RangeError}
    */
@@ -4457,7 +4602,7 @@ export class SqliteStore {
   }
 
   /**
-   * @param {{campaignId: string, userTurn: Record<string, unknown>, userBeat: Record<string, unknown>, userExtraBeats?: Array<Record<string, unknown>>, assistantTurn: Record<string, unknown>, assistantBeats: Array<Record<string, unknown>>, nextSceneState: Record<string, unknown>, spendIds?: Array<string>, encounterNpcsBefore?: Array<Record<string, unknown>> | null, nextEncounterNpcs?: Array<Record<string, unknown>> | null, hooksBefore?: Array<Record<string, unknown>> | null, nextHooks?: Array<Record<string, unknown>> | null}} payload
+   * @param {{campaignId: string, userTurn: Record<string, unknown>, userBeat: Record<string, unknown>, userExtraBeats?: Array<Record<string, unknown>>, assistantTurn: Record<string, unknown>, assistantBeats: Array<Record<string, unknown>>, nextSceneState: Record<string, unknown>, spendIds?: Array<string>, encounterNpcsBefore?: Array<Record<string, unknown>> | null, nextEncounterNpcs?: Array<Record<string, unknown>> | null, hooksBefore?: Array<Record<string, unknown>> | null, nextHooks?: Array<Record<string, unknown>> | null, flashbackId?: string | null, flashbackMode?: string | null}} payload
    * @returns {{userTurn: object, assistantTurn: object}}
    * @throws {Error}
    */
@@ -4474,6 +4619,8 @@ export class SqliteStore {
     nextEncounterNpcs = null,
     hooksBefore = null,
     nextHooks = null,
+    flashbackId = null,
+    flashbackMode = null,
   }) {
     const settings = SqliteStore.Settings;
     this.#validateNonEmptyString(campaignId, 'campaignId');
@@ -4516,6 +4663,11 @@ export class SqliteStore {
     if (oocNudge !== null && typeof oocNudge !== 'string') {
       throw new TypeError('userTurn.oocNudge must be a string or null.');
     }
+    const userFlashback = this.#normalizeTurnFlashback(
+      userTurn.flashbackId !== undefined ? userTurn.flashbackId : flashbackId,
+      userTurn.flashbackMode !== undefined ? userTurn.flashbackMode : flashbackMode,
+      settings.FlashbackFields.UserTurnPrefix,
+    );
     const userSceneNumber = userTurn.sceneNumber === undefined
       ? normalizedNextSceneState.sceneNumber
       : userTurn.sceneNumber;
@@ -4540,7 +4692,11 @@ export class SqliteStore {
     const userBeatMindPacket = userBeat.mindPacket === undefined ? null : userBeat.mindPacket;
 
     const validatedAssistant = this.#validateAssistantTurn(
-      assistantTurn,
+      {
+        ...assistantTurn,
+        flashbackId: assistantTurn.flashbackId !== undefined ? assistantTurn.flashbackId : flashbackId,
+        flashbackMode: assistantTurn.flashbackMode !== undefined ? assistantTurn.flashbackMode : flashbackMode,
+      },
       assistantBeats,
       userTurn.mode,
       normalizedNextSceneState.sceneNumber,
@@ -4574,10 +4730,10 @@ export class SqliteStore {
 
       const insertTurnStmt = this.#db.prepare(
         `INSERT INTO turns (
-          id, campaign_id, seq, role, mode, raw_text, ooc_nudge, scene_number,
+          id, campaign_id, seq, role, mode, raw_text, ooc_nudge, flashback_id, flashback_mode, scene_number,
           witness_ids_json, scene_state_before_json, scene_state_after_json,
           encounter_npcs_before_json, hooks_before_json, director_plan_json, truncated, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       const insertBeatStmt = this.#db.prepare(
         `INSERT INTO beats (
@@ -4594,6 +4750,8 @@ export class SqliteStore {
         userTurn.mode,
         userTurn.rawText,
         oocNudge,
+        userFlashback.flashbackId,
+        userFlashback.flashbackMode,
         userSceneNumber,
         JSON.stringify(userWitnessIds),
         beforeJson,
@@ -4682,8 +4840,8 @@ export class SqliteStore {
   }
 
   /**
-   * @param {{campaignId: string, userTurnId: string, assistantTurn: Record<string, unknown>, assistantBeats: Array<Record<string, unknown>>, nextSceneState: Record<string, unknown>, spendIds: Array<string>, nextEncounterNpcs?: Array<Record<string, unknown>> | null, sceneStateBefore?: Record<string, unknown> | null, hooksBefore?: Array<Record<string, unknown>> | null, nextHooks?: Array<Record<string, unknown>> | null, userTurnUpdate?: {sceneNumber: number, witnessIds: Array<string>, beatUpdates: Array<{beatId: string, witnessIds: Array<string>}>} | null}} payload
-   * @returns {{id: string, campaignId: string, seq: number, role: string, mode: string, rawText: string, oocNudge: string | null, sceneNumber: number, witnessIds: Array<string>, sceneStateBefore: object | null, sceneStateAfter: object | null, encounterNpcsBefore: Array<object> | null, hooksBefore: Array<object> | null, directorPlan: object | null, truncated: boolean, createdAt: string, beats: Array<object>}}
+   * @param {{campaignId: string, userTurnId: string, assistantTurn: Record<string, unknown>, assistantBeats: Array<Record<string, unknown>>, nextSceneState: Record<string, unknown>, spendIds: Array<string>, nextEncounterNpcs?: Array<Record<string, unknown>> | null, sceneStateBefore?: Record<string, unknown> | null, hooksBefore?: Array<Record<string, unknown>> | null, nextHooks?: Array<Record<string, unknown>> | null, userTurnUpdate?: {sceneNumber: number, witnessIds: Array<string>, beatUpdates: Array<{beatId: string, witnessIds: Array<string>}>} | null, flashbackId?: string | null, flashbackMode?: string | null}} payload
+   * @returns {{id: string, campaignId: string, seq: number, role: string, mode: string, rawText: string, oocNudge: string | null, flashbackId: string | null, flashbackMode: string | null, sceneNumber: number, witnessIds: Array<string>, sceneStateBefore: object | null, sceneStateAfter: object | null, encounterNpcsBefore: Array<object> | null, hooksBefore: Array<object> | null, directorPlan: object | null, truncated: boolean, createdAt: string, beats: Array<object>}}
    * @throws {Error}
    */
   commitAssistantTurn({
@@ -4698,6 +4856,8 @@ export class SqliteStore {
     hooksBefore = null,
     nextHooks = null,
     userTurnUpdate = null,
+    flashbackId = null,
+    flashbackMode = null,
   }) {
     const settings = SqliteStore.Settings;
     this.#validateNonEmptyString(campaignId, 'campaignId');
@@ -4757,7 +4917,11 @@ export class SqliteStore {
       ? null
       : this.#validateHookRows(nextHooks, settings.HookFieldNames.NextHooks);
     const validatedAssistant = this.#validateAssistantTurn(
-      assistantTurn,
+      {
+        ...assistantTurn,
+        flashbackId: assistantTurn.flashbackId !== undefined ? assistantTurn.flashbackId : flashbackId,
+        flashbackMode: assistantTurn.flashbackMode !== undefined ? assistantTurn.flashbackMode : flashbackMode,
+      },
       assistantBeats,
       null,
       normalizedNextSceneState.sceneNumber,
@@ -4853,7 +5017,7 @@ export class SqliteStore {
   }
 
   /**
-   * @param {{campaignId: string, assistantTurn: Record<string, unknown>, assistantBeats: Array<Record<string, unknown>>, nextSceneState: Record<string, unknown>, spendIds?: Array<string>, sceneStateBefore: Record<string, unknown>, encounterNpcsBefore?: Array<Record<string, unknown>> | null, nextEncounterNpcs?: Array<Record<string, unknown>> | null, hooksBefore?: Array<Record<string, unknown>> | null, nextHooks?: Array<Record<string, unknown>> | null}} payload
+   * @param {{campaignId: string, assistantTurn: Record<string, unknown>, assistantBeats: Array<Record<string, unknown>>, nextSceneState: Record<string, unknown>, spendIds?: Array<string>, sceneStateBefore: Record<string, unknown>, encounterNpcsBefore?: Array<Record<string, unknown>> | null, nextEncounterNpcs?: Array<Record<string, unknown>> | null, hooksBefore?: Array<Record<string, unknown>> | null, nextHooks?: Array<Record<string, unknown>> | null, flashbackId?: string | null, flashbackMode?: string | null}} payload
    * @returns {{userTurn: null, assistantTurn: object}}
    * @throws {Error}
    */
@@ -4868,10 +5032,18 @@ export class SqliteStore {
     nextEncounterNpcs = null,
     hooksBefore = null,
     nextHooks = null,
+    flashbackId = null,
+    flashbackMode = null,
   }) {
     const validated = this.#validateStandaloneCommitPayload({
       campaignId,
-      assistantTurn,
+      assistantTurn: CharacterCard.isPlainObject(assistantTurn)
+        ? {
+            ...assistantTurn,
+            flashbackId: assistantTurn.flashbackId !== undefined ? assistantTurn.flashbackId : flashbackId,
+            flashbackMode: assistantTurn.flashbackMode !== undefined ? assistantTurn.flashbackMode : flashbackMode,
+          }
+        : assistantTurn,
       assistantBeats,
       nextSceneState,
       spendIds,
@@ -4934,7 +5106,7 @@ export class SqliteStore {
   }
 
   /**
-   * @param {{campaignId: string, previousAssistantTurnId: string, assistantTurn: Record<string, unknown>, assistantBeats: Array<Record<string, unknown>>, nextSceneState: Record<string, unknown>, spendIds?: Array<string>, sceneStateBefore: Record<string, unknown>, encounterNpcsBefore?: Array<Record<string, unknown>> | null, nextEncounterNpcs?: Array<Record<string, unknown>> | null, hooksBefore?: Array<Record<string, unknown>> | null, nextHooks?: Array<Record<string, unknown>> | null}} payload
+   * @param {{campaignId: string, previousAssistantTurnId: string, assistantTurn: Record<string, unknown>, assistantBeats: Array<Record<string, unknown>>, nextSceneState: Record<string, unknown>, spendIds?: Array<string>, sceneStateBefore: Record<string, unknown>, encounterNpcsBefore?: Array<Record<string, unknown>> | null, nextEncounterNpcs?: Array<Record<string, unknown>> | null, hooksBefore?: Array<Record<string, unknown>> | null, nextHooks?: Array<Record<string, unknown>> | null, flashbackId?: string | null, flashbackMode?: string | null}} payload
    * @returns {{userTurn: null, assistantTurn: object}}
    * @throws {Error}
    */
@@ -4950,11 +5122,19 @@ export class SqliteStore {
     nextEncounterNpcs = null,
     hooksBefore = null,
     nextHooks = null,
+    flashbackId = null,
+    flashbackMode = null,
   }) {
     this.#validateNonEmptyString(previousAssistantTurnId, 'previousAssistantTurnId');
     const validated = this.#validateStandaloneCommitPayload({
       campaignId,
-      assistantTurn,
+      assistantTurn: CharacterCard.isPlainObject(assistantTurn)
+        ? {
+            ...assistantTurn,
+            flashbackId: assistantTurn.flashbackId !== undefined ? assistantTurn.flashbackId : flashbackId,
+            flashbackMode: assistantTurn.flashbackMode !== undefined ? assistantTurn.flashbackMode : flashbackMode,
+          }
+        : assistantTurn,
       assistantBeats,
       nextSceneState,
       spendIds,
@@ -5059,6 +5239,15 @@ export class SqliteStore {
         parsedPlan.continueScene === true
       );
     }
+    if (latestRow.mode === TurnMode.Narrator && typeof latestRow.director_plan_json === settings.StringType) {
+      const parsedPlan = JSON.parse(latestRow.director_plan_json);
+      return (
+        CharacterCard.isPlainObject(parsedPlan) &&
+        CharacterCard.isPlainObject(parsedPlan.flashbackExit) &&
+        typeof parsedPlan.flashbackExit.flashbackId === settings.StringType &&
+        parsedPlan.flashbackExit.flashbackId.trim().length > settings.ZeroValue
+      );
+    }
     return false;
   }
 
@@ -5137,10 +5326,11 @@ export class SqliteStore {
    * @param {Array<Record<string, unknown>>} assistantBeats
    * @param {string | null} defaultMode
    * @param {number} defaultSceneNumber
-   * @returns {{mode: string, rawText: string, oocNudge: string | null, sceneNumber: number, witnessIds: Array<string>, directorPlan: unknown, truncated: boolean, beats: Array<object>}}
+   * @returns {{mode: string, rawText: string, oocNudge: string | null, flashbackId: string | null, flashbackMode: string | null, sceneNumber: number, witnessIds: Array<string>, directorPlan: unknown, truncated: boolean, beats: Array<object>}}
    * @throws {TypeError | RangeError}
    */
   #validateAssistantTurn(assistantTurn, assistantBeats, defaultMode, defaultSceneNumber) {
+    const settings = SqliteStore.Settings;
     const mode = assistantTurn.mode === undefined ? defaultMode : assistantTurn.mode;
     TurnMode.label(mode);
     if (typeof assistantTurn.rawText !== 'string') {
@@ -5150,6 +5340,11 @@ export class SqliteStore {
     if (oocNudge !== null && typeof oocNudge !== 'string') {
       throw new TypeError('assistantTurn.oocNudge must be a string or null.');
     }
+    const flashback = this.#normalizeTurnFlashback(
+      assistantTurn.flashbackId,
+      assistantTurn.flashbackMode,
+      settings.FlashbackFields.AssistantTurnPrefix,
+    );
     const sceneNumber = assistantTurn.sceneNumber === undefined ? defaultSceneNumber : assistantTurn.sceneNumber;
     if (!Number.isInteger(sceneNumber) || sceneNumber < 1) {
       throw new RangeError('assistantTurn.sceneNumber must be a positive integer.');
@@ -5165,6 +5360,8 @@ export class SqliteStore {
       mode,
       rawText: assistantTurn.rawText,
       oocNudge,
+      flashbackId: flashback.flashbackId,
+      flashbackMode: flashback.flashbackMode,
       sceneNumber,
       witnessIds,
       directorPlan: assistantTurn.directorPlan === undefined ? null : assistantTurn.directorPlan,
@@ -5197,10 +5394,10 @@ export class SqliteStore {
   }) {
     this.#db.prepare(
       `INSERT INTO turns (
-        id, campaign_id, seq, role, mode, raw_text, ooc_nudge, scene_number,
+        id, campaign_id, seq, role, mode, raw_text, ooc_nudge, flashback_id, flashback_mode, scene_number,
         witness_ids_json, scene_state_before_json, scene_state_after_json,
         encounter_npcs_before_json, hooks_before_json, director_plan_json, truncated, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       turnId,
       campaignId,
@@ -5209,6 +5406,8 @@ export class SqliteStore {
       validated.mode,
       validated.rawText,
       validated.oocNudge,
+      validated.flashbackId ?? null,
+      validated.flashbackMode ?? null,
       validated.sceneNumber,
       JSON.stringify(validated.witnessIds),
       sceneBeforeJson,
@@ -5307,6 +5506,11 @@ export class SqliteStore {
       const createdAt = typeof turn.createdAt === 'string' && turn.createdAt.trim().length > 0
         ? turn.createdAt.trim()
         : null;
+      const flashback = this.#normalizeTurnFlashback(
+        turn.flashbackId,
+        turn.flashbackMode,
+        SqliteStore.Settings.FlashbackFields.ImportTurnPrefix,
+      );
       if (!Array.isArray(turn.beats) || turn.beats.length === 0) {
         throw new RangeError('Each imported turn must contain a non-empty beats array.');
       }
@@ -5337,6 +5541,8 @@ export class SqliteStore {
         role: turn.role,
         mode,
         rawText: turn.rawText,
+        flashbackId: flashback.flashbackId,
+        flashbackMode: flashback.flashbackMode,
         sceneNumber: turn.sceneNumber,
         witnessIds,
         sceneStateBefore,
@@ -5362,10 +5568,10 @@ export class SqliteStore {
 
       const insertTurnStmt = this.#db.prepare(
         `INSERT INTO turns (
-          id, campaign_id, seq, role, mode, raw_text, ooc_nudge, scene_number,
+          id, campaign_id, seq, role, mode, raw_text, ooc_nudge, flashback_id, flashback_mode, scene_number,
           witness_ids_json, scene_state_before_json, scene_state_after_json,
           director_plan_json, truncated, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       const insertBeatStmt = this.#db.prepare(
         `INSERT INTO beats (
@@ -5390,6 +5596,8 @@ export class SqliteStore {
           turn.mode,
           turn.rawText,
           null,
+          turn.flashbackId,
+          turn.flashbackMode,
           turn.sceneNumber,
           JSON.stringify(turn.witnessIds),
           turn.sceneStateBefore === null ? null : JSON.stringify(turn.sceneStateBefore),
@@ -5473,7 +5681,7 @@ export class SqliteStore {
 
   /**
    * @param {string} campaignId
-   * @returns {{deletedTurnId: string, deletedSeq: number, restoredSceneState: object, restoredEncounterNpcs: Array<object> | null, restoredHooks: Array<object> | null} | null}
+   * @returns {{deletedTurnId: string, deletedSeq: number, restoredSceneState: object, restoredEncounterNpcs: Array<object> | null, restoredHooks: Array<object> | null, deletedFlashbackExitId: string | null} | null}
    * @throws {Error}
    */
   deleteLastAssistantTurn(campaignId) {
@@ -5526,6 +5734,7 @@ export class SqliteStore {
         this.#replaceCampaignHooksInTx(campaignId, validatedHooks);
         restoredHooks = this.listCampaignHooks(campaignId);
       }
+      const deletedFlashbackExitId = this.#cleanupFlashbackExitOnDelete(campaignId, latestRow);
       this.#db.prepare('DELETE FROM turns WHERE id = ?').run(latestRow.id);
       this.#db.prepare(
         `UPDATE scribe_books
@@ -5547,13 +5756,14 @@ export class SqliteStore {
         restoredSceneState,
         restoredEncounterNpcs,
         restoredHooks,
+        deletedFlashbackExitId,
       };
     });
   }
 
   /**
    * @param {string} campaignId
-   * @returns {{deletedUserTurnId: string | null, deletedAssistantTurnId: string, deletedSeqs: Array<number>, restoredSceneState: object, restoredEncounterNpcs: Array<object> | null, restoredHooks: Array<object> | null} | null}
+   * @returns {{deletedUserTurnId: string | null, deletedAssistantTurnId: string, deletedSeqs: Array<number>, restoredSceneState: object, restoredEncounterNpcs: Array<object> | null, restoredHooks: Array<object> | null, deletedFlashbackExitId: string | null} | null}
    * @throws {Error}
    */
   deleteLastTurnPair(campaignId) {
@@ -5601,6 +5811,7 @@ export class SqliteStore {
         this.#replaceCampaignHooksInTx(campaignId, validatedHooks);
         restoredHooks = this.listCampaignHooks(campaignId);
       }
+      const deletedFlashbackExitId = this.#cleanupFlashbackExitOnDelete(campaignId, assistantRow);
       if (userRow === null) {
         this.#db.prepare('DELETE FROM turns WHERE id = ?').run(assistantRow.id);
       } else {
@@ -5629,6 +5840,481 @@ export class SqliteStore {
         restoredSceneState,
         restoredEncounterNpcs,
         restoredHooks,
+        deletedFlashbackExitId,
+      };
+    });
+  }
+
+  /**
+   * @param {{campaignId: string, flashbackId?: string, mode: string, povCharacterId?: string | null, povName: string, eraLabel?: string, location: string, castIds?: Array<string>, listenerIds?: Array<string>, initialNpcs?: Array<Record<string, unknown>>}} options
+   * @returns {{campaign: object, encounterNpcs: Array<object>}}
+   * @throws {TypeError | RangeError | ConflictError | Error}
+   */
+  startFlashback(options) {
+    const settings = SqliteStore.Settings;
+    const fields = settings.FlashbackFields;
+    const messages = settings.FlashbackMessages;
+    if (!CharacterCard.isPlainObject(options)) {
+      throw new TypeError(messages.OptionsType);
+    }
+    const {
+      campaignId,
+      flashbackId = randomUUID(),
+      mode,
+      povCharacterId = null,
+      povName,
+      eraLabel = settings.EmptyText,
+      location,
+      castIds = [],
+      listenerIds = [],
+      initialNpcs = [],
+    } = options;
+
+    this.#validateNonEmptyString(campaignId, settings.CampaignIdField);
+    this.#validateNonEmptyString(flashbackId, fields.FlashbackId);
+    const resolvedFlashbackId = flashbackId.trim();
+    if (typeof mode !== settings.StringType) {
+      throw new TypeError(messages.InvalidModeType);
+    }
+    FlashbackMode.label(mode);
+
+    let normalizedPovCharacterId = null;
+    if (povCharacterId !== null) {
+      this.#validateNonEmptyString(povCharacterId, fields.PovCharacterId);
+      normalizedPovCharacterId = povCharacterId.trim();
+    }
+    const normalizedPovName = this.#validateGlossaryText(
+      povName,
+      fields.PovName,
+      settings.FlashbackMaxNameLength,
+    );
+    const normalizedEraLabel = this.#validateNpcText(
+      eraLabel,
+      fields.EraLabel,
+      settings.FlashbackMaxEraLength,
+    );
+    const normalizedLocation = this.#validateGlossaryText(
+      location,
+      fields.Location,
+      settings.FlashbackMaxLocationLength,
+    );
+    const normalizedCastIds = this.#validateFlashbackIdList(castIds, fields.CastIds);
+    const normalizedListenerIds = this.#validateFlashbackIdList(listenerIds, fields.ListenerIds);
+
+    if (!Array.isArray(initialNpcs)) {
+      throw new TypeError(messages.InvalidInitialNpcs);
+    }
+    const normalizedNpcDrafts = [];
+    for (const rawNpc of initialNpcs) {
+      this.#assertPlainObject(rawNpc, fields.InitialNpcEntry, settings.NpcCreateKeys);
+      normalizedNpcDrafts.push(this.#normalizeNpcCreateDto(rawNpc));
+    }
+
+    return this.#runTransaction(() => {
+      const existing = this.getCampaign(campaignId);
+      if (existing === null) {
+        throw new Error(`${messages.CampaignNotFoundPrefix}${campaignId}`);
+      }
+      if (existing.sceneState.flashback !== null) {
+        throw new ConflictError(messages.AlreadyInFlashback);
+      }
+      if (existing.campaignType === CampaignType.Ensemble && normalizedPovCharacterId === null) {
+        throw new RangeError(messages.PovRequiredForEnsemble);
+      }
+
+      const idsToVerify = [];
+      const seenVerifyIds = new Set();
+      for (const candidateId of [
+        ...(normalizedPovCharacterId !== null ? [normalizedPovCharacterId] : []),
+        ...normalizedCastIds,
+        ...normalizedListenerIds,
+      ]) {
+        if (!seenVerifyIds.has(candidateId)) {
+          seenVerifyIds.add(candidateId);
+          idsToVerify.push(candidateId);
+        }
+      }
+      if (idsToVerify.length > settings.ZeroValue) {
+        const activeRows = this.#db
+          .prepare(settings.SelectActiveCharactersInCampaignSql)
+          .all(campaignId, JSON.stringify(idsToVerify));
+        const activeIds = new Set(activeRows.map((characterRow) => characterRow.id));
+        for (const candidateId of idsToVerify) {
+          if (!activeIds.has(candidateId)) {
+            throw new RangeError(`${messages.InvalidCharacterPrefix}${candidateId}`);
+          }
+        }
+      }
+
+      const maxTurnRow = this.#db.prepare(settings.SelectMaxTurnSeqSql).get(campaignId);
+      const maxSeq = Number(maxTurnRow.max_seq);
+      const flashbackSceneNumber = this.getMaxSceneNumber(campaignId) + settings.StepOne;
+      const suspendedScene = this.#normalizeSceneState(
+        { ...existing.sceneState, flashback: null },
+        null,
+        false,
+      );
+      const suspendedEncounterNpcs = this.listAllEncounterNpcs(campaignId);
+      const now = new Date().toISOString();
+
+      const nextSceneState = this.#normalizeSceneState(
+        {
+          sceneNumber: flashbackSceneNumber,
+          day: existing.sceneState.day,
+          timeLabel: existing.sceneState.timeLabel,
+          slotMinutes: existing.sceneState.slotMinutes,
+          dayOfWeek: existing.sceneState.dayOfWeek,
+          location: normalizedLocation,
+          sceneType: SceneType.Private,
+          busyLevel: null,
+          setting: null,
+          facts: [],
+          presentIds: normalizedCastIds,
+          remoteIds: [],
+          offscreenNotes: {},
+          activeWalkOns: [],
+          style: SceneStyle.None,
+          pinnedStyle: null,
+          flashback: {
+            id: resolvedFlashbackId,
+            mode,
+            povCharacterId: normalizedPovCharacterId,
+            povName: normalizedPovName,
+            eraLabel: normalizedEraLabel,
+            startedAfterSeq: maxSeq,
+            listenerIds: normalizedListenerIds,
+            suspendedScene,
+            suspendedEncounterNpcs,
+          },
+        },
+        null,
+      );
+
+      this.#db
+        .prepare(settings.UpdateCampaignSceneStateSql)
+        .run(JSON.stringify(nextSceneState), now, campaignId);
+
+      const takenHandles = new Set();
+      const flashbackNpcRows = normalizedNpcDrafts.map((npcDraft) => {
+        const handle = this.#allocateNpcHandle(npcDraft.baseHandle, takenHandles);
+        return {
+          id: randomUUID(),
+          handle,
+          name: npcDraft.name,
+          species: npcDraft.species,
+          gender: npcDraft.gender,
+          age: npcDraft.age,
+          appearance: npcDraft.appearance,
+          role: npcDraft.role,
+          demeanor: npcDraft.demeanor,
+          status: npcDraft.status,
+          manner: npcDraft.manner,
+          wants: npcDraft.wants,
+          limit: npcDraft.limit,
+          knowledgeDomains: npcDraft.knowledgeDomains,
+          presence: EncounterNpcPresence.Active,
+          active: true,
+          introducedScene: flashbackSceneNumber,
+          introducedTurnSeq: maxSeq,
+          leftTurnSeq: null,
+          createdAt: now,
+          updatedAt: now,
+        };
+      });
+      this.#replaceEncounterNpcsInTx(campaignId, flashbackNpcRows);
+      this.#bumpChangeSeq();
+
+      return {
+        campaign: this.getCampaign(campaignId),
+        encounterNpcs: this.listAllEncounterNpcs(campaignId),
+      };
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {{campaign: object, encounterNpcs: Array<object>}}
+   * @throws {RangeError | ConflictError | Error}
+   */
+  restoreSuspendedFlashback(campaignId) {
+    const settings = SqliteStore.Settings;
+    const fields = settings.FlashbackFields;
+    const messages = settings.FlashbackMessages;
+    this.#validateNonEmptyString(campaignId, settings.CampaignIdField);
+
+    return this.#runTransaction(() => {
+      const existing = this.getCampaign(campaignId);
+      if (existing === null) {
+        throw new Error(`${messages.CampaignNotFoundPrefix}${campaignId}`);
+      }
+      const flashback = existing.sceneState.flashback;
+      if (flashback === null) {
+        throw new ConflictError(messages.NotInFlashback);
+      }
+
+      const restoredScene = this.#normalizeSceneState(
+        { ...flashback.suspendedScene, flashback: null },
+        null,
+        false,
+      );
+      const validatedNpcs = this.#validateEncounterNpcRows(
+        flashback.suspendedEncounterNpcs,
+        fields.SuspendedEncounterNpcs,
+      );
+      const now = new Date().toISOString();
+
+      this.#db
+        .prepare(settings.UpdateCampaignSceneStateSql)
+        .run(JSON.stringify(restoredScene), now, campaignId);
+      this.#replaceEncounterNpcsInTx(campaignId, validatedNpcs);
+      this.#bumpChangeSeq();
+
+      return {
+        campaign: this.getCampaign(campaignId),
+        encounterNpcs: this.listAllEncounterNpcs(campaignId),
+      };
+    });
+  }
+
+  /**
+   * @param {{campaignId: string, bridgeText: string, knowledgeText: string, spendIds?: Array<string>, scribeBookUpdate?: {bookJson: string, lastTurnSeq: number, lastBookPassScene?: number, dirty: boolean} | null}} options
+   * @returns {{campaign: object, encounterNpcs: Array<object>, exitTurn: object, knowledgeEntryIds: Array<string>}}
+   * @throws {TypeError | RangeError | ConflictError | Error}
+   */
+  commitFlashbackExit(options) {
+    const settings = SqliteStore.Settings;
+    const fields = settings.FlashbackFields;
+    const messages = settings.FlashbackMessages;
+    if (!CharacterCard.isPlainObject(options)) {
+      throw new TypeError(messages.OptionsType);
+    }
+    const {
+      campaignId,
+      bridgeText,
+      knowledgeText,
+      spendIds = [],
+      scribeBookUpdate = null,
+    } = options;
+
+    this.#validateNonEmptyString(campaignId, settings.CampaignIdField);
+    if (typeof bridgeText !== settings.StringType) {
+      throw new TypeError(messages.InvalidBridgeTextType);
+    }
+    const trimmedBridgeText = bridgeText.trim();
+    if (trimmedBridgeText.length === settings.ZeroValue) {
+      throw new RangeError(messages.EmptyBridgeText);
+    }
+    const validatedKnowledgeText = CardEntryRules.checkText(knowledgeText);
+    const validSpendIds = this.#validateStringArray(spendIds, fields.SpendIds);
+
+    let validatedBookUpdate = null;
+    if (scribeBookUpdate !== null) {
+      if (!CharacterCard.isPlainObject(scribeBookUpdate)) {
+        throw new TypeError(messages.InvalidScribeBookUpdate);
+      }
+      if (Object.getOwnPropertySymbols(scribeBookUpdate).length > settings.ZeroValue) {
+        throw new TypeError(messages.ScribeBookSymbolKeys);
+      }
+      const allowedBookKeys = new Set(settings.FlashbackScribeBookUpdateKeys);
+      for (const bookKey of Object.keys(scribeBookUpdate)) {
+        if (!allowedBookKeys.has(bookKey)) {
+          throw new TypeError(`${messages.UnknownScribeBookKeyPrefix}${bookKey}`);
+        }
+      }
+      if (typeof scribeBookUpdate.bookJson !== settings.StringType) {
+        throw new TypeError(messages.InvalidScribeBookJson);
+      }
+      const parsedBook = JSON.parse(scribeBookUpdate.bookJson);
+      if (!CharacterCard.isPlainObject(parsedBook)) {
+        throw new TypeError(messages.InvalidScribeBookObject);
+      }
+      this.#validateNonNegativeInt(scribeBookUpdate.lastTurnSeq, fields.ScribeBookLastTurnSeq);
+      const lastBookPassScene = scribeBookUpdate.lastBookPassScene === undefined
+        ? settings.ZeroValue
+        : scribeBookUpdate.lastBookPassScene;
+      this.#validateNonNegativeInt(lastBookPassScene, fields.ScribeBookLastBookPassScene);
+      if (typeof scribeBookUpdate.dirty !== settings.BooleanType) {
+        throw new TypeError(messages.InvalidScribeBookDirty);
+      }
+      validatedBookUpdate = {
+        bookJson: scribeBookUpdate.bookJson,
+        lastTurnSeq: scribeBookUpdate.lastTurnSeq,
+        lastBookPassScene,
+        dirty: scribeBookUpdate.dirty,
+      };
+    }
+
+    return this.#runTransaction(() => {
+      const existing = this.getCampaign(campaignId);
+      if (existing === null) {
+        throw new Error(`${messages.CampaignNotFoundPrefix}${campaignId}`);
+      }
+      const flashback = existing.sceneState.flashback;
+      if (flashback === null) {
+        throw new ConflictError(messages.NotInFlashback);
+      }
+      if (flashback.mode !== FlashbackMode.Told) {
+        throw new ConflictError(messages.ExitModeNotTold);
+      }
+
+      const now = new Date().toISOString();
+      const currentFlashbackNpcs = this.listAllEncounterNpcs(campaignId);
+      const restoredPresentScene = this.#normalizeSceneState(
+        { ...flashback.suspendedScene, flashback: null },
+        null,
+        false,
+      );
+      const validatedSuspendedNpcs = this.#validateEncounterNpcRows(
+        flashback.suspendedEncounterNpcs,
+        fields.SuspendedEncounterNpcs,
+      );
+
+      const knowledgeEntryIds = [];
+      if (
+        existing.campaignType === CampaignType.Ensemble &&
+        flashback.listenerIds.length > settings.ZeroValue
+      ) {
+        const listenerRows = this.#db
+          .prepare(settings.SelectActiveCharactersInCampaignSql)
+          .all(campaignId, JSON.stringify(flashback.listenerIds));
+        const listenerById = new Map(listenerRows.map((listenerRow) => [listenerRow.id, listenerRow]));
+        const cappedAboutName = Array.from(flashback.povName.trim())
+          .slice(settings.ZeroValue, CardEntryRules.Settings.MaxAboutLength)
+          .join(settings.EmptyText)
+          .trim();
+        const hasValidAboutName =
+          cappedAboutName.length > settings.ZeroValue &&
+          CardEntryRules.findAboutProblem(cappedAboutName) === null;
+        const validatedAboutName = hasValidAboutName
+          ? CardEntryRules.checkAbout(EntryKind.Knowledge, cappedAboutName)
+          : null;
+        let validAboutCharacterId = null;
+        if (hasValidAboutName && flashback.povCharacterId !== null) {
+          const povRow = this.#db
+            .prepare(settings.SelectCharacterExistsInCampaignSql)
+            .get(campaignId, flashback.povCharacterId);
+          if (povRow !== undefined) {
+            validAboutCharacterId = povRow.id;
+          }
+        }
+
+        for (const listenerId of flashback.listenerIds) {
+          const listenerRow = listenerById.get(listenerId);
+          if (
+            listenerRow === undefined ||
+            Number(listenerRow.is_player) === settings.One ||
+            listenerId === flashback.povCharacterId
+          ) {
+            continue;
+          }
+          const entryId = this.#insertCardEntry({
+            campaignId,
+            characterId: listenerId,
+            kind: EntryKind.Knowledge,
+            aboutName: validatedAboutName,
+            aboutCharacterId: validAboutCharacterId,
+            text: validatedKnowledgeText,
+            author: EntryAuthor.Operator,
+            roundCharacterId: null,
+            replacesEntryId: null,
+            position: null,
+            now,
+          });
+          knowledgeEntryIds.push(entryId);
+        }
+      }
+
+      const exitWitnessIds = [];
+      const seenWitnessIds = new Set();
+      const candidateWitnessIds = [
+        flashback.povCharacterId,
+        ...flashback.listenerIds,
+        ...(existing.campaignType === CampaignType.Solo ? [existing.playerCharacterId] : []),
+      ];
+      for (const witnessId of candidateWitnessIds) {
+        if (
+          typeof witnessId === settings.StringType &&
+          witnessId.trim().length > settings.ZeroValue &&
+          !seenWitnessIds.has(witnessId)
+        ) {
+          seenWitnessIds.add(witnessId);
+          exitWitnessIds.push(witnessId);
+        }
+      }
+
+      const maxRow = this.#db.prepare(settings.SelectMaxTurnSeqSql).get(campaignId);
+      const nextSeq = Number(maxRow.max_seq) + settings.StepOne;
+      const exitTurnId = randomUUID();
+      const directorPlan = {
+        flashbackExit: {
+          flashbackId: flashback.id,
+          mode: FlashbackMode.Told,
+          povCharacterId: flashback.povCharacterId,
+          povName: flashback.povName,
+          eraLabel: flashback.eraLabel,
+          listenerIds: [...flashback.listenerIds],
+          knowledgeEntryIds,
+        },
+      };
+
+      this.#storeAssistantTurn({
+        campaignId,
+        turnId: exitTurnId,
+        seq: nextSeq,
+        validated: {
+          mode: TurnMode.Narrator,
+          rawText: trimmedBridgeText,
+          oocNudge: null,
+          flashbackId: null,
+          flashbackMode: null,
+          sceneNumber: restoredPresentScene.sceneNumber,
+          witnessIds: exitWitnessIds,
+          directorPlan,
+          truncated: false,
+          beats: [
+            {
+              speakerType: SpeakerType.Narrator,
+              characterId: null,
+              speakerName: settings.NarratorSpeakerName,
+              text: trimmedBridgeText,
+              witnessIds: exitWitnessIds,
+              mindPacket: null,
+            },
+          ],
+        },
+        sceneBeforeJson: JSON.stringify(existing.sceneState),
+        sceneAfterJson: JSON.stringify(restoredPresentScene),
+        encounterNpcsBeforeJson: JSON.stringify(currentFlashbackNpcs),
+        hooksBeforeJson: null,
+        spendIds: validSpendIds,
+        now,
+      });
+
+      this.#replaceEncounterNpcsInTx(campaignId, validatedSuspendedNpcs);
+
+      if (validatedBookUpdate !== null) {
+        this.#db
+          .prepare(settings.UpsertScribeBookWithPassSceneSql)
+          .run(
+            campaignId,
+            validatedBookUpdate.bookJson,
+            validatedBookUpdate.lastTurnSeq,
+            validatedBookUpdate.lastBookPassScene,
+            validatedBookUpdate.dirty ? settings.One : settings.Zero,
+            now,
+          );
+      }
+
+      this.#bumpChangeSeq();
+
+      const exitTurnRow = this.#db.prepare(settings.SelectTurnByIdSql).get(exitTurnId);
+      const beatsByTurnId = this.#loadBeatsForTurnIds([exitTurnId]);
+      const sceneImagesByTurnId = this.#loadSceneImagesForTurnIds(campaignId, [exitTurnId]);
+      return {
+        campaign: this.getCampaign(campaignId),
+        encounterNpcs: this.listAllEncounterNpcs(campaignId),
+        exitTurn: this.#mapTurn(exitTurnRow, beatsByTurnId.get(exitTurnId), sceneImagesByTurnId.get(exitTurnId)),
+        knowledgeEntryIds,
       };
     });
   }
@@ -8193,10 +8879,11 @@ export class SqliteStore {
   /**
    * @param {unknown} input
    * @param {Record<string, unknown> | null} baseState
-   * @returns {{sceneNumber: number, day: number, timeLabel: string, slotMinutes: number, dayOfWeek: string | null, location: string, sceneType: string, busyLevel: string | null, setting: string | null, facts: ReadonlyArray<{key: string, text: string}>, presentIds: Array<string>, remoteIds: Array<string>, offscreenNotes: Record<string, string>, activeWalkOns: Array<string>, style: string, pinnedStyle: string | null}}
+   * @param {boolean} [allowNestedFlashback]
+   * @returns {{sceneNumber: number, day: number, timeLabel: string, slotMinutes: number, dayOfWeek: string | null, location: string, sceneType: string, busyLevel: string | null, setting: string | null, facts: ReadonlyArray<{key: string, text: string}>, presentIds: Array<string>, remoteIds: Array<string>, offscreenNotes: Record<string, string>, activeWalkOns: Array<string>, style: string, pinnedStyle: string | null, flashback: object | null}}
    * @throws {Error}
    */
-  #normalizeSceneState(input, baseState) {
+  #normalizeSceneState(input, baseState, allowNestedFlashback = true) {
     if (input === null || typeof input !== 'object' || Array.isArray(input)) {
       throw new TypeError('sceneState must be a plain object.');
     }
@@ -8369,6 +9056,76 @@ export class SqliteStore {
       offscreenNotes[noteKey] = noteValue;
     }
 
+    const settings = SqliteStore.Settings;
+    const fields = settings.FlashbackFields;
+    const messages = settings.FlashbackMessages;
+    let flashback = null;
+    if (merged.flashback !== undefined && merged.flashback !== null) {
+      if (!allowNestedFlashback) {
+        throw new RangeError(messages.NestedNotAllowed);
+      }
+      const rawFlashback = merged.flashback;
+      if (!CharacterCard.isPlainObject(rawFlashback)) {
+        throw new TypeError(messages.InvalidFrame);
+      }
+      if (Object.getOwnPropertySymbols(rawFlashback).length > settings.ZeroValue) {
+        throw new TypeError(messages.FrameSymbolKeys);
+      }
+      const allowedFlashbackKeys = new Set(settings.FlashbackAllowedKeys);
+      for (const flashbackKey of Object.keys(rawFlashback)) {
+        if (!allowedFlashbackKeys.has(flashbackKey)) {
+          throw new TypeError(`${messages.UnknownFrameKeyPrefix}${flashbackKey}`);
+        }
+      }
+      this.#validateNonEmptyString(rawFlashback.id, fields.SceneFlashbackId);
+      if (typeof rawFlashback.mode !== settings.StringType) {
+        throw new TypeError(messages.InvalidModeType);
+      }
+      FlashbackMode.label(rawFlashback.mode);
+      let povCharacterId = null;
+      if (rawFlashback.povCharacterId !== undefined && rawFlashback.povCharacterId !== null) {
+        this.#validateNonEmptyString(rawFlashback.povCharacterId, fields.SceneFlashbackPovCharacterId);
+        povCharacterId = rawFlashback.povCharacterId.trim();
+      }
+      const povName = this.#validateGlossaryText(
+        rawFlashback.povName,
+        fields.SceneFlashbackPovName,
+        settings.FlashbackMaxNameLength,
+      );
+      const eraLabel = this.#validateNpcText(
+        rawFlashback.eraLabel === undefined ? settings.EmptyText : rawFlashback.eraLabel,
+        fields.SceneFlashbackEraLabel,
+        settings.FlashbackMaxEraLength,
+      );
+      this.#validateNonNegativeInt(rawFlashback.startedAfterSeq, fields.SceneFlashbackStartedAfterSeq);
+      const listenerIds = this.#validateFlashbackIdList(
+        rawFlashback.listenerIds,
+        fields.SceneFlashbackListenerIds,
+      );
+      if (!CharacterCard.isPlainObject(rawFlashback.suspendedScene)) {
+        throw new TypeError(messages.InvalidSuspendedScene);
+      }
+      if (Object.getOwnPropertySymbols(rawFlashback.suspendedScene).length > settings.ZeroValue) {
+        throw new TypeError(messages.SuspendedSceneSymbolKeys);
+      }
+      const suspendedScene = this.#normalizeSceneState(rawFlashback.suspendedScene, null, false);
+      const suspendedEncounterNpcs = this.#validateEncounterNpcRows(
+        rawFlashback.suspendedEncounterNpcs,
+        fields.SuspendedEncounterNpcs,
+      );
+      flashback = {
+        id: rawFlashback.id.trim(),
+        mode: rawFlashback.mode,
+        povCharacterId,
+        povName,
+        eraLabel,
+        startedAfterSeq: rawFlashback.startedAfterSeq,
+        listenerIds,
+        suspendedScene,
+        suspendedEncounterNpcs,
+      };
+    }
+
     return {
       sceneNumber: merged.sceneNumber,
       day: merged.day,
@@ -8386,12 +9143,13 @@ export class SqliteStore {
       activeWalkOns,
       style,
       pinnedStyle,
+      flashback,
     };
   }
 
   /**
    * @param {string} rawJson
-   * @returns {{sceneNumber: number, day: number, timeLabel: string, slotMinutes: number, dayOfWeek: string | null, location: string, sceneType: string, busyLevel: string | null, setting: string | null, facts: ReadonlyArray<{key: string, text: string}>, presentIds: Array<string>, remoteIds: Array<string>, offscreenNotes: Record<string, string>, activeWalkOns: Array<string>, style: string, pinnedStyle: string | null}}
+   * @returns {{sceneNumber: number, day: number, timeLabel: string, slotMinutes: number, dayOfWeek: string | null, location: string, sceneType: string, busyLevel: string | null, setting: string | null, facts: ReadonlyArray<{key: string, text: string}>, presentIds: Array<string>, remoteIds: Array<string>, offscreenNotes: Record<string, string>, activeWalkOns: Array<string>, style: string, pinnedStyle: string | null, flashback: object | null}}
    * @throws {SyntaxError | TypeError | RangeError}
    */
   #parseSceneState(rawJson) {
@@ -8427,6 +9185,9 @@ export class SqliteStore {
         )
       : Object.freeze([]);
     const activeWalkOns = Array.isArray(parsed.activeWalkOns) ? parsed.activeWalkOns : [];
+    const flashback = parsed.flashback === undefined || parsed.flashback === null
+      ? null
+      : parsed.flashback;
     return {
       ...parsed,
       timeLabel,
@@ -8438,6 +9199,7 @@ export class SqliteStore {
       activeWalkOns,
       style: parsed.style === undefined ? SceneStyle.None : parsed.style,
       pinnedStyle: parsed.pinnedStyle === undefined ? null : parsed.pinnedStyle,
+      flashback,
     };
   }
 
@@ -9595,6 +10357,8 @@ export class SqliteStore {
       mode: row.mode,
       rawText: row.raw_text,
       oocNudge: row.ooc_nudge,
+      flashbackId: row.flashback_id ?? null,
+      flashbackMode: row.flashback_mode ?? null,
       sceneNumber: Number(row.scene_number),
       witnessIds: JSON.parse(row.witness_ids_json),
       sceneStateBefore: row.scene_state_before_json === null ? null : this.#parseSceneState(row.scene_state_before_json),
@@ -9611,6 +10375,95 @@ export class SqliteStore {
       beats,
       sceneImages,
     };
+  }
+
+  /**
+   * @param {unknown} rawFlashbackId
+   * @param {unknown} rawFlashbackMode
+   * @param {string} fieldPrefix
+   * @returns {{flashbackId: string | null, flashbackMode: string | null}}
+   * @throws {TypeError | RangeError}
+   */
+  #normalizeTurnFlashback(rawFlashbackId, rawFlashbackMode, fieldPrefix) {
+    const settings = SqliteStore.Settings;
+    const fields = settings.FlashbackFields;
+    const messages = settings.FlashbackMessages;
+    const normalizedId = rawFlashbackId === undefined ? null : rawFlashbackId;
+    const normalizedMode = rawFlashbackMode === undefined ? null : rawFlashbackMode;
+    if (normalizedId === null && normalizedMode === null) {
+      return { flashbackId: null, flashbackMode: null };
+    }
+    if (normalizedId === null || normalizedMode === null) {
+      throw new RangeError(messages.FlashbackPairMismatch);
+    }
+    this.#validateNonEmptyString(normalizedId, `${fieldPrefix}.${fields.FlashbackId}`);
+    if (typeof normalizedMode !== settings.StringType) {
+      throw new TypeError(messages.InvalidModeType);
+    }
+    FlashbackMode.label(normalizedMode);
+    return {
+      flashbackId: normalizedId.trim(),
+      flashbackMode: normalizedMode,
+    };
+  }
+
+  /**
+   * @param {unknown} rawIds
+   * @param {string} fieldName
+   * @returns {Array<string>}
+   * @throws {TypeError | RangeError}
+   */
+  #validateFlashbackIdList(rawIds, fieldName) {
+    const settings = SqliteStore.Settings;
+    const stringIds = this.#validateStringArray(rawIds, fieldName);
+    const deduplicated = [];
+    const seen = new Set();
+    for (const rawItem of stringIds) {
+      const trimmedItem = rawItem.trim();
+      if (trimmedItem.length === settings.ZeroValue) {
+        throw new RangeError(`${fieldName}${settings.FlashbackMessages.EmptyListItemSuffix}`);
+      }
+      if (!seen.has(trimmedItem)) {
+        seen.add(trimmedItem);
+        deduplicated.push(trimmedItem);
+      }
+    }
+    return deduplicated;
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {Record<string, unknown>} assistantRow
+   * @returns {string | null}
+   * @throws {SyntaxError}
+   */
+  #cleanupFlashbackExitOnDelete(campaignId, assistantRow) {
+    const settings = SqliteStore.Settings;
+    if (typeof assistantRow.director_plan_json !== settings.StringType) {
+      return null;
+    }
+    const parsedPlan = JSON.parse(assistantRow.director_plan_json);
+    if (
+      !CharacterCard.isPlainObject(parsedPlan) ||
+      !CharacterCard.isPlainObject(parsedPlan.flashbackExit) ||
+      typeof parsedPlan.flashbackExit.flashbackId !== settings.StringType
+    ) {
+      return null;
+    }
+    const trimmedFlashbackId = parsedPlan.flashbackExit.flashbackId.trim();
+    if (trimmedFlashbackId.length === settings.ZeroValue) {
+      return null;
+    }
+    const rawKnowledgeEntryIds = parsedPlan.flashbackExit.knowledgeEntryIds;
+    if (Array.isArray(rawKnowledgeEntryIds)) {
+      const entryIds = rawKnowledgeEntryIds.filter(
+        (entryId) => typeof entryId === settings.StringType && entryId.trim().length > settings.ZeroValue,
+      );
+      if (entryIds.length > settings.ZeroValue) {
+        this.#db.prepare(settings.DeleteCardEntriesByIdsSql).run(campaignId, JSON.stringify(entryIds));
+      }
+    }
+    return trimmedFlashbackId;
   }
 
   /**

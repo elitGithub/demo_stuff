@@ -1,8 +1,8 @@
 # Flashback Mode (Suspend-and-Resume Interludes) — Design
 
 **Date:** 2026-12-16
-**Scope:** `/var/www/demo_stuff/universe/worlds/` (Schema v22 — builds on Schema v21 `2026-12-16-relational-character-knowledge-design.md`)
-**Status:** Approved (implementation plan written at `docs/superpowers/plans/2026-12-16-flashback-mode.md`; implementation held until Schema v21 session completes)
+**Scope:** `/var/www/demo_stuff/universe/worlds/` (Schema v23 — builds on Schema v21 `2026-12-16-relational-character-knowledge-design.md` and Schema v22 `2026-12-16-scene-image-generation-design.md`)
+**Status:** Approved (implementation plan at `docs/superpowers/plans/2026-12-16-flashback-mode.md`; Task 1 starting)
 
 ---
 
@@ -19,7 +19,7 @@ Today, every campaign has one live `scene_state_json` and one live `encounter_np
 
 ---
 
-## 2. Core Data Model & Schema (v22)
+## 2. Core Data Model & Schema (v23)
 
 ### 2.1 Enum: `FlashbackMode`
 
@@ -68,15 +68,15 @@ Key invariants:
 - `suspendedEncounterNpcs` captures the full pre-flashback `encounter_npcs` rows for the campaign (active, remote, and departed) so swapping `encounter_npcs` on enter/exit produces zero handle collisions and restores every present-day NPC verbatim.
 - Keeping `flashback` inside `scene_state_json` gives automatic snapshot parity on `turns.scene_state_before_json` and `turns.scene_state_after_json` for Regenerate and Delete/Rewind.
 
-### 2.3 Schema v22 Migration (`schema.sql` & `SchemaUpgrades.mjs`)
+### 2.3 Schema v23 Migration (`schema.sql` & `SchemaUpgrades.mjs`)
 
-Builds on Schema v21 (`SchemaUpgrades.Latest = 22`):
+Builds on Schema v22 (`SchemaUpgrades.Latest = 23`):
 - Add two nullable columns to `turns`:
   - `flashback_id TEXT`
   - `flashback_mode TEXT CHECK (flashback_mode IS NULL OR flashback_mode IN ('told', 'private'))`
 - Add index:
   - `CREATE INDEX IF NOT EXISTS idx_turns_campaign_flashback ON turns (campaign_id, flashback_id, seq);`
-- Migration Step 22 uses `SchemaUpgrades.hasColumn` guards before `ALTER TABLE turns ADD COLUMN ...` and creates the index; existing rows default to `NULL` (normal timeline turns).
+- Migration Step 23 uses `SchemaUpgrades.hasColumn` guards before `ALTER TABLE turns ADD COLUMN ...` and creates the index; existing rows default to `NULL` (normal timeline turns).
 - `SqliteStore` turn DTOs hydrate `flashbackId: string | null` and `flashbackMode: string | null`.
 - No changes to `card_entries` schema (Schema v21 already supports `EntryKind.Knowledge` with optional `about_name` / `about_character_id` and `author = 'operator'`).
 
@@ -136,7 +136,7 @@ When `preState.flashback !== null` (`inFlashback = true`):
    - **Player scene headers:** Suppress `parsedPlayerHeader` clock/day/weekday mutations (`suppressHeaderClock = true`) whenever `inFlashback === true` (still honoring `parsedPlayerHeader.location` within the flashback).
    - **Encounter roller & hooks:** Do not invoke `EncounterRoller`; pass a frozen inert non-triggered object `{ triggered: false, forced: false, targetKind: null, stance: null, plausibilityRequired: false }` as `encounterRoll` so `Director.planTurn`'s strict validation passes. Pass `campaignHooks: []` to `Director` and skip `CampaignHookRoster.applyPlan` so present-day hooks are never surfaced or mutated.
    - **`SceneGate.evaluate` (`inFlashback: true`):** Forces `autoAdvanceClock = false` and holds present `day`, `timeLabel`, `slotMinutes`, and `dayOfWeek` strictly immutable (ignoring `<time>` and `<duration>` without triggering clock rejections or Director gate replans). Flashback `location`, `facts`, `busyLevel`, and `setting` still update normally.
-   - **Era display everywhere:** Update `TurnEngine` (`sceneAnchor`, `BindingSceneAnchorPrefix`, Solo `sceneStateLines`), `StorySlice.build` (optional `flashbackEraLabel`), and `HistoryWindow.#formatSceneHeader` to render `Flashback (${eraLabel || 'Past'})` instead of `Day N, timeLabel` whenever `flashback` is active, so no prompt leaks the present-day calendar into the flashback.
+   - **Era display everywhere (including `Show scene` images):** Update `TurnEngine` (`sceneAnchor`, `BindingSceneAnchorPrefix`, Solo `sceneStateLines`), `StorySlice.build` (optional `flashbackEraLabel`), `HistoryWindow.#formatSceneHeader`, and `SceneImageService.draftPrompt` (replacing `Day N, timeLabel` with `Flashback (${eraLabel || 'Past'})` and filtering flashback turns cleanly by `flashbackId`) so neither text prompts nor `Show scene` image generation leak the present-day calendar into the flashback. Because each flashback allocates a unique `sceneNumber`, `getLatestSceneImageForScene(campaignId, sceneNumber)` automatically isolates flashback images from suspended present-scene images.
 5. **Prompt Framing:**
    - `Director`, `Narrator`, and `CharacterBrain` receive a concise `<flashback_frame>` block stating:
      - Mode (`Told by <povName>` vs `Private memory / dream of <povName>`),
@@ -247,7 +247,7 @@ When `preState.flashback !== null` (`inFlashback = true`):
     - Disables bare-player Send when input has no `@:` / `@Name:` marker (server enforces the same rule).
 - **`SceneRibbon.mjs`:**
   - When `campaign.sceneState.flashback !== null`, switches into a distinct **Flashback Ribbon** using theme CSS tokens (`--flashback-bg`, `--flashback-border`, `--flashback-accent`, Dark & Light themes):
-    - Shows `Flashback` badge, mode (`Told by Frost` / `Private memory · Frost`), `eraLabel`, `location`, and an **`End flashback`** button that submits directly with an immediate loading state (`Ending flashback...`) and **no confirmation dialog** (reversible via `Delete`).
+    - Shows `Flashback` badge, mode (`Told by Frost` / `Private memory · Frost`), `eraLabel`, `location`, keeps **`Show scene`** and **`Edit scene`** available for the flashback, and shows an **`End flashback`** button that submits directly with an immediate loading state (`Ending flashback...`) and **no confirmation dialog** (reversible via `Delete`).
 - **`ChatView.mjs` & `SceneChangeSummary.mjs`:**
   - `SceneChangeSummary.formatSceneDividerLabel` and `buildTimelineAnnotations` detect `flashbackId` transitions and `directorPlan.flashbackExit`:
     - Renders `Flashback — <eraLabel> · <location>` start divider on entry and `Back to present — <location>` divider on exit.
@@ -266,7 +266,7 @@ When `preState.flashback !== null` (`inFlashback = true`):
 | Contract | Producer | Consumer | Persistence / Migration | Templates / Importers / UI | Verification |
 |---|---|---|---|---|---|
 | `FlashbackMode` & `scene_state_json.flashback` frame | `POST /flashback/start`, `POST /flashback/end`, `TurnEngine.startFlashback` / `endFlashback` | `TurnEngine`, `SceneGate`, `Director`, `Narrator`, `CharacterBrain`, `StorySlice`, `SceneRibbon`, `ComposerBar`, `InspectorDrawer` | Preserved & validated in `SqliteStore.#normalizeSceneState`; snapshotted in `turns.scene_state_before_json` / `after_json`; rejects nested flashbacks | `FlashbackMode.mjs`, `Router.mjs`, `WorldsApi`, `ComposerBar`, `SceneRibbon`, `InspectorDrawer` (Now HUD + Scene tab); templates unaffected (`flashback: null`) | Unit tests: start/end/cancel round-trip, nested flashback `409`, `PATCH` direct `flashback` `400` & changed-clock `409` vs unchanged-clock pass, exact restoration of `suspendedScene` + `suspendedEncounterNpcs`, unique `sceneNumber` across 2 flashbacks in one scene + `BookPassService` completed-scene `preState.sceneNumber` |
-| `turns.flashback_id` & `turns.flashback_mode` (Schema v22) | `TurnEngine.runTurn` when `preState.flashback !== null` | `ScribeService`, `ScribeIntakeAdapter`, `ScribeAnalyzer`, `PedantService`, `WitnessFilter`, `BrainRoundService`, `FlashbackSummarizer`, `HistoryWindow`, `ChatView`, `SceneChangeSummary` | Schema v22 `ALTER TABLE turns ADD COLUMN flashback_id` + `flashback_mode` + `idx_turns_campaign_flashback` | `SqliteStore` turn hydration; `ChatView` & `SceneChangeSummary` dividers, `.turn-card-flashback`, suppressed cross-boundary change pills | Unit tests: v21->v22 migration preserving existing turns with `NULL`, flashback turn persistence & filtering across `TurnEngine`/`PedantService`/`WitnessFilter`/`ScribeIntakeAdapter`, zero `Private` leakage into Director/Solo Narrator/`priorSituation` |
+| `turns.flashback_id` & `turns.flashback_mode` (Schema v23) | `TurnEngine.runTurn` when `preState.flashback !== null` | `ScribeService`, `ScribeIntakeAdapter`, `ScribeAnalyzer`, `PedantService`, `WitnessFilter`, `BrainRoundService`, `FlashbackSummarizer`, `HistoryWindow`, `SceneImageService`, `ChatView`, `SceneChangeSummary` | Schema v23 `ALTER TABLE turns ADD COLUMN flashback_id` + `flashback_mode` + `idx_turns_campaign_flashback` | `SqliteStore` turn hydration; `SceneImageService.draftPrompt` flashback era + turn scoping; `ChatView` & `SceneChangeSummary` dividers, `.turn-card-flashback`, suppressed cross-boundary change pills | Unit tests: v22->v23 migration preserving existing turns with `NULL`, flashback turn persistence & filtering across `TurnEngine`/`PedantService`/`WitnessFilter`/`ScribeIntakeAdapter`/`SceneImageService`, zero `Private` leakage into Director/Solo Narrator/`priorSituation` |
 | `@Name:` flashback auto-join & NPC-only guards | `PlayerMessageReader.read`, `TurnEngine.runTurn` | `SceneRoster`, `Director`, `Narrator`, `CharacterBrain`, `ComposerBar`, `Router` | Pre-join state stays in `scene_state_before_json`/`encounter_npcs_before_json`; `isAwayStoredBeat` returns `false` on flashback turns; auto-joined cast excluded from `arrivingNonPlayerSet`; `regenerateLastTurn` re-derives auto-joins | `ComposerBar` disables `Encounter`, `Include me`, `Suggest my reply`, and bare-player send when player not in flashback cast; server rejects `Encounter`, `includePlayer: true`, and bare player input | Unit tests: `@CastName:` promotes into flashback `presentIds` + receives `thisTurn`, `@Gorr the Red:` seeds active flashback walk-on NPC, `regenerateLastTurn` preserves both, `deleteLastTurnPair` restores pre-join roster, NPC-only bare text / `includePlayer` / `Encounter` rejected |
 | Frozen present clock, era display & paused encounters/hooks | `TurnEngine.runTurn` (`inFlashback: true`) | `SceneGate.evaluate`, `Director`, `Narrator`, `CharacterBrain`, `StorySlice`, `HistoryWindow`, `SceneRibbon`, `InspectorDrawer` | Present `day`/`timeLabel`/`slotMinutes`/`dayOfWeek` and `campaign_hooks` immutable; `parsedPlayerHeader` clock shifts suppressed; inert `encounterRoll` passed to `Director.planTurn` | `SceneRibbon` & `InspectorDrawer` Now HUD render `eraLabel` + `location`; `InspectorDrawer` disables clock/hook edits | Unit tests: `SceneGate` & `parsedPlayerHeader` ignore clock jumps in flashback, inert `encounterRoll` accepted by `Director.planTurn`, `campaign_hooks` untouched, `StorySlice`/`HistoryWindow`/`sceneAnchor` show `eraLabel` instead of `Day N` |
 | 3-layer `"as told by"` handoff & standalone exit tail symmetry | `TurnEngine.endFlashback`, `FlashbackSummarizer`, `ScribeService`, `ScribeReplay`, `SqliteStore.commitFlashbackExit` | `CharacterBrain` (resumed scene + `<lorebook>` `Knows about...`), `ScribeKnowledge` / `StorySlice`, `SqliteStore.#isStandaloneAssistantTail`, `ChatView.#isStandaloneAssistantTail`, `Router`, `WorldsApp` | Atomic transaction commits bridge turn (`directorPlan.flashbackExit.knowledgeEntryIds`), `card_entries` (`kind='knowledge'`, `!isPlayer`), and `scribe_books` batched `Widen` (`exact: true`, POV-known filter, array union, `flashbackExitId` tag) | `Router.mjs` `/flashback/end` + `409` on regenerate exit tail; `ChatView` hides `Regenerate` / keeps `Delete` on exit tail; `WorldsApp` delete copy & post-exit refresh | Unit tests: `Private` exit has zero bridge/knowledge/widen; `Told` exit filters `!isPlayer` for `card_entries` (NPC POV with player listening succeeds!), filters POV-known facts only, unions prior `widened` arrays, keeps non-listeners excluded; `DELETE /turns/last` restores flashback state, removes `knowledgeEntryIds`, and withdraws `flashbackExitId` `Widen` rulings; `POST /turns/regenerate` returns `409` |
@@ -275,10 +275,10 @@ When `preState.flashback !== null` (`inFlashback = true`):
 
 ## 6. Implementation Wave Split
 
-- **Task 1 (Schema v22, Store, Scribe Batch/Union & `FlashbackSummarizer`):**
+- **Task 1 (Schema v23, Store, Scribe Batch/Union & `FlashbackSummarizer`):**
   - `src/store/enums/FlashbackMode.mjs`, `src/store/schema.sql`, `src/store/SchemaUpgrades.mjs`, `src/store/SqliteStore.mjs` (`#normalizeSceneState`, `startFlashback`, `commitFlashbackExit`, `#isStandaloneAssistantTail`, `deleteLastTurnPair`/`deleteLastAssistantTurn` cleanup of `knowledgeEntryIds`), `src/scribe/ScribeReplay.mjs` (array union on `Widen`), `src/scribe/ScribeLogCore.mjs` / `src/scribe/ScribeService.mjs` (batched `flashbackExitId` `Widen` + `withdrawFlashbackExit` + flashback private scene synthesis), `src/engine/FlashbackSummarizer.mjs` + unit tests (`tests/flashback-store.test.mjs`).
-- **Task 2 (TurnEngine, SceneGate, Prompts, Isolation & HTTP API):**
-  - `src/engine/TurnEngine.mjs` (`startFlashback`, `endFlashback`, `@Name:` auto-join + regenerate parity, NPC-only/Encounter guards, unique `sceneNumber`, `BookPassService` `preState.sceneNumber` fix, frozen clock & header clock suppression, inert `encounterRoll`, `priorTurns`/`priorSituation` isolation), `src/engine/PlayerMessageReader.mjs` (`isAwayStoredBeat`), `src/engine/SceneGate.mjs`, `src/engine/StorySlice.mjs`, `src/engine/HistoryWindow.mjs`, `src/engine/WitnessFilter.mjs`, `src/engine/Director.mjs`, `src/engine/Narrator.mjs`, `src/engine/CharacterBrain.mjs`, `src/scribe/ScribeIntakeAdapter.mjs`, `src/scribe/ScribeAnalyzer.mjs`, `src/scribe/PedantService.mjs`, `src/brain/BrainRoundService.mjs`, `src/http/Router.mjs` + integration tests (`tests/flashback-engine.test.mjs`, `tests/flashback-http.test.mjs`).
+- **Task 2 (TurnEngine, SceneGate, Prompts, SceneImageService, Isolation & HTTP API):**
+  - `src/engine/TurnEngine.mjs` (`startFlashback`, `endFlashback`, `@Name:` auto-join + regenerate parity, NPC-only/Encounter guards, unique `sceneNumber`, `BookPassService` `preState.sceneNumber` fix, frozen clock & header clock suppression, inert `encounterRoll`, `priorTurns`/`priorSituation` isolation), `src/engine/PlayerMessageReader.mjs` (`isAwayStoredBeat`), `src/engine/SceneGate.mjs`, `src/engine/StorySlice.mjs`, `src/engine/HistoryWindow.mjs`, `src/engine/WitnessFilter.mjs`, `src/engine/SceneImageService.mjs` (flashback era line & turn isolation for `Show scene`), `src/engine/Director.mjs`, `src/engine/Narrator.mjs`, `src/engine/CharacterBrain.mjs`, `src/scribe/ScribeIntakeAdapter.mjs`, `src/scribe/ScribeAnalyzer.mjs`, `src/scribe/PedantService.mjs`, `src/brain/BrainRoundService.mjs`, `src/http/Router.mjs` + integration tests (`tests/flashback-engine.test.mjs`, `tests/flashback-http.test.mjs`).
 - **Task 3 (Frontend UI — Composer Setup, Flashback Ribbon, Transcript Dividers & Inspector Guards):**
   - `public/api.mjs`, `public/app.mjs`, `public/components/ComposerBar.mjs`, `public/components/SceneRibbon.mjs`, `public/components/ChatView.mjs`, `public/components/SceneChangeSummary.mjs`, `public/components/InspectorDrawer.mjs`, `public/styles.css` + UI tests (`tests/flashback-ui.test.mjs`).
 

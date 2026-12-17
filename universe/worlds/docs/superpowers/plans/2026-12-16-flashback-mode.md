@@ -2,12 +2,12 @@
 
 **Date:** 2026-12-16
 **Spec:** [2026-12-16-flashback-mode-design.md](file:///var/www/demo_stuff/universe/worlds/docs/superpowers/specs/2026-12-16-flashback-mode-design.md)
-**Scope:** `/var/www/demo_stuff/universe/worlds/` (Schema v22 — builds on Schema v21 `2026-12-16-relational-character-knowledge`, 3 Tasks)
-**Execution Hold:** **DO NOT begin implementation until the concurrent Schema v21 (`2026-12-16-relational-character-knowledge`) session finishes and is committed.**
+**Scope:** `/var/www/demo_stuff/universe/worlds/` (Schema v23 — builds on Schema v21 `2026-12-16-relational-character-knowledge` and Schema v22 `2026-12-16-scene-image-generation`, 3 Tasks)
+**Status:** Active (Schema v21 and v22 committed; ready for Task 1 execution)
 
 ---
 
-## Task 1: Schema v22, Store Flashback Lifecycle, Scribe Batch/Union & `FlashbackSummarizer`
+## Task 1: Schema v23, Store Flashback Lifecycle, Scribe Batch/Union & `FlashbackSummarizer`
 
 ### Exact Files & Changes
 
@@ -30,8 +30,8 @@
      ```
 
 3. **[src/store/SchemaUpgrades.mjs](file:///var/www/demo_stuff/universe/worlds/src/store/SchemaUpgrades.mjs)**
-   - Bump `SchemaUpgrades.Latest` from `21` to `22`.
-   - Add Step `version: 22` using `SchemaUpgrades.hasColumn(db, 'turns', 'flashback_id')` and `SchemaUpgrades.hasColumn(db, 'turns', 'flashback_mode')` guards:
+   - Bump `SchemaUpgrades.Latest` from `22` to `23`.
+   - Add Step `version: 23` using `SchemaUpgrades.hasColumn(db, 'turns', 'flashback_id')` and `SchemaUpgrades.hasColumn(db, 'turns', 'flashback_mode')` guards:
      - `ALTER TABLE turns ADD COLUMN flashback_id TEXT`
      - `ALTER TABLE turns ADD COLUMN flashback_mode TEXT CHECK (flashback_mode IS NULL OR flashback_mode IN ('told', 'private'))`
      - `CREATE INDEX IF NOT EXISTS idx_turns_campaign_flashback ON turns (campaign_id, flashback_id, seq)`
@@ -97,7 +97,7 @@
      - Returns frozen `{ bridgeText, knowledgeText, spendIds, usedFallback }`.
 
 ### Task 1 Tests (Try to Break It) — `tests/flashback-store.test.mjs`
-- Schema v21 -> v22 upgrade on an existing temp SQLite DB with existing turns preserves all rows with `flashbackId: null, flashbackMode: null` and creates `idx_turns_campaign_flashback`.
+- Schema v22 -> v23 upgrade on an existing temp SQLite DB with existing turns preserves all rows with `flashbackId: null, flashbackMode: null` and creates `idx_turns_campaign_flashback`. (Also update any existing store tests that assert `SchemaUpgrades.Latest === 22` to `23`.)
 - `startFlashback` snapshots full `sceneState` + `active`/`remote`/`departed` `encounter_npcs`; rejects nested `startFlashback` with `ConflictError`; rejects unknown/cross-campaign/archived cast IDs with `RangeError`.
 - Unique `sceneNumber` allocation across two consecutive flashbacks inside `Scene #3` yields `Scene #4` and `Scene #5` while both restore `Scene #3` on exit.
 - `commitFlashbackExit` (Ensemble, NPC POV with `playerCharacterId` in `listenerIds`) inserts `EntryKind.Knowledge` ONLY for non-player listeners (does NOT throw `PlayerHasNoLorebook`), keeps `playerCharacterId` in `exitTurn.witnessIds`, saves `scribeBookUpdate` atomically, and fails/rolls back cleanly if any step throws.
@@ -122,9 +122,10 @@
    - Accept optional boolean `inFlashback = false` on `SceneGate.evaluate(options)` (validate boolean).
    - When `inFlashback === true`: force `nextClock = preClock`, `clockMoved = false`, `clockLine = ''`, `nextDayOfWeek = preState.dayOfWeek ?? null`, emit zero clock rejections, while continuing to gate `location`, `facts`, `busyLevel`, and `setting` normally.
 
-4. **[src/engine/StorySlice.mjs](file:///var/www/demo_stuff/universe/worlds/src/engine/StorySlice.mjs)** & **[src/engine/HistoryWindow.mjs](file:///var/www/demo_stuff/universe/worlds/src/engine/HistoryWindow.mjs)**
+4. **[src/engine/StorySlice.mjs](file:///var/www/demo_stuff/universe/worlds/src/engine/StorySlice.mjs)**, **[src/engine/HistoryWindow.mjs](file:///var/www/demo_stuff/universe/worlds/src/engine/HistoryWindow.mjs)** & **[src/engine/SceneImageService.mjs](file:///var/www/demo_stuff/universe/worlds/src/engine/SceneImageService.mjs)**
    - `StorySlice.build`: accept optional `flashbackEraLabel = null` on `scene`; when non-empty string, emit `Time: Flashback (${flashbackEraLabel})` instead of `Time: Day ${dayDisplay}, ${timeLabel}`.
    - `HistoryWindow.#formatSceneHeader`: when `turn.flashbackId !== null` (or `sceneState.flashback !== null`), render `Flashback (${eraLabel || 'Past'})` instead of `Day N, timeLabel`.
+   - `SceneImageService.draftPrompt`: when `sceneState.flashback !== null`, emit `Flashback (${eraLabel || 'Past'})` in `sceneLines` instead of present `Day N, timeLabel`, and filter scene turns to `turn.flashbackId === sceneState.flashback.id` (and in present play, exclude `turn.flashbackId !== null`). Because flashbacks get a unique `sceneNumber`, `getLatestSceneImageForScene(campaignId, sceneNumber)` automatically isolates flashback images from present-scene images.
 
 5. **[src/engine/Director.mjs](file:///var/www/demo_stuff/universe/worlds/src/engine/Director.mjs)**, **[src/engine/Narrator.mjs](file:///var/www/demo_stuff/universe/worlds/src/engine/Narrator.mjs)**, **[src/engine/CharacterBrain.mjs](file:///var/www/demo_stuff/universe/worlds/src/engine/CharacterBrain.mjs)**
    - Accept optional `flashbackFrame = null` (`{ mode, povName, eraLabel, location }`).
@@ -202,7 +203,7 @@
      - When `playerCharacterId` is not in flashback `presentIds`/`remoteIds`: disable `Include me` and `Suggest my reply`, render non-dismissible inline cue, and disable bare-player Send unless input contains `@:` or `@Name:`.
 
 3. **[public/components/SceneRibbon.mjs](file:///var/www/demo_stuff/universe/worlds/public/components/SceneRibbon.mjs)**
-   - When `sceneState.flashback !== null`, render Flashback Ribbon (`Flashback` badge, `Told by <povName>` / `Private memory · <povName>`, `eraLabel`, `location`, and **`End flashback`** button with immediate loading state and no confirmation dialog).
+   - When `sceneState.flashback !== null`, render Flashback Ribbon (`Flashback` badge, `Told by <povName>` / `Private memory · <povName>`, `eraLabel`, `location`, keeping **`Show scene`** and **`Edit scene`** available for the flashback, plus **`End flashback`** button with immediate loading state and no confirmation dialog).
 
 4. **[public/components/SceneChangeSummary.mjs](file:///var/www/demo_stuff/universe/worlds/public/components/SceneChangeSummary.mjs)** & **[public/components/ChatView.mjs](file:///var/www/demo_stuff/universe/worlds/public/components/ChatView.mjs)**
    - `SceneChangeSummary`: detect `flashbackId` transitions and `directorPlan.flashbackExit` in `formatSceneDividerLabel` / `buildTimelineAnnotations` (`Flashback — <eraLabel> · <location>` and `Back to present — <location>`); suppress cross-boundary diff noise in `summarizeMidSceneChanges`.
@@ -228,8 +229,8 @@
 ## Verification Gate (Per Task, Once Implementation Unholds)
 
 1. Run task-specific tests + full relevant suite via `node --test`:
-   - Task 1: `node --test tests/flashback-store.test.mjs tests/store.test.mjs tests/scribe.test.mjs tests/relational-knowledge.test.mjs`
-   - Task 2: `node --test tests/flashback-engine.test.mjs tests/flashback-http.test.mjs tests/engine.test.mjs tests/solo-engine.test.mjs tests/http.test.mjs tests/brain.test.mjs`
+   - Task 1: `node --test tests/flashback-store.test.mjs tests/store.test.mjs tests/scribe.test.mjs tests/relational-knowledge.test.mjs tests/scene-images-store.test.mjs`
+   - Task 2: `node --test tests/flashback-engine.test.mjs tests/flashback-http.test.mjs tests/engine.test.mjs tests/solo-engine.test.mjs tests/http.test.mjs tests/brain.test.mjs tests/scene-image-service.test.mjs`
    - Task 3: `node --test tests/flashback-ui.test.mjs tests/ui.test.mjs`
 2. Run deterministic code-law audit on touched files:
    `node /var/www/demo_stuff/.agents/skills/code-law-audit/scripts/audit-js-diff.mjs`

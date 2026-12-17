@@ -71,6 +71,7 @@ const SceneImagesSuite = Object.freeze({
   RecreateCampaignsIndexSql: 'CREATE INDEX IF NOT EXISTS idx_campaigns_updated_at ON campaigns (updated_at DESC, id DESC)',
   SelectIndexNamesSql: "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'scene_images'",
   ExpectedVersionV22: 22,
+  ExpectedLatestVersion: 23,
   CampaignsTable: 'campaigns',
   SceneImagesTable: 'scene_images',
   VisualStyleColumn: 'visual_style_json',
@@ -366,7 +367,7 @@ describe('Schema v21 -> v22 migration and idempotency', () => {
 
     const upgradedStore = new SqliteStore(storeDbPath);
     try {
-      assert.equal(SchemaUpgrades.Latest, SceneImagesSuite.ExpectedVersionV22);
+      assert.equal(SchemaUpgrades.Latest, SceneImagesSuite.ExpectedLatestVersion);
       assert.equal(upgradedStore.getLocalChangeSeq(), seqBefore);
       const campaign = upgradedStore.getCampaign(campaignId);
       assert.deepEqual(campaign.visualStyle, CampaignVisualStyle.defaults());
@@ -408,7 +409,7 @@ describe('Schema v21 -> v22 migration and idempotency', () => {
     try {
       assert.equal(
         Number(verifyStoreDb.prepare(SceneImagesSuite.PragmaUserVersionSql).get().user_version),
-        SceneImagesSuite.ExpectedVersionV22,
+        SceneImagesSuite.ExpectedLatestVersion,
       );
       assert.deepEqual(verifyStoreDb.prepare(SceneImagesSuite.PragmaForeignKeyCheckSql).all(), []);
     } finally {

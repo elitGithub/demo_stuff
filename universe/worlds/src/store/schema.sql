@@ -113,6 +113,8 @@ CREATE TABLE IF NOT EXISTS turns (
   mode TEXT NOT NULL CHECK (mode IN ('normal', 'narrator', 'encounter')),
   raw_text TEXT NOT NULL,
   ooc_nudge TEXT,
+  flashback_id TEXT,
+  flashback_mode TEXT CHECK (flashback_mode IS NULL OR flashback_mode IN ('told', 'private')),
   scene_number INTEGER NOT NULL CHECK (scene_number >= 1),
   witness_ids_json TEXT NOT NULL DEFAULT '[]',
   scene_state_before_json TEXT,
@@ -178,6 +180,7 @@ CREATE TABLE IF NOT EXISTS spend_log (
 );
 
 CREATE INDEX IF NOT EXISTS idx_turns_campaign_seq ON turns (campaign_id, seq);
+CREATE INDEX IF NOT EXISTS idx_turns_campaign_flashback ON turns (campaign_id, flashback_id, seq);
 CREATE INDEX IF NOT EXISTS idx_beats_turn_seq ON beats (turn_id, seq);
 CREATE INDEX IF NOT EXISTS idx_beats_character_id ON beats (character_id);
 CREATE INDEX IF NOT EXISTS idx_findings_campaign_status ON findings (campaign_id, status);

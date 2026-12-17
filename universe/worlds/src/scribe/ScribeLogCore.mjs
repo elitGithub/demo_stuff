@@ -66,6 +66,18 @@ export const ScribeLogCore = Object.freeze({
     StaleState: 'StaleState',
     InvalidOperation: 'InvalidOperation',
     EvidenceKeys: Object.freeze(['attribution', 'speaker']),
+    FileBatchMetaKeys: Object.freeze(['flashbackExitId']),
+    StringType: 'string',
+    BatchMessages: Object.freeze({
+      OperationsType: 'operations must be an array.',
+      OperationsEmpty: 'operations must be a non-empty array.',
+      OperationItemType: 'Each batch operation must be a plain object.',
+      MetaType: 'meta must be a plain object.',
+      MetaSymbolKeys: 'meta must not have symbol keys.',
+      UnknownMetaKeyPrefix: 'Unsupported fileBatch meta key: ',
+      FlashbackExitIdType: 'flashbackExitId must be a string.',
+      FlashbackExitIdEmpty: 'flashbackExitId must be a non-empty string.',
+    }),
 
     /**
      * @returns {RegExp}
@@ -1655,6 +1667,102 @@ export const ScribeLogCore = Object.freeze({
     log.revision += 1;
     log.entries.push(entry);
     return entry;
+  },
+
+  /**
+   * @param {object} log
+   * @param {ReadonlyArray<object>} operations
+   * @param {{flashbackExitId?: string}} [meta]
+   * @returns {object}
+   * @throws {TypeError | RangeError}
+   */
+  fileBatch(log, operations, meta = {}) {
+    const settings = ScribeLogCore.Settings;
+    const messages = settings.BatchMessages;
+    if (!Array.isArray(operations)) {
+      throw new TypeError(messages.OperationsType);
+    }
+    if (operations.length === settings.FirstRevision) {
+      throw new RangeError(messages.OperationsEmpty);
+    }
+    for (const operation of operations) {
+      if (!CharacterCard.isPlainObject(operation)) {
+        throw new TypeError(messages.OperationItemType);
+      }
+    }
+    if (!CharacterCard.isPlainObject(meta)) {
+      throw new TypeError(messages.MetaType);
+    }
+    if (Object.getOwnPropertySymbols(meta).length > settings.FirstRevision) {
+      throw new TypeError(messages.MetaSymbolKeys);
+    }
+    const allowedMetaKeys = new Set(settings.FileBatchMetaKeys);
+    for (const metaKey of Object.keys(meta)) {
+      if (!allowedMetaKeys.has(metaKey)) {
+        throw new TypeError(`${messages.UnknownMetaKeyPrefix}${metaKey}`);
+      }
+    }
+    let flashbackExitId = null;
+    if (meta.flashbackExitId !== undefined) {
+      if (typeof meta.flashbackExitId !== settings.StringType) {
+        throw new TypeError(messages.FlashbackExitIdType);
+      }
+      const trimmedExitId = meta.flashbackExitId.trim();
+      if (trimmedExitId.length === settings.FirstRevision) {
+        throw new RangeError(messages.FlashbackExitIdEmpty);
+      }
+      flashbackExitId = trimmedExitId;
+    }
+
+    const entry = {
+      sequence: log.nextSequence,
+      kind: ScribeLogCore.Kind.Operator,
+      origin: ScribeLogCore.Origin.Operator,
+      messageIds: [],
+      operations: [...operations],
+      withdrawn: false,
+      ...(flashbackExitId !== null ? { flashbackExitId } : {}),
+    };
+    log.nextSequence += settings.FirstNumber;
+    if (operations.some((operation) => operation.type === ScribeLogCore.Ruling.EditFact)) {
+      ScribeLogCore.noteEdit(log);
+    }
+    log.revision += settings.FirstNumber;
+    log.entries.push(entry);
+    return entry;
+  },
+
+  /**
+   * @param {object} log
+   * @param {string} flashbackExitId
+   * @returns {number}
+   * @throws {TypeError | RangeError}
+   */
+  withdrawFlashbackExit(log, flashbackExitId) {
+    const settings = ScribeLogCore.Settings;
+    const messages = settings.BatchMessages;
+    if (typeof flashbackExitId !== settings.StringType) {
+      throw new TypeError(messages.FlashbackExitIdType);
+    }
+    const targetExitId = flashbackExitId.trim();
+    if (targetExitId.length === settings.FirstRevision) {
+      throw new RangeError(messages.FlashbackExitIdEmpty);
+    }
+    let withdrawnCount = settings.FirstRevision;
+    for (const entry of log.entries) {
+      if (
+        entry.kind === ScribeLogCore.Kind.Operator &&
+        !entry.withdrawn &&
+        entry.flashbackExitId === targetExitId
+      ) {
+        entry.withdrawn = true;
+        withdrawnCount += settings.FirstNumber;
+      }
+    }
+    if (withdrawnCount > settings.FirstRevision) {
+      log.revision += settings.FirstNumber;
+    }
+    return withdrawnCount;
   },
 
   /**

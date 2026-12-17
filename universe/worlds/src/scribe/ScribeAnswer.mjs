@@ -48,7 +48,13 @@ export const ScribeAnswer = Object.freeze({
     Preamble: 'PREAMBLE',
     Unknown: 'UNKNOWN',
     Subjects: 'SUBJECTS',
+    Names: 'NAMES',
+    Facts: 'FACTS',
+    Changes: 'CHANGES',
+    Told: 'TOLD',
     Nights: 'NIGHTS',
+    Threads: 'THREADS',
+    Questions: 'QUESTIONS',
     Nothing: '',
     Pipe: '|',
     Joiner: ' | ',
@@ -83,8 +89,12 @@ export const ScribeAnswer = Object.freeze({
     SubjectFields: 2,
     NameFields: 3,
     FactFields: 3,
+    MinFactFieldsWithTrailingHidden: 4,
     ChangeFields: 5,
+    MinChangeTrailingFields: 4,
     ToldFields: 4,
+    MinToldTrailingFields: 3,
+    MinNameTrailingFields: 2,
     SceneFields: 6,
     NightFields: 2,
     ThreadFields: 3,
@@ -160,6 +170,27 @@ export const ScribeAnswer = Object.freeze({
      */
     get Bracketed() {
       return /^\[([\s\S]*)\]$/;
+    },
+
+    /**
+     * @returns {RegExp}
+     */
+    get Parenthesized() {
+      return /^\(([\s\S]*)\)$/;
+    },
+
+    /**
+     * @returns {RegExp}
+     */
+    get TrailingParenthesizedCitation() {
+      return /^([\s\S]+?)\s*(\([^()]+\))$/;
+    },
+
+    /**
+     * @returns {RegExp}
+     */
+    get TrailingParenthesizedCitationHidden() {
+      return /^([\s\S]+?)\s*(\([^()]+\))\s+hidden$/i;
     },
 
     /**
@@ -316,27 +347,170 @@ export const ScribeAnswer = Object.freeze({
   },
 
   /**
+   * @param {string} raw
+   * @returns {string | null}
+   */
+  unwrapCitationWrapper(raw) {
+    const settings = ScribeAnswer.Settings;
+    const match = raw.match(settings.Bracketed) ?? raw.match(settings.Parenthesized);
+    return match === null ? null : match[settings.One];
+  },
+
+  /**
+   * @param {string} raw
+   * @returns {string}
+   */
+  cleanLine(raw) {
+    const settings = ScribeAnswer.Settings;
+    return raw
+      .replace(settings.FormatCharacter, settings.Nothing)
+      .trim()
+      .replace(settings.ListMarkers, settings.Nothing)
+      .replace(settings.Bold, settings.BoldInner)
+      .replace(settings.ListMarkers, settings.Nothing)
+      .trim();
+  },
+
+  /**
+   * @param {string} value
+   * @param {{allowTrailingHidden?: boolean}} [options]
+   * @returns {Readonly<{prefix: string, citation: string, trailingHidden: boolean}> | null}
+   */
+  extractTrailingCitation(value, { allowTrailingHidden = false } = {}) {
+    const settings = ScribeAnswer.Settings;
+    if (allowTrailingHidden) {
+      const hiddenMatch = value.match(settings.TrailingParenthesizedCitationHidden);
+      if (hiddenMatch !== null) {
+        const prefix = hiddenMatch[settings.One].trim();
+        const citation = hiddenMatch[settings.Two];
+        if (prefix.length > settings.Zero && ScribeAnswer.citation(citation) !== null) {
+          return Object.freeze({ prefix, citation, trailingHidden: true });
+        }
+      }
+    }
+    const match = value.match(settings.TrailingParenthesizedCitation);
+    if (match === null) {
+      return null;
+    }
+    const prefix = match[settings.One].trim();
+    const citation = match[settings.Two];
+    if (prefix.length === settings.Zero || ScribeAnswer.citation(citation) === null) {
+      return null;
+    }
+    return Object.freeze({ prefix, citation, trailingHidden: false });
+  },
+
+  /**
+   * @param {string} block
+   * @param {string} line
+   * @returns {Array<string> | null}
+   */
+  extractFields(block, line) {
+    const settings = ScribeAnswer.Settings;
+    if (line.includes(settings.Pipe)) {
+      const fields = line.split(settings.Pipe).map((field) => field.trim());
+      if (block === settings.Facts && fields.length >= settings.FactFields) {
+        const isTrailingHidden = ScribeAnswer.bare(fields.at(settings.Last)) === settings.HiddenWord;
+        if (isTrailingHidden) {
+          if (fields.length < settings.MinFactFieldsWithTrailingHidden) {
+            return fields;
+          }
+          const target = fields.at(settings.Last - settings.One);
+          if (ScribeAnswer.citation(target) === null) {
+            const match = ScribeAnswer.extractTrailingCitation(target);
+            if (match !== null) {
+              return [
+                ...fields.slice(settings.Zero, settings.Last - settings.One),
+                match.prefix,
+                match.citation,
+                fields.at(settings.Last),
+              ];
+            }
+          }
+          return fields;
+        }
+        const target = fields.at(settings.Last);
+        if (ScribeAnswer.citation(target) === null) {
+          const match = ScribeAnswer.extractTrailingCitation(target, { allowTrailingHidden: true });
+          if (match !== null) {
+            const prefixFields = fields.slice(settings.Zero, settings.Last);
+            return match.trailingHidden
+              ? [...prefixFields, match.prefix, match.citation, settings.HiddenWord]
+              : [...prefixFields, match.prefix, match.citation];
+          }
+        }
+        return fields;
+      }
+      const fixedArityTrailing =
+        (block === settings.Names && fields.length === settings.MinNameTrailingFields) ||
+        (block === settings.Told && fields.length === settings.MinToldTrailingFields);
+      const minArityTrailing =
+        (block === settings.Changes && fields.length >= settings.MinChangeTrailingFields) ||
+        (block === settings.Threads && fields.length >= settings.CloseOnlyFields) ||
+        (block === settings.Questions && fields.length >= settings.QuestionFields);
+      if ((fixedArityTrailing || minArityTrailing) && ScribeAnswer.citation(fields.at(settings.Last)) === null) {
+        const match = ScribeAnswer.extractTrailingCitation(fields.at(settings.Last));
+        if (match !== null) {
+          return [...fields.slice(settings.Zero, settings.Last), match.prefix, match.citation];
+        }
+      }
+      return fields;
+    }
+    if (block === settings.Nights) {
+      const colon = line.indexOf(settings.Colon);
+      const lead = line.slice(settings.Zero, colon);
+      const cited = colon === settings.NotFound ? null : ScribeAnswer.citation(lead);
+      if (cited !== null && cited.count === settings.One && lead === lead.trim()) {
+        return [lead, line.slice(colon + settings.One).trim()];
+      }
+      return null;
+    }
+    if (block === settings.Subjects) {
+      const parenMatch = settings.ParenthesizedSubject.exec(line);
+      if (parenMatch !== null) {
+        return [parenMatch[settings.One].trim(), parenMatch[settings.Two].trim()];
+      }
+      return null;
+    }
+    if (block === settings.Questions) {
+      const match = ScribeAnswer.extractTrailingCitation(line);
+      if (match !== null) {
+        return [match.prefix, match.citation];
+      }
+      return null;
+    }
+    if (block === settings.Threads) {
+      const match = ScribeAnswer.extractTrailingCitation(line);
+      if (match !== null && settings.CloseThread.test(match.prefix)) {
+        return [match.prefix, match.citation];
+      }
+      return null;
+    }
+    return null;
+  },
+
+  /**
    * @param {string} field
    * @returns {Readonly<{first: number, last: number, count: number}> | null}
    */
   citation(field) {
     const settings = ScribeAnswer.Settings;
-    const wrapped = field.match(settings.Bracketed);
-    const attempts = wrapped === null ? [[field, true]] : [[field, true], [wrapped[1], false]];
+    const wrapped = ScribeAnswer.unwrapCitationWrapper(field);
+    const attempts = wrapped === null ? [[field, true]] : [[field, true], [wrapped, false]];
     for (const [body, itemBrackets] of attempts) {
       const items = body.split(settings.CitationSeparator);
       let head = null;
       let valid = true;
       for (const item of items) {
         const trimmed = item.trim();
-        const own = itemBrackets ? trimmed.match(settings.Bracketed) : null;
-        const match = (own === null ? trimmed : own[1].trim()).match(settings.CitationItem);
+        const own = itemBrackets ? ScribeAnswer.unwrapCitationWrapper(trimmed) : null;
+        const match = (own === null ? trimmed : own.trim()).match(settings.CitationItem);
         if (match === null) {
           valid = false;
           break;
         }
-        const first = ScribeAnswer.positiveInteger(match[1]);
-        const last = match[2] === undefined ? first : ScribeAnswer.positiveInteger(match[2]);
+        const first = ScribeAnswer.positiveInteger(match[settings.One]);
+        const last = match[settings.Two] === undefined ? first : ScribeAnswer.positiveInteger(match[settings.Two]);
         if (first === null || last === null || last < first) {
           valid = false;
           break;
@@ -974,18 +1148,23 @@ export const ScribeAnswer = Object.freeze({
         refused.push(problem);
         rejectedRows.set(problem, block + ':' + row);
       } else {
-        const operation = result.operations[0];
-        const fields = line.split('|').map((field) => field.trim());
+        const settings = ScribeAnswer.Settings;
+        const operation = result.operations[settings.Zero];
+        const fields =
+          ScribeAnswer.extractFields(block, ScribeAnswer.cleanLine(line)) ??
+          line.split(settings.Pipe).map((segment) => segment.trim());
         const field =
-          block === 'NIGHTS'
-            ? fields[0].split(':')[0]
-            : fields.at(-1).toLowerCase() === 'hidden'
-              ? fields.at(-2)
-              : fields.at(-1);
+          block === settings.Nights
+            ? fields[settings.Zero].split(settings.Colon)[settings.Zero]
+            : ScribeAnswer.bare(fields.at(settings.Last)) === settings.HiddenWord
+              ? fields.at(settings.Last - settings.One)
+              : fields.at(settings.Last);
         const cited = operation.position && field ? ScribeAnswer.citation(field) : null;
         rows.set(
-          block + ':' + row,
-          cited && (cited.first !== cited.last || cited.count > 1) ? { ...operation, sourceCitation: field } : operation,
+          block + settings.Colon + row,
+          cited && (cited.first !== cited.last || cited.count > settings.One)
+            ? { ...operation, sourceCitation: field }
+            : operation,
         );
       }
     }
@@ -1006,30 +1185,8 @@ export const ScribeAnswer = Object.freeze({
     const refused = [];
     let block = settings.Preamble;
     for (const raw of text.split(settings.LineBreak)) {
-      const line = raw
-        .replace(settings.FormatCharacter, settings.Nothing)
-        .trim()
-        .replace(settings.ListMarkers, settings.Nothing)
-        .replace(settings.Bold, settings.BoldInner)
-        .replace(settings.ListMarkers, settings.Nothing)
-        .trim();
-      const piped = line.includes(settings.Pipe);
-      let fields = null;
-      if (piped) {
-        fields = line.split(settings.Pipe).map((field) => field.trim());
-      } else if (block === settings.Nights) {
-        const colon = line.indexOf(settings.Colon);
-        const lead = line.slice(0, colon);
-        const cited = colon === settings.NotFound ? null : ScribeAnswer.citation(lead);
-        if (cited !== null && cited.count === 1 && lead === lead.trim()) {
-          fields = [lead, line.slice(colon + 1).trim()];
-        }
-      } else if (block === settings.Subjects) {
-        const parenMatch = settings.ParenthesizedSubject.exec(line);
-        if (parenMatch !== null) {
-          fields = [parenMatch[settings.One].trim(), parenMatch[settings.Two].trim()];
-        }
-      }
+      const line = ScribeAnswer.cleanLine(raw);
+      const fields = ScribeAnswer.extractFields(block, line);
       let reason = null;
       let quarantine = false;
       if (fields === null) {

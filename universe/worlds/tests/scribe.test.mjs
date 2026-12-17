@@ -18445,6 +18445,510 @@ describe(TASK_D2_PEDANT_SCRIBE_SUITE.SuiteName, () => {
   });
 });
 
+const RP33_TASK1_CITATION_SUITE = Object.freeze({
+  SuiteName: 'RP #33 Task 1: Parenthesized and glued trailing citation tolerance in ScribeAnswer',
+  TestCitationForms: 'accepts valid parenthesized citations and rejects nested or invalid parenthesized wrappers',
+  TestAllSixBlocks: 'parses piped and glued parenthesized citations across all six citation-ending blocks in parse() and parseStory()',
+  TestFactsHiddenPermutations: 'parses all FACTS hidden permutations and multi-pipe statements consistently',
+  TestParseStorySourceCitation: 'preserves sourceCitation in parseStory() for glued, hidden, bold-hidden, span, and bulleted multi-citations',
+  TestRejectionAndNonSplittingGuards: 'preserves non-splitting guards, fixed-arity Citation errors, bare-hash Shape errors, and header quarantines',
+  TestTurn67Replay: 'files Turn #67 reply with glued (#67) FACTS and THREADS in a single ScribeService.updateMemory() call without repair',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  PositionTwenty: 20,
+  PositionSixtySeven: 67,
+  TurnCountSixtySeven: 67,
+  TurnCountSixtyFive: 65,
+  BodyChars: 48,
+  ValidCitations: Object.freeze([
+    Object.freeze({ raw: '(#67)', first: 67, last: 67, count: 1 }),
+    Object.freeze({ raw: '(#66, #67)', first: 66, last: 66, count: 2 }),
+    Object.freeze({ raw: '(#66-#67)', first: 66, last: 67, count: 1 }),
+    Object.freeze({ raw: '(#66 and #67)', first: 66, last: 66, count: 2 }),
+    Object.freeze({ raw: '(#66), (#67)', first: 66, last: 66, count: 2 }),
+  ]),
+  InvalidCitations: Object.freeze([
+    '([#67])',
+    '((#67))',
+    '[[#67]]',
+    '(owner)',
+    '(none)',
+    '(from #67)',
+    '(#0)',
+    '(#67-#65)',
+  ]),
+  NamesPipedRow: '=== NAMES\nWatchman | Rowan | (#67)',
+  NamesGluedRow: '=== NAMES\nWatchman | Rowan (#67)',
+  FactsPipedRow: '=== FACTS\nRowan | trait | steady under fire | (#67)',
+  FactsGluedRow: '=== FACTS\nRowan | trait | steady under fire (#67)',
+  ChangesReplaceGluedRow: '=== CHANGES\nF12 | Rowan | trait | wears a storm cloak (#67)',
+  ChangesFullerGluedRow: '=== CHANGES\nF12 | Rowan | trait | FULLER: wears a storm cloak lined with wolfskin (#67)',
+  ChangesConcealGluedRow: '=== CHANGES\nF12 | Rowan | trait | CONCEALED: burned his badge in private (#67)',
+  ChangesEndedReasonGluedRow: '=== CHANGES\nF12 | Rowan | trait | ENDED: swore off watch duty (#67)',
+  ChangesEndedReasonlessGluedRow: '=== CHANGES\nF12 | Rowan | trait | ENDED (#67)',
+  ToldPipedRow: '=== TOLD\nF12 | Rowan | Mara | (#67)',
+  ToldGluedRow: '=== TOLD\nF12 | Rowan | Mara (#67)',
+  ThreadsOpenGluedRow: '=== THREADS\nOPEN | Why did the harbor beacon go dark? (#67)',
+  ThreadsCloseHowGluedRow: '=== THREADS\nCLOSE T3 | Rowan relit the lantern (#67)',
+  ThreadsCloseUnpipedRow: '=== THREADS\nCLOSE T3 (#67)',
+  QuestionsPipedRow: '=== QUESTIONS\nWho broke the seal? | (#67)',
+  QuestionsGluedPipedRow: '=== QUESTIONS\nPart one | who broke the seal? (#67)',
+  QuestionsUnpipedRow: '=== QUESTIONS\nWho broke the seal? (#67)',
+  HiddenPermutations: Object.freeze([
+    Object.freeze({
+      input: '=== FACTS\nRowan | belonging | hides a key | hidden | (#20)',
+      text: 'hides a key',
+      position: 20,
+      hidden: true,
+    }),
+    Object.freeze({
+      input: '=== FACTS\nRowan | belonging | hides a key | (#20) | hidden',
+      text: 'hides a key',
+      position: 20,
+      hidden: true,
+    }),
+    Object.freeze({
+      input: '=== FACTS\nRowan | belonging | hides a key | hidden (#20)',
+      text: 'hides a key',
+      position: 20,
+      hidden: true,
+    }),
+    Object.freeze({
+      input: '=== FACTS\nRowan | belonging | hides a key (#20) | hidden',
+      text: 'hides a key',
+      position: 20,
+      hidden: true,
+    }),
+    Object.freeze({
+      input: '=== FACTS\nRowan | belonging | hides a key (#20) | **hidden**',
+      text: 'hides a key',
+      position: 20,
+      hidden: true,
+    }),
+    Object.freeze({
+      input: '=== FACTS\nRowan | belonging | hides a key (#20) hidden',
+      text: 'hides a key',
+      position: 20,
+      hidden: true,
+    }),
+    Object.freeze({
+      input: '=== FACTS\nRowan | belonging | part A | part B (#67)',
+      text: 'part A | part B',
+      position: 67,
+      hidden: false,
+    }),
+  ]),
+  SourceCitationCases: Object.freeze([
+    Object.freeze({
+      input: '=== FACTS\nRowan | trait | holds the line (#66, #67)',
+      expectedSourceCitation: '(#66, #67)',
+      expectedPosition: 66,
+      expectedHidden: false,
+    }),
+    Object.freeze({
+      input: '=== FACTS\nRowan | trait | holds the line (#66-#67)',
+      expectedSourceCitation: '(#66-#67)',
+      expectedPosition: 66,
+      expectedHidden: false,
+    }),
+    Object.freeze({
+      input: '=== FACTS\nRowan | trait | holds the line (#66, #67) hidden',
+      expectedSourceCitation: '(#66, #67)',
+      expectedPosition: 66,
+      expectedHidden: true,
+    }),
+    Object.freeze({
+      input: '=== FACTS\nRowan | trait | holds the line (#66, #67) | **hidden**',
+      expectedSourceCitation: '(#66, #67)',
+      expectedPosition: 66,
+      expectedHidden: true,
+    }),
+    Object.freeze({
+      input: '=== FACTS\n- Rowan | trait | holds the line (#66, #67)',
+      expectedSourceCitation: '(#66, #67)',
+      expectedPosition: 66,
+      expectedHidden: false,
+    }),
+  ]),
+  ExistingPipedRow: '=== FACTS\nRowan | background | recalls duel (#10) | #67',
+  ExistingPipedHiddenRow: '=== FACTS\nRowan | background | recalls duel (#10) | #67 | hidden',
+  RecallsDuelText: 'recalls duel (#10)',
+  DaggerHiddenWordRow: '=== FACTS\nRowan | belonging | keeps a dagger hidden (#20)',
+  DaggerHiddenWordText: 'keeps a dagger hidden',
+  ShapeInvalidRows: Object.freeze([
+    '=== FACTS\nRowan | trait | hidden',
+    '=== FACTS\nRowan | trait | hidden (#20)',
+    '=== FACTS\nRowan | trait | stubborn #67',
+    '=== FACTS\nFACTS Rowan | hair | black (#67)',
+    '=== THREADS\nOPEN something (#67)',
+  ]),
+  FixedArityBadCitationRows: Object.freeze([
+    '=== NAMES\nWatchman | Rowan | (#0)',
+    '=== TOLD\nF12 | Rowan | Mara | (#0)',
+    '=== FACTS\nRowan | trait | stubborn | ([#67])',
+    '=== FACTS\nRowan | trait | stubborn | ((#67))',
+    '=== FACTS\nRowan | trait | stubborn | (owner)',
+  ]),
+  AliasName: 'Watchman',
+  RowanLabel: 'Rowan',
+  MaraLabel: 'Mara',
+  TraitCategory: 'trait',
+  FactId: 'F12',
+  ThreadId: 'T3',
+  EmptyText: '',
+  SteadyText: 'steady under fire',
+  ReplaceChangeText: 'wears a storm cloak',
+  FullerChangeText: 'wears a storm cloak lined with wolfskin',
+  ConcealChangeText: 'burned his badge in private',
+  EndedReasonText: 'swore off watch duty',
+  ThreadOpenText: 'Why did the harbor beacon go dark?',
+  ThreadCloseHowText: 'Rowan relit the lantern',
+  QuestionPlainText: 'Who broke the seal?',
+  QuestionMultiPipeText: 'Part one | who broke the seal?',
+  Turn67FactOneText: 'draws a circular containment glyph across the oak table with silver chalk',
+  Turn67FactTwoText: 'refuses to unlock the cellar vault until the dusk patrol passes',
+  Turn67ThreadText: 'Mara demands why the cellar ward hums whenever the tide turns',
+  Turn67Reply: [
+    '=== SUBJECTS',
+    '(none)',
+    '',
+    '=== FACTS',
+    'Rowan | ability | draws a circular containment glyph across the oak table with silver chalk (#67)',
+    'Mara | trait | refuses to unlock the cellar vault until the dusk patrol passes (#67)',
+    '',
+    '=== THREADS',
+    'OPEN | Mara demands why the cellar ward hums whenever the tide turns (#67)',
+  ].join('\n'),
+});
 
+describe(RP33_TASK1_CITATION_SUITE.SuiteName, () => {
+  it(RP33_TASK1_CITATION_SUITE.TestCitationForms, () => {
+    const suite = RP33_TASK1_CITATION_SUITE;
+    for (const validCase of suite.ValidCitations) {
+      assert.deepEqual(ScribeAnswer.citation(validCase.raw), {
+        first: validCase.first,
+        last: validCase.last,
+        count: validCase.count,
+      });
+    }
+    for (const invalidRaw of suite.InvalidCitations) {
+      assert.equal(ScribeAnswer.citation(invalidRaw), null);
+    }
+  });
+
+  it(RP33_TASK1_CITATION_SUITE.TestAllSixBlocks, () => {
+    const suite = RP33_TASK1_CITATION_SUITE;
+    const parityCases = [
+      Object.freeze({
+        input: suite.NamesPipedRow,
+        expected: Object.freeze({
+          type: ScribeAnswer.Type.Alias,
+          name: suite.AliasName,
+          label: suite.RowanLabel,
+          position: suite.PositionSixtySeven,
+        }),
+      }),
+      Object.freeze({
+        input: suite.NamesGluedRow,
+        expected: Object.freeze({
+          type: ScribeAnswer.Type.Alias,
+          name: suite.AliasName,
+          label: suite.RowanLabel,
+          position: suite.PositionSixtySeven,
+        }),
+      }),
+      Object.freeze({
+        input: suite.FactsPipedRow,
+        expected: Object.freeze({
+          type: ScribeAnswer.Type.Fact,
+          label: suite.RowanLabel,
+          category: suite.TraitCategory,
+          target: null,
+          text: suite.SteadyText,
+          position: suite.PositionSixtySeven,
+          hidden: false,
+        }),
+      }),
+      Object.freeze({
+        input: suite.FactsGluedRow,
+        expected: Object.freeze({
+          type: ScribeAnswer.Type.Fact,
+          label: suite.RowanLabel,
+          category: suite.TraitCategory,
+          target: null,
+          text: suite.SteadyText,
+          position: suite.PositionSixtySeven,
+          hidden: false,
+        }),
+      }),
+      Object.freeze({
+        input: suite.ChangesReplaceGluedRow,
+        expected: Object.freeze({
+          type: ScribeAnswer.Type.Change,
+          fact: suite.FactId,
+          label: suite.RowanLabel,
+          category: suite.TraitCategory,
+          target: null,
+          text: suite.ReplaceChangeText,
+          position: suite.PositionSixtySeven,
+        }),
+      }),
+      Object.freeze({
+        input: suite.ChangesFullerGluedRow,
+        expected: Object.freeze({
+          type: ScribeAnswer.Type.Refine,
+          fact: suite.FactId,
+          label: suite.RowanLabel,
+          category: suite.TraitCategory,
+          target: null,
+          text: suite.FullerChangeText,
+          position: suite.PositionSixtySeven,
+        }),
+      }),
+      Object.freeze({
+        input: suite.ChangesConcealGluedRow,
+        expected: Object.freeze({
+          type: ScribeAnswer.Type.Conceal,
+          fact: suite.FactId,
+          label: suite.RowanLabel,
+          category: suite.TraitCategory,
+          target: null,
+          text: suite.ConcealChangeText,
+          position: suite.PositionSixtySeven,
+        }),
+      }),
+      Object.freeze({
+        input: suite.ChangesEndedReasonGluedRow,
+        expected: Object.freeze({
+          type: ScribeAnswer.Type.End,
+          fact: suite.FactId,
+          label: suite.RowanLabel,
+          category: suite.TraitCategory,
+          target: null,
+          reason: suite.EndedReasonText,
+          position: suite.PositionSixtySeven,
+        }),
+      }),
+      Object.freeze({
+        input: suite.ChangesEndedReasonlessGluedRow,
+        expected: Object.freeze({
+          type: ScribeAnswer.Type.End,
+          fact: suite.FactId,
+          label: suite.RowanLabel,
+          category: suite.TraitCategory,
+          target: null,
+          reason: suite.EmptyText,
+          position: suite.PositionSixtySeven,
+        }),
+      }),
+      Object.freeze({
+        input: suite.ToldPipedRow,
+        expected: Object.freeze({
+          type: ScribeAnswer.Type.Told,
+          fact: suite.FactId,
+          owner: suite.RowanLabel,
+          label: suite.MaraLabel,
+          position: suite.PositionSixtySeven,
+        }),
+      }),
+      Object.freeze({
+        input: suite.ToldGluedRow,
+        expected: Object.freeze({
+          type: ScribeAnswer.Type.Told,
+          fact: suite.FactId,
+          owner: suite.RowanLabel,
+          label: suite.MaraLabel,
+          position: suite.PositionSixtySeven,
+        }),
+      }),
+      Object.freeze({
+        input: suite.ThreadsOpenGluedRow,
+        expected: Object.freeze({
+          type: ScribeAnswer.Type.ThreadOpen,
+          text: suite.ThreadOpenText,
+          position: suite.PositionSixtySeven,
+        }),
+      }),
+      Object.freeze({
+        input: suite.ThreadsCloseHowGluedRow,
+        expected: Object.freeze({
+          type: ScribeAnswer.Type.ThreadClose,
+          thread: suite.ThreadId,
+          how: suite.ThreadCloseHowText,
+          position: suite.PositionSixtySeven,
+        }),
+      }),
+      Object.freeze({
+        input: suite.ThreadsCloseUnpipedRow,
+        expected: Object.freeze({
+          type: ScribeAnswer.Type.ThreadClose,
+          thread: suite.ThreadId,
+          how: suite.EmptyText,
+          position: suite.PositionSixtySeven,
+        }),
+      }),
+    ];
+
+    for (const parityCase of parityCases) {
+      const parsed = ScribeAnswer.parse(parityCase.input);
+      const story = ScribeAnswer.parseStory(parityCase.input);
+      assert.equal(parsed.refused.length, suite.Zero);
+      assert.equal(parsed.operations.length, suite.One);
+      assert.deepEqual(parsed.operations[suite.Zero], parityCase.expected);
+      assert.equal(story.refused.length, suite.Zero);
+      assert.equal(story.rows.size, suite.One);
+      assert.deepEqual([...story.rows.values()][suite.Zero], parityCase.expected);
+    }
+
+    const questionCases = [
+      Object.freeze({ input: suite.QuestionsPipedRow, expectedText: suite.QuestionPlainText }),
+      Object.freeze({ input: suite.QuestionsGluedPipedRow, expectedText: suite.QuestionMultiPipeText }),
+      Object.freeze({ input: suite.QuestionsUnpipedRow, expectedText: suite.QuestionPlainText }),
+    ];
+    for (const questionCase of questionCases) {
+      const parsed = ScribeAnswer.parse(questionCase.input);
+      const story = ScribeAnswer.parseStory(questionCase.input);
+      assert.equal(parsed.refused.length, suite.Zero);
+      assert.equal(parsed.operations.length, suite.One);
+      assert.deepEqual(parsed.operations[suite.Zero], {
+        type: ScribeAnswer.Type.Question,
+        text: questionCase.expectedText,
+        position: suite.PositionSixtySeven,
+      });
+      assert.equal(story.rows.size, suite.Zero);
+      assert.equal(story.refused.length, suite.Zero);
+    }
+  });
+
+  it(RP33_TASK1_CITATION_SUITE.TestFactsHiddenPermutations, () => {
+    const suite = RP33_TASK1_CITATION_SUITE;
+    for (const perm of suite.HiddenPermutations) {
+      const parsed = ScribeAnswer.parse(perm.input);
+      const story = ScribeAnswer.parseStory(perm.input);
+      assert.equal(parsed.refused.length, suite.Zero);
+      assert.equal(parsed.operations.length, suite.One);
+      assert.equal(parsed.operations[suite.Zero].text, perm.text);
+      assert.equal(parsed.operations[suite.Zero].position, perm.position);
+      assert.equal(parsed.operations[suite.Zero].hidden, perm.hidden);
+      assert.equal(story.refused.length, suite.Zero);
+      assert.equal(story.rows.size, suite.One);
+      const storyOp = [...story.rows.values()][suite.Zero];
+      assert.equal(storyOp.text, perm.text);
+      assert.equal(storyOp.position, perm.position);
+      assert.equal(storyOp.hidden, perm.hidden);
+    }
+  });
+
+  it(RP33_TASK1_CITATION_SUITE.TestParseStorySourceCitation, () => {
+    const suite = RP33_TASK1_CITATION_SUITE;
+    for (const citationCase of suite.SourceCitationCases) {
+      const story = ScribeAnswer.parseStory(citationCase.input);
+      assert.equal(story.refused.length, suite.Zero);
+      assert.equal(story.rows.size, suite.One);
+      const storyOp = [...story.rows.values()][suite.Zero];
+      assert.equal(storyOp.position, citationCase.expectedPosition);
+      assert.equal(storyOp.hidden, citationCase.expectedHidden);
+      assert.equal(storyOp.sourceCitation, citationCase.expectedSourceCitation);
+    }
+  });
+
+  it(RP33_TASK1_CITATION_SUITE.TestRejectionAndNonSplittingGuards, () => {
+    const suite = RP33_TASK1_CITATION_SUITE;
+
+    for (const [existingInput, expectedHidden] of [
+      [suite.ExistingPipedRow, false],
+      [suite.ExistingPipedHiddenRow, true],
+    ]) {
+      const parsed = ScribeAnswer.parse(existingInput);
+      const story = ScribeAnswer.parseStory(existingInput);
+      assert.equal(parsed.refused.length, suite.Zero);
+      assert.equal(parsed.operations[suite.Zero].text, suite.RecallsDuelText);
+      assert.equal(parsed.operations[suite.Zero].position, suite.PositionSixtySeven);
+      assert.equal(parsed.operations[suite.Zero].hidden, expectedHidden);
+      assert.equal(story.refused.length, suite.Zero);
+      assert.equal([...story.rows.values()][suite.Zero].text, suite.RecallsDuelText);
+      assert.equal([...story.rows.values()][suite.Zero].hidden, expectedHidden);
+    }
+
+    const daggerParsed = ScribeAnswer.parse(suite.DaggerHiddenWordRow);
+    const daggerStory = ScribeAnswer.parseStory(suite.DaggerHiddenWordRow);
+    assert.equal(daggerParsed.refused.length, suite.Zero);
+    assert.equal(daggerParsed.operations[suite.Zero].text, suite.DaggerHiddenWordText);
+    assert.equal(daggerParsed.operations[suite.Zero].position, suite.PositionTwenty);
+    assert.equal(daggerParsed.operations[suite.Zero].hidden, false);
+    assert.equal(daggerStory.refused.length, suite.Zero);
+    assert.equal([...daggerStory.rows.values()][suite.Zero].text, suite.DaggerHiddenWordText);
+    assert.equal([...daggerStory.rows.values()][suite.Zero].hidden, false);
+
+    for (const badShapeInput of suite.ShapeInvalidRows) {
+      const parsed = ScribeAnswer.parse(badShapeInput);
+      const story = ScribeAnswer.parseStory(badShapeInput);
+      assert.equal(parsed.operations.length, suite.Zero);
+      assert.equal(parsed.refused.length, suite.One);
+      assert.equal(parsed.refused[suite.Zero].reason, ScribeAnswer.Reason.Shape);
+      assert.equal(story.rows.size, suite.Zero);
+      assert.equal(story.refused.length, suite.One);
+      assert.equal(story.refused[suite.Zero].reason, ScribeAnswer.Reason.Shape);
+    }
+
+    for (const badCitationInput of suite.FixedArityBadCitationRows) {
+      const parsed = ScribeAnswer.parse(badCitationInput);
+      const story = ScribeAnswer.parseStory(badCitationInput);
+      assert.equal(parsed.operations.length, suite.Zero);
+      assert.equal(parsed.refused.length, suite.One);
+      assert.equal(parsed.refused[suite.Zero].reason, ScribeAnswer.Reason.Citation);
+      assert.equal(story.rows.size, suite.Zero);
+      assert.equal(story.refused.length, suite.One);
+      assert.equal(story.refused[suite.Zero].reason, ScribeAnswer.Reason.Citation);
+    }
+  });
+
+  it(RP33_TASK1_CITATION_SUITE.TestTurn67Replay, async () => {
+    const suite = RP33_TASK1_CITATION_SUITE;
+    const { store, campaign, rowan, mara, vesper, corin } = createBudgetCampaign();
+    try {
+      seedSubjects({ store, campaign, characters: [rowan, mara, vesper, corin] });
+      importTurnRun({
+        store,
+        campaign,
+        rowan,
+        mara,
+        firstNumber: suite.One,
+        count: suite.TurnCountSixtySeven,
+        bodyCharsFor: uniformBody(suite.BodyChars),
+      });
+      const readSeqs = Array.from(
+        { length: suite.TurnCountSixtyFive },
+        (unusedSlot, index) => index + suite.One,
+      );
+      markRead({ store, campaignId: campaign.id, seqs: readSeqs });
+
+      const { client, calls } = createFakeClient([suite.Turn67Reply], { store });
+      const result = await new ScribeService({ store, client }).updateMemory({ campaignId: campaign.id });
+
+      assert.equal(calls.length, suite.One);
+      assert.equal(result.updated, true);
+      assert.equal(result.state.facts.length, suite.Two);
+      assert.equal(
+        result.state.facts.some(
+          (fact) => fact.text === suite.Turn67FactOneText && fact.position === suite.PositionSixtySeven,
+        ),
+        true,
+      );
+      assert.equal(
+        result.state.facts.some(
+          (fact) => fact.text === suite.Turn67FactTwoText && fact.position === suite.PositionSixtySeven,
+        ),
+        true,
+      );
+      assert.equal(result.state.threads.length, suite.One);
+      assert.equal(result.state.threads[suite.Zero].text, suite.Turn67ThreadText);
+      assert.equal(result.state.threads[suite.Zero].position, suite.PositionSixtySeven);
+    } finally {
+      store.close();
+    }
+  });
+});
 
 

@@ -149,7 +149,7 @@ Two atomic tasks (one commit each), following `AGENTS.md`: code first, break-it 
 2. **`src/scribe/ScribeService.mjs`:**
    - Import `ScribeRepairFeedback` from `./ScribeRepairFeedback.mjs`.
    - Keep `ScribeService.Settings.RepairLines` unchanged.
-   - At `ScribeService.mjs:1062` (inside `updateMemory()` repair branch), compute:
+   - At `ScribeService.mjs:1376` (inside `updateMemory()` repair branch), compute:
      ```js
      const repairInstructions = ScribeRepairFeedback.selectInstructions({
        baseLines: settings.RepairLines,

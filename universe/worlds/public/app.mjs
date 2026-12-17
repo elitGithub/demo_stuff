@@ -170,6 +170,19 @@ export class WorldsApp {
     Starting: 'Starting...',
     Regenerating: 'Regenerating...',
   });
+  static #TurnAlert = Object.freeze({
+    WarningLevel: 'warning',
+    InfoLevel: 'info',
+    ErrorLevel: 'error',
+    DefaultWarning: 'Warning',
+    ReplySuffix: ' is replying...',
+    StageOpen: '[',
+    StageClose: '] ',
+    TurnStopped: 'Turn stopped. No changes were committed.',
+    TurnPostCommitStopped: 'Post-turn checks stopped (turn was already committed).',
+    BeatStopped: 'Reply regeneration stopped. No changes were committed.',
+    BeatPostCommitStopped: 'Post-turn checks stopped (reply was already committed).',
+  });
   static #ApprovalNotice = Object.freeze({
     BannerSelector: '#approval-banner',
     TextSelector: '#approval-banner-text',
@@ -992,6 +1005,9 @@ export class WorldsApp {
           return;
         }
         await this.#executeSseTurn({ regenerating: true });
+      },
+      onRegenerateBeat: async (beatId) => {
+        await this.regenerateBeat(beatId);
       },
       /**
        * @param {string} turnId
@@ -4336,6 +4352,65 @@ export class WorldsApp {
   }
 
   /**
+   * @param {string} beatId
+   * @returns {Promise<void>}
+   */
+  async regenerateBeat(beatId) {
+    const campaign = this.#getActiveCampaign();
+    if (
+      campaign === null ||
+      this.#activeTurnController !== null ||
+      this.#endingFlashbackCampaignId === campaign.id ||
+      this.#chatView.isBusy()
+    ) {
+      return;
+    }
+    const target = this.#chatView.getRegenerableBeatTarget(beatId);
+    if (target === null) {
+      return;
+    }
+    await this.#runSseStreamLifecycle({
+      campaignId: campaign.id,
+      initialPhase: WorldsApp.#TurnPhaseBanner.Regenerating,
+      startView: () => {
+        this.#chatView.startBeatRegenerating(target.turnId, target.beatId, {
+          speakerName: target.speakerName,
+          isNarratorSegment: target.isNarratorSegment,
+          replacingBeatIds: target.replacingBeatIds,
+        });
+      },
+      runStream: async ({ onEvent, signal }) => {
+        await this.#api.regenerateBeat(campaign.id, beatId, { onEvent, signal });
+      },
+      onPhase: (phaseLabel) => {
+        if (phaseLabel !== null) {
+          this.#chatView.updateBeatRegeneratingPhase(phaseLabel);
+        }
+      },
+      onBeatDelta: (data) => {
+        this.#chatView.appendBeatRegeneratingDelta(data);
+      },
+      onBeatReset: () => {
+        this.#chatView.resetBeatRegenerating();
+      },
+      onCommitted: (data) => {
+        if (data?.assistantTurn) {
+          this.#chatView.commitBeatRegenerating(data.assistantTurn);
+        } else {
+          this.#chatView.clearBeatRegenerating();
+        }
+      },
+      onClearView: () => {
+        if (this.#chatView.isRegeneratingBeat()) {
+          this.#chatView.clearBeatRegenerating();
+        }
+      },
+      stoppedMessage: WorldsApp.#TurnAlert.BeatStopped,
+      postCommitStoppedMessage: WorldsApp.#TurnAlert.BeatPostCommitStopped,
+    });
+  }
+
+  /**
    * @param {{text?: string, mode?: 'normal' | 'narrator' | 'encounter', oocNudge?: string | null, continueScene?: boolean, includePlayer?: boolean, regenerating?: boolean}} options
    * @returns {Promise<void>}
    */
@@ -4351,12 +4426,91 @@ export class WorldsApp {
     if (
       campaign === null ||
       this.#activeTurnController !== null ||
-      this.#endingFlashbackCampaignId === campaign.id
+      this.#endingFlashbackCampaignId === campaign.id ||
+      this.#chatView.isBusy()
     ) {
       return;
     }
 
     const campaignId = campaign.id;
+    const playerCharacter = campaign.playerCharacterId
+      ? this.#activeCharacters.find((character) => character.id === campaign.playerCharacterId && !character.archived) ?? null
+      : null;
+    const previewBeats = regenerating || continueScene ? null : this.#composerBar.getPreviewForText(text);
+
+    await this.#runSseStreamLifecycle({
+      campaignId,
+      initialPhase: regenerating ? WorldsApp.#TurnPhaseBanner.Regenerating : WorldsApp.#TurnPhaseBanner.Starting,
+      startView: () => {
+        this.#chatView.startStreaming({
+          regenerating,
+          continueScene,
+          userText: text,
+          userSpeakerType: playerCharacter === null ? WorldsApp.#SpeakerType.Narrator : WorldsApp.#SpeakerType.Player,
+          userCharacterId: playerCharacter === null ? null : playerCharacter.id,
+          userSpeakerName: playerCharacter === null ? WorldsApp.#SpeakerType.NarratorLabel : playerCharacter.name,
+          oocNudge,
+          mode,
+          previewBeats,
+        });
+      },
+      runStream: async ({ onEvent, signal }) => {
+        if (regenerating) {
+          await this.#api.regenerateLastTurn(campaignId, { onEvent, signal });
+        } else {
+          await this.#api.runTurn(campaignId, { text, mode, oocNudge, continueScene, includePlayer }, {
+            onEvent,
+            signal,
+          });
+        }
+      },
+      onPhase: null,
+      onBeatDelta: (data) => {
+        this.#chatView.appendStreamDelta(data);
+      },
+      onBeatReset: (data) => {
+        this.#chatView.resetStreamFromBeat(data?.beatIndex);
+      },
+      onCommitted: (data) => {
+        if (data?.assistantTurn) {
+          this.#chatView.commitStream({
+            userTurn: data.userTurn ?? null,
+            assistantTurn: data.assistantTurn,
+          });
+        }
+        if (!regenerating) {
+          if (continueScene) {
+            this.#composerBar.clearOocNudge();
+          } else {
+            this.#composerBar.clearDraft();
+          }
+        }
+      },
+      onClearView: () => {
+        this.#chatView.clearStreaming();
+      },
+      stoppedMessage: WorldsApp.#TurnAlert.TurnStopped,
+      postCommitStoppedMessage: WorldsApp.#TurnAlert.TurnPostCommitStopped,
+    });
+  }
+
+  /**
+   * @param {{campaignId: string, initialPhase: string, startView: () => void, runStream: (params: {onEvent: (payload: {event: string, data: object | null}) => Promise<void>, signal: AbortSignal}) => Promise<void>, onPhase: ((phaseLabel: string | null) => void) | null, onBeatDelta: (data: object | null) => void, onBeatReset: (data: object | null) => void, onCommitted: (data: object | null) => void, onClearView: () => void, stoppedMessage: string, postCommitStoppedMessage: string}} options
+   * @returns {Promise<void>}
+   */
+  async #runSseStreamLifecycle({
+    campaignId,
+    initialPhase,
+    startView,
+    runStream,
+    onPhase,
+    onBeatDelta,
+    onBeatReset,
+    onCommitted,
+    onClearView,
+    stoppedMessage,
+    postCommitStoppedMessage,
+  }) {
     const hadBookkeepingPoll = this.#bookkeepingPollTimer !== null;
     const turnLoadSeq = this.#campaignLoadSeq;
     this.#stopBookkeepingPoll();
@@ -4366,27 +4520,10 @@ export class WorldsApp {
     this.#composerBar.clearEventSuggestion();
     this.#composerBar.setStreaming(true);
     this.#composerBar.setAlert(null);
-    this.#composerBar.setPhase(
-      regenerating ? WorldsApp.#TurnPhaseBanner.Regenerating : WorldsApp.#TurnPhaseBanner.Starting,
-    );
+    this.#composerBar.setPhase(initialPhase);
     this.#renderTopBar();
 
-    const playerCharacter = campaign.playerCharacterId
-      ? this.#activeCharacters.find((character) => character.id === campaign.playerCharacterId && !character.archived) ?? null
-      : null;
-    const previewBeats = regenerating || continueScene ? null : this.#composerBar.getPreviewForText(text);
-
-    this.#chatView.startStreaming({
-      regenerating,
-      continueScene,
-      userText: text,
-      userSpeakerType: playerCharacter === null ? WorldsApp.#SpeakerType.Narrator : WorldsApp.#SpeakerType.Player,
-      userCharacterId: playerCharacter === null ? null : playerCharacter.id,
-      userSpeakerName: playerCharacter === null ? WorldsApp.#SpeakerType.NarratorLabel : playerCharacter.name,
-      oocNudge,
-      mode,
-      previewBeats,
-    });
+    startView();
 
     let turnCommitted = false;
     let turnFailed = false;
@@ -4397,53 +4534,48 @@ export class WorldsApp {
        * @throws {Error}
        */
       const onEvent = async ({ event, data }) => {
-        if (this.#activeCampaignId !== campaignId) {
+        if (this.#activeCampaignId !== campaignId || turnLoadSeq !== this.#campaignLoadSeq) {
           return;
         }
         switch (event) {
           case WorldsApp.#SseEvent.Phase: {
+            let phaseLabel = null;
             if (data !== null && typeof data === 'object') {
               if (data.phase === WorldsApp.#Phase.Directing) {
-                this.#composerBar.setPhase(WorldsApp.#PhaseLabel.Directing);
+                phaseLabel = WorldsApp.#PhaseLabel.Directing;
               } else if (data.phase === WorldsApp.#Phase.DirectorDone) {
-                this.#composerBar.setPhase(WorldsApp.#PhaseLabel.DirectorDone);
+                phaseLabel = WorldsApp.#PhaseLabel.DirectorDone;
               } else if (data.phase === WorldsApp.#Phase.Narrating) {
-                this.#composerBar.setPhase(WorldsApp.#PhaseLabel.Narrating);
+                phaseLabel = WorldsApp.#PhaseLabel.Narrating;
               } else if (data.phase === WorldsApp.#Phase.Replying) {
                 const speakerName = typeof data.name === 'string' ? data.name.trim() : WorldsApp.#EmptyText;
-                this.#composerBar.setPhase(
-                  speakerName.length > WorldsApp.#Zero ? `${speakerName} is replying...` : WorldsApp.#PhaseLabel.Replying,
-                );
+                phaseLabel = speakerName.length > WorldsApp.#Zero
+                  ? `${speakerName}${WorldsApp.#TurnAlert.ReplySuffix}`
+                  : WorldsApp.#PhaseLabel.Replying;
               } else if (data.phase === WorldsApp.#Phase.Bookkeeping) {
-                this.#composerBar.setPhase(WorldsApp.#PhaseLabel.Bookkeeping);
+                phaseLabel = WorldsApp.#PhaseLabel.Bookkeeping;
               }
+            }
+            if (phaseLabel !== null) {
+              this.#composerBar.setPhase(phaseLabel);
+            }
+            if (onPhase !== null) {
+              onPhase(phaseLabel);
             }
             break;
           }
           case WorldsApp.#SseEvent.BeatDelta: {
-            this.#chatView.appendStreamDelta(data);
+            onBeatDelta(data);
             break;
           }
           case WorldsApp.#SseEvent.BeatReset: {
-            this.#chatView.resetStreamFromBeat(data?.beatIndex);
+            onBeatReset(data);
             break;
           }
           case WorldsApp.#SseEvent.Committed: {
             turnCommitted = true;
             this.#applyTurnState(data?.sceneState, data?.encounterNpcs, data?.hooks);
-            if (data?.assistantTurn) {
-              this.#chatView.commitStream({
-                userTurn: data.userTurn ?? null,
-                assistantTurn: data.assistantTurn,
-              });
-            }
-            if (!regenerating) {
-              if (continueScene) {
-                this.#composerBar.clearOocNudge();
-              } else {
-                this.#composerBar.clearDraft();
-              }
-            }
+            onCommitted(data);
             break;
           }
           case WorldsApp.#SseEvent.Findings: {
@@ -4462,9 +4594,12 @@ export class WorldsApp {
             break;
           }
           case WorldsApp.#SseEvent.Warning: {
-            const stagePrefix = typeof data?.stage === 'string' && data.stage.length > WorldsApp.#Zero ? `[${data.stage}] ` : WorldsApp.#EmptyText;
-            const warnText = `${stagePrefix}${typeof data?.message === 'string' ? data.message : 'Warning'}`;
-            this.#composerBar.setAlert(warnText, { level: 'warning' });
+            const stagePrefix =
+              typeof data?.stage === 'string' && data.stage.length > WorldsApp.#Zero
+                ? `${WorldsApp.#TurnAlert.StageOpen}${data.stage}${WorldsApp.#TurnAlert.StageClose}`
+                : WorldsApp.#EmptyText;
+            const warnText = `${stagePrefix}${typeof data?.message === 'string' ? data.message : WorldsApp.#TurnAlert.DefaultWarning}`;
+            this.#composerBar.setAlert(warnText, { level: WorldsApp.#TurnAlert.WarningLevel });
             break;
           }
           case WorldsApp.#SseEvent.Done: {
@@ -4486,38 +4621,30 @@ export class WorldsApp {
         }
       };
 
-      if (regenerating) {
-        await this.#api.regenerateLastTurn(campaignId, {
-          onEvent,
-          signal: controller.signal,
-        });
-      } else {
-        await this.#api.runTurn(campaignId, { text, mode, oocNudge, continueScene, includePlayer }, {
-          onEvent,
-          signal: controller.signal,
-        });
-      }
+      await runStream({ onEvent, signal: controller.signal });
     } catch (turnError) {
-      this.#chatView.clearStreaming();
-      if (turnError instanceof Error && turnError.name === WorldsApp.#AbortErrorName) {
-        this.#composerBar.setAlert(
-          turnCommitted
-            ? 'Post-turn checks stopped (turn was already committed).'
-            : 'Turn stopped. No changes were committed.',
-          { level: 'info' },
-        );
-      } else {
-        turnFailed = true;
-        this.#composerBar.setAlert(
-          ErrorText.of(turnError),
-          { level: 'error' },
-        );
+      if (this.#activeCampaignId === campaignId && turnLoadSeq === this.#campaignLoadSeq) {
+        onClearView();
+        if (turnError instanceof Error && turnError.name === WorldsApp.#AbortErrorName) {
+          this.#composerBar.setAlert(
+            turnCommitted ? postCommitStoppedMessage : stoppedMessage,
+            { level: WorldsApp.#TurnAlert.InfoLevel },
+          );
+        } else {
+          turnFailed = true;
+          this.#composerBar.setAlert(
+            ErrorText.of(turnError),
+            { level: WorldsApp.#TurnAlert.ErrorLevel },
+          );
+        }
       }
     } finally {
       await this.#refreshHealth();
       this.#activeTurnController = null;
-      this.#composerBar.setStreaming(false);
-      this.#composerBar.setPhase(null);
+      if (this.#activeCampaignId === campaignId && turnLoadSeq === this.#campaignLoadSeq) {
+        this.#composerBar.setStreaming(false);
+        this.#composerBar.setPhase(null);
+      }
       this.#renderTopBar();
       if (
         !turnCommitted &&

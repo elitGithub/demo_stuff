@@ -103,6 +103,11 @@ export class ChatView {
   static #ForAttr = 'for';
   static #EditBeatSelectIdPrefix = 'edit-beat-select-';
   static #EditButtonText = 'Edit';
+  static #RegenerateReplyButtonText = 'Regenerate reply';
+  static #RegenerateReplyAriaPrefix = 'Regenerate ';
+  static #RegenerateReplyAriaSuffix = ' reply';
+  static #RegeneratingReplyStatusText = 'Regenerating...';
+  static #RetryingReplyStatusText = 'Retrying...';
   static #CancelButtonText = 'Cancel';
   static #SaveButtonText = 'Save';
   static #SavingButtonText = 'Saving...';
@@ -124,6 +129,10 @@ export class ChatView {
   static #One = 1;
   static #Two = 2;
   static #TurnCardEditingClass = 'turn-card-editing';
+  static #TurnCardRegeneratingClass = 'turn-card-regenerating';
+  static #TurnCardReplacingClass = 'turn-card-replacing';
+  static #TurnHeaderActionsClass = 'turn-header-actions';
+  static #BeatRegeneratingStatusClass = 'beat-regenerating-status';
   static #TurnCardHighlightedClass = 'turn-card-highlighted';
   static #TurnCardFlashbackClass = 'turn-card-flashback';
   static #TurnCardSelector = '.turn-card';
@@ -234,6 +243,7 @@ export class ChatView {
   #documentRef;
   #onLoadEarlier;
   #onRegenerate;
+  #onRegenerateBeat;
   #onSaveEdit;
   #onRequestDelete;
   #avatarUrlBuilder;
@@ -266,6 +276,11 @@ export class ChatView {
   #streamingPlaceholderCard = null;
   #streamingPlaceholderList = null;
 
+  #regeneratingBeatState = null;
+  #regeneratingBeatContainer = null;
+  #regeneratingBeatStatusElement = null;
+  #regeneratingSegmentElements = new Map();
+
   #editingTurnId = null;
   #editingBeatId = null;
   #editingBeatIndex = null;
@@ -278,7 +293,7 @@ export class ChatView {
   #highlightedElement = null;
 
   /**
-   * @param {{container: HTMLElement, documentRef?: Document | null, onLoadEarlier: () => Promise<void> | void, onRegenerate: () => Promise<void> | void, onSaveEdit: (turnId: string, payload: {text: string, beatId: string | null}) => Promise<void>, onRequestDelete: () => void, avatarUrlBuilder?: ((characterId: string, updatedAt: string | null) => string) | null, onOpenCharacterSheet?: ((characterId: string, triggerElement: HTMLElement) => void) | null, sceneImageUrlBuilder?: ((imageId: string, updatedAt: string | null) => string) | null, onRegenerateSceneImage?: ((sceneImage: object, triggerElement: HTMLElement) => void) | null, onDeleteSceneImage?: ((sceneImage: object) => void) | null, highlightDurationMs?: number}} [options]
+   * @param {{container: HTMLElement, documentRef?: Document | null, onLoadEarlier: () => Promise<void> | void, onRegenerate: () => Promise<void> | void, onRegenerateBeat?: ((beatId: string) => Promise<void> | void) | null, onSaveEdit: (turnId: string, payload: {text: string, beatId: string | null}) => Promise<void>, onRequestDelete: () => void, avatarUrlBuilder?: ((characterId: string, updatedAt: string | null) => string) | null, onOpenCharacterSheet?: ((characterId: string, triggerElement: HTMLElement) => void) | null, sceneImageUrlBuilder?: ((imageId: string, updatedAt: string | null) => string) | null, onRegenerateSceneImage?: ((sceneImage: object, triggerElement: HTMLElement) => void) | null, onDeleteSceneImage?: ((sceneImage: object) => void) | null, highlightDurationMs?: number}} [options]
    * @throws {TypeError | RangeError}
    */
   constructor(options = {}) {
@@ -290,6 +305,7 @@ export class ChatView {
       documentRef = null,
       onLoadEarlier,
       onRegenerate,
+      onRegenerateBeat = null,
       onSaveEdit,
       onRequestDelete,
       avatarUrlBuilder = null,
@@ -311,6 +327,7 @@ export class ChatView {
       throw new TypeError('ChatView callbacks are required.');
     }
     if (
+      (onRegenerateBeat !== null && typeof onRegenerateBeat !== 'function') ||
       (avatarUrlBuilder !== null && typeof avatarUrlBuilder !== 'function') ||
       (onOpenCharacterSheet !== null && typeof onOpenCharacterSheet !== 'function') ||
       (sceneImageUrlBuilder !== null && typeof sceneImageUrlBuilder !== 'function') ||
@@ -330,6 +347,7 @@ export class ChatView {
     this.#documentRef = documentRef ?? (typeof document !== 'undefined' ? document : null);
     this.#onLoadEarlier = onLoadEarlier;
     this.#onRegenerate = onRegenerate;
+    this.#onRegenerateBeat = onRegenerateBeat;
     this.#onSaveEdit = onSaveEdit;
     this.#onRequestDelete = onRequestDelete;
     this.#avatarUrlBuilder = avatarUrlBuilder;
@@ -383,6 +401,7 @@ export class ChatView {
       this.#streamingListElement = null;
       this.#streamingPlaceholderCard = null;
       this.#streamingPlaceholderList = null;
+      this.#resetRegeneratingBeatState();
       this.#clearEditState();
       this.#expandedThoughts.clear();
       this.#expandedSceneImagePrompts.clear();
@@ -404,7 +423,12 @@ export class ChatView {
     }
     this.#currentSceneState = nextSceneState;
     this.#liveEncounterNpcs = nextEncounterNpcs;
-    if (this.#hasCampaign && this.#turns.length > ChatView.#Zero && this.#streamingState === null) {
+    if (
+      this.#hasCampaign &&
+      this.#turns.length > ChatView.#Zero &&
+      this.#streamingState === null &&
+      this.#regeneratingBeatState === null
+    ) {
       this.render();
     }
   }
@@ -445,6 +469,7 @@ export class ChatView {
       ? [...openingSceneImages]
       : [];
     this.#loadingEarlier = false;
+    this.#resetRegeneratingBeatState();
     this.#clearEditState();
     this.#expandedThoughts.clear();
     this.#expandedSceneImagePrompts.clear();
@@ -781,10 +806,14 @@ export class ChatView {
     continueScene = false,
   } = {}) {
     this.#clearEditState();
+    this.#resetRegeneratingBeatState();
     this.#streamingBeatElements = new Map();
     this.#streamingListElement = null;
     this.#streamingPlaceholderCard = null;
     this.#streamingPlaceholderList = null;
+    this.#regeneratingBeatContainer = null;
+    this.#regeneratingBeatStatusElement = null;
+    this.#regeneratingSegmentElements = new Map();
     this.#streamingState = {
       regenerating: Boolean(regenerating),
       continueScene: Boolean(continueScene),
@@ -981,6 +1010,9 @@ export class ChatView {
     this.#streamingListElement = null;
     this.#streamingPlaceholderCard = null;
     this.#streamingPlaceholderList = null;
+    this.#regeneratingBeatContainer = null;
+    this.#regeneratingBeatStatusElement = null;
+    this.#regeneratingSegmentElements = new Map();
 
     const committedTurns = userTurn === null || userTurn === undefined
       ? [assistantTurn]
@@ -1009,6 +1041,9 @@ export class ChatView {
     this.#streamingListElement = null;
     this.#streamingPlaceholderCard = null;
     this.#streamingPlaceholderList = null;
+    this.#regeneratingBeatContainer = null;
+    this.#regeneratingBeatStatusElement = null;
+    this.#regeneratingSegmentElements = new Map();
     this.render();
   }
 
@@ -1024,7 +1059,259 @@ export class ChatView {
     if (this.#editingTurnId === updatedTurn.id) {
       this.#clearEditState();
     }
-    this.render();
+    if (this.#regeneratingBeatState !== null && this.#regeneratingBeatState.turnId === updatedTurn.id) {
+      this.#resetRegeneratingBeatState();
+    }
+    this.#renderPreservingScroll();
+  }
+
+  /**
+   * @returns {boolean}
+   */
+  isBusy() {
+    return this.#isCardActionDisabled();
+  }
+
+  /**
+   * @returns {boolean}
+   */
+  isRegeneratingBeat() {
+    return this.#regeneratingBeatState !== null;
+  }
+
+  /**
+   * @param {string} beatId
+   * @returns {{turnId: string, beatId: string, speakerName: string, isNarratorSegment: boolean, replacingBeatIds: Array<string>} | null}
+   */
+  getRegenerableBeatTarget(beatId) {
+    if (
+      !this.#hasCampaign ||
+      this.#campaignType !== ChatView.#CampaignType.Ensemble ||
+      typeof beatId !== ChatView.#StringType ||
+      beatId.trim().length === ChatView.#Zero ||
+      this.#turns.length === ChatView.#Zero
+    ) {
+      return null;
+    }
+    const lastTurn = this.#turns[this.#turns.length - ChatView.#One];
+    const prevTurn = this.#turns.length >= ChatView.#Two
+      ? this.#turns[this.#turns.length - ChatView.#Two]
+      : null;
+    const isPairTail =
+      lastTurn !== null &&
+      lastTurn.role === ChatView.#AssistantRole &&
+      prevTurn !== null &&
+      prevTurn.role === ChatView.#UserRole;
+    if (
+      (!isPairTail && !ChatView.#isStandaloneAssistantTail(lastTurn, prevTurn)) ||
+      ChatView.#isFlashbackExitTurn(lastTurn) ||
+      !Array.isArray(lastTurn.beats) ||
+      lastTurn.beats.length <= ChatView.#One
+    ) {
+      return null;
+    }
+    const targetBeat = lastTurn.beats.find((beat) => beat.id === beatId) ?? null;
+    if (!ChatView.#isEligibleBeatForRegenerate(targetBeat)) {
+      return null;
+    }
+    const isNarratorSegment = targetBeat.speakerType === ChatView.#NarratorType;
+    const replacingBeatIds = [];
+    if (isNarratorSegment) {
+      const rawFirstCastIndex = lastTurn.beats.findIndex((beat) => ChatView.#isCastCharacterBeat(beat));
+      const firstCastIndex = rawFirstCastIndex < ChatView.#Zero ? lastTurn.beats.length : rawFirstCastIndex;
+      for (let beatIdx = ChatView.#Zero; beatIdx < firstCastIndex; beatIdx += ChatView.#One) {
+        const candidateBeat = lastTurn.beats[beatIdx];
+        if (
+          typeof candidateBeat?.id === ChatView.#StringType &&
+          candidateBeat.id.length > ChatView.#Zero &&
+          candidateBeat.id !== beatId
+        ) {
+          replacingBeatIds.push(candidateBeat.id);
+        }
+      }
+    }
+    const speakerName =
+      typeof targetBeat.speakerName === ChatView.#StringType &&
+      targetBeat.speakerName.trim().length > ChatView.#Zero
+        ? targetBeat.speakerName.trim()
+        : (isNarratorSegment ? ChatView.#NarratorName : ChatView.#DefaultSpeakerName);
+    return {
+      turnId: lastTurn.id,
+      beatId,
+      speakerName,
+      isNarratorSegment,
+      replacingBeatIds,
+    };
+  }
+
+  /**
+   * @param {string} turnId
+   * @param {string} beatId
+   * @param {{speakerName?: string | null, isNarratorSegment?: boolean, replacingBeatIds?: Array<string> | Set<string>}} [options]
+   * @returns {void}
+   */
+  startBeatRegenerating(
+    turnId,
+    beatId,
+    { speakerName = null, isNarratorSegment = false, replacingBeatIds = [] } = {},
+  ) {
+    if (
+      !this.#hasCampaign ||
+      typeof turnId !== ChatView.#StringType ||
+      turnId.trim().length === ChatView.#Zero ||
+      typeof beatId !== ChatView.#StringType ||
+      beatId.trim().length === ChatView.#Zero
+    ) {
+      return;
+    }
+    this.#clearEditState();
+    const replacingSet = new Set();
+    if (Array.isArray(replacingBeatIds) || replacingBeatIds instanceof Set) {
+      for (const replacingId of replacingBeatIds) {
+        if (
+          typeof replacingId === ChatView.#StringType &&
+          replacingId.length > ChatView.#Zero &&
+          replacingId !== beatId
+        ) {
+          replacingSet.add(replacingId);
+        }
+      }
+    }
+    const matchingTurn = this.#turns.find((turn) => turn.id === turnId) ?? null;
+    const matchingBeat = Array.isArray(matchingTurn?.beats)
+      ? matchingTurn.beats.find((beat) => beat.id === beatId) ?? null
+      : null;
+    const resolvedSpeakerName =
+      typeof speakerName === ChatView.#StringType && speakerName.trim().length > ChatView.#Zero
+        ? speakerName.trim()
+        : (typeof matchingBeat?.speakerName === ChatView.#StringType &&
+            matchingBeat.speakerName.trim().length > ChatView.#Zero
+            ? matchingBeat.speakerName.trim()
+            : (isNarratorSegment ? ChatView.#NarratorName : ChatView.#DefaultSpeakerName));
+    const resolvedSpeakerType =
+      typeof matchingBeat?.speakerType === ChatView.#StringType && matchingBeat.speakerType.length > ChatView.#Zero
+        ? matchingBeat.speakerType
+        : (isNarratorSegment ? ChatView.#NarratorType : ChatView.#CharacterType);
+    this.#regeneratingBeatState = {
+      turnId,
+      beatId,
+      speakerType: resolvedSpeakerType,
+      characterId: matchingBeat?.characterId ?? null,
+      speakerName: resolvedSpeakerName,
+      phaseText: ChatView.#RegeneratingReplyStatusText,
+      segments: [],
+      isNarratorSegment: Boolean(isNarratorSegment),
+      replacingBeatIds: replacingSet,
+    };
+    this.#renderPreservingScroll();
+  }
+
+  /**
+   * @param {string} phaseText
+   * @returns {void}
+   */
+  updateBeatRegeneratingPhase(phaseText) {
+    if (this.#regeneratingBeatState === null) {
+      return;
+    }
+    if (typeof phaseText === ChatView.#StringType && phaseText.trim().length > ChatView.#Zero) {
+      this.#regeneratingBeatState.phaseText = phaseText.trim();
+    }
+    if (this.#regeneratingBeatState.segments.length === ChatView.#Zero) {
+      if (this.#regeneratingBeatStatusElement !== null) {
+        this.#regeneratingBeatStatusElement.textContent = this.#regeneratingBeatState.phaseText;
+      } else {
+        this.#renderPreservingScroll();
+      }
+    }
+  }
+
+  /**
+   * @param {{beatIndex?: number, speakerType?: string, speakerName?: string, delta?: string}} deltaPacket
+   * @returns {void}
+   */
+  appendBeatRegeneratingDelta(deltaPacket) {
+    if (
+      !this.#hasCampaign ||
+      this.#regeneratingBeatState === null ||
+      deltaPacket === null ||
+      typeof deltaPacket !== 'object'
+    ) {
+      return;
+    }
+    const beatIndex = Number.isInteger(deltaPacket.beatIndex) ? deltaPacket.beatIndex : ChatView.#Zero;
+    const speakerType =
+      typeof deltaPacket.speakerType === ChatView.#StringType && deltaPacket.speakerType.length > ChatView.#Zero
+        ? deltaPacket.speakerType
+        : ChatView.#NarratorType;
+    const speakerName =
+      typeof deltaPacket.speakerName === ChatView.#StringType && deltaPacket.speakerName.length > ChatView.#Zero
+        ? deltaPacket.speakerName
+        : this.#regeneratingBeatState.speakerName;
+    const deltaText = typeof deltaPacket.delta === ChatView.#StringType ? deltaPacket.delta : ChatView.#EmptyText;
+
+    const existingSegment =
+      this.#regeneratingBeatState.segments.find((segment) => segment.beatIndex === beatIndex) ?? null;
+    if (existingSegment === null) {
+      this.#regeneratingBeatState.segments.push({
+        beatIndex,
+        speakerType,
+        speakerName,
+        text: deltaText,
+      });
+      this.#regeneratingBeatState.segments.sort((leftSeg, rightSeg) => leftSeg.beatIndex - rightSeg.beatIndex);
+      if (this.#regeneratingBeatContainer !== null && this.#documentRef !== null) {
+        this.#populateRegeneratingBeatContainer();
+      } else {
+        this.#renderPreservingScroll();
+      }
+      return;
+    }
+    existingSegment.text += deltaText;
+    const proseElement = this.#regeneratingSegmentElements.get(beatIndex);
+    if (proseElement !== undefined && this.#documentRef !== null) {
+      BeatTextFormatter.renderInto(proseElement, existingSegment.text, this.#documentRef);
+    } else {
+      this.#renderPreservingScroll();
+    }
+  }
+
+  /**
+   * @returns {void}
+   */
+  resetBeatRegenerating() {
+    if (this.#regeneratingBeatState === null) {
+      return;
+    }
+    this.#regeneratingBeatState.segments = [];
+    this.#regeneratingBeatState.phaseText = ChatView.#RetryingReplyStatusText;
+    this.#regeneratingSegmentElements = new Map();
+    if (this.#regeneratingBeatContainer !== null && this.#documentRef !== null) {
+      this.#populateRegeneratingBeatContainer();
+    } else {
+      this.#renderPreservingScroll();
+    }
+  }
+
+  /**
+   * @returns {void}
+   */
+  clearBeatRegenerating() {
+    this.#resetRegeneratingBeatState();
+    this.#renderPreservingScroll();
+  }
+
+  /**
+   * @param {object} updatedTurn
+   * @returns {void}
+   */
+  commitBeatRegenerating(updatedTurn) {
+    this.#resetRegeneratingBeatState();
+    if (updatedTurn !== null && typeof updatedTurn === 'object') {
+      this.replaceTurn(updatedTurn);
+      return;
+    }
+    this.#renderPreservingScroll();
   }
 
   /**
@@ -1263,7 +1550,7 @@ export class ChatView {
     });
     actionsRow.append(promptBtn);
 
-    const isDisabled = this.#actionBusy || this.#streamingState !== null;
+    const isDisabled = this.#isTurnStreamingOrBusy();
 
     if (this.#onRegenerateSceneImage !== null) {
       const regenBtn = this.#documentRef.createElement(ChatView.#Tag.Button);
@@ -1273,7 +1560,7 @@ export class ChatView {
       regenBtn.textContent = cfg.RegenerateButtonText;
       regenBtn.disabled = isDisabled;
       regenBtn.addEventListener(ChatView.#Event.Click, () => {
-        if (!this.#actionBusy && this.#streamingState === null) {
+        if (!this.#isTurnStreamingOrBusy()) {
           this.#onRegenerateSceneImage(imageMeta, regenBtn);
         }
       });
@@ -1300,7 +1587,7 @@ export class ChatView {
       deleteBtn.textContent = cfg.DeleteButtonText;
       deleteBtn.disabled = isDisabled;
       deleteBtn.addEventListener(ChatView.#Event.Click, () => {
-        if (!this.#actionBusy && this.#streamingState === null) {
+        if (!this.#isTurnStreamingOrBusy()) {
           this.#onDeleteSceneImage(imageMeta);
         }
       });
@@ -1356,6 +1643,9 @@ export class ChatView {
     this.#streamingListElement = null;
     this.#streamingPlaceholderCard = null;
     this.#streamingPlaceholderList = null;
+    this.#regeneratingBeatContainer = null;
+    this.#regeneratingBeatStatusElement = null;
+    this.#regeneratingSegmentElements = new Map();
 
     const nodes = [];
 
@@ -1475,12 +1765,19 @@ export class ChatView {
             speakerName: turn.role === ChatView.#UserRole ? ChatView.#PlayerDisplayName : ChatView.#NarratorName,
             text: turn.rawText ?? ChatView.#EmptyText,
           }];
+      const isLatestRegenerableTurn = canRegenerateOrDeleteLast && turn.id === lastVisibleTurn.id;
       const showTurnActions =
-        canRegenerateOrDeleteLast &&
-        turn.id === lastVisibleTurn.id &&
-        this.#streamingState === null;
+        isLatestRegenerableTurn &&
+        this.#streamingState === null &&
+        this.#regeneratingBeatState === null;
       const isFlashbackTurn = turn.flashbackId !== null && turn.flashbackId !== undefined;
       const hideRegenerate = ChatView.#isFlashbackExitTurn(turn);
+      const showBeatRegenerateButtons =
+        isLatestRegenerableTurn &&
+        this.#streamingState === null &&
+        !hideRegenerate &&
+        isEnsemble &&
+        beats.length > ChatView.#One;
 
       const showOocPill =
         turn.role === ChatView.#UserRole ||
@@ -1491,6 +1788,15 @@ export class ChatView {
         for (let beatIndex = ChatView.#Zero; beatIndex < beats.length; beatIndex += ChatView.#One) {
           const beat = beats[beatIndex];
           const isEditingBeat = this.#editingTurnId === turn.id && this.#editingBeatIndex === beatIndex;
+          const isRegeneratingBeat =
+            this.#regeneratingBeatState !== null &&
+            this.#regeneratingBeatState.turnId === turn.id &&
+            this.#regeneratingBeatState.beatId === beat.id;
+          const isReplacingBeat =
+            this.#regeneratingBeatState !== null &&
+            this.#regeneratingBeatState.turnId === turn.id &&
+            typeof beat.id === ChatView.#StringType &&
+            this.#regeneratingBeatState.replacingBeatIds.has(beat.id);
           const beatCard = this.#documentRef.createElement(ChatView.#Tag.Article);
           const cardClasses = [ChatView.#TurnCardClass, ChatView.#BeatCardClass];
           if (beatIndex > ChatView.#Zero) {
@@ -1505,6 +1811,12 @@ export class ChatView {
           this.#applySpeakerCardClasses(cardClasses, speakerInfo);
           if (isEditingBeat) {
             cardClasses.push(ChatView.#TurnCardEditingClass);
+          }
+          if (isRegeneratingBeat) {
+            cardClasses.push(ChatView.#TurnCardRegeneratingClass);
+          }
+          if (isReplacingBeat) {
+            cardClasses.push(ChatView.#TurnCardReplacingClass);
           }
           if (isFlashbackTurn) {
             cardClasses.push(ChatView.#TurnCardFlashbackClass);
@@ -1525,15 +1837,18 @@ export class ChatView {
             }
             header.append(metaLeft);
             if (!isEditingBeat) {
-              const editTrigger = this.#createEditButton(() => {
-                this.#editingTurnId = turn.id;
-                this.#editingBeatId = beat.id ?? null;
-                this.#editingBeatIndex = beatIndex;
-                this.#editingText = beat.text ?? ChatView.#EmptyText;
-                this.#editError = ChatView.#EmptyText;
-                this.render();
+              this.#appendHeaderActions(header, {
+                beat,
+                canRegenerateBeat: showBeatRegenerateButtons && ChatView.#isEligibleBeatForRegenerate(beat),
+                onEdit: () => {
+                  this.#editingTurnId = turn.id;
+                  this.#editingBeatId = beat.id ?? null;
+                  this.#editingBeatIndex = beatIndex;
+                  this.#editingText = beat.text ?? ChatView.#EmptyText;
+                  this.#editError = ChatView.#EmptyText;
+                  this.render();
+                },
               });
-              header.append(editTrigger);
             }
             beatCard.append(header);
           }
@@ -1547,6 +1862,12 @@ export class ChatView {
 
           if (isEditingBeat) {
             beatCard.append(this.#createInlineEditor(turn, beats, false));
+          } else if (isRegeneratingBeat) {
+            const beatList = this.#documentRef.createElement(ChatView.#Tag.Div);
+            beatList.className = ChatView.#BeatListClass;
+            this.#regeneratingBeatContainer = beatList;
+            this.#populateRegeneratingBeatContainer();
+            beatCard.append(beatList);
           } else {
             const beatList = this.#documentRef.createElement(ChatView.#Tag.Div);
             beatList.className = ChatView.#BeatListClass;
@@ -1581,16 +1902,17 @@ export class ChatView {
         const metaLeft = this.#createTurnMeta(turn);
         header.append(metaLeft);
         if (!isEditingTurn) {
-          const editTrigger = this.#createEditButton(() => {
-            const firstBeat = beats[ChatView.#Zero];
-            this.#editingTurnId = turn.id;
-            this.#editingBeatId = firstBeat.id ?? null;
-            this.#editingBeatIndex = ChatView.#Zero;
-            this.#editingText = firstBeat.text ?? turn.rawText ?? ChatView.#EmptyText;
-            this.#editError = ChatView.#EmptyText;
-            this.render();
+          this.#appendHeaderActions(header, {
+            onEdit: () => {
+              const firstBeat = beats[ChatView.#Zero];
+              this.#editingTurnId = turn.id;
+              this.#editingBeatId = firstBeat.id ?? null;
+              this.#editingBeatIndex = ChatView.#Zero;
+              this.#editingText = firstBeat.text ?? turn.rawText ?? ChatView.#EmptyText;
+              this.#editError = ChatView.#EmptyText;
+              this.render();
+            },
           });
-          header.append(editTrigger);
         }
         turnCard.append(header);
 
@@ -2080,6 +2402,172 @@ export class ChatView {
   /**
    * @returns {void}
    */
+  #resetRegeneratingBeatState() {
+    this.#regeneratingBeatState = null;
+    this.#regeneratingBeatContainer = null;
+    this.#regeneratingBeatStatusElement = null;
+    this.#regeneratingSegmentElements = new Map();
+  }
+
+  /**
+   * @returns {void}
+   */
+  #populateRegeneratingBeatContainer() {
+    if (
+      this.#regeneratingBeatContainer === null ||
+      this.#regeneratingBeatState === null ||
+      this.#documentRef === null
+    ) {
+      return;
+    }
+    this.#regeneratingBeatStatusElement = null;
+    this.#regeneratingSegmentElements = new Map();
+    const state = this.#regeneratingBeatState;
+
+    if (state.segments.length === ChatView.#Zero) {
+      const statusEl = this.#documentRef.createElement(ChatView.#Tag.Div);
+      statusEl.className = ChatView.#BeatRegeneratingStatusClass;
+      statusEl.setAttribute(ChatView.#RoleAttr, ChatView.#StatusRole);
+      statusEl.textContent = state.phaseText;
+      this.#regeneratingBeatStatusElement = statusEl;
+
+      const rendered = this.#createBeatRow({
+        speakerType: state.speakerType,
+        characterId: state.characterId,
+        slug: null,
+        speakerName: state.speakerName,
+        text: ChatView.#EmptyText,
+        plainText: true,
+      });
+      rendered.textElement.append(statusEl);
+      this.#regeneratingBeatContainer.replaceChildren(rendered.rowElement);
+      return;
+    }
+
+    const hasMultipleSegments = state.segments.length > ChatView.#One;
+    const segmentRows = [];
+    for (const segment of state.segments) {
+      const useTargetIdentity = !state.isNarratorSegment && !hasMultipleSegments;
+      const rendered = this.#createBeatRow({
+        speakerType: useTargetIdentity ? state.speakerType : segment.speakerType,
+        characterId: useTargetIdentity ? state.characterId : null,
+        slug: null,
+        speakerName: useTargetIdentity ? state.speakerName : segment.speakerName,
+        text: segment.text,
+      });
+      if (hasMultipleSegments && segment.speakerType === ChatView.#NarratorType) {
+        const narratorLabel = this.#documentRef.createElement(ChatView.#Tag.Div);
+        narratorLabel.className = ChatView.#BeatSpeakerClass;
+        narratorLabel.textContent = segment.speakerName;
+        const bodyElement = rendered.textElement.parentNode;
+        if (bodyElement !== null && typeof bodyElement.replaceChildren === ChatView.#FunctionType) {
+          bodyElement.replaceChildren(narratorLabel, rendered.textElement);
+        }
+      }
+      this.#regeneratingSegmentElements.set(segment.beatIndex, rendered.textElement);
+      segmentRows.push(rendered.rowElement);
+    }
+    this.#regeneratingBeatContainer.replaceChildren(...segmentRows);
+  }
+
+  /**
+   * @returns {boolean}
+   */
+  #isTurnStreamingOrBusy() {
+    return this.#streamingState !== null || this.#regeneratingBeatState !== null || this.#actionBusy;
+  }
+
+  /**
+   * @returns {boolean}
+   */
+  #isCardActionDisabled() {
+    return this.#isTurnStreamingOrBusy() || this.#savingEdit;
+  }
+
+  /**
+   * @param {object | null} beat
+   * @returns {boolean}
+   */
+  static #isCastCharacterBeat(beat) {
+    return (
+      beat !== null &&
+      typeof beat === 'object' &&
+      beat.speakerType === ChatView.#CharacterType &&
+      beat.characterId !== null &&
+      beat.characterId !== undefined &&
+      (typeof beat.characterId !== ChatView.#StringType || beat.characterId.trim().length > ChatView.#Zero)
+    );
+  }
+
+  /**
+   * @param {object | null} beat
+   * @returns {boolean}
+   */
+  static #isEligibleBeatForRegenerate(beat) {
+    if (
+      beat === null ||
+      typeof beat !== 'object' ||
+      typeof beat.id !== ChatView.#StringType ||
+      beat.id.trim().length === ChatView.#Zero
+    ) {
+      return false;
+    }
+    return beat.speakerType === ChatView.#NarratorType || ChatView.#isCastCharacterBeat(beat);
+  }
+
+  /**
+   * @param {HTMLElement} header
+   * @param {{onEdit: () => void, beat?: object | null, canRegenerateBeat?: boolean}} options
+   * @returns {void}
+   */
+  #appendHeaderActions(header, { onEdit, beat = null, canRegenerateBeat = false }) {
+    const editTrigger = this.#documentRef.createElement(ChatView.#Tag.Button);
+    editTrigger.type = ChatView.#ButtonType;
+    editTrigger.className = ChatView.#ButtonGhostCompactClass;
+    editTrigger.textContent = ChatView.#EditButtonText;
+    editTrigger.disabled = this.#isCardActionDisabled();
+    editTrigger.addEventListener(ChatView.#Event.Click, () => {
+      if (this.#isCardActionDisabled()) {
+        return;
+      }
+      onEdit();
+    });
+
+    if (!canRegenerateBeat || beat === null) {
+      header.append(editTrigger);
+      return;
+    }
+
+    const actionsGroup = this.#documentRef.createElement(ChatView.#Tag.Div);
+    actionsGroup.className = ChatView.#TurnHeaderActionsClass;
+
+    const speakerLabel =
+      typeof beat.speakerName === ChatView.#StringType && beat.speakerName.trim().length > ChatView.#Zero
+        ? beat.speakerName.trim()
+        : (beat.speakerType === ChatView.#NarratorType ? ChatView.#NarratorName : ChatView.#DefaultSpeakerName);
+    const regenBeatBtn = this.#documentRef.createElement(ChatView.#Tag.Button);
+    regenBeatBtn.type = ChatView.#ButtonType;
+    regenBeatBtn.className = ChatView.#ButtonGhostCompactClass;
+    regenBeatBtn.textContent = ChatView.#RegenerateReplyButtonText;
+    regenBeatBtn.setAttribute(
+      ChatView.#AriaLabelAttr,
+      `${ChatView.#RegenerateReplyAriaPrefix}${speakerLabel}${ChatView.#RegenerateReplyAriaSuffix}`,
+    );
+    regenBeatBtn.disabled = this.#isCardActionDisabled();
+    regenBeatBtn.addEventListener(ChatView.#Event.Click, () => {
+      if (this.#isCardActionDisabled() || this.#onRegenerateBeat === null) {
+        return;
+      }
+      void this.#onRegenerateBeat(beat.id);
+    });
+
+    actionsGroup.append(regenBeatBtn, editTrigger);
+    header.append(actionsGroup);
+  }
+
+  /**
+   * @returns {void}
+   */
   #clearEditState() {
     this.#editingTurnId = null;
     this.#editingBeatId = null;
@@ -2120,25 +2608,6 @@ export class ChatView {
     }
 
     return metaLeft;
-  }
-
-  /**
-   * @param {() => void} onClick
-   * @returns {HTMLElement}
-   */
-  #createEditButton(onClick) {
-    const editTrigger = this.#documentRef.createElement(ChatView.#Tag.Button);
-    editTrigger.type = ChatView.#ButtonType;
-    editTrigger.className = ChatView.#ButtonGhostCompactClass;
-    editTrigger.textContent = ChatView.#EditButtonText;
-    editTrigger.disabled = this.#streamingState !== null || this.#actionBusy || this.#savingEdit;
-    editTrigger.addEventListener(ChatView.#Event.Click, () => {
-      if (this.#streamingState !== null || this.#actionBusy || this.#savingEdit) {
-        return;
-      }
-      onClick();
-    });
-    return editTrigger;
   }
 
   /**

@@ -1230,6 +1230,20 @@ textarea.field-control {
   transition: box-shadow var(--transition-fast), outline-color var(--transition-fast);
 }
 
+.turn-card.turn-card-regenerating,
+.turn-card.beat-card-narrator.turn-card-regenerating {
+  border: 1px solid var(--border-accent);
+  border-radius: var(--radius-md);
+  box-shadow: var(--highlight-ring-shadow);
+  transition: box-shadow var(--transition-fast), border-color var(--transition-fast);
+}
+
+.turn-card.turn-card-replacing,
+.turn-card.beat-card-continuation.turn-card-replacing {
+  opacity: 0.55;
+  transition: opacity var(--transition-fast);
+}
+
 .turn-card.beat-card-narrator .beat-action {
   color: var(--narrator-action);
 }
@@ -1364,6 +1378,24 @@ textarea.field-control {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+  min-width: 0;
+}
+
+.turn-header-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  max-width: 100%;
+}
+
+.beat-regenerating-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  font-style: italic;
 }
 
 .turn-ooc-pill {
@@ -4171,7 +4203,8 @@ textarea.field-control {
   }
 
   .turn-card:hover .turn-meta-bar,
-  .turn-card:focus-within .turn-meta-bar {
+  .turn-card:focus-within .turn-meta-bar,
+  .turn-card.turn-card-regenerating .turn-meta-bar {
     opacity: 1;
   }
 }

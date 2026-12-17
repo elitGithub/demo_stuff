@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-17  
 **Design Spec:** `docs/superpowers/specs/2026-12-17-degenerate-output-guard-and-beat-regenerate-design.md`  
-**Status:** Ready for approval (execution held pending operator go signal)
+**Status:** Done (Tasks 1–3; Task 1: `4327fc3`, Task 2: `14450e4`, Task 3 commit-ready)
 
 ## Ground Rules & Code-Law Checklist (Applies to Every Task)
 

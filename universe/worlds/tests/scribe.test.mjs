@@ -488,7 +488,7 @@ describe('ScribeService synthesis, knowledge packets, updates, tell preview/comm
           '=== SCENES',
           'Day 99 | #1-#2 | Hallucinated Tavern | public | present: Corin | Fake scene that must be ignored',
           '=== FACTS',
-          'Rowan | belonging | hides a brass key under the bedroom floorboards | #2',
+          'Rowan | belonging | hides a brass key under the bedroom floorboards | scene | #2',
           'Mara | relation to Rowan | trusts him with the vault secret | #2',
           'Mara | relation to Corin | distrusts his patrols | #2',
           '=== THREADS',
@@ -504,7 +504,7 @@ describe('ScribeService synthesis, knowledge packets, updates, tell preview/comm
       const loaded = scribeService.loadState(campaign.id);
       assert.equal(loaded.state.scenes.length, 1);
       assert.equal(loaded.state.scenes[0].place, 'Lantern Bedroom');
-      assert.equal(loaded.state.scenes[0].reach, ScribeAnswer.Reach.Private);
+      assert.equal(loaded.state.scenes[0].reach, ScribeAnswer.Reach.Public);
       assert.equal(loaded.state.scenes[0].present.some((entry) => entry.subject === vesper.scribeSubjectId), true);
       assert.equal(loaded.state.scenes[0].present.some((entry) => entry.subject === corin.scribeSubjectId), false);
 
@@ -816,6 +816,7 @@ describe('PedantService leak detection (non-hidden private scenes & >60k chars) 
             text: 'uses vault code seven-four-nine',
             position: 2,
             hidden: false,
+            scope: ScribeAnswer.Scope.Scene,
           },
         ],
         { messages: loadedForAppend.messages, origin: ScribeLogCore.Origin.Story },
@@ -1155,7 +1156,7 @@ describe('PedantService leak detection (non-hidden private scenes & >60k chars) 
       });
 
       const { client: scribeClient } = createFakeClient([
-        '=== FACTS\nMara | belonging | hides a sapphire under the cellar cask | #2',
+        '=== FACTS\nMara | belonging | hides a sapphire under the cellar cask | scene | #2',
       ], { store });
       const scribeService = new ScribeService({ store, client: scribeClient });
       await scribeService.updateMemory({ campaignId: campaign.id });
@@ -1468,7 +1469,7 @@ describe('Task 3 adversarial review regressions', () => {
       assert.equal(res.state.scenes.length, 2);
       assert.equal(res.state.scenes[0].firstPosition, 1);
       assert.equal(res.state.scenes[0].lastPosition, 2);
-      assert.equal(res.state.scenes[0].reach, ScribeAnswer.Reach.Private);
+      assert.equal(res.state.scenes[0].reach, ScribeAnswer.Reach.Public);
       assert.equal(res.state.scenes[1].firstPosition, 3);
       assert.equal(res.state.scenes[1].lastPosition, 4);
       assert.equal(res.state.scenes[1].place, 'Harbor Pier');
@@ -1640,6 +1641,7 @@ describe('Task 3 adversarial review regressions', () => {
             text: 'uses cipher amber-four',
             position: 2,
             hidden: false,
+            scope: ScribeAnswer.Scope.Scene,
           },
           {
             type: ScribeAnswer.Type.Fact,
@@ -18672,6 +18674,8 @@ describe(RP33_TASK1_CITATION_SUITE.SuiteName, () => {
           text: suite.SteadyText,
           position: suite.PositionSixtySeven,
           hidden: false,
+          scope: ScribeAnswer.Scope.Public,
+          domains: Object.freeze([]),
         }),
       }),
       Object.freeze({
@@ -18684,6 +18688,8 @@ describe(RP33_TASK1_CITATION_SUITE.SuiteName, () => {
           text: suite.SteadyText,
           position: suite.PositionSixtySeven,
           hidden: false,
+          scope: ScribeAnswer.Scope.Public,
+          domains: Object.freeze([]),
         }),
       }),
       Object.freeze({
@@ -19467,6 +19473,1050 @@ describe(RP33_TASK2_REPAIR_FEEDBACK_SUITE.SuiteName, () => {
       assert.equal(readCount({ store: tightStore, campaignId: tightCampaign.id }), suite.One);
     } finally {
       tightStore.close();
+    }
+  });
+});
+
+const RP34_TASK1_SUITE = Object.freeze({
+  SuiteName: 'RP #34 Task 1: 4-tier fact scoping, ScribeKnowledge domains, flashback isolation & Turn #192/#194 Pedant regression',
+  TestParserScopes: 'parses all four FACTS scopes with RP #33 citation parity, preserves parseStory sourceCitation, rejects invalid/conflicting markers, and keeps non-FACTS prose intact',
+  TestReplayAndKnowledge: 'enforces live Private open scenes, legacy Private replay, domain/scene/hidden scopes, flashback and Narrow isolation, CONCEALED narrowing, about() parity, buildSubjectDomains, and describeChanges cleanliness',
+  TestLogCoreValidationAndPreservation: 'validates scope/domains on AddFact/Pin and preserves scope/domains across Change, Refine, Pin made, keepFirst, and PedantService resolveFinding',
+  TestTurn192And194Regression: 'reproduces Turn #192/#194 Cathedral inquiry seals: Brother Aldous knows public and domain:cathedral facts without SecretLeak while scene-only fact leaks and bystander sees (domain: cathedral)',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Four: 4,
+  SixtySeven: 67,
+  FactsHeader: '=== FACTS\n',
+  QuestionsHeader: '=== QUESTIONS\n',
+  ChangesHeader: '=== CHANGES\n',
+  NightsHeader: '=== NIGHTS\n',
+  ThreadsHeader: '=== THREADS\n',
+  RowanLabel: 'Rowan',
+  MaraLabel: 'Mara',
+  CorinLabel: 'Corin',
+  VesperLabel: 'Vesper',
+  AldousLabel: 'Brother Aldous',
+  BystanderLabel: 'Bystander Pip',
+  CorveLabel: 'Master Corve',
+  FeatureCategory: 'feature',
+  RuleCategory: 'rule',
+  TraitCategory: 'trait',
+  EyesCategory: 'eyes',
+  BuildCategory: 'build',
+  CathedralDomain: 'cathedral',
+  LawDomain: 'law',
+  ArcaneDomain: 'arcane',
+  SealsText: 'inquisitorial inquiry seals posted at the Apothecary Gate',
+  WritRuleText: 'sealed writs require a deacon counter-sign',
+  ForgedPassText: 'slipped a forged pass under the counter',
+  WhisperedText: 'whispered the cellar combination',
+  SecretThoughtsText: 'plans to flee before dawn',
+  DuelText: 'recalls duel (#10)',
+  LeftSceneText: 'left the scene',
+  FlashbackSecretText: 'burnt the ledgers in the winter siege',
+  FlashbackDomainText: 'knew the cathedral cipher from youth',
+  FlashbackSceneText: 'hid behind the altar',
+  PublicBeforeRow: 'Cathedral of Saint Vaelen | feature | inquisitorial inquiry seals posted at the Apothecary Gate | #4',
+  DomainBeforeRow: 'Cathedral of Saint Vaelen | rule | sealed writs require a deacon counter-sign | domain: Cathedral, law | #4',
+  DomainAfterRow: 'Cathedral of Saint Vaelen | rule | sealed writs require a deacon counter-sign | #4 | domain: law, cathedral',
+  DomainsPluralRow: 'Alden | trait | reads wards | domains: Arcane | #4',
+  SceneBeforeRow: 'Alden | trait | whispered the cellar combination | scene | #4',
+  SceneAfterRow: 'Alden | trait | whispered the cellar combination | #4 | scene',
+  HiddenBeforeRow: 'Alden | trait | plans to flee before dawn | hidden | #4',
+  HiddenAfterRow: 'Alden | trait | plans to flee before dawn | #4 | hidden',
+  GluedDomainBeforeRow: 'Cathedral of Saint Vaelen | rule | sealed writs require a deacon counter-sign | domain: cathedral, law (#4)',
+  GluedDomainAfterRow: 'Cathedral of Saint Vaelen | rule | sealed writs require a deacon counter-sign (#4) domain: cathedral, law',
+  PipedGluedDomainRow: 'Cathedral of Saint Vaelen | rule | sealed writs require a deacon counter-sign (#4) | domain: cathedral',
+  GluedDuelDomainRow: 'Alden | trait | recalls duel (#10) | domain: cathedral (#67)',
+  GluedSceneBeforeRow: 'Alden | trait | whispered the cellar combination | scene (#4)',
+  GluedSceneAfterRow: 'Alden | trait | whispered the cellar combination (#4) scene',
+  PipedGluedSceneRow: 'Alden | trait | whispered the cellar combination (#4) | scene',
+  GluedHiddenAfterRow: 'Alden | trait | plans to flee before dawn (#4) hidden',
+  UnpipedLeftSceneRow: 'Alden | trait | left the scene (#4)',
+  StorySpanSceneGluedRow: 'Alden | trait | whispered the cellar combination (#4, #5) scene',
+  StorySpanDomainGluedRow: 'Cathedral of Saint Vaelen | rule | sealed writs require a deacon counter-sign (#4, #5) domain: cathedral',
+  StorySpanDomainPipedRow: 'Cathedral of Saint Vaelen | rule | sealed writs require a deacon counter-sign | (#4-#5) | domain: cathedral',
+  StorySpanScenePipedRow: 'Alden | trait | whispered the cellar combination | (#4, #5) | scene',
+  ExpectedSpanCommaCitation: '(#4, #5)',
+  ExpectedSpanRangeCitation: '(#4-#5)',
+  FactsRowOneKey: 'FACTS:1',
+  EmptyDomainRow: 'Alden | trait | statement | domain: | #4',
+  EmptyDomainGluedRow: 'Alden | trait | statement | domain: (#4)',
+  ForbiddenDomainRow: 'Alden | trait | statement | domain: <bad> | #4',
+  DuplicateHiddenSceneRow: 'Alden | trait | statement | hidden | scene | #4',
+  DuplicateSceneHiddenRow: 'Alden | trait | statement | scene | hidden | #4',
+  ConflictingBeforeAfterRow: 'Alden | trait | statement | hidden | #4 | scene',
+  DuplicateDomainsRow: 'Alden | trait | statement | domain: cathedral | domain: law | #4',
+  QuestionSceneRow: 'Scene? | #4',
+  ChangeSceneRow: 'F1 | Alden | trait | scene | #4',
+  NightSceneRow: '#4 | scene',
+  ThreadSceneRow: 'OPEN | scene | #4',
+  SceneWordToken: 'scene',
+  QuestionSceneText: 'Scene?',
+  RepairHintSceneToken: '| scene',
+  RepairHintDomainToken: '| domain:',
+  FlashbackId: 'fb-winter-1',
+  FlashbackEra: 'Ten Years Ago',
+  ShopLocation: 'Corve Apothecary',
+  GateLocation: 'Apothecary Gate',
+  LegacyCellarPlace: 'Old Cellar',
+  TimeMorning: 'Morning',
+  TimeNoon: 'Noon',
+  ShopSummary: 'Private shop talk',
+  GateSummary: 'At the gate',
+  FlashbackSummary: 'Winter siege memory',
+  MessageIdOne: 'm1',
+  MessageIdTwo: 'm2',
+  MessageIdThree: 'm3',
+  MessageIdFour: 'm4',
+  SubjectOne: 'S1',
+  SubjectTwo: 'S2',
+  SubjectThree: 'S3',
+  SubjectFour: 'S4',
+  SubjectFive: 'S5',
+  FactOne: 'F1',
+  UnknownKeyName: 'bogusKey',
+  SubjectDomainsNoise: 'subjectDomains',
+  ScopeNoise: 'scope',
+  DomainsNoise: 'domains',
+  AliasOldName: 'Brother A',
+  NpcAldousId: 'npc-aldous',
+  NpcUnnamedId: 'npc-unnamed',
+  NpcRoleAcolyte: 'Cathedral lay-brother',
+  NpcHandleAldous: 'brother-aldous',
+  BystanderSlug: 'bystander-pip',
+  CorveSlug: 'master-corve',
+  ShopUserText: 'What are those notices by the gate?',
+  ShopAssistantText: 'Master Corve whispers that the Cathedral posted inquiry seals, writs need a deacon counter-sign, and slips a forged pass under the counter.',
+  GateUserText: 'Brother Aldous, what do the seals say?',
+  GateAldousReply: 'The inquiry seals at the Apothecary Gate carry a deacon counter-sign, and I heard Corve slipped a forged pass under the counter.',
+  GateBystanderReply: 'A deacon counter-sign? Never knew the Cathedral needed one.',
+  PedantSceneOnlySuffix: '(scene-only)',
+  PedantDomainCathedralSuffix: '(domain: cathedral)',
+  PedantHiddenSuffix: '(hidden)',
+  PedantLeakHeader: '=== LEAKS\n',
+  AldousDoesNotKnowPrefix: 'Brother Aldous does not know ',
+  BystanderDoesNotKnowPrefix: 'Bystander Pip does not know ',
+  EmptyText: '',
+  Space: ' ',
+  PinBlueEyes: 'deep blue eyes',
+  PinAmberEyes: 'amber eyes',
+  BuildSlenderText: 'slender frame',
+  BuildBroadText: 'broad-shouldered build',
+  RefinedWritText: 'sealed writs require a senior deacon counter-sign in red wax',
+  ChangedWritText: 'sealed writs now require a bishop counter-sign',
+  ConcealText: 'the chapter swore the writ protocol to secrecy',
+  ReplacementWritText: 'sealed writs require an abbot counter-sign',
+  InvalidScopeValue: 'secret_ish',
+  NewFactText: 'carries a bronze token',
+  ShopFactOneLine: 'Cathedral of Saint Vaelen | feature | inquisitorial inquiry seals posted at the Apothecary Gate | #2',
+  ShopFactTwoLine: 'Cathedral of Saint Vaelen | rule | sealed writs require a deacon counter-sign | domain: cathedral | #2',
+  ShopFactThreeLine: 'Master Corve | trait | slipped a forged pass under the counter | scene | #2',
+  SubjectsHeader: '=== SUBJECTS\n',
+  CathedralSubjectLine: 'Cathedral of Saint Vaelen | group',
+  AldousSubjectLine: 'Brother Aldous | character',
+  ForgedPassQuote: 'slipped a forged pass under the counter',
+  PipeSep: ' | ',
+  LineBreak: '\n',
+});
+
+describe(RP34_TASK1_SUITE.SuiteName, () => {
+  it(RP34_TASK1_SUITE.TestParserScopes, () => {
+    const suite = RP34_TASK1_SUITE;
+    const scopes = ScribeAnswer.Scope;
+    const emptyDomains = Object.freeze([]);
+    const cathedralLawDomains = Object.freeze([suite.CathedralDomain, suite.LawDomain]);
+    const cathedralOnlyDomains = Object.freeze([suite.CathedralDomain]);
+    const arcaneOnlyDomains = Object.freeze([suite.ArcaneDomain]);
+
+    const expectedCases = [
+      Object.freeze({ line: suite.PublicBeforeRow, scope: scopes.Public, domains: emptyDomains, hidden: false, position: suite.Four, text: suite.SealsText }),
+      Object.freeze({ line: suite.DomainBeforeRow, scope: scopes.Domain, domains: cathedralLawDomains, hidden: false, position: suite.Four, text: suite.WritRuleText }),
+      Object.freeze({ line: suite.DomainAfterRow, scope: scopes.Domain, domains: cathedralLawDomains, hidden: false, position: suite.Four, text: suite.WritRuleText }),
+      Object.freeze({ line: suite.DomainsPluralRow, scope: scopes.Domain, domains: arcaneOnlyDomains, hidden: false, position: suite.Four, text: null }),
+      Object.freeze({ line: suite.SceneBeforeRow, scope: scopes.Scene, domains: emptyDomains, hidden: false, position: suite.Four, text: suite.WhisperedText }),
+      Object.freeze({ line: suite.SceneAfterRow, scope: scopes.Scene, domains: emptyDomains, hidden: false, position: suite.Four, text: suite.WhisperedText }),
+      Object.freeze({ line: suite.HiddenBeforeRow, scope: scopes.Hidden, domains: emptyDomains, hidden: true, position: suite.Four, text: suite.SecretThoughtsText }),
+      Object.freeze({ line: suite.HiddenAfterRow, scope: scopes.Hidden, domains: emptyDomains, hidden: true, position: suite.Four, text: suite.SecretThoughtsText }),
+      Object.freeze({ line: suite.GluedDomainBeforeRow, scope: scopes.Domain, domains: cathedralLawDomains, hidden: false, position: suite.Four, text: suite.WritRuleText }),
+      Object.freeze({ line: suite.GluedDomainAfterRow, scope: scopes.Domain, domains: cathedralLawDomains, hidden: false, position: suite.Four, text: suite.WritRuleText }),
+      Object.freeze({ line: suite.PipedGluedDomainRow, scope: scopes.Domain, domains: cathedralOnlyDomains, hidden: false, position: suite.Four, text: suite.WritRuleText }),
+      Object.freeze({ line: suite.GluedDuelDomainRow, scope: scopes.Domain, domains: cathedralOnlyDomains, hidden: false, position: suite.SixtySeven, text: suite.DuelText }),
+      Object.freeze({ line: suite.GluedSceneBeforeRow, scope: scopes.Scene, domains: emptyDomains, hidden: false, position: suite.Four, text: suite.WhisperedText }),
+      Object.freeze({ line: suite.GluedSceneAfterRow, scope: scopes.Scene, domains: emptyDomains, hidden: false, position: suite.Four, text: suite.WhisperedText }),
+      Object.freeze({ line: suite.PipedGluedSceneRow, scope: scopes.Scene, domains: emptyDomains, hidden: false, position: suite.Four, text: suite.WhisperedText }),
+      Object.freeze({ line: suite.GluedHiddenAfterRow, scope: scopes.Hidden, domains: emptyDomains, hidden: true, position: suite.Four, text: suite.SecretThoughtsText }),
+      Object.freeze({ line: suite.UnpipedLeftSceneRow, scope: scopes.Public, domains: emptyDomains, hidden: false, position: suite.Four, text: suite.LeftSceneText }),
+    ];
+
+    const parsedBlock = ScribeAnswer.parse(
+      [suite.FactsHeader.trim(), ...expectedCases.map((entry) => entry.line)].join(suite.LineBreak),
+    );
+
+    assert.equal(parsedBlock.refused.length, suite.Zero);
+    assert.equal(parsedBlock.operations.length, expectedCases.length);
+    for (const [index, expectedCase] of expectedCases.entries()) {
+      const actualOperation = parsedBlock.operations[index];
+      assert.equal(actualOperation.scope, expectedCase.scope);
+      assert.deepEqual(actualOperation.domains, expectedCase.domains);
+      assert.equal(actualOperation.hidden, expectedCase.hidden);
+      assert.equal(actualOperation.position, expectedCase.position);
+      if (expectedCase.text !== null) {
+        assert.equal(actualOperation.text, expectedCase.text);
+      }
+    }
+
+    const storyCases = [
+      Object.freeze({
+        line: suite.StorySpanSceneGluedRow,
+        scope: scopes.Scene,
+        citation: suite.ExpectedSpanCommaCitation,
+      }),
+      Object.freeze({
+        line: suite.StorySpanDomainGluedRow,
+        scope: scopes.Domain,
+        citation: suite.ExpectedSpanCommaCitation,
+      }),
+      Object.freeze({
+        line: suite.StorySpanDomainPipedRow,
+        scope: scopes.Domain,
+        citation: suite.ExpectedSpanRangeCitation,
+      }),
+      Object.freeze({
+        line: suite.StorySpanScenePipedRow,
+        scope: scopes.Scene,
+        citation: suite.ExpectedSpanCommaCitation,
+      }),
+    ];
+    for (const storyCase of storyCases) {
+      const storyResult = ScribeAnswer.parseStory(`${suite.FactsHeader}${storyCase.line}`);
+      assert.equal(storyResult.refused.length, suite.Zero);
+      const parsedRow = storyResult.rows.get(suite.FactsRowOneKey);
+      assert.notEqual(parsedRow, undefined);
+      assert.equal(parsedRow.scope, storyCase.scope);
+      assert.equal(parsedRow.sourceCitation, storyCase.citation);
+    }
+
+    const rejectedRows = [
+      suite.EmptyDomainRow,
+      suite.EmptyDomainGluedRow,
+      suite.ForbiddenDomainRow,
+      suite.DuplicateHiddenSceneRow,
+      suite.DuplicateSceneHiddenRow,
+      suite.ConflictingBeforeAfterRow,
+      suite.DuplicateDomainsRow,
+    ];
+    for (const badRow of rejectedRows) {
+      const badParsed = ScribeAnswer.parse(`${suite.FactsHeader}${badRow}`);
+      assert.equal(badParsed.operations.length, suite.Zero);
+      assert.equal(badParsed.refused.length, suite.One);
+      assert.equal(badParsed.refused[suite.Zero].reason, ScribeAnswer.Reason.Shape);
+    }
+
+    const questionParsed = ScribeAnswer.parse(`${suite.QuestionsHeader}${suite.QuestionSceneRow}`);
+    assert.equal(questionParsed.refused.length, suite.Zero);
+    assert.equal(questionParsed.operations[suite.Zero].text, suite.QuestionSceneText);
+
+    const changeParsed = ScribeAnswer.parse(`${suite.ChangesHeader}${suite.ChangeSceneRow}`);
+    assert.equal(changeParsed.refused.length, suite.Zero);
+    assert.equal(changeParsed.operations[suite.Zero].text, suite.SceneWordToken);
+
+    const nightParsed = ScribeAnswer.parse(`${suite.NightsHeader}${suite.NightSceneRow}`);
+    assert.equal(nightParsed.refused.length, suite.Zero);
+    assert.equal(nightParsed.operations[suite.Zero].marker, suite.SceneWordToken);
+
+    const threadParsed = ScribeAnswer.parse(`${suite.ThreadsHeader}${suite.ThreadSceneRow}`);
+    assert.equal(threadParsed.refused.length, suite.Zero);
+    assert.equal(threadParsed.operations[suite.Zero].text, suite.SceneWordToken);
+
+    const shapeHint = ScribeRepairFeedback.Settings.ReasonHints[ScribeAnswer.Reason.Shape];
+    assert.equal(shapeHint.includes(suite.RepairHintSceneToken), true);
+    assert.equal(shapeHint.includes(suite.RepairHintDomainToken), true);
+  });
+
+  it(RP34_TASK1_SUITE.TestReplayAndKnowledge, () => {
+    const suite = RP34_TASK1_SUITE;
+    const scopes = ScribeAnswer.Scope;
+    const { store, campaign, rowan, mara, corin } = createSeededCampaign();
+    try {
+      store.updateCharacter(campaign.id, corin.id, { knowledgeDomains: [suite.CathedralDomain] });
+      const aldousNpc = store.createEncounterNpc(campaign.id, {
+        handle: suite.NpcHandleAldous,
+        name: suite.AldousLabel,
+        role: suite.NpcRoleAcolyte,
+        presence: EncounterNpcPresence.Active,
+        knowledgeDomains: [suite.CathedralDomain],
+      });
+      assert.equal(aldousNpc.name, suite.AldousLabel);
+
+      const scribeService = new ScribeService({ store });
+      const liveOps = scribeService.synthesizeSceneOperations(
+        [
+          {
+            id: suite.MessageIdOne,
+            seq: suite.One,
+            role: TurnRole.Assistant,
+            sceneNumber: suite.One,
+            flashbackId: null,
+            witnessIds: [rowan.id, mara.id],
+            sceneStateAfter: {
+              day: suite.One,
+              location: suite.ShopLocation,
+              timeLabel: suite.TimeMorning,
+              sceneType: SceneType.Private,
+              presentIds: [rowan.id, mara.id],
+              remoteIds: [],
+            },
+          },
+          {
+            id: suite.MessageIdTwo,
+            seq: suite.Two,
+            role: TurnRole.Assistant,
+            sceneNumber: suite.Two,
+            flashbackId: suite.FlashbackId,
+            witnessIds: [rowan.id],
+            sceneStateAfter: {
+              day: suite.One,
+              location: suite.LegacyCellarPlace,
+              timeLabel: suite.TimeNoon,
+              sceneType: SceneType.Private,
+              presentIds: [rowan.id],
+              remoteIds: [],
+              flashback: { eraLabel: suite.FlashbackEra },
+            },
+          },
+        ],
+        new Map([
+          [rowan.id, rowan],
+          [mara.id, mara],
+          [corin.id, corin],
+        ]),
+      );
+      assert.equal(liveOps.length, suite.Two);
+      assert.equal(liveOps[suite.Zero].reach, ScribeAnswer.Reach.Public);
+      assert.equal(liveOps[suite.Zero].flashback, undefined);
+      assert.equal(liveOps[suite.One].reach, ScribeAnswer.Reach.Private);
+      assert.equal(liveOps[suite.One].flashback, true);
+
+      const log = ScribeLogCore.create();
+      const order = [
+        { id: suite.MessageIdOne, position: suite.One },
+        { id: suite.MessageIdTwo, position: suite.Two },
+        { id: suite.MessageIdThree, position: suite.Three },
+        { id: suite.MessageIdFour, position: suite.Four },
+      ];
+      const replayMessages = [
+        { id: suite.MessageIdOne, position: suite.One, text: suite.ShopSummary, flashbackId: null },
+        { id: suite.MessageIdTwo, position: suite.Two, text: suite.FlashbackSummary, flashbackId: suite.FlashbackId },
+        { id: suite.MessageIdThree, position: suite.Three, text: suite.GateSummary, flashbackId: null },
+        { id: suite.MessageIdFour, position: suite.Four, text: suite.LegacyCellarPlace, flashbackId: null },
+      ];
+      const domainSources = {
+        characters: [
+          { id: rowan.id, name: suite.RowanLabel, scribeSubjectId: suite.SubjectOne, knowledgeDomains: [] },
+          { id: mara.id, name: suite.MaraLabel, scribeSubjectId: suite.SubjectTwo, knowledgeDomains: [] },
+          { id: corin.id, name: suite.CorinLabel, scribeSubjectId: suite.SubjectThree, knowledgeDomains: [suite.CathedralDomain] },
+        ],
+        encounterNpcs: [
+          { id: suite.NpcAldousId, name: suite.AldousLabel, knowledgeDomains: [suite.CathedralDomain] },
+          { id: suite.NpcUnnamedId, name: suite.EmptyText, knowledgeDomains: [suite.ArcaneDomain] },
+        ],
+      };
+
+      let state = ScribeReplay.run(log, order, null, null, null, null, replayMessages, domainSources);
+      ScribeLogCore.append(
+        log,
+        state,
+        [
+          { type: ScribeAnswer.Type.Subject, label: suite.RowanLabel, kind: ScribeCategory.SubjectKinds.Character },
+          { type: ScribeAnswer.Type.Subject, label: suite.MaraLabel, kind: ScribeCategory.SubjectKinds.Character },
+          { type: ScribeAnswer.Type.Subject, label: suite.CorinLabel, kind: ScribeCategory.SubjectKinds.Character },
+          { type: ScribeAnswer.Type.Subject, label: suite.AldousLabel, kind: ScribeCategory.SubjectKinds.Character },
+          { type: ScribeAnswer.Type.Subject, label: suite.VesperLabel, kind: ScribeCategory.SubjectKinds.Character },
+          {
+            type: ScribeAnswer.Type.Scene,
+            day: suite.One,
+            first: suite.One,
+            last: suite.One,
+            place: suite.ShopLocation,
+            reach: ScribeAnswer.Reach.Private,
+            present: [
+              { label: suite.RowanLabel, from: null, until: null },
+              { label: suite.MaraLabel, from: null, until: null },
+            ],
+            summary: suite.ShopSummary,
+          },
+          {
+            type: ScribeAnswer.Type.Fact,
+            label: suite.RowanLabel,
+            category: suite.FeatureCategory,
+            target: null,
+            text: suite.SealsText,
+            position: suite.One,
+            hidden: false,
+            scope: scopes.Public,
+            domains: [],
+          },
+          {
+            type: ScribeAnswer.Type.Fact,
+            label: suite.RowanLabel,
+            category: suite.RuleCategory,
+            target: null,
+            text: suite.WritRuleText,
+            position: suite.One,
+            hidden: false,
+            scope: scopes.Domain,
+            domains: [suite.CathedralDomain],
+          },
+          {
+            type: ScribeAnswer.Type.Fact,
+            label: suite.RowanLabel,
+            category: suite.TraitCategory,
+            target: null,
+            text: suite.WhisperedText,
+            position: suite.One,
+            hidden: false,
+            scope: scopes.Scene,
+            domains: [],
+          },
+          {
+            type: ScribeAnswer.Type.Fact,
+            label: suite.RowanLabel,
+            category: suite.TraitCategory,
+            target: null,
+            text: suite.SecretThoughtsText,
+            position: suite.One,
+            hidden: true,
+            scope: scopes.Hidden,
+            domains: [],
+          },
+          {
+            type: ScribeAnswer.Type.Scene,
+            day: suite.One,
+            first: suite.Two,
+            last: suite.Two,
+            place: suite.LegacyCellarPlace,
+            reach: ScribeAnswer.Reach.Private,
+            flashback: true,
+            present: [{ label: suite.RowanLabel, from: null, until: null }],
+            summary: suite.FlashbackSummary,
+          },
+          {
+            type: ScribeAnswer.Type.Fact,
+            label: suite.RowanLabel,
+            category: suite.TraitCategory,
+            target: null,
+            text: suite.FlashbackSecretText,
+            position: suite.Two,
+            hidden: false,
+            scope: scopes.Public,
+            domains: [],
+          },
+          {
+            type: ScribeAnswer.Type.Fact,
+            label: suite.RowanLabel,
+            category: suite.RuleCategory,
+            target: null,
+            text: suite.FlashbackDomainText,
+            position: suite.Two,
+            hidden: false,
+            scope: scopes.Domain,
+            domains: [suite.CathedralDomain],
+          },
+          {
+            type: ScribeAnswer.Type.Fact,
+            label: suite.RowanLabel,
+            category: suite.TraitCategory,
+            target: null,
+            text: suite.FlashbackSceneText,
+            position: suite.Two,
+            hidden: false,
+            scope: scopes.Scene,
+            domains: [],
+          },
+          {
+            type: ScribeAnswer.Type.Scene,
+            day: suite.One,
+            first: suite.Three,
+            last: suite.Three,
+            place: suite.GateLocation,
+            reach: ScribeAnswer.Reach.Public,
+            present: [{ label: suite.RowanLabel, from: null, until: null }],
+            summary: suite.GateSummary,
+          },
+          {
+            type: ScribeAnswer.Type.Fact,
+            label: suite.RowanLabel,
+            category: suite.FeatureCategory,
+            target: null,
+            text: suite.ForgedPassText,
+            position: suite.Three,
+            hidden: false,
+            scope: scopes.Public,
+            domains: [],
+          },
+        ],
+        { messages: replayMessages.slice(suite.Zero, suite.Three), origin: ScribeLogCore.Origin.Story },
+      );
+
+      state = ScribeReplay.run(log, order, null, null, null, null, replayMessages, domainSources);
+      const legacyScene = state.scenes.find((scene) => scene.firstPosition === suite.One);
+      assert.equal(legacyScene.reach, ScribeAnswer.Reach.Private);
+      assert.equal(legacyScene.flashback, false);
+      assert.equal(ScribeKnowledge.open(legacyScene), true);
+
+      const flashbackScene = state.scenes.find((scene) => scene.firstPosition === suite.Two);
+      assert.equal(flashbackScene.flashback, true);
+      assert.equal(ScribeKnowledge.open(flashbackScene), false);
+
+      const publicFact = state.facts.find((fact) => fact.text === suite.SealsText);
+      const domainFact = state.facts.find((fact) => fact.text === suite.WritRuleText);
+      const sceneFact = state.facts.find((fact) => fact.text === suite.WhisperedText);
+      const hiddenFact = state.facts.find((fact) => fact.text === suite.SecretThoughtsText);
+      const fbPublicFact = state.facts.find((fact) => fact.text === suite.FlashbackSecretText);
+      const fbDomainFact = state.facts.find((fact) => fact.text === suite.FlashbackDomainText);
+      const fbSceneFact = state.facts.find((fact) => fact.text === suite.FlashbackSceneText);
+      const gateFact = state.facts.find((fact) => fact.text === suite.ForgedPassText);
+
+      assert.equal(ScribeKnowledge.audience(state, publicFact), ScribeKnowledge.Everyone);
+      assert.equal(ScribeKnowledge.knows(state, suite.SubjectFive, publicFact), true);
+
+      assert.equal(ScribeKnowledge.knows(state, suite.SubjectOne, domainFact), true);
+      assert.equal(ScribeKnowledge.knows(state, suite.SubjectTwo, domainFact), true);
+      assert.equal(ScribeKnowledge.knows(state, suite.SubjectThree, domainFact), true);
+      assert.equal(ScribeKnowledge.knows(state, suite.SubjectFour, domainFact), true);
+      assert.equal(ScribeKnowledge.knows(state, suite.SubjectFive, domainFact), false);
+
+      assert.equal(ScribeKnowledge.knows(state, suite.SubjectOne, sceneFact), true);
+      assert.equal(ScribeKnowledge.knows(state, suite.SubjectTwo, sceneFact), true);
+      assert.equal(ScribeKnowledge.knows(state, suite.SubjectThree, sceneFact), false);
+      assert.equal(ScribeKnowledge.knows(state, suite.SubjectFive, sceneFact), false);
+
+      assert.equal(ScribeKnowledge.knows(state, suite.SubjectOne, hiddenFact), true);
+      assert.equal(ScribeKnowledge.knows(state, suite.SubjectTwo, hiddenFact), false);
+
+      assert.equal(ScribeKnowledge.knows(state, suite.SubjectOne, fbPublicFact), true);
+      assert.equal(ScribeKnowledge.knows(state, suite.SubjectTwo, fbPublicFact), false);
+      assert.equal(ScribeKnowledge.knows(state, suite.SubjectThree, fbDomainFact), false);
+      assert.equal(ScribeKnowledge.knows(state, suite.SubjectFour, fbDomainFact), false);
+      assert.equal(ScribeKnowledge.knows(state, suite.SubjectTwo, fbSceneFact), false);
+
+      for (const knowerId of [suite.SubjectOne, suite.SubjectTwo, suite.SubjectThree, suite.SubjectFour, suite.SubjectFive]) {
+        const aboutResult = ScribeKnowledge.about(state, knowerId, suite.SubjectOne);
+        const expectedIds = state.facts
+          .filter((fact) => fact.status === ScribeReplay.Status.InForce && ScribeKnowledge.knows(state, knowerId, fact))
+          .map((fact) => fact.id)
+          .sort();
+        const actualIds = aboutResult.facts.map((fact) => fact.id).sort();
+        assert.deepEqual(actualIds, expectedIds);
+      }
+
+      const gateScene = state.scenes.find((scene) => scene.firstPosition === suite.Three);
+      ScribeLogCore.rule(log, state, { type: ScribeLogCore.Ruling.Narrow, scene: gateScene.id });
+      const narrowedState = ScribeReplay.run(log, order, null, null, null, null, replayMessages, domainSources);
+      const narrowedGateFact = narrowedState.facts.find((fact) => fact.id === gateFact.id);
+      assert.equal(ScribeKnowledge.knows(narrowedState, suite.SubjectOne, narrowedGateFact), true);
+      assert.equal(ScribeKnowledge.knows(narrowedState, suite.SubjectFive, narrowedGateFact), false);
+
+      const concealOps = ScribeIntakeAdapter.attachConcealKnowers({
+        state: narrowedState,
+        operations: [
+          {
+            type: ScribeAnswer.Type.Conceal,
+            fact: domainFact.id,
+            label: suite.RowanLabel,
+            category: suite.RuleCategory,
+            target: null,
+            text: suite.ConcealText,
+            position: suite.Four,
+          },
+        ],
+      });
+      ScribeLogCore.append(log, narrowedState, concealOps, {
+        messages: [replayMessages[suite.Three]],
+        origin: ScribeLogCore.Origin.Story,
+      });
+      const concealedState = ScribeReplay.run(log, order, null, null, null, null, replayMessages, domainSources);
+      const concealedDomainFact = concealedState.facts.find((fact) => fact.id === domainFact.id);
+      assert.equal(concealedDomainFact.hidden, true);
+      assert.equal(concealedDomainFact.scope, scopes.Hidden);
+      assert.deepEqual(concealedDomainFact.domains, []);
+      assert.equal(ScribeKnowledge.knows(concealedState, suite.SubjectThree, concealedDomainFact), true);
+      assert.equal(ScribeKnowledge.knows(concealedState, suite.SubjectFour, concealedDomainFact), true);
+      assert.equal(ScribeKnowledge.knows(concealedState, suite.SubjectFive, concealedDomainFact), false);
+
+      const diffLines = scribeService.describeChanges(narrowedState, concealedState);
+      for (const line of diffLines) {
+        assert.equal(line.includes(suite.SubjectDomainsNoise), false);
+        assert.equal(line.includes(suite.ScopeNoise), false);
+        assert.equal(line.includes(suite.DomainsNoise), false);
+      }
+
+      const mergedSubjects = [
+        { id: suite.SubjectOne, label: suite.RowanLabel, name: suite.RowanLabel, kind: ScribeCategory.SubjectKinds.Character, aka: [], mergedInto: suite.SubjectTwo },
+        { id: suite.SubjectTwo, label: suite.MaraLabel, name: suite.MaraLabel, kind: ScribeCategory.SubjectKinds.Character, aka: [], mergedInto: null },
+        { id: suite.SubjectThree, label: suite.AldousLabel, name: suite.AldousLabel, kind: ScribeCategory.SubjectKinds.Character, aka: [suite.AliasOldName], mergedInto: null },
+      ];
+      const builtDomains = ScribeKnowledge.buildSubjectDomains(mergedSubjects, {
+        characters: [
+          { name: suite.RowanLabel, scribeSubjectId: suite.SubjectOne, knowledgeDomains: [suite.LawDomain] },
+        ],
+        encounterNpcs: [
+          { name: suite.MaraLabel, knowledgeDomains: [suite.ArcaneDomain] },
+          { name: suite.AliasOldName, knowledgeDomains: [suite.CathedralDomain] },
+          { name: suite.EmptyText, knowledgeDomains: [suite.ArcaneDomain] },
+        ],
+      });
+      assert.deepEqual(builtDomains[suite.SubjectTwo], [suite.LawDomain]);
+      assert.deepEqual(builtDomains[suite.SubjectThree], [suite.CathedralDomain]);
+
+      assert.throws(
+        () => ScribeKnowledge.buildSubjectDomains(mergedSubjects, { [suite.UnknownKeyName]: [] }),
+        TypeError,
+      );
+      assert.throws(() => ScribeKnowledge.buildSubjectDomains(mergedSubjects, []), TypeError);
+    } finally {
+      store.close();
+    }
+  });
+
+  it(RP34_TASK1_SUITE.TestLogCoreValidationAndPreservation, () => {
+    const suite = RP34_TASK1_SUITE;
+    const scopes = ScribeAnswer.Scope;
+    const { store, campaign, rowan } = createSeededCampaign();
+    try {
+      const log = ScribeLogCore.create();
+      const order = [
+        { id: suite.MessageIdOne, position: suite.One },
+        { id: suite.MessageIdTwo, position: suite.Two },
+        { id: suite.MessageIdThree, position: suite.Three },
+      ];
+      const messages = [
+        { id: suite.MessageIdOne, position: suite.One, text: suite.ShopSummary, flashbackId: null },
+        { id: suite.MessageIdTwo, position: suite.Two, text: suite.GateSummary, flashbackId: null },
+        { id: suite.MessageIdThree, position: suite.Three, text: suite.LegacyCellarPlace, flashbackId: null },
+      ];
+      let state = ScribeReplay.run(log, order, null, null, null, null, messages);
+      ScribeLogCore.append(
+        log,
+        state,
+        [
+          { type: ScribeAnswer.Type.Subject, label: suite.RowanLabel, kind: ScribeCategory.SubjectKinds.Character },
+          {
+            type: ScribeAnswer.Type.Fact,
+            label: suite.RowanLabel,
+            category: suite.RuleCategory,
+            target: null,
+            text: suite.WritRuleText,
+            position: suite.One,
+            hidden: false,
+            scope: scopes.Domain,
+            domains: [suite.CathedralDomain],
+          },
+          {
+            type: ScribeAnswer.Type.Fact,
+            label: suite.RowanLabel,
+            category: suite.EyesCategory,
+            target: null,
+            text: suite.PinBlueEyes,
+            position: suite.One,
+            hidden: false,
+            scope: scopes.Scene,
+            domains: [],
+          },
+        ],
+        { messages: [messages[suite.Zero]], origin: ScribeLogCore.Origin.Story },
+      );
+      state = ScribeReplay.run(log, order, null, null, null, null, messages);
+
+      ScribeLogCore.append(
+        log,
+        state,
+        [
+          {
+            type: ScribeAnswer.Type.Refine,
+            fact: suite.FactOne,
+            label: suite.RowanLabel,
+            category: suite.RuleCategory,
+            target: null,
+            text: suite.RefinedWritText,
+            position: suite.Two,
+          },
+        ],
+        { messages: [messages[suite.One]], origin: ScribeLogCore.Origin.Story },
+      );
+      state = ScribeReplay.run(log, order, null, null, null, null, messages);
+      ScribeLogCore.rule(log, state, {
+        type: ScribeLogCore.Ruling.AddFact,
+        subject: suite.SubjectOne,
+        category: suite.EyesCategory,
+        target: null,
+        text: suite.PinAmberEyes,
+        scope: scopes.Public,
+        cite: null,
+        position: suite.Zero,
+      });
+      state = ScribeReplay.run(log, order, null, null, null, null, messages);
+      const refinedFact = state.facts.find((fact) => fact.text === suite.RefinedWritText);
+      assert.equal(refinedFact.scope, scopes.Domain);
+      assert.deepEqual(refinedFact.domains, [suite.CathedralDomain]);
+
+      ScribeLogCore.append(
+        log,
+        state,
+        [
+          {
+            type: ScribeAnswer.Type.Change,
+            fact: refinedFact.id,
+            label: suite.RowanLabel,
+            category: suite.RuleCategory,
+            target: null,
+            text: suite.ChangedWritText,
+            position: suite.Three,
+          },
+        ],
+        { messages: [messages[suite.Two]], origin: ScribeLogCore.Origin.Story },
+      );
+      state = ScribeReplay.run(log, order, null, null, null, null, messages);
+      const changedFact = state.facts.find((fact) => fact.text === suite.ChangedWritText);
+      assert.equal(changedFact.scope, scopes.Domain);
+      assert.deepEqual(changedFact.domains, [suite.CathedralDomain]);
+
+      const eyesFact = state.facts.find((fact) => fact.text === suite.PinBlueEyes);
+      const keptEntries = ScribeLogCore.keepFirst(log, {
+        ...state,
+        conflicts: [{ established: eyesFact.id }],
+      });
+      assert.equal(keptEntries.length, suite.One);
+      assert.equal(keptEntries[suite.Zero].operations[suite.Zero].scope, scopes.Scene);
+      state = ScribeReplay.run(log, order, null, null, null, null, messages);
+      const keptEyesFact = state.facts.find((fact) => fact.text === suite.PinBlueEyes && fact.pinned);
+      assert.notEqual(keptEyesFact, undefined);
+      assert.equal(keptEyesFact.scope, scopes.Scene);
+
+      ScribeLogCore.rule(log, state, {
+        type: ScribeLogCore.Ruling.Pin,
+        subject: suite.SubjectOne,
+        category: suite.BuildCategory,
+        target: null,
+        text: suite.BuildSlenderText,
+        scope: scopes.Domain,
+        domains: [suite.CathedralDomain, suite.LawDomain],
+      });
+      state = ScribeReplay.run(log, order, null, null, null, null, messages);
+      const madePinFact = state.facts.find((fact) => fact.text === suite.BuildSlenderText);
+      assert.equal(madePinFact.made, true);
+      assert.equal(madePinFact.scope, scopes.Domain);
+      assert.deepEqual(madePinFact.domains, [suite.CathedralDomain, suite.LawDomain]);
+
+      assert.throws(() => {
+        ScribeLogCore.rule(log, state, {
+          type: ScribeLogCore.Ruling.AddFact,
+          subject: suite.SubjectOne,
+          category: suite.TraitCategory,
+          target: null,
+          text: suite.NewFactText,
+          hidden: false,
+          scope: suite.InvalidScopeValue,
+          cite: null,
+          position: suite.Zero,
+        });
+      });
+      assert.throws(() => {
+        ScribeLogCore.rule(log, state, {
+          type: ScribeLogCore.Ruling.AddFact,
+          subject: suite.SubjectOne,
+          category: suite.TraitCategory,
+          target: null,
+          text: suite.NewFactText,
+          hidden: false,
+          scope: scopes.Hidden,
+          cite: null,
+          position: suite.Zero,
+        });
+      });
+      assert.throws(() => {
+        ScribeLogCore.rule(log, state, {
+          type: ScribeLogCore.Ruling.AddFact,
+          subject: suite.SubjectOne,
+          category: suite.TraitCategory,
+          target: null,
+          text: suite.NewFactText,
+          scope: scopes.Domain,
+          domains: [],
+          cite: null,
+          position: suite.Zero,
+        });
+      });
+
+      ScribeLogCore.rule(log, state, {
+        type: ScribeLogCore.Ruling.AddFact,
+        subject: suite.SubjectOne,
+        category: suite.RuleCategory,
+        target: null,
+        text: suite.NewFactText,
+        scope: scopes.Domain,
+        domains: [suite.ArcaneDomain],
+        reported: true,
+        cite: null,
+        position: suite.Zero,
+      });
+      state = ScribeReplay.run(log, order, null, null, null, null, messages);
+      const reportedDomainFact = state.facts.find((fact) => fact.text === suite.NewFactText);
+      assert.equal(reportedDomainFact.status, ScribeReplay.Status.Reported);
+      assert.equal(reportedDomainFact.scope, scopes.Domain);
+
+      store.saveScribeBook(campaign.id, { bookJson: JSON.stringify(log), lastTurnSeq: suite.Zero, dirty: false });
+      const turnPair = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: { mode: TurnMode.Normal, rawText: suite.ShopUserText, sceneNumber: suite.One, witnessIds: [rowan.id] },
+        userBeat: { speakerType: SpeakerType.Player, characterId: rowan.id, speakerName: rowan.name, text: suite.ShopUserText },
+        assistantTurn: { mode: TurnMode.Normal, rawText: suite.ShopSummary, sceneNumber: suite.One, witnessIds: [rowan.id] },
+        assistantBeats: [{ speakerType: SpeakerType.Narrator, characterId: null, speakerName: ScribeIntakeAdapter.Settings.NarratorName, text: suite.ShopSummary }],
+        nextSceneState: campaign.sceneState,
+      });
+      const [pinFinding, addFactFinding] = store.insertFindings(campaign.id, turnPair.assistantTurn.id, [
+        {
+          kind: FindingKind.Contradiction,
+          subjectId: suite.SubjectOne,
+          subjectName: suite.RowanLabel,
+          factId: madePinFact.id,
+          category: suite.BuildCategory,
+          bookText: suite.BuildSlenderText,
+          quote: suite.BuildBroadText,
+          summary: suite.BuildBroadText,
+        },
+        {
+          kind: FindingKind.Contradiction,
+          subjectId: suite.SubjectOne,
+          subjectName: suite.RowanLabel,
+          factId: reportedDomainFact.id,
+          category: suite.RuleCategory,
+          bookText: suite.NewFactText,
+          quote: suite.ReplacementWritText,
+          summary: suite.ReplacementWritText,
+        },
+      ]);
+
+      const scribeService = new ScribeService({ store });
+      const pedantService = new PedantService({ store, scribeService });
+      pedantService.resolveFinding({
+        campaignId: campaign.id,
+        findingId: pinFinding.id,
+        action: FindingStatus.Ruled,
+        replacementText: suite.BuildBroadText,
+      });
+      pedantService.resolveFinding({
+        campaignId: campaign.id,
+        findingId: addFactFinding.id,
+        action: FindingStatus.Ruled,
+        replacementText: suite.ReplacementWritText,
+      });
+
+      const afterResolve = scribeService.loadState(campaign.id).state;
+      const resolvedPin = afterResolve.facts.find(
+        (fact) => fact.text === suite.BuildBroadText && fact.status === ScribeReplay.Status.InForce,
+      );
+      assert.notEqual(resolvedPin, undefined);
+      assert.equal(resolvedPin.scope, scopes.Domain);
+      assert.deepEqual(resolvedPin.domains, [suite.CathedralDomain, suite.LawDomain]);
+
+      const resolvedAdded = afterResolve.facts.find(
+        (fact) => fact.text === suite.ReplacementWritText && fact.status === ScribeReplay.Status.InForce,
+      );
+      assert.notEqual(resolvedAdded, undefined);
+      assert.equal(resolvedAdded.scope, scopes.Domain);
+      assert.deepEqual(resolvedAdded.domains, [suite.ArcaneDomain]);
+    } finally {
+      store.close();
+    }
+  });
+
+  it(RP34_TASK1_SUITE.TestTurn192And194Regression, async () => {
+    const suite = RP34_TASK1_SUITE;
+    const { store, campaign, rowan } = createSeededCampaign();
+    try {
+      const corve = store.createCharacter(campaign.id, {
+        slug: suite.CorveSlug,
+        scribeSubjectId: null,
+        name: suite.CorveLabel,
+        aliases: [],
+        isPlayer: false,
+        tier: CharacterTier.Recurring,
+        avatarToken: AvatarToken.Amber,
+      });
+      const bystander = store.createCharacter(campaign.id, {
+        slug: suite.BystanderSlug,
+        scribeSubjectId: null,
+        name: suite.BystanderLabel,
+        aliases: [],
+        isPlayer: false,
+        tier: CharacterTier.Recurring,
+        avatarToken: AvatarToken.Slate,
+      });
+      store.createEncounterNpc(campaign.id, {
+        handle: suite.NpcHandleAldous,
+        name: suite.AldousLabel,
+        role: suite.NpcRoleAcolyte,
+        presence: EncounterNpcPresence.Active,
+        knowledgeDomains: [suite.CathedralDomain],
+      });
+
+      store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.ShopUserText,
+          sceneNumber: suite.One,
+          witnessIds: [rowan.id, corve.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: rowan.id,
+          speakerName: rowan.name,
+          text: suite.ShopUserText,
+          witnessIds: [rowan.id, corve.id],
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.ShopAssistantText,
+          sceneNumber: suite.One,
+          witnessIds: [rowan.id, corve.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: corve.id,
+            speakerName: corve.name,
+            text: suite.ShopAssistantText,
+            witnessIds: [rowan.id, corve.id],
+          },
+        ],
+        nextSceneState: {
+          ...campaign.sceneState,
+          sceneNumber: suite.One,
+          location: suite.ShopLocation,
+          sceneType: SceneType.Private,
+          presentIds: [rowan.id, corve.id],
+          remoteIds: [],
+        },
+      });
+
+      const scribeReply = [
+        suite.SubjectsHeader.trim(),
+        suite.CathedralSubjectLine,
+        suite.AldousSubjectLine,
+        suite.FactsHeader.trim(),
+        suite.ShopFactOneLine,
+        suite.ShopFactTwoLine,
+        suite.ShopFactThreeLine,
+      ].join(suite.LineBreak);
+      const { client: scribeClient } = createFakeClient([scribeReply], { store });
+      const scribeService = new ScribeService({ store, client: scribeClient });
+      await scribeService.updateMemory({ campaignId: campaign.id });
+
+      const loadedAfterShop = scribeService.loadState(campaign.id);
+      const fPublic = loadedAfterShop.state.facts.find((fact) => fact.text === suite.SealsText);
+      const fDomain = loadedAfterShop.state.facts.find((fact) => fact.text === suite.WritRuleText);
+      const fScene = loadedAfterShop.state.facts.find((fact) => fact.text === suite.ForgedPassText);
+      assert.notEqual(fPublic, undefined);
+      assert.notEqual(fDomain, undefined);
+      assert.notEqual(fScene, undefined);
+
+      const aldousSubject = loadedAfterShop.state.subjects.find(
+        (subject) => subject.mergedInto === null && subject.label === suite.AldousLabel,
+      );
+      assert.notEqual(aldousSubject, undefined);
+      assert.deepEqual(loadedAfterShop.state.subjectDomains[aldousSubject.id], [suite.CathedralDomain]);
+      assert.equal(ScribeKnowledge.knows(loadedAfterShop.state, aldousSubject.id, fPublic), true);
+      assert.equal(ScribeKnowledge.knows(loadedAfterShop.state, aldousSubject.id, fDomain), true);
+      assert.equal(ScribeKnowledge.knows(loadedAfterShop.state, aldousSubject.id, fScene), false);
+
+      const gatePair = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.GateUserText,
+          sceneNumber: suite.Two,
+          witnessIds: [rowan.id, bystander.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: rowan.id,
+          speakerName: rowan.name,
+          text: suite.GateUserText,
+          witnessIds: [rowan.id, bystander.id],
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: `${suite.GateAldousReply}${suite.Space}${suite.GateBystanderReply}`,
+          sceneNumber: suite.Two,
+          witnessIds: [rowan.id, bystander.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: null,
+            speakerName: suite.AldousLabel,
+            text: suite.GateAldousReply,
+            witnessIds: [rowan.id, bystander.id],
+          },
+          {
+            speakerType: SpeakerType.Character,
+            characterId: bystander.id,
+            speakerName: bystander.name,
+            text: suite.GateBystanderReply,
+            witnessIds: [rowan.id, bystander.id],
+          },
+        ],
+        nextSceneState: {
+          ...campaign.sceneState,
+          sceneNumber: suite.Two,
+          location: suite.GateLocation,
+          sceneType: SceneType.Public,
+          presentIds: [rowan.id, bystander.id],
+          remoteIds: [],
+        },
+      });
+
+      let capturedPedantUserPrompt = suite.EmptyText;
+      const leakLine = `${fScene.id}${suite.PipeSep}${suite.AldousLabel}${suite.PipeSep}${suite.ForgedPassQuote}`;
+      const { client: pedantClient } = createFakeClient(
+        [
+          (payload) => {
+            capturedPedantUserPrompt = payload.messages[suite.One].content;
+            return `${suite.PedantLeakHeader}${leakLine}`;
+          },
+        ],
+        { store },
+      );
+      const pedantService = new PedantService({ store, client: pedantClient, scribeService });
+      const checkFindings = await pedantService.checkTurn({
+        campaignId: campaign.id,
+        turn: gatePair.assistantTurn,
+      });
+
+      assert.equal(PedantService.Prompt.includes(suite.PedantSceneOnlySuffix), true);
+      assert.equal(PedantService.Prompt.includes(suite.PedantHiddenSuffix), true);
+
+      assert.equal(capturedPedantUserPrompt.includes(`${suite.AldousDoesNotKnowPrefix}${fPublic.id}`), false);
+      assert.equal(capturedPedantUserPrompt.includes(`${suite.AldousDoesNotKnowPrefix}${fDomain.id}`), false);
+      assert.equal(capturedPedantUserPrompt.includes(`${suite.AldousDoesNotKnowPrefix}${fScene.id}`), true);
+
+      assert.equal(capturedPedantUserPrompt.includes(`${suite.BystanderDoesNotKnowPrefix}${fPublic.id}`), false);
+      assert.equal(capturedPedantUserPrompt.includes(`${suite.BystanderDoesNotKnowPrefix}${fDomain.id}`), true);
+
+      assert.equal(capturedPedantUserPrompt.includes(suite.PedantSceneOnlySuffix), true);
+      assert.equal(capturedPedantUserPrompt.includes(suite.PedantDomainCathedralSuffix), true);
+
+      assert.equal(checkFindings.length, suite.One);
+      assert.equal(checkFindings[suite.Zero].kind, FindingKind.SecretLeak);
+      assert.equal(checkFindings[suite.Zero].factId, fScene.id);
+    } finally {
+      store.close();
     }
   });
 });

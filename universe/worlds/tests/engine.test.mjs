@@ -11,6 +11,7 @@ import { BrainRoundService } from '../src/brain/BrainRoundService.mjs';
 import { BrainStretches } from '../src/brain/BrainStretches.mjs';
 import { BrainSummaryRequest } from '../src/brain/BrainSummaryRequest.mjs';
 import { ArgumentCheck } from '../src/engine/ArgumentCheck.mjs';
+import { CampaignKnowledgeDomains } from '../src/engine/CampaignKnowledgeDomains.mjs';
 import { CampaignLines } from '../src/engine/CampaignLines.mjs';
 import { CastNameMatcher } from '../src/engine/CastNameMatcher.mjs';
 import { CharacterBrain } from '../src/engine/CharacterBrain.mjs';
@@ -1893,7 +1894,7 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
         }),
       },
       buildBrainStreamEntry({ thoughts: 'Safe here.', reply: 'The cipher sits under the loose oak plank.' }),
-      { text: '=== FACTS\nLize | belonging | PRIVATE_CIPHER_IN_FLOOR | #2' },
+      { text: '=== FACTS\nLize | belonging | PRIVATE_CIPHER_IN_FLOOR | scene | #2' },
       {
         text: buildTaggedDirectorPlan({
           presentSlugs: ['frost', 'lize'],
@@ -1938,7 +1939,7 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
     assert.equal(afterDelete.lastTurnSeq, 2);
     const recoveredScene = ScribeKnowledge.sceneAt(afterDelete.state, 2);
     assert.notEqual(recoveredScene, null);
-    assert.equal(recoveredScene.reach, 'Private');
+    assert.equal(recoveredScene.reach, ScribeAnswer.Reach.Public);
     const survivingFact = afterDelete.state.facts.find(
       (fact) => fact.text === 'PRIVATE_CIPHER_IN_FLOOR' && fact.status === 'InForce',
     );
@@ -2414,7 +2415,7 @@ describe('Player @ lines, multi-beat turns, and per-beat witnesses', () => {
     BlockRoleCharacter: 'Character',
     PrivateAwayLine: '*she hides the cipher in her boot*',
     PrivateAwayFragment: 'hides the cipher in her boot',
-    PrivateScribeFacts: '=== FACTS\nLize | hair | black, freshly dyed | #1\nViola | belonging | hides the cipher in her boot | #1',
+    PrivateScribeFacts: '=== FACTS\nLize | hair | black, freshly dyed | scene | #1\nViola | belonging | hides the cipher in her boot | scene | #1',
     PrivateSliceSituation: 'Quiet bedroom.',
     GlossaryTermBelladonna: 'Silver Belladonna',
     GlossaryDefBelladonna: 'A rare root stored in Viola satchel.',
@@ -5091,8 +5092,8 @@ describe('StorySlice', () => {
           ],
           summary: 'Bedroom talk',
         },
-        { type: ScribeAnswer.Type.Fact, label: 'Lize', category: 'hair', target: null, text: 'red', position: 1, hidden: false },
-        { type: ScribeAnswer.Type.Fact, label: 'Lize', category: 'location', target: null, text: 'upstairs bedroom', position: 2, hidden: false },
+        { type: ScribeAnswer.Type.Fact, label: 'Lize', category: 'hair', target: null, text: 'red', position: 1, hidden: false, scope: ScribeAnswer.Scope.Scene },
+        { type: ScribeAnswer.Type.Fact, label: 'Lize', category: 'location', target: null, text: 'upstairs bedroom', position: 2, hidden: false, scope: ScribeAnswer.Scope.Scene },
         { type: ScribeAnswer.Type.Fact, label: 'Lize', category: 'trait', target: null, text: 'smuggles ciphers', position: 2, hidden: true },
         { type: ScribeAnswer.Type.ThreadOpen, text: 'Find Lize cipher key', position: 2, subject: subjects.Lize },
       ],
@@ -5613,8 +5614,8 @@ describe('StorySlice', () => {
           ],
           summary: 'Cellar',
         },
-        { type: ScribeAnswer.Type.Fact, label: 'Shadow', category: 'aka', target: null, text: 'Whisper', position: 2, hidden: false },
-        { type: ScribeAnswer.Type.Fact, label: 'Lize', category: 'aka', target: null, text: 'Raven', position: 2, hidden: false },
+        { type: ScribeAnswer.Type.Fact, label: 'Shadow', category: 'aka', target: null, text: 'Whisper', position: 2, hidden: false, scope: ScribeAnswer.Scope.Scene },
+        { type: ScribeAnswer.Type.Fact, label: 'Lize', category: 'aka', target: null, text: 'Raven', position: 2, hidden: false, scope: ScribeAnswer.Scope.Scene },
       ],
       { messages: [replayed.intake.messages[1]], origin: ScribeLogCore.Origin.Story },
     );
@@ -6498,6 +6499,7 @@ describe('StorySlice', () => {
           text: Texts.PrivatePlace,
           position: Position.First,
           hidden: false,
+          scope: ScribeAnswer.Scope.Scene,
         },
       ],
       { messages: [firstReplay.intake.messages[0]], origin: ScribeLogCore.Origin.Story },
@@ -17254,6 +17256,7 @@ describe('BrainRoundService run', () => {
             text: suite.UnknownFact,
             position: sceneSeq,
             hidden: false,
+            scope: ScribeAnswer.Scope.Scene,
           },
         ],
         { messages: [loaded.messages[suite.First]], origin: ScribeLogCore.Origin.Story },
@@ -29170,6 +29173,319 @@ describe('TurnEngine degenerate prose output guard', () => {
         true,
       );
       assert.equal(flushedResult.assistantTurn.beats[suite.Zero].text, suite.RecoveredLizeReply);
+    } finally {
+      fixture.store.close();
+    }
+  });
+});
+
+const RP34_ENGINE_TASK1_SUITE = Object.freeze({
+  SuiteName: 'RP #34 Task 1: CampaignKnowledgeDomains, StorySlice domain visibility, and TurnEngine regeneration domain preservation',
+  TestCollectDomains: 'CampaignKnowledgeDomains.collect unions all four sources sorted lowercase and rejects unknown keys or bad types with TypeError',
+  TestStorySliceVisibility: 'StorySlice.build exposes domain-scoped facts to matching Cast viewer, hides from non-matching Cast, and keeps omniscient Narrator seeing public/domain/scene while hiding hidden',
+  TestRegeneratePreservesDomains: 'TurnEngine regenerateLastTurn preserves state.subjectDomains through #recoverMissingScenes so regenerated CharacterBrain sees domain-scoped facts',
+  One: 1,
+  Seven: 7,
+  ReplyReserve: 3000,
+  CharsPerToken: 3,
+  DayOne: 1,
+  SceneOne: 1,
+  ScribeIntervalOne: 1,
+  CathedralDomain: 'cathedral',
+  CathedralMixedCase: ' Cathedral ',
+  LawDomain: 'law',
+  LawMixedCase: 'LAW',
+  ArcaneDomain: 'arcane',
+  GuildDomain: 'guild',
+  ObsoleteDomain: 'obsolete',
+  UnknownKey: 'extraKey',
+  InvalidStateClassDate: '2026-12-17',
+  FrostName: 'Frost',
+  LizeName: 'Lize',
+  ColletteName: 'Collette',
+  CathedralName: 'Cathedral of Saint Vaelen',
+  TurnOneId: 't-rp34-1',
+  TurnOneText: 'In the shop',
+  ShopLocation: 'Corve Shop',
+  SquareLocation: 'Town Square',
+  TimeMorning: 'Morning',
+  SituationQuiet: 'Quiet hall.',
+  FeatureCategory: 'feature',
+  RuleCategory: 'rule',
+  TraitCategory: 'trait',
+  PublicFactText: 'PUBLIC_GATE_SEALS',
+  DomainFactText: 'CATHEDRAL_DEACON_PROTOCOL',
+  SceneFactText: 'PRIVATE_SHOP_CONFESSION',
+  HiddenFactText: 'UNSPOKEN_ESCAPE_PLAN',
+  ColletteSlug: 'collette',
+  LizeSlug: 'lize',
+  FrostSlug: 'frost',
+  OffscreenKitchen: 'In kitchen',
+  BeatGoalShop: 'Mention seals',
+  BeatGoalSquare: 'Discuss writ',
+  BeatGoalRetry: 'Discuss writ again',
+  ThoughtsSafe: 'Noted.',
+  ReplyShop: 'The Cathedral seals and deacon protocol were mentioned.',
+  ReplySquareOne: 'Let us check the writ.',
+  ReplySquareTwo: 'Let us re-check the writ.',
+  ScribeTurnOneReply: '=== FACTS\nLize | rule | CATHEDRAL_DEACON_PROTOCOL | domain: cathedral | #2',
+  ScribeTurnTwoReply: '=== FACTS\nCollette | trait | TURN2_DISCARDED_NOTE | #4',
+  ScribeTurnTwoRegenReply: '=== FACTS\nCollette | trait | TURN2_REGEN_NOTE | #4',
+  PlayerPromptOne: 'Tell me about the writ protocol.',
+  PlayerPromptTwo: 'I walk out to the Town Square to ask Collette about the writ.',
+  EmptyText: '',
+});
+
+describe(RP34_ENGINE_TASK1_SUITE.SuiteName, () => {
+  it(RP34_ENGINE_TASK1_SUITE.TestCollectDomains, () => {
+    const suite = RP34_ENGINE_TASK1_SUITE;
+    const collected = CampaignKnowledgeDomains.collect({
+      glossaryEntries: [{ knowledgeDomains: [suite.CathedralMixedCase, suite.EmptyText] }],
+      characters: [{ knowledgeDomains: [suite.LawMixedCase, suite.CathedralDomain] }],
+      encounterNpcs: [{ knowledgeDomains: [suite.GuildDomain] }],
+      scribeState: {
+        facts: [
+          { status: ScribeReplay.Status.InForce, domains: [suite.ArcaneDomain] },
+          { status: ScribeReplay.Status.Ended, domains: [suite.ObsoleteDomain] },
+        ],
+      },
+    });
+    assert.deepEqual(collected, [
+      suite.ArcaneDomain,
+      suite.CathedralDomain,
+      suite.GuildDomain,
+      suite.LawDomain,
+    ]);
+    assert.equal(Object.isFrozen(collected), true);
+    assert.deepEqual(CampaignKnowledgeDomains.collect(), []);
+
+    assert.throws(() => CampaignKnowledgeDomains.collect({ [suite.UnknownKey]: [] }), TypeError);
+    assert.throws(() => CampaignKnowledgeDomains.collect(null), TypeError);
+    assert.throws(() => CampaignKnowledgeDomains.collect([]), TypeError);
+    assert.throws(() => CampaignKnowledgeDomains.collect({ glossaryEntries: suite.CathedralDomain }), TypeError);
+    assert.throws(() => CampaignKnowledgeDomains.collect({ characters: suite.CathedralDomain }), TypeError);
+    assert.throws(() => CampaignKnowledgeDomains.collect({ encounterNpcs: suite.CathedralDomain }), TypeError);
+    assert.throws(
+      () => CampaignKnowledgeDomains.collect({ scribeState: new Date(suite.InvalidStateClassDate) }),
+      TypeError,
+    );
+  });
+
+  it(RP34_ENGINE_TASK1_SUITE.TestStorySliceVisibility, () => {
+    const suite = RP34_ENGINE_TASK1_SUITE;
+    const scopes = ScribeAnswer.Scope;
+    const { log, subjects } = createBookWithSubjects([
+      suite.FrostName,
+      suite.LizeName,
+      suite.ColletteName,
+      suite.CathedralName,
+    ]);
+    const turns = [
+      {
+        id: suite.TurnOneId,
+        seq: suite.One,
+        role: TurnRole.Assistant,
+        mode: TurnMode.Normal,
+        rawText: suite.TurnOneText,
+        sceneNumber: suite.SceneOne,
+        beats: [],
+      },
+    ];
+    const domainSources = {
+      characters: [
+        { name: suite.FrostName, scribeSubjectId: subjects[suite.FrostName], knowledgeDomains: [] },
+        { name: suite.LizeName, scribeSubjectId: subjects[suite.LizeName], knowledgeDomains: [] },
+        {
+          name: suite.ColletteName,
+          scribeSubjectId: subjects[suite.ColletteName],
+          knowledgeDomains: [suite.CathedralDomain],
+        },
+      ],
+      encounterNpcs: [],
+    };
+    const intake = ScribeIntakeAdapter.fromTurns(turns, { playerName: suite.FrostName });
+    const order = turns.map((turn) => ({ id: turn.id, position: turn.seq }));
+    const initialState = ScribeReplay.run(log, order, null, null, null, null, intake.messages, domainSources);
+    ScribeLogCore.append(
+      log,
+      initialState,
+      [
+        {
+          type: ScribeAnswer.Type.Scene,
+          day: suite.DayOne,
+          first: suite.One,
+          last: suite.One,
+          place: suite.ShopLocation,
+          reach: ScribeAnswer.Reach.Public,
+          present: [{ subject: subjects[suite.FrostName], label: suite.FrostName, from: null, until: null }],
+          summary: suite.ShopLocation,
+        },
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: suite.CathedralName,
+          category: suite.FeatureCategory,
+          target: null,
+          text: suite.PublicFactText,
+          position: suite.One,
+          hidden: false,
+          scope: scopes.Public,
+          domains: [],
+        },
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: suite.CathedralName,
+          category: suite.RuleCategory,
+          target: null,
+          text: suite.DomainFactText,
+          position: suite.One,
+          hidden: false,
+          scope: scopes.Domain,
+          domains: [suite.CathedralDomain],
+        },
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: suite.CathedralName,
+          category: suite.TraitCategory,
+          target: null,
+          text: suite.SceneFactText,
+          position: suite.One,
+          hidden: false,
+          scope: scopes.Scene,
+          domains: [],
+        },
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: suite.CathedralName,
+          category: suite.TraitCategory,
+          target: null,
+          text: suite.HiddenFactText,
+          position: suite.One,
+          hidden: true,
+          scope: scopes.Hidden,
+          domains: [],
+        },
+      ],
+      { messages: intake.messages, origin: ScribeLogCore.Origin.Story },
+    );
+
+    const state = ScribeReplay.run(log, order, null, null, null, null, intake.messages, domainSources);
+    const budget = RequestBudget.create({
+      contextLength: null,
+      replyReserve: suite.ReplyReserve,
+      charsPerToken: suite.CharsPerToken,
+    });
+    const scene = {
+      location: suite.SquareLocation,
+      day: suite.DayOne,
+      timeLabel: suite.TimeMorning,
+      sceneType: SceneType.Public,
+      situation: suite.SituationQuiet,
+    };
+    const presentSubjectIds = [subjects[suite.FrostName], subjects[suite.CathedralName]];
+
+    const matchingCastSlice = StorySlice.build({
+      state,
+      viewer: { omniscient: false, subjectId: subjects[suite.ColletteName], characterId: suite.ColletteSlug },
+      scene,
+      presentSubjectIds,
+      budget,
+    });
+    assert.equal(matchingCastSlice.text.includes(suite.PublicFactText), true);
+    assert.equal(matchingCastSlice.text.includes(suite.DomainFactText), true);
+    assert.equal(matchingCastSlice.text.includes(suite.SceneFactText), false);
+    assert.equal(matchingCastSlice.text.includes(suite.HiddenFactText), false);
+
+    const nonMatchingCastSlice = StorySlice.build({
+      state,
+      viewer: { omniscient: false, subjectId: subjects[suite.LizeName], characterId: suite.LizeSlug },
+      scene,
+      presentSubjectIds,
+      budget,
+    });
+    assert.equal(nonMatchingCastSlice.text.includes(suite.PublicFactText), true);
+    assert.equal(nonMatchingCastSlice.text.includes(suite.DomainFactText), false);
+    assert.equal(nonMatchingCastSlice.text.includes(suite.SceneFactText), false);
+    assert.equal(nonMatchingCastSlice.text.includes(suite.HiddenFactText), false);
+
+    const narratorSlice = StorySlice.build({
+      state,
+      viewer: { omniscient: true, subjectId: null },
+      scene,
+      presentSubjectIds,
+      budget,
+    });
+    assert.equal(narratorSlice.text.includes(suite.PublicFactText), true);
+    assert.equal(narratorSlice.text.includes(suite.DomainFactText), true);
+    assert.equal(narratorSlice.text.includes(suite.SceneFactText), true);
+    assert.equal(narratorSlice.text.includes(suite.HiddenFactText), false);
+  });
+
+  it(RP34_ENGINE_TASK1_SUITE.TestRegeneratePreservesDomains, async () => {
+    const suite = RP34_ENGINE_TASK1_SUITE;
+    const fixture = createWorldFixture({ scribeInterval: suite.ScribeIntervalOne, pedantEnabled: false });
+    try {
+      const { store, campaign, collette } = fixture;
+      store.updateCharacter(campaign.id, collette.id, { knowledgeDomains: [suite.CathedralDomain] });
+
+      const { client, calls } = createScriptedClient(
+        [
+          {
+            text: buildTaggedDirectorPlan({
+              presentSlugs: [suite.FrostSlug, suite.LizeSlug],
+              offscreenNotes: { [suite.ColletteSlug]: suite.OffscreenKitchen },
+              pacing: Director.Settings.Pacing.FocusedOne,
+              responders: [{ slug: suite.LizeSlug, beatGoal: suite.BeatGoalShop }],
+              narratorDirective: suite.EmptyText,
+            }),
+          },
+          buildBrainStreamEntry({ thoughts: suite.ThoughtsSafe, reply: suite.ReplyShop }),
+          { text: suite.ScribeTurnOneReply },
+          {
+            text: buildTaggedDirectorPlan({
+              sceneChanged: true,
+              location: suite.SquareLocation,
+              sceneType: SceneType.Public,
+              npcReturns: [suite.ColletteSlug],
+              offscreenNotes: {},
+              pacing: Director.Settings.Pacing.FocusedOne,
+              responders: [{ slug: suite.ColletteSlug, beatGoal: suite.BeatGoalSquare }],
+              narratorDirective: suite.EmptyText,
+            }),
+          },
+          buildBrainStreamEntry({ thoughts: suite.ThoughtsSafe, reply: suite.ReplySquareOne }),
+          { text: suite.ScribeTurnTwoReply },
+          {
+            text: buildTaggedDirectorPlan({
+              sceneChanged: true,
+              location: suite.SquareLocation,
+              sceneType: SceneType.Public,
+              npcReturns: [suite.ColletteSlug],
+              offscreenNotes: {},
+              pacing: Director.Settings.Pacing.FocusedOne,
+              responders: [{ slug: suite.ColletteSlug, beatGoal: suite.BeatGoalRetry }],
+              narratorDirective: suite.EmptyText,
+            }),
+          },
+          buildBrainStreamEntry({ thoughts: suite.ThoughtsSafe, reply: suite.ReplySquareTwo }),
+          { text: suite.ScribeTurnTwoRegenReply },
+        ],
+        { store },
+      );
+
+      const scribeService = new ScribeService({ store, client });
+      const engine = new TurnEngine({ store, client, scribeService, modelCatalog: createContextCatalog() });
+
+      await engine.runTurn({ campaignId: campaign.id, text: suite.PlayerPromptOne });
+      await engine.awaitBookkeeping(campaign.id);
+      await engine.runTurn({ campaignId: campaign.id, text: suite.PlayerPromptTwo });
+      await engine.awaitBookkeeping(campaign.id);
+
+      await engine.regenerateLastTurn({ campaignId: campaign.id });
+      await engine.awaitBookkeeping(campaign.id);
+
+      const regenBrainCall = calls[suite.Seven];
+      const regenBrainPrompt = JSON.stringify(regenBrainCall.payload.messages);
+      assert.equal(regenBrainPrompt.includes(suite.DomainFactText), true);
     } finally {
       fixture.store.close();
     }

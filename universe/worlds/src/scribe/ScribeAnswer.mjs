@@ -1,3 +1,4 @@
+import { WorldTemplate } from '../store/WorldTemplate.mjs';
 import { ScribeCategory } from './ScribeCategory.mjs';
 import { ScribeText } from './ScribeText.mjs';
 
@@ -29,6 +30,13 @@ export const ScribeAnswer = Object.freeze({
   Reach: Object.freeze({
     Public: 'Public',
     Private: 'Private',
+  }),
+
+  Scope: Object.freeze({
+    Public: 'public',
+    Domain: 'domain',
+    Scene: 'scene',
+    Hidden: 'hidden',
   }),
 
   Blocks: Object.freeze([
@@ -68,6 +76,10 @@ export const ScribeAnswer = Object.freeze({
     ConcealedWord: 'CONCEALED:',
     NarratorName: 'narrator',
     HiddenWord: 'hidden',
+    SceneWord: 'scene',
+    DomainFieldLabel: 'fact.domains',
+    DomainSeparator: ',',
+    ErrorKey: 'error',
     LabelEdges: '*_`',
     LabelStart: '*_`-–—+•·> ',
     MarkerWrappers: '*_`])',
@@ -81,6 +93,7 @@ export const ScribeAnswer = Object.freeze({
     Zero: 0,
     One: 1,
     Two: 2,
+    Three: 3,
     SecondField: 1,
     ThirdField: 2,
     StatementStart: 3,
@@ -189,8 +202,15 @@ export const ScribeAnswer = Object.freeze({
     /**
      * @returns {RegExp}
      */
-    get TrailingParenthesizedCitationHidden() {
-      return /^([\s\S]+?)\s*(\([^()]+\))\s+hidden$/i;
+    get DomainPrefixPattern() {
+      return /^domains?\s*:\s*([\s\S]*)$/i;
+    },
+
+    /**
+     * @returns {RegExp}
+     */
+    get TrailingParenthesizedCitationScope() {
+      return /^([\s\S]+?)\s*(\([^()]+\))\s+(hidden|scene|domains?\s*:[\s\S]+)$/i;
     },
 
     /**
@@ -372,32 +392,78 @@ export const ScribeAnswer = Object.freeze({
   },
 
   /**
-   * @param {string} value
-   * @param {{allowTrailingHidden?: boolean}} [options]
-   * @returns {Readonly<{prefix: string, citation: string, trailingHidden: boolean}> | null}
+   * @param {string} field
+   * @returns {Readonly<{scope: string, domains: readonly string[]}> | Readonly<{error: string}> | null}
    */
-  extractTrailingCitation(value, { allowTrailingHidden = false } = {}) {
+  parseScopeField(field) {
     const settings = ScribeAnswer.Settings;
-    if (allowTrailingHidden) {
-      const hiddenMatch = value.match(settings.TrailingParenthesizedCitationHidden);
-      if (hiddenMatch !== null) {
-        const prefix = hiddenMatch[settings.One].trim();
-        const citation = hiddenMatch[settings.Two];
-        if (prefix.length > settings.Zero && ScribeAnswer.citation(citation) !== null) {
-          return Object.freeze({ prefix, citation, trailingHidden: true });
+    const bareField = ScribeAnswer.bare(field);
+    if (bareField === settings.HiddenWord) {
+      return Object.freeze({ scope: ScribeAnswer.Scope.Hidden, domains: Object.freeze([]) });
+    }
+    if (bareField === settings.SceneWord) {
+      return Object.freeze({ scope: ScribeAnswer.Scope.Scene, domains: Object.freeze([]) });
+    }
+    const domainMatch = settings.DomainPrefixPattern.exec(field.trim());
+    if (domainMatch === null) {
+      return null;
+    }
+    const rawParts = domainMatch[settings.One].split(settings.DomainSeparator);
+    let normalized;
+    try {
+      normalized = WorldTemplate.normalizeKnowledgeDomains(rawParts, settings.DomainFieldLabel);
+    } catch {
+      return Object.freeze({ error: ScribeAnswer.Reason.Shape });
+    }
+    if (normalized.length === settings.Zero) {
+      return Object.freeze({ error: ScribeAnswer.Reason.Shape });
+    }
+    return Object.freeze({
+      scope: ScribeAnswer.Scope.Domain,
+      domains: Object.freeze([...normalized].sort()),
+    });
+  },
+
+  /**
+   * @param {string} field
+   * @returns {boolean}
+   */
+  isValidScopeField(field) {
+    const parsed = ScribeAnswer.parseScopeField(field);
+    return parsed !== null && !Object.hasOwn(parsed, ScribeAnswer.Settings.ErrorKey);
+  },
+
+  /**
+   * @param {string} value
+   * @param {{allowTrailingScope?: boolean}} [options]
+   * @returns {Readonly<{prefix: string, citation: string, trailingScope: string | null}> | null}
+   */
+  extractTrailingCitation(value, { allowTrailingScope = false } = {}) {
+    const settings = ScribeAnswer.Settings;
+    const match = value.match(settings.TrailingParenthesizedCitation);
+    if (match !== null) {
+      const prefix = match[settings.One].trim();
+      const citation = match[settings.Two];
+      if (prefix.length > settings.Zero && ScribeAnswer.citation(citation) !== null) {
+        return Object.freeze({ prefix, citation, trailingScope: null });
+      }
+    }
+    if (allowTrailingScope) {
+      const scopeMatch = value.match(settings.TrailingParenthesizedCitationScope);
+      if (scopeMatch !== null) {
+        const prefix = scopeMatch[settings.One].trim();
+        const citation = scopeMatch[settings.Two];
+        const scopeText = scopeMatch[settings.Three].trim();
+        if (
+          prefix.length > settings.Zero &&
+          ScribeAnswer.citation(citation) !== null &&
+          ScribeAnswer.isValidScopeField(scopeText)
+        ) {
+          return Object.freeze({ prefix, citation, trailingScope: scopeText });
         }
       }
     }
-    const match = value.match(settings.TrailingParenthesizedCitation);
-    if (match === null) {
-      return null;
-    }
-    const prefix = match[settings.One].trim();
-    const citation = match[settings.Two];
-    if (prefix.length === settings.Zero || ScribeAnswer.citation(citation) === null) {
-      return null;
-    }
-    return Object.freeze({ prefix, citation, trailingHidden: false });
+    return null;
   },
 
   /**
@@ -410,33 +476,37 @@ export const ScribeAnswer = Object.freeze({
     if (line.includes(settings.Pipe)) {
       const fields = line.split(settings.Pipe).map((field) => field.trim());
       if (block === settings.Facts && fields.length >= settings.FactFields) {
-        const isTrailingHidden = ScribeAnswer.bare(fields.at(settings.Last)) === settings.HiddenWord;
-        if (isTrailingHidden) {
-          if (fields.length < settings.MinFactFieldsWithTrailingHidden) {
-            return fields;
+        const lastField = fields.at(settings.Last);
+        if (ScribeAnswer.citation(lastField) === null) {
+          const directMatch = ScribeAnswer.extractTrailingCitation(lastField);
+          if (directMatch !== null) {
+            return [...fields.slice(settings.Zero, settings.Last), directMatch.prefix, directMatch.citation];
           }
-          const target = fields.at(settings.Last - settings.One);
-          if (ScribeAnswer.citation(target) === null) {
-            const match = ScribeAnswer.extractTrailingCitation(target);
-            if (match !== null) {
-              return [
-                ...fields.slice(settings.Zero, settings.Last - settings.One),
-                match.prefix,
-                match.citation,
-                fields.at(settings.Last),
-              ];
+          const gluedScopeMatch = ScribeAnswer.extractTrailingCitation(lastField, { allowTrailingScope: true });
+          if (gluedScopeMatch !== null && gluedScopeMatch.trailingScope !== null) {
+            return [
+              ...fields.slice(settings.Zero, settings.Last),
+              gluedScopeMatch.prefix,
+              gluedScopeMatch.citation,
+              gluedScopeMatch.trailingScope,
+            ];
+          }
+          if (
+            fields.length >= settings.MinFactFieldsWithTrailingHidden &&
+            ScribeAnswer.isValidScopeField(lastField)
+          ) {
+            const target = fields.at(settings.Last - settings.One);
+            if (ScribeAnswer.citation(target) === null) {
+              const targetMatch = ScribeAnswer.extractTrailingCitation(target);
+              if (targetMatch !== null) {
+                return [
+                  ...fields.slice(settings.Zero, settings.Last - settings.One),
+                  targetMatch.prefix,
+                  targetMatch.citation,
+                  lastField,
+                ];
+              }
             }
-          }
-          return fields;
-        }
-        const target = fields.at(settings.Last);
-        if (ScribeAnswer.citation(target) === null) {
-          const match = ScribeAnswer.extractTrailingCitation(target, { allowTrailingHidden: true });
-          if (match !== null) {
-            const prefixFields = fields.slice(settings.Zero, settings.Last);
-            return match.trailingHidden
-              ? [...prefixFields, match.prefix, match.citation, settings.HiddenWord]
-              : [...prefixFields, match.prefix, match.citation];
           }
         }
         return fields;
@@ -566,18 +636,20 @@ export const ScribeAnswer = Object.freeze({
 
   /**
    * @param {Array<string>} fields
+   * @param {{rejectScopeMarkers?: boolean}} [options]
    * @returns {string | null}
    */
-  text(fields) {
+  text(fields, { rejectScopeMarkers = false } = {}) {
     const settings = ScribeAnswer.Settings;
     const unusable = fields.some((field, index) => {
       return (
         !settings.HasContent.test(field) ||
         ScribeAnswer.bare(field) === settings.HiddenWord ||
-        (index > 0 && settings.LeadingHashDigit.test(field))
+        (rejectScopeMarkers && ScribeAnswer.parseScopeField(field) !== null) ||
+        (index > settings.Zero && settings.LeadingHashDigit.test(field))
       );
     });
-    if (fields.length === 0 || unusable) {
+    if (fields.length === settings.Zero || unusable) {
       return null;
     }
     return fields.join(settings.Joiner);
@@ -636,17 +708,29 @@ export const ScribeAnswer = Object.freeze({
     FACTS(fields) {
       const settings = ScribeAnswer.Settings;
       const reasons = ScribeAnswer.Reason;
-      const hiddenAfter = ScribeAnswer.bare(fields.at(settings.Last)) === settings.HiddenWord;
-      const withoutTail = hiddenAfter ? fields.slice(0, settings.Last) : fields;
+      const scopes = ScribeAnswer.Scope;
+      const tailParsed = fields.length > settings.Zero ? ScribeAnswer.parseScopeField(fields.at(settings.Last)) : null;
+      if (tailParsed !== null && Object.hasOwn(tailParsed, settings.ErrorKey)) {
+        return reasons.Shape;
+      }
+      const scopeAfter = tailParsed;
+      const withoutTail = scopeAfter !== null ? fields.slice(settings.Zero, settings.Last) : fields;
       const citationField = withoutTail.at(settings.Last);
-      const body = withoutTail.slice(0, settings.Last);
-      const hiddenBefore = body.length > 0 && ScribeAnswer.bare(body.at(settings.Last)) === settings.HiddenWord;
-      const core = hiddenBefore ? body.slice(0, settings.Last) : body;
+      const body = withoutTail.slice(settings.Zero, settings.Last);
+      const preParsed = body.length > settings.Zero ? ScribeAnswer.parseScopeField(body.at(settings.Last)) : null;
+      if (preParsed !== null && Object.hasOwn(preParsed, settings.ErrorKey)) {
+        return reasons.Shape;
+      }
+      if (preParsed !== null && scopeAfter !== null) {
+        return reasons.Shape;
+      }
+      const scopeBefore = preParsed;
+      const core = scopeBefore !== null ? body.slice(settings.Zero, settings.Last) : body;
       if (core.length < settings.FactFields) {
         return reasons.Shape;
       }
       const [labelField, categoryField] = core;
-      const text = ScribeAnswer.text(core.slice(settings.ThirdField));
+      const text = ScribeAnswer.text(core.slice(settings.ThirdField), { rejectScopeMarkers: true });
       if (text === null) {
         return reasons.Shape;
       }
@@ -658,10 +742,11 @@ export const ScribeAnswer = Object.freeze({
       if (parsed === null) {
         return reasons.Category;
       }
-      const cited = ScribeAnswer.citation(citationField);
+      const cited = citationField === undefined ? null : ScribeAnswer.citation(citationField);
       if (cited === null) {
         return reasons.Citation;
       }
+      const effective = scopeBefore ?? scopeAfter ?? Object.freeze({ scope: scopes.Public, domains: Object.freeze([]) });
       return Object.freeze({
         type: ScribeAnswer.Type.Fact,
         label,
@@ -669,7 +754,9 @@ export const ScribeAnswer = Object.freeze({
         target: parsed.target,
         text,
         position: cited.first,
-        hidden: hiddenAfter || hiddenBefore,
+        hidden: effective.scope === scopes.Hidden,
+        scope: effective.scope,
+        domains: effective.domains,
       });
     },
 
@@ -1156,7 +1243,7 @@ export const ScribeAnswer = Object.freeze({
         const field =
           block === settings.Nights
             ? fields[settings.Zero].split(settings.Colon)[settings.Zero]
-            : ScribeAnswer.bare(fields.at(settings.Last)) === settings.HiddenWord
+            : block === settings.Facts && ScribeAnswer.isValidScopeField(fields.at(settings.Last))
               ? fields.at(settings.Last - settings.One)
               : fields.at(settings.Last);
         const cited = operation.position && field ? ScribeAnswer.citation(field) : null;

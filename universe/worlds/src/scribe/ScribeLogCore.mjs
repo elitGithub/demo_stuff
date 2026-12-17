@@ -1,4 +1,5 @@
 import { CharacterCard } from '../store/CharacterCard.mjs';
+import { WorldTemplate } from '../store/WorldTemplate.mjs';
 import { ScribeAnswer } from './ScribeAnswer.mjs';
 import { ScribeCategory } from './ScribeCategory.mjs';
 import { ScribeIntakeAdapter } from './ScribeIntakeAdapter.mjs';
@@ -68,6 +69,7 @@ export const ScribeLogCore = Object.freeze({
     EvidenceKeys: Object.freeze(['attribution', 'speaker']),
     FileBatchMetaKeys: Object.freeze(['flashbackExitId']),
     StringType: 'string',
+    BooleanType: 'boolean',
     BatchMessages: Object.freeze({
       OperationsType: 'operations must be an array.',
       OperationsEmpty: 'operations must be a non-empty array.',
@@ -420,6 +422,54 @@ export const ScribeLogCore = Object.freeze({
   },
 
   /**
+   * @param {{hidden?: unknown, scope?: unknown, domains?: unknown}} operation
+   * @returns {Readonly<{hidden: boolean, scope: string, domains: readonly string[]}> | null}
+   */
+  normalizeFactScope(operation) {
+    const settings = ScribeLogCore.Settings;
+    const scopes = ScribeAnswer.Scope;
+    const validScopes = Object.values(scopes);
+    const hasScope = operation.scope !== undefined;
+    const hasDomains = operation.domains !== undefined;
+    let scope;
+    if (hasScope) {
+      if (typeof operation.scope !== settings.StringType || !validScopes.includes(operation.scope)) {
+        return null;
+      }
+      scope = operation.scope;
+      if (scope === scopes.Hidden && operation.hidden === false) {
+        return null;
+      }
+      if (scope !== scopes.Hidden && operation.hidden === true) {
+        return null;
+      }
+    } else {
+      scope = operation.hidden === true ? scopes.Hidden : scopes.Public;
+    }
+    let domains = Object.freeze([]);
+    if (hasDomains) {
+      let normalized;
+      try {
+        normalized = WorldTemplate.normalizeKnowledgeDomains(operation.domains, ScribeAnswer.Settings.DomainFieldLabel);
+      } catch {
+        return null;
+      }
+      if (scope !== scopes.Domain && normalized.length > settings.LeastPosition) {
+        return null;
+      }
+      domains = Object.freeze([...normalized].sort());
+    }
+    if (scope === scopes.Domain && domains.length === settings.LeastPosition) {
+      return null;
+    }
+    return Object.freeze({
+      hidden: scope === scopes.Hidden,
+      scope,
+      domains,
+    });
+  },
+
+  /**
    * @param {{nextFact: number}} counters
    * @returns {string}
    */
@@ -529,6 +579,10 @@ export const ScribeLogCore = Object.freeze({
       if (cite === undefined) {
         return reasons.Citation;
       }
+      const normalizedScope = ScribeLogCore.normalizeFactScope(operation);
+      if (normalizedScope === null) {
+        return ScribeLogCore.Settings.InvalidOperation;
+      }
       const subject = ScribeLogCore.reach(context, operation.label, outcome.subjects);
       if (subject === null) {
         return reasons.Ambiguous;
@@ -553,7 +607,11 @@ export const ScribeLogCore = Object.freeze({
         text: operation.text,
         cite,
         position: operation.position,
-        hidden: operation.hidden,
+        hidden: normalizedScope.hidden,
+        scope: normalizedScope.scope,
+        ...(normalizedScope.domains.length > ScribeLogCore.Settings.LeastPosition
+          ? { domains: [...normalizedScope.domains] }
+          : {}),
       };
       return null;
     },
@@ -589,6 +647,9 @@ export const ScribeLogCore = Object.freeze({
         ScribeLogCore.index(context, operation.text, named.subject);
       }
       const selectedSubject = ScribeLogCore.reach(context, operation.label, outcome.subjects) ?? named.subject;
+      const namedScope = named.scope ?? (named.hidden ? ScribeAnswer.Scope.Hidden : ScribeAnswer.Scope.Public);
+      const namedDomains =
+        namedScope === ScribeAnswer.Scope.Domain && Array.isArray(named.domains) ? [...named.domains] : [];
       outcome.draft = {
         type: operation.type,
         ...(declared ? { declared } : {}),
@@ -604,6 +665,8 @@ export const ScribeLogCore = Object.freeze({
         targetText: operation.target,
         other,
         hidden: named.hidden,
+        scope: namedScope,
+        ...(namedDomains.length > ScribeLogCore.Settings.LeastPosition ? { domains: namedDomains } : {}),
         text: operation.text,
         cite,
         position: operation.position,
@@ -840,6 +903,7 @@ export const ScribeLogCore = Object.freeze({
         lastPosition: operation.last,
         place: operation.place,
         reach: operation.reach,
+        ...(operation.flashback === true ? { flashback: true } : {}),
         present,
         summary: operation.summary,
       };
@@ -1062,17 +1126,21 @@ export const ScribeLogCore = Object.freeze({
      * @returns {string | null}
      */
     Pin(operation, view, outcome) {
+      const settings = ScribeLogCore.Settings;
       const { subject, category, target, text, hidden } = operation;
       const fixed = ScribeLogCore.categoryKind(category) === ScribeCategory.Kind.Fixed;
+      const hiddenValid =
+        typeof hidden === settings.BooleanType || (hidden === undefined && operation.scope !== undefined);
+      const normalizedScope = hiddenValid ? ScribeLogCore.normalizeFactScope(operation) : null;
       const valid =
-        typeof subject === 'string' &&
+        typeof subject === settings.StringType &&
         fixed &&
         target === null &&
         ScribeLogCore.worded(text) &&
         [operation.form, operation.dimension].every((part) => part == null || ScribeLogCore.worded(part)) &&
-        typeof hidden === 'boolean';
+        normalizedScope !== null;
       if (!valid) {
-        return ScribeLogCore.Settings.InvalidOperation;
+        return settings.InvalidOperation;
       }
       if (!view.subjects.has(subject)) {
         return ScribeLogCore.Reason.Reference;
@@ -1100,6 +1168,16 @@ export const ScribeLogCore = Object.freeze({
             ScribeCategory.value(fact) === ScribeCategory.value(operation)
           );
         });
+      const storedScope =
+        winner === undefined
+          ? normalizedScope.scope
+          : (winner.scope ?? (winner.hidden ? ScribeAnswer.Scope.Hidden : ScribeAnswer.Scope.Public));
+      const storedDomains =
+        winner === undefined
+          ? [...normalizedScope.domains]
+          : storedScope === ScribeAnswer.Scope.Domain && Array.isArray(winner.domains)
+            ? [...winner.domains]
+            : [];
       outcome.stored = {
         type: operation.type,
         subject,
@@ -1107,7 +1185,9 @@ export const ScribeLogCore = Object.freeze({
         ...ScribeCategory.scope(operation),
         target: null,
         text,
-        hidden: winner === undefined ? hidden : winner.hidden,
+        hidden: storedScope === ScribeAnswer.Scope.Hidden,
+        scope: storedScope,
+        ...(storedDomains.length > settings.LeastPosition ? { domains: storedDomains } : {}),
         fact: ScribeLogCore.nextFactId(outcome.counters),
         winner: winner === undefined ? null : winner.id,
         told: source === undefined ? [] : [...source.told],
@@ -1311,14 +1391,17 @@ export const ScribeLogCore = Object.freeze({
           ScribeAnswer.Settings.Attributions.includes(evidence.attribution) &&
           typeof evidence.speaker === 'string' &&
           evidence.speaker.trim().length > 0);
+      const hiddenValid =
+        typeof hidden === settings.BooleanType || (hidden === undefined && operation.scope !== undefined);
+      const normalizedScope = hiddenValid ? ScribeLogCore.normalizeFactScope(operation) : null;
       const valid =
-        typeof subject === 'string' &&
-        typeof category === 'string' &&
+        typeof subject === settings.StringType &&
+        typeof category === settings.StringType &&
         Boolean(ScribeCategory.parse(category)) &&
-        (relation ? typeof target === 'string' : target === null) &&
+        (relation ? typeof target === settings.StringType : target === null) &&
         (ScribeLogCore.worded(text) || text === CharacterCard.Unknown) &&
-        typeof hidden === 'boolean' &&
-        (cite === null || typeof cite === 'string') &&
+        normalizedScope !== null &&
+        (cite === null || typeof cite === settings.StringType) &&
         Number.isSafeInteger(position) &&
         position >= settings.LeastPosition &&
         attested &&
@@ -1339,7 +1422,9 @@ export const ScribeLogCore = Object.freeze({
         target,
         targetText: relation ? view.subjects.get(target).label : null,
         text,
-        hidden,
+        hidden: normalizedScope.hidden,
+        scope: normalizedScope.scope,
+        ...(normalizedScope.domains.length > settings.LeastPosition ? { domains: [...normalizedScope.domains] } : {}),
         cite,
         position,
         fact: ScribeLogCore.nextFactId(outcome.counters),
@@ -2067,6 +2152,9 @@ export const ScribeLogCore = Object.freeze({
         continue;
       }
       const fact = facts.get(conflict.established);
+      const factScope = fact.scope ?? (fact.hidden ? ScribeAnswer.Scope.Hidden : ScribeAnswer.Scope.Public);
+      const factDomains =
+        factScope === ScribeAnswer.Scope.Domain && Array.isArray(fact.domains) ? [...fact.domains] : [];
       pins.push({
         type: ScribeLogCore.Ruling.Pin,
         subject: fact.subject,
@@ -2075,6 +2163,8 @@ export const ScribeLogCore = Object.freeze({
         target: null,
         text: fact.text,
         hidden: fact.hidden,
+        scope: factScope,
+        ...(factDomains.length > ScribeLogCore.Settings.LeastPosition ? { domains: factDomains } : {}),
         fact: ScribeLogCore.nextFactId(counters),
         winner: fact.id,
         told: [...fact.told],

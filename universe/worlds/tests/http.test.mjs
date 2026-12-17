@@ -950,7 +950,7 @@ describe('Full REST & SSE lifecycle, concurrency, Scribe sync, and client discon
       {
         text: [
           '=== FACTS',
-          'Lize | belonging | keeps the cellar key | #2',
+          'Lize | belonging | keeps the cellar key | scene | #2',
           'Lize | relation to Frost | trusts him with the cellar key | #2',
           '=== THREADS',
           'OPEN | Unlock the old cellar door | #2',
@@ -959,7 +959,7 @@ describe('Full REST & SSE lifecycle, concurrency, Scribe sync, and client discon
       {
         text: [
           '=== FACTS',
-          'Lize | belonging | keeps the cellar key | #2',
+          'Lize | belonging | keeps the cellar key | scene | #2',
           'Lize | relation to Frost | trusts him with the cellar key | #2',
           '=== THREADS',
           'OPEN | Unlock the old cellar door | #2',

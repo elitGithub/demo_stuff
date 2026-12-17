@@ -2267,7 +2267,14 @@ export class TurnEngine {
     });
     const order = sortedTurns.map((turn) => ({ id: turn.id, position: turn.seq }));
     const fingerprints = new Map(intake.messages.map((message) => [message.id, message.fingerprint]));
-    let state = ScribeReplay.run(log, order, null, fingerprints, null, null, intake.messages);
+    const domainSources = Object.freeze({
+      characters: allCharacters,
+      encounterNpcs:
+        typeof this.#store.listAllEncounterNpcs === TurnEngine.Settings.FunctionType
+          ? this.#store.listAllEncounterNpcs(campaign.id)
+          : [],
+    });
+    let state = ScribeReplay.run(log, order, null, fingerprints, null, null, intake.messages, domainSources);
 
     const missingTurns = sortedTurns.filter((turn) => {
       return Object.hasOwn(log.read, turn.id) && ScribeKnowledge.sceneAt(state, turn.seq) === null;
@@ -2290,7 +2297,7 @@ export class TurnEngine {
         sources: sourcesByPosition,
         results: new Map(),
       });
-      state = ScribeReplay.run(log, order, null, fingerprints, null, null, intake.messages);
+      state = ScribeReplay.run(log, order, null, fingerprints, null, null, intake.messages, domainSources);
     }
 
     return state;

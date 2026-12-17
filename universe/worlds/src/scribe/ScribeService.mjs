@@ -9,7 +9,6 @@ import { AbortError } from '../store/AbortError.mjs';
 import { CampaignModelSettings } from '../store/CampaignModelSettings.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
 import { RefusalPolicy } from '../store/enums/RefusalPolicy.mjs';
-import { SceneType } from '../store/enums/SceneType.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
 import { TurnRole } from '../store/enums/TurnRole.mjs';
 import { CardFiling } from './CardFiling.mjs';
@@ -51,6 +50,7 @@ export class ScribeService {
     RoleUser: 'user',
     StringType: 'string',
     NumberType: 'number',
+    FunctionType: 'function',
     EmptyText: '',
     Space: ' ',
     FlashbackDefaultEra: 'Past',
@@ -145,6 +145,27 @@ export class ScribeService {
 
   /**
    * @param {string} campaignId
+   * @returns {Readonly<{characters: Array<object>, encounterNpcs: Array<object>}>}
+   * @throws {RangeError}
+   */
+  #loadDomainSources(campaignId) {
+    const defaults = ScribeService.#Defaults;
+    const characters =
+      typeof this.#store.listCharacters === defaults.FunctionType
+        ? this.listAllCharacters(campaignId)
+        : [];
+    const encounterNpcs =
+      typeof this.#store.listAllEncounterNpcs === defaults.FunctionType
+        ? this.#store.listAllEncounterNpcs(campaignId)
+        : [];
+    return Object.freeze({
+      characters,
+      encounterNpcs,
+    });
+  }
+
+  /**
+   * @param {string} campaignId
    * @returns {{log: object, state: object, turns: Array<object>, messages: readonly object[], player: string, lastTurnSeq: number, dirty: boolean, premise: string, secretPremise: string, refusalPolicy: string}}
    * @throws {Error}
    */
@@ -199,7 +220,8 @@ export class ScribeService {
 
     const order = turns.map((turn) => ({ id: turn.id, position: turn.seq }));
     const fingerprints = new Map(intake.messages.map((message) => [message.id, message.fingerprint]));
-    const state = ScribeReplay.run(log, order, null, fingerprints, null, null, intake.messages);
+    const domainSources = this.#loadDomainSources(campaignId);
+    const state = ScribeReplay.run(log, order, null, fingerprints, null, null, intake.messages, domainSources);
 
     return {
       log,
@@ -226,9 +248,10 @@ export class ScribeService {
     const order = turns.map((turn) => ({ id: turn.id, position: turn.seq }));
     const fingerprints = new Map(messages.map((message) => [message.id, message.fingerprint]));
     const defaults = ScribeService.#Defaults;
+    const domainSources = this.#loadDomainSources(campaignId);
     let hiddenFeaturesAudience = null;
     if (after.hiddenFeaturesKnownBy.length > defaults.Zero) {
-      const allCharacters = this.listAllCharacters(campaignId);
+      const allCharacters = domainSources.characters;
       const charactersById = new Map(allCharacters.map((character) => [character.id, character]));
       const activeSubjectIds = new Set(
         loaded.state.subjects.filter((subject) => subject.mergedInto === null).map((subject) => subject.id),
@@ -265,7 +288,7 @@ export class ScribeService {
     let state = loaded.state;
     for (const [index, step] of steps.entries()) {
       if (index > defaults.Zero) {
-        state = ScribeReplay.run(log, order, null, fingerprints, null, null, messages);
+        state = ScribeReplay.run(log, order, null, fingerprints, null, null, messages, domainSources);
       }
       const entry = ScribeLogCore.rule(log, state, step.operation);
       if (step.operation.type === ScribeLogCore.Ruling.AddFact && CardFiling.ListFields.includes(step.field)) {
@@ -327,7 +350,8 @@ export class ScribeService {
     });
     const order = turns.map((turn) => ({ id: turn.id, position: turn.seq }));
     const fingerprints = new Map(intakeMessages.map((message) => [message.id, message.fingerprint]));
-    const nextState = ScribeReplay.run(log, order, null, fingerprints, null, null, intakeMessages);
+    const domainSources = this.#loadDomainSources(campaignId);
+    const nextState = ScribeReplay.run(log, order, null, fingerprints, null, null, intakeMessages, domainSources);
     this.#store.saveScribeBook(campaignId, {
       bookJson: JSON.stringify(log),
       lastTurnSeq: loaded.lastTurnSeq,
@@ -605,9 +629,7 @@ export class ScribeService {
       const timeLabel = typeof sceneState?.timeLabel === 'string' && sceneState.timeLabel.trim().length > 0
         ? sceneState.timeLabel.trim()
         : '';
-      const reach = isFlashbackTurn || sceneState?.sceneType === SceneType.Private
-        ? ScribeAnswer.Reach.Private
-        : ScribeAnswer.Reach.Public;
+      const reach = isFlashbackTurn ? ScribeAnswer.Reach.Private : ScribeAnswer.Reach.Public;
 
       const sceneMemberIds = collectSceneMemberIds(sceneState);
 
@@ -779,6 +801,7 @@ export class ScribeService {
         last: group.turns[group.turns.length - 1].seq,
         place: group.place,
         reach: group.reach,
+        ...(group.flashbackId !== null ? { flashback: true } : {}),
         present: Object.freeze(present),
         summary,
       }));
@@ -919,7 +942,8 @@ export class ScribeService {
     ScribeLogCore.fileBatch(clonedLog, widenOps, { flashbackExitId: flashbackId.trim() });
     const order = loaded.turns.map((turn) => ({ id: turn.id, position: turn.seq }));
     const fingerprints = new Map(loaded.messages.map((message) => [message.id, message.fingerprint]));
-    ScribeReplay.run(clonedLog, order, null, fingerprints, null, null, loaded.messages);
+    const domainSources = this.#loadDomainSources(campaignId);
+    ScribeReplay.run(clonedLog, order, null, fingerprints, null, null, loaded.messages, domainSources);
 
     return Object.freeze({
       scribeBookUpdate: Object.freeze({
@@ -966,7 +990,8 @@ export class ScribeService {
     const initialRevision = log.revision;
     const order = turns.map((turn) => ({ id: turn.id, position: turn.seq }));
     const fingerprints = new Map(intakeMessages.map((message) => [message.id, message.fingerprint]));
-    const allCharacters = this.listAllCharacters(campaignId);
+    const domainSources = this.#loadDomainSources(campaignId);
+    const allCharacters = domainSources.characters;
     const pendingSubjectUpdates = [];
 
     for (const character of allCharacters) {
@@ -1001,7 +1026,7 @@ export class ScribeService {
           character.scribeSubjectId = synced.subjectId;
         }
         if (synced.changed) {
-          state = ScribeReplay.run(log, order, null, fingerprints, null, null, intakeMessages);
+          state = ScribeReplay.run(log, order, null, fingerprints, null, null, intakeMessages, domainSources);
         }
       }
       if (typeof character.scribeSubjectId === defaults.StringType && character.scribeSubjectId.trim().length > defaults.Zero) {
@@ -1050,7 +1075,8 @@ export class ScribeService {
     }
     const order = loaded.turns.map((turn) => ({ id: turn.id, position: turn.seq }));
     const fingerprints = new Map(loaded.messages.map((message) => [message.id, message.fingerprint]));
-    ScribeReplay.run(loaded.log, order, null, fingerprints, null, null, loaded.messages);
+    const domainSources = this.#loadDomainSources(campaignId);
+    ScribeReplay.run(loaded.log, order, null, fingerprints, null, null, loaded.messages, domainSources);
     this.#store.saveScribeBook(campaignId, {
       bookJson: JSON.stringify(loaded.log),
       lastTurnSeq: loaded.lastTurnSeq,
@@ -1112,12 +1138,13 @@ export class ScribeService {
         }
       }
     }
+    const domainSources = this.#loadDomainSources(campaignId);
     if (changedTurnIds.size > 0) {
       ScribeLogCore.withdrawSources(log, changedTurnIds);
-      state = ScribeReplay.run(log, order, null, fingerprints, null, null, messages);
+      state = ScribeReplay.run(log, order, null, fingerprints, null, null, messages, domainSources);
     }
 
-    const allCharacters = this.listAllCharacters(campaignId);
+    const allCharacters = domainSources.characters;
     const pendingSubjectUpdates = [];
     for (const character of allCharacters) {
       if (character.archived && character.scribeSubjectId === null) {
@@ -1165,7 +1192,7 @@ export class ScribeService {
           character.scribeSubjectId = synced.subjectId;
         }
         if (synced.changed) {
-          state = ScribeReplay.run(log, order, null, fingerprints, null, null, messages);
+          state = ScribeReplay.run(log, order, null, fingerprints, null, null, messages, domainSources);
         }
       }
     }
@@ -1192,7 +1219,7 @@ export class ScribeService {
             origin: ScribeLogCore.Origin.Story,
             sources: sourcesByPosition,
           });
-          const nextState = ScribeReplay.run(log, order, null, fingerprints, null, null, messages);
+          const nextState = ScribeReplay.run(log, order, null, fingerprints, null, null, messages, domainSources);
           const readSeqs = turns
             .filter((turn) => Object.hasOwn(log.read, turn.id))
             .map((turn) => turn.seq);
@@ -1461,7 +1488,7 @@ export class ScribeService {
         ),
       });
 
-      state = ScribeReplay.run(log, order, null, fingerprints, null, null, messages);
+      state = ScribeReplay.run(log, order, null, fingerprints, null, null, messages, domainSources);
       const readSeqs = turns
         .filter((turn) => Object.hasOwn(log.read, turn.id))
         .map((turn) => turn.seq);
@@ -1573,11 +1600,13 @@ export class ScribeService {
     );
 
     const previewLog = structuredClone(loaded.log);
-    const charactersById = new Map(this.listAllCharacters(campaignId).map((character) => [character.id, character]));
+    const domainSources = this.#loadDomainSources(campaignId);
+    const charactersById = new Map(domainSources.characters.map((character) => [character.id, character]));
     const applied = this.#applyTellOperations(previewLog, loaded.state, operations, loaded.turns, loaded.messages, {
       anchorPosition,
       anchorId,
       charactersById,
+      domainSources,
     });
 
     return Object.freeze({
@@ -1610,11 +1639,13 @@ export class ScribeService {
     const anchorId = latestTurn?.id ?? null;
 
     const commitLog = structuredClone(loaded.log);
-    const charactersById = new Map(this.listAllCharacters(campaignId).map((character) => [character.id, character]));
+    const domainSources = this.#loadDomainSources(campaignId);
+    const charactersById = new Map(domainSources.characters.map((character) => [character.id, character]));
     const applied = this.#applyTellOperations(commitLog, loaded.state, operations, loaded.turns, loaded.messages, {
       anchorPosition,
       anchorId,
       charactersById,
+      domainSources,
     });
 
     if (applied.refused.length > 0) {
@@ -1651,6 +1682,7 @@ export class ScribeService {
     const coveredStateKeys = [
       'revision',
       'subjects',
+      'subjectDomains',
       'facts',
       'threads',
       'conflicts',
@@ -1662,7 +1694,7 @@ export class ScribeService {
       'decidedFacts',
     ];
     const subjectCoveredKeys = ['id', 'kind', 'label', 'aka'];
-    const factCoveredKeys = ['id', 'status', 'hidden', 'told', 'widened', 'audience'];
+    const factCoveredKeys = ['id', 'status', 'hidden', 'scope', 'domains', 'told', 'widened', 'audience'];
     const factLinkKeys = ['replacedBy', 'ended'];
     const status = ScribeReplay.Status;
 
@@ -1994,7 +2026,7 @@ export class ScribeService {
    * @param {ReadonlyArray<object>} operations
    * @param {ReadonlyArray<object>} turns
    * @param {readonly object[]} messages
-   * @param {{anchorPosition: number, anchorId: string | null, charactersById?: ReadonlyMap<string, object>}} anchor
+   * @param {{anchorPosition: number, anchorId: string | null, charactersById?: ReadonlyMap<string, object>, domainSources?: {characters?: ReadonlyArray<object>, encounterNpcs?: ReadonlyArray<object>} | null}} anchor
    * @returns {{afterState: object, changes: readonly string[], refused: readonly object[]}}
    * @throws {Error}
    */
@@ -2048,13 +2080,13 @@ export class ScribeService {
         log.nextSequence -= 1;
         log.revision -= 1;
       } else {
-        currentState = ScribeReplay.run(log, order, null, fingerprints, null, null, messages);
+        currentState = ScribeReplay.run(log, order, null, fingerprints, null, null, messages, anchor.domainSources ?? null);
       }
     }
 
     for (const rulingOp of rulingOps) {
       ScribeLogCore.rule(log, currentState, rulingOp);
-      currentState = ScribeReplay.run(log, order, null, fingerprints, null, null, messages);
+      currentState = ScribeReplay.run(log, order, null, fingerprints, null, null, messages, anchor.domainSources ?? null);
     }
 
     return {

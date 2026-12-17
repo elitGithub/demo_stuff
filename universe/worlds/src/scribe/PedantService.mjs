@@ -44,7 +44,7 @@ export class PedantService {
     'spelling used in the reply | intended subject ID',
     '',
     'Rules.',
-    "1. A contradiction is a mutually exclusive factual impossibility in the REPLY, about the LEDGER fact's own subject, that cannot be true together with that fact: another age, species, number, colour, name, impossible place, or mutually exclusive description. Give the fact's id, its subject's label and its category exactly as the LEDGER shows them, and copy ONLY exact contiguous words directly from the REPLY that state the opposing value. Never write \"X\" vs \"Y\" comparisons, never copy placeholder text, never quote the player's message, and never echo the LEDGER text back as a quote. Never report a (hidden) fact or a passing condition as contradicted.",
+    "1. A contradiction is a mutually exclusive factual impossibility in the REPLY, about the LEDGER fact's own subject, that cannot be true together with that fact: another age, species, number, colour, name, impossible place, or mutually exclusive description. Give the fact's id, its subject's label and its category exactly as the LEDGER shows them, and copy ONLY exact contiguous words directly from the REPLY that state the opposing value. Never write \"X\" vs \"Y\" comparisons, never copy placeholder text, never quote the player's message, and never echo the LEDGER text back as a quote. Never report a restricted ((hidden), (scene-only), or (domain: ...)) fact or a passing condition as contradicted.",
     '2. Echoing or restating the LEDGER fact is not a contradiction. More detail about the same thing is not a contradiction. Less detail is not a contradiction. The same thing in other words is not a contradiction. Normal scene progression or something the story has plainly changed (unshackling, standing up, moving, changing posture or mood, a promotion, a wound), in the REPLY or in the messages since the book was last read, is not a contradiction.',
     'Contradiction examples (NOT contradictions — leave out):',
     '- Added detail or hyperbole: LEDGER "Alden | belonging | a broadsword in a worn scabbard" vs REPLY "forty pounds of broadsword leans on it" -> NOT a contradiction.',
@@ -185,7 +185,27 @@ export class PedantService {
     StringType: 'string',
     FunctionType: 'function',
     Two: 2,
+    HiddenSuffix: ' (hidden)',
+    SceneSuffix: ' (scene-only)',
+    DomainSuffixPrefix: ' (domain: ',
+    DomainSuffixClose: ')',
+    CommaSpace: ', ',
   });
+
+  /**
+   * @param {object} fact
+   * @returns {Readonly<{hidden: boolean, scope: string, domains?: string[]}>}
+   */
+  static #factScopeFields(fact) {
+    const scope = fact.scope ?? (fact.hidden ? ScribeAnswer.Scope.Hidden : ScribeAnswer.Scope.Public);
+    const domains =
+      scope === ScribeAnswer.Scope.Domain && Array.isArray(fact.domains) ? [...fact.domains] : [];
+    return Object.freeze({
+      hidden: Boolean(fact.hidden),
+      scope,
+      ...(domains.length > PedantService.Settings.Zero ? { domains } : {}),
+    });
+  }
 
   /**
    * @param {{nonExplicit?: boolean, includeScratchpad?: boolean}} [options]
@@ -877,8 +897,21 @@ export class PedantService {
       const category = fact.category === ScribeCategory.Settings.RelationCategory
         ? `relation to ${fact.target === null ? fact.targetText : labels.get(fact.target)}`
         : fact.category;
-      const base = [fact.id, labels.get(fact.subject), category, CharacterCard.requestValue(fact.text)].join(' | ');
-      return this.isRestricted(state, fact) ? `${base} (hidden)` : base;
+      const base = [fact.id, labels.get(fact.subject), category, CharacterCard.requestValue(fact.text)].join(PedantService.#Parse.PipeJoin);
+      if (!this.isRestricted(state, fact)) {
+        return base;
+      }
+      if (
+        fact.scope === ScribeAnswer.Scope.Domain &&
+        Array.isArray(fact.domains) &&
+        fact.domains.length > settings.Zero
+      ) {
+        return `${base}${defaults.DomainSuffixPrefix}${fact.domains.join(defaults.CommaSpace)}${defaults.DomainSuffixClose}`;
+      }
+      if (fact.scope === ScribeAnswer.Scope.Scene) {
+        return `${base}${defaults.SceneSuffix}`;
+      }
+      return `${base}${defaults.HiddenSuffix}`;
     });
     const unknownLines = unknownPairs.map((pair) => `${pair.speaker.label} does not know ${pair.fact.id}`);
     const rosterLines = state.subjects
@@ -1475,6 +1508,16 @@ export class PedantService {
     let state = loaded.state;
     const order = turns.map((turn) => ({ id: turn.id, position: turn.seq }));
     const fingerprints = new Map(messages.map((message) => [message.id, message.fingerprint]));
+    const domainSources = {
+      characters:
+        typeof this.#scribeService.listAllCharacters === PedantService.#Defaults.FunctionType
+          ? this.#scribeService.listAllCharacters(validatedCampaignId)
+          : [],
+      encounterNpcs:
+        typeof this.#store.listAllEncounterNpcs === PedantService.#Defaults.FunctionType
+          ? this.#store.listAllEncounterNpcs(validatedCampaignId)
+          : [],
+    };
 
     if (action === FindingStatus.Told) {
       if (finding.kind !== FindingKind.SecretLeak) {
@@ -1518,7 +1561,7 @@ export class PedantService {
         });
         speakerSubjectId = synced.subjectId;
         if (synced.changed) {
-          state = ScribeReplay.run(log, order, null, fingerprints, null, null, messages);
+          state = ScribeReplay.run(log, order, null, fingerprints, null, null, messages, domainSources);
         }
       }
       ScribeLogCore.tell(log, state, {
@@ -1578,7 +1621,7 @@ export class PedantService {
               }
             }
           }
-          state = ScribeReplay.run(log, order, null, fingerprints, null, null, messages);
+          state = ScribeReplay.run(log, order, null, fingerprints, null, null, messages, domainSources);
         }
         const isFixed = ScribeLogCore.categoryKind(existingFact.category) === ScribeCategory.Kind.Fixed;
         const refreshedFact = ScribeLogCore.lookup(state.facts, existingFact.id);
@@ -1601,7 +1644,7 @@ export class PedantService {
               ...pinScope,
               target: null,
               text: trimmedReplacement,
-              hidden: Boolean(refreshedFact.hidden),
+              ...PedantService.#factScopeFields(refreshedFact),
             });
           } else if (removedBeforePin) {
             const pinScope = this.#buildPinScope(
@@ -1618,7 +1661,7 @@ export class PedantService {
               ...pinScope,
               target: null,
               text: trimmedReplacement,
-              hidden: Boolean(existingFact.hidden),
+              ...PedantService.#factScopeFields(existingFact),
             });
           }
         } else if (reported || removedBeforePin) {
@@ -1643,7 +1686,7 @@ export class PedantService {
               category: existingFact.category,
               target: relationTarget,
               text: trimmedReplacement,
-              hidden: Boolean(existingFact.hidden),
+              ...PedantService.#factScopeFields(existingFact),
               cite: null,
               position: PedantService.Settings.Zero,
             });

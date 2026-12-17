@@ -27,7 +27,7 @@ export class ScribeRepairFeedback {
     ]),
     ReasonHints: Object.freeze({
       [ScribeAnswer.Reason.Shape]:
-        'Fix Shape: place every row under a === BLOCK heading with exact pipe-separated columns, ending in a separate | #n citation column (never (#n) inside the statement).',
+        'Fix Shape: place every row under a === BLOCK heading with exact pipe-separated columns (for FACTS, optional | scene, | hidden, or | domain: tag1, tag2 before | #n), ending in a separate | #n citation column (never (#n) inside the statement).',
       [ScribeAnswer.Reason.Citation]:
         'Fix Citation: end each row with a valid | #n (or | #n-#m) message number from the input.',
       [ScribeAnswer.Reason.Category]:

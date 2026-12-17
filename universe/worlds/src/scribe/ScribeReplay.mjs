@@ -1,6 +1,7 @@
 import { TurnRole } from '../store/enums/TurnRole.mjs';
 import { ScribeAnswer } from './ScribeAnswer.mjs';
 import { ScribeCategory } from './ScribeCategory.mjs';
+import { ScribeKnowledge } from './ScribeKnowledge.mjs';
 import { ScribeLogCore } from './ScribeLogCore.mjs';
 import { ScribeText } from './ScribeText.mjs';
 
@@ -30,6 +31,8 @@ export const ScribeReplay = Object.freeze({
     WordJoiner: ' ',
     Nothing: '',
     StringType: 'string',
+    ObjectType: 'object',
+    NumberType: 'number',
     Zero: 0,
     PinnedPosition: 0,
   }),
@@ -586,6 +589,30 @@ export const ScribeReplay = Object.freeze({
   },
 
   /**
+   * @param {{scope?: unknown, hidden?: boolean, domains?: unknown}} operation
+   * @returns {Readonly<{hidden: boolean, scope: string, domains: readonly string[]}>}
+   */
+  resolveFactScope(operation) {
+    const scopes = ScribeAnswer.Scope;
+    const validScopes = Object.values(scopes);
+    const scope =
+      typeof operation.scope === ScribeReplay.Settings.StringType && validScopes.includes(operation.scope)
+        ? operation.scope
+        : operation.hidden
+          ? scopes.Hidden
+          : scopes.Public;
+    const domains =
+      scope === scopes.Domain && Array.isArray(operation.domains)
+        ? Object.freeze([...operation.domains])
+        : Object.freeze([]);
+    return Object.freeze({
+      hidden: scope === scopes.Hidden,
+      scope,
+      domains,
+    });
+  },
+
+  /**
    * @param {object} book
    * @param {{operation: object, position: number, origin: string}} item
    * @param {string} id
@@ -598,6 +625,7 @@ export const ScribeReplay = Object.freeze({
     if (kind === null) {
       return null;
     }
+    const factScope = ScribeReplay.resolveFactScope(operation);
     const fact = {
       id,
       ...ScribeReplay.claim(operation, id, item.position),
@@ -610,7 +638,9 @@ export const ScribeReplay = Object.freeze({
       cite: operation.cite,
       position: item.position,
       origin: item.origin,
-      hidden: operation.hidden,
+      hidden: factScope.hidden,
+      scope: factScope.scope,
+      domains: factScope.domains,
       told: [],
       widened: null,
       status: null,
@@ -687,6 +717,7 @@ export const ScribeReplay = Object.freeze({
   succeed(book, item, named) {
     const status = ScribeReplay.Status;
     const operation = item.operation;
+    const namedScope = ScribeReplay.resolveFactScope(named);
     const fact = {
       id: operation.becomes,
       ...ScribeReplay.claim({ ...ScribeCategory.scope(named), ...operation }, operation.becomes, item.position),
@@ -699,7 +730,9 @@ export const ScribeReplay = Object.freeze({
       cite: operation.cite,
       position: item.position,
       origin: item.origin,
-      hidden: named.hidden,
+      hidden: namedScope.hidden,
+      scope: namedScope.scope,
+      domains: namedScope.domains,
       told: [],
       widened: null,
       status: null,
@@ -829,6 +862,8 @@ export const ScribeReplay = Object.freeze({
         ? operation.knowers.filter((id) => book.subjects.has(id))
         : [];
       fact.hidden = true;
+      fact.scope = ScribeAnswer.Scope.Hidden;
+      fact.domains = Object.freeze([]);
       fact.audience = ScribeReplay.resolveAll(book, [fact.subject, ...validKnowers]);
       fact.widened = null;
       fact.told = [];
@@ -1108,6 +1143,7 @@ export const ScribeReplay = Object.freeze({
           }
         }
         const located = operation.origin !== undefined;
+        const pinScope = ScribeReplay.resolveFactScope(operation);
         winner = {
           id: operation.fact,
           ...ScribeReplay.claim(operation, operation.fact, book.positions.get(operation.cite) ?? operation.position ?? 0),
@@ -1122,7 +1158,9 @@ export const ScribeReplay = Object.freeze({
             ? (book.positions.get(operation.cite) ?? operation.position)
             : ScribeReplay.Settings.PinnedPosition,
           origin: located ? operation.origin : ScribeLogCore.Origin.Operator,
-          hidden: operation.hidden,
+          hidden: pinScope.hidden,
+          scope: pinScope.scope,
+          domains: pinScope.domains,
           told,
           widened: null,
           status: null,
@@ -1247,10 +1285,20 @@ export const ScribeReplay = Object.freeze({
    * @param {ReadonlyMap<string, object> | null} [edits]
    * @param {Array<object> | null} [sources]
    * @param {readonly object[] | null} [messages]
-   * @returns {Readonly<{revision: number, subjects: readonly object[], facts: readonly object[], scenes: readonly object[], nights: readonly object[], threads: readonly object[], conflicts: readonly object[], lookAlikes: readonly object[], stale: readonly object[], refinements: readonly object[], aliases: readonly object[], questions: readonly object[], unaliased: readonly object[], distinct: readonly object[], contradictions: readonly object[], inheritedForms?: Readonly<Record<string, string>>, decidedFacts?: Readonly<Record<string, number>>}>}
+   * @param {{characters?: ReadonlyArray<object>, encounterNpcs?: ReadonlyArray<object>} | null} [domainSources]
+   * @returns {Readonly<{revision: number, subjects: readonly object[], subjectDomains: Readonly<Record<string, readonly string[]>>, facts: readonly object[], scenes: readonly object[], nights: readonly object[], threads: readonly object[], conflicts: readonly object[], lookAlikes: readonly object[], stale: readonly object[], refinements: readonly object[], aliases: readonly object[], questions: readonly object[], unaliased: readonly object[], distinct: readonly object[], contradictions: readonly object[], inheritedForms?: Readonly<Record<string, string>>, decidedFacts?: Readonly<Record<string, number>>}>}
    * @throws {TypeError}
    */
-  run(log, order, pending = null, fingerprints = null, edits = null, sources = null, messages = null) {
+  run(
+    log,
+    order,
+    pending = null,
+    fingerprints = null,
+    edits = null,
+    sources = null,
+    messages = null,
+    domainSources = null,
+  ) {
     const settings = ScribeReplay.Settings;
     const status = ScribeReplay.Status;
     const likeness = ScribeReplay.Likeness;
@@ -1806,7 +1854,21 @@ export const ScribeReplay = Object.freeze({
           entry.until = null;
         }
       }
-      const wasPrivate = replaced !== undefined && replaced.reach === ScribeAnswer.Reach.Private;
+      const hasFlashbackMessage =
+        Array.isArray(messages) &&
+        messages.some((message) => {
+          return (
+            message !== null &&
+            typeof message === settings.ObjectType &&
+            typeof message.position === settings.NumberType &&
+            message.position >= showing.firstPosition &&
+            message.position <= showing.lastPosition &&
+            typeof message.flashbackId === settings.StringType &&
+            message.flashbackId.trim().length > settings.Zero
+          );
+        });
+      const wasFlashback = replaced !== undefined && replaced.flashback === true;
+      const isFlashback = wasFlashback || operation.flashback === true || hasFlashbackMessage;
       book.scenes.set(sceneId, {
         id: sceneId,
         day: operation.day,
@@ -1815,7 +1877,8 @@ export const ScribeReplay = Object.freeze({
         firstPosition: showing.firstPosition,
         lastPosition: showing.lastPosition,
         place: operation.place,
-        reach: wasPrivate ? replaced.reach : operation.reach,
+        reach: isFlashback ? ScribeAnswer.Reach.Private : operation.reach,
+        flashback: isFlashback,
         narrowed: false,
         present,
         summary: operation.summary,
@@ -1837,6 +1900,8 @@ export const ScribeReplay = Object.freeze({
     const applyConcealment = (targetFact, knowers, eventSequence) => {
       const validKnowers = knowers.filter((id) => book.subjects.has(id));
       targetFact.hidden = true;
+      targetFact.scope = ScribeAnswer.Scope.Hidden;
+      targetFact.domains = Object.freeze([]);
       targetFact.audience = ScribeReplay.resolveAll(book, [targetFact.subject, ...validKnowers]);
       targetFact.widened = null;
       targetFact.told = [];
@@ -1854,6 +1919,8 @@ export const ScribeReplay = Object.freeze({
           (book.factSequences.get(successor.id) ?? settings.Zero) > eventSequence
         ) {
           successor.hidden = true;
+          successor.scope = ScribeAnswer.Scope.Hidden;
+          successor.domains = Object.freeze([]);
           successor.audience = ScribeReplay.resolveAll(book, [successor.subject, ...validKnowers]);
           successor.widened = null;
           successor.told = [];
@@ -2201,6 +2268,8 @@ export const ScribeReplay = Object.freeze({
         return [factId, sequence];
       });
 
+    const subjectDomains = ScribeKnowledge.buildSubjectDomains(subjects, domainSources);
+
     const state = ScribeReplay.seal({
       revision: log.revision,
       ...(log.editRun?.through === log.revision ? { editedSince: log.editRun.from } : {}),
@@ -2210,6 +2279,7 @@ export const ScribeReplay = Object.freeze({
         : {}),
       ...(decidedEntries.length > 0 ? { decidedFacts: Object.fromEntries(decidedEntries) } : {}),
       subjects,
+      subjectDomains,
       facts: book.facts,
       ...(log.entries.some((entry) => !entry.withdrawn && entry.operatorText)
         ? {

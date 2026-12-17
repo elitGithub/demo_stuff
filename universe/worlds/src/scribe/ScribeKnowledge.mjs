@@ -1,6 +1,8 @@
 import { ScribeAnswer } from './ScribeAnswer.mjs';
+import { ScribeCategory } from './ScribeCategory.mjs';
 import { ScribeLogCore } from './ScribeLogCore.mjs';
 import { ScribeReplay } from './ScribeReplay.mjs';
+import { ScribeText } from './ScribeText.mjs';
 
 export const ScribeKnowledge = Object.freeze({
   Cover: Object.freeze({
@@ -9,15 +11,19 @@ export const ScribeKnowledge = Object.freeze({
     Closed: 'Closed',
   }),
 
-  Layer: Object.freeze({
-    Scene: 'Scene',
-    Closed: 'Closed',
-    Absent: 'Absent',
-  }),
-
   Settings: Object.freeze({
-    Opening: 1,
-    Closing: -1,
+    Zero: 0,
+    One: 1,
+    ObjectType: 'object',
+    StringType: 'string',
+    EmptyText: '',
+    AllowedDomainSourceKeys: Object.freeze(['characters', 'encounterNpcs']),
+    Errors: Object.freeze({
+      InvalidDomainSources: 'domainSources must be null or a plain object.',
+      UnknownDomainSourceKeyPrefix: 'Unknown domainSources key: ',
+      InvalidCharacters: 'domainSources.characters must be an array.',
+      InvalidEncounterNpcs: 'domainSources.encounterNpcs must be an array.',
+    }),
   }),
 
   /**
@@ -28,11 +34,11 @@ export const ScribeKnowledge = Object.freeze({
   },
 
   /**
-   * @param {{reach: string, narrowed: boolean}} scene
+   * @param {{narrowed: boolean, flashback?: boolean}} scene
    * @returns {boolean}
    */
   open(scene) {
-    return scene.reach === ScribeAnswer.Reach.Public && !scene.narrowed;
+    return !scene.narrowed && scene.flashback !== true;
   },
 
   /**
@@ -93,39 +99,317 @@ export const ScribeKnowledge = Object.freeze({
   },
 
   /**
+   * @param {Map<string, Set<string>>} map
+   * @param {string} subjectId
+   * @param {ReadonlyArray<unknown>} rawDomains
+   * @returns {void}
+   */
+  addSubjectDomains(map, subjectId, rawDomains) {
+    const settings = ScribeKnowledge.Settings;
+    let domainSet = map.get(subjectId);
+    for (const rawDomain of rawDomains) {
+      if (typeof rawDomain !== settings.StringType) {
+        continue;
+      }
+      const cleaned = rawDomain.trim().toLowerCase();
+      if (cleaned.length === settings.Zero) {
+        continue;
+      }
+      if (domainSet === undefined) {
+        domainSet = new Set();
+        map.set(subjectId, domainSet);
+      }
+      domainSet.add(cleaned);
+    }
+  },
+
+  /**
+   * @param {ReadonlyArray<object>} subjects
+   * @param {{characters?: ReadonlyArray<object>, encounterNpcs?: ReadonlyArray<object>} | null} [domainSources]
+   * @returns {Readonly<Record<string, readonly string[]>>}
+   * @throws {TypeError}
+   */
+  buildSubjectDomains(subjects, domainSources = null) {
+    const settings = ScribeKnowledge.Settings;
+    const errors = settings.Errors;
+    if (domainSources === null || domainSources === undefined) {
+      return Object.freeze({});
+    }
+    if (typeof domainSources !== settings.ObjectType || Array.isArray(domainSources)) {
+      throw new TypeError(errors.InvalidDomainSources);
+    }
+    const prototype = Object.getPrototypeOf(domainSources);
+    if (prototype !== Object.prototype && prototype !== null) {
+      throw new TypeError(errors.InvalidDomainSources);
+    }
+    for (const key of Object.keys(domainSources)) {
+      if (!settings.AllowedDomainSourceKeys.includes(key)) {
+        throw new TypeError(`${errors.UnknownDomainSourceKeyPrefix}${key}`);
+      }
+    }
+    const { characters, encounterNpcs } = domainSources;
+    if (characters !== undefined && !Array.isArray(characters)) {
+      throw new TypeError(errors.InvalidCharacters);
+    }
+    if (encounterNpcs !== undefined && !Array.isArray(encounterNpcs)) {
+      throw new TypeError(errors.InvalidEncounterNpcs);
+    }
+
+    const survivorById = new Map();
+    const activeSubjectIds = new Set();
+    const activeCharacterSubjects = [];
+    if (Array.isArray(subjects)) {
+      for (const subject of subjects) {
+        if (subject === null || typeof subject !== settings.ObjectType || typeof subject.id !== settings.StringType) {
+          continue;
+        }
+        const survivorId =
+          typeof subject.mergedInto === settings.StringType && subject.mergedInto.length > settings.Zero
+            ? subject.mergedInto
+            : subject.id;
+        survivorById.set(subject.id, survivorId);
+        if (subject.mergedInto === null) {
+          activeSubjectIds.add(subject.id);
+          if (subject.kind === ScribeCategory.SubjectKinds.Character) {
+            activeCharacterSubjects.push(subject);
+          }
+        }
+      }
+    }
+
+    const castLinkedSubjectIds = new Set();
+    for (const character of characters ?? []) {
+      if (character === null || typeof character !== settings.ObjectType) {
+        continue;
+      }
+      if (typeof character.scribeSubjectId === settings.StringType && character.scribeSubjectId.trim().length > settings.Zero) {
+        const trimmedId = character.scribeSubjectId.trim();
+        const survivorId = survivorById.get(trimmedId) ?? trimmedId;
+        if (activeSubjectIds.has(survivorId)) {
+          castLinkedSubjectIds.add(survivorId);
+        }
+      }
+    }
+
+    const castCandidatesByName = new Map();
+    const npcCandidatesByName = new Map();
+    for (const subject of activeCharacterSubjects) {
+      for (const baseName of [subject.label, subject.name]) {
+        if (typeof baseName !== settings.StringType) {
+          continue;
+        }
+        const normalized = ScribeText.normaliseName(baseName);
+        if (normalized.length === settings.Zero) {
+          continue;
+        }
+        const castSet = castCandidatesByName.get(normalized) ?? new Set();
+        castSet.add(subject.id);
+        castCandidatesByName.set(normalized, castSet);
+        const npcSet = npcCandidatesByName.get(normalized) ?? new Set();
+        npcSet.add(subject.id);
+        npcCandidatesByName.set(normalized, npcSet);
+      }
+      if (Array.isArray(subject.aka)) {
+        for (const alias of subject.aka) {
+          if (typeof alias !== settings.StringType) {
+            continue;
+          }
+          const normalized = ScribeText.normaliseName(alias);
+          if (normalized.length === settings.Zero) {
+            continue;
+          }
+          const npcSet = npcCandidatesByName.get(normalized) ?? new Set();
+          npcSet.add(subject.id);
+          npcCandidatesByName.set(normalized, npcSet);
+        }
+      }
+    }
+
+    const domainsBySubject = new Map();
+    for (const character of characters ?? []) {
+      if (
+        character === null ||
+        typeof character !== settings.ObjectType ||
+        !Array.isArray(character.knowledgeDomains) ||
+        character.knowledgeDomains.length === settings.Zero
+      ) {
+        continue;
+      }
+      const hasExplicitLink =
+        typeof character.scribeSubjectId === settings.StringType &&
+        character.scribeSubjectId.trim().length > settings.Zero;
+      if (hasExplicitLink) {
+        const trimmedId = character.scribeSubjectId.trim();
+        const survivorId = survivorById.get(trimmedId) ?? trimmedId;
+        if (activeSubjectIds.has(survivorId)) {
+          ScribeKnowledge.addSubjectDomains(domainsBySubject, survivorId, character.knowledgeDomains);
+        }
+        continue;
+      }
+      if (typeof character.name !== settings.StringType) {
+        continue;
+      }
+      const normalizedCharName = ScribeText.normaliseName(character.name);
+      if (normalizedCharName.length === settings.Zero) {
+        continue;
+      }
+      const matches = [...(castCandidatesByName.get(normalizedCharName) ?? [])].filter(
+        (candidateId) => !castLinkedSubjectIds.has(candidateId),
+      );
+      if (matches.length === settings.One) {
+        ScribeKnowledge.addSubjectDomains(domainsBySubject, matches[settings.Zero], character.knowledgeDomains);
+      }
+    }
+
+    for (const npc of encounterNpcs ?? []) {
+      if (
+        npc === null ||
+        typeof npc !== settings.ObjectType ||
+        !Array.isArray(npc.knowledgeDomains) ||
+        npc.knowledgeDomains.length === settings.Zero
+      ) {
+        continue;
+      }
+      const normalizedNpcName =
+        typeof npc.name === settings.StringType ? ScribeText.normaliseName(npc.name) : settings.EmptyText;
+      if (normalizedNpcName.length === settings.Zero) {
+        continue;
+      }
+      for (const candidateId of npcCandidatesByName.get(normalizedNpcName) ?? []) {
+        if (!castLinkedSubjectIds.has(candidateId)) {
+          ScribeKnowledge.addSubjectDomains(domainsBySubject, candidateId, npc.knowledgeDomains);
+        }
+      }
+    }
+
+    const result = {};
+    for (const [subjectId, domainSet] of domainsBySubject.entries()) {
+      if (domainSet.size > settings.Zero) {
+        result[subjectId] = Object.freeze([...domainSet].sort());
+      }
+    }
+    return Object.freeze(result);
+  },
+
+  /**
+   * @param {object} state
+   * @param {number} position
+   * @returns {Readonly<{cover: string, there: readonly string[]}>}
+   */
+  presentAt(state, position) {
+    const cover = ScribeKnowledge.Cover;
+    const settings = ScribeKnowledge.Settings;
+    const { closed, open } = ScribeKnowledge.covering(state, position);
+    if (closed.length > settings.Zero) {
+      const there = [];
+      for (const attendee of ScribeKnowledge.narrowest(closed).present) {
+        const everywhere = closed.every((scene) => {
+          return scene.present.some((entry) => {
+            return entry.subject === attendee.subject && ScribeKnowledge.within(entry, position);
+          });
+        });
+        if (ScribeKnowledge.within(attendee, position) && everywhere && !there.includes(attendee.subject)) {
+          there.push(attendee.subject);
+        }
+      }
+      return Object.freeze({ cover: cover.Closed, there: Object.freeze(there) });
+    }
+    if (open.length > settings.Zero) {
+      const there = [];
+      for (const attendee of ScribeKnowledge.narrowest(open).present) {
+        if (ScribeKnowledge.within(attendee, position) && !there.includes(attendee.subject)) {
+          there.push(attendee.subject);
+        }
+      }
+      return Object.freeze({ cover: cover.Open, there: Object.freeze(there) });
+    }
+    return Object.freeze({ cover: cover.None, there: Object.freeze([]) });
+  },
+
+  /**
+   * @param {object} state
+   * @param {object} fact
+   * @param {Readonly<Record<string, readonly string[]>> | null} [subjectDomains]
+   * @returns {readonly string[]}
+   */
+  domainKnowers(state, fact, subjectDomains = null) {
+    const settings = ScribeKnowledge.Settings;
+    const map = subjectDomains ?? state.subjectDomains ?? null;
+    if (
+      map === null ||
+      typeof map !== settings.ObjectType ||
+      !Array.isArray(fact.domains) ||
+      fact.domains.length === settings.Zero
+    ) {
+      return Object.freeze([]);
+    }
+    const factDomainSet = new Set();
+    for (const rawDomain of fact.domains) {
+      if (typeof rawDomain === settings.StringType) {
+        const cleaned = rawDomain.trim().toLowerCase();
+        if (cleaned.length > settings.Zero) {
+          factDomainSet.add(cleaned);
+        }
+      }
+    }
+    if (factDomainSet.size === settings.Zero) {
+      return Object.freeze([]);
+    }
+    const knowers = [];
+    for (const [subjectId, domains] of Object.entries(map)) {
+      if (!Array.isArray(domains)) {
+        continue;
+      }
+      const matches = domains.some((domain) => {
+        return typeof domain === settings.StringType && factDomainSet.has(domain.trim().toLowerCase());
+      });
+      if (matches) {
+        const survivorId = ScribeKnowledge.survivor(state, subjectId);
+        if (!knowers.includes(survivorId)) {
+          knowers.push(survivorId);
+        }
+      }
+    }
+    return Object.freeze(knowers);
+  },
+
+  /**
    * @param {object} fact
    * @param {string} cover
    * @param {readonly string[]} there
+   * @param {readonly string[]} [domainKnowers]
    * @returns {string | readonly string[]}
    */
-  listeners(fact, cover, there) {
+  listeners(fact, cover, there, domainKnowers = []) {
     const everyone = ScribeKnowledge.Everyone;
     const origins = ScribeLogCore.Origin;
+    const scopes = ScribeAnswer.Scope;
     if (fact.widened === everyone) {
       return everyone;
     }
     if (Array.isArray(fact.audience)) {
       return Object.freeze([...new Set([fact.subject, ...fact.audience, ...fact.told, ...(fact.widened ?? [])])]);
     }
+    const scope = fact.scope ?? (fact.hidden ? scopes.Hidden : scopes.Public);
+    if (scope === scopes.Hidden) {
+      return Object.freeze([...new Set([fact.subject, ...fact.told, ...(fact.widened ?? [])])]);
+    }
+    if (scope === scopes.Domain) {
+      if (cover === ScribeKnowledge.Cover.Closed) {
+        return Object.freeze([...new Set([fact.subject, ...there, ...fact.told, ...(fact.widened ?? [])])]);
+      }
+      return Object.freeze([
+        ...new Set([fact.subject, ...domainKnowers, ...there, ...fact.told, ...(fact.widened ?? [])]),
+      ]);
+    }
+    if (scope === scopes.Scene) {
+      return Object.freeze([...new Set([fact.subject, ...there, ...fact.told, ...(fact.widened ?? [])])]);
+    }
     const noted = fact.origin === origins.Notes || fact.origin === origins.Operator;
-    if (!fact.hidden && (noted || cover === ScribeKnowledge.Cover.Open)) {
+    if (noted || cover !== ScribeKnowledge.Cover.Closed) {
       return everyone;
     }
-    const named = new Set([fact.subject]);
-    if (!fact.hidden && cover === ScribeKnowledge.Cover.Closed) {
-      for (const id of there) {
-        named.add(id);
-      }
-    }
-    for (const id of fact.told) {
-      named.add(id);
-    }
-    if (fact.widened !== null) {
-      for (const id of fact.widened) {
-        named.add(id);
-      }
-    }
-    return Object.freeze([...named]);
+    return Object.freeze([...new Set([fact.subject, ...there, ...fact.told, ...(fact.widened ?? [])])]);
   },
 
   /**
@@ -144,53 +428,43 @@ export const ScribeKnowledge = Object.freeze({
    */
   sceneAt(state, position) {
     const { closed, open } = ScribeKnowledge.covering(state, position);
-    return ScribeKnowledge.narrowest(closed.length > 0 ? closed : open);
+    return ScribeKnowledge.narrowest(closed.length > ScribeKnowledge.Settings.Zero ? closed : open);
   },
 
   /**
    * @param {object} state
    * @param {object} fact
+   * @param {Readonly<Record<string, readonly string[]>> | null} [subjectDomains]
    * @returns {string | readonly string[]}
    */
-  audience(state, fact) {
-    const cover = ScribeKnowledge.Cover;
-    const { closed, open } = ScribeKnowledge.covering(state, fact.position);
-    if (closed.length === 0) {
-      return ScribeKnowledge.listeners(fact, open.length > 0 ? cover.Open : cover.None, []);
-    }
-    const there = [];
-    for (const attendee of ScribeKnowledge.narrowest(closed).present) {
-      const everywhere = closed.every((scene) => {
-        return scene.present.some((entry) => {
-          return entry.subject === attendee.subject && ScribeKnowledge.within(entry, fact.position);
-        });
-      });
-      if (ScribeKnowledge.within(attendee, fact.position) && everywhere) {
-        there.push(attendee.subject);
-      }
-    }
-    return ScribeKnowledge.listeners(fact, cover.Closed, there);
+  audience(state, fact, subjectDomains = null) {
+    const { cover, there } = ScribeKnowledge.presentAt(state, fact.position);
+    const knowers = ScribeKnowledge.domainKnowers(state, fact, subjectDomains);
+    return ScribeKnowledge.listeners(fact, cover, there, knowers);
   },
 
   /**
    * @param {object} state
    * @param {string} knower
    * @param {object} fact
+   * @param {Readonly<Record<string, readonly string[]>> | null} [subjectDomains]
    * @returns {boolean}
    */
-  knows(state, knower, fact) {
-    return ScribeKnowledge.heard(ScribeKnowledge.audience(state, fact), ScribeKnowledge.survivor(state, knower));
+  knows(state, knower, fact, subjectDomains = null) {
+    return ScribeKnowledge.heard(
+      ScribeKnowledge.audience(state, fact, subjectDomains),
+      ScribeKnowledge.survivor(state, knower),
+    );
   },
 
   /**
    * @param {object} state
    * @param {string} knower
    * @param {string} subject
+   * @param {Readonly<Record<string, readonly string[]>> | null} [subjectDomains]
    * @returns {Readonly<{facts: readonly object[], scenes: readonly object[]}>}
    */
-  about(state, knower, subject) {
-    const layers = ScribeKnowledge.Layer;
-    const cover = ScribeKnowledge.Cover;
+  about(state, knower, subject, subjectDomains = null) {
     const settings = ScribeKnowledge.Settings;
     const reader = ScribeKnowledge.survivor(state, knower);
     const owner = ScribeKnowledge.survivor(state, subject);
@@ -203,7 +477,6 @@ export const ScribeKnowledge = Object.freeze({
       thinner.set(refinement.to, byId.get(refinement.from));
     }
     const chains = [];
-    const positions = new Set();
     for (const fact of state.facts) {
       if (fact.subject !== owner || fact.status !== ScribeReplay.Status.InForce) {
         continue;
@@ -211,11 +484,9 @@ export const ScribeKnowledge = Object.freeze({
       const chain = [];
       for (let wording = fact; wording !== undefined; wording = thinner.get(wording.id)) {
         chain.push(wording);
-        positions.add(wording.position);
       }
       chains.push(chain);
     }
-    const stretches = [];
     const attended = [];
     for (const scene of state.scenes) {
       const spans = [];
@@ -229,60 +500,25 @@ export const ScribeKnowledge = Object.freeze({
         }
       }
       spans.sort((first, second) => first.start - second.start);
-      const missing = [];
       let reached = scene.firstPosition;
+      let hasGap = false;
       for (const span of spans) {
         if (span.start > reached) {
-          missing.push({ start: reached, end: span.start - 1 });
+          hasGap = true;
+          break;
         }
-        reached = Math.max(reached, span.end + 1);
+        reached = Math.max(reached, span.end + settings.One);
       }
       if (reached <= scene.lastPosition) {
-        missing.push({ start: reached, end: scene.lastPosition });
+        hasGap = true;
       }
-      const open = ScribeKnowledge.open(scene);
-      stretches.push({ start: scene.firstPosition, end: scene.lastPosition, layer: layers.Scene });
-      if (!open) {
-        stretches.push({ start: scene.firstPosition, end: scene.lastPosition, layer: layers.Closed });
-        for (const gap of missing) {
-          stretches.push({ start: gap.start, end: gap.end, layer: layers.Absent });
-        }
-      }
-      if (listed && (open || missing.length === 0)) {
+      if (listed && (ScribeKnowledge.open(scene) || !hasGap)) {
         attended.push(scene);
       }
     }
-    const events = [];
-    for (const stretch of stretches) {
-      events.push(
-        { at: stretch.start, layer: stretch.layer, step: settings.Opening },
-        { at: stretch.end + 1, layer: stretch.layer, step: settings.Closing },
-      );
-    }
-    events.sort((first, second) => first.at - second.at);
-    const sorted = [...positions].sort((first, second) => first - second);
-    const depth = { [layers.Scene]: 0, [layers.Closed]: 0, [layers.Absent]: 0 };
-    const places = new Map();
-    let pointer = 0;
-    for (const position of sorted) {
-      while (pointer < events.length && events[pointer].at <= position) {
-        depth[events[pointer].layer] += events[pointer].step;
-        pointer += 1;
-      }
-      let covered = cover.None;
-      if (depth[layers.Closed] > 0) {
-        covered = cover.Closed;
-      } else if (depth[layers.Scene] > 0) {
-        covered = cover.Open;
-      }
-      places.set(position, { cover: covered, there: depth[layers.Absent] === 0 ? [reader] : [] });
-    }
     const facts = [];
     for (const chain of chains) {
-      const known = chain.find((wording) => {
-        const place = places.get(wording.position);
-        return ScribeKnowledge.heard(ScribeKnowledge.listeners(wording, place.cover, place.there), reader);
-      });
+      const known = chain.find((wording) => ScribeKnowledge.knows(state, reader, wording, subjectDomains));
       if (known !== undefined) {
         facts.push(known);
       }

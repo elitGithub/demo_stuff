@@ -134,11 +134,11 @@ Living index of completed foundations and upcoming major initiatives discussed f
 
 ---
 
-### Single-Box Regeneration & Image/Avatar Generation
+### Degenerate Prose Output Guard & Single-Beat Regeneration
 
-- **Reference:** `README.md`, `src/engine/TurnEngine.mjs`, `public/components/ChatView.mjs`
-- **Status:** Promoted from Parked Backlog to standalone task (ruled by operator 2026-12-11; deferred until after unified speaker cards and **UI & Workspace Overhaul**; not yet brainstormed/specified).
-- **Goal:** Regenerate an individual speaker beat/box without rerunning the entire turn, and support image/avatar generation on character and speaker cards.
+- **Reference:** `docs/superpowers/specs/2026-12-17-degenerate-output-guard-and-beat-regenerate-design.md`, `docs/superpowers/plans/2026-12-17-degenerate-output-guard-and-beat-regenerate.md` *(replaces the earlier "Single-Box Regeneration & Image/Avatar Generation" backlog item; image/avatar generation shipped separately)*
+- **Status:** Spec & plan approved (`8f386c9`); **Task 1 (Degenerate Prose Output Guard)** implemented, code-law audited (`0` hits), and adversarially reviewed (`0` High / `0` Medium) — commit-ready; Tasks 2–3 queued.
+- **Goal:** Guard prose stages (`CharacterBrain` + `Narrator`) against upstream glitch/placeholder tokens (e.g. `[multimodal]`) and untagged `<reply>`-less stubs with 1 same-model retry + optional `proseFallback` without committing garbage (Task 1); support in-place single-beat regeneration (`Regenerate reply`) on eligible Cast/Narrator beats of the latest multi-beat turn without rerunning Director or losing scene images (Tasks 2–3).
 
 ---
 

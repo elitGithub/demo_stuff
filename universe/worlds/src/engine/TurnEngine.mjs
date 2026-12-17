@@ -1,5 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { ContentRefusalError } from '../openrouter/ContentRefusalError.mjs';
+import { DegenerateOutputDetector } from '../openrouter/DegenerateOutputDetector.mjs';
+import { DegenerateOutputError } from '../openrouter/DegenerateOutputError.mjs';
+import { ProseRecoveryRunner } from '../openrouter/ProseRecoveryRunner.mjs';
 import { RefusalDetector } from '../openrouter/RefusalDetector.mjs';
 import { RefusalRouter } from '../openrouter/RefusalRouter.mjs';
 import { RefusalStreamBuffer } from '../openrouter/RefusalStreamBuffer.mjs';
@@ -97,6 +100,11 @@ export class TurnEngine {
     RefusalRetryWarningSuffix: ' retried in non-explicit mode.',
     RefusalFallbackWarningInfix: ' fell back to ',
     RefusalWarningPeriod: '.',
+    DegenerateRetryWarningSuffix: ' returned malformed output; recovered on retry.',
+    DegenerateFallbackWarningInfix: ' returned malformed output; recovered via fallback model ',
+    LogEvent: Object.freeze({
+      ProseDegenerateRetry: 'prose.degenerate_retry',
+    }),
     DefaultArrivalDirection: 'Describe the arrival.',
     DefaultSceneDirection: 'Describe the scene.',
     EnsembleQuietRoomNote: 'No walk-on NPCs are present; keep the scene to atmosphere and surroundings unless the player explicitly calls or introduces someone.',
@@ -1678,12 +1686,37 @@ export class TurnEngine {
    * @param {string} finalModel
    * @returns {string}
    */
-  static #formatRefusalRecoveryWarning(speakerLabel, recoveryKind, finalModel) {
+  static #formatProseRecoveryWarning(speakerLabel, recoveryKind, finalModel) {
     const engineSettings = TurnEngine.Settings;
     if (recoveryKind === RefusalRouter.Settings.StepKind.RetryNonExplicit) {
       return `${speakerLabel}${engineSettings.RefusalRetryWarningSuffix}`;
     }
+    if (recoveryKind === ProseRecoveryRunner.Settings.RecoveryKind.DegenerateRetry) {
+      return `${speakerLabel}${engineSettings.DegenerateRetryWarningSuffix}`;
+    }
+    if (recoveryKind === ProseRecoveryRunner.Settings.RecoveryKind.DegenerateFallback) {
+      return `${speakerLabel}${engineSettings.DegenerateFallbackWarningInfix}${finalModel}${engineSettings.RefusalWarningPeriod}`;
+    }
     return `${speakerLabel}${engineSettings.RefusalFallbackWarningInfix}${finalModel}${engineSettings.RefusalWarningPeriod}`;
+  }
+
+  /**
+   * @param {ReadonlyArray<string>} spendIds
+   * @param {Set<string>} targetSet
+   * @returns {void}
+   */
+  static #collectSpendIds(spendIds, targetSet) {
+    for (const spendId of spendIds) {
+      targetSet.add(spendId);
+    }
+  }
+
+  /**
+   * @param {{campaignId: string, stage: string, speaker: string, model: string, action: string, reason: string | null}} info
+   * @returns {void}
+   */
+  #logDegenerateRetry(info) {
+    this.#serverLog?.warn(TurnEngine.Settings.LogEvent.ProseDegenerateRetry, info);
   }
 
   /**
@@ -3349,6 +3382,7 @@ export class TurnEngine {
 
     const failureReasons = [];
     let lastRefusalError = null;
+    let lastDegenerateError = null;
     const earlierBoxes = [];
     let nextStreamBeatIndex = 0;
 
@@ -3862,8 +3896,8 @@ export class TurnEngine {
       let winningBeatSplitter = null;
       let lastAttemptBeatSplitter = null;
       try {
-        const routedNarrator = await RefusalRouter.run({
-          policy: refusalPolicy,
+        const routedNarrator = await ProseRecoveryRunner.run({
+          refusalPolicy,
           primaryModel: composerModel,
           primarySampling: settings.sampling.composer,
           fallbackModel: proseFallback.model,
@@ -3871,10 +3905,31 @@ export class TurnEngine {
           expectXmlTags: false,
           stage: SpendStage.Composer,
           signal,
+          isExtraDegenerate: profile.usesCharacterBrains
+            ? (attemptResult) => {
+                const parsedBeats = NarratorBeatSplitter.parse(attemptResult.narration, {
+                  baseBeatIndex: narratorStreamIndex,
+                  blockedSpeakers: ensembleCastNames,
+                });
+                return parsedBeats.length === engineSettings.Zero
+                  ? DegenerateOutputDetector.Settings.Reason.EmptyVisibleText
+                  : null;
+              }
+            : null,
           onResetStream: async () => {
             hasUnresetNarratorOutput = false;
             narratorEmittedDelta = false;
             await this.#emitEvent(emit, engineSettings.Event.BeatReset, { beatIndex: narratorStreamIndex });
+          },
+          onDegenerateRetry: ({ stage: retryStage, model: retryModel, action: retryAction, reason: retryReason }) => {
+            this.#logDegenerateRetry({
+              campaignId: campaign.id,
+              stage: retryStage,
+              speaker: engineSettings.NarratorLabel,
+              model: retryModel,
+              action: retryAction,
+              reason: retryReason,
+            });
           },
           executeAttempt: async ({
             attemptIndex,
@@ -3950,7 +4005,21 @@ export class TurnEngine {
               finishReason: rawNarratorResult.finishReason,
               expectXmlTags: false,
             }).refused;
-            if (attemptRefused && attemptStreamBuffer !== null) {
+            const attemptDegenerate = !attemptRefused && (
+              DegenerateOutputDetector.detect({
+                text: rawNarratorResult.narration,
+                rawText: rawNarratorResult.raw,
+                expectXmlTags: false,
+              }).degenerate ||
+              (
+                attemptBeatSplitter !== null &&
+                NarratorBeatSplitter.parse(rawNarratorResult.narration, {
+                  baseBeatIndex: narratorStreamIndex,
+                  blockedSpeakers: ensembleCastNames,
+                }).length === engineSettings.Zero
+              )
+            );
+            if ((attemptRefused || attemptDegenerate) && attemptStreamBuffer !== null) {
               attemptStreamBuffer.discard();
             }
             return {
@@ -3962,16 +4031,14 @@ export class TurnEngine {
             };
           },
         });
-        for (const spendId of routedNarrator.spendIds) {
-          collectedSpendIds.add(spendId);
-        }
+        TurnEngine.#collectSpendIds(routedNarrator.spendIds, collectedSpendIds);
         narratorResult = routedNarrator.result;
         winningBeatSplitter = narratorResult.beatSplitter;
         if (narratorResult.streamBuffer !== null) {
           await narratorResult.streamBuffer.flushRemaining();
         }
         if (routedNarrator.recovered) {
-          const recoveryWarning = TurnEngine.#formatRefusalRecoveryWarning(
+          const recoveryWarning = TurnEngine.#formatProseRecoveryWarning(
             engineSettings.NarratorLabel,
             routedNarrator.recoveryKind,
             routedNarrator.finalModel,
@@ -3984,11 +4051,13 @@ export class TurnEngine {
         }
       } catch (narratorError) {
         this.#rethrowIfAborted(narratorError, signal);
-        if (ContentRefusalError.is(narratorError)) {
-          lastRefusalError = narratorError;
-          for (const spendId of narratorError.spendIds) {
-            collectedSpendIds.add(spendId);
+        if (ContentRefusalError.is(narratorError) || DegenerateOutputError.is(narratorError)) {
+          if (ContentRefusalError.is(narratorError)) {
+            lastRefusalError = narratorError;
+          } else {
+            lastDegenerateError = narratorError;
           }
+          TurnEngine.#collectSpendIds(narratorError.spendIds, collectedSpendIds);
           if (hasUnresetNarratorOutput) {
             hasUnresetNarratorOutput = false;
             narratorEmittedDelta = false;
@@ -4174,8 +4243,8 @@ export class TurnEngine {
           ? settings.sampling.recurring
           : settings.sampling.main;
         const baseCharacterLogContext = Object.freeze({ ...turnLogContext, characterName: character.name });
-        const routedBrain = await RefusalRouter.run({
-          policy: refusalPolicy,
+        const routedBrain = await ProseRecoveryRunner.run({
+          refusalPolicy,
           primaryModel: brainModel,
           primarySampling: brainSampling,
           fallbackModel: proseFallback.model,
@@ -4187,6 +4256,16 @@ export class TurnEngine {
             hasUnresetBrainOutput = false;
             brainEmittedDelta = false;
             await this.#emitEvent(emit, engineSettings.Event.BeatReset, { beatIndex: brainStreamIndex });
+          },
+          onDegenerateRetry: ({ stage: retryStage, model: retryModel, action: retryAction, reason: retryReason }) => {
+            this.#logDegenerateRetry({
+              campaignId: campaign.id,
+              stage: retryStage,
+              speaker: character.name,
+              model: retryModel,
+              action: retryAction,
+              reason: retryReason,
+            });
           },
           executeAttempt: async ({ model: attemptModel, sampling: attemptSampling, nonExplicit, action: stepAction }) => {
             const attemptBudget = this.#createModelBudget(attemptModel, settings.replyReserve);
@@ -4325,7 +4404,12 @@ export class TurnEngine {
               finishReason: rawBrainResult.finishReason,
               expectXmlTags: true,
             }).refused;
-            if (attemptRefused && attemptStreamBuffer !== null) {
+            const attemptDegenerate = !attemptRefused && DegenerateOutputDetector.detect({
+              text: rawBrainResult.reply,
+              rawText: rawBrainResult.raw,
+              expectXmlTags: true,
+            }).degenerate;
+            if ((attemptRefused || attemptDegenerate) && attemptStreamBuffer !== null) {
               attemptStreamBuffer.discard();
             }
             return {
@@ -4336,15 +4420,13 @@ export class TurnEngine {
             };
           },
         });
-        for (const spendId of routedBrain.spendIds) {
-          collectedSpendIds.add(spendId);
-        }
+        TurnEngine.#collectSpendIds(routedBrain.spendIds, collectedSpendIds);
         brainResult = routedBrain.result;
         if (brainResult.streamBuffer !== null) {
           await brainResult.streamBuffer.flushRemaining();
         }
         if (routedBrain.recovered) {
-          const recoveryWarning = TurnEngine.#formatRefusalRecoveryWarning(
+          const recoveryWarning = TurnEngine.#formatProseRecoveryWarning(
             character.name,
             routedBrain.recoveryKind,
             routedBrain.finalModel,
@@ -4357,11 +4439,13 @@ export class TurnEngine {
         }
       } catch (brainError) {
         this.#rethrowIfAborted(brainError, signal);
-        if (ContentRefusalError.is(brainError)) {
-          lastRefusalError = brainError;
-          for (const spendId of brainError.spendIds) {
-            collectedSpendIds.add(spendId);
+        if (ContentRefusalError.is(brainError) || DegenerateOutputError.is(brainError)) {
+          if (ContentRefusalError.is(brainError)) {
+            lastRefusalError = brainError;
+          } else {
+            lastDegenerateError = brainError;
           }
+          TurnEngine.#collectSpendIds(brainError.spendIds, collectedSpendIds);
           if (hasUnresetBrainOutput) {
             hasUnresetBrainOutput = false;
             brainEmittedDelta = false;
@@ -4489,6 +4573,9 @@ export class TurnEngine {
     if (assistantBeats.length === 0) {
       if (lastRefusalError !== null) {
         throw lastRefusalError;
+      }
+      if (lastDegenerateError !== null) {
+        throw lastDegenerateError;
       }
       throw new Error(
         failureReasons.length > 0

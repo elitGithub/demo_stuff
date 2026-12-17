@@ -33,6 +33,9 @@ export const ReplyLogAction = Object.freeze({
   RefusalRetryNonExplicit: 'refusal_retry_non_explicit',
   RefusalFallback: 'refusal_fallback',
   ReasoningFallback: 'reasoning_fallback',
+  DegenerateRetry: 'degenerate_retry',
+  DegenerateFallback: 'degenerate_fallback',
+  RegenerateBeat: 'regenerate_beat',
   AllValues: Object.freeze([
     'play',
     'regenerate',
@@ -68,6 +71,9 @@ export const ReplyLogAction = Object.freeze({
     'refusal_retry_non_explicit',
     'refusal_fallback',
     'reasoning_fallback',
+    'degenerate_retry',
+    'degenerate_fallback',
+    'regenerate_beat',
   ]),
 
   /**
@@ -178,6 +184,15 @@ export const ReplyLogAction = Object.freeze({
       }
       case ReplyLogAction.ReasoningFallback: {
         return 'Reasoning Fallback';
+      }
+      case ReplyLogAction.DegenerateRetry: {
+        return 'Degenerate Retry';
+      }
+      case ReplyLogAction.DegenerateFallback: {
+        return 'Degenerate Fallback';
+      }
+      case ReplyLogAction.RegenerateBeat: {
+        return 'Regenerate Beat';
       }
       default: {
         throw new RangeError(`Unknown ReplyLogAction: ${String(value)}`);

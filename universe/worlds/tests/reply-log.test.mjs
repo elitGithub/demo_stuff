@@ -106,7 +106,19 @@ const REPLY_LOG_SUITE = Object.freeze({
   LongReplyPayload: 'A'.repeat(180),
   ExpectedRecordTypeValues: Object.freeze(['call', 'turn']),
   ExpectedTurnStatusValues: Object.freeze(['committed', 'failed', 'aborted']),
-  ExpectedActionCount: 34,
+  ExpectedActionCount: 37,
+  DegenerateRetryLabel: 'Degenerate Retry',
+  DegenerateFallbackLabel: 'Degenerate Fallback',
+  RegenerateBeatLabel: 'Regenerate Beat',
+  DegenerateActionsCsv: 'degenerate_retry,degenerate_fallback,regenerate_beat',
+  RunIdDegenerate: 'run-degen-1',
+  RunIdDegenerateFallback: 'run-degen-2',
+  RunIdRegenBeat: 'run-regen-beat-1',
+  TurnSeqFourteen: 14,
+  AssistantTurnRegenId: 'at-regen-1',
+  UserTurnRegenId: 'ut-regen-1',
+  DegenerateReplyText: 'She steadies her breath and speaks.',
+  RegeneratedBeatText: 'The guard lowers his lantern.',
 });
 
 /**
@@ -741,5 +753,92 @@ describe('ReplyLogReader multimodal requestMessages formatting', () => {
     assert.equal(markdownOutput.includes(suite.PromptText), true);
     assert.equal(markdownOutput.includes(suite.ExpectedImagePlaceholder), true);
     assert.equal(markdownOutput.includes(suite.ForbiddenObjectText), false);
+  });
+
+  it('parses and formats degenerate_retry, degenerate_fallback, and regenerate_beat actions in ReplyLogReader', (testContext) => {
+    const suite = REPLY_LOG_SUITE;
+    const logDir = path.join(createTempDir(testContext), suite.LogDirName);
+    const replyLog = new ReplyLog({
+      logDir,
+      clock: () => new Date(suite.FixedIso),
+    });
+
+    replyLog.append({
+      stage: SpendStage.Mind,
+      campaignId: suite.CampaignAlphaId,
+      campaignTitle: suite.CampaignAlphaTitle,
+      runId: suite.RunIdDegenerate,
+      turnSeq: suite.TurnSeqTen,
+      action: ReplyLogAction.DegenerateRetry,
+      characterName: suite.CharacterMirra,
+      model: suite.ModelName,
+      status: ReplyStatus.Ok,
+      reply: suite.DegenerateReplyText,
+    });
+    replyLog.append({
+      stage: SpendStage.Composer,
+      campaignId: suite.CampaignAlphaId,
+      campaignTitle: suite.CampaignAlphaTitle,
+      runId: suite.RunIdDegenerateFallback,
+      turnSeq: suite.TurnSeqTwelve,
+      action: ReplyLogAction.DegenerateFallback,
+      model: suite.ModelName,
+      status: ReplyStatus.Ok,
+      reply: suite.DegenerateReplyText,
+    });
+    replyLog.append({
+      stage: SpendStage.Composer,
+      campaignId: suite.CampaignAlphaId,
+      campaignTitle: suite.CampaignAlphaTitle,
+      runId: suite.RunIdRegenBeat,
+      turnSeq: suite.TurnSeqFourteen,
+      action: ReplyLogAction.RegenerateBeat,
+      model: suite.ModelName,
+      status: ReplyStatus.Ok,
+      reply: suite.RegeneratedBeatText,
+    });
+    replyLog.appendTurn({
+      campaignId: suite.CampaignAlphaId,
+      campaignTitle: suite.CampaignAlphaTitle,
+      runId: suite.RunIdRegenBeat,
+      turnSeq: suite.TurnSeqFourteen,
+      userTurnId: suite.UserTurnRegenId,
+      assistantTurnId: suite.AssistantTurnRegenId,
+      action: ReplyLogAction.RegenerateBeat,
+      status: ReplyLogTurnStatus.Committed,
+      mode: TurnMode.Normal,
+      beats: [{
+        speakerType: suite.SpeakerTypeCharacter,
+        speakerName: suite.CharacterMirra,
+        text: suite.RegeneratedBeatText,
+      }],
+    });
+
+    assert.equal(ReplyLogAction.label(ReplyLogAction.DegenerateRetry), suite.DegenerateRetryLabel);
+    assert.equal(ReplyLogAction.label(ReplyLogAction.DegenerateFallback), suite.DegenerateFallbackLabel);
+    assert.equal(ReplyLogAction.label(ReplyLogAction.RegenerateBeat), suite.RegenerateBeatLabel);
+
+    const parsedCli = ReplyLogReader.parseArgs([
+      ReplyLogReader.Settings.Flags.Action,
+      suite.DegenerateActionsCsv,
+    ]);
+    assert.equal(parsedCli.actions.has(ReplyLogAction.DegenerateRetry), true);
+    assert.equal(parsedCli.actions.has(ReplyLogAction.DegenerateFallback), true);
+    assert.equal(parsedCli.actions.has(ReplyLogAction.RegenerateBeat), true);
+
+    const reader = new ReplyLogReader({ logDir });
+    const filtered = reader.queryCampaign(suite.CampaignAlphaId, {
+      actions: [
+        ReplyLogAction.DegenerateRetry,
+        ReplyLogAction.DegenerateFallback,
+        ReplyLogAction.RegenerateBeat,
+      ],
+    });
+    assert.equal(filtered.entries.length, suite.Three);
+
+    const plainTimeline = ReplyLogReader.formatTimeline(filtered);
+    assert.equal(plainTimeline.includes(suite.DegenerateRetryLabel), true);
+    assert.equal(plainTimeline.includes(suite.DegenerateFallbackLabel), true);
+    assert.equal(plainTimeline.includes(suite.RegenerateBeatLabel), true);
   });
 });

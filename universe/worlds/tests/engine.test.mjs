@@ -40,7 +40,10 @@ import { ToneBlock } from '../src/engine/ToneBlock.mjs';
 import { TurnEngine } from '../src/engine/TurnEngine.mjs';
 import { WitnessFilter } from '../src/engine/WitnessFilter.mjs';
 import { ContentRefusalError } from '../src/openrouter/ContentRefusalError.mjs';
+import { DegenerateOutputDetector } from '../src/openrouter/DegenerateOutputDetector.mjs';
+import { DegenerateOutputError } from '../src/openrouter/DegenerateOutputError.mjs';
 import { OpenRouterClient } from '../src/openrouter/OpenRouterClient.mjs';
+import { ProseRecoveryRunner } from '../src/openrouter/ProseRecoveryRunner.mjs';
 import { ReplyLog } from '../src/openrouter/ReplyLog.mjs';
 import { ReplyLogAction } from '../src/openrouter/ReplyLogAction.mjs';
 import { ReplyLogRecordType } from '../src/openrouter/ReplyLogRecordType.mjs';
@@ -9971,7 +9974,6 @@ describe('Character lorebook in the reply request', () => {
   const ZERO_BOXES_SEPARATOR = TurnEngine.Settings.ZeroBoxesSeparator;
   const REASON_SEPARATOR = TurnEngine.Settings.ReasonSeparator;
   const FAILED_INFIX = TurnEngine.Settings.FailedInfix;
-  const EMPTY_REPLY_SUFFIX = TurnEngine.Settings.EmptyReplySuffix;
   const NARRATOR_FAILED_PREFIX = TurnEngine.Settings.NarratorFailedPrefix;
   const TAG_OPEN = '<';
   const TAG_CLOSE = '>';
@@ -9983,10 +9985,10 @@ describe('Character lorebook in the reply request', () => {
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
   const PLAYER_ENTRY_POSITION = 1;
   const TEXT_NARRATOR_FAILED = 'Narrator failed: HTTP 401: provider down';
-  const TEXT_NARRATOR_EMPTY = 'Narrator returned an empty narration.';
   const TEXT_RESPONDER_FAILED = 'Viola failed: HTTP 401: provider down';
-  const TEXT_RESPONDER_EMPTY = 'Collette returned an empty reply.';
-  const TEXT_ZERO_BOXES_ALL = `Turn produced zero non-empty boxes. ${TEXT_NARRATOR_FAILED} | ${TEXT_RESPONDER_FAILED} | ${TEXT_RESPONDER_EMPTY}`;
+  const TEXT_DEGENERATE_EMPTY_NARRATOR = `Narrator failed: Model openai/gpt-4.1 returned malformed output (${DegenerateOutputDetector.Settings.Reason.EmptyVisibleText}).`;
+  const TEXT_DEGENERATE_EMPTY_COLLETTE = `Collette failed: Model openai/gpt-4.1-mini returned malformed output (${DegenerateOutputDetector.Settings.Reason.EmptyVisibleText}).`;
+  const PROVIDER_SECOND_FAILURE_TEXT = 'second provider down';
   const PERSONALITY_TEXT = 'Sharp-eyed quartermaster.';
   const SPEECH_EXAMPLE = '"Count the coin."';
   const NOT_ARRAY_TEXT = 'text';
@@ -10763,12 +10765,13 @@ describe('Character lorebook in the reply request', () => {
     }
   });
 
-  it('lists every dropped responder reason in order in the zero-box error, failed and empty alike', async () => {
+  it('lists every dropped responder warning in order and rejects with DegenerateOutputError when a responder stays empty', async () => {
     const world = openLoreWorld();
     try {
       const { engine } = openLoreEngine(world, [
         { text: buildLorePlan(world, [world.lize, world.collette]) },
         { type: CLIENT_ERROR_ENTRY, status: PROVIDER_FAILURE_STATUS, message: PROVIDER_FAILURE_TEXT },
+        buildBrainStreamEntry({ reply: REPLY.Empty }),
         buildBrainStreamEntry({ reply: REPLY.Empty }),
       ]);
       const events = [];
@@ -10784,10 +10787,11 @@ describe('Character lorebook in the reply request', () => {
           const warnings = events
             .filter((item) => item.event === TurnEngine.Settings.Event.Warning)
             .map((item) => item.data.message);
-          return warnings.length === 2
+          return DegenerateOutputError.is(error)
+            && error.reason === DegenerateOutputDetector.Settings.Reason.EmptyVisibleText
+            && warnings.length === 2
             && warnings[0].startsWith(`${world.lize.name}${FAILED_INFIX}`)
-            && warnings[1] === `${world.collette.name}${EMPTY_REPLY_SUFFIX}`
-            && error.message === `${ZERO_BOXES_MESSAGE}${ZERO_BOXES_SEPARATOR}${warnings.join(REASON_SEPARATOR)}`;
+            && warnings[1] === TEXT_DEGENERATE_EMPTY_COLLETTE;
         },
       );
       assert.equal(world.store.listTurns(world.campaign.id).total, 0);
@@ -10802,12 +10806,12 @@ describe('Character lorebook in the reply request', () => {
       const { engine } = openLoreEngine(world, [
         { text: buildLorePlan(world, []) },
         buildNarratorStreamEntry(NO_NARRATION),
+        buildNarratorStreamEntry(NO_NARRATION),
       ]);
       await assert.rejects(
         () => engine.runTurn({ campaignId: world.campaign.id, text: PLAYER_TEXT }),
-        {
-          message: [ZERO_BOXES_MESSAGE, TurnEngine.Settings.NarratorEmptyText].join(ZERO_BOXES_SEPARATOR),
-        },
+        (error) => DegenerateOutputError.is(error)
+          && error.reason === DegenerateOutputDetector.Settings.Reason.EmptyVisibleText,
       );
       assert.equal(world.store.listTurns(world.campaign.id).total, 0);
     } finally {
@@ -10815,11 +10819,12 @@ describe('Character lorebook in the reply request', () => {
     }
   });
 
-  it('carries the empty-narration reason in the zero-box error of a Narrator-only turn', async () => {
+  it('carries the empty-narration degenerate warning and error on a Narrator-only turn', async () => {
     const world = openLoreWorld();
     try {
       const { engine } = openLoreEngine(world, [
         { text: buildLorePlan(world, [], { narratorDirective: NARRATOR_DIRECTIVE, pacing: Director.Settings.Pacing.NarratorOnly }) },
+        buildNarratorStreamEntry(NO_NARRATION),
         buildNarratorStreamEntry(NO_NARRATION),
       ]);
       const events = [];
@@ -10831,23 +10836,25 @@ describe('Character lorebook in the reply request', () => {
             events.push(eventItem);
           },
         }),
-        { message: `${ZERO_BOXES_MESSAGE}${ZERO_BOXES_SEPARATOR}${TurnEngine.Settings.NarratorEmptyText}` },
+        (error) => DegenerateOutputError.is(error)
+          && error.reason === DegenerateOutputDetector.Settings.Reason.EmptyVisibleText,
       );
       const warnings = events.filter((item) => item.event === TurnEngine.Settings.Event.Warning);
-      assert.deepEqual(warnings.map((item) => item.data.message), [TEXT_NARRATOR_EMPTY]);
+      assert.deepEqual(warnings.map((item) => item.data.message), [TEXT_DEGENERATE_EMPTY_NARRATOR]);
       assert.equal(world.store.listTurns(world.campaign.id).total, 0);
     } finally {
       world.store.close();
     }
   });
 
-  it('pins the four warning texts and the complete zero-box error when the Narrator and both responders are dropped', async () => {
+  it('pins the warning texts when the Narrator and both responders are dropped', async () => {
     const world = openLoreWorld();
     try {
       const { engine } = openLoreEngine(world, [
         { text: buildLorePlan(world, [world.viola, world.collette], { narratorDirective: NARRATOR_DIRECTIVE }) },
         { type: CLIENT_ERROR_ENTRY, status: PROVIDER_FAILURE_STATUS, message: PROVIDER_DOWN_TEXT },
         { type: CLIENT_ERROR_ENTRY, status: PROVIDER_FAILURE_STATUS, message: PROVIDER_DOWN_TEXT },
+        buildBrainStreamEntry({ reply: REPLY.Empty }),
         buildBrainStreamEntry({ reply: REPLY.Empty }),
       ]);
       const events = [];
@@ -10859,12 +10866,13 @@ describe('Character lorebook in the reply request', () => {
             events.push(eventItem);
           },
         }),
-        { message: TEXT_ZERO_BOXES_ALL },
+        (error) => DegenerateOutputError.is(error)
+          && error.reason === DegenerateOutputDetector.Settings.Reason.EmptyVisibleText,
       );
       const warnings = events.filter((item) => item.event === TurnEngine.Settings.Event.Warning);
       assert.deepEqual(
         warnings.map((item) => item.data.message),
-        [TEXT_NARRATOR_FAILED, TEXT_RESPONDER_FAILED, TEXT_RESPONDER_EMPTY],
+        [TEXT_NARRATOR_FAILED, TEXT_RESPONDER_FAILED, TEXT_DEGENERATE_EMPTY_COLLETTE],
       );
       assert.equal(world.store.listTurns(world.campaign.id).total, 0);
     } finally {
@@ -10936,11 +10944,13 @@ describe('Character lorebook in the reply request', () => {
       const { engine } = openLoreEngine(world, [
         { text: buildLorePlan(world, [world.viola, world.collette]) },
         { type: CLIENT_ERROR_ENTRY, status: PROVIDER_FAILURE_STATUS, message: PROVIDER_DOWN_TEXT },
-        buildBrainStreamEntry({ reply: REPLY.Empty }),
+        { type: CLIENT_ERROR_ENTRY, status: PROVIDER_FAILURE_STATUS, message: PROVIDER_SECOND_FAILURE_TEXT },
       ]);
       await assert.rejects(
         () => engine.runTurn({ campaignId: world.campaign.id, text: PLAYER_TEXT }),
-        (error) => error.message.includes(`${PROVIDER_DOWN_TEXT}${REASON_SEPARATOR}${world.collette.name}${EMPTY_REPLY_SUFFIX}`),
+        (error) => error.message.includes(
+          `${PROVIDER_DOWN_TEXT}${REASON_SEPARATOR}${world.collette.name}${FAILED_INFIX}`,
+        ) && error.message.includes(PROVIDER_SECOND_FAILURE_TEXT),
       );
     } finally {
       world.store.close();
@@ -13450,6 +13460,8 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
           }),
         },
         buildNarratorStreamEntry(EMPTY_TEXT),
+        buildNarratorStreamEntry(EMPTY_TEXT),
+        buildBrainStreamEntry({ thoughts: 'HIDDEN_EMPTY_THOUGHT', reply: EMPTY_TEXT }),
         buildBrainStreamEntry({ thoughts: 'HIDDEN_EMPTY_THOUGHT', reply: EMPTY_TEXT }),
         buildBrainStreamEntry({ thoughts: 'Fallback.', reply: '*Collette steps in.*' }),
       ], { store });
@@ -13472,7 +13484,7 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
       assert.equal(warnings.some((item) => item.data.stage === SpendStage.Mind && item.data.message.includes(lize.name)), true);
       assert.equal(emptyResult.assistantTurn.beats.length, 1);
       assert.equal(emptyResult.assistantTurn.beats[0].speakerName, collette.name);
-      assert.equal(combinedPromptText(emptyMixCalls[3]).includes('HIDDEN_EMPTY_THOUGHT'), false);
+      assert.equal(combinedPromptText(emptyMixCalls[5]).includes('HIDDEN_EMPTY_THOUGHT'), false);
       emptyEngine.deleteLastTurnPair({ campaignId: campaign.id });
 
       const utcDay = new Date().toISOString().slice(0, 10);
@@ -13892,6 +13904,8 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
           }),
         },
         buildNarratorStreamEntry(EMPTY_TEXT),
+        buildNarratorStreamEntry(EMPTY_TEXT),
+        buildBrainStreamEntry({ thoughts: 'Silent internal thought.', reply: EMPTY_TEXT }),
         buildBrainStreamEntry({ thoughts: 'Silent internal thought.', reply: EMPTY_TEXT }),
         buildBrainStreamEntry({ thoughts: 'Answer cleanly.', reply: '*Yumi nods.*\nAll accounted for.' }),
       ], { store });
@@ -13923,7 +13937,7 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
       const spendRows = rawDb.prepare('SELECT id, stage, turn_id FROM spend_log ORDER BY rowid ASC').all();
       assert.deepEqual(
         spendRows.map((row) => row.stage),
-        [SpendStage.Director, SpendStage.Composer, SpendStage.Mind, SpendStage.Mind],
+        [SpendStage.Director, SpendStage.Composer, SpendStage.Composer, SpendStage.Mind, SpendStage.Mind, SpendStage.Mind],
       );
       for (const spendRow of spendRows) {
         assert.notEqual(spendRow.turn_id, null);
@@ -21145,6 +21159,7 @@ describe('Ensemble Narrator walk-on beat splitting', () => {
       const { client } = createScriptedClient([
         { text: buildWalkOnDirectorPlan(suite.NarratorDirective, true, bareFixture) },
         buildNarratorStreamEntry(suite.BareDirectivesNarration, { chunkSize: suite.StreamChunkSize }),
+        buildNarratorStreamEntry(suite.BareDirectivesNarration, { chunkSize: suite.StreamChunkSize }),
         buildBrainStreamEntry({ thoughts: suite.LizeThoughts, reply: suite.LizeReply }),
       ], { store: bareFixture.store });
       const engine = new TurnEngine({
@@ -21165,7 +21180,14 @@ describe('Ensemble Narrator walk-on beat splitting', () => {
       });
 
       const warnings = events.filter((event) => event.event === TurnEngine.Settings.Event.Warning);
-      assert.equal(warnings.some((warning) => warning.data.message === TurnEngine.Settings.NarratorEmptyText), true);
+      assert.equal(
+        warnings.some(
+          (warning) =>
+            warning.data.stage === SpendStage.Composer &&
+            warning.data.message.includes(DegenerateOutputDetector.Settings.Reason.EmptyVisibleText),
+        ),
+        true,
+      );
       assert.equal(result.assistantTurn.beats.length, suite.OneIndex);
       assert.equal(result.assistantTurn.beats[suite.ZeroIndex].characterId, bareFixture.lize.id);
       const lizeDeltas = events.filter((event) => event.event === TurnEngine.Settings.Event.BeatDelta);
@@ -24050,7 +24072,7 @@ const WAVE_4_PROSE_ENGINE_SUITE = Object.freeze({
     '',
     '@: Rain ticked off the iron awning.',
   ].join('\n'),
-  NarratorEmptyErrorPattern: /Narrator returned an empty narration/i,
+  NarratorEmptyErrorPattern: /returned malformed output \(empty_visible_text\)/i,
   BudgetExceededPattern: /Mandatory prompt exceeds context budget/,
   SlaverBeatName: 'Slaver',
   SlaverBeatFragment: '"Move," he barked',
@@ -24373,6 +24395,7 @@ describe(WAVE_4_PROSE_ENGINE_SUITE.SuiteName, () => {
           }),
         },
         buildNarratorStreamEntry(suite.EmptyTagStreamInput),
+        buildNarratorStreamEntry(suite.EmptyTagStreamInput),
       ], { store });
 
       const directNarrate = await Narrator.narrate({
@@ -24409,7 +24432,8 @@ describe(WAVE_4_PROSE_ENGINE_SUITE.SuiteName, () => {
 
       await assert.rejects(
         () => engine.runTurn({ campaignId: campaign.id, text: suite.ThisTurn }),
-        suite.NarratorEmptyErrorPattern,
+        (caughtError) => DegenerateOutputError.is(caughtError)
+          && suite.NarratorEmptyErrorPattern.test(caughtError.message),
       );
     } finally {
       world.store.close();
@@ -28806,6 +28830,348 @@ describe('Task B1: Current-scene CharacterBrain history, 3-turn thoughts anchor,
       await abortEngine.abortBookkeeping(campaign.id, { clearStatus: true });
     } finally {
       store.close();
+    }
+  });
+});
+
+const DEGENERATE_ENGINE_SUITE = Object.freeze({
+  Zero: 0,
+  One: 1,
+  Three: 3,
+  Four: 4,
+  Five: 5,
+  Turn160Raw: '\n[multimodal]',
+  Turn160Token: '[multimodal]',
+  BareGuardWalkOn: '@Guard:',
+  EotStreamTag: '<|eot_id|>',
+  RecoveredThoughts: 'Keep my nerve steady.',
+  RecoveredLizeReply: '"Stay behind the crates," *Lize whispers.*',
+  RecoveredViolaReply: '"I checked the lock twice," *Viola answers quietly.*',
+  RecoveredNarratorBeat: '@Guard: "Keep moving along the quay."',
+  GuardName: 'Guard',
+  GuardDialogue: '"Keep moving along the quay."',
+  PlayerPrompt: 'Frost glances down the alley and waits.',
+  NarratorDirective: 'Set the watch at the gate.',
+  LizeGoal: 'Warn Frost quietly.',
+  ViolaGoal: 'Confirm the lock.',
+  ProseFallbackModel: 'mistralai/mistral-permissive',
+  LargeContext: 128000,
+  LizeRetryWarning: 'Lize returned malformed output; recovered on retry.',
+  NarratorRetryWarning: 'Narrator returned malformed output; recovered on retry.',
+  SpendTempPrefix: 'worlds-degenerate-spend-',
+  SpendDbFilename: 'worlds.sqlite',
+  SpendQuery: 'SELECT id, stage, turn_id FROM spend_log ORDER BY rowid ASC',
+  FlushChunkSize: 4,
+});
+
+describe('TurnEngine degenerate prose output guard', () => {
+  const suite = DEGENERATE_ENGINE_SUITE;
+
+  /**
+   * @returns {{serverLog: {info: (scope: string, payload: object) => void, warn: (scope: string, payload: object) => void, error: (scope: string, payload: object) => void}, warnEntries: Array<{scope: string, payload: object}>}}
+   */
+  function createServerLogCapture() {
+    const warnEntries = [];
+    return {
+      warnEntries,
+      serverLog: {
+        /**
+         * @returns {void}
+         */
+        info() {},
+        /**
+         * @param {string} scope
+         * @param {object} payload
+         * @returns {void}
+         */
+        warn(scope, payload) {
+          warnEntries.push({ scope, payload });
+        },
+        /**
+         * @returns {void}
+         */
+        error() {},
+      },
+    };
+  }
+
+  it('recovers Turn #160 [multimodal] on CharacterBrain without streaming placeholder deltas, logs DegenerateRetry, and emits warning', async () => {
+    const fixture = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { store, campaign, frost, lize } = fixture;
+      store.updateCampaign(campaign.id, {
+        playerCharacterId: frost.id,
+        sceneState: { ...campaign.sceneState, presentIds: [frost.id, lize.id] },
+      });
+      const replyLogCalls = [];
+      const { serverLog, warnEntries } = createServerLogCapture();
+      const { client, calls } = createScriptedClient([
+        {
+          text: buildTaggedDirectorPlan({
+            sceneChanged: false,
+            presentSlugs: [frost.slug, lize.slug],
+            pacing: Director.Settings.Pacing.FocusedOne,
+            responders: [{ slug: lize.slug, beatGoal: suite.LizeGoal }],
+          }),
+        },
+        { type: CLIENT_STREAM_ENTRY, text: suite.Turn160Raw },
+        buildBrainStreamEntry({ thoughts: suite.RecoveredThoughts, reply: suite.RecoveredLizeReply }),
+      ], { store });
+      const originalStream = client.stream.bind(client);
+      /**
+       * @param {object} requestOptions
+       * @returns {Promise<object>}
+       */
+      client.stream = async (requestOptions) => {
+        replyLogCalls.push(requestOptions.logContext ?? null);
+        return await originalStream(requestOptions);
+      };
+
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: new ScribeService({ store }),
+        serverLog,
+        modelCatalog: createContextCatalog(),
+      });
+      const events = [];
+      const result = await engine.runTurn({
+        campaignId: campaign.id,
+        text: suite.PlayerPrompt,
+        emit: (eventPayload) => {
+          events.push(eventPayload);
+        },
+      });
+
+      assert.equal(calls.length, suite.Three);
+      const streamedDeltas = events
+        .filter((event) => event.event === TurnEngine.Settings.Event.BeatDelta)
+        .map((event) => event.data.delta)
+        .join(TurnEngine.Settings.EmptyText);
+      assert.equal(streamedDeltas.includes(suite.Turn160Token), false);
+      assert.equal(streamedDeltas, suite.RecoveredLizeReply);
+      assert.equal(
+        events.some(
+          (event) =>
+            event.event === TurnEngine.Settings.Event.Warning &&
+            event.data.message === suite.LizeRetryWarning,
+        ),
+        true,
+      );
+      assert.equal(
+        replyLogCalls.some((context) => context?.action === ReplyLogAction.DegenerateRetry),
+        true,
+      );
+      assert.equal(
+        warnEntries.some(
+          (entry) =>
+            entry.scope === TurnEngine.Settings.LogEvent.ProseDegenerateRetry &&
+            entry.payload.speaker === lize.name &&
+            entry.payload.action === ReplyLogAction.DegenerateRetry &&
+            entry.payload.reason === DegenerateOutputDetector.Settings.Reason.PlaceholderToken,
+        ),
+        true,
+      );
+      assert.equal(result.assistantTurn.beats.length, suite.One);
+      assert.equal(result.assistantTurn.beats[suite.Zero].text, suite.RecoveredLizeReply);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('drops persistently degenerate speaker without leaking into later speakers, links spend rows, and fails cleanly when all speakers fail', async () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.SpendTempPrefix));
+    const dbPath = path.join(tempDir, suite.SpendDbFilename);
+    const fixture = createWorldFixture({ pedantEnabled: false, dbPath });
+    let rawDb = null;
+    try {
+      const { store, campaign, frost, lize, viola } = fixture;
+      store.updateCampaign(campaign.id, {
+        playerCharacterId: frost.id,
+        models: {
+          ...campaign.models,
+          proseFallback: suite.ProseFallbackModel,
+        },
+        sceneState: { ...campaign.sceneState, presentIds: [frost.id, lize.id, viola.id] },
+      });
+
+      const { client, calls } = createScriptedClient([
+        {
+          text: buildTaggedDirectorPlan({
+            sceneChanged: false,
+            presentSlugs: [frost.slug, lize.slug, viola.slug],
+            pacing: Director.Settings.Pacing.GroupBanter,
+            responders: [
+              { slug: lize.slug, beatGoal: suite.LizeGoal },
+              { slug: viola.slug, beatGoal: suite.ViolaGoal },
+            ],
+          }),
+        },
+        { type: CLIENT_STREAM_ENTRY, text: suite.Turn160Raw },
+        { type: CLIENT_STREAM_ENTRY, text: suite.Turn160Raw },
+        { type: CLIENT_STREAM_ENTRY, text: suite.Turn160Raw },
+        buildBrainStreamEntry({ thoughts: suite.RecoveredThoughts, reply: suite.RecoveredViolaReply }),
+      ], { store });
+
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: new ScribeService({ store }),
+        modelCatalog: createContextCatalog({ [suite.ProseFallbackModel]: suite.LargeContext }),
+      });
+
+      const committed = await engine.runTurn({
+        campaignId: campaign.id,
+        text: suite.PlayerPrompt,
+      });
+
+      assert.equal(committed.assistantTurn.beats.length, suite.One);
+      assert.equal(committed.assistantTurn.beats[suite.Zero].speakerName, viola.name);
+      assert.equal(committed.assistantTurn.beats[suite.Zero].text, suite.RecoveredViolaReply);
+      assert.equal(
+        calls[suite.Four].payload.messages.some((msg) => msg.content.includes(suite.Turn160Token)),
+        false,
+      );
+
+      store.close();
+      rawDb = new DatabaseSync(dbPath);
+      const spendRows = rawDb.prepare(suite.SpendQuery).all();
+      assert.equal(spendRows.length, suite.Five);
+      for (const spendRow of spendRows) {
+        assert.equal(spendRow.turn_id, committed.assistantTurn.id);
+      }
+      rawDb.close();
+      rawDb = null;
+
+      const reopenStore = new SqliteStore(dbPath);
+      try {
+        const turnsBeforeExhaust = reopenStore.listTurns(campaign.id).total;
+        const { client: exhaustClient } = createScriptedClient([
+          {
+            text: buildTaggedDirectorPlan({
+              sceneChanged: false,
+              presentSlugs: [frost.slug, lize.slug, viola.slug],
+              pacing: Director.Settings.Pacing.FocusedOne,
+              responders: [{ slug: lize.slug, beatGoal: suite.LizeGoal }],
+            }),
+          },
+          { type: CLIENT_STREAM_ENTRY, text: suite.Turn160Raw },
+          { type: CLIENT_STREAM_ENTRY, text: suite.Turn160Raw },
+          { type: CLIENT_STREAM_ENTRY, text: suite.Turn160Raw },
+        ], { store: reopenStore });
+        const exhaustEngine = new TurnEngine({
+          store: reopenStore,
+          client: exhaustClient,
+          scribeService: new ScribeService({ store: reopenStore }),
+          modelCatalog: createContextCatalog({ [suite.ProseFallbackModel]: suite.LargeContext }),
+        });
+        await assert.rejects(
+          () => exhaustEngine.runTurn({ campaignId: campaign.id, text: suite.PlayerPrompt }),
+          (caughtError) => DegenerateOutputError.is(caughtError) && caughtError.spendIds.length === suite.Three,
+        );
+        assert.equal(reopenStore.listTurns(campaign.id).total, turnsBeforeExhaust);
+      } finally {
+        reopenStore.close();
+      }
+    } finally {
+      if (rawDb !== null) {
+        rawDb.close();
+      }
+      fixture.store.close();
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it('recovers Ensemble Narrator bare @WalkOn: via DegenerateRetry and emits beat_reset when degenerate output flushed early', async () => {
+    const fixture = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { store, campaign, frost, lize } = fixture;
+      store.updateCampaign(campaign.id, {
+        playerCharacterId: frost.id,
+        sceneState: { ...campaign.sceneState, presentIds: [frost.id, lize.id] },
+      });
+      const { serverLog, warnEntries } = createServerLogCapture();
+      const { client, calls } = createScriptedClient([
+        {
+          text: buildTaggedDirectorPlan({
+            sceneChanged: false,
+            presentSlugs: [frost.slug, lize.slug],
+            pacing: Director.Settings.Pacing.NarratorOnly,
+            responders: [],
+            narratorDirective: suite.NarratorDirective,
+          }),
+        },
+        buildNarratorStreamEntry(suite.BareGuardWalkOn),
+        buildNarratorStreamEntry(suite.RecoveredNarratorBeat),
+        {
+          text: buildTaggedDirectorPlan({
+            sceneChanged: false,
+            presentSlugs: [frost.slug, lize.slug],
+            pacing: Director.Settings.Pacing.FocusedOne,
+            responders: [{ slug: lize.slug, beatGoal: suite.LizeGoal }],
+          }),
+        },
+        buildBrainStreamEntry({
+          reply: suite.EotStreamTag,
+          chunkSize: suite.FlushChunkSize,
+        }),
+        buildBrainStreamEntry({ thoughts: suite.RecoveredThoughts, reply: suite.RecoveredLizeReply }),
+      ], { store });
+
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: new ScribeService({ store }),
+        serverLog,
+        modelCatalog: createContextCatalog(),
+      });
+
+      const narratorEvents = [];
+      const narratorResult = await engine.runTurn({
+        campaignId: campaign.id,
+        text: suite.PlayerPrompt,
+        emit: (eventPayload) => {
+          narratorEvents.push(eventPayload);
+        },
+      });
+      assert.equal(narratorResult.assistantTurn.beats.length, suite.One);
+      assert.equal(narratorResult.assistantTurn.beats[suite.Zero].speakerName, suite.GuardName);
+      assert.equal(narratorResult.assistantTurn.beats[suite.Zero].text, suite.GuardDialogue);
+      assert.equal(
+        narratorEvents.some(
+          (event) =>
+            event.event === TurnEngine.Settings.Event.Warning &&
+            event.data.message === suite.NarratorRetryWarning,
+        ),
+        true,
+      );
+      assert.equal(
+        warnEntries.some(
+          (entry) =>
+            entry.scope === TurnEngine.Settings.LogEvent.ProseDegenerateRetry &&
+            entry.payload.stage === SpendStage.Composer,
+        ),
+        true,
+      );
+
+      assert.equal(calls.length, suite.Three);
+      assert.equal(ProseRecoveryRunner.Settings.RecoveryKind.DegenerateRetry, ReplyLogAction.DegenerateRetry);
+
+      const flushedEvents = [];
+      const flushedResult = await engine.runTurn({
+        campaignId: campaign.id,
+        text: suite.PlayerPrompt,
+        emit: (eventPayload) => {
+          flushedEvents.push(eventPayload);
+        },
+      });
+      assert.equal(
+        flushedEvents.some((event) => event.event === TurnEngine.Settings.Event.BeatReset),
+        true,
+      );
+      assert.equal(flushedResult.assistantTurn.beats[suite.Zero].text, suite.RecoveredLizeReply);
+    } finally {
+      fixture.store.close();
     }
   });
 });

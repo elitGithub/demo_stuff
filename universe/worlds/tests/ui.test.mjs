@@ -23,8 +23,10 @@ import { GlossaryTab } from '../public/components/GlossaryTab.mjs';
 import { InspectorDrawer } from '../public/components/InspectorDrawer.mjs';
 import { LorebookSection } from '../public/components/LorebookSection.mjs';
 import { ModelCatalogView } from '../public/components/ModelCatalogView.mjs';
+import { SceneImageModal } from '../public/components/SceneImageModal.mjs';
 import { SceneRibbon } from '../public/components/SceneRibbon.mjs';
 import { TimeOfDayOptions } from '../public/components/TimeOfDayOptions.mjs';
+import { VisualStylePresets } from '../public/components/VisualStylePresets.mjs';
 import { TurnEngine } from '../src/engine/TurnEngine.mjs';
 import { Security } from '../src/http/Security.mjs';
 import { OpenRouterClient } from '../src/openrouter/OpenRouterClient.mjs';
@@ -1633,9 +1635,11 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
       'components/LorebookSection.mjs',
       'components/ModelCatalogView.mjs',
       'components/SceneChangeSummary.mjs',
+      'components/SceneImageModal.mjs',
       'components/SceneRibbon.mjs',
       'components/SceneStyleOptions.mjs',
       'components/TimeOfDayOptions.mjs',
+      'components/VisualStylePresets.mjs',
       'components/WorldTemplateEditor.mjs',
       'favicon.svg',
       ...BundledFontFiles,
@@ -1756,6 +1760,10 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
       '.avatar-crop-frame',
       '.avatar-crop-canvas',
       '.avatar-zoom-row',
+      '.scene-image-card',
+      '.scene-image-modal',
+      '.scene-image-ref-grid',
+      '.scene-image-lightbox',
       '.campaign-modal-card',
       '.campaign-field-pair',
       '.confirm-modal-card',
@@ -33946,6 +33954,7 @@ const TaskOneWidescreenLayoutSuite = Object.freeze({
     Zero: 0,
     One: 1,
     Two: 2,
+    Three: 3,
   }),
   Selector: Object.freeze({
     ModalRoot: '#modal-root',
@@ -34377,7 +34386,7 @@ describe(TaskOneWidescreenLayoutSuite.SuiteName, () => {
     const campaignCard = modalRoot.querySelector(suite.Selector.CampaignCard);
     assert.notEqual(campaignCard, null);
     assert.equal(campaignCard.classList.contains(suite.Attr.ModalCardClass), true);
-    assert.equal(modalRoot.querySelectorAll(suite.Selector.CampaignFieldPair).length, suite.Number.Two);
+    assert.equal(modalRoot.querySelectorAll(suite.Selector.CampaignFieldPair).length, suite.Number.Three);
     assert.equal(modalRoot.querySelectorAll(suite.Selector.LegacyGridTwo).length, suite.Number.Zero);
     campaignModal.close();
 
@@ -41551,5 +41560,1489 @@ describe(RELATIONAL_KNOWLEDGE_UI_SUITE.SuiteName, () => {
     assert.notEqual(modalRoot.querySelector(suite.Selector.KnownGlossaryCampTwo), null);
     assert.equal(modalRoot.querySelector(suite.Selector.KnownGlossaryPageTwo), null);
     assert.deepEqual(harness.unexpected, []);
+  });
+});
+
+const SCENE_IMAGE_TASK3_UI_SUITE = Object.freeze({
+  SuiteName: 'Current Scene Image Generation — Task 3 Frontend UX, Lightbox, Pagination & Style Sync',
+  TestCatalogRefSorting: 'ModelCatalogView sorts supportsImageInput models first and appends [Refs] vs [Text-only] badges only when requested',
+  TestModalDraftRefusalCompressSaveReplace: 'SceneImageModal enforces top safe-framing, no auto-draft, ref gating/cap, 422 refusal recovery, Canvas compression, POST create, and PUT replace',
+  TestChatViewPaginationLightboxAndTargetedUpdates: 'ChatView gates openingSceneImages by nextCursor, renders 0-turn opening images, preserves scroll on targeted updates, and cleans up Lightbox keydown listeners',
+  TestAppIntegrationRibbonNowSoloDeleteConfirm: 'WorldsApp wires SceneRibbon and Now HUD Show scene (Ensemble & Solo), ConfirmModal Delete, Tweak & regenerate, Settings sceneImageModel, CampaignModal visualStyle, and AvatarEditorModal inheritance',
+  TestFixRoundSnapshotChronologyFocusAndRemoteIds: 'Fix round: snapshots rendered metadata on save, enforces chronological previous-shot in replace mode, focuses invalid fields via forceFocusId, excludes remoteIds, and restores focus after replace',
+  TestAmendmentOneEightRefCapSortingSoftHintAndTooltip: 'Amendment 1: supports 8-character reference cap, sorts Player -> Main -> Recurring, shows soft likeness hint above 4, and disables 9th with cap tooltip until unchecked',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Four: 4,
+  Five: 5,
+  Eight: 8,
+  StatusUnprocessable: 422,
+  LargeWidth: 2560,
+  LargeHeight: 1440,
+  ExpectedScaledWidth: 1280,
+  ExpectedScaledHeight: 720,
+  SavedScrollTop: 185,
+  Empty: '',
+  CampaignId: 'camp-scene-img-1',
+  SoloCampaignId: 'camp-solo-scene-1',
+  TurnOneId: 'turn-1',
+  TurnTwoId: 'turn-2',
+  TurnThreeId: 'turn-3',
+  OpeningImgId: 'simg-open-1',
+  TurnImgId: 'simg-turn-1',
+  SeqImgOneId: 'img-1',
+  SeqImgTwoId: 'img-2',
+  SeqImgThreeId: 'img-3',
+  PrevImgId: 'simg-prev-1',
+  CreatedImgId: 'simg-new-1',
+  MuseModel: 'anthropic/claude-sonnet-4',
+  RefsModel: 'google/gemini-2.5-flash-image',
+  TextOnlyModel: 'black-forest-labs/flux-1.1-pro',
+  AltImageModel: 'openai/gpt-image-1',
+  UpdatedAtOne: '2026-12-16T20:00:00.000Z',
+  UpdatedAtTwo: '2026-12-16T20:05:00.000Z',
+  PresetDarkOil: 'dark_oil',
+  PresetAnime: 'anime_cel',
+  PresetPainterly: 'painterly_fantasy',
+  Aspect4x3: '4:3',
+  Aspect16x9: '16:9',
+  CustomStyleText: 'warm lantern glow, linen texture',
+  UserFocusText: 'Close-up on Lucia raising the brass lantern',
+  DraftPromptText: 'Medium shot of Lucia holding a flickering brass lantern in the rain-slick courtyard.',
+  EditedPromptText: 'Side silhouette of Lucia holding a brass lantern in soft rain shadows.',
+  PostRenderEditedPrompt: 'Completely different prompt typed after rendering.',
+  PostRenderCustomStyle: 'neon cyberpunk chrome',
+  RefusalErrorText: 'Blocked by upstream safety filter',
+  PngMime: 'image/png',
+  WebpMime: 'image/webp',
+  JpegMime: 'image/jpeg',
+  RawBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk',
+  RefsBadge: '[Refs]',
+  TextOnlyBadge: '[Text-only]',
+  ImageGenHeading: 'Image Generation',
+  CharIds: Object.freeze(['char-1', 'char-2', 'char-3', 'char-4', 'char-5']),
+  ExtraMainCharIds: Object.freeze(['char-6', 'char-7']),
+  RecurringCharIds: Object.freeze(['char-rec-1', 'char-rec-2']),
+  ArchivedCharId: 'char-arch-9',
+  PlayerCharId: 'char-player-1',
+  CharNames: Object.freeze(['Lucia', 'Bram', 'Kestrel', 'Maren', 'Corvus']),
+  ExtraMainCharNames: Object.freeze(['Tessa', 'Daria']),
+  RecurringCharNames: Object.freeze(['Zara', 'Alden']),
+  ServerOnlyCharId: 'char-server-only-alaric',
+  ServerOnlyCharName: 'Alaric',
+  KnownMainZaraId: 'char-main-zara',
+  TierMain: 'main',
+  TierRecurring: 'recurring',
+  SoftHintCopy: '5+ character references may soften individual likeness on some models.',
+  AtCapTitleCopy: 'Uncheck a character to pick another (max 8).',
+  RefsSelectedSuffix: ' selected',
+  SlashSep: ' / ',
+  ArchivedCharName: 'Old Warden',
+  PlayerCharName: 'Rowan',
+  Event: Object.freeze({
+    Click: 'click',
+    Change: 'change',
+    Input: 'input',
+    Submit: 'submit',
+  }),
+  Key: Object.freeze({
+    Escape: 'Escape',
+  }),
+  Selector: Object.freeze({
+    ModalRoot: '#modal-root',
+    ChatContainer: '#chat-view',
+    SceneRibbon: '#scene-ribbon',
+    Drawer: '#inspector-drawer',
+    DrawerBackdrop: '#drawer-backdrop',
+    SafeCheckbox: '#scene-image-safe-framing',
+    FocusInput: '#scene-image-focus-input',
+    DraftBtn: '#scene-image-draft-btn',
+    PromptInput: '#scene-image-prompt-input',
+    LockedStylePreview: '#scene-image-locked-style-preview',
+    StylePresetSelect: '#scene-image-style-preset-select',
+    CustomStyleInput: '#scene-image-custom-style-input',
+    AspectRatioSelect: '#scene-image-aspect-ratio-select',
+    SaveStyleBtn: '#scene-image-save-style-btn',
+    RefsCount: '#scene-image-refs-count',
+    RefsSoftHint: '#scene-image-refs-soft-hint',
+    RefCheckboxPrefix: '#scene-image-ref-checkbox-',
+    RefCard: '.scene-image-ref-card',
+    RefName: '.scene-image-ref-name',
+    UsePreviousCheckbox: '#scene-image-use-previous',
+    ImageModelInput: '#scene-image-model-input',
+    SetDefaultModelBtn: '#scene-image-set-default-model-btn',
+    CapabilityNotice: '#scene-image-model-capability-notice',
+    PreviewFrame: '#scene-image-preview-frame',
+    PreviewMeta: '#scene-image-preview-meta',
+    PreviewStaleNotice: '#scene-image-preview-stale-notice',
+    PromptInputId: 'scene-image-prompt-input',
+    ImageModelInputId: 'scene-image-model-input',
+    Ratio4x3Class: 'scene-image-ratio-4-3',
+    Ratio16x9Class: 'scene-image-ratio-16-9',
+    RegenBtnPrefix: '#scene-image-regen-',
+    RegenBtnIdPrefix: 'scene-image-regen-',
+    CancelBtn: '#scene-image-cancel-btn',
+    RenderBtn: '#scene-image-render-btn',
+    SaveBtn: '#scene-image-save-btn',
+    ModalControls: '.scene-image-modal-controls',
+    ModalFooterActions: '.modal-footer-actions',
+    DangerAlert: '.is-danger',
+    SceneCard: '.scene-image-card',
+    MediaBtn: '.scene-image-media-btn',
+    Lightbox: '.scene-image-lightbox',
+    PromptPanel: '.scene-image-prompt-panel',
+    EmptyState: '.empty-state',
+    RibbonShowBtn: '#scene-ribbon-show-scene-btn',
+    NowShowBtn: '#now-show-scene-btn',
+    SettingsSceneInput: '#settings-scene-image-model',
+    CampaignStylePreset: '#campaign-visual-style-preset-select',
+    CampaignStyleAspect: '#campaign-visual-aspect-ratio-select',
+    CampaignStyleCustom: '#campaign-visual-custom-style-input',
+    FormTag: 'form',
+    ConfirmBtn: '.is-danger',
+    AvatarTabGenerate: '#avatar-tab-generate',
+    AvatarStyleSelect: '#avatar-style-select',
+    AvatarPromptInput: '#avatar-prompt-input',
+    ButtonTag: 'button',
+    HeadingFour: 'h4',
+  }),
+  Copy: Object.freeze({
+    PromptBtn: 'Prompt',
+    RegenerateBtn: 'Tweak & regenerate',
+    DeleteBtn: 'Delete',
+    CampaignTitle: 'Rain Courtyard',
+    SoloTitle: 'Solo Rain',
+    Location: 'Stone Courtyard',
+    TimeLabel: 'Evening',
+    SceneTypePublic: 'public',
+    TurnText: 'Lantern light flickers over wet flagstones.',
+    RoleAssistant: 'assistant',
+    SpeakerNarrator: 'narrator',
+    SpeakerNameNarrator: 'Narrator',
+    TabSettings: 'settings',
+    TurnIdKey: 'turnId',
+    BeatOneId: 'b1',
+    BeatTwoId: 'b2',
+    BeatThreeId: 'b3',
+    PlayerHair: 'silver hair',
+    HealthOk: 'ok',
+    SyncLocalOnly: 'local_only',
+  }),
+});
+
+describe(SCENE_IMAGE_TASK3_UI_SUITE.SuiteName, () => {
+  it(SCENE_IMAGE_TASK3_UI_SUITE.TestCatalogRefSorting, () => {
+    const suite = SCENE_IMAGE_TASK3_UI_SUITE;
+    const catalog = {
+      openrouter: [
+        {
+          id: suite.TextOnlyModel,
+          name: suite.TextOnlyModel,
+          supportsImageOutput: true,
+          supportsImageInput: false,
+          isImageOnly: true,
+        },
+        {
+          id: suite.RefsModel,
+          name: suite.RefsModel,
+          supportsImageOutput: true,
+          supportsImageInput: true,
+          isImageOnly: false,
+        },
+        {
+          id: suite.MuseModel,
+          name: suite.MuseModel,
+          supportsImageOutput: false,
+          supportsImageInput: true,
+          isImageOnly: false,
+        },
+      ],
+    };
+
+    const sorted = ModelCatalogView.matchingModels(catalog, suite.Empty, {
+      imageCapableOnly: true,
+      preferImageInput: true,
+    });
+    assert.deepEqual(
+      sorted.map((entry) => entry.id),
+      [suite.RefsModel, suite.TextOnlyModel],
+    );
+
+    const refsLabel = ModelCatalogView.optionLabel(sorted[suite.Zero], { includeInputRefBadge: true });
+    const textOnlyLabel = ModelCatalogView.optionLabel(sorted[suite.One], { includeInputRefBadge: true });
+    const defaultLabel = ModelCatalogView.optionLabel(sorted[suite.Zero]);
+    assert.ok(refsLabel.includes(suite.RefsBadge));
+    assert.ok(textOnlyLabel.includes(suite.TextOnlyBadge));
+    assert.equal(defaultLabel.includes(suite.RefsBadge), false);
+    assert.equal(defaultLabel.includes(suite.TextOnlyBadge), false);
+  });
+
+  it(SCENE_IMAGE_TASK3_UI_SUITE.TestModalDraftRefusalCompressSaveReplace, async () => {
+    const suite = SCENE_IMAGE_TASK3_UI_SUITE;
+    const env = createAvatarFakeEnvironment({
+      webpSupported: false,
+      imageWidth: suite.LargeWidth,
+      imageHeight: suite.LargeHeight,
+    });
+    const shell = env.createRootShell();
+    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
+
+    const draftCalls = [];
+    const renderCalls = [];
+    const createCalls = [];
+    const updateCalls = [];
+    const savedEvents = [];
+    const replacedEvents = [];
+    const savedStyles = [];
+    const savedDefaultModels = [];
+    let shouldRefuseRender = true;
+
+    const catalog = {
+      fetchedAt: suite.UpdatedAtOne,
+      openrouter: [
+        {
+          id: suite.MuseModel,
+          name: suite.MuseModel,
+          supportsImageOutput: false,
+          supportsImageInput: false,
+          isImageOnly: false,
+        },
+        {
+          id: suite.TextOnlyModel,
+          name: suite.TextOnlyModel,
+          supportsImageOutput: true,
+          supportsImageInput: false,
+          isImageOnly: true,
+        },
+        {
+          id: suite.RefsModel,
+          name: suite.RefsModel,
+          supportsImageOutput: true,
+          supportsImageInput: true,
+          isImageOnly: false,
+        },
+      ],
+    };
+
+    const campaign = {
+      id: suite.CampaignId,
+      title: suite.Copy.CampaignTitle,
+      models: { muse: suite.MuseModel },
+      visualStyle: {
+        stylePreset: suite.PresetPainterly,
+        customStyle: suite.Empty,
+        aspectRatio: suite.Aspect16x9,
+      },
+      sceneState: {
+        sceneNumber: suite.One,
+        presentIds: [...suite.CharIds],
+      },
+    };
+
+    const characters = [
+      ...suite.CharIds.map((charId, idx) => ({
+        id: charId,
+        name: suite.CharNames[idx],
+        archived: false,
+        hasAvatar: true,
+        avatarUpdatedAt: suite.UpdatedAtOne,
+      })),
+      {
+        id: suite.ArchivedCharId,
+        name: suite.ArchivedCharName,
+        archived: true,
+        hasAvatar: true,
+        avatarUpdatedAt: suite.UpdatedAtOne,
+      },
+    ];
+
+    const apiMock = {
+      draftSceneImagePrompt: async (campaignId, payload) => {
+        draftCalls.push({ campaignId, payload });
+        return {
+          scenePrompt: suite.DraftPromptText,
+          styleSuffix: VisualStylePresets.resolveSceneStyleSuffix(campaign.visualStyle),
+          suggestedReferenceCharacterIds: [...suite.CharIds],
+          availableReferences: [],
+          previousSceneImage: {
+            id: suite.PrevImgId,
+            sceneNumber: suite.One,
+            updatedAt: suite.UpdatedAtOne,
+          },
+          promptModel: suite.MuseModel,
+          usage: {},
+        };
+      },
+      renderSceneImage: async (campaignId, payload) => {
+        renderCalls.push({ campaignId, payload });
+        if (shouldRefuseRender) {
+          shouldRefuseRender = false;
+          const refusalErr = new Error(suite.RefusalErrorText);
+          refusalErr.statusCode = suite.StatusUnprocessable;
+          refusalErr.payload = { error: suite.RefusalErrorText, refused: true };
+          throw refusalErr;
+        }
+        return {
+          mimeType: suite.PngMime,
+          dataBase64: suite.RawBase64,
+          byteLength: suite.RawBase64.length,
+          model: payload.imageModel,
+          finalPrompt: payload.prompt,
+          appliedReferenceCharacterIds: payload.referenceCharacterIds,
+          usedPreviousSceneImageId: payload.previousSceneImageId,
+          referencesSkippedReason: null,
+          modelCapabilityUnknown: false,
+          usage: {},
+        };
+      },
+      createSceneImage: async (campaignId, payload) => {
+        createCalls.push({ campaignId, payload });
+        return {
+          sceneImage: {
+            id: suite.CreatedImgId,
+            campaignId,
+            turnId: suite.TurnOneId,
+            sceneNumber: suite.One,
+            updatedAt: suite.UpdatedAtOne,
+            ...payload,
+          },
+        };
+      },
+      updateSceneImage: async (campaignId, imageId, payload) => {
+        updateCalls.push({ campaignId, imageId, payload });
+        return {
+          sceneImage: {
+            id: imageId,
+            campaignId,
+            turnId: suite.TurnOneId,
+            sceneNumber: suite.One,
+            updatedAt: suite.UpdatedAtTwo,
+            ...payload,
+          },
+        };
+      },
+      characterAvatarUrl: (campaignId, characterId) => `/api/campaigns/${campaignId}/characters/${characterId}/avatar`,
+      sceneImageFileUrl: (campaignId, imageId) => `/api/campaigns/${campaignId}/scene-images/${imageId}/file`,
+    };
+
+    const modal = new SceneImageModal({
+      modalRoot,
+      documentRef: env.documentRef,
+      windowRef: env.windowRef,
+      api: apiMock,
+      onSaved: (savedMeta) => {
+        savedEvents.push(savedMeta);
+      },
+      onReplaced: (replacedMeta) => {
+        replacedEvents.push(replacedMeta);
+      },
+      onSaveDefaultSceneImageModel: async (modelId) => {
+        savedDefaultModels.push(modelId);
+      },
+      onSaveCampaignVisualStyle: async (campaignId, visualStyle) => {
+        savedStyles.push({ campaignId, visualStyle });
+        return { ...campaign, visualStyle };
+      },
+    });
+
+    modal.open({
+      campaign,
+      characters,
+      catalog,
+      settings: { sceneImageModel: suite.TextOnlyModel, avatarImageModel: suite.RefsModel },
+    });
+
+    assert.equal(draftCalls.length, suite.Zero);
+
+    const controlsEl = modalRoot.querySelector(suite.Selector.ModalControls);
+    const safeCheckbox = modalRoot.querySelector(suite.Selector.SafeCheckbox);
+    assert.notEqual(safeCheckbox, null);
+    assert.equal(safeCheckbox.checked, true);
+    assert.equal(controlsEl.children[suite.Zero].querySelector(suite.Selector.SafeCheckbox), safeCheckbox);
+
+    const footerButtons = modalRoot.querySelector(suite.Selector.ModalFooterActions).children;
+    assert.equal(footerButtons[suite.Zero].id, modalRoot.querySelector(suite.Selector.CancelBtn).id);
+    assert.equal(footerButtons[suite.One].id, modalRoot.querySelector(suite.Selector.RenderBtn).id);
+    assert.equal(footerButtons[suite.Two].id, modalRoot.querySelector(suite.Selector.SaveBtn).id);
+    assert.equal(modalRoot.querySelector(suite.Selector.SaveBtn).disabled, true);
+
+    assert.equal(modalRoot.querySelector(suite.Selector.CapabilityNotice).hidden, false);
+
+    modalRoot.querySelector(suite.Selector.FocusInput).value = suite.UserFocusText;
+    await modalRoot.querySelector(suite.Selector.FocusInput).dispatchEvent(suite.Event.Input);
+    await modalRoot.querySelector(suite.Selector.DraftBtn).dispatchEvent(suite.Event.Click);
+
+    assert.equal(draftCalls.length, suite.One);
+    assert.equal(modalRoot.querySelector(suite.Selector.PromptInput).value, suite.DraftPromptText);
+    assert.equal(
+      modalRoot.querySelector(suite.Selector.RefsCount).textContent.startsWith(`${suite.Zero}${suite.SlashSep}${suite.Eight}`),
+      true,
+    );
+
+    const modelInput = modalRoot.querySelector(suite.Selector.ImageModelInput);
+    modelInput.value = suite.RefsModel;
+    await modelInput.dispatchEvent(suite.Event.Input);
+    assert.equal(modalRoot.querySelector(suite.Selector.CapabilityNotice).hidden, true);
+
+    await modalRoot.querySelector(suite.Selector.SetDefaultModelBtn).dispatchEvent(suite.Event.Click);
+    assert.deepEqual(savedDefaultModels, [suite.RefsModel]);
+
+    await modalRoot.querySelector(suite.Selector.DraftBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(
+      modalRoot.querySelector(suite.Selector.RefsCount).textContent.startsWith(`${suite.Five}${suite.SlashSep}${suite.Eight}`),
+      true,
+    );
+    assert.equal(
+      modalRoot.querySelector(`${suite.Selector.RefCheckboxPrefix}${suite.CharIds[suite.Four]}`).disabled,
+      false,
+    );
+    assert.notEqual(modalRoot.querySelector(suite.Selector.RefsSoftHint), null);
+    assert.equal(modalRoot.querySelector(suite.Selector.UsePreviousCheckbox).checked, false);
+
+    modalRoot.querySelector(suite.Selector.StylePresetSelect).value = suite.PresetDarkOil;
+    await modalRoot.querySelector(suite.Selector.StylePresetSelect).dispatchEvent(suite.Event.Change);
+    modalRoot.querySelector(suite.Selector.CustomStyleInput).value = suite.CustomStyleText;
+    await modalRoot.querySelector(suite.Selector.CustomStyleInput).dispatchEvent(suite.Event.Input);
+    assert.ok(modalRoot.querySelector(suite.Selector.LockedStylePreview).textContent.includes(suite.CustomStyleText));
+    await modalRoot.querySelector(suite.Selector.SaveStyleBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(savedStyles.length, suite.One);
+    assert.equal(savedStyles[suite.Zero].visualStyle.stylePreset, suite.PresetDarkOil);
+
+    const promptInput = modalRoot.querySelector(suite.Selector.PromptInput);
+    promptInput.value = suite.EditedPromptText;
+    await promptInput.dispatchEvent(suite.Event.Input);
+
+    await modalRoot.querySelector(suite.Selector.RenderBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(renderCalls.length, suite.One);
+    const refusalAlert = modalRoot.querySelector(suite.Selector.DangerAlert);
+    assert.notEqual(refusalAlert, null);
+    assert.ok(refusalAlert.textContent.includes(suite.RefusalErrorText));
+    assert.equal(modalRoot.querySelector(suite.Selector.PromptInput).value, suite.EditedPromptText);
+    assert.equal(modalRoot.querySelector(suite.Selector.SaveBtn).disabled, true);
+
+    await modalRoot.querySelector(suite.Selector.RenderBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(renderCalls.length, suite.Two);
+    assert.equal(modalRoot.querySelector(suite.Selector.SaveBtn).disabled, false);
+    assert.ok(modalRoot.querySelector(suite.Selector.PreviewMeta).textContent.includes(`${suite.ExpectedScaledWidth} x ${suite.ExpectedScaledHeight}`));
+
+    await modalRoot.querySelector(suite.Selector.SaveBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(createCalls.length, suite.One);
+    assert.equal(Object.hasOwn(createCalls[suite.Zero].payload, suite.Copy.TurnIdKey), false);
+    assert.equal(createCalls[suite.Zero].payload.mimeType, suite.JpegMime);
+    assert.equal(createCalls[suite.Zero].payload.width, suite.ExpectedScaledWidth);
+    assert.equal(createCalls[suite.Zero].payload.height, suite.ExpectedScaledHeight);
+    assert.equal(savedEvents.length, suite.One);
+    assert.equal(modal.isOpen(), false);
+
+    modal.open({
+      campaign,
+      characters,
+      catalog,
+      settings: { sceneImageModel: suite.RefsModel },
+      existingImage: {
+        id: suite.TurnImgId,
+        sceneNumber: suite.One,
+        prompt: suite.EditedPromptText,
+        userFocus: suite.UserFocusText,
+        stylePreset: suite.PresetDarkOil,
+        customStyle: suite.CustomStyleText,
+        aspectRatio: suite.Aspect4x3,
+        safeFraming: false,
+        model: suite.RefsModel,
+        promptModel: suite.MuseModel,
+        referenceCharacterIds: [suite.ArchivedCharId],
+        usedPreviousSceneImageId: null,
+        updatedAt: suite.UpdatedAtOne,
+      },
+      previousSceneImage: { id: suite.TurnImgId, sceneNumber: suite.One, updatedAt: suite.UpdatedAtOne },
+    });
+
+    assert.equal(modalRoot.querySelector(suite.Selector.SafeCheckbox).checked, false);
+    assert.equal(modalRoot.querySelector(suite.Selector.UsePreviousCheckbox), null);
+    const archivedRefCheck = modalRoot.querySelector(`${suite.Selector.RefCheckboxPrefix}${suite.ArchivedCharId}`);
+    assert.notEqual(archivedRefCheck, null);
+    assert.equal(archivedRefCheck.checked, true);
+
+    await modalRoot.querySelector(suite.Selector.RenderBtn).dispatchEvent(suite.Event.Click);
+    await modalRoot.querySelector(suite.Selector.SaveBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(updateCalls.length, suite.One);
+    assert.equal(updateCalls[suite.Zero].imageId, suite.TurnImgId);
+    assert.equal(Object.hasOwn(updateCalls[suite.Zero].payload, suite.Copy.TurnIdKey), false);
+    assert.equal(replacedEvents.length, suite.One);
+  });
+
+  it(SCENE_IMAGE_TASK3_UI_SUITE.TestChatViewPaginationLightboxAndTargetedUpdates, async () => {
+    const suite = SCENE_IMAGE_TASK3_UI_SUITE;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const container = shell.querySelector(suite.Selector.ChatContainer);
+
+    const regenRequests = [];
+    const deleteRequests = [];
+
+    const chatView = new ChatView({
+      container,
+      documentRef,
+      onLoadEarlier: () => {},
+      onRegenerate: () => {},
+      onSaveEdit: async () => {},
+      onRequestDelete: () => {},
+      sceneImageUrlBuilder: (imageId, updatedAt) => `/api/campaigns/${suite.CampaignId}/scene-images/${imageId}/file?v=${updatedAt}`,
+      onRegenerateSceneImage: (imageMeta) => {
+        regenRequests.push(imageMeta);
+      },
+      onDeleteSceneImage: (imageMeta) => {
+        deleteRequests.push(imageMeta);
+      },
+    });
+
+    chatView.setCampaignActive(true);
+    chatView.setCharacters([{ id: suite.CharIds[suite.Zero], name: suite.CharNames[suite.Zero] }]);
+
+    const openingMeta = {
+      id: suite.OpeningImgId,
+      campaignId: suite.CampaignId,
+      turnId: null,
+      sceneNumber: suite.One,
+      mimeType: suite.WebpMime,
+      aspectRatio: suite.Aspect16x9,
+      userFocus: suite.UserFocusText,
+      prompt: suite.DraftPromptText,
+      stylePreset: suite.PresetPainterly,
+      safeFraming: true,
+      model: suite.RefsModel,
+      referenceCharacterIds: [suite.CharIds[suite.Zero]],
+      updatedAt: suite.UpdatedAtOne,
+    };
+
+    chatView.setTurnsPage({
+      items: [],
+      total: suite.Zero,
+      nextCursor: null,
+      openingSceneImages: [openingMeta],
+    });
+    assert.notEqual(container.querySelector(suite.Selector.EmptyState), null);
+    assert.equal(container.querySelectorAll(suite.Selector.SceneCard).length, suite.One);
+
+    const turnTwo = {
+      id: suite.TurnTwoId,
+      seq: suite.Two,
+      role: suite.Copy.RoleAssistant,
+      sceneNumber: suite.One,
+      beats: [{ id: suite.Copy.BeatTwoId, speakerType: suite.Copy.SpeakerNarrator, speakerName: suite.Copy.SpeakerNameNarrator, text: suite.Copy.TurnText }],
+      sceneImages: [],
+    };
+    chatView.setTurnsPage({
+      items: [turnTwo],
+      total: suite.Two,
+      nextCursor: suite.Two,
+      openingSceneImages: [openingMeta],
+    });
+    assert.equal(container.querySelectorAll(suite.Selector.SceneCard).length, suite.Zero);
+
+    const turnOne = {
+      id: suite.TurnOneId,
+      seq: suite.One,
+      role: suite.Copy.RoleAssistant,
+      sceneNumber: suite.One,
+      beats: [{ id: suite.Copy.BeatOneId, speakerType: suite.Copy.SpeakerNarrator, speakerName: suite.Copy.SpeakerNameNarrator, text: suite.Copy.TurnText }],
+      sceneImages: [],
+    };
+    chatView.prependTurnsPage({
+      items: [turnOne],
+      total: suite.Two,
+      nextCursor: null,
+      openingSceneImages: [openingMeta],
+    });
+    assert.equal(container.querySelectorAll(suite.Selector.SceneCard).length, suite.One);
+
+    container.scrollTop = suite.SavedScrollTop;
+    const turnImg = {
+      ...openingMeta,
+      id: suite.TurnImgId,
+      turnId: suite.TurnTwoId,
+    };
+    chatView.appendSceneImage(turnImg);
+    assert.equal(container.scrollTop, suite.SavedScrollTop);
+    assert.equal(container.querySelectorAll(suite.Selector.SceneCard).length, suite.Two);
+
+    const promptBtn = Array.from(container.querySelectorAll(suite.Selector.ButtonTag)).find(
+      (btn) => btn.textContent === suite.Copy.PromptBtn,
+    );
+    await promptBtn.dispatchEvent(suite.Event.Click);
+    assert.notEqual(container.querySelector(suite.Selector.PromptPanel), null);
+    assert.ok(container.querySelector(suite.Selector.PromptPanel).textContent.includes(suite.CharNames[suite.Zero]));
+
+    const mediaBtn = container.querySelector(suite.Selector.MediaBtn);
+    await mediaBtn.dispatchEvent(suite.Event.Click);
+    assert.notEqual(documentRef.body.querySelector(suite.Selector.Lightbox), null);
+    await documentRef.dispatchKeydown(suite.Key.Escape);
+    assert.equal(documentRef.body.querySelector(suite.Selector.Lightbox), null);
+
+    chatView.updateSceneImage({ ...turnImg, updatedAt: suite.UpdatedAtTwo });
+    assert.equal(container.scrollTop, suite.SavedScrollTop);
+    assert.equal(container.querySelectorAll(suite.Selector.SceneCard).length, suite.Two);
+
+    const regenBtn = Array.from(container.querySelectorAll(suite.Selector.ButtonTag)).find(
+      (btn) => btn.textContent === suite.Copy.RegenerateBtn,
+    );
+    await regenBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(regenRequests.length, suite.One);
+
+    const deleteBtn = Array.from(container.querySelectorAll(suite.Selector.ButtonTag)).find(
+      (btn) => btn.textContent === suite.Copy.DeleteBtn,
+    );
+    await deleteBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(deleteRequests.length, suite.One);
+
+    chatView.removeSceneImage(suite.TurnImgId);
+    assert.equal(container.querySelectorAll(suite.Selector.SceneCard).length, suite.One);
+
+    chatView.openSceneImageLightbox(openingMeta);
+    assert.notEqual(documentRef.body.querySelector(suite.Selector.Lightbox), null);
+    chatView.destroy();
+    assert.equal(documentRef.body.querySelector(suite.Selector.Lightbox), null);
+  });
+
+  it(SCENE_IMAGE_TASK3_UI_SUITE.TestAppIntegrationRibbonNowSoloDeleteConfirm, async () => {
+    const suite = SCENE_IMAGE_TASK3_UI_SUITE;
+    const env = createAvatarFakeEnvironment();
+    const shell = env.createRootShell();
+    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
+    const drawerEl = shell.querySelector(suite.Selector.Drawer);
+    const drawerBackdrop = shell.querySelector(suite.Selector.DrawerBackdrop);
+
+    const savedSettingsPatches = [];
+    let showSceneTriggeredCount = suite.Zero;
+    const drawer = new InspectorDrawer({
+      drawerElement: drawerEl,
+      backdropElement: drawerBackdrop,
+      documentRef: env.documentRef,
+      callbacks: {
+        onShowScene: () => {
+          showSceneTriggeredCount += suite.One;
+        },
+        onSaveSettings: async (patch) => {
+          savedSettingsPatches.push(patch);
+        },
+      },
+    });
+    const soloCampaign = {
+      id: suite.SoloCampaignId,
+      campaignType: CampaignType.Solo,
+      title: suite.Copy.SoloTitle,
+      models: { muse: suite.MuseModel },
+      visualStyle: {
+        stylePreset: suite.PresetAnime,
+        customStyle: suite.CustomStyleText,
+        aspectRatio: suite.Aspect4x3,
+      },
+      sceneState: {
+        sceneNumber: suite.One,
+        location: suite.Copy.Location,
+        day: suite.One,
+        timeLabel: suite.Copy.TimeLabel,
+        sceneType: suite.Copy.SceneTypePublic,
+        presentIds: [],
+      },
+      playerCharacterId: suite.PlayerCharId,
+    };
+    drawer.setCampaign(soloCampaign);
+    drawer.setSettings({
+      ...buildBrowserSettings(),
+      sceneImageModel: suite.RefsModel,
+    });
+    const nowShowBtn = drawerEl.querySelector(suite.Selector.NowShowBtn);
+    assert.notEqual(nowShowBtn, null);
+    await nowShowBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(showSceneTriggeredCount, suite.One);
+
+    drawer.setTab(suite.Copy.TabSettings);
+    const headings = Array.from(drawerEl.querySelectorAll(suite.Selector.HeadingFour)).map((el) => el.textContent);
+    assert.ok(headings.includes(suite.ImageGenHeading));
+    const sceneModelInput = drawerEl.querySelector(suite.Selector.SettingsSceneInput);
+    assert.notEqual(sceneModelInput, null);
+    assert.equal(sceneModelInput.value, suite.RefsModel);
+    sceneModelInput.value = suite.AltImageModel;
+    await sceneModelInput.dispatchEvent(suite.Event.Input);
+    await drawerEl.querySelector(suite.Selector.FormTag).dispatchEvent(suite.Event.Submit);
+    assert.equal(savedSettingsPatches.length, suite.One);
+    assert.equal(savedSettingsPatches[suite.Zero].sceneImageModel, suite.AltImageModel);
+
+    const ribbonHost = shell.querySelector(suite.Selector.SceneRibbon);
+    const ribbon = new SceneRibbon({
+      container: ribbonHost,
+      documentRef: env.documentRef,
+      onShowScene: () => {
+        showSceneTriggeredCount += suite.One;
+      },
+    });
+    ribbon.setState({ campaign: soloCampaign, characters: [], encounterNpcs: [] });
+    const ribbonShowBtn = ribbonHost.querySelector(suite.Selector.RibbonShowBtn);
+    assert.notEqual(ribbonShowBtn, null);
+    await ribbonShowBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(showSceneTriggeredCount, suite.Two);
+
+    const savedCampaignPayloads = [];
+    const campaignModal = new CampaignModal({
+      modalRoot,
+      documentRef: env.documentRef,
+      onSave: async (payload) => {
+        savedCampaignPayloads.push(payload);
+      },
+      onRequestDelete: () => {},
+    });
+    campaignModal.open({
+      campaign: soloCampaign,
+      settings: buildBrowserSettings(),
+      loadProtocol: loadFixtureProtocol,
+    });
+    assert.equal(modalRoot.querySelector(suite.Selector.CampaignStylePreset).value, suite.PresetAnime);
+    assert.equal(modalRoot.querySelector(suite.Selector.CampaignStyleAspect).value, suite.Aspect4x3);
+    assert.equal(modalRoot.querySelector(suite.Selector.CampaignStyleCustom).value, suite.CustomStyleText);
+    modalRoot.querySelector(suite.Selector.CampaignStylePreset).value = suite.PresetDarkOil;
+    await modalRoot.querySelector(suite.Selector.CampaignStylePreset).dispatchEvent(suite.Event.Change);
+    await modalRoot.querySelector(suite.Selector.FormTag).dispatchEvent(suite.Event.Submit);
+    assert.equal(savedCampaignPayloads.length, suite.One);
+    assert.deepEqual(savedCampaignPayloads[suite.Zero].visualStyle, {
+      stylePreset: suite.PresetDarkOil,
+      customStyle: suite.CustomStyleText,
+      aspectRatio: suite.Aspect4x3,
+    });
+
+    const avatarModal = new AvatarEditorModal({
+      modalRoot,
+      documentRef: env.documentRef,
+      windowRef: env.windowRef,
+      onSaveAvatar: async () => ({}),
+      onDeleteAvatar: async () => ({}),
+      onGenerateAvatar: async () => ({ mimeType: suite.PngMime, dataBase64: suite.RawBase64 }),
+      onRequestConfirm: () => {},
+    });
+    const playerChar = {
+      id: suite.PlayerCharId,
+      name: suite.PlayerCharName,
+      isPlayer: true,
+      hasAvatar: false,
+      card: CharacterCard.fromObject({ hair: suite.Copy.PlayerHair }).toObject(),
+    };
+    avatarModal.open({ campaign: soloCampaign, character: playerChar });
+    await modalRoot.querySelector(suite.Selector.AvatarTabGenerate).dispatchEvent(suite.Event.Click);
+    assert.equal(modalRoot.querySelector(suite.Selector.AvatarStyleSelect).value, suite.PresetAnime);
+    assert.ok(modalRoot.querySelector(suite.Selector.AvatarPromptInput).value.includes(suite.CustomStyleText));
+    avatarModal.close({ restoreFocus: false, runAfterClose: false });
+
+    const libraryAdapter = {
+      putAvatar: async () => ({}),
+      deleteAvatar: async () => ({}),
+      generateAvatar: async () => ({ mimeType: suite.PngMime, dataBase64: suite.RawBase64 }),
+      avatarUrl: () => suite.Empty,
+    };
+    avatarModal.open({ campaign: null, character: playerChar, avatarAdapter: libraryAdapter });
+    await modalRoot.querySelector(suite.Selector.AvatarTabGenerate).dispatchEvent(suite.Event.Click);
+    assert.equal(modalRoot.querySelector(suite.Selector.AvatarStyleSelect).value, suite.PresetPainterly);
+    assert.equal(modalRoot.querySelector(suite.Selector.AvatarPromptInput).value.includes(suite.CustomStyleText), false);
+    avatarModal.close({ restoreFocus: false, runAfterClose: false });
+
+    const deletedImageIds = [];
+    let appInstance = null;
+    const apiStub = {
+      getHealth: async () => ({ status: suite.Copy.HealthOk, sync: { mode: suite.Copy.SyncLocalOnly }, dailySpend: { totalUsd: suite.Zero, unpricedCount: suite.Zero, callCount: suite.Zero } }),
+      getSettings: async () => ({ ...buildBrowserSettings(), sceneImageModel: suite.RefsModel }),
+      getModels: async () => ({ defaults: {}, openrouter: [], fetchedAt: suite.UpdatedAtOne, stale: false, warning: null }),
+      listCampaigns: async () => ({ items: [soloCampaign], total: suite.One, nextCursor: null }),
+      listTurns: async () => ({
+        items: [],
+        total: suite.Zero,
+        nextCursor: null,
+        openingSceneImages: [
+          {
+            id: suite.OpeningImgId,
+            campaignId: suite.SoloCampaignId,
+            turnId: null,
+            sceneNumber: suite.One,
+            mimeType: suite.WebpMime,
+            aspectRatio: suite.Aspect16x9,
+            userFocus: suite.Empty,
+            prompt: suite.DraftPromptText,
+            stylePreset: suite.PresetAnime,
+            customStyle: suite.CustomStyleText,
+            safeFraming: true,
+            model: suite.RefsModel,
+            promptModel: suite.MuseModel,
+            referenceCharacterIds: [],
+            usedPreviousSceneImageId: null,
+            updatedAt: suite.UpdatedAtOne,
+          },
+        ],
+      }),
+      listCharacters: async () => ({
+        items: [{ ...playerChar, hasAvatar: true, avatarUpdatedAt: suite.UpdatedAtOne }],
+        total: suite.One,
+        nextCursor: null,
+      }),
+      listEncounterNpcs: async () => ({ items: [], total: suite.Zero, nextCursor: null }),
+      listHooks: async () => ({ items: [], total: suite.Zero, nextCursor: null }),
+      characterAvatarUrl: (campaignId, charId) => `/api/campaigns/${campaignId}/characters/${charId}/avatar`,
+      sceneImageFileUrl: (campaignId, imgId) => `/api/campaigns/${campaignId}/scene-images/${imgId}/file`,
+      deleteSceneImage: async (campaignId, imageId) => {
+        deletedImageIds.push({ campaignId, imageId });
+        return { deleted: true, id: imageId };
+      },
+    };
+
+    appInstance = new WorldsApp({
+      api: apiStub,
+      rootElement: shell,
+      documentRef: env.documentRef,
+      windowRef: env.windowRef,
+    });
+    try {
+      await appInstance.init();
+      const chatEl = shell.querySelector(suite.Selector.ChatContainer);
+      assert.equal(chatEl.querySelectorAll(suite.Selector.SceneCard).length, suite.One);
+
+      const appShowBtn = shell.querySelector(suite.Selector.RibbonShowBtn);
+      await appShowBtn.dispatchEvent(suite.Event.Click);
+      assert.notEqual(modalRoot.querySelector(suite.Selector.SafeCheckbox), null);
+      assert.notEqual(
+        modalRoot.querySelector(`${suite.Selector.RefCheckboxPrefix}${suite.PlayerCharId}`),
+        null,
+      );
+      await modalRoot.querySelector(suite.Selector.CancelBtn).dispatchEvent(suite.Event.Click);
+      assert.equal(modalRoot.querySelector(suite.Selector.SafeCheckbox), null);
+
+      const appDeleteBtn = Array.from(chatEl.querySelectorAll(suite.Selector.ButtonTag)).find(
+        (btn) => btn.textContent === suite.Copy.DeleteBtn,
+      );
+      await appDeleteBtn.dispatchEvent(suite.Event.Click);
+      assert.equal(deletedImageIds.length, suite.Zero);
+      assert.notEqual(modalRoot.querySelector(suite.Selector.ConfirmBtn), null);
+
+      await modalRoot.querySelector(suite.Selector.ConfirmBtn).dispatchEvent(suite.Event.Click);
+      assert.deepEqual(deletedImageIds, [{ campaignId: suite.SoloCampaignId, imageId: suite.OpeningImgId }]);
+      assert.equal(chatEl.querySelectorAll(suite.Selector.SceneCard).length, suite.Zero);
+    } finally {
+      appInstance.destroy();
+    }
+  });
+
+  it(SCENE_IMAGE_TASK3_UI_SUITE.TestFixRoundSnapshotChronologyFocusAndRemoteIds, async () => {
+    const suite = SCENE_IMAGE_TASK3_UI_SUITE;
+    const env = createAvatarFakeEnvironment({
+      imageWidth: suite.LargeWidth,
+      imageHeight: suite.LargeHeight,
+    });
+    const shell = env.createRootShell();
+    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
+
+    const createCalls = [];
+    const renderCalls = [];
+    const updateCalls = [];
+    const catalog = {
+      fetchedAt: suite.UpdatedAtOne,
+      openrouter: [
+        {
+          id: suite.RefsModel,
+          name: suite.RefsModel,
+          supportsImageOutput: true,
+          supportsImageInput: true,
+          isImageOnly: false,
+        },
+      ],
+    };
+
+    const remotePlayerCampaign = {
+      id: suite.CampaignId,
+      campaignType: CampaignType.Ensemble,
+      title: suite.Copy.CampaignTitle,
+      models: { muse: suite.MuseModel },
+      visualStyle: {
+        stylePreset: suite.PresetDarkOil,
+        customStyle: suite.CustomStyleText,
+        aspectRatio: suite.Aspect4x3,
+      },
+      sceneState: {
+        sceneNumber: suite.One,
+        location: suite.Copy.Location,
+        day: suite.One,
+        timeLabel: suite.Copy.TimeLabel,
+        sceneType: suite.Copy.SceneTypePublic,
+        presentIds: [suite.CharIds[suite.Zero]],
+        remoteIds: [suite.PlayerCharId],
+      },
+      playerCharacterId: suite.PlayerCharId,
+    };
+
+    const castList = [
+      {
+        id: suite.CharIds[suite.Zero],
+        name: suite.CharNames[suite.Zero],
+        archived: false,
+        hasAvatar: true,
+        avatarUpdatedAt: suite.UpdatedAtOne,
+      },
+      {
+        id: suite.PlayerCharId,
+        name: suite.PlayerCharName,
+        isPlayer: true,
+        archived: false,
+        hasAvatar: true,
+        avatarUpdatedAt: suite.UpdatedAtOne,
+      },
+    ];
+
+    const imgOne = {
+      id: suite.SeqImgOneId,
+      campaignId: suite.CampaignId,
+      turnId: suite.TurnOneId,
+      sceneNumber: suite.One,
+      mimeType: suite.WebpMime,
+      aspectRatio: suite.Aspect4x3,
+      userFocus: suite.Empty,
+      prompt: suite.DraftPromptText,
+      stylePreset: suite.PresetDarkOil,
+      customStyle: suite.CustomStyleText,
+      safeFraming: true,
+      model: suite.RefsModel,
+      promptModel: suite.MuseModel,
+      referenceCharacterIds: [],
+      usedPreviousSceneImageId: null,
+      updatedAt: suite.UpdatedAtOne,
+    };
+    const imgTwo = {
+      ...imgOne,
+      id: suite.SeqImgTwoId,
+      turnId: suite.TurnTwoId,
+      prompt: suite.EditedPromptText,
+      usedPreviousSceneImageId: suite.SeqImgOneId,
+    };
+    const imgThree = {
+      ...imgOne,
+      id: suite.SeqImgThreeId,
+      turnId: suite.TurnThreeId,
+      usedPreviousSceneImageId: suite.SeqImgTwoId,
+    };
+
+    const modalApi = {
+      draftSceneImagePrompt: async () => ({
+        scenePrompt: suite.DraftPromptText,
+        styleSuffix: VisualStylePresets.resolveSceneStyleSuffix(remotePlayerCampaign.visualStyle),
+        suggestedReferenceCharacterIds: [],
+        availableReferences: [],
+        previousSceneImage: imgThree,
+        promptModel: suite.MuseModel,
+        usage: {},
+      }),
+      renderSceneImage: async (campaignId, payload) => {
+        renderCalls.push({ campaignId, payload });
+        return {
+          mimeType: suite.PngMime,
+          dataBase64: suite.RawBase64,
+          byteLength: suite.RawBase64.length,
+          model: payload.imageModel,
+          finalPrompt: payload.prompt,
+          appliedReferenceCharacterIds: payload.referenceCharacterIds,
+          usedPreviousSceneImageId: payload.previousSceneImageId,
+          referencesSkippedReason: null,
+          modelCapabilityUnknown: false,
+          usage: {},
+        };
+      },
+      createSceneImage: async (campaignId, payload) => {
+        createCalls.push({ campaignId, payload });
+        return { sceneImage: { ...imgOne, id: suite.CreatedImgId, ...payload } };
+      },
+      updateSceneImage: async (campaignId, imageId, payload) => {
+        updateCalls.push({ campaignId, imageId, payload });
+        return { sceneImage: { ...imgTwo, id: imageId, updatedAt: suite.UpdatedAtTwo, ...payload } };
+      },
+      characterAvatarUrl: (campaignId, charId) => `/api/campaigns/${campaignId}/characters/${charId}/avatar`,
+      sceneImageFileUrl: (campaignId, imgId) => `/api/campaigns/${campaignId}/scene-images/${imgId}/file`,
+    };
+
+    const modal = new SceneImageModal({
+      modalRoot,
+      documentRef: env.documentRef,
+      windowRef: env.windowRef,
+      api: modalApi,
+      onSaveDefaultSceneImageModel: async () => {},
+    });
+
+    modal.open({
+      campaign: remotePlayerCampaign,
+      characters: castList,
+      catalog,
+      settings: { sceneImageModel: suite.RefsModel },
+    });
+
+    assert.equal(modalRoot.querySelector(`${suite.Selector.RefCheckboxPrefix}${suite.PlayerCharId}`), null);
+    assert.notEqual(modalRoot.querySelector(`${suite.Selector.RefCheckboxPrefix}${suite.CharIds[suite.Zero]}`), null);
+
+    await modalRoot.querySelector(suite.Selector.RenderBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(env.documentRef.activeElement?.id, suite.Selector.PromptInputId);
+
+    const modelInput = modalRoot.querySelector(suite.Selector.ImageModelInput);
+    modelInput.value = suite.Empty;
+    await modelInput.dispatchEvent(suite.Event.Input);
+    await modalRoot.querySelector(suite.Selector.SetDefaultModelBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(env.documentRef.activeElement?.id, suite.Selector.ImageModelInputId);
+
+    modelInput.value = suite.RefsModel;
+    await modelInput.dispatchEvent(suite.Event.Input);
+    const promptInput = modalRoot.querySelector(suite.Selector.PromptInput);
+    promptInput.value = suite.EditedPromptText;
+    await promptInput.dispatchEvent(suite.Event.Input);
+
+    await modalRoot.querySelector(suite.Selector.RenderBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(modalRoot.querySelector(suite.Selector.PreviewStaleNotice).hidden, true);
+    assert.equal(modalRoot.querySelector(suite.Selector.PreviewFrame).classList.contains(suite.Selector.Ratio4x3Class), true);
+
+    modalRoot.querySelector(suite.Selector.PromptInput).value = suite.PostRenderEditedPrompt;
+    await modalRoot.querySelector(suite.Selector.PromptInput).dispatchEvent(suite.Event.Input);
+    modalRoot.querySelector(suite.Selector.StylePresetSelect).value = suite.PresetAnime;
+    await modalRoot.querySelector(suite.Selector.StylePresetSelect).dispatchEvent(suite.Event.Change);
+    modalRoot.querySelector(suite.Selector.CustomStyleInput).value = suite.PostRenderCustomStyle;
+    await modalRoot.querySelector(suite.Selector.CustomStyleInput).dispatchEvent(suite.Event.Input);
+    modalRoot.querySelector(suite.Selector.SafeCheckbox).checked = false;
+    await modalRoot.querySelector(suite.Selector.SafeCheckbox).dispatchEvent(suite.Event.Change);
+    modalRoot.querySelector(suite.Selector.AspectRatioSelect).value = suite.Aspect16x9;
+    await modalRoot.querySelector(suite.Selector.AspectRatioSelect).dispatchEvent(suite.Event.Change);
+
+    assert.equal(modalRoot.querySelector(suite.Selector.PreviewStaleNotice).hidden, false);
+    assert.equal(modalRoot.querySelector(suite.Selector.PreviewFrame).classList.contains(suite.Selector.Ratio4x3Class), true);
+    assert.equal(modalRoot.querySelector(suite.Selector.PreviewFrame).classList.contains(suite.Selector.Ratio16x9Class), false);
+
+    await modalRoot.querySelector(suite.Selector.SaveBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(createCalls.length, suite.One);
+    assert.equal(createCalls[suite.Zero].payload.prompt, suite.EditedPromptText);
+    assert.equal(createCalls[suite.Zero].payload.stylePreset, suite.PresetDarkOil);
+    assert.equal(createCalls[suite.Zero].payload.customStyle, suite.CustomStyleText);
+    assert.equal(createCalls[suite.Zero].payload.aspectRatio, suite.Aspect4x3);
+    assert.equal(createCalls[suite.Zero].payload.safeFraming, true);
+
+    const appApi = {
+      ...modalApi,
+      getHealth: async () => ({ status: suite.Copy.HealthOk, sync: { mode: suite.Copy.SyncLocalOnly }, dailySpend: { totalUsd: suite.Zero, unpricedCount: suite.Zero, callCount: suite.Zero } }),
+      getSettings: async () => ({ ...buildBrowserSettings(), sceneImageModel: suite.RefsModel }),
+      getModels: async () => ({ defaults: {}, ...catalog, stale: false, warning: null }),
+      listCampaigns: async () => ({ items: [remotePlayerCampaign], total: suite.One, nextCursor: null }),
+      listTurns: async () => ({
+        items: [
+          {
+            id: suite.TurnOneId,
+            seq: suite.One,
+            role: suite.Copy.RoleAssistant,
+            sceneNumber: suite.One,
+            beats: [{ id: suite.Copy.BeatOneId, speakerType: suite.Copy.SpeakerNarrator, speakerName: suite.Copy.SpeakerNameNarrator, text: suite.Copy.TurnText }],
+            sceneImages: [imgOne],
+          },
+          {
+            id: suite.TurnTwoId,
+            seq: suite.Two,
+            role: suite.Copy.RoleAssistant,
+            sceneNumber: suite.One,
+            beats: [{ id: suite.Copy.BeatTwoId, speakerType: suite.Copy.SpeakerNarrator, speakerName: suite.Copy.SpeakerNameNarrator, text: suite.Copy.TurnText }],
+            sceneImages: [imgTwo],
+          },
+          {
+            id: suite.TurnThreeId,
+            seq: suite.Three,
+            role: suite.Copy.RoleAssistant,
+            sceneNumber: suite.One,
+            beats: [{ id: suite.Copy.BeatThreeId, speakerType: suite.Copy.SpeakerNarrator, speakerName: suite.Copy.SpeakerNameNarrator, text: suite.Copy.TurnText }],
+            sceneImages: [imgThree],
+          },
+        ],
+        total: suite.Three,
+        nextCursor: null,
+        openingSceneImages: [],
+      }),
+      listCharacters: async () => ({ items: castList, total: suite.Two, nextCursor: null }),
+      listEncounterNpcs: async () => ({ items: [], total: suite.Zero, nextCursor: null }),
+      listHooks: async () => ({ items: [], total: suite.Zero, nextCursor: null }),
+      listFindings: async () => ({ items: [], total: suite.Zero, nextCursor: null }),
+      getMemory: async () => ({ book: null, subjects: [], facts: [], relations: [], threads: [], rulings: [] }),
+      listRulings: async () => ({ items: [], total: suite.Zero, nextCursor: null }),
+      getBrainStatus: async () => ({ covered: suite.Zero, pending: suite.Zero, needsReview: suite.Zero, running: false, modelConfigured: false, lastRound: null }),
+      getBookkeeping: async () => ({ running: false }),
+    };
+
+    const appShell = env.createRootShell();
+    const appModalRoot = appShell.querySelector(suite.Selector.ModalRoot);
+    const appInstance = new WorldsApp({
+      api: appApi,
+      rootElement: appShell,
+      documentRef: env.documentRef,
+      windowRef: env.windowRef,
+    });
+    try {
+      await appInstance.init();
+      const chatEl = appShell.querySelector(suite.Selector.ChatContainer);
+      const regenImgTwoBtn = chatEl.querySelector(`${suite.Selector.RegenBtnPrefix}${suite.SeqImgTwoId}`);
+      assert.notEqual(regenImgTwoBtn, null);
+      await regenImgTwoBtn.dispatchEvent(suite.Event.Click);
+
+      const usePrevBeforeDraft = appModalRoot.querySelector(suite.Selector.UsePreviousCheckbox);
+      assert.notEqual(usePrevBeforeDraft, null);
+      assert.equal(usePrevBeforeDraft.checked, true);
+
+      await appModalRoot.querySelector(suite.Selector.DraftBtn).dispatchEvent(suite.Event.Click);
+      await appModalRoot.querySelector(suite.Selector.RenderBtn).dispatchEvent(suite.Event.Click);
+      const lastRender = renderCalls[renderCalls.length - suite.One];
+      assert.equal(lastRender.payload.previousSceneImageId, suite.SeqImgOneId);
+
+      await appModalRoot.querySelector(suite.Selector.SaveBtn).dispatchEvent(suite.Event.Click);
+      assert.equal(updateCalls.length, suite.One);
+      assert.equal(updateCalls[suite.Zero].imageId, suite.SeqImgTwoId);
+      assert.equal(updateCalls[suite.Zero].payload.usedPreviousSceneImageId, suite.SeqImgOneId);
+      assert.equal(
+        env.documentRef.activeElement?.id,
+        `${suite.Selector.RegenBtnIdPrefix}${suite.SeqImgTwoId}`,
+      );
+      assert.equal(env.documentRef.activeElement?.isConnected, true);
+    } finally {
+      appInstance.destroy();
+    }
+  });
+
+  it(SCENE_IMAGE_TASK3_UI_SUITE.TestAmendmentOneEightRefCapSortingSoftHintAndTooltip, async () => {
+    const suite = SCENE_IMAGE_TASK3_UI_SUITE;
+    const env = createAvatarFakeEnvironment({
+      webpSupported: true,
+      imageWidth: suite.LargeWidth,
+      imageHeight: suite.LargeHeight,
+    });
+    const shell = env.createRootShell();
+    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
+
+    const catalog = {
+      fetchedAt: suite.UpdatedAtOne,
+      openrouter: [
+        {
+          id: suite.RefsModel,
+          name: suite.RefsModel,
+          supportsImageOutput: true,
+          supportsImageInput: true,
+          isImageOnly: false,
+        },
+      ],
+    };
+
+    const fivePartyChars = [
+      {
+        id: suite.CharIds[suite.Zero],
+        name: suite.CharNames[suite.Zero],
+        tier: suite.TierMain,
+        isPlayer: false,
+        archived: false,
+        hasAvatar: true,
+        avatarUpdatedAt: suite.UpdatedAtOne,
+      },
+      {
+        id: suite.CharIds[suite.One],
+        name: suite.CharNames[suite.One],
+        tier: suite.TierMain,
+        isPlayer: false,
+        archived: false,
+        hasAvatar: true,
+        avatarUpdatedAt: suite.UpdatedAtOne,
+      },
+      {
+        id: suite.CharIds[suite.Two],
+        name: suite.CharNames[suite.Two],
+        tier: suite.TierMain,
+        isPlayer: false,
+        archived: false,
+        hasAvatar: true,
+        avatarUpdatedAt: suite.UpdatedAtOne,
+      },
+      {
+        id: suite.CharIds[suite.Three],
+        name: suite.CharNames[suite.Three],
+        tier: suite.TierMain,
+        isPlayer: false,
+        archived: false,
+        hasAvatar: true,
+        avatarUpdatedAt: suite.UpdatedAtOne,
+      },
+      {
+        id: suite.PlayerCharId,
+        name: suite.PlayerCharName,
+        tier: suite.TierMain,
+        isPlayer: true,
+        archived: false,
+        hasAvatar: true,
+        avatarUpdatedAt: suite.UpdatedAtOne,
+      },
+    ];
+
+    const fivePartyCampaign = {
+      id: suite.CampaignId,
+      title: suite.Copy.CampaignTitle,
+      playerCharacterId: suite.PlayerCharId,
+      models: { muse: suite.MuseModel },
+      visualStyle: {
+        stylePreset: suite.PresetPainterly,
+        customStyle: suite.Empty,
+        aspectRatio: suite.Aspect16x9,
+      },
+      sceneState: {
+        sceneNumber: suite.One,
+        presentIds: fivePartyChars.map((character) => character.id),
+      },
+    };
+
+    const modalApi = {
+      characterAvatarUrl: (campaignId, characterId) => `/api/campaigns/${campaignId}/characters/${characterId}/avatar`,
+      sceneImageFileUrl: (campaignId, imageId) => `/api/campaigns/${campaignId}/scene-images/${imageId}/file`,
+    };
+
+    const modal = new SceneImageModal({
+      modalRoot,
+      documentRef: env.documentRef,
+      windowRef: env.windowRef,
+      api: modalApi,
+    });
+
+    modal.open({
+      campaign: fivePartyCampaign,
+      characters: fivePartyChars,
+      catalog,
+      settings: { sceneImageModel: suite.RefsModel },
+    });
+
+    const initialRenderedNames = modalRoot
+      .querySelectorAll(suite.Selector.RefName)
+      .map((nameEl) => nameEl.textContent);
+    assert.deepEqual(initialRenderedNames, [
+      suite.PlayerCharName,
+      suite.CharNames[suite.One],
+      suite.CharNames[suite.Two],
+      suite.CharNames[suite.Zero],
+      suite.CharNames[suite.Three],
+    ]);
+
+    for (let index = suite.Zero; index < suite.Four; index += suite.One) {
+      const box = modalRoot.querySelector(`${suite.Selector.RefCheckboxPrefix}${fivePartyChars[index].id}`);
+      box.checked = true;
+      await box.dispatchEvent(suite.Event.Change);
+    }
+    assert.equal(
+      modalRoot.querySelector(suite.Selector.RefsCount).textContent,
+      `${suite.Four}${suite.SlashSep}${suite.Eight}${suite.RefsSelectedSuffix}`,
+    );
+    assert.equal(modalRoot.querySelector(suite.Selector.RefsSoftHint), null);
+
+    const fifthBox = modalRoot.querySelector(`${suite.Selector.RefCheckboxPrefix}${suite.PlayerCharId}`);
+    assert.equal(fifthBox.disabled, false);
+    fifthBox.checked = true;
+    await fifthBox.dispatchEvent(suite.Event.Change);
+    assert.equal(
+      modalRoot.querySelector(suite.Selector.RefsCount).textContent,
+      `${suite.Five}${suite.SlashSep}${suite.Eight}${suite.RefsSelectedSuffix}`,
+    );
+    const softHint = modalRoot.querySelector(suite.Selector.RefsSoftHint);
+    assert.notEqual(softHint, null);
+    assert.equal(softHint.textContent, suite.SoftHintCopy);
+
+    const uncheckFifthBox = modalRoot.querySelector(`${suite.Selector.RefCheckboxPrefix}${suite.PlayerCharId}`);
+    uncheckFifthBox.checked = false;
+    await uncheckFifthBox.dispatchEvent(suite.Event.Change);
+    assert.equal(
+      modalRoot.querySelector(suite.Selector.RefsCount).textContent,
+      `${suite.Four}${suite.SlashSep}${suite.Eight}${suite.RefsSelectedSuffix}`,
+    );
+    assert.equal(modalRoot.querySelector(suite.Selector.RefsSoftHint), null);
+
+    const tenPartyChars = [
+      {
+        id: suite.RecurringCharIds[suite.Zero],
+        name: suite.RecurringCharNames[suite.Zero],
+        tier: suite.TierRecurring,
+        isPlayer: false,
+        archived: false,
+        hasAvatar: true,
+        avatarUpdatedAt: suite.UpdatedAtOne,
+      },
+      ...fivePartyChars,
+      {
+        id: suite.CharIds[suite.Four],
+        name: suite.CharNames[suite.Four],
+        tier: suite.TierMain,
+        isPlayer: false,
+        archived: false,
+        hasAvatar: true,
+        avatarUpdatedAt: suite.UpdatedAtOne,
+      },
+      {
+        id: suite.ExtraMainCharIds[suite.Zero],
+        name: suite.ExtraMainCharNames[suite.Zero],
+        tier: suite.TierMain,
+        isPlayer: false,
+        archived: false,
+        hasAvatar: true,
+        avatarUpdatedAt: suite.UpdatedAtOne,
+      },
+      {
+        id: suite.ExtraMainCharIds[suite.One],
+        name: suite.ExtraMainCharNames[suite.One],
+        tier: suite.TierMain,
+        isPlayer: false,
+        archived: false,
+        hasAvatar: true,
+        avatarUpdatedAt: suite.UpdatedAtOne,
+      },
+      {
+        id: suite.RecurringCharIds[suite.One],
+        name: suite.RecurringCharNames[suite.One],
+        tier: suite.TierRecurring,
+        isPlayer: false,
+        archived: false,
+        hasAvatar: true,
+        avatarUpdatedAt: suite.UpdatedAtOne,
+      },
+    ];
+
+    const tenPartyCampaign = {
+      ...fivePartyCampaign,
+      sceneState: {
+        sceneNumber: suite.One,
+        presentIds: tenPartyChars.map((character) => character.id),
+      },
+    };
+
+    modal.open({
+      campaign: tenPartyCampaign,
+      characters: tenPartyChars,
+      catalog,
+      settings: { sceneImageModel: suite.RefsModel },
+    });
+
+    const sortedTenNames = modalRoot
+      .querySelectorAll(suite.Selector.RefName)
+      .map((nameEl) => nameEl.textContent);
+    assert.deepEqual(sortedTenNames, [
+      suite.PlayerCharName,
+      suite.CharNames[suite.One],
+      suite.CharNames[suite.Four],
+      suite.ExtraMainCharNames[suite.One],
+      suite.CharNames[suite.Two],
+      suite.CharNames[suite.Zero],
+      suite.CharNames[suite.Three],
+      suite.ExtraMainCharNames[suite.Zero],
+      suite.RecurringCharNames[suite.One],
+      suite.RecurringCharNames[suite.Zero],
+    ]);
+
+    const firstEightIds = [
+      suite.PlayerCharId,
+      suite.CharIds[suite.Zero],
+      suite.CharIds[suite.One],
+      suite.CharIds[suite.Two],
+      suite.CharIds[suite.Three],
+      suite.CharIds[suite.Four],
+      suite.ExtraMainCharIds[suite.Zero],
+      suite.ExtraMainCharIds[suite.One],
+    ];
+    for (const refId of firstEightIds) {
+      const box = modalRoot.querySelector(`${suite.Selector.RefCheckboxPrefix}${refId}`);
+      box.checked = true;
+      await box.dispatchEvent(suite.Event.Change);
+    }
+
+    assert.equal(
+      modalRoot.querySelector(suite.Selector.RefsCount).textContent,
+      `${suite.Eight}${suite.SlashSep}${suite.Eight}${suite.RefsSelectedSuffix}`,
+    );
+    const ninthCheckbox = modalRoot.querySelector(
+      `${suite.Selector.RefCheckboxPrefix}${suite.RecurringCharIds[suite.One]}`,
+    );
+    const ninthCard = modalRoot
+      .querySelectorAll(suite.Selector.RefCard)
+      .find((cardEl) => cardEl.querySelector(`${suite.Selector.RefCheckboxPrefix}${suite.RecurringCharIds[suite.One]}`) !== null);
+    assert.equal(ninthCheckbox.disabled, true);
+    assert.equal(ninthCheckbox.title, suite.AtCapTitleCopy);
+    assert.equal(ninthCard.title, suite.AtCapTitleCopy);
+
+    const uncheckTarget = modalRoot.querySelector(`${suite.Selector.RefCheckboxPrefix}${firstEightIds[suite.Zero]}`);
+    uncheckTarget.checked = false;
+    await uncheckTarget.dispatchEvent(suite.Event.Change);
+
+    const ninthAfterUncheck = modalRoot.querySelector(
+      `${suite.Selector.RefCheckboxPrefix}${suite.RecurringCharIds[suite.One]}`,
+    );
+    const ninthCardAfterUncheck = modalRoot
+      .querySelectorAll(suite.Selector.RefCard)
+      .find((cardEl) => cardEl.querySelector(`${suite.Selector.RefCheckboxPrefix}${suite.RecurringCharIds[suite.One]}`) !== null);
+    assert.equal(ninthAfterUncheck.disabled, false);
+    assert.equal(ninthAfterUncheck.title, suite.Empty);
+    assert.equal(ninthCardAfterUncheck.title, suite.Empty);
+
+    const mergeApi = {
+      ...modalApi,
+      draftSceneImagePrompt: async () => ({
+        scenePrompt: suite.DraftPromptText,
+        styleSuffix: VisualStylePresets.resolveSceneStyleSuffix(fivePartyCampaign.visualStyle),
+        suggestedReferenceCharacterIds: [suite.PlayerCharId, suite.KnownMainZaraId, suite.ServerOnlyCharId],
+        availableReferences: [
+          { id: suite.PlayerCharId, name: suite.PlayerCharName, avatarUpdatedAt: suite.UpdatedAtOne },
+          { id: suite.KnownMainZaraId, name: suite.RecurringCharNames[suite.Zero], avatarUpdatedAt: suite.UpdatedAtOne },
+          { id: suite.ServerOnlyCharId, name: suite.ServerOnlyCharName, avatarUpdatedAt: suite.UpdatedAtOne },
+        ],
+        previousSceneImage: null,
+        promptModel: suite.MuseModel,
+        usage: {},
+      }),
+    };
+    const mergeModal = new SceneImageModal({
+      modalRoot,
+      documentRef: env.documentRef,
+      windowRef: env.windowRef,
+      api: mergeApi,
+    });
+    const mergeChars = [
+      {
+        id: suite.KnownMainZaraId,
+        name: suite.RecurringCharNames[suite.Zero],
+        tier: suite.TierMain,
+        isPlayer: false,
+        archived: false,
+        hasAvatar: true,
+        avatarUpdatedAt: suite.UpdatedAtOne,
+      },
+      {
+        id: suite.PlayerCharId,
+        name: suite.PlayerCharName,
+        tier: suite.TierMain,
+        isPlayer: true,
+        archived: false,
+        hasAvatar: true,
+        avatarUpdatedAt: suite.UpdatedAtOne,
+      },
+    ];
+    mergeModal.open({
+      campaign: {
+        ...fivePartyCampaign,
+        sceneState: {
+          sceneNumber: suite.One,
+          presentIds: mergeChars.map((character) => character.id),
+        },
+      },
+      characters: mergeChars,
+      catalog,
+      settings: { sceneImageModel: suite.RefsModel },
+    });
+    await modalRoot.querySelector(suite.Selector.DraftBtn).dispatchEvent(suite.Event.Click);
+    const mergedRefNames = modalRoot
+      .querySelectorAll(suite.Selector.RefName)
+      .map((nameEl) => nameEl.textContent);
+    assert.deepEqual(mergedRefNames, [
+      suite.PlayerCharName,
+      suite.RecurringCharNames[suite.Zero],
+      suite.ServerOnlyCharName,
+    ]);
   });
 });

@@ -1,5 +1,6 @@
 import { GlossaryTab } from './GlossaryTab.mjs';
 import { TimeOfDayOptions } from './TimeOfDayOptions.mjs';
+import { VisualStylePresets } from './VisualStylePresets.mjs';
 
 export class BuilderDraftState {
   static LegacyStorageKey = 'worlds_campaign_builder_draft_v1';
@@ -342,10 +343,19 @@ export class BuilderDraftState {
     'encounterPrivateOdds',
   ]);
 
+  static VisualStylePresetOptions = Object.freeze(
+    VisualStylePresets.Presets.map((preset) => Object.freeze({ value: preset.id, label: preset.label })),
+  );
+
+  static VisualStyleAspectOptions = VisualStylePresets.AspectRatios;
+
   static FieldIds = Object.freeze({
     CampaignType: 'builder-campaign-type',
     ScenarioTitle: 'builder-scenario-title',
     ScenarioProseSample: 'builder-scenario-prose-sample',
+    VisualStylePreset: 'builder-visual-style-preset',
+    VisualStyleAspect: 'builder-visual-aspect-ratio',
+    VisualStyleCustom: 'builder-visual-custom-style',
     HookInputPrefix: 'builder-hook-input-',
     CadencePrefix: 'builder-cadence-',
     PlayerName: 'builder-player-name',
@@ -380,6 +390,7 @@ export class BuilderDraftState {
     DecimalRadix: 10,
     MaxTitleLength: 120,
     MaxProseSampleLength: 2000,
+    MaxCustomStyleLength: VisualStylePresets.MaxCustomStyleChars,
     MaxHooksPerCampaign: 50,
     MaxHookTextLength: GlossaryTab.Limits.MaxHookTextLength,
     MinHooksGenerate: 1,
@@ -469,6 +480,7 @@ export class BuilderDraftState {
       SingleLineForbiddenGlobal: /[\p{Cc}\p{Zl}\p{Zp}<>]+/gu,
       ForbiddenText: /[\p{Cc}<>]/u,
       ProseSampleForbidden: /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f<>]/,
+      NulChar: /\0/,
       SceneFactKeyForbidden: /[\p{Cc}<>:]/u,
       NameChar: /[\p{L}\p{N}]/u,
       LineBreak: /\r?\n/,
@@ -480,6 +492,10 @@ export class BuilderDraftState {
       TitleInvalid: `Title must be at most ${BuilderDraftState.Limits.MaxTitleLength} characters without <, >, or control characters.`,
       ProseSampleLength: `Prose sample must be at most ${BuilderDraftState.Limits.MaxProseSampleLength} characters.`,
       ProseSampleChars: 'Prose sample must not contain <, >, NUL, or control characters.',
+      VisualStylePresetInvalid: 'Visual style preset is invalid.',
+      VisualStyleAspectInvalid: 'Default scene aspect ratio is invalid.',
+      VisualStyleCustomLength: `Custom visual style notes must be at most ${VisualStylePresets.MaxCustomStyleChars} characters.`,
+      VisualStyleCustomNul: 'Custom visual style notes must not contain NUL characters.',
       HookTextTooLong: `Story hooks must be at most ${BuilderDraftState.Limits.MaxHookTextLength} characters.`,
       HookTextForbidden: 'Story hooks must not contain <, >, or unsupported control characters.',
       TooManyHooks: `At most ${BuilderDraftState.Limits.MaxHooksPerCampaign} story hooks are allowed.`,
@@ -558,6 +574,11 @@ export class BuilderDraftState {
         premise: cfg.Empty,
         secretPremise: cfg.Empty,
         styleNotes: cfg.Empty,
+        visualStyle: {
+          stylePreset: VisualStylePresets.DefaultStylePreset,
+          customStyle: cfg.Empty,
+          aspectRatio: VisualStylePresets.DefaultAspectRatio,
+        },
         replyLength: BuilderDraftState.ReplyLength.Detailed,
         prosePov: BuilderDraftState.ProsePov.ThirdPerson,
         proseTense: BuilderDraftState.ProseTense.Past,
@@ -710,6 +731,7 @@ export class BuilderDraftState {
         premise: typeof src.premise === cfg.ValueType.String ? src.premise : cfg.Empty,
         secretPremise: typeof src.secretPremise === cfg.ValueType.String ? src.secretPremise : cfg.Empty,
         styleNotes: typeof src.styleNotes === cfg.ValueType.String ? src.styleNotes : cfg.Empty,
+        visualStyle: { ...VisualStylePresets.normalizeVisualStyle(src.visualStyle) },
         replyLength: sets.ReplyLength.has(src.replyLength) ? src.replyLength : BuilderDraftState.ReplyLength.Detailed,
         prosePov: sets.ProsePov.has(src.prosePov) ? src.prosePov : BuilderDraftState.ProsePov.ThirdPerson,
         proseTense: sets.ProseTense.has(src.proseTense) ? src.proseTense : BuilderDraftState.ProseTense.Past,
@@ -1239,6 +1261,44 @@ export class BuilderDraftState {
         section: sec.Scenario,
         fieldId: ids.ScenarioTitle,
         message: cfg.Errors.TitleInvalid,
+      });
+    }
+
+    const rawVisual = draft.scenario.visualStyle;
+    const rawVisualPreset = typeof rawVisual?.stylePreset === cfg.ValueType.String
+      ? rawVisual.stylePreset
+      : VisualStylePresets.DefaultStylePreset;
+    const rawVisualAspect = typeof rawVisual?.aspectRatio === cfg.ValueType.String
+      ? rawVisual.aspectRatio
+      : VisualStylePresets.DefaultAspectRatio;
+    const rawVisualCustom = typeof rawVisual?.customStyle === cfg.ValueType.String
+      ? rawVisual.customStyle
+      : cfg.Empty;
+    if (!VisualStylePresets.isValidStylePreset(rawVisualPreset)) {
+      errors.push({
+        section: sec.Scenario,
+        fieldId: ids.VisualStylePreset,
+        message: cfg.Errors.VisualStylePresetInvalid,
+      });
+    }
+    if (!VisualStylePresets.isValidAspectRatio(rawVisualAspect)) {
+      errors.push({
+        section: sec.Scenario,
+        fieldId: ids.VisualStyleAspect,
+        message: cfg.Errors.VisualStyleAspectInvalid,
+      });
+    }
+    if (cfg.Patterns.NulChar.test(rawVisualCustom)) {
+      errors.push({
+        section: sec.Scenario,
+        fieldId: ids.VisualStyleCustom,
+        message: cfg.Errors.VisualStyleCustomNul,
+      });
+    } else if (rawVisualCustom.trim().length > limits.MaxCustomStyleLength) {
+      errors.push({
+        section: sec.Scenario,
+        fieldId: ids.VisualStyleCustom,
+        message: cfg.Errors.VisualStyleCustomLength,
       });
     }
 
@@ -1815,12 +1875,19 @@ export class BuilderDraftState {
       }
     }
 
+    const normalizedVisualStyle = VisualStylePresets.normalizeVisualStyle(draft.scenario.visualStyle);
+
     const payload = {
       campaignType: draft.campaignType,
       title: draft.scenario.title.trim(),
       premise: draft.scenario.premise,
       secretPremise: draft.scenario.secretPremise,
       styleNotes: draft.scenario.styleNotes,
+      visualStyle: {
+        stylePreset: normalizedVisualStyle.stylePreset,
+        customStyle: normalizedVisualStyle.customStyle,
+        aspectRatio: normalizedVisualStyle.aspectRatio,
+      },
       replyLength: draft.scenario.replyLength,
       prosePov: draft.scenario.prosePov,
       proseTense: draft.scenario.proseTense,

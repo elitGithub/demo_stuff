@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
+import { ModelCatalog } from '../src/openrouter/ModelCatalog.mjs';
 import { OpenRouterClient } from '../src/openrouter/OpenRouterClient.mjs';
 import { ReplyLog } from '../src/openrouter/ReplyLog.mjs';
 import { ReplyLogAction } from '../src/openrouter/ReplyLogAction.mjs';
@@ -10,6 +11,7 @@ import { ReplyLogRecordType } from '../src/openrouter/ReplyLogRecordType.mjs';
 import { ReplyStatus } from '../src/openrouter/ReplyStatus.mjs';
 import { RetryPolicy } from '../src/openrouter/RetryPolicy.mjs';
 import { AbortError } from '../src/store/AbortError.mjs';
+import { AvatarImage } from '../src/store/AvatarImage.mjs';
 import { CampaignModelSettings } from '../src/store/CampaignModelSettings.mjs';
 import { ReasoningEffort } from '../src/store/enums/ReasoningEffort.mjs';
 import { SpendStage } from '../src/store/enums/SpendStage.mjs';
@@ -4634,5 +4636,456 @@ describe(TASK_D2_FALLBACK_VISIBILITY_SUITE.SuiteName, () => {
         stage: SpendStage.Composer,
       },
     });
+  });
+});
+
+const SCENE_IMAGE_OPENROUTER_SUITE = Object.freeze({
+  TempPrefix: 'worlds-scene-image-or-',
+  CacheFileName: 'openrouter-models-cache.json',
+  CatalogUrl: 'https://openrouter.ai/api/v1/models',
+  EndpointsPrefix: 'https://openrouter.ai/api/v1/models/',
+  EndpointsSuffix: '/endpoints',
+  ProviderName: 'TestProvider',
+  Utf8: 'utf8',
+  EncodingBase64: 'base64',
+  ApiKey: 'custom-multimodal-secret-token-999',
+  ImageModel: 'google/gemini-2.5-flash-image-preview',
+  TextOnlyImageModel: 'black-forest-labs/flux-1.1-pro',
+  RefModelName: 'Gemini Image Ref',
+  TextOnlyModelName: 'Flux Text Only',
+  ModalityText: 'text',
+  ModalityImage: 'image',
+  ModalityImagePadded: ' IMAGE ',
+  AspectRatioWide: '16:9',
+  NowMs: 1_760_000_000_000,
+  StaleVersionV3: 3,
+  ExpectedVersionV4: 4,
+  StatusOk: 200,
+  StatusNotFound: 404,
+  StatusRefusal: 422,
+  StatusBadGateway: 502,
+  NotFoundBody: 'not found',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Nine: 9,
+  Ten: 10,
+  ExpectedRefImagesLimitError: 'referenceImages must contain at most 9 entries.',
+  LongPromptLength: 3500,
+  FillerChar: 'x',
+  NoRetries: Object.freeze([]),
+  CampaignId: 'camp-scene-img-1',
+  CampaignTitle: 'Harbor Nights',
+  PromptPrefix: 'Wide shot of the harbor pier with secret token ',
+  PromptPlain: 'Quiet twilight harbor pier.',
+  RefusalText: 'I cannot render this scene due to safety policies.',
+  InlineStringRefusal: "I'm sorry, I cannot generate this explicit scene due to safety guidelines.",
+  InlineArrayRefusal: "I'm sorry, I cannot depict explicit adult content in this scene.",
+  RefusalWithSecretPrefix: 'I cannot fulfill this request due to content policy: ',
+  MissingImageText: 'Unable to produce an image right now.',
+  InvalidDataUri: 'https://evil.example/ssrf.png',
+  MimeWebp: 'image/webp',
+  MimePng: 'image/png',
+  WebpHeaderBytes: Object.freeze([0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x20]),
+  PngHeaderBytes: Object.freeze([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]),
+  RefCountTwoFragment: 'refCount=2',
+  RedactedToken: '[REDACTED]',
+  StringType: 'string',
+  Newline: '\n',
+  FinishReasonStop: 'stop',
+  FinishReasonContentFilter: 'content_filter',
+  ContentTypeJson: Object.freeze({ 'Content-Type': 'application/json' }),
+});
+
+describe('ModelCatalog v4 inputModalities and OpenRouterClient multimodal generateImage', () => {
+  it('parses input_modalities, invalidates stale v3 cache, persists and hydrates v4 cache', async (testContext) => {
+    const suite = SCENE_IMAGE_OPENROUTER_SUITE;
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
+    testContext.after(() => fs.rmSync(tempDir, { recursive: true, force: true }));
+    const cachePath = path.join(tempDir, suite.CacheFileName);
+
+    fs.writeFileSync(
+      cachePath,
+      JSON.stringify({
+        version: suite.StaleVersionV3,
+        fetchedAtMs: suite.NowMs,
+        fetchedAt: new Date(suite.NowMs).toISOString(),
+        models: [{
+          id: suite.ImageModel,
+          name: suite.RefModelName,
+          outputModalities: [suite.ModalityImage],
+          providerCount: suite.One,
+        }],
+        unservedIds: [],
+        uncheckedIds: [],
+        verdicts: {},
+      }),
+      suite.Utf8,
+    );
+
+    let listCalls = suite.Zero;
+    const fakeFetch = async (url) => {
+      if (url === suite.CatalogUrl) {
+        listCalls += suite.One;
+        return new Response(
+          JSON.stringify({
+            data: [
+              {
+                id: suite.ImageModel,
+                name: suite.RefModelName,
+                architecture: {
+                  input_modalities: [suite.ModalityText, suite.ModalityImagePadded, suite.ModalityImage],
+                  output_modalities: [suite.ModalityText, suite.ModalityImage],
+                },
+              },
+              {
+                id: suite.TextOnlyImageModel,
+                name: suite.TextOnlyModelName,
+                architecture: {
+                  output_modalities: [suite.ModalityImage],
+                },
+              },
+            ],
+          }),
+          { status: suite.StatusOk },
+        );
+      }
+      if (url.startsWith(suite.EndpointsPrefix) && url.endsWith(suite.EndpointsSuffix)) {
+        return new Response(JSON.stringify({ data: { endpoints: [{ name: suite.ProviderName }] } }), {
+          status: suite.StatusOk,
+        });
+      }
+      return new Response(suite.NotFoundBody, { status: suite.StatusNotFound });
+    };
+
+    const catalog = new ModelCatalog({
+      cachePath,
+      fetchImpl: fakeFetch,
+      nowProvider: () => suite.NowMs,
+    });
+    testContext.after(() => catalog.close());
+
+    assert.equal(catalog.getModel(suite.ImageModel), null);
+    await catalog.listModels();
+    assert.equal(listCalls, suite.One);
+
+    const refModel = catalog.getModel(suite.ImageModel);
+    assert.deepEqual(refModel.inputModalities, [suite.ModalityText, suite.ModalityImage]);
+    assert.equal(refModel.supportsImageInput, true);
+    assert.equal(refModel.supportsImageOutput, true);
+
+    const textOnlyModel = catalog.getModel(suite.TextOnlyImageModel);
+    assert.deepEqual(textOnlyModel.inputModalities, [suite.ModalityText]);
+    assert.equal(textOnlyModel.supportsImageInput, false);
+    assert.equal(textOnlyModel.supportsImageOutput, true);
+
+    const writtenCache = JSON.parse(fs.readFileSync(cachePath, suite.Utf8));
+    assert.equal(writtenCache.version, suite.ExpectedVersionV4);
+
+    const hydrated = new ModelCatalog({
+      cachePath,
+      fetchImpl: fakeFetch,
+      nowProvider: () => suite.NowMs + suite.One,
+    });
+    testContext.after(() => hydrated.close());
+
+    const hydratedRefModel = hydrated.getModel(suite.ImageModel);
+    assert.deepEqual(hydratedRefModel.inputModalities, [suite.ModalityText, suite.ModalityImage]);
+    assert.equal(hydratedRefModel.supportsImageInput, true);
+    const hydratedTextOnlyModel = hydrated.getModel(suite.TextOnlyImageModel);
+    assert.deepEqual(hydratedTextOnlyModel.inputModalities, [suite.ModalityText]);
+    assert.equal(hydratedTextOnlyModel.supportsImageInput, false);
+  });
+
+  it('sends multipart referenceImages, scrubs data URIs and API keys in logs, keeps empty-ref payload string, and tags 422/502 errors', async (testContext) => {
+    const suite = SCENE_IMAGE_OPENROUTER_SUITE;
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
+    testContext.after(() => fs.rmSync(tempDir, { recursive: true, force: true }));
+    const replyLog = new ReplyLog({ logDir: tempDir });
+
+    const webpBase64 = Buffer.from(suite.WebpHeaderBytes).toString(suite.EncodingBase64);
+    const pngBase64 = Buffer.from(suite.PngHeaderBytes).toString(suite.EncodingBase64);
+    const outputDataUri = `data:${suite.MimePng};base64,${pngBase64}`;
+
+    const capturedPayloads = [];
+    const client = new OpenRouterClient({
+      apiKeyProvider: () => suite.ApiKey,
+      replyLog,
+      logRequests: true,
+      retryOptions: { delaysMs: suite.NoRetries },
+      fetchImpl: async (url, init) => {
+        capturedPayloads.push(JSON.parse(init.body));
+        return new Response(
+          JSON.stringify({
+            choices: [{
+              finish_reason: suite.FinishReasonStop,
+              message: {
+                images: [{ image_url: { url: outputDataUri } }],
+              },
+            }],
+            usage: { prompt_tokens: suite.Two, completion_tokens: suite.Three, cost: suite.Zero },
+          }),
+          { status: suite.StatusOk, headers: suite.ContentTypeJson },
+        );
+      },
+    });
+
+    await client.generateImage({
+      model: suite.ImageModel,
+      prompt: suite.PromptPlain,
+      modalities: [suite.ModalityImage, suite.ModalityText],
+      aspectRatio: suite.AspectRatioWide,
+      campaignId: suite.CampaignId,
+    });
+    assert.equal(typeof capturedPayloads[suite.Zero].messages[suite.Zero].content, suite.StringType);
+    assert.equal(capturedPayloads[suite.Zero].messages[suite.Zero].content, suite.PromptPlain);
+
+    const longPromptWithSecret = `${suite.PromptPrefix}${suite.ApiKey}${suite.FillerChar.repeat(suite.LongPromptLength)}`;
+    await client.generateImage({
+      model: suite.ImageModel,
+      prompt: longPromptWithSecret,
+      modalities: [suite.ModalityImage, suite.ModalityText],
+      aspectRatio: suite.AspectRatioWide,
+      maxPromptChars: AvatarImage.Settings.MaxScenePromptChars,
+      referenceImages: [
+        { mimeType: suite.MimeWebp, dataBase64: webpBase64 },
+        { mimeType: suite.MimePng, dataBase64: pngBase64 },
+      ],
+      campaignId: suite.CampaignId,
+      logContext: {
+        action: ReplyLogAction.GenerateSceneImage,
+        campaignTitle: suite.CampaignTitle,
+      },
+    });
+
+    const multimodalMessage = capturedPayloads[suite.One].messages[suite.Zero];
+    assert.equal(Array.isArray(multimodalMessage.content), true);
+    assert.equal(multimodalMessage.content.length, suite.Three);
+    assert.deepEqual(multimodalMessage.content[suite.Zero], {
+      type: OpenRouterClient.Settings.PartTypeText,
+      text: longPromptWithSecret,
+    });
+    assert.deepEqual(multimodalMessage.content[suite.One], {
+      type: OpenRouterClient.Settings.PartTypeImageUrl,
+      image_url: { url: `data:${suite.MimeWebp};base64,${webpBase64}` },
+    });
+    assert.deepEqual(multimodalMessage.content[suite.Two], {
+      type: OpenRouterClient.Settings.PartTypeImageUrl,
+      image_url: { url: `data:${suite.MimePng};base64,${pngBase64}` },
+    });
+
+    const logFiles = fs.readdirSync(tempDir);
+    const rawLog = fs.readFileSync(path.join(tempDir, logFiles[suite.Zero]), suite.Utf8);
+    assert.equal(rawLog.includes(webpBase64), false);
+    assert.equal(rawLog.includes(pngBase64), false);
+    assert.equal(rawLog.includes(suite.ApiKey), false);
+    assert.equal(rawLog.includes(OpenRouterClient.Settings.ImageDataUriRedacted), true);
+    assert.equal(rawLog.includes(suite.RedactedToken), true);
+    assert.equal(rawLog.includes(suite.RefCountTwoFragment), true);
+
+    const logLines = rawLog.trim().split(suite.Newline).map((line) => JSON.parse(line));
+    const multimodalRecord = logLines[suite.One];
+    assert.equal(multimodalRecord.action, ReplyLogAction.GenerateSceneImage);
+    assert.equal(multimodalRecord.requestMessages[suite.Zero].content[suite.One].image_url.url, OpenRouterClient.Settings.ImageDataUriRedacted);
+    assert.equal(multimodalRecord.requestMessages[suite.Zero].content[suite.Zero].text.includes(suite.ApiKey), false);
+    assert.equal(multimodalRecord.requestMessages[suite.Zero].content[suite.Zero].text.includes(suite.RedactedToken), true);
+
+    const nineRefs = Array.from({ length: suite.Nine }, () => ({ mimeType: suite.MimeWebp, dataBase64: webpBase64 }));
+    await client.generateImage({
+      model: suite.ImageModel,
+      prompt: suite.PromptPlain,
+      modalities: [suite.ModalityImage, suite.ModalityText],
+      referenceImages: nineRefs,
+    });
+    const nineRefsPayload = capturedPayloads[suite.Two].messages[suite.Zero];
+    assert.equal(Array.isArray(nineRefsPayload.content), true);
+    assert.equal(nineRefsPayload.content.length, suite.Ten);
+
+    const tenRefs = Array.from({ length: suite.Ten }, () => ({ mimeType: suite.MimeWebp, dataBase64: webpBase64 }));
+    await assert.rejects(
+      () => client.generateImage({
+        model: suite.ImageModel,
+        prompt: suite.PromptPlain,
+        modalities: [suite.ModalityImage],
+        referenceImages: tenRefs,
+      }),
+      (error) => error instanceof RangeError && error.message === suite.ExpectedRefImagesLimitError,
+    );
+    await assert.rejects(
+      () => client.generateImage({
+        model: suite.ImageModel,
+        prompt: suite.PromptPlain,
+        modalities: [suite.ModalityImage],
+        referenceImages: [{ mimeType: suite.MimePng, dataBase64: webpBase64 }],
+      }),
+      RangeError,
+    );
+    await assert.rejects(
+      () => client.generateImage({
+        model: suite.ImageModel,
+        prompt: suite.PromptPlain,
+        modalities: [suite.ModalityImage],
+        referenceImages: [{ mimeType: suite.MimeWebp, dataBase64: webpBase64, extraKey: true }],
+      }),
+      TypeError,
+    );
+    await assert.rejects(
+      () => client.generateImage({
+        model: suite.ImageModel,
+        prompt: suite.PromptPlain,
+        modalities: [suite.ModalityImage],
+        referenceImages: suite.PromptPlain,
+      }),
+      TypeError,
+    );
+
+    const refusalClient = new OpenRouterClient({
+      apiKeyProvider: () => suite.ApiKey,
+      retryOptions: { delaysMs: suite.NoRetries },
+      fetchImpl: async () => new Response(
+        JSON.stringify({
+          choices: [{
+            finish_reason: suite.FinishReasonContentFilter,
+            message: { refusal: suite.RefusalText },
+          }],
+        }),
+        { status: suite.StatusOk, headers: suite.ContentTypeJson },
+      ),
+    });
+    await assert.rejects(
+      () => refusalClient.generateImage({
+        model: suite.ImageModel,
+        prompt: suite.PromptPlain,
+        modalities: [suite.ModalityImage],
+      }),
+      (error) => error.statusCode === suite.StatusRefusal && error.isContentRefusal === true,
+    );
+
+    const missingClient = new OpenRouterClient({
+      apiKeyProvider: () => suite.ApiKey,
+      retryOptions: { delaysMs: suite.NoRetries },
+      fetchImpl: async () => new Response(
+        JSON.stringify({
+          choices: [{
+            finish_reason: suite.FinishReasonStop,
+            message: { content: suite.MissingImageText },
+          }],
+        }),
+        { status: suite.StatusOk, headers: suite.ContentTypeJson },
+      ),
+    });
+    await assert.rejects(
+      () => missingClient.generateImage({
+        model: suite.ImageModel,
+        prompt: suite.PromptPlain,
+        modalities: [suite.ModalityImage],
+      }),
+      (error) => error.statusCode === suite.StatusBadGateway && error.isContentRefusal !== true,
+    );
+
+    const invalidUriClient = new OpenRouterClient({
+      apiKeyProvider: () => suite.ApiKey,
+      retryOptions: { delaysMs: suite.NoRetries },
+      fetchImpl: async () => new Response(
+        JSON.stringify({
+          choices: [{
+            finish_reason: suite.FinishReasonStop,
+            message: {
+              images: [{ image_url: { url: suite.InvalidDataUri } }],
+            },
+          }],
+        }),
+        { status: suite.StatusOk, headers: suite.ContentTypeJson },
+      ),
+    });
+    await assert.rejects(
+      () => invalidUriClient.generateImage({
+        model: suite.ImageModel,
+        prompt: suite.PromptPlain,
+        modalities: [suite.ModalityImage],
+      }),
+      (error) => error.statusCode === suite.StatusBadGateway,
+    );
+
+    const inlineStringRefusalClient = new OpenRouterClient({
+      apiKeyProvider: () => suite.ApiKey,
+      retryOptions: { delaysMs: suite.NoRetries },
+      fetchImpl: async () => new Response(
+        JSON.stringify({
+          choices: [{
+            finish_reason: suite.FinishReasonStop,
+            message: { content: suite.InlineStringRefusal },
+          }],
+        }),
+        { status: suite.StatusOk, headers: suite.ContentTypeJson },
+      ),
+    });
+    await assert.rejects(
+      () => inlineStringRefusalClient.generateImage({
+        model: suite.ImageModel,
+        prompt: suite.PromptPlain,
+        modalities: [suite.ModalityImage],
+      }),
+      (error) =>
+        error.statusCode === suite.StatusRefusal &&
+        error.isContentRefusal === true &&
+        error.message.startsWith(OpenRouterClient.Settings.RefusedImagePrefix),
+    );
+
+    const inlineArrayRefusalClient = new OpenRouterClient({
+      apiKeyProvider: () => suite.ApiKey,
+      retryOptions: { delaysMs: suite.NoRetries },
+      fetchImpl: async () => new Response(
+        JSON.stringify({
+          choices: [{
+            finish_reason: suite.FinishReasonStop,
+            message: {
+              content: [{ type: OpenRouterClient.Settings.PartTypeText, text: suite.InlineArrayRefusal }],
+            },
+          }],
+        }),
+        { status: suite.StatusOk, headers: suite.ContentTypeJson },
+      ),
+    });
+    await assert.rejects(
+      () => inlineArrayRefusalClient.generateImage({
+        model: suite.ImageModel,
+        prompt: suite.PromptPlain,
+        modalities: [suite.ModalityImage],
+      }),
+      (error) =>
+        error.statusCode === suite.StatusRefusal &&
+        error.isContentRefusal === true &&
+        error.message.startsWith(OpenRouterClient.Settings.RefusedImagePrefix),
+    );
+
+    const echoedSecretRefusalClient = new OpenRouterClient({
+      apiKeyProvider: () => suite.ApiKey,
+      retryOptions: { delaysMs: suite.NoRetries },
+      fetchImpl: async () => new Response(
+        JSON.stringify({
+          choices: [{
+            finish_reason: suite.FinishReasonStop,
+            message: {
+              refusal: `${suite.RefusalWithSecretPrefix}${suite.ApiKey}`,
+            },
+          }],
+        }),
+        { status: suite.StatusOk, headers: suite.ContentTypeJson },
+      ),
+    });
+    await assert.rejects(
+      () => echoedSecretRefusalClient.generateImage({
+        model: suite.ImageModel,
+        prompt: suite.PromptPlain,
+        modalities: [suite.ModalityImage],
+      }),
+      (error) =>
+        error.statusCode === suite.StatusRefusal &&
+        error.isContentRefusal === true &&
+        !error.message.includes(suite.ApiKey) &&
+        error.message.includes(suite.RedactedToken),
+    );
   });
 });

@@ -93,6 +93,8 @@ export class InspectorDrawer {
     AlertBtnClass: 'btn btn-secondary btn-compact now-alert-btn',
     AlertListClass: 'now-alerts-list',
     SceneCardClass: 'inspector-section now-scene-card',
+    ShowSceneBtnId: 'now-show-scene-btn',
+    ShowSceneLabel: 'Show scene',
     EditSceneBtnId: 'now-edit-scene-btn',
     EditSceneLabel: 'Edit scene',
     CancelSceneBtnId: 'scene-edit-cancel-btn',
@@ -167,12 +169,16 @@ export class InspectorDrawer {
   });
 
   static #AvatarSettings = Object.freeze({
-    SectionHeading: 'Avatar Generation',
+    SectionHeading: 'Image Generation',
     FieldLabel: 'Default avatar image model',
     InputId: 'settings-avatar-image-model',
     SelectId: 'settings-avatar-image-model-select',
     Placeholder: 'Optional OpenRouter image model (e.g. google/gemini-2.5-flash-image)',
     QuickPickAriaLabel: 'Default avatar image model quick pick',
+    SceneFieldLabel: 'Default scene image model',
+    SceneInputId: 'settings-scene-image-model',
+    SceneSelectId: 'settings-scene-image-model-select',
+    SceneQuickPickAriaLabel: 'Default scene image model quick pick',
     EmptyOption: 'None (choose image model...)',
   });
 
@@ -1067,6 +1073,7 @@ export class InspectorDrawer {
       pedantEnabled: true,
       dailyWarnUsd: '',
       avatarImageModel: '',
+      sceneImageModel: '',
       openRouterApiKey: '',
     },
     globalDraft: {
@@ -2441,10 +2448,23 @@ export class InspectorDrawer {
         sceneHead.append(sceneTitle);
 
         if (!this.#sceneEditing) {
-          sceneHead.append(
+          const sceneHeadActions = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+          sceneHeadActions.className = InspectorDrawer.#MemoryBookPass.HeaderActionsClass;
+          if (typeof this.#callbacks.onShowScene === InspectorDrawer.#BookConceal.FunctionType) {
+            const showSceneBtn = this.#buildButton(InspectorDrawer.#NowHud.ShowSceneLabel, {
+              id: InspectorDrawer.#NowHud.ShowSceneBtnId,
+              variant: InspectorDrawer.#SceneFields.SecondaryVariant,
+              compact: true,
+              onClick: () => {
+                this.#callbacks.onShowScene(showSceneBtn);
+              },
+            });
+            sceneHeadActions.append(showSceneBtn);
+          }
+          sceneHeadActions.append(
             this.#buildButton(InspectorDrawer.#NowHud.EditSceneLabel, {
               id: InspectorDrawer.#NowHud.EditSceneBtnId,
-              variant: 'secondary',
+              variant: InspectorDrawer.#SceneFields.SecondaryVariant,
               compact: true,
               onClick: () => {
                 this.#hydrateSceneDraftFromCampaign(this.#campaign);
@@ -2455,6 +2475,7 @@ export class InspectorDrawer {
               },
             }),
           );
+          sceneHead.append(sceneHeadActions);
           sceneCard.append(sceneHead);
 
           const summaryBlock = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
@@ -5741,6 +5762,54 @@ export class InspectorDrawer {
           avatarModelSelect,
         );
         avatarSection.append(avatarModelGroup);
+
+        const sceneModelGroup = this.#documentRef.createElement(InspectorDrawer.#SettingsText.DivTag);
+        sceneModelGroup.className = InspectorDrawer.#SettingsText.SlotGroupClass;
+        const sceneModelInput = this.#documentRef.createElement(InspectorDrawer.#SettingsText.InputTag);
+        sceneModelInput.id = InspectorDrawer.#AvatarSettings.SceneInputId;
+        sceneModelInput.type = InspectorDrawer.#SettingsText.TextType;
+        sceneModelInput.className = InspectorDrawer.#SettingsText.ControlClass;
+        sceneModelInput.placeholder = InspectorDrawer.#AvatarSettings.Placeholder;
+        sceneModelInput.value = draft.sceneImageModel;
+        sceneModelInput.disabled = busy;
+
+        const sceneModelSelect = this.#documentRef.createElement(InspectorDrawer.#SettingsText.SelectTag);
+        sceneModelSelect.id = InspectorDrawer.#AvatarSettings.SceneSelectId;
+        sceneModelSelect.className = InspectorDrawer.#SettingsText.PickerClass;
+        sceneModelSelect.setAttribute(
+          InspectorDrawer.#SettingsText.AriaLabelAttr,
+          InspectorDrawer.#AvatarSettings.SceneQuickPickAriaLabel,
+        );
+        sceneModelSelect.disabled = busy;
+        this.#populateModelSelect(sceneModelSelect, draft.sceneImageModel, this.#settingsData.modelFilter, {
+          emptyOptionText: InspectorDrawer.#AvatarSettings.EmptyOption,
+          imageCapableOnly: true,
+          preferImageInput: true,
+          includeInputRefBadge: true,
+        });
+
+        sceneModelInput.addEventListener(InspectorDrawer.#SettingsText.InputEvent, () => {
+          draft.sceneImageModel = sceneModelInput.value;
+          this.#settingsData.nonModelDraftDirty = true;
+          this.#populateModelSelect(sceneModelSelect, draft.sceneImageModel, this.#settingsData.modelFilter, {
+            emptyOptionText: InspectorDrawer.#AvatarSettings.EmptyOption,
+            imageCapableOnly: true,
+            preferImageInput: true,
+            includeInputRefBadge: true,
+          });
+        });
+
+        sceneModelSelect.addEventListener(InspectorDrawer.#SettingsText.ChangeEvent, () => {
+          draft.sceneImageModel = sceneModelSelect.value;
+          sceneModelInput.value = sceneModelSelect.value;
+          this.#settingsData.nonModelDraftDirty = true;
+        });
+
+        sceneModelGroup.append(
+          this.#buildField(InspectorDrawer.#AvatarSettings.SceneFieldLabel, sceneModelInput),
+          sceneModelSelect,
+        );
+        avatarSection.append(sceneModelGroup);
         settingsForm.append(avatarSection);
 
         const keyCard = this.#documentRef.createElement('div');
@@ -5975,6 +6044,7 @@ export class InspectorDrawer {
             pedantEnabled: draft.pedantEnabled,
             dailyWarnUsd,
             avatarImageModel: draft.avatarImageModel.trim(),
+            sceneImageModel: draft.sceneImageModel.trim(),
           };
           const trimmedKey = draft.openRouterApiKey.trim();
           if (trimmedKey.length > InspectorDrawer.#SettingsNumbers.Zero) {
@@ -6464,8 +6534,11 @@ export class InspectorDrawer {
     this.#settingsData.draft.dailyWarnUsd = settings.dailyWarnUsd === null
       ? InspectorDrawer.#EmptyText
       : String(settings.dailyWarnUsd);
-    this.#settingsData.draft.avatarImageModel = typeof settings.avatarImageModel === 'string'
+    this.#settingsData.draft.avatarImageModel = typeof settings.avatarImageModel === InspectorDrawer.#BookConceal.StringType
       ? settings.avatarImageModel
+      : InspectorDrawer.#EmptyText;
+    this.#settingsData.draft.sceneImageModel = typeof settings.sceneImageModel === InspectorDrawer.#BookConceal.StringType
+      ? settings.sceneImageModel
       : InspectorDrawer.#EmptyText;
     this.#settingsData.draft.openRouterApiKey = InspectorDrawer.#EmptyText;
   }
@@ -6704,6 +6777,20 @@ export class InspectorDrawer {
           },
         );
       }
+      const sceneSelect = targetForm.querySelector(`#${InspectorDrawer.#AvatarSettings.SceneSelectId}`);
+      if (sceneSelect !== null) {
+        this.#populateModelSelect(
+          sceneSelect,
+          this.#settingsData.draft.sceneImageModel,
+          this.#settingsData.modelFilter,
+          {
+            emptyOptionText: InspectorDrawer.#AvatarSettings.EmptyOption,
+            imageCapableOnly: true,
+            preferImageInput: true,
+            includeInputRefBadge: true,
+          },
+        );
+      }
     });
   }
 
@@ -6826,14 +6913,19 @@ export class InspectorDrawer {
    * @param {HTMLSelectElement} selectElement
    * @param {string} currentValue
    * @param {string} filterQuery
-   * @param {{emptyOptionText?: string, imageCapableOnly?: boolean}} [options]
+   * @param {{emptyOptionText?: string, imageCapableOnly?: boolean, preferImageInput?: boolean, includeInputRefBadge?: boolean}} [options]
    * @returns {void}
    */
   #populateModelSelect(
     selectElement,
     currentValue,
     filterQuery,
-    { emptyOptionText = ModelCatalogView.SelectPlaceholder, imageCapableOnly = false } = {},
+    {
+      emptyOptionText = ModelCatalogView.SelectPlaceholder,
+      imageCapableOnly = false,
+      preferImageInput = false,
+      includeInputRefBadge = false,
+    } = {},
   ) {
     ModelCatalogView.populateSelect({
       documentRef: this.#documentRef,
@@ -6845,6 +6937,8 @@ export class InspectorDrawer {
       hiddenOptionText: ModelCatalogView.SelectPlaceholder,
       excludeImageOnly: !imageCapableOnly,
       imageCapableOnly,
+      preferImageInput,
+      includeInputRefBadge,
     });
   }
 

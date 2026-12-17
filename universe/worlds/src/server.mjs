@@ -17,6 +17,7 @@ import { BookPassService } from './scribe/BookPassService.mjs';
 import { MuseService } from './scribe/MuseService.mjs';
 import { PedantService } from './scribe/PedantService.mjs';
 import { ScribeService } from './scribe/ScribeService.mjs';
+import { SceneImageService } from './engine/SceneImageService.mjs';
 import { TurnEngine } from './engine/TurnEngine.mjs';
 import { AbortError } from './store/AbortError.mjs';
 import { CampaignModelSettings } from './store/CampaignModelSettings.mjs';
@@ -281,10 +282,24 @@ export class WorldsServer {
         const avatarModels = avatarImageModel.length > WorldsServer.Settings.Zero
           ? [avatarImageModel]
           : [];
+        const sceneImageModel = typeof currentSettings.sceneImageModel === WorldsServer.Settings.TypeNames.String
+          ? currentSettings.sceneImageModel.trim()
+          : WorldsServer.Settings.EmptyText;
+        const sceneModels = sceneImageModel.length > WorldsServer.Settings.Zero
+          ? [sceneImageModel]
+          : [];
         const campaignModels = typeof activeStore.listAllCampaignModels === CampaignModelSettings.Settings.TypeNames.Function
           ? activeStore.listAllCampaignModels()
           : [];
-        return [...new Set([...slotModels, ...avatarModels, ...campaignModels, ...activeStore.listModelOverrides()])];
+        return [
+          ...new Set([
+            ...slotModels,
+            ...avatarModels,
+            ...sceneModels,
+            ...campaignModels,
+            ...activeStore.listModelOverrides(),
+          ]),
+        ];
       };
       const activeModelCatalog = modelCatalog ?? new ModelCatalog({
         cachePath: resolvedConfig.modelCachePath,
@@ -356,6 +371,12 @@ export class WorldsServer {
         client: activeClient,
         modelCatalog: activeModelCatalog,
       });
+      const sceneImageService = new SceneImageService({
+        store: activeStore,
+        client: activeClient,
+        modelCatalog: activeModelCatalog,
+        scribeService,
+      });
 
       const activeControllers = new Set();
       let autoSync = null;
@@ -401,6 +422,7 @@ export class WorldsServer {
         brainRoundService,
         turnEngine,
         campaignGeneratorService,
+        sceneImageService,
         syncService,
         autoSync,
         publicDir,

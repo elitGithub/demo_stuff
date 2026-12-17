@@ -6,6 +6,7 @@ export class SceneRibbon {
     DayPrefix: 'Day ',
     WeekdayOpen: ' (',
     WeekdayClose: ')',
+    ShowSceneLabel: 'Show scene',
     EditSceneLabel: 'Edit scene',
     HereLabel: 'Here',
     RemoteLabel: 'Remote',
@@ -45,6 +46,8 @@ export class SceneRibbon {
     Time: 'scene-ribbon-time',
     Conditions: 'scene-ribbon-conditions',
     ConditionChip: 'scene-ribbon-chip',
+    Actions: 'scene-ribbon-actions',
+    ShowSceneButton: 'btn btn-secondary btn-compact scene-ribbon-show-btn',
     EditButton: 'btn btn-secondary btn-compact scene-ribbon-edit-btn',
     PresenceRow: 'scene-ribbon-presence',
     Group: 'scene-ribbon-group',
@@ -65,6 +68,7 @@ export class SceneRibbon {
   });
 
   static #Id = Object.freeze({
+    ShowSceneButton: 'scene-ribbon-show-scene-btn',
     EditButton: 'scene-ribbon-edit-btn',
   });
 
@@ -117,6 +121,7 @@ export class SceneRibbon {
   #container;
   #documentRef;
   #avatarUrlBuilder;
+  #onShowScene;
   #onEditScene;
   #onOpenCharacterSheet;
   #onOpenWalkOns;
@@ -126,7 +131,7 @@ export class SceneRibbon {
   #encounterNpcs = [];
 
   /**
-   * @param {{container: HTMLElement, documentRef?: Document | null, avatarUrlBuilder?: ((characterId: string, updatedAt: string | null) => string) | null, onEditScene?: (() => void) | null, onOpenCharacterSheet?: ((characterId: string, triggerElement: HTMLElement) => void) | null, onOpenWalkOns?: (() => void) | null}} [options]
+   * @param {{container: HTMLElement, documentRef?: Document | null, avatarUrlBuilder?: ((characterId: string, updatedAt: string | null) => string) | null, onShowScene?: ((triggerElement: HTMLElement) => void) | null, onEditScene?: (() => void) | null, onOpenCharacterSheet?: ((characterId: string, triggerElement: HTMLElement) => void) | null, onOpenWalkOns?: (() => void) | null}} [options]
    * @throws {TypeError}
    */
   constructor(options = {}) {
@@ -137,6 +142,7 @@ export class SceneRibbon {
       container,
       documentRef = null,
       avatarUrlBuilder = null,
+      onShowScene = null,
       onEditScene = null,
       onOpenCharacterSheet = null,
       onOpenWalkOns = null,
@@ -144,7 +150,7 @@ export class SceneRibbon {
     if (container === null || typeof container !== SceneRibbon.#Type.Object) {
       throw new TypeError(SceneRibbon.#Error.ContainerRequired);
     }
-    const optionalCallbacks = [avatarUrlBuilder, onEditScene, onOpenCharacterSheet, onOpenWalkOns];
+    const optionalCallbacks = [avatarUrlBuilder, onShowScene, onEditScene, onOpenCharacterSheet, onOpenWalkOns];
     for (const callback of optionalCallbacks) {
       if (callback !== null && typeof callback !== SceneRibbon.#Type.Function) {
         throw new TypeError(SceneRibbon.#Error.CallbackInvalid);
@@ -153,6 +159,7 @@ export class SceneRibbon {
     this.#container = container;
     this.#documentRef = documentRef ?? (typeof document !== SceneRibbon.#Type.Undefined ? document : null);
     this.#avatarUrlBuilder = avatarUrlBuilder;
+    this.#onShowScene = onShowScene;
     this.#onEditScene = onEditScene;
     this.#onOpenCharacterSheet = onOpenCharacterSheet;
     this.#onOpenWalkOns = onOpenWalkOns;
@@ -241,6 +248,24 @@ export class SceneRibbon {
     }
     summary.append(conditions);
 
+    const actionsRow = this.#documentRef.createElement(SceneRibbon.#Tag.Div);
+    actionsRow.className = SceneRibbon.#Class.Actions;
+
+    if (this.#onShowScene !== null) {
+      const showSceneBtn = this.#documentRef.createElement(SceneRibbon.#Tag.Button);
+      showSceneBtn.id = SceneRibbon.#Id.ShowSceneButton;
+      showSceneBtn.type = SceneRibbon.#Type.Button;
+      showSceneBtn.className = SceneRibbon.#Class.ShowSceneButton;
+      showSceneBtn.textContent = SceneRibbon.#Copy.ShowSceneLabel;
+      showSceneBtn.setAttribute(SceneRibbon.#Attr.AriaLabel, SceneRibbon.#Copy.ShowSceneLabel);
+      showSceneBtn.addEventListener(SceneRibbon.#Event.Click, () => {
+        if (this.#onShowScene !== null) {
+          this.#onShowScene(showSceneBtn);
+        }
+      });
+      actionsRow.append(showSceneBtn);
+    }
+
     const editBtn = this.#documentRef.createElement(SceneRibbon.#Tag.Button);
     editBtn.id = SceneRibbon.#Id.EditButton;
     editBtn.type = SceneRibbon.#Type.Button;
@@ -252,8 +277,9 @@ export class SceneRibbon {
         this.#onEditScene();
       }
     });
+    actionsRow.append(editBtn);
 
-    topRow.append(summary, editBtn);
+    topRow.append(summary, actionsRow);
 
     const charactersById = new Map();
     for (const character of this.#characters) {

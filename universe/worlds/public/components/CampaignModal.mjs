@@ -4,6 +4,7 @@ import { ErrorText } from './ErrorText.mjs';
 import { FocusKeeper } from './FocusKeeper.mjs';
 import { GlossaryTab } from './GlossaryTab.mjs';
 import { SceneStyleOptions } from './SceneStyleOptions.mjs';
+import { VisualStylePresets } from './VisualStylePresets.mjs';
 
 export class CampaignModal {
   static #ProtocolPhase = Object.freeze({
@@ -147,6 +148,12 @@ export class CampaignModal {
     }),
   ]);
 
+  static #VisualStylePresetOptions = Object.freeze(
+    VisualStylePresets.Presets.map((preset) => Object.freeze({ value: preset.id, label: preset.label })),
+  );
+
+  static #VisualStyleAspectOptions = VisualStylePresets.AspectRatios;
+
   static #Defaults = Object.freeze({
     PublicOdds: 8,
     PrivateOdds: 30,
@@ -154,6 +161,7 @@ export class CampaignModal {
     SoloScribeInterval: 0,
     MaxForcedRelationLength: 200,
     MaxProseSampleLength: 2000,
+    MaxVisualCustomStyleLength: VisualStylePresets.MaxCustomStyleChars,
     TitleRows: 3,
     StyleRows: 2,
     RuleTextRows: 4,
@@ -168,6 +176,9 @@ export class CampaignModal {
     PremiseInput: 'campaign-premise-input',
     SecretPremiseInput: 'campaign-secret-premise-input',
     StyleInput: 'campaign-style-input',
+    VisualStylePresetSelect: 'campaign-visual-style-preset-select',
+    VisualStyleAspectSelect: 'campaign-visual-aspect-ratio-select',
+    VisualStyleCustomInput: 'campaign-visual-custom-style-input',
     ReplyLengthSelect: 'campaign-reply-length-select',
     ProsePovSelect: 'campaign-prose-pov-select',
     ProseTenseSelect: 'campaign-prose-tense-select',
@@ -253,6 +264,10 @@ export class CampaignModal {
     SecretPremisePlaceholder: 'Private player setup, hidden backstory, or GM secrets NPCs do not know yet',
     StyleLabel: 'Style notes',
     StylePlaceholder: 'Tone, prose pacing, and style instructions',
+    VisualStylePresetLabel: 'Visual style preset',
+    VisualStyleAspectLabel: 'Default scene aspect ratio',
+    VisualStyleCustomLabel: 'Custom visual style notes',
+    VisualStyleCustomPlaceholder: 'Optional recurring art notes for scenes and avatars (max 500 chars)',
     ReplyLengthLabel: 'Reply length',
     ProsePovLabel: 'POV',
     ProseTenseLabel: 'Tense',
@@ -301,11 +316,14 @@ export class CampaignModal {
     ForcedRelationChars: 'Forced encounter relation must not contain <, >, or control characters.',
     ProseSampleLength: `Prose sample must be at most ${CampaignModal.#Defaults.MaxProseSampleLength} characters.`,
     ProseSampleChars: 'Prose sample must not contain NUL or control characters.',
+    VisualStyleCustomLength: `Custom visual style notes must be at most ${VisualStylePresets.MaxCustomStyleChars} characters.`,
+    VisualStyleCustomNul: 'Custom visual style notes must not contain NUL characters.',
   });
 
   static #DigitsPattern = /^\d+$/;
   static #ForbiddenPattern = /[\p{Cc}<>]/u;
   static #ProseSampleForbiddenPattern = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
+  static #NulCharPattern = /\0/;
   static #ScrollSelector = '.modal-card';
   static #Empty = '';
   static #ZeroLength = 0;
@@ -332,6 +350,7 @@ export class CampaignModal {
   });
   static #InputType = Object.freeze({
     Checkbox: 'checkbox',
+    Text: 'text',
   });
   static #Event = Object.freeze({
     Click: 'click',
@@ -437,6 +456,7 @@ export class CampaignModal {
     const initialForcedRelation = isEdit && typeof campaign.encounterConfig?.forcedRelation === 'string'
       ? campaign.encounterConfig.forcedRelation
       : '';
+    const initialVisualStyle = VisualStylePresets.normalizeVisualStyle(isEdit ? campaign.visualStyle : null);
 
     this.#state = {
       campaign: isEdit ? campaign : null,
@@ -449,6 +469,9 @@ export class CampaignModal {
         premise: isEdit ? String(campaign.premise ?? '') : '',
         secretPremise: isEdit ? String(campaign.secretPremise ?? CampaignModal.#Empty) : CampaignModal.#Empty,
         styleNotes: isEdit ? String(campaign.styleNotes ?? '') : '',
+        visualStylePreset: initialVisualStyle.stylePreset,
+        visualStyleAspectRatio: initialVisualStyle.aspectRatio,
+        visualStyleCustom: initialVisualStyle.customStyle,
         replyLength: isEdit && CampaignModal.#ReplyLengthSet.has(campaign.replyLength)
           ? campaign.replyLength
           : CampaignModal.#ReplyLength.Detailed,
@@ -889,6 +912,49 @@ export class CampaignModal {
       state.values.proseSample = proseSampleInput.value;
     });
     body.append(this.#createField(CampaignModal.#Text.ProseSampleLabel, proseSampleInput));
+
+    const visualStyleRow = this.#documentRef.createElement(CampaignModal.#Tag.Div);
+    visualStyleRow.className = CampaignModal.#Css.FieldPair;
+    visualStyleRow.append(
+      this.#createField(
+        CampaignModal.#Text.VisualStylePresetLabel,
+        this.#createSelect({
+          id: CampaignModal.#Ids.VisualStylePresetSelect,
+          options: CampaignModal.#VisualStylePresetOptions,
+          value: state.values.visualStylePreset,
+          disabled: isBusy,
+          onChange: (nextVal) => {
+            state.values.visualStylePreset = nextVal;
+          },
+        }),
+      ),
+      this.#createField(
+        CampaignModal.#Text.VisualStyleAspectLabel,
+        this.#createSelect({
+          id: CampaignModal.#Ids.VisualStyleAspectSelect,
+          options: CampaignModal.#VisualStyleAspectOptions,
+          value: state.values.visualStyleAspectRatio,
+          disabled: isBusy,
+          onChange: (nextVal) => {
+            state.values.visualStyleAspectRatio = nextVal;
+          },
+        }),
+      ),
+    );
+    body.append(visualStyleRow);
+
+    const visualCustomInput = this.#documentRef.createElement(CampaignModal.#Tag.Input);
+    visualCustomInput.id = CampaignModal.#Ids.VisualStyleCustomInput;
+    visualCustomInput.type = CampaignModal.#InputType.Text;
+    visualCustomInput.className = CampaignModal.#Css.FieldControl;
+    visualCustomInput.maxLength = CampaignModal.#Defaults.MaxVisualCustomStyleLength;
+    visualCustomInput.value = state.values.visualStyleCustom;
+    visualCustomInput.disabled = isBusy;
+    visualCustomInput.placeholder = CampaignModal.#Text.VisualStyleCustomPlaceholder;
+    visualCustomInput.addEventListener(CampaignModal.#Event.Input, () => {
+      state.values.visualStyleCustom = visualCustomInput.value;
+    });
+    body.append(this.#createField(CampaignModal.#Text.VisualStyleCustomLabel, visualCustomInput));
 
     const forcedInput = this.#documentRef.createElement('input');
     forcedInput.id = CampaignModal.#Ids.ForcedRelationInput;
@@ -1340,6 +1406,18 @@ export class CampaignModal {
         return;
       }
 
+      if (CampaignModal.#NulCharPattern.test(state.values.visualStyleCustom)) {
+        state.errorMessage = CampaignModal.#Errors.VisualStyleCustomNul;
+        this.#renderKeepingFocus();
+        return;
+      }
+      const trimmedVisualCustom = state.values.visualStyleCustom.trim();
+      if (trimmedVisualCustom.length > CampaignModal.#Defaults.MaxVisualCustomStyleLength) {
+        state.errorMessage = CampaignModal.#Errors.VisualStyleCustomLength;
+        this.#renderKeepingFocus();
+        return;
+      }
+
       if (CampaignModal.#ProseSampleForbiddenPattern.test(state.values.proseSample)) {
         state.errorMessage = CampaignModal.#Errors.ProseSampleChars;
         this.#renderKeepingFocus();
@@ -1407,6 +1485,11 @@ export class CampaignModal {
         premise: state.values.premise,
         secretPremise: state.values.secretPremise,
         styleNotes: state.values.styleNotes,
+        visualStyle: {
+          stylePreset: state.values.visualStylePreset,
+          customStyle: trimmedVisualCustom,
+          aspectRatio: state.values.visualStyleAspectRatio,
+        },
         replyLength: state.values.replyLength,
         prosePov: state.values.prosePov,
         proseTense: state.values.proseTense,

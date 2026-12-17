@@ -47,6 +47,8 @@ const PromptBuilderSuite = Object.freeze({
     HeadAndShoulders: 'Head-and-shoulders character portrait',
     EllipsisBase: 'Moody ranger in the mist...',
     Space: ' ',
+    CustomStyleNotes: 'ink-and-gold watercolor washes',
+    CustomStyleWord: 'gilded ',
   }),
 });
 
@@ -245,5 +247,45 @@ describe('AvatarPromptBuilder', () => {
       swappedToAnime,
       `${PromptBuilderSuite.Sample.EllipsisBase}${PromptBuilderSuite.Sample.Space}${animePreset.promptSuffix}`,
     );
+  });
+
+  it('appends optional customStyle cleanly while preserving style preset detection and 2000-char clamp', () => {
+    const darkOilPreset = AvatarPromptBuilder.StylePresets.find(
+      (preset) => preset.id === PromptBuilderSuite.Preset.DarkOil,
+    );
+    const withCustom = AvatarPromptBuilder.build({
+      character: {
+        name: PromptBuilderSuite.Sample.Name,
+        card: CharacterCard.fromObject({ hair: PromptBuilderSuite.Sample.Hair }).toObject(),
+      },
+      stylePresetId: PromptBuilderSuite.Preset.DarkOil,
+      customStyle: PromptBuilderSuite.Sample.CustomStyleNotes,
+    });
+    assert.ok(withCustom.includes(PromptBuilderSuite.Sample.CustomStyleNotes));
+    assert.ok(withCustom.endsWith(darkOilPreset.promptSuffix));
+    assert.equal(AvatarPromptBuilder.detectStylePreset(withCustom), PromptBuilderSuite.Preset.DarkOil);
+    assert.ok(withCustom.length <= PromptBuilderSuite.MaxPromptChars);
+
+    const customPresetOnly = AvatarPromptBuilder.build({
+      character: { name: PromptBuilderSuite.Sample.Name },
+      stylePresetId: PromptBuilderSuite.Preset.Custom,
+      customStyle: PromptBuilderSuite.Sample.CustomStyleNotes,
+    });
+    assert.ok(customPresetOnly.endsWith(PromptBuilderSuite.Sample.CustomStyleNotes));
+    assert.ok(customPresetOnly.length <= PromptBuilderSuite.MaxPromptChars);
+
+    const oversizedCustom = PromptBuilderSuite.Sample.CustomStyleWord.repeat(PromptBuilderSuite.LongRepeatCount);
+    const clampedOversized = AvatarPromptBuilder.build({
+      character: {
+        name: PromptBuilderSuite.Sample.Name,
+        card: CharacterCard.fromObject({
+          features: PromptBuilderSuite.Sample.RepeatWord.repeat(PromptBuilderSuite.LongRepeatCount),
+        }).toObject(),
+      },
+      stylePresetId: PromptBuilderSuite.Preset.DarkOil,
+      customStyle: oversizedCustom,
+    });
+    assert.ok(clampedOversized.length <= PromptBuilderSuite.MaxPromptChars);
+    assert.ok(clampedOversized.endsWith(darkOilPreset.promptSuffix));
   });
 });

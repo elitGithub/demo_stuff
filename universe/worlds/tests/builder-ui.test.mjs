@@ -7,6 +7,7 @@ import { WorldsApp } from '../public/app.mjs';
 import { BuilderCharactersSection } from '../public/components/BuilderCharactersSection.mjs';
 import { BuilderDraftState } from '../public/components/BuilderDraftState.mjs';
 import { BuilderOpeningSection } from '../public/components/BuilderOpeningSection.mjs';
+import { BuilderScenarioSection } from '../public/components/BuilderScenarioSection.mjs';
 import { BuilderView } from '../public/components/BuilderView.mjs';
 import { BuilderWorldSection } from '../public/components/BuilderWorldSection.mjs';
 import { ConfirmModal } from '../public/components/ConfirmModal.mjs';
@@ -3859,6 +3860,117 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
     } finally {
       store.close();
       charsSection.destroy();
+    }
+  });
+
+  it('edits scenario.visualStyle in BuilderScenarioSection, validates bounds, and persists through from-wizard launch', async () => {
+    const visualSuite = Object.freeze({
+      Zero: 0,
+      One: 1,
+      OverCustomLimit: 501,
+      PresetDarkOil: 'dark_oil',
+      PresetInvalid: 'neon_glitch',
+      AspectPortrait: '3:4',
+      AspectInvalid: '21:9',
+      CustomStyleNotes: 'Muted candlelit chiaroscuro, parchment grain',
+      NulCustomStyle: 'bad\0style',
+      RepeatChar: 'x',
+      CampaignTitle: 'Lantern Court',
+      OpeningLocation: 'Glass Conservatory',
+      SelectPreset: '#builder-visual-style-preset',
+      SelectAspect: '#builder-visual-aspect-ratio',
+      InputCustom: '#builder-visual-custom-style',
+      ChangeEvent: 'change',
+      InputEvent: 'input',
+      DivTag: 'div',
+    });
+
+    const env = createFakeDom();
+    const container = env.documentRef.createElement(visualSuite.DivTag);
+    env.documentRef.body.append(container);
+    const draft = BuilderDraftState.createEmptyDraft();
+    draft.scenario.title = visualSuite.CampaignTitle;
+    draft.opening.location = visualSuite.OpeningLocation;
+    let mutatedCount = visualSuite.Zero;
+
+    const scenarioSection = new BuilderScenarioSection({
+      documentRef: env.documentRef,
+      api: { generateScenario: async () => ({}) },
+      getCatalog: () => null,
+      onDraftMutated: () => {
+        mutatedCount += visualSuite.One;
+      },
+      onRerender: () => {
+        scenarioSection.render(container, draft);
+      },
+      onAlert: () => {},
+      isOpenCheck: () => true,
+    });
+
+    try {
+      scenarioSection.render(container, draft);
+      const presetSelect = container.querySelector(visualSuite.SelectPreset);
+      const aspectSelect = container.querySelector(visualSuite.SelectAspect);
+      const customInput = container.querySelector(visualSuite.InputCustom);
+      assert.notEqual(presetSelect, null);
+      assert.notEqual(aspectSelect, null);
+      assert.notEqual(customInput, null);
+
+      presetSelect.value = visualSuite.PresetDarkOil;
+      presetSelect.dispatchEvent({ type: visualSuite.ChangeEvent, target: presetSelect });
+      aspectSelect.value = visualSuite.AspectPortrait;
+      aspectSelect.dispatchEvent({ type: visualSuite.ChangeEvent, target: aspectSelect });
+      customInput.value = visualSuite.CustomStyleNotes;
+      customInput.dispatchEvent({ type: visualSuite.InputEvent, target: customInput });
+
+      assert.equal(mutatedCount, visualSuite.One + visualSuite.One + visualSuite.One);
+      assert.deepEqual(draft.scenario.visualStyle, {
+        stylePreset: visualSuite.PresetDarkOil,
+        customStyle: visualSuite.CustomStyleNotes,
+        aspectRatio: visualSuite.AspectPortrait,
+      });
+
+      const normalized = BuilderDraftState.normalizeDraft(draft);
+      assert.deepEqual(normalized.scenario.visualStyle, draft.scenario.visualStyle);
+
+      const validCheck = BuilderDraftState.validateFullDraft(draft);
+      assert.equal(validCheck.valid, true);
+
+      const wizardPayload = BuilderDraftState.toWizardPayload(draft);
+      assert.deepEqual(wizardPayload.visualStyle, {
+        stylePreset: visualSuite.PresetDarkOil,
+        customStyle: visualSuite.CustomStyleNotes,
+        aspectRatio: visualSuite.AspectPortrait,
+      });
+
+      const store = new SqliteStore(Fixtures.MemoryDbPath);
+      try {
+        const created = store.createCampaignFromWizard(wizardPayload);
+        assert.deepEqual(created.campaign.visualStyle, {
+          stylePreset: visualSuite.PresetDarkOil,
+          customStyle: visualSuite.CustomStyleNotes,
+          aspectRatio: visualSuite.AspectPortrait,
+        });
+      } finally {
+        store.close();
+      }
+
+      const invalidDraft = BuilderDraftState.normalizeDraft(draft);
+      invalidDraft.scenario.visualStyle.stylePreset = visualSuite.PresetInvalid;
+      invalidDraft.scenario.visualStyle.aspectRatio = visualSuite.AspectInvalid;
+      invalidDraft.scenario.visualStyle.customStyle = visualSuite.NulCustomStyle;
+      const badCheck = BuilderDraftState.validateFullDraft(invalidDraft);
+      assert.equal(badCheck.valid, false);
+      assert.ok(badCheck.errors.some((err) => err.fieldId === BuilderDraftState.FieldIds.VisualStylePreset));
+      assert.ok(badCheck.errors.some((err) => err.fieldId === BuilderDraftState.FieldIds.VisualStyleAspect));
+      assert.ok(badCheck.errors.some((err) => err.fieldId === BuilderDraftState.FieldIds.VisualStyleCustom));
+
+      invalidDraft.scenario.visualStyle.customStyle = visualSuite.RepeatChar.repeat(visualSuite.OverCustomLimit);
+      const longCheck = BuilderDraftState.validateFullDraft(invalidDraft);
+      assert.equal(longCheck.valid, false);
+      assert.ok(longCheck.errors.some((err) => err.fieldId === BuilderDraftState.FieldIds.VisualStyleCustom));
+    } finally {
+      scenarioSection.destroy();
     }
   });
 });

@@ -66,6 +66,9 @@ export class BuilderScenarioSection {
       Premise: 'builder-scenario-premise',
       SecretPremise: 'builder-scenario-secret-premise',
       StyleNotes: 'builder-scenario-style',
+      VisualStylePreset: BuilderDraftState.FieldIds.VisualStylePreset,
+      VisualStyleAspect: BuilderDraftState.FieldIds.VisualStyleAspect,
+      VisualStyleCustom: BuilderDraftState.FieldIds.VisualStyleCustom,
       ReplyLength: 'builder-scenario-reply-length',
       ProsePov: 'builder-scenario-prose-pov',
       ProseTense: 'builder-scenario-prose-tense',
@@ -123,6 +126,11 @@ export class BuilderScenarioSection {
       SecretPremisePlaceholder: 'Private setup, hidden backstory, or GM secrets NPCs do not know yet',
       StyleNotesLabel: 'Style notes',
       StyleNotesPlaceholder: 'Tone, prose pacing, and style instructions',
+      VisualStyleHeading: 'Visual Style (Scenes & Avatars)',
+      VisualStylePresetLabel: 'Style preset',
+      VisualStyleAspectLabel: 'Default aspect ratio',
+      VisualStyleCustomLabel: 'Custom visual style notes',
+      VisualStyleCustomPlaceholder: 'Optional recurring art notes for scene images and portraits (max 500 chars)',
       ProseHeading: 'Prose Controls & Policy',
       ReplyLengthLabel: 'Reply length',
       ProsePovLabel: 'POV',
@@ -332,6 +340,71 @@ export class BuilderScenarioSection {
       this.#createField(cfg.Text.StyleNotesLabel, styleInput),
     );
     stack.append(coreCard);
+
+    if (
+      draft.scenario.visualStyle === null ||
+      draft.scenario.visualStyle === undefined ||
+      typeof draft.scenario.visualStyle !== cfg.ValueType.Object
+    ) {
+      draft.scenario.visualStyle = {
+        stylePreset: BuilderDraftState.VisualStylePresetOptions[cfg.Zero].value,
+        customStyle: cfg.Empty,
+        aspectRatio: BuilderDraftState.VisualStyleAspectOptions[cfg.Zero].value,
+      };
+    }
+    const visualCard = this.#documentRef.createElement(cfg.Tag.Section);
+    visualCard.className = cfg.Css.Card;
+    const visualHeading = this.#documentRef.createElement(cfg.Tag.HeadingThree);
+    visualHeading.className = cfg.Css.SectionTitle;
+    visualHeading.textContent = cfg.Text.VisualStyleHeading;
+    visualCard.append(visualHeading);
+
+    const visualGrid = this.#documentRef.createElement(cfg.Tag.Div);
+    visualGrid.className = cfg.Css.GridTwo;
+    visualGrid.append(
+      this.#createField(
+        cfg.Text.VisualStylePresetLabel,
+        this.#createSelect({
+          id: cfg.Ids.VisualStylePreset,
+          value: draft.scenario.visualStyle.stylePreset,
+          options: BuilderDraftState.VisualStylePresetOptions,
+          disabled: isBusy,
+          onChange: (nextVal) => {
+            draft.scenario.visualStyle.stylePreset = nextVal;
+            this.#onDraftMutated();
+          },
+        }),
+      ),
+      this.#createField(
+        cfg.Text.VisualStyleAspectLabel,
+        this.#createSelect({
+          id: cfg.Ids.VisualStyleAspect,
+          value: draft.scenario.visualStyle.aspectRatio,
+          options: BuilderDraftState.VisualStyleAspectOptions,
+          disabled: isBusy,
+          onChange: (nextVal) => {
+            draft.scenario.visualStyle.aspectRatio = nextVal;
+            this.#onDraftMutated();
+          },
+        }),
+      ),
+    );
+    const visualCustomInput = this.#createTextControl({
+      id: cfg.Ids.VisualStyleCustom,
+      value: draft.scenario.visualStyle.customStyle,
+      disabled: isBusy,
+      maxLength: limits.MaxCustomStyleLength,
+      placeholder: cfg.Text.VisualStyleCustomPlaceholder,
+      onInput: (nextVal) => {
+        draft.scenario.visualStyle.customStyle = nextVal;
+        this.#onDraftMutated();
+      },
+    });
+    visualCard.append(
+      visualGrid,
+      this.#createField(cfg.Text.VisualStyleCustomLabel, visualCustomInput),
+    );
+    stack.append(visualCard);
 
     const proseCard = this.#documentRef.createElement(cfg.Tag.Section);
     proseCard.className = cfg.Css.Card;

@@ -181,6 +181,7 @@ describe('SqliteStore settings and campaigns', () => {
         soloDirectorHistoryTurns: SqliteStore.Settings.SoloDirectorHistoryTurnsDefault,
         bookPassInterval: SqliteStore.Settings.BookPassIntervalDefault,
         avatarImageModel: '',
+        sceneImageModel: '',
       });
 
       const updated = store.updateSettings({
@@ -228,6 +229,22 @@ describe('SqliteStore settings and campaigns', () => {
       assert.equal(store.updateSettings({ maxRepliesPerCharacter: 5 }).maxRepliesPerCharacter, 5);
       assert.throws(() => store.updateSettings({ maxRepliesPerCharacter: 6 }), RangeError);
       assert.equal(store.updateSettings({ replyReserve: 1000000 }).replyReserve, 1000000);
+
+      const sceneModelFixture = Object.freeze({
+        PaddedModel: '  google/gemini-2.5-flash-image-preview  ',
+        TrimmedModel: 'google/gemini-2.5-flash-image-preview',
+        NonStringValue: 42,
+        MultilineModel: 'google/gemini\nflash',
+        NulByteModel: 'google/gemini\0flash',
+      });
+      const updatedSceneModel = store.updateSettings({ sceneImageModel: sceneModelFixture.PaddedModel });
+      assert.equal(updatedSceneModel.sceneImageModel, sceneModelFixture.TrimmedModel);
+      const seqAfterSceneModel = store.getLocalChangeSeq();
+      store.updateSettings({ sceneImageModel: sceneModelFixture.TrimmedModel });
+      assert.equal(store.getLocalChangeSeq(), seqAfterSceneModel);
+      assert.throws(() => store.updateSettings({ sceneImageModel: sceneModelFixture.NonStringValue }), TypeError);
+      assert.throws(() => store.updateSettings({ sceneImageModel: sceneModelFixture.MultilineModel }), RangeError);
+      assert.throws(() => store.updateSettings({ sceneImageModel: sceneModelFixture.NulByteModel }), RangeError);
       assert.equal(store.getSettings().maxRepliesPerCharacter, 5);
     } finally {
       store.close();
@@ -1963,8 +1980,8 @@ describe('SqliteStore schema upgrades', () => {
       store.close();
     }
     const expectedSchema = Object.freeze({
-      LatestVersion: 21,
-      Steps: Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]),
+      LatestVersion: 22,
+      Steps: Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]),
     });
     assert.equal(readUserVersion(dbPath), SchemaUpgrades.Latest);
     assert.equal(SchemaUpgrades.Latest, expectedSchema.LatestVersion);
@@ -9252,7 +9269,7 @@ const SECRET_PREMISE_STORE_SUITE = Object.freeze({
   DbName: 'v5-upgrade.sqlite',
   DropSecretPremiseSql: 'ALTER TABLE campaigns DROP COLUMN secret_premise',
   SetVersionFiveSql: 'PRAGMA user_version = 5',
-  ExpectedLatest: 21,
+  ExpectedLatest: 22,
   EmptyText: '',
   Newline: '\n',
   CampaignTitle: 'Lantern Harbor',
@@ -9375,7 +9392,7 @@ const WAVE_4_PROSE_STORE_SUITE = Object.freeze({
   TempPrefix: 'worlds-store-wave4-prose-',
   FullUpgradeDbName: 'v6-full-upgrade.sqlite',
   PartialUpgradeDbName: 'v6-partial-upgrade.sqlite',
-  ExpectedLatest: 21,
+  ExpectedLatest: 22,
   EmptyText: '',
   CampaignTitle: 'Ashen Spire',
   OtherCampaignTitle: 'Default Prose',
@@ -9828,7 +9845,7 @@ const V9_RETIRED_MODEL_UPGRADE_SUITE = Object.freeze({
   SelectCampaignModelsSql: 'SELECT models_json FROM campaigns WHERE id = ?',
   UpdateCampaignModelsSql: 'UPDATE campaigns SET models_json = ? WHERE id = ?',
   ModelsKey: 'models',
-  ExpectedLatest: 21,
+  ExpectedLatest: 22,
   ParentDir: '..',
   SrcDir: 'src',
   OpenRouterDir: 'openrouter',
@@ -11113,7 +11130,7 @@ const ENCOUNTER_NPC_PRESENCE_STORE_SUITE = Object.freeze({
   UpdateLegacySnapshotSql: 'UPDATE turns SET encounter_npcs_before_json = ? WHERE id = ?',
   ReadIndexSql: "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_encounter_npcs_campaign_presence'",
   MemoryDb: ':memory:',
-  ExpectedLatest: 21,
+  ExpectedLatest: 22,
   LabelActive: 'In scene',
   LabelRemote: 'Remote',
   LabelDeparted: 'Departed',
@@ -11450,7 +11467,7 @@ const REFUSAL_ROUTING_TASK1_STORE_SUITE = Object.freeze({
   TableInfoCampaignsSql: 'PRAGMA table_info(campaigns)',
   ContentCeilingColumn: 'content_ceiling',
   RefusalPolicyColumn: 'refusal_policy',
-  ExpectedLatest: 21,
+  ExpectedLatest: 22,
   EmptyModelsJson: '{}',
   EmptyText: '',
   WhitespaceText: '   ',
@@ -12900,7 +12917,7 @@ describe('Task B1: Schema v18 upgrade, brainRoundAutoApply/brainAutoApply, Recur
     MemoryDb: ':memory:',
     VersionSeventeen: 17,
     VersionEighteen: 18,
-    ExpectedLatest: 21,
+    ExpectedLatest: 22,
     DropV18ColumnsSql: `
       ALTER TABLE campaigns DROP COLUMN brain_auto_apply;
       ALTER TABLE brain_summaries DROP COLUMN scene_number;
@@ -13210,7 +13227,7 @@ describe('Task C1: Schema v19 upgrade & 3-tier knowledge depth store CRUD', () =
     DbName: 'v19-knowledge-depth.sqlite',
     MemoryDb: ':memory:',
     VersionNineteen: 19,
-    ExpectedLatestVersion: 21,
+    ExpectedLatestVersion: 22,
     DowngradeToV18Sql: `
       CREATE TABLE glossary_entries_v18 (
         id TEXT PRIMARY KEY,
@@ -13551,7 +13568,7 @@ describe('Task D1: CharacterCard hiddenFeaturesKnownBy, BrainRound hiddenFeature
     TempPrefix: 'worlds-v20-upgrade-',
     DbFileName: 'v19-to-v20.sqlite',
     VersionTwenty: 20,
-    ExpectedLatestVersion: 21,
+    ExpectedLatestVersion: 22,
     Zero: 0,
     One: 1,
     TurnLimit: 10,

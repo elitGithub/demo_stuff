@@ -140,9 +140,16 @@ export class ChatView {
     Input: 'input',
     Submit: 'submit',
     Error: 'error',
+    Keydown: 'keydown',
   });
   static #Tag = Object.freeze({
     Article: 'article',
+    Figure: 'figure',
+    Figcaption: 'figcaption',
+    Anchor: 'a',
+    Paragraph: 'p',
+    Details: 'details',
+    Summary: 'summary',
     Div: 'div',
     Span: 'span',
     Form: 'form',
@@ -152,6 +159,64 @@ export class ChatView {
     Textarea: 'textarea',
     Button: 'button',
     Img: 'img',
+  });
+  static #SceneImage = Object.freeze({
+    CardClass: 'scene-image-card',
+    HeaderClass: 'scene-image-card-header',
+    TitleClass: 'scene-image-card-title',
+    FocusClass: 'scene-image-card-focus',
+    MediaBtnClass: 'scene-image-media-btn',
+    MediaImgClass: 'scene-image-media',
+    ActionsClass: 'scene-image-card-actions',
+    PromptPanelClass: 'scene-image-prompt-panel',
+    PromptTextClass: 'scene-image-prompt-text',
+    MetaClass: 'item-meta',
+    LightboxClass: 'scene-image-lightbox',
+    LightboxPanelClass: 'scene-image-lightbox-panel',
+    LightboxHeaderClass: 'scene-image-lightbox-header',
+    LightboxCloseClass: 'btn btn-ghost btn-compact scene-image-lightbox-close',
+    LightboxImgClass: 'scene-image-lightbox-img',
+    LightboxDetailsClass: 'scene-image-lightbox-details',
+    DataImageIdAttr: 'data-scene-image-id',
+    DataImageTurnIdAttr: 'data-scene-image-turn-id',
+    AriaExpandedAttr: 'aria-expanded',
+    AriaControlsAttr: 'aria-controls',
+    AriaModalAttr: 'aria-modal',
+    DialogRole: 'dialog',
+    DownloadAttr: 'download',
+    EscapeKey: 'Escape',
+    PromptToggleIdPrefix: 'scene-image-prompt-toggle-',
+    PromptPanelIdPrefix: 'scene-image-prompt-panel-',
+    RegenBtnIdPrefix: 'scene-image-regen-',
+    ScenePrefix: 'Scene ',
+    SnapshotSuffix: ' · Visual snapshot',
+    FocusPrefix: 'Show me: ',
+    OpenFullSizeLabel: 'Open full-size scene image',
+    ViewerAriaLabel: 'Scene image viewer',
+    CloseViewerLabel: 'Close',
+    CloseViewerAriaLabel: 'Close scene image viewer',
+    AltPrefix: 'Scene ',
+    AltSuffix: ' visual snapshot',
+    PromptButtonText: 'Prompt',
+    PromptDetailsSummary: 'Prompt & details',
+    RegenerateButtonText: 'Tweak & regenerate',
+    DownloadButtonText: 'Download',
+    DeleteButtonText: 'Delete',
+    ModelPrefix: 'Model: ',
+    AspectPrefix: 'Aspect: ',
+    StylePrefix: 'Style: ',
+    RefsPrefix: 'Refs: ',
+    SafeLabel: 'Safe framing',
+    CommaSpace: ', ',
+    FilePrefix: 'scene-',
+    Hyphen: '-',
+    Dot: '.',
+    WebpMime: 'image/webp',
+    PngMime: 'image/png',
+    WebpExt: 'webp',
+    PngExt: 'png',
+    JpgExt: 'jpg',
+    ObjectType: 'object',
   });
   static #ThoughtsToggleClass = 'beat-thoughts-toggle';
   static #ThoughtsPanelClass = 'beat-thoughts';
@@ -172,10 +237,14 @@ export class ChatView {
   #onRequestDelete;
   #avatarUrlBuilder;
   #onOpenCharacterSheet;
+  #sceneImageUrlBuilder;
+  #onRegenerateSceneImage;
+  #onDeleteSceneImage;
 
   #hasCampaign = false;
   #campaignType = ChatView.#CampaignType.Ensemble;
   #turns = [];
+  #openingSceneImages = [];
   #totalTurns = 0;
   #nextCursor = null;
   #loadingEarlier = false;
@@ -184,6 +253,11 @@ export class ChatView {
   #currentSceneState = null;
   #liveEncounterNpcs = null;
   #expandedThoughts = new Set();
+  #expandedSceneImagePrompts = new Set();
+  #lightboxOverlay = null;
+  #lightboxImageId = null;
+  #lightboxKeyHandler = null;
+  #lightboxTrigger = null;
 
   #streamingState = null;
   #streamingBeatElements = new Map();
@@ -203,7 +277,7 @@ export class ChatView {
   #highlightedElement = null;
 
   /**
-   * @param {{container: HTMLElement, documentRef?: Document | null, onLoadEarlier: () => Promise<void> | void, onRegenerate: () => Promise<void> | void, onSaveEdit: (turnId: string, payload: {text: string, beatId: string | null}) => Promise<void>, onRequestDelete: () => void, avatarUrlBuilder?: ((characterId: string, updatedAt: string | null) => string) | null, onOpenCharacterSheet?: ((characterId: string, triggerElement: HTMLElement) => void) | null, highlightDurationMs?: number}} [options]
+   * @param {{container: HTMLElement, documentRef?: Document | null, onLoadEarlier: () => Promise<void> | void, onRegenerate: () => Promise<void> | void, onSaveEdit: (turnId: string, payload: {text: string, beatId: string | null}) => Promise<void>, onRequestDelete: () => void, avatarUrlBuilder?: ((characterId: string, updatedAt: string | null) => string) | null, onOpenCharacterSheet?: ((characterId: string, triggerElement: HTMLElement) => void) | null, sceneImageUrlBuilder?: ((imageId: string, updatedAt: string | null) => string) | null, onRegenerateSceneImage?: ((sceneImage: object, triggerElement: HTMLElement) => void) | null, onDeleteSceneImage?: ((sceneImage: object) => void) | null, highlightDurationMs?: number}} [options]
    * @throws {TypeError | RangeError}
    */
   constructor(options = {}) {
@@ -219,6 +293,9 @@ export class ChatView {
       onRequestDelete,
       avatarUrlBuilder = null,
       onOpenCharacterSheet = null,
+      sceneImageUrlBuilder = null,
+      onRegenerateSceneImage = null,
+      onDeleteSceneImage = null,
       highlightDurationMs = ChatView.#HighlightDurationMs,
     } = options;
     if (container === null || typeof container !== 'object') {
@@ -234,7 +311,10 @@ export class ChatView {
     }
     if (
       (avatarUrlBuilder !== null && typeof avatarUrlBuilder !== 'function') ||
-      (onOpenCharacterSheet !== null && typeof onOpenCharacterSheet !== 'function')
+      (onOpenCharacterSheet !== null && typeof onOpenCharacterSheet !== 'function') ||
+      (sceneImageUrlBuilder !== null && typeof sceneImageUrlBuilder !== 'function') ||
+      (onRegenerateSceneImage !== null && typeof onRegenerateSceneImage !== 'function') ||
+      (onDeleteSceneImage !== null && typeof onDeleteSceneImage !== 'function')
     ) {
       throw new TypeError('ChatView optional callbacks must be functions or null.');
     }
@@ -253,6 +333,9 @@ export class ChatView {
     this.#onRequestDelete = onRequestDelete;
     this.#avatarUrlBuilder = avatarUrlBuilder;
     this.#onOpenCharacterSheet = onOpenCharacterSheet;
+    this.#sceneImageUrlBuilder = sceneImageUrlBuilder;
+    this.#onRegenerateSceneImage = onRegenerateSceneImage;
+    this.#onDeleteSceneImage = onDeleteSceneImage;
     this.#highlightDurationMs = highlightDurationMs;
   }
 
@@ -289,6 +372,7 @@ export class ChatView {
     if (!this.#hasCampaign) {
       this.#campaignType = ChatView.#CampaignType.Ensemble;
       this.#turns = [];
+      this.#openingSceneImages = [];
       this.#totalTurns = ChatView.#Zero;
       this.#nextCursor = null;
       this.#currentSceneState = null;
@@ -300,6 +384,8 @@ export class ChatView {
       this.#streamingPlaceholderList = null;
       this.#clearEditState();
       this.#expandedThoughts.clear();
+      this.#expandedSceneImagePrompts.clear();
+      this.#closeLightbox({ restoreFocus: false });
     }
     this.render();
   }
@@ -346,28 +432,33 @@ export class ChatView {
   }
 
   /**
-   * @param {{items: Array<object>, total: number, nextCursor: number | null}} pageData
+   * @param {{items: Array<object>, total: number, nextCursor: number | null, openingSceneImages?: Array<object>}} pageData
    * @returns {void}
    */
-  setTurnsPage({ items, total, nextCursor }) {
+  setTurnsPage({ items, total, nextCursor, openingSceneImages = [] }) {
     const ascending = Array.isArray(items) ? [...items].sort((leftTurn, rightTurn) => leftTurn.seq - rightTurn.seq) : [];
     this.#turns = ascending;
     this.#totalTurns = Number.isInteger(total) ? total : ascending.length;
     this.#nextCursor = nextCursor ?? null;
+    this.#openingSceneImages = this.#nextCursor === null && Array.isArray(openingSceneImages)
+      ? [...openingSceneImages]
+      : [];
     this.#loadingEarlier = false;
     this.#clearEditState();
     this.#expandedThoughts.clear();
+    this.#expandedSceneImagePrompts.clear();
+    this.#closeLightbox({ restoreFocus: false });
     this.render();
     this.#scrollToBottom();
   }
 
   /**
-   * @param {{items: Array<object>, total: number, nextCursor: number | null}} pageData
+   * @param {{items: Array<object>, total: number, nextCursor: number | null, openingSceneImages?: Array<object>}} pageData
    * @returns {void}
    */
-  prependTurnsPage({ items, total, nextCursor }) {
-    const previousHeight = Number(this.#container.scrollHeight ?? 0);
-    const previousTop = Number(this.#container.scrollTop ?? 0);
+  prependTurnsPage({ items, total, nextCursor, openingSceneImages = [] }) {
+    const previousHeight = Number(this.#container.scrollHeight ?? ChatView.#Zero);
+    const previousTop = Number(this.#container.scrollTop ?? ChatView.#Zero);
 
     const existingIds = new Set(this.#turns.map((turn) => turn.id));
     const earlier = Array.isArray(items)
@@ -378,12 +469,280 @@ export class ChatView {
     this.#turns = [...earlier, ...this.#turns].sort((leftTurn, rightTurn) => leftTurn.seq - rightTurn.seq);
     this.#totalTurns = Number.isInteger(total) ? total : this.#turns.length;
     this.#nextCursor = nextCursor ?? null;
+    if (this.#nextCursor === null && Array.isArray(openingSceneImages)) {
+      this.#openingSceneImages = [...openingSceneImages];
+    }
     this.#loadingEarlier = false;
     this.render();
 
-    const nextHeight = Number(this.#container.scrollHeight ?? 0);
+    const nextHeight = Number(this.#container.scrollHeight ?? ChatView.#Zero);
     if (Number.isFinite(previousHeight) && Number.isFinite(nextHeight) && nextHeight > previousHeight) {
       this.#container.scrollTop = previousTop + (nextHeight - previousHeight);
+    }
+  }
+
+  /**
+   * @param {object} imageMeta
+   * @returns {void}
+   */
+  appendSceneImage(imageMeta) {
+    if (
+      imageMeta === null ||
+      typeof imageMeta !== ChatView.#SceneImage.ObjectType ||
+      typeof imageMeta.id !== ChatView.#StringType
+    ) {
+      return;
+    }
+    if (imageMeta.turnId === null || imageMeta.turnId === undefined) {
+      const existingIdx = this.#openingSceneImages.findIndex((entry) => entry.id === imageMeta.id);
+      if (existingIdx >= ChatView.#Zero) {
+        this.#openingSceneImages[existingIdx] = imageMeta;
+      } else {
+        this.#openingSceneImages = [...this.#openingSceneImages, imageMeta];
+      }
+    } else {
+      this.#turns = this.#turns.map((turn) => {
+        if (turn.id !== imageMeta.turnId) {
+          return turn;
+        }
+        const currentImages = Array.isArray(turn.sceneImages) ? [...turn.sceneImages] : [];
+        const existingIdx = currentImages.findIndex((entry) => entry.id === imageMeta.id);
+        if (existingIdx >= ChatView.#Zero) {
+          currentImages[existingIdx] = imageMeta;
+        } else {
+          currentImages.push(imageMeta);
+        }
+        return { ...turn, sceneImages: currentImages };
+      });
+    }
+    this.#renderPreservingScroll();
+  }
+
+  /**
+   * @param {object} imageMeta
+   * @returns {void}
+   */
+  updateSceneImage(imageMeta) {
+    if (
+      imageMeta === null ||
+      typeof imageMeta !== ChatView.#SceneImage.ObjectType ||
+      typeof imageMeta.id !== ChatView.#StringType
+    ) {
+      return;
+    }
+    this.#openingSceneImages = this.#openingSceneImages.map((entry) =>
+      entry.id === imageMeta.id ? imageMeta : entry,
+    );
+    this.#turns = this.#turns.map((turn) => {
+      if (!Array.isArray(turn.sceneImages) || !turn.sceneImages.some((entry) => entry.id === imageMeta.id)) {
+        return turn;
+      }
+      return {
+        ...turn,
+        sceneImages: turn.sceneImages.map((entry) => (entry.id === imageMeta.id ? imageMeta : entry)),
+      };
+    });
+    if (this.#lightboxImageId === imageMeta.id) {
+      this.#closeLightbox({ restoreFocus: false });
+    }
+    this.#renderPreservingScroll();
+  }
+
+  /**
+   * @param {string} imageId
+   * @returns {void}
+   */
+  removeSceneImage(imageId) {
+    if (typeof imageId !== ChatView.#StringType || imageId.length === ChatView.#Zero) {
+      return;
+    }
+    this.#openingSceneImages = this.#openingSceneImages.filter((entry) => entry.id !== imageId);
+    this.#turns = this.#turns.map((turn) => {
+      if (!Array.isArray(turn.sceneImages) || !turn.sceneImages.some((entry) => entry.id === imageId)) {
+        return turn;
+      }
+      return {
+        ...turn,
+        sceneImages: turn.sceneImages.filter((entry) => entry.id !== imageId),
+      };
+    });
+    this.#expandedSceneImagePrompts.delete(imageId);
+    if (this.#lightboxImageId === imageId) {
+      this.#closeLightbox({ restoreFocus: false });
+    }
+    this.#renderPreservingScroll();
+  }
+
+  /**
+   * @param {number} sceneNumber
+   * @param {{beforeImage?: object | null}} [options]
+   * @returns {object | null}
+   */
+  getLatestSceneImageForScene(sceneNumber, { beforeImage = null } = {}) {
+    if (!Number.isInteger(sceneNumber)) {
+      return null;
+    }
+    const beforeId = beforeImage !== null &&
+      typeof beforeImage === ChatView.#SceneImage.ObjectType &&
+      typeof beforeImage.id === ChatView.#StringType
+      ? beforeImage.id
+      : null;
+    const timelineImages = [];
+    for (const openingImage of this.#openingSceneImages) {
+      if (openingImage?.sceneNumber === sceneNumber) {
+        timelineImages.push(openingImage);
+      }
+    }
+    for (const turn of this.#turns) {
+      if (!Array.isArray(turn.sceneImages)) {
+        continue;
+      }
+      for (const turnImage of turn.sceneImages) {
+        if (turnImage?.sceneNumber === sceneNumber) {
+          timelineImages.push(turnImage);
+        }
+      }
+    }
+    if (beforeId === null) {
+      return timelineImages.length > ChatView.#Zero
+        ? timelineImages[timelineImages.length - ChatView.#One]
+        : null;
+    }
+    const earlierImages = [];
+    for (const entry of timelineImages) {
+      if (entry.id === beforeId) {
+        break;
+      }
+      earlierImages.push(entry);
+    }
+    if (earlierImages.length === ChatView.#Zero) {
+      return null;
+    }
+    const preferredId = typeof beforeImage.usedPreviousSceneImageId === ChatView.#StringType &&
+      beforeImage.usedPreviousSceneImageId.length > ChatView.#Zero
+      ? beforeImage.usedPreviousSceneImageId
+      : null;
+    if (preferredId !== null) {
+      const matchedPreferred = earlierImages.find((entry) => entry.id === preferredId) ?? null;
+      if (matchedPreferred !== null) {
+        return matchedPreferred;
+      }
+    }
+    return earlierImages[earlierImages.length - ChatView.#One];
+  }
+
+  /**
+   * @param {string} imageId
+   * @returns {void}
+   */
+  focusSceneImageAction(imageId) {
+    if (typeof imageId !== ChatView.#StringType || imageId.length === ChatView.#Zero) {
+      return;
+    }
+    const targetBtn = this.#container.querySelector(`#${ChatView.#SceneImage.RegenBtnIdPrefix}${imageId}`);
+    if (targetBtn !== null && typeof targetBtn.focus === ChatView.#FunctionType) {
+      targetBtn.focus({ preventScroll: true });
+    }
+  }
+
+  /**
+   * @param {object} imageMeta
+   * @param {HTMLElement | null} [triggerElement]
+   * @returns {void}
+   */
+  openSceneImageLightbox(imageMeta, triggerElement = null) {
+    if (
+      this.#documentRef === null ||
+      imageMeta === null ||
+      typeof imageMeta !== ChatView.#SceneImage.ObjectType
+    ) {
+      return;
+    }
+    const cfg = ChatView.#SceneImage;
+    this.#closeLightbox({ restoreFocus: false });
+
+    const imageUrl = this.#sceneImageUrlBuilder !== null
+      ? this.#sceneImageUrlBuilder(imageMeta.id, imageMeta.updatedAt ?? null)
+      : ChatView.#EmptyText;
+
+    const overlay = this.#documentRef.createElement(ChatView.#Tag.Div);
+    overlay.className = cfg.LightboxClass;
+    overlay.setAttribute(ChatView.#RoleAttr, cfg.DialogRole);
+    overlay.setAttribute(cfg.AriaModalAttr, ChatView.#TrueText);
+    overlay.setAttribute(ChatView.#AriaLabelAttr, cfg.ViewerAriaLabel);
+    overlay.addEventListener(ChatView.#Event.Click, (event) => {
+      if (event.target === overlay) {
+        this.#closeLightbox();
+      }
+    });
+
+    const panel = this.#documentRef.createElement(ChatView.#Tag.Div);
+    panel.className = cfg.LightboxPanelClass;
+
+    const header = this.#documentRef.createElement(ChatView.#Tag.Div);
+    header.className = cfg.LightboxHeaderClass;
+    const titleEl = this.#documentRef.createElement(ChatView.#Tag.Span);
+    titleEl.className = cfg.TitleClass;
+    titleEl.textContent = `${cfg.ScenePrefix}${imageMeta.sceneNumber}${cfg.SnapshotSuffix}`;
+
+    const closeBtn = this.#documentRef.createElement(ChatView.#Tag.Button);
+    closeBtn.type = ChatView.#ButtonType;
+    closeBtn.className = cfg.LightboxCloseClass;
+    closeBtn.textContent = cfg.CloseViewerLabel;
+    closeBtn.setAttribute(ChatView.#AriaLabelAttr, cfg.CloseViewerAriaLabel);
+    closeBtn.addEventListener(ChatView.#Event.Click, () => {
+      this.#closeLightbox();
+    });
+    header.append(titleEl, closeBtn);
+
+    const imgEl = this.#documentRef.createElement(ChatView.#Tag.Img);
+    imgEl.className = cfg.LightboxImgClass;
+    imgEl.src = imageUrl;
+    imgEl.alt = `${cfg.AltPrefix}${imageMeta.sceneNumber}${cfg.AltSuffix}`;
+
+    panel.append(header, imgEl);
+
+    if (typeof imageMeta.userFocus === ChatView.#StringType && imageMeta.userFocus.trim().length > ChatView.#Zero) {
+      const focusEl = this.#documentRef.createElement(ChatView.#Tag.Paragraph);
+      focusEl.className = cfg.FocusClass;
+      focusEl.textContent = `${cfg.FocusPrefix}${imageMeta.userFocus.trim()}`;
+      panel.append(focusEl);
+    }
+
+    const detailsEl = this.#documentRef.createElement(ChatView.#Tag.Details);
+    detailsEl.className = cfg.LightboxDetailsClass;
+    const summaryEl = this.#documentRef.createElement(ChatView.#Tag.Summary);
+    summaryEl.textContent = cfg.PromptDetailsSummary;
+    const promptBody = this.#documentRef.createElement(ChatView.#Tag.Paragraph);
+    promptBody.className = cfg.PromptTextClass;
+    promptBody.textContent = typeof imageMeta.prompt === ChatView.#StringType ? imageMeta.prompt : ChatView.#EmptyText;
+    const metaEl = this.#documentRef.createElement(ChatView.#Tag.Paragraph);
+    metaEl.className = cfg.MetaClass;
+    metaEl.textContent = this.#buildSceneImageDetailsMeta(imageMeta);
+    detailsEl.append(summaryEl, promptBody, metaEl);
+    panel.append(detailsEl);
+
+    overlay.append(panel);
+
+    const host = this.#documentRef.body ?? this.#container;
+    host.append(overlay);
+
+    this.#lightboxOverlay = overlay;
+    this.#lightboxImageId = imageMeta.id;
+    this.#lightboxTrigger = triggerElement;
+
+    if (typeof this.#documentRef.addEventListener === ChatView.#FunctionType) {
+      this.#lightboxKeyHandler = (event) => {
+        if (event.key === cfg.EscapeKey) {
+          event.preventDefault();
+          this.#closeLightbox();
+        }
+      };
+      this.#documentRef.addEventListener(ChatView.#Event.Keydown, this.#lightboxKeyHandler);
+    }
+
+    if (typeof closeBtn.focus === ChatView.#FunctionType) {
+      closeBtn.focus();
     }
   }
 
@@ -737,6 +1096,228 @@ export class ChatView {
    */
   destroy() {
     this.#clearTurnHighlight();
+    this.#closeLightbox({ restoreFocus: false });
+  }
+
+  /**
+   * @returns {void}
+   */
+  #renderPreservingScroll() {
+    const previousTop = Number(this.#container.scrollTop ?? ChatView.#Zero);
+    this.render();
+    if (Number.isFinite(previousTop)) {
+      this.#container.scrollTop = previousTop;
+    }
+  }
+
+  /**
+   * @param {{restoreFocus?: boolean}} [options]
+   * @returns {void}
+   */
+  #closeLightbox({ restoreFocus = true } = {}) {
+    if (
+      this.#lightboxKeyHandler !== null &&
+      this.#documentRef !== null &&
+      typeof this.#documentRef.removeEventListener === ChatView.#FunctionType
+    ) {
+      this.#documentRef.removeEventListener(ChatView.#Event.Keydown, this.#lightboxKeyHandler);
+    }
+    this.#lightboxKeyHandler = null;
+
+    const overlay = this.#lightboxOverlay;
+    this.#lightboxOverlay = null;
+    this.#lightboxImageId = null;
+    if (overlay !== null) {
+      if (typeof overlay.remove === ChatView.#FunctionType) {
+        overlay.remove();
+      } else if (
+        overlay.parentNode !== null &&
+        typeof overlay.parentNode.replaceChildren === ChatView.#FunctionType
+      ) {
+        const remaining = Array.from(overlay.parentNode.children).filter((child) => child !== overlay);
+        overlay.parentNode.replaceChildren(...remaining);
+      }
+    }
+
+    const trigger = this.#lightboxTrigger;
+    this.#lightboxTrigger = null;
+    if (restoreFocus && trigger !== null && typeof trigger.focus === ChatView.#FunctionType) {
+      trigger.focus();
+    }
+  }
+
+  /**
+   * @param {object} imageMeta
+   * @returns {string}
+   */
+  #buildSceneImageDetailsMeta(imageMeta) {
+    const cfg = ChatView.#SceneImage;
+    const parts = [];
+    if (typeof imageMeta.model === ChatView.#StringType && imageMeta.model.trim().length > ChatView.#Zero) {
+      parts.push(`${cfg.ModelPrefix}${imageMeta.model.trim()}`);
+    }
+    if (typeof imageMeta.aspectRatio === ChatView.#StringType && imageMeta.aspectRatio.trim().length > ChatView.#Zero) {
+      parts.push(`${cfg.AspectPrefix}${imageMeta.aspectRatio.trim()}`);
+    }
+    if (typeof imageMeta.stylePreset === ChatView.#StringType && imageMeta.stylePreset.trim().length > ChatView.#Zero) {
+      parts.push(`${cfg.StylePrefix}${imageMeta.stylePreset.trim()}`);
+    }
+    if (imageMeta.safeFraming === true) {
+      parts.push(cfg.SafeLabel);
+    }
+    if (Array.isArray(imageMeta.referenceCharacterIds) && imageMeta.referenceCharacterIds.length > ChatView.#Zero) {
+      const refNames = imageMeta.referenceCharacterIds.map((charId) => {
+        const matched = this.#charactersById.get(charId);
+        return matched !== undefined && typeof matched.name === ChatView.#StringType
+          ? matched.name
+          : charId;
+      });
+      parts.push(`${cfg.RefsPrefix}${refNames.join(cfg.CommaSpace)}`);
+    }
+    return parts.join(ChatView.#SceneChangeSeparator);
+  }
+
+  /**
+   * @param {object} imageMeta
+   * @returns {HTMLElement}
+   */
+  #createSceneImageCard(imageMeta) {
+    const cfg = ChatView.#SceneImage;
+    const figure = this.#documentRef.createElement(ChatView.#Tag.Figure);
+    figure.className = cfg.CardClass;
+    figure.setAttribute(cfg.DataImageIdAttr, String(imageMeta.id));
+    figure.setAttribute(
+      cfg.DataImageTurnIdAttr,
+      typeof imageMeta.turnId === ChatView.#StringType ? imageMeta.turnId : ChatView.#EmptyText,
+    );
+
+    const header = this.#documentRef.createElement(ChatView.#Tag.Figcaption);
+    header.className = cfg.HeaderClass;
+
+    const titleEl = this.#documentRef.createElement(ChatView.#Tag.Span);
+    titleEl.className = cfg.TitleClass;
+    titleEl.textContent = `${cfg.ScenePrefix}${imageMeta.sceneNumber}${cfg.SnapshotSuffix}`;
+    header.append(titleEl);
+
+    if (typeof imageMeta.userFocus === ChatView.#StringType && imageMeta.userFocus.trim().length > ChatView.#Zero) {
+      const focusEl = this.#documentRef.createElement(ChatView.#Tag.Span);
+      focusEl.className = cfg.FocusClass;
+      focusEl.textContent = `${cfg.FocusPrefix}${imageMeta.userFocus.trim()}`;
+      header.append(focusEl);
+    }
+    figure.append(header);
+
+    const imageUrl = this.#sceneImageUrlBuilder !== null
+      ? this.#sceneImageUrlBuilder(imageMeta.id, imageMeta.updatedAt ?? null)
+      : ChatView.#EmptyText;
+
+    const mediaBtn = this.#documentRef.createElement(ChatView.#Tag.Button);
+    mediaBtn.type = ChatView.#ButtonType;
+    mediaBtn.className = cfg.MediaBtnClass;
+    mediaBtn.setAttribute(ChatView.#AriaLabelAttr, cfg.OpenFullSizeLabel);
+    mediaBtn.addEventListener(ChatView.#Event.Click, () => {
+      this.openSceneImageLightbox(imageMeta, mediaBtn);
+    });
+
+    const imgEl = this.#documentRef.createElement(ChatView.#Tag.Img);
+    imgEl.className = cfg.MediaImgClass;
+    imgEl.src = imageUrl;
+    imgEl.alt = `${cfg.AltPrefix}${imageMeta.sceneNumber}${cfg.AltSuffix}`;
+    mediaBtn.append(imgEl);
+    figure.append(mediaBtn);
+
+    const actionsRow = this.#documentRef.createElement(ChatView.#Tag.Div);
+    actionsRow.className = cfg.ActionsClass;
+
+    const isExpanded = this.#expandedSceneImagePrompts.has(imageMeta.id);
+    const toggleId = `${cfg.PromptToggleIdPrefix}${imageMeta.id}`;
+    const panelId = `${cfg.PromptPanelIdPrefix}${imageMeta.id}`;
+
+    const promptBtn = this.#documentRef.createElement(ChatView.#Tag.Button);
+    promptBtn.id = toggleId;
+    promptBtn.type = ChatView.#ButtonType;
+    promptBtn.className = ChatView.#ButtonGhostCompactClass;
+    promptBtn.textContent = cfg.PromptButtonText;
+    promptBtn.setAttribute(cfg.AriaExpandedAttr, String(isExpanded));
+    promptBtn.setAttribute(cfg.AriaControlsAttr, panelId);
+    promptBtn.addEventListener(ChatView.#Event.Click, () => {
+      if (this.#expandedSceneImagePrompts.has(imageMeta.id)) {
+        this.#expandedSceneImagePrompts.delete(imageMeta.id);
+      } else {
+        this.#expandedSceneImagePrompts.add(imageMeta.id);
+      }
+      this.#renderPreservingScroll();
+      const restoredBtn = this.#container.querySelector(`#${toggleId}`);
+      if (restoredBtn !== null && typeof restoredBtn.focus === ChatView.#FunctionType) {
+        restoredBtn.focus({ preventScroll: true });
+      }
+    });
+    actionsRow.append(promptBtn);
+
+    const isDisabled = this.#actionBusy || this.#streamingState !== null;
+
+    if (this.#onRegenerateSceneImage !== null) {
+      const regenBtn = this.#documentRef.createElement(ChatView.#Tag.Button);
+      regenBtn.id = `${cfg.RegenBtnIdPrefix}${imageMeta.id}`;
+      regenBtn.type = ChatView.#ButtonType;
+      regenBtn.className = ChatView.#ButtonSecondaryCompactClass;
+      regenBtn.textContent = cfg.RegenerateButtonText;
+      regenBtn.disabled = isDisabled;
+      regenBtn.addEventListener(ChatView.#Event.Click, () => {
+        if (!this.#actionBusy && this.#streamingState === null) {
+          this.#onRegenerateSceneImage(imageMeta, regenBtn);
+        }
+      });
+      actionsRow.append(regenBtn);
+    }
+
+    const downloadLink = this.#documentRef.createElement(ChatView.#Tag.Anchor);
+    downloadLink.className = ChatView.#ButtonGhostCompactClass;
+    downloadLink.href = imageUrl;
+    const ext = imageMeta.mimeType === cfg.WebpMime
+      ? cfg.WebpExt
+      : (imageMeta.mimeType === cfg.PngMime ? cfg.PngExt : cfg.JpgExt);
+    downloadLink.setAttribute(
+      cfg.DownloadAttr,
+      `${cfg.FilePrefix}${imageMeta.sceneNumber}${cfg.Hyphen}${imageMeta.id}${cfg.Dot}${ext}`,
+    );
+    downloadLink.textContent = cfg.DownloadButtonText;
+    actionsRow.append(downloadLink);
+
+    if (this.#onDeleteSceneImage !== null) {
+      const deleteBtn = this.#documentRef.createElement(ChatView.#Tag.Button);
+      deleteBtn.type = ChatView.#ButtonType;
+      deleteBtn.className = ChatView.#ButtonDangerCompactClass;
+      deleteBtn.textContent = cfg.DeleteButtonText;
+      deleteBtn.disabled = isDisabled;
+      deleteBtn.addEventListener(ChatView.#Event.Click, () => {
+        if (!this.#actionBusy && this.#streamingState === null) {
+          this.#onDeleteSceneImage(imageMeta);
+        }
+      });
+      actionsRow.append(deleteBtn);
+    }
+
+    figure.append(actionsRow);
+
+    if (isExpanded) {
+      const promptPanel = this.#documentRef.createElement(ChatView.#Tag.Div);
+      promptPanel.id = panelId;
+      promptPanel.className = cfg.PromptPanelClass;
+
+      const promptText = this.#documentRef.createElement(ChatView.#Tag.Paragraph);
+      promptText.className = cfg.PromptTextClass;
+      promptText.textContent = typeof imageMeta.prompt === ChatView.#StringType ? imageMeta.prompt : ChatView.#EmptyText;
+
+      const metaLine = this.#documentRef.createElement(ChatView.#Tag.Paragraph);
+      metaLine.className = cfg.MetaClass;
+      metaLine.textContent = this.#buildSceneImageDetailsMeta(imageMeta);
+
+      promptPanel.append(promptText, metaLine);
+      figure.append(promptPanel);
+    }
+
+    return figure;
   }
 
   /**
@@ -820,8 +1401,19 @@ export class ChatView {
       copy.textContent = 'Add cast members in the Inspector or send your opening action below.';
       emptyBox.append(title, copy);
       nodes.push(emptyBox);
+      if (this.#nextCursor === null && this.#openingSceneImages.length > ChatView.#Zero) {
+        for (const openingImage of this.#openingSceneImages) {
+          nodes.push(this.#createSceneImageCard(openingImage));
+        }
+      }
       this.#container.replaceChildren(...nodes);
       return;
+    }
+
+    if (this.#nextCursor === null && this.#openingSceneImages.length > ChatView.#Zero) {
+      for (const openingImage of this.#openingSceneImages) {
+        nodes.push(this.#createSceneImageCard(openingImage));
+      }
     }
 
     const visibleTurns = this.#streamingState?.regenerating === true && this.#turns.length > 0 && this.#turns[this.#turns.length - 1].role === ChatView.#AssistantRole
@@ -1016,6 +1608,12 @@ export class ChatView {
         changePill.setAttribute(ChatView.#RoleAttr, ChatView.#StatusRole);
         changePill.textContent = annotation.changeItems.join(ChatView.#SceneChangeSeparator);
         nodes.push(changePill);
+      }
+
+      if (Array.isArray(turn.sceneImages) && turn.sceneImages.length > ChatView.#Zero) {
+        for (const turnImage of turn.sceneImages) {
+          nodes.push(this.#createSceneImageCard(turnImage));
+        }
       }
     }
 

@@ -157,6 +157,23 @@ export class WorldsApi {
     Zero: 0,
   });
 
+  static #SceneImages = Object.freeze({
+    Segment: 'scene-images',
+    DraftSegment: 'draft',
+    RenderSegment: 'render',
+    FileSegment: 'file',
+    MethodGet: 'GET',
+    MethodPost: 'POST',
+    MethodPut: 'PUT',
+    MethodDelete: 'DELETE',
+    DefaultLimit: 50,
+    LimitParam: 'limit',
+    BeforeIdParam: 'beforeId',
+    SceneNumberParam: 'sceneNumber',
+    StringType: 'string',
+    Zero: 0,
+  });
+
   #baseUrl;
   #csrfToken;
   #fetchImpl;
@@ -820,6 +837,136 @@ export class WorldsApi {
       `${this.#avatarPath(campaignId, characterId)}/${WorldsApi.#Avatar.GenerateSegment}`,
       { body: payload, signal },
     );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {Record<string, unknown>} [payload]
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{scenePrompt: string, styleSuffix: string, suggestedReferenceCharacterIds: Array<string>, availableReferences: Array<{id: string, name: string, avatarUpdatedAt: string | null}>, previousSceneImage: object | null, promptModel: string, usage: object}>}
+   * @throws {Error}
+   */
+  async draftSceneImagePrompt(campaignId, payload = {}, { signal = null } = {}) {
+    return await this.#requestJson(
+      WorldsApi.#SceneImages.MethodPost,
+      `${this.#sceneImagesPath(campaignId)}/${WorldsApi.#SceneImages.DraftSegment}`,
+      { body: payload, signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {Record<string, unknown>} payload
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{mimeType: string, dataBase64: string, byteLength: number, model: string, finalPrompt: string, appliedReferenceCharacterIds: Array<string>, usedPreviousSceneImageId: string | null, referencesSkippedReason: string | null, modelCapabilityUnknown: boolean, usage: object}>}
+   * @throws {Error}
+   */
+  async renderSceneImage(campaignId, payload, { signal = null } = {}) {
+    return await this.#requestJson(
+      WorldsApi.#SceneImages.MethodPost,
+      `${this.#sceneImagesPath(campaignId)}/${WorldsApi.#SceneImages.RenderSegment}`,
+      { body: payload, signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {Record<string, unknown>} payload
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{sceneImage: object}>}
+   * @throws {Error}
+   */
+  async createSceneImage(campaignId, payload, { signal = null } = {}) {
+    return await this.#requestJson(
+      WorldsApi.#SceneImages.MethodPost,
+      this.#sceneImagesPath(campaignId),
+      { body: payload, signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} imageId
+   * @param {Record<string, unknown>} payload
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{sceneImage: object}>}
+   * @throws {Error}
+   */
+  async updateSceneImage(campaignId, imageId, payload, { signal = null } = {}) {
+    return await this.#requestJson(
+      WorldsApi.#SceneImages.MethodPut,
+      this.#sceneImagesPath(campaignId, imageId),
+      { body: payload, signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} imageId
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{deleted: boolean, id: string}>}
+   * @throws {Error}
+   */
+  async deleteSceneImage(campaignId, imageId, { signal = null } = {}) {
+    return await this.#requestJson(
+      WorldsApi.#SceneImages.MethodDelete,
+      this.#sceneImagesPath(campaignId, imageId),
+      { signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{limit?: number, beforeId?: string | null, sceneNumber?: number | null, signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{items: Array<object>, total: number, nextCursor: string | null}>}
+   * @throws {Error}
+   */
+  async listSceneImages(
+    campaignId,
+    {
+      limit = WorldsApi.#SceneImages.DefaultLimit,
+      beforeId = null,
+      sceneNumber = null,
+      signal = null,
+    } = {},
+  ) {
+    const params = new URLSearchParams({
+      [WorldsApi.#SceneImages.LimitParam]: String(limit),
+    });
+    if (typeof beforeId === WorldsApi.#SceneImages.StringType && beforeId.trim().length > WorldsApi.#SceneImages.Zero) {
+      params.set(WorldsApi.#SceneImages.BeforeIdParam, beforeId.trim());
+    }
+    if (sceneNumber !== null && sceneNumber !== undefined) {
+      params.set(WorldsApi.#SceneImages.SceneNumberParam, String(sceneNumber));
+    }
+    return await this.#requestJson(
+      WorldsApi.#SceneImages.MethodGet,
+      `${this.#sceneImagesPath(campaignId)}?${params.toString()}`,
+      { signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} imageId
+   * @param {string | null} [updatedAt]
+   * @returns {string}
+   */
+  sceneImageFileUrl(campaignId, imageId, updatedAt = null) {
+    return this.#versionedUrl(
+      `${this.#sceneImagesPath(campaignId, imageId)}/${WorldsApi.#SceneImages.FileSegment}`,
+      updatedAt,
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string | null} [imageId]
+   * @returns {string}
+   */
+  #sceneImagesPath(campaignId, imageId = null) {
+    const basePath = `/api/campaigns/${encodeURIComponent(campaignId)}/${WorldsApi.#SceneImages.Segment}`;
+    return imageId === null ? basePath : `${basePath}/${encodeURIComponent(imageId)}`;
   }
 
   /**

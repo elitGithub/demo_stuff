@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS campaigns (
   time_roll_odds INTEGER NOT NULL DEFAULT 4 CHECK (time_roll_odds >= 0),
   models_json TEXT NOT NULL DEFAULT '{}',
   sampling_json TEXT NOT NULL DEFAULT '{}',
+  visual_style_json TEXT NOT NULL DEFAULT '{}',
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -432,3 +433,33 @@ CREATE TABLE IF NOT EXISTS campaign_builder_drafts (
 
 CREATE INDEX IF NOT EXISTS idx_campaign_builder_drafts_updated_at
   ON campaign_builder_drafts (updated_at DESC, id DESC);
+
+CREATE TABLE IF NOT EXISTS scene_images (
+  id TEXT PRIMARY KEY,
+  campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+  turn_id TEXT REFERENCES turns(id) ON DELETE CASCADE,
+  scene_number INTEGER NOT NULL CHECK (scene_number >= 1),
+  mime_type TEXT NOT NULL CHECK (mime_type IN ('image/webp', 'image/jpeg', 'image/png')),
+  image_blob BLOB NOT NULL,
+  byte_length INTEGER NOT NULL CHECK (byte_length > 0),
+  width INTEGER CHECK (width IS NULL OR width > 0),
+  height INTEGER CHECK (height IS NULL OR height > 0),
+  aspect_ratio TEXT NOT NULL CHECK (aspect_ratio IN ('16:9', '4:3', '1:1', '3:4', '9:16')),
+  user_focus TEXT NOT NULL DEFAULT '',
+  prompt TEXT NOT NULL CHECK (length(trim(prompt)) > 0),
+  style_preset TEXT NOT NULL DEFAULT 'painterly_fantasy',
+  custom_style TEXT NOT NULL DEFAULT '',
+  safe_framing INTEGER NOT NULL DEFAULT 1 CHECK (safe_framing IN (0, 1)),
+  model TEXT NOT NULL CHECK (length(trim(model)) > 0),
+  prompt_model TEXT NOT NULL DEFAULT '',
+  reference_character_ids_json TEXT NOT NULL DEFAULT '[]',
+  used_previous_scene_image_id TEXT REFERENCES scene_images(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_scene_images_campaign_turn
+  ON scene_images (campaign_id, turn_id, created_at ASC, id ASC);
+
+CREATE INDEX IF NOT EXISTS idx_scene_images_campaign_scene
+  ON scene_images (campaign_id, scene_number, created_at DESC, id DESC);

@@ -61,7 +61,7 @@ const Suite = Object.freeze({
   StatusOk: 200,
   StatusCreated: 201,
   StatusBadRequest: 400,
-  VersionTwentyOne: 21,
+  ExpectedLatestVersion: 22,
   InvalidAboutNumber: 123,
   OverlongAboutLength: 61,
   FillerChar: 'a',
@@ -568,7 +568,7 @@ describe('Relational Character Knowledge & EntryKind.Knowledge (Schema v21)', ()
 
       const upgraded = new SqliteStore(dbPath);
       try {
-        assert.equal(SchemaUpgrades.Latest, Suite.VersionTwentyOne);
+        assert.equal(SchemaUpgrades.Latest, Suite.ExpectedLatestVersion);
         assert.equal(upgraded.getLocalChangeSeq(), seqBeforeUpgrade);
 
         const reloadedGlossaryOne = upgraded.getGlossaryEntry(campaignA.id, glossaryOne.id);
@@ -600,7 +600,7 @@ describe('Relational Character Knowledge & EntryKind.Knowledge (Schema v21)', ()
 
         const inspectDb = new DatabaseSync(dbPath);
         try {
-          assert.equal(Number(inspectDb.prepare(Suite.PragmaUserVersionSql).get().user_version), Suite.VersionTwentyOne);
+          assert.equal(Number(inspectDb.prepare(Suite.PragmaUserVersionSql).get().user_version), Suite.ExpectedLatestVersion);
           assert.deepEqual(inspectDb.prepare(Suite.PragmaForeignKeyCheckSql).all(), []);
 
           const glossaryCols = inspectDb.prepare(Suite.TableInfoGlossarySql).all().map((column) => column.name);

@@ -7,6 +7,7 @@ import { describe, it } from 'node:test';
 import { LogFileRotator } from '../src/logging/LogFileRotator.mjs';
 import { ReplyLog } from '../src/openrouter/ReplyLog.mjs';
 import { ReplyLogAction } from '../src/openrouter/ReplyLogAction.mjs';
+import { ReplyLogReader } from '../src/openrouter/ReplyLogReader.mjs';
 import { ReplyLogRecordType } from '../src/openrouter/ReplyLogRecordType.mjs';
 import { ReplyLogTurnStatus } from '../src/openrouter/ReplyLogTurnStatus.mjs';
 import { ReplyStatus } from '../src/openrouter/ReplyStatus.mjs';
@@ -105,7 +106,7 @@ const REPLY_LOG_SUITE = Object.freeze({
   LongReplyPayload: 'A'.repeat(180),
   ExpectedRecordTypeValues: Object.freeze(['call', 'turn']),
   ExpectedTurnStatusValues: Object.freeze(['committed', 'failed', 'aborted']),
-  ExpectedActionCount: 31,
+  ExpectedActionCount: 34,
 });
 
 /**
@@ -689,5 +690,56 @@ describe('ReplyLog rotation, redaction, and non-fatal disk errors', () => {
         status: ReplyStatus.Ok,
       });
     });
+  });
+});
+
+const MULTIMODAL_LOG_READER_SUITE = Object.freeze({
+  LogDirName: 'multimodal-logs',
+  CampaignId: 'camp-multimodal-1',
+  CampaignTitle: 'Lantern Quay',
+  ModelName: 'google/gemini-2.5-flash-image-preview',
+  PromptText: 'Wide cinematic still of Lucia on the misty pier.',
+  RedactedUri: '[IMAGE_DATA_URI_REDACTED]',
+  ExpectedImagePlaceholder: '[image_url: [IMAGE_DATA_URI_REDACTED]]',
+  ForbiddenObjectText: '[object Object]',
+  RoleUser: 'user',
+  PartTypeText: 'text',
+  PartTypeImageUrl: 'image_url',
+  SummaryReply: 'Generated image/png (64 bytes), promptChars=48, refCount=1',
+});
+
+describe('ReplyLogReader multimodal requestMessages formatting', () => {
+  it('renders multimodal array requestMessages cleanly in plain and markdown --prompts output without [object Object]', (testContext) => {
+    const suite = MULTIMODAL_LOG_READER_SUITE;
+    const logDir = path.join(createTempDir(testContext), suite.LogDirName);
+    const replyLog = new ReplyLog({ logDir });
+    replyLog.append({
+      stage: SpendStage.Muse,
+      campaignId: suite.CampaignId,
+      campaignTitle: suite.CampaignTitle,
+      action: ReplyLogAction.GenerateSceneImage,
+      model: suite.ModelName,
+      status: ReplyStatus.Ok,
+      reply: suite.SummaryReply,
+      requestMessages: [{
+        role: suite.RoleUser,
+        content: [
+          { type: suite.PartTypeText, text: suite.PromptText },
+          { type: suite.PartTypeImageUrl, image_url: { url: suite.RedactedUri } },
+        ],
+      }],
+    });
+
+    const reader = new ReplyLogReader({ logDir });
+    const queryResult = reader.queryCampaign(suite.CampaignId);
+    const plainOutput = ReplyLogReader.formatTimeline(queryResult, { includePrompts: true });
+    assert.equal(plainOutput.includes(suite.PromptText), true);
+    assert.equal(plainOutput.includes(suite.ExpectedImagePlaceholder), true);
+    assert.equal(plainOutput.includes(suite.ForbiddenObjectText), false);
+
+    const markdownOutput = ReplyLogReader.formatTimeline(queryResult, { includePrompts: true, markdown: true });
+    assert.equal(markdownOutput.includes(suite.PromptText), true);
+    assert.equal(markdownOutput.includes(suite.ExpectedImagePlaceholder), true);
+    assert.equal(markdownOutput.includes(suite.ForbiddenObjectText), false);
   });
 });

@@ -3,7 +3,7 @@
 Date: 2026-12-17
 Spec: `docs/superpowers/specs/2026-12-17-world-knowledge-fact-scoping-design.md` (Approved 2026-12-17)
 Scope: `universe/worlds` (`RP #34`)
-Status: Approved (2026-12-17; Task 1 commit-ready, Task 2 pending)
+Status: Completed (2026-12-17; Task 1: 9b94535, Task 2 commit-ready)
 
 ## Execution Overview
 
@@ -13,7 +13,7 @@ Two self-contained tasks, each leaving the full test suite green and passing `co
   - New `CampaignKnowledgeDomains`, `ScribeAnswer` 4-tier scope + RP #33 citation parity, `ScribeRepairFeedback`, `ScribeLogCore`, `ScribeReplay` (flashback detection + `subjectDomains`), `ScribeKnowledge` (`open`, `buildSubjectDomains`, `presentAt`, `domainKnowers`, `listeners`, `audience`, `knows`, `about`), `ScribeService` (scene synthesis, `#loadDomainSources`, `describeChanges`), `PedantService` (`LEDGER` scope tags, Rule 1, `resolveFinding` fallbacks), and `TurnEngine.#recoverMissingScenes` domain replay.
   - Updates affected existing tests (`tests/scribe.test.mjs`, `tests/engine.test.mjs`, `tests/seed.test.mjs`) and adds comprehensive unit + Turn `#192`/`#194` regression tests.
 - **Task 2 — Scribe/BookPass Prompts, Director NPC Domain Seeding, Book HTTP API & Inspector UI**
-  - `ScribeAnalyzer` & `BookPassService` (`KNOWLEDGE DOMAINS:` + 4-tier `=== FACTS` rules + `LEDGER` scope markers), `ScribeService` passing `knowledgeDomains` into `ScribeAnalyzer`, `TurnEngine` replacing glossary-only domain loop with `CampaignKnowledgeDomains.collect`, `Director` tightened status/affiliation `NpcKnowledgeBaseRule` + uncapped campaign domains, `Router` `/api/campaigns/:id/book` `scope`/`domains`/search, and `InspectorDrawer` scope badges on Book cards & Findings `Active Rulings`.
+  - `ScribeAnalyzer` & `BookPassService` (`KNOWLEDGE DOMAINS:` + 4-tier `=== FACTS` rules + `LEDGER` scope markers), `ScribeService` passing `knowledgeDomains` into `ScribeAnalyzer`, `TurnEngine` replacing glossary-only domain loop with `CampaignKnowledgeDomains.collect`, `Director` tightened status/affiliation `NpcKnowledgeBaseRule` + uncapped campaign domains, `Router` `/api/campaigns/:id/memory` `scope`/`domains`/search, and `InspectorDrawer` scope badges on Book cards & Findings `Active Rulings`.
   - Updates `tests/stage5-hooks-lorebook-engine.test.mjs` and adds prompt, Director, BookPass, HTTP, and UI tests, plus ledger sync.
 
 ---

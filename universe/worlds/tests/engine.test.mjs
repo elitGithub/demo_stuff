@@ -29491,3 +29491,181 @@ describe(RP34_ENGINE_TASK1_SUITE.SuiteName, () => {
     }
   });
 });
+
+const RP34_ENGINE_TASK2_SUITE = Object.freeze({
+  Zero: 0,
+  One: 1,
+  TwentyFive: 25,
+  DomainPrefix: 'domain-',
+  UpperDuplicateDomain: 'DOMAIN-01',
+  PadWidth: 2,
+  PadChar: '0',
+  CommaSpace: ', ',
+  ModelMini: 'test/director-mini',
+  PlayerPrompt: 'We inspect the notice board near the square.',
+  GoalText: 'Look over the crowd.',
+  EmptyText: '',
+  ReplyShort: '<thoughts>Keep watch.</thoughts><reply>"Quiet tonight," Lize murmurs.</reply><next>none</next>',
+  ThoughtsSafe: 'Keep watch.',
+  LizeSlug: 'lize',
+  FrostSlug: 'frost',
+  CathedralDomain: 'cathedral',
+  GuildDomain: 'guild',
+  LawDomain: 'law',
+  ArcaneDomain: 'arcane',
+  GlossaryTerm: 'Charter Seal',
+  GlossaryDef: 'Royal wax stamp.',
+  NpcHandle: 'brother-aldous',
+  NpcName: 'Brother Aldous',
+  NpcRole: 'Cathedral lay-brother',
+  ScribeSubjectId: 'S1',
+  ScribeSubjectLabel: 'Cathedral',
+  ScribeFactId: 'F1',
+  ScribeCategoryRule: 'rule',
+  ScribeFactText: 'inquisitors answer only to the Arch-Abbot',
+  ExpectedRuleFragment: 'status, faction, church/order, guild, office, profession, or background',
+  ExpectedBackfillFragment: 'backfill them via <npc_update>',
+  ExpectedDomainsPrefix: 'Active campaign knowledge domains: ',
+  ExpectedFourDomainsSuffix: 'Active campaign knowledge domains: arcane, cathedral, guild, law.',
+  IdleEncounterRoll: Object.freeze({
+    triggered: false,
+    forced: false,
+    targetKind: null,
+    stance: null,
+    plausibilityRequired: false,
+  }),
+  TestDirectorDomainsUncapped: 'Director.planTurn includes status/faction NpcKnowledgeBaseRule, updated label, and >20 domains without truncation',
+  TestTurnEngineCollectsAllSources: 'TurnEngine forwards glossary, character, encounter NPC, and Scribe book domains into Director',
+});
+
+describe('RP #34 Task 2: Director NPC domain seeding & TurnEngine full campaign domain collection', () => {
+  it(RP34_ENGINE_TASK2_SUITE.TestDirectorDomainsUncapped, async () => {
+    const suite = RP34_ENGINE_TASK2_SUITE;
+    const fixture = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { store, campaign, frost, lize } = fixture;
+      const twentyFiveDomains = [];
+      for (let domainIndex = suite.One; domainIndex <= suite.TwentyFive; domainIndex += suite.One) {
+        twentyFiveDomains.push(
+          `${suite.DomainPrefix}${String(domainIndex).padStart(suite.PadWidth, suite.PadChar)}`,
+        );
+      }
+      const planText = buildTaggedDirectorPlan({
+        presentSlugs: [suite.FrostSlug, suite.LizeSlug],
+        pacing: Director.Settings.Pacing.FocusedOne,
+        responders: [{ slug: suite.LizeSlug, beatGoal: suite.GoalText }],
+        narratorDirective: suite.EmptyText,
+      });
+      const { client, calls } = createScriptedClient([{ text: planText }], { store });
+
+      await Director.planTurn({
+        campaign,
+        characters: [frost, lize],
+        preState: { ...campaign.sceneState, presentIds: [frost.id, lize.id], remoteIds: [] },
+        turnInput: suite.PlayerPrompt,
+        mode: TurnMode.Normal,
+        encounterRoll: suite.IdleEncounterRoll,
+        glossaryDomains: [...twentyFiveDomains, suite.UpperDuplicateDomain],
+        model: suite.ModelMini,
+        client,
+      });
+
+      assert.equal(calls.length, suite.One);
+      const directorSystem = calls[suite.Zero].payload.messages[suite.Zero].content;
+      assert.equal(directorSystem.includes(suite.ExpectedRuleFragment), true);
+      assert.equal(directorSystem.includes(suite.ExpectedBackfillFragment), true);
+      assert.equal(directorSystem.includes(suite.ExpectedDomainsPrefix), true);
+      const expectedJoined = `${suite.ExpectedDomainsPrefix}${twentyFiveDomains.join(suite.CommaSpace)}.`;
+      assert.equal(directorSystem.includes(expectedJoined), true);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it(RP34_ENGINE_TASK2_SUITE.TestTurnEngineCollectsAllSources, async () => {
+    const suite = RP34_ENGINE_TASK2_SUITE;
+    const fixture = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { store, campaign, frost, lize, collette } = fixture;
+      store.createGlossaryEntry(campaign.id, {
+        term: suite.GlossaryTerm,
+        definition: suite.GlossaryDef,
+        knowledgeDomains: [suite.ArcaneDomain],
+      });
+      store.updateCharacter(campaign.id, collette.id, {
+        knowledgeDomains: [suite.GuildDomain],
+      });
+      store.createEncounterNpc(campaign.id, {
+        handle: suite.NpcHandle,
+        name: suite.NpcName,
+        role: suite.NpcRole,
+        presence: EncounterNpcPresence.Active,
+        knowledgeDomains: [suite.LawDomain],
+      });
+
+      const planText = buildTaggedDirectorPlan({
+        presentSlugs: [suite.FrostSlug, suite.LizeSlug],
+        pacing: Director.Settings.Pacing.FocusedOne,
+        responders: [{ slug: suite.LizeSlug, beatGoal: suite.GoalText }],
+        narratorDirective: suite.EmptyText,
+      });
+      const { client, calls } = createScriptedClient(
+        [
+          { text: planText },
+          buildBrainStreamEntry({ thoughts: suite.ThoughtsSafe, reply: suite.ReplyShort }),
+        ],
+        { store },
+      );
+
+      const stubScribeService = {
+        loadState: () => ({
+          log: { read: {}, revision: suite.Zero },
+          state: {
+            subjects: [
+              { id: suite.ScribeSubjectId, label: suite.ScribeSubjectLabel, name: suite.ScribeSubjectLabel, kind: ScribeCategory.SubjectKinds.Place, aka: [], mergedInto: null },
+            ],
+            facts: [
+              {
+                id: suite.ScribeFactId,
+                subject: suite.ScribeSubjectId,
+                category: suite.ScribeCategoryRule,
+                target: null,
+                targetText: null,
+                text: suite.ScribeFactText,
+                position: suite.Zero,
+                origin: ScribeLogCore.Origin.Story,
+                status: ScribeReplay.Status.InForce,
+                scope: ScribeAnswer.Scope.Domain,
+                domains: [suite.CathedralDomain],
+                hidden: false,
+                told: [],
+                widened: null,
+              },
+            ],
+            threads: [],
+            scenes: [],
+            subjectDomains: {},
+          },
+        }),
+        updateMemory: async () => ({ updated: false }),
+      };
+
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: stubScribeService,
+        pedantService: null,
+        modelCatalog: createContextCatalog(),
+      });
+      await engine.runTurn({
+        campaignId: campaign.id,
+        text: suite.PlayerPrompt,
+      });
+
+      const directorSystem = calls[suite.Zero].payload.messages[suite.Zero].content;
+      assert.equal(directorSystem.includes(suite.ExpectedFourDomainsSuffix), true);
+    } finally {
+      fixture.store.close();
+    }
+  });
+});

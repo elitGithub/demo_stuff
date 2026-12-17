@@ -3,6 +3,7 @@ import { PlayerOverrules } from '../engine/PlayerOverrules.mjs';
 import { SpeakerLabel } from '../engine/SpeakerLabel.mjs';
 import { TagBlock } from '../engine/TagBlock.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
+import { ScribeAnswer } from './ScribeAnswer.mjs';
 import { ScribeCategory } from './ScribeCategory.mjs';
 import { ScribeIntakeAdapter } from './ScribeIntakeAdapter.mjs';
 import { ScribeLogCore } from './ScribeLogCore.mjs';
@@ -25,6 +26,7 @@ export const ScribeAnalyzer = Object.freeze({
       Profile: 'PLAYER CHARACTER PROFILE:',
       Premise: 'CAMPAIGN PREMISE:',
       SecretPremise: 'SECRET PREMISE (GM / player-only — mark any facts derived from here hidden unless revealed in-scene):',
+      KnowledgeDomains: 'KNOWLEDGE DOMAINS:',
       Subjects: 'SUBJECTS:',
       Ledger: 'LEDGER:',
       Scenes: 'LAST SCENES:',
@@ -54,6 +56,8 @@ export const ScribeAnalyzer = Object.freeze({
     Owner: ' (owner)',
     Pinned: ' pinned',
     Hidden: ' hidden',
+    Scene: ' scene',
+    DomainPrefix: ' domain: ',
     Stale: ' (check: the other side has changed)',
     EndedMark: ' ENDED',
     ClosedMark: ' CLOSED',
@@ -126,7 +130,7 @@ export const ScribeAnalyzer = Object.freeze({
       '',
       'You receive PLAYER CHARACTER, SUBJECTS (everyone and everything that has an entry), LEDGER (the facts now in force for the subjects named in the new messages), LAST SCENES, NIGHTS, OPEN THREADS, ENDED FACTS (facts on those same subjects that the story has ended, each with why and the message that ended it), CLOSED THREADS (each with how it resolved and the message that closed it) and the NEW MESSAGES.',
       "PLAYER CHARACTER PROFILE is the player's own description of their character; trust it for that character.",
-      'In the LEDGER each fact ends with (#n), the message that established it, or (owner) when the player added it by hand. After that it may be marked pinned, hidden, or (check: the other side has changed).',
+      'In the LEDGER each fact ends with (#n), the message that established it, or (owner) when the player added it by hand. After that it may be marked pinned, hidden, scene, domain: ..., or (check: the other side has changed).',
       '',
       'Use these blocks for new entries from NEW MESSAGES. Older book entries are context. Omit empty sections or write (none).',
       '',
@@ -136,6 +140,8 @@ export const ScribeAnalyzer = Object.freeze({
       'Name as the story writes it | Label of the known subject | #n',
       '=== FACTS',
       'Label | category | statement | #n',
+      'Label | category | statement | domain: tag1, tag2 | #n',
+      'Label | category | statement | scene | #n',
       'Label | category | statement | hidden | #n',
       '=== CHANGES',
       'F12 | Label | category | the new statement | #n',
@@ -192,9 +198,18 @@ export const ScribeAnalyzer = Object.freeze({
       "4. Subjects. Use a label from SUBJECTS exactly. For someone or something new, add a SUBJECTS line first; its kind is exactly one of character, group, place, item, world. If a new person has the same name as an existing subject, give them a label with a short distinguishing note in brackets, such as Oswin (Tamsin's uncle). A label never contains # or a comma. Give an entry to every named character who speaks or acts and to named places that are used. Unnamed passers-by get none.",
       "5. NAMES. When the story writes a known subject's name another way (a misspelling, a nickname, a first name alone, a full name used for the first time), do not make a new subject: write a NAMES line the first time, then use the known label. Never attach a surname-only or titled reference (such as Master Vane or Lady Reed) as a NAMES alias onto an absent subject who was not named by full name, first name, or an existing alias in that message — different people can share surnames, so create a separate SUBJECTS entry instead.",
       '6. Fixed attributes (kind, age, eyes, hair, build, skin). If a new statement repeats an existing fact, write nothing. For additional detail on the same fact, write a FULLER line in CHANGES. File a different account as a FACTS line with its source.',
-      "7. CHANGES is for what the story itself changes or ends: someone is promoted, scarred for good, loses a belonging, breaks a habit. Give the id from the LEDGER, then the subject's label and the category exactly as the LEDGER shows them. For status, location, role and relation you need no id: add the new fact in FACTS and it replaces the old one; write hidden on it when it is still a secret.",
-      "8. hidden. Mark a fact hidden when it is the subject's own thought, or something the subject conceals from everyone present. What a character learns, is told or is shown in a scene is not hidden: the scene's list of who was present decides who knows it. Something the narrator states that even its subject does not know is filed, hidden, under the one who does know it, or under the world when nobody does. Write a TOLD line when the new messages show a character being told or shown a fact the LEDGER marks hidden. One TOLD line per person. Write a CONCEALED: line in CHANGES when a previously open fact is actively disguised or hidden from newcomers (such as concealing a crest before entering town); prior knowers keep knowing it while newcomers do not until revealed via TOLD. A FULLER line keeps the hidden mark of the fact it extends; when the added detail is more secret than the fact, write it as a separate hidden fact instead.",
-      '9. A relation marked (check: the other side has changed) must be restated in FACTS as it stands now, hidden if it is marked hidden.',
+      "7. CHANGES is for what the story itself changes or ends: someone is promoted, scarred for good, loses a belonging, breaks a habit. Give the id from the LEDGER, then the subject's label and the category exactly as the LEDGER shows them. For status, location, role and relation you need no id: add the new fact in FACTS and it replaces the old one; write domain: ..., scene, or hidden on it when it is restricted.",
+      '8. Visibility scopes. Every FACTS line uses one of four scopes:',
+      '   - Default (no scope tag = public): common world knowledge, public geography, public decrees/notices, open reputations, and events anyone in the world or town could know — even when first mentioned indoors in a private room.',
+      '   - domain: tag1, tag2: specialist, institutional, faction, church, guild, noble-court, or local-insider knowledge known to anyone holding a matching domain plus witnesses present in the scene. Prefer exact tags from KNOWLEDGE DOMAINS when provided; introduce a short lowercase tag only for a new faction or specialty.',
+      '   - scene: confidential events, private conversations, deals, wounds, or disclosures behind closed doors known ONLY to the people present in that scene (never general world info mentioned during that conversation).',
+      "   - hidden: a subject's unspoken private thoughts, or a secret concealed even from others present in the room. Something the narrator states that even its subject does not know is filed, hidden, under the one who does know it, or under the world when nobody does.",
+      '   Write a TOLD line when the new messages show a character being told or shown a restricted fact (marked hidden, scene, or domain: ... in the LEDGER) that they did not yet know. One TOLD line per person. Write a CONCEALED: line in CHANGES when a previously open or domain fact is actively disguised or hidden from newcomers (such as concealing a crest before entering town); prior knowers keep knowing it while newcomers do not until revealed via TOLD. A FULLER line keeps the scope and domains of the fact it extends; when the added detail is narrower than the fact, write it as a separate more-restricted fact instead.',
+      '   Wrong (indoors public decree marked scene): Cathedral | feature | public inquiry seals posted at the Gate | scene | #12',
+      '   Right (public world fact, even mentioned indoors): Cathedral | feature | public inquiry seals posted at the Gate | #12',
+      '   Wrong (church-internal protocol marked public, or private-room confession marked public): Cathedral | rule | inquisitors answer only to the Arch-Abbot | #14; Halvard | background | confessed in the cellar to burning the ledger | #15',
+      '   Right (domain for faction protocol, scene for private-room confession): Cathedral | rule | inquisitors answer only to the Arch-Abbot | domain: cathedral | #14; Halvard | background | confessed in the cellar to burning the ledger | scene | #15',
+      '9. A relation marked (check: the other side has changed) must be restated in FACTS as it stands now, keeping hidden, scene, or domain: ... if marked.',
       "10. A fact marked pinned is the player's ruling. Write nothing that changes, ends, extends or contradicts it. A TOLD or CONCEALED line on it is still written.",
       '11. NIGHTS: only nights slept through and stated time skips. Conditions need no tidying: they expire at the next night by themselves.',
       '12. THREADS: something left hanging that the story could pick up later: a threat, a promise, a plan, a mystery, someone due back. A fact, a feeling or something already finished is not a thread. At most two new threads per stretch. Never repeat the open list.',
@@ -209,7 +224,7 @@ export const ScribeAnalyzer = Object.freeze({
       '',
       'The PLAYER NOTES below were written by the player. They are true and they outrank the story. Each line is numbered [#n].',
       'File what they say in the book. You receive PLAYER CHARACTER, SUBJECTS (everyone and everything that has an entry), LEDGER (the facts now in force for the subjects the notes name) and the PLAYER NOTES.',
-      'In the LEDGER each fact ends with (#n) or (owner), and may then be marked pinned or hidden.',
+      'In the LEDGER each fact ends with (#n) or (owner), and may then be marked pinned, hidden, scene, or domain: ....',
       '',
       'These blocks help organize the book. Include any other part of your reading in your own words.',
       '',
@@ -219,6 +234,8 @@ export const ScribeAnalyzer = Object.freeze({
       'Name as the notes write it | Label of the known subject | #n',
       '=== FACTS',
       'Label | category | statement | #n',
+      'Label | category | statement | domain: tag1, tag2 | #n',
+      'Label | category | statement | scene | #n',
       'Label | category | statement | hidden | #n',
       '=== CHANGES',
       'F12 | Label | category | the new statement | #n',
@@ -248,7 +265,7 @@ export const ScribeAnalyzer = Object.freeze({
       "3. When a note contradicts a fact in the LEDGER, or says it is no longer true, do not add a second fact: write a CHANGES line for that fact, with its id, the subject's label and the category exactly as the LEDGER shows them. When a note adds detail to a fact, write a FULLER line. A fact marked pinned is never changed.",
       '4. Use a label from SUBJECTS exactly. For someone or something new, add a SUBJECTS line first; its kind is exactly one of character, group, place, item, world. A label never contains # or a comma.',
       "5. When a note writes a known subject's name another way, write a NAMES line, then use the known label.",
-      '6. Mark a fact hidden when the note says it is a secret or known only to the subject.',
+      '6. Visibility scopes: leave public world facts untagged; mark faction or specialist knowledge domain: tag1, tag2 (preferring tags from KNOWLEDGE DOMAINS when provided), private in-scene disclosures scene, and secrets known only to the subject hidden.',
       '7. Keep the operator’s wording when a note falls outside these blocks.',
       `8. When a note ${PlayerOverrules.ScribeInstruction}`,
       ...ContentGuidance.logicLines(),
@@ -298,6 +315,34 @@ export const ScribeAnalyzer = Object.freeze({
       sections.push(ScribeAnalyzer.section(headings.SecretPremise, [trimmedSecretPremise]));
     }
     return sections.length === 0 ? TagBlock.Settings.NoLines : Object.freeze(sections);
+  },
+
+  /**
+   * @param {ReadonlyArray<string>} [knowledgeDomains]
+   * @returns {readonly string[]}
+   */
+  knowledgeDomainsSection(knowledgeDomains = []) {
+    const settings = ScribeAnalyzer.Settings;
+    if (!Array.isArray(knowledgeDomains) || knowledgeDomains.length === settings.Zero) {
+      return TagBlock.Settings.NoLines;
+    }
+    const domainSet = new Set();
+    for (const domain of knowledgeDomains) {
+      if (typeof domain !== settings.StringType) {
+        continue;
+      }
+      const cleaned = domain.trim().toLowerCase();
+      if (cleaned.length > settings.Zero) {
+        domainSet.add(cleaned);
+      }
+    }
+    if (domainSet.size === settings.Zero) {
+      return TagBlock.Settings.NoLines;
+    }
+    const normalizedDomains = [...domainSet].sort();
+    return Object.freeze([
+      ScribeAnalyzer.section(settings.Headings.KnowledgeDomains, [normalizedDomains.join(settings.Comma)]),
+    ]);
   },
 
   /**
@@ -507,8 +552,19 @@ export const ScribeAnalyzer = Object.freeze({
       if (fact.pinned) {
         line += settings.Pinned;
       }
-      if (fact.hidden && fact.widened !== ScribeLogCore.Settings.Everyone) {
-        line += settings.Hidden;
+      if (fact.widened !== ScribeLogCore.Settings.Everyone) {
+        const factScope = fact.scope ?? (fact.hidden ? ScribeAnswer.Scope.Hidden : ScribeAnswer.Scope.Public);
+        if (factScope === ScribeAnswer.Scope.Hidden || fact.hidden) {
+          line += settings.Hidden;
+        } else if (factScope === ScribeAnswer.Scope.Scene) {
+          line += settings.Scene;
+        } else if (
+          factScope === ScribeAnswer.Scope.Domain &&
+          Array.isArray(fact.domains) &&
+          fact.domains.length > settings.Zero
+        ) {
+          line += `${settings.DomainPrefix}${fact.domains.join(settings.Comma)}`;
+        }
       }
       if (stale.has(JSON.stringify([fact.subject, fact.target]))) {
         line += settings.Stale;
@@ -536,6 +592,7 @@ export const ScribeAnalyzer = Object.freeze({
    * @param {string | null} [profile]
    * @param {string} [premise]
    * @param {string} [secretPremise]
+   * @param {ReadonlyArray<string>} [knowledgeDomains]
    * @returns {string}
    * @throws {TypeError}
    */
@@ -546,6 +603,7 @@ export const ScribeAnalyzer = Object.freeze({
     profile = null,
     premise = ScribeAnalyzer.Settings.Nothing,
     secretPremise = ScribeAnalyzer.Settings.Nothing,
+    knowledgeDomains = [],
   ) {
     const settings = ScribeAnalyzer.Settings;
     const headings = settings.Headings;
@@ -662,6 +720,7 @@ export const ScribeAnalyzer = Object.freeze({
       named,
       ...profiled,
       ...ScribeAnalyzer.premised(premise, secretPremise),
+      ...ScribeAnalyzer.knowledgeDomainsSection(knowledgeDomains),
       ...known,
       ScribeAnalyzer.section(headings.Scenes, scenes),
       ScribeAnalyzer.section(headings.Nights, nights),
@@ -679,6 +738,7 @@ export const ScribeAnalyzer = Object.freeze({
    * @param {readonly object[]} notes
    * @param {string} [premise]
    * @param {string} [secretPremise]
+   * @param {ReadonlyArray<string>} [knowledgeDomains]
    * @returns {string}
    * @throws {TypeError}
    */
@@ -688,6 +748,7 @@ export const ScribeAnalyzer = Object.freeze({
     notes,
     premise = ScribeAnalyzer.Settings.Nothing,
     secretPremise = ScribeAnalyzer.Settings.Nothing,
+    knowledgeDomains = [],
   ) {
     const settings = ScribeAnalyzer.Settings;
     const text = notes.map((note) => note.text).join(settings.Newline);
@@ -697,6 +758,7 @@ export const ScribeAnalyzer = Object.freeze({
     return [
       named,
       ...ScribeAnalyzer.premised(premise, secretPremise),
+      ...ScribeAnalyzer.knowledgeDomainsSection(knowledgeDomains),
       ...known,
       ScribeAnalyzer.section(settings.Headings.Notes, lines),
     ].join(settings.BlankLine);

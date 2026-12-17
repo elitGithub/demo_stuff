@@ -1,0 +1,86 @@
+# Gameplay Findings Ledger (Found During Play)
+
+Created: 2026-12-17
+Scope: `universe/worlds`
+
+Separate observation log for defects, model quirks, and continuity leaks spotted during live playtests. Track recurrence counts and turn evidence here before promoting items to brainstorms or `docs/RP-TUNING-LEDGER.md` / `docs/MAJOR-TASKS-LEDGER.md`.
+
+## Summary Table
+
+| ID | Area | Finding | Hits | Last Seen | Status |
+|---|---|---|---:|---|---|
+| GF-01 | Scribe / BookPass | Stale `belonging` (`List`) facts survive after items are split, moved, or spent | 1 | 2026-12-17 (`6cc6fbfa` `#176` -> `#208`/`#210`) | Watching |
+| GF-02 | BookPass / OpenRouter | `book_pass` exhausts `maxTokens: 4500` on `deepseek/deepseek-v4.1-flash-1214` at `reasoning: low` | 3 | 2026-12-17 (`6cc6fbfa` `#203` x2, `#208`) | Watching |
+| GF-03 | Scribe / BookPass | Premature thread close, duplicate facts, stale locations/conditions, and one-off `ability` bloat | 2 | 2026-12-17 (`6cc6fbfa` `#208`, `#210`) | Watching |
+| GF-04 | BrainRound / BookPass | Premature secret knowledge leak & stale want in scene-end `brain_round` | 1 | 2026-12-17 (`6cc6fbfa` `#208` Lysandra) | Watching |
+| GF-05 | Narrator / BeatSplitter | Ensemble Narrator emits raw walk-on handles (`@handle:`) on fresh scenes | 1 | 2026-12-17 (`6cc6fbfa` `#203` first run) | Watching |
+| GF-06 | Director / SceneGate | `SceneGate` silently drops over-length Director `<fact>` entries (`invalid_text`) | 2 | 2026-12-17 (`6cc6fbfa` `#203` rerun, `#208`) | Watching |
+| GF-07 | Director / Model | `deepseek/deepseek-v4.1-flash-1017` Director loops beats, invents handles, and skips cast | 2 | 2026-12-17 (`6cc6fbfa` `#202`, `#203` first run) | Watching |
+| GF-08 | CharacterBrain / Model | `deepseek/deepseek-v4.1-flash-1214` omits `<thoughts>`/`<reply>` tags, slips disguise alias, or stalls | 3 | 2026-12-17 (`6cc6fbfa` `#204`, `#208`, `#210`) | Watching |
+
+---
+
+## Detailed Log
+
+### GF-01 — Stale `belonging` (`List`) facts survive after items are split, moved, or spent
+- **Status:** Watching
+- **Hits:** 1
+- **Root cause:** `belonging` is a multi-valued `List` category (`src/scribe/ScribeCategory.mjs:33`), so filing new belongings appends without retiring old ones. Retiring requires an explicit `ENDED:` row in `=== CHANGES`. `ScribeAnalyzer.mjs:195` only gives `"loses a belonging"` (not split/spent/moved/stored), `BookPassService.mjs:120` rule 2 does not mention belongings at all, and rule 6 (`:124`) restricts edits to citing a `#n` from the closing scene—leaving no later mechanism to reconcile contradictory ledger pairs.
+- **Occurrences:**
+  - **2026-12-17 — *Finally Unsealed* (`6cc6fbfa`), `#176` -> `#208` / `#210`** (`local/reply-logs/finally-unsealed-6cc6fbfa.jsonl:69,72,75,83`): Scribe filed `F618` (150 silver in Frost's void) and `F626` (50 silver in Lysandra's pouch) on `#176` without ending `F575` (`three hundred replicated silver sovereigns piled on the attic wash-stand, spilling against the stone pitcher`, `#154`). On `#208`, Narrator rendered the 300 coins back by the pitcher from `<story_state>`, Pedant passed it as canon (`F575` still active), and `#210` Director copied the pile into `<situation>`.
+
+### GF-02 — `book_pass` exhausts `maxTokens: 4500` on `deepseek/deepseek-v4.1-flash-1214` at `reasoning: low`
+- **Status:** Watching
+- **Hits:** 3
+- **Root cause:** Every scene-end `book_pass` on `deepseek/deepseek-v4.1-flash-1214` with `reasoning: low` and `maxTokens: 4500` spent all 4,500 completion tokens on hidden reasoning (`content: null`, `finishReason: length`), forcing `reasoning_fallback` (`reasoning: none`, `maxTokens: 2500`). Adds ~12–49s wasted latency per scene cut and degrades `book_pass` audit quality (feeds `GF-03` and `GF-04`).
+- **Occurrences:**
+  - **2026-12-17 — *Finally Unsealed* (`6cc6fbfa`), `#203` (first run)** (`finally-unsealed-6cc6fbfa.jsonl:38`, `worlds.log`): 48.7s wasted, `reasoning_tokens: 4500`, fell back to `reasoning: none`.
+  - **2026-12-17 — *Finally Unsealed* (`6cc6fbfa`), `#203` (rerun)** (`finally-unsealed-6cc6fbfa.jsonl:55`, `worlds.log`): 44.8s wasted, `reasoning_tokens: 4500`, fell back to `reasoning: none`.
+  - **2026-12-17 — *Finally Unsealed* (`6cc6fbfa`), `#208`** (`finally-unsealed-6cc6fbfa.jsonl:76`, `worlds.log`): 11.7s wasted, `reasoning_tokens: 4500`, fell back to `reasoning: none` (32.0s).
+
+### GF-03 — Premature thread close, duplicate facts, stale locations/conditions, and one-off `ability` bloat
+- **Status:** Watching
+- **Hits:** 2
+- **Root cause:** `book_pass` running on `reasoning: none` fallback (after `GF-02`) re-filed facts already added during the scene and closed an active time-gated thread prematurely. Per-turn Scribe (`deepseek/deepseek-v4.1-flash-1017`) also filed one-off conversational remarks as permanent `ability` facts, and older `location`/`condition`/`ability` entries accumulated without cleanup.
+- **Occurrences:**
+  - **2026-12-17 — *Finally Unsealed* (`6cc6fbfa`), `#208` `book_pass`** (`finally-unsealed-6cc6fbfa.jsonl:77`): Prematurely closed `T179` (*Garrow's tally-board did not come up short*) before the second bell even rang (while `#208`–`#210` actively revolved around the second-bell count), and duplicated Frost's writ-swap `ability` and Garrow's unclaimed-chit `trait` already filed on `#206`. Active ledger on `#208` also showed 4 near-identical copies of Frost's obscurity-field `ability`, stale `location` entries (`Glass-Fissure Vault`, `silt-crusher's den`), and stale `condition` (`visibly atrophied and emaciated`).
+  - **2026-12-17 — *Finally Unsealed* (`6cc6fbfa`), `#210` Scribe** (`finally-unsealed-6cc6fbfa.jsonl:87`): Filed two one-off Taryn lines (aging vellum in flour/ash; Guild finder's fee rule) as permanent `ability` facts, and emitted 4 `ENDED` rows with glued `(#207)` citations (tolerated by `RP #33`).
+
+### GF-04 — Premature secret knowledge leak & stale want in scene-end `brain_round`
+- **Status:** Watching
+- **Hits:** 1
+- **Root cause:** Two leaks on Scene 13 close (`#203`–`#206`): (1) Turn `#208` `book_pass` wrongly emitted `TOLD` on `F768` (`Marillion Gorge writ`) for Lysandra and Taryn on `#206` before Frost revealed it in `#207`; (2) `brain_round` received Frost's raw `#205` stealth narration verbatim (`"heavy vellum bearing the cracked red wax of three stars. The Marillion Gorge... quiet nudging of probabilities"`).
+- **Occurrences:**
+  - **2026-12-17 — *Finally Unsealed* (`6cc6fbfa`), `#208` `brain_round` (Lysandra, `deepseek/deepseek-v4.1-flash-1017`)** (`finally-unsealed-6cc6fbfa.jsonl:78`): Added `<add kind="knowledge" about="the Marillion Gorge writ">` naming the Marillion Gorge writ, three stars, and Frost's probability nudge inside Scene 13 memory (before `#207`), and replaced `e24` with a stale want (*"Get the brute-glands onto Corve's scales"*—after Corve's shop was already done and charmed in `#193`).
+
+### GF-05 — Ensemble Narrator emits raw walk-on handles (`@handle:`) on fresh scenes
+- **Status:** Watching
+- **Hits:** 1
+- **Root cause:** On `scene changed="yes"`, Narrator has empty `historyMessages` (no prior `@Display Name:` examples). Prompts expose handles in `Walk-on beats:` (`TurnEngine.mjs:3345-3353`: `- Mab Fenwick (guild-porter-mab):`) and `<active_encounters>` (`[handle: guild-porter-mab]`), and `NarratorBeatSplitter.mjs:291-300` stores `@Label:` verbatim as `speakerName` without resolving handles back to display names.
+- **Occurrences:**
+  - **2026-12-17 — *Finally Unsealed* (`6cc6fbfa`), `#203` (first run, `deepseek/deepseek-v4.1-flash-1214`, `reasoning: minimal`)** (`finally-unsealed-6cc6fbfa.jsonl:36,49`): Emitted `@guild-porter-mab:`, `@chit-writer-osk:`, `@perrin-voss:` as beat headers; committed and rendered as raw slugs. Did not recur on `#203` rerun–`#208` after switching Composer to `reasoning: low`.
+
+### GF-06 — `SceneGate` silently drops over-length Director `<fact>` entries (`invalid_text`)
+- **Status:** Watching
+- **Hits:** 2
+- **Root cause:** `google/gemini-4-argon` writes detailed multi-clause `<fact>` sentences (~245–275 chars) that exceed `SceneGate`'s fact text length limit; `SceneGate` rejects them (`invalid_text`) and drops the fact without triggering a replan.
+- **Occurrences:**
+  - **2026-12-17 — *Finally Unsealed* (`6cc6fbfa`), `#203` rerun** (`finally-unsealed-6cc6fbfa.jsonl:50`, `worlds.log`): `scullery-entry` (272 chars) rejected with `invalid_text`.
+  - **2026-12-17 — *Finally Unsealed* (`6cc6fbfa`), `#208`** (`finally-unsealed-6cc6fbfa.jsonl:71`, `worlds.log`): `marillion_writ_revealed` (247 chars) rejected with `invalid_text`.
+
+### GF-07 — `deepseek/deepseek-v4.1-flash-1017` Director loops beats, invents handles, and skips cast
+- **Status:** Watching (model note; mitigated by switching Director to `google/gemini-4-argon`, which costs `~$0.085/turn` vs `~$0.0016/turn`)
+- **Hits:** 2
+- **Root cause:** Model quality failure at `reasoning: minimal` on dense Ensemble state.
+- **Occurrences:**
+  - **2026-12-17 — *Finally Unsealed* (`6cc6fbfa`), `#202`** (`finally-unsealed-6cc6fbfa.jsonl:28-29`, `worlds.log`): Emitted unknown handle `osk-tandy` (instead of `chit-writer-osk`) and blocked `<fact_drop key="frost-unremarked"/>`, triggering `director_gate_replan`.
+  - **2026-12-17 — *Finally Unsealed* (`6cc6fbfa`), `#203` (first run)** (`finally-unsealed-6cc6fbfa.jsonl:35,49`): Repeated Turn `#202`'s Mab (Garrow deaf ear / head-count groat) and Osk (writeman chit / six silver) beats verbatim despite `#202` being in its prompt, and routed 0 cast responders (`responders: []`) / 3 walk-ons. (Note: even `google/gemini-4-argon` on `#203` rerun had one minor Mab arrival reminder echo, but advanced the scene cleanly.)
+
+### GF-08 — `CharacterBrain` (`deepseek/deepseek-v4.1-flash-1214`) omits `<thoughts>`/`<reply>` tags, slips disguise alias, or stalls
+- **Status:** Watching
+- **Hits:** 3
+- **Root cause:** Minor format/model drift on `deepseek/deepseek-v4.1-flash-1214` (`reasoning: low`) and occasional upstream latency spikes.
+- **Occurrences:**
+  - **2026-12-17 — *Finally Unsealed* (`6cc6fbfa`), `#204` Taryn** (`finally-unsealed-6cc6fbfa.jsonl:60`): Upstream stall of `31.5s` (normal `3–5s`).
+  - **2026-12-17 — *Finally Unsealed* (`6cc6fbfa`), `#208` Lysandra** (`finally-unsealed-6cc6fbfa.jsonl:73`): Omitted both `<thoughts>` and `<reply>` wrapper tags (parsed as raw prose) and still called Frost `"Master Scurcurry"` right after he dropped his disguise indoors.
+  - **2026-12-17 — *Finally Unsealed* (`6cc6fbfa`), `#210` Lysandra** (`finally-unsealed-6cc6fbfa.jsonl:84`): Omitted `<thoughts>` tag (emitted `<reply>` + `<next>` only).

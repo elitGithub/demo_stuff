@@ -1,3 +1,4 @@
+import { CampaignKnowledgeDomains } from '../engine/CampaignKnowledgeDomains.mjs';
 import { ContentGuidance } from '../engine/ContentGuidance.mjs';
 import { PlayerMessageReader } from '../engine/PlayerMessageReader.mjs';
 import { RequestBudget } from '../engine/RequestBudget.mjs';
@@ -26,8 +27,8 @@ import { ScribeText } from './ScribeText.mjs';
 export class ScribeService {
   static Settings = Object.freeze({
     MaxBatchTurns: 20,
-    MaxOutputTokens: 2500,
-    MaxReasoningHeadroom: 2000,
+    MaxOutputTokens: 6500,
+    MaxReasoningHeadroom: 8000,
     AbortMessage: 'Scribe update aborted.',
     ReadResultStatus: 'read',
     RepairLines: Object.freeze([
@@ -161,6 +162,27 @@ export class ScribeService {
     return Object.freeze({
       characters,
       encounterNpcs,
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{characters?: ReadonlyArray<object>, encounterNpcs?: ReadonlyArray<object>}} domainSources
+   * @param {object | null} scribeState
+   * @returns {readonly string[]}
+   * @throws {TypeError}
+   */
+  #collectKnowledgeDomains(campaignId, domainSources, scribeState) {
+    const defaults = ScribeService.#Defaults;
+    const glossaryEntries =
+      typeof this.#store.listAllGlossaryEntries === defaults.FunctionType
+        ? this.#store.listAllGlossaryEntries(campaignId)
+        : [];
+    return CampaignKnowledgeDomains.collect({
+      glossaryEntries,
+      characters: domainSources.characters,
+      encounterNpcs: domainSources.encounterNpcs,
+      scribeState,
     });
   }
 
@@ -1296,6 +1318,7 @@ export class ScribeService {
       AbortError.throwIfAborted(signal, ScribeService.Settings.AbortMessage);
 
       const batchEnd = Math.min(unreadTurns.length, cursor + batchCeiling);
+      const knowledgeDomains = this.#collectKnowledgeDomains(campaignId, domainSources, state);
 
       /**
        * @param {string} attemptModel
@@ -1316,7 +1339,15 @@ export class ScribeService {
           const candidateTurns = unreadTurns.slice(cursor, batchEdge);
           const candidateIds = new Set(candidateTurns.map((turn) => turn.id));
           const candidateMessages = messages.filter((message) => candidateIds.has(message.id));
-          const candidatePrompt = ScribeAnalyzer.input(state, player, candidateMessages, profile, premise, secretPremise);
+          const candidatePrompt = ScribeAnalyzer.input(
+            state,
+            player,
+            candidateMessages,
+            profile,
+            premise,
+            secretPremise,
+            knowledgeDomains,
+          );
           const candidateRepairPrompt = FormatRepair.buildUserPrompt({
             repairInstructions: settings.RepairLines,
             invalidOutput: analyzerSettings.Nothing,
@@ -1537,6 +1568,8 @@ export class ScribeService {
 
     const model = await this.#resolveModel(campaignId);
     const loaded = this.loadState(campaignId);
+    const domainSources = this.#loadDomainSources(campaignId);
+    const knowledgeDomains = this.#collectKnowledgeDomains(campaignId, domainSources, loaded.state);
     const latestTurn = loaded.turns.at(-1) ?? null;
     const anchorPosition = latestTurn?.seq ?? 0;
     const anchorId = latestTurn?.id ?? null;
@@ -1548,6 +1581,7 @@ export class ScribeService {
       [{ text: instruction.trim(), position: promptPosition }],
       loaded.premise,
       loaded.secretPremise,
+      knowledgeDomains,
     );
 
     const storeSettings = this.#store.getSettings();
@@ -1600,7 +1634,6 @@ export class ScribeService {
     );
 
     const previewLog = structuredClone(loaded.log);
-    const domainSources = this.#loadDomainSources(campaignId);
     const charactersById = new Map(domainSources.characters.map((character) => [character.id, character]));
     const applied = this.#applyTellOperations(previewLog, loaded.state, operations, loaded.turns, loaded.messages, {
       anchorPosition,

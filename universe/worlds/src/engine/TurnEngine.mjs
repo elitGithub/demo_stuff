@@ -34,6 +34,7 @@ import { SpendStage } from '../store/enums/SpendStage.mjs';
 import { TimeOfDay } from '../store/enums/TimeOfDay.mjs';
 import { TurnMode } from '../store/enums/TurnMode.mjs';
 import { TurnRole } from '../store/enums/TurnRole.mjs';
+import { CampaignKnowledgeDomains } from './CampaignKnowledgeDomains.mjs';
 import { CampaignTypeProfile } from './CampaignTypeProfile.mjs';
 import { CampaignHookRoster } from './CampaignHookRoster.mjs';
 import { CastNameMatcher } from './CastNameMatcher.mjs';
@@ -5164,22 +5165,15 @@ export class TurnEngine {
         })
       : SceneWants.Settings.NoLines;
     const glossaryEntries = this.#store.listAllGlossaryEntries(campaign.id);
-    const glossaryDomainSet = new Set();
-    for (const glossaryEntry of glossaryEntries) {
-      if (!Array.isArray(glossaryEntry.knowledgeDomains)) {
-        continue;
-      }
-      for (const domain of glossaryEntry.knowledgeDomains) {
-        if (typeof domain !== engineSettings.StringType) {
-          continue;
-        }
-        const cleanedDomain = domain.trim().toLowerCase();
-        if (cleanedDomain.length > engineSettings.Zero) {
-          glossaryDomainSet.add(cleanedDomain);
-        }
-      }
-    }
-    const glossaryDomains = Object.freeze([...glossaryDomainSet].sort());
+    const domainEncounterNpcs = typeof this.#store.listAllEncounterNpcs === engineSettings.FunctionType
+      ? this.#store.listAllEncounterNpcs(campaign.id)
+      : workingPreEncounterNpcs;
+    const glossaryDomains = CampaignKnowledgeDomains.collect({
+      glossaryEntries,
+      characters: nonArchivedChars,
+      encounterNpcs: domainEncounterNpcs,
+      scribeState,
+    });
 
     this.#throwIfAborted(signal);
 

@@ -213,8 +213,8 @@ export class Director {
     SpeakerPrefixPattern: /^([^:\r\n]+):[ \t]*(.*)$/,
     EmptyEncounterInputCue: '[Forced encounter trigger — no player message; introduce the rolled encounter naturally into the current scene]',
     BehaviouralPersonalityRule: 'NPC personality (manner, wants, limit): When adding an NPC via <npc_add>, describe manner by concrete observable behaviour (never bare adjectives like "sleazy"), wants as what they are after in this scene, and limit as a concrete line they will not cross (e.g. manner="oily flattery, upsells everything" wants="push the price up before handing over the key" limit="keeps a deal once coin is paid"). For existing active or remote NPCs in <scene_roster> with blank manner, wants, or limit, fill them via <npc_update>.',
-    NpcKnowledgeBaseRule: 'NPC knowledge domains (knowledge): When adding or updating a non-major NPC via <npc_add> or <npc_update>, assign comma-separated specialist knowledge domains matching their profession or background (leave blank for ordinary civilians who know only common world lore).',
-    NpcKnowledgeDomainsSuffixPrefix: ' Active campaign glossary domains: ',
+    NpcKnowledgeBaseRule: 'NPC knowledge domains (knowledge): When adding a non-major NPC via <npc_add>, ALWAYS assign comma-separated knowledge domains matching their status, faction, church/order, guild, office, profession, or background (for example, a lay-brother or priest of a church gets that church/religion domain, a guild factor gets trade/guild, a city watchman gets law/guard; leave blank ONLY for ordinary civilians with no faction, institutional, or specialist standing). For existing active or remote NPCs in <scene_roster> whose role or affiliation implies domains while knowledge is blank, backfill them via <npc_update>.',
+    NpcKnowledgeDomainsSuffixPrefix: ' Active campaign knowledge domains: ',
     NpcKnowledgeDomainsSuffixEnd: '.',
     GlossaryDomainsTypeError: 'glossaryDomains must be an array of strings.',
     SceneAwareStanceRule: 'Scene-checked encounter stance: When no forcedRelation is set, treat encounterRoll.stance as a scene-checked baseline, not a rigid mandate—weigh current location, scene visibility (public/private), busy level, and story context. In safe or controlled spaces (such as the player\'s own room in their castle, a friendly home, or a guarded ally hub), downgrade an enemy or hostile roll to a neutral, curious, or friendly arrival unless active story threats (ongoing siege, active bounty/assassin plot, enemy territory) make hostility plausible.',
@@ -770,7 +770,14 @@ export class Director {
     ) {
       throw new TypeError(settings.GlossaryDomainsTypeError);
     }
-    const normalizedGlossaryDomains = EncounterNpcRoster.parseKnowledgeDomains(glossaryDomains);
+    const normalizedDomainSet = new Set();
+    for (const domain of glossaryDomains) {
+      const cleanedDomain = domain.trim().toLowerCase();
+      if (cleanedDomain.length > settings.Zero) {
+        normalizedDomainSet.add(cleanedDomain);
+      }
+    }
+    const normalizedGlossaryDomains = [...normalizedDomainSet];
     const npcKnowledgeRule = normalizedGlossaryDomains.length > settings.Zero
       ? `${settings.NpcKnowledgeBaseRule}${settings.NpcKnowledgeDomainsSuffixPrefix}${normalizedGlossaryDomains.join(settings.CommaSpaceSeparator)}${settings.NpcKnowledgeDomainsSuffixEnd}`
       : settings.NpcKnowledgeBaseRule;

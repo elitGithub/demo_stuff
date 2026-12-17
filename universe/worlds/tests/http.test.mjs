@@ -17642,3 +17642,186 @@ describe(TASK_D2_HTTP_CONCEAL_SUITE.SuiteName, () => {
       releaseScribe.open();
   });
 });
+
+const RP34_HTTP_TASK2_SUITE = Object.freeze({
+  Zero: 0,
+  One: 1,
+  StatusOk: 200,
+  StatusCreated: 201,
+  MethodPost: 'POST',
+  OriginHeader: 'origin',
+  CsrfHeader: 'x-worlds-csrf',
+  ContentTypeHeader: 'content-type',
+  JsonMime: 'application/json',
+  CampaignsPath: '/api/campaigns',
+  CharactersSegment: 'characters',
+  MemoryFactsQuery: '/memory?section=facts',
+  MemoryQueryCathedral: '/memory?section=facts&query=cathedral',
+  MemoryQueryScene: '/memory?section=facts&query=scene',
+  CampaignTitle: 'RP34 Book Scope API',
+  PlayerSlug: 'frost',
+  PlayerName: 'Frost',
+  TarynSlug: 'taryn',
+  TarynName: 'Taryn',
+  CathedralDomain: 'cathedral',
+  LawDomain: 'law',
+  CategoryFeature: 'feature',
+  CategoryRule: 'rule',
+  CategoryBackground: 'background',
+  PublicText: 'stone archways span the river bridge',
+  DomainText: 'inquisitors answer only to the Arch-Abbot',
+  SceneText: 'quiet pact sworn behind the bolted door',
+  HiddenText: 'secret cipher hidden under the ring',
+  DirectorModel: 'test/director-model',
+  ComposerModel: 'test/composer-model',
+});
+
+describe('RP #34 Task 2: GET /api/campaigns/:id/memory scope, domains & query search', () => {
+  it('returns scope and domains for all 4 fact scopes and matches domains and scope in ?query=', async (testContext) => {
+    const suite = RP34_HTTP_TASK2_SUITE;
+    const env = createTempEnvironment();
+    const store = new SqliteStore(env.config.dbPath);
+    store.updateSettings({
+      models: {
+        director: suite.DirectorModel,
+        composer: suite.ComposerModel,
+        main: suite.ComposerModel,
+        recurring: suite.ComposerModel,
+        scribe: suite.ComposerModel,
+      },
+      pedantEnabled: false,
+    });
+    const fake = createFakeModelCatalog({ modelIds: [suite.DirectorModel, suite.ComposerModel] });
+    const server = await WorldsServer.create({
+      config: env.config,
+      store,
+      publicDir: env.publicDir,
+      modelCatalog: fake.catalog,
+    });
+    const started = await server.start();
+    testContext.after(async () => {
+      await server.stop();
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    });
+
+    const headers = {
+      [suite.OriginHeader]: started.url,
+      [suite.CsrfHeader]: started.csrfToken,
+      [suite.ContentTypeHeader]: suite.JsonMime,
+    };
+    const campaign = store.createCampaign({
+      title: suite.CampaignTitle,
+      campaignType: CampaignType.Ensemble,
+    });
+
+    const createPlayerRes = await fetch(
+      `${started.url}${suite.CampaignsPath}/${campaign.id}/${suite.CharactersSegment}`,
+      {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({ slug: suite.PlayerSlug, name: suite.PlayerName, isPlayer: true }),
+      },
+    );
+    assert.equal(createPlayerRes.status, suite.StatusCreated);
+    const player = await createPlayerRes.json();
+
+    const createTarynRes = await fetch(
+      `${started.url}${suite.CampaignsPath}/${campaign.id}/${suite.CharactersSegment}`,
+      {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({
+          slug: suite.TarynSlug,
+          name: suite.TarynName,
+          knowledgeDomains: [suite.CathedralDomain],
+        }),
+      },
+    );
+    assert.equal(createTarynRes.status, suite.StatusCreated);
+
+    const scribeService = new ScribeService({ store });
+    scribeService.ensureCharacterSubjects(campaign.id, [player.id]);
+    const loaded = scribeService.loadState(campaign.id);
+    const refreshedPlayer = store.getCharacter(campaign.id, player.id);
+
+    const scopes = ScribeAnswer.Scope;
+    const rulings = [
+      {
+        category: suite.CategoryFeature,
+        text: suite.PublicText,
+        hidden: false,
+        scope: scopes.Public,
+      },
+      {
+        category: suite.CategoryRule,
+        text: suite.DomainText,
+        hidden: false,
+        scope: scopes.Domain,
+        domains: [suite.CathedralDomain, suite.LawDomain],
+      },
+      {
+        category: suite.CategoryBackground,
+        text: suite.SceneText,
+        hidden: false,
+        scope: scopes.Scene,
+      },
+      {
+        category: suite.CategoryBackground,
+        text: suite.HiddenText,
+        hidden: true,
+        scope: scopes.Hidden,
+      },
+    ];
+    let currentState = loaded.state;
+    for (const ruling of rulings) {
+      ScribeLogCore.rule(loaded.log, currentState, {
+        type: ScribeLogCore.Ruling.AddFact,
+        subject: refreshedPlayer.scribeSubjectId,
+        category: ruling.category,
+        target: null,
+        text: ruling.text,
+        hidden: ruling.hidden,
+        scope: ruling.scope,
+        ...(ruling.domains ? { domains: ruling.domains } : {}),
+        cite: null,
+        position: suite.Zero,
+      });
+      currentState = ScribeReplay.run(loaded.log, []);
+    }
+    store.saveScribeBook(campaign.id, {
+      bookJson: JSON.stringify(loaded.log),
+      lastTurnSeq: suite.Zero,
+      dirty: false,
+    });
+
+    const allFactsRes = await fetch(`${started.url}${suite.CampaignsPath}/${campaign.id}${suite.MemoryFactsQuery}`);
+    assert.equal(allFactsRes.status, suite.StatusOk);
+    const allFactsBody = await allFactsRes.json();
+
+    const publicFact = allFactsBody.items.find((item) => item.text === suite.PublicText);
+    const domainFact = allFactsBody.items.find((item) => item.text === suite.DomainText);
+    const sceneFact = allFactsBody.items.find((item) => item.text === suite.SceneText);
+    const hiddenFact = allFactsBody.items.find((item) => item.text === suite.HiddenText);
+
+    assert.equal(publicFact.scope, scopes.Public);
+    assert.deepEqual(publicFact.domains, []);
+    assert.equal(domainFact.scope, scopes.Domain);
+    assert.deepEqual(domainFact.domains, [suite.CathedralDomain, suite.LawDomain]);
+    assert.equal(sceneFact.scope, scopes.Scene);
+    assert.deepEqual(sceneFact.domains, []);
+    assert.equal(hiddenFact.scope, scopes.Hidden);
+    assert.deepEqual(hiddenFact.domains, []);
+
+    const domainQueryRes = await fetch(`${started.url}${suite.CampaignsPath}/${campaign.id}${suite.MemoryQueryCathedral}`);
+    assert.equal(domainQueryRes.status, suite.StatusOk);
+    const domainQueryBody = await domainQueryRes.json();
+    assert.equal(domainQueryBody.items.length, suite.One);
+    assert.equal(domainQueryBody.items[suite.Zero].text, suite.DomainText);
+
+    const sceneQueryRes = await fetch(`${started.url}${suite.CampaignsPath}/${campaign.id}${suite.MemoryQueryScene}`);
+    assert.equal(sceneQueryRes.status, suite.StatusOk);
+    const sceneQueryBody = await sceneQueryRes.json();
+    assert.equal(sceneQueryBody.items.some((item) => item.text === suite.SceneText), true);
+  });
+});

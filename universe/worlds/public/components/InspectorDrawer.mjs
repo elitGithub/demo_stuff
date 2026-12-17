@@ -629,6 +629,20 @@ export class InspectorDrawer {
     StringType: 'string',
     FunctionType: 'function',
   });
+  static #FactScope = Object.freeze({
+    Public: 'public',
+    Domain: 'domain',
+    Scene: 'scene',
+    Hidden: 'hidden',
+    EveryoneValue: 'Everyone',
+    HiddenLabel: 'Hidden',
+    SceneLabel: 'Scene only',
+    DomainPrefix: 'Domain: ',
+    DomainSeparator: ', ',
+    WarningClass: 'is-warning',
+    HeaderRowClass: 'item-card-row',
+    DivTag: 'div',
+  });
   static #IntegerPattern = /^\d+$/;
   static #SceneStyleMetaClass = 'item-meta scene-style-meta';
   static #SceneStyleStatusClass = 'scene-style-status';
@@ -4660,9 +4674,7 @@ export class InspectorDrawer {
               const targetPart = item.targetLabel ? ` -> ${item.targetLabel}` : '';
               titleEl.textContent = `${item.subjectLabel} · ${item.category}${targetPart}`;
               headerRow.append(titleEl);
-              if (item.hidden) {
-                headerRow.append(this.#buildBadge('Hidden', 'is-warning'));
-              }
+              this.#appendScopeBadge(headerRow, item);
               if (item.pinned) {
                 headerRow.append(this.#buildBadge('Pinned'));
               }
@@ -5266,14 +5278,19 @@ export class InspectorDrawer {
           for (const ruling of this.#findingsData.rulingsItems) {
             const card = this.#documentRef.createElement('div');
             card.className = 'item-card';
+            const scopeCfg = InspectorDrawer.#FactScope;
+            const headerRow = this.#documentRef.createElement(scopeCfg.DivTag);
+            headerRow.className = scopeCfg.HeaderRowClass;
             const titleEl = this.#documentRef.createElement('div');
             titleEl.className = 'item-title';
             const targetPart = ruling.targetLabel ? ` -> ${ruling.targetLabel}` : '';
             titleEl.textContent = `${ruling.subjectLabel} · ${ruling.category}${targetPart}`;
+            headerRow.append(titleEl);
+            this.#appendScopeBadge(headerRow, ruling);
             const copyEl = this.#documentRef.createElement('p');
             copyEl.className = 'item-copy';
             copyEl.textContent = ruling.text;
-            card.append(titleEl, copyEl, this.#buildKnownByRow(ruling.knownByLabels));
+            card.append(headerRow, copyEl, this.#buildKnownByRow(ruling.knownByLabels));
             rulingsList.append(card);
           }
           rulingsSection.append(rulingsList);
@@ -6518,6 +6535,39 @@ export class InspectorDrawer {
     badge.className = extraClass.length > 0 ? `tag-pill ${extraClass}` : 'tag-pill';
     badge.textContent = text;
     return badge;
+  }
+
+  /**
+   * @param {HTMLElement} container
+   * @param {object} item
+   * @returns {void}
+   */
+  #appendScopeBadge(container, item) {
+    const scopeCfg = InspectorDrawer.#FactScope;
+    if (item.knownByLabels === scopeCfg.EveryoneValue) {
+      return;
+    }
+    const effectiveScope = item.scope ?? (item.hidden ? scopeCfg.Hidden : scopeCfg.Public);
+    if (effectiveScope === scopeCfg.Public) {
+      return;
+    }
+    if (effectiveScope === scopeCfg.Hidden || item.hidden === true) {
+      container.append(this.#buildBadge(scopeCfg.HiddenLabel, scopeCfg.WarningClass));
+      return;
+    }
+    if (effectiveScope === scopeCfg.Scene) {
+      container.append(this.#buildBadge(scopeCfg.SceneLabel));
+      return;
+    }
+    if (
+      effectiveScope === scopeCfg.Domain &&
+      Array.isArray(item.domains) &&
+      item.domains.length > InspectorDrawer.#SettingsNumbers.Zero
+    ) {
+      container.append(
+        this.#buildBadge(`${scopeCfg.DomainPrefix}${item.domains.join(scopeCfg.DomainSeparator)}`),
+      );
+    }
   }
 
   /**

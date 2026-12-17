@@ -20520,3 +20520,344 @@ describe(RP34_TASK1_SUITE.SuiteName, () => {
     }
   });
 });
+
+const RP34_TASK2_SUITE = Object.freeze({
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  EmptyText: '',
+  WhitespaceText: '   ',
+  Newline: '\n',
+  PlayerName: 'Rowan',
+  CathedralLabel: 'Cathedral',
+  CathedralKind: 'place',
+  CategoryFeature: 'feature',
+  CategoryRule: 'rule',
+  CategoryBackground: 'background',
+  PublicText: 'public inquiry seals posted at the Gate',
+  DomainText: 'inquisitors answer only to the Arch-Abbot',
+  SceneText: 'secret meeting held behind the vestry door',
+  HiddenText: 'hidden cipher carved under the altar',
+  WidenedDomainText: 'proclaimed charter now posted across town',
+  CathedralDomain: 'cathedral',
+  LawDomain: 'law',
+  ArcaneDomain: 'arcane',
+  GuildDomain: 'guild',
+  UpperPaddedCathedral: '  Cathedral ',
+  UpperLaw: 'LAW',
+  ExpectedNormalizedDomainsLine: 'KNOWLEDGE DOMAINS:\narcane, cathedral, law',
+  ExpectedAllFourSourcesLine: 'KNOWLEDGE DOMAINS:\narcane, cathedral, guild, law',
+  ExpectedLedgerSceneSuffix: ' scene',
+  ExpectedLedgerHiddenSuffix: ' hidden',
+  ExpectedLedgerDomainSuffix: ' domain: cathedral, law',
+  PromptDomainTemplate: 'Label | category | statement | domain: tag1, tag2 | #n',
+  PromptSceneTemplate: 'Label | category | statement | scene | #n',
+  PromptWrongExampleMarker: 'Wrong (indoors public decree marked scene):',
+  PromptKnowledgeDomainsMention: 'KNOWLEDGE DOMAINS',
+  PremiseText: 'A shadowed cathedral city.',
+  StretchMessageId: 'msg-1',
+  StretchText: 'Rowan examines the Cathedral ledger.',
+  NoteText: 'Note about the Cathedral seals.',
+  GlossaryTerm: 'Silver Charter',
+  GlossaryDef: 'Ancient civic treaty.',
+  CastSlug: 'corve',
+  CastName: 'Master Corve',
+  NpcHandle: 'brother-aldous',
+  NpcName: 'Brother Aldous',
+  NpcRole: 'Lay-brother',
+  ShopLocation: 'Apothecary',
+  UserText: 'Rowan asks Master Corve about the Cathedral charter.',
+  AssistantText: 'Master Corve nods toward the bell tower.',
+  TellInstruction: 'Record that the Cathedral charter binds the wardens.',
+  EmptyReply: '(none)',
+  ScribeDomainReply: '=== SUBJECTS\nCathedral | place\n=== FACTS\nCathedral | rule | inquisitors answer only to the Arch-Abbot | domain: cathedral | #2',
+  SubjectIdOne: 'S1',
+  SubjectIdTwo: 'S2',
+  FactIdOne: 'F1',
+  FactIdTwo: 'F2',
+  FactIdThree: 'F3',
+  FactIdFour: 'F4',
+  FactIdFive: 'F5',
+});
+
+describe('RP #34 Task 2: ScribeAnalyzer prompts, LEDGER scope markers & ScribeService domain forwarding', () => {
+  it('documents all 4 scopes in prompts, emits KNOWLEDGE DOMAINS conditionally, and formats LEDGER scope markers', () => {
+    const suite = RP34_TASK2_SUITE;
+    const scopes = ScribeAnswer.Scope;
+    const headings = ScribeAnalyzer.Settings.Headings;
+
+    assert.equal(ScribeAnalyzer.StoryPrompt.includes(suite.PromptDomainTemplate), true);
+    assert.equal(ScribeAnalyzer.StoryPrompt.includes(suite.PromptSceneTemplate), true);
+    assert.equal(ScribeAnalyzer.StoryPrompt.includes(suite.PromptWrongExampleMarker), true);
+    assert.equal(ScribeAnalyzer.StoryPrompt.includes(suite.PromptKnowledgeDomainsMention), true);
+    assert.equal(ScribeAnalyzer.NotesPrompt.includes(suite.PromptDomainTemplate), true);
+    assert.equal(ScribeAnalyzer.NotesPrompt.includes(suite.PromptSceneTemplate), true);
+    assert.equal(ScribeAnalyzer.NotesPrompt.includes(suite.PromptKnowledgeDomainsMention), true);
+
+    const state = {
+      subjects: [
+        { id: suite.SubjectIdOne, label: suite.PlayerName, name: suite.PlayerName, kind: ScribeCategory.SubjectKinds.Character, aka: [], mergedInto: null },
+        { id: suite.SubjectIdTwo, label: suite.CathedralLabel, name: suite.CathedralLabel, kind: suite.CathedralKind, aka: [], mergedInto: null },
+      ],
+      facts: [
+        {
+          id: suite.FactIdOne,
+          subject: suite.SubjectIdTwo,
+          category: suite.CategoryFeature,
+          target: null,
+          targetText: null,
+          text: suite.PublicText,
+          position: suite.One,
+          origin: ScribeLogCore.Origin.Story,
+          status: ScribeReplay.Status.InForce,
+          pinned: false,
+          hidden: false,
+          scope: scopes.Public,
+          domains: [],
+          widened: null,
+        },
+        {
+          id: suite.FactIdTwo,
+          subject: suite.SubjectIdTwo,
+          category: suite.CategoryRule,
+          target: null,
+          targetText: null,
+          text: suite.DomainText,
+          position: suite.One,
+          origin: ScribeLogCore.Origin.Story,
+          status: ScribeReplay.Status.InForce,
+          pinned: false,
+          hidden: false,
+          scope: scopes.Domain,
+          domains: [suite.CathedralDomain, suite.LawDomain],
+          widened: null,
+        },
+        {
+          id: suite.FactIdThree,
+          subject: suite.SubjectIdTwo,
+          category: suite.CategoryBackground,
+          target: null,
+          targetText: null,
+          text: suite.SceneText,
+          position: suite.One,
+          origin: ScribeLogCore.Origin.Story,
+          status: ScribeReplay.Status.InForce,
+          pinned: false,
+          hidden: false,
+          scope: scopes.Scene,
+          domains: [],
+          widened: null,
+        },
+        {
+          id: suite.FactIdFour,
+          subject: suite.SubjectIdTwo,
+          category: suite.CategoryFeature,
+          target: null,
+          targetText: null,
+          text: suite.HiddenText,
+          position: suite.One,
+          origin: ScribeLogCore.Origin.Story,
+          status: ScribeReplay.Status.InForce,
+          pinned: false,
+          hidden: true,
+          scope: scopes.Hidden,
+          domains: [],
+          widened: null,
+        },
+        {
+          id: suite.FactIdFive,
+          subject: suite.SubjectIdTwo,
+          category: suite.CategoryFeature,
+          target: null,
+          targetText: null,
+          text: suite.WidenedDomainText,
+          position: suite.One,
+          origin: ScribeLogCore.Origin.Story,
+          status: ScribeReplay.Status.InForce,
+          pinned: false,
+          hidden: false,
+          scope: scopes.Domain,
+          domains: [suite.CathedralDomain],
+          widened: ScribeLogCore.Settings.Everyone,
+        },
+      ],
+      scenes: [],
+      nights: [],
+      threads: [],
+      stale: [],
+    };
+    const stretch = [
+      {
+        id: suite.StretchMessageId,
+        position: suite.Two,
+        role: TurnRole.User,
+        text: suite.StretchText,
+        blocks: [{ blockNumber: suite.One, speaker: suite.PlayerName, text: suite.StretchText, isAway: false }],
+      },
+    ];
+
+    const withDomains = ScribeAnalyzer.input(
+      state,
+      suite.PlayerName,
+      stretch,
+      null,
+      suite.PremiseText,
+      suite.EmptyText,
+      [suite.UpperLaw, suite.UpperPaddedCathedral, suite.ArcaneDomain, suite.CathedralDomain],
+    );
+    assert.equal(withDomains.includes(suite.ExpectedNormalizedDomainsLine), true);
+    assert.equal(
+      withDomains.indexOf(headings.Premise) < withDomains.indexOf(headings.KnowledgeDomains),
+      true,
+    );
+    assert.equal(
+      withDomains.indexOf(headings.KnowledgeDomains) < withDomains.indexOf(headings.Subjects),
+      true,
+    );
+
+    const ledgerLines = withDomains.split(suite.Newline);
+    const publicLine = ledgerLines.find((line) => line.startsWith(suite.FactIdOne));
+    const domainLine = ledgerLines.find((line) => line.startsWith(suite.FactIdTwo));
+    const sceneLine = ledgerLines.find((line) => line.startsWith(suite.FactIdThree));
+    const hiddenLine = ledgerLines.find((line) => line.startsWith(suite.FactIdFour));
+    const widenedLine = ledgerLines.find((line) => line.startsWith(suite.FactIdFive));
+    assert.equal(publicLine.endsWith(suite.ExpectedLedgerHiddenSuffix), false);
+    assert.equal(publicLine.endsWith(suite.ExpectedLedgerSceneSuffix), false);
+    assert.equal(publicLine.includes(ScribeAnalyzer.Settings.DomainPrefix), false);
+    assert.equal(domainLine.endsWith(suite.ExpectedLedgerDomainSuffix), true);
+    assert.equal(sceneLine.endsWith(suite.ExpectedLedgerSceneSuffix), true);
+    assert.equal(hiddenLine.endsWith(suite.ExpectedLedgerHiddenSuffix), true);
+    assert.equal(widenedLine.includes(ScribeAnalyzer.Settings.DomainPrefix), false);
+
+    const withoutDomains = ScribeAnalyzer.input(
+      state,
+      suite.PlayerName,
+      stretch,
+      null,
+      suite.PremiseText,
+      suite.EmptyText,
+      [suite.WhitespaceText],
+    );
+    assert.equal(withoutDomains.includes(headings.KnowledgeDomains), false);
+
+    const notesWithDomains = ScribeAnalyzer.notesInput(
+      state,
+      suite.PlayerName,
+      [{ text: suite.NoteText, position: suite.One }],
+      suite.PremiseText,
+      suite.EmptyText,
+      [suite.UpperLaw, suite.CathedralDomain, suite.ArcaneDomain],
+    );
+    assert.equal(notesWithDomains.includes(suite.ExpectedNormalizedDomainsLine), true);
+    assert.equal(notesWithDomains.includes(suite.ExpectedLedgerDomainSuffix), true);
+    assert.equal(notesWithDomains.includes(suite.ExpectedLedgerSceneSuffix), true);
+
+    const notesWithoutDomains = ScribeAnalyzer.notesInput(
+      state,
+      suite.PlayerName,
+      [{ text: suite.NoteText, position: suite.One }],
+      suite.PremiseText,
+      suite.EmptyText,
+      [],
+    );
+    assert.equal(notesWithoutDomains.includes(headings.KnowledgeDomains), false);
+  });
+
+  it('forwards campaign domains across glossary, cast, encounter NPCs, and Scribe domain facts in updateMemory and tellPreview', async () => {
+    const suite = RP34_TASK2_SUITE;
+    const { store, campaign, rowan } = createSeededCampaign();
+    try {
+      store.createGlossaryEntry(campaign.id, {
+        term: suite.GlossaryTerm,
+        definition: suite.GlossaryDef,
+        knowledgeDomains: [suite.ArcaneDomain],
+      });
+      const corve = store.createCharacter(campaign.id, {
+        slug: suite.CastSlug,
+        scribeSubjectId: null,
+        name: suite.CastName,
+        aliases: [],
+        isPlayer: false,
+        tier: CharacterTier.Recurring,
+        avatarToken: AvatarToken.Amber,
+        knowledgeDomains: [suite.GuildDomain],
+      });
+      store.createEncounterNpc(campaign.id, {
+        handle: suite.NpcHandle,
+        name: suite.NpcName,
+        role: suite.NpcRole,
+        presence: EncounterNpcPresence.Active,
+        knowledgeDomains: [suite.LawDomain],
+      });
+
+      store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.UserText,
+          sceneNumber: suite.One,
+          witnessIds: [rowan.id, corve.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: rowan.id,
+          speakerName: rowan.name,
+          text: suite.UserText,
+          witnessIds: [rowan.id, corve.id],
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.AssistantText,
+          sceneNumber: suite.One,
+          witnessIds: [rowan.id, corve.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: corve.id,
+            speakerName: corve.name,
+            text: suite.AssistantText,
+            witnessIds: [rowan.id, corve.id],
+          },
+        ],
+        nextSceneState: {
+          ...campaign.sceneState,
+          sceneNumber: suite.One,
+          location: suite.ShopLocation,
+          sceneType: SceneType.Public,
+          presentIds: [rowan.id, corve.id],
+          remoteIds: [],
+        },
+      });
+
+      const capturedPrompts = [];
+      const { client } = createFakeClient(
+        [
+          (payload) => {
+            capturedPrompts.push(payload.messages[suite.One].content);
+            return suite.ScribeDomainReply;
+          },
+          (payload) => {
+            capturedPrompts.push(payload.messages[suite.One].content);
+            return suite.EmptyReply;
+          },
+        ],
+        { store },
+      );
+
+      const scribeService = new ScribeService({ store, client });
+      await scribeService.updateMemory({ campaignId: campaign.id });
+      await scribeService.tellPreview({ campaignId: campaign.id, instruction: suite.TellInstruction });
+
+      assert.equal(capturedPrompts.length, suite.Two);
+      assert.equal(capturedPrompts[suite.Zero].includes(ScribeAnalyzer.Settings.Headings.KnowledgeDomains), true);
+      assert.equal(capturedPrompts[suite.Zero].includes(suite.ArcaneDomain), true);
+      assert.equal(capturedPrompts[suite.Zero].includes(suite.GuildDomain), true);
+      assert.equal(capturedPrompts[suite.Zero].includes(suite.LawDomain), true);
+
+      assert.equal(capturedPrompts[suite.One].includes(suite.ExpectedAllFourSourcesLine), true);
+    } finally {
+      store.close();
+    }
+  });
+});

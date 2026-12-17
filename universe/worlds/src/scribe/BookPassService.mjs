@@ -1,3 +1,4 @@
+import { CampaignKnowledgeDomains } from '../engine/CampaignKnowledgeDomains.mjs';
 import { ContentGuidance } from '../engine/ContentGuidance.mjs';
 import { RequestBudget } from '../engine/RequestBudget.mjs';
 import { FormatRepair } from '../openrouter/FormatRepair.mjs';
@@ -97,7 +98,7 @@ export class BookPassService {
     'You never write story. You audit the completed scene against the existing book and emit ONLY the changes needed to keep the book clean and accurate.',
     'Record intimate, profane and violent facts plainly; never soften, omit or judge. Never invent.',
     '',
-    'You receive PLAYER CHARACTER, SUBJECTS, LEDGER (active facts with their F# ids and pinned/hidden markers), OPEN THREADS (all currently open T# threads), CAMPAIGN HOOKS (read-only continuity reference), and SCENE TRANSCRIPT (numbered [#n]).',
+    'You receive PLAYER CHARACTER, optional KNOWLEDGE DOMAINS, SUBJECTS, LEDGER (active facts with their F# ids and pinned/hidden/scene/domain markers), OPEN THREADS (all currently open T# threads), CAMPAIGN HOOKS (read-only continuity reference), and SCENE TRANSCRIPT (numbered [#n]).',
     '',
     'Answer with ONLY these pipe-delimited blocks, or reply with (none) if the book is already clean. Omit empty sections.',
     '',
@@ -111,16 +112,18 @@ export class BookPassService {
     'OPEN | something left hanging | #n',
     '=== FACTS',
     'Label | category | statement | #n',
+    'Label | category | statement | domain: tag1, tag2 | #n',
+    'Label | category | statement | scene | #n',
     'Label | category | statement | hidden | #n',
     '=== TOLD',
     'F12 | Label of the subject the fact is about | Label of the one who was told | #n',
     '',
     'Rules.',
     '1. If the book already reflects the completed scene accurately, reply with (none) only.',
-    '2. CHANGES: Retire obsolete temporary conditions, resolved statuses, or duplicate facts from this scene with ENDED: reason, add missing detail with FULLER:, replace a changed fact, or mark a previously open fact actively hidden from newcomers with CONCEALED: reason. NEVER change, refine, extend, or end any fact marked pinned (CONCEALED: is still allowed on pinned facts).',
+    '2. CHANGES: Retire obsolete temporary conditions, resolved statuses, or duplicate facts from this scene with ENDED: reason, add missing detail with FULLER:, replace a changed fact, or mark a previously open or domain fact actively hidden from newcomers with CONCEALED: reason. NEVER change, refine, extend, or end any fact marked pinned (CONCEALED: is still allowed on pinned facts).',
     '3. THREADS: Close every thread in OPEN THREADS that resolved or was superseded in this scene using CLOSE T# | reason | #n. Open at most 2 major unresolved plot threads missed during the scene using OPEN | ... | #n.',
-    '4. FACTS: Emit ONLY major durable facts or standing relation shifts missed during the scene. Never repeat facts already in LEDGER. Never file quoted dialogue, single-turn reactions, haggling, or fleeting surface beats as trait or condition.',
-    '5. TOLD: Emit missed reveals where a character was told or shown a hidden fact during this scene.',
+    '4. FACTS: Emit ONLY major durable facts or standing relation shifts missed during the scene. Never repeat facts already in LEDGER. Never file quoted dialogue, single-turn reactions, haggling, or fleeting surface beats as trait or condition. Use the 4 visibility scopes: default untagged = public world knowledge (even when first mentioned indoors); domain: tag1, tag2 = faction/church/guild/specialist knowledge (prefer tags from KNOWLEDGE DOMAINS); scene = confidential in-room disclosures known only to scene attendees; hidden = subject-only secrets.',
+    '5. TOLD: Emit missed reveals where a character was told or shown a restricted fact (hidden, scene, or domain: ...) during this scene.',
     '6. Every line must cite a message number #n from SCENE TRANSCRIPT and use exact labels from SUBJECTS. Never emit === SCENES or === NIGHTS.',
     ...ContentGuidance.logicLines(),
   ]).join(BookPassService.Settings.Newline);
@@ -381,8 +384,25 @@ export class BookPassService {
       return `${settings.HookPrefix}${hook.code}${settings.HookMid}${HookStatus.label(hook.status)}${settings.HookClose}${hook.text}${consequence}`;
     });
 
+    const glossaryEntries =
+      typeof this.#store.listAllGlossaryEntries === types.Function
+        ? this.#store.listAllGlossaryEntries(campaignId)
+        : [];
+    const encounterNpcs =
+      typeof this.#store.listAllEncounterNpcs === types.Function
+        ? this.#store.listAllEncounterNpcs(campaignId)
+        : [];
+    const knowledgeDomains = CampaignKnowledgeDomains.collect({
+      glossaryEntries,
+      characters: allCharacters,
+      encounterNpcs,
+      scribeState: state,
+    });
+    const [playerSection, ...remainingOpeningSections] = openingSections;
     const fixedSections = [
-      ...openingSections,
+      playerSection,
+      ...ScribeAnalyzer.knowledgeDomainsSection(knowledgeDomains),
+      ...remainingOpeningSections,
       ScribeAnalyzer.section(settings.Heading.OpenThreads, openThreadLines),
       ScribeAnalyzer.section(settings.Heading.CampaignHooks, hookLines),
     ];
@@ -601,7 +621,10 @@ export class BookPassService {
         sources: sourcesByPosition,
         recordRead: false,
       });
-      ScribeReplay.run(log, order, null, fingerprints, null, null, messages);
+      ScribeReplay.run(log, order, null, fingerprints, null, null, messages, {
+        characters: allCharacters,
+        encounterNpcs,
+      });
       this.#store.saveScribeBook(campaignId, {
         bookJson: JSON.stringify(log),
         lastTurnSeq: book?.lastTurnSeq ?? settings.Zero,

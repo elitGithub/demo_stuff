@@ -996,7 +996,7 @@ describe('Task C1: End-to-end 3-tier glossary RAG & Director NPC knowledge domai
     NarratorProse: 'Archivist Renn lowers his lantern over the carved rim.',
     TarynReply: '<thoughts>The seventh arc bends inward.</thoughts><reply>"Those angles are Pre-Schism," Taryn says.</reply><next>none</next>',
     MorwenReply: '<thoughts>Keep the flank clear.</thoughts><reply>"Looks like old treaty wax to me," Morwen murmurs.</reply><next>none</next>',
-    ExpectedDirectorDomainsText: 'Active campaign glossary domains: arcane.',
+    ExpectedDirectorDomainsText: 'Active campaign knowledge domains: arcane, military.',
     ExpectedNpcKnowledgeLine: 'Knowledge: arcane, nobility',
     ExpectedNarratorDeepLine: 'Deep knowledge [domains: arcane]: True Covenant Seals bind bloodline oaths across generations.',
     ExpectedCharacterDeepLine: 'Deep knowledge: True Covenant Seals bind bloodline oaths across generations.',

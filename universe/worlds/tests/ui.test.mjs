@@ -43046,3 +43046,192 @@ describe(SCENE_IMAGE_TASK3_UI_SUITE.SuiteName, () => {
     ]);
   });
 });
+
+const RP34_UI_TASK2_SUITE = Object.freeze({
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Four: 4,
+  Five: 5,
+  CampaignId: 'camp-rp34-ui',
+  CampaignTitle: 'Cathedral Inquiry',
+  MemoryTabId: 'memory',
+  FindingsTabId: 'findings',
+  FactsSection: 'facts',
+  SubjectId: 'S1',
+  SubjectLabel: 'Cathedral of Saint Vaelen',
+  FactIdOne: 'F1',
+  FactIdTwo: 'F2',
+  FactIdThree: 'F3',
+  FactIdFour: 'F4',
+  FactIdFive: 'F5',
+  CategoryRule: 'rule',
+  CategoryFeature: 'feature',
+  CategoryBackground: 'background',
+  ScopePublic: 'public',
+  ScopeDomain: 'domain',
+  ScopeScene: 'scene',
+  ScopeHidden: 'hidden',
+  Everyone: 'Everyone',
+  KnowerAldous: 'Brother Aldous',
+  DomainCathedral: 'cathedral',
+  DomainLaw: 'law',
+  PublicText: 'public inquiry seals posted at the Gate',
+  DomainText: 'inquisitors answer only to the Arch-Abbot',
+  SceneText: 'quiet pact sworn behind closed doors',
+  HiddenText: 'secret cipher hidden under the altar',
+  WidenedDomainText: 'widened decree posted across the city',
+  ExpectedDomainBadge: 'Domain: cathedral, law',
+  ExpectedSceneBadge: 'Scene only',
+  ExpectedHiddenBadge: 'Hidden',
+  WarningClass: 'is-warning',
+  DisallowedMutedClass: 'is-muted',
+  StyleAttr: 'style',
+  Selector: Object.freeze({
+    Drawer: '#inspector-drawer',
+    Backdrop: '#drawer-backdrop',
+    ItemCard: '.item-card',
+    HeaderRow: '.item-card-row',
+    TagPill: '.tag-pill',
+  }),
+});
+
+describe('RP #34 Task 2: InspectorDrawer fact scope badges on Book & Findings Active Rulings', () => {
+  it('renders Domain, Scene only, and Hidden badges on Book cards and Findings Active Rulings while omitting public and Everyone-widened badges', () => {
+    const suite = RP34_UI_TASK2_SUITE;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const drawerEl = shell.querySelector(suite.Selector.Drawer);
+
+    const drawer = new InspectorDrawer({
+      drawerElement: drawerEl,
+      backdropElement: shell.querySelector(suite.Selector.Backdrop),
+      documentRef,
+      callbacks: {},
+    });
+
+    drawer.setCampaign({
+      id: suite.CampaignId,
+      title: suite.CampaignTitle,
+      campaignType: CampaignType.Ensemble,
+      sceneState: { presentIds: [], remoteIds: [] },
+    });
+
+    const sampleItems = [
+      {
+        id: suite.FactIdOne,
+        subjectId: suite.SubjectId,
+        subjectLabel: suite.SubjectLabel,
+        category: suite.CategoryFeature,
+        text: suite.PublicText,
+        hidden: false,
+        scope: suite.ScopePublic,
+        domains: [],
+        pinned: false,
+        knownBy: suite.Everyone,
+        knownByLabels: suite.Everyone,
+      },
+      {
+        id: suite.FactIdTwo,
+        subjectId: suite.SubjectId,
+        subjectLabel: suite.SubjectLabel,
+        category: suite.CategoryRule,
+        text: suite.DomainText,
+        hidden: false,
+        scope: suite.ScopeDomain,
+        domains: [suite.DomainCathedral, suite.DomainLaw],
+        pinned: false,
+        knownBy: [suite.SubjectId],
+        knownByLabels: [suite.KnowerAldous],
+      },
+      {
+        id: suite.FactIdThree,
+        subjectId: suite.SubjectId,
+        subjectLabel: suite.SubjectLabel,
+        category: suite.CategoryBackground,
+        text: suite.SceneText,
+        hidden: false,
+        scope: suite.ScopeScene,
+        domains: [],
+        pinned: false,
+        knownBy: [suite.SubjectId],
+        knownByLabels: [suite.KnowerAldous],
+      },
+      {
+        id: suite.FactIdFour,
+        subjectId: suite.SubjectId,
+        subjectLabel: suite.SubjectLabel,
+        category: suite.CategoryBackground,
+        text: suite.HiddenText,
+        hidden: true,
+        scope: suite.ScopeHidden,
+        domains: [],
+        pinned: false,
+        knownBy: [suite.SubjectId],
+        knownByLabels: [suite.KnowerAldous],
+      },
+      {
+        id: suite.FactIdFive,
+        subjectId: suite.SubjectId,
+        subjectLabel: suite.SubjectLabel,
+        category: suite.CategoryRule,
+        text: suite.WidenedDomainText,
+        hidden: false,
+        scope: suite.ScopeDomain,
+        domains: [suite.DomainCathedral],
+        pinned: false,
+        knownBy: suite.Everyone,
+        knownByLabels: suite.Everyone,
+      },
+    ];
+
+    /**
+     * @param {ReadonlyArray<HTMLElement>} cards
+     * @returns {void}
+     */
+    const assertScopeCards = (cards) => {
+      assert.equal(cards.length, suite.Five);
+      const headerPills = cards.map((cardEl) => {
+        const headerRow = cardEl.querySelector(suite.Selector.HeaderRow);
+        assert.notEqual(headerRow, null);
+        return headerRow.querySelectorAll(suite.Selector.TagPill);
+      });
+
+      assert.equal(headerPills[suite.Zero].length, suite.Zero);
+      assert.equal(headerPills[suite.One].length, suite.One);
+      assert.equal(headerPills[suite.One][suite.Zero].textContent, suite.ExpectedDomainBadge);
+      assert.equal(headerPills[suite.One][suite.Zero].className.includes(suite.DisallowedMutedClass), false);
+
+      assert.equal(headerPills[suite.Two].length, suite.One);
+      assert.equal(headerPills[suite.Two][suite.Zero].textContent, suite.ExpectedSceneBadge);
+      assert.equal(headerPills[suite.Two][suite.Zero].className.includes(suite.DisallowedMutedClass), false);
+
+      assert.equal(headerPills[suite.Three].length, suite.One);
+      assert.equal(headerPills[suite.Three][suite.Zero].textContent, suite.ExpectedHiddenBadge);
+      assert.equal(headerPills[suite.Three][suite.Zero].className.includes(suite.WarningClass), true);
+
+      assert.equal(headerPills[suite.Four].length, suite.Zero);
+
+      for (const pill of drawerEl.querySelectorAll(suite.Selector.TagPill)) {
+        assert.equal(pill.className.includes(suite.DisallowedMutedClass), false);
+        assert.equal(pill.getAttribute(suite.StyleAttr), null);
+      }
+    };
+
+    drawer.setTab(suite.MemoryTabId);
+    drawer.setMemoryPage({
+      section: suite.FactsSection,
+      items: sampleItems,
+      total: suite.Five,
+      nextCursor: null,
+      counts: { subjects: suite.Zero, facts: suite.Five, relations: suite.Zero, threads: suite.Zero, rulings: suite.Zero },
+    });
+    assertScopeCards(drawerEl.querySelectorAll(suite.Selector.ItemCard));
+
+    drawer.setTab(suite.FindingsTabId);
+    drawer.setFindingsPage({ items: [], total: suite.Zero, nextCursor: null });
+    drawer.setRulingsPage({ items: sampleItems, total: suite.Five, nextCursor: null });
+    assertScopeCards(drawerEl.querySelectorAll(suite.Selector.ItemCard));
+  });
+});

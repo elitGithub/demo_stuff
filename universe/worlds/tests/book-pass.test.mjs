@@ -7,6 +7,7 @@ import { RequestBudget } from '../src/engine/RequestBudget.mjs';
 import { FormatRepair } from '../src/openrouter/FormatRepair.mjs';
 import { ReplyLogAction } from '../src/openrouter/ReplyLogAction.mjs';
 import { BookPassService } from '../src/scribe/BookPassService.mjs';
+import { ScribeAnalyzer } from '../src/scribe/ScribeAnalyzer.mjs';
 import { ScribeAnswer } from '../src/scribe/ScribeAnswer.mjs';
 import { ScribeKnowledge } from '../src/scribe/ScribeKnowledge.mjs';
 import { ScribeLogCore } from '../src/scribe/ScribeLogCore.mjs';
@@ -35,7 +36,7 @@ const Suite = Object.freeze({
   TightContextLength: 4500,
   TinyContextLength: 3200,
   TranscriptTightContextLength: 4100,
-  TrimContextLength: 3750,
+  TrimContextLength: 3900,
   RepairMarginTokens: 5,
   ThreeThousand: 3000,
   CappedMaxTokens: 2500,
@@ -1336,6 +1337,138 @@ describe(Rp33Suite.SuiteName, () => {
       const repairPrompt = calls[Suite.One].messages[Suite.One].content;
       assert.equal(repairPrompt.startsWith(BookPassService.Settings.RepairLines[Suite.Zero]), true);
       assert.equal(repairPrompt.includes(ScribeRepairFeedback.Settings.RejectedHeading), false);
+    } finally {
+      store.close();
+    }
+  });
+});
+
+const Rp34BookPassSuite = Object.freeze({
+  DomainPromptLine: 'Label | category | statement | domain: tag1, tag2 | #n',
+  ScenePromptLine: 'Label | category | statement | scene | #n',
+  GlossaryTerm: 'Harbor Charter',
+  GlossaryDefinition: 'Ancient shipping laws.',
+  DomainArcane: 'arcane',
+  DomainCathedral: 'cathedral',
+  DomainGuild: 'guild',
+  DomainLaw: 'law',
+  NpcHandle: 'harbor-clerk',
+  NpcName: 'Clerk Bren',
+  NpcRole: 'Harbor clerk',
+  ExpectedKnowledgeLine: 'KNOWLEDGE DOMAINS:\narcane, cathedral, guild, law',
+  DomainFactText: 'harbor tariffs exempt cathedral courier vessels',
+  SceneFactText: 'whispered that the ledger key hides under the loose floorboard',
+  ScopedReply: [
+    '=== FACTS',
+    'Rowan Vale | background | harbor tariffs exempt cathedral courier vessels | domain: cathedral, law | #2',
+    'Mara Kest | background | whispered that the ledger key hides under the loose floorboard | scene | #2',
+  ].join('\n'),
+  EmptyReply: '(none)',
+  TestForwardDomainsAndScopes: 'forwards KNOWLEDGE DOMAINS from all sources and applies domain and scene facts in runForScene',
+  TestOptionalStoreMethods: 'succeeds cleanly when store omits optional listAllGlossaryEntries and listAllEncounterNpcs methods',
+});
+
+describe('RP #34 Task 2: BookPassService KNOWLEDGE DOMAINS & 4-tier scoped facts', () => {
+  it(Rp34BookPassSuite.TestForwardDomainsAndScopes, async () => {
+    const suite = Rp34BookPassSuite;
+    const { store, campaign, rowan } = createSeededWorld();
+    try {
+      store.createGlossaryEntry(campaign.id, {
+        term: suite.GlossaryTerm,
+        definition: suite.GlossaryDefinition,
+        knowledgeDomains: [suite.DomainArcane],
+      });
+      store.updateCharacter(campaign.id, rowan.id, {
+        knowledgeDomains: [suite.DomainGuild],
+      });
+      store.createEncounterNpc(campaign.id, {
+        handle: suite.NpcHandle,
+        name: suite.NpcName,
+        role: suite.NpcRole,
+        knowledgeDomains: [suite.DomainLaw],
+      });
+      const scribeService = await seedScribeBook(store, campaign.id);
+      const seededLoaded = scribeService.loadState(campaign.id);
+      ScribeLogCore.rule(seededLoaded.log, seededLoaded.state, {
+        type: ScribeLogCore.Ruling.AddFact,
+        subject: Suite.RowanSubjectId,
+        category: Suite.Facts.DurableBelongingCategory,
+        target: null,
+        text: suite.GlossaryDefinition,
+        hidden: false,
+        scope: ScribeAnswer.Scope.Domain,
+        domains: [suite.DomainCathedral],
+        cite: null,
+        position: Suite.Zero,
+      });
+      store.saveScribeBook(campaign.id, {
+        bookJson: JSON.stringify(seededLoaded.log),
+        lastTurnSeq: seededLoaded.lastTurnSeq,
+        dirty: false,
+      });
+
+      assert.equal(BookPassService.Prompt.includes(suite.DomainPromptLine), true);
+      assert.equal(BookPassService.Prompt.includes(suite.ScenePromptLine), true);
+      assert.equal(BookPassService.Prompt.includes(ScribeAnalyzer.Settings.Headings.KnowledgeDomains.slice(Suite.Zero, -Suite.One)), true);
+
+      const { client, calls } = createFakeClient([suite.ScopedReply], { store });
+      const bookPassService = new BookPassService({ store, client, scribeService });
+      const result = await bookPassService.runForScene({
+        campaignId: campaign.id,
+        sceneNumber: Suite.One,
+        force: true,
+      });
+
+      assert.equal(result.ran, true);
+      assert.equal(result.operationsAdded, Suite.Two);
+      const userPrompt = calls[Suite.Zero].messages[Suite.One].content;
+      assert.equal(userPrompt.includes(suite.ExpectedKnowledgeLine), true);
+
+      const reloaded = scribeService.loadState(campaign.id);
+      const domainFact = reloaded.state.facts.find((fact) => fact.text === suite.DomainFactText);
+      const sceneFact = reloaded.state.facts.find((fact) => fact.text === suite.SceneFactText);
+      assert.notEqual(domainFact, undefined);
+      assert.equal(domainFact.scope, ScribeAnswer.Scope.Domain);
+      assert.deepEqual(domainFact.domains, [suite.DomainCathedral, suite.DomainLaw]);
+      assert.notEqual(sceneFact, undefined);
+      assert.equal(sceneFact.scope, ScribeAnswer.Scope.Scene);
+      assert.deepEqual(sceneFact.domains, []);
+    } finally {
+      store.close();
+    }
+  });
+
+  it(Rp34BookPassSuite.TestOptionalStoreMethods, async () => {
+    const suite = Rp34BookPassSuite;
+    const { store, campaign } = createSeededWorld();
+    try {
+      const scribeService = await seedScribeBook(store, campaign.id);
+      const minimalStore = {
+        getSettings: () => store.getSettings(),
+        getCampaign: (id) => store.getCampaign(id),
+        getScribeBook: (id) => store.getScribeBook(id),
+        listCampaignHooks: (id) => store.listCampaignHooks(id),
+        saveScribeBook: (id, payload) => store.saveScribeBook(id, payload),
+        updateScribeBookPassScene: (id, scene) => store.updateScribeBookPassScene(id, scene),
+        recordModelUsage: (payload) => store.recordModelUsage(payload),
+        lowestCharsPerToken: (modelId) => store.lowestCharsPerToken(modelId),
+        lowestCharsPerTokenOverall: () => store.lowestCharsPerTokenOverall(),
+      };
+      const { client, calls } = createFakeClient([suite.EmptyReply], { store });
+      const bookPassService = new BookPassService({ store: minimalStore, client, scribeService });
+
+      const result = await bookPassService.runForScene({
+        campaignId: campaign.id,
+        sceneNumber: Suite.One,
+        force: true,
+      });
+
+      assert.equal(result.ran, true);
+      assert.equal(calls.length, Suite.One);
+      assert.equal(
+        calls[Suite.Zero].messages[Suite.One].content.includes(ScribeAnalyzer.Settings.Headings.KnowledgeDomains),
+        false,
+      );
     } finally {
       store.close();
     }

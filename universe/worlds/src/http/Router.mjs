@@ -3359,6 +3359,8 @@ export class Router {
             const targetLabel = fact.target !== null
               ? (subjectLabels.get(fact.target) ?? fact.target)
               : (fact.targetText ?? null);
+            const scope = fact.scope ?? (fact.hidden ? ScribeAnswer.Scope.Hidden : ScribeAnswer.Scope.Public);
+            const domains = Object.freeze([...(fact.domains ?? [])]);
             return {
               id: fact.id,
               subjectId: fact.subject,
@@ -3369,6 +3371,8 @@ export class Router {
               targetLabel,
               status: fact.status,
               hidden: Boolean(fact.hidden),
+              scope,
+              domains,
               pinned: Boolean(fact.pinned || fact.made),
               origin: fact.origin,
               position: fact.position,
@@ -3431,9 +3435,21 @@ export class Router {
                   });
                 }
                 const knownText = Array.isArray(item.knownByLabels)
-                  ? item.knownByLabels.join(' ')
+                  ? item.knownByLabels.join(ScribeAnalyzer.Settings.Space)
                   : item.knownByLabels;
-                return [item.subjectLabel, item.category, item.text, item.targetLabel ?? '', knownText].some((field) => {
+                const domainsText = Array.isArray(item.domains)
+                  ? item.domains.join(ScribeAnalyzer.Settings.Space)
+                  : ScribeAnalyzer.Settings.Nothing;
+                const scopeText = item.scope ?? ScribeAnalyzer.Settings.Nothing;
+                return [
+                  item.subjectLabel,
+                  item.category,
+                  item.text,
+                  item.targetLabel ?? ScribeAnalyzer.Settings.Nothing,
+                  knownText,
+                  domainsText,
+                  scopeText,
+                ].some((field) => {
                   return field.toLowerCase().includes(normalizedQuery);
                 });
               });

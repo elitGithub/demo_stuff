@@ -147,6 +147,12 @@
   --ribbon-border: #3c3842;
   --ribbon-glass: rgba(26, 24, 28, 0.94);
 
+  --flashback-bg: #262018;
+  --flashback-border: #8c6b3f;
+  --flashback-accent: #e0b36b;
+  --flashback-badge-bg: #45331a;
+  --flashback-badge-text: #f6d89e;
+
   --scrollbar-track: transparent;
   --scrollbar-thumb: #3c3842;
   --scrollbar-thumb-hover: #5a5366;
@@ -328,6 +334,12 @@
   --ribbon-bg: #faf8f5;
   --ribbon-border: #d6d1c7;
   --ribbon-glass: rgba(250, 248, 245, 0.95);
+
+  --flashback-bg: #f8f1e4;
+  --flashback-border: #b88b4a;
+  --flashback-accent: #825614;
+  --flashback-badge-bg: #eedbb8;
+  --flashback-badge-text: #593808;
 
   --scrollbar-track: transparent;
   --scrollbar-thumb: #c9c3b8;
@@ -897,6 +909,35 @@ textarea.field-control {
   flex-shrink: 0;
 }
 
+.scene-ribbon.scene-ribbon-flashback {
+  background-color: var(--flashback-bg);
+  border-bottom-color: var(--flashback-border);
+}
+
+.scene-ribbon-flashback-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--flashback-border);
+  background-color: var(--flashback-badge-bg);
+  color: var(--flashback-badge-text);
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.scene-ribbon-end-flashback-btn {
+  min-height: 36px;
+  flex-shrink: 0;
+}
+
+.scene-ribbon-end-flashback-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
 .scene-ribbon-presence {
   display: flex;
   flex-wrap: wrap;
@@ -1164,6 +1205,19 @@ textarea.field-control {
 
 .turn-card.turn-card-editing {
   width: 100%;
+}
+
+.turn-card.turn-card-flashback {
+  border-left: 3px solid var(--flashback-border);
+}
+
+.turn-card.turn-card-flashback:not(.beat-card-player) {
+  background-color: var(--flashback-bg);
+}
+
+.turn-card.beat-card-narrator.turn-card-flashback {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
 }
 
 .turn-card.turn-card-highlighted,
@@ -1874,6 +1928,92 @@ textarea.field-control {
   color: var(--text-primary);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.composer-flashback-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--flashback-border);
+  background-color: var(--flashback-bg);
+}
+
+.composer-flashback-panel.is-hidden {
+  display: none;
+}
+
+.composer-flashback-mode-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.composer-flashback-mode-option {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.composer-flashback-mode-option.is-active {
+  border-color: var(--flashback-border);
+  background-color: var(--bg-surface-elevated);
+}
+
+.composer-flashback-mode-option:focus-within {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.composer-flashback-listeners {
+  flex: 1 1 100%;
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+}
+
+.composer-flashback-cast-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: var(--space-2);
+}
+
+.composer-flashback-hint {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+}
+
+.composer-flashback-actions {
+  margin-top: var(--space-1);
+}
+
+.composer-flashback-cue {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--flashback-border);
+  background-color: var(--flashback-bg);
+  color: var(--text-primary);
+  font-size: 0.875rem;
+}
+
+.composer-flashback-cue.is-hidden {
+  display: none;
+}
+
+.inspector-suspended-summary {
+  border-color: var(--flashback-border);
+  background-color: var(--flashback-bg);
 }
 
 .drawer-backdrop {
@@ -4039,6 +4179,7 @@ textarea.field-control {
 @media (pointer: coarse) {
   .scene-ribbon-member-chip,
   .scene-ribbon-edit-btn,
+  .scene-ribbon-end-flashback-btn,
   .turn-meta-bar .btn-compact,
   .beat-speaker-btn {
     min-height: 44px;
@@ -4059,6 +4200,10 @@ textarea.field-control {
   .scene-ribbon {
     background-color: var(--ribbon-glass);
     backdrop-filter: blur(12px);
+  }
+
+  .scene-ribbon.scene-ribbon-flashback {
+    background-color: var(--flashback-bg);
   }
 
   .inspector-drawer {
@@ -4086,6 +4231,7 @@ textarea.field-control {
 
 .scene-ribbon-actions {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   flex-shrink: 0;

@@ -2,6 +2,7 @@
 import { WorldsConfig } from '../config.mjs';
 import { CampaignTypeProfile } from '../engine/CampaignTypeProfile.mjs';
 import { PlayerMessageReader } from '../engine/PlayerMessageReader.mjs';
+import { PlayerBeatKind } from '../engine/enums/PlayerBeatKind.mjs';
 import { TurnEngine } from '../engine/TurnEngine.mjs';
 import { CardFiling } from '../scribe/CardFiling.mjs';
 import { ScribeAnalyzer } from '../scribe/ScribeAnalyzer.mjs';
@@ -5051,7 +5052,7 @@ export class Router {
           .listAllEncounterNpcs(campaign.id)
           .filter((npc) => npc.presence !== EncounterNpcPresence.Departed)
       : [];
-    return PlayerMessageReader.read({
+    const parsed = PlayerMessageReader.read({
       text,
       player,
       cast: characters,
@@ -5059,6 +5060,20 @@ export class Router {
       remoteIds: campaign.sceneState.remoteIds,
       activeEncounterNpcs,
       mode,
+    });
+    if (campaign.sceneState?.flashback === null || campaign.sceneState?.flashback === undefined) {
+      return parsed;
+    }
+    return Object.freeze({
+      mode: parsed.mode,
+      beats: Object.freeze(
+        parsed.beats.map((beat) => {
+          if (beat.kind === PlayerBeatKind.Absent) {
+            return Object.freeze({ ...beat, kind: PlayerBeatKind.Character });
+          }
+          return beat;
+        }),
+      ),
     });
   }
 

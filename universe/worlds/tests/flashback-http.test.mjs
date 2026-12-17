@@ -17,6 +17,7 @@ import { BusyLevel } from '../src/store/enums/BusyLevel.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
 import { EntryKind } from '../src/store/enums/EntryKind.mjs';
+import { PlayerBeatKind } from '../src/engine/enums/PlayerBeatKind.mjs';
 import { FlashbackMode } from '../src/store/enums/FlashbackMode.mjs';
 import { SceneSetting } from '../src/store/enums/SceneSetting.mjs';
 import { SceneType } from '../src/store/enums/SceneType.mjs';
@@ -78,6 +79,7 @@ const Suite = Object.freeze({
   ApiCampaignsPrefix: '/api/campaigns/',
   PathFlashbackStart: '/flashback/start',
   PathFlashbackEnd: '/flashback/end',
+  PathTurnsPreview: '/turns/preview',
   PathTurnsRegenerate: '/turns/regenerate',
   PathTurnsLast: '/turns/last',
   StatusOk: 200,
@@ -105,6 +107,7 @@ const Suite = Object.freeze({
   ScribeFactText: 'Frost saw Yeralina crack the runic seal in the Citadel Courtyard.',
   ScribePrivateFactText: 'Frost remembered a hidden rune carved under the courtyard arch.',
   TurnTextPrivateFlashback: 'Frost recalls a private courtyard omen alone.',
+  PreviewAbsentCastInput: '@Taryn: Hold the gate!',
   SummarizerResponse:
     '<bridge>Frost finishes his story, and silence returns to The Glass-Fissure Vault.</bridge>\n<knowledge>Frost told Lysandra and Taryn that Yeralina cracked the runic seal in the Citadel Courtyard.</knowledge>',
   LineSeparator: '\n',
@@ -554,5 +557,32 @@ describe('Flashback Mode — HTTP API', () => {
       ScribeKnowledge.knows(stateAfterDelete, lysandraBeforeDelete.scribeSubjectId, factAfterDelete),
       false,
     );
+  });
+
+  it('previews @CastName: as character instead of absent during an active flashback', async () => {
+    const harness = await createHttpHarness();
+    harnesses.push(harness);
+    const { campaign, frost, taryn } = seedCampaign(harness.store);
+    const campaignPath = `${Suite.ApiCampaignsPrefix}${campaign.id}`;
+    const startPath = `${campaignPath}${Suite.PathFlashbackStart}`;
+    const previewPath = `${campaignPath}${Suite.PathTurnsPreview}`;
+
+    const started = await sendApiRequest(harness.port, Suite.MethodPost, startPath, {
+      mode: FlashbackMode.Told,
+      povCharacterId: frost.id,
+      eraLabel: Suite.EraLabel,
+      location: Suite.FlashbackLocation,
+      castIds: [frost.id],
+    });
+    assert.equal(started.status, Suite.StatusOk);
+
+    const previewResponse = await sendApiRequest(harness.port, Suite.MethodPost, previewPath, {
+      text: Suite.PreviewAbsentCastInput,
+    });
+    assert.equal(previewResponse.status, Suite.StatusOk);
+    assert.equal(previewResponse.body.beats.length, Suite.One);
+    assert.equal(previewResponse.body.beats[Suite.Zero].kind, PlayerBeatKind.Character);
+    assert.equal(previewResponse.body.beats[Suite.Zero].characterId, taryn.id);
+    assert.equal(previewResponse.body.beats[Suite.Zero].speakerName, Suite.TarynName);
   });
 });

@@ -1,5 +1,6 @@
 import { AlertBanner } from './AlertBanner.mjs';
 import { ErrorText } from './ErrorText.mjs';
+import { FocusKeeper } from './FocusKeeper.mjs';
 
 export class ComposerBar {
   static BeatKind = Object.freeze({
@@ -16,6 +17,11 @@ export class ComposerBar {
     Label: 'label',
     Input: 'input',
     Textarea: 'textarea',
+    Select: 'select',
+    Option: 'option',
+    Form: 'form',
+    Fieldset: 'fieldset',
+    Legend: 'legend',
     OrderedList: 'ol',
     ListItem: 'li',
     Span: 'span',
@@ -25,6 +31,17 @@ export class ComposerBar {
   static #Id = Object.freeze({
     Suggestions: 'composer-suggestions',
     OocInput: 'composer-ooc-input',
+    FlashbackToggle: 'composer-flashback-toggle',
+    FlashbackPanel: 'composer-flashback-panel',
+    FlashbackModeTold: 'composer-flashback-mode-told',
+    FlashbackModePrivate: 'composer-flashback-mode-private',
+    FlashbackPov: 'composer-flashback-pov',
+    FlashbackEra: 'composer-flashback-era',
+    FlashbackLocation: 'composer-flashback-location',
+    FlashbackCastPrefix: 'composer-flashback-cast-',
+    FlashbackCancel: 'composer-flashback-cancel',
+    FlashbackSubmit: 'composer-flashback-submit',
+    FlashbackCue: 'composer-flashback-cue',
     PreviewToggle: 'composer-preview-toggle',
     ContinueButton: 'composer-continue-btn',
     IncludeMe: 'composer-include-me',
@@ -52,8 +69,24 @@ export class ComposerBar {
     BtnSecondaryCompactLoading: 'btn btn-secondary btn-compact is-loading',
     BtnPrimary: 'btn btn-primary',
     BtnPrimaryCompact: 'btn btn-primary btn-compact',
+    BtnPrimaryCompactLoading: 'btn btn-primary btn-compact is-loading',
     BtnDanger: 'btn is-danger',
     IncludeMeToggle: 'composer-include-me-toggle',
+    FlashbackPanel: 'composer-flashback-panel',
+    FlashbackModeGroup: 'composer-flashback-mode-group',
+    FlashbackModeOption: 'composer-flashback-mode-option',
+    FlashbackModeOptionActive: 'composer-flashback-mode-option is-active',
+    FlashbackListeners: 'composer-flashback-listeners',
+    FlashbackGrid: 'form-grid-two',
+    FlashbackCastGrid: 'composer-flashback-cast-grid',
+    FlashbackCheckboxRow: 'checkbox-row',
+    FlashbackHint: 'composer-flashback-hint',
+    FlashbackActions: 'action-row-end composer-flashback-actions',
+    FlashbackCue: 'composer-flashback-cue',
+    FieldLabel: 'field-label',
+    RequiredMarker: 'required-marker',
+    FieldControlInvalid: 'field-control is-invalid',
+    InlineAlertDanger: 'inline-alert is-danger',
     ReplyOptionsTray: 'composer-reply-options',
     ReplyOptionsHeader: 'composer-reply-options-header',
     ReplyOptionsTitle: 'composer-reply-options-title',
@@ -86,6 +119,26 @@ export class ComposerBar {
 
   static #Label = Object.freeze({
     OocToggle: 'OOC Nudge',
+    FlashbackToggle: 'Flashback',
+    FlashbackModeHeading: 'Flashback mode',
+    FlashbackModeTold: 'Told to present company',
+    FlashbackModePrivate: 'Private memory / dream',
+    FlashbackListenersPrefix: 'Listening: ',
+    FlashbackNoListeners: 'No listeners in the present scene',
+    FlashbackSoloListenersPrefix: 'Active NPCs: ',
+    FlashbackSoloNoListeners: 'No active encounter NPCs',
+    FlashbackPovLabel: 'Teller / Viewer',
+    FlashbackEraLabel: 'Era / Time',
+    FlashbackLocationLabel: 'Location',
+    FlashbackRequiredMarker: ' *',
+    FlashbackCastHeading: 'Cast in flashback',
+    FlashbackCastHint: 'Mention @Name: in any message to bring a character or new flashback NPC straight into the scene.',
+    FlashbackCancel: 'Cancel',
+    FlashbackStart: 'Start flashback',
+    FlashbackStarting: 'Starting flashback...',
+    FlashbackNpcOnlySuffix: ' is not in this flashback — use @: narration, @Name: lines, or Go on..., or click End flashback to comment in the present.',
+    FlashbackPlayerFallback: 'Your character',
+    CommaSpace: ', ',
     Preview: 'Preview',
     ContinueScene: 'Go on...',
     IncludeMe: 'Include me',
@@ -124,11 +177,20 @@ export class ComposerBar {
   static #Pattern = Object.freeze({
     ActiveAtLine: /^[ \t]*@([^:\r\n]*)$/,
     LeadingAtLabel: /^@:?\s*/,
+    LineSplit: /\r?\n/,
+    SpeakerLine: /^[ \t]*@[^:\r\n]*:/,
+  });
+
+  static #Selector = Object.freeze({
+    IdPrefix: '#',
+    FlashbackPanel: '#composer-flashback-panel',
   });
 
   static #Placeholder = Object.freeze({
     Ooc: 'Optional OOC direction for Director and Composer',
     Message: 'Write your message (start a line with @: for narration or @Name: for a character; Enter sends, Shift+Enter newline)',
+    FlashbackEra: 'Year 3465 — Before the Schism',
+    FlashbackLocation: 'Where this flashback takes place',
   });
 
   static #Error = Object.freeze({
@@ -138,6 +200,8 @@ export class ComposerBar {
     PreviewCallbackType: 'onPreview must be null or a function.',
     SuggestRepliesCallbackType: 'onSuggestReplies must be null or a function.',
     SuggestEventCallbackType: 'onSuggestEvent must be null or a function.',
+    StartFlashbackCallbackType: 'onStartFlashback must be null or a function.',
+    FlashbackLocationRequired: 'Location is required to start a flashback.',
     EmptyMessage: 'Write a message before sending, or click Encounter.',
     EmptyPreview: 'Write a message before previewing.',
     EmptyReplySuggestions: 'Could not draft reply options.',
@@ -146,7 +210,9 @@ export class ComposerBar {
 
   static #Event = Object.freeze({
     Click: 'click',
+    Change: 'change',
     Input: 'input',
+    Submit: 'submit',
     Keydown: 'keydown',
     Keyup: 'keyup',
   });
@@ -158,12 +224,18 @@ export class ComposerBar {
   static #Attr = Object.freeze({
     Role: 'role',
     Group: 'group',
+    Radiogroup: 'radiogroup',
+    Status: 'status',
     AriaLive: 'aria-live',
     Polite: 'polite',
     AriaControls: 'aria-controls',
     AriaExpanded: 'aria-expanded',
     AriaLabel: 'aria-label',
+    AriaRequired: 'aria-required',
+    AriaInvalid: 'aria-invalid',
+    AriaHidden: 'aria-hidden',
     For: 'for',
+    Name: 'name',
     DataPrefix: 'data-prefix',
     True: 'true',
     False: 'false',
@@ -171,13 +243,24 @@ export class ComposerBar {
 
   static #ControlType = Object.freeze({
     Button: 'button',
+    Submit: 'submit',
     Text: 'text',
     Checkbox: 'checkbox',
+    Radio: 'radio',
   });
 
   static #Mode = Object.freeze({
     Normal: 'normal',
     Encounter: 'encounter',
+  });
+
+  static #FlashbackMode = Object.freeze({
+    Told: 'told',
+    Private: 'private',
+    ModeRadioName: 'composer-flashback-mode',
+    SoloCampaignType: 'solo',
+    NpcPresenceActive: 'active',
+    NpcPresenceRemote: 'remote',
   });
 
   static #AlertLevel = Object.freeze({
@@ -190,6 +273,7 @@ export class ComposerBar {
   static #Numbers = Object.freeze({
     TextareaRows: 3,
     MaxReplyOptions: 3,
+    FlashbackMaxFieldLength: 120,
     NotFound: -1,
     Zero: 0,
     One: 1,
@@ -202,6 +286,7 @@ export class ComposerBar {
   #onPreview;
   #onSuggestReplies;
   #onSuggestEvent;
+  #onStartFlashback;
   #successAutoDismissMs;
   #alertAutoDismissCancel = null;
   #campaignActive = false;
@@ -221,10 +306,35 @@ export class ComposerBar {
   #eventSuggestionLoading = false;
   #eventSuggestion = null;
   #eventExcludeIds = [];
+  #flashbackContext = {
+    campaignId: null,
+    inFlashback: false,
+    isSolo: false,
+    playerCharacter: null,
+    allActiveCast: [],
+    presentCast: [],
+    activeEncounterNpcs: [],
+    playerInFlashback: true,
+    listenerNames: [],
+  };
+  #flashbackOpen = false;
+  #flashbackSubmitting = false;
+  #flashbackBusy = false;
+  #flashbackContextFingerprint = ComposerBar.#Label.Empty;
+  #flashbackError = ComposerBar.#Label.Empty;
+  #flashbackLocationInvalid = false;
+  #flashbackDraft = {
+    mode: ComposerBar.#FlashbackMode.Told,
+    povCharacterId: null,
+    eraLabel: ComposerBar.#Label.Empty,
+    location: ComposerBar.#Label.Empty,
+    castIds: new Set(),
+  };
 
   #phaseBanner;
   #alertBox;
   #oocToggleButton;
+  #flashbackToggleButton;
   #previewButton;
   #continueButton;
   #includeMeInput;
@@ -232,16 +342,18 @@ export class ComposerBar {
   #suggestEventButton;
   #oocWrapper;
   #oocInput;
+  #flashbackPanelEl;
   #replyOptionsEl;
   #eventSuggestionEl;
   #suggestionsEl;
+  #flashbackCueEl;
   #textarea;
   #encounterButton;
   #sendButton;
   #previewEl;
 
   /**
-   * @param {{container: HTMLElement, documentRef?: Document | null, onSend: (payload: {text: string, mode: 'normal' | 'encounter', oocNudge: string | null, continueScene?: boolean, includePlayer?: boolean}) => Promise<void> | void, onStop: () => void, onPreview?: ((text: string, options: {signal: AbortSignal}) => Promise<{mode?: string, beats: Array<object>} | null>) | null, onSuggestReplies?: ((options: {signal: AbortSignal}) => Promise<{options?: Array<{label: string, text: string}>} | null>) | null, onSuggestEvent?: ((excludeThreadIds: ReadonlyArray<string>, options?: {signal?: AbortSignal}) => Promise<{sourceKind?: string, threadId?: string | null, threadTitle?: string, text: string} | null>) | null, successAutoDismissMs?: number}} [options]
+   * @param {{container: HTMLElement, documentRef?: Document | null, onSend: (payload: {text: string, mode: 'normal' | 'encounter', oocNudge: string | null, continueScene?: boolean, includePlayer?: boolean}) => Promise<void> | void, onStop: () => void, onPreview?: ((text: string, options: {signal: AbortSignal}) => Promise<{mode?: string, beats: Array<object>} | null>) | null, onSuggestReplies?: ((options: {signal: AbortSignal}) => Promise<{options?: Array<{label: string, text: string}>} | null>) | null, onSuggestEvent?: ((excludeThreadIds: ReadonlyArray<string>, options?: {signal?: AbortSignal}) => Promise<{sourceKind?: string, threadId?: string | null, threadTitle?: string, text: string} | null>) | null, onStartFlashback?: ((payload: {mode: string, povCharacterId: string | null, eraLabel: string, location: string, castIds: Array<string>}) => Promise<void> | void) | null, successAutoDismissMs?: number}} [options]
    * @throws {TypeError}
    */
   constructor(options = {}) {
@@ -256,6 +368,7 @@ export class ComposerBar {
       onPreview = null,
       onSuggestReplies = null,
       onSuggestEvent = null,
+      onStartFlashback = null,
       successAutoDismissMs = AlertBanner.DefaultSuccessAutoDismissMs,
     } = options;
     if (container === null || typeof container !== 'object') {
@@ -273,6 +386,9 @@ export class ComposerBar {
     if (onSuggestEvent !== null && typeof onSuggestEvent !== 'function') {
       throw new TypeError(ComposerBar.#Error.SuggestEventCallbackType);
     }
+    if (onStartFlashback !== null && typeof onStartFlashback !== 'function') {
+      throw new TypeError(ComposerBar.#Error.StartFlashbackCallbackType);
+    }
     this.#container = container;
     this.#documentRef = documentRef ?? (typeof document !== 'undefined' ? document : null);
     this.#onSend = onSend;
@@ -280,6 +396,7 @@ export class ComposerBar {
     this.#onPreview = onPreview;
     this.#onSuggestReplies = onSuggestReplies;
     this.#onSuggestEvent = onSuggestEvent;
+    this.#onStartFlashback = onStartFlashback;
     this.#successAutoDismissMs = successAutoDismissMs;
     this.mount();
   }
@@ -334,7 +451,7 @@ export class ComposerBar {
     this.#previewButton.setAttribute(ComposerBar.#Attr.AriaExpanded, ComposerBar.#Attr.False);
     this.#previewButton.setAttribute(ComposerBar.#Attr.AriaControls, ComposerBar.#Id.Preview);
     this.#previewButton.addEventListener(ComposerBar.#Event.Click, async () => {
-      if (!this.#campaignActive || this.#streaming || this.#onPreview === null) {
+      if (!this.#campaignActive || this.#streaming || this.#flashbackBusy || this.#onPreview === null) {
         return;
       }
       if (!this.#previewEl.classList.contains(ComposerBar.#Class.IsHidden)) {
@@ -448,7 +565,7 @@ export class ComposerBar {
     this.#continueButton.className = ComposerBar.#Class.BtnSecondaryCompact;
     this.#continueButton.textContent = ComposerBar.#Label.ContinueScene;
     this.#continueButton.addEventListener(ComposerBar.#Event.Click, () => {
-      if (!this.#campaignActive || this.#streaming) {
+      if (!this.#campaignActive || this.#streaming || this.#flashbackBusy) {
         return;
       }
       this.#cancelPendingPreview();
@@ -501,8 +618,39 @@ export class ComposerBar {
       void this.#requestEventSuggestion();
     });
 
+    this.#flashbackToggleButton = this.#documentRef.createElement(ComposerBar.#Tag.Button);
+    this.#flashbackToggleButton.id = ComposerBar.#Id.FlashbackToggle;
+    this.#flashbackToggleButton.type = ComposerBar.#ControlType.Button;
+    this.#flashbackToggleButton.className = ComposerBar.#Class.BtnGhostCompact;
+    this.#flashbackToggleButton.textContent = ComposerBar.#Label.FlashbackToggle;
+    this.#flashbackToggleButton.setAttribute(ComposerBar.#Attr.AriaExpanded, ComposerBar.#Attr.False);
+    this.#flashbackToggleButton.setAttribute(ComposerBar.#Attr.AriaControls, ComposerBar.#Id.FlashbackPanel);
+    this.#flashbackToggleButton.addEventListener(ComposerBar.#Event.Click, () => {
+      if (
+        !this.#campaignActive ||
+        this.#streaming ||
+        this.#flashbackBusy ||
+        this.#flashbackContext.inFlashback ||
+        this.#flashbackSubmitting ||
+        this.#onStartFlashback === null
+      ) {
+        return;
+      }
+      if (this.#flashbackOpen) {
+        this.#flashbackOpen = false;
+        this.#flashbackError = ComposerBar.#Label.Empty;
+        this.#flashbackLocationInvalid = false;
+      } else {
+        this.#resetFlashbackDraft();
+        this.#flashbackOpen = true;
+      }
+      this.#renderFlashbackPanel();
+      this.#updateControls();
+    });
+
     metaRow.append(
       this.#oocToggleButton,
+      this.#flashbackToggleButton,
       this.#previewButton,
       this.#continueButton,
       includeMeLabel,
@@ -526,6 +674,10 @@ export class ComposerBar {
 
     this.#oocWrapper.append(oocLabel, this.#oocInput);
 
+    this.#flashbackPanelEl = this.#documentRef.createElement(ComposerBar.#Tag.Div);
+    this.#flashbackPanelEl.id = ComposerBar.#Id.FlashbackPanel;
+    this.#flashbackPanelEl.className = `${ComposerBar.#Class.FlashbackPanel} ${ComposerBar.#Class.IsHidden}`;
+
     this.#replyOptionsEl = this.#documentRef.createElement(ComposerBar.#Tag.Div);
     this.#replyOptionsEl.id = ComposerBar.#Id.ReplyOptions;
     this.#replyOptionsEl.className = `${ComposerBar.#Class.ReplyOptionsTray} ${ComposerBar.#Class.IsHidden}`;
@@ -544,6 +696,11 @@ export class ComposerBar {
     this.#suggestionsEl.setAttribute(ComposerBar.#Attr.Role, ComposerBar.#Attr.Group);
     this.#suggestionsEl.setAttribute(ComposerBar.#Attr.AriaLabel, ComposerBar.#Label.SuggestionsGroup);
 
+    this.#flashbackCueEl = this.#documentRef.createElement(ComposerBar.#Tag.Div);
+    this.#flashbackCueEl.id = ComposerBar.#Id.FlashbackCue;
+    this.#flashbackCueEl.className = `${ComposerBar.#Class.FlashbackCue} ${ComposerBar.#Class.IsHidden}`;
+    this.#flashbackCueEl.setAttribute(ComposerBar.#Attr.Role, ComposerBar.#Attr.Status);
+
     const controlsRow = this.#documentRef.createElement(ComposerBar.#Tag.Div);
     controlsRow.className = ComposerBar.#Class.ControlsRow;
 
@@ -560,6 +717,7 @@ export class ComposerBar {
     this.#textarea.addEventListener(ComposerBar.#Event.Input, () => {
       this.#syncSuggestions();
       this.clearPreview();
+      this.#updateControls();
     });
     this.#textarea.addEventListener(ComposerBar.#Event.Keyup, () => {
       this.#syncSuggestions();
@@ -570,7 +728,7 @@ export class ComposerBar {
     this.#textarea.addEventListener(ComposerBar.#Event.Keydown, (event) => {
       if (event.key === ComposerBar.#Key.Enter && !event.shiftKey) {
         event.preventDefault();
-        if (!this.#streaming && this.#campaignActive) {
+        if (!this.#streaming && !this.#flashbackBusy && this.#campaignActive) {
           this.#submitTurn(ComposerBar.#Mode.Normal);
         }
       }
@@ -584,7 +742,7 @@ export class ComposerBar {
     this.#encounterButton.className = ComposerBar.#Class.BtnSecondary;
     this.#encounterButton.textContent = ComposerBar.#Label.Encounter;
     this.#encounterButton.addEventListener(ComposerBar.#Event.Click, () => {
-      if (!this.#streaming && this.#campaignActive) {
+      if (!this.#streaming && !this.#flashbackBusy && this.#campaignActive && !this.#flashbackContext.inFlashback) {
         this.#submitTurn(ComposerBar.#Mode.Encounter);
       }
     });
@@ -598,7 +756,7 @@ export class ComposerBar {
         this.#onStop();
         return;
       }
-      if (this.#campaignActive) {
+      if (this.#campaignActive && !this.#flashbackBusy) {
         this.#submitTurn(ComposerBar.#Mode.Normal);
       }
     });
@@ -616,13 +774,17 @@ export class ComposerBar {
       this.#alertBox,
       metaRow,
       this.#oocWrapper,
+      this.#flashbackPanelEl,
       this.#replyOptionsEl,
       this.#eventSuggestionEl,
       this.#suggestionsEl,
+      this.#flashbackCueEl,
       controlsRow,
       this.#previewEl,
     );
 
+    this.#renderFlashbackCue();
+    this.#renderFlashbackPanel();
     this.#updateControls();
   }
 
@@ -633,11 +795,152 @@ export class ComposerBar {
   setCampaignActive(active) {
     this.#campaignActive = Boolean(active);
     if (!this.#campaignActive) {
+      this.#flashbackOpen = false;
+      this.#flashbackSubmitting = false;
+      this.#flashbackError = ComposerBar.#Label.Empty;
+      this.#flashbackLocationInvalid = false;
       this.clearPreview();
       this.clearReplySuggestions();
       this.clearEventSuggestion();
       this.resetContinueOptions();
+      this.#renderFlashbackCue();
+      this.#renderFlashbackPanel();
     }
+    this.#updateControls();
+  }
+
+  /**
+   * @param {{campaign?: object | null, characters?: Array<object>, activeEncounterNpcs?: Array<object>}} [context]
+   * @returns {void}
+   */
+  setFlashbackContext(context = {}) {
+    const safeContext = context !== null && typeof context === 'object' ? context : {};
+    const campaign = safeContext.campaign !== null && typeof safeContext.campaign === 'object'
+      ? safeContext.campaign
+      : null;
+    const rawCharacters = Array.isArray(safeContext.characters) ? safeContext.characters : [];
+    const rawNpcs = Array.isArray(safeContext.activeEncounterNpcs) ? safeContext.activeEncounterNpcs : [];
+    const nextCampaignId = typeof campaign?.id === 'string' ? campaign.id : null;
+    const campaignChanged = nextCampaignId !== this.#flashbackContext.campaignId;
+    const sceneState = campaign?.sceneState !== null && typeof campaign?.sceneState === 'object'
+      ? campaign.sceneState
+      : null;
+    const inFlashback = sceneState?.flashback !== null && sceneState?.flashback !== undefined;
+    const isSolo = campaign?.campaignType === ComposerBar.#FlashbackMode.SoloCampaignType;
+
+    const allActiveCast = [];
+    const activeCastById = new Map();
+    for (const character of rawCharacters) {
+      if (
+        character !== null &&
+        typeof character === 'object' &&
+        typeof character.id === 'string' &&
+        character.archived !== true
+      ) {
+        allActiveCast.push(character);
+        activeCastById.set(character.id, character);
+      }
+    }
+
+    const playerCharacter = typeof campaign?.playerCharacterId === 'string'
+      ? (activeCastById.get(campaign.playerCharacterId) ?? null)
+      : null;
+
+    const presentCast = [];
+    const seenPresentIds = new Set();
+    const presentIdLists = [
+      Array.isArray(sceneState?.presentIds) ? sceneState.presentIds : [],
+      Array.isArray(sceneState?.remoteIds) ? sceneState.remoteIds : [],
+    ];
+    for (const idList of presentIdLists) {
+      for (const charId of idList) {
+        if (typeof charId === 'string' && !seenPresentIds.has(charId) && activeCastById.has(charId)) {
+          seenPresentIds.add(charId);
+          presentCast.push(activeCastById.get(charId));
+        }
+      }
+    }
+
+    const activeEncounterNpcs = [];
+    for (const npc of rawNpcs) {
+      if (npc === null || typeof npc !== 'object') {
+        continue;
+      }
+      const isLive = npc.presence === ComposerBar.#FlashbackMode.NpcPresenceActive ||
+        npc.presence === ComposerBar.#FlashbackMode.NpcPresenceRemote ||
+        (npc.presence === undefined && npc.active === true);
+      if (isLive) {
+        activeEncounterNpcs.push(npc);
+      }
+    }
+
+    const playerInFlashback = !inFlashback ||
+      playerCharacter === null ||
+      seenPresentIds.has(playerCharacter.id);
+
+    this.#flashbackContext = {
+      campaignId: nextCampaignId,
+      inFlashback,
+      isSolo,
+      playerCharacter,
+      allActiveCast,
+      presentCast,
+      activeEncounterNpcs,
+      playerInFlashback,
+      listenerNames: [],
+    };
+    const defaultPovId = playerCharacter !== null ? playerCharacter.id : (presentCast[ComposerBar.#Numbers.Zero]?.id ?? null);
+    this.#flashbackContext.listenerNames = this.#computeListenerNames(defaultPovId);
+
+    const nextFingerprint = JSON.stringify({
+      campaignId: nextCampaignId,
+      inFlashback,
+      isSolo,
+      playerId: playerCharacter?.id ?? null,
+      playerName: playerCharacter?.name ?? ComposerBar.#Label.Empty,
+      playerInFlashback,
+      allActiveCast: allActiveCast.map((entry) => [entry.id, entry.name ?? ComposerBar.#Label.Empty]),
+      presentCast: presentCast.map((entry) => [entry.id, entry.name ?? ComposerBar.#Label.Empty]),
+      activeEncounterNpcs: activeEncounterNpcs.map((npc) => [
+        npc.handle ?? ComposerBar.#Label.Empty,
+        npc.name ?? ComposerBar.#Label.Empty,
+      ]),
+    });
+    const fingerprintUnchanged = nextFingerprint === this.#flashbackContextFingerprint;
+    this.#flashbackContextFingerprint = nextFingerprint;
+
+    if (campaignChanged || inFlashback) {
+      this.#flashbackOpen = false;
+      this.#flashbackSubmitting = false;
+      this.#flashbackError = ComposerBar.#Label.Empty;
+      this.#flashbackLocationInvalid = false;
+      this.#resetFlashbackDraft();
+    }
+
+    if (this.#isNpcOnlyFlashback()) {
+      if (this.#includeMeInput !== undefined) {
+        this.#includeMeInput.checked = false;
+      }
+      this.clearReplySuggestions();
+    }
+
+    this.#renderFlashbackCue();
+    if (!(this.#flashbackOpen && !campaignChanged && !inFlashback && fingerprintUnchanged)) {
+      this.#renderFlashbackPanel();
+    }
+    this.#updateControls();
+  }
+
+  /**
+   * @param {boolean} busy
+   * @returns {void}
+   */
+  setFlashbackBusy(busy) {
+    const nextBusy = Boolean(busy);
+    if (nextBusy === this.#flashbackBusy) {
+      return;
+    }
+    this.#flashbackBusy = nextBusy;
     this.#updateControls();
   }
 
@@ -648,6 +951,8 @@ export class ComposerBar {
   setStreaming(streaming) {
     this.#streaming = Boolean(streaming);
     if (this.#streaming) {
+      this.#flashbackOpen = false;
+      this.#renderFlashbackPanel();
       this.#cancelPendingPreview();
       if (this.#previewEl !== undefined && this.#previewEl.classList.contains(ComposerBar.#Class.IsLoading)) {
         this.#hidePreview();
@@ -779,6 +1084,7 @@ export class ComposerBar {
     }
     this.#syncSuggestions();
     this.clearPreview();
+    this.#updateControls();
   }
 
   /**
@@ -860,6 +1166,7 @@ export class ComposerBar {
     this.clearReplySuggestions();
     this.clearEventSuggestion();
     this.#syncSuggestions();
+    this.#updateControls();
   }
 
   /**
@@ -906,7 +1213,7 @@ export class ComposerBar {
     if (this.#documentRef === null) {
       return;
     }
-    const trigger = this.#campaignActive && !this.#streaming && this.#suggestions.length > ComposerBar.#Numbers.Zero
+    const trigger = this.#campaignActive && !this.#streaming && !this.#flashbackBusy && this.#suggestions.length > ComposerBar.#Numbers.Zero
       ? this.#findActiveAtTrigger()
       : null;
     const matchedEntries = trigger === null
@@ -921,7 +1228,7 @@ export class ComposerBar {
       return;
     }
 
-    const inputDisabled = !this.#campaignActive || this.#streaming;
+    const inputDisabled = !this.#campaignActive || this.#streaming || this.#flashbackBusy;
     const buttons = [];
     for (const entry of matchedEntries) {
       const chipButton = this.#documentRef.createElement(ComposerBar.#Tag.Button);
@@ -1008,7 +1315,14 @@ export class ComposerBar {
    * @returns {Promise<void>}
    */
   async #requestReplySuggestions() {
-    if (!this.#campaignActive || this.#streaming || this.#replyOptionsLoading || this.#onSuggestReplies === null) {
+    if (
+      !this.#campaignActive ||
+      this.#streaming ||
+      this.#flashbackBusy ||
+      this.#replyOptionsLoading ||
+      this.#isNpcOnlyFlashback() ||
+      this.#onSuggestReplies === null
+    ) {
       return;
     }
     this.clearEventSuggestion();
@@ -1099,7 +1413,7 @@ export class ComposerBar {
       return;
     }
 
-    const inputDisabled = !this.#campaignActive || this.#streaming;
+    const inputDisabled = !this.#campaignActive || this.#streaming || this.#flashbackBusy;
     const headerEl = this.#documentRef.createElement(ComposerBar.#Tag.Div);
     headerEl.className = ComposerBar.#Class.ReplyOptionsHeader;
 
@@ -1189,7 +1503,13 @@ export class ComposerBar {
    * @returns {Promise<void>}
    */
   async #requestEventSuggestion(options = {}) {
-    if (!this.#campaignActive || this.#streaming || this.#eventSuggestionLoading || this.#onSuggestEvent === null) {
+    if (
+      !this.#campaignActive ||
+      this.#streaming ||
+      this.#flashbackBusy ||
+      this.#eventSuggestionLoading ||
+      this.#onSuggestEvent === null
+    ) {
       return;
     }
     this.clearReplySuggestions();
@@ -1284,7 +1604,7 @@ export class ComposerBar {
     }
 
     const suggestion = this.#eventSuggestion;
-    const inputDisabled = !this.#campaignActive || this.#streaming;
+    const inputDisabled = !this.#campaignActive || this.#streaming || this.#flashbackBusy;
     const headerEl = this.#documentRef.createElement(ComposerBar.#Tag.Div);
     headerEl.className = ComposerBar.#Class.ReplyOptionsHeader;
 
@@ -1366,21 +1686,491 @@ export class ComposerBar {
   }
 
   /**
+   * @returns {boolean}
+   */
+  #isNpcOnlyFlashback() {
+    return (
+      this.#flashbackContext.inFlashback &&
+      this.#flashbackContext.playerCharacter !== null &&
+      !this.#flashbackContext.playerInFlashback
+    );
+  }
+
+  /**
+   * @returns {boolean}
+   */
+  #isBarePlayerInputBlocked() {
+    if (!this.#isNpcOnlyFlashback() || this.#textarea === undefined) {
+      return false;
+    }
+    const rawValue = this.#textarea.value;
+    const firstNonEmptyLine = rawValue
+      .split(ComposerBar.#Pattern.LineSplit)
+      .find((line) => line.trim().length > ComposerBar.#Numbers.Zero);
+    if (firstNonEmptyLine === undefined) {
+      return false;
+    }
+    return !ComposerBar.#Pattern.SpeakerLine.test(firstNonEmptyLine);
+  }
+
+  /**
+   * @param {string | null} povCharacterId
+   * @returns {Array<string>}
+   */
+  #computeListenerNames(povCharacterId) {
+    if (this.#flashbackContext.isSolo) {
+      const npcNames = [];
+      for (const npc of this.#flashbackContext.activeEncounterNpcs) {
+        const nameText = typeof npc.name === 'string' && npc.name.trim().length > ComposerBar.#Numbers.Zero
+          ? npc.name.trim()
+          : (typeof npc.handle === 'string' ? npc.handle.trim() : ComposerBar.#Label.Empty);
+        if (nameText.length > ComposerBar.#Numbers.Zero) {
+          npcNames.push(nameText);
+        }
+      }
+      return npcNames;
+    }
+    const names = [];
+    for (const character of this.#flashbackContext.presentCast) {
+      if (character.id === povCharacterId) {
+        continue;
+      }
+      const trimmedName = typeof character.name === 'string' ? character.name.trim() : ComposerBar.#Label.Empty;
+      if (trimmedName.length > ComposerBar.#Numbers.Zero) {
+        names.push(trimmedName);
+      }
+    }
+    return names;
+  }
+
+  /**
+   * @returns {void}
+   */
+  #resetFlashbackDraft() {
+    const povChoices = this.#flashbackContext.presentCast.length > ComposerBar.#Numbers.Zero
+      ? this.#flashbackContext.presentCast
+      : this.#flashbackContext.allActiveCast;
+    const playerChar = this.#flashbackContext.playerCharacter;
+    let defaultPovId = null;
+    if (playerChar !== null && povChoices.some((entry) => entry.id === playerChar.id)) {
+      defaultPovId = playerChar.id;
+    } else if (povChoices.length > ComposerBar.#Numbers.Zero) {
+      defaultPovId = povChoices[ComposerBar.#Numbers.Zero].id;
+    } else if (playerChar !== null) {
+      defaultPovId = playerChar.id;
+    }
+    const initialCastIds = new Set();
+    if (defaultPovId !== null) {
+      initialCastIds.add(defaultPovId);
+    }
+    this.#flashbackDraft = {
+      mode: ComposerBar.#FlashbackMode.Told,
+      povCharacterId: defaultPovId,
+      eraLabel: ComposerBar.#Label.Empty,
+      location: ComposerBar.#Label.Empty,
+      castIds: initialCastIds,
+    };
+    this.#flashbackError = ComposerBar.#Label.Empty;
+    this.#flashbackLocationInvalid = false;
+  }
+
+  /**
+   * @returns {void}
+   */
+  #renderFlashbackCue() {
+    if (this.#documentRef === null || this.#flashbackCueEl === undefined) {
+      return;
+    }
+    if (!this.#campaignActive || !this.#isNpcOnlyFlashback()) {
+      this.#flashbackCueEl.textContent = ComposerBar.#Label.Empty;
+      this.#flashbackCueEl.className = `${ComposerBar.#Class.FlashbackCue} ${ComposerBar.#Class.IsHidden}`;
+      return;
+    }
+    const rawPlayerName = typeof this.#flashbackContext.playerCharacter?.name === 'string'
+      ? this.#flashbackContext.playerCharacter.name.trim()
+      : ComposerBar.#Label.Empty;
+    const playerName = rawPlayerName.length > ComposerBar.#Numbers.Zero
+      ? rawPlayerName
+      : ComposerBar.#Label.FlashbackPlayerFallback;
+    this.#flashbackCueEl.textContent = `${playerName}${ComposerBar.#Label.FlashbackNpcOnlySuffix}`;
+    this.#flashbackCueEl.className = ComposerBar.#Class.FlashbackCue;
+  }
+
+  /**
+   * @param {{focusElementId?: string}} [options]
+   * @returns {void}
+   */
+  #renderFlashbackPanel({ focusElementId = ComposerBar.#Label.Empty } = {}) {
+    if (this.#documentRef === null || this.#flashbackPanelEl === undefined) {
+      return;
+    }
+    const shouldShow = this.#campaignActive && !this.#streaming && !this.#flashbackContext.inFlashback && this.#flashbackOpen;
+    if (this.#flashbackToggleButton !== undefined) {
+      this.#flashbackToggleButton.setAttribute(
+        ComposerBar.#Attr.AriaExpanded,
+        shouldShow ? ComposerBar.#Attr.True : ComposerBar.#Attr.False,
+      );
+    }
+    if (!shouldShow) {
+      this.#flashbackPanelEl.replaceChildren();
+      this.#flashbackPanelEl.className = `${ComposerBar.#Class.FlashbackPanel} ${ComposerBar.#Class.IsHidden}`;
+      return;
+    }
+
+    FocusKeeper.keep({
+      documentRef: this.#documentRef,
+      containerElement: this.#flashbackPanelEl,
+      scrollSelector: ComposerBar.#Selector.FlashbackPanel,
+      returnFocusId: focusElementId,
+      renderFn: () => {
+        const formEl = this.#documentRef.createElement(ComposerBar.#Tag.Form);
+        formEl.noValidate = true;
+
+        const modeFieldset = this.#documentRef.createElement(ComposerBar.#Tag.Fieldset);
+        modeFieldset.className = ComposerBar.#Class.FlashbackModeGroup;
+        modeFieldset.setAttribute(ComposerBar.#Attr.Role, ComposerBar.#Attr.Radiogroup);
+        modeFieldset.setAttribute(ComposerBar.#Attr.AriaLabel, ComposerBar.#Label.FlashbackModeHeading);
+
+        const modeLegend = this.#documentRef.createElement(ComposerBar.#Tag.Legend);
+        modeLegend.className = ComposerBar.#Class.FieldLabel;
+        modeLegend.textContent = ComposerBar.#Label.FlashbackModeHeading;
+        modeFieldset.append(modeLegend);
+
+        const listenerNames = this.#computeListenerNames(this.#flashbackDraft.povCharacterId);
+        const listenerPreview = this.#flashbackContext.isSolo
+          ? (listenerNames.length > ComposerBar.#Numbers.Zero
+              ? `${ComposerBar.#Label.FlashbackSoloListenersPrefix}${listenerNames.join(ComposerBar.#Label.CommaSpace)}`
+              : ComposerBar.#Label.FlashbackSoloNoListeners)
+          : (listenerNames.length > ComposerBar.#Numbers.Zero
+              ? `${ComposerBar.#Label.FlashbackListenersPrefix}${listenerNames.join(ComposerBar.#Label.CommaSpace)}`
+              : ComposerBar.#Label.FlashbackNoListeners);
+
+        const modeOptions = [
+          {
+            id: ComposerBar.#Id.FlashbackModeTold,
+            value: ComposerBar.#FlashbackMode.Told,
+            label: ComposerBar.#Label.FlashbackModeTold,
+            detail: listenerPreview,
+          },
+          {
+            id: ComposerBar.#Id.FlashbackModePrivate,
+            value: ComposerBar.#FlashbackMode.Private,
+            label: ComposerBar.#Label.FlashbackModePrivate,
+            detail: ComposerBar.#Label.Empty,
+          },
+        ];
+
+        for (const optionDef of modeOptions) {
+          const isSelected = this.#flashbackDraft.mode === optionDef.value;
+          const optionLabel = this.#documentRef.createElement(ComposerBar.#Tag.Label);
+          optionLabel.className = isSelected
+            ? ComposerBar.#Class.FlashbackModeOptionActive
+            : ComposerBar.#Class.FlashbackModeOption;
+          optionLabel.setAttribute(ComposerBar.#Attr.For, optionDef.id);
+
+          const radioInput = this.#documentRef.createElement(ComposerBar.#Tag.Input);
+          radioInput.id = optionDef.id;
+          radioInput.type = ComposerBar.#ControlType.Radio;
+          radioInput.name = ComposerBar.#FlashbackMode.ModeRadioName;
+          radioInput.value = optionDef.value;
+          radioInput.checked = isSelected;
+          radioInput.disabled = this.#flashbackSubmitting;
+          radioInput.addEventListener(ComposerBar.#Event.Change, () => {
+            if (radioInput.checked) {
+              this.#flashbackDraft.mode = optionDef.value;
+              this.#renderFlashbackPanel();
+            }
+          });
+
+          const titleSpan = this.#documentRef.createElement(ComposerBar.#Tag.Span);
+          titleSpan.textContent = optionDef.label;
+          optionLabel.append(radioInput, titleSpan);
+
+          if (optionDef.detail.length > ComposerBar.#Numbers.Zero) {
+            const detailSpan = this.#documentRef.createElement(ComposerBar.#Tag.Span);
+            detailSpan.className = ComposerBar.#Class.FlashbackListeners;
+            detailSpan.textContent = optionDef.detail;
+            optionLabel.append(detailSpan);
+          }
+          modeFieldset.append(optionLabel);
+        }
+        formEl.append(modeFieldset);
+
+        if (!this.#flashbackContext.isSolo) {
+          const povChoices = this.#flashbackContext.presentCast.length > ComposerBar.#Numbers.Zero
+            ? this.#flashbackContext.presentCast
+            : this.#flashbackContext.allActiveCast;
+          const povGroup = this.#documentRef.createElement(ComposerBar.#Tag.Div);
+          povGroup.className = ComposerBar.#Class.FieldGroup;
+          const povLabel = this.#documentRef.createElement(ComposerBar.#Tag.Label);
+          povLabel.className = ComposerBar.#Class.FieldLabel;
+          povLabel.setAttribute(ComposerBar.#Attr.For, ComposerBar.#Id.FlashbackPov);
+          povLabel.textContent = ComposerBar.#Label.FlashbackPovLabel;
+
+          const povSelect = this.#documentRef.createElement(ComposerBar.#Tag.Select);
+          povSelect.id = ComposerBar.#Id.FlashbackPov;
+          povSelect.className = ComposerBar.#Class.FieldControl;
+          povSelect.disabled = this.#flashbackSubmitting;
+          for (const character of povChoices) {
+            const optEl = this.#documentRef.createElement(ComposerBar.#Tag.Option);
+            optEl.value = character.id;
+            optEl.textContent = character.name;
+            povSelect.append(optEl);
+          }
+          if (this.#flashbackDraft.povCharacterId !== null) {
+            povSelect.value = this.#flashbackDraft.povCharacterId;
+          }
+          povSelect.addEventListener(ComposerBar.#Event.Change, () => {
+            this.#flashbackDraft.povCharacterId = povSelect.value || null;
+            if (this.#flashbackDraft.povCharacterId !== null) {
+              this.#flashbackDraft.castIds.add(this.#flashbackDraft.povCharacterId);
+            }
+            this.#renderFlashbackPanel();
+          });
+          povGroup.append(povLabel, povSelect);
+          formEl.append(povGroup);
+        }
+
+        const detailsGrid = this.#documentRef.createElement(ComposerBar.#Tag.Div);
+        detailsGrid.className = ComposerBar.#Class.FlashbackGrid;
+
+        const eraGroup = this.#documentRef.createElement(ComposerBar.#Tag.Div);
+        eraGroup.className = ComposerBar.#Class.FieldGroup;
+        const eraLabel = this.#documentRef.createElement(ComposerBar.#Tag.Label);
+        eraLabel.className = ComposerBar.#Class.FieldLabel;
+        eraLabel.setAttribute(ComposerBar.#Attr.For, ComposerBar.#Id.FlashbackEra);
+        eraLabel.textContent = ComposerBar.#Label.FlashbackEraLabel;
+
+        const eraInput = this.#documentRef.createElement(ComposerBar.#Tag.Input);
+        eraInput.id = ComposerBar.#Id.FlashbackEra;
+        eraInput.type = ComposerBar.#ControlType.Text;
+        eraInput.className = ComposerBar.#Class.FieldControl;
+        eraInput.maxLength = ComposerBar.#Numbers.FlashbackMaxFieldLength;
+        eraInput.placeholder = ComposerBar.#Placeholder.FlashbackEra;
+        eraInput.value = this.#flashbackDraft.eraLabel;
+        eraInput.disabled = this.#flashbackSubmitting;
+        eraInput.addEventListener(ComposerBar.#Event.Input, () => {
+          this.#flashbackDraft.eraLabel = eraInput.value;
+        });
+        eraGroup.append(eraLabel, eraInput);
+
+        const locationGroup = this.#documentRef.createElement(ComposerBar.#Tag.Div);
+        locationGroup.className = ComposerBar.#Class.FieldGroup;
+        const locationLabel = this.#documentRef.createElement(ComposerBar.#Tag.Label);
+        locationLabel.className = ComposerBar.#Class.FieldLabel;
+        locationLabel.setAttribute(ComposerBar.#Attr.For, ComposerBar.#Id.FlashbackLocation);
+        locationLabel.textContent = ComposerBar.#Label.FlashbackLocationLabel;
+        const requiredStar = this.#documentRef.createElement(ComposerBar.#Tag.Span);
+        requiredStar.className = ComposerBar.#Class.RequiredMarker;
+        requiredStar.setAttribute(ComposerBar.#Attr.AriaHidden, ComposerBar.#Attr.True);
+        requiredStar.textContent = ComposerBar.#Label.FlashbackRequiredMarker;
+        locationLabel.append(requiredStar);
+
+        const locationInput = this.#documentRef.createElement(ComposerBar.#Tag.Input);
+        locationInput.id = ComposerBar.#Id.FlashbackLocation;
+        locationInput.type = ComposerBar.#ControlType.Text;
+        locationInput.className = this.#flashbackLocationInvalid
+          ? ComposerBar.#Class.FieldControlInvalid
+          : ComposerBar.#Class.FieldControl;
+        locationInput.maxLength = ComposerBar.#Numbers.FlashbackMaxFieldLength;
+        locationInput.placeholder = ComposerBar.#Placeholder.FlashbackLocation;
+        locationInput.value = this.#flashbackDraft.location;
+        locationInput.disabled = this.#flashbackSubmitting;
+        locationInput.setAttribute(ComposerBar.#Attr.AriaRequired, ComposerBar.#Attr.True);
+        if (this.#flashbackLocationInvalid) {
+          locationInput.setAttribute(ComposerBar.#Attr.AriaInvalid, ComposerBar.#Attr.True);
+        }
+        locationInput.addEventListener(ComposerBar.#Event.Input, () => {
+          this.#flashbackDraft.location = locationInput.value;
+          if (this.#flashbackLocationInvalid && locationInput.value.trim().length > ComposerBar.#Numbers.Zero) {
+            this.#flashbackLocationInvalid = false;
+            locationInput.className = ComposerBar.#Class.FieldControl;
+            locationInput.removeAttribute(ComposerBar.#Attr.AriaInvalid);
+          }
+        });
+        locationGroup.append(locationLabel, locationInput);
+
+        detailsGrid.append(eraGroup, locationGroup);
+        formEl.append(detailsGrid);
+
+        if (!this.#flashbackContext.isSolo && this.#flashbackContext.allActiveCast.length > ComposerBar.#Numbers.Zero) {
+          const castGroup = this.#documentRef.createElement(ComposerBar.#Tag.Div);
+          castGroup.className = ComposerBar.#Class.FieldGroup;
+          const castHeading = this.#documentRef.createElement(ComposerBar.#Tag.Span);
+          castHeading.className = ComposerBar.#Class.FieldLabel;
+          castHeading.textContent = ComposerBar.#Label.FlashbackCastHeading;
+          castGroup.append(castHeading);
+
+          const castGrid = this.#documentRef.createElement(ComposerBar.#Tag.Div);
+          castGrid.className = ComposerBar.#Class.FlashbackCastGrid;
+          for (const character of this.#flashbackContext.allActiveCast) {
+            const checkboxId = `${ComposerBar.#Id.FlashbackCastPrefix}${character.id}`;
+            const rowLabel = this.#documentRef.createElement(ComposerBar.#Tag.Label);
+            rowLabel.className = ComposerBar.#Class.FlashbackCheckboxRow;
+            rowLabel.setAttribute(ComposerBar.#Attr.For, checkboxId);
+
+            const checkInput = this.#documentRef.createElement(ComposerBar.#Tag.Input);
+            checkInput.id = checkboxId;
+            checkInput.type = ComposerBar.#ControlType.Checkbox;
+            checkInput.checked = this.#flashbackDraft.castIds.has(character.id);
+            checkInput.disabled = this.#flashbackSubmitting;
+            checkInput.addEventListener(ComposerBar.#Event.Change, () => {
+              if (checkInput.checked) {
+                this.#flashbackDraft.castIds.add(character.id);
+              } else {
+                this.#flashbackDraft.castIds.delete(character.id);
+              }
+            });
+
+            const nameSpan = this.#documentRef.createElement(ComposerBar.#Tag.Span);
+            nameSpan.textContent = character.name;
+            rowLabel.append(checkInput, nameSpan);
+            castGrid.append(rowLabel);
+          }
+          castGroup.append(castGrid);
+
+          const hintEl = this.#documentRef.createElement(ComposerBar.#Tag.Paragraph);
+          hintEl.className = ComposerBar.#Class.FlashbackHint;
+          hintEl.textContent = ComposerBar.#Label.FlashbackCastHint;
+          castGroup.append(hintEl);
+          formEl.append(castGroup);
+        }
+
+        if (this.#flashbackError.length > ComposerBar.#Numbers.Zero) {
+          formEl.append(
+            AlertBanner.build({
+              documentRef: this.#documentRef,
+              message: this.#flashbackError,
+              className: ComposerBar.#Class.InlineAlertDanger,
+              isAlertRole: true,
+              onDismiss: () => {
+                this.#flashbackError = ComposerBar.#Label.Empty;
+                this.#renderFlashbackPanel();
+              },
+            }),
+          );
+        }
+
+        const actionsRow = this.#documentRef.createElement(ComposerBar.#Tag.Div);
+        actionsRow.className = ComposerBar.#Class.FlashbackActions;
+
+        const cancelBtn = this.#documentRef.createElement(ComposerBar.#Tag.Button);
+        cancelBtn.id = ComposerBar.#Id.FlashbackCancel;
+        cancelBtn.type = ComposerBar.#ControlType.Button;
+        cancelBtn.className = ComposerBar.#Class.BtnSecondaryCompact;
+        cancelBtn.textContent = ComposerBar.#Label.FlashbackCancel;
+        cancelBtn.disabled = this.#flashbackSubmitting;
+        cancelBtn.addEventListener(ComposerBar.#Event.Click, () => {
+          if (this.#flashbackSubmitting) {
+            return;
+          }
+          this.#flashbackOpen = false;
+          this.#resetFlashbackDraft();
+          this.#renderFlashbackPanel();
+          this.#updateControls();
+        });
+
+        const submitBtn = this.#documentRef.createElement(ComposerBar.#Tag.Button);
+        submitBtn.id = ComposerBar.#Id.FlashbackSubmit;
+        submitBtn.type = ComposerBar.#ControlType.Submit;
+        submitBtn.className = this.#flashbackSubmitting
+          ? ComposerBar.#Class.BtnPrimaryCompactLoading
+          : ComposerBar.#Class.BtnPrimaryCompact;
+        submitBtn.textContent = this.#flashbackSubmitting
+          ? ComposerBar.#Label.FlashbackStarting
+          : ComposerBar.#Label.FlashbackStart;
+        submitBtn.disabled = this.#flashbackSubmitting;
+
+        actionsRow.append(cancelBtn, submitBtn);
+        formEl.append(actionsRow);
+
+        formEl.addEventListener(ComposerBar.#Event.Submit, async (submitEvent) => {
+          submitEvent.preventDefault();
+          if (this.#flashbackSubmitting || this.#onStartFlashback === null) {
+            return;
+          }
+          const trimmedLocation = this.#flashbackDraft.location.trim();
+          if (trimmedLocation.length === ComposerBar.#Numbers.Zero) {
+            this.#flashbackLocationInvalid = true;
+            this.#flashbackError = ComposerBar.#Error.FlashbackLocationRequired;
+            this.#renderFlashbackPanel({ focusElementId: ComposerBar.#Id.FlashbackLocation });
+            return;
+          }
+
+          const payload = {
+            mode: this.#flashbackDraft.mode,
+            povCharacterId: this.#flashbackContext.isSolo
+              ? (this.#flashbackContext.playerCharacter?.id ?? null)
+              : this.#flashbackDraft.povCharacterId,
+            eraLabel: this.#flashbackDraft.eraLabel.trim(),
+            location: trimmedLocation,
+            castIds: this.#flashbackContext.isSolo
+              ? (this.#flashbackContext.playerCharacter !== null ? [this.#flashbackContext.playerCharacter.id] : [])
+              : [...this.#flashbackDraft.castIds],
+          };
+
+          this.#flashbackSubmitting = true;
+          this.#flashbackError = ComposerBar.#Label.Empty;
+          this.#flashbackLocationInvalid = false;
+          this.#renderFlashbackPanel();
+          this.#updateControls();
+          try {
+            await this.#onStartFlashback(payload);
+            this.#flashbackOpen = false;
+            this.#resetFlashbackDraft();
+          } catch (startError) {
+            this.#flashbackError = ErrorText.of(startError);
+          } finally {
+            this.#flashbackSubmitting = false;
+            this.#renderFlashbackPanel();
+            this.#updateControls();
+          }
+        });
+
+        this.#flashbackPanelEl.replaceChildren(formEl);
+        this.#flashbackPanelEl.className = ComposerBar.#Class.FlashbackPanel;
+      },
+    });
+
+    if (focusElementId.length > ComposerBar.#Numbers.Zero) {
+      const targetFocus = this.#flashbackPanelEl.querySelector(`${ComposerBar.#Selector.IdPrefix}${focusElementId}`);
+      if (targetFocus !== null && typeof targetFocus.focus === 'function') {
+        targetFocus.focus({ preventScroll: true });
+      }
+    }
+  }
+
+  /**
    * @returns {void}
    */
   #updateControls() {
     if (this.#documentRef === null || this.#textarea === undefined) {
       return;
     }
-    const inputDisabled = !this.#campaignActive || this.#streaming;
+    const inputDisabled = !this.#campaignActive || this.#streaming || this.#flashbackBusy;
+    const isNpcOnlyFlashback = this.#isNpcOnlyFlashback();
     this.#textarea.disabled = inputDisabled;
     this.#oocInput.disabled = inputDisabled;
-    this.#oocToggleButton.disabled = !this.#campaignActive;
+    this.#oocToggleButton.disabled = !this.#campaignActive || this.#flashbackBusy;
+    if (this.#flashbackToggleButton !== undefined) {
+      this.#flashbackToggleButton.disabled =
+        inputDisabled ||
+        this.#flashbackContext.inFlashback ||
+        this.#onStartFlashback === null ||
+        this.#flashbackSubmitting;
+    }
     this.#previewButton.disabled = inputDisabled || this.#onPreview === null;
     this.#continueButton.disabled = inputDisabled;
-    this.#includeMeInput.disabled = inputDisabled;
+    if (isNpcOnlyFlashback) {
+      this.#includeMeInput.checked = false;
+    }
+    this.#includeMeInput.disabled = inputDisabled || isNpcOnlyFlashback;
     this.#suggestRepliesButton.disabled =
-      inputDisabled || this.#onSuggestReplies === null || this.#replyOptionsLoading || this.#eventSuggestionLoading;
+      inputDisabled ||
+      isNpcOnlyFlashback ||
+      this.#onSuggestReplies === null ||
+      this.#replyOptionsLoading ||
+      this.#eventSuggestionLoading;
     this.#suggestRepliesButton.className = this.#replyOptionsLoading
       ? ComposerBar.#Class.BtnSecondaryCompactLoading
       : ComposerBar.#Class.BtnSecondaryCompact;
@@ -1399,7 +2189,7 @@ export class ComposerBar {
       ComposerBar.#Attr.AriaExpanded,
       this.#eventSuggestion !== null ? ComposerBar.#Attr.True : ComposerBar.#Attr.False,
     );
-    this.#encounterButton.disabled = inputDisabled;
+    this.#encounterButton.disabled = inputDisabled || this.#flashbackContext.inFlashback;
 
     this.#syncSuggestions();
 
@@ -1408,7 +2198,7 @@ export class ComposerBar {
       this.#sendButton.className = ComposerBar.#Class.BtnDanger;
       this.#sendButton.textContent = ComposerBar.#Label.Stop;
     } else {
-      this.#sendButton.disabled = !this.#campaignActive;
+      this.#sendButton.disabled = !this.#campaignActive || this.#flashbackBusy || this.#isBarePlayerInputBlocked();
       this.#sendButton.className = ComposerBar.#Class.BtnPrimary;
       this.#sendButton.textContent = ComposerBar.#Label.Send;
     }
@@ -1419,6 +2209,15 @@ export class ComposerBar {
    * @returns {void}
    */
   #submitTurn(requestedMode) {
+    if (this.#flashbackBusy) {
+      return;
+    }
+    if (requestedMode === ComposerBar.#Mode.Encounter && this.#flashbackContext.inFlashback) {
+      return;
+    }
+    if (requestedMode !== ComposerBar.#Mode.Encounter && this.#isBarePlayerInputBlocked()) {
+      return;
+    }
     const rawText = this.#textarea.value;
     if (requestedMode !== ComposerBar.#Mode.Encounter && rawText.trim().length === ComposerBar.#Numbers.Zero) {
       this.setAlert(ComposerBar.#Error.EmptyMessage, { level: ComposerBar.#AlertLevel.Warning });

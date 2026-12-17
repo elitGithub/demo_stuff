@@ -248,6 +248,7 @@ export class GlossaryTab {
     Loading: 'Loading...',
     LoadingList: 'Loading world lore...',
     EmptyAll: 'No world lore entries yet.',
+    HooksFlashbackPaused: 'Story hook edits are paused during a flashback and resume when it ends.',
     EmptyFiltered: 'No world lore entries match your filter.',
     TermLabel: 'Term',
     TermPlaceholder: 'Canon term (e.g. Second Age)',
@@ -413,6 +414,7 @@ export class GlossaryTab {
   #requestRender;
   #campaignId = null;
   #campaignTitle = GlossaryTab.#Empty;
+  #inFlashback = false;
   #campaignVersion = 0;
   #query = GlossaryTab.#Empty;
   #queryDraft = GlossaryTab.#Empty;
@@ -804,7 +806,7 @@ export class GlossaryTab {
   }
 
   /**
-   * @param {{documentRef: Document, idPrefix: string, sectionClass?: string, state: object, isStale: () => boolean, requestRender: (focusId?: string) => void, onCreate?: ((payload: {text: string}) => Promise<object | Array<object> | null | void>) | null, onUpdate?: ((hookId: string, patch: Record<string, unknown>) => Promise<object | Array<object> | null | void>) | null, onDelete?: ((hook: object) => Promise<void>) | null, onRequestDelete?: ((hook: object) => void) | null}} options
+   * @param {{documentRef: Document, idPrefix: string, sectionClass?: string, state: object, isStale: () => boolean, requestRender: (focusId?: string) => void, onCreate?: ((payload: {text: string}) => Promise<object | Array<object> | null | void>) | null, onUpdate?: ((hookId: string, patch: Record<string, unknown>) => Promise<object | Array<object> | null | void>) | null, onDelete?: ((hook: object) => Promise<void>) | null, onRequestDelete?: ((hook: object) => void) | null, readOnly?: boolean, readOnlyNote?: string}} options
    * @returns {HTMLElement}
    */
   static buildStoryHooksSection({
@@ -818,12 +820,14 @@ export class GlossaryTab {
     onUpdate = null,
     onDelete = null,
     onRequestDelete = null,
+    readOnly = false,
+    readOnlyNote = GlossaryTab.#Empty,
   }) {
     const hooksList = Array.isArray(state.items) ? state.items : [];
     const canCreate = typeof onCreate === 'function';
     const canUpdate = typeof onUpdate === 'function';
     const canDelete = typeof onDelete === 'function' || typeof onRequestDelete === 'function';
-    const anyMutationBusy = state.addSaving || state.editSaving || state.busyHookId !== null;
+    const anyMutationBusy = state.addSaving || state.editSaving || state.busyHookId !== null || readOnly;
     const container = documentRef.createElement(GlossaryTab.#Tag.Div);
     container.className = sectionClass;
 
@@ -842,6 +846,9 @@ export class GlossaryTab {
           compact: true,
           disabled: anyMutationBusy,
           onClick: () => {
+            if (readOnly) {
+              return;
+            }
             state.addOpen = true;
             state.addText = GlossaryTab.#Empty;
             state.addError = GlossaryTab.#Empty;
@@ -852,6 +859,13 @@ export class GlossaryTab {
       );
     }
     container.append(header);
+
+    if (readOnly && typeof readOnlyNote === GlossaryTab.#SaveTemplateLimits.StringType && readOnlyNote.length > GlossaryTab.#SaveTemplateLimits.Zero) {
+      const pausedMeta = documentRef.createElement(GlossaryTab.#Tag.Div);
+      pausedMeta.className = GlossaryTab.#Css.Meta;
+      pausedMeta.textContent = readOnlyNote;
+      container.append(pausedMeta);
+    }
 
     if (state.addOpen) {
       const addBox = documentRef.createElement(GlossaryTab.#Tag.Div);
@@ -1320,13 +1334,18 @@ export class GlossaryTab {
 
   /**
    * @param {string | null} campaignId
-   * @param {{campaignTitle?: string}} [options]
+   * @param {{campaignTitle?: string, inFlashback?: boolean}} [options]
    * @returns {void}
    */
-  setCampaign(campaignId, { campaignTitle = GlossaryTab.#Empty } = {}) {
+  setCampaign(campaignId, { campaignTitle = GlossaryTab.#Empty, inFlashback = false } = {}) {
     const nextTitle = typeof campaignTitle === GlossaryTab.#SaveTemplateLimits.StringType
       ? campaignTitle.trim()
       : GlossaryTab.#Empty;
+    this.#inFlashback = inFlashback === true;
+    if (this.#inFlashback) {
+      this.#hooksState.addOpen = false;
+      this.#hooksState.editingId = null;
+    }
     if (campaignId === this.#campaignId) {
       this.#campaignTitle = nextTitle;
       return;
@@ -2536,6 +2555,8 @@ export class GlossaryTab {
       onRequestDelete: typeof this.#callbacks[GlossaryTab.#Callback.RequestDeleteHook] === 'function'
         ? (hook) => this.#callbacks[GlossaryTab.#Callback.RequestDeleteHook](hook)
         : null,
+      readOnly: this.#inFlashback,
+      readOnlyNote: GlossaryTab.#Text.HooksFlashbackPaused,
     });
   }
 

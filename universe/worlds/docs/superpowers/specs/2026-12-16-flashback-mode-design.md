@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-16
 **Scope:** `/var/www/demo_stuff/universe/worlds/` (Schema v23 — builds on Schema v21 `2026-12-16-relational-character-knowledge-design.md` and Schema v22 `2026-12-16-scene-image-generation-design.md`)
-**Status:** Approved (implementation plan at `docs/superpowers/plans/2026-12-16-flashback-mode.md`; Task 1 starting)
+**Status:** Implemented (Tasks 1–3 complete: Task 1 `f24f50a`, Task 2 `ace9c39`, Task 3 commit-ready)
 
 ---
 

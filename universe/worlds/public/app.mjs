@@ -203,6 +203,9 @@ export class WorldsApp {
     StandaloneMessage: 'Remove the most recent encounter reply, and restore the scene state before that turn?',
     StandaloneContinueTitle: 'Delete last continuation turn?',
     StandaloneContinueMessage: 'Remove the most recent continuation reply, and restore the scene state before that turn?',
+    FlashbackExitTitle: 'Delete flashback summary?',
+    FlashbackExitMessage: 'Delete this flashback summary and return to the active flashback?',
+    FlashbackExitConfirmLabel: 'Delete Summary',
     PairTitle: 'Delete last turn pair?',
     PairMessage: 'Remove the most recent user message and reply, and restore the scene state before that turn?',
     ConfirmLabel: 'Delete Turn',
@@ -380,6 +383,7 @@ export class WorldsApp {
   #openFindingsTotal = 0;
 
   #activeTurnController = null;
+  #endingFlashbackCampaignId = null;
   #syncSaving = false;
   #healthPollIntervalMs;
   #healthPollTimer = null;
@@ -520,6 +524,69 @@ export class WorldsApp {
           onEditScene: () => {
             this.#ensureInspectorVisible();
             this.#inspectorDrawer.openSceneEditor();
+          },
+          onEndFlashback: async () => {
+            const campaignId = this.#activeCampaignId;
+            if (
+              campaignId === null ||
+              this.#endingFlashbackCampaignId === campaignId ||
+              this.#activeTurnController !== null
+            ) {
+              return;
+            }
+            this.#endingFlashbackCampaignId = campaignId;
+            this.#renderSceneRibbon();
+            try {
+              const result = await this.#api.endFlashback(campaignId);
+              if (this.#activeCampaignId !== campaignId) {
+                return;
+              }
+              if (result?.campaign) {
+                this.#applyUpdatedCampaign(result.campaign);
+              }
+              if (Array.isArray(result?.encounterNpcs)) {
+                this.#activeEncounterNpcs = result.encounterNpcs;
+                this.#inspectorDrawer.applyLiveEncounterNpcs(result.encounterNpcs);
+              }
+              if (result?.exitTurn !== null && result?.exitTurn !== undefined) {
+                this.#chatView.commitStream({
+                  userTurn: null,
+                  assistantTurn: result.exitTurn,
+                });
+              }
+              try {
+                const refreshTasks = [
+                  this.#refreshCast({ includeArchived: this.#castIncludeArchived }),
+                  this.#loadEncounterNpcs(campaignId),
+                  this.#refreshHealth(),
+                ];
+                if (!this.#isSoloCampaign()) {
+                  refreshTasks.push(
+                    this.#refreshMemory(campaignId),
+                    this.#refreshRulings(campaignId),
+                    this.#refreshFindings(campaignId),
+                  );
+                }
+                await Promise.all(refreshTasks);
+                if (!this.#isSoloCampaign()) {
+                  this.#requestBrainRefresh(campaignId);
+                }
+              } catch (refreshError) {
+                if (this.#activeCampaignId === campaignId) {
+                  this.#setGlobalBanner(ErrorText.of(refreshError), WorldsApp.#BannerLevel.Warning);
+                }
+              }
+            } catch (endError) {
+              if (this.#activeCampaignId === campaignId) {
+                this.#composerBar.setAlert(ErrorText.of(endError));
+              }
+            } finally {
+              if (this.#endingFlashbackCampaignId === campaignId) {
+                this.#endingFlashbackCampaignId = null;
+              }
+              this.#renderSceneRibbon();
+              this.#syncComposerSuggestions();
+            }
           },
           onOpenCharacterSheet: (characterId, triggerElement = null) => {
             void this.#openCharacterPopup(characterId, triggerElement);
@@ -911,6 +978,9 @@ export class WorldsApp {
         }
       },
       onRegenerate: async () => {
+        if (this.#chatView.isLastTurnFlashbackExit()) {
+          return;
+        }
         if (this.#chatView.isLastTurnStandalone()) {
           const isContinue = this.#chatView.isLastTurnStandaloneContinue();
           await this.#executeSseTurn({
@@ -952,20 +1022,28 @@ export class WorldsApp {
         }
         const isStandalone = this.#chatView.isLastTurnStandalone();
         const isStandaloneContinue = this.#chatView.isLastTurnStandaloneContinue();
+        const isFlashbackExit = this.#chatView.isLastTurnFlashbackExit();
         const modalTitle = !isStandalone
           ? WorldsApp.#DeleteTurnModal.PairTitle
-          : isStandaloneContinue
-            ? WorldsApp.#DeleteTurnModal.StandaloneContinueTitle
-            : WorldsApp.#DeleteTurnModal.StandaloneTitle;
+          : isFlashbackExit
+            ? WorldsApp.#DeleteTurnModal.FlashbackExitTitle
+            : isStandaloneContinue
+              ? WorldsApp.#DeleteTurnModal.StandaloneContinueTitle
+              : WorldsApp.#DeleteTurnModal.StandaloneTitle;
         const modalMessage = !isStandalone
           ? WorldsApp.#DeleteTurnModal.PairMessage
-          : isStandaloneContinue
-            ? WorldsApp.#DeleteTurnModal.StandaloneContinueMessage
-            : WorldsApp.#DeleteTurnModal.StandaloneMessage;
+          : isFlashbackExit
+            ? WorldsApp.#DeleteTurnModal.FlashbackExitMessage
+            : isStandaloneContinue
+              ? WorldsApp.#DeleteTurnModal.StandaloneContinueMessage
+              : WorldsApp.#DeleteTurnModal.StandaloneMessage;
+        const confirmLabel = isFlashbackExit
+          ? WorldsApp.#DeleteTurnModal.FlashbackExitConfirmLabel
+          : WorldsApp.#DeleteTurnModal.ConfirmLabel;
         this.#confirmModal.open({
           title: modalTitle,
           message: modalMessage,
-          confirmLabel: WorldsApp.#DeleteTurnModal.ConfirmLabel,
+          confirmLabel,
           busyLabel: WorldsApp.#DeleteTurnModal.BusyLabel,
           /**
            * @returns {Promise<void>}
@@ -979,15 +1057,30 @@ export class WorldsApp {
               this.#chatView.removeLastTurns(
                 result.deletedUserTurnId === null ? WorldsApp.#One : WorldsApp.#Two,
               );
+              const refreshTasks = [];
+              if (isFlashbackExit) {
+                refreshTasks.push(
+                  this.#refreshCast({ includeArchived: this.#castIncludeArchived }),
+                  this.#loadEncounterNpcs(campaignId),
+                );
+              }
               if (!this.#isSoloCampaign()) {
-                try {
-                  await Promise.all([
-                    this.#refreshFindings(campaignId),
-                    this.#refreshMemory(campaignId),
-                  ]);
-                } catch (refreshError) {
-                  this.#setGlobalBanner(ErrorText.of(refreshError), 'warning');
+                refreshTasks.push(
+                  this.#refreshFindings(campaignId),
+                  this.#refreshMemory(campaignId),
+                );
+                if (isFlashbackExit) {
+                  refreshTasks.push(this.#refreshRulings(campaignId));
                 }
+              }
+              if (refreshTasks.length > WorldsApp.#Zero) {
+                try {
+                  await Promise.all(refreshTasks);
+                } catch (refreshError) {
+                  this.#setGlobalBanner(ErrorText.of(refreshError), WorldsApp.#BannerLevel.Warning);
+                }
+              }
+              if (!this.#isSoloCampaign()) {
                 this.#requestBrainRefresh(campaignId);
               }
             } finally {
@@ -1048,6 +1141,26 @@ export class WorldsApp {
         }
         await this.#refreshHealth();
         return result.suggestion ?? null;
+      },
+      onStartFlashback: async (payload) => {
+        const campaignId = this.#activeCampaignId;
+        if (campaignId === null) {
+          return;
+        }
+        const result = await this.#api.startFlashback(campaignId, payload);
+        if (this.#activeCampaignId !== campaignId) {
+          return;
+        }
+        if (result?.campaign) {
+          this.#applyUpdatedCampaign(result.campaign);
+        }
+        if (Array.isArray(result?.encounterNpcs)) {
+          this.#activeEncounterNpcs = result.encounterNpcs;
+          this.#inspectorDrawer.applyLiveEncounterNpcs(result.encounterNpcs);
+          this.#renderSceneRibbon();
+          this.#syncComposerSuggestions();
+        }
+        this.#chatView.render();
       },
     });
 
@@ -3579,13 +3692,23 @@ export class WorldsApp {
    */
   #renderSceneRibbon() {
     const activeCampaign = this.#getActiveCampaign();
+    const isEndingActiveFlashback =
+      activeCampaign !== null && this.#endingFlashbackCampaignId === activeCampaign.id;
     if (this.#sceneRibbon !== null) {
       this.#sceneRibbon.setState({
         campaign: activeCampaign,
         characters: this.#activeCharacters,
         encounterNpcs: this.#activeEncounterNpcs,
+        endingFlashback: isEndingActiveFlashback,
+        busy: this.#activeTurnController !== null,
       });
     }
+    this.#composerBar.setFlashbackContext({
+      campaign: activeCampaign,
+      characters: this.#activeCharacters,
+      activeEncounterNpcs: this.#activeEncounterNpcs,
+    });
+    this.#composerBar.setFlashbackBusy(isEndingActiveFlashback);
     this.#chatView.setSceneContext({
       sceneState: activeCampaign?.sceneState ?? null,
       encounterNpcs: this.#activeEncounterNpcs,
@@ -4225,7 +4348,11 @@ export class WorldsApp {
     regenerating = false,
   }) {
     const campaign = this.#getActiveCampaign();
-    if (campaign === null || this.#activeTurnController !== null) {
+    if (
+      campaign === null ||
+      this.#activeTurnController !== null ||
+      this.#endingFlashbackCampaignId === campaign.id
+    ) {
       return;
     }
 

@@ -3,7 +3,7 @@
 **Date:** 2026-12-16
 **Spec:** [2026-12-16-flashback-mode-design.md](file:///var/www/demo_stuff/universe/worlds/docs/superpowers/specs/2026-12-16-flashback-mode-design.md)
 **Scope:** `/var/www/demo_stuff/universe/worlds/` (Schema v23 — builds on Schema v21 `2026-12-16-relational-character-knowledge` and Schema v22 `2026-12-16-scene-image-generation`, 3 Tasks)
-**Status:** Active (Schema v21 and v22 committed; ready for Task 1 execution)
+**Status:** Complete (Tasks 1–3: Task 1 `f24f50a`, Task 2 `ace9c39`, Task 3 commit-ready)
 
 ---
 

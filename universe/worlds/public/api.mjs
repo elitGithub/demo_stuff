@@ -128,6 +128,13 @@ export class WorldsApi {
     PathSuffix: '/turns',
   });
 
+  static #Flashback = Object.freeze({
+    MethodPost: 'POST',
+    PathPrefix: '/api/campaigns/',
+    StartSuffix: '/flashback/start',
+    EndSuffix: '/flashback/end',
+  });
+
   static #Muse = Object.freeze({
     MethodPost: 'POST',
     PathPrefix: '/api/campaigns/',
@@ -2306,6 +2313,35 @@ export class WorldsApi {
    */
   async saveSync({ signal = null } = {}) {
     return await this.#requestJson('POST', '/api/sync/save', { signal });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{mode: string, povCharacterId?: string | null, eraLabel?: string, location: string, castIds?: Array<string>, initialNpcs?: Array<object>}} payload
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{campaign: object, encounterNpcs: Array<object>}>}
+   * @throws {Error}
+   */
+  async startFlashback(campaignId, payload, { signal = null } = {}) {
+    return await this.#requestJson(
+      WorldsApi.#Flashback.MethodPost,
+      `${WorldsApi.#Flashback.PathPrefix}${encodeURIComponent(campaignId)}${WorldsApi.#Flashback.StartSuffix}`,
+      { body: payload, signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{campaign: object, encounterNpcs: Array<object>, exitTurn: object | null, knowledgeEntryIds: Array<string>, widenedFactCount: number}>}
+   * @throws {Error}
+   */
+  async endFlashback(campaignId, { signal = null } = {}) {
+    return await this.#requestJson(
+      WorldsApi.#Flashback.MethodPost,
+      `${WorldsApi.#Flashback.PathPrefix}${encodeURIComponent(campaignId)}${WorldsApi.#Flashback.EndSuffix}`,
+      { signal },
+    );
   }
 
   /**

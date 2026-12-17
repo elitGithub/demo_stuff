@@ -33,6 +33,10 @@ export class SceneChangeSummary {
     Empty: '',
     ScenePrefix: 'Scene ',
     DayPrefix: 'Day ',
+    FlashbackPrefix: 'Flashback — ',
+    FlashbackEraFallback: 'Past',
+    BackToPresentLabel: 'Back to present',
+    BackToPresentPrefix: 'Back to present — ',
     CommaSpace: ', ',
     DotSeparator: ' · ',
     Arrow: ' -> ',
@@ -69,6 +73,18 @@ export class SceneChangeSummary {
    */
   static formatSceneDividerLabel(sceneNumber, sceneState) {
     const validState = sceneState !== null && typeof sceneState === SceneChangeSummary.#Type.Object ? sceneState : null;
+    if (
+      validState !== null &&
+      validState.flashback !== null &&
+      typeof validState.flashback === SceneChangeSummary.#Type.Object
+    ) {
+      const eraText = SceneChangeSummary.#normalizeText(validState.flashback.eraLabel) ||
+        SceneChangeSummary.#Copy.FlashbackEraFallback;
+      const locationText = SceneChangeSummary.#normalizeText(validState.location);
+      return locationText.length > SceneChangeSummary.#Numbers.Zero
+        ? `${SceneChangeSummary.#Copy.FlashbackPrefix}${eraText}${SceneChangeSummary.#Copy.DotSeparator}${locationText}`
+        : `${SceneChangeSummary.#Copy.FlashbackPrefix}${eraText}`;
+    }
     const resolvedNumber = Number.isInteger(sceneNumber) && sceneNumber >= SceneChangeSummary.#Numbers.One
       ? sceneNumber
       : (validState !== null && Number.isInteger(validState.sceneNumber) && validState.sceneNumber >= SceneChangeSummary.#Numbers.One
@@ -122,7 +138,7 @@ export class SceneChangeSummary {
   }
 
   /**
-   * @param {{turn?: object | null, pairedUserTurn?: object | null, nextTurn?: object | null, liveEncounterNpcs?: Array<object> | null, charactersById?: Map<string, object> | null}} [options]
+   * @param {{turn?: object | null, previousTurn?: object | null, pairedUserTurn?: object | null, nextTurn?: object | null, liveEncounterNpcs?: Array<object> | null, charactersById?: Map<string, object> | null}} [options]
    * @returns {ReadonlyArray<string>}
    */
   static summarizeMidSceneChanges(options = {}) {
@@ -131,6 +147,7 @@ export class SceneChangeSummary {
     }
     const {
       turn = null,
+      previousTurn = null,
       pairedUserTurn = null,
       nextTurn = null,
       liveEncounterNpcs = null,
@@ -149,32 +166,50 @@ export class SceneChangeSummary {
       return SceneChangeSummary.#EmptyChanges;
     }
 
+    const turnFlashbackId = SceneChangeSummary.#turnFlashbackId(turn);
+    if (SceneChangeSummary.#isFlashbackExitTurn(turn)) {
+      return SceneChangeSummary.#EmptyChanges;
+    }
+    if (previousTurn !== null && SceneChangeSummary.#turnFlashbackId(previousTurn) !== turnFlashbackId) {
+      return SceneChangeSummary.#EmptyChanges;
+    }
+    if (pairedUserTurn !== null && SceneChangeSummary.#turnFlashbackId(pairedUserTurn) !== turnFlashbackId) {
+      return SceneChangeSummary.#EmptyChanges;
+    }
+
     const before = turn.sceneStateBefore;
     const after = turn.sceneStateAfter;
+    const beforeFlashbackId = SceneChangeSummary.#normalizeText(before.flashback?.id) || null;
+    const afterFlashbackId = SceneChangeSummary.#normalizeText(after.flashback?.id) || null;
+    if (beforeFlashbackId !== afterFlashbackId) {
+      return SceneChangeSummary.#EmptyChanges;
+    }
     if (before.sceneNumber !== after.sceneNumber) {
       return SceneChangeSummary.#EmptyChanges;
     }
 
     const changes = [];
 
-    const beforeDay = Number.isInteger(before.day) ? before.day : null;
-    const afterDay = Number.isInteger(after.day) ? after.day : null;
-    const beforeTime = SceneChangeSummary.#normalizeText(before.timeLabel);
-    const afterTime = SceneChangeSummary.#normalizeText(after.timeLabel);
+    if (turnFlashbackId === null) {
+      const beforeDay = Number.isInteger(before.day) ? before.day : null;
+      const afterDay = Number.isInteger(after.day) ? after.day : null;
+      const beforeTime = SceneChangeSummary.#normalizeText(before.timeLabel);
+      const afterTime = SceneChangeSummary.#normalizeText(after.timeLabel);
 
-    if (beforeDay !== null && afterDay !== null && beforeDay !== afterDay) {
-      const timeSuffix = afterTime.length > SceneChangeSummary.#Numbers.Zero
-        ? `${SceneChangeSummary.#Copy.CommaSpace}${afterTime}`
-        : SceneChangeSummary.#Copy.Empty;
-      changes.push(
-        `${SceneChangeSummary.#Copy.DayPrefix}${beforeDay}${SceneChangeSummary.#Copy.Arrow}${SceneChangeSummary.#Copy.DayPrefix}${afterDay}${timeSuffix}`,
-      );
-    } else if (beforeTime !== afterTime && afterTime.length > SceneChangeSummary.#Numbers.Zero) {
-      changes.push(
-        beforeTime.length > SceneChangeSummary.#Numbers.Zero
-          ? `${beforeTime}${SceneChangeSummary.#Copy.Arrow}${afterTime}`
-          : afterTime,
-      );
+      if (beforeDay !== null && afterDay !== null && beforeDay !== afterDay) {
+        const timeSuffix = afterTime.length > SceneChangeSummary.#Numbers.Zero
+          ? `${SceneChangeSummary.#Copy.CommaSpace}${afterTime}`
+          : SceneChangeSummary.#Copy.Empty;
+        changes.push(
+          `${SceneChangeSummary.#Copy.DayPrefix}${beforeDay}${SceneChangeSummary.#Copy.Arrow}${SceneChangeSummary.#Copy.DayPrefix}${afterDay}${timeSuffix}`,
+        );
+      } else if (beforeTime !== afterTime && afterTime.length > SceneChangeSummary.#Numbers.Zero) {
+        changes.push(
+          beforeTime.length > SceneChangeSummary.#Numbers.Zero
+            ? `${beforeTime}${SceneChangeSummary.#Copy.Arrow}${afterTime}`
+            : afterTime,
+        );
+      }
     }
 
     const beforeLocation = SceneChangeSummary.#normalizeText(before.location);
@@ -228,12 +263,15 @@ export class SceneChangeSummary {
       }
     }
 
+    const nextTurnSameTimeline = nextTurn !== null &&
+      SceneChangeSummary.#turnFlashbackId(nextTurn) === turnFlashbackId &&
+      !SceneChangeSummary.#isFlashbackExitTurn(nextTurn);
     const beforeNpcs = Array.isArray(turn.encounterNpcsBefore)
       ? turn.encounterNpcsBefore
       : (Array.isArray(pairedUserTurn?.encounterNpcsBefore) ? pairedUserTurn.encounterNpcsBefore : null);
-    const afterNpcs = Array.isArray(nextTurn?.encounterNpcsBefore)
+    const afterNpcs = nextTurnSameTimeline && Array.isArray(nextTurn?.encounterNpcsBefore)
       ? nextTurn.encounterNpcsBefore
-      : (Array.isArray(liveEncounterNpcs) ? liveEncounterNpcs : null);
+      : (nextTurn === null && Array.isArray(liveEncounterNpcs) ? liveEncounterNpcs : null);
 
     if (beforeNpcs !== null && afterNpcs !== null) {
       const beforeWalkOns = SceneChangeSummary.#indexWalkOns(beforeNpcs);
@@ -295,15 +333,44 @@ export class SceneChangeSummary {
       }
     }
 
+    const currentFlashbackId = SceneChangeSummary.#normalizeText(currentSceneState?.flashback?.id) || null;
     let prevSceneNumber = null;
+    let prevFlashbackId = null;
     for (let turnIdx = SceneChangeSummary.#Numbers.Zero; turnIdx < turns.length; turnIdx += SceneChangeSummary.#Numbers.One) {
       const turn = turns[turnIdx];
       if (turn === null || typeof turn !== SceneChangeSummary.#Type.Object) {
         continue;
       }
       const turnSceneNumber = Number.isInteger(turn.sceneNumber) ? turn.sceneNumber : null;
+      const turnFlashbackId = SceneChangeSummary.#turnFlashbackId(turn);
+      const isFlashbackExit = SceneChangeSummary.#isFlashbackExitTurn(turn);
       let sceneDivider = null;
-      if (turnIdx === SceneChangeSummary.#Numbers.Zero || turnSceneNumber !== prevSceneNumber) {
+      if (turnFlashbackId !== null && turnFlashbackId !== prevFlashbackId) {
+        const eraText = SceneChangeSummary.#normalizeText(turn.sceneStateAfter?.flashback?.eraLabel) ||
+          SceneChangeSummary.#normalizeText(turn.sceneStateBefore?.flashback?.eraLabel) ||
+          (currentFlashbackId === turnFlashbackId
+            ? SceneChangeSummary.#normalizeText(currentSceneState?.flashback?.eraLabel)
+            : SceneChangeSummary.#Copy.Empty) ||
+          SceneChangeSummary.#Copy.FlashbackEraFallback;
+        const locationText = SceneChangeSummary.#normalizeText(turn.sceneStateAfter?.location) ||
+          SceneChangeSummary.#normalizeText(turn.sceneStateBefore?.location) ||
+          (currentFlashbackId === turnFlashbackId
+            ? SceneChangeSummary.#normalizeText(currentSceneState?.location)
+            : SceneChangeSummary.#Copy.Empty);
+        sceneDivider = locationText.length > SceneChangeSummary.#Numbers.Zero
+          ? `${SceneChangeSummary.#Copy.FlashbackPrefix}${eraText}${SceneChangeSummary.#Copy.DotSeparator}${locationText}`
+          : `${SceneChangeSummary.#Copy.FlashbackPrefix}${eraText}`;
+      } else if (isFlashbackExit || (prevFlashbackId !== null && turnFlashbackId === null)) {
+        const presentLocation = SceneChangeSummary.#normalizeText(turn.sceneStateAfter?.location) ||
+          SceneChangeSummary.#normalizeText(turn.sceneStateBefore?.flashback?.suspendedScene?.location) ||
+          (currentFlashbackId === null
+            ? SceneChangeSummary.#normalizeText(currentSceneState?.location)
+            : SceneChangeSummary.#Copy.Empty) ||
+          SceneChangeSummary.#normalizeText(turn.sceneStateBefore?.location);
+        sceneDivider = presentLocation.length > SceneChangeSummary.#Numbers.Zero
+          ? `${SceneChangeSummary.#Copy.BackToPresentPrefix}${presentLocation}`
+          : SceneChangeSummary.#Copy.BackToPresentLabel;
+      } else if (turnIdx === SceneChangeSummary.#Numbers.Zero || turnSceneNumber !== prevSceneNumber) {
         let dividerState = null;
         if (turn.sceneStateAfter !== null && typeof turn.sceneStateAfter === SceneChangeSummary.#Type.Object) {
           dividerState = turn.sceneStateAfter;
@@ -323,6 +390,7 @@ export class SceneChangeSummary {
         sceneDivider = SceneChangeSummary.formatSceneDividerLabel(turnSceneNumber, dividerState);
       }
       prevSceneNumber = turnSceneNumber;
+      prevFlashbackId = turnFlashbackId;
 
       let changeItems = SceneChangeSummary.#EmptyChanges;
       if (turn.role === SceneChangeSummary.#Role.Assistant) {
@@ -335,11 +403,13 @@ export class SceneChangeSummary {
         const nextTurn = turnIdx + SceneChangeSummary.#Numbers.One < turns.length
           ? turns[turnIdx + SceneChangeSummary.#Numbers.One]
           : null;
+        const allowLiveNpcs = turnIdx === lastAssistantIndex && currentFlashbackId === turnFlashbackId;
         changeItems = SceneChangeSummary.summarizeMidSceneChanges({
           turn,
+          previousTurn,
           pairedUserTurn,
           nextTurn,
-          liveEncounterNpcs: turnIdx === lastAssistantIndex ? liveEncounterNpcs : null,
+          liveEncounterNpcs: allowLiveNpcs ? liveEncounterNpcs : null,
           charactersById,
         });
       }
@@ -348,6 +418,30 @@ export class SceneChangeSummary {
     }
 
     return annotations;
+  }
+
+  /**
+   * @param {object | null | undefined} turn
+   * @returns {string | null}
+   */
+  static #turnFlashbackId(turn) {
+    const normalized = SceneChangeSummary.#normalizeText(turn?.flashbackId);
+    return normalized.length > SceneChangeSummary.#Numbers.Zero ? normalized : null;
+  }
+
+  /**
+   * @param {object | null | undefined} turn
+   * @returns {boolean}
+   */
+  static #isFlashbackExitTurn(turn) {
+    return (
+      turn !== null &&
+      typeof turn === SceneChangeSummary.#Type.Object &&
+      turn.directorPlan !== null &&
+      typeof turn.directorPlan === SceneChangeSummary.#Type.Object &&
+      turn.directorPlan.flashbackExit !== null &&
+      typeof turn.directorPlan.flashbackExit === SceneChangeSummary.#Type.Object
+    );
   }
 
   /**

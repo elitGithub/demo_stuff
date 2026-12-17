@@ -8,6 +8,15 @@ export class SceneRibbon {
     WeekdayClose: ')',
     ShowSceneLabel: 'Show scene',
     EditSceneLabel: 'Edit scene',
+    FlashbackBadge: 'Flashback',
+    FlashbackModeTold: 'told',
+    FlashbackToldByPrefix: 'Told by ',
+    FlashbackToldFallback: 'Told',
+    FlashbackPrivatePrefix: 'Private memory · ',
+    FlashbackPrivateFallback: 'Private memory',
+    FlashbackEraFallback: 'Past',
+    EndFlashbackLabel: 'End flashback',
+    EndingFlashbackLabel: 'Ending flashback...',
     HereLabel: 'Here',
     RemoteLabel: 'Remote',
     NoOneHere: 'No one here yet',
@@ -39,9 +48,11 @@ export class SceneRibbon {
 
   static #Class = Object.freeze({
     Root: 'scene-ribbon',
+    RootFlashback: 'scene-ribbon scene-ribbon-flashback',
     RootHidden: 'scene-ribbon is-hidden',
     TopRow: 'scene-ribbon-top',
     Summary: 'scene-ribbon-summary',
+    FlashbackBadge: 'scene-ribbon-flashback-badge',
     Location: 'scene-ribbon-location',
     Time: 'scene-ribbon-time',
     Conditions: 'scene-ribbon-conditions',
@@ -49,6 +60,8 @@ export class SceneRibbon {
     Actions: 'scene-ribbon-actions',
     ShowSceneButton: 'btn btn-secondary btn-compact scene-ribbon-show-btn',
     EditButton: 'btn btn-secondary btn-compact scene-ribbon-edit-btn',
+    EndFlashbackButton: 'btn btn-primary btn-compact scene-ribbon-end-flashback-btn',
+    EndFlashbackButtonLoading: 'btn btn-primary btn-compact scene-ribbon-end-flashback-btn is-loading',
     PresenceRow: 'scene-ribbon-presence',
     Group: 'scene-ribbon-group',
     GroupRemote: 'scene-ribbon-group is-remote',
@@ -70,6 +83,7 @@ export class SceneRibbon {
   static #Id = Object.freeze({
     ShowSceneButton: 'scene-ribbon-show-scene-btn',
     EditButton: 'scene-ribbon-edit-btn',
+    EndFlashbackButton: 'scene-ribbon-end-flashback-btn',
   });
 
   static #Tag = Object.freeze({
@@ -123,15 +137,18 @@ export class SceneRibbon {
   #avatarUrlBuilder;
   #onShowScene;
   #onEditScene;
+  #onEndFlashback;
   #onOpenCharacterSheet;
   #onOpenWalkOns;
 
   #campaign = null;
   #characters = [];
   #encounterNpcs = [];
+  #endingFlashback = false;
+  #busy = false;
 
   /**
-   * @param {{container: HTMLElement, documentRef?: Document | null, avatarUrlBuilder?: ((characterId: string, updatedAt: string | null) => string) | null, onShowScene?: ((triggerElement: HTMLElement) => void) | null, onEditScene?: (() => void) | null, onOpenCharacterSheet?: ((characterId: string, triggerElement: HTMLElement) => void) | null, onOpenWalkOns?: (() => void) | null}} [options]
+   * @param {{container: HTMLElement, documentRef?: Document | null, avatarUrlBuilder?: ((characterId: string, updatedAt: string | null) => string) | null, onShowScene?: ((triggerElement: HTMLElement) => void) | null, onEditScene?: (() => void) | null, onEndFlashback?: (() => void) | null, onOpenCharacterSheet?: ((characterId: string, triggerElement: HTMLElement) => void) | null, onOpenWalkOns?: (() => void) | null}} [options]
    * @throws {TypeError}
    */
   constructor(options = {}) {
@@ -144,13 +161,21 @@ export class SceneRibbon {
       avatarUrlBuilder = null,
       onShowScene = null,
       onEditScene = null,
+      onEndFlashback = null,
       onOpenCharacterSheet = null,
       onOpenWalkOns = null,
     } = options;
     if (container === null || typeof container !== SceneRibbon.#Type.Object) {
       throw new TypeError(SceneRibbon.#Error.ContainerRequired);
     }
-    const optionalCallbacks = [avatarUrlBuilder, onShowScene, onEditScene, onOpenCharacterSheet, onOpenWalkOns];
+    const optionalCallbacks = [
+      avatarUrlBuilder,
+      onShowScene,
+      onEditScene,
+      onEndFlashback,
+      onOpenCharacterSheet,
+      onOpenWalkOns,
+    ];
     for (const callback of optionalCallbacks) {
       if (callback !== null && typeof callback !== SceneRibbon.#Type.Function) {
         throw new TypeError(SceneRibbon.#Error.CallbackInvalid);
@@ -161,12 +186,13 @@ export class SceneRibbon {
     this.#avatarUrlBuilder = avatarUrlBuilder;
     this.#onShowScene = onShowScene;
     this.#onEditScene = onEditScene;
+    this.#onEndFlashback = onEndFlashback;
     this.#onOpenCharacterSheet = onOpenCharacterSheet;
     this.#onOpenWalkOns = onOpenWalkOns;
   }
 
   /**
-   * @param {{campaign?: object | null, characters?: Array<object>, encounterNpcs?: Array<object>}} [state]
+   * @param {{campaign?: object | null, characters?: Array<object>, encounterNpcs?: Array<object>, endingFlashback?: boolean, busy?: boolean}} [state]
    * @returns {void}
    */
   setState(state = {}) {
@@ -174,6 +200,8 @@ export class SceneRibbon {
     this.#campaign = safeState.campaign ?? null;
     this.#characters = Array.isArray(safeState.characters) ? safeState.characters : [];
     this.#encounterNpcs = Array.isArray(safeState.encounterNpcs) ? safeState.encounterNpcs : [];
+    this.#endingFlashback = safeState.endingFlashback === true;
+    this.#busy = safeState.busy === true;
     this.render();
   }
 
@@ -197,13 +225,42 @@ export class SceneRibbon {
       return;
     }
 
-    this.#container.className = SceneRibbon.#Class.Root;
+    const flashback = scene.flashback !== null && typeof scene.flashback === SceneRibbon.#Type.Object
+      ? scene.flashback
+      : null;
+
+    this.#container.className = flashback !== null
+      ? SceneRibbon.#Class.RootFlashback
+      : SceneRibbon.#Class.Root;
 
     const topRow = this.#documentRef.createElement(SceneRibbon.#Tag.Div);
     topRow.className = SceneRibbon.#Class.TopRow;
 
     const summary = this.#documentRef.createElement(SceneRibbon.#Tag.Div);
     summary.className = SceneRibbon.#Class.Summary;
+
+    if (flashback !== null) {
+      const badgeEl = this.#documentRef.createElement(SceneRibbon.#Tag.Span);
+      badgeEl.className = SceneRibbon.#Class.FlashbackBadge;
+      badgeEl.textContent = SceneRibbon.#Copy.FlashbackBadge;
+      summary.append(badgeEl);
+
+      const povName = typeof flashback.povName === SceneRibbon.#Type.String
+        ? flashback.povName.trim()
+        : SceneRibbon.#Copy.Empty;
+      const modeChip = this.#documentRef.createElement(SceneRibbon.#Tag.Span);
+      modeChip.className = SceneRibbon.#Class.ConditionChip;
+      if (flashback.mode === SceneRibbon.#Copy.FlashbackModeTold) {
+        modeChip.textContent = povName.length > SceneRibbon.#Numbers.Zero
+          ? `${SceneRibbon.#Copy.FlashbackToldByPrefix}${povName}`
+          : SceneRibbon.#Copy.FlashbackToldFallback;
+      } else {
+        modeChip.textContent = povName.length > SceneRibbon.#Numbers.Zero
+          ? `${SceneRibbon.#Copy.FlashbackPrivatePrefix}${povName}`
+          : SceneRibbon.#Copy.FlashbackPrivateFallback;
+      }
+      summary.append(modeChip);
+    }
 
     const locationEl = this.#documentRef.createElement(SceneRibbon.#Tag.Span);
     locationEl.className = SceneRibbon.#Class.Location;
@@ -213,20 +270,28 @@ export class SceneRibbon {
       : SceneRibbon.#Copy.UnspecifiedLocation;
     summary.append(locationEl);
 
-    const dayNumber = Number.isInteger(scene.day) && scene.day >= SceneRibbon.#Numbers.One
-      ? scene.day
-      : SceneRibbon.#Numbers.One;
-    const timeLabel = typeof scene.timeLabel === SceneRibbon.#Type.String && scene.timeLabel.trim().length > SceneRibbon.#Numbers.Zero
-      ? scene.timeLabel.trim()
-      : SceneRibbon.#Copy.Empty;
-    const weekdayText = typeof scene.dayOfWeek === SceneRibbon.#Type.String && scene.dayOfWeek.trim().length > SceneRibbon.#Numbers.Zero
-      ? `${SceneRibbon.#Copy.WeekdayOpen}${scene.dayOfWeek.trim()}${SceneRibbon.#Copy.WeekdayClose}`
-      : SceneRibbon.#Copy.Empty;
     const timeEl = this.#documentRef.createElement(SceneRibbon.#Tag.Span);
     timeEl.className = SceneRibbon.#Class.Time;
-    timeEl.textContent = timeLabel.length > SceneRibbon.#Numbers.Zero
-      ? `${SceneRibbon.#Copy.DayPrefix}${dayNumber}${SceneRibbon.#Copy.DotSeparator}${timeLabel}${weekdayText}`
-      : `${SceneRibbon.#Copy.DayPrefix}${dayNumber}${weekdayText}`;
+    if (flashback !== null) {
+      const eraText = typeof flashback.eraLabel === SceneRibbon.#Type.String &&
+        flashback.eraLabel.trim().length > SceneRibbon.#Numbers.Zero
+        ? flashback.eraLabel.trim()
+        : SceneRibbon.#Copy.FlashbackEraFallback;
+      timeEl.textContent = eraText;
+    } else {
+      const dayNumber = Number.isInteger(scene.day) && scene.day >= SceneRibbon.#Numbers.One
+        ? scene.day
+        : SceneRibbon.#Numbers.One;
+      const timeLabel = typeof scene.timeLabel === SceneRibbon.#Type.String && scene.timeLabel.trim().length > SceneRibbon.#Numbers.Zero
+        ? scene.timeLabel.trim()
+        : SceneRibbon.#Copy.Empty;
+      const weekdayText = typeof scene.dayOfWeek === SceneRibbon.#Type.String && scene.dayOfWeek.trim().length > SceneRibbon.#Numbers.Zero
+        ? `${SceneRibbon.#Copy.WeekdayOpen}${scene.dayOfWeek.trim()}${SceneRibbon.#Copy.WeekdayClose}`
+        : SceneRibbon.#Copy.Empty;
+      timeEl.textContent = timeLabel.length > SceneRibbon.#Numbers.Zero
+        ? `${SceneRibbon.#Copy.DayPrefix}${dayNumber}${SceneRibbon.#Copy.DotSeparator}${timeLabel}${weekdayText}`
+        : `${SceneRibbon.#Copy.DayPrefix}${dayNumber}${weekdayText}`;
+    }
     summary.append(timeEl);
 
     const conditions = this.#documentRef.createElement(SceneRibbon.#Tag.Div);
@@ -278,6 +343,26 @@ export class SceneRibbon {
       }
     });
     actionsRow.append(editBtn);
+
+    if (flashback !== null) {
+      const endBtn = this.#documentRef.createElement(SceneRibbon.#Tag.Button);
+      endBtn.id = SceneRibbon.#Id.EndFlashbackButton;
+      endBtn.type = SceneRibbon.#Type.Button;
+      endBtn.className = this.#endingFlashback
+        ? SceneRibbon.#Class.EndFlashbackButtonLoading
+        : SceneRibbon.#Class.EndFlashbackButton;
+      endBtn.textContent = this.#endingFlashback
+        ? SceneRibbon.#Copy.EndingFlashbackLabel
+        : SceneRibbon.#Copy.EndFlashbackLabel;
+      endBtn.disabled = this.#endingFlashback || this.#busy || this.#onEndFlashback === null;
+      endBtn.setAttribute(SceneRibbon.#Attr.AriaLabel, SceneRibbon.#Copy.EndFlashbackLabel);
+      endBtn.addEventListener(SceneRibbon.#Event.Click, () => {
+        if (!this.#endingFlashback && !this.#busy && this.#onEndFlashback !== null) {
+          this.#onEndFlashback();
+        }
+      });
+      actionsRow.append(endBtn);
+    }
 
     topRow.append(summary, actionsRow);
 

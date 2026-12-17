@@ -125,6 +125,7 @@ export class ChatView {
   static #Two = 2;
   static #TurnCardEditingClass = 'turn-card-editing';
   static #TurnCardHighlightedClass = 'turn-card-highlighted';
+  static #TurnCardFlashbackClass = 'turn-card-flashback';
   static #TurnCardSelector = '.turn-card';
   static #HighlightDurationMs = 2400;
   static #ScrollBehaviorSmooth = 'smooth';
@@ -923,6 +924,14 @@ export class ChatView {
   }
 
   /**
+   * @returns {boolean}
+   */
+  isLastTurnFlashbackExit() {
+    const standaloneTurn = this.#findLastStandaloneAssistantTurn();
+    return ChatView.#isFlashbackExitTurn(standaloneTurn);
+  }
+
+  /**
    * @returns {string | null}
    */
   getLastStandaloneOocNudge() {
@@ -1470,6 +1479,8 @@ export class ChatView {
         canRegenerateOrDeleteLast &&
         turn.id === lastVisibleTurn.id &&
         this.#streamingState === null;
+      const isFlashbackTurn = turn.flashbackId !== null && turn.flashbackId !== undefined;
+      const hideRegenerate = ChatView.#isFlashbackExitTurn(turn);
 
       const showOocPill =
         turn.role === ChatView.#UserRole ||
@@ -1494,6 +1505,9 @@ export class ChatView {
           this.#applySpeakerCardClasses(cardClasses, speakerInfo);
           if (isEditingBeat) {
             cardClasses.push(ChatView.#TurnCardEditingClass);
+          }
+          if (isFlashbackTurn) {
+            cardClasses.push(ChatView.#TurnCardFlashbackClass);
           }
           beatCard.className = cardClasses.join(ChatView.#Space);
           beatCard.setAttribute(ChatView.#DataTurnIdAttr, String(turn.id));
@@ -1541,7 +1555,7 @@ export class ChatView {
           }
 
           if (showTurnActions && beatIndex === beats.length - ChatView.#One) {
-            beatCard.append(this.#createTurnActionBar());
+            beatCard.append(this.#createTurnActionBar(hideRegenerate));
           }
 
           nodes.push(beatCard);
@@ -1555,6 +1569,9 @@ export class ChatView {
         const turnCardClasses = [ChatView.#TurnCardClass, roleClass, soloRoleClass];
         if (isEditingTurn) {
           turnCardClasses.push(ChatView.#TurnCardEditingClass);
+        }
+        if (isFlashbackTurn) {
+          turnCardClasses.push(ChatView.#TurnCardFlashbackClass);
         }
         turnCard.className = turnCardClasses.join(ChatView.#Space);
         turnCard.setAttribute(ChatView.#DataTurnIdAttr, String(turn.id));
@@ -1596,7 +1613,7 @@ export class ChatView {
         }
 
         if (showTurnActions) {
-          turnCard.append(this.#createTurnActionBar());
+          turnCard.append(this.#createTurnActionBar(hideRegenerate));
         }
 
         nodes.push(turnCard);
@@ -2297,24 +2314,28 @@ export class ChatView {
   }
 
   /**
+   * @param {boolean} [hideRegenerate]
    * @returns {HTMLElement}
    */
-  #createTurnActionBar() {
+  #createTurnActionBar(hideRegenerate = false) {
     const actionBar = this.#documentRef.createElement(ChatView.#Tag.Div);
     actionBar.className = ChatView.#TurnActionsClass;
 
-    const regenBtn = this.#documentRef.createElement(ChatView.#Tag.Button);
-    regenBtn.type = ChatView.#ButtonType;
-    regenBtn.className = this.#actionBusy
-      ? ChatView.#ButtonSecondaryLoadingClass
-      : ChatView.#ButtonSecondaryCompactClass;
-    regenBtn.textContent = ChatView.#RegenerateButtonText;
-    regenBtn.disabled = this.#actionBusy;
-    regenBtn.addEventListener(ChatView.#Event.Click, () => {
-      if (!this.#actionBusy) {
-        void this.#onRegenerate();
-      }
-    });
+    if (!hideRegenerate) {
+      const regenBtn = this.#documentRef.createElement(ChatView.#Tag.Button);
+      regenBtn.type = ChatView.#ButtonType;
+      regenBtn.className = this.#actionBusy
+        ? ChatView.#ButtonSecondaryLoadingClass
+        : ChatView.#ButtonSecondaryCompactClass;
+      regenBtn.textContent = ChatView.#RegenerateButtonText;
+      regenBtn.disabled = this.#actionBusy;
+      regenBtn.addEventListener(ChatView.#Event.Click, () => {
+        if (!this.#actionBusy) {
+          void this.#onRegenerate();
+        }
+      });
+      actionBar.append(regenBtn);
+    }
 
     const deleteBtn = this.#documentRef.createElement(ChatView.#Tag.Button);
     deleteBtn.type = ChatView.#ButtonType;
@@ -2327,7 +2348,7 @@ export class ChatView {
       }
     });
 
-    actionBar.append(regenBtn, deleteBtn);
+    actionBar.append(deleteBtn);
     return actionBar;
   }
 
@@ -2360,6 +2381,22 @@ export class ChatView {
   }
 
   /**
+   * @param {object | null} turn
+   * @returns {boolean}
+   */
+  static #isFlashbackExitTurn(turn) {
+    return (
+      turn !== null &&
+      turn.role === ChatView.#AssistantRole &&
+      turn.mode === ChatView.#NarratorType &&
+      turn.directorPlan !== null &&
+      typeof turn.directorPlan === 'object' &&
+      turn.directorPlan.flashbackExit !== null &&
+      typeof turn.directorPlan.flashbackExit === 'object'
+    );
+  }
+
+  /**
    * @param {object | null} lastTurn
    * @param {object | null} prevTurn
    * @returns {boolean}
@@ -2373,6 +2410,9 @@ export class ChatView {
       return false;
     }
     if (lastTurn.mode === ChatView.#EncounterMode) {
+      return true;
+    }
+    if (ChatView.#isFlashbackExitTurn(lastTurn)) {
       return true;
     }
     return ChatView.#isStandaloneContinueTurn(lastTurn);

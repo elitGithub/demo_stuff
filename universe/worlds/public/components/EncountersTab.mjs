@@ -238,6 +238,7 @@ export class EncountersTab {
 
   static #Text = Object.freeze({
     ConfigTitle: 'Demographics, Forced Relation & Odds',
+    FlashbackPausedHint: 'Present-day encounter odds and rolls are paused during a flashback and resume when it ends.',
     DeriveFromRegion: 'Derive from Region Prompt',
     RegionPromptLabel: 'Region prompt',
     RegionPromptPlaceholder: 'Describe demographics, customs, hostility/warmth, and group sizes',
@@ -767,6 +768,11 @@ export class EncountersTab {
       this.#configError = EncountersTab.#Empty;
       this.#setConfigSuccess(EncountersTab.#Empty);
     }
+    if (campaign?.sceneState?.flashback !== null && campaign?.sceneState?.flashback !== undefined) {
+      this.#deriveOpen = false;
+      this.#derivedPreview = null;
+      this.#deriveError = EncountersTab.#Empty;
+    }
     this.#requestRender();
   }
 
@@ -882,6 +888,9 @@ export class EncountersTab {
     configTitle.textContent = EncountersTab.#Text.ConfigTitle;
     configHeader.append(configTitle);
     const isSoloCampaign = this.#campaign?.campaignType === EncountersTab.#SoloCampaignType;
+    const inFlashback = this.#campaign?.sceneState?.flashback !== null &&
+      this.#campaign?.sceneState?.flashback !== undefined;
+    const configDisabled = this.#configSaving || inFlashback;
     const canDerive = isSoloCampaign && typeof this.#callbacks[EncountersTab.#Callback.DeriveConfig] === 'function';
     if (canDerive && !this.#deriveOpen) {
       configHeader.append(
@@ -889,8 +898,11 @@ export class EncountersTab {
           id: EncountersTab.#Ids.DeriveToggle,
           variant: EncountersTab.#Variant.Secondary,
           compact: true,
-          disabled: this.#deriving || this.#deriveApplying || this.#configSaving,
+          disabled: this.#deriving || this.#deriveApplying || configDisabled,
           onClick: () => {
+            if (inFlashback) {
+              return;
+            }
             this.#deriveOpen = true;
             this.#deriveError = EncountersTab.#Empty;
             this.#requestRender(EncountersTab.#Ids.DerivePrompt);
@@ -899,8 +911,11 @@ export class EncountersTab {
       );
     }
     configSection.append(configHeader);
+    if (inFlashback) {
+      configSection.append(this.#buildMeta(EncountersTab.#Text.FlashbackPausedHint));
+    }
 
-    if (canDerive && (this.#deriveOpen || this.#derivedPreview !== null)) {
+    if (!inFlashback && canDerive && (this.#deriveOpen || this.#derivedPreview !== null)) {
       const panel = this.#documentRef.createElement('div');
       panel.className = EncountersTab.#Css.GeneratorPanel;
       const isBusy = this.#deriving || this.#deriveApplying;
@@ -1106,7 +1121,7 @@ export class EncountersTab {
     forcedInput.maxLength = EncountersTab.#MaxForcedRelationLength;
     forcedInput.placeholder = EncountersTab.#Text.ForcedRelationPlaceholder;
     forcedInput.value = this.#configDraft.forcedRelation;
-    forcedInput.disabled = this.#configSaving;
+    forcedInput.disabled = configDisabled;
     forcedInput.addEventListener(EncountersTab.#Event.Input, () => {
       this.#configDraft.forcedRelation = forcedInput.value;
       this.#setConfigSuccess(EncountersTab.#Empty);
@@ -1125,7 +1140,7 @@ export class EncountersTab {
         ? EncountersTab.#Css.PresetChipActive
         : EncountersTab.#Css.PresetChip;
       presetBtn.textContent = presetText;
-      presetBtn.disabled = this.#configSaving;
+      presetBtn.disabled = configDisabled;
       presetBtn.addEventListener(EncountersTab.#Event.Click, () => {
         this.#configDraft.forcedRelation = presetText;
         this.#setConfigSuccess(EncountersTab.#Empty);
@@ -1138,7 +1153,7 @@ export class EncountersTab {
     clearBtn.type = 'button';
     clearBtn.className = EncountersTab.#Css.PresetChip;
     clearBtn.textContent = EncountersTab.#Text.Clear;
-    clearBtn.disabled = this.#configSaving;
+    clearBtn.disabled = configDisabled;
     clearBtn.addEventListener(EncountersTab.#Event.Click, () => {
       this.#configDraft.forcedRelation = EncountersTab.#Empty;
       this.#setConfigSuccess(EncountersTab.#Empty);
@@ -1157,7 +1172,7 @@ export class EncountersTab {
           id: EncountersTab.#Ids.PublicOddsInput,
           value: this.#configDraft.publicOdds,
           min: EncountersTab.#MinOdds,
-          disabled: this.#configSaving,
+          disabled: configDisabled,
           onInput: (nextValue) => {
             this.#configDraft.publicOdds = nextValue;
             this.#setConfigSuccess(EncountersTab.#Empty);
@@ -1170,7 +1185,7 @@ export class EncountersTab {
           id: EncountersTab.#Ids.PrivateOddsInput,
           value: this.#configDraft.privateOdds,
           min: EncountersTab.#MinOdds,
-          disabled: this.#configSaving,
+          disabled: configDisabled,
           onInput: (nextValue) => {
             this.#configDraft.privateOdds = nextValue;
             this.#setConfigSuccess(EncountersTab.#Empty);
@@ -1187,7 +1202,7 @@ export class EncountersTab {
             value: this.#configDraft.groupSizeMin,
             min: EncountersTab.#MinGroupSize,
             max: EncountersTab.#MaxGroupSize,
-            disabled: this.#configSaving,
+            disabled: configDisabled,
             onInput: (nextValue) => {
               this.#configDraft.groupSizeMin = nextValue;
               this.#setConfigSuccess(EncountersTab.#Empty);
@@ -1201,7 +1216,7 @@ export class EncountersTab {
             value: this.#configDraft.groupSizeMax,
             min: EncountersTab.#MinGroupSize,
             max: EncountersTab.#MaxGroupSize,
-            disabled: this.#configSaving,
+            disabled: configDisabled,
             onInput: (nextValue) => {
               this.#configDraft.groupSizeMax = nextValue;
               this.#setConfigSuccess(EncountersTab.#Empty);
@@ -1218,7 +1233,7 @@ export class EncountersTab {
     autoAdvanceBox.id = EncountersTab.#Ids.AutoAdvanceClockInput;
     autoAdvanceBox.type = EncountersTab.#DomTag.Checkbox;
     autoAdvanceBox.checked = this.#configDraft.autoAdvanceClock;
-    autoAdvanceBox.disabled = this.#configSaving;
+    autoAdvanceBox.disabled = configDisabled;
     autoAdvanceBox.addEventListener(EncountersTab.#Event.Change, () => {
       this.#configDraft.autoAdvanceClock = autoAdvanceBox.checked;
       this.#setConfigSuccess(EncountersTab.#Empty);
@@ -1259,7 +1274,7 @@ export class EncountersTab {
               value: this.#configDraft.encounterTable[busyDef.key][cellDef.settingKey][cellDef.daylightKey],
               min: EncountersTab.#MinOdds,
               max: EncountersTab.#MaxTableOdds,
-              disabled: this.#configSaving,
+              disabled: configDisabled,
               onInput: (nextValue) => {
                 this.#configDraft.encounterTable[busyDef.key][cellDef.settingKey][cellDef.daylightKey] = nextValue;
                 this.#setConfigSuccess(EncountersTab.#Empty);
@@ -1279,7 +1294,7 @@ export class EncountersTab {
         id: EncountersTab.#Ids.TableReset,
         variant: EncountersTab.#Variant.Secondary,
         compact: true,
-        disabled: this.#configSaving,
+        disabled: configDisabled,
         onClick: () => {
           this.#configDraft.encounterTable = EncountersTab.#tableDraftFromSource(null);
           this.#configError = EncountersTab.#Empty;
@@ -1305,7 +1320,7 @@ export class EncountersTab {
           id: `${EncountersTab.#Ids.AddRowPrefix}${group.key}`,
           variant: EncountersTab.#Variant.Secondary,
           compact: true,
-          disabled: this.#configSaving || this.#configDraft[group.key].length >= EncountersTab.#MaxWeightedEntries,
+          disabled: configDisabled || this.#configDraft[group.key].length >= EncountersTab.#MaxWeightedEntries,
           onClick: () => {
             const nextIndex = this.#configDraft[group.key].length;
             this.#configDraft[group.key].push({
@@ -1332,7 +1347,7 @@ export class EncountersTab {
           labelInput.maxLength = EncountersTab.#MaxLabelLength;
           labelInput.placeholder = EncountersTab.#Text.RowLabelPlaceholder;
           labelInput.value = rowDraft.label;
-          labelInput.disabled = this.#configSaving;
+          labelInput.disabled = configDisabled;
           labelInput.addEventListener(EncountersTab.#Event.Input, () => {
             rowDraft.label = labelInput.value;
             this.#setConfigSuccess(EncountersTab.#Empty);
@@ -1347,7 +1362,7 @@ export class EncountersTab {
           weightInput.className = EncountersTab.#Css.WeightInput;
           weightInput.placeholder = EncountersTab.#Text.RowWeightPlaceholder;
           weightInput.value = rowDraft.weight;
-          weightInput.disabled = this.#configSaving;
+          weightInput.disabled = configDisabled;
           weightInput.addEventListener(EncountersTab.#Event.Input, () => {
             rowDraft.weight = weightInput.value;
             this.#setConfigSuccess(EncountersTab.#Empty);
@@ -1357,7 +1372,7 @@ export class EncountersTab {
             id: `${EncountersTab.#Ids.RowRemovePrefix}${group.key}-${rowIndex}`,
             variant: EncountersTab.#Variant.Ghost,
             compact: true,
-            disabled: this.#configSaving,
+            disabled: configDisabled,
             onClick: () => {
               this.#configDraft[group.key].splice(rowIndex, 1);
               this.#setConfigSuccess(EncountersTab.#Empty);
@@ -1379,7 +1394,7 @@ export class EncountersTab {
       regionArea.maxLength = EncountersTab.#MaxRegionNotesLength;
       regionArea.placeholder = EncountersTab.#Text.RegionNotesPlaceholder;
       regionArea.value = this.#configDraft.regionNotes;
-      regionArea.disabled = this.#configSaving;
+      regionArea.disabled = configDisabled;
       regionArea.addEventListener(EncountersTab.#Event.Input, () => {
         this.#configDraft.regionNotes = regionArea.value;
         this.#setConfigSuccess(EncountersTab.#Empty);
@@ -1411,7 +1426,7 @@ export class EncountersTab {
         id: EncountersTab.#Ids.ConfigCancel,
         variant: EncountersTab.#Variant.Secondary,
         compact: true,
-        disabled: this.#configSaving,
+        disabled: configDisabled,
         onClick: () => {
           this.#configDraft = EncountersTab.#draftFromCampaign(this.#campaign);
           this.#configError = EncountersTab.#Empty;
@@ -1426,13 +1441,14 @@ export class EncountersTab {
         type: 'submit',
         busy: this.#configSaving,
         busyLabel: EncountersTab.#Text.Saving,
+        disabled: inFlashback,
       }),
     );
     configForm.append(configActions);
 
     configForm.addEventListener(EncountersTab.#Event.Submit, async (event) => {
       event.preventDefault();
-      if (this.#configSaving) {
+      if (this.#configSaving || inFlashback) {
         return;
       }
 

@@ -168,6 +168,25 @@ export class InspectorDrawer {
     }),
   });
 
+  static #Flashback = Object.freeze({
+    BadgeLabel: 'Flashback',
+    BadgeClass: 'scene-ribbon-flashback-badge',
+    EraFallback: 'Past',
+    SuspendedSectionClass: 'inspector-section inspector-suspended-summary',
+    SuspendedHeading: 'Suspended Present Scene',
+    SuspendedParticipantsLabel: 'Present company: ',
+    SuspendedNoParticipants: 'No participants',
+    ClockPausedHint: 'Present-day clock is paused during a flashback.',
+    HooksPausedHint: 'Present-day hooks are paused during a flashback and resume when it ends.',
+    CommaSpace: ', ',
+    RemoteSuffix: ' (remote)',
+    NpcPresenceActive: 'active',
+    NpcPresenceRemote: 'remote',
+    SectionTag: 'section',
+    HeadingTag: 'h3',
+    One: 1,
+  });
+
   static #AvatarSettings = Object.freeze({
     SectionHeading: 'Image Generation',
     FieldLabel: 'Default avatar image model',
@@ -1443,8 +1462,10 @@ export class InspectorDrawer {
       }
     }
     this.#encountersTab.setCampaign(campaign, { resetDraft });
+    const inFlashback = campaign?.sceneState?.flashback !== null && campaign?.sceneState?.flashback !== undefined;
     this.#glossaryTab.setCampaign(nextId, {
       campaignTitle: campaign?.title ?? InspectorDrawer.#EmptyText,
+      inFlashback,
     });
     if (previousId !== nextId) {
       this.#castLoadState = nextId === null
@@ -2354,6 +2375,9 @@ export class InspectorDrawer {
           [InspectorDrawer.#PinnedStyleKey]: null,
         };
         const isEnsemble = this.#campaign.campaignType !== InspectorDrawer.#SoloCampaignType;
+        const activeFlashback = sceneState.flashback !== null && typeof sceneState.flashback === 'object'
+          ? sceneState.flashback
+          : null;
         const castReady = this.#castLoadState === InspectorDrawer.#CastLoadState.Ready;
         const modeOf = this.#buildModeResolver();
         const orderedCast = [];
@@ -2481,6 +2505,13 @@ export class InspectorDrawer {
           const summaryBlock = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
           summaryBlock.className = InspectorDrawer.#NowHud.SceneSummaryClass;
 
+          if (activeFlashback !== null) {
+            const flashbackBadge = this.#documentRef.createElement(InspectorDrawer.#SceneFields.SpanTag);
+            flashbackBadge.className = InspectorDrawer.#Flashback.BadgeClass;
+            flashbackBadge.textContent = InspectorDrawer.#Flashback.BadgeLabel;
+            summaryBlock.append(flashbackBadge);
+          }
+
           const rawLocation = typeof sceneState.location === 'string'
             ? sceneState.location.trim()
             : InspectorDrawer.#EmptyText;
@@ -2490,14 +2521,22 @@ export class InspectorDrawer {
             ? rawLocation
             : InspectorDrawer.#NowHud.UnspecifiedLocation;
 
-          const dayNum = Number.isInteger(sceneState.day) && sceneState.day >= 1 ? sceneState.day : 1;
-          const timeText = TimeOfDayOptions.labelOrDefault(sceneState.timeLabel);
-          const weekdayText = typeof sceneState.dayOfWeek === 'string' && sceneState.dayOfWeek.trim().length > 0
-            ? `${InspectorDrawer.#NowHud.WeekdayOpen}${sceneState.dayOfWeek.trim()}${InspectorDrawer.#NowHud.WeekdayClose}`
-            : InspectorDrawer.#EmptyText;
           const timeEl = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
           timeEl.className = InspectorDrawer.#NowHud.SceneTimeClass;
-          timeEl.textContent = `${InspectorDrawer.#NowHud.DayPrefix}${dayNum}${InspectorDrawer.#NowHud.DotSep}${timeText}${weekdayText}`;
+          if (activeFlashback !== null) {
+            const eraText = typeof activeFlashback.eraLabel === 'string' &&
+              activeFlashback.eraLabel.trim().length > InspectorDrawer.#SettingsNumbers.Zero
+              ? activeFlashback.eraLabel.trim()
+              : InspectorDrawer.#Flashback.EraFallback;
+            timeEl.textContent = eraText;
+          } else {
+            const dayNum = Number.isInteger(sceneState.day) && sceneState.day >= 1 ? sceneState.day : 1;
+            const timeText = TimeOfDayOptions.labelOrDefault(sceneState.timeLabel);
+            const weekdayText = typeof sceneState.dayOfWeek === 'string' && sceneState.dayOfWeek.trim().length > 0
+              ? `${InspectorDrawer.#NowHud.WeekdayOpen}${sceneState.dayOfWeek.trim()}${InspectorDrawer.#NowHud.WeekdayClose}`
+              : InspectorDrawer.#EmptyText;
+            timeEl.textContent = `${InspectorDrawer.#NowHud.DayPrefix}${dayNum}${InspectorDrawer.#NowHud.DotSep}${timeText}${weekdayText}`;
+          }
 
           const conditionRow = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
           conditionRow.className = 'pill-group';
@@ -2567,6 +2606,7 @@ export class InspectorDrawer {
           const timeRow = this.#documentRef.createElement('div');
           timeRow.className = 'form-grid-two';
 
+          const clockDisabled = this.#sceneSaving || activeFlashback !== null;
           const dayInput = this.#documentRef.createElement('input');
           dayInput.id = 'scene-day-input';
           dayInput.type = 'number';
@@ -2574,7 +2614,7 @@ export class InspectorDrawer {
           dayInput.step = '1';
           dayInput.className = 'field-control';
           dayInput.value = this.#sceneDraft.day;
-          dayInput.disabled = this.#sceneSaving;
+          dayInput.disabled = clockDisabled;
           dayInput.addEventListener('input', () => {
             this.#sceneDraft.day = dayInput.value;
           });
@@ -2583,7 +2623,7 @@ export class InspectorDrawer {
           const timeSelect = this.#documentRef.createElement(InspectorDrawer.#SceneTime.SelectTag);
           timeSelect.id = InspectorDrawer.#SceneTime.SelectId;
           timeSelect.className = InspectorDrawer.#SceneTime.ControlClass;
-          timeSelect.disabled = this.#sceneSaving;
+          timeSelect.disabled = clockDisabled;
           for (const timeLabel of TimeOfDayOptions.Labels) {
             const timeOption = this.#documentRef.createElement(InspectorDrawer.#SceneTime.OptionTag);
             timeOption.value = timeLabel;
@@ -2672,11 +2712,17 @@ export class InspectorDrawer {
           dayOfWeekInput.maxLength = InspectorDrawer.#SceneFields.MaxDayOfWeekLength;
           dayOfWeekInput.placeholder = InspectorDrawer.#SceneFields.DayOfWeekPlaceholder;
           dayOfWeekInput.value = this.#sceneDraft.dayOfWeek;
-          dayOfWeekInput.disabled = this.#sceneSaving;
+          dayOfWeekInput.disabled = clockDisabled;
           dayOfWeekInput.addEventListener(InspectorDrawer.#SceneFields.InputEvent, () => {
             this.#sceneDraft.dayOfWeek = dayOfWeekInput.value;
           });
           sceneCard.append(this.#buildField(InspectorDrawer.#SceneFields.DayOfWeekLabel, dayOfWeekInput));
+          if (activeFlashback !== null) {
+            const clockPausedHint = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+            clockPausedHint.className = InspectorDrawer.#SettingsText.CatalogStatusClass;
+            clockPausedHint.textContent = InspectorDrawer.#Flashback.ClockPausedHint;
+            sceneCard.append(clockPausedHint);
+          }
 
           const factsGroup = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
           factsGroup.className = InspectorDrawer.#SceneFields.GroupClass;
@@ -3193,31 +3239,36 @@ export class InspectorDrawer {
             if (this.#sceneSaving || this.#quickAddNpcSaving) {
               return;
             }
-            const dayNumber = Number.parseInt(this.#sceneDraft.day, 10);
-            if (!/^\d+$/.test(this.#sceneDraft.day.trim()) || !Number.isSafeInteger(dayNumber) || dayNumber < 1) {
-              this.#sceneError = 'Day must be an integer >= 1.';
-              this.render();
-              return;
+            const isInFlashback = activeFlashback !== null;
+            let dayNumber = null;
+            let dayOfWeek = null;
+            if (!isInFlashback) {
+              dayNumber = Number.parseInt(this.#sceneDraft.day, 10);
+              if (!/^\d+$/.test(this.#sceneDraft.day.trim()) || !Number.isSafeInteger(dayNumber) || dayNumber < 1) {
+                this.#sceneError = 'Day must be an integer >= 1.';
+                this.render();
+                return;
+              }
+              if (!this.#sceneDraft.dayOfWeek.isWellFormed()) {
+                this.#sceneError = InspectorDrawer.#SceneFields.MalformedTextError;
+                this.render();
+                return;
+              }
+              if (InspectorDrawer.#SceneFields.TextForbiddenPattern.test(this.#sceneDraft.dayOfWeek)) {
+                this.#sceneError = InspectorDrawer.#SceneFields.DayOfWeekForbiddenError;
+                this.render();
+                return;
+              }
+              const trimmedDayOfWeek = this.#sceneDraft.dayOfWeek.trim();
+              if (Array.from(trimmedDayOfWeek).length > InspectorDrawer.#SceneFields.MaxDayOfWeekLength) {
+                this.#sceneError = InspectorDrawer.#SceneFields.DayOfWeekTooLongError;
+                this.render();
+                return;
+              }
+              dayOfWeek = trimmedDayOfWeek.length > InspectorDrawer.#SettingsNumbers.Zero
+                ? trimmedDayOfWeek
+                : null;
             }
-            if (!this.#sceneDraft.dayOfWeek.isWellFormed()) {
-              this.#sceneError = InspectorDrawer.#SceneFields.MalformedTextError;
-              this.render();
-              return;
-            }
-            if (InspectorDrawer.#SceneFields.TextForbiddenPattern.test(this.#sceneDraft.dayOfWeek)) {
-              this.#sceneError = InspectorDrawer.#SceneFields.DayOfWeekForbiddenError;
-              this.render();
-              return;
-            }
-            const trimmedDayOfWeek = this.#sceneDraft.dayOfWeek.trim();
-            if (Array.from(trimmedDayOfWeek).length > InspectorDrawer.#SceneFields.MaxDayOfWeekLength) {
-              this.#sceneError = InspectorDrawer.#SceneFields.DayOfWeekTooLongError;
-              this.render();
-              return;
-            }
-            const dayOfWeek = trimmedDayOfWeek.length > InspectorDrawer.#SettingsNumbers.Zero
-              ? trimmedDayOfWeek
-              : null;
             const busyLevel = InspectorDrawer.#SceneBusyValueSet.has(this.#sceneDraft.busyLevel)
               ? this.#sceneDraft.busyLevel
               : null;
@@ -3280,16 +3331,24 @@ export class InspectorDrawer {
               facts.push({ key: normalizedKey, text: normalizedText });
             }
 
-            const scenePatch = {
-              location: this.#sceneDraft.location,
-              day: dayNumber,
-              timeLabel: this.#sceneDraft.timeLabel,
-              sceneType: this.#sceneDraft.sceneType,
-              busyLevel,
-              setting,
-              dayOfWeek,
-              facts,
-            };
+            const scenePatch = isInFlashback
+              ? {
+                  location: this.#sceneDraft.location,
+                  sceneType: this.#sceneDraft.sceneType,
+                  busyLevel,
+                  setting,
+                  facts,
+                }
+              : {
+                  location: this.#sceneDraft.location,
+                  day: dayNumber,
+                  timeLabel: this.#sceneDraft.timeLabel,
+                  sceneType: this.#sceneDraft.sceneType,
+                  busyLevel,
+                  setting,
+                  dayOfWeek,
+                  facts,
+                };
 
             if (isEnsemble && castReady) {
               const baselinePresentSet = new Set(Array.isArray(sceneState.presentIds) ? sceneState.presentIds : []);
@@ -3362,6 +3421,96 @@ export class InspectorDrawer {
           });
         }
         body.append(sceneCard);
+
+        if (activeFlashback !== null && activeFlashback.suspendedScene !== null && typeof activeFlashback.suspendedScene === 'object') {
+          const suspended = activeFlashback.suspendedScene;
+          const suspendedSection = this.#documentRef.createElement(InspectorDrawer.#Flashback.SectionTag);
+          suspendedSection.className = InspectorDrawer.#Flashback.SuspendedSectionClass;
+
+          const suspendedHead = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+          suspendedHead.className = InspectorDrawer.#SceneFields.HeaderClass;
+          const suspendedTitle = this.#documentRef.createElement(InspectorDrawer.#Flashback.HeadingTag);
+          suspendedTitle.className = InspectorDrawer.#SettingsText.TitleClass;
+          suspendedTitle.textContent = InspectorDrawer.#Flashback.SuspendedHeading;
+          suspendedHead.append(suspendedTitle);
+          suspendedSection.append(suspendedHead);
+
+          const suspendedLocText = typeof suspended.location === 'string' &&
+            suspended.location.trim().length > InspectorDrawer.#SettingsNumbers.Zero
+            ? suspended.location.trim()
+            : InspectorDrawer.#NowHud.UnspecifiedLocation;
+          const suspendedLocEl = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+          suspendedLocEl.className = InspectorDrawer.#NowHud.SceneLocationClass;
+          suspendedLocEl.textContent = suspendedLocText;
+
+          const suspendedDay = Number.isInteger(suspended.day) && suspended.day >= InspectorDrawer.#Flashback.One
+            ? suspended.day
+            : InspectorDrawer.#Flashback.One;
+          const suspendedTime = TimeOfDayOptions.labelOrDefault(suspended.timeLabel);
+          const suspendedWeekday = typeof suspended.dayOfWeek === 'string' &&
+            suspended.dayOfWeek.trim().length > InspectorDrawer.#SettingsNumbers.Zero
+            ? `${InspectorDrawer.#NowHud.WeekdayOpen}${suspended.dayOfWeek.trim()}${InspectorDrawer.#NowHud.WeekdayClose}`
+            : InspectorDrawer.#EmptyText;
+          const suspendedTimeEl = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+          suspendedTimeEl.className = InspectorDrawer.#NowHud.SceneTimeClass;
+          suspendedTimeEl.textContent = `${InspectorDrawer.#NowHud.DayPrefix}${suspendedDay}${InspectorDrawer.#NowHud.DotSep}${suspendedTime}${suspendedWeekday}`;
+
+          const castById = new Map(this.#sceneCast.map((character) => [character.id, character]));
+          const suspendedNames = [];
+          const seenSuspendedIds = new Set();
+          if (Array.isArray(suspended.presentIds)) {
+            for (const charId of suspended.presentIds) {
+              if (typeof charId === 'string' && !seenSuspendedIds.has(charId)) {
+                seenSuspendedIds.add(charId);
+                const matched = castById.get(charId);
+                if (matched !== undefined && typeof matched.name === 'string' && matched.name.trim().length > InspectorDrawer.#SettingsNumbers.Zero) {
+                  suspendedNames.push(matched.name.trim());
+                }
+              }
+            }
+          }
+          if (Array.isArray(suspended.remoteIds)) {
+            for (const charId of suspended.remoteIds) {
+              if (typeof charId === 'string' && !seenSuspendedIds.has(charId)) {
+                seenSuspendedIds.add(charId);
+                const matched = castById.get(charId);
+                if (matched !== undefined && typeof matched.name === 'string' && matched.name.trim().length > InspectorDrawer.#SettingsNumbers.Zero) {
+                  suspendedNames.push(`${matched.name.trim()}${InspectorDrawer.#Flashback.RemoteSuffix}`);
+                }
+              }
+            }
+          }
+          if (Array.isArray(activeFlashback.suspendedEncounterNpcs)) {
+            for (const npc of activeFlashback.suspendedEncounterNpcs) {
+              if (npc === null || typeof npc !== 'object') {
+                continue;
+              }
+              const isActiveNpc = npc.presence === InspectorDrawer.#Flashback.NpcPresenceActive;
+              const isRemoteNpc = npc.presence === InspectorDrawer.#Flashback.NpcPresenceRemote;
+              if (!isActiveNpc && !isRemoteNpc) {
+                continue;
+              }
+              const npcName = typeof npc.name === 'string' && npc.name.trim().length > InspectorDrawer.#SettingsNumbers.Zero
+                ? npc.name.trim()
+                : (typeof npc.handle === 'string' ? npc.handle.trim() : InspectorDrawer.#EmptyText);
+              if (npcName.length > InspectorDrawer.#SettingsNumbers.Zero) {
+                suspendedNames.push(
+                  isRemoteNpc ? `${npcName}${InspectorDrawer.#Flashback.RemoteSuffix}` : npcName,
+                );
+              }
+            }
+          }
+          const suspendedPeopleEl = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+          suspendedPeopleEl.className = InspectorDrawer.#SettingsText.CatalogStatusClass;
+          suspendedPeopleEl.textContent = `${InspectorDrawer.#Flashback.SuspendedParticipantsLabel}${
+            suspendedNames.length > InspectorDrawer.#SettingsNumbers.Zero
+              ? suspendedNames.join(InspectorDrawer.#Flashback.CommaSpace)
+              : InspectorDrawer.#Flashback.SuspendedNoParticipants
+          }`;
+
+          suspendedSection.append(suspendedLocEl, suspendedTimeEl, suspendedPeopleEl);
+          body.append(suspendedSection);
+        }
 
         const styleSection = this.#documentRef.createElement('section');
         styleSection.className = 'inspector-section';
@@ -3664,12 +3813,21 @@ export class InspectorDrawer {
           id: InspectorDrawer.#NowHud.HooksManageBtnId,
           variant: 'secondary',
           compact: true,
+          disabled: activeFlashback !== null,
           onClick: () => {
-            this.setTab(InspectorDrawer.#WorldSub.Hooks);
+            if (activeFlashback === null) {
+              this.setTab(InspectorDrawer.#WorldSub.Hooks);
+            }
           },
         });
         hooksHead.append(hooksTitle, manageHooksBtn);
         hooksCard.append(hooksHead);
+        if (activeFlashback !== null) {
+          const hooksPausedNote = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+          hooksPausedNote.className = InspectorDrawer.#SettingsText.CatalogStatusClass;
+          hooksPausedNote.textContent = InspectorDrawer.#Flashback.HooksPausedHint;
+          hooksCard.append(hooksPausedNote);
+        }
 
         const activeHooks = this.#liveHooks.filter(
           (hook) => hook !== null && typeof hook === 'object' && hook.status === InspectorDrawer.#NowHud.HookActiveStatus,

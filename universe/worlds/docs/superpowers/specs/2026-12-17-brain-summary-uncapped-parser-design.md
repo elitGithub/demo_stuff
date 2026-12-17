@@ -28,7 +28,7 @@ Addresses a false summary failure observed in *Finally Unsealed* (`6cc6fbfa-0a00
 ## Anti-Goals (A Build That Does Any of These Fails)
 
 - Adding any character-length cap (per-line or total, e.g., 500 or 2,500) or line-count cap on parsed summaries.
-- Weakening or changing `CardEntryRules.Settings.MaxTextLength` (`500`) or `MaxAboutLength` for lorebook card entries (`CardEntryRules.checkText`, `CardEntryRules.checkAbout`, `BrainRoundAnswer`, `CampaignGeneratorService`, `FlashbackSummarizer`).
+- Weakening or changing `CardEntryRules.Settings.MaxTextLength` (`500`) or `MaxAboutLength` for lorebook card entries (`CardEntryRules.checkText`, `CardEntryRules.findAboutProblem`, `CardEntryRules.checkAbout`, `BrainRoundAnswer`, `CampaignGeneratorService`, `FlashbackSummarizer`).
 - Changing `BrainSummaryRequest.buildMessages()` prompt wording, `BrainRoundService` token budgeting (`packRoundForBudget`), `SqliteStore` schema, `BrainRoundRequest`, or `BrainTab`.
 - Adding an extra LLM retry / format-repair call for summaries.
 
@@ -43,7 +43,7 @@ Addresses a false summary failure observed in *Finally Unsealed* (`6cc6fbfa-0a00
 | Consumer | `src/brain/BrainRoundService.mjs`, `src/brain/BrainRoundRequest.mjs` | Joins returned lines with `\n`, saves/rewrites summary, embeds `summary.text` inside `<earlier>` dynamically budgeted by `packRoundForBudget`. | Unchanged (already handles arbitrary line counts and lengths). |
 | Persistence / Migration | `src/store/SqliteStore.mjs`, `src/store/schema.sql` | `brain_summaries.text TEXT NOT NULL`, validated only via `#validateNonEmptyString`. | Unchanged; zero schema migration. |
 | Templates / Importers / UI | `public/components/BrainTab.mjs` | Renders `summary.text` verbatim in a single `div.summary-text`. No templates/importers parse `<summary>`. | Unchanged. |
-| Docs & Verification | `docs/superpowers/specs/2026-11-28-character-brain-design.md`, `docs/RP-TUNING-LEDGER.md`, `docs/MAJOR-TASKS-LEDGER.md`, `tests/engine.test.mjs`, `tests/brain.test.mjs` | Spec amendment, ledger sync (`RP #36`), unit + break-it tests covering real Turn `#194` Taryn shape, uncapped lines/length, `Intl.Segmenter` abbreviations/quotes, `CardEntryRules.findLineProblem` `null` vs numeric `maxLength`, and `code-law-audit`. | Updated in the same wave. |
+| Docs & Verification | `docs/superpowers/specs/2026-11-28-character-brain-design.md`, `docs/RP-TUNING-LEDGER.md`, `docs/MAJOR-TASKS-LEDGER.md`, `tests/store.test.mjs`, `tests/engine.test.mjs`, `tests/brain.test.mjs` | Spec amendment, ledger sync (`RP #36`), unit + break-it tests covering real Turn `#194` Taryn shape, uncapped lines/length, `Intl.Segmenter` abbreviations/quotes, `CardEntryRules.findLineProblem` `null` vs numeric/invalid `maxLength`, and `code-law-audit`. | Updated in the same wave. |
 
 ---
 
@@ -53,6 +53,7 @@ Addresses a false summary failure observed in *Finally Unsealed* (`6cc6fbfa-0a00
 
 Update `CardEntryRules.findLineProblem(value, fieldName, maxLength = null)`:
 
+- Add `BadMaxLength: 'maxLength must be null or a positive integer.'` to `CardEntryRules.Settings.Messages`.
 - JSDoc signature:
   ```js
   /**
@@ -60,13 +61,20 @@ Update `CardEntryRules.findLineProblem(value, fieldName, maxLength = null)`:
    * @param {string} fieldName
    * @param {number | null} [maxLength]
    * @returns {string | null}
+   * @throws {RangeError}
    */
   static findLineProblem(value, fieldName, maxLength = null)
   ```
 - Behavior:
-  1. Keep `if (!value.isWellFormed())` check first -> `settings.Messages.notWellFormed(fieldName)`.
-  2. `const trimmed = value.trim();`
-  3. Only run the length check when `maxLength !== null`:
+  1. Validate `maxLength`:
+     ```js
+     if (maxLength !== null && (!Number.isInteger(maxLength) || maxLength < settings.MinLength)) {
+       throw new RangeError(settings.Messages.BadMaxLength);
+     }
+     ```
+  2. Keep `if (!value.isWellFormed())` check -> `settings.Messages.notWellFormed(fieldName)`.
+  3. `const trimmed = value.trim();`
+  4. Only run the length check when `maxLength !== null`:
      ```js
      if (maxLength !== null) {
        const length = Array.from(trimmed).length;
@@ -75,12 +83,12 @@ Update `CardEntryRules.findLineProblem(value, fieldName, maxLength = null)`:
        }
      }
      ```
-  4. Keep the remaining hygiene checks verbatim:
+  5. Keep the remaining hygiene checks verbatim:
      - `settings.SingleLineViolationPattern.test(trimmed)` -> `notSingleLine(fieldName)`
      - `settings.TagCharPattern.test(trimmed)` -> `hasTagChars(fieldName)`
      - `!settings.VisibleCharPattern.test(trimmed)` -> `notVisible(fieldName)` (also catches empty/whitespace-only strings when `maxLength === null`)
-  5. Return `null`.
-- All existing callers (`CardEntryRules.checkLine`, `CardEntryRules.checkAbout`, `BrainRoundAnswer`, `CampaignGeneratorService`, `FlashbackSummarizer`) continue passing a numeric `maxLength` and see zero behavioral change.
+  6. Return `null`.
+- All existing callers (`CardEntryRules.checkLine`, `CardEntryRules.findAboutProblem`, `BrainRoundAnswer`, `CampaignGeneratorService`, `FlashbackSummarizer`) continue passing a positive integer `maxLength` and see zero behavioral change.
 
 ### 2. `src/brain/BrainSummaryRequest.mjs`
 
@@ -116,12 +124,17 @@ Update `CardEntryRules.findLineProblem(value, fieldName, maxLength = null)`:
      - **Single long sentence > 500 characters** (with or without newlines): passes because `maxLength` is `null`.
      - **Six or more lines** (multiline or single-line split into > 5 sentences): all valid lines are kept with no truncation.
      - **Tag character inside one sentence of a single-line paragraph** (`One. He counted 1 < 2. Two.`): only the sentence containing `<` is dropped; `['One.', 'Two.']` are preserved.
-     - **Control / line-separator characters** (`\u0000`, `\u2028`, `\u2029`) or unpaired UTF-16 surrogates: rejected per line by `CardEntryRules.findLineProblem(..., null)`.
+     - **Control characters & unpaired surrogates:** non-whitespace control characters (`\u0000`, `\u0007`, `\u0085`, interior `\t`) and unpaired UTF-16 surrogates are rejected per line by `CardEntryRules.findLineProblem(..., null)`. Note: in single-line mode, `Intl.Segmenter` breaks after Unicode line terminators (`\r`, `\u2028`, `\u2029`) and `.trim()` strips them, so those characters never survive in any stored summary line either; in multiline mode, interior `\r`/`\u2028`/`\u2029` are rejected by `SingleLineViolationPattern`.
      - **Unmatched / malformed `<summary>` or untagged single-line paragraph**: falls back to raw `text`, trims, splits sentences, and validates identically.
 
-### 3. Tests (`tests/engine.test.mjs` and `tests/brain.test.mjs`)
+### 3. Tests (`tests/store.test.mjs`, `tests/engine.test.mjs`, and `tests/brain.test.mjs`)
 
-1. `tests/engine.test.mjs`:
+1. `tests/store.test.mjs` (`CardEntryRules` suite):
+   - Add unit tests for `CardEntryRules.findLineProblem` verifying:
+     - `maxLength = null` (and omitted default) accepts lines over 500 characters while still rejecting empty/whitespace-only (`notVisible`), `<`/`>` (`hasTagChars`), control chars (`notSingleLine`), and unpaired surrogates (`notWellFormed`).
+     - Numeric `maxLength` still enforces `badLength`.
+     - Invalid non-null `maxLength` (`0`, `-1`, `NaN`, `1.5`, `'500'`) throws `RangeError` with `CardEntryRules.Settings.Messages.BadMaxLength`.
+2. `tests/engine.test.mjs`:
    - Update `SUMMARY_REQUEST_SUITE.Readings`:
      - Replace `'keeps the first five of six lines'` with `'keeps all lines beyond five without capping'` (`One.\n...\nSix.` -> all 6 lines).
      - Replace `'drops a line over 500 characters'` with `'keeps lines over 500 characters without capping'` (`One.\n${'a'.repeat(501)}\nTwo.` -> all 3 lines).
@@ -131,15 +144,14 @@ Update `CardEntryRules.findLineProblem(value, fieldName, maxLength = null)`:
        - Single-line paragraph with abbreviations (`Mr. Pike`, `Dr. Corve`) and quoted dialogue -> does not split on abbreviations.
        - Single-line paragraph with > 5 sentences -> keeps all sentences without capping.
        - Single-line paragraph where one sentence contains `<` -> drops only the offending sentence, keeps the rest.
-       - Single-line paragraph with a control character (`\u0007`) or unpaired surrogate -> drops the malformed sentence.
+       - Single-line paragraph where one sentence contains a control character (`\u0007`) or unpaired UTF-16 surrogate -> drops only the malformed sentence.
    - Update `tests/engine.test.mjs:17753` (`FirstThatDoesNotFit` test) to replace removed `BrainSummaryRequest.Settings.MaxLines` with a local frozen suite constant (`LongSummaryLines: 5`).
-   - Add unit tests for `CardEntryRules.findLineProblem` verifying `maxLength = null` accepts >500-char lines while still rejecting empty/whitespace-only (`notVisible`), `<`/`>` (`hasTagChars`), control chars (`notSingleLine`), and unpaired surrogates (`notWellFormed`), and verifying numeric `maxLength` still enforces `badLength`.
-2. `tests/brain.test.mjs`:
+3. `tests/brain.test.mjs`:
    - Verify end-to-end `BrainRoundService` scene/round summary saving succeeds when the Scribe model returns a single-line >1,000-character multi-sentence `<summary>` (proving Turn `#194` no longer throws `olderTurnsFailed` and persists the newline-joined sentences).
 
 ### 4. Documentation & Ledger Updates
 
-1. `docs/superpowers/specs/2026-11-28-character-brain-design.md` (lines 337–340): add a concise amendment note pointing to this spec (no 5-line or 500-char cap; single-line `Intl.Segmenter` split).
+1. `docs/superpowers/specs/2026-11-28-character-brain-design.md` (lines `305`, `337–340`, `962`, `1199`): add concise amendment notes pointing to this spec (no 5-line or 500-char cap; single-line `Intl.Segmenter` split).
 2. `docs/RP-TUNING-LEDGER.md`: add Row `#36` (`BrainSummaryRequest` uncapped parser & single-line `Intl.Segmenter` sentence split, referencing Turn `#194` Taryn Greymark) and a concise decision table.
 3. `docs/MAJOR-TASKS-LEDGER.md`: record `RP #36` upon completion.
 
@@ -147,6 +159,7 @@ Update `CardEntryRules.findLineProblem(value, fieldName, maxLength = null)`:
 
 ## Verification Commands
 
-1. `node --test /var/www/demo_stuff/universe/worlds/tests/engine.test.mjs`
-2. `node --test /var/www/demo_stuff/universe/worlds/tests/brain.test.mjs`
-3. `node /var/www/demo_stuff/.agents/skills/code-law-audit/scripts/audit-js-diff.mjs /var/www/demo_stuff/universe/worlds/src/store/CardEntryRules.mjs /var/www/demo_stuff/universe/worlds/src/brain/BrainSummaryRequest.mjs /var/www/demo_stuff/universe/worlds/tests/engine.test.mjs /var/www/demo_stuff/universe/worlds/tests/brain.test.mjs`
+1. `node --test /var/www/demo_stuff/universe/worlds/tests/store.test.mjs`
+2. `node --test /var/www/demo_stuff/universe/worlds/tests/engine.test.mjs`
+3. `node --test /var/www/demo_stuff/universe/worlds/tests/brain.test.mjs`
+4. `node /var/www/demo_stuff/.agents/skills/code-law-audit/scripts/audit-js-diff.mjs /var/www/demo_stuff/universe/worlds/src/store/CardEntryRules.mjs /var/www/demo_stuff/universe/worlds/src/brain/BrainSummaryRequest.mjs /var/www/demo_stuff/universe/worlds/tests/store.test.mjs /var/www/demo_stuff/universe/worlds/tests/engine.test.mjs /var/www/demo_stuff/universe/worlds/tests/brain.test.mjs`

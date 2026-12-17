@@ -1,0 +1,152 @@
+# Brain Summary Uncapped Parser & Single-Line Sentence Split — Design Spec
+
+Date: 2026-12-17
+Scope: `universe/worlds` (RP Tuning Ledger `#36`)
+Status: Draft (pending operator approval)
+
+## Summary
+
+Addresses a false summary failure observed in *Finally Unsealed* (`6cc6fbfa-0a00-4060-9b7d-715a62a7c082`, Turn `#194`, `2026-12-17T15:24:22Z`, `local/worlds.log:408`, `local/reply-logs/finally-unsealed-6cc6fbfa.jsonl`):
+
+- During scene-end bookkeeping on Turn `#194`, `BrainRoundService` ran `brain_summary` (`deepseek/deepseek-v4.1-flash-1017`) for four characters.
+- Lysandra Mirelen, Morwen Halgrave, and Sylphira Redbrook returned 5 newline-separated lines of 168–377 characters each and succeeded.
+- Taryn Greymark returned a valid 5-sentence `<summary>...</summary>` (1,190 characters), but emitted all 5 sentences as a single paragraph with no `\n` characters.
+- `BrainSummaryRequest.read()` (`src/brain/BrainSummaryRequest.mjs:52-66`) splits only on `\r?\n` and filters every line through `CardEntryRules.findLineProblem(line, CardEntryRules.Settings.TextField, CardEntryRules.Settings.MaxTextLength)` (`500` characters, `src/store/CardEntryRules.mjs:23`).
+- Because the single 1,190-character line exceeded 500 characters, `.filter()` dropped it, `read()` returned `[]`, and `BrainRoundService` (`src/brain/BrainRoundService.mjs:1101-1103`) emitted `"Taryn Greymark's older turns could not be summarised."` even though the reply was valid.
+- Nothing downstream (`SqliteStore`, `BrainRoundRequest`, `BrainTab`) requires a 500-character per-line cap or a 5-line cap; output is already bounded at generation by `maxTokens` and dynamically token-budgeted in `BrainRoundService` (`packRoundForBudget`).
+
+---
+
+## Locked Operator Rulings (2026-12-17)
+
+1. **Single-line sentence split via `Intl.Segmenter`:** When the trimmed `<summary>` body (or full trimmed text when `<summary>` is absent) contains no `\r?\n` line breaks, split it into sentences using Node's built-in `Intl.Segmenter('en', { granularity: 'sentence' })`. When it already contains `\r?\n`, preserve the model's line breaks via `\r?\n` splitting.
+2. **No character cap and no line-count cap:** Remove the 500-character per-line cap and remove the `MaxLines: 5` truncation cap in `BrainSummaryRequest.read()`. Do not add a replacement character cap or line cap. Retain only the existing non-length line hygiene checks (well-formed UTF-16, visible characters, no control/line/paragraph separator characters, no `<` or `>`).
+3. **Keep prompt guidance unchanged:** Leave `BrainSummaryRequest.Settings.instruction(name)` (`"in at most five lines of one sentence each"`) and `AnswerRule` (`Answer only with: <summary>one line per sentence</summary>`) intact as soft brevity guidance.
+
+---
+
+## Anti-Goals (A Build That Does Any of These Fails)
+
+- Adding any character-length cap (per-line or total, e.g., 500 or 2,500) or line-count cap on parsed summaries.
+- Weakening or changing `CardEntryRules.Settings.MaxTextLength` (`500`) or `MaxAboutLength` for lorebook card entries (`CardEntryRules.checkText`, `CardEntryRules.checkAbout`, `BrainRoundAnswer`, `CampaignGeneratorService`, `FlashbackSummarizer`).
+- Changing `BrainSummaryRequest.buildMessages()` prompt wording, `BrainRoundService` token budgeting (`packRoundForBudget`), `SqliteStore` schema, `BrainRoundRequest`, or `BrainTab`.
+- Adding an extra LLM retry / format-repair call for summaries.
+
+---
+
+## Contract Seam Matrix
+
+| Layer | File(s) | Responsibility / Contract | Change in This Wave |
+|---|---|---|---|
+| Producer | `src/brain/BrainSummaryRequest.mjs` (`buildMessages`) | Sends soft `"at most five lines of one sentence each"` guidance; `BrainRoundService` bounds LLM output with `maxTokens = Math.min(replyReserve, 2500)`. | Unchanged. |
+| Parser & Validation | `src/brain/BrainSummaryRequest.mjs` (`read`), `src/store/CardEntryRules.mjs` (`findLineProblem`) | Extracts `<summary>` body (or raw text), trims outer whitespace, splits on `\r?\n` when multiline or `Intl.Segmenter('en', { granularity: 'sentence' })` when single-line, drops blank lines, validates each line via `CardEntryRules.findLineProblem(line, CardEntryRules.Settings.TextField, null) === null` (well-formed, visible, no control/separator chars, no `<`/`>`, **no maxLength**), returns all valid lines frozen (no `MaxLines` slice). | Updated (`CardEntryRules.findLineProblem` accepts optional `maxLength = null`; `BrainSummaryRequest.read` removes `MaxLines` and 500-char cap and adds single-line `Intl.Segmenter` split). |
+| Consumer | `src/brain/BrainRoundService.mjs`, `src/brain/BrainRoundRequest.mjs` | Joins returned lines with `\n`, saves/rewrites summary, embeds `summary.text` inside `<earlier>` dynamically budgeted by `packRoundForBudget`. | Unchanged (already handles arbitrary line counts and lengths). |
+| Persistence / Migration | `src/store/SqliteStore.mjs`, `src/store/schema.sql` | `brain_summaries.text TEXT NOT NULL`, validated only via `#validateNonEmptyString`. | Unchanged; zero schema migration. |
+| Templates / Importers / UI | `public/components/BrainTab.mjs` | Renders `summary.text` verbatim in a single `div.summary-text`. No templates/importers parse `<summary>`. | Unchanged. |
+| Docs & Verification | `docs/superpowers/specs/2026-11-28-character-brain-design.md`, `docs/RP-TUNING-LEDGER.md`, `docs/MAJOR-TASKS-LEDGER.md`, `tests/engine.test.mjs`, `tests/brain.test.mjs` | Spec amendment, ledger sync (`RP #36`), unit + break-it tests covering real Turn `#194` Taryn shape, uncapped lines/length, `Intl.Segmenter` abbreviations/quotes, `CardEntryRules.findLineProblem` `null` vs numeric `maxLength`, and `code-law-audit`. | Updated in the same wave. |
+
+---
+
+## Component Design
+
+### 1. `src/store/CardEntryRules.mjs`
+
+Update `CardEntryRules.findLineProblem(value, fieldName, maxLength = null)`:
+
+- JSDoc signature:
+  ```js
+  /**
+   * @param {string} value
+   * @param {string} fieldName
+   * @param {number | null} [maxLength]
+   * @returns {string | null}
+   */
+  static findLineProblem(value, fieldName, maxLength = null)
+  ```
+- Behavior:
+  1. Keep `if (!value.isWellFormed())` check first -> `settings.Messages.notWellFormed(fieldName)`.
+  2. `const trimmed = value.trim();`
+  3. Only run the length check when `maxLength !== null`:
+     ```js
+     if (maxLength !== null) {
+       const length = Array.from(trimmed).length;
+       if (length < settings.MinLength || length > maxLength) {
+         return settings.Messages.badLength(fieldName, settings.MinLength, maxLength);
+       }
+     }
+     ```
+  4. Keep the remaining hygiene checks verbatim:
+     - `settings.SingleLineViolationPattern.test(trimmed)` -> `notSingleLine(fieldName)`
+     - `settings.TagCharPattern.test(trimmed)` -> `hasTagChars(fieldName)`
+     - `!settings.VisibleCharPattern.test(trimmed)` -> `notVisible(fieldName)` (also catches empty/whitespace-only strings when `maxLength === null`)
+  5. Return `null`.
+- All existing callers (`CardEntryRules.checkLine`, `CardEntryRules.checkAbout`, `BrainRoundAnswer`, `CampaignGeneratorService`, `FlashbackSummarizer`) continue passing a numeric `maxLength` and see zero behavioral change.
+
+### 2. `src/brain/BrainSummaryRequest.mjs`
+
+1. Update `BrainSummaryRequest.Settings`:
+   - Remove `MaxLines: 5` (unused once truncation is removed; code law prohibits unused constants).
+   - Add:
+     - `Count: Object.freeze({ None: 0 })`
+     - `Index: Object.freeze({ First: 0 })`
+     - `SentenceSegmenter: new Intl.Segmenter('en', { granularity: 'sentence' })`
+   - Keep `Tag`, `AnswerRule`, `RoleSystem`, `RoleUser`, `LineSeparator`, `LineBreakPattern`, and `instruction(name)` unchanged.
+2. Update `BrainSummaryRequest.read(text)`:
+   - Extract `tags = TagReader.read(text, settings.Tag.Summary)` and `source = tags.length > settings.Count.None ? tags[settings.Index.First].body : text`.
+   - Trim outer whitespace first: `const trimmedSource = source.trim();`.
+   - If `trimmedSource.length === settings.Count.None`, return `Object.freeze([])`.
+   - Determine candidate raw lines:
+     - If `settings.LineBreakPattern.test(trimmedSource)`: `trimmedSource.split(settings.LineBreakPattern)`.
+     - Else (single-line text, including `<summary>\nSingle paragraph...\n</summary>` whose outer newlines were trimmed): `Array.from(settings.SentenceSegmenter.segment(trimmedSource), (part) => part.segment)`.
+   - Normalize and filter:
+     ```js
+     const lines = rawLines
+       .map((line) => line.trim())
+       .filter((line) => line.length > settings.Count.None)
+       .filter((line) => CardEntryRules.findLineProblem(
+         line,
+         CardEntryRules.Settings.TextField,
+         null,
+       ) === null);
+     return Object.freeze(lines);
+     ```
+   - Edge cases verified:
+     - **Outer newlines around a single paragraph** (`<summary>\nSentence one. Sentence two.\n</summary>`): `trimmedSource` has no `\r?\n`, so `SentenceSegmenter` splits it into `['Sentence one.', 'Sentence two.']`.
+     - **Abbreviations and quoted speech in a single paragraph** (`Mr. Pike took the coin. "Leave now," he said. Taryn drew a circle.`): `Intl.Segmenter('en', { granularity: 'sentence' })` keeps `Mr. Pike` intact and splits cleanly at real sentence boundaries.
+     - **Single long sentence > 500 characters** (with or without newlines): passes because `maxLength` is `null`.
+     - **Six or more lines** (multiline or single-line split into > 5 sentences): all valid lines are kept with no truncation.
+     - **Tag character inside one sentence of a single-line paragraph** (`One. He counted 1 < 2. Two.`): only the sentence containing `<` is dropped; `['One.', 'Two.']` are preserved.
+     - **Control / line-separator characters** (`\u0000`, `\u2028`, `\u2029`) or unpaired UTF-16 surrogates: rejected per line by `CardEntryRules.findLineProblem(..., null)`.
+     - **Unmatched / malformed `<summary>` or untagged single-line paragraph**: falls back to raw `text`, trims, splits sentences, and validates identically.
+
+### 3. Tests (`tests/engine.test.mjs` and `tests/brain.test.mjs`)
+
+1. `tests/engine.test.mjs`:
+   - Update `SUMMARY_REQUEST_SUITE.Readings`:
+     - Replace `'keeps the first five of six lines'` with `'keeps all lines beyond five without capping'` (`One.\n...\nSix.` -> all 6 lines).
+     - Replace `'drops a line over 500 characters'` with `'keeps lines over 500 characters without capping'` (`One.\n${'a'.repeat(501)}\nTwo.` -> all 3 lines).
+     - Add readings for:
+       - Single-line multi-sentence `<summary>` matching Taryn Greymark's Turn `#194` failure shape (>1,100 chars, 5 sentences, no newlines) -> splits into 5 sentences, none dropped.
+       - Single-line paragraph wrapped in outer newlines (`<summary>\nSentence one. Sentence two.\n</summary>`) -> splits into 2 sentences.
+       - Single-line paragraph with abbreviations (`Mr. Pike`, `Dr. Corve`) and quoted dialogue -> does not split on abbreviations.
+       - Single-line paragraph with > 5 sentences -> keeps all sentences without capping.
+       - Single-line paragraph where one sentence contains `<` -> drops only the offending sentence, keeps the rest.
+       - Single-line paragraph with a control character (`\u0007`) or unpaired surrogate -> drops the malformed sentence.
+   - Update `tests/engine.test.mjs:17753` (`FirstThatDoesNotFit` test) to replace removed `BrainSummaryRequest.Settings.MaxLines` with a local frozen suite constant (`LongSummaryLines: 5`).
+   - Add unit tests for `CardEntryRules.findLineProblem` verifying `maxLength = null` accepts >500-char lines while still rejecting empty/whitespace-only (`notVisible`), `<`/`>` (`hasTagChars`), control chars (`notSingleLine`), and unpaired surrogates (`notWellFormed`), and verifying numeric `maxLength` still enforces `badLength`.
+2. `tests/brain.test.mjs`:
+   - Verify end-to-end `BrainRoundService` scene/round summary saving succeeds when the Scribe model returns a single-line >1,000-character multi-sentence `<summary>` (proving Turn `#194` no longer throws `olderTurnsFailed` and persists the newline-joined sentences).
+
+### 4. Documentation & Ledger Updates
+
+1. `docs/superpowers/specs/2026-11-28-character-brain-design.md` (lines 337–340): add a concise amendment note pointing to this spec (no 5-line or 500-char cap; single-line `Intl.Segmenter` split).
+2. `docs/RP-TUNING-LEDGER.md`: add Row `#36` (`BrainSummaryRequest` uncapped parser & single-line `Intl.Segmenter` sentence split, referencing Turn `#194` Taryn Greymark) and a concise decision table.
+3. `docs/MAJOR-TASKS-LEDGER.md`: record `RP #36` upon completion.
+
+---
+
+## Verification Commands
+
+1. `node --test /var/www/demo_stuff/universe/worlds/tests/engine.test.mjs`
+2. `node --test /var/www/demo_stuff/universe/worlds/tests/brain.test.mjs`
+3. `node /var/www/demo_stuff/.agents/skills/code-law-audit/scripts/audit-js-diff.mjs /var/www/demo_stuff/universe/worlds/src/store/CardEntryRules.mjs /var/www/demo_stuff/universe/worlds/src/brain/BrainSummaryRequest.mjs /var/www/demo_stuff/universe/worlds/tests/engine.test.mjs /var/www/demo_stuff/universe/worlds/tests/brain.test.mjs`

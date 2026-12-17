@@ -121,6 +121,8 @@ export class SceneImageService {
       Premise: 'Premise',
       StyleNotes: 'Style notes',
       DayPrefix: 'Day ',
+      FlashbackPrefix: 'Flashback (',
+      FlashbackDefaultEra: 'Past',
       Location: 'Location',
       Setting: 'Setting',
       Busy: 'Busy',
@@ -519,6 +521,17 @@ export class SceneImageService {
     const sceneState = campaign.sceneState !== null && typeof campaign.sceneState === types.Object
       ? campaign.sceneState
       : null;
+    const activeFlashback = sceneState !== null &&
+      sceneState.flashback !== null &&
+      sceneState.flashback !== undefined &&
+      typeof sceneState.flashback === types.Object
+      ? sceneState.flashback
+      : null;
+    const activeFlashbackId = activeFlashback !== null &&
+      typeof activeFlashback.id === types.String &&
+      activeFlashback.id.trim().length > settings.Zero
+      ? activeFlashback.id.trim()
+      : null;
     const sceneNumber = sceneState !== null &&
       Number.isInteger(sceneState.sceneNumber) &&
       sceneState.sceneNumber >= settings.One
@@ -542,6 +555,7 @@ export class SceneImageService {
       ? charactersById.get(campaign.playerCharacterId) ?? null
       : null;
     if (
+      activeFlashback === null &&
       playerCharacter !== null &&
       !seenPresentIds.has(playerCharacter.id) &&
       !remoteIdSet.has(playerCharacter.id)
@@ -582,7 +596,10 @@ export class SceneImageService {
     const recentTurnsDesc = this.#store.listTurns(trimmedCampaignId, {
       limit: settings.RecentTurnFetchLimit,
     }).items;
-    const latestTurnWithSituation = recentTurnsDesc.find((turn) => {
+    const timelineTurnsDesc = activeFlashbackId !== null
+      ? recentTurnsDesc.filter((turn) => turn.flashbackId === activeFlashbackId)
+      : recentTurnsDesc.filter((turn) => turn.flashbackId === null || turn.flashbackId === undefined);
+    const latestTurnWithSituation = timelineTurnsDesc.find((turn) => {
       return (
         turn.sceneNumber === sceneNumber &&
         turn.directorPlan !== null &&
@@ -595,7 +612,7 @@ export class SceneImageService {
       ? latestTurnWithSituation.directorPlan.situation.trim()
       : settings.EmptyText;
 
-    const currentSceneTurns = recentTurnsDesc
+    const currentSceneTurns = timelineTurnsDesc
       .filter((turn) => turn.sceneNumber === sceneNumber)
       .slice(settings.Zero, settings.MaxRecentTurns)
       .reverse();
@@ -709,16 +726,24 @@ export class SceneImageService {
 
     const sceneLines = [];
     if (sceneState !== null) {
-      const dayNumber = Number.isInteger(sceneState.day) && sceneState.day >= settings.One
-        ? sceneState.day
-        : settings.One;
-      const dayOfWeekPart = typeof sceneState.dayOfWeek === types.String && sceneState.dayOfWeek.trim().length > settings.Zero
-        ? `${settings.OpenParen}${sceneState.dayOfWeek.trim()}${settings.CloseParen}`
-        : settings.EmptyText;
-      const timeLabelPart = typeof sceneState.timeLabel === types.String && sceneState.timeLabel.trim().length > settings.Zero
-        ? `${settings.CommaSpace}${sceneState.timeLabel.trim()}`
-        : settings.EmptyText;
-      sceneLines.push(`${labels.DayPrefix}${dayNumber}${dayOfWeekPart}${timeLabelPart}`);
+      if (activeFlashback !== null) {
+        const rawEraLabel = typeof activeFlashback.eraLabel === types.String
+          ? activeFlashback.eraLabel.trim()
+          : settings.EmptyText;
+        const eraLabel = rawEraLabel.length > settings.Zero ? rawEraLabel : labels.FlashbackDefaultEra;
+        sceneLines.push(`${labels.FlashbackPrefix}${eraLabel}${settings.CloseParen}`);
+      } else {
+        const dayNumber = Number.isInteger(sceneState.day) && sceneState.day >= settings.One
+          ? sceneState.day
+          : settings.One;
+        const dayOfWeekPart = typeof sceneState.dayOfWeek === types.String && sceneState.dayOfWeek.trim().length > settings.Zero
+          ? `${settings.OpenParen}${sceneState.dayOfWeek.trim()}${settings.CloseParen}`
+          : settings.EmptyText;
+        const timeLabelPart = typeof sceneState.timeLabel === types.String && sceneState.timeLabel.trim().length > settings.Zero
+          ? `${settings.CommaSpace}${sceneState.timeLabel.trim()}`
+          : settings.EmptyText;
+        sceneLines.push(`${labels.DayPrefix}${dayNumber}${dayOfWeekPart}${timeLabelPart}`);
+      }
 
       const locationText = typeof sceneState.location === types.String && sceneState.location.trim().length > settings.Zero
         ? sceneState.location.trim()

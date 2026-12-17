@@ -89,6 +89,7 @@ export class ScribeService {
     InvalidSeqRange: 'firstSeq and lastSeq must be positive integers with firstSeq <= lastSeq.',
     InvalidPovSubjectId: 'povSubjectId must be a non-empty string.',
     InvalidListenerSubjectIds: 'listenerSubjectIds must be an array of non-empty strings.',
+    InvalidCharacterIdList: 'characterIds must be an array of non-empty strings.',
   });
 
   #store;
@@ -928,6 +929,98 @@ export class ScribeService {
       }),
       widenedFactCount: widenOps.length,
     });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {ReadonlyArray<string>} characterIds
+   * @returns {Map<string, string>}
+   * @throws {TypeError | RangeError | Error}
+   */
+  ensureCharacterSubjects(campaignId, characterIds) {
+    const defaults = ScribeService.#Defaults;
+    const messages = ScribeService.#Messages;
+    if (typeof campaignId !== defaults.StringType || campaignId.trim().length === defaults.Zero) {
+      throw new RangeError(messages.InvalidCampaignId);
+    }
+    if (!Array.isArray(characterIds)) {
+      throw new TypeError(messages.InvalidCharacterIdList);
+    }
+    const targetIds = new Set();
+    for (const rawCharacterId of characterIds) {
+      if (typeof rawCharacterId !== defaults.StringType || rawCharacterId.trim().length === defaults.Zero) {
+        throw new RangeError(messages.InvalidCharacterIdList);
+      }
+      targetIds.add(rawCharacterId.trim());
+    }
+
+    const resolvedMap = new Map();
+    if (targetIds.size === defaults.Zero) {
+      return resolvedMap;
+    }
+
+    const loaded = this.loadState(campaignId);
+    const { log, turns, messages: intakeMessages } = loaded;
+    let state = loaded.state;
+    const initialRevision = log.revision;
+    const order = turns.map((turn) => ({ id: turn.id, position: turn.seq }));
+    const fingerprints = new Map(intakeMessages.map((message) => [message.id, message.fingerprint]));
+    const allCharacters = this.listAllCharacters(campaignId);
+    const pendingSubjectUpdates = [];
+
+    for (const character of allCharacters) {
+      if (!targetIds.has(character.id) || (character.archived && character.scribeSubjectId === null)) {
+        continue;
+      }
+      const existingSubject = character.scribeSubjectId === null
+        ? undefined
+        : state.subjects.find((subject) => subject.id === character.scribeSubjectId && subject.mergedInto === null);
+      if (character.scribeSubjectId === null || existingSubject === undefined) {
+        const excludeSubjectIds = new Set();
+        for (const otherCharacter of allCharacters) {
+          if (
+            otherCharacter.id !== character.id &&
+            typeof otherCharacter.scribeSubjectId === defaults.StringType &&
+            otherCharacter.scribeSubjectId.trim().length > defaults.Zero
+          ) {
+            const trimmedOtherId = otherCharacter.scribeSubjectId.trim();
+            excludeSubjectIds.add(trimmedOtherId);
+            excludeSubjectIds.add(ScribeKnowledge.survivor(state, trimmedOtherId));
+          }
+        }
+        const synced = ScribeLogCore.syncCharacterSubject(log, state, {
+          subjectId: character.scribeSubjectId,
+          name: character.name,
+          aliases: character.aliases,
+          kind: ScribeCategory.SubjectKinds.Character,
+          excludeSubjectIds,
+        });
+        if (character.scribeSubjectId !== synced.subjectId) {
+          pendingSubjectUpdates.push({ characterId: character.id, scribeSubjectId: synced.subjectId });
+          character.scribeSubjectId = synced.subjectId;
+        }
+        if (synced.changed) {
+          state = ScribeReplay.run(log, order, null, fingerprints, null, null, intakeMessages);
+        }
+      }
+      if (typeof character.scribeSubjectId === defaults.StringType && character.scribeSubjectId.trim().length > defaults.Zero) {
+        resolvedMap.set(character.id, ScribeKnowledge.survivor(state, character.scribeSubjectId.trim()));
+      }
+    }
+
+    if (log.revision !== initialRevision || pendingSubjectUpdates.length > defaults.Zero) {
+      this.#persistBookAndCharacters(
+        campaignId,
+        {
+          bookJson: JSON.stringify(log),
+          lastTurnSeq: loaded.lastTurnSeq,
+          dirty: loaded.dirty,
+        },
+        pendingSubjectUpdates,
+      );
+    }
+
+    return resolvedMap;
   }
 
   /**

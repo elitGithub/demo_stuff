@@ -13,7 +13,7 @@ export const WitnessFilter = Object.freeze({
 
   /**
    * @param {{turns: ReadonlyArray<object>, characterId: string, maxTurns: number, includeOwnMindPacket?: boolean}} [options]
-   * @returns {ReadonlyArray<Readonly<{turnId: string, seq: number, role: string, mode: string, sceneNumber: number, sceneStateAfter?: object | null, beats: ReadonlyArray<Readonly<{id: string, seq: number, speakerType: string, characterId: string | null, speakerName: string, text: string, mindPacket?: Readonly<{thoughts: string, next: string | null}> | null}>>}>>}
+   * @returns {ReadonlyArray<Readonly<{turnId: string, seq: number, role: string, mode: string, sceneNumber: number, flashbackId: string | null, flashbackMode: string | null, sceneStateAfter?: object | null, beats: ReadonlyArray<Readonly<{id: string, seq: number, speakerType: string, characterId: string | null, speakerName: string, text: string, mindPacket?: Readonly<{thoughts: string, next: string | null}> | null}>>}>>}
    * @throws {TypeError | RangeError}
    */
   selectWitnessedBeats(options = {}) {
@@ -100,6 +100,8 @@ export const WitnessFilter = Object.freeze({
         role: turn.role,
         mode: turn.mode,
         sceneNumber: turn.sceneNumber,
+        flashbackId: turn.flashbackId ?? null,
+        flashbackMode: turn.flashbackMode ?? null,
         beats: Object.freeze(matchingBeats),
       };
       if (includeOwnMindPacket) {

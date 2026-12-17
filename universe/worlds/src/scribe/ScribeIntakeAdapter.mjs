@@ -219,6 +219,8 @@ export const ScribeIntakeAdapter = Object.freeze({
         mode: turnMode,
         fromPlayer,
         sceneNumber: Number.isInteger(turn.sceneNumber) ? turn.sceneNumber : 1,
+        flashbackId: turn.flashbackId ?? null,
+        flashbackMode: turn.flashbackMode ?? null,
         witnessIds: Object.freeze(turnWitnessIds),
         sceneStateAfter: turn.sceneStateAfter ?? null,
         blocks: Object.freeze(blocks),

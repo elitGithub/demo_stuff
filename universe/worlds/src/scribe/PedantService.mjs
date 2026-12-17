@@ -527,7 +527,13 @@ export class PedantService {
     const resolvedLogContext = ReplyLog.mergeContext(logContext, ReplyLogAction.PedantCheck);
 
     const turnWithBeats = beats !== null ? { ...turn, beats } : turn;
-    if (turnWithBeats.role === TurnRole.User) {
+    if (
+      turnWithBeats.role === TurnRole.User ||
+      (
+        typeof turnWithBeats.flashbackId === PedantService.#Defaults.StringType &&
+        turnWithBeats.flashbackId.trim().length > PedantService.Settings.Zero
+      )
+    ) {
       return [];
     }
 
@@ -653,7 +659,10 @@ export class PedantService {
       (fact) => !this.isRestricted(state, fact) && !PedantService.#isPassingFact(fact),
     );
 
-    const earlierUnread = messages
+    const presentMessages = messages.filter(
+      (item) => item.flashbackId === null || item.flashbackId === undefined,
+    );
+    const earlierUnread = presentMessages
       .filter((item) => !Object.hasOwn(log.read, item.id) && item.position < message.position)
       .sort((left, right) => left.position - right.position);
 
@@ -744,7 +753,7 @@ export class PedantService {
     }
 
     const scanWindow = [
-      ...messages.filter((item) => item.position < message.position).slice(-settings.MentionWindowPrecedingMessages),
+      ...presentMessages.filter((item) => item.position < message.position).slice(-settings.MentionWindowPrecedingMessages),
       message,
     ];
     const scanWords = [];
@@ -859,7 +868,7 @@ export class PedantService {
     const ledgerFacts = activeFacts.filter((fact) => scopedPublicFacts.has(fact) || unknownFactSet.has(fact));
 
     const seenEarlierIds = new Set(earlierUnread.map((item) => item.id));
-    const candidateRecentMessages = messages
+    const candidateRecentMessages = presentMessages
       .filter((item) => item.position < message.position && !seenEarlierIds.has(item.id))
       .slice(-settings.MaxRecentMessages);
 

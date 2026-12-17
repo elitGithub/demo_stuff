@@ -19,6 +19,7 @@ import { BusyLevel } from '../store/enums/BusyLevel.mjs';
 import { CharacterTier } from '../store/enums/CharacterTier.mjs';
 import { ContentCeiling } from '../store/enums/ContentCeiling.mjs';
 import { EncounterNpcPresence } from '../store/enums/EncounterNpcPresence.mjs';
+import { FlashbackMode } from '../store/enums/FlashbackMode.mjs';
 import { RefusalPolicy } from '../store/enums/RefusalPolicy.mjs';
 import { RuleStage } from '../store/enums/RuleStage.mjs';
 import { SceneSetting } from '../store/enums/SceneSetting.mjs';
@@ -37,6 +38,7 @@ import { Clock } from './Clock.mjs';
 import { Director } from './Director.mjs';
 import { EncounterNpcRoster } from './EncounterNpcRoster.mjs';
 import { EncounterRoller } from './EncounterRoller.mjs';
+import { FlashbackSummarizer } from './FlashbackSummarizer.mjs';
 import { PlayerBeatKind } from './enums/PlayerBeatKind.mjs';
 import { GlossaryMatcher } from './GlossaryMatcher.mjs';
 import { HistoryWindow } from './HistoryWindow.mjs';
@@ -236,6 +238,49 @@ export class TurnEngine {
       refusedCount: 0,
       error: null,
     }),
+    InertEncounterRoll: Object.freeze({
+      triggered: false,
+      forced: false,
+      targetKind: null,
+      stance: null,
+      plausibilityRequired: false,
+    }),
+    InertSoloEncounterRoll: Object.freeze({
+      triggered: false,
+      forced: false,
+      targetKind: null,
+      stance: null,
+      plausibilityRequired: false,
+      slots: Object.freeze([]),
+    }),
+    EmptyKnowledgeEntryIds: Object.freeze([]),
+    FlashbackDefaultEra: 'Past',
+    FlashbackSoloFallbackPovName: 'The protagonist',
+    FlashbackTimePrefix: 'Time: Flashback (',
+    FlashbackAnchorPrefix: 'Flashback (',
+    FlashbackAnchorSuffix: ')',
+    GateCorrectionFlashbackPrefix: ' change. Stay locked in Flashback (',
+    BindingFlashbackAnchorPrefix: 'Binding scene anchor: stay in Flashback (',
+    BindingFlashbackAnchorClose: ') at ',
+    HandleHyphen: '-',
+    FlashbackStartOptionsError: 'startFlashback options must be a plain object.',
+    FlashbackEndOptionsError: 'endFlashback options must be a plain object.',
+    FlashbackModeTypeError: 'mode must be a string.',
+    FlashbackPovIdError: 'povCharacterId must be null or a non-empty string.',
+    FlashbackPovRequiredError: 'povCharacterId is required for ensemble flashbacks.',
+    FlashbackPovNotFoundPrefix: 'Flashback POV character not found or archived: ',
+    FlashbackEraLabelTypeError: 'eraLabel must be a string.',
+    FlashbackLocationError: 'location must be a non-empty string.',
+    FlashbackCastIdsError: 'castIds must be an array of non-empty strings.',
+    FlashbackCastNotFoundPrefix: 'Flashback cast character not found or archived: ',
+    FlashbackInitialNpcsError: 'initialNpcs must be an array.',
+    FlashbackAlreadyActiveError: 'Campaign is already in flashback mode.',
+    FlashbackNotActiveError: 'Campaign is not currently in flashback mode.',
+    FlashbackEncounterDisabledError: 'Encounter triggers are disabled during a flashback.',
+    FlashbackPlayerAbsentIncludeError: 'The player character is not in this flashback and cannot use Include me.',
+    FlashbackPlayerAbsentBareInputError: 'The player character is not in this flashback. Use @: narration, @Name: lines, Go on..., or end the flashback to comment in the present.',
+    FlashbackExitRegenerateError: 'Flashback summary turns cannot be regenerated; edit the beat inline or delete it to return to the flashback.',
+    FlashbackSummaryModelError: 'Neither Scribe nor Director model is configured for flashback summary.',
   });
 
   #store;
@@ -604,6 +649,15 @@ export class TurnEngine {
       const engineSettings = TurnEngine.Settings;
       const isStandalone = latestRegenerable.kind === engineSettings.RegenerableKind.StandaloneEncounter;
       const { userTurn, assistantTurn } = latestRegenerable;
+      if (
+        assistantTurn.directorPlan !== null &&
+        assistantTurn.directorPlan !== undefined &&
+        typeof assistantTurn.directorPlan === engineSettings.ObjectType &&
+        assistantTurn.directorPlan.flashbackExit !== null &&
+        assistantTurn.directorPlan.flashbackExit !== undefined
+      ) {
+        throw new ConflictError(engineSettings.FlashbackExitRegenerateError);
+      }
       const preState = isStandalone
         ? assistantTurn.sceneStateBefore
         : (assistantTurn.sceneStateBefore ?? userTurn.sceneStateBefore);
@@ -826,6 +880,13 @@ export class TurnEngine {
             snapshot.allCharacters,
             snapshot.campaign,
           );
+          if (
+            typeof deletedResult.deletedFlashbackExitId === TurnEngine.Settings.StringType &&
+            deletedResult.deletedFlashbackExitId.trim().length > TurnEngine.Settings.Zero &&
+            typeof this.#scribeService.withdrawFlashbackExit === TurnEngine.Settings.FunctionType
+          ) {
+            this.#scribeService.withdrawFlashbackExit(campaignId, deletedResult.deletedFlashbackExitId);
+          }
         }
         return deletedResult;
       });
@@ -835,6 +896,351 @@ export class TurnEngine {
         this.#bookkeepingStatus.delete(campaignId);
       }
       return Object.freeze({ ...deleted });
+    } finally {
+      this.#inFlight.delete(campaignId);
+    }
+  }
+
+  /**
+   * @param {{campaignId: string, mode: string, povCharacterId?: string | null, eraLabel?: string, location: string, castIds?: ReadonlyArray<string>, initialNpcs?: ReadonlyArray<Record<string, unknown>>, signal?: AbortSignal | null}} [options]
+   * @returns {Promise<Readonly<{campaign: object, encounterNpcs: Array<object>}>>}
+   * @throws {TypeError | RangeError | ConflictError | AbortError | Error}
+   */
+  async startFlashback(options = {}) {
+    const engineSettings = TurnEngine.Settings;
+    this.#assertPlainObject(options, engineSettings.FlashbackStartOptionsError);
+    const {
+      campaignId,
+      mode,
+      povCharacterId = null,
+      eraLabel = engineSettings.EmptyText,
+      location,
+      castIds = engineSettings.EmptyCastIds,
+      initialNpcs = engineSettings.EmptyEncounterNpcs,
+      signal = null,
+    } = options;
+
+    this.#acquireLock(campaignId);
+    try {
+      if (typeof mode !== engineSettings.StringType) {
+        throw new TypeError(engineSettings.FlashbackModeTypeError);
+      }
+      FlashbackMode.label(mode);
+      if (
+        povCharacterId !== null &&
+        (typeof povCharacterId !== engineSettings.StringType || povCharacterId.trim().length === engineSettings.Zero)
+      ) {
+        throw new RangeError(engineSettings.FlashbackPovIdError);
+      }
+      if (typeof eraLabel !== engineSettings.StringType) {
+        throw new TypeError(engineSettings.FlashbackEraLabelTypeError);
+      }
+      if (typeof location !== engineSettings.StringType || location.trim().length === engineSettings.Zero) {
+        throw new RangeError(engineSettings.FlashbackLocationError);
+      }
+      if (
+        !Array.isArray(castIds) ||
+        castIds.some((castId) => typeof castId !== engineSettings.StringType || castId.trim().length === engineSettings.Zero)
+      ) {
+        throw new RangeError(engineSettings.FlashbackCastIdsError);
+      }
+      if (!Array.isArray(initialNpcs)) {
+        throw new TypeError(engineSettings.FlashbackInitialNpcsError);
+      }
+      AbortError.requireSignal(signal);
+      this.#throwIfAborted(signal);
+
+      await this.awaitBookkeeping(campaignId, { signal });
+      this.#throwIfAborted(signal);
+
+      const snapshot = this.#loadCampaignSnapshot(campaignId);
+      const { campaign, allCharacters } = snapshot;
+      if (campaign.sceneState.flashback !== null) {
+        throw new ConflictError(engineSettings.FlashbackAlreadyActiveError);
+      }
+
+      const profile = CampaignTypeProfile.for(campaign.campaignType);
+      const isEnsemble = profile.usesCharacterBrains;
+      const nonArchivedChars = allCharacters.filter((character) => !character.archived);
+      const nonArchivedById = new Map(nonArchivedChars.map((character) => [character.id, character]));
+
+      let resolvedPovCharacterId = null;
+      let povName = engineSettings.FlashbackSoloFallbackPovName;
+      if (povCharacterId !== null) {
+        const trimmedPovId = povCharacterId.trim();
+        const povCharacter = nonArchivedById.get(trimmedPovId);
+        if (povCharacter === undefined) {
+          throw new RangeError(`${engineSettings.FlashbackPovNotFoundPrefix}${trimmedPovId}`);
+        }
+        resolvedPovCharacterId = povCharacter.id;
+        povName = povCharacter.name;
+      } else if (isEnsemble) {
+        throw new RangeError(engineSettings.FlashbackPovRequiredError);
+      } else if (
+        typeof campaign.playerCharacterId === engineSettings.StringType &&
+        campaign.playerCharacterId.length > engineSettings.Zero
+      ) {
+        const playerCharacter = nonArchivedById.get(campaign.playerCharacterId);
+        if (playerCharacter !== undefined) {
+          resolvedPovCharacterId = playerCharacter.id;
+          povName = playerCharacter.name;
+        }
+      }
+
+      const listenerIds = [];
+      if (mode === FlashbackMode.Told && isEnsemble) {
+        const seenListenerIds = new Set();
+        for (const participantId of [...campaign.sceneState.presentIds, ...campaign.sceneState.remoteIds]) {
+          if (
+            participantId !== resolvedPovCharacterId &&
+            nonArchivedById.has(participantId) &&
+            !seenListenerIds.has(participantId)
+          ) {
+            seenListenerIds.add(participantId);
+            listenerIds.push(participantId);
+          }
+        }
+      }
+
+      const resolvedCastIds = [];
+      const seenCastIds = new Set();
+      for (const rawCastId of castIds) {
+        const trimmedCastId = rawCastId.trim();
+        if (!nonArchivedById.has(trimmedCastId)) {
+          throw new RangeError(`${engineSettings.FlashbackCastNotFoundPrefix}${trimmedCastId}`);
+        }
+        if (!seenCastIds.has(trimmedCastId)) {
+          seenCastIds.add(trimmedCastId);
+          resolvedCastIds.push(trimmedCastId);
+        }
+      }
+      if (isEnsemble) {
+        if (resolvedCastIds.length === engineSettings.Zero && resolvedPovCharacterId !== null) {
+          resolvedCastIds.push(resolvedPovCharacterId);
+        }
+      } else if (
+        typeof campaign.playerCharacterId === engineSettings.StringType &&
+        nonArchivedById.has(campaign.playerCharacterId) &&
+        !seenCastIds.has(campaign.playerCharacterId)
+      ) {
+        resolvedCastIds.push(campaign.playerCharacterId);
+      }
+
+      const started = this.#store.startFlashback({
+        campaignId,
+        mode,
+        povCharacterId: resolvedPovCharacterId,
+        povName,
+        eraLabel: eraLabel.trim(),
+        location: location.trim(),
+        castIds: resolvedCastIds,
+        listenerIds,
+        initialNpcs: [...initialNpcs],
+      });
+      return Object.freeze({
+        campaign: started.campaign,
+        encounterNpcs: started.encounterNpcs,
+      });
+    } finally {
+      this.#inFlight.delete(campaignId);
+    }
+  }
+
+  /**
+   * @param {{campaignId: string, signal?: AbortSignal | null}} [options]
+   * @returns {Promise<Readonly<{campaign: object, encounterNpcs: Array<object>, exitTurn: object | null, knowledgeEntryIds: ReadonlyArray<string>, widenedFactCount: number}>>}
+   * @throws {TypeError | RangeError | ConflictError | AbortError | Error}
+   */
+  async endFlashback(options = {}) {
+    const engineSettings = TurnEngine.Settings;
+    this.#assertPlainObject(options, engineSettings.FlashbackEndOptionsError);
+    const { campaignId, signal = null } = options;
+
+    this.#acquireLock(campaignId);
+    try {
+      AbortError.requireSignal(signal);
+      this.#throwIfAborted(signal);
+
+      await this.awaitBookkeeping(campaignId, { signal });
+      this.#throwIfAborted(signal);
+
+      const snapshot = this.#loadCampaignSnapshot(campaignId);
+      const { campaign, settings, allCharacters } = snapshot;
+      const flashback = campaign.sceneState.flashback;
+      if (flashback === null) {
+        throw new ConflictError(engineSettings.FlashbackNotActiveError);
+      }
+
+      const flashbackTurns = this.#store.listFlashbackTurns(campaignId, flashback.id);
+      if (flashbackTurns.length === engineSettings.Zero) {
+        const restored = this.#store.restoreSuspendedFlashback(campaignId);
+        return Object.freeze({
+          campaign: restored.campaign,
+          encounterNpcs: restored.encounterNpcs,
+          exitTurn: null,
+          knowledgeEntryIds: engineSettings.EmptyKnowledgeEntryIds,
+          widenedFactCount: engineSettings.Zero,
+        });
+      }
+
+      const profile = CampaignTypeProfile.for(campaign.campaignType);
+      const firstSeq = flashbackTurns[engineSettings.Zero].seq;
+      const lastSeq = flashbackTurns[flashbackTurns.length - engineSettings.One].seq;
+
+      if (flashback.mode === FlashbackMode.Private) {
+        if (profile.runsScribe) {
+          await this.#scribeService.updateMemory({
+            campaignId,
+            upToSeq: lastSeq,
+            signal,
+          });
+          this.#throwIfAborted(signal);
+        }
+        const restored = this.#store.restoreSuspendedFlashback(campaignId);
+        return Object.freeze({
+          campaign: restored.campaign,
+          encounterNpcs: restored.encounterNpcs,
+          exitTurn: null,
+          knowledgeEntryIds: engineSettings.EmptyKnowledgeEntryIds,
+          widenedFactCount: engineSettings.Zero,
+        });
+      }
+
+      let subjectIdMap = new Map();
+      if (profile.runsScribe) {
+        await this.#scribeService.updateMemory({
+          campaignId,
+          upToSeq: lastSeq,
+          signal,
+        });
+        this.#throwIfAborted(signal);
+
+        const subjectCharacterIds = [];
+        const seenSubjectCharIds = new Set();
+        for (const candidateId of [
+          ...(flashback.povCharacterId !== null ? [flashback.povCharacterId] : []),
+          ...flashback.listenerIds,
+        ]) {
+          if (!seenSubjectCharIds.has(candidateId)) {
+            seenSubjectCharIds.add(candidateId);
+            subjectCharacterIds.push(candidateId);
+          }
+        }
+        if (
+          subjectCharacterIds.length > engineSettings.Zero &&
+          typeof this.#scribeService.ensureCharacterSubjects === engineSettings.FunctionType
+        ) {
+          subjectIdMap = this.#scribeService.ensureCharacterSubjects(campaignId, subjectCharacterIds);
+        } else {
+          for (const character of allCharacters) {
+            if (
+              typeof character.scribeSubjectId === engineSettings.StringType &&
+              character.scribeSubjectId.trim().length > engineSettings.Zero
+            ) {
+              subjectIdMap.set(character.id, character.scribeSubjectId.trim());
+            }
+          }
+        }
+      }
+
+      const slotNames = CampaignModelSettings.Settings.SlotNames;
+      const rawScribeModel = typeof settings.models[slotNames.Scribe] === engineSettings.StringType
+        ? settings.models[slotNames.Scribe].trim()
+        : engineSettings.EmptyText;
+      const rawDirectorModel = typeof settings.models[slotNames.Director] === engineSettings.StringType
+        ? settings.models[slotNames.Director].trim()
+        : engineSettings.EmptyText;
+      const usesScribeSlot = rawScribeModel.length > engineSettings.Zero;
+      const summaryModel = usesScribeSlot ? rawScribeModel : rawDirectorModel;
+      if (summaryModel.length === engineSettings.Zero) {
+        throw new Error(engineSettings.FlashbackSummaryModelError);
+      }
+      const summarySampling = usesScribeSlot
+        ? settings.sampling[slotNames.Scribe]
+        : settings.sampling[slotNames.Director];
+      const logicFallback = TurnEngine.#resolveFallbackSlot(settings, slotNames.LogicFallback);
+      const refusalPolicy = RefusalPolicy.isValid(campaign.refusalPolicy)
+        ? campaign.refusalPolicy
+        : RefusalPolicy.Default;
+
+      const nonArchivedById = new Map(
+        allCharacters.filter((character) => !character.archived).map((character) => [character.id, character]),
+      );
+      const listenerNames = flashback.listenerIds
+        .map((listenerId) => nonArchivedById.get(listenerId)?.name ?? engineSettings.EmptyText)
+        .filter((listenerName) => listenerName.trim().length > engineSettings.Zero);
+
+      const summary = await FlashbackSummarizer.summarize({
+        povName: flashback.povName,
+        listenerNames,
+        eraLabel: flashback.eraLabel,
+        flashbackLocation: campaign.sceneState.location,
+        presentLocation: flashback.suspendedScene.location,
+        prosePov: campaign.prosePov,
+        proseTense: campaign.proseTense,
+        turns: flashbackTurns,
+        model: summaryModel,
+        fallbackModel: logicFallback.model,
+        fallbackSampling: logicFallback.sampling,
+        sampling: summarySampling,
+        refusalPolicy,
+        client: this.#client,
+        modelCatalog: this.#modelCatalog,
+        store: this.#store,
+        campaignId,
+        signal,
+      });
+      this.#throwIfAborted(signal);
+
+      let scribeBookUpdate = null;
+      let widenedFactCount = engineSettings.Zero;
+      if (profile.runsScribe && flashback.povCharacterId !== null) {
+        const povSubjectId = subjectIdMap.get(flashback.povCharacterId) ?? null;
+        const listenerSubjectIds = [];
+        const seenListenerSubjects = new Set();
+        for (const listenerId of flashback.listenerIds) {
+          const subjectId = subjectIdMap.get(listenerId);
+          if (
+            typeof subjectId === engineSettings.StringType &&
+            subjectId.trim().length > engineSettings.Zero &&
+            !seenListenerSubjects.has(subjectId)
+          ) {
+            seenListenerSubjects.add(subjectId);
+            listenerSubjectIds.push(subjectId);
+          }
+        }
+        if (
+          povSubjectId !== null &&
+          listenerSubjectIds.length > engineSettings.Zero &&
+          typeof this.#scribeService.prepareFlashbackExitWidening === engineSettings.FunctionType
+        ) {
+          const widening = this.#scribeService.prepareFlashbackExitWidening({
+            campaignId,
+            flashbackId: flashback.id,
+            firstSeq,
+            lastSeq,
+            povSubjectId,
+            listenerSubjectIds,
+          });
+          scribeBookUpdate = widening.scribeBookUpdate;
+          widenedFactCount = widening.widenedFactCount;
+        }
+      }
+
+      const committed = this.#store.commitFlashbackExit({
+        campaignId,
+        bridgeText: summary.bridgeText,
+        knowledgeText: summary.knowledgeText,
+        spendIds: [...summary.spendIds],
+        scribeBookUpdate,
+      });
+      return Object.freeze({
+        campaign: committed.campaign,
+        encounterNpcs: committed.encounterNpcs,
+        exitTurn: committed.exitTurn,
+        knowledgeEntryIds: Object.freeze([...committed.knowledgeEntryIds]),
+        widenedFactCount,
+      });
     } finally {
       this.#inFlight.delete(campaignId);
     }
@@ -1623,7 +2029,92 @@ export class TurnEngine {
   }
 
   /**
-   * @param {{planResult: Readonly<{plan: object, nextState: object, spendIds: readonly string[]}>, initialMode: string, campaign: object, profile: Readonly<{usesCharacterBrains: boolean, usesEncounterNpcs: boolean}>, nonArchivedChars: ReadonlyArray<object>, playerChar: object | null, preState: object, effectivePreState: object, preEncounterNpcs: ReadonlyArray<object>, preHooks: ReadonlyArray<object>, existingUserTurn: object | null, isStandalone: boolean, visiblePlayerText: string, parsedBeats: ReadonlyArray<object> | null, regenBeatEntries: ReadonlyArray<{beat: object, isAway: boolean}> | null, playerHeader: object | null, headerSceneChanged: boolean, normalizedOocNudge: string | null, targetTurnSeq: number}} options
+   * @param {ReadonlyArray<object>} workingNpcs
+   * @param {string} rawSpeakerName
+   * @param {number} sceneNumber
+   * @param {number} turnSeq
+   * @returns {Array<object>}
+   * @throws {TypeError}
+   */
+  static #seedFlashbackWalkOn(workingNpcs, rawSpeakerName, sceneNumber, turnSeq) {
+    const engineSettings = TurnEngine.Settings;
+    const trimmedName = typeof rawSpeakerName === engineSettings.StringType
+      ? rawSpeakerName.trim()
+      : engineSettings.EmptyText;
+    if (trimmedName.length === engineSettings.Zero) {
+      return [...workingNpcs];
+    }
+    const baseHandle = EncounterNpcRoster.normalizeHandle(trimmedName);
+    const existingIndex = workingNpcs.findIndex((npc) => {
+      if (npc === null || typeof npc !== engineSettings.ObjectType) {
+        return false;
+      }
+      const npcHandle = typeof npc.handle === engineSettings.StringType
+        ? npc.handle.trim().toLowerCase()
+        : engineSettings.EmptyText;
+      return npcHandle === baseHandle || EncounterNpcRoster.namesMatch(npc.name, trimmedName);
+    });
+    const now = new Date().toISOString();
+    if (existingIndex >= engineSettings.Zero) {
+      const existingNpc = workingNpcs[existingIndex];
+      if (TurnEngine.#isNonDepartedNpc(existingNpc)) {
+        return [...workingNpcs];
+      }
+      const updatedNpcs = [...workingNpcs];
+      updatedNpcs[existingIndex] = Object.freeze({
+        ...existingNpc,
+        presence: EncounterNpcPresence.Active,
+        active: true,
+        leftTurnSeq: null,
+        updatedAt: now,
+      });
+      return updatedNpcs;
+    }
+
+    const takenHandles = new Set(
+      workingNpcs
+        .map((npc) => (typeof npc?.handle === engineSettings.StringType ? npc.handle.trim().toLowerCase() : engineSettings.EmptyText))
+        .filter((handle) => handle.length > engineSettings.Zero),
+    );
+    let resolvedHandle = baseHandle;
+    let suffixNumber = engineSettings.Two;
+    while (takenHandles.has(resolvedHandle)) {
+      const suffix = `${engineSettings.HandleHyphen}${suffixNumber}`;
+      const maxBaseLength = Math.max(engineSettings.One, EncounterNpcRoster.Settings.MaxHandleLength - suffix.length);
+      resolvedHandle = `${baseHandle.slice(engineSettings.Zero, maxBaseLength)}${suffix}`;
+      suffixNumber += engineSettings.One;
+    }
+
+    return [
+      ...workingNpcs,
+      Object.freeze({
+        id: randomUUID(),
+        handle: resolvedHandle,
+        name: trimmedName,
+        species: engineSettings.EmptyText,
+        gender: engineSettings.EmptyText,
+        age: engineSettings.EmptyText,
+        appearance: engineSettings.EmptyText,
+        role: engineSettings.EmptyText,
+        demeanor: engineSettings.EmptyText,
+        status: engineSettings.EmptyText,
+        manner: engineSettings.EmptyText,
+        wants: engineSettings.EmptyText,
+        limit: engineSettings.EmptyText,
+        knowledgeDomains: engineSettings.EmptyKnowledgeDomains,
+        presence: EncounterNpcPresence.Active,
+        active: true,
+        introducedScene: sceneNumber,
+        introducedTurnSeq: turnSeq,
+        leftTurnSeq: null,
+        createdAt: now,
+        updatedAt: now,
+      }),
+    ];
+  }
+
+  /**
+   * @param {{planResult: Readonly<{plan: object, nextState: object, spendIds: readonly string[]}>, initialMode: string, campaign: object, profile: Readonly<{usesCharacterBrains: boolean, usesEncounterNpcs: boolean}>, nonArchivedChars: ReadonlyArray<object>, playerChar: object | null, preState: object, effectivePreState: object, preEncounterNpcs: ReadonlyArray<object>, preHooks: ReadonlyArray<object>, existingUserTurn: object | null, isStandalone: boolean, visiblePlayerText: string, parsedBeats: ReadonlyArray<object> | null, regenBeatEntries: ReadonlyArray<{beat: object, isAway: boolean}> | null, playerHeader: object | null, headerSceneChanged: boolean, normalizedOocNudge: string | null, targetTurnSeq: number, inFlashback: boolean, nextUniqueSceneNumber: number}} options
    * @returns {Readonly<{planResult: Readonly<{plan: object, nextState: object, spendIds: readonly string[]}>, plan: object, preRoster: SceneRoster, addressedCastIds: ReadonlyArray<string>, rosterResult: Readonly<object>, nextParticipantSet: Set<string>, nextOffscreenNotes: Readonly<Record<string, string>>, resolvedBeats: ReadonlyArray<object> | null, attemptMode: string, nextHooks: ReadonlyArray<object>, startedHooks: ReadonlyArray<object>, hookRejectedChanges: ReadonlyArray<object>, encounterArrived: boolean, autoAdvanceClock: boolean, visiblePlayerText: string, gateResult: object, clockWasRejected: boolean, locationWasRejected: boolean, hasClockOrLocationRejection: boolean, hasRosterRejection: boolean, isPairedUnrequestedRelocation: boolean}>}
    * @throws {TypeError | RangeError}
    */
@@ -1647,6 +2138,8 @@ export class TurnEngine {
     headerSceneChanged,
     normalizedOocNudge,
     targetTurnSeq,
+    inFlashback,
+    nextUniqueSceneNumber,
   }) {
     const engineSettings = TurnEngine.Settings;
     const { plan } = planResult;
@@ -1661,7 +2154,7 @@ export class TurnEngine {
     });
     const attemptSceneChanged = headerSceneChanged || Boolean(plan.sceneChanged);
     const attemptSceneNumber = attemptSceneChanged
-      ? preState.sceneNumber + engineSettings.One
+      ? nextUniqueSceneNumber
       : preState.sceneNumber;
 
     const addressedCastIds = isSolo || plan.directorMissed
@@ -1761,7 +2254,7 @@ export class TurnEngine {
     let nextHooks = preHooks;
     let startedHooks = engineSettings.EmptyHooks;
     let hookRejectedChanges = engineSettings.EmptyHookRejections;
-    if (!plan.directorMissed) {
+    if (!plan.directorMissed && !inFlashback) {
       const hookResult = CampaignHookRoster.applyPlan({
         preHooks,
         plan,
@@ -1788,6 +2281,7 @@ export class TurnEngine {
       encounterArrived,
       autoAdvanceClock,
       plan,
+      inFlashback,
     });
     const clockWasRejected = gateResult.rejectedChanges.some(
       (entry) => entry.kind === SceneGate.Settings.RejectionKind.Clock,
@@ -1886,16 +2380,88 @@ export class TurnEngine {
       (existingStandaloneTurn !== null && !isExistingStandaloneContinue);
     const isStandalone = isStandaloneEmptyEncounter || isStandaloneContinue;
 
+    const activeFlashback = preState.flashback ?? null;
+    const inFlashback = activeFlashback !== null;
+    const flashbackEraLabel = inFlashback
+      ? (
+          typeof activeFlashback.eraLabel === engineSettings.StringType &&
+          activeFlashback.eraLabel.trim().length > engineSettings.Zero
+            ? activeFlashback.eraLabel.trim()
+            : engineSettings.FlashbackDefaultEra
+        )
+      : null;
+    if (inFlashback && mode === TurnMode.Encounter) {
+      throw new ConflictError(engineSettings.FlashbackEncounterDisabledError);
+    }
+    const playerExcludedFromFlashback = inFlashback && playerChar !== null && !preParticipantSet.has(playerChar.id);
+    if (playerExcludedFromFlashback && effectiveIncludePlayer) {
+      throw new RangeError(engineSettings.FlashbackPlayerAbsentIncludeError);
+    }
+
+    const lastPriorTurn = priorTurns.length > engineSettings.Zero
+      ? priorTurns[priorTurns.length - engineSettings.One]
+      : null;
+    const maxPriorSeq = lastPriorTurn !== null ? lastPriorTurn.seq : engineSettings.Zero;
+    let targetTurnSeq;
+    if (existingUserTurn !== null) {
+      targetTurnSeq = existingUserTurn.seq + engineSettings.One;
+    } else if (existingStandaloneTurn !== null) {
+      targetTurnSeq = existingStandaloneTurn.seq;
+    } else if (isStandalone) {
+      targetTurnSeq = maxPriorSeq + engineSettings.One;
+    } else {
+      targetTurnSeq = maxPriorSeq + engineSettings.Two;
+    }
+
+    const isRegenerating = existingUserTurn !== null || existingStandaloneTurn !== null;
+    const maxStoredSceneNumber = !isRegenerating && typeof this.#store.getMaxSceneNumber === engineSettings.FunctionType
+      ? this.#store.getMaxSceneNumber(campaign.id)
+      : priorTurns.reduce(
+          (maxScene, turn) => Math.max(maxScene, Number.isInteger(turn.sceneNumber) ? turn.sceneNumber : engineSettings.Zero),
+          preState.sceneNumber,
+        );
+    const nextUniqueSceneNumber = Math.max(preState.sceneNumber, maxStoredSceneNumber) + engineSettings.One;
+
     let effectiveMode = mode;
     let storedRawText = engineSettings.EmptyText;
     let parsedBeats = null;
     let regenBeatEntries = null;
     let directorTurnInput;
+    const autoJoinedCastIds = [];
+    const seenAutoJoinedCastIds = new Set();
+    let workingPreEncounterNpcs = preEncounterNpcs;
     if (existingUserTurn !== null) {
       regenBeatEntries = existingUserTurn.beats.map((beat) => ({
         beat,
         isAway: PlayerMessageReader.isAwayStoredBeat(existingUserTurn, beat),
       }));
+      if (inFlashback) {
+        for (const beat of existingUserTurn.beats) {
+          if (
+            (beat.speakerType === SpeakerType.Character || beat.speakerType === SpeakerType.Player) &&
+            typeof beat.characterId === engineSettings.StringType &&
+            nonArchivedById.has(beat.characterId) &&
+            !preParticipantSet.has(beat.characterId) &&
+            !seenAutoJoinedCastIds.has(beat.characterId)
+          ) {
+            seenAutoJoinedCastIds.add(beat.characterId);
+            autoJoinedCastIds.push(beat.characterId);
+          } else if (
+            profile.usesEncounterNpcs &&
+            beat.speakerType === SpeakerType.Character &&
+            (beat.characterId === null || beat.characterId === undefined) &&
+            typeof beat.speakerName === engineSettings.StringType &&
+            beat.speakerName.trim().length > engineSettings.Zero
+          ) {
+            workingPreEncounterNpcs = TurnEngine.#seedFlashbackWalkOn(
+              workingPreEncounterNpcs,
+              beat.speakerName,
+              preState.sceneNumber,
+              targetTurnSeq,
+            );
+          }
+        }
+      }
       directorTurnInput = regenBeatEntries
         .map(({ beat, isAway }) => SpeakerLabel.line(beat, TurnRole.User, isAway))
         .join(engineSettings.LineSeparator);
@@ -1909,7 +2475,7 @@ export class TurnEngine {
       directorTurnInput = engineSettings.EmptyText;
     } else {
       const activeEncounterNpcs = profile.usesEncounterNpcs
-        ? preEncounterNpcs.filter((npc) => TurnEngine.#isNonDepartedNpc(npc))
+        ? workingPreEncounterNpcs.filter((npc) => TurnEngine.#isNonDepartedNpc(npc))
         : engineSettings.EmptyEncounterNpcs;
       const readResult = PlayerMessageReader.read({
         text: rawText,
@@ -1920,8 +2486,56 @@ export class TurnEngine {
         activeEncounterNpcs,
         mode,
       });
+      if (
+        playerExcludedFromFlashback &&
+        readResult.beats.some((beat) => !beat.explicit && beat.kind === PlayerBeatKind.Player)
+      ) {
+        throw new RangeError(engineSettings.FlashbackPlayerAbsentBareInputError);
+      }
       effectiveMode = readResult.mode;
-      parsedBeats = readResult.beats;
+      if (inFlashback) {
+        const promotedBeats = [];
+        for (const beat of readResult.beats) {
+          if (
+            beat.kind === PlayerBeatKind.Absent &&
+            beat.explicit === true &&
+            typeof beat.characterId === engineSettings.StringType &&
+            nonArchivedById.has(beat.characterId)
+          ) {
+            if (!seenAutoJoinedCastIds.has(beat.characterId)) {
+              seenAutoJoinedCastIds.add(beat.characterId);
+              autoJoinedCastIds.push(beat.characterId);
+            }
+            promotedBeats.push(Object.freeze({ ...beat, kind: PlayerBeatKind.Character }));
+          } else {
+            if (
+              beat.kind === PlayerBeatKind.Player &&
+              beat.explicit === true &&
+              typeof beat.characterId === engineSettings.StringType &&
+              !preParticipantSet.has(beat.characterId) &&
+              !seenAutoJoinedCastIds.has(beat.characterId)
+            ) {
+              seenAutoJoinedCastIds.add(beat.characterId);
+              autoJoinedCastIds.push(beat.characterId);
+            } else if (
+              profile.usesEncounterNpcs &&
+              beat.kind === PlayerBeatKind.WalkOn &&
+              beat.explicit === true
+            ) {
+              workingPreEncounterNpcs = TurnEngine.#seedFlashbackWalkOn(
+                workingPreEncounterNpcs,
+                beat.speakerName,
+                preState.sceneNumber,
+                targetTurnSeq,
+              );
+            }
+            promotedBeats.push(beat);
+          }
+        }
+        parsedBeats = Object.freeze(promotedBeats);
+      } else {
+        parsedBeats = readResult.beats;
+      }
       storedRawText = rawText;
       directorTurnInput = parsedBeats
         .map((beat) => SpeakerLabel.line(beat, TurnRole.User, beat.kind === PlayerBeatKind.Absent))
@@ -1932,11 +2546,28 @@ export class TurnEngine {
     const playerNote = normalizedOocNudge ?? engineSettings.EmptyText;
     const rawPlayerText = existingUserTurn !== null ? existingUserTurn.rawText : storedRawText;
     const parsedPlayerHeader = PlayerSceneHeader.parse(rawPlayerText);
-    const suppressHeaderClock = inspectorEditedFields?.clock === true;
+    const suppressHeaderClock = inFlashback || inspectorEditedFields?.clock === true;
     const suppressHeaderLocation = inspectorEditedFields?.location === true;
     const suppressHeaderDayOfWeek = suppressHeaderClock || inspectorEditedFields?.dayOfWeek === true;
-    const playerHeader = suppressHeaderClock ? null : parsedPlayerHeader;
-    let effectivePreState = preState;
+    const playerHeader = inFlashback
+      ? (!suppressHeaderLocation && parsedPlayerHeader !== null && parsedPlayerHeader.location !== null ? parsedPlayerHeader : null)
+      : (suppressHeaderClock ? null : parsedPlayerHeader);
+    const directorPlayerHeader = inFlashback
+      ? (
+          !suppressHeaderLocation && parsedPlayerHeader !== null && parsedPlayerHeader.location !== null
+            ? Object.freeze({ rawHeader: parsedPlayerHeader.location })
+            : null
+        )
+      : playerHeader;
+    let effectivePreState = autoJoinedCastIds.length > engineSettings.Zero
+      ? Object.freeze({
+          ...preState,
+          presentIds: Object.freeze([
+            ...preState.presentIds,
+            ...autoJoinedCastIds.filter((castId) => !preState.presentIds.includes(castId)),
+          ]),
+        })
+      : preState;
     let headerSceneChanged = false;
     if (parsedPlayerHeader !== null) {
       const preClock = Clock.of(
@@ -2012,40 +2643,33 @@ export class TurnEngine {
         parsedPlayerHeader.location.trim().toLowerCase() !== preState.location.trim().toLowerCase();
       headerSceneChanged = headerLocationChanged;
       effectivePreState = Object.freeze({
-        ...preState,
-        sceneNumber: headerLocationChanged ? preState.sceneNumber + engineSettings.One : preState.sceneNumber,
+        ...effectivePreState,
+        sceneNumber: headerLocationChanged ? nextUniqueSceneNumber : effectivePreState.sceneNumber,
         day: headerClock.day,
         timeLabel: Clock.timeLabel(headerClock),
         slotMinutes: headerClock.slotMinutes,
         dayOfWeek: headerDayOfWeek,
         location: !suppressHeaderLocation && parsedPlayerHeader.location !== null
           ? parsedPlayerHeader.location
-          : preState.location,
-        busyLevel: headerLocationChanged ? null : (preState.busyLevel ?? null),
-        setting: headerLocationChanged ? null : (preState.setting ?? null),
-        facts: headerLocationChanged ? Object.freeze([]) : (preState.facts ?? Object.freeze([])),
+          : effectivePreState.location,
+        busyLevel: headerLocationChanged ? null : (effectivePreState.busyLevel ?? null),
+        setting: headerLocationChanged ? null : (effectivePreState.setting ?? null),
+        facts: headerLocationChanged ? Object.freeze([]) : (effectivePreState.facts ?? Object.freeze([])),
         activeWalkOns: Object.freeze([]),
       });
     }
 
-    const lastPriorTurn = priorTurns.length > engineSettings.Zero
-      ? priorTurns[priorTurns.length - engineSettings.One]
+    const timelineTurns = inFlashback
+      ? priorTurns.filter((turn) => turn.flashbackId === activeFlashback.id)
+      : priorTurns.filter((turn) => turn.flashbackId === null || turn.flashbackId === undefined);
+    const lastTimelineTurn = timelineTurns.length > engineSettings.Zero
+      ? timelineTurns[timelineTurns.length - engineSettings.One]
       : null;
-    const maxPriorSeq = lastPriorTurn !== null ? lastPriorTurn.seq : engineSettings.Zero;
+
     const runId = randomUUID();
     const action = existingUserTurn !== null || existingStandaloneTurn !== null
       ? ReplyLogAction.Regenerate
       : ReplyLogAction.Play;
-    let targetTurnSeq;
-    if (existingUserTurn !== null) {
-      targetTurnSeq = existingUserTurn.seq + engineSettings.One;
-    } else if (existingStandaloneTurn !== null) {
-      targetTurnSeq = existingStandaloneTurn.seq;
-    } else if (isStandalone) {
-      targetTurnSeq = maxPriorSeq + engineSettings.One;
-    } else {
-      targetTurnSeq = maxPriorSeq + engineSettings.Two;
-    }
     const turnLogContext = Object.freeze({
       runId,
       turnSeq: targetTurnSeq,
@@ -2099,7 +2723,7 @@ export class TurnEngine {
     const sceneWants = profile.usesCharacterBrains
       ? SceneWants.build({
           characters: allCharacters,
-          preState,
+          preState: effectivePreState,
           entriesByCharacterId,
           playerCharacterId: campaign.playerCharacterId,
         })
@@ -2124,45 +2748,47 @@ export class TurnEngine {
 
     this.#throwIfAborted(signal);
 
-    const encounterRoll = profile.usesSoloEncounterSlots
-      ? EncounterRoller.rollSoloEncounter({
-          mode: effectiveMode,
-          sceneType: effectivePreState.sceneType,
-          publicOdds: campaign.encounterPublicOdds,
-          privateOdds: campaign.encounterPrivateOdds,
-          encounterConfig: campaign.encounterConfig,
-          busyLevel: effectivePreState.busyLevel ?? null,
-          setting: effectivePreState.setting ?? null,
-          timeLabel: effectivePreState.timeLabel,
-          random: this.#random,
-        })
-      : EncounterRoller.rollEncounter({
-          mode: effectiveMode,
-          sceneType: effectivePreState.sceneType,
-          publicOdds: campaign.encounterPublicOdds,
-          privateOdds: campaign.encounterPrivateOdds,
-          absentCast: absentNonPlayerCast,
-          encounterConfig: campaign.encounterConfig,
-          busyLevel: effectivePreState.busyLevel ?? null,
-          setting: effectivePreState.setting ?? null,
-          timeLabel: effectivePreState.timeLabel,
-          random: this.#random,
-        });
+    const encounterRoll = inFlashback
+      ? (profile.usesSoloEncounterSlots ? engineSettings.InertSoloEncounterRoll : engineSettings.InertEncounterRoll)
+      : profile.usesSoloEncounterSlots
+        ? EncounterRoller.rollSoloEncounter({
+            mode: effectiveMode,
+            sceneType: effectivePreState.sceneType,
+            publicOdds: campaign.encounterPublicOdds,
+            privateOdds: campaign.encounterPrivateOdds,
+            encounterConfig: campaign.encounterConfig,
+            busyLevel: effectivePreState.busyLevel ?? null,
+            setting: effectivePreState.setting ?? null,
+            timeLabel: effectivePreState.timeLabel,
+            random: this.#random,
+          })
+        : EncounterRoller.rollEncounter({
+            mode: effectiveMode,
+            sceneType: effectivePreState.sceneType,
+            publicOdds: campaign.encounterPublicOdds,
+            privateOdds: campaign.encounterPrivateOdds,
+            absentCast: absentNonPlayerCast,
+            encounterConfig: campaign.encounterConfig,
+            busyLevel: effectivePreState.busyLevel ?? null,
+            setting: effectivePreState.setting ?? null,
+            timeLabel: effectivePreState.timeLabel,
+            random: this.#random,
+          });
 
     await this.#emitEvent(emit, engineSettings.Event.Phase, { phase: engineSettings.Phase.Directing });
 
-    const openThreadTitles = profile.runsScribe && scribeState !== null
+    const openThreadTitles = profile.runsScribe && scribeState !== null && !inFlashback
       ? scribeState.threads
           .filter((thread) => thread.closed === null)
           .map((thread) => thread.text)
       : [];
 
     const priorSituation =
-      lastPriorTurn !== null &&
-      lastPriorTurn.directorPlan !== null &&
-      typeof lastPriorTurn.directorPlan === 'object' &&
-      typeof lastPriorTurn.directorPlan.situation === 'string'
-        ? lastPriorTurn.directorPlan.situation
+      lastTimelineTurn !== null &&
+      lastTimelineTurn.directorPlan !== null &&
+      typeof lastTimelineTurn.directorPlan === engineSettings.ObjectType &&
+      typeof lastTimelineTurn.directorPlan.situation === engineSettings.StringType
+        ? lastTimelineTurn.directorPlan.situation
         : engineSettings.EmptyText;
 
     const directorBudget = this.#createModelBudget(directorModel, settings.replyReserve);
@@ -2186,30 +2812,40 @@ export class TurnEngine {
             .map(({ beat }) => PrivateThoughts.forBeat(beat, TurnRole.User))
             .join(engineSettings.LineSeparator);
     }
+    const directorFlashbackFrame = inFlashback
+      ? Object.freeze({
+          mode: activeFlashback.mode,
+          povName: activeFlashback.povName,
+          eraLabel: activeFlashback.eraLabel,
+          location: effectivePreState.location,
+        })
+      : null;
     const baseDirectorOptions = {
       campaign,
       characters: allCharacters,
       preState: effectivePreState,
-      recentTurns: priorTurns,
+      recentTurns: timelineTurns,
       turnInput: directorTurnInput,
       addressedPlayerText: inSceneVisiblePlayerText,
       mode: initialMode,
       continueScene: isStandaloneContinue,
       includePlayer: effectiveIncludePlayer,
-      playerHeader,
+      playerHeader: directorPlayerHeader,
       oocNudge: normalizedOocNudge,
       encounterRoll,
       openThreadTitles,
       glossaryEntries,
       glossaryDomains,
-      campaignHooks: preHooks,
+      campaignHooks: inFlashback ? engineSettings.EmptyHooks : preHooks,
       wantLines: sceneWants.wantLines,
       preferenceLines: sceneWants.preferenceLines,
       ruleLines: directorRuleLines,
       overruleLines,
-      encounterNpcs: preEncounterNpcs,
+      encounterNpcs: workingPreEncounterNpcs,
       encounterConfig: campaign.encounterConfig,
       priorSituation,
+      flashbackFrame: directorFlashbackFrame,
+      nextUniqueSceneNumber,
       model: directorModel,
       client: this.#client,
       temperature: settings.sampling.director.temperature,
@@ -2247,7 +2883,7 @@ export class TurnEngine {
       playerChar,
       preState,
       effectivePreState,
-      preEncounterNpcs,
+      preEncounterNpcs: workingPreEncounterNpcs,
       preHooks,
       existingUserTurn,
       isStandalone,
@@ -2258,6 +2894,8 @@ export class TurnEngine {
       headerSceneChanged,
       normalizedOocNudge,
       targetTurnSeq,
+      inFlashback,
+      nextUniqueSceneNumber,
     };
     const attemptZero = this.#evaluateDirectorAttempt({
       ...baseEvalOptions,
@@ -2306,8 +2944,11 @@ export class TurnEngine {
         const sceneTagInstruction = keepSameScene
           ? engineSettings.GateCorrectionStayNoScene
           : engineSettings.GateCorrectionKeepLockedScene;
+        const gateClockFragment = inFlashback
+          ? `${engineSettings.GateCorrectionFlashbackPrefix}${flashbackEraLabel}${engineSettings.FlashbackAnchorSuffix}`
+          : `${engineSettings.GateCorrectionClockPrefix}${targetClock.day}${engineSettings.CommaSpace}${targetTimeLabel}`;
         gateCorrectionParts.push(
-          `${engineSettings.GateCorrectionPrefix}${rejectionSummary}${engineSettings.GateCorrectionClockPrefix}${targetClock.day}${engineSettings.CommaSpace}${targetTimeLabel}${engineSettings.GateCorrectionLocationPrefix}${targetLocation}${sceneTagInstruction}${engineSettings.GateCorrectionRewriteSuffix}`,
+          `${engineSettings.GateCorrectionPrefix}${rejectionSummary}${gateClockFragment}${engineSettings.GateCorrectionLocationPrefix}${targetLocation}${sceneTagInstruction}${engineSettings.GateCorrectionRewriteSuffix}`,
         );
       }
       if (attemptZero.hasRosterRejection) {
@@ -2428,6 +3069,7 @@ export class TurnEngine {
           sceneChanged: false,
           location: effectivePreState.location,
         },
+        inFlashback,
       });
       gateResult = Object.freeze({
         ...clampedGate,
@@ -2439,7 +3081,7 @@ export class TurnEngine {
       ? effectivePreState.sceneType
       : planResult.nextState.sceneType;
     const nextSceneNumber = gateResult.sceneChanged
-      ? preState.sceneNumber + engineSettings.One
+      ? nextUniqueSceneNumber
       : preState.sceneNumber;
 
     const nextEncounterNpcs = profile.usesEncounterNpcs ? finalRosterResult.nextEncounterNpcs : null;
@@ -2531,7 +3173,16 @@ export class TurnEngine {
       facts: gateResult.nextFacts,
       style: effectiveStyle,
       pinnedStyle: carriedPin,
+      flashback: activeFlashback,
     });
+    const flashbackFrame = inFlashback
+      ? Object.freeze({
+          mode: activeFlashback.mode,
+          povName: activeFlashback.povName,
+          eraLabel: activeFlashback.eraLabel,
+          location: nextState.location,
+        })
+      : null;
 
     loggedScene = {
       number: nextState.sceneNumber,
@@ -2565,9 +3216,14 @@ export class TurnEngine {
       }
     }
 
+    const autoJoinedCastSet = new Set(autoJoinedCastIds);
     const arrivingSet = gateResult.sceneChanged
       ? new Set()
-      : new Set([...nextParticipantSet].filter((characterId) => !preParticipantSet.has(characterId)));
+      : new Set(
+          [...nextParticipantSet].filter(
+            (characterId) => !preParticipantSet.has(characterId) && !autoJoinedCastSet.has(characterId),
+          ),
+        );
 
     let userHasPlayerBeat = false;
     if (!isStandalone) {
@@ -2580,7 +3236,7 @@ export class TurnEngine {
     if (gateResult.sceneChanged) {
       sceneUserWitnessIds = [...nextParticipantSet];
     } else {
-      const userWitnessSet = new Set(preParticipantSet);
+      const userWitnessSet = new Set([...preParticipantSet, ...autoJoinedCastIds]);
       if (userHasPlayerBeat && playerChar !== null && nextParticipantSet.has(playerChar.id)) {
         userWitnessSet.add(playerChar.id);
       }
@@ -2649,16 +3305,20 @@ export class TurnEngine {
         ? `${engineSettings.SoloSceneDayOfWeekOpen}${nextState.dayOfWeek.trim()}${engineSettings.SoloSceneDayOfWeekClose}`
         : engineSettings.EmptyText;
     const anchorWallClockPart =
-      playerHeader !== null && playerHeader.hours !== null
+      !inFlashback && playerHeader !== null && playerHeader.hours !== null
         ? `${engineSettings.WallClockOpen}${String(playerHeader.hours).padStart(engineSettings.PadWidth, engineSettings.PadChar)}${engineSettings.WallClockColon}${String(playerHeader.minutes).padStart(engineSettings.PadWidth, engineSettings.PadChar)}${engineSettings.WallClockClose}`
         : engineSettings.EmptyText;
     const sceneAnchorParts = [];
     if (nextState.location.trim().length > engineSettings.Zero) {
       sceneAnchorParts.push(nextState.location.trim());
     }
-    sceneAnchorParts.push(
-      `${engineSettings.SceneAnchorDayPrefix}${nextState.day}${anchorDayOfWeekPart}${engineSettings.CommaSpace}${nextState.timeLabel}${anchorWallClockPart}`,
-    );
+    if (inFlashback) {
+      sceneAnchorParts.push(`${engineSettings.FlashbackAnchorPrefix}${flashbackEraLabel}${engineSettings.FlashbackAnchorSuffix}`);
+    } else {
+      sceneAnchorParts.push(
+        `${engineSettings.SceneAnchorDayPrefix}${nextState.day}${anchorDayOfWeekPart}${engineSettings.CommaSpace}${nextState.timeLabel}${anchorWallClockPart}`,
+      );
+    }
     if (nextState.busyLevel !== null && nextState.busyLevel !== undefined) {
       sceneAnchorParts.push(`${engineSettings.SceneAnchorBusyPrefix}${BusyLevel.label(nextState.busyLevel)}`);
     }
@@ -2666,8 +3326,11 @@ export class TurnEngine {
       sceneAnchorParts.push(`${engineSettings.SceneAnchorSettingPrefix}${SceneSetting.label(nextState.setting)}`);
     }
     const baseSceneAnchor = `${engineSettings.SceneAnchorPrefix}${sceneAnchorParts.join(engineSettings.SoloScenePipeSeparator)}`;
+    const bindingAnchorLine = inFlashback
+      ? `${engineSettings.BindingFlashbackAnchorPrefix}${flashbackEraLabel}${engineSettings.BindingFlashbackAnchorClose}${nextState.location}${engineSettings.BindingSceneAnchorSuffix}`
+      : `${engineSettings.BindingSceneAnchorPrefix}${nextState.day}${engineSettings.CommaSpace}${nextState.timeLabel}${engineSettings.BindingSceneAnchorLocationInfix}${nextState.location}${engineSettings.BindingSceneAnchorSuffix}`;
     const sceneAnchor = needsFallbackAnchor
-      ? `${baseSceneAnchor}${engineSettings.LineSeparator}${engineSettings.BindingSceneAnchorPrefix}${nextState.day}${engineSettings.CommaSpace}${nextState.timeLabel}${engineSettings.BindingSceneAnchorLocationInfix}${nextState.location}${engineSettings.BindingSceneAnchorSuffix}`
+      ? `${baseSceneAnchor}${engineSettings.LineSeparator}${bindingAnchorLine}`
       : baseSceneAnchor;
     const sliceScene = {
       location: nextState.location,
@@ -2679,8 +3342,9 @@ export class TurnEngine {
       setting: nextState.setting ?? null,
       facts: nextState.facts ?? Object.freeze([]),
       situation: plan.situation,
+      flashbackEraLabel,
     };
-    const turnsById = new Map(priorTurns.map((turn) => [turn.id, turn]));
+    const turnsById = new Map(timelineTurns.map((turn) => [turn.id, turn]));
     const witnessIdsList = [...nextParticipantSet];
 
     const failureReasons = [];
@@ -2701,7 +3365,7 @@ export class TurnEngine {
       finalRosterResult.responders.length === engineSettings.Zero ||
       (isStandaloneContinue && effectiveIncludePlayer);
 
-    const currentSceneTurns = priorTurns.filter((turn) => turn.sceneNumber === nextState.sceneNumber);
+    const currentSceneTurns = timelineTurns.filter((turn) => turn.sceneNumber === nextState.sceneNumber);
     const firstCurrentSceneSeq = currentSceneTurns.length > engineSettings.Zero
       ? currentSceneTurns.reduce(
           (minSeq, turn) => (turn.seq < minSeq ? turn.seq : minSeq),
@@ -2825,14 +3489,20 @@ export class TurnEngine {
         if (nextState.location.trim().length > 0) {
           sceneHeaderParts.push(nextState.location.trim());
         }
-        const dayOfWeekSuffix = typeof nextState.dayOfWeek === engineSettings.StringType && nextState.dayOfWeek.trim().length > engineSettings.Zero
-          ? `${engineSettings.SoloSceneDayOfWeekOpen}${nextState.dayOfWeek.trim()}${engineSettings.SoloSceneDayOfWeekClose}`
-          : engineSettings.EmptyText;
-        const dayText = `${engineSettings.SoloSceneTimePrefix}${nextState.day}${dayOfWeekSuffix}`;
-        const timeText = nextState.timeLabel.trim().length > 0
-          ? `${dayText}${engineSettings.CommaSpace}${nextState.timeLabel.trim()}`
-          : dayText;
-        sceneHeaderParts.push(timeText);
+        if (inFlashback) {
+          sceneHeaderParts.push(
+            `${engineSettings.FlashbackTimePrefix}${flashbackEraLabel}${engineSettings.FlashbackAnchorSuffix}`,
+          );
+        } else {
+          const dayOfWeekSuffix = typeof nextState.dayOfWeek === engineSettings.StringType && nextState.dayOfWeek.trim().length > engineSettings.Zero
+            ? `${engineSettings.SoloSceneDayOfWeekOpen}${nextState.dayOfWeek.trim()}${engineSettings.SoloSceneDayOfWeekClose}`
+            : engineSettings.EmptyText;
+          const dayText = `${engineSettings.SoloSceneTimePrefix}${nextState.day}${dayOfWeekSuffix}`;
+          const timeText = nextState.timeLabel.trim().length > engineSettings.Zero
+            ? `${dayText}${engineSettings.CommaSpace}${nextState.timeLabel.trim()}`
+            : dayText;
+          sceneHeaderParts.push(timeText);
+        }
         sceneHeaderParts.push(nextState.sceneType);
         const sceneStateLines = [sceneHeaderParts.join(engineSettings.SoloScenePipeSeparator)];
         const soloEnvironmentParts = [];
@@ -2861,7 +3531,7 @@ export class TurnEngine {
         if (normalizedOocNudge !== null) {
           soloHaystackParts.push(normalizedOocNudge);
         }
-        for (const recentTurn of priorTurns.slice(-engineSettings.SoloGlossaryHistoryTurns)) {
+        for (const recentTurn of timelineTurns.slice(-engineSettings.SoloGlossaryHistoryTurns)) {
           if (Array.isArray(recentTurn.beats)) {
             for (const beat of recentTurn.beats) {
               if (typeof beat.text === 'string') {
@@ -2924,6 +3594,7 @@ export class TurnEngine {
               continueScene: isStandaloneContinue,
               includePlayer: effectiveIncludePlayer,
               nonExplicitRetry,
+              flashbackFrame,
               ruleLines: narratorRuleLines,
               styleRuleLines: narratorStyleRuleLines,
               overruleLines,
@@ -2993,7 +3664,7 @@ export class TurnEngine {
             glossaryText: soloGlossaryText,
           });
           const soloHistoryWindow = HistoryWindow.buildMessages({
-            turns: priorTurns,
+            turns: timelineTurns,
             maxTurns: engineSettings.SoloNarratorHistoryMaxTurns,
             budget: attemptBudget,
             usedTokens: TurnEngine.#estimateMessagesTokens(attemptBudget, withGlossaryMessages),
@@ -3023,6 +3694,7 @@ export class TurnEngine {
             continueScene: isStandaloneContinue,
             includePlayer: effectiveIncludePlayer,
             nonExplicitRetry,
+            flashbackFrame,
             ruleLines: narratorRuleLines,
             styleRuleLines: narratorStyleRuleLines,
             overruleLines,
@@ -3118,6 +3790,7 @@ export class TurnEngine {
                 continueScene: isStandaloneContinue,
                 includePlayer: effectiveIncludePlayer,
                 nonExplicitRetry,
+                flashbackFrame,
                 ruleLines: narratorRuleLines,
                 styleRuleLines: narratorStyleRuleLines,
                 overruleLines,
@@ -3165,6 +3838,7 @@ export class TurnEngine {
             continueScene: isStandaloneContinue,
             includePlayer: effectiveIncludePlayer,
             nonExplicitRetry,
+            flashbackFrame,
             ruleLines: narratorRuleLines,
             styleRuleLines: narratorStyleRuleLines,
             overruleLines,
@@ -3445,7 +4119,7 @@ export class TurnEngine {
       const characterThisTurn = characterThisTurnLines.join(engineSettings.LineSeparator);
 
       const latestWitnessed = WitnessFilter.selectWitnessedBeats({
-        turns: priorTurns,
+        turns: timelineTurns,
         characterId: character.id,
         maxTurns: engineSettings.SingleTurnWindow,
       });
@@ -3465,7 +4139,7 @@ export class TurnEngine {
         ? engineSettings.MainHistoryMaxTurns
         : engineSettings.RecurringHistoryMaxTurns;
 
-      const rawCharacterSummaries = typeof this.#store.loadBrainSummaries === engineSettings.FunctionType
+      const rawCharacterSummaries = !inFlashback && typeof this.#store.loadBrainSummaries === engineSettings.FunctionType
         ? this.#store.loadBrainSummaries(character.id)
         : engineSettings.EmptyWitnessedSummaries;
       const priorSceneSummaries = rawCharacterSummaries
@@ -3542,6 +4216,7 @@ export class TurnEngine {
                   continueScene: isStandaloneContinue,
                   includePlayer: effectiveIncludePlayer,
                   nonExplicitRetry: nonExplicit,
+                  flashbackFrame,
                   ruleLines: characterRuleLines,
                   styleRuleLines: characterStyleRuleLines,
                   overruleLines,
@@ -3617,6 +4292,7 @@ export class TurnEngine {
                 continueScene: isStandaloneContinue,
                 includePlayer: effectiveIncludePlayer,
                 nonExplicitRetry: nonExplicit,
+                flashbackFrame,
                 ruleLines: characterRuleLines,
                 styleRuleLines: characterStyleRuleLines,
                 overruleLines,
@@ -3825,6 +4501,8 @@ export class TurnEngine {
       .map((beat) => SpeakerLabel.line(beat, TurnRole.Assistant, false))
       .join(engineSettings.ParagraphSeparator);
 
+    const turnFlashbackId = inFlashback ? activeFlashback.id : null;
+    const turnFlashbackMode = inFlashback ? activeFlashback.mode : null;
     const assistantPayload = {
       mode: effectiveMode,
       rawText: assistantRawText,
@@ -3832,6 +4510,8 @@ export class TurnEngine {
       witnessIds: witnessIdsList,
       directorPlan: gatedPlan,
       truncated: anyTruncated,
+      flashbackId: turnFlashbackId,
+      flashbackMode: turnFlashbackMode,
       ...(isStandalone ? { oocNudge: normalizedOocNudge } : {}),
     };
 
@@ -3901,6 +4581,8 @@ export class TurnEngine {
           oocNudge: normalizedOocNudge,
           sceneNumber: nextState.sceneNumber,
           witnessIds: userTurnWitnessIds,
+          flashbackId: turnFlashbackId,
+          flashbackMode: turnFlashbackMode,
         },
         userBeat: storedUserBeats[0],
         userExtraBeats: storedUserBeats.slice(1),
@@ -3941,6 +4623,7 @@ export class TurnEngine {
       )
     );
     const willRunPedant =
+      !inFlashback &&
       profile.runsPedant &&
       pedantModelAvailable &&
       settings.pedantEnabled &&
@@ -3966,8 +4649,9 @@ export class TurnEngine {
           willRunScribe = true;
           upToSeq = priorSceneMaxSeq;
         }
-        const candidateCompletedScene = nextState.sceneNumber - engineSettings.One;
+        const candidateCompletedScene = preState.sceneNumber;
         if (
+          !inFlashback &&
           this.#bookPassService !== null &&
           settings.bookPassInterval > engineSettings.Zero &&
           candidateCompletedScene >= engineSettings.One &&
@@ -4001,6 +4685,7 @@ export class TurnEngine {
     }
 
     const willRunSceneBrainRound =
+      !inFlashback &&
       profile.usesCharacterBrains &&
       this.#brainRoundService !== null &&
       preState.sceneNumber !== nextState.sceneNumber &&

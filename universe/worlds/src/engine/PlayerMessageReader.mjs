@@ -17,6 +17,9 @@ export class PlayerMessageReader {
     CandidateKindCast: 'cast',
     CandidateKindNpc: 'npc',
     EmptyText: '',
+    Zero: 0,
+    StringType: 'string',
+    ObjectType: 'object',
     CommaSpace: ', ',
     Period: '.',
     EmptyBeatsMessage: 'Turn text must not be empty.',
@@ -372,14 +375,16 @@ export class PlayerMessageReader {
    * @returns {boolean}
    */
   static isAwayStoredBeat(turn, beat) {
+    const settings = PlayerMessageReader.Settings;
     if (
       turn === null ||
       turn === undefined ||
-      typeof turn !== 'object' ||
+      typeof turn !== settings.ObjectType ||
+      (typeof turn.flashbackId === settings.StringType && turn.flashbackId.length > settings.Zero) ||
       turn.role !== TurnRole.User ||
       turn.sceneStateBefore === null ||
       turn.sceneStateBefore === undefined ||
-      typeof turn.sceneStateBefore !== 'object'
+      typeof turn.sceneStateBefore !== settings.ObjectType
     ) {
       return false;
     }

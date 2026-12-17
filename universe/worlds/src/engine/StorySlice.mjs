@@ -16,6 +16,8 @@ export class StorySlice {
     CloseTag: '</story_state>',
     LocationPrefix: 'Location: ',
     TimeDayPrefix: 'Time: Day ',
+    TimeFlashbackPrefix: 'Time: Flashback (',
+    TimeFlashbackSuffix: ')',
     BusyPrefix: 'Busy: ',
     SettingPrefix: 'Setting: ',
     SceneFactsHeading: 'Scene facts:',
@@ -42,6 +44,7 @@ export class StorySlice {
     StringType: 'string',
     BelongingCategory: 'belonging',
     DayOfWeekTypeError: 'scene.dayOfWeek must be null or a string.',
+    FlashbackEraLabelTypeError: 'scene.flashbackEraLabel must be null or a string.',
     BusyLevelTypeError: 'scene.busyLevel must be null or a string.',
     SettingTypeError: 'scene.setting must be null or a string.',
     FactsArrayError: 'scene.facts must be an array.',
@@ -218,7 +221,7 @@ export class StorySlice {
   }
 
   /**
-   * @param {{state: object, viewer: {omniscient: boolean, subjectId: string | null, characterId?: string | null}, scene: {location: string, day: number, dayOfWeek?: string | null, timeLabel: string, sceneType: string, busyLevel?: string | null, setting?: string | null, facts?: ReadonlyArray<{key: string, text: string}>, situation: string} | null, presentSubjectIds?: ReadonlyArray<string>, remoteSubjectIds?: ReadonlyArray<string>, namedText?: string, playerName?: string | null, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, usedTokens?: number, turnsById?: ReadonlyMap<string, object> | Record<string, object> | null}} [options]
+   * @param {{state: object, viewer: {omniscient: boolean, subjectId: string | null, characterId?: string | null}, scene: {location: string, day: number, dayOfWeek?: string | null, timeLabel: string, sceneType: string, busyLevel?: string | null, setting?: string | null, facts?: ReadonlyArray<{key: string, text: string}>, situation: string, flashbackEraLabel?: string | null} | null, presentSubjectIds?: ReadonlyArray<string>, remoteSubjectIds?: ReadonlyArray<string>, namedText?: string, playerName?: string | null, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, usedTokens?: number, turnsById?: ReadonlyMap<string, object> | Record<string, object> | null}} [options]
    * @returns {Readonly<{text: string, tokens: number}>}
    * @throws {TypeError | RangeError | Error}
    */
@@ -298,6 +301,13 @@ export class StorySlice {
       }
       if (scene.dayOfWeek !== undefined && scene.dayOfWeek !== null && typeof scene.dayOfWeek !== settings.StringType) {
         throw new TypeError(settings.DayOfWeekTypeError);
+      }
+      if (
+        scene.flashbackEraLabel !== undefined &&
+        scene.flashbackEraLabel !== null &&
+        typeof scene.flashbackEraLabel !== settings.StringType
+      ) {
+        throw new TypeError(settings.FlashbackEraLabelTypeError);
       }
       if (scene.busyLevel !== undefined && scene.busyLevel !== null) {
         if (typeof scene.busyLevel !== settings.StringType) {
@@ -405,16 +415,25 @@ export class StorySlice {
     const section1Lines = [];
     let sceneFactLines = [];
     if (scene !== null) {
-      const trimmedTimeLabel = scene.timeLabel.trim();
       const trimmedSituation = scene.situation.trim();
-      const trimmedDayOfWeek = typeof scene.dayOfWeek === settings.StringType
-        ? scene.dayOfWeek.trim()
+      const trimmedFlashbackEra = typeof scene.flashbackEraLabel === settings.StringType
+        ? scene.flashbackEraLabel.trim()
         : settings.EmptyText;
-      const dayDisplay = trimmedDayOfWeek.length > settings.Zero
-        ? `${scene.day}${settings.DayOfWeekOpen}${trimmedDayOfWeek}${settings.DayOfWeekClose}`
-        : `${scene.day}`;
+      let timeSegment;
+      if (trimmedFlashbackEra.length > settings.Zero) {
+        timeSegment = `${settings.TimeFlashbackPrefix}${trimmedFlashbackEra}${settings.TimeFlashbackSuffix}`;
+      } else {
+        const trimmedTimeLabel = scene.timeLabel.trim();
+        const trimmedDayOfWeek = typeof scene.dayOfWeek === settings.StringType
+          ? scene.dayOfWeek.trim()
+          : settings.EmptyText;
+        const dayDisplay = trimmedDayOfWeek.length > settings.Zero
+          ? `${scene.day}${settings.DayOfWeekOpen}${trimmedDayOfWeek}${settings.DayOfWeekClose}`
+          : `${scene.day}`;
+        timeSegment = `${settings.TimeDayPrefix}${dayDisplay}${trimmedTimeLabel.length > settings.Zero ? `${settings.CommaSeparator}${trimmedTimeLabel}` : settings.EmptyText}`;
+      }
       section1Lines.push(
-        `${settings.LocationPrefix}${scene.location.trim()}${settings.PipeSeparator}${settings.TimeDayPrefix}${dayDisplay}${trimmedTimeLabel.length > 0 ? `${settings.CommaSeparator}${trimmedTimeLabel}` : settings.EmptyText}${settings.PipeSeparator}${scene.sceneType}`,
+        `${settings.LocationPrefix}${scene.location.trim()}${settings.PipeSeparator}${timeSegment}${settings.PipeSeparator}${scene.sceneType}`,
       );
       const environmentParts = [];
       if (scene.busyLevel !== undefined && scene.busyLevel !== null) {

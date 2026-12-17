@@ -33,7 +33,12 @@ export const ScribeAnalyzer = Object.freeze({
       Ended: 'ENDED FACTS:',
       Closed: 'CLOSED THREADS:',
       Notes: 'PLAYER NOTES:',
+      Flashback: 'FLASHBACK FRAMING:',
     }),
+    FlashbackMessagePrefix: '[FLASHBACK — past event] ',
+    FlashbackInstruction: '[FLASHBACK — past event] One or more messages in NEW MESSAGES take place inside a past flashback. Record historical facts in past tense, and NEVER end, replace, or overwrite any character\'s present-day status or location facts based on flashback events.',
+    Zero: 0,
+    StringType: 'string',
     MessagesOpen: 'NEW MESSAGES (#',
     MessagesTo: ' to #',
     MessagesClose: '):',
@@ -546,20 +551,27 @@ export const ScribeAnalyzer = Object.freeze({
     const headings = settings.Headings;
     const first = stretch[0].position;
     const last = stretch.at(settings.Last).position;
+    const hasFlashbackMessage = stretch.some(
+      (message) => typeof message.flashbackId === settings.StringType && message.flashbackId.trim().length > settings.Zero,
+    );
     const transcript = stretch
       .map((message) => {
+        const isFlashbackMessage =
+          typeof message.flashbackId === settings.StringType && message.flashbackId.trim().length > settings.Zero;
+        const flashbackPrefix = isFlashbackMessage ? settings.FlashbackMessagePrefix : settings.Nothing;
         const visibleBlocks = message.blocks.filter((block) => block.isAway !== true);
         if (visibleBlocks.length === 0) {
-          return '[#' + message.position + '] (no story text)';
+          return `${settings.NumberOpen}${message.position}${settings.NumberClose}${flashbackPrefix}(no story text)`;
         }
         if (visibleBlocks.length === 1) {
-          return ScribeIntakeAdapter.transcript([message]);
+          const singleLine = ScribeIntakeAdapter.transcript([message]);
+          return isFlashbackMessage ? `${flashbackPrefix}${singleLine}` : singleLine;
         }
         const lines = visibleBlocks.map((block) => {
           return settings.BlockOpen + block.blockNumber + settings.BlockClose +
             ScribeIntakeAdapter.blockLine(block, message.role);
         });
-        return '[#' + message.position + '] ' + lines.join(settings.Newline);
+        return `${settings.NumberOpen}${message.position}${settings.NumberClose}${flashbackPrefix}${lines.join(settings.Newline)}`;
       })
       .join(settings.BlankLine);
     const labels = ScribeAnalyzer.labels(state);
@@ -656,6 +668,7 @@ export const ScribeAnalyzer = Object.freeze({
       ScribeAnalyzer.section(headings.Threads, threads),
       ScribeAnalyzer.section(headings.Ended, ended),
       ScribeAnalyzer.section(headings.Closed, closed),
+      ...(hasFlashbackMessage ? [ScribeAnalyzer.section(headings.Flashback, [settings.FlashbackInstruction])] : []),
       ScribeAnalyzer.section(messages, [transcript]),
     ].join(settings.BlankLine);
   },

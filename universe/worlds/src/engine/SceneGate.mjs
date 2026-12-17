@@ -103,6 +103,7 @@ export class SceneGate {
       HeaderSceneChangedType: 'headerSceneChanged must be a boolean.',
       EncounterArrivedType: 'encounterArrived must be a boolean.',
       AutoAdvanceClockType: 'autoAdvanceClock must be a boolean.',
+      InFlashbackType: 'inFlashback must be a boolean.',
     }),
   });
 
@@ -218,7 +219,7 @@ export class SceneGate {
   }
 
   /**
-   * @param {{preState: object, effectivePreState: object, playerText: string, mode: string, playerHeader: object | null, headerSceneChanged: boolean, encounterArrived: boolean, autoAdvanceClock: boolean, plan: object}} [options]
+   * @param {{preState: object, effectivePreState: object, playerText: string, mode: string, playerHeader: object | null, headerSceneChanged: boolean, encounterArrived: boolean, autoAdvanceClock: boolean, plan: object, inFlashback?: boolean}} [options]
    * @returns {Readonly<{nextClock: Readonly<{day: number, timeOfDay: string, slotMinutes: number}>, clockMoved: boolean, clockLine: string, nextDayOfWeek: string | null, nextLocation: string, sceneChanged: boolean, nextFacts: ReadonlyArray<Readonly<{key: string, text: string}>>, factPassedGate: boolean, nextBusyLevel: string | null, nextSetting: string | null, rejectedChanges: ReadonlyArray<Readonly<{kind: string, reason: string}>>}>}
    * @throws {TypeError | RangeError}
    */
@@ -243,6 +244,7 @@ export class SceneGate {
       encounterArrived,
       autoAdvanceClock,
       plan,
+      inFlashback = false,
     } = options;
 
     SceneGate.#requireObject(preState, settings.Errors.PreStateType);
@@ -258,6 +260,7 @@ export class SceneGate {
     SceneGate.#requireBoolean(headerSceneChanged, settings.Errors.HeaderSceneChangedType);
     SceneGate.#requireBoolean(encounterArrived, settings.Errors.EncounterArrivedType);
     SceneGate.#requireBoolean(autoAdvanceClock, settings.Errors.AutoAdvanceClockType);
+    SceneGate.#requireBoolean(inFlashback, settings.Errors.InFlashbackType);
 
     if (plan.busyLevel !== null && plan.busyLevel !== undefined) {
       BusyLevel.label(plan.busyLevel);
@@ -271,7 +274,9 @@ export class SceneGate {
     const preClock = Clock.of(preState.day, preState.timeLabel, preState.slotMinutes ?? settings.Zero);
 
     let nextClock;
-    if (playerHeader !== null) {
+    if (inFlashback) {
+      nextClock = preClock;
+    } else if (playerHeader !== null) {
       nextClock = Clock.of(
         effectivePreState.day,
         effectivePreState.timeLabel,
@@ -366,10 +371,14 @@ export class SceneGate {
       }
     }
 
-    const clockMoved = nextClock.day !== preClock.day || nextClock.timeOfDay !== preClock.timeOfDay;
-    const nextDayOfWeek = playerHeader !== null
-      ? (effectivePreState.dayOfWeek ?? null)
-      : Clock.advanceWeekday(preState.dayOfWeek ?? null, nextClock.day - preClock.day);
+    const clockMoved = inFlashback
+      ? false
+      : (nextClock.day !== preClock.day || nextClock.timeOfDay !== preClock.timeOfDay);
+    const nextDayOfWeek = inFlashback
+      ? (preState.dayOfWeek ?? null)
+      : playerHeader !== null
+        ? (effectivePreState.dayOfWeek ?? null)
+        : Clock.advanceWeekday(preState.dayOfWeek ?? null, nextClock.day - preClock.day);
     const clockLine = clockMoved
       ? `${settings.ClockLinePrefix}${Clock.timeLabel(nextClock)}${settings.ClockLineDayInfix}${nextClock.day}${settings.ClockLineSuffix}`
       : settings.EmptyText;

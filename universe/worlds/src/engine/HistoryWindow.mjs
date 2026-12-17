@@ -24,6 +24,11 @@ export class HistoryWindow {
     SceneHeaderPartSeparator: ' | ',
     SceneHeaderClose: ']',
     DayPrefix: 'Day ',
+    FlashbackHeaderPrefix: 'Flashback (',
+    FlashbackHeaderSuffix: ')',
+    FlashbackDefaultEra: 'Past',
+    StringType: 'string',
+    ObjectType: 'object',
     TimePartSeparator: ', ',
     ParagraphSeparator: '\n\n',
     NarrationTag: 'narration',
@@ -140,7 +145,7 @@ export class HistoryWindow {
    * @param {Array<object>} turns
    * @param {string} awayBeatMode
    * @param {boolean} requireRole
-   * @returns {Array<{role: string, sceneNumber: number | null, sceneStateAfter: object | null, beats: Array<{speakerType: string, characterId: string | null, speakerName: string, text: string}>}>}
+   * @returns {Array<{role: string, sceneNumber: number | null, sceneStateAfter: object | null, flashbackId: string | null, beats: Array<{speakerType: string, characterId: string | null, speakerName: string, text: string}>}>}
    * @throws {TypeError | RangeError}
    */
   static #collectTurns(turns, awayBeatMode, requireRole) {
@@ -197,6 +202,9 @@ export class HistoryWindow {
           role: turn.role,
           sceneNumber: Number.isInteger(turn.sceneNumber) ? turn.sceneNumber : null,
           sceneStateAfter: HistoryWindow.#sceneStateOrNull(turn.sceneStateAfter),
+          flashbackId: typeof turn.flashbackId === settings.StringType && turn.flashbackId.trim().length > settings.Zero
+            ? turn.flashbackId.trim()
+            : null,
           beats: cleanBeats,
         });
       }
@@ -207,31 +215,52 @@ export class HistoryWindow {
   /**
    * @param {number} sceneNumber
    * @param {object | null} sceneStateAfter
+   * @param {string | null} [flashbackId]
    * @returns {string}
    */
-  static #formatSceneHeader(sceneNumber, sceneStateAfter) {
+  static #formatSceneHeader(sceneNumber, sceneStateAfter, flashbackId = null) {
     const settings = HistoryWindow.Settings;
     const detailParts = [];
+    const flashbackFrame =
+      sceneStateAfter !== null &&
+      sceneStateAfter.flashback !== null &&
+      sceneStateAfter.flashback !== undefined &&
+      typeof sceneStateAfter.flashback === settings.ObjectType
+        ? sceneStateAfter.flashback
+        : null;
+    const isFlashback =
+      (typeof flashbackId === settings.StringType && flashbackId.trim().length > settings.Zero) ||
+      flashbackFrame !== null;
     if (sceneStateAfter !== null) {
-      const rawLocation = typeof sceneStateAfter.location === 'string'
+      const rawLocation = typeof sceneStateAfter.location === settings.StringType
         ? sceneStateAfter.location.trim()
         : settings.EmptyText;
       if (rawLocation.length > settings.Zero) {
         detailParts.push(rawLocation);
       }
-      const timeParts = [];
-      if (Number.isInteger(sceneStateAfter.day)) {
-        timeParts.push(`${settings.DayPrefix}${sceneStateAfter.day}`);
+      if (isFlashback) {
+        const rawEraLabel = typeof flashbackFrame?.eraLabel === settings.StringType
+          ? flashbackFrame.eraLabel.trim()
+          : settings.EmptyText;
+        const eraText = rawEraLabel.length > settings.Zero ? rawEraLabel : settings.FlashbackDefaultEra;
+        detailParts.push(`${settings.FlashbackHeaderPrefix}${eraText}${settings.FlashbackHeaderSuffix}`);
+      } else {
+        const timeParts = [];
+        if (Number.isInteger(sceneStateAfter.day)) {
+          timeParts.push(`${settings.DayPrefix}${sceneStateAfter.day}`);
+        }
+        const rawTimeLabel = typeof sceneStateAfter.timeLabel === settings.StringType
+          ? sceneStateAfter.timeLabel.trim()
+          : settings.EmptyText;
+        if (rawTimeLabel.length > settings.Zero) {
+          timeParts.push(rawTimeLabel);
+        }
+        if (timeParts.length > settings.Zero) {
+          detailParts.push(timeParts.join(settings.TimePartSeparator));
+        }
       }
-      const rawTimeLabel = typeof sceneStateAfter.timeLabel === 'string'
-        ? sceneStateAfter.timeLabel.trim()
-        : settings.EmptyText;
-      if (rawTimeLabel.length > settings.Zero) {
-        timeParts.push(rawTimeLabel);
-      }
-      if (timeParts.length > settings.Zero) {
-        detailParts.push(timeParts.join(settings.TimePartSeparator));
-      }
+    } else if (isFlashback) {
+      detailParts.push(`${settings.FlashbackHeaderPrefix}${settings.FlashbackDefaultEra}${settings.FlashbackHeaderSuffix}`);
     }
     return detailParts.length > settings.Zero
       ? `${settings.SceneHeaderOpen}${sceneNumber}${settings.SceneHeaderDetailSeparator}${detailParts.join(settings.SceneHeaderPartSeparator)}${settings.SceneHeaderClose}`
@@ -264,6 +293,9 @@ export class HistoryWindow {
     const candidateItems = candidateTurns.map((turn) => ({
       sceneNumber: Number.isInteger(turn.sceneNumber) ? turn.sceneNumber : null,
       sceneStateAfter: HistoryWindow.#sceneStateOrNull(turn.sceneStateAfter),
+      flashbackId: typeof turn.flashbackId === settings.StringType && turn.flashbackId.trim().length > settings.Zero
+        ? turn.flashbackId.trim()
+        : null,
       text: turn.beats
         .map((beat) => SpeakerLabel.line(beat, turn.role, false))
         .join(settings.LineSeparator),
@@ -279,7 +311,9 @@ export class HistoryWindow {
         let lastSceneNumber = null;
         for (const item of candidateOrdered) {
           if (Number.isInteger(item.sceneNumber) && item.sceneNumber !== lastSceneNumber) {
-            renderedBlocks.push(HistoryWindow.#formatSceneHeader(item.sceneNumber, item.sceneStateAfter));
+            renderedBlocks.push(
+              HistoryWindow.#formatSceneHeader(item.sceneNumber, item.sceneStateAfter, item.flashbackId),
+            );
             lastSceneNumber = item.sceneNumber;
           }
           renderedBlocks.push(item.text);
@@ -393,6 +427,9 @@ export class HistoryWindow {
             role: turn.role,
             sceneNumber: Number.isInteger(turn.sceneNumber) ? turn.sceneNumber : null,
             sceneStateAfter: HistoryWindow.#sceneStateOrNull(turn.sceneStateAfter),
+            flashbackId: typeof turn.flashbackId === settings.StringType && turn.flashbackId.trim().length > settings.Zero
+              ? turn.flashbackId.trim()
+              : null,
             beats: validBeats,
           });
         }
@@ -429,6 +466,7 @@ export class HistoryWindow {
             items: [{ role: TurnRole.User, content: userLines.join(settings.LineSeparator) }],
             sceneNumber: turn.sceneNumber,
             sceneStateAfter: turn.sceneStateAfter,
+            flashbackId: turn.flashbackId,
           });
           continue;
         }
@@ -469,6 +507,7 @@ export class HistoryWindow {
             items: turnItems,
             sceneNumber: turn.sceneNumber,
             sceneStateAfter: turn.sceneStateAfter,
+            flashbackId: turn.flashbackId,
           });
         }
       }
@@ -486,6 +525,7 @@ export class HistoryWindow {
               items: [{ role: TurnRole.User, content: renderedBeats.join(settings.LineSeparator) }],
               sceneNumber: turn.sceneNumber,
               sceneStateAfter: turn.sceneStateAfter,
+              flashbackId: turn.flashbackId,
             });
           }
           continue;
@@ -586,6 +626,7 @@ export class HistoryWindow {
             items: turnItems,
             sceneNumber: turn.sceneNumber,
             sceneStateAfter: turn.sceneStateAfter,
+            flashbackId: turn.flashbackId,
           });
         }
       }
@@ -611,7 +652,11 @@ export class HistoryWindow {
             Number.isInteger(turnEntry.sceneNumber) &&
             turnEntry.sceneNumber !== lastSceneNumber
           ) {
-            const headerLine = HistoryWindow.#formatSceneHeader(turnEntry.sceneNumber, turnEntry.sceneStateAfter);
+            const headerLine = HistoryWindow.#formatSceneHeader(
+              turnEntry.sceneNumber,
+              turnEntry.sceneStateAfter,
+              turnEntry.flashbackId,
+            );
             lastSceneNumber = turnEntry.sceneNumber;
             if (sliceIndex === settings.Zero && subIndex === settings.Zero && subItem.role === TurnRole.Assistant) {
               leadingHeader = headerLine;

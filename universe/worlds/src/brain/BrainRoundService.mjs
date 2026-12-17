@@ -35,6 +35,7 @@ export class BrainRoundService {
     MeasureText: '.',
     StringType: 'string',
     BooleanType: 'boolean',
+    FlashbackTurnPrefix: '[Past flashback — do not overwrite present-day status/wants]\n',
     SkippedReason: Object.freeze({
       ModelUnconfigured: 'model_unconfigured',
       RoundRunning: 'round_running',
@@ -149,6 +150,20 @@ export class BrainRoundService {
     const error = new Error(settings.Messages.NotFound);
     error.statusCode = settings.NotFoundStatus;
     return error;
+  }
+
+  /**
+   * @param {object | null | undefined} turn
+   * @returns {boolean}
+   */
+  static #isFlashbackTurn(turn) {
+    const settings = BrainRoundService.Settings;
+    return (
+      turn !== null &&
+      turn !== undefined &&
+      typeof turn.flashbackId === settings.StringType &&
+      turn.flashbackId.trim().length > settings.Count.None
+    );
   }
 
   #store;
@@ -436,7 +451,9 @@ export class BrainRoundService {
 
           for (const summary of store.loadBrainSummaries(characterId).filter((stored) => stored.stale)) {
             const rangeTurns = this.#witnessedTurns(
-              this.#turnsBetween(turns, summary.fromSeq, summary.toSeq),
+              this.#turnsBetween(turns, summary.fromSeq, summary.toSeq).filter(
+                (turn) => !BrainRoundService.#isFlashbackTurn(turn),
+              ),
               characterId,
             );
             if (rangeTurns.length === settings.Count.None) {
@@ -483,9 +500,10 @@ export class BrainRoundService {
           }
 
           if (!plannedCharacter.firstRound) {
-            const olderBySeq = new Map(older.map((turn) => [turn.seq, turn]));
+            const olderForSummaries = older.filter((turn) => !BrainRoundService.#isFlashbackTurn(turn));
+            const olderBySeq = new Map(olderForSummaries.map((turn) => [turn.seq, turn]));
             const stretches = BrainStretches.cut({
-              olderSeqs: older.map((turn) => turn.seq),
+              olderSeqs: olderForSummaries.map((turn) => turn.seq),
               storedSummaries: store.loadBrainSummaries(characterId),
               maxTurns: planned.maxTurns,
             });
@@ -918,7 +936,9 @@ export class BrainRoundService {
     }
 
     const loaded = this.#scribeService.loadState(campaignId);
-    const sceneTurns = loaded.turns.filter((turn) => turn.sceneNumber === sceneNumber);
+    const sceneTurns = loaded.turns.filter(
+      (turn) => turn.sceneNumber === sceneNumber && !BrainRoundService.#isFlashbackTurn(turn),
+    );
     if (sceneTurns.length === settings.Count.None) {
       return Object.freeze({
         ran: false,
@@ -1219,10 +1239,17 @@ export class BrainRoundService {
    */
   #turnsText(witnessedTurns) {
     const historySettings = HistoryWindow.Settings;
+    const settings = BrainRoundService.Settings;
     return witnessedTurns
-      .map((turn) => turn.beats
-        .map((beat) => SpeakerLabel.line(beat, turn.role, false))
-        .join(historySettings.LineSeparator))
+      .map((turn) => {
+        const body = turn.beats
+          .map((beat) => SpeakerLabel.line(beat, turn.role, false))
+          .join(historySettings.LineSeparator);
+        if (BrainRoundService.#isFlashbackTurn(turn)) {
+          return `${settings.FlashbackTurnPrefix}${body}`;
+        }
+        return body;
+      })
       .join(historySettings.LineSeparator);
   }
 

@@ -2,6 +2,7 @@
 import { WorldsConfig } from '../config.mjs';
 import { CampaignTypeProfile } from '../engine/CampaignTypeProfile.mjs';
 import { PlayerMessageReader } from '../engine/PlayerMessageReader.mjs';
+import { TurnEngine } from '../engine/TurnEngine.mjs';
 import { CardFiling } from '../scribe/CardFiling.mjs';
 import { ScribeAnalyzer } from '../scribe/ScribeAnalyzer.mjs';
 import { ScribeAnswer } from '../scribe/ScribeAnswer.mjs';
@@ -700,6 +701,33 @@ export class Router {
       },
     }),
   });
+  static #Flashback = Object.freeze({
+    Segment: 'flashback',
+    StartSegment: 'start',
+    EndSegment: 'end',
+    SegmentCount: 5,
+    RouteIndex: 3,
+    SubRouteIndex: 4,
+    StartKeys: Object.freeze(['mode', 'povCharacterId', 'eraLabel', 'location', 'castIds', 'initialNpcs']),
+    EndKeys: Object.freeze([]),
+    StartLabel: 'flashbackStart',
+    EndLabel: 'flashbackEnd',
+    FlashbackField: 'flashback',
+    TimeLabelField: 'timeLabel',
+    ClockLockedFields: Object.freeze(['day', 'timeLabel', 'slotMinutes', 'dayOfWeek', 'sceneNumber']),
+    MethodPost: 'POST',
+    Status: Object.freeze({
+      Ok: 200,
+      BadRequest: 400,
+      Conflict: 409,
+      MethodNotAllowed: 405,
+    }),
+    Messages: Object.freeze({
+      MethodNotAllowed: 'Method not allowed.',
+      DirectFlashbackPatch: 'sceneState.flashback cannot be modified directly; use /flashback/start and /flashback/end.',
+      ClockLockedDuringFlashback: 'Present-day clock and sceneNumber cannot be changed while a flashback is active.',
+    }),
+  });
   static #SceneImages = Object.freeze({
     Segment: 'scene-images',
     DraftSegment: 'draft',
@@ -1139,6 +1167,9 @@ export class Router {
             (
               (segments.length === 4 && segments[3] === 'turns') ||
               (segments.length === 5 && segments[3] === 'turns' && segments[4] === 'regenerate') ||
+              (segments.length === Router.#Flashback.SegmentCount &&
+                segments[Router.#Flashback.RouteIndex] === Router.#Flashback.Segment &&
+                segments[Router.#Flashback.SubRouteIndex] === Router.#Flashback.EndSegment) ||
               (segments.length === 5 &&
                 segments[3] === 'memory' &&
                 (
@@ -1748,6 +1779,40 @@ export class Router {
               }
               if (body.sceneState !== undefined) {
                 this.#assertSceneStateStyles(body.sceneState);
+                if (Object.hasOwn(body.sceneState, Router.#Flashback.FlashbackField)) {
+                  const incomingFlashback = body.sceneState.flashback;
+                  const existingFlashback = existingCampaign.sceneState.flashback ?? null;
+                  const flashbackChanged =
+                    incomingFlashback === undefined ||
+                    JSON.stringify(incomingFlashback) !== JSON.stringify(existingFlashback);
+                  if (flashbackChanged) {
+                    throw this.#createHttpError(
+                      Router.#Flashback.Status.BadRequest,
+                      Router.#Flashback.Messages.DirectFlashbackPatch,
+                    );
+                  }
+                }
+                if (existingCampaign.sceneState.flashback !== null) {
+                  for (const lockedField of Router.#Flashback.ClockLockedFields) {
+                    if (!Object.hasOwn(body.sceneState, lockedField) || body.sceneState[lockedField] === undefined) {
+                      continue;
+                    }
+                    const incomingValue = body.sceneState[lockedField] ?? null;
+                    const existingValue = existingCampaign.sceneState[lockedField] ?? null;
+                    const valuesDiffer =
+                      lockedField === Router.#Flashback.TimeLabelField &&
+                      typeof incomingValue === Router.#Logging.TypeNames.String &&
+                      typeof existingValue === Router.#Logging.TypeNames.String
+                        ? incomingValue.trim().toLowerCase() !== existingValue.trim().toLowerCase()
+                        : incomingValue !== existingValue;
+                    if (valuesDiffer) {
+                      throw this.#createHttpError(
+                        Router.#Flashback.Status.Conflict,
+                        Router.#Flashback.Messages.ClockLockedDuringFlashback,
+                      );
+                    }
+                  }
+                }
                 const idsToCheck = [];
                 if (Array.isArray(body.sceneState.presentIds)) {
                   idsToCheck.push(...body.sceneState.presentIds);
@@ -2987,6 +3052,68 @@ export class Router {
           return;
         }
 
+        if (
+          segments.length === Router.#Flashback.SegmentCount &&
+          segments[Router.#Flashback.RouteIndex] === Router.#Flashback.Segment &&
+          segments[Router.#Flashback.SubRouteIndex] === Router.#Flashback.StartSegment
+        ) {
+          const flashbackConfig = Router.#Flashback;
+          if (method !== flashbackConfig.MethodPost) {
+            this.#sendJson(response, flashbackConfig.Status.MethodNotAllowed, {
+              error: flashbackConfig.Messages.MethodNotAllowed,
+            });
+            return;
+          }
+          this.#requireCampaign(campaignId);
+          const body = await Security.readJsonBody(request);
+          this.#assertAllowedKeys(body, flashbackConfig.StartKeys, flashbackConfig.StartLabel);
+          this.#requireIdleCampaign(campaignId);
+          const started = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+            return await this.#runWithAbortController(request, response, async (signal) => {
+              return await this.#turnEngine.startFlashback({
+                campaignId,
+                mode: body.mode,
+                povCharacterId: body.povCharacterId,
+                eraLabel: body.eraLabel,
+                location: body.location,
+                castIds: body.castIds,
+                initialNpcs: body.initialNpcs,
+                signal,
+              });
+            });
+          });
+          this.#sendJson(response, flashbackConfig.Status.Ok, started);
+          return;
+        }
+
+        if (
+          segments.length === Router.#Flashback.SegmentCount &&
+          segments[Router.#Flashback.RouteIndex] === Router.#Flashback.Segment &&
+          segments[Router.#Flashback.SubRouteIndex] === Router.#Flashback.EndSegment
+        ) {
+          const flashbackConfig = Router.#Flashback;
+          if (method !== flashbackConfig.MethodPost) {
+            this.#sendJson(response, flashbackConfig.Status.MethodNotAllowed, {
+              error: flashbackConfig.Messages.MethodNotAllowed,
+            });
+            return;
+          }
+          this.#requireCampaign(campaignId);
+          const body = await Security.readJsonBody(request, { allowEmpty: true });
+          this.#assertAllowedKeys(body, flashbackConfig.EndKeys, flashbackConfig.EndLabel);
+          this.#requireIdleCampaign(campaignId);
+          const ended = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+            return await this.#runWithAbortController(request, response, async (signal) => {
+              return await this.#turnEngine.endFlashback({
+                campaignId,
+                signal,
+              });
+            });
+          });
+          this.#sendJson(response, flashbackConfig.Status.Ok, ended);
+          return;
+        }
+
         if (segments.length === 5 && segments[3] === 'turns' && segments[4] === 'regenerate') {
           if (method !== 'POST') {
             this.#sendJson(response, 405, { error: 'Method not allowed.' });
@@ -2997,6 +3124,18 @@ export class Router {
           const latestRegenerable = this.#store.getLatestRegenerableTurn(campaignId);
           if (latestRegenerable === null) {
             throw this.#createHttpError(404, 'No latest turn pair available to regenerate.');
+          }
+          if (
+            latestRegenerable.assistantTurn?.directorPlan !== null &&
+            latestRegenerable.assistantTurn?.directorPlan !== undefined &&
+            typeof latestRegenerable.assistantTurn.directorPlan === Router.#Logging.TypeNames.Object &&
+            latestRegenerable.assistantTurn.directorPlan.flashbackExit !== null &&
+            latestRegenerable.assistantTurn.directorPlan.flashbackExit !== undefined
+          ) {
+            throw this.#createHttpError(
+              Router.#Flashback.Status.Conflict,
+              TurnEngine.Settings.FlashbackExitRegenerateError,
+            );
           }
           const profile = CampaignTypeProfile.for(campaign.campaignType);
           this.#assertModelsAvailable(campaignId, this.#turnAvailabilityOptions(campaignId, profile));

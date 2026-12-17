@@ -21,6 +21,7 @@ import { CampaignHookRoster } from './CampaignHookRoster.mjs';
 import { Clock } from './Clock.mjs';
 import { ContentGuidance } from './ContentGuidance.mjs';
 import { EncounterNpcRoster } from './EncounterNpcRoster.mjs';
+import { FlashbackFrame } from './FlashbackFrame.mjs';
 import { GlossaryMatcher } from './GlossaryMatcher.mjs';
 import { HistoryWindow } from './HistoryWindow.mjs';
 import { PlayerMessageReader } from './PlayerMessageReader.mjs';
@@ -248,6 +249,8 @@ export class Director {
     SoloHistoryMaxTurnsCap: 100,
     SoloHistoryTypeError: 'soloHistoryMaxTurns must be null or an integer.',
     SoloHistoryRangeError: 'soloHistoryMaxTurns must be an integer from 2 to 100.',
+    NextUniqueSceneTypeError: 'nextUniqueSceneNumber must be null or a positive integer.',
+    NumberType: 'number',
     GlossaryHaystackTurns: 4,
     DefaultReplyReserve: 3000,
     SummaryMaxLength: 220,
@@ -622,7 +625,7 @@ export class Director {
   }
 
   /**
-   * @param {{campaign: object, characters: readonly object[], preState: object, recentTurns?: readonly object[], turnInput: string, addressedPlayerText?: string | null, mode: string, continueScene?: boolean, includePlayer?: boolean, playerHeader?: {rawHeader: string} | null, oocNudge?: string | null, gateCorrection?: string | null, encounterRoll: object, openThreadTitles?: readonly string[], glossaryEntries?: readonly object[], glossaryDomains?: readonly string[], campaignHooks?: readonly object[], wantLines?: readonly {slug: string, text: string}[], preferenceLines?: readonly {slug: string, text: string}[], ruleLines?: readonly string[], overruleLines?: readonly string[], encounterNpcs?: readonly object[], encounterConfig?: EncounterConfig | Record<string, unknown> | null, priorSituation?: string, model: string, client: object, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, refusalPolicy?: string | null, fallbackModel?: string | null, fallbackSampling?: {temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null} | null, modelCatalog?: {contextLength: (modelId: string) => number | null} | null, store?: object | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, signal?: AbortSignal | null, maxResponders?: number | null, replyReserve?: number | null, soloHistoryMaxTurns?: number | null, budget?: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean} | null}} [options]
+   * @param {{campaign: object, characters: readonly object[], preState: object, recentTurns?: readonly object[], turnInput: string, addressedPlayerText?: string | null, mode: string, continueScene?: boolean, includePlayer?: boolean, playerHeader?: {rawHeader: string} | null, oocNudge?: string | null, gateCorrection?: string | null, encounterRoll: object, openThreadTitles?: readonly string[], glossaryEntries?: readonly object[], glossaryDomains?: readonly string[], campaignHooks?: readonly object[], wantLines?: readonly {slug: string, text: string}[], preferenceLines?: readonly {slug: string, text: string}[], ruleLines?: readonly string[], overruleLines?: readonly string[], encounterNpcs?: readonly object[], encounterConfig?: EncounterConfig | Record<string, unknown> | null, priorSituation?: string, flashbackFrame?: {mode: string, povName: string, eraLabel?: string, location: string} | null, nextUniqueSceneNumber?: number | null, model: string, client: object, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, refusalPolicy?: string | null, fallbackModel?: string | null, fallbackSampling?: {temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null} | null, modelCatalog?: {contextLength: (modelId: string) => number | null} | null, store?: object | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, signal?: AbortSignal | null, maxResponders?: number | null, replyReserve?: number | null, soloHistoryMaxTurns?: number | null, budget?: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean} | null}} [options]
    * @returns {Promise<Readonly<{plan: object, nextState: object, spendIds: readonly string[]}>>}
    * @throws {Error}
    */
@@ -657,6 +660,8 @@ export class Director {
       encounterNpcs = [],
       encounterConfig = null,
       priorSituation = settings.EmptyText,
+      flashbackFrame = null,
+      nextUniqueSceneNumber = null,
       model,
       client,
       temperature = null,
@@ -785,6 +790,15 @@ export class Director {
     }
     if (typeof priorSituation !== 'string') {
       throw new TypeError('priorSituation must be a string.');
+    }
+    const flashbackFrameBlock = FlashbackFrame.formatBlock(flashbackFrame);
+    if (nextUniqueSceneNumber !== null) {
+      if (typeof nextUniqueSceneNumber !== settings.NumberType) {
+        throw new TypeError(settings.NextUniqueSceneTypeError);
+      }
+      if (!Number.isInteger(nextUniqueSceneNumber) || nextUniqueSceneNumber < settings.One) {
+        throw new RangeError(settings.NextUniqueSceneTypeError);
+      }
     }
     if (typeof model !== 'string' || model.trim().length === 0) {
       throw new RangeError('model must be a non-empty string.');
@@ -1106,6 +1120,9 @@ export class Director {
         if (playerSummaryText.length > 0) {
           soloFixedBefore.push(`PLAYER CHARACTER:\n${playerSummaryText}`);
         }
+        if (flashbackFrameBlock.length > settings.Zero) {
+          soloFixedBefore.push(flashbackFrameBlock);
+        }
         soloFixedBefore.push(
           Director.#formatSceneStateSection(
             preState,
@@ -1341,6 +1358,9 @@ export class Director {
         }
         if (overruleLines.length > 0) {
           fixedBeforeHistory.push(`${settings.PlayerOverrulesHeader}${overruleLines.join(settings.LineSeparator)}`);
+        }
+        if (flashbackFrameBlock.length > settings.Zero) {
+          fixedBeforeHistory.push(flashbackFrameBlock);
         }
         fixedBeforeHistory.push(
           Director.#formatSceneStateSection(preState, {
@@ -1674,7 +1694,10 @@ export class Director {
         const sceneTag = sceneTags[0];
         const rawChanged = sceneTag.attributes[settings.Attr.Changed];
         sceneChanged = typeof rawChanged === 'string' && rawChanged.trim().toLowerCase() === settings.Bool.Yes;
-        sceneNumber = sceneChanged ? preState.sceneNumber + 1 : preState.sceneNumber;
+        const nextSceneOnChange = nextUniqueSceneNumber !== null
+          ? nextUniqueSceneNumber
+          : preState.sceneNumber + settings.One;
+        sceneNumber = sceneChanged ? nextSceneOnChange : preState.sceneNumber;
 
         const sceneParts = sceneTag.body.split(settings.PipeSeparator).map((part) => part.trim());
         if (sceneParts.length > 0 && sceneParts[0].length > 0) {

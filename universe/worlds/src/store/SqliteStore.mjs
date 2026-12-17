@@ -966,6 +966,47 @@ export class SqliteStore {
       last_book_pass_scene = excluded.last_book_pass_scene,
       dirty = excluded.dirty,
       updated_at = excluded.updated_at`,
+    BeatSegment: Object.freeze({
+      OptionsLabel: 'replaceAssistantBeatSegment options',
+      AllowedKeys: Object.freeze([
+        'campaignId',
+        'turnId',
+        'replaceStartIndex',
+        'replaceCount',
+        'replacementBeats',
+        'rawText',
+        'truncated',
+        'spendIds',
+      ]),
+      TurnIdField: 'turnId',
+      ReplacementOwner: 'replacement',
+      MindPacketLabel: 'beat.mindPacket',
+      NumberType: 'number',
+      NonNegativeIntError: 'replaceStartIndex must be a non-negative integer.',
+      PositiveIntError: 'replaceCount must be a positive integer.',
+      BeatsArrayError: 'replacementBeats must be a non-empty array.',
+      RawTextTypeError: 'rawText must be a string.',
+      TruncatedTypeError: 'truncated must be a boolean.',
+      StaleTurnError: 'Target turn is no longer the latest regenerable assistant turn.',
+      RangeOutOfBoundsError: 'replaceStartIndex and replaceCount exceed existing beats length.',
+      CharacterWrongCampaignPrefix: 'Character does not belong to campaign: ',
+      UnableToLinkSpendPrefix: 'Unable to link spend entry: ',
+      SelectBeatsSql: 'SELECT * FROM beats WHERE turn_id = ? ORDER BY seq ASC',
+      SelectCharacterCampaignSql: 'SELECT campaign_id FROM characters WHERE id = ?',
+      UpdateBeatInPlaceSql: `UPDATE beats
+        SET speaker_type = ?, character_id = ?, speaker_name = ?, text = ?, mind_packet_json = ?
+        WHERE id = ? AND turn_id = ?`,
+      DeleteBeatByIdSql: 'DELETE FROM beats WHERE turn_id = ? AND id = ?',
+      UpdateBeatSeqSql: 'UPDATE beats SET seq = ? WHERE turn_id = ? AND id = ?',
+      InsertBeatSql: `INSERT INTO beats (
+        id, turn_id, seq, speaker_type, character_id, speaker_name, text, witness_ids_json, mind_packet_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      UpdateTurnSql: 'UPDATE turns SET raw_text = ?, truncated = ? WHERE id = ? AND campaign_id = ?',
+      DeleteFindingsSql: 'DELETE FROM findings WHERE campaign_id = ? AND turn_id = ?',
+      LinkSpendSql: `UPDATE spend_log
+        SET turn_id = ?, campaign_id = COALESCE(campaign_id, ?)
+        WHERE id = ? AND turn_id IS NULL AND (campaign_id = ? OR campaign_id IS NULL)`,
+    }),
     /**
      * @returns {RegExp}
      */
@@ -5676,6 +5717,199 @@ export class SqliteStore {
       const beatsByTurnId = this.#loadBeatsForTurnIds([beatRow.turn_id]);
       const sceneImagesByTurnId = this.#loadSceneImagesForTurnIds(campaignId, [beatRow.turn_id]);
       return this.#mapTurn(updatedTurnRow, beatsByTurnId.get(beatRow.turn_id), sceneImagesByTurnId.get(beatRow.turn_id));
+    });
+  }
+
+  /**
+   * @param {{campaignId: string, turnId: string, replaceStartIndex: number, replaceCount: number, replacementBeats: ReadonlyArray<{speakerType: string, characterId?: string | null, speakerName: string, text: string, witnessIds?: ReadonlyArray<string>, mindPacket?: object | null}>, rawText: string, truncated: boolean, spendIds?: ReadonlyArray<string>}} [options]
+   * @returns {object}
+   * @throws {TypeError | RangeError | ConflictError}
+   */
+  replaceAssistantBeatSegment(options = {}) {
+    const settings = SqliteStore.Settings;
+    const beatSegment = settings.BeatSegment;
+    PlainObjectCheck.assert(options, beatSegment.OptionsLabel, beatSegment.AllowedKeys);
+    const {
+      campaignId,
+      turnId,
+      replaceStartIndex,
+      replaceCount,
+      replacementBeats,
+      rawText,
+      truncated,
+      spendIds = settings.EmptyBeats,
+    } = options;
+
+    this.#validateNonEmptyString(campaignId, settings.CampaignIdField);
+    this.#validateNonEmptyString(turnId, beatSegment.TurnIdField);
+    if (typeof replaceStartIndex !== beatSegment.NumberType) {
+      throw new TypeError(beatSegment.NonNegativeIntError);
+    }
+    if (!Number.isInteger(replaceStartIndex) || replaceStartIndex < settings.Zero) {
+      throw new RangeError(beatSegment.NonNegativeIntError);
+    }
+    if (typeof replaceCount !== beatSegment.NumberType) {
+      throw new TypeError(beatSegment.PositiveIntError);
+    }
+    if (!Number.isInteger(replaceCount) || replaceCount < settings.One) {
+      throw new RangeError(beatSegment.PositiveIntError);
+    }
+    if (!Array.isArray(replacementBeats)) {
+      throw new TypeError(beatSegment.BeatsArrayError);
+    }
+    if (replacementBeats.length === settings.Zero) {
+      throw new RangeError(beatSegment.BeatsArrayError);
+    }
+    if (typeof rawText !== settings.StringType) {
+      throw new TypeError(beatSegment.RawTextTypeError);
+    }
+    if (typeof truncated !== settings.BooleanType) {
+      throw new TypeError(beatSegment.TruncatedTypeError);
+    }
+    const validSpendIds = this.#validateStringArray(spendIds, settings.FlashbackFields.SpendIds);
+
+    return this.#runTransaction(() => {
+      const latestRegenerable = this.getLatestRegenerableTurn(campaignId);
+      if (
+        latestRegenerable === null ||
+        latestRegenerable.assistantTurn === null ||
+        latestRegenerable.assistantTurn.id !== turnId
+      ) {
+        throw new ConflictError(beatSegment.StaleTurnError);
+      }
+
+      const existingRows = this.#db.prepare(beatSegment.SelectBeatsSql).all(turnId);
+      if (replaceStartIndex + replaceCount > existingRows.length) {
+        throw new RangeError(beatSegment.RangeOutOfBoundsError);
+      }
+
+      const checkCharCampaignStmt = this.#db.prepare(beatSegment.SelectCharacterCampaignSql);
+      const defaultWitnessIds = latestRegenerable.assistantTurn.witnessIds;
+      const normalizedReplacements = replacementBeats.map((rawBeat) => {
+        const validatedBeat = this.#validateTurnBeat(
+          rawBeat,
+          beatSegment.ReplacementOwner,
+          defaultWitnessIds,
+        );
+        const mindPacket = rawBeat.mindPacket === undefined ? null : rawBeat.mindPacket;
+        if (mindPacket !== null) {
+          PlainObjectCheck.assert(mindPacket, beatSegment.MindPacketLabel);
+        }
+        if (validatedBeat.characterId !== null) {
+          const charRow = checkCharCampaignStmt.get(validatedBeat.characterId);
+          if (charRow !== undefined && charRow.campaign_id !== campaignId) {
+            throw new RangeError(`${beatSegment.CharacterWrongCampaignPrefix}${validatedBeat.characterId}`);
+          }
+        }
+        return {
+          ...validatedBeat,
+          mindPacketJson: mindPacket === null ? null : JSON.stringify(mindPacket),
+        };
+      });
+
+      if (replaceCount === settings.One && normalizedReplacements.length === settings.One) {
+        const existingRow = existingRows[replaceStartIndex];
+        const nextBeat = normalizedReplacements[settings.Zero];
+        this.#db.prepare(beatSegment.UpdateBeatInPlaceSql).run(
+          nextBeat.speakerType,
+          nextBeat.characterId,
+          nextBeat.speakerName,
+          nextBeat.text,
+          nextBeat.mindPacketJson,
+          existingRow.id,
+          turnId,
+        );
+      } else {
+        const replacedRows = existingRows.slice(replaceStartIndex, replaceStartIndex + replaceCount);
+        const originalNarratorRow = replacedRows.find((row) => row.speaker_type === SpeakerType.Narrator);
+        let reusableNarratorId = originalNarratorRow !== undefined ? originalNarratorRow.id : null;
+        const finalCount = existingRows.length - replaceCount + normalizedReplacements.length;
+        const remainingEntries = [];
+        for (let prefixIndex = settings.Zero; prefixIndex < replaceStartIndex; prefixIndex += settings.One) {
+          const prefixRow = existingRows[prefixIndex];
+          remainingEntries.push({
+            id: prefixRow.id,
+            prevSeq: Number(prefixRow.seq),
+            finalSeq: prefixIndex + settings.One,
+          });
+        }
+        for (
+          let suffixIndex = replaceStartIndex + replaceCount;
+          suffixIndex < existingRows.length;
+          suffixIndex += settings.One
+        ) {
+          const suffixRow = existingRows[suffixIndex];
+          remainingEntries.push({
+            id: suffixRow.id,
+            prevSeq: Number(suffixRow.seq),
+            finalSeq: suffixIndex - replaceCount + normalizedReplacements.length + settings.One,
+          });
+        }
+
+        const deleteStmt = this.#db.prepare(beatSegment.DeleteBeatByIdSql);
+        for (const replacedRow of replacedRows) {
+          deleteStmt.run(turnId, replacedRow.id);
+        }
+
+        if (remainingEntries.length > settings.Zero) {
+          const maxRemainingSeq = remainingEntries.reduce(
+            (maxSeq, entry) => Math.max(maxSeq, entry.prevSeq),
+            settings.Zero,
+          );
+          const tempOffset = Math.max(maxRemainingSeq, finalCount) + settings.One;
+          const updateSeqStmt = this.#db.prepare(beatSegment.UpdateBeatSeqSql);
+          for (const entry of remainingEntries) {
+            updateSeqStmt.run(tempOffset + entry.finalSeq, turnId, entry.id);
+          }
+          for (const entry of remainingEntries) {
+            updateSeqStmt.run(entry.finalSeq, turnId, entry.id);
+          }
+        }
+
+        const insertBeatStmt = this.#db.prepare(beatSegment.InsertBeatSql);
+        for (let insertOffset = settings.Zero; insertOffset < normalizedReplacements.length; insertOffset += settings.One) {
+          const nextBeat = normalizedReplacements[insertOffset];
+          let beatId;
+          if (reusableNarratorId !== null && nextBeat.speakerType === SpeakerType.Narrator) {
+            beatId = reusableNarratorId;
+            reusableNarratorId = null;
+          } else {
+            beatId = randomUUID();
+          }
+          insertBeatStmt.run(
+            beatId,
+            turnId,
+            replaceStartIndex + insertOffset + settings.One,
+            nextBeat.speakerType,
+            nextBeat.characterId,
+            nextBeat.speakerName,
+            nextBeat.text,
+            JSON.stringify(nextBeat.witnessIds),
+            nextBeat.mindPacketJson,
+          );
+        }
+      }
+
+      this.#db.prepare(beatSegment.UpdateTurnSql).run(
+        rawText,
+        truncated ? settings.One : settings.Zero,
+        turnId,
+        campaignId,
+      );
+      this.#db.prepare(beatSegment.DeleteFindingsSql).run(campaignId, turnId);
+
+      if (validSpendIds.length > settings.Zero) {
+        const linkSpendStmt = this.#db.prepare(beatSegment.LinkSpendSql);
+        for (const spendId of validSpendIds) {
+          const linkResult = linkSpendStmt.run(turnId, campaignId, spendId, campaignId);
+          if (Number(linkResult.changes) !== settings.One) {
+            throw new RangeError(`${beatSegment.UnableToLinkSpendPrefix}${spendId}`);
+          }
+        }
+      }
+
+      this.#bumpChangeSeq();
+      return this.getTurn(campaignId, turnId);
     });
   }
 

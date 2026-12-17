@@ -44,6 +44,13 @@ export class WorldsApi {
     Segment: 'hooks',
   });
 
+  static BeatRegenerate = Object.freeze({
+    MethodPost: 'POST',
+    CampaignsPrefix: '/api/campaigns/',
+    TurnsLatestBeatsInfix: '/turns/latest/beats/',
+    RegenerateSuffix: '/regenerate',
+  });
+
   static Protocol = Object.freeze({
     Method: 'GET',
     Root: '/api',
@@ -1225,6 +1232,22 @@ export class WorldsApi {
    */
   async regenerateLastTurn(campaignId, { onEvent, signal = null } = {}) {
     await this.#openSse('POST', `/api/campaigns/${encodeURIComponent(campaignId)}/turns/regenerate`, {
+      onEvent,
+      signal,
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} beatId
+   * @param {{onEvent: (payload: {event: string, data: unknown}) => void | Promise<void>, signal?: AbortSignal | null}} [options]
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  async regenerateBeat(campaignId, beatId, { onEvent, signal = null } = {}) {
+    const config = WorldsApi.BeatRegenerate;
+    const path = `${config.CampaignsPrefix}${encodeURIComponent(campaignId)}${config.TurnsLatestBeatsInfix}${encodeURIComponent(beatId)}${config.RegenerateSuffix}`;
+    await this.#openSse(config.MethodPost, path, {
       onEvent,
       signal,
     });

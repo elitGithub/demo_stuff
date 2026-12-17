@@ -32,6 +32,7 @@ import { EntryState } from '../store/enums/EntryState.mjs';
 import { FindingStatus } from '../store/enums/FindingStatus.mjs';
 import { LoreCategory } from '../store/enums/LoreCategory.mjs';
 import { SceneStyle } from '../store/enums/SceneStyle.mjs';
+import { SpeakerType } from '../store/enums/SpeakerType.mjs';
 import { TurnMode } from '../store/enums/TurnMode.mjs';
 import { ModelCatalog } from '../openrouter/ModelCatalog.mjs';
 import { ReplyLogAction } from '../openrouter/ReplyLogAction.mjs';
@@ -465,7 +466,25 @@ export class Router {
     ContinueSceneTextError: 'continueScene turns must not include player message text.',
     ContinueSceneModeError: 'continueScene requires normal mode.',
     StatusBadRequest: 400,
+    StatusNotFound: 404,
+    StatusMethodNotAllowed: 405,
+    StatusConflict: 409,
     EmptyText: '',
+    LatestSegment: 'latest',
+    BeatsSegment: 'beats',
+    RegenerateSegment: 'regenerate',
+    SegmentCountBeatRegenerate: 8,
+    TurnsSegmentIndex: 3,
+    LatestSegmentIndex: 4,
+    BeatsSegmentIndex: 5,
+    BeatIdSegmentIndex: 6,
+    RegenerateSegmentIndex: 7,
+    Zero: 0,
+    NoLatestTurnRegenerateError: 'No latest turn pair available to regenerate.',
+    BeatNotFoundPrefix: 'Beat not found on latest turn: ',
+    SlotLabelPrefix: 'the ',
+    SlotLabelSuffix: ' slot',
+    OverrideLabelSuffix: '\'s model override',
   });
   static #Muse = Object.freeze({
     Segment: 'muse',
@@ -1168,6 +1187,7 @@ export class Router {
             (
               (segments.length === 4 && segments[3] === 'turns') ||
               (segments.length === 5 && segments[3] === 'turns' && segments[4] === 'regenerate') ||
+              Router.#isBeatRegenerateRoute(segments) ||
               (segments.length === Router.#Flashback.SegmentCount &&
                 segments[Router.#Flashback.RouteIndex] === Router.#Flashback.Segment &&
                 segments[Router.#Flashback.SubRouteIndex] === Router.#Flashback.EndSegment) ||
@@ -3116,28 +3136,17 @@ export class Router {
         }
 
         if (segments.length === 5 && segments[3] === 'turns' && segments[4] === 'regenerate') {
-          if (method !== 'POST') {
-            this.#sendJson(response, 405, { error: 'Method not allowed.' });
+          if (method !== Router.#Turn.MethodPost) {
+            this.#sendJson(response, Router.#Turn.StatusMethodNotAllowed, { error: Router.#Turn.MethodNotAllowed });
             return;
           }
           const campaign = this.#requireCampaign(campaignId);
           await Security.readJsonBody(request, { allowEmpty: true });
           const latestRegenerable = this.#store.getLatestRegenerableTurn(campaignId);
           if (latestRegenerable === null) {
-            throw this.#createHttpError(404, 'No latest turn pair available to regenerate.');
+            throw this.#createHttpError(Router.#Turn.StatusNotFound, Router.#Turn.NoLatestTurnRegenerateError);
           }
-          if (
-            latestRegenerable.assistantTurn?.directorPlan !== null &&
-            latestRegenerable.assistantTurn?.directorPlan !== undefined &&
-            typeof latestRegenerable.assistantTurn.directorPlan === Router.#Logging.TypeNames.Object &&
-            latestRegenerable.assistantTurn.directorPlan.flashbackExit !== null &&
-            latestRegenerable.assistantTurn.directorPlan.flashbackExit !== undefined
-          ) {
-            throw this.#createHttpError(
-              Router.#Flashback.Status.Conflict,
-              TurnEngine.Settings.FlashbackExitRegenerateError,
-            );
-          }
+          this.#assertNotFlashbackExitTurn(latestRegenerable);
           const profile = CampaignTypeProfile.for(campaign.campaignType);
           this.#assertModelsAvailable(campaignId, this.#turnAvailabilityOptions(campaignId, profile));
           this.#requireIdleCampaign(campaignId);
@@ -3146,6 +3155,92 @@ export class Router {
             await this.#runSseStream(request, response, async (signal, emit) => {
               return await this.#turnEngine.regenerateLastTurn({
                 campaignId,
+                signal,
+                emit,
+              });
+            }, { sendTurnDone: true, campaignId });
+          });
+          return;
+        }
+
+        if (Router.#isBeatRegenerateRoute(segments)) {
+          if (method !== Router.#Turn.MethodPost) {
+            this.#sendJson(response, Router.#Turn.StatusMethodNotAllowed, { error: Router.#Turn.MethodNotAllowed });
+            return;
+          }
+          this.#requireCampaign(campaignId);
+          await Security.readJsonBody(request, { allowEmpty: true });
+          const latestRegenerable = this.#store.getLatestRegenerableTurn(campaignId);
+          if (latestRegenerable === null) {
+            throw this.#createHttpError(Router.#Turn.StatusNotFound, Router.#Turn.NoLatestTurnRegenerateError);
+          }
+          this.#assertNotFlashbackExitTurn(latestRegenerable);
+
+          const beatId = segments[Router.#Turn.BeatIdSegmentIndex];
+          const targetBeat = latestRegenerable.assistantTurn.beats.find((beat) => beat.id === beatId);
+          if (targetBeat === undefined) {
+            throw this.#createHttpError(
+              Router.#Turn.StatusNotFound,
+              `${Router.#Turn.BeatNotFoundPrefix}${beatId}`,
+            );
+          }
+
+          const isEligibleNarrator = targetBeat.speakerType === SpeakerType.Narrator;
+          const isEligibleCast =
+            targetBeat.speakerType === SpeakerType.Character &&
+            typeof targetBeat.characterId === Router.#Logging.TypeNames.String &&
+            targetBeat.characterId.trim().length > Router.#Turn.Zero;
+          if (!isEligibleNarrator && !isEligibleCast) {
+            throw this.#createHttpError(
+              Router.#Turn.StatusConflict,
+              TurnEngine.Settings.RegenerateBeatIneligibleError,
+            );
+          }
+
+          const resolvedModels = CampaignModelSettings.resolveForCampaign(this.#store, campaignId).models;
+          let targetModelId;
+          let targetModelLabel;
+          if (isEligibleNarrator) {
+            const composerSlot = CampaignModelSettings.Settings.SlotNames.Composer;
+            targetModelId = resolvedModels[composerSlot];
+            targetModelLabel = `${Router.#Turn.SlotLabelPrefix}${composerSlot}${Router.#Turn.SlotLabelSuffix}`;
+          } else {
+            const targetCharacter = this.#store.getCharacter(campaignId, targetBeat.characterId);
+            if (targetCharacter === null || targetCharacter.archived === true) {
+              throw this.#createHttpError(
+                Router.#Turn.StatusConflict,
+                `${TurnEngine.Settings.RegenerateBeatArchivedCharPrefix}${targetBeat.speakerName}`,
+              );
+            }
+            const rawOverride = typeof targetCharacter.modelOverride === Router.#Logging.TypeNames.String
+              ? targetCharacter.modelOverride.trim()
+              : Router.#Turn.EmptyText;
+            if (rawOverride.length > Router.#Turn.Zero) {
+              targetModelId = rawOverride;
+              targetModelLabel = `${targetCharacter.name}${Router.#Turn.OverrideLabelSuffix}`;
+            } else {
+              targetModelId = resolvedModels[targetCharacter.tier];
+              targetModelLabel = `${Router.#Turn.SlotLabelPrefix}${targetCharacter.tier}${Router.#Turn.SlotLabelSuffix}`;
+            }
+          }
+
+          const blockingMessage =
+            typeof this.#modelAvailability.blockingMessageForModel === Router.#Logging.TypeNames.Function
+              ? this.#modelAvailability.blockingMessageForModel({
+                  modelId: targetModelId,
+                  label: targetModelLabel,
+                })
+              : null;
+          if (blockingMessage !== null) {
+            throw this.#createHttpError(Router.#Turn.StatusConflict, blockingMessage);
+          }
+          this.#requireIdleCampaign(campaignId);
+
+          await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+            await this.#runSseStream(request, response, async (signal, emit) => {
+              return await this.#turnEngine.regenerateBeat({
+                campaignId,
+                beatId,
                 signal,
                 emit,
               });
@@ -5456,6 +5551,42 @@ export class Router {
       slots,
       includeOverrides: profile.usesCharacterBrains,
     };
+  }
+
+  /**
+   * @param {ReadonlyArray<string>} segments
+   * @returns {boolean}
+   */
+  static #isBeatRegenerateRoute(segments) {
+    const turn = Router.#Turn;
+    return (
+      segments.length === turn.SegmentCountBeatRegenerate &&
+      segments[turn.TurnsSegmentIndex] === turn.Segment &&
+      segments[turn.LatestSegmentIndex] === turn.LatestSegment &&
+      segments[turn.BeatsSegmentIndex] === turn.BeatsSegment &&
+      segments[turn.BeatIdSegmentIndex].length > turn.Zero &&
+      segments[turn.RegenerateSegmentIndex] === turn.RegenerateSegment
+    );
+  }
+
+  /**
+   * @param {{assistantTurn?: {directorPlan?: {flashbackExit?: unknown} | null} | null}} latestRegenerable
+   * @returns {void}
+   * @throws {Error}
+   */
+  #assertNotFlashbackExitTurn(latestRegenerable) {
+    if (
+      latestRegenerable.assistantTurn?.directorPlan !== null &&
+      latestRegenerable.assistantTurn?.directorPlan !== undefined &&
+      typeof latestRegenerable.assistantTurn.directorPlan === Router.#Logging.TypeNames.Object &&
+      latestRegenerable.assistantTurn.directorPlan.flashbackExit !== null &&
+      latestRegenerable.assistantTurn.directorPlan.flashbackExit !== undefined
+    ) {
+      throw this.#createHttpError(
+        Router.#Turn.StatusConflict,
+        TurnEngine.Settings.FlashbackExitRegenerateError,
+      );
+    }
   }
 
   /**

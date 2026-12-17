@@ -1,4 +1,5 @@
 import { CampaignModelSettings } from '../store/CampaignModelSettings.mjs';
+import { PlainObjectCheck } from '../store/PlainObjectCheck.mjs';
 import { ModelAvailability } from './ModelAvailability.mjs';
 import { ModelCatalog } from './ModelCatalog.mjs';
 
@@ -12,6 +13,11 @@ export class ModelAvailabilityService {
   static #Message = Object.freeze({
     MissingDirectorModel: 'Director model is not configured.',
     EmptyText: '',
+    BlockingMessageOptionsLabel: 'blockingMessageForModel options',
+    BlockingMessageAllowedKeys: Object.freeze(['modelId', 'label']),
+    LabelTypeError: 'label must be a string.',
+    LabelEmptyError: 'label must be a non-empty string.',
+    ModelIdTypeError: 'modelId must be null, undefined, or a string.',
   });
 
   #modelCatalog;
@@ -151,6 +157,47 @@ export class ModelAvailabilityService {
       return null;
     }
     return `Refused: ${parts.join('; ')}. Change it in Settings or the character window.`;
+  }
+
+  /**
+   * @param {{modelId?: string | null, label?: string}} [options]
+   * @returns {string | null}
+   * @throws {TypeError | RangeError}
+   */
+  blockingMessageForModel(options = {}) {
+    const settings = CampaignModelSettings.Settings;
+    const messages = ModelAvailabilityService.#Message;
+    PlainObjectCheck.assert(
+      options,
+      messages.BlockingMessageOptionsLabel,
+      messages.BlockingMessageAllowedKeys,
+    );
+    const { modelId, label } = options;
+    if (typeof label !== settings.TypeNames.String) {
+      throw new TypeError(messages.LabelTypeError);
+    }
+    const trimmedLabel = label.trim();
+    if (trimmedLabel.length === settings.Zero) {
+      throw new RangeError(messages.LabelEmptyError);
+    }
+    if (
+      modelId !== undefined &&
+      modelId !== null &&
+      typeof modelId !== settings.TypeNames.String
+    ) {
+      throw new TypeError(messages.ModelIdTypeError);
+    }
+    const trimmedModelId = typeof modelId === settings.TypeNames.String
+      ? modelId.trim()
+      : messages.EmptyText;
+    if (
+      trimmedModelId.length === settings.Zero ||
+      this.#modelCatalog.modelStatus(trimmedModelId) !== ModelAvailability.Unserved
+    ) {
+      return null;
+    }
+    const checkedAt = this.#modelCatalog.modelCheckedAt(trimmedModelId);
+    return `Refused: ${trimmedLabel} uses ${trimmedModelId}, which no OpenRouter provider serves (checked ${checkedAt}). Change it in Settings or the character window.`;
   }
 
   /**

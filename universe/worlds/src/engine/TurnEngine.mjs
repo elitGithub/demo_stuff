@@ -18,6 +18,7 @@ import { AbortError } from '../store/AbortError.mjs';
 import { CampaignModelSettings } from '../store/CampaignModelSettings.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
 import { ConflictError } from '../store/ConflictError.mjs';
+import { PlainObjectCheck } from '../store/PlainObjectCheck.mjs';
 import { BusyLevel } from '../store/enums/BusyLevel.mjs';
 import { CharacterTier } from '../store/enums/CharacterTier.mjs';
 import { ContentCeiling } from '../store/enums/ContentCeiling.mjs';
@@ -289,6 +290,18 @@ export class TurnEngine {
     FlashbackPlayerAbsentBareInputError: 'The player character is not in this flashback. Use @: narration, @Name: lines, Go on..., or end the flashback to comment in the present.',
     FlashbackExitRegenerateError: 'Flashback summary turns cannot be regenerated; edit the beat inline or delete it to return to the flashback.',
     FlashbackSummaryModelError: 'Neither Scribe nor Director model is configured for flashback summary.',
+    RegenerateBeatOptionsLabel: 'regenerateBeat options',
+    RegenerateBeatOptionKeys: Object.freeze(['campaignId', 'beatId', 'signal', 'emit']),
+    BeatIdTypeError: 'beatId must be a string.',
+    BeatIdEmptyError: 'beatId must be a non-empty string.',
+    EmitTypeError: 'emit must be null or a function.',
+    RegenerateNoLatestTurnError: 'Cannot regenerate: latest turns do not form a regenerable turn.',
+    RegenerateMissingPreStateError: 'Cannot regenerate: missing sceneStateBefore snapshot on latest turn.',
+    RegenerateBeatNotFoundPrefix: 'Beat not found on latest turn: ',
+    RegenerateBeatIneligibleError: 'Only cast character beats and narrator beats can be regenerated.',
+    RegenerateBeatArchivedCharPrefix: 'Cannot regenerate beat for missing or archived character: ',
+    RegenerateNarratorOrderError: 'Narrator beat cannot be regenerated after cast beats.',
+    ComposerModelMissingError: 'Narrator model is not configured.',
   });
 
   #store;
@@ -838,6 +851,720 @@ export class TurnEngine {
     }
   }
 
+  /**
+   * @param {{campaignId: string, beatId: string, signal?: AbortSignal | null, emit?: ((payload: {event: string, data: unknown}) => void | Promise<void>) | null}} [options]
+   * @returns {Promise<Readonly<{userTurn: object | null, assistantTurn: object, sceneState: object, plan: object | null, truncated: boolean, bookkeepingPending: boolean, hooks: ReadonlyArray<object>, warnings: ReadonlyArray<string>, encounterNpcs?: ReadonlyArray<object>}>>}
+   * @throws {TypeError | RangeError | ConflictError | Error}
+   */
+  async regenerateBeat(options = {}) {
+    const engineSettings = TurnEngine.Settings;
+    PlainObjectCheck.assert(
+      options,
+      engineSettings.RegenerateBeatOptionsLabel,
+      engineSettings.RegenerateBeatOptionKeys,
+    );
+    const {
+      campaignId,
+      beatId,
+      signal = null,
+      emit = null,
+    } = options;
+
+    this.#acquireLock(campaignId);
+    try {
+      if (typeof beatId !== engineSettings.StringType) {
+        throw new TypeError(engineSettings.BeatIdTypeError);
+      }
+      if (beatId.trim().length === engineSettings.Zero) {
+        throw new RangeError(engineSettings.BeatIdEmptyError);
+      }
+      AbortError.requireSignal(signal);
+      if (emit !== null && typeof emit !== engineSettings.FunctionType) {
+        throw new TypeError(engineSettings.EmitTypeError);
+      }
+
+      this.#throwIfAborted(signal);
+      await this.abortBookkeeping(campaignId);
+      this.#throwIfAborted(signal);
+
+      const latestRegenerable = this.#store.getLatestRegenerableTurn(campaignId);
+      if (latestRegenerable === null) {
+        throw new Error(engineSettings.RegenerateNoLatestTurnError);
+      }
+
+      const isStandalone = latestRegenerable.kind === engineSettings.RegenerableKind.StandaloneEncounter;
+      const { userTurn, assistantTurn } = latestRegenerable;
+      const directorPlan =
+        assistantTurn.directorPlan !== null &&
+        assistantTurn.directorPlan !== undefined &&
+        typeof assistantTurn.directorPlan === engineSettings.ObjectType
+          ? assistantTurn.directorPlan
+          : null;
+      if (
+        directorPlan !== null &&
+        directorPlan.flashbackExit !== null &&
+        directorPlan.flashbackExit !== undefined
+      ) {
+        throw new ConflictError(engineSettings.FlashbackExitRegenerateError);
+      }
+
+      const preState = isStandalone
+        ? assistantTurn.sceneStateBefore
+        : (assistantTurn.sceneStateBefore ?? userTurn.sceneStateBefore);
+      if (preState === null || typeof preState !== engineSettings.ObjectType) {
+        throw new Error(engineSettings.RegenerateMissingPreStateError);
+      }
+
+      const targetIndex = assistantTurn.beats.findIndex((beat) => beat.id === beatId);
+      if (targetIndex < engineSettings.Zero) {
+        throw new RangeError(`${engineSettings.RegenerateBeatNotFoundPrefix}${beatId}`);
+      }
+      const targetBeat = assistantTurn.beats[targetIndex];
+      const isEligibleNarrator = targetBeat.speakerType === SpeakerType.Narrator;
+      const isEligibleCast =
+        targetBeat.speakerType === SpeakerType.Character &&
+        typeof targetBeat.characterId === engineSettings.StringType &&
+        targetBeat.characterId.trim().length > engineSettings.Zero;
+      if (!isEligibleNarrator && !isEligibleCast) {
+        throw new ConflictError(engineSettings.RegenerateBeatIneligibleError);
+      }
+
+      const snapshot = this.#loadCampaignSnapshot(campaignId);
+      const { campaign, settings, allCharacters, allTurns } = snapshot;
+      const profile = CampaignTypeProfile.for(campaign.campaignType);
+      const nonArchivedChars = allCharacters.filter((character) => !character.archived);
+      const nonArchivedById = new Map(nonArchivedChars.map((character) => [character.id, character]));
+      const matchedPlayer = campaign.playerCharacterId
+        ? nonArchivedById.get(campaign.playerCharacterId)
+        : undefined;
+      const playerChar = matchedPlayer === undefined ? null : matchedPlayer;
+      const playerName = playerChar === null ? null : playerChar.name;
+
+      let targetCharacter = null;
+      let brainModel = null;
+      if (isEligibleCast) {
+        const matchedTarget = nonArchivedById.get(targetBeat.characterId);
+        if (matchedTarget === undefined) {
+          throw new ConflictError(`${engineSettings.RegenerateBeatArchivedCharPrefix}${targetBeat.speakerName}`);
+        }
+        targetCharacter = matchedTarget;
+        brainModel = this.#resolveCharacterModel(targetCharacter, settings);
+      }
+
+      const composerModel = typeof settings.models.composer === engineSettings.StringType
+        ? settings.models.composer.trim()
+        : engineSettings.EmptyText;
+      if (isEligibleNarrator && composerModel.length === engineSettings.Zero) {
+        throw new Error(engineSettings.ComposerModelMissingError);
+      }
+
+      const slotNames = CampaignModelSettings.Settings.SlotNames;
+      const proseFallback = TurnEngine.#resolveFallbackSlot(settings, slotNames.ProseFallback);
+      const refusalPolicy = RefusalPolicy.isValid(campaign.refusalPolicy)
+        ? campaign.refusalPolicy
+        : RefusalPolicy.Default;
+      const contentCeiling = ContentCeiling.isValid(campaign.contentCeiling)
+        ? campaign.contentCeiling
+        : ContentCeiling.Default;
+
+      const nextState = assistantTurn.sceneStateAfter ?? campaign.sceneState;
+      const inFlashback = assistantTurn.flashbackId !== null && assistantTurn.flashbackId !== undefined;
+      const activeFlashback = inFlashback
+        ? (preState.flashback ?? nextState.flashback ?? campaign.sceneState.flashback ?? null)
+        : null;
+      const flashbackEraLabel = inFlashback
+        ? (
+            activeFlashback !== null &&
+            typeof activeFlashback.eraLabel === engineSettings.StringType &&
+            activeFlashback.eraLabel.trim().length > engineSettings.Zero
+              ? activeFlashback.eraLabel.trim()
+              : engineSettings.FlashbackDefaultEra
+          )
+        : null;
+      const flashbackFrame = this.#buildFlashbackFrame(activeFlashback, nextState.location);
+
+      const firstTurnOfEntry = userTurn ?? assistantTurn;
+      const priorTurns = allTurns.filter((turn) => turn.seq < firstTurnOfEntry.seq);
+      const effectiveFlashbackId = activeFlashback?.id ?? assistantTurn.flashbackId;
+      const timelineTurns = inFlashback
+        ? priorTurns.filter((turn) => turn.flashbackId === effectiveFlashbackId)
+        : priorTurns.filter((turn) => turn.flashbackId === null || turn.flashbackId === undefined);
+
+      let scribeState = null;
+      if (profile.runsScribe) {
+        const scribeLoaded = this.#scribeService.loadState(campaignId);
+        const previewLog = structuredClone(scribeLoaded.log);
+        ScribeLogCore.withdrawSources(previewLog, new Set([assistantTurn.id]));
+        const remainingTurns = allTurns.filter((turn) => turn.id !== assistantTurn.id);
+        scribeState = this.#recoverMissingScenes(previewLog, remainingTurns, allCharacters, campaign);
+      }
+
+      const nextEncounterNpcs = profile.usesEncounterNpcs
+        ? this.#store.listAllEncounterNpcs(campaignId)
+        : engineSettings.EmptyEncounterNpcs;
+      const currentHooks = this.#store.listCampaignHooks(campaignId);
+
+      const inSceneUserTurnLines = userTurn === null
+        ? []
+        : userTurn.beats
+            .filter((beat) => !PlayerMessageReader.isAwayStoredBeat(userTurn, beat))
+            .map((beat) => SpeakerLabel.line(beat, userTurn.role, false));
+      const userTurnText = inSceneUserTurnLines.join(engineSettings.LineSeparator);
+      const rawNote = userTurn === null ? assistantTurn.oocNudge : userTurn.oocNudge;
+      const normalizedOocNudge =
+        typeof rawNote === engineSettings.StringType && rawNote.trim().length > engineSettings.Zero
+          ? rawNote.trim()
+          : null;
+      const playerNote = normalizedOocNudge ?? engineSettings.EmptyText;
+
+      const preParticipantSet = new Set([...preState.presentIds, ...preState.remoteIds]);
+      const autoJoinedCastIds = inFlashback && userTurn !== null
+        ? this.#collectAutoJoinedCastIds(userTurn.beats, nonArchivedById, preParticipantSet)
+        : engineSettings.EmptyCastIds;
+      const autoJoinedCastSet = new Set(autoJoinedCastIds);
+      const nextParticipantSet = new Set([...nextState.presentIds, ...nextState.remoteIds]);
+      const sceneChanged = directorPlan?.sceneChanged === true;
+      const arrivingNonPlayerSet = this.#computeArrivingNonPlayerSet({
+        preParticipantSet,
+        nextParticipantSet,
+        sceneChanged,
+        autoJoinedCastSet,
+        excludePlayerId: playerChar !== null ? playerChar.id : null,
+      });
+
+      const clockMoved =
+        !inFlashback &&
+        (nextState.day !== preState.day || nextState.timeLabel !== preState.timeLabel);
+      const clockLine = clockMoved
+        ? `${SceneGate.Settings.ClockLinePrefix}${nextState.timeLabel}${SceneGate.Settings.ClockLineDayInfix}${nextState.day}${SceneGate.Settings.ClockLineSuffix}`
+        : engineSettings.EmptyText;
+      const parsedPlayerHeader = userTurn !== null ? PlayerSceneHeader.parse(userTurn.rawText) : null;
+      const playerHeader = inFlashback ? null : parsedPlayerHeader;
+      const situation =
+        typeof directorPlan?.situation === engineSettings.StringType
+          ? directorPlan.situation
+          : engineSettings.EmptyText;
+      let effectiveStyle = SceneStyle.AllValues.includes(nextState.style) ? nextState.style : SceneStyle.None;
+      if (contentCeiling !== ContentCeiling.Explicit && effectiveStyle === SceneStyle.Explicit) {
+        effectiveStyle = SceneStyle.Emotional;
+      }
+
+      const sceneContext = this.#buildSceneContextBundle({
+        campaign,
+        profile,
+        nextState,
+        effectiveStyle,
+        scribeState,
+        nonArchivedById,
+        timelineTurns,
+        inFlashback,
+        flashbackEraLabel,
+        situation,
+        playerHeader,
+        needsFallbackAnchor: false,
+      });
+
+      const glossaryEntries = this.#store.listAllGlossaryEntries(campaignId);
+      const entriesByCharacterId = profile.usesCharacterBrains
+        ? this.#store.loadCurrentCardEntries(
+            campaignId,
+            nonArchivedChars
+              .filter((character) => character.id !== campaign.playerCharacterId)
+              .map((character) => character.id),
+          )
+        : new Map();
+
+      const isStandaloneContinue =
+        isStandalone &&
+        assistantTurn.mode === TurnMode.Normal &&
+        directorPlan !== null &&
+        directorPlan.continueScene === true;
+      const effectiveIncludePlayer = isStandaloneContinue && directorPlan.includePlayer === true;
+
+      const runId = randomUUID();
+      const turnLogContext = Object.freeze({
+        runId,
+        turnSeq: assistantTurn.seq,
+        action: ReplyLogAction.RegenerateBeat,
+        campaignTitle: campaign.title ?? null,
+      });
+      const loggedScene = {
+        number: nextState.sceneNumber,
+        changed: sceneChanged,
+        type: nextState.sceneType,
+        location: nextState.location,
+        day: nextState.day,
+        timeLabel: nextState.timeLabel,
+        style: nextState.style,
+      };
+      const loggedDirector = directorPlan === null
+        ? null
+        : {
+            missed: Boolean(directorPlan.directorMissed),
+            intent: directorPlan.narratorDirective ?? engineSettings.EmptyText,
+            situation,
+            responders: Array.isArray(directorPlan.responders)
+              ? directorPlan.responders.map((responder) => responder.name ?? responder.slug)
+              : [],
+          };
+      const loggedPlayerInput = userTurn !== null ? userTurn.rawText : engineSettings.EmptyText;
+      const collectedSpendIds = new Set();
+      const turnWarnings = [];
+      const pedantSummary = { ...engineSettings.DefaultPedantSummary };
+      const scribeSummary = { ...engineSettings.DefaultScribeSummary };
+      let committedTurn = null;
+      let turnLogged = false;
+
+      try {
+        let replaceStartIndex;
+        let replaceCount;
+        let replacementBeats;
+        let updatedRawText;
+        let updatedTruncated;
+
+        if (isEligibleCast) {
+          const earlierBoxes = assistantTurn.beats
+            .slice(engineSettings.Zero, targetIndex)
+            .map((beat) => SpeakerLabel.line(beat, TurnRole.Assistant, false));
+
+          let brainDirection = null;
+          const storedDirection = targetBeat.mindPacket?.direction;
+          if (
+            storedDirection !== null &&
+            storedDirection !== undefined &&
+            typeof storedDirection === engineSettings.ObjectType &&
+            !Array.isArray(storedDirection)
+          ) {
+            brainDirection = {
+              reacting: typeof storedDirection.reacting === engineSettings.StringType
+                ? storedDirection.reacting
+                : engineSettings.EmptyText,
+              beatGoal: typeof storedDirection.beatGoal === engineSettings.StringType
+                ? storedDirection.beatGoal
+                : engineSettings.EmptyText,
+            };
+          } else if (Array.isArray(directorPlan?.responders)) {
+            let occurrenceIndex = engineSettings.Zero;
+            for (let beatOffset = engineSettings.Zero; beatOffset < targetIndex; beatOffset += engineSettings.One) {
+              if (assistantTurn.beats[beatOffset].characterId === targetCharacter.id) {
+                occurrenceIndex += engineSettings.One;
+              }
+            }
+            const matchingResponders = directorPlan.responders.filter((responder) => {
+              return (
+                responder !== null &&
+                typeof responder === engineSettings.ObjectType &&
+                (
+                  responder.characterId === targetCharacter.id ||
+                  (typeof responder.slug === engineSettings.StringType && responder.slug === targetCharacter.slug)
+                )
+              );
+            });
+            const matchedResponder = matchingResponders[occurrenceIndex];
+            if (matchedResponder !== undefined) {
+              brainDirection = {
+                reacting: typeof matchedResponder.reacting === engineSettings.StringType
+                  ? matchedResponder.reacting
+                  : engineSettings.EmptyText,
+                beatGoal: typeof matchedResponder.beatGoal === engineSettings.StringType
+                  ? matchedResponder.beatGoal
+                  : engineSettings.EmptyText,
+              };
+            }
+          }
+          if (brainDirection === null) {
+            const fallbackReacting = targetIndex > engineSettings.Zero
+              ? assistantTurn.beats[targetIndex - engineSettings.One].speakerName
+              : (playerName || CharacterBrain.Settings.DefaultPlayerReference);
+            brainDirection = {
+              reacting: fallbackReacting,
+              beatGoal: engineSettings.EmptyText,
+            };
+          }
+
+          const castBeatCount = assistantTurn.beats.filter((beat) => {
+            return (
+              beat.speakerType === SpeakerType.Character &&
+              typeof beat.characterId === engineSettings.StringType &&
+              beat.characterId.trim().length > engineSettings.Zero
+            );
+          }).length;
+          const speakerCount = Math.max(engineSettings.One, castBeatCount);
+
+          this.#throwIfAborted(signal);
+          await this.#emitEvent(emit, engineSettings.Event.Phase, {
+            phase: engineSettings.Phase.Replying,
+            name: targetCharacter.name,
+            slug: targetCharacter.slug,
+            targetBeatId: beatId,
+          });
+
+          const brainStreamState = { emittedDelta: false, hasUnresetOutput: false };
+          const { brainResult } = await this.#runCharacterBrainProse({
+            campaign,
+            settings,
+            refusalPolicy,
+            proseFallback,
+            character: targetCharacter,
+            brainModel,
+            brainDirection,
+            speakerCount,
+            earlierBoxes,
+            inSceneUserTurnLines,
+            arrivingNonPlayerSet,
+            timelineTurns,
+            currentSceneTurns: sceneContext.currentSceneTurns,
+            firstCurrentSceneSeq: sceneContext.firstCurrentSceneSeq,
+            entriesByCharacterId,
+            playerName,
+            scribeState,
+            nextEncounterNpcs,
+            glossaryEntries,
+            sliceScene: sceneContext.sliceScene,
+            sceneNumber: nextState.sceneNumber,
+            presentSubjectIds: sceneContext.presentSubjectIds,
+            remoteSubjectIds: sceneContext.remoteSubjectIds,
+            turnsById: sceneContext.turnsById,
+            styleText: sceneContext.styleText,
+            sceneAnchor: sceneContext.sceneAnchor,
+            clockLine,
+            hasSceneFacts: sceneContext.hasSceneFacts,
+            isStandaloneContinue,
+            effectiveIncludePlayer,
+            flashbackFrame,
+            characterRuleLines: sceneContext.characterRuleLines,
+            characterStyleRuleLines: sceneContext.characterStyleRuleLines,
+            overruleLines: sceneContext.overruleLines,
+            playerNote,
+            brainStreamIndex: targetIndex,
+            targetBeatId: beatId,
+            turnLogContext,
+            turnWarnings,
+            collectedSpendIds,
+            emit,
+            signal,
+            streamState: brainStreamState,
+          });
+
+          if (brainResult.reply.length === engineSettings.Zero) {
+            throw new Error(`${targetCharacter.name}${engineSettings.EmptyReplySuffix}`);
+          }
+
+          replaceStartIndex = targetIndex;
+          replaceCount = engineSettings.One;
+          replacementBeats = [
+            {
+              speakerType: SpeakerType.Character,
+              characterId: targetCharacter.id,
+              speakerName: targetCharacter.name,
+              text: brainResult.reply,
+              witnessIds: targetBeat.witnessIds,
+              mindPacket: {
+                thoughts: brainResult.thoughts,
+                next: brainResult.next,
+                direction: brainDirection,
+              },
+            },
+          ];
+          const finalPreviewBeats = [
+            ...assistantTurn.beats.slice(engineSettings.Zero, targetIndex),
+            replacementBeats[engineSettings.Zero],
+            ...assistantTurn.beats.slice(targetIndex + engineSettings.One),
+          ];
+          updatedRawText = finalPreviewBeats
+            .map((beat) => SpeakerLabel.line(beat, TurnRole.Assistant, false))
+            .join(engineSettings.ParagraphSeparator);
+          updatedTruncated = Boolean(brainResult.truncated);
+        } else {
+          const rawFirstCastIndex = assistantTurn.beats.findIndex((beat) => {
+            return (
+              beat.speakerType === SpeakerType.Character &&
+              typeof beat.characterId === engineSettings.StringType &&
+              beat.characterId.trim().length > engineSettings.Zero
+            );
+          });
+          const firstCastIndex = rawFirstCastIndex < engineSettings.Zero
+            ? assistantTurn.beats.length
+            : rawFirstCastIndex;
+          if (targetIndex >= firstCastIndex) {
+            throw new ConflictError(engineSettings.RegenerateNarratorOrderError);
+          }
+
+          const arrivedEncounterNpcs = [];
+          const remoteConnectedEncounterNpcs = [];
+          const leftEncounterNpcs = [];
+          if (profile.usesEncounterNpcs && Array.isArray(assistantTurn.encounterNpcsBefore)) {
+            const preNpcById = new Map(assistantTurn.encounterNpcsBefore.map((npc) => [npc.id, npc]));
+            for (const npc of nextEncounterNpcs) {
+              const nextPresence = EncounterNpcRoster.presenceOf(npc);
+              const priorNpc = preNpcById.get(npc.id);
+              const priorPresence = priorNpc !== undefined
+                ? EncounterNpcRoster.presenceOf(priorNpc)
+                : EncounterNpcPresence.Departed;
+              if (nextPresence === EncounterNpcPresence.Active && priorPresence !== EncounterNpcPresence.Active) {
+                arrivedEncounterNpcs.push(npc);
+              } else if (nextPresence === EncounterNpcPresence.Remote && priorPresence !== EncounterNpcPresence.Remote) {
+                remoteConnectedEncounterNpcs.push(npc);
+              } else if (nextPresence === EncounterNpcPresence.Departed && priorPresence !== EncounterNpcPresence.Departed) {
+                leftEncounterNpcs.push(npc);
+              }
+            }
+          }
+
+          const walkOnDirections = Array.isArray(directorPlan?.walkOnDirections)
+            ? directorPlan.walkOnDirections
+            : engineSettings.EmptyWalkOnDirections;
+          const narratorDirective = typeof directorPlan?.narratorDirective === engineSettings.StringType
+            ? directorPlan.narratorDirective
+            : engineSettings.EmptyText;
+          const encounterAccepted = directorPlan?.encounterAccepted === true;
+          const encounterBrief = typeof directorPlan?.encounterBrief === engineSettings.StringType
+            ? directorPlan.encounterBrief
+            : engineSettings.EmptyText;
+          const narratorDirection = this.#buildNarratorDirection({
+            profile,
+            mode: assistantTurn.mode,
+            narratorDirective,
+            arrivingNonPlayerSet,
+            nonArchivedById,
+            encounterAccepted,
+            encounterBrief,
+            arrivedEncounterNpcs,
+            remoteConnectedEncounterNpcs,
+            leftEncounterNpcs,
+            walkOnDirections,
+            nextEncounterNpcs,
+            nextState,
+            normalizedOocNudge,
+          });
+          const playerVoiceText = this.#buildPlayerVoiceText(
+            playerChar,
+            isStandaloneContinue && effectiveIncludePlayer,
+          );
+          const ensembleHasCastResponders = firstCastIndex < assistantTurn.beats.length;
+          const narratorContext = this.#prepareNarratorRunnerContext({
+            campaign,
+            profile,
+            playerChar,
+            playerName,
+            nonArchivedById,
+            nextState,
+            scribeState,
+            timelineTurns,
+            currentSceneTurns: sceneContext.currentSceneTurns,
+            inSceneUserTurnLines,
+            userTurnText,
+            playerNote,
+            normalizedOocNudge,
+            nextEncounterNpcs,
+            glossaryEntries,
+            startedHooks: engineSettings.EmptyHooks,
+            situation,
+            narratorDirective,
+            encounterBrief,
+            narratorDirection,
+            playerVoiceText,
+            styleText: sceneContext.styleText,
+            sceneAnchor: sceneContext.sceneAnchor,
+            clockLine,
+            forcedRelation: campaign.encounterConfig.forcedRelation,
+            hasSceneFacts: sceneContext.hasSceneFacts,
+            isStandaloneContinue,
+            effectiveIncludePlayer,
+            flashbackFrame,
+            flashbackEraLabel,
+            inFlashback,
+            narratorRuleLines: sceneContext.narratorRuleLines,
+            narratorStyleRuleLines: sceneContext.narratorStyleRuleLines,
+            overruleLines: sceneContext.overruleLines,
+            presentSubjectIds: sceneContext.presentSubjectIds,
+            remoteSubjectIds: sceneContext.remoteSubjectIds,
+            sliceScene: sceneContext.sliceScene,
+            ensembleHasCastResponders,
+            composerModel,
+            replyReserve: settings.replyReserve,
+          });
+
+          this.#throwIfAborted(signal);
+          await this.#emitEvent(emit, engineSettings.Event.Phase, {
+            phase: engineSettings.Phase.Narrating,
+            targetBeatId: beatId,
+          });
+
+          const narratorStreamState = {
+            emittedDelta: false,
+            hasUnresetOutput: false,
+            lastAttemptBeatSplitter: null,
+          };
+          const { narratorResult, winningBeatSplitter } = await this.#runNarratorProse({
+            campaignId: campaign.id,
+            settings,
+            refusalPolicy,
+            proseFallback,
+            composerModel,
+            profile,
+            ensembleCastNames: narratorContext.ensembleCastNames,
+            primaryNarratorPayload: narratorContext.primaryNarratorPayload,
+            buildNarratorPayload: narratorContext.buildNarratorPayload,
+            narratorStreamIndex: engineSettings.Zero,
+            targetBeatId: beatId,
+            turnLogContext,
+            turnWarnings,
+            collectedSpendIds,
+            emit,
+            signal,
+            streamState: narratorStreamState,
+          });
+
+          if (winningBeatSplitter !== null) {
+            const splitFinish = winningBeatSplitter.finish();
+            if (emit !== null) {
+              for (const packet of splitFinish.deltas) {
+                await this.#emitBeatDelta(emit, packet, beatId);
+              }
+            }
+            const finalizedBeats = narratorResult.narration.trim().length > engineSettings.Zero
+              ? NarratorBeatSplitter.parse(narratorResult.narration, {
+                  baseBeatIndex: engineSettings.Zero,
+                  blockedSpeakers: narratorContext.ensembleCastNames,
+                })
+              : [];
+            if (finalizedBeats.length === engineSettings.Zero) {
+              throw new Error(engineSettings.NarratorEmptyText);
+            }
+            replacementBeats = finalizedBeats.map((splitBeat) => ({
+              speakerType: splitBeat.speakerType,
+              characterId: null,
+              speakerName: splitBeat.speakerName,
+              text: splitBeat.text,
+              witnessIds: sceneContext.witnessIdsList,
+              mindPacket: null,
+            }));
+          } else {
+            if (narratorResult.narration.length === engineSettings.Zero) {
+              throw new Error(engineSettings.NarratorEmptyText);
+            }
+            replacementBeats = [
+              {
+                speakerType: SpeakerType.Narrator,
+                characterId: null,
+                speakerName: SpeakerType.label(SpeakerType.Narrator),
+                text: narratorResult.narration,
+                witnessIds: sceneContext.witnessIdsList,
+                mindPacket: null,
+              },
+            ];
+          }
+
+          replaceStartIndex = engineSettings.Zero;
+          replaceCount = firstCastIndex;
+          const finalPreviewBeats = [
+            ...replacementBeats,
+            ...assistantTurn.beats.slice(firstCastIndex),
+          ];
+          updatedRawText = finalPreviewBeats
+            .map((beat) => SpeakerLabel.line(beat, TurnRole.Assistant, false))
+            .join(engineSettings.ParagraphSeparator);
+          updatedTruncated = Boolean(narratorResult.truncated);
+        }
+
+        this.#throwIfAborted(signal);
+        const updatedAssistantTurn = this.#store.replaceAssistantBeatSegment({
+          campaignId: campaign.id,
+          turnId: assistantTurn.id,
+          replaceStartIndex,
+          replaceCount,
+          replacementBeats,
+          rawText: updatedRawText,
+          truncated: updatedTruncated,
+          spendIds: [...collectedSpendIds],
+        });
+        committedTurn = updatedAssistantTurn;
+
+        this.#store.reportChangedTurns(campaign.id, {
+          turns: [{ seq: updatedAssistantTurn.seq, witnessIds: updatedAssistantTurn.witnessIds }],
+          removed: false,
+        });
+
+        await this.#emitEvent(emit, engineSettings.Event.Committed, {
+          userTurn,
+          assistantTurn: updatedAssistantTurn,
+          sceneState: nextState,
+          hooks: currentHooks,
+          ...(profile.usesEncounterNpcs ? { encounterNpcs: nextEncounterNpcs } : {}),
+        });
+
+        const { bookkeepingPending } = this.#schedulePostTurnBookkeeping({
+          campaign,
+          profile,
+          settings,
+          allCharacters,
+          priorTurns,
+          userTurn,
+          assistantTurn: updatedAssistantTurn,
+          preState,
+          nextState,
+          inFlashback,
+          sceneChanged: false,
+          scribeState,
+          turnLogContext,
+          loggedPlayerInput,
+          normalizedOocNudge,
+          loggedScene,
+          loggedDirector,
+          pedantSummary,
+          scribeSummary,
+          turnWarnings,
+          signal,
+          skipSceneBreakPasses: true,
+        });
+        turnLogged = true;
+
+        return Object.freeze({
+          userTurn,
+          assistantTurn: updatedAssistantTurn,
+          sceneState: nextState,
+          plan: directorPlan,
+          truncated: updatedAssistantTurn.truncated,
+          bookkeepingPending,
+          hooks: currentHooks,
+          warnings: turnWarnings,
+          ...(profile.usesEncounterNpcs ? { encounterNpcs: nextEncounterNpcs } : {}),
+        });
+      } catch (turnError) {
+        if (!turnLogged) {
+          turnLogged = true;
+          const failureStatus = AbortError.is(turnError) || signal?.aborted === true
+            ? ReplyLogTurnStatus.Aborted
+            : ReplyLogTurnStatus.Failed;
+          this.#logTurnSummary({
+            campaignId: campaign.id,
+            campaignTitle: campaign.title ?? null,
+            runId,
+            turnSeq: assistantTurn.seq,
+            userTurnId: userTurn === null ? null : userTurn.id,
+            assistantTurnId: committedTurn === null ? null : committedTurn.id,
+            action: ReplyLogAction.RegenerateBeat,
+            status: failureStatus,
+            mode: assistantTurn.mode,
+            playerInput: loggedPlayerInput,
+            oocNudge: normalizedOocNudge,
+            scene: loggedScene,
+            director: loggedDirector,
+            beats: this.#mapBeatsForLog(committedTurn === null ? [] : committedTurn.beats),
+            truncated: committedTurn === null ? false : committedTurn.truncated,
+            pedant: pedantSummary,
+            scribe: scribeSummary,
+            warnings: turnWarnings,
+            errorMessage: turnError instanceof Error ? turnError.message : String(turnError),
+          });
+        }
+        throw turnError;
+      }
+    } finally {
+      this.#inFlight.delete(campaignId);
+    }
+  }
   /**
    * @param {{campaignId: string}} options
    * @returns {Readonly<{deletedUserTurnId: string | null, deletedAssistantTurnId: string, deletedSeqs: Array<number>, restoredSceneState: object, restoredEncounterNpcs?: Array<object> | null, restoredHooks?: Array<object> | null}>}
@@ -1444,16 +2171,18 @@ export class TurnEngine {
   /**
    * @param {((payload: {event: string, data: unknown}) => void | Promise<void>) | null} emit
    * @param {{beatIndex: number, speakerType: string, slug: string, speakerName: string, delta: string}} packet
+   * @param {string | null} [targetBeatId]
    * @returns {Promise<void>}
    * @throws {Error}
    */
-  async #emitBeatDelta(emit, packet) {
+  async #emitBeatDelta(emit, packet, targetBeatId = null) {
     await this.#emitEvent(emit, TurnEngine.Settings.Event.BeatDelta, {
       beatIndex: packet.beatIndex,
       speakerType: packet.speakerType,
       slug: packet.slug,
       speakerName: packet.speakerName,
       delta: packet.delta,
+      ...(targetBeatId !== null ? { targetBeatId } : {}),
     });
   }
 
@@ -1573,11 +2302,18 @@ export class TurnEngine {
    * @param {readonly object[]} remainingTurns
    * @param {readonly object[]} allCharacters
    * @param {object} campaign
-   * @param {{markDirty?: boolean}} [options]
+   * @param {{markDirty?: boolean, maxLastTurnSeq?: number | null}} [options]
    * @returns {boolean}
    * @throws {Error}
    */
-  #withdrawFromSavedBook(campaignId, turnIds, remainingTurns, allCharacters, campaign, { markDirty = false } = {}) {
+  #withdrawFromSavedBook(
+    campaignId,
+    turnIds,
+    remainingTurns,
+    allCharacters,
+    campaign,
+    { markDirty = false, maxLastTurnSeq = null } = {},
+  ) {
     const bookRow = this.#store.getScribeBook(campaignId);
     if (bookRow === null) {
       return false;
@@ -1586,7 +2322,8 @@ export class TurnEngine {
     const hasReadTurn = turnIds.some((turnId) => Object.hasOwn(log.read, turnId));
     const initialRevision = log.revision;
     ScribeLogCore.withdrawSources(log, new Set(turnIds));
-    if (!hasReadTurn && log.revision === initialRevision) {
+    const needsSeqRewind = maxLastTurnSeq !== null && bookRow.lastTurnSeq > maxLastTurnSeq;
+    if (!hasReadTurn && log.revision === initialRevision && !needsSeqRewind) {
       return false;
     }
 
@@ -1594,7 +2331,10 @@ export class TurnEngine {
     const readSeqs = remainingTurns
       .filter((turn) => Object.hasOwn(log.read, turn.id))
       .map((turn) => turn.seq);
-    const lastTurnSeq = readSeqs.length > 0 ? Math.max(...readSeqs) : 0;
+    const computedLastTurnSeq = readSeqs.length > 0 ? Math.max(...readSeqs) : 0;
+    const lastTurnSeq = maxLastTurnSeq !== null
+      ? Math.min(computedLastTurnSeq, maxLastTurnSeq)
+      : computedLastTurnSeq;
     this.#store.saveScribeBook(campaignId, {
       bookJson: JSON.stringify(log),
       lastTurnSeq,
@@ -2359,6 +3099,1667 @@ export class TurnEngine {
   }
 
   /**
+   * @param {{mode: string, povName: string, eraLabel: string} | null} activeFlashback
+   * @param {string} location
+   * @returns {Readonly<{mode: string, povName: string, eraLabel: string, location: string}> | null}
+   */
+  #buildFlashbackFrame(activeFlashback, location) {
+    if (activeFlashback === null) {
+      return null;
+    }
+    return Object.freeze({
+      mode: activeFlashback.mode,
+      povName: activeFlashback.povName,
+      eraLabel: activeFlashback.eraLabel,
+      location,
+    });
+  }
+
+  /**
+   * @param {ReadonlyArray<object>} beats
+   * @param {ReadonlyMap<string, object>} nonArchivedById
+   * @param {ReadonlySet<string>} preParticipantSet
+   * @returns {Array<string>}
+   */
+  #collectAutoJoinedCastIds(beats, nonArchivedById, preParticipantSet) {
+    const engineSettings = TurnEngine.Settings;
+    const autoJoinedCastIds = [];
+    const seenAutoJoinedCastIds = new Set();
+    for (const beat of beats) {
+      if (
+        (beat.speakerType === SpeakerType.Character || beat.speakerType === SpeakerType.Player) &&
+        typeof beat.characterId === engineSettings.StringType &&
+        nonArchivedById.has(beat.characterId) &&
+        !preParticipantSet.has(beat.characterId) &&
+        !seenAutoJoinedCastIds.has(beat.characterId)
+      ) {
+        seenAutoJoinedCastIds.add(beat.characterId);
+        autoJoinedCastIds.push(beat.characterId);
+      }
+    }
+    return autoJoinedCastIds;
+  }
+
+  /**
+   * @param {{preParticipantSet: ReadonlySet<string>, nextParticipantSet: ReadonlySet<string>, sceneChanged: boolean, autoJoinedCastSet: ReadonlySet<string>, [excludePlayerId]: string | null}} options
+   * @returns {Set<string>}
+   */
+  #computeArrivingNonPlayerSet({
+    preParticipantSet,
+    nextParticipantSet,
+    sceneChanged,
+    autoJoinedCastSet,
+    excludePlayerId = null,
+  }) {
+    if (sceneChanged) {
+      return new Set();
+    }
+    return new Set(
+      [...nextParticipantSet].filter((characterId) => {
+        return (
+          !preParticipantSet.has(characterId) &&
+          !autoJoinedCastSet.has(characterId) &&
+          characterId !== excludePlayerId
+        );
+      }),
+    );
+  }
+
+  /**
+   * @param {{campaign: object, profile: Readonly<{type: string}>, nextState: object, effectiveStyle: string, scribeState: object | null, nonArchivedById: ReadonlyMap<string, object>, timelineTurns: ReadonlyArray<object>, inFlashback: boolean, flashbackEraLabel: string | null, situation: string, [playerHeader]: object | null, [needsFallbackAnchor]: boolean}} options
+   * @returns {Readonly<{styleText: string, narratorRuleLines: ReadonlyArray<string>, characterRuleLines: ReadonlyArray<string>, narratorStyleRuleLines: ReadonlyArray<string>, characterStyleRuleLines: ReadonlyArray<string>, overruleLines: ReadonlyArray<string>, presentSubjectIds: Array<string>, remoteSubjectIds: Array<string>, hasSceneFacts: boolean, sceneAnchor: string, sliceScene: object, turnsById: Map<string, object>, currentSceneTurns: Array<object>, firstCurrentSceneSeq: number | null, witnessIdsList: Array<string>}>}
+   * @throws {RangeError}
+   */
+  #buildSceneContextBundle({
+    campaign,
+    profile,
+    nextState,
+    effectiveStyle,
+    scribeState,
+    nonArchivedById,
+    timelineTurns,
+    inFlashback,
+    flashbackEraLabel,
+    situation,
+    playerHeader = null,
+    needsFallbackAnchor = false,
+  }) {
+    const engineSettings = TurnEngine.Settings;
+    const styleText = effectiveStyle === SceneStyle.None
+      ? engineSettings.EmptyText
+      : campaign.sceneStyles[effectiveStyle];
+    const narratorRuleLines = RuleLines.core(campaign.rules, RuleStage.Narrator, { campaignType: profile.type });
+    const characterRuleLines = RuleLines.core(campaign.rules, RuleStage.Character, { campaignType: profile.type });
+    const narratorStyleRuleLines = RuleLines.style(campaign.rules, RuleStage.Narrator, effectiveStyle);
+    const characterStyleRuleLines = RuleLines.style(campaign.rules, RuleStage.Character, effectiveStyle);
+    const overruleLines = PlayerOverrules.lines(scribeState);
+
+    const presentSubjectIds = this.#collectSubjectIds(nextState.presentIds, nonArchivedById);
+    const remoteSubjectIds = this.#collectSubjectIds(nextState.remoteIds, nonArchivedById);
+    const hasSceneFacts = Array.isArray(nextState.facts) && nextState.facts.length > engineSettings.Zero;
+    const anchorDayOfWeekPart =
+      typeof nextState.dayOfWeek === engineSettings.StringType && nextState.dayOfWeek.trim().length > engineSettings.Zero
+        ? `${engineSettings.SoloSceneDayOfWeekOpen}${nextState.dayOfWeek.trim()}${engineSettings.SoloSceneDayOfWeekClose}`
+        : engineSettings.EmptyText;
+    const anchorWallClockPart =
+      !inFlashback && playerHeader !== null && playerHeader.hours !== null
+        ? `${engineSettings.WallClockOpen}${String(playerHeader.hours).padStart(engineSettings.PadWidth, engineSettings.PadChar)}${engineSettings.WallClockColon}${String(playerHeader.minutes).padStart(engineSettings.PadWidth, engineSettings.PadChar)}${engineSettings.WallClockClose}`
+        : engineSettings.EmptyText;
+    const sceneAnchorParts = [];
+    if (nextState.location.trim().length > engineSettings.Zero) {
+      sceneAnchorParts.push(nextState.location.trim());
+    }
+    if (inFlashback) {
+      sceneAnchorParts.push(`${engineSettings.FlashbackAnchorPrefix}${flashbackEraLabel}${engineSettings.FlashbackAnchorSuffix}`);
+    } else {
+      sceneAnchorParts.push(
+        `${engineSettings.SceneAnchorDayPrefix}${nextState.day}${anchorDayOfWeekPart}${engineSettings.CommaSpace}${nextState.timeLabel}${anchorWallClockPart}`,
+      );
+    }
+    if (nextState.busyLevel !== null && nextState.busyLevel !== undefined) {
+      sceneAnchorParts.push(`${engineSettings.SceneAnchorBusyPrefix}${BusyLevel.label(nextState.busyLevel)}`);
+    }
+    if (nextState.setting !== null && nextState.setting !== undefined) {
+      sceneAnchorParts.push(`${engineSettings.SceneAnchorSettingPrefix}${SceneSetting.label(nextState.setting)}`);
+    }
+    const baseSceneAnchor = `${engineSettings.SceneAnchorPrefix}${sceneAnchorParts.join(engineSettings.SoloScenePipeSeparator)}`;
+    const bindingAnchorLine = inFlashback
+      ? `${engineSettings.BindingFlashbackAnchorPrefix}${flashbackEraLabel}${engineSettings.BindingFlashbackAnchorClose}${nextState.location}${engineSettings.BindingSceneAnchorSuffix}`
+      : `${engineSettings.BindingSceneAnchorPrefix}${nextState.day}${engineSettings.CommaSpace}${nextState.timeLabel}${engineSettings.BindingSceneAnchorLocationInfix}${nextState.location}${engineSettings.BindingSceneAnchorSuffix}`;
+    const sceneAnchor = needsFallbackAnchor
+      ? `${baseSceneAnchor}${engineSettings.LineSeparator}${bindingAnchorLine}`
+      : baseSceneAnchor;
+    const sliceScene = {
+      location: nextState.location,
+      day: nextState.day,
+      dayOfWeek: nextState.dayOfWeek ?? null,
+      timeLabel: nextState.timeLabel,
+      sceneType: nextState.sceneType,
+      busyLevel: nextState.busyLevel ?? null,
+      setting: nextState.setting ?? null,
+      facts: nextState.facts ?? Object.freeze([]),
+      situation,
+      flashbackEraLabel,
+    };
+    const turnsById = new Map(timelineTurns.map((turn) => [turn.id, turn]));
+    const currentSceneTurns = timelineTurns.filter((turn) => turn.sceneNumber === nextState.sceneNumber);
+    const firstCurrentSceneSeq = currentSceneTurns.length > engineSettings.Zero
+      ? currentSceneTurns.reduce(
+          (minSeq, turn) => (turn.seq < minSeq ? turn.seq : minSeq),
+          currentSceneTurns[engineSettings.Zero].seq,
+        )
+      : null;
+    const witnessIdsList = [...new Set([...nextState.presentIds, ...nextState.remoteIds])];
+
+    return Object.freeze({
+      styleText,
+      narratorRuleLines,
+      characterRuleLines,
+      narratorStyleRuleLines,
+      characterStyleRuleLines,
+      overruleLines,
+      presentSubjectIds,
+      remoteSubjectIds,
+      hasSceneFacts,
+      sceneAnchor,
+      sliceScene,
+      turnsById,
+      currentSceneTurns,
+      firstCurrentSceneSeq,
+      witnessIdsList,
+    });
+  }
+
+  /**
+   * @param {{profile: Readonly<{usesSoloEncounterSlots: boolean, usesEncounterNpcs: boolean}>, mode: string, narratorDirective: string, arrivingNonPlayerSet: ReadonlySet<string>, nonArchivedById: ReadonlyMap<string, object>, encounterAccepted: boolean, encounterBrief: string, arrivedEncounterNpcs: ReadonlyArray<object>, remoteConnectedEncounterNpcs: ReadonlyArray<object>, leftEncounterNpcs: ReadonlyArray<object>, walkOnDirections: ReadonlyArray<{name: string, handle: string, beatGoal: string}>, nextEncounterNpcs: ReadonlyArray<object>, nextState: object, normalizedOocNudge: string | null}} options
+   * @returns {string}
+   */
+  #buildNarratorDirection({
+    profile,
+    mode,
+    narratorDirective,
+    arrivingNonPlayerSet,
+    nonArchivedById,
+    encounterAccepted,
+    encounterBrief,
+    arrivedEncounterNpcs,
+    remoteConnectedEncounterNpcs,
+    leftEncounterNpcs,
+    walkOnDirections,
+    nextEncounterNpcs,
+    nextState,
+    normalizedOocNudge,
+  }) {
+    const engineSettings = TurnEngine.Settings;
+    const hasWalkOnDirections = walkOnDirections.length > engineSettings.Zero;
+    const arrivingNames = [];
+    for (const arrivingId of arrivingNonPlayerSet) {
+      const arrivingChar = nonArchivedById.get(arrivingId);
+      if (arrivingChar !== undefined) {
+        arrivingNames.push(arrivingChar.name);
+      }
+    }
+
+    const usedEncounterBriefAsPrimary =
+      profile.usesSoloEncounterSlots &&
+      narratorDirective.length === engineSettings.Zero &&
+      mode === TurnMode.Encounter &&
+      encounterBrief.length > engineSettings.Zero;
+    const directionParts = [];
+    if (narratorDirective.length > engineSettings.Zero) {
+      directionParts.push(narratorDirective);
+    } else if (arrivingNonPlayerSet.size > engineSettings.Zero) {
+      directionParts.push(
+        arrivingNames.length > engineSettings.Zero
+          ? `Describe the arrival of ${arrivingNames.join(engineSettings.CommaSpace)}.`
+          : engineSettings.DefaultArrivalDirection,
+      );
+    } else if (usedEncounterBriefAsPrimary) {
+      directionParts.push(encounterBrief);
+    } else if (!hasWalkOnDirections) {
+      directionParts.push(engineSettings.DefaultSceneDirection);
+    }
+    if (encounterAccepted && encounterBrief.length > engineSettings.Zero && !usedEncounterBriefAsPrimary) {
+      directionParts.push(`Encounter: ${encounterBrief}`);
+    }
+    if (profile.usesEncounterNpcs) {
+      if (arrivedEncounterNpcs.length > engineSettings.Zero) {
+        const arrivedLabels = arrivedEncounterNpcs.map((npc) => {
+          return npc.name.length > engineSettings.Zero ? `${npc.name} (${npc.handle})` : npc.handle;
+        });
+        directionParts.push(`${engineSettings.SoloArrivedPrefix}${arrivedLabels.join(engineSettings.CommaSpace)}`);
+      }
+      if (remoteConnectedEncounterNpcs.length > engineSettings.Zero) {
+        const remoteLabels = remoteConnectedEncounterNpcs.map((npc) => {
+          return npc.name.length > engineSettings.Zero ? `${npc.name} (${npc.handle})` : npc.handle;
+        });
+        directionParts.push(`${engineSettings.SoloRemotePrefix}${remoteLabels.join(engineSettings.CommaSpace)}`);
+      }
+      if (leftEncounterNpcs.length > engineSettings.Zero) {
+        const leftLabels = leftEncounterNpcs.map((npc) => {
+          return npc.name.length > engineSettings.Zero ? `${npc.name} (${npc.handle})` : npc.handle;
+        });
+        directionParts.push(`${engineSettings.SoloLeftPrefix}${leftLabels.join(engineSettings.CommaSpace)}`);
+      }
+    }
+    if (hasWalkOnDirections) {
+      const walkOnLines = walkOnDirections.map((walkOnEntry) => {
+        const baseLabel = `${engineSettings.WalkOnBeatBulletPrefix}${walkOnEntry.name}${engineSettings.WalkOnBeatHandleOpen}${walkOnEntry.handle}${engineSettings.WalkOnBeatHandleClose}`;
+        return walkOnEntry.beatGoal.length > engineSettings.Zero
+          ? `${baseLabel}${engineSettings.WalkOnBeatGoalSeparator}${walkOnEntry.beatGoal}`
+          : baseLabel;
+      });
+      directionParts.push([engineSettings.WalkOnBeatsHeading, ...walkOnLines].join(engineSettings.LineSeparator));
+    }
+    if (!profile.usesSoloEncounterSlots) {
+      const activeNpcCount = nextEncounterNpcs.filter((npc) => TurnEngine.#isNonDepartedNpc(npc) && (
+        EncounterNpcPresence.isValid(npc.presence)
+          ? npc.presence === EncounterNpcPresence.Active
+          : npc.active === true
+      )).length;
+      if (
+        activeNpcCount === engineSettings.Zero &&
+        arrivedEncounterNpcs.length === engineSettings.Zero &&
+        !hasWalkOnDirections &&
+        !encounterAccepted &&
+        (nextState.sceneType === SceneType.Private || nextState.busyLevel === BusyLevel.Empty)
+      ) {
+        directionParts.push(engineSettings.EnsembleQuietRoomNote);
+      }
+    }
+    if (normalizedOocNudge !== null) {
+      directionParts.push(`OOC nudge: ${normalizedOocNudge}`);
+    }
+    return directionParts.join(engineSettings.LineSeparator);
+  }
+
+  /**
+   * @param {object | null} playerChar
+   * @param {boolean} includePlayerVoice
+   * @returns {string}
+   */
+  #buildPlayerVoiceText(playerChar, includePlayerVoice) {
+    const engineSettings = TurnEngine.Settings;
+    if (!includePlayerVoice || playerChar === null) {
+      return engineSettings.EmptyText;
+    }
+    const voiceLines = [];
+    if (typeof playerChar.name === engineSettings.StringType && playerChar.name.trim().length > engineSettings.Zero) {
+      voiceLines.push(`${engineSettings.PlayerVoiceNamePrefix}${playerChar.name.trim()}`);
+    }
+    if (playerChar.card !== null && typeof playerChar.card === engineSettings.ObjectType) {
+      for (const fieldSpec of engineSettings.PlayerVoiceFields) {
+        const rawField = playerChar.card[fieldSpec.key];
+        if (typeof rawField !== engineSettings.StringType) {
+          continue;
+        }
+        const normalized = CharacterCard.requestValue(rawField)
+          .replace(engineSettings.PlayerVoiceWhitespacePattern, engineSettings.PlayerVoiceSpace)
+          .trim();
+        if (normalized.length > engineSettings.Zero) {
+          voiceLines.push(`${fieldSpec.label}${engineSettings.SoloSceneFactSeparator}${normalized}`);
+        }
+      }
+    }
+    return voiceLines.join(engineSettings.LineSeparator);
+  }
+
+  /**
+   * @param {{campaign: object, profile: Readonly<{type: string, usesSoloEncounterSlots: boolean, crossSceneNarratorHistory: boolean}>, playerChar: object | null, playerName: string | null, nonArchivedById: ReadonlyMap<string, object>, nextState: object, scribeState: object | null, timelineTurns: ReadonlyArray<object>, currentSceneTurns: ReadonlyArray<object>, inSceneUserTurnLines: ReadonlyArray<string>, userTurnText: string, playerNote: string, normalizedOocNudge: string | null, nextEncounterNpcs: ReadonlyArray<object>, glossaryEntries: ReadonlyArray<object>, startedHooks: ReadonlyArray<object>, situation: string, narratorDirective: string, encounterBrief: string, narratorDirection: string, playerVoiceText: string, styleText: string, sceneAnchor: string, clockLine: string, forcedRelation: string, hasSceneFacts: boolean, isStandaloneContinue: boolean, effectiveIncludePlayer: boolean, flashbackFrame: object | null, flashbackEraLabel: string | null, inFlashback: boolean, narratorRuleLines: ReadonlyArray<string>, narratorStyleRuleLines: ReadonlyArray<string>, overruleLines: ReadonlyArray<string>, presentSubjectIds: ReadonlyArray<string>, remoteSubjectIds: ReadonlyArray<string>, sliceScene: object, ensembleHasCastResponders: boolean, composerModel: string, replyReserve: number}} options
+   * @returns {{ensembleCastNames: ReadonlyArray<string>, primaryNarratorPayload: object, buildNarratorPayload: (attemptParams: {attemptModel: string, attemptBudget: ReturnType<typeof RequestBudget.create>, nonExplicitRetry: boolean}) => object}}
+   * @throws {Error}
+   */
+  #prepareNarratorRunnerContext({
+    campaign,
+    profile,
+    playerChar,
+    playerName,
+    nonArchivedById,
+    nextState,
+    scribeState,
+    timelineTurns,
+    currentSceneTurns,
+    inSceneUserTurnLines,
+    userTurnText,
+    playerNote,
+    normalizedOocNudge,
+    nextEncounterNpcs,
+    glossaryEntries,
+    startedHooks,
+    situation,
+    narratorDirective,
+    encounterBrief,
+    narratorDirection,
+    playerVoiceText,
+    styleText,
+    sceneAnchor,
+    clockLine,
+    forcedRelation,
+    hasSceneFacts,
+    isStandaloneContinue,
+    effectiveIncludePlayer,
+    flashbackFrame,
+    flashbackEraLabel,
+    inFlashback,
+    narratorRuleLines,
+    narratorStyleRuleLines,
+    overruleLines,
+    presentSubjectIds,
+    remoteSubjectIds,
+    sliceScene,
+    ensembleHasCastResponders,
+    composerModel,
+    replyReserve,
+  }) {
+    const engineSettings = TurnEngine.Settings;
+    let ensembleCastNames = engineSettings.EmptyCastNames;
+    let buildNarratorPayload;
+    if (profile.usesSoloEncounterSlots) {
+      const playerSummary = Director.formatPlayerSummary(playerChar);
+      const sceneHeaderParts = [];
+      if (nextState.location.trim().length > engineSettings.Zero) {
+        sceneHeaderParts.push(nextState.location.trim());
+      }
+      if (inFlashback) {
+        sceneHeaderParts.push(
+          `${engineSettings.FlashbackTimePrefix}${flashbackEraLabel}${engineSettings.FlashbackAnchorSuffix}`,
+        );
+      } else {
+        const dayOfWeekSuffix =
+          typeof nextState.dayOfWeek === engineSettings.StringType && nextState.dayOfWeek.trim().length > engineSettings.Zero
+            ? `${engineSettings.SoloSceneDayOfWeekOpen}${nextState.dayOfWeek.trim()}${engineSettings.SoloSceneDayOfWeekClose}`
+            : engineSettings.EmptyText;
+        const dayText = `${engineSettings.SoloSceneTimePrefix}${nextState.day}${dayOfWeekSuffix}`;
+        const timeText = nextState.timeLabel.trim().length > engineSettings.Zero
+          ? `${dayText}${engineSettings.CommaSpace}${nextState.timeLabel.trim()}`
+          : dayText;
+        sceneHeaderParts.push(timeText);
+      }
+      sceneHeaderParts.push(nextState.sceneType);
+      const sceneStateLines = [sceneHeaderParts.join(engineSettings.SoloScenePipeSeparator)];
+      const soloEnvironmentParts = [];
+      if (nextState.busyLevel !== null && nextState.busyLevel !== undefined) {
+        soloEnvironmentParts.push(`${engineSettings.SoloSceneBusyPrefix}${BusyLevel.label(nextState.busyLevel)}`);
+      }
+      if (nextState.setting !== null && nextState.setting !== undefined) {
+        soloEnvironmentParts.push(`${engineSettings.SoloSceneSettingPrefix}${SceneSetting.label(nextState.setting)}`);
+      }
+      if (soloEnvironmentParts.length > engineSettings.Zero) {
+        sceneStateLines.push(soloEnvironmentParts.join(engineSettings.SoloScenePipeSeparator));
+      }
+      if (hasSceneFacts) {
+        sceneStateLines.push(engineSettings.SoloSceneFactsHeading);
+        for (const factEntry of nextState.facts) {
+          sceneStateLines.push(
+            `${engineSettings.SoloSceneFactBulletPrefix}${factEntry.key}${engineSettings.SoloSceneFactSeparator}${factEntry.text}`,
+          );
+        }
+      }
+      if (situation.length > engineSettings.Zero) {
+        sceneStateLines.push(`${engineSettings.SoloSceneSituationPrefix}${situation}`);
+      }
+      const sceneStateText = sceneStateLines.join(engineSettings.LineSeparator);
+      const soloHaystackParts = [...inSceneUserTurnLines];
+      if (normalizedOocNudge !== null) {
+        soloHaystackParts.push(normalizedOocNudge);
+      }
+      for (const recentTurn of timelineTurns.slice(-engineSettings.SoloGlossaryHistoryTurns)) {
+        if (Array.isArray(recentTurn.beats)) {
+          for (const beat of recentTurn.beats) {
+            if (typeof beat.text === engineSettings.StringType) {
+              const visibleBeatText = PrivateThoughts.forBeat(beat, recentTurn.role).trim();
+              if (visibleBeatText.length > engineSettings.Zero) {
+                soloHaystackParts.push(visibleBeatText);
+              }
+            }
+          }
+        }
+      }
+      if (nextState.location.trim().length > engineSettings.Zero) {
+        soloHaystackParts.push(nextState.location.trim());
+      }
+      if (situation.length > engineSettings.Zero) {
+        soloHaystackParts.push(situation);
+      }
+      soloHaystackParts.push(...this.#collectEncounterNpcHaystack(nextEncounterNpcs, true));
+      if (narratorDirective.length > engineSettings.Zero) {
+        soloHaystackParts.push(narratorDirective);
+      }
+      if (encounterBrief.length > engineSettings.Zero) {
+        soloHaystackParts.push(encounterBrief);
+      }
+      for (const startedHook of startedHooks) {
+        soloHaystackParts.push(startedHook.text);
+      }
+      const soloGlossaryHaystack = soloHaystackParts.join(engineSettings.LineSeparator);
+
+      /**
+       * @param {{attemptModel: string, attemptBudget: ReturnType<typeof RequestBudget.create>, nonExplicitRetry: boolean}} attemptParams
+       * @returns {object}
+       * @throws {Error}
+       */
+      const buildSoloPayload = ({ attemptModel, attemptBudget, nonExplicitRetry }) => {
+        /**
+         * @param {{activeEncountersText: string, remoteEncountersText: string, glossaryText: string}} blockTexts
+         * @returns {readonly Readonly<{role: string, content: string}>[]}
+         * @throws {TypeError | RangeError}
+         */
+        const buildSoloNarratorMessages = ({ activeEncountersText, remoteEncountersText, glossaryText }) => {
+          return Narrator.buildMessages({
+            campaign,
+            campaignType: profile.type,
+            playerName,
+            playerSummary,
+            playerVoiceText,
+            sceneStateText,
+            activeEncountersText,
+            remoteEncountersText,
+            glossaryText,
+            historyMessages: Narrator.Settings.EmptyHistoryMessages,
+            thisTurn: userTurnText,
+            styleText,
+            sceneAnchor,
+            clockLine,
+            direction: narratorDirection,
+            forcedRelation,
+            hasSceneFacts,
+            continueScene: isStandaloneContinue,
+            includePlayer: effectiveIncludePlayer,
+            nonExplicitRetry,
+            flashbackFrame,
+            ruleLines: narratorRuleLines,
+            styleRuleLines: narratorStyleRuleLines,
+            overruleLines,
+          });
+        };
+
+        const soloMandatoryMessages = buildSoloNarratorMessages({
+          activeEncountersText: engineSettings.EmptyText,
+          remoteEncountersText: engineSettings.EmptyText,
+          glossaryText: engineSettings.EmptyText,
+        });
+        const soloMandatoryTokens = TurnEngine.#estimateMessagesTokens(attemptBudget, soloMandatoryMessages);
+        if (attemptBudget.limitTokens !== null && soloMandatoryTokens > attemptBudget.limitTokens) {
+          throw new Error(
+            `Mandatory prompt exceeds context budget for ${SpeakerType.label(SpeakerType.Narrator)} on model ${attemptModel}.`,
+          );
+        }
+
+        const activeUsedTokens =
+          TurnEngine.#estimateMessagesTokens(attemptBudget, soloMandatoryMessages) +
+          attemptBudget.estimate(engineSettings.ParagraphSeparator);
+        const activeEncountersText = EncounterNpcRoster.formatActiveBlock({
+          npcs: nextEncounterNpcs,
+          budget: attemptBudget,
+          usedTokens: activeUsedTokens,
+        }).text;
+
+        const withActiveMessages = activeEncountersText.length > engineSettings.Zero
+          ? buildSoloNarratorMessages({
+              activeEncountersText,
+              remoteEncountersText: engineSettings.EmptyText,
+              glossaryText: engineSettings.EmptyText,
+            })
+          : soloMandatoryMessages;
+        const remoteUsedTokens =
+          TurnEngine.#estimateMessagesTokens(attemptBudget, withActiveMessages) +
+          attemptBudget.estimate(engineSettings.ParagraphSeparator);
+        const remoteEncountersText = EncounterNpcRoster.formatRemoteBlock({
+          npcs: nextEncounterNpcs,
+          budget: attemptBudget,
+          usedTokens: remoteUsedTokens,
+        }).text;
+        const withEncountersMessages = remoteEncountersText.length > engineSettings.Zero
+          ? buildSoloNarratorMessages({
+              activeEncountersText,
+              remoteEncountersText,
+              glossaryText: engineSettings.EmptyText,
+            })
+          : withActiveMessages;
+
+        let soloGlossaryText = engineSettings.EmptyText;
+        if (glossaryEntries.length > engineSettings.Zero) {
+          const glossaryUsedTokens =
+            TurnEngine.#estimateMessagesTokens(attemptBudget, withEncountersMessages) +
+            attemptBudget.estimate(engineSettings.ParagraphSeparator);
+          soloGlossaryText = GlossaryMatcher.selectForNarrator({
+            entries: glossaryEntries,
+            haystackText: soloGlossaryHaystack,
+            budget: attemptBudget,
+            usedTokens: glossaryUsedTokens,
+          }).text;
+        }
+
+        const withGlossaryMessages = buildSoloNarratorMessages({
+          activeEncountersText,
+          remoteEncountersText,
+          glossaryText: soloGlossaryText,
+        });
+        const soloHistoryWindow = HistoryWindow.buildMessages({
+          turns: timelineTurns,
+          maxTurns: engineSettings.SoloNarratorHistoryMaxTurns,
+          budget: attemptBudget,
+          usedTokens: TurnEngine.#estimateMessagesTokens(attemptBudget, withGlossaryMessages),
+          includeSceneHeaders: profile.crossSceneNarratorHistory,
+          wrapAssistantNarration: false,
+          wrapAllAssistantBeats: true,
+        });
+
+        return {
+          campaign,
+          campaignType: profile.type,
+          playerName,
+          playerSummary,
+          playerVoiceText,
+          sceneStateText,
+          activeEncountersText,
+          remoteEncountersText,
+          glossaryText: soloGlossaryText,
+          historyMessages: soloHistoryWindow.messages,
+          thisTurn: userTurnText,
+          styleText,
+          sceneAnchor,
+          clockLine,
+          direction: narratorDirection,
+          forcedRelation,
+          hasSceneFacts,
+          continueScene: isStandaloneContinue,
+          includePlayer: effectiveIncludePlayer,
+          nonExplicitRetry,
+          flashbackFrame,
+          ruleLines: narratorRuleLines,
+          styleRuleLines: narratorStyleRuleLines,
+          overruleLines,
+        };
+      };
+
+      buildNarratorPayload = buildSoloPayload;
+    } else {
+
+    const lastSceneTurn = currentSceneTurns.length > engineSettings.Zero
+      ? currentSceneTurns[currentSceneTurns.length - engineSettings.One]
+      : null;
+    const lastSceneTurnLines = lastSceneTurn !== null && Array.isArray(lastSceneTurn.beats)
+      ? lastSceneTurn.beats
+          .filter((beat) => !PlayerMessageReader.isAwayStoredBeat(lastSceneTurn, beat))
+          .map((beat) => SpeakerLabel.line(beat, lastSceneTurn.role, false))
+      : [];
+    const narratorNamedText = [...inSceneUserTurnLines, ...lastSceneTurnLines].join(engineSettings.LineSeparator);
+    const ensembleGlossaryHaystack = [
+      narratorNamedText,
+      playerNote,
+      nextState.location,
+      situation,
+      ...this.#collectEncounterNpcHaystack(nextEncounterNpcs, true),
+      narratorDirective,
+      encounterBrief,
+      ...startedHooks.map((startedHook) => startedHook.text),
+    ].filter((part) => part.trim().length > engineSettings.Zero).join(engineSettings.LineSeparator);
+
+    const inSceneCastChars = [];
+    for (const participantId of [...nextState.presentIds, ...nextState.remoteIds]) {
+      const participantChar = nonArchivedById.get(participantId);
+      if (
+        participantChar === undefined ||
+        participantChar.id === campaign.playerCharacterId ||
+        participantChar.isPlayer === true
+      ) {
+        continue;
+      }
+      inSceneCastChars.push(participantChar);
+    }
+    ensembleCastNames = CastNameMatcher.collectInSceneCastLabels(
+      inSceneCastChars,
+      nextEncounterNpcs ?? engineSettings.EmptyEncounterNpcs,
+    );
+    const rawStageCastNames = [];
+    const seenStageCastLower = new Set();
+    for (const participantChar of inSceneCastChars) {
+      if (typeof participantChar.name !== engineSettings.StringType) {
+        continue;
+      }
+      const trimmedName = participantChar.name.trim();
+      if (trimmedName.length === engineSettings.Zero) {
+        continue;
+      }
+      const lowerName = trimmedName.toLowerCase();
+      if (seenStageCastLower.has(lowerName)) {
+        continue;
+      }
+      seenStageCastLower.add(lowerName);
+      rawStageCastNames.push(trimmedName);
+    }
+    const ensembleStageCastNames = rawStageCastNames.length > engineSettings.Zero
+      ? Object.freeze(rawStageCastNames)
+      : engineSettings.EmptyCastNames;
+
+    /**
+     * @param {{attemptModel: string, attemptBudget: ReturnType<typeof RequestBudget.create>, nonExplicitRetry: boolean}} attemptParams
+     * @returns {object}
+     * @throws {Error}
+     */
+    const buildEnsemblePayload = ({ attemptModel, attemptBudget, nonExplicitRetry }) => {
+      const narratorContext = this.#assembleBudgetedContext({
+        roleLabel: SpeakerType.label(SpeakerType.Narrator),
+        model: attemptModel,
+        budget: attemptBudget,
+        buildMessages: (activeEncountersText, remoteEncountersText, glossaryText, storyStateText, historyMessages) => {
+          return Narrator.buildMessages({
+            campaign,
+            playerName,
+            playerVoiceText,
+            activeEncountersText,
+            remoteEncountersText,
+            glossaryText,
+            storyState: storyStateText,
+            historyMessages,
+            thisTurn: userTurnText,
+            styleText,
+            sceneAnchor,
+            clockLine,
+            direction: narratorDirection,
+            forcedRelation,
+            hasSceneFacts,
+            hasCastResponders: ensembleHasCastResponders,
+            continueScene: isStandaloneContinue,
+            includePlayer: effectiveIncludePlayer,
+            nonExplicitRetry,
+            flashbackFrame,
+            ruleLines: narratorRuleLines,
+            styleRuleLines: narratorStyleRuleLines,
+            overruleLines,
+            castNames: ensembleCastNames,
+            stageCastNames: ensembleStageCastNames,
+          });
+        },
+        scribeState,
+        viewer: { subjectId: null, omniscient: true },
+        scene: sliceScene,
+        presentSubjectIds,
+        remoteSubjectIds,
+        namedText: narratorNamedText,
+        playerName,
+        turnsById: null,
+        historyTurns: currentSceneTurns,
+        historyCharacterId: null,
+        historyMaxTurns: engineSettings.NarratorHistoryMaxTurns,
+        awayBeatMode: HistoryWindow.AwayBeatMode.Omit,
+        activeEncounterNpcs: nextEncounterNpcs,
+        includePrivatePersonality: true,
+        glossaryEntries,
+        glossaryHaystack: ensembleGlossaryHaystack,
+        includeGlossarySecrets: true,
+        historyMode: engineSettings.HistoryMode.Messages,
+      });
+
+      return {
+        campaign,
+        playerName,
+        playerVoiceText,
+        activeEncountersText: narratorContext.activeEncountersText,
+        remoteEncountersText: narratorContext.remoteEncountersText,
+        glossaryText: narratorContext.glossaryText,
+        storyState: narratorContext.storyState,
+        historyMessages: narratorContext.historyMessages,
+        thisTurn: userTurnText,
+        styleText,
+        sceneAnchor,
+        clockLine,
+        direction: narratorDirection,
+        forcedRelation,
+        hasSceneFacts,
+        hasCastResponders: ensembleHasCastResponders,
+        continueScene: isStandaloneContinue,
+        includePlayer: effectiveIncludePlayer,
+        nonExplicitRetry,
+        flashbackFrame,
+        ruleLines: narratorRuleLines,
+        styleRuleLines: narratorStyleRuleLines,
+        overruleLines,
+        castNames: ensembleCastNames,
+        stageCastNames: ensembleStageCastNames,
+      };
+    };
+    buildNarratorPayload = buildEnsemblePayload;
+    }
+
+    const primaryNarratorBudget = this.#createModelBudget(composerModel, replyReserve);
+    const primaryNarratorPayload = buildNarratorPayload({
+      attemptModel: composerModel,
+      attemptBudget: primaryNarratorBudget,
+      nonExplicitRetry: false,
+    });
+    return {
+      ensembleCastNames,
+      primaryNarratorPayload,
+      buildNarratorPayload,
+    };
+  }
+
+  /**
+   * @param {{campaignId: string, settings: object, refusalPolicy: string, proseFallback: Readonly<{model: string | null, sampling: object}>, composerModel: string, profile: Readonly<{usesCharacterBrains: boolean}>, ensembleCastNames: ReadonlyArray<string>, primaryNarratorPayload: object, buildNarratorPayload: (params: {attemptModel: string, attemptBudget: ReturnType<typeof RequestBudget.create>, nonExplicitRetry: boolean}) => object, narratorStreamIndex: number, [targetBeatId]: string | null, turnLogContext: object, turnWarnings: Array<string>, collectedSpendIds: Set<string>, emit: ((payload: {event: string, data: unknown}) => void | Promise<void>) | null, signal: AbortSignal | null, streamState: {emittedDelta: boolean, hasUnresetOutput: boolean, lastAttemptBeatSplitter: NarratorBeatSplitter | null}}} options
+   * @returns {Promise<{narratorResult: object, winningBeatSplitter: NarratorBeatSplitter | null}>}
+   * @throws {Error}
+   */
+  async #runNarratorProse({
+    campaignId,
+    settings,
+    refusalPolicy,
+    proseFallback,
+    composerModel,
+    profile,
+    ensembleCastNames,
+    primaryNarratorPayload,
+    buildNarratorPayload,
+    narratorStreamIndex,
+    targetBeatId = null,
+    turnLogContext,
+    turnWarnings,
+    collectedSpendIds,
+    emit,
+    signal,
+    streamState,
+  }) {
+    const engineSettings = TurnEngine.Settings;
+
+    try {
+      const routedNarrator = await ProseRecoveryRunner.run({
+        refusalPolicy,
+        primaryModel: composerModel,
+        primarySampling: settings.sampling.composer,
+        fallbackModel: proseFallback.model,
+        fallbackSampling: proseFallback.sampling,
+        expectXmlTags: false,
+        stage: SpendStage.Composer,
+        signal,
+        isExtraDegenerate: profile.usesCharacterBrains
+          ? (attemptResult) => {
+              const parsedBeats = NarratorBeatSplitter.parse(attemptResult.narration, {
+                baseBeatIndex: narratorStreamIndex,
+                blockedSpeakers: ensembleCastNames,
+              });
+              return parsedBeats.length === engineSettings.Zero
+                ? DegenerateOutputDetector.Settings.Reason.EmptyVisibleText
+                : null;
+            }
+          : null,
+        onResetStream: async () => {
+          streamState.hasUnresetOutput = false;
+          streamState.emittedDelta = false;
+          await this.#emitEvent(emit, engineSettings.Event.BeatReset, {
+            beatIndex: narratorStreamIndex,
+            ...(targetBeatId !== null ? { targetBeatId } : {}),
+          });
+        },
+        onDegenerateRetry: ({ stage: retryStage, model: retryModel, action: retryAction, reason: retryReason }) => {
+          this.#logDegenerateRetry({
+            campaignId,
+            stage: retryStage,
+            speaker: engineSettings.NarratorLabel,
+            model: retryModel,
+            action: retryAction,
+            reason: retryReason,
+          });
+        },
+        executeAttempt: async ({
+          attemptIndex,
+          model: attemptModel,
+          sampling: attemptSampling,
+          nonExplicit,
+          action: stepAction,
+        }) => {
+          const attemptPayload = attemptIndex === engineSettings.Zero
+            ? primaryNarratorPayload
+            : buildNarratorPayload({
+                attemptModel,
+                attemptBudget: this.#createModelBudget(attemptModel, settings.replyReserve),
+                nonExplicitRetry: nonExplicit,
+              });
+          const attemptBeatSplitter = profile.usesCharacterBrains
+            ? new NarratorBeatSplitter({ baseBeatIndex: narratorStreamIndex, blockedSpeakers: ensembleCastNames })
+            : null;
+          streamState.lastAttemptBeatSplitter = attemptBeatSplitter;
+          const attemptStreamBuffer = emit === null
+            ? null
+            : RefusalStreamBuffer.create({
+                onDelta: async (delta) => {
+                  streamState.hasUnresetOutput = true;
+                  if (attemptBeatSplitter !== null) {
+                    for (const packet of attemptBeatSplitter.push(delta)) {
+                      streamState.emittedDelta = true;
+                      await this.#emitBeatDelta(emit, packet, targetBeatId);
+                    }
+                    return;
+                  }
+                  streamState.emittedDelta = true;
+                  await this.#emitBeatDelta(
+                    emit,
+                    {
+                      beatIndex: narratorStreamIndex,
+                      speakerType: SpeakerType.Narrator,
+                      slug: engineSettings.NarratorSlug,
+                      speakerName: SpeakerType.label(SpeakerType.Narrator),
+                      delta,
+                    },
+                    targetBeatId,
+                  );
+                },
+              });
+          const attemptLogContext = stepAction !== null
+            ? ReplyLog.mergeContext(turnLogContext, stepAction, { overrideAction: true })
+            : turnLogContext;
+          let rawNarratorResult;
+          try {
+            rawNarratorResult = await Narrator.narrate({
+              ...attemptPayload,
+              model: attemptModel,
+              temperature: attemptSampling.temperature,
+              minP: attemptSampling.minP,
+              frequencyPenalty: attemptSampling.frequencyPenalty,
+              presencePenalty: attemptSampling.presencePenalty,
+              reasoning: attemptSampling.reasoning,
+              replyReserve: settings.replyReserve,
+              client: this.#client,
+              logContext: attemptLogContext,
+              signal,
+              onDelta: attemptStreamBuffer === null
+                ? null
+                : async (delta) => {
+                    await attemptStreamBuffer.push(delta);
+                  },
+            });
+          } catch (attemptError) {
+            TurnEngine.#handleStreamAttemptError(attemptError, attemptStreamBuffer);
+            throw attemptError;
+          }
+          const attemptRefused = rawNarratorResult.refused === true || RefusalDetector.detect({
+            text: rawNarratorResult.narration,
+            rawText: rawNarratorResult.raw,
+            refusalText: rawNarratorResult.refusal,
+            finishReason: rawNarratorResult.finishReason,
+            expectXmlTags: false,
+          }).refused;
+          const attemptDegenerate = !attemptRefused && (
+            DegenerateOutputDetector.detect({
+              text: rawNarratorResult.narration,
+              rawText: rawNarratorResult.raw,
+              expectXmlTags: false,
+            }).degenerate ||
+            (
+              attemptBeatSplitter !== null &&
+              NarratorBeatSplitter.parse(rawNarratorResult.narration, {
+                baseBeatIndex: narratorStreamIndex,
+                blockedSpeakers: ensembleCastNames,
+              }).length === engineSettings.Zero
+            )
+          );
+          if ((attemptRefused || attemptDegenerate) && attemptStreamBuffer !== null) {
+            attemptStreamBuffer.discard();
+          }
+          return {
+            ...rawNarratorResult,
+            text: rawNarratorResult.narration,
+            flushed: attemptStreamBuffer !== null && attemptStreamBuffer.hasFlushed(),
+            streamBuffer: attemptStreamBuffer,
+            beatSplitter: attemptBeatSplitter,
+          };
+        },
+      });
+      TurnEngine.#collectSpendIds(routedNarrator.spendIds, collectedSpendIds);
+      const narratorResult = routedNarrator.result;
+      const winningBeatSplitter = narratorResult.beatSplitter;
+      if (narratorResult.streamBuffer !== null) {
+        await narratorResult.streamBuffer.flushRemaining();
+      }
+      if (routedNarrator.recovered) {
+        const recoveryWarning = TurnEngine.#formatProseRecoveryWarning(
+          engineSettings.NarratorLabel,
+          routedNarrator.recoveryKind,
+          routedNarrator.finalModel,
+        );
+        turnWarnings.push(recoveryWarning);
+        await this.#emitEvent(emit, engineSettings.Event.Warning, {
+          stage: SpendStage.Composer,
+          message: recoveryWarning,
+        });
+      }
+      return { narratorResult, winningBeatSplitter };
+    } catch (narratorError) {
+      this.#rethrowIfAborted(narratorError, signal);
+      if (ContentRefusalError.is(narratorError) || DegenerateOutputError.is(narratorError)) {
+        TurnEngine.#collectSpendIds(narratorError.spendIds, collectedSpendIds);
+        if (streamState.hasUnresetOutput) {
+          streamState.hasUnresetOutput = false;
+          streamState.emittedDelta = false;
+          await this.#emitEvent(emit, engineSettings.Event.BeatReset, {
+            beatIndex: narratorStreamIndex,
+            ...(targetBeatId !== null ? { targetBeatId } : {}),
+          });
+        }
+      }
+      throw narratorError;
+    }
+  }
+
+  /**
+   * @param {{campaign: object, settings: object, refusalPolicy: string, proseFallback: Readonly<{model: string | null, sampling: object}>, character: object, brainModel: string, brainDirection: {reacting: string, beatGoal: string}, speakerCount: number, earlierBoxes: ReadonlyArray<string>, inSceneUserTurnLines: ReadonlyArray<string>, arrivingNonPlayerSet: ReadonlySet<string>, timelineTurns: ReadonlyArray<object>, currentSceneTurns: ReadonlyArray<object>, firstCurrentSceneSeq: number | null, entriesByCharacterId: ReadonlyMap<string, object>, playerName: string | null, scribeState: object | null, nextEncounterNpcs: ReadonlyArray<object>, glossaryEntries: ReadonlyArray<object>, sliceScene: object, sceneNumber: number, presentSubjectIds: ReadonlyArray<string>, remoteSubjectIds: ReadonlyArray<string>, turnsById: ReadonlyMap<string, object>, styleText: string, sceneAnchor: string, clockLine: string, hasSceneFacts: boolean, isStandaloneContinue: boolean, effectiveIncludePlayer: boolean, flashbackFrame: object | null, characterRuleLines: ReadonlyArray<string>, characterStyleRuleLines: ReadonlyArray<string>, overruleLines: ReadonlyArray<string>, playerNote: string, brainStreamIndex: number, [targetBeatId]: string | null, turnLogContext: object, turnWarnings: Array<string>, collectedSpendIds: Set<string>, emit: ((payload: {event: string, data: unknown}) => void | Promise<void>) | null, signal: AbortSignal | null, streamState: {emittedDelta: boolean, hasUnresetOutput: boolean}}} options
+   * @returns {Promise<{brainResult: object}>}
+   * @throws {Error}
+   */
+  async #runCharacterBrainProse({
+    campaign,
+    settings,
+    refusalPolicy,
+    proseFallback,
+    character,
+    brainModel,
+    brainDirection,
+    speakerCount,
+    earlierBoxes,
+    inSceneUserTurnLines,
+    arrivingNonPlayerSet,
+    timelineTurns,
+    currentSceneTurns,
+    firstCurrentSceneSeq,
+    entriesByCharacterId,
+    playerName,
+    scribeState,
+    nextEncounterNpcs,
+    glossaryEntries,
+    sliceScene,
+    sceneNumber,
+    presentSubjectIds,
+    remoteSubjectIds,
+    turnsById,
+    styleText,
+    sceneAnchor,
+    clockLine,
+    hasSceneFacts,
+    isStandaloneContinue,
+    effectiveIncludePlayer,
+    flashbackFrame,
+    characterRuleLines,
+    characterStyleRuleLines,
+    overruleLines,
+    playerNote,
+    brainStreamIndex,
+    targetBeatId = null,
+    turnLogContext,
+    turnWarnings,
+    collectedSpendIds,
+    emit,
+    signal,
+    streamState,
+  }) {
+    const engineSettings = TurnEngine.Settings;
+    const characterThisTurnLines = arrivingNonPlayerSet.has(character.id)
+      ? earlierBoxes
+      : [...inSceneUserTurnLines, ...earlierBoxes];
+    const characterThisTurn = characterThisTurnLines.join(engineSettings.LineSeparator);
+
+    const latestWitnessed = WitnessFilter.selectWitnessedBeats({
+      turns: timelineTurns,
+      characterId: character.id,
+      maxTurns: engineSettings.SingleTurnWindow,
+    });
+    const latestWitnessedLines = latestWitnessed.length > engineSettings.Zero
+      ? latestWitnessed[engineSettings.Zero].beats.map((beat) => SpeakerLabel.line(beat, latestWitnessed[engineSettings.Zero].role, false))
+      : [];
+    const characterNamedText = [...characterThisTurnLines, ...latestWitnessedLines].join(engineSettings.LineSeparator);
+
+    const viewerSubjectId = typeof character.scribeSubjectId === engineSettings.StringType && character.scribeSubjectId.trim().length > engineSettings.Zero
+      ? character.scribeSubjectId.trim()
+      : null;
+    const historyMaxTurns = character.tier === CharacterTier.Main
+      ? engineSettings.MainHistoryMaxTurns
+      : engineSettings.RecurringHistoryMaxTurns;
+
+    const rawCharacterSummaries = flashbackFrame === null && typeof this.#store.loadBrainSummaries === engineSettings.FunctionType
+      ? this.#store.loadBrainSummaries(character.id)
+      : engineSettings.EmptyWitnessedSummaries;
+    const priorSceneSummaries = rawCharacterSummaries
+      .filter((summary) => {
+        if (summary.sceneNumber === sceneNumber) {
+          return false;
+        }
+        if (firstCurrentSceneSeq !== null && summary.toSeq >= firstCurrentSceneSeq) {
+          return false;
+        }
+        return typeof summary.text === engineSettings.StringType && summary.text.trim().length > engineSettings.Zero;
+      })
+      .sort((leftSummary, rightSummary) => leftSummary.fromSeq - rightSummary.fromSeq);
+
+    const characterScenario = typeof character.card?.scenario === engineSettings.StringType
+      ? CharacterCard.requestValue(character.card.scenario)
+      : engineSettings.EmptyText;
+    const characterGlossaryHaystack = [
+      sliceScene.location,
+      characterNamedText,
+      playerNote,
+      brainDirection.beatGoal,
+      characterScenario,
+      ...this.#collectEncounterNpcHaystack(nextEncounterNpcs, false),
+    ].filter((part) => part.trim().length > engineSettings.Zero).join(engineSettings.LineSeparator);
+    const brainSampling = character.tier === CharacterTier.Recurring
+      ? settings.sampling.recurring
+      : settings.sampling.main;
+    const baseCharacterLogContext = Object.freeze({ ...turnLogContext, characterName: character.name });
+
+    try {
+      const routedBrain = await ProseRecoveryRunner.run({
+        refusalPolicy,
+        primaryModel: brainModel,
+        primarySampling: brainSampling,
+        fallbackModel: proseFallback.model,
+        fallbackSampling: proseFallback.sampling,
+        expectXmlTags: true,
+        stage: SpendStage.Mind,
+        signal,
+        onResetStream: async () => {
+          streamState.hasUnresetOutput = false;
+          streamState.emittedDelta = false;
+          await this.#emitEvent(emit, engineSettings.Event.BeatReset, {
+            beatIndex: brainStreamIndex,
+            ...(targetBeatId !== null ? { targetBeatId } : {}),
+          });
+        },
+        onDegenerateRetry: ({ stage: retryStage, model: retryModel, action: retryAction, reason: retryReason }) => {
+          this.#logDegenerateRetry({
+            campaignId: campaign.id,
+            stage: retryStage,
+            speaker: character.name,
+            model: retryModel,
+            action: retryAction,
+            reason: retryReason,
+          });
+        },
+        executeAttempt: async ({ model: attemptModel, sampling: attemptSampling, nonExplicit, action: stepAction }) => {
+          const attemptBudget = this.#createModelBudget(attemptModel, settings.replyReserve);
+          const brainContext = this.#assembleBudgetedContext({
+            roleLabel: character.name,
+            model: attemptModel,
+            budget: attemptBudget,
+            buildMessages: (
+              activeEncountersText,
+              remoteEncountersText,
+              glossaryText,
+              storyStateText,
+              historyMessages,
+              witnessedMemoryText = engineSettings.EmptyText,
+            ) => {
+              return CharacterBrain.buildMessages({
+                campaign,
+                character,
+                card: character.card,
+                entries: entriesByCharacterId.get(character.id),
+                playerName,
+                activeEncountersText,
+                remoteEncountersText,
+                glossaryText,
+                storyState: storyStateText,
+                witnessedMemory: witnessedMemoryText,
+                historyMessages,
+                thisTurn: characterThisTurn,
+                styleText,
+                sceneAnchor,
+                clockLine,
+                hasSceneFacts,
+                speakerCount,
+                continueScene: isStandaloneContinue,
+                includePlayer: effectiveIncludePlayer,
+                nonExplicitRetry: nonExplicit,
+                flashbackFrame,
+                ruleLines: characterRuleLines,
+                styleRuleLines: characterStyleRuleLines,
+                overruleLines,
+                playerNote,
+                direction: brainDirection,
+              });
+            },
+            scribeState,
+            viewer: {
+              subjectId: viewerSubjectId,
+              omniscient: false,
+              characterId: character.id,
+            },
+            scene: sliceScene,
+            presentSubjectIds,
+            remoteSubjectIds,
+            namedText: characterNamedText,
+            playerName,
+            turnsById,
+            historyTurns: currentSceneTurns,
+            historyCharacterId: character.id,
+            historyMaxTurns,
+            activeEncounterNpcs: nextEncounterNpcs,
+            includePrivatePersonality: false,
+            glossaryEntries,
+            glossaryHaystack: characterGlossaryHaystack,
+            includeGlossarySecrets: false,
+            glossaryCharacterId: character.id,
+            glossaryCharacterDomains: Array.isArray(character.knowledgeDomains)
+              ? character.knowledgeDomains
+              : engineSettings.EmptyKnowledgeDomains,
+            witnessedMemorySummaries: priorSceneSummaries,
+            historyMode: engineSettings.HistoryMode.Messages,
+          });
+          const attemptStreamBuffer = emit === null
+            ? null
+            : RefusalStreamBuffer.create({
+                onDelta: async (delta) => {
+                  streamState.hasUnresetOutput = true;
+                  streamState.emittedDelta = true;
+                  await this.#emitBeatDelta(
+                    emit,
+                    {
+                      beatIndex: brainStreamIndex,
+                      speakerType: SpeakerType.Character,
+                      slug: character.slug,
+                      speakerName: character.name,
+                      delta,
+                    },
+                    targetBeatId,
+                  );
+                },
+              });
+          const attemptLogContext = stepAction !== null
+            ? ReplyLog.mergeContext(baseCharacterLogContext, stepAction, { overrideAction: true })
+            : baseCharacterLogContext;
+          let rawBrainResult;
+          try {
+            rawBrainResult = await CharacterBrain.reply({
+              campaign,
+              character,
+              card: character.card,
+              entries: entriesByCharacterId.get(character.id),
+              playerName,
+              activeEncountersText: brainContext.activeEncountersText,
+              remoteEncountersText: brainContext.remoteEncountersText,
+              glossaryText: brainContext.glossaryText,
+              storyState: brainContext.storyState,
+              witnessedMemory: brainContext.witnessedMemory,
+              historyMessages: brainContext.historyMessages,
+              thisTurn: characterThisTurn,
+              styleText,
+              sceneAnchor,
+              clockLine,
+              hasSceneFacts,
+              speakerCount,
+              continueScene: isStandaloneContinue,
+              includePlayer: effectiveIncludePlayer,
+              nonExplicitRetry: nonExplicit,
+              flashbackFrame,
+              ruleLines: characterRuleLines,
+              styleRuleLines: characterStyleRuleLines,
+              overruleLines,
+              playerNote,
+              direction: brainDirection,
+              model: attemptModel,
+              temperature: attemptSampling.temperature,
+              minP: attemptSampling.minP,
+              frequencyPenalty: attemptSampling.frequencyPenalty,
+              presencePenalty: attemptSampling.presencePenalty,
+              reasoning: attemptSampling.reasoning,
+              replyReserve: settings.replyReserve,
+              client: this.#client,
+              logContext: attemptLogContext,
+              signal,
+              onDelta: attemptStreamBuffer === null
+                ? null
+                : async (delta) => {
+                    await attemptStreamBuffer.push(delta);
+                  },
+            });
+          } catch (attemptError) {
+            TurnEngine.#handleStreamAttemptError(attemptError, attemptStreamBuffer);
+            throw attemptError;
+          }
+          const attemptRefused = rawBrainResult.refused === true || RefusalDetector.detect({
+            text: rawBrainResult.reply,
+            rawText: rawBrainResult.raw,
+            refusalText: rawBrainResult.refusal,
+            finishReason: rawBrainResult.finishReason,
+            expectXmlTags: true,
+          }).refused;
+          const attemptDegenerate = !attemptRefused && DegenerateOutputDetector.detect({
+            text: rawBrainResult.reply,
+            rawText: rawBrainResult.raw,
+            expectXmlTags: true,
+          }).degenerate;
+          if ((attemptRefused || attemptDegenerate) && attemptStreamBuffer !== null) {
+            attemptStreamBuffer.discard();
+          }
+          return {
+            ...rawBrainResult,
+            text: rawBrainResult.reply,
+            flushed: attemptStreamBuffer !== null && attemptStreamBuffer.hasFlushed(),
+            streamBuffer: attemptStreamBuffer,
+          };
+        },
+      });
+      TurnEngine.#collectSpendIds(routedBrain.spendIds, collectedSpendIds);
+      const brainResult = routedBrain.result;
+      if (brainResult.streamBuffer !== null) {
+        await brainResult.streamBuffer.flushRemaining();
+      }
+      if (routedBrain.recovered) {
+        const recoveryWarning = TurnEngine.#formatProseRecoveryWarning(
+          character.name,
+          routedBrain.recoveryKind,
+          routedBrain.finalModel,
+        );
+        turnWarnings.push(recoveryWarning);
+        await this.#emitEvent(emit, engineSettings.Event.Warning, {
+          stage: SpendStage.Mind,
+          message: recoveryWarning,
+        });
+      }
+      return { brainResult };
+    } catch (brainError) {
+      this.#rethrowIfAborted(brainError, signal);
+      if (ContentRefusalError.is(brainError) || DegenerateOutputError.is(brainError)) {
+        TurnEngine.#collectSpendIds(brainError.spendIds, collectedSpendIds);
+        if (streamState.hasUnresetOutput) {
+          streamState.hasUnresetOutput = false;
+          streamState.emittedDelta = false;
+          await this.#emitEvent(emit, engineSettings.Event.BeatReset, {
+            beatIndex: brainStreamIndex,
+            ...(targetBeatId !== null ? { targetBeatId } : {}),
+          });
+        }
+      }
+      throw brainError;
+    }
+  }
+
+  /**
+   * @param {{campaign: object, profile: Readonly<{runsPedant: boolean, runsScribe: boolean, usesCharacterBrains: boolean}>, settings: object, allCharacters: ReadonlyArray<object>, priorTurns: ReadonlyArray<object>, userTurn: object | null, assistantTurn: object, preState: object, nextState: object, inFlashback: boolean, sceneChanged: boolean, scribeState: object | null, turnLogContext: {runId: string, action: string}, loggedPlayerInput: string, normalizedOocNudge: string | null, loggedScene: object | null, loggedDirector: object | null, pedantSummary: {ran: boolean, findingsCount: number, error: string | null}, scribeSummary: {ran: boolean, updated: boolean, operationsAdded: number, scenesAdded: number, refusedCount: number, error: string | null}, turnWarnings: Array<string>, signal: AbortSignal | null, [skipSceneBreakPasses]: boolean}} options
+   * @returns {{bookkeepingPending: boolean}}
+   * @throws {Error}
+   */
+  #schedulePostTurnBookkeeping({
+    campaign,
+    profile,
+    settings,
+    allCharacters,
+    priorTurns,
+    userTurn,
+    assistantTurn,
+    preState,
+    nextState,
+    inFlashback,
+    sceneChanged,
+    scribeState,
+    turnLogContext,
+    loggedPlayerInput,
+    normalizedOocNudge,
+    loggedScene,
+    loggedDirector,
+    pedantSummary,
+    scribeSummary,
+    turnWarnings,
+    signal,
+    skipSceneBreakPasses = false,
+  }) {
+    const engineSettings = TurnEngine.Settings;
+    const pedantSlot = CampaignModelSettings.Settings.SlotNames.Pedant;
+    const pedantModel = settings.models[pedantSlot];
+    const pedantModelAvailable = this.#pedantService !== null && (
+      (
+        typeof this.#pedantService.usesCustomModelProvider === engineSettings.FunctionType &&
+        this.#pedantService.usesCustomModelProvider()
+      ) ||
+      (
+        typeof pedantModel === engineSettings.StringType &&
+        pedantModel.trim().length > engineSettings.Zero
+      )
+    );
+    const willRunPedant =
+      !inFlashback &&
+      profile.runsPedant &&
+      pedantModelAvailable &&
+      settings.pedantEnabled &&
+      scribeState !== null &&
+      (scribeState.facts.length > engineSettings.Zero || scribeState.subjects.length > engineSettings.Zero);
+
+    const scribeLogContext = Object.freeze({ ...turnLogContext, turnSeq: assistantTurn.seq });
+    let willRunScribe = false;
+    let upToSeq = null;
+    let completedSceneNumber = null;
+    let willRunBookPass = false;
+    if (profile.runsScribe) {
+      if (skipSceneBreakPasses) {
+        const scribeSlot = CampaignModelSettings.Settings.SlotNames.Scribe;
+        const scribeModel = settings.models[scribeSlot];
+        const scribeModelAvailable =
+          (
+            typeof this.#scribeService.usesCustomModelProvider === engineSettings.FunctionType &&
+            this.#scribeService.usesCustomModelProvider()
+          ) ||
+          (
+            typeof scribeModel === engineSettings.StringType &&
+            scribeModel.trim().length > engineSettings.Zero
+          );
+        const bookRow = this.#store.getScribeBook(campaign.id);
+        const bookAlreadyProcessedTurn = bookRow !== null && bookRow.lastTurnSeq >= assistantTurn.seq;
+        const intervalDue =
+          campaign.scribeInterval > engineSettings.Zero &&
+          this.#store.countTurnsSinceScribe(campaign.id) >= campaign.scribeInterval;
+        if (scribeModelAvailable && (bookAlreadyProcessedTurn || intervalDue)) {
+          if (bookAlreadyProcessedTurn) {
+            const remainingForWithdraw = [
+              ...priorTurns,
+              ...(userTurn === null ? [] : [userTurn]),
+            ];
+            this.#withdrawFromSavedBook(
+              campaign.id,
+              [assistantTurn.id],
+              remainingForWithdraw,
+              allCharacters,
+              campaign,
+              {
+                markDirty: true,
+                maxLastTurnSeq: Math.max(engineSettings.Zero, assistantTurn.seq - engineSettings.One),
+              },
+            );
+          }
+          willRunScribe = true;
+        } else if (bookAlreadyProcessedTurn && !scribeModelAvailable) {
+          this.#store.markScribeDirty(campaign.id);
+        }
+      } else if (sceneChanged) {
+        const postCommitTurns = [
+          ...priorTurns,
+          ...(userTurn === null ? [] : [userTurn]),
+          assistantTurn,
+        ];
+        const priorSceneMaxSeq = postCommitTurns
+          .filter((turn) => turn.sceneNumber < nextState.sceneNumber)
+          .reduce((maxSeq, turn) => Math.max(maxSeq, turn.seq), engineSettings.Zero);
+        if (priorSceneMaxSeq > engineSettings.Zero) {
+          willRunScribe = true;
+          upToSeq = priorSceneMaxSeq;
+        }
+        const candidateCompletedScene = preState.sceneNumber;
+        if (
+          !inFlashback &&
+          this.#bookPassService !== null &&
+          settings.bookPassInterval > engineSettings.Zero &&
+          candidateCompletedScene >= engineSettings.One &&
+          postCommitTurns.some((turn) => turn.sceneNumber === candidateCompletedScene)
+        ) {
+          const bookPassSlot = CampaignModelSettings.Settings.SlotNames.BookPass;
+          const bookPassModel = settings.models[bookPassSlot];
+          const bookPassModelAvailable = (
+            typeof this.#bookPassService.usesCustomModelProvider === engineSettings.FunctionType &&
+            this.#bookPassService.usesCustomModelProvider()
+          ) || (
+            typeof bookPassModel === engineSettings.StringType &&
+            bookPassModel.trim().length > engineSettings.Zero
+          );
+          const currentLastBookPassScene =
+            this.#store.getScribeBook(campaign.id)?.lastBookPassScene ?? engineSettings.Zero;
+          if (
+            bookPassModelAvailable &&
+            candidateCompletedScene - currentLastBookPassScene >= settings.bookPassInterval
+          ) {
+            completedSceneNumber = candidateCompletedScene;
+            willRunBookPass = true;
+          }
+        }
+      } else if (
+        campaign.scribeInterval > engineSettings.Zero &&
+        this.#store.countTurnsSinceScribe(campaign.id) >= campaign.scribeInterval
+      ) {
+        willRunScribe = true;
+      }
+    }
+
+    const willRunSceneBrainRound =
+      !skipSceneBreakPasses &&
+      !inFlashback &&
+      profile.usesCharacterBrains &&
+      this.#brainRoundService !== null &&
+      preState.sceneNumber !== nextState.sceneNumber &&
+      preState.sceneNumber >= engineSettings.One &&
+      priorTurns.some((turn) => turn.sceneNumber === preState.sceneNumber);
+
+    const committedUserTurnId = userTurn === null ? null : userTurn.id;
+    const committedAssistantTurnId = assistantTurn.id;
+    const loggedTurnSeq = assistantTurn.seq;
+    const mappedBeats = this.#mapBeatsForLog(assistantTurn.beats);
+
+    if ((willRunPedant || willRunScribe || willRunBookPass || willRunSceneBrainRound) && (signal === null || !signal.aborted)) {
+      const jobController = new AbortController();
+      const previousStatus = this.#bookkeepingStatus.get(campaign.id) ?? engineSettings.IdleBookkeepingStatus;
+      const jobEntry = {
+        promise: null,
+        controller: jobController,
+        turnSeq: assistantTurn.seq,
+      };
+      this.#bookkeepingJobs.set(campaign.id, jobEntry);
+      this.#bookkeepingStatus.set(
+        campaign.id,
+        Object.freeze({
+          pending: true,
+          lastCompletedSeq: previousStatus.lastCompletedSeq,
+          lastError: null,
+        }),
+      );
+
+      jobEntry.promise = (async () => {
+        try {
+          if (willRunPedant && !jobController.signal.aborted) {
+            pedantSummary.ran = true;
+            try {
+              const findings = await this.#pedantService.checkTurn({
+                campaignId: campaign.id,
+                turn: assistantTurn,
+                beats: assistantTurn.beats,
+                logContext: scribeLogContext,
+                signal: jobController.signal,
+              });
+              pedantSummary.findingsCount = Array.isArray(findings) ? findings.length : engineSettings.Zero;
+            } catch (pedantError) {
+              if (!AbortError.is(pedantError) && !jobController.signal.aborted) {
+                const pedantWarning = pedantError instanceof Error ? pedantError.message : String(pedantError);
+                pedantSummary.error = pedantWarning;
+                turnWarnings.push(pedantWarning);
+                this.#serverLog?.warn(engineSettings.BookkeepingLogScope, {
+                  campaignId: campaign.id,
+                  turnSeq: assistantTurn.seq,
+                  stage: SpendStage.Pedant,
+                  message: pedantWarning,
+                });
+              }
+            }
+          }
+
+          if (willRunScribe && !jobController.signal.aborted) {
+            scribeSummary.ran = true;
+            try {
+              const memoryResult = upToSeq !== null
+                ? await this.#scribeService.updateMemory({
+                    campaignId: campaign.id,
+                    upToSeq,
+                    logContext: scribeLogContext,
+                    signal: jobController.signal,
+                  })
+                : await this.#scribeService.updateMemory({
+                    campaignId: campaign.id,
+                    logContext: scribeLogContext,
+                    signal: jobController.signal,
+                  });
+              if (memoryResult !== null && typeof memoryResult === engineSettings.ObjectType) {
+                scribeSummary.updated = memoryResult.updated === true;
+                scribeSummary.operationsAdded = Number.isInteger(memoryResult.operationsAdded)
+                  ? memoryResult.operationsAdded
+                  : engineSettings.Zero;
+                scribeSummary.scenesAdded = Number.isInteger(memoryResult.scenesAdded)
+                  ? memoryResult.scenesAdded
+                  : engineSettings.Zero;
+                scribeSummary.refusedCount = Array.isArray(memoryResult.refused)
+                  ? memoryResult.refused.length
+                  : engineSettings.Zero;
+              }
+            } catch (scribeError) {
+              if (!AbortError.is(scribeError) && !jobController.signal.aborted) {
+                const scribeWarning = scribeError instanceof Error ? scribeError.message : String(scribeError);
+                scribeSummary.error = scribeWarning;
+                turnWarnings.push(scribeWarning);
+                this.#serverLog?.warn(engineSettings.BookkeepingLogScope, {
+                  campaignId: campaign.id,
+                  turnSeq: assistantTurn.seq,
+                  stage: SpendStage.Scribe,
+                  message: scribeWarning,
+                });
+              }
+            }
+          }
+
+          if (willRunBookPass && !jobController.signal.aborted && scribeSummary.error === null) {
+            try {
+              await this.#bookPassService.runForScene({
+                campaignId: campaign.id,
+                sceneNumber: completedSceneNumber,
+                force: false,
+                logContext: scribeLogContext,
+                signal: jobController.signal,
+              });
+            } catch (bookPassError) {
+              if (!AbortError.is(bookPassError) && !jobController.signal.aborted) {
+                const bookPassWarning = bookPassError instanceof Error
+                  ? bookPassError.message
+                  : String(bookPassError);
+                turnWarnings.push(bookPassWarning);
+                this.#serverLog?.warn(engineSettings.BookkeepingLogScope, {
+                  campaignId: campaign.id,
+                  turnSeq: assistantTurn.seq,
+                  stage: SpendStage.Scribe,
+                  message: bookPassWarning,
+                });
+              }
+            }
+          }
+
+          if (willRunSceneBrainRound && !jobController.signal.aborted) {
+            try {
+              const brainSceneResult = await this.#brainRoundService.runForScene({
+                campaignId: campaign.id,
+                sceneNumber: preState.sceneNumber,
+                signal: jobController.signal,
+              });
+              if (
+                brainSceneResult !== null &&
+                typeof brainSceneResult === engineSettings.ObjectType &&
+                Array.isArray(brainSceneResult.errors)
+              ) {
+                for (const brainSceneError of brainSceneResult.errors) {
+                  if (
+                    typeof brainSceneError === engineSettings.StringType &&
+                    brainSceneError.trim().length > engineSettings.Zero
+                  ) {
+                    turnWarnings.push(brainSceneError);
+                    this.#serverLog?.warn(engineSettings.BookkeepingLogScope, {
+                      campaignId: campaign.id,
+                      turnSeq: assistantTurn.seq,
+                      stage: SpendStage.Mind,
+                      message: brainSceneError,
+                    });
+                  }
+                }
+              }
+            } catch (brainRoundError) {
+              if (!AbortError.is(brainRoundError) && !jobController.signal.aborted) {
+                const brainRoundWarning = brainRoundError instanceof Error
+                  ? brainRoundError.message
+                  : String(brainRoundError);
+                turnWarnings.push(brainRoundWarning);
+                this.#serverLog?.warn(engineSettings.BookkeepingLogScope, {
+                  campaignId: campaign.id,
+                  turnSeq: assistantTurn.seq,
+                  stage: SpendStage.Mind,
+                  message: brainRoundWarning,
+                });
+              }
+            }
+          }
+        } finally {
+          try {
+            this.#logTurnSummary({
+              campaignId: campaign.id,
+              campaignTitle: campaign.title ?? null,
+              runId: turnLogContext.runId,
+              turnSeq: loggedTurnSeq,
+              userTurnId: committedUserTurnId,
+              assistantTurnId: committedAssistantTurnId,
+              action: turnLogContext.action,
+              status: ReplyLogTurnStatus.Committed,
+              mode: assistantTurn.mode,
+              playerInput: loggedPlayerInput,
+              oocNudge: normalizedOocNudge,
+              scene: loggedScene,
+              director: loggedDirector,
+              beats: mappedBeats,
+              truncated: assistantTurn.truncated,
+              pedant: pedantSummary,
+              scribe: scribeSummary,
+              warnings: turnWarnings,
+              errorMessage: null,
+            });
+          } catch (logError) {
+            this.#serverLog?.warn(engineSettings.BookkeepingLogScope, {
+              campaignId: campaign.id,
+              turnSeq: assistantTurn.seq,
+              message: logError instanceof Error ? logError.message : String(logError),
+            });
+          }
+          const lastError =
+            !jobController.signal.aborted && turnWarnings.length > engineSettings.Zero
+              ? turnWarnings[engineSettings.Zero]
+              : null;
+          if (this.#bookkeepingJobs.get(campaign.id) === jobEntry) {
+            this.#bookkeepingJobs.delete(campaign.id);
+            this.#bookkeepingStatus.set(
+              campaign.id,
+              Object.freeze({
+                pending: false,
+                lastCompletedSeq: assistantTurn.seq,
+                lastError,
+              }),
+            );
+          }
+        }
+      })();
+
+      return { bookkeepingPending: true };
+    }
+
+    this.#logTurnSummary({
+      campaignId: campaign.id,
+      campaignTitle: campaign.title ?? null,
+      runId: turnLogContext.runId,
+      turnSeq: loggedTurnSeq,
+      userTurnId: committedUserTurnId,
+      assistantTurnId: committedAssistantTurnId,
+      action: turnLogContext.action,
+      status: ReplyLogTurnStatus.Committed,
+      mode: assistantTurn.mode,
+      playerInput: loggedPlayerInput,
+      oocNudge: normalizedOocNudge,
+      scene: loggedScene,
+      director: loggedDirector,
+      beats: mappedBeats,
+      truncated: assistantTurn.truncated,
+      pedant: pedantSummary,
+      scribe: scribeSummary,
+      warnings: turnWarnings,
+      errorMessage: null,
+    });
+    return { bookkeepingPending: false };
+  }
+
+  /**
    * @param {{campaign: object, profile: Readonly<{type: string, alwaysRunNarrator: boolean, usesCharacterBrains: boolean, runsScribe: boolean, runsPedant: boolean, crossSceneNarratorHistory: boolean, usesEncounterNpcs: boolean, usesSoloEncounterSlots: boolean, enforcePlayerCompliance: boolean, requiredModelSlots: ReadonlyArray<string>}>, settings: object, allCharacters: Array<object>, priorTurns: Array<object>, preState: object, preEncounterNpcs?: ReadonlyArray<object>, preHooks?: ReadonlyArray<object>, scribeState: object | null, rawText?: string, existingUserTurn?: object | null, existingStandaloneTurn?: object | null, inspectorEditedFields?: Readonly<{clock: boolean, dayOfWeek: boolean, location: boolean}> | null, mode: string, oocNudge: string | null, continueScene?: boolean, includePlayer?: boolean, signal: AbortSignal | null, emit: ((payload: {event: string, data: unknown}) => void | Promise<void>) | null, beforeCommit?: ((details?: {userSceneOrWitnessesChanged: boolean, updatedUserTurnWitnessIds: string[]}) => void) | null}} pipelineInput
    * @returns {Promise<Readonly<{userTurn: object | null, assistantTurn: object, sceneState: object, plan: object, truncated: boolean, hooks: ReadonlyArray<object>, encounterNpcs?: ReadonlyArray<object>}>>}
    * @throws {Error}
@@ -2469,17 +4870,11 @@ export class TurnEngine {
         isAway: PlayerMessageReader.isAwayStoredBeat(existingUserTurn, beat),
       }));
       if (inFlashback) {
+        autoJoinedCastIds.push(
+          ...this.#collectAutoJoinedCastIds(existingUserTurn.beats, nonArchivedById, preParticipantSet),
+        );
         for (const beat of existingUserTurn.beats) {
           if (
-            (beat.speakerType === SpeakerType.Character || beat.speakerType === SpeakerType.Player) &&
-            typeof beat.characterId === engineSettings.StringType &&
-            nonArchivedById.has(beat.characterId) &&
-            !preParticipantSet.has(beat.characterId) &&
-            !seenAutoJoinedCastIds.has(beat.characterId)
-          ) {
-            seenAutoJoinedCastIds.add(beat.characterId);
-            autoJoinedCastIds.push(beat.characterId);
-          } else if (
             profile.usesEncounterNpcs &&
             beat.speakerType === SpeakerType.Character &&
             (beat.characterId === null || beat.characterId === undefined) &&
@@ -2827,8 +5222,6 @@ export class TurnEngine {
     const directorBudget = this.#createModelBudget(directorModel, settings.replyReserve);
 
     const directorRuleLines = RuleLines.core(campaign.rules, RuleStage.Director, { campaignType: profile.type });
-    const narratorRuleLines = RuleLines.core(campaign.rules, RuleStage.Narrator, { campaignType: profile.type });
-    const characterRuleLines = RuleLines.core(campaign.rules, RuleStage.Character, { campaignType: profile.type });
     const overruleLines = PlayerOverrules.lines(scribeState);
 
     const collectedSpendIds = new Set();
@@ -2845,14 +5238,7 @@ export class TurnEngine {
             .map(({ beat }) => PrivateThoughts.forBeat(beat, TurnRole.User))
             .join(engineSettings.LineSeparator);
     }
-    const directorFlashbackFrame = inFlashback
-      ? Object.freeze({
-          mode: activeFlashback.mode,
-          povName: activeFlashback.povName,
-          eraLabel: activeFlashback.eraLabel,
-          location: effectivePreState.location,
-        })
-      : null;
+    const directorFlashbackFrame = this.#buildFlashbackFrame(activeFlashback, effectivePreState.location);
     const baseDirectorOptions = {
       campaign,
       characters: allCharacters,
@@ -3183,11 +5569,6 @@ export class TurnEngine {
       effectiveStyle = SceneStyle.Emotional;
       carriedPin = null;
     }
-    const styleText = effectiveStyle === SceneStyle.None
-      ? engineSettings.EmptyText
-      : campaign.sceneStyles[effectiveStyle];
-    const narratorStyleRuleLines = RuleLines.style(campaign.rules, RuleStage.Narrator, effectiveStyle);
-    const characterStyleRuleLines = RuleLines.style(campaign.rules, RuleStage.Character, effectiveStyle);
     const clockLine = gateResult.clockLine;
     const nextState = Object.freeze({
       ...planResult.nextState,
@@ -3208,14 +5589,7 @@ export class TurnEngine {
       pinnedStyle: carriedPin,
       flashback: activeFlashback,
     });
-    const flashbackFrame = inFlashback
-      ? Object.freeze({
-          mode: activeFlashback.mode,
-          povName: activeFlashback.povName,
-          eraLabel: activeFlashback.eraLabel,
-          location: nextState.location,
-        })
-      : null;
+    const flashbackFrame = this.#buildFlashbackFrame(activeFlashback, nextState.location);
 
     loggedScene = {
       number: nextState.sceneNumber,
@@ -3250,13 +5624,6 @@ export class TurnEngine {
     }
 
     const autoJoinedCastSet = new Set(autoJoinedCastIds);
-    const arrivingSet = gateResult.sceneChanged
-      ? new Set()
-      : new Set(
-          [...nextParticipantSet].filter(
-            (characterId) => !preParticipantSet.has(characterId) && !autoJoinedCastSet.has(characterId),
-          ),
-        );
 
     let userHasPlayerBeat = false;
     if (!isStandalone) {
@@ -3324,61 +5691,45 @@ export class TurnEngine {
       }
     }
 
-    const arrivingNonPlayerSet = new Set(
-      [...arrivingSet].filter((characterId) => {
-        return !(userHasPlayerBeat && playerChar !== null && characterId === playerChar.id);
-      }),
-    );
+    const arrivingNonPlayerSet = this.#computeArrivingNonPlayerSet({
+      preParticipantSet,
+      nextParticipantSet,
+      sceneChanged: gateResult.sceneChanged,
+      autoJoinedCastSet,
+      excludePlayerId: userHasPlayerBeat && playerChar !== null ? playerChar.id : null,
+    });
 
-    const presentSubjectIds = this.#collectSubjectIds(nextState.presentIds, nonArchivedById);
-    const remoteSubjectIds = this.#collectSubjectIds(nextState.remoteIds, nonArchivedById);
-    const hasSceneFacts = Array.isArray(nextState.facts) && nextState.facts.length > engineSettings.Zero;
-    const anchorDayOfWeekPart =
-      typeof nextState.dayOfWeek === engineSettings.StringType && nextState.dayOfWeek.trim().length > engineSettings.Zero
-        ? `${engineSettings.SoloSceneDayOfWeekOpen}${nextState.dayOfWeek.trim()}${engineSettings.SoloSceneDayOfWeekClose}`
-        : engineSettings.EmptyText;
-    const anchorWallClockPart =
-      !inFlashback && playerHeader !== null && playerHeader.hours !== null
-        ? `${engineSettings.WallClockOpen}${String(playerHeader.hours).padStart(engineSettings.PadWidth, engineSettings.PadChar)}${engineSettings.WallClockColon}${String(playerHeader.minutes).padStart(engineSettings.PadWidth, engineSettings.PadChar)}${engineSettings.WallClockClose}`
-        : engineSettings.EmptyText;
-    const sceneAnchorParts = [];
-    if (nextState.location.trim().length > engineSettings.Zero) {
-      sceneAnchorParts.push(nextState.location.trim());
-    }
-    if (inFlashback) {
-      sceneAnchorParts.push(`${engineSettings.FlashbackAnchorPrefix}${flashbackEraLabel}${engineSettings.FlashbackAnchorSuffix}`);
-    } else {
-      sceneAnchorParts.push(
-        `${engineSettings.SceneAnchorDayPrefix}${nextState.day}${anchorDayOfWeekPart}${engineSettings.CommaSpace}${nextState.timeLabel}${anchorWallClockPart}`,
-      );
-    }
-    if (nextState.busyLevel !== null && nextState.busyLevel !== undefined) {
-      sceneAnchorParts.push(`${engineSettings.SceneAnchorBusyPrefix}${BusyLevel.label(nextState.busyLevel)}`);
-    }
-    if (nextState.setting !== null && nextState.setting !== undefined) {
-      sceneAnchorParts.push(`${engineSettings.SceneAnchorSettingPrefix}${SceneSetting.label(nextState.setting)}`);
-    }
-    const baseSceneAnchor = `${engineSettings.SceneAnchorPrefix}${sceneAnchorParts.join(engineSettings.SoloScenePipeSeparator)}`;
-    const bindingAnchorLine = inFlashback
-      ? `${engineSettings.BindingFlashbackAnchorPrefix}${flashbackEraLabel}${engineSettings.BindingFlashbackAnchorClose}${nextState.location}${engineSettings.BindingSceneAnchorSuffix}`
-      : `${engineSettings.BindingSceneAnchorPrefix}${nextState.day}${engineSettings.CommaSpace}${nextState.timeLabel}${engineSettings.BindingSceneAnchorLocationInfix}${nextState.location}${engineSettings.BindingSceneAnchorSuffix}`;
-    const sceneAnchor = needsFallbackAnchor
-      ? `${baseSceneAnchor}${engineSettings.LineSeparator}${bindingAnchorLine}`
-      : baseSceneAnchor;
-    const sliceScene = {
-      location: nextState.location,
-      day: nextState.day,
-      dayOfWeek: nextState.dayOfWeek ?? null,
-      timeLabel: nextState.timeLabel,
-      sceneType: nextState.sceneType,
-      busyLevel: nextState.busyLevel ?? null,
-      setting: nextState.setting ?? null,
-      facts: nextState.facts ?? Object.freeze([]),
-      situation: plan.situation,
+    const sceneContext = this.#buildSceneContextBundle({
+      campaign,
+      profile,
+      nextState,
+      effectiveStyle,
+      scribeState,
+      nonArchivedById,
+      timelineTurns,
+      inFlashback,
       flashbackEraLabel,
-    };
-    const turnsById = new Map(timelineTurns.map((turn) => [turn.id, turn]));
-    const witnessIdsList = [...nextParticipantSet];
+      situation: plan.situation,
+      playerHeader,
+      needsFallbackAnchor,
+    });
+    const {
+      styleText,
+      narratorRuleLines,
+      characterRuleLines,
+      narratorStyleRuleLines,
+      characterStyleRuleLines,
+      overruleLines: sceneOverruleLines,
+      presentSubjectIds,
+      remoteSubjectIds,
+      hasSceneFacts,
+      sceneAnchor,
+      sliceScene,
+      turnsById,
+      currentSceneTurns,
+      firstCurrentSceneSeq,
+      witnessIdsList,
+    } = sceneContext;
 
     const failureReasons = [];
     let lastRefusalError = null;
@@ -3399,656 +5750,103 @@ export class TurnEngine {
       finalRosterResult.responders.length === engineSettings.Zero ||
       (isStandaloneContinue && effectiveIncludePlayer);
 
-    const currentSceneTurns = timelineTurns.filter((turn) => turn.sceneNumber === nextState.sceneNumber);
-    const firstCurrentSceneSeq = currentSceneTurns.length > engineSettings.Zero
-      ? currentSceneTurns.reduce(
-          (minSeq, turn) => (turn.seq < minSeq ? turn.seq : minSeq),
-          currentSceneTurns[engineSettings.Zero].seq,
-        )
-      : null;
-
     if (shouldRunNarrator) {
       this.#throwIfAborted(signal);
       await this.#emitEvent(emit, engineSettings.Event.Phase, { phase: engineSettings.Phase.Narrating });
 
-      const arrivingNames = [];
-      for (const arrivingId of arrivingNonPlayerSet) {
-        const arrivingChar = nonArchivedById.get(arrivingId);
-        if (arrivingChar !== undefined) {
-          arrivingNames.push(arrivingChar.name);
-        }
-      }
-
-      const usedEncounterBriefAsPrimary =
-        profile.usesSoloEncounterSlots &&
-        plan.narratorDirective.length === 0 &&
-        effectiveMode === TurnMode.Encounter &&
-        plan.encounterBrief.length > 0;
-      const directionParts = [];
-      if (plan.narratorDirective.length > 0) {
-        directionParts.push(plan.narratorDirective);
-      } else if (arrivingNonPlayerSet.size > 0) {
-        directionParts.push(
-          arrivingNames.length > 0
-            ? `Describe the arrival of ${arrivingNames.join(engineSettings.CommaSpace)}.`
-            : engineSettings.DefaultArrivalDirection,
-        );
-      } else if (usedEncounterBriefAsPrimary) {
-        directionParts.push(plan.encounterBrief);
-      } else if (!hasWalkOnDirections) {
-        directionParts.push(engineSettings.DefaultSceneDirection);
-      }
-      if (plan.encounterAccepted && plan.encounterBrief.length > 0 && !usedEncounterBriefAsPrimary) {
-        directionParts.push(`Encounter: ${plan.encounterBrief}`);
-      }
-      if (profile.usesEncounterNpcs) {
-        if (arrivedEncounterNpcs.length > 0) {
-          const arrivedLabels = arrivedEncounterNpcs.map((npc) => {
-            return npc.name.length > 0 ? `${npc.name} (${npc.handle})` : npc.handle;
-          });
-          directionParts.push(`${engineSettings.SoloArrivedPrefix}${arrivedLabels.join(engineSettings.CommaSpace)}`);
-        }
-        if (remoteConnectedEncounterNpcs.length > 0) {
-          const remoteLabels = remoteConnectedEncounterNpcs.map((npc) => {
-            return npc.name.length > 0 ? `${npc.name} (${npc.handle})` : npc.handle;
-          });
-          directionParts.push(`${engineSettings.SoloRemotePrefix}${remoteLabels.join(engineSettings.CommaSpace)}`);
-        }
-        if (leftEncounterNpcs.length > 0) {
-          const leftLabels = leftEncounterNpcs.map((npc) => {
-            return npc.name.length > 0 ? `${npc.name} (${npc.handle})` : npc.handle;
-          });
-          directionParts.push(`${engineSettings.SoloLeftPrefix}${leftLabels.join(engineSettings.CommaSpace)}`);
-        }
-      }
-      if (hasWalkOnDirections) {
-        const walkOnLines = finalRosterResult.walkOnDirections.map((walkOnEntry) => {
-          const baseLabel = `${engineSettings.WalkOnBeatBulletPrefix}${walkOnEntry.name}${engineSettings.WalkOnBeatHandleOpen}${walkOnEntry.handle}${engineSettings.WalkOnBeatHandleClose}`;
-          return walkOnEntry.beatGoal.length > engineSettings.Zero
-            ? `${baseLabel}${engineSettings.WalkOnBeatGoalSeparator}${walkOnEntry.beatGoal}`
-            : baseLabel;
-        });
-        directionParts.push([engineSettings.WalkOnBeatsHeading, ...walkOnLines].join(engineSettings.LineSeparator));
-      }
-      if (!profile.usesSoloEncounterSlots) {
-        const activeNpcCount = nextEncounterNpcs.filter((npc) => {
-          return EncounterNpcPresence.isValid(npc.presence)
-            ? npc.presence === EncounterNpcPresence.Active
-            : npc.active === true;
-        }).length;
-        if (
-          activeNpcCount === engineSettings.Zero &&
-          arrivedEncounterNpcs.length === engineSettings.Zero &&
-          !hasWalkOnDirections &&
-          !plan.encounterAccepted &&
-          (nextState.sceneType === SceneType.Private || nextState.busyLevel === BusyLevel.Empty)
-        ) {
-          directionParts.push(engineSettings.EnsembleQuietRoomNote);
-        }
-      }
-      if (normalizedOocNudge !== null) {
-        directionParts.push(`OOC nudge: ${normalizedOocNudge}`);
-      }
-      const narratorDirection = directionParts.join(engineSettings.LineSeparator);
+      const narratorDirection = this.#buildNarratorDirection({
+        profile,
+        mode: effectiveMode,
+        narratorDirective: plan.narratorDirective,
+        arrivingNonPlayerSet,
+        nonArchivedById,
+        encounterAccepted: plan.encounterAccepted,
+        encounterBrief: plan.encounterBrief,
+        arrivedEncounterNpcs,
+        remoteConnectedEncounterNpcs,
+        leftEncounterNpcs,
+        walkOnDirections: finalRosterResult.walkOnDirections,
+        nextEncounterNpcs,
+        nextState,
+        normalizedOocNudge,
+      });
       const userTurnText = inSceneUserTurnLines.join(engineSettings.LineSeparator);
-
-      const forcedRelation = campaign.encounterConfig.forcedRelation;
-      let playerVoiceText = engineSettings.EmptyText;
-      if (isStandaloneContinue && effectiveIncludePlayer && playerChar !== null) {
-        const voiceLines = [];
-        if (typeof playerChar.name === engineSettings.StringType && playerChar.name.trim().length > engineSettings.Zero) {
-          voiceLines.push(`${engineSettings.PlayerVoiceNamePrefix}${playerChar.name.trim()}`);
-        }
-        if (playerChar.card !== null && typeof playerChar.card === engineSettings.ObjectType) {
-          for (const fieldSpec of engineSettings.PlayerVoiceFields) {
-            const rawField = playerChar.card[fieldSpec.key];
-            if (typeof rawField !== engineSettings.StringType) {
-              continue;
-            }
-            const normalized = CharacterCard.requestValue(rawField)
-              .replace(engineSettings.PlayerVoiceWhitespacePattern, engineSettings.PlayerVoiceSpace)
-              .trim();
-            if (normalized.length > engineSettings.Zero) {
-              voiceLines.push(`${fieldSpec.label}${engineSettings.SoloSceneFactSeparator}${normalized}`);
-            }
-          }
-        }
-        playerVoiceText = voiceLines.join(engineSettings.LineSeparator);
-      }
-      let ensembleCastNames = engineSettings.EmptyCastNames;
-      let buildNarratorPayload;
-      if (profile.usesSoloEncounterSlots) {
-        const playerSummary = Director.formatPlayerSummary(playerChar);
-        const sceneHeaderParts = [];
-        if (nextState.location.trim().length > 0) {
-          sceneHeaderParts.push(nextState.location.trim());
-        }
-        if (inFlashback) {
-          sceneHeaderParts.push(
-            `${engineSettings.FlashbackTimePrefix}${flashbackEraLabel}${engineSettings.FlashbackAnchorSuffix}`,
-          );
-        } else {
-          const dayOfWeekSuffix = typeof nextState.dayOfWeek === engineSettings.StringType && nextState.dayOfWeek.trim().length > engineSettings.Zero
-            ? `${engineSettings.SoloSceneDayOfWeekOpen}${nextState.dayOfWeek.trim()}${engineSettings.SoloSceneDayOfWeekClose}`
-            : engineSettings.EmptyText;
-          const dayText = `${engineSettings.SoloSceneTimePrefix}${nextState.day}${dayOfWeekSuffix}`;
-          const timeText = nextState.timeLabel.trim().length > engineSettings.Zero
-            ? `${dayText}${engineSettings.CommaSpace}${nextState.timeLabel.trim()}`
-            : dayText;
-          sceneHeaderParts.push(timeText);
-        }
-        sceneHeaderParts.push(nextState.sceneType);
-        const sceneStateLines = [sceneHeaderParts.join(engineSettings.SoloScenePipeSeparator)];
-        const soloEnvironmentParts = [];
-        if (nextState.busyLevel !== null && nextState.busyLevel !== undefined) {
-          soloEnvironmentParts.push(`${engineSettings.SoloSceneBusyPrefix}${BusyLevel.label(nextState.busyLevel)}`);
-        }
-        if (nextState.setting !== null && nextState.setting !== undefined) {
-          soloEnvironmentParts.push(`${engineSettings.SoloSceneSettingPrefix}${SceneSetting.label(nextState.setting)}`);
-        }
-        if (soloEnvironmentParts.length > engineSettings.Zero) {
-          sceneStateLines.push(soloEnvironmentParts.join(engineSettings.SoloScenePipeSeparator));
-        }
-        if (hasSceneFacts) {
-          sceneStateLines.push(engineSettings.SoloSceneFactsHeading);
-          for (const factEntry of nextState.facts) {
-            sceneStateLines.push(
-              `${engineSettings.SoloSceneFactBulletPrefix}${factEntry.key}${engineSettings.SoloSceneFactSeparator}${factEntry.text}`,
-            );
-          }
-        }
-        if (plan.situation.length > 0) {
-          sceneStateLines.push(`${engineSettings.SoloSceneSituationPrefix}${plan.situation}`);
-        }
-        const sceneStateText = sceneStateLines.join(engineSettings.LineSeparator);
-        const soloHaystackParts = [...inSceneUserTurnLines];
-        if (normalizedOocNudge !== null) {
-          soloHaystackParts.push(normalizedOocNudge);
-        }
-        for (const recentTurn of timelineTurns.slice(-engineSettings.SoloGlossaryHistoryTurns)) {
-          if (Array.isArray(recentTurn.beats)) {
-            for (const beat of recentTurn.beats) {
-              if (typeof beat.text === 'string') {
-                const visibleBeatText = PrivateThoughts.forBeat(beat, recentTurn.role).trim();
-                if (visibleBeatText.length > engineSettings.Zero) {
-                  soloHaystackParts.push(visibleBeatText);
-                }
-              }
-            }
-          }
-        }
-        if (nextState.location.trim().length > 0) {
-          soloHaystackParts.push(nextState.location.trim());
-        }
-        if (plan.situation.length > 0) {
-          soloHaystackParts.push(plan.situation);
-        }
-        soloHaystackParts.push(...this.#collectEncounterNpcHaystack(nextEncounterNpcs, true));
-        if (plan.narratorDirective.length > 0) {
-          soloHaystackParts.push(plan.narratorDirective);
-        }
-        if (plan.encounterBrief.length > 0) {
-          soloHaystackParts.push(plan.encounterBrief);
-        }
-        for (const startedHook of startedHooks) {
-          soloHaystackParts.push(startedHook.text);
-        }
-        const soloGlossaryHaystack = soloHaystackParts.join(engineSettings.LineSeparator);
-
-        /**
-         * @param {{attemptModel: string, attemptBudget: ReturnType<typeof RequestBudget.create>, nonExplicitRetry: boolean}} attemptParams
-         * @returns {object}
-         * @throws {Error}
-         */
-        buildNarratorPayload = ({ attemptModel, attemptBudget, nonExplicitRetry }) => {
-          /**
-           * @param {{activeEncountersText: string, remoteEncountersText: string, glossaryText: string}} blockTexts
-           * @returns {readonly Readonly<{role: string, content: string}>[]}
-           * @throws {TypeError | RangeError}
-           */
-          const buildSoloNarratorMessages = ({ activeEncountersText, remoteEncountersText, glossaryText }) => {
-            return Narrator.buildMessages({
-              campaign,
-              campaignType: profile.type,
-              playerName,
-              playerSummary,
-              playerVoiceText,
-              sceneStateText,
-              activeEncountersText,
-              remoteEncountersText,
-              glossaryText,
-              historyMessages: Narrator.Settings.EmptyHistoryMessages,
-              thisTurn: userTurnText,
-              styleText,
-              sceneAnchor,
-              clockLine,
-              direction: narratorDirection,
-              forcedRelation,
-              hasSceneFacts,
-              continueScene: isStandaloneContinue,
-              includePlayer: effectiveIncludePlayer,
-              nonExplicitRetry,
-              flashbackFrame,
-              ruleLines: narratorRuleLines,
-              styleRuleLines: narratorStyleRuleLines,
-              overruleLines,
-            });
-          };
-
-          const soloMandatoryMessages = buildSoloNarratorMessages({
-            activeEncountersText: engineSettings.EmptyText,
-            remoteEncountersText: engineSettings.EmptyText,
-            glossaryText: engineSettings.EmptyText,
-          });
-          const soloMandatoryTokens = TurnEngine.#estimateMessagesTokens(attemptBudget, soloMandatoryMessages);
-          if (attemptBudget.limitTokens !== null && soloMandatoryTokens > attemptBudget.limitTokens) {
-            throw new Error(
-              `Mandatory prompt exceeds context budget for ${SpeakerType.label(SpeakerType.Narrator)} on model ${attemptModel}.`,
-            );
-          }
-
-          const activeUsedTokens =
-            TurnEngine.#estimateMessagesTokens(attemptBudget, soloMandatoryMessages) +
-            attemptBudget.estimate(engineSettings.ParagraphSeparator);
-          const activeEncountersText = EncounterNpcRoster.formatActiveBlock({
-            npcs: nextEncounterNpcs,
-            budget: attemptBudget,
-            usedTokens: activeUsedTokens,
-          }).text;
-
-          const withActiveMessages = activeEncountersText.length > engineSettings.Zero
-            ? buildSoloNarratorMessages({
-                activeEncountersText,
-                remoteEncountersText: engineSettings.EmptyText,
-                glossaryText: engineSettings.EmptyText,
-              })
-            : soloMandatoryMessages;
-          const remoteUsedTokens =
-            TurnEngine.#estimateMessagesTokens(attemptBudget, withActiveMessages) +
-            attemptBudget.estimate(engineSettings.ParagraphSeparator);
-          const remoteEncountersText = EncounterNpcRoster.formatRemoteBlock({
-            npcs: nextEncounterNpcs,
-            budget: attemptBudget,
-            usedTokens: remoteUsedTokens,
-          }).text;
-          const withEncountersMessages = remoteEncountersText.length > engineSettings.Zero
-            ? buildSoloNarratorMessages({
-                activeEncountersText,
-                remoteEncountersText,
-                glossaryText: engineSettings.EmptyText,
-              })
-            : withActiveMessages;
-
-          let soloGlossaryText = engineSettings.EmptyText;
-          if (glossaryEntries.length > 0) {
-            const glossaryUsedTokens =
-              TurnEngine.#estimateMessagesTokens(attemptBudget, withEncountersMessages) +
-              attemptBudget.estimate(engineSettings.ParagraphSeparator);
-            soloGlossaryText = GlossaryMatcher.selectForNarrator({
-              entries: glossaryEntries,
-              haystackText: soloGlossaryHaystack,
-              budget: attemptBudget,
-              usedTokens: glossaryUsedTokens,
-            }).text;
-          }
-
-          const withGlossaryMessages = buildSoloNarratorMessages({
-            activeEncountersText,
-            remoteEncountersText,
-            glossaryText: soloGlossaryText,
-          });
-          const soloHistoryWindow = HistoryWindow.buildMessages({
-            turns: timelineTurns,
-            maxTurns: engineSettings.SoloNarratorHistoryMaxTurns,
-            budget: attemptBudget,
-            usedTokens: TurnEngine.#estimateMessagesTokens(attemptBudget, withGlossaryMessages),
-            includeSceneHeaders: profile.crossSceneNarratorHistory,
-            wrapAssistantNarration: false,
-            wrapAllAssistantBeats: true,
-          });
-
-          return {
-            campaign,
-            campaignType: profile.type,
-            playerName,
-            playerSummary,
-            playerVoiceText,
-            sceneStateText,
-            activeEncountersText,
-            remoteEncountersText,
-            glossaryText: soloGlossaryText,
-            historyMessages: soloHistoryWindow.messages,
-            thisTurn: userTurnText,
-            styleText,
-            sceneAnchor,
-            clockLine,
-            direction: narratorDirection,
-            forcedRelation,
-            hasSceneFacts,
-            continueScene: isStandaloneContinue,
-            includePlayer: effectiveIncludePlayer,
-            nonExplicitRetry,
-            flashbackFrame,
-            ruleLines: narratorRuleLines,
-            styleRuleLines: narratorStyleRuleLines,
-            overruleLines,
-          };
-        };
-      } else {
-        const lastSceneTurn = currentSceneTurns.length > engineSettings.Zero
-          ? currentSceneTurns[currentSceneTurns.length - engineSettings.One]
-          : null;
-        const lastSceneTurnLines = lastSceneTurn !== null && Array.isArray(lastSceneTurn.beats)
-          ? lastSceneTurn.beats
-              .filter((beat) => !PlayerMessageReader.isAwayStoredBeat(lastSceneTurn, beat))
-              .map((beat) => SpeakerLabel.line(beat, lastSceneTurn.role, false))
-          : [];
-        const narratorNamedText = [...inSceneUserTurnLines, ...lastSceneTurnLines].join(engineSettings.LineSeparator);
-        const ensembleGlossaryHaystack = [
-          narratorNamedText,
-          playerNote,
-          nextState.location,
-          plan.situation,
-          ...this.#collectEncounterNpcHaystack(nextEncounterNpcs, true),
-          plan.narratorDirective,
-          plan.encounterBrief,
-          ...startedHooks.map((startedHook) => startedHook.text),
-        ].filter((part) => part.trim().length > 0).join(engineSettings.LineSeparator);
-
-        const inSceneCastChars = [];
-        for (const participantId of [...nextState.presentIds, ...nextState.remoteIds]) {
-          const participantChar = nonArchivedById.get(participantId);
-          if (
-            participantChar === undefined ||
-            participantChar.id === campaign.playerCharacterId ||
-            participantChar.isPlayer === true
-          ) {
-            continue;
-          }
-          inSceneCastChars.push(participantChar);
-        }
-        ensembleCastNames = CastNameMatcher.collectInSceneCastLabels(
-          inSceneCastChars,
-          nextEncounterNpcs ?? engineSettings.EmptyEncounterNpcs,
-        );
-        const rawStageCastNames = [];
-        const seenStageCastLower = new Set();
-        for (const participantChar of inSceneCastChars) {
-          if (typeof participantChar.name !== engineSettings.StringType) {
-            continue;
-          }
-          const trimmedName = participantChar.name.trim();
-          if (trimmedName.length === engineSettings.Zero) {
-            continue;
-          }
-          const lowerName = trimmedName.toLowerCase();
-          if (seenStageCastLower.has(lowerName)) {
-            continue;
-          }
-          seenStageCastLower.add(lowerName);
-          rawStageCastNames.push(trimmedName);
-        }
-        const ensembleStageCastNames = rawStageCastNames.length > engineSettings.Zero
-          ? Object.freeze(rawStageCastNames)
-          : engineSettings.EmptyCastNames;
-        const ensembleHasCastResponders = finalRosterResult.responders.length > engineSettings.Zero;
-
-        /**
-         * @param {{attemptModel: string, attemptBudget: ReturnType<typeof RequestBudget.create>, nonExplicitRetry: boolean}} attemptParams
-         * @returns {object}
-         * @throws {Error}
-         */
-        buildNarratorPayload = ({ attemptModel, attemptBudget, nonExplicitRetry }) => {
-          const narratorContext = this.#assembleBudgetedContext({
-            roleLabel: SpeakerType.label(SpeakerType.Narrator),
-            model: attemptModel,
-            budget: attemptBudget,
-            buildMessages: (activeEncountersText, remoteEncountersText, glossaryText, storyStateText, historyMessages) => {
-              return Narrator.buildMessages({
-                campaign,
-                playerName,
-                playerVoiceText,
-                activeEncountersText,
-                remoteEncountersText,
-                glossaryText,
-                storyState: storyStateText,
-                historyMessages,
-                thisTurn: userTurnText,
-                styleText,
-                sceneAnchor,
-                clockLine,
-                direction: narratorDirection,
-                forcedRelation,
-                hasSceneFacts,
-                hasCastResponders: ensembleHasCastResponders,
-                continueScene: isStandaloneContinue,
-                includePlayer: effectiveIncludePlayer,
-                nonExplicitRetry,
-                flashbackFrame,
-                ruleLines: narratorRuleLines,
-                styleRuleLines: narratorStyleRuleLines,
-                overruleLines,
-                castNames: ensembleCastNames,
-                stageCastNames: ensembleStageCastNames,
-              });
-            },
-            scribeState,
-            viewer: { subjectId: null, omniscient: true },
-            scene: sliceScene,
-            presentSubjectIds,
-            remoteSubjectIds,
-            namedText: narratorNamedText,
-            playerName,
-            turnsById: null,
-            historyTurns: currentSceneTurns,
-            historyCharacterId: null,
-            historyMaxTurns: engineSettings.NarratorHistoryMaxTurns,
-            awayBeatMode: HistoryWindow.AwayBeatMode.Omit,
-            activeEncounterNpcs: nextEncounterNpcs,
-            includePrivatePersonality: true,
-            glossaryEntries,
-            glossaryHaystack: ensembleGlossaryHaystack,
-            includeGlossarySecrets: true,
-            historyMode: engineSettings.HistoryMode.Messages,
-          });
-
-          return {
-            campaign,
-            playerName,
-            playerVoiceText,
-            activeEncountersText: narratorContext.activeEncountersText,
-            remoteEncountersText: narratorContext.remoteEncountersText,
-            glossaryText: narratorContext.glossaryText,
-            storyState: narratorContext.storyState,
-            historyMessages: narratorContext.historyMessages,
-            thisTurn: userTurnText,
-            styleText,
-            sceneAnchor,
-            clockLine,
-            direction: narratorDirection,
-            forcedRelation,
-            hasSceneFacts,
-            hasCastResponders: ensembleHasCastResponders,
-            continueScene: isStandaloneContinue,
-            includePlayer: effectiveIncludePlayer,
-            nonExplicitRetry,
-            flashbackFrame,
-            ruleLines: narratorRuleLines,
-            styleRuleLines: narratorStyleRuleLines,
-            overruleLines,
-            castNames: ensembleCastNames,
-            stageCastNames: ensembleStageCastNames,
-          };
-        };
-      }
-
-      const primaryNarratorBudget = this.#createModelBudget(composerModel, settings.replyReserve);
-      const primaryNarratorPayload = buildNarratorPayload({
-        attemptModel: composerModel,
-        attemptBudget: primaryNarratorBudget,
-        nonExplicitRetry: false,
+      const playerVoiceText = this.#buildPlayerVoiceText(
+        playerChar,
+        isStandaloneContinue && effectiveIncludePlayer,
+      );
+      const { ensembleCastNames, primaryNarratorPayload, buildNarratorPayload } = this.#prepareNarratorRunnerContext({
+        campaign,
+        profile,
+        playerChar,
+        playerName,
+        nonArchivedById,
+        nextState,
+        scribeState,
+        timelineTurns,
+        currentSceneTurns,
+        inSceneUserTurnLines,
+        userTurnText,
+        playerNote,
+        normalizedOocNudge,
+        nextEncounterNpcs,
+        glossaryEntries,
+        startedHooks,
+        situation: plan.situation,
+        narratorDirective: plan.narratorDirective,
+        encounterBrief: plan.encounterBrief,
+        narratorDirection,
+        playerVoiceText,
+        styleText,
+        sceneAnchor,
+        clockLine,
+        forcedRelation: campaign.encounterConfig.forcedRelation,
+        hasSceneFacts,
+        isStandaloneContinue,
+        effectiveIncludePlayer,
+        flashbackFrame,
+        flashbackEraLabel,
+        inFlashback,
+        narratorRuleLines,
+        narratorStyleRuleLines,
+        overruleLines: sceneOverruleLines,
+        presentSubjectIds,
+        remoteSubjectIds,
+        sliceScene,
+        ensembleHasCastResponders: finalRosterResult.responders.length > engineSettings.Zero,
+        composerModel,
+        replyReserve: settings.replyReserve,
       });
 
       const narratorStreamIndex = nextStreamBeatIndex;
-      let narratorEmittedDelta = false;
-      let hasUnresetNarratorOutput = false;
+      const narratorStreamState = {
+        emittedDelta: false,
+        hasUnresetOutput: false,
+        lastAttemptBeatSplitter: null,
+      };
       let narratorResult = null;
       let winningBeatSplitter = null;
-      let lastAttemptBeatSplitter = null;
       try {
-        const routedNarrator = await ProseRecoveryRunner.run({
+        const narratorOutcome = await this.#runNarratorProse({
+          campaignId: campaign.id,
+          settings,
           refusalPolicy,
-          primaryModel: composerModel,
-          primarySampling: settings.sampling.composer,
-          fallbackModel: proseFallback.model,
-          fallbackSampling: proseFallback.sampling,
-          expectXmlTags: false,
-          stage: SpendStage.Composer,
+          proseFallback,
+          composerModel,
+          profile,
+          ensembleCastNames,
+          primaryNarratorPayload,
+          buildNarratorPayload,
+          narratorStreamIndex,
+          turnLogContext,
+          turnWarnings,
+          collectedSpendIds,
+          emit,
           signal,
-          isExtraDegenerate: profile.usesCharacterBrains
-            ? (attemptResult) => {
-                const parsedBeats = NarratorBeatSplitter.parse(attemptResult.narration, {
-                  baseBeatIndex: narratorStreamIndex,
-                  blockedSpeakers: ensembleCastNames,
-                });
-                return parsedBeats.length === engineSettings.Zero
-                  ? DegenerateOutputDetector.Settings.Reason.EmptyVisibleText
-                  : null;
-              }
-            : null,
-          onResetStream: async () => {
-            hasUnresetNarratorOutput = false;
-            narratorEmittedDelta = false;
-            await this.#emitEvent(emit, engineSettings.Event.BeatReset, { beatIndex: narratorStreamIndex });
-          },
-          onDegenerateRetry: ({ stage: retryStage, model: retryModel, action: retryAction, reason: retryReason }) => {
-            this.#logDegenerateRetry({
-              campaignId: campaign.id,
-              stage: retryStage,
-              speaker: engineSettings.NarratorLabel,
-              model: retryModel,
-              action: retryAction,
-              reason: retryReason,
-            });
-          },
-          executeAttempt: async ({
-            attemptIndex,
-            model: attemptModel,
-            sampling: attemptSampling,
-            nonExplicit,
-            action: stepAction,
-          }) => {
-            const attemptPayload = attemptIndex === engineSettings.Zero
-              ? primaryNarratorPayload
-              : buildNarratorPayload({
-                  attemptModel,
-                  attemptBudget: this.#createModelBudget(attemptModel, settings.replyReserve),
-                  nonExplicitRetry: nonExplicit,
-                });
-            const attemptBeatSplitter = profile.usesCharacterBrains
-              ? new NarratorBeatSplitter({ baseBeatIndex: narratorStreamIndex, blockedSpeakers: ensembleCastNames })
-              : null;
-            lastAttemptBeatSplitter = attemptBeatSplitter;
-            const attemptStreamBuffer = emit === null
-              ? null
-              : RefusalStreamBuffer.create({
-                  onDelta: async (delta) => {
-                    hasUnresetNarratorOutput = true;
-                    if (attemptBeatSplitter !== null) {
-                      for (const packet of attemptBeatSplitter.push(delta)) {
-                        narratorEmittedDelta = true;
-                        await this.#emitBeatDelta(emit, packet);
-                      }
-                      return;
-                    }
-                    narratorEmittedDelta = true;
-                    await this.#emitBeatDelta(emit, {
-                      beatIndex: narratorStreamIndex,
-                      speakerType: SpeakerType.Narrator,
-                      slug: engineSettings.NarratorSlug,
-                      speakerName: SpeakerType.label(SpeakerType.Narrator),
-                      delta,
-                    });
-                  },
-                });
-            const attemptLogContext = stepAction !== null
-              ? ReplyLog.mergeContext(turnLogContext, stepAction, { overrideAction: true })
-              : turnLogContext;
-            let rawNarratorResult;
-            try {
-              rawNarratorResult = await Narrator.narrate({
-                ...attemptPayload,
-                model: attemptModel,
-                temperature: attemptSampling.temperature,
-                minP: attemptSampling.minP,
-                frequencyPenalty: attemptSampling.frequencyPenalty,
-                presencePenalty: attemptSampling.presencePenalty,
-                reasoning: attemptSampling.reasoning,
-                replyReserve: settings.replyReserve,
-                client: this.#client,
-                logContext: attemptLogContext,
-                signal,
-                onDelta: attemptStreamBuffer === null
-                  ? null
-                  : async (delta) => {
-                      await attemptStreamBuffer.push(delta);
-                    },
-              });
-            } catch (attemptError) {
-              TurnEngine.#handleStreamAttemptError(attemptError, attemptStreamBuffer);
-              throw attemptError;
-            }
-            const attemptRefused = rawNarratorResult.refused === true || RefusalDetector.detect({
-              text: rawNarratorResult.narration,
-              rawText: rawNarratorResult.raw,
-              refusalText: rawNarratorResult.refusal,
-              finishReason: rawNarratorResult.finishReason,
-              expectXmlTags: false,
-            }).refused;
-            const attemptDegenerate = !attemptRefused && (
-              DegenerateOutputDetector.detect({
-                text: rawNarratorResult.narration,
-                rawText: rawNarratorResult.raw,
-                expectXmlTags: false,
-              }).degenerate ||
-              (
-                attemptBeatSplitter !== null &&
-                NarratorBeatSplitter.parse(rawNarratorResult.narration, {
-                  baseBeatIndex: narratorStreamIndex,
-                  blockedSpeakers: ensembleCastNames,
-                }).length === engineSettings.Zero
-              )
-            );
-            if ((attemptRefused || attemptDegenerate) && attemptStreamBuffer !== null) {
-              attemptStreamBuffer.discard();
-            }
-            return {
-              ...rawNarratorResult,
-              text: rawNarratorResult.narration,
-              flushed: attemptStreamBuffer !== null && attemptStreamBuffer.hasFlushed(),
-              streamBuffer: attemptStreamBuffer,
-              beatSplitter: attemptBeatSplitter,
-            };
-          },
+          streamState: narratorStreamState,
         });
-        TurnEngine.#collectSpendIds(routedNarrator.spendIds, collectedSpendIds);
-        narratorResult = routedNarrator.result;
-        winningBeatSplitter = narratorResult.beatSplitter;
-        if (narratorResult.streamBuffer !== null) {
-          await narratorResult.streamBuffer.flushRemaining();
-        }
-        if (routedNarrator.recovered) {
-          const recoveryWarning = TurnEngine.#formatProseRecoveryWarning(
-            engineSettings.NarratorLabel,
-            routedNarrator.recoveryKind,
-            routedNarrator.finalModel,
-          );
-          turnWarnings.push(recoveryWarning);
-          await this.#emitEvent(emit, engineSettings.Event.Warning, {
-            stage: SpendStage.Composer,
-            message: recoveryWarning,
-          });
-        }
+        narratorResult = narratorOutcome.narratorResult;
+        winningBeatSplitter = narratorOutcome.winningBeatSplitter;
       } catch (narratorError) {
         this.#rethrowIfAborted(narratorError, signal);
         if (ContentRefusalError.is(narratorError) || DegenerateOutputError.is(narratorError)) {
@@ -4057,17 +5855,14 @@ export class TurnEngine {
           } else {
             lastDegenerateError = narratorError;
           }
-          TurnEngine.#collectSpendIds(narratorError.spendIds, collectedSpendIds);
-          if (hasUnresetNarratorOutput) {
-            hasUnresetNarratorOutput = false;
-            narratorEmittedDelta = false;
-            await this.#emitEvent(emit, engineSettings.Event.BeatReset, { beatIndex: narratorStreamIndex });
+        } else if (narratorStreamState.lastAttemptBeatSplitter !== null) {
+          if (narratorStreamState.emittedDelta) {
+            nextStreamBeatIndex = Math.max(
+              nextStreamBeatIndex,
+              narratorStreamState.lastAttemptBeatSplitter.finish().nextBeatIndex,
+            );
           }
-        } else if (lastAttemptBeatSplitter !== null) {
-          if (narratorEmittedDelta) {
-            nextStreamBeatIndex = Math.max(nextStreamBeatIndex, lastAttemptBeatSplitter.finish().nextBeatIndex);
-          }
-        } else if (narratorEmittedDelta) {
+        } else if (narratorStreamState.emittedDelta) {
           nextStreamBeatIndex += engineSettings.One;
         }
         const errorMessage = narratorError instanceof Error ? narratorError.message : String(narratorError);
@@ -4125,7 +5920,7 @@ export class TurnEngine {
             }
           }
         } else if (narratorResult.narration.length === 0) {
-          if (narratorEmittedDelta) {
+          if (narratorStreamState.emittedDelta) {
             nextStreamBeatIndex += 1;
           }
           failureReasons.push(engineSettings.NarratorEmptyText);
@@ -4182,261 +5977,59 @@ export class TurnEngine {
         slug: character.slug,
       });
 
-      const characterThisTurnLines = arrivingNonPlayerSet.has(character.id)
-        ? earlierBoxes
-        : [...inSceneUserTurnLines, ...earlierBoxes];
-      const characterThisTurn = characterThisTurnLines.join(engineSettings.LineSeparator);
-
-      const latestWitnessed = WitnessFilter.selectWitnessedBeats({
-        turns: timelineTurns,
-        characterId: character.id,
-        maxTurns: engineSettings.SingleTurnWindow,
-      });
-      const latestWitnessedLines = latestWitnessed.length > 0
-        ? latestWitnessed[0].beats.map((beat) => SpeakerLabel.line(beat, latestWitnessed[0].role, false))
-        : [];
-      const characterNamedText = [...characterThisTurnLines, ...latestWitnessedLines].join(engineSettings.LineSeparator);
-
       const brainDirection = {
         reacting: entry.reacting,
         beatGoal: entry.beatGoal,
       };
-      const viewerSubjectId = typeof character.scribeSubjectId === 'string' && character.scribeSubjectId.trim().length > 0
-        ? character.scribeSubjectId.trim()
-        : null;
-      const historyMaxTurns = character.tier === CharacterTier.Main
-        ? engineSettings.MainHistoryMaxTurns
-        : engineSettings.RecurringHistoryMaxTurns;
-
-      const rawCharacterSummaries = !inFlashback && typeof this.#store.loadBrainSummaries === engineSettings.FunctionType
-        ? this.#store.loadBrainSummaries(character.id)
-        : engineSettings.EmptyWitnessedSummaries;
-      const priorSceneSummaries = rawCharacterSummaries
-        .filter((summary) => {
-          if (summary.sceneNumber === nextState.sceneNumber) {
-            return false;
-          }
-          if (firstCurrentSceneSeq !== null && summary.toSeq >= firstCurrentSceneSeq) {
-            return false;
-          }
-          return typeof summary.text === engineSettings.StringType && summary.text.trim().length > engineSettings.Zero;
-        })
-        .sort((leftSummary, rightSummary) => leftSummary.fromSeq - rightSummary.fromSeq);
-
       const brainStreamIndex = nextStreamBeatIndex;
-      let brainEmittedDelta = false;
-      let hasUnresetBrainOutput = false;
+      const brainStreamState = { emittedDelta: false, hasUnresetOutput: false };
       let brainResult = null;
       try {
-        const characterScenario = typeof character.card?.scenario === 'string'
-          ? CharacterCard.requestValue(character.card.scenario)
-          : engineSettings.EmptyText;
-        const characterGlossaryHaystack = [
-          sliceScene.location,
-          characterNamedText,
-          playerNote,
-          brainDirection.beatGoal,
-          characterScenario,
-          ...this.#collectEncounterNpcHaystack(nextEncounterNpcs, false),
-        ].filter((part) => part.trim().length > 0).join(engineSettings.LineSeparator);
-        const brainSampling = character.tier === CharacterTier.Recurring
-          ? settings.sampling.recurring
-          : settings.sampling.main;
-        const baseCharacterLogContext = Object.freeze({ ...turnLogContext, characterName: character.name });
-        const routedBrain = await ProseRecoveryRunner.run({
+        const brainOutcome = await this.#runCharacterBrainProse({
+          campaign,
+          settings,
           refusalPolicy,
-          primaryModel: brainModel,
-          primarySampling: brainSampling,
-          fallbackModel: proseFallback.model,
-          fallbackSampling: proseFallback.sampling,
-          expectXmlTags: true,
-          stage: SpendStage.Mind,
+          proseFallback,
+          character,
+          brainModel,
+          brainDirection,
+          speakerCount,
+          earlierBoxes,
+          inSceneUserTurnLines,
+          arrivingNonPlayerSet,
+          timelineTurns,
+          currentSceneTurns,
+          firstCurrentSceneSeq,
+          entriesByCharacterId,
+          playerName,
+          scribeState,
+          nextEncounterNpcs,
+          glossaryEntries,
+          sliceScene,
+          sceneNumber: nextState.sceneNumber,
+          presentSubjectIds,
+          remoteSubjectIds,
+          turnsById,
+          styleText,
+          sceneAnchor,
+          clockLine,
+          hasSceneFacts,
+          isStandaloneContinue,
+          effectiveIncludePlayer,
+          flashbackFrame,
+          characterRuleLines,
+          characterStyleRuleLines,
+          overruleLines: sceneOverruleLines,
+          playerNote,
+          brainStreamIndex,
+          turnLogContext,
+          turnWarnings,
+          collectedSpendIds,
+          emit,
           signal,
-          onResetStream: async () => {
-            hasUnresetBrainOutput = false;
-            brainEmittedDelta = false;
-            await this.#emitEvent(emit, engineSettings.Event.BeatReset, { beatIndex: brainStreamIndex });
-          },
-          onDegenerateRetry: ({ stage: retryStage, model: retryModel, action: retryAction, reason: retryReason }) => {
-            this.#logDegenerateRetry({
-              campaignId: campaign.id,
-              stage: retryStage,
-              speaker: character.name,
-              model: retryModel,
-              action: retryAction,
-              reason: retryReason,
-            });
-          },
-          executeAttempt: async ({ model: attemptModel, sampling: attemptSampling, nonExplicit, action: stepAction }) => {
-            const attemptBudget = this.#createModelBudget(attemptModel, settings.replyReserve);
-            const brainContext = this.#assembleBudgetedContext({
-              roleLabel: character.name,
-              model: attemptModel,
-              budget: attemptBudget,
-              buildMessages: (activeEncountersText, remoteEncountersText, glossaryText, storyStateText, historyMessages, witnessedMemoryText = engineSettings.EmptyText) => {
-                return CharacterBrain.buildMessages({
-                  campaign,
-                  character,
-                  card: character.card,
-                  entries: entriesByCharacterId.get(character.id),
-                  playerName,
-                  activeEncountersText,
-                  remoteEncountersText,
-                  glossaryText,
-                  storyState: storyStateText,
-                  witnessedMemory: witnessedMemoryText,
-                  historyMessages,
-                  thisTurn: characterThisTurn,
-                  styleText,
-                  sceneAnchor,
-                  clockLine,
-                  hasSceneFacts,
-                  speakerCount,
-                  continueScene: isStandaloneContinue,
-                  includePlayer: effectiveIncludePlayer,
-                  nonExplicitRetry: nonExplicit,
-                  flashbackFrame,
-                  ruleLines: characterRuleLines,
-                  styleRuleLines: characterStyleRuleLines,
-                  overruleLines,
-                  playerNote,
-                  direction: brainDirection,
-                });
-              },
-              scribeState,
-              viewer: {
-                subjectId: viewerSubjectId,
-                omniscient: false,
-                characterId: character.id,
-              },
-              scene: sliceScene,
-              presentSubjectIds,
-              remoteSubjectIds,
-              namedText: characterNamedText,
-              playerName,
-              turnsById,
-              historyTurns: currentSceneTurns,
-              historyCharacterId: character.id,
-              historyMaxTurns,
-              activeEncounterNpcs: nextEncounterNpcs,
-              includePrivatePersonality: false,
-              glossaryEntries,
-              glossaryHaystack: characterGlossaryHaystack,
-              includeGlossarySecrets: false,
-              glossaryCharacterId: character.id,
-              glossaryCharacterDomains: Array.isArray(character.knowledgeDomains)
-                ? character.knowledgeDomains
-                : engineSettings.EmptyKnowledgeDomains,
-              witnessedMemorySummaries: priorSceneSummaries,
-              historyMode: engineSettings.HistoryMode.Messages,
-            });
-            const attemptStreamBuffer = emit === null
-              ? null
-              : RefusalStreamBuffer.create({
-                  onDelta: async (delta) => {
-                    hasUnresetBrainOutput = true;
-                    brainEmittedDelta = true;
-                    await this.#emitBeatDelta(emit, {
-                      beatIndex: brainStreamIndex,
-                      speakerType: SpeakerType.Character,
-                      slug: character.slug,
-                      speakerName: character.name,
-                      delta,
-                    });
-                  },
-                });
-            const attemptLogContext = stepAction !== null
-              ? ReplyLog.mergeContext(baseCharacterLogContext, stepAction, { overrideAction: true })
-              : baseCharacterLogContext;
-            let rawBrainResult;
-            try {
-              rawBrainResult = await CharacterBrain.reply({
-                campaign,
-                character,
-                card: character.card,
-                entries: entriesByCharacterId.get(character.id),
-                playerName,
-                activeEncountersText: brainContext.activeEncountersText,
-                remoteEncountersText: brainContext.remoteEncountersText,
-                glossaryText: brainContext.glossaryText,
-                storyState: brainContext.storyState,
-                witnessedMemory: brainContext.witnessedMemory,
-                historyMessages: brainContext.historyMessages,
-                thisTurn: characterThisTurn,
-                styleText,
-                sceneAnchor,
-                clockLine,
-                hasSceneFacts,
-                speakerCount,
-                continueScene: isStandaloneContinue,
-                includePlayer: effectiveIncludePlayer,
-                nonExplicitRetry: nonExplicit,
-                flashbackFrame,
-                ruleLines: characterRuleLines,
-                styleRuleLines: characterStyleRuleLines,
-                overruleLines,
-                playerNote,
-                direction: brainDirection,
-                model: attemptModel,
-                temperature: attemptSampling.temperature,
-                minP: attemptSampling.minP,
-                frequencyPenalty: attemptSampling.frequencyPenalty,
-                presencePenalty: attemptSampling.presencePenalty,
-                reasoning: attemptSampling.reasoning,
-                replyReserve: settings.replyReserve,
-                client: this.#client,
-                logContext: attemptLogContext,
-                signal,
-                onDelta: attemptStreamBuffer === null
-                  ? null
-                  : async (delta) => {
-                      await attemptStreamBuffer.push(delta);
-                    },
-              });
-            } catch (attemptError) {
-              TurnEngine.#handleStreamAttemptError(attemptError, attemptStreamBuffer);
-              throw attemptError;
-            }
-            const attemptRefused = rawBrainResult.refused === true || RefusalDetector.detect({
-              text: rawBrainResult.reply,
-              rawText: rawBrainResult.raw,
-              refusalText: rawBrainResult.refusal,
-              finishReason: rawBrainResult.finishReason,
-              expectXmlTags: true,
-            }).refused;
-            const attemptDegenerate = !attemptRefused && DegenerateOutputDetector.detect({
-              text: rawBrainResult.reply,
-              rawText: rawBrainResult.raw,
-              expectXmlTags: true,
-            }).degenerate;
-            if ((attemptRefused || attemptDegenerate) && attemptStreamBuffer !== null) {
-              attemptStreamBuffer.discard();
-            }
-            return {
-              ...rawBrainResult,
-              text: rawBrainResult.reply,
-              flushed: attemptStreamBuffer !== null && attemptStreamBuffer.hasFlushed(),
-              streamBuffer: attemptStreamBuffer,
-            };
-          },
+          streamState: brainStreamState,
         });
-        TurnEngine.#collectSpendIds(routedBrain.spendIds, collectedSpendIds);
-        brainResult = routedBrain.result;
-        if (brainResult.streamBuffer !== null) {
-          await brainResult.streamBuffer.flushRemaining();
-        }
-        if (routedBrain.recovered) {
-          const recoveryWarning = TurnEngine.#formatProseRecoveryWarning(
-            character.name,
-            routedBrain.recoveryKind,
-            routedBrain.finalModel,
-          );
-          turnWarnings.push(recoveryWarning);
-          await this.#emitEvent(emit, engineSettings.Event.Warning, {
-            stage: SpendStage.Mind,
-            message: recoveryWarning,
-          });
-        }
+        brainResult = brainOutcome.brainResult;
       } catch (brainError) {
         this.#rethrowIfAborted(brainError, signal);
         if (ContentRefusalError.is(brainError) || DegenerateOutputError.is(brainError)) {
@@ -4445,13 +6038,7 @@ export class TurnEngine {
           } else {
             lastDegenerateError = brainError;
           }
-          TurnEngine.#collectSpendIds(brainError.spendIds, collectedSpendIds);
-          if (hasUnresetBrainOutput) {
-            hasUnresetBrainOutput = false;
-            brainEmittedDelta = false;
-            await this.#emitEvent(emit, engineSettings.Event.BeatReset, { beatIndex: brainStreamIndex });
-          }
-        } else if (brainEmittedDelta) {
+        } else if (brainStreamState.emittedDelta) {
           nextStreamBeatIndex += engineSettings.One;
         }
         const errorMessage = brainError instanceof Error ? brainError.message : String(brainError);
@@ -4466,7 +6053,7 @@ export class TurnEngine {
       }
 
       if (brainResult.reply.length === 0) {
-        if (brainEmittedDelta) {
+        if (brainStreamState.emittedDelta) {
           nextStreamBeatIndex += 1;
         }
         const emptyWarning = `${character.name}${engineSettings.EmptyReplySuffix}`;
@@ -4697,328 +6284,30 @@ export class TurnEngine {
       ...(profile.usesEncounterNpcs ? { encounterNpcs: nextEncounterNpcs } : {}),
     });
 
-    const pedantSlot = CampaignModelSettings.Settings.SlotNames.Pedant;
-    const pedantModel = settings.models[pedantSlot];
-    const pedantModelAvailable = this.#pedantService !== null && (
-      (
-        typeof this.#pedantService.usesCustomModelProvider === engineSettings.FunctionType &&
-        this.#pedantService.usesCustomModelProvider()
-      ) ||
-      (
-        typeof pedantModel === engineSettings.StringType &&
-        pedantModel.trim().length > engineSettings.Zero
-      )
-    );
-    const willRunPedant =
-      !inFlashback &&
-      profile.runsPedant &&
-      pedantModelAvailable &&
-      settings.pedantEnabled &&
-      scribeState !== null &&
-      (scribeState.facts.length > engineSettings.Zero || scribeState.subjects.length > engineSettings.Zero);
-
-    const scribeLogContext = Object.freeze({ ...turnLogContext, turnSeq: committed.assistantTurn.seq });
-    let willRunScribe = false;
-    let upToSeq = null;
-    let completedSceneNumber = null;
-    let willRunBookPass = false;
-    if (profile.runsScribe) {
-      if (gateResult.sceneChanged) {
-        const postCommitTurns = [
-          ...priorTurns,
-          ...(committed.userTurn === null ? [] : [committed.userTurn]),
-          committed.assistantTurn,
-        ];
-        const priorSceneMaxSeq = postCommitTurns
-          .filter((turn) => turn.sceneNumber < nextState.sceneNumber)
-          .reduce((maxSeq, turn) => Math.max(maxSeq, turn.seq), engineSettings.Zero);
-        if (priorSceneMaxSeq > engineSettings.Zero) {
-          willRunScribe = true;
-          upToSeq = priorSceneMaxSeq;
-        }
-        const candidateCompletedScene = preState.sceneNumber;
-        if (
-          !inFlashback &&
-          this.#bookPassService !== null &&
-          settings.bookPassInterval > engineSettings.Zero &&
-          candidateCompletedScene >= engineSettings.One &&
-          postCommitTurns.some((turn) => turn.sceneNumber === candidateCompletedScene)
-        ) {
-          const bookPassSlot = CampaignModelSettings.Settings.SlotNames.BookPass;
-          const bookPassModel = settings.models[bookPassSlot];
-          const bookPassModelAvailable = (
-            typeof this.#bookPassService.usesCustomModelProvider === engineSettings.FunctionType &&
-            this.#bookPassService.usesCustomModelProvider()
-          ) || (
-            typeof bookPassModel === engineSettings.StringType &&
-            bookPassModel.trim().length > engineSettings.Zero
-          );
-          const currentLastBookPassScene =
-            this.#store.getScribeBook(campaign.id)?.lastBookPassScene ?? engineSettings.Zero;
-          if (
-            bookPassModelAvailable &&
-            candidateCompletedScene - currentLastBookPassScene >= settings.bookPassInterval
-          ) {
-            completedSceneNumber = candidateCompletedScene;
-            willRunBookPass = true;
-          }
-        }
-      } else if (
-        campaign.scribeInterval > engineSettings.Zero &&
-        this.#store.countTurnsSinceScribe(campaign.id) >= campaign.scribeInterval
-      ) {
-        willRunScribe = true;
-      }
-    }
-
-    const willRunSceneBrainRound =
-      !inFlashback &&
-      profile.usesCharacterBrains &&
-      this.#brainRoundService !== null &&
-      preState.sceneNumber !== nextState.sceneNumber &&
-      preState.sceneNumber >= engineSettings.One &&
-      priorTurns.some((turn) => turn.sceneNumber === preState.sceneNumber);
-
-    if ((willRunPedant || willRunScribe || willRunBookPass || willRunSceneBrainRound) && (signal === null || !signal.aborted)) {
-      const jobController = new AbortController();
-      const previousStatus = this.#bookkeepingStatus.get(campaign.id) ?? engineSettings.IdleBookkeepingStatus;
-      const jobEntry = {
-        promise: null,
-        controller: jobController,
-        turnSeq: committed.assistantTurn.seq,
-      };
-      this.#bookkeepingJobs.set(campaign.id, jobEntry);
-      this.#bookkeepingStatus.set(
-        campaign.id,
-        Object.freeze({
-          pending: true,
-          lastCompletedSeq: previousStatus.lastCompletedSeq,
-          lastError: null,
-        }),
-      );
-
-      jobEntry.promise = (async () => {
-        try {
-          if (willRunPedant && !jobController.signal.aborted) {
-            pedantSummary.ran = true;
-            try {
-              const findings = await this.#pedantService.checkTurn({
-                campaignId: campaign.id,
-                turn: committed.assistantTurn,
-                beats: committed.assistantTurn.beats,
-                logContext: scribeLogContext,
-                signal: jobController.signal,
-              });
-              pedantSummary.findingsCount = Array.isArray(findings) ? findings.length : engineSettings.Zero;
-            } catch (pedantError) {
-              if (!AbortError.is(pedantError) && !jobController.signal.aborted) {
-                const pedantWarning = pedantError instanceof Error ? pedantError.message : String(pedantError);
-                pedantSummary.error = pedantWarning;
-                turnWarnings.push(pedantWarning);
-                this.#serverLog?.warn(engineSettings.BookkeepingLogScope, {
-                  campaignId: campaign.id,
-                  turnSeq: committed.assistantTurn.seq,
-                  stage: SpendStage.Pedant,
-                  message: pedantWarning,
-                });
-              }
-            }
-          }
-
-          if (willRunScribe && !jobController.signal.aborted) {
-            scribeSummary.ran = true;
-            try {
-              const memoryResult = upToSeq !== null
-                ? await this.#scribeService.updateMemory({
-                    campaignId: campaign.id,
-                    upToSeq,
-                    logContext: scribeLogContext,
-                    signal: jobController.signal,
-                  })
-                : await this.#scribeService.updateMemory({
-                    campaignId: campaign.id,
-                    logContext: scribeLogContext,
-                    signal: jobController.signal,
-                  });
-              if (memoryResult !== null && typeof memoryResult === engineSettings.ObjectType) {
-                scribeSummary.updated = memoryResult.updated === true;
-                scribeSummary.operationsAdded = Number.isInteger(memoryResult.operationsAdded)
-                  ? memoryResult.operationsAdded
-                  : engineSettings.Zero;
-                scribeSummary.scenesAdded = Number.isInteger(memoryResult.scenesAdded)
-                  ? memoryResult.scenesAdded
-                  : engineSettings.Zero;
-                scribeSummary.refusedCount = Array.isArray(memoryResult.refused)
-                  ? memoryResult.refused.length
-                  : engineSettings.Zero;
-              }
-            } catch (scribeError) {
-              if (!AbortError.is(scribeError) && !jobController.signal.aborted) {
-                const scribeWarning = scribeError instanceof Error ? scribeError.message : String(scribeError);
-                scribeSummary.error = scribeWarning;
-                turnWarnings.push(scribeWarning);
-                this.#serverLog?.warn(engineSettings.BookkeepingLogScope, {
-                  campaignId: campaign.id,
-                  turnSeq: committed.assistantTurn.seq,
-                  stage: SpendStage.Scribe,
-                  message: scribeWarning,
-                });
-              }
-            }
-          }
-
-          if (willRunBookPass && !jobController.signal.aborted && scribeSummary.error === null) {
-            try {
-              await this.#bookPassService.runForScene({
-                campaignId: campaign.id,
-                sceneNumber: completedSceneNumber,
-                force: false,
-                logContext: scribeLogContext,
-                signal: jobController.signal,
-              });
-            } catch (bookPassError) {
-              if (!AbortError.is(bookPassError) && !jobController.signal.aborted) {
-                const bookPassWarning = bookPassError instanceof Error
-                  ? bookPassError.message
-                  : String(bookPassError);
-                turnWarnings.push(bookPassWarning);
-                this.#serverLog?.warn(engineSettings.BookkeepingLogScope, {
-                  campaignId: campaign.id,
-                  turnSeq: committed.assistantTurn.seq,
-                  stage: SpendStage.Scribe,
-                  message: bookPassWarning,
-                });
-              }
-            }
-          }
-
-          if (willRunSceneBrainRound && !jobController.signal.aborted) {
-            try {
-              const brainSceneResult = await this.#brainRoundService.runForScene({
-                campaignId: campaign.id,
-                sceneNumber: preState.sceneNumber,
-                signal: jobController.signal,
-              });
-              if (
-                brainSceneResult !== null &&
-                typeof brainSceneResult === engineSettings.ObjectType &&
-                Array.isArray(brainSceneResult.errors)
-              ) {
-                for (const brainSceneError of brainSceneResult.errors) {
-                  if (
-                    typeof brainSceneError === engineSettings.StringType &&
-                    brainSceneError.trim().length > engineSettings.Zero
-                  ) {
-                    turnWarnings.push(brainSceneError);
-                    this.#serverLog?.warn(engineSettings.BookkeepingLogScope, {
-                      campaignId: campaign.id,
-                      turnSeq: committed.assistantTurn.seq,
-                      stage: SpendStage.Mind,
-                      message: brainSceneError,
-                    });
-                  }
-                }
-              }
-            } catch (brainRoundError) {
-              if (!AbortError.is(brainRoundError) && !jobController.signal.aborted) {
-                const brainRoundWarning = brainRoundError instanceof Error
-                  ? brainRoundError.message
-                  : String(brainRoundError);
-                turnWarnings.push(brainRoundWarning);
-                this.#serverLog?.warn(engineSettings.BookkeepingLogScope, {
-                  campaignId: campaign.id,
-                  turnSeq: committed.assistantTurn.seq,
-                  stage: SpendStage.Mind,
-                  message: brainRoundWarning,
-                });
-              }
-            }
-          }
-        } finally {
-          try {
-            this.#logTurnSummary({
-              campaignId: campaign.id,
-              campaignTitle: campaign.title ?? null,
-              runId,
-              turnSeq: loggedTurnSeq,
-              userTurnId: committedUserTurnId,
-              assistantTurnId: committedAssistantTurnId,
-              action,
-              status: ReplyLogTurnStatus.Committed,
-              mode: effectiveMode,
-              playerInput: loggedPlayerInput,
-              oocNudge: normalizedOocNudge,
-              scene: loggedScene,
-              director: loggedDirector,
-              beats: this.#mapBeatsForLog(committed.assistantTurn.beats),
-              truncated: anyTruncated,
-              pedant: pedantSummary,
-              scribe: scribeSummary,
-              warnings: turnWarnings,
-              errorMessage: null,
-            });
-          } catch (logError) {
-            this.#serverLog?.warn(engineSettings.BookkeepingLogScope, {
-              campaignId: campaign.id,
-              turnSeq: committed.assistantTurn.seq,
-              message: logError instanceof Error ? logError.message : String(logError),
-            });
-          }
-          const lastError =
-            !jobController.signal.aborted && turnWarnings.length > engineSettings.Zero
-              ? turnWarnings[engineSettings.Zero]
-              : null;
-          if (this.#bookkeepingJobs.get(campaign.id) === jobEntry) {
-            this.#bookkeepingJobs.delete(campaign.id);
-            this.#bookkeepingStatus.set(
-              campaign.id,
-              Object.freeze({
-                pending: false,
-                lastCompletedSeq: committed.assistantTurn.seq,
-                lastError,
-              }),
-            );
-          }
-        }
-      })();
-
-      turnLogged = true;
-      return Object.freeze({
-        userTurn: committed.userTurn,
-        assistantTurn: committed.assistantTurn,
-        sceneState: nextState,
-        plan: gatedPlan,
-        truncated: anyTruncated,
-        bookkeepingPending: true,
-        hooks: nextHooks,
-        ...(profile.usesEncounterNpcs ? { encounterNpcs: nextEncounterNpcs } : {}),
-      });
-    }
-
-    if (!turnLogged) {
-      turnLogged = true;
-      this.#logTurnSummary({
-        campaignId: campaign.id,
-        campaignTitle: campaign.title ?? null,
-        runId,
-        turnSeq: loggedTurnSeq,
-        userTurnId: committedUserTurnId,
-        assistantTurnId: committedAssistantTurnId,
-        action,
-        status: ReplyLogTurnStatus.Committed,
-        mode: effectiveMode,
-        playerInput: loggedPlayerInput,
-        oocNudge: normalizedOocNudge,
-        scene: loggedScene,
-        director: loggedDirector,
-        beats: this.#mapBeatsForLog(committed.assistantTurn.beats),
-        truncated: anyTruncated,
-        pedant: pedantSummary,
-        scribe: scribeSummary,
-        warnings: turnWarnings,
-        errorMessage: null,
-      });
-    }
+    const { bookkeepingPending } = this.#schedulePostTurnBookkeeping({
+      campaign,
+      profile,
+      settings,
+      allCharacters,
+      priorTurns,
+      userTurn: committed.userTurn,
+      assistantTurn: committed.assistantTurn,
+      preState,
+      nextState,
+      inFlashback,
+      sceneChanged: gateResult.sceneChanged,
+      scribeState,
+      turnLogContext,
+      loggedPlayerInput,
+      normalizedOocNudge,
+      loggedScene,
+      loggedDirector,
+      pedantSummary,
+      scribeSummary,
+      turnWarnings,
+      signal,
+    });
+    turnLogged = true;
 
     return Object.freeze({
       userTurn: committed.userTurn,
@@ -5026,7 +6315,7 @@ export class TurnEngine {
       sceneState: nextState,
       plan: gatedPlan,
       truncated: anyTruncated,
-      bookkeepingPending: false,
+      bookkeepingPending,
       hooks: nextHooks,
       ...(profile.usesEncounterNpcs ? { encounterNpcs: nextEncounterNpcs } : {}),
     });

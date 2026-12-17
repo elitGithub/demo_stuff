@@ -4,12 +4,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { RequestBudget } from '../src/engine/RequestBudget.mjs';
+import { FormatRepair } from '../src/openrouter/FormatRepair.mjs';
 import { ReplyLogAction } from '../src/openrouter/ReplyLogAction.mjs';
 import { BookPassService } from '../src/scribe/BookPassService.mjs';
 import { ScribeAnswer } from '../src/scribe/ScribeAnswer.mjs';
 import { ScribeKnowledge } from '../src/scribe/ScribeKnowledge.mjs';
 import { ScribeLogCore } from '../src/scribe/ScribeLogCore.mjs';
 import { ScribeOperationFilter } from '../src/scribe/ScribeOperationFilter.mjs';
+import { ScribeRepairFeedback } from '../src/scribe/ScribeRepairFeedback.mjs';
 import { ScribeReplay } from '../src/scribe/ScribeReplay.mjs';
 import { ScribeService } from '../src/scribe/ScribeService.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
@@ -1145,6 +1147,195 @@ describe('BookPassService', () => {
       assert.equal(ScribeKnowledge.knows(afterState, maraRow.scribeSubjectId, pinnedFact), true);
       assert.equal(ScribeKnowledge.knows(afterState, rowanRow.scribeSubjectId, pinnedFact), true);
       assert.equal(ScribeKnowledge.knows(afterState, orenSynced.subjectId, pinnedFact), false);
+    } finally {
+      store.close();
+    }
+  });
+});
+
+const Rp33Suite = Object.freeze({
+  SuiteName: 'RP #33 Task 2: BookPassService glued citation acceptance & ScribeRepairFeedback wiring',
+  TestGluedNoRepair: 'accepts glued (#n) rows on attempt 1 with zero repair calls and applies operations',
+  TestDiagnosticRepair: 'passes rejected-row diagnostics and reason hints into BookPassRepair on malformed rows and applies repaired ops',
+  TestTightBudgetFallback: 'falls back to base BookPassService RepairLines under tight budget without throwing RepairBudgetExceeded',
+  EmptyText: '',
+  GluedFactText: 'carries a brass tide-compass',
+  GluedReply: [
+    '=== FACTS',
+    'Rowan Vale | belonging | carries a brass tide-compass (#3)',
+    '=== THREADS',
+    'CLOSE T1 | Mara confessed she hid the manifest under the ledger (#2)',
+  ].join('\n'),
+  MalformedCategoryRow: 'Mara Kest |  | restless beside the watch stove | #4',
+  MalformedCitationRow: 'Rowan Vale | belonging | carries a brass tide-compass | #0',
+  FactCategoryDiagnosticPrefix: '- [FACTS] Category: ',
+  FactCitationDiagnosticPrefix: '- [FACTS] Citation: ',
+  MalformedReply: [
+    '=== FACTS',
+    'Mara Kest |  | restless beside the watch stove | #4',
+    'Rowan Vale | belonging | carries a brass tide-compass | #0',
+  ].join('\n'),
+  LongMalformedReply: [
+    '=== FACTS',
+    'Mara Kest |  | restless beside the watch stove while listening to the rain along the northern harbor pier | #4',
+    'Rowan Vale |  | wary along the locked dockhouse steps while watching the lantern flicker | #3',
+    'Rowan Vale | belonging | carries a brass tide-compass | #0',
+  ].join('\n'),
+});
+
+describe(Rp33Suite.SuiteName, () => {
+  it(Rp33Suite.TestGluedNoRepair, async () => {
+    const { store, campaign } = createSeededWorld();
+    try {
+      const scribeService = await seedScribeBook(store, campaign.id);
+      const { client, calls } = createFakeClient([Rp33Suite.GluedReply], { store });
+      const bookPassService = new BookPassService({ store, client, scribeService });
+
+      const result = await bookPassService.runForScene({
+        campaignId: campaign.id,
+        sceneNumber: Suite.One,
+        force: true,
+      });
+
+      assert.equal(calls.length, Suite.One);
+      assert.equal(calls[Suite.Zero].logContext[Suite.LogActionKey], ReplyLogAction.BookPass);
+      assert.equal(result.ran, true);
+      assert.equal(result.operationsAdded, Suite.Two);
+      assert.equal(result.threadsClosed, Suite.One);
+      assert.equal(store.getScribeBook(campaign.id).lastBookPassScene, Suite.One);
+      const afterState = scribeService.loadState(campaign.id).state;
+      assert.equal(afterState.facts.some((fact) => fact.text === Rp33Suite.GluedFactText), true);
+    } finally {
+      store.close();
+    }
+  });
+
+  it(Rp33Suite.TestDiagnosticRepair, async () => {
+    const { store, campaign } = createSeededWorld();
+    try {
+      const scribeService = await seedScribeBook(store, campaign.id);
+      const { client, calls } = createFakeClient(
+        [Rp33Suite.MalformedReply, Suite.Replies.RepairedClose],
+        { store },
+      );
+      const bookPassService = new BookPassService({ store, client, scribeService });
+
+      const result = await bookPassService.runForScene({
+        campaignId: campaign.id,
+        sceneNumber: Suite.One,
+        force: true,
+      });
+
+      assert.equal(result.ran, true);
+      assert.equal(result.threadsClosed, Suite.One);
+      assert.equal(calls.length, Suite.Two);
+      assert.equal(calls[Suite.Zero].logContext[Suite.LogActionKey], ReplyLogAction.BookPass);
+      assert.equal(calls[Suite.One].logContext[Suite.LogActionKey], ReplyLogAction.BookPassRepair);
+
+      const repairPrompt = calls[Suite.One].messages[Suite.One].content;
+      assert.equal(repairPrompt.includes(ScribeRepairFeedback.Settings.RejectedHeading), true);
+      assert.equal(
+        repairPrompt.includes(`${Rp33Suite.FactCategoryDiagnosticPrefix}${Rp33Suite.MalformedCategoryRow}`),
+        true,
+      );
+      assert.equal(
+        repairPrompt.includes(`${Rp33Suite.FactCitationDiagnosticPrefix}${Rp33Suite.MalformedCitationRow}`),
+        true,
+      );
+      assert.equal(
+        repairPrompt.includes(ScribeRepairFeedback.Settings.ReasonHints[ScribeAnswer.Reason.Category]),
+        true,
+      );
+      assert.equal(
+        repairPrompt.includes(ScribeRepairFeedback.Settings.ReasonHints[ScribeAnswer.Reason.Citation]),
+        true,
+      );
+      assert.equal(
+        repairPrompt.includes(ScribeRepairFeedback.Settings.ReasonHints[ScribeAnswer.Reason.Shape]),
+        false,
+      );
+      assert.equal(
+        repairPrompt.includes(ScribeRepairFeedback.Settings.ReasonHints[ScribeAnswer.Reason.Name]),
+        false,
+      );
+    } finally {
+      store.close();
+    }
+  });
+
+  it(Rp33Suite.TestTightBudgetFallback, async () => {
+    const { store, campaign } = createSeededWorld();
+    try {
+      store.updateSettings({ replyReserve: Suite.ThreeThousand });
+      const scribeService = await seedScribeBook(store, campaign.id);
+      const { client: probeClient, calls: probeCalls } = createFakeClient(
+        [Suite.Replies.CleanVariants[Suite.Two]],
+        { store },
+      );
+      const probeService = new BookPassService({ store, client: probeClient, scribeService });
+      await probeService.runForScene({
+        campaignId: campaign.id,
+        sceneNumber: Suite.One,
+        force: true,
+      });
+
+      const sentPrompt = probeCalls[Suite.Zero].messages[Suite.One].content;
+      const measureBudget = RequestBudget.create({
+        contextLength: null,
+        replyReserve: Suite.CappedMaxTokens,
+        charsPerToken: RequestBudget.charsPerToken({ store, model: Suite.Models.BookPass }),
+      });
+      const baseRepairPrompt = FormatRepair.buildUserPrompt({
+        repairInstructions: BookPassService.Settings.RepairLines,
+        invalidOutput: Rp33Suite.EmptyText,
+        originalUserPrompt: sentPrompt,
+      });
+      const diagnosticLines = ScribeRepairFeedback.buildInstructions({
+        baseLines: BookPassService.Settings.RepairLines,
+        refused: ScribeAnswer.parseStory(Rp33Suite.LongMalformedReply).refused,
+      });
+      const diagnosticRepairPrompt = FormatRepair.buildUserPrompt({
+        repairInstructions: diagnosticLines,
+        invalidOutput: Rp33Suite.EmptyText,
+        originalUserPrompt: sentPrompt,
+      });
+      const systemTokens = measureBudget.estimate(BookPassService.Prompt);
+      const baseNeededTokens = systemTokens + measureBudget.estimate(baseRepairPrompt);
+      const diagnosticNeededTokens = systemTokens + measureBudget.estimate(diagnosticRepairPrompt);
+      assert.equal(diagnosticNeededTokens > baseNeededTokens, true);
+
+      const tightCatalog = {
+        /**
+         * @returns {number}
+         */
+        contextLength() {
+          return Suite.CappedMaxTokens + baseNeededTokens;
+        },
+      };
+      const { client, calls } = createFakeClient(
+        [Rp33Suite.LongMalformedReply, Suite.Replies.RepairedClose],
+        { store },
+      );
+      const tightService = new BookPassService({
+        store,
+        client,
+        scribeService,
+        modelCatalog: tightCatalog,
+      });
+
+      const result = await tightService.runForScene({
+        campaignId: campaign.id,
+        sceneNumber: Suite.One,
+        force: true,
+      });
+
+      assert.equal(result.ran, true);
+      assert.equal(result.threadsClosed, Suite.One);
+      assert.equal(calls.length, Suite.Two);
+      assert.equal(calls[Suite.One].logContext[Suite.LogActionKey], ReplyLogAction.BookPassRepair);
+      const repairPrompt = calls[Suite.One].messages[Suite.One].content;
+      assert.equal(repairPrompt.startsWith(BookPassService.Settings.RepairLines[Suite.Zero]), true);
+      assert.equal(repairPrompt.includes(ScribeRepairFeedback.Settings.RejectedHeading), false);
     } finally {
       store.close();
     }

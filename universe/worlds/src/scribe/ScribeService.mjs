@@ -20,6 +20,7 @@ import { ScribeIntakeAdapter } from './ScribeIntakeAdapter.mjs';
 import { ScribeKnowledge } from './ScribeKnowledge.mjs';
 import { ScribeLogCore } from './ScribeLogCore.mjs';
 import { ScribeOperationFilter } from './ScribeOperationFilter.mjs';
+import { ScribeRepairFeedback } from './ScribeRepairFeedback.mjs';
 import { ScribeReplay } from './ScribeReplay.mjs';
 import { ScribeText } from './ScribeText.mjs';
 
@@ -1373,13 +1374,20 @@ export class ScribeService {
       if (completion.truncated !== true) {
         parsed = ScribeAnswer.parseStory(completion.text);
         if (completion.text.trim().length > defaults.Zero && parsed.rows.size === defaults.Zero && parsed.refused.length > defaults.Zero) {
+          const repairInstructions = ScribeRepairFeedback.selectInstructions({
+            baseLines: settings.RepairLines,
+            refused: parsed.refused,
+            budget: finalBudget,
+            systemPrompt: finalSystemPrompt,
+            originalUserPrompt: batchPrompt,
+          });
           const repairResult = await FormatRepair.run({
             client: this.#client,
             model: finalModel,
             systemPrompt: finalSystemPrompt,
             originalUserPrompt: batchPrompt,
             invalidOutput: completion.text,
-            repairInstructions: settings.RepairLines,
+            repairInstructions,
             budget: finalBudget,
             sampling: finalSampling,
             maxTokens: scribeMaxTokens,

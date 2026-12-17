@@ -22,6 +22,7 @@ import { ScribeIntakeAdapter } from '../src/scribe/ScribeIntakeAdapter.mjs';
 import { ScribeKnowledge } from '../src/scribe/ScribeKnowledge.mjs';
 import { ScribeLogCore } from '../src/scribe/ScribeLogCore.mjs';
 import { ScribeOperationFilter } from '../src/scribe/ScribeOperationFilter.mjs';
+import { ScribeRepairFeedback } from '../src/scribe/ScribeRepairFeedback.mjs';
 import { ScribeReplay } from '../src/scribe/ScribeReplay.mjs';
 import { ScribeService } from '../src/scribe/ScribeService.mjs';
 import { ScribeText } from '../src/scribe/ScribeText.mjs';
@@ -1343,7 +1344,7 @@ describe('MuseService thread revival and static codebase invariants', () => {
     const timerCheck = Object.freeze({
       ScribeDir: '/var/www/demo_stuff/universe/worlds/src/scribe',
       Extension: '.mjs',
-      ExpectedFileCount: 14,
+      ExpectedFileCount: 15,
       Encoding: 'utf8',
       TimerPattern: /\bset(?:Interval|Timeout)\b/,
     });
@@ -7405,7 +7406,10 @@ describe('Scribe repair retry under the context budget', () => {
       assert.equal(calls[0].max_tokens, expectedScribeTokens);
       assert.equal(calls[1].max_tokens, expectedScribeTokens);
       const expectedRepair = [
-        ...BudgetSuite.ExpectedScribeSettings.RepairLines,
+        ...ScribeRepairFeedback.buildInstructions({
+          baseLines: BudgetSuite.ExpectedScribeSettings.RepairLines,
+          refused: ScribeAnswer.parseStory(BudgetSuite.Garbage).refused,
+        }),
         BudgetSuite.Empty,
         FormatRepair.Settings.PreviousOutputHeading,
         BudgetSuite.Garbage,
@@ -18951,4 +18955,518 @@ describe(RP33_TASK1_CITATION_SUITE.SuiteName, () => {
   });
 });
 
+const RP33_TASK2_REPAIR_FEEDBACK_SUITE = Object.freeze({
+  SuiteName: 'RP #33 Task 2: ScribeRepairFeedback & ScribeService diagnostic repair wiring',
+  TestValidation: 'validates options, baseLines, refused entries, systemPrompt, originalUserPrompt, and budget before early return',
+  TestOrderingAndEmpty: 'returns frozen baseLines copy on empty refused, deduplicates and orders hints across overflow rows, and tolerates unknown reasons',
+  TestCapAndTruncation: 'caps diagnostic bullets at MaxRejectedRows with overflow count and truncates lines with surrogate-pair safety',
+  TestSelectBudgetFallback: 'selects diagnostic lines when budget fits or is unlimited and falls back to baseLines on diagnostic overflow',
+  TestScribeServiceRepairAndBudget: 'ScribeService sends rejected-row diagnostics on malformed rows and falls back to baseLines under tight budget',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Four: 4,
+  Eight: 8,
+  Ten: 10,
+  BodyChars: 40,
+  MaxLineChars: 180,
+  BoundaryAsciiLeadCount: 176,
+  BoundaryExactCount: 180,
+  BoundaryOverflowCount: 181,
+  TightTokenBudget: 45,
+  SampleBaseLine: 'Follow exact pipe-delimited block format.',
+  SecondBaseLine: 'Never emit prose.',
+  WhitespaceOnlyLine: '   \t ',
+  EmptyText: '',
+  FillChar: 'a',
+  SurrogatePair: '\uD835\uDC00',
+  TailSnippet: 'tail',
+  UnknownKeyValue: 'unexpected',
+  NonStringValue: 42,
+  NegativeLimit: -1,
+  FloatLimit: 12.5,
+  FakeSystemPrompt: 'SYSTEM',
+  FakeUserPrompt: 'USER',
+  BlockFacts: 'FACTS',
+  BlockNames: 'NAMES',
+  BlockChanges: 'CHANGES',
+  UnknownReason: 'CustomUnknownReason',
+  PaddedFactsBlock: '  FACTS  ',
+  PaddedCitationReason: '  Citation  ',
+  SampleLine: 'Rowan | mood | restless | #1',
+  CollapseRawLine: '  Rowan\t|\r\nmood   | restless\n\t| #1  ',
+  CollapseExpectedLine: 'Rowan | mood   | restless | #1',
+  LoneLeadSurrogatePattern: /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/u,
+  OverflowSummaryExpected: '- ...and 2 more rejected row(s).',
+  MalformedCategoryRow: 'Rowan |  | restless | #1',
+  MalformedCitationRow: 'Mara | trait | sharp-eyed | #0',
+  FactCategoryDiagnosticPrefix: '- [FACTS] Category: ',
+  FactCitationDiagnosticPrefix: '- [FACTS] Citation: ',
+  MalformedScribeReply: [
+    '=== FACTS',
+    'Rowan |  | restless | #1',
+    'Mara | trait | sharp-eyed | #0',
+  ].join('\n'),
+  LongMalformedFactsReply: [
+    '=== FACTS',
+    'Rowan |  | restless along the wet harbor watchtower stairs while keeping watch over the locked contraband ledger | #1',
+    'Mara |  | guarded beside the lantern post while checking the northern pier manifest for missing signatures | #1',
+    'Vesper | trait | attentive | #0',
+  ].join('\n'),
+});
 
+describe(RP33_TASK2_REPAIR_FEEDBACK_SUITE.SuiteName, () => {
+  it(RP33_TASK2_REPAIR_FEEDBACK_SUITE.TestValidation, () => {
+    const suite = RP33_TASK2_REPAIR_FEEDBACK_SUITE;
+    const validBaseLines = [suite.SampleBaseLine];
+    const validEntry = { block: suite.BlockFacts, line: suite.SampleLine, reason: ScribeAnswer.Reason.Category };
+
+    for (const badOptions of [null, suite.NonStringValue, [suite.SampleBaseLine], new Date()]) {
+      assert.throws(() => ScribeRepairFeedback.buildInstructions(badOptions), TypeError);
+      assert.throws(() => ScribeRepairFeedback.selectInstructions(badOptions), TypeError);
+    }
+
+    assert.throws(
+      () => ScribeRepairFeedback.buildInstructions({ baseLines: validBaseLines, refused: [], extra: suite.UnknownKeyValue }),
+      TypeError,
+    );
+    assert.throws(
+      () =>
+        ScribeRepairFeedback.selectInstructions({
+          baseLines: validBaseLines,
+          refused: [],
+          extra: suite.UnknownKeyValue,
+        }),
+      TypeError,
+    );
+
+    for (const badBaseLines of [null, suite.SampleBaseLine, [], [suite.WhitespaceOnlyLine], [suite.NonStringValue]]) {
+      assert.throws(
+        () => ScribeRepairFeedback.buildInstructions({ baseLines: badBaseLines, refused: [] }),
+        TypeError,
+      );
+    }
+
+    for (const badRefused of [
+      null,
+      suite.SampleLine,
+      [null],
+      [[]],
+      [new Date()],
+      [{ block: suite.WhitespaceOnlyLine, line: suite.SampleLine, reason: ScribeAnswer.Reason.Shape }],
+      [{ block: suite.BlockFacts, line: suite.NonStringValue, reason: ScribeAnswer.Reason.Shape }],
+      [{ block: suite.BlockFacts, line: suite.SampleLine, reason: suite.WhitespaceOnlyLine }],
+    ]) {
+      assert.throws(
+        () => ScribeRepairFeedback.buildInstructions({ baseLines: validBaseLines, refused: badRefused }),
+        TypeError,
+      );
+    }
+
+    const emptyLineResult = ScribeRepairFeedback.buildInstructions({
+      baseLines: validBaseLines,
+      refused: [{ block: suite.BlockFacts, line: suite.EmptyText, reason: ScribeAnswer.Reason.Shape }],
+    });
+    assert.equal(
+      emptyLineResult.includes(
+        `${ScribeRepairFeedback.Settings.RowPrefix}${suite.BlockFacts}${ScribeRepairFeedback.Settings.BlockReasonSeparator}${ScribeAnswer.Reason.Shape}${ScribeRepairFeedback.Settings.ReasonLineSeparator}`,
+      ),
+      true,
+    );
+
+    const unlimitedBudget = {
+      limitTokens: null,
+      /**
+       * @returns {number}
+       */
+      estimate() {
+        return suite.Zero;
+      },
+      /**
+       * @returns {boolean}
+       */
+      fits() {
+        return true;
+      },
+    };
+    assert.throws(
+      () =>
+        ScribeRepairFeedback.selectInstructions({
+          baseLines: validBaseLines,
+          refused: [],
+          budget: unlimitedBudget,
+          systemPrompt: suite.NonStringValue,
+          originalUserPrompt: suite.FakeUserPrompt,
+        }),
+      TypeError,
+    );
+    assert.throws(
+      () =>
+        ScribeRepairFeedback.selectInstructions({
+          baseLines: validBaseLines,
+          refused: [],
+          budget: unlimitedBudget,
+          systemPrompt: suite.FakeSystemPrompt,
+          originalUserPrompt: suite.NonStringValue,
+        }),
+      TypeError,
+    );
+    for (const badBudget of [
+      suite.SampleBaseLine,
+      [],
+      {},
+      {
+        limitTokens: null,
+        /**
+         * @returns {number}
+         */
+        estimate() {
+          return suite.Zero;
+        },
+      },
+      {
+        limitTokens: null,
+        /**
+         * @returns {boolean}
+         */
+        fits() {
+          return true;
+        },
+      },
+      {
+        limitTokens: suite.NegativeLimit,
+        /**
+         * @returns {number}
+         */
+        estimate() {
+          return suite.Zero;
+        },
+        /**
+         * @returns {boolean}
+         */
+        fits() {
+          return true;
+        },
+      },
+      {
+        limitTokens: suite.FloatLimit,
+        /**
+         * @returns {number}
+         */
+        estimate() {
+          return suite.Zero;
+        },
+        /**
+         * @returns {boolean}
+         */
+        fits() {
+          return true;
+        },
+      },
+    ]) {
+      assert.throws(
+        () =>
+          ScribeRepairFeedback.selectInstructions({
+            baseLines: validBaseLines,
+            refused: [],
+            budget: badBudget,
+            systemPrompt: suite.FakeSystemPrompt,
+            originalUserPrompt: suite.FakeUserPrompt,
+          }),
+        TypeError,
+      );
+      assert.throws(
+        () =>
+          ScribeRepairFeedback.selectInstructions({
+            baseLines: validBaseLines,
+            refused: [validEntry],
+            budget: badBudget,
+            systemPrompt: suite.FakeSystemPrompt,
+            originalUserPrompt: suite.FakeUserPrompt,
+          }),
+        TypeError,
+      );
+    }
+  });
+
+  it(RP33_TASK2_REPAIR_FEEDBACK_SUITE.TestOrderingAndEmpty, () => {
+    const suite = RP33_TASK2_REPAIR_FEEDBACK_SUITE;
+    const baseLines = [suite.SampleBaseLine, suite.SecondBaseLine];
+    const emptyResult = ScribeRepairFeedback.buildInstructions({ baseLines, refused: [] });
+    assert.equal(Object.isFrozen(emptyResult), true);
+    assert.notEqual(emptyResult, baseLines);
+    assert.deepEqual(emptyResult, baseLines);
+
+    const refused = [
+      { block: suite.PaddedFactsBlock, line: suite.CollapseRawLine, reason: ScribeAnswer.Reason.Category },
+      { block: suite.BlockFacts, line: suite.SampleLine, reason: suite.PaddedCitationReason },
+      { block: suite.BlockFacts, line: suite.SampleLine, reason: suite.UnknownReason },
+      { block: suite.BlockFacts, line: suite.SampleLine, reason: ScribeAnswer.Reason.Shape },
+      { block: suite.BlockFacts, line: suite.SampleLine, reason: ScribeAnswer.Reason.Category },
+      { block: suite.BlockFacts, line: suite.SampleLine, reason: ScribeAnswer.Reason.Shape },
+      { block: suite.BlockFacts, line: suite.SampleLine, reason: ScribeAnswer.Reason.Citation },
+      { block: suite.BlockFacts, line: suite.SampleLine, reason: ScribeAnswer.Reason.Citation },
+      { block: suite.BlockChanges, line: suite.SampleLine, reason: ScribeAnswer.Reason.Category },
+      { block: suite.BlockNames, line: suite.SampleLine, reason: ScribeAnswer.Reason.Name },
+    ];
+    const result = ScribeRepairFeedback.buildInstructions({ baseLines, refused });
+    assert.equal(Object.isFrozen(result), true);
+    assert.equal(result[suite.Zero], suite.SampleBaseLine);
+    assert.equal(result[suite.One], suite.SecondBaseLine);
+    assert.equal(result[suite.Two], ScribeRepairFeedback.Settings.RejectedHeading);
+    assert.equal(
+      result[suite.Three],
+      `${ScribeRepairFeedback.Settings.RowPrefix}${suite.BlockFacts}${ScribeRepairFeedback.Settings.BlockReasonSeparator}${ScribeAnswer.Reason.Category}${ScribeRepairFeedback.Settings.ReasonLineSeparator}${suite.CollapseExpectedLine}`,
+    );
+    assert.deepEqual(result.slice(result.length - suite.Four), [
+      ScribeRepairFeedback.Settings.ReasonHints[ScribeAnswer.Reason.Shape],
+      ScribeRepairFeedback.Settings.ReasonHints[ScribeAnswer.Reason.Citation],
+      ScribeRepairFeedback.Settings.ReasonHints[ScribeAnswer.Reason.Category],
+      ScribeRepairFeedback.Settings.ReasonHints[ScribeAnswer.Reason.Name],
+    ]);
+  });
+
+  it(RP33_TASK2_REPAIR_FEEDBACK_SUITE.TestCapAndTruncation, () => {
+    const suite = RP33_TASK2_REPAIR_FEEDBACK_SUITE;
+    const exactLine = suite.FillChar.repeat(suite.BoundaryExactCount);
+    const overflowAsciiLine = suite.FillChar.repeat(suite.BoundaryOverflowCount);
+    const surrogateBoundaryLine = `${suite.FillChar.repeat(suite.BoundaryAsciiLeadCount)}${suite.SurrogatePair}${suite.TailSnippet}`;
+
+    const refused = Array.from({ length: suite.Ten }, (unusedSlot, entryIndex) => ({
+      block: suite.BlockFacts,
+      line:
+        entryIndex === suite.Zero
+          ? surrogateBoundaryLine
+          : entryIndex === suite.One
+            ? exactLine
+            : entryIndex === suite.Two
+              ? overflowAsciiLine
+              : `${suite.SampleLine} ${entryIndex}`,
+      reason: ScribeAnswer.Reason.Shape,
+    }));
+
+    const result = ScribeRepairFeedback.buildInstructions({
+      baseLines: [suite.SampleBaseLine],
+      refused,
+    });
+    const bulletLines = result.filter((line) => line.startsWith(ScribeRepairFeedback.Settings.RowPrefix));
+    assert.equal(bulletLines.length, suite.Eight);
+    assert.equal(result.includes(suite.OverflowSummaryExpected), true);
+
+    const rowPrefix = `${ScribeRepairFeedback.Settings.RowPrefix}${suite.BlockFacts}${ScribeRepairFeedback.Settings.BlockReasonSeparator}${ScribeAnswer.Reason.Shape}${ScribeRepairFeedback.Settings.ReasonLineSeparator}`;
+    const firstSnippet = bulletLines[suite.Zero].slice(rowPrefix.length);
+    const secondSnippet = bulletLines[suite.One].slice(rowPrefix.length);
+    const thirdSnippet = bulletLines[suite.Two].slice(rowPrefix.length);
+
+    assert.equal(firstSnippet.length <= suite.MaxLineChars, true);
+    assert.equal(firstSnippet.endsWith(ScribeRepairFeedback.Settings.TruncationSuffix), true);
+    assert.equal(suite.LoneLeadSurrogatePattern.test(firstSnippet), false);
+    assert.equal(
+      firstSnippet,
+      `${suite.FillChar.repeat(suite.BoundaryAsciiLeadCount)}${ScribeRepairFeedback.Settings.TruncationSuffix}`,
+    );
+    assert.equal(secondSnippet, exactLine);
+    assert.equal(thirdSnippet.length, suite.MaxLineChars);
+    assert.equal(thirdSnippet.endsWith(ScribeRepairFeedback.Settings.TruncationSuffix), true);
+  });
+
+  it(RP33_TASK2_REPAIR_FEEDBACK_SUITE.TestSelectBudgetFallback, () => {
+    const suite = RP33_TASK2_REPAIR_FEEDBACK_SUITE;
+    const baseLines = [suite.SampleBaseLine];
+    const refused = [{ block: suite.BlockFacts, line: suite.SampleLine, reason: ScribeAnswer.Reason.Category }];
+    const expectedDiagnostics = ScribeRepairFeedback.buildInstructions({ baseLines, refused });
+
+    assert.deepEqual(
+      ScribeRepairFeedback.selectInstructions({
+        baseLines,
+        refused,
+        budget: null,
+        systemPrompt: suite.FakeSystemPrompt,
+        originalUserPrompt: suite.FakeUserPrompt,
+      }),
+      expectedDiagnostics,
+    );
+
+    const unlimitedBudget = RequestBudget.create({
+      contextLength: null,
+      replyReserve: BudgetSuite.ReplyReserve,
+      charsPerToken: BudgetSuite.StartingCharsPerToken,
+    });
+    assert.deepEqual(
+      ScribeRepairFeedback.selectInstructions({
+        baseLines,
+        refused,
+        budget: unlimitedBudget,
+        systemPrompt: suite.FakeSystemPrompt,
+        originalUserPrompt: suite.FakeUserPrompt,
+      }),
+      expectedDiagnostics,
+    );
+
+    const generousBudget = RequestBudget.create({
+      contextLength: BudgetSuite.HugeContext,
+      replyReserve: BudgetSuite.ReplyReserve,
+      charsPerToken: BudgetSuite.StartingCharsPerToken,
+    });
+    assert.deepEqual(
+      ScribeRepairFeedback.selectInstructions({
+        baseLines,
+        refused,
+        budget: generousBudget,
+        systemPrompt: suite.FakeSystemPrompt,
+        originalUserPrompt: suite.FakeUserPrompt,
+      }),
+      expectedDiagnostics,
+    );
+
+    const tightBudget = RequestBudget.create({
+      contextLength: BudgetSuite.ReplyReserve + suite.TightTokenBudget,
+      replyReserve: BudgetSuite.ReplyReserve,
+      charsPerToken: BudgetSuite.StartingCharsPerToken,
+    });
+    const baseEmptyPrompt = FormatRepair.buildUserPrompt({
+      repairInstructions: baseLines,
+      invalidOutput: suite.EmptyText,
+      originalUserPrompt: suite.FakeUserPrompt,
+    });
+    const diagnosticEmptyPrompt = FormatRepair.buildUserPrompt({
+      repairInstructions: expectedDiagnostics,
+      invalidOutput: suite.EmptyText,
+      originalUserPrompt: suite.FakeUserPrompt,
+    });
+    const systemTokens = tightBudget.estimate(suite.FakeSystemPrompt);
+    assert.equal(tightBudget.fits(systemTokens, baseEmptyPrompt), true);
+    assert.equal(tightBudget.fits(systemTokens, diagnosticEmptyPrompt), false);
+
+    const selectedFallback = ScribeRepairFeedback.selectInstructions({
+      baseLines,
+      refused,
+      budget: tightBudget,
+      systemPrompt: suite.FakeSystemPrompt,
+      originalUserPrompt: suite.FakeUserPrompt,
+    });
+    assert.equal(Object.isFrozen(selectedFallback), true);
+    assert.notEqual(selectedFallback, baseLines);
+    assert.deepEqual(selectedFallback, baseLines);
+  });
+
+  it(RP33_TASK2_REPAIR_FEEDBACK_SUITE.TestScribeServiceRepairAndBudget, async () => {
+    const suite = RP33_TASK2_REPAIR_FEEDBACK_SUITE;
+    const { store: diagStore, campaign: diagCampaign, rowan: diagRowan, mara: diagMara, vesper: diagVesper, corin: diagCorin } =
+      createBudgetCampaign();
+    try {
+      seedSubjects({ store: diagStore, campaign: diagCampaign, characters: [diagRowan, diagMara, diagVesper, diagCorin] });
+      importTurnRun({
+        store: diagStore,
+        campaign: diagCampaign,
+        rowan: diagRowan,
+        mara: diagMara,
+        firstNumber: suite.One,
+        count: suite.One,
+        bodyCharsFor: uniformBody(suite.BodyChars),
+      });
+
+      const { client, calls } = createFakeClient([suite.MalformedScribeReply, factReplyFor(BudgetSuite.KeptTag)], {
+        store: diagStore,
+      });
+      const result = await new ScribeService({ store: diagStore, client }).updateMemory({
+        campaignId: diagCampaign.id,
+      });
+
+      assert.equal(result.updated, true);
+      assert.equal(calls.length, suite.Two);
+      const repairUserPrompt = calls[suite.One].messages[suite.One].content;
+      assert.equal(repairUserPrompt.includes(ScribeRepairFeedback.Settings.RejectedHeading), true);
+      assert.equal(repairUserPrompt.includes(`${suite.FactCategoryDiagnosticPrefix}${suite.MalformedCategoryRow}`), true);
+      assert.equal(repairUserPrompt.includes(`${suite.FactCitationDiagnosticPrefix}${suite.MalformedCitationRow}`), true);
+      assert.equal(
+        repairUserPrompt.includes(ScribeRepairFeedback.Settings.ReasonHints[ScribeAnswer.Reason.Category]),
+        true,
+      );
+      assert.equal(
+        repairUserPrompt.includes(ScribeRepairFeedback.Settings.ReasonHints[ScribeAnswer.Reason.Citation]),
+        true,
+      );
+      assert.equal(
+        repairUserPrompt.includes(ScribeRepairFeedback.Settings.ReasonHints[ScribeAnswer.Reason.Shape]),
+        false,
+      );
+      assert.equal(
+        repairUserPrompt.includes(ScribeRepairFeedback.Settings.ReasonHints[ScribeAnswer.Reason.Name]),
+        false,
+      );
+      assert.equal(readCount({ store: diagStore, campaignId: diagCampaign.id }), suite.One);
+    } finally {
+      diagStore.close();
+    }
+
+    const { store: tightStore, campaign: tightCampaign, rowan: tightRowan, mara: tightMara, vesper: tightVesper, corin: tightCorin } =
+      createBudgetCampaign();
+    try {
+      seedSubjects({
+        store: tightStore,
+        campaign: tightCampaign,
+        characters: [tightRowan, tightMara, tightVesper, tightCorin],
+      });
+      importTurnRun({
+        store: tightStore,
+        campaign: tightCampaign,
+        rowan: tightRowan,
+        mara: tightMara,
+        firstNumber: suite.One,
+        count: suite.One,
+        bodyCharsFor: uniformBody(suite.BodyChars),
+      });
+
+      const loaded = new ScribeService({ store: tightStore }).loadState(tightCampaign.id);
+      const batchPrompt = ScribeAnalyzer.input(loaded.state, loaded.player, loaded.messages, null, tightCampaign.premise);
+      const scribeMaxTokens = Math.min(BudgetSuite.ReplyReserve, ScribeService.Settings.MaxOutputTokens);
+      const measureBudget = RequestBudget.create({
+        contextLength: null,
+        replyReserve: scribeMaxTokens,
+        charsPerToken: BudgetSuite.StartingCharsPerToken,
+      });
+      const basePrompt = FormatRepair.buildUserPrompt({
+        repairInstructions: ScribeService.Settings.RepairLines,
+        invalidOutput: suite.EmptyText,
+        originalUserPrompt: batchPrompt,
+      });
+      const diagnosticLines = ScribeRepairFeedback.buildInstructions({
+        baseLines: ScribeService.Settings.RepairLines,
+        refused: ScribeAnswer.parseStory(suite.LongMalformedFactsReply).refused,
+      });
+      const diagnosticPrompt = FormatRepair.buildUserPrompt({
+        repairInstructions: diagnosticLines,
+        invalidOutput: suite.EmptyText,
+        originalUserPrompt: batchPrompt,
+      });
+      const systemTokens = measureBudget.estimate(ScribeAnalyzer.StoryPrompt);
+      const baseTokens = systemTokens + measureBudget.estimate(basePrompt);
+      const diagnosticTokens = systemTokens + measureBudget.estimate(diagnosticPrompt);
+      assert.equal(diagnosticTokens > baseTokens, true);
+
+      const tightContextLength = scribeMaxTokens + baseTokens;
+      const { client, calls } = createFakeClient(
+        [suite.LongMalformedFactsReply, factReplyFor(BudgetSuite.KeptTag)],
+        { store: tightStore },
+      );
+      const result = await new ScribeService({
+        store: tightStore,
+        client,
+        modelCatalog: createCatalogStub(tightContextLength),
+      }).updateMemory({
+        campaignId: tightCampaign.id,
+      });
+
+      assert.equal(result.updated, true);
+      assert.equal(calls.length, suite.Two);
+      const tightRepairPrompt = calls[suite.One].messages[suite.One].content;
+      assert.equal(tightRepairPrompt.startsWith(ScribeService.Settings.RepairLines[suite.Zero]), true);
+      assert.equal(tightRepairPrompt.includes(ScribeRepairFeedback.Settings.RejectedHeading), false);
+      assert.equal(readCount({ store: tightStore, campaignId: tightCampaign.id }), suite.One);
+    } finally {
+      tightStore.close();
+    }
+  });
+});

@@ -15,6 +15,7 @@ import { ScribeIntakeAdapter } from './ScribeIntakeAdapter.mjs';
 import { ScribeKnowledge } from './ScribeKnowledge.mjs';
 import { ScribeLogCore } from './ScribeLogCore.mjs';
 import { ScribeOperationFilter } from './ScribeOperationFilter.mjs';
+import { ScribeRepairFeedback } from './ScribeRepairFeedback.mjs';
 import { ScribeReplay } from './ScribeReplay.mjs';
 
 export class BookPassService {
@@ -518,13 +519,20 @@ export class BookPassService {
         parsed.rows.size === settings.Zero &&
         parsed.refused.length > settings.Zero
       ) {
+        const repairInstructions = ScribeRepairFeedback.selectInstructions({
+          baseLines: settings.RepairLines,
+          refused: parsed.refused,
+          budget: completion.budget,
+          systemPrompt: completion.systemPrompt,
+          originalUserPrompt: completion.userPrompt,
+        });
         const repairResult = await FormatRepair.run({
           client: this.#client,
           model: finalModel,
           systemPrompt: completion.systemPrompt,
           originalUserPrompt: completion.userPrompt,
           invalidOutput: completion.text,
-          repairInstructions: settings.RepairLines,
+          repairInstructions,
           budget: completion.budget,
           sampling: finalSampling,
           maxTokens,

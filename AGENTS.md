@@ -25,7 +25,7 @@ The index of demos is in `README.md`. Each demo has its own README or DEMO.md wi
 
 Every subagent, implementer and reviewer alike, uses the smallest model that keeps quality without damaging it.
 
-1. **Brainstorm first**, one question at a time, until the operator has decided the forks. The operator decides; the assistant proposes argued options and settles nothing on its own.
+1. **Brainstorm first**, one question at a time, until the operator has decided the forks. Before proposing Fork 1, check the project's ledgers, recent specs, and sibling subsystems for an existing domain model or prior operator rulings; do not frame a bug locally around a failing file's premise when another layer already defines the model, and never re-ask forks already settled in prior specs or ledgers — inherit settled rulings explicitly and ask only genuinely new forks. The operator decides; the assistant proposes argued options and settles nothing on its own.
 2. **Design document** at `<demo>/docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md`, checked by a fresh reviewer reading as a builder, then approved by the operator. Whenever a change touches a shared contract (defaults, schema, prompt tags, state stores, or API fields), include an explicit **Producer -> Consumer -> Persistence/Migration -> Templates/Importers/UI -> Verification** matrix and ship both sides of each seam in the same wave — never fix one side while leaving another layer ignoring it.
 3. **Plan** at `<demo>/docs/superpowers/plans/YYYY-MM-DD-<topic>.md`: exact files, signatures, values and the tests that try to break each task. Approved by the operator.
 4. **Execution loop, one task at a time:**

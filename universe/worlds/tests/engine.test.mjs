@@ -15929,7 +15929,7 @@ const RUN_SUITE = Object.freeze({
   RelationText: 'trusts him with the stores',
   KnownFact: 'caravan scout',
   UnknownFact: 'forges border seals',
-  FactCategory: 'role',
+  FactCategory: 'background',
   BookPosition: 0,
   Summary: Object.freeze({
     First: 'The caravan reached the ford.',

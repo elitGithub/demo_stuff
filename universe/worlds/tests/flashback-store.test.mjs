@@ -35,7 +35,7 @@ const Suite = Object.freeze({
   DbFileName: 'v22-upgrade.sqlite',
   StandaloneDbFileName: 'v22-standalone.sqlite',
   ExitCommitDbFileName: 'flashback-exit.sqlite',
-  ExpectedLatestVersion: 23,
+  ExpectedLatestVersion: 24,
   Zero: 0,
   One: 1,
   Two: 2,
@@ -314,7 +314,9 @@ describe('Schema v22 -> v23 migration and idempotency', () => {
 
     const standaloneDbPath = path.join(tempDir, Suite.StandaloneDbFileName);
     createV22DatabaseOnDisk(standaloneDbPath);
-    const step23 = SchemaUpgrades.steps.find((step) => step.version === Suite.ExpectedLatestVersion);
+    const step23 = SchemaUpgrades.steps.find(
+      (step) => step.version === SchemaUpgrades.Settings.FlashbackStepVersion,
+    );
     assert.notEqual(step23, undefined);
 
     const rawDb = new DatabaseSync(standaloneDbPath);

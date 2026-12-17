@@ -3088,14 +3088,14 @@ describe('Decided AddFact and the latest decision in a slot', () => {
     assert.equal(ScribeReplay.live(factNamed(state, 'red')), false);
   });
 
-  it('keeps only the latest decided moving value in force and reports the older one', () => {
+  it('keeps only the latest decided moving value in force and replaces the older one', () => {
     const { log } = buildCastLog();
     const landing = { ...decidedHair, category: 'location' };
     rule(log, { ...landing, text: 'the harbor' });
     const state = rule(log, { ...landing, text: 'the tower' });
 
     assert.equal(factNamed(state, 'the tower').status, ScribeReplay.Status.InForce);
-    assert.equal(factNamed(state, 'the harbor').status, ScribeReplay.Status.Reported);
+    assert.equal(factNamed(state, 'the harbor').status, ScribeReplay.Status.Replaced);
   });
 
   it('reports an undecided operator value in the slot and leaves other slots and subjects alone', () => {
@@ -3168,7 +3168,7 @@ describe('Decided AddFact and the latest decision in a slot', () => {
       [
         ScribeReplay.Status.Reported,
         ScribeReplay.Status.InForce,
-        ScribeReplay.Status.Reported,
+        ScribeReplay.Status.Replaced,
         ScribeReplay.Status.InForce,
       ],
     );
@@ -6006,35 +6006,35 @@ describe('Player-stated changes and model-written fixed values', () => {
     });
   });
 
-  it('lets model-written and player-stated moving values enter in force without locking the slot', () => {
+  it('lets model-written and player-stated moving values auto-replace prior holders without locking the slot', () => {
     const moves = buildCastLog();
     addStory(moves, 'a1', Witnessed, { category: 'location', text: 'the harbor' });
     addStory(moves, 'a1', Witnessed, { category: 'location', text: 'the tower' });
-    assert.deepEqual(statuses(replay(moves), 'location'), { 'the harbor': InForce, 'the tower': InForce });
+    assert.deepEqual(statuses(replay(moves), 'location'), { 'the harbor': Replaced, 'the tower': InForce });
     addStory(moves, 'a1', Witnessed, {
       type: ScribeAnswer.Type.Change,
-      fact: idOf(replay(moves), 'the harbor'),
+      fact: idOf(replay(moves), 'the tower'),
       becomes: ScribeLogCore.nextFactId(moves),
       category: 'location',
       text: 'the market',
     });
     assert.deepEqual(statuses(replay(moves), 'location'), {
       'the harbor': Replaced,
-      'the tower': InForce,
+      'the tower': Replaced,
       'the market': InForce,
     });
 
     const stated = buildCastLog();
     addStory(stated, 'a1', Witnessed, { category: 'role', text: 'cook' });
     addStory(stated, 'u1', Witnessed, { category: 'role', text: 'guard' });
-    assert.deepEqual(statuses(replay(stated), 'role'), { cook: InForce, guard: InForce });
+    assert.deepEqual(statuses(replay(stated), 'role'), { guard: Replaced, cook: InForce });
     addStory(stated, 'a1', Witnessed, { category: 'role', text: 'captain' });
-    assert.deepEqual(statuses(replay(stated), 'role'), { cook: InForce, guard: InForce, captain: InForce });
+    assert.deepEqual(statuses(replay(stated), 'role'), { guard: Replaced, cook: Replaced, captain: InForce });
 
     const player = buildCastLog();
     addStory(player, 'u1', null, { category: 'location', text: 'the harbor' });
     addStory(player, 'a1', null, { category: 'location', text: 'the tower' });
-    assert.deepEqual(statuses(replay(player), 'location'), { 'the harbor': InForce, 'the tower': InForce });
+    assert.deepEqual(statuses(replay(player), 'location'), { 'the harbor': Replaced, 'the tower': InForce });
   });
 
   it('files "you are now called Bubba" as an alias only and keeps the subject label', () => {
@@ -20859,5 +20859,392 @@ describe('RP #34 Task 2: ScribeAnalyzer prompts, LEDGER scope markers & ScribeSe
     } finally {
       store.close();
     }
+  });
+});
+
+describe('RP #36 Task 1: ScribeReplay Moving auto-replacement and RetireMigratedFact', () => {
+  const rp36Suite = Object.freeze({
+    SubjectOneId: 'S1',
+    SubjectOneLabel: 'Frost',
+    SubjectTwoId: 'S2',
+    SubjectTwoLabel: 'Lysandra',
+    CharacterKind: 'character',
+    LocationCategory: 'location',
+    StatusCategory: 'status',
+    RoleCategory: 'role',
+    RelationCategory: 'relation',
+    BelongingCategory: 'belonging',
+    HairCategory: 'hair',
+    TurnOneId: 'turn-rp36-1',
+    TurnTwoId: 'turn-rp36-2',
+    TurnThreeId: 'turn-rp36-3',
+    TurnFourId: 'turn-rp36-4',
+    Zero: 0,
+    One: 1,
+    Two: 2,
+    Three: 3,
+    Four: 4,
+    VaultLocation: 'Glass-Fissure Vault',
+    DenLocation: 'silt-crusher den',
+    WicketLocation: 'registry wicket',
+    CorrectedWicketLocation: 'north registry wicket',
+    AtticLocation: 'attic wash-stand',
+    RestedStatus: 'rested',
+    WoundedStatus: 'wounded shoulder',
+    BandagedStatus: 'wounded shoulder bandaged',
+    ScoutRole: 'vault scout',
+    QuartermasterRole: 'quartermaster',
+    ClaimedAttribution: 'claimed',
+    WitnessedAttribution: 'witnessed',
+    ClaimedLocation: 'rumored harbor pier',
+    HairSilver: 'silver',
+    HairBlack: 'black',
+    RelationAttitude: 'wary ally after the vault',
+    RelationOath: 'swore to guard her ledger',
+    CoinText: '300 silver coins by the wash-stand',
+    CustomRetireReason: 'migrated to structured inventory',
+    MissingFactId: 'F999',
+    BlankReason: '   ',
+    InvalidOperationPattern: /InvalidOperation/,
+    ReferencePattern: /Reference/,
+  });
+
+  /**
+   * @returns {{log: object, order: Array<{id: string, position: number}>}}
+   */
+  const buildTwoSubjectLog = () => {
+    const log = ScribeLogCore.create();
+    ScribeLogCore.fileBatch(log, [
+      {
+        type: ScribeAnswer.Type.Subject,
+        subject: rp36Suite.SubjectOneId,
+        label: rp36Suite.SubjectOneLabel,
+        kind: rp36Suite.CharacterKind,
+      },
+      {
+        type: ScribeAnswer.Type.Subject,
+        subject: rp36Suite.SubjectTwoId,
+        label: rp36Suite.SubjectTwoLabel,
+        kind: rp36Suite.CharacterKind,
+      },
+    ]);
+    log.nextSubject = rp36Suite.Three;
+    const order = [
+      { id: rp36Suite.TurnOneId, position: rp36Suite.One },
+      { id: rp36Suite.TurnTwoId, position: rp36Suite.Two },
+      { id: rp36Suite.TurnThreeId, position: rp36Suite.Three },
+      { id: rp36Suite.TurnFourId, position: rp36Suite.Four },
+    ];
+    return { log, order };
+  };
+
+  /**
+   * @param {object} log
+   * @param {string} cite
+   * @param {number} position
+   * @param {object} operation
+   * @returns {string}
+   */
+  const pushStoryOp = (log, cite, position, operation) => {
+    const factId = operation.becomes ?? ScribeLogCore.nextFactId(log);
+    const storedOp = operation.becomes
+      ? operation
+      : { ...operation, fact: factId };
+    log.entries.push({
+      sequence: log.nextSequence,
+      kind: ScribeLogCore.Kind.Update,
+      origin: ScribeLogCore.Origin.Story,
+      messageIds: [cite],
+      operations: [{ ...storedOp, cite, position, hidden: false }],
+      withdrawn: false,
+    });
+    log.read[cite] = log.nextSequence;
+    log.nextSequence += rp36Suite.One;
+    log.revision += rp36Suite.One;
+    return factId;
+  };
+
+  it('auto-replaces sequential location, status, and role facts on Fact, Change, Refine, and after EditFact while preserving Fixed decided and legacy relation', () => {
+    const { log, order } = buildTwoSubjectLog();
+
+    const locOne = pushStoryOp(log, rp36Suite.TurnOneId, rp36Suite.One, {
+      type: ScribeAnswer.Type.Fact,
+      subject: rp36Suite.SubjectOneId,
+      label: rp36Suite.SubjectOneLabel,
+      category: rp36Suite.LocationCategory,
+      target: null,
+      targetText: null,
+      other: null,
+      text: rp36Suite.VaultLocation,
+    });
+    const locTwo = pushStoryOp(log, rp36Suite.TurnTwoId, rp36Suite.Two, {
+      type: ScribeAnswer.Type.Fact,
+      subject: rp36Suite.SubjectOneId,
+      label: rp36Suite.SubjectOneLabel,
+      category: rp36Suite.LocationCategory,
+      target: null,
+      targetText: null,
+      other: null,
+      text: rp36Suite.DenLocation,
+    });
+    const locThree = pushStoryOp(log, rp36Suite.TurnThreeId, rp36Suite.Three, {
+      type: ScribeAnswer.Type.Fact,
+      subject: rp36Suite.SubjectOneId,
+      label: rp36Suite.SubjectOneLabel,
+      category: rp36Suite.LocationCategory,
+      target: null,
+      targetText: null,
+      other: null,
+      text: rp36Suite.WicketLocation,
+    });
+    const claimedLoc = pushStoryOp(log, rp36Suite.TurnThreeId, rp36Suite.Three, {
+      type: ScribeAnswer.Type.Fact,
+      subject: rp36Suite.SubjectOneId,
+      label: rp36Suite.SubjectOneLabel,
+      category: rp36Suite.LocationCategory,
+      target: null,
+      targetText: null,
+      other: null,
+      text: rp36Suite.ClaimedLocation,
+      evidence: {
+        messageId: rp36Suite.TurnThreeId,
+        attribution: rp36Suite.ClaimedAttribution,
+        speaker: rp36Suite.SubjectTwoLabel,
+      },
+    });
+
+    let state = ScribeReplay.run(log, order);
+    assert.equal(state.facts.find((fact) => fact.id === locOne).status, ScribeReplay.Status.Replaced);
+    assert.equal(state.facts.find((fact) => fact.id === locOne).replacedBy, locTwo);
+    assert.equal(state.facts.find((fact) => fact.id === locTwo).status, ScribeReplay.Status.Replaced);
+    assert.equal(state.facts.find((fact) => fact.id === locTwo).replacedBy, locThree);
+    assert.equal(state.facts.find((fact) => fact.id === locThree).status, ScribeReplay.Status.InForce);
+    assert.equal(state.facts.find((fact) => fact.id === claimedLoc).status, ScribeReplay.Status.Reported);
+
+    const locThreeFact = state.facts.find((fact) => fact.id === locThree);
+    ScribeLogCore.rule(log, state, {
+      type: ScribeLogCore.Ruling.EditFact,
+      fact: locThree,
+      text: rp36Suite.CorrectedWicketLocation,
+      expected: ScribeLogCore.editExpected(locThreeFact),
+    });
+    state = ScribeReplay.run(log, order);
+    assert.equal(state.facts.find((fact) => fact.id === locThree).text, rp36Suite.CorrectedWicketLocation);
+    assert.equal(state.facts.find((fact) => fact.id === locThree).status, ScribeReplay.Status.InForce);
+
+    const locFour = pushStoryOp(log, rp36Suite.TurnFourId, rp36Suite.Four, {
+      type: ScribeAnswer.Type.Fact,
+      subject: rp36Suite.SubjectOneId,
+      label: rp36Suite.SubjectOneLabel,
+      category: rp36Suite.LocationCategory,
+      target: null,
+      targetText: null,
+      other: null,
+      text: rp36Suite.AtticLocation,
+    });
+    state = ScribeReplay.run(log, order);
+    assert.equal(state.facts.find((fact) => fact.id === locThree).status, ScribeReplay.Status.Replaced);
+    assert.equal(state.facts.find((fact) => fact.id === locThree).replacedBy, locFour);
+    assert.equal(state.facts.find((fact) => fact.id === locFour).status, ScribeReplay.Status.InForce);
+
+    const statusOne = pushStoryOp(log, rp36Suite.TurnOneId, rp36Suite.One, {
+      type: ScribeAnswer.Type.Fact,
+      subject: rp36Suite.SubjectOneId,
+      label: rp36Suite.SubjectOneLabel,
+      category: rp36Suite.StatusCategory,
+      target: null,
+      targetText: null,
+      other: null,
+      text: rp36Suite.RestedStatus,
+    });
+    const statusTwo = pushStoryOp(log, rp36Suite.TurnTwoId, rp36Suite.Two, {
+      type: ScribeAnswer.Type.Change,
+      fact: statusOne,
+      becomes: ScribeLogCore.nextFactId(log),
+      subject: rp36Suite.SubjectOneId,
+      label: rp36Suite.SubjectOneLabel,
+      category: rp36Suite.StatusCategory,
+      target: null,
+      targetText: null,
+      other: null,
+      text: rp36Suite.WoundedStatus,
+    });
+    const statusThree = pushStoryOp(log, rp36Suite.TurnThreeId, rp36Suite.Three, {
+      type: ScribeAnswer.Type.Refine,
+      fact: statusTwo,
+      becomes: ScribeLogCore.nextFactId(log),
+      subject: rp36Suite.SubjectOneId,
+      label: rp36Suite.SubjectOneLabel,
+      category: rp36Suite.StatusCategory,
+      target: null,
+      targetText: null,
+      other: null,
+      text: rp36Suite.BandagedStatus,
+    });
+    const roleOne = pushStoryOp(log, rp36Suite.TurnOneId, rp36Suite.One, {
+      type: ScribeAnswer.Type.Fact,
+      subject: rp36Suite.SubjectOneId,
+      label: rp36Suite.SubjectOneLabel,
+      category: rp36Suite.RoleCategory,
+      target: null,
+      targetText: null,
+      other: null,
+      text: rp36Suite.ScoutRole,
+    });
+    const roleTwo = pushStoryOp(log, rp36Suite.TurnTwoId, rp36Suite.Two, {
+      type: ScribeAnswer.Type.Fact,
+      subject: rp36Suite.SubjectOneId,
+      label: rp36Suite.SubjectOneLabel,
+      category: rp36Suite.RoleCategory,
+      target: null,
+      targetText: null,
+      other: null,
+      text: rp36Suite.QuartermasterRole,
+    });
+
+    const relOne = pushStoryOp(log, rp36Suite.TurnOneId, rp36Suite.One, {
+      type: ScribeAnswer.Type.Fact,
+      subject: rp36Suite.SubjectTwoId,
+      label: rp36Suite.SubjectTwoLabel,
+      category: rp36Suite.RelationCategory,
+      target: rp36Suite.SubjectOneId,
+      targetText: rp36Suite.SubjectOneLabel,
+      other: null,
+      text: rp36Suite.RelationAttitude,
+    });
+    const relTwo = pushStoryOp(log, rp36Suite.TurnTwoId, rp36Suite.Two, {
+      type: ScribeAnswer.Type.Fact,
+      subject: rp36Suite.SubjectTwoId,
+      label: rp36Suite.SubjectTwoLabel,
+      category: rp36Suite.RelationCategory,
+      target: rp36Suite.SubjectOneId,
+      targetText: rp36Suite.SubjectOneLabel,
+      other: null,
+      text: rp36Suite.RelationOath,
+    });
+
+    state = ScribeReplay.run(log, order);
+    ScribeLogCore.rule(log, state, {
+      type: ScribeLogCore.Ruling.AddFact,
+      subject: rp36Suite.SubjectOneId,
+      category: rp36Suite.HairCategory,
+      target: null,
+      text: rp36Suite.HairSilver,
+      hidden: false,
+      cite: null,
+      position: rp36Suite.Zero,
+      decided: true,
+    });
+    const conflictingHair = pushStoryOp(log, rp36Suite.TurnTwoId, rp36Suite.Two, {
+      type: ScribeAnswer.Type.Fact,
+      subject: rp36Suite.SubjectOneId,
+      label: rp36Suite.SubjectOneLabel,
+      category: rp36Suite.HairCategory,
+      target: null,
+      targetText: null,
+      other: null,
+      text: rp36Suite.HairBlack,
+    });
+
+    state = ScribeReplay.run(log, order);
+    assert.equal(state.facts.find((fact) => fact.id === statusOne).status, ScribeReplay.Status.Replaced);
+    assert.equal(state.facts.find((fact) => fact.id === statusTwo).status, ScribeReplay.Status.Replaced);
+    assert.equal(state.facts.find((fact) => fact.id === statusThree).status, ScribeReplay.Status.InForce);
+    assert.equal(state.facts.find((fact) => fact.id === roleOne).status, ScribeReplay.Status.Replaced);
+    assert.equal(state.facts.find((fact) => fact.id === roleTwo).status, ScribeReplay.Status.InForce);
+    assert.equal(state.facts.find((fact) => fact.id === relOne).status, ScribeReplay.Status.InForce);
+    assert.equal(state.facts.find((fact) => fact.id === relTwo).status, ScribeReplay.Status.InForce);
+    assert.equal(state.facts.find((fact) => fact.text === rp36Suite.HairSilver).status, ScribeReplay.Status.InForce);
+    assert.equal(state.facts.find((fact) => fact.id === conflictingHair).status, ScribeReplay.Status.Reported);
+  });
+
+  it('retires regular, decided, and made=true facts cleanly via RetireMigratedFact', () => {
+    const { log, order } = buildTwoSubjectLog();
+
+    const coinFactId = pushStoryOp(log, rp36Suite.TurnOneId, rp36Suite.One, {
+      type: ScribeAnswer.Type.Fact,
+      subject: rp36Suite.SubjectTwoId,
+      label: rp36Suite.SubjectTwoLabel,
+      category: rp36Suite.BelongingCategory,
+      target: null,
+      targetText: null,
+      other: null,
+      text: rp36Suite.CoinText,
+    });
+    const relFactId = pushStoryOp(log, rp36Suite.TurnTwoId, rp36Suite.Two, {
+      type: ScribeAnswer.Type.Fact,
+      subject: rp36Suite.SubjectTwoId,
+      label: rp36Suite.SubjectTwoLabel,
+      category: rp36Suite.RelationCategory,
+      target: rp36Suite.SubjectOneId,
+      targetText: rp36Suite.SubjectOneLabel,
+      other: null,
+      text: rp36Suite.RelationOath,
+    });
+
+    let state = ScribeReplay.run(log, order);
+    ScribeLogCore.rule(log, state, {
+      type: ScribeLogCore.Ruling.EditFact,
+      fact: relFactId,
+      text: rp36Suite.RelationAttitude,
+      expected: ScribeLogCore.editExpected(state.facts.find((fact) => fact.id === relFactId)),
+    });
+    state = ScribeReplay.run(log, order);
+    const pinEntry = ScribeLogCore.rule(log, state, {
+      type: ScribeLogCore.Ruling.Pin,
+      subject: rp36Suite.SubjectOneId,
+      category: rp36Suite.HairCategory,
+      target: null,
+      text: rp36Suite.HairSilver,
+      hidden: false,
+    });
+    const madeFactId = pinEntry.operations[rp36Suite.Zero].fact;
+    state = ScribeReplay.run(log, order);
+    assert.equal(state.facts.find((fact) => fact.id === madeFactId).made, true);
+    assert.equal(state.facts.find((fact) => fact.id === madeFactId).status, ScribeReplay.Status.InForce);
+
+    assert.throws(
+      () => ScribeLogCore.rule(log, state, {
+        type: ScribeLogCore.Ruling.RetireMigratedFact,
+        fact: rp36Suite.MissingFactId,
+      }),
+      rp36Suite.ReferencePattern,
+    );
+    assert.throws(
+      () => ScribeLogCore.rule(log, state, {
+        type: ScribeLogCore.Ruling.RetireMigratedFact,
+        fact: coinFactId,
+        reason: rp36Suite.BlankReason,
+      }),
+      rp36Suite.InvalidOperationPattern,
+    );
+
+    ScribeLogCore.rule(log, state, {
+      type: ScribeLogCore.Ruling.RetireMigratedFact,
+      fact: coinFactId,
+      reason: rp36Suite.CustomRetireReason,
+    });
+    state = ScribeReplay.run(log, order);
+    ScribeLogCore.rule(log, state, {
+      type: ScribeLogCore.Ruling.RetireMigratedFact,
+      fact: relFactId,
+    });
+    state = ScribeReplay.run(log, order);
+    ScribeLogCore.rule(log, state, {
+      type: ScribeLogCore.Ruling.RetireMigratedFact,
+      fact: madeFactId,
+    });
+    state = ScribeReplay.run(log, order);
+
+    const retiredCoin = state.facts.find((fact) => fact.id === coinFactId);
+    const retiredRel = state.facts.find((fact) => fact.id === relFactId);
+    const retiredMade = state.facts.find((fact) => fact.id === madeFactId);
+
+    assert.equal(retiredCoin.status, ScribeReplay.Status.Ended);
+    assert.equal(retiredCoin.ended.reason, rp36Suite.CustomRetireReason);
+    assert.equal(retiredRel.status, ScribeReplay.Status.Ended);
+    assert.equal(retiredRel.ended.reason, ScribeLogCore.Settings.MigratedRetireReason);
+    assert.equal(retiredMade.status, ScribeReplay.Status.Ended);
+    assert.equal(retiredMade.ended.reason, ScribeLogCore.Settings.MigratedRetireReason);
   });
 });

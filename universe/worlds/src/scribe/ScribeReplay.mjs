@@ -35,6 +35,8 @@ export const ScribeReplay = Object.freeze({
     NumberType: 'number',
     Zero: 0,
     PinnedPosition: 0,
+    AutoReplaceMovingCategories: Object.freeze(new Set(['location', 'status', 'role'])),
+    MigratedRetireReason: 'migrated to structured world state',
   }),
 
   /**
@@ -449,6 +451,33 @@ export const ScribeReplay = Object.freeze({
   },
 
   /**
+   * @param {object} book
+   * @param {object} fact
+   * @param {string[]} keys
+   * @returns {void}
+   */
+  supersedeMovingHolders(book, fact, keys) {
+    const status = ScribeReplay.Status;
+    if (
+      fact.status !== status.InForce ||
+      !ScribeReplay.Settings.AutoReplaceMovingCategories.has(fact.category)
+    ) {
+      return;
+    }
+    for (const key of keys) {
+      const holders = [...(book.inForce.get(key) ?? [])];
+      for (const holder of holders) {
+        if (holder.id === fact.id || holder.pinned === true) {
+          continue;
+        }
+        ScribeReplay.leave(book, holder, keys);
+        holder.status = status.Replaced;
+        holder.replacedBy = fact.id;
+      }
+    }
+  },
+
+  /**
    * @param {object | undefined} fact
    * @returns {boolean}
    */
@@ -682,6 +711,7 @@ export const ScribeReplay = Object.freeze({
       return fact;
     }
     fact.status = ScribeReplay.Status.InForce;
+    ScribeReplay.supersedeMovingHolders(book, fact, keys);
     ScribeReplay.enter(book, fact, keys);
     ScribeReplay.keep(book, fact);
     book.factSequences.set(fact.id, item.sequence ?? ScribeReplay.Settings.Zero);
@@ -752,7 +782,9 @@ export const ScribeReplay = Object.freeze({
     const kind = ScribeReplay.kindOf(named.category);
     if (named.status === status.InForce) {
       ScribeReplay.leave(book, named, ScribeReplay.keys(named, kind));
-      ScribeReplay.enter(book, fact, ScribeReplay.keys(fact, ScribeReplay.kindOf(fact.category)));
+      const factKeys = ScribeReplay.keys(fact, ScribeReplay.kindOf(fact.category));
+      ScribeReplay.supersedeMovingHolders(book, fact, factKeys);
+      ScribeReplay.enter(book, fact, factKeys);
     }
     named.status = status.Replaced;
     named.replacedBy = fact.id;
@@ -1261,6 +1293,38 @@ export const ScribeReplay = Object.freeze({
         contradiction.dismissed = true;
       }
     },
+
+    /**
+     * @param {object} book
+     * @param {object} operation
+     * @returns {void}
+     * @throws {TypeError}
+     */
+    RetireMigratedFact(book, operation) {
+      const status = ScribeReplay.Status;
+      const settings = ScribeReplay.Settings;
+      const fact = book.byId.get(operation.fact);
+      if (fact === undefined || fact.status === status.Removed) {
+        return;
+      }
+      if (fact.status === status.InForce) {
+        const kind = ScribeReplay.kindOf(fact.category);
+        if (kind !== null) {
+          ScribeReplay.leave(book, fact, ScribeReplay.keys(fact, kind));
+        }
+        if (fact.made === true) {
+          ScribeReplay.leave(book, fact, ScribeReplay.keys(fact, ScribeCategory.Kind.Fixed));
+        }
+      }
+      if (fact.status !== status.Replaced) {
+        fact.status = status.Ended;
+      }
+      const reason =
+        typeof operation.reason === settings.StringType && operation.reason.trim().length > settings.Zero
+          ? operation.reason.trim()
+          : settings.MigratedRetireReason;
+      fact.ended = { reason };
+    },
   }),
 
   /**
@@ -1661,7 +1725,7 @@ export const ScribeReplay = Object.freeze({
       if (
         decided.has(fact.id) &&
         ScribeReplay.live(fact) &&
-        [ScribeCategory.Kind.Fixed, ScribeCategory.Kind.Moving].includes(ScribeReplay.kindOf(fact.category))
+        ScribeReplay.kindOf(fact.category) === ScribeCategory.Kind.Fixed
       ) {
         const field = ScribeReplay.decisionField(book, fact);
         const held = chosen.get(field);
@@ -1772,6 +1836,9 @@ export const ScribeReplay = Object.freeze({
     if (chosen.size > 0) {
       for (const fact of book.facts) {
         if (!ScribeReplay.live(fact)) {
+          continue;
+        }
+        if (ScribeReplay.kindOf(fact.category) !== ScribeCategory.Kind.Fixed) {
           continue;
         }
         const winner = chosen.get(ScribeReplay.decisionField(book, fact));

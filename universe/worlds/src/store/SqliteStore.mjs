@@ -21,6 +21,7 @@ import { LibraryStore } from './LibraryStore.mjs';
 import { PlainObjectCheck } from './PlainObjectCheck.mjs';
 import { RuleDefaults } from './RuleDefaults.mjs';
 import { SchemaUpgrades } from './SchemaUpgrades.mjs';
+import { WorldStateStore } from './WorldStateStore.mjs';
 import { WorldTemplate } from './WorldTemplate.mjs';
 import { AvatarToken } from './enums/AvatarToken.mjs';
 import { BusyLevel } from './enums/BusyLevel.mjs';
@@ -29,6 +30,7 @@ import { CharacterTier } from './enums/CharacterTier.mjs';
 import { ContentCeiling } from './enums/ContentCeiling.mjs';
 import { CoverageReason } from './enums/CoverageReason.mjs';
 import { EncounterNpcPresence } from './enums/EncounterNpcPresence.mjs';
+import { EntityRefKind } from './enums/EntityRefKind.mjs';
 import { EntryAuthor } from './enums/EntryAuthor.mjs';
 import { EntryKind } from './enums/EntryKind.mjs';
 import { EntryState } from './enums/EntryState.mjs';
@@ -814,8 +816,16 @@ export class SqliteStore {
       id, title, premise, secret_premise, style_notes, reply_length, prose_pov, prose_tense,
       prose_sample, content_ceiling, refusal_policy, player_character_id, scene_state_json,
       encounter_public_odds, encounter_private_odds, scribe_interval, brain_auto_apply, time_roll_odds,
-      campaign_type, encounter_config_json, models_json, sampling_json, visual_style_json, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      campaign_type, encounter_config_json, models_json, sampling_json, visual_style_json,
+      world_state_migrated_at, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    UpdateCampaignWorldStateMigratedAtSql:
+      'UPDATE campaigns SET world_state_migrated_at = ?, updated_at = ? WHERE id = ?',
+    WorldStateMigratedAtField: 'isoTimestamp',
+    FindingSpeakerKindField: 'speakerKind',
+    FindingSpeakerRefField: 'speakerRef',
+    FindingSpeakerLabelField: 'speakerLabel',
+    FindingSpeakerKindTypeError: 'speakerKind must be a string or null.',
     UpdateCampaignSql: `UPDATE campaigns
       SET title = ?, premise = ?, secret_premise = ?, style_notes = ?, reply_length = ?,
           prose_pov = ?, prose_tense = ?, prose_sample = ?, content_ceiling = ?,
@@ -1002,6 +1012,8 @@ export class SqliteStore {
         id, turn_id, seq, speaker_type, character_id, speaker_name, text, witness_ids_json, mind_packet_json
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       UpdateTurnSql: 'UPDATE turns SET raw_text = ?, truncated = ? WHERE id = ? AND campaign_id = ?',
+      SelectTurnWorldStateBeforeSql: 'SELECT world_state_before_json FROM turns WHERE campaign_id = ? AND id = ?',
+      ClearTurnWorldStateBeforeSql: 'UPDATE turns SET world_state_before_json = NULL WHERE id = ? AND campaign_id = ?',
       DeleteFindingsSql: 'DELETE FROM findings WHERE campaign_id = ? AND turn_id = ?',
       LinkSpendSql: `UPDATE spend_log
         SET turn_id = ?, campaign_id = COALESCE(campaign_id, ?)
@@ -1023,6 +1035,7 @@ export class SqliteStore {
   #ruleDefaults;
   #libraryStore;
   #builderDraftStore;
+  #worldState;
 
   /**
    * @param {string} dbPath
@@ -1149,10 +1162,22 @@ export class SqliteStore {
         bumpChangeSeq: () => this.#bumpChangeSeq(),
         clock: () => new Date().toISOString(),
       });
+      this.#worldState = new WorldStateStore({
+        db: this.#db,
+        bumpChangeSeq: () => this.#bumpChangeSeq(),
+        runTransaction: (operation) => this.#runTransaction(operation),
+      });
     } catch (error) {
       this.close();
       throw error;
     }
+  }
+
+  /**
+   * @returns {WorldStateStore}
+   */
+  get worldState() {
+    return this.#worldState;
   }
 
   /**
@@ -1612,12 +1637,42 @@ export class SqliteStore {
         JSON.stringify(visualStyle),
         now,
         now,
+        now,
       );
       CampaignProtocolCopy.insertRules(this.#db, campaignId, campaignRules, now);
       CampaignProtocolCopy.insertStyles(this.#db, campaignId, settings.sceneStyles, now);
       this.#bumpChangeSeq();
       const insertedRow = this.#db.prepare('SELECT * FROM campaigns WHERE id = ?').get(campaignId);
       return this.#mapCampaign(insertedRow, settings);
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string | null} isoTimestamp
+   * @returns {object | null}
+   * @throws {TypeError | RangeError}
+   */
+  setCampaignWorldStateMigratedAt(campaignId, isoTimestamp) {
+    const settings = SqliteStore.Settings;
+    this.#validateNonEmptyString(campaignId, settings.CampaignIdField);
+    let normalizedTimestamp = null;
+    if (isoTimestamp !== null) {
+      this.#validateNonEmptyString(isoTimestamp, settings.WorldStateMigratedAtField);
+      normalizedTimestamp = isoTimestamp.trim();
+    }
+    return this.#runTransaction(() => {
+      const now = new Date().toISOString();
+      const result = this.#db.prepare(settings.UpdateCampaignWorldStateMigratedAtSql).run(
+        normalizedTimestamp,
+        now,
+        campaignId,
+      );
+      if (Number(result.changes) === settings.Zero) {
+        return null;
+      }
+      this.#bumpChangeSeq();
+      return this.getCampaign(campaignId);
     });
   }
 
@@ -2450,6 +2505,9 @@ export class SqliteStore {
         this.#db.prepare(
           'UPDATE brain_proposals SET state = ?, decided_at = ? WHERE character_id = ? AND state = ?',
         ).run(ProposalState.Dropped, now, characterId, ProposalState.Pending);
+      }
+      if (name !== existing.name) {
+        this.#worldState.syncEntityLabel(campaignId, EntityRefKind.Character, characterId, name);
       }
       this.#bumpChangeSeq();
       const updatedRow = this.#db.prepare(
@@ -4106,6 +4164,7 @@ export class SqliteStore {
       if (Number(refRow.is_referenced) === 1) {
         throw new Error(`Cannot delete referenced character ${characterId}; archive it instead.`);
       }
+      this.#worldState.cleanupDeletedCharacter(campaignId, characterId);
       this.#db.prepare('DELETE FROM characters WHERE campaign_id = ? AND id = ?').run(campaignId, characterId);
       this.#bumpChangeSeq();
       return true;
@@ -5896,6 +5955,11 @@ export class SqliteStore {
         turnId,
         campaignId,
       );
+      const worldStateRow = this.#db.prepare(beatSegment.SelectTurnWorldStateBeforeSql).get(campaignId, turnId);
+      if (worldStateRow !== undefined && worldStateRow.world_state_before_json !== null) {
+        this.#worldState.restoreSnapshot(campaignId, JSON.parse(worldStateRow.world_state_before_json));
+        this.#db.prepare(beatSegment.ClearTurnWorldStateBeforeSql).run(turnId, campaignId);
+      }
       this.#db.prepare(beatSegment.DeleteFindingsSql).run(campaignId, turnId);
 
       if (validSpendIds.length > settings.Zero) {
@@ -5968,6 +6032,9 @@ export class SqliteStore {
         this.#replaceCampaignHooksInTx(campaignId, validatedHooks);
         restoredHooks = this.listCampaignHooks(campaignId);
       }
+      if (latestRow.world_state_before_json !== null) {
+        this.#worldState.restoreSnapshot(campaignId, JSON.parse(latestRow.world_state_before_json));
+      }
       const deletedFlashbackExitId = this.#cleanupFlashbackExitOnDelete(campaignId, latestRow);
       this.#db.prepare('DELETE FROM turns WHERE id = ?').run(latestRow.id);
       this.#db.prepare(
@@ -6028,6 +6095,9 @@ export class SqliteStore {
       const restoreHooksJson = userRow !== null && userRow.hooks_before_json !== null
         ? userRow.hooks_before_json
         : assistantRow.hooks_before_json;
+      const restoreWorldStateJson = userRow !== null && userRow.world_state_before_json !== null
+        ? userRow.world_state_before_json
+        : assistantRow.world_state_before_json;
 
       const now = new Date().toISOString();
       const restoredSceneState = this.#parseSceneState(restoreStateJson);
@@ -6044,6 +6114,9 @@ export class SqliteStore {
         const validatedHooks = this.#validateHookRows(parsedHooks, settings.HookFieldNames.HooksBefore);
         this.#replaceCampaignHooksInTx(campaignId, validatedHooks);
         restoredHooks = this.listCampaignHooks(campaignId);
+      }
+      if (restoreWorldStateJson !== null) {
+        this.#worldState.restoreSnapshot(campaignId, JSON.parse(restoreWorldStateJson));
       }
       const deletedFlashbackExitId = this.#cleanupFlashbackExitOnDelete(campaignId, assistantRow);
       if (userRow === null) {
@@ -6804,6 +6877,27 @@ export class SqliteStore {
       if (speakerCharacterId !== null) {
         this.#validateNonEmptyString(speakerCharacterId, 'speakerCharacterId');
       }
+      const rawSpeakerKind = item.speakerKind === undefined ? null : item.speakerKind;
+      let speakerKind = null;
+      if (rawSpeakerKind !== null) {
+        if (typeof rawSpeakerKind !== SqliteStore.Settings.StringType) {
+          throw new TypeError(SqliteStore.Settings.FindingSpeakerKindTypeError);
+        }
+        EntityRefKind.label(rawSpeakerKind);
+        speakerKind = rawSpeakerKind;
+      }
+      const rawSpeakerRef = item.speakerRef === undefined ? null : item.speakerRef;
+      let speakerRef = null;
+      if (rawSpeakerRef !== null) {
+        this.#validateNonEmptyString(rawSpeakerRef, SqliteStore.Settings.FindingSpeakerRefField);
+        speakerRef = rawSpeakerRef.trim();
+      }
+      const rawSpeakerLabel = item.speakerLabel === undefined ? null : item.speakerLabel;
+      let speakerLabel = null;
+      if (rawSpeakerLabel !== null) {
+        this.#validateNonEmptyString(rawSpeakerLabel, SqliteStore.Settings.FindingSpeakerLabelField);
+        speakerLabel = rawSpeakerLabel.trim();
+      }
       const factId = item.factId === undefined ? null : item.factId;
       if (factId !== null && typeof factId !== 'string') {
         throw new TypeError('factId must be a string or null.');
@@ -6826,6 +6920,9 @@ export class SqliteStore {
         subjectId,
         subjectName,
         speakerCharacterId,
+        speakerKind,
+        speakerRef,
+        speakerLabel,
         factId,
         category,
         bookText,
@@ -6849,9 +6946,10 @@ export class SqliteStore {
       const insertStmt = this.#db.prepare(
         `INSERT INTO findings (
           id, campaign_id, turn_id, kind, subject_id, subject_name,
-          speaker_character_id, fact_id, category, book_text, summary,
+          speaker_character_id, speaker_kind, speaker_ref, speaker_label,
+          fact_id, category, book_text, summary,
           quote, status, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       const inserted = [];
       for (const item of validatedItems) {
@@ -6869,6 +6967,9 @@ export class SqliteStore {
           item.subjectId,
           item.subjectName,
           item.speakerCharacterId,
+          item.speakerKind,
+          item.speakerRef,
+          item.speakerLabel,
           item.factId,
           item.category,
           item.bookText,
@@ -8089,6 +8190,11 @@ export class SqliteStore {
         campaignId,
         npcId,
       );
+      const nextNpcLabel = name.length > settings.Zero ? name : existing.handle;
+      const previousNpcLabel = existing.name.length > settings.Zero ? existing.name : existing.handle;
+      if (nextNpcLabel !== previousNpcLabel) {
+        this.#worldState.syncEntityLabel(campaignId, EntityRefKind.Npc, existing.handle, nextNpcLabel);
+      }
       this.#bumpChangeSeq();
       const updatedRow = this.#db.prepare(
         'SELECT * FROM encounter_npcs WHERE campaign_id = ? AND id = ?',
@@ -9827,6 +9933,7 @@ export class SqliteStore {
         typeof row.visual_style_json === SqliteStore.Settings.StringType ? JSON.parse(row.visual_style_json) : null,
         { strict: false },
       ),
+      worldStateMigratedAt: row.world_state_migrated_at ?? null,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
@@ -11640,6 +11747,9 @@ export class SqliteStore {
       subjectId: row.subject_id,
       subjectName: row.subject_name,
       speakerCharacterId: row.speaker_character_id,
+      speakerKind: row.speaker_kind ?? null,
+      speakerRef: row.speaker_ref ?? null,
+      speakerLabel: row.speaker_label ?? null,
       factId: row.fact_id,
       category: row.category,
       bookText: row.book_text,

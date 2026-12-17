@@ -44,6 +44,7 @@ export const ScribeLogCore = Object.freeze({
     Answer: 'Answer',
     Dismiss: 'Dismiss',
     DismissContradiction: 'DismissContradiction',
+    RetireMigratedFact: 'RetireMigratedFact',
   }),
 
   Settings: Object.freeze({
@@ -70,6 +71,7 @@ export const ScribeLogCore = Object.freeze({
     FileBatchMetaKeys: Object.freeze(['flashbackExitId']),
     StringType: 'string',
     BooleanType: 'boolean',
+    MigratedRetireReason: 'migrated to structured world state',
     BatchMessages: Object.freeze({
       OperationsType: 'operations must be an array.',
       OperationsEmpty: 'operations must be a non-empty array.',
@@ -1539,6 +1541,40 @@ export const ScribeLogCore = Object.freeze({
         return ScribeLogCore.Reason.Reference;
       }
       outcome.stored = { type: operation.type, contradiction, said: read.said, before: read.before };
+      return null;
+    },
+
+    /**
+     * @param {object} operation
+     * @param {object} view
+     * @param {{counters: object, stored: object | null}} outcome
+     * @returns {string | null}
+     */
+    RetireMigratedFact(operation, view, outcome) {
+      const settings = ScribeLogCore.Settings;
+      const { fact, reason } = operation;
+      if (typeof fact !== settings.StringType) {
+        return settings.InvalidOperation;
+      }
+      const named = view.facts.get(fact);
+      if (named === undefined) {
+        return ScribeLogCore.Reason.Reference;
+      }
+      if (named.status === ScribeReplay.Status.Removed) {
+        return settings.InvalidOperation;
+      }
+      let resolvedReason = settings.MigratedRetireReason;
+      if (reason !== undefined) {
+        if (!ScribeLogCore.worded(reason)) {
+          return settings.InvalidOperation;
+        }
+        resolvedReason = reason.trim();
+      }
+      outcome.stored = {
+        type: operation.type,
+        fact: named.id,
+        reason: resolvedReason,
+      };
       return null;
     },
   }),

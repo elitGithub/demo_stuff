@@ -13,7 +13,7 @@ import { RuleDefaults } from './RuleDefaults.mjs';
 import { SceneStyle } from './enums/SceneStyle.mjs';
 
 export class SchemaUpgrades {
-  static Latest = 23;
+  static Latest = 24;
 
   static Settings = Object.freeze({
     SceneStylesKey: 'sceneStyles',
@@ -387,6 +387,114 @@ export class SchemaUpgrades {
     AddTurnsFlashbackIdSql: 'ALTER TABLE turns ADD COLUMN flashback_id TEXT',
     AddTurnsFlashbackModeSql: "ALTER TABLE turns ADD COLUMN flashback_mode TEXT CHECK (flashback_mode IS NULL OR flashback_mode IN ('told', 'private'))",
     CreateTurnsCampaignFlashbackIndexSql: 'CREATE INDEX IF NOT EXISTS idx_turns_campaign_flashback ON turns (campaign_id, flashback_id, seq)',
+    FindingsTable: 'findings',
+    WorldStateBeforeColumn: 'world_state_before_json',
+    WorldStateMigratedAtColumn: 'world_state_migrated_at',
+    SpeakerKindColumn: 'speaker_kind',
+    SpeakerRefColumn: 'speaker_ref',
+    SpeakerLabelColumn: 'speaker_label',
+    BelongingCategory: 'belonging',
+    AddTurnsWorldStateBeforeSql: 'ALTER TABLE turns ADD COLUMN world_state_before_json TEXT',
+    AddCampaignWorldStateMigratedAtSql: 'ALTER TABLE campaigns ADD COLUMN world_state_migrated_at TEXT',
+    AddFindingsSpeakerKindSql: 'ALTER TABLE findings ADD COLUMN speaker_kind TEXT',
+    AddFindingsSpeakerRefSql: 'ALTER TABLE findings ADD COLUMN speaker_ref TEXT',
+    AddFindingsSpeakerLabelSql: 'ALTER TABLE findings ADD COLUMN speaker_label TEXT',
+    CreateCampaignItemsTableSql: `CREATE TABLE IF NOT EXISTS campaign_items (
+      id TEXT PRIMARY KEY,
+      campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+      code TEXT NOT NULL,
+      name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      quantity_text TEXT NOT NULL DEFAULT '',
+      holder_kind TEXT NOT NULL CHECK (holder_kind IN ('character', 'npc', 'place', 'storage')),
+      holder_ref TEXT NOT NULL,
+      holder_label TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'consumed', 'destroyed', 'lost')),
+      end_reason TEXT NOT NULL DEFAULT '',
+      visibility TEXT NOT NULL DEFAULT 'public' CHECK (visibility IN ('public', 'hidden')),
+      pinned INTEGER NOT NULL DEFAULT 0 CHECK (pinned IN (0, 1)),
+      source_turn_id TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE (campaign_id, code)
+    )`,
+    CreateCampaignItemsStatusIndexSql:
+      'CREATE INDEX IF NOT EXISTS idx_campaign_items_campaign_status ON campaign_items (campaign_id, status)',
+    CreateCampaignItemsHolderIndexSql:
+      'CREATE INDEX IF NOT EXISTS idx_campaign_items_holder ON campaign_items (campaign_id, holder_kind, holder_ref)',
+    CreateCampaignItemKnowersTableSql: `CREATE TABLE IF NOT EXISTS campaign_item_knowers (
+      item_id TEXT NOT NULL REFERENCES campaign_items(id) ON DELETE CASCADE,
+      knower_kind TEXT NOT NULL CHECK (knower_kind IN ('character', 'npc', 'subject')),
+      knower_ref TEXT NOT NULL,
+      knower_label TEXT NOT NULL,
+      PRIMARY KEY (item_id, knower_kind, knower_ref)
+    )`,
+    CreateCharacterRelationshipsTableSql: `CREATE TABLE IF NOT EXISTS character_relationships (
+      id TEXT PRIMARY KEY,
+      campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+      code TEXT NOT NULL,
+      from_kind TEXT NOT NULL CHECK (from_kind IN ('character', 'npc', 'subject')),
+      from_ref TEXT NOT NULL,
+      from_label TEXT NOT NULL,
+      to_kind TEXT NOT NULL CHECK (to_kind IN ('character', 'npc', 'subject')),
+      to_ref TEXT NOT NULL,
+      to_label TEXT NOT NULL,
+      stance TEXT NOT NULL,
+      visibility TEXT NOT NULL DEFAULT 'public' CHECK (visibility IN ('public', 'hidden')),
+      pinned INTEGER NOT NULL DEFAULT 0 CHECK (pinned IN (0, 1)),
+      source_turn_id TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE (campaign_id, code),
+      UNIQUE (campaign_id, from_kind, from_ref, to_kind, to_ref)
+    )`,
+    CreateCharacterRelationshipsIndexSql:
+      'CREATE INDEX IF NOT EXISTS idx_char_rels_campaign ON character_relationships (campaign_id)',
+    CreateCharacterRelationshipKnowersTableSql: `CREATE TABLE IF NOT EXISTS character_relationship_knowers (
+      relationship_id TEXT NOT NULL REFERENCES character_relationships(id) ON DELETE CASCADE,
+      knower_kind TEXT NOT NULL CHECK (knower_kind IN ('character', 'npc', 'subject')),
+      knower_ref TEXT NOT NULL,
+      knower_label TEXT NOT NULL,
+      PRIMARY KEY (relationship_id, knower_kind, knower_ref)
+    )`,
+    CreateCharacterPactsTableSql: `CREATE TABLE IF NOT EXISTS character_pacts (
+      id TEXT PRIMARY KEY,
+      campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+      code TEXT NOT NULL,
+      from_kind TEXT NOT NULL CHECK (from_kind IN ('character', 'npc', 'subject')),
+      from_ref TEXT NOT NULL,
+      from_label TEXT NOT NULL,
+      to_kind TEXT NOT NULL CHECK (to_kind IN ('character', 'npc', 'subject')),
+      to_ref TEXT NOT NULL,
+      to_label TEXT NOT NULL,
+      summary TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'fulfilled', 'broken', 'ended')),
+      end_reason TEXT NOT NULL DEFAULT '',
+      visibility TEXT NOT NULL DEFAULT 'public' CHECK (visibility IN ('public', 'hidden')),
+      pinned INTEGER NOT NULL DEFAULT 0 CHECK (pinned IN (0, 1)),
+      source_turn_id TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE (campaign_id, code)
+    )`,
+    CreateCharacterPactsIndexSql:
+      'CREATE INDEX IF NOT EXISTS idx_char_pacts_campaign_status ON character_pacts (campaign_id, status)',
+    CreateCharacterPactKnowersTableSql: `CREATE TABLE IF NOT EXISTS character_pact_knowers (
+      pact_id TEXT NOT NULL REFERENCES character_pacts(id) ON DELETE CASCADE,
+      knower_kind TEXT NOT NULL CHECK (knower_kind IN ('character', 'npc', 'subject')),
+      knower_ref TEXT NOT NULL,
+      knower_label TEXT NOT NULL,
+      PRIMARY KEY (pact_id, knower_kind, knower_ref)
+    )`,
+    CreateWorldStateCountersTableSql: `CREATE TABLE IF NOT EXISTS world_state_counters (
+      campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+      counter_kind TEXT NOT NULL CHECK (counter_kind IN ('item', 'relationship', 'pact')),
+      last_number INTEGER NOT NULL DEFAULT 0 CHECK (last_number >= 0),
+      PRIMARY KEY (campaign_id, counter_kind)
+    )`,
+    SelectCampaignMigrationRowsSql: 'SELECT id, created_at, world_state_migrated_at FROM campaigns',
+    SelectScribeBookByCampaignSql: 'SELECT book_json FROM scribe_books WHERE campaign_id = ?',
+    UpdateCampaignMigratedAtSql: 'UPDATE campaigns SET world_state_migrated_at = ? WHERE id = ?',
   });
 
   static steps = Object.freeze([
@@ -1276,6 +1384,101 @@ export class SchemaUpgrades {
             db.exec(settings.AddTurnsFlashbackModeSql);
           }
           db.exec(settings.CreateTurnsCampaignFlashbackIndexSql);
+        }
+      },
+    }),
+    Object.freeze({
+      version: 24,
+
+      /**
+       * @param {import('node:sqlite').DatabaseSync} db
+       * @returns {void}
+       * @throws {Error}
+       */
+      apply(db) {
+        const settings = SchemaUpgrades.Settings;
+        db.exec(settings.CreateCampaignItemsTableSql);
+        db.exec(settings.CreateCampaignItemsStatusIndexSql);
+        db.exec(settings.CreateCampaignItemsHolderIndexSql);
+        db.exec(settings.CreateCampaignItemKnowersTableSql);
+        db.exec(settings.CreateCharacterRelationshipsTableSql);
+        db.exec(settings.CreateCharacterRelationshipsIndexSql);
+        db.exec(settings.CreateCharacterRelationshipKnowersTableSql);
+        db.exec(settings.CreateCharacterPactsTableSql);
+        db.exec(settings.CreateCharacterPactsIndexSql);
+        db.exec(settings.CreateCharacterPactKnowersTableSql);
+        db.exec(settings.CreateWorldStateCountersTableSql);
+
+        if (
+          SchemaUpgrades.hasTable(db, settings.TurnsTable) &&
+          !SchemaUpgrades.hasColumn(db, settings.TurnsTable, settings.WorldStateBeforeColumn)
+        ) {
+          db.exec(settings.AddTurnsWorldStateBeforeSql);
+        }
+        if (
+          SchemaUpgrades.hasTable(db, settings.CampaignsTable) &&
+          !SchemaUpgrades.hasColumn(db, settings.CampaignsTable, settings.WorldStateMigratedAtColumn)
+        ) {
+          db.exec(settings.AddCampaignWorldStateMigratedAtSql);
+        }
+        if (SchemaUpgrades.hasTable(db, settings.FindingsTable)) {
+          if (!SchemaUpgrades.hasColumn(db, settings.FindingsTable, settings.SpeakerKindColumn)) {
+            db.exec(settings.AddFindingsSpeakerKindSql);
+          }
+          if (!SchemaUpgrades.hasColumn(db, settings.FindingsTable, settings.SpeakerRefColumn)) {
+            db.exec(settings.AddFindingsSpeakerRefSql);
+          }
+          if (!SchemaUpgrades.hasColumn(db, settings.FindingsTable, settings.SpeakerLabelColumn)) {
+            db.exec(settings.AddFindingsSpeakerLabelSql);
+          }
+        }
+
+        if (!SchemaUpgrades.hasTable(db, settings.CampaignsTable)) {
+          return;
+        }
+        const hasScribeBooks = SchemaUpgrades.hasTable(db, settings.ScribeBooksTable);
+        const hasTurns = SchemaUpgrades.hasTable(db, settings.TurnsTable);
+        const selectBookStmt = hasScribeBooks ? db.prepare(settings.SelectScribeBookByCampaignSql) : null;
+        const selectTurnsStmt = hasTurns ? db.prepare(settings.SelectCampaignTurnOrderSql) : null;
+        const updateMigratedStmt = db.prepare(settings.UpdateCampaignMigratedAtSql);
+
+        for (const campaignRow of db.prepare(settings.SelectCampaignMigrationRowsSql).all()) {
+          if (campaignRow.world_state_migrated_at !== null) {
+            continue;
+          }
+          let hasLegacyFacts = false;
+          if (selectBookStmt !== null) {
+            const bookRow = selectBookStmt.get(campaignRow.id);
+            if (bookRow !== undefined && typeof bookRow.book_json === settings.StringType) {
+              let parsedLog = null;
+              try {
+                parsedLog = JSON.parse(bookRow.book_json);
+              } catch {
+                parsedLog = null;
+              }
+              if (
+                SchemaUpgrades.#isPlainObject(parsedLog) &&
+                Array.isArray(parsedLog.entries) &&
+                Number.isInteger(parsedLog.revision)
+              ) {
+                const turnRows = selectTurnsStmt === null ? [] : selectTurnsStmt.all(campaignRow.id);
+                const order = turnRows.map((turnRow) => ({ id: turnRow.id, position: Number(turnRow.seq) }));
+                const state = ScribeReplay.run(parsedLog, order);
+                hasLegacyFacts = state.facts.some((fact) => {
+                  const isLegacyCategory =
+                    fact.category === settings.BelongingCategory ||
+                    fact.category === ScribeCategory.Settings.RelationCategory;
+                  const isActiveOrDisputed =
+                    fact.status === ScribeReplay.Status.InForce ||
+                    fact.status === ScribeReplay.Status.Disputed;
+                  return isLegacyCategory && isActiveOrDisputed;
+                });
+              }
+            }
+          }
+          if (!hasLegacyFacts) {
+            updateMigratedStmt.run(campaignRow.created_at, campaignRow.id);
+          }
         }
       },
     }),

@@ -65,6 +65,22 @@ Living index of completed foundations and upcoming major initiatives discussed f
 
 ## Upcoming Major Tasks
 
+### Structured World State (Items, Relationships & Pacts) & Scribe/BookPass Hygiene (`RP #36`, `GF-01`/`GF-02`/`GF-03`)
+
+- **Reference:** `docs/RP-TUNING-LEDGER.md` (`RP #36`), `docs/GAMEPLAY-FINDINGS-LEDGER.md` (`GF-01`–`GF-03`), `docs/superpowers/specs/2026-12-18-structured-world-state-and-ledger-hygiene-design.md`, `docs/superpowers/plans/2026-12-18-structured-world-state-and-ledger-hygiene.md`
+- **Status:** In progress (2026-12-18; Task 1 commit-ready, Tasks 2–4 pending).
+- **Goal:** Move mutable `belonging` and `relation` state out of append-only Scribe text rows into Schema v24 SQLite tables (`campaign_items` `I#`, `character_relationships` `R#` with 1 standing stance per pair, `character_pacts` `P#` for durable oaths/bargains/debts, plus epistemic `*_knowers` tables and `turns.world_state_before_json` rollback), fix `ScribeReplay` `Moving` auto-replacement for `location`/`status`/`role`, add strictly scoped `=== ITEMS`/`=== RELATIONS`/`=== PACTS` Scribe/`book_pass` deltas + `WorldStateSlice` + `Pedant` parity, ship one-shot Inspector **Migrate to Tables** (Preview/Apply) + `Book -> Memory` CRUD, and raise `BookPassService` headroom (`6500`/`8000`) with anti-bloat/thread-close rules.
+
+---
+
+### Wider Playtest Cleanup / Next Full System Pass (`GF-04`, `GF-05`, `GF-06`, `GF-08`)
+
+- **Reference:** `docs/GAMEPLAY-FINDINGS-LEDGER.md` (`GF-04`, `GF-05`, `GF-06`, `GF-07`, `GF-08`)
+- **Status:** Queued (operator 2026-12-17; tracking recurrence in `docs/GAMEPLAY-FINDINGS-LEDGER.md` before brainstorming).
+- **Scope candidates:** Scene-end `brain_round` premature secret leak & stale wants (`GF-04`), Ensemble Narrator raw `@handle:` resolution on fresh scenes (`GF-05`), `SceneGate` silent drops on verbose Director `<fact>` entries (`GF-06`), and `CharacterBrain` `<thoughts>`/`<reply>` wrapper drops (`GF-08`).
+
+---
+
 ### Walk-On NPC `Told` Resolution (`RP #35`)
 
 - **Reference:** `docs/RP-TUNING-LEDGER.md` (`RP #35`), `src/scribe/PedantService.mjs`, `src/store/SqliteStore.mjs`, `public/components/InspectorDrawer.mjs`

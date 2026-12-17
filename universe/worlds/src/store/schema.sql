@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS campaigns (
   models_json TEXT NOT NULL DEFAULT '{}',
   sampling_json TEXT NOT NULL DEFAULT '{}',
   visual_style_json TEXT NOT NULL DEFAULT '{}',
+  world_state_migrated_at TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -121,6 +122,7 @@ CREATE TABLE IF NOT EXISTS turns (
   scene_state_after_json TEXT,
   encounter_npcs_before_json TEXT,
   hooks_before_json TEXT,
+  world_state_before_json TEXT,
   director_plan_json TEXT,
   truncated INTEGER NOT NULL DEFAULT 0 CHECK (truncated IN (0, 1)),
   created_at TEXT NOT NULL,
@@ -157,6 +159,9 @@ CREATE TABLE IF NOT EXISTS findings (
   subject_id TEXT,
   subject_name TEXT NOT NULL DEFAULT '',
   speaker_character_id TEXT REFERENCES characters(id) ON DELETE SET NULL,
+  speaker_kind TEXT,
+  speaker_ref TEXT,
+  speaker_label TEXT,
   fact_id TEXT,
   category TEXT,
   book_text TEXT NOT NULL DEFAULT '',
@@ -466,3 +471,107 @@ CREATE INDEX IF NOT EXISTS idx_scene_images_campaign_turn
 
 CREATE INDEX IF NOT EXISTS idx_scene_images_campaign_scene
   ON scene_images (campaign_id, scene_number, created_at DESC, id DESC);
+
+CREATE TABLE IF NOT EXISTS campaign_items (
+  id TEXT PRIMARY KEY,
+  campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+  code TEXT NOT NULL,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  quantity_text TEXT NOT NULL DEFAULT '',
+  holder_kind TEXT NOT NULL CHECK (holder_kind IN ('character', 'npc', 'place', 'storage')),
+  holder_ref TEXT NOT NULL,
+  holder_label TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'consumed', 'destroyed', 'lost')),
+  end_reason TEXT NOT NULL DEFAULT '',
+  visibility TEXT NOT NULL DEFAULT 'public' CHECK (visibility IN ('public', 'hidden')),
+  pinned INTEGER NOT NULL DEFAULT 0 CHECK (pinned IN (0, 1)),
+  source_turn_id TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (campaign_id, code)
+);
+
+CREATE INDEX IF NOT EXISTS idx_campaign_items_campaign_status
+  ON campaign_items (campaign_id, status);
+
+CREATE INDEX IF NOT EXISTS idx_campaign_items_holder
+  ON campaign_items (campaign_id, holder_kind, holder_ref);
+
+CREATE TABLE IF NOT EXISTS campaign_item_knowers (
+  item_id TEXT NOT NULL REFERENCES campaign_items(id) ON DELETE CASCADE,
+  knower_kind TEXT NOT NULL CHECK (knower_kind IN ('character', 'npc', 'subject')),
+  knower_ref TEXT NOT NULL,
+  knower_label TEXT NOT NULL,
+  PRIMARY KEY (item_id, knower_kind, knower_ref)
+);
+
+CREATE TABLE IF NOT EXISTS character_relationships (
+  id TEXT PRIMARY KEY,
+  campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+  code TEXT NOT NULL,
+  from_kind TEXT NOT NULL CHECK (from_kind IN ('character', 'npc', 'subject')),
+  from_ref TEXT NOT NULL,
+  from_label TEXT NOT NULL,
+  to_kind TEXT NOT NULL CHECK (to_kind IN ('character', 'npc', 'subject')),
+  to_ref TEXT NOT NULL,
+  to_label TEXT NOT NULL,
+  stance TEXT NOT NULL,
+  visibility TEXT NOT NULL DEFAULT 'public' CHECK (visibility IN ('public', 'hidden')),
+  pinned INTEGER NOT NULL DEFAULT 0 CHECK (pinned IN (0, 1)),
+  source_turn_id TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (campaign_id, code),
+  UNIQUE (campaign_id, from_kind, from_ref, to_kind, to_ref)
+);
+
+CREATE INDEX IF NOT EXISTS idx_char_rels_campaign
+  ON character_relationships (campaign_id);
+
+CREATE TABLE IF NOT EXISTS character_relationship_knowers (
+  relationship_id TEXT NOT NULL REFERENCES character_relationships(id) ON DELETE CASCADE,
+  knower_kind TEXT NOT NULL CHECK (knower_kind IN ('character', 'npc', 'subject')),
+  knower_ref TEXT NOT NULL,
+  knower_label TEXT NOT NULL,
+  PRIMARY KEY (relationship_id, knower_kind, knower_ref)
+);
+
+CREATE TABLE IF NOT EXISTS character_pacts (
+  id TEXT PRIMARY KEY,
+  campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+  code TEXT NOT NULL,
+  from_kind TEXT NOT NULL CHECK (from_kind IN ('character', 'npc', 'subject')),
+  from_ref TEXT NOT NULL,
+  from_label TEXT NOT NULL,
+  to_kind TEXT NOT NULL CHECK (to_kind IN ('character', 'npc', 'subject')),
+  to_ref TEXT NOT NULL,
+  to_label TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'fulfilled', 'broken', 'ended')),
+  end_reason TEXT NOT NULL DEFAULT '',
+  visibility TEXT NOT NULL DEFAULT 'public' CHECK (visibility IN ('public', 'hidden')),
+  pinned INTEGER NOT NULL DEFAULT 0 CHECK (pinned IN (0, 1)),
+  source_turn_id TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (campaign_id, code)
+);
+
+CREATE INDEX IF NOT EXISTS idx_char_pacts_campaign_status
+  ON character_pacts (campaign_id, status);
+
+CREATE TABLE IF NOT EXISTS character_pact_knowers (
+  pact_id TEXT NOT NULL REFERENCES character_pacts(id) ON DELETE CASCADE,
+  knower_kind TEXT NOT NULL CHECK (knower_kind IN ('character', 'npc', 'subject')),
+  knower_ref TEXT NOT NULL,
+  knower_label TEXT NOT NULL,
+  PRIMARY KEY (pact_id, knower_kind, knower_ref)
+);
+
+CREATE TABLE IF NOT EXISTS world_state_counters (
+  campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+  counter_kind TEXT NOT NULL CHECK (counter_kind IN ('item', 'relationship', 'pact')),
+  last_number INTEGER NOT NULL DEFAULT 0 CHECK (last_number >= 0),
+  PRIMARY KEY (campaign_id, counter_kind)
+);

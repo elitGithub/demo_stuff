@@ -6,7 +6,9 @@ import { EncountersTab } from './EncountersTab.mjs';
 import { ErrorText } from './ErrorText.mjs';
 import { FocusKeeper } from './FocusKeeper.mjs';
 import { GlossaryTab } from './GlossaryTab.mjs';
+import { ItemsSubTab } from './ItemsSubTab.mjs';
 import { ModelCatalogView } from './ModelCatalogView.mjs';
+import { RelationsSubTab } from './RelationsSubTab.mjs';
 import { SceneStyleOptions } from './SceneStyleOptions.mjs';
 import { TimeOfDayOptions } from './TimeOfDayOptions.mjs';
 
@@ -202,12 +204,124 @@ export class InspectorDrawer {
   });
 
   static #MemorySections = Object.freeze([
+    { id: 'items', label: 'Items' },
+    { id: 'relations', label: 'Relations & Pacts' },
     { id: 'subjects', label: 'Subjects' },
     { id: 'facts', label: 'Facts' },
-    { id: 'relations', label: 'Relations' },
     { id: 'threads', label: 'Threads' },
     { id: 'rulings', label: 'Rulings' },
   ]);
+
+  static #WorldStateUi = Object.freeze({
+    ItemsSectionId: 'items',
+    RelationsSectionId: 'relations',
+    MigratedAtKey: 'worldStateMigratedAt',
+    Zero: 0,
+    One: 1,
+    Empty: '',
+    StringType: 'string',
+    ObjectType: 'object',
+    FunctionType: 'function',
+    Ids: Object.freeze({
+      Banner: 'memory-migration-banner',
+      PreviewBtn: 'memory-migration-preview-btn',
+      DismissBtn: 'memory-migration-dismiss-btn',
+      ModalBackdrop: 'memory-migration-modal',
+      ModalTitle: 'memory-migration-modal-title',
+      CloseBtn: 'memory-migration-close-btn',
+      CancelBtn: 'memory-migration-cancel-btn',
+      ApplyBtn: 'memory-migration-apply-btn',
+      ItemCheckPrefix: 'migration-item-check-',
+      RelCheckPrefix: 'migration-rel-check-',
+      PactCheckPrefix: 'migration-pact-check-',
+      RetireCheckPrefix: 'migration-retire-check-',
+    }),
+    Css: Object.freeze({
+      Banner: 'world-state-migration-banner',
+      BannerHeader: 'section-header',
+      BannerTitle: 'item-title',
+      BannerCopy: 'item-meta',
+      BannerActions: 'world-state-migration-actions',
+      Backdrop: 'modal-backdrop',
+      ModalCard: 'modal-card world-state-migration-modal',
+      ModalHeader: 'modal-header',
+      ModalTitle: 'modal-title',
+      ModalBody: 'modal-body world-state-migration-body',
+      ModalFooter: 'modal-footer',
+      ModalFooterActions: 'modal-footer-actions',
+      GroupHeading: 'world-state-migration-group-title',
+      Checklist: 'world-state-migration-list',
+      CheckRow: 'checkbox-row world-state-migration-row',
+      RowDetail: 'item-meta',
+      DuplicateBox: 'world-state-duplicate-box',
+      AlertWarning: 'inline-alert is-warning',
+      AlertDanger: 'inline-alert is-danger',
+      AlertInfo: 'inline-alert',
+    }),
+    Copy: Object.freeze({
+      BannerTitle: 'Migrate legacy world state to tables',
+      BelongingSingular: ' belonging fact',
+      BelongingPlural: ' belonging facts',
+      RelationSingular: ' relation fact',
+      RelationPlural: ' relation facts',
+      CountJoin: ' and ',
+      BannerSuffix: ' can be converted into structured Items, Relationships & Pacts tables.',
+      BannerGenericSuffix: ' legacy facts can be converted into structured Items, Relationships & Pacts tables.',
+      PreviewBtn: 'Preview migration',
+      PreviewingBtn: 'Previewing...',
+      DismissBtn: 'Dismiss',
+      DismissingBtn: 'Dismissing...',
+      ModalTitle: 'Review World-State Migration',
+      CloseBtn: 'Close',
+      CancelBtn: 'Cancel',
+      ApplyBtn: 'Apply migration',
+      ApplyingBtn: 'Applying...',
+      ItemsHeadingPrefix: 'Proposed Items (',
+      RelsHeadingPrefix: 'Proposed Standing Relationships (',
+      PactsHeadingPrefix: 'Proposed Pacts & Oaths (',
+      RetiredHeadingPrefix: 'Legacy Scribe Facts to Retire (',
+      DuplicatesHeading: 'Flagged Superseded / Duplicate Facts',
+      HeadingSuffix: ')',
+      EmptyPreview: 'No structured entries proposed. You can still retire legacy facts or cancel.',
+      HiddenTag: ' [hidden]',
+      PinnedTag: ' [pinned]',
+      RelArrow: ' -> ',
+      PactArrow: ' <-> ',
+      ColonSpace: ': ',
+      CommaSpace: ', ',
+      SupersededBy: ' superseded by ',
+      DashSpace: ' - ',
+      ParenOpen: ' (',
+      ParenClose: ')',
+    }),
+    Tag: Object.freeze({
+      Div: 'div',
+      H2: 'h2',
+      H3: 'h3',
+      H4: 'h4',
+      P: 'p',
+      Span: 'span',
+      Label: 'label',
+      Input: 'input',
+    }),
+    Attr: Object.freeze({
+      Role: 'role',
+      Dialog: 'dialog',
+      AriaModal: 'aria-modal',
+      AriaLabelledBy: 'aria-labelledby',
+      TrueStr: 'true',
+      CheckboxType: 'checkbox',
+    }),
+    Event: Object.freeze({
+      Click: 'click',
+      Change: 'change',
+    }),
+    Variant: Object.freeze({
+      Primary: 'primary',
+      Secondary: 'secondary',
+      Ghost: 'ghost',
+    }),
+  });
 
   static #ModelSlots = Object.freeze([
     { key: 'director', label: 'Director model' },
@@ -946,6 +1060,7 @@ export class InspectorDrawer {
 
   #drawerElement;
   #backdropElement;
+  #modalRoot;
   #documentRef;
   #callbacks;
   #appearancePrefs;
@@ -954,6 +1069,8 @@ export class InspectorDrawer {
   #brainTab;
   #glossaryTab;
   #encountersTab;
+  #itemsSubTab;
+  #relationsSubTab;
   #successAutoDismissMs;
   #bookPassSuccessCancel = null;
   #settingsSuccessCancel = null;
@@ -1040,6 +1157,9 @@ export class InspectorDrawer {
     dirty: false,
     lastTurnSeq: 0,
     turnsSinceScribe: 0,
+    worldStateMigratedAt: null,
+    legacyWorldStateCount: 0,
+    legacyWorldStateCounts: { belongingCount: 0, relationCount: 0, total: 0 },
     counts: { subjects: 0, facts: 0, relations: 0, threads: 0, rulings: 0 },
     loading: false,
     loadingMore: false,
@@ -1057,6 +1177,20 @@ export class InspectorDrawer {
     concealSelectedSubjectIds: [],
     concealSaving: false,
     concealError: '',
+  };
+
+  #migrationState = {
+    previewing: false,
+    dismissing: false,
+    applying: false,
+    bannerError: '',
+    applyError: '',
+    modalOpen: false,
+    preview: null,
+    selectedItemIndices: new Set(),
+    selectedRelationshipIndices: new Set(),
+    selectedPactIndices: new Set(),
+    selectedRetiredFactIds: new Set(),
   };
 
   #findingsData = {
@@ -1120,7 +1254,7 @@ export class InspectorDrawer {
   };
 
   /**
-   * @param {{drawerElement: HTMLElement, backdropElement: HTMLElement, documentRef?: Document | null, callbacks: Record<string, Function> & {onJumpToTurn?: ((target: {turnId: string, turnSeq: number | null, beatId: string | null}) => Promise<void> | void) | null}, appearancePrefs?: unknown, onChangeAppearance?: ((prefs: Readonly<{theme: string, proseFont: string, proseSize: number}>) => void) | null, successAutoDismissMs?: number}} [options]
+   * @param {{drawerElement: HTMLElement, backdropElement: HTMLElement, modalRoot?: HTMLElement | null, documentRef?: Document | null, callbacks: Record<string, Function> & {onJumpToTurn?: ((target: {turnId: string, turnSeq: number | null, beatId: string | null}) => Promise<void> | void) | null}, appearancePrefs?: unknown, onChangeAppearance?: ((prefs: Readonly<{theme: string, proseFont: string, proseSize: number}>) => void) | null, successAutoDismissMs?: number}} [options]
    * @throws {TypeError}
    */
   constructor(options = {}) {
@@ -1130,6 +1264,7 @@ export class InspectorDrawer {
     const {
       drawerElement,
       backdropElement,
+      modalRoot = null,
       documentRef = null,
       callbacks,
       appearancePrefs = null,
@@ -1144,6 +1279,9 @@ export class InspectorDrawer {
     }
     this.#drawerElement = drawerElement;
     this.#backdropElement = backdropElement;
+    this.#modalRoot = modalRoot !== null && typeof modalRoot === InspectorDrawer.#WorldStateUi.ObjectType
+      ? modalRoot
+      : null;
     this.#documentRef = documentRef ?? (typeof document !== 'undefined' ? document : null);
     this.#callbacks = callbacks;
     this.#successAutoDismissMs = successAutoDismissMs;
@@ -1213,6 +1351,32 @@ export class InspectorDrawer {
        */
       requestRender: (focusId = '') => {
         if (this.getActiveTab() === InspectorDrawer.#EncountersTabId) {
+          this.#renderKeepingFocus(focusId);
+        }
+      },
+    });
+    this.#itemsSubTab = new ItemsSubTab({
+      documentRef: this.#documentRef,
+      callbacks: this.#callbacks,
+      /**
+       * @param {string} [focusId]
+       * @returns {void}
+       */
+      requestRender: (focusId = InspectorDrawer.#WorldStateUi.Empty) => {
+        if (this.getActiveTab() === InspectorDrawer.#MemoryTabId) {
+          this.#renderKeepingFocus(focusId);
+        }
+      },
+    });
+    this.#relationsSubTab = new RelationsSubTab({
+      documentRef: this.#documentRef,
+      callbacks: this.#callbacks,
+      /**
+       * @param {string} [focusId]
+       * @returns {void}
+       */
+      requestRender: (focusId = InspectorDrawer.#WorldStateUi.Empty) => {
+        if (this.getActiveTab() === InspectorDrawer.#MemoryTabId) {
           this.#renderKeepingFocus(focusId);
         }
       },
@@ -1521,6 +1685,19 @@ export class InspectorDrawer {
       this.#memoryData.concealError = '';
       this.#memoryData.query = '';
       this.#memoryData.queryDraft = '';
+      this.#memoryData.worldStateMigratedAt = campaign?.worldStateMigratedAt ?? null;
+      this.#memoryData.legacyWorldStateCount = InspectorDrawer.#WorldStateUi.Zero;
+      this.#memoryData.legacyWorldStateCounts = {
+        belongingCount: InspectorDrawer.#WorldStateUi.Zero,
+        relationCount: InspectorDrawer.#WorldStateUi.Zero,
+        total: InspectorDrawer.#WorldStateUi.Zero,
+      };
+      this.#closeMigrationModal();
+      this.#migrationState.previewing = false;
+      this.#migrationState.dismissing = false;
+      this.#migrationState.bannerError = InspectorDrawer.#WorldStateUi.Empty;
+      this.#itemsSubTab.setCampaign(nextId);
+      this.#relationsSubTab.setCampaign(nextId);
       this.#findingsData.replacements = new Map();
       this.#findingsData.error = '';
       this.#brainWaiting = 0;
@@ -1592,6 +1769,7 @@ export class InspectorDrawer {
       this.#resortSceneCast();
     }
     this.#glossaryTab.setCharacters(this.#sceneCast);
+    this.#syncWorldStateEntities();
     if (this.#sceneEditing) {
       const modeOf = this.#buildModeResolver();
       for (const character of this.#sceneCast) {
@@ -1653,13 +1831,48 @@ export class InspectorDrawer {
    * @returns {void}
    */
   setMemoryPage(memoryPage, { append = false } = {}) {
-    this.#memoryData.section = memoryPage.section ?? this.#memoryData.section;
+    const ws = InspectorDrawer.#WorldStateUi;
+    const isStructuredSection =
+      this.#memoryData.section === ws.ItemsSectionId ||
+      this.#memoryData.section === ws.RelationsSectionId;
+    if (!isStructuredSection) {
+      this.#memoryData.section = memoryPage.section ?? this.#memoryData.section;
+    }
     this.#memoryData.items = append ? [...this.#memoryData.items, ...(memoryPage.items ?? [])] : [...(memoryPage.items ?? [])];
     this.#memoryData.total = Number.isInteger(memoryPage.total) ? memoryPage.total : this.#memoryData.items.length;
     this.#memoryData.nextCursor = memoryPage.nextCursor ?? null;
     this.#memoryData.dirty = Boolean(memoryPage.dirty);
     this.#memoryData.lastTurnSeq = Number.isInteger(memoryPage.lastTurnSeq) ? memoryPage.lastTurnSeq : 0;
     this.#memoryData.turnsSinceScribe = Number.isInteger(memoryPage.turnsSinceScribe) ? memoryPage.turnsSinceScribe : 0;
+    if (Object.hasOwn(memoryPage, ws.MigratedAtKey)) {
+      this.#memoryData.worldStateMigratedAt = memoryPage.worldStateMigratedAt ?? null;
+    }
+    if (Number.isInteger(memoryPage.legacyWorldStateCount)) {
+      this.#memoryData.legacyWorldStateCount = memoryPage.legacyWorldStateCount;
+    }
+    if (
+      memoryPage.legacyWorldStateCounts !== null &&
+      memoryPage.legacyWorldStateCounts !== undefined &&
+      typeof memoryPage.legacyWorldStateCounts === ws.ObjectType
+    ) {
+      this.#memoryData.legacyWorldStateCounts = {
+        belongingCount: Number.isInteger(memoryPage.legacyWorldStateCounts.belongingCount)
+          ? memoryPage.legacyWorldStateCounts.belongingCount
+          : ws.Zero,
+        relationCount: Number.isInteger(memoryPage.legacyWorldStateCounts.relationCount)
+          ? memoryPage.legacyWorldStateCounts.relationCount
+          : ws.Zero,
+        total: Number.isInteger(memoryPage.legacyWorldStateCounts.total)
+          ? memoryPage.legacyWorldStateCounts.total
+          : this.#memoryData.legacyWorldStateCount,
+      };
+    } else if (Number.isInteger(memoryPage.legacyWorldStateCount)) {
+      this.#memoryData.legacyWorldStateCounts = {
+        belongingCount: ws.Zero,
+        relationCount: ws.Zero,
+        total: memoryPage.legacyWorldStateCount,
+      };
+    }
     if (memoryPage.counts !== null && typeof memoryPage.counts === 'object') {
       this.#memoryData.counts = { ...memoryPage.counts };
     }
@@ -1667,6 +1880,106 @@ export class InspectorDrawer {
     this.#memoryData.loadingMore = false;
     this.#memoryData.error = '';
     this.render();
+  }
+
+  /**
+   * @param {{items?: ReadonlyArray<object>, total?: number, page?: number, pageSize?: number}} pageData
+   * @returns {void}
+   */
+  setItemsPage(pageData) {
+    this.#itemsSubTab.setPage(pageData);
+  }
+
+  /**
+   * @param {boolean} isLoading
+   * @returns {void}
+   */
+  setItemsLoading(isLoading) {
+    this.#itemsSubTab.setLoading(isLoading);
+  }
+
+  /**
+   * @param {string} message
+   * @returns {void}
+   */
+  setItemsError(message) {
+    this.#itemsSubTab.setError(message);
+  }
+
+  /**
+   * @returns {Readonly<{status: string, holder: string, query: string, page: number, pageSize: number}>}
+   */
+  getItemsQueryParams() {
+    return this.#itemsSubTab.getQueryParams();
+  }
+
+  /**
+   * @param {{relationships?: ReadonlyArray<object>, relationshipsTotal?: number, pacts?: ReadonlyArray<object>, pactsTotal?: number, page?: number, pactPage?: number, pageSize?: number}} data
+   * @returns {void}
+   */
+  setRelationshipsData(data) {
+    this.#relationsSubTab.setData(data);
+  }
+
+  /**
+   * @param {boolean} isLoading
+   * @returns {void}
+   */
+  setRelationshipsLoading(isLoading) {
+    this.#relationsSubTab.setLoading(isLoading);
+  }
+
+  /**
+   * @param {string} message
+   * @returns {void}
+   */
+  setRelationshipsError(message) {
+    this.#relationsSubTab.setError(message);
+  }
+
+  /**
+   * @returns {Readonly<{query: string, pactStatus: string, page: number, pactPage: number, pageSize: number}>}
+   */
+  getRelationshipsQueryParams() {
+    return this.#relationsSubTab.getQueryParams();
+  }
+
+  /**
+   * @returns {void}
+   */
+  #syncWorldStateEntities() {
+    const entities = {
+      characters: this.#sceneCast,
+      encounterNpcs: [
+        ...this.#liveActiveEncounterNpcs,
+        ...this.#liveRemoteEncounterNpcs,
+        ...this.#liveDepartedEncounterNpcs,
+      ],
+    };
+    this.#itemsSubTab.setEntities(entities);
+    this.#relationsSubTab.setEntities(entities);
+  }
+
+  /**
+   * @returns {void}
+   */
+  #closeMigrationModal() {
+    const ws = InspectorDrawer.#WorldStateUi;
+    this.#migrationState.modalOpen = false;
+    this.#migrationState.preview = null;
+    this.#migrationState.applying = false;
+    this.#migrationState.applyError = ws.Empty;
+    this.#migrationState.selectedItemIndices = new Set();
+    this.#migrationState.selectedRelationshipIndices = new Set();
+    this.#migrationState.selectedPactIndices = new Set();
+    this.#migrationState.selectedRetiredFactIds = new Set();
+    if (
+      this.#modalRoot !== null &&
+      typeof this.#modalRoot.querySelector === ws.FunctionType &&
+      this.#modalRoot.querySelector(`#${ws.Ids.ModalBackdrop}`) !== null
+    ) {
+      this.#modalRoot.replaceChildren();
+    }
   }
 
   /**
@@ -1891,6 +2204,7 @@ export class InspectorDrawer {
       }
     }
     this.#encountersTab.setNpcsPages(options);
+    this.#syncWorldStateEntities();
     if (this.getActiveTab() === InspectorDrawer.#SceneTabId) {
       this.#renderKeepingFocus();
     }
@@ -1944,6 +2258,7 @@ export class InspectorDrawer {
     }
     this.#liveActiveEncounterNpcs = activeItems;
     this.#liveRemoteEncounterNpcs = remoteItems;
+    this.#syncWorldStateEntities();
     if (this.#sceneEditing) {
       this.#mergeMissingDraftNpcPresence([...activeItems, ...remoteItems]);
     }
@@ -1983,6 +2298,7 @@ export class InspectorDrawer {
     this.#liveDepartedEncounterNpcsTotal = departedItems.length;
     this.#liveDepartedEncounterNpcsNextCursor = null;
     this.#liveDepartedLoadingMore = false;
+    this.#syncWorldStateEntities();
     if (this.#sceneEditing) {
       this.#mergeMissingDraftNpcPresence([...activeItems, ...remoteItems, ...departedItems]);
     }
@@ -4527,13 +4843,178 @@ export class InspectorDrawer {
         statsLine.textContent = `Turns since Scribe: ${this.#memoryData.turnsSinceScribe} · Last read seq: #${this.#memoryData.lastTurnSeq}`;
         bookSection.append(statsLine);
 
+        const ws = InspectorDrawer.#WorldStateUi;
+        const isMigrated =
+          (typeof this.#campaign?.worldStateMigratedAt === ws.StringType &&
+            this.#campaign.worldStateMigratedAt.length > ws.Zero) ||
+          (typeof this.#memoryData.worldStateMigratedAt === ws.StringType &&
+            this.#memoryData.worldStateMigratedAt.length > ws.Zero);
+        if (!isMigrated && this.#memoryData.legacyWorldStateCount > ws.Zero) {
+          const banner = this.#documentRef.createElement(ws.Tag.Div);
+          banner.id = ws.Ids.Banner;
+          banner.className = ws.Css.Banner;
+
+          const bannerHeader = this.#documentRef.createElement(ws.Tag.Div);
+          bannerHeader.className = ws.Css.BannerHeader;
+          const bannerTitle = this.#documentRef.createElement(ws.Tag.H4);
+          bannerTitle.className = ws.Css.BannerTitle;
+          bannerTitle.textContent = ws.Copy.BannerTitle;
+          bannerHeader.append(bannerTitle);
+          banner.append(bannerHeader);
+
+          const counts = this.#memoryData.legacyWorldStateCounts;
+          const countParts = [];
+          if (counts.belongingCount > ws.Zero) {
+            countParts.push(
+              `${counts.belongingCount}${counts.belongingCount === ws.One ? ws.Copy.BelongingSingular : ws.Copy.BelongingPlural}`,
+            );
+          }
+          if (counts.relationCount > ws.Zero) {
+            countParts.push(
+              `${counts.relationCount}${counts.relationCount === ws.One ? ws.Copy.RelationSingular : ws.Copy.RelationPlural}`,
+            );
+          }
+          const bannerCopy = this.#documentRef.createElement(ws.Tag.P);
+          bannerCopy.className = ws.Css.BannerCopy;
+          bannerCopy.textContent = countParts.length > ws.Zero
+            ? `${countParts.join(ws.Copy.CountJoin)}${ws.Copy.BannerSuffix}`
+            : `${this.#memoryData.legacyWorldStateCount}${ws.Copy.BannerGenericSuffix}`;
+          banner.append(bannerCopy);
+
+          if (this.#migrationState.bannerError.length > ws.Zero) {
+            banner.append(
+              AlertBanner.build({
+                documentRef: this.#documentRef,
+                message: this.#migrationState.bannerError,
+                className: ws.Css.AlertDanger,
+                isAlertRole: true,
+                onDismiss: () => {
+                  this.#migrationState.bannerError = ws.Empty;
+                  this.#renderKeepingFocus();
+                },
+              }),
+            );
+          }
+
+          const bannerActions = this.#documentRef.createElement(ws.Tag.Div);
+          bannerActions.className = ws.Css.BannerActions;
+          bannerActions.append(
+            this.#buildButton(ws.Copy.DismissBtn, {
+              id: ws.Ids.DismissBtn,
+              variant: ws.Variant.Ghost,
+              compact: true,
+              busy: this.#migrationState.dismissing,
+              busyLabel: ws.Copy.DismissingBtn,
+              disabled:
+                this.#migrationState.previewing ||
+                typeof this.#callbacks.onDismissWorldStateMigration !== ws.FunctionType,
+              onClick: async () => {
+                if (
+                  this.#migrationState.dismissing ||
+                  this.#migrationState.previewing ||
+                  typeof this.#callbacks.onDismissWorldStateMigration !== ws.FunctionType
+                ) {
+                  return;
+                }
+                const switchSeq = this.#castRequestSeq;
+                this.#migrationState.dismissing = true;
+                this.#migrationState.bannerError = ws.Empty;
+                this.render();
+                try {
+                  await this.#callbacks.onDismissWorldStateMigration();
+                  if (switchSeq === this.#castRequestSeq) {
+                    this.#closeMigrationModal();
+                  }
+                } catch (dismissError) {
+                  if (switchSeq === this.#castRequestSeq) {
+                    this.#migrationState.bannerError = ErrorText.of(dismissError);
+                  }
+                } finally {
+                  if (switchSeq === this.#castRequestSeq) {
+                    this.#migrationState.dismissing = false;
+                    this.render();
+                  }
+                }
+              },
+            }),
+            this.#buildButton(ws.Copy.PreviewBtn, {
+              id: ws.Ids.PreviewBtn,
+              variant: ws.Variant.Primary,
+              compact: true,
+              busy: this.#migrationState.previewing,
+              busyLabel: ws.Copy.PreviewingBtn,
+              disabled:
+                this.#migrationState.dismissing ||
+                typeof this.#callbacks.onPreviewWorldStateMigration !== ws.FunctionType,
+              onClick: async () => {
+                if (
+                  this.#migrationState.previewing ||
+                  this.#migrationState.dismissing ||
+                  typeof this.#callbacks.onPreviewWorldStateMigration !== ws.FunctionType
+                ) {
+                  return;
+                }
+                const switchSeq = this.#castRequestSeq;
+                this.#migrationState.previewing = true;
+                this.#migrationState.bannerError = ws.Empty;
+                this.render();
+                try {
+                  const previewResponse = await this.#callbacks.onPreviewWorldStateMigration();
+                  if (switchSeq !== this.#castRequestSeq) {
+                    return;
+                  }
+                  const preview = previewResponse?.preview ?? previewResponse;
+                  const proposedItems = Array.isArray(preview?.items) ? preview.items : [];
+                  const proposedRelationships = Array.isArray(preview?.relationships) ? preview.relationships : [];
+                  const proposedPacts = Array.isArray(preview?.pacts) ? preview.pacts : [];
+                  const retiredFactIds = Array.isArray(preview?.retiredFactIds) ? preview.retiredFactIds : [];
+                  this.#migrationState.preview = {
+                    items: proposedItems,
+                    relationships: proposedRelationships,
+                    pacts: proposedPacts,
+                    retiredFactIds,
+                    flaggedDuplicates: Array.isArray(preview?.flaggedDuplicates) ? preview.flaggedDuplicates : [],
+                    warnings: Array.isArray(preview?.warnings) ? preview.warnings : [],
+                  };
+                  this.#migrationState.selectedItemIndices = new Set(proposedItems.map((entry, idx) => idx));
+                  this.#migrationState.selectedRelationshipIndices = new Set(
+                    proposedRelationships.map((entry, idx) => idx),
+                  );
+                  this.#migrationState.selectedPactIndices = new Set(proposedPacts.map((entry, idx) => idx));
+                  this.#migrationState.selectedRetiredFactIds = new Set(retiredFactIds);
+                  this.#migrationState.applyError = ws.Empty;
+                  this.#migrationState.modalOpen = true;
+                } catch (previewError) {
+                  if (switchSeq === this.#castRequestSeq) {
+                    this.#migrationState.bannerError = ErrorText.of(previewError);
+                  }
+                } finally {
+                  if (switchSeq === this.#castRequestSeq) {
+                    this.#migrationState.previewing = false;
+                    this.render();
+                  }
+                }
+              },
+            }),
+          );
+          banner.append(bannerActions);
+          bookSection.append(banner);
+        }
+
         const memoryNavigationBusy =
           this.#memoryData.loading || this.#memoryData.bookPassRunning || this.#memoryData.updating;
         const sectionPills = this.#documentRef.createElement('div');
         sectionPills.className = 'pill-group';
         for (const sectionEntry of InspectorDrawer.#MemorySections) {
           const isCurrent = this.#memoryData.section === sectionEntry.id;
-          const count = this.#memoryData.counts[sectionEntry.id] ?? 0;
+          let count;
+          if (sectionEntry.id === ws.ItemsSectionId) {
+            count = this.#itemsSubTab.getTotal();
+          } else if (sectionEntry.id === ws.RelationsSectionId) {
+            count = this.#relationsSubTab.getCombinedTotal();
+          } else {
+            count = this.#memoryData.counts[sectionEntry.id] ?? ws.Zero;
+          }
           const btn = this.#documentRef.createElement('button');
           btn.type = 'button';
           btn.className = isCurrent ? 'pill-btn is-active' : 'pill-btn';
@@ -4547,6 +5028,46 @@ export class InspectorDrawer {
             this.#memoryData.concealingFactId = null;
             this.#memoryData.concealSelectedSubjectIds = [];
             this.#memoryData.concealError = InspectorDrawer.#EmptyText;
+            if (sectionEntry.id === ws.ItemsSectionId) {
+              if (typeof this.#callbacks.onLoadItems === ws.FunctionType) {
+                const switchSeq = this.#castRequestSeq;
+                this.#itemsSubTab.setLoading(true);
+                try {
+                  await this.#callbacks.onLoadItems(this.#itemsSubTab.getQueryParams());
+                } catch (itemsLoadError) {
+                  if (switchSeq === this.#castRequestSeq) {
+                    this.#itemsSubTab.setError(ErrorText.of(itemsLoadError));
+                  }
+                } finally {
+                  if (switchSeq === this.#castRequestSeq) {
+                    this.#itemsSubTab.setLoading(false);
+                  }
+                }
+              } else {
+                this.#renderKeepingFocus();
+              }
+              return;
+            }
+            if (sectionEntry.id === ws.RelationsSectionId) {
+              if (typeof this.#callbacks.onLoadRelationships === ws.FunctionType) {
+                const switchSeq = this.#castRequestSeq;
+                this.#relationsSubTab.setLoading(true);
+                try {
+                  await this.#callbacks.onLoadRelationships(this.#relationsSubTab.getQueryParams());
+                } catch (relsLoadError) {
+                  if (switchSeq === this.#castRequestSeq) {
+                    this.#relationsSubTab.setError(ErrorText.of(relsLoadError));
+                  }
+                } finally {
+                  if (switchSeq === this.#castRequestSeq) {
+                    this.#relationsSubTab.setLoading(false);
+                  }
+                }
+              } else {
+                this.#renderKeepingFocus();
+              }
+              return;
+            }
             await this.#loadMemory(InspectorDrawer.#MemoryBusyKey.Loading, {
               section: sectionEntry.id,
               query: this.#memoryData.query,
@@ -4556,6 +5077,29 @@ export class InspectorDrawer {
         }
         bookSection.append(sectionPills);
 
+        if (this.#memoryData.bookPassNotice.length > InspectorDrawer.#SettingsNumbers.Zero) {
+          bookSection.append(
+            this.#buildAlert(this.#memoryData.bookPassNotice, this.#memoryData.bookPassNoticeLevel, () => {
+              this.#setBookPassNotice(InspectorDrawer.#EmptyText, InspectorDrawer.#SettingsText.InfoLevel);
+              this.#renderKeepingFocus();
+            }),
+          );
+        }
+
+        if (this.#memoryData.error.length > InspectorDrawer.#SettingsNumbers.Zero) {
+          bookSection.append(
+            this.#buildAlert(this.#memoryData.error, InspectorDrawer.#SettingsText.DangerLevel, () => {
+              this.#memoryData.error = InspectorDrawer.#EmptyText;
+              this.#renderKeepingFocus();
+            }),
+          );
+        }
+
+        if (this.#memoryData.section === ws.ItemsSectionId) {
+          bookSection.append(this.#itemsSubTab.build());
+        } else if (this.#memoryData.section === ws.RelationsSectionId) {
+          bookSection.append(this.#relationsSubTab.build());
+        } else {
         const searchForm = this.#documentRef.createElement('form');
         searchForm.className = 'action-row-split';
         const searchInput = this.#documentRef.createElement('input');
@@ -4608,24 +5152,6 @@ export class InspectorDrawer {
           });
         });
         bookSection.append(searchForm);
-
-        if (this.#memoryData.bookPassNotice.length > InspectorDrawer.#SettingsNumbers.Zero) {
-          bookSection.append(
-            this.#buildAlert(this.#memoryData.bookPassNotice, this.#memoryData.bookPassNoticeLevel, () => {
-              this.#setBookPassNotice(InspectorDrawer.#EmptyText, InspectorDrawer.#SettingsText.InfoLevel);
-              this.#renderKeepingFocus();
-            }),
-          );
-        }
-
-        if (this.#memoryData.error.length > InspectorDrawer.#SettingsNumbers.Zero) {
-          bookSection.append(
-            this.#buildAlert(this.#memoryData.error, InspectorDrawer.#SettingsText.DangerLevel, () => {
-              this.#memoryData.error = InspectorDrawer.#EmptyText;
-              this.#renderKeepingFocus();
-            }),
-          );
-        }
 
         if (this.#memoryData.items.length === 0) {
           bookSection.append(this.#buildAlert('No matching entries in this section.', 'info'));
@@ -4917,6 +5443,305 @@ export class InspectorDrawer {
             },
           }),
         );
+        }
+
+        if (this.#migrationState.modalOpen && this.#migrationState.preview !== null) {
+          const preview = this.#migrationState.preview;
+          const backdrop = this.#documentRef.createElement(ws.Tag.Div);
+          backdrop.id = ws.Ids.ModalBackdrop;
+          backdrop.className = ws.Css.Backdrop;
+          backdrop.addEventListener(ws.Event.Click, (event) => {
+            if (event.target === backdrop && !this.#migrationState.applying) {
+              this.#closeMigrationModal();
+              this.render();
+            }
+          });
+
+          const modalCard = this.#documentRef.createElement(ws.Tag.Div);
+          modalCard.className = ws.Css.ModalCard;
+          modalCard.setAttribute(ws.Attr.Role, ws.Attr.Dialog);
+          modalCard.setAttribute(ws.Attr.AriaModal, ws.Attr.TrueStr);
+          modalCard.setAttribute(ws.Attr.AriaLabelledBy, ws.Ids.ModalTitle);
+
+          const modalHeader = this.#documentRef.createElement(ws.Tag.Div);
+          modalHeader.className = ws.Css.ModalHeader;
+          const modalTitle = this.#documentRef.createElement(ws.Tag.H2);
+          modalTitle.id = ws.Ids.ModalTitle;
+          modalTitle.className = ws.Css.ModalTitle;
+          modalTitle.textContent = ws.Copy.ModalTitle;
+          const closeBtn = this.#buildButton(ws.Copy.CloseBtn, {
+            id: ws.Ids.CloseBtn,
+            variant: ws.Variant.Ghost,
+            compact: true,
+            disabled: this.#migrationState.applying,
+            onClick: () => {
+              if (!this.#migrationState.applying) {
+                this.#closeMigrationModal();
+                this.render();
+              }
+            },
+          });
+          modalHeader.append(modalTitle, closeBtn);
+
+          const modalBody = this.#documentRef.createElement(ws.Tag.Div);
+          modalBody.className = ws.Css.ModalBody;
+
+          for (const warningText of preview.warnings) {
+            modalBody.append(
+              AlertBanner.build({
+                documentRef: this.#documentRef,
+                message: warningText,
+                className: ws.Css.AlertWarning,
+              }),
+            );
+          }
+
+          if (preview.flaggedDuplicates.length > ws.Zero) {
+            const dupBox = this.#documentRef.createElement(ws.Tag.Div);
+            dupBox.className = ws.Css.DuplicateBox;
+            const dupTitle = this.#documentRef.createElement(ws.Tag.H3);
+            dupTitle.className = ws.Css.GroupHeading;
+            dupTitle.textContent = ws.Copy.DuplicatesHeading;
+            dupBox.append(dupTitle);
+            for (const dupEntry of preview.flaggedDuplicates) {
+              const dupLine = this.#documentRef.createElement(ws.Tag.P);
+              dupLine.className = ws.Css.RowDetail;
+              const supersededText = Array.isArray(dupEntry.supersededBy) && dupEntry.supersededBy.length > ws.Zero
+                ? `${ws.Copy.SupersededBy}${dupEntry.supersededBy.join(ws.Copy.CommaSpace)}`
+                : ws.Empty;
+              const reasonText = typeof dupEntry.reason === ws.StringType && dupEntry.reason.length > ws.Zero
+                ? `${ws.Copy.DashSpace}${dupEntry.reason}`
+                : ws.Empty;
+              dupLine.textContent = `${dupEntry.factId}${supersededText}${reasonText}`;
+              dupBox.append(dupLine);
+            }
+            modalBody.append(dupBox);
+          }
+
+          const hasAnyProposal =
+            preview.items.length > ws.Zero ||
+            preview.relationships.length > ws.Zero ||
+            preview.pacts.length > ws.Zero ||
+            preview.retiredFactIds.length > ws.Zero;
+          if (!hasAnyProposal) {
+            modalBody.append(
+              AlertBanner.build({
+                documentRef: this.#documentRef,
+                message: ws.Copy.EmptyPreview,
+                className: ws.Css.AlertInfo,
+              }),
+            );
+          }
+
+          if (preview.items.length > ws.Zero) {
+            const groupHeading = this.#documentRef.createElement(ws.Tag.H3);
+            groupHeading.className = ws.Css.GroupHeading;
+            groupHeading.textContent = `${ws.Copy.ItemsHeadingPrefix}${preview.items.length}${ws.Copy.HeadingSuffix}`;
+            const listEl = this.#documentRef.createElement(ws.Tag.Div);
+            listEl.className = ws.Css.Checklist;
+            for (let itemIndex = ws.Zero; itemIndex < preview.items.length; itemIndex += ws.One) {
+              const entry = preview.items[itemIndex];
+              const row = this.#documentRef.createElement(ws.Tag.Label);
+              row.className = ws.Css.CheckRow;
+              const checkbox = this.#documentRef.createElement(ws.Tag.Input);
+              checkbox.id = `${ws.Ids.ItemCheckPrefix}${itemIndex}`;
+              checkbox.type = ws.Attr.CheckboxType;
+              checkbox.checked = this.#migrationState.selectedItemIndices.has(itemIndex);
+              checkbox.disabled = this.#migrationState.applying;
+              checkbox.addEventListener(ws.Event.Change, () => {
+                if (checkbox.checked) {
+                  this.#migrationState.selectedItemIndices.add(itemIndex);
+                } else {
+                  this.#migrationState.selectedItemIndices.delete(itemIndex);
+                }
+              });
+              const textSpan = this.#documentRef.createElement(ws.Tag.Span);
+              const qtySuffix = typeof entry.quantityText === ws.StringType && entry.quantityText.length > ws.Zero
+                ? `${ws.Copy.DashSpace}${entry.quantityText}`
+                : ws.Empty;
+              const hiddenSuffix = entry.visibility === ItemsSubTab.Visibility.Hidden ? ws.Copy.HiddenTag : ws.Empty;
+              const pinnedSuffix = entry.pinned ? ws.Copy.PinnedTag : ws.Empty;
+              textSpan.textContent = `${entry.name}${ws.Copy.ParenOpen}${entry.holderLabel ?? entry.holder ?? ws.Empty}${ws.Copy.ParenClose}${qtySuffix}${hiddenSuffix}${pinnedSuffix}`;
+              row.append(checkbox, textSpan);
+              listEl.append(row);
+            }
+            modalBody.append(groupHeading, listEl);
+          }
+
+          if (preview.relationships.length > ws.Zero) {
+            const groupHeading = this.#documentRef.createElement(ws.Tag.H3);
+            groupHeading.className = ws.Css.GroupHeading;
+            groupHeading.textContent = `${ws.Copy.RelsHeadingPrefix}${preview.relationships.length}${ws.Copy.HeadingSuffix}`;
+            const listEl = this.#documentRef.createElement(ws.Tag.Div);
+            listEl.className = ws.Css.Checklist;
+            for (let relIndex = ws.Zero; relIndex < preview.relationships.length; relIndex += ws.One) {
+              const entry = preview.relationships[relIndex];
+              const row = this.#documentRef.createElement(ws.Tag.Label);
+              row.className = ws.Css.CheckRow;
+              const checkbox = this.#documentRef.createElement(ws.Tag.Input);
+              checkbox.id = `${ws.Ids.RelCheckPrefix}${relIndex}`;
+              checkbox.type = ws.Attr.CheckboxType;
+              checkbox.checked = this.#migrationState.selectedRelationshipIndices.has(relIndex);
+              checkbox.disabled = this.#migrationState.applying;
+              checkbox.addEventListener(ws.Event.Change, () => {
+                if (checkbox.checked) {
+                  this.#migrationState.selectedRelationshipIndices.add(relIndex);
+                } else {
+                  this.#migrationState.selectedRelationshipIndices.delete(relIndex);
+                }
+              });
+              const textSpan = this.#documentRef.createElement(ws.Tag.Span);
+              textSpan.textContent = `${entry.fromLabel ?? entry.from ?? ws.Empty}${ws.Copy.RelArrow}${entry.toLabel ?? entry.to ?? ws.Empty}${ws.Copy.ColonSpace}${entry.stance}`;
+              row.append(checkbox, textSpan);
+              listEl.append(row);
+            }
+            modalBody.append(groupHeading, listEl);
+          }
+
+          if (preview.pacts.length > ws.Zero) {
+            const groupHeading = this.#documentRef.createElement(ws.Tag.H3);
+            groupHeading.className = ws.Css.GroupHeading;
+            groupHeading.textContent = `${ws.Copy.PactsHeadingPrefix}${preview.pacts.length}${ws.Copy.HeadingSuffix}`;
+            const listEl = this.#documentRef.createElement(ws.Tag.Div);
+            listEl.className = ws.Css.Checklist;
+            for (let pactIndex = ws.Zero; pactIndex < preview.pacts.length; pactIndex += ws.One) {
+              const entry = preview.pacts[pactIndex];
+              const row = this.#documentRef.createElement(ws.Tag.Label);
+              row.className = ws.Css.CheckRow;
+              const checkbox = this.#documentRef.createElement(ws.Tag.Input);
+              checkbox.id = `${ws.Ids.PactCheckPrefix}${pactIndex}`;
+              checkbox.type = ws.Attr.CheckboxType;
+              checkbox.checked = this.#migrationState.selectedPactIndices.has(pactIndex);
+              checkbox.disabled = this.#migrationState.applying;
+              checkbox.addEventListener(ws.Event.Change, () => {
+                if (checkbox.checked) {
+                  this.#migrationState.selectedPactIndices.add(pactIndex);
+                } else {
+                  this.#migrationState.selectedPactIndices.delete(pactIndex);
+                }
+              });
+              const textSpan = this.#documentRef.createElement(ws.Tag.Span);
+              textSpan.textContent = `${entry.fromLabel ?? entry.from ?? ws.Empty}${ws.Copy.PactArrow}${entry.toLabel ?? entry.to ?? ws.Empty}${ws.Copy.ColonSpace}${entry.summary}`;
+              row.append(checkbox, textSpan);
+              listEl.append(row);
+            }
+            modalBody.append(groupHeading, listEl);
+          }
+
+          if (preview.retiredFactIds.length > ws.Zero) {
+            const groupHeading = this.#documentRef.createElement(ws.Tag.H3);
+            groupHeading.className = ws.Css.GroupHeading;
+            groupHeading.textContent = `${ws.Copy.RetiredHeadingPrefix}${preview.retiredFactIds.length}${ws.Copy.HeadingSuffix}`;
+            const listEl = this.#documentRef.createElement(ws.Tag.Div);
+            listEl.className = ws.Css.Checklist;
+            for (const factId of preview.retiredFactIds) {
+              const row = this.#documentRef.createElement(ws.Tag.Label);
+              row.className = ws.Css.CheckRow;
+              const checkbox = this.#documentRef.createElement(ws.Tag.Input);
+              checkbox.id = `${ws.Ids.RetireCheckPrefix}${factId}`;
+              checkbox.type = ws.Attr.CheckboxType;
+              checkbox.checked = this.#migrationState.selectedRetiredFactIds.has(factId);
+              checkbox.disabled = this.#migrationState.applying;
+              checkbox.addEventListener(ws.Event.Change, () => {
+                if (checkbox.checked) {
+                  this.#migrationState.selectedRetiredFactIds.add(factId);
+                } else {
+                  this.#migrationState.selectedRetiredFactIds.delete(factId);
+                }
+              });
+              const textSpan = this.#documentRef.createElement(ws.Tag.Span);
+              textSpan.textContent = factId;
+              row.append(checkbox, textSpan);
+              listEl.append(row);
+            }
+            modalBody.append(groupHeading, listEl);
+          }
+
+          if (this.#migrationState.applyError.length > ws.Zero) {
+            modalBody.append(
+              AlertBanner.build({
+                documentRef: this.#documentRef,
+                message: this.#migrationState.applyError,
+                className: ws.Css.AlertDanger,
+                isAlertRole: true,
+                onDismiss: () => {
+                  this.#migrationState.applyError = ws.Empty;
+                  this.render();
+                },
+              }),
+            );
+          }
+
+          const modalFooter = this.#documentRef.createElement(ws.Tag.Div);
+          modalFooter.className = ws.Css.ModalFooter;
+          const footerActions = this.#documentRef.createElement(ws.Tag.Div);
+          footerActions.className = ws.Css.ModalFooterActions;
+          footerActions.append(
+            this.#buildButton(ws.Copy.CancelBtn, {
+              id: ws.Ids.CancelBtn,
+              variant: ws.Variant.Secondary,
+              disabled: this.#migrationState.applying,
+              onClick: () => {
+                if (!this.#migrationState.applying) {
+                  this.#closeMigrationModal();
+                  this.render();
+                }
+              },
+            }),
+            this.#buildButton(ws.Copy.ApplyBtn, {
+              id: ws.Ids.ApplyBtn,
+              variant: ws.Variant.Primary,
+              busy: this.#migrationState.applying,
+              busyLabel: ws.Copy.ApplyingBtn,
+              disabled: typeof this.#callbacks.onApplyWorldStateMigration !== ws.FunctionType,
+              onClick: async () => {
+                if (
+                  this.#migrationState.applying ||
+                  typeof this.#callbacks.onApplyWorldStateMigration !== ws.FunctionType
+                ) {
+                  return;
+                }
+                const switchSeq = this.#castRequestSeq;
+                const payload = {
+                  items: preview.items.filter((entry, idx) => this.#migrationState.selectedItemIndices.has(idx)),
+                  relationships: preview.relationships.filter((entry, idx) =>
+                    this.#migrationState.selectedRelationshipIndices.has(idx),
+                  ),
+                  pacts: preview.pacts.filter((entry, idx) => this.#migrationState.selectedPactIndices.has(idx)),
+                  retiredFactIds: preview.retiredFactIds.filter((factId) =>
+                    this.#migrationState.selectedRetiredFactIds.has(factId),
+                  ),
+                };
+                this.#migrationState.applying = true;
+                this.#migrationState.applyError = ws.Empty;
+                this.render();
+                try {
+                  await this.#callbacks.onApplyWorldStateMigration(payload);
+                  if (switchSeq === this.#castRequestSeq) {
+                    this.#closeMigrationModal();
+                    this.render();
+                  }
+                } catch (applyError) {
+                  if (switchSeq === this.#castRequestSeq) {
+                    this.#migrationState.applying = false;
+                    this.#migrationState.applyError = ErrorText.of(applyError);
+                    this.render();
+                  }
+                }
+              },
+            }),
+          );
+          modalFooter.append(footerActions);
+          modalCard.append(modalHeader, modalBody, modalFooter);
+          backdrop.append(modalCard);
+
+          if (this.#modalRoot !== null) {
+            this.#modalRoot.replaceChildren(backdrop);
+          } else {
+            bookSection.append(backdrop);
+          }
+        }
+
         body.append(bookSection);
         break;
       }

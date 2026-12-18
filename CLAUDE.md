@@ -37,7 +37,7 @@ Every subagent, implementer and reviewer alike, uses the smallest model that kee
    - the operator reviews and commits; only then is the next task proposed. No back-to-back dispatch, no skipping ahead.
 5. Briefs, reports, ledgers and review packages for this loop live outside the repository, under `~/.claude/projects/-var-www-demo-stuff/sdd-snapshots/<plan>/`, never under a demo's `.superpowers/`.
 6. Questions and fork answers are not go signals. A directive names the what, never approves the how: present the design before the first edit.
-7. **Ledger and SDD trail law:** Any demo with ledgers (such as `docs/MAJOR-TASKS-LEDGER.md` or `docs/RP-TUNING-LEDGER.md`), specs, or plans must keep them in sync with reality. Every completed task/wave, spec amendment, or operator brainstorm/backlog ruling is written to the relevant ledger(s) and docs before hand-off — never left only in chat.
+7. **Ledger and SDD trail law:** Any demo with ledgers (such as `docs/MAJOR-TASKS-LEDGER.md`, `docs/RP-TUNING-LEDGER.md`, or `docs/GAMEPLAY-FINDINGS-LEDGER.md`), specs, or plans must keep them in sync with reality on **every** state change — including task starts, adversarial-review findings and fix-round proposals, approved/in-progress fix rounds, completed tasks/waves, spec amendments, and operator brainstorm/backlog rulings. Write the update to the relevant ledger(s) and plan before handing off or ending a turn; intermediate review and fix-round steps are never exempt and nothing is left only in chat.
 
 ## Code laws
 

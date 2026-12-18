@@ -188,6 +188,36 @@ export class WorldsApi {
     Zero: 0,
   });
 
+  static #WorldState = Object.freeze({
+    PathPrefix: '/api/campaigns/',
+    ItemsSuffix: '/items',
+    RelationshipsSuffix: '/relationships',
+    PactsSuffix: '/pacts',
+    MigratePreviewSuffix: '/world-state/migrate/preview',
+    MigrateApplySuffix: '/world-state/migrate/apply',
+    MigrateDismissSuffix: '/world-state/migrate/dismiss',
+    Slash: '/',
+    QueryMark: '?',
+    MethodGet: 'GET',
+    MethodPost: 'POST',
+    MethodPut: 'PUT',
+    MethodPatch: 'PATCH',
+    MethodDelete: 'DELETE',
+    ParamStatus: 'status',
+    ParamPactStatus: 'pactStatus',
+    ParamHolder: 'holder',
+    ParamHolderKind: 'holderKind',
+    ParamHolderRef: 'holderRef',
+    ParamQuery: 'q',
+    ParamPage: 'page',
+    ParamPactPage: 'pactPage',
+    ParamPageSize: 'pageSize',
+    DefaultPage: 1,
+    DefaultPageSize: 25,
+    StringType: 'string',
+    Zero: 0,
+  });
+
   #baseUrl;
   #csrfToken;
   #fetchImpl;
@@ -2363,6 +2393,267 @@ export class WorldsApi {
     return await this.#requestJson(
       WorldsApi.#Flashback.MethodPost,
       `${WorldsApi.#Flashback.PathPrefix}${encodeURIComponent(campaignId)}${WorldsApi.#Flashback.EndSuffix}`,
+      { signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{status?: string | null, holder?: string | null, holderKind?: string | null, holderRef?: string | null, query?: string | null, page?: number, pageSize?: number, signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{items: Array<object>, total: number, page: number, pageSize: number}>}
+   * @throws {Error}
+   */
+  async listItems(
+    campaignId,
+    {
+      status = null,
+      holder = null,
+      holderKind = null,
+      holderRef = null,
+      query = null,
+      page = WorldsApi.#WorldState.DefaultPage,
+      pageSize = WorldsApi.#WorldState.DefaultPageSize,
+      signal = null,
+    } = {},
+  ) {
+    const cfg = WorldsApi.#WorldState;
+    const params = new URLSearchParams({
+      [cfg.ParamPage]: String(page),
+      [cfg.ParamPageSize]: String(pageSize),
+    });
+    if (typeof status === cfg.StringType && status.trim().length > cfg.Zero) {
+      params.set(cfg.ParamStatus, status.trim());
+    }
+    if (typeof holder === cfg.StringType && holder.trim().length > cfg.Zero) {
+      params.set(cfg.ParamHolder, holder.trim());
+    } else {
+      if (typeof holderKind === cfg.StringType && holderKind.trim().length > cfg.Zero) {
+        params.set(cfg.ParamHolderKind, holderKind.trim());
+      }
+      if (typeof holderRef === cfg.StringType && holderRef.trim().length > cfg.Zero) {
+        params.set(cfg.ParamHolderRef, holderRef.trim());
+      }
+    }
+    if (typeof query === cfg.StringType && query.trim().length > cfg.Zero) {
+      params.set(cfg.ParamQuery, query.trim());
+    }
+    return await this.#requestJson(
+      cfg.MethodGet,
+      `${cfg.PathPrefix}${encodeURIComponent(campaignId)}${cfg.ItemsSuffix}${cfg.QueryMark}${params.toString()}`,
+      { signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {Record<string, unknown>} payload
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{item: object}>}
+   * @throws {Error}
+   */
+  async createItem(campaignId, payload, { signal = null } = {}) {
+    const cfg = WorldsApi.#WorldState;
+    return await this.#requestJson(
+      cfg.MethodPost,
+      `${cfg.PathPrefix}${encodeURIComponent(campaignId)}${cfg.ItemsSuffix}`,
+      { body: payload, signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} itemId
+   * @param {Record<string, unknown>} patch
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{item: object, createdItems?: Array<object>}>}
+   * @throws {Error}
+   */
+  async updateItem(campaignId, itemId, patch, { signal = null } = {}) {
+    const cfg = WorldsApi.#WorldState;
+    return await this.#requestJson(
+      cfg.MethodPatch,
+      `${cfg.PathPrefix}${encodeURIComponent(campaignId)}${cfg.ItemsSuffix}${cfg.Slash}${encodeURIComponent(itemId)}`,
+      { body: patch, signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} itemId
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{deleted: boolean}>}
+   * @throws {Error}
+   */
+  async deleteItem(campaignId, itemId, { signal = null } = {}) {
+    const cfg = WorldsApi.#WorldState;
+    return await this.#requestJson(
+      cfg.MethodDelete,
+      `${cfg.PathPrefix}${encodeURIComponent(campaignId)}${cfg.ItemsSuffix}${cfg.Slash}${encodeURIComponent(itemId)}`,
+      { signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{query?: string | null, pactStatus?: string | null, page?: number, pactPage?: number | null, pageSize?: number, signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{relationships: Array<object>, relationshipsTotal: number, pacts: Array<object>, pactsTotal: number, page: number, pactPage: number, pageSize: number}>}
+   * @throws {Error}
+   */
+  async listRelationships(
+    campaignId,
+    {
+      query = null,
+      pactStatus = null,
+      page = WorldsApi.#WorldState.DefaultPage,
+      pactPage = null,
+      pageSize = WorldsApi.#WorldState.DefaultPageSize,
+      signal = null,
+    } = {},
+  ) {
+    const cfg = WorldsApi.#WorldState;
+    const params = new URLSearchParams({
+      [cfg.ParamPage]: String(page),
+      [cfg.ParamPageSize]: String(pageSize),
+    });
+    if (Number.isInteger(pactPage) && pactPage > cfg.Zero) {
+      params.set(cfg.ParamPactPage, String(pactPage));
+    }
+    if (typeof pactStatus === cfg.StringType && pactStatus.trim().length > cfg.Zero) {
+      params.set(cfg.ParamPactStatus, pactStatus.trim());
+    }
+    if (typeof query === cfg.StringType && query.trim().length > cfg.Zero) {
+      params.set(cfg.ParamQuery, query.trim());
+    }
+    return await this.#requestJson(
+      cfg.MethodGet,
+      `${cfg.PathPrefix}${encodeURIComponent(campaignId)}${cfg.RelationshipsSuffix}${cfg.QueryMark}${params.toString()}`,
+      { signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {Record<string, unknown>} payload
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{relationship: object}>}
+   * @throws {Error}
+   */
+  async upsertRelationship(campaignId, payload, { signal = null } = {}) {
+    const cfg = WorldsApi.#WorldState;
+    return await this.#requestJson(
+      cfg.MethodPut,
+      `${cfg.PathPrefix}${encodeURIComponent(campaignId)}${cfg.RelationshipsSuffix}`,
+      { body: payload, signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} relationshipId
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{deleted: boolean}>}
+   * @throws {Error}
+   */
+  async deleteRelationship(campaignId, relationshipId, { signal = null } = {}) {
+    const cfg = WorldsApi.#WorldState;
+    return await this.#requestJson(
+      cfg.MethodDelete,
+      `${cfg.PathPrefix}${encodeURIComponent(campaignId)}${cfg.RelationshipsSuffix}${cfg.Slash}${encodeURIComponent(relationshipId)}`,
+      { signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {Record<string, unknown>} payload
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{pact: object}>}
+   * @throws {Error}
+   */
+  async createPact(campaignId, payload, { signal = null } = {}) {
+    const cfg = WorldsApi.#WorldState;
+    return await this.#requestJson(
+      cfg.MethodPost,
+      `${cfg.PathPrefix}${encodeURIComponent(campaignId)}${cfg.PactsSuffix}`,
+      { body: payload, signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} pactId
+   * @param {Record<string, unknown>} patch
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{pact: object}>}
+   * @throws {Error}
+   */
+  async updatePact(campaignId, pactId, patch, { signal = null } = {}) {
+    const cfg = WorldsApi.#WorldState;
+    return await this.#requestJson(
+      cfg.MethodPatch,
+      `${cfg.PathPrefix}${encodeURIComponent(campaignId)}${cfg.PactsSuffix}${cfg.Slash}${encodeURIComponent(pactId)}`,
+      { body: patch, signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} pactId
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{deleted: boolean}>}
+   * @throws {Error}
+   */
+  async deletePact(campaignId, pactId, { signal = null } = {}) {
+    const cfg = WorldsApi.#WorldState;
+    return await this.#requestJson(
+      cfg.MethodDelete,
+      `${cfg.PathPrefix}${encodeURIComponent(campaignId)}${cfg.PactsSuffix}${cfg.Slash}${encodeURIComponent(pactId)}`,
+      { signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{preview: object}>}
+   * @throws {Error}
+   */
+  async previewWorldStateMigration(campaignId, { signal = null } = {}) {
+    const cfg = WorldsApi.#WorldState;
+    return await this.#requestJson(
+      cfg.MethodPost,
+      `${cfg.PathPrefix}${encodeURIComponent(campaignId)}${cfg.MigratePreviewSuffix}`,
+      { signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{items: Array<object>, relationships: Array<object>, pacts: Array<object>, retiredFactIds: Array<string>}} payload
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{result: object, campaign: object}>}
+   * @throws {Error}
+   */
+  async applyWorldStateMigration(campaignId, payload, { signal = null } = {}) {
+    const cfg = WorldsApi.#WorldState;
+    return await this.#requestJson(
+      cfg.MethodPost,
+      `${cfg.PathPrefix}${encodeURIComponent(campaignId)}${cfg.MigrateApplySuffix}`,
+      { body: payload, signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{dismissed: boolean, campaign: object}>}
+   * @throws {Error}
+   */
+  async dismissWorldStateMigration(campaignId, { signal = null } = {}) {
+    const cfg = WorldsApi.#WorldState;
+    return await this.#requestJson(
+      cfg.MethodPost,
+      `${cfg.PathPrefix}${encodeURIComponent(campaignId)}${cfg.MigrateDismissSuffix}`,
       { signal },
     );
   }

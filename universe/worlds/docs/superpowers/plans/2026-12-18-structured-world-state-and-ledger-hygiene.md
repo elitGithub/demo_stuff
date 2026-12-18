@@ -3,7 +3,7 @@
 Date: 2026-12-18
 Spec: `docs/superpowers/specs/2026-12-18-structured-world-state-and-ledger-hygiene-design.md` (Approved 2026-12-18)
 Scope: `universe/worlds` (`RP #36` / `GF-01`, `GF-02`, `GF-03`)
-Status: In progress (Task 1 committed `f2fff37`; Task 2 committed `73c3820` + fix round `b80aa20`; Task 3 commit-ready 2026-12-18 — fix round scoped re-review 0 defects; Task 4 pending)
+Status: Completed (2026-12-18; Task 1 `f2fff37`, Task 2 `73c3820` + `b80aa20`, Task 3 `801ddac`, Task 4 commit-ready — fix round scoped re-review 0 defects)
 
 ## Execution Overview
 

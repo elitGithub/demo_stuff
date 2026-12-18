@@ -9,28 +9,29 @@ Separate observation log for defects, model quirks, and continuity leaks spotted
 
 | ID | Area | Finding | Hits | Last Seen | Status |
 |---|---|---|---:|---|---|
-| GF-01 | Scribe / BookPass | Stale `belonging` (`List`) facts survive after items are split, moved, or spent | 1 | 2026-12-17 (`6cc6fbfa` `#176` -> `#208`/`#210`) | Spec drafted (`RP #36`) |
-| GF-02 | BookPass / OpenRouter | `book_pass` exhausts `maxTokens: 4500` on `deepseek/deepseek-v4.1-flash-1214` at `reasoning: low` | 3 | 2026-12-17 (`6cc6fbfa` `#203` x2, `#208`) | Spec drafted (`RP #36`) |
-| GF-03 | Scribe / BookPass | Premature thread close, duplicate facts, stale locations/conditions, and one-off `ability` bloat | 2 | 2026-12-17 (`6cc6fbfa` `#208`, `#210`) | Spec drafted (`RP #36`) |
+| GF-01 | Scribe / BookPass | Stale `belonging` (`List`) facts survive after items are split, moved, or spent | 1 | 2026-12-17 (`6cc6fbfa` `#176` -> `#208`/`#210`) | Done (`RP #36`: `f2fff37`, `73c3820`, `b80aa20`, `801ddac` + Task 4) |
+| GF-02 | BookPass / OpenRouter | `book_pass` exhausts `maxTokens: 4500` on `deepseek/deepseek-v4.1-flash-1214` at `reasoning: low` | 3 | 2026-12-17 (`6cc6fbfa` `#203` x2, `#208`) | Done (`RP #36`: `73c3820`, `b80aa20`) |
+| GF-03 | Scribe / BookPass | Premature thread close, duplicate facts, stale locations/conditions, and one-off `ability` bloat | 2 | 2026-12-17 (`6cc6fbfa` `#208`, `#210`) | Done (`RP #36`: `f2fff37`, `73c3820`, `b80aa20`) |
 | GF-04 | BrainRound / BookPass | Premature secret knowledge leak & stale want in scene-end `brain_round` | 1 | 2026-12-17 (`6cc6fbfa` `#208` Lysandra) | Watching (queued: full system pass) |
 | GF-05 | Narrator / BeatSplitter | Ensemble Narrator emits raw walk-on handles (`@handle:`) on fresh scenes | 1 | 2026-12-17 (`6cc6fbfa` `#203` first run) | Watching (queued: full system pass) |
 | GF-06 | Director / SceneGate | `SceneGate` silently drops over-length Director `<fact>` entries (`invalid_text`) | 2 | 2026-12-17 (`6cc6fbfa` `#203` rerun, `#208`) | Watching (queued: full system pass) |
 | GF-07 | Director / Model | `deepseek/deepseek-v4.1-flash-1017` Director loops beats, invents handles, and skips cast | 2 | 2026-12-17 (`6cc6fbfa` `#202`, `#203` first run) | Watching |
 | GF-08 | CharacterBrain / Model | `deepseek/deepseek-v4.1-flash-1214` omits `<thoughts>`/`<reply>` tags, slips disguise alias, or stalls | 3 | 2026-12-17 (`6cc6fbfa` `#204`, `#208`, `#210`) | Watching |
+| GF-09 | WorldStateMigration / Budget | `WorldStateMigrationService.preview` truncates mid-JSON (`finishReason: length`) on 58-fact campaign and reports generic `"invalid JSON"` | 1 | 2026-12-18 (`6cc6fbfa` `#265`) | Watching (diagnosis ready) |
 
 ---
 
 ## Detailed Log
 
 ### GF-01 — Stale `belonging` (`List`) facts survive after items are split, moved, or spent
-- **Status:** Watching
+- **Status:** Done (`RP #36`: `f2fff37`, `73c3820`, `b80aa20`, `801ddac` + Task 4)
 - **Hits:** 1
 - **Root cause:** `belonging` is a multi-valued `List` category (`src/scribe/ScribeCategory.mjs:33`), so filing new belongings appends without retiring old ones. Retiring requires an explicit `ENDED:` row in `=== CHANGES`. `ScribeAnalyzer.mjs:195` only gives `"loses a belonging"` (not split/spent/moved/stored), `BookPassService.mjs:120` rule 2 does not mention belongings at all, and rule 6 (`:124`) restricts edits to citing a `#n` from the closing scene—leaving no later mechanism to reconcile contradictory ledger pairs.
 - **Occurrences:**
   - **2026-12-17 — *Finally Unsealed* (`6cc6fbfa`), `#176` -> `#208` / `#210`** (`local/reply-logs/finally-unsealed-6cc6fbfa.jsonl:69,72,75,83`): Scribe filed `F618` (150 silver in Frost's void) and `F626` (50 silver in Lysandra's pouch) on `#176` without ending `F575` (`three hundred replicated silver sovereigns piled on the attic wash-stand, spilling against the stone pitcher`, `#154`). On `#208`, Narrator rendered the 300 coins back by the pitcher from `<story_state>`, Pedant passed it as canon (`F575` still active), and `#210` Director copied the pile into `<situation>`.
 
 ### GF-02 — `book_pass` exhausts `maxTokens: 4500` on `deepseek/deepseek-v4.1-flash-1214` at `reasoning: low`
-- **Status:** Watching
+- **Status:** Done (`RP #36`: `73c3820`, `b80aa20`)
 - **Hits:** 3
 - **Root cause:** Every scene-end `book_pass` on `deepseek/deepseek-v4.1-flash-1214` with `reasoning: low` and `maxTokens: 4500` spent all 4,500 completion tokens on hidden reasoning (`content: null`, `finishReason: length`), forcing `reasoning_fallback` (`reasoning: none`, `maxTokens: 2500`). Adds ~12–49s wasted latency per scene cut and degrades `book_pass` audit quality (feeds `GF-03` and `GF-04`).
 - **Occurrences:**
@@ -39,7 +40,7 @@ Separate observation log for defects, model quirks, and continuity leaks spotted
   - **2026-12-17 — *Finally Unsealed* (`6cc6fbfa`), `#208`** (`finally-unsealed-6cc6fbfa.jsonl:76`, `worlds.log`): 11.7s wasted, `reasoning_tokens: 4500`, fell back to `reasoning: none` (32.0s).
 
 ### GF-03 — Premature thread close, duplicate facts, stale locations/conditions, and one-off `ability` bloat
-- **Status:** Watching
+- **Status:** Done (`RP #36`: `f2fff37`, `73c3820`, `b80aa20`)
 - **Hits:** 2
 - **Root cause:** `book_pass` running on `reasoning: none` fallback (after `GF-02`) re-filed facts already added during the scene and closed an active time-gated thread prematurely. Per-turn Scribe (`deepseek/deepseek-v4.1-flash-1017`) also filed one-off conversational remarks as permanent `ability` facts, and older `location`/`condition`/`ability` entries accumulated without cleanup.
 - **Occurrences:**
@@ -84,3 +85,10 @@ Separate observation log for defects, model quirks, and continuity leaks spotted
   - **2026-12-17 — *Finally Unsealed* (`6cc6fbfa`), `#204` Taryn** (`finally-unsealed-6cc6fbfa.jsonl:60`): Upstream stall of `31.5s` (normal `3–5s`).
   - **2026-12-17 — *Finally Unsealed* (`6cc6fbfa`), `#208` Lysandra** (`finally-unsealed-6cc6fbfa.jsonl:73`): Omitted both `<thoughts>` and `<reply>` wrapper tags (parsed as raw prose) and still called Frost `"Master Scurcurry"` right after he dropped his disguise indoors.
   - **2026-12-17 — *Finally Unsealed* (`6cc6fbfa`), `#210` Lysandra** (`finally-unsealed-6cc6fbfa.jsonl:84`): Omitted `<thoughts>` tag (emitted `<reply>` + `<next>` only).
+
+### GF-09 — `WorldStateMigrationService.preview` pipeline is structurally broken (truncation, monolithic JSON ETL, no keep-in-Scribe lane)
+- **Status:** RP #37 spec approved; 4-task plan awaiting operator approval (`docs/superpowers/plans/2026-12-18-world-state-pipeline-redesign.md`)
+- **Hits:** 1
+- **Root cause:** Five core flaws in `WorldStateMigrationService.mjs`: (1) monolithic single-call JSON ETL dumping all legacy facts (`30` belongings + `28` relations = `58`) plus a 77-line duplicated roster into one verbose pretty-printed JSON response; (2) forcing the LLM to echo Scribe-owned metadata (`visibility`, `knowers`, `pinned`, `sourceFactIds`, canonical entity names) while still failing `storage:`/`place:` conventions on live data (`F618`, `F617`, `F323`); (3) no explicit "keep in Scribe / do not migrate" lane for misfiled non-item `belonging` facts (`F143` armor nickname forced into an item, `F614` ledger clue silently dropped); (4) `maxTokens = Math.min(replyReserve, 6500)` coupled to prose `replyReserve` (`2500`), inheriting DeepSeek `reasoning: low`, and lines `998-1027` masking `finishReason: "length"` as generic HTTP `500` `"World-state migration preview returned invalid JSON."`; (5) `apply()` re-running full `ScribeReplay.run()` once per retired fact (`O(N * turns)`).
+- **Occurrences:**
+  - **2026-12-18 — *Finally Unsealed* (`6cc6fbfa`, `#265`)** (`finally-unsealed-6cc6fbfa.jsonl`, `worlds.log` `14:51:59Z`): `promptTokens: 3699`, `completionTokens: 10500`, `finishReason: "length"`, `replyLen: 9210` (cut off after 27 items and mid-relationship 1), HTTP `500` `"World-state migration preview returned invalid JSON."`.

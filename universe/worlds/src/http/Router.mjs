@@ -12,6 +12,7 @@ import { ScribeKnowledge } from '../scribe/ScribeKnowledge.mjs';
 import { ScribeLogCore } from '../scribe/ScribeLogCore.mjs';
 import { ScribeReplay } from '../scribe/ScribeReplay.mjs';
 import { ScribeText } from '../scribe/ScribeText.mjs';
+import { WorldStateMigrationService } from '../scribe/WorldStateMigrationService.mjs';
 import { AbortError } from '../store/AbortError.mjs';
 import { AvatarImage } from '../store/AvatarImage.mjs';
 import { BuilderDraft } from '../store/BuilderDraft.mjs';
@@ -19,21 +20,29 @@ import { CampaignModelSettings } from '../store/CampaignModelSettings.mjs';
 import { CardEntryRules } from '../store/CardEntryRules.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
 import { CharacterTemplate } from '../store/CharacterTemplate.mjs';
+import { EncounterConfig } from '../store/EncounterConfig.mjs';
 import { LibraryStore } from '../store/LibraryStore.mjs';
 import { RuleDefaults } from '../store/RuleDefaults.mjs';
 import { RuleGroups } from '../store/RuleGroups.mjs';
 import { SqliteStore } from '../store/SqliteStore.mjs';
 import { StorePagination } from '../store/StorePagination.mjs';
+import { WorldStateEntityResolver } from '../store/WorldStateEntityResolver.mjs';
+import { WorldStateStore } from '../store/WorldStateStore.mjs';
 import { WorldTemplate } from '../store/WorldTemplate.mjs';
 import { CampaignType } from '../store/enums/CampaignType.mjs';
 import { EncounterNpcPresence } from '../store/enums/EncounterNpcPresence.mjs';
+import { EntityRefKind } from '../store/enums/EntityRefKind.mjs';
 import { EntryKind } from '../store/enums/EntryKind.mjs';
 import { EntryState } from '../store/enums/EntryState.mjs';
 import { FindingStatus } from '../store/enums/FindingStatus.mjs';
+import { ItemHolderKind } from '../store/enums/ItemHolderKind.mjs';
+import { ItemStatus } from '../store/enums/ItemStatus.mjs';
 import { LoreCategory } from '../store/enums/LoreCategory.mjs';
+import { PactStatus } from '../store/enums/PactStatus.mjs';
 import { SceneStyle } from '../store/enums/SceneStyle.mjs';
 import { SpeakerType } from '../store/enums/SpeakerType.mjs';
 import { TurnMode } from '../store/enums/TurnMode.mjs';
+import { WorldStateVisibility } from '../store/enums/WorldStateVisibility.mjs';
 import { ModelCatalog } from '../openrouter/ModelCatalog.mjs';
 import { ReplyLogAction } from '../openrouter/ReplyLogAction.mjs';
 import { SyncPushReason } from '../sync/SyncPushReason.mjs';
@@ -836,6 +845,203 @@ export class Router {
       },
     }),
   });
+  static #WorldState = Object.freeze({
+    Segment: Object.freeze({
+      Items: 'items',
+      Relationships: 'relationships',
+      Pacts: 'pacts',
+      WorldState: 'world-state',
+      Migrate: 'migrate',
+      Preview: 'preview',
+      Apply: 'apply',
+      Dismiss: 'dismiss',
+    }),
+    Method: Object.freeze({
+      Get: 'GET',
+      Post: 'POST',
+      Put: 'PUT',
+      Patch: 'PATCH',
+      Delete: 'DELETE',
+    }),
+    SegmentCountCollection: 4,
+    SegmentCountItem: 5,
+    SegmentCountMigrateAction: 6,
+    RouteIndex: 3,
+    ItemIdIndex: 4,
+    MigrateIndex: 4,
+    MigrateActionIndex: 5,
+    Zero: 0,
+    One: 1,
+    EmptyText: '',
+    Colon: ':',
+    StringType: 'string',
+    ObjectType: 'object',
+    FunctionType: 'function',
+    ControlPattern: /[\u0000-\u001f\u007f]/,
+    BelongingCategory: WorldStateMigrationService.Settings.BelongingCategory,
+    RelationCategory: ScribeCategory.Settings.RelationCategory,
+    Param: Object.freeze({
+      Status: 'status',
+      PactStatus: 'pactStatus',
+      Holder: 'holder',
+      HolderKind: 'holderKind',
+      HolderRef: 'holderRef',
+      Query: 'q',
+      Page: 'page',
+      PactPage: 'pactPage',
+      PageSize: 'pageSize',
+    }),
+    ItemListParams: Object.freeze(['status', 'holder', 'holderKind', 'holderRef', 'q', 'page', 'pageSize']),
+    RelationshipListParams: Object.freeze(['q', 'pactStatus', 'page', 'pactPage', 'pageSize']),
+    PageRule: Object.freeze({
+      name: 'page',
+      min: 1,
+      max: Number.MAX_SAFE_INTEGER,
+      defaultValue: WorldStateStore.Settings.DefaultPage,
+    }),
+    PageSizeRule: Object.freeze({
+      name: 'pageSize',
+      min: 1,
+      max: WorldStateStore.Settings.MaxPageSize,
+      defaultValue: WorldStateStore.Settings.DefaultPageSize,
+    }),
+    ItemCreateKeys: Object.freeze([
+      'name',
+      'description',
+      'quantityText',
+      'holder',
+      'holderKind',
+      'holderRef',
+      'holderLabel',
+      'visibility',
+      'knowers',
+      'pinned',
+    ]),
+    ItemPatchKeys: Object.freeze([
+      'name',
+      'description',
+      'quantityText',
+      'holder',
+      'holderKind',
+      'holderRef',
+      'holderLabel',
+      'status',
+      'endReason',
+      'visibility',
+      'knowers',
+      'pinned',
+      'split',
+    ]),
+    SplitKeys: Object.freeze(['remainingQuantityText', 'branches']),
+    SplitBranchKeys: Object.freeze([
+      'holder',
+      'holderKind',
+      'holderRef',
+      'holderLabel',
+      'quantityText',
+      'notes',
+      'name',
+      'description',
+      'visibility',
+      'knowers',
+    ]),
+    RelationshipPutKeys: Object.freeze([
+      'from',
+      'fromKind',
+      'fromRef',
+      'fromLabel',
+      'to',
+      'toKind',
+      'toRef',
+      'toLabel',
+      'stance',
+      'visibility',
+      'knowers',
+      'pinned',
+    ]),
+    PactCreateKeys: Object.freeze([
+      'from',
+      'fromKind',
+      'fromRef',
+      'fromLabel',
+      'to',
+      'toKind',
+      'toRef',
+      'toLabel',
+      'summary',
+      'visibility',
+      'knowers',
+      'pinned',
+    ]),
+    PactPatchKeys: Object.freeze(['summary', 'status', 'endReason', 'visibility', 'knowers', 'pinned']),
+    KnowerKeys: Object.freeze(['knowerKind', 'knowerRef', 'knowerLabel']),
+    NoKeys: Object.freeze([]),
+    SplitField: 'split',
+    EndpointKeys: Object.freeze({
+      FromText: 'from',
+      FromKind: 'fromKind',
+      FromRef: 'fromRef',
+      FromLabel: 'fromLabel',
+      ToText: 'to',
+      ToKind: 'toKind',
+      ToRef: 'toRef',
+      ToLabel: 'toLabel',
+    }),
+    Label: Object.freeze({
+      ItemsQuery: 'items query',
+      RelationshipsQuery: 'relationships query',
+      ItemCreate: 'item',
+      ItemPatch: 'itemPatch',
+      ItemSplit: 'itemSplit',
+      ItemSplitBranch: 'itemSplitBranch',
+      Relationship: 'relationship',
+      PactCreate: 'pact',
+      PactPatch: 'pactPatch',
+      Knower: 'knower',
+      MigrationPreview: 'worldStateMigrationPreview',
+      MigrationApply: 'worldStateMigrationApply',
+      MigrationDismiss: 'worldStateMigrationDismiss',
+    }),
+    Status: Object.freeze({
+      Ok: 200,
+      Created: 201,
+      BadRequest: 400,
+      NotFound: 404,
+      ServiceUnavailable: 503,
+    }),
+    Messages: Object.freeze({
+      BadMigrationService:
+        'worldStateMigrationService must be null or provide countLegacyFacts(), preview(), apply(), and dismiss().',
+      MigrationUnavailable: 'World-state migration service is not available.',
+      MustBeObjectSuffix: ' must be a plain object.',
+      NoSymbolsSuffix: ' must not contain symbol keys.',
+      EmptyPatch: 'At least one field must be provided.',
+      SplitConflict: 'split cannot be combined with other item update fields.',
+      SplitBranchesRequired: 'split.branches must be a non-empty array.',
+      SplitNotesConflict: 'split branch cannot specify both notes and description.',
+      InvalidHolderConflict: 'Specify either holder or holderKind/holderRef/holderLabel, not both.',
+      HolderRequired: 'holder or holderKind, holderRef, and holderLabel are required.',
+      HolderTupleIncomplete: 'holderKind, holderRef, and holderLabel must all be non-empty strings.',
+      InvalidHolderParam: 'holder query parameter must be a non-empty string.',
+      ConflictingHolderParams: 'Cannot filter items by both holder and holderKind/holderRef.',
+      InvalidHolderKindParam: 'holderKind must be a valid ItemHolderKind.',
+      InvalidHolderRefParam: 'holderRef must be a non-empty string.',
+      InvalidStatusFilter: 'status must be active, history, all, consumed, destroyed, or lost.',
+      InvalidPactStatusFilter: 'pactStatus must be active, history, all, fulfilled, broken, or ended.',
+      InvalidKnowersArray: 'knowers must be an array.',
+      InvalidKnowerEntry: 'Each knower must be a non-empty string or a valid knower object.',
+      InvalidEndpointConflictPrefix: 'Specify either ',
+      InvalidEndpointConflictJoin: ' or ',
+      InvalidEndpointConflictSuffix: ', not both.',
+      EndpointRequiredPrefix: 'Missing required endpoint: ',
+      EndpointTupleSuffix: ' requires non-empty kind, ref, and label.',
+      ItemNotFoundPrefix: 'Item not found: ',
+      RelationshipNotFoundPrefix: 'Relationship not found: ',
+      PactNotFoundPrefix: 'Pact not found: ',
+      UnknownQueryParamPrefix: 'Unsupported ',
+      UnknownQueryParamJoin: ' parameter: ',
+    }),
+  });
 
   #config;
   #store;
@@ -844,6 +1050,7 @@ export class Router {
   #pedantService;
   #museService;
   #bookPassService;
+  #worldStateMigrationService;
   #brainRoundService;
   #turnEngine;
   #campaignGeneratorService;
@@ -865,7 +1072,7 @@ export class Router {
   #deletingCampaigns = new Set();
 
   /**
-   * @param {{config: object, store: object, client?: object | null, scribeService: object, pedantService: object, museService: object, bookPassService?: object | null, brainRoundService: object, turnEngine: object, campaignGeneratorService?: object | null, sceneImageService?: object | null, syncService?: object | null, autoSync?: object | null, publicDir: string, csrfToken: string, port: number, rateLimiter?: RateLimiter, activeControllers?: Set<AbortController>, getSyncStatus?: (() => object) | null, modelCatalog: object, modelAvailability: object, serverLog?: object | null}} [options]
+   * @param {{config: object, store: object, client?: object | null, scribeService: object, pedantService: object, museService: object, bookPassService?: object | null, worldStateMigrationService?: object | null, brainRoundService: object, turnEngine: object, campaignGeneratorService?: object | null, sceneImageService?: object | null, syncService?: object | null, autoSync?: object | null, publicDir: string, csrfToken: string, port: number, rateLimiter?: RateLimiter, activeControllers?: Set<AbortController>, getSyncStatus?: (() => object) | null, modelCatalog: object, modelAvailability: object, serverLog?: object | null}} [options]
    * @throws {TypeError | RangeError}
    */
   constructor(options = {}) {
@@ -881,6 +1088,7 @@ export class Router {
       pedantService,
       museService,
       bookPassService = null,
+      worldStateMigrationService = null,
       brainRoundService,
       turnEngine,
       campaignGeneratorService = null,
@@ -922,6 +1130,19 @@ export class Router {
       )
     ) {
       throw new TypeError(Router.#BookPass.Messages.BadService);
+    }
+    if (
+      worldStateMigrationService !== null &&
+      (
+        typeof worldStateMigrationService !== Router.#WorldState.ObjectType ||
+        Array.isArray(worldStateMigrationService) ||
+        typeof worldStateMigrationService.countLegacyFacts !== Router.#WorldState.FunctionType ||
+        typeof worldStateMigrationService.preview !== Router.#WorldState.FunctionType ||
+        typeof worldStateMigrationService.apply !== Router.#WorldState.FunctionType ||
+        typeof worldStateMigrationService.dismiss !== Router.#WorldState.FunctionType
+      )
+    ) {
+      throw new TypeError(Router.#WorldState.Messages.BadMigrationService);
     }
     if (
       brainRoundService === null ||
@@ -1016,6 +1237,26 @@ export class Router {
     this.#pedantService = pedantService;
     this.#museService = museService;
     this.#bookPassService = bookPassService;
+    if (worldStateMigrationService !== null) {
+      this.#worldStateMigrationService = worldStateMigrationService;
+    } else if (
+      store.worldState !== null &&
+      store.worldState !== undefined &&
+      typeof store.worldState === Router.#WorldState.ObjectType &&
+      typeof store.getCampaign === Router.#WorldState.FunctionType &&
+      typeof store.saveScribeBook === Router.#WorldState.FunctionType &&
+      typeof store.setCampaignWorldStateMigratedAt === Router.#WorldState.FunctionType &&
+      typeof scribeService.loadState === Router.#WorldState.FunctionType
+    ) {
+      this.#worldStateMigrationService = new WorldStateMigrationService({
+        store,
+        client,
+        scribeService,
+        modelCatalog: typeof modelCatalog.contextLength === Router.#WorldState.FunctionType ? modelCatalog : null,
+      });
+    } else {
+      this.#worldStateMigrationService = null;
+    }
     this.#brainRoundService = brainRoundService;
     this.#turnEngine = turnEngine;
     this.#campaignGeneratorService = campaignGeneratorService;
@@ -1216,6 +1457,10 @@ export class Router {
                   segments[Router.#SceneImages.ActionSegmentIndex] === Router.#SceneImages.DraftSegment ||
                   segments[Router.#SceneImages.ActionSegmentIndex] === Router.#SceneImages.RenderSegment
                 )) ||
+              (segments.length === Router.#WorldState.SegmentCountMigrateAction &&
+                segments[Router.#WorldState.RouteIndex] === Router.#WorldState.Segment.WorldState &&
+                segments[Router.#WorldState.MigrateIndex] === Router.#WorldState.Segment.Migrate &&
+                segments[Router.#WorldState.MigrateActionIndex] === Router.#WorldState.Segment.Preview) ||
               (segments.length >= 5 && segments[3] === Router.#Generator.Segment)
             ))
         );
@@ -3306,7 +3551,7 @@ export class Router {
             this.#sendJson(response, 405, { error: 'Method not allowed.' });
             return;
           }
-          this.#requireEnsembleCampaign(campaignId);
+          const campaign = this.#requireEnsembleCampaign(campaignId);
           let section = 'subjects';
           if (searchParams.has('section')) {
             const requestedSection = searchParams.get('section');
@@ -3459,6 +3704,27 @@ export class Router {
             ? String(afterOffset + pageItems.length)
             : null;
 
+          let belongingCount = Router.#WorldState.Zero;
+          let relationCount = Router.#WorldState.Zero;
+          for (const factEntry of state.facts) {
+            if (
+              factEntry.status !== ScribeReplay.Status.InForce &&
+              factEntry.status !== ScribeReplay.Status.Disputed
+            ) {
+              continue;
+            }
+            if (factEntry.category === Router.#WorldState.BelongingCategory) {
+              belongingCount += Router.#WorldState.One;
+            } else if (factEntry.category === Router.#WorldState.RelationCategory) {
+              relationCount += Router.#WorldState.One;
+            }
+          }
+          const legacyWorldStateCounts = {
+            belongingCount,
+            relationCount,
+            total: belongingCount + relationCount,
+          };
+
           this.#sendJson(response, 200, {
             section,
             items: pageItems,
@@ -3467,6 +3733,9 @@ export class Router {
             dirty: loaded.dirty,
             lastTurnSeq: loaded.lastTurnSeq,
             turnsSinceScribe: this.#store.countTurnsSinceScribe(campaignId),
+            worldStateMigratedAt: campaign.worldStateMigratedAt ?? null,
+            legacyWorldStateCount: legacyWorldStateCounts.total,
+            legacyWorldStateCounts,
             counts: {
               subjects: allSubjects.length,
               facts: allFacts.length,
@@ -4250,6 +4519,540 @@ export class Router {
             return;
           }
           this.#sendMethodNotAllowed(response);
+          return;
+        }
+
+        if (
+          segments.length === Router.#WorldState.SegmentCountCollection &&
+          segments[Router.#WorldState.RouteIndex] === Router.#WorldState.Segment.Items
+        ) {
+          const ws = Router.#WorldState;
+          if (method === ws.Method.Get) {
+            this.#requireEnsembleCampaign(campaignId);
+            this.#assertAllowedQueryParams(searchParams, ws.ItemListParams, ws.Label.ItemsQuery);
+            let status = null;
+            if (searchParams.has(ws.Param.Status)) {
+              const rawStatus = searchParams.get(ws.Param.Status);
+              if (
+                rawStatus !== WorldStateStore.Settings.AllStatusFilter &&
+                rawStatus !== WorldStateStore.Settings.HistoryStatusFilter &&
+                !ItemStatus.isValid(rawStatus)
+              ) {
+                throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.InvalidStatusFilter);
+              }
+              status = rawStatus;
+            }
+            let holderKind = null;
+            let holderRef = null;
+            if (searchParams.has(ws.Param.Holder)) {
+              if (searchParams.has(ws.Param.HolderKind) || searchParams.has(ws.Param.HolderRef)) {
+                throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.ConflictingHolderParams);
+              }
+              const rawHolder = (searchParams.get(ws.Param.Holder) ?? ws.EmptyText).trim();
+              if (rawHolder.length === ws.Zero) {
+                throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.InvalidHolderParam);
+              }
+              const entityContext = this.#loadWorldStateEntityContext(campaignId);
+              const resolvedHolder = WorldStateEntityResolver.resolveHolder(rawHolder, entityContext);
+              holderKind = resolvedHolder.holderKind;
+              holderRef = resolvedHolder.holderRef;
+            } else {
+              if (searchParams.has(ws.Param.HolderKind)) {
+                const rawHolderKind = searchParams.get(ws.Param.HolderKind);
+                if (!ItemHolderKind.isValid(rawHolderKind)) {
+                  throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.InvalidHolderKindParam);
+                }
+                holderKind = rawHolderKind;
+              }
+              if (searchParams.has(ws.Param.HolderRef)) {
+                const rawHolderRef = (searchParams.get(ws.Param.HolderRef) ?? ws.EmptyText).trim();
+                if (rawHolderRef.length === ws.Zero) {
+                  throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.InvalidHolderRefParam);
+                }
+                holderRef = rawHolderRef;
+              }
+            }
+            const query = this.#validateWorldStateSearchQuery(searchParams.get(ws.Param.Query));
+            const page = this.#parseIntParam(searchParams.get(ws.Param.Page), ws.PageRule);
+            const pageSize = this.#parseIntParam(searchParams.get(ws.Param.PageSize), ws.PageSizeRule);
+            this.#sendJson(
+              response,
+              ws.Status.Ok,
+              this.#store.worldState.listItems(campaignId, {
+                status,
+                holderKind,
+                holderRef,
+                q: query,
+                page,
+                pageSize,
+              }),
+            );
+            return;
+          }
+          if (method === ws.Method.Post) {
+            this.#requireEnsembleCampaign(campaignId);
+            const body = await Security.readJsonBody(request);
+            this.#assertAllowedKeys(body, ws.ItemCreateKeys, ws.Label.ItemCreate);
+            if (body.visibility !== undefined) {
+              WorldStateVisibility.label(body.visibility);
+            }
+            this.#requireIdleCampaign(campaignId);
+            const createdItem = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+              await this.#awaitCampaignBookkeeping(campaignId);
+              const entityContext = this.#loadWorldStateEntityContext(campaignId);
+              const resolvedHolder = this.#resolveWorldStateHolder(body, entityContext, true);
+              const createInput = {
+                name: body.name,
+                holderKind: resolvedHolder.holderKind,
+                holderRef: resolvedHolder.holderRef,
+                holderLabel: resolvedHolder.holderLabel,
+              };
+              if (body.description !== undefined) {
+                createInput.description = body.description;
+              }
+              if (body.quantityText !== undefined) {
+                createInput.quantityText = body.quantityText;
+              }
+              if (body.visibility !== undefined) {
+                createInput.visibility = body.visibility;
+              }
+              if (body.knowers !== undefined) {
+                createInput.knowers = this.#resolveWorldStateKnowers(body.knowers, entityContext);
+              }
+              if (body.pinned !== undefined) {
+                createInput.pinned = body.pinned;
+              }
+              return this.#store.worldState.createItem(campaignId, createInput);
+            });
+            this.#sendJson(response, ws.Status.Created, { item: createdItem });
+            return;
+          }
+          this.#sendMethodNotAllowed(response);
+          return;
+        }
+
+        if (
+          segments.length === Router.#WorldState.SegmentCountItem &&
+          segments[Router.#WorldState.RouteIndex] === Router.#WorldState.Segment.Items &&
+          segments[Router.#WorldState.ItemIdIndex].length > Router.#WorldState.Zero
+        ) {
+          const ws = Router.#WorldState;
+          const itemId = segments[ws.ItemIdIndex];
+          if (method === ws.Method.Patch) {
+            this.#requireEnsembleCampaign(campaignId);
+            const body = await Security.readJsonBody(request);
+            this.#assertAllowedKeys(body, ws.ItemPatchKeys, ws.Label.ItemPatch);
+            const bodyKeys = Object.keys(body);
+            if (bodyKeys.length === ws.Zero) {
+              throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.EmptyPatch);
+            }
+            const hasSplit = Object.hasOwn(body, ws.SplitField);
+            if (hasSplit) {
+              if (bodyKeys.length > ws.One) {
+                throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.SplitConflict);
+              }
+              this.#assertAllowedKeys(body.split, ws.SplitKeys, ws.Label.ItemSplit);
+              if (!Array.isArray(body.split.branches) || body.split.branches.length === ws.Zero) {
+                throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.SplitBranchesRequired);
+              }
+              for (const rawBranch of body.split.branches) {
+                this.#assertAllowedKeys(rawBranch, ws.SplitBranchKeys, ws.Label.ItemSplitBranch);
+                if (rawBranch.notes !== undefined && rawBranch.description !== undefined) {
+                  throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.SplitNotesConflict);
+                }
+                if (rawBranch.visibility !== undefined) {
+                  WorldStateVisibility.label(rawBranch.visibility);
+                }
+              }
+            } else if (body.visibility !== undefined) {
+              WorldStateVisibility.label(body.visibility);
+            }
+            this.#requireIdleCampaign(campaignId);
+            const patchResult = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+              await this.#awaitCampaignBookkeeping(campaignId);
+              const entityContext = this.#loadWorldStateEntityContext(campaignId);
+              if (hasSplit) {
+                const resolvedBranches = body.split.branches.map((rawBranch) => {
+                  const branchHolder = this.#resolveWorldStateHolder(rawBranch, entityContext, true);
+                  const branchEntry = {
+                    holderKind: branchHolder.holderKind,
+                    holderRef: branchHolder.holderRef,
+                    holderLabel: branchHolder.holderLabel,
+                  };
+                  if (rawBranch.quantityText !== undefined) {
+                    branchEntry.quantityText = rawBranch.quantityText;
+                  }
+                  if (rawBranch.name !== undefined) {
+                    branchEntry.name = rawBranch.name;
+                  }
+                  if (rawBranch.description !== undefined) {
+                    branchEntry.description = rawBranch.description;
+                  } else if (rawBranch.notes !== undefined) {
+                    branchEntry.description = rawBranch.notes;
+                  }
+                  if (rawBranch.visibility !== undefined) {
+                    branchEntry.visibility = rawBranch.visibility;
+                  }
+                  if (rawBranch.knowers !== undefined) {
+                    branchEntry.knowers = this.#resolveWorldStateKnowers(rawBranch.knowers, entityContext);
+                  }
+                  return branchEntry;
+                });
+                const splitOptions = { branches: resolvedBranches };
+                if (body.split.remainingQuantityText !== undefined) {
+                  splitOptions.remainingQuantityText = body.split.remainingQuantityText;
+                }
+                const splitOutcome = this.#store.worldState.splitItem(campaignId, itemId, splitOptions);
+                if (splitOutcome === null) {
+                  throw this.#createHttpError(ws.Status.NotFound, `${ws.Messages.ItemNotFoundPrefix}${itemId}`);
+                }
+                return { item: splitOutcome.parent, createdItems: splitOutcome.createdItems };
+              }
+              const updatePatch = {};
+              if (body.name !== undefined) {
+                updatePatch.name = body.name;
+              }
+              if (body.description !== undefined) {
+                updatePatch.description = body.description;
+              }
+              if (body.quantityText !== undefined) {
+                updatePatch.quantityText = body.quantityText;
+              }
+              const resolvedHolder = this.#resolveWorldStateHolder(body, entityContext, false);
+              if (resolvedHolder !== null) {
+                updatePatch.holderKind = resolvedHolder.holderKind;
+                updatePatch.holderRef = resolvedHolder.holderRef;
+                updatePatch.holderLabel = resolvedHolder.holderLabel;
+              }
+              if (body.status !== undefined) {
+                updatePatch.status = body.status;
+              }
+              if (body.endReason !== undefined) {
+                updatePatch.endReason = body.endReason;
+              }
+              if (body.visibility !== undefined) {
+                updatePatch.visibility = body.visibility;
+              }
+              if (body.knowers !== undefined) {
+                updatePatch.knowers = this.#resolveWorldStateKnowers(body.knowers, entityContext);
+              }
+              if (body.pinned !== undefined) {
+                updatePatch.pinned = body.pinned;
+              }
+              const updatedItem = this.#store.worldState.updateItem(campaignId, itemId, updatePatch);
+              if (updatedItem === null) {
+                throw this.#createHttpError(ws.Status.NotFound, `${ws.Messages.ItemNotFoundPrefix}${itemId}`);
+              }
+              return { item: updatedItem };
+            });
+            this.#sendJson(response, ws.Status.Ok, patchResult);
+            return;
+          }
+          if (method === ws.Method.Delete) {
+            this.#requireEnsembleCampaign(campaignId);
+            this.#requireIdleCampaign(campaignId);
+            const deleted = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+              await this.#awaitCampaignBookkeeping(campaignId);
+              return this.#store.worldState.deleteItem(campaignId, itemId);
+            });
+            if (!deleted) {
+              throw this.#createHttpError(ws.Status.NotFound, `${ws.Messages.ItemNotFoundPrefix}${itemId}`);
+            }
+            this.#sendJson(response, ws.Status.Ok, { deleted: true });
+            return;
+          }
+          this.#sendMethodNotAllowed(response);
+          return;
+        }
+
+        if (
+          segments.length === Router.#WorldState.SegmentCountCollection &&
+          segments[Router.#WorldState.RouteIndex] === Router.#WorldState.Segment.Relationships
+        ) {
+          const ws = Router.#WorldState;
+          if (method === ws.Method.Get) {
+            this.#requireEnsembleCampaign(campaignId);
+            this.#assertAllowedQueryParams(searchParams, ws.RelationshipListParams, ws.Label.RelationshipsQuery);
+            let pactStatus = null;
+            if (searchParams.has(ws.Param.PactStatus)) {
+              const rawPactStatus = searchParams.get(ws.Param.PactStatus);
+              if (
+                rawPactStatus !== WorldStateStore.Settings.AllStatusFilter &&
+                rawPactStatus !== WorldStateStore.Settings.HistoryStatusFilter &&
+                !PactStatus.isValid(rawPactStatus)
+              ) {
+                throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.InvalidPactStatusFilter);
+              }
+              pactStatus = rawPactStatus;
+            }
+            const query = this.#validateWorldStateSearchQuery(searchParams.get(ws.Param.Query));
+            const page = this.#parseIntParam(searchParams.get(ws.Param.Page), ws.PageRule);
+            const pactPage = searchParams.has(ws.Param.PactPage)
+              ? this.#parseIntParam(searchParams.get(ws.Param.PactPage), ws.PageRule)
+              : ws.PageRule.defaultValue;
+            const pageSize = this.#parseIntParam(searchParams.get(ws.Param.PageSize), ws.PageSizeRule);
+            const relResult = this.#store.worldState.listRelationships(campaignId, {
+              q: query,
+              page,
+              pageSize,
+            });
+            const pactResult = this.#store.worldState.listPacts(campaignId, {
+              status: pactStatus,
+              q: query,
+              page: pactPage,
+              pageSize,
+            });
+            this.#sendJson(response, ws.Status.Ok, {
+              relationships: relResult.relationships,
+              relationshipsTotal: relResult.total,
+              pacts: pactResult.pacts,
+              pactsTotal: pactResult.total,
+              page: relResult.page,
+              pactPage: pactResult.page,
+              pageSize: relResult.pageSize,
+            });
+            return;
+          }
+          if (method === ws.Method.Put) {
+            this.#requireEnsembleCampaign(campaignId);
+            const body = await Security.readJsonBody(request);
+            this.#assertAllowedKeys(body, ws.RelationshipPutKeys, ws.Label.Relationship);
+            if (body.visibility !== undefined) {
+              WorldStateVisibility.label(body.visibility);
+            }
+            this.#requireIdleCampaign(campaignId);
+            const upsertedRelationship = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+              await this.#awaitCampaignBookkeeping(campaignId);
+              const entityContext = this.#loadWorldStateEntityContext(campaignId);
+              const fromEntity = this.#resolveWorldStateEndpoint(body, true, entityContext);
+              const toEntity = this.#resolveWorldStateEndpoint(body, false, entityContext);
+              const upsertInput = {
+                fromKind: fromEntity.kind,
+                fromRef: fromEntity.ref,
+                fromLabel: fromEntity.label,
+                toKind: toEntity.kind,
+                toRef: toEntity.ref,
+                toLabel: toEntity.label,
+                stance: body.stance,
+              };
+              if (body.visibility !== undefined) {
+                upsertInput.visibility = body.visibility;
+              }
+              if (body.knowers !== undefined) {
+                upsertInput.knowers = this.#resolveWorldStateKnowers(body.knowers, entityContext);
+              }
+              if (body.pinned !== undefined) {
+                upsertInput.pinned = body.pinned;
+              }
+              return this.#store.worldState.upsertRelationship(campaignId, upsertInput);
+            });
+            this.#sendJson(response, ws.Status.Ok, { relationship: upsertedRelationship });
+            return;
+          }
+          this.#sendMethodNotAllowed(response);
+          return;
+        }
+
+        if (
+          segments.length === Router.#WorldState.SegmentCountItem &&
+          segments[Router.#WorldState.RouteIndex] === Router.#WorldState.Segment.Relationships &&
+          segments[Router.#WorldState.ItemIdIndex].length > Router.#WorldState.Zero
+        ) {
+          const ws = Router.#WorldState;
+          const relationshipId = segments[ws.ItemIdIndex];
+          if (method === ws.Method.Delete) {
+            this.#requireEnsembleCampaign(campaignId);
+            this.#requireIdleCampaign(campaignId);
+            const deleted = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+              await this.#awaitCampaignBookkeeping(campaignId);
+              return this.#store.worldState.deleteRelationship(campaignId, relationshipId);
+            });
+            if (!deleted) {
+              throw this.#createHttpError(
+                ws.Status.NotFound,
+                `${ws.Messages.RelationshipNotFoundPrefix}${relationshipId}`,
+              );
+            }
+            this.#sendJson(response, ws.Status.Ok, { deleted: true });
+            return;
+          }
+          this.#sendMethodNotAllowed(response);
+          return;
+        }
+
+        if (
+          segments.length === Router.#WorldState.SegmentCountCollection &&
+          segments[Router.#WorldState.RouteIndex] === Router.#WorldState.Segment.Pacts
+        ) {
+          const ws = Router.#WorldState;
+          if (method === ws.Method.Post) {
+            this.#requireEnsembleCampaign(campaignId);
+            const body = await Security.readJsonBody(request);
+            this.#assertAllowedKeys(body, ws.PactCreateKeys, ws.Label.PactCreate);
+            if (body.visibility !== undefined) {
+              WorldStateVisibility.label(body.visibility);
+            }
+            this.#requireIdleCampaign(campaignId);
+            const createdPact = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+              await this.#awaitCampaignBookkeeping(campaignId);
+              const entityContext = this.#loadWorldStateEntityContext(campaignId);
+              const fromEntity = this.#resolveWorldStateEndpoint(body, true, entityContext);
+              const toEntity = this.#resolveWorldStateEndpoint(body, false, entityContext);
+              const createInput = {
+                fromKind: fromEntity.kind,
+                fromRef: fromEntity.ref,
+                fromLabel: fromEntity.label,
+                toKind: toEntity.kind,
+                toRef: toEntity.ref,
+                toLabel: toEntity.label,
+                summary: body.summary,
+              };
+              if (body.visibility !== undefined) {
+                createInput.visibility = body.visibility;
+              }
+              if (body.knowers !== undefined) {
+                createInput.knowers = this.#resolveWorldStateKnowers(body.knowers, entityContext);
+              }
+              if (body.pinned !== undefined) {
+                createInput.pinned = body.pinned;
+              }
+              return this.#store.worldState.createPact(campaignId, createInput);
+            });
+            this.#sendJson(response, ws.Status.Created, { pact: createdPact });
+            return;
+          }
+          this.#sendMethodNotAllowed(response);
+          return;
+        }
+
+        if (
+          segments.length === Router.#WorldState.SegmentCountItem &&
+          segments[Router.#WorldState.RouteIndex] === Router.#WorldState.Segment.Pacts &&
+          segments[Router.#WorldState.ItemIdIndex].length > Router.#WorldState.Zero
+        ) {
+          const ws = Router.#WorldState;
+          const pactId = segments[ws.ItemIdIndex];
+          if (method === ws.Method.Patch) {
+            this.#requireEnsembleCampaign(campaignId);
+            const body = await Security.readJsonBody(request);
+            this.#assertAllowedKeys(body, ws.PactPatchKeys, ws.Label.PactPatch);
+            if (Object.keys(body).length === ws.Zero) {
+              throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.EmptyPatch);
+            }
+            if (body.visibility !== undefined) {
+              WorldStateVisibility.label(body.visibility);
+            }
+            this.#requireIdleCampaign(campaignId);
+            const updatedPact = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+              await this.#awaitCampaignBookkeeping(campaignId);
+              const updatePatch = {};
+              if (body.summary !== undefined) {
+                updatePatch.summary = body.summary;
+              }
+              if (body.status !== undefined) {
+                updatePatch.status = body.status;
+              }
+              if (body.endReason !== undefined) {
+                updatePatch.endReason = body.endReason;
+              }
+              if (body.visibility !== undefined) {
+                updatePatch.visibility = body.visibility;
+              }
+              if (body.knowers !== undefined) {
+                const entityContext = this.#loadWorldStateEntityContext(campaignId);
+                updatePatch.knowers = this.#resolveWorldStateKnowers(body.knowers, entityContext);
+              }
+              if (body.pinned !== undefined) {
+                updatePatch.pinned = body.pinned;
+              }
+              const updated = this.#store.worldState.updatePact(campaignId, pactId, updatePatch);
+              if (updated === null) {
+                throw this.#createHttpError(ws.Status.NotFound, `${ws.Messages.PactNotFoundPrefix}${pactId}`);
+              }
+              return updated;
+            });
+            this.#sendJson(response, ws.Status.Ok, { pact: updatedPact });
+            return;
+          }
+          if (method === ws.Method.Delete) {
+            this.#requireEnsembleCampaign(campaignId);
+            this.#requireIdleCampaign(campaignId);
+            const deleted = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+              await this.#awaitCampaignBookkeeping(campaignId);
+              return this.#store.worldState.deletePact(campaignId, pactId);
+            });
+            if (!deleted) {
+              throw this.#createHttpError(ws.Status.NotFound, `${ws.Messages.PactNotFoundPrefix}${pactId}`);
+            }
+            this.#sendJson(response, ws.Status.Ok, { deleted: true });
+            return;
+          }
+          this.#sendMethodNotAllowed(response);
+          return;
+        }
+
+        if (
+          segments.length === Router.#WorldState.SegmentCountMigrateAction &&
+          segments[Router.#WorldState.RouteIndex] === Router.#WorldState.Segment.WorldState &&
+          segments[Router.#WorldState.MigrateIndex] === Router.#WorldState.Segment.Migrate
+        ) {
+          const ws = Router.#WorldState;
+          const migrateAction = segments[ws.MigrateActionIndex];
+          if (
+            migrateAction !== ws.Segment.Preview &&
+            migrateAction !== ws.Segment.Apply &&
+            migrateAction !== ws.Segment.Dismiss
+          ) {
+            this.#sendJson(response, ws.Status.NotFound, { error: Router.#Entry.NotFound });
+            return;
+          }
+          if (method !== ws.Method.Post) {
+            this.#sendMethodNotAllowed(response);
+            return;
+          }
+          this.#requireEnsembleCampaign(campaignId);
+          if (this.#worldStateMigrationService === null) {
+            throw this.#createHttpError(ws.Status.ServiceUnavailable, ws.Messages.MigrationUnavailable);
+          }
+          if (migrateAction === ws.Segment.Preview) {
+            const body = await Security.readJsonBody(request, { allowEmpty: true });
+            this.#assertAllowedKeys(body, ws.NoKeys, ws.Label.MigrationPreview);
+            this.#requireIdleCampaign(campaignId);
+            const preview = await this.#withCampaignLock(campaignId, { exclusive: false }, async () => {
+              return await this.#runWithAbortController(request, response, async (signal) => {
+                this.#requireIdleCampaign(campaignId);
+                await this.#awaitCampaignBookkeeping(campaignId, { signal });
+                return await this.#worldStateMigrationService.preview(campaignId, { signal });
+              });
+            });
+            this.#sendJson(response, ws.Status.Ok, { preview });
+            return;
+          }
+          if (migrateAction === ws.Segment.Apply) {
+            const body = await Security.readJsonBody(request);
+            this.#assertAllowedKeys(
+              body,
+              WorldStateMigrationService.Settings.AllowedApplyPayloadKeys,
+              ws.Label.MigrationApply,
+            );
+            this.#requireIdleCampaign(campaignId);
+            const applyResult = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+              await this.#awaitCampaignBookkeeping(campaignId);
+              return this.#worldStateMigrationService.apply(campaignId, body);
+            });
+            const updatedCampaign = this.#store.getCampaign(campaignId);
+            this.#sendJson(response, ws.Status.Ok, { result: applyResult, campaign: updatedCampaign });
+            return;
+          }
+          const body = await Security.readJsonBody(request, { allowEmpty: true });
+          this.#assertAllowedKeys(body, ws.NoKeys, ws.Label.MigrationDismiss);
+          this.#requireIdleCampaign(campaignId);
+          await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+            await this.#awaitCampaignBookkeeping(campaignId);
+            return this.#worldStateMigrationService.dismiss(campaignId);
+          });
+          const updatedCampaign = this.#store.getCampaign(campaignId);
+          this.#sendJson(response, ws.Status.Ok, { dismissed: true, campaign: updatedCampaign });
           return;
         }
 
@@ -5386,12 +6189,225 @@ export class Router {
    * @throws {Error}
    */
   #assertAllowedKeys(body, allowedKeys, contextLabel) {
+    const ws = Router.#WorldState;
+    if (!EncounterConfig.isPlainObject(body)) {
+      throw this.#createHttpError(ws.Status.BadRequest, `${contextLabel}${ws.Messages.MustBeObjectSuffix}`);
+    }
+    if (Object.getOwnPropertySymbols(body).length > ws.Zero) {
+      throw this.#createHttpError(ws.Status.BadRequest, `${contextLabel}${ws.Messages.NoSymbolsSuffix}`);
+    }
     const allowedSet = new Set(allowedKeys);
     for (const key of Object.keys(body)) {
       if (!allowedSet.has(key)) {
         throw this.#createHttpError(400, `Unsupported ${contextLabel} field: ${key}`);
       }
     }
+  }
+
+  /**
+   * @param {URLSearchParams} searchParams
+   * @param {readonly string[]} allowedParams
+   * @param {string} contextLabel
+   * @returns {void}
+   * @throws {Error}
+   */
+  #assertAllowedQueryParams(searchParams, allowedParams, contextLabel) {
+    const ws = Router.#WorldState;
+    const allowedSet = new Set(allowedParams);
+    for (const paramName of searchParams.keys()) {
+      if (!allowedSet.has(paramName)) {
+        throw this.#createHttpError(
+          ws.Status.BadRequest,
+          `${ws.Messages.UnknownQueryParamPrefix}${contextLabel}${ws.Messages.UnknownQueryParamJoin}${paramName}`,
+        );
+      }
+    }
+  }
+
+  /**
+   * @param {string | null} rawQuery
+   * @returns {string}
+   * @throws {Error}
+   */
+  #validateWorldStateSearchQuery(rawQuery) {
+    const ws = Router.#WorldState;
+    if (rawQuery === null) {
+      return ws.EmptyText;
+    }
+    if (rawQuery.length > StorePagination.Settings.MaxQueryLength || ws.ControlPattern.test(rawQuery)) {
+      throw this.#createHttpError(
+        ws.Status.BadRequest,
+        Router.#Solo.Messages.queryTooLong(StorePagination.Settings.MaxQueryLength),
+      );
+    }
+    return rawQuery.trim();
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {Readonly<{characters: ReadonlyArray<object>, encounterNpcs: ReadonlyArray<object>, subjects: ReadonlyArray<object>}>}
+   */
+  #loadWorldStateEntityContext(campaignId) {
+    const ws = Router.#WorldState;
+    const characters = typeof this.#scribeService.listAllCharacters === ws.FunctionType
+      ? this.#scribeService.listAllCharacters(campaignId)
+      : [];
+    const encounterNpcs = typeof this.#store.listAllEncounterNpcs === ws.FunctionType
+      ? this.#store.listAllEncounterNpcs(campaignId)
+      : [];
+    const loadedState = typeof this.#scribeService.loadState === ws.FunctionType
+      ? this.#scribeService.loadState(campaignId).state
+      : null;
+    const subjects = Array.isArray(loadedState?.subjects)
+      ? loadedState.subjects.filter((subject) => subject.mergedInto === null)
+      : [];
+    return Object.freeze({ characters, encounterNpcs, subjects });
+  }
+
+  /**
+   * @param {Record<string, unknown>} payload
+   * @param {Readonly<{characters: ReadonlyArray<object>, encounterNpcs: ReadonlyArray<object>, subjects: ReadonlyArray<object>}>} entityContext
+   * @param {boolean} required
+   * @returns {Readonly<{holderKind: string, holderRef: string, holderLabel: string}> | null}
+   * @throws {Error}
+   */
+  #resolveWorldStateHolder(payload, entityContext, required) {
+    const ws = Router.#WorldState;
+    const hasShorthand = payload.holder !== undefined;
+    const hasExplicit =
+      payload.holderKind !== undefined ||
+      payload.holderRef !== undefined ||
+      payload.holderLabel !== undefined;
+    if (hasShorthand && hasExplicit) {
+      throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.InvalidHolderConflict);
+    }
+    if (hasExplicit) {
+      if (
+        typeof payload.holderKind !== ws.StringType ||
+        !ItemHolderKind.isValid(payload.holderKind) ||
+        typeof payload.holderRef !== ws.StringType ||
+        payload.holderRef.trim().length === ws.Zero ||
+        typeof payload.holderLabel !== ws.StringType ||
+        payload.holderLabel.trim().length === ws.Zero
+      ) {
+        throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.HolderTupleIncomplete);
+      }
+      return Object.freeze({
+        holderKind: payload.holderKind,
+        holderRef: payload.holderRef.trim(),
+        holderLabel: payload.holderLabel.trim(),
+      });
+    }
+    if (hasShorthand) {
+      return WorldStateEntityResolver.resolveHolder(payload.holder, entityContext);
+    }
+    if (required) {
+      throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.HolderRequired);
+    }
+    return null;
+  }
+
+  /**
+   * @param {Record<string, unknown>} payload
+   * @param {boolean} isFrom
+   * @param {Readonly<{characters: ReadonlyArray<object>, encounterNpcs: ReadonlyArray<object>, subjects: ReadonlyArray<object>}>} entityContext
+   * @returns {Readonly<{kind: string, ref: string, label: string}>}
+   * @throws {Error}
+   */
+  #resolveWorldStateEndpoint(payload, isFrom, entityContext) {
+    const ws = Router.#WorldState;
+    const keys = ws.EndpointKeys;
+    const textKey = isFrom ? keys.FromText : keys.ToText;
+    const kindKey = isFrom ? keys.FromKind : keys.ToKind;
+    const refKey = isFrom ? keys.FromRef : keys.ToRef;
+    const labelKey = isFrom ? keys.FromLabel : keys.ToLabel;
+    const hasShorthand = payload[textKey] !== undefined;
+    const hasExplicit =
+      payload[kindKey] !== undefined ||
+      payload[refKey] !== undefined ||
+      payload[labelKey] !== undefined;
+    if (hasShorthand && hasExplicit) {
+      throw this.#createHttpError(
+        ws.Status.BadRequest,
+        `${ws.Messages.InvalidEndpointConflictPrefix}${textKey}${ws.Messages.InvalidEndpointConflictJoin}${kindKey}/${refKey}/${labelKey}${ws.Messages.InvalidEndpointConflictSuffix}`,
+      );
+    }
+    if (hasExplicit) {
+      if (
+        typeof payload[kindKey] !== ws.StringType ||
+        !EntityRefKind.isValid(payload[kindKey]) ||
+        typeof payload[refKey] !== ws.StringType ||
+        payload[refKey].trim().length === ws.Zero ||
+        typeof payload[labelKey] !== ws.StringType ||
+        payload[labelKey].trim().length === ws.Zero
+      ) {
+        throw this.#createHttpError(ws.Status.BadRequest, `${textKey}${ws.Messages.EndpointTupleSuffix}`);
+      }
+      return Object.freeze({
+        kind: payload[kindKey],
+        ref: payload[refKey].trim(),
+        label: payload[labelKey].trim(),
+      });
+    }
+    if (hasShorthand) {
+      return WorldStateEntityResolver.resolveEntity(payload[textKey], entityContext);
+    }
+    throw this.#createHttpError(ws.Status.BadRequest, `${ws.Messages.EndpointRequiredPrefix}${textKey}`);
+  }
+
+  /**
+   * @param {unknown} rawKnowers
+   * @param {Readonly<{characters: ReadonlyArray<object>, encounterNpcs: ReadonlyArray<object>, subjects: ReadonlyArray<object>}>} entityContext
+   * @returns {ReadonlyArray<Readonly<{knowerKind: string, knowerRef: string, knowerLabel: string}>>}
+   * @throws {Error}
+   */
+  #resolveWorldStateKnowers(rawKnowers, entityContext) {
+    const ws = Router.#WorldState;
+    if (!Array.isArray(rawKnowers)) {
+      throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.InvalidKnowersArray);
+    }
+    const resolved = [];
+    const seen = new Set();
+    for (const rawEntry of rawKnowers) {
+      let normalized;
+      if (typeof rawEntry === ws.StringType) {
+        const trimmed = rawEntry.trim();
+        if (trimmed.length === ws.Zero) {
+          throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.InvalidKnowerEntry);
+        }
+        const entity = WorldStateEntityResolver.resolveEntity(trimmed, entityContext);
+        normalized = Object.freeze({
+          knowerKind: entity.kind,
+          knowerRef: entity.ref,
+          knowerLabel: entity.label,
+        });
+      } else if (EncounterConfig.isPlainObject(rawEntry)) {
+        this.#assertAllowedKeys(rawEntry, ws.KnowerKeys, ws.Label.Knower);
+        if (
+          typeof rawEntry.knowerKind !== ws.StringType ||
+          !EntityRefKind.isValid(rawEntry.knowerKind) ||
+          typeof rawEntry.knowerRef !== ws.StringType ||
+          rawEntry.knowerRef.trim().length === ws.Zero ||
+          typeof rawEntry.knowerLabel !== ws.StringType ||
+          rawEntry.knowerLabel.trim().length === ws.Zero
+        ) {
+          throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.InvalidKnowerEntry);
+        }
+        normalized = Object.freeze({
+          knowerKind: rawEntry.knowerKind,
+          knowerRef: rawEntry.knowerRef.trim(),
+          knowerLabel: rawEntry.knowerLabel.trim(),
+        });
+      } else {
+        throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.InvalidKnowerEntry);
+      }
+      const dedupeKey = `${normalized.knowerKind}${ws.Colon}${normalized.knowerRef}`;
+      if (!seen.has(dedupeKey)) {
+        seen.add(dedupeKey);
+        resolved.push(normalized);
+      }
+    }
+    return Object.freeze(resolved);
   }
 
   /**

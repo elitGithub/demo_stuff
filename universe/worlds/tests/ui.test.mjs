@@ -1306,6 +1306,19 @@ const StatusCases = Object.freeze([
   },
 ]);
 
+const WorldStateMockRoutes = Object.freeze({
+  ItemsSegment: 'items',
+  RelationshipsSegment: 'relationships',
+  ItemsSuffix: '/items',
+  RelationshipsSuffix: '/relationships',
+  CampOneItemsPath: '/api/campaigns/camp-1/items',
+  CampOneRelationshipsPath: '/api/campaigns/camp-1/relationships',
+  MigratedTimestamp: '2026-12-18T00:00:00.000Z',
+  Zero: 0,
+  One: 1,
+  PageSize: 20,
+});
+
 /**
  * @param {object} root
  * @returns {Array<string>}
@@ -1447,13 +1460,45 @@ function createBrowserHarness({
         return jsonResponse(200, buildPage([]));
       }
       if (/^GET \/api\/campaigns\/camp-[12]\/memory$/.test(routeKey)) {
-        return jsonResponse(200, {
+        return jsonResponse(HarnessDefaults.OkStatus, {
           ...buildPage([]),
-          section: 'subjects',
+          section: UiConstants.MemorySection.Subjects,
           dirty: false,
-          lastTurnSeq: 0,
-          turnsSinceScribe: 0,
-          counts: { subjects: 0, facts: 0, relations: 0, threads: 0, rulings: 0 },
+          lastTurnSeq: WorldStateMockRoutes.Zero,
+          turnsSinceScribe: WorldStateMockRoutes.Zero,
+          worldStateMigratedAt: WorldStateMockRoutes.MigratedTimestamp,
+          legacyWorldStateCount: WorldStateMockRoutes.Zero,
+          legacyWorldStateCounts: {
+            belongingCount: WorldStateMockRoutes.Zero,
+            relationCount: WorldStateMockRoutes.Zero,
+            total: WorldStateMockRoutes.Zero,
+          },
+          counts: {
+            subjects: WorldStateMockRoutes.Zero,
+            facts: WorldStateMockRoutes.Zero,
+            relations: WorldStateMockRoutes.Zero,
+            threads: WorldStateMockRoutes.Zero,
+            rulings: WorldStateMockRoutes.Zero,
+          },
+        });
+      }
+      if (/^GET \/api\/campaigns\/camp-[12]\/items$/.test(routeKey)) {
+        return jsonResponse(HarnessDefaults.OkStatus, {
+          items: [],
+          total: WorldStateMockRoutes.Zero,
+          page: WorldStateMockRoutes.One,
+          pageSize: WorldStateMockRoutes.PageSize,
+        });
+      }
+      if (/^GET \/api\/campaigns\/camp-[12]\/relationships$/.test(routeKey)) {
+        return jsonResponse(HarnessDefaults.OkStatus, {
+          relationships: [],
+          relationshipsTotal: WorldStateMockRoutes.Zero,
+          pacts: [],
+          pactsTotal: WorldStateMockRoutes.Zero,
+          page: WorldStateMockRoutes.One,
+          pactPage: WorldStateMockRoutes.One,
+          pageSize: WorldStateMockRoutes.PageSize,
         });
       }
       if (/^GET \/api\/campaigns\/camp-[12]\/encounter-npcs$/.test(routeKey)) {
@@ -1631,9 +1676,11 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
       'components/FocusKeeper.mjs',
       'components/GlossaryTab.mjs',
       'components/InspectorDrawer.mjs',
+      'components/ItemsSubTab.mjs',
       'components/LibraryView.mjs',
       'components/LorebookSection.mjs',
       'components/ModelCatalogView.mjs',
+      'components/RelationsSubTab.mjs',
       'components/SceneChangeSummary.mjs',
       'components/SceneImageModal.mjs',
       'components/SceneRibbon.mjs',
@@ -2944,7 +2991,9 @@ describe('Live WorldsServer static serving and WorldsApp boot integration', () =
       ['/components/EncountersTab.mjs', 'application/javascript; charset=utf-8'],
       ['/components/FocusKeeper.mjs', 'application/javascript; charset=utf-8'],
       ['/components/GlossaryTab.mjs', 'application/javascript; charset=utf-8'],
+      ['/components/ItemsSubTab.mjs', 'application/javascript; charset=utf-8'],
       ['/components/ModelCatalogView.mjs', 'application/javascript; charset=utf-8'],
+      ['/components/RelationsSubTab.mjs', 'application/javascript; charset=utf-8'],
       ['/components/SceneChangeSummary.mjs', 'application/javascript; charset=utf-8'],
       ['/components/SceneRibbon.mjs', 'application/javascript; charset=utf-8'],
       ['/components/SceneStyleOptions.mjs', 'application/javascript; charset=utf-8'],
@@ -5623,6 +5672,25 @@ describe('Reply tuning UI: sequential boxes, Thoughts toggle, phase labels, Sett
             lastTurnSeq: 0,
             turnsSinceScribe: 0,
             counts: { subjects: 0, facts: 0, relations: 0, threads: 0, rulings: 0 },
+          });
+        }
+        if (parsed.pathname === WorldStateMockRoutes.CampOneItemsPath) {
+          return jsonResponse(HarnessDefaults.OkStatus, {
+            items: [],
+            total: WorldStateMockRoutes.Zero,
+            page: WorldStateMockRoutes.One,
+            pageSize: WorldStateMockRoutes.PageSize,
+          });
+        }
+        if (parsed.pathname === WorldStateMockRoutes.CampOneRelationshipsPath) {
+          return jsonResponse(HarnessDefaults.OkStatus, {
+            relationships: [],
+            relationshipsTotal: WorldStateMockRoutes.Zero,
+            pacts: [],
+            pactsTotal: WorldStateMockRoutes.Zero,
+            page: WorldStateMockRoutes.One,
+            pactPage: WorldStateMockRoutes.One,
+            pageSize: WorldStateMockRoutes.PageSize,
           });
         }
         if (parsed.pathname === '/api/campaigns/camp-1/turns') {
@@ -18903,6 +18971,37 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
         }
         if (
           record.method === SoloUiSuite.Method.Get &&
+          record.path === `${SoloUiSuite.Route.CampaignsBase}/${SoloUiSuite.CampaignId.Ensemble}${WorldStateMockRoutes.ItemsSuffix}`
+        ) {
+          return {
+            status: SoloUiSuite.Status.Ok,
+            body: {
+              items: [],
+              total: SoloUiSuite.Sample.Zero,
+              page: SoloUiSuite.Sample.One,
+              pageSize: SoloUiSuite.Sample.DefaultLimit,
+            },
+          };
+        }
+        if (
+          record.method === SoloUiSuite.Method.Get &&
+          record.path === `${SoloUiSuite.Route.CampaignsBase}/${SoloUiSuite.CampaignId.Ensemble}${WorldStateMockRoutes.RelationshipsSuffix}`
+        ) {
+          return {
+            status: SoloUiSuite.Status.Ok,
+            body: {
+              relationships: [],
+              relationshipsTotal: SoloUiSuite.Sample.Zero,
+              pacts: [],
+              pactsTotal: SoloUiSuite.Sample.Zero,
+              page: SoloUiSuite.Sample.One,
+              pactPage: SoloUiSuite.Sample.One,
+              pageSize: SoloUiSuite.Sample.DefaultLimit,
+            },
+          };
+        }
+        if (
+          record.method === SoloUiSuite.Method.Get &&
           record.path === `${SoloUiSuite.Route.CampaignsBase}/${SoloUiSuite.CampaignId.Ensemble}${SoloUiSuite.Route.MemorySuffix}`
         ) {
           return {
@@ -24606,6 +24705,23 @@ describe(PINNING_AND_RESET_APP_SUITE.SuiteName, () => {
           lastTurnSeq: suite.Zero,
           turnsSinceScribe: suite.Zero,
           counts: suite.MemoryCounts,
+        },
+      };
+    }
+    if (suffix === WorldStateMockRoutes.ItemsSegment) {
+      return { status: suite.StatusOk, body: { items: [], total: suite.Zero, page: suite.One, pageSize: suite.PageSize } };
+    }
+    if (suffix === WorldStateMockRoutes.RelationshipsSegment) {
+      return {
+        status: suite.StatusOk,
+        body: {
+          relationships: [],
+          relationshipsTotal: suite.Zero,
+          pacts: [],
+          pactsTotal: suite.Zero,
+          page: suite.One,
+          pactPage: suite.One,
+          pageSize: suite.PageSize,
         },
       };
     }
@@ -33371,6 +33487,25 @@ describe(TaskFourAvatarSuite.SuiteName, () => {
             counts: { subjects: 0, facts: 0, relations: 0, threads: 0, rulings: 0 },
           });
         }
+        if (pathname.endsWith(WorldStateMockRoutes.ItemsSuffix) && method === suite.Flag.OkMethodGet) {
+          return jsonResponse(HarnessDefaults.OkStatus, {
+            items: [],
+            total: suite.Number.Zero,
+            page: suite.Number.One,
+            pageSize: suite.Number.One,
+          });
+        }
+        if (pathname.endsWith(WorldStateMockRoutes.RelationshipsSuffix) && method === suite.Flag.OkMethodGet) {
+          return jsonResponse(HarnessDefaults.OkStatus, {
+            relationships: [],
+            relationshipsTotal: suite.Number.Zero,
+            pacts: [],
+            pactsTotal: suite.Number.Zero,
+            page: suite.Number.One,
+            pactPage: suite.Number.One,
+            pageSize: suite.Number.One,
+          });
+        }
         if (pathname.endsWith(suite.Route.BrainSuffix) && method === suite.Flag.OkMethodGet) {
           return jsonResponse(HarnessDefaults.OkStatus, HarnessDefaults.ZeroBrainStatus);
         }
@@ -39361,6 +39496,25 @@ function createCampaignIdentityHarness(initialCampaigns) {
           },
         });
       }
+      if (pathname.endsWith(WorldStateMockRoutes.ItemsSuffix) && method === suite.Method.Get) {
+        return jsonResponse(suite.Number.StatusOk, {
+          items: [],
+          total: suite.Number.Zero,
+          page: suite.Number.One,
+          pageSize: suite.Number.One,
+        });
+      }
+      if (pathname.endsWith(WorldStateMockRoutes.RelationshipsSuffix) && method === suite.Method.Get) {
+        return jsonResponse(suite.Number.StatusOk, {
+          relationships: [],
+          relationshipsTotal: suite.Number.Zero,
+          pacts: [],
+          pactsTotal: suite.Number.Zero,
+          page: suite.Number.One,
+          pactPage: suite.Number.One,
+          pageSize: suite.Number.One,
+        });
+      }
       if (pathname.endsWith(suite.Route.BrainSuffix) && method === suite.Method.Get) {
         return jsonResponse(suite.Number.StatusOk, HarnessDefaults.ZeroBrainStatus);
       }
@@ -43233,5 +43387,1152 @@ describe('RP #34 Task 2: InspectorDrawer fact scope badges on Book & Findings Ac
     drawer.setFindingsPage({ items: [], total: suite.Zero, nextCursor: null });
     drawer.setRulingsPage({ items: sampleItems, total: suite.Five, nextCursor: null });
     assertScopeCards(drawerEl.querySelectorAll(suite.Selector.ItemCard));
+  });
+});
+
+const RP36_TASK4_UI_SUITE = Object.freeze({
+  SuiteName: 'RP #36 Task 4 UI: Book sub-tabs, Memory sections, Migration Banner/Modal, ItemsSubTab, RelationsSubTab, and WorldsApp integration',
+  CampaignId: 'camp-rp36-ui',
+  SoloCampaignId: 'camp-rp36-solo',
+  CampaignTitle: 'RP36 Structured Ledger UI',
+  SoloCampaignTitle: 'RP36 Solo UI',
+  MigratedTimestamp: '2026-12-18T12:00:00.000Z',
+  TabMemory: 'memory',
+  SectionSubjects: 'subjects',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Four: 4,
+  Six: 6,
+  PageSizeOne: 1,
+  PageSizeTwenty: 20,
+  OkStatus: 200,
+  CreatedStatus: 201,
+  MethodGet: 'GET',
+  MethodPost: 'POST',
+  MethodPatch: 'PATCH',
+  MethodDelete: 'DELETE',
+  EventClick: 'click',
+  EventInput: 'input',
+  EventChange: 'change',
+  EventSubmit: 'submit',
+  StyleAttr: 'style',
+  LoadingClass: 'is-loading',
+  ExpectedBookSubTabs: Object.freeze(['Memory', 'Findings', 'Brain']),
+  ExpectedMemorySectionPrefixes: Object.freeze([
+    'Items (',
+    'Relations & Pacts (',
+    'Subjects (',
+    'Facts (',
+    'Threads (',
+    'Rulings (',
+  ]),
+  CharLysandraId: 'char-lys',
+  CharLysandraName: 'Lysandra',
+  CharFrostId: 'char-frost',
+  CharFrostName: 'Frost',
+  ItemIdOne: 'item-1',
+  ItemCodeOne: 'I1',
+  ItemNameCoins: 'Silver coins',
+  ItemQty300: '300 coins',
+  ItemDescCoins: 'Replicated silver coins on the wash-stand',
+  ItemHolderAtticLabel: 'Attic wash-stand',
+  ItemHolderKindPlace: 'place',
+  ItemStatusActive: 'active',
+  ItemStatusConsumed: 'consumed',
+  ItemEndReasonSpent: 'Paid the dock toll',
+  ItemIdTwo: 'item-2',
+  ItemNameLantern: 'Brass lantern',
+  ItemQtyOne: '1 lantern',
+  ItemSplitRemaining: '0',
+  ItemSplitBranchQty1: '50 coins',
+  ItemSplitBranchQty2: '250 coins',
+  ItemSplitBranchNote1: 'Belt pouch',
+  VisibilityHidden: 'hidden',
+  VisibilityPublic: 'public',
+  EntityKindCharacter: 'character',
+  RelIdOne: 'rel-1',
+  RelCodeOne: 'R1',
+  RelStanceOne: 'Wary allies bound by the attic bargain.',
+  RelStanceUpdated: 'Trusted partners sharing one ledger.',
+  PactIdOne: 'pact-1',
+  PactCodeOne: 'P1',
+  PactSummaryOne: 'Divide every silver coin evenly.',
+  PactEndReasonFulfilled: 'Settled at dawn.',
+  PactStatusActive: 'active',
+  PactStatusFulfilled: 'fulfilled',
+  FactIdOne: 'F1',
+  FactIdTwo: 'F2',
+  FactIdThree: 'F3',
+  DupReason: 'Superseded by split coin holdings',
+  MigrationWarning: 'Check split pile before applying.',
+  PreviewingLabel: 'Previewing...',
+  ApplyingLabel: 'Applying...',
+  DismissingLabel: 'Dismissing...',
+  SavingLabel: 'Saving...',
+  ShowingOneOfTwo: 'Showing 1-1 of 2',
+  BelongingCountSnippet: '2 belonging facts',
+  RelationCountSnippet: '1 relation fact',
+  ItemsPathSuffix: '/items',
+  RelationshipsPathSuffix: '/relationships',
+  MemoryPathSuffix: '/memory',
+  MigratePreviewSuffix: '/world-state/migrate/preview',
+  MigrateApplySuffix: '/world-state/migrate/apply',
+  CampaignsPath: '/api/campaigns',
+  EmptyText: '',
+  FixRound: Object.freeze({
+    HolderKindStorage: 'storage',
+    StorageHolderRef: 'character:char-frost:void',
+    StorageHolderLabel: 'Frost (void)',
+    PrefixedPlaceHolder: 'place:Attic wash-stand',
+    PrefixedStorageHolder: 'storage:Frost:void',
+    LoadItemsError: 'Items service unavailable.',
+    LoadRelsError: 'Relationships service unavailable.',
+    ShowingOneOfOne: 'Showing 1-1 of 1',
+    PactIdTwo: 'pact-2',
+    PactCodeTwo: 'P2',
+    PactSummaryTwo: 'Never reveal the vault location.',
+    TurnIdUser: 'turn-u-fb',
+    TurnIdAssistant: 'turn-a-fb',
+    TurnTextUser: 'Inspect the ledger.',
+    TurnTextAssistant: 'Frost sets the coins on the table.',
+    CharRenamedName: 'Lysandra Stormcrown',
+    CharSlug: 'lysandra',
+    DeleteTurnSuffix: '/turns/last',
+    PactsSuffix: '/pacts',
+    CharactersSuffix: '/characters',
+    PageParam: 'page',
+    PactPageParam: 'pactPage',
+    DeleteBtnLabel: 'Delete',
+    EditBtnIdItem1: '#item-edit-btn-item-1',
+    MoveBtnIdItem1: '#item-move-btn-item-1',
+    EditBtnIdItem2: '#item-edit-btn-item-2',
+    MoveBtnIdItem2: '#item-move-btn-item-2',
+    MoveHolderInput: '#items-move-holder',
+    DeleteItem2Btn: '#item-delete-btn-item-2',
+    PactsNextPageBtn: '#pacts-next-page',
+    DeletePact2Btn: '#pact-delete-btn-pact-2',
+    AlertDangerSelector: '.is-danger',
+    ChatViewSelector: '#chat-view',
+    CastTabId: 'cast',
+    CharacterNameInput: '#char-name-input',
+    CharacterFormSelector: 'form',
+    OpenBtnLabel: 'Open',
+    EditCharBtnLabel: 'Edit',
+    HolderField: 'holder',
+    RoleUser: 'user',
+    RoleAssistant: 'assistant',
+    DecimalRadix: 10,
+  }),
+  Selector: Object.freeze({
+    Drawer: '#inspector-drawer',
+    Backdrop: '#drawer-backdrop',
+    ModalRoot: '#modal-root',
+    SubTabMemory: '#drawer-subtab-memory',
+    SubTabFindings: '#drawer-subtab-findings',
+    SubTabBrain: '#drawer-subtab-brain',
+    PillBtn: '.pill-btn',
+    ButtonTag: 'button',
+    ActionRowEnd: '.action-row-end',
+    ModalFooterActions: '.modal-footer-actions',
+    ConfirmModalCard: '.confirm-modal-card',
+    MigrationBanner: '#memory-migration-banner',
+    MigrationPreviewBtn: '#memory-migration-preview-btn',
+    MigrationDismissBtn: '#memory-migration-dismiss-btn',
+    MigrationModal: '#memory-migration-modal',
+    MigrationItemCheck1: '#migration-item-check-1',
+    MigrationRetireCheckF2: '#migration-retire-check-F2',
+    MigrationCancelBtn: '#memory-migration-cancel-btn',
+    MigrationApplyBtn: '#memory-migration-apply-btn',
+    ItemsAddToggle: '#items-add-toggle',
+    ItemsForm: '#items-editor-form',
+    ItemsFormHidden: '#items-form-hidden',
+    ItemsFormPinned: '#items-form-pinned',
+    ItemsFormName: '#items-form-name',
+    ItemsFormHolder: '#items-form-holder',
+    ItemsFormQty: '#items-form-quantity',
+    ItemsFormSave: '#items-form-save',
+    ItemsFormCancel: '#items-form-cancel',
+    ItemsToggleBar: '.world-state-toggle-bar',
+    ItemsRequiredMarker: '.required-marker',
+    ItemsSplitBtn1: '#item-split-btn-item-1',
+    ItemsSplitRemaining: '#items-split-remaining',
+    ItemsSplitBranchHolder0: '#items-split-branch-holder-0',
+    ItemsSplitBranchQty0: '#items-split-branch-qty-0',
+    ItemsSplitBranchNotes0: '#items-split-branch-notes-0',
+    ItemsSplitBranchHolder1: '#items-split-branch-holder-1',
+    ItemsSplitBranchQty1: '#items-split-branch-qty-1',
+    ItemsEndBtn1: '#item-end-btn-item-1',
+    ItemsEndReason: '#items-end-reason',
+    ItemsDeleteBtn1: '#item-delete-btn-item-1',
+    ItemsNextPage: '#items-next-page',
+    RelAddToggle: '#relations-add-toggle',
+    PactAddToggle: '#pacts-add-toggle',
+    RelEditorForm: '#relations-editor-form',
+    RelFormFrom: '#relations-form-from',
+    RelFormTo: '#relations-form-to',
+    RelFormStance: '#relations-form-stance',
+    PactFormSummary: '#pacts-form-summary',
+    RelDeleteBtn1: '#relationship-delete-btn-rel-1',
+    PactEndBtn1: '#pact-end-btn-pact-1',
+    PactEndReason: '#pacts-form-end-reason',
+    PactDeleteBtn1: '#pact-delete-btn-pact-1',
+  }),
+});
+
+describe(RP36_TASK4_UI_SUITE.SuiteName, () => {
+  it('retains Book sub-tabs, renders Memory sections, gates migration banner, and runs Preview/Apply/Dismiss modal with loading states', async () => {
+    const suite = RP36_TASK4_UI_SUITE;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const drawerEl = shell.querySelector(suite.Selector.Drawer);
+    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
+
+    const previewGate = createDeferred();
+    const applyGate = createDeferred();
+    const dismissGate = createDeferred();
+    const appliedPayloads = [];
+    let dismissCount = suite.Zero;
+
+    const drawer = new InspectorDrawer({
+      drawerElement: drawerEl,
+      backdropElement: shell.querySelector(suite.Selector.Backdrop),
+      modalRoot,
+      documentRef,
+      callbacks: {
+        onPreviewWorldStateMigration: async () => await previewGate.promise,
+        onApplyWorldStateMigration: async (payload) => {
+          appliedPayloads.push(payload);
+          return await applyGate.promise;
+        },
+        onDismissWorldStateMigration: async () => {
+          dismissCount += suite.One;
+          return await dismissGate.promise;
+        },
+      },
+    });
+
+    drawer.setCampaign({
+      id: suite.CampaignId,
+      title: suite.CampaignTitle,
+      campaignType: CampaignType.Ensemble,
+      worldStateMigratedAt: suite.MigratedTimestamp,
+      sceneState: { presentIds: [], remoteIds: [] },
+    });
+    drawer.setTab(suite.TabMemory);
+
+    const subTabLabels = [
+      drawerEl.querySelector(suite.Selector.SubTabMemory),
+      drawerEl.querySelector(suite.Selector.SubTabFindings),
+      drawerEl.querySelector(suite.Selector.SubTabBrain),
+    ].map((btn) => btn.textContent.trim());
+    assert.deepEqual(subTabLabels, suite.ExpectedBookSubTabs);
+
+    const pillLabels = drawerEl.querySelectorAll(suite.Selector.PillBtn).map((btn) => btn.textContent.trim());
+    assert.equal(pillLabels.length, suite.Six);
+    for (let idx = suite.Zero; idx < suite.ExpectedMemorySectionPrefixes.length; idx += suite.One) {
+      assert.equal(pillLabels[idx].startsWith(suite.ExpectedMemorySectionPrefixes[idx]), true);
+    }
+
+    drawer.setMemoryPage({
+      section: suite.SectionSubjects,
+      items: [],
+      total: suite.Zero,
+      nextCursor: null,
+      worldStateMigratedAt: suite.MigratedTimestamp,
+      legacyWorldStateCount: suite.Three,
+      legacyWorldStateCounts: { belongingCount: suite.Two, relationCount: suite.One, total: suite.Three },
+      counts: { subjects: suite.Zero, facts: suite.Zero, relations: suite.Zero, threads: suite.Zero, rulings: suite.Zero },
+    });
+    assert.equal(drawerEl.querySelector(suite.Selector.MigrationBanner), null);
+
+    drawer.setCampaign({
+      id: suite.CampaignId,
+      title: suite.CampaignTitle,
+      campaignType: CampaignType.Ensemble,
+      worldStateMigratedAt: null,
+      sceneState: { presentIds: [], remoteIds: [] },
+    });
+    drawer.setMemoryPage({
+      section: suite.SectionSubjects,
+      items: [],
+      total: suite.Zero,
+      nextCursor: null,
+      worldStateMigratedAt: null,
+      legacyWorldStateCount: suite.Zero,
+      legacyWorldStateCounts: { belongingCount: suite.Zero, relationCount: suite.Zero, total: suite.Zero },
+      counts: { subjects: suite.Zero, facts: suite.Zero, relations: suite.Zero, threads: suite.Zero, rulings: suite.Zero },
+    });
+    assert.equal(drawerEl.querySelector(suite.Selector.MigrationBanner), null);
+
+    drawer.setMemoryPage({
+      section: suite.SectionSubjects,
+      items: [],
+      total: suite.Zero,
+      nextCursor: null,
+      worldStateMigratedAt: null,
+      legacyWorldStateCount: suite.Three,
+      legacyWorldStateCounts: { belongingCount: suite.Two, relationCount: suite.One, total: suite.Three },
+      counts: { subjects: suite.Zero, facts: suite.Zero, relations: suite.Zero, threads: suite.Zero, rulings: suite.Zero },
+    });
+    const banner = drawerEl.querySelector(suite.Selector.MigrationBanner);
+    assert.notEqual(banner, null);
+    assert.equal(banner.textContent.includes(suite.BelongingCountSnippet), true);
+    assert.equal(banner.textContent.includes(suite.RelationCountSnippet), true);
+
+    const previewClickPromise = drawerEl
+      .querySelector(suite.Selector.MigrationPreviewBtn)
+      .dispatchEvent(suite.EventClick);
+    const busyPreviewBtn = drawerEl.querySelector(suite.Selector.MigrationPreviewBtn);
+    assert.equal(busyPreviewBtn.textContent, suite.PreviewingLabel);
+    assert.equal(busyPreviewBtn.className.includes(suite.LoadingClass), true);
+    assert.equal(busyPreviewBtn.disabled, true);
+
+    previewGate.resolve({
+      preview: {
+        items: [
+          { name: suite.ItemNameCoins, holderLabel: suite.ItemHolderAtticLabel, quantityText: suite.ItemQty300, visibility: suite.VisibilityPublic, pinned: false },
+          { name: suite.ItemNameLantern, holderLabel: suite.CharLysandraName, quantityText: suite.ItemQtyOne, visibility: suite.VisibilityHidden, pinned: true },
+        ],
+        relationships: [
+          { fromLabel: suite.CharLysandraName, toLabel: suite.CharFrostName, stance: suite.RelStanceOne },
+        ],
+        pacts: [
+          { fromLabel: suite.CharLysandraName, toLabel: suite.CharFrostName, summary: suite.PactSummaryOne },
+        ],
+        retiredFactIds: [suite.FactIdOne, suite.FactIdTwo],
+        flaggedDuplicates: [{ factId: suite.FactIdThree, supersededBy: [suite.FactIdOne], reason: suite.DupReason }],
+        warnings: [suite.MigrationWarning],
+      },
+    });
+    await previewClickPromise;
+
+    const modalEl = modalRoot.querySelector(suite.Selector.MigrationModal);
+    assert.notEqual(modalEl, null);
+    assert.equal(modalEl.textContent.includes(suite.DupReason), true);
+    assert.equal(modalEl.textContent.includes(suite.MigrationWarning), true);
+
+    const footerButtons = modalEl
+      .querySelector(suite.Selector.ModalFooterActions)
+      .querySelectorAll(suite.Selector.ButtonTag);
+    assert.equal(footerButtons.length, suite.Two);
+    assert.equal(footerButtons[suite.Zero].id, suite.Selector.MigrationCancelBtn.slice(suite.One));
+    assert.equal(footerButtons[suite.One].id, suite.Selector.MigrationApplyBtn.slice(suite.One));
+
+    const itemCheck1 = modalEl.querySelector(suite.Selector.MigrationItemCheck1);
+    itemCheck1.checked = false;
+    await itemCheck1.dispatchEvent(suite.EventChange);
+    const retireCheckF2 = modalEl.querySelector(suite.Selector.MigrationRetireCheckF2);
+    retireCheckF2.checked = false;
+    await retireCheckF2.dispatchEvent(suite.EventChange);
+
+    const applyPromise = modalEl.querySelector(suite.Selector.MigrationApplyBtn).dispatchEvent(suite.EventClick);
+    const busyApplyBtn = modalRoot.querySelector(suite.Selector.MigrationApplyBtn);
+    assert.equal(busyApplyBtn.textContent, suite.ApplyingLabel);
+    assert.equal(busyApplyBtn.className.includes(suite.LoadingClass), true);
+    applyGate.resolve({ result: { itemsCreated: suite.One } });
+    await applyPromise;
+
+    assert.equal(appliedPayloads.length, suite.One);
+    assert.equal(appliedPayloads[suite.Zero].items.length, suite.One);
+    assert.equal(appliedPayloads[suite.Zero].items[suite.Zero].name, suite.ItemNameCoins);
+    assert.deepEqual(appliedPayloads[suite.Zero].retiredFactIds, [suite.FactIdOne]);
+    assert.equal(modalRoot.querySelector(suite.Selector.MigrationModal), null);
+
+    const dismissPromise = drawerEl
+      .querySelector(suite.Selector.MigrationDismissBtn)
+      .dispatchEvent(suite.EventClick);
+    const busyDismissBtn = drawerEl.querySelector(suite.Selector.MigrationDismissBtn);
+    assert.equal(busyDismissBtn.textContent, suite.DismissingLabel);
+    dismissGate.resolve({ dismissed: true });
+    await dismissPromise;
+    assert.equal(dismissCount, suite.One);
+  });
+
+  it('enforces Screen Laws on ItemsSubTab and RelationsSubTab forms, split/end/delete flows, and pagination', async () => {
+    const suite = RP36_TASK4_UI_SUITE;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const drawerEl = shell.querySelector(suite.Selector.Drawer);
+
+    const createItemGate = createDeferred();
+    const recorded = {
+      createdItems: [],
+      updatedItems: [],
+      deletedItems: [],
+      loadedItems: [],
+      upsertedRels: [],
+      deletedRels: [],
+      createdPacts: [],
+      updatedPacts: [],
+      deletedPacts: [],
+    };
+
+    const drawer = new InspectorDrawer({
+      drawerElement: drawerEl,
+      backdropElement: shell.querySelector(suite.Selector.Backdrop),
+      documentRef,
+      callbacks: {
+        onLoadItems: async (params) => {
+          recorded.loadedItems.push(params);
+        },
+        onCreateItem: async (payload) => {
+          recorded.createdItems.push(payload);
+          return await createItemGate.promise;
+        },
+        onUpdateItem: async (itemId, patch) => {
+          recorded.updatedItems.push({ itemId, patch });
+          return { item: { id: itemId } };
+        },
+        onRequestDeleteItem: (item) => {
+          recorded.deletedItems.push(item.id);
+        },
+        onLoadRelationships: async () => {},
+        onUpsertRelationship: async (payload) => {
+          recorded.upsertedRels.push(payload);
+          return { relationship: { id: suite.RelIdOne } };
+        },
+        onRequestDeleteRelationship: (rel) => {
+          recorded.deletedRels.push(rel.id);
+        },
+        onCreatePact: async (payload) => {
+          recorded.createdPacts.push(payload);
+          return { pact: { id: suite.PactIdOne } };
+        },
+        onUpdatePact: async (pactId, patch) => {
+          recorded.updatedPacts.push({ pactId, patch });
+          return { pact: { id: pactId } };
+        },
+        onRequestDeletePact: (pact) => {
+          recorded.deletedPacts.push(pact.id);
+        },
+      },
+    });
+
+    drawer.setCampaign({
+      id: suite.CampaignId,
+      title: suite.CampaignTitle,
+      campaignType: CampaignType.Ensemble,
+      worldStateMigratedAt: suite.MigratedTimestamp,
+      sceneState: { presentIds: [], remoteIds: [] },
+    });
+    drawer.setSceneCast([
+      { id: suite.CharLysandraId, name: suite.CharLysandraName, archived: false },
+      { id: suite.CharFrostId, name: suite.CharFrostName, archived: false },
+    ]);
+    drawer.setTab(suite.TabMemory);
+    drawer.setItemsPage({
+      items: [
+        {
+          id: suite.ItemIdOne,
+          code: suite.ItemCodeOne,
+          name: suite.ItemNameCoins,
+          description: suite.ItemDescCoins,
+          quantityText: suite.ItemQty300,
+          holderKind: suite.ItemHolderKindPlace,
+          holderRef: suite.ItemHolderAtticLabel,
+          holderLabel: suite.ItemHolderAtticLabel,
+          status: suite.ItemStatusActive,
+          endReason: suite.EmptyText,
+          visibility: suite.VisibilityHidden,
+          knowers: [{ knowerKind: suite.EntityKindCharacter, knowerRef: suite.CharLysandraId, knowerLabel: suite.CharLysandraName }],
+          pinned: true,
+        },
+      ],
+      total: suite.Two,
+      page: suite.One,
+      pageSize: suite.PageSizeOne,
+    });
+
+    const itemsPill = drawerEl.querySelectorAll(suite.Selector.PillBtn)[suite.Zero];
+    await itemsPill.dispatchEvent(suite.EventClick);
+    assert.equal(drawerEl.textContent.includes(suite.ShowingOneOfTwo), true);
+    assert.equal(drawerEl.textContent.includes(suite.ItemCodeOne), true);
+    assert.equal(drawerEl.textContent.includes(suite.CharLysandraName), true);
+
+    await drawerEl.querySelector(suite.Selector.ItemsAddToggle).dispatchEvent(suite.EventClick);
+    const itemForm = drawerEl.querySelector(suite.Selector.ItemsForm);
+    assert.notEqual(itemForm, null);
+    assert.equal(itemForm.children[suite.One].className.includes(suite.Selector.ItemsToggleBar.slice(suite.One)), true);
+    assert.equal(itemForm.querySelectorAll(suite.Selector.ItemsRequiredMarker).length, suite.Two);
+    const itemFormButtons = itemForm
+      .querySelector(suite.Selector.ActionRowEnd)
+      .querySelectorAll(suite.Selector.ButtonTag);
+    assert.equal(itemFormButtons[suite.Zero].id, suite.Selector.ItemsFormCancel.slice(suite.One));
+    assert.equal(itemFormButtons[suite.One].id, suite.Selector.ItemsFormSave.slice(suite.One));
+
+    const hiddenCheck = itemForm.querySelector(suite.Selector.ItemsFormHidden);
+    hiddenCheck.checked = true;
+    await hiddenCheck.dispatchEvent(suite.EventChange);
+    const pinnedCheck = drawerEl.querySelector(suite.Selector.ItemsFormPinned);
+    pinnedCheck.checked = true;
+    await pinnedCheck.dispatchEvent(suite.EventChange);
+    const nameInput = drawerEl.querySelector(suite.Selector.ItemsFormName);
+    nameInput.value = suite.ItemNameLantern;
+    await nameInput.dispatchEvent(suite.EventInput);
+    const holderInput = drawerEl.querySelector(suite.Selector.ItemsFormHolder);
+    holderInput.value = suite.CharLysandraName;
+    await holderInput.dispatchEvent(suite.EventInput);
+    const qtyInput = drawerEl.querySelector(suite.Selector.ItemsFormQty);
+    qtyInput.value = suite.ItemQtyOne;
+    await qtyInput.dispatchEvent(suite.EventInput);
+
+    const submitAddPromise = drawerEl.querySelector(suite.Selector.ItemsForm).dispatchEvent(suite.EventSubmit);
+    const busySaveBtn = drawerEl.querySelector(suite.Selector.ItemsFormSave);
+    assert.equal(busySaveBtn.textContent, suite.SavingLabel);
+    assert.equal(busySaveBtn.className.includes(suite.LoadingClass), true);
+    createItemGate.resolve({ item: { id: suite.ItemIdTwo } });
+    await submitAddPromise;
+    assert.equal(recorded.createdItems.length, suite.One);
+    assert.equal(recorded.createdItems[suite.Zero].visibility, suite.VisibilityHidden);
+    assert.equal(recorded.createdItems[suite.Zero].pinned, true);
+
+    await drawerEl.querySelector(suite.Selector.ItemsSplitBtn1).dispatchEvent(suite.EventClick);
+    const remainingInput = drawerEl.querySelector(suite.Selector.ItemsSplitRemaining);
+    remainingInput.value = suite.ItemSplitRemaining;
+    await remainingInput.dispatchEvent(suite.EventInput);
+    const b0Holder = drawerEl.querySelector(suite.Selector.ItemsSplitBranchHolder0);
+    b0Holder.value = suite.CharLysandraName;
+    await b0Holder.dispatchEvent(suite.EventInput);
+    const b0Qty = drawerEl.querySelector(suite.Selector.ItemsSplitBranchQty0);
+    b0Qty.value = suite.ItemSplitBranchQty1;
+    await b0Qty.dispatchEvent(suite.EventInput);
+    const b0Notes = drawerEl.querySelector(suite.Selector.ItemsSplitBranchNotes0);
+    b0Notes.value = suite.ItemSplitBranchNote1;
+    await b0Notes.dispatchEvent(suite.EventInput);
+    const b1Holder = drawerEl.querySelector(suite.Selector.ItemsSplitBranchHolder1);
+    b1Holder.value = suite.CharFrostName;
+    await b1Holder.dispatchEvent(suite.EventInput);
+    const b1Qty = drawerEl.querySelector(suite.Selector.ItemsSplitBranchQty1);
+    b1Qty.value = suite.ItemSplitBranchQty2;
+    await b1Qty.dispatchEvent(suite.EventInput);
+    await drawerEl.querySelector(suite.Selector.ItemsForm).dispatchEvent(suite.EventSubmit);
+    assert.equal(recorded.updatedItems.length, suite.One);
+    assert.equal(recorded.updatedItems[suite.Zero].patch.split.branches.length, suite.Two);
+
+    await drawerEl.querySelector(suite.Selector.ItemsEndBtn1).dispatchEvent(suite.EventClick);
+    const endReasonInput = drawerEl.querySelector(suite.Selector.ItemsEndReason);
+    endReasonInput.value = suite.ItemEndReasonSpent;
+    await endReasonInput.dispatchEvent(suite.EventInput);
+    await drawerEl.querySelector(suite.Selector.ItemsForm).dispatchEvent(suite.EventSubmit);
+    assert.equal(recorded.updatedItems[suite.One].patch.status, suite.ItemStatusConsumed);
+
+    await drawerEl.querySelector(suite.Selector.ItemsDeleteBtn1).dispatchEvent(suite.EventClick);
+    assert.deepEqual(recorded.deletedItems, [suite.ItemIdOne]);
+
+    await drawerEl.querySelector(suite.Selector.ItemsNextPage).dispatchEvent(suite.EventClick);
+    assert.equal(recorded.loadedItems[recorded.loadedItems.length - suite.One].page, suite.Two);
+
+    drawer.setRelationshipsData({
+      relationships: [
+        {
+          id: suite.RelIdOne,
+          code: suite.RelCodeOne,
+          fromKind: suite.EntityKindCharacter,
+          fromRef: suite.CharLysandraId,
+          fromLabel: suite.CharLysandraName,
+          toKind: suite.EntityKindCharacter,
+          toRef: suite.CharFrostId,
+          toLabel: suite.CharFrostName,
+          stance: suite.RelStanceOne,
+          visibility: suite.VisibilityHidden,
+          knowers: [{ knowerKind: suite.EntityKindCharacter, knowerRef: suite.CharLysandraId, knowerLabel: suite.CharLysandraName }],
+          pinned: true,
+        },
+      ],
+      relationshipsTotal: suite.One,
+      pacts: [
+        {
+          id: suite.PactIdOne,
+          code: suite.PactCodeOne,
+          fromKind: suite.EntityKindCharacter,
+          fromRef: suite.CharLysandraId,
+          fromLabel: suite.CharLysandraName,
+          toKind: suite.EntityKindCharacter,
+          toRef: suite.CharFrostId,
+          toLabel: suite.CharFrostName,
+          summary: suite.PactSummaryOne,
+          status: suite.PactStatusActive,
+          endReason: suite.EmptyText,
+          visibility: suite.VisibilityPublic,
+          knowers: [],
+          pinned: false,
+        },
+      ],
+      pactsTotal: suite.One,
+      page: suite.One,
+      pactPage: suite.One,
+      pageSize: suite.PageSizeTwenty,
+    });
+
+    const relsPill = drawerEl.querySelectorAll(suite.Selector.PillBtn)[suite.One];
+    await relsPill.dispatchEvent(suite.EventClick);
+    assert.equal(drawerEl.textContent.includes(suite.RelCodeOne), true);
+    assert.equal(drawerEl.textContent.includes(suite.PactCodeOne), true);
+
+    await drawerEl.querySelector(suite.Selector.RelAddToggle).dispatchEvent(suite.EventClick);
+    const relForm = drawerEl.querySelector(suite.Selector.RelEditorForm);
+    assert.equal(relForm.children[suite.One].className.includes(suite.Selector.ItemsToggleBar.slice(suite.One)), true);
+    assert.equal(relForm.querySelectorAll(suite.Selector.ItemsRequiredMarker).length, suite.Three);
+    const fromIn = relForm.querySelector(suite.Selector.RelFormFrom);
+    fromIn.value = suite.CharLysandraName;
+    await fromIn.dispatchEvent(suite.EventInput);
+    const toIn = relForm.querySelector(suite.Selector.RelFormTo);
+    toIn.value = suite.CharFrostName;
+    await toIn.dispatchEvent(suite.EventInput);
+    const stanceIn = relForm.querySelector(suite.Selector.RelFormStance);
+    stanceIn.value = suite.RelStanceUpdated;
+    await stanceIn.dispatchEvent(suite.EventInput);
+    await relForm.dispatchEvent(suite.EventSubmit);
+    assert.equal(recorded.upsertedRels.length, suite.One);
+    assert.equal(recorded.upsertedRels[suite.Zero].stance, suite.RelStanceUpdated);
+
+    await drawerEl.querySelector(suite.Selector.PactAddToggle).dispatchEvent(suite.EventClick);
+    const pactForm = drawerEl.querySelector(suite.Selector.RelEditorForm);
+    const pFrom = pactForm.querySelector(suite.Selector.RelFormFrom);
+    pFrom.value = suite.CharLysandraName;
+    await pFrom.dispatchEvent(suite.EventInput);
+    const pTo = pactForm.querySelector(suite.Selector.RelFormTo);
+    pTo.value = suite.CharFrostName;
+    await pTo.dispatchEvent(suite.EventInput);
+    const pSummary = pactForm.querySelector(suite.Selector.PactFormSummary);
+    pSummary.value = suite.PactSummaryOne;
+    await pSummary.dispatchEvent(suite.EventInput);
+    await pactForm.dispatchEvent(suite.EventSubmit);
+    assert.equal(recorded.createdPacts.length, suite.One);
+
+    await drawerEl.querySelector(suite.Selector.PactEndBtn1).dispatchEvent(suite.EventClick);
+    const pactEndReason = drawerEl.querySelector(suite.Selector.PactEndReason);
+    pactEndReason.value = suite.PactEndReasonFulfilled;
+    await pactEndReason.dispatchEvent(suite.EventInput);
+    await drawerEl.querySelector(suite.Selector.RelEditorForm).dispatchEvent(suite.EventSubmit);
+    assert.equal(recorded.updatedPacts.length, suite.One);
+    assert.equal(recorded.updatedPacts[suite.Zero].patch.status, suite.PactStatusFulfilled);
+
+    await drawerEl.querySelector(suite.Selector.RelDeleteBtn1).dispatchEvent(suite.EventClick);
+    await drawerEl.querySelector(suite.Selector.PactDeleteBtn1).dispatchEvent(suite.EventClick);
+    assert.deepEqual(recorded.deletedRels, [suite.RelIdOne]);
+    assert.deepEqual(recorded.deletedPacts, [suite.PactIdOne]);
+
+    for (const element of drawerEl.querySelectorAll(suite.Selector.ButtonTag)) {
+      assert.equal(element.getAttribute(suite.StyleAttr), null);
+    }
+  });
+
+  it('wires WorldsApp load, migration apply, CRUD + ConfirmModal deletes, and skips world-state fetches for Solo campaigns', async () => {
+    const suite = RP36_TASK4_UI_SUITE;
+    let migratedAt = null;
+    let storedItems = [];
+    let storedRels = [];
+    let storedPacts = [];
+
+    const harness = createBrowserHarness({
+      secondCampaign: true,
+      routeOverride: async (record) => {
+        if (record.method === suite.MethodGet && record.path === suite.CampaignsPath) {
+          return jsonAnswer(
+            buildPage([
+              { ...BrowserCampaign, worldStateMigratedAt: migratedAt },
+              {
+                ...BrowserCampaign,
+                id: HarnessDefaults.SecondCampaignId,
+                title: suite.SoloCampaignTitle,
+                campaignType: CampaignType.Solo,
+                worldStateMigratedAt: suite.MigratedTimestamp,
+              },
+            ]),
+          );
+        }
+        if (record.method === suite.MethodGet && record.path === `${suite.CampaignsPath}/${BrowserCampaign.id}${suite.MemoryPathSuffix}`) {
+          return jsonAnswer({
+            ...buildPage([]),
+            section: suite.SectionSubjects,
+            dirty: false,
+            lastTurnSeq: suite.Zero,
+            turnsSinceScribe: suite.Zero,
+            worldStateMigratedAt: migratedAt,
+            legacyWorldStateCount: migratedAt === null ? suite.Two : suite.Zero,
+            legacyWorldStateCounts: migratedAt === null
+              ? { belongingCount: suite.One, relationCount: suite.One, total: suite.Two }
+              : { belongingCount: suite.Zero, relationCount: suite.Zero, total: suite.Zero },
+            counts: { subjects: suite.Zero, facts: suite.Zero, relations: suite.Zero, threads: suite.Zero, rulings: suite.Zero },
+          });
+        }
+        if (record.method === suite.MethodGet && record.path === `${suite.CampaignsPath}/${BrowserCampaign.id}${suite.ItemsPathSuffix}`) {
+          return jsonAnswer({ items: storedItems, total: storedItems.length, page: suite.One, pageSize: suite.PageSizeTwenty });
+        }
+        if (record.method === suite.MethodGet && record.path === `${suite.CampaignsPath}/${BrowserCampaign.id}${suite.RelationshipsPathSuffix}`) {
+          return jsonAnswer({
+            relationships: storedRels,
+            relationshipsTotal: storedRels.length,
+            pacts: storedPacts,
+            pactsTotal: storedPacts.length,
+            page: suite.One,
+            pactPage: suite.One,
+            pageSize: suite.PageSizeTwenty,
+          });
+        }
+        if (record.method === suite.MethodPost && record.path === `${suite.CampaignsPath}/${BrowserCampaign.id}${suite.MigratePreviewSuffix}`) {
+          return jsonAnswer({
+            preview: {
+              items: [{ name: suite.ItemNameCoins, holderLabel: suite.ItemHolderAtticLabel, quantityText: suite.ItemQty300 }],
+              relationships: [{ fromLabel: suite.CharLysandraName, toLabel: suite.CharFrostName, stance: suite.RelStanceOne }],
+              pacts: [{ fromLabel: suite.CharLysandraName, toLabel: suite.CharFrostName, summary: suite.PactSummaryOne }],
+              retiredFactIds: [suite.FactIdOne],
+              flaggedDuplicates: [],
+              warnings: [],
+            },
+          });
+        }
+        if (record.method === suite.MethodPost && record.path === `${suite.CampaignsPath}/${BrowserCampaign.id}${suite.MigrateApplySuffix}`) {
+          migratedAt = suite.MigratedTimestamp;
+          storedItems = [
+            {
+              id: suite.ItemIdOne,
+              code: suite.ItemCodeOne,
+              name: suite.ItemNameCoins,
+              description: suite.EmptyText,
+              quantityText: suite.ItemQty300,
+              holderKind: suite.ItemHolderKindPlace,
+              holderRef: suite.ItemHolderAtticLabel,
+              holderLabel: suite.ItemHolderAtticLabel,
+              status: suite.ItemStatusActive,
+              endReason: suite.EmptyText,
+              visibility: suite.VisibilityPublic,
+              knowers: [],
+              pinned: false,
+            },
+          ];
+          storedRels = [
+            {
+              id: suite.RelIdOne,
+              code: suite.RelCodeOne,
+              fromKind: suite.EntityKindCharacter,
+              fromRef: suite.CharLysandraId,
+              fromLabel: suite.CharLysandraName,
+              toKind: suite.EntityKindCharacter,
+              toRef: suite.CharFrostId,
+              toLabel: suite.CharFrostName,
+              stance: suite.RelStanceOne,
+              visibility: suite.VisibilityPublic,
+              knowers: [],
+              pinned: false,
+            },
+          ];
+          storedPacts = [
+            {
+              id: suite.PactIdOne,
+              code: suite.PactCodeOne,
+              fromKind: suite.EntityKindCharacter,
+              fromRef: suite.CharLysandraId,
+              fromLabel: suite.CharLysandraName,
+              toKind: suite.EntityKindCharacter,
+              toRef: suite.CharFrostId,
+              toLabel: suite.CharFrostName,
+              summary: suite.PactSummaryOne,
+              status: suite.PactStatusActive,
+              endReason: suite.EmptyText,
+              visibility: suite.VisibilityPublic,
+              knowers: [],
+              pinned: false,
+            },
+          ];
+          return jsonAnswer({
+            result: { itemsCreated: suite.One, relationshipsUpserted: suite.One, pactsCreated: suite.One, retiredFactCount: suite.One, worldStateMigratedAt: migratedAt },
+            campaign: { ...BrowserCampaign, worldStateMigratedAt: migratedAt },
+          });
+        }
+        if (record.method === suite.MethodDelete && record.path === `${suite.CampaignsPath}/${BrowserCampaign.id}${suite.ItemsPathSuffix}/${suite.ItemIdOne}`) {
+          storedItems = [];
+          return jsonAnswer({ deleted: true });
+        }
+        return null;
+      },
+    });
+
+    await harness.app.init();
+    const drawerEl = harness.shell.querySelector(suite.Selector.Drawer);
+    const modalRoot = harness.shell.querySelector(suite.Selector.ModalRoot);
+    await openDrawerTab(harness, suite.TabMemory);
+
+    assert.notEqual(drawerEl.querySelector(suite.Selector.MigrationBanner), null);
+    await drawerEl.querySelector(suite.Selector.MigrationPreviewBtn).dispatchEvent(suite.EventClick);
+    assert.notEqual(modalRoot.querySelector(suite.Selector.MigrationModal), null);
+    await modalRoot.querySelector(suite.Selector.MigrationApplyBtn).dispatchEvent(suite.EventClick);
+    await settleApp();
+
+    assert.equal(drawerEl.querySelector(suite.Selector.MigrationBanner), null);
+    const itemsPill = drawerEl.querySelectorAll(suite.Selector.PillBtn)[suite.Zero];
+    await itemsPill.dispatchEvent(suite.EventClick);
+    assert.equal(drawerEl.textContent.includes(suite.ItemNameCoins), true);
+
+    await drawerEl.querySelector(suite.Selector.ItemsDeleteBtn1).dispatchEvent(suite.EventClick);
+    const confirmButtons = modalRoot
+      .querySelector(suite.Selector.ConfirmModalCard)
+      .querySelector(suite.Selector.ModalFooterActions)
+      .querySelectorAll(suite.Selector.ButtonTag);
+    assert.equal(confirmButtons.length, suite.Two);
+    await confirmButtons[suite.One].dispatchEvent(suite.EventClick);
+    await settleApp();
+    assert.equal(storedItems.length, suite.Zero);
+
+    await harness.app.selectCampaign(HarnessDefaults.SecondCampaignId);
+    await settleApp();
+    const soloWorldStateRequests = harness.requests.filter(
+      (req) =>
+        req.path === `${suite.CampaignsPath}/${HarnessDefaults.SecondCampaignId}${suite.ItemsPathSuffix}` ||
+        req.path === `${suite.CampaignsPath}/${HarnessDefaults.SecondCampaignId}${suite.RelationshipsPathSuffix}`,
+    );
+    assert.equal(soloWorldStateRequests.length, suite.Zero);
+    assert.deepEqual(harness.unexpected, []);
+  });
+
+  it('Fix round: prefills place: and storage: prefixes on Edit/Move, handles section-pill loading/errors, clamps empty page 2+, and refreshes on turn rollback and character rename', async () => {
+    const suite = RP36_TASK4_UI_SUITE;
+    const fix = suite.FixRound;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const drawerEl = shell.querySelector(suite.Selector.Drawer);
+
+    const updatedItems = [];
+    const itemsLoadGate = createDeferred();
+    let shouldFailItemsLoad = false;
+    let shouldFailRelsLoad = false;
+
+    const drawer = new InspectorDrawer({
+      drawerElement: drawerEl,
+      backdropElement: shell.querySelector(suite.Selector.Backdrop),
+      documentRef,
+      callbacks: {
+        onLoadItems: async () => {
+          if (shouldFailItemsLoad) {
+            await itemsLoadGate.promise;
+            throw new Error(fix.LoadItemsError);
+          }
+        },
+        onLoadRelationships: async () => {
+          if (shouldFailRelsLoad) {
+            throw new Error(fix.LoadRelsError);
+          }
+        },
+        onUpdateItem: async (itemId, patch) => {
+          updatedItems.push({ itemId, patch });
+          return { item: { id: itemId } };
+        },
+      },
+    });
+
+    drawer.setCampaign({
+      id: suite.CampaignId,
+      title: suite.CampaignTitle,
+      campaignType: CampaignType.Ensemble,
+      worldStateMigratedAt: suite.MigratedTimestamp,
+      sceneState: { presentIds: [], remoteIds: [] },
+    });
+    drawer.setTab(suite.TabMemory);
+
+    drawer.setItemsPage({
+      items: [
+        {
+          id: suite.ItemIdOne,
+          code: suite.ItemCodeOne,
+          name: suite.ItemNameCoins,
+          description: suite.ItemDescCoins,
+          quantityText: suite.ItemQty300,
+          holderKind: suite.ItemHolderKindPlace,
+          holderRef: suite.ItemHolderAtticLabel,
+          holderLabel: suite.ItemHolderAtticLabel,
+          status: suite.ItemStatusActive,
+          endReason: suite.EmptyText,
+          visibility: suite.VisibilityPublic,
+          knowers: [],
+          pinned: false,
+        },
+        {
+          id: suite.ItemIdTwo,
+          code: suite.ItemCodeOne,
+          name: suite.ItemNameLantern,
+          description: suite.EmptyText,
+          quantityText: suite.ItemQtyOne,
+          holderKind: fix.HolderKindStorage,
+          holderRef: fix.StorageHolderRef,
+          holderLabel: fix.StorageHolderLabel,
+          status: suite.ItemStatusActive,
+          endReason: suite.EmptyText,
+          visibility: suite.VisibilityPublic,
+          knowers: [],
+          pinned: false,
+        },
+      ],
+      total: suite.Two,
+      page: suite.One,
+      pageSize: suite.PageSizeTwenty,
+    });
+
+    shouldFailItemsLoad = true;
+    const itemsPill = drawerEl.querySelectorAll(suite.Selector.PillBtn)[suite.Zero];
+    const itemsLoadPromise = itemsPill.dispatchEvent(suite.EventClick);
+    assert.equal(drawerEl.querySelector(suite.Selector.ItemsAddToggle) !== null, true);
+    itemsLoadGate.resolve();
+    await itemsLoadPromise;
+    assert.notEqual(drawerEl.querySelector(fix.AlertDangerSelector), null);
+    assert.equal(drawerEl.textContent.includes(fix.LoadItemsError), true);
+
+    shouldFailRelsLoad = true;
+    const relsPill = drawerEl.querySelectorAll(suite.Selector.PillBtn)[suite.One];
+    await relsPill.dispatchEvent(suite.EventClick);
+    assert.notEqual(drawerEl.querySelector(fix.AlertDangerSelector), null);
+    assert.equal(drawerEl.textContent.includes(fix.LoadRelsError), true);
+
+    shouldFailItemsLoad = false;
+    await drawerEl.querySelectorAll(suite.Selector.PillBtn)[suite.Zero].dispatchEvent(suite.EventClick);
+
+    await drawerEl.querySelector(fix.EditBtnIdItem1).dispatchEvent(suite.EventClick);
+    assert.equal(drawerEl.querySelector(suite.Selector.ItemsFormHolder).value, fix.PrefixedPlaceHolder);
+    await drawerEl.querySelector(suite.Selector.ItemsForm).dispatchEvent(suite.EventSubmit);
+    assert.equal(Object.hasOwn(updatedItems[suite.Zero].patch, fix.HolderField), false);
+
+    await drawerEl.querySelector(fix.MoveBtnIdItem1).dispatchEvent(suite.EventClick);
+    assert.equal(drawerEl.querySelector(fix.MoveHolderInput).value, fix.PrefixedPlaceHolder);
+    await drawerEl.querySelector(suite.Selector.ItemsForm).dispatchEvent(suite.EventSubmit);
+    assert.equal(updatedItems[suite.One].patch.holder, fix.PrefixedPlaceHolder);
+
+    await drawerEl.querySelector(fix.EditBtnIdItem2).dispatchEvent(suite.EventClick);
+    assert.equal(drawerEl.querySelector(suite.Selector.ItemsFormHolder).value, fix.PrefixedStorageHolder);
+    await drawerEl.querySelector(suite.Selector.ItemsForm).dispatchEvent(suite.EventSubmit);
+    assert.equal(Object.hasOwn(updatedItems[suite.Two].patch, fix.HolderField), false);
+
+    await drawerEl.querySelector(fix.MoveBtnIdItem2).dispatchEvent(suite.EventClick);
+    assert.equal(drawerEl.querySelector(fix.MoveHolderInput).value, fix.PrefixedStorageHolder);
+    await drawerEl.querySelector(suite.Selector.ItemsForm).dispatchEvent(suite.EventSubmit);
+    assert.equal(updatedItems[suite.Three].patch.holder, fix.PrefixedStorageHolder);
+
+    let pagedItems = [
+      {
+        id: suite.ItemIdOne,
+        code: suite.ItemCodeOne,
+        name: suite.ItemNameCoins,
+        description: suite.EmptyText,
+        quantityText: suite.ItemQty300,
+        holderKind: suite.ItemHolderKindPlace,
+        holderRef: suite.ItemHolderAtticLabel,
+        holderLabel: suite.ItemHolderAtticLabel,
+        status: suite.ItemStatusActive,
+        endReason: suite.EmptyText,
+        visibility: suite.VisibilityPublic,
+        knowers: [],
+        pinned: false,
+      },
+      {
+        id: suite.ItemIdTwo,
+        code: suite.ItemCodeOne,
+        name: suite.ItemNameLantern,
+        description: suite.EmptyText,
+        quantityText: suite.ItemQtyOne,
+        holderKind: fix.HolderKindStorage,
+        holderRef: fix.StorageHolderRef,
+        holderLabel: fix.StorageHolderLabel,
+        status: suite.ItemStatusActive,
+        endReason: suite.EmptyText,
+        visibility: suite.VisibilityPublic,
+        knowers: [],
+        pinned: false,
+      },
+    ];
+    let pagedPacts = [
+      {
+        id: suite.PactIdOne,
+        code: suite.PactCodeOne,
+        fromKind: suite.EntityKindCharacter,
+        fromRef: suite.CharLysandraId,
+        fromLabel: suite.CharLysandraName,
+        toKind: suite.EntityKindCharacter,
+        toRef: suite.CharFrostId,
+        toLabel: suite.CharFrostName,
+        summary: suite.PactSummaryOne,
+        status: suite.PactStatusActive,
+        endReason: suite.EmptyText,
+        visibility: suite.VisibilityPublic,
+        knowers: [],
+        pinned: false,
+      },
+      {
+        id: fix.PactIdTwo,
+        code: fix.PactCodeTwo,
+        fromKind: suite.EntityKindCharacter,
+        fromRef: suite.CharLysandraId,
+        fromLabel: suite.CharLysandraName,
+        toKind: suite.EntityKindCharacter,
+        toRef: suite.CharFrostId,
+        toLabel: suite.CharFrostName,
+        summary: fix.PactSummaryTwo,
+        status: suite.PactStatusActive,
+        endReason: suite.EmptyText,
+        visibility: suite.VisibilityPublic,
+        knowers: [],
+        pinned: false,
+      },
+    ];
+    const castRecord = {
+      id: suite.CharLysandraId,
+      campaignId: BrowserCampaign.id,
+      slug: fix.CharSlug,
+      name: suite.CharLysandraName,
+      tier: CharacterTier.Main,
+      isPlayer: true,
+      archived: false,
+      card: CharacterCard.empty(),
+    };
+    const sampleTurns = [
+      {
+        id: fix.TurnIdUser,
+        seq: suite.One,
+        role: fix.RoleUser,
+        rawText: fix.TurnTextUser,
+        beats: [],
+      },
+      {
+        id: fix.TurnIdAssistant,
+        seq: suite.Two,
+        role: fix.RoleAssistant,
+        rawText: fix.TurnTextAssistant,
+        beats: [],
+      },
+    ];
+
+    const appHarness = createBrowserHarness({
+      castItems: [castRecord],
+      turnsByCampaign: { [BrowserCampaign.id]: sampleTurns },
+      routeOverride: async (record) => {
+        if (record.method === suite.MethodGet && record.path === `${suite.CampaignsPath}/${BrowserCampaign.id}${suite.ItemsPathSuffix}`) {
+          const reqPage = Number.parseInt(record.search.get(fix.PageParam) ?? String(suite.One), fix.DecimalRadix);
+          const slice = pagedItems.slice(reqPage - suite.One, reqPage);
+          return jsonAnswer({
+            items: slice,
+            total: pagedItems.length,
+            page: reqPage,
+            pageSize: suite.PageSizeOne,
+          });
+        }
+        if (record.method === suite.MethodDelete && record.path === `${suite.CampaignsPath}/${BrowserCampaign.id}${suite.ItemsPathSuffix}/${suite.ItemIdTwo}`) {
+          pagedItems = pagedItems.filter((item) => item.id !== suite.ItemIdTwo);
+          return jsonAnswer({ deleted: true });
+        }
+        if (record.method === suite.MethodGet && record.path === `${suite.CampaignsPath}/${BrowserCampaign.id}${suite.RelationshipsPathSuffix}`) {
+          const reqPactPage = Number.parseInt(record.search.get(fix.PactPageParam) ?? String(suite.One), fix.DecimalRadix);
+          const pactSlice = pagedPacts.slice(reqPactPage - suite.One, reqPactPage);
+          return jsonAnswer({
+            relationships: [],
+            relationshipsTotal: suite.Zero,
+            pacts: pactSlice,
+            pactsTotal: pagedPacts.length,
+            page: suite.One,
+            pactPage: reqPactPage,
+            pageSize: suite.PageSizeOne,
+          });
+        }
+        if (record.method === suite.MethodDelete && record.path === `${suite.CampaignsPath}/${BrowserCampaign.id}${fix.PactsSuffix}/${fix.PactIdTwo}`) {
+          pagedPacts = pagedPacts.filter((pact) => pact.id !== fix.PactIdTwo);
+          return jsonAnswer({ deleted: true });
+        }
+        if (record.method === suite.MethodDelete && record.path === `${suite.CampaignsPath}/${BrowserCampaign.id}${fix.DeleteTurnSuffix}`) {
+          return jsonAnswer({
+            deletedUserTurnId: fix.TurnIdUser,
+            deletedAssistantTurnId: fix.TurnIdAssistant,
+            restoredSceneState: BrowserCampaign.sceneState,
+            restoredEncounterNpcs: [],
+            restoredHooks: [],
+          });
+        }
+        if (record.method === suite.MethodGet && record.path === `${suite.CampaignsPath}/${BrowserCampaign.id}${fix.CharactersSuffix}/${suite.CharLysandraId}`) {
+          return jsonAnswer(castRecord);
+        }
+        if (record.method === suite.MethodPatch && record.path === `${suite.CampaignsPath}/${BrowserCampaign.id}${fix.CharactersSuffix}/${suite.CharLysandraId}`) {
+          castRecord.name = fix.CharRenamedName;
+          return jsonAnswer({ ...castRecord });
+        }
+        return null;
+      },
+    });
+
+    await appHarness.app.init();
+    const appDrawerEl = appHarness.shell.querySelector(suite.Selector.Drawer);
+    const appModalRoot = appHarness.shell.querySelector(suite.Selector.ModalRoot);
+    await openDrawerTab(appHarness, suite.TabMemory);
+
+    await appDrawerEl.querySelectorAll(suite.Selector.PillBtn)[suite.Zero].dispatchEvent(suite.EventClick);
+    await appDrawerEl.querySelector(suite.Selector.ItemsNextPage).dispatchEvent(suite.EventClick);
+    assert.equal(appDrawerEl.textContent.includes(suite.ItemNameLantern), true);
+
+    await appDrawerEl.querySelector(fix.DeleteItem2Btn).dispatchEvent(suite.EventClick);
+    const itemConfirmBtns = appModalRoot
+      .querySelector(suite.Selector.ConfirmModalCard)
+      .querySelector(suite.Selector.ModalFooterActions)
+      .querySelectorAll(suite.Selector.ButtonTag);
+    await itemConfirmBtns[suite.One].dispatchEvent(suite.EventClick);
+    await settleApp();
+    assert.equal(appDrawerEl.textContent.includes(suite.ItemNameCoins), true);
+    assert.equal(appDrawerEl.textContent.includes(fix.ShowingOneOfOne), true);
+
+    await appDrawerEl.querySelectorAll(suite.Selector.PillBtn)[suite.One].dispatchEvent(suite.EventClick);
+    await appDrawerEl.querySelector(fix.PactsNextPageBtn).dispatchEvent(suite.EventClick);
+    assert.equal(appDrawerEl.textContent.includes(fix.PactSummaryTwo), true);
+
+    await appDrawerEl.querySelector(fix.DeletePact2Btn).dispatchEvent(suite.EventClick);
+    const pactConfirmBtns = appModalRoot
+      .querySelector(suite.Selector.ConfirmModalCard)
+      .querySelector(suite.Selector.ModalFooterActions)
+      .querySelectorAll(suite.Selector.ButtonTag);
+    await pactConfirmBtns[suite.One].dispatchEvent(suite.EventClick);
+    await settleApp();
+    assert.equal(appDrawerEl.textContent.includes(suite.PactSummaryOne), true);
+    assert.equal(appDrawerEl.textContent.includes(fix.ShowingOneOfOne), true);
+
+    const itemsCountBeforeTurnDelete = appHarness.requests.filter(
+      (req) => req.method === suite.MethodGet && req.path === `${suite.CampaignsPath}/${BrowserCampaign.id}${suite.ItemsPathSuffix}`,
+    ).length;
+    const relsCountBeforeTurnDelete = appHarness.requests.filter(
+      (req) => req.method === suite.MethodGet && req.path === `${suite.CampaignsPath}/${BrowserCampaign.id}${suite.RelationshipsPathSuffix}`,
+    ).length;
+
+    const chatEl = appHarness.shell.querySelector(fix.ChatViewSelector);
+    const deleteTurnBtn = buttonsLabelled(chatEl, fix.DeleteBtnLabel)[suite.Zero];
+    await deleteTurnBtn.dispatchEvent(suite.EventClick);
+    const turnConfirmBtns = appModalRoot
+      .querySelector(suite.Selector.ConfirmModalCard)
+      .querySelector(suite.Selector.ModalFooterActions)
+      .querySelectorAll(suite.Selector.ButtonTag);
+    await turnConfirmBtns[suite.One].dispatchEvent(suite.EventClick);
+    await settleApp();
+
+    const itemsCountAfterTurnDelete = appHarness.requests.filter(
+      (req) => req.method === suite.MethodGet && req.path === `${suite.CampaignsPath}/${BrowserCampaign.id}${suite.ItemsPathSuffix}`,
+    ).length;
+    const relsCountAfterTurnDelete = appHarness.requests.filter(
+      (req) => req.method === suite.MethodGet && req.path === `${suite.CampaignsPath}/${BrowserCampaign.id}${suite.RelationshipsPathSuffix}`,
+    ).length;
+    assert.equal(itemsCountAfterTurnDelete > itemsCountBeforeTurnDelete, true);
+    assert.equal(relsCountAfterTurnDelete > relsCountBeforeTurnDelete, true);
+
+    await openDrawerTab(appHarness, fix.CastTabId);
+    await buttonsLabelled(appDrawerEl, fix.OpenBtnLabel)[suite.Zero].dispatchEvent(suite.EventClick);
+    await settleApp();
+    await buttonsLabelled(appModalRoot, fix.EditCharBtnLabel)[suite.Zero].dispatchEvent(suite.EventClick);
+    const charNameInput = appModalRoot.querySelector(fix.CharacterNameInput);
+    charNameInput.value = fix.CharRenamedName;
+    await charNameInput.dispatchEvent(suite.EventInput);
+    await appModalRoot.querySelector(fix.CharacterFormSelector).dispatchEvent(suite.EventSubmit);
+    await settleApp();
+
+    const itemsCountAfterRename = appHarness.requests.filter(
+      (req) => req.method === suite.MethodGet && req.path === `${suite.CampaignsPath}/${BrowserCampaign.id}${suite.ItemsPathSuffix}`,
+    ).length;
+    const relsCountAfterRename = appHarness.requests.filter(
+      (req) => req.method === suite.MethodGet && req.path === `${suite.CampaignsPath}/${BrowserCampaign.id}${suite.RelationshipsPathSuffix}`,
+    ).length;
+    assert.equal(itemsCountAfterRename > itemsCountAfterTurnDelete, true);
+    assert.equal(relsCountAfterRename > relsCountAfterTurnDelete, true);
+    assert.deepEqual(appHarness.unexpected, []);
   });
 });

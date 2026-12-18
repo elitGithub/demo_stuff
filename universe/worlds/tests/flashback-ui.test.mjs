@@ -312,6 +312,8 @@ const Suite = Object.freeze({
     GlossarySuffix: '/glossary',
     FindingsSuffix: '/findings',
     MemorySuffix: '/memory',
+    ItemsSuffix: '/items',
+    RelationshipsSuffix: '/relationships',
     BrainSuffix: '/brain',
     BookkeepingSuffix: '/bookkeeping',
     ProtocolSuffix: '/protocol',
@@ -321,6 +323,8 @@ const Suite = Object.freeze({
     GlossaryPath: '/api/campaigns/camp-fb-1/glossary',
     FindingsPath: '/api/campaigns/camp-fb-1/findings',
     MemoryPath: '/api/campaigns/camp-fb-1/memory',
+    ItemsPath: '/api/campaigns/camp-fb-1/items',
+    RelationshipsPath: '/api/campaigns/camp-fb-1/relationships',
     BrainPath: '/api/campaigns/camp-fb-1/brain',
     BookkeepingPath: '/api/campaigns/camp-fb-1/bookkeeping',
     ProtocolPath: '/api/campaigns/camp-fb-1/protocol',
@@ -1642,6 +1646,20 @@ describe('Flashback Mode Frontend UI', () => {
         if (method === Suite.Api.MethodGet && url.startsWith(Suite.Api.MemoryPath)) {
           return jsonResponse({ items: [], total: Suite.Zero, nextCursor: null, dirty: false });
         }
+        if (method === Suite.Api.MethodGet && url.startsWith(Suite.Api.ItemsPath)) {
+          return jsonResponse({ items: [], total: Suite.Zero, page: Suite.One, pageSize: Suite.One });
+        }
+        if (method === Suite.Api.MethodGet && url.startsWith(Suite.Api.RelationshipsPath)) {
+          return jsonResponse({
+            relationships: [],
+            relationshipsTotal: Suite.Zero,
+            pacts: [],
+            pactsTotal: Suite.Zero,
+            page: Suite.One,
+            pactPage: Suite.One,
+            pageSize: Suite.One,
+          });
+        }
         if (method === Suite.Api.MethodGet && url.startsWith(Suite.Api.BrainPath)) {
           return jsonResponse({
             covered: Suite.Zero,
@@ -1838,6 +1856,20 @@ describe('Flashback Mode Frontend UI', () => {
           }
           if (pathOnly.endsWith(Suite.Api.MemorySuffix)) {
             return jsonResponse({ items: [], total: Suite.Zero, nextCursor: null, dirty: false });
+          }
+          if (pathOnly.endsWith(Suite.Api.ItemsSuffix)) {
+            return jsonResponse({ items: [], total: Suite.Zero, page: Suite.One, pageSize: Suite.One });
+          }
+          if (pathOnly.endsWith(Suite.Api.RelationshipsSuffix)) {
+            return jsonResponse({
+              relationships: [],
+              relationshipsTotal: Suite.Zero,
+              pacts: [],
+              pactsTotal: Suite.Zero,
+              page: Suite.One,
+              pactPage: Suite.One,
+              pageSize: Suite.One,
+            });
           }
           if (pathOnly.endsWith(Suite.Api.BrainSuffix)) {
             return jsonResponse({

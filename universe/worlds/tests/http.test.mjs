@@ -17826,3 +17826,889 @@ describe('RP #34 Task 2: GET /api/campaigns/:id/memory scope, domains & query se
     assert.equal(sceneQueryBody.items.some((item) => item.text === suite.SceneText), true);
   });
 });
+
+const RP36_TASK4_HTTP_SUITE = Object.freeze({
+  SuiteName: 'RP #36 Task 4 HTTP: Items, Relationships, Pacts CRUD, Migration Preview/Apply/Dismiss, and Security Guards',
+  ApiKey: 'sk-rp36-task4-http-key',
+  DirectorModel: 'test/director-rp36',
+  ComposerModel: 'test/composer-rp36',
+  ScribeModel: 'test/scribe-rp36',
+  BookPassModel: 'test/bookpass-rp36',
+  OriginHeader: 'Origin',
+  CsrfHeader: 'X-Worlds-CSRF',
+  ContentTypeHeader: 'Content-Type',
+  JsonMime: 'application/json',
+  BadCsrfToken: 'invalid-csrf-token',
+  MethodGet: 'GET',
+  MethodPost: 'POST',
+  MethodPut: 'PUT',
+  MethodPatch: 'PATCH',
+  MethodDelete: 'DELETE',
+  StatusOk: 200,
+  StatusCreated: 201,
+  StatusBadRequest: 400,
+  StatusForbidden: 403,
+  StatusNotFound: 404,
+  StatusMethodNotAllowed: 405,
+  StatusConflict: 409,
+  StatusTooManyRequests: 429,
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Four: 4,
+  CampaignsPath: '/api/campaigns',
+  ItemsSuffix: '/items',
+  RelationshipsSuffix: '/relationships',
+  PactsSuffix: '/pacts',
+  MemorySuffix: '/memory',
+  MigratePreviewSuffix: '/world-state/migrate/preview',
+  MigrateApplySuffix: '/world-state/migrate/apply',
+  MigrateDismissSuffix: '/world-state/migrate/dismiss',
+  Slash: '/',
+  MissingCampaignId: 'missing-world-state-campaign',
+  MissingRecordId: 'missing-world-state-record',
+  CampaignTitle: 'RP36 Structured Ledger Campaign',
+  SecondCampaignTitle: 'RP36 Second Ensemble Campaign',
+  SoloCampaignTitle: 'RP36 Solo Campaign',
+  LysandraSlug: 'lysandra',
+  LysandraName: 'Lysandra',
+  FrostSlug: 'frost',
+  FrostName: 'Frost',
+  MorwenSlug: 'morwen',
+  MorwenName: 'Morwen',
+  ItemNameCoins: 'Silver coins',
+  ItemNameLantern: 'Brass storm lantern',
+  ItemNameKey: 'Iron cellar key',
+  ItemDescCoins: 'Replicated silver coins from the attic wash-stand',
+  ItemQty300: '300 coins',
+  ItemQty50: '50 coins',
+  ItemQty100: '100 coins',
+  ItemQty150: '150 coins',
+  ItemQtyZero: '0',
+  ItemHolderAttic: 'place:Attic wash-stand',
+  ItemHolderFrostVoid: 'storage:Frost:void',
+  ItemNotesPouch: 'Tucked into her belt pouch',
+  ItemNotesVoid: 'Stashed inside the void pocket',
+  ItemUpdatedDesc: 'Polished brass lantern with blue glass',
+  ItemMovedHolder: 'place:Hallway peg',
+  ItemStatusActive: 'active',
+  ItemStatusHistory: 'history',
+  ItemStatusConsumed: 'consumed',
+  ItemStatusLost: 'lost',
+  ItemEndReasonLost: 'Dropped during the chase',
+  VisibilityHidden: 'hidden',
+  VisibilityPublic: 'public',
+  StanceInitial: 'Wary allies bound by necessity.',
+  StanceUpdated: 'Guarded partners who share one ledger.',
+  PactSummaryInitial: 'Split every replicated coin three ways.',
+  PactSummaryUpdated: 'Split every replicated coin fairly after expenses.',
+  PactStatusActive: 'active',
+  PactStatusHistory: 'history',
+  PactStatusFulfilled: 'fulfilled',
+  PactEndReasonFulfilled: 'Coins counted and divided at dawn.',
+  CategoryBelonging: 'belonging',
+  CategoryRelation: 'relation',
+  LegacyBelongingText: 'carries a chipped glass vial in her coat pocket',
+  LegacyRelationText: 'owes Frost one unanswered favor from the dockside ward',
+  MigratedItemName: 'Chipped glass vial',
+  MigratedItemQty: '1 vial',
+  MigratedRelStance: 'Indebted yet cautious toward Frost.',
+  MigratedPactSummary: 'Owes Frost one unanswered favor from the dockside ward.',
+  MigrationWarning: 'Verified legacy belonging and relation entries.',
+  QueryStatusActivePage1: '?status=active&page=1&pageSize=1',
+  QueryStatusActivePage2: '?status=active&page=2&pageSize=1',
+  QueryStatusHistory: '?status=history',
+  QueryHolderLysandra: '?holder=Lysandra',
+  QuerySearchKey: '?q=cellar',
+  QueryInvalidStatus: '?status=bogus',
+  QueryUnknownParam: '?bogusFilter=1',
+  QueryConflictingHolder: '?holder=Lysandra&holderKind=character',
+  QueryInvalidPage: '?page=0',
+  QueryInvalidPageSize: '?pageSize=999',
+  QueryPactHistory: '?pactStatus=history',
+  QueryPactActivePage1: '?pactStatus=active&page=1&pageSize=1',
+  QueryInvalidPactStatus: '?pactStatus=invalid',
+  QueryUnknownRelParam: '?unknownRelParam=1',
+  LlmLimitOne: 1,
+  ApiLimitHigh: 200,
+  WindowMs: 60000,
+  LoopbackHost: '127.0.0.1',
+  HttpPrefix: 'http://127.0.0.1:',
+  HolderKindPlace: 'place',
+  HolderKindCharacter: 'character',
+  HolderKindStorage: 'storage',
+  EmptyText: '',
+  QueryRelPage2Size1: '?page=2&pageSize=1',
+  QueryRelPage2PactPage2Size1: '?page=2&pactPage=2&pageSize=1',
+  StanceSecondPair: 'Respectful distance with mutual caution.',
+});
+
+describe(RP36_TASK4_HTTP_SUITE.SuiteName, () => {
+  it('supports full Items/Relationships/Pacts CRUD, split, pagination, strict 400/404/403/409, cross-campaign isolation, and Solo rejection', async (testContext) => {
+    const suite = RP36_TASK4_HTTP_SUITE;
+    const env = createTempEnvironment();
+    const store = new SqliteStore(env.config.dbPath);
+    store.updateSettings({
+      models: {
+        director: suite.DirectorModel,
+        composer: suite.ComposerModel,
+        main: suite.ComposerModel,
+        recurring: suite.ComposerModel,
+        scribe: suite.ScribeModel,
+        bookPass: suite.BookPassModel,
+      },
+      pedantEnabled: false,
+    });
+    const fake = createFakeModelCatalog({
+      modelIds: [suite.DirectorModel, suite.ComposerModel, suite.ScribeModel, suite.BookPassModel],
+    });
+    const server = await WorldsServer.create({
+      config: env.config,
+      store,
+      publicDir: env.publicDir,
+      modelCatalog: fake.catalog,
+    });
+    const started = await server.start();
+    testContext.after(async () => {
+      await server.stop();
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    });
+
+    const headers = {
+      [suite.OriginHeader]: started.url,
+      [suite.CsrfHeader]: started.csrfToken,
+      [suite.ContentTypeHeader]: suite.JsonMime,
+    };
+    const badCsrfHeaders = {
+      [suite.OriginHeader]: started.url,
+      [suite.CsrfHeader]: suite.BadCsrfToken,
+      [suite.ContentTypeHeader]: suite.JsonMime,
+    };
+
+    const campaign = store.createCampaign({ title: suite.CampaignTitle, campaignType: CampaignType.Ensemble });
+    const otherCampaign = store.createCampaign({ title: suite.SecondCampaignTitle, campaignType: CampaignType.Ensemble });
+    const soloCampaign = store.createCampaign({ title: suite.SoloCampaignTitle, campaignType: CampaignType.Solo });
+    const lysandra = store.createCharacter(campaign.id, {
+      slug: suite.LysandraSlug,
+      name: suite.LysandraName,
+      isPlayer: true,
+    });
+    const frost = store.createCharacter(campaign.id, { slug: suite.FrostSlug, name: suite.FrostName });
+    store.createCharacter(campaign.id, { slug: suite.MorwenSlug, name: suite.MorwenName });
+
+    const itemsUrl = `${started.url}${suite.CampaignsPath}/${campaign.id}${suite.ItemsSuffix}`;
+    const relsUrl = `${started.url}${suite.CampaignsPath}/${campaign.id}${suite.RelationshipsSuffix}`;
+    const pactsUrl = `${started.url}${suite.CampaignsPath}/${campaign.id}${suite.PactsSuffix}`;
+
+    const soloItemsRes = await fetch(`${started.url}${suite.CampaignsPath}/${soloCampaign.id}${suite.ItemsSuffix}`);
+    assert.equal(soloItemsRes.status, suite.StatusBadRequest);
+    const soloRelsRes = await fetch(`${started.url}${suite.CampaignsPath}/${soloCampaign.id}${suite.RelationshipsSuffix}`);
+    assert.equal(soloRelsRes.status, suite.StatusBadRequest);
+    const soloMigrateRes = await fetch(
+      `${started.url}${suite.CampaignsPath}/${soloCampaign.id}${suite.MigrateDismissSuffix}`,
+      { method: suite.MethodPost, headers, body: JSON.stringify({}) },
+    );
+    assert.equal(soloMigrateRes.status, suite.StatusBadRequest);
+
+    const missingCampRes = await fetch(`${started.url}${suite.CampaignsPath}/${suite.MissingCampaignId}${suite.ItemsSuffix}`);
+    assert.equal(missingCampRes.status, suite.StatusNotFound);
+
+    const csrfFailItemRes = await fetch(itemsUrl, {
+      method: suite.MethodPost,
+      headers: badCsrfHeaders,
+      body: JSON.stringify({ name: suite.ItemNameCoins, holder: suite.ItemHolderAttic }),
+    });
+    assert.equal(csrfFailItemRes.status, suite.StatusForbidden);
+
+    const unknownKeyRes = await fetch(itemsUrl, {
+      method: suite.MethodPost,
+      headers,
+      body: JSON.stringify({ name: suite.ItemNameCoins, holder: suite.ItemHolderAttic, bogusKey: true }),
+    });
+    assert.equal(unknownKeyRes.status, suite.StatusBadRequest);
+
+    for (const badQuery of [
+      suite.QueryInvalidStatus,
+      suite.QueryUnknownParam,
+      suite.QueryConflictingHolder,
+      suite.QueryInvalidPage,
+      suite.QueryInvalidPageSize,
+    ]) {
+      const badListRes = await fetch(`${itemsUrl}${badQuery}`);
+      assert.equal(badListRes.status, suite.StatusBadRequest);
+    }
+
+    const createCoinsRes = await fetch(itemsUrl, {
+      method: suite.MethodPost,
+      headers,
+      body: JSON.stringify({
+        name: suite.ItemNameCoins,
+        description: suite.ItemDescCoins,
+        quantityText: suite.ItemQty300,
+        holder: suite.ItemHolderAttic,
+        visibility: suite.VisibilityHidden,
+        knowers: [suite.LysandraName, suite.FrostName],
+        pinned: true,
+      }),
+    });
+    assert.equal(createCoinsRes.status, suite.StatusCreated);
+    const coinsBody = await createCoinsRes.json();
+    assert.equal(coinsBody.item.name, suite.ItemNameCoins);
+    assert.equal(coinsBody.item.holderKind, suite.HolderKindPlace);
+    assert.equal(coinsBody.item.visibility, suite.VisibilityHidden);
+    assert.equal(coinsBody.item.pinned, true);
+    assert.equal(coinsBody.item.knowers.length, suite.Two);
+
+    const createLanternRes = await fetch(itemsUrl, {
+      method: suite.MethodPost,
+      headers,
+      body: JSON.stringify({ name: suite.ItemNameLantern, holder: suite.LysandraName }),
+    });
+    assert.equal(createLanternRes.status, suite.StatusCreated);
+    const lanternBody = await createLanternRes.json();
+    assert.equal(lanternBody.item.holderKind, suite.HolderKindCharacter);
+    assert.equal(lanternBody.item.holderRef, lysandra.id);
+
+    const createKeyRes = await fetch(itemsUrl, {
+      method: suite.MethodPost,
+      headers,
+      body: JSON.stringify({ name: suite.ItemNameKey, holder: suite.FrostName }),
+    });
+    assert.equal(createKeyRes.status, suite.StatusCreated);
+    const keyBody = await createKeyRes.json();
+
+    const conflictSplitRes = await fetch(`${itemsUrl}${suite.Slash}${coinsBody.item.id}`, {
+      method: suite.MethodPatch,
+      headers,
+      body: JSON.stringify({
+        status: suite.ItemStatusLost,
+        split: {
+          remainingQuantityText: suite.ItemQtyZero,
+          branches: [{ holder: suite.LysandraName, quantityText: suite.ItemQty50 }],
+        },
+      }),
+    });
+    assert.equal(conflictSplitRes.status, suite.StatusBadRequest);
+
+    const splitRes = await fetch(`${itemsUrl}${suite.Slash}${coinsBody.item.id}`, {
+      method: suite.MethodPatch,
+      headers,
+      body: JSON.stringify({
+        split: {
+          remainingQuantityText: suite.ItemQtyZero,
+          branches: [
+            { holder: suite.LysandraName, quantityText: suite.ItemQty50, notes: suite.ItemNotesPouch },
+            { holder: suite.MorwenName, quantityText: suite.ItemQty100 },
+            { holder: suite.ItemHolderFrostVoid, quantityText: suite.ItemQty150, notes: suite.ItemNotesVoid },
+          ],
+        },
+      }),
+    });
+    assert.equal(splitRes.status, suite.StatusOk);
+    const splitBody = await splitRes.json();
+    assert.equal(splitBody.item.status, suite.ItemStatusConsumed);
+    assert.equal(splitBody.createdItems.length, suite.Three);
+    assert.equal(splitBody.createdItems[suite.Two].holderKind, suite.HolderKindStorage);
+
+    const patchLanternRes = await fetch(`${itemsUrl}${suite.Slash}${lanternBody.item.id}`, {
+      method: suite.MethodPatch,
+      headers,
+      body: JSON.stringify({
+        description: suite.ItemUpdatedDesc,
+        holder: suite.ItemMovedHolder,
+        status: suite.ItemStatusLost,
+        endReason: suite.ItemEndReasonLost,
+      }),
+    });
+    assert.equal(patchLanternRes.status, suite.StatusOk);
+    const patchedLantern = await patchLanternRes.json();
+    assert.equal(patchedLantern.item.description, suite.ItemUpdatedDesc);
+    assert.equal(patchedLantern.item.holderKind, suite.HolderKindPlace);
+    assert.equal(patchedLantern.item.status, suite.ItemStatusLost);
+
+    const crossCampPatch = await fetch(
+      `${started.url}${suite.CampaignsPath}/${otherCampaign.id}${suite.ItemsSuffix}${suite.Slash}${keyBody.item.id}`,
+      { method: suite.MethodPatch, headers, body: JSON.stringify({ pinned: true }) },
+    );
+    assert.equal(crossCampPatch.status, suite.StatusNotFound);
+
+    const missingItemPatch = await fetch(`${itemsUrl}${suite.Slash}${suite.MissingRecordId}`, {
+      method: suite.MethodPatch,
+      headers,
+      body: JSON.stringify({ pinned: true }),
+    });
+    assert.equal(missingItemPatch.status, suite.StatusNotFound);
+
+    const page1Res = await fetch(`${itemsUrl}${suite.QueryStatusActivePage1}`);
+    assert.equal(page1Res.status, suite.StatusOk);
+    const page1Body = await page1Res.json();
+    assert.equal(page1Body.items.length, suite.One);
+    assert.equal(page1Body.total, suite.Four);
+    assert.equal(page1Body.page, suite.One);
+    assert.equal(page1Body.pageSize, suite.One);
+
+    const page2Res = await fetch(`${itemsUrl}${suite.QueryStatusActivePage2}`);
+    const page2Body = await page2Res.json();
+    assert.equal(page2Body.items.length, suite.One);
+    assert.notEqual(page2Body.items[suite.Zero].id, page1Body.items[suite.Zero].id);
+
+    const historyRes = await fetch(`${itemsUrl}${suite.QueryStatusHistory}`);
+    const historyBody = await historyRes.json();
+    assert.equal(historyBody.total, suite.Two);
+
+    const holderRes = await fetch(`${itemsUrl}${suite.QueryHolderLysandra}`);
+    const holderBody = await holderRes.json();
+    assert.equal(holderBody.total, suite.One);
+    assert.equal(holderBody.items[suite.Zero].quantityText, suite.ItemQty50);
+
+    const searchRes = await fetch(`${itemsUrl}${suite.QuerySearchKey}`);
+    const searchBody = await searchRes.json();
+    assert.equal(searchBody.total, suite.One);
+    assert.equal(searchBody.items[suite.Zero].id, keyBody.item.id);
+
+    const deleteKeyRes = await fetch(`${itemsUrl}${suite.Slash}${keyBody.item.id}`, {
+      method: suite.MethodDelete,
+      headers,
+    });
+    assert.equal(deleteKeyRes.status, suite.StatusOk);
+    assert.deepEqual(await deleteKeyRes.json(), { deleted: true });
+
+    const deleteMissingItem = await fetch(`${itemsUrl}${suite.Slash}${keyBody.item.id}`, {
+      method: suite.MethodDelete,
+      headers,
+    });
+    assert.equal(deleteMissingItem.status, suite.StatusNotFound);
+
+    for (const badRelQuery of [suite.QueryInvalidPactStatus, suite.QueryUnknownRelParam]) {
+      const badRelRes = await fetch(`${relsUrl}${badRelQuery}`);
+      assert.equal(badRelRes.status, suite.StatusBadRequest);
+    }
+
+    const putRelRes = await fetch(relsUrl, {
+      method: suite.MethodPut,
+      headers,
+      body: JSON.stringify({
+        from: suite.LysandraName,
+        to: suite.FrostName,
+        stance: suite.StanceInitial,
+        visibility: suite.VisibilityHidden,
+        knowers: [suite.MorwenName],
+      }),
+    });
+    assert.equal(putRelRes.status, suite.StatusOk);
+    const relBody1 = await putRelRes.json();
+    assert.equal(relBody1.relationship.fromRef, lysandra.id);
+    assert.equal(relBody1.relationship.toRef, frost.id);
+    assert.equal(relBody1.relationship.stance, suite.StanceInitial);
+
+    const upsertRelRes = await fetch(relsUrl, {
+      method: suite.MethodPut,
+      headers,
+      body: JSON.stringify({
+        from: suite.LysandraName,
+        to: suite.FrostName,
+        stance: suite.StanceUpdated,
+        pinned: true,
+      }),
+    });
+    assert.equal(upsertRelRes.status, suite.StatusOk);
+    const relBody2 = await upsertRelRes.json();
+    assert.equal(relBody2.relationship.id, relBody1.relationship.id);
+    assert.equal(relBody2.relationship.stance, suite.StanceUpdated);
+    assert.equal(relBody2.relationship.pinned, true);
+
+    const createPactRes = await fetch(pactsUrl, {
+      method: suite.MethodPost,
+      headers,
+      body: JSON.stringify({
+        from: suite.LysandraName,
+        to: suite.FrostName,
+        summary: suite.PactSummaryInitial,
+        visibility: suite.VisibilityHidden,
+        knowers: [suite.MorwenName],
+      }),
+    });
+    assert.equal(createPactRes.status, suite.StatusCreated);
+    const pactBody = await createPactRes.json();
+    assert.equal(pactBody.pact.summary, suite.PactSummaryInitial);
+
+    const patchPactRes = await fetch(`${pactsUrl}${suite.Slash}${pactBody.pact.id}`, {
+      method: suite.MethodPatch,
+      headers,
+      body: JSON.stringify({
+        summary: suite.PactSummaryUpdated,
+        status: suite.PactStatusFulfilled,
+        endReason: suite.PactEndReasonFulfilled,
+        pinned: true,
+      }),
+    });
+    assert.equal(patchPactRes.status, suite.StatusOk);
+    const patchedPact = await patchPactRes.json();
+    assert.equal(patchedPact.pact.status, suite.PactStatusFulfilled);
+    assert.equal(patchedPact.pact.endReason, suite.PactEndReasonFulfilled);
+
+    const listRelsActive = await fetch(`${relsUrl}${suite.QueryPactActivePage1}`);
+    assert.equal(listRelsActive.status, suite.StatusOk);
+    const listRelsActiveBody = await listRelsActive.json();
+    assert.equal(listRelsActiveBody.relationshipsTotal, suite.One);
+    assert.equal(listRelsActiveBody.pactsTotal, suite.Zero);
+
+    const listRelsHistory = await fetch(`${relsUrl}${suite.QueryPactHistory}`);
+    const listRelsHistoryBody = await listRelsHistory.json();
+    assert.equal(listRelsHistoryBody.pactsTotal, suite.One);
+
+    const deletePactRes = await fetch(`${pactsUrl}${suite.Slash}${pactBody.pact.id}`, {
+      method: suite.MethodDelete,
+      headers,
+    });
+    assert.equal(deletePactRes.status, suite.StatusOk);
+    const deleteMissingPact = await fetch(`${pactsUrl}${suite.Slash}${pactBody.pact.id}`, {
+      method: suite.MethodDelete,
+      headers,
+    });
+    assert.equal(deleteMissingPact.status, suite.StatusNotFound);
+
+    const deleteRelRes = await fetch(`${relsUrl}${suite.Slash}${relBody1.relationship.id}`, {
+      method: suite.MethodDelete,
+      headers,
+    });
+    assert.equal(deleteRelRes.status, suite.StatusOk);
+    const deleteMissingRel = await fetch(`${relsUrl}${suite.Slash}${relBody1.relationship.id}`, {
+      method: suite.MethodDelete,
+      headers,
+    });
+    assert.equal(deleteMissingRel.status, suite.StatusNotFound);
+  });
+
+  it('enriches GET /memory, rate-limits migrate/preview under Llm bucket, rejects busy campaigns with 409, and runs preview/apply/dismiss', async (testContext) => {
+    const suite = RP36_TASK4_HTTP_SUITE;
+    const env = createTempEnvironment();
+    const store = new SqliteStore(env.config.dbPath);
+    store.updateSettings({
+      models: {
+        director: suite.DirectorModel,
+        composer: suite.ComposerModel,
+        main: suite.ComposerModel,
+        recurring: suite.ComposerModel,
+        scribe: suite.ScribeModel,
+        bookPass: suite.BookPassModel,
+      },
+      pedantEnabled: false,
+    });
+
+    const fakeCatalog = createFakeModelCatalog({
+      modelIds: [suite.DirectorModel, suite.ComposerModel, suite.ScribeModel, suite.BookPassModel],
+    });
+    let llmResponseJson = '';
+    const fakeClient = {
+      /**
+       * @returns {Promise<{text: string, usage: object, truncated: boolean}>}
+       */
+      async complete() {
+        return {
+          text: llmResponseJson,
+          usage: { promptTokens: suite.One, completionTokens: suite.One },
+          truncated: false,
+        };
+      },
+      /**
+       * @returns {Promise<object>}
+       */
+      async stream() {
+        return { text: suite.EmptyText, usage: null, truncated: false };
+      },
+      /**
+       * @returns {Promise<null>}
+       */
+      async generateImage() {
+        return null;
+      },
+    };
+    const rateLimiter = new RateLimiter({
+      apiLimit: suite.ApiLimitHigh,
+      llmLimit: suite.LlmLimitOne,
+      windowMs: suite.WindowMs,
+    });
+    const server = await WorldsServer.create({
+      config: env.config,
+      store,
+      client: fakeClient,
+      publicDir: env.publicDir,
+      modelCatalog: fakeCatalog.catalog,
+      rateLimiter,
+    });
+    const started = await server.start();
+    testContext.after(async () => {
+      await server.stop();
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    });
+
+    const headers = {
+      [suite.OriginHeader]: started.url,
+      [suite.CsrfHeader]: started.csrfToken,
+      [suite.ContentTypeHeader]: suite.JsonMime,
+    };
+
+    const campaign = store.createCampaign({ title: suite.CampaignTitle, campaignType: CampaignType.Ensemble });
+    const dismissCampaign = store.createCampaign({ title: suite.SecondCampaignTitle, campaignType: CampaignType.Ensemble });
+    store.setCampaignWorldStateMigratedAt(campaign.id, null);
+    store.setCampaignWorldStateMigratedAt(dismissCampaign.id, null);
+
+    const lysandra = store.createCharacter(campaign.id, {
+      slug: suite.LysandraSlug,
+      name: suite.LysandraName,
+      isPlayer: true,
+    });
+    const frost = store.createCharacter(campaign.id, { slug: suite.FrostSlug, name: suite.FrostName });
+
+    const scribeService = new ScribeService({ store });
+    scribeService.ensureCharacterSubjects(campaign.id, [lysandra.id, frost.id]);
+    const loaded = scribeService.loadState(campaign.id);
+    const refreshedLysandra = store.getCharacter(campaign.id, lysandra.id);
+    const refreshedFrost = store.getCharacter(campaign.id, frost.id);
+
+    let currentState = loaded.state;
+    ScribeLogCore.rule(loaded.log, currentState, {
+      type: ScribeLogCore.Ruling.AddFact,
+      subject: refreshedLysandra.scribeSubjectId,
+      category: suite.CategoryBelonging,
+      target: null,
+      text: suite.LegacyBelongingText,
+      hidden: false,
+      cite: null,
+      position: suite.Zero,
+    });
+    currentState = ScribeReplay.run(loaded.log, []);
+    const belongingFactId = currentState.facts.find((fact) => fact.category === suite.CategoryBelonging).id;
+
+    ScribeLogCore.rule(loaded.log, currentState, {
+      type: ScribeLogCore.Ruling.AddFact,
+      subject: refreshedLysandra.scribeSubjectId,
+      category: suite.CategoryRelation,
+      target: refreshedFrost.scribeSubjectId,
+      text: suite.LegacyRelationText,
+      hidden: false,
+      cite: null,
+      position: suite.Zero,
+    });
+    currentState = ScribeReplay.run(loaded.log, []);
+    const relationFactId = currentState.facts.find((fact) => fact.category === suite.CategoryRelation).id;
+
+    store.saveScribeBook(campaign.id, {
+      bookJson: JSON.stringify(loaded.log),
+      lastTurnSeq: suite.Zero,
+      dirty: false,
+    });
+
+    const memoryBeforeRes = await fetch(`${started.url}${suite.CampaignsPath}/${campaign.id}${suite.MemorySuffix}`);
+    assert.equal(memoryBeforeRes.status, suite.StatusOk);
+    const memoryBefore = await memoryBeforeRes.json();
+    assert.equal(memoryBefore.worldStateMigratedAt, null);
+    assert.equal(memoryBefore.legacyWorldStateCount, suite.Two);
+    assert.deepEqual(memoryBefore.legacyWorldStateCounts, {
+      belongingCount: suite.One,
+      relationCount: suite.One,
+      total: suite.Two,
+    });
+
+    llmResponseJson = JSON.stringify({
+      items: [
+        {
+          name: suite.MigratedItemName,
+          description: suite.LegacyBelongingText,
+          quantityText: suite.MigratedItemQty,
+          holder: suite.LysandraName,
+          visibility: suite.VisibilityPublic,
+          knowers: [],
+          pinned: false,
+          sourceFactIds: [belongingFactId],
+        },
+      ],
+      relationships: [
+        {
+          from: suite.LysandraName,
+          to: suite.FrostName,
+          stance: suite.MigratedRelStance,
+          visibility: suite.VisibilityPublic,
+          knowers: [],
+          pinned: false,
+          sourceFactIds: [relationFactId],
+        },
+      ],
+      pacts: [
+        {
+          from: suite.LysandraName,
+          to: suite.FrostName,
+          summary: suite.MigratedPactSummary,
+          visibility: suite.VisibilityPublic,
+          knowers: [],
+          pinned: false,
+          sourceFactIds: [relationFactId],
+        },
+      ],
+      retiredFactIds: [belongingFactId, relationFactId],
+      flaggedDuplicates: [],
+      warnings: [suite.MigrationWarning],
+    });
+
+    const previewUrl = `${started.url}${suite.CampaignsPath}/${campaign.id}${suite.MigratePreviewSuffix}`;
+    const previewGetRes = await fetch(previewUrl, { method: suite.MethodGet });
+    assert.equal(previewGetRes.status, suite.StatusMethodNotAllowed);
+
+    const previewRes = await fetch(previewUrl, {
+      method: suite.MethodPost,
+      headers,
+      body: JSON.stringify({}),
+    });
+    assert.equal(previewRes.status, suite.StatusOk);
+    const previewBody = await previewRes.json();
+    assert.equal(previewBody.preview.items.length, suite.One);
+    assert.equal(previewBody.preview.relationships.length, suite.One);
+    assert.equal(previewBody.preview.pacts.length, suite.One);
+    assert.deepEqual(previewBody.preview.retiredFactIds, [belongingFactId, relationFactId]);
+
+    const secondPreviewRateLimited = await fetch(previewUrl, {
+      method: suite.MethodPost,
+      headers,
+      body: JSON.stringify({}),
+    });
+    assert.equal(secondPreviewRateLimited.status, suite.StatusTooManyRequests);
+
+    const applyUrl = `${started.url}${suite.CampaignsPath}/${campaign.id}${suite.MigrateApplySuffix}`;
+    const badApplyRes = await fetch(applyUrl, {
+      method: suite.MethodPost,
+      headers,
+      body: JSON.stringify({
+        items: [],
+        relationships: [],
+        pacts: [],
+        retiredFactIds: [],
+        unexpectedKey: true,
+      }),
+    });
+    assert.equal(badApplyRes.status, suite.StatusBadRequest);
+
+    const applyRes = await fetch(applyUrl, {
+      method: suite.MethodPost,
+      headers,
+      body: JSON.stringify({
+        items: previewBody.preview.items,
+        relationships: previewBody.preview.relationships,
+        pacts: previewBody.preview.pacts,
+        retiredFactIds: previewBody.preview.retiredFactIds,
+      }),
+    });
+    assert.equal(applyRes.status, suite.StatusOk);
+    const applyBody = await applyRes.json();
+    assert.equal(applyBody.result.itemsCreated, suite.One);
+    assert.equal(applyBody.result.relationshipsUpserted, suite.One);
+    assert.equal(applyBody.result.pactsCreated, suite.One);
+    assert.equal(applyBody.result.retiredFactCount, suite.Two);
+    assert.notEqual(applyBody.campaign.worldStateMigratedAt, null);
+
+    const memoryAfterRes = await fetch(`${started.url}${suite.CampaignsPath}/${campaign.id}${suite.MemorySuffix}`);
+    const memoryAfter = await memoryAfterRes.json();
+    assert.notEqual(memoryAfter.worldStateMigratedAt, null);
+    assert.equal(memoryAfter.legacyWorldStateCount, suite.Zero);
+
+    const dismissRes = await fetch(
+      `${started.url}${suite.CampaignsPath}/${dismissCampaign.id}${suite.MigrateDismissSuffix}`,
+      { method: suite.MethodPost, headers, body: JSON.stringify({}) },
+    );
+    assert.equal(dismissRes.status, suite.StatusOk);
+    const dismissBody = await dismissRes.json();
+    assert.equal(dismissBody.dismissed, true);
+    assert.notEqual(dismissBody.campaign.worldStateMigratedAt, null);
+  });
+
+  it('rejects world-state writes with 409 when the campaign has an in-flight turn', async (testContext) => {
+    const suite = RP36_TASK4_HTTP_SUITE;
+    const env = createTempEnvironment();
+    const store = new SqliteStore(env.config.dbPath);
+    const fakeCatalog = createFakeModelCatalog({ modelIds: [suite.DirectorModel] });
+    const campaign = store.createCampaign({ title: suite.CampaignTitle, campaignType: CampaignType.Ensemble });
+    const scribeService = new ScribeService({ store });
+    const busyTurnEngine = {
+      /**
+       * @returns {boolean}
+       */
+      isInFlight() {
+        return true;
+      },
+      /**
+       * @returns {Promise<void>}
+       */
+      async awaitBookkeeping() {},
+    };
+    const router = new Router({
+      config: env.config,
+      store,
+      scribeService,
+      pedantService: {},
+      museService: {},
+      brainRoundService: {
+        /**
+         * @returns {object}
+         */
+        plan() {
+          return {};
+        },
+        /**
+         * @returns {Promise<object>}
+         */
+        async run() {
+          return {};
+        },
+        /**
+         * @returns {object}
+         */
+        status() {
+          return {};
+        },
+      },
+      turnEngine: busyTurnEngine,
+      publicDir: env.publicDir,
+      csrfToken: suite.ApiKey,
+      port: suite.Zero,
+      modelCatalog: fakeCatalog.catalog,
+      modelAvailability: {
+        /**
+         * @returns {Promise<{warnings: Array<string>, refusals: Array<string>}>}
+         */
+        async checkSlotChanges() {
+          return { warnings: [], refusals: [] };
+        },
+        /**
+         * @returns {Promise<{warnings: Array<string>, refusals: Array<string>}>}
+         */
+        async checkOverrideChange() {
+          return { warnings: [], refusals: [] };
+        },
+        /**
+         * @returns {null}
+         */
+        blockingMessage() {
+          return null;
+        },
+      },
+    });
+    const httpServer = http.createServer((request, response) => {
+      void router.handle(request, response);
+    });
+    await new Promise((resolve) => {
+      httpServer.listen(suite.Zero, suite.LoopbackHost, resolve);
+    });
+    const boundPort = httpServer.address().port;
+    router.setPort(boundPort);
+    const baseUrl = `${suite.HttpPrefix}${boundPort}`;
+    testContext.after(async () => {
+      await new Promise((resolve) => {
+        httpServer.close(resolve);
+      });
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    });
+
+    const headers = {
+      [suite.OriginHeader]: baseUrl,
+      [suite.CsrfHeader]: suite.ApiKey,
+      [suite.ContentTypeHeader]: suite.JsonMime,
+    };
+
+    const busyCreateItem = await fetch(`${baseUrl}${suite.CampaignsPath}/${campaign.id}${suite.ItemsSuffix}`, {
+      method: suite.MethodPost,
+      headers,
+      body: JSON.stringify({ name: suite.ItemNameKey, holder: suite.ItemHolderAttic }),
+    });
+    assert.equal(busyCreateItem.status, suite.StatusConflict);
+
+    const busyUpsertRel = await fetch(`${baseUrl}${suite.CampaignsPath}/${campaign.id}${suite.RelationshipsSuffix}`, {
+      method: suite.MethodPut,
+      headers,
+      body: JSON.stringify({ from: suite.LysandraName, to: suite.FrostName, stance: suite.StanceInitial }),
+    });
+    assert.equal(busyUpsertRel.status, suite.StatusConflict);
+
+    const busyDismiss = await fetch(
+      `${baseUrl}${suite.CampaignsPath}/${campaign.id}${suite.MigrateDismissSuffix}`,
+      { method: suite.MethodPost, headers, body: JSON.stringify({}) },
+    );
+    assert.equal(busyDismiss.status, suite.StatusConflict);
+  });
+
+  it('defaults pactPage to 1 when omitted on GET /relationships?page=2&pageSize=1', async (testContext) => {
+    const suite = RP36_TASK4_HTTP_SUITE;
+    const env = createTempEnvironment();
+    const store = new SqliteStore(env.config.dbPath);
+    const fakeCatalog = createFakeModelCatalog({ modelIds: [suite.DirectorModel] });
+    const server = await WorldsServer.create({
+      config: env.config,
+      store,
+      publicDir: env.publicDir,
+      modelCatalog: fakeCatalog.catalog,
+    });
+    const started = await server.start();
+    testContext.after(async () => {
+      await server.stop();
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    });
+
+    const headers = {
+      [suite.OriginHeader]: started.url,
+      [suite.CsrfHeader]: started.csrfToken,
+      [suite.ContentTypeHeader]: suite.JsonMime,
+    };
+    const campaign = store.createCampaign({ title: suite.CampaignTitle, campaignType: CampaignType.Ensemble });
+    store.createCharacter(campaign.id, { slug: suite.LysandraSlug, name: suite.LysandraName, isPlayer: true });
+    store.createCharacter(campaign.id, { slug: suite.FrostSlug, name: suite.FrostName });
+    store.createCharacter(campaign.id, { slug: suite.MorwenSlug, name: suite.MorwenName });
+
+    const relsUrl = `${started.url}${suite.CampaignsPath}/${campaign.id}${suite.RelationshipsSuffix}`;
+    const pactsUrl = `${started.url}${suite.CampaignsPath}/${campaign.id}${suite.PactsSuffix}`;
+
+    const relOneRes = await fetch(relsUrl, {
+      method: suite.MethodPut,
+      headers,
+      body: JSON.stringify({ from: suite.LysandraName, to: suite.FrostName, stance: suite.StanceInitial }),
+    });
+    assert.equal(relOneRes.status, suite.StatusOk);
+
+    const relTwoRes = await fetch(relsUrl, {
+      method: suite.MethodPut,
+      headers,
+      body: JSON.stringify({ from: suite.FrostName, to: suite.MorwenName, stance: suite.StanceSecondPair }),
+    });
+    assert.equal(relTwoRes.status, suite.StatusOk);
+    const relTwoBody = await relTwoRes.json();
+
+    const pactOneRes = await fetch(pactsUrl, {
+      method: suite.MethodPost,
+      headers,
+      body: JSON.stringify({ from: suite.LysandraName, to: suite.FrostName, summary: suite.PactSummaryInitial }),
+    });
+    assert.equal(pactOneRes.status, suite.StatusCreated);
+    const pactOneBody = await pactOneRes.json();
+
+    const page2Res = await fetch(`${relsUrl}${suite.QueryRelPage2Size1}`);
+    assert.equal(page2Res.status, suite.StatusOk);
+    const page2Body = await page2Res.json();
+    assert.equal(page2Body.page, suite.Two);
+    assert.equal(page2Body.pactPage, suite.One);
+    assert.equal(page2Body.relationshipsTotal, suite.Two);
+    assert.equal(page2Body.pactsTotal, suite.One);
+    assert.equal(page2Body.relationships.length, suite.One);
+    assert.equal(page2Body.relationships[suite.Zero].id, relTwoBody.relationship.id);
+    assert.equal(page2Body.pacts.length, suite.One);
+    assert.equal(page2Body.pacts[suite.Zero].id, pactOneBody.pact.id);
+
+    const explicitPactPage2Res = await fetch(`${relsUrl}${suite.QueryRelPage2PactPage2Size1}`);
+    assert.equal(explicitPactPage2Res.status, suite.StatusOk);
+    const explicitPactPage2Body = await explicitPactPage2Res.json();
+    assert.equal(explicitPactPage2Body.pactPage, suite.Two);
+    assert.equal(explicitPactPage2Body.pacts.length, suite.Zero);
+  });
+});

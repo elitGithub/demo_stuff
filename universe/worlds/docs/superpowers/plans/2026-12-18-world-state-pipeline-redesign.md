@@ -1,7 +1,7 @@
 # RP #37 — World-State Pipeline Redesign Implementation Plan
 
 Date: 2026-12-18
-Status: Approved (2026-12-18) — Task 1 Done (commit-ready); Tasks 2–4 pending
+Status: Approved (2026-12-18) — Task 1 Done; Task 2 review complete (Fix Round 1 proposed); Tasks 3–4 pending
 Design Spec: `docs/superpowers/specs/2026-12-18-world-state-pipeline-redesign-design.md` (Approved 2026-12-18)
 Ledgers: `docs/RP-TUNING-LEDGER.md` (`RP #37`), `docs/MAJOR-TASKS-LEDGER.md`, `docs/GAMEPLAY-FINDINGS-LEDGER.md` (`GF-09`)
 
@@ -68,7 +68,14 @@ Ledgers: `docs/RP-TUNING-LEDGER.md` (`RP #37`), `docs/MAJOR-TASKS-LEDGER.md`, `d
 
 ## Task 2 — Dedicated `WorldStateExtractorService` (`extractPendingTurns` + `auditScene`), `TurnEngine` Bookkeeping & `server.mjs` Wiring
 
-**Status:** Pending
+**Status:** Review complete — NOT commit-ready; Fix Round 1 proposed (2026-12-18)
+- **Adversarial review findings (verified against code):**
+  - **[High] Cast-linked Scribe subject alias/label misresolution (`src/scribe/WorldStateExtractorService.mjs:1977-2458`):** `WorldStateEntityResolver.resolveEntity` does not check `character.scribeSubjectId`, so Cast-linked subject names/aliases printed by `WorldStateRoster` (`"Frost"`, `"Stormcrown"`) resolve to `subject:S#` / `holderKind: "npc"` instead of `character:<id>`, bypassing pinned-relationship checks and creating duplicate relationship/item/pact rows.
+  - **[Medium] Out-of-order same-batch validation (`src/scribe/WorldStateExtractorService.mjs:1587-2292` vs `766-792`):** `#parseAndValidate` validates items/relationships/pacts in raw JSON array order rather than ascending `turnSeq` execution order, allowing `split`/`move` at `turnSeq: 2` + `remove` at `turnSeq: 1` to mutate a destroyed item, and falsely rejecting valid `remove` (`turnSeq: 2`) + `move` (`turnSeq: 1`) or `reveal` (`turnSeq: 2`) + `set` (`turnSeq: 1`).
+  - **[Medium] Unchecked `storage` resolved `holderRef`/`holderLabel` length (`src/scribe/WorldStateExtractorService.mjs:2384-2463`):** Long `container` (e.g. 170 chars with UUID owner) yields `holderRef`/`holderLabel` > `200` chars, passing validation and crashing `applyStructuredDeltas` inside the transaction instead of triggering `FormatRepair`.
+  - **[Low — cheap fold] Dropped warnings on multi-batch partial failure (`src/scribe/WorldStateExtractorService.mjs:796-811`):** `#reportWarnings` runs after the batch loop, losing `serverLog.warn('world_state.rejected_ops')` for committed Batch 1 if Batch 2 throws.
+  - **[Nit / Code-Law — cheap fold] Unused `mode` option passed to `#validateWithRepair` (`src/scribe/WorldStateExtractorService.mjs:744, 1045, 1423`).**
+- **Proposed Fix Round 1:** Promote `EntityRefKind.Subject` matches through `WorldStateRoster.resolveSubjectIdToEntityRef` across all entity/holder/storage/target resolutions and pass canonical entity refs/labels into deltas; validate `requireTurnSeq` ops in ascending `turnSeq` order (preserving original `opPath` indices); validate `storage` resolved `holderRef`/`holderLabel` lengths (and surface `containerCheck.error`) inside `#resolveOpHolder`; report warnings per committed batch; remove unused `mode` parameter from `#validateWithRepair`; add regression tests for all 5 cases and run scoped re-review.
 
 ### Exact Files & Changes
 

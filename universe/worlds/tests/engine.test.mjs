@@ -40,6 +40,7 @@ import { TagReader } from '../src/engine/TagReader.mjs';
 import { ToneBlock } from '../src/engine/ToneBlock.mjs';
 import { TurnEngine } from '../src/engine/TurnEngine.mjs';
 import { WitnessFilter } from '../src/engine/WitnessFilter.mjs';
+import { WorldStateSlice } from '../src/engine/WorldStateSlice.mjs';
 import { ContentRefusalError } from '../src/openrouter/ContentRefusalError.mjs';
 import { DegenerateOutputDetector } from '../src/openrouter/DegenerateOutputDetector.mjs';
 import { DegenerateOutputError } from '../src/openrouter/DegenerateOutputError.mjs';
@@ -68,10 +69,12 @@ import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
 import { ContentCeiling } from '../src/store/enums/ContentCeiling.mjs';
 import { EncounterNpcPresence } from '../src/store/enums/EncounterNpcPresence.mjs';
+import { EntityRefKind } from '../src/store/enums/EntityRefKind.mjs';
 import { EntryAuthor } from '../src/store/enums/EntryAuthor.mjs';
 import { EntryKind } from '../src/store/enums/EntryKind.mjs';
 import { EntryState } from '../src/store/enums/EntryState.mjs';
 import { FindingKind } from '../src/store/enums/FindingKind.mjs';
+import { ItemHolderKind } from '../src/store/enums/ItemHolderKind.mjs';
 import { ProposalAction } from '../src/store/enums/ProposalAction.mjs';
 import { ProsePov } from '../src/store/enums/ProsePov.mjs';
 import { ProseTense } from '../src/store/enums/ProseTense.mjs';
@@ -90,6 +93,7 @@ import { TimeOfDay } from '../src/store/enums/TimeOfDay.mjs';
 import { TurnDuration } from '../src/store/enums/TurnDuration.mjs';
 import { TurnMode } from '../src/store/enums/TurnMode.mjs';
 import { TurnRole } from '../src/store/enums/TurnRole.mjs';
+import { WorldStateVisibility } from '../src/store/enums/WorldStateVisibility.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { createFakeModelCatalog } from './support/createFakeModelCatalog.mjs';
 import { AuthorityLine } from './support/AuthorityLine.mjs';
@@ -29667,6 +29671,254 @@ describe('RP #34 Task 2: Director NPC domain seeding & TurnEngine full campaign 
 
       const directorSystem = calls[suite.Zero].payload.messages[suite.Zero].content;
       assert.equal(directorSystem.includes(suite.ExpectedFourDomainsSuffix), true);
+    } finally {
+      fixture.store.close();
+    }
+  });
+});
+
+const RP36_TASK3_ENGINE_SUITE = Object.freeze({
+  SuiteTitle: 'RP #36 Task 3: WorldStateSlice Scoping, Visibility & Pedant Bookkeeping Trigger',
+  TestTurnEngineWorldStateVisibility: 'TurnEngine injects scoped WorldStateSlice into Narrator (omniscient) and CharacterBrain (visibility-filtered) while excluding distant items',
+  TestTurnEngineTriggersPedantWithStructuredOnly: 'TurnEngine.#schedulePostTurnBookkeeping triggers Pedant when Scribe facts/subjects are empty but WorldStateStore has records',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  FrostSlug: 'frost',
+  LizeSlug: 'lize',
+  ColletteSlug: 'collette',
+  FrostName: 'Frost',
+  LizeName: 'Lize',
+  ColletteName: 'Collette',
+  PublicCoinName: 'Replicated Silver Coins',
+  PublicCoinQty: '150 coins',
+  StorageContainerSuffix: 'void-pocket',
+  StorageHolderLabel: 'Frost (Void Pocket)',
+  HiddenKeyName: 'Secret Cipher Key',
+  HiddenKeyDesc: 'Only Frost and Collette know of this key.',
+  DistantItemName: 'Distant Vault Reliquary',
+  DistantPlaceSlug: 'glass-fissure-vault',
+  DistantPlaceLabel: 'Glass-Fissure Vault',
+  HiddenStance: 'Secretly plotting to leave the guild.',
+  HiddenPactSummary: 'Meet at the north postern at midnight.',
+  PublicPactSummary: 'Share the morning watch.',
+  PlayerPrompt: 'Frost checks the coins and glances at Lize and Collette.',
+  NarratorDirective: 'Set the room briefly.',
+  NarratorText: 'Lantern light caught the edges of the table.',
+  LizeGoal: 'Respond to Frost.',
+  ColletteGoal: 'Respond to Frost with guarded awareness.',
+  LizeThoughts: 'I wonder what Frost is counting.',
+  LizeReply: 'Are those the coins from the attic?',
+  ColletteThoughts: 'The key is still safe.',
+  ColletteReply: 'We should move before the second bell.',
+  Colon: ':',
+  Newline: '\n',
+  EmptyText: '',
+});
+
+describe(RP36_TASK3_ENGINE_SUITE.SuiteTitle, () => {
+  it(RP36_TASK3_ENGINE_SUITE.TestTurnEngineWorldStateVisibility, async () => {
+    const suite = RP36_TASK3_ENGINE_SUITE;
+    const fixture = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { store, campaign, frost, lize, collette } = fixture;
+      store.updateCampaign(campaign.id, {
+        sceneState: {
+          ...campaign.sceneState,
+          presentIds: [frost.id, lize.id, collette.id],
+        },
+      });
+
+      store.worldState.createItem(campaign.id, {
+        name: suite.PublicCoinName,
+        quantityText: suite.PublicCoinQty,
+        holderKind: ItemHolderKind.Storage,
+        holderRef: `${EntityRefKind.Character}${suite.Colon}${frost.id}${suite.Colon}${suite.StorageContainerSuffix}`,
+        holderLabel: suite.StorageHolderLabel,
+        visibility: WorldStateVisibility.Public,
+      });
+      store.worldState.createItem(campaign.id, {
+        name: suite.HiddenKeyName,
+        description: suite.HiddenKeyDesc,
+        holderKind: ItemHolderKind.Character,
+        holderRef: frost.id,
+        holderLabel: suite.FrostName,
+        visibility: WorldStateVisibility.Hidden,
+        knowers: [
+          {
+            knowerKind: EntityRefKind.Character,
+            knowerRef: collette.id,
+            knowerLabel: suite.ColletteName,
+          },
+        ],
+      });
+      store.worldState.createItem(campaign.id, {
+        name: suite.DistantItemName,
+        holderKind: ItemHolderKind.Place,
+        holderRef: suite.DistantPlaceSlug,
+        holderLabel: suite.DistantPlaceLabel,
+        visibility: WorldStateVisibility.Public,
+      });
+      store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: frost.id,
+        fromLabel: suite.FrostName,
+        toKind: EntityRefKind.Character,
+        toRef: collette.id,
+        toLabel: suite.ColletteName,
+        stance: suite.HiddenStance,
+        visibility: WorldStateVisibility.Hidden,
+      });
+      store.worldState.createPact(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: frost.id,
+        fromLabel: suite.FrostName,
+        toKind: EntityRefKind.Character,
+        toRef: collette.id,
+        toLabel: suite.ColletteName,
+        summary: suite.HiddenPactSummary,
+        visibility: WorldStateVisibility.Hidden,
+      });
+      store.worldState.createPact(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: frost.id,
+        fromLabel: suite.FrostName,
+        toKind: EntityRefKind.Character,
+        toRef: lize.id,
+        toLabel: suite.LizeName,
+        summary: suite.PublicPactSummary,
+        visibility: WorldStateVisibility.Public,
+      });
+
+      const directLizeSlice = WorldStateSlice.select({
+        store,
+        campaignId: campaign.id,
+        subjectRefs: [
+          { kind: EntityRefKind.Character, ref: frost.id },
+          { kind: EntityRefKind.Character, ref: lize.id },
+          { kind: EntityRefKind.Character, ref: collette.id },
+        ],
+        sceneLocation: campaign.sceneState.location,
+        viewerRef: { kind: EntityRefKind.Character, ref: lize.id },
+      });
+      assert.equal(directLizeSlice.items.some((item) => item.name === suite.PublicCoinName), true);
+      assert.equal(directLizeSlice.items.some((item) => item.name === suite.HiddenKeyName), false);
+      assert.equal(directLizeSlice.items.some((item) => item.name === suite.DistantItemName), false);
+      assert.equal(directLizeSlice.hiddenForViewer.items.some((item) => item.name === suite.HiddenKeyName), true);
+      assert.equal(directLizeSlice.hiddenForViewer.relationships.some((rel) => rel.stance === suite.HiddenStance), true);
+      assert.equal(directLizeSlice.hiddenForViewer.pacts.some((pact) => pact.summary === suite.HiddenPactSummary), true);
+
+      const planText = buildTaggedDirectorPlan({
+        presentSlugs: [suite.FrostSlug, suite.LizeSlug, suite.ColletteSlug],
+        pacing: Director.Settings.Pacing.GroupBanter,
+        responders: [
+          { slug: suite.LizeSlug, beatGoal: suite.LizeGoal },
+          { slug: suite.ColletteSlug, beatGoal: suite.ColletteGoal },
+        ],
+        narratorDirective: suite.NarratorDirective,
+      });
+      const { client, calls } = createScriptedClient(
+        [
+          { text: planText },
+          { text: suite.NarratorText },
+          buildBrainStreamEntry({ thoughts: suite.LizeThoughts, reply: suite.LizeReply }),
+          buildBrainStreamEntry({ thoughts: suite.ColletteThoughts, reply: suite.ColletteReply }),
+        ],
+        { store },
+      );
+
+      const scribeService = new ScribeService({ store });
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService,
+        pedantService: null,
+        modelCatalog: createContextCatalog(),
+      });
+
+      await engine.runTurn({
+        campaignId: campaign.id,
+        text: suite.PlayerPrompt,
+      });
+
+      const narratorPayloadText = calls[suite.One].payload.messages.map((message) => message.content).join(suite.Newline);
+      assert.equal(narratorPayloadText.includes(suite.PublicCoinName), true);
+      assert.equal(narratorPayloadText.includes(suite.HiddenKeyName), true);
+      assert.equal(narratorPayloadText.includes(suite.HiddenStance), true);
+      assert.equal(narratorPayloadText.includes(suite.HiddenPactSummary), true);
+      assert.equal(narratorPayloadText.includes(suite.DistantItemName), false);
+
+      const lizePayloadText = calls[suite.Two].payload.messages.map((message) => message.content).join(suite.Newline);
+      assert.equal(lizePayloadText.includes(suite.PublicCoinName), true);
+      assert.equal(lizePayloadText.includes(suite.PublicPactSummary), true);
+      assert.equal(lizePayloadText.includes(suite.HiddenKeyName), false);
+      assert.equal(lizePayloadText.includes(suite.HiddenStance), false);
+      assert.equal(lizePayloadText.includes(suite.HiddenPactSummary), false);
+      assert.equal(lizePayloadText.includes(suite.DistantItemName), false);
+
+      const collettePayloadText = calls[suite.Three].payload.messages.map((message) => message.content).join(suite.Newline);
+      assert.equal(collettePayloadText.includes(suite.PublicCoinName), true);
+      assert.equal(collettePayloadText.includes(suite.HiddenKeyName), true);
+      assert.equal(collettePayloadText.includes(suite.HiddenStance), true);
+      assert.equal(collettePayloadText.includes(suite.HiddenPactSummary), true);
+      assert.equal(collettePayloadText.includes(suite.DistantItemName), false);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it(RP36_TASK3_ENGINE_SUITE.TestTurnEngineTriggersPedantWithStructuredOnly, async () => {
+    const suite = RP36_TASK3_ENGINE_SUITE;
+    const fixture = createWorldFixture({ pedantEnabled: true });
+    try {
+      const { store, campaign, frost, lize } = fixture;
+      store.worldState.createItem(campaign.id, {
+        name: suite.PublicCoinName,
+        quantityText: suite.PublicCoinQty,
+        holderKind: ItemHolderKind.Character,
+        holderRef: frost.id,
+        holderLabel: suite.FrostName,
+      });
+
+      const planText = buildTaggedDirectorPlan({
+        presentSlugs: [suite.FrostSlug, suite.LizeSlug],
+        pacing: Director.Settings.Pacing.FocusedOne,
+        responders: [{ slug: suite.LizeSlug, beatGoal: suite.LizeGoal }],
+        narratorDirective: suite.EmptyText,
+      });
+      const { client } = createScriptedClient(
+        [
+          { text: planText },
+          buildBrainStreamEntry({ thoughts: suite.LizeThoughts, reply: suite.LizeReply }),
+        ],
+        { store },
+      );
+
+      let pedantInvokedCount = suite.Zero;
+      const scribeService = new ScribeService({ store });
+      const pedantService = {
+        usesCustomModelProvider: () => true,
+        async checkTurn() {
+          pedantInvokedCount += suite.One;
+          return [];
+        },
+      };
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService,
+        pedantService,
+        modelCatalog: createContextCatalog(),
+      });
+
+      await engine.runTurn({
+        campaignId: campaign.id,
+        text: suite.PlayerPrompt,
+      });
+      await engine.awaitBookkeeping(campaign.id);
+
+      assert.equal(pedantInvokedCount, suite.One);
     } finally {
       fixture.store.close();
     }

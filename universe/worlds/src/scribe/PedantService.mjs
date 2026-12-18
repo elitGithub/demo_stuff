@@ -1,5 +1,6 @@
 import { ContentGuidance } from '../engine/ContentGuidance.mjs';
 import { RequestBudget } from '../engine/RequestBudget.mjs';
+import { WorldStateSlice } from '../engine/WorldStateSlice.mjs';
 import { FormatRepair } from '../openrouter/FormatRepair.mjs';
 import { OpenRouterClient } from '../openrouter/OpenRouterClient.mjs';
 import { RefusalRouter } from '../openrouter/RefusalRouter.mjs';
@@ -8,13 +9,17 @@ import { ReplyLogAction } from '../openrouter/ReplyLogAction.mjs';
 import { AbortError } from '../store/AbortError.mjs';
 import { CampaignModelSettings } from '../store/CampaignModelSettings.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
+import { WorldStateStore } from '../store/WorldStateStore.mjs';
 import { EncounterNpcPresence } from '../store/enums/EncounterNpcPresence.mjs';
+import { EntityRefKind } from '../store/enums/EntityRefKind.mjs';
 import { FindingKind } from '../store/enums/FindingKind.mjs';
 import { FindingStatus } from '../store/enums/FindingStatus.mjs';
+import { ItemHolderKind } from '../store/enums/ItemHolderKind.mjs';
 import { ReasoningEffort } from '../store/enums/ReasoningEffort.mjs';
 import { RefusalPolicy } from '../store/enums/RefusalPolicy.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
 import { TurnRole } from '../store/enums/TurnRole.mjs';
+import { WorldStateVisibility } from '../store/enums/WorldStateVisibility.mjs';
 import { ScribeAnalyzer } from './ScribeAnalyzer.mjs';
 import { ScribeAnswer } from './ScribeAnswer.mjs';
 import { ScribeCategory } from './ScribeCategory.mjs';
@@ -144,7 +149,6 @@ export class PedantService {
     Four: 4,
     Pipe: '|',
     PipeJoin: ' | ',
-    FactPrefix: 'F',
     BlockContradictions: 'CONTRADICTIONS',
     BlockLeaks: 'LEAKS',
     BlockMisspellings: 'MISSPELLINGS',
@@ -159,7 +163,7 @@ export class PedantService {
     BoldReplacement: '$1',
     MarkdownInnerReplacement: '$2',
     ExplicitNonePattern: /^(?:none|\(none\)|<none\s*\/>|no\s+(?:findings|issues(?:\s+found)?|contradictions|leaks|misspellings|errors|problems)(?:\s+found)?|nothing\s+to\s+report)\.?$/iu,
-    FactNumberPattern: /^F0*(\d+)$/iu,
+    FactNumberPattern: /^(F|I|R|P)0*(\d+)$/iu,
     CandidateNumberPattern: /^N\s*0*([1-9]\d*)$/iu,
     CheckBlockPattern: /<check\b[^>]*>[\s\S]*?<\/check>/giu,
     InvalidTextMessage: 'text must be a string.',
@@ -177,12 +181,16 @@ export class PedantService {
     CombineTwoFactsFragment: 'combine two facts',
     MissingRelationTargetError: 'Cannot file relation ruling without a target subject.',
     MissingPinEntryPrefix: 'Cannot locate Pin entry for fact ',
+    WorldStateStoreRequired: 'WorldStateStore is required to resolve structured world-state findings.',
+    StructuredSpeakerRequired: 'Cannot apply Told resolution without finding speaker identity.',
+    StructuredTargetNotFoundPrefix: 'World state record not found: ',
   });
 
   static #Defaults = Object.freeze({
     RoleSystem: 'system',
     RoleUser: 'user',
     StringType: 'string',
+    ObjectType: 'object',
     FunctionType: 'function',
     Two: 2,
     HiddenSuffix: ' (hidden)',
@@ -190,6 +198,21 @@ export class PedantService {
     DomainSuffixPrefix: ' (domain: ',
     DomainSuffixClose: ')',
     CommaSpace: ', ',
+    Colon: ':',
+    ColonSpace: ': ',
+    SemicolonSpace: '; ',
+    Pipe: '|',
+    HolderPrefix: 'holder: ',
+    PlaceHolderTag: ' (place)',
+    StorageHolderTag: ' (storage)',
+    RelationArrow: ' -> ',
+    PactArrow: ' <-> ',
+    ItemCategory: 'item',
+    RelationshipCategory: 'relationship',
+    PactCategory: 'pact',
+    RetiredItemPrefix: '(NO LONGER PRESENT — ',
+    RetiredPactPrefix: '(NO LONGER ACTIVE — ',
+    RetiredClose: ')',
   });
 
   /**
@@ -377,6 +400,78 @@ export class PedantService {
   }
 
   /**
+   * @param {string} cleanedSaid
+   * @param {string} quoteWords
+   * @param {ReadonlyArray<unknown>} candidateTexts
+   * @returns {boolean}
+   * @throws {TypeError}
+   */
+  static #isBookEcho(cleanedSaid, quoteWords, candidateTexts) {
+    const settings = PedantService.Settings;
+    const defaults = PedantService.#Defaults;
+    for (const candidate of candidateTexts) {
+      if (typeof candidate !== defaults.StringType || candidate.trim().length === settings.Zero) {
+        continue;
+      }
+      if (ScribeCategory.same(cleanedSaid, candidate)) {
+        return true;
+      }
+      const bookWords = ScribeText.words(candidate).join(settings.Space);
+      const bookHasNegation = settings.NegationWords.some((negation) => {
+        return PedantService.#containsWordSequence(bookWords, negation);
+      });
+      if (!bookHasNegation && PedantService.#containsWordSequence(bookWords, quoteWords)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * @param {object} message
+   * @param {object} speakerEntry
+   * @param {string} claimWords
+   * @returns {boolean}
+   * @throws {TypeError}
+   */
+  static #speakerBeatMatchesLeak(message, speakerEntry, claimWords) {
+    const settings = PedantService.Settings;
+    const defaults = PedantService.#Defaults;
+    const claimWordsNormalized = ScribeText.words(claimWords).join(settings.Space);
+    const speakerNames = [
+      speakerEntry.speakerLabel,
+      speakerEntry.speakerRef,
+      speakerEntry.subject?.label,
+      speakerEntry.subject?.name,
+      ...(Array.isArray(speakerEntry.subject?.aka) ? speakerEntry.subject.aka : []),
+      speakerEntry.npc?.name,
+      speakerEntry.npc?.handle,
+      speakerEntry.character?.name,
+      ...(Array.isArray(speakerEntry.character?.aliases) ? speakerEntry.character.aliases : []),
+    ].filter((name) => typeof name === defaults.StringType && name.trim().length > settings.Zero);
+
+    return message.blocks.some((block) => {
+      if (block.role !== ScribeIntakeAdapter.Role.Character) {
+        return false;
+      }
+      const belongsToSpeaker =
+        speakerEntry.character !== null && block.characterId !== null
+          ? block.characterId === speakerEntry.character.id
+          : speakerNames.some(
+              (name) => ScribeText.normaliseName(name) === ScribeText.normaliseName(block.speaker),
+            );
+      if (!belongsToSpeaker) {
+        return false;
+      }
+      if (block.text.includes(claimWords)) {
+        return true;
+      }
+      const blockWordsNormalized = ScribeText.words(block.text).join(settings.Space);
+      return PedantService.#containsWordSequence(blockWordsNormalized, claimWordsNormalized);
+    });
+  }
+
+  /**
    * @param {string} text
    * @returns {Readonly<{contradictions: readonly object[], leaks: readonly object[], misspellings: readonly object[], hasValidBlock: boolean, isExplicitNone: boolean, unrecognizedContentLines: number}>}
    * @throws {TypeError}
@@ -464,7 +559,7 @@ export class PedantService {
         unrecognizedContentLines += parse.One;
         continue;
       }
-      const factId = `${parse.FactPrefix}${factMatch[parse.One]}`;
+      const factId = `${factMatch[parse.One].toUpperCase()}${factMatch[parse.Two]}`;
       if (activeBlock === parse.BlockContradictions && fields.length >= parse.Four) {
         const said = fields.slice(parse.Three).join(parse.PipeJoin).trim();
         if (said.length === parse.Zero) {
@@ -558,8 +653,15 @@ export class PedantService {
     }
 
     const loaded = this.#scribeService.loadState(campaignId);
-    const { log, state, messages, player } = loaded;
-    if (state.subjects.length === 0 && state.facts.length === 0) {
+    const { log, state, turns, messages, player } = loaded;
+    const defaults = PedantService.#Defaults;
+    const hasWorldState =
+      this.#store.worldState !== null &&
+      this.#store.worldState !== undefined &&
+      typeof this.#store.worldState === defaults.ObjectType &&
+      typeof this.#store.worldState.hasAnyRecords === defaults.FunctionType &&
+      this.#store.worldState.hasAnyRecords(campaignId);
+    if (state.subjects.length === 0 && state.facts.length === 0 && !hasWorldState) {
       return [];
     }
 
@@ -576,10 +678,12 @@ export class PedantService {
     const model = rawModel.trim();
 
     const settings = PedantService.Settings;
-    const defaults = PedantService.#Defaults;
     const campaign = this.#store.getCampaign(campaignId);
     const allCharacters = this.#scribeService.listAllCharacters(campaignId);
     const charactersById = new Map(allCharacters.map((character) => [character.id, character]));
+    const allEncounterNpcs = typeof this.#store.listAllEncounterNpcs === defaults.FunctionType
+      ? this.#store.listAllEncounterNpcs(campaignId)
+      : [];
     const storedMessage = messages.find((item) => item.id === turnWithBeats.id) ?? null;
 
     let message;
@@ -615,6 +719,7 @@ export class PedantService {
     }
 
     const speakers = [];
+    const seenSpeakerKeys = new Set();
     const seenSpeakerSubjects = new Set();
     for (const block of message.blocks) {
       if (block.role !== ScribeIntakeAdapter.Role.Character) {
@@ -623,9 +728,9 @@ export class PedantService {
       if (campaign?.playerCharacterId && block.characterId === campaign.playerCharacterId) {
         continue;
       }
+      const speakerNorm = ScribeText.normaliseName(block.speaker);
       let character = block.characterId ? charactersById.get(block.characterId) ?? null : null;
       if (character === null) {
-        const speakerNorm = ScribeText.normaliseName(block.speaker);
         character = allCharacters.find((candidate) => {
           if (candidate.isPlayer) {
             return false;
@@ -634,10 +739,28 @@ export class PedantService {
           return names.some((name) => ScribeText.normaliseName(name) === speakerNorm);
         }) ?? null;
       }
+      let matchedNpc = null;
+      if (character === null) {
+        matchedNpc = allEncounterNpcs.find((candidateNpc) => {
+          if (candidateNpc === null || typeof candidateNpc !== defaults.ObjectType) {
+            return false;
+          }
+          const handle = typeof candidateNpc.handle === defaults.StringType ? candidateNpc.handle.trim() : settings.EmptyText;
+          const npcName = typeof candidateNpc.name === defaults.StringType ? candidateNpc.name.trim() : settings.EmptyText;
+          return (
+            (handle.length > settings.Zero && ScribeText.normaliseName(handle) === speakerNorm) ||
+            (npcName.length > settings.Zero && ScribeText.normaliseName(npcName) === speakerNorm)
+          );
+        }) ?? null;
+      }
+
       let subject = null;
-      if (character !== null && typeof character.scribeSubjectId === 'string' && character.scribeSubjectId.trim().length > 0) {
+      let hasRealSubject = false;
+      if (character !== null && typeof character.scribeSubjectId === defaults.StringType && character.scribeSubjectId.trim().length > settings.Zero) {
         const survivorId = ScribeKnowledge.survivor(state, character.scribeSubjectId.trim());
-        subject = state.subjects.find((item) => item.id === survivorId && item.mergedInto === null) ?? {
+        const existingSubject = state.subjects.find((item) => item.id === survivorId && item.mergedInto === null);
+        hasRealSubject = existingSubject !== undefined;
+        subject = existingSubject ?? {
           id: survivorId,
           label: character.name,
           name: character.name,
@@ -647,7 +770,12 @@ export class PedantService {
         };
       }
       if (subject === null) {
-        subject = this.#findSubject(state, block.speaker);
+        const foundSubject = this.#findSubject(state, block.speaker)
+          ?? (matchedNpc !== null && typeof matchedNpc.name === defaults.StringType ? this.#findSubject(state, matchedNpc.name) : null);
+        if (foundSubject !== null) {
+          subject = foundSubject;
+          hasRealSubject = true;
+        }
       }
       if (subject === null && character !== null) {
         subject = {
@@ -659,9 +787,54 @@ export class PedantService {
           mergedInto: null,
         };
       }
-      if (subject !== null && !seenSpeakerSubjects.has(subject.id)) {
-        seenSpeakerSubjects.add(subject.id);
-        speakers.push({ character, subject });
+      if (subject === null && matchedNpc !== null) {
+        const npcLabel = typeof matchedNpc.name === defaults.StringType && matchedNpc.name.trim().length > settings.Zero
+          ? matchedNpc.name.trim()
+          : matchedNpc.handle.trim();
+        subject = {
+          id: matchedNpc.handle.trim(),
+          label: npcLabel,
+          name: npcLabel,
+          kind: ScribeCategory.SubjectKinds.Character,
+          aka: [matchedNpc.handle.trim()],
+          mergedInto: null,
+        };
+      }
+      if (subject === null) {
+        continue;
+      }
+      const speakerKind = character !== null
+        ? EntityRefKind.Character
+        : matchedNpc !== null
+          ? EntityRefKind.Npc
+          : EntityRefKind.Subject;
+      const speakerRef = character !== null
+        ? character.id
+        : matchedNpc !== null
+          ? matchedNpc.handle.trim()
+          : subject.id;
+      const speakerLabel = character !== null
+        ? character.name
+        : matchedNpc !== null
+          ? (typeof matchedNpc.name === defaults.StringType && matchedNpc.name.trim().length > settings.Zero
+              ? matchedNpc.name.trim()
+              : matchedNpc.handle.trim())
+          : subject.label;
+      const speakerKey = `${speakerKind}${defaults.Colon}${speakerRef}`;
+      if (!seenSpeakerKeys.has(speakerKey) && (!hasRealSubject || !seenSpeakerSubjects.has(subject.id))) {
+        seenSpeakerKeys.add(speakerKey);
+        if (hasRealSubject) {
+          seenSpeakerSubjects.add(subject.id);
+        }
+        speakers.push({
+          character,
+          npc: matchedNpc,
+          subject,
+          hasRealSubject,
+          speakerKind,
+          speakerRef,
+          speakerLabel,
+        });
       }
     }
 
@@ -686,9 +859,6 @@ export class PedantService {
       .filter((item) => !Object.hasOwn(log.read, item.id) && item.position < message.position)
       .sort((left, right) => left.position - right.position);
 
-    const allEncounterNpcs = typeof this.#store.listAllEncounterNpcs === defaults.FunctionType
-      ? this.#store.listAllEncounterNpcs(campaignId)
-      : [];
     const activeEncounterNpcs = allEncounterNpcs.filter(
       (npc) => npc.presence === EncounterNpcPresence.Active || npc.presence === EncounterNpcPresence.Remote,
     );
@@ -914,6 +1084,257 @@ export class PedantService {
       return `${base}${defaults.HiddenSuffix}`;
     });
     const unknownLines = unknownPairs.map((pair) => `${pair.speaker.label} does not know ${pair.fact.id}`);
+
+    const structuredByCode = new Map();
+    const structuredUnknownKeySet = new Set();
+    if (hasWorldState) {
+      const worldStateSubjectRefs = [];
+      const seenWorldRefs = new Set();
+      const mentionedPlaceSlugs = [];
+
+      /**
+       * @param {string} kind
+       * @param {string} ref
+       * @returns {void}
+       */
+      const addWorldRef = (kind, ref) => {
+        if (typeof ref !== defaults.StringType) {
+          return;
+        }
+        const trimmedRef = ref.trim();
+        if (trimmedRef.length === settings.Zero) {
+          return;
+        }
+        const refKey = `${kind}${defaults.Colon}${trimmedRef}`;
+        if (!seenWorldRefs.has(refKey)) {
+          seenWorldRefs.add(refKey);
+          worldStateSubjectRefs.push({ kind, ref: trimmedRef });
+        }
+      };
+
+      for (const subjectId of relevantSubjectIds) {
+        addWorldRef(EntityRefKind.Subject, subjectId);
+      }
+      for (const subjectEntry of state.subjects) {
+        if (
+          subjectEntry.mergedInto === null &&
+          relevantSubjectIds.has(subjectEntry.id) &&
+          typeof subjectEntry.kind === defaults.StringType &&
+          subjectEntry.kind.trim().toLowerCase() === ScribeCategory.SubjectKinds.Place
+        ) {
+          for (const placeName of [subjectEntry.label, subjectEntry.name, ...(subjectEntry.aka ?? [])]) {
+            if (typeof placeName === defaults.StringType && placeName.trim().length > settings.Zero) {
+              mentionedPlaceSlugs.push(placeName);
+            }
+          }
+        }
+      }
+      if (playerCharacter !== null) {
+        addWorldRef(EntityRefKind.Character, playerCharacter.id);
+      }
+      for (const speakerEntry of speakers) {
+        addWorldRef(speakerEntry.speakerKind, speakerEntry.speakerRef);
+      }
+      for (const castId of [...(sceneState?.presentIds ?? []), ...(sceneState?.remoteIds ?? [])]) {
+        if (typeof castId === defaults.StringType && castId.trim().length > settings.Zero) {
+          addWorldRef(EntityRefKind.Character, castId);
+        }
+      }
+      for (const character of allCharacters) {
+        const linkedRelevant =
+          typeof character.scribeSubjectId === defaults.StringType &&
+          relevantSubjectIds.has(ScribeKnowledge.survivor(state, character.scribeSubjectId.trim()));
+        const mentionedInScan = [character.name, ...(character.aliases ?? [])].some((rawName) => {
+          if (typeof rawName !== defaults.StringType) {
+            return false;
+          }
+          const phrase = ScribeText.words(rawName).join(settings.Space);
+          return phrase.length >= settings.MentionMinPhraseLength && PedantService.#containsWordSequence(scanWordsJoined, phrase);
+        });
+        if (linkedRelevant || mentionedInScan) {
+          addWorldRef(EntityRefKind.Character, character.id);
+        }
+      }
+      for (const npc of activeEncounterNpcs) {
+        if (typeof npc.handle === defaults.StringType && npc.handle.trim().length > settings.Zero) {
+          addWorldRef(EntityRefKind.Npc, npc.handle);
+        }
+      }
+      for (const npc of allEncounterNpcs) {
+        if (typeof npc.handle !== defaults.StringType || npc.handle.trim().length === settings.Zero) {
+          continue;
+        }
+        const mentionedInScan = [npc.name, npc.handle].some((rawName) => {
+          if (typeof rawName !== defaults.StringType) {
+            return false;
+          }
+          const phrase = ScribeText.words(rawName).join(settings.Space);
+          return phrase.length >= settings.MentionMinPhraseLength && PedantService.#containsWordSequence(scanWordsJoined, phrase);
+        });
+        if (mentionedInScan) {
+          addWorldRef(EntityRefKind.Npc, npc.handle);
+        }
+      }
+
+      const currentSceneTurnIdSet = new Set([turnWithBeats.id]);
+      if (Number.isInteger(message.sceneNumber) && Array.isArray(turns)) {
+        for (const sceneTurn of turns) {
+          if (sceneTurn.sceneNumber === message.sceneNumber) {
+            currentSceneTurnIdSet.add(sceneTurn.id);
+          }
+        }
+      } else {
+        for (const windowMessage of scanWindow) {
+          if (typeof windowMessage.id === defaults.StringType && windowMessage.id.trim().length > settings.Zero) {
+            currentSceneTurnIdSet.add(windowMessage.id);
+          }
+        }
+      }
+      const includeRetiredForTurnIds = [...currentSceneTurnIdSet];
+
+      const worldSelection = WorldStateSlice.select({
+        store: this.#store,
+        campaignId,
+        subjectRefs: worldStateSubjectRefs,
+        sceneLocation: locationText,
+        mentionedPlaceSlugs,
+        viewerRef: null,
+        includeRetiredForTurnIds,
+      });
+
+      const structuredUnknownCodes = new Set();
+      for (const speakerEntry of speakers) {
+        const speakerWorldSelection = WorldStateSlice.select({
+          store: this.#store,
+          campaignId,
+          subjectRefs: worldStateSubjectRefs,
+          sceneLocation: locationText,
+          mentionedPlaceSlugs,
+          viewerRef: { kind: speakerEntry.speakerKind, ref: speakerEntry.speakerRef },
+        });
+        const hiddenRecords = [
+          ...speakerWorldSelection.hiddenForViewer.items,
+          ...speakerWorldSelection.hiddenForViewer.relationships,
+          ...speakerWorldSelection.hiddenForViewer.pacts,
+        ];
+        for (const hiddenRecord of hiddenRecords) {
+          unknownLines.push(`${speakerEntry.speakerLabel} does not know ${hiddenRecord.code}`);
+          structuredUnknownKeySet.add(
+            `${speakerEntry.speakerKind}${defaults.Colon}${speakerEntry.speakerRef}${defaults.Pipe}${hiddenRecord.code}`,
+          );
+          structuredUnknownCodes.add(hiddenRecord.code);
+        }
+      }
+
+      for (const item of worldSelection.items) {
+        const isHidden = item.visibility === WorldStateVisibility.Hidden;
+        if (isHidden && !structuredUnknownCodes.has(item.code)) {
+          continue;
+        }
+        const holderSuffix = item.holderKind === ItemHolderKind.Place
+          ? defaults.PlaceHolderTag
+          : item.holderKind === ItemHolderKind.Storage
+            ? defaults.StorageHolderTag
+            : settings.EmptyText;
+        const details = [item.quantityText, item.description]
+          .filter((part) => typeof part === defaults.StringType && part.trim().length > settings.Zero)
+          .join(defaults.CommaSpace);
+        const bookText = `${defaults.HolderPrefix}${item.holderLabel}${holderSuffix}${details.length > settings.Zero ? `${defaults.SemicolonSpace}${details}` : settings.EmptyText}`;
+        const baseLine = [item.code, item.name, defaults.ItemCategory, bookText].join(PedantService.#Parse.PipeJoin);
+        ledgerLines.push(isHidden ? `${baseLine}${defaults.HiddenSuffix}` : baseLine);
+        structuredByCode.set(item.code, {
+          code: item.code,
+          subjectId: item.holderRef,
+          subjectName: item.name,
+          category: defaults.ItemCategory,
+          bookText,
+          restricted: isHidden,
+        });
+      }
+
+      for (const retiredItem of worldSelection.retiredItems) {
+        if (retiredItem.visibility === WorldStateVisibility.Hidden) {
+          continue;
+        }
+        const reasonPart = typeof retiredItem.endReason === defaults.StringType && retiredItem.endReason.trim().length > settings.Zero
+          ? `${defaults.ColonSpace}${retiredItem.endReason.trim()}`
+          : settings.EmptyText;
+        const bookText = `${defaults.RetiredItemPrefix}${retiredItem.status}${reasonPart}${defaults.RetiredClose}`;
+        ledgerLines.push(
+          [retiredItem.code, retiredItem.name, defaults.ItemCategory, bookText].join(PedantService.#Parse.PipeJoin),
+        );
+        structuredByCode.set(retiredItem.code, {
+          code: retiredItem.code,
+          subjectId: retiredItem.holderRef,
+          subjectName: retiredItem.name,
+          category: defaults.ItemCategory,
+          bookText,
+          restricted: false,
+        });
+      }
+
+      for (const relationship of worldSelection.relationships) {
+        const isHidden = relationship.visibility === WorldStateVisibility.Hidden;
+        if (isHidden && !structuredUnknownCodes.has(relationship.code)) {
+          continue;
+        }
+        const pairLabel = `${relationship.fromLabel}${defaults.RelationArrow}${relationship.toLabel}`;
+        const bookText = relationship.stance;
+        const baseLine = [relationship.code, pairLabel, defaults.RelationshipCategory, bookText].join(
+          PedantService.#Parse.PipeJoin,
+        );
+        ledgerLines.push(isHidden ? `${baseLine}${defaults.HiddenSuffix}` : baseLine);
+        structuredByCode.set(relationship.code, {
+          code: relationship.code,
+          subjectId: relationship.fromRef,
+          subjectName: pairLabel,
+          category: defaults.RelationshipCategory,
+          bookText,
+          restricted: isHidden,
+        });
+      }
+
+      for (const pact of worldSelection.pacts) {
+        const isHidden = pact.visibility === WorldStateVisibility.Hidden;
+        if (isHidden && !structuredUnknownCodes.has(pact.code)) {
+          continue;
+        }
+        const pairLabel = `${pact.fromLabel}${defaults.PactArrow}${pact.toLabel}`;
+        const bookText = pact.summary;
+        const baseLine = [pact.code, pairLabel, defaults.PactCategory, bookText].join(PedantService.#Parse.PipeJoin);
+        ledgerLines.push(isHidden ? `${baseLine}${defaults.HiddenSuffix}` : baseLine);
+        structuredByCode.set(pact.code, {
+          code: pact.code,
+          subjectId: pact.fromRef,
+          subjectName: pairLabel,
+          category: defaults.PactCategory,
+          bookText,
+          restricted: isHidden,
+        });
+      }
+
+      for (const retiredPact of worldSelection.retiredPacts) {
+        if (retiredPact.visibility === WorldStateVisibility.Hidden) {
+          continue;
+        }
+        const pairLabel = `${retiredPact.fromLabel}${defaults.PactArrow}${retiredPact.toLabel}`;
+        const reasonPart = typeof retiredPact.endReason === defaults.StringType && retiredPact.endReason.trim().length > settings.Zero
+          ? `${defaults.ColonSpace}${retiredPact.endReason.trim()}`
+          : settings.EmptyText;
+        const bookText = `${defaults.RetiredPactPrefix}${retiredPact.status}${reasonPart}${defaults.RetiredClose}`;
+        ledgerLines.push(
+          [retiredPact.code, pairLabel, defaults.PactCategory, bookText].join(PedantService.#Parse.PipeJoin),
+        );
+        structuredByCode.set(retiredPact.code, {
+          code: retiredPact.code,
+          subjectId: retiredPact.fromRef,
+          subjectName: pairLabel,
+          category: defaults.PactCategory,
+          bookText,
+          restricted: false,
+        });
+      }
+    }
     const rosterLines = state.subjects
       .filter((subject) => subject.mergedInto === null && relevantSubjectIds.has(subject.id))
       .map((subject) => [subject.id, subject.label, subject.kind, ...subject.aka].join(PedantService.#Parse.PipeJoin));
@@ -1189,17 +1610,6 @@ export class PedantService {
     const dedupeKeys = new Set();
 
     for (const claim of parsedContradictions) {
-      const fact = ScribeLogCore.lookup(state.facts, claim.fact);
-      const owner = fact === undefined ? undefined : ScribeLogCore.lookup(state.subjects, fact.subject);
-      if (
-        fact === undefined ||
-        fact.status !== ScribeReplay.Status.InForce ||
-        owner === undefined ||
-        this.isRestricted(state, fact) ||
-        PedantService.#isPassingFact(fact)
-      ) {
-        continue;
-      }
       const cleanedSaid = PedantService.#stripOuterQuotes(claim.said);
       if (cleanedSaid.length === settings.Zero) {
         continue;
@@ -1211,40 +1621,97 @@ export class PedantService {
       if (quoteWords.length === settings.Zero) {
         continue;
       }
-      let isBookEcho = false;
-      for (const candidate of [fact.text, CharacterCard.requestValue(fact.text), ScribeCategory.displayValue(fact)]) {
-        if (typeof candidate !== 'string' || candidate.trim().length === settings.Zero) {
+
+      const structuredTarget = structuredByCode.get(claim.fact);
+      if (structuredTarget !== undefined) {
+        if (structuredTarget.restricted) {
           continue;
         }
-        if (ScribeCategory.same(cleanedSaid, candidate)) {
-          isBookEcho = true;
-          break;
+        if (PedantService.#isBookEcho(cleanedSaid, quoteWords, [structuredTarget.bookText])) {
+          continue;
         }
-        const bookWords = ScribeText.words(candidate).join(settings.Space);
-        const bookHasNegation = settings.NegationWords.some((negation) => {
-          return PedantService.#containsWordSequence(bookWords, negation);
-        });
-        if (!bookHasNegation && PedantService.#containsWordSequence(bookWords, quoteWords)) {
-          isBookEcho = true;
-          break;
+        const speakerCharacterId = this.#findSpeakerCharacterIdForQuote(
+          message,
+          cleanedSaid,
+          allCharacters,
+          structuredTarget.subjectName,
+        );
+        const speakerCharacter = speakerCharacterId !== null ? charactersById.get(speakerCharacterId) ?? null : null;
+        const item = {
+          kind: FindingKind.Contradiction,
+          subjectId: structuredTarget.subjectId,
+          subjectName: structuredTarget.subjectName,
+          speakerCharacterId,
+          speakerKind: speakerCharacter !== null ? EntityRefKind.Character : null,
+          speakerRef: speakerCharacter !== null ? speakerCharacter.id : null,
+          speakerLabel: speakerCharacter !== null ? speakerCharacter.name : null,
+          factId: structuredTarget.code,
+          category: structuredTarget.category,
+          bookText: structuredTarget.bookText,
+          summary: `Contradicts ${structuredTarget.subjectName} (${structuredTarget.category})`,
+          quote: cleanedSaid,
+        };
+        const dedupeKey = JSON.stringify([
+          item.kind,
+          item.subjectId,
+          item.speakerCharacterId,
+          item.speakerKind,
+          item.speakerRef,
+          item.factId,
+          item.quote,
+        ]);
+        if (!dedupeKeys.has(dedupeKey)) {
+          dedupeKeys.add(dedupeKey);
+          toInsert.push(item);
         }
+        continue;
       }
-      if (isBookEcho) {
+
+      const fact = ScribeLogCore.lookup(state.facts, claim.fact);
+      const owner = fact === undefined ? undefined : ScribeLogCore.lookup(state.subjects, fact.subject);
+      if (
+        fact === undefined ||
+        fact.status !== ScribeReplay.Status.InForce ||
+        owner === undefined ||
+        this.isRestricted(state, fact) ||
+        PedantService.#isPassingFact(fact)
+      ) {
+        continue;
+      }
+      if (
+        PedantService.#isBookEcho(cleanedSaid, quoteWords, [
+          fact.text,
+          CharacterCard.requestValue(fact.text),
+          ScribeCategory.displayValue(fact),
+        ])
+      ) {
         continue;
       }
       const speakerCharacterId = this.#findSpeakerCharacterIdForQuote(message, cleanedSaid, allCharacters, owner.label);
+      const speakerCharacter = speakerCharacterId !== null ? charactersById.get(speakerCharacterId) ?? null : null;
       const item = {
         kind: FindingKind.Contradiction,
         subjectId: owner.id,
         subjectName: owner.label,
         speakerCharacterId,
+        speakerKind: speakerCharacter !== null ? EntityRefKind.Character : null,
+        speakerRef: speakerCharacter !== null ? speakerCharacter.id : null,
+        speakerLabel: speakerCharacter !== null ? speakerCharacter.name : null,
         factId: fact.id,
         category: fact.category,
         bookText: fact.text,
         summary: `Contradicts ${owner.label} (${fact.category})`,
         quote: cleanedSaid,
       };
-      const dedupeKey = JSON.stringify([item.kind, item.subjectId, item.speakerCharacterId, item.factId, item.quote]);
+      const dedupeKey = JSON.stringify([
+        item.kind,
+        item.subjectId,
+        item.speakerCharacterId,
+        item.speakerKind,
+        item.speakerRef,
+        item.factId,
+        item.quote,
+      ]);
       if (!dedupeKeys.has(dedupeKey)) {
         dedupeKeys.add(dedupeKey);
         toInsert.push(item);
@@ -1252,11 +1719,13 @@ export class PedantService {
     }
 
     for (const claim of parsedLeaks) {
-      const fact = ScribeLogCore.lookup(state.facts, claim.fact);
-      const owner = fact === undefined ? undefined : ScribeLogCore.lookup(state.subjects, fact.subject);
       const normalizedClaimSpeaker = ScribeText.normaliseName(claim.speaker);
       let speakerEntry = speakers.find((entry) => {
         return (
+          entry.speakerRef === claim.speaker ||
+          entry.speakerLabel === claim.speaker ||
+          ScribeText.normaliseName(entry.speakerLabel) === normalizedClaimSpeaker ||
+          ScribeText.normaliseName(entry.speakerRef) === normalizedClaimSpeaker ||
           entry.subject.id === claim.speaker ||
           entry.subject.label === claim.speaker ||
           ScribeText.normaliseName(entry.subject.label) === normalizedClaimSpeaker ||
@@ -1270,11 +1739,60 @@ export class PedantService {
           speakerEntry = speakers.find((entry) => entry.subject.id === matchedSubject.id) ?? null;
         }
       }
+      if (speakerEntry === null) {
+        continue;
+      }
+
+      const structuredTarget = structuredByCode.get(claim.fact);
+      if (structuredTarget !== undefined) {
+        const unknownLookupKey = `${speakerEntry.speakerKind}${defaults.Colon}${speakerEntry.speakerRef}${defaults.Pipe}${structuredTarget.code}`;
+        if (!structuredUnknownKeySet.has(unknownLookupKey)) {
+          continue;
+        }
+        if (!PedantService.#speakerBeatMatchesLeak(message, speakerEntry, claim.words)) {
+          continue;
+        }
+        const speakerCharacter =
+          speakerEntry.character ??
+          (speakerEntry.hasRealSubject
+            ? allCharacters.find((candidate) => candidate.scribeSubjectId === speakerEntry.subject.id) ?? null
+            : null);
+        const item = {
+          kind: FindingKind.SecretLeak,
+          subjectId: structuredTarget.subjectId,
+          subjectName: structuredTarget.subjectName,
+          speakerCharacterId: speakerCharacter?.id ?? null,
+          speakerKind: speakerEntry.speakerKind,
+          speakerRef: speakerEntry.speakerRef,
+          speakerLabel: speakerEntry.speakerLabel,
+          factId: structuredTarget.code,
+          category: structuredTarget.category,
+          bookText: structuredTarget.bookText,
+          summary: `${speakerEntry.speakerLabel} may have leaked ${structuredTarget.subjectName} (${structuredTarget.category})`,
+          quote: claim.words,
+        };
+        const dedupeKey = JSON.stringify([
+          item.kind,
+          item.subjectId,
+          item.speakerCharacterId,
+          item.speakerKind,
+          item.speakerRef,
+          item.factId,
+          item.quote,
+        ]);
+        if (!dedupeKeys.has(dedupeKey)) {
+          dedupeKeys.add(dedupeKey);
+          toInsert.push(item);
+        }
+        continue;
+      }
+
+      const fact = ScribeLogCore.lookup(state.facts, claim.fact);
+      const owner = fact === undefined ? undefined : ScribeLogCore.lookup(state.subjects, fact.subject);
       if (
         fact === undefined ||
         fact.status !== ScribeReplay.Status.InForce ||
-        owner === undefined ||
-        speakerEntry === null
+        owner === undefined
       ) {
         continue;
       }
@@ -1282,27 +1800,7 @@ export class PedantService {
       if (ScribeKnowledge.knows(state, speakerSubject.id, fact)) {
         continue;
       }
-      const claimWordsNormalized = ScribeText.words(claim.words).join(settings.Space);
-      const speakerBeatMatched = message.blocks.some((block) => {
-        if (block.role !== ScribeIntakeAdapter.Role.Character) {
-          return false;
-        }
-        const belongsToSpeaker =
-          speakerEntry.character !== null && block.characterId !== null
-            ? block.characterId === speakerEntry.character.id
-            : [speakerSubject.label, speakerSubject.name, ...(speakerSubject.aka ?? [])].some(
-                (name) => ScribeText.normaliseName(name) === ScribeText.normaliseName(block.speaker),
-              );
-        if (!belongsToSpeaker) {
-          return false;
-        }
-        if (block.text.includes(claim.words)) {
-          return true;
-        }
-        const blockWordsNormalized = ScribeText.words(block.text).join(settings.Space);
-        return PedantService.#containsWordSequence(blockWordsNormalized, claimWordsNormalized);
-      });
-      if (!speakerBeatMatched) {
+      if (!PedantService.#speakerBeatMatchesLeak(message, speakerEntry, claim.words)) {
         continue;
       }
       const speakerCharacter =
@@ -1314,13 +1812,24 @@ export class PedantService {
         subjectId: owner.id,
         subjectName: owner.label,
         speakerCharacterId: speakerCharacter?.id ?? null,
+        speakerKind: speakerEntry.speakerKind,
+        speakerRef: speakerEntry.speakerRef,
+        speakerLabel: speakerEntry.speakerLabel,
         factId: fact.id,
         category: fact.category,
         bookText: fact.text,
         summary: `${speakerSubject.label} may have leaked ${owner.label} (${fact.category})`,
         quote: claim.words,
       };
-      const dedupeKey = JSON.stringify([item.kind, item.subjectId, item.speakerCharacterId, item.factId, item.quote]);
+      const dedupeKey = JSON.stringify([
+        item.kind,
+        item.subjectId,
+        item.speakerCharacterId,
+        item.speakerKind,
+        item.speakerRef,
+        item.factId,
+        item.quote,
+      ]);
       if (!dedupeKeys.has(dedupeKey)) {
         dedupeKeys.add(dedupeKey);
         toInsert.push(item);
@@ -1501,6 +2010,138 @@ export class PedantService {
 
     if (action === FindingStatus.Dismissed) {
       return this.#store.resolveFinding(validatedCampaignId, findingId, FindingStatus.Dismissed);
+    }
+
+    const defaults = PedantService.#Defaults;
+    const settings = PedantService.Settings;
+    const cleanFactId = typeof finding.factId === defaults.StringType ? finding.factId.trim() : settings.EmptyText;
+    const codePatterns = WorldStateStore.Settings.CodePatterns;
+    let structuredKind = null;
+    if (codePatterns.item.test(cleanFactId)) {
+      structuredKind = defaults.ItemCategory;
+    } else if (codePatterns.relationship.test(cleanFactId)) {
+      structuredKind = defaults.RelationshipCategory;
+    } else if (codePatterns.pact.test(cleanFactId)) {
+      structuredKind = defaults.PactCategory;
+    }
+    if (structuredKind !== null) {
+      const worldState = this.#store.worldState;
+      if (worldState === null || worldState === undefined || typeof worldState !== defaults.ObjectType) {
+        throw new Error(PedantService.#Messages.WorldStateStoreRequired);
+      }
+      const cleanCode = cleanFactId;
+      const executeStructured = (operation) => {
+        if (typeof this.#store.runTransaction === defaults.FunctionType) {
+          return this.#store.runTransaction(operation);
+        }
+        return operation();
+      };
+
+      if (action === FindingStatus.Told) {
+        if (finding.kind !== FindingKind.SecretLeak) {
+          throw new RangeError(PedantService.#Messages.ToldKindError);
+        }
+        let speakerKnower = null;
+        if (
+          typeof finding.speakerKind === defaults.StringType &&
+          finding.speakerKind.trim().length > settings.Zero &&
+          typeof finding.speakerRef === defaults.StringType &&
+          finding.speakerRef.trim().length > settings.Zero
+        ) {
+          const cleanSpeakerRef = finding.speakerRef.trim();
+          let resolvedLabel = typeof finding.speakerLabel === defaults.StringType && finding.speakerLabel.trim().length > settings.Zero
+            ? finding.speakerLabel.trim()
+            : settings.EmptyText;
+          if (resolvedLabel.length === settings.Zero && finding.speakerKind === EntityRefKind.Character) {
+            const linkedCharacter = this.#store.getCharacter(validatedCampaignId, cleanSpeakerRef);
+            if (linkedCharacter !== null) {
+              resolvedLabel = linkedCharacter.name;
+            }
+          }
+          speakerKnower = {
+            knowerKind: finding.speakerKind,
+            knowerRef: cleanSpeakerRef,
+            knowerLabel: resolvedLabel.length > settings.Zero ? resolvedLabel : cleanSpeakerRef,
+          };
+        } else if (
+          typeof finding.speakerCharacterId === defaults.StringType &&
+          finding.speakerCharacterId.trim().length > settings.Zero
+        ) {
+          const speakerCharacter = this.#store.getCharacter(validatedCampaignId, finding.speakerCharacterId.trim());
+          if (speakerCharacter === null) {
+            throw new Error(`Speaker character not found: ${finding.speakerCharacterId}`);
+          }
+          speakerKnower = {
+            knowerKind: EntityRefKind.Character,
+            knowerRef: speakerCharacter.id,
+            knowerLabel: speakerCharacter.name,
+          };
+        }
+        if (speakerKnower === null) {
+          throw new Error(PedantService.#Messages.StructuredSpeakerRequired);
+        }
+        return executeStructured(() => {
+          const added = worldState.addKnower(validatedCampaignId, cleanCode, speakerKnower);
+          if (!added) {
+            throw new RangeError(`${PedantService.#Messages.StructuredTargetNotFoundPrefix}${cleanCode}`);
+          }
+          return this.#store.resolveFinding(validatedCampaignId, findingId, FindingStatus.Told);
+        });
+      }
+
+      const trimmedStructuredReplacement =
+        typeof replacementText === defaults.StringType && replacementText.trim().length > settings.Zero
+          ? replacementText.trim()
+          : null;
+      return executeStructured(() => {
+        if (structuredKind === defaults.ItemCategory) {
+          const existingItem = worldState.getItem(validatedCampaignId, cleanCode);
+          if (existingItem === null) {
+            throw new RangeError(`${PedantService.#Messages.StructuredTargetNotFoundPrefix}${cleanCode}`);
+          }
+          if (trimmedStructuredReplacement === null) {
+            worldState.deleteItem(validatedCampaignId, existingItem.id);
+          } else {
+            worldState.updateItem(validatedCampaignId, existingItem.id, {
+              description: trimmedStructuredReplacement,
+              pinned: true,
+            });
+          }
+        } else if (structuredKind === defaults.RelationshipCategory) {
+          const existingRelationship = worldState.getRelationship(validatedCampaignId, cleanCode);
+          if (existingRelationship === null) {
+            throw new RangeError(`${PedantService.#Messages.StructuredTargetNotFoundPrefix}${cleanCode}`);
+          }
+          if (trimmedStructuredReplacement === null) {
+            worldState.deleteRelationship(validatedCampaignId, existingRelationship.id);
+          } else {
+            worldState.upsertRelationship(validatedCampaignId, {
+              fromKind: existingRelationship.fromKind,
+              fromRef: existingRelationship.fromRef,
+              fromLabel: existingRelationship.fromLabel,
+              toKind: existingRelationship.toKind,
+              toRef: existingRelationship.toRef,
+              toLabel: existingRelationship.toLabel,
+              stance: trimmedStructuredReplacement,
+              pinned: true,
+            });
+          }
+        } else {
+          const existingPact = worldState.getPact(validatedCampaignId, cleanCode);
+          if (existingPact === null) {
+            throw new RangeError(`${PedantService.#Messages.StructuredTargetNotFoundPrefix}${cleanCode}`);
+          }
+          if (trimmedStructuredReplacement === null) {
+            worldState.deletePact(validatedCampaignId, existingPact.id);
+          } else {
+            worldState.updatePact(validatedCampaignId, existingPact.id, {
+              summary: trimmedStructuredReplacement,
+              pinned: true,
+            });
+          }
+        }
+        return this.#store.resolveFinding(validatedCampaignId, findingId, FindingStatus.Ruled);
+      });
     }
 
     const loaded = this.#scribeService.loadState(validatedCampaignId);

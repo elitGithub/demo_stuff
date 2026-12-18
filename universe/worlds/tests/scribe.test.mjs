@@ -1353,7 +1353,7 @@ describe('MuseService thread revival and static codebase invariants', () => {
     const timerCheck = Object.freeze({
       ScribeDir: '/var/www/demo_stuff/universe/worlds/src/scribe',
       Extension: '.mjs',
-      ExpectedFileCount: 16,
+      ExpectedFileCount: 17,
       Encoding: 'utf8',
       TimerPattern: /\bset(?:Interval|Timeout)\b/,
     });
@@ -22256,6 +22256,477 @@ describe(RP36_TASK2_FIX_SUITE.SuiteName, () => {
         (entry) => entry.reason === ScribeLogCore.Reason.Citation && entry.operation?.type === ScribeAnswer.Type.ItemAdd,
       );
       assert.notEqual(citationRefusal, undefined);
+    } finally {
+      store.close();
+    }
+  });
+});
+
+const RP36_TASK3_PEDANT_SUITE = Object.freeze({
+  SuiteTitle: 'RP #36 Task 3: PedantService World-State Parity',
+  TestParseTargetPrefixes: 'parseReply normalizes F#, I#, R#, and P# target IDs cleanly',
+  TestEmptyBookRetiredContradiction: 'checkTurn runs with empty state.facts when worldState has records and catches Narrator reviving a retired/split I# item',
+  TestHiddenLeakCastAndNpc: 'checkTurn injects hidden I#/R#/P# into DOES NOT KNOW for Cast and subjectless Encounter NPC speakers and resolves Told and Ruled',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  MemoryDb: ':memory:',
+  PedantModel: 'test/pedant-model',
+  CampaignTitle: 'Pedant Structured Parity',
+  LysandraName: 'Lysandra',
+  LysandraSlug: 'lysandra',
+  FrostName: 'Frost',
+  FrostSlug: 'frost',
+  MorwenName: 'Morwen',
+  MorwenSlug: 'morwen',
+  GarrowHandle: 'garrow',
+  GarrowName: 'Garrow',
+  GarrowRole: 'Registry Clerk',
+  AtticLocation: 'Attic Wash-Stand',
+  AtticSlug: 'attic-wash-stand',
+  TimeLabel: 'Morning',
+  SituationText: 'Inspecting the attic after splitting the coins.',
+  SilverCoinsName: 'Replicated Silver Coins',
+  CoinsQty300: '300 coins',
+  CoinsDesc: 'Stacked by the wash-stand pitcher.',
+  SplitEndReason: 'split',
+  HiddenKeyName: 'Vault Cipher Key',
+  HiddenKeyDesc: 'Concealed inside the false heel of Frost boot.',
+  HiddenStance: 'Secretly plotting to betray the Registry.',
+  HiddenPactSummary: 'Smuggle the cipher key past the second bell.',
+  NarratorRevivalText: 'The full pile of 300 replicated silver coins still gleamed beside the pitcher.',
+  NarratorRevivalQuote: '300 replicated silver coins still gleamed beside the pitcher',
+  CastLeakText: 'I know all about the Vault Cipher Key hidden in your boot heel, Frost.',
+  CastLeakQuote: 'Vault Cipher Key hidden in your boot heel',
+  NpcLeakText: 'My ledger mentions you secretly plotting to betray the Registry and smuggle the cipher key.',
+  NpcRelLeakQuote: 'secretly plotting to betray the Registry',
+  NpcPactLeakQuote: 'smuggle the cipher key',
+  RuledItemReplacement: 'Melted down and recast into registry ingots.',
+  RuledRelReplacement: 'Publicly estranged after the audit.',
+  RuledPactReplacement: 'Deliver the cipher key to Morwen at midnight.',
+  RetiredMarker: 'NO LONGER PRESENT',
+  DoesNotKnowPrefix: ' does not know ',
+  CodeI1: 'I1',
+  CodeI2: 'I2',
+  CodeR1: 'R1',
+  CodeP1: 'P1',
+  ItemCategory: 'item',
+  RelationshipCategory: 'relationship',
+  PactCategory: 'pact',
+  ParseSample: [
+    '=== CONTRADICTIONS',
+    'i012 | Replicated Silver Coins | item | 300 silver coins sat untouched',
+    'r003 | Lysandra -> Frost | relationship | sworn enemies',
+    'P07 | Lysandra <-> Frost | pact | no bargain existed',
+    '=== LEAKS',
+    'f045 | Garrow | knew the vault code',
+  ].join('\n'),
+  ParsedI12: 'I12',
+  ParsedR3: 'R3',
+  ParsedP7: 'P7',
+  ParsedF45: 'F45',
+  NarratorRevivalPedantReply: [
+    '=== CONTRADICTIONS',
+    'I1 | Replicated Silver Coins | item | 300 replicated silver coins still gleamed beside the pitcher',
+  ].join('\n'),
+  LeakPedantReply: [
+    '=== LEAKS',
+    'I2 | Morwen | Vault Cipher Key hidden in your boot heel',
+    'R1 | Garrow | secretly plotting to betray the Registry',
+    'P1 | Garrow | smuggle the cipher key',
+  ].join('\n'),
+  EmptyText: '',
+  UserCheckPrompt: 'I check the wash-stand.',
+});
+
+describe(RP36_TASK3_PEDANT_SUITE.SuiteTitle, () => {
+  it(RP36_TASK3_PEDANT_SUITE.TestParseTargetPrefixes, () => {
+    const suite = RP36_TASK3_PEDANT_SUITE;
+    const parsed = PedantService.parseReply(suite.ParseSample);
+    assert.equal(parsed.contradictions.length, suite.Three);
+    assert.equal(parsed.contradictions[suite.Zero].fact, suite.ParsedI12);
+    assert.equal(parsed.contradictions[suite.One].fact, suite.ParsedR3);
+    assert.equal(parsed.contradictions[suite.Two].fact, suite.ParsedP7);
+    assert.equal(parsed.leaks.length, suite.One);
+    assert.equal(parsed.leaks[suite.Zero].fact, suite.ParsedF45);
+  });
+
+  it(RP36_TASK3_PEDANT_SUITE.TestEmptyBookRetiredContradiction, async () => {
+    const suite = RP36_TASK3_PEDANT_SUITE;
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      store.updateSettings({ models: { pedant: suite.PedantModel } });
+      const campaign = store.createCampaign({ title: suite.CampaignTitle });
+      const lysandra = store.createCharacter(campaign.id, {
+        name: suite.LysandraName,
+        slug: suite.LysandraSlug,
+        isPlayer: true,
+        tier: CharacterTier.Main,
+      });
+      const sceneState = {
+        ...campaign.sceneState,
+        location: suite.AtticLocation,
+        timeLabel: suite.TimeLabel,
+        situation: suite.SituationText,
+        presentIds: [lysandra.id],
+      };
+      const committed = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.UserCheckPrompt,
+          sceneNumber: suite.One,
+          witnessIds: [lysandra.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: lysandra.id,
+          speakerName: suite.LysandraName,
+          text: suite.UserCheckPrompt,
+          witnessIds: [lysandra.id],
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.NarratorRevivalText,
+          sceneNumber: suite.One,
+          witnessIds: [lysandra.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Narrator,
+            speakerName: SpeakerType.label(SpeakerType.Narrator),
+            text: suite.NarratorRevivalText,
+            witnessIds: [lysandra.id],
+          },
+        ],
+        nextSceneState: sceneState,
+      });
+      const turn = committed.assistantTurn;
+
+      const createdItem = store.worldState.createItem(campaign.id, {
+        name: suite.SilverCoinsName,
+        quantityText: suite.CoinsQty300,
+        description: suite.CoinsDesc,
+        holderKind: ItemHolderKind.Place,
+        holderRef: suite.AtticSlug,
+        holderLabel: suite.AtticLocation,
+        status: ItemStatus.Consumed,
+        endReason: suite.SplitEndReason,
+        sourceTurnId: turn.id,
+      });
+      assert.equal(createdItem.code, suite.CodeI1);
+
+      const { client, calls } = createFakeClient([suite.NarratorRevivalPedantReply], { store });
+      const scribeService = new ScribeService({ store });
+      const pedantService = new PedantService({ store, client, scribeService });
+      const findings = await pedantService.checkTurn({
+        campaignId: campaign.id,
+        turn,
+        beats: turn.beats,
+      });
+
+      assert.equal(calls.length, suite.One);
+      const userPrompt = calls[suite.Zero].messages[suite.One].content;
+      assert.equal(userPrompt.includes(suite.CodeI1), true);
+      assert.equal(userPrompt.includes(suite.RetiredMarker), true);
+
+      assert.equal(findings.length, suite.One);
+      assert.equal(findings[suite.Zero].kind, FindingKind.Contradiction);
+      assert.equal(findings[suite.Zero].factId, suite.CodeI1);
+      assert.equal(findings[suite.Zero].category, suite.ItemCategory);
+      assert.equal(findings[suite.Zero].quote, suite.NarratorRevivalQuote);
+
+      const resolved = pedantService.resolveFinding({
+        campaignId: campaign.id,
+        findingId: findings[suite.Zero].id,
+        action: FindingStatus.Ruled,
+        replacementText: suite.RuledItemReplacement,
+      });
+      assert.equal(resolved.status, FindingStatus.Ruled);
+      const updatedItem = store.worldState.getItem(campaign.id, suite.CodeI1);
+      assert.equal(updatedItem.description, suite.RuledItemReplacement);
+      assert.equal(updatedItem.pinned, true);
+
+      const removeItemFinding = store.insertFindings(campaign.id, turn.id, [
+        {
+          kind: FindingKind.Contradiction,
+          subjectId: suite.AtticSlug,
+          subjectName: suite.SilverCoinsName,
+          factId: suite.CodeI1,
+          category: suite.ItemCategory,
+          bookText: suite.RuledItemReplacement,
+          summary: suite.SilverCoinsName,
+          quote: suite.NarratorRevivalQuote,
+        },
+      ])[suite.Zero];
+      const removedItemResolved = pedantService.resolveFinding({
+        campaignId: campaign.id,
+        findingId: removeItemFinding.id,
+        action: FindingStatus.Ruled,
+        replacementText: suite.EmptyText,
+      });
+      assert.equal(removedItemResolved.status, FindingStatus.Ruled);
+      assert.equal(store.worldState.getItem(campaign.id, suite.CodeI1), null);
+    } finally {
+      store.close();
+    }
+  });
+
+  it(RP36_TASK3_PEDANT_SUITE.TestHiddenLeakCastAndNpc, async () => {
+    const suite = RP36_TASK3_PEDANT_SUITE;
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      store.updateSettings({ models: { pedant: suite.PedantModel } });
+      const campaign = store.createCampaign({ title: suite.CampaignTitle });
+      const lysandra = store.createCharacter(campaign.id, {
+        name: suite.LysandraName,
+        slug: suite.LysandraSlug,
+        isPlayer: true,
+        tier: CharacterTier.Main,
+      });
+      const frost = store.createCharacter(campaign.id, {
+        name: suite.FrostName,
+        slug: suite.FrostSlug,
+        isPlayer: false,
+        tier: CharacterTier.Main,
+      });
+      const morwen = store.createCharacter(campaign.id, {
+        name: suite.MorwenName,
+        slug: suite.MorwenSlug,
+        isPlayer: false,
+        tier: CharacterTier.Main,
+      });
+      store.createEncounterNpc(campaign.id, {
+        handle: suite.GarrowHandle,
+        name: suite.GarrowName,
+        role: suite.GarrowRole,
+        presence: EncounterNpcPresence.Active,
+      });
+
+      store.worldState.createItem(campaign.id, {
+        name: suite.SilverCoinsName,
+        holderKind: ItemHolderKind.Character,
+        holderRef: lysandra.id,
+        holderLabel: suite.LysandraName,
+      });
+      const hiddenKey = store.worldState.createItem(campaign.id, {
+        name: suite.HiddenKeyName,
+        description: suite.HiddenKeyDesc,
+        holderKind: ItemHolderKind.Character,
+        holderRef: frost.id,
+        holderLabel: suite.FrostName,
+        visibility: WorldStateVisibility.Hidden,
+      });
+      assert.equal(hiddenKey.code, suite.CodeI2);
+
+      const hiddenRel = store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: lysandra.id,
+        fromLabel: suite.LysandraName,
+        toKind: EntityRefKind.Character,
+        toRef: frost.id,
+        toLabel: suite.FrostName,
+        stance: suite.HiddenStance,
+        visibility: WorldStateVisibility.Hidden,
+      });
+      assert.equal(hiddenRel.code, suite.CodeR1);
+
+      const hiddenPact = store.worldState.createPact(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: lysandra.id,
+        fromLabel: suite.LysandraName,
+        toKind: EntityRefKind.Character,
+        toRef: frost.id,
+        toLabel: suite.FrostName,
+        summary: suite.HiddenPactSummary,
+        visibility: WorldStateVisibility.Hidden,
+      });
+      assert.equal(hiddenPact.code, suite.CodeP1);
+
+      const sceneState = {
+        ...campaign.sceneState,
+        location: suite.AtticLocation,
+        presentIds: [lysandra.id, frost.id, morwen.id],
+      };
+      const committed = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.UserCheckPrompt,
+          sceneNumber: suite.One,
+          witnessIds: [lysandra.id, frost.id, morwen.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: lysandra.id,
+          speakerName: suite.LysandraName,
+          text: suite.UserCheckPrompt,
+          witnessIds: [lysandra.id, frost.id, morwen.id],
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.CastLeakText,
+          sceneNumber: suite.One,
+          witnessIds: [lysandra.id, frost.id, morwen.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: morwen.id,
+            speakerName: suite.MorwenName,
+            text: suite.CastLeakText,
+            witnessIds: [lysandra.id, frost.id, morwen.id],
+          },
+          {
+            speakerType: SpeakerType.Character,
+            characterId: null,
+            speakerName: suite.GarrowName,
+            text: suite.NpcLeakText,
+            witnessIds: [lysandra.id, frost.id, morwen.id],
+          },
+        ],
+        nextSceneState: sceneState,
+      });
+      const turn = committed.assistantTurn;
+
+      const { client, calls } = createFakeClient([suite.LeakPedantReply], { store });
+      const scribeService = new ScribeService({ store });
+      const pedantService = new PedantService({ store, client, scribeService });
+      const findings = await pedantService.checkTurn({
+        campaignId: campaign.id,
+        turn,
+        beats: turn.beats,
+      });
+
+      assert.equal(calls.length, suite.One);
+      const userPrompt = calls[suite.Zero].messages[suite.One].content;
+      assert.equal(userPrompt.includes(`${suite.MorwenName}${suite.DoesNotKnowPrefix}${suite.CodeI2}`), true);
+      assert.equal(userPrompt.includes(`${suite.GarrowName}${suite.DoesNotKnowPrefix}${suite.CodeR1}`), true);
+      assert.equal(userPrompt.includes(`${suite.GarrowName}${suite.DoesNotKnowPrefix}${suite.CodeP1}`), true);
+
+      assert.equal(findings.length, suite.Three);
+      const castLeak = findings.find((entry) => entry.factId === suite.CodeI2);
+      const npcRelLeak = findings.find((entry) => entry.factId === suite.CodeR1);
+      const npcPactLeak = findings.find((entry) => entry.factId === suite.CodeP1);
+
+      assert.notEqual(castLeak, undefined);
+      assert.equal(castLeak.kind, FindingKind.SecretLeak);
+      assert.equal(castLeak.speakerCharacterId, morwen.id);
+      assert.equal(castLeak.speakerKind, EntityRefKind.Character);
+      assert.equal(castLeak.speakerRef, morwen.id);
+      assert.equal(castLeak.speakerLabel, suite.MorwenName);
+
+      assert.notEqual(npcRelLeak, undefined);
+      assert.equal(npcRelLeak.speakerCharacterId, null);
+      assert.equal(npcRelLeak.speakerKind, EntityRefKind.Npc);
+      assert.equal(npcRelLeak.speakerRef, suite.GarrowHandle);
+      assert.equal(npcRelLeak.speakerLabel, suite.GarrowName);
+
+      assert.notEqual(npcPactLeak, undefined);
+      assert.equal(npcPactLeak.speakerCharacterId, null);
+      assert.equal(npcPactLeak.speakerKind, EntityRefKind.Npc);
+      assert.equal(npcPactLeak.speakerRef, suite.GarrowHandle);
+
+      const toldCast = pedantService.resolveFinding({
+        campaignId: campaign.id,
+        findingId: castLeak.id,
+        action: FindingStatus.Told,
+      });
+      assert.equal(toldCast.status, FindingStatus.Told);
+      const refreshedKey = store.worldState.getItem(campaign.id, suite.CodeI2);
+      assert.equal(
+        refreshedKey.knowers.some((knower) => knower.knowerKind === EntityRefKind.Character && knower.knowerRef === morwen.id),
+        true,
+      );
+
+      const toldNpc = pedantService.resolveFinding({
+        campaignId: campaign.id,
+        findingId: npcRelLeak.id,
+        action: FindingStatus.Told,
+      });
+      assert.equal(toldNpc.status, FindingStatus.Told);
+      const refreshedRel = store.worldState.getRelationship(campaign.id, suite.CodeR1);
+      assert.equal(
+        refreshedRel.knowers.some((knower) => knower.knowerKind === EntityRefKind.Npc && knower.knowerRef === suite.GarrowHandle),
+        true,
+      );
+
+      const ruledPact = pedantService.resolveFinding({
+        campaignId: campaign.id,
+        findingId: npcPactLeak.id,
+        action: FindingStatus.Ruled,
+        replacementText: suite.RuledPactReplacement,
+      });
+      assert.equal(ruledPact.status, FindingStatus.Ruled);
+      const refreshedPact = store.worldState.getPact(campaign.id, suite.CodeP1);
+      assert.equal(refreshedPact.summary, suite.RuledPactReplacement);
+      assert.equal(refreshedPact.pinned, true);
+
+      const relContraFinding = store.insertFindings(campaign.id, turn.id, [
+        {
+          kind: FindingKind.Contradiction,
+          subjectId: lysandra.id,
+          subjectName: suite.LysandraName,
+          factId: suite.CodeR1,
+          category: suite.RelationshipCategory,
+          bookText: suite.HiddenStance,
+          summary: suite.HiddenStance,
+          quote: suite.NpcRelLeakQuote,
+        },
+      ])[suite.Zero];
+      const ruledRel = pedantService.resolveFinding({
+        campaignId: campaign.id,
+        findingId: relContraFinding.id,
+        action: FindingStatus.Ruled,
+        replacementText: suite.RuledRelReplacement,
+      });
+      assert.equal(ruledRel.status, FindingStatus.Ruled);
+      const pinnedRel = store.worldState.getRelationship(campaign.id, suite.CodeR1);
+      assert.equal(pinnedRel.stance, suite.RuledRelReplacement);
+      assert.equal(pinnedRel.pinned, true);
+
+      const removeRelFinding = store.insertFindings(campaign.id, turn.id, [
+        {
+          kind: FindingKind.Contradiction,
+          subjectId: lysandra.id,
+          subjectName: suite.LysandraName,
+          factId: suite.CodeR1,
+          category: suite.RelationshipCategory,
+          bookText: suite.RuledRelReplacement,
+          summary: suite.RuledRelReplacement,
+          quote: suite.NpcRelLeakQuote,
+        },
+      ])[suite.Zero];
+      const removedRelResolved = pedantService.resolveFinding({
+        campaignId: campaign.id,
+        findingId: removeRelFinding.id,
+        action: FindingStatus.Ruled,
+        replacementText: null,
+      });
+      assert.equal(removedRelResolved.status, FindingStatus.Ruled);
+      assert.equal(store.worldState.getRelationship(campaign.id, suite.CodeR1), null);
+
+      const removePactFinding = store.insertFindings(campaign.id, turn.id, [
+        {
+          kind: FindingKind.Contradiction,
+          subjectId: lysandra.id,
+          subjectName: suite.LysandraName,
+          factId: suite.CodeP1,
+          category: suite.PactCategory,
+          bookText: suite.RuledPactReplacement,
+          summary: suite.RuledPactReplacement,
+          quote: suite.NpcPactLeakQuote,
+        },
+      ])[suite.Zero];
+      const removedPactResolved = pedantService.resolveFinding({
+        campaignId: campaign.id,
+        findingId: removePactFinding.id,
+        action: FindingStatus.Ruled,
+        replacementText: suite.EmptyText,
+      });
+      assert.equal(removedPactResolved.status, FindingStatus.Ruled);
+      assert.equal(store.worldState.getPact(campaign.id, suite.CodeP1), null);
     } finally {
       store.close();
     }

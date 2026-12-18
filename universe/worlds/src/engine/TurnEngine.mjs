@@ -9,6 +9,7 @@ import { RefusalStreamBuffer } from '../openrouter/RefusalStreamBuffer.mjs';
 import { ReplyLog } from '../openrouter/ReplyLog.mjs';
 import { ReplyLogAction } from '../openrouter/ReplyLogAction.mjs';
 import { ReplyLogTurnStatus } from '../openrouter/ReplyLogTurnStatus.mjs';
+import { ScribeCategory } from '../scribe/ScribeCategory.mjs';
 import { ScribeIntakeAdapter } from '../scribe/ScribeIntakeAdapter.mjs';
 import { ScribeKnowledge } from '../scribe/ScribeKnowledge.mjs';
 import { ScribeLogCore } from '../scribe/ScribeLogCore.mjs';
@@ -23,6 +24,7 @@ import { BusyLevel } from '../store/enums/BusyLevel.mjs';
 import { CharacterTier } from '../store/enums/CharacterTier.mjs';
 import { ContentCeiling } from '../store/enums/ContentCeiling.mjs';
 import { EncounterNpcPresence } from '../store/enums/EncounterNpcPresence.mjs';
+import { EntityRefKind } from '../store/enums/EntityRefKind.mjs';
 import { FlashbackMode } from '../store/enums/FlashbackMode.mjs';
 import { RefusalPolicy } from '../store/enums/RefusalPolicy.mjs';
 import { RuleStage } from '../store/enums/RuleStage.mjs';
@@ -61,6 +63,7 @@ import { SceneWants } from './SceneWants.mjs';
 import { SpeakerLabel } from './SpeakerLabel.mjs';
 import { StorySlice } from './StorySlice.mjs';
 import { WitnessFilter } from './WitnessFilter.mjs';
+import { WorldStateSlice } from './WorldStateSlice.mjs';
 
 export class TurnEngine {
   static #FailedInfix = ' failed: ';
@@ -1220,6 +1223,8 @@ export class TurnEngine {
             playerName,
             scribeState,
             nextEncounterNpcs,
+            allCharacters: nonArchivedChars,
+            sceneParticipantIds: [...nextState.presentIds, ...nextState.remoteIds],
             glossaryEntries,
             sliceScene: sceneContext.sliceScene,
             sceneNumber: nextState.sceneNumber,
@@ -2539,7 +2544,186 @@ export class TurnEngine {
   }
 
   /**
-   * @param {{roleLabel: string, model: string, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, buildMessages: (activeEncountersText: string, remoteEncountersText: string, glossaryText: string, storyState: string, history: string | ReadonlyArray<Readonly<{role: string, content: string}>>, witnessedMemory?: string) => ReadonlyArray<Readonly<{role: string, content: string}>>, scribeState: object, viewer: {subjectId: string | null, omniscient: boolean, characterId?: string | null}, scene: {location: string, day: number, timeLabel: string, sceneType: string, situation: string}, presentSubjectIds: readonly string[], remoteSubjectIds: readonly string[], namedText: string, playerName: string | null, turnsById: ReadonlyMap<string, object> | null, historyTurns: ReadonlyArray<object>, historyCharacterId: string | null, historyMaxTurns: number, awayBeatMode?: string, activeEncounterNpcs?: ReadonlyArray<object>, includePrivatePersonality?: boolean, glossaryEntries?: ReadonlyArray<object>, glossaryHaystack?: string, includeGlossarySecrets?: boolean, glossaryCharacterId?: string | null, glossaryCharacterDomains?: ReadonlyArray<string>, witnessedMemorySummaries?: ReadonlyArray<{fromSeq: number, toSeq: number, sceneNumber?: number | null, text: string}>, historyMode?: string}} contextOptions
+   * @param {{campaignId: string, scribeState: object | null, scene: {location?: string} | null, characters: ReadonlyArray<object>, sceneParticipantIds: ReadonlyArray<string>, presentSubjectIds: ReadonlyArray<string>, remoteSubjectIds: ReadonlyArray<string>, encounterNpcs: ReadonlyArray<object>, namedText: string, viewerRef: {kind: string, ref: string} | null}} options
+   * @returns {object | null}
+   * @throws {TypeError | RangeError}
+   */
+  #selectWorldStateForScene({
+    campaignId,
+    scribeState,
+    scene,
+    characters,
+    sceneParticipantIds,
+    presentSubjectIds,
+    remoteSubjectIds,
+    encounterNpcs,
+    namedText,
+    viewerRef,
+  }) {
+    const engineSettings = TurnEngine.Settings;
+    const worldState = this.#store.worldState;
+    if (
+      worldState === null ||
+      worldState === undefined ||
+      typeof worldState !== engineSettings.ObjectType ||
+      typeof worldState.hasAnyRecords !== engineSettings.FunctionType ||
+      !worldState.hasAnyRecords(campaignId)
+    ) {
+      return null;
+    }
+
+    const subjectRefs = [];
+    const seenKeys = new Set();
+    const mentionedPlaceSlugs = [];
+
+    /**
+     * @param {string} kind
+     * @param {string} ref
+     * @returns {void}
+     */
+    const addRef = (kind, ref) => {
+      if (typeof ref !== engineSettings.StringType) {
+        return;
+      }
+      const trimmedRef = ref.trim();
+      if (trimmedRef.length === engineSettings.Zero) {
+        return;
+      }
+      const dedupeKey = `${kind}${engineSettings.WallClockColon}${trimmedRef}`;
+      if (!seenKeys.has(dedupeKey)) {
+        seenKeys.add(dedupeKey);
+        subjectRefs.push({ kind, ref: trimmedRef });
+      }
+    };
+
+    /**
+     * @param {string} rawText
+     * @returns {readonly string[]}
+     * @throws {TypeError}
+     */
+    const tokenize = (rawText) => {
+      return ScribeText.words(
+        ScribeText.normaliseName(rawText.replace(ScribeText.Settings.StrippedMarks, ScribeText.Settings.Space)),
+      );
+    };
+
+    const namedTokens = typeof namedText === engineSettings.StringType && namedText.trim().length > engineSettings.Zero
+      ? tokenize(namedText)
+      : [];
+
+    const charactersById = new Map();
+    for (const character of characters) {
+      if (character === null || typeof character !== engineSettings.ObjectType || typeof character.id !== engineSettings.StringType) {
+        continue;
+      }
+      charactersById.set(character.id, character);
+      if (namedTokens.length > engineSettings.Zero) {
+        const candidateNames = [character.name, ...(Array.isArray(character.aliases) ? character.aliases : [])];
+        const mentioned = candidateNames.some((rawName) => {
+          if (typeof rawName !== engineSettings.StringType || rawName.trim().length === engineSettings.Zero) {
+            return false;
+          }
+          const phraseTokens = tokenize(rawName);
+          return phraseTokens.length > engineSettings.Zero && GlossaryMatcher.containsTokenPhrase(namedTokens, phraseTokens);
+        });
+        if (mentioned) {
+          addRef(EntityRefKind.Character, character.id);
+        }
+      }
+    }
+
+    for (const participantId of sceneParticipantIds) {
+      addRef(EntityRefKind.Character, participantId);
+      const participantChar = charactersById.get(participantId);
+      if (
+        participantChar !== undefined &&
+        typeof participantChar.scribeSubjectId === engineSettings.StringType &&
+        participantChar.scribeSubjectId.trim().length > engineSettings.Zero
+      ) {
+        const survivorId = scribeState !== null
+          ? ScribeKnowledge.survivor(scribeState, participantChar.scribeSubjectId.trim())
+          : participantChar.scribeSubjectId.trim();
+        addRef(EntityRefKind.Subject, survivorId);
+      }
+    }
+
+    for (const rawSubjectId of [...presentSubjectIds, ...remoteSubjectIds]) {
+      if (typeof rawSubjectId === engineSettings.StringType && rawSubjectId.trim().length > engineSettings.Zero) {
+        const survivorId = scribeState !== null
+          ? ScribeKnowledge.survivor(scribeState, rawSubjectId.trim())
+          : rawSubjectId.trim();
+        addRef(EntityRefKind.Subject, survivorId);
+      }
+    }
+
+    if (viewerRef !== null) {
+      addRef(viewerRef.kind, viewerRef.ref);
+    }
+
+    for (const npc of encounterNpcs) {
+      if (npc === null || typeof npc !== engineSettings.ObjectType || typeof npc.handle !== engineSettings.StringType) {
+        continue;
+      }
+      if (TurnEngine.#isNonDepartedNpc(npc)) {
+        addRef(EntityRefKind.Npc, npc.handle);
+        continue;
+      }
+      if (namedTokens.length > engineSettings.Zero) {
+        const npcNames = [npc.name, npc.handle];
+        const mentioned = npcNames.some((rawName) => {
+          if (typeof rawName !== engineSettings.StringType || rawName.trim().length === engineSettings.Zero) {
+            return false;
+          }
+          const phraseTokens = tokenize(rawName);
+          return phraseTokens.length > engineSettings.Zero && GlossaryMatcher.containsTokenPhrase(namedTokens, phraseTokens);
+        });
+        if (mentioned) {
+          addRef(EntityRefKind.Npc, npc.handle);
+        }
+      }
+    }
+
+    if (namedTokens.length > engineSettings.Zero && scribeState !== null && Array.isArray(scribeState.subjects)) {
+      for (const subject of scribeState.subjects) {
+        if (subject === null || typeof subject !== engineSettings.ObjectType || subject.mergedInto !== null) {
+          continue;
+        }
+        const subjectNames = [subject.label, subject.name, ...(Array.isArray(subject.aka) ? subject.aka : [])];
+        const mentioned = subjectNames.some((rawName) => {
+          if (typeof rawName !== engineSettings.StringType || rawName.trim().length === engineSettings.Zero) {
+            return false;
+          }
+          const phraseTokens = tokenize(rawName);
+          return phraseTokens.length > engineSettings.Zero && GlossaryMatcher.containsTokenPhrase(namedTokens, phraseTokens);
+        });
+        if (mentioned) {
+          addRef(EntityRefKind.Subject, subject.id);
+          if (
+            typeof subject.kind === engineSettings.StringType &&
+            subject.kind.trim().toLowerCase() === ScribeCategory.SubjectKinds.Place
+          ) {
+            for (const placeName of subjectNames) {
+              if (typeof placeName === engineSettings.StringType && placeName.trim().length > engineSettings.Zero) {
+                mentionedPlaceSlugs.push(placeName);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    return WorldStateSlice.select({
+      store: this.#store,
+      campaignId,
+      subjectRefs,
+      sceneLocation: typeof scene?.location === engineSettings.StringType ? scene.location : engineSettings.EmptyText,
+      mentionedPlaceSlugs,
+      viewerRef,
+    });
+  }
+
+  /**
+   * @param {{roleLabel: string, model: string, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, buildMessages: (activeEncountersText: string, remoteEncountersText: string, glossaryText: string, storyState: string, history: string | ReadonlyArray<Readonly<{role: string, content: string}>>, witnessedMemory?: string) => ReadonlyArray<Readonly<{role: string, content: string}>>, scribeState: object, viewer: {subjectId: string | null, omniscient: boolean, characterId?: string | null}, scene: {location: string, day: number, timeLabel: string, sceneType: string, situation: string}, presentSubjectIds: readonly string[], remoteSubjectIds: readonly string[], namedText: string, playerName: string | null, turnsById: ReadonlyMap<string, object> | null, historyTurns: ReadonlyArray<object>, historyCharacterId: string | null, historyMaxTurns: number, awayBeatMode?: string, activeEncounterNpcs?: ReadonlyArray<object>, includePrivatePersonality?: boolean, glossaryEntries?: ReadonlyArray<object>, glossaryHaystack?: string, includeGlossarySecrets?: boolean, glossaryCharacterId?: string | null, glossaryCharacterDomains?: ReadonlyArray<string>, witnessedMemorySummaries?: ReadonlyArray<{fromSeq: number, toSeq: number, sceneNumber?: number | null, text: string}>, historyMode?: string, worldStateSelection?: object | null, suppressLegacyBelongingRelation?: boolean}} contextOptions
    * @returns {{activeEncountersText: string, remoteEncountersText: string, glossaryText: string, storyState: string, witnessedMemory: string, history?: string, historyMessages?: ReadonlyArray<Readonly<{role: string, content: string}>>}}
    * @throws {Error}
    */
@@ -2569,6 +2753,8 @@ export class TurnEngine {
     glossaryCharacterDomains = TurnEngine.Settings.EmptyKnowledgeDomains,
     witnessedMemorySummaries = TurnEngine.Settings.EmptyWitnessedSummaries,
     historyMode = TurnEngine.Settings.HistoryMode.Text,
+    worldStateSelection = null,
+    suppressLegacyBelongingRelation = false,
   }) {
     const engineSettings = TurnEngine.Settings;
     const emptyHistory = historyMode === engineSettings.HistoryMode.Messages ? Narrator.Settings.EmptyHistoryMessages : engineSettings.EmptyText;
@@ -2678,6 +2864,8 @@ export class TurnEngine {
       budget,
       usedTokens: sliceUsedTokens,
       turnsById,
+      worldStateSelection,
+      suppressLegacyBelongingRelation,
     });
 
     let witnessedMemory = engineSettings.EmptyText;
@@ -3741,6 +3929,22 @@ export class TurnEngine {
       ? Object.freeze(rawStageCastNames)
       : engineSettings.EmptyCastNames;
 
+    const narratorWorldStateSelection = this.#selectWorldStateForScene({
+      campaignId: campaign.id,
+      scribeState,
+      scene: sliceScene,
+      characters: [...nonArchivedById.values()],
+      sceneParticipantIds: [...nextState.presentIds, ...nextState.remoteIds],
+      presentSubjectIds,
+      remoteSubjectIds,
+      encounterNpcs: nextEncounterNpcs,
+      namedText: narratorNamedText,
+      viewerRef: null,
+    });
+    const narratorSuppressLegacy =
+      typeof campaign.worldStateMigratedAt === engineSettings.StringType &&
+      campaign.worldStateMigratedAt.trim().length > engineSettings.Zero;
+
     /**
      * @param {{attemptModel: string, attemptBudget: ReturnType<typeof RequestBudget.create>, nonExplicitRetry: boolean}} attemptParams
      * @returns {object}
@@ -3798,6 +4002,8 @@ export class TurnEngine {
         glossaryHaystack: ensembleGlossaryHaystack,
         includeGlossarySecrets: true,
         historyMode: engineSettings.HistoryMode.Messages,
+        worldStateSelection: narratorWorldStateSelection,
+        suppressLegacyBelongingRelation: narratorSuppressLegacy,
       });
 
       return {
@@ -4050,7 +4256,7 @@ export class TurnEngine {
   }
 
   /**
-   * @param {{campaign: object, settings: object, refusalPolicy: string, proseFallback: Readonly<{model: string | null, sampling: object}>, character: object, brainModel: string, brainDirection: {reacting: string, beatGoal: string}, speakerCount: number, earlierBoxes: ReadonlyArray<string>, inSceneUserTurnLines: ReadonlyArray<string>, arrivingNonPlayerSet: ReadonlySet<string>, timelineTurns: ReadonlyArray<object>, currentSceneTurns: ReadonlyArray<object>, firstCurrentSceneSeq: number | null, entriesByCharacterId: ReadonlyMap<string, object>, playerName: string | null, scribeState: object | null, nextEncounterNpcs: ReadonlyArray<object>, glossaryEntries: ReadonlyArray<object>, sliceScene: object, sceneNumber: number, presentSubjectIds: ReadonlyArray<string>, remoteSubjectIds: ReadonlyArray<string>, turnsById: ReadonlyMap<string, object>, styleText: string, sceneAnchor: string, clockLine: string, hasSceneFacts: boolean, isStandaloneContinue: boolean, effectiveIncludePlayer: boolean, flashbackFrame: object | null, characterRuleLines: ReadonlyArray<string>, characterStyleRuleLines: ReadonlyArray<string>, overruleLines: ReadonlyArray<string>, playerNote: string, brainStreamIndex: number, [targetBeatId]: string | null, turnLogContext: object, turnWarnings: Array<string>, collectedSpendIds: Set<string>, emit: ((payload: {event: string, data: unknown}) => void | Promise<void>) | null, signal: AbortSignal | null, streamState: {emittedDelta: boolean, hasUnresetOutput: boolean}}} options
+   * @param {{campaign: object, settings: object, refusalPolicy: string, proseFallback: Readonly<{model: string | null, sampling: object}>, character: object, brainModel: string, brainDirection: {reacting: string, beatGoal: string}, speakerCount: number, earlierBoxes: ReadonlyArray<string>, inSceneUserTurnLines: ReadonlyArray<string>, arrivingNonPlayerSet: ReadonlySet<string>, timelineTurns: ReadonlyArray<object>, currentSceneTurns: ReadonlyArray<object>, firstCurrentSceneSeq: number | null, entriesByCharacterId: ReadonlyMap<string, object>, playerName: string | null, scribeState: object | null, nextEncounterNpcs: ReadonlyArray<object>, allCharacters?: ReadonlyArray<object>, sceneParticipantIds?: ReadonlyArray<string>, glossaryEntries: ReadonlyArray<object>, sliceScene: object, sceneNumber: number, presentSubjectIds: ReadonlyArray<string>, remoteSubjectIds: ReadonlyArray<string>, turnsById: ReadonlyMap<string, object>, styleText: string, sceneAnchor: string, clockLine: string, hasSceneFacts: boolean, isStandaloneContinue: boolean, effectiveIncludePlayer: boolean, flashbackFrame: object | null, characterRuleLines: ReadonlyArray<string>, characterStyleRuleLines: ReadonlyArray<string>, overruleLines: ReadonlyArray<string>, playerNote: string, brainStreamIndex: number, [targetBeatId]: string | null, turnLogContext: object, turnWarnings: Array<string>, collectedSpendIds: Set<string>, emit: ((payload: {event: string, data: unknown}) => void | Promise<void>) | null, signal: AbortSignal | null, streamState: {emittedDelta: boolean, hasUnresetOutput: boolean}}} options
    * @returns {Promise<{brainResult: object}>}
    * @throws {Error}
    */
@@ -4073,6 +4279,8 @@ export class TurnEngine {
     playerName,
     scribeState,
     nextEncounterNpcs,
+    allCharacters = [],
+    sceneParticipantIds = [],
     glossaryEntries,
     sliceScene,
     sceneNumber,
@@ -4152,6 +4360,21 @@ export class TurnEngine {
       ? settings.sampling.recurring
       : settings.sampling.main;
     const baseCharacterLogContext = Object.freeze({ ...turnLogContext, characterName: character.name });
+    const brainWorldStateSelection = this.#selectWorldStateForScene({
+      campaignId: campaign.id,
+      scribeState,
+      scene: sliceScene,
+      characters: allCharacters,
+      sceneParticipantIds,
+      presentSubjectIds,
+      remoteSubjectIds,
+      encounterNpcs: nextEncounterNpcs,
+      namedText: characterNamedText,
+      viewerRef: { kind: EntityRefKind.Character, ref: character.id },
+    });
+    const brainSuppressLegacy =
+      typeof campaign.worldStateMigratedAt === engineSettings.StringType &&
+      campaign.worldStateMigratedAt.trim().length > engineSettings.Zero;
 
     try {
       const routedBrain = await ProseRecoveryRunner.run({
@@ -4250,6 +4473,8 @@ export class TurnEngine {
               : engineSettings.EmptyKnowledgeDomains,
             witnessedMemorySummaries: priorSceneSummaries,
             historyMode: engineSettings.HistoryMode.Messages,
+            worldStateSelection: brainWorldStateSelection,
+            suppressLegacyBelongingRelation: brainSuppressLegacy,
           });
           const attemptStreamBuffer = emit === null
             ? null
@@ -4422,13 +4647,22 @@ export class TurnEngine {
         pedantModel.trim().length > engineSettings.Zero
       )
     );
+    const hasWorldStateRecords =
+      this.#store.worldState !== null &&
+      this.#store.worldState !== undefined &&
+      typeof this.#store.worldState.hasAnyRecords === engineSettings.FunctionType &&
+      this.#store.worldState.hasAnyRecords(campaign.id);
     const willRunPedant =
       !inFlashback &&
       profile.runsPedant &&
       pedantModelAvailable &&
       settings.pedantEnabled &&
       scribeState !== null &&
-      (scribeState.facts.length > engineSettings.Zero || scribeState.subjects.length > engineSettings.Zero);
+      (
+        scribeState.facts.length > engineSettings.Zero ||
+        scribeState.subjects.length > engineSettings.Zero ||
+        hasWorldStateRecords
+      );
 
     const scribeLogContext = Object.freeze({ ...turnLogContext, turnSeq: assistantTurn.seq });
     let willRunScribe = false;
@@ -6006,6 +6240,8 @@ export class TurnEngine {
           playerName,
           scribeState,
           nextEncounterNpcs,
+          allCharacters: nonArchivedChars,
+          sceneParticipantIds: [...nextState.presentIds, ...nextState.remoteIds],
           glossaryEntries,
           sliceScene,
           sceneNumber: nextState.sceneNumber,

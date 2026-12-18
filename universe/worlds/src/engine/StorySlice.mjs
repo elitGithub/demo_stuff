@@ -9,6 +9,7 @@ import { SceneSetting } from '../store/enums/SceneSetting.mjs';
 import { SceneType } from '../store/enums/SceneType.mjs';
 import { GlossaryMatcher } from './GlossaryMatcher.mjs';
 import { RequestBudget } from './RequestBudget.mjs';
+import { WorldStateSlice } from './WorldStateSlice.mjs';
 
 export class StorySlice {
   static Settings = Object.freeze({
@@ -27,7 +28,10 @@ export class StorySlice {
     RemotePrefix: 'Remote: ',
     SituationPrefix: 'Situation: ',
     ItemsPrefix: ' | Items: ',
+    ItemsHeading: 'Items:',
     RelationsHeading: 'Relations:',
+    StructuredRelationsHeading: 'Relationships:',
+    PactsHeading: 'Pacts & Oaths:',
     OpenThreadsHeading: 'Open threads:',
     KnownFactsHeading: 'Known facts:',
     BulletPrefix: '- ',
@@ -42,7 +46,25 @@ export class StorySlice {
     EmptyText: '',
     Zero: 0,
     StringType: 'string',
+    BooleanType: 'boolean',
     BelongingCategory: 'belonging',
+    AllowedBuildOptionKeys: Object.freeze([
+      'state',
+      'viewer',
+      'scene',
+      'presentSubjectIds',
+      'remoteSubjectIds',
+      'namedText',
+      'playerName',
+      'budget',
+      'usedTokens',
+      'turnsById',
+      'worldStateSelection',
+      'suppressLegacyBelongingRelation',
+    ]),
+    OptionsSymbolsError: 'StorySlice options must not have symbol keys.',
+    UnknownOptionKeyPrefix: 'Unsupported StorySlice option key: ',
+    SuppressLegacyBooleanError: 'suppressLegacyBelongingRelation must be a boolean.',
     DayOfWeekTypeError: 'scene.dayOfWeek must be null or a string.',
     FlashbackEraLabelTypeError: 'scene.flashbackEraLabel must be null or a string.',
     BusyLevelTypeError: 'scene.busyLevel must be null or a string.',
@@ -221,7 +243,7 @@ export class StorySlice {
   }
 
   /**
-   * @param {{state: object, viewer: {omniscient: boolean, subjectId: string | null, characterId?: string | null}, scene: {location: string, day: number, dayOfWeek?: string | null, timeLabel: string, sceneType: string, busyLevel?: string | null, setting?: string | null, facts?: ReadonlyArray<{key: string, text: string}>, situation: string, flashbackEraLabel?: string | null} | null, presentSubjectIds?: ReadonlyArray<string>, remoteSubjectIds?: ReadonlyArray<string>, namedText?: string, playerName?: string | null, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, usedTokens?: number, turnsById?: ReadonlyMap<string, object> | Record<string, object> | null}} [options]
+   * @param {{state: object, viewer: {omniscient: boolean, subjectId: string | null, characterId?: string | null}, scene: {location: string, day: number, dayOfWeek?: string | null, timeLabel: string, sceneType: string, busyLevel?: string | null, setting?: string | null, facts?: ReadonlyArray<{key: string, text: string}>, situation: string, flashbackEraLabel?: string | null} | null, presentSubjectIds?: ReadonlyArray<string>, remoteSubjectIds?: ReadonlyArray<string>, namedText?: string, playerName?: string | null, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, usedTokens?: number, turnsById?: ReadonlyMap<string, object> | Record<string, object> | null, worldStateSelection?: {items: ReadonlyArray<object>, relationships: ReadonlyArray<object>, pacts: ReadonlyArray<object>} | null, suppressLegacyBelongingRelation?: boolean}} [options]
    * @returns {Readonly<{text: string, tokens: number}>}
    * @throws {TypeError | RangeError | Error}
    */
@@ -231,6 +253,15 @@ export class StorySlice {
     }
 
     const settings = StorySlice.Settings;
+    if (Object.getOwnPropertySymbols(options).length > settings.Zero) {
+      throw new TypeError(settings.OptionsSymbolsError);
+    }
+    for (const optionKey of Object.keys(options)) {
+      if (!settings.AllowedBuildOptionKeys.includes(optionKey)) {
+        throw new TypeError(`${settings.UnknownOptionKeyPrefix}${optionKey}`);
+      }
+    }
+
     const {
       state,
       viewer,
@@ -242,7 +273,19 @@ export class StorySlice {
       budget,
       usedTokens = 0,
       turnsById = null,
+      worldStateSelection = null,
+      suppressLegacyBelongingRelation = false,
     } = options;
+
+    if (typeof suppressLegacyBelongingRelation !== settings.BooleanType) {
+      throw new TypeError(settings.SuppressLegacyBooleanError);
+    }
+    const structuredFormatted = worldStateSelection === null
+      ? null
+      : WorldStateSlice.formatForPrompt(worldStateSelection, {
+          includeIds: false,
+          includeHiddenTag: true,
+        });
 
     if (
       !StorySlice.#isPlainObject(state) ||
@@ -490,6 +533,12 @@ export class StorySlice {
     const activeIndexed = [];
     for (let index = 0; index < state.facts.length; index += 1) {
       const fact = state.facts[index];
+      if (
+        suppressLegacyBelongingRelation &&
+        (fact.category === settings.BelongingCategory || fact.category === ScribeCategory.Settings.RelationCategory)
+      ) {
+        continue;
+      }
       if (fact.status === ScribeReplay.Status.InForce && StorySlice.#isFactVisible(state, effectiveViewer, fact)) {
         const isRuling =
           fact.pinned === true ||
@@ -869,6 +918,28 @@ export class StorySlice {
     ) {
       const stoppedText = StorySlice.#wrapLines(acceptedLines);
       return Object.freeze({ text: stoppedText, tokens: budget.estimate(stoppedText) });
+    }
+
+    if (structuredFormatted !== null) {
+      const structuredBlocks = [
+        { heading: settings.ItemsHeading, lines: structuredFormatted.itemsLines },
+        { heading: settings.StructuredRelationsHeading, lines: structuredFormatted.relationsLines },
+        { heading: settings.PactsHeading, lines: structuredFormatted.pactsLines },
+      ];
+      for (const structuredBlock of structuredBlocks) {
+        if (
+          StorySlice.#appendHeadedLines({
+            heading: structuredBlock.heading,
+            lines: structuredBlock.lines,
+            budget,
+            usedTokens,
+            acceptedLines,
+          })
+        ) {
+          const stoppedText = StorySlice.#wrapLines(acceptedLines);
+          return Object.freeze({ text: stoppedText, tokens: budget.estimate(stoppedText) });
+        }
+      }
     }
 
     const touchedSubjectIds = new Set(sceneParticipantIds);

@@ -17,6 +17,7 @@ import { BookPassService } from './scribe/BookPassService.mjs';
 import { MuseService } from './scribe/MuseService.mjs';
 import { PedantService } from './scribe/PedantService.mjs';
 import { ScribeService } from './scribe/ScribeService.mjs';
+import { WorldStateExtractorService } from './scribe/WorldStateExtractorService.mjs';
 import { WorldStateMigrationService } from './scribe/WorldStateMigrationService.mjs';
 import { SceneImageService } from './engine/SceneImageService.mjs';
 import { TurnEngine } from './engine/TurnEngine.mjs';
@@ -349,6 +350,13 @@ export class WorldsServer {
         scribeService,
         modelCatalog: activeModelCatalog,
       });
+      const worldStateExtractorService = new WorldStateExtractorService({
+        store: activeStore,
+        client: activeClient,
+        scribeService,
+        modelCatalog: activeModelCatalog,
+        serverLog,
+      });
       const worldStateMigrationService = new WorldStateMigrationService({
         store: activeStore,
         client: activeClient,
@@ -368,6 +376,7 @@ export class WorldsServer {
         scribeService,
         pedantService,
         bookPassService,
+        worldStateExtractorService,
         brainRoundService,
         modelCatalog: activeModelCatalog,
         replyLog: activeReplyLog,

@@ -217,6 +217,7 @@ export class TurnEngine {
     InvalidReplyLogMessage: 'replyLog must be null or provide appendTurn().',
     InvalidServerLogMessage: 'serverLog must be null or provide info(), warn(), and error().',
     InvalidBookPassServiceMessage: 'bookPassService must be null or a valid BookPassService instance.',
+    InvalidWorldStateExtractorServiceMessage: 'worldStateExtractorService must be null or a valid WorldStateExtractorService instance.',
     InvalidBrainRoundServiceMessage: 'brainRoundService must be null or a valid BrainRoundService instance.',
     EmptyWitnessedSummaries: Object.freeze([]),
     MaxWitnessedMemorySummaries: 12,
@@ -313,6 +314,7 @@ export class TurnEngine {
   #scribeService;
   #pedantService;
   #bookPassService;
+  #worldStateExtractorService;
   #brainRoundService;
   #random;
   #modelCatalog;
@@ -323,7 +325,7 @@ export class TurnEngine {
   #bookkeepingStatus = new Map();
 
   /**
-   * @param {{store: object, client: object, scribeService: object, pedantService?: object | null, bookPassService?: object | null, brainRoundService?: object | null, random?: () => number, modelCatalog: {contextLength: (modelId: string) => number | null}, replyLog?: {appendTurn: (record: object) => void} | null, serverLog?: {info: (scope: string, fields?: Record<string, unknown>) => void, warn: (scope: string, fields?: Record<string, unknown>) => void, error: (scope: string, fields?: Record<string, unknown>) => void} | null}} [options]
+   * @param {{store: object, client: object, scribeService: object, pedantService?: object | null, bookPassService?: object | null, worldStateExtractorService?: object | null, brainRoundService?: object | null, random?: () => number, modelCatalog: {contextLength: (modelId: string) => number | null}, replyLog?: {appendTurn: (record: object) => void} | null, serverLog?: {info: (scope: string, fields?: Record<string, unknown>) => void, warn: (scope: string, fields?: Record<string, unknown>) => void, error: (scope: string, fields?: Record<string, unknown>) => void} | null}} [options]
    * @throws {TypeError}
    */
   constructor(options = {}) {
@@ -337,6 +339,7 @@ export class TurnEngine {
       scribeService,
       pedantService = null,
       bookPassService = null,
+      worldStateExtractorService = null,
       brainRoundService = null,
       random = Math.random,
       modelCatalog,
@@ -370,6 +373,17 @@ export class TurnEngine {
       )
     ) {
       throw new TypeError(TurnEngine.Settings.InvalidBookPassServiceMessage);
+    }
+    if (
+      worldStateExtractorService !== null &&
+      (
+        typeof worldStateExtractorService !== TurnEngine.Settings.ObjectType ||
+        Array.isArray(worldStateExtractorService) ||
+        typeof worldStateExtractorService.extractPendingTurns !== TurnEngine.Settings.FunctionType ||
+        typeof worldStateExtractorService.auditScene !== TurnEngine.Settings.FunctionType
+      )
+    ) {
+      throw new TypeError(TurnEngine.Settings.InvalidWorldStateExtractorServiceMessage);
     }
     if (
       brainRoundService !== null &&
@@ -420,6 +434,7 @@ export class TurnEngine {
     this.#scribeService = scribeService;
     this.#pedantService = pedantService;
     this.#bookPassService = bookPassService;
+    this.#worldStateExtractorService = worldStateExtractorService;
     this.#brainRoundService = brainRoundService;
     this.#random = random;
     this.#modelCatalog = modelCatalog;
@@ -4757,6 +4772,18 @@ export class TurnEngine {
       }
     }
 
+    const isWorldStateMigrated =
+      typeof campaign.worldStateMigratedAt === engineSettings.StringType &&
+      campaign.worldStateMigratedAt.trim().length > engineSettings.Zero;
+    const willRunWorldStateExtract =
+      this.#worldStateExtractorService !== null &&
+      willRunScribe &&
+      isWorldStateMigrated;
+    const willRunWorldStateAudit =
+      this.#worldStateExtractorService !== null &&
+      willRunBookPass &&
+      isWorldStateMigrated;
+
     const willRunSceneBrainRound =
       !skipSceneBreakPasses &&
       !inFlashback &&
@@ -4771,7 +4798,17 @@ export class TurnEngine {
     const loggedTurnSeq = assistantTurn.seq;
     const mappedBeats = this.#mapBeatsForLog(assistantTurn.beats);
 
-    if ((willRunPedant || willRunScribe || willRunBookPass || willRunSceneBrainRound) && (signal === null || !signal.aborted)) {
+    if (
+      (
+        willRunPedant ||
+        willRunScribe ||
+        willRunWorldStateExtract ||
+        willRunBookPass ||
+        willRunWorldStateAudit ||
+        willRunSceneBrainRound
+      ) &&
+      (signal === null || !signal.aborted)
+    ) {
       const jobController = new AbortController();
       const previousStatus = this.#bookkeepingStatus.get(campaign.id) ?? engineSettings.IdleBookkeepingStatus;
       const jobEntry = {
@@ -4859,6 +4896,45 @@ export class TurnEngine {
             }
           }
 
+          let extractError = null;
+          if (willRunWorldStateExtract && !jobController.signal.aborted) {
+            try {
+              const extractResult = upToSeq !== null
+                ? await this.#worldStateExtractorService.extractPendingTurns({
+                    campaignId: campaign.id,
+                    upToSeq,
+                    logContext: scribeLogContext,
+                    signal: jobController.signal,
+                  })
+                : await this.#worldStateExtractorService.extractPendingTurns({
+                    campaignId: campaign.id,
+                    logContext: scribeLogContext,
+                    signal: jobController.signal,
+                  });
+              this.#recordBookkeepingWarnings(
+                extractResult?.warnings,
+                campaign.id,
+                assistantTurn.seq,
+                SpendStage.Scribe,
+                turnWarnings,
+              );
+            } catch (worldStateExtractError) {
+              if (!AbortError.is(worldStateExtractError) && !jobController.signal.aborted) {
+                const extractWarning = worldStateExtractError instanceof Error
+                  ? worldStateExtractError.message
+                  : String(worldStateExtractError);
+                extractError = extractWarning;
+                turnWarnings.push(extractWarning);
+                this.#serverLog?.warn(engineSettings.BookkeepingLogScope, {
+                  campaignId: campaign.id,
+                  turnSeq: assistantTurn.seq,
+                  stage: SpendStage.Scribe,
+                  message: extractWarning,
+                });
+              }
+            }
+          }
+
           if (willRunBookPass && !jobController.signal.aborted && scribeSummary.error === null) {
             try {
               await this.#bookPassService.runForScene({
@@ -4879,6 +4955,39 @@ export class TurnEngine {
                   turnSeq: assistantTurn.seq,
                   stage: SpendStage.Scribe,
                   message: bookPassWarning,
+                });
+              }
+            }
+          }
+
+          if (willRunWorldStateAudit && !jobController.signal.aborted && extractError === null) {
+            try {
+              const auditResult = await this.#worldStateExtractorService.auditScene({
+                campaignId: campaign.id,
+                sceneNumber: completedSceneNumber,
+                force: false,
+                snapshotTurnId: committedAssistantTurnId,
+                logContext: scribeLogContext,
+                signal: jobController.signal,
+              });
+              this.#recordBookkeepingWarnings(
+                auditResult?.warnings,
+                campaign.id,
+                assistantTurn.seq,
+                SpendStage.Scribe,
+                turnWarnings,
+              );
+            } catch (worldStateAuditError) {
+              if (!AbortError.is(worldStateAuditError) && !jobController.signal.aborted) {
+                const auditWarning = worldStateAuditError instanceof Error
+                  ? worldStateAuditError.message
+                  : String(worldStateAuditError);
+                turnWarnings.push(auditWarning);
+                this.#serverLog?.warn(engineSettings.BookkeepingLogScope, {
+                  campaignId: campaign.id,
+                  turnSeq: assistantTurn.seq,
+                  stage: SpendStage.Scribe,
+                  message: auditWarning,
                 });
               }
             }
@@ -4999,6 +5108,35 @@ export class TurnEngine {
       errorMessage: null,
     });
     return { bookkeepingPending: false };
+  }
+
+  /**
+   * @param {unknown} rawWarnings
+   * @param {string} campaignId
+   * @param {number} turnSeq
+   * @param {string} stage
+   * @param {Array<string>} turnWarnings
+   * @returns {void}
+   */
+  #recordBookkeepingWarnings(rawWarnings, campaignId, turnSeq, stage, turnWarnings) {
+    const engineSettings = TurnEngine.Settings;
+    if (!Array.isArray(rawWarnings)) {
+      return;
+    }
+    for (const rawWarning of rawWarnings) {
+      if (
+        typeof rawWarning === engineSettings.StringType &&
+        rawWarning.trim().length > engineSettings.Zero
+      ) {
+        turnWarnings.push(rawWarning);
+        this.#serverLog?.warn(engineSettings.BookkeepingLogScope, {
+          campaignId,
+          turnSeq,
+          stage,
+          message: rawWarning,
+        });
+      }
+    }
   }
 
   /**

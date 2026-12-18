@@ -12366,6 +12366,7 @@ const ASYNC_BOOKKEEPING_HTTP_SUITE = Object.freeze({
   MockUsage: Object.freeze({ prompt_tokens: 10, completion_tokens: 5, cost: 0.0001 }),
   PedantCleanReply: '=== CONTRADICTIONS\n=== LEAKS\n=== MISSPELLINGS\n',
   ScribeReplyOne: '=== FACTS\nLize | trait | ASYNC_HTTP_SCRIBE_FACT_ONE | #2',
+  WorldStateNoOpReply: '{"items":[],"relationships":[],"pacts":[]}',
   ScribeSecretFailurePrefix: 'Scribe failed using ',
   AbortEvent: 'abort',
   AbortedMessage: 'Aborted by test',
@@ -12524,6 +12525,7 @@ describe(ASYNC_BOOKKEEPING_HTTP_SUITE.SuiteName, () => {
           { status: suite.Status.InternalError, headers: { [suite.ContentTypeHeader]: suite.JsonMime } },
         );
       },
+      { text: suite.WorldStateNoOpReply },
     ], { store });
 
     const fake = createFakeModelCatalog({
@@ -12712,6 +12714,7 @@ describe(ASYNC_BOOKKEEPING_HTTP_SUITE.SuiteName, () => {
           { status: suite.Status.Ok, headers: { [suite.ContentTypeHeader]: suite.JsonMime } },
         );
       },
+      { text: suite.WorldStateNoOpReply },
       {
         text: buildTaggedDirectorReply({
           location: suite.Location,

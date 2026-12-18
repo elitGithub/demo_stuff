@@ -36,6 +36,12 @@ export const ReplyLogAction = Object.freeze({
   DegenerateRetry: 'degenerate_retry',
   DegenerateFallback: 'degenerate_fallback',
   RegenerateBeat: 'regenerate_beat',
+  WorldStateExtract: 'world_state_extract',
+  WorldStateExtractRepair: 'world_state_extract_repair',
+  WorldStateAudit: 'world_state_audit',
+  WorldStateAuditRepair: 'world_state_audit_repair',
+  WorldStateMigration: 'world_state_migration',
+  WorldStateMigrationRepair: 'world_state_migration_repair',
   AllValues: Object.freeze([
     'play',
     'regenerate',
@@ -74,6 +80,12 @@ export const ReplyLogAction = Object.freeze({
     'degenerate_retry',
     'degenerate_fallback',
     'regenerate_beat',
+    'world_state_extract',
+    'world_state_extract_repair',
+    'world_state_audit',
+    'world_state_audit_repair',
+    'world_state_migration',
+    'world_state_migration_repair',
   ]),
 
   /**
@@ -193,6 +205,24 @@ export const ReplyLogAction = Object.freeze({
       }
       case ReplyLogAction.RegenerateBeat: {
         return 'Regenerate Beat';
+      }
+      case ReplyLogAction.WorldStateExtract: {
+        return 'World-State Extract';
+      }
+      case ReplyLogAction.WorldStateExtractRepair: {
+        return 'World-State Extract Repair';
+      }
+      case ReplyLogAction.WorldStateAudit: {
+        return 'World-State Audit';
+      }
+      case ReplyLogAction.WorldStateAuditRepair: {
+        return 'World-State Audit Repair';
+      }
+      case ReplyLogAction.WorldStateMigration: {
+        return 'World-State Migration';
+      }
+      case ReplyLogAction.WorldStateMigrationRepair: {
+        return 'World-State Migration Repair';
       }
       default: {
         throw new RangeError(`Unknown ReplyLogAction: ${String(value)}`);

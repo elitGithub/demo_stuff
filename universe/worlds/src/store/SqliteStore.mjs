@@ -821,7 +821,13 @@ export class SqliteStore {
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     UpdateCampaignWorldStateMigratedAtSql:
       'UPDATE campaigns SET world_state_migrated_at = ?, updated_at = ? WHERE id = ?',
+    UpdateCampaignWorldStateLastTurnSeqSql:
+      'UPDATE campaigns SET world_state_last_turn_seq = ?, updated_at = ? WHERE id = ?',
+    ClampCampaignWorldStateLastTurnSeqSql:
+      'UPDATE campaigns SET world_state_last_turn_seq = MIN(world_state_last_turn_seq, ?), updated_at = ? WHERE id = ?',
     WorldStateMigratedAtField: 'isoTimestamp',
+    WorldStateLastTurnSeqTypeError: 'seq must be a number.',
+    WorldStateLastTurnSeqRangeError: 'seq must be a non-negative safe integer.',
     FindingSpeakerKindField: 'speakerKind',
     FindingSpeakerRefField: 'speakerRef',
     FindingSpeakerLabelField: 'speakerLabel',
@@ -1674,6 +1680,60 @@ export class SqliteStore {
       this.#bumpChangeSeq();
       return this.getCampaign(campaignId);
     });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {number}
+   * @throws {TypeError | RangeError}
+   */
+  getMaxTurnSeq(campaignId) {
+    const settings = SqliteStore.Settings;
+    this.#validateNonEmptyString(campaignId, settings.CampaignIdField);
+    const row = this.#db.prepare(settings.SelectMaxTurnSeqSql).get(campaignId);
+    return row === undefined ? settings.Zero : Number(row.max_seq);
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {number} seq
+   * @returns {object | null}
+   * @throws {TypeError | RangeError}
+   */
+  setCampaignWorldStateLastTurnSeq(campaignId, seq) {
+    const settings = SqliteStore.Settings;
+    this.#validateNonEmptyString(campaignId, settings.CampaignIdField);
+    if (typeof seq !== settings.BeatSegment.NumberType) {
+      throw new TypeError(settings.WorldStateLastTurnSeqTypeError);
+    }
+    if (!Number.isSafeInteger(seq) || seq < settings.Zero) {
+      throw new RangeError(settings.WorldStateLastTurnSeqRangeError);
+    }
+    return this.#runTransaction(() => {
+      const now = new Date().toISOString();
+      const result = this.#db.prepare(settings.UpdateCampaignWorldStateLastTurnSeqSql).run(
+        seq,
+        now,
+        campaignId,
+      );
+      if (Number(result.changes) === settings.Zero) {
+        return null;
+      }
+      this.#bumpChangeSeq();
+      return this.getCampaign(campaignId);
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {number} maxSeq
+   * @param {string} now
+   * @returns {void}
+   */
+  #clampCampaignWorldStateLastTurnSeq(campaignId, maxSeq, now) {
+    const settings = SqliteStore.Settings;
+    const clampedMax = Math.max(settings.Zero, maxSeq);
+    this.#db.prepare(settings.ClampCampaignWorldStateLastTurnSeqSql).run(clampedMax, now, campaignId);
   }
 
   /**
@@ -5265,6 +5325,7 @@ export class SqliteStore {
       }
 
       const targetSeq = Number(rows[0].seq);
+      const previousWorldStateBeforeJson = rows[0].world_state_before_json;
       const assistantTurnId = randomUUID();
       const now = new Date().toISOString();
       const beforeNpcsJson = validated.validatedBeforeNpcs === null
@@ -5274,6 +5335,9 @@ export class SqliteStore {
         ? null
         : JSON.stringify(validated.validatedBeforeHooks);
 
+      if (previousWorldStateBeforeJson !== null) {
+        this.#worldState.restoreSnapshot(campaignId, JSON.parse(previousWorldStateBeforeJson));
+      }
       this.#db.prepare('DELETE FROM turns WHERE id = ?').run(previousAssistantTurnId);
 
       this.#storeAssistantTurn({
@@ -5296,6 +5360,7 @@ export class SqliteStore {
         this.#replaceCampaignHooksInTx(campaignId, validated.validatedNextHooks);
       }
       this.#clampScribeBookPassScene(campaignId, validated.normalizedSceneStateBefore.sceneNumber, now);
+      this.#clampCampaignWorldStateLastTurnSeq(campaignId, targetSeq - SqliteStore.Settings.One, now);
 
       this.#bumpChangeSeq();
       const insertedRow = this.#db.prepare('SELECT * FROM turns WHERE id = ?').get(assistantTurnId);
@@ -5960,6 +6025,11 @@ export class SqliteStore {
         this.#worldState.restoreSnapshot(campaignId, JSON.parse(worldStateRow.world_state_before_json));
         this.#db.prepare(beatSegment.ClearTurnWorldStateBeforeSql).run(turnId, campaignId);
       }
+      this.#clampCampaignWorldStateLastTurnSeq(
+        campaignId,
+        latestRegenerable.assistantTurn.seq - settings.One,
+        new Date().toISOString(),
+      );
       this.#db.prepare(beatSegment.DeleteFindingsSql).run(campaignId, turnId);
 
       if (validSpendIds.length > settings.Zero) {
@@ -6047,6 +6117,7 @@ export class SqliteStore {
          WHERE campaign_id = ?`,
       ).run(campaignId, now, campaignId);
       this.#clampScribeBookPassScene(campaignId, restoredSceneState.sceneNumber, now);
+      this.#clampCampaignWorldStateLastTurnSeq(campaignId, this.getMaxTurnSeq(campaignId), now);
       this.#db.prepare(
         'UPDATE campaigns SET scene_state_json = ?, updated_at = ? WHERE id = ?',
       ).run(JSON.stringify(restoredSceneState), now, campaignId);
@@ -6134,6 +6205,7 @@ export class SqliteStore {
          WHERE campaign_id = ?`,
       ).run(campaignId, now, campaignId);
       this.#clampScribeBookPassScene(campaignId, restoredSceneState.sceneNumber, now);
+      this.#clampCampaignWorldStateLastTurnSeq(campaignId, this.getMaxTurnSeq(campaignId), now);
       this.#db.prepare(
         'UPDATE campaigns SET scene_state_json = ?, updated_at = ? WHERE id = ?',
       ).run(JSON.stringify(restoredSceneState), now, campaignId);
@@ -9934,6 +10006,7 @@ export class SqliteStore {
         { strict: false },
       ),
       worldStateMigratedAt: row.world_state_migrated_at ?? null,
+      worldStateLastTurnSeq: Number(row.world_state_last_turn_seq ?? SqliteStore.Settings.Zero),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };

@@ -28,7 +28,7 @@ export class ScribeRepairFeedback {
     ]),
     ReasonHints: Object.freeze({
       [ScribeAnswer.Reason.Shape]:
-        'Fix Shape: place every row under a === BLOCK heading (including === ITEMS, === RELATIONS, === PACTS for inventory, relationships, and pacts) with exact pipe-separated columns (for FACTS, optional | scene, | hidden, or | domain: tag1, tag2 before | #n), ending in a separate | #n citation column (never (#n) inside the statement).',
+        'Fix Shape: place every row under a === BLOCK heading (=== SUBJECTS, === NAMES, === FACTS, === CHANGES, === TOLD, === NIGHTS, or === THREADS) with exact pipe-separated columns (for FACTS, optional | scene, | hidden, or | domain: tag1, tag2 before | #n), ending in a separate | #n citation column (never (#n) inside the statement).',
       [ScribeAnswer.Reason.Citation]:
         'Fix Citation: end each row with a valid | #n (or | #n-#m) message number from the input.',
       [ScribeAnswer.Reason.Category]:
@@ -37,7 +37,7 @@ export class ScribeRepairFeedback {
         'Fix Name: use a non-empty subject label (not a fact ID like F12 or Narrator).',
     }),
     MigratedCategoryHint:
-      'Fix Category: use a valid FACTS category (e.g. trait, condition, background, ability, appearance, location, role, status, feature, rule). Never file belonging or relation in === FACTS — use === ITEMS for belongings and === RELATIONS / === PACTS for standing stances or oaths.',
+      'Fix Category: use a valid FACTS category (e.g. trait, condition, background, ability, appearance, location, role, status, feature, rule). Omit belonging and relation lines on migrated campaigns — physical belongings, standing relationships, and oaths/pacts are tracked by the separate World-State updater.',
     Types: Object.freeze({
       String: 'string',
       Object: 'object',

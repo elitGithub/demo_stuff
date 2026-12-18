@@ -69,7 +69,7 @@ Living index of completed foundations and upcoming major initiatives discussed f
 ### RP #37 World-State Pipeline Redesign (`GF-09`)
 
 - **Reference:** `docs/RP-TUNING-LEDGER.md` (`RP #37`), `docs/GAMEPLAY-FINDINGS-LEDGER.md` (`GF-09`), `docs/superpowers/specs/2026-12-18-world-state-pipeline-redesign-design.md`, `docs/superpowers/plans/2026-12-18-world-state-pipeline-redesign.md`
-- **Status:** Spec approved; 4-task implementation plan awaiting operator approval (2026-12-18).
+- **Status:** In Progress — Task 1 commit-ready (scoped re-review 0 defects); Tasks 2–4 pending (2026-12-18).
 
 ---
 

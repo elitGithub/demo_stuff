@@ -27,6 +27,7 @@ import { ScribeReplay } from '../src/scribe/ScribeReplay.mjs';
 import { ScribeService } from '../src/scribe/ScribeService.mjs';
 import { ScribeText } from '../src/scribe/ScribeText.mjs';
 import { ScribeWorldStateBridge } from '../src/scribe/ScribeWorldStateBridge.mjs';
+import { WorldStateRoster } from '../src/scribe/WorldStateRoster.mjs';
 import { AbortError } from '../src/store/AbortError.mjs';
 import { CharacterCard } from '../src/store/CharacterCard.mjs';
 import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
@@ -1353,7 +1354,7 @@ describe('MuseService thread revival and static codebase invariants', () => {
     const timerCheck = Object.freeze({
       ScribeDir: '/var/www/demo_stuff/universe/worlds/src/scribe',
       Extension: '.mjs',
-      ExpectedFileCount: 17,
+      ExpectedFileCount: 18,
       Encoding: 'utf8',
       TimerPattern: /\bset(?:Interval|Timeout)\b/,
     });
@@ -6563,7 +6564,7 @@ const BudgetSuite = Object.freeze({
   FieldSeparator: ' | ',
   MarkerPad: '0',
   AstralChar: '\u{10400}',
-  RoundingBodyChars: 77,
+  RoundingBodyChars: 110,
   RoundingRoomTokens: 10,
   RoundingRatioChars: 4600,
   RoundingRatioTokens: 1000,
@@ -6578,7 +6579,7 @@ const BudgetSuite = Object.freeze({
     ReadResultStatus: 'read',
     RepairLines: Object.freeze([
       'Your previous response did not follow the required pipe-delimited block format.',
-      'Re-output strictly using === SUBJECTS, === NAMES, === FACTS, === CHANGES, === TOLD, === NIGHTS, === THREADS, === ITEMS, === RELATIONS, === PACTS blocks.',
+      'Re-output strictly using === SUBJECTS, === NAMES, === FACTS, === CHANGES, === TOLD, === NIGHTS, and === THREADS blocks.',
       'If there are no entries for a section, omit it or write (none). Do not include prose explanations.',
     ]),
     TraitCategory: 'trait',
@@ -6671,6 +6672,9 @@ const BudgetSuite = Object.freeze({
   ReadTwentyTwo: 22,
   MaxRecent: 20,
   FewChars: 9,
+  MigratedStoryPrompt: ScribeAnalyzer.storyPrompt({
+    forbidCategories: ScribeWorldStateBridge.Settings.MigratedForbiddenCategories,
+  }),
 });
 const MarkerPattern = new RegExp(`${BudgetSuite.MarkerPrefix}(\\d+)`, 'gu');
 
@@ -6973,12 +6977,12 @@ describe('Budget-aware Scribe batching', () => {
       for (const call of calls) {
         assert.equal(
           call.max_tokens,
-          BudgetSuite.ReplyReserve + Math.min(
+          ScribeService.Settings.MaxOutputTokens + Math.min(
             OpenRouterClient.Settings.ReasoningMaxTokensHeadroom[ReasoningEffort.Minimal],
             ScribeService.Settings.MaxReasoningHeadroom,
           ),
         );
-        assert.equal(call.messages[0].content, ScribeAnalyzer.StoryPrompt);
+        assert.equal(call.messages[0].content, BudgetSuite.MigratedStoryPrompt);
       }
       assert.equal(calls[0].messages[1].content, expectedFirstPrompt);
       assert.deepEqual(observed, [
@@ -7064,7 +7068,7 @@ describe('Budget-aware Scribe batching', () => {
       });
 
       assert.equal(calls.length, 1);
-      assert.equal(calls[0].messages[0].content, ScribeAnalyzer.StoryPrompt);
+      assert.equal(calls[0].messages[0].content, BudgetSuite.MigratedStoryPrompt);
       assert.equal(calls[0].messages[1].content, expectedPrompt);
     } finally {
       store.close();
@@ -7076,8 +7080,8 @@ describe('Budget-aware Scribe batching', () => {
     try {
       const probeChars = await probeScribePromptChars({ turnCount: 20, bodyCharsFor: uniformBody(BudgetSuite.BodyChars) });
       const contextLength = contextLengthForChars({
-        replyReserve: BudgetSuite.ReplyReserve,
-        chars: Math.floor(BudgetSuite.TightFactor * (ScribeAnalyzer.StoryPrompt.length + probeChars)),
+        replyReserve: ScribeService.Settings.MaxOutputTokens,
+        chars: Math.floor(BudgetSuite.TightFactor * (BudgetSuite.MigratedStoryPrompt.length + probeChars)),
         charsPerToken: BudgetSuite.StartingCharsPerToken,
       });
       seedSubjects({ store, campaign, characters: [rowan, mara, vesper, corin] });
@@ -7121,16 +7125,16 @@ describe('Budget-aware Scribe batching', () => {
         assert.equal(
           requestFits({
             call,
-            systemPrompt: ScribeAnalyzer.StoryPrompt,
+            systemPrompt: BudgetSuite.MigratedStoryPrompt,
             contextLength,
-            replyReserve: BudgetSuite.ReplyReserve,
+            replyReserve: ScribeService.Settings.MaxOutputTokens,
             charsPerToken: index === 0 ? BudgetSuite.StartingCharsPerToken : BudgetSuite.LoweredCharsPerToken,
           }),
           true,
         );
         assert.equal(
           call.max_tokens,
-          BudgetSuite.ReplyReserve + Math.min(
+          ScribeService.Settings.MaxOutputTokens + Math.min(
             OpenRouterClient.Settings.ReasoningMaxTokensHeadroom[ReasoningEffort.Minimal],
             ScribeService.Settings.MaxReasoningHeadroom,
           ),
@@ -7173,8 +7177,8 @@ describe('Budget-aware Scribe batching', () => {
     try {
       const smallChars = await probeScribePromptChars({ turnCount: 1, bodyCharsFor: uniformBody(BudgetSuite.SmallBodyChars) });
       const contextLength = contextLengthForChars({
-        replyReserve: BudgetSuite.ReplyReserve,
-        chars: ScribeAnalyzer.StoryPrompt.length
+        replyReserve: ScribeService.Settings.MaxOutputTokens,
+        chars: BudgetSuite.MigratedStoryPrompt.length
           + repairPromptFor(BudgetSuite.Filler.repeat(smallChars), BudgetSuite.Empty).length
           + BudgetSuite.RepairBaseMarginChars,
         charsPerToken: BudgetSuite.StartingCharsPerToken,
@@ -7409,7 +7413,7 @@ describe('Scribe repair retry under the context budget', () => {
       await new ScribeService({ store, client }).updateMemory({ campaignId: campaign.id });
 
       assert.equal(calls.length, 2);
-      const expectedScribeTokens = BudgetSuite.ReplyReserve + Math.min(
+      const expectedScribeTokens = ScribeService.Settings.MaxOutputTokens + Math.min(
         OpenRouterClient.Settings.ReasoningMaxTokensHeadroom[ReasoningEffort.Minimal],
         ScribeService.Settings.MaxReasoningHeadroom,
       );
@@ -7438,8 +7442,8 @@ describe('Scribe repair retry under the context budget', () => {
     try {
       const promptChars = await probeScribePromptChars({ turnCount: 1, bodyCharsFor: uniformBody(BudgetSuite.SmallBodyChars) });
       const contextLength = contextLengthForChars({
-        replyReserve: BudgetSuite.ReplyReserve,
-        chars: ScribeAnalyzer.StoryPrompt.length + 2 * promptChars + BudgetSuite.RepairBaseMarginChars + BudgetSuite.RepairSlackChars,
+        replyReserve: ScribeService.Settings.MaxOutputTokens,
+        chars: BudgetSuite.MigratedStoryPrompt.length + 2 * promptChars + BudgetSuite.RepairBaseMarginChars + BudgetSuite.RepairSlackChars,
         charsPerToken: BudgetSuite.StartingCharsPerToken,
       });
       const oversizedReply = [
@@ -7462,16 +7466,16 @@ describe('Scribe repair retry under the context budget', () => {
       assert.equal(
         requestFits({
           call: calls[1],
-          systemPrompt: ScribeAnalyzer.StoryPrompt,
+          systemPrompt: BudgetSuite.MigratedStoryPrompt,
           contextLength,
-          replyReserve: BudgetSuite.ReplyReserve,
+          replyReserve: ScribeService.Settings.MaxOutputTokens,
           charsPerToken: BudgetSuite.StartingCharsPerToken,
         }),
         true,
       );
       assert.equal(
         calls[1].max_tokens,
-        BudgetSuite.ReplyReserve + Math.min(
+        ScribeService.Settings.MaxOutputTokens + Math.min(
           OpenRouterClient.Settings.ReasoningMaxTokensHeadroom[ReasoningEffort.Minimal],
           ScribeService.Settings.MaxReasoningHeadroom,
         ),
@@ -7487,8 +7491,8 @@ describe('Scribe repair retry under the context budget', () => {
     try {
       const promptChars = await probeScribePromptChars({ turnCount: 1, bodyCharsFor: uniformBody(BudgetSuite.SmallBodyChars) });
       const contextLength = contextLengthForChars({
-        replyReserve: BudgetSuite.ReplyReserve,
-        chars: ScribeAnalyzer.StoryPrompt.length
+        replyReserve: ScribeService.Settings.MaxOutputTokens,
+        chars: BudgetSuite.MigratedStoryPrompt.length
           + repairPromptFor(BudgetSuite.Filler.repeat(promptChars), BudgetSuite.Empty).length
           + BudgetSuite.FewChars,
         charsPerToken: BudgetSuite.StartingCharsPerToken,
@@ -7503,7 +7507,7 @@ describe('Scribe repair retry under the context budget', () => {
       assert.equal(calls.length, 2);
       assert.equal(
         calls[1].max_tokens,
-        BudgetSuite.ReplyReserve + Math.min(
+        ScribeService.Settings.MaxOutputTokens + Math.min(
           OpenRouterClient.Settings.ReasoningMaxTokensHeadroom[ReasoningEffort.Minimal],
           ScribeService.Settings.MaxReasoningHeadroom,
         ),
@@ -7512,9 +7516,9 @@ describe('Scribe repair retry under the context budget', () => {
       assert.equal(
         requestFits({
           call: calls[1],
-          systemPrompt: ScribeAnalyzer.StoryPrompt,
+          systemPrompt: BudgetSuite.MigratedStoryPrompt,
           contextLength,
-          replyReserve: BudgetSuite.ReplyReserve,
+          replyReserve: ScribeService.Settings.MaxOutputTokens,
           charsPerToken: BudgetSuite.StartingCharsPerToken,
         }),
         true,
@@ -7569,7 +7573,7 @@ describe('Scribe answers cut off at the reply length cap', () => {
         factReplyFor(BudgetSuite.KeptTag),
         cutOffReplyFor(BudgetSuite.DiscardedTag),
       ]);
-      const expectedMessage = `Scribe answer for turn #21 was cut off at the reply length cap (${BudgetSuite.ReplyReserve} tokens) on ${BudgetSuite.Model}. Raise the reply length cap.`;
+      const expectedMessage = `Scribe answer for turn #21 was cut off at the Scribe output cap (${ScribeService.Settings.MaxOutputTokens} tokens) on ${BudgetSuite.Model}.`;
       await assert.rejects(
         new ScribeService({ store, client }).updateMemory({ campaignId: campaign.id }),
         (error) => {
@@ -8157,20 +8161,20 @@ describe('Scribe fix round: cut-off shapes, state between batches, constants and
       const batchPrompt = ScribeAnalyzer.input(initial.state, initial.player, initial.messages, null, campaign.premise);
       const budget = RequestBudget.create({
         contextLength: null,
-        replyReserve: BudgetSuite.ReplyReserve,
+        replyReserve: ScribeService.Settings.MaxOutputTokens,
         charsPerToken: BudgetSuite.StartingCharsPerToken,
       });
-      const usedTokens = budget.estimate(ScribeAnalyzer.StoryPrompt)
+      const usedTokens = budget.estimate(BudgetSuite.MigratedStoryPrompt)
         + budget.estimate(repairPromptFor(batchPrompt, BudgetSuite.Empty));
       const { client } = createFakeClient([factReplyFor(BudgetSuite.KeptTag)]);
       await assert.rejects(
-        new ScribeService({ store, client, modelCatalog: createCatalogStub(BudgetSuite.ReplyReserve) }).updateMemory({
+        new ScribeService({ store, client, modelCatalog: createCatalogStub(ScribeService.Settings.MaxOutputTokens) }).updateMemory({
           campaignId: campaign.id,
         }),
         (error) => {
           assert.equal(
             error.message,
-            `Scribe prompt for turn #1 exceeds ${BudgetSuite.Model} context limit (${usedTokens} estimated tokens > 0 input budget). Switch to a larger-context Scribe model or lower reply length cap.`,
+            `Scribe prompt for turn #1 exceeds ${BudgetSuite.Model} context limit (${usedTokens} estimated tokens > 0 input budget). Switch to a larger-context Scribe model.`,
           );
           return true;
         },
@@ -8235,16 +8239,16 @@ describe('Scribe repair room and trimming edges', () => {
       const twoTurnPrompt = ScribeAnalyzer.input(loaded.state, loaded.player, loaded.messages.slice(0, 2), null, campaign.premise);
       const oneTurnPrompt = ScribeAnalyzer.input(loaded.state, loaded.player, loaded.messages.slice(0, 1), null, campaign.premise);
       const contextLength = contextLengthForChars({
-        replyReserve: BudgetSuite.ReplyReserve,
-        chars: ScribeAnalyzer.StoryPrompt.length + twoTurnPrompt.length + BudgetSuite.RepairRoomChars,
+        replyReserve: ScribeService.Settings.MaxOutputTokens,
+        chars: BudgetSuite.MigratedStoryPrompt.length + twoTurnPrompt.length + BudgetSuite.RepairRoomChars,
         charsPerToken: BudgetSuite.StartingCharsPerToken,
       });
       const budget = RequestBudget.create({
         contextLength,
-        replyReserve: BudgetSuite.ReplyReserve,
+        replyReserve: ScribeService.Settings.MaxOutputTokens,
         charsPerToken: BudgetSuite.StartingCharsPerToken,
       });
-      const systemTokens = budget.estimate(ScribeAnalyzer.StoryPrompt);
+      const systemTokens = budget.estimate(BudgetSuite.MigratedStoryPrompt);
       assert.equal(budget.fits(systemTokens, twoTurnPrompt), true);
       assert.equal(budget.fits(systemTokens, repairPromptFor(twoTurnPrompt, BudgetSuite.Empty)), false);
       assert.equal(budget.fits(systemTokens, repairPromptFor(oneTurnPrompt, BudgetSuite.Empty)), true);
@@ -8262,9 +8266,9 @@ describe('Scribe repair room and trimming edges', () => {
       assert.equal(
         requestFits({
           call: calls[1],
-          systemPrompt: ScribeAnalyzer.StoryPrompt,
+          systemPrompt: BudgetSuite.MigratedStoryPrompt,
           contextLength,
-          replyReserve: BudgetSuite.ReplyReserve,
+          replyReserve: ScribeService.Settings.MaxOutputTokens,
           charsPerToken: BudgetSuite.StartingCharsPerToken,
         }),
         true,
@@ -8280,16 +8284,16 @@ describe('Scribe repair room and trimming edges', () => {
     try {
       const prompt = ScribeAnalyzer.input(loaded.state, loaded.player, loaded.messages, null, campaign.premise);
       const contextLength = contextLengthForChars({
-        replyReserve: BudgetSuite.ReplyReserve,
-        chars: ScribeAnalyzer.StoryPrompt.length + prompt.length + BudgetSuite.RepairRoomChars,
+        replyReserve: ScribeService.Settings.MaxOutputTokens,
+        chars: BudgetSuite.MigratedStoryPrompt.length + prompt.length + BudgetSuite.RepairRoomChars,
         charsPerToken: BudgetSuite.StartingCharsPerToken,
       });
       const budget = RequestBudget.create({
         contextLength,
-        replyReserve: BudgetSuite.ReplyReserve,
+        replyReserve: ScribeService.Settings.MaxOutputTokens,
         charsPerToken: BudgetSuite.StartingCharsPerToken,
       });
-      const systemTokens = budget.estimate(ScribeAnalyzer.StoryPrompt);
+      const systemTokens = budget.estimate(BudgetSuite.MigratedStoryPrompt);
       const repairTokens = systemTokens + budget.estimate(repairPromptFor(prompt, BudgetSuite.Empty));
       assert.equal(budget.limitTokens > 0, true);
       assert.equal(systemTokens + budget.estimate(prompt) <= budget.limitTokens, true);
@@ -8304,7 +8308,7 @@ describe('Scribe repair room and trimming edges', () => {
           assert.equal(error instanceof RangeError, true);
           assert.equal(
             error.message,
-            `Scribe prompt for turn #1 exceeds ${BudgetSuite.Model} context limit (${repairTokens} estimated tokens > ${budget.limitTokens} input budget). Switch to a larger-context Scribe model or lower reply length cap.`,
+            `Scribe prompt for turn #1 exceeds ${BudgetSuite.Model} context limit (${repairTokens} estimated tokens > ${budget.limitTokens} input budget). Switch to a larger-context Scribe model.`,
           );
           return true;
         },
@@ -8331,12 +8335,12 @@ describe('Scribe repair room and trimming edges', () => {
       const roundingCharsPerToken = BudgetSuite.RoundingRatioChars / BudgetSuite.RoundingRatioTokens;
       const estimator = RequestBudget.create({
         contextLength: null,
-        replyReserve: BudgetSuite.ReplyReserve,
+        replyReserve: ScribeService.Settings.MaxOutputTokens,
         charsPerToken: roundingCharsPerToken,
       });
-      const systemTokens = estimator.estimate(ScribeAnalyzer.StoryPrompt);
+      const systemTokens = estimator.estimate(BudgetSuite.MigratedStoryPrompt);
       const limitTokens = systemTokens + estimator.estimate(base) + BudgetSuite.RoundingRoomTokens;
-      const contextLength = BudgetSuite.ReplyReserve + limitTokens;
+      const contextLength = ScribeService.Settings.MaxOutputTokens + limitTokens;
       const roomChars = Math.floor(BudgetSuite.RoundingRoomTokens * roundingCharsPerToken);
       assert.equal(systemTokens + estimator.estimate(base + BudgetSuite.Filler.repeat(roomChars)) > limitTokens, true);
 
@@ -8349,9 +8353,9 @@ describe('Scribe repair room and trimming edges', () => {
       assert.equal(
         requestFits({
           call: calls[1],
-          systemPrompt: ScribeAnalyzer.StoryPrompt,
+          systemPrompt: BudgetSuite.MigratedStoryPrompt,
           contextLength,
-          replyReserve: BudgetSuite.ReplyReserve,
+          replyReserve: ScribeService.Settings.MaxOutputTokens,
           charsPerToken: roundingCharsPerToken,
         }),
         true,
@@ -8368,19 +8372,23 @@ describe('Scribe repair room and trimming edges', () => {
       const prompt = ScribeAnalyzer.input(loaded.state, loaded.player, loaded.messages, null, campaign.premise);
       const estimator = RequestBudget.create({
         contextLength: null,
-        replyReserve: BudgetSuite.ReplyReserve,
+        replyReserve: ScribeService.Settings.MaxOutputTokens,
         charsPerToken: BudgetSuite.StartingCharsPerToken,
       });
-      const limitTokens = estimator.estimate(ScribeAnalyzer.StoryPrompt)
+      const limitTokens = estimator.estimate(BudgetSuite.MigratedStoryPrompt)
         + estimator.estimate(repairPromptFor(prompt, BudgetSuite.Empty))
         + BudgetSuite.SurrogateRoomTokens;
-      const contextLength = BudgetSuite.ReplyReserve + limitTokens;
+      const contextLength = ScribeService.Settings.MaxOutputTokens + limitTokens;
       const roomChars = BudgetSuite.SurrogateRoomTokens * BudgetSuite.StartingCharsPerToken;
       const answer = BudgetSuite.Filler.repeat(roomChars - 1) + BudgetSuite.AstralChar.repeat(roomChars);
       assert.equal(answer.slice(0, roomChars).isWellFormed(), false);
       const charsPerToken = RequestBudget.charsPerToken({ store, model: BudgetSuite.Model });
-      const budget = RequestBudget.create({ contextLength, replyReserve: BudgetSuite.ReplyReserve, charsPerToken });
-      const systemTokens = budget.estimate(ScribeAnalyzer.StoryPrompt);
+      const budget = RequestBudget.create({
+        contextLength,
+        replyReserve: ScribeService.Settings.MaxOutputTokens,
+        charsPerToken,
+      });
+      const systemTokens = budget.estimate(BudgetSuite.MigratedStoryPrompt);
       const serviceRoomChars = Math.floor(
         (budget.limitTokens - systemTokens - budget.estimate(repairPromptFor(prompt, BudgetSuite.Empty))) * charsPerToken,
       );
@@ -8402,9 +8410,9 @@ describe('Scribe repair room and trimming edges', () => {
       assert.equal(
         requestFits({
           call: calls[1],
-          systemPrompt: ScribeAnalyzer.StoryPrompt,
+          systemPrompt: BudgetSuite.MigratedStoryPrompt,
           contextLength,
-          replyReserve: BudgetSuite.ReplyReserve,
+          replyReserve: ScribeService.Settings.MaxOutputTokens,
           charsPerToken: BudgetSuite.StartingCharsPerToken,
         }),
         true,
@@ -8697,7 +8705,7 @@ describe('Player overrules in the Scribe', () => {
   it('the Scribe request carries the campaign premise and the overrule instruction', async () => {
     const { store, campaign } = createOverruleFixture();
     try {
-      assertCarriesPremise(await updateOnce({ store, campaign }), ScribeAnalyzer.StoryPrompt, campaign.premise);
+      assertCarriesPremise(await updateOnce({ store, campaign }), BudgetSuite.MigratedStoryPrompt, campaign.premise);
     } finally {
       store.close();
     }
@@ -11564,12 +11572,12 @@ describe(SCRIBE_TASK1_HYGIENE_SUITE.SuiteName, () => {
     for (const [reserveValue, expectedScribeTokens, expectedPedantTokens] of [
       [
         suite.HighReserve,
-        Math.min(suite.HighReserve, ScribeService.Settings.MaxOutputTokens) + cappedScribeHeadroom,
+        ScribeService.Settings.MaxOutputTokens + cappedScribeHeadroom,
         Math.min(suite.HighReserve, PedantService.Settings.MaxOutputTokens),
       ],
       [
         suite.LowReserve,
-        Math.min(suite.LowReserve, ScribeService.Settings.MaxOutputTokens) + cappedScribeHeadroom,
+        ScribeService.Settings.MaxOutputTokens + cappedScribeHeadroom,
         Math.min(suite.LowReserve, PedantService.Settings.MaxOutputTokens),
       ],
     ]) {
@@ -11625,8 +11633,7 @@ describe(SCRIBE_TASK1_HYGIENE_SUITE.SuiteName, () => {
       });
       const { client } = createFakeClient([cutOffReplyFor(BudgetSuite.DiscardedTag)], { store });
       const scribeService = new ScribeService({ store, client });
-      const cappedHighReserve = Math.min(suite.HighReserve, ScribeService.Settings.MaxOutputTokens);
-      const expectedCutoffMessage = `Scribe answer for turn #1 was cut off at the reply length cap (${cappedHighReserve} tokens) on ${BudgetSuite.Model}. Raise the reply length cap.`;
+      const expectedCutoffMessage = `Scribe answer for turn #1 was cut off at the Scribe output cap (${ScribeService.Settings.MaxOutputTokens} tokens) on ${BudgetSuite.Model}.`;
       await assert.rejects(
         scribeService.updateMemory({ campaignId: campaign.id }),
         (error) => {
@@ -19435,7 +19442,7 @@ describe(RP33_TASK2_REPAIR_FEEDBACK_SUITE.SuiteName, () => {
 
       const loaded = new ScribeService({ store: tightStore }).loadState(tightCampaign.id);
       const batchPrompt = ScribeAnalyzer.input(loaded.state, loaded.player, loaded.messages, null, tightCampaign.premise);
-      const scribeMaxTokens = Math.min(BudgetSuite.ReplyReserve, ScribeService.Settings.MaxOutputTokens);
+      const scribeMaxTokens = ScribeService.Settings.MaxOutputTokens;
       const measureBudget = RequestBudget.create({
         contextLength: null,
         replyReserve: scribeMaxTokens,
@@ -19455,7 +19462,7 @@ describe(RP33_TASK2_REPAIR_FEEDBACK_SUITE.SuiteName, () => {
         invalidOutput: suite.EmptyText,
         originalUserPrompt: batchPrompt,
       });
-      const systemTokens = measureBudget.estimate(ScribeAnalyzer.StoryPrompt);
+      const systemTokens = measureBudget.estimate(BudgetSuite.MigratedStoryPrompt);
       const baseTokens = systemTokens + measureBudget.estimate(basePrompt);
       const diagnosticTokens = systemTokens + measureBudget.estimate(diagnosticPrompt);
       assert.equal(diagnosticTokens > baseTokens, true);
@@ -21257,70 +21264,80 @@ describe('RP #36 Task 1: ScribeReplay Moving auto-replacement and RetireMigrated
   });
 });
 
-const RP36_TASK2_SCRIBE_SUITE = Object.freeze({
-  SuiteName: 'RP #36 Task 2: Structured Delta Parser & ScribeService Hygiene',
+const RP37_TASK1_SCRIBE_SUITE = Object.freeze({
+  SuiteName: 'RP #37 Task 1: WorldStateRoster, Lean Scribe Prompts, Repair Feedback & Decoupled Budgets',
   Zero: 0,
   One: 1,
   Two: 2,
   Three: 3,
-  Four: 4,
-  Seven: 7,
-  Eight: 8,
-  Ten: 10,
-  Twelve: 12,
-  Fifteen: 15,
-  MemoryDb: ':memory:',
-  EmptyText: '',
-  NightTimeLabel: 'Night',
-  WashStandSlug: 'attic-wash-stand',
-  WashStandLabel: 'Attic wash-stand',
-  BelongingCategory: 'belonging',
-  VoidStoragePrefix: 'character:',
-  VoidStorageSuffix: ':void',
-  TestAllOpsAndValidation: 'parses all 15 structured ops, glued citations, SPLIT prose semicolons, hidden flags, and enforces strict option validation',
-  TestSplit176Regression: 'executes #176 coin SPLIT end-to-end with scoped worldStateText, preserves prose semicolons, and marks structured-only turns read',
-  TestBatchOrderingRollbackFlashbackAbort: 'applies multi-turn structured deltas in ascending seq order with rollback, isolates flashback turns, and respects pre-write abort',
-  TestMigratedGuardAndPromptHygiene: 'routes all-forbidden migrated FACTS through FormatRepair with redirect hints, keeps mixed replies without repair, preserves hidden relations, and checks prompt hygiene',
-  AllFifteenOpsReply: [
+  LowReplyReserve: 1200,
+  TestWorldStateRosterBuildAndResolve: 'WorldStateRoster deduplicates Cast/NPC subjects, filters uncovered subjects, resolves S5/merged IDs to Cast/NPC/Subject, and rejects invalid options',
+  TestWorldStateRosterFixRoundEdgeCases: 'WorldStateRoster prevents greedy alias absorption, preserves Brother Frost/Brother Reed subjects, prefers Cast over NPC, and prefers active over archived/departed',
+  TestStoryPromptAndRepairFeedback: 'ScribeAnalyzer.storyPrompt separates migrated vs legacy rules, omits removed structured blocks, and ScribeRepairFeedback omits removed blocks',
+  TestScribeServiceLeanMigratedVsLegacyAndBudget: 'ScribeService ignores low replyReserve (1200) on updateMemory and tellPreview, enforces migrated belonging/relation rejection via lean FormatRepair, and retains legacy categories on un-migrated campaigns',
+  CastFrostId: 'char-frost-01',
+  CastFrostName: 'Frost Stormcrown',
+  CastFrostAlias: 'Frost',
+  CastFrostSubjectId: 'S5',
+  CastFrostMergedSubjectId: 'S9',
+  CastLysandraId: 'char-lysandra-02',
+  CastLysandraName: 'Lysandra Vane',
+  CastLysandraAlias: 'Lys',
+  CastUnlinkedId: 'char-unlinked-03',
+  CastUnlinkedName: 'Caspian Hale',
+  CastUnlinkedSubjectId: 'S12',
+  NpcMorwenHandle: 'morwen',
+  NpcMorwenName: 'Morwen',
+  NpcMorwenSubjectId: 'S20',
+  NpcMorwenAka: 'The Courier',
+  SubjectBaronId: 'S30',
+  SubjectBaronLabel: 'Baron Halloway',
+  SubjectPlaceId: 'S31',
+  SubjectPlaceLabel: 'Summer Home Vault',
+  SubjectPlaceAka: 'East Vault',
+  SubjectMissingId: 'S99',
+  ExpectedFrostCastLine: 'Cast: Frost Stormcrown (aliases: Frost, Stormcrown)',
+  ExpectedLysandraCastLine: 'Cast: Lysandra Vane (aliases: Lys)',
+  ExpectedUnlinkedCastLine: 'Cast: Caspian Hale',
+  ExpectedMorwenNpcLine: 'NPC: Morwen (@morwen) (aliases: The Courier)',
+  ExpectedBaronSubjectLine: 'Subject: Baron Halloway | character',
+  ExpectedPlaceSubjectLine: 'Subject: Summer Home Vault | place (aliases: East Vault)',
+  FrostSubjectAka: 'Stormcrown',
+  SubjectLinePrefix: 'Subject: ',
+  UnknownOptionKey: 'extraUnknownKey',
+  SymbolOptionKey: Symbol('badRosterOption'),
+  BlankString: '   ',
+  NonStringValue: 123,
+  InvalidArrayValue: 'not-an-array',
+  RemovedBlockMarkers: Object.freeze([
     '=== ITEMS',
-    'ADD | Silver coins | holder: place:Attic wash-stand | 300 replicated silver coins | hidden | #1',
-    'MOVE | I1 | holder: Lysandra | tucked into her satchel (#2)',
-    'SPLIT | I1 | remaining: 0 | into: Lysandra :: 50 silver; wrapped in silk ;; Morwen :: 100 silver ;; storage:Frost:void :: 150 silver | #3',
-    'UPDATE | I2 | 45 silver coins left | #4',
-    'REMOVE | I2 | status: consumed | spent on harbor passage | #5',
-    'REVEAL | I3 | Frost | #6',
-    'CONCEAL | I3 | hidden beneath the floorboards | #7',
     '=== RELATIONS',
-    'SET | Lysandra | Frost | guarded alliance after the vault escape | #1-#2 | hidden',
-    'REVEAL | R1 | public (#8)',
-    'CONCEAL | R1 | keeping their alliance quiet | #9',
     '=== PACTS',
-    'ADD | Lysandra | Frost | split the replicated silver evenly (#10) hidden',
-    'UPDATE | P1 | split all vault silver three ways | #11',
-    'END | P1 | status: fulfilled | silver divided at the attic | #12',
-    'REVEAL | P1 | Morwen | #13',
-    'CONCEAL | P1 | oath kept off the guild ledger | #14',
-  ].join('\n'),
-  VariantOpsReply: [
+    'SPLIT | I4',
+  ]),
+  LegacyOnlyPromptMarkers: Object.freeze([
+    'belonging (something they own and keep)',
+    'relation to <Label>',
+    'Halvard | relation to Kira | she slapped him',
+    '(check: the other side has changed)',
+    'a title, a belonging, a scar, a lasting wound, or a changed relation',
+  ]),
+  MigratedPromptMarkers: Object.freeze([
+    'a title, a scar, or a lasting wound.',
+    'Physical belongings, standing relationships, and oaths/pacts are tracked by a separate World-State updater; do not file them in === FACTS.',
+  ]),
+  Rule7BaseMarker: 'For location, status, and role you need no id',
+  AbilityAntiBloatMarker: 'one-off tip',
+  ForbiddenCategories: Object.freeze(['belonging', 'relation']),
+  SampleBaseLines: Object.freeze(['Follow pipe format.']),
+  InvalidForbidValue: 'belonging',
+  RemovedStructuredReply: [
     '=== ITEMS',
-    'ADD | Iron Key | holder: Lysandra (#1) | hidden',
-    'SPLIT | I1 | remaining: 10 | into: Lysandra :: 5 silver; damp silk; Morwen :: 15 silver | #2',
+    'ADD | Silver coins | holder: Rowan | 50 silver coins | #1',
     '=== RELATIONS',
-    'REVEAL | Lysandra | Frost | Morwen | #3',
-    'CONCEAL | Lysandra | Frost | spoke in coded cant | #4',
+    'SET | Rowan | Mara | trusted allies | #1',
     '=== PACTS',
-    'ADD | Lysandra | Morwen | ferry passage owed | #5-#6 | hidden',
-  ].join('\n'),
-  MalformedStructuredReply: [
-    '=== ITEMS',
-    'SPLIT | I1 | remaining: 0 | into: Lysandra 50 silver | #1',
-    'SPLIT | I1 | remaining: 0 | into: Lysandra :: 50 ;;  | #1',
-    'SPLIT | I1 | remaining: 0 | into: Lysandra :: 50 :: extra | #1',
-    'REMOVE | I1 | status: active | invalid active status | #1',
-    'MOVE | I0 | holder: Lysandra | zero id invalid | #1',
-    'ADD | Key | holder: Lysandra | hidden | #1 | hidden',
-    '=== PACTS',
-    'END | P1 | status: active | invalid active status | #1',
+    'ADD | Rowan | Mara | split the salvage | #1',
   ].join('\n'),
   ForbiddenFactsReply: [
     '=== FACTS',
@@ -21332,143 +21349,355 @@ const RP36_TASK2_SCRIBE_SUITE = Object.freeze({
     'Rowan | background | grew up along the salt docks | #1',
     'Rowan | belonging | carries a brass tide-compass | #1',
   ].join('\n'),
-  RepairedStructuredReply: [
-    '=== ITEMS',
-    'ADD | Brass tide-compass | holder: Rowan | brass pocket compass | #1',
-    '=== RELATIONS',
-    'SET | Mara | Rowan | wary ally after the dockside raid | #1',
+  RepairedFactReply: [
+    '=== FACTS',
+    'Rowan | background | survived the harbor storm | #1',
   ].join('\n'),
-  ExpectedSourceCitationRange: '#1-#2',
-  ExpectedPactRange: '#5-#6',
-  ExpectedSilkNote: '50 silver; wrapped in silk',
-  ExpectedFallbackNote: '5 silver; damp silk',
-  ExpectedMorwenNote: '15 silver',
-  ExpectedMoveNotes: 'tucked into her satchel',
-  ExpectedStorageHolder: 'storage:Frost:void',
-  ExpectedPublicTarget: 'public',
-  ExpectedLysandraName: 'Lysandra',
-  ExpectedFrostName: 'Frost',
-  ExpectedMorwenName: 'Morwen',
-  ExpectedMorwenHandle: 'morwen',
-  ExpectedMorwenRole: 'Courier',
-  ExpectedWashStandPlace: 'place:Attic wash-stand',
-  ExpectedAtticLocation: 'Attic',
-  ExpectedCitadelItemName: 'Distant Sunstone',
-  ExpectedCoinsName: 'Replicated silver coins',
-  ExpectedCoinsQty: '300 silver coins',
-  ExpectedSplitReply: [
-    '=== ITEMS',
-    'SPLIT | I1 | remaining: 0 | into: Lysandra :: 50 silver; wrapped in silk ;; Morwen :: 100 silver ;; storage:Frost:void :: 150 silver | #1',
+  LegacyBelongingReply: [
+    '=== FACTS',
+    'Rowan | belonging | carries a weathered tide-compass | #1',
   ].join('\n'),
-  ExpectedSplitTurnText: 'Lysandra divides the silver on the wash-stand with Morwen and Frost.',
-  ExpectedSplitReplyText: 'Frost slides his 150 silver into his void pocket.',
-  ExpectedBrassKeyName: 'Brass Vault Key',
-  OutOfOrderBatchReply: [
-    '=== ITEMS',
-    'MOVE | I1 | holder: Mara | handed over at the stairs | #2',
-    'ADD | Brass Vault Key | holder: Rowan | heavy brass key | #1',
+  TellInstruction: 'Rowan speaks fluent dockside cant.',
+  TellReply: [
+    '=== FACTS',
+    'Rowan | ability | fluent in dockside cant | #1',
   ].join('\n'),
-  FlashbackTurnText: 'Years ago, Rowan forged a silver seal.',
-  FlashbackReplyText: 'Mara swore a childhood pact.',
-  FlashbackIdValue: 'fb-rp36-task2',
-  FlashbackStructuredReply: [
-    '=== ITEMS',
-    'ADD | Childhood Silver Seal | holder: Rowan | forged in youth | #2',
-    '=== RELATIONS',
-    'SET | Rowan | Mara | inseparable childhood friends | #2',
-    '=== PACTS',
-    'ADD | Rowan | Mara | never leave the harbor alone | #2',
-  ].join('\n'),
-  AbortItemReply: [
-    '=== ITEMS',
-    'ADD | Aborted Dagger | holder: Rowan | iron blade | #1',
-  ].join('\n'),
-  HiddenRelInitialStance: 'secret conspirators',
-  HiddenRelUpdatedStance: 'strained secret conspirators',
-  HiddenRelUpdateReply: [
-    '=== RELATIONS',
-    'SET | Rowan | Mara | strained secret conspirators | #1',
-  ].join('\n'),
-  ForbiddenCategories: Object.freeze(['belonging', 'relation']),
-  SampleBaseLines: Object.freeze(['Follow pipe format.']),
-  UnknownKeyObj: Object.freeze({ unexpectedKey: true }),
-  InvalidForbidValue: 'belonging',
-  ExpectedSplitReason: 'split',
-  ExpectedRule7Marker: 'For location, status, and role you need no id',
-  ExpectedSplitPromptMarker: 'SPLIT | I4 | remaining: 0',
-  ExpectedAbilityAntiBloatMarker: 'one-off tip',
-  ExpectedItemsHeading: 'ACTIVE ITEMS:',
-  ExpectedLedgerHeading: 'LEDGER:',
+  BelongingCategory: 'belonging',
   ExpectedKeptBackground: 'grew up along the salt docks',
-  LysandraSlug: 'lysandra',
-  FrostSlug: 'frost',
-  DistantOwnerSlug: 'darius',
-  DistantOwnerName: 'Darius',
-  TurnTextOne: 'Rowan picks up the brass vault key.',
-  TurnTextTwo: 'Rowan hands the brass vault key to Mara on the stairs.',
-  TestSymbolKey: Symbol('badOption'),
+  ExpectedRepairedBackground: 'survived the harbor storm',
+  ExpectedLegacyBelonging: 'carries a weathered tide-compass',
+  FixRoundRoster: Object.freeze({
+    EvelynId: 'c-evelyn',
+    EvelynName: 'Evelyn Reed',
+    EvelynSubjectId: 'S1',
+    EvelynAka: 'Lady Evelyn',
+    MarcusId: 'c-marcus',
+    MarcusName: 'Marcus Reed',
+    MarcusSubjectId: 'S2',
+    MarcusAka: 'Captain Marcus',
+    SharedReedAlias: 'Reed',
+    ExpectedEvelynLine: 'Cast: Evelyn Reed (aliases: Reed, Lady Evelyn)',
+    ExpectedMarcusLine: 'Cast: Marcus Reed (aliases: Reed, Captain Marcus)',
+    FrostSubjectId: 'S1',
+    BrotherFrostSubjectId: 'S9',
+    BrotherFrostLabel: 'Brother Frost',
+    ExpectedBrotherFrostLine: 'Subject: Brother Frost | character (aliases: Frost)',
+    MerchantReedHandle: 'merchant_reed',
+    MerchantReedName: 'Reed',
+    BrotherReedSubjectId: 'S11',
+    BrotherReedLabel: 'Brother Reed',
+    ExpectedBrotherReedLine: 'Subject: Brother Reed | character (aliases: Reed)',
+    MiraCastId: 'c-mira',
+    MiraName: 'Mira',
+    MiraNpcHandle: 'mira_clerk',
+    MiraSubjectId: 'S5',
+    KiraArchivedId: 'c-kira-archived',
+    KiraActiveId: 'c-kira-active',
+    KiraName: 'Kira',
+    KiraSubjectId: 'S7',
+    TomaDepartedHandle: 'toma_departed',
+    TomaActiveHandle: 'toma_active',
+    TomaName: 'Toma',
+    TomaSubjectId: 'S8',
+  }),
 });
 
-describe(RP36_TASK2_SCRIBE_SUITE.SuiteName, () => {
-  it(RP36_TASK2_SCRIBE_SUITE.TestAllOpsAndValidation, () => {
-    const suite = RP36_TASK2_SCRIBE_SUITE;
-    const parsedAll = ScribeAnswer.parseStory(suite.AllFifteenOpsReply);
-    assert.equal(parsedAll.refused.length, suite.Zero);
-    assert.equal(parsedAll.rows.size, suite.Fifteen);
-
-    const ops = [...parsedAll.rows.values()];
-    const expectedTypes = [
-      ScribeAnswer.Type.ItemAdd,
-      ScribeAnswer.Type.ItemMove,
-      ScribeAnswer.Type.ItemSplit,
-      ScribeAnswer.Type.ItemUpdate,
-      ScribeAnswer.Type.ItemRemove,
-      ScribeAnswer.Type.ItemReveal,
-      ScribeAnswer.Type.ItemConceal,
-      ScribeAnswer.Type.RelationSet,
-      ScribeAnswer.Type.RelationReveal,
-      ScribeAnswer.Type.RelationConceal,
-      ScribeAnswer.Type.PactAdd,
-      ScribeAnswer.Type.PactUpdate,
-      ScribeAnswer.Type.PactEnd,
-      ScribeAnswer.Type.PactReveal,
-      ScribeAnswer.Type.PactConceal,
+describe(RP37_TASK1_SCRIBE_SUITE.SuiteName, () => {
+  it(RP37_TASK1_SCRIBE_SUITE.TestWorldStateRosterBuildAndResolve, () => {
+    const suite = RP37_TASK1_SCRIBE_SUITE;
+    const subjects = [
+      { id: suite.CastFrostSubjectId, label: suite.CastFrostName, kind: ScribeCategory.SubjectKinds.Character, aka: [suite.FrostSubjectAka], mergedInto: null },
+      { id: suite.CastFrostMergedSubjectId, label: suite.CastFrostAlias, kind: ScribeCategory.SubjectKinds.Character, aka: [], mergedInto: suite.CastFrostSubjectId },
+      { id: suite.CastUnlinkedSubjectId, label: suite.CastUnlinkedName, kind: ScribeCategory.SubjectKinds.Character, aka: [], mergedInto: null },
+      { id: suite.NpcMorwenSubjectId, label: suite.NpcMorwenName, kind: ScribeCategory.SubjectKinds.Character, aka: [suite.NpcMorwenAka], mergedInto: null },
+      { id: suite.SubjectBaronId, label: suite.SubjectBaronLabel, kind: ScribeCategory.SubjectKinds.Character, aka: [], mergedInto: null },
+      { id: suite.SubjectPlaceId, label: suite.SubjectPlaceLabel, kind: ScribeCategory.SubjectKinds.Place, aka: [suite.SubjectPlaceAka], mergedInto: null },
     ];
-    assert.deepEqual(ops.map((operation) => operation.type), expectedTypes);
-    assert.equal(ops[suite.Zero].hidden, true);
-    assert.equal(ops[suite.Zero].holder, suite.ExpectedWashStandPlace);
-    assert.equal(ops[suite.One].notes, suite.ExpectedMoveNotes);
-    assert.equal(ops[suite.One].position, suite.Two);
-    assert.equal(ops[suite.Two].branches.length, suite.Three);
-    assert.equal(ops[suite.Two].branches[suite.Zero].notes, suite.ExpectedSilkNote);
-    assert.equal(ops[suite.Two].branches[suite.Two].holder, suite.ExpectedStorageHolder);
-    assert.equal(ops[suite.Four].status, ItemStatus.Consumed);
-    assert.equal(ops[suite.Seven].hidden, true);
-    assert.equal(ops[suite.Seven].sourceCitation, suite.ExpectedSourceCitationRange);
-    assert.equal(ops[suite.Eight].target, suite.ExpectedPublicTarget);
-    assert.equal(ops[suite.Ten].hidden, true);
-    assert.equal(ops[suite.Twelve].status, PactStatus.Fulfilled);
+    const state = { subjects };
+    const characters = [
+      { id: suite.CastFrostId, name: suite.CastFrostName, aliases: [suite.CastFrostAlias], scribeSubjectId: suite.CastFrostMergedSubjectId, archived: false },
+      { id: suite.CastLysandraId, name: suite.CastLysandraName, aliases: [suite.CastLysandraAlias], scribeSubjectId: null, archived: false },
+      { id: suite.CastUnlinkedId, name: suite.CastUnlinkedName, aliases: [], scribeSubjectId: null, archived: true },
+    ];
+    const encounterNpcs = [
+      { handle: suite.NpcMorwenHandle, name: suite.NpcMorwenName, presence: EncounterNpcPresence.Active },
+    ];
 
-    const parsedVariants = ScribeAnswer.parseStory(suite.VariantOpsReply);
-    assert.equal(parsedVariants.refused.length, suite.Zero);
-    const variantOps = [...parsedVariants.rows.values()];
-    assert.equal(variantOps[suite.Zero].hidden, true);
-    assert.equal(variantOps[suite.Zero].notes, suite.EmptyText);
-    assert.equal(variantOps[suite.One].branches.length, suite.Two);
-    assert.equal(variantOps[suite.One].branches[suite.Zero].notes, suite.ExpectedFallbackNote);
-    assert.equal(variantOps[suite.One].branches[suite.One].notes, suite.ExpectedMorwenNote);
-    assert.equal(variantOps[suite.Two].from, suite.ExpectedLysandraName);
-    assert.equal(variantOps[suite.Two].to, suite.ExpectedFrostName);
-    assert.equal(variantOps[suite.Two].target, suite.ExpectedMorwenName);
-    assert.equal(variantOps[suite.Three].from, suite.ExpectedLysandraName);
-    assert.equal(variantOps[suite.Three].to, suite.ExpectedFrostName);
-    assert.equal(variantOps[suite.Four].sourceCitation, suite.ExpectedPactRange);
-    assert.equal(variantOps[suite.Four].hidden, true);
+    const fullLines = WorldStateRoster.buildLines({ characters, encounterNpcs, subjects, state });
+    assert.equal(Object.isFrozen(fullLines), true);
+    assert.deepEqual(fullLines, [
+      suite.ExpectedFrostCastLine,
+      suite.ExpectedLysandraCastLine,
+      suite.ExpectedUnlinkedCastLine,
+      suite.ExpectedMorwenNpcLine,
+      suite.ExpectedBaronSubjectLine,
+      suite.ExpectedPlaceSubjectLine,
+    ]);
+    const subjectLines = fullLines.filter((line) => line.startsWith(suite.SubjectLinePrefix));
+    assert.equal(subjectLines.some((line) => line.includes(suite.CastFrostName)), false);
+    assert.equal(subjectLines.some((line) => line.includes(suite.CastUnlinkedName)), false);
+    assert.equal(subjectLines.some((line) => line.includes(suite.NpcMorwenName)), false);
 
-    const parsedMalformed = ScribeAnswer.parseStory(suite.MalformedStructuredReply);
-    assert.equal(parsedMalformed.rows.size, suite.Zero);
-    assert.equal(parsedMalformed.refused.length, suite.Seven);
-    assert.equal(parsedMalformed.refused.every((entry) => entry.reason === ScribeAnswer.Reason.Shape), true);
+    const filteredLines = WorldStateRoster.buildLines({
+      characters,
+      encounterNpcs,
+      subjects,
+      state,
+      filterSubjectIds: new Set([suite.SubjectPlaceId]),
+    });
+    assert.equal(filteredLines.includes(suite.ExpectedPlaceSubjectLine), true);
+    assert.equal(filteredLines.includes(suite.ExpectedBaronSubjectLine), false);
+
+    const resolvedFrost = WorldStateRoster.resolveSubjectIdToEntityRef(suite.CastFrostSubjectId, {
+      state,
+      characters,
+      encounterNpcs,
+      subjects,
+    });
+    assert.deepEqual(resolvedFrost, {
+      kind: EntityRefKind.Character,
+      ref: suite.CastFrostId,
+      label: suite.CastFrostName,
+    });
+
+    const resolvedMergedFrost = WorldStateRoster.resolveSubjectIdToEntityRef(suite.CastFrostMergedSubjectId, {
+      state,
+      characters,
+      encounterNpcs,
+      subjects,
+    });
+    assert.deepEqual(resolvedMergedFrost, resolvedFrost);
+
+    const resolvedMorwen = WorldStateRoster.resolveSubjectIdToEntityRef(suite.NpcMorwenSubjectId, {
+      state,
+      characters,
+      encounterNpcs,
+      subjects,
+    });
+    assert.deepEqual(resolvedMorwen, {
+      kind: EntityRefKind.Npc,
+      ref: suite.NpcMorwenHandle,
+      label: suite.NpcMorwenName,
+    });
+
+    const resolvedUnlinkedCast = WorldStateRoster.resolveSubjectIdToEntityRef(suite.CastUnlinkedSubjectId, {
+      state,
+      characters,
+      encounterNpcs,
+      subjects,
+    });
+    assert.deepEqual(resolvedUnlinkedCast, {
+      kind: EntityRefKind.Character,
+      ref: suite.CastUnlinkedId,
+      label: suite.CastUnlinkedName,
+    });
+
+    const resolvedBaron = WorldStateRoster.resolveSubjectIdToEntityRef(suite.SubjectBaronId, {
+      state,
+      characters,
+      encounterNpcs,
+      subjects,
+    });
+    assert.deepEqual(resolvedBaron, {
+      kind: EntityRefKind.Subject,
+      ref: suite.SubjectBaronId,
+      label: suite.SubjectBaronLabel,
+    });
+
+    const resolvedMissing = WorldStateRoster.resolveSubjectIdToEntityRef(suite.SubjectMissingId, {
+      state,
+      characters,
+      encounterNpcs,
+      subjects,
+    });
+    assert.deepEqual(resolvedMissing, {
+      kind: EntityRefKind.Subject,
+      ref: suite.SubjectMissingId,
+      label: suite.SubjectMissingId,
+    });
+
+    assert.throws(() => WorldStateRoster.buildLines(null), TypeError);
+    assert.throws(() => WorldStateRoster.buildLines({ [suite.UnknownOptionKey]: true }), TypeError);
+    assert.throws(() => WorldStateRoster.buildLines({ [suite.SymbolOptionKey]: true }), TypeError);
+    assert.throws(() => WorldStateRoster.buildLines({ characters: suite.InvalidArrayValue }), TypeError);
+    assert.throws(() => WorldStateRoster.buildLines({ filterSubjectIds: suite.InvalidArrayValue }), TypeError);
+    assert.throws(() => WorldStateRoster.resolveSubjectIdToEntityRef(suite.NonStringValue), TypeError);
+    assert.throws(() => WorldStateRoster.resolveSubjectIdToEntityRef(suite.BlankString), RangeError);
+    assert.throws(
+      () => WorldStateRoster.resolveSubjectIdToEntityRef(suite.CastFrostSubjectId, { [suite.UnknownOptionKey]: true }),
+      TypeError,
+    );
+    assert.throws(
+      () => WorldStateRoster.resolveSubjectIdToEntityRef(suite.CastFrostSubjectId, { [suite.SymbolOptionKey]: true }),
+      TypeError,
+    );
+  });
+
+  it(RP37_TASK1_SCRIBE_SUITE.TestWorldStateRosterFixRoundEdgeCases, () => {
+    const suite = RP37_TASK1_SCRIBE_SUITE;
+    const fix = suite.FixRoundRoster;
+
+    const reedSubjects = [
+      { id: fix.EvelynSubjectId, label: fix.EvelynName, kind: ScribeCategory.SubjectKinds.Character, aka: [fix.EvelynAka], mergedInto: null },
+      { id: fix.MarcusSubjectId, label: fix.MarcusName, kind: ScribeCategory.SubjectKinds.Character, aka: [fix.MarcusAka], mergedInto: null },
+    ];
+    const reedCharacters = [
+      { id: fix.EvelynId, name: fix.EvelynName, aliases: [fix.SharedReedAlias], scribeSubjectId: fix.EvelynSubjectId, archived: false },
+      { id: fix.MarcusId, name: fix.MarcusName, aliases: [fix.SharedReedAlias], scribeSubjectId: fix.MarcusSubjectId, archived: false },
+    ];
+    const reedLines = WorldStateRoster.buildLines({
+      characters: reedCharacters,
+      subjects: reedSubjects,
+      state: { subjects: reedSubjects },
+    });
+    assert.deepEqual(reedLines, [fix.ExpectedEvelynLine, fix.ExpectedMarcusLine]);
+
+    const frostSubjects = [
+      { id: fix.FrostSubjectId, label: suite.CastFrostName, kind: ScribeCategory.SubjectKinds.Character, aka: [suite.CastFrostAlias], mergedInto: null },
+      { id: fix.BrotherFrostSubjectId, label: fix.BrotherFrostLabel, kind: ScribeCategory.SubjectKinds.Character, aka: [suite.CastFrostAlias], mergedInto: null },
+    ];
+    const frostCharacters = [
+      { id: suite.CastFrostId, name: suite.CastFrostName, aliases: [suite.CastFrostAlias], scribeSubjectId: fix.FrostSubjectId, archived: false },
+    ];
+    const frostLines = WorldStateRoster.buildLines({
+      characters: frostCharacters,
+      subjects: frostSubjects,
+      state: { subjects: frostSubjects },
+    });
+    assert.equal(frostLines.includes(fix.ExpectedBrotherFrostLine), true);
+    assert.deepEqual(
+      WorldStateRoster.resolveSubjectIdToEntityRef(fix.BrotherFrostSubjectId, {
+        state: { subjects: frostSubjects },
+        characters: frostCharacters,
+        subjects: frostSubjects,
+      }),
+      {
+        kind: EntityRefKind.Subject,
+        ref: fix.BrotherFrostSubjectId,
+        label: fix.BrotherFrostLabel,
+      },
+    );
+
+    const npcReedSubjects = [
+      { id: fix.BrotherReedSubjectId, label: fix.BrotherReedLabel, kind: ScribeCategory.SubjectKinds.Character, aka: [fix.SharedReedAlias], mergedInto: null },
+    ];
+    const npcReedList = [
+      { handle: fix.MerchantReedHandle, name: fix.MerchantReedName, presence: EncounterNpcPresence.Active },
+    ];
+    const npcReedLines = WorldStateRoster.buildLines({
+      encounterNpcs: npcReedList,
+      subjects: npcReedSubjects,
+      state: { subjects: npcReedSubjects },
+    });
+    assert.equal(npcReedLines.includes(fix.ExpectedBrotherReedLine), true);
+    assert.deepEqual(
+      WorldStateRoster.resolveSubjectIdToEntityRef(fix.BrotherReedSubjectId, {
+        state: { subjects: npcReedSubjects },
+        encounterNpcs: npcReedList,
+        subjects: npcReedSubjects,
+      }),
+      {
+        kind: EntityRefKind.Subject,
+        ref: fix.BrotherReedSubjectId,
+        label: fix.BrotherReedLabel,
+      },
+    );
+
+    const miraSubjects = [
+      { id: fix.MiraSubjectId, label: fix.MiraName, kind: ScribeCategory.SubjectKinds.Character, aka: [], mergedInto: null },
+    ];
+    const miraCharacters = [
+      { id: fix.MiraCastId, name: fix.MiraName, aliases: [], scribeSubjectId: null, archived: false },
+    ];
+    const miraNpcs = [
+      { handle: fix.MiraNpcHandle, name: fix.MiraName, presence: EncounterNpcPresence.Departed },
+    ];
+    assert.deepEqual(
+      WorldStateRoster.resolveSubjectIdToEntityRef(fix.MiraSubjectId, {
+        state: { subjects: miraSubjects },
+        characters: miraCharacters,
+        encounterNpcs: miraNpcs,
+        subjects: miraSubjects,
+      }),
+      {
+        kind: EntityRefKind.Character,
+        ref: fix.MiraCastId,
+        label: fix.MiraName,
+      },
+    );
+
+    const prioritySubjects = [
+      { id: fix.KiraSubjectId, label: fix.KiraName, kind: ScribeCategory.SubjectKinds.Character, aka: [], mergedInto: null },
+      { id: fix.TomaSubjectId, label: fix.TomaName, kind: ScribeCategory.SubjectKinds.Character, aka: [], mergedInto: null },
+    ];
+    const kiraCharacters = [
+      { id: fix.KiraArchivedId, name: fix.KiraName, aliases: [], scribeSubjectId: null, archived: true },
+      { id: fix.KiraActiveId, name: fix.KiraName, aliases: [], scribeSubjectId: null, archived: false },
+    ];
+    const tomaNpcs = [
+      { handle: fix.TomaDepartedHandle, name: fix.TomaName, presence: EncounterNpcPresence.Departed },
+      { handle: fix.TomaActiveHandle, name: fix.TomaName, presence: EncounterNpcPresence.Active },
+    ];
+    assert.deepEqual(
+      WorldStateRoster.resolveSubjectIdToEntityRef(fix.KiraSubjectId, {
+        state: { subjects: prioritySubjects },
+        characters: kiraCharacters,
+        subjects: prioritySubjects,
+      }),
+      {
+        kind: EntityRefKind.Character,
+        ref: fix.KiraActiveId,
+        label: fix.KiraName,
+      },
+    );
+    assert.deepEqual(
+      WorldStateRoster.resolveSubjectIdToEntityRef(fix.TomaSubjectId, {
+        state: { subjects: prioritySubjects },
+        encounterNpcs: tomaNpcs,
+        subjects: prioritySubjects,
+      }),
+      {
+        kind: EntityRefKind.Npc,
+        ref: fix.TomaActiveHandle,
+        label: fix.TomaName,
+      },
+    );
+  });
+
+  it(RP37_TASK1_SCRIBE_SUITE.TestStoryPromptAndRepairFeedback, () => {
+    const suite = RP37_TASK1_SCRIBE_SUITE;
+    const legacyPrompt = ScribeAnalyzer.storyPrompt();
+    const migratedPrompt = ScribeAnalyzer.storyPrompt({ forbidCategories: suite.ForbiddenCategories });
+    assert.equal(ScribeAnalyzer.StoryPrompt, legacyPrompt);
+
+    for (const removedMarker of suite.RemovedBlockMarkers) {
+      assert.equal(legacyPrompt.includes(removedMarker), false, removedMarker);
+      assert.equal(migratedPrompt.includes(removedMarker), false, removedMarker);
+      assert.equal(ScribeRepairFeedback.Settings.ReasonHints[ScribeAnswer.Reason.Shape].includes(removedMarker), false, removedMarker);
+      assert.equal(ScribeRepairFeedback.Settings.MigratedCategoryHint.includes(removedMarker), false, removedMarker);
+      for (const repairLine of ScribeService.Settings.RepairLines) {
+        assert.equal(repairLine.includes(removedMarker), false, removedMarker);
+      }
+    }
+    for (const legacyMarker of suite.LegacyOnlyPromptMarkers) {
+      assert.equal(legacyPrompt.includes(legacyMarker), true, legacyMarker);
+      assert.equal(migratedPrompt.includes(legacyMarker), false, legacyMarker);
+    }
+    for (const migratedMarker of suite.MigratedPromptMarkers) {
+      assert.equal(legacyPrompt.includes(migratedMarker), false, migratedMarker);
+      assert.equal(migratedPrompt.includes(migratedMarker), true, migratedMarker);
+    }
+    assert.equal(legacyPrompt.includes(suite.Rule7BaseMarker), true);
+    assert.equal(migratedPrompt.includes(suite.Rule7BaseMarker), true);
+    assert.equal(migratedPrompt.includes(suite.AbilityAntiBloatMarker), true);
+
+    assert.throws(() => ScribeAnalyzer.storyPrompt({ [suite.UnknownOptionKey]: true }), TypeError);
+    assert.throws(() => ScribeAnalyzer.storyPrompt({ [suite.SymbolOptionKey]: true }), TypeError);
+    assert.throws(() => ScribeAnalyzer.storyPrompt({ forbidCategories: suite.InvalidForbidValue }), TypeError);
+
+    const parsedRemoved = ScribeAnswer.parseStory(suite.RemovedStructuredReply);
+    assert.equal(parsedRemoved.rows.size, suite.Zero);
+    assert.equal(parsedRemoved.refused.length > suite.Zero, true);
 
     const forbiddenParsed = ScribeAnswer.parseStory(suite.ForbiddenFactsReply, {
       forbidCategories: suite.ForbiddenCategories,
@@ -21477,13 +21706,12 @@ describe(RP36_TASK2_SCRIBE_SUITE.SuiteName, () => {
     assert.equal(forbiddenParsed.refused.length, suite.Two);
     assert.equal(forbiddenParsed.refused.every((entry) => entry.reason === ScribeAnswer.Reason.Category), true);
 
-    const symbolObj = { [suite.TestSymbolKey]: true };
-    assert.throws(() => ScribeAnswer.parseStory(suite.AllFifteenOpsReply, suite.UnknownKeyObj), TypeError);
-    assert.throws(() => ScribeAnswer.parseStory(suite.AllFifteenOpsReply, symbolObj), TypeError);
-    assert.throws(() => ScribeAnswer.parseStory(suite.AllFifteenOpsReply, { forbidCategories: suite.InvalidForbidValue }), TypeError);
-
+    const symbolObj = { [suite.SymbolOptionKey]: true };
+    assert.throws(() => ScribeAnswer.parseStory(suite.ForbiddenFactsReply, { [suite.UnknownOptionKey]: true }), TypeError);
+    assert.throws(() => ScribeAnswer.parseStory(suite.ForbiddenFactsReply, symbolObj), TypeError);
+    assert.throws(() => ScribeAnswer.parseStory(suite.ForbiddenFactsReply, { forbidCategories: suite.InvalidForbidValue }), TypeError);
     assert.throws(
-      () => ScribeRepairFeedback.buildInstructions({ baseLines: suite.SampleBaseLines, refused: [], ...suite.UnknownKeyObj }),
+      () => ScribeRepairFeedback.buildInstructions({ baseLines: suite.SampleBaseLines, refused: [], [suite.UnknownOptionKey]: true }),
       TypeError,
     );
     assert.throws(
@@ -21491,442 +21719,19 @@ describe(RP36_TASK2_SCRIBE_SUITE.SuiteName, () => {
       TypeError,
     );
     assert.throws(
-      () => ScribeRepairFeedback.buildInstructions({ baseLines: suite.SampleBaseLines, refused: [], forbidCategories: suite.InvalidForbidValue }),
-      TypeError,
-    );
-    assert.throws(
       () => ScribeRepairFeedback.selectInstructions({ baseLines: suite.SampleBaseLines, refused: [], forbidCategories: suite.InvalidForbidValue }),
       TypeError,
     );
+  });
 
-    const emptyState = { subjects: [], facts: [], scenes: [], refinements: [] };
-    assert.throws(
-      () => ScribeOperationFilter.filter({
-        operations: ops,
-        state: emptyState,
-        allCharacters: [],
-        charactersById: new Map(),
-        turns: [],
-        messages: [],
-        ...suite.UnknownKeyObj,
-      }),
-      TypeError,
-    );
-    assert.throws(
-      () => ScribeOperationFilter.filter({
-        operations: ops,
-        state: emptyState,
-        allCharacters: [],
-        charactersById: new Map(),
-        turns: [],
-        messages: [],
-        forbidCategories: suite.InvalidForbidValue,
-      }),
-      TypeError,
+  it(RP37_TASK1_SCRIBE_SUITE.TestScribeServiceLeanMigratedVsLegacyAndBudget, async () => {
+    const suite = RP37_TASK1_SCRIBE_SUITE;
+    const expectedScribeMaxTokens = ScribeService.Settings.MaxOutputTokens + Math.min(
+      OpenRouterClient.Settings.ReasoningMaxTokensHeadroom[ReasoningEffort.Minimal],
+      ScribeService.Settings.MaxReasoningHeadroom,
     );
 
-    const unfilteredStructured = ScribeOperationFilter.filter({
-      operations: ops,
-      state: emptyState,
-      allCharacters: [],
-      charactersById: new Map(),
-      turns: [],
-      messages: [],
-      forbidCategories: suite.ForbiddenCategories,
-    });
-    assert.equal(unfilteredStructured.length, suite.Fifteen);
-
-    const legacyFacts = [...ScribeAnswer.parseStory(suite.ForbiddenFactsReply).rows.values()];
-    const droppedByFilter = ScribeOperationFilter.filter({
-      operations: [...legacyFacts, ops[suite.Zero]],
-      state: emptyState,
-      allCharacters: [],
-      charactersById: new Map(),
-      turns: [],
-      messages: [],
-      forbidCategories: suite.ForbiddenCategories,
-    });
-    assert.equal(droppedByFilter.length, suite.One);
-    assert.equal(droppedByFilter[suite.Zero].type, ScribeAnswer.Type.ItemAdd);
-  });
-
-  it(RP36_TASK2_SCRIBE_SUITE.TestSplit176Regression, async () => {
-    const suite = RP36_TASK2_SCRIBE_SUITE;
-    const store = new SqliteStore(suite.MemoryDb);
-    try {
-      store.updateSettings({ models: { scribe: BudgetSuite.Model } });
-      const campaign = store.createCampaign({
-        title: suite.ExpectedAtticLocation,
-        premise: suite.ExpectedSplitTurnText,
-        sceneState: {
-          sceneNumber: suite.One,
-          day: suite.One,
-          timeLabel: suite.NightTimeLabel,
-          location: suite.ExpectedAtticLocation,
-          sceneType: SceneType.Private,
-          presentIds: [],
-          remoteIds: [],
-          offscreenNotes: {},
-        },
-      });
-      const lysandra = store.createCharacter(campaign.id, {
-        slug: suite.LysandraSlug,
-        name: suite.ExpectedLysandraName,
-        isPlayer: true,
-        tier: CharacterTier.Main,
-        avatarToken: AvatarToken.Gold,
-      });
-      const frost = store.createCharacter(campaign.id, {
-        slug: suite.FrostSlug,
-        name: suite.ExpectedFrostName,
-        isPlayer: false,
-        tier: CharacterTier.Main,
-        avatarToken: AvatarToken.Teal,
-      });
-      const darius = store.createCharacter(campaign.id, {
-        slug: suite.DistantOwnerSlug,
-        name: suite.DistantOwnerName,
-        isPlayer: false,
-        tier: CharacterTier.Recurring,
-        avatarToken: AvatarToken.Plum,
-      });
-      store.createEncounterNpc(campaign.id, {
-        handle: suite.ExpectedMorwenHandle,
-        name: suite.ExpectedMorwenName,
-        role: suite.ExpectedMorwenRole,
-        presence: EncounterNpcPresence.Active,
-      });
-      store.updateCampaign(campaign.id, {
-        playerCharacterId: lysandra.id,
-        sceneState: { ...campaign.sceneState, presentIds: [lysandra.id, frost.id] },
-      });
-
-      const coinPile = store.worldState.createItem(campaign.id, {
-        name: suite.ExpectedCoinsName,
-        quantityText: suite.ExpectedCoinsQty,
-        holderKind: ItemHolderKind.Place,
-        holderRef: suite.WashStandSlug,
-        holderLabel: suite.WashStandLabel,
-      });
-      store.worldState.createItem(campaign.id, {
-        name: suite.ExpectedCitadelItemName,
-        holderKind: ItemHolderKind.Character,
-        holderRef: darius.id,
-        holderLabel: darius.name,
-      });
-
-      const pair = store.commitTurnPair({
-        campaignId: campaign.id,
-        userTurn: {
-          mode: TurnMode.Normal,
-          rawText: suite.ExpectedSplitTurnText,
-          sceneNumber: suite.One,
-          witnessIds: [lysandra.id, frost.id],
-          sceneStateBefore: { ...campaign.sceneState, presentIds: [lysandra.id, frost.id] },
-          sceneStateAfter: { ...campaign.sceneState, presentIds: [lysandra.id, frost.id] },
-        },
-        userBeat: {
-          speakerType: SpeakerType.Player,
-          characterId: lysandra.id,
-          speakerName: lysandra.name,
-          text: suite.ExpectedSplitTurnText,
-          witnessIds: [lysandra.id, frost.id],
-        },
-        assistantTurn: {
-          mode: TurnMode.Normal,
-          rawText: suite.ExpectedSplitReplyText,
-          sceneNumber: suite.One,
-          witnessIds: [lysandra.id, frost.id],
-          sceneStateBefore: { ...campaign.sceneState, presentIds: [lysandra.id, frost.id] },
-          sceneStateAfter: { ...campaign.sceneState, presentIds: [lysandra.id, frost.id] },
-        },
-        assistantBeats: [
-          {
-            speakerType: SpeakerType.Character,
-            characterId: frost.id,
-            speakerName: frost.name,
-            text: suite.ExpectedSplitReplyText,
-            witnessIds: [lysandra.id, frost.id],
-          },
-        ],
-        nextSceneState: { ...campaign.sceneState, presentIds: [lysandra.id, frost.id] },
-      });
-
-      const { client, calls } = createFakeClient([suite.ExpectedSplitReply], { store });
-      const scribeService = new ScribeService({ store, client });
-      const firstResult = await scribeService.updateMemory({ campaignId: campaign.id });
-
-      assert.equal(firstResult.updated, true);
-      assert.equal(calls.length, suite.One);
-      assert.equal(firstResult.operationsAdded >= suite.One, true);
-
-      const userPrompt = calls[suite.Zero].messages[suite.One].content;
-      const ledgerIndex = userPrompt.indexOf(suite.ExpectedLedgerHeading);
-      const itemsIndex = userPrompt.indexOf(suite.ExpectedItemsHeading);
-      assert.equal(itemsIndex > ledgerIndex, true);
-      assert.equal(userPrompt.includes(coinPile.code), true);
-      assert.equal(userPrompt.includes(suite.ExpectedCitadelItemName), false);
-
-      const retiredPile = store.worldState.getItem(campaign.id, coinPile.code);
-      assert.equal(retiredPile.status, ItemStatus.Consumed);
-      assert.equal(retiredPile.endReason, suite.ExpectedSplitReason);
-
-      const activeItems = store.worldState.listItems(campaign.id, { status: ItemStatus.Active }).items;
-      assert.equal(activeItems.length, suite.Four);
-      const splitShares = activeItems.filter((item) => item.name === suite.ExpectedCoinsName);
-      assert.equal(splitShares.length, suite.Three);
-      const lysandraShare = splitShares.find((item) => item.holderKind === ItemHolderKind.Character && item.holderRef === lysandra.id);
-      const morwenShare = splitShares.find((item) => item.holderKind === ItemHolderKind.Npc && item.holderRef === suite.ExpectedMorwenHandle);
-      const frostVoidShare = splitShares.find(
-        (item) => item.holderKind === ItemHolderKind.Storage &&
-          item.holderRef === `${suite.VoidStoragePrefix}${frost.id}${suite.VoidStorageSuffix}`,
-      );
-      assert.notEqual(lysandraShare, undefined);
-      assert.equal(lysandraShare.quantityText, suite.ExpectedSilkNote);
-      assert.notEqual(morwenShare, undefined);
-      assert.notEqual(frostVoidShare, undefined);
-
-      const afterLoaded = scribeService.loadState(campaign.id);
-      assert.equal(Object.hasOwn(afterLoaded.log.read, pair.userTurn.id), true);
-      assert.equal(Object.hasOwn(afterLoaded.log.read, pair.assistantTurn.id), true);
-
-      const secondResult = await scribeService.updateMemory({ campaignId: campaign.id });
-      assert.equal(secondResult.updated, false);
-      assert.equal(calls.length, suite.One);
-    } finally {
-      store.close();
-    }
-  });
-
-  it(RP36_TASK2_SCRIBE_SUITE.TestBatchOrderingRollbackFlashbackAbort, async () => {
-    const suite = RP36_TASK2_SCRIBE_SUITE;
-    const { store, campaign, rowan, mara } = createBudgetCampaign();
-    try {
-      seedSubjects({ store, campaign, characters: [rowan, mara] });
-      store.commitTurnPair({
-        campaignId: campaign.id,
-        userTurn: {
-          mode: TurnMode.Normal,
-          rawText: suite.TurnTextOne,
-          sceneNumber: suite.One,
-          witnessIds: [rowan.id, mara.id],
-          sceneStateBefore: campaign.sceneState,
-          sceneStateAfter: campaign.sceneState,
-        },
-        userBeat: {
-          speakerType: SpeakerType.Player,
-          characterId: rowan.id,
-          speakerName: rowan.name,
-          text: suite.TurnTextOne,
-          witnessIds: [rowan.id, mara.id],
-        },
-        assistantTurn: {
-          mode: TurnMode.Normal,
-          rawText: suite.TurnTextTwo,
-          sceneNumber: suite.One,
-          witnessIds: [rowan.id, mara.id],
-          sceneStateBefore: campaign.sceneState,
-          sceneStateAfter: campaign.sceneState,
-        },
-        assistantBeats: [
-          {
-            speakerType: SpeakerType.Character,
-            characterId: mara.id,
-            speakerName: mara.name,
-            text: suite.TurnTextTwo,
-            witnessIds: [rowan.id, mara.id],
-          },
-        ],
-        nextSceneState: campaign.sceneState,
-      });
-
-      const { client } = createFakeClient([suite.OutOfOrderBatchReply], { store });
-      const scribeService = new ScribeService({ store, client });
-      const batchResult = await scribeService.updateMemory({ campaignId: campaign.id });
-      assert.equal(batchResult.updated, true);
-
-      const movedItem = store.worldState.listItems(campaign.id).items[suite.Zero];
-      assert.equal(movedItem.name, suite.ExpectedBrassKeyName);
-      assert.equal(movedItem.holderKind, ItemHolderKind.Character);
-      assert.equal(movedItem.holderRef, mara.id);
-
-      store.deleteLastAssistantTurn(campaign.id);
-      const rolledBackToRowan = store.worldState.listItems(campaign.id).items[suite.Zero];
-      assert.equal(rolledBackToRowan.holderRef, rowan.id);
-
-      const { store: pairStore, campaign: pairCamp, rowan: pairRowan, mara: pairMara } = createBudgetCampaign();
-      try {
-        seedSubjects({ store: pairStore, campaign: pairCamp, characters: [pairRowan, pairMara] });
-        pairStore.commitTurnPair({
-          campaignId: pairCamp.id,
-          userTurn: {
-            mode: TurnMode.Normal,
-            rawText: suite.TurnTextOne,
-            sceneNumber: suite.One,
-            witnessIds: [pairRowan.id, pairMara.id],
-            sceneStateBefore: pairCamp.sceneState,
-            sceneStateAfter: pairCamp.sceneState,
-          },
-          userBeat: {
-            speakerType: SpeakerType.Player,
-            characterId: pairRowan.id,
-            speakerName: pairRowan.name,
-            text: suite.TurnTextOne,
-            witnessIds: [pairRowan.id, pairMara.id],
-          },
-          assistantTurn: {
-            mode: TurnMode.Normal,
-            rawText: suite.TurnTextTwo,
-            sceneNumber: suite.One,
-            witnessIds: [pairRowan.id, pairMara.id],
-            sceneStateBefore: pairCamp.sceneState,
-            sceneStateAfter: pairCamp.sceneState,
-          },
-          assistantBeats: [
-            {
-              speakerType: SpeakerType.Character,
-              characterId: pairMara.id,
-              speakerName: pairMara.name,
-              text: suite.TurnTextTwo,
-              witnessIds: [pairRowan.id, pairMara.id],
-            },
-          ],
-          nextSceneState: pairCamp.sceneState,
-        });
-        const { client: pairClient } = createFakeClient([suite.OutOfOrderBatchReply], { store: pairStore });
-        await new ScribeService({ store: pairStore, client: pairClient }).updateMemory({ campaignId: pairCamp.id });
-        assert.equal(pairStore.worldState.listItems(pairCamp.id).total, suite.One);
-        pairStore.deleteLastTurnPair(pairCamp.id);
-        assert.equal(pairStore.worldState.listItems(pairCamp.id).total, suite.Zero);
-      } finally {
-        pairStore.close();
-      }
-
-      const { store: fbStore, campaign: fbCamp, rowan: fbRowan, mara: fbMara } = createBudgetCampaign();
-      try {
-        seedSubjects({ store: fbStore, campaign: fbCamp, characters: [fbRowan, fbMara] });
-        const flashbackPair = fbStore.commitTurnPair({
-          campaignId: fbCamp.id,
-          userTurn: {
-            mode: TurnMode.Normal,
-            rawText: suite.FlashbackTurnText,
-            sceneNumber: suite.One,
-            flashbackId: suite.FlashbackIdValue,
-            flashbackMode: FlashbackMode.Told,
-            witnessIds: [fbRowan.id, fbMara.id],
-            sceneStateBefore: fbCamp.sceneState,
-            sceneStateAfter: fbCamp.sceneState,
-          },
-          userBeat: {
-            speakerType: SpeakerType.Player,
-            characterId: fbRowan.id,
-            speakerName: fbRowan.name,
-            text: suite.FlashbackTurnText,
-            witnessIds: [fbRowan.id, fbMara.id],
-          },
-          assistantTurn: {
-            mode: TurnMode.Normal,
-            rawText: suite.FlashbackReplyText,
-            sceneNumber: suite.One,
-            flashbackId: suite.FlashbackIdValue,
-            flashbackMode: FlashbackMode.Told,
-            witnessIds: [fbRowan.id, fbMara.id],
-            sceneStateBefore: fbCamp.sceneState,
-            sceneStateAfter: fbCamp.sceneState,
-          },
-          assistantBeats: [
-            {
-              speakerType: SpeakerType.Character,
-              characterId: fbMara.id,
-              speakerName: fbMara.name,
-              text: suite.FlashbackReplyText,
-              witnessIds: [fbRowan.id, fbMara.id],
-            },
-          ],
-          nextSceneState: fbCamp.sceneState,
-        });
-
-        const { client: fbClient } = createFakeClient([suite.FlashbackStructuredReply], { store: fbStore });
-        const fbService = new ScribeService({ store: fbStore, client: fbClient });
-        await fbService.updateMemory({ campaignId: fbCamp.id });
-        assert.equal(fbStore.worldState.hasAnyRecords(fbCamp.id), false);
-        const fbLoaded = fbService.loadState(fbCamp.id);
-        assert.equal(Object.hasOwn(fbLoaded.log.read, flashbackPair.assistantTurn.id), true);
-      } finally {
-        fbStore.close();
-      }
-
-      const { store: abortStore, campaign: abortCamp, rowan: abortRowan, mara: abortMara } = createBudgetCampaign();
-      try {
-        seedSubjects({ store: abortStore, campaign: abortCamp, characters: [abortRowan, abortMara] });
-        abortStore.commitTurnPair({
-          campaignId: abortCamp.id,
-          userTurn: {
-            mode: TurnMode.Normal,
-            rawText: suite.TurnTextOne,
-            sceneNumber: suite.One,
-            witnessIds: [abortRowan.id, abortMara.id],
-            sceneStateBefore: abortCamp.sceneState,
-            sceneStateAfter: abortCamp.sceneState,
-          },
-          userBeat: {
-            speakerType: SpeakerType.Player,
-            characterId: abortRowan.id,
-            speakerName: abortRowan.name,
-            text: suite.TurnTextOne,
-            witnessIds: [abortRowan.id, abortMara.id],
-          },
-          assistantTurn: {
-            mode: TurnMode.Normal,
-            rawText: suite.TurnTextTwo,
-            sceneNumber: suite.One,
-            witnessIds: [abortRowan.id, abortMara.id],
-            sceneStateBefore: abortCamp.sceneState,
-            sceneStateAfter: abortCamp.sceneState,
-          },
-          assistantBeats: [
-            {
-              speakerType: SpeakerType.Character,
-              characterId: abortMara.id,
-              speakerName: abortMara.name,
-              text: suite.TurnTextTwo,
-              witnessIds: [abortRowan.id, abortMara.id],
-            },
-          ],
-          nextSceneState: abortCamp.sceneState,
-        });
-
-        const controller = new AbortController();
-        const abortingClient = {
-          /**
-           * @returns {Promise<{text: string, truncated: boolean}>}
-           */
-          async complete() {
-            controller.abort();
-            return { text: suite.AbortItemReply, truncated: false };
-          },
-        };
-        const abortService = new ScribeService({ store: abortStore, client: abortingClient });
-        await assert.rejects(
-          () => abortService.updateMemory({ campaignId: abortCamp.id, signal: controller.signal }),
-          (error) => AbortError.is(error),
-        );
-        assert.equal(abortStore.worldState.hasAnyRecords(abortCamp.id), false);
-      } finally {
-        abortStore.close();
-      }
-    } finally {
-      store.close();
-    }
-  });
-
-  it(RP36_TASK2_SCRIBE_SUITE.TestMigratedGuardAndPromptHygiene, async () => {
-    const suite = RP36_TASK2_SCRIBE_SUITE;
-    assert.equal(ScribeAnalyzer.StoryPrompt.includes(suite.ExpectedRule7Marker), true);
-    assert.equal(ScribeAnalyzer.StoryPrompt.includes(suite.ExpectedSplitPromptMarker), true);
-    assert.equal(ScribeAnalyzer.StoryPrompt.includes(suite.ExpectedAbilityAntiBloatMarker), true);
-
-    const { store, campaign, rowan, mara } = createBudgetCampaign();
+    const { store, campaign, rowan, mara } = createBudgetCampaign({ replyReserve: suite.LowReplyReserve });
     try {
       seedSubjects({ store, campaign, characters: [rowan, mara] });
       importTurnRun({
@@ -21940,17 +21745,28 @@ describe(RP36_TASK2_SCRIBE_SUITE.SuiteName, () => {
       });
 
       const { client, calls } = createFakeClient(
-        [suite.ForbiddenFactsReply, suite.RepairedStructuredReply],
+        [suite.ForbiddenFactsReply, suite.RepairedFactReply, suite.TellReply],
         { store },
       );
       const scribeService = new ScribeService({ store, client });
       const repairedResult = await scribeService.updateMemory({ campaignId: campaign.id });
+      await scribeService.tellPreview({ campaignId: campaign.id, instruction: suite.TellInstruction });
+
       assert.equal(repairedResult.updated, true);
-      assert.equal(calls.length, suite.Two);
+      assert.equal(calls.length, suite.Three);
+      for (const call of calls) {
+        assert.equal(call.max_tokens, expectedScribeMaxTokens);
+      }
+      assert.equal(calls[suite.Zero].messages[suite.Zero].content, BudgetSuite.MigratedStoryPrompt);
       const repairPrompt = calls[suite.One].messages[suite.One].content;
       assert.equal(repairPrompt.includes(ScribeRepairFeedback.Settings.MigratedCategoryHint), true);
-      assert.equal(store.worldState.listItems(campaign.id).total, suite.One);
-      assert.equal(store.worldState.listRelationships(campaign.id).total, suite.One);
+      for (const removedMarker of suite.RemovedBlockMarkers) {
+        assert.equal(repairPrompt.includes(removedMarker), false, removedMarker);
+      }
+      assert.equal(
+        repairedResult.state.facts.some((fact) => fact.text === suite.ExpectedRepairedBackground),
+        true,
+      );
 
       const { store: mixedStore, campaign: mixedCamp, rowan: mixedRowan, mara: mixedMara } = createBudgetCampaign();
       try {
@@ -21967,8 +21783,9 @@ describe(RP36_TASK2_SCRIBE_SUITE.SuiteName, () => {
         const { client: mixedClient, calls: mixedCalls } = createFakeClient([suite.MixedForbiddenReply], {
           store: mixedStore,
         });
-        const mixedService = new ScribeService({ store: mixedStore, client: mixedClient });
-        const mixedResult = await mixedService.updateMemory({ campaignId: mixedCamp.id });
+        const mixedResult = await new ScribeService({ store: mixedStore, client: mixedClient }).updateMemory({
+          campaignId: mixedCamp.id,
+        });
         assert.equal(mixedCalls.length, suite.One);
         assert.equal(
           mixedResult.state.facts.some((fact) => fact.text === suite.ExpectedKeptBackground),
@@ -21982,38 +21799,33 @@ describe(RP36_TASK2_SCRIBE_SUITE.SuiteName, () => {
         mixedStore.close();
       }
 
-      const { store: relStore, campaign: relCamp, rowan: relRowan, mara: relMara, vesper: relVesper } = createBudgetCampaign();
+      const { store: legacyStore, campaign: legacyCamp, rowan: legacyRowan, mara: legacyMara } = createBudgetCampaign();
       try {
-        seedSubjects({ store: relStore, campaign: relCamp, characters: [relRowan, relMara, relVesper] });
-        const hiddenRel = relStore.worldState.upsertRelationship(relCamp.id, {
-          fromKind: EntityRefKind.Character,
-          fromRef: relRowan.id,
-          fromLabel: relRowan.name,
-          toKind: EntityRefKind.Character,
-          toRef: relMara.id,
-          toLabel: relMara.name,
-          stance: suite.HiddenRelInitialStance,
-          visibility: WorldStateVisibility.Hidden,
-          knowers: [{ knowerKind: EntityRefKind.Character, knowerRef: relVesper.id, knowerLabel: relVesper.name }],
-        });
+        legacyStore.setCampaignWorldStateMigratedAt(legacyCamp.id, null);
+        seedSubjects({ store: legacyStore, campaign: legacyCamp, characters: [legacyRowan, legacyMara] });
         importTurnRun({
-          store: relStore,
-          campaign: relCamp,
-          rowan: relRowan,
-          mara: relMara,
+          store: legacyStore,
+          campaign: legacyCamp,
+          rowan: legacyRowan,
+          mara: legacyMara,
           firstNumber: suite.One,
           count: suite.One,
           bodyCharsFor: uniformBody(BudgetSuite.SmallBodyChars),
         });
-        const { client: relClient } = createFakeClient([suite.HiddenRelUpdateReply], { store: relStore });
-        await new ScribeService({ store: relStore, client: relClient }).updateMemory({ campaignId: relCamp.id });
-        const updatedRel = relStore.worldState.getRelationship(relCamp.id, hiddenRel.code);
-        assert.equal(updatedRel.stance, suite.HiddenRelUpdatedStance);
-        assert.equal(updatedRel.visibility, WorldStateVisibility.Hidden);
-        assert.equal(updatedRel.knowers.length, suite.One);
-        assert.equal(updatedRel.knowers[suite.Zero].knowerRef, relVesper.id);
+        const { client: legacyClient, calls: legacyCalls } = createFakeClient([suite.LegacyBelongingReply], {
+          store: legacyStore,
+        });
+        const legacyResult = await new ScribeService({ store: legacyStore, client: legacyClient }).updateMemory({
+          campaignId: legacyCamp.id,
+        });
+        assert.equal(legacyCalls.length, suite.One);
+        assert.equal(legacyCalls[suite.Zero].messages[suite.Zero].content, ScribeAnalyzer.StoryPrompt);
+        assert.equal(
+          legacyResult.state.facts.some((fact) => fact.category === suite.BelongingCategory && fact.text === suite.ExpectedLegacyBelonging),
+          true,
+        );
       } finally {
-        relStore.close();
+        legacyStore.close();
       }
     } finally {
       store.close();
@@ -22022,14 +21834,11 @@ describe(RP36_TASK2_SCRIBE_SUITE.SuiteName, () => {
 });
 
 const RP36_TASK2_FIX_SUITE = Object.freeze({
-  SuiteName: 'RP #36 Task 2: Fix Round Coverage (Bridge Validation, Pagination/Storage, Tight Migrated Hint, Out-of-Batch Citation)',
+  SuiteName: 'RP #36 Task 2: Fix Round Coverage (Bridge Validation, Pagination/Storage, Tight Migrated Hint)',
   TestBridgeValidation: 'rejects unknown keys, symbol keys, and non-plain options with TypeError on ScribeWorldStateBridge helpers',
   TestBridgePaginationAndStorage: 'paginates beyond MaxPageSize (205 items) and scopes storage holders strictly to present owners',
   TestTightBudgetMigratedFallback: 'preserves MigratedCategoryHint on tight-budget fallback when it fits and falls back to baseLines when even it overflows',
-  TestOutOfBatchStructuredCitation: 'refuses structured deltas citing turn numbers outside batchTurns with Reason.Citation without mutating WorldStateStore',
-  Zero: 0,
   One: 1,
-  Two: 2,
   TotalPaginatedItems: 205,
   ItemCode205: 'I205',
   ItemNamePrefix: 'Paginated Relic #',
@@ -22052,10 +21861,6 @@ const RP36_TASK2_FIX_SUITE = Object.freeze({
   LongRejectedRepeat: 8,
   LongRejectedCitationSuffix: ' | #1',
   ForbiddenCategories: Object.freeze(['belonging', 'relation']),
-  OutOfBatchStructuredReply: [
-    '=== ITEMS',
-    'ADD | Ghost Lantern | holder: Rowan | lantern from nonexistent turn | #99',
-  ].join('\n'),
 });
 
 describe(RP36_TASK2_FIX_SUITE.SuiteName, () => {
@@ -22229,36 +22034,6 @@ describe(RP36_TASK2_FIX_SUITE.SuiteName, () => {
     });
     assert.deepEqual(selectedBaseOnly, baseLines);
     assert.equal(Object.isFrozen(selectedBaseOnly), true);
-  });
-
-  it(RP36_TASK2_FIX_SUITE.TestOutOfBatchStructuredCitation, async () => {
-    const suite = RP36_TASK2_FIX_SUITE;
-    const { store, campaign, rowan, mara } = createBudgetCampaign();
-    try {
-      seedSubjects({ store, campaign, characters: [rowan, mara] });
-      importTurnRun({
-        store,
-        campaign,
-        rowan,
-        mara,
-        firstNumber: suite.One,
-        count: suite.Two,
-        bodyCharsFor: uniformBody(BudgetSuite.SmallBodyChars),
-      });
-
-      const { client } = createFakeClient([suite.OutOfBatchStructuredReply], { store });
-      const scribeService = new ScribeService({ store, client });
-      const result = await scribeService.updateMemory({ campaignId: campaign.id });
-
-      assert.equal(result.updated, true);
-      assert.equal(store.worldState.hasAnyRecords(campaign.id), false);
-      const citationRefusal = result.refused.find(
-        (entry) => entry.reason === ScribeLogCore.Reason.Citation && entry.operation?.type === ScribeAnswer.Type.ItemAdd,
-      );
-      assert.notEqual(citationRefusal, undefined);
-    } finally {
-      store.close();
-    }
   });
 });
 

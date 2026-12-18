@@ -19,11 +19,7 @@ import { AbortError } from '../src/store/AbortError.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
-import { EntityRefKind } from '../src/store/enums/EntityRefKind.mjs';
 import { HookStatus } from '../src/store/enums/HookStatus.mjs';
-import { ItemHolderKind } from '../src/store/enums/ItemHolderKind.mjs';
-import { ItemStatus } from '../src/store/enums/ItemStatus.mjs';
-import { PactStatus } from '../src/store/enums/PactStatus.mjs';
 import { SceneType } from '../src/store/enums/SceneType.mjs';
 import { SpeakerType } from '../src/store/enums/SpeakerType.mjs';
 import { SpendStage } from '../src/store/enums/SpendStage.mjs';
@@ -38,10 +34,11 @@ const Suite = Object.freeze({
   Four: 4,
   Five: 5,
   EightThousand: 8000,
+  LowReplyReserve: 1200,
   TightContextLength: 9500,
-  TinyContextLength: 4200,
-  TranscriptTightContextLength: 5100,
-  TrimContextLength: 5400,
+  TinyContextLength: 6700,
+  TranscriptTightContextLength: 7900,
+  TrimContextLength: 8300,
   RepairMarginTokens: 5,
   ThreeThousand: 3000,
   CappedMaxTokens: 6500,
@@ -151,7 +148,7 @@ const Suite = Object.freeze({
     RepairUnparseable: /Book pass returned unparseable output after repair retry\./,
     MandatoryPromptBudget: /Book pass mandatory prompt for scene #1 exceeds/,
     TranscriptBudget: /Book pass scene #1 transcript exceeds/,
-    TruncatedCutOff: /cut off at the reply length cap/,
+    TruncatedCutOff: /cut off at the Book Pass output cap/,
     InvalidStore: /store must be a valid StoryStore instance\./,
     InvalidClient: /client must be null or an OpenRouterClient/,
     InvalidScribeService: /scribeService must be a valid ScribeService instance\./,
@@ -870,12 +867,15 @@ describe('BookPassService', () => {
     }
   });
 
-  it('uses capped maxTokens (min(replyReserve, 6500)) and maxReasoningHeadroom (8000) for both RequestBudget and client.complete', async () => {
+  it('uses decoupled maxTokens (6500) and maxReasoningHeadroom (8000) regardless of high or low replyReserve', async () => {
     const { store, campaign } = createSeededWorld();
     try {
       store.updateSettings({ replyReserve: Suite.EightThousand });
       const scribeService = await seedScribeBook(store, campaign.id);
-      const { client, calls } = createFakeClient([Suite.Replies.CleanVariants[Suite.Two]], { store });
+      const { client, calls } = createFakeClient(
+        [Suite.Replies.CleanVariants[Suite.Two], Suite.Replies.CleanVariants[Suite.Two]],
+        { store },
+      );
       const modelCatalog = {
         /**
          * @returns {number}
@@ -895,6 +895,17 @@ describe('BookPassService', () => {
       assert.equal(calls.length, Suite.One);
       assert.equal(calls[Suite.Zero].maxTokens, Suite.CappedMaxTokens);
       assert.equal(calls[Suite.Zero].maxReasoningHeadroom, Suite.ExpectedReasoningHeadroom);
+
+      store.updateSettings({ replyReserve: Suite.LowReplyReserve });
+      const lowReserveResult = await bookPassService.runForScene({
+        campaignId: campaign.id,
+        sceneNumber: Suite.One,
+        force: true,
+      });
+      assert.equal(lowReserveResult.ran, true);
+      assert.equal(calls.length, Suite.Two);
+      assert.equal(calls[Suite.One].maxTokens, Suite.CappedMaxTokens);
+      assert.equal(calls[Suite.One].maxReasoningHeadroom, Suite.ExpectedReasoningHeadroom);
     } finally {
       store.close();
     }
@@ -1043,14 +1054,15 @@ describe('BookPassService', () => {
       assert.equal(sentPrompt.includes(Suite.TrimmedOldMarker), false);
       assert.equal(store.getScribeBook(campaign.id).lastBookPassScene, Suite.Two);
 
+      const sentSystemPrompt = calls[Suite.Zero].messages[Suite.Zero].content;
       const measureBudget = RequestBudget.create({
         contextLength: null,
-        replyReserve: Suite.ThreeThousand,
+        replyReserve: BookPassService.Settings.MaxTokensCap,
         charsPerToken: RequestBudget.charsPerToken({ store, model: Suite.Models.BookPass }),
       });
       const exactUsedTokens =
-        measureBudget.estimate(BookPassService.Prompt) + measureBudget.estimate(sentPrompt);
-      const tightRepairContext = Suite.ThreeThousand + exactUsedTokens + Suite.RepairMarginTokens;
+        measureBudget.estimate(sentSystemPrompt) + measureBudget.estimate(sentPrompt);
+      const tightRepairContext = BookPassService.Settings.MaxTokensCap + exactUsedTokens + Suite.RepairMarginTokens;
       const repairBudgetCatalog = {
         /**
          * @returns {number}
@@ -1285,10 +1297,11 @@ describe(Rp33Suite.SuiteName, () => {
         force: true,
       });
 
+      const sentSystemPrompt = probeCalls[Suite.Zero].messages[Suite.Zero].content;
       const sentPrompt = probeCalls[Suite.Zero].messages[Suite.One].content;
       const measureBudget = RequestBudget.create({
         contextLength: null,
-        replyReserve: Suite.ThreeThousand,
+        replyReserve: BookPassService.Settings.MaxTokensCap,
         charsPerToken: RequestBudget.charsPerToken({ store, model: Suite.Models.BookPass }),
       });
       const baseRepairPrompt = FormatRepair.buildUserPrompt({
@@ -1305,7 +1318,7 @@ describe(Rp33Suite.SuiteName, () => {
         invalidOutput: Rp33Suite.EmptyText,
         originalUserPrompt: sentPrompt,
       });
-      const systemTokens = measureBudget.estimate(BookPassService.Prompt);
+      const systemTokens = measureBudget.estimate(sentSystemPrompt);
       const baseNeededTokens = systemTokens + measureBudget.estimate(baseRepairPrompt);
       const diagnosticNeededTokens = systemTokens + measureBudget.estimate(diagnosticRepairPrompt);
       assert.equal(diagnosticNeededTokens > baseNeededTokens, true);
@@ -1315,7 +1328,7 @@ describe(Rp33Suite.SuiteName, () => {
          * @returns {number}
          */
         contextLength() {
-          return Suite.ThreeThousand + baseNeededTokens;
+          return BookPassService.Settings.MaxTokensCap + baseNeededTokens;
         },
       };
       const { client, calls } = createFakeClient(
@@ -1480,79 +1493,77 @@ describe('RP #34 Task 2: BookPassService KNOWLEDGE DOMAINS & 4-tier scoped facts
   });
 });
 
-const Rp36BookPassSuite = Object.freeze({
-  SuiteName: 'RP #36 Task 2: BookPassService Hygiene, Scoped World State & Rollback',
+const Rp37BookPassSuite = Object.freeze({
+  SuiteName: 'RP #37 Task 1: Lean BookPass Prompt, Decoupled Budget & Strict Options',
   Zero: 0,
   One: 1,
   Two: 2,
-  Three: 3,
   ExpectedMaxTokensCap: 6500,
   ExpectedReasoningHeadroom: 8000,
-  TestSettingsAndPromptHygiene: 'pins 6500/8000 budgets, includes all 15 structured types, validates runForScene options strictly, and enforces anti-bloat and time-gated prompt rules',
-  TestScopedCrossSceneRetireAndRollback: 'injects scoped worldStateText excluding distant items, retires earlier-scene stale item/pact/fact citing closing scene #n, and rolls back on scene-break turn delete',
-  TestMigratedRedirectAndAbortGuard: 'redirects migrated belonging FACTS via BookPassRepair into === ITEMS and skips structured writes on pre-write abort',
-  TestStructuredOnlyWithNullBook: 'persists structured-only deltas and advances lastBookPassScene when no scribe_books row exists yet',
+  TestSettingsAndPromptHygiene: 'pins 6500/8000 budgets, omits removed world-state blocks, splits migrated vs legacy prompts, and rejects unknown options including removed snapshotTurnId',
+  TestCrossSceneFactRetire: 'retires earlier-scene stale facts citing closing scene #n without injecting ACTIVE ITEMS/RELATIONSHIPS/PACTS',
+  TestMigratedRedirectAndAbortGuard: 'rejects migrated belonging FACTS via BookPassRepair with lean World-State hint and aborts cleanly before persisting',
   TimeGatedPromptMarker: 'NEVER close a time-gated or conditional thread',
-  NoDuplicatePromptMarker: 'Never re-file any fact, item, relationship, or pact already present',
+  NoDuplicatePromptMarker: 'Never re-file any fact already present in LEDGER',
   AbilityAntiBloatPromptMarker: 'as ability, trait, or condition',
-  CrossSceneRetirePromptMarker: 'retire an earlier-scene stale item, pact, or fact',
-  ItemsBlockMarker: '=== ITEMS',
-  RelationsBlockMarker: '=== RELATIONS',
-  PactsBlockMarker: '=== PACTS',
-  WashStandItemName: '300 Silver Coins',
-  WashStandItemQty: '300 replicated silver coins',
-  WashStandPlaceRef: 'harbor-pier',
-  DistantItemName: 'Mountain Obsidian Idol',
-  DistantPlaceRef: 'mountain-citadel',
-  DistantPlaceLabel: 'Mountain Citadel',
-  PactSummary: 'Rowan will split the harbor tally with Mara at dusk',
+  CrossSceneRetirePromptMarker: 'retire an earlier-scene stale fact',
+  MigratedAuditorMarker: 'tracked by a separate World-State auditor; do not file belonging or relation in === FACTS',
+  RemovedPromptMarkers: Object.freeze([
+    '=== ITEMS',
+    '=== RELATIONS',
+    '=== PACTS',
+    'ACTIVE ITEMS',
+    'ACTIVE RELATIONSHIPS',
+    'ACTIVE PACTS',
+  ]),
+  MigratedForbidCategories: Object.freeze(['belonging', 'relation']),
   SceneTwoUserText: 'Rowan and Mara review the spent silver on Harbor Pier.',
-  SceneTwoAssistantText: 'Mara confirms the wash-stand coins are gone and the tally pact is settled.',
-  SceneThreeLocation: 'Upper Watchtower',
-  SceneThreeUserText: 'Rowan climbs to the Upper Watchtower.',
-  SceneThreeAssistantText: 'The harbor bell rings from below.',
-  CrossSceneRetireReply: [
+  SceneTwoAssistantText: 'Mara confirms her cloak has dried off completely.',
+  CrossSceneFactRetireReply: [
     '=== CHANGES',
     'F2 | Mara Kest | condition | ENDED: dried off before scene 2 ended | #6',
-    '=== ITEMS',
-    'REMOVE | I1 | status: consumed | split earlier and spent | #6',
-    '=== PACTS',
-    'END | P1 | status: fulfilled | tally split settled in scene 2 | #6',
   ].join('\n'),
   ForbiddenBelongingReply: [
     '=== FACTS',
-    'Rowan Vale | belonging | carries a brass tide-compass | #3',
+    'Rowan Vale | belonging | carries a brass tide-compass | #2',
   ].join('\n'),
-  RepairedItemReply: [
-    '=== ITEMS',
-    'ADD | Brass tide-compass | holder: Rowan Vale | heavy brass compass | #3',
+  RepairedCleanReply: '(none)',
+  RepairedValidFactReply: [
+    '=== FACTS',
+    'Rowan Vale | trait | always checks the tide tables before sailing | #2',
   ].join('\n'),
-  ActiveItemsHeading: 'ACTIVE ITEMS:',
-  ActivePactsHeading: 'ACTIVE PACTS:',
   LedgerHeading: 'LEDGER:',
-  NarratorName: 'Narrator',
-  BlankSnapshotTurnId: '   ',
-  NonStringSnapshotTurnId: 123,
+  RemovedSnapshotTurnId: 'turn-removed-snapshot',
   UnknownOptionKey: 'extraUnknownKey',
   SymbolOptionKey: Symbol('badBookPassOption'),
 });
 
-describe(Rp36BookPassSuite.SuiteName, () => {
-  it(Rp36BookPassSuite.TestSettingsAndPromptHygiene, async () => {
-    const suite = Rp36BookPassSuite;
+describe(Rp37BookPassSuite.SuiteName, () => {
+  it(Rp37BookPassSuite.TestSettingsAndPromptHygiene, async () => {
+    const suite = Rp37BookPassSuite;
     assert.equal(BookPassService.Settings.MaxTokensCap, suite.ExpectedMaxTokensCap);
     assert.equal(BookPassService.Settings.MaxReasoningHeadroom, suite.ExpectedReasoningHeadroom);
-    for (const structuredType of ScribeAnswer.StructuredTypes) {
-      assert.equal(BookPassService.Settings.AllowedTypes.includes(structuredType), true, structuredType);
-    }
 
-    assert.equal(BookPassService.Prompt.includes(suite.ItemsBlockMarker), true);
-    assert.equal(BookPassService.Prompt.includes(suite.RelationsBlockMarker), true);
-    assert.equal(BookPassService.Prompt.includes(suite.PactsBlockMarker), true);
-    assert.equal(BookPassService.Prompt.includes(suite.CrossSceneRetirePromptMarker), true);
-    assert.equal(BookPassService.Prompt.includes(suite.TimeGatedPromptMarker), true);
-    assert.equal(BookPassService.Prompt.includes(suite.NoDuplicatePromptMarker), true);
-    assert.equal(BookPassService.Prompt.includes(suite.AbilityAntiBloatPromptMarker), true);
+    const legacyPrompt = BookPassService.prompt();
+    const migratedPrompt = BookPassService.prompt({ forbidCategories: suite.MigratedForbidCategories });
+    assert.equal(BookPassService.Prompt, legacyPrompt);
+
+    for (const removedMarker of suite.RemovedPromptMarkers) {
+      assert.equal(legacyPrompt.includes(removedMarker), false, removedMarker);
+      assert.equal(migratedPrompt.includes(removedMarker), false, removedMarker);
+      for (const repairLine of BookPassService.Settings.RepairLines) {
+        assert.equal(repairLine.includes(removedMarker), false, removedMarker);
+      }
+    }
+    assert.equal(legacyPrompt.includes(suite.MigratedAuditorMarker), false);
+    assert.equal(migratedPrompt.includes(suite.MigratedAuditorMarker), true);
+    assert.equal(migratedPrompt.includes(suite.CrossSceneRetirePromptMarker), true);
+    assert.equal(migratedPrompt.includes(suite.TimeGatedPromptMarker), true);
+    assert.equal(migratedPrompt.includes(suite.NoDuplicatePromptMarker), true);
+    assert.equal(migratedPrompt.includes(suite.AbilityAntiBloatPromptMarker), true);
+
+    assert.throws(() => BookPassService.prompt({ [suite.UnknownOptionKey]: true }), TypeError);
+    assert.throws(() => BookPassService.prompt({ [suite.SymbolOptionKey]: true }), TypeError);
 
     const { store, campaign } = createSeededWorld();
     try {
@@ -1580,57 +1591,20 @@ describe(Rp36BookPassSuite.SuiteName, () => {
         () => bookPassService.runForScene({
           campaignId: campaign.id,
           sceneNumber: suite.One,
-          snapshotTurnId: suite.NonStringSnapshotTurnId,
+          snapshotTurnId: suite.RemovedSnapshotTurnId,
         }),
         TypeError,
-      );
-      await assert.rejects(
-        () => bookPassService.runForScene({
-          campaignId: campaign.id,
-          sceneNumber: suite.One,
-          snapshotTurnId: suite.BlankSnapshotTurnId,
-        }),
-        RangeError,
       );
     } finally {
       store.close();
     }
   });
 
-  it(Rp36BookPassSuite.TestScopedCrossSceneRetireAndRollback, async () => {
-    const suite = Rp36BookPassSuite;
-    const { store, campaign, rowan, mara, darius } = createSeededWorld();
+  it(Rp37BookPassSuite.TestCrossSceneFactRetire, async () => {
+    const suite = Rp37BookPassSuite;
+    const { store, campaign, rowan, mara } = createSeededWorld();
     try {
       const scribeService = await seedScribeBook(store, campaign.id);
-      const staleItem = store.worldState.createItem(campaign.id, {
-        name: suite.WashStandItemName,
-        quantityText: suite.WashStandItemQty,
-        holderKind: ItemHolderKind.Place,
-        holderRef: suite.WashStandPlaceRef,
-        holderLabel: Suite.LocationOne,
-      });
-      store.worldState.createItem(campaign.id, {
-        name: suite.DistantItemName,
-        holderKind: ItemHolderKind.Place,
-        holderRef: suite.DistantPlaceRef,
-        holderLabel: suite.DistantPlaceLabel,
-      });
-      store.worldState.createItem(campaign.id, {
-        name: suite.DistantItemName,
-        holderKind: ItemHolderKind.Character,
-        holderRef: darius.id,
-        holderLabel: darius.name,
-      });
-      const activePact = store.worldState.createPact(campaign.id, {
-        fromKind: EntityRefKind.Character,
-        fromRef: rowan.id,
-        fromLabel: rowan.name,
-        toKind: EntityRefKind.Character,
-        toRef: mara.id,
-        toLabel: mara.name,
-        summary: suite.PactSummary,
-      });
-
       const sceneTwoState = {
         ...store.getCampaign(campaign.id).sceneState,
         sceneNumber: suite.Two,
@@ -1674,93 +1648,42 @@ describe(Rp36BookPassSuite.SuiteName, () => {
         nextSceneState: sceneTwoState,
       });
 
-      const sceneThreeState = {
-        ...sceneTwoState,
-        sceneNumber: suite.Three,
-        location: suite.SceneThreeLocation,
-      };
-      const sceneBreakPair = store.commitTurnPair({
-        campaignId: campaign.id,
-        userTurn: {
-          mode: TurnMode.Normal,
-          rawText: suite.SceneThreeUserText,
-          sceneNumber: suite.Three,
-          witnessIds: [rowan.id],
-          sceneStateBefore: sceneTwoState,
-          sceneStateAfter: sceneThreeState,
-        },
-        userBeat: {
-          speakerType: SpeakerType.Player,
-          characterId: rowan.id,
-          speakerName: rowan.name,
-          text: suite.SceneThreeUserText,
-          witnessIds: [rowan.id],
-        },
-        assistantTurn: {
-          mode: TurnMode.Normal,
-          rawText: suite.SceneThreeAssistantText,
-          sceneNumber: suite.Three,
-          witnessIds: [rowan.id],
-          sceneStateBefore: sceneTwoState,
-          sceneStateAfter: sceneThreeState,
-        },
-        assistantBeats: [
-          {
-            speakerType: SpeakerType.Narrator,
-            characterId: null,
-            speakerName: suite.NarratorName,
-            text: suite.SceneThreeAssistantText,
-            witnessIds: [rowan.id],
-          },
-        ],
-        nextSceneState: sceneThreeState,
-      });
-
-      const { client, calls } = createFakeClient([suite.CrossSceneRetireReply], { store });
+      const { client, calls } = createFakeClient([suite.CrossSceneFactRetireReply], { store });
       const bookPassService = new BookPassService({ store, client, scribeService });
       const result = await bookPassService.runForScene({
         campaignId: campaign.id,
         sceneNumber: suite.Two,
         force: true,
-        snapshotTurnId: sceneBreakPair.assistantTurn.id,
       });
 
       assert.equal(result.ran, true);
-      assert.equal(result.operationsAdded, suite.Three);
+      assert.equal(result.operationsAdded, suite.One);
       assert.equal(result.factsEnded, suite.One);
 
+      const systemPrompt = calls[suite.Zero].messages[suite.Zero].content;
       const userPrompt = calls[suite.Zero].messages[suite.One].content;
-      const ledgerPos = userPrompt.indexOf(suite.LedgerHeading);
-      const itemsPos = userPrompt.indexOf(suite.ActiveItemsHeading);
-      const pactsPos = userPrompt.indexOf(suite.ActivePactsHeading);
-      assert.equal(itemsPos > ledgerPos, true);
-      assert.equal(pactsPos > itemsPos, true);
-      assert.equal(userPrompt.includes(staleItem.code), true);
-      assert.equal(userPrompt.includes(activePact.code), true);
-      assert.equal(userPrompt.includes(suite.DistantItemName), false);
+      assert.equal(systemPrompt.includes(suite.MigratedAuditorMarker), true);
+      assert.equal(userPrompt.includes(suite.LedgerHeading), true);
+      for (const removedMarker of suite.RemovedPromptMarkers) {
+        assert.equal(userPrompt.includes(removedMarker), false, removedMarker);
+      }
 
-      assert.equal(store.worldState.getItem(campaign.id, staleItem.code).status, ItemStatus.Consumed);
-      assert.equal(store.worldState.getPact(campaign.id, activePact.code).status, PactStatus.Fulfilled);
       const endedFact = scribeService.loadState(campaign.id).state.facts.find(
         (fact) => fact.id === Suite.Facts.FactTwoId,
       );
       assert.equal(endedFact.status, ScribeReplay.Status.Ended);
-
-      store.deleteLastAssistantTurn(campaign.id);
-      assert.equal(store.worldState.getItem(campaign.id, staleItem.code).status, ItemStatus.Active);
-      assert.equal(store.worldState.getPact(campaign.id, activePact.code).status, PactStatus.Active);
     } finally {
       store.close();
     }
   });
 
-  it(Rp36BookPassSuite.TestMigratedRedirectAndAbortGuard, async () => {
-    const suite = Rp36BookPassSuite;
+  it(Rp37BookPassSuite.TestMigratedRedirectAndAbortGuard, async () => {
+    const suite = Rp37BookPassSuite;
     const { store, campaign } = createSeededWorld();
     try {
       const scribeService = await seedScribeBook(store, campaign.id);
       const { client, calls } = createFakeClient(
-        [suite.ForbiddenBelongingReply, suite.RepairedItemReply],
+        [suite.ForbiddenBelongingReply, suite.RepairedCleanReply],
         { store },
       );
       const bookPassService = new BookPassService({ store, client, scribeService });
@@ -1770,11 +1693,13 @@ describe(Rp36BookPassSuite.SuiteName, () => {
         force: true,
       });
       assert.equal(repaired.ran, true);
-      assert.equal(repaired.operationsAdded, suite.One);
+      assert.equal(repaired.operationsAdded, suite.Zero);
       assert.equal(calls.length, suite.Two);
       const repairPrompt = calls[suite.One].messages[suite.One].content;
       assert.equal(repairPrompt.includes(ScribeRepairFeedback.Settings.MigratedCategoryHint), true);
-      assert.equal(store.worldState.listItems(campaign.id).total, suite.One);
+      for (const removedMarker of suite.RemovedPromptMarkers) {
+        assert.equal(repairPrompt.includes(removedMarker), false, removedMarker);
+      }
 
       const { store: abortStore, campaign: abortCamp } = createSeededWorld();
       try {
@@ -1786,7 +1711,7 @@ describe(Rp36BookPassSuite.SuiteName, () => {
            */
           async complete() {
             controller.abort();
-            return { text: suite.RepairedItemReply, truncated: false };
+            return { text: suite.RepairedValidFactReply, truncated: false };
           },
         };
         const abortBookPass = new BookPassService({
@@ -1803,35 +1728,10 @@ describe(Rp36BookPassSuite.SuiteName, () => {
           }),
           (error) => AbortError.is(error),
         );
-        assert.equal(abortStore.worldState.hasAnyRecords(abortCamp.id), false);
+        assert.equal(abortStore.getScribeBook(abortCamp.id).lastBookPassScene, suite.Zero);
       } finally {
         abortStore.close();
       }
-    } finally {
-      store.close();
-    }
-  });
-
-  it(Rp36BookPassSuite.TestStructuredOnlyWithNullBook, async () => {
-    const suite = Rp36BookPassSuite;
-    const { store, campaign } = createSeededWorld();
-    try {
-      assert.equal(store.getScribeBook(campaign.id), null);
-      const scribeService = new ScribeService({ store });
-      const { client, calls } = createFakeClient([suite.RepairedItemReply], { store });
-      const bookPassService = new BookPassService({ store, client, scribeService });
-
-      const result = await bookPassService.runForScene({
-        campaignId: campaign.id,
-        sceneNumber: suite.One,
-        force: true,
-      });
-
-      assert.equal(calls.length, suite.One);
-      assert.equal(result.ran, true);
-      assert.equal(result.operationsAdded, suite.One);
-      assert.equal(store.getScribeBook(campaign.id).lastBookPassScene, suite.One);
-      assert.equal(store.worldState.listItems(campaign.id).total, suite.One);
     } finally {
       store.close();
     }

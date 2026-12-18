@@ -1,7 +1,5 @@
 import { EncounterConfig } from '../store/EncounterConfig.mjs';
 import { WorldTemplate } from '../store/WorldTemplate.mjs';
-import { ItemStatus } from '../store/enums/ItemStatus.mjs';
-import { PactStatus } from '../store/enums/PactStatus.mjs';
 import { ScribeCategory } from './ScribeCategory.mjs';
 import { ScribeText } from './ScribeText.mjs';
 
@@ -28,40 +26,7 @@ export const ScribeAnswer = Object.freeze({
     ThreadClose: 'ThreadClose',
     Question: 'Question',
     Contradiction: 'Contradiction',
-    ItemAdd: 'ItemAdd',
-    ItemMove: 'ItemMove',
-    ItemSplit: 'ItemSplit',
-    ItemUpdate: 'ItemUpdate',
-    ItemRemove: 'ItemRemove',
-    ItemReveal: 'ItemReveal',
-    ItemConceal: 'ItemConceal',
-    RelationSet: 'RelationSet',
-    RelationReveal: 'RelationReveal',
-    RelationConceal: 'RelationConceal',
-    PactAdd: 'PactAdd',
-    PactUpdate: 'PactUpdate',
-    PactEnd: 'PactEnd',
-    PactReveal: 'PactReveal',
-    PactConceal: 'PactConceal',
   }),
-
-  StructuredTypes: Object.freeze([
-    'ItemAdd',
-    'ItemMove',
-    'ItemSplit',
-    'ItemUpdate',
-    'ItemRemove',
-    'ItemReveal',
-    'ItemConceal',
-    'RelationSet',
-    'RelationReveal',
-    'RelationConceal',
-    'PactAdd',
-    'PactUpdate',
-    'PactEnd',
-    'PactReveal',
-    'PactConceal',
-  ]),
 
   Reach: Object.freeze({
     Public: 'Public',
@@ -86,9 +51,6 @@ export const ScribeAnswer = Object.freeze({
     'THREADS',
     'QUESTIONS',
     'CONTRADICTIONS',
-    'ITEMS',
-    'RELATIONS',
-    'PACTS',
   ]),
 
   Settings: Object.freeze({
@@ -102,10 +64,6 @@ export const ScribeAnswer = Object.freeze({
     Nights: 'NIGHTS',
     Threads: 'THREADS',
     Questions: 'QUESTIONS',
-    Items: 'ITEMS',
-    Relations: 'RELATIONS',
-    Pacts: 'PACTS',
-    StructuredBlocks: Object.freeze(['ITEMS', 'RELATIONS', 'PACTS']),
     Nothing: '',
     Pipe: '|',
     Joiner: ' | ',
@@ -120,35 +78,7 @@ export const ScribeAnswer = Object.freeze({
     NarratorName: 'narrator',
     HiddenWord: 'hidden',
     SceneWord: 'scene',
-    PublicWord: 'public',
-    PlacePrefix: 'place:',
-    StoragePrefix: 'storage:',
-    BranchSeparator: ';;',
-    BranchPairSeparator: '::',
     StringType: 'string',
-    ItemActions: Object.freeze({
-      Add: 'ADD',
-      Move: 'MOVE',
-      Split: 'SPLIT',
-      Update: 'UPDATE',
-      Remove: 'REMOVE',
-      Reveal: 'REVEAL',
-      Conceal: 'CONCEAL',
-    }),
-    RelationActions: Object.freeze({
-      Set: 'SET',
-      Reveal: 'REVEAL',
-      Conceal: 'CONCEAL',
-    }),
-    PactActions: Object.freeze({
-      Add: 'ADD',
-      Update: 'UPDATE',
-      End: 'END',
-      Reveal: 'REVEAL',
-      Conceal: 'CONCEAL',
-    }),
-    RemovedItemStatuses: Object.freeze([ItemStatus.Consumed, ItemStatus.Destroyed, ItemStatus.Lost]),
-    EndedPactStatuses: Object.freeze([PactStatus.Fulfilled, PactStatus.Broken, PactStatus.Ended]),
     AllowedParseStoryOptionKeys: Object.freeze(['forbidCategories']),
     ParseStoryMessages: Object.freeze({
       TextType: 'text must be a string.',
@@ -174,7 +104,6 @@ export const ScribeAnswer = Object.freeze({
     One: 1,
     Two: 2,
     Three: 3,
-    Four: 4,
     SecondField: 1,
     ThirdField: 2,
     StatementStart: 3,
@@ -184,9 +113,6 @@ export const ScribeAnswer = Object.freeze({
     NameFields: 3,
     FactFields: 3,
     MinFactFieldsWithTrailingHidden: 4,
-    MinStructuredFields: 3,
-    MinStructuredFieldsWithTrailingHidden: 4,
-    SplitBranchCoreFields: 4,
     ChangeFields: 5,
     MinChangeTrailingFields: 4,
     ToldFields: 4,
@@ -436,62 +362,6 @@ export const ScribeAnswer = Object.freeze({
     get EntryId() {
       return /^(?:#\d+\s+)?["'“”‘’]?([FT]\d+)\.?["'“”‘’]?\.?(?:\s*\(\s*#\d+\s*\))?$/i;
     },
-
-    /**
-     * @returns {RegExp}
-     */
-    get ItemCode() {
-      return /^I([1-9]\d*)$/i;
-    },
-
-    /**
-     * @returns {RegExp}
-     */
-    get RelationCode() {
-      return /^R([1-9]\d*)$/i;
-    },
-
-    /**
-     * @returns {RegExp}
-     */
-    get PactCode() {
-      return /^P([1-9]\d*)$/i;
-    },
-
-    /**
-     * @returns {RegExp}
-     */
-    get HolderPrefix() {
-      return /^holder\s*:\s*([\s\S]+)$/i;
-    },
-
-    /**
-     * @returns {RegExp}
-     */
-    get RemainingPrefix() {
-      return /^remaining\s*:\s*([\s\S]*)$/i;
-    },
-
-    /**
-     * @returns {RegExp}
-     */
-    get IntoPrefix() {
-      return /^into\s*:\s*([\s\S]+)$/i;
-    },
-
-    /**
-     * @returns {RegExp}
-     */
-    get StatusPrefix() {
-      return /^status\s*:\s*([\s\S]+)$/i;
-    },
-
-    /**
-     * @returns {RegExp}
-     */
-    get SplitFallbackSeparator() {
-      return /;\s*(?=[^;]*::)/;
-    },
   }),
 
   /**
@@ -651,46 +521,6 @@ export const ScribeAnswer = Object.freeze({
         }
         return fields;
       }
-      if (settings.StructuredBlocks.includes(block) && fields.length >= settings.MinStructuredFields) {
-        const lastField = fields.at(settings.Last);
-        if (ScribeAnswer.citation(lastField) === null) {
-          const directMatch = ScribeAnswer.extractTrailingCitation(lastField);
-          if (directMatch !== null) {
-            return [...fields.slice(settings.Zero, settings.Last), directMatch.prefix, directMatch.citation];
-          }
-          const gluedHiddenMatch = ScribeAnswer.extractTrailingCitation(lastField, { allowTrailingScope: true });
-          if (
-            gluedHiddenMatch !== null &&
-            gluedHiddenMatch.trailingScope !== null &&
-            ScribeAnswer.bare(gluedHiddenMatch.trailingScope) === settings.HiddenWord
-          ) {
-            return [
-              ...fields.slice(settings.Zero, settings.Last),
-              gluedHiddenMatch.prefix,
-              gluedHiddenMatch.citation,
-              gluedHiddenMatch.trailingScope,
-            ];
-          }
-          if (
-            fields.length >= settings.MinStructuredFieldsWithTrailingHidden &&
-            ScribeAnswer.bare(lastField) === settings.HiddenWord
-          ) {
-            const target = fields.at(settings.Last - settings.One);
-            if (ScribeAnswer.citation(target) === null) {
-              const targetMatch = ScribeAnswer.extractTrailingCitation(target);
-              if (targetMatch !== null) {
-                return [
-                  ...fields.slice(settings.Zero, settings.Last - settings.One),
-                  targetMatch.prefix,
-                  targetMatch.citation,
-                  lastField,
-                ];
-              }
-            }
-          }
-        }
-        return fields;
-      }
       const fixedArityTrailing =
         (block === settings.Names && fields.length === settings.MinNameTrailingFields) ||
         (block === settings.Told && fields.length === settings.MinToldTrailingFields);
@@ -833,100 +663,6 @@ export const ScribeAnswer = Object.freeze({
       return null;
     }
     return fields.join(settings.Joiner);
-  },
-
-  /**
-   * @param {Array<string>} fields
-   * @param {boolean} allowHidden
-   * @returns {Readonly<{core: Array<string>, citationField: string | undefined, hidden: boolean}> | string}
-   */
-  extractStructuredTail(fields, allowHidden) {
-    const settings = ScribeAnswer.Settings;
-    const hiddenAfter =
-      allowHidden &&
-      fields.length > settings.Zero &&
-      ScribeAnswer.bare(fields.at(settings.Last)) === settings.HiddenWord;
-    const withoutTail = hiddenAfter ? fields.slice(settings.Zero, settings.Last) : fields;
-    if (withoutTail.length === settings.Zero) {
-      return ScribeAnswer.Reason.Shape;
-    }
-    const citationField = withoutTail.at(settings.Last);
-    const body = withoutTail.slice(settings.Zero, settings.Last);
-    const hiddenBefore =
-      allowHidden &&
-      body.length > settings.Zero &&
-      ScribeAnswer.bare(body.at(settings.Last)) === settings.HiddenWord;
-    if (hiddenBefore && hiddenAfter) {
-      return ScribeAnswer.Reason.Shape;
-    }
-    const core = hiddenBefore ? body.slice(settings.Zero, settings.Last) : body;
-    return Object.freeze({
-      core,
-      citationField,
-      hidden: hiddenBefore || hiddenAfter,
-    });
-  },
-
-  /**
-   * @param {string} rawHolder
-   * @returns {Readonly<{holder: string | null, reason: string | null}>}
-   */
-  parseHolderValue(rawHolder) {
-    const settings = ScribeAnswer.Settings;
-    const reasons = ScribeAnswer.Reason;
-    const trimmed = rawHolder.trim();
-    if (
-      trimmed.length === settings.Zero ||
-      !settings.HasContent.test(trimmed) ||
-      ScribeAnswer.bare(trimmed) === settings.HiddenWord
-    ) {
-      return Object.freeze({ holder: null, reason: reasons.Shape });
-    }
-    const lowered = trimmed.toLowerCase();
-    if (lowered.startsWith(settings.PlacePrefix)) {
-      const placeName = trimmed.slice(settings.PlacePrefix.length).trim();
-      if (!settings.HasContent.test(placeName)) {
-        return Object.freeze({ holder: null, reason: reasons.Shape });
-      }
-      return Object.freeze({ holder: `${settings.PlacePrefix}${placeName}`, reason: null });
-    }
-    if (lowered.startsWith(settings.StoragePrefix)) {
-      const remainder = trimmed.slice(settings.StoragePrefix.length).trim();
-      const separatorIndex = remainder.indexOf(settings.Colon);
-      if (separatorIndex <= settings.Zero) {
-        return Object.freeze({ holder: null, reason: reasons.Shape });
-      }
-      const ownerPart = remainder.slice(settings.Zero, separatorIndex).trim();
-      const containerPart = remainder.slice(separatorIndex + settings.One).trim();
-      const validatedOwner = ScribeAnswer.label(ownerPart);
-      if (validatedOwner === null) {
-        return Object.freeze({ holder: null, reason: reasons.Name });
-      }
-      if (!settings.HasContent.test(containerPart)) {
-        return Object.freeze({ holder: null, reason: reasons.Shape });
-      }
-      return Object.freeze({
-        holder: `${settings.StoragePrefix}${validatedOwner}${settings.Colon}${containerPart}`,
-        reason: null,
-      });
-    }
-    const label = ScribeAnswer.label(trimmed);
-    if (label === null) {
-      return Object.freeze({ holder: null, reason: reasons.Name });
-    }
-    return Object.freeze({ holder: label, reason: null });
-  },
-
-  /**
-   * @param {string} rawTarget
-   * @returns {string | null}
-   */
-  parseRevealTarget(rawTarget) {
-    const settings = ScribeAnswer.Settings;
-    if (ScribeAnswer.bare(rawTarget) === settings.PublicWord) {
-      return settings.PublicWord;
-    }
-    return ScribeAnswer.label(rawTarget);
   },
 
   Readers: Object.freeze({
@@ -1397,511 +1133,6 @@ export const ScribeAnswer = Object.freeze({
       const type = ScribeAnswer.Type.Contradiction;
       return Object.freeze({ type, position, said, earlier, before, entry, why });
     },
-
-    /**
-     * @param {Array<string>} fields
-     * @returns {object | string}
-     */
-    ITEMS(fields) {
-      const settings = ScribeAnswer.Settings;
-      const reasons = ScribeAnswer.Reason;
-      const types = ScribeAnswer.Type;
-      const actions = settings.ItemActions;
-      if (fields.length < settings.MinStructuredFields) {
-        return reasons.Shape;
-      }
-      const action = fields[settings.Zero].trim().toUpperCase();
-      const allowHidden = action === actions.Add;
-      const tail = ScribeAnswer.extractStructuredTail(fields, allowHidden);
-      if (typeof tail === settings.StringType) {
-        return tail;
-      }
-      const { core, citationField, hidden } = tail;
-
-      if (action === actions.Add) {
-        if (core.length < settings.Three) {
-          return reasons.Shape;
-        }
-        const name = ScribeAnswer.text([core[settings.SecondField]]);
-        const holderMatch = settings.HolderPrefix.exec(core[settings.ThirdField]);
-        if (name === null || holderMatch === null) {
-          return reasons.Shape;
-        }
-        const parsedHolder = ScribeAnswer.parseHolderValue(holderMatch[settings.One]);
-        if (parsedHolder.reason !== null) {
-          return parsedHolder.reason;
-        }
-        const notes = core.length > settings.Three
-          ? ScribeAnswer.text(core.slice(settings.StatementStart))
-          : settings.Nothing;
-        if (notes === null) {
-          return reasons.Shape;
-        }
-        const cited = citationField === undefined ? null : ScribeAnswer.citation(citationField);
-        if (cited === null) {
-          return reasons.Citation;
-        }
-        return Object.freeze({
-          type: types.ItemAdd,
-          name,
-          holder: parsedHolder.holder,
-          notes,
-          hidden,
-          position: cited.first,
-        });
-      }
-
-      if (action === actions.Move) {
-        if (core.length < settings.Three || !settings.ItemCode.test(core[settings.SecondField])) {
-          return reasons.Shape;
-        }
-        const holderMatch = settings.HolderPrefix.exec(core[settings.ThirdField]);
-        if (holderMatch === null) {
-          return reasons.Shape;
-        }
-        const parsedHolder = ScribeAnswer.parseHolderValue(holderMatch[settings.One]);
-        if (parsedHolder.reason !== null) {
-          return parsedHolder.reason;
-        }
-        const notes = core.length > settings.Three
-          ? ScribeAnswer.text(core.slice(settings.StatementStart))
-          : settings.Nothing;
-        if (notes === null) {
-          return reasons.Shape;
-        }
-        const cited = citationField === undefined ? null : ScribeAnswer.citation(citationField);
-        if (cited === null) {
-          return reasons.Citation;
-        }
-        return Object.freeze({
-          type: types.ItemMove,
-          code: core[settings.SecondField].toUpperCase(),
-          holder: parsedHolder.holder,
-          notes,
-          position: cited.first,
-        });
-      }
-
-      if (action === actions.Split) {
-        if (core.length !== settings.SplitBranchCoreFields || !settings.ItemCode.test(core[settings.SecondField])) {
-          return reasons.Shape;
-        }
-        const remainingMatch = settings.RemainingPrefix.exec(core[settings.ThirdField]);
-        const intoMatch = settings.IntoPrefix.exec(core[settings.StatementStart]);
-        if (remainingMatch === null || intoMatch === null) {
-          return reasons.Shape;
-        }
-        const remaining = ScribeAnswer.text([remainingMatch[settings.One].trim()]);
-        const rawInto = intoMatch[settings.One].trim();
-        if (remaining === null || !settings.HasContent.test(rawInto)) {
-          return reasons.Shape;
-        }
-        const rawBranches = rawInto.includes(settings.BranchSeparator)
-          ? rawInto.split(settings.BranchSeparator)
-          : rawInto.split(settings.SplitFallbackSeparator);
-        const branches = [];
-        for (const rawBranch of rawBranches) {
-          const trimmedBranch = rawBranch.trim();
-          const pairIndex = trimmedBranch.indexOf(settings.BranchPairSeparator);
-          if (
-            pairIndex <= settings.Zero ||
-            trimmedBranch.indexOf(settings.BranchPairSeparator, pairIndex + settings.BranchPairSeparator.length) !== settings.NotFound
-          ) {
-            return reasons.Shape;
-          }
-          const rawBranchHolder = trimmedBranch.slice(settings.Zero, pairIndex).trim();
-          const rawBranchNotes = trimmedBranch.slice(pairIndex + settings.BranchPairSeparator.length).trim();
-          const parsedHolder = ScribeAnswer.parseHolderValue(rawBranchHolder);
-          if (parsedHolder.reason !== null) {
-            return parsedHolder.reason;
-          }
-          const branchNotes = ScribeAnswer.text([rawBranchNotes]);
-          if (branchNotes === null) {
-            return reasons.Shape;
-          }
-          branches.push(Object.freeze({ holder: parsedHolder.holder, notes: branchNotes }));
-        }
-        if (branches.length === settings.Zero) {
-          return reasons.Shape;
-        }
-        const cited = citationField === undefined ? null : ScribeAnswer.citation(citationField);
-        if (cited === null) {
-          return reasons.Citation;
-        }
-        return Object.freeze({
-          type: types.ItemSplit,
-          code: core[settings.SecondField].toUpperCase(),
-          remaining,
-          branches: Object.freeze(branches),
-          position: cited.first,
-        });
-      }
-
-      if (action === actions.Update) {
-        if (core.length < settings.Three || !settings.ItemCode.test(core[settings.SecondField])) {
-          return reasons.Shape;
-        }
-        const notes = ScribeAnswer.text(core.slice(settings.ThirdField));
-        if (notes === null) {
-          return reasons.Shape;
-        }
-        const cited = citationField === undefined ? null : ScribeAnswer.citation(citationField);
-        if (cited === null) {
-          return reasons.Citation;
-        }
-        return Object.freeze({
-          type: types.ItemUpdate,
-          code: core[settings.SecondField].toUpperCase(),
-          notes,
-          position: cited.first,
-        });
-      }
-
-      if (action === actions.Remove) {
-        if (core.length < settings.Three || !settings.ItemCode.test(core[settings.SecondField])) {
-          return reasons.Shape;
-        }
-        const statusMatch = settings.StatusPrefix.exec(core[settings.ThirdField]);
-        if (statusMatch === null) {
-          return reasons.Shape;
-        }
-        const status = statusMatch[settings.One].trim().toLowerCase();
-        if (!settings.RemovedItemStatuses.includes(status)) {
-          return reasons.Shape;
-        }
-        const reason = core.length > settings.Three
-          ? ScribeAnswer.text(core.slice(settings.StatementStart))
-          : settings.Nothing;
-        if (reason === null) {
-          return reasons.Shape;
-        }
-        const cited = citationField === undefined ? null : ScribeAnswer.citation(citationField);
-        if (cited === null) {
-          return reasons.Citation;
-        }
-        return Object.freeze({
-          type: types.ItemRemove,
-          code: core[settings.SecondField].toUpperCase(),
-          status,
-          reason,
-          position: cited.first,
-        });
-      }
-
-      if (action === actions.Reveal) {
-        if (core.length !== settings.Three || !settings.ItemCode.test(core[settings.SecondField])) {
-          return reasons.Shape;
-        }
-        const target = ScribeAnswer.parseRevealTarget(core[settings.ThirdField]);
-        if (target === null) {
-          return reasons.Name;
-        }
-        const cited = citationField === undefined ? null : ScribeAnswer.citation(citationField);
-        if (cited === null) {
-          return reasons.Citation;
-        }
-        return Object.freeze({
-          type: types.ItemReveal,
-          code: core[settings.SecondField].toUpperCase(),
-          target,
-          position: cited.first,
-        });
-      }
-
-      if (action === actions.Conceal) {
-        if (core.length < settings.Three || !settings.ItemCode.test(core[settings.SecondField])) {
-          return reasons.Shape;
-        }
-        const reason = ScribeAnswer.text(core.slice(settings.ThirdField));
-        if (reason === null) {
-          return reasons.Shape;
-        }
-        const cited = citationField === undefined ? null : ScribeAnswer.citation(citationField);
-        if (cited === null) {
-          return reasons.Citation;
-        }
-        return Object.freeze({
-          type: types.ItemConceal,
-          code: core[settings.SecondField].toUpperCase(),
-          reason,
-          position: cited.first,
-        });
-      }
-
-      return reasons.Shape;
-    },
-
-    /**
-     * @param {Array<string>} fields
-     * @returns {object | string}
-     */
-    RELATIONS(fields) {
-      const settings = ScribeAnswer.Settings;
-      const reasons = ScribeAnswer.Reason;
-      const types = ScribeAnswer.Type;
-      const actions = settings.RelationActions;
-      if (fields.length < settings.MinStructuredFields) {
-        return reasons.Shape;
-      }
-      const action = fields[settings.Zero].trim().toUpperCase();
-      const allowHidden = action === actions.Set;
-      const tail = ScribeAnswer.extractStructuredTail(fields, allowHidden);
-      if (typeof tail === settings.StringType) {
-        return tail;
-      }
-      const { core, citationField, hidden } = tail;
-
-      if (action === actions.Set) {
-        if (core.length < settings.Four) {
-          return reasons.Shape;
-        }
-        const stance = ScribeAnswer.text(core.slice(settings.StatementStart));
-        if (stance === null) {
-          return reasons.Shape;
-        }
-        const from = ScribeAnswer.label(core[settings.SecondField]);
-        const to = ScribeAnswer.label(core[settings.ThirdField]);
-        if (from === null || to === null) {
-          return reasons.Name;
-        }
-        const cited = citationField === undefined ? null : ScribeAnswer.citation(citationField);
-        if (cited === null) {
-          return reasons.Citation;
-        }
-        return Object.freeze({
-          type: types.RelationSet,
-          from,
-          to,
-          stance,
-          hidden,
-          position: cited.first,
-        });
-      }
-
-      if (action === actions.Reveal) {
-        if (core.length === settings.Three && settings.RelationCode.test(core[settings.SecondField])) {
-          const target = ScribeAnswer.parseRevealTarget(core[settings.ThirdField]);
-          if (target === null) {
-            return reasons.Name;
-          }
-          const cited = citationField === undefined ? null : ScribeAnswer.citation(citationField);
-          if (cited === null) {
-            return reasons.Citation;
-          }
-          return Object.freeze({
-            type: types.RelationReveal,
-            code: core[settings.SecondField].toUpperCase(),
-            target,
-            position: cited.first,
-          });
-        }
-        if (core.length === settings.Four && !settings.RelationCode.test(core[settings.SecondField])) {
-          const from = ScribeAnswer.label(core[settings.SecondField]);
-          const to = ScribeAnswer.label(core[settings.ThirdField]);
-          const target = ScribeAnswer.parseRevealTarget(core[settings.StatementStart]);
-          if (from === null || to === null || target === null) {
-            return reasons.Name;
-          }
-          const cited = citationField === undefined ? null : ScribeAnswer.citation(citationField);
-          if (cited === null) {
-            return reasons.Citation;
-          }
-          return Object.freeze({
-            type: types.RelationReveal,
-            from,
-            to,
-            target,
-            position: cited.first,
-          });
-        }
-        return reasons.Shape;
-      }
-
-      if (action === actions.Conceal) {
-        if (core.length >= settings.Three && settings.RelationCode.test(core[settings.SecondField])) {
-          const reason = ScribeAnswer.text(core.slice(settings.ThirdField));
-          if (reason === null) {
-            return reasons.Shape;
-          }
-          const cited = citationField === undefined ? null : ScribeAnswer.citation(citationField);
-          if (cited === null) {
-            return reasons.Citation;
-          }
-          return Object.freeze({
-            type: types.RelationConceal,
-            code: core[settings.SecondField].toUpperCase(),
-            reason,
-            position: cited.first,
-          });
-        }
-        if (core.length >= settings.Four && !settings.RelationCode.test(core[settings.SecondField])) {
-          const reason = ScribeAnswer.text(core.slice(settings.StatementStart));
-          if (reason === null) {
-            return reasons.Shape;
-          }
-          const from = ScribeAnswer.label(core[settings.SecondField]);
-          const to = ScribeAnswer.label(core[settings.ThirdField]);
-          if (from === null || to === null) {
-            return reasons.Name;
-          }
-          const cited = citationField === undefined ? null : ScribeAnswer.citation(citationField);
-          if (cited === null) {
-            return reasons.Citation;
-          }
-          return Object.freeze({
-            type: types.RelationConceal,
-            from,
-            to,
-            reason,
-            position: cited.first,
-          });
-        }
-        return reasons.Shape;
-      }
-
-      return reasons.Shape;
-    },
-
-    /**
-     * @param {Array<string>} fields
-     * @returns {object | string}
-     */
-    PACTS(fields) {
-      const settings = ScribeAnswer.Settings;
-      const reasons = ScribeAnswer.Reason;
-      const types = ScribeAnswer.Type;
-      const actions = settings.PactActions;
-      if (fields.length < settings.MinStructuredFields) {
-        return reasons.Shape;
-      }
-      const action = fields[settings.Zero].trim().toUpperCase();
-      const allowHidden = action === actions.Add;
-      const tail = ScribeAnswer.extractStructuredTail(fields, allowHidden);
-      if (typeof tail === settings.StringType) {
-        return tail;
-      }
-      const { core, citationField, hidden } = tail;
-
-      if (action === actions.Add) {
-        if (core.length < settings.Four) {
-          return reasons.Shape;
-        }
-        const summary = ScribeAnswer.text(core.slice(settings.StatementStart));
-        if (summary === null) {
-          return reasons.Shape;
-        }
-        const from = ScribeAnswer.label(core[settings.SecondField]);
-        const to = ScribeAnswer.label(core[settings.ThirdField]);
-        if (from === null || to === null) {
-          return reasons.Name;
-        }
-        const cited = citationField === undefined ? null : ScribeAnswer.citation(citationField);
-        if (cited === null) {
-          return reasons.Citation;
-        }
-        return Object.freeze({
-          type: types.PactAdd,
-          from,
-          to,
-          summary,
-          hidden,
-          position: cited.first,
-        });
-      }
-
-      if (action === actions.Update) {
-        if (core.length < settings.Three || !settings.PactCode.test(core[settings.SecondField])) {
-          return reasons.Shape;
-        }
-        const summary = ScribeAnswer.text(core.slice(settings.ThirdField));
-        if (summary === null) {
-          return reasons.Shape;
-        }
-        const cited = citationField === undefined ? null : ScribeAnswer.citation(citationField);
-        if (cited === null) {
-          return reasons.Citation;
-        }
-        return Object.freeze({
-          type: types.PactUpdate,
-          code: core[settings.SecondField].toUpperCase(),
-          summary,
-          position: cited.first,
-        });
-      }
-
-      if (action === actions.End) {
-        if (core.length < settings.Three || !settings.PactCode.test(core[settings.SecondField])) {
-          return reasons.Shape;
-        }
-        const statusMatch = settings.StatusPrefix.exec(core[settings.ThirdField]);
-        if (statusMatch === null) {
-          return reasons.Shape;
-        }
-        const status = statusMatch[settings.One].trim().toLowerCase();
-        if (!settings.EndedPactStatuses.includes(status)) {
-          return reasons.Shape;
-        }
-        const reason = core.length > settings.Three
-          ? ScribeAnswer.text(core.slice(settings.StatementStart))
-          : settings.Nothing;
-        if (reason === null) {
-          return reasons.Shape;
-        }
-        const cited = citationField === undefined ? null : ScribeAnswer.citation(citationField);
-        if (cited === null) {
-          return reasons.Citation;
-        }
-        return Object.freeze({
-          type: types.PactEnd,
-          code: core[settings.SecondField].toUpperCase(),
-          status,
-          reason,
-          position: cited.first,
-        });
-      }
-
-      if (action === actions.Reveal) {
-        if (core.length !== settings.Three || !settings.PactCode.test(core[settings.SecondField])) {
-          return reasons.Shape;
-        }
-        const target = ScribeAnswer.parseRevealTarget(core[settings.ThirdField]);
-        if (target === null) {
-          return reasons.Name;
-        }
-        const cited = citationField === undefined ? null : ScribeAnswer.citation(citationField);
-        if (cited === null) {
-          return reasons.Citation;
-        }
-        return Object.freeze({
-          type: types.PactReveal,
-          code: core[settings.SecondField].toUpperCase(),
-          target,
-          position: cited.first,
-        });
-      }
-
-      if (action === actions.Conceal) {
-        if (core.length < settings.Three || !settings.PactCode.test(core[settings.SecondField])) {
-          return reasons.Shape;
-        }
-        const reason = ScribeAnswer.text(core.slice(settings.ThirdField));
-        if (reason === null) {
-          return reasons.Shape;
-        }
-        const cited = citationField === undefined ? null : ScribeAnswer.citation(citationField);
-        if (cited === null) {
-          return reasons.Citation;
-        }
-        return Object.freeze({
-          type: types.PactConceal,
-          code: core[settings.SecondField].toUpperCase(),
-          reason,
-          position: cited.first,
-        });
-      }
-
-      return reasons.Shape;
-    },
   }),
 
   /**
@@ -2059,14 +1290,10 @@ export const ScribeAnswer = Object.freeze({
         const fields =
           ScribeAnswer.extractFields(block, ScribeAnswer.cleanLine(line)) ??
           line.split(settings.Pipe).map((segment) => segment.trim());
-        const hasTrailingHiddenOnStructured =
-          settings.StructuredBlocks.includes(block) &&
-          ScribeAnswer.bare(fields.at(settings.Last)) === settings.HiddenWord;
         const field =
           block === settings.Nights
             ? fields[settings.Zero].split(settings.Colon)[settings.Zero]
-            : (block === settings.Facts && ScribeAnswer.isValidScopeField(fields.at(settings.Last))) ||
-                hasTrailingHiddenOnStructured
+            : block === settings.Facts && ScribeAnswer.isValidScopeField(fields.at(settings.Last))
               ? fields.at(settings.Last - settings.One)
               : fields.at(settings.Last);
         const cited = operation.position && field ? ScribeAnswer.citation(field) : null;

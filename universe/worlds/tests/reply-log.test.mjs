@@ -106,7 +106,15 @@ const REPLY_LOG_SUITE = Object.freeze({
   LongReplyPayload: 'A'.repeat(180),
   ExpectedRecordTypeValues: Object.freeze(['call', 'turn']),
   ExpectedTurnStatusValues: Object.freeze(['committed', 'failed', 'aborted']),
-  ExpectedActionCount: 37,
+  ExpectedActionCount: 43,
+  ExpectedWorldStateActionLabels: Object.freeze([
+    Object.freeze([ReplyLogAction.WorldStateExtract, 'world_state_extract', 'World-State Extract']),
+    Object.freeze([ReplyLogAction.WorldStateExtractRepair, 'world_state_extract_repair', 'World-State Extract Repair']),
+    Object.freeze([ReplyLogAction.WorldStateAudit, 'world_state_audit', 'World-State Audit']),
+    Object.freeze([ReplyLogAction.WorldStateAuditRepair, 'world_state_audit_repair', 'World-State Audit Repair']),
+    Object.freeze([ReplyLogAction.WorldStateMigration, 'world_state_migration', 'World-State Migration']),
+    Object.freeze([ReplyLogAction.WorldStateMigrationRepair, 'world_state_migration_repair', 'World-State Migration Repair']),
+  ]),
   DegenerateRetryLabel: 'Degenerate Retry',
   DegenerateFallbackLabel: 'Degenerate Fallback',
   RegenerateBeatLabel: 'Regenerate Beat',
@@ -180,6 +188,11 @@ describe('ReplyLog enums', () => {
     assert.equal(ReplyLogAction.AllValues.length, suite.ExpectedActionCount);
     for (const validAction of ReplyLogAction.AllValues) {
       assert.equal(typeof ReplyLogAction.label(validAction), ReplyLog.Settings.TypeNames.String);
+    }
+    for (const [enumValue, expectedWireValue, expectedLabel] of suite.ExpectedWorldStateActionLabels) {
+      assert.equal(enumValue, expectedWireValue);
+      assert.equal(ReplyLogAction.AllValues.includes(enumValue), true);
+      assert.equal(ReplyLogAction.label(enumValue), expectedLabel);
     }
 
     assert.equal(Object.isFrozen(ReplyLogTurnStatus), true);

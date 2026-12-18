@@ -13,7 +13,7 @@ import { RuleDefaults } from './RuleDefaults.mjs';
 import { SceneStyle } from './enums/SceneStyle.mjs';
 
 export class SchemaUpgrades {
-  static Latest = 24;
+  static Latest = 25;
 
   static Settings = Object.freeze({
     SceneStylesKey: 'sceneStyles',
@@ -495,6 +495,15 @@ export class SchemaUpgrades {
     SelectCampaignMigrationRowsSql: 'SELECT id, created_at, world_state_migrated_at FROM campaigns',
     SelectScribeBookByCampaignSql: 'SELECT book_json FROM scribe_books WHERE campaign_id = ?',
     UpdateCampaignMigratedAtSql: 'UPDATE campaigns SET world_state_migrated_at = ? WHERE id = ?',
+    WorldStateLastTurnSeqColumn: 'world_state_last_turn_seq',
+    AddCampaignWorldStateLastTurnSeqSql:
+      'ALTER TABLE campaigns ADD COLUMN world_state_last_turn_seq INTEGER NOT NULL DEFAULT 0 CHECK (world_state_last_turn_seq >= 0)',
+    BackfillCampaignWorldStateLastTurnSeqSql: `UPDATE campaigns
+      SET world_state_last_turn_seq = COALESCE(
+        (SELECT last_turn_seq FROM scribe_books WHERE scribe_books.campaign_id = campaigns.id),
+        0
+      )
+      WHERE world_state_last_turn_seq = 0`,
   });
 
   static steps = Object.freeze([
@@ -1478,6 +1487,27 @@ export class SchemaUpgrades {
           }
           if (!hasLegacyFacts) {
             updateMigratedStmt.run(campaignRow.created_at, campaignRow.id);
+          }
+        }
+      },
+    }),
+    Object.freeze({
+      version: 25,
+
+      /**
+       * @param {import('node:sqlite').DatabaseSync} db
+       * @returns {void}
+       * @throws {Error}
+       */
+      apply(db) {
+        const settings = SchemaUpgrades.Settings;
+        if (!SchemaUpgrades.hasTable(db, settings.CampaignsTable)) {
+          return;
+        }
+        if (!SchemaUpgrades.hasColumn(db, settings.CampaignsTable, settings.WorldStateLastTurnSeqColumn)) {
+          db.exec(settings.AddCampaignWorldStateLastTurnSeqSql);
+          if (SchemaUpgrades.hasTable(db, settings.ScribeBooksTable)) {
+            db.exec(settings.BackfillCampaignWorldStateLastTurnSeqSql);
           }
         }
       },

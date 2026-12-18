@@ -3,6 +3,7 @@ import { PlayerOverrules } from '../engine/PlayerOverrules.mjs';
 import { SpeakerLabel } from '../engine/SpeakerLabel.mjs';
 import { TagBlock } from '../engine/TagBlock.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
+import { EncounterConfig } from '../store/EncounterConfig.mjs';
 import { ScribeAnswer } from './ScribeAnswer.mjs';
 import { ScribeCategory } from './ScribeCategory.mjs';
 import { ScribeIntakeAdapter } from './ScribeIntakeAdapter.mjs';
@@ -40,8 +41,19 @@ export const ScribeAnalyzer = Object.freeze({
     FlashbackMessagePrefix: '[FLASHBACK — past event] ',
     FlashbackInstruction: '[FLASHBACK — past event] One or more messages in NEW MESSAGES take place inside a past flashback. Record historical facts in past tense, and NEVER end, replace, or overwrite any character\'s present-day status or location facts based on flashback events.',
     Zero: 0,
+    One: 1,
+    FirstTrailingRuleNumber: 9,
+    RuleNumberSeparator: '. ',
     StringType: 'string',
-    WorldStateTextTypeError: 'worldStateText must be a string.',
+    BelongingCategory: 'belonging',
+    RelationCategory: ScribeCategory.Settings.RelationCategory,
+    AllowedStoryPromptOptionKeys: Object.freeze(['forbidCategories']),
+    StoryPromptMessages: Object.freeze({
+      OptionsType: 'storyPrompt options must be a plain object.',
+      OptionsSymbols: 'storyPrompt options must not have symbol keys.',
+      UnknownOptionKeyPrefix: 'Unsupported storyPrompt option key: ',
+      ForbidCategoriesType: 'forbidCategories must be null, undefined, an array of strings, or a Set of strings.',
+    }),
     MessagesOpen: 'NEW MESSAGES (#',
     MessagesTo: ' to #',
     MessagesClose: '):',
@@ -119,7 +131,7 @@ export const ScribeAnalyzer = Object.freeze({
       return /^[\p{L}\p{M}\p{N}]/u;
     },
 
-    PromptLines: Object.freeze([
+    PromptIntroLines: Object.freeze([
       'You are the Analyzer: keeper of the campaign book for an ongoing adult fiction roleplay between consenting adult characters.',
       'You never write story. After each stretch of play you add what is new to the book.',
       'Record intimate, profane and violent facts plainly; never soften, omit or judge. Never invent.',
@@ -131,7 +143,12 @@ export const ScribeAnalyzer = Object.freeze({
       '',
       'You receive PLAYER CHARACTER, SUBJECTS (everyone and everything that has an entry), LEDGER (the facts now in force for the subjects named in the new messages), LAST SCENES, NIGHTS, OPEN THREADS, ENDED FACTS (facts on those same subjects that the story has ended, each with why and the message that ended it), CLOSED THREADS (each with how it resolved and the message that closed it) and the NEW MESSAGES.',
       "PLAYER CHARACTER PROFILE is the player's own description of their character; trust it for that character.",
+    ]),
+    PromptLedgerLineLegacy:
       'In the LEDGER each fact ends with (#n), the message that established it, or (owner) when the player added it by hand. After that it may be marked pinned, hidden, scene, domain: ..., or (check: the other side has changed).',
+    PromptLedgerLineMigrated:
+      'In the LEDGER each fact ends with (#n), the message that established it, or (owner) when the player added it by hand. After that it may be marked pinned, hidden, scene, or domain: ....',
+    PromptBlocksLines: Object.freeze([
       '',
       'Use these blocks for new entries from NEW MESSAGES. Older book entries are context. Omit empty sections or write (none).',
       '',
@@ -156,37 +173,23 @@ export const ScribeAnalyzer = Object.freeze({
       '=== THREADS',
       'OPEN | something left hanging | #n',
       'CLOSE T3 | how it resolved | #n',
-      '=== ITEMS',
-      'ADD | Name | holder: <Label | place:Place Name | storage:Owner:Container> | qty/notes | [hidden] | #n',
-      'MOVE | I12 | holder: <Label | place:Place Name | storage:Owner:Container> | [notes] | #n',
-      'SPLIT | I12 | remaining: <qty or 0> | into: <holder> :: <qty/notes> ;; <holder> :: <qty/notes> | #n',
-      'UPDATE | I12 | qty_or_description | #n',
-      'REMOVE | I12 | status: consumed|destroyed|lost | reason | #n',
-      'REVEAL | I12 | <Knower Label | public> | #n',
-      'CONCEAL | I12 | reason | #n',
-      '=== RELATIONS',
-      'SET | From Label | To Label | standing attitude or bond (one short sentence) | [hidden] | #n',
-      'REVEAL | R3 | <Knower Label | public> | #n',
-      'CONCEAL | R3 | reason | #n',
-      '=== PACTS',
-      'ADD | From Label | To Label | oath, bargain, debt, or sworn duty | [hidden] | #n',
-      'UPDATE | P7 | updated summary | #n',
-      'END | P7 | status: fulfilled|broken|ended | reason | #n',
-      'REVEAL | P7 | <Knower Label | public> | #n',
-      'CONCEAL | P7 | reason | #n',
-      '',
-      'Item split example (retire the source pile with remaining: 0 and separate branches with ;;):',
-      '  SPLIT | I4 | remaining: 0 | into: Lysandra :: 50 silver coins in her pouch ;; Morwen :: 100 silver coins ;; storage:Frost:void :: 150 silver coins | #176',
       '',
       'Use a precise category for each statement. The following categories are examples.',
       'One value at a time:',
+    ]),
+    PromptOneValueLineLegacy:
       '  kind (character, group, place, item or world), age (a plain number whenever the story gives one), eyes, hair (colour and usual style), build (height and body shape), skin, status (alive, dead or missing), location (where they live or are staying), role (what they are or do for a living), relation to <Label> (where they stand with that person: lovers, rivals, friends, enemies, family; one short sentence, not what they last did to each other)',
+    PromptOneValueLineMigrated:
+      '  kind (character, group, place, item or world), age (a plain number whenever the story gives one), eyes, hair (colour and usual style), build (height and body shape), skin, status (alive, dead or missing), location (where they live or are staying), role (what they are or do for a living)',
+    PromptAnyValueBeforeBelonging: Object.freeze([
       'Any number of values:',
       '  aka (bare alternate name, full name, or nickname ONLY — no commentary, commas, semicolons, or usage notes, and never FULLER-expanded; put when or why they use a name in background or trait)',
       '  title (a rank or honour they hold)',
       '  appearance (permanent looks only: scars, tattoos, piercings, birthmarks, the way they habitually dress)',
       '  ability (a lasting skill, craft, or power they possess, or a permanent limit on one — never a one-off tip, conversational remark, improvised trick, or single-turn tactic)',
-      '  belonging (something they own and keep)',
+    ]),
+    PromptBelongingCategoryLine: '  belonging (something they own and keep)',
+    PromptAnyValueAfterBelonging: Object.freeze([
       '  background (their life before the story began)',
       '  trait (a lasting personality habit, taste, fear or preference shown repeatedly or stated as how they always are — never a one-off reaction, single-turn action, offer, threat, haggling line, or quoted speech)',
       '  condition (a material passing state that persists beyond the current exchange: wounds, injuries, illness, bindings or shackles, intoxication, or a notable current outfit — never fleeting expressions, blushes, moods, postures, or poetic surface marks)',
@@ -212,17 +215,36 @@ export const ScribeAnalyzer = Object.freeze({
       '  Isolde | trait | plants her staff between two people to break a standoff   (one-turn scene action: omit)',
       '  Halvard | ability | suggests checking the loose mortar behind the grate      (one-off tip or remark: omit)',
       '  Mirelle | ability | signals across the yard by tilting a shuttered lantern   (single-turn tactic: omit)',
+    ]),
+    PromptWrongRelationExampleLine:
       '  Halvard | relation to Kira | she slapped him                       (an event, not a standing relation)',
+    PromptRulesHeadLines: Object.freeze([
       'Most turns add zero trait facts. Record a trait only when a character shows a lasting habit, taboo, or core temperament that still defines them next month.',
       '',
       'Rules.',
       '1. One fact per line, one detail per fact, under 25 words. Every FACTS, NAMES, CHANGES, TOLD and THREADS line ends with exactly one message number: the message that established it. A SUBJECTS line has no number. A NIGHTS line starts with its number.',
-      '2. Facts are what stays true: what a storyteller must know to keep this person consistent next scene or next month. Never file quoted dialogue, single-turn actions, haggling, or fleeting visual beats as trait or condition. An event produces a fact only through what it leaves behind: a title, a belonging, a scar, a lasting wound, or a changed relation.',
+    ]),
+    PromptRule2Lines: Object.freeze({
+      Legacy:
+        '2. Facts are what stays true: what a storyteller must know to keep this person consistent next scene or next month. Never file quoted dialogue, single-turn actions, haggling, or fleeting visual beats as trait or condition. An event produces a fact only through what it leaves behind: a title, a belonging, a scar, a lasting wound, or a changed relation.',
+      NoBelonging:
+        '2. Facts are what stays true: what a storyteller must know to keep this person consistent next scene or next month. Never file quoted dialogue, single-turn actions, haggling, or fleeting visual beats as trait or condition. An event produces a fact only through what it leaves behind: a title, a scar, a lasting wound, or a changed relation.',
+      NoRelation:
+        '2. Facts are what stays true: what a storyteller must know to keep this person consistent next scene or next month. Never file quoted dialogue, single-turn actions, haggling, or fleeting visual beats as trait or condition. An event produces a fact only through what it leaves behind: a title, a belonging, a scar, or a lasting wound.',
+      Migrated:
+        '2. Facts are what stays true: what a storyteller must know to keep this person consistent next scene or next month. Never file quoted dialogue, single-turn actions, haggling, or fleeting visual beats as trait or condition. An event produces a fact only through what it leaves behind: a title, a scar, or a lasting wound.',
+    }),
+    PromptRulesMidLines: Object.freeze([
       '3. Read the LEDGER before adding. Never repeat what it holds, even in other words.',
       "4. Subjects. Use a label from SUBJECTS exactly. For someone or something new, add a SUBJECTS line first; its kind is exactly one of character, group, place, item, world. If a new person has the same name as an existing subject, give them a label with a short distinguishing note in brackets, such as Oswin (Tamsin's uncle). A label never contains # or a comma. Give an entry to every named character who speaks or acts and to named places that are used. Unnamed passers-by get none.",
       "5. NAMES. When the story writes a known subject's name another way (a misspelling, a nickname, a first name alone, a full name used for the first time), do not make a new subject: write a NAMES line the first time, then use the known label. Never attach a surname-only or titled reference (such as Master Vane or Lady Reed) as a NAMES alias onto an absent subject who was not named by full name, first name, or an existing alias in that message — different people can share surnames, so create a separate SUBJECTS entry instead.",
       '6. Fixed attributes (kind, age, eyes, hair, build, skin). If a new statement repeats an existing fact, write nothing. For additional detail on the same fact, write a FULLER line in CHANGES. File a different account as a FACTS line with its source.',
-      "7. CHANGES is for what the story itself changes or ends: someone is promoted, scarred for good, breaks a habit. Give the id from the LEDGER, then the subject's label and the category exactly as the LEDGER shows them. For location, status, and role you need no id: add the new fact in FACTS and replay automatically replaces the older non-pinned value; write domain: ..., scene, or hidden on it when restricted. Record belongings in === ITEMS (never belonging in === FACTS) and standing attitudes or oaths in === RELATIONS and === PACTS (never relation in === FACTS on migrated campaigns).",
+    ]),
+    PromptRule7Legacy:
+      "7. CHANGES is for what the story itself changes or ends: someone is promoted, scarred for good, breaks a habit. Give the id from the LEDGER, then the subject's label and the category exactly as the LEDGER shows them. For location, status, and role you need no id: add the new fact in FACTS and replay automatically replaces the older non-pinned value; write domain: ..., scene, or hidden on it when restricted.",
+    PromptRule7Migrated:
+      "7. CHANGES is for what the story itself changes or ends: someone is promoted, scarred for good, breaks a habit. Give the id from the LEDGER, then the subject's label and the category exactly as the LEDGER shows them. For location, status, and role you need no id: add the new fact in FACTS and replay automatically replaces the older non-pinned value; write domain: ..., scene, or hidden on it when restricted. Physical belongings, standing relationships, and oaths/pacts are tracked by a separate World-State updater; do not file them in === FACTS.",
+    PromptRule8Lines: Object.freeze([
       '8. Visibility scopes. Every FACTS line uses one of four scopes:',
       '   - Default (no scope tag = public): common world knowledge, public geography, public decrees/notices, open reputations, and events anyone in the world or town could know — even when first mentioned indoors in a private room.',
       '   - domain: tag1, tag2: specialist, institutional, faction, church, guild, noble-court, or local-insider knowledge known to anyone holding a matching domain plus witnesses present in the scene. Prefer exact tags from KNOWLEDGE DOMAINS when provided; introduce a short lowercase tag only for a new faction or specialty.',
@@ -233,14 +255,23 @@ export const ScribeAnalyzer = Object.freeze({
       '   Right (public world fact, even mentioned indoors): Cathedral | feature | public inquiry seals posted at the Gate | #12',
       '   Wrong (church-internal protocol marked public, or private-room confession marked public): Cathedral | rule | inquisitors answer only to the Arch-Abbot | #14; Halvard | background | confessed in the cellar to burning the ledger | #15',
       '   Right (domain for faction protocol, scene for private-room confession): Cathedral | rule | inquisitors answer only to the Arch-Abbot | domain: cathedral | #14; Halvard | background | confessed in the cellar to burning the ledger | scene | #15',
-      '9. A relation marked (check: the other side has changed) must be restated in FACTS as it stands now, keeping hidden, scene, or domain: ... if marked.',
-      "10. A fact marked pinned is the player's ruling. Write nothing that changes, ends, extends or contradicts it. A TOLD or CONCEALED line on it is still written.",
-      '11. NIGHTS: only nights slept through and stated time skips. Conditions need no tidying: they expire at the next night by themselves.',
-      '12. THREADS: something left hanging that the story could pick up later: a threat, a promise, a plan, a mystery, someone due back. A fact, a feeling or something already finished is not a thread. At most two new threads per stretch. Never repeat the open list.',
-      '13. Preserve each account and its speaker when sources disagree. Record what the story establishes and leave unknowns open.',
-      `14. When the player's text ${PlayerOverrules.ScribeInstruction}`,
-      ...ContentGuidance.logicLines(),
     ]),
+    PromptStaleRelationRuleBody:
+      'A relation marked (check: the other side has changed) must be restated in FACTS as it stands now, keeping hidden, scene, or domain: ... if marked.',
+    PromptTrailingRuleBodies: Object.freeze([
+      "A fact marked pinned is the player's ruling. Write nothing that changes, ends, extends or contradicts it. A TOLD or CONCEALED line on it is still written.",
+      'NIGHTS: only nights slept through and stated time skips. Conditions need no tidying: they expire at the next night by themselves.',
+      'THREADS: something left hanging that the story could pick up later: a threat, a promise, a plan, a mystery, someone due back. A fact, a feeling or something already finished is not a thread. At most two new threads per stretch. Never repeat the open list.',
+      'Preserve each account and its speaker when sources disagree. Record what the story establishes and leave unknowns open.',
+      `When the player's text ${PlayerOverrules.ScribeInstruction}`,
+    ]),
+
+    /**
+     * @returns {readonly string[]}
+     */
+    get PromptLines() {
+      return Object.freeze(ScribeAnalyzer.storyPrompt().split(ScribeAnalyzer.Settings.Newline));
+    },
 
     NotesPromptLines: Object.freeze([
       'You are the Analyzer: keeper of the campaign book for an ongoing adult fiction roleplay between consenting adult characters.',
@@ -297,10 +328,82 @@ export const ScribeAnalyzer = Object.freeze({
   }),
 
   /**
+   * @param {{forbidCategories?: ReadonlyArray<string> | ReadonlySet<string> | null}} [options]
+   * @returns {string}
+   * @throws {TypeError}
+   */
+  storyPrompt(options = {}) {
+    const settings = ScribeAnalyzer.Settings;
+    const messages = settings.StoryPromptMessages;
+    if (!EncounterConfig.isPlainObject(options)) {
+      throw new TypeError(messages.OptionsType);
+    }
+    if (Object.getOwnPropertySymbols(options).length > settings.Zero) {
+      throw new TypeError(messages.OptionsSymbols);
+    }
+    for (const optionKey of Object.keys(options)) {
+      if (!settings.AllowedStoryPromptOptionKeys.includes(optionKey)) {
+        throw new TypeError(`${messages.UnknownOptionKeyPrefix}${optionKey}`);
+      }
+    }
+    const forbiddenSet = new Set();
+    const rawForbid = options.forbidCategories;
+    if (rawForbid !== undefined && rawForbid !== null) {
+      if (!Array.isArray(rawForbid) && !(rawForbid instanceof Set)) {
+        throw new TypeError(messages.ForbidCategoriesType);
+      }
+      for (const rawCategory of rawForbid) {
+        if (typeof rawCategory !== settings.StringType) {
+          throw new TypeError(messages.ForbidCategoriesType);
+        }
+        const normalizedCategory = rawCategory.trim().toLowerCase();
+        if (normalizedCategory.length > settings.Zero) {
+          forbiddenSet.add(normalizedCategory);
+        }
+      }
+    }
+    const omitBelonging = forbiddenSet.has(settings.BelongingCategory);
+    const omitRelation = forbiddenSet.has(settings.RelationCategory);
+    const omitWorldStateCategories = omitBelonging || omitRelation;
+    const rule2Line = omitBelonging && omitRelation
+      ? settings.PromptRule2Lines.Migrated
+      : omitBelonging
+        ? settings.PromptRule2Lines.NoBelonging
+        : omitRelation
+          ? settings.PromptRule2Lines.NoRelation
+          : settings.PromptRule2Lines.Legacy;
+    const trailingBodies = [
+      ...(!omitRelation ? [settings.PromptStaleRelationRuleBody] : []),
+      ...settings.PromptTrailingRuleBodies,
+    ];
+    const numberedTrailingRules = trailingBodies.map((ruleBody, ruleOffset) => {
+      const ruleNumber = settings.FirstTrailingRuleNumber + ruleOffset;
+      return `${ruleNumber}${settings.RuleNumberSeparator}${ruleBody}`;
+    });
+    return [
+      ...settings.PromptIntroLines,
+      omitRelation ? settings.PromptLedgerLineMigrated : settings.PromptLedgerLineLegacy,
+      ...settings.PromptBlocksLines,
+      omitRelation ? settings.PromptOneValueLineMigrated : settings.PromptOneValueLineLegacy,
+      ...settings.PromptAnyValueBeforeBelonging,
+      ...(!omitBelonging ? [settings.PromptBelongingCategoryLine] : []),
+      ...settings.PromptAnyValueAfterBelonging,
+      ...(!omitRelation ? [settings.PromptWrongRelationExampleLine] : []),
+      ...settings.PromptRulesHeadLines,
+      rule2Line,
+      ...settings.PromptRulesMidLines,
+      omitWorldStateCategories ? settings.PromptRule7Migrated : settings.PromptRule7Legacy,
+      ...settings.PromptRule8Lines,
+      ...numberedTrailingRules,
+      ...ContentGuidance.logicLines(),
+    ].join(settings.Newline);
+  },
+
+  /**
    * @returns {string}
    */
   get StoryPrompt() {
-    return ScribeAnalyzer.Settings.PromptLines.join(ScribeAnalyzer.Settings.Newline);
+    return ScribeAnalyzer.storyPrompt();
   },
 
   /**
@@ -536,15 +639,10 @@ export const ScribeAnalyzer = Object.freeze({
    * @param {string} player
    * @param {readonly string[]} chosen
    * @param {number} through
-   * @param {string} [worldStateText]
    * @returns {readonly string[]}
-   * @throws {TypeError}
    */
-  opening(state, player, chosen, through, worldStateText = ScribeAnalyzer.Settings.Nothing) {
+  opening(state, player, chosen, through) {
     const settings = ScribeAnalyzer.Settings;
-    if (typeof worldStateText !== settings.StringType) {
-      throw new TypeError(settings.WorldStateTextTypeError);
-    }
     const headings = settings.Headings;
     const labels = ScribeAnalyzer.labels(state);
     const subjects = [];
@@ -604,12 +702,10 @@ export const ScribeAnalyzer = Object.freeze({
     for (const [id, lines] of ledgers) {
       ledger.push(settings.SubjectMarker + labels.get(id), ...(lines.length === 0 ? [settings.NoFacts] : lines));
     }
-    const trimmedWorldState = worldStateText.trim();
     return Object.freeze([
       ScribeAnalyzer.section(headings.Player, [player]),
       ScribeAnalyzer.section(headings.Subjects, subjects),
       ScribeAnalyzer.section(headings.Ledger, ledger),
-      ...(trimmedWorldState.length > settings.Zero ? [trimmedWorldState] : []),
       ...(state.operatorStatements?.length
         ? [ScribeAnalyzer.section('Operator rulings (final)', state.operatorStatements)]
         : []),
@@ -624,7 +720,6 @@ export const ScribeAnalyzer = Object.freeze({
    * @param {string} [premise]
    * @param {string} [secretPremise]
    * @param {ReadonlyArray<string>} [knowledgeDomains]
-   * @param {string} [worldStateText]
    * @returns {string}
    * @throws {TypeError}
    */
@@ -636,7 +731,6 @@ export const ScribeAnalyzer = Object.freeze({
     premise = ScribeAnalyzer.Settings.Nothing,
     secretPremise = ScribeAnalyzer.Settings.Nothing,
     knowledgeDomains = [],
-    worldStateText = ScribeAnalyzer.Settings.Nothing,
   ) {
     const settings = ScribeAnalyzer.Settings;
     const headings = settings.Headings;
@@ -747,7 +841,7 @@ export const ScribeAnalyzer = Object.freeze({
       last - first + 1 === stretch.length
         ? settings.MessagesOpen + first + settings.MessagesTo + last + settings.MessagesClose
         : 'NEW MESSAGES (' + stretch.map((message) => '#' + message.position).join(', ') + '):';
-    const [named, ...known] = ScribeAnalyzer.opening(state, player, chosen, last, worldStateText);
+    const [named, ...known] = ScribeAnalyzer.opening(state, player, chosen, last);
     const profiled = profile === null ? [] : [ScribeAnalyzer.section(headings.Profile, [profile])];
     return [
       named,

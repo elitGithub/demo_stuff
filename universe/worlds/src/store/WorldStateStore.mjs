@@ -1087,6 +1087,35 @@ export class WorldStateStore {
 
   /**
    * @param {string} campaignId
+   * @param {string} fromKind
+   * @param {string} fromRef
+   * @param {string} toKind
+   * @param {string} toRef
+   * @returns {object | null}
+   * @throws {TypeError | RangeError}
+   */
+  getRelationshipByPair(campaignId, fromKind, fromRef, toKind, toRef) {
+    const settings = WorldStateStore.Settings;
+    const cleanCampaignId = this.#validateNonEmptyText(campaignId, settings.Fields.CampaignId, settings.MaxRefLength);
+    EntityRefKind.label(fromKind);
+    const cleanFromRef = this.#validateNonEmptyText(fromRef, settings.Fields.FromRef, settings.MaxRefLength);
+    EntityRefKind.label(toKind);
+    const cleanToRef = this.#validateNonEmptyText(toRef, settings.Fields.ToRef, settings.MaxRefLength);
+    const row = this.#db.prepare(settings.Sql.SelectRelationshipByPair).get(
+      cleanCampaignId,
+      fromKind,
+      cleanFromRef,
+      toKind,
+      cleanToRef,
+    );
+    if (row === undefined) {
+      return null;
+    }
+    return this.#mapRelationships([row])[settings.Zero];
+  }
+
+  /**
+   * @param {string} campaignId
    * @param {{fromKind: string, fromRef: string, fromLabel: string, toKind: string, toRef: string, toLabel: string, stance: string, visibility?: string, knowers?: ReadonlyArray<object>, pinned?: boolean, sourceTurnId?: string | null, respectPinned?: boolean}} input
    * @returns {object}
    * @throws {TypeError | RangeError | ConflictError}

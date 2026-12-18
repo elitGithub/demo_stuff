@@ -38,7 +38,7 @@ const Suite = Object.freeze({
   V24FindingsSpeakerLines: '  speaker_kind TEXT,\n  speaker_ref TEXT,\n  speaker_label TEXT,\n',
   FactOneId: 'F1',
   FactTwoId: 'F2',
-  ExpectedLatestVersion: 24,
+  ExpectedLatestVersion: 25,
   Zero: 0,
   One: 1,
   Two: 2,
@@ -1481,6 +1481,453 @@ describe('RP #36 Task 1: Fix Round Regressions', () => {
           TypeError,
         );
       }
+    } finally {
+      store.close();
+    }
+  });
+});
+
+const Rp37StoreSuite = Object.freeze({
+  SuiteName: 'RP #37 Task 1: Schema v25 Watermark, SqliteStore Rollback Clamps & WorldStateStore.getRelationshipByPair',
+  TestV24UpgradeAndBackfill: 'upgrades a v24 DB to v25 backfilling world_state_last_turn_seq from scribe_books (265) while new and bookless campaigns start at 0',
+  TestStep25ReentryNoop: 'treats direct step 25 apply(db) re-entry on an already-upgraded v25 DB as a strict no-op',
+  TestWatermarkHelpersValidation: 'validates getMaxTurnSeq and setCampaignWorldStateLastTurnSeq inputs, unknown campaigns, and changeSeq bumps',
+  TestTurnMutationClampsAndStandaloneRestore: 'clamps world_state_last_turn_seq on deleteLastAssistantTurn, deleteLastTurnPair, replaceStandaloneAssistantTurn (with snapshot restore), and replaceAssistantBeatSegment',
+  TestGetRelationshipByPair: 'looks up directed relationships via getRelationshipByPair and validates all arguments strictly',
+  V24DbFileName: 'v24-world-state-watermark.sqlite',
+  V25ReentryDbFileName: 'v25-reentry-noop.sqlite',
+  Step25Version: 25,
+  ReentryBookLastTurnSeq: 5,
+  SelectCampaignWatermarkSql: 'SELECT world_state_last_turn_seq FROM campaigns WHERE id = ?',
+  SchemaPath: new URL('../src/store/schema.sql', import.meta.url),
+  Utf8: 'utf8',
+  StripV25ColumnPattern: /\s*world_state_last_turn_seq INTEGER NOT NULL DEFAULT 0 CHECK \(world_state_last_turn_seq >= 0\),/,
+  SetVersion24Sql: 'PRAGMA user_version = 24;',
+  InsertCampaignSql: `INSERT INTO campaigns (
+    id, title, premise, secret_premise, style_notes, reply_length, prose_pov, prose_tense,
+    prose_sample, content_ceiling, refusal_policy, player_character_id, scene_state_json,
+    encounter_public_odds, encounter_private_odds, scribe_interval, brain_auto_apply,
+    campaign_type, encounter_config_json, time_roll_odds, models_json, sampling_json,
+    visual_style_json, world_state_migrated_at, created_at, updated_at
+  ) VALUES (?, ?, '', '', '', 'detailed', 'third_person', 'past', '', 'sensual',
+    'non_explicit_then_fallback', NULL, ?, 8, 30, 1, NULL, 'ensemble', '{}', 4, '{}', '{}', '{}', ?, ?, ?)`,
+  InsertScribeBookSql: `INSERT INTO scribe_books (
+    campaign_id, book_json, last_turn_seq, last_book_pass_scene, dirty, updated_at
+  ) VALUES (?, ?, ?, 0, 0, ?)`,
+  CampaignWithBookId: 'camp-v24-265',
+  CampaignWithoutBookId: 'camp-v24-no-book',
+  CampaignTitleWithBook: 'Finally Unsealed',
+  CampaignTitleWithoutBook: 'Fresh Harbor',
+  EmptyBookJson: '{"revision":0,"entries":[],"read":{}}',
+  BackfilledSeq265: 265,
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  MissingCampaignId: 'camp-does-not-exist',
+  BlankString: '   ',
+  NonNumberSeq: '5',
+  NegativeSeq: -1,
+  FloatSeq: 1.5,
+  UnsafeSeq: Number.MAX_SAFE_INTEGER + 1,
+  InvalidEntityKind: 'place',
+  StandaloneInitialText: 'A courier drops a sealed wax tube on the table.',
+  StandaloneReplacementText: 'The courier pauses at the threshold and bows.',
+  StandaloneItemName: 'Wax Sealed Tube',
+  BeatReplacementText: 'Frost adjusts his collar without mentioning the signet.',
+  NarratorName: 'Narrator',
+  SceneStateJson: JSON.stringify({
+    sceneNumber: 1,
+    day: 1,
+    timeLabel: 'Morning',
+    location: 'Attic',
+    sceneType: 'private',
+    presentIds: [],
+    remoteIds: [],
+    offscreenNotes: {},
+  }),
+});
+
+describe(Rp37StoreSuite.SuiteName, () => {
+  it(Rp37StoreSuite.TestV24UpgradeAndBackfill, () => {
+    const suite = Rp37StoreSuite;
+    const tempDir = createTempDir();
+    const dbPath = path.join(tempDir, suite.V24DbFileName);
+    const v24Schema = fs
+      .readFileSync(suite.SchemaPath, suite.Utf8)
+      .replace(suite.StripV25ColumnPattern, '');
+
+    const rawDb = new DatabaseSync(dbPath);
+    try {
+      rawDb.exec(v24Schema);
+      rawDb.exec(suite.SetVersion24Sql);
+      rawDb.prepare(suite.InsertCampaignSql).run(
+        suite.CampaignWithBookId,
+        suite.CampaignTitleWithBook,
+        suite.SceneStateJson,
+        Suite.TimestampOne,
+        Suite.TimestampOne,
+        Suite.TimestampOne,
+      );
+      rawDb.prepare(suite.InsertScribeBookSql).run(
+        suite.CampaignWithBookId,
+        suite.EmptyBookJson,
+        suite.BackfilledSeq265,
+        Suite.TimestampOne,
+      );
+      rawDb.prepare(suite.InsertCampaignSql).run(
+        suite.CampaignWithoutBookId,
+        suite.CampaignTitleWithoutBook,
+        suite.SceneStateJson,
+        Suite.TimestampOne,
+        Suite.TimestampOne,
+        Suite.TimestampOne,
+      );
+    } finally {
+      rawDb.close();
+    }
+
+    const store = new SqliteStore(dbPath);
+    try {
+      assert.equal(SchemaUpgrades.Latest, Suite.ExpectedLatestVersion);
+      assert.equal(store.getCampaign(suite.CampaignWithBookId).worldStateLastTurnSeq, suite.BackfilledSeq265);
+      assert.equal(store.getCampaign(suite.CampaignWithoutBookId).worldStateLastTurnSeq, suite.Zero);
+
+      const brandNew = store.createCampaign({ title: Suite.CampaignTitle });
+      assert.equal(brandNew.worldStateLastTurnSeq, suite.Zero);
+    } finally {
+      store.close();
+    }
+
+    const inspectDb = new DatabaseSync(dbPath);
+    try {
+      assert.equal(Number(inspectDb.prepare(Suite.PragmaUserVersionSql).get().user_version), Suite.ExpectedLatestVersion);
+      assert.deepEqual(inspectDb.prepare(Suite.PragmaForeignKeyCheckSql).all(), []);
+    } finally {
+      inspectDb.close();
+    }
+  });
+
+  it(Rp37StoreSuite.TestStep25ReentryNoop, () => {
+    const suite = Rp37StoreSuite;
+    const tempDir = createTempDir();
+    const dbPath = path.join(tempDir, suite.V25ReentryDbFileName);
+    const store = new SqliteStore(dbPath);
+    let campaignId;
+    try {
+      const campaign = store.createCampaign({ title: Suite.CampaignTitle });
+      campaignId = campaign.id;
+      store.saveScribeBook(campaignId, {
+        bookJson: suite.EmptyBookJson,
+        lastTurnSeq: suite.ReentryBookLastTurnSeq,
+        dirty: false,
+      });
+      assert.equal(store.getCampaign(campaignId).worldStateLastTurnSeq, suite.Zero);
+    } finally {
+      store.close();
+    }
+
+    const step25 = SchemaUpgrades.steps.find((step) => step.version === suite.Step25Version);
+    assert.notEqual(step25, undefined);
+    const rawDb = new DatabaseSync(dbPath);
+    try {
+      step25.apply(rawDb);
+      const row = rawDb.prepare(suite.SelectCampaignWatermarkSql).get(campaignId);
+      assert.equal(Number(row.world_state_last_turn_seq), suite.Zero);
+    } finally {
+      rawDb.close();
+    }
+  });
+
+  it(Rp37StoreSuite.TestWatermarkHelpersValidation, () => {
+    const suite = Rp37StoreSuite;
+    const store = new SqliteStore(Suite.MemoryDb);
+    try {
+      const { campaign, lysandra, frost } = seedCampaignCast(store);
+      assert.equal(store.getMaxTurnSeq(campaign.id), suite.Zero);
+      assert.equal(store.getCampaign(campaign.id).worldStateLastTurnSeq, suite.Zero);
+
+      const beforeChangeSeq = store.getLocalChangeSeq();
+      const updated = store.setCampaignWorldStateLastTurnSeq(campaign.id, suite.Two);
+      assert.equal(updated.worldStateLastTurnSeq, suite.Two);
+      assert.equal(store.getCampaign(campaign.id).worldStateLastTurnSeq, suite.Two);
+      assert.equal(store.getLocalChangeSeq() > beforeChangeSeq, true);
+
+      assert.equal(store.setCampaignWorldStateLastTurnSeq(suite.MissingCampaignId, suite.One), null);
+
+      const sceneState = store.getCampaign(campaign.id).sceneState;
+      store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: Suite.UserTurnOneText,
+          sceneNumber: suite.One,
+          witnessIds: [lysandra.id, frost.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: lysandra.id,
+          speakerName: lysandra.name,
+          text: Suite.UserTurnOneText,
+          witnessIds: [lysandra.id, frost.id],
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: Suite.AssistantTurnOneText,
+          sceneNumber: suite.One,
+          witnessIds: [lysandra.id, frost.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: frost.id,
+            speakerName: frost.name,
+            text: Suite.AssistantTurnOneText,
+            witnessIds: [lysandra.id, frost.id],
+          },
+        ],
+        nextSceneState: sceneState,
+      });
+      assert.equal(store.getMaxTurnSeq(campaign.id), suite.Two);
+
+      assert.throws(() => store.getMaxTurnSeq(suite.BlankString), RangeError);
+      assert.throws(() => store.setCampaignWorldStateLastTurnSeq(suite.BlankString, suite.One), RangeError);
+      assert.throws(() => store.setCampaignWorldStateLastTurnSeq(campaign.id, suite.NonNumberSeq), TypeError);
+      assert.throws(() => store.setCampaignWorldStateLastTurnSeq(campaign.id, null), TypeError);
+      assert.throws(() => store.setCampaignWorldStateLastTurnSeq(campaign.id, suite.NegativeSeq), RangeError);
+      assert.throws(() => store.setCampaignWorldStateLastTurnSeq(campaign.id, suite.FloatSeq), RangeError);
+      assert.throws(() => store.setCampaignWorldStateLastTurnSeq(campaign.id, suite.UnsafeSeq), RangeError);
+    } finally {
+      store.close();
+    }
+  });
+
+  it(Rp37StoreSuite.TestTurnMutationClampsAndStandaloneRestore, () => {
+    const suite = Rp37StoreSuite;
+    const store = new SqliteStore(Suite.MemoryDb);
+    try {
+      const { campaign, lysandra, frost } = seedCampaignCast(store);
+      const context = { characters: [lysandra, frost], encounterNpcs: [], subjects: [] };
+      const sceneState = store.getCampaign(campaign.id).sceneState;
+
+      const pairOne = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: Suite.UserTurnOneText,
+          sceneNumber: suite.One,
+          witnessIds: [lysandra.id, frost.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: lysandra.id,
+          speakerName: lysandra.name,
+          text: Suite.UserTurnOneText,
+          witnessIds: [lysandra.id, frost.id],
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: Suite.AssistantTurnOneText,
+          sceneNumber: suite.One,
+          witnessIds: [lysandra.id, frost.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: frost.id,
+            speakerName: frost.name,
+            text: Suite.AssistantTurnOneText,
+            witnessIds: [lysandra.id, frost.id],
+          },
+        ],
+        nextSceneState: sceneState,
+      });
+
+      store.setCampaignWorldStateLastTurnSeq(campaign.id, suite.Two);
+      store.replaceAssistantBeatSegment({
+        campaignId: campaign.id,
+        turnId: pairOne.assistantTurn.id,
+        replaceStartIndex: suite.Zero,
+        replaceCount: suite.One,
+        replacementBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: frost.id,
+            speakerName: frost.name,
+            text: suite.BeatReplacementText,
+            witnessIds: [lysandra.id, frost.id],
+          },
+        ],
+        rawText: suite.BeatReplacementText,
+        truncated: false,
+      });
+      assert.equal(store.getCampaign(campaign.id).worldStateLastTurnSeq, suite.One);
+
+      const standaloneTurn = store.commitStandaloneAssistantTurn({
+        campaignId: campaign.id,
+        assistantTurn: {
+          mode: TurnMode.Encounter,
+          rawText: suite.StandaloneInitialText,
+          sceneNumber: suite.One,
+          witnessIds: [lysandra.id, frost.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Narrator,
+            characterId: null,
+            speakerName: suite.NarratorName,
+            text: suite.StandaloneInitialText,
+            witnessIds: [lysandra.id, frost.id],
+          },
+        ],
+        nextSceneState: sceneState,
+        sceneStateBefore: sceneState,
+      });
+      assert.equal(standaloneTurn.assistantTurn.seq, suite.Three);
+
+      store.worldState.applyStructuredDeltas(campaign.id, {
+        context,
+        snapshotTurnId: standaloneTurn.assistantTurn.id,
+        deltas: [
+          { type: WorldStateStore.DeltaType.ItemAdd, name: suite.StandaloneItemName, holder: Suite.FrostName },
+        ],
+      });
+      assert.equal(store.worldState.listItems(campaign.id).total, suite.One);
+      store.setCampaignWorldStateLastTurnSeq(campaign.id, suite.Three);
+
+      store.replaceStandaloneAssistantTurn({
+        campaignId: campaign.id,
+        previousAssistantTurnId: standaloneTurn.assistantTurn.id,
+        assistantTurn: {
+          mode: TurnMode.Encounter,
+          rawText: suite.StandaloneReplacementText,
+          sceneNumber: suite.One,
+          witnessIds: [lysandra.id, frost.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Narrator,
+            characterId: null,
+            speakerName: suite.NarratorName,
+            text: suite.StandaloneReplacementText,
+            witnessIds: [lysandra.id, frost.id],
+          },
+        ],
+        nextSceneState: sceneState,
+        sceneStateBefore: sceneState,
+      });
+      assert.equal(store.worldState.listItems(campaign.id).total, suite.Zero);
+      assert.equal(store.getCampaign(campaign.id).worldStateLastTurnSeq, suite.Two);
+
+      store.setCampaignWorldStateLastTurnSeq(campaign.id, suite.Three);
+      store.deleteLastAssistantTurn(campaign.id);
+      assert.equal(store.getMaxTurnSeq(campaign.id), suite.Two);
+      assert.equal(store.getCampaign(campaign.id).worldStateLastTurnSeq, suite.Two);
+
+      store.deleteLastTurnPair(campaign.id);
+      assert.equal(store.getMaxTurnSeq(campaign.id), suite.Zero);
+      assert.equal(store.getCampaign(campaign.id).worldStateLastTurnSeq, suite.Zero);
+    } finally {
+      store.close();
+    }
+  });
+
+  it(Rp37StoreSuite.TestGetRelationshipByPair, () => {
+    const suite = Rp37StoreSuite;
+    const store = new SqliteStore(Suite.MemoryDb);
+    try {
+      const { campaign, lysandra, frost, taryn } = seedCampaignCast(store);
+      assert.equal(
+        store.worldState.getRelationshipByPair(
+          campaign.id,
+          EntityRefKind.Character,
+          lysandra.id,
+          EntityRefKind.Character,
+          frost.id,
+        ),
+        null,
+      );
+
+      const created = store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: lysandra.id,
+        fromLabel: lysandra.name,
+        toKind: EntityRefKind.Character,
+        toRef: frost.id,
+        toLabel: frost.name,
+        stance: Suite.StanceInitial,
+        visibility: WorldStateVisibility.Hidden,
+        pinned: true,
+        knowers: [{ knowerKind: EntityRefKind.Character, knowerRef: taryn.id, knowerLabel: taryn.name }],
+      });
+
+      const found = store.worldState.getRelationshipByPair(
+        campaign.id,
+        EntityRefKind.Character,
+        lysandra.id,
+        EntityRefKind.Character,
+        frost.id,
+      );
+      assert.notEqual(found, null);
+      assert.equal(found.id, created.id);
+      assert.equal(found.code, created.code);
+      assert.equal(found.stance, Suite.StanceInitial);
+      assert.equal(found.pinned, true);
+      assert.equal(found.visibility, WorldStateVisibility.Hidden);
+      assert.equal(found.knowers.length, suite.One);
+      assert.equal(found.knowers[suite.Zero].knowerRef, taryn.id);
+
+      assert.equal(
+        store.worldState.getRelationshipByPair(
+          campaign.id,
+          EntityRefKind.Character,
+          frost.id,
+          EntityRefKind.Character,
+          lysandra.id,
+        ),
+        null,
+      );
+
+      assert.throws(
+        () => store.worldState.getRelationshipByPair(
+          suite.BlankString,
+          EntityRefKind.Character,
+          lysandra.id,
+          EntityRefKind.Character,
+          frost.id,
+        ),
+        RangeError,
+      );
+      assert.throws(
+        () => store.worldState.getRelationshipByPair(
+          campaign.id,
+          suite.InvalidEntityKind,
+          lysandra.id,
+          EntityRefKind.Character,
+          frost.id,
+        ),
+        RangeError,
+      );
+      assert.throws(
+        () => store.worldState.getRelationshipByPair(
+          campaign.id,
+          EntityRefKind.Character,
+          suite.BlankString,
+          EntityRefKind.Character,
+          frost.id,
+        ),
+        RangeError,
+      );
+      assert.throws(
+        () => store.worldState.getRelationshipByPair(
+          campaign.id,
+          EntityRefKind.Character,
+          lysandra.id,
+          EntityRefKind.Character,
+          null,
+        ),
+        TypeError,
+      );
     } finally {
       store.close();
     }

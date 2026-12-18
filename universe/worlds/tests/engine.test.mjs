@@ -25758,7 +25758,7 @@ describe(BOOK_PASS_ENGINE_SUITE.SuiteTitle, () => {
       assert.equal(engine.getBookkeepingStatus(campaign.id).lastError, null);
 
       assert.deepEqual(orderLog, [suite.StageScribe, suite.StageBookPass]);
-      assert.equal(receivedBookPassOptions[suite.Zero].snapshotTurnId, moveResult.assistantTurn.id);
+      assert.equal(receivedBookPassOptions[suite.Zero].snapshotTurnId, undefined);
       assert.equal(store.getScribeBook(campaign.id).lastBookPassScene, suite.One);
       const closedThread = scribeService
         .loadState(campaign.id)

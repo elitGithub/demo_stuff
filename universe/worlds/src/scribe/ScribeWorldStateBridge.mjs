@@ -8,7 +8,6 @@ import { ItemStatus } from '../store/enums/ItemStatus.mjs';
 import { PactStatus } from '../store/enums/PactStatus.mjs';
 import { WorldStateVisibility } from '../store/enums/WorldStateVisibility.mjs';
 import { ScribeAnalyzer } from './ScribeAnalyzer.mjs';
-import { ScribeAnswer } from './ScribeAnswer.mjs';
 import { ScribeCategory } from './ScribeCategory.mjs';
 import { ScribeText } from './ScribeText.mjs';
 
@@ -35,7 +34,6 @@ export class ScribeWorldStateBridge {
     HiddenKnownByPrefix: 'hidden (known by: ',
     HiddenKnownBySuffix: ')',
     PinnedTag: 'pinned',
-    SourceTurnIdKey: 'sourceTurnId',
     MigratedForbiddenCategories: Object.freeze(['belonging', 'relation']),
     EmptyList: Object.freeze([]),
     Headings: Object.freeze({
@@ -70,7 +68,6 @@ export class ScribeWorldStateBridge {
       BuildScopedWorldStateText: 'buildScopedWorldStateText options',
     }),
     Messages: Object.freeze({
-      UnknownDeltaTypePrefix: 'Unsupported structured world-state delta type: ',
       InvalidOptionsSuffix: ' must be a plain object.',
       SymbolKeysSuffix: ' must not have symbol keys.',
       UnknownOptionKeyPrefix: 'Unsupported ',
@@ -116,175 +113,6 @@ export class ScribeWorldStateBridge {
       return settings.MigratedForbiddenCategories;
     }
     return settings.EmptyList;
-  }
-
-  /**
-   * @param {ReadonlyArray<object>} operations
-   * @returns {Readonly<{scribeOperations: Array<object>, structuredDeltas: Array<object>}>}
-   */
-  static partitionOperations(operations) {
-    const scribeOperations = [];
-    const structuredDeltas = [];
-    for (const operation of operations) {
-      if (ScribeAnswer.StructuredTypes.includes(operation.type)) {
-        structuredDeltas.push(operation);
-      } else {
-        scribeOperations.push(operation);
-      }
-    }
-    return Object.freeze({ scribeOperations, structuredDeltas });
-  }
-
-  /**
-   * @param {object} operation
-   * @param {string | null} [sourceTurnId]
-   * @returns {object}
-   * @throws {RangeError}
-   */
-  static toStoreDelta(operation, sourceTurnId = null) {
-    const settings = ScribeWorldStateBridge.Settings;
-    const types = ScribeAnswer.Type;
-    const allowedKeys = WorldStateStore.Settings.AllowedDeltaKeysByType[operation.type];
-    if (allowedKeys === undefined) {
-      throw new RangeError(`${settings.Messages.UnknownDeltaTypePrefix}${String(operation.type)}`);
-    }
-    const turnAttachment =
-      sourceTurnId !== null && allowedKeys.includes(settings.SourceTurnIdKey)
-        ? { sourceTurnId }
-        : {};
-
-    switch (operation.type) {
-      case types.ItemAdd: {
-        return {
-          type: operation.type,
-          name: operation.name,
-          holder: operation.holder,
-          ...(typeof operation.notes === settings.Types.String && operation.notes.length > settings.Zero
-            ? { notes: operation.notes }
-            : {}),
-          ...(operation.hidden === true ? { hidden: true } : {}),
-          ...turnAttachment,
-        };
-      }
-      case types.ItemMove: {
-        return {
-          type: operation.type,
-          code: operation.code,
-          holder: operation.holder,
-          ...(typeof operation.notes === settings.Types.String && operation.notes.length > settings.Zero
-            ? { notes: operation.notes }
-            : {}),
-          ...turnAttachment,
-        };
-      }
-      case types.ItemSplit: {
-        return {
-          type: operation.type,
-          code: operation.code,
-          remaining: operation.remaining,
-          branches: operation.branches.map((branch) => ({
-            holder: branch.holder,
-            notes: branch.notes,
-          })),
-          ...turnAttachment,
-        };
-      }
-      case types.ItemUpdate: {
-        return {
-          type: operation.type,
-          code: operation.code,
-          notes: operation.notes,
-          ...turnAttachment,
-        };
-      }
-      case types.ItemRemove: {
-        return {
-          type: operation.type,
-          code: operation.code,
-          status: operation.status,
-          ...(typeof operation.reason === settings.Types.String && operation.reason.length > settings.Zero
-            ? { reason: operation.reason }
-            : {}),
-          ...turnAttachment,
-        };
-      }
-      case types.ItemReveal:
-      case types.PactReveal: {
-        return {
-          type: operation.type,
-          code: operation.code,
-          target: operation.target,
-        };
-      }
-      case types.ItemConceal:
-      case types.PactConceal: {
-        return {
-          type: operation.type,
-          code: operation.code,
-          ...(typeof operation.reason === settings.Types.String && operation.reason.length > settings.Zero
-            ? { reason: operation.reason }
-            : {}),
-        };
-      }
-      case types.RelationSet: {
-        return {
-          type: operation.type,
-          from: operation.from,
-          to: operation.to,
-          stance: operation.stance,
-          ...(operation.hidden === true ? { hidden: true } : {}),
-          ...turnAttachment,
-        };
-      }
-      case types.RelationReveal: {
-        return {
-          type: operation.type,
-          ...(operation.code !== undefined ? { code: operation.code } : { from: operation.from, to: operation.to }),
-          target: operation.target,
-        };
-      }
-      case types.RelationConceal: {
-        return {
-          type: operation.type,
-          ...(operation.code !== undefined ? { code: operation.code } : { from: operation.from, to: operation.to }),
-          ...(typeof operation.reason === settings.Types.String && operation.reason.length > settings.Zero
-            ? { reason: operation.reason }
-            : {}),
-        };
-      }
-      case types.PactAdd: {
-        return {
-          type: operation.type,
-          from: operation.from,
-          to: operation.to,
-          summary: operation.summary,
-          ...(operation.hidden === true ? { hidden: true } : {}),
-          ...turnAttachment,
-        };
-      }
-      case types.PactUpdate: {
-        return {
-          type: operation.type,
-          code: operation.code,
-          summary: operation.summary,
-          ...turnAttachment,
-        };
-      }
-      case types.PactEnd: {
-        return {
-          type: operation.type,
-          code: operation.code,
-          status: operation.status,
-          ...(typeof operation.reason === settings.Types.String && operation.reason.length > settings.Zero
-            ? { reason: operation.reason }
-            : {}),
-          ...turnAttachment,
-        };
-      }
-      default: {
-        throw new RangeError(`${settings.Messages.UnknownDeltaTypePrefix}${String(operation.type)}`);
-      }
-    }
   }
 
   /**

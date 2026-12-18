@@ -130,7 +130,7 @@ const Fixture = Object.freeze({
   PrimarySpendId: 'spend-primary',
   RepairSpendId: 'spend-repair',
   RunId: 'run-format-repair',
-  ScribeCutoffPattern: /cut off at the reply length cap/i,
+  ScribeCutoffPattern: /cut off at the Scribe output cap/i,
   Sampling: Object.freeze({
     temperature: 0.2,
     minP: null,

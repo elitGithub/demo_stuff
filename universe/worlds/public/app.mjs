@@ -1423,16 +1423,21 @@ export class WorldsApp {
         onUpdateMemory: async () => {
           const campaignId = this.#activeCampaignId;
           if (campaignId === null) {
-            return;
+            return null;
           }
-          await this.#api.updateMemory(campaignId);
+          const loadSeq = this.#campaignLoadSeq;
+          const result = await this.#api.updateMemory(campaignId);
+          if (this.#activeCampaignId !== campaignId || this.#campaignLoadSeq !== loadSeq) {
+            return null;
+          }
           await Promise.all([
-            this.#refreshMemory(campaignId),
-            this.#refreshItems(campaignId),
-            this.#refreshRelationships(campaignId),
-            this.#refreshRulings(campaignId),
+            this.#refreshMemory(campaignId, { loadSeq }),
+            this.#refreshItems(campaignId, { loadSeq }),
+            this.#refreshRelationships(campaignId, { loadSeq }),
+            this.#refreshRulings(campaignId, { loadSeq }),
             this.#refreshHealth(),
           ]);
+          return result;
         },
         onRunBookPass: async () => {
           const campaignId = this.#activeCampaignId;
@@ -1563,13 +1568,19 @@ export class WorldsApp {
             },
           });
         },
-        onPreviewWorldStateMigration: async () => {
+        onPreviewWorldStateMigration: async ({ onProgress = null, signal = null } = {}) => {
           const campaignId = this.#activeCampaignId;
           if (campaignId === null) {
             throw new Error(WorldsApp.#WorldStateConfirm.NoCampaignError);
           }
-          const preview = await this.#api.previewWorldStateMigration(campaignId);
-          await this.#refreshHealth();
+          const loadSeq = this.#campaignLoadSeq;
+          const preview = await this.#api.previewWorldStateMigrationStream(campaignId, {
+            onProgress,
+            signal,
+          });
+          if (this.#activeCampaignId === campaignId && this.#campaignLoadSeq === loadSeq) {
+            await this.#refreshHealth();
+          }
           return preview;
         },
         onApplyWorldStateMigration: async (payload) => {

@@ -12,6 +12,7 @@ import { ScribeKnowledge } from '../scribe/ScribeKnowledge.mjs';
 import { ScribeLogCore } from '../scribe/ScribeLogCore.mjs';
 import { ScribeReplay } from '../scribe/ScribeReplay.mjs';
 import { ScribeText } from '../scribe/ScribeText.mjs';
+import { WorldStateExtractorService } from '../scribe/WorldStateExtractorService.mjs';
 import { WorldStateMigrationService } from '../scribe/WorldStateMigrationService.mjs';
 import { AbortError } from '../store/AbortError.mjs';
 import { AvatarImage } from '../store/AvatarImage.mjs';
@@ -1007,9 +1008,23 @@ export class Router {
       Created: 201,
       BadRequest: 400,
       NotFound: 404,
+      Conflict: 409,
       ServiceUnavailable: 503,
     }),
+    AcceptHeader: 'accept',
+    EventStreamMime: 'text/event-stream',
+    SseEvent: Object.freeze({
+      Progress: 'progress',
+      Done: 'done',
+    }),
+    ExtractorWarnScope: Object.freeze({
+      MemoryUpdate: 'world_state.memory_update',
+      BookPassExtract: 'world_state.book_pass_extract',
+      BookPassAudit: 'world_state.book_pass_audit',
+    }),
     Messages: Object.freeze({
+      BadExtractorService:
+        'worldStateExtractorService must be null or provide extractPendingTurns() and auditScene().',
       BadMigrationService:
         'worldStateMigrationService must be null or provide countLegacyFacts(), preview(), apply(), and dismiss().',
       MigrationUnavailable: 'World-state migration service is not available.',
@@ -1050,6 +1065,7 @@ export class Router {
   #pedantService;
   #museService;
   #bookPassService;
+  #worldStateExtractorService;
   #worldStateMigrationService;
   #brainRoundService;
   #turnEngine;
@@ -1072,7 +1088,7 @@ export class Router {
   #deletingCampaigns = new Set();
 
   /**
-   * @param {{config: object, store: object, client?: object | null, scribeService: object, pedantService: object, museService: object, bookPassService?: object | null, worldStateMigrationService?: object | null, brainRoundService: object, turnEngine: object, campaignGeneratorService?: object | null, sceneImageService?: object | null, syncService?: object | null, autoSync?: object | null, publicDir: string, csrfToken: string, port: number, rateLimiter?: RateLimiter, activeControllers?: Set<AbortController>, getSyncStatus?: (() => object) | null, modelCatalog: object, modelAvailability: object, serverLog?: object | null}} [options]
+   * @param {{config: object, store: object, client?: object | null, scribeService: object, pedantService: object, museService: object, bookPassService?: object | null, worldStateExtractorService?: object | null, worldStateMigrationService?: object | null, brainRoundService: object, turnEngine: object, campaignGeneratorService?: object | null, sceneImageService?: object | null, syncService?: object | null, autoSync?: object | null, publicDir: string, csrfToken: string, port: number, rateLimiter?: RateLimiter, activeControllers?: Set<AbortController>, getSyncStatus?: (() => object) | null, modelCatalog: object, modelAvailability: object, serverLog?: object | null}} [options]
    * @throws {TypeError | RangeError}
    */
   constructor(options = {}) {
@@ -1088,6 +1104,7 @@ export class Router {
       pedantService,
       museService,
       bookPassService = null,
+      worldStateExtractorService = null,
       worldStateMigrationService = null,
       brainRoundService,
       turnEngine,
@@ -1130,6 +1147,17 @@ export class Router {
       )
     ) {
       throw new TypeError(Router.#BookPass.Messages.BadService);
+    }
+    if (
+      worldStateExtractorService !== null &&
+      (
+        typeof worldStateExtractorService !== Router.#WorldState.ObjectType ||
+        Array.isArray(worldStateExtractorService) ||
+        typeof worldStateExtractorService.extractPendingTurns !== Router.#WorldState.FunctionType ||
+        typeof worldStateExtractorService.auditScene !== Router.#WorldState.FunctionType
+      )
+    ) {
+      throw new TypeError(Router.#WorldState.Messages.BadExtractorService);
     }
     if (
       worldStateMigrationService !== null &&
@@ -1237,6 +1265,40 @@ export class Router {
     this.#pedantService = pedantService;
     this.#museService = museService;
     this.#bookPassService = bookPassService;
+    if (worldStateExtractorService !== null) {
+      this.#worldStateExtractorService = worldStateExtractorService;
+    } else if (
+      store.worldState !== null &&
+      store.worldState !== undefined &&
+      typeof store.worldState === Router.#WorldState.ObjectType &&
+      !Array.isArray(store.worldState) &&
+      typeof store.worldState.applyStructuredDeltas === Router.#WorldState.FunctionType &&
+      typeof store.worldState.getItem === Router.#WorldState.FunctionType &&
+      typeof store.worldState.getRelationship === Router.#WorldState.FunctionType &&
+      typeof store.worldState.getRelationshipByPair === Router.#WorldState.FunctionType &&
+      typeof store.worldState.getPact === Router.#WorldState.FunctionType &&
+      typeof store.getCampaign === Router.#WorldState.FunctionType &&
+      typeof store.getSettings === Router.#WorldState.FunctionType &&
+      typeof store.listTurns === Router.#WorldState.FunctionType &&
+      typeof store.setCampaignWorldStateLastTurnSeq === Router.#WorldState.FunctionType &&
+      typeof scribeService.loadState === Router.#WorldState.FunctionType &&
+      typeof scribeService.listAllCharacters === Router.#WorldState.FunctionType
+    ) {
+      this.#worldStateExtractorService = new WorldStateExtractorService({
+        store,
+        client:
+          client !== null &&
+          typeof client === Router.#WorldState.ObjectType &&
+          typeof client.complete === Router.#WorldState.FunctionType
+            ? client
+            : null,
+        scribeService,
+        modelCatalog: typeof modelCatalog.contextLength === Router.#WorldState.FunctionType ? modelCatalog : null,
+        serverLog,
+      });
+    } else {
+      this.#worldStateExtractorService = null;
+    }
     if (worldStateMigrationService !== null) {
       this.#worldStateMigrationService = worldStateMigrationService;
     } else if (
@@ -3760,16 +3822,54 @@ export class Router {
           const memoryResult = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
             return await this.#runWithAbortController(request, response, async (signal) => {
               await this.#awaitCampaignBookkeeping(campaignId, { signal });
-              return await this.#scribeService.updateMemory({ campaignId, signal });
+              const scribeResult = await this.#scribeService.updateMemory({ campaignId, signal });
+              let worldStateApplied = Router.#WorldState.Zero;
+              const warnings = [];
+              const refreshedCampaign = this.#store.getCampaign(campaignId);
+              if (
+                this.#worldStateExtractorService !== null &&
+                Router.#isWorldStateMigrated(refreshedCampaign)
+              ) {
+                try {
+                  const extractResult = await this.#worldStateExtractorService.extractPendingTurns({
+                    campaignId,
+                    signal,
+                  });
+                  if (extractResult !== null && typeof extractResult === Router.#WorldState.ObjectType) {
+                    if (
+                      Number.isInteger(extractResult.appliedCount) &&
+                      extractResult.appliedCount > Router.#WorldState.Zero
+                    ) {
+                      worldStateApplied = extractResult.appliedCount;
+                    }
+                    Router.#collectExtractorWarnings(extractResult, warnings);
+                  }
+                } catch (extractError) {
+                  if (AbortError.is(extractError) || signal.aborted) {
+                    throw extractError;
+                  }
+                  const message = this.#redactMessage(
+                    extractError instanceof Error ? extractError.message : String(extractError),
+                  );
+                  warnings.push(message);
+                  this.#serverLog?.warn(Router.#WorldState.ExtractorWarnScope.MemoryUpdate, {
+                    campaignId,
+                    error: message,
+                  });
+                }
+              }
+              return { scribeResult, worldStateApplied, warnings };
             });
           });
 
           this.#sendJson(response, 200, {
-            updated: memoryResult.updated,
-            lastTurnSeq: memoryResult.lastTurnSeq,
-            scenesAdded: memoryResult.scenesAdded,
-            operationsAdded: memoryResult.operationsAdded,
+            updated: memoryResult.scribeResult.updated,
+            lastTurnSeq: memoryResult.scribeResult.lastTurnSeq,
+            scenesAdded: memoryResult.scribeResult.scenesAdded,
+            operationsAdded: memoryResult.scribeResult.operationsAdded,
             dirty: false,
+            worldStateApplied: memoryResult.worldStateApplied,
+            warnings: memoryResult.warnings,
           });
           return;
         }
@@ -3852,6 +3952,8 @@ export class Router {
                 threadsOpened: Router.#BookPass.Zero,
                 factsEnded: Router.#BookPass.Zero,
                 skippedReason: Router.#BookPass.SkippedNoSceneTurns,
+                worldStateAuditApplied: Router.#BookPass.Zero,
+                warnings: [],
               });
               return;
             }
@@ -3905,7 +4007,13 @@ export class Router {
             );
           }
 
-          const requiredSlots = hasUnreadUpToScene()
+          const isMigrated = Router.#isWorldStateMigrated(campaign);
+          const needsWorldStateCatchUp =
+            this.#worldStateExtractorService !== null &&
+            isMigrated &&
+            sceneMaxSeq > Router.#BookPass.Zero &&
+            Number(campaign.worldStateLastTurnSeq ?? Router.#BookPass.Zero) < sceneMaxSeq;
+          const requiredSlots = hasUnreadUpToScene() || needsWorldStateCatchUp
             ? [slotNames.BookPass, slotNames.Scribe]
             : [slotNames.BookPass];
           this.#assertModelsAvailable(campaignId, { slots: requiredSlots, includeOverrides: false });
@@ -3922,12 +4030,88 @@ export class Router {
               if (hasUnreadUpToScene()) {
                 await this.#scribeService.updateMemory({ campaignId, upToSeq: sceneMaxSeq, signal });
               }
-              return await this.#bookPassService.runForScene({
+              const refreshedCampaign = this.#store.getCampaign(campaignId);
+              const currentlyMigrated = Router.#isWorldStateMigrated(refreshedCampaign);
+              const currentlyNeedsWorldStateCatchUp =
+                this.#worldStateExtractorService !== null &&
+                currentlyMigrated &&
+                sceneMaxSeq > Router.#BookPass.Zero &&
+                Number(refreshedCampaign.worldStateLastTurnSeq ?? Router.#BookPass.Zero) < sceneMaxSeq;
+              let extractFailed = false;
+              let worldStateAuditApplied = Router.#BookPass.Zero;
+              const warnings = [];
+              if (currentlyNeedsWorldStateCatchUp) {
+                try {
+                  const extractResult = await this.#worldStateExtractorService.extractPendingTurns({
+                    campaignId,
+                    upToSeq: sceneMaxSeq,
+                    signal,
+                  });
+                  Router.#collectExtractorWarnings(extractResult, warnings);
+                } catch (extractError) {
+                  if (AbortError.is(extractError) || signal.aborted) {
+                    throw extractError;
+                  }
+                  extractFailed = true;
+                  const message = this.#redactMessage(
+                    extractError instanceof Error ? extractError.message : String(extractError),
+                  );
+                  warnings.push(message);
+                  this.#serverLog?.warn(Router.#WorldState.ExtractorWarnScope.BookPassExtract, {
+                    campaignId,
+                    sceneNumber: targetSceneNumber,
+                    error: message,
+                  });
+                }
+              }
+              const bookPassSummary = await this.#bookPassService.runForScene({
                 campaignId,
                 sceneNumber: targetSceneNumber,
                 force: true,
                 signal,
               });
+              if (
+                this.#worldStateExtractorService !== null &&
+                currentlyMigrated &&
+                !extractFailed &&
+                bookPassSummary?.ran === true
+              ) {
+                try {
+                  const auditResult = await this.#worldStateExtractorService.auditScene({
+                    campaignId,
+                    sceneNumber: targetSceneNumber,
+                    force: true,
+                    signal,
+                  });
+                  if (auditResult !== null && typeof auditResult === Router.#WorldState.ObjectType) {
+                    if (
+                      Number.isInteger(auditResult.appliedCount) &&
+                      auditResult.appliedCount > Router.#BookPass.Zero
+                    ) {
+                      worldStateAuditApplied = auditResult.appliedCount;
+                    }
+                    Router.#collectExtractorWarnings(auditResult, warnings);
+                  }
+                } catch (auditError) {
+                  if (AbortError.is(auditError) || signal.aborted) {
+                    throw auditError;
+                  }
+                  const message = this.#redactMessage(
+                    auditError instanceof Error ? auditError.message : String(auditError),
+                  );
+                  warnings.push(message);
+                  this.#serverLog?.warn(Router.#WorldState.ExtractorWarnScope.BookPassAudit, {
+                    campaignId,
+                    sceneNumber: targetSceneNumber,
+                    error: message,
+                  });
+                }
+              }
+              return {
+                ...bookPassSummary,
+                worldStateAuditApplied,
+                warnings,
+              };
             });
           });
           this.#sendJson(response, Router.#BookPass.StatusOk, summary);
@@ -5018,9 +5202,39 @@ export class Router {
             const body = await Security.readJsonBody(request, { allowEmpty: true });
             this.#assertAllowedKeys(body, ws.NoKeys, ws.Label.MigrationPreview);
             this.#requireIdleCampaign(campaignId);
-            const preview = await this.#withCampaignLock(campaignId, { exclusive: false }, async () => {
+            const rawAccept = request.headers?.[ws.AcceptHeader];
+            const wantsSse =
+              typeof rawAccept === ws.StringType &&
+              rawAccept.toLowerCase().includes(ws.EventStreamMime);
+            if (wantsSse) {
+              await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+                await this.#runSseStream(
+                  request,
+                  response,
+                  async (signal, emit) => {
+                    if (this.#turnEngine.isInFlight(campaignId)) {
+                      throw this.#createHttpError(ws.Status.Conflict, Router.#CampaignBusyMessage);
+                    }
+                    await this.#awaitCampaignBookkeeping(campaignId, { signal });
+                    const preview = await this.#worldStateMigrationService.preview(campaignId, {
+                      signal,
+                      onProgress: async (progress) => {
+                        await emit({ event: ws.SseEvent.Progress, data: progress });
+                      },
+                    });
+                    await emit({ event: ws.SseEvent.Done, data: { preview } });
+                    return { preview };
+                  },
+                  { sendTurnDone: false, campaignId },
+                );
+              });
+              return;
+            }
+            const preview = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
               return await this.#runWithAbortController(request, response, async (signal) => {
-                this.#requireIdleCampaign(campaignId);
+                if (this.#turnEngine.isInFlight(campaignId)) {
+                  throw this.#createHttpError(ws.Status.Conflict, Router.#CampaignBusyMessage);
+                }
                 await this.#awaitCampaignBookkeeping(campaignId, { signal });
                 return await this.#worldStateMigrationService.preview(campaignId, { signal });
               });
@@ -6047,6 +6261,43 @@ export class Router {
       throw this.#createHttpError(404, `Campaign not found: ${campaignId}`);
     }
     return campaign;
+  }
+
+  /**
+   * @param {object | null | undefined} campaign
+   * @returns {boolean}
+   */
+  static #isWorldStateMigrated(campaign) {
+    return (
+      campaign !== null &&
+      campaign !== undefined &&
+      typeof campaign.worldStateMigratedAt === Router.#WorldState.StringType &&
+      campaign.worldStateMigratedAt.trim().length > Router.#WorldState.Zero
+    );
+  }
+
+  /**
+   * @param {object | null | undefined} extractorResult
+   * @param {Array<string>} targetWarnings
+   * @returns {void}
+   */
+  static #collectExtractorWarnings(extractorResult, targetWarnings) {
+    if (
+      extractorResult === null ||
+      extractorResult === undefined ||
+      typeof extractorResult !== Router.#WorldState.ObjectType ||
+      !Array.isArray(extractorResult.warnings)
+    ) {
+      return;
+    }
+    for (const warningText of extractorResult.warnings) {
+      if (
+        typeof warningText === Router.#WorldState.StringType &&
+        warningText.trim().length > Router.#WorldState.Zero
+      ) {
+        targetWarnings.push(warningText);
+      }
+    }
   }
 
   /**

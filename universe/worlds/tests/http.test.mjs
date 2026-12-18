@@ -1809,6 +1809,9 @@ describe('Task 6 adversarial review regressions', () => {
           { status: 200, headers: { 'content-type': 'application/json' } },
         );
       },
+      {
+        text: JSON.stringify({ items: [], relationships: [], pacts: [] }),
+      },
       async () => {
         signalMuseWaiting();
         await museGatePromise;
@@ -15198,6 +15201,7 @@ describe(BOOK_PASS_HTTP_SUITE.SuiteTitle, () => {
           activeWalkOns: [],
         },
       });
+      store.setCampaignWorldStateMigratedAt(ensemble.id, null);
       const rowan = store.createCharacter(ensemble.id, {
         slug: suite.PlayerSlug,
         name: suite.PlayerName,
@@ -15283,6 +15287,8 @@ describe(BOOK_PASS_HTTP_SUITE.SuiteTitle, () => {
         threadsOpened: suite.Zero,
         factsEnded: suite.Zero,
         skippedReason: suite.SkippedNoSceneTurns,
+        worldStateAuditApplied: suite.Zero,
+        warnings: [],
       });
 
       const sceneOneState = {
@@ -15420,6 +15426,8 @@ describe(BOOK_PASS_HTTP_SUITE.SuiteTitle, () => {
         threadsOpened: suite.Zero,
         factsEnded: suite.Zero,
         skippedReason: null,
+        worldStateAuditApplied: suite.Zero,
+        warnings: [],
       });
       assert.equal(calls.length, suite.Two);
       assert.equal(store.getScribeBook(ensemble.id).lastTurnSeq, suite.Two);
@@ -15442,6 +15450,8 @@ describe(BOOK_PASS_HTTP_SUITE.SuiteTitle, () => {
         threadsOpened: suite.Zero,
         factsEnded: suite.Zero,
         skippedReason: null,
+        worldStateAuditApplied: suite.Zero,
+        warnings: [],
       });
       assert.equal(calls.length, suite.Three);
     } finally {
@@ -15570,6 +15580,7 @@ describe(BOOK_PASS_HTTP_SUITE.SuiteTitle, () => {
           activeWalkOns: [],
         },
       });
+      store.setCampaignWorldStateMigratedAt(ensemble.id, null);
       const rowan = store.createCharacter(ensemble.id, {
         slug: suite.PlayerSlug,
         name: suite.PlayerName,
@@ -15639,6 +15650,8 @@ describe(BOOK_PASS_HTTP_SUITE.SuiteTitle, () => {
         threadsOpened: suite.Zero,
         factsEnded: suite.Zero,
         skippedReason: null,
+        worldStateAuditApplied: suite.Zero,
+        warnings: [],
       });
       assert.equal(calls.length, suite.Two);
       assert.equal(store.getScribeBook(ensemble.id).lastBookPassScene, suite.One);
@@ -18712,5 +18725,729 @@ describe(RP36_TASK4_HTTP_SUITE.SuiteName, () => {
     const explicitPactPage2Body = await explicitPactPage2Res.json();
     assert.equal(explicitPactPage2Body.pactPage, suite.Two);
     assert.equal(explicitPactPage2Body.pacts.length, suite.Zero);
+  });
+});
+
+const RP37_TASK4_HTTP_SUITE = Object.freeze({
+  SuiteName: 'RP #37 Task 4 HTTP: SSE Migration Preview & Manual Memory/BookPass WorldStateExtractor Wiring',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  PortZero: 0,
+  ApiLimitHigh: 500,
+  LlmLimitHigh: 100,
+  WindowMs: 60000,
+  StatusOk: 200,
+  StatusConflict: 409,
+  MethodPost: 'POST',
+  OriginHeader: 'origin',
+  CsrfHeader: 'x-worlds-csrf',
+  ContentTypeHeader: 'content-type',
+  AcceptHeader: 'accept',
+  JsonMime: 'application/json',
+  EventStreamMime: 'text/event-stream',
+  CampaignsPath: '/api/campaigns',
+  MigratePreviewSuffix: '/world-state/migrate/preview',
+  MemoryUpdateSuffix: '/memory/update',
+  BookPassSuffix: '/memory/book-pass',
+  Slash: '/',
+  EmptyText: '',
+  ApiKey: 'sk-rp37-task4-http-test',
+  FakeProviderName: 'rp37-provider',
+  LiveModel: 'openrouter/rp37-live',
+  DeadScribeModel: 'openrouter/rp37-dead-scribe',
+  CampaignTitle: 'RP37 Task 4 SSE Preview Campaign',
+  ExtractorCampaignTitle: 'RP37 Task 4 Extractor HTTP Campaign',
+  LysandraSlug: 'lysandra',
+  LysandraName: 'Lysandra Vale',
+  FrostSlug: 'frost',
+  FrostName: 'Frost Stormcrown',
+  CategoryBelonging: 'belonging',
+  CategoryRelation: 'relation',
+  LegacyBelongingText: '150 silver stored inside Frost void pocket',
+  LegacyRelationText: 'Sworn allies who guard each other',
+  ActionMigrate: 'migrate',
+  HolderKindStorage: 'storage',
+  ContainerVoid: 'void',
+  ItemNameSilver: 'replicated silver',
+  ItemQtySilver: '150 silver',
+  PairKeyOne: 'PAIR1',
+  MigratedStance: 'Sworn allies watching each other backs.',
+  EventProgress: 'progress',
+  EventDone: 'done',
+  EventError: 'error',
+  PhaseBelongings: 'belongings',
+  PhaseRelations: 'relations',
+  TruncatedText: '{"decisions":[',
+  TruncatedSnippet: 'truncated',
+  InvalidJsonSnippet: 'invalid JSON',
+  LocationVault: 'Citadel Vault',
+  TimeMorning: 'Morning',
+  UserTurnText: 'Frost hands Lysandra a sealed iron key.',
+  AssistantTurnText: 'Lysandra pockets the iron key and nods solemnly to Frost.',
+  ScribeMemoryReply: '=== FACTS\nLysandra Vale | state | holds the vault discussion in mind | #2',
+  BookPassCleanReply: '(none)',
+  ItemOpAdd: 'add',
+  ItemOpMove: 'move',
+  RelOpSet: 'set',
+  HolderKindCharacter: 'character',
+  ItemNameKey: 'sealed iron key',
+  ItemDescKey: 'Heavy iron key handed over in the vault.',
+  BogusItemCode: 'I99',
+  AuditStance: 'Trusted confidants bound by the vault key.',
+  AbortEvent: 'abort',
+  StringType: 'string',
+  InvalidExtractorServiceKey: 'extractPendingTurns',
+  CsrfStub: 'rp37-csrf-token',
+  SkippedNoSceneTurns: 'no_scene_turns',
+  SceneNumberMissing: 99,
+  LoopbackHost: '127.0.0.1',
+  HttpPrefix: 'http://',
+  Colon: ':',
+});
+
+describe(RP37_TASK4_HTTP_SUITE.SuiteName, () => {
+  it('streams SSE progress + done on migrate/preview, emits error on truncation, rejects busy 409 before SSE, aborts on disconnect, and keeps JSON fallback', async (testContext) => {
+    const suite = RP37_TASK4_HTTP_SUITE;
+    const env = createTempEnvironment({ envApiKey: suite.ApiKey });
+    const store = new SqliteStore(env.config.dbPath);
+    store.updateSettings({
+      models: {
+        director: suite.LiveModel,
+        composer: suite.LiveModel,
+        main: suite.LiveModel,
+        recurring: suite.LiveModel,
+        scribe: suite.LiveModel,
+        bookPass: suite.LiveModel,
+      },
+      pedantEnabled: false,
+    });
+
+    const fakeCatalog = createFakeModelCatalog({ modelIds: [suite.LiveModel] });
+    let completeHandler = null;
+    const fakeClient = {
+      /**
+       * @param {object} requestOptions
+       * @returns {Promise<{text: string, usage: object, truncated: boolean}>}
+       */
+      async complete(requestOptions) {
+        return await completeHandler(requestOptions);
+      },
+      /**
+       * @returns {Promise<object>}
+       */
+      async stream() {
+        return { text: suite.EmptyText, usage: null, truncated: false };
+      },
+      /**
+       * @returns {Promise<null>}
+       */
+      async generateImage() {
+        return null;
+      },
+    };
+    const rateLimiter = new RateLimiter({
+      apiLimit: suite.ApiLimitHigh,
+      llmLimit: suite.LlmLimitHigh,
+      windowMs: suite.WindowMs,
+    });
+    const server = await WorldsServer.create({
+      config: env.config,
+      store,
+      client: fakeClient,
+      publicDir: env.publicDir,
+      modelCatalog: fakeCatalog.catalog,
+      rateLimiter,
+    });
+    const started = await server.start();
+    testContext.after(async () => {
+      await server.stop();
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    });
+
+    const campaign = store.createCampaign({ title: suite.CampaignTitle, campaignType: CampaignType.Ensemble });
+    store.setCampaignWorldStateMigratedAt(campaign.id, null);
+    const lysandra = store.createCharacter(campaign.id, {
+      slug: suite.LysandraSlug,
+      name: suite.LysandraName,
+      isPlayer: true,
+    });
+    const frost = store.createCharacter(campaign.id, { slug: suite.FrostSlug, name: suite.FrostName });
+
+    const scribeService = new ScribeService({ store });
+    scribeService.ensureCharacterSubjects(campaign.id, [lysandra.id, frost.id]);
+    const loaded = scribeService.loadState(campaign.id);
+    const refreshedLysandra = store.getCharacter(campaign.id, lysandra.id);
+    const refreshedFrost = store.getCharacter(campaign.id, frost.id);
+
+    let state = loaded.state;
+    ScribeLogCore.rule(loaded.log, state, {
+      type: ScribeLogCore.Ruling.AddFact,
+      subject: refreshedFrost.scribeSubjectId,
+      category: suite.CategoryBelonging,
+      target: null,
+      text: suite.LegacyBelongingText,
+      hidden: false,
+      cite: null,
+      position: suite.Zero,
+    });
+    state = ScribeReplay.run(loaded.log, []);
+    const belongingFactId = state.facts.find((fact) => fact.category === suite.CategoryBelonging).id;
+
+    ScribeLogCore.rule(loaded.log, state, {
+      type: ScribeLogCore.Ruling.AddFact,
+      subject: refreshedLysandra.scribeSubjectId,
+      category: suite.CategoryRelation,
+      target: refreshedFrost.scribeSubjectId,
+      text: suite.LegacyRelationText,
+      hidden: false,
+      cite: null,
+      position: suite.Zero,
+    });
+    state = ScribeReplay.run(loaded.log, []);
+    const relationFactId = state.facts.find((fact) => fact.category === suite.CategoryRelation).id;
+
+    store.saveScribeBook(campaign.id, {
+      bookJson: JSON.stringify(loaded.log),
+      lastTurnSeq: suite.Zero,
+      dirty: false,
+    });
+
+    const previewUrl = `${started.url}${suite.CampaignsPath}${suite.Slash}${campaign.id}${suite.MigratePreviewSuffix}`;
+    const sseHeaders = {
+      [suite.OriginHeader]: started.url,
+      [suite.CsrfHeader]: started.csrfToken,
+      [suite.ContentTypeHeader]: suite.JsonMime,
+      [suite.AcceptHeader]: suite.EventStreamMime,
+    };
+    const jsonHeaders = {
+      [suite.OriginHeader]: started.url,
+      [suite.CsrfHeader]: started.csrfToken,
+      [suite.ContentTypeHeader]: suite.JsonMime,
+      [suite.AcceptHeader]: suite.JsonMime,
+    };
+
+    const batchReplies = [
+      JSON.stringify({
+        decisions: [
+          {
+            factId: belongingFactId,
+            action: suite.ActionMigrate,
+            name: suite.ItemNameSilver,
+            quantityText: suite.ItemQtySilver,
+            holderKind: suite.HolderKindStorage,
+            holder: suite.FrostName,
+            container: suite.ContainerVoid,
+            description: suite.LegacyBelongingText,
+          },
+        ],
+        warnings: [],
+      }),
+      JSON.stringify({
+        pairs: [
+          {
+            pairKey: suite.PairKeyOne,
+            stance: suite.MigratedStance,
+            stanceSourceFactIds: [relationFactId],
+            pacts: [],
+            keepInScribe: [],
+          },
+        ],
+        warnings: [],
+      }),
+    ];
+    let replyCursor = suite.Zero;
+    completeHandler = async () => {
+      const replyText = batchReplies[replyCursor % batchReplies.length];
+      replyCursor += suite.One;
+      return {
+        text: replyText,
+        usage: { promptTokens: suite.One, completionTokens: suite.One },
+        truncated: false,
+      };
+    };
+
+    const sseRes = await fetch(previewUrl, {
+      method: suite.MethodPost,
+      headers: sseHeaders,
+      body: JSON.stringify({}),
+    });
+    assert.equal(sseRes.status, suite.StatusOk);
+    assert.equal(sseRes.headers.get(suite.ContentTypeHeader).includes(suite.EventStreamMime), true);
+    const sseEvents = await readAllSseEvents(sseRes);
+    const progressEvents = sseEvents.filter((entry) => entry.event === suite.EventProgress);
+    const doneEvent = sseEvents.find((entry) => entry.event === suite.EventDone);
+    assert.equal(progressEvents.length >= suite.Two, true);
+    assert.equal(progressEvents[suite.Zero].data.phase, suite.PhaseBelongings);
+    assert.equal(progressEvents[suite.Zero].data.totalFacts, suite.Two);
+    assert.equal(progressEvents.some((entry) => entry.data.phase === suite.PhaseRelations), true);
+    assert.notEqual(doneEvent, undefined);
+    assert.equal(doneEvent.data.preview.items.length, suite.One);
+    assert.equal(doneEvent.data.preview.items[suite.Zero].holderKind, suite.HolderKindStorage);
+    assert.equal(doneEvent.data.preview.retiredFactDetails.length, suite.Two);
+
+    completeHandler = async () => ({
+      text: suite.TruncatedText,
+      usage: { promptTokens: suite.One, completionTokens: suite.One },
+      truncated: true,
+    });
+    const truncatedRes = await fetch(previewUrl, {
+      method: suite.MethodPost,
+      headers: sseHeaders,
+      body: JSON.stringify({}),
+    });
+    assert.equal(truncatedRes.status, suite.StatusOk);
+    const truncatedEvents = await readAllSseEvents(truncatedRes);
+    const errorEvent = truncatedEvents.find((entry) => entry.event === suite.EventError);
+    assert.notEqual(errorEvent, undefined);
+    assert.equal(errorEvent.data.message.includes(suite.TruncatedSnippet), true);
+    assert.equal(errorEvent.data.message.includes(suite.InvalidJsonSnippet), false);
+
+    let markBatchStarted = null;
+    const batchStartedPromise = new Promise((resolve) => {
+      markBatchStarted = resolve;
+    });
+    let observedAbortSignal = null;
+    let markBatchAborted = null;
+    const batchAbortedPromise = new Promise((resolve) => {
+      markBatchAborted = resolve;
+    });
+    completeHandler = async (requestOptions) => {
+      observedAbortSignal = requestOptions.signal;
+      markBatchStarted();
+      return await new Promise((resolve, reject) => {
+        if (requestOptions.signal?.aborted) {
+          markBatchAborted();
+          reject(new AbortError());
+          return;
+        }
+        requestOptions.signal?.addEventListener(
+          suite.AbortEvent,
+          () => {
+            markBatchAborted();
+            reject(new AbortError());
+          },
+          { once: true },
+        );
+      });
+    };
+
+    const disconnectController = new AbortController();
+    const hangingSsePromise = fetch(previewUrl, {
+      method: suite.MethodPost,
+      headers: sseHeaders,
+      body: JSON.stringify({}),
+      signal: disconnectController.signal,
+    }).catch((abortFailure) => abortFailure);
+
+    await batchStartedPromise;
+
+    const busyRes = await fetch(previewUrl, {
+      method: suite.MethodPost,
+      headers: sseHeaders,
+      body: JSON.stringify({}),
+    });
+    assert.equal(busyRes.status, suite.StatusConflict);
+    assert.equal(busyRes.headers.get(suite.ContentTypeHeader).includes(suite.JsonMime), true);
+    const busyBody = await busyRes.json();
+    assert.equal(typeof busyBody.error, suite.StringType);
+
+    disconnectController.abort();
+    await batchAbortedPromise;
+    await hangingSsePromise;
+    assert.equal(observedAbortSignal.aborted, true);
+
+    replyCursor = suite.Zero;
+    completeHandler = async () => {
+      const replyText = batchReplies[replyCursor % batchReplies.length];
+      replyCursor += suite.One;
+      return {
+        text: replyText,
+        usage: { promptTokens: suite.One, completionTokens: suite.One },
+        truncated: false,
+      };
+    };
+    const jsonFallbackRes = await fetch(previewUrl, {
+      method: suite.MethodPost,
+      headers: jsonHeaders,
+      body: JSON.stringify({}),
+    });
+    assert.equal(jsonFallbackRes.status, suite.StatusOk);
+    assert.equal(jsonFallbackRes.headers.get(suite.ContentTypeHeader).includes(suite.JsonMime), true);
+    const jsonFallbackBody = await jsonFallbackRes.json();
+    assert.equal(jsonFallbackBody.preview.items.length, suite.One);
+    assert.equal(jsonFallbackBody.preview.relationships.length, suite.One);
+  });
+
+  it('wires WorldStateExtractorService on POST /memory/update and POST /memory/book-pass, enforces Scribe slot on world-state catch-up, and validates Router DI', async (testContext) => {
+    const suite = RP37_TASK4_HTTP_SUITE;
+    const env = createTempEnvironment({ envApiKey: suite.ApiKey });
+    const store = new SqliteStore(env.config.dbPath);
+    const catalogRecord = createFakeModelCatalog({
+      modelIds: [suite.LiveModel, suite.DeadScribeModel],
+      /**
+       * @param {string} modelId
+       * @returns {Response}
+       */
+      answerProvider: (modelId) => {
+        const endpoints = modelId === suite.LiveModel ? [{ name: suite.FakeProviderName }] : [];
+        return new Response(JSON.stringify({ data: { endpoints } }), {
+          status: suite.StatusOk,
+          headers: { [suite.ContentTypeHeader]: suite.JsonMime },
+        });
+      },
+    });
+    await catalogRecord.catalog.listModels();
+
+    const extractWithPartialFailure = JSON.stringify({
+      items: [
+        {
+          op: suite.ItemOpAdd,
+          turnSeq: suite.Two,
+          name: suite.ItemNameKey,
+          holderKind: suite.HolderKindCharacter,
+          holder: suite.LysandraName,
+          description: suite.ItemDescKey,
+        },
+        {
+          op: suite.ItemOpMove,
+          turnSeq: suite.Two,
+          code: suite.BogusItemCode,
+          holderKind: suite.HolderKindCharacter,
+          holder: suite.FrostName,
+        },
+      ],
+      relationships: [],
+      pacts: [],
+    });
+    const auditWithPartialFailure = JSON.stringify({
+      items: [
+        {
+          op: suite.ItemOpMove,
+          code: suite.BogusItemCode,
+          holderKind: suite.HolderKindCharacter,
+          holder: suite.FrostName,
+        },
+      ],
+      relationships: [
+        {
+          op: suite.RelOpSet,
+          from: suite.LysandraName,
+          to: suite.FrostName,
+          stance: suite.AuditStance,
+        },
+      ],
+      pacts: [],
+    });
+
+    const { client } = createScriptedOpenRouterClient(
+      [
+        { text: suite.ScribeMemoryReply },
+        { text: extractWithPartialFailure },
+        { text: extractWithPartialFailure },
+        { text: JSON.stringify({ items: [], relationships: [], pacts: [] }) },
+        { text: suite.BookPassCleanReply },
+        { text: auditWithPartialFailure },
+        { text: auditWithPartialFailure },
+      ],
+      { store },
+    );
+
+    const server = await WorldsServer.create({
+      config: env.config,
+      store,
+      client,
+      publicDir: env.publicDir,
+      modelCatalog: catalogRecord.catalog,
+    });
+    const started = await server.start();
+    testContext.after(async () => {
+      await server.stop();
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    });
+
+    assert.throws(
+      () => {
+        return new Router({
+          config: env.config,
+          store,
+          scribeService: {},
+          pedantService: {},
+          museService: {},
+          worldStateExtractorService: {
+            [suite.InvalidExtractorServiceKey]() {},
+          },
+          brainRoundService: { plan() {}, run() {}, status() {} },
+          turnEngine: { isInFlight() { return false; } },
+          publicDir: env.publicDir,
+          csrfToken: suite.CsrfStub,
+          port: suite.PortZero,
+          modelCatalog: catalogRecord.catalog,
+          modelAvailability: {
+            checkSlotChanges() {},
+            checkOverrideChange() {},
+            blockingMessage() { return null; },
+          },
+        });
+      },
+      TypeError,
+    );
+
+    store.updateSettings({
+      pedantEnabled: false,
+      models: {
+        director: suite.LiveModel,
+        composer: suite.LiveModel,
+        main: suite.LiveModel,
+        recurring: suite.LiveModel,
+        scribe: suite.LiveModel,
+        pedant: suite.LiveModel,
+        muse: suite.LiveModel,
+        bookPass: suite.LiveModel,
+        brainRound: suite.LiveModel,
+      },
+    });
+
+    const campaign = store.createCampaign({
+      title: suite.ExtractorCampaignTitle,
+      campaignType: CampaignType.Ensemble,
+      scribeInterval: suite.Zero,
+      sceneState: {
+        sceneNumber: suite.One,
+        day: suite.One,
+        timeLabel: suite.TimeMorning,
+        location: suite.LocationVault,
+        sceneType: SceneType.Public,
+        presentIds: [],
+        remoteIds: [],
+        activeWalkOns: [],
+      },
+    });
+    const lysandra = store.createCharacter(campaign.id, {
+      slug: suite.LysandraSlug,
+      name: suite.LysandraName,
+      isPlayer: true,
+    });
+    const frost = store.createCharacter(campaign.id, {
+      slug: suite.FrostSlug,
+      name: suite.FrostName,
+    });
+    const sceneOneState = {
+      ...campaign.sceneState,
+      presentIds: [lysandra.id, frost.id],
+    };
+    store.updateCampaign(campaign.id, {
+      playerCharacterId: lysandra.id,
+      sceneState: sceneOneState,
+    });
+    store.commitTurnPair({
+      campaignId: campaign.id,
+      userTurn: {
+        mode: TurnMode.Normal,
+        rawText: suite.UserTurnText,
+        sceneNumber: suite.One,
+        witnessIds: [lysandra.id, frost.id],
+      },
+      userBeat: {
+        speakerType: SpeakerType.Player,
+        characterId: lysandra.id,
+        speakerName: lysandra.name,
+        text: suite.UserTurnText,
+      },
+      assistantTurn: {
+        mode: TurnMode.Normal,
+        rawText: suite.AssistantTurnText,
+        sceneNumber: suite.One,
+        witnessIds: [lysandra.id, frost.id],
+      },
+      assistantBeats: [
+        {
+          speakerType: SpeakerType.Character,
+          characterId: frost.id,
+          speakerName: frost.name,
+          text: suite.AssistantTurnText,
+          witnessIds: [lysandra.id, frost.id],
+        },
+      ],
+      nextSceneState: sceneOneState,
+    });
+
+    const headers = {
+      [suite.OriginHeader]: started.url,
+      [suite.CsrfHeader]: started.csrfToken,
+      [suite.ContentTypeHeader]: suite.JsonMime,
+    };
+
+    const updateRes = await fetch(
+      `${started.url}${suite.CampaignsPath}${suite.Slash}${campaign.id}${suite.MemoryUpdateSuffix}`,
+      { method: suite.MethodPost, headers, body: JSON.stringify({}) },
+    );
+    assert.equal(updateRes.status, suite.StatusOk);
+    const updateBody = await updateRes.json();
+    assert.equal(updateBody.updated, true);
+    assert.equal(updateBody.worldStateApplied, suite.One);
+    assert.equal(Array.isArray(updateBody.warnings), true);
+    assert.equal(updateBody.warnings.length >= suite.One, true);
+    assert.equal(store.worldState.listItems(campaign.id).total, suite.One);
+    assert.equal(store.getCampaign(campaign.id).worldStateLastTurnSeq, suite.Two);
+
+    store.setCampaignWorldStateLastTurnSeq(campaign.id, suite.Zero);
+    store.updateCampaign(campaign.id, {
+      models: { bookPass: suite.LiveModel, scribe: suite.DeadScribeModel },
+    });
+    const bookPassUrl = `${started.url}${suite.CampaignsPath}${suite.Slash}${campaign.id}${suite.BookPassSuffix}`;
+    const blockedBookPassRes = await fetch(bookPassUrl, {
+      method: suite.MethodPost,
+      headers,
+      body: JSON.stringify({ sceneNumber: suite.One }),
+    });
+    assert.equal(blockedBookPassRes.status, suite.StatusConflict);
+    const blockedBookPassBody = await blockedBookPassRes.json();
+    assert.equal(blockedBookPassBody.error.includes(suite.DeadScribeModel), true);
+
+    store.updateCampaign(campaign.id, {
+      models: { bookPass: suite.LiveModel, scribe: suite.LiveModel },
+    });
+    const bookPassRes = await fetch(bookPassUrl, {
+      method: suite.MethodPost,
+      headers,
+      body: JSON.stringify({ sceneNumber: suite.One }),
+    });
+    assert.equal(bookPassRes.status, suite.StatusOk);
+    const bookPassBody = await bookPassRes.json();
+    assert.equal(bookPassBody.ran, true);
+    assert.equal(bookPassBody.worldStateAuditApplied, suite.One);
+    assert.equal(Array.isArray(bookPassBody.warnings), true);
+    assert.equal(bookPassBody.warnings.length >= suite.One, true);
+    assert.equal(store.worldState.listRelationships(campaign.id).total, suite.One);
+    assert.equal(store.getCampaign(campaign.id).worldStateLastTurnSeq, suite.Two);
+  });
+
+  it('Fix Round 1: POST /memory/book-pass skips worldStateExtractorService.auditScene when bookPassService.runForScene returns ran: false', async (testContext) => {
+    const suite = RP37_TASK4_HTTP_SUITE;
+    const env = createTempEnvironment({ envApiKey: suite.ApiKey });
+    const store = new SqliteStore(env.config.dbPath);
+    const fakeCatalog = createFakeModelCatalog({ modelIds: [suite.LiveModel] });
+    store.updateSettings({
+      pedantEnabled: false,
+      models: {
+        director: suite.LiveModel,
+        composer: suite.LiveModel,
+        main: suite.LiveModel,
+        recurring: suite.LiveModel,
+        scribe: suite.LiveModel,
+        pedant: suite.LiveModel,
+        muse: suite.LiveModel,
+        bookPass: suite.LiveModel,
+        brainRound: suite.LiveModel,
+      },
+    });
+    const campaign = store.createCampaign({
+      title: suite.ExtractorCampaignTitle,
+      campaignType: CampaignType.Ensemble,
+    });
+    const scribeService = new ScribeService({ store });
+    let auditCallCount = suite.Zero;
+    const stubBookPassService = {
+      /**
+       * @returns {boolean}
+       */
+      usesCustomModelProvider() {
+        return true;
+      },
+      /**
+       * @param {{sceneNumber: number}} options
+       * @returns {Promise<object>}
+       */
+      async runForScene({ sceneNumber }) {
+        return {
+          ran: false,
+          sceneNumber,
+          operationsAdded: suite.Zero,
+          threadsClosed: suite.Zero,
+          threadsOpened: suite.Zero,
+          factsEnded: suite.Zero,
+          skippedReason: suite.SkippedNoSceneTurns,
+        };
+      },
+    };
+    const stubExtractorService = {
+      /**
+       * @returns {Promise<object>}
+       */
+      async extractPendingTurns() {
+        return { ran: false, appliedCount: suite.Zero, warnings: [] };
+      },
+      /**
+       * @returns {Promise<object>}
+       */
+      async auditScene() {
+        auditCallCount += suite.One;
+        return { ran: true, appliedCount: suite.One, warnings: [] };
+      },
+    };
+    const router = new Router({
+      config: env.config,
+      store,
+      scribeService,
+      pedantService: {},
+      museService: {},
+      bookPassService: stubBookPassService,
+      worldStateExtractorService: stubExtractorService,
+      brainRoundService: { plan() {}, run() {}, status() {} },
+      turnEngine: {
+        isInFlight() {
+          return false;
+        },
+        async awaitBookkeeping() {},
+      },
+      publicDir: env.publicDir,
+      csrfToken: suite.CsrfStub,
+      port: suite.PortZero,
+      modelCatalog: fakeCatalog.catalog,
+      modelAvailability: {
+        checkSlotChanges() {},
+        checkOverrideChange() {},
+        blockingMessage() {
+          return null;
+        },
+      },
+    });
+    const httpServer = http.createServer((req, res) => {
+      void router.handle(req, res);
+    });
+    await new Promise((resolve) => {
+      httpServer.listen(suite.PortZero, suite.LoopbackHost, resolve);
+    });
+    const boundPort = httpServer.address().port;
+    router.setPort(boundPort);
+    const baseUrl = `${suite.HttpPrefix}${suite.LoopbackHost}${suite.Colon}${boundPort}`;
+    testContext.after(async () => {
+      await new Promise((resolve) => httpServer.close(resolve));
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    });
+
+    const response = await fetch(
+      `${baseUrl}${suite.CampaignsPath}${suite.Slash}${campaign.id}${suite.BookPassSuffix}`,
+      {
+        method: suite.MethodPost,
+        headers: {
+          [suite.OriginHeader]: baseUrl,
+          [suite.CsrfHeader]: suite.CsrfStub,
+          [suite.ContentTypeHeader]: suite.JsonMime,
+        },
+        body: JSON.stringify({ sceneNumber: suite.SceneNumberMissing }),
+      },
+    );
+    assert.equal(response.status, suite.StatusOk);
+    const body = await response.json();
+    assert.equal(body.ran, false);
+    assert.equal(body.skippedReason, suite.SkippedNoSceneTurns);
+    assert.equal(body.worldStateAuditApplied, suite.Zero);
+    assert.deepEqual(body.warnings, []);
+    assert.equal(auditCallCount, suite.Zero);
   });
 });

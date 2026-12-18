@@ -435,6 +435,7 @@ export class WorldsServer {
         pedantService,
         museService,
         bookPassService,
+        worldStateExtractorService,
         worldStateMigrationService,
         brainRoundService,
         turnEngine,

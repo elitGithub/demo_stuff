@@ -222,6 +222,16 @@ export class InspectorDrawer {
     StringType: 'string',
     ObjectType: 'object',
     FunctionType: 'function',
+    Phase: Object.freeze({
+      Idle: 'idle',
+      Running: 'running',
+      Error: 'error',
+      Review: 'review',
+    }),
+    HolderKind: Object.freeze({
+      Place: 'place',
+      Storage: 'storage',
+    }),
     Ids: Object.freeze({
       Banner: 'memory-migration-banner',
       PreviewBtn: 'memory-migration-preview-btn',
@@ -230,7 +240,12 @@ export class InspectorDrawer {
       ModalTitle: 'memory-migration-modal-title',
       CloseBtn: 'memory-migration-close-btn',
       CancelBtn: 'memory-migration-cancel-btn',
+      RetryBtn: 'memory-migration-retry-btn',
       ApplyBtn: 'memory-migration-apply-btn',
+      ProgressBar: 'memory-migration-progress-bar',
+      ProgressLabel: 'memory-migration-progress-label',
+      ProgressCount: 'memory-migration-progress-count',
+      KeptBox: 'memory-migration-kept-box',
       ItemCheckPrefix: 'migration-item-check-',
       RelCheckPrefix: 'migration-rel-check-',
       PactCheckPrefix: 'migration-pact-check-',
@@ -254,6 +269,16 @@ export class InspectorDrawer {
       CheckRow: 'checkbox-row world-state-migration-row',
       RowDetail: 'item-meta',
       DuplicateBox: 'world-state-duplicate-box',
+      ProgressPanel: 'migration-progress-panel',
+      ProgressBar: 'migration-progress-bar',
+      ProgressLabel: 'migration-progress-label',
+      ProgressCount: 'item-meta migration-progress-count',
+      KeptBox: 'migration-kept-box',
+      KeptRow: 'migration-kept-row',
+      KeptReason: 'item-meta migration-kept-reason',
+      HolderBadge: 'badge migration-holder-badge',
+      ItemRowContent: 'migration-item-row-content',
+      RetireSnippet: 'migration-retire-snippet',
       AlertWarning: 'inline-alert is-warning',
       AlertDanger: 'inline-alert is-danger',
       AlertInfo: 'inline-alert',
@@ -274,15 +299,23 @@ export class InspectorDrawer {
       ModalTitle: 'Review World-State Migration',
       CloseBtn: 'Close',
       CancelBtn: 'Cancel',
+      RetryBtn: 'Retry',
       ApplyBtn: 'Apply migration',
       ApplyingBtn: 'Applying...',
+      PreparingLabel: 'Preparing world-state migration preview...',
+      FactsProcessedSep: ' / ',
+      FactsProcessedSuffix: ' facts analyzed',
       ItemsHeadingPrefix: 'Proposed Items (',
       RelsHeadingPrefix: 'Proposed Standing Relationships (',
       PactsHeadingPrefix: 'Proposed Pacts & Oaths (',
       RetiredHeadingPrefix: 'Legacy Scribe Facts to Retire (',
+      KeptHeadingPrefix: 'Kept in Scribe (untouched) (',
       DuplicatesHeading: 'Flagged Superseded / Duplicate Facts',
       HeadingSuffix: ')',
-      EmptyPreview: 'No structured entries proposed. You can still retire legacy facts or cancel.',
+      EmptyPreview: 'No structured entries proposed. Apply to mark this campaign migrated to structured world-state tables, or cancel.',
+      KeptOnlyPreview: 'No structured entries proposed. All listed legacy facts stay in Scribe; apply to switch this campaign to structured world-state tables, or cancel.',
+      PlaceBadge: 'place',
+      StorageBadge: 'storage',
       HiddenTag: ' [hidden]',
       PinnedTag: ' [pinned]',
       RelArrow: ' -> ',
@@ -291,6 +324,8 @@ export class InspectorDrawer {
       CommaSpace: ', ',
       SupersededBy: ' superseded by ',
       DashSpace: ' - ',
+      RetireDash: ' — ',
+      ReasonPrefix: 'Reason: ',
       ParenOpen: ' (',
       ParenClose: ')',
     }),
@@ -303,14 +338,19 @@ export class InspectorDrawer {
       Span: 'span',
       Label: 'label',
       Input: 'input',
+      Progress: 'progress',
     }),
     Attr: Object.freeze({
       Role: 'role',
       Dialog: 'dialog',
       AriaModal: 'aria-modal',
       AriaLabelledBy: 'aria-labelledby',
+      AriaLive: 'aria-live',
+      AriaPolite: 'polite',
       TrueStr: 'true',
       CheckboxType: 'checkbox',
+      Max: 'max',
+      Value: 'value',
     }),
     Event: Object.freeze({
       Click: 'click',
@@ -676,6 +716,12 @@ export class InspectorDrawer {
     ThreadsOpenedPluralSuffix: ' threads opened',
     FactsEndedSingular: '1 fact ended',
     FactsEndedPluralSuffix: ' facts ended',
+    WorldStateUpdatedSuffix: ' world-state updated',
+    WarningsPrefix: ' Warnings: ',
+    WarningsOnlyPrefix: 'Warnings: ',
+    WarningSeparator: '; ',
+    MemoryUpdatePrefix: 'Memory updated: ',
+    MemoryUpdateWarningPrefix: 'Memory updated with warnings: ',
     PartSeparator: ', ',
     Period: '.',
     One: 1,
@@ -1186,6 +1232,10 @@ export class InspectorDrawer {
     bannerError: '',
     applyError: '',
     modalOpen: false,
+    phase: InspectorDrawer.#WorldStateUi.Phase.Idle,
+    progress: null,
+    previewError: InspectorDrawer.#WorldStateUi.Empty,
+    abortController: null,
     preview: null,
     selectedItemIndices: new Set(),
     selectedRelationshipIndices: new Set(),
@@ -1412,6 +1462,14 @@ export class InspectorDrawer {
       if (this.#escapeHandler === null && this.#documentRef !== null && typeof this.#documentRef.addEventListener === 'function') {
         this.#escapeHandler = (event) => {
           if (event.key === 'Escape' && this.#isOpen) {
+            if (this.#migrationState.modalOpen) {
+              if (this.#migrationState.applying) {
+                return;
+              }
+              this.#closeMigrationModal();
+              this.render();
+              return;
+            }
             this.setOpen(false);
           }
         };
@@ -1965,8 +2023,17 @@ export class InspectorDrawer {
    */
   #closeMigrationModal() {
     const ws = InspectorDrawer.#WorldStateUi;
+    const activeController = this.#migrationState.abortController;
+    this.#migrationState.abortController = null;
+    if (activeController !== null && !activeController.signal.aborted) {
+      activeController.abort();
+    }
     this.#migrationState.modalOpen = false;
+    this.#migrationState.phase = ws.Phase.Idle;
+    this.#migrationState.progress = null;
+    this.#migrationState.previewError = ws.Empty;
     this.#migrationState.preview = null;
+    this.#migrationState.previewing = false;
     this.#migrationState.applying = false;
     this.#migrationState.applyError = ws.Empty;
     this.#migrationState.selectedItemIndices = new Set();
@@ -1979,6 +2046,111 @@ export class InspectorDrawer {
       this.#modalRoot.querySelector(`#${ws.Ids.ModalBackdrop}`) !== null
     ) {
       this.#modalRoot.replaceChildren();
+    }
+  }
+
+  /**
+   * @returns {Promise<void>}
+   */
+  async #startMigrationPreview() {
+    const ws = InspectorDrawer.#WorldStateUi;
+    if (
+      this.#migrationState.previewing ||
+      this.#migrationState.dismissing ||
+      this.#migrationState.applying ||
+      typeof this.#callbacks.onPreviewWorldStateMigration !== ws.FunctionType
+    ) {
+      return;
+    }
+    const controller = new AbortController();
+    const switchSeq = this.#castRequestSeq;
+    this.#migrationState.abortController = controller;
+    this.#migrationState.previewing = true;
+    this.#migrationState.modalOpen = true;
+    this.#migrationState.phase = ws.Phase.Running;
+    this.#migrationState.progress = null;
+    this.#migrationState.previewError = ws.Empty;
+    this.#migrationState.preview = null;
+    this.#migrationState.bannerError = ws.Empty;
+    this.#migrationState.applyError = ws.Empty;
+    this.render();
+    try {
+      const previewResponse = await this.#callbacks.onPreviewWorldStateMigration({
+        signal: controller.signal,
+        /**
+         * @param {object} progressData
+         * @returns {void}
+         */
+        onProgress: (progressData) => {
+          if (
+            switchSeq !== this.#castRequestSeq ||
+            !this.#migrationState.modalOpen ||
+            this.#migrationState.phase !== ws.Phase.Running ||
+            this.#migrationState.abortController !== controller
+          ) {
+            return;
+          }
+          this.#migrationState.progress = progressData;
+          this.render();
+        },
+      });
+      if (
+        switchSeq !== this.#castRequestSeq ||
+        !this.#migrationState.modalOpen ||
+        this.#migrationState.abortController !== controller ||
+        controller.signal.aborted
+      ) {
+        return;
+      }
+      const preview = previewResponse?.preview ?? previewResponse;
+      const proposedItems = Array.isArray(preview?.items) ? preview.items : [];
+      const proposedRelationships = Array.isArray(preview?.relationships) ? preview.relationships : [];
+      const proposedPacts = Array.isArray(preview?.pacts) ? preview.pacts : [];
+      const retiredFactIds = Array.isArray(preview?.retiredFactIds) ? preview.retiredFactIds : [];
+      this.#migrationState.abortController = null;
+      this.#migrationState.previewing = false;
+      this.#migrationState.progress = null;
+      this.#migrationState.previewError = ws.Empty;
+      this.#migrationState.preview = {
+        items: proposedItems,
+        relationships: proposedRelationships,
+        pacts: proposedPacts,
+        retiredFactIds,
+        retiredFactDetails: Array.isArray(preview?.retiredFactDetails) ? preview.retiredFactDetails : [],
+        flaggedDuplicates: Array.isArray(preview?.flaggedDuplicates) ? preview.flaggedDuplicates : [],
+        keptInScribe: Array.isArray(preview?.keptInScribe) ? preview.keptInScribe : [],
+        warnings: Array.isArray(preview?.warnings) ? preview.warnings : [],
+      };
+      this.#migrationState.selectedItemIndices = new Set(proposedItems.map((entry, idx) => idx));
+      this.#migrationState.selectedRelationshipIndices = new Set(
+        proposedRelationships.map((entry, idx) => idx),
+      );
+      this.#migrationState.selectedPactIndices = new Set(proposedPacts.map((entry, idx) => idx));
+      this.#migrationState.selectedRetiredFactIds = new Set(retiredFactIds);
+      this.#migrationState.applyError = ws.Empty;
+      this.#migrationState.phase = ws.Phase.Review;
+      this.render();
+    } catch (previewError) {
+      if (controller.signal.aborted) {
+        if (this.#migrationState.abortController === controller) {
+          this.#migrationState.abortController = null;
+          this.#migrationState.previewing = false;
+        }
+        return;
+      }
+      if (
+        switchSeq !== this.#castRequestSeq ||
+        !this.#migrationState.modalOpen ||
+        this.#migrationState.abortController !== controller
+      ) {
+        return;
+      }
+      this.#migrationState.abortController = null;
+      this.#migrationState.previewing = false;
+      this.#migrationState.progress = null;
+      this.#migrationState.phase = ws.Phase.Error;
+      this.#migrationState.previewError = ErrorText.of(previewError);
+      this.render();
     }
   }
 
@@ -4742,7 +4914,20 @@ export class InspectorDrawer {
               if (switchSeq !== this.#castRequestSeq) {
                 return;
               }
-              if (summary !== null && typeof summary === 'object') {
+              if (summary !== null && typeof summary === InspectorDrawer.#WorldStateUi.ObjectType) {
+                const worldStateAuditApplied = Number(
+                  summary.worldStateAuditApplied ?? InspectorDrawer.#SettingsNumbers.Zero,
+                );
+                const passWarnings = Array.isArray(summary.warnings)
+                  ? summary.warnings.filter(
+                      (entry) =>
+                        typeof entry === InspectorDrawer.#WorldStateUi.StringType &&
+                        entry.trim().length > InspectorDrawer.#SettingsNumbers.Zero,
+                    )
+                  : [];
+                const warningsSuffix = passWarnings.length > InspectorDrawer.#SettingsNumbers.Zero
+                  ? `${InspectorDrawer.#MemoryBookPass.WarningsPrefix}${passWarnings.join(InspectorDrawer.#MemoryBookPass.WarningSeparator)}`
+                  : InspectorDrawer.#EmptyText;
                 if (summary.ran !== true) {
                   let skippedNotice;
                   if (summary.skippedReason === InspectorDrawer.#MemoryBookPass.SkippedNoTurns) {
@@ -4752,42 +4937,61 @@ export class InspectorDrawer {
                   } else {
                     skippedNotice = `${InspectorDrawer.#MemoryBookPass.SkippedGenericPrefix}${String(summary.skippedReason ?? InspectorDrawer.#EmptyText)}${InspectorDrawer.#MemoryBookPass.Period}`;
                   }
-                  this.#setBookPassNotice(skippedNotice, InspectorDrawer.#SettingsText.WarningLevel);
+                  this.#setBookPassNotice(`${skippedNotice}${warningsSuffix}`, InspectorDrawer.#SettingsText.WarningLevel);
                 } else {
                   const scenePrefix = `${InspectorDrawer.#MemoryBookPass.ScenePrefix}${summary.sceneNumber}${InspectorDrawer.#MemoryBookPass.SceneSuffix}`;
                   const operationsAdded = Number(summary.operationsAdded ?? InspectorDrawer.#SettingsNumbers.Zero);
                   let doneNotice;
-                  if (operationsAdded <= InspectorDrawer.#SettingsNumbers.Zero) {
+                  if (
+                    operationsAdded <= InspectorDrawer.#SettingsNumbers.Zero &&
+                    worldStateAuditApplied <= InspectorDrawer.#SettingsNumbers.Zero &&
+                    passWarnings.length === InspectorDrawer.#SettingsNumbers.Zero
+                  ) {
                     doneNotice = `${scenePrefix}${InspectorDrawer.#MemoryBookPass.CleanSuffix}`;
                   } else {
-                    const summaryParts = [`${operationsAdded}${InspectorDrawer.#MemoryBookPass.UpdatedSuffix}`];
-                    const threadsClosed = Number(summary.threadsClosed ?? InspectorDrawer.#SettingsNumbers.Zero);
-                    const threadsOpened = Number(summary.threadsOpened ?? InspectorDrawer.#SettingsNumbers.Zero);
-                    const factsEnded = Number(summary.factsEnded ?? InspectorDrawer.#SettingsNumbers.Zero);
-                    if (threadsClosed > InspectorDrawer.#SettingsNumbers.Zero) {
+                    const summaryParts = [];
+                    if (operationsAdded > InspectorDrawer.#SettingsNumbers.Zero) {
+                      summaryParts.push(`${operationsAdded}${InspectorDrawer.#MemoryBookPass.UpdatedSuffix}`);
+                      const threadsClosed = Number(summary.threadsClosed ?? InspectorDrawer.#SettingsNumbers.Zero);
+                      const threadsOpened = Number(summary.threadsOpened ?? InspectorDrawer.#SettingsNumbers.Zero);
+                      const factsEnded = Number(summary.factsEnded ?? InspectorDrawer.#SettingsNumbers.Zero);
+                      if (threadsClosed > InspectorDrawer.#SettingsNumbers.Zero) {
+                        summaryParts.push(
+                          threadsClosed === InspectorDrawer.#MemoryBookPass.One
+                            ? InspectorDrawer.#MemoryBookPass.ThreadsClosedSingular
+                            : `${threadsClosed}${InspectorDrawer.#MemoryBookPass.ThreadsClosedPluralSuffix}`,
+                        );
+                      }
+                      if (threadsOpened > InspectorDrawer.#SettingsNumbers.Zero) {
+                        summaryParts.push(
+                          threadsOpened === InspectorDrawer.#MemoryBookPass.One
+                            ? InspectorDrawer.#MemoryBookPass.ThreadsOpenedSingular
+                            : `${threadsOpened}${InspectorDrawer.#MemoryBookPass.ThreadsOpenedPluralSuffix}`,
+                        );
+                      }
+                      if (factsEnded > InspectorDrawer.#SettingsNumbers.Zero) {
+                        summaryParts.push(
+                          factsEnded === InspectorDrawer.#MemoryBookPass.One
+                            ? InspectorDrawer.#MemoryBookPass.FactsEndedSingular
+                            : `${factsEnded}${InspectorDrawer.#MemoryBookPass.FactsEndedPluralSuffix}`,
+                        );
+                      }
+                    }
+                    if (worldStateAuditApplied > InspectorDrawer.#SettingsNumbers.Zero) {
                       summaryParts.push(
-                        threadsClosed === InspectorDrawer.#MemoryBookPass.One
-                          ? InspectorDrawer.#MemoryBookPass.ThreadsClosedSingular
-                          : `${threadsClosed}${InspectorDrawer.#MemoryBookPass.ThreadsClosedPluralSuffix}`,
+                        `${worldStateAuditApplied}${InspectorDrawer.#MemoryBookPass.WorldStateUpdatedSuffix}`,
                       );
                     }
-                    if (threadsOpened > InspectorDrawer.#SettingsNumbers.Zero) {
-                      summaryParts.push(
-                        threadsOpened === InspectorDrawer.#MemoryBookPass.One
-                          ? InspectorDrawer.#MemoryBookPass.ThreadsOpenedSingular
-                          : `${threadsOpened}${InspectorDrawer.#MemoryBookPass.ThreadsOpenedPluralSuffix}`,
-                      );
+                    if (summaryParts.length > InspectorDrawer.#SettingsNumbers.Zero) {
+                      doneNotice = `${scenePrefix}${summaryParts.join(InspectorDrawer.#MemoryBookPass.PartSeparator)}${InspectorDrawer.#MemoryBookPass.Period}${warningsSuffix}`;
+                    } else {
+                      doneNotice = `${scenePrefix}${InspectorDrawer.#MemoryBookPass.WarningsOnlyPrefix}${passWarnings.join(InspectorDrawer.#MemoryBookPass.WarningSeparator)}`;
                     }
-                    if (factsEnded > InspectorDrawer.#SettingsNumbers.Zero) {
-                      summaryParts.push(
-                        factsEnded === InspectorDrawer.#MemoryBookPass.One
-                          ? InspectorDrawer.#MemoryBookPass.FactsEndedSingular
-                          : `${factsEnded}${InspectorDrawer.#MemoryBookPass.FactsEndedPluralSuffix}`,
-                      );
-                    }
-                    doneNotice = `${scenePrefix}${summaryParts.join(InspectorDrawer.#MemoryBookPass.PartSeparator)}${InspectorDrawer.#MemoryBookPass.Period}`;
                   }
-                  this.#setBookPassNotice(doneNotice, InspectorDrawer.#SettingsText.SuccessLevel);
+                  const noticeLevel = passWarnings.length > InspectorDrawer.#SettingsNumbers.Zero
+                    ? InspectorDrawer.#SettingsText.WarningLevel
+                    : InspectorDrawer.#SettingsText.SuccessLevel;
+                  this.#setBookPassNotice(doneNotice, noticeLevel);
                 }
               }
             } catch (bookPassError) {
@@ -4819,7 +5023,36 @@ export class InspectorDrawer {
             this.#setBookPassNotice(InspectorDrawer.#EmptyText, InspectorDrawer.#SettingsText.InfoLevel);
             this.render();
             try {
-              await this.#callbacks.onUpdateMemory();
+              const updateResult = await this.#callbacks.onUpdateMemory();
+              if (
+                switchSeq === this.#castRequestSeq &&
+                updateResult !== null &&
+                updateResult !== undefined &&
+                typeof updateResult === InspectorDrawer.#WorldStateUi.ObjectType
+              ) {
+                const worldStateApplied = Number(
+                  updateResult.worldStateApplied ?? InspectorDrawer.#SettingsNumbers.Zero,
+                );
+                const updateWarnings = Array.isArray(updateResult.warnings)
+                  ? updateResult.warnings.filter(
+                      (entry) =>
+                        typeof entry === InspectorDrawer.#WorldStateUi.StringType &&
+                        entry.trim().length > InspectorDrawer.#SettingsNumbers.Zero,
+                    )
+                  : [];
+                if (updateWarnings.length > InspectorDrawer.#SettingsNumbers.Zero) {
+                  const joinedWarnings = updateWarnings.join(InspectorDrawer.#MemoryBookPass.WarningSeparator);
+                  const noticeText = worldStateApplied > InspectorDrawer.#SettingsNumbers.Zero
+                    ? `${InspectorDrawer.#MemoryBookPass.MemoryUpdatePrefix}${worldStateApplied}${InspectorDrawer.#MemoryBookPass.WorldStateUpdatedSuffix}${InspectorDrawer.#MemoryBookPass.Period}${InspectorDrawer.#MemoryBookPass.WarningsPrefix}${joinedWarnings}`
+                    : `${InspectorDrawer.#MemoryBookPass.MemoryUpdateWarningPrefix}${joinedWarnings}`;
+                  this.#setBookPassNotice(noticeText, InspectorDrawer.#SettingsText.WarningLevel);
+                } else if (worldStateApplied > InspectorDrawer.#SettingsNumbers.Zero) {
+                  this.#setBookPassNotice(
+                    `${InspectorDrawer.#MemoryBookPass.MemoryUpdatePrefix}${worldStateApplied}${InspectorDrawer.#MemoryBookPass.WorldStateUpdatedSuffix}${InspectorDrawer.#MemoryBookPass.Period}`,
+                    InspectorDrawer.#SettingsText.SuccessLevel,
+                  );
+                }
+              }
             } catch (memError) {
               if (switchSeq === this.#castRequestSeq) {
                 this.#memoryData.error = ErrorText.of(memError);
@@ -4947,53 +5180,7 @@ export class InspectorDrawer {
                 this.#migrationState.dismissing ||
                 typeof this.#callbacks.onPreviewWorldStateMigration !== ws.FunctionType,
               onClick: async () => {
-                if (
-                  this.#migrationState.previewing ||
-                  this.#migrationState.dismissing ||
-                  typeof this.#callbacks.onPreviewWorldStateMigration !== ws.FunctionType
-                ) {
-                  return;
-                }
-                const switchSeq = this.#castRequestSeq;
-                this.#migrationState.previewing = true;
-                this.#migrationState.bannerError = ws.Empty;
-                this.render();
-                try {
-                  const previewResponse = await this.#callbacks.onPreviewWorldStateMigration();
-                  if (switchSeq !== this.#castRequestSeq) {
-                    return;
-                  }
-                  const preview = previewResponse?.preview ?? previewResponse;
-                  const proposedItems = Array.isArray(preview?.items) ? preview.items : [];
-                  const proposedRelationships = Array.isArray(preview?.relationships) ? preview.relationships : [];
-                  const proposedPacts = Array.isArray(preview?.pacts) ? preview.pacts : [];
-                  const retiredFactIds = Array.isArray(preview?.retiredFactIds) ? preview.retiredFactIds : [];
-                  this.#migrationState.preview = {
-                    items: proposedItems,
-                    relationships: proposedRelationships,
-                    pacts: proposedPacts,
-                    retiredFactIds,
-                    flaggedDuplicates: Array.isArray(preview?.flaggedDuplicates) ? preview.flaggedDuplicates : [],
-                    warnings: Array.isArray(preview?.warnings) ? preview.warnings : [],
-                  };
-                  this.#migrationState.selectedItemIndices = new Set(proposedItems.map((entry, idx) => idx));
-                  this.#migrationState.selectedRelationshipIndices = new Set(
-                    proposedRelationships.map((entry, idx) => idx),
-                  );
-                  this.#migrationState.selectedPactIndices = new Set(proposedPacts.map((entry, idx) => idx));
-                  this.#migrationState.selectedRetiredFactIds = new Set(retiredFactIds);
-                  this.#migrationState.applyError = ws.Empty;
-                  this.#migrationState.modalOpen = true;
-                } catch (previewError) {
-                  if (switchSeq === this.#castRequestSeq) {
-                    this.#migrationState.bannerError = ErrorText.of(previewError);
-                  }
-                } finally {
-                  if (switchSeq === this.#castRequestSeq) {
-                    this.#migrationState.previewing = false;
-                    this.render();
-                  }
-                }
+                await this.#startMigrationPreview();
               },
             }),
           );
@@ -5445,8 +5632,7 @@ export class InspectorDrawer {
         );
         }
 
-        if (this.#migrationState.modalOpen && this.#migrationState.preview !== null) {
-          const preview = this.#migrationState.preview;
+        if (this.#migrationState.modalOpen) {
           const backdrop = this.#documentRef.createElement(ws.Tag.Div);
           backdrop.id = ws.Ids.ModalBackdrop;
           backdrop.className = ws.Css.Backdrop;
@@ -5486,251 +5672,403 @@ export class InspectorDrawer {
           const modalBody = this.#documentRef.createElement(ws.Tag.Div);
           modalBody.className = ws.Css.ModalBody;
 
-          for (const warningText of preview.warnings) {
-            modalBody.append(
-              AlertBanner.build({
-                documentRef: this.#documentRef,
-                message: warningText,
-                className: ws.Css.AlertWarning,
+          const modalFooter = this.#documentRef.createElement(ws.Tag.Div);
+          modalFooter.className = ws.Css.ModalFooter;
+          const footerActions = this.#documentRef.createElement(ws.Tag.Div);
+          footerActions.className = ws.Css.ModalFooterActions;
+
+          if (this.#migrationState.phase === ws.Phase.Running) {
+            const progress = this.#migrationState.progress;
+            const progressPanel = this.#documentRef.createElement(ws.Tag.Div);
+            progressPanel.className = ws.Css.ProgressPanel;
+            progressPanel.setAttribute(ws.Attr.AriaLive, ws.Attr.AriaPolite);
+
+            const statusLabel = this.#documentRef.createElement(ws.Tag.P);
+            statusLabel.id = ws.Ids.ProgressLabel;
+            statusLabel.className = ws.Css.ProgressLabel;
+            statusLabel.textContent =
+              typeof progress?.label === ws.StringType && progress.label.trim().length > ws.Zero
+                ? progress.label
+                : ws.Copy.PreparingLabel;
+
+            const progressBar = this.#documentRef.createElement(ws.Tag.Progress);
+            progressBar.id = ws.Ids.ProgressBar;
+            progressBar.className = ws.Css.ProgressBar;
+            progressPanel.append(statusLabel, progressBar);
+
+            const totalFacts = Number(progress?.totalFacts ?? ws.Zero);
+            if (Number.isFinite(totalFacts) && totalFacts > ws.Zero) {
+              const rawProcessed = Number(progress?.processedFacts ?? ws.Zero);
+              const clampedProcessed = Number.isFinite(rawProcessed)
+                ? Math.max(ws.Zero, Math.min(rawProcessed, totalFacts))
+                : ws.Zero;
+              progressBar.setAttribute(ws.Attr.Max, String(totalFacts));
+              progressBar.setAttribute(ws.Attr.Value, String(clampedProcessed));
+              const countMeta = this.#documentRef.createElement(ws.Tag.Div);
+              countMeta.id = ws.Ids.ProgressCount;
+              countMeta.className = ws.Css.ProgressCount;
+              countMeta.textContent = `${clampedProcessed}${ws.Copy.FactsProcessedSep}${totalFacts}${ws.Copy.FactsProcessedSuffix}`;
+              progressPanel.append(countMeta);
+            }
+
+            modalBody.append(progressPanel);
+            footerActions.append(
+              this.#buildButton(ws.Copy.CancelBtn, {
+                id: ws.Ids.CancelBtn,
+                variant: ws.Variant.Secondary,
+                onClick: () => {
+                  this.#closeMigrationModal();
+                  this.render();
+                },
               }),
             );
-          }
-
-          if (preview.flaggedDuplicates.length > ws.Zero) {
-            const dupBox = this.#documentRef.createElement(ws.Tag.Div);
-            dupBox.className = ws.Css.DuplicateBox;
-            const dupTitle = this.#documentRef.createElement(ws.Tag.H3);
-            dupTitle.className = ws.Css.GroupHeading;
-            dupTitle.textContent = ws.Copy.DuplicatesHeading;
-            dupBox.append(dupTitle);
-            for (const dupEntry of preview.flaggedDuplicates) {
-              const dupLine = this.#documentRef.createElement(ws.Tag.P);
-              dupLine.className = ws.Css.RowDetail;
-              const supersededText = Array.isArray(dupEntry.supersededBy) && dupEntry.supersededBy.length > ws.Zero
-                ? `${ws.Copy.SupersededBy}${dupEntry.supersededBy.join(ws.Copy.CommaSpace)}`
-                : ws.Empty;
-              const reasonText = typeof dupEntry.reason === ws.StringType && dupEntry.reason.length > ws.Zero
-                ? `${ws.Copy.DashSpace}${dupEntry.reason}`
-                : ws.Empty;
-              dupLine.textContent = `${dupEntry.factId}${supersededText}${reasonText}`;
-              dupBox.append(dupLine);
-            }
-            modalBody.append(dupBox);
-          }
-
-          const hasAnyProposal =
-            preview.items.length > ws.Zero ||
-            preview.relationships.length > ws.Zero ||
-            preview.pacts.length > ws.Zero ||
-            preview.retiredFactIds.length > ws.Zero;
-          if (!hasAnyProposal) {
+          } else if (this.#migrationState.phase === ws.Phase.Error) {
             modalBody.append(
               AlertBanner.build({
                 documentRef: this.#documentRef,
-                message: ws.Copy.EmptyPreview,
-                className: ws.Css.AlertInfo,
-              }),
-            );
-          }
-
-          if (preview.items.length > ws.Zero) {
-            const groupHeading = this.#documentRef.createElement(ws.Tag.H3);
-            groupHeading.className = ws.Css.GroupHeading;
-            groupHeading.textContent = `${ws.Copy.ItemsHeadingPrefix}${preview.items.length}${ws.Copy.HeadingSuffix}`;
-            const listEl = this.#documentRef.createElement(ws.Tag.Div);
-            listEl.className = ws.Css.Checklist;
-            for (let itemIndex = ws.Zero; itemIndex < preview.items.length; itemIndex += ws.One) {
-              const entry = preview.items[itemIndex];
-              const row = this.#documentRef.createElement(ws.Tag.Label);
-              row.className = ws.Css.CheckRow;
-              const checkbox = this.#documentRef.createElement(ws.Tag.Input);
-              checkbox.id = `${ws.Ids.ItemCheckPrefix}${itemIndex}`;
-              checkbox.type = ws.Attr.CheckboxType;
-              checkbox.checked = this.#migrationState.selectedItemIndices.has(itemIndex);
-              checkbox.disabled = this.#migrationState.applying;
-              checkbox.addEventListener(ws.Event.Change, () => {
-                if (checkbox.checked) {
-                  this.#migrationState.selectedItemIndices.add(itemIndex);
-                } else {
-                  this.#migrationState.selectedItemIndices.delete(itemIndex);
-                }
-              });
-              const textSpan = this.#documentRef.createElement(ws.Tag.Span);
-              const qtySuffix = typeof entry.quantityText === ws.StringType && entry.quantityText.length > ws.Zero
-                ? `${ws.Copy.DashSpace}${entry.quantityText}`
-                : ws.Empty;
-              const hiddenSuffix = entry.visibility === ItemsSubTab.Visibility.Hidden ? ws.Copy.HiddenTag : ws.Empty;
-              const pinnedSuffix = entry.pinned ? ws.Copy.PinnedTag : ws.Empty;
-              textSpan.textContent = `${entry.name}${ws.Copy.ParenOpen}${entry.holderLabel ?? entry.holder ?? ws.Empty}${ws.Copy.ParenClose}${qtySuffix}${hiddenSuffix}${pinnedSuffix}`;
-              row.append(checkbox, textSpan);
-              listEl.append(row);
-            }
-            modalBody.append(groupHeading, listEl);
-          }
-
-          if (preview.relationships.length > ws.Zero) {
-            const groupHeading = this.#documentRef.createElement(ws.Tag.H3);
-            groupHeading.className = ws.Css.GroupHeading;
-            groupHeading.textContent = `${ws.Copy.RelsHeadingPrefix}${preview.relationships.length}${ws.Copy.HeadingSuffix}`;
-            const listEl = this.#documentRef.createElement(ws.Tag.Div);
-            listEl.className = ws.Css.Checklist;
-            for (let relIndex = ws.Zero; relIndex < preview.relationships.length; relIndex += ws.One) {
-              const entry = preview.relationships[relIndex];
-              const row = this.#documentRef.createElement(ws.Tag.Label);
-              row.className = ws.Css.CheckRow;
-              const checkbox = this.#documentRef.createElement(ws.Tag.Input);
-              checkbox.id = `${ws.Ids.RelCheckPrefix}${relIndex}`;
-              checkbox.type = ws.Attr.CheckboxType;
-              checkbox.checked = this.#migrationState.selectedRelationshipIndices.has(relIndex);
-              checkbox.disabled = this.#migrationState.applying;
-              checkbox.addEventListener(ws.Event.Change, () => {
-                if (checkbox.checked) {
-                  this.#migrationState.selectedRelationshipIndices.add(relIndex);
-                } else {
-                  this.#migrationState.selectedRelationshipIndices.delete(relIndex);
-                }
-              });
-              const textSpan = this.#documentRef.createElement(ws.Tag.Span);
-              textSpan.textContent = `${entry.fromLabel ?? entry.from ?? ws.Empty}${ws.Copy.RelArrow}${entry.toLabel ?? entry.to ?? ws.Empty}${ws.Copy.ColonSpace}${entry.stance}`;
-              row.append(checkbox, textSpan);
-              listEl.append(row);
-            }
-            modalBody.append(groupHeading, listEl);
-          }
-
-          if (preview.pacts.length > ws.Zero) {
-            const groupHeading = this.#documentRef.createElement(ws.Tag.H3);
-            groupHeading.className = ws.Css.GroupHeading;
-            groupHeading.textContent = `${ws.Copy.PactsHeadingPrefix}${preview.pacts.length}${ws.Copy.HeadingSuffix}`;
-            const listEl = this.#documentRef.createElement(ws.Tag.Div);
-            listEl.className = ws.Css.Checklist;
-            for (let pactIndex = ws.Zero; pactIndex < preview.pacts.length; pactIndex += ws.One) {
-              const entry = preview.pacts[pactIndex];
-              const row = this.#documentRef.createElement(ws.Tag.Label);
-              row.className = ws.Css.CheckRow;
-              const checkbox = this.#documentRef.createElement(ws.Tag.Input);
-              checkbox.id = `${ws.Ids.PactCheckPrefix}${pactIndex}`;
-              checkbox.type = ws.Attr.CheckboxType;
-              checkbox.checked = this.#migrationState.selectedPactIndices.has(pactIndex);
-              checkbox.disabled = this.#migrationState.applying;
-              checkbox.addEventListener(ws.Event.Change, () => {
-                if (checkbox.checked) {
-                  this.#migrationState.selectedPactIndices.add(pactIndex);
-                } else {
-                  this.#migrationState.selectedPactIndices.delete(pactIndex);
-                }
-              });
-              const textSpan = this.#documentRef.createElement(ws.Tag.Span);
-              textSpan.textContent = `${entry.fromLabel ?? entry.from ?? ws.Empty}${ws.Copy.PactArrow}${entry.toLabel ?? entry.to ?? ws.Empty}${ws.Copy.ColonSpace}${entry.summary}`;
-              row.append(checkbox, textSpan);
-              listEl.append(row);
-            }
-            modalBody.append(groupHeading, listEl);
-          }
-
-          if (preview.retiredFactIds.length > ws.Zero) {
-            const groupHeading = this.#documentRef.createElement(ws.Tag.H3);
-            groupHeading.className = ws.Css.GroupHeading;
-            groupHeading.textContent = `${ws.Copy.RetiredHeadingPrefix}${preview.retiredFactIds.length}${ws.Copy.HeadingSuffix}`;
-            const listEl = this.#documentRef.createElement(ws.Tag.Div);
-            listEl.className = ws.Css.Checklist;
-            for (const factId of preview.retiredFactIds) {
-              const row = this.#documentRef.createElement(ws.Tag.Label);
-              row.className = ws.Css.CheckRow;
-              const checkbox = this.#documentRef.createElement(ws.Tag.Input);
-              checkbox.id = `${ws.Ids.RetireCheckPrefix}${factId}`;
-              checkbox.type = ws.Attr.CheckboxType;
-              checkbox.checked = this.#migrationState.selectedRetiredFactIds.has(factId);
-              checkbox.disabled = this.#migrationState.applying;
-              checkbox.addEventListener(ws.Event.Change, () => {
-                if (checkbox.checked) {
-                  this.#migrationState.selectedRetiredFactIds.add(factId);
-                } else {
-                  this.#migrationState.selectedRetiredFactIds.delete(factId);
-                }
-              });
-              const textSpan = this.#documentRef.createElement(ws.Tag.Span);
-              textSpan.textContent = factId;
-              row.append(checkbox, textSpan);
-              listEl.append(row);
-            }
-            modalBody.append(groupHeading, listEl);
-          }
-
-          if (this.#migrationState.applyError.length > ws.Zero) {
-            modalBody.append(
-              AlertBanner.build({
-                documentRef: this.#documentRef,
-                message: this.#migrationState.applyError,
+                message: this.#migrationState.previewError,
                 className: ws.Css.AlertDanger,
                 isAlertRole: true,
-                onDismiss: () => {
+              }),
+            );
+            footerActions.append(
+              this.#buildButton(ws.Copy.CloseBtn, {
+                id: ws.Ids.CancelBtn,
+                variant: ws.Variant.Secondary,
+                onClick: () => {
+                  this.#closeMigrationModal();
+                  this.render();
+                },
+              }),
+              this.#buildButton(ws.Copy.RetryBtn, {
+                id: ws.Ids.RetryBtn,
+                variant: ws.Variant.Primary,
+                disabled: typeof this.#callbacks.onPreviewWorldStateMigration !== ws.FunctionType,
+                onClick: async () => {
+                  await this.#startMigrationPreview();
+                },
+              }),
+            );
+          } else if (this.#migrationState.preview !== null) {
+            const preview = this.#migrationState.preview;
+            for (const warningText of preview.warnings) {
+              modalBody.append(
+                AlertBanner.build({
+                  documentRef: this.#documentRef,
+                  message: warningText,
+                  className: ws.Css.AlertWarning,
+                }),
+              );
+            }
+
+            if (preview.flaggedDuplicates.length > ws.Zero) {
+              const dupBox = this.#documentRef.createElement(ws.Tag.Div);
+              dupBox.className = ws.Css.DuplicateBox;
+              const dupTitle = this.#documentRef.createElement(ws.Tag.H3);
+              dupTitle.className = ws.Css.GroupHeading;
+              dupTitle.textContent = ws.Copy.DuplicatesHeading;
+              dupBox.append(dupTitle);
+              for (const dupEntry of preview.flaggedDuplicates) {
+                const dupLine = this.#documentRef.createElement(ws.Tag.P);
+                dupLine.className = ws.Css.RowDetail;
+                const supersededText = Array.isArray(dupEntry.supersededBy) && dupEntry.supersededBy.length > ws.Zero
+                  ? `${ws.Copy.SupersededBy}${dupEntry.supersededBy.join(ws.Copy.CommaSpace)}`
+                  : ws.Empty;
+                const reasonText = typeof dupEntry.reason === ws.StringType && dupEntry.reason.length > ws.Zero
+                  ? `${ws.Copy.DashSpace}${dupEntry.reason}`
+                  : ws.Empty;
+                dupLine.textContent = `${dupEntry.factId}${supersededText}${reasonText}`;
+                dupBox.append(dupLine);
+              }
+              modalBody.append(dupBox);
+            }
+
+            if (Array.isArray(preview.keptInScribe) && preview.keptInScribe.length > ws.Zero) {
+              const keptBox = this.#documentRef.createElement(ws.Tag.Div);
+              keptBox.id = ws.Ids.KeptBox;
+              keptBox.className = ws.Css.KeptBox;
+              const keptTitle = this.#documentRef.createElement(ws.Tag.H3);
+              keptTitle.className = ws.Css.GroupHeading;
+              keptTitle.textContent = `${ws.Copy.KeptHeadingPrefix}${preview.keptInScribe.length}${ws.Copy.HeadingSuffix}`;
+              keptBox.append(keptTitle);
+              for (const keptEntry of preview.keptInScribe) {
+                const keptRow = this.#documentRef.createElement(ws.Tag.Div);
+                keptRow.className = ws.Css.KeptRow;
+                const subjectPart =
+                  typeof keptEntry?.subjectLabel === ws.StringType && keptEntry.subjectLabel.trim().length > ws.Zero
+                    ? `${ws.Copy.RetireDash}${keptEntry.subjectLabel.trim()}`
+                    : ws.Empty;
+                const textPart =
+                  typeof keptEntry?.text === ws.StringType && keptEntry.text.trim().length > ws.Zero
+                    ? `${ws.Copy.ColonSpace}${keptEntry.text.trim()}`
+                    : ws.Empty;
+                const keptSummary = this.#documentRef.createElement(ws.Tag.P);
+                keptSummary.className = ws.Css.RowDetail;
+                keptSummary.textContent = `${keptEntry?.factId ?? ws.Empty}${subjectPart}${textPart}`;
+                keptRow.append(keptSummary);
+                if (typeof keptEntry?.reason === ws.StringType && keptEntry.reason.trim().length > ws.Zero) {
+                  const keptReason = this.#documentRef.createElement(ws.Tag.P);
+                  keptReason.className = ws.Css.KeptReason;
+                  keptReason.textContent = `${ws.Copy.ReasonPrefix}${keptEntry.reason.trim()}`;
+                  keptRow.append(keptReason);
+                }
+                keptBox.append(keptRow);
+              }
+              modalBody.append(keptBox);
+            }
+
+            const hasAnyProposal =
+              preview.items.length > ws.Zero ||
+              preview.relationships.length > ws.Zero ||
+              preview.pacts.length > ws.Zero ||
+              preview.retiredFactIds.length > ws.Zero;
+            if (!hasAnyProposal) {
+              const emptyMessage =
+                Array.isArray(preview.keptInScribe) && preview.keptInScribe.length > ws.Zero
+                  ? ws.Copy.KeptOnlyPreview
+                  : ws.Copy.EmptyPreview;
+              modalBody.append(
+                AlertBanner.build({
+                  documentRef: this.#documentRef,
+                  message: emptyMessage,
+                  className: ws.Css.AlertInfo,
+                }),
+              );
+            }
+
+            if (preview.items.length > ws.Zero) {
+              const groupHeading = this.#documentRef.createElement(ws.Tag.H3);
+              groupHeading.className = ws.Css.GroupHeading;
+              groupHeading.textContent = `${ws.Copy.ItemsHeadingPrefix}${preview.items.length}${ws.Copy.HeadingSuffix}`;
+              const listEl = this.#documentRef.createElement(ws.Tag.Div);
+              listEl.className = ws.Css.Checklist;
+              for (let itemIndex = ws.Zero; itemIndex < preview.items.length; itemIndex += ws.One) {
+                const entry = preview.items[itemIndex];
+                const row = this.#documentRef.createElement(ws.Tag.Label);
+                row.className = ws.Css.CheckRow;
+                const checkbox = this.#documentRef.createElement(ws.Tag.Input);
+                checkbox.id = `${ws.Ids.ItemCheckPrefix}${itemIndex}`;
+                checkbox.type = ws.Attr.CheckboxType;
+                checkbox.checked = this.#migrationState.selectedItemIndices.has(itemIndex);
+                checkbox.disabled = this.#migrationState.applying;
+                checkbox.addEventListener(ws.Event.Change, () => {
+                  if (checkbox.checked) {
+                    this.#migrationState.selectedItemIndices.add(itemIndex);
+                  } else {
+                    this.#migrationState.selectedItemIndices.delete(itemIndex);
+                  }
+                });
+                const contentSpan = this.#documentRef.createElement(ws.Tag.Span);
+                contentSpan.className = ws.Css.ItemRowContent;
+                const textSpan = this.#documentRef.createElement(ws.Tag.Span);
+                const qtySuffix = typeof entry.quantityText === ws.StringType && entry.quantityText.length > ws.Zero
+                  ? `${ws.Copy.DashSpace}${entry.quantityText}`
+                  : ws.Empty;
+                const hiddenSuffix = entry.visibility === ItemsSubTab.Visibility.Hidden ? ws.Copy.HiddenTag : ws.Empty;
+                const pinnedSuffix = entry.pinned ? ws.Copy.PinnedTag : ws.Empty;
+                textSpan.textContent = `${entry.name}${ws.Copy.ParenOpen}${entry.holderLabel ?? entry.holder ?? ws.Empty}${ws.Copy.ParenClose}${qtySuffix}${hiddenSuffix}${pinnedSuffix}`;
+                contentSpan.append(textSpan);
+                if (entry.holderKind === ws.HolderKind.Place || entry.holderKind === ws.HolderKind.Storage) {
+                  const holderBadge = this.#documentRef.createElement(ws.Tag.Span);
+                  holderBadge.className = ws.Css.HolderBadge;
+                  holderBadge.textContent =
+                    entry.holderKind === ws.HolderKind.Place ? ws.Copy.PlaceBadge : ws.Copy.StorageBadge;
+                  contentSpan.append(holderBadge);
+                }
+                row.append(checkbox, contentSpan);
+                listEl.append(row);
+              }
+              modalBody.append(groupHeading, listEl);
+            }
+
+            if (preview.relationships.length > ws.Zero) {
+              const groupHeading = this.#documentRef.createElement(ws.Tag.H3);
+              groupHeading.className = ws.Css.GroupHeading;
+              groupHeading.textContent = `${ws.Copy.RelsHeadingPrefix}${preview.relationships.length}${ws.Copy.HeadingSuffix}`;
+              const listEl = this.#documentRef.createElement(ws.Tag.Div);
+              listEl.className = ws.Css.Checklist;
+              for (let relIndex = ws.Zero; relIndex < preview.relationships.length; relIndex += ws.One) {
+                const entry = preview.relationships[relIndex];
+                const row = this.#documentRef.createElement(ws.Tag.Label);
+                row.className = ws.Css.CheckRow;
+                const checkbox = this.#documentRef.createElement(ws.Tag.Input);
+                checkbox.id = `${ws.Ids.RelCheckPrefix}${relIndex}`;
+                checkbox.type = ws.Attr.CheckboxType;
+                checkbox.checked = this.#migrationState.selectedRelationshipIndices.has(relIndex);
+                checkbox.disabled = this.#migrationState.applying;
+                checkbox.addEventListener(ws.Event.Change, () => {
+                  if (checkbox.checked) {
+                    this.#migrationState.selectedRelationshipIndices.add(relIndex);
+                  } else {
+                    this.#migrationState.selectedRelationshipIndices.delete(relIndex);
+                  }
+                });
+                const textSpan = this.#documentRef.createElement(ws.Tag.Span);
+                textSpan.textContent = `${entry.fromLabel ?? entry.from ?? ws.Empty}${ws.Copy.RelArrow}${entry.toLabel ?? entry.to ?? ws.Empty}${ws.Copy.ColonSpace}${entry.stance}`;
+                row.append(checkbox, textSpan);
+                listEl.append(row);
+              }
+              modalBody.append(groupHeading, listEl);
+            }
+
+            if (preview.pacts.length > ws.Zero) {
+              const groupHeading = this.#documentRef.createElement(ws.Tag.H3);
+              groupHeading.className = ws.Css.GroupHeading;
+              groupHeading.textContent = `${ws.Copy.PactsHeadingPrefix}${preview.pacts.length}${ws.Copy.HeadingSuffix}`;
+              const listEl = this.#documentRef.createElement(ws.Tag.Div);
+              listEl.className = ws.Css.Checklist;
+              for (let pactIndex = ws.Zero; pactIndex < preview.pacts.length; pactIndex += ws.One) {
+                const entry = preview.pacts[pactIndex];
+                const row = this.#documentRef.createElement(ws.Tag.Label);
+                row.className = ws.Css.CheckRow;
+                const checkbox = this.#documentRef.createElement(ws.Tag.Input);
+                checkbox.id = `${ws.Ids.PactCheckPrefix}${pactIndex}`;
+                checkbox.type = ws.Attr.CheckboxType;
+                checkbox.checked = this.#migrationState.selectedPactIndices.has(pactIndex);
+                checkbox.disabled = this.#migrationState.applying;
+                checkbox.addEventListener(ws.Event.Change, () => {
+                  if (checkbox.checked) {
+                    this.#migrationState.selectedPactIndices.add(pactIndex);
+                  } else {
+                    this.#migrationState.selectedPactIndices.delete(pactIndex);
+                  }
+                });
+                const textSpan = this.#documentRef.createElement(ws.Tag.Span);
+                textSpan.textContent = `${entry.fromLabel ?? entry.from ?? ws.Empty}${ws.Copy.PactArrow}${entry.toLabel ?? entry.to ?? ws.Empty}${ws.Copy.ColonSpace}${entry.summary}`;
+                row.append(checkbox, textSpan);
+                listEl.append(row);
+              }
+              modalBody.append(groupHeading, listEl);
+            }
+
+            if (preview.retiredFactIds.length > ws.Zero) {
+              const retiredDetailsById = new Map();
+              if (Array.isArray(preview.retiredFactDetails)) {
+                for (const detail of preview.retiredFactDetails) {
+                  if (
+                    detail !== null &&
+                    typeof detail === ws.ObjectType &&
+                    typeof detail.factId === ws.StringType &&
+                    detail.factId.length > ws.Zero
+                  ) {
+                    retiredDetailsById.set(detail.factId, detail);
+                  }
+                }
+              }
+              const groupHeading = this.#documentRef.createElement(ws.Tag.H3);
+              groupHeading.className = ws.Css.GroupHeading;
+              groupHeading.textContent = `${ws.Copy.RetiredHeadingPrefix}${preview.retiredFactIds.length}${ws.Copy.HeadingSuffix}`;
+              const listEl = this.#documentRef.createElement(ws.Tag.Div);
+              listEl.className = ws.Css.Checklist;
+              for (const factId of preview.retiredFactIds) {
+                const row = this.#documentRef.createElement(ws.Tag.Label);
+                row.className = ws.Css.CheckRow;
+                const checkbox = this.#documentRef.createElement(ws.Tag.Input);
+                checkbox.id = `${ws.Ids.RetireCheckPrefix}${factId}`;
+                checkbox.type = ws.Attr.CheckboxType;
+                checkbox.checked = this.#migrationState.selectedRetiredFactIds.has(factId);
+                checkbox.disabled = this.#migrationState.applying;
+                checkbox.addEventListener(ws.Event.Change, () => {
+                  if (checkbox.checked) {
+                    this.#migrationState.selectedRetiredFactIds.add(factId);
+                  } else {
+                    this.#migrationState.selectedRetiredFactIds.delete(factId);
+                  }
+                });
+                const textSpan = this.#documentRef.createElement(ws.Tag.Span);
+                const detail = retiredDetailsById.get(factId) ?? null;
+                if (detail !== null) {
+                  textSpan.className = ws.Css.RetireSnippet;
+                  const subjectPart =
+                    typeof detail.subjectLabel === ws.StringType && detail.subjectLabel.trim().length > ws.Zero
+                      ? `${ws.Copy.RetireDash}${detail.subjectLabel.trim()}`
+                      : ws.Empty;
+                  const textPart =
+                    typeof detail.text === ws.StringType && detail.text.trim().length > ws.Zero
+                      ? `${ws.Copy.ColonSpace}${detail.text.trim()}`
+                      : ws.Empty;
+                  textSpan.textContent = `${factId}${subjectPart}${textPart}`;
+                } else {
+                  textSpan.textContent = factId;
+                }
+                row.append(checkbox, textSpan);
+                listEl.append(row);
+              }
+              modalBody.append(groupHeading, listEl);
+            }
+
+            if (this.#migrationState.applyError.length > ws.Zero) {
+              modalBody.append(
+                AlertBanner.build({
+                  documentRef: this.#documentRef,
+                  message: this.#migrationState.applyError,
+                  className: ws.Css.AlertDanger,
+                  isAlertRole: true,
+                  onDismiss: () => {
+                    this.#migrationState.applyError = ws.Empty;
+                    this.render();
+                  },
+                }),
+              );
+            }
+
+            footerActions.append(
+              this.#buildButton(ws.Copy.CancelBtn, {
+                id: ws.Ids.CancelBtn,
+                variant: ws.Variant.Secondary,
+                disabled: this.#migrationState.applying,
+                onClick: () => {
+                  if (!this.#migrationState.applying) {
+                    this.#closeMigrationModal();
+                    this.render();
+                  }
+                },
+              }),
+              this.#buildButton(ws.Copy.ApplyBtn, {
+                id: ws.Ids.ApplyBtn,
+                variant: ws.Variant.Primary,
+                busy: this.#migrationState.applying,
+                busyLabel: ws.Copy.ApplyingBtn,
+                disabled: typeof this.#callbacks.onApplyWorldStateMigration !== ws.FunctionType,
+                onClick: async () => {
+                  if (
+                    this.#migrationState.applying ||
+                    typeof this.#callbacks.onApplyWorldStateMigration !== ws.FunctionType
+                  ) {
+                    return;
+                  }
+                  const switchSeq = this.#castRequestSeq;
+                  const payload = {
+                    items: preview.items.filter((entry, idx) => this.#migrationState.selectedItemIndices.has(idx)),
+                    relationships: preview.relationships.filter((entry, idx) =>
+                      this.#migrationState.selectedRelationshipIndices.has(idx),
+                    ),
+                    pacts: preview.pacts.filter((entry, idx) => this.#migrationState.selectedPactIndices.has(idx)),
+                    retiredFactIds: preview.retiredFactIds.filter((factId) =>
+                      this.#migrationState.selectedRetiredFactIds.has(factId),
+                    ),
+                  };
+                  this.#migrationState.applying = true;
                   this.#migrationState.applyError = ws.Empty;
                   this.render();
+                  try {
+                    await this.#callbacks.onApplyWorldStateMigration(payload);
+                    if (switchSeq === this.#castRequestSeq) {
+                      this.#closeMigrationModal();
+                      this.render();
+                    }
+                  } catch (applyError) {
+                    if (switchSeq === this.#castRequestSeq) {
+                      this.#migrationState.applying = false;
+                      this.#migrationState.applyError = ErrorText.of(applyError);
+                      this.render();
+                    }
+                  }
                 },
               }),
             );
           }
 
-          const modalFooter = this.#documentRef.createElement(ws.Tag.Div);
-          modalFooter.className = ws.Css.ModalFooter;
-          const footerActions = this.#documentRef.createElement(ws.Tag.Div);
-          footerActions.className = ws.Css.ModalFooterActions;
-          footerActions.append(
-            this.#buildButton(ws.Copy.CancelBtn, {
-              id: ws.Ids.CancelBtn,
-              variant: ws.Variant.Secondary,
-              disabled: this.#migrationState.applying,
-              onClick: () => {
-                if (!this.#migrationState.applying) {
-                  this.#closeMigrationModal();
-                  this.render();
-                }
-              },
-            }),
-            this.#buildButton(ws.Copy.ApplyBtn, {
-              id: ws.Ids.ApplyBtn,
-              variant: ws.Variant.Primary,
-              busy: this.#migrationState.applying,
-              busyLabel: ws.Copy.ApplyingBtn,
-              disabled: typeof this.#callbacks.onApplyWorldStateMigration !== ws.FunctionType,
-              onClick: async () => {
-                if (
-                  this.#migrationState.applying ||
-                  typeof this.#callbacks.onApplyWorldStateMigration !== ws.FunctionType
-                ) {
-                  return;
-                }
-                const switchSeq = this.#castRequestSeq;
-                const payload = {
-                  items: preview.items.filter((entry, idx) => this.#migrationState.selectedItemIndices.has(idx)),
-                  relationships: preview.relationships.filter((entry, idx) =>
-                    this.#migrationState.selectedRelationshipIndices.has(idx),
-                  ),
-                  pacts: preview.pacts.filter((entry, idx) => this.#migrationState.selectedPactIndices.has(idx)),
-                  retiredFactIds: preview.retiredFactIds.filter((factId) =>
-                    this.#migrationState.selectedRetiredFactIds.has(factId),
-                  ),
-                };
-                this.#migrationState.applying = true;
-                this.#migrationState.applyError = ws.Empty;
-                this.render();
-                try {
-                  await this.#callbacks.onApplyWorldStateMigration(payload);
-                  if (switchSeq === this.#castRequestSeq) {
-                    this.#closeMigrationModal();
-                    this.render();
-                  }
-                } catch (applyError) {
-                  if (switchSeq === this.#castRequestSeq) {
-                    this.#migrationState.applying = false;
-                    this.#migrationState.applyError = ErrorText.of(applyError);
-                    this.render();
-                  }
-                }
-              },
-            }),
-          );
           modalFooter.append(footerActions);
           modalCard.append(modalHeader, modalBody, modalFooter);
           backdrop.append(modalCard);

@@ -1,7 +1,7 @@
 # RP #37 — World-State Pipeline Redesign Implementation Plan
 
 Date: 2026-12-18
-Status: Approved (2026-12-18) — Tasks 1–3 Done (Task 3 commit-ready); Task 4 pending
+Status: Completed (2026-12-19 — Tasks 1–4 Done; Task 4 commit-ready)
 Design Spec: `docs/superpowers/specs/2026-12-18-world-state-pipeline-redesign-design.md` (Approved 2026-12-18)
 Ledgers: `docs/RP-TUNING-LEDGER.md` (`RP #37`), `docs/MAJOR-TASKS-LEDGER.md`, `docs/GAMEPLAY-FINDINGS-LEDGER.md` (`GF-09`)
 
@@ -178,7 +178,14 @@ Ledgers: `docs/RP-TUNING-LEDGER.md` (`RP #37`), `docs/MAJOR-TASKS-LEDGER.md`, `d
 
 ## Task 4 — HTTP SSE Migration Preview, Manual Memory/BookPass Extractor Wiring & Migration Modal Progress / `Keep in Scribe` UI
 
-**Status:** Pending
+**Status:** Done (2026-12-19 — Fix Round 1 scoped re-review: 0 defects, `2659/2659` pass + 1 pre-existing skip, `0` audit hits; commit-ready)
+- **Adversarial review findings (verified against code):**
+  - **[Medium] `Escape` closes `InspectorDrawer` underneath the open Migration modal (`public/components/InspectorDrawer.mjs:1463-1467`):** Pressing `Escape` while `#memory-migration-modal` is open (`running`, `error`, `review`, or `applying`) unconditionally calls `this.setOpen(false)`, leaving the modal stranded over chat with an un-aborted SSE stream.
+  - **[Medium] Contradictory `EmptyPreview` message when `keptInScribe.length > 0` (`public/components/InspectorDrawer.mjs:5815-5828`):** `hasAnyProposal` ignores `keptInScribe` and tells the user `"You can still retire legacy facts or cancel."` even when `retiredFactIds` is empty and all facts are shown in `Kept in Scribe`.
+  - **[Low — cheap fold] Unexpected non-user `AbortError` (`controller.signal.aborted === false`) strands modal in `running` (`public/components/InspectorDrawer.mjs:2126-2135`):** Suppresses error by `name === 'AbortError'` without checking `controller.signal.aborted`.
+  - **[Low — cheap fold] `POST /memory/book-pass` calls `auditScene` even when `bookPassSummary?.ran !== true` (`src/http/Router.mjs:4073-4077`).**
+  - **[Nit — dropped]** Single `Cancel` button right-alignment in `.modal-footer-actions` matches all other app modals.
+- **Proposed Fix Round 1:** Intercept `Escape` in `InspectorDrawer.#escapeHandler` when `#migrationState.modalOpen` (no-op during `applying`, else `#closeMigrationModal(); this.render()`), show accurate non-contradictory `EmptyPreview` copy distinguishing `keptInScribe.length > 0` vs empty, gate silent abort suppression on `controller.signal.aborted === true`, gate `Router` `auditScene` on `bookPassSummary?.ran === true`, add regression tests in `tests/ui.test.mjs` and `tests/http.test.mjs`, re-audit, and run scoped re-review.
 
 ### Exact Files & Changes
 

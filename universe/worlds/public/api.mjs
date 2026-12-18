@@ -215,7 +215,20 @@ export class WorldsApi {
     DefaultPage: 1,
     DefaultPageSize: 25,
     StringType: 'string',
+    ObjectType: 'object',
+    FunctionType: 'function',
+    BooleanType: 'boolean',
     Zero: 0,
+    AcceptHeader: 'Accept',
+    EventStreamMime: 'text/event-stream',
+    SseEventProgress: 'progress',
+    SseEventDone: 'done',
+    AllowedPreviewStreamKeys: Object.freeze(['onProgress', 'signal']),
+    InvalidPreviewStreamOptions: 'previewWorldStateMigrationStream options must be a plain object.',
+    UnknownPreviewStreamOptionPrefix: 'Unsupported previewWorldStateMigrationStream option: ',
+    InvalidOnProgress: 'onProgress must be null or a function.',
+    InvalidSignal: 'signal must be null or an AbortSignal.',
+    UnexpectedStreamEnd: 'Migration preview stream ended unexpectedly.',
   });
 
   #baseUrl;
@@ -2629,6 +2642,70 @@ export class WorldsApi {
 
   /**
    * @param {string} campaignId
+   * @param {{onProgress?: ((progress: object) => void | Promise<void>) | null, signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{preview: object}>}
+   * @throws {TypeError | Error}
+   */
+  async previewWorldStateMigrationStream(campaignId, options = {}) {
+    const cfg = WorldsApi.#WorldState;
+    if (options === null || typeof options !== cfg.ObjectType || Array.isArray(options)) {
+      throw new TypeError(cfg.InvalidPreviewStreamOptions);
+    }
+    const allowedSet = new Set(cfg.AllowedPreviewStreamKeys);
+    for (const optionKey of Object.keys(options)) {
+      if (!allowedSet.has(optionKey)) {
+        throw new TypeError(`${cfg.UnknownPreviewStreamOptionPrefix}${optionKey}`);
+      }
+    }
+    const { onProgress = null, signal = null } = options;
+    if (onProgress !== null && typeof onProgress !== cfg.FunctionType) {
+      throw new TypeError(cfg.InvalidOnProgress);
+    }
+    if (
+      signal !== null &&
+      (typeof signal !== cfg.ObjectType || typeof signal.aborted !== cfg.BooleanType)
+    ) {
+      throw new TypeError(cfg.InvalidSignal);
+    }
+
+    let donePayload = null;
+    await this.#openSse(
+      cfg.MethodPost,
+      `${cfg.PathPrefix}${encodeURIComponent(campaignId)}${cfg.MigratePreviewSuffix}`,
+      {
+        body: {},
+        extraHeaders: {
+          [cfg.AcceptHeader]: cfg.EventStreamMime,
+        },
+        signal,
+        /**
+         * @param {{event: string, data: unknown}} sseMessage
+         * @returns {Promise<void>}
+         */
+        onEvent: async ({ event, data }) => {
+          if (event === cfg.SseEventProgress) {
+            if (onProgress !== null) {
+              await onProgress(data);
+            }
+          } else if (event === cfg.SseEventDone) {
+            donePayload = data;
+          }
+        },
+      },
+    );
+    if (
+      donePayload === null ||
+      typeof donePayload !== cfg.ObjectType ||
+      donePayload.preview === null ||
+      typeof donePayload.preview !== cfg.ObjectType
+    ) {
+      throw new Error(cfg.UnexpectedStreamEnd);
+    }
+    return { preview: donePayload.preview };
+  }
+
+  /**
+   * @param {string} campaignId
    * @param {{items: Array<object>, relationships: Array<object>, pacts: Array<object>, retiredFactIds: Array<string>}} payload
    * @param {{signal?: AbortSignal | null}} [options]
    * @returns {Promise<{result: object, campaign: object}>}
@@ -2688,15 +2765,18 @@ export class WorldsApi {
   /**
    * @param {string} method
    * @param {string} routePath
-   * @param {{body?: unknown, onEvent: (payload: {event: string, data: unknown}) => void | Promise<void>, signal?: AbortSignal | null}} options
+   * @param {{body?: unknown, extraHeaders?: Record<string, string>, onEvent: (payload: {event: string, data: unknown}) => void | Promise<void>, signal?: AbortSignal | null}} options
    * @returns {Promise<void>}
    * @throws {Error}
    */
-  async #openSse(method, routePath, { body, onEvent, signal = null }) {
+  async #openSse(method, routePath, { body, extraHeaders = {}, onEvent, signal = null }) {
     const hasBody = body !== undefined;
     const init = {
       method,
-      headers: this.#buildHeaders(method, hasBody),
+      headers: {
+        ...this.#buildHeaders(method, hasBody),
+        ...extraHeaders,
+      },
     };
     if (hasBody) {
       init.body = JSON.stringify(body);

@@ -44074,16 +44074,24 @@ describe(RP36_TASK4_UI_SUITE.SuiteName, () => {
           });
         }
         if (record.method === suite.MethodPost && record.path === `${suite.CampaignsPath}/${BrowserCampaign.id}${suite.MigratePreviewSuffix}`) {
-          return jsonAnswer({
-            preview: {
-              items: [{ name: suite.ItemNameCoins, holderLabel: suite.ItemHolderAtticLabel, quantityText: suite.ItemQty300 }],
-              relationships: [{ fromLabel: suite.CharLysandraName, toLabel: suite.CharFrostName, stance: suite.RelStanceOne }],
-              pacts: [{ fromLabel: suite.CharLysandraName, toLabel: suite.CharFrostName, summary: suite.PactSummaryOne }],
-              retiredFactIds: [suite.FactIdOne],
-              flaggedDuplicates: [],
-              warnings: [],
+          const sseBody = buildMigrationSseStream([
+            {
+              event: RP37_TASK4_UI_SUITE.EventDone,
+              data: {
+                preview: {
+                  items: [{ name: suite.ItemNameCoins, holderLabel: suite.ItemHolderAtticLabel, quantityText: suite.ItemQty300 }],
+                  relationships: [{ fromLabel: suite.CharLysandraName, toLabel: suite.CharFrostName, stance: suite.RelStanceOne }],
+                  pacts: [{ fromLabel: suite.CharLysandraName, toLabel: suite.CharFrostName, summary: suite.PactSummaryOne }],
+                  retiredFactIds: [suite.FactIdOne],
+                  retiredFactDetails: [],
+                  flaggedDuplicates: [],
+                  keptInScribe: [],
+                  warnings: [],
+                },
+              },
             },
-          });
+          ]);
+          return { ok: true, status: RP37_TASK4_UI_SUITE.StatusOk, body: sseBody };
         }
         if (record.method === suite.MethodPost && record.path === `${suite.CampaignsPath}/${BrowserCampaign.id}${suite.MigrateApplySuffix}`) {
           migratedAt = suite.MigratedTimestamp;
@@ -44534,5 +44542,734 @@ describe(RP36_TASK4_UI_SUITE.SuiteName, () => {
     assert.equal(itemsCountAfterRename > itemsCountAfterTurnDelete, true);
     assert.equal(relsCountAfterRename > relsCountAfterTurnDelete, true);
     assert.deepEqual(appHarness.unexpected, []);
+  });
+});
+
+const RP37_TASK4_UI_SUITE = Object.freeze({
+  SuiteName: 'RP #37 Task 4 UI: SSE Migration Preview Stream, Modal Lifecycle & Manual BookPass/UpdateMemory Feedback',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Fifteen: 15,
+  FiftyEight: 58,
+  StatusOk: 200,
+  StatusConflict: 409,
+  EmptyText: '',
+  CsrfToken: 'rp37-ui-csrf',
+  MethodPost: 'POST',
+  AcceptHeader: 'Accept',
+  CsrfHeader: 'X-Worlds-CSRF',
+  ContentTypeHeader: 'Content-Type',
+  EventStreamMime: 'text/event-stream',
+  JsonMime: 'application/json',
+  CampaignIdOne: 'rp37-camp-1',
+  CampaignIdTwo: 'rp37-camp-2',
+  CampaignTitleOne: 'Finally Unsealed',
+  CampaignTitleTwo: 'Other World',
+  PreviewPathOne: '/api/campaigns/rp37-camp-1/world-state/migrate/preview',
+  BusyErrorMessage: 'Something else is running for this campaign. Try again when it has finished.',
+  UnexpectedEndSnippet: 'ended unexpectedly',
+  TabMemory: 'memory',
+  SectionSubjects: 'subjects',
+  EventClick: 'click',
+  EventProgress: 'progress',
+  EventDone: 'done',
+  PhaseBelongings: 'belongings',
+  ProgressLabelBatchOne: 'Analyzing belongings (batch 1 of 2)...',
+  ProgressLabelStale: 'Stale progress after campaign switch',
+  ProgressCountBatchOne: '15 / 58 facts analyzed',
+  AbortErrorName: 'AbortError',
+  AbortMessage: 'Aborted by cancel',
+  TruncationErrorMessage: 'Migration preview truncated on belongings batch 1/2 (limit 4000 tokens on test/model).',
+  KeptFactId: 'F143',
+  KeptSubjectLabel: 'Frost Stormcrown',
+  KeptFactText: 'Calls his armor "Bob".',
+  KeptFactReason: 'Armor nickname/quirk, not an inventory row.',
+  RetiredFactIdOne: 'F575',
+  RetiredFactIdTwo: 'F999',
+  RetiredFactText: 'three hundred replicated silver coins',
+  RetiredSnippetExpected: 'F575 — Frost Stormcrown: three hundred replicated silver coins',
+  StorageItemName: 'replicated silver',
+  StorageHolderLabel: 'Frost Stormcrown (void)',
+  StorageQty: '150 silver',
+  PlaceItemName: 'summer vault key',
+  PlaceHolderLabel: 'Summer Home Vault',
+  HolderKindStorage: 'storage',
+  HolderKindPlace: 'place',
+  VisibilityPublic: 'public',
+  PlaceBadgeText: 'place',
+  StorageBadgeText: 'storage',
+  MigratedTimestamp: '2026-12-18T12:00:00.000Z',
+  BookPassAlreadyCleanSnippet: 'Book already clean.',
+  BookPassWorldStateCountSnippet: '2 world-state updated',
+  BookPassWarningText: 'Skipped 1 pinned item.',
+  UpdateMemWarningText: 'Unknown item code I99 rejected.',
+  UpdateMemCountSnippet: '3 world-state updated',
+  UpdateMemoryBtnLabel: 'Update Memory',
+  UnknownOptionKey: 'bogusFlag',
+  KeyEscape: 'Escape',
+  NetworkAbortMessage: 'Network stream interrupted unexpectedly.',
+  KeptOnlyPreviewExpected:
+    'No structured entries proposed. All listed legacy facts stay in Scribe; apply to switch this campaign to structured world-state tables, or cancel.',
+  EmptyPreviewExpected:
+    'No structured entries proposed. Apply to mark this campaign migrated to structured world-state tables, or cancel.',
+  LegacyRetireMisleadingSnippet: 'retire legacy facts',
+  StyleAttr: 'style',
+  MaxAttr: 'max',
+  ValueAttr: 'value',
+  TagProgress: 'PROGRESS',
+  Selector: Object.freeze({
+    Drawer: '#inspector-drawer',
+    Backdrop: '#drawer-backdrop',
+    ModalRoot: '#modal-root',
+    MigrationPreviewBtn: '#memory-migration-preview-btn',
+    MigrationModal: '#memory-migration-modal',
+    MigrationProgressBar: '#memory-migration-progress-bar',
+    MigrationProgressLabel: '#memory-migration-progress-label',
+    MigrationProgressCount: '#memory-migration-progress-count',
+    MigrationCancelBtn: '#memory-migration-cancel-btn',
+    MigrationRetryBtn: '#memory-migration-retry-btn',
+    MigrationApplyBtn: '#memory-migration-apply-btn',
+    MigrationKeptBox: '#memory-migration-kept-box',
+    MigrationBanner: '#memory-migration-banner',
+    ModalFooterActions: '.modal-footer-actions',
+    ButtonTag: 'button',
+    AlertDanger: '.is-danger',
+    AlertWarning: '.is-warning',
+    AlertSuccess: '.is-success',
+    HolderBadge: '.migration-holder-badge',
+    BookPassBtn: '#memory-book-pass-btn',
+  }),
+});
+
+/**
+ * @returns {{promise: Promise<unknown>, resolve: (value?: unknown) => void, reject: (reason?: unknown) => void}}
+ */
+function createRejectableDeferred() {
+  const deferred = {};
+  deferred.promise = new Promise((resolve, reject) => {
+    deferred.resolve = resolve;
+    deferred.reject = reject;
+  });
+  return deferred;
+}
+
+/**
+ * @param {ReadonlyArray<{event: string, data: unknown}>} frames
+ * @returns {ReadableStream<Uint8Array>}
+ */
+function buildMigrationSseStream(frames) {
+  const encoder = new TextEncoder();
+  const payloadText = frames
+    .map((frame) => `event: ${frame.event}\ndata: ${JSON.stringify(frame.data)}\n\n`)
+    .join(RP37_TASK4_UI_SUITE.EmptyText);
+  return new ReadableStream({
+    /**
+     * @param {ReadableStreamDefaultController<Uint8Array>} controller
+     * @returns {void}
+     */
+    start(controller) {
+      controller.enqueue(encoder.encode(payloadText));
+      controller.close();
+    },
+  });
+}
+
+describe(RP37_TASK4_UI_SUITE.SuiteName, () => {
+  it('WorldsApi.previewWorldStateMigrationStream sends SSE Accept + CSRF headers, forwards progress, resolves preview, and handles 409/EOF/option validation', async () => {
+    const suite = RP37_TASK4_UI_SUITE;
+    const capturedRequests = [];
+    let fetchAnswer = null;
+
+    const api = new WorldsApi({
+      csrfToken: suite.CsrfToken,
+      /**
+       * @param {string} url
+       * @param {{method: string, headers: Record<string, string>, body?: string, signal?: AbortSignal}} init
+       * @returns {Promise<object>}
+       */
+      fetchImpl: async (url, init) => {
+        capturedRequests.push({ url, init });
+        return fetchAnswer();
+      },
+    });
+
+    await assert.rejects(
+      () => api.previewWorldStateMigrationStream(suite.CampaignIdOne, { [suite.UnknownOptionKey]: true }),
+      TypeError,
+    );
+
+    const progressReceived = [];
+    const expectedPreview = {
+      items: [{ name: suite.StorageItemName, holderKind: suite.HolderKindStorage, holderLabel: suite.StorageHolderLabel }],
+      relationships: [],
+      pacts: [],
+      retiredFactIds: [suite.RetiredFactIdOne],
+      retiredFactDetails: [],
+      flaggedDuplicates: [],
+      keptInScribe: [],
+      warnings: [],
+    };
+    fetchAnswer = () => ({
+      ok: true,
+      status: suite.StatusOk,
+      body: buildMigrationSseStream([
+        {
+          event: suite.EventProgress,
+          data: {
+            phase: suite.PhaseBelongings,
+            batchIndex: suite.One,
+            totalBatches: suite.Two,
+            processedFacts: suite.Fifteen,
+            totalFacts: suite.FiftyEight,
+            label: suite.ProgressLabelBatchOne,
+          },
+        },
+        {
+          event: suite.EventDone,
+          data: { preview: expectedPreview },
+        },
+      ]),
+    });
+
+    const result = await api.previewWorldStateMigrationStream(suite.CampaignIdOne, {
+      /**
+       * @param {object} progressData
+       * @returns {void}
+       */
+      onProgress: (progressData) => {
+        progressReceived.push(progressData);
+      },
+    });
+    assert.deepEqual(result, { preview: expectedPreview });
+    assert.equal(progressReceived.length, suite.One);
+    assert.equal(progressReceived[suite.Zero].processedFacts, suite.Fifteen);
+    assert.equal(capturedRequests[suite.Zero].url, suite.PreviewPathOne);
+    assert.equal(capturedRequests[suite.Zero].init.method, suite.MethodPost);
+    assert.equal(capturedRequests[suite.Zero].init.headers[suite.AcceptHeader], suite.EventStreamMime);
+    assert.equal(capturedRequests[suite.Zero].init.headers[suite.CsrfHeader], suite.CsrfToken);
+    assert.equal(capturedRequests[suite.Zero].init.headers[suite.ContentTypeHeader], suite.JsonMime);
+
+    fetchAnswer = () => ({
+      ok: false,
+      status: suite.StatusConflict,
+      /**
+       * @returns {Promise<string>}
+       */
+      async text() {
+        return JSON.stringify({ error: suite.BusyErrorMessage });
+      },
+    });
+    await assert.rejects(
+      () => api.previewWorldStateMigrationStream(suite.CampaignIdOne),
+      (conflictError) => {
+        assert.equal(conflictError.statusCode, suite.StatusConflict);
+        assert.equal(conflictError.message, suite.BusyErrorMessage);
+        return true;
+      },
+    );
+
+    fetchAnswer = () => ({
+      ok: true,
+      status: suite.StatusOk,
+      body: buildMigrationSseStream([
+        {
+          event: suite.EventProgress,
+          data: {
+            phase: suite.PhaseBelongings,
+            batchIndex: suite.One,
+            totalBatches: suite.Two,
+            processedFacts: suite.Fifteen,
+            totalFacts: suite.FiftyEight,
+            label: suite.ProgressLabelBatchOne,
+          },
+        },
+      ]),
+    });
+    await assert.rejects(
+      () => api.previewWorldStateMigrationStream(suite.CampaignIdOne),
+      (eofError) => {
+        assert.equal(eofError.message.includes(suite.UnexpectedEndSnippet), true);
+        return true;
+      },
+    );
+  });
+
+  it('InspectorDrawer migration modal renders running <progress> (zero inline styles), cancels cleanly without error flash, handles error + Retry, renders Kept in Scribe / place+storage badges / retired snippets, and aborts on campaign switch', async () => {
+    const suite = RP37_TASK4_UI_SUITE;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const drawerEl = shell.querySelector(suite.Selector.Drawer);
+    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
+
+    const previewAttempts = [];
+    const drawer = new InspectorDrawer({
+      drawerElement: drawerEl,
+      backdropElement: shell.querySelector(suite.Selector.Backdrop),
+      modalRoot,
+      documentRef,
+      callbacks: {
+        /**
+         * @param {{onProgress?: (progress: object) => void, signal?: AbortSignal}} options
+         * @returns {Promise<object>}
+         */
+        onPreviewWorldStateMigration: async ({ onProgress, signal }) => {
+          const deferred = createRejectableDeferred();
+          previewAttempts.push({ onProgress, signal, deferred });
+          return await deferred.promise;
+        },
+        /**
+         * @returns {Promise<{result: object}>}
+         */
+        onApplyWorldStateMigration: async () => ({ result: {} }),
+      },
+    });
+
+    const unmigratedCampaign = {
+      id: suite.CampaignIdOne,
+      title: suite.CampaignTitleOne,
+      campaignType: CampaignType.Ensemble,
+      worldStateMigratedAt: null,
+      sceneState: { presentIds: [], remoteIds: [] },
+    };
+    drawer.setCampaign(unmigratedCampaign);
+    drawer.setTab(suite.TabMemory);
+    drawer.setMemoryPage({
+      section: suite.SectionSubjects,
+      items: [],
+      total: suite.Zero,
+      nextCursor: null,
+      worldStateMigratedAt: null,
+      legacyWorldStateCount: suite.Three,
+      legacyWorldStateCounts: { belongingCount: suite.Two, relationCount: suite.One, total: suite.Three },
+      counts: { subjects: suite.Zero, facts: suite.Zero, relations: suite.Zero, threads: suite.Zero, rulings: suite.Zero },
+    });
+
+    const firstAttemptClick = drawerEl
+      .querySelector(suite.Selector.MigrationPreviewBtn)
+      .dispatchEvent(suite.EventClick);
+
+    const runningModal = modalRoot.querySelector(suite.Selector.MigrationModal);
+    assert.notEqual(runningModal, null);
+    const initialProgressBar = runningModal.querySelector(suite.Selector.MigrationProgressBar);
+    assert.notEqual(initialProgressBar, null);
+    assert.equal(initialProgressBar.tagName, suite.TagProgress);
+    assert.equal(initialProgressBar.getAttribute(suite.StyleAttr), null);
+    assert.equal(initialProgressBar.getAttribute(suite.ValueAttr), null);
+
+    previewAttempts[suite.Zero].onProgress({
+      phase: suite.PhaseBelongings,
+      batchIndex: suite.One,
+      totalBatches: suite.Two,
+      processedFacts: suite.Fifteen,
+      totalFacts: suite.FiftyEight,
+      label: suite.ProgressLabelBatchOne,
+    });
+
+    const updatedProgressBar = modalRoot.querySelector(suite.Selector.MigrationProgressBar);
+    assert.equal(updatedProgressBar.getAttribute(suite.MaxAttr), String(suite.FiftyEight));
+    assert.equal(updatedProgressBar.getAttribute(suite.ValueAttr), String(suite.Fifteen));
+    assert.equal(updatedProgressBar.getAttribute(suite.StyleAttr), null);
+    assert.equal(
+      modalRoot.querySelector(suite.Selector.MigrationProgressLabel).textContent,
+      suite.ProgressLabelBatchOne,
+    );
+    assert.equal(
+      modalRoot.querySelector(suite.Selector.MigrationProgressCount).textContent,
+      suite.ProgressCountBatchOne,
+    );
+
+    await modalRoot.querySelector(suite.Selector.MigrationCancelBtn).dispatchEvent(suite.EventClick);
+    assert.equal(previewAttempts[suite.Zero].signal.aborted, true);
+    const abortError = new Error(suite.AbortMessage);
+    abortError.name = suite.AbortErrorName;
+    previewAttempts[suite.Zero].deferred.reject(abortError);
+    await firstAttemptClick;
+
+    assert.equal(modalRoot.querySelector(suite.Selector.MigrationModal), null);
+    assert.equal(drawerEl.querySelector(suite.Selector.MigrationBanner).querySelector(suite.Selector.AlertDanger), null);
+
+    const secondAttemptClick = drawerEl
+      .querySelector(suite.Selector.MigrationPreviewBtn)
+      .dispatchEvent(suite.EventClick);
+    previewAttempts[suite.One].deferred.reject(new Error(suite.TruncationErrorMessage));
+    await secondAttemptClick;
+
+    const errorModal = modalRoot.querySelector(suite.Selector.MigrationModal);
+    assert.notEqual(errorModal, null);
+    const errorBanner = errorModal.querySelector(suite.Selector.AlertDanger);
+    assert.notEqual(errorBanner, null);
+    assert.equal(errorBanner.textContent.includes(suite.TruncationErrorMessage), true);
+    const errorFooterButtons = errorModal
+      .querySelector(suite.Selector.ModalFooterActions)
+      .querySelectorAll(suite.Selector.ButtonTag);
+    assert.equal(errorFooterButtons.length, suite.Two);
+    assert.equal(errorFooterButtons[suite.Zero].id, suite.Selector.MigrationCancelBtn.slice(suite.One));
+    assert.equal(errorFooterButtons[suite.One].id, suite.Selector.MigrationRetryBtn.slice(suite.One));
+
+    const retryAttemptClick = errorModal
+      .querySelector(suite.Selector.MigrationRetryBtn)
+      .dispatchEvent(suite.EventClick);
+    assert.equal(previewAttempts.length, suite.Three);
+    assert.equal(previewAttempts[suite.Two].signal.aborted, false);
+    assert.notEqual(modalRoot.querySelector(suite.Selector.MigrationProgressBar), null);
+
+    previewAttempts[suite.Two].deferred.resolve({
+      preview: {
+        items: [
+          {
+            name: suite.StorageItemName,
+            holderKind: suite.HolderKindStorage,
+            holderLabel: suite.StorageHolderLabel,
+            quantityText: suite.StorageQty,
+            visibility: suite.VisibilityPublic,
+            pinned: false,
+          },
+          {
+            name: suite.PlaceItemName,
+            holderKind: suite.HolderKindPlace,
+            holderLabel: suite.PlaceHolderLabel,
+            quantityText: suite.EmptyText,
+            visibility: suite.VisibilityPublic,
+            pinned: false,
+          },
+        ],
+        relationships: [],
+        pacts: [],
+        retiredFactIds: [suite.RetiredFactIdOne, suite.RetiredFactIdTwo],
+        retiredFactDetails: [
+          {
+            factId: suite.RetiredFactIdOne,
+            subjectLabel: suite.KeptSubjectLabel,
+            text: suite.RetiredFactText,
+          },
+        ],
+        flaggedDuplicates: [],
+        keptInScribe: [
+          {
+            factId: suite.KeptFactId,
+            subjectLabel: suite.KeptSubjectLabel,
+            text: suite.KeptFactText,
+            reason: suite.KeptFactReason,
+          },
+        ],
+        warnings: [],
+      },
+    });
+    await retryAttemptClick;
+
+    const reviewModal = modalRoot.querySelector(suite.Selector.MigrationModal);
+    assert.notEqual(reviewModal, null);
+    const keptBox = reviewModal.querySelector(suite.Selector.MigrationKeptBox);
+    assert.notEqual(keptBox, null);
+    assert.equal(keptBox.textContent.includes(suite.KeptFactId), true);
+    assert.equal(keptBox.textContent.includes(suite.KeptFactText), true);
+    assert.equal(keptBox.textContent.includes(suite.KeptFactReason), true);
+
+    const holderBadgeTexts = reviewModal
+      .querySelectorAll(suite.Selector.HolderBadge)
+      .map((badgeEl) => badgeEl.textContent.trim());
+    assert.deepEqual(holderBadgeTexts, [suite.StorageBadgeText, suite.PlaceBadgeText]);
+
+    assert.equal(reviewModal.textContent.includes(suite.RetiredSnippetExpected), true);
+    assert.equal(reviewModal.textContent.includes(suite.RetiredFactIdTwo), true);
+
+    const reviewFooterButtons = reviewModal
+      .querySelector(suite.Selector.ModalFooterActions)
+      .querySelectorAll(suite.Selector.ButtonTag);
+    assert.equal(reviewFooterButtons.length, suite.Two);
+    assert.equal(reviewFooterButtons[suite.Zero].id, suite.Selector.MigrationCancelBtn.slice(suite.One));
+    assert.equal(reviewFooterButtons[suite.One].id, suite.Selector.MigrationApplyBtn.slice(suite.One));
+
+    await reviewModal.querySelector(suite.Selector.MigrationCancelBtn).dispatchEvent(suite.EventClick);
+    const switchAttemptClick = drawerEl
+      .querySelector(suite.Selector.MigrationPreviewBtn)
+      .dispatchEvent(suite.EventClick);
+    const activeSwitchAttempt = previewAttempts[suite.Three];
+    assert.equal(activeSwitchAttempt.signal.aborted, false);
+
+    drawer.setCampaign({
+      id: suite.CampaignIdTwo,
+      title: suite.CampaignTitleTwo,
+      campaignType: CampaignType.Ensemble,
+      worldStateMigratedAt: suite.MigratedTimestamp,
+      sceneState: { presentIds: [], remoteIds: [] },
+    });
+    assert.equal(activeSwitchAttempt.signal.aborted, true);
+    assert.equal(modalRoot.querySelector(suite.Selector.MigrationModal), null);
+
+    activeSwitchAttempt.onProgress({
+      phase: suite.PhaseBelongings,
+      batchIndex: suite.One,
+      totalBatches: suite.One,
+      processedFacts: suite.One,
+      totalFacts: suite.One,
+      label: suite.ProgressLabelStale,
+    });
+    activeSwitchAttempt.deferred.reject(new Error(suite.TruncationErrorMessage));
+    await switchAttemptClick;
+    assert.equal(modalRoot.querySelector(suite.Selector.MigrationModal), null);
+  });
+
+  it('InspectorDrawer manual Run Book Pass and Update Memory display worldStateAuditApplied, worldStateApplied, and warnings without false already-clean text', async () => {
+    const suite = RP37_TASK4_UI_SUITE;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const drawerEl = shell.querySelector(suite.Selector.Drawer);
+
+    let bookPassSummary = null;
+    let updateMemoryResult = null;
+
+    const drawer = new InspectorDrawer({
+      drawerElement: drawerEl,
+      backdropElement: shell.querySelector(suite.Selector.Backdrop),
+      documentRef,
+      callbacks: {
+        /**
+         * @returns {Promise<object>}
+         */
+        onRunBookPass: async () => bookPassSummary,
+        /**
+         * @returns {Promise<object>}
+         */
+        onUpdateMemory: async () => updateMemoryResult,
+      },
+    });
+
+    drawer.setCampaign({
+      id: suite.CampaignIdOne,
+      title: suite.CampaignTitleOne,
+      campaignType: CampaignType.Ensemble,
+      worldStateMigratedAt: suite.MigratedTimestamp,
+      sceneState: { presentIds: [], remoteIds: [] },
+    });
+    drawer.setTab(suite.TabMemory);
+
+    bookPassSummary = {
+      ran: true,
+      sceneNumber: suite.Three,
+      operationsAdded: suite.Zero,
+      threadsClosed: suite.Zero,
+      threadsOpened: suite.Zero,
+      factsEnded: suite.Zero,
+      worldStateAuditApplied: suite.Two,
+      warnings: [],
+    };
+    await drawerEl.querySelector(suite.Selector.BookPassBtn).dispatchEvent(suite.EventClick);
+    const successBookPassBanner = drawerEl.querySelector(suite.Selector.AlertSuccess);
+    assert.notEqual(successBookPassBanner, null);
+    assert.equal(successBookPassBanner.textContent.includes(suite.BookPassWorldStateCountSnippet), true);
+    assert.equal(successBookPassBanner.textContent.includes(suite.BookPassAlreadyCleanSnippet), false);
+
+    bookPassSummary = {
+      ran: true,
+      sceneNumber: suite.Three,
+      operationsAdded: suite.Zero,
+      threadsClosed: suite.Zero,
+      threadsOpened: suite.Zero,
+      factsEnded: suite.Zero,
+      worldStateAuditApplied: suite.Zero,
+      warnings: [suite.BookPassWarningText],
+    };
+    await drawerEl.querySelector(suite.Selector.BookPassBtn).dispatchEvent(suite.EventClick);
+    const warningBookPassBanner = drawerEl.querySelector(suite.Selector.AlertWarning);
+    assert.notEqual(warningBookPassBanner, null);
+    assert.equal(warningBookPassBanner.textContent.includes(suite.BookPassWarningText), true);
+    assert.equal(warningBookPassBanner.textContent.includes(suite.BookPassAlreadyCleanSnippet), false);
+
+    updateMemoryResult = {
+      updated: true,
+      lastTurnSeq: suite.Two,
+      scenesAdded: suite.Zero,
+      operationsAdded: suite.Zero,
+      dirty: false,
+      worldStateApplied: suite.Three,
+      warnings: [suite.UpdateMemWarningText],
+    };
+    await buttonsLabelled(drawerEl, suite.UpdateMemoryBtnLabel)[suite.Zero].dispatchEvent(suite.EventClick);
+    const updateWarnBanner = drawerEl.querySelector(suite.Selector.AlertWarning);
+    assert.notEqual(updateWarnBanner, null);
+    assert.equal(updateWarnBanner.textContent.includes(suite.UpdateMemCountSnippet), true);
+    assert.equal(updateWarnBanner.textContent.includes(suite.UpdateMemWarningText), true);
+
+    updateMemoryResult = {
+      updated: true,
+      lastTurnSeq: suite.Three,
+      scenesAdded: suite.Zero,
+      operationsAdded: suite.Zero,
+      dirty: false,
+      worldStateApplied: suite.Two,
+      warnings: [],
+    };
+    await buttonsLabelled(drawerEl, suite.UpdateMemoryBtnLabel)[suite.Zero].dispatchEvent(suite.EventClick);
+    const updateSuccessBanner = drawerEl.querySelector(suite.Selector.AlertSuccess);
+    assert.notEqual(updateSuccessBanner, null);
+    assert.equal(updateSuccessBanner.textContent.includes(suite.BookPassWorldStateCountSnippet), true);
+    drawer.setCampaign(null);
+  });
+
+  it('Fix Round 1: Escape intercepts migration modal (aborts running, ignores applying, closes drawer only after modal closes), renders accurate kept-only and empty preview copy, and surfaces non-user AbortError in error state', async () => {
+    const suite = RP37_TASK4_UI_SUITE;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const drawerEl = shell.querySelector(suite.Selector.Drawer);
+    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
+
+    const previewAttempts = [];
+    const applyAttempts = [];
+    const drawer = new InspectorDrawer({
+      drawerElement: drawerEl,
+      backdropElement: shell.querySelector(suite.Selector.Backdrop),
+      modalRoot,
+      documentRef,
+      callbacks: {
+        /**
+         * @param {{onProgress?: (progress: object) => void, signal?: AbortSignal}} options
+         * @returns {Promise<object>}
+         */
+        onPreviewWorldStateMigration: async ({ onProgress, signal }) => {
+          const deferred = createRejectableDeferred();
+          previewAttempts.push({ onProgress, signal, deferred });
+          return await deferred.promise;
+        },
+        /**
+         * @param {object} payload
+         * @returns {Promise<object>}
+         */
+        onApplyWorldStateMigration: async (payload) => {
+          const deferred = createRejectableDeferred();
+          applyAttempts.push({ payload, deferred });
+          return await deferred.promise;
+        },
+      },
+    });
+
+    drawer.setCampaign({
+      id: suite.CampaignIdOne,
+      title: suite.CampaignTitleOne,
+      campaignType: CampaignType.Ensemble,
+      worldStateMigratedAt: null,
+      sceneState: { presentIds: [], remoteIds: [] },
+    });
+    drawer.setOpen(true);
+    drawer.setTab(suite.TabMemory);
+    drawer.setMemoryPage({
+      section: suite.SectionSubjects,
+      items: [],
+      total: suite.Zero,
+      nextCursor: null,
+      worldStateMigratedAt: null,
+      legacyWorldStateCount: suite.Two,
+      legacyWorldStateCounts: { belongingCount: suite.Two, relationCount: suite.Zero, total: suite.Two },
+      counts: { subjects: suite.Zero, facts: suite.Zero, relations: suite.Zero, threads: suite.Zero, rulings: suite.Zero },
+    });
+
+    const escapeRunningClick = drawerEl
+      .querySelector(suite.Selector.MigrationPreviewBtn)
+      .dispatchEvent(suite.EventClick);
+    assert.notEqual(modalRoot.querySelector(suite.Selector.MigrationModal), null);
+    assert.equal(drawer.isOpen(), true);
+
+    await documentRef.dispatchKeydown(suite.KeyEscape);
+    assert.equal(previewAttempts[suite.Zero].signal.aborted, true);
+    assert.equal(modalRoot.querySelector(suite.Selector.MigrationModal), null);
+    assert.equal(drawer.isOpen(), true);
+    const userAbortErr = new Error(suite.AbortMessage);
+    userAbortErr.name = suite.AbortErrorName;
+    previewAttempts[suite.Zero].deferred.reject(userAbortErr);
+    await escapeRunningClick;
+
+    const keptOnlyClick = drawerEl
+      .querySelector(suite.Selector.MigrationPreviewBtn)
+      .dispatchEvent(suite.EventClick);
+    previewAttempts[suite.One].deferred.resolve({
+      preview: {
+        items: [],
+        relationships: [],
+        pacts: [],
+        retiredFactIds: [],
+        retiredFactDetails: [],
+        flaggedDuplicates: [],
+        keptInScribe: [
+          {
+            factId: suite.KeptFactId,
+            subjectLabel: suite.KeptSubjectLabel,
+            text: suite.KeptFactText,
+            reason: suite.KeptFactReason,
+          },
+        ],
+        warnings: [],
+      },
+    });
+    await keptOnlyClick;
+
+    const keptOnlyModal = modalRoot.querySelector(suite.Selector.MigrationModal);
+    assert.notEqual(keptOnlyModal, null);
+    assert.equal(keptOnlyModal.textContent.includes(suite.KeptOnlyPreviewExpected), true);
+    assert.equal(keptOnlyModal.textContent.includes(suite.LegacyRetireMisleadingSnippet), false);
+
+    const applyClick = keptOnlyModal
+      .querySelector(suite.Selector.MigrationApplyBtn)
+      .dispatchEvent(suite.EventClick);
+    assert.equal(applyAttempts.length, suite.One);
+
+    await documentRef.dispatchKeydown(suite.KeyEscape);
+    assert.equal(drawer.isOpen(), true);
+    assert.notEqual(modalRoot.querySelector(suite.Selector.MigrationModal), null);
+
+    applyAttempts[suite.Zero].deferred.resolve({ result: {} });
+    await applyClick;
+    assert.equal(modalRoot.querySelector(suite.Selector.MigrationModal), null);
+    assert.equal(drawer.isOpen(), true);
+
+    const allEmptyClick = drawerEl
+      .querySelector(suite.Selector.MigrationPreviewBtn)
+      .dispatchEvent(suite.EventClick);
+    previewAttempts[suite.Two].deferred.resolve({
+      preview: {
+        items: [],
+        relationships: [],
+        pacts: [],
+        retiredFactIds: [],
+        retiredFactDetails: [],
+        flaggedDuplicates: [],
+        keptInScribe: [],
+        warnings: [],
+      },
+    });
+    await allEmptyClick;
+
+    const allEmptyModal = modalRoot.querySelector(suite.Selector.MigrationModal);
+    assert.notEqual(allEmptyModal, null);
+    assert.equal(allEmptyModal.textContent.includes(suite.EmptyPreviewExpected), true);
+    assert.equal(allEmptyModal.textContent.includes(suite.LegacyRetireMisleadingSnippet), false);
+
+    await documentRef.dispatchKeydown(suite.KeyEscape);
+    assert.equal(modalRoot.querySelector(suite.Selector.MigrationModal), null);
+    assert.equal(drawer.isOpen(), true);
+
+    const unexpectedAbortClick = drawerEl
+      .querySelector(suite.Selector.MigrationPreviewBtn)
+      .dispatchEvent(suite.EventClick);
+    assert.equal(previewAttempts[suite.Three].signal.aborted, false);
+    const networkAbortError = new Error(suite.NetworkAbortMessage);
+    networkAbortError.name = suite.AbortErrorName;
+    previewAttempts[suite.Three].deferred.reject(networkAbortError);
+    await unexpectedAbortClick;
+
+    const errorModal = modalRoot.querySelector(suite.Selector.MigrationModal);
+    assert.notEqual(errorModal, null);
+    const dangerBanner = errorModal.querySelector(suite.Selector.AlertDanger);
+    assert.notEqual(dangerBanner, null);
+    assert.equal(dangerBanner.textContent.includes(suite.NetworkAbortMessage), true);
+    assert.notEqual(errorModal.querySelector(suite.Selector.MigrationRetryBtn), null);
+
+    await documentRef.dispatchKeydown(suite.KeyEscape);
+    assert.equal(modalRoot.querySelector(suite.Selector.MigrationModal), null);
+    assert.equal(drawer.isOpen(), true);
+
+    await documentRef.dispatchKeydown(suite.KeyEscape);
+    assert.equal(drawer.isOpen(), false);
   });
 });

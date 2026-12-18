@@ -17945,6 +17945,8 @@ const RP36_TASK4_HTTP_SUITE = Object.freeze({
   QueryRelPage2Size1: '?page=2&pageSize=1',
   QueryRelPage2PactPage2Size1: '?page=2&pactPage=2&pageSize=1',
   StanceSecondPair: 'Respectful distance with mutual caution.',
+  ActionMigrate: 'migrate',
+  PairKeyOne: 'PAIR1',
 });
 
 describe(RP36_TASK4_HTTP_SUITE.SuiteName, () => {
@@ -18304,14 +18306,17 @@ describe(RP36_TASK4_HTTP_SUITE.SuiteName, () => {
     const fakeCatalog = createFakeModelCatalog({
       modelIds: [suite.DirectorModel, suite.ComposerModel, suite.ScribeModel, suite.BookPassModel],
     });
-    let llmResponseJson = '';
+    const llmReplies = [];
+    let llmReplyIndex = suite.Zero;
     const fakeClient = {
       /**
        * @returns {Promise<{text: string, usage: object, truncated: boolean}>}
        */
       async complete() {
+        const text = llmReplies[llmReplyIndex] ?? suite.EmptyText;
+        llmReplyIndex += suite.One;
         return {
-          text: llmResponseJson,
+          text,
           usage: { promptTokens: suite.One, completionTokens: suite.One },
           truncated: false,
         };
@@ -18417,45 +18422,39 @@ describe(RP36_TASK4_HTTP_SUITE.SuiteName, () => {
       total: suite.Two,
     });
 
-    llmResponseJson = JSON.stringify({
-      items: [
-        {
-          name: suite.MigratedItemName,
-          description: suite.LegacyBelongingText,
-          quantityText: suite.MigratedItemQty,
-          holder: suite.LysandraName,
-          visibility: suite.VisibilityPublic,
-          knowers: [],
-          pinned: false,
-          sourceFactIds: [belongingFactId],
-        },
-      ],
-      relationships: [
-        {
-          from: suite.LysandraName,
-          to: suite.FrostName,
-          stance: suite.MigratedRelStance,
-          visibility: suite.VisibilityPublic,
-          knowers: [],
-          pinned: false,
-          sourceFactIds: [relationFactId],
-        },
-      ],
-      pacts: [
-        {
-          from: suite.LysandraName,
-          to: suite.FrostName,
-          summary: suite.MigratedPactSummary,
-          visibility: suite.VisibilityPublic,
-          knowers: [],
-          pinned: false,
-          sourceFactIds: [relationFactId],
-        },
-      ],
-      retiredFactIds: [belongingFactId, relationFactId],
-      flaggedDuplicates: [],
-      warnings: [suite.MigrationWarning],
-    });
+    llmReplies.push(
+      JSON.stringify({
+        decisions: [
+          {
+            factId: belongingFactId,
+            action: suite.ActionMigrate,
+            name: suite.MigratedItemName,
+            description: suite.LegacyBelongingText,
+            quantityText: suite.MigratedItemQty,
+            holderKind: suite.HolderKindCharacter,
+            holder: suite.LysandraName,
+          },
+        ],
+        warnings: [suite.MigrationWarning],
+      }),
+      JSON.stringify({
+        pairs: [
+          {
+            pairKey: suite.PairKeyOne,
+            stance: suite.MigratedRelStance,
+            stanceSourceFactIds: [relationFactId],
+            pacts: [
+              {
+                summary: suite.MigratedPactSummary,
+                sourceFactIds: [relationFactId],
+              },
+            ],
+            keepInScribe: [],
+          },
+        ],
+        warnings: [],
+      }),
+    );
 
     const previewUrl = `${started.url}${suite.CampaignsPath}/${campaign.id}${suite.MigratePreviewSuffix}`;
     const previewGetRes = await fetch(previewUrl, { method: suite.MethodGet });

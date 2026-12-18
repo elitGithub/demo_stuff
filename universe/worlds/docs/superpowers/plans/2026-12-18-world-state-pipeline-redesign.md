@@ -1,7 +1,7 @@
 # RP #37 — World-State Pipeline Redesign Implementation Plan
 
 Date: 2026-12-18
-Status: Approved (2026-12-18) — Tasks 1–2 Done (Task 2 commit-ready); Tasks 3–4 pending
+Status: Approved (2026-12-18) — Tasks 1–3 Done (Task 3 commit-ready); Task 4 pending
 Design Spec: `docs/superpowers/specs/2026-12-18-world-state-pipeline-redesign-design.md` (Approved 2026-12-18)
 Ledgers: `docs/RP-TUNING-LEDGER.md` (`RP #37`), `docs/MAJOR-TASKS-LEDGER.md`, `docs/GAMEPLAY-FINDINGS-LEDGER.md` (`GF-09`)
 
@@ -129,7 +129,12 @@ Ledgers: `docs/RP-TUNING-LEDGER.md` (`RP #37`), `docs/MAJOR-TASKS-LEDGER.md`, `d
 
 ## Task 3 — Rebuilt Batched Code-First `WorldStateMigrationService` (`preview` with `onProgress` + Single-Replay `apply()`)
 
-**Status:** Pending
+**Status:** Done (2026-12-18 — Fix Round 1 scoped re-review: 0 defects, `2652/2652` pass + 1 pre-existing skip, `0` audit hits; commit-ready)
+- **Adversarial review findings (verified against code):**
+  - **[Medium] Unbacked Phase 2 `stance`/`pact` skips `FormatRepair` and leaks all-hidden pairs as `public` (`src/scribe/WorldStateMigrationService.mjs:2253-2290, 2355-2416`):** When all pair facts are in `keepInScribe` (`nonKeptPairFacts === []`) and the model still emits a `stance` or `pact` with `sourceFactIds: []`, `validateRelationBatch` emits 0 diagnostics (skipping `FormatRepair`) and `#deriveRelationMetadata` emits a `visibility: 'public'` relationship/pact with `knowers: []` and zero warnings, leaking hidden-pair secrets.
+  - **[Low — cheap fold] Missing post-progress `AbortError.throwIfAborted` after final batch (`src/scribe/WorldStateMigrationService.mjs:1930-1938, 2433-2441`):** Aborting inside the final batch's `onProgress` callback lets `preview()` resolve instead of throwing `AbortError`.
+  - **[Low — cheap fold] Uncapped `targetText` length (> 200 chars) on freeform legacy relation facts (`src/scribe/WorldStateMigrationService.mjs:1259-1265`):** Overlong unresolvable `targetText` emits a `toRef`/`toLabel` exceeding `MaxRefLength`/`MaxLabelLength` (`200`) that crashes `apply()`.
+- **Proposed Fix Round 1:** Emit diagnostics in `validateRelationBatch` when a non-null `stance` or `pact` has 0 non-kept backing `sourceFactIds` (triggering 1-shot `FormatRepair`), drop unbacked `stance`/`pact` emissions with a warning post-repair when `nonKeptPairFacts.length === 0`, add `AbortError.throwIfAborted(signal)` after post-batch `#emitProgress`, route overlong unresolvable `targetText` (> `MaxRefLength`/`MaxLabelLength`) to `keptInScribe` with a warning, add regression tests in `tests/world-state-migration.test.mjs`, re-audit, and run scoped re-review.
 
 ### Exact Files & Changes
 

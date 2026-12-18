@@ -1149,6 +1149,7 @@ describe('Full REST & SSE lifecycle, concurrency, Scribe sync, and client discon
     assert.equal(patchCampRes.status, 200);
     const patchedCamp = await patchCampRes.json();
     assert.equal(patchedCamp.playerCharacterId, frost.id);
+    store.setCampaignWorldStateMigratedAt(campaign1.id, null);
 
     const badTurnRes = await fetch(`${started.url}/api/campaigns/${campaign1.id}/turns`, {
       method: 'POST',

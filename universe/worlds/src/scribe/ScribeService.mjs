@@ -23,6 +23,7 @@ import { ScribeOperationFilter } from './ScribeOperationFilter.mjs';
 import { ScribeRepairFeedback } from './ScribeRepairFeedback.mjs';
 import { ScribeReplay } from './ScribeReplay.mjs';
 import { ScribeText } from './ScribeText.mjs';
+import { ScribeWorldStateBridge } from './ScribeWorldStateBridge.mjs';
 
 export class ScribeService {
   static Settings = Object.freeze({
@@ -33,7 +34,7 @@ export class ScribeService {
     ReadResultStatus: 'read',
     RepairLines: Object.freeze([
       'Your previous response did not follow the required pipe-delimited block format.',
-      'Re-output strictly using === SUBJECTS, === NAMES, === FACTS, === CHANGES, === TOLD, === NIGHTS, === THREADS blocks.',
+      'Re-output strictly using === SUBJECTS, === NAMES, === FACTS, === CHANGES, === TOLD, === NIGHTS, === THREADS, === ITEMS, === RELATIONS, === PACTS blocks.',
       'If there are no entries for a section, omit it or write (none). Do not include prose explanations.',
     ]),
     TraitCategory: ScribeOperationFilter.Settings.TraitCategory,
@@ -188,7 +189,7 @@ export class ScribeService {
 
   /**
    * @param {string} campaignId
-   * @returns {{log: object, state: object, turns: Array<object>, messages: readonly object[], player: string, lastTurnSeq: number, dirty: boolean, premise: string, secretPremise: string, refusalPolicy: string}}
+   * @returns {{log: object, state: object, turns: Array<object>, messages: readonly object[], player: string, lastTurnSeq: number, dirty: boolean, premise: string, secretPremise: string, refusalPolicy: string, worldStateMigratedAt: string | null}}
    * @throws {Error}
    */
   loadState(campaignId) {
@@ -256,6 +257,7 @@ export class ScribeService {
       premise: campaign.premise,
       secretPremise: typeof campaign.secretPremise === 'string' ? campaign.secretPremise : ScribeAnalyzer.Settings.Nothing,
       refusalPolicy: RefusalPolicy.isValid(campaign.refusalPolicy) ? campaign.refusalPolicy : RefusalPolicy.Default,
+      worldStateMigratedAt: campaign.worldStateMigratedAt ?? null,
     };
   }
 
@@ -1305,6 +1307,9 @@ export class ScribeService {
     const scribeSampling = resolvedSettings.sampling[CampaignModelSettings.Settings.SlotNames.Scribe];
     const logicFallback = ScribeService.#resolveLogicFallback(resolvedSettings);
     const analyzerSettings = ScribeAnalyzer.Settings;
+    const forbidCategories = ScribeWorldStateBridge.forbidCategoriesForCampaign({
+      worldStateMigratedAt: loaded.worldStateMigratedAt,
+    });
     let remainingMissingSceneTurns = [...missingSceneTurns];
     let unpersistedSubjectUpdates = pendingSubjectUpdates;
     let cursor = 0;
@@ -1339,6 +1344,22 @@ export class ScribeService {
           const candidateTurns = unreadTurns.slice(cursor, batchEdge);
           const candidateIds = new Set(candidateTurns.map((turn) => turn.id));
           const candidateMessages = messages.filter((message) => candidateIds.has(message.id));
+          const candidateTranscript = candidateMessages
+            .map((message) => message.text)
+            .join(analyzerSettings.Newline);
+          const candidateChosen = candidateMessages.length > defaults.Zero
+            ? ScribeAnalyzer.select(state, candidateTranscript, player, candidateMessages[defaults.Zero].position)
+            : [];
+          const worldStateText = ScribeWorldStateBridge.buildScopedWorldStateText({
+            store: this.#store,
+            campaignId,
+            characters: allCharacters,
+            encounterNpcs: domainSources.encounterNpcs,
+            subjects: state.subjects,
+            chosenSubjectIds: candidateChosen,
+            turns: candidateTurns,
+            transcriptText: candidateTranscript,
+          });
           const candidatePrompt = ScribeAnalyzer.input(
             state,
             player,
@@ -1347,6 +1368,7 @@ export class ScribeService {
             premise,
             secretPremise,
             knowledgeDomains,
+            worldStateText,
           );
           const candidateRepairPrompt = FormatRepair.buildUserPrompt({
             repairInstructions: settings.RepairLines,
@@ -1430,7 +1452,7 @@ export class ScribeService {
       let answer = completion;
       let parsed = null;
       if (completion.truncated !== true) {
-        parsed = ScribeAnswer.parseStory(completion.text);
+        parsed = ScribeAnswer.parseStory(completion.text, { forbidCategories });
         if (completion.text.trim().length > defaults.Zero && parsed.rows.size === defaults.Zero && parsed.refused.length > defaults.Zero) {
           const repairInstructions = ScribeRepairFeedback.selectInstructions({
             baseLines: settings.RepairLines,
@@ -1438,6 +1460,7 @@ export class ScribeService {
             budget: finalBudget,
             systemPrompt: finalSystemPrompt,
             originalUserPrompt: batchPrompt,
+            forbidCategories,
           });
           const repairResult = await FormatRepair.run({
             client: this.#client,
@@ -1460,7 +1483,7 @@ export class ScribeService {
           }
           answer = repairResult.completion;
           if (answer.truncated !== true) {
-            parsed = ScribeAnswer.parseStory(answer.text);
+            parsed = ScribeAnswer.parseStory(answer.text, { forbidCategories });
             if (answer.text.trim().length > defaults.Zero && parsed.rows.size === defaults.Zero && parsed.refused.length > defaults.Zero) {
               throw new Error(ScribeService.#Messages.RepairUnparseable);
             }
@@ -1477,6 +1500,8 @@ export class ScribeService {
         batchCeiling = Math.floor(batchTurns.length / 2);
         continue;
       }
+
+      AbortError.throwIfAborted(signal, ScribeService.Settings.AbortMessage);
 
       const nextBatchIndex = cursor + batchTurns.length;
       const nextBatchFirstSeq = nextBatchIndex < unreadTurns.length ? unreadTurns[nextBatchIndex].seq : null;
@@ -1500,11 +1525,14 @@ export class ScribeService {
         messages,
         sceneOps,
         excludedTypes: ScribeService.#ExcludedStoryTypes,
+        forbidCategories,
       });
+
+      const { scribeOperations, structuredDeltas } = ScribeWorldStateBridge.partitionOperations(filteredLlmOps);
 
       const preparedLlmOps = ScribeIntakeAdapter.attachConcealKnowers({
         state,
-        operations: filteredLlmOps,
+        operations: scribeOperations,
         turns,
         charactersById,
         sceneOps,
@@ -1525,22 +1553,96 @@ export class ScribeService {
         .map((turn) => turn.seq);
       lastTurnSeq = readSeqs.length > 0 ? Math.max(...readSeqs) : 0;
 
-      this.#persistBookAndCharacters(
-        campaignId,
-        {
-          bookJson: JSON.stringify(log),
-          lastTurnSeq,
-          dirty: nextBatchIndex < unreadTurns.length,
-        },
-        unpersistedSubjectUpdates,
-      );
+      const batchTurnsBySeq = new Map(batchTurns.map((turn) => [turn.seq, turn]));
+      const structuredRefused = [];
+      const liveDeltaEntries = [];
+      for (const delta of structuredDeltas) {
+        const citedTurn = batchTurnsBySeq.get(delta.position);
+        if (citedTurn === undefined) {
+          structuredRefused.push(Object.freeze({ operation: delta, reason: ScribeLogCore.Reason.Citation }));
+          continue;
+        }
+        const isFlashbackTurn =
+          typeof citedTurn.flashbackId === defaults.StringType &&
+          citedTurn.flashbackId.trim().length > defaults.Zero;
+        if (isFlashbackTurn) {
+          continue;
+        }
+        liveDeltaEntries.push({ delta, turn: citedTurn });
+      }
+      liveDeltaEntries.sort((left, right) => left.turn.seq - right.turn.seq);
+
+      const groupedTurnDeltas = [];
+      const groupByTurnId = new Map();
+      for (const entry of liveDeltaEntries) {
+        let group = groupByTurnId.get(entry.turn.id);
+        if (group === undefined) {
+          group = { turn: entry.turn, deltas: [] };
+          groupByTurnId.set(entry.turn.id, group);
+          groupedTurnDeltas.push(group);
+        }
+        group.deltas.push(entry.delta);
+      }
+
+      const worldStateAvailable =
+        this.#store.worldState !== null &&
+        this.#store.worldState !== undefined &&
+        typeof this.#store.worldState.applyStructuredDeltas === defaults.FunctionType;
+      let batchStructuredApplied = defaults.Zero;
+      const pendingUpdatesForCommit = unpersistedSubjectUpdates;
+
+      /**
+       * @returns {void}
+       * @throws {Error}
+       */
+      const persistBatchChanges = () => {
+        this.#persistBookAndCharacters(
+          campaignId,
+          {
+            bookJson: JSON.stringify(log),
+            lastTurnSeq,
+            dirty: nextBatchIndex < unreadTurns.length,
+          },
+          pendingUpdatesForCommit,
+        );
+        if (worldStateAvailable && groupedTurnDeltas.length > defaults.Zero) {
+          const worldStateContext = {
+            characters: allCharacters,
+            encounterNpcs: domainSources.encounterNpcs,
+            subjects: state.subjects,
+          };
+          for (const group of groupedTurnDeltas) {
+            const storeDeltas = group.deltas.map((delta) => {
+              return ScribeWorldStateBridge.toStoreDelta(delta, group.turn.id);
+            });
+            const sceneAttendees = ScribeWorldStateBridge.collectSceneAttendees({
+              turns: [group.turn],
+              charactersById,
+              encounterNpcs: domainSources.encounterNpcs,
+            });
+            const deltaResult = this.#store.worldState.applyStructuredDeltas(campaignId, {
+              deltas: storeDeltas,
+              context: worldStateContext,
+              snapshotTurnId: group.turn.id,
+              sceneAttendees,
+            });
+            batchStructuredApplied += deltaResult.appliedCount;
+          }
+        }
+      };
+
+      if (typeof this.#store.runTransaction === defaults.FunctionType) {
+        this.#store.runTransaction(persistBatchChanges);
+      } else {
+        persistBatchChanges();
+      }
       unpersistedSubjectUpdates = [];
 
       totalScenesAdded += appendResult.entry.operations.filter(
         (operation) => operation.type === ScribeAnswer.Type.Scene,
       ).length;
-      totalOperationsAdded += appendResult.entry.operations.length;
-      allRefused.push(...appendResult.refused);
+      totalOperationsAdded += appendResult.entry.operations.length + batchStructuredApplied;
+      allRefused.push(...appendResult.refused, ...structuredRefused);
       cursor = nextBatchIndex;
     }
 

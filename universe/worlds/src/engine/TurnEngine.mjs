@@ -4631,6 +4631,7 @@ export class TurnEngine {
                 campaignId: campaign.id,
                 sceneNumber: completedSceneNumber,
                 force: false,
+                snapshotTurnId: committedAssistantTurnId,
                 logContext: scribeLogContext,
                 signal: jobController.signal,
               });

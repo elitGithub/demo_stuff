@@ -15,10 +15,15 @@ import { ScribeOperationFilter } from '../src/scribe/ScribeOperationFilter.mjs';
 import { ScribeRepairFeedback } from '../src/scribe/ScribeRepairFeedback.mjs';
 import { ScribeReplay } from '../src/scribe/ScribeReplay.mjs';
 import { ScribeService } from '../src/scribe/ScribeService.mjs';
+import { AbortError } from '../src/store/AbortError.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
+import { EntityRefKind } from '../src/store/enums/EntityRefKind.mjs';
 import { HookStatus } from '../src/store/enums/HookStatus.mjs';
+import { ItemHolderKind } from '../src/store/enums/ItemHolderKind.mjs';
+import { ItemStatus } from '../src/store/enums/ItemStatus.mjs';
+import { PactStatus } from '../src/store/enums/PactStatus.mjs';
 import { SceneType } from '../src/store/enums/SceneType.mjs';
 import { SpeakerType } from '../src/store/enums/SpeakerType.mjs';
 import { SpendStage } from '../src/store/enums/SpendStage.mjs';
@@ -33,14 +38,14 @@ const Suite = Object.freeze({
   Four: 4,
   Five: 5,
   EightThousand: 8000,
-  TightContextLength: 4500,
-  TinyContextLength: 3200,
-  TranscriptTightContextLength: 4100,
-  TrimContextLength: 3900,
+  TightContextLength: 9500,
+  TinyContextLength: 4200,
+  TranscriptTightContextLength: 5100,
+  TrimContextLength: 5400,
   RepairMarginTokens: 5,
   ThreeThousand: 3000,
-  CappedMaxTokens: 2500,
-  ExpectedReasoningHeadroom: 2000,
+  CappedMaxTokens: 6500,
+  ExpectedReasoningHeadroom: 8000,
   LongPaddingRepeat: 900,
   MediumPaddingRepeat: 320,
   PaddingUnit: 'harbor ',
@@ -81,7 +86,7 @@ const Suite = Object.freeze({
     ConditionCategory: 'condition',
     TraitCategory: 'trait',
     QuotedTraitText: 'says "Never trust the harbor guard."',
-    DurableBelongingCategory: 'belonging',
+    DurableBelongingCategory: 'background',
     DurableBelongingText: 'carries a brass tide-compass',
     AbsentConditionText: 'bruised shoulder from the dock',
     InvalidLabelFactId: 'F1',
@@ -108,7 +113,7 @@ const Suite = Object.freeze({
       'CLOSE T1 | Mara confessed she hid the manifest under the ledger | #2',
       'OPEN | Harbor watch plans a midnight sweep of the pier | #4',
       '=== FACTS',
-      'Rowan Vale | belonging | carries a brass tide-compass | #3',
+      'Rowan Vale | background | carries a brass tide-compass | #3',
       '=== TOLD',
       'F3 | Mara Kest | Rowan Vale | #4',
     ].join('\n'),
@@ -122,7 +127,7 @@ const Suite = Object.freeze({
     AbsentCastAttack: [
       '=== FACTS',
       'Darius Vane | condition | bruised shoulder from the dock | #4',
-      'Rowan Vale | belonging | carries a brass tide-compass | #3',
+      'Rowan Vale | background | carries a brass tide-compass | #3',
     ].join('\n'),
     Garbled: 'I reviewed the scene and think Mara dried off and thread T1 is done.',
     RepairedClose: [
@@ -865,7 +870,7 @@ describe('BookPassService', () => {
     }
   });
 
-  it('uses capped maxTokens (min(replyReserve, 2500)) and maxReasoningHeadroom (2000) for both RequestBudget and client.complete', async () => {
+  it('uses capped maxTokens (min(replyReserve, 6500)) and maxReasoningHeadroom (8000) for both RequestBudget and client.complete', async () => {
     const { store, campaign } = createSeededWorld();
     try {
       store.updateSettings({ replyReserve: Suite.EightThousand });
@@ -1040,12 +1045,12 @@ describe('BookPassService', () => {
 
       const measureBudget = RequestBudget.create({
         contextLength: null,
-        replyReserve: Suite.CappedMaxTokens,
+        replyReserve: Suite.ThreeThousand,
         charsPerToken: RequestBudget.charsPerToken({ store, model: Suite.Models.BookPass }),
       });
       const exactUsedTokens =
         measureBudget.estimate(BookPassService.Prompt) + measureBudget.estimate(sentPrompt);
-      const tightRepairContext = Suite.CappedMaxTokens + exactUsedTokens + Suite.RepairMarginTokens;
+      const tightRepairContext = Suite.ThreeThousand + exactUsedTokens + Suite.RepairMarginTokens;
       const repairBudgetCatalog = {
         /**
          * @returns {number}
@@ -1163,24 +1168,24 @@ const Rp33Suite = Object.freeze({
   GluedFactText: 'carries a brass tide-compass',
   GluedReply: [
     '=== FACTS',
-    'Rowan Vale | belonging | carries a brass tide-compass (#3)',
+    'Rowan Vale | background | carries a brass tide-compass (#3)',
     '=== THREADS',
     'CLOSE T1 | Mara confessed she hid the manifest under the ledger (#2)',
   ].join('\n'),
   MalformedCategoryRow: 'Mara Kest |  | restless beside the watch stove | #4',
-  MalformedCitationRow: 'Rowan Vale | belonging | carries a brass tide-compass | #0',
+  MalformedCitationRow: 'Rowan Vale | background | carries a brass tide-compass | #0',
   FactCategoryDiagnosticPrefix: '- [FACTS] Category: ',
   FactCitationDiagnosticPrefix: '- [FACTS] Citation: ',
   MalformedReply: [
     '=== FACTS',
     'Mara Kest |  | restless beside the watch stove | #4',
-    'Rowan Vale | belonging | carries a brass tide-compass | #0',
+    'Rowan Vale | background | carries a brass tide-compass | #0',
   ].join('\n'),
   LongMalformedReply: [
     '=== FACTS',
     'Mara Kest |  | restless beside the watch stove while listening to the rain along the northern harbor pier | #4',
     'Rowan Vale |  | wary along the locked dockhouse steps while watching the lantern flicker | #3',
-    'Rowan Vale | belonging | carries a brass tide-compass | #0',
+    'Rowan Vale | background | carries a brass tide-compass | #0',
   ].join('\n'),
 });
 
@@ -1244,7 +1249,7 @@ describe(Rp33Suite.SuiteName, () => {
         true,
       );
       assert.equal(
-        repairPrompt.includes(ScribeRepairFeedback.Settings.ReasonHints[ScribeAnswer.Reason.Category]),
+        repairPrompt.includes(ScribeRepairFeedback.Settings.MigratedCategoryHint),
         true,
       );
       assert.equal(
@@ -1283,7 +1288,7 @@ describe(Rp33Suite.SuiteName, () => {
       const sentPrompt = probeCalls[Suite.Zero].messages[Suite.One].content;
       const measureBudget = RequestBudget.create({
         contextLength: null,
-        replyReserve: Suite.CappedMaxTokens,
+        replyReserve: Suite.ThreeThousand,
         charsPerToken: RequestBudget.charsPerToken({ store, model: Suite.Models.BookPass }),
       });
       const baseRepairPrompt = FormatRepair.buildUserPrompt({
@@ -1310,7 +1315,7 @@ describe(Rp33Suite.SuiteName, () => {
          * @returns {number}
          */
         contextLength() {
-          return Suite.CappedMaxTokens + baseNeededTokens;
+          return Suite.ThreeThousand + baseNeededTokens;
         },
       };
       const { client, calls } = createFakeClient(
@@ -1469,6 +1474,338 @@ describe('RP #34 Task 2: BookPassService KNOWLEDGE DOMAINS & 4-tier scoped facts
         calls[Suite.Zero].messages[Suite.One].content.includes(ScribeAnalyzer.Settings.Headings.KnowledgeDomains),
         false,
       );
+    } finally {
+      store.close();
+    }
+  });
+});
+
+const Rp36BookPassSuite = Object.freeze({
+  SuiteName: 'RP #36 Task 2: BookPassService Hygiene, Scoped World State & Rollback',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  ExpectedMaxTokensCap: 6500,
+  ExpectedReasoningHeadroom: 8000,
+  TestSettingsAndPromptHygiene: 'pins 6500/8000 budgets, includes all 15 structured types, validates runForScene options strictly, and enforces anti-bloat and time-gated prompt rules',
+  TestScopedCrossSceneRetireAndRollback: 'injects scoped worldStateText excluding distant items, retires earlier-scene stale item/pact/fact citing closing scene #n, and rolls back on scene-break turn delete',
+  TestMigratedRedirectAndAbortGuard: 'redirects migrated belonging FACTS via BookPassRepair into === ITEMS and skips structured writes on pre-write abort',
+  TimeGatedPromptMarker: 'NEVER close a time-gated or conditional thread',
+  NoDuplicatePromptMarker: 'Never re-file any fact, item, relationship, or pact already present',
+  AbilityAntiBloatPromptMarker: 'as ability, trait, or condition',
+  CrossSceneRetirePromptMarker: 'retire an earlier-scene stale item, pact, or fact',
+  ItemsBlockMarker: '=== ITEMS',
+  RelationsBlockMarker: '=== RELATIONS',
+  PactsBlockMarker: '=== PACTS',
+  WashStandItemName: '300 Silver Coins',
+  WashStandItemQty: '300 replicated silver coins',
+  WashStandPlaceRef: 'harbor-pier',
+  DistantItemName: 'Mountain Obsidian Idol',
+  DistantPlaceRef: 'mountain-citadel',
+  DistantPlaceLabel: 'Mountain Citadel',
+  PactSummary: 'Rowan will split the harbor tally with Mara at dusk',
+  SceneTwoUserText: 'Rowan and Mara review the spent silver on Harbor Pier.',
+  SceneTwoAssistantText: 'Mara confirms the wash-stand coins are gone and the tally pact is settled.',
+  SceneThreeLocation: 'Upper Watchtower',
+  SceneThreeUserText: 'Rowan climbs to the Upper Watchtower.',
+  SceneThreeAssistantText: 'The harbor bell rings from below.',
+  CrossSceneRetireReply: [
+    '=== CHANGES',
+    'F2 | Mara Kest | condition | ENDED: dried off before scene 2 ended | #6',
+    '=== ITEMS',
+    'REMOVE | I1 | status: consumed | split earlier and spent | #6',
+    '=== PACTS',
+    'END | P1 | status: fulfilled | tally split settled in scene 2 | #6',
+  ].join('\n'),
+  ForbiddenBelongingReply: [
+    '=== FACTS',
+    'Rowan Vale | belonging | carries a brass tide-compass | #3',
+  ].join('\n'),
+  RepairedItemReply: [
+    '=== ITEMS',
+    'ADD | Brass tide-compass | holder: Rowan Vale | heavy brass compass | #3',
+  ].join('\n'),
+  ActiveItemsHeading: 'ACTIVE ITEMS:',
+  ActivePactsHeading: 'ACTIVE PACTS:',
+  LedgerHeading: 'LEDGER:',
+  NarratorName: 'Narrator',
+  BlankSnapshotTurnId: '   ',
+  NonStringSnapshotTurnId: 123,
+  UnknownOptionKey: 'extraUnknownKey',
+  SymbolOptionKey: Symbol('badBookPassOption'),
+});
+
+describe(Rp36BookPassSuite.SuiteName, () => {
+  it(Rp36BookPassSuite.TestSettingsAndPromptHygiene, async () => {
+    const suite = Rp36BookPassSuite;
+    assert.equal(BookPassService.Settings.MaxTokensCap, suite.ExpectedMaxTokensCap);
+    assert.equal(BookPassService.Settings.MaxReasoningHeadroom, suite.ExpectedReasoningHeadroom);
+    for (const structuredType of ScribeAnswer.StructuredTypes) {
+      assert.equal(BookPassService.Settings.AllowedTypes.includes(structuredType), true, structuredType);
+    }
+
+    assert.equal(BookPassService.Prompt.includes(suite.ItemsBlockMarker), true);
+    assert.equal(BookPassService.Prompt.includes(suite.RelationsBlockMarker), true);
+    assert.equal(BookPassService.Prompt.includes(suite.PactsBlockMarker), true);
+    assert.equal(BookPassService.Prompt.includes(suite.CrossSceneRetirePromptMarker), true);
+    assert.equal(BookPassService.Prompt.includes(suite.TimeGatedPromptMarker), true);
+    assert.equal(BookPassService.Prompt.includes(suite.NoDuplicatePromptMarker), true);
+    assert.equal(BookPassService.Prompt.includes(suite.AbilityAntiBloatPromptMarker), true);
+
+    const { store, campaign } = createSeededWorld();
+    try {
+      const scribeService = new ScribeService({ store });
+      const { client } = createFakeClient([], { store });
+      const bookPassService = new BookPassService({ store, client, scribeService });
+
+      await assert.rejects(
+        () => bookPassService.runForScene({
+          campaignId: campaign.id,
+          sceneNumber: suite.One,
+          [suite.UnknownOptionKey]: true,
+        }),
+        TypeError,
+      );
+      await assert.rejects(
+        () => bookPassService.runForScene({
+          campaignId: campaign.id,
+          sceneNumber: suite.One,
+          [suite.SymbolOptionKey]: true,
+        }),
+        TypeError,
+      );
+      await assert.rejects(
+        () => bookPassService.runForScene({
+          campaignId: campaign.id,
+          sceneNumber: suite.One,
+          snapshotTurnId: suite.NonStringSnapshotTurnId,
+        }),
+        TypeError,
+      );
+      await assert.rejects(
+        () => bookPassService.runForScene({
+          campaignId: campaign.id,
+          sceneNumber: suite.One,
+          snapshotTurnId: suite.BlankSnapshotTurnId,
+        }),
+        RangeError,
+      );
+    } finally {
+      store.close();
+    }
+  });
+
+  it(Rp36BookPassSuite.TestScopedCrossSceneRetireAndRollback, async () => {
+    const suite = Rp36BookPassSuite;
+    const { store, campaign, rowan, mara, darius } = createSeededWorld();
+    try {
+      const scribeService = await seedScribeBook(store, campaign.id);
+      const staleItem = store.worldState.createItem(campaign.id, {
+        name: suite.WashStandItemName,
+        quantityText: suite.WashStandItemQty,
+        holderKind: ItemHolderKind.Place,
+        holderRef: suite.WashStandPlaceRef,
+        holderLabel: Suite.LocationOne,
+      });
+      store.worldState.createItem(campaign.id, {
+        name: suite.DistantItemName,
+        holderKind: ItemHolderKind.Place,
+        holderRef: suite.DistantPlaceRef,
+        holderLabel: suite.DistantPlaceLabel,
+      });
+      store.worldState.createItem(campaign.id, {
+        name: suite.DistantItemName,
+        holderKind: ItemHolderKind.Character,
+        holderRef: darius.id,
+        holderLabel: darius.name,
+      });
+      const activePact = store.worldState.createPact(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: rowan.id,
+        fromLabel: rowan.name,
+        toKind: EntityRefKind.Character,
+        toRef: mara.id,
+        toLabel: mara.name,
+        summary: suite.PactSummary,
+      });
+
+      const sceneTwoState = {
+        ...store.getCampaign(campaign.id).sceneState,
+        sceneNumber: suite.Two,
+        location: Suite.LocationOne,
+        presentIds: [rowan.id, mara.id],
+      };
+      store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.SceneTwoUserText,
+          sceneNumber: suite.Two,
+          witnessIds: [rowan.id, mara.id],
+          sceneStateBefore: sceneTwoState,
+          sceneStateAfter: sceneTwoState,
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: rowan.id,
+          speakerName: rowan.name,
+          text: suite.SceneTwoUserText,
+          witnessIds: [rowan.id, mara.id],
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.SceneTwoAssistantText,
+          sceneNumber: suite.Two,
+          witnessIds: [rowan.id, mara.id],
+          sceneStateBefore: sceneTwoState,
+          sceneStateAfter: sceneTwoState,
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: mara.id,
+            speakerName: mara.name,
+            text: suite.SceneTwoAssistantText,
+            witnessIds: [rowan.id, mara.id],
+          },
+        ],
+        nextSceneState: sceneTwoState,
+      });
+
+      const sceneThreeState = {
+        ...sceneTwoState,
+        sceneNumber: suite.Three,
+        location: suite.SceneThreeLocation,
+      };
+      const sceneBreakPair = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.SceneThreeUserText,
+          sceneNumber: suite.Three,
+          witnessIds: [rowan.id],
+          sceneStateBefore: sceneTwoState,
+          sceneStateAfter: sceneThreeState,
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: rowan.id,
+          speakerName: rowan.name,
+          text: suite.SceneThreeUserText,
+          witnessIds: [rowan.id],
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.SceneThreeAssistantText,
+          sceneNumber: suite.Three,
+          witnessIds: [rowan.id],
+          sceneStateBefore: sceneTwoState,
+          sceneStateAfter: sceneThreeState,
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Narrator,
+            characterId: null,
+            speakerName: suite.NarratorName,
+            text: suite.SceneThreeAssistantText,
+            witnessIds: [rowan.id],
+          },
+        ],
+        nextSceneState: sceneThreeState,
+      });
+
+      const { client, calls } = createFakeClient([suite.CrossSceneRetireReply], { store });
+      const bookPassService = new BookPassService({ store, client, scribeService });
+      const result = await bookPassService.runForScene({
+        campaignId: campaign.id,
+        sceneNumber: suite.Two,
+        force: true,
+        snapshotTurnId: sceneBreakPair.assistantTurn.id,
+      });
+
+      assert.equal(result.ran, true);
+      assert.equal(result.operationsAdded, suite.Three);
+      assert.equal(result.factsEnded, suite.One);
+
+      const userPrompt = calls[suite.Zero].messages[suite.One].content;
+      const ledgerPos = userPrompt.indexOf(suite.LedgerHeading);
+      const itemsPos = userPrompt.indexOf(suite.ActiveItemsHeading);
+      const pactsPos = userPrompt.indexOf(suite.ActivePactsHeading);
+      assert.equal(itemsPos > ledgerPos, true);
+      assert.equal(pactsPos > itemsPos, true);
+      assert.equal(userPrompt.includes(staleItem.code), true);
+      assert.equal(userPrompt.includes(activePact.code), true);
+      assert.equal(userPrompt.includes(suite.DistantItemName), false);
+
+      assert.equal(store.worldState.getItem(campaign.id, staleItem.code).status, ItemStatus.Consumed);
+      assert.equal(store.worldState.getPact(campaign.id, activePact.code).status, PactStatus.Fulfilled);
+      const endedFact = scribeService.loadState(campaign.id).state.facts.find(
+        (fact) => fact.id === Suite.Facts.FactTwoId,
+      );
+      assert.equal(endedFact.status, ScribeReplay.Status.Ended);
+
+      store.deleteLastAssistantTurn(campaign.id);
+      assert.equal(store.worldState.getItem(campaign.id, staleItem.code).status, ItemStatus.Active);
+      assert.equal(store.worldState.getPact(campaign.id, activePact.code).status, PactStatus.Active);
+    } finally {
+      store.close();
+    }
+  });
+
+  it(Rp36BookPassSuite.TestMigratedRedirectAndAbortGuard, async () => {
+    const suite = Rp36BookPassSuite;
+    const { store, campaign } = createSeededWorld();
+    try {
+      const scribeService = await seedScribeBook(store, campaign.id);
+      const { client, calls } = createFakeClient(
+        [suite.ForbiddenBelongingReply, suite.RepairedItemReply],
+        { store },
+      );
+      const bookPassService = new BookPassService({ store, client, scribeService });
+      const repaired = await bookPassService.runForScene({
+        campaignId: campaign.id,
+        sceneNumber: suite.One,
+        force: true,
+      });
+      assert.equal(repaired.ran, true);
+      assert.equal(repaired.operationsAdded, suite.One);
+      assert.equal(calls.length, suite.Two);
+      const repairPrompt = calls[suite.One].messages[suite.One].content;
+      assert.equal(repairPrompt.includes(ScribeRepairFeedback.Settings.MigratedCategoryHint), true);
+      assert.equal(store.worldState.listItems(campaign.id).total, suite.One);
+
+      const { store: abortStore, campaign: abortCamp } = createSeededWorld();
+      try {
+        const abortScribe = await seedScribeBook(abortStore, abortCamp.id);
+        const controller = new AbortController();
+        const abortingClient = {
+          /**
+           * @returns {Promise<{text: string, truncated: boolean}>}
+           */
+          async complete() {
+            controller.abort();
+            return { text: suite.RepairedItemReply, truncated: false };
+          },
+        };
+        const abortBookPass = new BookPassService({
+          store: abortStore,
+          client: abortingClient,
+          scribeService: abortScribe,
+        });
+        await assert.rejects(
+          () => abortBookPass.runForScene({
+            campaignId: abortCamp.id,
+            sceneNumber: suite.One,
+            force: true,
+            signal: controller.signal,
+          }),
+          (error) => AbortError.is(error),
+        );
+        assert.equal(abortStore.worldState.hasAnyRecords(abortCamp.id), false);
+      } finally {
+        abortStore.close();
+      }
     } finally {
       store.close();
     }

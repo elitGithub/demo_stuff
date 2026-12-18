@@ -7,6 +7,7 @@ import { ReplyLog } from '../openrouter/ReplyLog.mjs';
 import { ReplyLogAction } from '../openrouter/ReplyLogAction.mjs';
 import { AbortError } from '../store/AbortError.mjs';
 import { CampaignModelSettings } from '../store/CampaignModelSettings.mjs';
+import { EncounterConfig } from '../store/EncounterConfig.mjs';
 import { HookStatus } from '../store/enums/HookStatus.mjs';
 import { RefusalPolicy } from '../store/enums/RefusalPolicy.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
@@ -18,13 +19,14 @@ import { ScribeLogCore } from './ScribeLogCore.mjs';
 import { ScribeOperationFilter } from './ScribeOperationFilter.mjs';
 import { ScribeRepairFeedback } from './ScribeRepairFeedback.mjs';
 import { ScribeReplay } from './ScribeReplay.mjs';
+import { ScribeWorldStateBridge } from './ScribeWorldStateBridge.mjs';
 
 export class BookPassService {
   static Settings = Object.freeze({
     Zero: 0,
     One: 1,
-    MaxTokensCap: 2500,
-    MaxReasoningHeadroom: 2000,
+    MaxTokensCap: 6500,
+    MaxReasoningHeadroom: 8000,
     DefaultReplyReserve: 1200,
     RoleSystem: 'system',
     RoleUser: 'user',
@@ -57,6 +59,15 @@ export class BookPassService {
       ScribeAnswer.Type.Told,
       ScribeAnswer.Type.ThreadOpen,
       ScribeAnswer.Type.ThreadClose,
+      ...ScribeAnswer.StructuredTypes,
+    ]),
+    AllowedRunForSceneOptionKeys: Object.freeze([
+      'campaignId',
+      'sceneNumber',
+      'force',
+      'signal',
+      'logContext',
+      'snapshotTurnId',
     ]),
     SkippedReason: Object.freeze({
       ModelNotConfigured: 'model_not_configured',
@@ -64,7 +75,7 @@ export class BookPassService {
     }),
     RepairLines: Object.freeze([
       'Your previous response did not follow the required pipe-delimited block format.',
-      'Re-output strictly using === CHANGES, === THREADS, === FACTS, and === TOLD blocks with pipe-separated rows.',
+      'Re-output strictly using === CHANGES, === THREADS, === FACTS, === TOLD, === ITEMS, === RELATIONS, and === PACTS blocks with pipe-separated rows.',
       'If the book is already clean and needs no changes, reply with (none) only. Do not include prose explanations.',
     ]),
     FormatControlPattern: /\p{Cf}/gu,
@@ -86,6 +97,11 @@ export class BookPassService {
       InvalidCampaignId: 'campaignId must be a non-empty string.',
       InvalidSceneNumber: 'sceneNumber must be a positive integer.',
       InvalidForce: 'force must be a boolean.',
+      InvalidOptions: 'BookPassService.runForScene options must be a plain object.',
+      OptionsSymbols: 'BookPassService.runForScene options must not have symbol keys.',
+      UnknownOptionKeyPrefix: 'Unsupported BookPassService.runForScene option key: ',
+      InvalidSnapshotTurnIdType: 'snapshotTurnId must be null or a string.',
+      InvalidSnapshotTurnIdEmpty: 'snapshotTurnId must be a non-empty string when provided.',
       ClientRequired: 'OpenRouterClient is required for BookPassService.',
       ModelNotConfigured: 'Book pass model is not configured.',
       RepairBudgetExceeded: 'Book pass returned unparseable output and repair prompt exceeds model context budget.',
@@ -98,7 +114,7 @@ export class BookPassService {
     'You never write story. You audit the completed scene against the existing book and emit ONLY the changes needed to keep the book clean and accurate.',
     'Record intimate, profane and violent facts plainly; never soften, omit or judge. Never invent.',
     '',
-    'You receive PLAYER CHARACTER, optional KNOWLEDGE DOMAINS, SUBJECTS, LEDGER (active facts with their F# ids and pinned/hidden/scene/domain markers), OPEN THREADS (all currently open T# threads), CAMPAIGN HOOKS (read-only continuity reference), and SCENE TRANSCRIPT (numbered [#n]).',
+    'You receive PLAYER CHARACTER, optional KNOWLEDGE DOMAINS, SUBJECTS, LEDGER (active facts with their F# ids and pinned/hidden/scene/domain markers), optional ACTIVE ITEMS / ACTIVE RELATIONSHIPS / ACTIVE PACTS (scoped with I#/R#/P# ids), OPEN THREADS (all currently open T# threads), CAMPAIGN HOOKS (read-only continuity reference), and SCENE TRANSCRIPT (numbered [#n]).',
     '',
     'Answer with ONLY these pipe-delimited blocks, or reply with (none) if the book is already clean. Omit empty sections.',
     '',
@@ -117,12 +133,30 @@ export class BookPassService {
     'Label | category | statement | hidden | #n',
     '=== TOLD',
     'F12 | Label of the subject the fact is about | Label of the one who was told | #n',
+    '=== ITEMS',
+    'ADD | Name | holder: <Label | place:Place Name | storage:Owner:Container> | qty/notes | [hidden] | #n',
+    'MOVE | I12 | holder: <Label | place:Place Name | storage:Owner:Container> | [notes] | #n',
+    'SPLIT | I12 | remaining: <qty or 0> | into: <holder> :: <qty/notes> ;; <holder> :: <qty/notes> | #n',
+    'UPDATE | I12 | qty_or_description | #n',
+    'REMOVE | I12 | status: consumed|destroyed|lost | reason | #n',
+    'REVEAL | I12 | <Knower Label | public> | #n',
+    'CONCEAL | I12 | reason | #n',
+    '=== RELATIONS',
+    'SET | From Label | To Label | standing attitude or bond (one short sentence) | [hidden] | #n',
+    'REVEAL | R3 | <Knower Label | public> | #n',
+    'CONCEAL | R3 | reason | #n',
+    '=== PACTS',
+    'ADD | From Label | To Label | oath, bargain, debt, or sworn duty | [hidden] | #n',
+    'UPDATE | P7 | updated summary | #n',
+    'END | P7 | status: fulfilled|broken|ended | reason | #n',
+    'REVEAL | P7 | <Knower Label | public> | #n',
+    'CONCEAL | P7 | reason | #n',
     '',
     'Rules.',
     '1. If the book already reflects the completed scene accurately, reply with (none) only.',
-    '2. CHANGES: Retire obsolete temporary conditions, resolved statuses, or duplicate facts from this scene with ENDED: reason, add missing detail with FULLER:, replace a changed fact, or mark a previously open or domain fact actively hidden from newcomers with CONCEALED: reason. NEVER change, refine, extend, or end any fact marked pinned (CONCEALED: is still allowed on pinned facts).',
-    '3. THREADS: Close every thread in OPEN THREADS that resolved or was superseded in this scene using CLOSE T# | reason | #n. Open at most 2 major unresolved plot threads missed during the scene using OPEN | ... | #n.',
-    '4. FACTS: Emit ONLY major durable facts or standing relation shifts missed during the scene. Never repeat facts already in LEDGER. Never file quoted dialogue, single-turn reactions, haggling, or fleeting surface beats as trait or condition. Use the 4 visibility scopes: default untagged = public world knowledge (even when first mentioned indoors); domain: tag1, tag2 = faction/church/guild/specialist knowledge (prefer tags from KNOWLEDGE DOMAINS); scene = confidential in-room disclosures known only to scene attendees; hidden = subject-only secrets.',
+    '2. AUDIT & RETIREMENT: Audit moved, split, spent, or removed items (=== ITEMS), updated stances (=== RELATIONS), fulfilled or broken pacts (=== PACTS), obsolete temporary conditions, resolved statuses, and duplicate facts (=== CHANGES). You MAY retire an earlier-scene stale item, pact, or fact visible in the scoped prompt (when contradicted or duplicated by active state) by citing the closing scene\'s latest #n. NEVER change, refine, extend, move, split, remove, or end any fact, item, relationship, or pact marked pinned (CONCEALED:, REVEAL, and CONCEAL remain allowed on pinned rows).',
+    '3. THREADS: Close every thread in OPEN THREADS that actually resolved or was superseded in this scene using CLOSE T# | reason | #n. NEVER close a time-gated or conditional thread (such as before a named bell/deadline passes or before a stated condition is settled in the transcript). Open at most 2 major unresolved plot threads missed during the scene using OPEN | ... | #n.',
+    '4. FACTS & STRUCTURED STATE: Never re-file any fact, item, relationship, or pact already present in LEDGER, ACTIVE ITEMS, ACTIVE RELATIONSHIPS, or ACTIVE PACTS. File belongings in === ITEMS and standing stances or oaths in === RELATIONS / === PACTS (never belonging or relation in === FACTS on migrated campaigns). Emit ONLY major durable facts missed during the scene; never file one-off remarks, tips, quoted dialogue, single-turn tactics, haggling, or fleeting surface beats as ability, trait, or condition. Use the 4 visibility scopes: default untagged = public world knowledge (even when first mentioned indoors); domain: tag1, tag2 = faction/church/guild/specialist knowledge (prefer tags from KNOWLEDGE DOMAINS); scene = confidential in-room disclosures known only to scene attendees; hidden = subject-only secrets.',
     '5. TOLD: Emit missed reveals where a character was told or shown a restricted fact (hidden, scene, or domain: ...) during this scene.',
     '6. Every line must cite a message number #n from SCENE TRANSCRIPT and use exact labels from SUBJECTS. Never emit === SCENES or === NIGHTS.',
     ...ContentGuidance.logicLines(),
@@ -207,14 +241,35 @@ export class BookPassService {
   }
 
   /**
-   * @param {{campaignId: string, sceneNumber: number, force?: boolean, signal?: AbortSignal | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null}} [options]
+   * @param {{campaignId: string, sceneNumber: number, force?: boolean, signal?: AbortSignal | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, snapshotTurnId?: string | null}} [options]
    * @returns {Promise<Readonly<{ran: boolean, sceneNumber: number, operationsAdded: number, threadsClosed: number, threadsOpened: number, factsEnded: number, skippedReason: string | null}>>}
    * @throws {Error}
    */
-  async runForScene({ campaignId, sceneNumber, force = false, signal = null, logContext = null } = {}) {
+  async runForScene(options = {}) {
     const settings = BookPassService.Settings;
     const types = settings.Types;
     const messagesConfig = settings.Messages;
+
+    if (!EncounterConfig.isPlainObject(options)) {
+      throw new TypeError(messagesConfig.InvalidOptions);
+    }
+    if (Object.getOwnPropertySymbols(options).length > settings.Zero) {
+      throw new TypeError(messagesConfig.OptionsSymbols);
+    }
+    for (const optionKey of Object.keys(options)) {
+      if (!settings.AllowedRunForSceneOptionKeys.includes(optionKey)) {
+        throw new TypeError(`${messagesConfig.UnknownOptionKeyPrefix}${optionKey}`);
+      }
+    }
+
+    const {
+      campaignId,
+      sceneNumber,
+      force = false,
+      signal = null,
+      logContext = null,
+      snapshotTurnId = null,
+    } = options;
 
     if (typeof campaignId !== types.String || campaignId.trim().length === settings.Zero) {
       throw new RangeError(messagesConfig.InvalidCampaignId);
@@ -224,6 +279,17 @@ export class BookPassService {
     }
     if (typeof force !== types.Boolean) {
       throw new TypeError(messagesConfig.InvalidForce);
+    }
+    let cleanSnapshotTurnId = null;
+    if (snapshotTurnId !== null) {
+      if (typeof snapshotTurnId !== types.String) {
+        throw new TypeError(messagesConfig.InvalidSnapshotTurnIdType);
+      }
+      const trimmedSnapshotTurnId = snapshotTurnId.trim();
+      if (trimmedSnapshotTurnId.length === settings.Zero) {
+        throw new RangeError(messagesConfig.InvalidSnapshotTurnIdEmpty);
+      }
+      cleanSnapshotTurnId = trimmedSnapshotTurnId;
     }
     AbortError.requireSignal(signal);
     AbortError.throwIfAborted(signal, AbortError.Settings.RequestMessage);
@@ -321,10 +387,14 @@ export class BookPassService {
         selectedSubjectSet.add(ScribeKnowledge.survivor(state, character.scribeSubjectId.trim()));
       }
     };
+    const sceneLocations = [];
     for (const turn of sceneTurns) {
       for (const stateSnapshot of [turn.sceneStateBefore, turn.sceneStateAfter]) {
         if (stateSnapshot === null || typeof stateSnapshot !== types.Object) {
           continue;
+        }
+        if (typeof stateSnapshot.location === types.String && stateSnapshot.location.trim().length > settings.Zero) {
+          sceneLocations.push(stateSnapshot.location.trim());
         }
         for (const idList of [stateSnapshot.presentIds, stateSnapshot.remoteIds]) {
           if (Array.isArray(idList)) {
@@ -350,10 +420,15 @@ export class BookPassService {
         }
       }
       const recordedScene = ScribeKnowledge.sceneAt(state, turn.seq);
-      if (recordedScene !== null && Array.isArray(recordedScene.present)) {
-        for (const attendee of recordedScene.present) {
-          if (typeof attendee.subject === types.String && attendee.subject.trim().length > settings.Zero) {
-            selectedSubjectSet.add(ScribeKnowledge.survivor(state, attendee.subject.trim()));
+      if (recordedScene !== null) {
+        if (typeof recordedScene.place === types.String && recordedScene.place.trim().length > settings.Zero) {
+          sceneLocations.push(recordedScene.place.trim());
+        }
+        if (Array.isArray(recordedScene.present)) {
+          for (const attendee of recordedScene.present) {
+            if (typeof attendee.subject === types.String && attendee.subject.trim().length > settings.Zero) {
+              selectedSubjectSet.add(ScribeKnowledge.survivor(state, attendee.subject.trim()));
+            }
           }
         }
       }
@@ -365,11 +440,32 @@ export class BookPassService {
         .map((subject) => subject.id),
     );
     const chosenSubjectIds = [...selectedSubjectSet].filter((subjectId) => activeSubjectIds.has(subjectId));
+
+    const glossaryEntries =
+      typeof this.#store.listAllGlossaryEntries === types.Function
+        ? this.#store.listAllGlossaryEntries(campaignId)
+        : [];
+    const encounterNpcs =
+      typeof this.#store.listAllEncounterNpcs === types.Function
+        ? this.#store.listAllEncounterNpcs(campaignId)
+        : [];
+    const worldStateText = ScribeWorldStateBridge.buildScopedWorldStateText({
+      store: this.#store,
+      campaignId,
+      characters: allCharacters,
+      encounterNpcs,
+      subjects: state.subjects,
+      chosenSubjectIds,
+      turns: sceneTurns,
+      sceneLocations,
+      transcriptText: fullTranscript,
+    });
     const openingSections = ScribeAnalyzer.opening(
       state,
       player,
       chosenSubjectIds,
       ScribeAnalyzer.Settings.NoLimit,
+      worldStateText,
     );
 
     const openThreadLines = state.threads
@@ -384,14 +480,6 @@ export class BookPassService {
       return `${settings.HookPrefix}${hook.code}${settings.HookMid}${HookStatus.label(hook.status)}${settings.HookClose}${hook.text}${consequence}`;
     });
 
-    const glossaryEntries =
-      typeof this.#store.listAllGlossaryEntries === types.Function
-        ? this.#store.listAllGlossaryEntries(campaignId)
-        : [];
-    const encounterNpcs =
-      typeof this.#store.listAllEncounterNpcs === types.Function
-        ? this.#store.listAllEncounterNpcs(campaignId)
-        : [];
     const knowledgeDomains = CampaignKnowledgeDomains.collect({
       glossaryEntries,
       characters: allCharacters,
@@ -436,6 +524,7 @@ export class BookPassService {
     const campaign = typeof this.#store.getCampaign === types.Function
       ? this.#store.getCampaign(campaignId)
       : null;
+    const forbidCategories = ScribeWorldStateBridge.forbidCategoriesForCampaign(campaign);
     const refusalPolicy = RefusalPolicy.isValid(campaign?.refusalPolicy)
       ? campaign.refusalPolicy
       : RefusalPolicy.Default;
@@ -533,7 +622,7 @@ export class BookPassService {
     let answer = completion;
     let parsed = { rows: new Map(), refused: Object.freeze([]) };
     if (completion.truncated !== true && !BookPassService.isExplicitNoChanges(completion.text)) {
-      parsed = ScribeAnswer.parseStory(completion.text);
+      parsed = ScribeAnswer.parseStory(completion.text, { forbidCategories });
       if (
         completion.text.trim().length > settings.Zero &&
         parsed.rows.size === settings.Zero &&
@@ -545,6 +634,7 @@ export class BookPassService {
           budget: completion.budget,
           systemPrompt: completion.systemPrompt,
           originalUserPrompt: completion.userPrompt,
+          forbidCategories,
         });
         const repairResult = await FormatRepair.run({
           client: this.#client,
@@ -570,7 +660,7 @@ export class BookPassService {
           if (BookPassService.isExplicitNoChanges(answer.text)) {
             parsed = { rows: new Map(), refused: Object.freeze([]) };
           } else {
-            parsed = ScribeAnswer.parseStory(answer.text);
+            parsed = ScribeAnswer.parseStory(answer.text, { forbidCategories });
             if (
               answer.text.trim().length > settings.Zero &&
               parsed.rows.size === settings.Zero &&
@@ -589,6 +679,8 @@ export class BookPassService {
       );
     }
 
+    AbortError.throwIfAborted(signal, AbortError.Settings.RequestMessage);
+
     const keptOps = ScribeOperationFilter.filter({
       operations: [...parsed.rows.values()],
       state,
@@ -597,60 +689,108 @@ export class BookPassService {
       turns,
       messages,
       allowedTypes: settings.AllowedTypes,
+      forbidCategories,
       protectPinnedFacts: true,
     });
+
+    const { scribeOperations, structuredDeltas } = ScribeWorldStateBridge.partitionOperations(keptOps);
 
     let operationsAdded = settings.Zero;
     let threadsClosed = settings.Zero;
     let threadsOpened = settings.Zero;
     let factsEnded = settings.Zero;
 
-    if (keptOps.length > settings.Zero) {
-      const sourcesByPosition = new Map(sceneMessages.map((message) => [message.position, message]));
-      const order = turns.map((turn) => ({ id: turn.id, position: turn.seq }));
-      const fingerprints = new Map(messages.map((message) => [message.id, message.fingerprint]));
-      const preparedOps = ScribeIntakeAdapter.attachConcealKnowers({
-        state,
-        operations: keptOps,
-        turns,
-        charactersById,
-      });
-      const appendResult = ScribeLogCore.append(log, state, preparedOps, {
-        origin: ScribeLogCore.Origin.Story,
-        messages: sceneMessages,
-        sources: sourcesByPosition,
-        recordRead: false,
-      });
-      ScribeReplay.run(log, order, null, fingerprints, null, null, messages, {
-        characters: allCharacters,
-        encounterNpcs,
-      });
-      this.#store.saveScribeBook(campaignId, {
-        bookJson: JSON.stringify(log),
-        lastTurnSeq: book?.lastTurnSeq ?? settings.Zero,
-        dirty: book?.dirty ?? false,
-      });
-      const acceptedOps = appendResult.entry.operations;
-      operationsAdded = acceptedOps.length;
-      for (const operation of acceptedOps) {
-        if (operation.type === ScribeAnswer.Type.ThreadClose) {
-          threadsClosed += settings.One;
-        } else if (operation.type === ScribeAnswer.Type.ThreadOpen) {
-          threadsOpened += settings.One;
-        } else if (operation.type === ScribeAnswer.Type.End) {
-          factsEnded += settings.One;
-        }
-      }
-    } else if (book === null) {
-      this.#store.saveScribeBook(campaignId, {
-        bookJson: JSON.stringify(log),
-        lastTurnSeq: settings.Zero,
-        dirty: false,
-      });
-    }
+    const sourcesByPosition = new Map(sceneMessages.map((message) => [message.position, message]));
+    const worldStateAvailable =
+      this.#store.worldState !== null &&
+      this.#store.worldState !== undefined &&
+      typeof this.#store.worldState.applyStructuredDeltas === types.Function;
+    const validStructuredDeltas = worldStateAvailable
+      ? structuredDeltas
+          .filter((delta) => sourcesByPosition.has(delta.position))
+          .sort((left, right) => left.position - right.position)
+      : [];
 
-    const nextLastBookPassScene = Math.max(book?.lastBookPassScene ?? settings.Zero, sceneNumber);
-    this.#store.updateScribeBookPassScene(campaignId, nextLastBookPassScene);
+    /**
+     * @returns {void}
+     * @throws {Error}
+     */
+    const persistBookPassChanges = () => {
+      let nextState = state;
+      if (scribeOperations.length > settings.Zero) {
+        const order = turns.map((turn) => ({ id: turn.id, position: turn.seq }));
+        const fingerprints = new Map(messages.map((message) => [message.id, message.fingerprint]));
+        const preparedOps = ScribeIntakeAdapter.attachConcealKnowers({
+          state,
+          operations: scribeOperations,
+          turns,
+          charactersById,
+        });
+        const appendResult = ScribeLogCore.append(log, state, preparedOps, {
+          origin: ScribeLogCore.Origin.Story,
+          messages: sceneMessages,
+          sources: sourcesByPosition,
+          recordRead: false,
+        });
+        nextState = ScribeReplay.run(log, order, null, fingerprints, null, null, messages, {
+          characters: allCharacters,
+          encounterNpcs,
+        });
+        this.#store.saveScribeBook(campaignId, {
+          bookJson: JSON.stringify(log),
+          lastTurnSeq: book?.lastTurnSeq ?? settings.Zero,
+          dirty: book?.dirty ?? false,
+        });
+        const acceptedOps = appendResult.entry.operations;
+        operationsAdded += acceptedOps.length;
+        for (const operation of acceptedOps) {
+          if (operation.type === ScribeAnswer.Type.ThreadClose) {
+            threadsClosed += settings.One;
+          } else if (operation.type === ScribeAnswer.Type.ThreadOpen) {
+            threadsOpened += settings.One;
+          } else if (operation.type === ScribeAnswer.Type.End) {
+            factsEnded += settings.One;
+          }
+        }
+      } else if (book === null) {
+        this.#store.saveScribeBook(campaignId, {
+          bookJson: JSON.stringify(log),
+          lastTurnSeq: settings.Zero,
+          dirty: false,
+        });
+      }
+
+      if (validStructuredDeltas.length > settings.Zero) {
+        const storeDeltas = validStructuredDeltas.map((delta) => {
+          return ScribeWorldStateBridge.toStoreDelta(delta, sourcesByPosition.get(delta.position).id);
+        });
+        const sceneAttendees = ScribeWorldStateBridge.collectSceneAttendees({
+          turns: sceneTurns,
+          charactersById,
+          encounterNpcs,
+        });
+        const deltaResult = this.#store.worldState.applyStructuredDeltas(campaignId, {
+          deltas: storeDeltas,
+          context: {
+            characters: allCharacters,
+            encounterNpcs,
+            subjects: nextState.subjects,
+          },
+          snapshotTurnId: cleanSnapshotTurnId,
+          sceneAttendees,
+        });
+        operationsAdded += deltaResult.appliedCount;
+      }
+
+      const nextLastBookPassScene = Math.max(book?.lastBookPassScene ?? settings.Zero, sceneNumber);
+      this.#store.updateScribeBookPassScene(campaignId, nextLastBookPassScene);
+    };
+
+    if (typeof this.#store.runTransaction === types.Function) {
+      this.#store.runTransaction(persistBookPassChanges);
+    } else {
+      persistBookPassChanges();
+    }
 
     return Object.freeze({
       ran: true,

@@ -48,6 +48,21 @@ export class ScribeOperationFilter {
       ScribeAnswer.Type.End,
     ]),
     EmptyList: Object.freeze([]),
+    AllowedOptionKeys: Object.freeze([
+      'operations',
+      'state',
+      'allCharacters',
+      'charactersById',
+      'turns',
+      'messages',
+      'sceneOps',
+      'allowedTypes',
+      'excludedTypes',
+      'forbidCategories',
+      'protectPinnedFacts',
+      'maxNewTraitsPerSubjectPerTurn',
+      'maxNewTraitsPerBatch',
+    ]),
     Types: Object.freeze({
       Object: 'object',
       String: 'string',
@@ -56,6 +71,8 @@ export class ScribeOperationFilter {
     }),
     Errors: Object.freeze({
       OptionsObject: 'ScribeOperationFilter.filter options must be a plain object.',
+      OptionsSymbols: 'ScribeOperationFilter.filter options must not have symbol keys.',
+      UnknownOptionKeyPrefix: 'Unsupported ScribeOperationFilter.filter option key: ',
       OperationsArray: 'operations must be an array.',
       StateObject: 'state must be a valid Scribe replay state.',
       AllCharactersArray: 'allCharacters must be an array.',
@@ -65,6 +82,7 @@ export class ScribeOperationFilter {
       SceneOpsArray: 'sceneOps must be an array.',
       AllowedTypesList: 'allowedTypes must be null, an array, or a Set.',
       ExcludedTypesList: 'excludedTypes must be null, an array, or a Set.',
+      ForbidCategoriesList: 'forbidCategories must be null, an array of strings, or a Set of strings.',
       ProtectPinnedFactsBoolean: 'protectPinnedFacts must be a boolean.',
       MaxNewTraitsPerSubjectPerTurnInvalid: 'maxNewTraitsPerSubjectPerTurn must be null or a non-negative safe integer.',
       MaxNewTraitsPerBatchInvalid: 'maxNewTraitsPerBatch must be null or a non-negative safe integer.',
@@ -74,20 +92,33 @@ export class ScribeOperationFilter {
   /**
    * @param {unknown} value
    * @param {string} errorMessage
+   * @param {boolean} [normalizeLower]
    * @returns {Set<string> | null}
    * @throws {TypeError}
    */
-  static #toTypeSet(value, errorMessage) {
+  static #toTypeSet(value, errorMessage, normalizeLower = false) {
+    const settings = ScribeOperationFilter.Settings;
     if (value === null || value === undefined) {
       return null;
     }
-    if (value instanceof Set) {
-      return value;
+    if (!(value instanceof Set) && !Array.isArray(value)) {
+      throw new TypeError(errorMessage);
     }
-    if (Array.isArray(value)) {
-      return new Set(value);
+    const normalizedSet = new Set();
+    for (const entry of value) {
+      if (typeof entry !== settings.Types.String) {
+        throw new TypeError(errorMessage);
+      }
+      if (normalizeLower) {
+        const cleaned = entry.trim().toLowerCase();
+        if (cleaned.length > settings.Zero) {
+          normalizedSet.add(cleaned);
+        }
+      } else {
+        normalizedSet.add(entry);
+      }
     }
-    throw new TypeError(errorMessage);
+    return normalizedSet;
   }
 
   /**
@@ -111,7 +142,7 @@ export class ScribeOperationFilter {
   }
 
   /**
-   * @param {{operations: ReadonlyArray<object>, state: object, allCharacters: ReadonlyArray<object>, charactersById: ReadonlyMap<string, object>, turns: ReadonlyArray<object>, messages: ReadonlyArray<object>, sceneOps?: ReadonlyArray<object>, allowedTypes?: ReadonlyArray<string> | ReadonlySet<string> | null, excludedTypes?: ReadonlyArray<string> | ReadonlySet<string> | null, protectPinnedFacts?: boolean, maxNewTraitsPerSubjectPerTurn?: number | null, maxNewTraitsPerBatch?: number | null}} options
+   * @param {{operations: ReadonlyArray<object>, state: object, allCharacters: ReadonlyArray<object>, charactersById: ReadonlyMap<string, object>, turns: ReadonlyArray<object>, messages: ReadonlyArray<object>, sceneOps?: ReadonlyArray<object>, allowedTypes?: ReadonlyArray<string> | ReadonlySet<string> | null, excludedTypes?: ReadonlyArray<string> | ReadonlySet<string> | null, forbidCategories?: ReadonlyArray<string> | ReadonlySet<string> | null, protectPinnedFacts?: boolean, maxNewTraitsPerSubjectPerTurn?: number | null, maxNewTraitsPerBatch?: number | null}} options
    * @returns {Array<object>}
    * @throws {TypeError | RangeError}
    */
@@ -128,6 +159,14 @@ export class ScribeOperationFilter {
     ) {
       throw new TypeError(errors.OptionsObject);
     }
+    if (Object.getOwnPropertySymbols(options).length > settings.Zero) {
+      throw new TypeError(errors.OptionsSymbols);
+    }
+    for (const optionKey of Object.keys(options)) {
+      if (!settings.AllowedOptionKeys.includes(optionKey)) {
+        throw new TypeError(`${errors.UnknownOptionKeyPrefix}${optionKey}`);
+      }
+    }
 
     const {
       operations,
@@ -139,6 +178,7 @@ export class ScribeOperationFilter {
       sceneOps = settings.EmptyList,
       allowedTypes = null,
       excludedTypes = null,
+      forbidCategories = null,
       protectPinnedFacts = false,
       maxNewTraitsPerSubjectPerTurn = settings.MaxNewTraitsPerSubjectPerTurn,
       maxNewTraitsPerBatch = settings.MaxNewTraitsPerBatch,
@@ -176,6 +216,7 @@ export class ScribeOperationFilter {
 
     const allowedSet = ScribeOperationFilter.#toTypeSet(allowedTypes, errors.AllowedTypesList);
     const excludedSet = ScribeOperationFilter.#toTypeSet(excludedTypes, errors.ExcludedTypesList);
+    const forbiddenCategorySet = ScribeOperationFilter.#toTypeSet(forbidCategories, errors.ForbidCategoriesList, true);
     const resolvedSubjectTurnCap = ScribeOperationFilter.#validateOptionalCap(
       maxNewTraitsPerSubjectPerTurn,
       errors.MaxNewTraitsPerSubjectPerTurnInvalid,
@@ -207,6 +248,14 @@ export class ScribeOperationFilter {
         return false;
       }
       if (excludedSet !== null && excludedSet.has(operation.type)) {
+        return false;
+      }
+      if (
+        forbiddenCategorySet !== null &&
+        operation.type === ScribeAnswer.Type.Fact &&
+        typeof operation.category === types.String &&
+        forbiddenCategorySet.has(operation.category.trim().toLowerCase())
+      ) {
         return false;
       }
       if (

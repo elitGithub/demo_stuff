@@ -31,9 +31,14 @@ import { CharacterCard } from '../src/store/CharacterCard.mjs';
 import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
 import { EncounterNpcPresence } from '../src/store/enums/EncounterNpcPresence.mjs';
+import { EntityRefKind } from '../src/store/enums/EntityRefKind.mjs';
 import { FindingKind } from '../src/store/enums/FindingKind.mjs';
 import { FindingStatus } from '../src/store/enums/FindingStatus.mjs';
+import { FlashbackMode } from '../src/store/enums/FlashbackMode.mjs';
 import { HookStatus } from '../src/store/enums/HookStatus.mjs';
+import { ItemHolderKind } from '../src/store/enums/ItemHolderKind.mjs';
+import { ItemStatus } from '../src/store/enums/ItemStatus.mjs';
+import { PactStatus } from '../src/store/enums/PactStatus.mjs';
 import { ReasoningEffort } from '../src/store/enums/ReasoningEffort.mjs';
 import { RefusalPolicy } from '../src/store/enums/RefusalPolicy.mjs';
 import { RoundState } from '../src/store/enums/RoundState.mjs';
@@ -42,6 +47,7 @@ import { SpeakerType } from '../src/store/enums/SpeakerType.mjs';
 import { SpendStage } from '../src/store/enums/SpendStage.mjs';
 import { TurnMode } from '../src/store/enums/TurnMode.mjs';
 import { TurnRole } from '../src/store/enums/TurnRole.mjs';
+import { WorldStateVisibility } from '../src/store/enums/WorldStateVisibility.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { HistoryMessageText } from './support/HistoryMessageText.mjs';
 
@@ -496,6 +502,7 @@ describe('ScribeService synthesis, knowledge packets, updates, tell preview/comm
         ].join('\n'),
       ], { store });
 
+      store.setCampaignWorldStateMigratedAt(campaign.id, null);
       const scribeService = new ScribeService({ store, client });
       const updateResult = await scribeService.updateMemory({ campaignId: campaign.id });
       assert.equal(updateResult.updated, true);
@@ -731,8 +738,8 @@ describe('ScribeService synthesis, knowledge packets, updates, tell preview/comm
       });
 
       const { client } = createFakeClient([
-        '=== FACTS\nMara | appearance | always wears a green scarf | #2\nMara | belonging | carries an iron locket | #4\n=== THREADS\nOPEN | Why is the locket engraved? | #4',
-        '=== FACTS\nMara | belonging | carries a silver compass | #4',
+        '=== FACTS\nMara | appearance | always wears a green scarf | #2\nMara | background | carries an iron locket | #4\n=== THREADS\nOPEN | Why is the locket engraved? | #4',
+        '=== FACTS\nMara | background | carries a silver compass | #4',
       ], { store });
 
       const scribeService = new ScribeService({ store, client });
@@ -1156,7 +1163,7 @@ describe('PedantService leak detection (non-hidden private scenes & >60k chars) 
       });
 
       const { client: scribeClient } = createFakeClient([
-        '=== FACTS\nMara | belonging | hides a sapphire under the cellar cask | scene | #2',
+        '=== FACTS\nMara | background | hides a sapphire under the cellar cask | scene | #2',
       ], { store });
       const scribeService = new ScribeService({ store, client: scribeClient });
       await scribeService.updateMemory({ campaignId: campaign.id });
@@ -1345,7 +1352,7 @@ describe('MuseService thread revival and static codebase invariants', () => {
     const timerCheck = Object.freeze({
       ScribeDir: '/var/www/demo_stuff/universe/worlds/src/scribe',
       Extension: '.mjs',
-      ExpectedFileCount: 15,
+      ExpectedFileCount: 16,
       Encoding: 'utf8',
       TimerPattern: /\bset(?:Interval|Timeout)\b/,
     });
@@ -1510,7 +1517,7 @@ describe('Task 3 adversarial review regressions', () => {
       });
 
       const { client } = createFakeClient([
-        '=== FACTS\nRowan | belonging | holds the loose-brick ledger key | #2',
+        '=== FACTS\nRowan | background | holds the loose-brick ledger key | #2',
       ], { store });
       const scribeService = new ScribeService({ store, client });
       const updated = await scribeService.updateMemory({ campaignId: campaign.id });
@@ -6526,7 +6533,7 @@ const BudgetSuite = Object.freeze({
   Filler: 'x',
   FactsHeading: '=== FACTS',
   FactLabel: 'Rowan',
-  FactCategory: 'belonging',
+  FactCategory: 'background',
   OutsideCite: 999,
   WiredServices: Object.freeze(['ScribeService', 'PedantService']),
   NarratorShapeLine: '6. Output: Write ONLY the in-scene prose directly',
@@ -6555,7 +6562,7 @@ const BudgetSuite = Object.freeze({
   FieldSeparator: ' | ',
   MarkerPad: '0',
   AstralChar: '\u{10400}',
-  RoundingBodyChars: 114,
+  RoundingBodyChars: 77,
   RoundingRoomTokens: 10,
   RoundingRatioChars: 4600,
   RoundingRatioTokens: 1000,
@@ -7409,7 +7416,7 @@ describe('Scribe repair retry under the context budget', () => {
       assert.equal(calls[1].max_tokens, expectedScribeTokens);
       const expectedRepair = [
         ...ScribeRepairFeedback.buildInstructions({
-          baseLines: BudgetSuite.ExpectedScribeSettings.RepairLines,
+          baseLines: ScribeService.Settings.RepairLines,
           refused: ScribeAnswer.parseStory(BudgetSuite.Garbage).refused,
         }),
         BudgetSuite.Empty,
@@ -17229,19 +17236,19 @@ const SCRIBE_REREAD_REGRESSION_SUITE = Object.freeze({
   TurnFourText: 'Mara points toward the moored cutter.',
   FirstResponse: [
     '=== FACTS',
-    'Mara | belonging | iron lantern | #2',
+    'Mara | background | iron lantern | #2',
   ].join('\n'),
   ReReadTurnOneResponse: [
     '=== FACTS',
-    'Rowan | belonging | brass compass | #1',
+    'Rowan | background | brass compass | #1',
   ].join('\n'),
   TurnThreeFourResponse: [
     '=== FACTS',
-    'Mara | belonging | cedar whistle | #4',
+    'Mara | background | cedar whistle | #4',
   ].join('\n'),
   SecondReReadTurnOneResponse: [
     '=== FACTS',
-    'Rowan | belonging | silver key | #1',
+    'Rowan | background | silver key | #1',
   ].join('\n'),
   NewMessagesOneHeading: 'NEW MESSAGES (#1 to #1):',
   NewMessagesOneThreeFourHeading: 'NEW MESSAGES (#1, #3, #4):',
@@ -19387,7 +19394,7 @@ describe(RP33_TASK2_REPAIR_FEEDBACK_SUITE.SuiteName, () => {
       assert.equal(repairUserPrompt.includes(`${suite.FactCategoryDiagnosticPrefix}${suite.MalformedCategoryRow}`), true);
       assert.equal(repairUserPrompt.includes(`${suite.FactCitationDiagnosticPrefix}${suite.MalformedCitationRow}`), true);
       assert.equal(
-        repairUserPrompt.includes(ScribeRepairFeedback.Settings.ReasonHints[ScribeAnswer.Reason.Category]),
+        repairUserPrompt.includes(ScribeRepairFeedback.Settings.MigratedCategoryHint),
         true,
       );
       assert.equal(
@@ -21246,5 +21253,769 @@ describe('RP #36 Task 1: ScribeReplay Moving auto-replacement and RetireMigrated
     assert.equal(retiredRel.ended.reason, ScribeLogCore.Settings.MigratedRetireReason);
     assert.equal(retiredMade.status, ScribeReplay.Status.Ended);
     assert.equal(retiredMade.ended.reason, ScribeLogCore.Settings.MigratedRetireReason);
+  });
+});
+
+const RP36_TASK2_SCRIBE_SUITE = Object.freeze({
+  SuiteName: 'RP #36 Task 2: Structured Delta Parser & ScribeService Hygiene',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Four: 4,
+  Seven: 7,
+  Eight: 8,
+  Ten: 10,
+  Twelve: 12,
+  Fifteen: 15,
+  MemoryDb: ':memory:',
+  EmptyText: '',
+  NightTimeLabel: 'Night',
+  WashStandSlug: 'attic-wash-stand',
+  WashStandLabel: 'Attic wash-stand',
+  BelongingCategory: 'belonging',
+  VoidStoragePrefix: 'character:',
+  VoidStorageSuffix: ':void',
+  TestAllOpsAndValidation: 'parses all 15 structured ops, glued citations, SPLIT prose semicolons, hidden flags, and enforces strict option validation',
+  TestSplit176Regression: 'executes #176 coin SPLIT end-to-end with scoped worldStateText, preserves prose semicolons, and marks structured-only turns read',
+  TestBatchOrderingRollbackFlashbackAbort: 'applies multi-turn structured deltas in ascending seq order with rollback, isolates flashback turns, and respects pre-write abort',
+  TestMigratedGuardAndPromptHygiene: 'routes all-forbidden migrated FACTS through FormatRepair with redirect hints, keeps mixed replies without repair, preserves hidden relations, and checks prompt hygiene',
+  AllFifteenOpsReply: [
+    '=== ITEMS',
+    'ADD | Silver coins | holder: place:Attic wash-stand | 300 replicated silver coins | hidden | #1',
+    'MOVE | I1 | holder: Lysandra | tucked into her satchel (#2)',
+    'SPLIT | I1 | remaining: 0 | into: Lysandra :: 50 silver; wrapped in silk ;; Morwen :: 100 silver ;; storage:Frost:void :: 150 silver | #3',
+    'UPDATE | I2 | 45 silver coins left | #4',
+    'REMOVE | I2 | status: consumed | spent on harbor passage | #5',
+    'REVEAL | I3 | Frost | #6',
+    'CONCEAL | I3 | hidden beneath the floorboards | #7',
+    '=== RELATIONS',
+    'SET | Lysandra | Frost | guarded alliance after the vault escape | #1-#2 | hidden',
+    'REVEAL | R1 | public (#8)',
+    'CONCEAL | R1 | keeping their alliance quiet | #9',
+    '=== PACTS',
+    'ADD | Lysandra | Frost | split the replicated silver evenly (#10) hidden',
+    'UPDATE | P1 | split all vault silver three ways | #11',
+    'END | P1 | status: fulfilled | silver divided at the attic | #12',
+    'REVEAL | P1 | Morwen | #13',
+    'CONCEAL | P1 | oath kept off the guild ledger | #14',
+  ].join('\n'),
+  VariantOpsReply: [
+    '=== ITEMS',
+    'ADD | Iron Key | holder: Lysandra (#1) | hidden',
+    'SPLIT | I1 | remaining: 10 | into: Lysandra :: 5 silver; damp silk; Morwen :: 15 silver | #2',
+    '=== RELATIONS',
+    'REVEAL | Lysandra | Frost | Morwen | #3',
+    'CONCEAL | Lysandra | Frost | spoke in coded cant | #4',
+    '=== PACTS',
+    'ADD | Lysandra | Morwen | ferry passage owed | #5-#6 | hidden',
+  ].join('\n'),
+  MalformedStructuredReply: [
+    '=== ITEMS',
+    'SPLIT | I1 | remaining: 0 | into: Lysandra 50 silver | #1',
+    'SPLIT | I1 | remaining: 0 | into: Lysandra :: 50 ;;  | #1',
+    'SPLIT | I1 | remaining: 0 | into: Lysandra :: 50 :: extra | #1',
+    'REMOVE | I1 | status: active | invalid active status | #1',
+    'MOVE | I0 | holder: Lysandra | zero id invalid | #1',
+    'ADD | Key | holder: Lysandra | hidden | #1 | hidden',
+    '=== PACTS',
+    'END | P1 | status: active | invalid active status | #1',
+  ].join('\n'),
+  ForbiddenFactsReply: [
+    '=== FACTS',
+    'Rowan | belonging | brass tide-compass | #1',
+    'Mara | relation to Rowan | wary ally | #1',
+  ].join('\n'),
+  MixedForbiddenReply: [
+    '=== FACTS',
+    'Rowan | background | grew up along the salt docks | #1',
+    'Rowan | belonging | carries a brass tide-compass | #1',
+  ].join('\n'),
+  RepairedStructuredReply: [
+    '=== ITEMS',
+    'ADD | Brass tide-compass | holder: Rowan | brass pocket compass | #1',
+    '=== RELATIONS',
+    'SET | Mara | Rowan | wary ally after the dockside raid | #1',
+  ].join('\n'),
+  ExpectedSourceCitationRange: '#1-#2',
+  ExpectedPactRange: '#5-#6',
+  ExpectedSilkNote: '50 silver; wrapped in silk',
+  ExpectedFallbackNote: '5 silver; damp silk',
+  ExpectedMorwenNote: '15 silver',
+  ExpectedMoveNotes: 'tucked into her satchel',
+  ExpectedStorageHolder: 'storage:Frost:void',
+  ExpectedPublicTarget: 'public',
+  ExpectedLysandraName: 'Lysandra',
+  ExpectedFrostName: 'Frost',
+  ExpectedMorwenName: 'Morwen',
+  ExpectedMorwenHandle: 'morwen',
+  ExpectedMorwenRole: 'Courier',
+  ExpectedWashStandPlace: 'place:Attic wash-stand',
+  ExpectedAtticLocation: 'Attic',
+  ExpectedCitadelItemName: 'Distant Sunstone',
+  ExpectedCoinsName: 'Replicated silver coins',
+  ExpectedCoinsQty: '300 silver coins',
+  ExpectedSplitReply: [
+    '=== ITEMS',
+    'SPLIT | I1 | remaining: 0 | into: Lysandra :: 50 silver; wrapped in silk ;; Morwen :: 100 silver ;; storage:Frost:void :: 150 silver | #1',
+  ].join('\n'),
+  ExpectedSplitTurnText: 'Lysandra divides the silver on the wash-stand with Morwen and Frost.',
+  ExpectedSplitReplyText: 'Frost slides his 150 silver into his void pocket.',
+  ExpectedBrassKeyName: 'Brass Vault Key',
+  OutOfOrderBatchReply: [
+    '=== ITEMS',
+    'MOVE | I1 | holder: Mara | handed over at the stairs | #2',
+    'ADD | Brass Vault Key | holder: Rowan | heavy brass key | #1',
+  ].join('\n'),
+  FlashbackTurnText: 'Years ago, Rowan forged a silver seal.',
+  FlashbackReplyText: 'Mara swore a childhood pact.',
+  FlashbackIdValue: 'fb-rp36-task2',
+  FlashbackStructuredReply: [
+    '=== ITEMS',
+    'ADD | Childhood Silver Seal | holder: Rowan | forged in youth | #2',
+    '=== RELATIONS',
+    'SET | Rowan | Mara | inseparable childhood friends | #2',
+    '=== PACTS',
+    'ADD | Rowan | Mara | never leave the harbor alone | #2',
+  ].join('\n'),
+  AbortItemReply: [
+    '=== ITEMS',
+    'ADD | Aborted Dagger | holder: Rowan | iron blade | #1',
+  ].join('\n'),
+  HiddenRelInitialStance: 'secret conspirators',
+  HiddenRelUpdatedStance: 'strained secret conspirators',
+  HiddenRelUpdateReply: [
+    '=== RELATIONS',
+    'SET | Rowan | Mara | strained secret conspirators | #1',
+  ].join('\n'),
+  ForbiddenCategories: Object.freeze(['belonging', 'relation']),
+  SampleBaseLines: Object.freeze(['Follow pipe format.']),
+  UnknownKeyObj: Object.freeze({ unexpectedKey: true }),
+  InvalidForbidValue: 'belonging',
+  ExpectedSplitReason: 'split',
+  ExpectedRule7Marker: 'For location, status, and role you need no id',
+  ExpectedSplitPromptMarker: 'SPLIT | I4 | remaining: 0',
+  ExpectedAbilityAntiBloatMarker: 'one-off tip',
+  ExpectedItemsHeading: 'ACTIVE ITEMS:',
+  ExpectedLedgerHeading: 'LEDGER:',
+  ExpectedKeptBackground: 'grew up along the salt docks',
+  LysandraSlug: 'lysandra',
+  FrostSlug: 'frost',
+  DistantOwnerSlug: 'darius',
+  DistantOwnerName: 'Darius',
+  TurnTextOne: 'Rowan picks up the brass vault key.',
+  TurnTextTwo: 'Rowan hands the brass vault key to Mara on the stairs.',
+  TestSymbolKey: Symbol('badOption'),
+});
+
+describe(RP36_TASK2_SCRIBE_SUITE.SuiteName, () => {
+  it(RP36_TASK2_SCRIBE_SUITE.TestAllOpsAndValidation, () => {
+    const suite = RP36_TASK2_SCRIBE_SUITE;
+    const parsedAll = ScribeAnswer.parseStory(suite.AllFifteenOpsReply);
+    assert.equal(parsedAll.refused.length, suite.Zero);
+    assert.equal(parsedAll.rows.size, suite.Fifteen);
+
+    const ops = [...parsedAll.rows.values()];
+    const expectedTypes = [
+      ScribeAnswer.Type.ItemAdd,
+      ScribeAnswer.Type.ItemMove,
+      ScribeAnswer.Type.ItemSplit,
+      ScribeAnswer.Type.ItemUpdate,
+      ScribeAnswer.Type.ItemRemove,
+      ScribeAnswer.Type.ItemReveal,
+      ScribeAnswer.Type.ItemConceal,
+      ScribeAnswer.Type.RelationSet,
+      ScribeAnswer.Type.RelationReveal,
+      ScribeAnswer.Type.RelationConceal,
+      ScribeAnswer.Type.PactAdd,
+      ScribeAnswer.Type.PactUpdate,
+      ScribeAnswer.Type.PactEnd,
+      ScribeAnswer.Type.PactReveal,
+      ScribeAnswer.Type.PactConceal,
+    ];
+    assert.deepEqual(ops.map((operation) => operation.type), expectedTypes);
+    assert.equal(ops[suite.Zero].hidden, true);
+    assert.equal(ops[suite.Zero].holder, suite.ExpectedWashStandPlace);
+    assert.equal(ops[suite.One].notes, suite.ExpectedMoveNotes);
+    assert.equal(ops[suite.One].position, suite.Two);
+    assert.equal(ops[suite.Two].branches.length, suite.Three);
+    assert.equal(ops[suite.Two].branches[suite.Zero].notes, suite.ExpectedSilkNote);
+    assert.equal(ops[suite.Two].branches[suite.Two].holder, suite.ExpectedStorageHolder);
+    assert.equal(ops[suite.Four].status, ItemStatus.Consumed);
+    assert.equal(ops[suite.Seven].hidden, true);
+    assert.equal(ops[suite.Seven].sourceCitation, suite.ExpectedSourceCitationRange);
+    assert.equal(ops[suite.Eight].target, suite.ExpectedPublicTarget);
+    assert.equal(ops[suite.Ten].hidden, true);
+    assert.equal(ops[suite.Twelve].status, PactStatus.Fulfilled);
+
+    const parsedVariants = ScribeAnswer.parseStory(suite.VariantOpsReply);
+    assert.equal(parsedVariants.refused.length, suite.Zero);
+    const variantOps = [...parsedVariants.rows.values()];
+    assert.equal(variantOps[suite.Zero].hidden, true);
+    assert.equal(variantOps[suite.Zero].notes, suite.EmptyText);
+    assert.equal(variantOps[suite.One].branches.length, suite.Two);
+    assert.equal(variantOps[suite.One].branches[suite.Zero].notes, suite.ExpectedFallbackNote);
+    assert.equal(variantOps[suite.One].branches[suite.One].notes, suite.ExpectedMorwenNote);
+    assert.equal(variantOps[suite.Two].from, suite.ExpectedLysandraName);
+    assert.equal(variantOps[suite.Two].to, suite.ExpectedFrostName);
+    assert.equal(variantOps[suite.Two].target, suite.ExpectedMorwenName);
+    assert.equal(variantOps[suite.Three].from, suite.ExpectedLysandraName);
+    assert.equal(variantOps[suite.Three].to, suite.ExpectedFrostName);
+    assert.equal(variantOps[suite.Four].sourceCitation, suite.ExpectedPactRange);
+    assert.equal(variantOps[suite.Four].hidden, true);
+
+    const parsedMalformed = ScribeAnswer.parseStory(suite.MalformedStructuredReply);
+    assert.equal(parsedMalformed.rows.size, suite.Zero);
+    assert.equal(parsedMalformed.refused.length, suite.Seven);
+    assert.equal(parsedMalformed.refused.every((entry) => entry.reason === ScribeAnswer.Reason.Shape), true);
+
+    const forbiddenParsed = ScribeAnswer.parseStory(suite.ForbiddenFactsReply, {
+      forbidCategories: suite.ForbiddenCategories,
+    });
+    assert.equal(forbiddenParsed.rows.size, suite.Zero);
+    assert.equal(forbiddenParsed.refused.length, suite.Two);
+    assert.equal(forbiddenParsed.refused.every((entry) => entry.reason === ScribeAnswer.Reason.Category), true);
+
+    const symbolObj = { [suite.TestSymbolKey]: true };
+    assert.throws(() => ScribeAnswer.parseStory(suite.AllFifteenOpsReply, suite.UnknownKeyObj), TypeError);
+    assert.throws(() => ScribeAnswer.parseStory(suite.AllFifteenOpsReply, symbolObj), TypeError);
+    assert.throws(() => ScribeAnswer.parseStory(suite.AllFifteenOpsReply, { forbidCategories: suite.InvalidForbidValue }), TypeError);
+
+    assert.throws(
+      () => ScribeRepairFeedback.buildInstructions({ baseLines: suite.SampleBaseLines, refused: [], ...suite.UnknownKeyObj }),
+      TypeError,
+    );
+    assert.throws(
+      () => ScribeRepairFeedback.buildInstructions({ baseLines: suite.SampleBaseLines, refused: [], ...symbolObj }),
+      TypeError,
+    );
+    assert.throws(
+      () => ScribeRepairFeedback.buildInstructions({ baseLines: suite.SampleBaseLines, refused: [], forbidCategories: suite.InvalidForbidValue }),
+      TypeError,
+    );
+    assert.throws(
+      () => ScribeRepairFeedback.selectInstructions({ baseLines: suite.SampleBaseLines, refused: [], forbidCategories: suite.InvalidForbidValue }),
+      TypeError,
+    );
+
+    const emptyState = { subjects: [], facts: [], scenes: [], refinements: [] };
+    assert.throws(
+      () => ScribeOperationFilter.filter({
+        operations: ops,
+        state: emptyState,
+        allCharacters: [],
+        charactersById: new Map(),
+        turns: [],
+        messages: [],
+        ...suite.UnknownKeyObj,
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => ScribeOperationFilter.filter({
+        operations: ops,
+        state: emptyState,
+        allCharacters: [],
+        charactersById: new Map(),
+        turns: [],
+        messages: [],
+        forbidCategories: suite.InvalidForbidValue,
+      }),
+      TypeError,
+    );
+
+    const unfilteredStructured = ScribeOperationFilter.filter({
+      operations: ops,
+      state: emptyState,
+      allCharacters: [],
+      charactersById: new Map(),
+      turns: [],
+      messages: [],
+      forbidCategories: suite.ForbiddenCategories,
+    });
+    assert.equal(unfilteredStructured.length, suite.Fifteen);
+
+    const legacyFacts = [...ScribeAnswer.parseStory(suite.ForbiddenFactsReply).rows.values()];
+    const droppedByFilter = ScribeOperationFilter.filter({
+      operations: [...legacyFacts, ops[suite.Zero]],
+      state: emptyState,
+      allCharacters: [],
+      charactersById: new Map(),
+      turns: [],
+      messages: [],
+      forbidCategories: suite.ForbiddenCategories,
+    });
+    assert.equal(droppedByFilter.length, suite.One);
+    assert.equal(droppedByFilter[suite.Zero].type, ScribeAnswer.Type.ItemAdd);
+  });
+
+  it(RP36_TASK2_SCRIBE_SUITE.TestSplit176Regression, async () => {
+    const suite = RP36_TASK2_SCRIBE_SUITE;
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      store.updateSettings({ models: { scribe: BudgetSuite.Model } });
+      const campaign = store.createCampaign({
+        title: suite.ExpectedAtticLocation,
+        premise: suite.ExpectedSplitTurnText,
+        sceneState: {
+          sceneNumber: suite.One,
+          day: suite.One,
+          timeLabel: suite.NightTimeLabel,
+          location: suite.ExpectedAtticLocation,
+          sceneType: SceneType.Private,
+          presentIds: [],
+          remoteIds: [],
+          offscreenNotes: {},
+        },
+      });
+      const lysandra = store.createCharacter(campaign.id, {
+        slug: suite.LysandraSlug,
+        name: suite.ExpectedLysandraName,
+        isPlayer: true,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Gold,
+      });
+      const frost = store.createCharacter(campaign.id, {
+        slug: suite.FrostSlug,
+        name: suite.ExpectedFrostName,
+        isPlayer: false,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Teal,
+      });
+      const darius = store.createCharacter(campaign.id, {
+        slug: suite.DistantOwnerSlug,
+        name: suite.DistantOwnerName,
+        isPlayer: false,
+        tier: CharacterTier.Recurring,
+        avatarToken: AvatarToken.Plum,
+      });
+      store.createEncounterNpc(campaign.id, {
+        handle: suite.ExpectedMorwenHandle,
+        name: suite.ExpectedMorwenName,
+        role: suite.ExpectedMorwenRole,
+        presence: EncounterNpcPresence.Active,
+      });
+      store.updateCampaign(campaign.id, {
+        playerCharacterId: lysandra.id,
+        sceneState: { ...campaign.sceneState, presentIds: [lysandra.id, frost.id] },
+      });
+
+      const coinPile = store.worldState.createItem(campaign.id, {
+        name: suite.ExpectedCoinsName,
+        quantityText: suite.ExpectedCoinsQty,
+        holderKind: ItemHolderKind.Place,
+        holderRef: suite.WashStandSlug,
+        holderLabel: suite.WashStandLabel,
+      });
+      store.worldState.createItem(campaign.id, {
+        name: suite.ExpectedCitadelItemName,
+        holderKind: ItemHolderKind.Character,
+        holderRef: darius.id,
+        holderLabel: darius.name,
+      });
+
+      const pair = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.ExpectedSplitTurnText,
+          sceneNumber: suite.One,
+          witnessIds: [lysandra.id, frost.id],
+          sceneStateBefore: { ...campaign.sceneState, presentIds: [lysandra.id, frost.id] },
+          sceneStateAfter: { ...campaign.sceneState, presentIds: [lysandra.id, frost.id] },
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: lysandra.id,
+          speakerName: lysandra.name,
+          text: suite.ExpectedSplitTurnText,
+          witnessIds: [lysandra.id, frost.id],
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.ExpectedSplitReplyText,
+          sceneNumber: suite.One,
+          witnessIds: [lysandra.id, frost.id],
+          sceneStateBefore: { ...campaign.sceneState, presentIds: [lysandra.id, frost.id] },
+          sceneStateAfter: { ...campaign.sceneState, presentIds: [lysandra.id, frost.id] },
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: frost.id,
+            speakerName: frost.name,
+            text: suite.ExpectedSplitReplyText,
+            witnessIds: [lysandra.id, frost.id],
+          },
+        ],
+        nextSceneState: { ...campaign.sceneState, presentIds: [lysandra.id, frost.id] },
+      });
+
+      const { client, calls } = createFakeClient([suite.ExpectedSplitReply], { store });
+      const scribeService = new ScribeService({ store, client });
+      const firstResult = await scribeService.updateMemory({ campaignId: campaign.id });
+
+      assert.equal(firstResult.updated, true);
+      assert.equal(calls.length, suite.One);
+      assert.equal(firstResult.operationsAdded >= suite.One, true);
+
+      const userPrompt = calls[suite.Zero].messages[suite.One].content;
+      const ledgerIndex = userPrompt.indexOf(suite.ExpectedLedgerHeading);
+      const itemsIndex = userPrompt.indexOf(suite.ExpectedItemsHeading);
+      assert.equal(itemsIndex > ledgerIndex, true);
+      assert.equal(userPrompt.includes(coinPile.code), true);
+      assert.equal(userPrompt.includes(suite.ExpectedCitadelItemName), false);
+
+      const retiredPile = store.worldState.getItem(campaign.id, coinPile.code);
+      assert.equal(retiredPile.status, ItemStatus.Consumed);
+      assert.equal(retiredPile.endReason, suite.ExpectedSplitReason);
+
+      const activeItems = store.worldState.listItems(campaign.id, { status: ItemStatus.Active }).items;
+      assert.equal(activeItems.length, suite.Four);
+      const splitShares = activeItems.filter((item) => item.name === suite.ExpectedCoinsName);
+      assert.equal(splitShares.length, suite.Three);
+      const lysandraShare = splitShares.find((item) => item.holderKind === ItemHolderKind.Character && item.holderRef === lysandra.id);
+      const morwenShare = splitShares.find((item) => item.holderKind === ItemHolderKind.Npc && item.holderRef === suite.ExpectedMorwenHandle);
+      const frostVoidShare = splitShares.find(
+        (item) => item.holderKind === ItemHolderKind.Storage &&
+          item.holderRef === `${suite.VoidStoragePrefix}${frost.id}${suite.VoidStorageSuffix}`,
+      );
+      assert.notEqual(lysandraShare, undefined);
+      assert.equal(lysandraShare.quantityText, suite.ExpectedSilkNote);
+      assert.notEqual(morwenShare, undefined);
+      assert.notEqual(frostVoidShare, undefined);
+
+      const afterLoaded = scribeService.loadState(campaign.id);
+      assert.equal(Object.hasOwn(afterLoaded.log.read, pair.userTurn.id), true);
+      assert.equal(Object.hasOwn(afterLoaded.log.read, pair.assistantTurn.id), true);
+
+      const secondResult = await scribeService.updateMemory({ campaignId: campaign.id });
+      assert.equal(secondResult.updated, false);
+      assert.equal(calls.length, suite.One);
+    } finally {
+      store.close();
+    }
+  });
+
+  it(RP36_TASK2_SCRIBE_SUITE.TestBatchOrderingRollbackFlashbackAbort, async () => {
+    const suite = RP36_TASK2_SCRIBE_SUITE;
+    const { store, campaign, rowan, mara } = createBudgetCampaign();
+    try {
+      seedSubjects({ store, campaign, characters: [rowan, mara] });
+      store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.TurnTextOne,
+          sceneNumber: suite.One,
+          witnessIds: [rowan.id, mara.id],
+          sceneStateBefore: campaign.sceneState,
+          sceneStateAfter: campaign.sceneState,
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: rowan.id,
+          speakerName: rowan.name,
+          text: suite.TurnTextOne,
+          witnessIds: [rowan.id, mara.id],
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.TurnTextTwo,
+          sceneNumber: suite.One,
+          witnessIds: [rowan.id, mara.id],
+          sceneStateBefore: campaign.sceneState,
+          sceneStateAfter: campaign.sceneState,
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: mara.id,
+            speakerName: mara.name,
+            text: suite.TurnTextTwo,
+            witnessIds: [rowan.id, mara.id],
+          },
+        ],
+        nextSceneState: campaign.sceneState,
+      });
+
+      const { client } = createFakeClient([suite.OutOfOrderBatchReply], { store });
+      const scribeService = new ScribeService({ store, client });
+      const batchResult = await scribeService.updateMemory({ campaignId: campaign.id });
+      assert.equal(batchResult.updated, true);
+
+      const movedItem = store.worldState.listItems(campaign.id).items[suite.Zero];
+      assert.equal(movedItem.name, suite.ExpectedBrassKeyName);
+      assert.equal(movedItem.holderKind, ItemHolderKind.Character);
+      assert.equal(movedItem.holderRef, mara.id);
+
+      store.deleteLastAssistantTurn(campaign.id);
+      const rolledBackToRowan = store.worldState.listItems(campaign.id).items[suite.Zero];
+      assert.equal(rolledBackToRowan.holderRef, rowan.id);
+
+      const { store: pairStore, campaign: pairCamp, rowan: pairRowan, mara: pairMara } = createBudgetCampaign();
+      try {
+        seedSubjects({ store: pairStore, campaign: pairCamp, characters: [pairRowan, pairMara] });
+        pairStore.commitTurnPair({
+          campaignId: pairCamp.id,
+          userTurn: {
+            mode: TurnMode.Normal,
+            rawText: suite.TurnTextOne,
+            sceneNumber: suite.One,
+            witnessIds: [pairRowan.id, pairMara.id],
+            sceneStateBefore: pairCamp.sceneState,
+            sceneStateAfter: pairCamp.sceneState,
+          },
+          userBeat: {
+            speakerType: SpeakerType.Player,
+            characterId: pairRowan.id,
+            speakerName: pairRowan.name,
+            text: suite.TurnTextOne,
+            witnessIds: [pairRowan.id, pairMara.id],
+          },
+          assistantTurn: {
+            mode: TurnMode.Normal,
+            rawText: suite.TurnTextTwo,
+            sceneNumber: suite.One,
+            witnessIds: [pairRowan.id, pairMara.id],
+            sceneStateBefore: pairCamp.sceneState,
+            sceneStateAfter: pairCamp.sceneState,
+          },
+          assistantBeats: [
+            {
+              speakerType: SpeakerType.Character,
+              characterId: pairMara.id,
+              speakerName: pairMara.name,
+              text: suite.TurnTextTwo,
+              witnessIds: [pairRowan.id, pairMara.id],
+            },
+          ],
+          nextSceneState: pairCamp.sceneState,
+        });
+        const { client: pairClient } = createFakeClient([suite.OutOfOrderBatchReply], { store: pairStore });
+        await new ScribeService({ store: pairStore, client: pairClient }).updateMemory({ campaignId: pairCamp.id });
+        assert.equal(pairStore.worldState.listItems(pairCamp.id).total, suite.One);
+        pairStore.deleteLastTurnPair(pairCamp.id);
+        assert.equal(pairStore.worldState.listItems(pairCamp.id).total, suite.Zero);
+      } finally {
+        pairStore.close();
+      }
+
+      const { store: fbStore, campaign: fbCamp, rowan: fbRowan, mara: fbMara } = createBudgetCampaign();
+      try {
+        seedSubjects({ store: fbStore, campaign: fbCamp, characters: [fbRowan, fbMara] });
+        const flashbackPair = fbStore.commitTurnPair({
+          campaignId: fbCamp.id,
+          userTurn: {
+            mode: TurnMode.Normal,
+            rawText: suite.FlashbackTurnText,
+            sceneNumber: suite.One,
+            flashbackId: suite.FlashbackIdValue,
+            flashbackMode: FlashbackMode.Told,
+            witnessIds: [fbRowan.id, fbMara.id],
+            sceneStateBefore: fbCamp.sceneState,
+            sceneStateAfter: fbCamp.sceneState,
+          },
+          userBeat: {
+            speakerType: SpeakerType.Player,
+            characterId: fbRowan.id,
+            speakerName: fbRowan.name,
+            text: suite.FlashbackTurnText,
+            witnessIds: [fbRowan.id, fbMara.id],
+          },
+          assistantTurn: {
+            mode: TurnMode.Normal,
+            rawText: suite.FlashbackReplyText,
+            sceneNumber: suite.One,
+            flashbackId: suite.FlashbackIdValue,
+            flashbackMode: FlashbackMode.Told,
+            witnessIds: [fbRowan.id, fbMara.id],
+            sceneStateBefore: fbCamp.sceneState,
+            sceneStateAfter: fbCamp.sceneState,
+          },
+          assistantBeats: [
+            {
+              speakerType: SpeakerType.Character,
+              characterId: fbMara.id,
+              speakerName: fbMara.name,
+              text: suite.FlashbackReplyText,
+              witnessIds: [fbRowan.id, fbMara.id],
+            },
+          ],
+          nextSceneState: fbCamp.sceneState,
+        });
+
+        const { client: fbClient } = createFakeClient([suite.FlashbackStructuredReply], { store: fbStore });
+        const fbService = new ScribeService({ store: fbStore, client: fbClient });
+        await fbService.updateMemory({ campaignId: fbCamp.id });
+        assert.equal(fbStore.worldState.hasAnyRecords(fbCamp.id), false);
+        const fbLoaded = fbService.loadState(fbCamp.id);
+        assert.equal(Object.hasOwn(fbLoaded.log.read, flashbackPair.assistantTurn.id), true);
+      } finally {
+        fbStore.close();
+      }
+
+      const { store: abortStore, campaign: abortCamp, rowan: abortRowan, mara: abortMara } = createBudgetCampaign();
+      try {
+        seedSubjects({ store: abortStore, campaign: abortCamp, characters: [abortRowan, abortMara] });
+        abortStore.commitTurnPair({
+          campaignId: abortCamp.id,
+          userTurn: {
+            mode: TurnMode.Normal,
+            rawText: suite.TurnTextOne,
+            sceneNumber: suite.One,
+            witnessIds: [abortRowan.id, abortMara.id],
+            sceneStateBefore: abortCamp.sceneState,
+            sceneStateAfter: abortCamp.sceneState,
+          },
+          userBeat: {
+            speakerType: SpeakerType.Player,
+            characterId: abortRowan.id,
+            speakerName: abortRowan.name,
+            text: suite.TurnTextOne,
+            witnessIds: [abortRowan.id, abortMara.id],
+          },
+          assistantTurn: {
+            mode: TurnMode.Normal,
+            rawText: suite.TurnTextTwo,
+            sceneNumber: suite.One,
+            witnessIds: [abortRowan.id, abortMara.id],
+            sceneStateBefore: abortCamp.sceneState,
+            sceneStateAfter: abortCamp.sceneState,
+          },
+          assistantBeats: [
+            {
+              speakerType: SpeakerType.Character,
+              characterId: abortMara.id,
+              speakerName: abortMara.name,
+              text: suite.TurnTextTwo,
+              witnessIds: [abortRowan.id, abortMara.id],
+            },
+          ],
+          nextSceneState: abortCamp.sceneState,
+        });
+
+        const controller = new AbortController();
+        const abortingClient = {
+          /**
+           * @returns {Promise<{text: string, truncated: boolean}>}
+           */
+          async complete() {
+            controller.abort();
+            return { text: suite.AbortItemReply, truncated: false };
+          },
+        };
+        const abortService = new ScribeService({ store: abortStore, client: abortingClient });
+        await assert.rejects(
+          () => abortService.updateMemory({ campaignId: abortCamp.id, signal: controller.signal }),
+          (error) => AbortError.is(error),
+        );
+        assert.equal(abortStore.worldState.hasAnyRecords(abortCamp.id), false);
+      } finally {
+        abortStore.close();
+      }
+    } finally {
+      store.close();
+    }
+  });
+
+  it(RP36_TASK2_SCRIBE_SUITE.TestMigratedGuardAndPromptHygiene, async () => {
+    const suite = RP36_TASK2_SCRIBE_SUITE;
+    assert.equal(ScribeAnalyzer.StoryPrompt.includes(suite.ExpectedRule7Marker), true);
+    assert.equal(ScribeAnalyzer.StoryPrompt.includes(suite.ExpectedSplitPromptMarker), true);
+    assert.equal(ScribeAnalyzer.StoryPrompt.includes(suite.ExpectedAbilityAntiBloatMarker), true);
+
+    const { store, campaign, rowan, mara } = createBudgetCampaign();
+    try {
+      seedSubjects({ store, campaign, characters: [rowan, mara] });
+      importTurnRun({
+        store,
+        campaign,
+        rowan,
+        mara,
+        firstNumber: suite.One,
+        count: suite.One,
+        bodyCharsFor: uniformBody(BudgetSuite.SmallBodyChars),
+      });
+
+      const { client, calls } = createFakeClient(
+        [suite.ForbiddenFactsReply, suite.RepairedStructuredReply],
+        { store },
+      );
+      const scribeService = new ScribeService({ store, client });
+      const repairedResult = await scribeService.updateMemory({ campaignId: campaign.id });
+      assert.equal(repairedResult.updated, true);
+      assert.equal(calls.length, suite.Two);
+      const repairPrompt = calls[suite.One].messages[suite.One].content;
+      assert.equal(repairPrompt.includes(ScribeRepairFeedback.Settings.MigratedCategoryHint), true);
+      assert.equal(store.worldState.listItems(campaign.id).total, suite.One);
+      assert.equal(store.worldState.listRelationships(campaign.id).total, suite.One);
+
+      const { store: mixedStore, campaign: mixedCamp, rowan: mixedRowan, mara: mixedMara } = createBudgetCampaign();
+      try {
+        seedSubjects({ store: mixedStore, campaign: mixedCamp, characters: [mixedRowan, mixedMara] });
+        importTurnRun({
+          store: mixedStore,
+          campaign: mixedCamp,
+          rowan: mixedRowan,
+          mara: mixedMara,
+          firstNumber: suite.One,
+          count: suite.One,
+          bodyCharsFor: uniformBody(BudgetSuite.SmallBodyChars),
+        });
+        const { client: mixedClient, calls: mixedCalls } = createFakeClient([suite.MixedForbiddenReply], {
+          store: mixedStore,
+        });
+        const mixedService = new ScribeService({ store: mixedStore, client: mixedClient });
+        const mixedResult = await mixedService.updateMemory({ campaignId: mixedCamp.id });
+        assert.equal(mixedCalls.length, suite.One);
+        assert.equal(
+          mixedResult.state.facts.some((fact) => fact.text === suite.ExpectedKeptBackground),
+          true,
+        );
+        assert.equal(
+          mixedResult.state.facts.some((fact) => fact.category === suite.BelongingCategory),
+          false,
+        );
+      } finally {
+        mixedStore.close();
+      }
+
+      const { store: relStore, campaign: relCamp, rowan: relRowan, mara: relMara, vesper: relVesper } = createBudgetCampaign();
+      try {
+        seedSubjects({ store: relStore, campaign: relCamp, characters: [relRowan, relMara, relVesper] });
+        const hiddenRel = relStore.worldState.upsertRelationship(relCamp.id, {
+          fromKind: EntityRefKind.Character,
+          fromRef: relRowan.id,
+          fromLabel: relRowan.name,
+          toKind: EntityRefKind.Character,
+          toRef: relMara.id,
+          toLabel: relMara.name,
+          stance: suite.HiddenRelInitialStance,
+          visibility: WorldStateVisibility.Hidden,
+          knowers: [{ knowerKind: EntityRefKind.Character, knowerRef: relVesper.id, knowerLabel: relVesper.name }],
+        });
+        importTurnRun({
+          store: relStore,
+          campaign: relCamp,
+          rowan: relRowan,
+          mara: relMara,
+          firstNumber: suite.One,
+          count: suite.One,
+          bodyCharsFor: uniformBody(BudgetSuite.SmallBodyChars),
+        });
+        const { client: relClient } = createFakeClient([suite.HiddenRelUpdateReply], { store: relStore });
+        await new ScribeService({ store: relStore, client: relClient }).updateMemory({ campaignId: relCamp.id });
+        const updatedRel = relStore.worldState.getRelationship(relCamp.id, hiddenRel.code);
+        assert.equal(updatedRel.stance, suite.HiddenRelUpdatedStance);
+        assert.equal(updatedRel.visibility, WorldStateVisibility.Hidden);
+        assert.equal(updatedRel.knowers.length, suite.One);
+        assert.equal(updatedRel.knowers[suite.Zero].knowerRef, relVesper.id);
+      } finally {
+        relStore.close();
+      }
+    } finally {
+      store.close();
+    }
   });
 });

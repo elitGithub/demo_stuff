@@ -41,6 +41,7 @@ export const ScribeAnalyzer = Object.freeze({
     FlashbackInstruction: '[FLASHBACK — past event] One or more messages in NEW MESSAGES take place inside a past flashback. Record historical facts in past tense, and NEVER end, replace, or overwrite any character\'s present-day status or location facts based on flashback events.',
     Zero: 0,
     StringType: 'string',
+    WorldStateTextTypeError: 'worldStateText must be a string.',
     MessagesOpen: 'NEW MESSAGES (#',
     MessagesTo: ' to #',
     MessagesClose: '):',
@@ -155,6 +156,27 @@ export const ScribeAnalyzer = Object.freeze({
       '=== THREADS',
       'OPEN | something left hanging | #n',
       'CLOSE T3 | how it resolved | #n',
+      '=== ITEMS',
+      'ADD | Name | holder: <Label | place:Place Name | storage:Owner:Container> | qty/notes | [hidden] | #n',
+      'MOVE | I12 | holder: <Label | place:Place Name | storage:Owner:Container> | [notes] | #n',
+      'SPLIT | I12 | remaining: <qty or 0> | into: <holder> :: <qty/notes> ;; <holder> :: <qty/notes> | #n',
+      'UPDATE | I12 | qty_or_description | #n',
+      'REMOVE | I12 | status: consumed|destroyed|lost | reason | #n',
+      'REVEAL | I12 | <Knower Label | public> | #n',
+      'CONCEAL | I12 | reason | #n',
+      '=== RELATIONS',
+      'SET | From Label | To Label | standing attitude or bond (one short sentence) | [hidden] | #n',
+      'REVEAL | R3 | <Knower Label | public> | #n',
+      'CONCEAL | R3 | reason | #n',
+      '=== PACTS',
+      'ADD | From Label | To Label | oath, bargain, debt, or sworn duty | [hidden] | #n',
+      'UPDATE | P7 | updated summary | #n',
+      'END | P7 | status: fulfilled|broken|ended | reason | #n',
+      'REVEAL | P7 | <Knower Label | public> | #n',
+      'CONCEAL | P7 | reason | #n',
+      '',
+      'Item split example (retire the source pile with remaining: 0 and separate branches with ;;):',
+      '  SPLIT | I4 | remaining: 0 | into: Lysandra :: 50 silver coins in her pouch ;; Morwen :: 100 silver coins ;; storage:Frost:void :: 150 silver coins | #176',
       '',
       'Use a precise category for each statement. The following categories are examples.',
       'One value at a time:',
@@ -163,7 +185,7 @@ export const ScribeAnalyzer = Object.freeze({
       '  aka (bare alternate name, full name, or nickname ONLY — no commentary, commas, semicolons, or usage notes, and never FULLER-expanded; put when or why they use a name in background or trait)',
       '  title (a rank or honour they hold)',
       '  appearance (permanent looks only: scars, tattoos, piercings, birthmarks, the way they habitually dress)',
-      '  ability (a skill or power they have, or a limit on one)',
+      '  ability (a lasting skill, craft, or power they possess, or a permanent limit on one — never a one-off tip, conversational remark, improvised trick, or single-turn tactic)',
       '  belonging (something they own and keep)',
       '  background (their life before the story began)',
       '  trait (a lasting personality habit, taste, fear or preference shown repeatedly or stated as how they always are — never a one-off reaction, single-turn action, offer, threat, haggling line, or quoted speech)',
@@ -188,6 +210,8 @@ export const ScribeAnalyzer = Object.freeze({
       '  Mirelle | trait | orders the column dismounted and horses led by the bit   (single-turn tactical order: omit)',
       '  Halvard | trait | apologizes for his poor swordsmanship before witnesses   (one-off reaction: omit)',
       '  Isolde | trait | plants her staff between two people to break a standoff   (one-turn scene action: omit)',
+      '  Halvard | ability | suggests checking the loose mortar behind the grate      (one-off tip or remark: omit)',
+      '  Mirelle | ability | signals across the yard by tilting a shuttered lantern   (single-turn tactic: omit)',
       '  Halvard | relation to Kira | she slapped him                       (an event, not a standing relation)',
       'Most turns add zero trait facts. Record a trait only when a character shows a lasting habit, taboo, or core temperament that still defines them next month.',
       '',
@@ -198,7 +222,7 @@ export const ScribeAnalyzer = Object.freeze({
       "4. Subjects. Use a label from SUBJECTS exactly. For someone or something new, add a SUBJECTS line first; its kind is exactly one of character, group, place, item, world. If a new person has the same name as an existing subject, give them a label with a short distinguishing note in brackets, such as Oswin (Tamsin's uncle). A label never contains # or a comma. Give an entry to every named character who speaks or acts and to named places that are used. Unnamed passers-by get none.",
       "5. NAMES. When the story writes a known subject's name another way (a misspelling, a nickname, a first name alone, a full name used for the first time), do not make a new subject: write a NAMES line the first time, then use the known label. Never attach a surname-only or titled reference (such as Master Vane or Lady Reed) as a NAMES alias onto an absent subject who was not named by full name, first name, or an existing alias in that message — different people can share surnames, so create a separate SUBJECTS entry instead.",
       '6. Fixed attributes (kind, age, eyes, hair, build, skin). If a new statement repeats an existing fact, write nothing. For additional detail on the same fact, write a FULLER line in CHANGES. File a different account as a FACTS line with its source.',
-      "7. CHANGES is for what the story itself changes or ends: someone is promoted, scarred for good, loses a belonging, breaks a habit. Give the id from the LEDGER, then the subject's label and the category exactly as the LEDGER shows them. For status, location, role and relation you need no id: add the new fact in FACTS and it replaces the old one; write domain: ..., scene, or hidden on it when it is restricted.",
+      "7. CHANGES is for what the story itself changes or ends: someone is promoted, scarred for good, breaks a habit. Give the id from the LEDGER, then the subject's label and the category exactly as the LEDGER shows them. For location, status, and role you need no id: add the new fact in FACTS and replay automatically replaces the older non-pinned value; write domain: ..., scene, or hidden on it when restricted. Record belongings in === ITEMS (never belonging in === FACTS) and standing attitudes or oaths in === RELATIONS and === PACTS (never relation in === FACTS on migrated campaigns).",
       '8. Visibility scopes. Every FACTS line uses one of four scopes:',
       '   - Default (no scope tag = public): common world knowledge, public geography, public decrees/notices, open reputations, and events anyone in the world or town could know — even when first mentioned indoors in a private room.',
       '   - domain: tag1, tag2: specialist, institutional, faction, church, guild, noble-court, or local-insider knowledge known to anyone holding a matching domain plus witnesses present in the scene. Prefer exact tags from KNOWLEDGE DOMAINS when provided; introduce a short lowercase tag only for a new faction or specialty.',
@@ -252,7 +276,7 @@ export const ScribeAnalyzer = Object.freeze({
       '  aka (bare alternate name, full name, or nickname ONLY — no commentary, commas, semicolons, or usage notes, and never FULLER-expanded; put when or why they use a name in background or trait)',
       '  title (a rank or honour they hold)',
       '  appearance (permanent looks only)',
-      '  ability (a skill or power they have, or a limit on one)',
+      '  ability (a lasting skill, craft, or power they possess, or a permanent limit on one — never a one-off tip, conversational remark, improvised trick, or single-turn tactic)',
       '  belonging (something they own and keep)',
       '  background (their life before the story began)',
       '  trait (a lasting personality habit, taste, fear or preference — never a one-off reaction, single-turn action, or quoted speech)',
@@ -512,10 +536,15 @@ export const ScribeAnalyzer = Object.freeze({
    * @param {string} player
    * @param {readonly string[]} chosen
    * @param {number} through
+   * @param {string} [worldStateText]
    * @returns {readonly string[]}
+   * @throws {TypeError}
    */
-  opening(state, player, chosen, through) {
+  opening(state, player, chosen, through, worldStateText = ScribeAnalyzer.Settings.Nothing) {
     const settings = ScribeAnalyzer.Settings;
+    if (typeof worldStateText !== settings.StringType) {
+      throw new TypeError(settings.WorldStateTextTypeError);
+    }
     const headings = settings.Headings;
     const labels = ScribeAnalyzer.labels(state);
     const subjects = [];
@@ -575,10 +604,12 @@ export const ScribeAnalyzer = Object.freeze({
     for (const [id, lines] of ledgers) {
       ledger.push(settings.SubjectMarker + labels.get(id), ...(lines.length === 0 ? [settings.NoFacts] : lines));
     }
+    const trimmedWorldState = worldStateText.trim();
     return Object.freeze([
       ScribeAnalyzer.section(headings.Player, [player]),
       ScribeAnalyzer.section(headings.Subjects, subjects),
       ScribeAnalyzer.section(headings.Ledger, ledger),
+      ...(trimmedWorldState.length > settings.Zero ? [trimmedWorldState] : []),
       ...(state.operatorStatements?.length
         ? [ScribeAnalyzer.section('Operator rulings (final)', state.operatorStatements)]
         : []),
@@ -593,6 +624,7 @@ export const ScribeAnalyzer = Object.freeze({
    * @param {string} [premise]
    * @param {string} [secretPremise]
    * @param {ReadonlyArray<string>} [knowledgeDomains]
+   * @param {string} [worldStateText]
    * @returns {string}
    * @throws {TypeError}
    */
@@ -604,6 +636,7 @@ export const ScribeAnalyzer = Object.freeze({
     premise = ScribeAnalyzer.Settings.Nothing,
     secretPremise = ScribeAnalyzer.Settings.Nothing,
     knowledgeDomains = [],
+    worldStateText = ScribeAnalyzer.Settings.Nothing,
   ) {
     const settings = ScribeAnalyzer.Settings;
     const headings = settings.Headings;
@@ -714,7 +747,7 @@ export const ScribeAnalyzer = Object.freeze({
       last - first + 1 === stretch.length
         ? settings.MessagesOpen + first + settings.MessagesTo + last + settings.MessagesClose
         : 'NEW MESSAGES (' + stretch.map((message) => '#' + message.position).join(', ') + '):';
-    const [named, ...known] = ScribeAnalyzer.opening(state, player, chosen, last);
+    const [named, ...known] = ScribeAnalyzer.opening(state, player, chosen, last, worldStateText);
     const profiled = profile === null ? [] : [ScribeAnalyzer.section(headings.Profile, [profile])];
     return [
       named,

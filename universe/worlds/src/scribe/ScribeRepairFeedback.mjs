@@ -17,8 +17,9 @@ export class ScribeRepairFeedback {
     OverflowSuffix: ' more rejected row(s).',
     LineWhitespacePattern: /[\r\n\t]+/gu,
     TrailingLeadSurrogatePattern: /[\uD800-\uDBFF]$/u,
-    BuildOptionKeys: Object.freeze(['baseLines', 'refused']),
-    SelectOptionKeys: Object.freeze(['baseLines', 'refused', 'budget', 'systemPrompt', 'originalUserPrompt']),
+    BuildOptionKeys: Object.freeze(['baseLines', 'refused', 'forbidCategories']),
+    SelectOptionKeys: Object.freeze(['baseLines', 'refused', 'budget', 'systemPrompt', 'originalUserPrompt', 'forbidCategories']),
+    MigratedTriggerCategories: Object.freeze(['belonging', 'relation']),
     ReasonOrder: Object.freeze([
       ScribeAnswer.Reason.Shape,
       ScribeAnswer.Reason.Citation,
@@ -27,7 +28,7 @@ export class ScribeRepairFeedback {
     ]),
     ReasonHints: Object.freeze({
       [ScribeAnswer.Reason.Shape]:
-        'Fix Shape: place every row under a === BLOCK heading with exact pipe-separated columns (for FACTS, optional | scene, | hidden, or | domain: tag1, tag2 before | #n), ending in a separate | #n citation column (never (#n) inside the statement).',
+        'Fix Shape: place every row under a === BLOCK heading (including === ITEMS, === RELATIONS, === PACTS for inventory, relationships, and pacts) with exact pipe-separated columns (for FACTS, optional | scene, | hidden, or | domain: tag1, tag2 before | #n), ending in a separate | #n citation column (never (#n) inside the statement).',
       [ScribeAnswer.Reason.Citation]:
         'Fix Citation: end each row with a valid | #n (or | #n-#m) message number from the input.',
       [ScribeAnswer.Reason.Category]:
@@ -35,6 +36,8 @@ export class ScribeRepairFeedback {
       [ScribeAnswer.Reason.Name]:
         'Fix Name: use a non-empty subject label (not a fact ID like F12 or Narrator).',
     }),
+    MigratedCategoryHint:
+      'Fix Category: use a valid FACTS category (e.g. trait, condition, background, ability, appearance, location, role, status, feature, rule). Never file belonging or relation in === FACTS — use === ITEMS for belongings and === RELATIONS / === PACTS for standing stances or oaths.',
     Types: Object.freeze({
       String: 'string',
       Object: 'object',
@@ -43,10 +46,12 @@ export class ScribeRepairFeedback {
     }),
     Messages: Object.freeze({
       InvalidOptions: 'ScribeRepairFeedback options must be a plain object.',
+      OptionsSymbols: 'ScribeRepairFeedback options must not have symbol keys.',
       UnknownOptionKeyPrefix: 'Unknown ScribeRepairFeedback option key: ',
       InvalidBaseLines: 'baseLines must be a non-empty array of non-empty strings.',
       InvalidRefused: 'refused must be an array of rejected-row entries.',
       InvalidRefusedEntry: 'Each refused entry must provide non-empty block/reason strings and a string line.',
+      InvalidForbidCategories: 'forbidCategories must be null, undefined, an array of strings, or a Set of strings.',
       InvalidBudget: 'budget must be null or provide limitTokens, estimate(), and fits().',
       InvalidSystemPrompt: 'systemPrompt must be a string.',
       InvalidOriginalUserPrompt: 'originalUserPrompt must be a string.',
@@ -70,6 +75,9 @@ export class ScribeRepairFeedback {
     if (prototype !== Object.prototype && prototype !== null) {
       throw new TypeError(messages.InvalidOptions);
     }
+    if (Object.getOwnPropertySymbols(options).length > settings.Zero) {
+      throw new TypeError(messages.OptionsSymbols);
+    }
     for (const key of Object.keys(options)) {
       if (!allowedKeys.includes(key)) {
         throw new TypeError(`${messages.UnknownOptionKeyPrefix}${key}`);
@@ -78,7 +86,7 @@ export class ScribeRepairFeedback {
   }
 
   /**
-   * @param {{baseLines: ReadonlyArray<string>, refused: ReadonlyArray<{block: string, line: string, reason: string}>}} [options]
+   * @param {{baseLines: ReadonlyArray<string>, refused: ReadonlyArray<{block: string, line: string, reason: string}>, forbidCategories?: ReadonlyArray<string> | ReadonlySet<string> | null}} [options]
    * @returns {readonly string[]}
    * @throws {TypeError}
    */
@@ -88,7 +96,7 @@ export class ScribeRepairFeedback {
     const messages = settings.Messages;
     ScribeRepairFeedback.#assertPlainOptions(options, settings.BuildOptionKeys);
 
-    const { baseLines, refused } = options;
+    const { baseLines, refused, forbidCategories = null } = options;
     if (
       !Array.isArray(baseLines) ||
       baseLines.length === settings.Zero ||
@@ -98,6 +106,21 @@ export class ScribeRepairFeedback {
     }
     if (!Array.isArray(refused)) {
       throw new TypeError(messages.InvalidRefused);
+    }
+    const forbiddenCategorySet = new Set();
+    if (forbidCategories !== null) {
+      if (!Array.isArray(forbidCategories) && !(forbidCategories instanceof Set)) {
+        throw new TypeError(messages.InvalidForbidCategories);
+      }
+      for (const rawCategory of forbidCategories) {
+        if (typeof rawCategory !== types.String) {
+          throw new TypeError(messages.InvalidForbidCategories);
+        }
+        const normalizedCategory = rawCategory.trim().toLowerCase();
+        if (normalizedCategory.length > settings.Zero) {
+          forbiddenCategorySet.add(normalizedCategory);
+        }
+      }
     }
 
     const seenReasons = new Set();
@@ -143,10 +166,17 @@ export class ScribeRepairFeedback {
       );
     }
 
+    const useMigratedCategoryHint = settings.MigratedTriggerCategories.some((category) => {
+      return forbiddenCategorySet.has(category);
+    });
     const hintLines = [];
     for (const reason of settings.ReasonOrder) {
       if (seenReasons.has(reason)) {
-        hintLines.push(settings.ReasonHints[reason]);
+        if (reason === ScribeAnswer.Reason.Category && useMigratedCategoryHint) {
+          hintLines.push(settings.MigratedCategoryHint);
+        } else {
+          hintLines.push(settings.ReasonHints[reason]);
+        }
       }
     }
 
@@ -154,7 +184,7 @@ export class ScribeRepairFeedback {
   }
 
   /**
-   * @param {{baseLines: ReadonlyArray<string>, refused: ReadonlyArray<{block: string, line: string, reason: string}>, budget?: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean} | null, systemPrompt?: string, originalUserPrompt?: string}} [options]
+   * @param {{baseLines: ReadonlyArray<string>, refused: ReadonlyArray<{block: string, line: string, reason: string}>, budget?: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean} | null, systemPrompt?: string, originalUserPrompt?: string, forbidCategories?: ReadonlyArray<string> | ReadonlySet<string> | null}} [options]
    * @returns {readonly string[]}
    * @throws {TypeError}
    */
@@ -170,6 +200,7 @@ export class ScribeRepairFeedback {
       budget = null,
       systemPrompt = settings.EmptyText,
       originalUserPrompt = settings.EmptyText,
+      forbidCategories = null,
     } = options;
 
     if (typeof systemPrompt !== types.String) {
@@ -197,7 +228,7 @@ export class ScribeRepairFeedback {
       }
     }
 
-    const diagnosticLines = ScribeRepairFeedback.buildInstructions({ baseLines, refused });
+    const diagnosticLines = ScribeRepairFeedback.buildInstructions({ baseLines, refused, forbidCategories });
     if (refused.length === settings.Zero || budget === null || budget.limitTokens === null) {
       return diagnosticLines;
     }

@@ -950,7 +950,7 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
       {
         text: [
           '=== FACTS',
-          'Lize | belonging | keeps the silver cipher key hidden in the ash drawer | #2',
+          'Lize | background | keeps the silver cipher key hidden in the ash drawer | #2',
         ].join('\n'),
       },
       {
@@ -1894,7 +1894,7 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
         }),
       },
       buildBrainStreamEntry({ thoughts: 'Safe here.', reply: 'The cipher sits under the loose oak plank.' }),
-      { text: '=== FACTS\nLize | belonging | PRIVATE_CIPHER_IN_FLOOR | scene | #2' },
+      { text: '=== FACTS\nLize | background | PRIVATE_CIPHER_IN_FLOOR | scene | #2' },
       {
         text: buildTaggedDirectorPlan({
           presentSlugs: ['frost', 'lize'],
@@ -2415,7 +2415,7 @@ describe('Player @ lines, multi-beat turns, and per-beat witnesses', () => {
     BlockRoleCharacter: 'Character',
     PrivateAwayLine: '*she hides the cipher in her boot*',
     PrivateAwayFragment: 'hides the cipher in her boot',
-    PrivateScribeFacts: '=== FACTS\nLize | hair | black, freshly dyed | scene | #1\nViola | belonging | hides the cipher in her boot | scene | #1',
+    PrivateScribeFacts: '=== FACTS\nLize | hair | black, freshly dyed | scene | #1\nViola | background | hides the cipher in her boot | scene | #1',
     PrivateSliceSituation: 'Quiet bedroom.',
     GlossaryTermBelladonna: 'Silver Belladonna',
     GlossaryDefBelladonna: 'A rare root stored in Viola satchel.',
@@ -25715,6 +25715,7 @@ describe(BOOK_PASS_ENGINE_SUITE.SuiteTitle, () => {
       };
 
       const realBookPass = new BookPassService({ store, client, scribeService });
+      const receivedBookPassOptions = [];
       const bookPassService = {
         /**
          * @returns {boolean}
@@ -25729,6 +25730,7 @@ describe(BOOK_PASS_ENGINE_SUITE.SuiteTitle, () => {
          */
         async runForScene(options) {
           orderLog.push(suite.StageBookPass);
+          receivedBookPassOptions.push(options);
           return await realBookPass.runForScene(options);
         },
       };
@@ -25752,6 +25754,7 @@ describe(BOOK_PASS_ENGINE_SUITE.SuiteTitle, () => {
       assert.equal(engine.getBookkeepingStatus(campaign.id).lastError, null);
 
       assert.deepEqual(orderLog, [suite.StageScribe, suite.StageBookPass]);
+      assert.equal(receivedBookPassOptions[suite.Zero].snapshotTurnId, moveResult.assistantTurn.id);
       assert.equal(store.getScribeBook(campaign.id).lastBookPassScene, suite.One);
       const closedThread = scribeService
         .loadState(campaign.id)

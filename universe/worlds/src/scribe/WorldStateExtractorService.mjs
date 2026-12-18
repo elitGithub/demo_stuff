@@ -341,11 +341,11 @@ export class WorldStateExtractorService {
       InvalidHolderKindSuffix: '"; expected character, npc, place, or storage.',
       HolderPrefixForbiddenPrefix: 'holder "',
       HolderPrefixForbiddenSuffix: '" must not start with place: or storage: when holderKind is character or npc.',
-      ContainerRequiredForStorage: 'container must be a non-empty string when holderKind is "storage".',
       ContainerForbiddenForNonStorage: 'container is only allowed when holderKind is "storage".',
       PlaceNameEmpty: 'holder must contain a non-empty place name when holderKind is "place".',
       StorageOwnerInvalid: 'holder must be an entity name without ":" or place:/storage: prefix when holderKind is "storage".',
-      StorageHolderInvalidPrefix: 'Invalid storage holder: ',
+      StorageHolderRefTooLongPrefix: 'Resolved storage holderRef exceeds maximum length of ',
+      StorageHolderLabelTooLongPrefix: 'Resolved storage holderLabel exceeds maximum length of ',
       InvalidCodeFormatPrefix: 'Invalid code format; expected ',
       InvalidCodeFormatSuffix: '.',
       UnknownItemCodePrefix: 'Unknown item code "',
@@ -741,10 +741,10 @@ export class WorldStateExtractorService {
       const outcome = await this.#validateWithRepair({
         rawText: completion.text,
         campaignId: cleanCampaignId,
-        mode: settings.Mode.Extract,
         requireTurnSeq: true,
         allowedTurnSeqs,
         entityContext: completion.contextData.entityContext,
+        scribeState: loaded.state,
         activeScopedCodes: completion.contextData.activeScopedCodes,
         finalModel,
         finalSampling,
@@ -801,14 +801,15 @@ export class WorldStateExtractorService {
         batchWarnings.push(`${messages.SkippedMissingWarningPrefix}${batchSkippedMissing}${messages.SkippedMissingWarningSuffix}`);
       }
 
+      const batchRejectedCount = outcome.rejectedOps.length + batchSkippedPinned + batchSkippedMissing;
+      this.#reportWarnings(cleanCampaignId, settings.Mode.Extract, batchWarnings, batchRejectedCount);
+
       totalAppliedCount += batchApplied;
-      totalRejectedCount += outcome.rejectedOps.length + batchSkippedPinned + batchSkippedMissing;
+      totalRejectedCount += batchRejectedCount;
       allWarnings.push(...batchWarnings);
       lastTurnSeq = batchLastSeq;
       cursor += batchTurns.length;
     }
-
-    this.#reportWarnings(cleanCampaignId, settings.Mode.Extract, allWarnings, totalRejectedCount);
 
     return Object.freeze({
       ran: true,
@@ -1042,10 +1043,10 @@ export class WorldStateExtractorService {
     const outcome = await this.#validateWithRepair({
       rawText: completion.text,
       campaignId: cleanCampaignId,
-      mode: settings.Mode.Audit,
       requireTurnSeq: false,
       allowedTurnSeqs: null,
       entityContext: contextData.entityContext,
+      scribeState: loaded.state,
       activeScopedCodes: contextData.activeScopedCodes,
       finalModel,
       finalSampling,
@@ -1420,7 +1421,7 @@ export class WorldStateExtractorService {
   }
 
   /**
-   * @param {{rawText: string, campaignId: string, mode: string, requireTurnSeq: boolean, allowedTurnSeqs: ReadonlySet<number> | null, entityContext: object, activeScopedCodes: Readonly<{items: readonly string[], relationships: readonly string[], pacts: readonly string[]}>, finalModel: string, finalSampling: object, systemPrompt: string, userPrompt: string, budget: object, repairLogContext: object, signal: AbortSignal | null}} options
+   * @param {{rawText: string, campaignId: string, requireTurnSeq: boolean, allowedTurnSeqs: ReadonlySet<number> | null, entityContext: object, scribeState: object | null, activeScopedCodes: Readonly<{items: readonly string[], relationships: readonly string[], pacts: readonly string[]}>, finalModel: string, finalSampling: object, systemPrompt: string, userPrompt: string, budget: object, repairLogContext: object, signal: AbortSignal | null}} options
    * @returns {Promise<Readonly<{validOps: readonly object[], rejectedOps: readonly object[], warnings: readonly string[]}>>}
    * @throws {RangeError | AbortError | Error}
    */
@@ -1432,6 +1433,7 @@ export class WorldStateExtractorService {
       requireTurnSeq: options.requireTurnSeq,
       allowedTurnSeqs: options.allowedTurnSeqs,
       entityContext: options.entityContext,
+      scribeState: options.scribeState,
       activeScopedCodes: options.activeScopedCodes,
     });
     const extraWarnings = [];
@@ -1481,6 +1483,7 @@ export class WorldStateExtractorService {
           requireTurnSeq: options.requireTurnSeq,
           allowedTurnSeqs: options.allowedTurnSeqs,
           entityContext: options.entityContext,
+          scribeState: options.scribeState,
           activeScopedCodes: options.activeScopedCodes,
         });
         if (repairedValidation.parseError !== null) {
@@ -1504,9 +1507,9 @@ export class WorldStateExtractorService {
 
   /**
    * @param {string} rawText
-   * @param {{campaignId: string, requireTurnSeq: boolean, allowedTurnSeqs: ReadonlySet<number> | null, entityContext: object, activeScopedCodes: Readonly<{items: readonly string[], relationships: readonly string[], pacts: readonly string[]}>}} context
+   * @param {{campaignId: string, requireTurnSeq: boolean, allowedTurnSeqs: ReadonlySet<number> | null, entityContext: object, scribeState: object | null, activeScopedCodes: Readonly<{items: readonly string[], relationships: readonly string[], pacts: readonly string[]}>}} context
    * @returns {Readonly<{parseError: string | null, validOps: readonly object[], rejectedOps: readonly object[]}>}
-   * @throws {TypeError}
+   * @throws {TypeError | RangeError}
    */
   #parseAndValidate(rawText, context) {
     const settings = WorldStateExtractorService.Settings;
@@ -1584,15 +1587,30 @@ export class WorldStateExtractorService {
     const relOps = settings.RelationshipOps;
     const pactOps = settings.PactOps;
 
-    for (let itemIndex = settings.Zero; itemIndex < rawItems.length; itemIndex += settings.One) {
-      const opPath = `${settings.TopLevelKeys.Items}[${itemIndex}]`;
-      const entry = rawItems[itemIndex];
-      const header = this.#validateOpHeader(entry, settings.AllowedItemKeysByOp, context);
-      if (header.error !== null) {
-        rejectedOps.push(Object.freeze({ path: opPath, reason: header.error }));
-        continue;
-      }
-      const { opName, turnSeq } = header;
+    const preparedItems = this.#prepareLaneEntries(
+      rawItems,
+      settings.TopLevelKeys.Items,
+      settings.AllowedItemKeysByOp,
+      context,
+      rejectedOps,
+    );
+    const preparedRelationships = this.#prepareLaneEntries(
+      rawRelationships,
+      settings.TopLevelKeys.Relationships,
+      settings.AllowedRelationshipKeysByOp,
+      context,
+      rejectedOps,
+    );
+    const preparedPacts = this.#prepareLaneEntries(
+      rawPacts,
+      settings.TopLevelKeys.Pacts,
+      settings.AllowedPactKeysByOp,
+      context,
+      rejectedOps,
+    );
+
+    for (const preparedItem of preparedItems) {
+      const { entry, opPath, opName, turnSeq } = preparedItem;
 
       if (opName === itemOps.Add) {
         const nameCheck = this.#validateRequiredString(entry.name, settings.FieldNames.Name, storeSettings.MaxNameLength);
@@ -1600,7 +1618,7 @@ export class WorldStateExtractorService {
           rejectedOps.push(Object.freeze({ path: opPath, reason: nameCheck.error }));
           continue;
         }
-        const holderCheck = this.#resolveOpHolder(entry, context.entityContext);
+        const holderCheck = this.#resolveOpHolder(entry, context.entityContext, context.scribeState);
         if (holderCheck.error !== null) {
           rejectedOps.push(Object.freeze({ path: opPath, reason: holderCheck.error }));
           continue;
@@ -1689,7 +1707,7 @@ export class WorldStateExtractorService {
       }
 
       if (opName === itemOps.Move) {
-        const holderCheck = this.#resolveOpHolder(entry, context.entityContext);
+        const holderCheck = this.#resolveOpHolder(entry, context.entityContext, context.scribeState);
         if (holderCheck.error !== null) {
           rejectedOps.push(Object.freeze({ path: opPath, reason: holderCheck.error }));
           continue;
@@ -1760,7 +1778,7 @@ export class WorldStateExtractorService {
             branchFailure = `${branchErrorPrefix}${branchKeyError}`;
             break;
           }
-          const branchHolderCheck = this.#resolveOpHolder(rawBranch, context.entityContext);
+          const branchHolderCheck = this.#resolveOpHolder(rawBranch, context.entityContext, context.scribeState);
           if (branchHolderCheck.error !== null) {
             branchFailure = `${branchErrorPrefix}${branchHolderCheck.error}`;
             break;
@@ -1908,12 +1926,15 @@ export class WorldStateExtractorService {
           rejectedOps.push(Object.freeze({ path: opPath, reason: targetCheck.error }));
           continue;
         }
+        const revealTarget = targetCheck.value.toLowerCase() === storeSettings.PublicKeyword
+          ? storeSettings.PublicKeyword
+          : this.#resolveEntityCanonical(targetCheck.value, context.entityContext, context.scribeState).storeToken;
         validOps.push(Object.freeze({
           turnSeq,
           delta: {
             type: deltaTypes.ItemReveal,
             code: existingItem.code,
-            target: targetCheck.value,
+            target: revealTarget,
           },
         }));
         continue;
@@ -1938,15 +1959,8 @@ export class WorldStateExtractorService {
       }));
     }
 
-    for (let relIndex = settings.Zero; relIndex < rawRelationships.length; relIndex += settings.One) {
-      const opPath = `${settings.TopLevelKeys.Relationships}[${relIndex}]`;
-      const entry = rawRelationships[relIndex];
-      const header = this.#validateOpHeader(entry, settings.AllowedRelationshipKeysByOp, context);
-      if (header.error !== null) {
-        rejectedOps.push(Object.freeze({ path: opPath, reason: header.error }));
-        continue;
-      }
-      const { opName, turnSeq } = header;
+    for (const preparedRel of preparedRelationships) {
+      const { entry, opPath, opName, turnSeq } = preparedRel;
 
       if (opName === relOps.Set) {
         const fromCheck = this.#validateRequiredString(entry.from, settings.FieldNames.From, storeSettings.MaxLabelLength);
@@ -1974,8 +1988,8 @@ export class WorldStateExtractorService {
           continue;
         }
 
-        const fromEntity = WorldStateEntityResolver.resolveEntity(fromCheck.value, context.entityContext);
-        const toEntity = WorldStateEntityResolver.resolveEntity(toCheck.value, context.entityContext);
+        const fromEntity = this.#resolveEntityCanonical(fromCheck.value, context.entityContext, context.scribeState);
+        const toEntity = this.#resolveEntityCanonical(toCheck.value, context.entityContext, context.scribeState);
         const existingRelationship = this.#store.worldState.getRelationshipByPair(
           context.campaignId,
           fromEntity.kind,
@@ -1996,8 +2010,8 @@ export class WorldStateExtractorService {
 
         const delta = {
           type: deltaTypes.RelationSet,
-          from: fromCheck.value,
-          to: toCheck.value,
+          from: fromEntity.storeToken,
+          to: toEntity.storeToken,
           stance: stanceCheck.value,
         };
         if (hiddenCheck.value !== null) {
@@ -2045,8 +2059,8 @@ export class WorldStateExtractorService {
           rejectedOps.push(Object.freeze({ path: opPath, reason: toCheck.error }));
           continue;
         }
-        const fromEntity = WorldStateEntityResolver.resolveEntity(fromCheck.value, context.entityContext);
-        const toEntity = WorldStateEntityResolver.resolveEntity(toCheck.value, context.entityContext);
+        const fromEntity = this.#resolveEntityCanonical(fromCheck.value, context.entityContext, context.scribeState);
+        const toEntity = this.#resolveEntityCanonical(toCheck.value, context.entityContext, context.scribeState);
         const pairKey = `${fromEntity.kind}${settings.Colon}${fromEntity.ref}${settings.PairArrow}${toEntity.kind}${settings.Colon}${toEntity.ref}`;
         const existingByPair = this.#store.worldState.getRelationshipByPair(
           context.campaignId,
@@ -2064,7 +2078,7 @@ export class WorldStateExtractorService {
         }
         resolvedIdentifier = existingByPair !== null
           ? { code: existingByPair.code }
-          : { from: fromCheck.value, to: toCheck.value };
+          : { from: fromEntity.storeToken, to: toEntity.storeToken };
       } else {
         rejectedOps.push(Object.freeze({ path: opPath, reason: messages.MissingRelationTarget }));
         continue;
@@ -2080,12 +2094,15 @@ export class WorldStateExtractorService {
           rejectedOps.push(Object.freeze({ path: opPath, reason: targetCheck.error }));
           continue;
         }
+        const revealTarget = targetCheck.value.toLowerCase() === storeSettings.PublicKeyword
+          ? storeSettings.PublicKeyword
+          : this.#resolveEntityCanonical(targetCheck.value, context.entityContext, context.scribeState).storeToken;
         validOps.push(Object.freeze({
           turnSeq,
           delta: {
             type: deltaTypes.RelationReveal,
             ...resolvedIdentifier,
-            target: targetCheck.value,
+            target: revealTarget,
           },
         }));
         continue;
@@ -2110,15 +2127,8 @@ export class WorldStateExtractorService {
       }));
     }
 
-    for (let pactIndex = settings.Zero; pactIndex < rawPacts.length; pactIndex += settings.One) {
-      const opPath = `${settings.TopLevelKeys.Pacts}[${pactIndex}]`;
-      const entry = rawPacts[pactIndex];
-      const header = this.#validateOpHeader(entry, settings.AllowedPactKeysByOp, context);
-      if (header.error !== null) {
-        rejectedOps.push(Object.freeze({ path: opPath, reason: header.error }));
-        continue;
-      }
-      const { opName, turnSeq } = header;
+    for (const preparedPact of preparedPacts) {
+      const { entry, opPath, opName, turnSeq } = preparedPact;
 
       if (opName === pactOps.Add) {
         const fromCheck = this.#validateRequiredString(entry.from, settings.FieldNames.From, storeSettings.MaxLabelLength);
@@ -2145,12 +2155,14 @@ export class WorldStateExtractorService {
           rejectedOps.push(Object.freeze({ path: opPath, reason: hiddenCheck.error }));
           continue;
         }
+        const fromEntity = this.#resolveEntityCanonical(fromCheck.value, context.entityContext, context.scribeState);
+        const toEntity = this.#resolveEntityCanonical(toCheck.value, context.entityContext, context.scribeState);
         validOps.push(Object.freeze({
           turnSeq,
           delta: {
             type: deltaTypes.PactAdd,
-            from: fromCheck.value,
-            to: toCheck.value,
+            from: fromEntity.storeToken,
+            to: toEntity.storeToken,
             summary: summaryCheck.value,
             hidden: hiddenCheck.value === true,
           },
@@ -2261,12 +2273,15 @@ export class WorldStateExtractorService {
           rejectedOps.push(Object.freeze({ path: opPath, reason: targetCheck.error }));
           continue;
         }
+        const revealTarget = targetCheck.value.toLowerCase() === storeSettings.PublicKeyword
+          ? storeSettings.PublicKeyword
+          : this.#resolveEntityCanonical(targetCheck.value, context.entityContext, context.scribeState).storeToken;
         validOps.push(Object.freeze({
           turnSeq,
           delta: {
             type: deltaTypes.PactReveal,
             code: existingPact.code,
-            target: targetCheck.value,
+            target: revealTarget,
           },
         }));
         continue;
@@ -2299,50 +2314,107 @@ export class WorldStateExtractorService {
   }
 
   /**
-   * @param {unknown} entry
+   * @param {ReadonlyArray<unknown>} rawEntries
+   * @param {string} laneKey
    * @param {Record<string, ReadonlyArray<string>>} allowedKeysByOp
    * @param {{requireTurnSeq: boolean, allowedTurnSeqs: ReadonlySet<number> | null}} context
-   * @returns {Readonly<{opName: string | null, turnSeq: number | null, error: string | null}>}
+   * @param {Array<object>} rejectedOps
+   * @returns {Array<{entry: Record<string, unknown>, opPath: string, opName: string, turnSeq: number | null, originalIndex: number}>}
    */
-  #validateOpHeader(entry, allowedKeysByOp, context) {
+  #prepareLaneEntries(rawEntries, laneKey, allowedKeysByOp, context, rejectedOps) {
     const settings = WorldStateExtractorService.Settings;
     const messages = settings.Messages;
-    if (!EncounterConfig.isPlainObject(entry)) {
-      return Object.freeze({ opName: null, turnSeq: null, error: messages.EntryNotObject });
-    }
-    if (typeof entry.op !== settings.Types.String || entry.op.trim().length === settings.Zero) {
-      return Object.freeze({ opName: null, turnSeq: null, error: messages.MissingOpField });
-    }
-    const opName = entry.op.trim().toLowerCase();
-    if (!Object.hasOwn(allowedKeysByOp, opName)) {
-      return Object.freeze({
-        opName: null,
-        turnSeq: null,
-        error: `${messages.UnsupportedOpPrefix}${entry.op}${messages.UnsupportedOpSuffix}`,
+    const prepared = [];
+    for (let entryIndex = settings.Zero; entryIndex < rawEntries.length; entryIndex += settings.One) {
+      const opPath = `${laneKey}[${entryIndex}]`;
+      const entry = rawEntries[entryIndex];
+      if (!EncounterConfig.isPlainObject(entry)) {
+        rejectedOps.push(Object.freeze({ path: opPath, reason: messages.EntryNotObject }));
+        continue;
+      }
+      if (typeof entry.op !== settings.Types.String || entry.op.trim().length === settings.Zero) {
+        rejectedOps.push(Object.freeze({ path: opPath, reason: messages.MissingOpField }));
+        continue;
+      }
+      const opName = entry.op.trim().toLowerCase();
+      if (!Object.hasOwn(allowedKeysByOp, opName)) {
+        rejectedOps.push(Object.freeze({
+          path: opPath,
+          reason: `${messages.UnsupportedOpPrefix}${entry.op}${messages.UnsupportedOpSuffix}`,
+        }));
+        continue;
+      }
+      const unknownKeyError = this.#findUnknownKeyError(entry, allowedKeysByOp[opName]);
+      if (unknownKeyError !== null) {
+        rejectedOps.push(Object.freeze({ path: opPath, reason: unknownKeyError }));
+        continue;
+      }
+      let turnSeq = null;
+      if (context.requireTurnSeq) {
+        if (
+          typeof entry.turnSeq !== settings.Types.Number ||
+          !Number.isSafeInteger(entry.turnSeq) ||
+          entry.turnSeq < settings.One ||
+          !context.allowedTurnSeqs.has(entry.turnSeq)
+        ) {
+          const validSeqList = [...context.allowedTurnSeqs].sort((left, right) => left - right).join(settings.CommaSpace);
+          rejectedOps.push(Object.freeze({
+            path: opPath,
+            reason: `${messages.InvalidTurnSeqPrefix}${validSeqList}${messages.InvalidTurnSeqSuffix}`,
+          }));
+          continue;
+        }
+        turnSeq = entry.turnSeq;
+      }
+      prepared.push({
+        entry,
+        opPath,
+        opName,
+        turnSeq,
+        originalIndex: entryIndex,
       });
     }
-    const unknownKeyError = this.#findUnknownKeyError(entry, allowedKeysByOp[opName]);
-    if (unknownKeyError !== null) {
-      return Object.freeze({ opName: null, turnSeq: null, error: unknownKeyError });
-    }
-    let turnSeq = null;
     if (context.requireTurnSeq) {
-      if (
-        typeof entry.turnSeq !== settings.Types.Number ||
-        !Number.isSafeInteger(entry.turnSeq) ||
-        entry.turnSeq < settings.One ||
-        !context.allowedTurnSeqs.has(entry.turnSeq)
-      ) {
-        const validSeqList = [...context.allowedTurnSeqs].sort((left, right) => left - right).join(settings.CommaSpace);
-        return Object.freeze({
-          opName: null,
-          turnSeq: null,
-          error: `${messages.InvalidTurnSeqPrefix}${validSeqList}${messages.InvalidTurnSeqSuffix}`,
-        });
-      }
-      turnSeq = entry.turnSeq;
+      prepared.sort((left, right) => {
+        if (left.turnSeq !== right.turnSeq) {
+          return left.turnSeq - right.turnSeq;
+        }
+        return left.originalIndex - right.originalIndex;
+      });
     }
-    return Object.freeze({ opName, turnSeq, error: null });
+    return prepared;
+  }
+
+  /**
+   * @param {string} rawName
+   * @param {{characters: ReadonlyArray<object>, encounterNpcs: ReadonlyArray<object>, subjects: ReadonlyArray<object>}} entityContext
+   * @param {object | null} scribeState
+   * @returns {Readonly<{kind: string, ref: string, label: string, storeToken: string}>}
+   * @throws {TypeError | RangeError}
+   */
+  #resolveEntityCanonical(rawName, entityContext, scribeState) {
+    let resolved = WorldStateEntityResolver.resolveEntity(rawName, entityContext);
+    if (resolved.kind === EntityRefKind.Subject) {
+      const promoted = WorldStateRoster.resolveSubjectIdToEntityRef(resolved.ref, {
+        state: scribeState,
+        characters: entityContext.characters,
+        encounterNpcs: entityContext.encounterNpcs,
+        subjects: entityContext.subjects,
+      });
+      if (promoted.kind !== EntityRefKind.Subject) {
+        resolved = promoted;
+      }
+    }
+    const storeToken =
+      resolved.kind === EntityRefKind.Character || resolved.kind === EntityRefKind.Npc
+        ? resolved.ref
+        : resolved.label;
+    return Object.freeze({
+      kind: resolved.kind,
+      ref: resolved.ref,
+      label: resolved.label,
+      storeToken,
+    });
   }
 
   /**
@@ -2363,11 +2435,14 @@ export class WorldStateExtractorService {
   /**
    * @param {Record<string, unknown>} entry
    * @param {object} entityContext
+   * @param {object | null} scribeState
    * @returns {Readonly<{holder: Readonly<{holderKind: string, holderRef: string, holderLabel: string}> | null, error: string | null}>}
+   * @throws {TypeError | RangeError}
    */
-  #resolveOpHolder(entry, entityContext) {
+  #resolveOpHolder(entry, entityContext, scribeState) {
     const settings = WorldStateExtractorService.Settings;
     const storeSettings = WorldStateStore.Settings;
+    const resolverSettings = WorldStateEntityResolver.Settings;
     const types = settings.Types;
     const messages = settings.Messages;
 
@@ -2404,7 +2479,7 @@ export class WorldStateExtractorService {
           error: `${messages.HolderPrefixForbiddenPrefix}${cleanHolder}${messages.HolderPrefixForbiddenSuffix}`,
         });
       }
-      const resolvedEntity = WorldStateEntityResolver.resolveEntity(cleanHolder, entityContext);
+      const resolvedEntity = this.#resolveEntityCanonical(cleanHolder, entityContext, scribeState);
       const mappedKind = resolvedEntity.kind === EntityRefKind.Character
         ? ItemHolderKind.Character
         : ItemHolderKind.Npc;
@@ -2448,18 +2523,35 @@ export class WorldStateExtractorService {
       storeSettings.MaxLabelLength,
     );
     if (containerCheck.error !== null) {
-      return Object.freeze({ holder: null, error: messages.ContainerRequiredForStorage });
+      return Object.freeze({ holder: null, error: containerCheck.error });
     }
-    try {
-      const resolvedStorage = WorldStateEntityResolver.resolveHolder(
-        `${settings.StoragePrefix}${cleanHolder}${settings.Colon}${containerCheck.value}`,
-        entityContext,
-      );
-      return Object.freeze({ holder: resolvedStorage, error: null });
-    } catch (resolveErr) {
-      const detail = resolveErr instanceof Error ? resolveErr.message : String(resolveErr);
-      return Object.freeze({ holder: null, error: `${messages.StorageHolderInvalidPrefix}${detail}` });
+    const resolvedOwner = this.#resolveEntityCanonical(cleanHolder, entityContext, scribeState);
+    const containerSlug = WorldStateEntityResolver.normalizeSlug(containerCheck.value);
+    const safeContainerSlug = containerSlug.length > settings.Zero
+      ? containerSlug
+      : resolverSettings.FallbackSlug;
+    const holderRef = `${WorldStateEntityResolver.ownerPrefixForEntity(resolvedOwner.kind, resolvedOwner.ref)}${safeContainerSlug}`;
+    const holderLabel = `${resolvedOwner.label}${resolverSettings.OpenContainer}${containerCheck.value}${resolverSettings.CloseContainer}`;
+    if (Array.from(holderRef).length > storeSettings.MaxRefLength) {
+      return Object.freeze({
+        holder: null,
+        error: `${messages.StorageHolderRefTooLongPrefix}${storeSettings.MaxRefLength}${messages.MaxLengthSuffix}`,
+      });
     }
+    if (Array.from(holderLabel).length > storeSettings.MaxLabelLength) {
+      return Object.freeze({
+        holder: null,
+        error: `${messages.StorageHolderLabelTooLongPrefix}${storeSettings.MaxLabelLength}${messages.MaxLengthSuffix}`,
+      });
+    }
+    return Object.freeze({
+      holder: Object.freeze({
+        holderKind: ItemHolderKind.Storage,
+        holderRef,
+        holderLabel,
+      }),
+      error: null,
+    });
   }
 
   /**

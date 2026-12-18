@@ -1,7 +1,7 @@
 # RP #37 — World-State Pipeline Redesign Implementation Plan
 
 Date: 2026-12-18
-Status: Approved (2026-12-18) — Task 1 Done; Task 2 review complete (Fix Round 1 proposed); Tasks 3–4 pending
+Status: Approved (2026-12-18) — Tasks 1–2 Done (Task 2 commit-ready); Tasks 3–4 pending
 Design Spec: `docs/superpowers/specs/2026-12-18-world-state-pipeline-redesign-design.md` (Approved 2026-12-18)
 Ledgers: `docs/RP-TUNING-LEDGER.md` (`RP #37`), `docs/MAJOR-TASKS-LEDGER.md`, `docs/GAMEPLAY-FINDINGS-LEDGER.md` (`GF-09`)
 
@@ -68,7 +68,7 @@ Ledgers: `docs/RP-TUNING-LEDGER.md` (`RP #37`), `docs/MAJOR-TASKS-LEDGER.md`, `d
 
 ## Task 2 — Dedicated `WorldStateExtractorService` (`extractPendingTurns` + `auditScene`), `TurnEngine` Bookkeeping & `server.mjs` Wiring
 
-**Status:** Review complete — NOT commit-ready; Fix Round 1 proposed (2026-12-18)
+**Status:** Done (2026-12-18 — Fix Round 1 scoped re-review: 0 defects, `2650/2650` pass + 1 pre-existing skip, `0` audit hits; commit-ready)
 - **Adversarial review findings (verified against code):**
   - **[High] Cast-linked Scribe subject alias/label misresolution (`src/scribe/WorldStateExtractorService.mjs:1977-2458`):** `WorldStateEntityResolver.resolveEntity` does not check `character.scribeSubjectId`, so Cast-linked subject names/aliases printed by `WorldStateRoster` (`"Frost"`, `"Stormcrown"`) resolve to `subject:S#` / `holderKind: "npc"` instead of `character:<id>`, bypassing pinned-relationship checks and creating duplicate relationship/item/pact rows.
   - **[Medium] Out-of-order same-batch validation (`src/scribe/WorldStateExtractorService.mjs:1587-2292` vs `766-792`):** `#parseAndValidate` validates items/relationships/pacts in raw JSON array order rather than ascending `turnSeq` execution order, allowing `split`/`move` at `turnSeq: 2` + `remove` at `turnSeq: 1` to mutate a destroyed item, and falsely rejecting valid `remove` (`turnSeq: 2`) + `move` (`turnSeq: 1`) or `reveal` (`turnSeq: 2`) + `set` (`turnSeq: 1`).

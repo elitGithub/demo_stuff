@@ -4,6 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { ReplyLogAction } from '../src/openrouter/ReplyLogAction.mjs';
+import { ScribeLogCore } from '../src/scribe/ScribeLogCore.mjs';
+import { ScribeReplay } from '../src/scribe/ScribeReplay.mjs';
 import { ScribeService } from '../src/scribe/ScribeService.mjs';
 import { WorldStateExtractorService } from '../src/scribe/WorldStateExtractorService.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
@@ -154,6 +156,20 @@ const Suite = Object.freeze({
   InactiveWarningFragment: 'consumed',
   EndedWarningFragment: 'ended',
   ZeroNumber: 0,
+  Six: 6,
+  Ten: 10,
+  LongContainerLen: 170,
+  OverMaxContainerLen: 205,
+  ContainerFillChar: 'v',
+  LinkedSubjectId: 'S5',
+  LinkedSubjectAlias: 'Stormcrown',
+  LinkedSubjectShortAlias: 'Frost',
+  StorageRefOverflowFragment: 'holderRef exceeds maximum length',
+  ContainerMaxLengthFragment: 'exceeds maximum length of 200',
+  BatchTwoBoom: 'Batch 2 upstream transport error.',
+  ChronoStance: 'Respects her steadiness under pressure.',
+  ChronoPathItemZero: 'items[0]',
+  ChronoPathRelOne: 'relationships[1]',
 });
 
 const tempDirs = [];
@@ -1394,6 +1410,448 @@ describe('WorldStateExtractorService validation, CRUD, repair, budget, truncatio
         () => truncAuditExtractor.auditScene({ campaignId: world.campaign.id, sceneNumber: Suite.One }),
         Suite.Errors.TruncatedAudit,
       );
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('promotes Cast-linked Scribe subject aliases to canonical character refs across items, storage, pinned relations, pacts, and reveals', async () => {
+    const world = createSeededWorld();
+    try {
+      const pairOne = addTurnPair(world.store, world.campaign.id, world, {
+        userText: Suite.Turns.UserOne,
+        assistantText: Suite.Turns.AssistantOne,
+      });
+
+      const bookLog = ScribeLogCore.create();
+      const emptyState = ScribeReplay.run(bookLog, []);
+      const synced = ScribeLogCore.syncCharacterSubject(bookLog, emptyState, {
+        subjectId: Suite.LinkedSubjectId,
+        name: Suite.LinkedSubjectShortAlias,
+        aliases: [Suite.LinkedSubjectAlias],
+      });
+      world.store.saveScribeBook(world.campaign.id, {
+        bookJson: JSON.stringify(bookLog),
+        lastTurnSeq: Suite.Zero,
+        dirty: false,
+      });
+      world.store.updateCharacter(world.campaign.id, world.frost.id, {
+        scribeSubjectId: synced.subjectId,
+      });
+
+      const hiddenItem = world.store.worldState.createItem(world.campaign.id, {
+        name: Suite.Items.Lantern,
+        holderKind: ItemHolderKind.Character,
+        holderRef: world.lysandra.id,
+        holderLabel: world.lysandra.name,
+        visibility: WorldStateVisibility.Hidden,
+      });
+      world.store.worldState.upsertRelationship(world.campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: world.lysandra.id,
+        fromLabel: world.lysandra.name,
+        toKind: EntityRefKind.Character,
+        toRef: world.frost.id,
+        toLabel: world.frost.name,
+        stance: Suite.Relationships.PinnedStance,
+        pinned: true,
+      });
+
+      const aliasPayload = JSON.stringify({
+        items: [
+          {
+            op: WorldStateExtractorService.Settings.ItemOps.Add,
+            turnSeq: pairOne.userTurn.seq,
+            name: Suite.Items.VaultLedgers,
+            holderKind: ItemHolderKind.Character,
+            holder: Suite.LinkedSubjectAlias,
+          },
+          {
+            op: WorldStateExtractorService.Settings.ItemOps.Add,
+            turnSeq: pairOne.userTurn.seq,
+            name: Suite.Items.Silver,
+            holderKind: ItemHolderKind.Storage,
+            holder: Suite.LinkedSubjectShortAlias,
+            container: Suite.Items.VoidContainer,
+            quantityText: Suite.Items.InitialSilverQty,
+          },
+          {
+            op: WorldStateExtractorService.Settings.ItemOps.Reveal,
+            turnSeq: pairOne.assistantTurn.seq,
+            code: hiddenItem.code,
+            target: Suite.LinkedSubjectAlias,
+          },
+        ],
+        relationships: [
+          {
+            op: WorldStateExtractorService.Settings.RelationshipOps.Set,
+            turnSeq: pairOne.assistantTurn.seq,
+            from: Suite.CompanionName,
+            to: Suite.LinkedSubjectAlias,
+            stance: Suite.Relationships.UpdatedStance,
+          },
+        ],
+        pacts: [
+          {
+            op: WorldStateExtractorService.Settings.PactOps.Add,
+            turnSeq: pairOne.assistantTurn.seq,
+            from: Suite.LinkedSubjectAlias,
+            to: Suite.CompanionName,
+            summary: Suite.Pacts.InitialSummary,
+          },
+        ],
+      });
+
+      const repairedWithoutPinnedRel = JSON.stringify({
+        items: [
+          {
+            op: WorldStateExtractorService.Settings.ItemOps.Add,
+            turnSeq: pairOne.userTurn.seq,
+            name: Suite.Items.VaultLedgers,
+            holderKind: ItemHolderKind.Character,
+            holder: Suite.LinkedSubjectAlias,
+          },
+          {
+            op: WorldStateExtractorService.Settings.ItemOps.Add,
+            turnSeq: pairOne.userTurn.seq,
+            name: Suite.Items.Silver,
+            holderKind: ItemHolderKind.Storage,
+            holder: Suite.LinkedSubjectShortAlias,
+            container: Suite.Items.VoidContainer,
+            quantityText: Suite.Items.InitialSilverQty,
+          },
+          {
+            op: WorldStateExtractorService.Settings.ItemOps.Reveal,
+            turnSeq: pairOne.assistantTurn.seq,
+            code: hiddenItem.code,
+            target: Suite.LinkedSubjectAlias,
+          },
+        ],
+        relationships: [],
+        pacts: [
+          {
+            op: WorldStateExtractorService.Settings.PactOps.Add,
+            turnSeq: pairOne.assistantTurn.seq,
+            from: Suite.LinkedSubjectAlias,
+            to: Suite.CompanionName,
+            summary: Suite.Pacts.InitialSummary,
+          },
+        ],
+      });
+
+      const { client, calls } = createFakeClient([aliasPayload, repairedWithoutPinnedRel], { store: world.store });
+      const extractor = new WorldStateExtractorService({
+        store: world.store,
+        client,
+        scribeService: world.scribeService,
+      });
+
+      const result = await extractor.extractPendingTurns({ campaignId: world.campaign.id });
+      assert.equal(calls.length, Suite.Two);
+      assert.equal(calls[Suite.One].messages[Suite.One].content.includes(Suite.PinnedWarningFragment), true);
+      assert.equal(result.appliedCount, Suite.Four);
+      assert.equal(result.rejectedCount, Suite.Zero);
+
+      const allRelationships = world.store.worldState.listRelationships(world.campaign.id).relationships;
+      assert.equal(allRelationships.length, Suite.One);
+      assert.equal(allRelationships[Suite.Zero].stance, Suite.Relationships.PinnedStance);
+
+      const allItems = world.store.worldState.listItems(world.campaign.id, { status: ItemStatus.Active }).items;
+      const ledgers = allItems.find((item) => item.name === Suite.Items.VaultLedgers);
+      assert.equal(ledgers.holderKind, ItemHolderKind.Character);
+      assert.equal(ledgers.holderRef, world.frost.id);
+      assert.equal(ledgers.holderLabel, world.frost.name);
+
+      const silver = allItems.find((item) => item.name === Suite.Items.Silver);
+      assert.equal(silver.holderKind, ItemHolderKind.Storage);
+      assert.equal(silver.holderRef, `${EntityRefKind.Character}:${world.frost.id}:${Suite.Items.VoidContainer}`);
+      assert.equal(silver.holderLabel, `${world.frost.name} (${Suite.Items.VoidContainer})`);
+
+      const revealedLantern = world.store.worldState.getItem(world.campaign.id, hiddenItem.code);
+      assert.equal(
+        revealedLantern.knowers.some(
+          (knower) => knower.knowerKind === EntityRefKind.Character && knower.knowerRef === world.frost.id,
+        ),
+        true,
+      );
+
+      const pacts = world.store.worldState.listPacts(world.campaign.id, { status: PactStatus.Active }).pacts;
+      assert.equal(pacts.length, Suite.One);
+      assert.equal(pacts[Suite.Zero].fromKind, EntityRefKind.Character);
+      assert.equal(pacts[Suite.Zero].fromRef, world.frost.id);
+      assert.equal(pacts[Suite.Zero].fromLabel, world.frost.name);
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('validates out-of-order turnSeq ops chronologically while preserving original opPath diagnostics', async () => {
+    const world = createSeededWorld();
+    try {
+      const pairOne = addTurnPair(world.store, world.campaign.id, world, {
+        userText: Suite.Turns.UserOne,
+        assistantText: Suite.Turns.AssistantOne,
+      });
+      const itemOne = world.store.worldState.createItem(world.campaign.id, {
+        name: Suite.Items.Silver,
+        quantityText: Suite.Items.InitialSilverQty,
+        holderKind: ItemHolderKind.Character,
+        holderRef: world.frost.id,
+        holderLabel: world.frost.name,
+      });
+
+      const invalidChronology = JSON.stringify({
+        items: [
+          {
+            op: WorldStateExtractorService.Settings.ItemOps.Split,
+            turnSeq: pairOne.assistantTurn.seq,
+            code: itemOne.code,
+            remaining: Suite.ZeroNumber,
+            branches: [
+              {
+                holderKind: ItemHolderKind.Character,
+                holder: Suite.CompanionName,
+                quantityText: Suite.Items.SplitBranchOneQty,
+              },
+            ],
+          },
+          {
+            op: WorldStateExtractorService.Settings.ItemOps.Remove,
+            turnSeq: pairOne.userTurn.seq,
+            code: itemOne.code,
+            status: ItemStatus.Destroyed,
+            reason: Suite.Items.RemovedReason,
+          },
+        ],
+        relationships: [
+          {
+            op: WorldStateExtractorService.Settings.RelationshipOps.Set,
+            turnSeq: pairOne.assistantTurn.seq,
+            from: Suite.PlayerName,
+            to: Suite.CompanionName,
+            stance: Suite.ChronoStance,
+            hidden: true,
+          },
+          {
+            op: WorldStateExtractorService.Settings.RelationshipOps.Reveal,
+            turnSeq: pairOne.userTurn.seq,
+            from: Suite.PlayerName,
+            to: Suite.CompanionName,
+            target: Suite.WitnessName,
+          },
+        ],
+        pacts: [],
+      });
+
+      const validOutOfOrderChronology = JSON.stringify({
+        items: [
+          {
+            op: WorldStateExtractorService.Settings.ItemOps.Remove,
+            turnSeq: pairOne.assistantTurn.seq,
+            code: itemOne.code,
+            status: ItemStatus.Destroyed,
+            reason: Suite.Items.RemovedReason,
+          },
+          {
+            op: WorldStateExtractorService.Settings.ItemOps.Move,
+            turnSeq: pairOne.userTurn.seq,
+            code: itemOne.code,
+            holderKind: ItemHolderKind.Character,
+            holder: Suite.CompanionName,
+          },
+        ],
+        relationships: [
+          {
+            op: WorldStateExtractorService.Settings.RelationshipOps.Reveal,
+            turnSeq: pairOne.assistantTurn.seq,
+            from: Suite.PlayerName,
+            to: Suite.CompanionName,
+            target: Suite.WitnessName,
+          },
+          {
+            op: WorldStateExtractorService.Settings.RelationshipOps.Set,
+            turnSeq: pairOne.userTurn.seq,
+            from: Suite.PlayerName,
+            to: Suite.CompanionName,
+            stance: Suite.ChronoStance,
+            hidden: true,
+          },
+        ],
+        pacts: [],
+      });
+
+      const { client, calls } = createFakeClient([invalidChronology, validOutOfOrderChronology], { store: world.store });
+      const extractor = new WorldStateExtractorService({
+        store: world.store,
+        client,
+        scribeService: world.scribeService,
+      });
+
+      const result = await extractor.extractPendingTurns({ campaignId: world.campaign.id });
+      assert.equal(calls.length, Suite.Two);
+      const repairPrompt = calls[Suite.One].messages[Suite.One].content;
+      assert.equal(repairPrompt.includes(Suite.ChronoPathItemZero), true);
+      assert.equal(repairPrompt.includes(Suite.ChronoPathRelOne), true);
+      assert.equal(result.appliedCount, Suite.Four);
+      assert.equal(result.rejectedCount, Suite.Zero);
+      assert.equal(result.warnings.length, Suite.Zero);
+
+      const finalItem = world.store.worldState.getItem(world.campaign.id, itemOne.code);
+      assert.equal(finalItem.holderRef, world.lysandra.id);
+      assert.equal(finalItem.status, ItemStatus.Destroyed);
+
+      const finalRelation = world.store.worldState.getRelationshipByPair(
+        world.campaign.id,
+        EntityRefKind.Character,
+        world.frost.id,
+        EntityRefKind.Character,
+        world.lysandra.id,
+      );
+      assert.equal(finalRelation.stance, Suite.ChronoStance);
+      assert.equal(finalRelation.knowers.some((knower) => knower.knowerRef === world.collette.id), true);
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('rejects oversized storage holderRef and oversized container into FormatRepair instead of crashing SQLite', async () => {
+    const world = createSeededWorld();
+    try {
+      const pairOne = addTurnPair(world.store, world.campaign.id, world, {
+        userText: Suite.Turns.UserOne,
+        assistantText: Suite.Turns.AssistantOne,
+      });
+      const longContainer = Suite.ContainerFillChar.repeat(Suite.LongContainerLen);
+      const overMaxContainer = Suite.ContainerFillChar.repeat(Suite.OverMaxContainerLen);
+
+      const overflowReply = JSON.stringify({
+        items: [
+          {
+            op: WorldStateExtractorService.Settings.ItemOps.Add,
+            turnSeq: pairOne.userTurn.seq,
+            name: Suite.Items.Silver,
+            holderKind: ItemHolderKind.Storage,
+            holder: Suite.PlayerName,
+            container: longContainer,
+          },
+          {
+            op: WorldStateExtractorService.Settings.ItemOps.Add,
+            turnSeq: pairOne.assistantTurn.seq,
+            name: Suite.Items.Lantern,
+            holderKind: ItemHolderKind.Storage,
+            holder: Suite.PlayerName,
+            container: overMaxContainer,
+          },
+        ],
+        relationships: [],
+        pacts: [],
+      });
+
+      const repairedReply = JSON.stringify({
+        items: [
+          {
+            op: WorldStateExtractorService.Settings.ItemOps.Add,
+            turnSeq: pairOne.userTurn.seq,
+            name: Suite.Items.Silver,
+            holderKind: ItemHolderKind.Storage,
+            holder: Suite.PlayerName,
+            container: Suite.Items.VoidContainer,
+          },
+        ],
+        relationships: [],
+        pacts: [],
+      });
+
+      const { client, calls } = createFakeClient([overflowReply, repairedReply], { store: world.store });
+      const extractor = new WorldStateExtractorService({
+        store: world.store,
+        client,
+        scribeService: world.scribeService,
+      });
+
+      const result = await extractor.extractPendingTurns({ campaignId: world.campaign.id });
+      assert.equal(calls.length, Suite.Two);
+      const repairPrompt = calls[Suite.One].messages[Suite.One].content;
+      assert.equal(repairPrompt.includes(Suite.StorageRefOverflowFragment), true);
+      assert.equal(repairPrompt.includes(Suite.ContainerMaxLengthFragment), true);
+      assert.equal(result.appliedCount, Suite.One);
+      assert.equal(result.rejectedCount, Suite.Zero);
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('logs Batch 1 rejected-op warnings immediately when Batch 2 throws on a multi-batch extract', async () => {
+    const world = createSeededWorld();
+    try {
+      for (let pairIndex = Suite.Zero; pairIndex < Suite.Six; pairIndex += Suite.One) {
+        addTurnPair(world.store, world.campaign.id, world, {
+          userText: Suite.Turns.UserOne,
+          assistantText: Suite.Turns.AssistantOne,
+        });
+      }
+
+      const batchOnePartial = JSON.stringify({
+        items: [
+          {
+            op: WorldStateExtractorService.Settings.ItemOps.Add,
+            turnSeq: Suite.One,
+            name: Suite.Items.Lantern,
+            holderKind: ItemHolderKind.Character,
+            holder: Suite.PlayerName,
+          },
+          {
+            op: WorldStateExtractorService.Settings.ItemOps.Move,
+            turnSeq: Suite.Two,
+            code: Suite.Codes.ItemUnknown,
+            holderKind: ItemHolderKind.Character,
+            holder: Suite.CompanionName,
+          },
+        ],
+        relationships: [],
+        pacts: [],
+      });
+
+      let callCount = Suite.Zero;
+      const throwingSecondBatchClient = {
+        /**
+         * @returns {Promise<object>}
+         * @throws {Error}
+         */
+        async complete() {
+          callCount += Suite.One;
+          if (callCount <= Suite.Two) {
+            return {
+              text: batchOnePartial,
+              truncated: false,
+              spendId: `${Suite.FakeSpendPrefix}${callCount}`,
+              usage: {
+                promptTokens: Suite.SmallPromptTokens,
+                completionTokens: Suite.SmallCompletionTokens,
+                costUsd: Suite.SmallCostUsd,
+              },
+            };
+          }
+          throw new Error(Suite.BatchTwoBoom);
+        },
+      };
+
+      const { serverLog, warnings } = createFakeServerLog();
+      const extractor = new WorldStateExtractorService({
+        store: world.store,
+        client: throwingSecondBatchClient,
+        scribeService: world.scribeService,
+        serverLog,
+      });
+
+      await assert.rejects(
+        () => extractor.extractPendingTurns({ campaignId: world.campaign.id }),
+        new RegExp(Suite.BatchTwoBoom),
+      );
+      assert.equal(world.store.getCampaign(world.campaign.id).worldStateLastTurnSeq, Suite.Ten);
+      assert.equal(warnings.length, Suite.One);
+      assert.equal(warnings[Suite.Zero].scope, WorldStateExtractorService.Settings.LogScope.RejectedOps);
+      assert.equal(warnings[Suite.Zero].fields.rejectedCount, Suite.One);
     } finally {
       world.store.close();
     }

@@ -26,6 +26,7 @@ import { ScribeRepairFeedback } from '../src/scribe/ScribeRepairFeedback.mjs';
 import { ScribeReplay } from '../src/scribe/ScribeReplay.mjs';
 import { ScribeService } from '../src/scribe/ScribeService.mjs';
 import { ScribeText } from '../src/scribe/ScribeText.mjs';
+import { ScribeWorldStateBridge } from '../src/scribe/ScribeWorldStateBridge.mjs';
 import { AbortError } from '../src/store/AbortError.mjs';
 import { CharacterCard } from '../src/store/CharacterCard.mjs';
 import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
@@ -6571,13 +6572,13 @@ const BudgetSuite = Object.freeze({
   TurnChars: 700,
   ExpectedScribeSettings: Object.freeze({
     MaxBatchTurns: 20,
-    MaxOutputTokens: 2500,
-    MaxReasoningHeadroom: 2000,
+    MaxOutputTokens: 6500,
+    MaxReasoningHeadroom: 8000,
     AbortMessage: ScribeService.Settings.AbortMessage,
     ReadResultStatus: 'read',
     RepairLines: Object.freeze([
       'Your previous response did not follow the required pipe-delimited block format.',
-      'Re-output strictly using === SUBJECTS, === NAMES, === FACTS, === CHANGES, === TOLD, === NIGHTS, === THREADS blocks.',
+      'Re-output strictly using === SUBJECTS, === NAMES, === FACTS, === CHANGES, === TOLD, === NIGHTS, === THREADS, === ITEMS, === RELATIONS, === PACTS blocks.',
       'If there are no entries for a section, omit it or write (none). Do not include prose explanations.',
     ]),
     TraitCategory: 'trait',
@@ -18193,17 +18194,17 @@ describe(CONCEALMENT_D1_SUITE.SuiteName, () => {
 });
 
 const TASK_D2_PEDANT_SCRIBE_SUITE = Object.freeze({
-  SuiteName: 'Task D2: Pedant DOES NOT KNOW scoping, 5500 headroom cap, and Scribe 2500/2000 logic budget',
+  SuiteName: 'Task D2: Pedant DOES NOT KNOW scoping, 5500 headroom cap, and Scribe 6500/8000 logic budget',
   TestPedantScopingAndHeadroom: 'excludes absent unmentioned NPC hidden facts (Tralliska the Gray) from DOES NOT KNOW while keeping present subject hidden facts and passing maxReasoningHeadroom 4000',
-  TestScribeLogicCaps: 'caps ScribeService updateMemory, tellPreview, and FormatRepair at maxTokens 2500 and maxReasoningHeadroom 2000 even when replyReserve is 10500',
+  TestScribeLogicCaps: 'caps ScribeService updateMemory, tellPreview, and FormatRepair at maxTokens 6500 and maxReasoningHeadroom 8000 even when replyReserve is 10500',
   Zero: 0,
   One: 1,
   Two: 2,
   Three: 3,
   ProseReplyReserve: 10500,
-  ExpectedScribeMaxTokens: 2500,
-  ExpectedScribeHeadroom: 2000,
-  ExpectedScribeLowTotal: 4500,
+  ExpectedScribeMaxTokens: 6500,
+  ExpectedScribeHeadroom: 8000,
+  ExpectedScribeLowTotal: 10500,
   ExpectedPedantMaxTokens: 1500,
   ExpectedPedantHeadroom: 4000,
   ExpectedPedantLowTotal: 5500,
@@ -22014,6 +22015,247 @@ describe(RP36_TASK2_SCRIBE_SUITE.SuiteName, () => {
       } finally {
         relStore.close();
       }
+    } finally {
+      store.close();
+    }
+  });
+});
+
+const RP36_TASK2_FIX_SUITE = Object.freeze({
+  SuiteName: 'RP #36 Task 2: Fix Round Coverage (Bridge Validation, Pagination/Storage, Tight Migrated Hint, Out-of-Batch Citation)',
+  TestBridgeValidation: 'rejects unknown keys, symbol keys, and non-plain options with TypeError on ScribeWorldStateBridge helpers',
+  TestBridgePaginationAndStorage: 'paginates beyond MaxPageSize (205 items) and scopes storage holders strictly to present owners',
+  TestTightBudgetMigratedFallback: 'preserves MigratedCategoryHint on tight-budget fallback when it fits and falls back to baseLines when even it overflows',
+  TestOutOfBatchStructuredCitation: 'refuses structured deltas citing turn numbers outside batchTurns with Reason.Citation without mutating WorldStateStore',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  TotalPaginatedItems: 205,
+  ItemCode205: 'I205',
+  ItemNamePrefix: 'Paginated Relic #',
+  PresentStorageItemName: 'Rowan Void Satchel Crystal',
+  AbsentStorageItemName: 'Vesper Distant Vault Ruby',
+  StoragePrefix: 'character:',
+  PackSuffix: ':pack',
+  VaultSuffix: ':vault',
+  PackLabelSuffix: ' (pack)',
+  VaultLabelSuffix: ' (vault)',
+  UnknownPlaceLocation: 'Attic',
+  SymbolOptionKey: Symbol('bridgeBadKey'),
+  BaseLine: 'Re-output strictly using valid pipe-delimited blocks.',
+  SystemPrompt: 'SYSTEM',
+  OriginalPrompt: 'USER',
+  EmptyText: '',
+  FactsBlock: 'FACTS',
+  LongRejectedLinePrefix: 'Rowan | belonging | ',
+  LongRejectedPadding: 'ornate brass compass with engraved harbor coordinates ',
+  LongRejectedRepeat: 8,
+  LongRejectedCitationSuffix: ' | #1',
+  ForbiddenCategories: Object.freeze(['belonging', 'relation']),
+  OutOfBatchStructuredReply: [
+    '=== ITEMS',
+    'ADD | Ghost Lantern | holder: Rowan | lantern from nonexistent turn | #99',
+  ].join('\n'),
+});
+
+describe(RP36_TASK2_FIX_SUITE.SuiteName, () => {
+  it(RP36_TASK2_FIX_SUITE.TestBridgeValidation, () => {
+    const suite = RP36_TASK2_FIX_SUITE;
+    const { store, campaign } = createBudgetCampaign();
+    try {
+      assert.throws(
+        () => ScribeWorldStateBridge.buildScopedWorldStateText({
+          store,
+          campaignId: campaign.id,
+          sceneLocation: suite.UnknownPlaceLocation,
+        }),
+        TypeError,
+      );
+      assert.throws(
+        () => ScribeWorldStateBridge.buildScopedWorldStateText({
+          store,
+          campaignId: campaign.id,
+          [suite.SymbolOptionKey]: true,
+        }),
+        TypeError,
+      );
+      assert.throws(() => ScribeWorldStateBridge.buildScopedWorldStateText(null), TypeError);
+      assert.throws(() => ScribeWorldStateBridge.buildScopedWorldStateText([]), TypeError);
+
+      assert.throws(
+        () => ScribeWorldStateBridge.collectSceneAttendees({
+          turns: [],
+          charactersById: new Map(),
+          npcs: [],
+        }),
+        TypeError,
+      );
+      assert.throws(
+        () => ScribeWorldStateBridge.collectSceneAttendees({
+          turns: [],
+          charactersById: new Map(),
+          [suite.SymbolOptionKey]: true,
+        }),
+        TypeError,
+      );
+      assert.throws(() => ScribeWorldStateBridge.collectSceneAttendees(null), TypeError);
+      assert.throws(() => ScribeWorldStateBridge.collectSceneAttendees([]), TypeError);
+    } finally {
+      store.close();
+    }
+  });
+
+  it(RP36_TASK2_FIX_SUITE.TestBridgePaginationAndStorage, () => {
+    const suite = RP36_TASK2_FIX_SUITE;
+    const { store, campaign, rowan, vesper } = createBudgetCampaign();
+    try {
+      for (let itemIndex = suite.One; itemIndex <= suite.TotalPaginatedItems; itemIndex += suite.One) {
+        store.worldState.createItem(campaign.id, {
+          name: `${suite.ItemNamePrefix}${itemIndex}`,
+          holderKind: ItemHolderKind.Character,
+          holderRef: rowan.id,
+          holderLabel: rowan.name,
+        });
+      }
+      store.worldState.createItem(campaign.id, {
+        name: suite.PresentStorageItemName,
+        holderKind: ItemHolderKind.Storage,
+        holderRef: `${suite.StoragePrefix}${rowan.id}${suite.PackSuffix}`,
+        holderLabel: `${rowan.name}${suite.PackLabelSuffix}`,
+      });
+      store.worldState.createItem(campaign.id, {
+        name: suite.AbsentStorageItemName,
+        holderKind: ItemHolderKind.Storage,
+        holderRef: `${suite.StoragePrefix}${vesper.id}${suite.VaultSuffix}`,
+        holderLabel: `${vesper.name}${suite.VaultLabelSuffix}`,
+      });
+
+      const scopedText = ScribeWorldStateBridge.buildScopedWorldStateText({
+        store,
+        campaignId: campaign.id,
+        characters: [rowan, vesper],
+        transcriptText: rowan.name,
+      });
+
+      assert.equal(scopedText.includes(suite.ItemCode205), true);
+      assert.equal(scopedText.includes(`${suite.ItemNamePrefix}${suite.TotalPaginatedItems}`), true);
+      assert.equal(scopedText.includes(suite.PresentStorageItemName), true);
+      assert.equal(scopedText.includes(suite.AbsentStorageItemName), false);
+    } finally {
+      store.close();
+    }
+  });
+
+  it(RP36_TASK2_FIX_SUITE.TestTightBudgetMigratedFallback, () => {
+    const suite = RP36_TASK2_FIX_SUITE;
+    const baseLines = [suite.BaseLine];
+    const longLine =
+      `${suite.LongRejectedLinePrefix}${suite.LongRejectedPadding.repeat(suite.LongRejectedRepeat)}${suite.LongRejectedCitationSuffix}`;
+    const refused = [
+      { block: suite.FactsBlock, line: longLine, reason: ScribeAnswer.Reason.Category },
+      { block: suite.FactsBlock, line: longLine, reason: ScribeAnswer.Reason.Category },
+    ];
+    const fullDiagnostics = ScribeRepairFeedback.buildInstructions({
+      baseLines,
+      refused,
+      forbidCategories: suite.ForbiddenCategories,
+    });
+    const migratedFallback = [suite.BaseLine, ScribeRepairFeedback.Settings.MigratedCategoryHint];
+
+    const measureBudget = RequestBudget.create({
+      contextLength: null,
+      replyReserve: BudgetSuite.ReplyReserve,
+      charsPerToken: BudgetSuite.StartingCharsPerToken,
+    });
+    const systemTokens = measureBudget.estimate(suite.SystemPrompt);
+    const fullTokens =
+      systemTokens +
+      measureBudget.estimate(
+        FormatRepair.buildUserPrompt({
+          repairInstructions: fullDiagnostics,
+          invalidOutput: suite.EmptyText,
+          originalUserPrompt: suite.OriginalPrompt,
+        }),
+      );
+    const migratedTokens =
+      systemTokens +
+      measureBudget.estimate(
+        FormatRepair.buildUserPrompt({
+          repairInstructions: migratedFallback,
+          invalidOutput: suite.EmptyText,
+          originalUserPrompt: suite.OriginalPrompt,
+        }),
+      );
+    const baseOnlyTokens =
+      systemTokens +
+      measureBudget.estimate(
+        FormatRepair.buildUserPrompt({
+          repairInstructions: baseLines,
+          invalidOutput: suite.EmptyText,
+          originalUserPrompt: suite.OriginalPrompt,
+        }),
+      );
+    assert.equal(fullTokens > migratedTokens, true);
+    assert.equal(migratedTokens > baseOnlyTokens, true);
+
+    const midBudget = RequestBudget.create({
+      contextLength: BudgetSuite.ReplyReserve + migratedTokens,
+      replyReserve: BudgetSuite.ReplyReserve,
+      charsPerToken: BudgetSuite.StartingCharsPerToken,
+    });
+    const selectedMigrated = ScribeRepairFeedback.selectInstructions({
+      baseLines,
+      refused,
+      budget: midBudget,
+      systemPrompt: suite.SystemPrompt,
+      originalUserPrompt: suite.OriginalPrompt,
+      forbidCategories: suite.ForbiddenCategories,
+    });
+    assert.deepEqual(selectedMigrated, migratedFallback);
+    assert.equal(Object.isFrozen(selectedMigrated), true);
+
+    const ultraTightBudget = RequestBudget.create({
+      contextLength: BudgetSuite.ReplyReserve + baseOnlyTokens,
+      replyReserve: BudgetSuite.ReplyReserve,
+      charsPerToken: BudgetSuite.StartingCharsPerToken,
+    });
+    const selectedBaseOnly = ScribeRepairFeedback.selectInstructions({
+      baseLines,
+      refused,
+      budget: ultraTightBudget,
+      systemPrompt: suite.SystemPrompt,
+      originalUserPrompt: suite.OriginalPrompt,
+      forbidCategories: suite.ForbiddenCategories,
+    });
+    assert.deepEqual(selectedBaseOnly, baseLines);
+    assert.equal(Object.isFrozen(selectedBaseOnly), true);
+  });
+
+  it(RP36_TASK2_FIX_SUITE.TestOutOfBatchStructuredCitation, async () => {
+    const suite = RP36_TASK2_FIX_SUITE;
+    const { store, campaign, rowan, mara } = createBudgetCampaign();
+    try {
+      seedSubjects({ store, campaign, characters: [rowan, mara] });
+      importTurnRun({
+        store,
+        campaign,
+        rowan,
+        mara,
+        firstNumber: suite.One,
+        count: suite.Two,
+        bodyCharsFor: uniformBody(BudgetSuite.SmallBodyChars),
+      });
+
+      const { client } = createFakeClient([suite.OutOfBatchStructuredReply], { store });
+      const scribeService = new ScribeService({ store, client });
+      const result = await scribeService.updateMemory({ campaignId: campaign.id });
+
+      assert.equal(result.updated, true);
+      assert.equal(store.worldState.hasAnyRecords(campaign.id), false);
+      const citationRefusal = result.refused.find(
+        (entry) => entry.reason === ScribeLogCore.Reason.Citation && entry.operation?.type === ScribeAnswer.Type.ItemAdd,
+      );
+      assert.notEqual(citationRefusal, undefined);
     } finally {
       store.close();
     }

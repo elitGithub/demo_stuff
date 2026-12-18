@@ -239,7 +239,21 @@ export class ScribeRepairFeedback {
       invalidOutput: settings.EmptyText,
       originalUserPrompt,
     });
-    return budget.fits(systemTokens, emptyDiagnosticPrompt) ? diagnosticLines : Object.freeze([...baseLines]);
+    if (budget.fits(systemTokens, emptyDiagnosticPrompt)) {
+      return diagnosticLines;
+    }
+    if (diagnosticLines.includes(settings.MigratedCategoryHint)) {
+      const migratedFallbackLines = Object.freeze([...baseLines, settings.MigratedCategoryHint]);
+      const emptyMigratedPrompt = FormatRepair.buildUserPrompt({
+        repairInstructions: migratedFallbackLines,
+        invalidOutput: settings.EmptyText,
+        originalUserPrompt,
+      });
+      if (budget.fits(systemTokens, emptyMigratedPrompt)) {
+        return migratedFallbackLines;
+      }
+    }
+    return Object.freeze([...baseLines]);
   }
 
   static {

@@ -1,4 +1,5 @@
 import { PlayerMessageReader } from '../engine/PlayerMessageReader.mjs';
+import { EncounterConfig } from '../store/EncounterConfig.mjs';
 import { WorldStateEntityResolver } from '../store/WorldStateEntityResolver.mjs';
 import { WorldStateStore } from '../store/WorldStateStore.mjs';
 import { EntityRefKind } from '../store/enums/EntityRefKind.mjs';
@@ -52,10 +53,53 @@ export class ScribeWorldStateBridge {
       Object: 'object',
       Function: 'function',
     }),
+    AllowedCollectAttendeesKeys: Object.freeze(['turns', 'charactersById', 'encounterNpcs']),
+    AllowedBuildScopedKeys: Object.freeze([
+      'store',
+      'campaignId',
+      'characters',
+      'encounterNpcs',
+      'subjects',
+      'chosenSubjectIds',
+      'turns',
+      'sceneLocations',
+      'transcriptText',
+    ]),
+    OptionLabels: Object.freeze({
+      CollectSceneAttendees: 'collectSceneAttendees options',
+      BuildScopedWorldStateText: 'buildScopedWorldStateText options',
+    }),
     Messages: Object.freeze({
       UnknownDeltaTypePrefix: 'Unsupported structured world-state delta type: ',
+      InvalidOptionsSuffix: ' must be a plain object.',
+      SymbolKeysSuffix: ' must not have symbol keys.',
+      UnknownOptionKeyPrefix: 'Unsupported ',
+      UnknownOptionKeyJoin: ' key: ',
     }),
   });
+
+  /**
+   * @param {unknown} options
+   * @param {ReadonlyArray<string>} allowedKeys
+   * @param {string} label
+   * @returns {void}
+   * @throws {TypeError}
+   */
+  static #assertPlainOptions(options, allowedKeys, label) {
+    const settings = ScribeWorldStateBridge.Settings;
+    const messages = settings.Messages;
+    if (!EncounterConfig.isPlainObject(options)) {
+      throw new TypeError(`${label}${messages.InvalidOptionsSuffix}`);
+    }
+    if (Object.getOwnPropertySymbols(options).length > settings.Zero) {
+      throw new TypeError(`${label}${messages.SymbolKeysSuffix}`);
+    }
+    for (const optionKey of Object.keys(options)) {
+      if (!allowedKeys.includes(optionKey)) {
+        throw new TypeError(`${messages.UnknownOptionKeyPrefix}${label}${messages.UnknownOptionKeyJoin}${optionKey}`);
+      }
+    }
+  }
 
   /**
    * @param {object | null | undefined} campaign
@@ -244,11 +288,18 @@ export class ScribeWorldStateBridge {
   }
 
   /**
-   * @param {{turns: ReadonlyArray<object>, charactersById: ReadonlyMap<string, object>, encounterNpcs?: ReadonlyArray<object>}} options
+   * @param {{turns: ReadonlyArray<object>, charactersById: ReadonlyMap<string, object>, encounterNpcs?: ReadonlyArray<object>}} [options]
    * @returns {ReadonlyArray<Readonly<{kind: string, ref: string, label: string}>>}
+   * @throws {TypeError}
    */
-  static collectSceneAttendees({ turns, charactersById, encounterNpcs = [] }) {
+  static collectSceneAttendees(options = {}) {
     const settings = ScribeWorldStateBridge.Settings;
+    ScribeWorldStateBridge.#assertPlainOptions(
+      options,
+      settings.AllowedCollectAttendeesKeys,
+      settings.OptionLabels.CollectSceneAttendees,
+    );
+    const { turns, charactersById, encounterNpcs = [] } = options;
     const types = settings.Types;
     const attendees = [];
     const seenKeys = new Set();
@@ -390,21 +441,28 @@ export class ScribeWorldStateBridge {
   }
 
   /**
-   * @param {{store: object | null | undefined, campaignId: string, characters?: ReadonlyArray<object>, encounterNpcs?: ReadonlyArray<object>, subjects?: ReadonlyArray<object>, chosenSubjectIds?: ReadonlyArray<string>, turns?: ReadonlyArray<object>, sceneLocations?: ReadonlyArray<string>, transcriptText?: string}} options
+   * @param {{store: object | null | undefined, campaignId: string, characters?: ReadonlyArray<object>, encounterNpcs?: ReadonlyArray<object>, subjects?: ReadonlyArray<object>, chosenSubjectIds?: ReadonlyArray<string>, turns?: ReadonlyArray<object>, sceneLocations?: ReadonlyArray<string>, transcriptText?: string}} [options]
    * @returns {string}
+   * @throws {TypeError}
    */
-  static buildScopedWorldStateText({
-    store,
-    campaignId,
-    characters = [],
-    encounterNpcs = [],
-    subjects = [],
-    chosenSubjectIds = [],
-    turns = [],
-    sceneLocations = [],
-    transcriptText = ScribeWorldStateBridge.Settings.EmptyText,
-  }) {
+  static buildScopedWorldStateText(options = {}) {
     const settings = ScribeWorldStateBridge.Settings;
+    ScribeWorldStateBridge.#assertPlainOptions(
+      options,
+      settings.AllowedBuildScopedKeys,
+      settings.OptionLabels.BuildScopedWorldStateText,
+    );
+    const {
+      store,
+      campaignId,
+      characters = [],
+      encounterNpcs = [],
+      subjects = [],
+      chosenSubjectIds = [],
+      turns = [],
+      sceneLocations = [],
+      transcriptText = settings.EmptyText,
+    } = options;
     const types = settings.Types;
     const worldState = store !== null && store !== undefined ? store.worldState : null;
     if (

@@ -1491,6 +1491,7 @@ const Rp36BookPassSuite = Object.freeze({
   TestSettingsAndPromptHygiene: 'pins 6500/8000 budgets, includes all 15 structured types, validates runForScene options strictly, and enforces anti-bloat and time-gated prompt rules',
   TestScopedCrossSceneRetireAndRollback: 'injects scoped worldStateText excluding distant items, retires earlier-scene stale item/pact/fact citing closing scene #n, and rolls back on scene-break turn delete',
   TestMigratedRedirectAndAbortGuard: 'redirects migrated belonging FACTS via BookPassRepair into === ITEMS and skips structured writes on pre-write abort',
+  TestStructuredOnlyWithNullBook: 'persists structured-only deltas and advances lastBookPassScene when no scribe_books row exists yet',
   TimeGatedPromptMarker: 'NEVER close a time-gated or conditional thread',
   NoDuplicatePromptMarker: 'Never re-file any fact, item, relationship, or pact already present',
   AbilityAntiBloatPromptMarker: 'as ability, trait, or condition',
@@ -1806,6 +1807,31 @@ describe(Rp36BookPassSuite.SuiteName, () => {
       } finally {
         abortStore.close();
       }
+    } finally {
+      store.close();
+    }
+  });
+
+  it(Rp36BookPassSuite.TestStructuredOnlyWithNullBook, async () => {
+    const suite = Rp36BookPassSuite;
+    const { store, campaign } = createSeededWorld();
+    try {
+      assert.equal(store.getScribeBook(campaign.id), null);
+      const scribeService = new ScribeService({ store });
+      const { client, calls } = createFakeClient([suite.RepairedItemReply], { store });
+      const bookPassService = new BookPassService({ store, client, scribeService });
+
+      const result = await bookPassService.runForScene({
+        campaignId: campaign.id,
+        sceneNumber: suite.One,
+        force: true,
+      });
+
+      assert.equal(calls.length, suite.One);
+      assert.equal(result.ran, true);
+      assert.equal(result.operationsAdded, suite.One);
+      assert.equal(store.getScribeBook(campaign.id).lastBookPassScene, suite.One);
+      assert.equal(store.worldState.listItems(campaign.id).total, suite.One);
     } finally {
       store.close();
     }

@@ -68,7 +68,7 @@ Living index of completed foundations and upcoming major initiatives discussed f
 ### Structured World State (Items, Relationships & Pacts) & Scribe/BookPass Hygiene (`RP #36`, `GF-01`/`GF-02`/`GF-03`)
 
 - **Reference:** `docs/RP-TUNING-LEDGER.md` (`RP #36`), `docs/GAMEPLAY-FINDINGS-LEDGER.md` (`GF-01`–`GF-03`), `docs/superpowers/specs/2026-12-18-structured-world-state-and-ledger-hygiene-design.md`, `docs/superpowers/plans/2026-12-18-structured-world-state-and-ledger-hygiene.md`
-- **Status:** In progress (2026-12-18; Task 1 commit-ready, Tasks 2–4 pending).
+- **Status:** In progress (2026-12-18; Task 1 `f2fff37`, Task 2 `73c3820` + fix round commit-ready, Tasks 3–4 pending).
 - **Goal:** Move mutable `belonging` and `relation` state out of append-only Scribe text rows into Schema v24 SQLite tables (`campaign_items` `I#`, `character_relationships` `R#` with 1 standing stance per pair, `character_pacts` `P#` for durable oaths/bargains/debts, plus epistemic `*_knowers` tables and `turns.world_state_before_json` rollback), fix `ScribeReplay` `Moving` auto-replacement for `location`/`status`/`role`, add strictly scoped `=== ITEMS`/`=== RELATIONS`/`=== PACTS` Scribe/`book_pass` deltas + `WorldStateSlice` + `Pedant` parity, ship one-shot Inspector **Migrate to Tables** (Preview/Apply) + `Book -> Memory` CRUD, and raise `BookPassService` headroom (`6500`/`8000`) with anti-bloat/thread-close rules.
 
 ---

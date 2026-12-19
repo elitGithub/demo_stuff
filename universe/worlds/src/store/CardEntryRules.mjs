@@ -40,6 +40,7 @@ export class CardEntryRules {
       AboutOnlyForRelationship: 'about is only accepted for a relationship.',
       AboutRequired: 'about is required for a relationship.',
       AboutNeedsName: 'about must hold a name.',
+      BadMaxLength: 'maxLength must be null or a positive integer.',
       /**
        * @param {string} fieldName
        * @returns {string}
@@ -90,18 +91,24 @@ export class CardEntryRules {
   /**
    * @param {string} value
    * @param {string} fieldName
-   * @param {number} maxLength
+   * @param {number | null} [maxLength]
    * @returns {string | null}
+   * @throws {RangeError}
    */
-  static findLineProblem(value, fieldName, maxLength) {
+  static findLineProblem(value, fieldName, maxLength = null) {
     const settings = CardEntryRules.Settings;
+    if (maxLength !== null && (!Number.isInteger(maxLength) || maxLength < settings.MinLength)) {
+      throw new RangeError(settings.Messages.BadMaxLength);
+    }
     if (!value.isWellFormed()) {
       return settings.Messages.notWellFormed(fieldName);
     }
     const trimmed = value.trim();
-    const length = Array.from(trimmed).length;
-    if (length < settings.MinLength || length > maxLength) {
-      return settings.Messages.badLength(fieldName, settings.MinLength, maxLength);
+    if (maxLength !== null) {
+      const length = Array.from(trimmed).length;
+      if (length < settings.MinLength || length > maxLength) {
+        return settings.Messages.badLength(fieldName, settings.MinLength, maxLength);
+      }
     }
     if (settings.SingleLineViolationPattern.test(trimmed)) {
       return settings.Messages.notSingleLine(fieldName);

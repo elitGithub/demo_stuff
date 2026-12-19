@@ -592,6 +592,19 @@ const BrainRunForSceneSuite = Object.freeze({
   CostUsd: 0.001,
 });
 
+const BrainOneParagraphSummaryFixture = Object.freeze({
+  OpenTag: '<summary>',
+  CloseTag: '</summary>',
+  SentenceSeparator: ' ',
+  Sentences: Object.freeze([
+    'Morwen watched Frost roll five sixes, pat Brenn, and leave the taproom with the others while Brenn counted the dice and Hobb warned Sylphira that Corvin held grudges.',
+    'Outside The Gilded Tunneler, Sylphira praised Frost’s roll and proposed they sit beside Corvin and tell a bad story so he would correct it and reveal where he kept the iron stamp, and Morwen assigned Frost to stand dull by the wall, Sylphira to talk, and herself to watch the lane from the top step.',
+    'Frost reported a half-dwarf inside with a fast heartbeat, and Sylphira knocked plainly at the cellar door and claimed her uncle drank there.',
+    'Corvin answered through a spy-slit that the taproom was shut until the bell and did not open the door, while Morwen called down that a herring barrow waited above and that a survey crew was asking about stamps and ledgers.',
+    'The chain behind the door went quiet after Morwen said he could open the door or let the survey crew find him on his own stool.',
+  ]),
+});
+
 describe(BrainRunForSceneSuite.SuiteName, () => {
   const suite = BrainRunForSceneSuite;
 
@@ -848,6 +861,30 @@ describe(BrainRunForSceneSuite.SuiteName, () => {
       assert.equal(secondOutcome.summariesWritten, suite.Zero);
       assert.equal(secondOutcome.mainUpdated, suite.Zero);
       assert.equal(secondOutcome.skippedReason, BrainRoundService.Settings.SkippedReason.NothingToUpdate);
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('saves scene summaries when the scribe model answers with one long paragraph instead of one sentence per line', async () => {
+    const fixture = BrainOneParagraphSummaryFixture;
+    const paragraphReply = `${fixture.OpenTag}${fixture.Sentences.join(fixture.SentenceSeparator)}${fixture.CloseTag}`;
+    const expectedText = fixture.Sentences.join(BrainSummaryRequest.Settings.LineSeparator);
+    const world = createSceneWorld();
+    try {
+      const { store, campaign, mainChar, recurringChar } = world;
+      const { client } = createSceneClient([suite.BrainAddXml, paragraphReply, paragraphReply], store);
+      const service = createSceneService(store, client);
+
+      const outcome = await service.runForScene({
+        campaignId: campaign.id,
+        sceneNumber: suite.One,
+      });
+
+      assert.deepEqual(outcome.errors, []);
+      assert.equal(outcome.summariesWritten, suite.Two);
+      assert.equal(store.loadBrainSummaries(mainChar.id)[suite.Zero].text, expectedText);
+      assert.equal(store.loadBrainSummaries(recurringChar.id)[suite.Zero].text, expectedText);
     } finally {
       world.store.close();
     }

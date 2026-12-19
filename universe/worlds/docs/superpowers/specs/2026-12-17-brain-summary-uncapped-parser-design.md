@@ -1,8 +1,8 @@
 # Brain Summary Uncapped Parser & Single-Line Sentence Split — Design Spec
 
 Date: 2026-12-17
-Scope: `universe/worlds` (RP Tuning Ledger `#36`)
-Status: Draft (pending operator approval)
+Scope: `universe/worlds` (RP Tuning Ledger `#38`; drafted as `#36`, a number that went to Structured World State on 2026-12-18)
+Status: Approved (operator 2026-12-19: build from the spec, no plan document); built 2026-12-19. See "Amendments (2026-12-19)" at the end.
 
 ## Summary
 
@@ -43,7 +43,7 @@ Addresses a false summary failure observed in *Finally Unsealed* (`6cc6fbfa-0a00
 | Consumer | `src/brain/BrainRoundService.mjs`, `src/brain/BrainRoundRequest.mjs` | Joins returned lines with `\n`, saves/rewrites summary, embeds `summary.text` inside `<earlier>` dynamically budgeted by `packRoundForBudget`. | Unchanged (already handles arbitrary line counts and lengths). |
 | Persistence / Migration | `src/store/SqliteStore.mjs`, `src/store/schema.sql` | `brain_summaries.text TEXT NOT NULL`, validated only via `#validateNonEmptyString`. | Unchanged; zero schema migration. |
 | Templates / Importers / UI | `public/components/BrainTab.mjs` | Renders `summary.text` verbatim in a single `div.summary-text`. No templates/importers parse `<summary>`. | Unchanged. |
-| Docs & Verification | `docs/superpowers/specs/2026-11-28-character-brain-design.md`, `docs/RP-TUNING-LEDGER.md`, `docs/MAJOR-TASKS-LEDGER.md`, `tests/store.test.mjs`, `tests/engine.test.mjs`, `tests/brain.test.mjs` | Spec amendment, ledger sync (`RP #36`), unit + break-it tests covering real Turn `#194` Taryn shape, uncapped lines/length, `Intl.Segmenter` abbreviations/quotes, `CardEntryRules.findLineProblem` `null` vs numeric/invalid `maxLength`, and `code-law-audit`. | Updated in the same wave. |
+| Docs & Verification | `docs/superpowers/specs/2026-11-28-character-brain-design.md`, `docs/RP-TUNING-LEDGER.md`, `docs/MAJOR-TASKS-LEDGER.md`, `tests/store.test.mjs`, `tests/engine.test.mjs`, `tests/brain.test.mjs` | Spec amendment, ledger sync (`RP #38`), unit + break-it tests covering real Turn `#194` Taryn shape, uncapped lines/length, `Intl.Segmenter` abbreviations/quotes, `CardEntryRules.findLineProblem` `null` vs numeric/invalid `maxLength`, and `code-law-audit`. | Updated in the same wave. |
 
 ---
 
@@ -120,7 +120,8 @@ Update `CardEntryRules.findLineProblem(value, fieldName, maxLength = null)`:
      ```
    - Edge cases verified:
      - **Outer newlines around a single paragraph** (`<summary>\nSentence one. Sentence two.\n</summary>`): `trimmedSource` has no `\r?\n`, so `SentenceSegmenter` splits it into `['Sentence one.', 'Sentence two.']`.
-     - **Abbreviations and quoted speech in a single paragraph** (`Mr. Pike took the coin. "Leave now," he said. Taryn drew a circle.`): `Intl.Segmenter('en', { granularity: 'sentence' })` keeps `Mr. Pike` intact and splits cleanly at real sentence boundaries.
+     - **Quoted speech in a single paragraph** (`Pike took the coin. "Leave now," he said. Taryn drew a circle.`): split at the three sentence ends; the quotation stays inside its sentence.
+     - **Abbreviations (corrected 2026-12-19, measured on Node v24.21.0):** `Intl.Segmenter('en', { granularity: 'sentence' })` does break after `Mr.`, `Dr.`, `Mrs.` and `St.` (`Mr. Pike took the coin.` becomes `Mr.` and `Pike took the coin.`), with or without the `-u-ss-standard` locale extension. No text is lost: the pieces are stored joined by a line break. The draft's claim that `Mr. Pike` stays intact was wrong.
      - **Single long sentence > 500 characters** (with or without newlines): passes because `maxLength` is `null`.
      - **Six or more lines** (multiline or single-line split into > 5 sentences): all valid lines are kept with no truncation.
      - **Tag character inside one sentence of a single-line paragraph** (`One. He counted 1 < 2. Two.`): only the sentence containing `<` is dropped; `['One.', 'Two.']` are preserved.
@@ -141,7 +142,7 @@ Update `CardEntryRules.findLineProblem(value, fieldName, maxLength = null)`:
      - Add readings for:
        - Single-line multi-sentence `<summary>` matching Taryn Greymark's Turn `#194` failure shape (>1,100 chars, 5 sentences, no newlines) -> splits into 5 sentences, none dropped.
        - Single-line paragraph wrapped in outer newlines (`<summary>\nSentence one. Sentence two.\n</summary>`) -> splits into 2 sentences.
-       - Single-line paragraph with abbreviations (`Mr. Pike`, `Dr. Corve`) and quoted dialogue -> does not split on abbreviations.
+       - Single-line paragraph with quoted dialogue -> the quotation stays inside its sentence (no abbreviation reading; see the corrected edge case above).
        - Single-line paragraph with > 5 sentences -> keeps all sentences without capping.
        - Single-line paragraph where one sentence contains `<` -> drops only the offending sentence, keeps the rest.
        - Single-line paragraph where one sentence contains a control character (`\u0007`) or unpaired UTF-16 surrogate -> drops only the malformed sentence.
@@ -152,8 +153,8 @@ Update `CardEntryRules.findLineProblem(value, fieldName, maxLength = null)`:
 ### 4. Documentation & Ledger Updates
 
 1. `docs/superpowers/specs/2026-11-28-character-brain-design.md` (lines `305`, `337–340`, `962`, `1199`): add concise amendment notes pointing to this spec (no 5-line or 500-char cap; single-line `Intl.Segmenter` split).
-2. `docs/RP-TUNING-LEDGER.md`: add Row `#36` (`BrainSummaryRequest` uncapped parser & single-line `Intl.Segmenter` sentence split, referencing Turn `#194` Taryn Greymark) and a concise decision table.
-3. `docs/MAJOR-TASKS-LEDGER.md`: record `RP #36` upon completion.
+2. `docs/RP-TUNING-LEDGER.md`: add Row `#38` (`BrainSummaryRequest` uncapped parser & single-line `Intl.Segmenter` sentence split, referencing Turn `#194` Taryn Greymark) and a concise decision table.
+3. `docs/MAJOR-TASKS-LEDGER.md`: record `RP #38` upon completion.
 
 ---
 
@@ -163,3 +164,12 @@ Update `CardEntryRules.findLineProblem(value, fieldName, maxLength = null)`:
 2. `node --test /var/www/demo_stuff/universe/worlds/tests/engine.test.mjs`
 3. `node --test /var/www/demo_stuff/universe/worlds/tests/brain.test.mjs`
 4. `node /var/www/demo_stuff/.agents/skills/code-law-audit/scripts/audit-js-diff.mjs /var/www/demo_stuff/universe/worlds/src/store/CardEntryRules.mjs /var/www/demo_stuff/universe/worlds/src/brain/BrainSummaryRequest.mjs /var/www/demo_stuff/universe/worlds/tests/store.test.mjs /var/www/demo_stuff/universe/worlds/tests/engine.test.mjs /var/www/demo_stuff/universe/worlds/tests/brain.test.mjs`
+
+---
+
+## Amendments (2026-12-19)
+
+1. **Ledger number:** `RP #38` (drafted as `#36`). Live finding: `GF-10` in `docs/GAMEPLAY-FINDINGS-LEDGER.md`.
+2. **Recurrence before the build:** *Finally Unsealed* Turn `#274`, scene-end and regenerate runs (`local/reply-logs/finally-unsealed-6cc6fbfa.jsonl:94,95,103,104`): Morwen Halgrave and Sylphira Redbrook, four one-paragraph replies of 818 to 1,267 characters, all discarded by the old parser. The sentence split gives five lines for each of the four.
+3. **Abbreviation edge case corrected** (Component Design 2 and Tests 2): the segmenter breaks after `Mr.` and similar abbreviations. Ruling 1 is kept as ruled; the abbreviation reading was dropped from the tests.
+4. **Built as specified, with two differences in wording only:** `read()` calls `CardEntryRules.findLineProblem(line, CardEntryRules.Settings.TextField)` with two arguments, so the `null` default has a production caller; the real-shape fixtures are the Turn `#274` replies (Sylphira Redbrook in `tests/engine.test.mjs`, Morwen Halgrave in `tests/brain.test.mjs`) instead of a reconstruction of Taryn Greymark's Turn `#194` reply.

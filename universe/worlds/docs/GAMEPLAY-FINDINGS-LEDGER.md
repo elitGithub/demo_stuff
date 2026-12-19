@@ -17,7 +17,8 @@ Separate observation log for defects, model quirks, and continuity leaks spotted
 | GF-06 | Director / SceneGate | `SceneGate` silently drops over-length Director `<fact>` entries (`invalid_text`) | 2 | 2026-12-17 (`6cc6fbfa` `#203` rerun, `#208`) | Watching (queued: full system pass) |
 | GF-07 | Director / Model | `deepseek/deepseek-v4.1-flash-1017` Director loops beats, invents handles, and skips cast | 2 | 2026-12-17 (`6cc6fbfa` `#202`, `#203` first run) | Watching |
 | GF-08 | CharacterBrain / Model | `deepseek/deepseek-v4.1-flash-1214` omits `<thoughts>`/`<reply>` tags, slips disguise alias, or stalls | 3 | 2026-12-17 (`6cc6fbfa` `#204`, `#208`, `#210`) | Watching |
-| GF-09 | WorldStateMigration / Budget | `WorldStateMigrationService.preview` truncates mid-JSON (`finishReason: length`) on 58-fact campaign and reports generic `"invalid JSON"` | 1 | 2026-12-18 (`6cc6fbfa` `#265`) | Watching (diagnosis ready) |
+| GF-09 | WorldStateMigration / Budget | `WorldStateMigrationService.preview` truncates mid-JSON (`finishReason: length`) on 58-fact campaign and reports generic `"invalid JSON"` | 1 | 2026-12-18 (`6cc6fbfa` `#265`) | Fixed in code (`RP #37`: `c5e2b93`..`fa091e7`); live smoke check pending |
+| GF-10 | BrainRound / Summary parser | `brain_summary` replies written as one paragraph are discarded (`"<Name>'s older turns could not be summarised."`) | 3 | 2026-12-18 (`6cc6fbfa` `#274` scene-end + regenerate) | Fixed in code (`RP #38`, commit-ready 2026-12-19); not yet seen live |
 
 ---
 
@@ -87,8 +88,18 @@ Separate observation log for defects, model quirks, and continuity leaks spotted
   - **2026-12-17 — *Finally Unsealed* (`6cc6fbfa`), `#210` Lysandra** (`finally-unsealed-6cc6fbfa.jsonl:84`): Omitted `<thoughts>` tag (emitted `<reply>` + `<next>` only).
 
 ### GF-09 — `WorldStateMigrationService.preview` pipeline is structurally broken (truncation, monolithic JSON ETL, no keep-in-Scribe lane)
-- **Status:** Fixed in code — RP #37 Tasks 1–4 complete (Task 4 commit-ready; ready for live *Finally Unsealed* `#265` smoke check)
+- **Status:** Fixed in code — RP #37 Tasks 1–4 committed (`c5e2b93`..`fa091e7`); live *Finally Unsealed* smoke check pending
 - **Hits:** 1
 - **Root cause:** Five core flaws in `WorldStateMigrationService.mjs`: (1) monolithic single-call JSON ETL dumping all legacy facts (`30` belongings + `28` relations = `58`) plus a 77-line duplicated roster into one verbose pretty-printed JSON response; (2) forcing the LLM to echo Scribe-owned metadata (`visibility`, `knowers`, `pinned`, `sourceFactIds`, canonical entity names) while still failing `storage:`/`place:` conventions on live data (`F618`, `F617`, `F323`); (3) no explicit "keep in Scribe / do not migrate" lane for misfiled non-item `belonging` facts (`F143` armor nickname forced into an item, `F614` ledger clue silently dropped); (4) `maxTokens = Math.min(replyReserve, 6500)` coupled to prose `replyReserve` (`2500`), inheriting DeepSeek `reasoning: low`, and lines `998-1027` masking `finishReason: "length"` as generic HTTP `500` `"World-state migration preview returned invalid JSON."`; (5) `apply()` re-running full `ScribeReplay.run()` once per retired fact (`O(N * turns)`).
 - **Occurrences:**
   - **2026-12-18 — *Finally Unsealed* (`6cc6fbfa`, `#265`)** (`finally-unsealed-6cc6fbfa.jsonl`, `worlds.log` `14:51:59Z`): `promptTokens: 3699`, `completionTokens: 10500`, `finishReason: "length"`, `replyLen: 9210` (cut off after 27 items and mid-relationship 1), HTTP `500` `"World-state migration preview returned invalid JSON."`.
+
+### GF-10 — `brain_summary` replies written as one paragraph are discarded (`"<Name>'s older turns could not be summarised."`)
+- **Status:** Fixed in code (`RP #38`, commit-ready 2026-12-19; not yet seen live) — designed 2026-12-17 (`docs/superpowers/specs/2026-12-17-brain-summary-uncapped-parser-design.md`, operator rulings locked that day), never planned, built or ledgered until it recurred
+- **Hits:** 3
+- **Root cause:** `BrainSummaryRequest.read()` (`src/brain/BrainSummaryRequest.mjs`) split the `<summary>` body only on line breaks and dropped every line over `CardEntryRules.Settings.MaxTextLength` (`500`). A valid five-sentence summary written as one paragraph is a single line over 500 characters, so `read()` returned `[]`, `BrainRoundService` reported the failure, and no `brain_summaries` row was saved for that character and scene (the scene is missing from her `<witnessed_memory>`). Model on every hit: `deepseek/deepseek-v4.1-flash-1017`, `reasoning: low`, `finishReason: stop`.
+- **Occurrences:**
+  - **2026-12-17 — *Finally Unsealed* (`6cc6fbfa`), `#194` Taryn Greymark** (as recorded in the spec's Summary): one 1,190-character paragraph of five sentences, no line breaks.
+  - **2026-12-18 — *Finally Unsealed* (`6cc6fbfa`), `#274` scene-end** (`finally-unsealed-6cc6fbfa.jsonl:94,95`, `worlds.log` `22:39:02Z`): Morwen Halgrave (958 characters) and Sylphira Redbrook (1,267 characters), five sentences each, no line breaks.
+  - **2026-12-18 — *Finally Unsealed* (`6cc6fbfa`), `#274` regenerate** (`finally-unsealed-6cc6fbfa.jsonl:103,104`, `worlds.log` `23:01:16Z`): the same two characters (818 and 853 characters), same shape.
+- **Check of the design on the real replies (2026-12-19):** the old rule keeps 0 lines of each of the four `#274` replies; the sentence split gives 5 lines each (126–398 characters), none rejected by the line hygiene rules.

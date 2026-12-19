@@ -1,7 +1,7 @@
 # RP #37 — World-State Pipeline Redesign Implementation Plan
 
 Date: 2026-12-18
-Status: Completed (2026-12-19 — Tasks 1–4 Done; Task 4 commit-ready)
+Status: Completed (2026-12-19 — Tasks 1–4 Done and committed: Task 1 `c5e2b93`, Task 2 `1bb7197`..`db64849`, Task 3 `026b912`, Task 4 `fa091e7`; live smoke check pending)
 Design Spec: `docs/superpowers/specs/2026-12-18-world-state-pipeline-redesign-design.md` (Approved 2026-12-18)
 Ledgers: `docs/RP-TUNING-LEDGER.md` (`RP #37`), `docs/MAJOR-TASKS-LEDGER.md`, `docs/GAMEPLAY-FINDINGS-LEDGER.md` (`GF-09`)
 
@@ -178,7 +178,7 @@ Ledgers: `docs/RP-TUNING-LEDGER.md` (`RP #37`), `docs/MAJOR-TASKS-LEDGER.md`, `d
 
 ## Task 4 — HTTP SSE Migration Preview, Manual Memory/BookPass Extractor Wiring & Migration Modal Progress / `Keep in Scribe` UI
 
-**Status:** Done (2026-12-19 — Fix Round 1 scoped re-review: 0 defects, `2659/2659` pass + 1 pre-existing skip, `0` audit hits; commit-ready)
+**Status:** Done (2026-12-19 — Fix Round 1 scoped re-review: 0 defects, `2659/2659` pass + 1 pre-existing skip, `0` audit hits; committed `fa091e7`)
 - **Adversarial review findings (verified against code):**
   - **[Medium] `Escape` closes `InspectorDrawer` underneath the open Migration modal (`public/components/InspectorDrawer.mjs:1463-1467`):** Pressing `Escape` while `#memory-migration-modal` is open (`running`, `error`, `review`, or `applying`) unconditionally calls `this.setOpen(false)`, leaving the modal stranded over chat with an un-aborted SSE stream.
   - **[Medium] Contradictory `EmptyPreview` message when `keptInScribe.length > 0` (`public/components/InspectorDrawer.mjs:5815-5828`):** `hasAnyProposal` ignores `keptInScribe` and tells the user `"You can still retire legacy facts or cancel."` even when `retiredFactIds` is empty and all facts are shown in `Kept in Scribe`.

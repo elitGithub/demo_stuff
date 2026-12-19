@@ -4,7 +4,9 @@ import { CardEntryRules } from '../store/CardEntryRules.mjs';
 
 export const BrainSummaryRequest = Object.freeze({
   Settings: Object.freeze({
-    MaxLines: 5,
+    Count: Object.freeze({ None: 0 }),
+    Index: Object.freeze({ First: 0 }),
+    SentenceSegmenter: new Intl.Segmenter('en', { granularity: 'sentence' }),
     Tag: Object.freeze({ Summary: 'summary', Turns: 'turns' }),
     AnswerRule: 'Answer only with: <summary>one line per sentence</summary>',
     RoleSystem: 'system',
@@ -52,16 +54,18 @@ export const BrainSummaryRequest = Object.freeze({
   read(text) {
     const settings = BrainSummaryRequest.Settings;
     const tags = TagReader.read(text, settings.Tag.Summary);
-    const source = tags.length > 0 ? tags[0].body : text;
-    const lines = source
-      .split(settings.LineBreakPattern)
+    const source = tags.length > settings.Count.None ? tags[settings.Index.First].body : text;
+    const trimmedSource = source.trim();
+    if (trimmedSource.length === settings.Count.None) {
+      return Object.freeze([]);
+    }
+    const rawLines = settings.LineBreakPattern.test(trimmedSource)
+      ? trimmedSource.split(settings.LineBreakPattern)
+      : Array.from(settings.SentenceSegmenter.segment(trimmedSource), (part) => part.segment);
+    const lines = rawLines
       .map((line) => line.trim())
-      .filter((line) => line.length > 0)
-      .filter((line) => CardEntryRules.findLineProblem(
-        line,
-        CardEntryRules.Settings.TextField,
-        CardEntryRules.Settings.MaxTextLength,
-      ) === null);
-    return Object.freeze(lines.slice(0, settings.MaxLines));
+      .filter((line) => line.length > settings.Count.None)
+      .filter((line) => CardEntryRules.findLineProblem(line, CardEntryRules.Settings.TextField) === null);
+    return Object.freeze(lines);
   },
 });

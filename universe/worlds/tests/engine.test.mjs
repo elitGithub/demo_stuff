@@ -14848,6 +14848,18 @@ describe('BrainStretches', () => {
   }
 });
 
+const SUMMARY_READING_FIXTURE = Object.freeze({
+  SentenceSeparator: ' ',
+  OverLimitLine: 'a'.repeat(501),
+  RealParagraphSentences: Object.freeze([
+    'Frost drank from his mug, set it down, rolled five sixes, stood, patted Brenn’s shoulder, and said, “Sure thing, boss” and “Let’s go then.”',
+    'Brenn stared at the dice and muttered to Kett that he had counted five sixes twice, while Hobb took the mugs and warned Sylphira that Corvin was quiet until crossed and would hold a grudge with friends.',
+    'Outside on Cooper’s Lane, Sylphira praised Frost’s dice, repeated Hobb’s warning, proposed sitting beside Corvin and telling a bad story to get him to talk about the iron stamp, and asked whether Corvin was asleep or drinking with the shutters shut; Morwen said neither and assigned Frost to go down first, Sylphira to talk, herself to watch the top step, and told Sylphira to watch Corvin’s hands.',
+    'Frost said someone inside was a half-dwarf with a fast heartbeat, and Morwen told Sylphira to knock plain, give her name, and stand in the doorway while Frost stood in shadow.',
+    'Sylphira knocked, Corvin opened the spy-slit and said the taproom was shut till the bell and to come back when the lanterns were lit; Sylphira claimed her uncle drank there and mentioned a survey crew asking after stamps and ledgers, and Morwen added the herring barrow and the Salt-Eye alternative, after which the chain behind the door went quiet.',
+  ]),
+});
+
 const SUMMARY_REQUEST_SUITE = Object.freeze({
   Name: 'Lize',
   TurnsText: 'Frost: Hello.\nLize: Hm.',
@@ -14856,9 +14868,9 @@ const SUMMARY_REQUEST_SUITE = Object.freeze({
   BuildTitle: 'names the character and wraps the turns',
   Readings: Object.freeze([
     Object.freeze({
-      name: 'keeps the first five of six lines',
+      name: 'keeps all lines beyond five without capping',
       text: '<summary>One.\nTwo.\nThree.\nFour.\nFive.\nSix.</summary>',
-      expected: Object.freeze(['One.', 'Two.', 'Three.', 'Four.', 'Five.']),
+      expected: Object.freeze(['One.', 'Two.', 'Three.', 'Four.', 'Five.', 'Six.']),
     }),
     Object.freeze({
       name: 'reads an empty answer as no lines',
@@ -14876,9 +14888,9 @@ const SUMMARY_REQUEST_SUITE = Object.freeze({
       expected: Object.freeze(['One.', 'Two.']),
     }),
     Object.freeze({
-      name: 'drops a line over 500 characters',
-      text: `<summary>One.\n${'a'.repeat(501)}\nTwo.</summary>`,
-      expected: Object.freeze(['One.', 'Two.']),
+      name: 'keeps lines over 500 characters without capping',
+      text: `<summary>One.\n${SUMMARY_READING_FIXTURE.OverLimitLine}\nTwo.</summary>`,
+      expected: Object.freeze(['One.', SUMMARY_READING_FIXTURE.OverLimitLine, 'Two.']),
     }),
     Object.freeze({
       name: 'drops a line holding a tag character',
@@ -14893,6 +14905,46 @@ const SUMMARY_REQUEST_SUITE = Object.freeze({
     Object.freeze({
       name: 'reads the tag inside a code fence',
       text: '```xml\n<summary>\nOne.\nTwo.\n</summary>\n```',
+      expected: Object.freeze(['One.', 'Two.']),
+    }),
+    Object.freeze({
+      name: 'splits a real one-paragraph summary into its sentences',
+      text: `<summary>${SUMMARY_READING_FIXTURE.RealParagraphSentences.join(SUMMARY_READING_FIXTURE.SentenceSeparator)}</summary>`,
+      expected: SUMMARY_READING_FIXTURE.RealParagraphSentences,
+    }),
+    Object.freeze({
+      name: 'splits a one-paragraph summary wrapped in outer line breaks',
+      text: '<summary>\nSentence one. Sentence two.\n</summary>',
+      expected: Object.freeze(['Sentence one.', 'Sentence two.']),
+    }),
+    Object.freeze({
+      name: 'keeps quoted speech inside its sentence',
+      text: '<summary>Pike took the coin. "Leave now," he said. Taryn drew a circle.</summary>',
+      expected: Object.freeze(['Pike took the coin.', '"Leave now," he said.', 'Taryn drew a circle.']),
+    }),
+    Object.freeze({
+      name: 'keeps every sentence of a one-paragraph summary beyond five',
+      text: '<summary>One. Two. Three. Four. Five. Six.</summary>',
+      expected: Object.freeze(['One.', 'Two.', 'Three.', 'Four.', 'Five.', 'Six.']),
+    }),
+    Object.freeze({
+      name: 'splits an untagged one-paragraph answer',
+      text: 'One. Two.',
+      expected: Object.freeze(['One.', 'Two.']),
+    }),
+    Object.freeze({
+      name: 'drops only the sentence holding a tag character',
+      text: '<summary>One. He counted 1 < 2. Two.</summary>',
+      expected: Object.freeze(['One.', 'Two.']),
+    }),
+    Object.freeze({
+      name: 'drops only the sentence holding a control character',
+      text: '<summary>One. Bell\u0007rang. Two.</summary>',
+      expected: Object.freeze(['One.', 'Two.']),
+    }),
+    Object.freeze({
+      name: 'drops only the sentence holding an unpaired surrogate',
+      text: '<summary>One. Lone \ud800 half. Two.</summary>',
       expected: Object.freeze(['One.', 'Two.']),
     }),
   ]),
@@ -15881,6 +15933,7 @@ const RUN_SUITE = Object.freeze({
   EmptyText: '',
   Three: 3,
   WideLimit: 100,
+  LongSummaryLines: 5,
   LongSummaryRepeat: 60,
   LongTurnRepeat: 60,
   FactCount: 40,
@@ -17757,7 +17810,7 @@ describe('BrainRoundService run', () => {
   it(suite.Titles.FirstThatDoesNotFit, async () => {
     const settings = BrainRoundRequest.Settings;
     const longSummary = Array.from(
-      { length: BrainSummaryRequest.Settings.MaxLines },
+      { length: suite.LongSummaryLines },
       () => suite.GiantWord.repeat(suite.LongSummaryRepeat).trim(),
     ).join(BrainSummaryRequest.Settings.LineSeparator);
     const wideContexts = {};

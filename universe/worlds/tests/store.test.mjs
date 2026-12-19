@@ -3589,7 +3589,9 @@ const ENTRY_SUITE = Object.freeze({
   BelowFirstPlace: 0,
   BelowMinimumLimit: 0,
   TextLimit: 500,
+  OverTextLimit: 501,
   AboutLimit: 60,
+  BadMaxLengths: Object.freeze([0, -1, Number.NaN, 1.5, '500']),
   FillerChar: 'a',
   AstralCodePoint: 0x1f600,
   FixedTimestamp: '2026-01-01T00:00:00.000Z',
@@ -3730,6 +3732,7 @@ const ENTRY_SUITE = Object.freeze({
     TextWellFormed: 'text must be well-formed text.',
     AboutWellFormed: 'about must be well-formed text.',
     TextVisible: 'text must hold visible characters.',
+    BadMaxLength: 'maxLength must be null or a positive integer.',
     AboutVisible: 'about must hold visible characters.',
     AboutName: 'about must hold a name.',
     CharacterIdsNotArray: 'characterIds must be an array.',
@@ -4086,6 +4089,47 @@ describe('CardEntryRules', () => {
     ];
     for (const refusal of refusals) {
       assertRefused(() => CardEntryRules.checkText(refusal.text), refusal.type, refusal.message);
+    }
+  });
+
+  it('finds line problems with a length cap, without one, and refuses a bad cap', () => {
+    const messages = ENTRY_SUITE.Messages;
+    const field = CardEntryRules.Settings.TextField;
+    const overLimit = buildFiller(ENTRY_SUITE.OverTextLimit);
+    assert.equal(CardEntryRules.findLineProblem(overLimit, field), null);
+    assert.equal(CardEntryRules.findLineProblem(overLimit, field, null), null);
+    assert.equal(CardEntryRules.findLineProblem(overLimit, field, ENTRY_SUITE.TextLimit), messages.TextLength);
+    assert.equal(
+      CardEntryRules.findLineProblem(buildFiller(ENTRY_SUITE.TextLimit), field, ENTRY_SUITE.TextLimit),
+      null,
+    );
+
+    const uncappedProblems = [
+      { text: ENTRY_SUITE.EmptyText, message: messages.TextVisible },
+      { text: ENTRY_SUITE.BlankText, message: messages.TextVisible },
+      { text: ENTRY_SUITE.LessThanText, message: messages.TextTag },
+      { text: ENTRY_SUITE.GreaterThanText, message: messages.TextTag },
+      { text: ENTRY_SUITE.TabText, message: messages.TextLine },
+      { text: ENTRY_SUITE.NulText, message: messages.TextLine },
+      {
+        text: `${ENTRY_SUITE.LoneHead}${ENTRY_SUITE.HighSurrogate}${ENTRY_SUITE.LoneTail}`,
+        message: messages.TextWellFormed,
+      },
+      {
+        text: `${ENTRY_SUITE.LoneHead}${ENTRY_SUITE.LowSurrogate}${ENTRY_SUITE.LoneTail}`,
+        message: messages.TextWellFormed,
+      },
+    ];
+    for (const problem of uncappedProblems) {
+      assert.equal(CardEntryRules.findLineProblem(problem.text, field), problem.message);
+    }
+
+    for (const badMaxLength of ENTRY_SUITE.BadMaxLengths) {
+      assertRefused(
+        () => CardEntryRules.findLineProblem(overLimit, field, badMaxLength),
+        RangeError,
+        messages.BadMaxLength,
+      );
     }
   });
 

@@ -303,7 +303,8 @@ written per character and only from what she witnessed:
 - **Writing:** one request per stretch goes to the Scribe model (`settings.models.scribe`, spend stage `scribe`).
   It gets only the boxes she witnessed in those turns, the selection `<witnessed>` uses, and writes what happened
   in at most five lines of one sentence each. Five lines for fifty turns is the "SHORT" of decision 15; the number
-  is tuned in play.
+  is tuned in play. (Amended 2026-12-19: five lines is asked for in the prompt only; the reader no longer cuts at
+  five lines, see `2026-12-17-brain-summary-uncapped-parser-design.md`.)
 - **Keeping:** each summary is stored with its character and its first and last turn, and its boundaries are not
   moved by later play or by a change in Settings. A turn is covered by at most one stored summary of hers. A
   round that was stopped therefore picks up where it left off.
@@ -334,8 +335,11 @@ Answer only with: <summary>one line per sentence</summary>
 <turns>...the boxes {name} witnessed in this stretch, oldest first, "Speaker: text"...</turns>
 ```
 
-Reading it: the body of `<summary>`, or the whole text when the tag is missing; empty lines dropped; at most five
-lines kept; each line passes the entry text check (500 characters, no control characters) or is dropped. No line
+Reading it (amended 2026-12-19, see `2026-12-17-brain-summary-uncapped-parser-design.md`): the body of `<summary>`,
+or the whole text when the tag is missing; a body with line breaks is read line by line, a body without any is split
+into sentences with `Intl.Segmenter`; empty lines dropped; no cap on the number of lines and none on their length;
+each line passes the entry text hygiene check (well-formed, visible, no control characters, no `<` or `>`) or is
+dropped. No line
 left: that character's round fails with "{name}'s older turns could not be summarised." Her read point stays, and
 the summaries already stored for earlier stretches are kept.
 
@@ -959,8 +963,9 @@ New, each trying to break its part.
 - **Summaries (engine, store):** older turns are everything before the turns read in full; stretches cover only
   turns no stored summary covers, oldest first, at most N, never across a stored one; a stretch that does not fit
   the Scribe model is split and a single turn that does not fit fails her with its number; a summary is built only
-  from the boxes she witnessed and never holds another character's; more than five lines, an empty answer, a
-  missing tag, an over-long line; after a stopped round nothing stored is written again, also when more turns were
+  from the boxes she witnessed and never holds another character's; more than five lines and an over-long line
+  (both kept since the 2026-12-19 amendment), a one-paragraph answer split into sentences, an empty answer, a
+  missing tag; after a stopped round nothing stored is written again, also when more turns were
   played, N was changed or the Scribe model was changed in between; no turn is ever covered by two of her
   summaries; a failed summary fails her alone and keeps the stored ones; a first round writes none however many
   turns she has, and her second round summarises only turns after her read point; an out-of-date summary is
@@ -1197,7 +1202,7 @@ The rest:
   examples are not drafted.
 - The round reads the story as it stood when it started.
 - Summaries: written by the Scribe model at the start of a character's round, at most five one-sentence lines per
-  stretch of at most N turns; only for turns a round would not read in full, so ordinary play pays nothing for
+  stretch of at most N turns (asked for in the prompt; not enforced by the reader since the 2026-12-19 amendment); only for turns a round would not read in full, so ordinary play pays nothing for
   them; a stored summary is rewritten only when one of its turns changes; a finished round's summaries are kept
   as a record and, unless revised, are not given to later rounds; they live in the brain's own records and are
   read in the Brain tab.

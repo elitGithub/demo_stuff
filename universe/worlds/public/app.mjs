@@ -207,6 +207,10 @@ export class WorldsApp {
     MessageMiddle: ' open Pedant ',
     MessageSuffix: ' for this campaign? Dismissed findings are removed from the open list.',
   });
+  static #FixedByHandNotice = Object.freeze({
+    SingularText: '1 finding marked fixed by hand.',
+    PluralSuffix: ' findings marked fixed by hand.',
+  });
   static #EmptyText = '';
   static #Zero = 0;
   static #One = 1;
@@ -1051,13 +1055,27 @@ export class WorldsApp {
         if (campaignId === null) {
           return;
         }
-        const updatedTurn = await this.#api.editTurn(campaignId, turnId, { text, beatId });
-        this.#chatView.replaceTurn(updatedTurn);
+        const editResult = await this.#api.editTurn(campaignId, turnId, { text, beatId });
+        this.#chatView.replaceTurn(editResult.turn);
         if (!this.#isSoloCampaign()) {
+          let refreshFailed = false;
           try {
-            await this.#refreshMemory(campaignId);
+            await Promise.all([
+              this.#refreshMemory(campaignId),
+              this.#refreshFindings(campaignId),
+            ]);
           } catch (refreshError) {
-            this.#setGlobalBanner(ErrorText.of(refreshError), 'warning');
+            refreshFailed = true;
+            this.#setGlobalBanner(ErrorText.of(refreshError), WorldsApp.SyncUi.BannerLevels.Warning);
+          }
+          const fixedCount = editResult.fixedFindings.length;
+          if (!refreshFailed && fixedCount > WorldsApp.#Zero && this.#activeCampaignId === campaignId) {
+            this.#setGlobalBanner(
+              fixedCount === WorldsApp.#One
+                ? WorldsApp.#FixedByHandNotice.SingularText
+                : `${fixedCount}${WorldsApp.#FixedByHandNotice.PluralSuffix}`,
+              WorldsApp.SyncUi.BannerLevels.Info,
+            );
           }
           this.#requestBrainRefresh(campaignId);
         }

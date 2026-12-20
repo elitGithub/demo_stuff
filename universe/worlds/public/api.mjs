@@ -1301,7 +1301,7 @@ export class WorldsApi {
    * @param {string} turnId
    * @param {{text: string, beatId?: string | null}} payload
    * @param {{signal?: AbortSignal | null}} [options]
-   * @returns {Promise<object>}
+   * @returns {Promise<{turn: object, fixedFindings: Array<object>}>}
    * @throws {Error}
    */
   async editTurn(campaignId, turnId, { text, beatId = null }, { signal = null } = {}) {

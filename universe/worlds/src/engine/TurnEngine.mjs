@@ -361,7 +361,14 @@ export class TurnEngine {
     ) {
       throw new TypeError('scribeService must be a valid ScribeService instance.');
     }
-    if (pedantService !== null && (typeof pedantService !== 'object' || typeof pedantService.checkTurn !== 'function')) {
+    if (
+      pedantService !== null &&
+      (
+        typeof pedantService !== TurnEngine.Settings.ObjectType ||
+        typeof pedantService.checkTurn !== TurnEngine.Settings.FunctionType ||
+        typeof pedantService.reassessTurnFindings !== TurnEngine.Settings.FunctionType
+      )
+    ) {
       throw new TypeError('pedantService must be null or a valid PedantService instance.');
     }
     if (
@@ -2004,7 +2011,7 @@ export class TurnEngine {
 
   /**
    * @param {{campaignId: string, turnId: string, text: string, beatId?: string | null}} options
-   * @returns {object}
+   * @returns {{turn: object, fixedFindings: ReadonlyArray<object>}}
    * @throws {Error}
    */
   editTurn(options = {}) {
@@ -2061,11 +2068,15 @@ export class TurnEngine {
         if (updatedTurn === null) {
           throw new Error(`Failed to update beat text for beat ${targetBeatId}.`);
         }
+        let fixedFindings = Object.freeze([]);
         if (editedBeat.text !== text) {
           this.#store.reportChangedTurns(campaignId, {
             turns: [{ seq: turn.seq, witnessIds: editedBeat.witnessIds }],
             removed: false,
           });
+          if (this.#pedantService !== null) {
+            fixedFindings = this.#pedantService.reassessTurnFindings(campaignId, turnId);
+          }
         }
 
         const snapshot = this.#loadCampaignSnapshot(campaignId);
@@ -2081,7 +2092,7 @@ export class TurnEngine {
           );
         }
 
-        return updatedTurn;
+        return Object.freeze({ turn: updatedTurn, fixedFindings });
       });
     } finally {
       this.#inFlight.delete(campaignId);

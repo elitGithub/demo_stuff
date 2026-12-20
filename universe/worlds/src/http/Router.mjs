@@ -475,6 +475,7 @@ export class Router {
     IncludePlayerRequiresContinueError: 'includePlayer can only be used with continueScene.',
     ContinueSceneTextError: 'continueScene turns must not include player message text.',
     ContinueSceneModeError: 'continueScene requires normal mode.',
+    StatusOk: 200,
     StatusBadRequest: 400,
     StatusNotFound: 404,
     StatusMethodNotAllowed: 405,
@@ -3595,7 +3596,7 @@ export class Router {
             throw this.#createHttpError(400, 'beatId must be null or a non-empty string.');
           }
           this.#requireIdleCampaign(campaignId);
-          const updatedTurn = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+          const editResult = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
             await this.#abortCampaignBookkeeping(campaignId);
             return this.#turnEngine.editTurn({
               campaignId,
@@ -3604,7 +3605,7 @@ export class Router {
               beatId: body.beatId ?? null,
             });
           });
-          this.#sendJson(response, 200, updatedTurn);
+          this.#sendJson(response, Router.#Turn.StatusOk, editResult);
           return;
         }
 

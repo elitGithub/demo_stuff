@@ -19451,3 +19451,282 @@ describe(RP37_TASK4_HTTP_SUITE.SuiteName, () => {
     assert.equal(auditCallCount, suite.Zero);
   });
 });
+
+describe('HTTP PATCH /api/campaigns/:id/turns/:turnId marks findings fixed by hand', () => {
+  const suite = Object.freeze({
+    ApiKey: 'test-key-edit-fixed-by-hand-http',
+    ModelDirector: 'openrouter/edit-director',
+    ModelComposer: 'openrouter/edit-composer',
+    CampaignTitle: 'Finally Unsealed',
+    PlayerSlug: 'player',
+    PlayerName: 'Player',
+    LysandraSlug: 'lysandra',
+    LysandraName: 'Lysandra Mirelen',
+    TarynSlug: 'taryn',
+    TarynName: 'Taryn Greymark',
+    LocationHall: 'Stone Hall',
+    TimeMorning: 'Morning',
+    PlayerText: 'What will you give him?',
+    Eyes156Before: 'I will give him a performance that brings tears to his iron-gray eyes.',
+    Eyes156After: 'I will give him a performance that brings tears to his  hazel eyes.',
+    Rim168Before: 'She scrambled forward on her shins, leaning so close over the open calfskin that the brass rim of her cracked spectacles nearly scraped the drying ink.',
+    Rim168OtherEdit: 'She scrambled forward on her shins, leaning so close over the open calfskin that the brass rim of her cracked spectacles nearly scraped the wet ink.',
+    ExcerptNeedle: 'hazel eyes',
+    StringType: 'string',
+    OriginHeader: 'Origin',
+    CsrfHeader: 'X-Worlds-CSRF',
+    ContentTypeHeader: 'Content-Type',
+    JsonMime: 'application/json',
+    MethodGet: 'GET',
+    MethodPost: 'POST',
+    MethodPatch: 'PATCH',
+    CampaignsPrefix: '/api/campaigns/',
+    TurnsSegment: '/turns/',
+    FindingsSegment: '/findings',
+    FindingsOpenQuery: '?status=open',
+    FindingsStatusQuery: '?status=',
+    FindingSegment: '/findings/',
+    ResolveSuffix: '/resolve',
+    ResponseKeys: Object.freeze(['fixedFindings', 'turn']),
+    StatusOk: 200,
+    StatusBadRequest: 400,
+    StatusConflict: 409,
+    One: 1,
+    Findings: Object.freeze({
+      Eyes156: Object.freeze({
+        kind: FindingKind.Contradiction,
+        summary: 'The reply gives Harlan iron-gray eyes.',
+        subjectName: 'Harlan Pike',
+        factId: 'F45',
+        category: 'eyes',
+        bookText: `Weathered hazel eyes that measure a fighter's stance in two seconds`,
+        quote: 'his iron-gray eyes',
+      }),
+      Rim168: Object.freeze({
+        kind: FindingKind.Contradiction,
+        summary: 'The reply gives Taryn rimmed spectacles of brass.',
+        subjectName: 'Taryn Greymark',
+        factId: 'F15',
+        category: 'eyes',
+        bookText: 'Striking green eyes behind round, black-rimmed eyeglasses',
+        quote: 'brass rim of her cracked spectacles',
+      }),
+    }),
+  });
+
+  /**
+   * @param {{url: string, csrfToken: string}} started
+   * @param {string} method
+   * @param {string} pathName
+   * @param {object} [body]
+   * @returns {Promise<{status: number, json: any}>}
+   * @throws {Error}
+   */
+  const call = async (started, method, pathName, body) => {
+    const response = await fetch(`${started.url}${pathName}`, {
+      method,
+      headers: {
+        [suite.OriginHeader]: started.url,
+        [suite.CsrfHeader]: started.csrfToken,
+        [suite.ContentTypeHeader]: suite.JsonMime,
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    return { status: response.status, json: await response.json() };
+  };
+
+  /**
+   * @param {{url: string, csrfToken: string}} started
+   * @param {string} campaignId
+   * @param {string} rimFindingId
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  const assertOnlyRimIsOpen = async (started, campaignId, rimFindingId) => {
+    const open = await call(
+      started,
+      suite.MethodGet,
+      `${suite.CampaignsPrefix}${campaignId}${suite.FindingsSegment}${suite.FindingsOpenQuery}`,
+    );
+    assert.equal(open.status, suite.StatusOk);
+    assert.equal(open.json.total, suite.One);
+    const [openItem] = open.json.items;
+    assert.equal(openItem.id, rimFindingId);
+  };
+
+  it('answers { turn, fixedFindings }, moves the fixed finding out of the open list and refuses to resolve it again', async () => {
+    const env = createTempEnvironment({ envApiKey: suite.ApiKey });
+    const store = new SqliteStore(env.config.dbPath);
+    store.updateSettings({
+      models: {
+        director: suite.ModelDirector,
+        composer: suite.ModelComposer,
+        main: suite.ModelComposer,
+        recurring: suite.ModelComposer,
+        scribe: suite.ModelComposer,
+        pedant: suite.ModelComposer,
+      },
+      pedantEnabled: false,
+    });
+    const { client } = createScriptedOpenRouterClient([], { store });
+    const fakeCatalog = createFakeModelCatalog({
+      modelIds: [suite.ModelDirector, suite.ModelComposer],
+    });
+    const server = await WorldsServer.create({
+      config: env.config,
+      store,
+      client,
+      publicDir: env.publicDir,
+      modelCatalog: fakeCatalog.catalog,
+    });
+    const started = await server.start();
+    try {
+      const campaign = store.createCampaign({
+        title: suite.CampaignTitle,
+        campaignType: CampaignType.Ensemble,
+        sceneState: {
+          sceneNumber: suite.One,
+          day: suite.One,
+          timeLabel: suite.TimeMorning,
+          location: suite.LocationHall,
+          sceneType: SceneType.Private,
+          presentIds: [],
+          remoteIds: [],
+          offscreenNotes: {},
+          activeWalkOns: [],
+        },
+      });
+      const player = store.createCharacter(campaign.id, {
+        slug: suite.PlayerSlug,
+        name: suite.PlayerName,
+        isPlayer: true,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Slate,
+      });
+      const lysandra = store.createCharacter(campaign.id, {
+        slug: suite.LysandraSlug,
+        name: suite.LysandraName,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Rose,
+      });
+      const taryn = store.createCharacter(campaign.id, {
+        slug: suite.TarynSlug,
+        name: suite.TarynName,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Amber,
+      });
+      const presentIds = [player.id, lysandra.id, taryn.id];
+      store.updateCampaign(campaign.id, {
+        playerCharacterId: player.id,
+        sceneState: { ...campaign.sceneState, presentIds, remoteIds: [] },
+      });
+
+      /**
+       * @param {{id: string, name: string}} speaker
+       * @param {string} replyText
+       * @returns {{userTurn: object, assistantTurn: object}}
+       * @throws {Error}
+       */
+      const commitReply = (speaker, replyText) => store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.PlayerText,
+          sceneNumber: suite.One,
+          witnessIds: presentIds,
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: player.id,
+          speakerName: player.name,
+          text: suite.PlayerText,
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: replyText,
+          sceneNumber: suite.One,
+          witnessIds: presentIds,
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: speaker.id,
+            speakerName: speaker.name,
+            text: replyText,
+          },
+        ],
+        nextSceneState: { ...campaign.sceneState, presentIds, remoteIds: [] },
+      });
+      const { assistantTurn: turnA } = commitReply(lysandra, suite.Eyes156Before);
+      const { assistantTurn: turnB } = commitReply(taryn, suite.Rim168Before);
+      const [beatA] = turnA.beats;
+      const [beatB] = turnB.beats;
+      const [eyesFinding] = store.insertFindings(campaign.id, turnA.id, [
+        { ...suite.Findings.Eyes156, speakerCharacterId: lysandra.id },
+      ]);
+      const [rimFinding] = store.insertFindings(campaign.id, turnB.id, [
+        { ...suite.Findings.Rim168, speakerCharacterId: taryn.id },
+      ]);
+      const campaignPath = `${suite.CampaignsPrefix}${campaign.id}`;
+      const turnAPath = `${campaignPath}${suite.TurnsSegment}${turnA.id}`;
+      const turnBPath = `${campaignPath}${suite.TurnsSegment}${turnB.id}`;
+      const eyesResolvePath = `${campaignPath}${suite.FindingSegment}${eyesFinding.id}${suite.ResolveSuffix}`;
+
+      const fixedEdit = await call(started, suite.MethodPatch, turnAPath, { text: suite.Eyes156After, beatId: beatA.id });
+      assert.equal(fixedEdit.status, suite.StatusOk);
+      assert.deepEqual(Object.keys(fixedEdit.json).sort(), suite.ResponseKeys);
+      assert.equal(fixedEdit.json.turn.id, turnA.id);
+      const [editedBeat] = fixedEdit.json.turn.beats;
+      assert.equal(editedBeat.text, suite.Eyes156After);
+      assert.equal(fixedEdit.json.fixedFindings.length, suite.One);
+      const [fixedEntry] = fixedEdit.json.fixedFindings;
+      assert.equal(fixedEntry.id, eyesFinding.id);
+      assert.equal(fixedEntry.status, FindingStatus.FixedByHand);
+
+      await assertOnlyRimIsOpen(started, campaign.id, rimFinding.id);
+
+      const fixedList = await call(
+        started,
+        suite.MethodGet,
+        `${campaignPath}${suite.FindingsSegment}${suite.FindingsStatusQuery}${FindingStatus.FixedByHand}`,
+      );
+      assert.equal(fixedList.status, suite.StatusOk);
+      assert.equal(fixedList.json.total, suite.One);
+      const [listedFixed] = fixedList.json.items;
+      assert.equal(listedFixed.id, eyesFinding.id);
+      assert.equal(listedFixed.turnSeq, turnA.seq);
+      assert.equal(listedFixed.turnBeatId, beatA.id);
+      assert.equal(listedFixed.turnSpeaker, suite.LysandraName);
+      assert.equal(typeof listedFixed.turnExcerpt, suite.StringType);
+      assert.equal(listedFixed.turnExcerpt.includes(suite.ExcerptNeedle), true);
+
+      const dismissAgain = await call(started, suite.MethodPost, eyesResolvePath, { action: FindingStatus.Dismissed });
+      assert.equal(dismissAgain.status, suite.StatusConflict);
+      const forgedFix = await call(started, suite.MethodPost, eyesResolvePath, { action: FindingStatus.FixedByHand });
+      assert.equal(forgedFix.status, suite.StatusBadRequest);
+      const forgedRimFix = await call(
+        started,
+        suite.MethodPost,
+        `${campaignPath}${suite.FindingSegment}${rimFinding.id}${suite.ResolveSuffix}`,
+        { action: FindingStatus.FixedByHand },
+      );
+      assert.equal(forgedRimFix.status, suite.StatusBadRequest);
+      await assertOnlyRimIsOpen(started, campaign.id, rimFinding.id);
+
+      const otherEdit = await call(started, suite.MethodPatch, turnBPath, { text: suite.Rim168OtherEdit, beatId: beatB.id });
+      assert.equal(otherEdit.status, suite.StatusOk);
+      assert.deepEqual(otherEdit.json.fixedFindings, []);
+      const [otherBeat] = otherEdit.json.turn.beats;
+      assert.equal(otherBeat.text, suite.Rim168OtherEdit);
+      await assertOnlyRimIsOpen(started, campaign.id, rimFinding.id);
+
+      const repeatedEdit = await call(started, suite.MethodPatch, turnAPath, { text: suite.Eyes156After, beatId: beatA.id });
+      assert.equal(repeatedEdit.status, suite.StatusOk);
+      assert.deepEqual(repeatedEdit.json.fixedFindings, []);
+    } finally {
+      await server.stop();
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    }
+  });
+});

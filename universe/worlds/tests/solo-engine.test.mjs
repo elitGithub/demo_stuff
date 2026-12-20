@@ -560,6 +560,7 @@ function createSoloStore(models = {}) {
 
 /**
  * @returns {{throwingScribe: object, throwingPedant: object}}
+ * @throws {Error}
  */
 function createForbiddenSoloServices() {
   const throwingScribe = {
@@ -586,6 +587,12 @@ function createForbiddenSoloServices() {
      */
     async checkTurn() {
       throw new Error(Fixture.PedantForbiddenError);
+    },
+    /**
+     * @returns {ReadonlyArray<object>}
+     */
+    reassessTurnFindings() {
+      return [];
     },
   };
 
@@ -3301,12 +3308,12 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
       assert.equal(npcsAfterRegen[0].status, Fixture.StatusParley);
       assert.equal(regenResult.assistantTurn.beats[0].text, Fixture.NarrationRegenAlt);
 
-      const editedTurn = engine.editTurn({
+      const editResult = engine.editTurn({
         campaignId: campaign.id,
         turnId: regenResult.assistantTurn.id,
         text: Fixture.EditedBeatText,
       });
-      assert.equal(editedTurn.beats[0].text, Fixture.EditedBeatText);
+      assert.equal(editResult.turn.beats[0].text, Fixture.EditedBeatText);
 
       const deleteResult = engine.deleteLastTurnPair({ campaignId: campaign.id });
       assert.equal(Array.isArray(deleteResult.restoredEncounterNpcs), true);

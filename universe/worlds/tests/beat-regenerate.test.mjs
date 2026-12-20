@@ -21,6 +21,7 @@ import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
 import { FindingKind } from '../src/store/enums/FindingKind.mjs';
+import { FindingStatus } from '../src/store/enums/FindingStatus.mjs';
 import { FlashbackMode } from '../src/store/enums/FlashbackMode.mjs';
 import { RefusalPolicy } from '../src/store/enums/RefusalPolicy.mjs';
 import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
@@ -674,6 +675,52 @@ describe('SqliteStore.replaceAssistantBeatSegment', () => {
       }),
       RangeError,
     );
+  });
+
+  it("a single-beat regenerate removes a finding fixed by hand with the turn's other findings", () => {
+    const fixture = createEnsembleStoreFixture();
+    const { store, campaign, taryn } = fixture;
+    const latestPair = seedMultiBeatLatestTurn(store, fixture);
+    const targetTurn = latestPair.assistantTurn;
+    const [fixedByHandFinding] = store.insertFindings(campaign.id, targetTurn.id, [
+      {
+        kind: SUITE.FindingKindContradiction,
+        subjectName: taryn.name,
+        speakerCharacterId: taryn.id,
+        summary: SUITE.FindingSummaryOld,
+        quote: SUITE.FindingQuote,
+      },
+      {
+        kind: SUITE.FindingKindContradiction,
+        subjectName: taryn.name,
+        speakerCharacterId: taryn.id,
+        summary: SUITE.FindingSummaryNew,
+      },
+    ]);
+    store.resolveFinding(campaign.id, fixedByHandFinding.id, FindingStatus.FixedByHand);
+    assert.equal(store.listFindings(campaign.id, { status: FindingStatus.FixedByHand }).total, SUITE.One);
+
+    store.replaceAssistantBeatSegment({
+      campaignId: campaign.id,
+      turnId: targetTurn.id,
+      replaceStartIndex: SUITE.One,
+      replaceCount: SUITE.One,
+      replacementBeats: [
+        {
+          speakerType: SpeakerType.Character,
+          characterId: taryn.id,
+          speakerName: taryn.name,
+          text: SUITE.TarynReplyUpdated,
+        },
+      ],
+      rawText: [SUITE.NarratorTextOne, SUITE.TarynReplyUpdated, SUITE.LysandraReplyOne, SUITE.MorwenReplyOne].join(
+        SUITE.ParagraphSeparator,
+      ),
+      truncated: false,
+    });
+
+    assert.equal(store.listFindings(campaign.id).total, SUITE.Zero);
+    assert.equal(store.listFindings(campaign.id, { status: FindingStatus.FixedByHand }).total, SUITE.Zero);
   });
 
   it('expands (1 -> 3) and collapses (3 -> 1) Narrator segments without UNIQUE(turn_id, seq) violations while preserving Narrator beat id and Cast beats', () => {

@@ -74,6 +74,7 @@ import { EntryAuthor } from '../src/store/enums/EntryAuthor.mjs';
 import { EntryKind } from '../src/store/enums/EntryKind.mjs';
 import { EntryState } from '../src/store/enums/EntryState.mjs';
 import { FindingKind } from '../src/store/enums/FindingKind.mjs';
+import { FindingStatus } from '../src/store/enums/FindingStatus.mjs';
 import { ItemHolderKind } from '../src/store/enums/ItemHolderKind.mjs';
 import { ProposalAction } from '../src/store/enums/ProposalAction.mjs';
 import { ProsePov } from '../src/store/enums/ProsePov.mjs';
@@ -1453,7 +1454,7 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
       turnId: sceneOneAssistantTurn.id,
       text: 'Scene 1 lantern glows brightly.',
     });
-    assert.equal(edited.beats[0].text, 'Scene 1 lantern glows brightly.');
+    assert.equal(edited.turn.beats[0].text, 'Scene 1 lantern glows brightly.');
     assert.equal(store.getScribeBook(campaign.id).dirty, true);
 
     const deletedPair = engine.deleteLastTurnPair({ campaignId: campaign.id });
@@ -1481,6 +1482,12 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
       pedantService: {
         checkTurn: async () => {
           throw new Error('Pedant offline');
+        },
+        /**
+         * @returns {ReadonlyArray<object>}
+         */
+        reassessTurnFindings() {
+          return [];
         },
       },
       modelCatalog: createContextCatalog(),
@@ -1734,7 +1741,7 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
       beatId: secondMultiBeatTurn.assistantTurn.beats[1].id,
       text: 'Please come in.',
     });
-    assert.equal(editedSpecificBeat.beats[1].text, 'Please come in.');
+    assert.equal(editedSpecificBeat.turn.beats[1].text, 'Please come in.');
     assert.equal(store.getScribeBook(campaign.id).dirty, true);
     const afterEditState = scribeForCycle.loadState(campaign.id);
     assert.equal(
@@ -13622,11 +13629,11 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
         beatId: firstRun.assistantTurn.beats[1].id,
         text: '*Lize raises twin daggers.*',
       });
-      assert.equal(editedAssistant.beats[0].text, 'Sparks fly across the yard.');
-      assert.equal(editedAssistant.beats[1].text, '*Lize raises twin daggers.*');
-      assert.equal(editedAssistant.beats[2].text, '*Collette vaults the barrel.*');
+      assert.equal(editedAssistant.turn.beats[0].text, 'Sparks fly across the yard.');
+      assert.equal(editedAssistant.turn.beats[1].text, '*Lize raises twin daggers.*');
+      assert.equal(editedAssistant.turn.beats[2].text, '*Collette vaults the barrel.*');
       assert.equal(
-        editedAssistant.rawText,
+        editedAssistant.turn.rawText,
         'Sparks fly across the yard.\n\n*Lize raises twin daggers.*\n\n*Collette vaults the barrel.*',
       );
       assert.equal(store.getScribeBook(campaign.id).dirty, true);
@@ -25041,6 +25048,12 @@ describe(ASYNC_BOOKKEEPING_ENGINE_SUITE.SuiteName, () => {
           await pedantRelease.promise;
           return [];
         },
+        /**
+         * @returns {ReadonlyArray<object>}
+         */
+        reassessTurnFindings() {
+          return [];
+        },
       };
 
       const engine = new TurnEngine({
@@ -25250,6 +25263,12 @@ describe(ASYNC_BOOKKEEPING_ENGINE_SUITE.SuiteName, () => {
           }
           return [];
         },
+        /**
+         * @returns {ReadonlyArray<object>}
+         */
+        reassessTurnFindings() {
+          return [];
+        },
       };
 
       const engine = new TurnEngine({
@@ -25368,6 +25387,12 @@ describe(ASYNC_BOOKKEEPING_ENGINE_SUITE.SuiteName, () => {
             );
             pedantGate.resolve();
           });
+          return [];
+        },
+        /**
+         * @returns {ReadonlyArray<object>}
+         */
+        reassessTurnFindings() {
           return [];
         },
       };
@@ -25767,6 +25792,12 @@ describe(BOOK_PASS_ENGINE_SUITE.SuiteTitle, () => {
          */
         async checkTurn() {
           orderLog.push(suite.StagePedant);
+          return [];
+        },
+        /**
+         * @returns {ReadonlyArray<object>}
+         */
+        reassessTurnFindings() {
           return [];
         },
       };
@@ -29956,6 +29987,12 @@ describe(RP36_TASK3_ENGINE_SUITE.SuiteTitle, () => {
           pedantInvokedCount += suite.One;
           return [];
         },
+        /**
+         * @returns {ReadonlyArray<object>}
+         */
+        reassessTurnFindings() {
+          return [];
+        },
       };
       const engine = new TurnEngine({
         store,
@@ -30481,5 +30518,299 @@ describe(RP37_TASK2_ENGINE_SUITE.SuiteTitle, () => {
     } finally {
       fixtureB.store.close();
     }
+  });
+});
+
+describe('TurnEngine.editTurn returns the turn with the findings the edit fixed by hand', () => {
+  const suite = Object.freeze({
+    Zero: 0,
+    One: 1,
+    PlayerText: 'What will you give him?',
+    PlayerTextEdited: 'What will you offer him?',
+    Eyes156Before: 'I will give him a performance that brings tears to his iron-gray eyes.',
+    Eyes156After: 'I will give him a performance that brings tears to his  hazel eyes.',
+    Eyes156Spaced: 'I will give him a performance that brings tears to his  iron-gray eyes.',
+    ResultKeys: Object.freeze(['turn', 'fixedFindings']),
+    ReassessFailure: 'The re-check failed after it marked the finding.',
+    PedantInvalidMessage: 'pedantService must be null or a valid PedantService instance.',
+    Attempts: Object.freeze(['first', 'second']),
+    Findings: Object.freeze({
+      Eyes156: Object.freeze({
+        kind: FindingKind.Contradiction,
+        summary: 'The reply gives Harlan iron-gray eyes.',
+        subjectName: 'Harlan Pike',
+        factId: 'F45',
+        category: 'eyes',
+        bookText: `Weathered hazel eyes that measure a fighter's stance in two seconds`,
+        quote: 'his iron-gray eyes',
+      }),
+    }),
+    IncompletePedants: Object.freeze([
+      Object.freeze({
+        /**
+         * @returns {Promise<Array<object>>}
+         */
+        async checkTurn() {
+          return [];
+        },
+      }),
+      Object.freeze({
+        /**
+         * @returns {ReadonlyArray<object>}
+         */
+        reassessTurnFindings() {
+          return [];
+        },
+      }),
+    ]),
+  });
+
+  /**
+   * @param {PedantService} realPedant
+   * @returns {PedantService}
+   */
+  const keepPedant = (realPedant) => realPedant;
+
+  /**
+   * @param {(realPedant: PedantService) => object | null} buildPedant
+   * @param {(world: object) => void} run
+   * @returns {void}
+   * @throws {Error}
+   */
+  const withEditWorld = (buildPedant, run) => {
+    const fixture = createWorldFixture({ pedantEnabled: true });
+    const { store, campaign, frost, lize } = fixture;
+    try {
+      const scripted = createScriptedClient([], { store });
+      const scribeService = new ScribeService({ store, client: scripted.client });
+      const realPedant = new PedantService({ store, client: scripted.client, scribeService });
+      const presentIds = [frost.id, lize.id];
+      const pair = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.PlayerText,
+          sceneNumber: suite.One,
+          witnessIds: presentIds,
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: frost.id,
+          speakerName: frost.name,
+          text: suite.PlayerText,
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.Eyes156Before,
+          sceneNumber: suite.One,
+          witnessIds: presentIds,
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: lize.id,
+            speakerName: lize.name,
+            text: suite.Eyes156Before,
+          },
+        ],
+        nextSceneState: { ...campaign.sceneState, presentIds, remoteIds: [] },
+      });
+      const [beat] = pair.assistantTurn.beats;
+      const [finding] = store.insertFindings(campaign.id, pair.assistantTurn.id, [
+        { ...suite.Findings.Eyes156, speakerCharacterId: lize.id },
+      ]);
+      const engine = new TurnEngine({
+        store,
+        client: scripted.client,
+        scribeService,
+        pedantService: buildPedant(realPedant),
+        modelCatalog: createContextCatalog(),
+      });
+      run({
+        store,
+        campaign,
+        client: scripted.client,
+        calls: scripted.calls,
+        scribeService,
+        realPedant,
+        engine,
+        userTurn: pair.userTurn,
+        turn: pair.assistantTurn,
+        beat,
+        finding,
+      });
+    } finally {
+      store.close();
+    }
+  };
+
+  /**
+   * @param {{engine: TurnEngine, campaign: object, turn: object, beat: object}} world
+   * @param {string} text
+   * @returns {{turn: object, fixedFindings: ReadonlyArray<object>}}
+   * @throws {Error}
+   */
+  const saveEdit = (world, text) => world.engine.editTurn({
+    campaignId: world.campaign.id,
+    turnId: world.turn.id,
+    beatId: world.beat.id,
+    text,
+  });
+
+  /**
+   * @param {{store: SqliteStore, campaign: object, finding: object}} world
+   * @returns {string}
+   * @throws {Error}
+   */
+  const statusOf = (world) => world.store
+    .listFindings(world.campaign.id)
+    .items.find((candidate) => candidate.id === world.finding.id).status;
+
+  /**
+   * @param {{store: SqliteStore, campaign: object, turn: object}} world
+   * @returns {string}
+   * @throws {Error}
+   */
+  const savedText = (world) => {
+    const [savedBeat] = world.store.getTurn(world.campaign.id, world.turn.id).beats;
+    return savedBeat.text;
+  };
+
+  it('#156: returns the edited turn and the one finding the edit fixed, and the store shows it fixed by hand', () => {
+    withEditWorld(keepPedant, (world) => {
+      const result = saveEdit(world, suite.Eyes156After);
+      assert.deepEqual(Object.keys(result), suite.ResultKeys);
+      assert.equal(Object.isFrozen(result), true);
+      assert.equal(result.turn.id, world.turn.id);
+      const [resultBeat] = result.turn.beats;
+      assert.equal(resultBeat.text, suite.Eyes156After);
+      assert.equal(savedText(world), suite.Eyes156After);
+      assert.equal(result.fixedFindings.length, suite.One);
+      const [fixedFinding] = result.fixedFindings;
+      assert.equal(fixedFinding.id, world.finding.id);
+      assert.equal(fixedFinding.status, FindingStatus.FixedByHand);
+      assert.equal(statusOf(world), FindingStatus.FixedByHand);
+      assert.equal(world.store.listOpenFindingsForTurn(world.campaign.id, world.turn.id).length, suite.Zero);
+      assert.equal(world.calls.length, suite.Zero);
+    });
+  });
+
+  it('saving the same text fixes nothing and leaves the finding open', () => {
+    withEditWorld(keepPedant, (world) => {
+      const result = saveEdit(world, suite.Eyes156Before);
+      assert.deepEqual(result.fixedFindings, []);
+      assert.equal(Object.isFrozen(result.fixedFindings), true);
+      assert.equal(statusOf(world), FindingStatus.Open);
+    });
+  });
+
+  it('a spacing-only change saves the text and leaves the finding open', () => {
+    withEditWorld(keepPedant, (world) => {
+      const result = saveEdit(world, suite.Eyes156Spaced);
+      assert.deepEqual(result.fixedFindings, []);
+      assert.equal(savedText(world), suite.Eyes156Spaced);
+      assert.equal(statusOf(world), FindingStatus.Open);
+    });
+  });
+
+  it('asks the Pedant service once, with the campaign and the turn, only when the text changed', () => {
+    const recordedCalls = [];
+    withEditWorld(
+      () => ({
+        /**
+         * @returns {Promise<Array<object>>}
+         */
+        async checkTurn() {
+          return [];
+        },
+        /**
+         * @param {string} campaignId
+         * @param {string} turnId
+         * @returns {ReadonlyArray<object>}
+         */
+        reassessTurnFindings(campaignId, turnId) {
+          recordedCalls.push([campaignId, turnId]);
+          return Object.freeze([]);
+        },
+      }),
+      (world) => {
+        saveEdit(world, suite.Eyes156Before);
+        assert.deepEqual(recordedCalls, []);
+        saveEdit(world, suite.Eyes156After);
+        assert.deepEqual(recordedCalls, [[world.campaign.id, world.turn.id]]);
+      },
+    );
+  });
+
+  it('an engine without a Pedant service saves the edit and fixes nothing', () => {
+    withEditWorld(() => null, (world) => {
+      const result = saveEdit(world, suite.Eyes156After);
+      assert.deepEqual(result.fixedFindings, []);
+      assert.equal(savedText(world), suite.Eyes156After);
+      assert.equal(statusOf(world), FindingStatus.Open);
+    });
+  });
+
+  it('a failure after the re-check marked the finding rolls the edit and the finding back', () => {
+    withEditWorld(
+      (realPedant) => ({
+        /**
+         * @returns {Promise<Array<object>>}
+         */
+        async checkTurn() {
+          return [];
+        },
+        /**
+         * @param {string} campaignId
+         * @param {string} turnId
+         * @returns {never}
+         * @throws {Error}
+         */
+        reassessTurnFindings(campaignId, turnId) {
+          realPedant.reassessTurnFindings(campaignId, turnId);
+          throw new Error(suite.ReassessFailure);
+        },
+      }),
+      (world) => {
+        for (const attempt of suite.Attempts) {
+          assert.throws(
+            () => saveEdit(world, suite.Eyes156After),
+            (error) => error.message === suite.ReassessFailure,
+            attempt,
+          );
+          assert.equal(savedText(world), suite.Eyes156Before);
+          assert.equal(statusOf(world), FindingStatus.Open);
+        }
+      },
+    );
+  });
+
+  it("an edit of the player's own turn fixes nothing", () => {
+    withEditWorld(keepPedant, (world) => {
+      const result = world.engine.editTurn({
+        campaignId: world.campaign.id,
+        turnId: world.userTurn.id,
+        text: suite.PlayerTextEdited,
+      });
+      assert.deepEqual(result.fixedFindings, []);
+      assert.equal(statusOf(world), FindingStatus.Open);
+    });
+  });
+
+  it('the constructor refuses a Pedant object that lacks checkTurn or reassessTurnFindings', () => {
+    withEditWorld(keepPedant, ({ store, client, scribeService }) => {
+      for (const incomplete of suite.IncompletePedants) {
+        assert.throws(
+          () => new TurnEngine({
+            store,
+            client,
+            scribeService,
+            pedantService: incomplete,
+            modelCatalog: createContextCatalog(),
+          }),
+          (error) => error instanceof TypeError && error.message === suite.PedantInvalidMessage,
+        );
+      }
+    });
   });
 });

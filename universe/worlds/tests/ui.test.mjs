@@ -15692,7 +15692,7 @@ describe('Brain tab Round block', () => {
           let answer = null;
           let settleRowAction = null;
           if (record.method === BRAIN_SUITE.Http.Patch && APP_SUITE.Route.TurnEdit.test(record.path)) {
-            answer = jsonAnswer(APP_SUITE.Turn);
+            answer = jsonAnswer({ turn: APP_SUITE.Turn, fixedFindings: [] });
           } else if (record.method === BRAIN_SUITE.Http.Delete && APP_SUITE.Route.TurnLast.test(record.path)) {
             answer = jsonAnswer(APP_SUITE.DeletedPair);
           } else if (statusMatch !== null) {
@@ -18203,6 +18203,7 @@ const SoloUiSuite = Object.freeze({
     PastOne: 'Past / Left NPCs (1)',
     ActiveOne: 'Active Encounter NPCs (1)',
     StaleFailure: 'Stale failure',
+    FixedByHandSuffix: ' marked fixed by hand.',
   }),
   CampaignId: Object.freeze({
     Ensemble: 'camp-ensemble',
@@ -19243,7 +19244,7 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
           const targetTurn = turnItems.find((item) => item.id === turnEditMatch[SoloUiSuite.Sample.Two]);
           const editedTurn = { ...targetTurn, rawText: record.body.text };
           turnItems = turnItems.map((item) => (item.id === editedTurn.id ? editedTurn : item));
-          return { status: SoloUiSuite.Status.Ok, body: editedTurn };
+          return { status: SoloUiSuite.Status.Ok, body: { turn: editedTurn, fixedFindings: [] } };
         }
 
         const turnDeleteMatch = SoloUiSuite.RoutePattern.TurnDeleteLast.exec(record.path);
@@ -19520,6 +19521,7 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
       allSoloPhaseRequests.some((record) => SoloUiSuite.RoutePattern.EnsembleOnly.test(record.path)),
       false,
     );
+    assert.equal(readBannerText(harness).includes(SoloUiSuite.UiText.FixedByHandSuffix), false);
 
     await harness.app.selectCampaign(SoloUiSuite.CampaignId.Ensemble);
     await settleApp();
@@ -45271,5 +45273,428 @@ describe(RP37_TASK4_UI_SUITE.SuiteName, () => {
 
     await documentRef.dispatchKeydown(suite.KeyEscape);
     assert.equal(drawer.isOpen(), false);
+  });
+});
+
+describe('Saving a reply edit refreshes the findings and reports the ones fixed by hand (fake network)', () => {
+  const shared = Object.freeze({
+    TurnId: 'turn-a',
+    BeatId: 'beat-a',
+    Speaker: 'Lysandra Mirelen',
+    StatusOpen: 'open',
+    StatusFixedByHand: 'fixed_by_hand',
+    Eyes156Before: 'I will give him a performance that brings tears to his iron-gray eyes.',
+    Eyes156After: 'I will give him a performance that brings tears to his  hazel eyes.',
+  });
+
+  const suite = Object.freeze({
+    ...shared,
+    FirstCampaign: 'camp-1',
+    SecondCampaign: 'camp-2',
+    Path: Object.freeze({
+      Turn: '/api/campaigns/camp-1/turns/turn-a',
+      Findings: '/api/campaigns/camp-1/findings',
+      Memory: '/api/campaigns/camp-1/memory',
+    }),
+    Selector: Object.freeze({
+      Chat: '#chat-view',
+      Editor: '.inline-editor',
+      Textarea: 'textarea',
+      CampaignSelect: '#campaign-select',
+      FindingsSubTab: '#drawer-subtab-findings',
+      Pill: '.tag-pill',
+      Heading: 'h3',
+    }),
+    Label: Object.freeze({ Edit: 'Edit', LoadMore: 'Load more' }),
+    Method: Object.freeze({ Get: 'GET', Patch: 'PATCH' }),
+    Notice: Object.freeze({
+      One: '1 finding marked fixed by hand.',
+      Two: '2 findings marked fixed by hand.',
+      Suffix: ' marked fixed by hand.',
+    }),
+    Message: Object.freeze({ FindingsDown: 'Findings down.', MemoryDown: 'Memory down.' }),
+    Header: Object.freeze({
+      Prefix: 'Open Findings (',
+      Zero: 'Open Findings (0)',
+      One: 'Open Findings (1)',
+      Two: 'Open Findings (2)',
+      TwentyFive: 'Open Findings (25)',
+      TwentySix: 'Open Findings (26)',
+    }),
+    Badge: Object.freeze({ One: '1', TwentyFive: '25' }),
+    Query: Object.freeze({ After: 'after', Status: 'status' }),
+    ServerError: 500,
+    PageSize: 25,
+    ManyCount: 26,
+    Cursor: 'cursor-1',
+    Missing: -1,
+    Zero: 0,
+    One: 1,
+    ReplacedKey: 'fixedFindings',
+    ReplaceMethod: 'replaceTurn',
+    VisibleText: 'hazel eyes.',
+    HiddenText: 'iron-gray',
+    FirstFixtureSummary: 'Finding 00',
+    Turn: Object.freeze({
+      id: shared.TurnId,
+      seq: 1,
+      role: TurnRole.Assistant,
+      mode: TurnMode.Normal,
+      sceneNumber: 1,
+      rawText: shared.Eyes156Before,
+      beats: Object.freeze([
+        Object.freeze({
+          id: shared.BeatId,
+          speakerType: SpeakerType.Character,
+          characterId: null,
+          speakerName: shared.Speaker,
+          text: shared.Eyes156Before,
+        }),
+      ]),
+    }),
+    Items: Object.freeze({
+      Eyes156: Object.freeze({
+        id: 'finding-156',
+        kind: FindingKind.Contradiction,
+        summary: 'The reply gives Harlan iron-gray eyes.',
+        subjectName: 'Harlan Pike',
+        factId: 'F45',
+        category: 'eyes',
+        bookText: `Weathered hazel eyes that measure a fighter's stance in two seconds`,
+        quote: 'his iron-gray eyes',
+        speakerCharacterId: null,
+        status: shared.StatusOpen,
+        turnId: shared.TurnId,
+        turnSeq: 1,
+        turnBeatId: shared.BeatId,
+        turnSpeaker: shared.Speaker,
+        turnExcerpt: shared.Eyes156Before,
+      }),
+      Eyes199: Object.freeze({
+        id: 'finding-199',
+        kind: FindingKind.Contradiction,
+        summary: 'The reply gives Nora hazel eyes.',
+        subjectName: 'Nora Bramble',
+        factId: 'F51',
+        category: 'eyes',
+        bookText: 'Quick, merry brown eyes that miss nothing in her common room',
+        quote: 'Her quick hazel eyes',
+        speakerCharacterId: null,
+        status: shared.StatusOpen,
+        turnId: shared.TurnId,
+        turnSeq: 1,
+        turnBeatId: shared.BeatId,
+        turnSpeaker: shared.Speaker,
+        turnExcerpt: shared.Eyes156Before,
+      }),
+    }),
+    NonInfoClasses: Object.freeze([
+      AlertBanner.Css.IsWarning,
+      AlertBanner.Css.IsDanger,
+      AlertBanner.Css.IsSuccess,
+      AlertBanner.Css.IsHidden,
+    ]),
+  });
+
+  const fixedEyes156 = Object.freeze({ ...suite.Items.Eyes156, status: shared.StatusFixedByHand });
+  const fixedEyes199 = Object.freeze({ ...suite.Items.Eyes199, status: shared.StatusFixedByHand });
+
+  /**
+   * @param {{openFindings: Array<object>, fixedFindings: Array<object>}} options
+   * @returns {{open: Array<object>, fixedFindings: Array<object>, failFindings: boolean, failMemory: boolean, patchGate: {promise: Promise<any>, resolve: Function} | null, route: (record: object) => Promise<{status: number, body: object} | null>}}
+   */
+  const createEditServer = ({ openFindings, fixedFindings }) => {
+    const server = {
+      open: [...openFindings],
+      fixedFindings,
+      failFindings: false,
+      failMemory: false,
+      patchGate: null,
+      /**
+       * @param {{method: string, path: string, search: URLSearchParams, body: object | null}} record
+       * @returns {Promise<{status: number, body: object} | null>}
+       * @throws {Error}
+       */
+      route: async (record) => {
+        if (record.method === suite.Method.Patch && record.path === suite.Path.Turn) {
+          if (server.patchGate !== null) {
+            await server.patchGate.promise;
+          }
+          const fixedIds = server.fixedFindings.map((finding) => finding.id);
+          server.open = server.open.filter((finding) => !fixedIds.includes(finding.id));
+          const [beat] = suite.Turn.beats;
+          return jsonAnswer({
+            turn: { ...suite.Turn, rawText: record.body.text, beats: [{ ...beat, text: record.body.text }] },
+            fixedFindings: server.fixedFindings,
+          });
+        }
+        if (record.method === suite.Method.Get && record.path === suite.Path.Findings) {
+          if (server.failFindings) {
+            return { status: suite.ServerError, body: { error: suite.Message.FindingsDown } };
+          }
+          if (record.search.get(suite.Query.After) !== null) {
+            return jsonAnswer(buildCastPage(server.open.slice(suite.PageSize), { total: server.open.length }));
+          }
+          return jsonAnswer(buildCastPage(server.open.slice(suite.Zero, suite.PageSize), {
+            total: server.open.length,
+            nextCursor: server.open.length > suite.PageSize ? suite.Cursor : null,
+          }));
+        }
+        if (record.method === suite.Method.Get && record.path === suite.Path.Memory && server.failMemory) {
+          return { status: suite.ServerError, body: { error: suite.Message.MemoryDown } };
+        }
+        return null;
+      },
+    };
+    return server;
+  };
+
+  /**
+   * @param {{route: Function}} server
+   * @param {boolean} [secondCampaign]
+   * @returns {Promise<{app: WorldsApp, shell: object, requests: Array<object>, unexpected: Array<string>}>}
+   * @throws {Error}
+   */
+  const openEditApp = async (server, secondCampaign = false) => {
+    const harness = createBrowserHarness({
+      secondCampaign,
+      routeOverride: server.route,
+      turnsByCampaign: { [suite.FirstCampaign]: [suite.Turn], [suite.SecondCampaign]: [] },
+    });
+    await harness.app.init();
+    return harness;
+  };
+
+  /**
+   * @param {{shell: object}} harness
+   * @param {string} text
+   * @returns {Promise<{saving: Promise<any>}>}
+   * @throws {Error}
+   */
+  const startEdit = async (harness, text) => {
+    const chat = harness.shell.querySelector(suite.Selector.Chat);
+    await findButton(chat, suite.Label.Edit).dispatchEvent(PolishConstants.Event.Click);
+    const editorForm = chat.querySelector(suite.Selector.Editor);
+    const editArea = editorForm.querySelector(suite.Selector.Textarea);
+    editArea.value = text;
+    await editArea.dispatchEvent(PolishConstants.Event.Input);
+    return { saving: editorForm.dispatchEvent(PolishConstants.Event.Submit) };
+  };
+
+  /**
+   * @param {{method: string, path: string}} record
+   * @returns {boolean}
+   */
+  const isFindingsRequest = (record) => record.method === suite.Method.Get && record.path === suite.Path.Findings;
+
+  /**
+   * @param {{requests: Array<{method: string, path: string}>}} harness
+   * @returns {number}
+   */
+  const countFindingsRequests = (harness) => harness.requests.filter(isFindingsRequest).length;
+
+  /**
+   * @param {{requests: Array<{method: string, path: string}>}} harness
+   * @returns {Array<object>}
+   */
+  const findingsRequestsAfterPatch = (harness) => {
+    const patchIndex = harness.requests.findIndex((record) => record.method === suite.Method.Patch);
+    if (patchIndex === suite.Missing) {
+      return [];
+    }
+    return harness.requests.slice(patchIndex + suite.One).filter(isFindingsRequest);
+  };
+
+  /**
+   * @param {{textContent: string}} drawerEl
+   * @param {string} title
+   * @returns {boolean}
+   */
+  const hasCard = (drawerEl, title) => drawerEl.textContent.includes(title);
+
+  /**
+   * @param {{shell: object}} harness
+   * @returns {{header: string | null, badge: string, pill: string | null}}
+   * @throws {TypeError}
+   */
+  const readFindingsState = (harness) => {
+    const drawerEl = harness.shell.querySelector(PolishConstants.Id.Drawer);
+    const headerEl = drawerEl
+      .querySelectorAll(suite.Selector.Heading)
+      .find((heading) => heading.textContent.startsWith(suite.Header.Prefix));
+    const pillEl = drawerEl.querySelector(suite.Selector.FindingsSubTab).querySelector(suite.Selector.Pill);
+    return {
+      header: headerEl === undefined ? null : headerEl.textContent,
+      badge: harness.shell.querySelector(PolishConstants.Id.FindingsBadge).textContent,
+      pill: pillEl === null ? null : pillEl.textContent,
+    };
+  };
+
+  /**
+   * @param {{shell: object}} harness
+   * @param {string} text
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  const editAndSettle = async (harness, text) => {
+    const { saving } = await startEdit(harness, text);
+    await saving;
+    await settleApp();
+  };
+
+  it('shows the edited text in the chat and hands the chat a turn without fixedFindings', async (testContext) => {
+    const server = createEditServer({ openFindings: [suite.Items.Eyes156], fixedFindings: [fixedEyes156] });
+    const harness = await openEditApp(server);
+    const replaceSpy = testContext.mock.method(ChatView.prototype, suite.ReplaceMethod);
+    await editAndSettle(harness, suite.Eyes156After);
+    const chatText = harness.shell.querySelector(suite.Selector.Chat).textContent;
+    assert.equal(chatText.includes(suite.VisibleText), true);
+    assert.equal(chatText.includes(suite.HiddenText), false);
+    assert.equal(replaceSpy.mock.calls.length, suite.One);
+    const [{ arguments: [replacedTurn] }] = replaceSpy.mock.calls;
+    assert.equal(replacedTurn.id, suite.TurnId);
+    assert.equal(Object.hasOwn(replacedTurn, suite.ReplacedKey), false);
+    assert.deepEqual(harness.unexpected, []);
+  });
+
+  it('asks for the open findings after the PATCH, drops the fixed card and shows the new total in the badge, the sub-tab and the header', async () => {
+    const server = createEditServer({
+      openFindings: [suite.Items.Eyes156, suite.Items.Eyes199],
+      fixedFindings: [fixedEyes156],
+    });
+    const harness = await openEditApp(server);
+    const drawerEl = harness.shell.querySelector(PolishConstants.Id.Drawer);
+    await openDrawerTab(harness, PolishConstants.Tab.Findings);
+    assert.equal(readFindingsState(harness).header, suite.Header.Two);
+    assert.equal(hasCard(drawerEl, suite.Items.Eyes156.subjectName), true);
+    assert.equal(hasCard(drawerEl, suite.Items.Eyes199.subjectName), true);
+    await editAndSettle(harness, suite.Eyes156After);
+    await waitUntil(() => findingsRequestsAfterPatch(harness).length > suite.Zero);
+    await settleApp();
+    const afterPatch = findingsRequestsAfterPatch(harness);
+    assert.equal(afterPatch[afterPatch.length - suite.One].search.get(suite.Query.Status), suite.StatusOpen);
+    const state = readFindingsState(harness);
+    assert.equal(state.header, suite.Header.One);
+    assert.equal(state.badge, suite.Badge.One);
+    assert.equal(state.pill, suite.Badge.One);
+    assert.equal(hasCard(drawerEl, suite.Items.Eyes199.subjectName), true);
+    assert.equal(hasCard(drawerEl, suite.Items.Eyes156.subjectName), false);
+    assert.deepEqual(harness.unexpected, []);
+  });
+
+  it('reports one fixed finding in the banner at the info level', async () => {
+    const server = createEditServer({ openFindings: [suite.Items.Eyes156], fixedFindings: [fixedEyes156] });
+    const harness = await openEditApp(server);
+    await editAndSettle(harness, suite.Eyes156After);
+    await waitUntil(() => readBannerText(harness) === suite.Notice.One);
+    await settleApp();
+    assert.equal(readBannerText(harness), suite.Notice.One);
+    const bannerEl = harness.shell.querySelector(PolishConstants.Id.GlobalBanner);
+    for (const nonInfoClass of suite.NonInfoClasses) {
+      assert.equal(bannerEl.classList.contains(nonInfoClass), false);
+    }
+    assert.deepEqual(harness.unexpected, []);
+  });
+
+  it('reports two fixed findings in the plural', async () => {
+    const server = createEditServer({
+      openFindings: [suite.Items.Eyes156, suite.Items.Eyes199],
+      fixedFindings: [fixedEyes156, fixedEyes199],
+    });
+    const harness = await openEditApp(server);
+    await openDrawerTab(harness, PolishConstants.Tab.Findings);
+    await editAndSettle(harness, suite.Eyes156After);
+    await waitUntil(() => readBannerText(harness) === suite.Notice.Two);
+    await waitUntil(() => readFindingsState(harness).header === suite.Header.Zero);
+    await settleApp();
+    assert.equal(readBannerText(harness), suite.Notice.Two);
+    assert.equal(readFindingsState(harness).header, suite.Header.Zero);
+    assert.deepEqual(harness.unexpected, []);
+  });
+
+  it('shows no notice when the edit fixed nothing, and still asks for the findings', async () => {
+    const server = createEditServer({ openFindings: [suite.Items.Eyes156], fixedFindings: [] });
+    const harness = await openEditApp(server);
+    await openDrawerTab(harness, PolishConstants.Tab.Findings);
+    await editAndSettle(harness, suite.Eyes156After);
+    await waitUntil(() => findingsRequestsAfterPatch(harness).length > suite.Zero);
+    await settleApp();
+    assert.equal(readBannerText(harness).includes(suite.Notice.Suffix), false);
+    assert.equal(readFindingsState(harness).header, suite.Header.One);
+    assert.deepEqual(harness.unexpected, []);
+  });
+
+  it('shows the warning and no notice when the findings request fails', async () => {
+    const server = createEditServer({ openFindings: [suite.Items.Eyes156], fixedFindings: [fixedEyes156] });
+    const harness = await openEditApp(server);
+    server.failFindings = true;
+    await editAndSettle(harness, suite.Eyes156After);
+    await waitUntil(() => readBannerText(harness) === suite.Message.FindingsDown);
+    await settleApp();
+    const bannerEl = harness.shell.querySelector(PolishConstants.Id.GlobalBanner);
+    assert.equal(bannerEl.classList.contains(AlertBanner.Css.IsWarning), true);
+    assert.equal(readBannerText(harness).includes(suite.Notice.Suffix), false);
+    assert.deepEqual(harness.unexpected, []);
+  });
+
+  it('still asks for the findings and drops the card when the memory request fails, with the warning and no notice', async () => {
+    const server = createEditServer({
+      openFindings: [suite.Items.Eyes156, suite.Items.Eyes199],
+      fixedFindings: [fixedEyes156],
+    });
+    const harness = await openEditApp(server);
+    const drawerEl = harness.shell.querySelector(PolishConstants.Id.Drawer);
+    await openDrawerTab(harness, PolishConstants.Tab.Findings);
+    assert.equal(hasCard(drawerEl, suite.Items.Eyes156.subjectName), true);
+    server.failMemory = true;
+    await editAndSettle(harness, suite.Eyes156After);
+    await waitUntil(() => readFindingsState(harness).header === suite.Header.One);
+    await settleApp();
+    assert.equal(findingsRequestsAfterPatch(harness).length > suite.Zero, true);
+    assert.equal(hasCard(drawerEl, suite.Items.Eyes156.subjectName), false);
+    assert.equal(readBannerText(harness), suite.Message.MemoryDown);
+    const bannerEl = harness.shell.querySelector(PolishConstants.Id.GlobalBanner);
+    assert.equal(bannerEl.classList.contains(AlertBanner.Css.IsWarning), true);
+    assert.deepEqual(harness.unexpected, []);
+  });
+
+  it('shows no notice on another campaign when the operator switched while the PATCH was in flight', async () => {
+    const server = createEditServer({ openFindings: [suite.Items.Eyes156], fixedFindings: [fixedEyes156] });
+    const harness = await openEditApp(server, true);
+    server.patchGate = createDeferred();
+    const { saving } = await startEdit(harness, suite.Eyes156After);
+    await waitUntil(() => harness.requests.some((record) => record.method === suite.Method.Patch));
+    const campaignSelect = harness.shell.querySelector(suite.Selector.CampaignSelect);
+    campaignSelect.value = suite.SecondCampaign;
+    await campaignSelect.dispatchEvent(PolishConstants.Event.Change);
+    await settleApp();
+    const countBefore = countFindingsRequests(harness);
+    server.patchGate.resolve();
+    await saving;
+    await settleApp();
+    assert.equal(countFindingsRequests(harness), countBefore);
+    assert.equal(readBannerText(harness).includes(suite.Notice.Suffix), false);
+    assert.deepEqual(harness.unexpected, []);
+  });
+
+  it('with 26 open findings and one fixed by the edit, the header shows 25 and lists 25 cards without the fixed one', async () => {
+    const fixture = buildFindingsFixture(suite.ManyCount);
+    const [firstItem] = fixture;
+    const server = createEditServer({ openFindings: fixture, fixedFindings: [firstItem] });
+    const harness = await openEditApp(server);
+    const drawerEl = harness.shell.querySelector(PolishConstants.Id.Drawer);
+    await openDrawerTab(harness, PolishConstants.Tab.Findings);
+    assert.equal(readFindingsState(harness).header, suite.Header.TwentySix);
+    assert.equal(buttonsLabelled(drawerEl, suite.Label.LoadMore).length, suite.One);
+    assert.equal(hasCard(drawerEl, suite.FirstFixtureSummary), true);
+    await editAndSettle(harness, suite.Eyes156After);
+    await waitUntil(() => readFindingsState(harness).header === suite.Header.TwentyFive);
+    await settleApp();
+    assert.equal(readFindingsState(harness).badge, suite.Badge.TwentyFive);
+    assert.equal(fixture.filter((item) => hasCard(drawerEl, item.summary)).length, suite.PageSize);
+    assert.equal(hasCard(drawerEl, suite.FirstFixtureSummary), false);
+    assert.equal(buttonsLabelled(drawerEl, suite.Label.LoadMore).length, suite.Zero);
+    assert.equal(readBannerText(harness), suite.Notice.One);
+    assert.deepEqual(harness.unexpected, []);
   });
 });

@@ -90,6 +90,9 @@ const REPLY_LOG_SUITE = Object.freeze({
   SpeakerTypeCharacter: 'character',
   BeatThoughts: 'Keep calm.',
   BeatNext: 'Offer the pass.',
+  ReasoningText: 'Check the guards before offering the pass.',
+  ReasoningTokens: 47,
+  ProviderName: 'Sail Research',
   PlayerInputText: 'I show the pass.',
   OocNudgeText: 'Keep it terse.',
   WarningText: 'Minor warning.',
@@ -542,6 +545,39 @@ describe('ReplyLog per-campaign routing, collision handling, and schema', () => 
     assert.deepEqual(turnRecord.scribe, scribe);
     assert.deepEqual(turnRecord.warnings, [suite.WarningText]);
     assert.equal(turnRecord.errorMessage, null);
+  });
+
+  it('writes the thinking text, token count and provider of a call record and null when they are absent', (testContext) => {
+    const suite = REPLY_LOG_SUITE;
+    const tempDir = createTempDir(testContext);
+    const logDir = path.join(tempDir, suite.LogDirName);
+    const replyLog = new ReplyLog({ logDir });
+    const baseRecord = {
+      stage: SpendStage.Pedant,
+      campaignId: suite.CampaignAlphaId,
+      campaignTitle: suite.CampaignAlphaTitle,
+      model: suite.ModelName,
+      status: ReplyStatus.Ok,
+      reply: suite.BeatNext,
+    };
+
+    replyLog.append({
+      ...baseRecord,
+      reasoning: suite.ReasoningText,
+      reasoningTokens: suite.ReasoningTokens,
+      provider: suite.ProviderName,
+    });
+    replyLog.append(baseRecord);
+
+    const records = readJsonLines(path.join(logDir, suite.CampaignAlphaFile));
+    assert.equal(records.length, suite.Two);
+    const [withCapture, withoutCapture] = records;
+    assert.equal(withCapture.reasoning, suite.ReasoningText);
+    assert.equal(withCapture.reasoningTokens, suite.ReasoningTokens);
+    assert.equal(withCapture.provider, suite.ProviderName);
+    assert.equal(withoutCapture.reasoning, null);
+    assert.equal(withoutCapture.reasoningTokens, null);
+    assert.equal(withoutCapture.provider, null);
   });
 });
 

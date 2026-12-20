@@ -11883,13 +11883,27 @@ const LogicStageRefusalSuite = Object.freeze({
   ].join('\n'),
   BookPassRepairedOutput: '=== FACTS\nLize | role | harbor quartermaster | #2',
   Usage: Object.freeze({ prompt_tokens: 100, completion_tokens: 30, cost: 0.001 }),
+  ReasoningDetailType: 'reasoning.text',
+  ReasoningDetailFormat: 'unknown',
+  ThinkingFields: Object.freeze({
+    reasoning: 'We need answer number only. Need compare 17*23=391, 19*21=399. Larger is 399. They ask "Which is larger... Answer with the number only." So number only 399.',
+    provider: 'Sail Research',
+    reasoningTokens: 47,
+  }),
+  PedantLowSampling: Object.freeze({
+    temperature: 0.25,
+    minP: null,
+    frequencyPenalty: null,
+    presencePenalty: null,
+    reasoning: ReasoningEffort.Low,
+  }),
 });
 
 describe(LogicStageRefusalSuite.SuiteName, () => {
   const suite = LogicStageRefusalSuite;
 
   /**
-   * @param {ReadonlyArray<object>} responses
+   * @param {ReadonlyArray<{text?: string, content?: string | null, refusal?: string, finishReason?: string, reasoning?: string, provider?: string, reasoningTokens?: number}>} responses
    * @param {{replyLogCalls?: Array<object>}} [options]
    * @returns {{client: OpenRouterClient, calls: Array<object>}}
    * @throws {TypeError | RangeError}
@@ -11923,16 +11937,30 @@ describe(LogicStageRefusalSuite.SuiteName, () => {
         }
         return new Response(
           JSON.stringify({
+            ...(entry.provider !== undefined ? { provider: entry.provider } : {}),
             choices: [
               {
                 message: {
                   content: entry.content === undefined ? (entry.text ?? suite.EmptyText) : entry.content,
                   ...(entry.refusal !== undefined ? { refusal: entry.refusal } : {}),
+                  ...(entry.reasoning !== undefined
+                    ? {
+                      reasoning: entry.reasoning,
+                      reasoning_details: [{
+                        type: suite.ReasoningDetailType,
+                        text: entry.reasoning,
+                        format: suite.ReasoningDetailFormat,
+                        index: suite.Zero,
+                      }],
+                    }
+                    : {}),
                 },
                 finish_reason: entry.finishReason ?? suite.FinishStop,
               },
             ],
-            usage: suite.Usage,
+            usage: entry.reasoningTokens !== undefined
+              ? { ...suite.Usage, completion_tokens_details: { reasoning_tokens: entry.reasoningTokens } }
+              : suite.Usage,
           }),
           { status: suite.StatusOk, headers: { [suite.ContentTypeHeader]: suite.JsonContentType } },
         );
@@ -12031,6 +12059,37 @@ describe(LogicStageRefusalSuite.SuiteName, () => {
       lize,
       assistantTurn: committed.assistantTurn,
     };
+  }
+
+  /**
+   * @param {SqliteStore} store
+   * @param {string} campaignId
+   * @returns {Promise<ScribeService>}
+   * @throws {Error}
+   */
+  async function createScribeServiceWithMemory(store, campaignId) {
+    const scribeClient = createLogicRefusalClient([{ text: suite.ScribeRepairedOutput }]).client;
+    const scribeService = new ScribeService({ store, client: scribeClient });
+    await scribeService.updateMemory({ campaignId });
+    return scribeService;
+  }
+
+  /**
+   * @param {Array<{reasoning?: {exclude: boolean}}>} calls
+   * @param {Array<{action: string, reasoning: string | null, reasoningTokens: number | null, provider: string | null}>} replyLogCalls
+   * @param {string} expectedAction
+   * @returns {void}
+   * @throws {Error}
+   */
+  function assertThinkingLogged(calls, replyLogCalls, expectedAction) {
+    const [firstCall] = calls;
+    assert.equal(firstCall.reasoning.exclude, false);
+    assert.equal(replyLogCalls.length, suite.One);
+    const [loggedEntry] = replyLogCalls;
+    assert.equal(loggedEntry.action, expectedAction);
+    assert.equal(loggedEntry.reasoning, suite.ThinkingFields.reasoning);
+    assert.equal(loggedEntry.reasoningTokens, suite.ThinkingFields.reasoningTokens);
+    assert.equal(loggedEntry.provider, suite.ThinkingFields.provider);
   }
 
   it('recovers ScribeService updateMemory and tellPreview through RefusalRouter -> logicFallback -> FormatRepair', async () => {
@@ -12258,6 +12317,60 @@ describe(LogicStageRefusalSuite.SuiteName, () => {
           ReplyLogAction.BookPassRepair,
         ],
       );
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('PedantService.checkTurn asks for its thinking and logs it', async () => {
+    const world = createSeededLogicWorld(RefusalPolicy.NonExplicitThenFallback);
+    try {
+      const { store, campaign, assistantTurn } = world;
+      store.updateCampaign(campaign.id, {
+        sampling: {
+          logicFallback: suite.FallbackSampling,
+          pedant: suite.PedantLowSampling,
+        },
+      });
+      const scribeService = await createScribeServiceWithMemory(store, campaign.id);
+
+      const replyLogCalls = [];
+      const { client, calls } = createLogicRefusalClient([
+        {
+          text: suite.PedantRepairedOutput,
+          ...suite.ThinkingFields,
+        },
+      ], { replyLogCalls });
+      const pedantService = new PedantService({ store, client, scribeService });
+      await pedantService.checkTurn({ campaignId: campaign.id, turn: assistantTurn });
+
+      assertThinkingLogged(calls, replyLogCalls, ReplyLogAction.PedantCheck);
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('BookPassService.runForScene asks for its thinking and logs it', async () => {
+    const world = createSeededLogicWorld(RefusalPolicy.FallbackOnly);
+    try {
+      const { store, campaign } = world;
+      const scribeService = await createScribeServiceWithMemory(store, campaign.id);
+
+      const replyLogCalls = [];
+      const { client, calls } = createLogicRefusalClient([
+        {
+          text: suite.BookPassRepairedOutput,
+          ...suite.ThinkingFields,
+        },
+      ], { replyLogCalls });
+      const bookPassService = new BookPassService({ store, client, scribeService });
+      await bookPassService.runForScene({
+        campaignId: campaign.id,
+        sceneNumber: suite.One,
+        force: true,
+      });
+
+      assertThinkingLogged(calls, replyLogCalls, ReplyLogAction.BookPass);
     } finally {
       world.store.close();
     }

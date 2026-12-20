@@ -600,6 +600,7 @@ export class BookPassService {
           reasoning: attemptSampling.reasoning,
           maxTokens,
           maxReasoningHeadroom: settings.MaxReasoningHeadroom,
+          captureReasoning: true,
           stage: SpendStage.Scribe,
           campaignId,
           logContext: attemptLogContext,

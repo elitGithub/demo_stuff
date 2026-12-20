@@ -895,6 +895,7 @@ describe('BookPassService', () => {
       assert.equal(calls.length, Suite.One);
       assert.equal(calls[Suite.Zero].maxTokens, Suite.CappedMaxTokens);
       assert.equal(calls[Suite.Zero].maxReasoningHeadroom, Suite.ExpectedReasoningHeadroom);
+      assert.equal(calls[Suite.Zero].captureReasoning, true);
 
       store.updateSettings({ replyReserve: Suite.LowReplyReserve });
       const lowReserveResult = await bookPassService.runForScene({

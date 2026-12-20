@@ -5089,3 +5089,378 @@ describe('ModelCatalog v4 inputModalities and OpenRouterClient multimodal genera
     );
   });
 });
+
+describe('OpenRouterClient captureReasoning writes the hidden thinking to the reply log', () => {
+  const suite = Object.freeze({
+    ApiKey: 'sk-or-capture-reasoning-key',
+    CustomApiKey: 'my-custom-provider-key-987654',
+    Model: 'openrouter/test-model',
+    Messages: Object.freeze([{ role: 'user', content: 'Which is larger?' }]),
+    MaxTokens: 400,
+    PromptTokens: 15,
+    CompletionTokens: 7,
+    StatusOk: 200,
+    StatusBadRequest: 400,
+    StatusServerError: 500,
+    JsonHeaders: Object.freeze({ 'Content-Type': 'application/json' }),
+    NoRetries: Object.freeze([]),
+    NoCalls: 0,
+    TwoRecords: 2,
+    RoleAssistant: 'assistant',
+    DetailType: 'reasoning.text',
+    DetailFormat: 'unknown',
+    DetailIndex: 0,
+    ReasoningKey: 'reasoning',
+    BlankLine: '\n\n',
+    FinishStop: 'stop',
+    FinishLength: 'length',
+    FinishedContent: '399',
+    FinishedProvider: 'Sail Research',
+    FinishedTokens: 47,
+    FinishedText: 'We need answer number only. Need compare 17*23=391, 19*21=399. Larger is 399. They ask "Which is larger... Answer with the number only." So number only 399.',
+    RanOutProvider: 'Doubleword',
+    RanOutTokens: 20,
+    RanOutText: 'We need answer number only. Need determine larger? "Which is larger, 17 times 23',
+    DetailTextOne: 'First thought.',
+    DetailTextTwo: 'Second thought.',
+    NotAnItem: 'not an item',
+    SecretPrefix: 'The key is ',
+    MandatoryMessage: 'Reasoning is mandatory for this endpoint and cannot be disabled.',
+    ServerErrorMessage: 'Upstream failed.',
+    NotABoolean: 'yes',
+    NoCapture: Object.freeze({ reasoning: null, reasoningTokens: null, provider: null }),
+  });
+
+  /**
+   * @param {{content: string | null, finishReason: string, provider: string, text: string, reasoningTokens: number, completionTokens: number}} fields
+   * @returns {Record<string, unknown>}
+   */
+  function createAnswerBody({ content, finishReason, provider, text, reasoningTokens, completionTokens }) {
+    return {
+      provider,
+      choices: [{
+        finish_reason: finishReason,
+        message: {
+          role: suite.RoleAssistant,
+          content,
+          refusal: null,
+          reasoning: text,
+          reasoning_details: [{ type: suite.DetailType, text, format: suite.DetailFormat, index: suite.DetailIndex }],
+        },
+      }],
+      usage: {
+        prompt_tokens: suite.PromptTokens,
+        completion_tokens: completionTokens,
+        completion_tokens_details: { reasoning_tokens: reasoningTokens },
+      },
+    };
+  }
+
+  /**
+   * @returns {Record<string, unknown>}
+   */
+  function createFinishedBody() {
+    return createAnswerBody({
+      content: suite.FinishedContent,
+      finishReason: suite.FinishStop,
+      provider: suite.FinishedProvider,
+      text: suite.FinishedText,
+      reasoningTokens: suite.FinishedTokens,
+      completionTokens: suite.CompletionTokens,
+    });
+  }
+
+  /**
+   * @param {Record<string, unknown>} body
+   * @returns {Record<string, unknown>}
+   */
+  function getMessage(body) {
+    const [{ message }] = body.choices;
+    return message;
+  }
+
+  /**
+   * @param {Record<string, unknown>} body
+   * @returns {Record<string, unknown>}
+   */
+  function removeReasoning(body) {
+    const message = getMessage(body);
+    delete message.reasoning;
+    return message;
+  }
+
+  /**
+   * @param {(body: Record<string, unknown>) => void} edit
+   * @returns {Record<string, unknown>}
+   */
+  function createEditedBody(edit) {
+    const body = createFinishedBody();
+    edit(body);
+    return body;
+  }
+
+  /**
+   * @param {Record<string, unknown>} body
+   * @param {number} [status]
+   * @returns {{body: Record<string, unknown>, status: number}}
+   */
+  function createAnswer(body, status = suite.StatusOk) {
+    return { body, status };
+  }
+
+  /**
+   * @param {Record<string, unknown>} [extra]
+   * @returns {Record<string, unknown>}
+   */
+  function createRequest(extra = {}) {
+    return { model: suite.Model, messages: suite.Messages, stage: SpendStage.Pedant, ...extra };
+  }
+
+  /**
+   * @param {readonly {body: Record<string, unknown>, status: number}[]} answers
+   * @param {boolean} [withReplyLog]
+   * @param {string} [apiKey]
+   * @returns {{client: OpenRouterClient, payloads: Record<string, unknown>[], logDir: string | null}}
+   * @throws {Error}
+   */
+  function createCaptureFixture(answers, withReplyLog = true, apiKey = suite.ApiKey) {
+    const payloads = [];
+    const logFixture = withReplyLog ? createReplyLogFixture() : null;
+    const client = new OpenRouterClient({
+      apiKeyProvider: () => apiKey,
+      replyLog: logFixture?.replyLog,
+      retryOptions: { delaysMs: suite.NoRetries },
+      fetchImpl: async (url, init) => {
+        const answer = answers[payloads.length];
+        payloads.push(JSON.parse(init.body));
+        return new Response(JSON.stringify(answer.body), { status: answer.status, headers: suite.JsonHeaders });
+      },
+    });
+    return { client, payloads, logDir: logFixture?.logDir ?? null };
+  }
+
+  /**
+   * @param {Record<string, unknown>} record
+   * @returns {{reasoning: unknown, reasoningTokens: unknown, provider: unknown}}
+   */
+  function pickCaptureFields(record) {
+    const { reasoning, reasoningTokens, provider } = record;
+    return { reasoning, reasoningTokens, provider };
+  }
+
+  it('asks for the thinking text and logs it with the token count and the provider', async () => {
+    const { client, payloads, logDir } = createCaptureFixture([createAnswer(createFinishedBody())]);
+    const plain = createCaptureFixture([createAnswer(createFinishedBody())]);
+
+    const result = await client.complete(createRequest({ reasoning: ReasoningEffort.Low, captureReasoning: true }));
+    const plainResult = await plain.client.complete(createRequest({ reasoning: ReasoningEffort.Low }));
+
+    const [payload] = payloads;
+    assert.deepEqual(payload.reasoning, { effort: ReasoningEffort.Low, exclude: false });
+    const record = readSingleRecord(logDir, ReplyLog.Settings.GeneralFileName);
+    assert.deepEqual(pickCaptureFields(record), {
+      reasoning: suite.FinishedText,
+      reasoningTokens: suite.FinishedTokens,
+      provider: suite.FinishedProvider,
+    });
+    assert.equal(record.reply, suite.FinishedContent);
+    assert.deepEqual(Object.keys(result).sort(), Object.keys(plainResult).sort());
+  });
+
+  it('sends and logs exactly as before without the option', async () => {
+    const { client, payloads, logDir } = createCaptureFixture([createAnswer(createFinishedBody())]);
+
+    await client.complete(createRequest({ reasoning: ReasoningEffort.Low }));
+
+    const [payload] = payloads;
+    assert.deepEqual(payload.reasoning, { effort: ReasoningEffort.Low, exclude: true });
+    assert.deepEqual(pickCaptureFields(readSingleRecord(logDir, ReplyLog.Settings.GeneralFileName)), suite.NoCapture);
+  });
+
+  it('keeps the thinking excluded when the client has no reply log', async () => {
+    const { client, payloads } = createCaptureFixture([createAnswer(createFinishedBody())], false);
+
+    await client.complete(createRequest({ reasoning: ReasoningEffort.Low, captureReasoning: true }));
+
+    const [payload] = payloads;
+    assert.deepEqual(payload.reasoning, { effort: ReasoningEffort.Low, exclude: true });
+  });
+
+  it('keeps the thinking excluded when thinking is off, and logs no text even if one arrives', async () => {
+    const { client, payloads, logDir } = createCaptureFixture([createAnswer(createFinishedBody())]);
+
+    await client.complete(createRequest({ reasoning: ReasoningEffort.None, captureReasoning: true }));
+
+    const [payload] = payloads;
+    assert.deepEqual(payload.reasoning, { effort: ReasoningEffort.None, exclude: true });
+    assert.deepEqual(pickCaptureFields(readSingleRecord(logDir, ReplyLog.Settings.GeneralFileName)), {
+      reasoning: null,
+      reasoningTokens: suite.FinishedTokens,
+      provider: suite.FinishedProvider,
+    });
+  });
+
+  it('sends no reasoning block at the default effort and logs a text that arrives', async () => {
+    const { client, payloads, logDir } = createCaptureFixture([createAnswer(createFinishedBody())]);
+
+    await client.complete(createRequest({ captureReasoning: true }));
+
+    const [payload] = payloads;
+    assert.equal(suite.ReasoningKey in payload, false);
+    assert.equal(readSingleRecord(logDir, ReplyLog.Settings.GeneralFileName).reasoning, suite.FinishedText);
+  });
+
+  it('joins the reasoning.text items when the message has no reasoning string', async () => {
+    const body = createEditedBody((editedBody) => {
+      removeReasoning(editedBody).reasoning_details = [
+        { type: suite.DetailType, text: suite.DetailTextOne },
+        { type: suite.DetailType, text: suite.DetailTextTwo },
+      ];
+    });
+    const { client, logDir } = createCaptureFixture([createAnswer(body)]);
+
+    await client.complete(createRequest({ reasoning: ReasoningEffort.Low, captureReasoning: true }));
+
+    assert.equal(
+      readSingleRecord(logDir, ReplyLog.Settings.GeneralFileName).reasoning,
+      [suite.DetailTextOne, suite.DetailTextTwo].join(suite.BlankLine),
+    );
+  });
+
+  it('logs nulls for whatever the answer lacks and still returns the answer', async () => {
+    const withoutText = Object.freeze({
+      reasoning: null,
+      reasoningTokens: suite.FinishedTokens,
+      provider: suite.FinishedProvider,
+    });
+    const cases = Object.freeze([
+      Object.freeze({
+        edit: (body) => {
+          delete removeReasoning(body).reasoning_details;
+        },
+        expected: withoutText,
+      }),
+      Object.freeze({
+        edit: (body) => {
+          removeReasoning(body).reasoning_details = [suite.NotAnItem, null];
+        },
+        expected: withoutText,
+      }),
+      Object.freeze({
+        edit: (body) => {
+          delete body.usage;
+        },
+        expected: Object.freeze({
+          reasoning: suite.FinishedText,
+          reasoningTokens: null,
+          provider: suite.FinishedProvider,
+        }),
+      }),
+    ]);
+
+    for (const { edit, expected } of cases) {
+      const { client, logDir } = createCaptureFixture([createAnswer(createEditedBody(edit))]);
+
+      const result = await client.complete(createRequest({ reasoning: ReasoningEffort.Low, captureReasoning: true }));
+
+      assert.equal(result.text, suite.FinishedContent);
+      assert.deepEqual(pickCaptureFields(readSingleRecord(logDir, ReplyLog.Settings.GeneralFileName)), expected);
+    }
+  });
+
+  it('logs the cut-off thinking of a run that ran out, and the retry excludes it', async () => {
+    const ranOutBody = createAnswerBody({
+      content: null,
+      finishReason: suite.FinishLength,
+      provider: suite.RanOutProvider,
+      text: suite.RanOutText,
+      reasoningTokens: suite.RanOutTokens,
+      completionTokens: suite.RanOutTokens,
+    });
+    const { client, payloads, logDir } = createCaptureFixture([
+      createAnswer(ranOutBody),
+      createAnswer(createFinishedBody()),
+    ]);
+
+    await client.complete(createRequest({
+      reasoning: ReasoningEffort.Low,
+      captureReasoning: true,
+      maxTokens: suite.MaxTokens,
+    }));
+
+    const [firstPayload, secondPayload] = payloads;
+    assert.deepEqual(firstPayload.reasoning, { effort: ReasoningEffort.Low, exclude: false });
+    assert.deepEqual(secondPayload.reasoning, { effort: ReasoningEffort.None, exclude: true });
+    const records = readJsonlRecords(logDir, ReplyLog.Settings.GeneralFileName);
+    assert.equal(records.length, suite.TwoRecords);
+    const [firstRecord, secondRecord] = records;
+    assert.deepEqual(pickCaptureFields(firstRecord), {
+      reasoning: suite.RanOutText,
+      reasoningTokens: suite.RanOutTokens,
+      provider: suite.RanOutProvider,
+    });
+    assert.equal(firstRecord.reply, JSON.stringify(ranOutBody));
+    assert.equal(firstRecord.finishReason, suite.FinishLength);
+    assert.equal(firstRecord.errorMessage.startsWith(OpenRouterClient.Settings.ReasoningExhaustedPrefix), true);
+    assert.equal(secondRecord.reasoning, null);
+    assert.equal(secondRecord.provider, suite.FinishedProvider);
+  });
+
+  it('asks for the thinking text on the minimal retry of a model that must think', async () => {
+    const mandatoryBody = { error: { message: suite.MandatoryMessage, code: suite.StatusBadRequest } };
+    const { client, payloads, logDir } = createCaptureFixture([
+      createAnswer(mandatoryBody, suite.StatusBadRequest),
+      createAnswer(createFinishedBody()),
+    ]);
+
+    await client.complete(createRequest({ reasoning: ReasoningEffort.None, captureReasoning: true }));
+
+    const [firstPayload, secondPayload] = payloads;
+    assert.deepEqual(firstPayload.reasoning, { effort: ReasoningEffort.None, exclude: true });
+    assert.deepEqual(secondPayload.reasoning, { effort: ReasoningEffort.Minimal, exclude: false });
+    const records = readJsonlRecords(logDir, ReplyLog.Settings.GeneralFileName);
+    assert.equal(records.length, suite.TwoRecords);
+    const [, secondRecord] = records;
+    assert.equal(secondRecord.reasoning, suite.FinishedText);
+  });
+
+  it('logs no thinking fields for an HTTP error', async () => {
+    const errorBody = { error: { message: suite.ServerErrorMessage } };
+    const { client, logDir } = createCaptureFixture([createAnswer(errorBody, suite.StatusServerError)]);
+
+    await assert.rejects(() => client.complete(createRequest({
+      reasoning: ReasoningEffort.Low,
+      captureReasoning: true,
+    })));
+
+    assert.deepEqual(pickCaptureFields(readSingleRecord(logDir, ReplyLog.Settings.GeneralFileName)), suite.NoCapture);
+  });
+
+  it('redacts the API key inside the thinking text', async () => {
+    const body = createEditedBody((editedBody) => {
+      getMessage(editedBody).reasoning = `${suite.SecretPrefix}${suite.CustomApiKey}`;
+    });
+    const { client, logDir } = createCaptureFixture([createAnswer(body)], true, suite.CustomApiKey);
+
+    await client.complete(createRequest({ reasoning: ReasoningEffort.Low, captureReasoning: true }));
+
+    const { reasoning } = readSingleRecord(logDir, ReplyLog.Settings.GeneralFileName);
+    assert.equal(reasoning.includes(suite.CustomApiKey), false);
+    assert.equal(reasoning.includes(ReplyLog.Settings.RedactedToken), true);
+  });
+
+  it('refuses a captureReasoning that is not a boolean, and refuses it on stream()', async () => {
+    const { client, payloads } = createCaptureFixture([]);
+
+    await assert.rejects(
+      () => client.complete(createRequest({ captureReasoning: suite.NotABoolean })),
+      (error) => error instanceof TypeError && error.message === OpenRouterClient.Settings.CaptureReasoningTypeError,
+    );
+    await assert.rejects(
+      () => client.stream(createRequest({ captureReasoning: true })),
+      (error) => error instanceof TypeError && error.message === OpenRouterClient.Settings.CaptureReasoningStreamError,
+    );
+
+    assert.equal(payloads.length, suite.NoCalls);
+  });
+});

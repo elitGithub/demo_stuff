@@ -1563,6 +1563,7 @@ export class PedantService {
           reasoning: attemptSampling.reasoning,
           maxTokens: pedantMaxTokens,
           maxReasoningHeadroom: settings.MaxReasoningHeadroom,
+          captureReasoning: true,
           stage: SpendStage.Pedant,
           campaignId,
           logContext: attemptLogContext,

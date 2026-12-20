@@ -89,6 +89,7 @@ export class OpenRouterClient {
     ReasoningExhaustedSuffix: ') before emitting visible text.',
     UnknownMaxTokensLabel: 'unknown',
     StringType: 'string',
+    BooleanType: 'boolean',
     NumberType: 'number',
     ObjectType: 'object',
     FunctionType: 'function',
@@ -99,6 +100,10 @@ export class OpenRouterClient {
     PresencePenaltyError: 'presencePenalty must be a finite number between -2 and 2.',
     ReasoningTypeError: 'reasoning must be null or a ReasoningEffort string.',
     MaxReasoningHeadroomError: 'maxReasoningHeadroom must be null or a non-negative safe integer.',
+    CaptureReasoningTypeError: 'captureReasoning must be a boolean.',
+    CaptureReasoningStreamError: 'captureReasoning is not supported by stream().',
+    ReasoningDetailTextType: 'reasoning.text',
+    BlankLine: '\n\n',
     LogContextTypeError: 'logContext must be null or a plain object.',
     LogContextTurnSeqError: 'logContext.turnSeq must be null or a positive safe integer.',
     LogContextActionError: 'logContext.action must be null or a string.',
@@ -237,7 +242,7 @@ export class OpenRouterClient {
   }
 
   /**
-   * @param {{model: string, messages: readonly {role: string, content: string}[], temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, maxTokens?: number | null, maxReasoningHeadroom?: number | null, responseFormat?: Record<string, unknown> | null, signal?: AbortSignal | null, stage: string, campaignId?: string | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, onRetry?: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>) | null}} [requestOptions]
+   * @param {{model: string, messages: readonly {role: string, content: string}[], temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, maxTokens?: number | null, maxReasoningHeadroom?: number | null, captureReasoning?: boolean, responseFormat?: Record<string, unknown> | null, signal?: AbortSignal | null, stage: string, campaignId?: string | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, onRetry?: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>) | null}} [requestOptions]
    * @returns {Promise<Readonly<{text: string, refusal: string | null, refused: boolean, finishReason: string | null, usage: Readonly<{promptTokens: number, completionTokens: number, costUsd: number | null}>, truncated: boolean, spendId: string | null, reasoningFallback: boolean, fallbackFromReasoning: string | null}>>}
    * @throws {Error}
    */
@@ -672,7 +677,7 @@ export class OpenRouterClient {
   }
 
   /**
-   * @param {{model: string, messages: readonly {role: string, content: string}[], temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, maxTokens?: number | null, maxReasoningHeadroom?: number | null, responseFormat?: Record<string, unknown> | null, signal?: AbortSignal | null, stage: string, campaignId?: string | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, onRetry?: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>) | null}} requestOptions
+   * @param {{model: string, messages: readonly {role: string, content: string}[], temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, maxTokens?: number | null, maxReasoningHeadroom?: number | null, captureReasoning?: boolean, responseFormat?: Record<string, unknown> | null, signal?: AbortSignal | null, stage: string, campaignId?: string | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, onRetry?: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>) | null}} requestOptions
    * @param {{allowMandatoryFallback?: boolean, allowReasoningExhaustedRetry?: boolean}} [retryControl]
    * @returns {Promise<Readonly<{text: string, refusal: string | null, refused: boolean, finishReason: string | null, usage: Readonly<{promptTokens: number, completionTokens: number, costUsd: number | null}>, truncated: boolean, spendId: string | null, reasoningFallback: boolean, fallbackFromReasoning: string | null}>>}
    * @throws {Error}
@@ -822,6 +827,7 @@ export class OpenRouterClient {
           reasoningExhaustedError.retryable = false;
           reasoningExhaustedError.reasoningExhausted = true;
           reasoningExhaustedError.exhaustedUsage = exhaustedUsage;
+          const exhaustedReasoningCapture = this.#extractReasoningCapture(prepared, parsedBody, firstChoice);
           this.#logReply(prepared, {
             status: ReplyStatus.http(response.status),
             finishReason,
@@ -830,6 +836,7 @@ export class OpenRouterClient {
             usage: exhaustedUsage,
             text: bodyText,
             errorMessage: reasoningExhaustedError.message,
+            ...exhaustedReasoningCapture,
           });
           throw reasoningExhaustedError;
         }
@@ -846,6 +853,7 @@ export class OpenRouterClient {
         }
 
         const usage = this.#extractUsage(parsedBody.usage);
+        const reasoningCapture = this.#extractReasoningCapture(prepared, parsedBody, firstChoice);
         this.#logReply(prepared, {
           status: ReplyStatus.Ok,
           finishReason,
@@ -853,6 +861,7 @@ export class OpenRouterClient {
           durationMs: Math.max(clientSettings.Zero, Date.now() - attemptStartedAt),
           usage: parsedBody.usage !== undefined && parsedBody.usage !== null ? usage : null,
           text: messageContent,
+          ...reasoningCapture,
         });
 
         return {
@@ -1469,9 +1478,9 @@ export class OpenRouterClient {
   }
 
   /**
-   * @param {{model?: string, messages?: readonly {role: string, content: string}[], temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, maxTokens?: number | null, maxReasoningHeadroom?: number | null, responseFormat?: Record<string, unknown> | null, onDelta?: ((delta: string) => void | Promise<void>) | null, signal?: AbortSignal | null, stage?: string, campaignId?: string | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, onRetry?: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>) | null}} requestOptions
+   * @param {{model?: string, messages?: readonly {role: string, content: string}[], temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, maxTokens?: number | null, maxReasoningHeadroom?: number | null, captureReasoning?: boolean, responseFormat?: Record<string, unknown> | null, onDelta?: ((delta: string) => void | Promise<void>) | null, signal?: AbortSignal | null, stage?: string, campaignId?: string | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, onRetry?: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>) | null}} requestOptions
    * @param {boolean} isStream
-   * @returns {Promise<{url: string, apiKey: string, model: string, stage: string, campaignId: string | null, logContext: Readonly<{runId: string | null, turnSeq: number | null, action: string | null, characterName: string | null, campaignTitle: string | null}>, sampling: Readonly<{temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string | null, maxTokens: number | null}>, promptChars: number, signal: AbortSignal | null, onDelta: ((delta: string) => void | Promise<void>) | null, notify: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => Promise<void>) | undefined, headers: Record<string, string>, payload: {model: string, messages: readonly {role: string, content: string}[], stream: boolean, usage: {include: boolean}, temperature?: number, min_p?: number, frequency_penalty?: number, presence_penalty?: number, reasoning?: {effort: string, exclude: boolean}, max_tokens?: number, response_format?: Record<string, unknown>}}>}
+   * @returns {Promise<{url: string, apiKey: string, model: string, stage: string, campaignId: string | null, logContext: Readonly<{runId: string | null, turnSeq: number | null, action: string | null, characterName: string | null, campaignTitle: string | null}>, sampling: Readonly<{temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string | null, maxTokens: number | null}>, promptChars: number, captureReasoning: boolean, signal: AbortSignal | null, onDelta: ((delta: string) => void | Promise<void>) | null, notify: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => Promise<void>) | undefined, headers: Record<string, string>, payload: {model: string, messages: readonly {role: string, content: string}[], stream: boolean, usage: {include: boolean}, temperature?: number, min_p?: number, frequency_penalty?: number, presence_penalty?: number, reasoning?: {effort: string, exclude: boolean}, max_tokens?: number, response_format?: Record<string, unknown>}}>}
    * @throws {Error}
    */
   async #prepareRequest(requestOptions, isStream) {
@@ -1490,6 +1499,7 @@ export class OpenRouterClient {
       reasoning,
       maxTokens,
       maxReasoningHeadroom = null,
+      captureReasoning = false,
       responseFormat,
       onDelta = null,
       signal = null,
@@ -1608,6 +1618,12 @@ export class OpenRouterClient {
     if (onRetry !== null && onRetry !== undefined && typeof onRetry !== 'function') {
       throw new TypeError('onRetry must be null or a function.');
     }
+    if (typeof captureReasoning !== clientSettings.BooleanType) {
+      throw new TypeError(clientSettings.CaptureReasoningTypeError);
+    }
+    if (isStream && captureReasoning) {
+      throw new TypeError(clientSettings.CaptureReasoningStreamError);
+    }
 
     const normalizedLogContext = this.#normalizeLogContext(logContext);
 
@@ -1663,7 +1679,11 @@ export class OpenRouterClient {
     if (normalizedReasoning !== null) {
       payload.reasoning = {
         effort: normalizedReasoning,
-        exclude: true,
+        exclude: !(
+          captureReasoning &&
+          this.#replyLog !== null &&
+          normalizedReasoning !== ReasoningEffort.None
+        ),
       };
     }
     if (effectiveMaxTokens !== null) {
@@ -1684,6 +1704,7 @@ export class OpenRouterClient {
       logContext: normalizedLogContext,
       sampling,
       promptChars,
+      captureReasoning,
       signal: signal ?? null,
       onDelta: isStream ? onDelta : null,
       notify,
@@ -1800,7 +1821,7 @@ export class OpenRouterClient {
 
   /**
    * @param {{stage: string, campaignId: string | null, logContext: Readonly<{runId: string | null, turnSeq: number | null, action: string | null, characterName: string | null, campaignTitle: string | null}>, sampling: Readonly<{temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string | null, maxTokens: number | null}>, model: string, apiKey: string, payload: {messages: readonly {role: string, content: string | readonly object[]}[]}}} prepared
-   * @param {{status: string, finishReason?: string | null, attempt?: number | null, durationMs?: number | null, usage?: {promptTokens: number, completionTokens: number, costUsd: number | null} | null, text: string, errorMessage?: string | null}} record
+   * @param {{status: string, finishReason?: string | null, attempt?: number | null, durationMs?: number | null, usage?: {promptTokens: number, completionTokens: number, costUsd: number | null} | null, text: string, errorMessage?: string | null, reasoning?: string | null, reasoningTokens?: number | null, provider?: string | null}} record
    * @returns {void}
    */
   #logReply(
@@ -1813,6 +1834,9 @@ export class OpenRouterClient {
       usage = null,
       text,
       errorMessage = null,
+      reasoning = null,
+      reasoningTokens = null,
+      provider = null,
     },
   ) {
     if (this.#replyLog === null) {
@@ -1866,6 +1890,9 @@ export class OpenRouterClient {
       durationMs,
       usage,
       reply: this.#redactSecret(text, prepared.apiKey),
+      reasoning: reasoning === null ? null : this.#redactSecret(reasoning, prepared.apiKey),
+      reasoningTokens,
+      provider,
       errorMessage: errorMessage === null ? null : this.#redactSecret(errorMessage, prepared.apiKey),
       requestMessages,
     });
@@ -1939,6 +1966,48 @@ export class OpenRouterClient {
     failure.status = status;
     failure.bodyText = this.#redactSecret(bodyText, apiKey);
     return failure;
+  }
+
+  /**
+   * @param {{captureReasoning: boolean, payload: {reasoning?: {effort: string, exclude: boolean}}}} prepared
+   * @param {Record<string, unknown>} parsedBody
+   * @param {Record<string, unknown> | null} firstChoice
+   * @returns {Readonly<{reasoning: string | null, reasoningTokens: number | null, provider: string | null}>}
+   */
+  #extractReasoningCapture(prepared, parsedBody, firstChoice) {
+    const clientSettings = OpenRouterClient.Settings;
+    if (prepared.captureReasoning !== true) {
+      return Object.freeze({ reasoning: null, reasoningTokens: null, provider: null });
+    }
+    const provider = typeof parsedBody.provider === clientSettings.StringType &&
+      parsedBody.provider.trim().length > clientSettings.Zero
+      ? parsedBody.provider
+      : null;
+    const completionDetails = parsedBody.usage?.completion_tokens_details;
+    const reasoningTokens = completionDetails !== null &&
+      typeof completionDetails === clientSettings.ObjectType &&
+      Number.isFinite(completionDetails.reasoning_tokens)
+      ? completionDetails.reasoning_tokens
+      : null;
+    const textWasRequested = prepared.payload.reasoning === undefined ||
+      prepared.payload.reasoning.exclude === false;
+    const message = firstChoice?.message;
+    let reasoning = null;
+    if (textWasRequested && message !== null && typeof message === clientSettings.ObjectType) {
+      if (typeof message.reasoning === clientSettings.StringType && message.reasoning.trim().length > clientSettings.Zero) {
+        reasoning = message.reasoning;
+      } else if (Array.isArray(message.reasoning_details)) {
+        const detailTexts = message.reasoning_details
+          .filter((detail) => detail !== null &&
+            typeof detail === clientSettings.ObjectType &&
+            detail.type === clientSettings.ReasoningDetailTextType &&
+            typeof detail.text === clientSettings.StringType)
+          .map((detail) => detail.text);
+        const joinedDetails = detailTexts.join(clientSettings.BlankLine);
+        reasoning = joinedDetails.trim().length > clientSettings.Zero ? joinedDetails : null;
+      }
+    }
+    return Object.freeze({ reasoning, reasoningTokens, provider });
   }
 
   /**

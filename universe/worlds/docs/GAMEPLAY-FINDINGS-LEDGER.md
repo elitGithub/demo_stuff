@@ -5,29 +5,36 @@ Scope: `universe/worlds`
 
 Separate observation log for defects, model quirks, and continuity leaks spotted during live playtests. Track recurrence counts and turn evidence here before promoting items to brainstorms or `docs/RP-TUNING-LEDGER.md` / `docs/MAJOR-TASKS-LEDGER.md`.
 
-**Log citations:** the files under `local/reply-logs/` rotate. Occurrences dated 2026-12-19 and every entry from `GF-11` on name the file as it stood on 2026-12-19: `finally-unsealed-6cc6fbfa.jsonl.1` (2026-12-18 14:21Z to 2026-12-19 18:57Z, `#259` to the `#286` Director and Composer calls) and `finally-unsealed-6cc6fbfa.jsonl` (from 2026-12-19 18:58Z). Older citations count lines in the live file as it stood when they were written.
+**Log citations:** the files under `local/reply-logs/` rotate. Occurrences dated 2026-12-19 and every entry from `GF-11` on name the file as it stood on 2026-12-19: `finally-unsealed-6cc6fbfa.jsonl.1` (2026-12-18 14:21Z to 2026-12-19 18:57Z, `#259` to the `#286` Director and Composer calls) and `finally-unsealed-6cc6fbfa.jsonl` (from 2026-12-19 18:58Z). Older citations count lines in the live file as it stood when they were written. The logs are local to each PC: on the PC used on 2026-12-20 the same file names hold other records (`.jsonl.2` 2026-12-16 14:50Z to 2026-12-17 10:43Z, `#65`–`#158`; `.jsonl.1` 2026-12-17 10:43Z to 14:48Z, `#158`–`#190`; `.jsonl` 2026-12-17 14:49Z to 15:23Z and from 2026-12-20 09:03Z, `#190`–`#294`), and the 2026-12-18 and 2026-12-19 records cited here are not on it. Citations marked "this PC, 2026-12-20" count lines in those files. Those files rotated again at 12:47 local time on 2026-12-20: every such citation written before then (`GF-15`, `GF-18` to `GF-24`, the `#297` and `#299` occurrences under `GF-08` and `GF-22`) now sits one file later with the same line number (`.jsonl:N` is `.jsonl.1:N`, `.jsonl.1:N` is `.jsonl.2:N`), and the old `.jsonl.2` (`#65`–`#158`, among them the `#158` Pedant record cited under `GF-15`) is no longer on that PC. Three files are kept; each rotation drops the oldest.
 
 ## Summary Table
 
 | ID | Area | Finding | Hits | Last Seen | Status |
 |---|---|---|---:|---|---|
 | GF-01 | Scribe / BookPass | Stale `belonging` (`List`) facts survive after items are split, moved, or spent | 1 | 2026-12-17 (`6cc6fbfa` `#176` -> `#208`/`#210`) | Done (`RP #36`: `f2fff37`, `73c3820`, `b80aa20`, `801ddac` + Task 4) |
-| GF-02 | BookPass / OpenRouter | `book_pass` exhausts `maxTokens: 4500` on `deepseek/deepseek-v4.1-flash-1214` at `reasoning: low`; recurs at `maxTokens: 10500` | 8 | 2026-12-19 (`6cc6fbfa` `#278`, `#284`) | Reopened (5 hits since the `RP #36` fix) |
+| GF-02 | BookPass / OpenRouter | `book_pass` exhausts `maxTokens: 4500` on `deepseek/deepseek-v4.1-flash-1214` at `reasoning: low`; recurs at `maxTokens: 10500` | 8 | 2026-12-19 (`6cc6fbfa` `#278`, `#284`) | Reopened (5 hits since the `RP #36` fix); fix set `RP #40` item 1 (operator 2026-12-20), brainstorm started |
 | GF-03 | Scribe / BookPass | Premature thread close, duplicate facts, stale locations/conditions, and one-off `ability` bloat | 2 | 2026-12-17 (`6cc6fbfa` `#208`, `#210`) | Done (`RP #36`: `f2fff37`, `73c3820`, `b80aa20`) |
-| GF-04 | BrainRound / BookPass | Premature secret knowledge leak & stale want in scene-end `brain_round` | 1 | 2026-12-17 (`6cc6fbfa` `#208` Lysandra) | Watching (queued: full system pass) |
+| GF-04 | BrainRound / BookPass | Premature secret knowledge leak & stale want in scene-end `brain_round` | 1 | 2026-12-17 (`6cc6fbfa` `#208` Lysandra) | Fix set `RP #40` item 3 (operator 2026-12-20); not brainstormed |
 | GF-05 | Narrator / BeatSplitter | Ensemble Narrator emits raw walk-on handles (`@handle:`) on fresh scenes | 4 | 2026-12-19 (`6cc6fbfa` `#278`, `#280`, `#282`) | Watching (queued: full system pass) |
-| GF-06 | Director / SceneGate | `SceneGate` silently drops over-length Director `<fact>` entries (`invalid_text`) | 2 | 2026-12-17 (`6cc6fbfa` `#203` rerun, `#208`) | Watching (queued: full system pass) |
+| GF-06 | Director / SceneGate | `SceneGate` silently drops over-length Director `<fact>` entries (`invalid_text`) | 2 | 2026-12-17 (`6cc6fbfa` `#203` rerun, `#208`) | Fix set `RP #40` item 6 (operator 2026-12-20); not brainstormed |
 | GF-07 | Director / Model | `deepseek/deepseek-v4.1-flash-1017` Director loops beats, invents handles, and skips cast | 2 | 2026-12-17 (`6cc6fbfa` `#202`, `#203` first run) | Watching |
-| GF-08 | CharacterBrain / Model | `deepseek/deepseek-v4.1-flash-1214` omits `<thoughts>`/`<reply>` tags, slips disguise alias, or stalls | 11 | 2026-12-19 (`6cc6fbfa` `#276`, `#284`, `#286`, `#288`) | Watching |
+| GF-08 | CharacterBrain / Model | `deepseek/deepseek-v4.1-flash-1214` omits `<thoughts>`/`<reply>` tags, slips disguise alias, or stalls | 13 | 2026-12-20 (`6cc6fbfa` `#299`) | Watching |
 | GF-09 | WorldStateMigration / Budget | `WorldStateMigrationService.preview` truncates mid-JSON (`finishReason: length`) on 58-fact campaign and reports generic `"invalid JSON"` | 1 | 2026-12-18 (`6cc6fbfa` `#265`) | Done (`RP #37`: `c5e2b93`..`fa091e7`; live smoke check passed, operator run 2026-12-18 23:04Z) |
 | GF-10 | BrainRound / Summary parser | `brain_summary` replies written as one paragraph are discarded (`"<Name>'s older turns could not be summarised."`) | 3 | 2026-12-18 (`6cc6fbfa` `#274` scene-end + regenerate) | Fixed in code (`RP #38`, `d69c581`); not yet seen live |
 | GF-11 | Director / Combat | A creature's target stays on the POV character instead of following who hit or blocked it; the operator wrote the switch by hand | 1 | 2026-12-19 (`6cc6fbfa` `#286` -> `#288`) | Watching (operator-proposed rule; not brainstormed) |
 | GF-12 | CharacterBrain / Combat | Defensive holds and cast attacks cost nothing: a full charge is absorbed and four attacks land with no one hurt, winded or moved | 1 | 2026-12-19 (`6cc6fbfa` `#286`) | Watching (operator-proposed rule; not brainstormed) |
-| GF-13 | Narrator / Scribe / Pedant | Narrator invents an NPC name that already belongs to another subject; cast, Scribe and Pedant merge the two people (`Pell Ashgrove` into `S33 Pell`) | 1 | 2026-12-19 (`6cc6fbfa` `#280`, carried to `#284`) | Watching (keep or undo the merge: operator's call) |
-| GF-14 | Scribe / WorldState | An operator `oocNudge` continuity correction reaches the Director's scene facts but not the book (`I31` clean writ, `T241`) | 1 | 2026-12-19 (`6cc6fbfa` `#284` -> `#286`, `#288`) | Watching (cause not traced) |
-| GF-15 | Pedant / OpenRouter | Pedant spends its whole `maxTokens: 5500` on hidden reasoning on `deepseek/deepseek-v4.1-flash-1017` at `reasoning: low` | 2 | 2026-12-19 (`6cc6fbfa` `#276`) | Watching |
+| GF-13 | Narrator / Scribe / Pedant | Narrator invents an NPC name that already belongs to another subject; cast, Scribe and Pedant merge the two people (`Pell Ashgrove` into `S33 Pell`) | 1 | 2026-12-19 (`6cc6fbfa` `#280`, carried to `#284`) | Fix set `RP #40` item 5 (operator 2026-12-20); not brainstormed (keep or undo the merge: operator's call) |
+| GF-14 | Scribe / WorldState | An operator `oocNudge` continuity correction reaches the Director's scene facts but not the book (`I31` clean writ, `T241`) | 1 | 2026-12-19 (`6cc6fbfa` `#284` -> `#286`, `#288`) | Fix set `RP #40` item 4 (operator 2026-12-20); not brainstormed (cause not traced) |
+| GF-15 | Pedant / OpenRouter | Pedant spends its whole `maxTokens: 5500` on hidden reasoning on `deepseek/deepseek-v4.1-flash-1017` at `reasoning: low` | 5 | 2026-12-19 (`6cc6fbfa` `#276`) | Fix set `RP #40` item 2, taken with `GF-02` (operator 2026-12-20), brainstorm started |
 | GF-16 | Director / Story drive | Scene outcomes in `#278`–`#288` were scripted by an operator `oocNudge` on 6 of 7 turns | 6 | 2026-12-19 (`6cc6fbfa` `#288`) | Watching (observation; cause not established) |
 | GF-17 | SceneImage / OpenRouter | Image-only models (`meta/muse-image-2`) fail with `HTTP 404`: every image request goes to `/chat/completions`, and the catalog never lists image-only models | 1 | 2026-12-19 (`6cc6fbfa` scene image render) | Designed 2026-12-20 (`RP #39`); awaiting operator approval; nothing built |
+| GF-18 | WorldStateMigration / Scribe | Facts retired by the world-state migration show the citation `(#undefined)` in the Scribe's story state | 4 | 2026-12-20 (`6cc6fbfa` `#290`, `#292`, `#294`) | Fix set `RP #40` item 7 (operator 2026-12-20); not brainstormed; cause not traced |
+| GF-19 | CharacterBrain / Prose | One simile is reused by every cast member in a single turn ("biscuit", four of four) | 1 | 2026-12-20 (`6cc6fbfa` `#297`) | Watching (operator note 2026-12-20; not brainstormed) |
+| GF-20 | CharacterBrain / Continuity | A character's `<thoughts>` contradict her own prose in the same beat, and a later character repeats her phrase word for word ("that grin gone flat") | 1 | 2026-12-20 (`6cc6fbfa` `#297`) | Watching (operator note 2026-12-20; not brainstormed) |
+| GF-21 | Director / CharacterBrain | Guild rank letters used as in-character shorthand in a panic ("A-rank pack beast"), taken from the Director's own direction | 1 | 2026-12-20 (`6cc6fbfa` `#297`) | Watching (operator note 2026-12-20; not brainstormed) |
+| GF-22 | CharacterBrain / Props | Watch item: Taryn still holds a pencil through a life-or-death standoff | 2 | 2026-12-20 (`6cc6fbfa` `#294`, `#295`, `#297`, `#299`) | Watching (operator note 2026-12-20; not a defect yet) |
+| GF-23 | CharacterBrain / Combat state | Watch item: Lysandra's rapier is still sheathed while the others have weapons in hand | 1 | 2026-12-20 (`6cc6fbfa` `#297`) | Watching (operator note 2026-12-20; not a defect yet) |
+| GF-24 | Narrator / Cast handoff | Ensemble Narrator narrates a cast member (Morwen, also Taryn) before her own beat | 1 | 2026-12-20 (`6cc6fbfa` `#299`) | Watching (operator note 2026-12-20; not brainstormed) |
 
 ---
 
@@ -41,7 +48,7 @@ Separate observation log for defects, model quirks, and continuity leaks spotted
   - **2026-12-17 — *Finally Unsealed* (`6cc6fbfa`), `#176` -> `#208` / `#210`** (`local/reply-logs/finally-unsealed-6cc6fbfa.jsonl:69,72,75,83`): Scribe filed `F618` (150 silver in Frost's void) and `F626` (50 silver in Lysandra's pouch) on `#176` without ending `F575` (`three hundred replicated silver sovereigns piled on the attic wash-stand, spilling against the stone pitcher`, `#154`). On `#208`, Narrator rendered the 300 coins back by the pitcher from `<story_state>`, Pedant passed it as canon (`F575` still active), and `#210` Director copied the pile into `<situation>`.
 
 ### GF-02 — `book_pass` exhausts `maxTokens: 4500` on `deepseek/deepseek-v4.1-flash-1214` at `reasoning: low`
-- **Status:** Reopened 2026-12-19 — fixed for the `4500` budget by `RP #36` (`73c3820`, `b80aa20`); the same failure recurs at `maxTokens: 10500` (5 hits since the fix)
+- **Status:** Reopened 2026-12-19 — fixed for the `4500` budget by `RP #36` (`73c3820`, `b80aa20`); the same failure recurs at `maxTokens: 10500` (5 hits since the fix). In the fix set `RP #40` as item 1 (operator 2026-12-20); brainstorm started, measurements in `docs/RP-TUNING-LEDGER.md` `RP #40`
 - **Hits:** 8
 - **Root cause:** Every scene-end `book_pass` on `deepseek/deepseek-v4.1-flash-1214` with `reasoning: low` and `maxTokens: 4500` spent all 4,500 completion tokens on hidden reasoning (`content: null`, `finishReason: length`), forcing `reasoning_fallback` (`reasoning: none`, `maxTokens: 2500`). Adds ~12–49s wasted latency per scene cut and degrades `book_pass` audit quality (feeds `GF-03` and `GF-04`).
 - **Occurrences:**
@@ -62,7 +69,7 @@ Separate observation log for defects, model quirks, and continuity leaks spotted
   - **2026-12-17 — *Finally Unsealed* (`6cc6fbfa`), `#210` Scribe** (`finally-unsealed-6cc6fbfa.jsonl:87`): Filed two one-off Taryn lines (aging vellum in flour/ash; Guild finder's fee rule) as permanent `ability` facts, and emitted 4 `ENDED` rows with glued `(#207)` citations (tolerated by `RP #33`).
 
 ### GF-04 — Premature secret knowledge leak & stale want in scene-end `brain_round`
-- **Status:** Watching
+- **Status:** In the fix set `RP #40` as item 3 (operator 2026-12-20); not brainstormed
 - **Hits:** 1
 - **Root cause:** Two leaks on Scene 13 close (`#203`–`#206`): (1) Turn `#208` `book_pass` wrongly emitted `TOLD` on `F768` (`Marillion Gorge writ`) for Lysandra and Taryn on `#206` before Frost revealed it in `#207`; (2) `brain_round` received Frost's raw `#205` stealth narration verbatim (`"heavy vellum bearing the cracked red wax of three stars. The Marillion Gorge... quiet nudging of probabilities"`).
 - **Occurrences:**
@@ -79,7 +86,7 @@ Separate observation log for defects, model quirks, and continuity leaks spotted
   - **Related, not counted:** `#276` `@Hale-Lookout:` (a capitalised handle for an unnamed walk-on, `.jsonl.1:112`); `#280` Corvin's directed confession was written inside the `@:` Narrator beat, not under `@Corvin:` (`.jsonl.1:136`).
 
 ### GF-06 — `SceneGate` silently drops over-length Director `<fact>` entries (`invalid_text`)
-- **Status:** Watching
+- **Status:** In the fix set `RP #40` as item 6 (operator 2026-12-20); not brainstormed
 - **Hits:** 2
 - **Root cause:** `google/gemini-4-argon` writes detailed multi-clause `<fact>` sentences (~245–275 chars) that exceed `SceneGate`'s fact text length limit; `SceneGate` rejects them (`invalid_text`) and drops the fact without triggering a replan.
 - **Occurrences:**
@@ -96,7 +103,7 @@ Separate observation log for defects, model quirks, and continuity leaks spotted
 
 ### GF-08 — `CharacterBrain` (`deepseek/deepseek-v4.1-flash-1214`) omits `<thoughts>`/`<reply>` tags, slips disguise alias, or stalls
 - **Status:** Watching
-- **Hits:** 11
+- **Hits:** 13
 - **Root cause:** Minor format/model drift on `deepseek/deepseek-v4.1-flash-1214` (`reasoning: low`) and occasional upstream latency spikes. Added 2026-12-19, read from the requests: one omission sustains itself. A character's own earlier beats are replayed to her as `assistant` history; once a beat was saved without `<thoughts>`, that history shows `<reply>` alone (Morwen `#286`, message 4) and she keeps omitting it, while Sylphira's replayed beat carries `<thoughts>` and she keeps writing them. On the fresh scene 20 (`#284`) Morwen's and Lysandra's requests held only the voice-calibration pair before the stage note; both answered in bare prose with no tags at all, and neither wrote `<thoughts>` again in that scene.
 - **Occurrences:**
   - **2026-12-17 — *Finally Unsealed* (`6cc6fbfa`), `#204` Taryn** (`finally-unsealed-6cc6fbfa.jsonl:60`): Upstream stall of `31.5s` (normal `3–5s`).
@@ -107,6 +114,8 @@ Separate observation log for defects, model quirks, and continuity leaks spotted
     - `#284` Morwen and Lysandra (`finally-unsealed-6cc6fbfa.jsonl.1:153,155`): no `<thoughts>`, `<reply>` or `<next>`; bare prose.
     - `#286` Morwen and Lysandra, and Morwen's `regenerate_beat` (`finally-unsealed-6cc6fbfa.jsonl:3,4,9`): no `<thoughts>`.
     - `#288` Morwen and Lysandra (`finally-unsealed-6cc6fbfa.jsonl:18,19`): no `<thoughts>`.
+  - **2026-12-20 — *Finally Unsealed* (`6cc6fbfa`), `#297` Sylphira** (this PC, 2026-12-20: `finally-unsealed-6cc6fbfa.jsonl:138`; found while reading `GF-19`): bare prose, no `<thoughts>` and no `<reply>`. Morwen, Taryn and Lysandra wrote both tags in the same turn (`:136,137,139`). Sylphira had omitted none in the 2026-12-19 count.
+  - **2026-12-20 — *Finally Unsealed* (`6cc6fbfa`), `#299` Sylphira** (this PC, 2026-12-20: `finally-unsealed-6cc6fbfa.jsonl:147`): no `<thoughts>` and no opening `<reply>`; the text starts with prose ("Sylphira had both hands hooked over the shelf's rim now") and ends with a closing `</reply>`. Morwen, Taryn and Lysandra wrote both tags in the same turn (`:146,148,149`).
 
 ### GF-09 — `WorldStateMigrationService.preview` pipeline is structurally broken (truncation, monolithic JSON ETL, no keep-in-Scribe lane)
 - **Status:** Done — RP #37 Tasks 1–4 committed (`c5e2b93`..`fa091e7`); live *Finally Unsealed* smoke check run by the operator and confirmed in the reply log 2026-12-19
@@ -146,7 +155,7 @@ Separate observation log for defects, model quirks, and continuity leaks spotted
   - **What it took to get a cost, `#288`** (`finally-unsealed-6cc6fbfa.jsonl:14,16-19,21`): the operator's `oocNudge` ordered it line by line ("Let Taryn's lattice buckle or shear along one edge ... instead of holding it effortlessly. Escalate the actual danger: real bruising ..."). The Director then wrote the damage into each cast `<direction>`, all four beats delivered it, and the Scribe filed Sylphira's bruised ribs and Morwen's bruised arms.
 
 ### GF-13 — Narrator invents an NPC name that already belongs to another subject, and the two people get merged
-- **Status:** Watching — the book now says the south-track tinker is Hale's buyer; keeping or undoing that is the operator's call
+- **Status:** In the fix set `RP #40` as item 5 (operator 2026-12-20); not brainstormed — the book now says the south-track tinker is Hale's buyer; keeping or undoing that is the operator's call
 - **Hits:** 1
 - **Root cause (read from the prompts):** The `#280` Director left the name to the Narrator (`<direction to="clerk-corvin">`: "give up the name and description of Hale's man"). The Narrator's prompt holds no `Pell` entry, so it could not see that `S33 Pell` exists (the south-track tinker, a woman: `F518` role, `F519` `wiry`, `F520`; "Morwen paid Pell and told her to move north"). No later stage separated the two.
 - **Occurrences:**
@@ -154,16 +163,17 @@ Separate observation log for defects, model quirks, and continuity leaks spotted
   - **Carried forward:** `#282` Scribe thread ("swears to Pell Ashgrove in his own voice", `.jsonl.1:148`); `#284` Director carried fact `corvin-and-stamp-delivered` ("Corvin testified to Pell Ashgrove's bribe", `.jsonl.1:151`).
 
 ### GF-14 — An operator `oocNudge` continuity correction reaches the Director's scene facts but not the book
-- **Status:** Watching (cause not traced: whether `oocNudge` text is sent to the Scribe or the world-state extractor was not checked)
+- **Status:** In the fix set `RP #40` as item 4 (operator 2026-12-20); not brainstormed (cause not traced: whether `oocNudge` text is sent to the Scribe or the world-state extractor was not checked)
 - **Hits:** 1
 - **Occurrences:**
   - **2026-12-19 — *Finally Unsealed* (`6cc6fbfa`), `#282` -> `#284` -> `#286`, `#288`** (`finally-unsealed-6cc6fbfa.jsonl.1:148,151`, `finally-unsealed-6cc6fbfa.jsonl:7,21`): The `#282` player message laid a "clean, unbroken" three-star writ on the crate; Sylphira read it as "A second one." and the Scribe opened `T241` ("Frost's plan: lay the clean three-star writ and the recovered stamp before Pike ..."). The `#284` `oocNudge` corrected it: "there is only ONE three-star Marillion Gorge writ—the weathered one Frost already slipped to Lysandra". The Director complied (`<fact_drop key="clean-gorge-writ-revealed"/>`; fact `both-writs-legally-stamped`: "the single weathered three-star Marillion Gorge writ"). The book did not: on `#286` `world_state_extract` moved `I31` to Lysandra as "Clean three-star Marillion Gorge writ, now carried with the ditch-digging cover writ in Lysandra's satchel", and `T241` is still an open thread in the `#288` Scribe prompt. The second writ began in the operator's own message, not in a model reply; the finding is that the correction did not reach the book.
 
 ### GF-15 — Pedant spends its whole `maxTokens: 5500` on hidden reasoning (`deepseek/deepseek-v4.1-flash-1017`, `reasoning: low`)
-- **Status:** Watching
-- **Hits:** 2
+- **Status:** In the fix set `RP #40` as item 2, taken with `GF-02` (operator 2026-12-20); brainstorm started, measurements in `docs/RP-TUNING-LEDGER.md` `RP #40`
+- **Hits:** 5
 - **Root cause:** Same shape as `GF-02` on the Pedant slot: the first attempt (`PedantService.Settings` `MaxOutputTokens: 1500` + `MaxReasoningHeadroom: 4000`) ends `finishReason: length` with no visible text, and the turn waits for it before the `reasoning: none` fallback (`maxTokens: 1500`) answers.
 - **Occurrences:**
+  - **2026-12-17 — *Finally Unsealed* (`6cc6fbfa`), `#158` regenerate, `#182`, `#192`** (this PC, 2026-12-20: `finally-unsealed-6cc6fbfa.jsonl.1:12,13`, `.jsonl.1:116,117`, `.jsonl:25,26`; found 2026-12-20, not ledgered at the time): `OpenRouter reasoning exhausted max_tokens (5500) before emitting visible text.` on all three; the raw reply bodies show `content: null`, `reasoning_tokens: 5500`, provider `Relace`; 22s, 21s and 23s wasted; the fallback answered in 1–2s (157, 135 and 153 completion tokens).
   - **2026-12-18 — *Finally Unsealed* (`6cc6fbfa`), `#267`** (`finally-unsealed-6cc6fbfa.jsonl.1:56,57`; found 2026-12-19): `OpenRouter reasoning exhausted max_tokens (5500) before emitting visible text.`; 22s wasted, fallback answered in 1s.
   - **2026-12-19 — *Finally Unsealed* (`6cc6fbfa`), `#276`** (`finally-unsealed-6cc6fbfa.jsonl.1:115,116`): `completionTokens: 5500`, 21.6s wasted; fallback answered in 2.3s (202 completion tokens). 1 of the 8 Pedant runs in `#276`–`#288`.
 
@@ -199,3 +209,60 @@ Separate observation log for defects, model quirks, and continuity leaks spotted
 - **Still unknown (to see in real use):** how the Images API reports a content refusal (not documented, none seen yet); whether `usage.cost` is reported for per-image priced models such as `meta/muse-image-2`.
 - **Occurrences:**
   - **2026-12-19 — *Finally Unsealed* (`6cc6fbfa`), scene image render** (`finally-unsealed-6cc6fbfa.jsonl:49`, `local/worlds.log:430`): `generate_scene_image` on `meta/muse-image-2` with 5 reference images; `http 404` after 366 ms, one attempt: "meta/muse-image-2 is an image generation model and cannot be used with the chat/completions endpoint. Use the /api/v1/images endpoint instead."; the route answered `500`.
+
+### GF-18 — Facts retired by the world-state migration show the citation `(#undefined)` in the Scribe's story state
+- **Status:** In the fix set `RP #40` as item 7 (operator 2026-12-20); not brainstormed; cause not traced (which code writes the retirement line was not read)
+- **Hits:** 4
+- **What the log shows:** every fact the migration retired is listed to the Scribe as `ENDED: migrated to structured world state (#undefined)`, where other ended facts carry the turn that ended them. First noted 2026-12-19 as a leftover inside `GF-09`.
+- **Occurrences:**
+  - **2026-12-19 — *Finally Unsealed* (`6cc6fbfa`), `#288`** (`finally-unsealed-6cc6fbfa.jsonl:21`, as recorded under `GF-09`): `F859`, `F925`.
+  - **2026-12-20 — *Finally Unsealed* (`6cc6fbfa`), `#290` regenerate beat, `#292`, `#294`** (this PC, 2026-12-20: `finally-unsealed-6cc6fbfa.jsonl:92,102,112`): 43 lines in each Scribe prompt, for example `F111 Taryn Greymark belonging: a small brass-rimmed focus lens (#5) ENDED: migrated to structured world state (#undefined)`.
+
+*`GF-19` to `GF-23` come from the operator's note of 2026-12-20 on turn `#297` ("These are errors in the recent passages"). The quotes and causes below were read from the reply log on this PC (2026-12-20: `finally-unsealed-6cc6fbfa.jsonl:134-139`, the `#297` Director, Composer and four `mind` calls, all `mind` calls on `deepseek/deepseek-v4.1-flash-1214`). The "suggested fix" lines are the note's own wording, not brainstormed and not ruled.*
+
+### GF-19 — One simile is reused by every cast member in a single turn ("biscuit")
+- **Status:** Watching (operator note 2026-12-20; not brainstormed)
+- **Hits:** 1
+- **Root cause (read from the log):** the cast answer one after another and each later call is shown the earlier beats of the same turn. Morwen's prompt holds no "biscuit" (`:136`) and neither do the Director's or the Composer's replies; Taryn's prompt holds it twice, Sylphira's once, Lysandra's three times (`:137,138,139`).
+- **Occurrences:**
+  - **2026-12-20 — *Finally Unsealed* (`6cc6fbfa`), `#297`:** Morwen's prose "it had taken a carapaced wolf in half as a man breaks a biscuit"; Taryn's `<thoughts>` "eats an A-rank pack beast like a biscuit"; Sylphira "it had broken a keep-door wolf like a biscuit"; Lysandra's `<thoughts>` "ate an A-rank wolf like a biscuit" and her prose "snapped in half like a dry biscuit". Four of four, five uses. All four also write "thirty-five feet of"; the Director's `<direction>` gives "a thirty-five-foot steel-scaled apex predator" (`:134`).
+- **Suggested fix in the operator's note:** "Add a quick director/prompt rule against repeating metaphors across sequential character replies in the same turn (each character shouldn't borrow the previous character's exact analogy)."
+
+### GF-20 — A character's `<thoughts>` contradict her own prose, and a later character repeats her phrase word for word
+- **Status:** Watching (operator note 2026-12-20; not brainstormed; the note calls it "Worth noting, not fatal")
+- **Hits:** 1
+- **Root cause (read from the log):** for the repeat, the same as `GF-19`: "grin gone flat" is absent from Morwen's prompt and present once in Lysandra's (`:136,139`). For the contradiction inside Morwen's own beat, not traced.
+- **Occurrences:**
+  - **2026-12-20 — *Finally Unsealed* (`6cc6fbfa`), `#297`:** Morwen's `<thoughts>` "Frost is standing at the rim smiling at it" against her prose "shoulders squared, hands loose, that grin gone flat"; Lysandra's prose "squared shoulders, loose hands, that grin gone flat".
+
+### GF-21 — Guild rank letters used as in-character shorthand in a panic ("A-rank pack beast")
+- **Status:** Watching (operator note 2026-12-20; not brainstormed)
+- **Hits:** 1
+- **Root cause (read from the log):** the wording is the Director's. Its `#297` `<direction>` reads "effortlessly snapping an armored A-rank pack beast in half ten paces below" (`:134`; `google/gemini-4-argon`), and every `#297` cast prompt holds "A-rank" two or three times (`:136-139`). The `#295` Director had already written "an A-rank horror-gorge" (`:116`).
+- **Occurrences:**
+  - **2026-12-20 — *Finally Unsealed* (`6cc6fbfa`), `#297`:** Morwen's `<thoughts>` "ate an A-rank pack beast like a dog snapping a rat"; Taryn's `<thoughts>` "eats an A-rank pack beast"; Lysandra's `<thoughts>` "an A-rank wolf" and her prose "An A-rank pack beast, snapped in half". Three of the four cast; the note says four, and Sylphira's beat reads "keep-door wolf".
+- **Suggested fix in the operator's note:** "Tell the AI to keep rank letters strictly for guild talk/writs, and let characters gauge danger physically in panic ("armoured pack wolf", "carapaced brute", etc.)."
+
+### GF-22 — Watch item: Taryn still holds a pencil through a life-or-death standoff
+- **Status:** Watching (operator note 2026-12-20; "fine as a character quirk once"; a defect only if she still holds it when she next raises a barrier)
+- **Hits:** 2
+- **Occurrences:**
+  - **2026-12-20 — *Finally Unsealed* (`6cc6fbfa`), `#294`, `#295`, `#297`** (this PC, 2026-12-20: `finally-unsealed-6cc6fbfa.jsonl:108,119,137`): "gesturing at the swept-clean shale with her pencil stump"; "She snapped the pencil up and leveled it at the pulsing crystal"; "the other still clutching the pencil she had no business still holding".
+  - **2026-12-20 — *Finally Unsealed* (`6cc6fbfa`), `#299`** (this PC, 2026-12-20: `finally-unsealed-6cc6fbfa.jsonl:148`): Taryn's prose "Taryn's pencil was moving before she had decided to move it, scratching a rough arc into the margin of her notebook" and "Her pencil stopped". No barrier is raised in `#299`.
+
+### GF-23 — Watch item: Lysandra's rapier is still sheathed while the others have weapons in hand
+- **Status:** Watching (operator note 2026-12-20; "Not a bug, just a slight pacing drag"; a defect only if a later turn has her fighting without drawing it)
+- **Hits:** 1
+- **Occurrences:**
+  - **2026-12-20 — *Finally Unsealed* (`6cc6fbfa`), `#297`** (`finally-unsealed-6cc6fbfa.jsonl:139`): her `<thoughts>` "My rapier is a toothpick against that; my voice is all I have left to hold the shelf", her prose "her rapier still sheathed".
+
+### GF-24 — Ensemble Narrator narrates a cast member (Morwen) before her own beat
+- **Status:** Watching (operator note 2026-12-20; not brainstormed)
+- **Hits:** 1
+- **Root cause (read from the log):** the Director's narrator instruction does not name any cast member. It reads "Down on the crystal seam, the enraged thirty-five-foot serpent wrenches its scraped jaw off the fractured blue stone ... for a full-width lateral sweep that leaves no centerline to slip." (`finally-unsealed-6cc6fbfa.jsonl:144`). The Director gave Morwen "call down a sharp warning about the tail's wide arc along the rock face" and Taryn "tracking how the serpent's sheared tooth and slammed jaw discharge a violent flare of raw blue vein-mana" (`:144`). The Composer's prompt carries the rule against it three times: "Cast boundary: Never write dialogue, answers, choices, actions, or private thoughts for named cast members (Morwen Halgrave, Morwen, ...)—they have their own turns right after yours", "NEVER narrate named cast members' facial expressions, emotions, or reactions", and the stage-note line "do not speak, answer direct questions, or act for them". The same prompt also carries the player's OOC nudge "let the elves react in distinct voices without repeating metaphors or using "A-rank" shorthand in their panic" (`:145`). Why the Narrator wrote the lines anyway: not traced.
+- **Related earlier work (reference only):** `RP #23` in `docs/RP-TUNING-LEDGER.md` ("Ensemble Narrator cast handoff", Done 2026-12-14); `GF-05` "Related, not counted" (Corvin's confession written inside the Narrator beat at `#280`).
+- **Occurrences:**
+  - **2026-12-20 — *Finally Unsealed* (`6cc6fbfa`), `#299`** (this PC, 2026-12-20: `finally-unsealed-6cc6fbfa.jsonl:145,146,147,148,149`): the Narrator's beat (`:145`) gives Morwen a line and a posture: ""Then he'd best not be standing in the middle of it," Morwen said flatly, her half-drawn blade motionless at her hip." It also gives Taryn an action and a speech: "Up on the shelf, Taryn's hand went flat against the limestone as she read the geometry of it. "It's not going to strike straight," she said". Sylphira and Lysandra are not named in the Narrator's beat.
+    - Morwen's own beat (`:146`) does not repeat the Narrator's line. It continues the posture ("Her gauntlet flexed once on the half-drawn hilt and did not pull it") and speaks a different line ("The tail leads," she called down ... "The head is a feint."). Her prompt holds the Narrator's beat, including "Then he'd best not be standing" and "Taryn's hand went flat", as the last message before her turn (`:146`).
+    - Taryn's own beat (`:148`) speaks again on the same point the Narrator gave her ("That fan's not a sweep, it's a *net*"; the Narrator's version: "that's a sweep, edge to edge").
+    - Later beats refer back to Morwen's own beat: Sylphira "he'd already heard Morwen say it" (`:147`), Taryn "Morwen's right and it's worse than she says" (`:148`).

@@ -3,6 +3,7 @@ export const FindingStatus = Object.freeze({
   Dismissed: 'dismissed',
   Ruled: 'ruled',
   Told: 'told',
+  FixedByHand: 'fixed_by_hand',
 
   /**
    * @param {string} value
@@ -22,6 +23,9 @@ export const FindingStatus = Object.freeze({
       }
       case 'told': {
         return 'Told';
+      }
+      case 'fixed_by_hand': {
+        return 'Fixed by hand';
       }
       default: {
         throw new RangeError(`Unknown FindingStatus: ${String(value)}`);

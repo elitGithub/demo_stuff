@@ -1981,8 +1981,8 @@ describe('SqliteStore schema upgrades', () => {
       store.close();
     }
     const expectedSchema = Object.freeze({
-      LatestVersion: 25,
-      Steps: Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25]),
+      LatestVersion: 26,
+      Steps: Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]),
     });
     assert.equal(readUserVersion(dbPath), SchemaUpgrades.Latest);
     assert.equal(SchemaUpgrades.Latest, expectedSchema.LatestVersion);
@@ -9314,7 +9314,7 @@ const SECRET_PREMISE_STORE_SUITE = Object.freeze({
   DbName: 'v5-upgrade.sqlite',
   DropSecretPremiseSql: 'ALTER TABLE campaigns DROP COLUMN secret_premise',
   SetVersionFiveSql: 'PRAGMA user_version = 5',
-  ExpectedLatest: 25,
+  ExpectedLatest: 26,
   EmptyText: '',
   Newline: '\n',
   CampaignTitle: 'Lantern Harbor',
@@ -9437,7 +9437,7 @@ const WAVE_4_PROSE_STORE_SUITE = Object.freeze({
   TempPrefix: 'worlds-store-wave4-prose-',
   FullUpgradeDbName: 'v6-full-upgrade.sqlite',
   PartialUpgradeDbName: 'v6-partial-upgrade.sqlite',
-  ExpectedLatest: 25,
+  ExpectedLatest: 26,
   EmptyText: '',
   CampaignTitle: 'Ashen Spire',
   OtherCampaignTitle: 'Default Prose',
@@ -9890,7 +9890,7 @@ const V9_RETIRED_MODEL_UPGRADE_SUITE = Object.freeze({
   SelectCampaignModelsSql: 'SELECT models_json FROM campaigns WHERE id = ?',
   UpdateCampaignModelsSql: 'UPDATE campaigns SET models_json = ? WHERE id = ?',
   ModelsKey: 'models',
-  ExpectedLatest: 25,
+  ExpectedLatest: 26,
   ParentDir: '..',
   SrcDir: 'src',
   OpenRouterDir: 'openrouter',
@@ -11175,7 +11175,7 @@ const ENCOUNTER_NPC_PRESENCE_STORE_SUITE = Object.freeze({
   UpdateLegacySnapshotSql: 'UPDATE turns SET encounter_npcs_before_json = ? WHERE id = ?',
   ReadIndexSql: "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_encounter_npcs_campaign_presence'",
   MemoryDb: ':memory:',
-  ExpectedLatest: 25,
+  ExpectedLatest: 26,
   LabelActive: 'In scene',
   LabelRemote: 'Remote',
   LabelDeparted: 'Departed',
@@ -11512,7 +11512,7 @@ const REFUSAL_ROUTING_TASK1_STORE_SUITE = Object.freeze({
   TableInfoCampaignsSql: 'PRAGMA table_info(campaigns)',
   ContentCeilingColumn: 'content_ceiling',
   RefusalPolicyColumn: 'refusal_policy',
-  ExpectedLatest: 25,
+  ExpectedLatest: 26,
   EmptyModelsJson: '{}',
   EmptyText: '',
   WhitespaceText: '   ',
@@ -12962,7 +12962,7 @@ describe('Task B1: Schema v18 upgrade, brainRoundAutoApply/brainAutoApply, Recur
     MemoryDb: ':memory:',
     VersionSeventeen: 17,
     VersionEighteen: 18,
-    ExpectedLatest: 25,
+    ExpectedLatest: 26,
     DropV18ColumnsSql: `
       ALTER TABLE campaigns DROP COLUMN brain_auto_apply;
       ALTER TABLE brain_summaries DROP COLUMN scene_number;
@@ -13272,7 +13272,7 @@ describe('Task C1: Schema v19 upgrade & 3-tier knowledge depth store CRUD', () =
     DbName: 'v19-knowledge-depth.sqlite',
     MemoryDb: ':memory:',
     VersionNineteen: 19,
-    ExpectedLatestVersion: 25,
+    ExpectedLatestVersion: 26,
     DowngradeToV18Sql: `
       CREATE TABLE glossary_entries_v18 (
         id TEXT PRIMARY KEY,
@@ -13613,7 +13613,7 @@ describe('Task D1: CharacterCard hiddenFeaturesKnownBy, BrainRound hiddenFeature
     TempPrefix: 'worlds-v20-upgrade-',
     DbFileName: 'v19-to-v20.sqlite',
     VersionTwenty: 20,
-    ExpectedLatestVersion: 25,
+    ExpectedLatestVersion: 26,
     Zero: 0,
     One: 1,
     TurnLimit: 10,
@@ -14036,6 +14036,344 @@ describe('Task D1: CharacterCard hiddenFeaturesKnownBy, BrainRound hiddenFeature
       assert.equal(widenCountAfterSecondRun, widenCountAfterFirstRun);
     } finally {
       recheckedStore.close();
+    }
+  });
+});
+
+describe('Schema v26 upgrade and the fixed_by_hand finding status', () => {
+  const suite = Object.freeze({
+    TempPrefix: 'worlds-store-v26-',
+    DbName: 'v26-findings-status.sqlite',
+    NewerDbName: 'v26-newer-version.sqlite',
+    MemoryDb: ':memory:',
+    CampaignTitle: 'Pedant Status Test',
+    MorwenSlug: 'morwen',
+    MorwenName: 'Morwen Halgrave',
+    MorwenMarker: 'morwen-marker',
+    Location: 'Study',
+    SceneNumber: 1,
+    UserText: 'Ask about the writ.',
+    AssistantText: 'The writ is in the pouch.',
+    NarratorName: 'Narrator',
+    ExpectedLatestVersion: 26,
+    NewerVersionSql: 'PRAGMA user_version = 27',
+    NewerVersionPattern: /Database schema version 27 is newer than this app supports \(26\)\./,
+    UnknownStatus: 'nonsense',
+    FixedByHandValue: 'fixed_by_hand',
+    FixedByHandLabel: 'Fixed by hand',
+    LastStepIndex: -1,
+    ExpectedTotal: 1,
+    ExpectedRowCount: 4,
+    ExpectedForeignKeyCount: 3,
+    ExpectedCleanTotal: 0,
+    OpenFindingId: 'finding-open',
+    DismissedFindingId: 'finding-dismissed',
+    StatusIndexName: 'idx_findings_campaign_status',
+    CreatedIndexName: 'idx_findings_campaign_created',
+    SecondSummary: 'The reply calls the rogue Syphira.',
+    FirstSummary: 'The reply gives Harlan iron-gray eyes.',
+    FirstQuote: 'his iron-gray eyes',
+    SecondQuote: 'Syphira',
+    ReadColumnsSql: 'PRAGMA table_info(findings)',
+    ReadIndexesSql: 'PRAGMA index_list(findings)',
+    ReadForeignKeysSql: 'PRAGMA foreign_key_list(findings)',
+    ReadForeignKeyCheckSql: 'PRAGMA foreign_key_check',
+    ReadLeftoverSql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'findings_v26'",
+    CountFindingsSql: 'SELECT COUNT(*) AS total FROM findings',
+    UpdateStatusSql: 'UPDATE findings SET status = ? WHERE id = ?',
+    CheckFailurePattern: /CHECK constraint failed/,
+    SelectFindingsSql: `SELECT id, campaign_id, turn_id, kind, subject_id, subject_name, speaker_character_id,
+      speaker_kind, speaker_ref, speaker_label, fact_id, category, book_text, summary, quote, status, created_at
+      FROM findings ORDER BY id`,
+    InsertFindingSql: `INSERT INTO findings (
+      id, campaign_id, turn_id, kind, subject_id, subject_name, speaker_character_id,
+      speaker_kind, speaker_ref, speaker_label, fact_id, category, book_text, summary,
+      quote, status, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ExpectedColumns: Object.freeze([
+      'id', 'campaign_id', 'turn_id', 'kind', 'subject_id', 'subject_name', 'speaker_character_id',
+      'speaker_kind', 'speaker_ref', 'speaker_label', 'fact_id', 'category', 'book_text', 'summary',
+      'quote', 'status', 'created_at',
+    ]),
+    ExpectedForeignKeys: Object.freeze([
+      Object.freeze({ table: 'campaigns', from: 'campaign_id', on_delete: 'CASCADE' }),
+      Object.freeze({ table: 'characters', from: 'speaker_character_id', on_delete: 'SET NULL' }),
+      Object.freeze({ table: 'turns', from: 'turn_id', on_delete: 'CASCADE' }),
+    ]),
+    DowngradeToV25Sql: `
+      PRAGMA foreign_keys = OFF;
+      DROP TABLE findings;
+      CREATE TABLE findings (
+        id TEXT PRIMARY KEY,
+        campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+        turn_id TEXT NOT NULL REFERENCES turns(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN ('contradiction', 'secret_leak', 'name_mismatch')),
+        subject_id TEXT,
+        subject_name TEXT NOT NULL DEFAULT '',
+        speaker_character_id TEXT REFERENCES characters(id) ON DELETE SET NULL,
+        fact_id TEXT,
+        category TEXT,
+        book_text TEXT NOT NULL DEFAULT '',
+        summary TEXT NOT NULL CHECK (length(trim(summary)) > 0),
+        quote TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'dismissed', 'ruled', 'told')),
+        created_at TEXT NOT NULL
+      );
+      ALTER TABLE findings ADD COLUMN speaker_kind TEXT;
+      ALTER TABLE findings ADD COLUMN speaker_ref TEXT;
+      ALTER TABLE findings ADD COLUMN speaker_label TEXT;
+      CREATE INDEX idx_findings_campaign_status ON findings (campaign_id, status);
+      CREATE INDEX idx_findings_campaign_created ON findings (campaign_id, created_at DESC, id DESC);
+      PRAGMA user_version = 25;
+    `,
+    SeedRows: Object.freeze([
+      Object.freeze({
+        id: 'finding-dismissed',
+        campaign_id: null,
+        turn_id: null,
+        kind: 'contradiction',
+        subject_id: 'S10',
+        subject_name: 'Nora Bramble',
+        speaker_character_id: null,
+        speaker_kind: null,
+        speaker_ref: null,
+        speaker_label: null,
+        fact_id: 'F51',
+        category: 'eyes',
+        book_text: 'Quick, merry brown eyes that miss nothing in her common room',
+        summary: 'The reply gives Nora hazel eyes.',
+        quote: 'Her quick hazel eyes',
+        status: 'dismissed',
+        created_at: '2026-12-17T15:56:00.000Z',
+      }),
+      Object.freeze({
+        id: 'finding-open',
+        campaign_id: null,
+        turn_id: null,
+        kind: 'secret_leak',
+        subject_id: 'S41',
+        subject_name: 'Lysandra Mirelen',
+        speaker_character_id: 'morwen-marker',
+        speaker_kind: 'character',
+        speaker_ref: 'morwen-marker',
+        speaker_label: 'Morwen Halgrave',
+        fact_id: 'F859',
+        category: 'belonging',
+        book_text: 'the altered Marillion Gorge writ, now slid into her belt-pouch',
+        summary: 'Morwen names the writ in the pouch.',
+        quote: "a writ in Lysandra's pouch",
+        status: 'open',
+        created_at: '2026-12-18T14:21:00.000Z',
+      }),
+      Object.freeze({
+        id: 'finding-ruled',
+        campaign_id: null,
+        turn_id: null,
+        kind: 'contradiction',
+        subject_id: 'S8',
+        subject_name: 'Harlan Pike',
+        speaker_character_id: null,
+        speaker_kind: null,
+        speaker_ref: null,
+        speaker_label: null,
+        fact_id: 'F45',
+        category: 'eyes',
+        book_text: "Weathered hazel eyes that measure a fighter's stance in two seconds",
+        summary: 'The reply gives Harlan iron-gray eyes.',
+        quote: 'his iron-gray eyes',
+        status: 'ruled',
+        created_at: '2026-12-17T10:37:00.000Z',
+      }),
+      Object.freeze({
+        id: 'finding-told',
+        campaign_id: null,
+        turn_id: null,
+        kind: 'secret_leak',
+        subject_id: null,
+        subject_name: 'Tralliska the Gray',
+        speaker_character_id: 'morwen-marker',
+        speaker_kind: null,
+        speaker_ref: null,
+        speaker_label: null,
+        fact_id: 'F36',
+        category: 'feature',
+        book_text: 'Originally female; now exists primarily as an immortal mana/energy core',
+        summary: "The surge is described in Morwen's beat.",
+        quote: "the fourfold surge hit Morwen's blood like ice-water poured into a hot furnace",
+        status: 'told',
+        created_at: '2026-12-15T22:18:00.000Z',
+      }),
+    ]),
+  });
+
+  /**
+   * @param {SqliteStore} store
+   * @param {string} campaignId
+   * @returns {object}
+   * @throws {Error}
+   */
+  const commitSuitePair = (store, campaignId) => store.commitTurnPair({
+    campaignId,
+    userTurn: { mode: TurnMode.Normal, rawText: suite.UserText },
+    userBeat: { speakerType: SpeakerType.Narrator, characterId: null, speakerName: suite.NarratorName, text: suite.UserText },
+    assistantTurn: { mode: TurnMode.Normal, rawText: suite.AssistantText },
+    assistantBeats: [{ speakerType: SpeakerType.Narrator, characterId: null, speakerName: suite.NarratorName, text: suite.AssistantText }],
+    nextSceneState: buildSceneState(suite.Location, suite.SceneNumber, []),
+  });
+
+  it('upgrades a v25 database whose findings table holds the speaker columns last, keeping every value, both indexes and the three foreign keys', () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
+    const dbPath = path.join(tempDir, suite.DbName);
+    try {
+      const seedStore = new SqliteStore(dbPath);
+      const campaign = seedStore.createCampaign({ title: suite.CampaignTitle });
+      const morwen = seedStore.createCharacter(campaign.id, {
+        slug: suite.MorwenSlug,
+        name: suite.MorwenName,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Rose,
+      });
+      const pair = commitSuitePair(seedStore, campaign.id);
+      seedStore.close();
+
+      const seededRows = suite.SeedRows.map((row) => ({
+        ...row,
+        campaign_id: campaign.id,
+        turn_id: pair.assistantTurn.id,
+        speaker_character_id: row.speaker_character_id === suite.MorwenMarker ? morwen.id : row.speaker_character_id,
+        speaker_ref: row.speaker_ref === suite.MorwenMarker ? morwen.id : row.speaker_ref,
+      }));
+
+      const rawDb = new DatabaseSync(dbPath);
+      try {
+        rawDb.exec(suite.DowngradeToV25Sql);
+        const insertStmt = rawDb.prepare(suite.InsertFindingSql);
+        for (const row of seededRows) {
+          insertStmt.run(...Object.values(row));
+        }
+      } finally {
+        rawDb.close();
+      }
+
+      const upgraded = new SqliteStore(dbPath);
+      try {
+        assert.equal(readUserVersion(dbPath), suite.ExpectedLatestVersion);
+        assert.equal(SchemaUpgrades.Latest, suite.ExpectedLatestVersion);
+        const resolved = upgraded.resolveFinding(campaign.id, suite.OpenFindingId, FindingStatus.FixedByHand);
+        assert.equal(resolved.status, FindingStatus.FixedByHand);
+      } finally {
+        upgraded.close();
+      }
+
+      const inspectDb = new DatabaseSync(dbPath);
+      try {
+        const rows = inspectDb.prepare(suite.SelectFindingsSql).all().map((row) => ({ ...row }));
+        const expectedRows = seededRows.map((row) => ({
+          ...row,
+          status: row.id === suite.OpenFindingId ? FindingStatus.FixedByHand : row.status,
+        }));
+        assert.equal(rows.length, suite.ExpectedRowCount);
+        assert.deepEqual(rows, expectedRows);
+
+        const columnNames = inspectDb.prepare(suite.ReadColumnsSql).all().map((column) => column.name);
+        assert.deepEqual(columnNames, suite.ExpectedColumns);
+
+        assert.equal(inspectDb.prepare(suite.ReadLeftoverSql).get(), undefined);
+
+        const indexNames = inspectDb.prepare(suite.ReadIndexesSql).all().map((index) => index.name);
+        assert.ok(indexNames.includes(suite.StatusIndexName));
+        assert.ok(indexNames.includes(suite.CreatedIndexName));
+
+        const foreignKeys = inspectDb.prepare(suite.ReadForeignKeysSql).all();
+        assert.equal(foreignKeys.length, suite.ExpectedForeignKeyCount);
+        const foreignKeyShapes = foreignKeys
+          .map((foreignKey) => ({
+            table: foreignKey.table,
+            from: foreignKey.from,
+            on_delete: foreignKey.on_delete,
+          }))
+          .sort((left, right) => left.from.localeCompare(right.from));
+        assert.deepEqual(foreignKeyShapes, suite.ExpectedForeignKeys);
+
+        assert.equal(inspectDb.prepare(suite.ReadForeignKeyCheckSql).all().length, suite.ExpectedCleanTotal);
+
+        assert.throws(
+          () => inspectDb.prepare(suite.UpdateStatusSql).run(suite.UnknownStatus, suite.DismissedFindingId),
+          suite.CheckFailurePattern,
+        );
+      } finally {
+        inspectDb.close();
+      }
+
+      const cascadeStore = new SqliteStore(dbPath);
+      try {
+        cascadeStore.deleteCampaign(campaign.id);
+      } finally {
+        cascadeStore.close();
+      }
+      const countDb = new DatabaseSync(dbPath);
+      try {
+        assert.equal(countDb.prepare(suite.CountFindingsSql).get().total, suite.ExpectedCleanTotal);
+      } finally {
+        countDb.close();
+      }
+    } finally {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it('stores, filters and labels fixed_by_hand on a fresh database', () => {
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      const campaign = store.createCampaign({ title: suite.CampaignTitle });
+      const pair = commitSuitePair(store, campaign.id);
+      const [fixedFinding, openFinding] = store.insertFindings(campaign.id, pair.assistantTurn.id, [
+        {
+          kind: FindingKind.Contradiction,
+          summary: suite.FirstSummary,
+          quote: suite.FirstQuote,
+          status: FindingStatus.FixedByHand,
+        },
+        { kind: FindingKind.NameMismatch, summary: suite.SecondSummary, quote: suite.SecondQuote },
+      ]);
+      assert.equal(fixedFinding.status, FindingStatus.FixedByHand);
+      assert.equal(openFinding.status, FindingStatus.Open);
+
+      const fixedPage = store.listFindings(campaign.id, { status: FindingStatus.FixedByHand });
+      assert.equal(fixedPage.total, suite.ExpectedTotal);
+      const [listedFixed] = fixedPage.items;
+      assert.equal(listedFixed.id, fixedFinding.id);
+
+      const openPage = store.listFindings(campaign.id, { status: FindingStatus.Open });
+      assert.equal(openPage.total, suite.ExpectedTotal);
+      const [listedOpen] = openPage.items;
+      assert.equal(listedOpen.id, openFinding.id);
+
+      assert.throws(() => store.listFindings(campaign.id, { status: suite.UnknownStatus }), RangeError);
+
+      assert.equal(FindingStatus.FixedByHand, suite.FixedByHandValue);
+      assert.equal(FindingStatus.label(FindingStatus.FixedByHand), suite.FixedByHandLabel);
+      assert.equal(SchemaUpgrades.Latest, suite.ExpectedLatestVersion);
+      assert.equal(SchemaUpgrades.steps.at(suite.LastStepIndex).version, suite.ExpectedLatestVersion);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('refuses a database whose schema version is newer than 26', () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
+    const dbPath = path.join(tempDir, suite.NewerDbName);
+    try {
+      new SqliteStore(dbPath).close();
+      const rawDb = new DatabaseSync(dbPath);
+      try {
+        rawDb.exec(suite.NewerVersionSql);
+      } finally {
+        rawDb.close();
+      }
+      assert.throws(() => new SqliteStore(dbPath), suite.NewerVersionPattern);
+    } finally {
+      fs.rmSync(tempDir, { recursive: true, force: true });
     }
   });
 });

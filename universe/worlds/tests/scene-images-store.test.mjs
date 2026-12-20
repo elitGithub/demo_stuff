@@ -71,7 +71,7 @@ const SceneImagesSuite = Object.freeze({
   RecreateCampaignsIndexSql: 'CREATE INDEX IF NOT EXISTS idx_campaigns_updated_at ON campaigns (updated_at DESC, id DESC)',
   SelectIndexNamesSql: "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'scene_images'",
   ExpectedVersionV22: 22,
-  ExpectedLatestVersion: 25,
+  ExpectedLatestVersion: 26,
   CampaignsTable: 'campaigns',
   SceneImagesTable: 'scene_images',
   VisualStyleColumn: 'visual_style_json',

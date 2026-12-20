@@ -168,7 +168,7 @@ CREATE TABLE IF NOT EXISTS findings (
   book_text TEXT NOT NULL DEFAULT '',
   summary TEXT NOT NULL CHECK (length(trim(summary)) > 0),
   quote TEXT NOT NULL DEFAULT '',
-  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'dismissed', 'ruled', 'told')),
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'dismissed', 'ruled', 'told', 'fixed_by_hand')),
   created_at TEXT NOT NULL
 );
 

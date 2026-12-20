@@ -13,7 +13,7 @@ import { RuleDefaults } from './RuleDefaults.mjs';
 import { SceneStyle } from './enums/SceneStyle.mjs';
 
 export class SchemaUpgrades {
-  static Latest = 25;
+  static Latest = 26;
 
   static Settings = Object.freeze({
     SceneStylesKey: 'sceneStyles',
@@ -399,6 +399,39 @@ export class SchemaUpgrades {
     AddFindingsSpeakerKindSql: 'ALTER TABLE findings ADD COLUMN speaker_kind TEXT',
     AddFindingsSpeakerRefSql: 'ALTER TABLE findings ADD COLUMN speaker_ref TEXT',
     AddFindingsSpeakerLabelSql: 'ALTER TABLE findings ADD COLUMN speaker_label TEXT',
+    CreateFindingsV26Sql: `CREATE TABLE findings_v26 (
+      id TEXT PRIMARY KEY,
+      campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+      turn_id TEXT NOT NULL REFERENCES turns(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL CHECK (kind IN ('contradiction', 'secret_leak', 'name_mismatch')),
+      subject_id TEXT,
+      subject_name TEXT NOT NULL DEFAULT '',
+      speaker_character_id TEXT REFERENCES characters(id) ON DELETE SET NULL,
+      speaker_kind TEXT,
+      speaker_ref TEXT,
+      speaker_label TEXT,
+      fact_id TEXT,
+      category TEXT,
+      book_text TEXT NOT NULL DEFAULT '',
+      summary TEXT NOT NULL CHECK (length(trim(summary)) > 0),
+      quote TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'dismissed', 'ruled', 'told', 'fixed_by_hand')),
+      created_at TEXT NOT NULL
+    )`,
+    CopyFindingsV26Sql: `INSERT INTO findings_v26 (
+      id, campaign_id, turn_id, kind, subject_id, subject_name, speaker_character_id,
+      speaker_kind, speaker_ref, speaker_label, fact_id, category, book_text, summary,
+      quote, status, created_at
+    )
+    SELECT
+      id, campaign_id, turn_id, kind, subject_id, subject_name, speaker_character_id,
+      speaker_kind, speaker_ref, speaker_label, fact_id, category, book_text, summary,
+      quote, status, created_at
+    FROM findings`,
+    DropOldFindingsSql: 'DROP TABLE findings',
+    RenameFindingsV26Sql: 'ALTER TABLE findings_v26 RENAME TO findings',
+    CreateFindingsStatusIndexSql: 'CREATE INDEX IF NOT EXISTS idx_findings_campaign_status ON findings (campaign_id, status)',
+    CreateFindingsCreatedIndexSql: 'CREATE INDEX IF NOT EXISTS idx_findings_campaign_created ON findings (campaign_id, created_at DESC, id DESC)',
     CreateCampaignItemsTableSql: `CREATE TABLE IF NOT EXISTS campaign_items (
       id TEXT PRIMARY KEY,
       campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
@@ -1510,6 +1543,27 @@ export class SchemaUpgrades {
             db.exec(settings.BackfillCampaignWorldStateLastTurnSeqSql);
           }
         }
+      },
+    }),
+    Object.freeze({
+      version: 26,
+
+      /**
+       * @param {import('node:sqlite').DatabaseSync} db
+       * @returns {void}
+       * @throws {Error}
+       */
+      apply(db) {
+        const settings = SchemaUpgrades.Settings;
+        if (!SchemaUpgrades.hasTable(db, settings.FindingsTable)) {
+          return;
+        }
+        db.exec(settings.CreateFindingsV26Sql);
+        db.exec(settings.CopyFindingsV26Sql);
+        db.exec(settings.DropOldFindingsSql);
+        db.exec(settings.RenameFindingsV26Sql);
+        db.exec(settings.CreateFindingsStatusIndexSql);
+        db.exec(settings.CreateFindingsCreatedIndexSql);
       },
     }),
   ]);

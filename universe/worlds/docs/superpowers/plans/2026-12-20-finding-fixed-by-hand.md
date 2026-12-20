@@ -3,7 +3,7 @@
 Date: 2026-12-20
 Spec: `docs/superpowers/specs/2026-12-20-finding-fixed-by-hand-design.md` (approved by the operator 2026-12-20; plan-time amendments in its last section)
 Scope: `universe/worlds`
-Status: Approved by the operator 2026-12-20 ("Yes"). Task 1 built, reviewed and handed to the operator as commit-ready 2026-12-20 (no reproducible defect; rehearsed on a scratch copy of the real database); Tasks 2 and 3 not started. Adversarial review of this plan done 2026-12-20 (3 High, 5 Medium, 5 Low; each checked on the lines and cured in the text below).
+Status: Approved by the operator 2026-12-20 ("Yes"). Task 1 committed by the operator 2026-12-20 (`cc94721`; no reproducible defect in review; rehearsed on a scratch copy of the real database); Task 2 built, reviewed, fixed (the operator ruled the High review finding closed by testing leaks against the whole reply; design section 14, item 9), re-reviewed with no finding and handed to the operator as commit-ready 2026-12-20; Task 3 not started. Adversarial review of this plan done 2026-12-20 (3 High, 5 Medium, 5 Low; each checked on the lines and cured in the text below).
 
 **Goal:** when the operator saves an edit to a reply, every open Pedant finding on that turn whose reported words are gone becomes `fixed_by_hand`, at once and without a model call, and the Findings view shows it.
 
@@ -58,7 +58,7 @@ Five conditions the design implies and that are most likely to bite; each is pin
 
 1. A database that reached v25 by upgrades holds the three speaker columns last. After the rebuild every column of every row must hold its own value. Task 1.
 2. The edit touches a different beat, or the same beat away from the words, and the stored quote differs from the reply in letter case (`#39`). The finding must stay open. Task 2.
-3. A leak's words are removed from the speaker's beat but stand in someone else's. The finding is fixed. A possessive (`Syphira's`) left in place keeps a misspelling open. Task 2.
+3. A leak's words are removed from the speaker's beat but stand in someone else's. The finding stays open until the last copy goes (amended 2026-12-20; it was "is fixed" before the Task 2 review). A possessive (`Syphira's`) left in place keeps a misspelling open. Task 2.
 4. The re-assessment throws. The old text and the open finding must both still be there. Task 3.
 5. The Findings view has more findings than one page when an edit fixes one. The header count and the server's total agree and no fixed card remains. Task 3.
 
@@ -102,7 +102,7 @@ Files the orchestrator runs for this task: `tests/store.test.mjs` and the nine o
    - `campaignId` through `#assertCampaignId` (`:2518`); `turnId` a non-empty string, otherwise `RangeError('turnId must be a non-empty string.')`; a turn the store does not hold: `RangeError(`Turn not found: ${turnId}`)`.
    - Open findings from `store.listOpenFindingsForTurn`. None: return the frozen empty array before anything else is read.
    - `message` from `#messageForTurn(turn, null, null)`, where `turn` is `store.getTurn(campaignId, turnId)`. The player's id and name only label a player's beats (`ScribeIntakeAdapter.mjs:101-141`), and the three tests below read the text of every block and the speaker of Character blocks, so neither is needed and neither is looked up. `scribeService.loadState` is not called.
-   - A finding with an empty `quote` is skipped. Otherwise the words are "still there" when: `FindingKind.Contradiction`, `#appearsInReply(message, quote)`; `FindingKind.NameMismatch`, `#appearsInReply(message, quote, { wordsOnly: true })`; `FindingKind.SecretLeak` with `speakerCharacterId`, `speakerRef` and `speakerLabel` all null, `#appearsInReply(message, quote)`; any other `FindingKind.SecretLeak`, `#speakerBeatMatchesLeak(message, { speakerLabel, speakerRef, subject: null, npc: null, character }, quote)` with `character` being `store.getCharacter(campaignId, speakerCharacterId)` when that id is not null, otherwise null. A stored id always has its character: the foreign key holds it and `deleteCharacter` refuses a character a finding refers to (`SqliteStore.mjs:4193`).
+   - A finding with an empty `quote` is skipped. Otherwise the words are "still there" when (amended 2026-12-20 after the Task 2 review, operator ruling; design section 14, item 9): `FindingKind.NameMismatch`, `#appearsInReply(message, quote, { wordsOnly: true })`; every other kind, `#appearsInReply(message, quote)`, and for `FindingKind.SecretLeak` also when any block's text holds the quote exactly (`block.text.includes(quote)`, the other half of the test a leak was filed with). No speaker and no character is looked up.
    - Each finding whose words are not still there: `store.resolveFinding(campaignId, finding.id, FindingStatus.FixedByHand)`; its returned row joins the result.
 
 ### Tests — `tests/scribe.test.mjs` (harness as the suite at `:12268`; a real `SqliteStore` on `:memory:`, the reply saved as a turn with its beats, the findings filed with `store.insertFindings`, the operator's edit applied with `store.updateBeatText`), and `tests/store.test.mjs`
@@ -111,8 +111,10 @@ Files the orchestrator runs for this task: `tests/store.test.mjs` and the nine o
 - `#168`: an edit in the same beat that leaves the words ("drying ink" becomes "wet ink") returns an empty list and the finding stays open.
 - `#109`: the edit to "Sylphira" fixes it; an edit to "Syphira's" leaves it open.
 - `#39`: editing another beat of the turn leaves the leak open although its stored quote starts lower-case; removing the sentence from Morwen's beat fixes it.
-- `#259`: with the same words also placed in a second character's beat, removing them from Morwen's beat fixes the finding; removing them only from the other beat leaves it open.
-- A leak stored with a speaker label and reference but no character id (the shape `tests/world-state-store.test.mjs:1011` files for a walk-on speaker) is matched on the beat's speaker name. A leak with all three speaker fields null is tested against the whole reply.
+- `#259`: with the same words also placed in a second character's beat, the finding stays open while either copy stands and is fixed when the last one goes (amended 2026-12-20).
+- A leak stored with a walk-on's label and reference, and the real `#194` leak stored with no speaker at all, are both tested against the whole reply (amended 2026-12-20).
+- A leak whose stored quote starts inside a word stays open while the speaker's text still holds it exactly (added 2026-12-20).
+- The reviewer's reproduction, through the real `checkTurn`: a leak filed for a walk-on matched through a book subject's alias stays open with no edit and after an edit to another beat, and is fixed when its words are removed (added 2026-12-20).
 - On one turn hold an open, a dismissed, a ruled and a told finding with the same quote: after the edit only the open one changed.
 - Two open findings, the edit removes the words of one: the result holds exactly that one.
 - A finding with an empty quote is never changed.

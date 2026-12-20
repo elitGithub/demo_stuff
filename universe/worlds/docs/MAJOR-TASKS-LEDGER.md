@@ -81,7 +81,7 @@ Living index of completed foundations and upcoming major initiatives discussed f
   6. `GF-06`: `SceneGate` silently drops over-length Director facts.
   7. `GF-18`: facts retired by the world-state migration cite `(#undefined)`.
 - **Not ruled:** whether the seven ship under one design or several; the fix for any item.
-- **Pedant work grown out of item 2 (2026-12-20):** the operator agreed to a first piece, a finding state `fixed by hand` set when a reply edit removes the reported words ("I agree to this build. When editing, immediately re-assess it."). Design approved by the operator 2026-12-20: `docs/superpowers/specs/2026-12-20-finding-fixed-by-hand-design.md`. Plan written and adversarially reviewed the same day (3 High, 5 Medium, 5 Low, all cured in its text) and approved by the operator: `docs/superpowers/plans/2026-12-20-finding-fixed-by-hand.md` (three tasks, schema v26). Task 1 (the state value and schema v26) handed to the operator as commit-ready 2026-12-20; Tasks 2 and 3 not started. The rest of the Pedant picture (one-click replacement, a narrow second check, a must-match list before writing, a once-a-scene story check, a shared book lookup) is a proposal recorded in `RP #40`, not ruled.
+- **Pedant work grown out of item 2 (2026-12-20):** the operator agreed to a first piece, a finding state `fixed by hand` set when a reply edit removes the reported words ("I agree to this build. When editing, immediately re-assess it."). Design approved by the operator 2026-12-20: `docs/superpowers/specs/2026-12-20-finding-fixed-by-hand-design.md`. Plan written and adversarially reviewed the same day (3 High, 5 Medium, 5 Low, all cured in its text) and approved by the operator: `docs/superpowers/plans/2026-12-20-finding-fixed-by-hand.md` (three tasks, schema v26). Task 1 (the state value and schema v26) committed by the operator 2026-12-20 (`cc94721`); Task 2 (the re-check of a turn's open findings) handed to the operator as commit-ready 2026-12-20; Task 3 not started. The rest of the Pedant picture (one-click replacement, a narrow second check, a must-match list before writing, a once-a-scene story check, a shared book lookup) is a proposal recorded in `RP #40`, not ruled.
 
 ---
 
@@ -183,6 +183,7 @@ Living index of completed foundations and upcoming major initiatives discussed f
 
 - **Reference:** `docs/superpowers/specs/2026-11-28-character-brain-design.md` ("Later"), `src/brain/`
 - **Status:** Promoted from Parked Backlog to standalone task (ruled by operator 2026-12-11; not yet brainstormed/specified).
+- **Operator note for later (2026-12-20, `GF-25`):** "The character lorebookd is summarised badly." A "Relationship with ..." entry is "CURRENT STATE, NOT relationship", and "the relationship ledger has to be dynamic and continuous." The stored history shows each brain round replacing the relationship entry whole with the last scene's moment. Not brainstormed; not ruled whether the requirement lands on the lorebook entries or on the structured `character_relationships` table.
 - **Goal:** Expand Character Brain with timed automatic rounds, saved `<thoughts>` as round input, a running record per character, a second draft of an empty card, mood or trust meters, off-screen life and rumour spreading, a campaign-wide direction, and brain rounds for recurring characters.
 
 ---

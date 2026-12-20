@@ -29,12 +29,14 @@ Separate observation log for defects, model quirks, and continuity leaks spotted
 | GF-16 | Director / Story drive | Scene outcomes in `#278`–`#288` were scripted by an operator `oocNudge` on 6 of 7 turns | 6 | 2026-12-19 (`6cc6fbfa` `#288`) | Watching (observation; cause not established) |
 | GF-17 | SceneImage / OpenRouter | Image-only models (`meta/muse-image-2`) fail with `HTTP 404`: every image request goes to `/chat/completions`, and the catalog never lists image-only models | 1 | 2026-12-19 (`6cc6fbfa` scene image render) | Designed 2026-12-20 (`RP #39`); awaiting operator approval; nothing built |
 | GF-18 | WorldStateMigration / Scribe | Facts retired by the world-state migration show the citation `(#undefined)` in the Scribe's story state | 4 | 2026-12-20 (`6cc6fbfa` `#290`, `#292`, `#294`) | Fix set `RP #40` item 7 (operator 2026-12-20); not brainstormed; cause not traced |
-| GF-19 | CharacterBrain / Prose | One simile is reused by every cast member in a single turn ("biscuit", four of four) | 1 | 2026-12-20 (`6cc6fbfa` `#297`) | Watching (operator note 2026-12-20; not brainstormed) |
+| GF-19 | CharacterBrain / Prose | One simile is reused by every cast member in a single turn ("biscuit", four of four) | 2 | 2026-12-20 (`6cc6fbfa` `#297`, `#317`) | Watching (operator note 2026-12-20; not brainstormed) |
 | GF-20 | CharacterBrain / Continuity | A character's `<thoughts>` contradict her own prose in the same beat, and a later character repeats her phrase word for word ("that grin gone flat") | 1 | 2026-12-20 (`6cc6fbfa` `#297`) | Watching (operator note 2026-12-20; not brainstormed) |
 | GF-21 | Director / CharacterBrain | Guild rank letters used as in-character shorthand in a panic ("A-rank pack beast"), taken from the Director's own direction | 1 | 2026-12-20 (`6cc6fbfa` `#297`) | Watching (operator note 2026-12-20; not brainstormed) |
 | GF-22 | CharacterBrain / Props | Watch item: Taryn still holds a pencil through a life-or-death standoff | 2 | 2026-12-20 (`6cc6fbfa` `#294`, `#295`, `#297`, `#299`) | Watching (operator note 2026-12-20; not a defect yet) |
 | GF-23 | CharacterBrain / Combat state | Watch item: Lysandra's rapier is still sheathed while the others have weapons in hand | 1 | 2026-12-20 (`6cc6fbfa` `#297`) | Watching (operator note 2026-12-20; not a defect yet) |
 | GF-24 | Narrator / Cast handoff | Ensemble Narrator narrates a cast member (Morwen, also Taryn) before her own beat | 1 | 2026-12-20 (`6cc6fbfa` `#299`) | Watching (operator note 2026-12-20; not brainstormed) |
+| GF-25 | BrainRound / Character Lorebook | A "Relationship with ..." entry holds the last scene's moment, not the relationship; each round replaces the one before. Operator: the relationship ledger has to be dynamic and continuous | 1 | 2026-12-20 (`6cc6fbfa` Taryn Greymark, round of 12:07Z) | Logged for later (operator note 2026-12-20; not brainstormed) |
+| GF-26 | CharacterBrain / Prose | A phrase or filler action from an earlier turn is reused in a later one, by the same character or another ("a quarter-turn", "price" / "invoice") | 2 | 2026-12-20 (`6cc6fbfa` `#317`) | Watching (operator note 2026-12-20; not brainstormed) |
 
 ---
 
@@ -222,10 +224,11 @@ Separate observation log for defects, model quirks, and continuity leaks spotted
 
 ### GF-19 — One simile is reused by every cast member in a single turn ("biscuit")
 - **Status:** Watching (operator note 2026-12-20; not brainstormed)
-- **Hits:** 1
+- **Hits:** 2
 - **Root cause (read from the log):** the cast answer one after another and each later call is shown the earlier beats of the same turn. Morwen's prompt holds no "biscuit" (`:136`) and neither do the Director's or the Composer's replies; Taryn's prompt holds it twice, Sylphira's once, Lysandra's three times (`:137,138,139`).
 - **Occurrences:**
   - **2026-12-20 — *Finally Unsealed* (`6cc6fbfa`), `#297`:** Morwen's prose "it had taken a carapaced wolf in half as a man breaks a biscuit"; Taryn's `<thoughts>` "eats an A-rank pack beast like a biscuit"; Sylphira "it had broken a keep-door wolf like a biscuit"; Lysandra's `<thoughts>` "ate an A-rank wolf like a biscuit" and her prose "snapped in half like a dry biscuit". Four of four, five uses. All four also write "thirty-five feet of"; the Director's `<direction>` gives "a thirty-five-foot steel-scaled apex predator" (`:134`).
+  - **2026-12-20 — *Finally Unsealed* (`6cc6fbfa`), `#317`** (this PC, 2026-12-20: `finally-unsealed-6cc6fbfa.jsonl:94,96,97`): one word, "sleeves", in three beats. Sylphira's prose "what else have you got hidden in those sleeves"; Lysandra's prose, the next beat, "do mind the sleeves"; Morwen's prose, the one after, "Whatever he's got in those sleeves will still be there at dawn". Lysandra's prompt holds Sylphira's line (the "hidden in those sleeves" sentence is in it once); Morwen's prompt holds both Sylphira's and Lysandra's. Taryn's beat (`:95`) has no "sleeves". The cast sheets in the prompts also hold the word for Frost's clothing ("dark blue sleeves with thick cuffs", "rolls his sleeves back past his forearms before drafting"); the Composer's beat (`:93`) has none.
 - **Suggested fix in the operator's note:** "Add a quick director/prompt rule against repeating metaphors across sequential character replies in the same turn (each character shouldn't borrow the previous character's exact analogy)."
 
 ### GF-20 — A character's `<thoughts>` contradict her own prose, and a later character repeats her phrase word for word
@@ -266,3 +269,31 @@ Separate observation log for defects, model quirks, and continuity leaks spotted
     - Morwen's own beat (`:146`) does not repeat the Narrator's line. It continues the posture ("Her gauntlet flexed once on the half-drawn hilt and did not pull it") and speaks a different line ("The tail leads," she called down ... "The head is a feint."). Her prompt holds the Narrator's beat, including "Then he'd best not be standing" and "Taryn's hand went flat", as the last message before her turn (`:146`).
     - Taryn's own beat (`:148`) speaks again on the same point the Narrator gave her ("That fan's not a sweep, it's a *net*"; the Narrator's version: "that's a sweep, edge to edge").
     - Later beats refer back to Morwen's own beat: Sylphira "he'd already heard Morwen say it" (`:147`), Taryn "Morwen's right and it's worse than she says" (`:148`).
+
+### GF-25 — A Character Lorebook "Relationship with ..." entry holds the last scene's moment, not the relationship
+- **Status:** Logged for later (operator note 2026-12-20; not brainstormed)
+- **Hits:** 1
+- **Operator (2026-12-20):** "The character lorebookd is summarised badly." On the two entries below: "This is CURRENT STATE, NOT relationship. Note to the ledger that the relationship ledger has to be dynamic and continuous."
+- **The entries as the operator saw them (Taryn Greymark's Character Lorebook, *Finally Unsealed*):**
+  - Status: "the Sunken Basin drainage chit is stamped, ink dried flat and pressed between clean pages of her notebook — and Frost's cuff is hiding a wax-sealed writ he never asked leave to take."
+  - Relationship with Sylphira Redbrook: "Sylphira dropped flat under the closing jaw and cracked the skull from beneath, then crowed for ciders — Taryn's relief came out as a snapped order to get up the wall, and she is not sure Syph heard the fear underneath it."
+- **What the stored history shows (`card_entries`, read-only, 2026-12-20):** Taryn has one current `relationship` entry about Sylphira, and each brain round replaced the one before it with whatever had just happened:
+  - 2026-12-15, written by the operator: "Constant source of grey hairs; spends half every delve begging Syph not to touch mysterious levers." Replaced on 2026-12-16.
+  - 2026-12-16 22:19, brain round: "Trading bathhouse wagers with an eight-thousand-year-old hazard in the middle of a toll road; Taryn's ears burn and she cannot decide whether to log it or flee." Replaced on 2026-12-18.
+  - 2026-12-18 14:29, brain round: "Sylphira pledged to be the loud one so Taryn can run if the Salt-Eye turns ugly — a scout's plain courage that sits oddly warm beside the bathhouse wagers." Replaced on 2026-12-20.
+  - 2026-12-20 12:07, brain round, current: the entry quoted above.
+  All three round-written entries describe one moment; the operator's standing description is no longer current and nothing of the earlier moments carries into the later ones.
+- **Also seen in the same read:** her current `status` entry was written on 2026-12-17 20:58 and has not been replaced since, while play has gone on to `#299` (2026-12-20). The same kind of stale entry is recorded under `GF-04` (a stale want).
+- **Root cause (read from the data; the brain-round prompt and code were not read):** a relationship is kept as a single entry per pair that a round replaces whole. Nothing accumulates.
+- **Not ruled:** which store the operator's "relationship ledger" requirement lands on. Relationships are held in two places: these lorebook entries (`card_entries`, kind `relationship`, written by brain rounds) and the structured `character_relationships` table (`R#`, one standing stance per pair, `RP #36`).
+
+### GF-26 — A phrase or filler action from an earlier turn is reused in a later one, by the same character or another
+- **Status:** Watching (operator note 2026-12-20; not brainstormed)
+- **Hits:** 2
+- **Operator (2026-12-20):** "Also, two quick #317 slips for your playbook ledger: The "Quarter-Turn" Tic: Lysandra ("turned her cup a quarter-turn") and Morwen ("turned her bowl a quarter-turn") both reused the exact same filler action from Morwen's earlier turn. Classic AI body-language loop. Repeated Metaphor Bleed: Lysandra echoing "sleeves" right after Syph's "sleeves", and "price" echoing her own previous turn's "invoice/price"."
+- **Root cause (read from the log):** each cast call is shown the earlier beats of the story, and the reused words are in the prompt of the call that reused them. "Quarter-turn": Lysandra's `#317` prompt holds it three times (Morwen's character sheet, the `#313` Morwen beat, the `#315` Morwen beat) and Morwen's `#317` prompt four times (the same three, and Lysandra's `#317` beat). Morwen's character sheet carries the trait "turns her bowl a quarter-turn on the boards when she is thinking". "Price" / "invoice": Lysandra's `#317` prompt holds her own `#309` beat (her `<thoughts>` "without a price attached", her prose "A compliment without a price attached" and "I keep waiting for the invoice"), and holds "invoice" twice and "price" eight times in all. Why the model chose the words again: not traced.
+- **Related, for reference only:** `GF-19` and `GF-20` (the same-turn forms: one call repeats a phrase from a beat written earlier in the same turn); `RP #16` in `docs/RP-TUNING-LEDGER.md` (motifs echoed across consecutive turns, Done 2026-12-08).
+- **Occurrences:**
+  - **2026-12-20 — *Finally Unsealed* (`6cc6fbfa`), `#317`** (this PC, 2026-12-20: `finally-unsealed-6cc6fbfa.jsonl:78,86` for `#313` and `#315`; `:96,97` for `#317`; `:65` for `#309`):
+    - Quarter-turn. First use in the three files: Morwen at `#313` (`:78`), "She turned her bowl a quarter-turn on the stone". Again Morwen at `#315` (`:86`), "turning it a quarter-turn on the slate" (her cup). Then `#317`: Lysandra (`:96`) "she merely turned her cup a quarter-turn on her knee", and Morwen (`:97`) "She turned her bowl a quarter-turn on the slate". No earlier use of "quarter-turn" or "quarter turn" in any reply in the three files. The `#313` and `#315` beats are both Morwen's; the note names one earlier turn.
+    - Price / invoice. Lysandra at `#317` (`:96`): "whether the lesson comes with a price". Her own earlier beat that holds both words is `#309` (`:65`): "A compliment without a price attached is a rare commodity" and "I keep waiting for the invoice". Her beats at `#311`, `#313` and `#315` (`:71,77,85`) hold neither word, so the earlier use is not her previous beat: three of her beats lie between `#309` and `#317`.

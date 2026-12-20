@@ -609,6 +609,7 @@ export class SqliteStore {
     FirstSeq: 1,
     CampaignIdField: 'campaignId',
     DismissAllOpenFindingsSql: 'UPDATE findings SET status = ? WHERE campaign_id = ? AND status = ?',
+    ListOpenFindingsForTurnSql: 'SELECT * FROM findings WHERE campaign_id = ? AND turn_id = ? AND status = ? ORDER BY created_at ASC, id ASC',
     HistoryChainSql: `WITH RECURSIVE chain(entry_id, depth) AS (
       SELECT replaces_entry_id, 1 FROM card_entries WHERE id = ? AND replaces_entry_id IS NOT NULL
       UNION ALL
@@ -6910,6 +6911,22 @@ export class SqliteStore {
         })
       : null;
     return { items, total: Number(totalRow.total), nextCursor };
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} turnId
+   * @returns {Array<object>}
+   * @throws {RangeError}
+   */
+  listOpenFindingsForTurn(campaignId, turnId) {
+    const settings = SqliteStore.Settings;
+    this.#validateNonEmptyString(campaignId, settings.CampaignIdField);
+    this.#validateNonEmptyString(turnId, settings.BeatSegment.TurnIdField);
+    return this.#db
+      .prepare(settings.ListOpenFindingsForTurnSql)
+      .all(campaignId, turnId, FindingStatus.Open)
+      .map((row) => this.#mapFinding(row));
   }
 
   /**

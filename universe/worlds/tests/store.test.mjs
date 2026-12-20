@@ -14047,6 +14047,8 @@ describe('Schema v26 upgrade and the fixed_by_hand finding status', () => {
     NewerDbName: 'v26-newer-version.sqlite',
     MemoryDb: ':memory:',
     CampaignTitle: 'Pedant Status Test',
+    OtherCampaignTitle: 'Pedant Status Other Campaign',
+    BlankText: '   ',
     MorwenSlug: 'morwen',
     MorwenName: 'Morwen Halgrave',
     MorwenMarker: 'morwen-marker',
@@ -14374,6 +14376,40 @@ describe('Schema v26 upgrade and the fixed_by_hand finding status', () => {
       assert.throws(() => new SqliteStore(dbPath), suite.NewerVersionPattern);
     } finally {
       fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it('lists only the open findings of one turn, oldest first', () => {
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      const firstCampaign = store.createCampaign({ title: suite.CampaignTitle });
+      const otherCampaign = store.createCampaign({ title: suite.OtherCampaignTitle });
+      const firstTurn = commitSuitePair(store, firstCampaign.id).assistantTurn;
+      const secondTurn = commitSuitePair(store, firstCampaign.id).assistantTurn;
+      const otherTurn = commitSuitePair(store, otherCampaign.id).assistantTurn;
+      const findingItem = { kind: FindingKind.Contradiction, summary: suite.FirstSummary, quote: suite.FirstQuote };
+      const [keptFirst, dismissedFinding, keptSecond] = store.insertFindings(firstCampaign.id, firstTurn.id, [
+        findingItem,
+        findingItem,
+        findingItem,
+      ]);
+      store.resolveFinding(firstCampaign.id, dismissedFinding.id, FindingStatus.Dismissed);
+      store.insertFindings(firstCampaign.id, secondTurn.id, [findingItem]);
+      store.insertFindings(otherCampaign.id, otherTurn.id, [findingItem]);
+
+      const listed = store.listOpenFindingsForTurn(firstCampaign.id, firstTurn.id);
+      assert.deepEqual(listed.map((finding) => finding.id).sort(), [keptFirst.id, keptSecond.id].sort());
+      assert.ok(listed.every((finding) => finding.status === FindingStatus.Open));
+      const ascending = (left, right) => (
+        Number(left.createdAt > right.createdAt) - Number(left.createdAt < right.createdAt)
+        || Number(left.id > right.id) - Number(left.id < right.id)
+      );
+      assert.deepEqual(listed, [...listed].sort(ascending));
+
+      assert.throws(() => store.listOpenFindingsForTurn(suite.BlankText, firstTurn.id), RangeError);
+      assert.throws(() => store.listOpenFindingsForTurn(firstCampaign.id, suite.BlankText), RangeError);
+    } finally {
+      store.close();
     }
   });
 });

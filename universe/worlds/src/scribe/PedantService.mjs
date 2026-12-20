@@ -184,6 +184,7 @@ export class PedantService {
     WorldStateStoreRequired: 'WorldStateStore is required to resolve structured world-state findings.',
     StructuredSpeakerRequired: 'Cannot apply Told resolution without finding speaker identity.',
     StructuredTargetNotFoundPrefix: 'World state record not found: ',
+    TurnNotFoundPrefix: 'Turn not found: ',
   });
 
   static #Defaults = Object.freeze({
@@ -354,6 +355,18 @@ export class PedantService {
         }
       }
     }
+  }
+
+  /**
+   * @param {object} turn
+   * @param {string | null} playerCharacterId
+   * @param {string | null} playerName
+   * @returns {object}
+   * @throws {Error}
+   */
+  static #messageForTurn(turn, playerCharacterId, playerName) {
+    return ScribeIntakeAdapter.fromTurns([turn], { playerCharacterId, playerName })
+      .messages[PedantService.Settings.Zero];
   }
 
   /**
@@ -704,17 +717,11 @@ export class PedantService {
             : {}
         ),
       };
-      message = ScribeIntakeAdapter.fromTurns([hydratedTurn], {
-        playerCharacterId: campaign?.playerCharacterId ?? null,
-        playerName: player,
-      }).messages[settings.Zero];
+      message = PedantService.#messageForTurn(hydratedTurn, campaign?.playerCharacterId ?? null, player);
     } else {
       message = storedMessage;
       if (message === null) {
-        message = ScribeIntakeAdapter.fromTurns([turnWithBeats], {
-          playerCharacterId: campaign?.playerCharacterId ?? null,
-          playerName: player,
-        }).messages[settings.Zero];
+        message = PedantService.#messageForTurn(turnWithBeats, campaign?.playerCharacterId ?? null, player);
       }
     }
 
@@ -2508,6 +2515,46 @@ export class PedantService {
   dismissAllOpenFindings(campaignId) {
     const validatedCampaignId = this.#assertCampaignId(campaignId);
     return this.#store.dismissAllOpenFindings(validatedCampaignId);
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} turnId
+   * @returns {ReadonlyArray<object>}
+   * @throws {Error}
+   */
+  reassessTurnFindings(campaignId, turnId) {
+    const validatedCampaignId = this.#assertCampaignId(campaignId);
+    const turn = this.#store.getTurn(validatedCampaignId, turnId);
+    if (turn === null) {
+      throw new RangeError(`${PedantService.#Messages.TurnNotFoundPrefix}${turnId}`);
+    }
+    const openFindings = this.#store.listOpenFindingsForTurn(validatedCampaignId, turnId);
+    if (openFindings.length === PedantService.Settings.Zero) {
+      return Object.freeze([]);
+    }
+    const message = PedantService.#messageForTurn(turn, null, null);
+    const fixedFindings = [];
+    for (const finding of openFindings) {
+      if (finding.quote.length === PedantService.Settings.Zero) {
+        continue;
+      }
+      let stillThere;
+      if (finding.kind === FindingKind.NameMismatch) {
+        stillThere = PedantService.#appearsInReply(message, finding.quote, { wordsOnly: true });
+      } else {
+        stillThere = PedantService.#appearsInReply(message, finding.quote) || (
+          finding.kind === FindingKind.SecretLeak &&
+          message.blocks.some((block) => block.text.includes(finding.quote))
+        );
+      }
+      if (!stillThere) {
+        fixedFindings.push(
+          this.#store.resolveFinding(validatedCampaignId, finding.id, FindingStatus.FixedByHand),
+        );
+      }
+    }
+    return Object.freeze(fixedFindings);
   }
 
   /**

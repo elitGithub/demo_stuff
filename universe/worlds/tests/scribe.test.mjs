@@ -22507,3 +22507,673 @@ describe(RP36_TASK3_PEDANT_SUITE.SuiteTitle, () => {
     }
   });
 });
+
+describe('PedantService.reassessTurnFindings marks a finding fixed by hand when the edit removed its words', () => {
+  const suite = Object.freeze({
+    Zero: 0,
+    One: 1,
+    Two: 2,
+    NarratorKey: 'narrator',
+    WalkOnKey: 'walk-on',
+    Speaker: Object.freeze({
+      Morwen: 'morwen',
+      Lysandra: 'lysandra',
+      Taryn: 'taryn',
+      Sylphira: 'sylphira',
+    }),
+    NarratorName: 'Narrator',
+    AldousName: 'Brother Aldous',
+    AldousRef: 'brother-aldous',
+    BlankLine: '\n\n',
+    BlankText: '   ',
+    UnknownTurnId: 'turn-that-does-not-exist',
+    PlayerText: 'What did you see on the landing?',
+    MarekName: 'Marek',
+    MarekAlias: 'Old Marek',
+    HiddenLedgerCategory: 'belonging',
+    HiddenLedgerFact: 'keeps a second ledger',
+    AliasWalkOnLine: 'Mara keeps a second ledger, I saw it.',
+    AliasMaraLine: 'Nonsense.',
+    AliasMaraEdit: 'Lies.',
+    AliasWalkOnEdit: 'I saw nothing.',
+    AliasLeakQuote: 'Mara keeps a second ledger',
+    LeaksHeader: '=== LEAKS',
+    LeakFieldSeparator: ' | ',
+    Newline: '\n',
+    ClientCalledMessage: 'The model client must not be called when findings are reassessed.',
+    BookLoadedMessage: 'The book must not be loaded when findings are reassessed.',
+    AlreadyFixedPattern: /Finding is already resolved \(fixed_by_hand\)/,
+    TurnNotFoundPattern: /Turn not found: /,
+    ExpectedStatuses: Object.freeze([
+      FindingStatus.FixedByHand,
+      FindingStatus.Dismissed,
+      FindingStatus.Ruled,
+      FindingStatus.Told,
+      FindingStatus.Open,
+    ]),
+    CastSpecs: Object.freeze({
+      morwen: Object.freeze({ slug: 'morwen', name: 'Morwen Halgrave' }),
+      lysandra: Object.freeze({ slug: 'lysandra', name: 'Lysandra Mirelen' }),
+      taryn: Object.freeze({ slug: 'taryn', name: 'Taryn Greymark' }),
+      sylphira: Object.freeze({ slug: 'sylphira', name: 'Sylphira Redbrook' }),
+    }),
+    Reply: Object.freeze({
+      Eyes156Before: 'I will give him a performance that brings tears to his iron-gray eyes.',
+      Eyes156After: 'I will give him a performance that brings tears to his  hazel eyes.',
+      Eyes199Before: `Her quick hazel eyes took in the stalled cart and the familiar tilt of Lysandra's chin with an exasperated twitch of her flour-streaked brow.`,
+      Eyes199After: `Her quick brown eyes took in the stalled cart and the familiar tilt of Lysandra's chin with an exasperated twitch of her flour-streaked brow.`,
+      Rim168Before: 'She scrambled forward on her shins, leaning so close over the open calfskin that the brass rim of her cracked spectacles nearly scraped the drying ink.',
+      Rim168OtherEdit: 'She scrambled forward on her shins, leaning so close over the open calfskin that the brass rim of her cracked spectacles nearly scraped the wet ink.',
+      Name109Before: 'Syphira came up the shale break like a cat over a backyard fence, mace already unhitched and turning a tight, soundless circle between her knuckles.',
+      Name109Possessive: `Syphira's boots came up the shale break like a cat over a backyard fence, mace already unhitched and turning a tight, soundless circle between her knuckles.`,
+      Name109After: 'Sylphira came up the shale break like a cat over a backyard fence, mace already unhitched and turning a tight, soundless circle between her knuckles.',
+      Surge39Morwen: `The fourfold surge hit Morwen's blood like ice-water poured into a hot furnace.`,
+      Surge39MorwenAfter: 'Her breath seized behind her ribs.',
+      Surge39Sylphira: 'She channeled the deafening fourfold torrent of raw kinetic juice straight into the cold Aldermere iron.',
+      Surge39SylphiraAfter: 'She channeled the deafening fourfold torrent of raw kinetic juice straight into the flanged mace.',
+      Writ259Morwen: `"We are off this landing before the gate tally calls the hour — I will not have us standing in a queue with a writ in Lysandra's pouch and an inquisitor's seal on the arch."`,
+      Writ259MorwenAfter: '"We are off this landing before the gate tally calls the hour."',
+      Writ259Lysandra: `"Then let them find a writ in Lysandra's pouch," she said.`,
+      Writ259LysandraAfter: '"Then let them look," she said.',
+      Seals194Aldous: '"Fifty silver groats to any hand reporting shattered crystal, unworked granite displaced without quarry chisel, or blue-white fire burning without peat or timber."',
+      Seals194AldousAfter: '"Fifty silver groats to any honest hand."',
+      Seals194Morwen: '"He means anyone reporting shattered crystal, unworked granite displaced without quarry chisel, or blue-white fire burning without peat or timber," Morwen said.',
+      Seals194MorwenAfter: '"He means us," Morwen said.',
+    }),
+    Findings: Object.freeze({
+      Eyes156: Object.freeze({
+        kind: FindingKind.Contradiction,
+        summary: 'The reply gives Harlan iron-gray eyes.',
+        subjectName: 'Harlan Pike',
+        factId: 'F45',
+        category: 'eyes',
+        bookText: `Weathered hazel eyes that measure a fighter's stance in two seconds`,
+        quote: 'his iron-gray eyes',
+      }),
+      Eyes199: Object.freeze({
+        kind: FindingKind.Contradiction,
+        summary: 'The reply gives Nora hazel eyes.',
+        subjectName: 'Nora Bramble',
+        factId: 'F51',
+        category: 'eyes',
+        bookText: 'Quick, merry brown eyes that miss nothing in her common room',
+        quote: 'Her quick hazel eyes',
+      }),
+      Rim168: Object.freeze({
+        kind: FindingKind.Contradiction,
+        summary: 'The reply gives Taryn rimmed spectacles of brass.',
+        subjectName: 'Taryn Greymark',
+        factId: 'F15',
+        category: 'eyes',
+        bookText: 'Striking green eyes behind round, black-rimmed eyeglasses',
+        quote: 'brass rim of her cracked spectacles',
+      }),
+      Name109: Object.freeze({
+        kind: FindingKind.NameMismatch,
+        summary: 'The reply spells the rogue Syphira.',
+        subjectName: 'Sylphira Redbrook',
+        category: 'aka',
+        bookText: 'Sylphira Redbrook',
+        quote: 'Syphira',
+      }),
+      Surge39: Object.freeze({
+        kind: FindingKind.SecretLeak,
+        summary: `The surge is described in Morwen's beat.`,
+        subjectName: 'Tralliska the Gray',
+        factId: 'F36',
+        category: 'feature',
+        quote: `the fourfold surge hit Morwen's blood like ice-water poured into a hot furnace`,
+      }),
+      Writ259: Object.freeze({
+        kind: FindingKind.SecretLeak,
+        summary: 'Morwen names the writ in the pouch.',
+        subjectName: 'Lysandra Mirelen',
+        factId: 'F859',
+        category: 'belonging',
+        quote: `a writ in Lysandra's pouch`,
+        speakerLabel: 'Morwen Halgrave',
+      }),
+      Writ259MidWord: Object.freeze({
+        kind: FindingKind.SecretLeak,
+        summary: 'Morwen names the writ in the pouch, quoted from mid-word.',
+        subjectName: 'Lysandra Mirelen',
+        factId: 'F859',
+        category: 'belonging',
+        quote: `rit in Lysandra's pouch`,
+        speakerLabel: 'Morwen Halgrave',
+      }),
+      Seals194: Object.freeze({
+        kind: FindingKind.SecretLeak,
+        summary: 'The reply names what the seals do.',
+        subjectName: 'Cathedral of Saint Vaelen',
+        factId: 'F673',
+        category: 'feature',
+        quote: 'reporting shattered crystal, unworked granite displaced without quarry chisel, or blue-white fire burning without peat or timber',
+      }),
+      EmptyQuote: Object.freeze({
+        kind: FindingKind.Contradiction,
+        summary: 'A finding that stored no words.',
+      }),
+    }),
+    ThrowingClient: Object.freeze({
+      /**
+       * @returns {never}
+       * @throws {Error}
+       */
+      complete() {
+        throw new Error(suite.ClientCalledMessage);
+      },
+    }),
+    ThrowingScribe: Object.freeze({
+      /**
+       * @returns {never}
+       * @throws {Error}
+       */
+      loadState() {
+        throw new Error(suite.BookLoadedMessage);
+      },
+    }),
+  });
+
+  const beats = Object.freeze({
+    Eyes156: Object.freeze([
+      Object.freeze({ speaker: suite.Speaker.Lysandra, text: suite.Reply.Eyes156Before }),
+    ]),
+    Writ259: Object.freeze([
+      Object.freeze({ speaker: suite.Speaker.Morwen, text: suite.Reply.Writ259Morwen }),
+      Object.freeze({ speaker: suite.Speaker.Lysandra, text: suite.Reply.Writ259Lysandra }),
+    ]),
+    Seals194: Object.freeze([
+      Object.freeze({ speaker: suite.WalkOnKey, text: suite.Reply.Seals194Aldous }),
+      Object.freeze({ speaker: suite.Speaker.Morwen, text: suite.Reply.Seals194Morwen }),
+    ]),
+  });
+
+  /**
+   * @param {Record<string, {id: string, name: string}>} cast
+   * @param {string} speaker
+   * @returns {{speakerType: string, characterId: string | null, speakerName: string}}
+   * @throws {TypeError}
+   */
+  const resolveSpeaker = (cast, speaker) => {
+    if (speaker === suite.NarratorKey) {
+      return { speakerType: SpeakerType.Narrator, characterId: null, speakerName: suite.NarratorName };
+    }
+    if (speaker === suite.WalkOnKey) {
+      return { speakerType: SpeakerType.Character, characterId: null, speakerName: suite.AldousName };
+    }
+    return { speakerType: SpeakerType.Character, characterId: cast[speaker].id, speakerName: cast[speaker].name };
+  };
+
+  /**
+   * @param {SqliteStore} store
+   * @returns {PedantService}
+   * @throws {TypeError}
+   */
+  const buildOfflinePedant = (store) => new PedantService({
+    store,
+    client: suite.ThrowingClient,
+    scribeService: suite.ThrowingScribe,
+  });
+
+  /**
+   * @param {{store: SqliteStore, campaign: object, turn: object}} world
+   * @param {string} speakerName
+   * @param {string} newText
+   * @returns {object | null}
+   * @throws {Error}
+   */
+  const editBeatNamed = (world, speakerName, newText) => {
+    const beat = world.turn.beats.find((candidate) => candidate.speakerName === speakerName);
+    return world.store.updateBeatText(world.campaign.id, beat.id, newText);
+  };
+
+  /**
+   * @param {ReadonlyArray<{speaker: string, text: string}>} beatSpecs
+   * @param {(world: {store: SqliteStore, campaign: object, cast: Record<string, object>, turn: object, pedant: PedantService}) => void} run
+   * @returns {void}
+   * @throws {Error}
+   */
+  const withReply = (beatSpecs, run) => {
+    const { store, campaign, rowan } = createSeededCampaign();
+    const cast = Object.fromEntries(
+      Object.entries(suite.CastSpecs).map(([key, spec]) => [
+        key,
+        store.createCharacter(campaign.id, {
+          slug: spec.slug,
+          name: spec.name,
+          tier: CharacterTier.Main,
+          avatarToken: AvatarToken.Rose,
+        }),
+      ]),
+    );
+    const presentIds = [rowan.id, ...Object.values(cast).map((character) => character.id)];
+    const pair = store.commitTurnPair({
+      campaignId: campaign.id,
+      userTurn: {
+        mode: TurnMode.Normal,
+        rawText: suite.PlayerText,
+        sceneNumber: suite.One,
+        witnessIds: presentIds,
+      },
+      userBeat: {
+        speakerType: SpeakerType.Player,
+        characterId: rowan.id,
+        speakerName: rowan.name,
+        text: suite.PlayerText,
+      },
+      assistantTurn: {
+        mode: TurnMode.Normal,
+        rawText: beatSpecs.map((beatSpec) => beatSpec.text).join(suite.BlankLine),
+        sceneNumber: suite.One,
+        witnessIds: presentIds,
+      },
+      assistantBeats: beatSpecs.map((beatSpec) => ({
+        ...resolveSpeaker(cast, beatSpec.speaker),
+        text: beatSpec.text,
+      })),
+      nextSceneState: { ...campaign.sceneState, presentIds, remoteIds: [] },
+    });
+    const world = { store, campaign, cast, turn: pair.assistantTurn, pedant: buildOfflinePedant(store) };
+    try {
+      run(world);
+    } finally {
+      world.store.close();
+    }
+  };
+
+  /**
+   * @param {{store: SqliteStore, campaign: object, cast: Record<string, object>, turn: object}} world
+   * @param {string} speaker
+   * @param {string} newText
+   * @returns {object | null}
+   * @throws {Error}
+   */
+  const editBeat = (world, speaker, newText) => editBeatNamed(
+    world,
+    resolveSpeaker(world.cast, speaker).speakerName,
+    newText,
+  );
+
+  /**
+   * @param {{store: SqliteStore, campaign: object, turn: object}} world
+   * @param {Array<Record<string, unknown>>} items
+   * @returns {Array<object>}
+   * @throws {Error}
+   */
+  const insertFindings = (world, items) => world.store.insertFindings(world.campaign.id, world.turn.id, items);
+
+  /**
+   * @param {{store: SqliteStore, campaign: object, turn: object}} world
+   * @param {string} findingId
+   * @returns {boolean}
+   * @throws {RangeError}
+   */
+  const isStillOpen = (world, findingId) => world.store
+    .listOpenFindingsForTurn(world.campaign.id, world.turn.id)
+    .some((finding) => finding.id === findingId);
+
+  /**
+   * @param {{store: SqliteStore, campaign: object}} world
+   * @param {string} findingId
+   * @returns {string}
+   * @throws {Error}
+   */
+  const storedStatus = (world, findingId) => world.store
+    .listFindings(world.campaign.id)
+    .items.find((finding) => finding.id === findingId).status;
+
+  /**
+   * @param {{store: SqliteStore, campaign: object}} world
+   * @param {ReadonlyArray<object>} fixedRows
+   * @param {object} finding
+   * @returns {void}
+   * @throws {Error}
+   */
+  const assertFixed = (world, fixedRows, finding) => {
+    assert.equal(fixedRows.length, suite.One);
+    const [fixedRow] = fixedRows;
+    assert.equal(fixedRow.id, finding.id);
+    assert.equal(fixedRow.status, FindingStatus.FixedByHand);
+    assert.equal(storedStatus(world, finding.id), FindingStatus.FixedByHand);
+  };
+
+  /**
+   * @param {{store: SqliteStore, campaign: object, turn: object}} world
+   * @param {ReadonlyArray<object>} fixedRows
+   * @param {object} finding
+   * @returns {void}
+   * @throws {Error}
+   */
+  const assertLeftOpen = (world, fixedRows, finding) => {
+    assert.equal(fixedRows.length, suite.Zero);
+    assert.ok(isStillOpen(world, finding.id));
+  };
+
+  /**
+   * @param {{pedant: PedantService, campaign: object, turn: object}} world
+   * @returns {ReadonlyArray<object>}
+   * @throws {RangeError}
+   */
+  const reassess = (world) => world.pedant.reassessTurnFindings(world.campaign.id, world.turn.id);
+
+  /**
+   * @param {{store: SqliteStore, campaign: object, cast: Record<string, object>, turn: object, pedant: PedantService}} world
+   * @returns {{finding: object, fixedRows: ReadonlyArray<object>}}
+   * @throws {Error}
+   */
+  const fixEyes156ByHand = (world) => {
+    const [finding] = insertFindings(world, [buildFindings(world.cast).eyes156]);
+    editBeat(world, suite.Speaker.Lysandra, suite.Reply.Eyes156After);
+    return { finding, fixedRows: reassess(world) };
+  };
+
+  /**
+   * @param {Record<string, object>} cast
+   * @returns {Record<string, object>}
+   */
+  const buildFindings = (cast) => {
+    const morwenSpeaker = {
+      speakerCharacterId: cast.morwen.id,
+      speakerKind: EntityRefKind.Character,
+      speakerRef: cast.morwen.id,
+    };
+    return {
+      eyes156: { ...suite.Findings.Eyes156, speakerCharacterId: cast.lysandra.id },
+      eyes199: suite.Findings.Eyes199,
+      rim168: { ...suite.Findings.Rim168, speakerCharacterId: cast.taryn.id },
+      name109: { ...suite.Findings.Name109, speakerCharacterId: cast.sylphira.id },
+      surge39: { ...suite.Findings.Surge39, speakerCharacterId: cast.morwen.id },
+      writ259: { ...suite.Findings.Writ259, ...morwenSpeaker },
+      writ259MidWord: { ...suite.Findings.Writ259MidWord, ...morwenSpeaker },
+      seals194AsStored: suite.Findings.Seals194,
+      seals194WalkOn: {
+        ...suite.Findings.Seals194,
+        speakerKind: EntityRefKind.Npc,
+        speakerRef: suite.AldousRef,
+        speakerLabel: suite.AldousName,
+      },
+      emptyQuote: suite.Findings.EmptyQuote,
+    };
+  };
+
+  it('fixes a contradiction when the edit replaces its words (the #156 eyes)', () => {
+    withReply(beats.Eyes156, (world) => {
+      const { finding, fixedRows } = fixEyes156ByHand(world);
+      assertFixed(world, fixedRows, finding);
+      assert.equal(world.store.listOpenFindingsForTurn(world.campaign.id, world.turn.id).length, suite.Zero);
+      assert.ok(Object.isFrozen(fixedRows));
+    });
+  });
+
+  it('fixes a contradiction in a narrator beat with no speaker (the #199 eyes)', () => {
+    withReply([{ speaker: suite.NarratorKey, text: suite.Reply.Eyes199Before }], (world) => {
+      const [finding] = insertFindings(world, [buildFindings(world.cast).eyes199]);
+      editBeat(world, suite.NarratorKey, suite.Reply.Eyes199After);
+      assertFixed(world, reassess(world), finding);
+      assert.equal(world.store.listOpenFindingsForTurn(world.campaign.id, world.turn.id).length, suite.Zero);
+    });
+  });
+
+  it('leaves a contradiction open when the edit is elsewhere in the same beat (the #168 rim)', () => {
+    withReply([{ speaker: suite.Speaker.Taryn, text: suite.Reply.Rim168Before }], (world) => {
+      const [finding] = insertFindings(world, [buildFindings(world.cast).rim168]);
+      editBeat(world, suite.Speaker.Taryn, suite.Reply.Rim168OtherEdit);
+      assertLeftOpen(world, reassess(world), finding);
+    });
+  });
+
+  it('leaves a misspelling open while the name stands as a possessive, and fixes it when the name is corrected (the #109 name)', () => {
+    withReply([{ speaker: suite.Speaker.Sylphira, text: suite.Reply.Name109Before }], (world) => {
+      const [finding] = insertFindings(world, [buildFindings(world.cast).name109]);
+      editBeat(world, suite.Speaker.Sylphira, suite.Reply.Name109Possessive);
+      assertLeftOpen(world, reassess(world), finding);
+      editBeat(world, suite.Speaker.Sylphira, suite.Reply.Name109After);
+      assertFixed(world, reassess(world), finding);
+    });
+  });
+
+  it("leaves a leak open when another beat is edited although its stored quote differs in letter case, and fixes it when the speaker's own words go (the #39 surge)", () => {
+    withReply(
+      [
+        { speaker: suite.Speaker.Morwen, text: suite.Reply.Surge39Morwen },
+        { speaker: suite.Speaker.Sylphira, text: suite.Reply.Surge39Sylphira },
+      ],
+      (world) => {
+        const [finding] = insertFindings(world, [buildFindings(world.cast).surge39]);
+        editBeat(world, suite.Speaker.Sylphira, suite.Reply.Surge39SylphiraAfter);
+        assertLeftOpen(world, reassess(world), finding);
+        editBeat(world, suite.Speaker.Morwen, suite.Reply.Surge39MorwenAfter);
+        assertFixed(world, reassess(world), finding);
+      },
+    );
+  });
+
+  it('leaves a leak open while another beat still holds its words, and fixes it when the last copy goes (the #259 writ)', () => {
+    withReply(beats.Writ259, (world) => {
+      const [finding] = insertFindings(world, [buildFindings(world.cast).writ259]);
+      editBeat(world, suite.Speaker.Morwen, suite.Reply.Writ259MorwenAfter);
+      assertLeftOpen(world, reassess(world), finding);
+      editBeat(world, suite.Speaker.Lysandra, suite.Reply.Writ259LysandraAfter);
+      assertFixed(world, reassess(world), finding);
+    });
+  });
+
+  it("leaves a leak open when only another speaker's copy of the words is removed (the #259 writ)", () => {
+    withReply(beats.Writ259, (world) => {
+      const [finding] = insertFindings(world, [buildFindings(world.cast).writ259]);
+      editBeat(world, suite.Speaker.Lysandra, suite.Reply.Writ259LysandraAfter);
+      assertLeftOpen(world, reassess(world), finding);
+    });
+  });
+
+  it('tests a leak against the whole reply whatever speaker it stores, a walk-on or none (the #194 seals)', () => {
+    withReply(beats.Seals194, (world) => {
+      const findings = buildFindings(world.cast);
+      const [walkOnFinding, storedFinding] = insertFindings(world, [findings.seals194WalkOn, findings.seals194AsStored]);
+      editBeat(world, suite.WalkOnKey, suite.Reply.Seals194AldousAfter);
+      const untouchedRows = reassess(world);
+      assertLeftOpen(world, untouchedRows, walkOnFinding);
+      assertLeftOpen(world, untouchedRows, storedFinding);
+      editBeat(world, suite.Speaker.Morwen, suite.Reply.Seals194MorwenAfter);
+      const fixedRows = reassess(world);
+      assert.equal(fixedRows.length, suite.Two);
+      assert.equal(storedStatus(world, walkOnFinding.id), FindingStatus.FixedByHand);
+      assert.equal(storedStatus(world, storedFinding.id), FindingStatus.FixedByHand);
+    });
+  });
+
+  it('leaves a leak open when its stored quote starts inside a word, until those exact words are removed', () => {
+    withReply(beats.Writ259, (world) => {
+      const [finding] = insertFindings(world, [buildFindings(world.cast).writ259MidWord]);
+      editBeat(world, suite.Speaker.Lysandra, suite.Reply.Writ259LysandraAfter);
+      assertLeftOpen(world, reassess(world), finding);
+      editBeat(world, suite.Speaker.Morwen, suite.Reply.Writ259MorwenAfter);
+      assertFixed(world, reassess(world), finding);
+    });
+  });
+
+  it('changes only open findings and never one with an empty quote', () => {
+    withReply(beats.Eyes156, (world) => {
+      const findings = buildFindings(world.cast);
+      const inserted = insertFindings(world, [
+        findings.eyes156,
+        findings.eyes156,
+        findings.eyes156,
+        findings.eyes156,
+        findings.emptyQuote,
+      ]);
+      const [firstFinding, dismissedFinding, ruledFinding, toldFinding] = inserted;
+      world.store.resolveFinding(world.campaign.id, dismissedFinding.id, FindingStatus.Dismissed);
+      world.store.resolveFinding(world.campaign.id, ruledFinding.id, FindingStatus.Ruled);
+      world.store.resolveFinding(world.campaign.id, toldFinding.id, FindingStatus.Told);
+      editBeat(world, suite.Speaker.Lysandra, suite.Reply.Eyes156After);
+      const fixedRows = reassess(world);
+      assert.equal(fixedRows.length, suite.One);
+      assert.equal(fixedRows[suite.Zero].id, firstFinding.id);
+      const statuses = inserted.map((finding) => storedStatus(world, finding.id));
+      assert.deepEqual(statuses, suite.ExpectedStatuses);
+    });
+  });
+
+  it('fixes only the finding whose words were removed when a turn holds two', () => {
+    withReply(
+      [
+        { speaker: suite.Speaker.Taryn, text: suite.Reply.Rim168Before },
+        { speaker: suite.Speaker.Lysandra, text: suite.Reply.Eyes156Before },
+      ],
+      (world) => {
+        const findings = buildFindings(world.cast);
+        const [rimFinding, eyesFinding] = insertFindings(world, [findings.rim168, findings.eyes156]);
+        editBeat(world, suite.Speaker.Lysandra, suite.Reply.Eyes156After);
+        assertFixed(world, reassess(world), eyesFinding);
+        assert.ok(isStillOpen(world, rimFinding.id));
+      },
+    );
+  });
+
+  it('refuses to resolve a fixed finding and leaves it out of dismiss-all', () => {
+    withReply(beats.Eyes156, (world) => {
+      const { finding } = fixEyes156ByHand(world);
+      assert.throws(
+        () => world.pedant.resolveFinding({
+          campaignId: world.campaign.id,
+          findingId: finding.id,
+          action: FindingStatus.Dismissed,
+        }),
+        suite.AlreadyFixedPattern,
+      );
+      assert.deepEqual(world.pedant.dismissAllOpenFindings(world.campaign.id), { dismissed: suite.Zero });
+      assert.equal(storedStatus(world, finding.id), FindingStatus.FixedByHand);
+    });
+  });
+
+  it('returns a frozen empty list when the turn has no open finding, and refuses blank ids and an unknown turn', () => {
+    withReply(beats.Eyes156, (world) => {
+      const [finding] = insertFindings(world, [buildFindings(world.cast).eyes156]);
+      world.store.resolveFinding(world.campaign.id, finding.id, FindingStatus.Dismissed);
+      const fixedRows = reassess(world);
+      assert.equal(fixedRows.length, suite.Zero);
+      assert.ok(Object.isFrozen(fixedRows));
+      assert.throws(() => world.pedant.reassessTurnFindings(suite.BlankText, world.turn.id), RangeError);
+      assert.throws(() => world.pedant.reassessTurnFindings(world.campaign.id, suite.BlankText), RangeError);
+      assert.throws(
+        () => world.pedant.reassessTurnFindings(world.campaign.id, suite.UnknownTurnId),
+        { name: RangeError.name, message: suite.TurnNotFoundPattern },
+      );
+    });
+  });
+
+  it('keeps a leak that checkTurn filed for a walk-on matched through a book alias open until its words are removed', async () => {
+    const { store, campaign, rowan, mara, vesper, corin } = createSeededCampaign();
+    try {
+      const log = ScribeLogCore.create();
+      let state = ScribeReplay.run(log, []);
+      for (const character of [rowan, mara, vesper, corin]) {
+        ScribeLogCore.syncCharacterSubject(log, state, {
+          subjectId: character.scribeSubjectId,
+          name: character.name,
+          aliases: character.aliases,
+        });
+        state = ScribeReplay.run(log, []);
+      }
+      ScribeLogCore.syncCharacterSubject(log, state, {
+        subjectId: null,
+        name: suite.MarekName,
+        aliases: [suite.MarekAlias],
+      });
+      store.saveScribeBook(campaign.id, { bookJson: JSON.stringify(log), lastTurnSeq: suite.Zero, dirty: false });
+
+      const witnessIds = [rowan.id, mara.id];
+      const pair = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: { mode: TurnMode.Normal, rawText: suite.PlayerText, sceneNumber: suite.One, witnessIds },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: rowan.id,
+          speakerName: rowan.name,
+          text: suite.PlayerText,
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: [suite.AliasWalkOnLine, suite.AliasMaraLine].join(suite.BlankLine),
+          sceneNumber: suite.One,
+          witnessIds,
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: null,
+            speakerName: suite.MarekAlias,
+            text: suite.AliasWalkOnLine,
+          },
+          {
+            speakerType: SpeakerType.Character,
+            characterId: mara.id,
+            speakerName: mara.name,
+            text: suite.AliasMaraLine,
+          },
+        ],
+        nextSceneState: { ...campaign.sceneState, sceneType: SceneType.Public, presentIds: witnessIds, remoteIds: [] },
+      });
+      const turn = pair.assistantTurn;
+
+      const scribeService = new ScribeService({ store });
+      const loaded = scribeService.loadState(campaign.id);
+      ScribeLogCore.append(
+        loaded.log,
+        loaded.state,
+        [
+          {
+            type: ScribeAnswer.Type.Fact,
+            label: mara.name,
+            category: suite.HiddenLedgerCategory,
+            target: null,
+            text: suite.HiddenLedgerFact,
+            position: turn.seq,
+            hidden: true,
+          },
+        ],
+        { messages: loaded.messages, origin: ScribeLogCore.Origin.Story },
+      );
+      store.saveScribeBook(campaign.id, {
+        bookJson: JSON.stringify(loaded.log),
+        lastTurnSeq: turn.seq,
+        dirty: false,
+      });
+      const hiddenFact = scribeService
+        .loadState(campaign.id)
+        .state.facts.find((fact) => fact.text === suite.HiddenLedgerFact);
+      const { client } = createFakeClient(
+        [
+          [
+            suite.LeaksHeader,
+            [hiddenFact.id, suite.MarekName, suite.AliasLeakQuote].join(suite.LeakFieldSeparator),
+          ].join(suite.Newline),
+        ],
+        { store },
+      );
+
+      const filedFindings = await new PedantService({ store, client, scribeService }).checkTurn({
+        campaignId: campaign.id,
+        turn,
+      });
+      assert.equal(filedFindings.length, suite.One);
+      const [filed] = filedFindings;
+      assert.equal(filed.kind, FindingKind.SecretLeak);
+      assert.equal(filed.speakerCharacterId, null);
+      assert.equal(filed.speakerKind, EntityRefKind.Subject);
+      assert.equal(filed.speakerLabel, suite.MarekName);
+      assert.equal(filed.quote, suite.AliasLeakQuote);
+
+      const world = { store, campaign, turn, pedant: buildOfflinePedant(store) };
+      assertLeftOpen(world, reassess(world), filed);
+      editBeatNamed(world, mara.name, suite.AliasMaraEdit);
+      assertLeftOpen(world, reassess(world), filed);
+      editBeatNamed(world, suite.MarekAlias, suite.AliasWalkOnEdit);
+      assertFixed(world, reassess(world), filed);
+    } finally {
+      store.close();
+    }
+  });
+});

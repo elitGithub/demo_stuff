@@ -108,6 +108,7 @@ function runCli(argv) {
     markdown: parsed.markdown,
     includeRaw: parsed.raw,
     includePrompts: parsed.prompts,
+    includeThinking: parsed.thinking,
   });
   process.stdout.write(`${output}${CliSettings.Newline}`);
 }

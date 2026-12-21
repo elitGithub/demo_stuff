@@ -170,6 +170,27 @@ const READER_SUITE = Object.freeze({
   ActionPlayCsv: 'play',
   ArgLastTwo: '2',
   ArgLastOne: '1',
+  ExpectedMarkdownCellCount: 8,
+  ProviderSailResearch: 'Sail Research',
+  ThinkingSailResearch: 'We need answer number only. Need compare 17*23=391, 19*21=399. Larger is 399.',
+  ReasoningTokensSailResearch: 47,
+  ProviderTogether: 'Together',
+  ReasoningTokensTogether: 10500,
+  CompletionTokensTogether: 10500,
+  ProviderDoubleword: 'Doubleword',
+  ThinkingDoubleword: 'We need answer number only. Need determine larger? "Which is larger, 17 times 23',
+  ReasoningTokensDoubleword: 20,
+  ThinkingWithBackticks: 'Checking snippet:\n```\nlet value = 1;\n```',
+  ProviderWithPipe: 'Alpha | Beta',
+  EscapedProviderWithPipe: 'Alpha \\| Beta',
+  EmptyString: '',
+  InvalidBooleanString: 'yes',
+  ExpectedTogetherTokensSuffix: ' think=10500 via Together',
+  ExpectedZeroThinkSuffix: ' think=0',
+  ExpectedNullUsageDoublewordCell: 'tok=- think=20 via Doubleword',
+  ExpectedSailResearchTokensSuffix: ' think=47 via Sail Research',
+  PedantSubheading: '#### Pedant — openrouter/model-a',
+  SymbolOptionDescription: 'extraOption',
 });
 
 /**
@@ -302,6 +323,44 @@ function buildTurnRecord(overrides = {}) {
     errorMessage: null,
     ...overrides,
   };
+}
+
+/**
+ * @param {string} markdownOutput
+ * @returns {string[][]}
+ */
+function parseMarkdownCallRows(markdownOutput) {
+  const settings = ReplyLogReader.Settings;
+  const headerPrefix = `${settings.MarkdownRowPrefix}${settings.Columns.Stage}${settings.MarkdownCellSeparator}`;
+  const dividerPrefix = `${settings.MarkdownRowPrefix}${settings.MarkdownTableDividerCell}${settings.MarkdownCellSeparator}`;
+  const rows = [];
+  for (const line of markdownOutput.split(settings.Newline)) {
+    if (
+      line.startsWith(settings.MarkdownRowPrefix)
+      && line.endsWith(settings.MarkdownRowSuffix)
+      && !line.startsWith(headerPrefix)
+      && !line.startsWith(dividerPrefix)
+    ) {
+      const inner = line.slice(settings.MarkdownRowPrefix.length, -settings.MarkdownRowSuffix.length);
+      rows.push(inner.split(settings.MarkdownCellSeparator));
+    }
+  }
+  return rows;
+}
+
+/**
+ * @param {string} workDir
+ * @param {readonly string[]} args
+ * @returns {string}
+ * @throws {Error}
+ */
+function runReadRepliesCli(workDir, args) {
+  const scriptPath = path.resolve(import.meta.dirname, READER_SUITE.ParentDir, READER_SUITE.CliScriptRelativePath);
+  return execFileSync(
+    process.execPath,
+    [scriptPath, ...args],
+    { cwd: workDir, encoding: READER_SUITE.Encoding, stdio: READER_SUITE.PipeStdio },
+  );
 }
 
 describe('ReplyLogReader', () => {
@@ -815,6 +874,7 @@ describe('ReplyLogReader', () => {
     assert.equal(valid.errorsOnly, true);
     assert.equal(valid.raw, true);
     assert.equal(valid.prompts, true);
+    assert.equal(valid.thinking, false);
     assert.equal(valid.markdown, true);
     assert.equal(valid.json, true);
     assert.equal(valid.includeBackups, true);
@@ -853,81 +913,59 @@ describe('ReplyLogReader', () => {
       }),
     ]);
 
-    const scriptPath = path.resolve(import.meta.dirname, READER_SUITE.ParentDir, READER_SUITE.CliScriptRelativePath);
-
-    const helpOutput = execFileSync(
-      process.execPath,
-      [scriptPath, ReplyLogReader.Settings.Flags.Help],
-      { cwd: workDir, encoding: READER_SUITE.Encoding },
-    );
+    const helpOutput = runReadRepliesCli(workDir, [ReplyLogReader.Settings.Flags.Help]);
     assert.ok(helpOutput.includes(ReplyLogReader.Settings.Flags.Campaign));
 
-    const listJsonOutput = execFileSync(
-      process.execPath,
-      [scriptPath, ReplyLogReader.Settings.Flags.Dir, logDir, ReplyLogReader.Settings.Flags.Json],
-      { cwd: workDir, encoding: READER_SUITE.Encoding },
-    );
+    const listJsonOutput = runReadRepliesCli(workDir, [
+      ReplyLogReader.Settings.Flags.Dir,
+      logDir,
+      ReplyLogReader.Settings.Flags.Json,
+    ]);
     const parsedList = JSON.parse(listJsonOutput);
     assert.equal(parsedList.campaigns.length, READER_SUITE.Three);
 
-    const timelineJsonOutput = execFileSync(
-      process.execPath,
-      [
-        scriptPath,
-        ReplyLogReader.Settings.Flags.Dir,
-        logDir,
-        ReplyLogReader.Settings.Flags.CampaignShort,
-        READER_SUITE.CampaignAlphaShortId,
-        ReplyLogReader.Settings.Flags.LastShort,
-        READER_SUITE.ArgLastOne,
-        ReplyLogReader.Settings.Flags.Json,
-      ],
-      { cwd: workDir, encoding: READER_SUITE.Encoding },
-    );
+    const timelineJsonOutput = runReadRepliesCli(workDir, [
+      ReplyLogReader.Settings.Flags.Dir,
+      logDir,
+      ReplyLogReader.Settings.Flags.CampaignShort,
+      READER_SUITE.CampaignAlphaShortId,
+      ReplyLogReader.Settings.Flags.LastShort,
+      READER_SUITE.ArgLastOne,
+      ReplyLogReader.Settings.Flags.Json,
+    ]);
     const parsedTimeline = JSON.parse(timelineJsonOutput);
     assert.equal(parsedTimeline.entries.length, READER_SUITE.One);
     assert.equal(parsedTimeline.campaign.campaignId, READER_SUITE.CampaignAlphaId);
 
     assert.throws(
-      () => execFileSync(
-        process.execPath,
-        [
-          scriptPath,
-          ReplyLogReader.Settings.Flags.Dir,
-          logDir,
-          ReplyLogReader.Settings.Flags.Campaign,
-          READER_SUITE.AmbiguousTitleQuery,
-        ],
-        { cwd: workDir, encoding: READER_SUITE.Encoding, stdio: READER_SUITE.PipeStdio },
-      ),
+      () => runReadRepliesCli(workDir, [
+        ReplyLogReader.Settings.Flags.Dir,
+        logDir,
+        ReplyLogReader.Settings.Flags.Campaign,
+        READER_SUITE.AmbiguousTitleQuery,
+      ]),
       (error) => error.status === READER_SUITE.ExitErrorCode
         && error.stderr.includes(READER_SUITE.CampaignBetaShortId)
         && error.stderr.includes(READER_SUITE.CampaignGammaTitle),
     );
 
     assert.throws(
-      () => execFileSync(
-        process.execPath,
-        [
-          scriptPath,
-          ReplyLogReader.Settings.Flags.Dir,
-          logDir,
-          ReplyLogReader.Settings.Flags.Campaign,
-          READER_SUITE.UnknownQuery,
-        ],
-        { cwd: workDir, encoding: READER_SUITE.Encoding, stdio: READER_SUITE.PipeStdio },
-      ),
+      () => runReadRepliesCli(workDir, [
+        ReplyLogReader.Settings.Flags.Dir,
+        logDir,
+        ReplyLogReader.Settings.Flags.Campaign,
+        READER_SUITE.UnknownQuery,
+      ]),
       (error) => error.status === READER_SUITE.ExitErrorCode
         && error.stderr.includes(READER_SUITE.UnknownQuery),
     );
 
     const missingExplicitDir = path.join(workDir, READER_SUITE.MissingDirName);
     assert.throws(
-      () => execFileSync(
-        process.execPath,
-        [scriptPath, ReplyLogReader.Settings.Flags.Dir, missingExplicitDir],
-        { cwd: workDir, encoding: READER_SUITE.Encoding, stdio: READER_SUITE.PipeStdio },
-      ),
+      () => runReadRepliesCli(workDir, [
+        ReplyLogReader.Settings.Flags.Dir,
+        missingExplicitDir,
+      ]),
       (error) => error.status === READER_SUITE.ExitErrorCode
         && error.stderr.includes(missingExplicitDir),
     );
@@ -935,13 +973,340 @@ describe('ReplyLogReader', () => {
     const fileInsteadOfDir = path.join(workDir, READER_SUITE.NotADirFileName);
     fs.writeFileSync(fileInsteadOfDir, READER_SUITE.NotADirContent, READER_SUITE.Encoding);
     assert.throws(
-      () => execFileSync(
-        process.execPath,
-        [scriptPath, ReplyLogReader.Settings.Flags.Dir, fileInsteadOfDir],
-        { cwd: workDir, encoding: READER_SUITE.Encoding, stdio: READER_SUITE.PipeStdio },
-      ),
+      () => runReadRepliesCli(workDir, [
+        ReplyLogReader.Settings.Flags.Dir,
+        fileInsteadOfDir,
+      ]),
       (error) => error.status === READER_SUITE.ExitErrorCode
         && error.stderr.includes(fileInsteadOfDir),
     );
+  });
+
+  it('formats hidden thinking in plain and markdown output and honors ordering and backtick fencing', (testContext) => {
+    const logDir = createTempDir(testContext);
+    writeJsonlFile(path.join(logDir, READER_SUITE.CampaignAlphaFile), [
+      buildCallRecord({
+        stage: SpendStage.Pedant,
+        action: ReplyLogAction.PedantCheck,
+        provider: READER_SUITE.ProviderSailResearch,
+        reasoning: READER_SUITE.ThinkingSailResearch,
+        reasoningTokens: READER_SUITE.ReasoningTokensSailResearch,
+        finishReason: READER_SUITE.FinishStop,
+        requestMessages: [
+          { role: READER_SUITE.SystemRole, content: READER_SUITE.SystemPromptText },
+        ],
+      }),
+      buildTurnRecord(),
+    ]);
+
+    const reader = new ReplyLogReader({ logDir });
+    const timeline = reader.queryCampaign(READER_SUITE.CampaignAlphaId);
+
+    const plainDefault = ReplyLogReader.formatTimeline(timeline);
+    assert.equal(plainDefault.includes(READER_SUITE.ThinkingSailResearch), false);
+    assert.equal(plainDefault.includes(ReplyLogReader.Settings.ThinkingLabel), false);
+
+    const plainWithThinking = ReplyLogReader.formatTimeline(timeline, { includeThinking: true });
+    assert.ok(plainWithThinking.includes(`${ReplyLogReader.Settings.IndentFour}${ReplyLogReader.Settings.ThinkingLabel} ${READER_SUITE.ThinkingSailResearch}`));
+
+    const plainAll = ReplyLogReader.formatTimeline(timeline, {
+      includeRaw: true,
+      includeThinking: true,
+      includePrompts: true,
+    });
+    const plainReplyIndex = plainAll.indexOf(ReplyLogReader.Settings.RawLabel);
+    const plainThinkingIndex = plainAll.indexOf(ReplyLogReader.Settings.ThinkingLabel);
+    const plainPromptsIndex = plainAll.indexOf(ReplyLogReader.Settings.PromptsLabel);
+    assert.ok(plainReplyIndex > READER_SUITE.Zero);
+    assert.ok(plainReplyIndex < plainThinkingIndex);
+    assert.ok(plainThinkingIndex < plainPromptsIndex);
+
+    const mdDefault = ReplyLogReader.formatTimeline(timeline, { markdown: true });
+    assert.equal(mdDefault.includes(READER_SUITE.PedantSubheading), false);
+    assert.equal(mdDefault.includes(ReplyLogReader.Settings.ThinkingLabel), false);
+
+    const mdThinkingOnly = ReplyLogReader.formatTimeline(timeline, {
+      markdown: true,
+      includeThinking: true,
+    });
+    assert.ok(mdThinkingOnly.includes(READER_SUITE.PedantSubheading));
+    assert.ok(mdThinkingOnly.includes(
+      [
+        ReplyLogReader.Settings.ThinkingLabel,
+        READER_SUITE.MarkdownCodeFence,
+        READER_SUITE.ThinkingSailResearch,
+        READER_SUITE.MarkdownCodeFence,
+      ].join(READER_SUITE.Newline),
+    ));
+
+    const mdRawAndThinking = ReplyLogReader.formatTimeline(timeline, {
+      markdown: true,
+      includeRaw: true,
+      includeThinking: true,
+      includePrompts: true,
+    });
+    const mdReplyIndex = mdRawAndThinking.indexOf(ReplyLogReader.Settings.RawLabel);
+    const mdThinkingIndex = mdRawAndThinking.indexOf(ReplyLogReader.Settings.ThinkingLabel);
+    const mdPromptsIndex = mdRawAndThinking.indexOf(ReplyLogReader.Settings.PromptsLabel);
+    assert.ok(mdReplyIndex > READER_SUITE.Zero);
+    assert.ok(mdReplyIndex < mdThinkingIndex);
+    assert.ok(mdThinkingIndex < mdPromptsIndex);
+
+    const fencedDir = createTempDir(testContext);
+    writeJsonlFile(path.join(fencedDir, READER_SUITE.CampaignAlphaFile), [
+      buildCallRecord({
+        stage: SpendStage.Pedant,
+        action: ReplyLogAction.PedantCheck,
+        reasoning: READER_SUITE.ThinkingWithBackticks,
+        reasoningTokens: READER_SUITE.ReasoningTokensSailResearch,
+        provider: READER_SUITE.ProviderSailResearch,
+      }),
+    ]);
+    const fencedTimeline = new ReplyLogReader({ logDir: fencedDir }).queryCampaign(READER_SUITE.CampaignAlphaId);
+    const fencedMd = ReplyLogReader.formatTimeline(fencedTimeline, {
+      markdown: true,
+      includeThinking: true,
+    });
+    assert.ok(fencedMd.includes(
+      [
+        ReplyLogReader.Settings.ThinkingLabel,
+        READER_SUITE.FourBacktickFence,
+        READER_SUITE.ThinkingWithBackticks,
+        READER_SUITE.FourBacktickFence,
+      ].join(READER_SUITE.Newline),
+    ));
+
+    const emptyThinkingDir = createTempDir(testContext);
+    writeJsonlFile(path.join(emptyThinkingDir, READER_SUITE.CampaignAlphaFile), [
+      buildCallRecord({
+        timestamp: READER_SUITE.TsAlphaTurn14Call1,
+        stage: SpendStage.Scribe,
+        action: ReplyLogAction.BookPass,
+        provider: READER_SUITE.ProviderTogether,
+        reasoning: null,
+        reasoningTokens: READER_SUITE.ReasoningTokensTogether,
+        finishReason: READER_SUITE.FinishLength,
+        usage: {
+          promptTokens: READER_SUITE.PromptTokens,
+          completionTokens: READER_SUITE.CompletionTokensTogether,
+          costUsd: READER_SUITE.CostSmall,
+        },
+      }),
+      buildCallRecord({
+        timestamp: READER_SUITE.TsAlphaTurn14Call2,
+        stage: SpendStage.Pedant,
+        action: ReplyLogAction.PedantCheck,
+        reasoning: READER_SUITE.EmptyString,
+      }),
+    ]);
+    const emptyTimeline = new ReplyLogReader({ logDir: emptyThinkingDir }).queryCampaign(READER_SUITE.CampaignAlphaId);
+    const emptyPlain = ReplyLogReader.formatTimeline(emptyTimeline, { includeThinking: true });
+    const emptyMd = ReplyLogReader.formatTimeline(emptyTimeline, { markdown: true, includeThinking: true });
+    assert.equal(emptyPlain.includes(ReplyLogReader.Settings.ThinkingLabel), false);
+    assert.equal(emptyMd.includes(ReplyLogReader.Settings.ThinkingLabel), false);
+    assert.equal(emptyMd.includes(ReplyLogReader.Settings.MarkdownH4Prefix), false);
+  });
+
+  it('appends thinking token counts and provider to the tokens cell while keeping 8 markdown cells', (testContext) => {
+    const logDir = createTempDir(testContext);
+    writeJsonlFile(path.join(logDir, READER_SUITE.CampaignAlphaFile), [
+      buildCallRecord({
+        timestamp: READER_SUITE.TsAlphaTurn10,
+        runId: READER_SUITE.RunIdOne,
+        stage: SpendStage.Scribe,
+        action: ReplyLogAction.BookPass,
+        provider: READER_SUITE.ProviderTogether,
+        reasoning: null,
+        reasoningTokens: READER_SUITE.ReasoningTokensTogether,
+        finishReason: READER_SUITE.FinishLength,
+        usage: {
+          promptTokens: READER_SUITE.PromptTokens,
+          completionTokens: READER_SUITE.CompletionTokensTogether,
+          costUsd: READER_SUITE.CostSmall,
+        },
+      }),
+      buildCallRecord({
+        timestamp: READER_SUITE.TsAlphaTurn12,
+        runId: READER_SUITE.RunIdOne,
+        stage: SpendStage.Pedant,
+        action: ReplyLogAction.PedantCheck,
+        reasoningTokens: READER_SUITE.Zero,
+        provider: null,
+      }),
+      buildCallRecord({
+        timestamp: READER_SUITE.TsAlphaTurn14Call1,
+        runId: READER_SUITE.RunIdOne,
+        stage: SpendStage.Scribe,
+        action: ReplyLogAction.BookPass,
+        usage: null,
+        provider: READER_SUITE.ProviderDoubleword,
+        reasoning: READER_SUITE.ThinkingDoubleword,
+        reasoningTokens: READER_SUITE.ReasoningTokensDoubleword,
+        finishReason: READER_SUITE.FinishLength,
+      }),
+      buildCallRecord({
+        timestamp: READER_SUITE.TsAlphaTurn14Call2,
+        runId: READER_SUITE.RunIdOne,
+        stage: SpendStage.Pedant,
+        action: ReplyLogAction.PedantCheck,
+        provider: READER_SUITE.ProviderWithPipe,
+      }),
+    ]);
+
+    const timeline = new ReplyLogReader({ logDir }).queryCampaign(READER_SUITE.CampaignAlphaId);
+    const plain = ReplyLogReader.formatTimeline(timeline);
+    assert.ok(plain.includes(READER_SUITE.ExpectedTogetherTokensSuffix));
+    assert.ok(plain.includes(READER_SUITE.ExpectedZeroThinkSuffix));
+    assert.ok(plain.includes(READER_SUITE.ExpectedNullUsageDoublewordCell));
+    assert.ok(plain.includes(`${ReplyLogReader.Settings.ProviderPrefix}${READER_SUITE.ProviderWithPipe}`));
+
+    const markdown = ReplyLogReader.formatTimeline(timeline, { markdown: true });
+    const rows = parseMarkdownCallRows(markdown);
+    assert.equal(rows.length, READER_SUITE.Four);
+    for (const row of rows) {
+      assert.equal(row.length, READER_SUITE.ExpectedMarkdownCellCount);
+    }
+    assert.ok(rows[READER_SUITE.Zero][READER_SUITE.Three].endsWith(READER_SUITE.ExpectedTogetherTokensSuffix));
+    assert.ok(rows[READER_SUITE.One][READER_SUITE.Three].endsWith(READER_SUITE.ExpectedZeroThinkSuffix));
+    assert.equal(rows[READER_SUITE.Two][READER_SUITE.Three], READER_SUITE.ExpectedNullUsageDoublewordCell);
+    assert.ok(rows[READER_SUITE.Three][READER_SUITE.Three].includes(READER_SUITE.EscapedProviderWithPipe));
+
+    const nonFiniteTimeline = {
+      campaign: null,
+      entries: [
+        {
+          runId: READER_SUITE.RunIdTwo,
+          turnSeq: null,
+          timestamp: READER_SUITE.TsAlphaTurn10,
+          turn: null,
+          calls: [
+            buildCallRecord({ reasoningTokens: Number.NaN, provider: READER_SUITE.EmptyString }),
+            buildCallRecord({ reasoningTokens: Number.POSITIVE_INFINITY }),
+          ],
+        },
+      ],
+    };
+    const nonFinitePlain = ReplyLogReader.formatTimeline(nonFiniteTimeline);
+    assert.equal(nonFinitePlain.includes(ReplyLogReader.Settings.ThinkingTokensPrefix), false);
+    assert.equal(nonFinitePlain.includes(ReplyLogReader.Settings.ProviderPrefix), false);
+  });
+
+  it('keeps legacy records without reasoning fields byte-identical with and without includeThinking', (testContext) => {
+    const logDir = createTempDir(testContext);
+    writeJsonlFile(path.join(logDir, READER_SUITE.CampaignAlphaFile), [
+      buildCallRecord(),
+      buildTurnRecord(),
+    ]);
+
+    const timeline = new ReplyLogReader({ logDir }).queryCampaign(READER_SUITE.CampaignAlphaId);
+    const plainWithout = ReplyLogReader.formatTimeline(timeline);
+    const plainWith = ReplyLogReader.formatTimeline(timeline, { includeThinking: true });
+    assert.equal(plainWith, plainWithout);
+    assert.equal(plainWith.includes(ReplyLogReader.Settings.ThinkingTokensPrefix), false);
+    assert.equal(plainWith.includes(ReplyLogReader.Settings.ProviderPrefix), false);
+    assert.equal(plainWith.includes(ReplyLogReader.Settings.ThinkingLabel), false);
+
+    const mdWithout = ReplyLogReader.formatTimeline(timeline, { markdown: true });
+    const mdWith = ReplyLogReader.formatTimeline(timeline, { markdown: true, includeThinking: true });
+    assert.equal(mdWith, mdWithout);
+    const mdRows = parseMarkdownCallRows(mdWith);
+    assert.equal(mdRows.length, READER_SUITE.One);
+    assert.equal(mdRows[READER_SUITE.Zero].length, READER_SUITE.ExpectedMarkdownCellCount);
+  });
+
+  it('validates --thinking CLI flag and includeThinking option strictly', () => {
+    const withFlag = ReplyLogReader.parseArgs([ReplyLogReader.Settings.Flags.Thinking]);
+    assert.equal(withFlag.thinking, true);
+
+    const withoutFlag = ReplyLogReader.parseArgs([]);
+    assert.equal(withoutFlag.thinking, false);
+
+    assert.throws(
+      () => ReplyLogReader.parseArgs([
+        ReplyLogReader.Settings.Flags.Thinking,
+        ReplyLogReader.Settings.Flags.Thinking,
+      ]),
+      RangeError,
+    );
+
+    assert.throws(
+      () => ReplyLogReader.formatTimeline(
+        { entries: [] },
+        { includeThinking: READER_SUITE.InvalidBooleanString },
+      ),
+      TypeError,
+    );
+
+    assert.throws(
+      () => ReplyLogReader.formatTimeline(
+        { entries: [] },
+        { thinking: true },
+      ),
+      TypeError,
+    );
+
+    assert.throws(
+      () => ReplyLogReader.formatTimeline(
+        { entries: [] },
+        new Date(),
+      ),
+      TypeError,
+    );
+
+    const symbolKey = Symbol(READER_SUITE.SymbolOptionDescription);
+    assert.throws(
+      () => ReplyLogReader.formatTimeline(
+        { entries: [] },
+        { [symbolKey]: true },
+      ),
+      TypeError,
+    );
+
+    const nullProtoOptions = Object.create(null);
+    nullProtoOptions.includeThinking = true;
+    assert.equal(
+      ReplyLogReader.formatTimeline({ entries: [] }, nullProtoOptions),
+      ReplyLogReader.Settings.NoEntriesMessage,
+    );
+  });
+
+  it('supports --thinking end-to-end in scripts/read-replies.mjs and lists it in --help', (testContext) => {
+    const workDir = createTempDir(testContext);
+    const logDir = createTempDir(testContext);
+    writeJsonlFile(path.join(logDir, READER_SUITE.CampaignAlphaFile), [
+      buildCallRecord({
+        stage: SpendStage.Pedant,
+        action: ReplyLogAction.PedantCheck,
+        provider: READER_SUITE.ProviderSailResearch,
+        reasoning: READER_SUITE.ThinkingSailResearch,
+        reasoningTokens: READER_SUITE.ReasoningTokensSailResearch,
+        finishReason: READER_SUITE.FinishStop,
+      }),
+      buildTurnRecord(),
+    ]);
+
+    const helpOutput = runReadRepliesCli(workDir, [ReplyLogReader.Settings.Flags.Help]);
+    assert.ok(helpOutput.includes(ReplyLogReader.Settings.Flags.Thinking));
+
+    const withoutThinkingOutput = runReadRepliesCli(workDir, [
+      ReplyLogReader.Settings.Flags.Dir,
+      logDir,
+      ReplyLogReader.Settings.Flags.CampaignShort,
+      READER_SUITE.CampaignAlphaShortId,
+    ]);
+    assert.equal(withoutThinkingOutput.includes(READER_SUITE.ThinkingSailResearch), false);
+    assert.equal(withoutThinkingOutput.includes(ReplyLogReader.Settings.ThinkingLabel), false);
+    assert.ok(withoutThinkingOutput.includes(READER_SUITE.ExpectedSailResearchTokensSuffix));
+
+    const withThinkingOutput = runReadRepliesCli(workDir, [
+      ReplyLogReader.Settings.Flags.Dir,
+      logDir,
+      ReplyLogReader.Settings.Flags.CampaignShort,
+      READER_SUITE.CampaignAlphaShortId,
+      ReplyLogReader.Settings.Flags.Thinking,
+    ]);
+    assert.ok(withThinkingOutput.includes(READER_SUITE.ThinkingSailResearch));
+    assert.ok(withThinkingOutput.includes(ReplyLogReader.Settings.ThinkingLabel));
+    assert.ok(withThinkingOutput.includes(READER_SUITE.ExpectedSailResearchTokensSuffix));
   });
 });

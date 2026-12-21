@@ -11,7 +11,18 @@ Primary workspace rules live in `/var/www/demo_stuff/AGENTS.md`; where they diff
 ## Code & Verification Guardrails
 
 - **`PlainObjectCheck` vs. `TypeError` law:** `src/store/PlainObjectCheck.mjs` throws `RangeError` on unknown keys. When enforcing the root Security law (`reject unknown config or option keys loudly (TypeError)`), validate plain objects and unknown keys with explicit `TypeError` (following `CampaignKnowledgeDomains.collect` / `ScribeRepairFeedback.#assertPlainOptions`).
-- **Cross-suite check before adversarial review:** Whenever a task changes a shared Scribe, knowledge, or engine contract, run sibling integration suites (`tests/http.test.mjs`, `tests/book-pass.test.mjs`, `tests/stage5-hooks-lorebook-engine.test.mjs`, `tests/ui.test.mjs`) in addition to the task's targeted unit tests before dispatching the reviewer.
+- **Real-shape regression fixtures:** Every plan task must include at least one breaking test shaped from real `local/reply-logs/` payloads or multi-scene campaign scale (not toy 2-fact mocks), plus explicit Solo vs. Ensemble and rollback/regenerate coverage whenever the task touches turn, scene, or memory state.
+- **Bounded serial cross-suite check before adversarial review:** Run the task's target test files and, whenever a task changes a shared Scribe, knowledge, store, HTTP, or engine contract, the sibling integration suites (`tests/http.test.mjs`, `tests/book-pass.test.mjs`, `tests/stage5-hooks-lorebook-engine.test.mjs`, `tests/ui.test.mjs`, plus any affected sibling suite) **one file at a time** under `NODE_OPTIONS=--max-old-space-size=600 prlimit --as=3000000000 timeout -s KILL 120 node --test tests/<file>` after `audit-js-diff.mjs` reports 0 hits; hand that output to the reviewer (never run parallel `npm test` across the full `tests/` tree). For UI tasks, verify the real flow in a browser against a scratch DB copy before declaring the task commit-ready.
+
+## Execution Loop & Model Routing
+
+- **Gemini model routing by seat (Antigravity):**
+  - **Orchestrator (main session):** `Gemini Neon (High)`.
+  - **Adversarial gates (spec builder-check, plan review, code review):** `Gemini Carbon (High)`.
+  - **Implementer subagents:** `Gemini Neon (Medium)` or `Gemini Neon (High)` for engine, store, `Scribe*`, `Pedant`, `BookPass`, or multi-file tasks; `Gemini Helium (High)` for tightly specified mechanical tasks (CSS, contained UI wiring, straightforward tests). Do not use `Gemini Hydrogen` on `worlds`.
+  - **Codebase and log scouting (`research`):** `Gemini Helium`.
+- **Mandatory adversarial plan review before Task 1:** Any plan touching `SqliteStore`, `TurnEngine`, `Scribe*`, `BookPass`, `Pedant`, `Router`, or `InspectorDrawer` must pass an adversarial `Gemini Carbon (High)` review before Task 1 is dispatched, checking the full `Producer -> Consumer -> Persistence/Rollback -> UI -> Verification` seam matrix and exact line/test references.
+- **Short sessions:** Keep one session per design/plan and start a fresh session (or `/compact`) per wave or complex task so context does not drift and ledgers stay synced with every commit.
 
 ## Gameplay Findings & Structured World State
 

@@ -48,6 +48,8 @@ export class ReplyLogReader {
     SamplingUnavailable: 'sampling=-',
     TokensUnavailable: 'tok=-',
     TokensUnit: ' tok',
+    ThinkingTokensPrefix: ' think=',
+    ProviderPrefix: ' via ',
     DurationUnit: 'ms',
     UsdPrefix: '$',
     ZeroUsdLabel: '$0.0000',
@@ -109,6 +111,7 @@ export class ReplyLogReader {
     ThoughtsTag: '[thoughts] ',
     NextTag: '[next] ',
     RawLabel: 'Reply:',
+    ThinkingLabel: 'Thinking:',
     PromptsLabel: 'Prompts:',
     PedantLabel: 'Pedant: ',
     ScribeLabel: 'Scribe: ',
@@ -153,6 +156,12 @@ export class ReplyLogReader {
       Boolean: 'boolean',
       Number: 'number',
     }),
+    FormatTimelineOptionKeys: Object.freeze([
+      'markdown',
+      'includeRaw',
+      'includePrompts',
+      'includeThinking',
+    ]),
     Columns: Object.freeze({
       ShortId: 'Short ID',
       Title: 'Title',
@@ -183,6 +192,7 @@ export class ReplyLogReader {
       Errors: '--errors',
       Raw: '--raw',
       Prompts: '--prompts',
+      Thinking: '--thinking',
       Markdown: '--md',
       Json: '--json',
       AllBackups: '--all-backups',
@@ -203,6 +213,7 @@ export class ReplyLogReader {
       '  --errors                      Keep only failed, truncated, retried, or warning entries',
       '  --raw                         Include full model reply text',
       '  --prompts                     Include logged requestMessages',
+      '  --thinking                    Include the logged hidden thinking of a call',
       '  --md                          Format output as Markdown',
       '  --json                        Output structured JSON',
       '  --all-backups                 Include rotated .jsonl.N backup files',
@@ -212,6 +223,8 @@ export class ReplyLogReader {
     ].join('\n'),
     Messages: Object.freeze({
       OptionsNotObject: 'ReplyLogReader options must be a plain object.',
+      OptionsSymbols: 'ReplyLogReader options must not contain symbol keys.',
+      UnknownOptionKeyPrefix: 'Unknown ReplyLogReader option: ',
       InvalidLogDir: 'ReplyLogReader logDir must be a string.',
       EmptyLogDir: 'ReplyLogReader logDir must not be empty.',
       InvalidCampaignId: 'campaignId must be null or a non-empty string.',
@@ -638,7 +651,7 @@ export class ReplyLogReader {
 
   /**
    * @param {Readonly<{campaign?: Readonly<Record<string, unknown>> | null, entries: readonly Readonly<Record<string, unknown>>[], backupFileCount?: number, corruptLineCount?: number, includeBackups?: boolean}>} queryResult
-   * @param {{markdown?: boolean, includeRaw?: boolean, includePrompts?: boolean}} [options]
+   * @param {{markdown?: boolean, includeRaw?: boolean, includePrompts?: boolean, includeThinking?: boolean}} [options]
    * @returns {string}
    * @throws {TypeError}
    */
@@ -647,15 +660,21 @@ export class ReplyLogReader {
     if (!Array.isArray(queryResult.entries)) {
       throw new TypeError(ReplyLogReader.Settings.Messages.InvalidQueryResult);
     }
-    ReplyLogReader.#validatePlainObject(options, ReplyLogReader.Settings.Messages.OptionsNotObject);
+    ReplyLogReader.#validatePlainObject(
+      options,
+      ReplyLogReader.Settings.Messages.OptionsNotObject,
+      ReplyLogReader.Settings.FormatTimelineOptionKeys,
+    );
     const {
       markdown = false,
       includeRaw = false,
       includePrompts = false,
+      includeThinking = false,
     } = options;
     ReplyLogReader.#validateBoolean(markdown, ReplyLogReader.Settings.Messages.InvalidBooleanOption);
     ReplyLogReader.#validateBoolean(includeRaw, ReplyLogReader.Settings.Messages.InvalidBooleanOption);
     ReplyLogReader.#validateBoolean(includePrompts, ReplyLogReader.Settings.Messages.InvalidBooleanOption);
+    ReplyLogReader.#validateBoolean(includeThinking, ReplyLogReader.Settings.Messages.InvalidBooleanOption);
 
     const settings = ReplyLogReader.Settings;
     const lines = [];
@@ -830,7 +849,8 @@ export class ReplyLogReader {
 
           for (const call of calls) {
             const hasCallError = typeof call.errorMessage === settings.TypeNames.String && call.errorMessage.length > settings.Zero;
-            if (!hasCallError && !includeRaw && !includePrompts) {
+            const hasThinking = ReplyLogReader.#hasThinking(call);
+            if (!hasCallError && !includeRaw && !includePrompts && !(includeThinking && hasThinking)) {
               continue;
             }
             const stageLabel = ReplyLogReader.#formatEnumLabel(SpendStage, call.stage);
@@ -850,6 +870,13 @@ export class ReplyLogReader {
               lines.push(rawFence);
               lines.push(rawText);
               lines.push(rawFence);
+            }
+            if (includeThinking && hasThinking) {
+              const thinkingFence = ReplyLogReader.#fenceForText(call.reasoning);
+              lines.push(settings.ThinkingLabel);
+              lines.push(thinkingFence);
+              lines.push(call.reasoning);
+              lines.push(thinkingFence);
             }
             if (includePrompts) {
               if (!Array.isArray(call.requestMessages)) {
@@ -887,6 +914,9 @@ export class ReplyLogReader {
                 : settings.EmptyReplyLabel;
               lines.push(`${settings.IndentFour}${settings.RawLabel} ${rawText}`);
             }
+            if (includeThinking && ReplyLogReader.#hasThinking(call)) {
+              lines.push(`${settings.IndentFour}${settings.ThinkingLabel} ${call.reasoning}`);
+            }
             if (includePrompts) {
               if (!Array.isArray(call.requestMessages)) {
                 lines.push(`${settings.IndentFour}${settings.PromptsLabel} ${settings.PromptsNotLoggedLabel}`);
@@ -913,7 +943,7 @@ export class ReplyLogReader {
 
   /**
    * @param {readonly string[]} argv
-   * @returns {Readonly<{help: boolean, dir: string | null, campaign: string | null, turn: string | null, last: number | null, stages: ReadonlySet<string> | null, actions: ReadonlySet<string> | null, character: string | null, errorsOnly: boolean, raw: boolean, prompts: boolean, markdown: boolean, json: boolean, includeBackups: boolean}>}
+   * @returns {Readonly<{help: boolean, dir: string | null, campaign: string | null, turn: string | null, last: number | null, stages: ReadonlySet<string> | null, actions: ReadonlySet<string> | null, character: string | null, errorsOnly: boolean, raw: boolean, prompts: boolean, thinking: boolean, markdown: boolean, json: boolean, includeBackups: boolean}>}
    * @throws {TypeError | RangeError}
    */
   static parseArgs(argv) {
@@ -945,6 +975,7 @@ export class ReplyLogReader {
       flags.Errors,
       flags.Raw,
       flags.Prompts,
+      flags.Thinking,
       flags.Markdown,
       flags.Json,
       flags.AllBackups,
@@ -978,6 +1009,7 @@ export class ReplyLogReader {
     let errorsOnly = false;
     let raw = false;
     let prompts = false;
+    let thinking = false;
     let markdown = false;
     let json = false;
     let includeBackups = false;
@@ -1005,6 +1037,8 @@ export class ReplyLogReader {
         raw = true;
       } else if (canonical === flags.Prompts) {
         prompts = true;
+      } else if (canonical === flags.Thinking) {
+        thinking = true;
       } else if (canonical === flags.Markdown) {
         markdown = true;
       } else if (canonical === flags.Json) {
@@ -1061,6 +1095,7 @@ export class ReplyLogReader {
       errorsOnly,
       raw,
       prompts,
+      thinking,
       markdown,
       json,
       includeBackups,
@@ -1354,16 +1389,31 @@ export class ReplyLogReader {
   /**
    * @param {unknown} value
    * @param {string} errorMessage
+   * @param {readonly string[] | null} [allowedKeys]
    * @returns {void}
    * @throws {TypeError}
    */
-  static #validatePlainObject(value, errorMessage) {
+  static #validatePlainObject(value, errorMessage, allowedKeys = null) {
     if (
       value === null
       || typeof value !== ReplyLogReader.Settings.TypeNames.Object
       || Array.isArray(value)
     ) {
       throw new TypeError(errorMessage);
+    }
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) {
+      throw new TypeError(errorMessage);
+    }
+    if (allowedKeys !== null) {
+      if (Object.getOwnPropertySymbols(value).length > ReplyLogReader.Settings.Zero) {
+        throw new TypeError(ReplyLogReader.Settings.Messages.OptionsSymbols);
+      }
+      for (const key of Object.keys(value)) {
+        if (!allowedKeys.includes(key)) {
+          throw new TypeError(`${ReplyLogReader.Settings.Messages.UnknownOptionKeyPrefix}${key}`);
+        }
+      }
     }
   }
 
@@ -1550,6 +1600,15 @@ export class ReplyLogReader {
 
   /**
    * @param {Readonly<Record<string, unknown>>} call
+   * @returns {boolean}
+   */
+  static #hasThinking(call) {
+    return typeof call.reasoning === ReplyLogReader.Settings.TypeNames.String
+      && call.reasoning.length > ReplyLogReader.Settings.Zero;
+  }
+
+  /**
+   * @param {Readonly<Record<string, unknown>>} call
    * @returns {string[]}
    */
   static #formatCallCells(call) {
@@ -1581,6 +1640,12 @@ export class ReplyLogReader {
       if (typeof call.usage.costUsd === settings.TypeNames.Number && Number.isFinite(call.usage.costUsd)) {
         costCell = ReplyLogReader.#formatUsd(call.usage.costUsd);
       }
+    }
+    if (typeof call.reasoningTokens === settings.TypeNames.Number && Number.isFinite(call.reasoningTokens)) {
+      tokensCell = `${tokensCell}${settings.ThinkingTokensPrefix}${call.reasoningTokens}`;
+    }
+    if (typeof call.provider === settings.TypeNames.String && call.provider.length > settings.Zero) {
+      tokensCell = `${tokensCell}${settings.ProviderPrefix}${call.provider}`;
     }
 
     const durationCell = typeof call.durationMs === settings.TypeNames.Number

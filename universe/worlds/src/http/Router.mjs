@@ -1,6 +1,7 @@
   import fs from 'node:fs';
 import { WorldsConfig } from '../config.mjs';
 import { CampaignTypeProfile } from '../engine/CampaignTypeProfile.mjs';
+import { FlashbackDraft } from '../engine/FlashbackDraft.mjs';
 import { PlayerMessageReader } from '../engine/PlayerMessageReader.mjs';
 import { PlayerBeatKind } from '../engine/enums/PlayerBeatKind.mjs';
 import { TurnEngine } from '../engine/TurnEngine.mjs';
@@ -21,6 +22,7 @@ import { CampaignModelSettings } from '../store/CampaignModelSettings.mjs';
 import { CardEntryRules } from '../store/CardEntryRules.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
 import { CharacterTemplate } from '../store/CharacterTemplate.mjs';
+import { ConflictError } from '../store/ConflictError.mjs';
 import { EncounterConfig } from '../store/EncounterConfig.mjs';
 import { LibraryStore } from '../store/LibraryStore.mjs';
 import { RuleDefaults } from '../store/RuleDefaults.mjs';
@@ -463,7 +465,7 @@ export class Router {
   static #Turn = Object.freeze({
     Segment: 'turns',
     PreviewSegment: 'preview',
-    PreviewKeys: Object.freeze(['text']),
+    PreviewKeys: Object.freeze(['text', 'flashbackDraft']),
     CreateKeys: Object.freeze(['text', 'mode', 'oocNudge', 'continueScene', 'includePlayer']),
     NarrationKey: 'narration',
     NarrationRemovedMessage: 'The narration field has been removed. Use @: lines in text instead.',
@@ -504,7 +506,9 @@ export class Router {
     Segment: 'muse',
     RepliesSegment: 'replies',
     RepliesLabel: 'museReplies',
-    NoKeys: Object.freeze([]),
+    RepliesKeys: Object.freeze(['flashbackDraft']),
+    FlashbackSuggestEventDisabled: 'Story event suggestions are disabled during a flashback.',
+    FlashbackPlayerAbsentRepliesDisabled: 'The player character is not in this flashback and cannot suggest replies.',
     AvailabilityOptions: Object.freeze({
       slots: Object.freeze([CampaignModelSettings.Settings.SlotNames.Muse]),
       includeOverrides: false,
@@ -3412,8 +3416,9 @@ export class Router {
           if (typeof body.text !== 'string') {
             throw this.#createHttpError(400, Router.#Turn.TextTypeError);
           }
+          const flashbackDraft = body.flashbackDraft === undefined ? null : body.flashbackDraft;
           const preview = PlayerMessageReader.formatPreview(
-            this.#readCampaignPlayerMessage(campaign, body.text, TurnMode.Normal),
+            this.#readCampaignPlayerMessage(campaign, body.text, TurnMode.Normal, { flashbackDraft }),
           );
           this.#sendJson(response, 200, preview);
           return;
@@ -4331,6 +4336,9 @@ export class Router {
               throw this.#createHttpError(400, 'excludeThreadIds must contain non-empty strings.');
             }
           }
+          if (campaign.sceneState?.flashback !== null && campaign.sceneState?.flashback !== undefined) {
+            throw new ConflictError(Router.#Muse.FlashbackSuggestEventDisabled);
+          }
           this.#assertModelsAvailable(campaignId, Router.#Muse.AvailabilityOptions);
 
           const suggestion = await this.#withCampaignLock(campaignId, { exclusive: false }, async () => {
@@ -4360,7 +4368,35 @@ export class Router {
           }
           const campaign = this.#requireCampaign(campaignId);
           const body = await Security.readJsonBody(request, { allowEmpty: true });
-          this.#assertAllowedKeys(body, Router.#Muse.NoKeys, Router.#Muse.RepliesLabel);
+          this.#assertAllowedKeys(body, Router.#Muse.RepliesKeys, Router.#Muse.RepliesLabel);
+          const flashbackDraft = body.flashbackDraft === undefined ? null : body.flashbackDraft;
+          const activeFlashback = campaign.sceneState?.flashback ?? null;
+          if (flashbackDraft !== null || (activeFlashback !== null && campaign.campaignType !== CampaignType.Solo)) {
+            const characters = this.#scribeService.listAllCharacters(campaignId);
+            const player = campaign.playerCharacterId
+              ? (characters.find((character) => character.id === campaign.playerCharacterId && !character.archived) ?? null)
+              : null;
+            if (flashbackDraft !== null) {
+              const resolvedDraft = FlashbackDraft.resolve({
+                rawDraft: flashbackDraft,
+                campaign,
+                characters,
+              });
+              if (
+                campaign.campaignType !== CampaignType.Solo &&
+                player !== null &&
+                !resolvedDraft.castIds.includes(player.id)
+              ) {
+                throw new ConflictError(Router.#Muse.FlashbackPlayerAbsentRepliesDisabled);
+              }
+            } else if (player !== null) {
+              const activePresentIds = Array.isArray(campaign.sceneState.presentIds) ? campaign.sceneState.presentIds : [];
+              const activeRemoteIds = Array.isArray(campaign.sceneState.remoteIds) ? campaign.sceneState.remoteIds : [];
+              if (!activePresentIds.includes(player.id) && !activeRemoteIds.includes(player.id)) {
+                throw new ConflictError(Router.#Muse.FlashbackPlayerAbsentRepliesDisabled);
+              }
+            }
+          }
           this.#assertModelsAvailable(campaignId, Router.#Muse.AvailabilityOptions);
 
           const result = await this.#withCampaignLock(campaignId, { exclusive: false }, async () => {
@@ -4370,6 +4406,7 @@ export class Router {
               }
               return await this.#museService.suggestPlayerReplies({
                 campaignId,
+                flashbackDraft,
                 signal,
               });
             });
@@ -6207,30 +6244,57 @@ export class Router {
    * @param {object} campaign
    * @param {string} text
    * @param {string} mode
+   * @param {{flashbackDraft?: unknown}} [options]
    * @returns {Readonly<{mode: string, beats: ReadonlyArray<Readonly<{kind: string, speakerType: string, characterId: string | null, speakerName: string, text: string, explicit: boolean}>>}>}
-   * @throws {TypeError | RangeError}
+   * @throws {TypeError | RangeError | ConflictError}
    */
-  #readCampaignPlayerMessage(campaign, text, mode) {
+  #readCampaignPlayerMessage(campaign, text, mode, options = {}) {
+    const { flashbackDraft = null } = options;
     const characters = this.#scribeService.listAllCharacters(campaign.id);
     const player = campaign.playerCharacterId
       ? (characters.find((character) => character.id === campaign.playerCharacterId && !character.archived) ?? null)
       : null;
-    const activeEncounterNpcs = CampaignTypeProfile.for(campaign.campaignType).usesEncounterNpcs
-      ? this.#store
-          .listAllEncounterNpcs(campaign.id)
-          .filter((npc) => npc.presence !== EncounterNpcPresence.Departed)
-      : [];
+    let resolvedDraft = null;
+    let presentIds = campaign.sceneState.presentIds;
+    let remoteIds = campaign.sceneState.remoteIds;
+    let activeEncounterNpcs = [];
+    if (flashbackDraft !== null) {
+      resolvedDraft = FlashbackDraft.resolve({
+        rawDraft: flashbackDraft,
+        campaign,
+        characters,
+      });
+      presentIds = resolvedDraft.castIds;
+      remoteIds = [];
+    } else if (CampaignTypeProfile.for(campaign.campaignType).usesEncounterNpcs) {
+      activeEncounterNpcs = this.#store
+        .listAllEncounterNpcs(campaign.id)
+        .filter((npc) => npc.presence !== EncounterNpcPresence.Departed);
+    }
     const parsed = PlayerMessageReader.read({
       text,
       player,
       cast: characters,
-      presentIds: campaign.sceneState.presentIds,
-      remoteIds: campaign.sceneState.remoteIds,
+      presentIds,
+      remoteIds,
       activeEncounterNpcs,
       mode,
     });
-    if (campaign.sceneState?.flashback === null || campaign.sceneState?.flashback === undefined) {
+    const inEffectiveFlashback =
+      (campaign.sceneState?.flashback !== null && campaign.sceneState?.flashback !== undefined) ||
+      resolvedDraft !== null;
+    if (!inEffectiveFlashback) {
       return parsed;
+    }
+    const effectiveParticipantIds = resolvedDraft !== null
+      ? resolvedDraft.castIds
+      : [...campaign.sceneState.presentIds, ...campaign.sceneState.remoteIds];
+    if (
+      player !== null &&
+      !effectiveParticipantIds.includes(player.id) &&
+      parsed.beats.some((beat) => !beat.explicit && beat.kind === PlayerBeatKind.Player)
+    ) {
+      throw new RangeError(TurnEngine.Settings.FlashbackPlayerAbsentBareInputError);
     }
     return Object.freeze({
       mode: parsed.mode,

@@ -137,6 +137,13 @@ const Suite = Object.freeze({
     ContinueButton: '#composer-continue-btn',
     IncludeMe: '#composer-include-me',
     SuggestReplies: '#composer-suggest-replies-btn',
+    SuggestEvent: '#composer-suggest-event-btn',
+    PreviewToggle: '#composer-preview-toggle',
+    PreviewBox: '#composer-preview',
+    OocInput: '#composer-ooc-input',
+    ReplyOptions: '#composer-reply-options',
+    ReplyOptionsDismiss: '#composer-reply-options-dismiss',
+    EventSuggestion: '#composer-event-suggestion',
     ComposerText: '#composer-text-input',
     RibbonEndBtn: '#scene-ribbon-end-flashback-btn',
     RibbonShowBtn: '#scene-ribbon-show-scene-btn',
@@ -145,6 +152,8 @@ const Suite = Object.freeze({
     SceneDivider: '.scene-divider',
     SceneChangePill: '.scene-change-pill',
     TurnCard: '.turn-card',
+    BeatRow: '.beat-row',
+    BeatText: '.beat-text',
     SuspendedSummary: '.inspector-suspended-summary',
     NowEditSceneBtn: '#now-edit-scene-btn',
     NowShowSceneBtn: '#now-show-scene-btn',
@@ -263,6 +272,7 @@ const Suite = Object.freeze({
   Copy: Object.freeze({
     Encounter: 'Encounter',
     Send: 'Send',
+    StartAndSend: 'Start & Send',
     StartFlashback: 'Start flashback',
     StartingFlashback: 'Starting flashback...',
     Cancel: 'Cancel',
@@ -281,12 +291,35 @@ const Suite = Object.freeze({
     ListeningFrostTaryn: 'Listening: Frost Stormcrown, Taryn',
     SoloListeningGorr: 'Active NPCs: Gorr the Red',
     NpcOnlyCue: 'Frost Stormcrown is not in this flashback — use @: narration, @Name: lines, or Go on..., or click End flashback to comment in the present.',
+    DraftNpcOnlyCue: 'Frost Stormcrown is not selected in Cast in flashback — use @: narration, @Name: lines, or Go on..., or check them above / click Cancel.',
+    EmptyFlashbackWarning: 'Write a message before sending, or click Go on....',
     DayOneAfternoon: 'Day 1 · Afternoon',
     PausedHooksPhrase: 'paused during a flashback',
     BridgeText: 'Frost finishes his story in the vault.',
     FlashbackUserText: '@Yeralina: The seal will not hold.',
     FlashbackAssistantText: 'The courtyard stones tremble beneath the seal.',
     PresentAssistantText: 'Cold light filters through the vault glass.',
+    GalleryLocation: 'The Summer Home Gallery',
+    GalleryEra: 'Year 3452 — Winter Solstice',
+    GalleryMultiBeatText: '@: Snow gathers on the gallery sill.\n@Yeralina Stillspire: You came back for the ledger.',
+    GalleryNarrationBeatText: 'Snow gathers on the gallery sill.',
+    GalleryOocNudge: 'Have Yeralina react directly instead of holding silent.',
+    OocToggleLabel: 'OOC Nudge',
+    StaleAlertMessage: 'Stale top-level warning',
+    PreviewSpeakerYeralina: 'Yeralina Stillspire',
+    PreviewBeatText: 'You came back for the ledger.',
+    PreviewErrorMessage: 'Preview failed on stale draft',
+    ReplyLabelOne: 'Direct',
+    ReplyTextOne: 'I kept my word.',
+    StaleReplyLabel: 'Stale',
+    StaleReplyText: 'Stale reply option.',
+    EventThreadId: 'thread-1',
+    EventThreadTitle: 'The Broken Seal',
+    EventSuggestionText: 'A courier arrives with a cracked wax seal.',
+    UnknownOptionKey: 'bogusOption',
+    SymbolKeyName: 'extraKey',
+    PreviewEndpointPath: '/api/campaigns/camp-fb-1/turns/preview',
+    RepliesEndpointPath: '/api/campaigns/camp-fb-1/muse/replies',
   }),
   Api: Object.freeze({
     GetHealth: 'GET /api/health',
@@ -330,6 +363,9 @@ const Suite = Object.freeze({
     ProtocolPath: '/api/campaigns/camp-fb-1/protocol',
     StatusOkText: 'ok',
     SyncLocalOnly: 'local_only',
+    UnexpectedRequestPrefix: 'Unexpected request: ',
+    SseMime: 'text/event-stream',
+    SseDoneEvent: 'event: done\ndata: {}\n\n',
   }),
   Tab: Object.freeze({
     Scene: 'scene',
@@ -1925,5 +1961,1002 @@ describe('Flashback Mode Frontend UI', () => {
     assert.equal(findButton(composerEl, Suite.Copy.Send).disabled, false);
 
     app.destroy();
+  });
+
+  it('ComposerBar auto-starts open flashback on Start & Send and Enter, validates Location *, preserves draft on error, and blocks dispatchEvent bypasses while submitting', async () => {
+    const { documentRef } = createFakeDomEnvironment();
+    const container = documentRef.createElement(Suite.Tag.Div);
+    documentRef.body.append(container);
+
+    const sentPayloads = [];
+    const startPayloads = [];
+    const previewCalls = [];
+    const replyCalls = [];
+    const eventCalls = [];
+    let startBehavior = null;
+
+    const composer = new ComposerBar({
+      container,
+      documentRef,
+      onSend: (payload) => {
+        sentPayloads.push(payload);
+      },
+      onStop: () => {},
+      onPreview: async (text, opts) => {
+        previewCalls.push({ text, opts });
+        return {
+          mode: Suite.TurnModeNormal,
+          beats: [{ kind: ComposerBar.BeatKind.WalkOn, speakerName: Suite.Copy.PreviewSpeakerYeralina, text: Suite.Copy.PreviewBeatText }],
+        };
+      },
+      onSuggestReplies: async (opts) => {
+        replyCalls.push(opts);
+        return { options: [{ label: Suite.Copy.ReplyLabelOne, text: Suite.Copy.ReplyTextOne }] };
+      },
+      onSuggestEvent: async (excludeIds) => {
+        eventCalls.push(excludeIds);
+        return {
+          threadId: Suite.Copy.EventThreadId,
+          threadTitle: Suite.Copy.EventThreadTitle,
+          text: Suite.Copy.EventSuggestionText,
+        };
+      },
+      onStartFlashback: async (payload) => {
+        startPayloads.push(payload);
+        if (startBehavior !== null) {
+          return await startBehavior(payload);
+        }
+        return true;
+      },
+    });
+
+    const characters = buildSampleCharacters();
+    const presentCampaign = buildSampleCampaign({ inFlashback: false });
+    composer.setCampaignActive(true);
+    composer.setFlashbackContext({ campaign: presentCampaign, characters, activeEncounterNpcs: [] });
+
+    await container.querySelector(Suite.Selector.SuggestEvent).dispatchEvent(Suite.Event.Click);
+    assert.equal(eventCalls.length, Suite.One);
+    assert.equal(container.querySelector(Suite.Selector.EventSuggestion).classList.contains(Suite.Class.Hidden), false);
+
+    await container.querySelector(Suite.Selector.FlashbackToggle).dispatchEvent(Suite.Event.Click);
+    assert.equal(container.querySelector(Suite.Selector.EventSuggestion).classList.contains(Suite.Class.Hidden), true);
+    assert.equal(container.querySelector(Suite.Selector.SuggestEvent).disabled, true);
+    assert.equal(findButton(container, Suite.Copy.Encounter).disabled, true);
+    const startAndSendBtn = findButton(container, Suite.Copy.StartAndSend);
+    assert.equal(startAndSendBtn.disabled, false);
+
+    await container.querySelector(Suite.Selector.SuggestEvent).dispatchEvent(Suite.Event.Click);
+    assert.equal(eventCalls.length, Suite.One);
+
+    await startAndSendBtn.dispatchEvent(Suite.Event.Click);
+    const topAlert = container.querySelector(Suite.Selector.InlineAlert);
+    assert.ok(topAlert.textContent.includes(Suite.Copy.EmptyFlashbackWarning));
+    assert.equal(startPayloads.length, Suite.Zero);
+    assert.equal(sentPayloads.length, Suite.Zero);
+
+    const textarea = container.querySelector(Suite.Selector.ComposerText);
+    const oocInput = container.querySelector(Suite.Selector.OocInput);
+    textarea.value = Suite.Copy.GalleryMultiBeatText;
+    await textarea.dispatchEvent(Suite.Event.Input);
+    oocInput.value = Suite.Copy.GalleryOocNudge;
+    composer.setAlert(Suite.Copy.StaleAlertMessage);
+
+    await startAndSendBtn.dispatchEvent(Suite.Event.Click);
+    assert.equal(startPayloads.length, Suite.Zero);
+    assert.equal(sentPayloads.length, Suite.Zero);
+    assert.equal(topAlert.classList.contains(Suite.Class.Hidden), true);
+    const panel = container.querySelector(Suite.Selector.FlashbackPanel);
+    const invalidLoc = panel.querySelector(Suite.Selector.FlashbackLocation);
+    assert.equal(invalidLoc.getAttribute(Suite.Attr.AriaInvalid), Suite.Attr.True);
+    assert.equal(documentRef.activeElement, invalidLoc);
+    assert.equal(textarea.value, Suite.Copy.GalleryMultiBeatText);
+    assert.equal(oocInput.value, Suite.Copy.GalleryOocNudge);
+
+    const eraInput = panel.querySelector(Suite.Selector.FlashbackEra);
+    eraInput.value = Suite.Copy.GalleryEra;
+    await eraInput.dispatchEvent(Suite.Event.Input);
+    invalidLoc.value = Suite.Copy.GalleryLocation;
+    await invalidLoc.dispatchEvent(Suite.Event.Input);
+
+    startBehavior = async () => {
+      throw new Error(Suite.FlashbackStartFailed);
+    };
+    await startAndSendBtn.dispatchEvent(Suite.Event.Click);
+    assert.equal(startPayloads.length, Suite.One);
+    assert.equal(sentPayloads.length, Suite.Zero);
+    assert.equal(panel.classList.contains(Suite.Class.Hidden), false);
+    assert.ok(panel.textContent.includes(Suite.FlashbackStartFailed));
+    assert.equal(textarea.value, Suite.Copy.GalleryMultiBeatText);
+    assert.equal(oocInput.value, Suite.Copy.GalleryOocNudge);
+
+    await container.querySelector(Suite.Selector.SuggestReplies).dispatchEvent(Suite.Event.Click);
+    assert.equal(replyCalls.length, Suite.One);
+    assert.equal(container.querySelector(Suite.Selector.ReplyOptions).classList.contains(Suite.Class.Hidden), false);
+
+    let releaseStart = null;
+    startBehavior = async () => {
+      await new Promise((resolve) => {
+        releaseStart = resolve;
+      });
+      return true;
+    };
+    const sendPromise = startAndSendBtn.dispatchEvent(Suite.Event.Click);
+    assert.equal(startAndSendBtn.disabled, true);
+    assert.equal(startAndSendBtn.textContent, Suite.Copy.StartingFlashback);
+    assert.equal(startAndSendBtn.classList.contains(Suite.Class.Loading), true);
+
+    await container.querySelector(Suite.Selector.PreviewToggle).dispatchEvent(Suite.Event.Click);
+    await container.querySelector(Suite.Selector.ContinueButton).dispatchEvent(Suite.Event.Click);
+    await container.querySelector(Suite.Selector.SuggestReplies).dispatchEvent(Suite.Event.Click);
+    await container.querySelector(Suite.Selector.SuggestEvent).dispatchEvent(Suite.Event.Click);
+    await findButton(container, Suite.Copy.Encounter).dispatchEvent(Suite.Event.Click);
+    await textarea.dispatchEvent(Suite.Event.Keydown, { key: Suite.Key.Enter, shiftKey: false });
+    assert.equal(previewCalls.length, Suite.Zero);
+    assert.equal(replyCalls.length, Suite.One);
+    assert.equal(eventCalls.length, Suite.One);
+    assert.equal(sentPayloads.length, Suite.Zero);
+
+    releaseStart();
+    await sendPromise;
+    await new Promise((resolve) => setTimeout(resolve, Suite.Zero));
+    assert.equal(panel.classList.contains(Suite.Class.Hidden), true);
+    assert.equal(sentPayloads.length, Suite.One);
+    assert.equal(sentPayloads[Suite.Zero].text, Suite.Copy.GalleryMultiBeatText);
+    assert.equal(sentPayloads[Suite.Zero].mode, Suite.TurnModeNormal);
+    assert.equal(sentPayloads[Suite.Zero].oocNudge, Suite.Copy.GalleryOocNudge);
+
+    startBehavior = async () => true;
+    await container.querySelector(Suite.Selector.FlashbackToggle).dispatchEvent(Suite.Event.Click);
+    const locForEnter = panel.querySelector(Suite.Selector.FlashbackLocation);
+    locForEnter.value = Suite.Copy.GalleryLocation;
+    await locForEnter.dispatchEvent(Suite.Event.Input);
+    textarea.value = Suite.Copy.GalleryMultiBeatText;
+    await textarea.dispatchEvent(Suite.Event.Input);
+    await textarea.dispatchEvent(Suite.Event.Keydown, { key: Suite.Key.Enter, shiftKey: false });
+    await new Promise((resolve) => setTimeout(resolve, Suite.Zero));
+    assert.equal(startPayloads.length, Suite.Three);
+    assert.equal(sentPayloads.length, Suite.Two);
+    assert.equal(sentPayloads[Suite.One].oocNudge, Suite.Copy.GalleryOocNudge);
+  });
+
+  it('ComposerBar syncs draft NPC-only cue, Go on... auto-start, Solo parity, and setStreaming(true) cleanup', async () => {
+    const { documentRef } = createFakeDomEnvironment();
+    const container = documentRef.createElement(Suite.Tag.Div);
+    documentRef.body.append(container);
+
+    const sentPayloads = [];
+    const startPayloads = [];
+
+    const composer = new ComposerBar({
+      container,
+      documentRef,
+      onSend: (payload) => {
+        sentPayloads.push(payload);
+      },
+      onStop: () => {},
+      onPreview: async () => ({
+        mode: Suite.TurnModeNormal,
+        beats: [{ kind: ComposerBar.BeatKind.Narration, speakerName: Suite.NarratorSpeakerName, text: Suite.NarrationInput }],
+      }),
+      onSuggestReplies: async () => ({ options: [{ label: Suite.Copy.ReplyLabelOne, text: Suite.Copy.ReplyTextOne }] }),
+      onStartFlashback: async (payload) => {
+        startPayloads.push(payload);
+        return true;
+      },
+    });
+
+    const characters = buildSampleCharacters();
+    const ensembleCampaign = buildSampleCampaign({ inFlashback: false });
+    composer.setCampaignActive(true);
+    composer.setFlashbackContext({ campaign: ensembleCampaign, characters, activeEncounterNpcs: [] });
+
+    await container.querySelector(Suite.Selector.FlashbackToggle).dispatchEvent(Suite.Event.Click);
+    const panel = container.querySelector(Suite.Selector.FlashbackPanel);
+    const cueEl = container.querySelector(Suite.Selector.FlashbackCue);
+    const includeMe = container.querySelector(Suite.Selector.IncludeMe);
+    const suggestRepliesBtn = container.querySelector(Suite.Selector.SuggestReplies);
+    const textarea = container.querySelector(Suite.Selector.ComposerText);
+
+    includeMe.checked = true;
+    const lysandraCheck = panel.querySelector(`${Suite.Selector.FlashbackCastPrefix}${Suite.LysandraId}`);
+    lysandraCheck.checked = true;
+    await lysandraCheck.dispatchEvent(Suite.Event.Change);
+    const frostCheck = panel.querySelector(`${Suite.Selector.FlashbackCastPrefix}${Suite.FrostId}`);
+    frostCheck.checked = false;
+    await frostCheck.dispatchEvent(Suite.Event.Change);
+
+    assert.equal(cueEl.classList.contains(Suite.Class.Hidden), false);
+    assert.equal(cueEl.textContent, Suite.Copy.DraftNpcOnlyCue);
+    assert.equal(includeMe.checked, false);
+    assert.equal(includeMe.disabled, true);
+    assert.equal(suggestRepliesBtn.disabled, true);
+
+    textarea.value = Suite.BarePlayerInput;
+    await textarea.dispatchEvent(Suite.Event.Input);
+    assert.equal(findButton(container, Suite.Copy.StartAndSend).disabled, true);
+
+    frostCheck.checked = true;
+    await frostCheck.dispatchEvent(Suite.Event.Change);
+    assert.equal(cueEl.classList.contains(Suite.Class.Hidden), true);
+    assert.equal(includeMe.disabled, false);
+    assert.equal(suggestRepliesBtn.disabled, false);
+    assert.equal(findButton(container, Suite.Copy.StartAndSend).disabled, false);
+
+    frostCheck.checked = false;
+    await frostCheck.dispatchEvent(Suite.Event.Change);
+    assert.equal(cueEl.classList.contains(Suite.Class.Hidden), false);
+
+    await panel.querySelector(Suite.Selector.FlashbackCancel).dispatchEvent(Suite.Event.Click);
+    assert.equal(cueEl.classList.contains(Suite.Class.Hidden), true);
+
+    await container.querySelector(Suite.Selector.FlashbackToggle).dispatchEvent(Suite.Event.Click);
+    const oocInput = container.querySelector(Suite.Selector.OocInput);
+    oocInput.value = Suite.Copy.GalleryOocNudge;
+    composer.setAlert(Suite.Copy.StaleAlertMessage);
+
+    await container.querySelector(Suite.Selector.ContinueButton).dispatchEvent(Suite.Event.Click);
+    assert.equal(startPayloads.length, Suite.Zero);
+    assert.equal(sentPayloads.length, Suite.Zero);
+    assert.equal(container.querySelector(Suite.Selector.InlineAlert).classList.contains(Suite.Class.Hidden), true);
+    assert.equal(documentRef.activeElement, panel.querySelector(Suite.Selector.FlashbackLocation));
+
+    const lysandraCheck2 = panel.querySelector(`${Suite.Selector.FlashbackCastPrefix}${Suite.LysandraId}`);
+    lysandraCheck2.checked = true;
+    await lysandraCheck2.dispatchEvent(Suite.Event.Change);
+    const frostCheck2 = panel.querySelector(`${Suite.Selector.FlashbackCastPrefix}${Suite.FrostId}`);
+    frostCheck2.checked = false;
+    await frostCheck2.dispatchEvent(Suite.Event.Change);
+
+    const locInput2 = panel.querySelector(Suite.Selector.FlashbackLocation);
+    locInput2.value = Suite.FlashbackLocation;
+    await locInput2.dispatchEvent(Suite.Event.Input);
+    await container.querySelector(Suite.Selector.ContinueButton).dispatchEvent(Suite.Event.Click);
+    assert.equal(startPayloads.length, Suite.One);
+    assert.equal(sentPayloads.length, Suite.One);
+    assert.equal(sentPayloads[Suite.Zero].continueScene, true);
+    assert.equal(sentPayloads[Suite.Zero].includePlayer, false);
+    assert.equal(sentPayloads[Suite.Zero].oocNudge, Suite.Copy.GalleryOocNudge);
+
+    await container.querySelector(Suite.Selector.FlashbackToggle).dispatchEvent(Suite.Event.Click);
+    textarea.value = Suite.NarrationInput;
+    await textarea.dispatchEvent(Suite.Event.Input);
+    await container.querySelector(Suite.Selector.PreviewToggle).dispatchEvent(Suite.Event.Click);
+    assert.ok(composer.getPreviewForText(Suite.NarrationInput) !== null);
+    const lysandraCheck3 = panel.querySelector(`${Suite.Selector.FlashbackCastPrefix}${Suite.LysandraId}`);
+    lysandraCheck3.checked = true;
+    await lysandraCheck3.dispatchEvent(Suite.Event.Change);
+    const frostCheck3 = panel.querySelector(`${Suite.Selector.FlashbackCastPrefix}${Suite.FrostId}`);
+    frostCheck3.checked = false;
+    await frostCheck3.dispatchEvent(Suite.Event.Change);
+    assert.equal(cueEl.classList.contains(Suite.Class.Hidden), false);
+    composer.setStreaming(true);
+    assert.equal(cueEl.classList.contains(Suite.Class.Hidden), true);
+    assert.equal(composer.getPreviewForText(Suite.NarrationInput), null);
+    composer.setStreaming(false);
+
+    const activeNpcOnlyCampaign = buildSampleCampaign({ inFlashback: true, presentIds: [Suite.LysandraId] });
+    composer.setFlashbackContext({ campaign: activeNpcOnlyCampaign, characters, activeEncounterNpcs: [] });
+    assert.equal(cueEl.classList.contains(Suite.Class.Hidden), false);
+    assert.equal(cueEl.textContent, Suite.Copy.NpcOnlyCue);
+
+    const soloCampaign = buildSampleCampaign({ inFlashback: false, campaignType: Suite.CampaignTypeSolo });
+    composer.setFlashbackContext({ campaign: soloCampaign, characters, activeEncounterNpcs: [] });
+    await container.querySelector(Suite.Selector.FlashbackToggle).dispatchEvent(Suite.Event.Click);
+    assert.equal(includeMe.disabled, false);
+    assert.equal(suggestRepliesBtn.disabled, false);
+    includeMe.checked = true;
+    const soloLoc = panel.querySelector(Suite.Selector.FlashbackLocation);
+    soloLoc.value = Suite.FlashbackLocation;
+    await soloLoc.dispatchEvent(Suite.Event.Input);
+    await container.querySelector(Suite.Selector.ContinueButton).dispatchEvent(Suite.Event.Click);
+    assert.equal(sentPayloads.length, Suite.Two);
+    assert.equal(sentPayloads[Suite.One].continueScene, true);
+    assert.equal(sentPayloads[Suite.One].includePlayer, true);
+  });
+
+  it('ComposerBar forwards flashbackDraft on Preview and Suggest my reply, clears on transitions, discards mid-flight stale responses, and prunes archived cast', async () => {
+    const { documentRef } = createFakeDomEnvironment();
+    const container = documentRef.createElement(Suite.Tag.Div);
+    documentRef.body.append(container);
+
+    const previewRequests = [];
+    const replyRequests = [];
+    const startPayloads = [];
+    let previewHandler = null;
+    let replyHandler = null;
+
+    const composer = new ComposerBar({
+      container,
+      documentRef,
+      onSend: () => {},
+      onStop: () => {},
+      onPreview: async (text, opts) => {
+        previewRequests.push({ text, flashbackDraft: opts.flashbackDraft });
+        if (previewHandler !== null) {
+          return await previewHandler(text, opts);
+        }
+        return {
+          mode: Suite.TurnModeNormal,
+          beats: [{ kind: ComposerBar.BeatKind.WalkOn, speakerName: Suite.Copy.PreviewSpeakerYeralina, text: Suite.Copy.PreviewBeatText }],
+        };
+      },
+      onSuggestReplies: async (opts) => {
+        replyRequests.push({ flashbackDraft: opts.flashbackDraft });
+        if (replyHandler !== null) {
+          return await replyHandler(opts);
+        }
+        return { options: [{ label: Suite.Copy.ReplyLabelOne, text: Suite.Copy.ReplyTextOne }] };
+      },
+      onStartFlashback: async (payload) => {
+        startPayloads.push(payload);
+        return true;
+      },
+    });
+
+    const characters = buildSampleCharacters();
+    const presentCampaign = buildSampleCampaign({ inFlashback: false });
+    composer.setCampaignActive(true);
+    composer.setFlashbackContext({ campaign: presentCampaign, characters, activeEncounterNpcs: [] });
+
+    await container.querySelector(Suite.Selector.FlashbackToggle).dispatchEvent(Suite.Event.Click);
+    const panel = container.querySelector(Suite.Selector.FlashbackPanel);
+    const eraInput = panel.querySelector(Suite.Selector.FlashbackEra);
+    eraInput.value = Suite.Copy.GalleryEra;
+    await eraInput.dispatchEvent(Suite.Event.Input);
+    const locInput = panel.querySelector(Suite.Selector.FlashbackLocation);
+    locInput.value = Suite.Copy.GalleryLocation;
+    await locInput.dispatchEvent(Suite.Event.Input);
+
+    const textarea = container.querySelector(Suite.Selector.ComposerText);
+    textarea.value = Suite.Copy.GalleryMultiBeatText;
+    await textarea.dispatchEvent(Suite.Event.Input);
+
+    await container.querySelector(Suite.Selector.PreviewToggle).dispatchEvent(Suite.Event.Click);
+    assert.equal(previewRequests.length, Suite.One);
+    assert.deepEqual(previewRequests[Suite.Zero].flashbackDraft, {
+      mode: FlashbackMode.Told,
+      povCharacterId: Suite.FrostId,
+      eraLabel: Suite.Copy.GalleryEra,
+      location: Suite.Copy.GalleryLocation,
+      castIds: [Suite.FrostId],
+    });
+    assert.ok(composer.getPreviewForText(Suite.Copy.GalleryMultiBeatText) !== null);
+
+    await container.querySelector(Suite.Selector.SuggestReplies).dispatchEvent(Suite.Event.Click);
+    assert.equal(replyRequests.length, Suite.One);
+    assert.deepEqual(replyRequests[Suite.Zero].flashbackDraft, previewRequests[Suite.Zero].flashbackDraft);
+    assert.equal(container.querySelector(Suite.Selector.ReplyOptions).classList.contains(Suite.Class.Hidden), false);
+
+    const lysandraCheck = panel.querySelector(`${Suite.Selector.FlashbackCastPrefix}${Suite.LysandraId}`);
+    lysandraCheck.checked = true;
+    await lysandraCheck.dispatchEvent(Suite.Event.Change);
+    assert.equal(composer.getPreviewForText(Suite.Copy.GalleryMultiBeatText), null);
+
+    let resolvePreview = null;
+    previewHandler = async () => await new Promise((resolve) => {
+      resolvePreview = resolve;
+    });
+    const previewBox = container.querySelector(Suite.Selector.PreviewBox);
+    const stalePreviewPromise = container.querySelector(Suite.Selector.PreviewToggle).dispatchEvent(Suite.Event.Click);
+    assert.equal(previewBox.classList.contains(Suite.Class.Loading), true);
+    eraInput.value = Suite.EraLabel;
+    await eraInput.dispatchEvent(Suite.Event.Input);
+    resolvePreview({
+      mode: Suite.TurnModeNormal,
+      beats: [{ kind: ComposerBar.BeatKind.WalkOn, speakerName: Suite.Copy.PreviewSpeakerYeralina, text: Suite.Copy.PreviewBeatText }],
+    });
+    await stalePreviewPromise;
+    assert.equal(previewBox.classList.contains(Suite.Class.Hidden), true);
+    assert.equal(previewBox.classList.contains(Suite.Class.Loading), false);
+    assert.equal(composer.getPreviewForText(Suite.Copy.GalleryMultiBeatText), null);
+
+    let rejectPreview = null;
+    previewHandler = async () => await new Promise((resolvePending, reject) => {
+      void resolvePending;
+      rejectPreview = reject;
+    });
+    const stalePreviewErrPromise = container.querySelector(Suite.Selector.PreviewToggle).dispatchEvent(Suite.Event.Click);
+    assert.equal(previewBox.classList.contains(Suite.Class.Loading), true);
+    eraInput.value = Suite.Copy.GalleryEra;
+    await eraInput.dispatchEvent(Suite.Event.Input);
+    rejectPreview(new Error(Suite.Copy.PreviewErrorMessage));
+    await stalePreviewErrPromise;
+    assert.equal(previewBox.classList.contains(Suite.Class.Hidden), true);
+    assert.equal(previewBox.classList.contains(Suite.Class.Loading), false);
+    previewHandler = null;
+
+    let resolveReplies = null;
+    replyHandler = async () => await new Promise((resolve) => {
+      resolveReplies = resolve;
+    });
+    await container.querySelector(Suite.Selector.ReplyOptionsDismiss).dispatchEvent(Suite.Event.Click);
+    const staleReplyPromise = container.querySelector(Suite.Selector.SuggestReplies).dispatchEvent(Suite.Event.Click);
+    locInput.value = Suite.EditedFlashbackLocation;
+    await locInput.dispatchEvent(Suite.Event.Input);
+    resolveReplies({ options: [{ label: Suite.Copy.StaleReplyLabel, text: Suite.Copy.StaleReplyText }] });
+    await staleReplyPromise;
+    await new Promise((resolve) => setTimeout(resolve, Suite.Zero));
+    assert.equal(container.querySelector(Suite.Selector.ReplyOptions).classList.contains(Suite.Class.Hidden), true);
+    assert.equal(container.querySelector(Suite.Selector.SuggestReplies).disabled, false);
+    replyHandler = null;
+
+    const povSelect = panel.querySelector(Suite.Selector.FlashbackPov);
+    povSelect.value = Suite.LysandraId;
+    await povSelect.dispatchEvent(Suite.Event.Change);
+    const tralliskaCheck = panel.querySelector(`${Suite.Selector.FlashbackCastPrefix}${Suite.TralliskaId}`);
+    tralliskaCheck.checked = true;
+    await tralliskaCheck.dispatchEvent(Suite.Event.Change);
+    await container.querySelector(Suite.Selector.PreviewToggle).dispatchEvent(Suite.Event.Click);
+    assert.ok(composer.getPreviewForText(Suite.Copy.GalleryMultiBeatText) !== null);
+
+    const archivedCharacters = characters.map((character) => (
+      character.id === Suite.LysandraId || character.id === Suite.TralliskaId
+        ? { ...character, archived: true }
+        : character
+    ));
+    composer.setFlashbackContext({
+      campaign: buildSampleCampaign({ inFlashback: false, presentIds: [Suite.FrostId, Suite.TarynId] }),
+      characters: archivedCharacters,
+      activeEncounterNpcs: [],
+    });
+    assert.equal(composer.getPreviewForText(Suite.Copy.GalleryMultiBeatText), null);
+    await panel.querySelector(Suite.Tag.Form).dispatchEvent(Suite.Event.Submit);
+    assert.equal(startPayloads.length, Suite.One);
+    assert.equal(startPayloads[Suite.Zero].povCharacterId, Suite.FrostId);
+    assert.deepEqual(startPayloads[Suite.Zero].castIds, [Suite.FrostId]);
+
+    const activeFlashbackCampaign = buildSampleCampaign({ inFlashback: true });
+    composer.setFlashbackContext({ campaign: activeFlashbackCampaign, characters, activeEncounterNpcs: [] });
+    await container.querySelector(Suite.Selector.PreviewToggle).dispatchEvent(Suite.Event.Click);
+    await container.querySelector(Suite.Selector.SuggestReplies).dispatchEvent(Suite.Event.Click);
+    assert.ok(composer.getPreviewForText(Suite.Copy.GalleryMultiBeatText) !== null);
+    assert.equal(container.querySelector(Suite.Selector.ReplyOptions).classList.contains(Suite.Class.Hidden), false);
+
+    composer.setFlashbackContext({ campaign: presentCampaign, characters, activeEncounterNpcs: [] });
+    assert.equal(composer.getPreviewForText(Suite.Copy.GalleryMultiBeatText), null);
+    assert.equal(container.querySelector(Suite.Selector.ReplyOptions).classList.contains(Suite.Class.Hidden), true);
+  });
+
+  it('ComposerBar and WorldsApp abort chained onSend on A -> B -> A campaign switch mid-startFlashback', async () => {
+    const { documentRef } = createFakeDomEnvironment();
+    const container = documentRef.createElement(Suite.Tag.Div);
+    documentRef.body.append(container);
+
+    const characters = buildSampleCharacters();
+    const campaignA = buildSampleCampaign({ id: Suite.CampaignId, title: Suite.CampaignTitle, inFlashback: false });
+    const campaignB = buildSampleCampaign({ id: Suite.CampaignTwoId, title: Suite.CampaignTwoTitle, inFlashback: false });
+
+    const sentPayloads = [];
+    let releaseStart = null;
+    const composer = new ComposerBar({
+      container,
+      documentRef,
+      onSend: (payload) => {
+        sentPayloads.push(payload);
+      },
+      onStop: () => {},
+      onStartFlashback: async () => {
+        await new Promise((resolve) => {
+          releaseStart = resolve;
+        });
+        return true;
+      },
+    });
+    composer.setCampaignActive(true);
+    composer.setFlashbackContext({ campaign: campaignA, characters, activeEncounterNpcs: [] });
+    await container.querySelector(Suite.Selector.FlashbackToggle).dispatchEvent(Suite.Event.Click);
+    const panel = container.querySelector(Suite.Selector.FlashbackPanel);
+    const locInput = panel.querySelector(Suite.Selector.FlashbackLocation);
+    locInput.value = Suite.FlashbackLocation;
+    await locInput.dispatchEvent(Suite.Event.Input);
+    const textarea = container.querySelector(Suite.Selector.ComposerText);
+    textarea.value = Suite.NarrationInput;
+    await textarea.dispatchEvent(Suite.Event.Input);
+
+    const startAndSendPromise = findButton(container, Suite.Copy.StartAndSend).dispatchEvent(Suite.Event.Click);
+    composer.setFlashbackContext({ campaign: campaignB, characters, activeEncounterNpcs: [] });
+    composer.setFlashbackContext({ campaign: campaignA, characters, activeEncounterNpcs: [] });
+    releaseStart();
+    await startAndSendPromise;
+    assert.equal(sentPayloads.length, Suite.Zero);
+
+    const appEnv = createFakeDomEnvironment();
+    const rootElement = appEnv.createRootShell();
+    const requests = [];
+    let releaseAppStart = null;
+    const api = new WorldsApi({
+      documentRef: appEnv.documentRef,
+      csrfToken: Suite.CsrfToken,
+      fetchImpl: async (url, init = {}) => {
+        const method = init.method ?? Suite.Api.MethodGet;
+        requests.push({ method, url });
+        const key = `${method} ${url}`;
+        if (key === Suite.Api.GetHealth) {
+          return jsonResponse({
+            status: Suite.Api.StatusOkText,
+            sync: { mode: Suite.Api.SyncLocalOnly, status: Suite.Api.SyncLocalOnly },
+            dailySpend: { totalUsd: Suite.Zero, unpricedCount: Suite.Zero, callCount: Suite.Zero },
+          });
+        }
+        if (key === Suite.Api.GetSettings) {
+          return jsonResponse({
+            models: {},
+            sceneStyles: SceneStyle.Defaults,
+            publicOdds: Suite.DefaultPublicOdds,
+            privateOdds: Suite.DefaultPrivateOdds,
+            scribeInterval: Suite.One,
+            pedantEnabled: true,
+            dailyWarnUsd: null,
+            apiKey: { configured: true, source: Suite.SettingsKeySourceFile },
+          });
+        }
+        if (key === Suite.Api.GetModels) {
+          return jsonResponse({ defaults: {}, openrouter: [], fetchedAt: null, stale: false, warning: null });
+        }
+        if (key === Suite.Api.GetProtocolDefaults || url.endsWith(Suite.Api.ProtocolSuffix)) {
+          return jsonResponse({
+            groups: RuleGroups.group(new RuleDefaults().list()),
+            sceneStyles: SceneStyle.Defaults,
+            timeRollOdds: new RuleDefaults().timeRollOdds(),
+          });
+        }
+        if (key.startsWith(Suite.Api.ListCampaignsPrefix)) {
+          return jsonResponse({ items: [campaignA, campaignB], total: Suite.Two, nextCursor: null });
+        }
+        if (method === Suite.Api.MethodPost && url === Suite.Api.FlashbackStartPath) {
+          await new Promise((resolve) => {
+            releaseAppStart = resolve;
+          });
+          return jsonResponse({
+            campaign: buildSampleCampaign({ id: Suite.CampaignId, title: Suite.CampaignTitle, inFlashback: true }),
+            encounterNpcs: [],
+          });
+        }
+        if (method === Suite.Api.MethodGet && url.startsWith(Suite.Api.CampaignPrefix)) {
+          const pathOnly = url.split(Suite.Api.QuerySeparator)[Suite.Zero];
+          if (pathOnly.endsWith(Suite.Api.TurnsSuffix)) {
+            return jsonResponse({ items: [], total: Suite.Zero, nextCursor: null, openingSceneImages: [] });
+          }
+          if (pathOnly.endsWith(Suite.Api.CharactersSuffix)) {
+            return jsonResponse({ items: characters, total: characters.length, nextCursor: null });
+          }
+          if (pathOnly.endsWith(Suite.Api.EncounterNpcsSuffix)) {
+            return jsonResponse({ items: [], total: Suite.Zero, nextCursor: null });
+          }
+          if (pathOnly.endsWith(Suite.Api.HooksSuffix)) {
+            return jsonResponse({ items: [] });
+          }
+          if (pathOnly.endsWith(Suite.Api.GlossarySuffix)) {
+            return jsonResponse({ items: [], total: Suite.Zero, nextCursor: null });
+          }
+          if (pathOnly.endsWith(Suite.Api.FindingsSuffix)) {
+            return jsonResponse({ items: [], total: Suite.Zero, nextCursor: null });
+          }
+          if (pathOnly.endsWith(Suite.Api.MemorySuffix)) {
+            return jsonResponse({ items: [], total: Suite.Zero, nextCursor: null, dirty: false });
+          }
+          if (pathOnly.endsWith(Suite.Api.ItemsSuffix)) {
+            return jsonResponse({ items: [], total: Suite.Zero, page: Suite.One, pageSize: Suite.One });
+          }
+          if (pathOnly.endsWith(Suite.Api.RelationshipsSuffix)) {
+            return jsonResponse({
+              relationships: [],
+              relationshipsTotal: Suite.Zero,
+              pacts: [],
+              pactsTotal: Suite.Zero,
+              page: Suite.One,
+              pactPage: Suite.One,
+              pageSize: Suite.One,
+            });
+          }
+          if (pathOnly.endsWith(Suite.Api.BrainSuffix)) {
+            return jsonResponse({
+              covered: Suite.Zero,
+              pending: Suite.Zero,
+              needsReview: Suite.Zero,
+              running: false,
+              modelConfigured: true,
+              lastRound: null,
+            });
+          }
+          if (pathOnly.endsWith(Suite.Api.BookkeepingSuffix)) {
+            return jsonResponse({ pending: false, lastCompletedSeq: Suite.Zero, lastError: null });
+          }
+        }
+        throw new Error(`${Suite.Api.UnexpectedRequestPrefix}${key}`);
+      },
+    });
+    const app = new WorldsApp({
+      api,
+      rootElement,
+      documentRef: appEnv.documentRef,
+      brainRefreshDebounceMs: Suite.ZeroDebounceMs,
+      healthPollIntervalMs: Suite.FastPollMs,
+    });
+    await app.init();
+
+    const composerEl = rootElement.querySelector(Suite.RootSelector.ComposerBar);
+    await composerEl.querySelector(Suite.Selector.FlashbackToggle).dispatchEvent(Suite.Event.Click);
+    const appLoc = composerEl.querySelector(Suite.Selector.FlashbackLocation);
+    appLoc.value = Suite.FlashbackLocation;
+    await appLoc.dispatchEvent(Suite.Event.Input);
+    const appText = composerEl.querySelector(Suite.Selector.ComposerText);
+    appText.value = Suite.NarrationInput;
+    await appText.dispatchEvent(Suite.Event.Input);
+
+    const appSendPromise = findButton(composerEl, Suite.Copy.StartAndSend).dispatchEvent(Suite.Event.Click);
+    await app.selectCampaign(Suite.CampaignTwoId);
+    await app.selectCampaign(Suite.CampaignId);
+    releaseAppStart();
+    await appSendPromise;
+    await new Promise((resolve) => setTimeout(resolve, Suite.Zero));
+
+    assert.equal(
+      requests.some((entry) => entry.method === Suite.Api.MethodPost && entry.url.endsWith(Suite.Api.TurnsSuffix)),
+      false,
+    );
+    assert.equal(rootElement.querySelector(Suite.RootSelector.SceneRibbon).classList.contains(Suite.Class.RibbonFlashback), false);
+    app.destroy();
+  });
+
+  it('WorldsApi.previewTurn and museSuggestReplies validate plain options strictly and omit null flashbackDraft', async () => {
+    const { documentRef } = createFakeDomEnvironment();
+    const recorded = [];
+    const api = new WorldsApi({
+      documentRef,
+      csrfToken: Suite.CsrfToken,
+      fetchImpl: async (url, init = {}) => {
+        recorded.push({
+          method: init.method,
+          url,
+          body: typeof init.body === 'string' ? JSON.parse(init.body) : null,
+        });
+        return jsonResponse({ mode: Suite.TurnModeNormal, beats: [], options: [] });
+      },
+    });
+
+    const draftPayload = {
+      mode: FlashbackMode.Told,
+      povCharacterId: Suite.FrostId,
+      eraLabel: Suite.Copy.GalleryEra,
+      location: Suite.Copy.GalleryLocation,
+      castIds: [Suite.FrostId],
+    };
+
+    await api.previewTurn(Suite.CampaignId, Suite.NarrationInput);
+    await api.previewTurn(Suite.CampaignId, Suite.NarrationInput, { flashbackDraft: null });
+    await api.previewTurn(Suite.CampaignId, Suite.NarrationInput, { flashbackDraft: draftPayload });
+    await api.museSuggestReplies(Suite.CampaignId);
+    await api.museSuggestReplies(Suite.CampaignId, { flashbackDraft: null });
+    await api.museSuggestReplies(Suite.CampaignId, { flashbackDraft: draftPayload });
+
+    assert.equal(recorded[Suite.Zero].url, Suite.Copy.PreviewEndpointPath);
+    assert.deepEqual(recorded[Suite.Zero].body, { text: Suite.NarrationInput });
+    assert.deepEqual(recorded[Suite.One].body, { text: Suite.NarrationInput });
+    assert.deepEqual(recorded[Suite.Two].body, { text: Suite.NarrationInput, flashbackDraft: draftPayload });
+    assert.equal(recorded[Suite.Three].url, Suite.Copy.RepliesEndpointPath);
+    assert.deepEqual(recorded[Suite.Three].body, {});
+    assert.deepEqual(recorded[Suite.Four].body, {});
+    assert.deepEqual(recorded[Suite.Four + Suite.One].body, { flashbackDraft: draftPayload });
+
+    const symbolKey = Symbol(Suite.Copy.SymbolKeyName);
+    await assert.rejects(() => api.previewTurn(Suite.CampaignId, Suite.NarrationInput, null), TypeError);
+    await assert.rejects(() => api.previewTurn(Suite.CampaignId, Suite.NarrationInput, []), TypeError);
+    await assert.rejects(() => api.previewTurn(Suite.CampaignId, Suite.NarrationInput, new Date()), TypeError);
+    await assert.rejects(() => api.previewTurn(Suite.CampaignId, Suite.NarrationInput, { [Suite.Copy.UnknownOptionKey]: true }), TypeError);
+    await assert.rejects(() => api.previewTurn(Suite.CampaignId, Suite.NarrationInput, { [symbolKey]: true }), TypeError);
+
+    await assert.rejects(() => api.museSuggestReplies(Suite.CampaignId, null), TypeError);
+    await assert.rejects(() => api.museSuggestReplies(Suite.CampaignId, []), TypeError);
+    await assert.rejects(() => api.museSuggestReplies(Suite.CampaignId, new Date()), TypeError);
+    await assert.rejects(() => api.museSuggestReplies(Suite.CampaignId, { [Suite.Copy.UnknownOptionKey]: true }), TypeError);
+    await assert.rejects(() => api.museSuggestReplies(Suite.CampaignId, { [symbolKey]: true }), TypeError);
+  });
+
+  it('WorldsApp preserves previewed multi-beat pending card across Preview -> Start & Send while standalone Start and End flashback clear preview', async () => {
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const rootElement = createRootShell();
+    const characters = buildSampleCharacters();
+    let currentCampaign = buildSampleCampaign({ inFlashback: false });
+    const flashbackCampaign = buildSampleCampaign({ inFlashback: true });
+    let releaseTurnStream = null;
+    let pendingBeatsAtStreamOpen = [];
+
+    const api = new WorldsApi({
+      documentRef,
+      csrfToken: Suite.CsrfToken,
+      fetchImpl: async (url, init = {}) => {
+        const method = init.method ?? Suite.Api.MethodGet;
+        const key = `${method} ${url}`;
+        if (key === Suite.Api.GetHealth) {
+          return jsonResponse({
+            status: Suite.Api.StatusOkText,
+            sync: { mode: Suite.Api.SyncLocalOnly, status: Suite.Api.SyncLocalOnly },
+            dailySpend: { totalUsd: Suite.Zero, unpricedCount: Suite.Zero, callCount: Suite.Zero },
+          });
+        }
+        if (key === Suite.Api.GetSettings) {
+          return jsonResponse({
+            models: {},
+            sceneStyles: SceneStyle.Defaults,
+            publicOdds: Suite.DefaultPublicOdds,
+            privateOdds: Suite.DefaultPrivateOdds,
+            scribeInterval: Suite.One,
+            pedantEnabled: true,
+            dailyWarnUsd: null,
+            apiKey: { configured: true, source: Suite.SettingsKeySourceFile },
+          });
+        }
+        if (key === Suite.Api.GetModels) {
+          return jsonResponse({ defaults: {}, openrouter: [], fetchedAt: null, stale: false, warning: null });
+        }
+        if (key === Suite.Api.GetProtocolDefaults || url.endsWith(Suite.Api.ProtocolSuffix)) {
+          return jsonResponse({
+            groups: RuleGroups.group(new RuleDefaults().list()),
+            sceneStyles: SceneStyle.Defaults,
+            timeRollOdds: new RuleDefaults().timeRollOdds(),
+          });
+        }
+        if (key.startsWith(Suite.Api.ListCampaignsPrefix)) {
+          return jsonResponse({ items: [currentCampaign], total: Suite.One, nextCursor: null });
+        }
+        if (method === Suite.Api.MethodPost && url === Suite.Copy.PreviewEndpointPath) {
+          return jsonResponse({
+            mode: Suite.TurnModeNormal,
+            beats: [
+              {
+                kind: ComposerBar.BeatKind.Narration,
+                speakerName: Suite.NarratorSpeakerName,
+                characterId: null,
+                text: Suite.Copy.GalleryNarrationBeatText,
+              },
+              {
+                kind: ComposerBar.BeatKind.WalkOn,
+                speakerName: Suite.Copy.PreviewSpeakerYeralina,
+                characterId: null,
+                text: Suite.Copy.PreviewBeatText,
+              },
+            ],
+          });
+        }
+        if (method === Suite.Api.MethodPost && url === Suite.Api.FlashbackStartPath) {
+          currentCampaign = flashbackCampaign;
+          return jsonResponse({ campaign: currentCampaign, encounterNpcs: [] });
+        }
+        if (method === Suite.Api.MethodPost && url === Suite.Api.TurnsListPath) {
+          const chatEl = rootElement.querySelector(Suite.RootSelector.ChatView);
+          pendingBeatsAtStreamOpen = chatEl.querySelectorAll(Suite.Selector.BeatText).map((node) => node.textContent);
+          const stream = new ReadableStream({
+            start(controller) {
+              releaseTurnStream = () => {
+                controller.enqueue(new TextEncoder().encode(Suite.Api.SseDoneEvent));
+                controller.close();
+              };
+            },
+          });
+          return new Response(stream, {
+            status: Suite.OkStatus,
+            headers: { [Suite.Api.ContentTypeHeader]: Suite.Api.SseMime },
+          });
+        }
+        if (method === Suite.Api.MethodGet && url.startsWith(Suite.Api.CampaignPrefix)) {
+          const pathOnly = url.split(Suite.Api.QuerySeparator)[Suite.Zero];
+          if (pathOnly.endsWith(Suite.Api.TurnsSuffix)) {
+            return jsonResponse({ items: [], total: Suite.Zero, nextCursor: null, openingSceneImages: [] });
+          }
+          if (pathOnly.endsWith(Suite.Api.CharactersSuffix)) {
+            return jsonResponse({ items: characters, total: characters.length, nextCursor: null });
+          }
+          if (pathOnly.endsWith(Suite.Api.EncounterNpcsSuffix)) {
+            return jsonResponse({ items: [], total: Suite.Zero, nextCursor: null });
+          }
+          if (pathOnly.endsWith(Suite.Api.HooksSuffix)) {
+            return jsonResponse({ items: [] });
+          }
+          if (pathOnly.endsWith(Suite.Api.GlossarySuffix)) {
+            return jsonResponse({ items: [], total: Suite.Zero, nextCursor: null });
+          }
+          if (pathOnly.endsWith(Suite.Api.FindingsSuffix)) {
+            return jsonResponse({ items: [], total: Suite.Zero, nextCursor: null });
+          }
+          if (pathOnly.endsWith(Suite.Api.MemorySuffix)) {
+            return jsonResponse({ items: [], total: Suite.Zero, nextCursor: null, dirty: false });
+          }
+          if (pathOnly.endsWith(Suite.Api.ItemsSuffix)) {
+            return jsonResponse({ items: [], total: Suite.Zero, page: Suite.One, pageSize: Suite.One });
+          }
+          if (pathOnly.endsWith(Suite.Api.RelationshipsSuffix)) {
+            return jsonResponse({
+              relationships: [],
+              relationshipsTotal: Suite.Zero,
+              pacts: [],
+              pactsTotal: Suite.Zero,
+              page: Suite.One,
+              pactPage: Suite.One,
+              pageSize: Suite.One,
+            });
+          }
+          if (pathOnly.endsWith(Suite.Api.BrainSuffix)) {
+            return jsonResponse({
+              covered: Suite.Zero,
+              pending: Suite.Zero,
+              needsReview: Suite.Zero,
+              running: false,
+              modelConfigured: true,
+              lastRound: null,
+            });
+          }
+          if (pathOnly.endsWith(Suite.Api.BookkeepingSuffix)) {
+            return jsonResponse({ pending: false, lastCompletedSeq: Suite.Zero, lastError: null });
+          }
+        }
+        throw new Error(`${Suite.Api.UnexpectedRequestPrefix}${key}`);
+      },
+    });
+
+    const app = new WorldsApp({
+      api,
+      rootElement,
+      documentRef,
+      brainRefreshDebounceMs: Suite.ZeroDebounceMs,
+      healthPollIntervalMs: Suite.FastPollMs,
+    });
+    await app.init();
+
+    const composerEl = rootElement.querySelector(Suite.RootSelector.ComposerBar);
+    await composerEl.querySelector(Suite.Selector.FlashbackToggle).dispatchEvent(Suite.Event.Click);
+    const locInput = composerEl.querySelector(Suite.Selector.FlashbackLocation);
+    locInput.value = Suite.Copy.GalleryLocation;
+    await locInput.dispatchEvent(Suite.Event.Input);
+    const textInput = composerEl.querySelector(Suite.Selector.ComposerText);
+    textInput.value = Suite.Copy.GalleryMultiBeatText;
+    await textInput.dispatchEvent(Suite.Event.Input);
+
+    await composerEl.querySelector(Suite.Selector.PreviewToggle).dispatchEvent(Suite.Event.Click);
+    assert.equal(composerEl.querySelector(Suite.Selector.PreviewBox).classList.contains(Suite.Class.Hidden), false);
+
+    await findButton(composerEl, Suite.Copy.StartAndSend).dispatchEvent(Suite.Event.Click);
+    await new Promise((resolve) => setTimeout(resolve, Suite.Zero));
+
+    assert.equal(pendingBeatsAtStreamOpen.length, Suite.Two);
+    assert.equal(pendingBeatsAtStreamOpen[Suite.Zero], Suite.Copy.GalleryNarrationBeatText);
+    assert.equal(pendingBeatsAtStreamOpen[Suite.One], Suite.Copy.PreviewBeatText);
+    const chatEl = rootElement.querySelector(Suite.RootSelector.ChatView);
+    assert.equal(chatEl.querySelectorAll(Suite.Selector.BeatRow).length, Suite.Two);
+
+    releaseTurnStream();
+    await new Promise((resolve) => setTimeout(resolve, Suite.Zero));
+    app.destroy();
+
+    const unitEnv = createFakeDomEnvironment();
+    const unitContainer = unitEnv.documentRef.createElement(Suite.Tag.Div);
+    unitEnv.documentRef.body.append(unitContainer);
+    const composer = new ComposerBar({
+      container: unitContainer,
+      documentRef: unitEnv.documentRef,
+      onSend: () => {},
+      onStop: () => {},
+      onPreview: async () => ({
+        mode: Suite.TurnModeNormal,
+        beats: [{ kind: ComposerBar.BeatKind.Narration, speakerName: Suite.NarratorSpeakerName, text: Suite.Copy.GalleryNarrationBeatText }],
+      }),
+      onStartFlashback: async () => {
+        composer.setFlashbackContext({ campaign: flashbackCampaign, characters, activeEncounterNpcs: [] });
+        return true;
+      },
+    });
+    const presentCampaign = buildSampleCampaign({ inFlashback: false });
+    composer.setCampaignActive(true);
+    composer.setFlashbackContext({ campaign: presentCampaign, characters, activeEncounterNpcs: [] });
+    await unitContainer.querySelector(Suite.Selector.FlashbackToggle).dispatchEvent(Suite.Event.Click);
+    const unitLoc = unitContainer.querySelector(Suite.Selector.FlashbackLocation);
+    unitLoc.value = Suite.Copy.GalleryLocation;
+    await unitLoc.dispatchEvent(Suite.Event.Input);
+    const unitText = unitContainer.querySelector(Suite.Selector.ComposerText);
+    unitText.value = Suite.Copy.GalleryMultiBeatText;
+    await unitText.dispatchEvent(Suite.Event.Input);
+
+    await unitContainer.querySelector(Suite.Selector.PreviewToggle).dispatchEvent(Suite.Event.Click);
+    assert.ok(composer.getPreviewForText(Suite.Copy.GalleryMultiBeatText) !== null);
+    await unitContainer.querySelector(Suite.Selector.FlashbackPanel).querySelector(Suite.Tag.Form).dispatchEvent(Suite.Event.Submit);
+    assert.equal(composer.getPreviewForText(Suite.Copy.GalleryMultiBeatText), null);
+
+    await unitContainer.querySelector(Suite.Selector.PreviewToggle).dispatchEvent(Suite.Event.Click);
+    assert.ok(composer.getPreviewForText(Suite.Copy.GalleryMultiBeatText) !== null);
+    composer.setFlashbackContext({ campaign: presentCampaign, characters, activeEncounterNpcs: [] });
+    assert.equal(composer.getPreviewForText(Suite.Copy.GalleryMultiBeatText), null);
+  });
+
+  it('ComposerBar guards concurrent A -> B startFlashback finally, blocks OOC toggle while submitting, and aborts in-flight Suggest my reply on draft edit', async () => {
+    const { documentRef } = createFakeDomEnvironment();
+    const container = documentRef.createElement(Suite.Tag.Div);
+    documentRef.body.append(container);
+
+    const characters = buildSampleCharacters();
+    const campaignA = buildSampleCampaign({ id: Suite.CampaignId, title: Suite.CampaignTitle, inFlashback: false });
+    const campaignB = buildSampleCampaign({ id: Suite.CampaignTwoId, title: Suite.CampaignTwoTitle, inFlashback: false });
+
+    const startResolvers = [];
+    let capturedReplySignal = null;
+    const composer = new ComposerBar({
+      container,
+      documentRef,
+      onSend: () => {},
+      onStop: () => {},
+      onSuggestReplies: async ({ signal }) => {
+        capturedReplySignal = signal;
+        return await new Promise((resolvePending) => {
+          void resolvePending;
+        });
+      },
+      onStartFlashback: async () => {
+        await new Promise((resolve) => {
+          startResolvers.push(resolve);
+        });
+        return true;
+      },
+    });
+
+    composer.setCampaignActive(true);
+    composer.setFlashbackContext({ campaign: campaignA, characters, activeEncounterNpcs: [] });
+    await container.querySelector(Suite.Selector.FlashbackToggle).dispatchEvent(Suite.Event.Click);
+
+    const suggestRepliesBtn = container.querySelector(Suite.Selector.SuggestReplies);
+    await suggestRepliesBtn.dispatchEvent(Suite.Event.Click);
+    assert.equal(suggestRepliesBtn.disabled, true);
+    assert.ok(capturedReplySignal !== null);
+    assert.equal(capturedReplySignal.aborted, false);
+
+    const locA = container.querySelector(Suite.Selector.FlashbackLocation);
+    locA.value = Suite.FlashbackLocation;
+    await locA.dispatchEvent(Suite.Event.Input);
+    assert.equal(capturedReplySignal.aborted, true);
+    assert.equal(suggestRepliesBtn.disabled, false);
+
+    await suggestRepliesBtn.dispatchEvent(Suite.Event.Click);
+    assert.equal(suggestRepliesBtn.disabled, true);
+    assert.equal(capturedReplySignal.aborted, false);
+    const eraA = container.querySelector(Suite.Selector.FlashbackEra);
+    eraA.value = Suite.Copy.GalleryEra;
+    await eraA.dispatchEvent(Suite.Event.Input);
+    assert.equal(capturedReplySignal.aborted, true);
+    assert.equal(suggestRepliesBtn.disabled, false);
+
+    const textarea = container.querySelector(Suite.Selector.ComposerText);
+    textarea.value = Suite.NarrationInput;
+    await textarea.dispatchEvent(Suite.Event.Input);
+    const startSendA = findButton(container, Suite.Copy.StartAndSend);
+    await startSendA.dispatchEvent(Suite.Event.Click);
+    assert.equal(startResolvers.length, Suite.One);
+    assert.equal(startSendA.disabled, true);
+    assert.equal(startSendA.textContent, Suite.Copy.StartingFlashback);
+
+    const oocToggleBtn = findButton(container, Suite.Copy.OocToggleLabel);
+    const oocInput = container.querySelector(Suite.Selector.OocInput);
+    await oocToggleBtn.dispatchEvent(Suite.Event.Click);
+    assert.equal(oocInput.parentNode.classList.contains(Suite.Class.Hidden), true);
+    assert.notEqual(documentRef.activeElement, oocInput);
+
+    composer.setFlashbackContext({ campaign: campaignB, characters, activeEncounterNpcs: [] });
+    await container.querySelector(Suite.Selector.FlashbackToggle).dispatchEvent(Suite.Event.Click);
+    const locB = container.querySelector(Suite.Selector.FlashbackLocation);
+    locB.value = Suite.EditedFlashbackLocation;
+    await locB.dispatchEvent(Suite.Event.Input);
+    const startSendB = findButton(container, Suite.Copy.StartAndSend);
+    await startSendB.dispatchEvent(Suite.Event.Click);
+    assert.equal(startResolvers.length, Suite.Two);
+    assert.equal(startSendB.disabled, true);
+    assert.equal(startSendB.textContent, Suite.Copy.StartingFlashback);
+
+    startResolvers[Suite.Zero]();
+    await new Promise((resolve) => setTimeout(resolve, Suite.Zero));
+    assert.equal(startSendB.disabled, true);
+    assert.equal(startSendB.textContent, Suite.Copy.StartingFlashback);
+
+    startResolvers[Suite.One]();
+    await new Promise((resolve) => setTimeout(resolve, Suite.Zero));
+    assert.equal(startSendB.disabled, false);
+    assert.equal(startSendB.textContent, Suite.Copy.Send);
   });
 });

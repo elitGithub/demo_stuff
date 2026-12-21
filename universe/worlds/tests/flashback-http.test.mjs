@@ -8,6 +8,8 @@ import { BrainRoundService } from '../src/brain/BrainRoundService.mjs';
 import { TurnEngine } from '../src/engine/TurnEngine.mjs';
 import { RateLimiter } from '../src/http/RateLimiter.mjs';
 import { Router } from '../src/http/Router.mjs';
+import { ReplyLogAction } from '../src/openrouter/ReplyLogAction.mjs';
+import { MuseService } from '../src/scribe/MuseService.mjs';
 import { PedantService } from '../src/scribe/PedantService.mjs';
 import { ScribeKnowledge } from '../src/scribe/ScribeKnowledge.mjs';
 import { ScribeService } from '../src/scribe/ScribeService.mjs';
@@ -19,6 +21,7 @@ import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
 import { EntryKind } from '../src/store/enums/EntryKind.mjs';
 import { PlayerBeatKind } from '../src/engine/enums/PlayerBeatKind.mjs';
 import { FlashbackMode } from '../src/store/enums/FlashbackMode.mjs';
+import { HookStatus } from '../src/store/enums/HookStatus.mjs';
 import { SceneSetting } from '../src/store/enums/SceneSetting.mjs';
 import { SceneType } from '../src/store/enums/SceneType.mjs';
 import { SpendStage } from '../src/store/enums/SpendStage.mjs';
@@ -82,10 +85,13 @@ const Suite = Object.freeze({
   PathTurnsPreview: '/turns/preview',
   PathTurnsRegenerate: '/turns/regenerate',
   PathTurnsLast: '/turns/last',
+  PathMemoryMuse: '/memory/muse',
+  PathMuseReplies: '/muse/replies',
   StatusOk: 200,
   StatusBadRequest: 400,
   StatusConflict: 409,
   CampaignTitle: 'Flashback HTTP Chronicles',
+  SoloCampaignTitle: 'Solo Flashback HTTP',
   Premise: 'An ancient seal cracks under the citadel.',
   PresentLocation: 'The Glass-Fissure Vault',
   FlashbackLocation: 'Citadel Courtyard',
@@ -102,14 +108,34 @@ const Suite = Object.freeze({
   TarynSlug: 'taryn',
   TarynName: 'Taryn',
   YeralinaName: 'Yeralina',
+  PresentNpcHandle: 'bram-guard',
+  PresentNpcName: 'Bram',
+  PresentNpcRole: 'Vault guard',
+  HookText: 'A distant alarm bell rings beneath the vault.',
   TurnTextFlashback: 'Frost confronts Yeralina beside the cracked obelisk.',
   NarratorText: 'Snow swirls around the cracked obelisk as Yeralina speaks.',
   ScribeFactText: 'Frost saw Yeralina crack the runic seal in the Citadel Courtyard.',
   ScribePrivateFactText: 'Frost remembered a hidden rune carved under the courtyard arch.',
   TurnTextPrivateFlashback: 'Frost recalls a private courtyard omen alone.',
   PreviewAbsentCastInput: '@Taryn: Hold the gate!',
+  PreviewEncounterNpcInput: '@Bram: Stand aside.',
+  BarePlayerInput: 'I check the lock.',
   SummarizerResponse:
     '<bridge>Frost finishes his story, and silence returns to The Glass-Fissure Vault.</bridge>\n<knowledge>Frost told Lysandra and Taryn that Yeralina cracked the runic seal in the Citadel Courtyard.</knowledge>',
+  MuseSuggestXml: '<suggestion>A cracked bell chimes from the lower stairs.</suggestion>',
+  MuseRepliesXml: [
+    '<option label="Probe gently">"Why bring me back here?" *I glance at the seal.*</option>',
+    '<option label="Hold silence">*I wait for the wind to drop before answering.*</option>',
+    '<option label="Step closer">*I step toward the obelisk.* "Show me the rune."</option>',
+  ].join('\n'),
+  FlashbackFrameTag: '<flashback_frame>',
+  FallbackLocationText: 'Flashback scene',
+  ModelUnavailableMessage: 'Selected model is unavailable.',
+  XmlForbiddenLocation: 'Vault <bad>',
+  LoneSurrogateEra: 'Era \uD800 broken',
+  OverMaxLength: 121,
+  PadChar: 'x',
+  EmptyText: '',
   LineSeparator: '\n',
   FinishStop: 'stop',
   UnknownValue: 'forbidden',
@@ -124,10 +150,12 @@ function flattenMessages(request) {
 }
 
 /**
+ * @param {{blockingMessage?: string | null}} [options]
  * @returns {Promise<{server: http.Server, port: number, store: SqliteStore, scribeService: ScribeService, turnEngine: TurnEngine, tempDir: string, client: {completeCalls: Array<object>, streamCalls: Array<object>}}>}
  * @throws {Error}
  */
-async function createHttpHarness() {
+async function createHttpHarness(options = {}) {
+  const { blockingMessage = null } = options;
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), Suite.TempPrefix));
   const store = new SqliteStore(Suite.InMemoryDb);
   store.updateSettings({
@@ -175,6 +203,11 @@ async function createHttpHarness() {
             `${Suite.YeralinaName} | ${Suite.ScribeCategoryBackground} | ${factText} | ${Suite.HashPrefix}${latestSeq}`,
           ].join(Suite.LineSeparator);
         }
+      } else if (request.stage === SpendStage.Muse) {
+        const action = request.logContext?.action ?? null;
+        text = action === ReplyLogAction.MuseSuggest || action === ReplyLogAction.MuseSuggestRepair
+          ? Suite.MuseSuggestXml
+          : Suite.MuseRepliesXml;
       }
       return {
         text,
@@ -205,7 +238,7 @@ async function createHttpHarness() {
   const modelAvailability = {
     checkSlotChanges: async () => ({ refusals: [], warnings: [] }),
     checkOverrideChange: async () => ({ refusals: [], warnings: [] }),
-    blockingMessage: () => null,
+    blockingMessage: () => blockingMessage,
   };
   const scribeService = new ScribeService({ store, client, modelCatalog: catalog });
   const pedantService = new PedantService({ store, client, scribeService, modelCatalog: catalog });
@@ -224,10 +257,12 @@ async function createHttpHarness() {
     brainRoundService,
     modelCatalog: catalog,
   });
-  const museService = {
-    suggestDevelopment: async () => Suite.NarratorText,
-    suggestPlayerReplies: async () => ({ suggestions: [] }),
-  };
+  const museService = new MuseService({
+    store,
+    client,
+    scribeService,
+    modelCatalog: catalog,
+  });
   const router = new Router({
     config: {
       secretsPath: path.join(tempDir, Suite.SecretsFileName),
@@ -584,5 +619,308 @@ describe('Flashback Mode — HTTP API', () => {
     assert.equal(previewResponse.body.beats[Suite.Zero].kind, PlayerBeatKind.Character);
     assert.equal(previewResponse.body.beats[Suite.Zero].characterId, taryn.id);
     assert.equal(previewResponse.body.beats[Suite.Zero].speakerName, Suite.TarynName);
+  });
+
+  it('blocks POST /memory/muse with 409 during active flashbacks (Ensemble & Solo) before model availability checks', async () => {
+    const harness = await createHttpHarness({ blockingMessage: Suite.ModelUnavailableMessage });
+    harnesses.push(harness);
+    const { campaign, frost } = seedCampaign(harness.store);
+    harness.store.createCampaignHook(campaign.id, {
+      text: Suite.HookText,
+      status: HookStatus.Active,
+    });
+    const startPath = `${Suite.ApiCampaignsPrefix}${campaign.id}${Suite.PathFlashbackStart}`;
+    const musePath = `${Suite.ApiCampaignsPrefix}${campaign.id}${Suite.PathMemoryMuse}`;
+
+    const startedEnsemble = await sendApiRequest(harness.port, Suite.MethodPost, startPath, {
+      mode: FlashbackMode.Told,
+      povCharacterId: frost.id,
+      eraLabel: Suite.EraLabel,
+      location: Suite.FlashbackLocation,
+      castIds: [frost.id],
+    });
+    assert.equal(startedEnsemble.status, Suite.StatusOk);
+
+    const blockedEnsemble = await sendApiRequest(harness.port, Suite.MethodPost, musePath, {});
+    assert.equal(blockedEnsemble.status, Suite.StatusConflict);
+
+    const soloCampaign = harness.store.createCampaign({
+      title: Suite.SoloCampaignTitle,
+      premise: Suite.Premise,
+      campaignType: CampaignType.Solo,
+    });
+    const soloPlayer = harness.store.createCharacter(soloCampaign.id, {
+      slug: Suite.FrostSlug,
+      name: Suite.FrostName,
+      isPlayer: true,
+      tier: CharacterTier.Main,
+      avatarToken: AvatarToken.Sun,
+    });
+    harness.store.updateCampaign(soloCampaign.id, { playerCharacterId: soloPlayer.id });
+    harness.store.createCampaignHook(soloCampaign.id, {
+      text: Suite.HookText,
+      status: HookStatus.Active,
+    });
+
+    const soloStartPath = `${Suite.ApiCampaignsPrefix}${soloCampaign.id}${Suite.PathFlashbackStart}`;
+    const soloMusePath = `${Suite.ApiCampaignsPrefix}${soloCampaign.id}${Suite.PathMemoryMuse}`;
+    const startedSolo = await sendApiRequest(harness.port, Suite.MethodPost, soloStartPath, {
+      mode: FlashbackMode.Private,
+      povCharacterId: null,
+      eraLabel: Suite.EraLabel,
+      location: Suite.FlashbackLocation,
+    });
+    assert.equal(startedSolo.status, Suite.StatusOk);
+
+    const blockedSolo = await sendApiRequest(harness.port, Suite.MethodPost, soloMusePath, {});
+    assert.equal(blockedSolo.status, Suite.StatusConflict);
+    assert.equal(harness.client.completeCalls.length, Suite.Zero);
+  });
+
+  it('enforces flashbackDraft parity, validation errors, walk-on isolation, and NPC-only bare-input 400 on POST /turns/preview', async () => {
+    const harness = await createHttpHarness();
+    harnesses.push(harness);
+    const { campaign, frost, lysandra, taryn } = seedCampaign(harness.store);
+    harness.store.createEncounterNpc(campaign.id, {
+      handle: Suite.PresentNpcHandle,
+      name: Suite.PresentNpcName,
+      role: Suite.PresentNpcRole,
+    });
+    const campaignPath = `${Suite.ApiCampaignsPrefix}${campaign.id}`;
+    const previewPath = `${campaignPath}${Suite.PathTurnsPreview}`;
+    const startPath = `${campaignPath}${Suite.PathFlashbackStart}`;
+
+    const presentNpcPreview = await sendApiRequest(harness.port, Suite.MethodPost, previewPath, {
+      text: Suite.PreviewEncounterNpcInput,
+    });
+    assert.equal(presentNpcPreview.status, Suite.StatusOk);
+    assert.equal(presentNpcPreview.body.beats[Suite.Zero].kind, PlayerBeatKind.Character);
+
+    const draftNpcPreview = await sendApiRequest(harness.port, Suite.MethodPost, previewPath, {
+      text: Suite.PreviewEncounterNpcInput,
+      flashbackDraft: {
+        mode: FlashbackMode.Told,
+        povCharacterId: frost.id,
+        eraLabel: Suite.EraLabel,
+        location: Suite.FlashbackLocation,
+        castIds: [frost.id],
+      },
+    });
+    assert.equal(draftNpcPreview.status, Suite.StatusOk);
+    assert.equal(draftNpcPreview.body.beats[Suite.Zero].kind, PlayerBeatKind.WalkOn);
+
+    const draftAutoJoinPreview = await sendApiRequest(harness.port, Suite.MethodPost, previewPath, {
+      text: Suite.PreviewAbsentCastInput,
+      flashbackDraft: {
+        mode: FlashbackMode.Told,
+        povCharacterId: frost.id,
+        eraLabel: Suite.EraLabel,
+        location: Suite.EmptyText,
+        castIds: [],
+      },
+    });
+    assert.equal(draftAutoJoinPreview.status, Suite.StatusOk);
+    assert.equal(draftAutoJoinPreview.body.beats[Suite.Zero].kind, PlayerBeatKind.Character);
+    assert.equal(draftAutoJoinPreview.body.beats[Suite.Zero].characterId, taryn.id);
+
+    const npcOnlyEmptyCastDefaultBare = await sendApiRequest(harness.port, Suite.MethodPost, previewPath, {
+      text: Suite.BarePlayerInput,
+      flashbackDraft: {
+        mode: FlashbackMode.Told,
+        povCharacterId: lysandra.id,
+        eraLabel: Suite.EraLabel,
+        location: Suite.FlashbackLocation,
+        castIds: [],
+      },
+    });
+    assert.equal(npcOnlyEmptyCastDefaultBare.status, Suite.StatusBadRequest);
+
+    const unknownKeyDraft = await sendApiRequest(harness.port, Suite.MethodPost, previewPath, {
+      text: Suite.BarePlayerInput,
+      flashbackDraft: {
+        mode: FlashbackMode.Told,
+        povCharacterId: frost.id,
+        location: Suite.FlashbackLocation,
+        extraKey: Suite.UnknownValue,
+      },
+    });
+    assert.equal(unknownKeyDraft.status, Suite.StatusBadRequest);
+
+    const xmlDraft = await sendApiRequest(harness.port, Suite.MethodPost, previewPath, {
+      text: Suite.BarePlayerInput,
+      flashbackDraft: {
+        mode: FlashbackMode.Told,
+        povCharacterId: frost.id,
+        location: Suite.XmlForbiddenLocation,
+      },
+    });
+    assert.equal(xmlDraft.status, Suite.StatusBadRequest);
+
+    const loneSurrogateDraft = await sendApiRequest(harness.port, Suite.MethodPost, previewPath, {
+      text: Suite.BarePlayerInput,
+      flashbackDraft: {
+        mode: FlashbackMode.Told,
+        povCharacterId: frost.id,
+        eraLabel: Suite.LoneSurrogateEra,
+        location: Suite.FlashbackLocation,
+      },
+    });
+    assert.equal(loneSurrogateDraft.status, Suite.StatusBadRequest);
+
+    const tooLongDraft = await sendApiRequest(harness.port, Suite.MethodPost, previewPath, {
+      text: Suite.BarePlayerInput,
+      flashbackDraft: {
+        mode: FlashbackMode.Told,
+        povCharacterId: frost.id,
+        eraLabel: Suite.PadChar.repeat(Suite.OverMaxLength),
+        location: Suite.FlashbackLocation,
+      },
+    });
+    assert.equal(tooLongDraft.status, Suite.StatusBadRequest);
+
+    const startedNpcOnly = await sendApiRequest(harness.port, Suite.MethodPost, startPath, {
+      mode: FlashbackMode.Told,
+      povCharacterId: lysandra.id,
+      eraLabel: Suite.EraLabel,
+      location: Suite.FlashbackLocation,
+      castIds: [lysandra.id],
+    });
+    assert.equal(startedNpcOnly.status, Suite.StatusOk);
+
+    const activeNpcOnlyBare = await sendApiRequest(harness.port, Suite.MethodPost, previewPath, {
+      text: Suite.BarePlayerInput,
+    });
+    assert.equal(activeNpcOnlyBare.status, Suite.StatusBadRequest);
+
+    const activePlusDraftConflict = await sendApiRequest(harness.port, Suite.MethodPost, previewPath, {
+      text: Suite.PreviewAbsentCastInput,
+      flashbackDraft: {
+        mode: FlashbackMode.Told,
+        povCharacterId: frost.id,
+        location: Suite.FlashbackLocation,
+      },
+    });
+    assert.equal(activePlusDraftConflict.status, Suite.StatusConflict);
+  });
+
+  it('handles POST /muse/replies with active flashback, flashbackDraft, blank location fallback, NPC-only 409, and Solo parity', async () => {
+    const harness = await createHttpHarness();
+    harnesses.push(harness);
+    const { campaign, frost, lysandra } = seedCampaign(harness.store);
+    harness.store.createEncounterNpc(campaign.id, {
+      handle: Suite.PresentNpcHandle,
+      name: Suite.PresentNpcName,
+      role: Suite.PresentNpcRole,
+    });
+    const campaignPath = `${Suite.ApiCampaignsPrefix}${campaign.id}`;
+    const repliesPath = `${campaignPath}${Suite.PathMuseReplies}`;
+    const startPath = `${campaignPath}${Suite.PathFlashbackStart}`;
+    const endPath = `${campaignPath}${Suite.PathFlashbackEnd}`;
+
+    const badBodyKey = await sendApiRequest(harness.port, Suite.MethodPost, repliesPath, {
+      unexpectedKey: Suite.UnknownValue,
+    });
+    assert.equal(badBodyKey.status, Suite.StatusBadRequest);
+
+    const badDraftKey = await sendApiRequest(harness.port, Suite.MethodPost, repliesPath, {
+      flashbackDraft: {
+        mode: FlashbackMode.Told,
+        povCharacterId: frost.id,
+        location: Suite.FlashbackLocation,
+        unexpectedKey: Suite.UnknownValue,
+      },
+    });
+    assert.equal(badDraftKey.status, Suite.StatusBadRequest);
+
+    const npcOnlyDraft = await sendApiRequest(harness.port, Suite.MethodPost, repliesPath, {
+      flashbackDraft: {
+        mode: FlashbackMode.Told,
+        povCharacterId: lysandra.id,
+        eraLabel: Suite.EraLabel,
+        location: Suite.FlashbackLocation,
+        castIds: [lysandra.id],
+      },
+    });
+    assert.equal(npcOnlyDraft.status, Suite.StatusConflict);
+    assert.equal(harness.client.completeCalls.length, Suite.Zero);
+
+    const validBlankLocationDraft = await sendApiRequest(harness.port, Suite.MethodPost, repliesPath, {
+      flashbackDraft: {
+        mode: FlashbackMode.Told,
+        povCharacterId: frost.id,
+        eraLabel: Suite.EraLabel,
+        location: Suite.EmptyText,
+        castIds: [frost.id],
+      },
+    });
+    assert.equal(validBlankLocationDraft.status, Suite.StatusOk);
+    assert.equal(validBlankLocationDraft.body.options.length, Suite.Three);
+    const draftPrompt = flattenMessages(harness.client.completeCalls[Suite.Zero]);
+    assert.ok(draftPrompt.includes(Suite.FlashbackFrameTag));
+    assert.ok(draftPrompt.includes(Suite.FallbackLocationText));
+    assert.equal(draftPrompt.includes(Suite.PresentNpcName), false);
+
+    const startedNpcOnly = await sendApiRequest(harness.port, Suite.MethodPost, startPath, {
+      mode: FlashbackMode.Told,
+      povCharacterId: lysandra.id,
+      eraLabel: Suite.EraLabel,
+      location: Suite.FlashbackLocation,
+      castIds: [lysandra.id],
+    });
+    assert.equal(startedNpcOnly.status, Suite.StatusOk);
+
+    const activeNpcOnlyReplies = await sendApiRequest(harness.port, Suite.MethodPost, repliesPath, {});
+    assert.equal(activeNpcOnlyReplies.status, Suite.StatusConflict);
+
+    const activePlusDraftReplies = await sendApiRequest(harness.port, Suite.MethodPost, repliesPath, {
+      flashbackDraft: {
+        mode: FlashbackMode.Told,
+        povCharacterId: frost.id,
+        location: Suite.FlashbackLocation,
+      },
+    });
+    assert.equal(activePlusDraftReplies.status, Suite.StatusConflict);
+    assert.equal(harness.client.completeCalls.length, Suite.One);
+
+    const cancelled = await sendApiRequest(harness.port, Suite.MethodPost, endPath);
+    assert.equal(cancelled.status, Suite.StatusOk);
+
+    const soloCampaign = harness.store.createCampaign({
+      title: Suite.SoloCampaignTitle,
+      premise: Suite.Premise,
+      campaignType: CampaignType.Solo,
+    });
+    const soloPlayer = harness.store.createCharacter(soloCampaign.id, {
+      slug: Suite.FrostSlug,
+      name: Suite.FrostName,
+      isPlayer: true,
+      tier: CharacterTier.Main,
+      avatarToken: AvatarToken.Sun,
+    });
+    harness.store.updateCampaign(soloCampaign.id, { playerCharacterId: soloPlayer.id });
+    const soloPath = `${Suite.ApiCampaignsPrefix}${soloCampaign.id}`;
+
+    const soloDraftReplies = await sendApiRequest(harness.port, Suite.MethodPost, `${soloPath}${Suite.PathMuseReplies}`, {
+      flashbackDraft: {
+        mode: FlashbackMode.Private,
+        povCharacterId: null,
+        eraLabel: Suite.EraLabel,
+        location: Suite.EmptyText,
+      },
+    });
+    assert.equal(soloDraftReplies.status, Suite.StatusOk);
+    assert.equal(soloDraftReplies.body.options.length, Suite.Three);
+
+    const startedSolo = await sendApiRequest(harness.port, Suite.MethodPost, `${soloPath}${Suite.PathFlashbackStart}`, {
+      mode: FlashbackMode.Private,
+      povCharacterId: null,
+      eraLabel: Suite.EraLabel,
+      location: Suite.FlashbackLocation,
+    });
+    assert.equal(startedSolo.status, Suite.StatusOk);
+
+    const soloActiveReplies = await sendApiRequest(harness.port, Suite.MethodPost, `${soloPath}${Suite.PathMuseReplies}`, {});
+    assert.equal(soloActiveReplies.status, Suite.StatusOk);
+    assert.equal(soloActiveReplies.body.options.length, Suite.Three);
   });
 });

@@ -1,4 +1,6 @@
 import { ContentGuidance } from '../engine/ContentGuidance.mjs';
+import { FlashbackDraft } from '../engine/FlashbackDraft.mjs';
+import { FlashbackFrame } from '../engine/FlashbackFrame.mjs';
 import { PlayerMessageReader } from '../engine/PlayerMessageReader.mjs';
 import { RequestBudget } from '../engine/RequestBudget.mjs';
 import { SpeakerLabel } from '../engine/SpeakerLabel.mjs';
@@ -10,6 +12,7 @@ import { ReplyLogAction } from '../openrouter/ReplyLogAction.mjs';
 import { AbortError } from '../store/AbortError.mjs';
 import { CampaignModelSettings } from '../store/CampaignModelSettings.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
+import { ConflictError } from '../store/ConflictError.mjs';
 import { BusyLevel } from '../store/enums/BusyLevel.mjs';
 import { CampaignType } from '../store/enums/CampaignType.mjs';
 import { HookStatus } from '../store/enums/HookStatus.mjs';
@@ -68,6 +71,9 @@ export class MuseService {
       ProsePov: 'Prose POV',
       ProseTense: 'Prose tense',
       DayPrefix: 'Day ',
+      EraPrefix: 'Era: ',
+      FlashbackDefaultEra: 'Past',
+      FlashbackLocationFallback: 'Flashback scene',
       Location: 'Location',
       Setting: 'Setting',
       Busy: 'Busy',
@@ -139,11 +145,18 @@ export class MuseService {
     RepliesMaxTokensCap: 1200,
     SuggestRecentLimit: 12,
     RepliesRecentLimit: 16,
+    NonFlashbackPageSize: 50,
     MaxReplyOptions: 3,
     DefaultReplyReserve: 1200,
     Zero: 0,
     One: 1,
     MinQuoteLength: 2,
+    SuggestContextLabel: 'suggestDevelopment',
+    RepliesContextLabel: 'suggestPlayerReplies',
+    OptionKeys: Object.freeze({
+      SuggestDevelopment: Object.freeze(['campaignId', 'excludeThreadIds', 'signal']),
+      SuggestPlayerReplies: Object.freeze(['campaignId', 'flashbackDraft', 'signal']),
+    }),
     Types: Object.freeze({
       String: 'string',
       Object: 'object',
@@ -163,6 +176,11 @@ export class MuseService {
       InvalidSuggestionFormat: 'Muse returned an invalid suggestion format.',
       InvalidReplyOptions: 'Muse could not draft reply options.',
       BudgetExceededPrefix: 'Muse mandatory prompt exceeds context budget for model ',
+      FlashbackSuggestEventDisabled: 'Story event suggestions are disabled during a flashback.',
+      FlashbackPlayerAbsentRepliesDisabled: 'The player character is not in this flashback and cannot suggest replies.',
+      OptionsObjectPrefix: 'Options must be a plain object for ',
+      OptionsSymbolPrefix: 'Options must not contain symbol keys for ',
+      UnknownOptionKeyPrefix: 'Unexpected option key for ',
       Period: '.',
     }),
     /**
@@ -421,6 +439,103 @@ export class MuseService {
   }
 
   /**
+   * @param {unknown} options
+   * @param {ReadonlyArray<string>} allowedKeys
+   * @param {string} contextLabel
+   * @returns {void}
+   * @throws {TypeError}
+   */
+  #assertPlainOptions(options, allowedKeys, contextLabel) {
+    const settings = MuseService.Settings;
+    const messages = settings.Messages;
+    if (!CharacterCard.isPlainObject(options)) {
+      throw new TypeError(`${messages.OptionsObjectPrefix}${contextLabel}${messages.Period}`);
+    }
+    if (Object.getOwnPropertySymbols(options).length > settings.Zero) {
+      throw new TypeError(`${messages.OptionsSymbolPrefix}${contextLabel}${messages.Period}`);
+    }
+    for (const key of Object.keys(options)) {
+      if (!allowedKeys.includes(key)) {
+        throw new TypeError(`${messages.UnknownOptionKeyPrefix}${contextLabel}${settings.ColonSpace}${key}`);
+      }
+    }
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {number} targetCount
+   * @returns {Array<object>}
+   * @throws {Error}
+   */
+  #loadRecentNonFlashbackTurns(campaignId, targetCount) {
+    const settings = MuseService.Settings;
+    const collected = [];
+    let beforeSeq = null;
+    while (collected.length < targetCount) {
+      const page = this.#store.listTurns(campaignId, {
+        limit: settings.NonFlashbackPageSize,
+        beforeSeq,
+      });
+      const items = Array.isArray(page?.items) ? page.items : [];
+      for (const turn of items) {
+        if (turn.flashbackId === null || turn.flashbackId === undefined) {
+          collected.push(turn);
+          if (collected.length >= targetCount) {
+            break;
+          }
+        }
+      }
+      const nextCursor = page?.nextCursor ?? null;
+      if (collected.length >= targetCount || nextCursor === null) {
+        break;
+      }
+      beforeSeq = nextCursor;
+    }
+    return collected.reverse();
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {Array<object>}
+   * @throws {Error}
+   */
+  #listAllCharacters(campaignId) {
+    const settings = MuseService.Settings;
+    if (typeof this.#scribeService?.listAllCharacters === settings.Types.Function) {
+      return this.#scribeService.listAllCharacters(campaignId);
+    }
+    const characters = [];
+    let after = null;
+    while (true) {
+      const page = this.#store.listCharacters(campaignId, {
+        includeArchived: true,
+        limit: settings.NonFlashbackPageSize,
+        after,
+      });
+      const items = Array.isArray(page?.items) ? page.items : [];
+      characters.push(...items);
+      const nextCursor = page?.nextCursor ?? null;
+      if (nextCursor === null) {
+        break;
+      }
+      after = nextCursor;
+    }
+    return characters;
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {Array<object>}
+   * @throws {Error}
+   */
+  #loadActiveEncounterNpcs(campaignId) {
+    const types = MuseService.Settings.Types;
+    return this.#store
+      .listAllEncounterNpcs(campaignId)
+      .filter((npc) => npc !== null && typeof npc === types.Object && npc.active === true);
+  }
+
+  /**
    * @param {string} campaignId
    * @param {number} maxTokensCap
    * @returns {Promise<Readonly<{model: string, sampling: object, fallbackModel: string | null, fallbackSampling: object, maxTokens: number}>>}
@@ -624,16 +739,23 @@ export class MuseService {
     const lines = [];
 
     if (sceneState !== null && typeof sceneState === types.Object) {
-      const dayNumber = Number.isInteger(sceneState.day) && sceneState.day >= settings.One
-        ? sceneState.day
-        : settings.One;
-      const dayOfWeek = typeof sceneState.dayOfWeek === types.String && sceneState.dayOfWeek.trim().length > settings.Zero
-        ? `${settings.OpenParen}${sceneState.dayOfWeek.trim()}${settings.CloseParen}`
-        : settings.EmptyText;
-      const timeLabel = typeof sceneState.timeLabel === types.String && sceneState.timeLabel.trim().length > settings.Zero
-        ? `${settings.CommaSpace}${sceneState.timeLabel.trim()}`
-        : settings.EmptyText;
-      lines.push(`${labels.DayPrefix}${dayNumber}${dayOfWeek}${timeLabel}`);
+      if (sceneState.flashback !== null && typeof sceneState.flashback === types.Object) {
+        const rawEra = typeof sceneState.flashback.eraLabel === types.String
+          ? sceneState.flashback.eraLabel.trim()
+          : settings.EmptyText;
+        lines.push(`${labels.EraPrefix}${rawEra.length > settings.Zero ? rawEra : labels.FlashbackDefaultEra}`);
+      } else {
+        const dayNumber = Number.isInteger(sceneState.day) && sceneState.day >= settings.One
+          ? sceneState.day
+          : settings.One;
+        const dayOfWeek = typeof sceneState.dayOfWeek === types.String && sceneState.dayOfWeek.trim().length > settings.Zero
+          ? `${settings.OpenParen}${sceneState.dayOfWeek.trim()}${settings.CloseParen}`
+          : settings.EmptyText;
+        const timeLabel = typeof sceneState.timeLabel === types.String && sceneState.timeLabel.trim().length > settings.Zero
+          ? `${settings.CommaSpace}${sceneState.timeLabel.trim()}`
+          : settings.EmptyText;
+        lines.push(`${labels.DayPrefix}${dayNumber}${dayOfWeek}${timeLabel}`);
+      }
 
       const location = typeof sceneState.location === types.String && sceneState.location.trim().length > settings.Zero
         ? sceneState.location.trim()
@@ -733,11 +855,14 @@ export class MuseService {
    * @returns {Promise<Readonly<{threadId: string, threadTitle: string, sourceKind: string, text: string}> | null>}
    * @throws {Error}
    */
-  async suggestDevelopment({ campaignId, excludeThreadIds = [], signal = null } = {}) {
+  async suggestDevelopment(options = {}) {
     const settings = MuseService.Settings;
     const types = settings.Types;
     const labels = settings.Labels;
     const messagesConfig = settings.Messages;
+
+    this.#assertPlainOptions(options, settings.OptionKeys.SuggestDevelopment, settings.SuggestContextLabel);
+    const { campaignId, excludeThreadIds = [], signal = null } = options;
 
     if (typeof campaignId !== types.String || campaignId.trim().length === settings.Zero) {
       throw new RangeError(messagesConfig.InvalidCampaignId);
@@ -752,11 +877,17 @@ export class MuseService {
     if (campaign === null) {
       throw new Error(`${messagesConfig.CampaignNotFoundPrefix}${campaignId}`);
     }
+    if (
+      campaign.sceneState !== null &&
+      typeof campaign.sceneState === types.Object &&
+      campaign.sceneState.flashback !== null &&
+      campaign.sceneState.flashback !== undefined
+    ) {
+      throw new ConflictError(messagesConfig.FlashbackSuggestEventDisabled);
+    }
 
     const hooks = this.#store.listCampaignHooks(campaignId);
-    const activeNpcs = this.#store
-      .listAllEncounterNpcs(campaignId)
-      .filter((npc) => npc !== null && typeof npc === types.Object && npc.active === true);
+    const activeNpcs = this.#loadActiveEncounterNpcs(campaignId);
     const isSolo = campaign.campaignType === CampaignType.Solo;
 
     let state = null;
@@ -766,8 +897,7 @@ export class MuseService {
     let latestSituation = settings.EmptyText;
 
     if (isSolo) {
-      const recentTurnsDesc = this.#store.listTurns(campaignId, { limit: settings.SuggestRecentLimit }).items;
-      const recentTurns = [...recentTurnsDesc].reverse();
+      const recentTurns = this.#loadRecentNonFlashbackTurns(campaignId, settings.SuggestRecentLimit);
       const playerChar = typeof campaign.playerCharacterId === types.String && campaign.playerCharacterId.length > settings.Zero
         ? this.#store.getCharacter(campaignId, campaign.playerCharacterId)
         : null;
@@ -793,8 +923,11 @@ export class MuseService {
     } else {
       const loaded = this.#scribeService.loadState(campaignId);
       state = loaded.state;
-      const allCharacters = this.#scribeService.listAllCharacters(campaignId);
+      const allCharacters = this.#listAllCharacters(campaignId);
       charactersById = new Map(allCharacters.map((character) => [character.id, character]));
+      const latestPresentScene = Array.isArray(state.scenes)
+        ? (state.scenes.findLast((scene) => scene.flashback !== true) ?? null)
+        : null;
       if (campaign.sceneState !== null && typeof campaign.sceneState === types.Object) {
         for (const idList of [campaign.sceneState.presentIds, campaign.sceneState.remoteIds]) {
           if (!Array.isArray(idList)) {
@@ -807,16 +940,15 @@ export class MuseService {
             }
           }
         }
-      } else if (state.scenes.length > settings.Zero) {
-        const latestScene = state.scenes.at(-settings.One);
-        for (const attendee of latestScene.present) {
+      } else if (latestPresentScene !== null) {
+        for (const attendee of latestPresentScene.present) {
           if (typeof attendee.subject === types.String && attendee.subject.length > settings.Zero) {
             presentSubjectIds.add(attendee.subject);
           }
         }
       }
-      const recentTurnsDesc = this.#store.listTurns(campaignId, { limit: settings.One }).items;
-      const latestTurn = recentTurnsDesc[settings.Zero] ?? null;
+      const latestTurnSlice = this.#loadRecentNonFlashbackTurns(campaignId, settings.One);
+      const latestTurn = latestTurnSlice.at(-settings.One) ?? null;
       if (
         latestTurn !== null &&
         latestTurn.directorPlan !== null &&
@@ -825,13 +957,13 @@ export class MuseService {
         latestTurn.directorPlan.situation.trim().length > settings.Zero
       ) {
         latestSituation = latestTurn.directorPlan.situation.trim();
-      } else if (state.scenes.length > settings.Zero) {
-        const latestRecordedScene = state.scenes.at(-settings.One);
-        if (typeof latestRecordedScene.summary === types.String) {
-          latestSituation = latestRecordedScene.summary.trim();
+      } else if (latestPresentScene !== null) {
+        if (typeof latestPresentScene.summary === types.String) {
+          latestSituation = latestPresentScene.summary.trim();
         }
       }
       recentMessageEntries = loaded.messages
+        .filter((message) => message.flashbackId === null || message.flashbackId === undefined)
         .slice(-settings.SuggestRecentLimit)
         .filter((message) => typeof message.text === types.String && message.text.length > settings.Zero)
         .map((message) => `${settings.PositionOpen}${message.position}${settings.PositionClose}${message.text}`);
@@ -947,15 +1079,18 @@ export class MuseService {
   }
 
   /**
-   * @param {{campaignId: string, signal?: AbortSignal | null}} [options]
+   * @param {{campaignId: string, flashbackDraft?: object | null, signal?: AbortSignal | null}} [options]
    * @returns {Promise<Readonly<{options: ReadonlyArray<Readonly<{label: string, text: string}>>}>>}
    * @throws {Error}
    */
-  async suggestPlayerReplies({ campaignId, signal = null } = {}) {
+  async suggestPlayerReplies(options = {}) {
     const settings = MuseService.Settings;
     const types = settings.Types;
     const labels = settings.Labels;
     const messagesConfig = settings.Messages;
+
+    this.#assertPlainOptions(options, settings.OptionKeys.SuggestPlayerReplies, settings.RepliesContextLabel);
+    const { campaignId, flashbackDraft = null, signal = null } = options;
 
     if (typeof campaignId !== types.String || campaignId.trim().length === settings.Zero) {
       throw new RangeError(messagesConfig.InvalidCampaignId);
@@ -968,15 +1103,101 @@ export class MuseService {
       throw new Error(`${messagesConfig.CampaignNotFoundPrefix}${campaignId}`);
     }
 
-    const execution = await this.#resolveExecutionConfig(campaignId, settings.RepliesMaxTokensCap);
-
-    const playerCharacter = typeof campaign.playerCharacterId === types.String && campaign.playerCharacterId.length > settings.Zero
+    const rawPlayer = typeof campaign.playerCharacterId === types.String && campaign.playerCharacterId.length > settings.Zero
       ? this.#store.getCharacter(campaignId, campaign.playerCharacterId)
       : null;
+    const playerCharacter = rawPlayer !== null && rawPlayer.archived !== true ? rawPlayer : null;
+
+    const activeFlashback =
+      campaign.sceneState !== null && typeof campaign.sceneState === types.Object
+        ? (campaign.sceneState.flashback ?? null)
+        : null;
+
+    let resolvedDraft = null;
+    if (flashbackDraft !== null && flashbackDraft !== undefined) {
+      const allCharacters = this.#listAllCharacters(campaignId);
+      resolvedDraft = FlashbackDraft.resolve({
+        rawDraft: flashbackDraft,
+        campaign,
+        characters: allCharacters,
+      });
+      if (
+        campaign.campaignType !== CampaignType.Solo &&
+        playerCharacter !== null &&
+        !resolvedDraft.castIds.includes(playerCharacter.id)
+      ) {
+        throw new ConflictError(messagesConfig.FlashbackPlayerAbsentRepliesDisabled);
+      }
+    } else if (
+      activeFlashback !== null &&
+      campaign.campaignType !== CampaignType.Solo &&
+      playerCharacter !== null
+    ) {
+      const activePresentIds = Array.isArray(campaign.sceneState.presentIds) ? campaign.sceneState.presentIds : [];
+      const activeRemoteIds = Array.isArray(campaign.sceneState.remoteIds) ? campaign.sceneState.remoteIds : [];
+      if (!activePresentIds.includes(playerCharacter.id) && !activeRemoteIds.includes(playerCharacter.id)) {
+        throw new ConflictError(messagesConfig.FlashbackPlayerAbsentRepliesDisabled);
+      }
+    }
+
+    const execution = await this.#resolveExecutionConfig(campaignId, settings.RepliesMaxTokensCap);
+
+    let effectiveSceneState = campaign.sceneState ?? null;
+    let effectiveCampaign = campaign;
+    let activeNpcs = [];
+    let recentTurns = [];
+    let flashbackFrameBlock = settings.EmptyText;
+
+    if (activeFlashback !== null) {
+      activeNpcs = this.#loadActiveEncounterNpcs(campaignId);
+      recentTurns = this.#store
+        .listFlashbackTurns(campaignId, activeFlashback.id)
+        .slice(-settings.RepliesRecentLimit);
+      const rawLocation = typeof effectiveSceneState.location === types.String
+        ? effectiveSceneState.location.trim()
+        : settings.EmptyText;
+      flashbackFrameBlock = FlashbackFrame.formatBlock({
+        mode: activeFlashback.mode,
+        povName: activeFlashback.povName,
+        eraLabel: activeFlashback.eraLabel,
+        location: rawLocation.length > settings.Zero ? rawLocation : labels.FlashbackLocationFallback,
+      });
+    } else if (resolvedDraft !== null) {
+      const effectiveLocation = resolvedDraft.location.length > settings.Zero
+        ? resolvedDraft.location
+        : labels.FlashbackLocationFallback;
+      effectiveSceneState = {
+        ...(campaign.sceneState ?? {}),
+        location: effectiveLocation,
+        sceneType: SceneType.Private,
+        busyLevel: null,
+        setting: null,
+        facts: [],
+        presentIds: resolvedDraft.castIds,
+        remoteIds: [],
+        style: SceneStyle.None,
+        pinnedStyle: null,
+        flashback: {
+          mode: resolvedDraft.mode,
+          povName: resolvedDraft.povName,
+          eraLabel: resolvedDraft.eraLabel,
+        },
+      };
+      effectiveCampaign = { ...campaign, sceneState: effectiveSceneState };
+      flashbackFrameBlock = FlashbackFrame.formatBlock({
+        mode: resolvedDraft.mode,
+        povName: resolvedDraft.povName,
+        eraLabel: resolvedDraft.eraLabel,
+        location: effectiveLocation,
+      });
+    } else {
+      activeNpcs = this.#loadActiveEncounterNpcs(campaignId);
+      recentTurns = this.#loadRecentNonFlashbackTurns(campaignId, settings.RepliesRecentLimit);
+    }
 
     const charactersById = new Map();
-    if (campaign.sceneState !== null && typeof campaign.sceneState === types.Object) {
-      for (const idList of [campaign.sceneState.presentIds, campaign.sceneState.remoteIds]) {
+    if (effectiveSceneState !== null && typeof effectiveSceneState === types.Object) {
+      for (const idList of [effectiveSceneState.presentIds, effectiveSceneState.remoteIds]) {
         if (!Array.isArray(idList)) {
           continue;
         }
@@ -991,13 +1212,6 @@ export class MuseService {
         }
       }
     }
-
-    const activeNpcs = this.#store
-      .listAllEncounterNpcs(campaignId)
-      .filter((npc) => npc !== null && typeof npc === types.Object && npc.active === true);
-
-    const recentTurnsDesc = this.#store.listTurns(campaignId, { limit: settings.RepliesRecentLimit }).items;
-    const recentTurns = [...recentTurnsDesc].reverse();
 
     let latestSituation = settings.EmptyText;
     const latestTurn = recentTurns.at(-settings.One) ?? null;
@@ -1124,10 +1338,11 @@ export class MuseService {
     }
 
     const fixedSections = [
-      ...this.#formatCampaignBlock({ campaign, includeSecret: false }),
+      ...this.#formatCampaignBlock({ campaign: effectiveCampaign, includeSecret: false }),
+      ...(flashbackFrameBlock.length > settings.Zero ? [flashbackFrameBlock] : []),
       ...TagBlock.wrapIfAny(settings.Tag.Player, playerLines),
       ...this.#formatSceneBlock({
-        sceneState: campaign.sceneState ?? null,
+        sceneState: effectiveSceneState,
         situation: latestSituation,
         charactersById,
         activeNpcs,
@@ -1162,9 +1377,9 @@ export class MuseService {
     });
     const completion = routed.completion;
 
-    let options = MuseService.parseReplyOptions(completion.text);
+    let replyOptions = MuseService.parseReplyOptions(completion.text);
     if (
-      options.length === settings.Zero &&
+      replyOptions.length === settings.Zero &&
       completion.truncated !== true &&
       typeof completion.text === types.String &&
       completion.text.trim().length > settings.Zero
@@ -1189,15 +1404,15 @@ export class MuseService {
         repairResult.completion !== null &&
         repairResult.completion.truncated !== true
       ) {
-        options = MuseService.parseReplyOptions(repairResult.completion.text);
+        replyOptions = MuseService.parseReplyOptions(repairResult.completion.text);
       }
     }
 
-    if (options.length === settings.Zero) {
+    if (replyOptions.length === settings.Zero) {
       throw new Error(messagesConfig.InvalidReplyOptions);
     }
 
-    return Object.freeze({ options });
+    return Object.freeze({ options: replyOptions });
   }
 
   static {

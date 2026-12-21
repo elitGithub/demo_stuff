@@ -1177,19 +1177,25 @@ export class WorldsApp {
           this.#activeTurnController.abort();
         }
       },
-      onPreview: async (text, { signal }) => {
-        if (this.#activeCampaignId === null) {
-          return null;
-        }
-        return await this.#api.previewTurn(this.#activeCampaignId, text, { signal });
-      },
-      onSuggestReplies: async ({ signal }) => {
+      onPreview: async (text, { signal, flashbackDraft = null }) => {
         const campaignId = this.#activeCampaignId;
         if (campaignId === null) {
           return null;
         }
         const loadSeq = this.#campaignLoadSeq;
-        const result = await this.#api.museSuggestReplies(campaignId, { signal });
+        const result = await this.#api.previewTurn(campaignId, text, { flashbackDraft, signal });
+        if (this.#activeCampaignId !== campaignId || this.#campaignLoadSeq !== loadSeq) {
+          return null;
+        }
+        return result;
+      },
+      onSuggestReplies: async ({ signal, flashbackDraft = null }) => {
+        const campaignId = this.#activeCampaignId;
+        if (campaignId === null) {
+          return null;
+        }
+        const loadSeq = this.#campaignLoadSeq;
+        const result = await this.#api.museSuggestReplies(campaignId, { flashbackDraft, signal });
         if (this.#activeCampaignId !== campaignId || this.#campaignLoadSeq !== loadSeq) {
           return null;
         }
@@ -1212,11 +1218,12 @@ export class WorldsApp {
       onStartFlashback: async (payload) => {
         const campaignId = this.#activeCampaignId;
         if (campaignId === null) {
-          return;
+          return false;
         }
+        const loadSeq = this.#campaignLoadSeq;
         const result = await this.#api.startFlashback(campaignId, payload);
-        if (this.#activeCampaignId !== campaignId) {
-          return;
+        if (this.#activeCampaignId !== campaignId || this.#campaignLoadSeq !== loadSeq) {
+          return false;
         }
         if (result?.campaign) {
           this.#applyUpdatedCampaign(result.campaign);
@@ -1224,10 +1231,11 @@ export class WorldsApp {
         if (Array.isArray(result?.encounterNpcs)) {
           this.#activeEncounterNpcs = result.encounterNpcs;
           this.#inspectorDrawer.applyLiveEncounterNpcs(result.encounterNpcs);
-          this.#renderSceneRibbon();
-          this.#syncComposerSuggestions();
         }
+        this.#renderSceneRibbon();
+        this.#syncComposerSuggestions();
         this.#chatView.render();
+        return true;
       },
     });
 

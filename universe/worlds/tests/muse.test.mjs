@@ -8,11 +8,13 @@ import { ScribeCategory } from '../src/scribe/ScribeCategory.mjs';
 import { ScribeLogCore } from '../src/scribe/ScribeLogCore.mjs';
 import { ScribeReplay } from '../src/scribe/ScribeReplay.mjs';
 import { ScribeService } from '../src/scribe/ScribeService.mjs';
+import { ConflictError } from '../src/store/ConflictError.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
 import { BusyLevel } from '../src/store/enums/BusyLevel.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
+import { FlashbackMode } from '../src/store/enums/FlashbackMode.mjs';
 import { HookStatus } from '../src/store/enums/HookStatus.mjs';
 import { LoreCategory } from '../src/store/enums/LoreCategory.mjs';
 import { ProsePov } from '../src/store/enums/ProsePov.mjs';
@@ -140,6 +142,31 @@ const MuseTestSuite = Object.freeze({
   InvalidRepliesPattern: /could not draft reply options/i,
   NotConfiguredPattern: /Muse model is not configured/i,
   BudgetExceededPattern: /exceeds context budget/i,
+  FlashbackCountOverPageLimit: 55,
+  MaxTextLengthPlusOne: 121,
+  PadChar: 'a',
+  HearthAndCrustLocation: 'The Hearth & Crust',
+  GalleryFlashbackLocation: 'The Summer Home Gallery',
+  GalleryFlashbackEra: 'Three winters before the seal broke',
+  YeralinaHandle: 'yeralina-stillspire',
+  YeralinaName: 'Yeralina Stillspire',
+  YeralinaRole: 'Archivist rival',
+  PresentDayTurnSentinel: 'PRESENT_DAY_HEARTH_AND_CRUST_TURN_370',
+  PresentDayReplySentinel: 'PRESENT_DAY_HEARTH_AND_CRUST_REPLY_370',
+  FlashbackTurnSentinel: 'FLASHBACK_GALLERY_MEMORY_TURN_371',
+  FlashbackReplySentinel: 'FLASHBACK_GALLERY_YERALINA_REPLY_371',
+  PrivateFlashbackLeakSentinel: 'PRIVATE_FLASHBACK_SECRET_LEAK_777',
+  PresentSceneSummarySentinel: 'PRESENT_SCENE_SUMMARY_SAFE_888',
+  FlashbackSceneSummarySentinel: 'FLASHBACK_SCENE_SUMMARY_LEAK_889',
+  FlashbackFrameOpenTag: '<flashback_frame>',
+  EraLinePrefix: 'Era: ',
+  DefaultFlashbackLocation: 'Flashback scene',
+  ToneLinePrefix: 'Tone: ',
+  XmlInjectedEra: 'Year 100 <injected>bad</injected>',
+  XmlInjectedLocation: 'Gallery>',
+  LoneSurrogateText: 'Year \uD800 broken',
+  UnknownOptionValue: 'unexpected',
+  SymbolOptionDescription: 'unexpectedOption',
 });
 
 /**
@@ -928,6 +955,624 @@ describe('MuseService upgraded suggestDevelopment and suggestPlayerReplies (RP #
         MuseTestSuite.InvalidRepliesPattern,
       );
       assert.equal(calls.length, MuseTestSuite.Two);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('blocks suggestDevelopment with ConflictError during active flashbacks (Solo & Ensemble) and rejects unknown or symbol option keys', async () => {
+    const soloFixture = createMuseCampaign({ campaignType: CampaignType.Solo });
+    const ensembleFixture = createMuseCampaign({ campaignType: CampaignType.Ensemble });
+    try {
+      soloFixture.store.createCampaignHook(soloFixture.campaign.id, {
+        text: MuseTestSuite.ActiveHookText,
+        status: HookStatus.Active,
+      });
+      soloFixture.store.startFlashback({
+        campaignId: soloFixture.campaign.id,
+        mode: FlashbackMode.Private,
+        povCharacterId: soloFixture.player.id,
+        povName: soloFixture.player.name,
+        eraLabel: MuseTestSuite.GalleryFlashbackEra,
+        location: MuseTestSuite.GalleryFlashbackLocation,
+        castIds: [soloFixture.player.id],
+        listenerIds: [],
+        initialNpcs: [],
+      });
+
+      ensembleFixture.store.createCampaignHook(ensembleFixture.campaign.id, {
+        text: MuseTestSuite.ActiveHookText,
+        status: HookStatus.Active,
+      });
+      ensembleFixture.store.startFlashback({
+        campaignId: ensembleFixture.campaign.id,
+        mode: FlashbackMode.Told,
+        povCharacterId: ensembleFixture.player.id,
+        povName: ensembleFixture.player.name,
+        eraLabel: MuseTestSuite.GalleryFlashbackEra,
+        location: MuseTestSuite.GalleryFlashbackLocation,
+        castIds: [ensembleFixture.player.id],
+        listenerIds: [ensembleFixture.mara.id],
+        initialNpcs: [],
+      });
+
+      const soloFake = createMuseFakeClient([], { store: soloFixture.store });
+      const soloScribe = new ScribeService({ store: soloFixture.store, client: soloFake.client });
+      const soloMuse = new MuseService({
+        store: soloFixture.store,
+        client: soloFake.client,
+        scribeService: soloScribe,
+      });
+
+      const ensembleFake = createMuseFakeClient([], { store: ensembleFixture.store });
+      const ensembleScribe = new ScribeService({ store: ensembleFixture.store, client: ensembleFake.client });
+      const ensembleMuse = new MuseService({
+        store: ensembleFixture.store,
+        client: ensembleFake.client,
+        scribeService: ensembleScribe,
+      });
+
+      await assert.rejects(
+        () => soloMuse.suggestDevelopment({ campaignId: soloFixture.campaign.id }),
+        ConflictError,
+      );
+      await assert.rejects(
+        () => ensembleMuse.suggestDevelopment({ campaignId: ensembleFixture.campaign.id }),
+        ConflictError,
+      );
+      assert.equal(soloFake.calls.length, MuseTestSuite.Zero);
+      assert.equal(ensembleFake.calls.length, MuseTestSuite.Zero);
+
+      await assert.rejects(
+        () => soloMuse.suggestDevelopment({
+          campaignId: soloFixture.campaign.id,
+          bogusKey: MuseTestSuite.UnknownOptionValue,
+        }),
+        TypeError,
+      );
+      const symbolKey = Symbol(MuseTestSuite.SymbolOptionDescription);
+      await assert.rejects(
+        () => soloMuse.suggestDevelopment({
+          campaignId: soloFixture.campaign.id,
+          [symbolKey]: MuseTestSuite.UnknownOptionValue,
+        }),
+        TypeError,
+      );
+      await assert.rejects(
+        () => soloMuse.suggestPlayerReplies({
+          campaignId: soloFixture.campaign.id,
+          bogusKey: MuseTestSuite.UnknownOptionValue,
+        }),
+        TypeError,
+      );
+      await assert.rejects(
+        () => soloMuse.suggestPlayerReplies({
+          campaignId: soloFixture.campaign.id,
+          [symbolKey]: MuseTestSuite.UnknownOptionValue,
+        }),
+        TypeError,
+      );
+    } finally {
+      soloFixture.store.close();
+      ensembleFixture.store.close();
+    }
+  });
+
+  it('excludes Private flashback turns across >50 paginated turns and ignores flashback Scribe scenes in present-day suggestDevelopment and suggestPlayerReplies', async () => {
+    const soloFixture = createMuseCampaign({ campaignType: CampaignType.Solo });
+    const ensembleFixture = createMuseCampaign({ campaignType: CampaignType.Ensemble });
+    try {
+      soloFixture.store.createCampaignHook(soloFixture.campaign.id, {
+        text: MuseTestSuite.ActiveHookText,
+        status: HookStatus.Active,
+      });
+      soloFixture.store.commitTurnPair({
+        campaignId: soloFixture.campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: MuseTestSuite.PresentDayTurnSentinel,
+          witnessIds: [soloFixture.player.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: soloFixture.player.id,
+          speakerName: soloFixture.player.name,
+          text: MuseTestSuite.PresentDayTurnSentinel,
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: MuseTestSuite.PresentDayReplySentinel,
+          witnessIds: [soloFixture.player.id],
+        },
+        assistantBeats: [{
+          speakerType: SpeakerType.Narrator,
+          characterId: null,
+          speakerName: SpeakerType.label(SpeakerType.Narrator),
+          text: MuseTestSuite.PresentDayReplySentinel,
+        }],
+        nextSceneState: soloFixture.campaign.sceneState,
+      });
+
+      const startedSoloFlashback = soloFixture.store.startFlashback({
+        campaignId: soloFixture.campaign.id,
+        mode: FlashbackMode.Private,
+        povCharacterId: soloFixture.player.id,
+        povName: soloFixture.player.name,
+        eraLabel: MuseTestSuite.GalleryFlashbackEra,
+        location: MuseTestSuite.GalleryFlashbackLocation,
+        castIds: [soloFixture.player.id],
+        listenerIds: [],
+        initialNpcs: [],
+      });
+      const soloFlashbackId = startedSoloFlashback.campaign.sceneState.flashback.id;
+      for (let pairIndex = MuseTestSuite.Zero; pairIndex < MuseTestSuite.FlashbackCountOverPageLimit; pairIndex += MuseTestSuite.One) {
+        const flashbackLine = `${MuseTestSuite.PrivateFlashbackLeakSentinel}_${pairIndex}`;
+        soloFixture.store.commitTurnPair({
+          campaignId: soloFixture.campaign.id,
+          userTurn: {
+            mode: TurnMode.Normal,
+            rawText: flashbackLine,
+            witnessIds: [soloFixture.player.id],
+          },
+          userBeat: {
+            speakerType: SpeakerType.Player,
+            characterId: soloFixture.player.id,
+            speakerName: soloFixture.player.name,
+            text: flashbackLine,
+          },
+          assistantTurn: {
+            mode: TurnMode.Normal,
+            rawText: flashbackLine,
+            witnessIds: [soloFixture.player.id],
+          },
+          assistantBeats: [{
+            speakerType: SpeakerType.Narrator,
+            characterId: null,
+            speakerName: SpeakerType.label(SpeakerType.Narrator),
+            text: flashbackLine,
+          }],
+          nextSceneState: startedSoloFlashback.campaign.sceneState,
+          flashbackId: soloFlashbackId,
+          flashbackMode: FlashbackMode.Private,
+        });
+      }
+      soloFixture.store.restoreSuspendedFlashback(soloFixture.campaign.id);
+
+      const soloFake = createMuseFakeClient([
+        MuseTestSuite.SuggestTagReply,
+        MuseTestSuite.ReplyOptionsValid,
+      ], { store: soloFixture.store });
+      const soloScribe = new ScribeService({ store: soloFixture.store, client: soloFake.client });
+      const soloMuse = new MuseService({
+        store: soloFixture.store,
+        client: soloFake.client,
+        scribeService: soloScribe,
+      });
+
+      await soloMuse.suggestDevelopment({ campaignId: soloFixture.campaign.id });
+      const soloSuggestPrompt = soloFake.calls[MuseTestSuite.Zero].body.messages[MuseTestSuite.One].content;
+      assert.ok(soloSuggestPrompt.includes(MuseTestSuite.PresentDayTurnSentinel));
+      assert.equal(soloSuggestPrompt.includes(MuseTestSuite.PrivateFlashbackLeakSentinel), false);
+
+      await soloMuse.suggestPlayerReplies({ campaignId: soloFixture.campaign.id });
+      const soloRepliesPrompt = soloFake.calls[MuseTestSuite.One].body.messages[MuseTestSuite.One].content;
+      assert.ok(soloRepliesPrompt.includes(MuseTestSuite.PresentDayTurnSentinel));
+      assert.equal(soloRepliesPrompt.includes(MuseTestSuite.PrivateFlashbackLeakSentinel), false);
+
+      ensembleFixture.store.createCampaignHook(ensembleFixture.campaign.id, {
+        text: MuseTestSuite.ActiveHookText,
+        status: HookStatus.Active,
+      });
+      ensembleFixture.store.commitTurnPair({
+        campaignId: ensembleFixture.campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: MuseTestSuite.PresentDayTurnSentinel,
+          witnessIds: [ensembleFixture.player.id, ensembleFixture.mara.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: ensembleFixture.player.id,
+          speakerName: ensembleFixture.player.name,
+          text: MuseTestSuite.PresentDayTurnSentinel,
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: MuseTestSuite.PresentDayReplySentinel,
+          witnessIds: [ensembleFixture.player.id, ensembleFixture.mara.id],
+        },
+        assistantBeats: [{
+          speakerType: SpeakerType.Character,
+          characterId: ensembleFixture.mara.id,
+          speakerName: ensembleFixture.mara.name,
+          text: MuseTestSuite.PresentDayReplySentinel,
+        }],
+        nextSceneState: ensembleFixture.campaign.sceneState,
+      });
+      const startedEnsembleFlashback = ensembleFixture.store.startFlashback({
+        campaignId: ensembleFixture.campaign.id,
+        mode: FlashbackMode.Private,
+        povCharacterId: ensembleFixture.player.id,
+        povName: ensembleFixture.player.name,
+        eraLabel: MuseTestSuite.GalleryFlashbackEra,
+        location: MuseTestSuite.GalleryFlashbackLocation,
+        castIds: [ensembleFixture.player.id],
+        listenerIds: [],
+        initialNpcs: [],
+      });
+      const ensembleFlashbackId = startedEnsembleFlashback.campaign.sceneState.flashback.id;
+      ensembleFixture.store.commitTurnPair({
+        campaignId: ensembleFixture.campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: MuseTestSuite.PrivateFlashbackLeakSentinel,
+          witnessIds: [ensembleFixture.player.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: ensembleFixture.player.id,
+          speakerName: ensembleFixture.player.name,
+          text: MuseTestSuite.PrivateFlashbackLeakSentinel,
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: MuseTestSuite.PrivateFlashbackLeakSentinel,
+          witnessIds: [ensembleFixture.player.id],
+        },
+        assistantBeats: [{
+          speakerType: SpeakerType.Narrator,
+          characterId: null,
+          speakerName: SpeakerType.label(SpeakerType.Narrator),
+          text: MuseTestSuite.PrivateFlashbackLeakSentinel,
+        }],
+        nextSceneState: startedEnsembleFlashback.campaign.sceneState,
+        flashbackId: ensembleFlashbackId,
+        flashbackMode: FlashbackMode.Private,
+      });
+      ensembleFixture.store.restoreSuspendedFlashback(ensembleFixture.campaign.id);
+
+      const ensembleFake = createMuseFakeClient([
+        MuseTestSuite.SuggestTagReply,
+        MuseTestSuite.SuggestTagReply,
+        MuseTestSuite.ReplyOptionsValid,
+      ], { store: ensembleFixture.store });
+      const allFlashbackScribeStub = {
+        /**
+         * @returns {{state: object, messages: Array<object>}}
+         */
+        loadState() {
+          return {
+            state: {
+              subjects: [],
+              threads: [],
+              scenes: [
+                {
+                  flashback: true,
+                  present: [],
+                  summary: MuseTestSuite.FlashbackSceneSummarySentinel,
+                },
+              ],
+            },
+            messages: [
+              { position: MuseTestSuite.One, text: MuseTestSuite.PresentDayTurnSentinel, flashbackId: null },
+              { position: MuseTestSuite.Two, text: MuseTestSuite.PrivateFlashbackLeakSentinel, flashbackId: ensembleFlashbackId },
+            ],
+          };
+        },
+      };
+      const allFlashbackMuse = new MuseService({
+        store: ensembleFixture.store,
+        client: ensembleFake.client,
+        scribeService: allFlashbackScribeStub,
+      });
+      await allFlashbackMuse.suggestDevelopment({ campaignId: ensembleFixture.campaign.id });
+      const allFlashbackPrompt = ensembleFake.calls[MuseTestSuite.Zero].body.messages[MuseTestSuite.One].content;
+      assert.ok(allFlashbackPrompt.includes(MuseTestSuite.PresentDayTurnSentinel));
+      assert.equal(allFlashbackPrompt.includes(MuseTestSuite.PrivateFlashbackLeakSentinel), false);
+      assert.equal(allFlashbackPrompt.includes(MuseTestSuite.FlashbackSceneSummarySentinel), false);
+
+      const mixedScenesScribeStub = {
+        /**
+         * @returns {{state: object, messages: Array<object>}}
+         */
+        loadState() {
+          return {
+            state: {
+              subjects: [],
+              threads: [],
+              scenes: [
+                {
+                  flashback: false,
+                  present: [],
+                  summary: MuseTestSuite.PresentSceneSummarySentinel,
+                },
+                {
+                  flashback: true,
+                  present: [],
+                  summary: MuseTestSuite.FlashbackSceneSummarySentinel,
+                },
+              ],
+            },
+            messages: [
+              { position: MuseTestSuite.One, text: MuseTestSuite.PresentDayTurnSentinel, flashbackId: null },
+              { position: MuseTestSuite.Two, text: MuseTestSuite.PrivateFlashbackLeakSentinel, flashbackId: ensembleFlashbackId },
+            ],
+          };
+        },
+      };
+      const mixedScenesMuse = new MuseService({
+        store: ensembleFixture.store,
+        client: ensembleFake.client,
+        scribeService: mixedScenesScribeStub,
+      });
+      await mixedScenesMuse.suggestDevelopment({ campaignId: ensembleFixture.campaign.id });
+      const mixedScenesPrompt = ensembleFake.calls[MuseTestSuite.One].body.messages[MuseTestSuite.One].content;
+      assert.ok(mixedScenesPrompt.includes(MuseTestSuite.PresentSceneSummarySentinel));
+      assert.equal(mixedScenesPrompt.includes(MuseTestSuite.FlashbackSceneSummarySentinel), false);
+      assert.equal(mixedScenesPrompt.includes(MuseTestSuite.PrivateFlashbackLeakSentinel), false);
+
+      await allFlashbackMuse.suggestPlayerReplies({ campaignId: ensembleFixture.campaign.id });
+      const ensembleRepliesPrompt = ensembleFake.calls[MuseTestSuite.Two].body.messages[MuseTestSuite.One].content;
+      assert.ok(ensembleRepliesPrompt.includes(MuseTestSuite.PresentDayTurnSentinel));
+      assert.equal(ensembleRepliesPrompt.includes(MuseTestSuite.PrivateFlashbackLeakSentinel), false);
+    } finally {
+      soloFixture.store.close();
+      ensembleFixture.store.close();
+    }
+  });
+
+  it('frames suggestPlayerReplies for active flashbacks, pre-start drafts (blank location fallback, no Tone leak), validation errors, NPC-only 409, and archived player', async () => {
+    const { store, campaign, player, mara } = createMuseCampaign({ campaignType: CampaignType.Ensemble });
+    try {
+      const updatedCampaign = store.updateCampaign(campaign.id, {
+        sceneState: {
+          ...campaign.sceneState,
+          location: MuseTestSuite.HearthAndCrustLocation,
+          style: SceneStyle.Tension,
+        },
+      });
+      store.createEncounterNpc(updatedCampaign.id, {
+        handle: MuseTestSuite.NpcHandle,
+        name: MuseTestSuite.NpcName,
+        role: MuseTestSuite.NpcRole,
+      });
+      store.commitTurnPair({
+        campaignId: updatedCampaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: MuseTestSuite.PresentDayTurnSentinel,
+          witnessIds: [player.id, mara.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: player.id,
+          speakerName: player.name,
+          text: MuseTestSuite.PresentDayTurnSentinel,
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: MuseTestSuite.PresentDayReplySentinel,
+          witnessIds: [player.id, mara.id],
+        },
+        assistantBeats: [{
+          speakerType: SpeakerType.Character,
+          characterId: mara.id,
+          speakerName: mara.name,
+          text: MuseTestSuite.PresentDayReplySentinel,
+        }],
+        nextSceneState: updatedCampaign.sceneState,
+      });
+
+      const { client, calls } = createMuseFakeClient([
+        MuseTestSuite.ReplyOptionsValid,
+        MuseTestSuite.ReplyOptionsValid,
+        MuseTestSuite.ReplyOptionsValid,
+        MuseTestSuite.ReplyOptionsValid,
+      ], { store });
+      const scribeService = new ScribeService({ store, client });
+      const muse = new MuseService({ store, client, scribeService });
+
+      await muse.suggestPlayerReplies({
+        campaignId: updatedCampaign.id,
+        flashbackDraft: {
+          mode: FlashbackMode.Told,
+          povCharacterId: player.id,
+          eraLabel: MuseTestSuite.GalleryFlashbackEra,
+          location: MuseTestSuite.EmptyText,
+          castIds: [player.id],
+        },
+      });
+      const draftPrompt = calls[MuseTestSuite.Zero].body.messages[MuseTestSuite.One].content;
+      assert.ok(draftPrompt.includes(MuseTestSuite.FlashbackFrameOpenTag));
+      assert.ok(draftPrompt.includes(`${MuseTestSuite.EraLinePrefix}${MuseTestSuite.GalleryFlashbackEra}`));
+      assert.ok(draftPrompt.includes(MuseTestSuite.DefaultFlashbackLocation));
+      assert.equal(draftPrompt.includes(MuseTestSuite.ToneLinePrefix), false);
+      assert.equal(draftPrompt.includes(MuseTestSuite.TensionStyleText), false);
+      assert.equal(draftPrompt.includes(MuseTestSuite.HearthAndCrustLocation), false);
+      assert.equal(draftPrompt.includes(MuseTestSuite.PresentDayTurnSentinel), false);
+      assert.equal(draftPrompt.includes(MuseTestSuite.NpcName), false);
+      assert.equal(draftPrompt.includes(MuseTestSuite.FactText), false);
+
+      await assert.rejects(
+        () => muse.suggestPlayerReplies({
+          campaignId: updatedCampaign.id,
+          flashbackDraft: {
+            mode: FlashbackMode.Told,
+            povCharacterId: player.id,
+            eraLabel: MuseTestSuite.XmlInjectedEra,
+            location: MuseTestSuite.GalleryFlashbackLocation,
+          },
+        }),
+        RangeError,
+      );
+      await assert.rejects(
+        () => muse.suggestPlayerReplies({
+          campaignId: updatedCampaign.id,
+          flashbackDraft: {
+            mode: FlashbackMode.Told,
+            povCharacterId: player.id,
+            eraLabel: MuseTestSuite.GalleryFlashbackEra,
+            location: MuseTestSuite.XmlInjectedLocation,
+          },
+        }),
+        RangeError,
+      );
+      await assert.rejects(
+        () => muse.suggestPlayerReplies({
+          campaignId: updatedCampaign.id,
+          flashbackDraft: {
+            mode: FlashbackMode.Told,
+            povCharacterId: player.id,
+            eraLabel: MuseTestSuite.LoneSurrogateText,
+            location: MuseTestSuite.GalleryFlashbackLocation,
+          },
+        }),
+        RangeError,
+      );
+      await assert.rejects(
+        () => muse.suggestPlayerReplies({
+          campaignId: updatedCampaign.id,
+          flashbackDraft: {
+            mode: FlashbackMode.Told,
+            povCharacterId: player.id,
+            eraLabel: MuseTestSuite.PadChar.repeat(MuseTestSuite.MaxTextLengthPlusOne),
+            location: MuseTestSuite.GalleryFlashbackLocation,
+          },
+        }),
+        RangeError,
+      );
+      await assert.rejects(
+        () => muse.suggestPlayerReplies({
+          campaignId: updatedCampaign.id,
+          flashbackDraft: {
+            mode: FlashbackMode.Told,
+            povCharacterId: player.id,
+            location: MuseTestSuite.GalleryFlashbackLocation,
+            unknownDraftKey: MuseTestSuite.UnknownOptionValue,
+          },
+        }),
+        TypeError,
+      );
+      await assert.rejects(
+        () => muse.suggestPlayerReplies({
+          campaignId: updatedCampaign.id,
+          flashbackDraft: {
+            mode: FlashbackMode.Told,
+            povCharacterId: mara.id,
+            eraLabel: MuseTestSuite.GalleryFlashbackEra,
+            location: MuseTestSuite.GalleryFlashbackLocation,
+            castIds: [mara.id],
+          },
+        }),
+        ConflictError,
+      );
+      assert.equal(calls.length, MuseTestSuite.One);
+
+      const started = store.startFlashback({
+        campaignId: updatedCampaign.id,
+        mode: FlashbackMode.Told,
+        povCharacterId: player.id,
+        povName: player.name,
+        eraLabel: MuseTestSuite.GalleryFlashbackEra,
+        location: MuseTestSuite.GalleryFlashbackLocation,
+        castIds: [player.id],
+        listenerIds: [mara.id],
+        initialNpcs: [{
+          handle: MuseTestSuite.YeralinaHandle,
+          name: MuseTestSuite.YeralinaName,
+          role: MuseTestSuite.YeralinaRole,
+        }],
+      });
+      const activeFlashbackId = started.campaign.sceneState.flashback.id;
+      store.commitTurnPair({
+        campaignId: updatedCampaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: MuseTestSuite.FlashbackTurnSentinel,
+          witnessIds: [player.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: player.id,
+          speakerName: player.name,
+          text: MuseTestSuite.FlashbackTurnSentinel,
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: MuseTestSuite.FlashbackReplySentinel,
+          witnessIds: [player.id],
+        },
+        assistantBeats: [{
+          speakerType: SpeakerType.Narrator,
+          characterId: null,
+          speakerName: SpeakerType.label(SpeakerType.Narrator),
+          text: MuseTestSuite.FlashbackReplySentinel,
+        }],
+        nextSceneState: started.campaign.sceneState,
+        flashbackId: activeFlashbackId,
+        flashbackMode: FlashbackMode.Told,
+      });
+
+      await assert.rejects(
+        () => muse.suggestPlayerReplies({
+          campaignId: updatedCampaign.id,
+          flashbackDraft: {
+            mode: FlashbackMode.Told,
+            povCharacterId: player.id,
+            location: MuseTestSuite.GalleryFlashbackLocation,
+          },
+        }),
+        ConflictError,
+      );
+      assert.equal(calls.length, MuseTestSuite.One);
+
+      await muse.suggestPlayerReplies({ campaignId: updatedCampaign.id });
+      const activePrompt = calls[MuseTestSuite.One].body.messages[MuseTestSuite.One].content;
+      assert.ok(activePrompt.includes(MuseTestSuite.FlashbackFrameOpenTag));
+      assert.ok(activePrompt.includes(`${MuseTestSuite.EraLinePrefix}${MuseTestSuite.GalleryFlashbackEra}`));
+      assert.ok(activePrompt.includes(MuseTestSuite.GalleryFlashbackLocation));
+      assert.ok(activePrompt.includes(MuseTestSuite.YeralinaName));
+      assert.ok(activePrompt.includes(MuseTestSuite.FlashbackTurnSentinel));
+      assert.equal(activePrompt.includes(MuseTestSuite.PresentDayTurnSentinel), false);
+      assert.equal(activePrompt.includes(MuseTestSuite.HearthAndCrustLocation), false);
+
+      store.restoreSuspendedFlashback(updatedCampaign.id);
+
+      store.startFlashback({
+        campaignId: updatedCampaign.id,
+        mode: FlashbackMode.Told,
+        povCharacterId: mara.id,
+        povName: mara.name,
+        eraLabel: MuseTestSuite.GalleryFlashbackEra,
+        location: MuseTestSuite.GalleryFlashbackLocation,
+        castIds: [mara.id],
+        listenerIds: [player.id],
+        initialNpcs: [],
+      });
+      await assert.rejects(
+        () => muse.suggestPlayerReplies({ campaignId: updatedCampaign.id }),
+        ConflictError,
+      );
+      assert.equal(calls.length, MuseTestSuite.Two);
+
+      store.updateCharacter(updatedCampaign.id, player.id, { archived: true });
+      await muse.suggestPlayerReplies({ campaignId: updatedCampaign.id });
+      const archivedActivePrompt = calls[MuseTestSuite.Two].body.messages[MuseTestSuite.One].content;
+      assert.equal(archivedActivePrompt.includes(MuseTestSuite.PlayerTag), false);
+      assert.ok(archivedActivePrompt.includes(MuseTestSuite.FlashbackFrameOpenTag));
+
+      store.restoreSuspendedFlashback(updatedCampaign.id);
+      await muse.suggestPlayerReplies({
+        campaignId: updatedCampaign.id,
+        flashbackDraft: {
+          mode: FlashbackMode.Told,
+          povCharacterId: mara.id,
+          eraLabel: MuseTestSuite.GalleryFlashbackEra,
+          location: MuseTestSuite.GalleryFlashbackLocation,
+          castIds: [mara.id],
+        },
+      });
+      assert.equal(calls.length, MuseTestSuite.Four);
     } finally {
       store.close();
     }

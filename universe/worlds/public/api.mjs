@@ -133,6 +133,19 @@ export class WorldsApi {
     DefaultMode: 'normal',
     PathPrefix: '/api/campaigns/',
     PathSuffix: '/turns',
+    PreviewPathSuffix: '/turns/preview',
+  });
+
+  static #OptionValidation = Object.freeze({
+    ObjectType: 'object',
+    Zero: 0,
+    FlashbackDraftKeys: Object.freeze(['flashbackDraft', 'signal']),
+    PreviewTurnContext: 'previewTurn',
+    MuseSuggestRepliesContext: 'museSuggestReplies',
+    OptionsObjectPrefix: 'Options must be a plain object for ',
+    UnknownOptionKeyPrefix: 'Unexpected option key for ',
+    SymbolOptionKeyPrefix: 'Unexpected symbol option key for ',
+    ColonSpace: ': ',
   });
 
   static #Flashback = Object.freeze({
@@ -1230,15 +1243,23 @@ export class WorldsApi {
   /**
    * @param {string} campaignId
    * @param {string} text
-   * @param {{signal?: AbortSignal | null}} [options]
+   * @param {{flashbackDraft?: object | null, signal?: AbortSignal | null}} [options]
    * @returns {Promise<{mode: 'normal' | 'narrator' | 'encounter', beats: Array<{kind: string, speakerName: string, characterId: string | null, text: string}>}>}
-   * @throws {Error}
+   * @throws {TypeError | Error}
    */
-  async previewTurn(campaignId, text, { signal = null } = {}) {
-    return await this.#requestJson('POST', `/api/campaigns/${encodeURIComponent(campaignId)}/turns/preview`, {
-      body: { text },
-      signal,
-    });
+  async previewTurn(campaignId, text, options = {}) {
+    const cfg = WorldsApi.#OptionValidation;
+    this.#assertPlainOptions(options, cfg.FlashbackDraftKeys, cfg.PreviewTurnContext);
+    const { flashbackDraft = null, signal = null } = options;
+    const body = flashbackDraft === null ? { text } : { text, flashbackDraft };
+    return await this.#requestJson(
+      WorldsApi.#Turn.MethodPost,
+      `${WorldsApi.#Turn.PathPrefix}${encodeURIComponent(campaignId)}${WorldsApi.#Turn.PreviewPathSuffix}`,
+      {
+        body,
+        signal,
+      },
+    );
   }
 
   /**
@@ -1454,16 +1475,20 @@ export class WorldsApi {
 
   /**
    * @param {string} campaignId
-   * @param {{signal?: AbortSignal | null}} [options]
+   * @param {{flashbackDraft?: object | null, signal?: AbortSignal | null}} [options]
    * @returns {Promise<{options: Array<{label: string, text: string}>}>}
-   * @throws {Error}
+   * @throws {TypeError | Error}
    */
-  async museSuggestReplies(campaignId, { signal = null } = {}) {
+  async museSuggestReplies(campaignId, options = {}) {
+    const cfg = WorldsApi.#OptionValidation;
+    this.#assertPlainOptions(options, cfg.FlashbackDraftKeys, cfg.MuseSuggestRepliesContext);
+    const { flashbackDraft = null, signal = null } = options;
+    const body = flashbackDraft === null ? {} : { flashbackDraft };
     return await this.#requestJson(
       WorldsApi.#Muse.MethodPost,
       `${WorldsApi.#Muse.PathPrefix}${encodeURIComponent(campaignId)}${WorldsApi.#Muse.RepliesPathSuffix}`,
       {
-        body: {},
+        body,
         signal,
       },
     );
@@ -2733,6 +2758,34 @@ export class WorldsApi {
       `${cfg.PathPrefix}${encodeURIComponent(campaignId)}${cfg.MigrateDismissSuffix}`,
       { signal },
     );
+  }
+
+  /**
+   * @param {unknown} options
+   * @param {ReadonlyArray<string>} allowedKeys
+   * @param {string} contextLabel
+   * @returns {void}
+   * @throws {TypeError}
+   */
+  #assertPlainOptions(options, allowedKeys, contextLabel) {
+    const cfg = WorldsApi.#OptionValidation;
+    if (
+      options === null ||
+      typeof options !== cfg.ObjectType ||
+      Array.isArray(options) ||
+      (Object.getPrototypeOf(options) !== Object.prototype && Object.getPrototypeOf(options) !== null)
+    ) {
+      throw new TypeError(`${cfg.OptionsObjectPrefix}${contextLabel}.`);
+    }
+    if (Object.getOwnPropertySymbols(options).length > cfg.Zero) {
+      throw new TypeError(`${cfg.SymbolOptionKeyPrefix}${contextLabel}.`);
+    }
+    const allowedSet = new Set(allowedKeys);
+    for (const optionKey of Object.keys(options)) {
+      if (!allowedSet.has(optionKey)) {
+        throw new TypeError(`${cfg.UnknownOptionKeyPrefix}${contextLabel}${cfg.ColonSpace}${optionKey}`);
+      }
+    }
   }
 
   /**

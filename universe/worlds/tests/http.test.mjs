@@ -2562,7 +2562,7 @@ describe('Model availability over HTTP', () => {
      */
     const writeFixture = (env, fetchedAtMs) => {
       fs.writeFileSync(path.join(env.config.localDir, 'cache.json'), JSON.stringify({
-        version: 4,
+        version: 6,
         fetchedAtMs,
         fetchedAt: new Date(fetchedAtMs).toISOString(),
         models: [],
@@ -19723,6 +19723,129 @@ describe('HTTP PATCH /api/campaigns/:id/turns/:turnId marks findings fixed by ha
       const repeatedEdit = await call(started, suite.MethodPatch, turnAPath, { text: suite.Eyes156After, beatId: beatA.id });
       assert.equal(repeatedEdit.status, suite.StatusOk);
       assert.deepEqual(repeatedEdit.json.fixedFindings, []);
+    } finally {
+      await server.stop();
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    }
+  });
+});
+
+const WAVE3_HTTP_SETTINGS_SUITE = Object.freeze({
+  SuiteName: 'Images API Wave 3: GET and PUT /api/settings imageModeration and imageSafetyTolerance',
+  TestSettingsRoundTrip: 'persists valid imageModeration and imageSafetyTolerance values, allows null reset, and rejects invalid values with 400',
+  SettingsPath: '/api/settings',
+  MethodGet: 'GET',
+  MethodPut: 'PUT',
+  HeaderOrigin: 'Origin',
+  HeaderCsrf: 'X-Worlds-CSRF',
+  HeaderContentType: 'Content-Type',
+  ContentTypeJson: 'application/json',
+  StatusOk: 200,
+  StatusBadRequest: 400,
+  ModerationAuto: 'auto',
+  ModerationLow: 'low',
+  ModerationInvalid: 'strict',
+  ModerationNumber: 123,
+  ToleranceMin: 0,
+  ToleranceFive: 5,
+  ToleranceMax: 6,
+  ToleranceNegative: -1,
+  ToleranceOverflow: 7,
+  ToleranceFloat: 2.5,
+  ToleranceString: '5',
+  ToleranceBool: true,
+});
+
+describe(WAVE3_HTTP_SETTINGS_SUITE.SuiteName, () => {
+  it(WAVE3_HTTP_SETTINGS_SUITE.TestSettingsRoundTrip, async () => {
+    const suite = WAVE3_HTTP_SETTINGS_SUITE;
+    const env = createTempEnvironment();
+    const store = new SqliteStore(env.config.dbPath);
+    const fakeCatalog = createFakeModelCatalog();
+    const server = await WorldsServer.create({
+      config: env.config,
+      store,
+      publicDir: env.publicDir,
+      modelCatalog: fakeCatalog.catalog,
+    });
+    const started = await server.start();
+
+    /**
+     * @param {string} method
+     * @param {object} [body]
+     * @returns {Promise<{status: number, json: object}>}
+     * @throws {Error}
+     */
+    const sendSettings = async (method, body = undefined) => {
+      const headers = {
+        [suite.HeaderOrigin]: started.url,
+        [suite.HeaderCsrf]: started.csrfToken,
+      };
+      const init = { method, headers };
+      if (body !== undefined) {
+        headers[suite.HeaderContentType] = suite.ContentTypeJson;
+        init.body = JSON.stringify(body);
+      }
+      const response = await fetch(`${started.url}${suite.SettingsPath}`, init);
+      return { status: response.status, json: await response.json() };
+    };
+
+    try {
+      const initial = await sendSettings(suite.MethodGet);
+      assert.equal(initial.status, suite.StatusOk);
+      assert.equal(initial.json.imageModeration, null);
+      assert.equal(initial.json.imageSafetyTolerance, null);
+
+      const saved = await sendSettings(suite.MethodPut, {
+        imageModeration: suite.ModerationLow,
+        imageSafetyTolerance: suite.ToleranceFive,
+      });
+      assert.equal(saved.status, suite.StatusOk);
+      assert.equal(saved.json.imageModeration, suite.ModerationLow);
+      assert.equal(saved.json.imageSafetyTolerance, suite.ToleranceFive);
+
+      const reloaded = await sendSettings(suite.MethodGet);
+      assert.equal(reloaded.status, suite.StatusOk);
+      assert.equal(reloaded.json.imageModeration, suite.ModerationLow);
+      assert.equal(reloaded.json.imageSafetyTolerance, suite.ToleranceFive);
+
+      const updatedBounds = await sendSettings(suite.MethodPut, {
+        imageModeration: suite.ModerationAuto,
+        imageSafetyTolerance: suite.ToleranceMin,
+      });
+      assert.equal(updatedBounds.status, suite.StatusOk);
+      assert.equal(updatedBounds.json.imageModeration, suite.ModerationAuto);
+      assert.equal(updatedBounds.json.imageSafetyTolerance, suite.ToleranceMin);
+
+      const updatedMax = await sendSettings(suite.MethodPut, {
+        imageSafetyTolerance: suite.ToleranceMax,
+      });
+      assert.equal(updatedMax.status, suite.StatusOk);
+      assert.equal(updatedMax.json.imageSafetyTolerance, suite.ToleranceMax);
+
+      const reset = await sendSettings(suite.MethodPut, {
+        imageModeration: null,
+        imageSafetyTolerance: null,
+      });
+      assert.equal(reset.status, suite.StatusOk);
+      assert.equal(reset.json.imageModeration, null);
+      assert.equal(reset.json.imageSafetyTolerance, null);
+
+      const invalidPayloads = [
+        { imageModeration: suite.ModerationInvalid },
+        { imageModeration: suite.ModerationNumber },
+        { imageModeration: suite.ToleranceBool },
+        { imageSafetyTolerance: suite.ToleranceNegative },
+        { imageSafetyTolerance: suite.ToleranceOverflow },
+        { imageSafetyTolerance: suite.ToleranceFloat },
+        { imageSafetyTolerance: suite.ToleranceString },
+        { imageSafetyTolerance: suite.ToleranceBool },
+      ];
+      for (const invalidPayload of invalidPayloads) {
+        const rejected = await sendSettings(suite.MethodPut, invalidPayload);
+        assert.equal(rejected.status, suite.StatusBadRequest);
+      }
     } finally {
       await server.stop();
       store.close();

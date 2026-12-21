@@ -890,4 +890,59 @@ describe('ReplyLogReader multimodal requestMessages formatting', () => {
     assert.equal(plainTimeline.includes(suite.DegenerateFallbackLabel), true);
     assert.equal(plainTimeline.includes(suite.RegenerateBeatLabel), true);
   });
+
+  it('writes providerOptions on call records and defaults providerOptions to null when absent', (testContext) => {
+    const providerSuite = Object.freeze({
+      LogDirName: 'provider-options-logs',
+      CampaignId: 'camp-provider-opts',
+      CampaignTitle: 'Sunlit Harbor',
+      ModelOpenAi: 'openai/gpt-image-2',
+      ModelMeta: 'meta/muse-image-2',
+      SlugOpenAi: 'openai',
+      ModerationKey: 'moderation',
+      ModerationLow: 'low',
+      SummaryReply: 'Generated image/png (64 bytes), promptChars=48',
+      Utf8: 'utf8',
+      Newline: '\n',
+      Zero: 0,
+      One: 1,
+      Two: 2,
+    });
+    const logDir = path.join(createTempDir(testContext), providerSuite.LogDirName);
+    const replyLog = new ReplyLog({ logDir });
+    const expectedOptions = {
+      [providerSuite.SlugOpenAi]: { [providerSuite.ModerationKey]: providerSuite.ModerationLow },
+    };
+
+    replyLog.append({
+      stage: SpendStage.Muse,
+      campaignId: providerSuite.CampaignId,
+      campaignTitle: providerSuite.CampaignTitle,
+      action: ReplyLogAction.GenerateSceneImage,
+      model: providerSuite.ModelOpenAi,
+      status: ReplyStatus.Ok,
+      reply: providerSuite.SummaryReply,
+      providerOptions: expectedOptions,
+    });
+    replyLog.append({
+      stage: SpendStage.Muse,
+      campaignId: providerSuite.CampaignId,
+      campaignTitle: providerSuite.CampaignTitle,
+      action: ReplyLogAction.GenerateSceneImage,
+      model: providerSuite.ModelMeta,
+      status: ReplyStatus.Ok,
+      reply: providerSuite.SummaryReply,
+    });
+
+    const logFiles = fs.readdirSync(logDir);
+    const parsedRecords = fs
+      .readFileSync(path.join(logDir, logFiles[providerSuite.Zero]), providerSuite.Utf8)
+      .trim()
+      .split(providerSuite.Newline)
+      .map((lineText) => JSON.parse(lineText));
+    assert.equal(parsedRecords.length, providerSuite.Two);
+    assert.equal(parsedRecords[providerSuite.Zero].v, ReplyLog.Settings.SchemaVersion);
+    assert.deepEqual(parsedRecords[providerSuite.Zero].providerOptions, expectedOptions);
+    assert.equal(parsedRecords[providerSuite.One].providerOptions, null);
+  });
 });

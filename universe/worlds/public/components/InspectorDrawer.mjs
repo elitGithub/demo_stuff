@@ -6,6 +6,7 @@ import { EncountersTab } from './EncountersTab.mjs';
 import { ErrorText } from './ErrorText.mjs';
 import { FocusKeeper } from './FocusKeeper.mjs';
 import { GlossaryTab } from './GlossaryTab.mjs';
+import { ImageProviderOptionView } from './ImageProviderOptionView.mjs';
 import { ItemsSubTab } from './ItemsSubTab.mjs';
 import { ModelCatalogView } from './ModelCatalogView.mjs';
 import { RelationsSubTab } from './RelationsSubTab.mjs';
@@ -201,6 +202,13 @@ export class InspectorDrawer {
     SceneSelectId: 'settings-scene-image-model-select',
     SceneQuickPickAriaLabel: 'Default scene image model quick pick',
     EmptyOption: 'None (choose image model...)',
+    ModerationSelectId: 'settings-image-moderation',
+    SafetyToleranceSelectId: 'settings-image-safety-tolerance',
+    ModerationDraftKey: 'imageModeration',
+    SafetyToleranceDraftKey: 'imageSafetyTolerance',
+    OptionTag: 'option',
+    ParagraphTag: 'p',
+    FieldHintClass: 'field-hint',
   });
 
   static #MemorySections = Object.freeze([
@@ -1291,6 +1299,8 @@ export class InspectorDrawer {
       dailyWarnUsd: '',
       avatarImageModel: '',
       sceneImageModel: '',
+      imageModeration: ImageProviderOptionView.DefaultOptionValue,
+      imageSafetyTolerance: ImageProviderOptionView.DefaultOptionValue,
       openRouterApiKey: '',
     },
     globalDraft: {
@@ -7148,6 +7158,44 @@ export class InspectorDrawer {
           sceneModelSelect,
         );
         avatarSection.append(sceneModelGroup);
+
+        const providerOptionControls = [
+          {
+            id: InspectorDrawer.#AvatarSettings.ModerationSelectId,
+            label: ImageProviderOptionView.ModerationLabel,
+            draftKey: InspectorDrawer.#AvatarSettings.ModerationDraftKey,
+            options: ImageProviderOptionView.ModerationOptions,
+          },
+          {
+            id: InspectorDrawer.#AvatarSettings.SafetyToleranceSelectId,
+            label: ImageProviderOptionView.SafetyToleranceLabel,
+            draftKey: InspectorDrawer.#AvatarSettings.SafetyToleranceDraftKey,
+            options: ImageProviderOptionView.SafetyToleranceOptions,
+          },
+        ];
+        for (const controlSpec of providerOptionControls) {
+          const optionSelect = this.#documentRef.createElement(InspectorDrawer.#SettingsText.SelectTag);
+          optionSelect.id = controlSpec.id;
+          optionSelect.className = InspectorDrawer.#SettingsText.ControlClass;
+          optionSelect.disabled = busy;
+          for (const optionEntry of controlSpec.options) {
+            const optionEl = this.#documentRef.createElement(InspectorDrawer.#AvatarSettings.OptionTag);
+            optionEl.value = optionEntry.value;
+            optionEl.textContent = optionEntry.label;
+            optionSelect.append(optionEl);
+          }
+          optionSelect.value = draft[controlSpec.draftKey];
+          optionSelect.addEventListener(InspectorDrawer.#SettingsText.ChangeEvent, () => {
+            draft[controlSpec.draftKey] = optionSelect.value;
+            this.#settingsData.nonModelDraftDirty = true;
+          });
+          avatarSection.append(this.#buildField(controlSpec.label, optionSelect));
+        }
+
+        const providerOptionsHint = this.#documentRef.createElement(InspectorDrawer.#AvatarSettings.ParagraphTag);
+        providerOptionsHint.className = InspectorDrawer.#AvatarSettings.FieldHintClass;
+        providerOptionsHint.textContent = ImageProviderOptionView.HelperText;
+        avatarSection.append(providerOptionsHint);
         settingsForm.append(avatarSection);
 
         const keyCard = this.#documentRef.createElement('div');
@@ -7383,6 +7431,12 @@ export class InspectorDrawer {
             dailyWarnUsd,
             avatarImageModel: draft.avatarImageModel.trim(),
             sceneImageModel: draft.sceneImageModel.trim(),
+            imageModeration: draft.imageModeration === ImageProviderOptionView.DefaultOptionValue
+              ? null
+              : draft.imageModeration,
+            imageSafetyTolerance: draft.imageSafetyTolerance === ImageProviderOptionView.DefaultOptionValue
+              ? null
+              : Number(draft.imageSafetyTolerance),
           };
           const trimmedKey = draft.openRouterApiKey.trim();
           if (trimmedKey.length > InspectorDrawer.#SettingsNumbers.Zero) {
@@ -7911,6 +7965,12 @@ export class InspectorDrawer {
     this.#settingsData.draft.sceneImageModel = typeof settings.sceneImageModel === InspectorDrawer.#BookConceal.StringType
       ? settings.sceneImageModel
       : InspectorDrawer.#EmptyText;
+    this.#settingsData.draft.imageModeration = typeof settings.imageModeration === InspectorDrawer.#BookConceal.StringType
+      ? settings.imageModeration
+      : ImageProviderOptionView.DefaultOptionValue;
+    this.#settingsData.draft.imageSafetyTolerance = Number.isInteger(settings.imageSafetyTolerance)
+      ? String(settings.imageSafetyTolerance)
+      : ImageProviderOptionView.DefaultOptionValue;
     this.#settingsData.draft.openRouterApiKey = InspectorDrawer.#EmptyText;
   }
 

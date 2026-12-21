@@ -4643,13 +4643,21 @@ const SCENE_IMAGE_OPENROUTER_SUITE = Object.freeze({
   TempPrefix: 'worlds-scene-image-or-',
   CacheFileName: 'openrouter-models-cache.json',
   CatalogUrl: 'https://openrouter.ai/api/v1/models',
+  ImagesCatalogUrl: 'https://openrouter.ai/api/v1/images/models',
   EndpointsPrefix: 'https://openrouter.ai/api/v1/models/',
+  ImageEndpointsPrefix: 'https://openrouter.ai/api/v1/images/models/',
   EndpointsSuffix: '/endpoints',
   ProviderName: 'TestProvider',
+  ProviderSlug: 'test-provider',
+  RangeType: 'range',
+  MetaProviderName: 'Meta',
+  OpenAiProviderName: 'OpenAI',
+  GenerationId: 'gen-img-1',
   Utf8: 'utf8',
   EncodingBase64: 'base64',
   ApiKey: 'custom-multimodal-secret-token-999',
   ImageModel: 'google/gemini-2.5-flash-image-preview',
+  MuseImageModel: 'meta/muse-image-2',
   TextOnlyImageModel: 'black-forest-labs/flux-1.1-pro',
   RefModelName: 'Gemini Image Ref',
   TextOnlyModelName: 'Flux Text Only',
@@ -4657,49 +4665,77 @@ const SCENE_IMAGE_OPENROUTER_SUITE = Object.freeze({
   ModalityImage: 'image',
   ModalityImagePadded: ' IMAGE ',
   AspectRatioWide: '16:9',
+  ImagesUrlSuffix: '/images',
   NowMs: 1_760_000_000_000,
-  StaleVersionV3: 3,
-  ExpectedVersionV4: 4,
+  CreatedTimestamp: 1748372400,
+  StaleVersionV4: 4,
+  ExpectedVersionV6: 6,
   StatusOk: 200,
+  StatusBadRequest: 400,
   StatusNotFound: 404,
   StatusRefusal: 422,
+  StatusTooManyRequests: 429,
   StatusBadGateway: 502,
   NotFoundBody: 'not found',
   Zero: 0,
   One: 1,
   Two: 2,
   Three: 3,
+  Four: 4,
   Nine: 9,
   Ten: 10,
+  MuseCompletionTokens: 4175,
+  MuseCostUsd: 0.01,
+  SpendIdOne: 'spend-img-1',
   ExpectedRefImagesLimitError: 'referenceImages must contain at most 9 entries.',
   LongPromptLength: 3500,
   FillerChar: 'x',
   NoRetries: Object.freeze([]),
+  SingleZeroRetry: Object.freeze([0]),
   CampaignId: 'camp-scene-img-1',
   CampaignTitle: 'Harbor Nights',
   PromptPrefix: 'Wide shot of the harbor pier with secret token ',
   PromptPlain: 'Quiet twilight harbor pier.',
-  RefusalText: 'I cannot render this scene due to safety policies.',
-  InlineStringRefusal: "I'm sorry, I cannot generate this explicit scene due to safety guidelines.",
-  InlineArrayRefusal: "I'm sorry, I cannot depict explicit adult content in this scene.",
-  RefusalWithSecretPrefix: 'I cannot fulfill this request due to content policy: ',
-  MissingImageText: 'Unable to produce an image right now.',
-  InvalidDataUri: 'https://evil.example/ssrf.png',
+  ModerationRejectedPrefix: 'Your request was rejected by our safety moderation system. ',
+  ModerationRejectedExact: 'Your request was rejected by our safety moderation system.',
+  QuotaExceededMessage: 'Rate limit exceeded due to quota.',
+  InsufficientQuotaCode: 'insufficient_quota',
+  BadGatewayMessage: 'Bad Gateway',
+  ProviderWithKeyPrefix: 'OpenAI via ',
+  UrlOnlyImage: 'https://evil.example/ssrf.png',
+  SvgMarkup: '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
   MimeWebp: 'image/webp',
   MimePng: 'image/png',
+  MimeSvg: 'image/svg+xml',
   WebpHeaderBytes: Object.freeze([0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x20]),
   PngHeaderBytes: Object.freeze([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]),
+  EscapedLeakSecretPartA: 'SECRETBASE64PARTA',
+  EscapedLeakSecretPartB: 'SECRETBASE64PARTB',
+  EscapedRawMetadata: '{"data":[{"b64_json":"SECRETBASE64PARTA\\/SECRETBASE64PARTB"}]}',
+  TruncatedSecretBase64: 'iVBORw0KGgoAAAANSUhEUgTRUNCATEDSECRETBASE64PAYLOAD',
+  TruncatedBody: '{"created":1748372400,"data":[{"b64_json":"iVBORw0KGgoAAAANSUhEUgTRUNCATEDSECRETBASE64PAYLOAD',
+  LineWrappedSecretPartA: 'LINEWRAPPEDSECRETALPHA',
+  LineWrappedSecretPartB: 'LINEWRAPPEDSECRETBETA',
+  TruncatedWrappedBody: '{"created":1748372400,"data":[{"b64_json":"LINEWRAPPEDSECRETALPHA\\nLINEWRAPPEDSECRETBETA',
+  TrailingSlashSecret: 'TRAILINGSLASHSECRETPAYLOAD',
+  TruncatedTrailingSlashBody: '{"created":1748372400,"data":[{"b64_json":"TRAILINGSLASHSECRETPAYLOAD\\',
+  GoEscapedSecret: 'GOESCAPEDSECRETPAYLOAD',
+  GoEscapedErrorBody: '{"error":{"message":"Upstream failure"},"data":[{"b64_json":"GOESCAPEDSECRETPAYLOAD\\u002b\\u003d"}]}',
+  MetadataWrappedSecretA: 'METADATAWRAPPEDALPHA',
+  MetadataWrappedSecretB: 'METADATAWRAPPEDBETA',
+  MetadataWrappedRaw: '{"data":[{"b64_json":"METADATAWRAPPEDALPHA\\nMETADATAWRAPPEDBETA\\u003d"}]}',
   RefCountTwoFragment: 'refCount=2',
   RedactedToken: '[REDACTED]',
-  StringType: 'string',
   Newline: '\n',
-  FinishReasonStop: 'stop',
-  FinishReasonContentFilter: 'content_filter',
+  HeaderXProviderName: 'X-Provider-Name',
+  HeaderXGenerationId: 'X-Generation-Id',
+  ForbiddenWireKeys: Object.freeze(['modalities', 'n', 'image_config', 'stream', 'response_format', 'resolution', 'size', 'messages']),
+  UnknownSymbolDescription: 'unsupportedImageOption',
   ContentTypeJson: Object.freeze({ 'Content-Type': 'application/json' }),
 });
 
-describe('ModelCatalog v4 inputModalities and OpenRouterClient multimodal generateImage', () => {
-  it('parses input_modalities, invalidates stale v3 cache, persists and hydrates v4 cache', async (testContext) => {
+describe('ModelCatalog v5 image models and OpenRouterClient multimodal generateImage', () => {
+  it('parses image models input_references, invalidates stale v4 cache, persists and hydrates v5 cache', async (testContext) => {
     const suite = SCENE_IMAGE_OPENROUTER_SUITE;
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
     testContext.after(() => fs.rmSync(tempDir, { recursive: true, force: true }));
@@ -4708,7 +4744,7 @@ describe('ModelCatalog v4 inputModalities and OpenRouterClient multimodal genera
     fs.writeFileSync(
       cachePath,
       JSON.stringify({
-        version: suite.StaleVersionV3,
+        version: suite.StaleVersionV4,
         fetchedAtMs: suite.NowMs,
         fetchedAt: new Date(suite.NowMs).toISOString(),
         models: [{
@@ -4751,8 +4787,41 @@ describe('ModelCatalog v4 inputModalities and OpenRouterClient multimodal genera
           { status: suite.StatusOk },
         );
       }
+      if (url === suite.ImagesCatalogUrl) {
+        return new Response(
+          JSON.stringify({
+            data: [
+              {
+                id: suite.ImageModel,
+                name: suite.RefModelName,
+                architecture: {
+                  input_modalities: [suite.ModalityText, suite.ModalityImagePadded, suite.ModalityImage],
+                  output_modalities: [suite.ModalityText, suite.ModalityImage],
+                },
+                supported_parameters: {
+                  input_references: { type: suite.RangeType, min: suite.Zero, max: suite.Ten },
+                },
+              },
+              {
+                id: suite.TextOnlyImageModel,
+                name: suite.TextOnlyModelName,
+                architecture: {
+                  input_modalities: [suite.ModalityText],
+                  output_modalities: [suite.ModalityImage],
+                },
+              },
+            ],
+          }),
+          { status: suite.StatusOk },
+        );
+      }
       if (url.startsWith(suite.EndpointsPrefix) && url.endsWith(suite.EndpointsSuffix)) {
         return new Response(JSON.stringify({ data: { endpoints: [{ name: suite.ProviderName }] } }), {
+          status: suite.StatusOk,
+        });
+      }
+      if (url.startsWith(suite.ImageEndpointsPrefix) && url.endsWith(suite.EndpointsSuffix)) {
+        return new Response(JSON.stringify({ endpoints: [{ provider_slug: suite.ProviderSlug }] }), {
           status: suite.StatusOk,
         });
       }
@@ -4774,14 +4843,16 @@ describe('ModelCatalog v4 inputModalities and OpenRouterClient multimodal genera
     assert.deepEqual(refModel.inputModalities, [suite.ModalityText, suite.ModalityImage]);
     assert.equal(refModel.supportsImageInput, true);
     assert.equal(refModel.supportsImageOutput, true);
+    assert.equal(refModel.maxReferenceImages, suite.Ten);
 
     const textOnlyModel = catalog.getModel(suite.TextOnlyImageModel);
     assert.deepEqual(textOnlyModel.inputModalities, [suite.ModalityText]);
     assert.equal(textOnlyModel.supportsImageInput, false);
     assert.equal(textOnlyModel.supportsImageOutput, true);
+    assert.equal(textOnlyModel.maxReferenceImages, suite.Zero);
 
     const writtenCache = JSON.parse(fs.readFileSync(cachePath, suite.Utf8));
-    assert.equal(writtenCache.version, suite.ExpectedVersionV4);
+    assert.equal(writtenCache.version, suite.ExpectedVersionV6);
 
     const hydrated = new ModelCatalog({
       cachePath,
@@ -4793,12 +4864,14 @@ describe('ModelCatalog v4 inputModalities and OpenRouterClient multimodal genera
     const hydratedRefModel = hydrated.getModel(suite.ImageModel);
     assert.deepEqual(hydratedRefModel.inputModalities, [suite.ModalityText, suite.ModalityImage]);
     assert.equal(hydratedRefModel.supportsImageInput, true);
+    assert.equal(hydratedRefModel.maxReferenceImages, suite.Ten);
     const hydratedTextOnlyModel = hydrated.getModel(suite.TextOnlyImageModel);
     assert.deepEqual(hydratedTextOnlyModel.inputModalities, [suite.ModalityText]);
     assert.equal(hydratedTextOnlyModel.supportsImageInput, false);
+    assert.equal(hydratedTextOnlyModel.maxReferenceImages, suite.Zero);
   });
 
-  it('sends multipart referenceImages, scrubs data URIs and API keys in logs, keeps empty-ref payload string, and tags 422/502 errors', async (testContext) => {
+  it('posts POST /api/v1/images with input_references, scrubs b64_json and API keys, records X-Provider-Name, validates MIME/magic, and rejects unknown options', async (testContext) => {
     const suite = SCENE_IMAGE_OPENROUTER_SUITE;
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
     testContext.after(() => fs.rmSync(tempDir, { recursive: true, force: true }));
@@ -4806,46 +4879,69 @@ describe('ModelCatalog v4 inputModalities and OpenRouterClient multimodal genera
 
     const webpBase64 = Buffer.from(suite.WebpHeaderBytes).toString(suite.EncodingBase64);
     const pngBase64 = Buffer.from(suite.PngHeaderBytes).toString(suite.EncodingBase64);
-    const outputDataUri = `data:${suite.MimePng};base64,${pngBase64}`;
+    const svgBase64 = Buffer.from(suite.SvgMarkup, suite.Utf8).toString(suite.EncodingBase64);
 
-    const capturedPayloads = [];
+    const capturedCalls = [];
     const client = new OpenRouterClient({
       apiKeyProvider: () => suite.ApiKey,
       replyLog,
       logRequests: true,
       retryOptions: { delaysMs: suite.NoRetries },
+      onSpend: () => ({ id: suite.SpendIdOne }),
       fetchImpl: async (url, init) => {
-        capturedPayloads.push(JSON.parse(init.body));
+        capturedCalls.push({ url, body: JSON.parse(init.body) });
         return new Response(
           JSON.stringify({
-            choices: [{
-              finish_reason: suite.FinishReasonStop,
-              message: {
-                images: [{ image_url: { url: outputDataUri } }],
-              },
-            }],
-            usage: { prompt_tokens: suite.Two, completion_tokens: suite.Three, cost: suite.Zero },
+            created: suite.CreatedTimestamp,
+            data: [{ b64_json: pngBase64, media_type: suite.MimePng }],
+            usage: {
+              prompt_tokens: suite.Zero,
+              completion_tokens: suite.MuseCompletionTokens,
+              total_tokens: suite.MuseCompletionTokens,
+              cost: suite.MuseCostUsd,
+            },
           }),
-          { status: suite.StatusOk, headers: suite.ContentTypeJson },
+          {
+            status: suite.StatusOk,
+            headers: {
+              ...suite.ContentTypeJson,
+              [suite.HeaderXProviderName]: suite.MetaProviderName,
+              [suite.HeaderXGenerationId]: suite.GenerationId,
+            },
+          },
         );
       },
     });
 
-    await client.generateImage({
-      model: suite.ImageModel,
+    const museResult = await client.generateImage({
+      model: suite.MuseImageModel,
       prompt: suite.PromptPlain,
-      modalities: [suite.ModalityImage, suite.ModalityText],
       aspectRatio: suite.AspectRatioWide,
       campaignId: suite.CampaignId,
     });
-    assert.equal(typeof capturedPayloads[suite.Zero].messages[suite.Zero].content, suite.StringType);
-    assert.equal(capturedPayloads[suite.Zero].messages[suite.Zero].content, suite.PromptPlain);
+    assert.equal(museResult.mimeType, suite.MimePng);
+    assert.equal(museResult.dataBase64, pngBase64);
+    assert.equal(museResult.byteLength, suite.PngHeaderBytes.length);
+    assert.equal(museResult.model, suite.MuseImageModel);
+    assert.equal(museResult.usage.promptTokens, suite.Zero);
+    assert.equal(museResult.usage.completionTokens, suite.MuseCompletionTokens);
+    assert.equal(museResult.usage.costUsd, suite.MuseCostUsd);
+    assert.equal(museResult.spendId, suite.SpendIdOne);
+
+    assert.equal(capturedCalls[suite.Zero].url.endsWith(suite.ImagesUrlSuffix), true);
+    assert.deepEqual(capturedCalls[suite.Zero].body, {
+      model: suite.MuseImageModel,
+      prompt: suite.PromptPlain,
+      aspect_ratio: suite.AspectRatioWide,
+    });
+    for (const forbiddenKey of suite.ForbiddenWireKeys) {
+      assert.equal(Object.hasOwn(capturedCalls[suite.Zero].body, forbiddenKey), false);
+    }
 
     const longPromptWithSecret = `${suite.PromptPrefix}${suite.ApiKey}${suite.FillerChar.repeat(suite.LongPromptLength)}`;
     await client.generateImage({
       model: suite.ImageModel,
       prompt: longPromptWithSecret,
-      modalities: [suite.ModalityImage, suite.ModalityText],
       aspectRatio: suite.AspectRatioWide,
       maxPromptChars: AvatarImage.Settings.MaxScenePromptChars,
       referenceImages: [
@@ -4859,21 +4955,26 @@ describe('ModelCatalog v4 inputModalities and OpenRouterClient multimodal genera
       },
     });
 
-    const multimodalMessage = capturedPayloads[suite.One].messages[suite.Zero];
-    assert.equal(Array.isArray(multimodalMessage.content), true);
-    assert.equal(multimodalMessage.content.length, suite.Three);
-    assert.deepEqual(multimodalMessage.content[suite.Zero], {
-      type: OpenRouterClient.Settings.PartTypeText,
-      text: longPromptWithSecret,
-    });
-    assert.deepEqual(multimodalMessage.content[suite.One], {
+    const refsBody = capturedCalls[suite.One].body;
+    assert.equal(refsBody.prompt, longPromptWithSecret);
+    assert.equal(refsBody.aspect_ratio, suite.AspectRatioWide);
+    assert.equal(Array.isArray(refsBody.input_references), true);
+    assert.equal(refsBody.input_references.length, suite.Two);
+    assert.deepEqual(refsBody.input_references[suite.Zero], {
       type: OpenRouterClient.Settings.PartTypeImageUrl,
-      image_url: { url: `data:${suite.MimeWebp};base64,${webpBase64}` },
+      image_url: {
+        url: `${OpenRouterClient.Settings.DataUriPrefix}${suite.MimeWebp}${OpenRouterClient.Settings.DataUriBase64Separator}${webpBase64}`,
+      },
     });
-    assert.deepEqual(multimodalMessage.content[suite.Two], {
+    assert.deepEqual(refsBody.input_references[suite.One], {
       type: OpenRouterClient.Settings.PartTypeImageUrl,
-      image_url: { url: `data:${suite.MimePng};base64,${pngBase64}` },
+      image_url: {
+        url: `${OpenRouterClient.Settings.DataUriPrefix}${suite.MimePng}${OpenRouterClient.Settings.DataUriBase64Separator}${pngBase64}`,
+      },
     });
+    for (const forbiddenKey of suite.ForbiddenWireKeys) {
+      assert.equal(Object.hasOwn(refsBody, forbiddenKey), false);
+    }
 
     const logFiles = fs.readdirSync(tempDir);
     const rawLog = fs.readFileSync(path.join(tempDir, logFiles[suite.Zero]), suite.Utf8);
@@ -4885,7 +4986,9 @@ describe('ModelCatalog v4 inputModalities and OpenRouterClient multimodal genera
     assert.equal(rawLog.includes(suite.RefCountTwoFragment), true);
 
     const logLines = rawLog.trim().split(suite.Newline).map((line) => JSON.parse(line));
+    assert.equal(logLines[suite.Zero].provider, suite.MetaProviderName);
     const multimodalRecord = logLines[suite.One];
+    assert.equal(multimodalRecord.provider, suite.MetaProviderName);
     assert.equal(multimodalRecord.action, ReplyLogAction.GenerateSceneImage);
     assert.equal(multimodalRecord.requestMessages[suite.Zero].content[suite.One].image_url.url, OpenRouterClient.Settings.ImageDataUriRedacted);
     assert.equal(multimodalRecord.requestMessages[suite.Zero].content[suite.Zero].text.includes(suite.ApiKey), false);
@@ -4895,19 +4998,48 @@ describe('ModelCatalog v4 inputModalities and OpenRouterClient multimodal genera
     await client.generateImage({
       model: suite.ImageModel,
       prompt: suite.PromptPlain,
-      modalities: [suite.ModalityImage, suite.ModalityText],
       referenceImages: nineRefs,
     });
-    const nineRefsPayload = capturedPayloads[suite.Two].messages[suite.Zero];
-    assert.equal(Array.isArray(nineRefsPayload.content), true);
-    assert.equal(nineRefsPayload.content.length, suite.Ten);
+    assert.equal(Array.isArray(capturedCalls[suite.Two].body.input_references), true);
+    assert.equal(capturedCalls[suite.Two].body.input_references.length, suite.Nine);
+
+    const callsBeforeInvalidOptions = capturedCalls.length;
+    const unknownSymbol = Symbol(suite.UnknownSymbolDescription);
+    await assert.rejects(
+      () => client.generateImage({
+        model: suite.ImageModel,
+        prompt: suite.PromptPlain,
+        modalities: [suite.ModalityImage],
+      }),
+      TypeError,
+    );
+    await assert.rejects(
+      () => client.generateImage({
+        model: suite.ImageModel,
+        prompt: suite.PromptPlain,
+        extraUnsupportedOption: true,
+      }),
+      TypeError,
+    );
+    await assert.rejects(
+      () => client.generateImage({
+        model: suite.ImageModel,
+        prompt: suite.PromptPlain,
+        [unknownSymbol]: true,
+      }),
+      TypeError,
+    );
+    await assert.rejects(
+      () => client.generateImage(new Date()),
+      TypeError,
+    );
+    assert.equal(capturedCalls.length, callsBeforeInvalidOptions);
 
     const tenRefs = Array.from({ length: suite.Ten }, () => ({ mimeType: suite.MimeWebp, dataBase64: webpBase64 }));
     await assert.rejects(
       () => client.generateImage({
         model: suite.ImageModel,
         prompt: suite.PromptPlain,
-        modalities: [suite.ModalityImage],
         referenceImages: tenRefs,
       }),
       (error) => error instanceof RangeError && error.message === suite.ExpectedRefImagesLimitError,
@@ -4916,7 +5048,6 @@ describe('ModelCatalog v4 inputModalities and OpenRouterClient multimodal genera
       () => client.generateImage({
         model: suite.ImageModel,
         prompt: suite.PromptPlain,
-        modalities: [suite.ModalityImage],
         referenceImages: [{ mimeType: suite.MimePng, dataBase64: webpBase64 }],
       }),
       RangeError,
@@ -4925,7 +5056,6 @@ describe('ModelCatalog v4 inputModalities and OpenRouterClient multimodal genera
       () => client.generateImage({
         model: suite.ImageModel,
         prompt: suite.PromptPlain,
-        modalities: [suite.ModalityImage],
         referenceImages: [{ mimeType: suite.MimeWebp, dataBase64: webpBase64, extraKey: true }],
       }),
       TypeError,
@@ -4934,159 +5064,395 @@ describe('ModelCatalog v4 inputModalities and OpenRouterClient multimodal genera
       () => client.generateImage({
         model: suite.ImageModel,
         prompt: suite.PromptPlain,
-        modalities: [suite.ModalityImage],
         referenceImages: suite.PromptPlain,
       }),
       TypeError,
     );
 
-    const refusalClient = new OpenRouterClient({
+    const missingMimeResponses = [
+      { created: suite.CreatedTimestamp, data: [{ b64_json: pngBase64 }] },
+      { created: suite.CreatedTimestamp, data: [{ b64_json: webpBase64 }] },
+    ];
+    let missingMimeIndex = suite.Zero;
+    const magicFallbackClient = new OpenRouterClient({
+      apiKeyProvider: () => suite.ApiKey,
+      retryOptions: { delaysMs: suite.NoRetries },
+      fetchImpl: async () => {
+        const body = missingMimeResponses[missingMimeIndex];
+        missingMimeIndex += suite.One;
+        return {
+          ok: true,
+          status: suite.StatusOk,
+          headers: {},
+          /**
+           * @returns {Promise<string>}
+           */
+          text: async () => JSON.stringify(body),
+        };
+      },
+    });
+    const inferredPng = await magicFallbackClient.generateImage({
+      model: suite.MuseImageModel,
+      prompt: suite.PromptPlain,
+    });
+    assert.equal(inferredPng.mimeType, suite.MimePng);
+    assert.equal(inferredPng.dataBase64, pngBase64);
+
+    const inferredWebp = await magicFallbackClient.generateImage({
+      model: suite.MuseImageModel,
+      prompt: suite.PromptPlain,
+    });
+    assert.equal(inferredWebp.mimeType, suite.MimeWebp);
+    assert.equal(inferredWebp.dataBase64, webpBase64);
+
+    const svgDeclaredClient = new OpenRouterClient({
       apiKeyProvider: () => suite.ApiKey,
       retryOptions: { delaysMs: suite.NoRetries },
       fetchImpl: async () => new Response(
         JSON.stringify({
-          choices: [{
-            finish_reason: suite.FinishReasonContentFilter,
-            message: { refusal: suite.RefusalText },
-          }],
+          created: suite.CreatedTimestamp,
+          data: [{ b64_json: pngBase64, media_type: suite.MimeSvg }],
         }),
         { status: suite.StatusOk, headers: suite.ContentTypeJson },
       ),
     });
     await assert.rejects(
-      () => refusalClient.generateImage({
-        model: suite.ImageModel,
+      () => svgDeclaredClient.generateImage({
+        model: suite.MuseImageModel,
         prompt: suite.PromptPlain,
-        modalities: [suite.ModalityImage],
       }),
-      (error) => error.statusCode === suite.StatusRefusal && error.isContentRefusal === true,
+      (error) => error.statusCode === suite.StatusBadGateway && error.retryable === false,
     );
 
-    const missingClient = new OpenRouterClient({
+    const svgMissingMimeClient = new OpenRouterClient({
       apiKeyProvider: () => suite.ApiKey,
       retryOptions: { delaysMs: suite.NoRetries },
       fetchImpl: async () => new Response(
         JSON.stringify({
-          choices: [{
-            finish_reason: suite.FinishReasonStop,
-            message: { content: suite.MissingImageText },
-          }],
+          created: suite.CreatedTimestamp,
+          data: [{ b64_json: svgBase64 }],
         }),
         { status: suite.StatusOk, headers: suite.ContentTypeJson },
       ),
     });
     await assert.rejects(
-      () => missingClient.generateImage({
-        model: suite.ImageModel,
+      () => svgMissingMimeClient.generateImage({
+        model: suite.MuseImageModel,
         prompt: suite.PromptPlain,
-        modalities: [suite.ModalityImage],
       }),
-      (error) => error.statusCode === suite.StatusBadGateway && error.isContentRefusal !== true,
+      (error) => error.statusCode === suite.StatusBadGateway && error.retryable === false,
     );
 
-    const invalidUriClient = new OpenRouterClient({
+    let urlOnlyFetchCount = suite.Zero;
+    const urlOnlyClient = new OpenRouterClient({
       apiKeyProvider: () => suite.ApiKey,
       retryOptions: { delaysMs: suite.NoRetries },
-      fetchImpl: async () => new Response(
-        JSON.stringify({
-          choices: [{
-            finish_reason: suite.FinishReasonStop,
-            message: {
-              images: [{ image_url: { url: suite.InvalidDataUri } }],
-            },
-          }],
-        }),
-        { status: suite.StatusOk, headers: suite.ContentTypeJson },
-      ),
+      fetchImpl: async () => {
+        urlOnlyFetchCount += suite.One;
+        return new Response(
+          JSON.stringify({
+            created: suite.CreatedTimestamp,
+            data: [{ url: suite.UrlOnlyImage }],
+          }),
+          { status: suite.StatusOk, headers: suite.ContentTypeJson },
+        );
+      },
     });
     await assert.rejects(
-      () => invalidUriClient.generateImage({
-        model: suite.ImageModel,
+      () => urlOnlyClient.generateImage({
+        model: suite.MuseImageModel,
         prompt: suite.PromptPlain,
-        modalities: [suite.ModalityImage],
       }),
-      (error) => error.statusCode === suite.StatusBadGateway,
+      (error) =>
+        error.statusCode === suite.StatusBadGateway &&
+        error.retryable === false &&
+        error.message === OpenRouterClient.Settings.MissingImageMessage,
     );
+    assert.equal(urlOnlyFetchCount, suite.One);
 
-    const inlineStringRefusalClient = new OpenRouterClient({
+    const errorLogDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
+    testContext.after(() => fs.rmSync(errorLogDir, { recursive: true, force: true }));
+    const errorReplyLog = new ReplyLog({ logDir: errorLogDir });
+    const moderationErrorClient = new OpenRouterClient({
       apiKeyProvider: () => suite.ApiKey,
+      replyLog: errorReplyLog,
       retryOptions: { delaysMs: suite.NoRetries },
       fetchImpl: async () => new Response(
         JSON.stringify({
-          choices: [{
-            finish_reason: suite.FinishReasonStop,
-            message: { content: suite.InlineStringRefusal },
-          }],
+          error: {
+            code: suite.StatusBadRequest,
+            message: `${suite.ModerationRejectedPrefix}${suite.ApiKey}`,
+            metadata: { raw: suite.EscapedRawMetadata },
+          },
         }),
-        { status: suite.StatusOk, headers: suite.ContentTypeJson },
+        {
+          status: suite.StatusBadRequest,
+          headers: {
+            ...suite.ContentTypeJson,
+            [suite.HeaderXProviderName]: suite.OpenAiProviderName,
+          },
+        },
       ),
     });
     await assert.rejects(
-      () => inlineStringRefusalClient.generateImage({
-        model: suite.ImageModel,
+      () => moderationErrorClient.generateImage({
+        model: suite.MuseImageModel,
         prompt: suite.PromptPlain,
-        modalities: [suite.ModalityImage],
+        campaignId: suite.CampaignId,
       }),
       (error) =>
         error.statusCode === suite.StatusRefusal &&
         error.isContentRefusal === true &&
-        error.message.startsWith(OpenRouterClient.Settings.RefusedImagePrefix),
-    );
-
-    const inlineArrayRefusalClient = new OpenRouterClient({
-      apiKeyProvider: () => suite.ApiKey,
-      retryOptions: { delaysMs: suite.NoRetries },
-      fetchImpl: async () => new Response(
-        JSON.stringify({
-          choices: [{
-            finish_reason: suite.FinishReasonStop,
-            message: {
-              content: [{ type: OpenRouterClient.Settings.PartTypeText, text: suite.InlineArrayRefusal }],
-            },
-          }],
-        }),
-        { status: suite.StatusOk, headers: suite.ContentTypeJson },
-      ),
-    });
-    await assert.rejects(
-      () => inlineArrayRefusalClient.generateImage({
-        model: suite.ImageModel,
-        prompt: suite.PromptPlain,
-        modalities: [suite.ModalityImage],
-      }),
-      (error) =>
-        error.statusCode === suite.StatusRefusal &&
-        error.isContentRefusal === true &&
-        error.message.startsWith(OpenRouterClient.Settings.RefusedImagePrefix),
-    );
-
-    const echoedSecretRefusalClient = new OpenRouterClient({
-      apiKeyProvider: () => suite.ApiKey,
-      retryOptions: { delaysMs: suite.NoRetries },
-      fetchImpl: async () => new Response(
-        JSON.stringify({
-          choices: [{
-            finish_reason: suite.FinishReasonStop,
-            message: {
-              refusal: `${suite.RefusalWithSecretPrefix}${suite.ApiKey}`,
-            },
-          }],
-        }),
-        { status: suite.StatusOk, headers: suite.ContentTypeJson },
-      ),
-    });
-    await assert.rejects(
-      () => echoedSecretRefusalClient.generateImage({
-        model: suite.ImageModel,
-        prompt: suite.PromptPlain,
-        modalities: [suite.ModalityImage],
-      }),
-      (error) =>
-        error.statusCode === suite.StatusRefusal &&
-        error.isContentRefusal === true &&
+        error.retryable === false &&
         !error.message.includes(suite.ApiKey) &&
-        error.message.includes(suite.RedactedToken),
+        error.message.includes(suite.RedactedToken) &&
+        !error.bodyText.includes(suite.EscapedLeakSecretPartA) &&
+        !error.bodyText.includes(suite.EscapedLeakSecretPartB),
     );
+
+    const truncatedClient = new OpenRouterClient({
+      apiKeyProvider: () => suite.ApiKey,
+      replyLog: errorReplyLog,
+      retryOptions: { delaysMs: suite.NoRetries },
+      fetchImpl: async () => new Response(suite.TruncatedBody, {
+        status: suite.StatusOk,
+        headers: {
+          ...suite.ContentTypeJson,
+          [suite.HeaderXProviderName]: suite.MetaProviderName,
+        },
+      }),
+    });
+    await assert.rejects(
+      () => truncatedClient.generateImage({
+        model: suite.MuseImageModel,
+        prompt: suite.PromptPlain,
+        campaignId: suite.CampaignId,
+      }),
+      (error) => error.retryable === false && !error.message.includes(suite.TruncatedSecretBase64),
+    );
+
+    const errorLogFiles = fs.readdirSync(errorLogDir);
+    const rawErrorLog = fs.readFileSync(path.join(errorLogDir, errorLogFiles[suite.Zero]), suite.Utf8);
+    assert.equal(rawErrorLog.includes(suite.ApiKey), false);
+    assert.equal(rawErrorLog.includes(suite.EscapedLeakSecretPartA), false);
+    assert.equal(rawErrorLog.includes(suite.EscapedLeakSecretPartB), false);
+    assert.equal(rawErrorLog.includes(suite.TruncatedSecretBase64), false);
+    assert.equal(rawErrorLog.includes(OpenRouterClient.Settings.ImageDataUriRedacted), true);
+
+    const errorLogLines = rawErrorLog.trim().split(suite.Newline).map((line) => JSON.parse(line));
+    assert.equal(errorLogLines[suite.Zero].provider, suite.OpenAiProviderName);
+    assert.equal(errorLogLines[suite.One].provider, suite.MetaProviderName);
+  });
+
+  it('scrubs line-wrapped, Go-escaped, and trailing-backslash b64_json, preserves JSON on data-URI error.metadata.raw, and redacts custom API keys from X-Provider-Name', async (testContext) => {
+    const suite = SCENE_IMAGE_OPENROUTER_SUITE;
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
+    testContext.after(() => fs.rmSync(tempDir, { recursive: true, force: true }));
+    const replyLog = new ReplyLog({ logDir: tempDir });
+    const webpBase64 = Buffer.from(suite.WebpHeaderBytes).toString(suite.EncodingBase64);
+    const dataUri = `${OpenRouterClient.Settings.DataUriPrefix}${suite.MimeWebp}${OpenRouterClient.Settings.DataUriBase64Separator}${webpBase64}`;
+
+    const scrubQueue = [
+      () => new Response(suite.TruncatedWrappedBody, {
+        status: suite.StatusOk,
+        headers: {
+          ...suite.ContentTypeJson,
+          [suite.HeaderXProviderName]: `${suite.ProviderWithKeyPrefix}${suite.ApiKey}`,
+        },
+      }),
+      () => new Response(suite.TruncatedTrailingSlashBody, {
+        status: suite.StatusOk,
+        headers: {
+          ...suite.ContentTypeJson,
+          [suite.HeaderXProviderName]: suite.MetaProviderName,
+        },
+      }),
+      () => new Response(suite.GoEscapedErrorBody, {
+        status: suite.StatusBadGateway,
+        headers: {
+          ...suite.ContentTypeJson,
+          [suite.HeaderXProviderName]: suite.MetaProviderName,
+        },
+      }),
+      () => new Response(
+        JSON.stringify({
+          error: {
+            code: suite.StatusBadGateway,
+            message: suite.BadGatewayMessage,
+            metadata: { raw: suite.MetadataWrappedRaw },
+          },
+        }),
+        {
+          status: suite.StatusBadGateway,
+          headers: {
+            ...suite.ContentTypeJson,
+            [suite.HeaderXProviderName]: suite.OpenAiProviderName,
+          },
+        },
+      ),
+      () => new Response(
+        JSON.stringify({
+          error: {
+            code: suite.StatusBadRequest,
+            message: suite.ModerationRejectedExact,
+            metadata: { raw: JSON.stringify({ url: dataUri }) },
+          },
+        }),
+        {
+          status: suite.StatusBadRequest,
+          headers: {
+            ...suite.ContentTypeJson,
+            [suite.HeaderXProviderName]: suite.OpenAiProviderName,
+          },
+        },
+      ),
+    ];
+
+    const scrubClient = new OpenRouterClient({
+      apiKeyProvider: () => suite.ApiKey,
+      replyLog,
+      retryOptions: { delaysMs: suite.NoRetries },
+      fetchImpl: async () => scrubQueue.shift()(),
+    });
+
+    await assert.rejects(
+      () => scrubClient.generateImage({
+        model: suite.MuseImageModel,
+        prompt: suite.PromptPlain,
+        campaignId: suite.CampaignId,
+      }),
+      (error) => error.retryable === false,
+    );
+
+    await assert.rejects(
+      () => scrubClient.generateImage({
+        model: suite.MuseImageModel,
+        prompt: suite.PromptPlain,
+        campaignId: suite.CampaignId,
+      }),
+      (error) => error.retryable === false,
+    );
+
+    await assert.rejects(
+      () => scrubClient.generateImage({
+        model: suite.MuseImageModel,
+        prompt: suite.PromptPlain,
+        campaignId: suite.CampaignId,
+      }),
+      (error) =>
+        !error.bodyText.includes(suite.GoEscapedSecret) &&
+        error.bodyText.includes(OpenRouterClient.Settings.ImageDataUriRedacted),
+    );
+
+    await assert.rejects(
+      () => scrubClient.generateImage({
+        model: suite.MuseImageModel,
+        prompt: suite.PromptPlain,
+        campaignId: suite.CampaignId,
+      }),
+      (error) =>
+        !error.bodyText.includes(suite.MetadataWrappedSecretA) &&
+        !error.bodyText.includes(suite.MetadataWrappedSecretB) &&
+        error.bodyText.includes(OpenRouterClient.Settings.ImageDataUriRedacted),
+    );
+
+    await assert.rejects(
+      () => scrubClient.generateImage({
+        model: suite.MuseImageModel,
+        prompt: suite.PromptPlain,
+        campaignId: suite.CampaignId,
+      }),
+      (error) => {
+        const parsedErrorBody = JSON.parse(error.bodyText);
+        return (
+          error.statusCode === suite.StatusRefusal &&
+          error.isContentRefusal === true &&
+          error.retryable === false &&
+          error.message.includes(suite.ModerationRejectedExact) &&
+          !error.bodyText.includes(webpBase64) &&
+          parsedErrorBody.error.message === suite.ModerationRejectedExact
+        );
+      },
+    );
+
+    let quotaFetchCount = suite.Zero;
+    const quotaClient = new OpenRouterClient({
+      apiKeyProvider: () => suite.ApiKey,
+      retryOptions: { delaysMs: suite.SingleZeroRetry },
+      fetchImpl: async () => {
+        quotaFetchCount += suite.One;
+        return new Response(
+          JSON.stringify({
+            error: {
+              code: suite.StatusTooManyRequests,
+              message: suite.QuotaExceededMessage,
+              metadata: {
+                raw: JSON.stringify({
+                  code: suite.InsufficientQuotaCode,
+                  url: dataUri,
+                }),
+              },
+            },
+          }),
+          { status: suite.StatusTooManyRequests, headers: suite.ContentTypeJson },
+        );
+      },
+    });
+    await assert.rejects(
+      () => quotaClient.generateImage({
+        model: suite.MuseImageModel,
+        prompt: suite.PromptPlain,
+      }),
+      (error) => error.retryable === false && !error.bodyText.includes(webpBase64),
+    );
+    assert.equal(quotaFetchCount, suite.One);
+
+    let transientFetchCount = suite.Zero;
+    const transientClient = new OpenRouterClient({
+      apiKeyProvider: () => suite.ApiKey,
+      retryOptions: { delaysMs: suite.SingleZeroRetry },
+      fetchImpl: async () => {
+        transientFetchCount += suite.One;
+        return new Response(
+          JSON.stringify({
+            error: {
+              code: suite.StatusBadGateway,
+              message: suite.BadGatewayMessage,
+              metadata: { raw: JSON.stringify({ url: dataUri }) },
+            },
+          }),
+          { status: suite.StatusOk, headers: suite.ContentTypeJson },
+        );
+      },
+    });
+    await assert.rejects(
+      () => transientClient.generateImage({
+        model: suite.MuseImageModel,
+        prompt: suite.PromptPlain,
+      }),
+      (error) => error.retryable === true && !error.bodyText.includes(webpBase64),
+    );
+    assert.equal(transientFetchCount, suite.Two);
+
+    const logFiles = fs.readdirSync(tempDir);
+    const rawLog = fs.readFileSync(path.join(tempDir, logFiles[suite.Zero]), suite.Utf8);
+    assert.equal(rawLog.includes(suite.ApiKey), false);
+    assert.equal(rawLog.includes(suite.LineWrappedSecretPartA), false);
+    assert.equal(rawLog.includes(suite.LineWrappedSecretPartB), false);
+    assert.equal(rawLog.includes(suite.TrailingSlashSecret), false);
+    assert.equal(rawLog.includes(suite.GoEscapedSecret), false);
+    assert.equal(rawLog.includes(suite.MetadataWrappedSecretA), false);
+    assert.equal(rawLog.includes(suite.MetadataWrappedSecretB), false);
+    assert.equal(rawLog.includes(webpBase64), false);
+
+    const logLines = rawLog.trim().split(suite.Newline).map((line) => JSON.parse(line));
+    assert.equal(logLines[suite.Zero].provider.includes(suite.ApiKey), false);
+    assert.equal(logLines[suite.Zero].provider.includes(suite.RedactedToken), true);
+    assert.equal(logLines[suite.Zero].reply.includes(OpenRouterClient.Settings.ImageDataUriRedacted), true);
+    assert.equal(logLines[suite.One].reply.includes(OpenRouterClient.Settings.ImageDataUriRedacted), true);
+    assert.equal(logLines[suite.Two].reply.includes(OpenRouterClient.Settings.ImageDataUriRedacted), true);
+    assert.equal(logLines[suite.Three].reply.includes(OpenRouterClient.Settings.ImageDataUriRedacted), true);
+    assert.equal(logLines[suite.Four].reply.includes(OpenRouterClient.Settings.ImageDataUriRedacted), true);
   });
 });
 
@@ -5462,5 +5828,834 @@ describe('OpenRouterClient captureReasoning writes the hidden thinking to the re
     );
 
     assert.equal(payloads.length, suite.NoCalls);
+  });
+});
+
+const WAVE3_PROVIDER_OPTIONS_CLIENT_SUITE = Object.freeze({
+  SuiteName: 'Images API Wave 3: OpenRouterClient.generateImage providerOptions wire format, ReplyLog, and validation',
+  TestSerializationAndLog: 'serializes provider.options on /images and writes providerOptions to ReplyLog, omitting provider when empty',
+  TestValidation: 'throws TypeError before fetching on invalid providerOptions shapes, slugs, unknown inner keys, symbols, or value types',
+  TempPrefix: 'worlds-or-wave3-',
+  ApiKey: 'test-wave3-secret-key',
+  ModelOpenAi: 'openai/gpt-image-2',
+  ModelBfl: 'black-forest-labs/flux.2-pro',
+  ModelMeta: 'meta/muse-image-2',
+  Prompt: 'Moonlit courtyard with lantern shadows.',
+  SlugOpenAi: 'openai',
+  SlugBfl: 'black-forest-labs',
+  SlugBflUs3: 'black-forest-labs/us-3',
+  KeyModeration: 'moderation',
+  KeySafetyTolerance: 'safety_tolerance',
+  ModerationLow: 'low',
+  ToleranceFive: 5,
+  ProviderKey: 'provider',
+  CreatedTimestamp: 1748372400,
+  MimePng: 'image/png',
+  PngHeaderBytes: Object.freeze([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]),
+  EncodingBase64: 'base64',
+  Utf8: 'utf8',
+  Newline: '\n',
+  StatusOk: 200,
+  ContentTypeJson: Object.freeze({ 'Content-Type': 'application/json' }),
+  NoRetries: Object.freeze([]),
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  BadSlugBlank: '   ',
+  BadSlugMultiline: 'openai\nline',
+  BadStringEmpty: '   ',
+  BadStringMultiline: 'low\nvalue',
+  SymbolSlugName: 'badSlugSym',
+  SymbolInnerName: 'badInnerSym',
+});
+
+describe(WAVE3_PROVIDER_OPTIONS_CLIENT_SUITE.SuiteName, () => {
+  it(WAVE3_PROVIDER_OPTIONS_CLIENT_SUITE.TestSerializationAndLog, async (testContext) => {
+    const suite = WAVE3_PROVIDER_OPTIONS_CLIENT_SUITE;
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
+    testContext.after(() => fs.rmSync(tempDir, { recursive: true, force: true }));
+    const replyLog = new ReplyLog({ logDir: tempDir });
+    const pngBase64 = Buffer.from(suite.PngHeaderBytes).toString(suite.EncodingBase64);
+    const capturedBodies = [];
+
+    const client = new OpenRouterClient({
+      apiKeyProvider: () => suite.ApiKey,
+      replyLog,
+      retryOptions: { delaysMs: suite.NoRetries },
+      /**
+       * @param {string} requestUrl
+       * @param {{body: string}} init
+       * @returns {Promise<Response>}
+       */
+      fetchImpl: async (requestUrl, init) => {
+        capturedBodies.push({ requestUrl, body: JSON.parse(init.body) });
+        return new Response(
+          JSON.stringify({
+            created: suite.CreatedTimestamp,
+            data: [{ b64_json: pngBase64, media_type: suite.MimePng }],
+          }),
+          { status: suite.StatusOk, headers: suite.ContentTypeJson },
+        );
+      },
+    });
+
+    await client.generateImage({
+      model: suite.ModelOpenAi,
+      prompt: suite.Prompt,
+      providerOptions: {
+        [suite.SlugOpenAi]: { [suite.KeyModeration]: suite.ModerationLow },
+      },
+    });
+    await client.generateImage({
+      model: suite.ModelBfl,
+      prompt: suite.Prompt,
+      providerOptions: {
+        [suite.SlugBfl]: { [suite.KeySafetyTolerance]: suite.ToleranceFive },
+        [suite.SlugBflUs3]: { [suite.KeySafetyTolerance]: suite.ToleranceFive },
+      },
+    });
+    await client.generateImage({
+      model: suite.ModelMeta,
+      prompt: suite.Prompt,
+      providerOptions: {},
+    });
+
+    assert.deepEqual(capturedBodies[suite.Zero].body.provider, {
+      options: { [suite.SlugOpenAi]: { [suite.KeyModeration]: suite.ModerationLow } },
+    });
+    assert.deepEqual(capturedBodies[suite.One].body.provider, {
+      options: {
+        [suite.SlugBfl]: { [suite.KeySafetyTolerance]: suite.ToleranceFive },
+        [suite.SlugBflUs3]: { [suite.KeySafetyTolerance]: suite.ToleranceFive },
+      },
+    });
+    assert.equal(Object.hasOwn(capturedBodies[suite.Two].body, suite.ProviderKey), false);
+
+    const logFiles = fs.readdirSync(tempDir);
+    const records = fs
+      .readFileSync(path.join(tempDir, logFiles[suite.Zero]), suite.Utf8)
+      .trim()
+      .split(suite.Newline)
+      .map((lineText) => JSON.parse(lineText));
+    assert.equal(records.length, suite.Three);
+    assert.deepEqual(records[suite.Zero].providerOptions, {
+      [suite.SlugOpenAi]: { [suite.KeyModeration]: suite.ModerationLow },
+    });
+    assert.deepEqual(records[suite.One].providerOptions, {
+      [suite.SlugBfl]: { [suite.KeySafetyTolerance]: suite.ToleranceFive },
+      [suite.SlugBflUs3]: { [suite.KeySafetyTolerance]: suite.ToleranceFive },
+    });
+    assert.equal(records[suite.Two].providerOptions, null);
+  });
+
+  it(WAVE3_PROVIDER_OPTIONS_CLIENT_SUITE.TestValidation, async () => {
+    const suite = WAVE3_PROVIDER_OPTIONS_CLIENT_SUITE;
+    let fetchCount = suite.Zero;
+    const client = new OpenRouterClient({
+      apiKeyProvider: () => suite.ApiKey,
+      retryOptions: { delaysMs: suite.NoRetries },
+      fetchImpl: async () => {
+        fetchCount += suite.One;
+        throw new Error(suite.Prompt);
+      },
+    });
+
+    const slugSymbol = Symbol(suite.SymbolSlugName);
+    const innerSymbol = Symbol(suite.SymbolInnerName);
+    const invalidInputs = [
+      null,
+      [],
+      new Date(),
+      { [suite.BadSlugBlank]: { [suite.KeyModeration]: suite.ModerationLow } },
+      { [suite.BadSlugMultiline]: { [suite.KeyModeration]: suite.ModerationLow } },
+      { [slugSymbol]: { [suite.KeyModeration]: suite.ModerationLow } },
+      { [suite.SlugOpenAi]: null },
+      { [suite.SlugOpenAi]: [] },
+      { [suite.SlugOpenAi]: { unknownKey: suite.ModerationLow } },
+      { [suite.SlugOpenAi]: { [innerSymbol]: suite.ModerationLow } },
+      { [suite.SlugOpenAi]: { [suite.KeyModeration]: suite.BadStringEmpty } },
+      { [suite.SlugOpenAi]: { [suite.KeyModeration]: suite.BadStringMultiline } },
+      { [suite.SlugOpenAi]: { [suite.KeyModeration]: true } },
+      { [suite.SlugOpenAi]: { [suite.KeyModeration]: null } },
+      { [suite.SlugBfl]: { [suite.KeySafetyTolerance]: Number.NaN } },
+      { [suite.SlugBfl]: { [suite.KeySafetyTolerance]: Number.POSITIVE_INFINITY } },
+    ];
+
+    for (const invalidProviderOptions of invalidInputs) {
+      await assert.rejects(
+        () => client.generateImage({
+          model: suite.ModelOpenAi,
+          prompt: suite.Prompt,
+          providerOptions: invalidProviderOptions,
+        }),
+        TypeError,
+      );
+    }
+    assert.equal(fetchCount, suite.Zero);
+  });
+});
+
+const IMAGE_SERVER_LOG_SUITE = Object.freeze({
+  SuiteName: 'OpenRouterClient.generateImage ServerLog lifecycle logging',
+  TestRequestBeforeFetchAndSuccessResponse: 'emits image_request before fetch resolves without leaking prompt, refs, or key, then emits image_response on 2xx',
+  TestRetryLifecycleOn502: 'emits image_response WARN and image_retry WARN on 502 before attempt 2 request and response',
+  TestWarnResponsesAndRedactionAcrossFailures: 'emits image_response WARN on refusal, malformed JSON, invalid shape, missing b64_json, invalid image, network error, and text read abort with key redaction and payload scrubbing',
+  TestMinimalWarnOnlyServerLog: 'works cleanly when serverLog provides only warn() without info()',
+  LevelInfo: 'info',
+  LevelWarn: 'warn',
+  CustomApiKey: 'custom-non-or-secret-token-4242',
+  BaseUrl: 'https://images-log.example/api/v1/',
+  ExpectedImagesUrl: 'https://images-log.example/api/v1/images',
+  ModelOpenAi: 'openai/gpt-image-2',
+  SecretPromptText: 'Classified courtyard portrait prompt should never hit ServerLog.',
+  AspectRatioWide: '16:9',
+  SlugOpenAi: 'openai',
+  KeyModeration: 'moderation',
+  ModerationLow: 'low',
+  ProviderOpenAi: 'OpenAI',
+  ProviderWithKeyPrefix: 'UpstreamProvider/',
+  HeaderXProviderName: 'x-provider-name',
+  ContentTypeJson: Object.freeze({ 'Content-Type': 'application/json' }),
+  MimePng: 'image/png',
+  PngHeaderBytes: Object.freeze([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]),
+  EncodingBase64: 'base64',
+  EncodingUtf8: 'utf8',
+  NumberType: 'number',
+  StringType: 'string',
+  RedactedToken: '[REDACTED]',
+  LeakB64Payload: 'SECRET_BASE64_IMAGE_PAYLOAD_9999',
+  InvalidImageBase64: 'bm90LWEtdmFsaWQtcG5n',
+  ModerationMessage: 'Request rejected by safety moderation system',
+  BadGatewayMessage: 'Upstream gateway error',
+  NetworkErrorPrefix: 'socket hang up for ',
+  TextReadAbortMessage: 'Aborted while reading body',
+  InvalidShapeBody: '[]',
+  CreatedTimestamp: 1748372400,
+  StatusOk: 200,
+  StatusBadRequest: 400,
+  StatusUnprocessableEntity: 422,
+  StatusBadGateway: 502,
+  NoRetries: Object.freeze([]),
+  SingleRetryDelay: Object.freeze([25]),
+  RetryDelayMs: 25,
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Four: 4,
+  Five: 5,
+  B64JsonPrefix: '{"b64_json":"',
+  B64JsonSuffix: '"}',
+  SpaceSeparator: ' ',
+});
+
+/**
+ * @param {Array<{level: string, scope: string, fields: Record<string, unknown>}>} events
+ * @returns {{level: string, scope: string, fields: Record<string, unknown>} | undefined}
+ */
+function latestImageResponseEvent(events) {
+  return events
+    .filter((eventEntry) => eventEntry.scope === OpenRouterClient.Settings.LogScopeImageResponse)
+    .at(-IMAGE_SERVER_LOG_SUITE.One);
+}
+
+/**
+ * @returns {{serverLog: {info: (scope: string, fields?: Record<string, unknown>) => void, warn: (scope: string, fields?: Record<string, unknown>) => void}, events: Array<{level: string, scope: string, fields: Record<string, unknown>}>}}
+ */
+function createImageServerLogRecorder() {
+  const events = [];
+  const serverLog = {
+    /**
+     * @param {string} scope
+     * @param {Record<string, unknown>} [fields]
+     * @returns {void}
+     */
+    info(scope, fields = {}) {
+      events.push({ level: IMAGE_SERVER_LOG_SUITE.LevelInfo, scope, fields });
+    },
+    /**
+     * @param {string} scope
+     * @param {Record<string, unknown>} [fields]
+     * @returns {void}
+     */
+    warn(scope, fields = {}) {
+      events.push({ level: IMAGE_SERVER_LOG_SUITE.LevelWarn, scope, fields });
+    },
+  };
+  return { serverLog, events };
+}
+
+describe(IMAGE_SERVER_LOG_SUITE.SuiteName, () => {
+  it(IMAGE_SERVER_LOG_SUITE.TestRequestBeforeFetchAndSuccessResponse, async () => {
+    const suite = IMAGE_SERVER_LOG_SUITE;
+    const { serverLog, events } = createImageServerLogRecorder();
+    const pngBase64 = Buffer.from(suite.PngHeaderBytes).toString(suite.EncodingBase64);
+    const providerOptions = { [suite.SlugOpenAi]: { [suite.KeyModeration]: suite.ModerationLow } };
+    let sawRequestEventBeforeFetchResolved = false;
+
+    const client = new OpenRouterClient({
+      apiKeyProvider: () => suite.CustomApiKey,
+      baseUrl: suite.BaseUrl,
+      serverLog,
+      retryOptions: { delaysMs: suite.NoRetries },
+      /**
+       * @param {string} requestUrl
+       * @param {{body: string}} init
+       * @returns {Promise<Response>}
+       */
+      fetchImpl: async (requestUrl, init) => {
+        assert.equal(requestUrl, suite.ExpectedImagesUrl);
+        assert.equal(events.length, suite.One);
+        assert.equal(events[suite.Zero].level, suite.LevelInfo);
+        assert.equal(events[suite.Zero].scope, OpenRouterClient.Settings.LogScopeImageRequest);
+        const expectedPayloadBytes = Buffer.byteLength(init.body, suite.EncodingUtf8);
+        assert.deepEqual(events[suite.Zero].fields, {
+          action: ReplyLogAction.GenerateSceneImage,
+          model: suite.ModelOpenAi,
+          url: suite.ExpectedImagesUrl,
+          attempt: suite.One,
+          aspectRatio: suite.AspectRatioWide,
+          promptChars: suite.SecretPromptText.length,
+          refCount: suite.One,
+          payloadBytes: expectedPayloadBytes,
+          providerOptions,
+        });
+        const serializedRequestLog = JSON.stringify(events[suite.Zero].fields);
+        assert.equal(serializedRequestLog.includes(suite.SecretPromptText), false);
+        assert.equal(serializedRequestLog.includes(pngBase64), false);
+        assert.equal(serializedRequestLog.includes(suite.CustomApiKey), false);
+        sawRequestEventBeforeFetchResolved = true;
+
+        return new Response(
+          JSON.stringify({
+            created: suite.CreatedTimestamp,
+            data: [{ b64_json: pngBase64, media_type: suite.MimePng }],
+          }),
+          {
+            status: suite.StatusOk,
+            headers: {
+              ...suite.ContentTypeJson,
+              [suite.HeaderXProviderName]: suite.ProviderOpenAi,
+            },
+          },
+        );
+      },
+    });
+
+    const generated = await client.generateImage({
+      model: suite.ModelOpenAi,
+      prompt: suite.SecretPromptText,
+      aspectRatio: suite.AspectRatioWide,
+      referenceImages: [{ mimeType: suite.MimePng, dataBase64: pngBase64 }],
+      providerOptions,
+      logContext: { action: ReplyLogAction.GenerateSceneImage },
+    });
+
+    assert.equal(sawRequestEventBeforeFetchResolved, true);
+    assert.equal(generated.byteLength, suite.PngHeaderBytes.length);
+    assert.equal(events.length, suite.Two);
+    const responseEvent = events[suite.One];
+    assert.equal(responseEvent.level, suite.LevelInfo);
+    assert.equal(responseEvent.scope, OpenRouterClient.Settings.LogScopeImageResponse);
+    assert.equal(responseEvent.fields.action, ReplyLogAction.GenerateSceneImage);
+    assert.equal(responseEvent.fields.model, suite.ModelOpenAi);
+    assert.equal(responseEvent.fields.attempt, suite.One);
+    assert.equal(responseEvent.fields.status, suite.StatusOk);
+    assert.equal(responseEvent.fields.provider, suite.ProviderOpenAi);
+    assert.equal(responseEvent.fields.mimeType, suite.MimePng);
+    assert.equal(responseEvent.fields.bytes, suite.PngHeaderBytes.length);
+    assert.equal(typeof responseEvent.fields.durationMs, suite.NumberType);
+    assert.equal(responseEvent.fields.durationMs >= suite.Zero, true);
+  });
+
+  it(IMAGE_SERVER_LOG_SUITE.TestRetryLifecycleOn502, async () => {
+    const suite = IMAGE_SERVER_LOG_SUITE;
+    const { serverLog, events } = createImageServerLogRecorder();
+    const pngBase64 = Buffer.from(suite.PngHeaderBytes).toString(suite.EncodingBase64);
+    let fetchCalls = suite.Zero;
+    let sawRetryBeforeAttemptTwo = false;
+
+    const client = new OpenRouterClient({
+      apiKeyProvider: () => suite.CustomApiKey,
+      baseUrl: suite.BaseUrl,
+      serverLog,
+      retryOptions: {
+        delaysMs: suite.SingleRetryDelay,
+        /**
+         * @returns {Promise<void>}
+         */
+        wait: async () => {},
+      },
+      /**
+       * @returns {Promise<Response>}
+       */
+      fetchImpl: async () => {
+        fetchCalls += suite.One;
+        if (fetchCalls === suite.One) {
+          const retryErrorMessage = [
+            suite.BadGatewayMessage,
+            suite.CustomApiKey,
+            `${suite.B64JsonPrefix}${suite.LeakB64Payload}${suite.B64JsonSuffix}`,
+          ].join(suite.SpaceSeparator);
+          return new Response(
+            JSON.stringify({ error: { message: retryErrorMessage } }),
+            {
+              status: suite.StatusBadGateway,
+              headers: {
+                ...suite.ContentTypeJson,
+                [suite.HeaderXProviderName]: suite.ProviderOpenAi,
+              },
+            },
+          );
+        }
+        assert.equal(events.length, suite.Four);
+        assert.equal(events[suite.Two].level, suite.LevelWarn);
+        assert.equal(events[suite.Two].scope, OpenRouterClient.Settings.LogScopeImageRetry);
+        assert.equal(events[suite.Three].level, suite.LevelInfo);
+        assert.equal(events[suite.Three].scope, OpenRouterClient.Settings.LogScopeImageRequest);
+        assert.equal(events[suite.Three].fields.attempt, suite.Two);
+        sawRetryBeforeAttemptTwo = true;
+
+        return new Response(
+          JSON.stringify({
+            created: suite.CreatedTimestamp,
+            data: [{ b64_json: pngBase64, media_type: suite.MimePng }],
+          }),
+          {
+            status: suite.StatusOk,
+            headers: {
+              ...suite.ContentTypeJson,
+              [suite.HeaderXProviderName]: suite.ProviderOpenAi,
+            },
+          },
+        );
+      },
+    });
+
+    await client.generateImage({
+      model: suite.ModelOpenAi,
+      prompt: suite.SecretPromptText,
+    });
+
+    assert.equal(fetchCalls, suite.Two);
+    assert.equal(sawRetryBeforeAttemptTwo, true);
+    assert.equal(events.length, suite.Five);
+
+    assert.equal(events[suite.Zero].scope, OpenRouterClient.Settings.LogScopeImageRequest);
+    assert.equal(events[suite.Zero].fields.attempt, suite.One);
+    assert.equal(events[suite.Zero].fields.action, ReplyLogAction.GenerateAvatar);
+
+    assert.equal(events[suite.One].level, suite.LevelWarn);
+    assert.equal(events[suite.One].scope, OpenRouterClient.Settings.LogScopeImageResponse);
+    assert.equal(events[suite.One].fields.attempt, suite.One);
+    assert.equal(events[suite.One].fields.status, suite.StatusBadGateway);
+    assert.equal(String(events[suite.One].fields.error).includes(suite.CustomApiKey), false);
+    assert.equal(String(events[suite.One].fields.error).includes(suite.LeakB64Payload), false);
+
+    assert.equal(events[suite.Two].level, suite.LevelWarn);
+    assert.equal(events[suite.Two].scope, OpenRouterClient.Settings.LogScopeImageRetry);
+    assert.equal(events[suite.Two].fields.action, ReplyLogAction.GenerateAvatar);
+    assert.equal(events[suite.Two].fields.model, suite.ModelOpenAi);
+    assert.equal(events[suite.Two].fields.attempt, suite.One);
+    assert.equal(events[suite.Two].fields.maxRetries, suite.One);
+    assert.equal(events[suite.Two].fields.delayMs, suite.RetryDelayMs);
+    assert.equal(String(events[suite.Two].fields.reason).includes(suite.CustomApiKey), false);
+    assert.equal(String(events[suite.Two].fields.reason).includes(suite.LeakB64Payload), false);
+
+    assert.equal(events[suite.Three].level, suite.LevelInfo);
+    assert.equal(events[suite.Three].scope, OpenRouterClient.Settings.LogScopeImageRequest);
+    assert.equal(events[suite.Three].fields.attempt, suite.Two);
+
+    assert.equal(events[suite.Four].level, suite.LevelInfo);
+    assert.equal(events[suite.Four].scope, OpenRouterClient.Settings.LogScopeImageResponse);
+    assert.equal(events[suite.Four].fields.attempt, suite.Two);
+    assert.equal(events[suite.Four].fields.status, suite.StatusOk);
+    assert.equal(events[suite.Four].fields.mimeType, suite.MimePng);
+    assert.equal(events[suite.Four].fields.bytes, suite.PngHeaderBytes.length);
+  });
+
+  it(IMAGE_SERVER_LOG_SUITE.TestWarnResponsesAndRedactionAcrossFailures, async () => {
+    const suite = IMAGE_SERVER_LOG_SUITE;
+    const { serverLog, events } = createImageServerLogRecorder();
+    const leakedProviderHeader = `${suite.ProviderWithKeyPrefix}${suite.CustomApiKey}`;
+    const openAiJsonHeaders = {
+      ...suite.ContentTypeJson,
+      [suite.HeaderXProviderName]: suite.ProviderOpenAi,
+    };
+    const leakedJsonHeaders = {
+      ...suite.ContentTypeJson,
+      [suite.HeaderXProviderName]: leakedProviderHeader,
+    };
+    const refusalErrorText = [
+      suite.ModerationMessage,
+      suite.CustomApiKey,
+      `${suite.B64JsonPrefix}${suite.LeakB64Payload}${suite.B64JsonSuffix}`,
+    ].join(suite.SpaceSeparator);
+    const malformedBody = `${suite.B64JsonPrefix}${suite.LeakB64Payload}${suite.CustomApiKey}`;
+    const networkErrorMessage = `${suite.NetworkErrorPrefix}${suite.CustomApiKey}${suite.SpaceSeparator}${suite.B64JsonPrefix}${suite.LeakB64Payload}${suite.B64JsonSuffix}`;
+
+    const scenarioQueue = [
+      () => new Response(
+        JSON.stringify({ error: { message: refusalErrorText } }),
+        {
+          status: suite.StatusBadRequest,
+          headers: leakedJsonHeaders,
+        },
+      ),
+      () => new Response(malformedBody, {
+        status: suite.StatusOk,
+        headers: leakedJsonHeaders,
+      }),
+      () => new Response(suite.InvalidShapeBody, {
+        status: suite.StatusOk,
+        headers: openAiJsonHeaders,
+      }),
+      () => new Response(JSON.stringify({ data: [{}] }), {
+        status: suite.StatusOk,
+        headers: openAiJsonHeaders,
+      }),
+      () => new Response(
+        JSON.stringify({
+          data: [{ b64_json: suite.InvalidImageBase64, media_type: suite.MimePng }],
+        }),
+        {
+          status: suite.StatusOk,
+          headers: openAiJsonHeaders,
+        },
+      ),
+      () => {
+        throw new TypeError(networkErrorMessage);
+      },
+      () => ({
+        status: suite.StatusOk,
+        ok: true,
+        headers: new Headers({ [suite.HeaderXProviderName]: suite.ProviderOpenAi }),
+        /**
+         * @returns {Promise<string>}
+         * @throws {AbortError}
+         */
+        text: async () => {
+          throw new AbortError(suite.TextReadAbortMessage);
+        },
+      }),
+    ];
+
+    const client = new OpenRouterClient({
+      apiKeyProvider: () => suite.CustomApiKey,
+      baseUrl: suite.BaseUrl,
+      serverLog,
+      retryOptions: { delaysMs: suite.NoRetries },
+      /**
+       * @returns {Promise<Response>}
+       */
+      fetchImpl: async () => scenarioQueue.shift()(),
+    });
+
+    await assert.rejects(
+      () => client.generateImage({ model: suite.ModelOpenAi, prompt: suite.SecretPromptText }),
+      (error) => error.statusCode === suite.StatusUnprocessableEntity && error.isContentRefusal === true,
+    );
+    const refusalWarn = latestImageResponseEvent(events);
+    assert.equal(refusalWarn.level, suite.LevelWarn);
+    assert.equal(refusalWarn.fields.status, suite.StatusBadRequest);
+    assert.equal(String(refusalWarn.fields.provider).includes(suite.CustomApiKey), false);
+    assert.equal(String(refusalWarn.fields.provider).includes(suite.RedactedToken), true);
+    assert.equal(String(refusalWarn.fields.error).includes(suite.CustomApiKey), false);
+    assert.equal(String(refusalWarn.fields.error).includes(suite.RedactedToken), true);
+    assert.equal(String(refusalWarn.fields.error).includes(suite.LeakB64Payload), false);
+    assert.equal(String(refusalWarn.fields.error).includes(OpenRouterClient.Settings.ImageDataUriRedacted), true);
+
+    await assert.rejects(
+      () => client.generateImage({ model: suite.ModelOpenAi, prompt: suite.SecretPromptText }),
+      (error) => error.retryable === false,
+    );
+    const malformedWarn = latestImageResponseEvent(events);
+    assert.equal(malformedWarn.level, suite.LevelWarn);
+    assert.equal(malformedWarn.fields.status, suite.StatusOk);
+    assert.equal(String(malformedWarn.fields.provider).includes(suite.CustomApiKey), false);
+    assert.equal(String(malformedWarn.fields.provider).includes(suite.RedactedToken), true);
+    assert.equal(String(malformedWarn.fields.error).startsWith(OpenRouterClient.Settings.MalformedJsonPrefix), true);
+    assert.equal(String(malformedWarn.fields.error).includes(suite.CustomApiKey), false);
+    assert.equal(String(malformedWarn.fields.error).includes(suite.LeakB64Payload), false);
+
+    await assert.rejects(
+      () => client.generateImage({ model: suite.ModelOpenAi, prompt: suite.SecretPromptText }),
+      (error) => error.message === OpenRouterClient.Settings.InvalidResponseShapeMessage,
+    );
+    const invalidShapeWarn = latestImageResponseEvent(events);
+    assert.equal(invalidShapeWarn.level, suite.LevelWarn);
+    assert.equal(invalidShapeWarn.fields.status, suite.StatusOk);
+    assert.equal(invalidShapeWarn.fields.error, OpenRouterClient.Settings.InvalidResponseShapeMessage);
+
+    await assert.rejects(
+      () => client.generateImage({ model: suite.ModelOpenAi, prompt: suite.SecretPromptText }),
+      (error) => error.message === OpenRouterClient.Settings.MissingImageMessage,
+    );
+    const missingImageWarn = latestImageResponseEvent(events);
+    assert.equal(missingImageWarn.level, suite.LevelWarn);
+    assert.equal(missingImageWarn.fields.status, suite.StatusOk);
+    assert.equal(missingImageWarn.fields.error, OpenRouterClient.Settings.MissingImageMessage);
+
+    await assert.rejects(
+      () => client.generateImage({ model: suite.ModelOpenAi, prompt: suite.SecretPromptText }),
+      (error) => error.statusCode === suite.StatusBadGateway,
+    );
+    const invalidImageWarn = latestImageResponseEvent(events);
+    assert.equal(invalidImageWarn.level, suite.LevelWarn);
+    assert.equal(invalidImageWarn.fields.status, suite.StatusOk);
+    assert.equal(invalidImageWarn.fields.provider, suite.ProviderOpenAi);
+    assert.equal(typeof invalidImageWarn.fields.error, suite.StringType);
+    assert.equal(invalidImageWarn.fields.error.length > suite.Zero, true);
+
+    await assert.rejects(
+      () => client.generateImage({ model: suite.ModelOpenAi, prompt: suite.SecretPromptText }),
+      (error) => !error.message.includes(suite.CustomApiKey),
+    );
+    const networkWarn = latestImageResponseEvent(events);
+    assert.equal(networkWarn.level, suite.LevelWarn);
+    assert.equal(networkWarn.fields.status, null);
+    assert.equal(networkWarn.fields.provider, null);
+    assert.equal(String(networkWarn.fields.error).includes(suite.CustomApiKey), false);
+    assert.equal(String(networkWarn.fields.error).includes(suite.RedactedToken), true);
+    assert.equal(String(networkWarn.fields.error).includes(suite.LeakB64Payload), false);
+    assert.equal(String(networkWarn.fields.error).includes(OpenRouterClient.Settings.ImageDataUriRedacted), true);
+
+    await assert.rejects(
+      () => client.generateImage({ model: suite.ModelOpenAi, prompt: suite.SecretPromptText }),
+      (error) => AbortError.is(error),
+    );
+    const textAbortWarn = latestImageResponseEvent(events);
+    assert.equal(textAbortWarn.level, suite.LevelWarn);
+    assert.equal(textAbortWarn.fields.status, suite.StatusOk);
+    assert.equal(textAbortWarn.fields.provider, suite.ProviderOpenAi);
+    assert.equal(textAbortWarn.fields.error, suite.TextReadAbortMessage);
+  });
+
+  it(IMAGE_SERVER_LOG_SUITE.TestMinimalWarnOnlyServerLog, async () => {
+    const suite = IMAGE_SERVER_LOG_SUITE;
+    const pngBase64 = Buffer.from(suite.PngHeaderBytes).toString(suite.EncodingBase64);
+    const warnings = [];
+    const minimalServerLog = {
+      /**
+       * @param {string} scope
+       * @param {Record<string, unknown>} [fields]
+       * @returns {void}
+       */
+      warn(scope, fields = {}) {
+        warnings.push({ scope, fields });
+      },
+    };
+    let fetchCalls = suite.Zero;
+
+    const client = new OpenRouterClient({
+      apiKeyProvider: () => suite.CustomApiKey,
+      serverLog: minimalServerLog,
+      retryOptions: { delaysMs: suite.NoRetries },
+      /**
+       * @returns {Promise<Response>}
+       */
+      fetchImpl: async () => {
+        fetchCalls += suite.One;
+        if (fetchCalls === suite.One) {
+          return new Response(
+            JSON.stringify({
+              created: suite.CreatedTimestamp,
+              data: [{ b64_json: pngBase64, media_type: suite.MimePng }],
+            }),
+            { status: suite.StatusOk, headers: suite.ContentTypeJson },
+          );
+        }
+        return new Response(
+          JSON.stringify({ error: { message: suite.ModerationMessage } }),
+          { status: suite.StatusBadRequest, headers: suite.ContentTypeJson },
+        );
+      },
+    });
+
+    const okResult = await client.generateImage({
+      model: suite.ModelOpenAi,
+      prompt: suite.SecretPromptText,
+    });
+    assert.equal(okResult.mimeType, suite.MimePng);
+    assert.equal(warnings.length, suite.Zero);
+
+    await assert.rejects(
+      () => client.generateImage({
+        model: suite.ModelOpenAi,
+        prompt: suite.SecretPromptText,
+      }),
+      (error) => error.statusCode === suite.StatusUnprocessableEntity,
+    );
+    assert.equal(warnings.length, suite.One);
+    assert.equal(warnings[suite.Zero].scope, OpenRouterClient.Settings.LogScopeImageResponse);
+    assert.equal(warnings[suite.Zero].fields.status, suite.StatusBadRequest);
+  });
+});
+
+const LARGE_IMAGE_PAYLOAD_SUITE = Object.freeze({
+  SuiteName: 'OpenRouterClient.generateImage multi-MB payload decoding and scrubbing',
+  TestLargeSeedreamSuccessAndErrorScrub: 'decodes 3 MB seedream-5-5 PNG cleanly and scrubs 3 MB b64_json and data URIs on 502 and truncated 200 without stack overflow',
+  TempPrefix: 'worlds-large-image-or-',
+  ModelSeedream: 'bytedance-seed/seedream-5-5',
+  ProviderByteDance: 'ByteDance',
+  BaseUrl: 'https://images-large.example/api/v1/',
+  ApiKey: 'custom-large-image-secret-key-777',
+  PromptText: 'Detailed 2K oil painting of a mountain observatory at dusk.',
+  HeaderXProviderName: 'x-provider-name',
+  ContentTypeJson: Object.freeze({ 'Content-Type': 'application/json' }),
+  MimePng: 'image/png',
+  PngHeaderBytes: Object.freeze([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]),
+  LargePngBytes: 3 * 1024 * 1024,
+  FillByte: 0x42,
+  MidMarkerText: 'MID_SEEDREAM_3MB_MARKER_01',
+  EndMarkerText: 'END_SEEDREAM_3MB_MARKER_99',
+  ProbeLength: 48,
+  Base64WrapWidth: 76,
+  EncodingBase64: 'base64',
+  EncodingUtf8: 'utf8',
+  Newline: '\n',
+  EscapedNewline: '\\n',
+  CreatedTimestamp: 1748372400,
+  StatusOk: 200,
+  StatusBadGateway: 502,
+  BadGatewayMessage: 'Upstream provider returned malformed image envelope',
+  TruncatedDataUriPrefix: '{"preview":"',
+  TruncatedB64Prefix: '","data":[{"b64_json":"',
+  NoRetries: Object.freeze([]),
+  Zero: 0,
+  Two: 2,
+});
+
+describe(LARGE_IMAGE_PAYLOAD_SUITE.SuiteName, () => {
+  it(LARGE_IMAGE_PAYLOAD_SUITE.TestLargeSeedreamSuccessAndErrorScrub, async (testContext) => {
+    const suite = LARGE_IMAGE_PAYLOAD_SUITE;
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
+    testContext.after(() => fs.rmSync(tempDir, { recursive: true, force: true }));
+    const replyLog = new ReplyLog({ logDir: tempDir });
+    const { serverLog, events } = createImageServerLogRecorder();
+
+    const largePngBuffer = Buffer.alloc(suite.LargePngBytes, suite.FillByte);
+    Buffer.from(suite.PngHeaderBytes).copy(largePngBuffer, suite.Zero);
+    const midMarkerBytes = Buffer.from(suite.MidMarkerText, suite.EncodingUtf8);
+    const endMarkerBytes = Buffer.from(suite.EndMarkerText, suite.EncodingUtf8);
+    const midByteOffset = Math.floor(suite.LargePngBytes / suite.Two);
+    midMarkerBytes.copy(largePngBuffer, midByteOffset);
+    endMarkerBytes.copy(largePngBuffer, suite.LargePngBytes - endMarkerBytes.length);
+
+    const largePngBase64 = largePngBuffer.toString(suite.EncodingBase64);
+    const probeStart = largePngBase64.slice(suite.Zero, suite.ProbeLength);
+    const midBase64Offset = Math.floor(largePngBase64.length / suite.Two);
+    const probeMid = largePngBase64.slice(midBase64Offset, midBase64Offset + suite.ProbeLength);
+    const probeEnd = largePngBase64.slice(largePngBase64.length - suite.ProbeLength);
+
+    const wrappedLines = [];
+    for (let offset = suite.Zero; offset < largePngBase64.length; offset += suite.Base64WrapWidth) {
+      wrappedLines.push(largePngBase64.slice(offset, offset + suite.Base64WrapWidth));
+    }
+    const wrappedBase64 = wrappedLines.join(suite.Newline);
+    const largeDataUri = `${OpenRouterClient.Settings.DataUriPrefix}${suite.MimePng}${OpenRouterClient.Settings.DataUriBase64Separator}${largePngBase64}`;
+    const rawMetadataJson = JSON.stringify({
+      data: [{ b64_json: wrappedBase64 }],
+      preview: largeDataUri,
+    });
+    const badGatewayBody = JSON.stringify({
+      error: {
+        code: suite.StatusBadGateway,
+        message: suite.BadGatewayMessage,
+        metadata: { raw: rawMetadataJson },
+      },
+      data: [{ b64_json: wrappedBase64 }],
+    });
+    const truncatedOkBody = `${suite.TruncatedDataUriPrefix}${largeDataUri}${suite.TruncatedB64Prefix}${wrappedBase64.replaceAll(suite.Newline, suite.EscapedNewline)}`;
+
+    const responseHeaders = {
+      ...suite.ContentTypeJson,
+      [suite.HeaderXProviderName]: suite.ProviderByteDance,
+    };
+    const scenarioQueue = [
+      () => new Response(
+        JSON.stringify({
+          created: suite.CreatedTimestamp,
+          data: [{ b64_json: largePngBase64, media_type: suite.MimePng }],
+        }),
+        { status: suite.StatusOk, headers: responseHeaders },
+      ),
+      () => new Response(badGatewayBody, {
+        status: suite.StatusBadGateway,
+        headers: responseHeaders,
+      }),
+      () => new Response(truncatedOkBody, {
+        status: suite.StatusOk,
+        headers: responseHeaders,
+      }),
+    ];
+
+    const client = new OpenRouterClient({
+      apiKeyProvider: () => suite.ApiKey,
+      baseUrl: suite.BaseUrl,
+      replyLog,
+      serverLog,
+      retryOptions: { delaysMs: suite.NoRetries },
+      /**
+       * @returns {Promise<Response>}
+       */
+      fetchImpl: async () => scenarioQueue.shift()(),
+    });
+
+    const generated = await client.generateImage({
+      model: suite.ModelSeedream,
+      prompt: suite.PromptText,
+    });
+    assert.equal(generated.mimeType, suite.MimePng);
+    assert.equal(generated.byteLength, suite.LargePngBytes);
+    assert.equal(generated.dataBase64, largePngBase64);
+
+    await assert.rejects(
+      () => client.generateImage({
+        model: suite.ModelSeedream,
+        prompt: suite.PromptText,
+      }),
+      (error) => {
+        const parsedErrorBody = JSON.parse(error.bodyText);
+        const parsedMetadataRaw = JSON.parse(parsedErrorBody.error.metadata.raw);
+        return (
+          error.status === suite.StatusBadGateway &&
+          parsedErrorBody.error.message === suite.BadGatewayMessage &&
+          parsedErrorBody.data[suite.Zero].b64_json === OpenRouterClient.Settings.ImageDataUriRedacted &&
+          parsedMetadataRaw.data[suite.Zero].b64_json === OpenRouterClient.Settings.ImageDataUriRedacted &&
+          parsedMetadataRaw.preview === OpenRouterClient.Settings.ImageDataUriRedacted &&
+          !error.bodyText.includes(probeStart) &&
+          !error.bodyText.includes(probeMid) &&
+          !error.bodyText.includes(probeEnd)
+        );
+      },
+    );
+
+    await assert.rejects(
+      () => client.generateImage({
+        model: suite.ModelSeedream,
+        prompt: suite.PromptText,
+      }),
+      (error) =>
+        error.retryable === false &&
+        error.message.startsWith(OpenRouterClient.Settings.MalformedJsonPrefix),
+    );
+
+    const logFiles = fs.readdirSync(tempDir);
+    assert.equal(logFiles.length > suite.Zero, true);
+    const combinedReplyLog = logFiles
+      .map((fileName) => fs.readFileSync(path.join(tempDir, fileName), suite.EncodingUtf8))
+      .join(suite.Newline);
+    assert.equal(combinedReplyLog.includes(probeStart), false);
+    assert.equal(combinedReplyLog.includes(probeMid), false);
+    assert.equal(combinedReplyLog.includes(probeEnd), false);
+    assert.equal(combinedReplyLog.includes(OpenRouterClient.Settings.ImageDataUriRedacted), true);
+
+    const serializedServerEvents = JSON.stringify(events);
+    assert.equal(serializedServerEvents.includes(probeStart), false);
+    assert.equal(serializedServerEvents.includes(probeMid), false);
+    assert.equal(serializedServerEvents.includes(probeEnd), false);
+    assert.equal(serializedServerEvents.includes(suite.ApiKey), false);
   });
 });

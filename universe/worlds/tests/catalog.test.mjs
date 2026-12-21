@@ -136,7 +136,7 @@ function waitForAbort(signal) {
  */
 function buildCacheFile(overrides = {}) {
   return {
-    version: 4,
+    version: 6,
     fetchedAtMs: NowMs,
     fetchedAt: new Date(NowMs).toISOString(),
     models: [
@@ -148,6 +148,13 @@ function buildCacheFile(overrides = {}) {
         completionCostPerMillion: 0.5,
         isModerated: false,
         supportsStructuredOutput: true,
+        outputModalities: ['text'],
+        inputModalities: ['text'],
+        supportsImageOutput: false,
+        supportsImageInput: false,
+        isImageOnly: false,
+        maxReferenceImages: null,
+        imageProviderOptions: [],
         providerCount: 2,
       },
     ],
@@ -406,7 +413,7 @@ describe('ModelCatalog refresh and provider check', () => {
     assert.equal(fake.catalog.modelCheckedAt('never/seen'), null);
 
     const written = JSON.parse(fs.readFileSync(cachePath, 'utf8'));
-    assert.equal(written.version, 4);
+    assert.equal(written.version, 6);
     assert.equal(written.fetchedAtMs, NowMs);
     assert.deepEqual(written.models.map((model) => model.providerCount), [1, 2]);
     assert.deepEqual(written.unservedIds, ['nf/notfound', 'zero/none']);
@@ -754,7 +761,7 @@ describe('ModelCatalog disk cache', () => {
       assert.equal(fake.listRequests, 1, caseName);
       assert.deepEqual(result.openrouter.map((model) => model.id), ['fresh/model'], caseName);
       const rewritten = JSON.parse(fs.readFileSync(cachePath, 'utf8'));
-      assert.equal(rewritten.version, 4, caseName);
+      assert.equal(rewritten.version, 6, caseName);
       assert.deepEqual(rewritten.models.map((model) => model.id), ['fresh/model'], caseName);
     }
   });
@@ -2327,5 +2334,806 @@ describe(OPTIONAL_FALLBACK_CATALOG_SUITE.SuiteName, () => {
     assert.equal(deadResult.refusals.length, suite.One);
     assert.equal(deadResult.refusals[suite.Zero].includes(slotNames.LogicFallback), true);
     assert.equal(providerCalls, suite.One);
+  });
+});
+
+const IMAGES_API_CATALOG_V5_SUITE = Object.freeze({
+  SuiteName: 'Images API Wave 2: ModelCatalog v5 image models, compatibility filter, and cache hydration',
+  TestConstructorValidation: 'validates imagesApiUrl, imageEndpointsUrlFor, prototype, and rejects unknown string or symbol options with TypeError',
+  TestMergeAndCompatibilityFilter: 'merges plain and image catalogs, filters incompatible image-only models, drops openrouter/auto from image output, and excludes configured image-only models from unlistedConfiguredIds',
+  TestDualEndpointUnservedUncheckedAndCacheReload: 'keeps dual-endpoint models with unserved or unchecked image records as text-only across cache v5 reload and deduplicates distinct unchecked counts',
+  TestImageListFailurePreservesStaleCache: 'fails whole refresh and preserves stale cache when /images/models fails with HTTP 500, timeout, malformed JSON, or missing data',
+  TestCacheV4InvalidationAndV5Validation: 'invalidates v4 caches on load and skips v5 cache entries with malformed maxReferenceImages or modality flags',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Ten: 10,
+  StatusOk: 200,
+  StatusNotFound: 404,
+  StatusServerError: 500,
+  VersionV4: 4,
+  VersionV6: 6,
+  ShortTimeoutMs: 40,
+  ContextLength: 32768,
+  MuseImageId: 'meta/muse-image-2',
+  MuseImageName: 'Meta Muse Image 2',
+  GeminiImageId: 'google/gemini-2.5-flash-image',
+  GeminiImageName: 'Gemini 2.5 Flash Image',
+  OpenRouterAutoId: 'openrouter/auto',
+  OpenRouterAutoName: 'OpenRouter Auto',
+  TextOnlyImageId: 'black-forest-labs/flux-1.1-pro',
+  TextOnlyImageName: 'Flux 1.1 Pro',
+  RemoveBgId: 'recraft/remove-background',
+  RemoveBgName: 'Recraft Remove Background',
+  KreaEditId: 'krea/k3-edit',
+  KreaEditName: 'Krea K3 Edit',
+  RecraftVectorId: 'recraft/recraft-v4-vector',
+  RecraftVectorName: 'Recraft V4 Vector',
+  UnservedDualId: 'google/gemini-unserved-img',
+  UnservedDualName: 'Gemini Unserved Image',
+  UncheckedDualId: 'google/gemini-unchecked-img',
+  UncheckedDualName: 'Gemini Unchecked Image',
+  ConfiguredImageOnlyId: 'meta/muse-configured-unserved',
+  ConfiguredImageOnlyName: 'Muse Configured Unserved',
+  BadMaxRefsId: 'disk/bad-max-refs',
+  BadNullMaxRefsId: 'disk/bad-null-max-refs',
+  BadNonNullMaxRefsId: 'disk/bad-non-null-max-refs',
+  BadFlagTypeId: 'disk/bad-flag-type',
+  GoodImageCacheId: 'disk/good-image-v5',
+  ModalityText: 'text',
+  ModalityImage: 'image',
+  RangeType: 'range',
+  EnumType: 'enum',
+  FormatPng: 'png',
+  FormatJpeg: 'jpeg',
+  FormatWebp: 'webp',
+  FormatSvg: 'svg',
+  ProviderMeta: 'meta',
+  InvalidProtocolUrl: 'ftp://openrouter.example/images/models',
+  InvalidMalformedUrl: 'not-a-valid-url',
+  EmptyUrl: '   ',
+  NonFunctionValue: 'not-a-function',
+  UnknownOptionKey: 'imageApiUrl',
+  UnknownSymbolDescription: 'unknownCatalogOption',
+  ValidHttpUrl: 'http://fake-openrouter.example/images/models',
+  CacheFileName: 'catalog-v5-cache.json',
+  MalformedJsonBody: '{not-json',
+  EmptyText: '',
+  ImageCatalogWarningFragment: 'OpenRouter image models catalog',
+  UncheckedWarningPrefix: '1 of 2 models could not be checked',
+  PromptPrice: '0.0000003',
+  CompletionPrice: '0.0000005',
+  FractionMaxRefs: 2.5,
+  NegativeMaxRefs: -1,
+});
+
+describe(IMAGES_API_CATALOG_V5_SUITE.SuiteName, () => {
+  it(IMAGES_API_CATALOG_V5_SUITE.TestConstructorValidation, () => {
+    const suite = IMAGES_API_CATALOG_V5_SUITE;
+    assert.throws(() => new ModelCatalog({ imagesApiUrl: suite.EmptyUrl }), RangeError);
+    assert.throws(() => new ModelCatalog({ imagesApiUrl: suite.InvalidProtocolUrl }), RangeError);
+    assert.throws(() => new ModelCatalog({ imagesApiUrl: suite.InvalidMalformedUrl }), RangeError);
+    assert.throws(() => new ModelCatalog({ imagesApiUrl: suite.One }), RangeError);
+    assert.throws(() => new ModelCatalog({ imageEndpointsUrlFor: suite.NonFunctionValue }), TypeError);
+    assert.throws(() => new ModelCatalog({ [suite.UnknownOptionKey]: suite.ValidHttpUrl }), TypeError);
+    const unknownSymbol = Symbol(suite.UnknownSymbolDescription);
+    assert.throws(() => new ModelCatalog({ [unknownSymbol]: suite.One }), TypeError);
+    assert.throws(() => new ModelCatalog(new Date()), TypeError);
+    assert.doesNotThrow(() => new ModelCatalog(Object.assign(Object.create(null), { imagesApiUrl: suite.ValidHttpUrl })));
+  });
+
+  it(IMAGES_API_CATALOG_V5_SUITE.TestMergeAndCompatibilityFilter, async () => {
+    const suite = IMAGES_API_CATALOG_V5_SUITE;
+    const fake = createFakeModelCatalog({
+      nowProvider: () => NowMs,
+      configuredIds: [suite.MuseImageId, suite.ConfiguredImageOnlyId],
+      /**
+       * @returns {Response}
+       */
+      answerList: () => new Response(
+        JSON.stringify({
+          data: [
+            {
+              id: suite.GeminiImageId,
+              name: suite.GeminiImageName,
+              context_length: suite.ContextLength,
+              pricing: { prompt: suite.PromptPrice, completion: suite.CompletionPrice },
+              top_provider: { is_moderated: false },
+              architecture: {
+                input_modalities: [suite.ModalityText, suite.ModalityImage],
+                output_modalities: [suite.ModalityImage, suite.ModalityText],
+              },
+            },
+            {
+              id: suite.OpenRouterAutoId,
+              name: suite.OpenRouterAutoName,
+              context_length: suite.ContextLength,
+              architecture: {
+                input_modalities: [suite.ModalityText, suite.ModalityImage],
+                output_modalities: [suite.ModalityImage, suite.ModalityText],
+              },
+            },
+          ],
+        }),
+        { status: suite.StatusOk },
+      ),
+      imageModels: [
+        {
+          id: suite.MuseImageId,
+          name: suite.MuseImageName,
+          architecture: {
+            input_modalities: [suite.ModalityText, suite.ModalityImage],
+            output_modalities: [suite.ModalityImage],
+          },
+          supported_parameters: {
+            input_references: { type: suite.RangeType, min: suite.Zero, max: suite.Ten },
+            output_format: { type: suite.EnumType, values: [suite.FormatPng, suite.FormatJpeg, suite.FormatWebp] },
+          },
+        },
+        {
+          id: suite.GeminiImageId,
+          name: suite.GeminiImageName,
+          architecture: {
+            input_modalities: [suite.ModalityText, suite.ModalityImage],
+            output_modalities: [suite.ModalityImage, suite.ModalityText],
+          },
+          supported_parameters: {
+            input_references: { type: suite.RangeType, min: suite.Zero, max: suite.Three },
+            output_format: { type: suite.EnumType, values: [suite.FormatPng] },
+          },
+        },
+        {
+          id: suite.TextOnlyImageId,
+          name: suite.TextOnlyImageName,
+          architecture: {
+            input_modalities: [suite.ModalityText],
+            output_modalities: [suite.ModalityImage],
+          },
+          supported_parameters: {
+            input_references: { type: suite.RangeType, min: suite.Zero, max: suite.Zero },
+          },
+        },
+        {
+          id: suite.ConfiguredImageOnlyId,
+          name: suite.ConfiguredImageOnlyName,
+          architecture: {
+            input_modalities: [suite.ModalityText],
+            output_modalities: [suite.ModalityImage],
+          },
+        },
+        {
+          id: suite.RemoveBgId,
+          name: suite.RemoveBgName,
+          architecture: {
+            input_modalities: [suite.ModalityImage],
+            output_modalities: [suite.ModalityImage],
+          },
+          supported_parameters: {
+            input_references: { type: suite.RangeType, min: suite.One, max: suite.One },
+          },
+        },
+        {
+          id: suite.KreaEditId,
+          name: suite.KreaEditName,
+          architecture: {
+            input_modalities: [suite.ModalityText, suite.ModalityImage],
+            output_modalities: [suite.ModalityImage],
+          },
+          supported_parameters: {
+            input_references: { type: suite.RangeType, min: suite.One, max: suite.Ten },
+          },
+        },
+        {
+          id: suite.RecraftVectorId,
+          name: suite.RecraftVectorName,
+          architecture: {
+            input_modalities: [suite.ModalityText],
+            output_modalities: [suite.ModalityImage],
+          },
+          supported_parameters: {
+            output_format: { type: suite.EnumType, values: [suite.FormatSvg] },
+          },
+        },
+      ],
+      /**
+       * @param {string} modelId
+       * @returns {Response | undefined}
+       */
+      answerImageProvider: (modelId) => {
+        if (modelId === suite.ConfiguredImageOnlyId) {
+          return new Response(suite.EmptyText, { status: suite.StatusNotFound });
+        }
+        return new Response(
+          JSON.stringify({
+            id: modelId,
+            endpoints: [{ provider_slug: suite.ProviderMeta, provider_tag: suite.ProviderMeta, allowed_passthrough_parameters: [] }],
+          }),
+          { status: suite.StatusOk },
+        );
+      },
+    });
+
+    const result = await fake.catalog.listModels();
+    assert.equal(result.stale, false);
+    assert.equal(result.warning, null);
+
+    const listedIds = result.openrouter.map((model) => model.id);
+    assert.deepEqual(listedIds, [
+      suite.TextOnlyImageId,
+      suite.GeminiImageId,
+      suite.MuseImageId,
+      suite.OpenRouterAutoId,
+    ]);
+
+    assert.equal(fake.providerRequests.includes(suite.MuseImageId), false);
+    assert.equal(fake.providerRequests.includes(suite.ConfiguredImageOnlyId), false);
+    assert.equal(fake.imageProviderRequests.includes(suite.RemoveBgId), false);
+    assert.equal(fake.imageProviderRequests.includes(suite.KreaEditId), false);
+    assert.equal(fake.imageProviderRequests.includes(suite.RecraftVectorId), false);
+
+    const muse = fake.catalog.getModel(suite.MuseImageId);
+    assert.equal(muse.supportsImageOutput, true);
+    assert.equal(muse.supportsImageInput, true);
+    assert.equal(muse.isImageOnly, true);
+    assert.equal(muse.maxReferenceImages, suite.Ten);
+    assert.equal(muse.contextLength, null);
+    assert.equal(muse.promptCostPerMillion, null);
+    assert.equal(muse.completionCostPerMillion, null);
+    assert.equal(muse.isModerated, null);
+    assert.equal(muse.supportsStructuredOutput, false);
+    assert.equal(fake.catalog.modelStatus(suite.MuseImageId), ModelAvailability.Served);
+
+    const gemini = fake.catalog.getModel(suite.GeminiImageId);
+    assert.equal(gemini.supportsImageOutput, true);
+    assert.equal(gemini.supportsImageInput, true);
+    assert.equal(gemini.isImageOnly, false);
+    assert.equal(gemini.maxReferenceImages, suite.Three);
+    assert.equal(gemini.contextLength, suite.ContextLength);
+
+    const textOnlyImage = fake.catalog.getModel(suite.TextOnlyImageId);
+    assert.equal(textOnlyImage.supportsImageOutput, true);
+    assert.equal(textOnlyImage.supportsImageInput, false);
+    assert.equal(textOnlyImage.isImageOnly, true);
+    assert.equal(textOnlyImage.maxReferenceImages, suite.Zero);
+
+    const autoRouter = fake.catalog.getModel(suite.OpenRouterAutoId);
+    assert.equal(autoRouter.supportsImageOutput, false);
+    assert.equal(autoRouter.supportsImageInput, true);
+    assert.equal(autoRouter.isImageOnly, false);
+    assert.equal(autoRouter.maxReferenceImages, null);
+
+    assert.equal(fake.catalog.getModel(suite.RemoveBgId), null);
+    assert.equal(fake.catalog.getModel(suite.KreaEditId), null);
+    assert.equal(fake.catalog.getModel(suite.RecraftVectorId), null);
+    assert.equal(fake.catalog.modelStatus(suite.ConfiguredImageOnlyId), ModelAvailability.Unserved);
+  });
+
+  it(IMAGES_API_CATALOG_V5_SUITE.TestDualEndpointUnservedUncheckedAndCacheReload, async (testContext) => {
+    const suite = IMAGES_API_CATALOG_V5_SUITE;
+    silenceStderr(testContext);
+    const tempDir = createTempDir();
+    const cachePath = path.join(tempDir, suite.CacheFileName);
+
+    const fake = createFakeModelCatalog({
+      cachePath,
+      nowProvider: () => NowMs,
+      /**
+       * @returns {Response}
+       */
+      answerList: () => new Response(
+        JSON.stringify({
+          data: [
+            {
+              id: suite.UnservedDualId,
+              name: suite.UnservedDualName,
+              architecture: {
+                input_modalities: [suite.ModalityText, suite.ModalityImage],
+                output_modalities: [suite.ModalityImage, suite.ModalityText],
+              },
+            },
+            {
+              id: suite.UncheckedDualId,
+              name: suite.UncheckedDualName,
+              architecture: {
+                input_modalities: [suite.ModalityText, suite.ModalityImage],
+                output_modalities: [suite.ModalityImage, suite.ModalityText],
+              },
+            },
+          ],
+        }),
+        { status: suite.StatusOk },
+      ),
+      imageModels: [
+        {
+          id: suite.UnservedDualId,
+          name: suite.UnservedDualName,
+          architecture: {
+            input_modalities: [suite.ModalityText, suite.ModalityImage],
+            output_modalities: [suite.ModalityImage, suite.ModalityText],
+          },
+          supported_parameters: {
+            input_references: { type: suite.RangeType, min: suite.Zero, max: suite.Three },
+          },
+        },
+        {
+          id: suite.UncheckedDualId,
+          name: suite.UncheckedDualName,
+          architecture: {
+            input_modalities: [suite.ModalityText, suite.ModalityImage],
+            output_modalities: [suite.ModalityImage, suite.ModalityText],
+          },
+          supported_parameters: {
+            input_references: { type: suite.RangeType, min: suite.Zero, max: suite.Three },
+          },
+        },
+      ],
+      /**
+       * @param {string} modelId
+       * @returns {Response | undefined}
+       */
+      answerProvider: (modelId) => {
+        if (modelId === suite.UncheckedDualId) {
+          return new Response(suite.EmptyText, { status: suite.StatusServerError });
+        }
+        return undefined;
+      },
+      /**
+       * @param {string} modelId
+       * @returns {Response}
+       */
+      answerImageProvider: (modelId) => {
+        if (modelId === suite.UnservedDualId) {
+          return new Response(JSON.stringify({ id: modelId, endpoints: [] }), { status: suite.StatusOk });
+        }
+        return new Response(suite.EmptyText, { status: suite.StatusServerError });
+      },
+    });
+
+    const refreshed = await fake.catalog.listModels();
+    assert.equal(refreshed.openrouter.length, suite.One);
+    assert.equal(refreshed.warning.startsWith(suite.UncheckedWarningPrefix), true);
+
+    const unservedDual = fake.catalog.getModel(suite.UnservedDualId);
+    assert.equal(unservedDual.supportsImageOutput, false);
+    assert.equal(unservedDual.maxReferenceImages, null);
+    assert.equal(unservedDual.isImageOnly, false);
+    assert.equal(unservedDual.supportsImageInput, true);
+    assert.deepEqual(unservedDual.outputModalities, [suite.ModalityImage, suite.ModalityText]);
+
+    const reloaded = createFakeModelCatalog({ cachePath, nowProvider: () => NowMs + suite.One });
+    const reloadedDual = reloaded.catalog.getModel(suite.UnservedDualId);
+    assert.notEqual(reloadedDual, null);
+    assert.equal(reloadedDual.supportsImageOutput, false);
+    assert.equal(reloadedDual.maxReferenceImages, null);
+    assert.equal(reloadedDual.isImageOnly, false);
+    assert.equal(reloadedDual.supportsImageInput, true);
+  });
+
+  it(IMAGES_API_CATALOG_V5_SUITE.TestImageListFailurePreservesStaleCache, async (testContext) => {
+    const suite = IMAGES_API_CATALOG_V5_SUITE;
+    silenceStderr(testContext);
+    const tempDir = createTempDir();
+    const cachePath = path.join(tempDir, suite.CacheFileName);
+
+    const failureModes = [
+      () => new Response(suite.EmptyText, { status: suite.StatusServerError }),
+      () => new Response(suite.MalformedJsonBody, { status: suite.StatusOk }),
+      () => new Response(JSON.stringify({}), { status: suite.StatusOk }),
+      (init) => waitForAbort(init.signal),
+    ];
+
+    let activeFailure = null;
+    const fake = createFakeModelCatalog({
+      cachePath,
+      timeoutMs: suite.ShortTimeoutMs,
+      nowProvider: () => NowMs,
+      modelIds: [suite.GeminiImageId],
+      imageModels: [
+        {
+          id: suite.MuseImageId,
+          name: suite.MuseImageName,
+          architecture: { input_modalities: [suite.ModalityText], output_modalities: [suite.ModalityImage] },
+          supported_parameters: { input_references: { type: suite.RangeType, min: suite.Zero, max: suite.Ten } },
+        },
+      ],
+      /**
+       * @param {{signal: AbortSignal}} init
+       * @returns {Promise<Response | undefined> | Response | undefined}
+       */
+      answerImageList: (init) => (activeFailure === null ? undefined : activeFailure(init)),
+    });
+
+    const initial = await fake.catalog.listModels();
+    assert.equal(initial.stale, false);
+    assert.equal(initial.openrouter.length, suite.Two);
+
+    for (const makeFailure of failureModes) {
+      activeFailure = makeFailure;
+      const failed = await fake.catalog.listModels({ refresh: true });
+      assert.equal(failed.stale, true);
+      assert.equal(failed.warning.includes(suite.ImageCatalogWarningFragment), true);
+      assert.deepEqual(
+        failed.openrouter.map((model) => model.id),
+        [suite.GeminiImageId, suite.MuseImageId],
+      );
+    }
+  });
+
+  it(IMAGES_API_CATALOG_V5_SUITE.TestCacheV4InvalidationAndV5Validation, async () => {
+    const suite = IMAGES_API_CATALOG_V5_SUITE;
+    const tempDir = createTempDir();
+    const v4CachePath = writeCacheFile(tempDir, buildCacheFile({ version: suite.VersionV4 }));
+    const fromV4 = createFakeModelCatalog({ cachePath: v4CachePath, nowProvider: () => NowMs });
+    assert.equal(fromV4.catalog.getModel(buildCacheFile().models[suite.Zero].id), null);
+
+    const goodEntry = buildCacheFile().models[suite.Zero];
+    const v5CacheDir = createTempDir();
+    const v5CachePath = writeCacheFile(v5CacheDir, buildCacheFile({
+      version: suite.VersionV6,
+      models: [
+        goodEntry,
+        {
+          ...goodEntry,
+          id: suite.GoodImageCacheId,
+          outputModalities: [suite.ModalityImage],
+          inputModalities: [suite.ModalityText, suite.ModalityImage],
+          supportsImageOutput: true,
+          supportsImageInput: true,
+          isImageOnly: true,
+          maxReferenceImages: suite.Ten,
+          imageProviderOptions: [],
+        },
+        {
+          ...goodEntry,
+          id: suite.BadMaxRefsId,
+          supportsImageOutput: true,
+          supportsImageInput: true,
+          isImageOnly: false,
+          maxReferenceImages: suite.FractionMaxRefs,
+          imageProviderOptions: [],
+        },
+        {
+          ...goodEntry,
+          id: suite.BadNullMaxRefsId,
+          supportsImageOutput: true,
+          supportsImageInput: false,
+          isImageOnly: true,
+          maxReferenceImages: null,
+          imageProviderOptions: [],
+        },
+        {
+          ...goodEntry,
+          id: suite.BadNonNullMaxRefsId,
+          supportsImageOutput: false,
+          supportsImageInput: false,
+          isImageOnly: false,
+          maxReferenceImages: suite.Three,
+          imageProviderOptions: [],
+        },
+        {
+          ...goodEntry,
+          id: suite.BadFlagTypeId,
+          supportsImageOutput: suite.NegativeMaxRefs,
+          maxReferenceImages: null,
+          imageProviderOptions: [],
+        },
+      ],
+    }));
+
+    const hydrated = createFakeModelCatalog({ cachePath: v5CachePath, nowProvider: () => NowMs });
+    const result = await hydrated.catalog.listModels();
+    assert.equal(hydrated.listRequests, suite.Zero);
+    assert.deepEqual(
+      result.openrouter.map((model) => model.id),
+      [suite.GoodImageCacheId, goodEntry.id],
+    );
+    assert.equal(hydrated.catalog.getModel(suite.GoodImageCacheId).maxReferenceImages, suite.Ten);
+    assert.equal(hydrated.catalog.getModel(suite.BadMaxRefsId), null);
+    assert.equal(hydrated.catalog.getModel(suite.BadNullMaxRefsId), null);
+    assert.equal(hydrated.catalog.getModel(suite.BadNonNullMaxRefsId), null);
+    assert.equal(hydrated.catalog.getModel(suite.BadFlagTypeId), null);
+  });
+});
+
+const IMAGES_API_CATALOG_V6_SUITE = Object.freeze({
+  SuiteName: 'Images API Wave 3: ModelCatalog v6 imageProviderOptions extraction and cache hydration',
+  TestExtractProviderOptions: 'extracts and freezes imageProviderOptions for OpenAI, single-slug BFL, mixed 2-endpoint BFL, and empty Meta/text entries',
+  TestCacheV5InvalidationAndV6Validation: 'invalidates v5 caches on load, persists and hydrates v6 imageProviderOptions, and skips malformed or contradictory cached entries',
+  Zero: 0,
+  One: 1,
+  Sixteen: 16,
+  Eight: 8,
+  Ten: 10,
+  StatusOk: 200,
+  VersionV5: 5,
+  VersionV6: 6,
+  CacheFileName: 'catalog-v6-cache.json',
+  Utf8: 'utf8',
+  RangeType: 'range',
+  ModalityText: 'text',
+  ModalityImage: 'image',
+  OpenAiModelId: 'openai/gpt-image-2',
+  OpenAiModelName: 'GPT Image 2',
+  BflProModelId: 'black-forest-labs/flux.2-pro',
+  BflProModelName: 'Flux 2 Pro',
+  BflKleinModelId: 'black-forest-labs/flux.2-klein-4b',
+  BflKleinModelName: 'Flux 2 Klein 4B',
+  MuseModelId: 'meta/muse-image-2',
+  MuseModelName: 'Meta Muse Image 2',
+  PlainTextModelId: 'anthropic/claude-sonnet-4.5',
+  SlugOpenAi: 'openai',
+  SlugBfl: 'black-forest-labs',
+  SlugBflUs3: 'black-forest-labs/us-3',
+  SlugMeta: 'meta',
+  KeyModeration: 'moderation',
+  KeySafetyTolerance: 'safety_tolerance',
+  KeySteps: 'steps',
+  KeyGuidance: 'guidance',
+  KeyDisablePup: 'disable_pup',
+  KeyUnknown: 'unknown_passthrough_key',
+  BadContradictoryRefsId: 'disk/bad-contradictory-refs',
+  BadNonImageProviderOptsId: 'disk/bad-non-image-provider-opts',
+  BadUnknownProviderKeyId: 'disk/bad-unknown-provider-key',
+  BadDuplicateSlugId: 'disk/bad-duplicate-slug',
+  BadDuplicateOptionKeyId: 'disk/bad-duplicate-key',
+  BadEmptyOptionKeysId: 'disk/bad-empty-keys',
+  BadControlCharSlugId: 'disk/bad-control-slug',
+  ControlCharSlug: 'openai\nnewline',
+  GoodV6ImageId: 'disk/good-v6-openai',
+});
+
+describe(IMAGES_API_CATALOG_V6_SUITE.SuiteName, () => {
+  it(IMAGES_API_CATALOG_V6_SUITE.TestExtractProviderOptions, async () => {
+    const suite = IMAGES_API_CATALOG_V6_SUITE;
+    const tempDir = createTempDir();
+    const cachePath = path.join(tempDir, suite.CacheFileName);
+    const fake = createFakeModelCatalog({
+      cachePath,
+      nowProvider: () => NowMs,
+      modelIds: [suite.PlainTextModelId],
+      imageModels: [
+        {
+          id: suite.OpenAiModelId,
+          name: suite.OpenAiModelName,
+          architecture: { input_modalities: [suite.ModalityText, suite.ModalityImage], output_modalities: [suite.ModalityImage] },
+          supported_parameters: { input_references: { type: suite.RangeType, min: suite.Zero, max: suite.Sixteen } },
+        },
+        {
+          id: suite.BflProModelId,
+          name: suite.BflProModelName,
+          architecture: { input_modalities: [suite.ModalityText, suite.ModalityImage], output_modalities: [suite.ModalityImage] },
+          supported_parameters: { input_references: { type: suite.RangeType, min: suite.Zero, max: suite.Eight } },
+        },
+        {
+          id: suite.BflKleinModelId,
+          name: suite.BflKleinModelName,
+          architecture: { input_modalities: [suite.ModalityText, suite.ModalityImage], output_modalities: [suite.ModalityImage] },
+          supported_parameters: { input_references: { type: suite.RangeType, min: suite.Zero, max: suite.Eight } },
+        },
+        {
+          id: suite.MuseModelId,
+          name: suite.MuseModelName,
+          architecture: { input_modalities: [suite.ModalityText, suite.ModalityImage], output_modalities: [suite.ModalityImage] },
+          supported_parameters: { input_references: { type: suite.RangeType, min: suite.Zero, max: suite.Ten } },
+        },
+      ],
+      /**
+       * @param {string} modelId
+       * @returns {Response}
+       */
+      answerImageProvider: (modelId) => {
+        if (modelId === suite.OpenAiModelId) {
+          return new Response(JSON.stringify({
+            id: modelId,
+            endpoints: [{
+              provider_slug: suite.SlugOpenAi,
+              provider_tag: suite.SlugOpenAi,
+              allowed_passthrough_parameters: [suite.KeyModeration, suite.KeyModeration],
+            }],
+          }), { status: suite.StatusOk });
+        }
+        if (modelId === suite.BflProModelId) {
+          return new Response(JSON.stringify({
+            id: modelId,
+            endpoints: [{
+              provider_slug: suite.SlugBfl,
+              provider_tag: suite.SlugBfl,
+              allowed_passthrough_parameters: [suite.KeySteps, suite.KeyGuidance, suite.KeySafetyTolerance, suite.KeyDisablePup],
+            }],
+          }), { status: suite.StatusOk });
+        }
+        if (modelId === suite.BflKleinModelId) {
+          return new Response(JSON.stringify({
+            id: modelId,
+            endpoints: [
+              {
+                provider_slug: suite.SlugBfl,
+                provider_tag: suite.SlugBfl,
+                allowed_passthrough_parameters: [suite.KeySteps],
+              },
+              {
+                provider_slug: suite.SlugBflUs3,
+                provider_tag: suite.SlugBflUs3,
+                allowed_passthrough_parameters: [suite.KeySafetyTolerance, suite.KeyGuidance],
+              },
+            ],
+          }), { status: suite.StatusOk });
+        }
+        return new Response(JSON.stringify({
+          id: modelId,
+          endpoints: [{
+            provider_slug: suite.SlugMeta,
+            provider_tag: suite.SlugMeta,
+            allowed_passthrough_parameters: [],
+          }],
+        }), { status: suite.StatusOk });
+      },
+    });
+
+    await fake.catalog.listModels();
+
+    const openAi = fake.catalog.getModel(suite.OpenAiModelId);
+    assert.deepEqual(openAi.imageProviderOptions, [
+      { providerSlug: suite.SlugOpenAi, optionKeys: [suite.KeyModeration] },
+    ]);
+    assert.equal(Object.isFrozen(openAi.imageProviderOptions), true);
+    assert.equal(Object.isFrozen(openAi.imageProviderOptions[suite.Zero]), true);
+    assert.equal(Object.isFrozen(openAi.imageProviderOptions[suite.Zero].optionKeys), true);
+
+    const bflPro = fake.catalog.getModel(suite.BflProModelId);
+    assert.deepEqual(bflPro.imageProviderOptions, [
+      { providerSlug: suite.SlugBfl, optionKeys: [suite.KeySafetyTolerance] },
+    ]);
+
+    const bflKlein = fake.catalog.getModel(suite.BflKleinModelId);
+    assert.deepEqual(bflKlein.imageProviderOptions, [
+      { providerSlug: suite.SlugBflUs3, optionKeys: [suite.KeySafetyTolerance] },
+    ]);
+
+    const muse = fake.catalog.getModel(suite.MuseModelId);
+    assert.deepEqual(muse.imageProviderOptions, []);
+
+    const plainText = fake.catalog.getModel(suite.PlainTextModelId);
+    assert.deepEqual(plainText.imageProviderOptions, []);
+
+    const persisted = JSON.parse(fs.readFileSync(cachePath, suite.Utf8));
+    assert.equal(persisted.version, suite.VersionV6);
+
+    const reloaded = createFakeModelCatalog({ cachePath, nowProvider: () => NowMs + suite.One });
+    const reloadedOpenAi = reloaded.catalog.getModel(suite.OpenAiModelId);
+    assert.deepEqual(reloadedOpenAi.imageProviderOptions, [
+      { providerSlug: suite.SlugOpenAi, optionKeys: [suite.KeyModeration] },
+    ]);
+    assert.equal(Object.isFrozen(reloadedOpenAi.imageProviderOptions), true);
+    assert.equal(Object.isFrozen(reloadedOpenAi.imageProviderOptions[suite.Zero]), true);
+    assert.equal(Object.isFrozen(reloadedOpenAi.imageProviderOptions[suite.Zero].optionKeys), true);
+    assert.deepEqual(reloaded.catalog.getModel(suite.BflKleinModelId).imageProviderOptions, [
+      { providerSlug: suite.SlugBflUs3, optionKeys: [suite.KeySafetyTolerance] },
+    ]);
+  });
+
+  it(IMAGES_API_CATALOG_V6_SUITE.TestCacheV5InvalidationAndV6Validation, async () => {
+    const suite = IMAGES_API_CATALOG_V6_SUITE;
+    const v5Dir = createTempDir();
+    const v5CachePath = writeCacheFile(v5Dir, buildCacheFile({ version: suite.VersionV5 }));
+    const fromV5 = createFakeModelCatalog({ cachePath: v5CachePath, nowProvider: () => NowMs });
+    assert.equal(fromV5.catalog.getModel(buildCacheFile().models[suite.Zero].id), null);
+
+    const goodEntry = buildCacheFile().models[suite.Zero];
+    const v6Dir = createTempDir();
+    const v6CachePath = writeCacheFile(v6Dir, buildCacheFile({
+      version: suite.VersionV6,
+      models: [
+        goodEntry,
+        {
+          ...goodEntry,
+          id: suite.GoodV6ImageId,
+          outputModalities: [suite.ModalityImage],
+          inputModalities: [suite.ModalityText, suite.ModalityImage],
+          supportsImageOutput: true,
+          supportsImageInput: true,
+          isImageOnly: true,
+          maxReferenceImages: suite.Sixteen,
+          imageProviderOptions: [
+            { providerSlug: suite.SlugOpenAi, optionKeys: [suite.KeyModeration] },
+          ],
+        },
+        {
+          ...goodEntry,
+          id: suite.BadContradictoryRefsId,
+          supportsImageOutput: true,
+          supportsImageInput: false,
+          isImageOnly: true,
+          maxReferenceImages: suite.Eight,
+          imageProviderOptions: [],
+        },
+        {
+          ...goodEntry,
+          id: suite.BadNonImageProviderOptsId,
+          supportsImageOutput: false,
+          supportsImageInput: false,
+          isImageOnly: false,
+          maxReferenceImages: null,
+          imageProviderOptions: [
+            { providerSlug: suite.SlugOpenAi, optionKeys: [suite.KeyModeration] },
+          ],
+        },
+        {
+          ...goodEntry,
+          id: suite.BadUnknownProviderKeyId,
+          supportsImageOutput: true,
+          supportsImageInput: true,
+          isImageOnly: true,
+          maxReferenceImages: suite.Eight,
+          imageProviderOptions: [
+            { providerSlug: suite.SlugOpenAi, optionKeys: [suite.KeyUnknown] },
+          ],
+        },
+        {
+          ...goodEntry,
+          id: suite.BadDuplicateSlugId,
+          supportsImageOutput: true,
+          supportsImageInput: true,
+          isImageOnly: true,
+          maxReferenceImages: suite.Eight,
+          imageProviderOptions: [
+            { providerSlug: suite.SlugOpenAi, optionKeys: [suite.KeyModeration] },
+            { providerSlug: suite.SlugOpenAi, optionKeys: [suite.KeySafetyTolerance] },
+          ],
+        },
+        {
+          ...goodEntry,
+          id: suite.BadDuplicateOptionKeyId,
+          supportsImageOutput: true,
+          supportsImageInput: true,
+          isImageOnly: true,
+          maxReferenceImages: suite.Eight,
+          imageProviderOptions: [
+            { providerSlug: suite.SlugOpenAi, optionKeys: [suite.KeyModeration, suite.KeyModeration] },
+          ],
+        },
+        {
+          ...goodEntry,
+          id: suite.BadEmptyOptionKeysId,
+          supportsImageOutput: true,
+          supportsImageInput: true,
+          isImageOnly: true,
+          maxReferenceImages: suite.Eight,
+          imageProviderOptions: [
+            { providerSlug: suite.SlugOpenAi, optionKeys: [] },
+          ],
+        },
+        {
+          ...goodEntry,
+          id: suite.BadControlCharSlugId,
+          supportsImageOutput: true,
+          supportsImageInput: true,
+          isImageOnly: true,
+          maxReferenceImages: suite.Eight,
+          imageProviderOptions: [
+            { providerSlug: suite.ControlCharSlug, optionKeys: [suite.KeyModeration] },
+          ],
+        },
+      ],
+    }));
+
+    const hydrated = createFakeModelCatalog({ cachePath: v6CachePath, nowProvider: () => NowMs });
+    const result = await hydrated.catalog.listModels();
+    assert.equal(hydrated.listRequests, suite.Zero);
+    assert.deepEqual(
+      result.openrouter.map((model) => model.id),
+      [suite.GoodV6ImageId, goodEntry.id],
+    );
+    assert.deepEqual(hydrated.catalog.getModel(suite.GoodV6ImageId).imageProviderOptions, [
+      { providerSlug: suite.SlugOpenAi, optionKeys: [suite.KeyModeration] },
+    ]);
+    assert.equal(hydrated.catalog.getModel(suite.BadContradictoryRefsId), null);
+    assert.equal(hydrated.catalog.getModel(suite.BadNonImageProviderOptsId), null);
+    assert.equal(hydrated.catalog.getModel(suite.BadUnknownProviderKeyId), null);
+    assert.equal(hydrated.catalog.getModel(suite.BadDuplicateSlugId), null);
+    assert.equal(hydrated.catalog.getModel(suite.BadDuplicateOptionKeyId), null);
+    assert.equal(hydrated.catalog.getModel(suite.BadEmptyOptionKeysId), null);
+    assert.equal(hydrated.catalog.getModel(suite.BadControlCharSlugId), null);
   });
 });

@@ -41,6 +41,8 @@ const LibraryHttpSuite = Object.freeze({
   NowMs: 1_780_000_000_000,
   LoopbackOriginPrefix: 'http://127.0.0.1:',
   CatalogUrl: 'https://openrouter.ai/api/v1/models',
+  ImagesCatalogUrl: 'https://openrouter.ai/api/v1/images/models',
+  ImageEndpointsPrefix: 'https://openrouter.ai/api/v1/images/models/',
   EndpointProviderName: 'primary',
   ApiKeyValue: 'sk-test-library-http-key-001',
   WrongCsrfToken: 'wrong-csrf-token-value',
@@ -50,7 +52,9 @@ const LibraryHttpSuite = Object.freeze({
   InvalidModelId: 'invalid model id',
   ModalityImage: 'image',
   ModalityText: 'text',
-  FinishReasonStop: 'stop',
+  ImagesUrlSuffix: '/images',
+  ModalitiesKey: 'modalities',
+  CreatedTimestamp: 1748372400,
   PromptTokens: 20,
   CompletionTokens: 12,
   CostUsd: 0.005,
@@ -253,17 +257,6 @@ function buildImageBytes(mimeType, extraBytes = LibraryHttpSuite.Zero) {
 }
 
 /**
- * @param {string} mimeType
- * @param {number} [extraBytes]
- * @returns {string}
- * @throws {RangeError}
- */
-function buildDataUri(mimeType, extraBytes = LibraryHttpSuite.Zero) {
-  const base64 = buildImageBytes(mimeType, extraBytes).toString(LibraryHttpSuite.Base64);
-  return `data:${mimeType};base64,${base64}`;
-}
-
-/**
  * @param {number} port
  * @param {string} csrfToken
  * @param {string} routePath
@@ -308,7 +301,7 @@ async function createTestHarness(testContext, { llmLimit = LibraryHttpSuite.LlmR
   let activeApiKey = LibraryHttpSuite.ApiKeyValue;
   WorldsConfig.writeSecrets(config.secretsPath, { openRouterApiKey: activeApiKey });
 
-  const pngDataUri = buildDataUri(LibraryHttpSuite.MimePng, LibraryHttpSuite.PngPaddingBytes);
+  const pngBase64 = buildImageBytes(LibraryHttpSuite.MimePng, LibraryHttpSuite.PngPaddingBytes).toString(LibraryHttpSuite.Base64);
   const recordedGenerateArgs = [];
   const recordedSpendDtos = [];
 
@@ -336,6 +329,28 @@ async function createTestHarness(testContext, { llmLimit = LibraryHttpSuite.LlmR
           ],
         }), { status: LibraryHttpSuite.StatusOk });
       }
+      if (url === LibraryHttpSuite.ImagesCatalogUrl) {
+        return new Response(JSON.stringify({
+          data: [
+            {
+              id: LibraryHttpSuite.ImageOnlyModel,
+              architecture: { output_modalities: [LibraryHttpSuite.ModalityImage] },
+            },
+            {
+              id: LibraryHttpSuite.MultimodalModel,
+              architecture: {
+                output_modalities: [LibraryHttpSuite.ModalityText, LibraryHttpSuite.ModalityImage],
+              },
+            },
+          ],
+        }), { status: LibraryHttpSuite.StatusOk });
+      }
+      if (url.startsWith(LibraryHttpSuite.ImageEndpointsPrefix)) {
+        return new Response(
+          JSON.stringify({ endpoints: [{ provider_slug: LibraryHttpSuite.EndpointProviderName }] }),
+          { status: LibraryHttpSuite.StatusOk },
+        );
+      }
       return new Response(
         JSON.stringify({ data: { endpoints: [{ name: LibraryHttpSuite.EndpointProviderName }] } }),
         { status: LibraryHttpSuite.StatusOk },
@@ -352,12 +367,11 @@ async function createTestHarness(testContext, { llmLimit = LibraryHttpSuite.LlmR
       recordedSpendDtos.push(spendDto);
       store.recordSpend(spendDto);
     },
-    fetchImpl: async () => {
+    fetchImpl: async (requestUrl) => {
+      assert.equal(requestUrl.endsWith(LibraryHttpSuite.ImagesUrlSuffix), true);
       return new Response(JSON.stringify({
-        choices: [{
-          message: { images: [{ image_url: { url: pngDataUri } }] },
-          finish_reason: LibraryHttpSuite.FinishReasonStop,
-        }],
+        created: LibraryHttpSuite.CreatedTimestamp,
+        data: [{ b64_json: pngBase64, media_type: LibraryHttpSuite.MimePng }],
         usage: {
           prompt_tokens: LibraryHttpSuite.PromptTokens,
           completion_tokens: LibraryHttpSuite.CompletionTokens,
@@ -1056,6 +1070,7 @@ describe('Library HTTP API: Character Templates & Avatars', () => {
     assert.equal(generated.prompt, LibraryHttpSuite.PromptGenerated);
     assert.equal(typeof generated.dataBase64, LibraryHttpSuite.StringType);
     assert.equal(secondHarness.recordedGenerateArgs.length, LibraryHttpSuite.One);
+    assert.equal(Object.hasOwn(secondHarness.recordedGenerateArgs[LibraryHttpSuite.Zero], LibraryHttpSuite.ModalitiesKey), false);
     assert.equal(secondHarness.recordedGenerateArgs[LibraryHttpSuite.Zero].campaignId, null);
     assert.equal(secondHarness.recordedGenerateArgs[LibraryHttpSuite.Zero].logContext.campaignTitle, null);
     assert.equal(secondHarness.recordedGenerateArgs[LibraryHttpSuite.Zero].logContext.characterName, LibraryHttpSuite.CastName);
@@ -1404,5 +1419,131 @@ describe('Task C2: Library HTTP knowledge depth round-trip & validation', () => 
       }),
       (err) => err.statusCode === LibraryHttpSuite.StatusBadRequest,
     );
+  });
+});
+
+describe('Library HTTP API: Wave 3 providerOptions on template avatar generation', () => {
+  it('passes resolved providerOptions for OpenAI and BFL models and {} for Meta and unknown models', async (testContext) => {
+    const waveThree = Object.freeze({
+      OpenAiModel: 'openai/gpt-image-2',
+      BflModel: 'black-forest-labs/flux.2-pro',
+      MuseModel: 'meta/muse-image-2',
+      UnknownModel: 'custom-vendor/unlisted-avatar-v1',
+      SlugOpenAi: 'openai',
+      SlugBfl: 'black-forest-labs',
+      SlugMeta: 'meta',
+      KeyModeration: 'moderation',
+      KeySafetyTolerance: 'safety_tolerance',
+      ModerationLow: 'low',
+      ToleranceFive: 5,
+      Zero: 0,
+      One: 1,
+      Two: 2,
+      Three: 3,
+      HighLimit: 50,
+      PromptText: 'Oil portrait of Lyra, warm lantern light.',
+    });
+    const tempDir = createTempDir(testContext);
+    const config = createTestConfig(tempDir);
+    WorldsConfig.writeSecrets(config.secretsPath, { openRouterApiKey: LibraryHttpSuite.ApiKeyValue });
+    const pngBase64 = buildImageBytes(LibraryHttpSuite.MimePng).toString(LibraryHttpSuite.Base64);
+
+    const modelCatalog = new ModelCatalog({
+      cachePath: path.join(tempDir, LibraryHttpSuite.ModelCacheFileName),
+      fetchImpl: async (url) => {
+        if (url === LibraryHttpSuite.CatalogUrl) {
+          return new Response(JSON.stringify({ data: [] }), { status: LibraryHttpSuite.StatusOk });
+        }
+        if (url === LibraryHttpSuite.ImagesCatalogUrl) {
+          return new Response(JSON.stringify({
+            data: [
+              { id: waveThree.OpenAiModel, architecture: { output_modalities: [LibraryHttpSuite.ModalityImage] } },
+              { id: waveThree.BflModel, architecture: { output_modalities: [LibraryHttpSuite.ModalityImage] } },
+              { id: waveThree.MuseModel, architecture: { output_modalities: [LibraryHttpSuite.ModalityImage] } },
+            ],
+          }), { status: LibraryHttpSuite.StatusOk });
+        }
+        if (url.includes(waveThree.OpenAiModel)) {
+          return new Response(JSON.stringify({
+            id: waveThree.OpenAiModel,
+            endpoints: [{ provider_slug: waveThree.SlugOpenAi, allowed_passthrough_parameters: [waveThree.KeyModeration] }],
+          }), { status: LibraryHttpSuite.StatusOk });
+        }
+        if (url.includes(waveThree.BflModel)) {
+          return new Response(JSON.stringify({
+            id: waveThree.BflModel,
+            endpoints: [{ provider_slug: waveThree.SlugBfl, allowed_passthrough_parameters: [waveThree.KeySafetyTolerance] }],
+          }), { status: LibraryHttpSuite.StatusOk });
+        }
+        return new Response(JSON.stringify({
+          id: waveThree.MuseModel,
+          endpoints: [{ provider_slug: waveThree.SlugMeta, allowed_passthrough_parameters: [] }],
+        }), { status: LibraryHttpSuite.StatusOk });
+      },
+    });
+    await modelCatalog.listModels();
+
+    const store = new SqliteStore(config.dbPath);
+    store.updateSettings({
+      imageModeration: waveThree.ModerationLow,
+      imageSafetyTolerance: waveThree.ToleranceFive,
+    });
+    const recordedGenerateArgs = [];
+    const client = new OpenRouterClient({
+      apiKeyProvider: () => LibraryHttpSuite.ApiKeyValue,
+      retryOptions: { delaysMs: [] },
+      fetchImpl: async () => new Response(JSON.stringify({
+        created: LibraryHttpSuite.CreatedTimestamp,
+        data: [{ b64_json: pngBase64, media_type: LibraryHttpSuite.MimePng }],
+      }), { status: LibraryHttpSuite.StatusOk }),
+    });
+    const originalGenerateImage = client.generateImage.bind(client);
+    client.generateImage = async (generateOptions) => {
+      recordedGenerateArgs.push(generateOptions);
+      return await originalGenerateImage(generateOptions);
+    };
+
+    const server = await WorldsServer.create({
+      config,
+      store,
+      client,
+      modelCatalog,
+      rateLimiter: new RateLimiter({ apiLimit: waveThree.HighLimit, llmLimit: waveThree.HighLimit }),
+    });
+    testContext.after(async () => {
+      await server.stop();
+    });
+    const started = await server.start();
+    const api = new WorldsApi({
+      baseUrl: started.url,
+      csrfToken: started.csrfToken,
+      fetchImpl: (url, init = {}) => fetch(url, {
+        ...init,
+        headers: { ...(init.headers ?? {}), [LibraryHttpSuite.HeaderOrigin]: started.url },
+      }),
+    });
+
+    const createdChar = await api.createCharacterTemplate({
+      role: CharacterTemplateRole.Cast,
+      label: LibraryHttpSuite.CastLabel,
+      name: LibraryHttpSuite.CastName,
+    });
+    const templateId = createdChar.characterTemplate.id;
+
+    for (const modelId of [waveThree.OpenAiModel, waveThree.BflModel, waveThree.MuseModel, waveThree.UnknownModel]) {
+      await api.generateCharacterTemplateAvatar(templateId, {
+        model: modelId,
+        prompt: waveThree.PromptText,
+      });
+    }
+
+    assert.deepEqual(recordedGenerateArgs[waveThree.Zero].providerOptions, {
+      [waveThree.SlugOpenAi]: { [waveThree.KeyModeration]: waveThree.ModerationLow },
+    });
+    assert.deepEqual(recordedGenerateArgs[waveThree.One].providerOptions, {
+      [waveThree.SlugBfl]: { [waveThree.KeySafetyTolerance]: waveThree.ToleranceFive },
+    });
+    assert.deepEqual(recordedGenerateArgs[waveThree.Two].providerOptions, {});
+    assert.deepEqual(recordedGenerateArgs[waveThree.Three].providerOptions, {});
   });
 });

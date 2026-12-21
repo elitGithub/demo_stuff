@@ -38,6 +38,8 @@ import { FindingKind } from './enums/FindingKind.mjs';
 import { FindingStatus } from './enums/FindingStatus.mjs';
 import { FlashbackMode } from './enums/FlashbackMode.mjs';
 import { HookStatus } from './enums/HookStatus.mjs';
+import { ImageModeration } from './enums/ImageModeration.mjs';
+import { ImageSafetyTolerance } from './enums/ImageSafetyTolerance.mjs';
 import { LoreCategory } from './enums/LoreCategory.mjs';
 import { ProposalAction } from './enums/ProposalAction.mjs';
 import { ProposalState } from './enums/ProposalState.mjs';
@@ -653,6 +655,13 @@ export class SqliteStore {
     SceneImageModelKey: 'sceneImageModel',
     SceneImageModelStringError: 'sceneImageModel must be a string.',
     SceneImageModelControlCharError: 'sceneImageModel must not contain CR, LF, or NUL characters.',
+    ImageModerationKey: 'imageModeration',
+    ImageModerationTypeError: 'imageModeration must be null or a string.',
+    ImageModerationRangeError: 'imageModeration must be "auto" or "low".',
+    ImageSafetyToleranceKey: 'imageSafetyTolerance',
+    ImageSafetyToleranceTypeError: 'imageSafetyTolerance must be null or a number.',
+    ImageSafetyToleranceRangeError: 'imageSafetyTolerance must be an integer from 0 to 6.',
+    NumberType: 'number',
     VisualStyleKey: 'visualStyle',
     AvatarImageModelControlPattern: /[\r\n\0]/,
     AvatarBlobTypeError: 'imageBlob must be a Buffer or Uint8Array.',
@@ -1237,7 +1246,7 @@ export class SqliteStore {
   }
 
   /**
-   * @returns {{models: {director: string, composer: string, main: string, recurring: string, scribe: string, pedant: string, muse: string, bookPass: string, brainRound: string}, sampling: {director: {temperature: number | null, minP: number | null}, composer: {temperature: number | null, minP: number | null}, main: {temperature: number | null, minP: number | null}, recurring: {temperature: number | null, minP: number | null}, scribe: {temperature: number | null, minP: number | null}, pedant: {temperature: number | null, minP: number | null}, muse: {temperature: number | null, minP: number | null}, bookPass: {temperature: number | null, minP: number | null}, brainRound: {temperature: number | null, minP: number | null}}, sceneStyles: {explicit: string, combat: string, tension: string, emotional: string, banter: string, travel: string, investigation: string}, publicOdds: number, privateOdds: number, scribeInterval: number, pedantEnabled: boolean, dailyWarnUsd: number | null, maxRepliesPerCharacter: number, replyReserve: number, brainRoundTurns: number, brainRoundAutoApply: boolean, soloDirectorHistoryTurns: number, bookPassInterval: number, avatarImageModel: string, sceneImageModel: string}}
+   * @returns {{models: {director: string, composer: string, main: string, recurring: string, scribe: string, pedant: string, muse: string, bookPass: string, brainRound: string}, sampling: {director: {temperature: number | null, minP: number | null}, composer: {temperature: number | null, minP: number | null}, main: {temperature: number | null, minP: number | null}, recurring: {temperature: number | null, minP: number | null}, scribe: {temperature: number | null, minP: number | null}, pedant: {temperature: number | null, minP: number | null}, muse: {temperature: number | null, minP: number | null}, bookPass: {temperature: number | null, minP: number | null}, brainRound: {temperature: number | null, minP: number | null}}, sceneStyles: {explicit: string, combat: string, tension: string, emotional: string, banter: string, travel: string, investigation: string}, publicOdds: number, privateOdds: number, scribeInterval: number, pedantEnabled: boolean, dailyWarnUsd: number | null, maxRepliesPerCharacter: number, replyReserve: number, brainRoundTurns: number, brainRoundAutoApply: boolean, soloDirectorHistoryTurns: number, bookPassInterval: number, avatarImageModel: string, sceneImageModel: string, imageModeration: string | null, imageSafetyTolerance: number | null}}
    * @throws {SyntaxError}
    */
   getSettings() {
@@ -1258,6 +1267,8 @@ export class SqliteStore {
       bookPassInterval: SqliteStore.Settings.BookPassIntervalDefault,
       avatarImageModel: SqliteStore.Settings.EmptyText,
       sceneImageModel: SqliteStore.Settings.EmptyText,
+      imageModeration: null,
+      imageSafetyTolerance: null,
     };
     const rows = this.#db.prepare('SELECT key, value_json FROM settings').all();
     for (const row of rows) {
@@ -1277,7 +1288,7 @@ export class SqliteStore {
 
   /**
    * @param {Record<string, unknown>} patch
-   * @returns {{models: {director: string, composer: string, main: string, recurring: string, scribe: string, pedant: string, muse: string, bookPass: string, brainRound: string}, sampling: {director: {temperature: number | null, minP: number | null}, composer: {temperature: number | null, minP: number | null}, main: {temperature: number | null, minP: number | null}, recurring: {temperature: number | null, minP: number | null}, scribe: {temperature: number | null, minP: number | null}, pedant: {temperature: number | null, minP: number | null}, muse: {temperature: number | null, minP: number | null}, bookPass: {temperature: number | null, minP: number | null}, brainRound: {temperature: number | null, minP: number | null}}, sceneStyles: {explicit: string, combat: string, tension: string, emotional: string, banter: string, travel: string, investigation: string}, publicOdds: number, privateOdds: number, scribeInterval: number, pedantEnabled: boolean, dailyWarnUsd: number | null, maxRepliesPerCharacter: number, replyReserve: number, brainRoundTurns: number, brainRoundAutoApply: boolean, soloDirectorHistoryTurns: number, bookPassInterval: number, avatarImageModel: string, sceneImageModel: string}}
+   * @returns {{models: {director: string, composer: string, main: string, recurring: string, scribe: string, pedant: string, muse: string, bookPass: string, brainRound: string}, sampling: {director: {temperature: number | null, minP: number | null}, composer: {temperature: number | null, minP: number | null}, main: {temperature: number | null, minP: number | null}, recurring: {temperature: number | null, minP: number | null}, scribe: {temperature: number | null, minP: number | null}, pedant: {temperature: number | null, minP: number | null}, muse: {temperature: number | null, minP: number | null}, bookPass: {temperature: number | null, minP: number | null}, brainRound: {temperature: number | null, minP: number | null}}, sceneStyles: {explicit: string, combat: string, tension: string, emotional: string, banter: string, travel: string, investigation: string}, publicOdds: number, privateOdds: number, scribeInterval: number, pedantEnabled: boolean, dailyWarnUsd: number | null, maxRepliesPerCharacter: number, replyReserve: number, brainRoundTurns: number, brainRoundAutoApply: boolean, soloDirectorHistoryTurns: number, bookPassInterval: number, avatarImageModel: string, sceneImageModel: string, imageModeration: string | null, imageSafetyTolerance: number | null}}
    * @throws {TypeError | RangeError | SyntaxError}
    */
   updateSettings(patch) {
@@ -1301,6 +1312,8 @@ export class SqliteStore {
       SqliteStore.Settings.BookPassIntervalKey,
       SqliteStore.Settings.AvatarImageModelKey,
       SqliteStore.Settings.SceneImageModelKey,
+      SqliteStore.Settings.ImageModerationKey,
+      SqliteStore.Settings.ImageSafetyToleranceKey,
     ]);
     const editableStyleSet = new Set(SceneStyle.EditableValues);
     const patchEntries = Object.entries(patch);
@@ -1433,6 +1446,33 @@ export class SqliteStore {
           const trimmedSceneModel = patchValue.trim();
           if (trimmedSceneModel !== current.sceneImageModel) {
             updates.push([patchKey, JSON.stringify(trimmedSceneModel)]);
+          }
+        } else if (patchKey === SqliteStore.Settings.ImageModerationKey) {
+          if (patchValue !== null && typeof patchValue !== SqliteStore.Settings.StringType) {
+            throw new TypeError(SqliteStore.Settings.ImageModerationTypeError);
+          }
+          if (patchValue !== null && !ImageModeration.AllValues.includes(patchValue)) {
+            throw new RangeError(SqliteStore.Settings.ImageModerationRangeError);
+          }
+          if (patchValue !== current.imageModeration) {
+            updates.push([patchKey, JSON.stringify(patchValue)]);
+          }
+        } else if (patchKey === SqliteStore.Settings.ImageSafetyToleranceKey) {
+          if (patchValue !== null && typeof patchValue !== SqliteStore.Settings.NumberType) {
+            throw new TypeError(SqliteStore.Settings.ImageSafetyToleranceTypeError);
+          }
+          if (
+            patchValue !== null &&
+            (
+              !Number.isInteger(patchValue) ||
+              patchValue < ImageSafetyTolerance.Min ||
+              patchValue > ImageSafetyTolerance.Max
+            )
+          ) {
+            throw new RangeError(SqliteStore.Settings.ImageSafetyToleranceRangeError);
+          }
+          if (patchValue !== current.imageSafetyTolerance) {
+            updates.push([patchKey, JSON.stringify(patchValue)]);
           }
         }
       }

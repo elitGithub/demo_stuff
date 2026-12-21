@@ -6,6 +6,7 @@ import { TagBlock } from './TagBlock.mjs';
 import { TagReader } from './TagReader.mjs';
 import { ContentRefusalError } from '../openrouter/ContentRefusalError.mjs';
 import { FormatRepair } from '../openrouter/FormatRepair.mjs';
+import { ImageProviderOptions } from '../openrouter/ImageProviderOptions.mjs';
 import { ModelCatalog } from '../openrouter/ModelCatalog.mjs';
 import { RefusalDetector } from '../openrouter/RefusalDetector.mjs';
 import { RefusalRouter } from '../openrouter/RefusalRouter.mjs';
@@ -84,8 +85,6 @@ export class SceneImageService {
     NoneToken: 'none',
     ParenNoneToken: '(none)',
     ReferencesSkippedModelTextOnly: 'model_text_only',
-    ImageOnlyModalities: Object.freeze(['image']),
-    MultimodalModalities: Object.freeze(['image', 'text']),
     Status: Object.freeze({
       BadRequest: 400,
       NotFound: 404,
@@ -233,6 +232,14 @@ export class SceneImageService {
       CharacterNotInCampaignPrefix: 'Character does not belong to campaign: ',
       CharacterMissingAvatarPrefix: 'Character does not have a saved avatar: ',
       PreviousImageNotInCampaignPrefix: 'Previous scene image does not belong to campaign: ',
+      /**
+       * @param {string} modelId
+       * @param {number} limit
+       * @returns {string}
+       */
+      exceedsModelReferenceLimit(modelId, limit) {
+        return `Selected model (${modelId}) accepts at most ${limit} reference image(s). Uncheck some references and try again.`;
+      },
     }),
   });
 
@@ -1215,6 +1222,22 @@ export class SceneImageService {
 
     const modelCapabilityUnknown = catalogEntry === null;
     const isTextOnlyInput = catalogEntry !== null && !catalogEntry.supportsImageInput;
+    const modelMaxReferences = catalogEntry !== null && Number.isInteger(catalogEntry.maxReferenceImages)
+      ? catalogEntry.maxReferenceImages
+      : null;
+    const totalRequestedReferences = validatedCharacters.length + (previousSceneFile !== null ? settings.One : settings.Zero);
+    if (
+      !isTextOnlyInput &&
+      modelMaxReferences !== null &&
+      modelMaxReferences > settings.Zero &&
+      totalRequestedReferences > modelMaxReferences
+    ) {
+      throw this.#createStatusError(
+        settings.Status.BadRequest,
+        messages.exceedsModelReferenceLimit(normalizedImageModel, modelMaxReferences),
+        RangeError,
+      );
+    }
     const hasRequestedReferences = validatedCharacters.length > settings.Zero || previousSceneFile !== null;
     const referencesSkippedReason = isTextOnlyInput && hasRequestedReferences
       ? settings.ReferencesSkippedModelTextOnly
@@ -1275,16 +1298,16 @@ export class SceneImageService {
       maxChars: AvatarImage.Settings.MaxScenePromptChars,
     });
 
-    const modalities = catalogEntry?.isImageOnly
-      ? settings.ImageOnlyModalities
-      : settings.MultimodalModalities;
-
+    const providerOptions = ImageProviderOptions.resolve({
+      settings: this.#store.getSettings(),
+      catalogEntry,
+    });
     const generated = await this.#client.generateImage({
       model: normalizedImageModel,
       prompt: finalPrompt,
-      modalities,
       aspectRatio: effectiveVisualStyle.aspectRatio,
       referenceImages,
+      providerOptions,
       maxPromptChars: AvatarImage.Settings.MaxScenePromptChars,
       campaignId: trimmedCampaignId,
       signal,

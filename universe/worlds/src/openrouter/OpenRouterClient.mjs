@@ -1,6 +1,7 @@
 import { AbortError } from '../store/AbortError.mjs';
 import { AvatarImage } from '../store/AvatarImage.mjs';
 import { PlainObjectCheck } from '../store/PlainObjectCheck.mjs';
+import { ImageProviderOptionKey } from '../store/enums/ImageProviderOptionKey.mjs';
 import { ReasoningEffort } from '../store/enums/ReasoningEffort.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
 import { RefusalDetector } from './RefusalDetector.mjs';
@@ -15,7 +16,6 @@ export class OpenRouterClient {
     One: 1,
     DecimalRadix: 10,
     EmptyText: '',
-    Space: ' ',
     MinPMin: 0,
     MinPMax: 1,
     PenaltyMin: -2,
@@ -46,16 +46,47 @@ export class OpenRouterClient {
     DefaultAspectRatio: '1:1',
     HttpMethodPost: 'POST',
     ChatCompletionsSuffix: '/chat/completions',
+    ImagesSuffix: '/images',
     BearerPrefix: 'Bearer ',
     HeaderContentType: 'Content-Type',
     ContentTypeJson: 'application/json',
     HeaderHttpReferer: 'HTTP-Referer',
     HeaderXTitle: 'X-Title',
+    HeaderXProviderName: 'x-provider-name',
     ControlCharPattern: /[\r\n\0]/,
     ApiKeyInvalidCharPattern: /[\s\u0000-\u001f\u007f]|[^\u0000-\u00ff]/,
-    ImageDataUriScrubPattern: /data:image(?:\\\/|\/)[a-z0-9.+-]+(?:;[^;,"']*)*;base64,[A-Za-z0-9+/=\\]+/gi,
+    ImageDataUriHeaderPattern: /data:image(?:\\+\/|\/)[a-z0-9.+-]+(?:;[^,"']*)?;base64,/gi,
     ImageDataUriRedacted: '[IMAGE_DATA_URI_REDACTED]',
-    ImageReplyMaxPreviewChars: 200,
+    B64JsonHeaderPattern: /\\*"b64_json\\*"\s*:\s*\\*"/gi,
+    BackslashCharCode: 92,
+    SlashCharCode: 47,
+    QuoteCharCode: 34,
+    PlusCharCode: 43,
+    EqualsCharCode: 61,
+    DigitZeroCharCode: 48,
+    DigitNineCharCode: 57,
+    UpperACharCode: 65,
+    UpperZCharCode: 90,
+    LowerACharCode: 97,
+    LowerZCharCode: 122,
+    MagicProbeBase64Chars: 16,
+    GenerateImageAllowedKeys: Object.freeze([
+      'model',
+      'prompt',
+      'aspectRatio',
+      'referenceImages',
+      'providerOptions',
+      'maxPromptChars',
+      'campaignId',
+      'signal',
+      'logContext',
+    ]),
+    GenerateImageUnknownKeyPrefix: 'Unsupported generateImage option: ',
+    ProviderOptionsTypeError: 'providerOptions must be a plain object.',
+    ProviderOptionSlugError: 'providerOptions keys must be non-empty single-line strings.',
+    ProviderOptionBucketTypeError: 'Each providerOptions entry must be a plain object.',
+    ProviderOptionUnknownKeyPrefix: 'Unsupported providerOptions key: ',
+    ProviderOptionValueTypeError: 'providerOptions values must be non-empty single-line strings or finite numbers.',
     RequestOptionsTypeError: 'Request options must be a plain object.',
     InvalidCampaignIdMessage: 'campaignId must be null or a non-empty string.',
     InvalidResponseShapeMessage: 'OpenRouter response JSON must be an object.',
@@ -64,11 +95,8 @@ export class OpenRouterClient {
     InvalidApiKeyCharsMessage: 'OpenRouter API key contains invalid characters.',
     InvalidModelMessage: 'model must be a non-empty single-line string.',
     EmptyPromptMessage: 'prompt must be a non-empty string.',
-    InvalidModalitiesMessage: 'modalities must be a non-empty array of strings.',
     InvalidAspectRatioMessage: 'aspectRatio must be a non-empty single-line string.',
     MissingImageMessage: 'OpenRouter response did not include a generated image.',
-    RefusedImagePrefix: 'OpenRouter refused image generation: ',
-    MissingImageWithTextPrefix: 'OpenRouter did not return an image: ',
     EmptySampling: Object.freeze({
       temperature: null,
       minP: null,
@@ -110,6 +138,10 @@ export class OpenRouterClient {
     InvalidServerLogMessage: 'serverLog must be null or provide warn().',
     LogScopeReasoningFallback: 'openrouter.reasoning_fallback',
     LogScopeReasoningMandatoryRetry: 'openrouter.reasoning_mandatory_retry',
+    LogScopeImageRequest: 'openrouter.image_request',
+    LogScopeImageRetry: 'openrouter.image_retry',
+    LogScopeImageResponse: 'openrouter.image_response',
+    EncodingUtf8: 'utf8',
     LogContextFieldDescriptors: Object.freeze([
       Object.freeze({ key: 'runId', errorMessage: 'logContext.runId must be null or a string.' }),
       Object.freeze({ key: 'characterName', errorMessage: 'logContext.characterName must be null or a string.' }),
@@ -131,7 +163,7 @@ export class OpenRouterClient {
   #appReferer;
 
   /**
-   * @param {{apiKeyProvider: () => string | null | undefined | Promise<string | null | undefined>, fetchImpl?: typeof fetch, baseUrl?: string, retryOptions?: {wait?: (delayMs: number, signal?: AbortSignal | null) => Promise<void>, notify?: (info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>, delaysMs?: ReadonlyArray<number>}, onSpend?: ((dto: {campaignId: string | null, turnId: null, stage: string, model: string, promptChars: number, promptTokens: number, completionTokens: number, costUsd: number | null}) => {id?: string} | null | undefined | Promise<{id?: string} | null | undefined>) | null, appTitle?: string, appReferer?: string, replyLog?: import('./ReplyLog.mjs').ReplyLog | null, logRequests?: boolean, serverLog?: {warn: (scope: string, fields?: Record<string, unknown>, error?: unknown) => void} | null}} [options]
+   * @param {{apiKeyProvider: () => string | null | undefined | Promise<string | null | undefined>, fetchImpl?: typeof fetch, baseUrl?: string, retryOptions?: {wait?: (delayMs: number, signal?: AbortSignal | null) => Promise<void>, notify?: (info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>, delaysMs?: ReadonlyArray<number>}, onSpend?: ((dto: {campaignId: string | null, turnId: null, stage: string, model: string, promptChars: number, promptTokens: number, completionTokens: number, costUsd: number | null}) => {id?: string} | null | undefined | Promise<{id?: string} | null | undefined>) | null, appTitle?: string, appReferer?: string, replyLog?: import('./ReplyLog.mjs').ReplyLog | null, logRequests?: boolean, serverLog?: {info?: (scope: string, fields?: Record<string, unknown>) => void, warn: (scope: string, fields?: Record<string, unknown>, error?: unknown) => void} | null}} [options]
    * @throws {TypeError | RangeError}
    */
   constructor(options = {}) {
@@ -251,25 +283,26 @@ export class OpenRouterClient {
   }
 
   /**
-   * @param {{model: string, prompt: string, modalities: ReadonlyArray<string>, aspectRatio?: string, referenceImages?: ReadonlyArray<{mimeType: string, dataBase64: string}>, maxPromptChars?: number, campaignId?: string | null, signal?: AbortSignal | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null}} [requestOptions]
+   * @param {{model: string, prompt: string, aspectRatio?: string, referenceImages?: ReadonlyArray<{mimeType: string, dataBase64: string}>, providerOptions?: Record<string, Record<string, string | number>>, maxPromptChars?: number, campaignId?: string | null, signal?: AbortSignal | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null}} [requestOptions]
    * @returns {Promise<Readonly<{mimeType: string, dataBase64: string, byteLength: number, model: string, usage: Readonly<{promptTokens: number, completionTokens: number, costUsd: number | null}>, spendId: string | null}>>}
    * @throws {Error}
    */
   async generateImage(requestOptions = {}) {
     const clientSettings = OpenRouterClient.Settings;
-    if (
-      requestOptions === null ||
-      typeof requestOptions !== clientSettings.ObjectType ||
-      Array.isArray(requestOptions)
-    ) {
+    if (!OpenRouterClient.#isPlainObject(requestOptions)) {
       throw new TypeError(clientSettings.RequestOptionsTypeError);
     }
+    this.#assertAllowedObjectKeys(
+      requestOptions,
+      clientSettings.GenerateImageAllowedKeys,
+      clientSettings.GenerateImageUnknownKeyPrefix,
+    );
     const {
       model,
       prompt,
-      modalities,
       aspectRatio = clientSettings.DefaultAspectRatio,
       referenceImages = [],
+      providerOptions = {},
       maxPromptChars = AvatarImage.Settings.MaxPromptChars,
       campaignId = null,
       signal = null,
@@ -288,16 +321,6 @@ export class OpenRouterClient {
     if (normalizedPrompt.length === clientSettings.Zero) {
       throw new RangeError(clientSettings.EmptyPromptMessage);
     }
-    if (!Array.isArray(modalities) || modalities.length === clientSettings.Zero) {
-      throw new RangeError(clientSettings.InvalidModalitiesMessage);
-    }
-    const normalizedModalities = [];
-    for (const modalityItem of modalities) {
-      if (typeof modalityItem !== clientSettings.StringType || modalityItem.trim().length === clientSettings.Zero) {
-        throw new RangeError(clientSettings.InvalidModalitiesMessage);
-      }
-      normalizedModalities.push(modalityItem.trim());
-    }
     if (
       typeof aspectRatio !== clientSettings.StringType ||
       aspectRatio.trim().length === clientSettings.Zero ||
@@ -315,15 +338,14 @@ export class OpenRouterClient {
       refLimitError.statusCode = clientSettings.HttpBadRequest;
       throw refLimitError;
     }
-    const allowedRefKeys = new Set(clientSettings.ReferenceImageAllowedKeys);
     const validatedReferences = [];
     for (const rawRef of referenceImages) {
       PlainObjectCheck.assert(rawRef, clientSettings.ReferenceImageEntryLabel);
-      for (const refKey of Object.keys(rawRef)) {
-        if (!allowedRefKeys.has(refKey)) {
-          throw new TypeError(`${clientSettings.ReferenceImageUnknownKeyPrefix}${refKey}`);
-        }
-      }
+      this.#assertAllowedObjectKeys(
+        rawRef,
+        clientSettings.ReferenceImageAllowedKeys,
+        clientSettings.ReferenceImageUnknownKeyPrefix,
+      );
       const decodedRef = AvatarImage.decodeAndValidate(rawRef.mimeType, rawRef.dataBase64, {
         maxBytes: AvatarImage.Settings.SceneImageMaxBytes,
       });
@@ -332,6 +354,58 @@ export class OpenRouterClient {
         dataBase64: rawRef.dataBase64,
       });
     }
+
+    if (!OpenRouterClient.#isPlainObject(providerOptions)) {
+      throw new TypeError(clientSettings.ProviderOptionsTypeError);
+    }
+    const normalizedProviderMap = new Map();
+    for (const rawSlug of Reflect.ownKeys(providerOptions)) {
+      if (
+        typeof rawSlug !== clientSettings.StringType ||
+        rawSlug.trim().length === clientSettings.Zero ||
+        clientSettings.ControlCharPattern.test(rawSlug)
+      ) {
+        throw new TypeError(clientSettings.ProviderOptionSlugError);
+      }
+      const trimmedSlug = rawSlug.trim();
+      const rawBucket = providerOptions[rawSlug];
+      if (!OpenRouterClient.#isPlainObject(rawBucket)) {
+        throw new TypeError(clientSettings.ProviderOptionBucketTypeError);
+      }
+      this.#assertAllowedObjectKeys(
+        rawBucket,
+        ImageProviderOptionKey.AllValues,
+        clientSettings.ProviderOptionUnknownKeyPrefix,
+      );
+      const bucketMap = normalizedProviderMap.get(trimmedSlug) ?? new Map();
+      for (const optionKey of Object.keys(rawBucket)) {
+        const optionValue = rawBucket[optionKey];
+        if (typeof optionValue === clientSettings.StringType) {
+          const trimmedValue = optionValue.trim();
+          if (trimmedValue.length === clientSettings.Zero || clientSettings.ControlCharPattern.test(optionValue)) {
+            throw new TypeError(clientSettings.ProviderOptionValueTypeError);
+          }
+          bucketMap.set(optionKey, trimmedValue);
+        } else if (typeof optionValue === clientSettings.NumberType && Number.isFinite(optionValue)) {
+          bucketMap.set(optionKey, optionValue);
+        } else {
+          throw new TypeError(clientSettings.ProviderOptionValueTypeError);
+        }
+      }
+      if (bucketMap.size > clientSettings.Zero) {
+        normalizedProviderMap.set(trimmedSlug, bucketMap);
+      }
+    }
+    const normalizedProviderOptions = normalizedProviderMap.size > clientSettings.Zero
+      ? Object.freeze(
+        Object.fromEntries(
+          [...normalizedProviderMap.entries()].map(([slug, bucketMap]) => [
+            slug,
+            Object.freeze(Object.fromEntries(bucketMap)),
+          ]),
+        ),
+      )
+      : null;
 
     let normalizedCampaignId = null;
     if (campaignId !== null && campaignId !== undefined) {
@@ -351,24 +425,36 @@ export class OpenRouterClient {
 
     const apiKey = await this.#resolveValidatedApiKey();
     const headers = this.#buildRequestHeaders(apiKey);
-    const notify = this.#buildRetryNotifier(null, apiKey);
-    const url = `${this.#baseUrl}${clientSettings.ChatCompletionsSuffix}`;
+    const imageOnRetry = this.#serverLog !== null
+      ? (retryInfo) => {
+        this.#serverLog.warn(clientSettings.LogScopeImageRetry, {
+          action: effectiveLogContext.action,
+          model: normalizedModel,
+          attempt: retryInfo.attempt,
+          maxRetries: retryInfo.maxRetries,
+          delayMs: retryInfo.delayMs,
+          reason: this.#scrubImagePayloads(retryInfo.reason),
+        });
+      }
+      : null;
+    const notify = this.#buildRetryNotifier(imageOnRetry, apiKey);
+    const url = `${this.#baseUrl}${clientSettings.ImagesSuffix}`;
 
-    let requestMessages;
+    const payload = {
+      model: normalizedModel,
+      prompt: normalizedPrompt,
+      aspect_ratio: normalizedAspectRatio,
+    };
     let logMessages;
     if (validatedReferences.length === clientSettings.Zero) {
-      requestMessages = [{ role: clientSettings.RoleUser, content: normalizedPrompt }];
-      logMessages = requestMessages;
+      logMessages = [{ role: clientSettings.RoleUser, content: normalizedPrompt }];
     } else {
-      const requestParts = [
-        { type: clientSettings.PartTypeText, text: normalizedPrompt },
-        ...validatedReferences.map((referenceEntry) => ({
-          type: clientSettings.PartTypeImageUrl,
-          image_url: {
-            url: `${clientSettings.DataUriPrefix}${referenceEntry.mimeType}${clientSettings.DataUriBase64Separator}${referenceEntry.dataBase64}`,
-          },
-        })),
-      ];
+      payload.input_references = validatedReferences.map((referenceEntry) => ({
+        type: clientSettings.PartTypeImageUrl,
+        image_url: {
+          url: `${clientSettings.DataUriPrefix}${referenceEntry.mimeType}${clientSettings.DataUriBase64Separator}${referenceEntry.dataBase64}`,
+        },
+      }));
       const logParts = [
         { type: clientSettings.PartTypeText, text: normalizedPrompt },
         ...validatedReferences.map(() => ({
@@ -376,22 +462,21 @@ export class OpenRouterClient {
           image_url: { url: clientSettings.ImageDataUriRedacted },
         })),
       ];
-      requestMessages = [{ role: clientSettings.RoleUser, content: requestParts }];
       logMessages = [{ role: clientSettings.RoleUser, content: logParts }];
     }
 
-    const payload = {
-      model: normalizedModel,
-      messages: requestMessages,
-      modalities: normalizedModalities,
-      image_config: { aspect_ratio: normalizedAspectRatio },
-      stream: false,
-    };
     const logPayload = {
-      ...payload,
+      model: normalizedModel,
+      prompt: normalizedPrompt,
+      aspect_ratio: normalizedAspectRatio,
       messages: logMessages,
     };
+    if (normalizedProviderOptions !== null) {
+      payload.provider = { options: normalizedProviderOptions };
+      logPayload.provider = { options: normalizedProviderOptions };
+    }
     const serializedBody = JSON.stringify(payload);
+    const payloadBytes = Buffer.byteLength(serializedBody, clientSettings.EncodingUtf8);
     const preparedLog = {
       stage: SpendStage.Muse,
       campaignId: normalizedCampaignId,
@@ -414,207 +499,234 @@ export class OpenRouterClient {
           fetchInit.signal = signal;
         }
 
+        if (typeof this.#serverLog?.info === clientSettings.FunctionType) {
+          this.#serverLog.info(clientSettings.LogScopeImageRequest, {
+            action: effectiveLogContext.action,
+            model: normalizedModel,
+            url,
+            attempt,
+            aspectRatio: normalizedAspectRatio,
+            promptChars: normalizedPrompt.length,
+            refCount: validatedReferences.length,
+            payloadBytes,
+            providerOptions: normalizedProviderOptions,
+          });
+        }
+
         let response;
         try {
           response = await this.#fetchImpl(url, fetchInit);
         } catch (fetchError) {
-          throw this.#sanitizeError(fetchError, apiKey);
+          const sanitizedFetchError = this.#sanitizeError(fetchError, apiKey);
+          this.#logImageResponse(preparedLog, {
+            attempt,
+            durationMs: Math.max(clientSettings.Zero, Date.now() - attemptStartedAt),
+            status: null,
+            errorMessage: sanitizedFetchError instanceof Error
+              ? sanitizedFetchError.message
+              : String(sanitizedFetchError),
+          });
+          throw sanitizedFetchError;
         }
-        AbortError.throwIfAborted(signal, AbortError.Settings.RequestMessage);
+
+        const rawProviderHeader = typeof response.headers?.get === clientSettings.FunctionType
+          ? response.headers.get(clientSettings.HeaderXProviderName)
+          : null;
+        const responseProvider = typeof rawProviderHeader === clientSettings.StringType &&
+          rawProviderHeader.trim().length > clientSettings.Zero
+          ? rawProviderHeader.trim()
+          : null;
+        this.#throwIfImageAborted(
+          signal,
+          preparedLog,
+          attempt,
+          attemptStartedAt,
+          response.status,
+          responseProvider,
+        );
 
         let bodyText;
         try {
           bodyText = await response.text();
         } catch (readError) {
-          throw this.#sanitizeError(readError, apiKey);
+          const sanitizedReadError = this.#sanitizeError(readError, apiKey);
+          this.#logImageResponse(preparedLog, {
+            attempt,
+            durationMs: Math.max(clientSettings.Zero, Date.now() - attemptStartedAt),
+            status: response.status,
+            provider: responseProvider,
+            errorMessage: sanitizedReadError instanceof Error
+              ? sanitizedReadError.message
+              : String(sanitizedReadError),
+          });
+          throw sanitizedReadError;
         }
-        AbortError.throwIfAborted(signal, AbortError.Settings.RequestMessage);
-
-        const scrubbedBodyText = bodyText.replace(
-          clientSettings.ImageDataUriScrubPattern,
-          clientSettings.ImageDataUriRedacted,
+        this.#throwIfImageAborted(
+          signal,
+          preparedLog,
+          attempt,
+          attemptStartedAt,
+          response.status,
+          responseProvider,
         );
 
-        if (!response.ok) {
-          this.#logBody(preparedLog, response.status, scrubbedBodyText, attempt, attemptStartedAt);
-          const httpError = this.#createHttpError(response.status, scrubbedBodyText, signal, apiKey);
-          if (httpError.isContentRefusal === true) {
-            httpError.statusCode = clientSettings.HttpUnprocessableEntity;
+        let cachedScrubbedBodyText = null;
+        const getScrubbedBodyText = () => {
+          if (cachedScrubbedBodyText === null) {
+            cachedScrubbedBodyText = this.#scrubImagePayloads(bodyText);
           }
-          throw httpError;
+          return cachedScrubbedBodyText;
+        };
+
+        if (!response.ok) {
+          this.#throwLoggedImageHttpError(
+            preparedLog,
+            response.status,
+            getScrubbedBodyText(),
+            attempt,
+            attemptStartedAt,
+            responseProvider,
+            signal,
+            apiKey,
+          );
         }
 
         let parsedBody;
         try {
           parsedBody = JSON.parse(bodyText);
         } catch (parseError) {
-          this.#logBody(preparedLog, response.status, scrubbedBodyText, attempt, attemptStartedAt);
-          const safeParseMessage = this.#redactSecret(parseError.message, apiKey);
+          const durationMs = Math.max(clientSettings.Zero, Date.now() - attemptStartedAt);
+          this.#logBody(
+            preparedLog,
+            response.status,
+            getScrubbedBodyText(),
+            attempt,
+            attemptStartedAt,
+            responseProvider,
+          );
+          const safeParseMessage = this.#redactSecret(
+            this.#scrubImagePayloads(parseError.message),
+            apiKey,
+          );
           const malformedError = new Error(`${clientSettings.MalformedJsonPrefix}${safeParseMessage}`);
           malformedError.retryable = false;
+          this.#logImageResponse(preparedLog, {
+            attempt,
+            durationMs,
+            status: response.status,
+            provider: responseProvider,
+            errorMessage: malformedError.message,
+          });
           throw malformedError;
         }
 
         if (parsedBody === null || typeof parsedBody !== clientSettings.ObjectType || Array.isArray(parsedBody)) {
-          this.#logBody(preparedLog, response.status, scrubbedBodyText, attempt, attemptStartedAt);
+          const durationMs = Math.max(clientSettings.Zero, Date.now() - attemptStartedAt);
+          this.#logBody(
+            preparedLog,
+            response.status,
+            getScrubbedBodyText(),
+            attempt,
+            attemptStartedAt,
+            responseProvider,
+          );
           const invalidShapeError = new Error(clientSettings.InvalidResponseShapeMessage);
           invalidShapeError.retryable = false;
+          this.#logImageResponse(preparedLog, {
+            attempt,
+            durationMs,
+            status: response.status,
+            provider: responseProvider,
+            errorMessage: invalidShapeError.message,
+          });
           throw invalidShapeError;
         }
 
-        const firstChoice = Array.isArray(parsedBody.choices) &&
-          parsedBody.choices[clientSettings.Zero] !== null &&
-          typeof parsedBody.choices[clientSettings.Zero] === clientSettings.ObjectType &&
-          !Array.isArray(parsedBody.choices[clientSettings.Zero])
-          ? parsedBody.choices[clientSettings.Zero]
+        if (parsedBody.error !== undefined && parsedBody.error !== null) {
+          this.#throwLoggedImageHttpError(
+            preparedLog,
+            response.status,
+            getScrubbedBodyText(),
+            attempt,
+            attemptStartedAt,
+            responseProvider,
+            signal,
+            apiKey,
+          );
+        }
+
+        const firstImage = Array.isArray(parsedBody.data) &&
+          parsedBody.data[clientSettings.Zero] !== null &&
+          typeof parsedBody.data[clientSettings.Zero] === clientSettings.ObjectType &&
+          !Array.isArray(parsedBody.data[clientSettings.Zero])
+          ? parsedBody.data[clientSettings.Zero]
           : null;
+        const rawBase64 = typeof firstImage?.b64_json === clientSettings.StringType &&
+          firstImage.b64_json.trim().length > clientSettings.Zero
+          ? firstImage.b64_json.trim()
+          : null;
+        const usage = this.#extractUsage(parsedBody.usage);
+        const hasUsage = parsedBody.usage !== undefined && parsedBody.usage !== null;
 
+        if (rawBase64 === null) {
+          const durationMs = Math.max(clientSettings.Zero, Date.now() - attemptStartedAt);
+          const missingError = new Error(clientSettings.MissingImageMessage);
+          missingError.retryable = false;
+          missingError.statusCode = clientSettings.HttpBadGateway;
+          this.#logReply(preparedLog, {
+            status: ReplyStatus.http(response.status),
+            finishReason: null,
+            attempt,
+            durationMs,
+            usage: hasUsage ? usage : null,
+            text: getScrubbedBodyText(),
+            provider: responseProvider,
+            errorMessage: clientSettings.MissingImageMessage,
+          });
+          this.#logImageResponse(preparedLog, {
+            attempt,
+            durationMs,
+            status: response.status,
+            provider: responseProvider,
+            errorMessage: clientSettings.MissingImageMessage,
+          });
+          throw missingError;
+        }
+
+        let resolvedMime = clientSettings.EmptyText;
         if (
-          (parsedBody.error !== undefined && parsedBody.error !== null) ||
-          (firstChoice !== null && firstChoice.error !== undefined && firstChoice.error !== null)
+          typeof firstImage.media_type === clientSettings.StringType &&
+          firstImage.media_type.trim().length > clientSettings.Zero
         ) {
-          this.#logBody(preparedLog, response.status, scrubbedBodyText, attempt, attemptStartedAt);
-          const bodyError = this.#createHttpError(response.status, scrubbedBodyText, signal, apiKey);
-          if (bodyError.isContentRefusal === true) {
-            bodyError.statusCode = clientSettings.HttpUnprocessableEntity;
-          }
-          throw bodyError;
-        }
-
-        const message = firstChoice?.message ?? null;
-        let imageUrl = null;
-        if (Array.isArray(message?.images) && message.images.length > clientSettings.Zero) {
-          const firstImage = message.images[clientSettings.Zero];
-          if (typeof firstImage?.image_url?.url === clientSettings.StringType) {
-            imageUrl = firstImage.image_url.url;
-          } else if (typeof firstImage?.url === clientSettings.StringType) {
-            imageUrl = firstImage.url;
-          }
-        }
-        if (imageUrl === null && Array.isArray(message?.content)) {
-          for (const part of message.content) {
-            if (
-              part !== null &&
-              typeof part === clientSettings.ObjectType &&
-              part.type === clientSettings.PartTypeImageUrl &&
-              typeof part.image_url?.url === clientSettings.StringType &&
-              part.image_url.url.trim().length > clientSettings.Zero
-            ) {
-              imageUrl = part.image_url.url;
+          resolvedMime = firstImage.media_type.trim().toLowerCase();
+        } else {
+          const probeBytes = Buffer.from(
+            rawBase64.slice(clientSettings.Zero, clientSettings.MagicProbeBase64Chars),
+            AvatarImage.Settings.EncodingBase64,
+          );
+          for (const candidateMime of AvatarImage.Settings.AllowedMimeTypes) {
+            if (AvatarImage.matchesMagicBytes(candidateMime, probeBytes)) {
+              resolvedMime = candidateMime;
               break;
             }
           }
         }
 
-        const finishReason =
-          typeof firstChoice?.finish_reason === clientSettings.StringType &&
-          firstChoice.finish_reason.length > clientSettings.Zero
-            ? firstChoice.finish_reason
-            : null;
-        const usage = this.#extractUsage(parsedBody.usage);
-        const hasUsage = parsedBody.usage !== undefined && parsedBody.usage !== null;
-
-        if (imageUrl === null || imageUrl.trim().length === clientSettings.Zero) {
-          let refusalText = typeof message?.refusal === clientSettings.StringType &&
-            message.refusal.trim().length > clientSettings.Zero
-            ? message.refusal.trim()
-            : null;
-          let fullText = null;
-          if (typeof message?.content === clientSettings.StringType) {
-            const trimmedContent = message.content.trim();
-            if (trimmedContent.length > clientSettings.Zero) {
-              fullText = trimmedContent;
-            }
-          } else if (Array.isArray(message?.content)) {
-            const textParts = [];
-            for (const contentPart of message.content) {
-              if (typeof contentPart === clientSettings.StringType) {
-                const trimmedPart = contentPart.trim();
-                if (trimmedPart.length > clientSettings.Zero) {
-                  textParts.push(trimmedPart);
-                }
-              } else if (contentPart !== null && typeof contentPart === clientSettings.ObjectType) {
-                if (
-                  refusalText === null &&
-                  contentPart.type === clientSettings.PartTypeRefusal &&
-                  typeof contentPart.refusal === clientSettings.StringType &&
-                  contentPart.refusal.trim().length > clientSettings.Zero
-                ) {
-                  refusalText = contentPart.refusal.trim();
-                } else if (
-                  typeof contentPart.text === clientSettings.StringType &&
-                  (
-                    !contentPart.type ||
-                    contentPart.type === clientSettings.PartTypeText ||
-                    contentPart.type === clientSettings.PartTypeOutputText
-                  )
-                ) {
-                  const trimmedText = contentPart.text.trim();
-                  if (trimmedText.length > clientSettings.Zero) {
-                    textParts.push(trimmedText);
-                  }
-                }
-              }
-            }
-            if (textParts.length > clientSettings.Zero) {
-              fullText = textParts.join(clientSettings.Space);
-            }
-          }
-          const textFallback = fullText !== null
-            ? fullText.slice(clientSettings.Zero, clientSettings.ImageReplyMaxPreviewChars)
-            : null;
-          const isRefusal =
-            refusalText !== null ||
-            RefusalDetector.isApiRefusal({ finishReason, refusalText }) ||
-            (fullText !== null && RefusalDetector.isInlineProseRefusal(fullText));
-          let missingMessage = clientSettings.MissingImageMessage;
-          if (isRefusal) {
-            const refusalDetail = refusalText ?? textFallback;
-            missingMessage = refusalDetail !== null
-              ? `${clientSettings.RefusedImagePrefix}${refusalDetail}`
-              : clientSettings.MissingImageMessage;
-          } else if (textFallback !== null) {
-            missingMessage = `${clientSettings.MissingImageWithTextPrefix}${textFallback}`;
-          }
-          const scrubbedMissing = this.#redactSecret(
-            missingMessage.replace(
-              clientSettings.ImageDataUriScrubPattern,
-              clientSettings.ImageDataUriRedacted,
-            ),
-            apiKey,
-          );
-          const missingError = new Error(scrubbedMissing);
-          missingError.retryable = false;
-          if (isRefusal) {
-            missingError.isContentRefusal = true;
-            missingError.statusCode = clientSettings.HttpUnprocessableEntity;
-          } else {
-            missingError.statusCode = clientSettings.HttpBadGateway;
-          }
-          this.#logReply(preparedLog, {
-            status: ReplyStatus.http(response.status),
-            finishReason,
-            attempt,
-            durationMs: Math.max(clientSettings.Zero, Date.now() - attemptStartedAt),
-            usage: hasUsage ? usage : null,
-            text: scrubbedBodyText,
-            errorMessage: scrubbedMissing,
-          });
-          throw missingError;
-        }
-
         let parsedImage;
         try {
-          parsedImage = AvatarImage.parseDataUri(imageUrl, {
+          const decodedImage = AvatarImage.decodeAndValidate(resolvedMime, rawBase64, {
             maxBytes: AvatarImage.Settings.MaxGeneratedBytes,
           });
+          parsedImage = Object.freeze({
+            mimeType: decodedImage.mimeType,
+            dataBase64: rawBase64,
+            byteLength: decodedImage.byteLength,
+          });
         } catch (imageError) {
+          const durationMs = Math.max(clientSettings.Zero, Date.now() - attemptStartedAt);
           const rawImageMessage = imageError instanceof Error ? imageError.message : String(imageError);
           const scrubbedImageMessage = this.#redactSecret(
-            rawImageMessage.replace(
-              clientSettings.ImageDataUriScrubPattern,
-              clientSettings.ImageDataUriRedacted,
-            ),
+            this.#scrubImagePayloads(rawImageMessage),
             apiKey,
           );
           const invalidImageError = new Error(scrubbedImageMessage);
@@ -622,27 +734,45 @@ export class OpenRouterClient {
           invalidImageError.statusCode = clientSettings.HttpBadGateway;
           this.#logReply(preparedLog, {
             status: ReplyStatus.http(response.status),
-            finishReason,
+            finishReason: null,
             attempt,
-            durationMs: Math.max(clientSettings.Zero, Date.now() - attemptStartedAt),
+            durationMs,
             usage: hasUsage ? usage : null,
             text: scrubbedImageMessage,
+            provider: responseProvider,
+            errorMessage: scrubbedImageMessage,
+          });
+          this.#logImageResponse(preparedLog, {
+            attempt,
+            durationMs,
+            status: response.status,
+            provider: responseProvider,
             errorMessage: scrubbedImageMessage,
           });
           throw invalidImageError;
         }
 
+        const durationMs = Math.max(clientSettings.Zero, Date.now() - attemptStartedAt);
         const refCountSuffix = validatedReferences.length > clientSettings.Zero
           ? `${clientSettings.RefCountSummaryPrefix}${validatedReferences.length}`
           : clientSettings.EmptyText;
         const summaryReply = `Generated ${parsedImage.mimeType} (${parsedImage.byteLength} bytes), promptChars=${normalizedPrompt.length}${refCountSuffix}`;
         this.#logReply(preparedLog, {
           status: ReplyStatus.Ok,
-          finishReason,
+          finishReason: null,
           attempt,
-          durationMs: Math.max(clientSettings.Zero, Date.now() - attemptStartedAt),
+          durationMs,
           usage: hasUsage ? usage : null,
           text: summaryReply,
+          provider: responseProvider,
+        });
+        this.#logImageResponse(preparedLog, {
+          attempt,
+          durationMs,
+          status: response.status,
+          provider: responseProvider,
+          mimeType: parsedImage.mimeType,
+          bytes: parsedImage.byteLength,
         });
 
         return {
@@ -1696,7 +1826,7 @@ export class OpenRouterClient {
     const notify = this.#buildRetryNotifier(onRetry, apiKey);
 
     return {
-      url: `${this.#baseUrl}/chat/completions`,
+      url: `${this.#baseUrl}${clientSettings.ChatCompletionsSuffix}`,
       apiKey,
       model: normalizedModel,
       stage,
@@ -1892,10 +2022,275 @@ export class OpenRouterClient {
       reply: this.#redactSecret(text, prepared.apiKey),
       reasoning: reasoning === null ? null : this.#redactSecret(reasoning, prepared.apiKey),
       reasoningTokens,
-      provider,
+      provider: provider === null ? null : this.#redactSecret(provider, prepared.apiKey),
+      providerOptions: prepared.payload.provider?.options ?? null,
       errorMessage: errorMessage === null ? null : this.#redactSecret(errorMessage, prepared.apiKey),
       requestMessages,
     });
+  }
+
+  /**
+   * @param {unknown} value
+   * @returns {boolean}
+   */
+  static #isPlainObject(value) {
+    if (value === null || typeof value !== OpenRouterClient.Settings.ObjectType || Array.isArray(value)) {
+      return false;
+    }
+    const prototype = Object.getPrototypeOf(value);
+    return prototype === Object.prototype || prototype === null;
+  }
+
+  /**
+   * @param {Record<PropertyKey, unknown>} target
+   * @param {ReadonlyArray<string>} allowedKeys
+   * @param {string} unknownKeyPrefix
+   * @returns {void}
+   * @throws {TypeError}
+   */
+  #assertAllowedObjectKeys(target, allowedKeys, unknownKeyPrefix) {
+    const allowedKeySet = new Set(allowedKeys);
+    for (const key of Reflect.ownKeys(target)) {
+      if (typeof key !== OpenRouterClient.Settings.StringType || !allowedKeySet.has(key)) {
+        throw new TypeError(`${unknownKeyPrefix}${String(key)}`);
+      }
+    }
+  }
+
+  /**
+   * @param {string} text
+   * @returns {string}
+   */
+  #scrubImagePayloads(text) {
+    const clientSettings = OpenRouterClient.Settings;
+    if (text.length === clientSettings.Zero) {
+      return text;
+    }
+
+    const dataUriHeaderRegex = new RegExp(
+      clientSettings.ImageDataUriHeaderPattern.source,
+      clientSettings.ImageDataUriHeaderPattern.flags,
+    );
+    const dataUriChunks = [];
+    let dataUriCopiedUpTo = clientSettings.Zero;
+    let dataUriMatch = dataUriHeaderRegex.exec(text);
+    while (dataUriMatch !== null) {
+      const headerEnd = dataUriMatch.index + dataUriMatch[clientSettings.Zero].length;
+      let cursor = headerEnd;
+      while (cursor < text.length) {
+        const charCode = text.charCodeAt(cursor);
+        const isBase64Char =
+          (charCode >= clientSettings.UpperACharCode && charCode <= clientSettings.UpperZCharCode) ||
+          (charCode >= clientSettings.LowerACharCode && charCode <= clientSettings.LowerZCharCode) ||
+          (charCode >= clientSettings.DigitZeroCharCode && charCode <= clientSettings.DigitNineCharCode) ||
+          charCode === clientSettings.PlusCharCode ||
+          charCode === clientSettings.SlashCharCode ||
+          charCode === clientSettings.EqualsCharCode;
+        if (isBase64Char) {
+          cursor += clientSettings.One;
+        } else if (charCode === clientSettings.BackslashCharCode) {
+          let slashEnd = cursor + clientSettings.One;
+          while (
+            slashEnd < text.length &&
+            text.charCodeAt(slashEnd) === clientSettings.BackslashCharCode
+          ) {
+            slashEnd += clientSettings.One;
+          }
+          if (slashEnd < text.length && text.charCodeAt(slashEnd) === clientSettings.SlashCharCode) {
+            cursor = slashEnd + clientSettings.One;
+          } else {
+            break;
+          }
+        } else {
+          break;
+        }
+      }
+      if (cursor > headerEnd) {
+        dataUriChunks.push(
+          text.slice(dataUriCopiedUpTo, dataUriMatch.index),
+          clientSettings.ImageDataUriRedacted,
+        );
+        dataUriCopiedUpTo = cursor;
+        dataUriHeaderRegex.lastIndex = cursor;
+      }
+      dataUriMatch = dataUriHeaderRegex.exec(text);
+    }
+    const afterDataUriScrub = dataUriChunks.length === clientSettings.Zero
+      ? text
+      : `${dataUriChunks.join(clientSettings.EmptyText)}${text.slice(dataUriCopiedUpTo)}`;
+
+    const b64HeaderRegex = new RegExp(
+      clientSettings.B64JsonHeaderPattern.source,
+      clientSettings.B64JsonHeaderPattern.flags,
+    );
+    const b64Chunks = [];
+    let b64CopiedUpTo = clientSettings.Zero;
+    let b64Match = b64HeaderRegex.exec(afterDataUriScrub);
+    while (b64Match !== null) {
+      const valueStart = b64Match.index + b64Match[clientSettings.Zero].length;
+      let cursor = valueStart;
+      let resumeIndex = valueStart;
+      while (cursor < afterDataUriScrub.length) {
+        const charCode = afterDataUriScrub.charCodeAt(cursor);
+        if (charCode === clientSettings.QuoteCharCode) {
+          resumeIndex = cursor + clientSettings.One;
+          break;
+        }
+        if (charCode === clientSettings.BackslashCharCode) {
+          let slashEnd = cursor + clientSettings.One;
+          while (
+            slashEnd < afterDataUriScrub.length &&
+            afterDataUriScrub.charCodeAt(slashEnd) === clientSettings.BackslashCharCode
+          ) {
+            slashEnd += clientSettings.One;
+          }
+          if (
+            slashEnd === afterDataUriScrub.length ||
+            afterDataUriScrub.charCodeAt(slashEnd) === clientSettings.QuoteCharCode
+          ) {
+            resumeIndex = slashEnd < afterDataUriScrub.length
+              ? slashEnd + clientSettings.One
+              : afterDataUriScrub.length;
+            break;
+          }
+          cursor = slashEnd + clientSettings.One;
+        } else {
+          cursor += clientSettings.One;
+        }
+      }
+      if (cursor === afterDataUriScrub.length) {
+        resumeIndex = afterDataUriScrub.length;
+      }
+      if (cursor > valueStart) {
+        b64Chunks.push(
+          afterDataUriScrub.slice(b64CopiedUpTo, valueStart),
+          clientSettings.ImageDataUriRedacted,
+        );
+        b64CopiedUpTo = cursor;
+        b64HeaderRegex.lastIndex = resumeIndex;
+      }
+      b64Match = b64HeaderRegex.exec(afterDataUriScrub);
+    }
+    if (b64Chunks.length === clientSettings.Zero) {
+      return afterDataUriScrub;
+    }
+    return `${b64Chunks.join(clientSettings.EmptyText)}${afterDataUriScrub.slice(b64CopiedUpTo)}`;
+  }
+
+  /**
+   * @param {{stage: string, campaignId: string | null, logContext: Readonly<{runId: string | null, turnSeq: number | null, action: string | null, characterName: string | null, campaignTitle: string | null}>, sampling: Readonly<{temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string | null, maxTokens: number | null}>, model: string, apiKey: string, payload: {messages: readonly {role: string, content: string | readonly object[]}[]}}} preparedLog
+   * @param {number} httpStatus
+   * @param {string} scrubbedBodyText
+   * @param {number} attempt
+   * @param {number} attemptStartedAt
+   * @param {string | null} responseProvider
+   * @param {AbortSignal | null} signal
+   * @param {string} apiKey
+   * @returns {never}
+   * @throws {Error}
+   */
+  #throwLoggedImageHttpError(
+    preparedLog,
+    httpStatus,
+    scrubbedBodyText,
+    attempt,
+    attemptStartedAt,
+    responseProvider,
+    signal,
+    apiKey,
+  ) {
+    const durationMs = Math.max(OpenRouterClient.Settings.Zero, Date.now() - attemptStartedAt);
+    this.#logBody(
+      preparedLog,
+      httpStatus,
+      scrubbedBodyText,
+      attempt,
+      attemptStartedAt,
+      responseProvider,
+    );
+    const httpError = this.#createHttpError(httpStatus, scrubbedBodyText, signal, apiKey);
+    if (httpError.isContentRefusal === true) {
+      httpError.statusCode = OpenRouterClient.Settings.HttpUnprocessableEntity;
+    }
+    this.#logImageResponse(preparedLog, {
+      attempt,
+      durationMs,
+      status: httpStatus,
+      provider: responseProvider,
+      errorMessage: httpError.message,
+    });
+    throw httpError;
+  }
+
+  /**
+   * @param {AbortSignal | null} signal
+   * @param {{logContext: Readonly<{action: string | null}>, model: string, apiKey: string}} preparedLog
+   * @param {number} attempt
+   * @param {number} attemptStartedAt
+   * @param {number} status
+   * @param {string | null} provider
+   * @returns {void}
+   * @throws {AbortError}
+   */
+  #throwIfImageAborted(signal, preparedLog, attempt, attemptStartedAt, status, provider) {
+    if (signal?.aborted) {
+      this.#logImageResponse(preparedLog, {
+        attempt,
+        durationMs: Math.max(OpenRouterClient.Settings.Zero, Date.now() - attemptStartedAt),
+        status,
+        provider,
+        errorMessage: AbortError.Settings.RequestMessage,
+      });
+      AbortError.throwIfAborted(signal, AbortError.Settings.RequestMessage);
+    }
+  }
+
+  /**
+   * @param {{logContext: Readonly<{action: string | null}>, model: string, apiKey: string}} preparedLog
+   * @param {{attempt: number, durationMs: number, status?: number | null, provider?: string | null, mimeType?: string | null, bytes?: number | null, errorMessage?: string | null}} details
+   * @returns {void}
+   */
+  #logImageResponse(
+    preparedLog,
+    {
+      attempt,
+      durationMs,
+      status = null,
+      provider = null,
+      mimeType = null,
+      bytes = null,
+      errorMessage = null,
+    },
+  ) {
+    if (this.#serverLog === null) {
+      return;
+    }
+    const clientSettings = OpenRouterClient.Settings;
+    const redactedProvider = provider === null ? null : this.#redactSecret(provider, preparedLog.apiKey);
+    if (errorMessage !== null) {
+      this.#serverLog.warn(clientSettings.LogScopeImageResponse, {
+        action: preparedLog.logContext.action,
+        model: preparedLog.model,
+        attempt,
+        status,
+        provider: redactedProvider,
+        durationMs,
+        error: this.#redactSecret(this.#scrubImagePayloads(errorMessage), preparedLog.apiKey),
+      });
+      return;
+    }
+    if (typeof this.#serverLog.info === clientSettings.FunctionType) {
+      this.#serverLog.info(clientSettings.LogScopeImageResponse, {
+        action: preparedLog.logContext.action,
+        model: preparedLog.model,
+        attempt,
+        status,
+        provider: redactedProvider,
+        durationMs,
+        mimeType,
+        bytes,
+      });
+    }
   }
 
   /**
@@ -1904,14 +2299,16 @@ export class OpenRouterClient {
    * @param {string} bodyText
    * @param {number} attempt
    * @param {number} attemptStartedAt
+   * @param {string | null} [provider]
    * @returns {void}
    */
-  #logBody(prepared, httpStatus, bodyText, attempt, attemptStartedAt) {
+  #logBody(prepared, httpStatus, bodyText, attempt, attemptStartedAt, provider = null) {
     this.#logReply(prepared, {
       status: ReplyStatus.http(httpStatus),
       attempt,
       durationMs: Math.max(OpenRouterClient.Settings.Zero, Date.now() - attemptStartedAt),
       text: bodyText,
+      provider,
     });
   }
 

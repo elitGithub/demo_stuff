@@ -160,7 +160,7 @@ export class ReplyLog {
   }
 
   /**
-   * @param {{stage: string, campaignId?: string | null, campaignTitle?: string | null, runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, model: string, sampling?: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string | null, maxTokens: number | null} | null, status: string, finishReason?: string | null, attempt?: number | null, durationMs?: number | null, usage?: {promptTokens: number, completionTokens: number, costUsd: number | null} | null, reply?: string, reasoning?: string | null, reasoningTokens?: number | null, provider?: string | null, errorMessage?: string | null, requestMessages?: readonly {role: string, content: string}[] | null}} record
+   * @param {{stage: string, campaignId?: string | null, campaignTitle?: string | null, runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, model: string, sampling?: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string | null, maxTokens: number | null} | null, status: string, finishReason?: string | null, attempt?: number | null, durationMs?: number | null, usage?: {promptTokens: number, completionTokens: number, costUsd: number | null} | null, reply?: string, reasoning?: string | null, reasoningTokens?: number | null, provider?: string | null, providerOptions?: Record<string, Record<string, string | number>> | null, errorMessage?: string | null, requestMessages?: readonly {role: string, content: string}[] | null}} [record]
    * @returns {void}
    */
   append(record = {}) {
@@ -184,6 +184,7 @@ export class ReplyLog {
       reasoning = null,
       reasoningTokens = null,
       provider = null,
+      providerOptions = null,
       errorMessage = null,
       requestMessages = null,
     } = safeRecord;
@@ -211,6 +212,7 @@ export class ReplyLog {
         reasoning,
         reasoningTokens,
         provider,
+        providerOptions,
         errorMessage,
         requestMessages,
       };

@@ -33,7 +33,7 @@ const AvatarsSuite = Object.freeze({
   V13Version: 13,
   V14Version: 14,
   CacheVersionV2: 2,
-  CacheVersionV4: 4,
+  CacheVersionV6: 6,
   FillByte: 0x41,
   MethodGet: 'GET',
   MethodPut: 'PUT',
@@ -83,7 +83,9 @@ const AvatarsSuite = Object.freeze({
   StatusForbidden: 403,
   StatusNotFound: 404,
   StatusPayloadTooLarge: 413,
+  StatusUnprocessable: 422,
   StatusTooManyRequests: 429,
+  StatusBadGateway: 502,
   StatusServiceUnavailable: 503,
   ApiKeyValue: 'sk-test-avatar-key-999',
   ImageOnlyModel: 'provider/image-only',
@@ -113,21 +115,22 @@ const AvatarsSuite = Object.freeze({
   CompletionCostPerMillion: 0.2,
   EndpointProviderName: 'primary',
   NotFoundBody: 'not found',
-  FinishReasonStop: 'stop',
-  PartTypeImageUrl: 'image_url',
-  RoleUser: 'user',
-  RefusalMessage: 'Cannot render requested subject.',
-  PlainTextReply: 'I am only a text assistant.',
+  ModalitiesKey: 'modalities',
+  RefusalMessage: 'Your request was rejected by our safety moderation system.',
   SvgMarkup: '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
   HtmlMarkup: '<html><body>nope</body></html>',
   CorruptBase64: 'not!valid!base64==',
   BadPadBase64: 'YWJj=',
   NonCanonicalJpegBase64: '/9j/AB==',
   NonCanonicalJpegDataUri: 'data:image/jpeg;base64,/9j/AB==',
+  LargePngTargetBytes: 3 * 1024 * 1024,
+  DataPngBase64Prefix: 'data:image/png;base64,',
+  StrictBase64RejectCases: Object.freeze(['====', 'A===', 'AB=C', '/9j/AB==']),
   JsonEscapedLeakSecretBase64: 'PHN2Zz5TRUNSRVRfQkFTRTY0X0xFQUs8L3N2Zz4=',
   JsonEscapedLeakPayloadTemplate: '{"error":{"message":"Upstream failure data:image\\/png;base64,PHN2Zz5TRUNSRVRfQkFTRTY0X0xFQUs8L3N2Zz4="}}',
-  JsonEscapedChoiceLeakTemplate: '{"choices":[{"message":{"images":[{"image_url":{"url":"data:image\\/png;base64,PHN2Zz5TRUNSRVRfQkFTRTY0X0xFQUs8L3N2Zz4="}}]}}]}',
+  JsonEscapedB64LeakTemplate: '{"error":{"message":"Upstream failure","metadata":{"raw":"{\\"data\\":[{\\"b64_json\\":\\"PHN2Zz5TRUNSRVRfQkFTRTY0X0xFQUs8L3N2Zz4=\\"}]}"}}}',
   DataImagePrefix: 'data:image/',
+  CreatedTimestamp: 1748372400,
   SpendIdPrefix: 'spend-',
   SsrfUrls: Object.freeze([
     'https://evil.example/avatar.png',
@@ -146,9 +149,11 @@ const AvatarsSuite = Object.freeze({
   NowMs: 1_780_000_000_000,
   LoopbackOriginPrefix: 'http://127.0.0.1:',
   EndpointTemplatePrefix: 'https://openrouter.ai/api/v1/models/',
+  ImageEndpointTemplatePrefix: 'https://openrouter.ai/api/v1/images/models/',
   EndpointTemplateSuffix: '/endpoints',
   CatalogUrl: 'https://openrouter.ai/api/v1/models',
-  ChatCompletionsPath: '/chat/completions',
+  ImagesCatalogUrl: 'https://openrouter.ai/api/v1/images/models',
+  ImagesPath: '/images',
   OpenRouterBaseUrl: 'https://openrouter.ai/api/v1',
   LlmRateLimit: 4,
   ApiRateLimit: 100,
@@ -384,6 +389,32 @@ describe('AvatarImage validation & SSRF guards', () => {
       RangeError,
     );
   });
+
+  it('decodes and parses a 3 MB PNG without call-stack overflow while rejecting malformed padding and non-canonical base64', () => {
+    const extraBytes = AvatarsSuite.LargePngTargetBytes - AvatarsSuite.PngHeaderBytes.length;
+    const largePngBytes = buildImageBytes(AvatarsSuite.MimePng, extraBytes);
+    assert.equal(largePngBytes.length, AvatarsSuite.LargePngTargetBytes);
+    const largePngBase64 = largePngBytes.toString(AvatarsSuite.Base64);
+
+    const decoded = AvatarImage.decodeAndValidate(AvatarsSuite.MimePng, largePngBase64, {
+      maxBytes: AvatarImage.Settings.MaxGeneratedBytes,
+    });
+    assert.equal(decoded.mimeType, AvatarsSuite.MimePng);
+    assert.equal(decoded.byteLength, AvatarsSuite.LargePngTargetBytes);
+    assert.equal(decoded.imageBlob.length, AvatarsSuite.LargePngTargetBytes);
+
+    const parsedUri = AvatarImage.parseDataUri(`${AvatarsSuite.DataPngBase64Prefix}${largePngBase64}`);
+    assert.equal(parsedUri.mimeType, AvatarsSuite.MimePng);
+    assert.equal(parsedUri.byteLength, AvatarsSuite.LargePngTargetBytes);
+    assert.equal(parsedUri.dataBase64, largePngBase64);
+
+    for (const invalidCandidate of AvatarsSuite.StrictBase64RejectCases) {
+      assert.throws(
+        () => AvatarImage.decodeAndValidate(AvatarsSuite.MimeJpeg, invalidCandidate),
+        (err) => err instanceof RangeError && err.statusCode === AvatarsSuite.StatusBadRequest,
+      );
+    }
+  });
 });
 
 describe('SchemaUpgrades v13 -> v14 & SqliteStore character avatars', () => {
@@ -585,8 +616,29 @@ describe('ModelCatalog v3 output_modalities & getModel', () => {
           ],
         }), { status: AvatarsSuite.StatusOk });
       }
+      if (url === AvatarsSuite.ImagesCatalogUrl) {
+        return new Response(JSON.stringify({
+          data: [
+            {
+              id: AvatarsSuite.ImageOnlyModel,
+              name: AvatarsSuite.ModelNameImageOnly,
+              architecture: { output_modalities: [AvatarsSuite.ModalityImagePadded, AvatarsSuite.ModalityImage] },
+            },
+            {
+              id: AvatarsSuite.MultimodalModel,
+              name: AvatarsSuite.ModelNameMultimodal,
+              architecture: { output_modalities: [AvatarsSuite.ModalityText, AvatarsSuite.ModalityImage] },
+            },
+          ],
+        }), { status: AvatarsSuite.StatusOk });
+      }
       if (url.startsWith(AvatarsSuite.EndpointTemplatePrefix) && url.endsWith(AvatarsSuite.EndpointTemplateSuffix)) {
         return new Response(JSON.stringify({ data: { endpoints: [{ name: AvatarsSuite.EndpointProviderName }] } }), {
+          status: AvatarsSuite.StatusOk,
+        });
+      }
+      if (url.startsWith(AvatarsSuite.ImageEndpointTemplatePrefix) && url.endsWith(AvatarsSuite.EndpointTemplateSuffix)) {
+        return new Response(JSON.stringify({ endpoints: [{ provider_slug: AvatarsSuite.EndpointProviderName }] }), {
           status: AvatarsSuite.StatusOk,
         });
       }
@@ -621,7 +673,7 @@ describe('ModelCatalog v3 output_modalities & getModel', () => {
     assert.equal(textOnlyEntry.isImageOnly, false);
 
     const writtenCache = JSON.parse(fs.readFileSync(cachePath, AvatarsSuite.Utf8));
-    assert.equal(writtenCache.version, AvatarsSuite.CacheVersionV4);
+    assert.equal(writtenCache.version, AvatarsSuite.CacheVersionV6);
 
     const hydratedCatalog = new ModelCatalog({
       cachePath,
@@ -639,31 +691,31 @@ describe('ModelCatalog v3 output_modalities & getModel', () => {
 });
 
 describe('OpenRouterClient.generateImage', () => {
-  it('posts chat/completions with modalities, parses images & content parts, records Muse spend, and never logs base64', async (testContext) => {
+  it('posts /images without modalities, parses b64_json responses, records Muse spend, and never logs base64', async (testContext) => {
     const tempDir = createTempDir(testContext);
     const logDir = path.join(tempDir, AvatarsSuite.ReplyLogsDir);
     const replyLog = new ReplyLog({ logDir });
     const spendRecords = [];
     const sentPayloads = [];
-    const webpDataUri = buildDataUri(AvatarsSuite.MimeWebp, AvatarsSuite.WebpPaddingBytes);
-    const pngDataUri = buildDataUri(AvatarsSuite.MimePng, AvatarsSuite.PngPaddingBytes);
-    const jpegDataUri = buildDataUri(AvatarsSuite.MimeJpeg, AvatarsSuite.JpegPaddingBytes);
+    const webpBase64 = buildImageBytes(AvatarsSuite.MimeWebp, AvatarsSuite.WebpPaddingBytes).toString(AvatarsSuite.Base64);
+    const pngBase64 = buildImageBytes(AvatarsSuite.MimePng, AvatarsSuite.PngPaddingBytes).toString(AvatarsSuite.Base64);
+    const jpegBase64 = buildImageBytes(AvatarsSuite.MimeJpeg, AvatarsSuite.JpegPaddingBytes).toString(AvatarsSuite.Base64);
 
     let callIndex = AvatarsSuite.Zero;
     const responsePayloads = [
       {
-        choices: [{ message: { images: [{ image_url: { url: webpDataUri } }] }, finish_reason: AvatarsSuite.FinishReasonStop }],
+        created: AvatarsSuite.CreatedTimestamp,
+        data: [{ b64_json: webpBase64, media_type: AvatarsSuite.MimeWebp }],
         usage: { prompt_tokens: AvatarsSuite.PromptTokens, completion_tokens: AvatarsSuite.CompletionTokens, cost: AvatarsSuite.CostUsd },
       },
       {
-        choices: [{ message: { images: [{ url: pngDataUri }] }, finish_reason: AvatarsSuite.FinishReasonStop }],
+        created: AvatarsSuite.CreatedTimestamp,
+        data: [{ b64_json: pngBase64 }],
         usage: { prompt_tokens: AvatarsSuite.PromptTokens, completion_tokens: AvatarsSuite.CompletionTokens, cost: AvatarsSuite.CostUsd },
       },
       {
-        choices: [{
-          message: { content: [{ type: AvatarsSuite.PartTypeImageUrl, image_url: { url: jpegDataUri } }] },
-          finish_reason: AvatarsSuite.FinishReasonStop,
-        }],
+        created: AvatarsSuite.CreatedTimestamp,
+        data: [{ b64_json: jpegBase64, media_type: AvatarsSuite.MimeJpeg }],
         usage: { prompt_tokens: AvatarsSuite.PromptTokens, completion_tokens: AvatarsSuite.CompletionTokens, cost: AvatarsSuite.CostUsd },
       },
     ];
@@ -677,7 +729,7 @@ describe('OpenRouterClient.generateImage', () => {
         return { id: `${AvatarsSuite.SpendIdPrefix}${spendRecords.length}` };
       },
       fetchImpl: async (url, init) => {
-        assert.equal(url, `${AvatarsSuite.OpenRouterBaseUrl}${AvatarsSuite.ChatCompletionsPath}`);
+        assert.equal(url, `${AvatarsSuite.OpenRouterBaseUrl}${AvatarsSuite.ImagesPath}`);
         sentPayloads.push(JSON.parse(init.body));
         const body = responsePayloads[callIndex];
         callIndex += AvatarsSuite.One;
@@ -688,31 +740,30 @@ describe('OpenRouterClient.generateImage', () => {
     const firstResult = await client.generateImage({
       model: AvatarsSuite.ImageOnlyModel,
       prompt: AvatarsSuite.PromptText,
-      modalities: [AvatarsSuite.ModalityImage],
       campaignId: AvatarsSuite.CampaignIdOne,
     });
     assert.equal(firstResult.mimeType, AvatarsSuite.MimeWebp);
+    assert.equal(firstResult.dataBase64, webpBase64);
     assert.deepEqual(sentPayloads[AvatarsSuite.Zero], {
       model: AvatarsSuite.ImageOnlyModel,
-      messages: [{ role: AvatarsSuite.RoleUser, content: AvatarsSuite.PromptText }],
-      modalities: [AvatarsSuite.ModalityImage],
-      image_config: { aspect_ratio: AvatarsSuite.AspectRatioSquare },
-      stream: false,
+      prompt: AvatarsSuite.PromptText,
+      aspect_ratio: AvatarsSuite.AspectRatioSquare,
     });
+    assert.equal(Object.hasOwn(sentPayloads[AvatarsSuite.Zero], AvatarsSuite.ModalitiesKey), false);
 
     const secondResult = await client.generateImage({
       model: AvatarsSuite.MultimodalModel,
       prompt: AvatarsSuite.PromptText,
-      modalities: [AvatarsSuite.ModalityImage, AvatarsSuite.ModalityText],
     });
     assert.equal(secondResult.mimeType, AvatarsSuite.MimePng);
+    assert.equal(secondResult.dataBase64, pngBase64);
 
     const thirdResult = await client.generateImage({
       model: AvatarsSuite.MultimodalModel,
       prompt: AvatarsSuite.PromptText,
-      modalities: [AvatarsSuite.ModalityImage, AvatarsSuite.ModalityText],
     });
     assert.equal(thirdResult.mimeType, AvatarsSuite.MimeJpeg);
+    assert.equal(thirdResult.dataBase64, jpegBase64);
 
     assert.equal(spendRecords.length, AvatarsSuite.Three);
     assert.equal(spendRecords[AvatarsSuite.Zero].stage, SpendStage.Muse);
@@ -723,13 +774,12 @@ describe('OpenRouterClient.generateImage', () => {
     const logContents = readAllLogContents(logDir);
     assert.equal(logContents.includes(ReplyLogAction.GenerateAvatar), true);
     assert.equal(logContents.includes(AvatarsSuite.DataImagePrefix), false);
-    assert.equal(
-      logContents.includes(buildImageBytes(AvatarsSuite.MimeWebp, AvatarsSuite.WebpPaddingBytes).toString(AvatarsSuite.Base64)),
-      false,
-    );
+    assert.equal(logContents.includes(webpBase64), false);
+    assert.equal(logContents.includes(pngBase64), false);
+    assert.equal(logContents.includes(jpegBase64), false);
   });
 
-  it('throws non-retryable error on refusal or missing/SSRF image and scrubs base64 from error logs', async (testContext) => {
+  it('throws non-retryable error on moderation refusal or missing/url-only image and scrubs base64 from error logs', async (testContext) => {
     const tempDir = createTempDir(testContext);
     const logDir = path.join(tempDir, AvatarsSuite.ReplyLogsErrorsDir);
     const replyLog = new ReplyLog({ logDir });
@@ -744,21 +794,24 @@ describe('OpenRouterClient.generateImage', () => {
       fetchImpl: async () => {
         if (mode === AvatarsSuite.Zero) {
           return new Response(JSON.stringify({
-            choices: [{ message: { refusal: AvatarsSuite.RefusalMessage }, finish_reason: AvatarsSuite.FinishReasonStop }],
-          }), { status: AvatarsSuite.StatusOk });
+            error: { code: AvatarsSuite.StatusBadRequest, message: AvatarsSuite.RefusalMessage },
+          }), { status: AvatarsSuite.StatusBadRequest });
         }
         if (mode === AvatarsSuite.One) {
           return new Response(JSON.stringify({
-            choices: [{ message: { content: AvatarsSuite.PlainTextReply }, finish_reason: AvatarsSuite.FinishReasonStop }],
+            created: AvatarsSuite.CreatedTimestamp,
+            data: [],
           }), { status: AvatarsSuite.StatusOk });
         }
         if (mode === AvatarsSuite.Two) {
           return new Response(JSON.stringify({
-            choices: [{ message: { images: [{ image_url: { url: AvatarsSuite.SsrfUrls[AvatarsSuite.Zero] } }] } }],
+            created: AvatarsSuite.CreatedTimestamp,
+            data: [{ url: AvatarsSuite.SsrfUrls[AvatarsSuite.Zero] }],
           }), { status: AvatarsSuite.StatusOk });
         }
         return new Response(JSON.stringify({
           error: { message: `${AvatarsSuite.RefusalMessage} ${leakedDataUri}` },
+          data: [{ b64_json: leakedPayloadBase64 }],
         }), { status: AvatarsSuite.StatusBadRequest });
       },
     });
@@ -767,9 +820,12 @@ describe('OpenRouterClient.generateImage', () => {
       () => client.generateImage({
         model: AvatarsSuite.MultimodalModel,
         prompt: AvatarsSuite.PromptText,
-        modalities: [AvatarsSuite.ModalityImage, AvatarsSuite.ModalityText],
       }),
-      (err) => err.retryable === false && err.message.includes(AvatarsSuite.RefusalMessage),
+      (err) =>
+        err.retryable === false &&
+        err.statusCode === AvatarsSuite.StatusUnprocessable &&
+        err.isContentRefusal === true &&
+        err.message.includes(AvatarsSuite.RefusalMessage),
     );
 
     mode = AvatarsSuite.One;
@@ -777,9 +833,8 @@ describe('OpenRouterClient.generateImage', () => {
       () => client.generateImage({
         model: AvatarsSuite.MultimodalModel,
         prompt: AvatarsSuite.PromptText,
-        modalities: [AvatarsSuite.ModalityImage, AvatarsSuite.ModalityText],
       }),
-      (err) => err.retryable === false && err.message.includes(AvatarsSuite.PlainTextReply),
+      (err) => err.retryable === false && err.statusCode === AvatarsSuite.StatusBadGateway,
     );
 
     mode = AvatarsSuite.Two;
@@ -787,9 +842,8 @@ describe('OpenRouterClient.generateImage', () => {
       () => client.generateImage({
         model: AvatarsSuite.MultimodalModel,
         prompt: AvatarsSuite.PromptText,
-        modalities: [AvatarsSuite.ModalityImage, AvatarsSuite.ModalityText],
       }),
-      (err) => err.retryable === false,
+      (err) => err.retryable === false && err.statusCode === AvatarsSuite.StatusBadGateway,
     );
 
     mode = AvatarsSuite.Three;
@@ -797,7 +851,6 @@ describe('OpenRouterClient.generateImage', () => {
       () => client.generateImage({
         model: AvatarsSuite.MultimodalModel,
         prompt: AvatarsSuite.PromptText,
-        modalities: [AvatarsSuite.ModalityImage, AvatarsSuite.ModalityText],
       }),
     );
 
@@ -805,7 +858,7 @@ describe('OpenRouterClient.generateImage', () => {
     assert.equal(logContents.includes(leakedPayloadBase64), false);
   });
 
-  it('scrubs JSON-escaped data:image\\/ URIs in both error responses and invalid image responses from ReplyLog', async (testContext) => {
+  it('scrubs JSON-escaped data:image\\/ URIs and b64_json values in error responses from ReplyLog', async (testContext) => {
     const tempDir = createTempDir(testContext);
     const logDir = path.join(tempDir, AvatarsSuite.ReplyLogsEscapedDir);
     const replyLog = new ReplyLog({ logDir });
@@ -821,8 +874,8 @@ describe('OpenRouterClient.generateImage', () => {
             status: AvatarsSuite.StatusBadRequest,
           });
         }
-        return new Response(AvatarsSuite.JsonEscapedChoiceLeakTemplate, {
-          status: AvatarsSuite.StatusOk,
+        return new Response(AvatarsSuite.JsonEscapedB64LeakTemplate, {
+          status: AvatarsSuite.StatusBadGateway,
         });
       },
     });
@@ -830,7 +883,6 @@ describe('OpenRouterClient.generateImage', () => {
     await assert.rejects(() => client.generateImage({
       model: AvatarsSuite.MultimodalModel,
       prompt: AvatarsSuite.PromptText,
-      modalities: [AvatarsSuite.ModalityImage, AvatarsSuite.ModalityText],
     }));
 
     mode = AvatarsSuite.One;
@@ -838,13 +890,17 @@ describe('OpenRouterClient.generateImage', () => {
       () => client.generateImage({
         model: AvatarsSuite.MultimodalModel,
         prompt: AvatarsSuite.PromptText,
-        modalities: [AvatarsSuite.ModalityImage, AvatarsSuite.ModalityText],
       }),
-      (err) => err.retryable === false,
+      (err) => err.status === AvatarsSuite.StatusBadGateway,
     );
 
     const logContents = readAllLogContents(logDir);
     assert.equal(logContents.includes(AvatarsSuite.JsonEscapedLeakSecretBase64), false);
+    assert.equal(logContents.includes(OpenRouterClient.Settings.ImageDataUriRedacted), true);
+    const logRecords = logContents.trim().split(AvatarsSuite.Newline).map((line) => JSON.parse(line));
+    assert.equal(logRecords.length, AvatarsSuite.Two);
+    assert.equal(logRecords[AvatarsSuite.Zero].reply.includes(OpenRouterClient.Settings.ImageDataUriRedacted), true);
+    assert.equal(logRecords[AvatarsSuite.One].reply.includes(OpenRouterClient.Settings.ImageDataUriRedacted), true);
   });
 });
 
@@ -856,7 +912,7 @@ describe('Router avatar endpoints, CSP, rate limiting, and WorldsApi', () => {
     let activeApiKey = AvatarsSuite.ApiKeyValue;
     WorldsConfig.writeSecrets(config.secretsPath, { openRouterApiKey: activeApiKey });
     const recordedGenerateCalls = [];
-    const pngDataUri = buildDataUri(AvatarsSuite.MimePng, AvatarsSuite.PngPaddingBytes);
+    const pngBase64 = buildImageBytes(AvatarsSuite.MimePng, AvatarsSuite.PngPaddingBytes).toString(AvatarsSuite.Base64);
     const webpBytes = buildImageBytes(AvatarsSuite.MimeWebp, AvatarsSuite.WebpPaddingBytes);
 
     const modelCatalog = new ModelCatalog({
@@ -875,6 +931,22 @@ describe('Router avatar endpoints, CSP, rate limiting, and WorldsApi', () => {
             ],
           }), { status: AvatarsSuite.StatusOk });
         }
+        if (url === AvatarsSuite.ImagesCatalogUrl) {
+          return new Response(JSON.stringify({
+            data: [
+              { id: AvatarsSuite.ImageOnlyModel, architecture: { output_modalities: [AvatarsSuite.ModalityImage] } },
+              {
+                id: AvatarsSuite.MultimodalModel,
+                architecture: { output_modalities: [AvatarsSuite.ModalityText, AvatarsSuite.ModalityImage] },
+              },
+            ],
+          }), { status: AvatarsSuite.StatusOk });
+        }
+        if (url.startsWith(AvatarsSuite.ImageEndpointTemplatePrefix)) {
+          return new Response(JSON.stringify({ endpoints: [{ provider_slug: AvatarsSuite.EndpointProviderName }] }), {
+            status: AvatarsSuite.StatusOk,
+          });
+        }
         return new Response(JSON.stringify({ data: { endpoints: [{ name: AvatarsSuite.EndpointProviderName }] } }), {
           status: AvatarsSuite.StatusOk,
         });
@@ -891,7 +963,8 @@ describe('Router avatar endpoints, CSP, rate limiting, and WorldsApi', () => {
         const body = JSON.parse(init.body);
         recordedGenerateCalls.push({ url, body });
         return new Response(JSON.stringify({
-          choices: [{ message: { images: [{ image_url: { url: pngDataUri } }] }, finish_reason: AvatarsSuite.FinishReasonStop }],
+          created: AvatarsSuite.CreatedTimestamp,
+          data: [{ b64_json: pngBase64, media_type: AvatarsSuite.MimePng }],
           usage: { prompt_tokens: AvatarsSuite.PromptTokens, completion_tokens: AvatarsSuite.CompletionTokens, cost: AvatarsSuite.CostUsd },
         }), { status: AvatarsSuite.StatusOk });
       },
@@ -1105,17 +1178,18 @@ describe('Router avatar endpoints, CSP, rate limiting, and WorldsApi', () => {
     assert.equal(generated.mimeType, AvatarsSuite.MimePng);
     assert.equal(generated.model, AvatarsSuite.ImageOnlyModel);
     assert.equal(generated.prompt, AvatarsSuite.PromptTextUpdated);
-    assert.deepEqual(recordedGenerateCalls[AvatarsSuite.Zero].body.modalities, [AvatarsSuite.ModalityImage]);
+    assert.equal(recordedGenerateCalls[AvatarsSuite.Zero].url.endsWith(AvatarsSuite.ImagesPath), true);
+    assert.equal(Object.hasOwn(recordedGenerateCalls[AvatarsSuite.Zero].body, AvatarsSuite.ModalitiesKey), false);
+    assert.equal(recordedGenerateCalls[AvatarsSuite.Zero].body.prompt, AvatarsSuite.PromptTextUpdated);
 
     const generatedMultimodal = await api.generateCharacterAvatar(campOne.id, charOne.id, {
       model: AvatarsSuite.MultimodalModel,
       prompt: AvatarsSuite.PromptTextUpdated,
     });
     assert.equal(generatedMultimodal.mimeType, AvatarsSuite.MimePng);
-    assert.deepEqual(
-      recordedGenerateCalls[AvatarsSuite.One].body.modalities,
-      [AvatarsSuite.ModalityImage, AvatarsSuite.ModalityText],
-    );
+    assert.equal(recordedGenerateCalls[AvatarsSuite.One].url.endsWith(AvatarsSuite.ImagesPath), true);
+    assert.equal(Object.hasOwn(recordedGenerateCalls[AvatarsSuite.One].body, AvatarsSuite.ModalitiesKey), false);
+    assert.equal(recordedGenerateCalls[AvatarsSuite.One].body.aspect_ratio, AvatarsSuite.AspectRatioSquare);
 
     const storedAfterGenerate = store.getCharacterAvatar(campOne.id, charOne.id);
     assert.equal(storedAfterGenerate.mimeType, AvatarsSuite.MimeWebp);
@@ -1164,7 +1238,7 @@ describe('Router avatar endpoints, CSP, rate limiting, and WorldsApi', () => {
 
     const checkedEndpointUrls = [];
     testContext.mock.method(globalThis, 'fetch', async (url) => {
-      if (url === AvatarsSuite.CatalogUrl) {
+      if (url === AvatarsSuite.CatalogUrl || url === AvatarsSuite.ImagesCatalogUrl) {
         return new Response(JSON.stringify({ data: [] }), { status: AvatarsSuite.StatusOk });
       }
       checkedEndpointUrls.push(String(url));
@@ -1184,5 +1258,123 @@ describe('Router avatar endpoints, CSP, rate limiting, and WorldsApi', () => {
       ),
       true,
     );
+  });
+
+  it('forwards resolved providerOptions from settings and catalog on avatar generation, omitting provider for Meta and unknown models', async (testContext) => {
+    const waveThree = Object.freeze({
+      OpenAiModel: 'openai/gpt-image-2',
+      BflModel: 'black-forest-labs/flux.2-pro',
+      MuseModel: 'meta/muse-image-2',
+      UnknownModel: 'custom-vendor/unlisted-image-v1',
+      SlugOpenAi: 'openai',
+      SlugBfl: 'black-forest-labs',
+      SlugMeta: 'meta',
+      KeyModeration: 'moderation',
+      KeySafetyTolerance: 'safety_tolerance',
+      ModerationLow: 'low',
+      ToleranceFive: 5,
+      ProviderKey: 'provider',
+      HighRateLimit: 50,
+      Zero: 0,
+      One: 1,
+      Two: 2,
+      Three: 3,
+      CampaignTitle: 'Wave 3 Provider Options Campaign',
+      CharSlug: 'lyra-wave3',
+      CharName: 'Lyra Wave3',
+    });
+    const tempDir = createTempDir(testContext);
+    const config = createTestConfig(tempDir, AvatarsSuite.LocalCfgDirName, AvatarsSuite.ApiKeyValue);
+    const pngBase64 = buildImageBytes(AvatarsSuite.MimePng, AvatarsSuite.PngPaddingBytes).toString(AvatarsSuite.Base64);
+
+    const modelCatalog = new ModelCatalog({
+      cachePath: path.join(tempDir, AvatarsSuite.ModelCacheFileName),
+      fetchImpl: async (url) => {
+        if (url === AvatarsSuite.CatalogUrl) {
+          return new Response(JSON.stringify({ data: [] }), { status: AvatarsSuite.StatusOk });
+        }
+        if (url === AvatarsSuite.ImagesCatalogUrl) {
+          return new Response(JSON.stringify({
+            data: [
+              { id: waveThree.OpenAiModel, architecture: { output_modalities: [AvatarsSuite.ModalityImage] } },
+              { id: waveThree.BflModel, architecture: { output_modalities: [AvatarsSuite.ModalityImage] } },
+              { id: waveThree.MuseModel, architecture: { output_modalities: [AvatarsSuite.ModalityImage] } },
+            ],
+          }), { status: AvatarsSuite.StatusOk });
+        }
+        if (url.includes(waveThree.OpenAiModel)) {
+          return new Response(JSON.stringify({
+            id: waveThree.OpenAiModel,
+            endpoints: [{ provider_slug: waveThree.SlugOpenAi, allowed_passthrough_parameters: [waveThree.KeyModeration] }],
+          }), { status: AvatarsSuite.StatusOk });
+        }
+        if (url.includes(waveThree.BflModel)) {
+          return new Response(JSON.stringify({
+            id: waveThree.BflModel,
+            endpoints: [{ provider_slug: waveThree.SlugBfl, allowed_passthrough_parameters: [waveThree.KeySafetyTolerance] }],
+          }), { status: AvatarsSuite.StatusOk });
+        }
+        return new Response(JSON.stringify({
+          id: waveThree.MuseModel,
+          endpoints: [{ provider_slug: waveThree.SlugMeta, allowed_passthrough_parameters: [] }],
+        }), { status: AvatarsSuite.StatusOk });
+      },
+    });
+    await modelCatalog.listModels();
+
+    const store = new SqliteStore(config.dbPath);
+    store.updateSettings({
+      imageModeration: waveThree.ModerationLow,
+      imageSafetyTolerance: waveThree.ToleranceFive,
+    });
+    const recordedBodies = [];
+    const client = new OpenRouterClient({
+      apiKeyProvider: () => AvatarsSuite.ApiKeyValue,
+      retryOptions: { delaysMs: [] },
+      fetchImpl: async (url, init) => {
+        recordedBodies.push(JSON.parse(init.body));
+        return new Response(JSON.stringify({
+          created: AvatarsSuite.CreatedTimestamp,
+          data: [{ b64_json: pngBase64, media_type: AvatarsSuite.MimePng }],
+        }), { status: AvatarsSuite.StatusOk });
+      },
+    });
+
+    const server = await WorldsServer.create({
+      config,
+      store,
+      client,
+      modelCatalog,
+      rateLimiter: new RateLimiter({ apiLimit: waveThree.HighRateLimit, llmLimit: waveThree.HighRateLimit }),
+    });
+    testContext.after(async () => {
+      await server.stop();
+    });
+    const started = await server.start();
+    const api = new WorldsApi({
+      baseUrl: started.url,
+      csrfToken: started.csrfToken,
+      fetchImpl: (url, init = {}) => fetch(url, {
+        ...init,
+        headers: { ...(init.headers ?? {}), [AvatarsSuite.HeaderOrigin]: started.url },
+      }),
+    });
+
+    const camp = store.createCampaign({ title: waveThree.CampaignTitle });
+    const char = store.createCharacter(camp.id, { slug: waveThree.CharSlug, name: waveThree.CharName });
+
+    await api.generateCharacterAvatar(camp.id, char.id, { model: waveThree.OpenAiModel, prompt: AvatarsSuite.PromptText });
+    await api.generateCharacterAvatar(camp.id, char.id, { model: waveThree.BflModel, prompt: AvatarsSuite.PromptText });
+    await api.generateCharacterAvatar(camp.id, char.id, { model: waveThree.MuseModel, prompt: AvatarsSuite.PromptText });
+    await api.generateCharacterAvatar(camp.id, char.id, { model: waveThree.UnknownModel, prompt: AvatarsSuite.PromptText });
+
+    assert.deepEqual(recordedBodies[waveThree.Zero].provider, {
+      options: { [waveThree.SlugOpenAi]: { [waveThree.KeyModeration]: waveThree.ModerationLow } },
+    });
+    assert.deepEqual(recordedBodies[waveThree.One].provider, {
+      options: { [waveThree.SlugBfl]: { [waveThree.KeySafetyTolerance]: waveThree.ToleranceFive } },
+    });
+    assert.equal(Object.hasOwn(recordedBodies[waveThree.Two], waveThree.ProviderKey), false);
+    assert.equal(Object.hasOwn(recordedBodies[waveThree.Three], waveThree.ProviderKey), false);
   });
 });

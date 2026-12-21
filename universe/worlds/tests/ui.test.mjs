@@ -20,6 +20,7 @@ import { ComposerBar } from '../public/components/ComposerBar.mjs';
 import { ConfirmModal } from '../public/components/ConfirmModal.mjs';
 import { EncountersTab } from '../public/components/EncountersTab.mjs';
 import { GlossaryTab } from '../public/components/GlossaryTab.mjs';
+import { ImageProviderOptionView } from '../public/components/ImageProviderOptionView.mjs';
 import { InspectorDrawer } from '../public/components/InspectorDrawer.mjs';
 import { LorebookSection } from '../public/components/LorebookSection.mjs';
 import { ModelCatalogView } from '../public/components/ModelCatalogView.mjs';
@@ -1675,6 +1676,7 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
       'components/ErrorText.mjs',
       'components/FocusKeeper.mjs',
       'components/GlossaryTab.mjs',
+      'components/ImageProviderOptionView.mjs',
       'components/InspectorDrawer.mjs',
       'components/ItemsSubTab.mjs',
       'components/LibraryView.mjs',
@@ -42990,7 +42992,7 @@ describe(SCENE_IMAGE_TASK3_UI_SUITE.SuiteName, () => {
       modalRoot.querySelector(suite.Selector.RefsCount).textContent,
       `${suite.Four}${suite.SlashSep}${suite.Eight}${suite.RefsSelectedSuffix}`,
     );
-    assert.equal(modalRoot.querySelector(suite.Selector.RefsSoftHint), null);
+    assert.equal(modalRoot.querySelector(suite.Selector.RefsSoftHint).hidden, true);
 
     const fifthBox = modalRoot.querySelector(`${suite.Selector.RefCheckboxPrefix}${suite.PlayerCharId}`);
     assert.equal(fifthBox.disabled, false);
@@ -43002,6 +43004,7 @@ describe(SCENE_IMAGE_TASK3_UI_SUITE.SuiteName, () => {
     );
     const softHint = modalRoot.querySelector(suite.Selector.RefsSoftHint);
     assert.notEqual(softHint, null);
+    assert.equal(softHint.hidden, false);
     assert.equal(softHint.textContent, suite.SoftHintCopy);
 
     const uncheckFifthBox = modalRoot.querySelector(`${suite.Selector.RefCheckboxPrefix}${suite.PlayerCharId}`);
@@ -43011,7 +43014,7 @@ describe(SCENE_IMAGE_TASK3_UI_SUITE.SuiteName, () => {
       modalRoot.querySelector(suite.Selector.RefsCount).textContent,
       `${suite.Four}${suite.SlashSep}${suite.Eight}${suite.RefsSelectedSuffix}`,
     );
-    assert.equal(modalRoot.querySelector(suite.Selector.RefsSoftHint), null);
+    assert.equal(modalRoot.querySelector(suite.Selector.RefsSoftHint).hidden, true);
 
     const tenPartyChars = [
       {
@@ -43200,6 +43203,257 @@ describe(SCENE_IMAGE_TASK3_UI_SUITE.SuiteName, () => {
       suite.RecurringCharNames[suite.Zero],
       suite.ServerOnlyCharName,
     ]);
+  });
+
+  it('Images API Wave 2: renders [Refs N] badges, excludes image-only models from text pickers, and enforces live reference cap in SceneImageModal', async () => {
+    const suite = SCENE_IMAGE_TASK3_UI_SUITE;
+    const waveTwo = Object.freeze({
+      MuseImageId: 'meta/muse-image-2',
+      GeminiImageId: 'google/gemini-2.5-flash-image',
+      TextOnlyImageId: 'black-forest-labs/flux-1.1-pro',
+      UnknownModelId: 'custom-vendor/unlisted-image',
+      MaxTen: 10,
+      MaxThree: 3,
+      BadgeRefsTen: '[Refs 10]',
+      BadgeRefsThree: '[Refs 3]',
+      BadgeTextOnly: '[Text-only]',
+      ImageModelSelect: '#scene-image-model-select',
+      RefsDroppedNotice: '#scene-image-refs-dropped-notice',
+      NoticeSwitchThree: `Unchecked to fit this model's limit of 3: ${suite.CharNames[suite.Zero]}, ${suite.CharNames[suite.Three]}.`,
+      NoticePrevShot: `Unchecked to fit this model's limit of 3: ${suite.CharNames[suite.Two]}.`,
+      CountFiveOfEight: `5 / 8${suite.RefsSelectedSuffix}`,
+      CountThreeOfThree: `3 / 3${suite.RefsSelectedSuffix}`,
+      CountTwoOfTwo: `2 / 2${suite.RefsSelectedSuffix}`,
+      CountTwoOfThree: `2 / 3${suite.RefsSelectedSuffix}`,
+      CountThreeOfEight: `3 / 8${suite.RefsSelectedSuffix}`,
+      UnknownNoticeCopy: 'Model not in local catalog: reference-image capability is unverified.',
+      TextOnlyNoticeCopy: 'Selected model is [Text-only]: character and previous-shot reference images will be skipped on render.',
+    });
+
+    const catalog = {
+      fetchedAt: suite.UpdatedAtOne,
+      openrouter: [
+        {
+          id: suite.MuseModel,
+          name: suite.MuseModel,
+          supportsImageOutput: false,
+          supportsImageInput: false,
+          isImageOnly: false,
+          maxReferenceImages: null,
+        },
+        {
+          id: waveTwo.MuseImageId,
+          name: waveTwo.MuseImageId,
+          supportsImageOutput: true,
+          supportsImageInput: true,
+          isImageOnly: true,
+          maxReferenceImages: waveTwo.MaxTen,
+        },
+        {
+          id: waveTwo.GeminiImageId,
+          name: waveTwo.GeminiImageId,
+          supportsImageOutput: true,
+          supportsImageInput: true,
+          isImageOnly: false,
+          maxReferenceImages: waveTwo.MaxThree,
+        },
+        {
+          id: waveTwo.TextOnlyImageId,
+          name: waveTwo.TextOnlyImageId,
+          supportsImageOutput: true,
+          supportsImageInput: false,
+          isImageOnly: true,
+          maxReferenceImages: suite.Zero,
+        },
+      ],
+    };
+
+    const textMatches = ModelCatalogView.matchingModels(catalog, suite.Empty, { excludeImageOnly: true });
+    assert.deepEqual(
+      textMatches.map((entry) => entry.id),
+      [suite.MuseModel, waveTwo.GeminiImageId],
+    );
+    assert.equal(
+      ModelCatalogView.optionLabel(catalog.openrouter[suite.One], { includeInputRefBadge: true }),
+      `${waveTwo.MuseImageId} ${waveTwo.BadgeRefsTen}`,
+    );
+    assert.equal(
+      ModelCatalogView.optionLabel(catalog.openrouter[suite.Two], { includeInputRefBadge: true }),
+      `${waveTwo.GeminiImageId} ${waveTwo.BadgeRefsThree}`,
+    );
+    assert.equal(
+      ModelCatalogView.optionLabel(catalog.openrouter[suite.Three], { includeInputRefBadge: true }),
+      `${waveTwo.TextOnlyImageId} ${waveTwo.BadgeTextOnly}`,
+    );
+
+    const env = createAvatarFakeEnvironment({
+      webpSupported: true,
+      imageWidth: suite.LargeWidth,
+      imageHeight: suite.LargeHeight,
+    });
+    const shell = env.createRootShell();
+    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
+
+    const fiveCast = [
+      {
+        id: suite.CharIds[suite.Zero],
+        name: suite.CharNames[suite.Zero],
+        tier: suite.TierMain,
+        isPlayer: false,
+        archived: false,
+        hasAvatar: true,
+        avatarUpdatedAt: suite.UpdatedAtOne,
+      },
+      {
+        id: suite.CharIds[suite.One],
+        name: suite.CharNames[suite.One],
+        tier: suite.TierMain,
+        isPlayer: false,
+        archived: false,
+        hasAvatar: true,
+        avatarUpdatedAt: suite.UpdatedAtOne,
+      },
+      {
+        id: suite.CharIds[suite.Two],
+        name: suite.CharNames[suite.Two],
+        tier: suite.TierMain,
+        isPlayer: false,
+        archived: false,
+        hasAvatar: true,
+        avatarUpdatedAt: suite.UpdatedAtOne,
+      },
+      {
+        id: suite.CharIds[suite.Three],
+        name: suite.CharNames[suite.Three],
+        tier: suite.TierMain,
+        isPlayer: false,
+        archived: false,
+        hasAvatar: true,
+        avatarUpdatedAt: suite.UpdatedAtOne,
+      },
+      {
+        id: suite.PlayerCharId,
+        name: suite.PlayerCharName,
+        tier: suite.TierMain,
+        isPlayer: true,
+        archived: false,
+        hasAvatar: true,
+        avatarUpdatedAt: suite.UpdatedAtOne,
+      },
+    ];
+    const campaign = {
+      id: suite.CampaignId,
+      title: suite.Copy.CampaignTitle,
+      playerCharacterId: suite.PlayerCharId,
+      models: { muse: suite.MuseModel },
+      visualStyle: {
+        stylePreset: suite.PresetPainterly,
+        customStyle: suite.Empty,
+        aspectRatio: suite.Aspect16x9,
+      },
+      sceneState: {
+        sceneNumber: suite.One,
+        presentIds: fiveCast.map((character) => character.id),
+      },
+    };
+    const modalApi = {
+      characterAvatarUrl: (campaignId, characterId) => `/api/campaigns/${campaignId}/characters/${characterId}/avatar`,
+      sceneImageFileUrl: (campaignId, imageId) => `/api/campaigns/${campaignId}/scene-images/${imageId}/file`,
+    };
+    const modal = new SceneImageModal({
+      modalRoot,
+      documentRef: env.documentRef,
+      windowRef: env.windowRef,
+      api: modalApi,
+    });
+
+    modal.open({
+      campaign,
+      characters: fiveCast,
+      catalog,
+      settings: { sceneImageModel: waveTwo.MuseImageId },
+      previousSceneImage: {
+        id: suite.PrevImgId,
+        sceneNumber: suite.One,
+        updatedAt: suite.UpdatedAtOne,
+      },
+    });
+
+    for (const character of fiveCast) {
+      const box = modalRoot.querySelector(`${suite.Selector.RefCheckboxPrefix}${character.id}`);
+      box.checked = true;
+      await box.dispatchEvent(suite.Event.Change);
+    }
+    assert.equal(modalRoot.querySelector(suite.Selector.RefsCount).textContent, waveTwo.CountFiveOfEight);
+    assert.equal(modalRoot.querySelector(suite.Selector.RefsSoftHint).hidden, false);
+    assert.equal(modalRoot.querySelector(waveTwo.RefsDroppedNotice).hidden, true);
+
+    const modelSelect = modalRoot.querySelector(waveTwo.ImageModelSelect);
+    modelSelect.value = waveTwo.GeminiImageId;
+    await modelSelect.dispatchEvent(suite.Event.Change);
+
+    assert.equal(modalRoot.querySelector(suite.Selector.RefsCount).textContent, waveTwo.CountThreeOfThree);
+    assert.equal(modalRoot.querySelector(suite.Selector.RefsSoftHint).hidden, true);
+    assert.equal(modalRoot.querySelector(waveTwo.RefsDroppedNotice).hidden, false);
+    assert.equal(modalRoot.querySelector(waveTwo.RefsDroppedNotice).textContent, waveTwo.NoticeSwitchThree);
+    assert.equal(modalRoot.querySelector(`${suite.Selector.RefCheckboxPrefix}${suite.PlayerCharId}`).checked, true);
+    assert.equal(modalRoot.querySelector(`${suite.Selector.RefCheckboxPrefix}${suite.CharIds[suite.One]}`).checked, true);
+    assert.equal(modalRoot.querySelector(`${suite.Selector.RefCheckboxPrefix}${suite.CharIds[suite.Two]}`).checked, true);
+    assert.equal(modalRoot.querySelector(`${suite.Selector.RefCheckboxPrefix}${suite.CharIds[suite.Zero]}`).checked, false);
+    assert.equal(modalRoot.querySelector(`${suite.Selector.RefCheckboxPrefix}${suite.CharIds[suite.Three]}`).checked, false);
+    assert.equal(modalRoot.querySelector(`${suite.Selector.RefCheckboxPrefix}${suite.CharIds[suite.Zero]}`).disabled, true);
+
+    const prevCheckbox = modalRoot.querySelector(suite.Selector.UsePreviousCheckbox);
+    prevCheckbox.checked = true;
+    await prevCheckbox.dispatchEvent(suite.Event.Change);
+
+    assert.equal(modalRoot.querySelector(suite.Selector.RefsCount).textContent, waveTwo.CountTwoOfTwo);
+    assert.equal(modalRoot.querySelector(waveTwo.RefsDroppedNotice).hidden, false);
+    assert.equal(modalRoot.querySelector(waveTwo.RefsDroppedNotice).textContent, waveTwo.NoticePrevShot);
+    assert.equal(modalRoot.querySelector(`${suite.Selector.RefCheckboxPrefix}${suite.CharIds[suite.Two]}`).checked, false);
+
+    const prevCheckboxOff = modalRoot.querySelector(suite.Selector.UsePreviousCheckbox);
+    prevCheckboxOff.checked = false;
+    await prevCheckboxOff.dispatchEvent(suite.Event.Change);
+    assert.equal(modalRoot.querySelector(suite.Selector.RefsCount).textContent, waveTwo.CountTwoOfThree);
+    assert.equal(modalRoot.querySelector(waveTwo.RefsDroppedNotice).hidden, true);
+
+    const manualBox = modalRoot.querySelector(`${suite.Selector.RefCheckboxPrefix}${suite.CharIds[suite.Two]}`);
+    manualBox.checked = true;
+    await manualBox.dispatchEvent(suite.Event.Change);
+    assert.equal(modalRoot.querySelector(waveTwo.RefsDroppedNotice).hidden, true);
+
+    const selectBackMuse = modalRoot.querySelector(waveTwo.ImageModelSelect);
+    selectBackMuse.value = waveTwo.MuseImageId;
+    await selectBackMuse.dispatchEvent(suite.Event.Change);
+    for (const refId of [suite.CharIds[suite.Zero], suite.CharIds[suite.Three]]) {
+      const box = modalRoot.querySelector(`${suite.Selector.RefCheckboxPrefix}${refId}`);
+      box.checked = true;
+      await box.dispatchEvent(suite.Event.Change);
+    }
+    assert.equal(modalRoot.querySelector(suite.Selector.RefsCount).textContent, waveTwo.CountFiveOfEight);
+    assert.equal(modalRoot.querySelector(suite.Selector.RefsSoftHint).hidden, false);
+
+    const modelInput = modalRoot.querySelector(suite.Selector.ImageModelInput);
+    modelInput.value = waveTwo.GeminiImageId;
+    await modelInput.dispatchEvent(suite.Event.Input);
+    assert.equal(modalRoot.querySelector(suite.Selector.ImageModelInput), modelInput);
+    assert.equal(modalRoot.querySelector(suite.Selector.RefsCount).textContent, waveTwo.CountThreeOfThree);
+    assert.equal(modalRoot.querySelector(suite.Selector.RefsSoftHint).hidden, true);
+    assert.equal(modalRoot.querySelector(waveTwo.RefsDroppedNotice).hidden, false);
+    assert.equal(modalRoot.querySelector(waveTwo.RefsDroppedNotice).textContent, waveTwo.NoticeSwitchThree);
+
+    modelInput.value = waveTwo.TextOnlyImageId;
+    await modelInput.dispatchEvent(suite.Event.Input);
+    assert.equal(modalRoot.querySelector(suite.Selector.RefsCount).textContent, waveTwo.CountThreeOfEight);
+    assert.equal(modalRoot.querySelector(suite.Selector.CapabilityNotice).hidden, false);
+    assert.equal(modalRoot.querySelector(suite.Selector.CapabilityNotice).textContent, waveTwo.TextOnlyNoticeCopy);
+
+    modelInput.value = waveTwo.UnknownModelId;
+    await modelInput.dispatchEvent(suite.Event.Input);
+    assert.equal(modalRoot.querySelector(suite.Selector.RefsCount).textContent, waveTwo.CountThreeOfEight);
+    assert.equal(modalRoot.querySelector(suite.Selector.CapabilityNotice).hidden, false);
+    assert.equal(modalRoot.querySelector(suite.Selector.CapabilityNotice).textContent, waveTwo.UnknownNoticeCopy);
   });
 });
 
@@ -45696,5 +45950,320 @@ describe('Saving a reply edit refreshes the findings and reports the ones fixed 
     assert.equal(buttonsLabelled(drawerEl, suite.Label.LoadMore).length, suite.Zero);
     assert.equal(readBannerText(harness), suite.Notice.One);
     assert.deepEqual(harness.unexpected, []);
+  });
+});
+
+const WAVE3_UI_SUITE = Object.freeze({
+  SuiteName: 'Images API Wave 3: InspectorDrawer provider moderation settings and Scene/Avatar modal sent notices',
+  TestInspectorDrawerSettings: 'renders moderation and safety tolerance selects with Provider default, hydrates saved and partial settings, tracks dirty state, and submits null or selected values',
+  TestModalSentNotices: 'displays deduplicated sent notices in SceneImageModal and AvatarEditorModal across model select/input/settings/catalog changes and hides for Meta or unknown models',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Five: 5,
+  Sixteen: 16,
+  Eight: 8,
+  Ten: 10,
+  TabSettings: 'settings',
+  CampaignId: 'camp-wave3-ui',
+  CampaignTitle: 'Cinder Keep',
+  CharId: 'char-wave3-ui',
+  CharName: 'Lyra',
+  MuseModel: 'anthropic/claude-sonnet-4.5',
+  OpenAiModelId: 'openai/gpt-image-2',
+  OpenAiModelName: 'GPT Image 2',
+  BflDualModelId: 'black-forest-labs/flux.2-pro',
+  BflDualModelName: 'Flux 2 Pro',
+  MuseImageId: 'meta/muse-image-2',
+  MuseImageName: 'Meta Muse Image 2',
+  UnknownModelId: 'custom-vendor/unlisted-image',
+  SlugOpenAi: 'openai',
+  SlugBfl: 'black-forest-labs',
+  SlugBflUs3: 'black-forest-labs/us-3',
+  ModerationLow: 'low',
+  ModerationAuto: 'auto',
+  ToleranceFiveText: '5',
+  ExpectedOpenAiNotice: 'OpenAI image moderation sent: Low',
+  ExpectedBflNotice: 'Black Forest Labs safety tolerance sent: 5',
+  ExpectedAutoNotice: 'OpenAI image moderation sent: Auto',
+  FetchedAtIso: '2026-12-21T12:00:00.000Z',
+  PresetPainterly: 'painterly_fantasy',
+  Aspect16x9: '16:9',
+  Empty: '',
+  Selector: Object.freeze({
+    Drawer: '#inspector-drawer',
+    Backdrop: '#drawer-backdrop',
+    ModalRoot: '#modal-root',
+    FormTag: 'form',
+    ModerationSelect: '#settings-image-moderation',
+    ToleranceSelect: '#settings-image-safety-tolerance',
+    FieldHint: '.field-hint',
+    SceneNotice: '#scene-image-provider-options-notice',
+    SceneModelSelect: '#scene-image-model-select',
+    SceneModelInput: '#scene-image-model-input',
+    AvatarTabGenerate: '#avatar-tab-generate',
+    AvatarNotice: '#avatar-provider-options-notice',
+    AvatarModelSelect: '#avatar-model-select',
+    AvatarModelInput: '#avatar-model-input',
+  }),
+  Event: Object.freeze({
+    Click: 'click',
+    Change: 'change',
+    Input: 'input',
+    Submit: 'submit',
+  }),
+});
+
+describe(WAVE3_UI_SUITE.SuiteName, () => {
+  it(WAVE3_UI_SUITE.TestInspectorDrawerSettings, async () => {
+    const suite = WAVE3_UI_SUITE;
+    const env = createFakeDomEnvironment();
+    const shell = env.createRootShell();
+    const drawerEl = shell.querySelector(suite.Selector.Drawer);
+    const savedPatches = [];
+
+    const drawer = new InspectorDrawer({
+      drawerElement: drawerEl,
+      backdropElement: shell.querySelector(suite.Selector.Backdrop),
+      documentRef: env.documentRef,
+      callbacks: {
+        /**
+         * @param {object} patch
+         * @returns {Promise<void>}
+         */
+        onSaveSettings: async (patch) => {
+          savedPatches.push(patch);
+        },
+      },
+    });
+
+    drawer.setSettings(buildBrowserSettings());
+    drawer.setTab(suite.TabSettings);
+
+    const moderationSelect = drawerEl.querySelector(suite.Selector.ModerationSelect);
+    const toleranceSelect = drawerEl.querySelector(suite.Selector.ToleranceSelect);
+    assert.notEqual(moderationSelect, null);
+    assert.notEqual(toleranceSelect, null);
+    assert.equal(moderationSelect.value, ImageProviderOptionView.DefaultOptionValue);
+    assert.equal(toleranceSelect.value, ImageProviderOptionView.DefaultOptionValue);
+    assert.equal(
+      moderationSelect.children[suite.Zero].textContent,
+      ImageProviderOptionView.DefaultOptionLabel,
+    );
+    assert.equal(
+      toleranceSelect.children[suite.Zero].textContent,
+      ImageProviderOptionView.DefaultOptionLabel,
+    );
+    const hintTexts = Array.from(drawerEl.querySelectorAll(suite.Selector.FieldHint)).map((el) => el.textContent);
+    assert.equal(hintTexts.includes(ImageProviderOptionView.HelperText), true);
+
+    await drawerEl.querySelector(suite.Selector.FormTag).dispatchEvent(suite.Event.Submit);
+    assert.equal(savedPatches.length, suite.One);
+    assert.equal(savedPatches[suite.Zero].imageModeration, null);
+    assert.equal(savedPatches[suite.Zero].imageSafetyTolerance, null);
+
+    drawer.setSettings({
+      ...buildBrowserSettings(),
+      imageModeration: suite.ModerationLow,
+      imageSafetyTolerance: suite.Five,
+    });
+    assert.equal(drawerEl.querySelector(suite.Selector.ModerationSelect).value, suite.ModerationLow);
+    assert.equal(drawerEl.querySelector(suite.Selector.ToleranceSelect).value, suite.ToleranceFiveText);
+
+    const liveModeration = drawerEl.querySelector(suite.Selector.ModerationSelect);
+    liveModeration.value = suite.ModerationAuto;
+    await liveModeration.dispatchEvent(suite.Event.Change);
+
+    drawer.setSettings({
+      ...buildBrowserSettings(),
+      imageModeration: suite.ModerationLow,
+      imageSafetyTolerance: null,
+    });
+    assert.equal(drawerEl.querySelector(suite.Selector.ModerationSelect).value, suite.ModerationAuto);
+
+    const liveTolerance = drawerEl.querySelector(suite.Selector.ToleranceSelect);
+    liveTolerance.value = suite.ToleranceFiveText;
+    await liveTolerance.dispatchEvent(suite.Event.Change);
+
+    await drawerEl.querySelector(suite.Selector.FormTag).dispatchEvent(suite.Event.Submit);
+    assert.equal(savedPatches.length, suite.Two);
+    assert.equal(savedPatches[suite.One].imageModeration, suite.ModerationAuto);
+    assert.equal(savedPatches[suite.One].imageSafetyTolerance, suite.Five);
+  });
+
+  it(WAVE3_UI_SUITE.TestModalSentNotices, async () => {
+    const suite = WAVE3_UI_SUITE;
+    const env = createFakeDomEnvironment();
+    const shell = env.createRootShell();
+    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
+
+    const catalog = {
+      fetchedAt: suite.FetchedAtIso,
+      openrouter: [
+        {
+          id: suite.OpenAiModelId,
+          name: suite.OpenAiModelName,
+          supportsImageOutput: true,
+          supportsImageInput: true,
+          isImageOnly: true,
+          maxReferenceImages: suite.Sixteen,
+          imageProviderOptions: [
+            { providerSlug: suite.SlugOpenAi, optionKeys: [ImageProviderOptionView.ModerationKey] },
+          ],
+        },
+        {
+          id: suite.BflDualModelId,
+          name: suite.BflDualModelName,
+          supportsImageOutput: true,
+          supportsImageInput: true,
+          isImageOnly: true,
+          maxReferenceImages: suite.Eight,
+          imageProviderOptions: [
+            { providerSlug: suite.SlugBfl, optionKeys: [ImageProviderOptionView.SafetyToleranceKey] },
+            { providerSlug: suite.SlugBflUs3, optionKeys: [ImageProviderOptionView.SafetyToleranceKey] },
+          ],
+        },
+        {
+          id: suite.MuseImageId,
+          name: suite.MuseImageName,
+          supportsImageOutput: true,
+          supportsImageInput: true,
+          isImageOnly: true,
+          maxReferenceImages: suite.Ten,
+          imageProviderOptions: [],
+        },
+      ],
+    };
+
+    const activeSettings = {
+      sceneImageModel: suite.OpenAiModelId,
+      avatarImageModel: suite.OpenAiModelId,
+      imageModeration: suite.ModerationLow,
+      imageSafetyTolerance: suite.Five,
+    };
+
+    const campaign = {
+      id: suite.CampaignId,
+      title: suite.CampaignTitle,
+      models: { muse: suite.MuseModel },
+      visualStyle: {
+        stylePreset: suite.PresetPainterly,
+        customStyle: suite.Empty,
+        aspectRatio: suite.Aspect16x9,
+      },
+      sceneState: { sceneNumber: suite.One, presentIds: [] },
+    };
+
+    const sceneModal = new SceneImageModal({
+      modalRoot,
+      documentRef: env.documentRef,
+      windowRef: env.windowRef,
+      api: {
+        characterAvatarUrl: (campaignId, characterId) => `/api/campaigns/${campaignId}/characters/${characterId}/avatar`,
+        sceneImageFileUrl: (campaignId, imageId) => `/api/campaigns/${campaignId}/scene-images/${imageId}/file`,
+      },
+    });
+
+    sceneModal.open({
+      campaign,
+      characters: [],
+      catalog,
+      settings: activeSettings,
+    });
+
+    const initialSceneNotice = modalRoot.querySelector(suite.Selector.SceneNotice);
+    assert.equal(initialSceneNotice.hidden, false);
+    assert.equal(initialSceneNotice.textContent, suite.ExpectedOpenAiNotice);
+
+    const sceneSelect = modalRoot.querySelector(suite.Selector.SceneModelSelect);
+    sceneSelect.value = suite.BflDualModelId;
+    await sceneSelect.dispatchEvent(suite.Event.Change);
+    assert.equal(modalRoot.querySelector(suite.Selector.SceneNotice).hidden, false);
+    assert.equal(modalRoot.querySelector(suite.Selector.SceneNotice).textContent, suite.ExpectedBflNotice);
+
+    const sceneInput = modalRoot.querySelector(suite.Selector.SceneModelInput);
+    sceneInput.value = suite.MuseImageId;
+    await sceneInput.dispatchEvent(suite.Event.Input);
+    assert.equal(modalRoot.querySelector(suite.Selector.SceneNotice).hidden, true);
+    assert.equal(modalRoot.querySelector(suite.Selector.SceneNotice).textContent, suite.Empty);
+
+    sceneInput.value = suite.UnknownModelId;
+    await sceneInput.dispatchEvent(suite.Event.Input);
+    assert.equal(modalRoot.querySelector(suite.Selector.SceneNotice).hidden, true);
+
+    sceneInput.value = suite.OpenAiModelId;
+    await sceneInput.dispatchEvent(suite.Event.Input);
+    assert.equal(modalRoot.querySelector(suite.Selector.SceneNotice).hidden, false);
+    assert.equal(modalRoot.querySelector(suite.Selector.SceneNotice).textContent, suite.ExpectedOpenAiNotice);
+
+    sceneModal.setSettings({ ...activeSettings, imageModeration: suite.ModerationAuto });
+    assert.equal(modalRoot.querySelector(suite.Selector.SceneNotice).textContent, suite.ExpectedAutoNotice);
+
+    sceneModal.setSettings({ ...activeSettings, imageModeration: null });
+    assert.equal(modalRoot.querySelector(suite.Selector.SceneNotice).hidden, true);
+
+    sceneModal.setSettings(activeSettings);
+    assert.equal(modalRoot.querySelector(suite.Selector.SceneNotice).hidden, false);
+    sceneModal.setCatalog({ fetchedAt: suite.FetchedAtIso, openrouter: [] });
+    assert.equal(modalRoot.querySelector(suite.Selector.SceneNotice).hidden, true);
+    sceneModal.setCatalog(catalog);
+    assert.equal(modalRoot.querySelector(suite.Selector.SceneNotice).hidden, false);
+    sceneModal.close({ restoreFocus: false });
+
+    const noopCallback = async () => ({});
+    const avatarModal = new AvatarEditorModal({
+      modalRoot,
+      documentRef: env.documentRef,
+      windowRef: env.windowRef,
+      api: {
+        characterAvatarUrl: (campaignId, characterId) => `/api/campaigns/${campaignId}/characters/${characterId}/avatar`,
+      },
+      onSaveAvatar: noopCallback,
+      onDeleteAvatar: noopCallback,
+      onGenerateAvatar: noopCallback,
+      onRequestConfirm: async () => true,
+    });
+    avatarModal.open({
+      campaign,
+      character: { id: suite.CharId, name: suite.CharName, hasAvatar: false },
+      catalog,
+      settings: activeSettings,
+    });
+    await modalRoot.querySelector(suite.Selector.AvatarTabGenerate).dispatchEvent(suite.Event.Click);
+
+    const initialAvatarNotice = modalRoot.querySelector(suite.Selector.AvatarNotice);
+    assert.equal(initialAvatarNotice.hidden, false);
+    assert.equal(initialAvatarNotice.textContent, suite.ExpectedOpenAiNotice);
+
+    const avatarSelect = modalRoot.querySelector(suite.Selector.AvatarModelSelect);
+    avatarSelect.value = suite.BflDualModelId;
+    await avatarSelect.dispatchEvent(suite.Event.Change);
+    assert.equal(modalRoot.querySelector(suite.Selector.AvatarNotice).hidden, false);
+    assert.equal(modalRoot.querySelector(suite.Selector.AvatarNotice).textContent, suite.ExpectedBflNotice);
+
+    const avatarInput = modalRoot.querySelector(suite.Selector.AvatarModelInput);
+    avatarInput.value = suite.MuseImageId;
+    await avatarInput.dispatchEvent(suite.Event.Input);
+    assert.equal(modalRoot.querySelector(suite.Selector.AvatarNotice).hidden, true);
+
+    avatarInput.value = suite.UnknownModelId;
+    await avatarInput.dispatchEvent(suite.Event.Input);
+    assert.equal(modalRoot.querySelector(suite.Selector.AvatarNotice).hidden, true);
+
+    avatarInput.value = suite.OpenAiModelId;
+    await avatarInput.dispatchEvent(suite.Event.Input);
+    assert.equal(modalRoot.querySelector(suite.Selector.AvatarNotice).hidden, false);
+    assert.equal(modalRoot.querySelector(suite.Selector.AvatarNotice).textContent, suite.ExpectedOpenAiNotice);
+
+    avatarModal.setSettings({ ...activeSettings, imageModeration: null });
+    assert.equal(modalRoot.querySelector(suite.Selector.AvatarNotice).hidden, true);
+
+    avatarModal.setSettings(activeSettings);
+    assert.equal(modalRoot.querySelector(suite.Selector.AvatarNotice).hidden, false);
+    avatarModal.setCatalog({ fetchedAt: suite.FetchedAtIso, openrouter: [] });
+    assert.equal(modalRoot.querySelector(suite.Selector.AvatarNotice).hidden, true);
+    avatarModal.setCatalog(catalog);
+    assert.equal(modalRoot.querySelector(suite.Selector.AvatarNotice).hidden, false);
+    avatarModal.close({ restoreFocus: false });
   });
 });

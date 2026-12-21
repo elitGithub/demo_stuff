@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { AbortError } from '../store/AbortError.mjs';
 import { CampaignModelSettings } from '../store/CampaignModelSettings.mjs';
+import { ImageProviderOptionKey } from '../store/enums/ImageProviderOptionKey.mjs';
 import { ModelAvailability } from './ModelAvailability.mjs';
 
 export class ModelCatalog {
@@ -17,11 +18,163 @@ export class ModelCatalog {
     FirstVariantIndex: 1,
     NextCharOffset: 1,
     Zero: 0,
+    One: 1,
+    Thousand: 1000,
+    DefaultCacheTtlMs: 14_400_000,
+    DefaultTimeoutMs: 10_000,
     StringType: 'string',
+    BooleanType: 'boolean',
+    FunctionType: 'function',
+    ObjectType: 'object',
+    NumberType: 'number',
     ModalityText: 'text',
     ModalityImage: 'image',
     DefaultOutputModalities: Object.freeze(['text']),
+    DefaultImageOutputModalities: Object.freeze(['image']),
     DefaultInputModalities: Object.freeze(['text']),
+    RasterOutputFormats: Object.freeze(['png', 'jpeg', 'webp']),
+    AllowedProtocols: Object.freeze(['http:', 'https:']),
+    DefaultCatalogFileName: 'recommended-models.json',
+    DefaultApiUrl: 'https://openrouter.ai/api/v1/models',
+    DefaultImagesApiUrl: 'https://openrouter.ai/api/v1/images/models',
+    DefaultEndpointsPrefix: 'https://openrouter.ai/api/v1/models/',
+    DefaultImageEndpointsPrefix: 'https://openrouter.ai/api/v1/images/models/',
+    DefaultEndpointsSuffix: '/endpoints',
+    AllowedConstructorKeys: Object.freeze([
+      'catalogPath',
+      'cachePath',
+      'fetchImpl',
+      'apiUrl',
+      'imagesApiUrl',
+      'endpointsUrlFor',
+      'imageEndpointsUrlFor',
+      'configuredIdsProvider',
+      'cacheTtlMs',
+      'timeoutMs',
+      'nowProvider',
+    ]),
+    OptionApiUrl: 'apiUrl',
+    OptionImagesApiUrl: 'imagesApiUrl',
+    CatalogLabelGeneral: 'OpenRouter models catalog',
+    CatalogLabelImages: 'OpenRouter image models catalog',
+    ResponseFormatParam: 'response_format',
+    StructuredOutputsParam: 'structured_outputs',
+    Space: ' ',
+    NullChar: '\0',
+    ControlCharPattern: /[\r\n\0]/,
+    Utf8: 'utf8',
+    EnoentCode: 'ENOENT',
+    OptionsPlainObjectMessage: 'ModelCatalog options must be a plain object.',
+    InvalidCatalogPathMessage: 'catalogPath must be a non-empty string.',
+    InvalidCachePathTypeMessage: 'cachePath must be null or a string.',
+    InvalidCachePathRangeMessage: 'cachePath must be a non-empty string without NUL characters.',
+    InvalidFetchImplMessage: 'fetchImpl must be a function.',
+    InvalidEndpointsUrlForMessage: 'endpointsUrlFor must be a function.',
+    InvalidImageEndpointsUrlForMessage: 'imageEndpointsUrlFor must be a function.',
+    InvalidConfiguredIdsProviderMessage: 'configuredIdsProvider must be a function.',
+    InvalidCacheTtlMsMessage: 'cacheTtlMs must be a non-negative integer.',
+    InvalidTimeoutMsMessage: 'timeoutMs must be a positive integer.',
+    InvalidNowProviderMessage: 'nowProvider must be a function.',
+    InvalidCatalogJsonObjectMessage: 'Recommended models catalog must be a JSON object.',
+    InvalidCatalogDefaultSlotsMessage: 'Recommended models catalog must define defaultSlots object.',
+    InvalidConfiguredIdsReturnMessage: 'configuredIdsProvider must return an array.',
+    CachedCatalogSuffix: ' Showing cached OpenRouter catalog.',
+    /**
+     * @param {string} keyName
+     * @returns {string}
+     */
+    unknownOptionKeyMessage(keyName) {
+      return `Unsupported ModelCatalog option: ${keyName}`;
+    },
+    /**
+     * @param {string} optionName
+     * @returns {string}
+     */
+    invalidUrlMessage(optionName) {
+      return `${optionName} must be a non-empty string.`;
+    },
+    /**
+     * @param {string} optionName
+     * @param {string} urlValue
+     * @returns {string}
+     */
+    invalidUrlProtocolMessage(optionName, urlValue) {
+      return `${optionName} must use http or https protocol: ${urlValue}`;
+    },
+    /**
+     * @param {string} catalogLabel
+     * @returns {string}
+     */
+    listTimeoutMessage(catalogLabel) {
+      return `Timed out fetching ${catalogLabel}.`;
+    },
+    /**
+     * @param {string} catalogLabel
+     * @param {string} detail
+     * @returns {string}
+     */
+    listNetworkMessage(catalogLabel, detail) {
+      return `Failed to fetch ${catalogLabel}: ${detail}`;
+    },
+    /**
+     * @param {string} catalogLabel
+     * @returns {string}
+     */
+    listMalformedMessage(catalogLabel) {
+      return `${catalogLabel} returned malformed JSON.`;
+    },
+    /**
+     * @param {string} catalogLabel
+     * @param {number | null} status
+     * @returns {string}
+     */
+    listHttpStatusMessage(catalogLabel, status) {
+      return `${catalogLabel} returned HTTP ${status}.`;
+    },
+    /**
+     * @param {string} catalogLabel
+     * @returns {string}
+     */
+    listMissingDataMessage(catalogLabel) {
+      return `${catalogLabel} response is missing data array.`;
+    },
+    /**
+     * @param {number} uncheckedCount
+     * @param {number} totalChecked
+     * @param {string | null} firstReason
+     * @returns {string}
+     */
+    uncheckedModelsWarning(uncheckedCount, totalChecked, firstReason) {
+      return `${uncheckedCount} of ${totalChecked} models could not be checked (first reason: ${firstReason}); they are left out until the next refresh.`;
+    },
+    /**
+     * @param {string} writeMessage
+     * @returns {string}
+     */
+    cacheWriteWarning(writeMessage) {
+      return `Loaded live OpenRouter models, but failed to update local cache: ${writeMessage}`;
+    },
+    /**
+     * @param {number} timeoutSeconds
+     * @returns {string}
+     */
+    providerTimeoutReason(timeoutSeconds) {
+      return `timed out after ${timeoutSeconds} seconds`;
+    },
+    /**
+     * @param {string} detail
+     * @returns {string}
+     */
+    providerNetworkReason(detail) {
+      return `network error: ${detail}`;
+    },
+    /**
+     * @param {number | null} status
+     * @returns {string}
+     */
+    providerHttpReason(status) {
+      return `HTTP ${status}`;
+    },
     /**
      * @param {string} slotKey
      * @returns {string}
@@ -48,11 +201,14 @@ export class ModelCatalog {
 
   static #DefaultSlots = CampaignModelSettings.Settings.Slots;
   static #ModelIdPattern = /^~?[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._:-]*$/;
-  static #CacheVersion = 4;
+  static #CacheVersion = 6;
   static #ProviderConcurrency = 10;
   static #HttpNotFound = 404;
   static #MalformedReason = 'malformed response';
   static #NoModels = Object.freeze([]);
+  static #NoProviderOptions = Object.freeze([]);
+  static #ValidProviderOptionKeys = new Set(ImageProviderOptionKey.AllValues);
+  static #RasterOutputFormats = new Set(ModelCatalog.Settings.RasterOutputFormats);
   static #Outcomes = new Set([
     ModelAvailability.Served,
     ModelAvailability.Unserved,
@@ -67,7 +223,9 @@ export class ModelCatalog {
   #defaultSlots;
   #fetchImpl;
   #apiUrl;
+  #imagesApiUrl;
   #endpointsUrlFor;
+  #imageEndpointsUrlFor;
   #configuredIdsProvider;
   #cachePath;
   #cacheTtlMs;
@@ -88,82 +246,92 @@ export class ModelCatalog {
   #refreshVerdicts = null;
 
   /**
-   * @param {{catalogPath?: string, cachePath?: string | null, fetchImpl?: typeof fetch, apiUrl?: string, endpointsUrlFor?: (modelId: string) => string, configuredIdsProvider?: () => string[], cacheTtlMs?: number, timeoutMs?: number, nowProvider?: () => number}} [options]
+   * @param {{catalogPath?: string, cachePath?: string | null, fetchImpl?: typeof fetch, apiUrl?: string, imagesApiUrl?: string, endpointsUrlFor?: (modelId: string) => string, imageEndpointsUrlFor?: (modelId: string) => string, configuredIdsProvider?: () => string[], cacheTtlMs?: number, timeoutMs?: number, nowProvider?: () => number}} [options]
    * @throws {TypeError | RangeError | Error}
    */
   constructor(options = {}) {
+    const settings = ModelCatalog.Settings;
     if (!ModelCatalog.#isPlainObject(options)) {
-      throw new TypeError('ModelCatalog options must be a plain object.');
+      throw new TypeError(settings.OptionsPlainObjectMessage);
+    }
+    const allowedOptionKeys = new Set(settings.AllowedConstructorKeys);
+    for (const optionKey of Reflect.ownKeys(options)) {
+      if (typeof optionKey !== settings.StringType || !allowedOptionKeys.has(optionKey)) {
+        throw new TypeError(settings.unknownOptionKeyMessage(String(optionKey)));
+      }
     }
 
     const {
-      catalogPath = path.resolve(import.meta.dirname, 'recommended-models.json'),
+      catalogPath = path.resolve(import.meta.dirname, settings.DefaultCatalogFileName),
       cachePath = null,
       fetchImpl = fetch,
-      apiUrl = 'https://openrouter.ai/api/v1/models',
+      apiUrl = settings.DefaultApiUrl,
+      imagesApiUrl = settings.DefaultImagesApiUrl,
       /**
        * @param {string} modelId
        * @returns {string}
        */
-      endpointsUrlFor = (modelId) => `https://openrouter.ai/api/v1/models/${modelId}/endpoints`,
+      endpointsUrlFor = (modelId) => `${settings.DefaultEndpointsPrefix}${modelId}${settings.DefaultEndpointsSuffix}`,
+      /**
+       * @param {string} modelId
+       * @returns {string}
+       */
+      imageEndpointsUrlFor = (modelId) => `${settings.DefaultImageEndpointsPrefix}${modelId}${settings.DefaultEndpointsSuffix}`,
       /**
        * @returns {string[]}
        */
       configuredIdsProvider = () => [],
-      cacheTtlMs = 14_400_000,
-      timeoutMs = 10_000,
+      cacheTtlMs = settings.DefaultCacheTtlMs,
+      timeoutMs = settings.DefaultTimeoutMs,
       nowProvider = Date.now,
     } = options;
 
-    if (typeof catalogPath !== 'string' || catalogPath.trim().length === 0) {
-      throw new RangeError('catalogPath must be a non-empty string.');
+    if (typeof catalogPath !== settings.StringType || catalogPath.trim().length === settings.Zero) {
+      throw new RangeError(settings.InvalidCatalogPathMessage);
     }
     if (cachePath !== null) {
-      if (typeof cachePath !== 'string') {
-        throw new TypeError('cachePath must be null or a string.');
+      if (typeof cachePath !== settings.StringType) {
+        throw new TypeError(settings.InvalidCachePathTypeMessage);
       }
-      if (cachePath.trim().length === 0 || cachePath.includes('\0')) {
-        throw new RangeError('cachePath must be a non-empty string without NUL characters.');
+      if (cachePath.trim().length === settings.Zero || cachePath.includes(settings.NullChar)) {
+        throw new RangeError(settings.InvalidCachePathRangeMessage);
       }
     }
-    if (typeof fetchImpl !== 'function') {
-      throw new TypeError('fetchImpl must be a function.');
+    if (typeof fetchImpl !== settings.FunctionType) {
+      throw new TypeError(settings.InvalidFetchImplMessage);
     }
-    if (typeof apiUrl !== 'string' || apiUrl.trim().length === 0) {
-      throw new RangeError('apiUrl must be a non-empty string.');
+    const validatedApiUrl = ModelCatalog.#validateHttpUrl(apiUrl, settings.OptionApiUrl);
+    const validatedImagesApiUrl = ModelCatalog.#validateHttpUrl(imagesApiUrl, settings.OptionImagesApiUrl);
+    if (typeof endpointsUrlFor !== settings.FunctionType) {
+      throw new TypeError(settings.InvalidEndpointsUrlForMessage);
     }
-    const parsedUrl = new URL(apiUrl.trim());
-    if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
-      throw new RangeError(`apiUrl must use http or https protocol: ${apiUrl}`);
+    if (typeof imageEndpointsUrlFor !== settings.FunctionType) {
+      throw new TypeError(settings.InvalidImageEndpointsUrlForMessage);
     }
-    if (typeof endpointsUrlFor !== 'function') {
-      throw new TypeError('endpointsUrlFor must be a function.');
+    if (typeof configuredIdsProvider !== settings.FunctionType) {
+      throw new TypeError(settings.InvalidConfiguredIdsProviderMessage);
     }
-    if (typeof configuredIdsProvider !== 'function') {
-      throw new TypeError('configuredIdsProvider must be a function.');
+    if (!Number.isInteger(cacheTtlMs) || cacheTtlMs < settings.Zero) {
+      throw new RangeError(settings.InvalidCacheTtlMsMessage);
     }
-    if (!Number.isInteger(cacheTtlMs) || cacheTtlMs < 0) {
-      throw new RangeError('cacheTtlMs must be a non-negative integer.');
+    if (!Number.isInteger(timeoutMs) || timeoutMs <= settings.Zero) {
+      throw new RangeError(settings.InvalidTimeoutMsMessage);
     }
-    if (!Number.isInteger(timeoutMs) || timeoutMs <= 0) {
-      throw new RangeError('timeoutMs must be a positive integer.');
-    }
-    if (typeof nowProvider !== 'function') {
-      throw new TypeError('nowProvider must be a function.');
+    if (typeof nowProvider !== settings.FunctionType) {
+      throw new TypeError(settings.InvalidNowProviderMessage);
     }
 
-    const rawCatalog = fs.readFileSync(catalogPath, 'utf8');
+    const rawCatalog = fs.readFileSync(catalogPath, settings.Utf8);
     const parsedCatalog = JSON.parse(rawCatalog);
     if (!ModelCatalog.#isPlainObject(parsedCatalog)) {
-      throw new TypeError('Recommended models catalog must be a JSON object.');
+      throw new TypeError(settings.InvalidCatalogJsonObjectMessage);
     }
     if (!ModelCatalog.#isPlainObject(parsedCatalog.defaultSlots)) {
-      throw new TypeError('Recommended models catalog must define defaultSlots object.');
+      throw new TypeError(settings.InvalidCatalogDefaultSlotsMessage);
     }
 
     const defaultSlots = {};
     const optionalSlots = CampaignModelSettings.Settings.OptionalSlotSet;
-    const settings = ModelCatalog.Settings;
     for (const slotKey of ModelCatalog.#DefaultSlots) {
       const slotValue = parsedCatalog.defaultSlots[slotKey];
       const isOptional = optionalSlots.has(slotKey);
@@ -186,8 +354,10 @@ export class ModelCatalog {
 
     this.#defaultSlots = Object.freeze(defaultSlots);
     this.#fetchImpl = fetchImpl;
-    this.#apiUrl = apiUrl.trim();
+    this.#apiUrl = validatedApiUrl;
+    this.#imagesApiUrl = validatedImagesApiUrl;
     this.#endpointsUrlFor = endpointsUrlFor;
+    this.#imageEndpointsUrlFor = imageEndpointsUrlFor;
     this.#configuredIdsProvider = configuredIdsProvider;
     this.#cachePath = cachePath;
     this.#cacheTtlMs = cacheTtlMs;
@@ -199,14 +369,14 @@ export class ModelCatalog {
       try {
         fileDescriptor = fs.openSync(cachePath, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
       } catch (openError) {
-        if (openError.code !== 'ENOENT') {
+        if (openError.code !== settings.EnoentCode) {
           throw openError;
         }
       }
       if (fileDescriptor !== null) {
         let rawCache;
         try {
-          rawCache = fs.readFileSync(fileDescriptor, 'utf8');
+          rawCache = fs.readFileSync(fileDescriptor, settings.Utf8);
         } finally {
           fs.closeSync(fileDescriptor);
         }
@@ -222,7 +392,7 @@ export class ModelCatalog {
          * @param {unknown} value
          * @returns {boolean}
          */
-        const isStringArray = (value) => Array.isArray(value) && value.every((item) => typeof item === 'string');
+        const isStringArray = (value) => Array.isArray(value) && value.every((item) => typeof item === settings.StringType);
 
         /**
          * @param {unknown} entry
@@ -231,23 +401,23 @@ export class ModelCatalog {
         const isValidVerdict = (entry) => {
           return ModelCatalog.#isPlainObject(entry) &&
             ModelCatalog.#Outcomes.has(entry.outcome) &&
-            (entry.providerCount === null || (Number.isInteger(entry.providerCount) && entry.providerCount > 0)) &&
-            typeof entry.checkedAt === 'string' &&
+            (entry.providerCount === null || (Number.isInteger(entry.providerCount) && entry.providerCount > settings.Zero)) &&
+            typeof entry.checkedAt === settings.StringType &&
             !Number.isNaN(Date.parse(entry.checkedAt));
         };
         const isValidFile = ModelCatalog.#isPlainObject(parsedCache) &&
           parsedCache.version === ModelCatalog.#CacheVersion &&
           Number.isInteger(parsedCache.fetchedAtMs) &&
-          parsedCache.fetchedAtMs >= 0 &&
-          typeof parsedCache.fetchedAt === 'string' &&
+          parsedCache.fetchedAtMs >= settings.Zero &&
+          typeof parsedCache.fetchedAt === settings.StringType &&
           Date.parse(parsedCache.fetchedAt) === parsedCache.fetchedAtMs &&
           Array.isArray(parsedCache.models) &&
           isStringArray(parsedCache.unservedIds) &&
           isStringArray(parsedCache.uncheckedIds) &&
-          (parsedCache.fetchedAtMs > 0 ||
-            (parsedCache.models.length === 0 &&
-              parsedCache.unservedIds.length === 0 &&
-              parsedCache.uncheckedIds.length === 0)) &&
+          (parsedCache.fetchedAtMs > settings.Zero ||
+            (parsedCache.models.length === settings.Zero &&
+              parsedCache.unservedIds.length === settings.Zero &&
+              parsedCache.uncheckedIds.length === settings.Zero)) &&
           ModelCatalog.#isPlainObject(parsedCache.verdicts) &&
           Object.values(parsedCache.verdicts).every(isValidVerdict);
 
@@ -256,7 +426,7 @@ export class ModelCatalog {
            * @param {unknown} cost
            * @returns {boolean}
            */
-          const isValidCost = (cost) => typeof cost === 'number' && Number.isFinite(cost) && cost >= 0;
+          const isValidCost = (cost) => typeof cost === settings.NumberType && Number.isFinite(cost) && cost >= settings.Zero;
 
           const cachedById = new Map();
           for (const entry of parsedCache.models) {
@@ -264,38 +434,131 @@ export class ModelCatalog {
               continue;
             }
             if (
-              typeof entry.id !== ModelCatalog.Settings.StringType ||
-              entry.id.length === ModelCatalog.Settings.Zero ||
+              typeof entry.id !== settings.StringType ||
+              entry.id.length === settings.Zero ||
               !ModelCatalog.isValidModelId(entry.id) ||
               cachedById.has(entry.id)
             ) {
               continue;
             }
-            if (!Number.isInteger(entry.providerCount) || entry.providerCount <= 0) {
+            if (!Number.isInteger(entry.providerCount) || entry.providerCount <= settings.Zero) {
               continue;
             }
-            const displayName = typeof entry.name === 'string' && entry.name.trim().length > 0
+            if (
+              typeof entry.supportsImageOutput !== settings.BooleanType ||
+              typeof entry.supportsImageInput !== settings.BooleanType ||
+              typeof entry.isImageOnly !== settings.BooleanType
+            ) {
+              continue;
+            }
+            if (!entry.supportsImageOutput && entry.isImageOnly) {
+              continue;
+            }
+            const hasValidMaxReferences = entry.supportsImageOutput
+              ? (Number.isInteger(entry.maxReferenceImages) && entry.maxReferenceImages >= settings.Zero)
+              : entry.maxReferenceImages === null;
+            if (!hasValidMaxReferences) {
+              continue;
+            }
+            if (entry.supportsImageOutput && entry.supportsImageInput !== (entry.maxReferenceImages > settings.Zero)) {
+              continue;
+            }
+            if (!Array.isArray(entry.imageProviderOptions)) {
+              continue;
+            }
+            if (!entry.supportsImageOutput && entry.imageProviderOptions.length > settings.Zero) {
+              continue;
+            }
+            const hydratedProviderOptionsList = [];
+            const seenCachedSlugs = new Set();
+            let hasInvalidProviderOptions = false;
+            for (const rawOptionEntry of entry.imageProviderOptions) {
+              if (!ModelCatalog.#isPlainObject(rawOptionEntry)) {
+                hasInvalidProviderOptions = true;
+                break;
+              }
+              if (
+                typeof rawOptionEntry.providerSlug !== settings.StringType ||
+                rawOptionEntry.providerSlug.trim() !== rawOptionEntry.providerSlug ||
+                rawOptionEntry.providerSlug.length === settings.Zero ||
+                settings.ControlCharPattern.test(rawOptionEntry.providerSlug) ||
+                seenCachedSlugs.has(rawOptionEntry.providerSlug)
+              ) {
+                hasInvalidProviderOptions = true;
+                break;
+              }
+              if (
+                !Array.isArray(rawOptionEntry.optionKeys) ||
+                rawOptionEntry.optionKeys.length === settings.Zero
+              ) {
+                hasInvalidProviderOptions = true;
+                break;
+              }
+              const seenCachedKeys = new Set();
+              const validatedKeys = [];
+              for (const rawKey of rawOptionEntry.optionKeys) {
+                if (
+                  typeof rawKey !== settings.StringType ||
+                  !ModelCatalog.#ValidProviderOptionKeys.has(rawKey) ||
+                  seenCachedKeys.has(rawKey)
+                ) {
+                  hasInvalidProviderOptions = true;
+                  break;
+                }
+                seenCachedKeys.add(rawKey);
+                validatedKeys.push(rawKey);
+              }
+              if (hasInvalidProviderOptions) {
+                break;
+              }
+              seenCachedSlugs.add(rawOptionEntry.providerSlug);
+              hydratedProviderOptionsList.push(Object.freeze({
+                providerSlug: rawOptionEntry.providerSlug,
+                optionKeys: Object.freeze(validatedKeys),
+              }));
+            }
+            if (hasInvalidProviderOptions) {
+              continue;
+            }
+            const hydratedProviderOptions = hydratedProviderOptionsList.length > settings.Zero
+              ? Object.freeze(hydratedProviderOptionsList)
+              : ModelCatalog.#NoProviderOptions;
+            const displayName = typeof entry.name === settings.StringType && entry.name.trim().length > settings.Zero
               ? entry.name.trim()
               : entry.id;
+            const outputModalities = ModelCatalog.#normalizeModalities(
+              entry.outputModalities,
+              entry.supportsImageOutput ? settings.DefaultImageOutputModalities : settings.DefaultOutputModalities,
+            );
+            const inputModalities = ModelCatalog.#normalizeModalities(
+              entry.inputModalities,
+              settings.DefaultInputModalities,
+            );
             cachedById.set(entry.id, Object.freeze({
               id: entry.id,
               name: displayName,
-              contextLength: Number.isInteger(entry.contextLength) && entry.contextLength > 0
+              contextLength: Number.isInteger(entry.contextLength) && entry.contextLength > settings.Zero
                 ? entry.contextLength
                 : null,
               promptCostPerMillion: isValidCost(entry.promptCostPerMillion) ? entry.promptCostPerMillion : null,
               completionCostPerMillion: isValidCost(entry.completionCostPerMillion)
                 ? entry.completionCostPerMillion
                 : null,
-              isModerated: typeof entry.isModerated === 'boolean' ? entry.isModerated : null,
+              isModerated: typeof entry.isModerated === settings.BooleanType ? entry.isModerated : null,
               supportsStructuredOutput: entry.supportsStructuredOutput === true,
-              ...ModelCatalog.#buildModalityFields(entry.outputModalities, entry.inputModalities),
+              outputModalities,
+              inputModalities,
+              supportsImageOutput: entry.supportsImageOutput,
+              supportsImageInput: entry.supportsImageInput,
+              isImageOnly: entry.isImageOnly,
+              maxReferenceImages: entry.maxReferenceImages,
+              imageProviderOptions: hydratedProviderOptions,
               providerCount: entry.providerCount,
             }));
           }
 
-          if (parsedCache.models.length === 0 || cachedById.size > 0) {
-            const hasCatalog = parsedCache.fetchedAtMs > 0;
+          if (parsedCache.models.length === settings.Zero || cachedById.size > settings.Zero) {
+            const hasCatalog = parsedCache.fetchedAtMs > settings.Zero;
             this.#setCache({
               models: hasCatalog
                 ? Object.freeze([...cachedById.values()].sort((left, right) => left.id.localeCompare(right.id)))
@@ -387,86 +650,175 @@ export class ModelCatalog {
        * @throws {TypeError | Error}
        */
       this.#refreshPromise = (async () => {
+        const settings = ModelCatalog.Settings;
         const refreshSignal = this.#controller.signal;
         const listResult = await this.#fetchJson(this.#apiUrl, refreshSignal);
-
-        let failureReason = null;
-        if (listResult.failure === ModelCatalog.#Failure.Timeout) {
-          failureReason = 'Timed out fetching OpenRouter models catalog.';
-        } else if (listResult.failure === ModelCatalog.#Failure.Network) {
-          failureReason = `Failed to fetch OpenRouter models catalog: ${listResult.detail}`;
-        } else if (listResult.failure === ModelCatalog.#Failure.Malformed) {
-          failureReason = 'OpenRouter models catalog returned malformed JSON.';
-        } else if (!listResult.ok) {
-          failureReason = `OpenRouter models catalog returned HTTP ${listResult.status}.`;
-        } else if (!ModelCatalog.#isPlainObject(listResult.body) || !Array.isArray(listResult.body.data)) {
-          failureReason = 'OpenRouter models catalog response is missing data array.';
+        const listFailure = ModelCatalog.#classifyListFailure(listResult, settings.CatalogLabelGeneral);
+        if (listFailure !== null) {
+          return this.#failRefresh(listFailure);
         }
-        if (failureReason !== null) {
-          const failureWarning = this.#cachedModels !== null
-            ? `${failureReason} Showing cached OpenRouter catalog.`
-            : failureReason;
-          console.error(failureWarning);
-          return this.#buildResult({ stale: true, warning: failureWarning });
+
+        const imageListResult = await this.#fetchJson(this.#imagesApiUrl, refreshSignal);
+        const imageListFailure = ModelCatalog.#classifyListFailure(imageListResult, settings.CatalogLabelImages);
+        if (imageListFailure !== null) {
+          return this.#failRefresh(imageListFailure);
         }
 
         const listedModels = [];
-        const seenIds = new Set();
+        const seenPlainIds = new Set();
         for (const rawEntry of listResult.body.data) {
-          if (!ModelCatalog.#isPlainObject(rawEntry) || typeof rawEntry.id !== 'string') {
+          if (!ModelCatalog.#isPlainObject(rawEntry) || typeof rawEntry.id !== settings.StringType) {
             continue;
           }
           const modelId = rawEntry.id.trim();
-          if (!ModelCatalog.isValidModelId(modelId) || seenIds.has(modelId)) {
+          if (!ModelCatalog.isValidModelId(modelId) || seenPlainIds.has(modelId)) {
             continue;
           }
-          seenIds.add(modelId);
+          seenPlainIds.add(modelId);
 
           const supportedParams = Array.isArray(rawEntry.supported_parameters) ? rawEntry.supported_parameters : [];
+          const outputModalities = ModelCatalog.#normalizeModalities(
+            rawEntry.architecture?.output_modalities,
+            settings.DefaultOutputModalities,
+          );
+          const inputModalities = ModelCatalog.#normalizeModalities(
+            rawEntry.architecture?.input_modalities,
+            settings.DefaultInputModalities,
+          );
           listedModels.push({
             id: modelId,
-            name: typeof rawEntry.name === 'string' && rawEntry.name.trim().length > 0
+            name: typeof rawEntry.name === settings.StringType && rawEntry.name.trim().length > settings.Zero
               ? rawEntry.name.trim()
               : modelId,
-            contextLength: Number.isInteger(rawEntry.context_length) && rawEntry.context_length > 0
+            contextLength: Number.isInteger(rawEntry.context_length) && rawEntry.context_length > settings.Zero
               ? rawEntry.context_length
               : null,
             promptCostPerMillion: ModelCatalog.#parseCostPerMillion(rawEntry.pricing?.prompt),
             completionCostPerMillion: ModelCatalog.#parseCostPerMillion(rawEntry.pricing?.completion),
-            isModerated: typeof rawEntry.top_provider?.is_moderated === 'boolean'
+            isModerated: typeof rawEntry.top_provider?.is_moderated === settings.BooleanType
               ? rawEntry.top_provider.is_moderated
               : null,
             supportsStructuredOutput:
-              supportedParams.includes('response_format') || supportedParams.includes('structured_outputs'),
-            ...ModelCatalog.#buildModalityFields(
-              rawEntry.architecture?.output_modalities,
-              rawEntry.architecture?.input_modalities,
-            ),
+              supportedParams.includes(settings.ResponseFormatParam) ||
+              supportedParams.includes(settings.StructuredOutputsParam),
+            outputModalities,
+            inputModalities,
           });
         }
         listedModels.sort((leftModel, rightModel) => leftModel.id.localeCompare(rightModel.id));
 
+        const imageEntriesById = new Map();
+        const allImageListIds = new Set();
+        for (const rawImageEntry of imageListResult.body.data) {
+          if (!ModelCatalog.#isPlainObject(rawImageEntry) || typeof rawImageEntry.id !== settings.StringType) {
+            continue;
+          }
+          const imageModelId = rawImageEntry.id.trim();
+          if (!ModelCatalog.isValidModelId(imageModelId) || allImageListIds.has(imageModelId)) {
+            continue;
+          }
+          allImageListIds.add(imageModelId);
+
+          const outputModalities = ModelCatalog.#normalizeModalities(
+            rawImageEntry.architecture?.output_modalities,
+            settings.DefaultImageOutputModalities,
+          );
+          const inputModalities = ModelCatalog.#normalizeModalities(
+            rawImageEntry.architecture?.input_modalities,
+            settings.DefaultInputModalities,
+          );
+          const supportedParams = ModelCatalog.#isPlainObject(rawImageEntry.supported_parameters)
+            ? rawImageEntry.supported_parameters
+            : null;
+          const inputReferences = supportedParams !== null && ModelCatalog.#isPlainObject(supportedParams.input_references)
+            ? supportedParams.input_references
+            : null;
+          const minReferences = inputReferences !== null &&
+            Number.isInteger(inputReferences.min) &&
+            inputReferences.min >= settings.Zero
+            ? inputReferences.min
+            : settings.Zero;
+          const maxReferenceImages = inputReferences !== null &&
+            Number.isInteger(inputReferences.max) &&
+            inputReferences.max >= settings.Zero
+            ? inputReferences.max
+            : settings.Zero;
+          const outputFormatParam = supportedParams !== null && ModelCatalog.#isPlainObject(supportedParams.output_format)
+            ? supportedParams.output_format
+            : null;
+          const outputFormats = outputFormatParam !== null ? outputFormatParam.values : null;
+          const supportsRasterOutput = !Array.isArray(outputFormats) ||
+            outputFormats.some((formatValue) => {
+              return typeof formatValue === settings.StringType &&
+                ModelCatalog.#RasterOutputFormats.has(formatValue.trim().toLowerCase());
+            });
+          const isImageCompatible = inputModalities.includes(settings.ModalityText) &&
+            minReferences === settings.Zero &&
+            supportsRasterOutput;
+
+          imageEntriesById.set(imageModelId, {
+            id: imageModelId,
+            name: typeof rawImageEntry.name === settings.StringType && rawImageEntry.name.trim().length > settings.Zero
+              ? rawImageEntry.name.trim()
+              : imageModelId,
+            outputModalities,
+            inputModalities,
+            maxReferenceImages,
+            isImageCompatible,
+          });
+        }
+
+        const compatibleImageModels = [...imageEntriesById.values()]
+          .filter((imageEntry) => imageEntry.isImageCompatible)
+          .sort((leftEntry, rightEntry) => leftEntry.id.localeCompare(rightEntry.id));
+        const compatibleImageOnlyModels = compatibleImageModels.filter(
+          (imageEntry) => !seenPlainIds.has(imageEntry.id),
+        );
+
         const configuredIds = this.#configuredIdsProvider();
         if (!Array.isArray(configuredIds)) {
-          throw new TypeError('configuredIdsProvider must return an array.');
+          throw new TypeError(settings.InvalidConfiguredIdsReturnMessage);
         }
         const unlistedConfiguredIds = [...new Set(configuredIds)].filter((configuredId) => {
-          return ModelCatalog.isValidModelId(configuredId) && !seenIds.has(configuredId);
+          return ModelCatalog.isValidModelId(configuredId) &&
+            !seenPlainIds.has(configuredId) &&
+            !allImageListIds.has(configuredId);
         });
-        const requestedIds = [...listedModels.map((model) => model.id), ...unlistedConfiguredIds];
 
-        const results = new Array(requestedIds.length);
-        let nextIndex = 0;
-        const workerCount = Math.min(ModelCatalog.#ProviderConcurrency, requestedIds.length);
+        const checkTasks = [
+          ...listedModels.map((model) => ({ modelId: model.id, isImageRecord: false })),
+          ...unlistedConfiguredIds.map((modelId) => ({ modelId, isImageRecord: false })),
+          ...compatibleImageModels.map((model) => ({ modelId: model.id, isImageRecord: true })),
+        ];
+
+        const taskResults = new Array(checkTasks.length);
+        let nextIndex = settings.Zero;
+        const workerCount = Math.min(ModelCatalog.#ProviderConcurrency, checkTasks.length);
         await Promise.all(Array.from({ length: workerCount }, async () => {
-          while (nextIndex < requestedIds.length) {
+          while (nextIndex < checkTasks.length) {
             const currentIndex = nextIndex;
-            nextIndex += 1;
-            results[currentIndex] = await this.#requestProvider(requestedIds[currentIndex], refreshSignal);
+            nextIndex += settings.One;
+            const currentTask = checkTasks[currentIndex];
+            taskResults[currentIndex] = await this.#requestProvider(
+              currentTask.modelId,
+              refreshSignal,
+              { isImageRecord: currentTask.isImageRecord },
+            );
           }
         }));
 
-        AbortError.throwIfAborted(refreshSignal, ModelCatalog.Settings.AbortMessage);
+        AbortError.throwIfAborted(refreshSignal, settings.AbortMessage);
+
+        const generalResultsById = new Map();
+        const imageResultsById = new Map();
+        checkTasks.forEach((task, taskIndex) => {
+          const result = taskResults[taskIndex];
+          if (task.isImageRecord) {
+            imageResultsById.set(task.modelId, result);
+          } else {
+            generalResultsById.set(task.modelId, result);
+          }
+        });
 
         const completedAtMs = this.#nowProvider();
         const fetchedAtIso = new Date(completedAtMs).toISOString();
@@ -474,28 +826,101 @@ export class ModelCatalog {
         const unservedIds = [];
         const uncheckedIds = [];
         const verdicts = new Map();
-        let uncheckedCount = 0;
+        const uncheckedModelIds = new Set();
         let firstUncheckedReason = null;
-        requestedIds.forEach((requestedId, requestIndex) => {
-          const result = results[requestIndex];
-          if (result.outcome === ModelAvailability.Unchecked) {
-            uncheckedCount += 1;
-            firstUncheckedReason ??= result.reason;
+
+        for (const plainModel of listedModels) {
+          const generalResult = generalResultsById.get(plainModel.id);
+          const imageEntry = imageEntriesById.get(plainModel.id) ?? null;
+          const imageResult = imageEntry !== null && imageEntry.isImageCompatible
+            ? imageResultsById.get(plainModel.id)
+            : null;
+          if (generalResult.outcome === ModelAvailability.Unchecked) {
+            uncheckedModelIds.add(plainModel.id);
+            firstUncheckedReason ??= generalResult.reason;
           }
-          if (requestIndex >= listedModels.length) {
-            verdicts.set(requestedId, Object.freeze({
-              outcome: result.outcome,
-              providerCount: result.providerCount,
-              checkedAt: fetchedAtIso,
-            }));
-          } else if (result.outcome === ModelAvailability.Served) {
-            servedModels.push(Object.freeze({ ...listedModels[requestIndex], providerCount: result.providerCount }));
-          } else if (result.outcome === ModelAvailability.Unserved) {
-            unservedIds.push(requestedId);
+          if (imageResult !== null && imageResult.outcome === ModelAvailability.Unchecked) {
+            uncheckedModelIds.add(plainModel.id);
+            firstUncheckedReason ??= imageResult.reason;
+          }
+          if (generalResult.outcome === ModelAvailability.Served) {
+            const hasServedImage = imageResult !== null && imageResult.outcome === ModelAvailability.Served;
+            if (hasServedImage) {
+              const maxReferenceImages = imageEntry.maxReferenceImages;
+              servedModels.push(Object.freeze({
+                ...plainModel,
+                supportsImageOutput: true,
+                maxReferenceImages,
+                supportsImageInput: maxReferenceImages > settings.Zero,
+                isImageOnly: !plainModel.outputModalities.includes(settings.ModalityText),
+                imageProviderOptions: imageResult.imageProviderOptions,
+                providerCount: generalResult.providerCount,
+              }));
+            } else {
+              servedModels.push(Object.freeze({
+                ...plainModel,
+                supportsImageOutput: false,
+                maxReferenceImages: null,
+                supportsImageInput: plainModel.inputModalities.includes(settings.ModalityImage),
+                isImageOnly: false,
+                imageProviderOptions: ModelCatalog.#NoProviderOptions,
+                providerCount: generalResult.providerCount,
+              }));
+            }
+          } else if (generalResult.outcome === ModelAvailability.Unserved) {
+            unservedIds.push(plainModel.id);
           } else {
-            uncheckedIds.push(requestedId);
+            uncheckedIds.push(plainModel.id);
           }
-        });
+        }
+
+        for (const imageModel of compatibleImageOnlyModels) {
+          const imageResult = imageResultsById.get(imageModel.id);
+          if (imageResult.outcome === ModelAvailability.Unchecked) {
+            uncheckedModelIds.add(imageModel.id);
+            firstUncheckedReason ??= imageResult.reason;
+            uncheckedIds.push(imageModel.id);
+          } else if (imageResult.outcome === ModelAvailability.Unserved) {
+            unservedIds.push(imageModel.id);
+          } else {
+            const maxReferenceImages = imageModel.maxReferenceImages;
+            servedModels.push(Object.freeze({
+              id: imageModel.id,
+              name: imageModel.name,
+              contextLength: null,
+              promptCostPerMillion: null,
+              completionCostPerMillion: null,
+              isModerated: null,
+              supportsStructuredOutput: false,
+              outputModalities: imageModel.outputModalities,
+              inputModalities: imageModel.inputModalities,
+              supportsImageOutput: true,
+              maxReferenceImages,
+              supportsImageInput: maxReferenceImages > settings.Zero,
+              isImageOnly: !imageModel.outputModalities.includes(settings.ModalityText),
+              imageProviderOptions: imageResult.imageProviderOptions,
+              providerCount: imageResult.providerCount,
+            }));
+          }
+        }
+
+        for (const configuredId of unlistedConfiguredIds) {
+          const configuredResult = generalResultsById.get(configuredId);
+          if (configuredResult.outcome === ModelAvailability.Unchecked) {
+            uncheckedModelIds.add(configuredId);
+            firstUncheckedReason ??= configuredResult.reason;
+          }
+          verdicts.set(configuredId, Object.freeze({
+            outcome: configuredResult.outcome,
+            providerCount: configuredResult.providerCount,
+            checkedAt: fetchedAtIso,
+          }));
+        }
+
+        servedModels.sort((leftModel, rightModel) => leftModel.id.localeCompare(rightModel.id));
+        unservedIds.sort((leftId, rightId) => leftId.localeCompare(rightId));
+        uncheckedIds.sort((leftId, rightId) => leftId.localeCompare(rightId));
+
         for (const [checkedId, checkedVerdict] of this.#refreshVerdicts) {
           verdicts.set(checkedId, checkedVerdict);
         }
@@ -509,17 +934,18 @@ export class ModelCatalog {
           verdicts,
         });
 
+        const totalCheckedModels = listedModels.length + compatibleImageOnlyModels.length + unlistedConfiguredIds.length;
         const warnings = [];
-        if (uncheckedCount > 0) {
+        if (uncheckedModelIds.size > settings.Zero) {
           warnings.push(
-            `${uncheckedCount} of ${requestedIds.length} models could not be checked (first reason: ${firstUncheckedReason}); they are left out until the next refresh.`,
+            settings.uncheckedModelsWarning(uncheckedModelIds.size, totalCheckedModels, firstUncheckedReason),
           );
         }
         const writeMessage = this.#writeCache();
         if (writeMessage !== null) {
-          warnings.push(`Loaded live OpenRouter models, but failed to update local cache: ${writeMessage}`);
+          warnings.push(settings.cacheWriteWarning(writeMessage));
         }
-        const warning = warnings.length > 0 ? warnings.join(' ') : null;
+        const warning = warnings.length > settings.Zero ? warnings.join(settings.Space) : null;
         if (warning !== null) {
           console.error(warning);
         }
@@ -658,7 +1084,60 @@ export class ModelCatalog {
    * @returns {boolean}
    */
   static #isPlainObject(value) {
-    return value !== null && typeof value === 'object' && !Array.isArray(value);
+    if (value === null || typeof value !== ModelCatalog.Settings.ObjectType || Array.isArray(value)) {
+      return false;
+    }
+    const proto = Object.getPrototypeOf(value);
+    return proto === Object.prototype || proto === null;
+  }
+
+  /**
+   * @param {unknown} rawUrl
+   * @param {string} optionName
+   * @returns {string}
+   * @throws {RangeError}
+   */
+  static #validateHttpUrl(rawUrl, optionName) {
+    const settings = ModelCatalog.Settings;
+    if (typeof rawUrl !== settings.StringType || rawUrl.trim().length === settings.Zero) {
+      throw new RangeError(settings.invalidUrlMessage(optionName));
+    }
+    const trimmedUrl = rawUrl.trim();
+    let parsedUrl;
+    try {
+      parsedUrl = new URL(trimmedUrl);
+    } catch {
+      throw new RangeError(settings.invalidUrlProtocolMessage(optionName, trimmedUrl));
+    }
+    if (!settings.AllowedProtocols.includes(parsedUrl.protocol)) {
+      throw new RangeError(settings.invalidUrlProtocolMessage(optionName, trimmedUrl));
+    }
+    return trimmedUrl;
+  }
+
+  /**
+   * @param {{ok: boolean, status: number | null, body: unknown, failure: string | null, detail: string}} fetchResult
+   * @param {string} catalogLabel
+   * @returns {string | null}
+   */
+  static #classifyListFailure(fetchResult, catalogLabel) {
+    const settings = ModelCatalog.Settings;
+    if (fetchResult.failure === ModelCatalog.#Failure.Timeout) {
+      return settings.listTimeoutMessage(catalogLabel);
+    }
+    if (fetchResult.failure === ModelCatalog.#Failure.Network) {
+      return settings.listNetworkMessage(catalogLabel, fetchResult.detail);
+    }
+    if (fetchResult.failure === ModelCatalog.#Failure.Malformed) {
+      return settings.listMalformedMessage(catalogLabel);
+    }
+    if (!fetchResult.ok) {
+      return settings.listHttpStatusMessage(catalogLabel, fetchResult.status);
+    }
+    if (!ModelCatalog.#isPlainObject(fetchResult.body) || !Array.isArray(fetchResult.body.data)) {
+      return settings.listMissingDataMessage(catalogLabel);
+    }
+    return null;
   }
 
   /**
@@ -687,24 +1166,15 @@ export class ModelCatalog {
   }
 
   /**
-   * @param {unknown} rawOutputModalities
-   * @param {unknown} rawInputModalities
-   * @returns {{outputModalities: ReadonlyArray<string>, inputModalities: ReadonlyArray<string>, supportsImageOutput: boolean, supportsImageInput: boolean, isImageOnly: boolean}}
+   * @param {string} failureReason
+   * @returns {Readonly<{defaults: object, openrouter: ReadonlyArray<object>, fetchedAt: string | null, stale: boolean, warning: string | null}>}
    */
-  static #buildModalityFields(rawOutputModalities, rawInputModalities) {
-    const settings = ModelCatalog.Settings;
-    const outputModalities = ModelCatalog.#normalizeModalities(rawOutputModalities, settings.DefaultOutputModalities);
-    const inputModalities = ModelCatalog.#normalizeModalities(rawInputModalities, settings.DefaultInputModalities);
-    const supportsImageOutput = outputModalities.includes(settings.ModalityImage);
-    const supportsImageInput = inputModalities.includes(settings.ModalityImage);
-    const isImageOnly = supportsImageOutput && !outputModalities.includes(settings.ModalityText);
-    return {
-      outputModalities,
-      inputModalities,
-      supportsImageOutput,
-      supportsImageInput,
-      isImageOnly,
-    };
+  #failRefresh(failureReason) {
+    const failureWarning = this.#cachedModels !== null
+      ? `${failureReason}${ModelCatalog.Settings.CachedCatalogSuffix}`
+      : failureReason;
+    console.error(failureWarning);
+    return this.#buildResult({ stale: true, warning: failureWarning });
   }
 
   /**
@@ -854,43 +1324,125 @@ export class ModelCatalog {
   /**
    * @param {string} modelId
    * @param {AbortSignal} parentSignal
-   * @returns {Promise<{outcome: string, providerCount: number | null, reason: string | null}>}
+   * @param {{isImageRecord?: boolean}} [options]
+   * @returns {Promise<{outcome: string, providerCount: number | null, reason: string | null, imageProviderOptions: ReadonlyArray<Readonly<{providerSlug: string, optionKeys: ReadonlyArray<string>}>>}>}
    * @throws {Error}
    */
-  async #requestProvider(modelId, parentSignal) {
-    const result = await this.#fetchJson(this.#endpointsUrlFor(modelId), parentSignal);
+  async #requestProvider(modelId, parentSignal, { isImageRecord = false } = {}) {
+    const settings = ModelCatalog.Settings;
+    const endpointUrl = isImageRecord ? this.#imageEndpointsUrlFor(modelId) : this.#endpointsUrlFor(modelId);
+    const result = await this.#fetchJson(endpointUrl, parentSignal);
     if (result.failure === ModelCatalog.#Failure.Timeout) {
       return {
         outcome: ModelAvailability.Unchecked,
         providerCount: null,
-        reason: `timed out after ${this.#timeoutMs / 1000} seconds`,
+        reason: settings.providerTimeoutReason(this.#timeoutMs / settings.Thousand),
+        imageProviderOptions: ModelCatalog.#NoProviderOptions,
       };
     }
     if (result.failure === ModelCatalog.#Failure.Network) {
       return {
         outcome: ModelAvailability.Unchecked,
         providerCount: null,
-        reason: `network error: ${result.detail}`,
+        reason: settings.providerNetworkReason(result.detail),
+        imageProviderOptions: ModelCatalog.#NoProviderOptions,
       };
     }
     if (result.failure === ModelCatalog.#Failure.Malformed) {
-      return { outcome: ModelAvailability.Unchecked, providerCount: null, reason: ModelCatalog.#MalformedReason };
+      return {
+        outcome: ModelAvailability.Unchecked,
+        providerCount: null,
+        reason: ModelCatalog.#MalformedReason,
+        imageProviderOptions: ModelCatalog.#NoProviderOptions,
+      };
     }
     if (result.status === ModelCatalog.#HttpNotFound) {
-      return { outcome: ModelAvailability.Unserved, providerCount: null, reason: null };
+      return {
+        outcome: ModelAvailability.Unserved,
+        providerCount: null,
+        reason: null,
+        imageProviderOptions: ModelCatalog.#NoProviderOptions,
+      };
     }
     if (!result.ok) {
-      return { outcome: ModelAvailability.Unchecked, providerCount: null, reason: `HTTP ${result.status}` };
+      return {
+        outcome: ModelAvailability.Unchecked,
+        providerCount: null,
+        reason: settings.providerHttpReason(result.status),
+        imageProviderOptions: ModelCatalog.#NoProviderOptions,
+      };
     }
-    const endpoints = ModelCatalog.#isPlainObject(result.body) && ModelCatalog.#isPlainObject(result.body.data)
-      ? result.body.data.endpoints
-      : undefined;
+    const endpoints = isImageRecord
+      ? (ModelCatalog.#isPlainObject(result.body) ? result.body.endpoints : undefined)
+      : (ModelCatalog.#isPlainObject(result.body) && ModelCatalog.#isPlainObject(result.body.data)
+          ? result.body.data.endpoints
+          : undefined);
     if (!Array.isArray(endpoints)) {
-      return { outcome: ModelAvailability.Unchecked, providerCount: null, reason: ModelCatalog.#MalformedReason };
+      return {
+        outcome: ModelAvailability.Unchecked,
+        providerCount: null,
+        reason: ModelCatalog.#MalformedReason,
+        imageProviderOptions: ModelCatalog.#NoProviderOptions,
+      };
     }
-    if (endpoints.length === 0) {
-      return { outcome: ModelAvailability.Unserved, providerCount: null, reason: null };
+    if (endpoints.length === settings.Zero) {
+      return {
+        outcome: ModelAvailability.Unserved,
+        providerCount: null,
+        reason: null,
+        imageProviderOptions: ModelCatalog.#NoProviderOptions,
+      };
     }
-    return { outcome: ModelAvailability.Served, providerCount: endpoints.length, reason: null };
+
+    let imageProviderOptions = ModelCatalog.#NoProviderOptions;
+    if (isImageRecord) {
+      const optionsBySlug = new Map();
+      for (const endpointEntry of endpoints) {
+        if (!ModelCatalog.#isPlainObject(endpointEntry)) {
+          continue;
+        }
+        if (typeof endpointEntry.provider_slug !== settings.StringType) {
+          continue;
+        }
+        const trimmedSlug = endpointEntry.provider_slug.trim();
+        if (trimmedSlug.length === settings.Zero || settings.ControlCharPattern.test(trimmedSlug)) {
+          continue;
+        }
+        if (!Array.isArray(endpointEntry.allowed_passthrough_parameters)) {
+          continue;
+        }
+        for (const rawParamKey of endpointEntry.allowed_passthrough_parameters) {
+          if (typeof rawParamKey !== settings.StringType) {
+            continue;
+          }
+          const trimmedKey = rawParamKey.trim();
+          if (!ModelCatalog.#ValidProviderOptionKeys.has(trimmedKey)) {
+            continue;
+          }
+          const slugKeys = optionsBySlug.get(trimmedSlug) ?? [];
+          if (!slugKeys.includes(trimmedKey)) {
+            slugKeys.push(trimmedKey);
+            optionsBySlug.set(trimmedSlug, slugKeys);
+          }
+        }
+      }
+      if (optionsBySlug.size > settings.Zero) {
+        const frozenOptions = [];
+        for (const [providerSlug, optionKeys] of optionsBySlug) {
+          frozenOptions.push(Object.freeze({
+            providerSlug,
+            optionKeys: Object.freeze(optionKeys),
+          }));
+        }
+        imageProviderOptions = Object.freeze(frozenOptions);
+      }
+    }
+
+    return {
+      outcome: ModelAvailability.Served,
+      providerCount: endpoints.length,
+      reason: null,
+      imageProviderOptions,
+    };
   }
 }

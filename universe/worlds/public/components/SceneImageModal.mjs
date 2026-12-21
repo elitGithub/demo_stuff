@@ -1,6 +1,7 @@
 import { AlertBanner } from './AlertBanner.mjs';
 import { ErrorText } from './ErrorText.mjs';
 import { FocusKeeper } from './FocusKeeper.mjs';
+import { ImageProviderOptionView } from './ImageProviderOptionView.mjs';
 import { ModelCatalogView } from './ModelCatalogView.mjs';
 import { VisualStylePresets } from './VisualStylePresets.mjs';
 
@@ -57,6 +58,7 @@ export class SceneImageModal {
     SaveStyleBtn: 'scene-image-save-style-btn',
     RefsCount: 'scene-image-refs-count',
     RefsSoftHint: 'scene-image-refs-soft-hint',
+    RefsDroppedNotice: 'scene-image-refs-dropped-notice',
     RefCheckboxPrefix: 'scene-image-ref-checkbox-',
     UsePreviousCheckbox: 'scene-image-use-previous',
     ImageModelFilter: 'scene-image-model-filter',
@@ -65,6 +67,7 @@ export class SceneImageModal {
     SetDefaultModelBtn: 'scene-image-set-default-model-btn',
     RefreshModelsBtn: 'scene-image-refresh-models-btn',
     ModelCapabilityNotice: 'scene-image-model-capability-notice',
+    ProviderOptionsNotice: 'scene-image-provider-options-notice',
     PreviewFrame: 'scene-image-preview-frame',
     PreviewImg: 'scene-image-preview-img',
     PreviewMeta: 'scene-image-preview-meta',
@@ -206,6 +209,7 @@ export class SceneImageModal {
   static #Copy = Object.freeze({
     Empty: '',
     Space: ' ',
+    CommaSpace: ', ',
     SlashSep: ' / ',
     DotSep: ' · ',
     TimesSep: ' x ',
@@ -242,7 +246,21 @@ export class SceneImageModal {
     RefsSelectedSuffix: ' selected',
     RefsEmpty: 'No present cast or player characters have saved avatars yet.',
     RefsSoftLikenessHint: '5+ character references may soften individual likeness on some models.',
-    RefsAtCapTitle: 'Uncheck a character to pick another (max 8).',
+    /**
+     * @param {number} cap
+     * @returns {string}
+     */
+    refsAtCapTitle(cap) {
+      return `Uncheck a character to pick another (max ${cap}).`;
+    },
+    /**
+     * @param {number} limit
+     * @param {string} names
+     * @returns {string}
+     */
+    droppedRefsNotice(limit, names) {
+      return `Unchecked to fit this model's limit of ${limit}: ${names}.`;
+    },
     UsePreviousLabel: 'Use previous image in this scene for location/outfit continuity',
     ImageModelFilterLabel: 'Filter image models',
     ImageModelFilterPlaceholder: 'Filter image models...',
@@ -533,6 +551,7 @@ export class SceneImageModal {
       selectedImageModel: initialImageModel,
       availableReferences: sortedAvailableRefs,
       selectedRefIds: initialSelectedRefs,
+      droppedRefNotice: SceneImageModal.#Copy.Empty,
       previousSceneImage: filteredPreviousShot,
       usePreviousImage: initialUsePrevious,
       renderedImage: null,
@@ -547,6 +566,8 @@ export class SceneImageModal {
       errorMessage: SceneImageModal.#Copy.Empty,
       statusMessage: SceneImageModal.#Copy.Empty,
     };
+
+    this.#enforceReferenceCap(this.#state, { recordDroppedNotice: false });
 
     if (
       this.#documentRef !== null &&
@@ -584,6 +605,7 @@ export class SceneImageModal {
       : String(errorMessage ?? SceneImageModal.#Copy.Empty);
     this.#state.dismissedCatalogWarning = SceneImageModal.#Copy.Empty;
     this.#state.dismissedNoImageModelsWarning = false;
+    this.#enforceReferenceCap(this.#state);
 
     const refreshReturn = FocusKeeper.takeRefreshReturn({
       isLoading: this.#state.catalogLoading,
@@ -619,6 +641,7 @@ export class SceneImageModal {
         this.#state.invalidField = null;
       }
     }
+    this.#enforceReferenceCap(this.#state);
     this.#render();
   }
 
@@ -720,6 +743,103 @@ export class SceneImageModal {
     return matched.supportsImageInput === true
       ? SceneImageModal.#Capability.Supported
       : SceneImageModal.#Capability.TextOnly;
+  }
+
+  /**
+   * @param {object | null} catalog
+   * @param {string} modelId
+   * @returns {number | null}
+   */
+  static #resolveModelMaxReferences(catalog, modelId) {
+    const trimmedId = typeof modelId === SceneImageModal.#Type.String
+      ? modelId.trim()
+      : SceneImageModal.#Copy.Empty;
+    if (trimmedId.length === SceneImageModal.#Numbers.Zero || catalog === null || !Array.isArray(catalog.openrouter)) {
+      return null;
+    }
+    const matched = catalog.openrouter.find((entry) => entry.id === trimmedId) ?? null;
+    if (
+      matched === null ||
+      !Number.isInteger(matched.maxReferenceImages) ||
+      matched.maxReferenceImages < SceneImageModal.#Numbers.Zero
+    ) {
+      return null;
+    }
+    return matched.maxReferenceImages;
+  }
+
+  /**
+   * @param {{catalog: object | null, modelId: string, usePreviousImage: boolean}} options
+   * @returns {number}
+   */
+  static #computeCastReferenceCap({ catalog, modelId, usePreviousImage }) {
+    const modelMax = SceneImageModal.#resolveModelMaxReferences(catalog, modelId);
+    if (modelMax === null || modelMax === SceneImageModal.#Numbers.Zero) {
+      return SceneImageModal.MaxCharacterReferences;
+    }
+    const previousCost = usePreviousImage ? SceneImageModal.#Numbers.One : SceneImageModal.#Numbers.Zero;
+    return Math.min(
+      SceneImageModal.MaxCharacterReferences,
+      Math.max(SceneImageModal.#Numbers.Zero, modelMax - previousCost),
+    );
+  }
+
+  /**
+   * @param {object} state
+   * @param {{recordDroppedNotice?: boolean}} [options]
+   * @returns {void}
+   */
+  #enforceReferenceCap(state, { recordDroppedNotice = true } = {}) {
+    const modelMax = SceneImageModal.#resolveModelMaxReferences(state.catalog, state.selectedImageModel);
+    const usePrevious = Boolean(state.usePreviousImage && state.previousSceneImage !== null);
+    const castCap = SceneImageModal.#computeCastReferenceCap({
+      catalog: state.catalog,
+      modelId: state.selectedImageModel,
+      usePreviousImage: usePrevious,
+    });
+    if (modelMax === null || modelMax === SceneImageModal.#Numbers.Zero) {
+      if (state.selectedRefIds.size <= SceneImageModal.MaxCharacterReferences) {
+        state.droppedRefNotice = SceneImageModal.#Copy.Empty;
+      }
+      return;
+    }
+    if (state.selectedRefIds.size <= castCap) {
+      state.droppedRefNotice = SceneImageModal.#Copy.Empty;
+      return;
+    }
+    const droppedNames = [];
+    for (
+      let refIndex = state.availableReferences.length - SceneImageModal.#Numbers.One;
+      refIndex >= SceneImageModal.#Numbers.Zero && state.selectedRefIds.size > castCap;
+      refIndex -= SceneImageModal.#Numbers.One
+    ) {
+      const refEntry = state.availableReferences[refIndex];
+      if (state.selectedRefIds.has(refEntry.id)) {
+        state.selectedRefIds.delete(refEntry.id);
+        droppedNames.push(refEntry.name);
+      }
+    }
+    if (state.selectedRefIds.size > castCap) {
+      const remainingIds = [...state.selectedRefIds];
+      for (
+        let idIndex = remainingIds.length - SceneImageModal.#Numbers.One;
+        idIndex >= SceneImageModal.#Numbers.Zero && state.selectedRefIds.size > castCap;
+        idIndex -= SceneImageModal.#Numbers.One
+      ) {
+        const extraId = remainingIds[idIndex];
+        state.selectedRefIds.delete(extraId);
+        droppedNames.push(extraId);
+      }
+    }
+    droppedNames.reverse();
+    if (recordDroppedNotice && droppedNames.length > SceneImageModal.#Numbers.Zero) {
+      state.droppedRefNotice = SceneImageModal.#Copy.droppedRefsNotice(
+        modelMax,
+        droppedNames.join(SceneImageModal.#Copy.CommaSpace),
+      );
+    } else {
+      state.droppedRefNotice = SceneImageModal.#Copy.Empty;
+    }
   }
 
   /**
@@ -1146,6 +1266,11 @@ export class SceneImageModal {
             state.previousSceneImage = draftResult.previousSceneImage;
           }
 
+          const draftCastCap = SceneImageModal.#computeCastReferenceCap({
+            catalog: state.catalog,
+            modelId: state.selectedImageModel,
+            usePreviousImage: Boolean(state.usePreviousImage && state.previousSceneImage !== null),
+          });
           const modelCapability = SceneImageModal.#resolveImageModelCapability(
             state.catalog,
             state.selectedImageModel,
@@ -1160,12 +1285,13 @@ export class SceneImageModal {
               if (
                 typeof suggestedId === SceneImageModal.#Type.String &&
                 validRefIds.has(suggestedId) &&
-                nextSelected.size < SceneImageModal.MaxCharacterReferences
+                nextSelected.size < draftCastCap
               ) {
                 nextSelected.add(suggestedId);
               }
             }
             state.selectedRefIds = nextSelected;
+            state.droppedRefNotice = SceneImageModal.#Copy.Empty;
           }
 
           this.#setStatusMessage(state, SceneImageModal.#Copy.DraftLoaded);
@@ -1383,9 +1509,12 @@ export class SceneImageModal {
     const refsCountEl = this.#documentRef.createElement(SceneImageModal.#Tag.Span);
     refsCountEl.id = SceneImageModal.#Id.RefsCount;
     refsCountEl.className = SceneImageModal.#Class.Meta;
-    refsCountEl.textContent = `${state.selectedRefIds.size}${SceneImageModal.#Copy.SlashSep}${SceneImageModal.MaxCharacterReferences}${SceneImageModal.#Copy.RefsSelectedSuffix}`;
     refsLabelRow.append(refsHeading, refsCountEl);
     refsBlock.append(refsLabelRow);
+
+    const refControlEntries = [];
+    let softHintEl = null;
+    let droppedNoticeEl = null;
 
     if (state.availableReferences.length === SceneImageModal.#Numbers.Zero) {
       const refsEmpty = this.#documentRef.createElement(SceneImageModal.#Tag.Paragraph);
@@ -1395,34 +1524,26 @@ export class SceneImageModal {
     } else {
       const refGrid = this.#documentRef.createElement(SceneImageModal.#Tag.Div);
       refGrid.className = SceneImageModal.#Class.RefGrid;
-      const atCap = state.selectedRefIds.size >= SceneImageModal.MaxCharacterReferences;
 
       for (const refEntry of state.availableReferences) {
-        const isChecked = state.selectedRefIds.has(refEntry.id);
-        const isDisabledByCap = !isChecked && atCap;
-        const isDisabled = isBusy || isDisabledByCap;
         const refCard = this.#documentRef.createElement(SceneImageModal.#Tag.Label);
-        refCard.className = isChecked
-          ? SceneImageModal.#Class.RefCardSelected
-          : (isDisabled ? SceneImageModal.#Class.RefCardDisabled : SceneImageModal.#Class.RefCard);
-
         const refCheckbox = this.#documentRef.createElement(SceneImageModal.#Tag.Input);
         refCheckbox.id = `${SceneImageModal.#Id.RefCheckboxPrefix}${refEntry.id}`;
         refCheckbox.type = SceneImageModal.#Type.Checkbox;
-        refCheckbox.checked = isChecked;
-        refCheckbox.disabled = isDisabled;
-        if (isDisabledByCap) {
-          refCard.title = SceneImageModal.#Copy.RefsAtCapTitle;
-          refCheckbox.title = SceneImageModal.#Copy.RefsAtCapTitle;
-        }
         refCheckbox.addEventListener(SceneImageModal.#Event.Change, () => {
+          const liveCastCap = SceneImageModal.#computeCastReferenceCap({
+            catalog: state.catalog,
+            modelId: state.selectedImageModel,
+            usePreviousImage: Boolean(state.usePreviousImage && state.previousSceneImage !== null),
+          });
           if (refCheckbox.checked) {
-            if (state.selectedRefIds.size < SceneImageModal.MaxCharacterReferences) {
+            if (state.selectedRefIds.size < liveCastCap) {
               state.selectedRefIds.add(refEntry.id);
             }
           } else {
             state.selectedRefIds.delete(refEntry.id);
           }
+          state.droppedRefNotice = SceneImageModal.#Copy.Empty;
           this.#render({ returnFocusId: refCheckbox.id });
         });
 
@@ -1437,16 +1558,55 @@ export class SceneImageModal {
 
         refCard.append(refCheckbox, thumb, refName);
         refGrid.append(refCard);
+        refControlEntries.push({ id: refEntry.id, card: refCard, checkbox: refCheckbox });
       }
-      refsBlock.append(refGrid);
-      if (state.selectedRefIds.size > SceneImageModal.SoftLikenessHintThreshold) {
-        const softHint = this.#documentRef.createElement(SceneImageModal.#Tag.Paragraph);
-        softHint.id = SceneImageModal.#Id.RefsSoftHint;
-        softHint.className = SceneImageModal.#Class.RefsSoftHint;
-        softHint.textContent = SceneImageModal.#Copy.RefsSoftLikenessHint;
-        refsBlock.append(softHint);
-      }
+
+      droppedNoticeEl = this.#documentRef.createElement(SceneImageModal.#Tag.Paragraph);
+      droppedNoticeEl.id = SceneImageModal.#Id.RefsDroppedNotice;
+      droppedNoticeEl.className = SceneImageModal.#Class.CapabilityNotice;
+
+      softHintEl = this.#documentRef.createElement(SceneImageModal.#Tag.Paragraph);
+      softHintEl.id = SceneImageModal.#Id.RefsSoftHint;
+      softHintEl.className = SceneImageModal.#Class.RefsSoftHint;
+      softHintEl.textContent = SceneImageModal.#Copy.RefsSoftLikenessHint;
+
+      refsBlock.append(refGrid, droppedNoticeEl, softHintEl);
     }
+
+    /**
+     * @returns {void}
+     */
+    const syncReferenceCapUi = () => {
+      const liveCastCap = SceneImageModal.#computeCastReferenceCap({
+        catalog: state.catalog,
+        modelId: state.selectedImageModel,
+        usePreviousImage: Boolean(state.usePreviousImage && state.previousSceneImage !== null),
+      });
+      refsCountEl.textContent = `${state.selectedRefIds.size}${SceneImageModal.#Copy.SlashSep}${liveCastCap}${SceneImageModal.#Copy.RefsSelectedSuffix}`;
+      const atCap = state.selectedRefIds.size >= liveCastCap;
+      const capTitleText = SceneImageModal.#Copy.refsAtCapTitle(liveCastCap);
+      for (const controlEntry of refControlEntries) {
+        const isChecked = state.selectedRefIds.has(controlEntry.id);
+        const isDisabledByCap = !isChecked && atCap;
+        const isDisabled = isBusy || isDisabledByCap;
+        controlEntry.checkbox.checked = isChecked;
+        controlEntry.checkbox.disabled = isDisabled;
+        controlEntry.card.className = isChecked
+          ? SceneImageModal.#Class.RefCardSelected
+          : (isDisabled ? SceneImageModal.#Class.RefCardDisabled : SceneImageModal.#Class.RefCard);
+        controlEntry.card.title = isDisabledByCap ? capTitleText : SceneImageModal.#Copy.Empty;
+        controlEntry.checkbox.title = isDisabledByCap ? capTitleText : SceneImageModal.#Copy.Empty;
+      }
+      if (softHintEl !== null) {
+        softHintEl.hidden = state.selectedRefIds.size <= SceneImageModal.SoftLikenessHintThreshold;
+      }
+      if (droppedNoticeEl !== null) {
+        droppedNoticeEl.textContent = state.droppedRefNotice;
+        droppedNoticeEl.hidden = state.droppedRefNotice.length === SceneImageModal.#Numbers.Zero;
+      }
+    };
+    syncReferenceCapUi();
+
     consistencySection.append(refsBlock);
 
     if (state.previousSceneImage !== null) {
@@ -1471,6 +1631,11 @@ export class SceneImageModal {
       prevCheckbox.disabled = isBusy;
       prevCheckbox.addEventListener(SceneImageModal.#Event.Change, () => {
         state.usePreviousImage = prevCheckbox.checked;
+        if (!state.usePreviousImage) {
+          state.droppedRefNotice = SceneImageModal.#Copy.Empty;
+        }
+        this.#enforceReferenceCap(state);
+        this.#render({ returnFocusId: SceneImageModal.#Id.UsePreviousCheckbox });
       });
       const prevSpan = this.#documentRef.createElement(SceneImageModal.#Tag.Span);
       prevSpan.textContent = SceneImageModal.#Copy.UsePreviousLabel;
@@ -1547,6 +1712,24 @@ export class SceneImageModal {
     };
     syncCapabilityNotice();
 
+    const providerOptionsNotice = this.#documentRef.createElement(SceneImageModal.#Tag.Paragraph);
+    providerOptionsNotice.id = SceneImageModal.#Id.ProviderOptionsNotice;
+    providerOptionsNotice.className = SceneImageModal.#Class.CapabilityNotice;
+
+    /**
+     * @returns {void}
+     */
+    const syncProviderOptionsNotice = () => {
+      const noticeText = ImageProviderOptionView.formatSentNotice({
+        catalog: state.catalog,
+        modelId: state.selectedImageModel,
+        settings: state.settings,
+      });
+      providerOptionsNotice.textContent = noticeText;
+      providerOptionsNotice.hidden = noticeText.length === SceneImageModal.#Numbers.Zero;
+    };
+    syncProviderOptionsNotice();
+
     imageModelFilter.addEventListener(SceneImageModal.#Event.Input, () => {
       state.imageModelFilter = imageModelFilter.value;
       ModelCatalogView.populateSelect({
@@ -1565,12 +1748,11 @@ export class SceneImageModal {
 
     imageModelSelect.addEventListener(SceneImageModal.#Event.Change, () => {
       state.selectedImageModel = imageModelSelect.value;
-      imageModelInput.value = imageModelSelect.value;
       if (imageModelSelect.value.trim().length > SceneImageModal.#Numbers.Zero) {
         this.#clearInvalidField(state, SceneImageModal.#InvalidField.ImageModel, imageModelInput);
       }
-      syncCapabilityNotice();
-      syncStalePreviewNotice();
+      this.#enforceReferenceCap(state);
+      this.#render({ returnFocusId: SceneImageModal.#Id.ImageModelSelect });
     });
 
     imageModelInput.addEventListener(SceneImageModal.#Event.Input, () => {
@@ -1578,6 +1760,7 @@ export class SceneImageModal {
       if (imageModelInput.value.trim().length > SceneImageModal.#Numbers.Zero) {
         this.#clearInvalidField(state, SceneImageModal.#InvalidField.ImageModel, imageModelInput);
       }
+      this.#enforceReferenceCap(state);
       ModelCatalogView.populateSelect({
         documentRef: this.#documentRef,
         selectElement: imageModelSelect,
@@ -1591,6 +1774,8 @@ export class SceneImageModal {
         includeInputRefBadge: true,
       });
       syncCapabilityNotice();
+      syncProviderOptionsNotice();
+      syncReferenceCapUi();
       syncStalePreviewNotice();
     });
 
@@ -1662,6 +1847,7 @@ export class SceneImageModal {
       this.#buildFieldGroup(SceneImageModal.#Copy.ImageModelSelectLabel, imageModelSelect),
       this.#buildFieldGroup(SceneImageModal.#Copy.ImageModelInputLabel, imageModelInput, { required: true }),
       capabilityNotice,
+      providerOptionsNotice,
       modelActions,
     );
 

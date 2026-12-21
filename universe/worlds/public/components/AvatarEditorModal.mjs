@@ -2,6 +2,7 @@ import { AlertBanner } from './AlertBanner.mjs';
 import { AvatarPromptBuilder } from './AvatarPromptBuilder.mjs';
 import { ErrorText } from './ErrorText.mjs';
 import { FocusKeeper } from './FocusKeeper.mjs';
+import { ImageProviderOptionView } from './ImageProviderOptionView.mjs';
 import { ModelCatalogView } from './ModelCatalogView.mjs';
 import { VisualStylePresets } from './VisualStylePresets.mjs';
 
@@ -43,6 +44,7 @@ export class AvatarEditorModal {
     ModelFilter: 'avatar-model-filter',
     ModelSelect: 'avatar-model-select',
     ModelInput: 'avatar-model-input',
+    ProviderOptionsNotice: 'avatar-provider-options-notice',
     SetDefaultModelBtn: 'avatar-set-default-model-btn',
     RefreshModelsBtn: 'avatar-refresh-models-btn',
     StyleSelect: 'avatar-style-select',
@@ -1278,6 +1280,24 @@ export class AvatarEditorModal {
         modelInput.setAttribute(AvatarEditorModal.#Attr.AriaInvalid, AvatarEditorModal.#Attr.True);
       }
 
+      const providerOptionsNotice = this.#documentRef.createElement(AvatarEditorModal.#Tag.Paragraph);
+      providerOptionsNotice.id = AvatarEditorModal.#Id.ProviderOptionsNotice;
+      providerOptionsNotice.className = AvatarEditorModal.#Class.Meta;
+
+      /**
+       * @returns {void}
+       */
+      const syncProviderOptionsNotice = () => {
+        const noticeText = ImageProviderOptionView.formatSentNotice({
+          catalog: state.catalog,
+          modelId: state.selectedModel,
+          settings: state.settings,
+        });
+        providerOptionsNotice.textContent = noticeText;
+        providerOptionsNotice.hidden = noticeText.length === AvatarEditorModal.#Numbers.Zero;
+      };
+      syncProviderOptionsNotice();
+
       filterInput.addEventListener(AvatarEditorModal.#Event.Input, () => {
         state.modelFilter = filterInput.value;
         ModelCatalogView.populateSelect({
@@ -1298,6 +1318,7 @@ export class AvatarEditorModal {
         if (modelSelect.value.trim().length > AvatarEditorModal.#Numbers.Zero) {
           this.#clearInvalidField(state, AvatarEditorModal.#InvalidField.Model, modelInput);
         }
+        syncProviderOptionsNotice();
       });
 
       modelInput.addEventListener(AvatarEditorModal.#Event.Input, () => {
@@ -1315,6 +1336,7 @@ export class AvatarEditorModal {
           hiddenOptionText: AvatarEditorModal.#Copy.ModelHiddenOption,
           imageCapableOnly: true,
         });
+        syncProviderOptionsNotice();
       });
 
       const modelActions = this.#documentRef.createElement(AvatarEditorModal.#Tag.Div);
@@ -1384,6 +1406,7 @@ export class AvatarEditorModal {
         this.#buildFieldGroup(AvatarEditorModal.#Copy.ModelFilterLabel, filterInput),
         this.#buildFieldGroup(AvatarEditorModal.#Copy.ModelSelectLabel, modelSelect),
         this.#buildFieldGroup(AvatarEditorModal.#Copy.ModelInputLabel, modelInput, { required: true }),
+        providerOptionsNotice,
         modelActions,
       );
 

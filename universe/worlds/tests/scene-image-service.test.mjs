@@ -36,8 +36,10 @@ const ServiceSuite = Object.freeze({
   One: 1,
   Two: 2,
   Three: 3,
+  Four: 4,
   Six: 6,
   Eight: 8,
+  Nine: 9,
   Ten: 10,
   Eleven: 11,
   HttpOk: 200,
@@ -51,10 +53,11 @@ const ServiceSuite = Object.freeze({
   FinishStop: 'stop',
   RoleSystem: 'system',
   RoleUser: 'user',
-  PartTypeText: 'text',
   PartTypeImageUrl: 'image_url',
-  DataUriPrefix: 'data:',
-  DataUriBase64Sep: ';base64,',
+  ImagesPathSuffix: '/images',
+  ModalitiesKey: 'modalities',
+  CountKey: 'n',
+  CreatedTimestamp: 1748372400,
   MimeWebp: 'image/webp',
   MimePng: 'image/png',
   WebpHeaderBytes: Object.freeze([
@@ -81,6 +84,7 @@ const ServiceSuite = Object.freeze({
   OverrideTextModel: 'openai/gpt-4.1-mini',
   ImageOnlyModel: 'black-forest-labs/flux-schnell',
   MultimodalImageModel: 'google/gemini-2.5-flash-image-preview',
+  CappedThreeImageModel: 'google/gemini-2.5-flash-image',
   TextOnlyImageModel: 'provider/text-only-image',
   UnknownImageModel: 'custom-vendor/unknown-image-model',
   TextOnlyNoImageOutModel: 'provider/pure-text',
@@ -325,6 +329,7 @@ function createMockCatalog() {
         supportsImageOutput: true,
         supportsImageInput: false,
         isImageOnly: false,
+        maxReferenceImages: ServiceSuite.Zero,
       }),
     ],
     [
@@ -337,6 +342,20 @@ function createMockCatalog() {
         supportsImageOutput: true,
         supportsImageInput: true,
         isImageOnly: false,
+        maxReferenceImages: ServiceSuite.Ten,
+      }),
+    ],
+    [
+      ServiceSuite.CappedThreeImageModel,
+      Object.freeze({
+        id: ServiceSuite.CappedThreeImageModel,
+        contextLength: ServiceSuite.ContextLength,
+        outputModalities: Object.freeze([ServiceSuite.ModalityImage, ServiceSuite.ModalityText]),
+        inputModalities: Object.freeze([ServiceSuite.ModalityText, ServiceSuite.ModalityImage]),
+        supportsImageOutput: true,
+        supportsImageInput: true,
+        isImageOnly: false,
+        maxReferenceImages: ServiceSuite.Three,
       }),
     ],
     [
@@ -394,7 +413,7 @@ function createMockClient({ store, responses }) {
     fetchImpl: async (requestUrl, init) => {
       const parsedBody = JSON.parse(init.body);
       const nextIndex = calls.length;
-      calls.push({ body: parsedBody, logContext: logContexts[nextIndex] ?? null });
+      calls.push({ url: requestUrl, body: parsedBody, logContext: logContexts[nextIndex] ?? null });
       const nextResponse = queue.shift();
       if (nextResponse === undefined) {
         throw new Error(`Unexpected OpenRouter request to ${requestUrl}`);
@@ -454,14 +473,12 @@ function makeTextCompletionBody(text, { refusal = null } = {}) {
  * @returns {object}
  */
 function makeImageCompletionBody(mimeType, bytes) {
-  const dataUri = `${ServiceSuite.DataUriPrefix}${mimeType}${ServiceSuite.DataUriBase64Sep}${buildImageBase64(bytes)}`;
   return {
-    choices: [
+    created: ServiceSuite.CreatedTimestamp,
+    data: [
       {
-        message: {
-          images: [{ image_url: { url: dataUri } }],
-        },
-        finish_reason: ServiceSuite.FinishStop,
+        b64_json: buildImageBase64(bytes),
+        media_type: mimeType,
       },
     ],
     usage: {
@@ -1392,10 +1409,11 @@ describe('SceneImageService.renderImage', () => {
       assert.deepEqual(textOnlyResult.appliedReferenceCharacterIds, []);
       assert.equal(textOnlyResult.usedPreviousSceneImageId, null);
       assert.equal(textOnlyResult.finalPrompt.includes(ServiceSuite.ReferenceLegendMarker), false);
-      assert.equal(
-        typeof calls[ServiceSuite.Zero].body.messages[ServiceSuite.Zero].content,
-        ServiceSuite.StringType,
-      );
+      assert.equal(calls[ServiceSuite.Zero].url.endsWith(ServiceSuite.ImagesPathSuffix), true);
+      assert.equal(typeof calls[ServiceSuite.Zero].body.prompt, ServiceSuite.StringType);
+      assert.equal(calls[ServiceSuite.Zero].body.input_references, undefined);
+      assert.equal(Object.hasOwn(calls[ServiceSuite.Zero].body, ServiceSuite.ModalitiesKey), false);
+      assert.equal(Object.hasOwn(calls[ServiceSuite.Zero].body, ServiceSuite.CountKey), false);
 
       const textOnlyNoRefsResult = await service.renderImage({
         campaignId: campaign.id,
@@ -1434,12 +1452,15 @@ describe('SceneImageService.renderImage', () => {
       assert.equal(multimodalResult.finalPrompt.includes(ServiceSuite.HiddenFeaturesSentinel), false);
       assert.equal(calls[ServiceSuite.Two].logContext.action, ReplyLogAction.GenerateSceneImage);
 
-      const multipartContent = calls[ServiceSuite.Two].body.messages[ServiceSuite.Zero].content;
-      assert.ok(Array.isArray(multipartContent));
-      assert.equal(multipartContent.length, ServiceSuite.Three);
-      assert.equal(multipartContent[ServiceSuite.Zero].type, ServiceSuite.PartTypeText);
-      assert.equal(multipartContent[ServiceSuite.One].type, ServiceSuite.PartTypeImageUrl);
-      assert.equal(multipartContent[ServiceSuite.Two].type, ServiceSuite.PartTypeImageUrl);
+      assert.equal(calls[ServiceSuite.Two].url.endsWith(ServiceSuite.ImagesPathSuffix), true);
+      assert.equal(typeof calls[ServiceSuite.Two].body.prompt, ServiceSuite.StringType);
+      assert.equal(calls[ServiceSuite.Two].body.aspect_ratio, ImageAspectRatio.Wide16x9);
+      assert.equal(Object.hasOwn(calls[ServiceSuite.Two].body, ServiceSuite.ModalitiesKey), false);
+      const inputReferences = calls[ServiceSuite.Two].body.input_references;
+      assert.ok(Array.isArray(inputReferences));
+      assert.equal(inputReferences.length, ServiceSuite.Two);
+      assert.equal(inputReferences[ServiceSuite.Zero].type, ServiceSuite.PartTypeImageUrl);
+      assert.equal(inputReferences[ServiceSuite.One].type, ServiceSuite.PartTypeImageUrl);
 
       const unknownCapResult = await service.renderImage({
         campaignId: campaign.id,
@@ -1516,7 +1537,9 @@ describe('SceneImageService.renderImage', () => {
       const expectedStyleSuffix = CampaignVisualStyle.resolveStyleSuffix(campaign.visualStyle);
       assert.equal(result.appliedReferenceCharacterIds.length, ServiceSuite.Eight);
       assert.equal(result.usedPreviousSceneImageId, prevImage.id);
-      assert.equal(calls[ServiceSuite.Zero].body.messages[ServiceSuite.Zero].content.length, ServiceSuite.Ten);
+      assert.equal(calls[ServiceSuite.Zero].url.endsWith(ServiceSuite.ImagesPathSuffix), true);
+      assert.equal(calls[ServiceSuite.Zero].body.aspect_ratio, ImageAspectRatio.Wide16x9);
+      assert.equal(calls[ServiceSuite.Zero].body.input_references.length, ServiceSuite.Nine);
       assert.ok(result.finalPrompt.length <= AvatarImage.Settings.MaxScenePromptChars);
       assert.ok(result.finalPrompt.includes(ServiceSuite.UniqueScenePromptMarker));
       assert.ok(result.finalPrompt.includes(ServiceSuite.PreviousShotMarker));
@@ -1630,6 +1653,241 @@ describe('SceneImageService.renderImage', () => {
         }),
         TypeError,
       );
+    } finally {
+      store.close();
+    }
+  });
+
+  it('enforces per-model maxReferenceImages with 400 (cast alone and cast + previous), skips refs on 0, and keeps 8+1 cap for unknown models', async () => {
+    const store = new SqliteStore(ServiceSuite.MemoryDb);
+    try {
+      const campaign = store.createCampaign({ title: ServiceSuite.CampaignTitle });
+      const eightRefIds = [];
+      for (const [slug, name] of [
+        [ServiceSuite.PlayerSlug, ServiceSuite.PlayerName],
+        [ServiceSuite.LuciaSlug, ServiceSuite.LuciaName],
+        [ServiceSuite.TomasSlug, ServiceSuite.TomasName],
+        [ServiceSuite.NadiaSlug, ServiceSuite.NadiaName],
+        [ServiceSuite.DevonSlug, ServiceSuite.DevonName],
+        [ServiceSuite.MirekSlug, ServiceSuite.MirekName],
+        [ServiceSuite.TessaSlug, ServiceSuite.TessaName],
+        [ServiceSuite.CorinSlug, ServiceSuite.CorinName],
+      ]) {
+        const created = store.createCharacter(campaign.id, { slug, name });
+        attachAvatar(store, campaign.id, created.id);
+        eightRefIds.push(created.id);
+      }
+
+      const prevImage = store.createSceneImage(campaign.id, {
+        mimeType: ServiceSuite.MimePng,
+        dataBase64: buildImageBase64(ServiceSuite.PngHeaderBytes),
+        prompt: ServiceSuite.RenderScenePrompt,
+        model: ServiceSuite.CappedThreeImageModel,
+      });
+
+      const modelCatalog = createMockCatalog();
+      const { client, calls } = createMockClient({
+        store,
+        responses: [
+          makeImageCompletionBody(ServiceSuite.MimeWebp, ServiceSuite.WebpHeaderBytes),
+          makeImageCompletionBody(ServiceSuite.MimeWebp, ServiceSuite.WebpHeaderBytes),
+          makeImageCompletionBody(ServiceSuite.MimeWebp, ServiceSuite.WebpHeaderBytes),
+          makeImageCompletionBody(ServiceSuite.MimeWebp, ServiceSuite.WebpHeaderBytes),
+        ],
+      });
+      const service = new SceneImageService({ store, client, modelCatalog });
+
+      const expectedLimitMessage = SceneImageService.Settings.Messages.exceedsModelReferenceLimit(
+        ServiceSuite.CappedThreeImageModel,
+        ServiceSuite.Three,
+      );
+
+      await assert.rejects(
+        () => service.renderImage({
+          campaignId: campaign.id,
+          prompt: ServiceSuite.RenderScenePrompt,
+          imageModel: ServiceSuite.CappedThreeImageModel,
+          referenceCharacterIds: eightRefIds.slice(ServiceSuite.Zero, ServiceSuite.Four),
+        }),
+        (error) => error instanceof RangeError &&
+          error.statusCode === ServiceSuite.StatusBadRequest &&
+          error.message === expectedLimitMessage,
+      );
+
+      await assert.rejects(
+        () => service.renderImage({
+          campaignId: campaign.id,
+          prompt: ServiceSuite.RenderScenePrompt,
+          imageModel: ServiceSuite.CappedThreeImageModel,
+          referenceCharacterIds: eightRefIds.slice(ServiceSuite.Zero, ServiceSuite.Three),
+          previousSceneImageId: prevImage.id,
+        }),
+        (error) => error instanceof RangeError &&
+          error.statusCode === ServiceSuite.StatusBadRequest &&
+          error.message === expectedLimitMessage,
+      );
+
+      assert.equal(calls.length, ServiceSuite.Zero);
+
+      const threeCastOk = await service.renderImage({
+        campaignId: campaign.id,
+        prompt: ServiceSuite.RenderScenePrompt,
+        imageModel: ServiceSuite.CappedThreeImageModel,
+        referenceCharacterIds: eightRefIds.slice(ServiceSuite.Zero, ServiceSuite.Three),
+      });
+      assert.equal(threeCastOk.appliedReferenceCharacterIds.length, ServiceSuite.Three);
+      assert.equal(threeCastOk.usedPreviousSceneImageId, null);
+
+      const twoCastPlusPrevOk = await service.renderImage({
+        campaignId: campaign.id,
+        prompt: ServiceSuite.RenderScenePrompt,
+        imageModel: ServiceSuite.CappedThreeImageModel,
+        referenceCharacterIds: eightRefIds.slice(ServiceSuite.Zero, ServiceSuite.Two),
+        previousSceneImageId: prevImage.id,
+      });
+      assert.equal(twoCastPlusPrevOk.appliedReferenceCharacterIds.length, ServiceSuite.Two);
+      assert.equal(twoCastPlusPrevOk.usedPreviousSceneImageId, prevImage.id);
+
+      const textOnlySkip = await service.renderImage({
+        campaignId: campaign.id,
+        prompt: ServiceSuite.RenderScenePrompt,
+        imageModel: ServiceSuite.TextOnlyImageModel,
+        referenceCharacterIds: eightRefIds.slice(ServiceSuite.Zero, ServiceSuite.Four),
+        previousSceneImageId: prevImage.id,
+      });
+      assert.equal(textOnlySkip.referencesSkippedReason, SceneImageService.Settings.ReferencesSkippedModelTextOnly);
+      assert.deepEqual(textOnlySkip.appliedReferenceCharacterIds, []);
+      assert.equal(textOnlySkip.usedPreviousSceneImageId, null);
+
+      const unknownEightPlusPrevOk = await service.renderImage({
+        campaignId: campaign.id,
+        prompt: ServiceSuite.RenderScenePrompt,
+        imageModel: ServiceSuite.UnknownImageModel,
+        referenceCharacterIds: eightRefIds,
+        previousSceneImageId: prevImage.id,
+      });
+      assert.equal(unknownEightPlusPrevOk.modelCapabilityUnknown, true);
+      assert.equal(unknownEightPlusPrevOk.appliedReferenceCharacterIds.length, ServiceSuite.Eight);
+      assert.equal(unknownEightPlusPrevOk.usedPreviousSceneImageId, prevImage.id);
+      assert.equal(calls[ServiceSuite.Three].body.input_references.length, ServiceSuite.Nine);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('forwards resolved providerOptions to generateImage for OpenAI and BFL models and omits provider for Meta and unknown models', async () => {
+    const waveThree = Object.freeze({
+      OpenAiModel: 'openai/gpt-image-2',
+      BflModel: 'black-forest-labs/flux.2-pro',
+      MuseModel: 'meta/muse-image-2',
+      SlugOpenAi: 'openai',
+      SlugBfl: 'black-forest-labs',
+      KeyModeration: 'moderation',
+      KeySafetyTolerance: 'safety_tolerance',
+      ModerationLow: 'low',
+      ToleranceFive: 5,
+      ProviderKey: 'provider',
+      Zero: 0,
+      One: 1,
+      Two: 2,
+      Three: 3,
+      MaxSixteen: 16,
+      MaxEight: 8,
+      MaxTen: 10,
+    });
+    const store = new SqliteStore(ServiceSuite.MemoryDb);
+    try {
+      const campaign = store.createCampaign({ title: ServiceSuite.CampaignTitle });
+      store.updateSettings({
+        imageModeration: waveThree.ModerationLow,
+        imageSafetyTolerance: waveThree.ToleranceFive,
+      });
+      const catalogEntries = new Map([
+        [waveThree.OpenAiModel, Object.freeze({
+          id: waveThree.OpenAiModel,
+          supportsImageOutput: true,
+          supportsImageInput: true,
+          isImageOnly: true,
+          maxReferenceImages: waveThree.MaxSixteen,
+          imageProviderOptions: Object.freeze([
+            Object.freeze({ providerSlug: waveThree.SlugOpenAi, optionKeys: Object.freeze([waveThree.KeyModeration]) }),
+          ]),
+        })],
+        [waveThree.BflModel, Object.freeze({
+          id: waveThree.BflModel,
+          supportsImageOutput: true,
+          supportsImageInput: true,
+          isImageOnly: true,
+          maxReferenceImages: waveThree.MaxEight,
+          imageProviderOptions: Object.freeze([
+            Object.freeze({ providerSlug: waveThree.SlugBfl, optionKeys: Object.freeze([waveThree.KeySafetyTolerance]) }),
+          ]),
+        })],
+        [waveThree.MuseModel, Object.freeze({
+          id: waveThree.MuseModel,
+          supportsImageOutput: true,
+          supportsImageInput: true,
+          isImageOnly: true,
+          maxReferenceImages: waveThree.MaxTen,
+          imageProviderOptions: Object.freeze([]),
+        })],
+      ]);
+      const modelCatalog = Object.freeze({
+        /**
+         * @param {string} modelId
+         * @returns {number | null}
+         */
+        contextLength(modelId) {
+          return catalogEntries.get(modelId)?.contextLength ?? null;
+        },
+        /**
+         * @param {string} modelId
+         * @returns {object | null}
+         */
+        getModel(modelId) {
+          return catalogEntries.get(modelId) ?? null;
+        },
+      });
+      const { client, calls } = createMockClient({
+        store,
+        responses: [
+          makeImageCompletionBody(ServiceSuite.MimeWebp, ServiceSuite.WebpHeaderBytes),
+          makeImageCompletionBody(ServiceSuite.MimeWebp, ServiceSuite.WebpHeaderBytes),
+          makeImageCompletionBody(ServiceSuite.MimeWebp, ServiceSuite.WebpHeaderBytes),
+          makeImageCompletionBody(ServiceSuite.MimeWebp, ServiceSuite.WebpHeaderBytes),
+        ],
+      });
+      const service = new SceneImageService({ store, client, modelCatalog });
+
+      await service.renderImage({
+        campaignId: campaign.id,
+        prompt: ServiceSuite.RenderScenePrompt,
+        imageModel: waveThree.OpenAiModel,
+      });
+      await service.renderImage({
+        campaignId: campaign.id,
+        prompt: ServiceSuite.RenderScenePrompt,
+        imageModel: waveThree.BflModel,
+      });
+      await service.renderImage({
+        campaignId: campaign.id,
+        prompt: ServiceSuite.RenderScenePrompt,
+        imageModel: waveThree.MuseModel,
+      });
+      await service.renderImage({
+        campaignId: campaign.id,
+        prompt: ServiceSuite.RenderScenePrompt,
+        imageModel: ServiceSuite.UnknownImageModel,
+      });
+
+      assert.deepEqual(calls[waveThree.Zero].body.provider, {
+        options: { [waveThree.SlugOpenAi]: { [waveThree.KeyModeration]: waveThree.ModerationLow } },
+      });
+      assert.deepEqual(calls[waveThree.One].body.provider, {
+        options: { [waveThree.SlugBfl]: { [waveThree.KeySafetyTolerance]: waveThree.ToleranceFive } },
+      });
+      assert.equal(Object.hasOwn(calls[waveThree.Two].body, waveThree.ProviderKey), false);
+      assert.equal(Object.hasOwn(calls[waveThree.Three].body, waveThree.ProviderKey), false);
     } finally {
       store.close();
     }

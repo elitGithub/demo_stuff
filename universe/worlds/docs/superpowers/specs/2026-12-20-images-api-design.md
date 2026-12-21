@@ -2,7 +2,7 @@
 
 Date: 2026-12-20
 Scope: `universe/worlds`
-Status: Draft (builder check done 2026-12-20; awaiting operator approval)
+Status: Approved by operator 2026-12-21 with live-docs amendments and all 14 Section 12 calls locked (including #14 widening to record `X-Provider-Name` on error responses too)
 Ledgers: `GF-17` in `docs/GAMEPLAY-FINDINGS-LEDGER.md`, `RP #39` in `docs/RP-TUNING-LEDGER.md`
 
 ---
@@ -45,14 +45,15 @@ No API key was used; nothing was rendered.
   - Worlds' five aspect ratios (`ImageAspectRatio.AllValues`) are accepted by 66 of 69. `recraft/remove-background` and `tencent/hy-world-2.1-panorama` declare no `aspect_ratio`; `krea/k3-edit` lacks `3:4`. OpenRouter's docs say providers clamp an aspect ratio to their supported subset.
 - `GET /api/v1/images/models/{author}/{slug}/endpoints`: body `{ id, endpoints: [...] }` with **no `data` wrapper** (the general `GET /api/v1/models/{id}/endpoints` wraps in `data`). Each record has `provider_slug`, `provider_tag` (equal to the slug on all 69 models), `allowed_passthrough_parameters` (array of key names), `supported_parameters`, `pricing`.
   - `moderation` is allowed on 6 models, all on slug `openai`. `safety_tolerance` is allowed on 7 models, on slugs `black-forest-labs` and `black-forest-labs/us-3`. One model (`black-forest-labs/flux.2-klein-4b`) has two records of which only one allows `safety_tolerance`.
-  - `meta/muse-image-2` (slug `meta`) allows `reasoning_strength` and `tool_enablement` only.
+  - `meta/muse-image-2` (slug `meta`) returns `allowed_passthrough_parameters: []` on its live endpoint record (verified 2026-12-21).
+  - Unusable entries in the 69-model image list (verified 2026-12-21): 6 models require `input_references.min >= 1` (`recraft/remove-background` also omits `"text"` from `input_modalities`, `krea/k3-edit`, `recraft/recraft-v4-styles*`) and 6 models declare `output_format.values: ["svg"]` only (`recraft/recraft-v4*-vector`; 2 overlap, 10 distinct models total). Four Krea models omit `n` from `supported_parameters`.
 - `GET /api/v1/models/meta/muse-image-2/endpoints` answers `200` with one provider, so the existing `checkModel` path works for image-only IDs.
 - Image-output models that are **not** on the Images API: `openrouter/auto`, `openrouter/auto-beta`, `openrouter/auto-code` (all three already in the cache's `unservedIds`) and the `:batch` variants (already excluded by `ModelCatalog.isNonChatVariant`).
 
 From OpenRouter's documentation (`/docs/features/multimodal/image-generation.md`, `/docs/api-reference/images.md`), read, not exercised:
 
-- Request: `POST /api/v1/images` with `model`, `prompt`, optional `n`, `aspect_ratio`, `input_references` (each `{ "type": "image_url", "image_url": { "url": "<https URL or data:image/...;base64,... URL>" } }`), `provider.options` keyed by provider slug. `response_format` defaults to `b64_json`.
-- Response: `{ created, data: [{ b64_json, media_type }], usage: { prompt_tokens, completion_tokens, total_tokens, cost } }`. `media_type` "is present whenever the format is identifiable".
+- Request: `POST /api/v1/images` with `model`, `prompt`, optional `n` (omitted when 1; OpenAPI default is 1), `aspect_ratio`, `input_references` (each `{ "type": "image_url", "image_url": { "url": "<https URL or data:image/...;base64,... URL>" } }`), `provider.options` keyed by provider slug. `response_format` defaults to `b64_json`.
+- Response: `{ created, data: [{ b64_json, media_type }], usage: { prompt_tokens, completion_tokens, total_tokens, cost } }` plus `X-Generation-Id` and `X-Provider-Name` headers on success. `media_type` "is present whenever the format is identifiable".
 - `moderation` accepts `"auto"` or `"low"`. `safety_tolerance` is an integer `0` to `6`, "model-dependent"; no per-model range is published in the record. Keys not in `allowed_passthrough_parameters` are dropped silently by OpenRouter.
 - With only `aspect_ratio: "16:9"` set, Meta Muse Image returns 2048x1152 and Gemini image models return 1376x768.
 
@@ -98,7 +99,7 @@ From OpenRouter's documentation (`/docs/features/multimodal/image-generation.md`
 
 | Contract | Producer | Consumer | Persistence / Migration | UI | Verification |
 |---|---|---|---|---|---|
-| Wire request and response of an image render | `OpenRouterClient.generateImage` | OpenRouter `POST /api/v1/images`; `SceneImageService.renderImage`; avatar generate route in `Router` | `ReplyLog` record shape unchanged (`requestMessages`, `usage`, `status`); `spend_log` unchanged (`SpendStage.Muse`) | Error text in `SceneImageModal` and `AvatarEditorModal` | `tests/openrouter.test.mjs`, `tests/reply-log.test.mjs`, `tests/reply-log-reader.test.mjs`; real renders (section 13) |
+| Wire request and response of an image render | `OpenRouterClient.generateImage` | OpenRouter `POST /api/v1/images`; `SceneImageService.renderImage`; avatar generate route in `Router` | `ReplyLog` record gains optional `providerOptions` (default `null`, schema v1) in wave 3 and populates `provider` from `X-Provider-Name`; `spend_log` unchanged (`SpendStage.Muse`) | Error text in `SceneImageModal` and `AvatarEditorModal` | `tests/openrouter.test.mjs`, `tests/reply-log.test.mjs`, `tests/reply-log-reader.test.mjs`; real renders (section 13) |
 | `generateImage` request options (`modalities` removed, `providerOptions` added) | `SceneImageService.renderImage`, avatar generate route | `OpenRouterClient.generateImage` | none | none | `tests/scene-image-service.test.mjs`, `tests/avatars.test.mjs`, `tests/scene-images-http.test.mjs` |
 | Catalog model entry: `supportsImageOutput`, `supportsImageInput`, `isImageOnly` (meanings changed), `maxReferenceImages`, `imageProviderOptions` (new) | `ModelCatalog` list parse **and** cache hydration | `SceneImageService`, avatar generate route, `ImageProviderOptions`, `GET /api/models`, `ModelCatalogView`, `SceneImageModal`, `AvatarEditorModal`, `InspectorDrawer` | `local/openrouter-models-cache.json` `#CacheVersion` `4 -> 5` (wave 2) `-> 6` (wave 3); an older file is ignored until the next refresh, as on every earlier bump | Picker badges and reference cap | `tests/catalog.test.mjs`, `tests/openrouter.test.mjs`, `tests/avatars.test.mjs` (cache version assertions), `tests/ui.test.mjs` |
 | Settings `imageModeration`, `imageSafetyTolerance` | `SqliteStore.updateSettings`, `Router` `PUT /api/settings` (`#SettingsAllowedKeys`) | `ImageProviderOptions.resolve` (scene and avatar renders), `InspectorDrawer`, both modals | Existing `settings` table JSON keys, default `null`; no schema change; `local_change_seq` bumps only when a value changes | Settings, Image Generation section; "sent" notice in both modals | `tests/store.test.mjs` (exact `getSettings()` shape), `tests/http.test.mjs`, `tests/ui.test.mjs` |
@@ -120,7 +121,7 @@ Both sides of each row ship in the same wave (section 14).
   - **Model in both lists (9 today):** the plain-list entry, plus the image fields below.
   - **Model in the image list only (60 today):** `name` from the image list; `contextLength`, `promptCostPerMillion`, `completionCostPerMillion`, `isModerated` are `null`; `supportsStructuredOutput` is `false`; `outputModalities` and `inputModalities` come from the image entry's `architecture`.
   - **Model in the plain list only:** unchanged, with the image fields at their non-image values.
-- A model is **image-capable** when it is in the image list and its image record (below) is Served. The image fields are set only for image-capable models; every other model carries the non-image values (`supportsImageOutput: false`, `maxReferenceImages: null`, `imageProviderOptions: []`).
+- A model is **image-capable** when it is in the image list, its image record (below) is Served, and its metadata is compatible with Worlds' text-to-image raster pipeline: `input_modalities` includes `text`, `supported_parameters.input_references.min` is absent or `0` (excluding edit-only tools that reject 0-reference requests such as avatars), and when `supported_parameters.output_format.values` is present it includes at least one raster format (`png`, `jpeg`, `webp`, excluding SVG-only vector models that `AvatarImage` rejects with `502`). The image fields are set only for image-capable models; every other model carries the non-image values (`supportsImageOutput: false`, `maxReferenceImages: null`, `imageProviderOptions: []`).
 - The `null` price and context fields of image-only models need no new handling: the only reader of catalog prices is `ModelCatalogView.optionLabel`, which already type-checks each field and then shows the ID alone, and `#setCache` only records integer context lengths.
 - Entry fields:
   - `supportsImageOutput`: `true` exactly when the model is image-capable. (Today: `output_modalities` includes `image`. The three `openrouter/auto*` routers therefore stop counting as image models.)
@@ -164,7 +165,6 @@ One static method, used by `SceneImageService.renderImage` and the avatar genera
   {
     "model": "meta/muse-image-2",
     "prompt": "<final prompt>",
-    "n": 1,
     "aspect_ratio": "16:9",
     "input_references": [
       { "type": "image_url", "image_url": { "url": "data:image/webp;base64,<bytes>" } }
@@ -172,7 +172,7 @@ One static method, used by `SceneImageService.renderImage` and the avatar genera
     "provider": { "options": { "openai": { "moderation": "low" } } }
   }
   ```
-  `input_references` is omitted when there are no references; `provider` is omitted when `providerOptions` is empty. `n: 1` states today's behaviour of one image per render. No `response_format`, `resolution`, `size` or `stream` is sent.
+  `input_references` is omitted when there are no references; `provider` is omitted when `providerOptions` is empty. `n`, `response_format`, `resolution`, `size`, and `stream` are omitted (`n` defaults to 1 and `response_format` defaults to `b64_json` in OpenRouter's schema; omitting `n` avoids `400` rejections on models that do not declare `n` in `supported_parameters`).
 - Reference validation is unchanged: at most `MaxReferenceImages` (9), allowed keys `mimeType` and `dataBase64`, `AvatarImage.decodeAndValidate` with `SceneImageMaxBytes`.
 - Reply reading:
   - Non-2xx, or a 2xx body carrying `error`: `#createHttpError` as today; a recognised moderation error (`RefusalDetector.isHttpModerationError`) gets `isContentRefusal` and status `422`.
@@ -181,9 +181,10 @@ One static method, used by `SceneImageService.renderImage` and the avatar genera
   - No `data[0].b64_json`: the existing "did not include a generated image" error, non-retryable, `502`. A `data[0].url` is not fetched.
   - Usage: `#extractUsage(body.usage)`, unchanged.
 - Logging:
-  - The log payload keeps the chat-shaped `messages` array that `#logBody` and `#logReply` read today (the prompt as a text part, each reference as an `image_url` part with `ImageDataUriRedacted`), plus `aspect_ratio` and `provider`, so `ReplyLog` records and `ReplyLogReader` output do not change shape.
+  - The log payload keeps the chat-shaped `messages` array that `#logBody` and `#logReply` read today (the prompt as a text part, each reference as an `image_url` part with `ImageDataUriRedacted`), so `ReplyLog` records and `ReplyLogReader` output keep their existing shape; in wave 3, `#logReply` forwards `provider.options` into an optional `providerOptions` field (default `null`) on `ReplyLog.append` (plan-time amendment 2026-12-21, closing a gap found in adversarial plan review where `#logReply` only logged `messages`).
   - Any response body text that is logged has `b64_json` values replaced with `ImageDataUriRedacted` in addition to the existing data-URI scrub. Today's pattern only matches `data:image/...;base64,` URIs and would let raw `b64_json` bytes through.
-  - Success logs the existing summary line (`Generated <mime> (<bytes> bytes), promptChars=..., refCount=...`).
+  - Every response to `POST /api/v1/images` (2xx and non-2xx) reads the trimmed `X-Provider-Name` header (when present and non-empty) and passes it as `provider` to `#logReply` / `#logBody` (matching `ReplyLog`'s existing `provider` field). Success logs the existing summary line (`Generated <mime> (<bytes> bytes), promptChars=..., refCount=...`).
+  - Live `ServerLog` lifecycle events (Option A, approved 2026-12-21): `generateImage` emits metadata-only `[openrouter.image_request]` (`INFO`, before `fetch` per attempt), `[openrouter.image_retry]` (`WARN`, on retry), and `[openrouter.image_response]` (`INFO` on 2xx, `WARN` on error/failure), with custom API keys redacted and zero prompt text or raw base64 logged.
 - Retry policy, abort handling, API-key redaction, `#recordSpend` with `SpendStage.Muse`: unchanged.
 - Return value: unchanged (`mimeType`, `dataBase64`, `byteLength`, `model`, `usage`, `spendId`).
 
@@ -278,9 +279,9 @@ The modal keeps the prompt on every failed render today (`SceneImageModal` sets 
 
 1. No sizing field other than `aspect_ratio` is sent (stated to the operator 2026-12-20).
 2. Only `moderation` and `safety_tolerance` get controls; the other passthrough keys found (`steps`, `guidance`, `style`, and others) stay out (stated to the operator 2026-12-20).
-3. `n: 1` is sent explicitly.
+3. `n` is omitted from the request payload (OpenRouter defaults to 1, and 4 live Krea models omit `n` from `supported_parameters`; amended 2026-12-21 from sending `n: 1`).
 4. The catalog does not store per-model aspect ratios: 66 of 69 accept all five, and OpenRouter documents clamping for the rest.
-5. `supportsImageOutput` is redefined as "in the image list", and `supportsImageInput` for image models as `maxReferenceImages > 0`.
+5. `supportsImageOutput` is redefined as "in the image list, served on `/images`, accepts `text` input with `input_references.min` of `0`/absent, and supports raster output (`png`/`jpeg`/`webp` when `output_format` is declared)"; `supportsImageInput` for image models is `maxReferenceImages > 0` (amended 2026-12-21).
 6. A failed image-list fetch fails the whole refresh.
 7. The settings are keyed by option (`imageModeration`, `imageSafetyTolerance`), not by provider slug, because one option spans two Black Forest Labs slugs; the slug comes from the catalog at send time.
 8. A typed model ID that is not in the catalog gets no provider options.
@@ -289,6 +290,7 @@ The modal keeps the prompt on every failed render today (`SceneImageModal` sets 
 11. The server rejects a render whose references exceed the model's maximum with `400`; it does not trim.
 12. `generateImage` rejects unknown request-option keys with `TypeError`.
 13. A model counts as image-capable only when its image record is Served; one that is in both lists but has no served image provider stays a text model and leaves the image pickers (added after the builder check).
+14. `POST /api/v1/images` responses (2xx and non-2xx) record the `X-Provider-Name` header in `ReplyLog`'s existing `provider` field whenever present (added and widened 2026-12-21).
 
 ---
 

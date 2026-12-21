@@ -36,6 +36,8 @@ import { EntityRefKind } from '../store/enums/EntityRefKind.mjs';
 import { EntryKind } from '../store/enums/EntryKind.mjs';
 import { EntryState } from '../store/enums/EntryState.mjs';
 import { FindingStatus } from '../store/enums/FindingStatus.mjs';
+import { ImageModeration } from '../store/enums/ImageModeration.mjs';
+import { ImageSafetyTolerance } from '../store/enums/ImageSafetyTolerance.mjs';
 import { ItemHolderKind } from '../store/enums/ItemHolderKind.mjs';
 import { ItemStatus } from '../store/enums/ItemStatus.mjs';
 import { LoreCategory } from '../store/enums/LoreCategory.mjs';
@@ -44,6 +46,7 @@ import { SceneStyle } from '../store/enums/SceneStyle.mjs';
 import { SpeakerType } from '../store/enums/SpeakerType.mjs';
 import { TurnMode } from '../store/enums/TurnMode.mjs';
 import { WorldStateVisibility } from '../store/enums/WorldStateVisibility.mjs';
+import { ImageProviderOptions } from '../openrouter/ImageProviderOptions.mjs';
 import { ModelCatalog } from '../openrouter/ModelCatalog.mjs';
 import { ReplyLogAction } from '../openrouter/ReplyLogAction.mjs';
 import { SyncPushReason } from '../sync/SyncPushReason.mjs';
@@ -74,6 +77,8 @@ export class Router {
     SqliteStore.Settings.BookPassIntervalKey,
     SqliteStore.Settings.AvatarImageModelKey,
     SqliteStore.Settings.SceneImageModelKey,
+    SqliteStore.Settings.ImageModerationKey,
+    SqliteStore.Settings.ImageSafetyToleranceKey,
     'openRouterApiKey',
   ]);
   static #SettingsContextLabel = 'settings';
@@ -91,8 +96,6 @@ export class Router {
     PutMaxBodyBytes: 384 * 1024,
     PutKeys: Object.freeze(['mimeType', 'dataBase64', 'prompt']),
     GenerateKeys: Object.freeze(['model', 'prompt']),
-    ImageOnlyModalities: Object.freeze(['image']),
-    MultimodalModalities: Object.freeze(['image', 'text']),
     DefaultAspectRatio: '1:1',
     VersionParam: 'v',
     ImmutableCacheControl: 'private, max-age=31536000, immutable',
@@ -590,6 +593,7 @@ export class Router {
       Object: 'object',
       Function: 'function',
       Boolean: 'boolean',
+      Number: 'number',
     }),
     InvalidServerLogMessage: 'serverLog must be null or provide info(), warn(), and error().',
     InvalidAutoSyncMessage: 'autoSync must be null or provide runManualPush().',
@@ -1645,6 +1649,40 @@ export class Router {
                 body.sceneImageModel,
                 SqliteStore.Settings.SceneImageModelKey,
               );
+            }
+
+            if (body.imageModeration !== undefined && body.imageModeration !== null) {
+              if (typeof body.imageModeration !== Router.#Logging.TypeNames.String) {
+                throw this.#createHttpError(
+                  Router.#Avatar.StatusBadRequest,
+                  SqliteStore.Settings.ImageModerationTypeError,
+                );
+              }
+              if (!ImageModeration.AllValues.includes(body.imageModeration)) {
+                throw this.#createHttpError(
+                  Router.#Avatar.StatusBadRequest,
+                  SqliteStore.Settings.ImageModerationRangeError,
+                );
+              }
+            }
+
+            if (body.imageSafetyTolerance !== undefined && body.imageSafetyTolerance !== null) {
+              if (typeof body.imageSafetyTolerance !== Router.#Logging.TypeNames.Number) {
+                throw this.#createHttpError(
+                  Router.#Avatar.StatusBadRequest,
+                  SqliteStore.Settings.ImageSafetyToleranceTypeError,
+                );
+              }
+              if (
+                !Number.isInteger(body.imageSafetyTolerance) ||
+                body.imageSafetyTolerance < ImageSafetyTolerance.Min ||
+                body.imageSafetyTolerance > ImageSafetyTolerance.Max
+              ) {
+                throw this.#createHttpError(
+                  Router.#Avatar.StatusBadRequest,
+                  SqliteStore.Settings.ImageSafetyToleranceRangeError,
+                );
+              }
             }
 
             const warnings = body.models !== undefined
@@ -6051,14 +6089,15 @@ export class Router {
           Router.#Avatar.Messages.UnavailableClient,
         );
       }
-      const modalities = catalogEntry?.isImageOnly
-        ? Router.#Avatar.ImageOnlyModalities
-        : Router.#Avatar.MultimodalModalities;
+      const providerOptions = ImageProviderOptions.resolve({
+        settings: this.#store.getSettings(),
+        catalogEntry,
+      });
       const generated = await this.#client.generateImage({
         model,
         prompt,
-        modalities,
         aspectRatio: Router.#Avatar.DefaultAspectRatio,
+        providerOptions,
         campaignId,
         signal,
         logContext: {

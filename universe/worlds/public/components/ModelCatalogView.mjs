@@ -6,6 +6,8 @@ export class ModelCatalogView {
   static RefreshBusyLabel = 'Loading catalog...';
   static #ModeratedLabel = 'moderated';
   static #RefsBadge = '[Refs]';
+  static #RefsCountPrefix = '[Refs ';
+  static #CloseBracket = ']';
   static #TextOnlyBadge = '[Text-only]';
   static #GroupTitle = 'OpenRouter Catalog';
   static #EmptyText = '';
@@ -31,7 +33,7 @@ export class ModelCatalogView {
    * @param {{openrouter: Array<object>} | null} catalog
    * @param {unknown} filterQuery
    * @param {{excludeImageOnly?: boolean, imageCapableOnly?: boolean, preferImageInput?: boolean}} [options]
-   * @returns {Array<{id: string, name?: string, contextLength?: number, promptCostPerMillion?: number, completionCostPerMillion?: number, isModerated?: boolean, supportsImageOutput?: boolean, supportsImageInput?: boolean, isImageOnly?: boolean}>}
+   * @returns {Array<{id: string, name?: string, contextLength?: number, promptCostPerMillion?: number, completionCostPerMillion?: number, isModerated?: boolean, supportsImageOutput?: boolean, supportsImageInput?: boolean, isImageOnly?: boolean, maxReferenceImages?: number | null}>}
    */
   static matchingModels(
     catalog,
@@ -67,7 +69,7 @@ export class ModelCatalogView {
   }
 
   /**
-   * @param {{id: string, contextLength?: number, promptCostPerMillion?: number, completionCostPerMillion?: number, isModerated?: boolean, supportsImageInput?: boolean}} model
+   * @param {{id: string, contextLength?: number, promptCostPerMillion?: number, completionCostPerMillion?: number, isModerated?: boolean, supportsImageInput?: boolean, maxReferenceImages?: number | null}} model
    * @param {{includeInputRefBadge?: boolean}} [options]
    * @returns {string}
    */
@@ -91,9 +93,16 @@ export class ModelCatalogView {
     if (!includeInputRefBadge) {
       return baseLabel;
     }
-    const refBadge = model.supportsImageInput === true
-      ? ModelCatalogView.#RefsBadge
-      : ModelCatalogView.#TextOnlyBadge;
+    let refBadge;
+    if (Number.isInteger(model.maxReferenceImages)) {
+      refBadge = model.maxReferenceImages > ModelCatalogView.#Zero
+        ? `${ModelCatalogView.#RefsCountPrefix}${model.maxReferenceImages}${ModelCatalogView.#CloseBracket}`
+        : ModelCatalogView.#TextOnlyBadge;
+    } else {
+      refBadge = model.supportsImageInput === true
+        ? ModelCatalogView.#RefsBadge
+        : ModelCatalogView.#TextOnlyBadge;
+    }
     return `${baseLabel}${ModelCatalogView.#Space}${refBadge}`;
   }
 

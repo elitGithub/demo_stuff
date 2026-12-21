@@ -25,7 +25,7 @@ export class AvatarImage {
     MimePng: 'image/png',
     AllowedMimeTypes: AvatarImage.#AllowedMimeTypes,
     AllowedMimeTypeSet: new Set(AvatarImage.#AllowedMimeTypes),
-    StrictBase64Pattern: /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{4}|[A-Za-z0-9+/]{3}=|[A-Za-z0-9+/]{2}==)$/,
+    StrictBase64Pattern: /^[A-Za-z0-9+/]+={0,2}$/,
     DataUriPattern: /^data:(image\/(?:webp|jpeg|png));base64,(.*)$/i,
     NulBytePattern: /\0/,
     WebpMinLength: 12,

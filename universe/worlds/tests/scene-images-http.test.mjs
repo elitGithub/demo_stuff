@@ -29,7 +29,11 @@ import { createFakeModelCatalog } from './support/createFakeModelCatalog.mjs';
 const HttpSuite = Object.freeze({
   TempPrefix: 'worlds-scene-images-http-',
   CacheFileName: 'models-cache.json',
-  ModelsUrlSuffix: '/models',
+  CatalogUrl: 'https://openrouter.ai/api/v1/models',
+  ImagesCatalogUrl: 'https://openrouter.ai/api/v1/images/models',
+  ImageEndpointsPrefix: 'https://openrouter.ai/api/v1/images/models/',
+  RangeType: 'range',
+  MaxRefsTen: 10,
   StringType: 'string',
   MemoryDb: ':memory:',
   PublicDir: path.resolve(import.meta.dirname, '..', 'public'),
@@ -87,8 +91,10 @@ const HttpSuite = Object.freeze({
   RateWindowMs: 60_000,
   MimeWebp: 'image/webp',
   MimePng: 'image/png',
-  DataUriPrefix: 'data:',
-  DataUriBase64Sep: ';base64,',
+  ImagesUrlSuffix: '/images',
+  ModalitiesKey: 'modalities',
+  CountKey: 'n',
+  CreatedTimestamp: 1748372400,
   WebpHeaderBytes: Object.freeze([
     0x52, 0x49, 0x46, 0x46,
     0x24, 0x00, 0x00, 0x00,
@@ -151,7 +157,6 @@ const HttpSuite = Object.freeze({
     '<lighting>Warm amber lamp pool against cool blue evening mist.</lighting>',
   ].join('\n'),
   RefusalText: 'Blocked by safety filter.',
-  MissingImageProse: 'No image could be produced.',
   BogusId: 'nonexistent-scene-image',
   BogusFieldValue: 'unexpected',
   BadSceneNumberQuery: '0',
@@ -226,15 +231,10 @@ function jsonCompletionResponse(text) {
  * @returns {Response}
  */
 function imageCompletionResponse(mimeType, bytes) {
-  const dataUri = `${HttpSuite.DataUriPrefix}${mimeType}${HttpSuite.DataUriBase64Sep}${toBase64(bytes)}`;
   return new Response(
     JSON.stringify({
-      choices: [
-        {
-          message: { images: [{ image_url: { url: dataUri } }] },
-          finish_reason: HttpSuite.FinishStop,
-        },
-      ],
+      created: HttpSuite.CreatedTimestamp,
+      data: [{ b64_json: toBase64(bytes), media_type: mimeType }],
       usage: {
         prompt_tokens: HttpSuite.PromptTokens,
         completion_tokens: HttpSuite.CompletionTokens,
@@ -328,7 +328,7 @@ async function startTestServer({
      */
     fetchImpl: async (requestUrl) => {
       catalogRequests.push(requestUrl);
-      if (requestUrl.endsWith(HttpSuite.ModelsUrlSuffix)) {
+      if (requestUrl === HttpSuite.CatalogUrl) {
         return new Response(
           JSON.stringify({
             data: [
@@ -351,6 +351,40 @@ async function startTestServer({
                 },
               },
             ],
+          }),
+          {
+            status: HttpSuite.StatusOk,
+            headers: { [HttpSuite.HeaderContentType]: HttpSuite.ContentTypeJson },
+          },
+        );
+      }
+      if (requestUrl === HttpSuite.ImagesCatalogUrl) {
+        return new Response(
+          JSON.stringify({
+            data: [
+              {
+                id: HttpSuite.Models.SceneImage,
+                name: HttpSuite.Models.SceneImage,
+                architecture: {
+                  output_modalities: [HttpSuite.ModalityImage, HttpSuite.ModalityText],
+                  input_modalities: [HttpSuite.ModalityText, HttpSuite.ModalityImage],
+                },
+                supported_parameters: {
+                  input_references: { type: HttpSuite.RangeType, min: HttpSuite.Zero, max: HttpSuite.MaxRefsTen },
+                },
+              },
+            ],
+          }),
+          {
+            status: HttpSuite.StatusOk,
+            headers: { [HttpSuite.HeaderContentType]: HttpSuite.ContentTypeJson },
+          },
+        );
+      }
+      if (requestUrl.startsWith(HttpSuite.ImageEndpointsPrefix)) {
+        return new Response(
+          JSON.stringify({
+            endpoints: [{ provider_slug: HttpSuite.ProviderName }],
           }),
           {
             status: HttpSuite.StatusOk,
@@ -386,7 +420,7 @@ async function startTestServer({
      * @throws {Error}
      */
     fetchImpl: async (requestUrl, init) => {
-      openRouterCalls.push(JSON.parse(init.body));
+      openRouterCalls.push({ url: requestUrl, body: JSON.parse(init.body) });
       const nextFactory = queue.shift();
       if (nextFactory === undefined) {
         throw new Error(`Unexpected OpenRouter request to ${requestUrl}`);
@@ -497,7 +531,7 @@ describe('Scene images HTTP API & WorldsApi round-trip', () => {
       },
     });
 
-    const { server, baseUrl, api } = await startTestServer({
+    const { server, baseUrl, api, openRouterCalls } = await startTestServer({
       tempDir,
       config,
       store,
@@ -524,6 +558,9 @@ describe('Scene images HTTP API & WorldsApi round-trip', () => {
     });
     assert.equal(rendered.mimeType, HttpSuite.MimeWebp);
     assert.deepEqual(rendered.appliedReferenceCharacterIds, [mirra.id]);
+    assert.equal(openRouterCalls[HttpSuite.One].url.endsWith(HttpSuite.ImagesUrlSuffix), true);
+    assert.equal(Object.hasOwn(openRouterCalls[HttpSuite.One].body, HttpSuite.ModalitiesKey), false);
+    assert.equal(Object.hasOwn(openRouterCalls[HttpSuite.One].body, HttpSuite.CountKey), false);
 
     const openingCreated = await api.createSceneImage(campaign.id, {
       mimeType: rendered.mimeType,
@@ -742,19 +779,26 @@ describe('Scene images HTTP API & WorldsApi round-trip', () => {
       responses: [
         () => new Response(
           JSON.stringify({
-            choices: [
-              {
-                message: { content: HttpSuite.EmptyText, refusal: HttpSuite.RefusalText },
-                finish_reason: HttpSuite.FinishStop,
-              },
-            ],
+            error: {
+              code: HttpSuite.StatusBadRequest,
+              message: HttpSuite.RefusalText,
+            },
+          }),
+          {
+            status: HttpSuite.StatusBadRequest,
+            headers: { [HttpSuite.HeaderContentType]: HttpSuite.ContentTypeJson },
+          },
+        ),
+        () => new Response(
+          JSON.stringify({
+            created: HttpSuite.CreatedTimestamp,
+            data: [],
           }),
           {
             status: HttpSuite.StatusOk,
             headers: { [HttpSuite.HeaderContentType]: HttpSuite.ContentTypeJson },
           },
         ),
-        () => jsonCompletionResponse(HttpSuite.MissingImageProse),
       ],
     });
     testContext.after(async () => {
@@ -1249,5 +1293,154 @@ describe('TurnEngine AI-stage isolation from scene images', () => {
     } finally {
       store.close();
     }
+  });
+
+  it('passes provider.options on HTTP scene-image render for OpenAI and BFL models and omits provider for Meta and unknown models', async (testContext) => {
+    const waveThree = Object.freeze({
+      OpenAiModel: 'openai/gpt-image-2',
+      BflModel: 'black-forest-labs/flux.2-pro',
+      MuseModel: 'meta/muse-image-2',
+      UnknownModel: 'custom-vendor/unlisted-scene-v1',
+      SlugOpenAi: 'openai',
+      SlugBfl: 'black-forest-labs',
+      SlugMeta: 'meta',
+      KeyModeration: 'moderation',
+      KeySafetyTolerance: 'safety_tolerance',
+      ModerationLow: 'low',
+      ToleranceFive: 5,
+      ProviderKey: 'provider',
+      Zero: 0,
+      One: 1,
+      Two: 2,
+      Three: 3,
+      MaxSixteen: 16,
+      MaxEight: 8,
+      EncodingBase64: 'base64',
+    });
+    const { tempDir, config } = createTempConfig(testContext);
+    const store = new SqliteStore(HttpSuite.MemoryDb);
+    testContext.after(() => store.close());
+    const campaign = store.createCampaign({ title: HttpSuite.CampaignTitle });
+    const openRouterBodies = [];
+    const pngBase64 = Buffer.from(HttpSuite.PngHeaderBytes).toString(waveThree.EncodingBase64);
+
+    const catalog = new ModelCatalog({
+      cachePath: path.join(tempDir, HttpSuite.CacheFileName),
+      fetchImpl: async (requestUrl) => {
+        if (requestUrl === HttpSuite.CatalogUrl) {
+          return new Response(JSON.stringify({ data: [] }), {
+            status: HttpSuite.StatusOk,
+            headers: { [HttpSuite.HeaderContentType]: HttpSuite.ContentTypeJson },
+          });
+        }
+        if (requestUrl === HttpSuite.ImagesCatalogUrl) {
+          return new Response(JSON.stringify({
+            data: [
+              {
+                id: waveThree.OpenAiModel,
+                architecture: { input_modalities: [HttpSuite.ModalityText, HttpSuite.ModalityImage], output_modalities: [HttpSuite.ModalityImage] },
+                supported_parameters: { input_references: { type: HttpSuite.RangeType, min: HttpSuite.Zero, max: waveThree.MaxSixteen } },
+              },
+              {
+                id: waveThree.BflModel,
+                architecture: { input_modalities: [HttpSuite.ModalityText, HttpSuite.ModalityImage], output_modalities: [HttpSuite.ModalityImage] },
+                supported_parameters: { input_references: { type: HttpSuite.RangeType, min: HttpSuite.Zero, max: waveThree.MaxEight } },
+              },
+              {
+                id: waveThree.MuseModel,
+                architecture: { input_modalities: [HttpSuite.ModalityText, HttpSuite.ModalityImage], output_modalities: [HttpSuite.ModalityImage] },
+                supported_parameters: { input_references: { type: HttpSuite.RangeType, min: HttpSuite.Zero, max: HttpSuite.MaxRefsTen } },
+              },
+            ],
+          }), {
+            status: HttpSuite.StatusOk,
+            headers: { [HttpSuite.HeaderContentType]: HttpSuite.ContentTypeJson },
+          });
+        }
+        if (requestUrl.includes(waveThree.OpenAiModel)) {
+          return new Response(JSON.stringify({
+            id: waveThree.OpenAiModel,
+            endpoints: [{ provider_slug: waveThree.SlugOpenAi, allowed_passthrough_parameters: [waveThree.KeyModeration] }],
+          }), { status: HttpSuite.StatusOk, headers: { [HttpSuite.HeaderContentType]: HttpSuite.ContentTypeJson } });
+        }
+        if (requestUrl.includes(waveThree.BflModel)) {
+          return new Response(JSON.stringify({
+            id: waveThree.BflModel,
+            endpoints: [{ provider_slug: waveThree.SlugBfl, allowed_passthrough_parameters: [waveThree.KeySafetyTolerance] }],
+          }), { status: HttpSuite.StatusOk, headers: { [HttpSuite.HeaderContentType]: HttpSuite.ContentTypeJson } });
+        }
+        return new Response(JSON.stringify({
+          id: waveThree.MuseModel,
+          endpoints: [{ provider_slug: waveThree.SlugMeta, allowed_passthrough_parameters: [] }],
+        }), { status: HttpSuite.StatusOk, headers: { [HttpSuite.HeaderContentType]: HttpSuite.ContentTypeJson } });
+      },
+    });
+    await catalog.listModels();
+
+    const client = new OpenRouterClient({
+      apiKeyProvider: () => HttpSuite.ApiKey,
+      retryOptions: { delaysMs: [] },
+      onSpend: (spendDto) => store.recordSpend(spendDto),
+      fetchImpl: async (requestUrl, init) => {
+        openRouterBodies.push(JSON.parse(init.body));
+        return new Response(JSON.stringify({
+          created: HttpSuite.CreatedTimestamp,
+          data: [{ b64_json: pngBase64, media_type: HttpSuite.MimePng }],
+        }), { status: HttpSuite.StatusOk, headers: { [HttpSuite.HeaderContentType]: HttpSuite.ContentTypeJson } });
+      },
+    });
+
+    const server = await WorldsServer.create({
+      config,
+      store,
+      client,
+      modelCatalog: catalog,
+      rateLimiter: new RateLimiter({
+        apiLimit: HttpSuite.ApiRateLimitHigh,
+        llmLimit: HttpSuite.ApiRateLimitHigh,
+        windowMs: HttpSuite.RateWindowMs,
+      }),
+    });
+    testContext.after(async () => {
+      await server.stop();
+    });
+    const started = await server.start();
+    const baseUrl = started.url;
+    const settingsRes = await fetch(`${baseUrl}${HttpSuite.SettingsPath}`, {
+      method: HttpSuite.MethodPut,
+      headers: {
+        [HttpSuite.HeaderContentType]: HttpSuite.ContentTypeJson,
+        [HttpSuite.HeaderOrigin]: baseUrl,
+        [HttpSuite.HeaderCsrf]: started.csrfToken,
+      },
+      body: JSON.stringify({
+        imageModeration: waveThree.ModerationLow,
+        imageSafetyTolerance: waveThree.ToleranceFive,
+      }),
+    });
+    assert.equal(settingsRes.status, HttpSuite.StatusOk);
+
+    const renderPath = `${HttpSuite.SceneImagePathPrefix}${campaign.id}${HttpSuite.RenderPathSuffix}`;
+    for (const modelId of [waveThree.OpenAiModel, waveThree.BflModel, waveThree.MuseModel, waveThree.UnknownModel]) {
+      const renderRes = await fetch(`${baseUrl}${renderPath}`, {
+        method: HttpSuite.MethodPost,
+        headers: {
+          [HttpSuite.HeaderContentType]: HttpSuite.ContentTypeJson,
+          [HttpSuite.HeaderOrigin]: baseUrl,
+          [HttpSuite.HeaderCsrf]: started.csrfToken,
+        },
+        body: JSON.stringify({ prompt: HttpSuite.PromptInitial, imageModel: modelId }),
+      });
+      assert.equal(renderRes.status, HttpSuite.StatusOk);
+    }
+
+    assert.deepEqual(openRouterBodies[waveThree.Zero].provider, {
+      options: { [waveThree.SlugOpenAi]: { [waveThree.KeyModeration]: waveThree.ModerationLow } },
+    });
+    assert.deepEqual(openRouterBodies[waveThree.One].provider, {
+      options: { [waveThree.SlugBfl]: { [waveThree.KeySafetyTolerance]: waveThree.ToleranceFive } },
+    });
+    assert.equal(Object.hasOwn(openRouterBodies[waveThree.Two], waveThree.ProviderKey), false);
+    assert.equal(Object.hasOwn(openRouterBodies[waveThree.Three], waveThree.ProviderKey), false);
   });
 });

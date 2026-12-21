@@ -183,6 +183,8 @@ describe('SqliteStore settings and campaigns', () => {
         bookPassInterval: SqliteStore.Settings.BookPassIntervalDefault,
         avatarImageModel: '',
         sceneImageModel: '',
+        imageModeration: null,
+        imageSafetyTolerance: null,
       });
 
       const updated = store.updateSettings({
@@ -246,6 +248,62 @@ describe('SqliteStore settings and campaigns', () => {
       assert.throws(() => store.updateSettings({ sceneImageModel: sceneModelFixture.NonStringValue }), TypeError);
       assert.throws(() => store.updateSettings({ sceneImageModel: sceneModelFixture.MultilineModel }), RangeError);
       assert.throws(() => store.updateSettings({ sceneImageModel: sceneModelFixture.NulByteModel }), RangeError);
+
+      const providerOptionFixture = Object.freeze({
+        ModerationAuto: 'auto',
+        ModerationLow: 'low',
+        ModerationUnknown: 'strict',
+        ModerationNonString: 123,
+        ToleranceMin: 0,
+        ToleranceFive: 5,
+        ToleranceMax: 6,
+        ToleranceNegative: -1,
+        ToleranceOverflow: 7,
+        ToleranceFloat: 2.5,
+        ToleranceString: '5',
+        ToleranceBool: true,
+      });
+      const updatedModeration = store.updateSettings({ imageModeration: providerOptionFixture.ModerationLow });
+      assert.equal(updatedModeration.imageModeration, providerOptionFixture.ModerationLow);
+      const seqAfterModeration = store.getLocalChangeSeq();
+      store.updateSettings({ imageModeration: providerOptionFixture.ModerationLow });
+      assert.equal(store.getLocalChangeSeq(), seqAfterModeration);
+      const updatedModerationAuto = store.updateSettings({ imageModeration: providerOptionFixture.ModerationAuto });
+      assert.equal(updatedModerationAuto.imageModeration, providerOptionFixture.ModerationAuto);
+      const resetModeration = store.updateSettings({ imageModeration: null });
+      assert.equal(resetModeration.imageModeration, null);
+      const seqAfterModerationReset = store.getLocalChangeSeq();
+      store.updateSettings({ imageModeration: null });
+      assert.equal(store.getLocalChangeSeq(), seqAfterModerationReset);
+      assert.throws(() => store.updateSettings({ imageModeration: providerOptionFixture.ModerationNonString }), TypeError);
+      assert.throws(() => store.updateSettings({ imageModeration: providerOptionFixture.ToleranceBool }), TypeError);
+      assert.throws(() => store.updateSettings({ imageModeration: providerOptionFixture.ModerationUnknown }), RangeError);
+
+      const updatedTolerance = store.updateSettings({ imageSafetyTolerance: providerOptionFixture.ToleranceFive });
+      assert.equal(updatedTolerance.imageSafetyTolerance, providerOptionFixture.ToleranceFive);
+      const seqAfterTolerance = store.getLocalChangeSeq();
+      store.updateSettings({ imageSafetyTolerance: providerOptionFixture.ToleranceFive });
+      assert.equal(store.getLocalChangeSeq(), seqAfterTolerance);
+      assert.equal(
+        store.updateSettings({ imageSafetyTolerance: providerOptionFixture.ToleranceMin }).imageSafetyTolerance,
+        providerOptionFixture.ToleranceMin,
+      );
+      assert.equal(
+        store.updateSettings({ imageSafetyTolerance: providerOptionFixture.ToleranceMax }).imageSafetyTolerance,
+        providerOptionFixture.ToleranceMax,
+      );
+      const resetTolerance = store.updateSettings({ imageSafetyTolerance: null });
+      assert.equal(resetTolerance.imageSafetyTolerance, null);
+      const seqAfterToleranceReset = store.getLocalChangeSeq();
+      store.updateSettings({ imageSafetyTolerance: null });
+      assert.equal(store.getLocalChangeSeq(), seqAfterToleranceReset);
+      assert.throws(() => store.updateSettings({ imageSafetyTolerance: providerOptionFixture.ToleranceString }), TypeError);
+      assert.throws(() => store.updateSettings({ imageSafetyTolerance: providerOptionFixture.ToleranceBool }), TypeError);
+      assert.throws(() => store.updateSettings({ imageSafetyTolerance: providerOptionFixture.ToleranceNegative }), RangeError);
+      assert.throws(() => store.updateSettings({ imageSafetyTolerance: providerOptionFixture.ToleranceOverflow }), RangeError);
+      assert.throws(() => store.updateSettings({ imageSafetyTolerance: providerOptionFixture.ToleranceFloat }), RangeError);
+      assert.throws(() => store.updateSettings({ imageSafetyTolerance: Number.NaN }), RangeError);
+
       assert.equal(store.getSettings().maxRepliesPerCharacter, 5);
     } finally {
       store.close();

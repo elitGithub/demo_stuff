@@ -4204,4 +4204,111 @@ describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter 
       editor.destroy();
     }
   });
+
+  it('Task 6 Fix Round 1 M1: CharacterTemplateEditor deduplicates converted legacy relationship entries against base presets and within converted entries by normalized target', async () => {
+    const suite = Object.freeze({
+      Zero: 0,
+      One: 1,
+      Two: 2,
+      DivTag: 'div',
+      LegacyRelationshipKind: 'relationship',
+      VisibilityHidden: 'hidden',
+      BaseFrostTarget: '"Frost"',
+      BaseFrostBond: 'Sworn shieldmates in winter.',
+      DuplicateFrostSan: 'Frost-san',
+      DuplicateFrostBond: 'Older duplicate bond that should be dropped.',
+      ConvertedWardenTarget: 'The Gray Warden',
+      ConvertedWardenBond: 'Quiet respect across the border.',
+      DuplicateWardenTarget: 'Gray Warden',
+      DuplicateWardenBond: 'Second legacy duplicate that should be dropped.',
+      UpdatedLabel: 'Updated Cast Label',
+    });
+
+    const { documentRef } = createFakeDom();
+    const editorContainer = documentRef.createElement(suite.DivTag);
+    const savedPayloads = [];
+
+    const editor = new CharacterTemplateEditor({
+      documentRef,
+      container: editorContainer,
+      api: {
+        updateCharacterTemplate: async (templateId, payload) => {
+          savedPayloads.push({ templateId, payload });
+          return { id: templateId, ...payload };
+        },
+        listWorldTemplates: async () => ({ items: [], total: suite.Zero, nextCursor: null }),
+      },
+      avatarPicker: { open: () => {} },
+      confirmModal: { open: () => {} },
+      onSaved: () => {},
+      onCancel: () => {},
+      onDeleted: () => {},
+    });
+
+    try {
+      editor.open({
+        id: Task4Fixtures.CastTemplateId,
+        role: Task4Fixtures.RoleCast,
+        label: Fixtures.CastLabel,
+        name: Fixtures.CastName,
+        slug: Fixtures.CastSlug,
+        aliases: [],
+        tier: Task4Fixtures.TierMain,
+        card: CharacterCard.empty().toObject(),
+        lorebookEntries: [
+          {
+            kind: suite.LegacyRelationshipKind,
+            about: suite.DuplicateFrostSan,
+            text: suite.DuplicateFrostBond,
+          },
+          {
+            kind: suite.LegacyRelationshipKind,
+            about: suite.ConvertedWardenTarget,
+            text: suite.ConvertedWardenBond,
+          },
+          {
+            kind: suite.LegacyRelationshipKind,
+            about: suite.DuplicateWardenTarget,
+            text: suite.DuplicateWardenBond,
+          },
+        ],
+        presetRelationships: [
+          {
+            toLabel: suite.BaseFrostTarget,
+            bond: suite.BaseFrostBond,
+            temperature: Fixtures.Empty,
+            visibility: suite.VisibilityHidden,
+            pinned: true,
+            facets: [],
+            milestones: [],
+          },
+        ],
+        avatarToken: Task4Fixtures.TokenTeal,
+        avatarInitials: Task4Fixtures.InitialsRw,
+        hasAvatar: false,
+        avatarUpdatedAt: null,
+        avatarPrompt: Fixtures.Empty,
+      });
+
+      const labelInput = editorContainer.querySelector(Task4Fixtures.Selector.LabelInput);
+      labelInput.value = suite.UpdatedLabel;
+      labelInput.dispatchEvent({ type: Fixtures.InputEvent, target: labelInput });
+      editorContainer.querySelector(Task4Fixtures.Selector.SaveBtn).click();
+      await waitUntil(() => savedPayloads.length === suite.One);
+
+      const savedPayload = savedPayloads[suite.Zero].payload;
+      assert.equal(savedPayload.presetRelationships.length, suite.Two);
+      assert.equal(savedPayload.presetRelationships[suite.Zero].toLabel, suite.BaseFrostTarget);
+      assert.equal(savedPayload.presetRelationships[suite.Zero].bond, suite.BaseFrostBond);
+      assert.equal(savedPayload.presetRelationships[suite.One].toLabel, suite.ConvertedWardenTarget);
+      assert.equal(savedPayload.presetRelationships[suite.One].bond, suite.ConvertedWardenBond);
+      const validated = CharacterTemplate.validateInput(savedPayload, {
+        partial: true,
+        existingRole: Task4Fixtures.RoleCast,
+      });
+      assert.equal(validated.presetRelationships.length, suite.Two);
+    } finally {
+      editor.destroy();
+    }
+  });
 });

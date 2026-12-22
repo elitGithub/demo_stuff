@@ -2540,4 +2540,130 @@ describe('Task 1: Relationship Tree Enums, Schema v27 Upgrade, WorldStateStore &
       store.close();
     }
   });
+
+  it('Task 6 Fix Round 1 H1: listPendingBrainProposals exposes currentBond and currentTemperature on existing rel_root proposals and null for new roots', () => {
+    const suite = Object.freeze({
+      Zero: 0,
+      One: 1,
+      Two: 2,
+      ExistingBond: 'Sworn shieldmates across two winters.',
+      ExistingTemp: 'Steady warmth after the watch.',
+      TempOnlyUpdate: 'Wary after the ambush at the gate.',
+      EditedTempUpdate: 'Cautious but still loyal after the ambush.',
+      BondOnlyUpdate: 'Guarded allies who share a secret.',
+      NewRootBond: 'Curious newcomer from the southern abbey.',
+      NewRootTemp: 'Polite reserve.',
+    });
+    const store = new SqliteStore(SUITE.MemoryDb);
+    try {
+      const campaign = store.createCampaign({ title: SUITE.CampaignTitle, campaignType: CampaignType.Ensemble });
+      const frost = store.createCharacter(campaign.id, { slug: SUITE.Characters.FrostSlug, name: SUITE.Characters.FrostName, isPlayer: true });
+      const taryn = store.createCharacter(campaign.id, { slug: SUITE.Characters.TarynSlug, name: SUITE.Characters.TarynName });
+      const sylphira = store.createCharacter(campaign.id, { slug: SUITE.Characters.SylphiraSlug, name: SUITE.Characters.SylphiraName });
+      store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: taryn.id,
+        fromLabel: taryn.name,
+        toKind: EntityRefKind.Character,
+        toRef: frost.id,
+        toLabel: frost.name,
+        bond: suite.ExistingBond,
+        temperature: suite.ExistingTemp,
+        visibility: WorldStateVisibility.Hidden,
+        pinned: false,
+      });
+
+      const round = store.createBrainRound(campaign.id, {
+        model: SUITE.BrainModel,
+        toSeq: suite.Two,
+        characters: [{ characterId: taryn.id, fromSeq: suite.One, draft: false }],
+      });
+      const rowId = round.rows[suite.Zero].id;
+      store.startBrainRoundCharacter(rowId);
+      store.finishBrainRoundCharacter(rowId, {
+        proposals: [
+          {
+            action: ProposalAction.RelRoot,
+            entryId: null,
+            kind: null,
+            aboutName: frost.name,
+            field: null,
+            text: suite.TempOnlyUpdate,
+            payload: {
+              toKind: EntityRefKind.Character,
+              toRef: frost.id,
+              toLabel: frost.name,
+              temperature: suite.TempOnlyUpdate,
+            },
+          },
+          {
+            action: ProposalAction.RelRoot,
+            entryId: null,
+            kind: null,
+            aboutName: frost.name,
+            field: null,
+            text: suite.BondOnlyUpdate,
+            payload: {
+              toKind: EntityRefKind.Character,
+              toRef: frost.id,
+              toLabel: frost.name,
+              bond: suite.BondOnlyUpdate,
+            },
+          },
+          {
+            action: ProposalAction.RelRoot,
+            entryId: null,
+            kind: null,
+            aboutName: sylphira.name,
+            field: null,
+            text: suite.NewRootBond,
+            payload: {
+              toKind: EntityRefKind.Character,
+              toRef: sylphira.id,
+              toLabel: sylphira.name,
+              bond: suite.NewRootBond,
+              temperature: suite.NewRootTemp,
+            },
+          },
+        ],
+        readFromSeq: suite.One,
+        readToSeq: suite.Two,
+        readTurns: suite.Two,
+        summarisedTurns: suite.Zero,
+        skippedTurns: suite.Zero,
+        droppedTags: suite.Zero,
+        truncated: false,
+        spendId: null,
+      });
+      store.endBrainRound(round.round.id, RoundState.Done);
+
+      const pending = store.listPendingBrainProposals(campaign.id).items;
+      const tempOnly = pending.find((item) => item.text === suite.TempOnlyUpdate);
+      const bondOnly = pending.find((item) => item.text === suite.BondOnlyUpdate);
+      const newRoot = pending.find((item) => item.aboutName === sylphira.name);
+
+      assert.notEqual(tempOnly, undefined);
+      assert.equal(tempOnly.currentBond, suite.ExistingBond);
+      assert.equal(tempOnly.currentTemperature, suite.ExistingTemp);
+      assert.equal(tempOnly.payload.bond, undefined);
+
+      assert.notEqual(bondOnly, undefined);
+      assert.equal(bondOnly.currentBond, suite.ExistingBond);
+      assert.equal(bondOnly.currentTemperature, suite.ExistingTemp);
+      assert.equal(bondOnly.payload.temperature, undefined);
+
+      assert.notEqual(newRoot, undefined);
+      assert.equal(newRoot.currentBond, null);
+      assert.equal(newRoot.currentTemperature, null);
+
+      const accepted = store.acceptBrainProposal(campaign.id, tempOnly.id, {
+        bond: tempOnly.currentBond,
+        temperature: suite.EditedTempUpdate,
+      });
+      assert.equal(accepted.relationship.bond, suite.ExistingBond);
+      assert.equal(accepted.relationship.temperature, suite.EditedTempUpdate);
+    } finally {
+      store.close();
+    }
+  });
 });

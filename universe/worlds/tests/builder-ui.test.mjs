@@ -4261,4 +4261,220 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
       charsSection.destroy();
     }
   });
+
+  it('Task 6 Fix Round 1 M1 & M4: Draft RelationshipsSection uses single-line bond input, validates preset parity and strict Day/Scene, and keeps cast DOM IDs unique after remove + add', () => {
+    const suite = Object.freeze({
+      Zero: 0,
+      One: 1,
+      Two: 2,
+      Three: 3,
+      SixHundredOne: 601,
+      FourHundredOne: 401,
+      DivTag: 'div',
+      InputTag: 'INPUT',
+      SubmitEvent: 'submit',
+      AlphaName: 'Alpha',
+      AlphaSlug: 'alpha',
+      BetaName: 'Beta',
+      BetaSlug: 'beta',
+      GammaName: 'Gamma',
+      GammaSlug: 'gamma',
+      ExistingTargetQuoted: '"Frost"',
+      ExistingBond: 'Old watchmates.',
+      DuplicateTargetSan: 'Frost-san',
+      BareArticleTarget: 'The',
+      BareHonorificTarget: '-san',
+      ValidTarget: 'Sylphira',
+      MultilineBond: 'Line one\nLine two',
+      AngleBracketBond: 'Trusts <Frost>',
+      ValidBond: 'Steadfast allies.',
+      RepeatChar: 'a',
+      BadFacetText: 'Holds <grudge>',
+      ValidFacetText: 'Respects her calm under siege.',
+      BadMilestoneSummary: 'Line one\nLine two',
+      ValidMilestoneSummary: 'Shared the last ration at the wall.',
+      FractionalDay: '1.5',
+      ZeroDay: '0',
+      NegativeScene: '-2',
+      ValidDayText: '2',
+      ValidSceneText: '3',
+      Selector: Object.freeze({
+        RelAddZero: '#builder-cast-rel-0-add-btn',
+        RelAddOne: '#builder-cast-rel-1-add-btn',
+        RelSectionZero: '#builder-cast-rel-0',
+        RelSectionOne: '#builder-cast-rel-1',
+        RelFormZero: '#builder-cast-rel-0-form',
+        RelToZero: '#builder-cast-rel-0-to',
+        RelBondZero: '#builder-cast-rel-0-bond',
+        RelToggleZero: '#builder-cast-rel-0-toggle-0',
+        FacetAddZero: '#builder-cast-rel-0-facet-add-0',
+        FacetTextZero: '#builder-cast-rel-0-text',
+        MilestoneAddZero: '#builder-cast-rel-0-milestone-add-0',
+        MilestoneSummaryZero: '#builder-cast-rel-0-summary-input',
+        MilestoneDayZero: '#builder-cast-rel-0-day',
+        MilestoneSceneZero: '#builder-cast-rel-0-scene',
+        AlertDanger: '.inline-alert.is-danger',
+        RemoveCastZero: '#builder-cast-remove-0',
+        AddCastBtn: '#builder-cast-add-blank-btn',
+      }),
+    });
+
+    const draft = BuilderDraftState.createEmptyDraft();
+    const memberAlpha = BuilderDraftState.createEmptyCharacter({ isPlayer: false });
+    memberAlpha.name = suite.AlphaName;
+    memberAlpha.slug = suite.AlphaSlug;
+    memberAlpha.presetRelationships = [
+      {
+        toLabel: suite.ExistingTargetQuoted,
+        bond: suite.ExistingBond,
+        temperature: Fixtures.Empty,
+        visibility: BuilderDraftState.RelationshipVisibility.Hidden,
+        pinned: true,
+        facets: [],
+        milestones: [],
+      },
+    ];
+    const memberBeta = BuilderDraftState.createEmptyCharacter({ isPlayer: false });
+    memberBeta.name = suite.BetaName;
+    memberBeta.slug = suite.BetaSlug;
+    draft.cast = [memberAlpha, memberBeta];
+
+    const { documentRef } = createFakeDom();
+    const container = documentRef.createElement(suite.DivTag);
+    const charsSection = new BuilderCharactersSection({
+      documentRef,
+      api: {
+        listCharacterTemplates: async () => ({ items: [], total: suite.Zero, nextCursor: null }),
+      },
+      onDraftMutated: () => {},
+      onRerender: () => {
+        charsSection.renderCast(container, draft);
+      },
+      onAlert: () => {},
+      isOpenCheck: () => true,
+    });
+
+    /**
+     * @param {object} node
+     * @param {Array<string>} collected
+     * @returns {void}
+     */
+    const collectAllIds = (node, collected) => {
+      if (typeof node?.id === typeof suite.DivTag && node.id.length > suite.Zero) {
+        collected.push(node.id);
+      }
+      if (Array.isArray(node?.children)) {
+        for (const childNode of node.children) {
+          collectAllIds(childNode, collected);
+        }
+      }
+    };
+
+    try {
+      charsSection.expandCastIndex(suite.Zero);
+      charsSection.expandCastIndex(suite.One);
+      charsSection.renderCast(container, draft);
+
+      container.querySelector(suite.Selector.RelAddZero).click();
+      const bondInput = container.querySelector(suite.Selector.RelBondZero);
+      assert.notEqual(bondInput, null);
+      assert.equal(bondInput.tagName, suite.InputTag);
+
+      const invalidRootCases = [
+        { to: suite.DuplicateTargetSan, bond: suite.ValidBond },
+        { to: suite.BareArticleTarget, bond: suite.ValidBond },
+        { to: suite.BareHonorificTarget, bond: suite.ValidBond },
+        { to: suite.ValidTarget, bond: suite.MultilineBond },
+        { to: suite.ValidTarget, bond: suite.AngleBracketBond },
+        { to: suite.ValidTarget, bond: suite.RepeatChar.repeat(suite.SixHundredOne) },
+      ];
+      for (const badCase of invalidRootCases) {
+        const toField = container.querySelector(suite.Selector.RelToZero);
+        toField.value = badCase.to;
+        toField.dispatchEvent({ type: Fixtures.InputEvent, target: toField });
+        const bondField = container.querySelector(suite.Selector.RelBondZero);
+        bondField.value = badCase.bond;
+        bondField.dispatchEvent({ type: Fixtures.InputEvent, target: bondField });
+        const rootForm = container.querySelector(suite.Selector.RelFormZero);
+        rootForm.dispatchEvent({ type: suite.SubmitEvent, target: rootForm, preventDefault: () => {} });
+        assert.notEqual(container.querySelector(suite.Selector.AlertDanger), null);
+        assert.equal(draft.cast[suite.Zero].presetRelationships.length, suite.One);
+      }
+
+      container.querySelector(suite.Selector.RelAddZero).click();
+      container.querySelector(suite.Selector.RelToggleZero).click();
+      container.querySelector(suite.Selector.FacetAddZero).click();
+      for (const badFacetText of [suite.BadFacetText, suite.RepeatChar.repeat(suite.FourHundredOne)]) {
+        const facetInput = container.querySelector(suite.Selector.FacetTextZero);
+        facetInput.value = badFacetText;
+        facetInput.dispatchEvent({ type: Fixtures.InputEvent, target: facetInput });
+        const facetForm = container.querySelector(suite.Selector.RelFormZero);
+        facetForm.dispatchEvent({ type: suite.SubmitEvent, target: facetForm, preventDefault: () => {} });
+        assert.notEqual(container.querySelector(suite.Selector.AlertDanger), null);
+        assert.equal(draft.cast[suite.Zero].presetRelationships[suite.Zero].facets.length, suite.Zero);
+      }
+      const validFacetInput = container.querySelector(suite.Selector.FacetTextZero);
+      validFacetInput.value = suite.ValidFacetText;
+      validFacetInput.dispatchEvent({ type: Fixtures.InputEvent, target: validFacetInput });
+      const validFacetForm = container.querySelector(suite.Selector.RelFormZero);
+      validFacetForm.dispatchEvent({ type: suite.SubmitEvent, target: validFacetForm, preventDefault: () => {} });
+      assert.equal(draft.cast[suite.Zero].presetRelationships[suite.Zero].facets.length, suite.One);
+
+      container.querySelector(suite.Selector.MilestoneAddZero).click();
+      const invalidMilestoneCases = [
+        { summary: suite.ValidMilestoneSummary, day: suite.FractionalDay, scene: Fixtures.Empty },
+        { summary: suite.ValidMilestoneSummary, day: suite.ZeroDay, scene: Fixtures.Empty },
+        { summary: suite.ValidMilestoneSummary, day: Fixtures.Empty, scene: suite.NegativeScene },
+        { summary: suite.BadMilestoneSummary, day: Fixtures.Empty, scene: Fixtures.Empty },
+      ];
+      for (const badMilestone of invalidMilestoneCases) {
+        const summaryField = container.querySelector(suite.Selector.MilestoneSummaryZero);
+        summaryField.value = badMilestone.summary;
+        summaryField.dispatchEvent({ type: Fixtures.InputEvent, target: summaryField });
+        const dayField = container.querySelector(suite.Selector.MilestoneDayZero);
+        dayField.value = badMilestone.day;
+        dayField.dispatchEvent({ type: Fixtures.InputEvent, target: dayField });
+        const sceneField = container.querySelector(suite.Selector.MilestoneSceneZero);
+        sceneField.value = badMilestone.scene;
+        sceneField.dispatchEvent({ type: Fixtures.InputEvent, target: sceneField });
+        const milestoneForm = container.querySelector(suite.Selector.RelFormZero);
+        milestoneForm.dispatchEvent({ type: suite.SubmitEvent, target: milestoneForm, preventDefault: () => {} });
+        assert.notEqual(container.querySelector(suite.Selector.AlertDanger), null);
+        assert.equal(draft.cast[suite.Zero].presetRelationships[suite.Zero].milestones.length, suite.Zero);
+      }
+
+      const goodSummaryField = container.querySelector(suite.Selector.MilestoneSummaryZero);
+      goodSummaryField.value = suite.ValidMilestoneSummary;
+      goodSummaryField.dispatchEvent({ type: Fixtures.InputEvent, target: goodSummaryField });
+      const goodDayField = container.querySelector(suite.Selector.MilestoneDayZero);
+      goodDayField.value = suite.ValidDayText;
+      goodDayField.dispatchEvent({ type: Fixtures.InputEvent, target: goodDayField });
+      const goodSceneField = container.querySelector(suite.Selector.MilestoneSceneZero);
+      goodSceneField.value = suite.ValidSceneText;
+      goodSceneField.dispatchEvent({ type: Fixtures.InputEvent, target: goodSceneField });
+      const goodMilestoneForm = container.querySelector(suite.Selector.RelFormZero);
+      goodMilestoneForm.dispatchEvent({ type: suite.SubmitEvent, target: goodMilestoneForm, preventDefault: () => {} });
+      assert.equal(draft.cast[suite.Zero].presetRelationships[suite.Zero].milestones.length, suite.One);
+      assert.equal(draft.cast[suite.Zero].presetRelationships[suite.Zero].milestones[suite.Zero].day, suite.Two);
+      assert.equal(draft.cast[suite.Zero].presetRelationships[suite.Zero].milestones[suite.Zero].sceneNumber, suite.Three);
+
+      container.querySelector(suite.Selector.RemoveCastZero).click();
+      container.querySelector(suite.Selector.AddCastBtn).click();
+      draft.cast[suite.One].name = suite.GammaName;
+      draft.cast[suite.One].slug = suite.GammaSlug;
+      charsSection.expandCastIndex(suite.Zero);
+      charsSection.expandCastIndex(suite.One);
+      charsSection.renderCast(container, draft);
+
+      assert.notEqual(container.querySelector(suite.Selector.RelSectionZero), null);
+      assert.notEqual(container.querySelector(suite.Selector.RelSectionOne), null);
+      assert.notEqual(container.querySelector(suite.Selector.RelAddZero), null);
+      assert.notEqual(container.querySelector(suite.Selector.RelAddOne), null);
+      const renderedIds = [];
+      collectAllIds(container, renderedIds);
+      assert.equal(renderedIds.length, new Set(renderedIds).size);
+    } finally {
+      charsSection.destroy();
+    }
+  });
 });

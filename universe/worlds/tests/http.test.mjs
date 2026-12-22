@@ -6428,8 +6428,8 @@ const BRAIN_ROUTES = Object.freeze({
     'reason', 'slug', 'staleSummaries', 'storedSummaries', 'summaryCount',
   ]),
   ProposalKeys: Object.freeze([
-    'aboutName', 'action', 'basedOnChangedTurn', 'characterId', 'characterName', 'currentText', 'entryId', 'field',
-    'id', 'kind', 'payload', 'refusal', 'text',
+    'aboutName', 'action', 'basedOnChangedTurn', 'characterId', 'characterName', 'currentBond', 'currentTemperature',
+    'currentText', 'entryId', 'field', 'id', 'kind', 'payload', 'refusal', 'text',
   ]),
   ReviewKeys: Object.freeze([
     'aboutCharacterId', 'aboutName', 'author', 'campaignId', 'characterId', 'characterName', 'createdAt',
@@ -20949,5 +20949,268 @@ describe('RP #41 Task 6 Step 2A: Relationships CRUD, Brain RelRoot Accept, and R
       { body: {} },
     );
     assert.equal(dismiss503.status, suite.StatusServiceUnavailable);
+  });
+
+  it('Task 6 Fix Round 1 H2: POST /brain/proposals/:id/accept, /accept-all, and /drop acquire exclusive campaign lock and await bookkeeping', async (testContext) => {
+    const suite = Object.freeze({
+      Zero: 0,
+      One: 1,
+      Two: 2,
+      Three: 3,
+      StatusOk: 200,
+      StatusConflict: 409,
+      PortZero: 0,
+      LoopbackHost: '127.0.0.1',
+      HttpPrefix: 'http://',
+      Colon: ':',
+      CsrfStub: 'rp41-fix1-h2-csrf',
+      MethodPost: 'POST',
+      CampaignsPrefix: '/api/campaigns/',
+      BrainProposalsPrefix: '/brain/proposals/',
+      AcceptSuffix: '/accept',
+      DropSuffix: '/drop',
+      AcceptAllSuffix: '/brain/proposals/accept-all',
+      CampaignTitle: 'H2 Lock Coordination',
+      PlayerSlug: 'frost',
+      PlayerName: 'Frost',
+      LizeSlug: 'lize',
+      LizeName: 'Lize',
+      BondOne: 'Guarded respect across the watch.',
+      BondTwo: 'Quiet trust after the storm.',
+      BondThree: 'Unspoken rivalry over the ledger.',
+      TargetOne: 'Warden Garrow',
+      TargetTwo: 'Old Morwen',
+      BrainModel: 'openrouter/test-brain',
+    });
+
+    const env = createTempEnvironment({ envApiKey: RP41_TASK6_STEP2A_SUITE.ApiKey });
+    const store = new SqliteStore(env.config.dbPath);
+    const fakeCatalog = createFakeModelCatalog();
+    testContext.after(() => {
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    });
+
+    const campaign = store.createCampaign({
+      title: suite.CampaignTitle,
+      campaignType: CampaignType.Ensemble,
+    });
+    const player = store.createCharacter(campaign.id, {
+      slug: suite.PlayerSlug,
+      name: suite.PlayerName,
+      isPlayer: true,
+    });
+    const lize = store.createCharacter(campaign.id, {
+      slug: suite.LizeSlug,
+      name: suite.LizeName,
+      isPlayer: false,
+    });
+    store.updateCampaign(campaign.id, { playerCharacterId: player.id });
+
+    const round = store.createBrainRound(campaign.id, {
+      model: suite.BrainModel,
+      toSeq: suite.Two,
+      characters: [{ characterId: lize.id, fromSeq: suite.One, draft: false }],
+    });
+    const roundRowId = round.rows[suite.Zero].id;
+    store.startBrainRoundCharacter(roundRowId);
+    store.finishBrainRoundCharacter(roundRowId, {
+      proposals: [
+        {
+          action: ProposalAction.RelRoot,
+          entryId: null,
+          kind: null,
+          aboutName: player.name,
+          field: null,
+          text: suite.BondOne,
+          payload: {
+            toKind: EntityRefKind.Character,
+            toRef: player.id,
+            toLabel: player.name,
+            bond: suite.BondOne,
+          },
+        },
+        {
+          action: ProposalAction.RelRoot,
+          entryId: null,
+          kind: null,
+          aboutName: suite.TargetOne,
+          field: null,
+          text: suite.BondTwo,
+          payload: {
+            toKind: EntityRefKind.Subject,
+            toRef: suite.TargetOne,
+            toLabel: suite.TargetOne,
+            bond: suite.BondTwo,
+          },
+        },
+        {
+          action: ProposalAction.RelRoot,
+          entryId: null,
+          kind: null,
+          aboutName: suite.TargetTwo,
+          field: null,
+          text: suite.BondThree,
+          payload: {
+            toKind: EntityRefKind.Subject,
+            toRef: suite.TargetTwo,
+            toLabel: suite.TargetTwo,
+            bond: suite.BondThree,
+          },
+        },
+      ],
+      readFromSeq: suite.One,
+      readToSeq: suite.Two,
+      readTurns: suite.Two,
+      summarisedTurns: suite.Zero,
+      skippedTurns: suite.Zero,
+      droppedTags: suite.Zero,
+      truncated: false,
+      spendId: null,
+    });
+    store.endBrainRound(round.round.id, RoundState.Done);
+    const pendingProposals = store.listPendingBrainProposals(campaign.id).items;
+    assert.equal(pendingProposals.length, suite.Three);
+
+    let currentGate = null;
+    let enteredGate = null;
+    const awaitedCampaignIds = [];
+
+    /**
+     * @returns {{entered: Promise<void>, release: () => void}}
+     */
+    const armBookkeepingGate = () => {
+      let releaseFn;
+      let enterFn;
+      const entered = new Promise((resolve) => {
+        enterFn = resolve;
+      });
+      const gatePromise = new Promise((resolve) => {
+        releaseFn = resolve;
+      });
+      currentGate = gatePromise;
+      enteredGate = enterFn;
+      return {
+        entered,
+        release: () => {
+          releaseFn();
+        },
+      };
+    };
+
+    const lockedRouter = new Router({
+      config: env.config,
+      store,
+      scribeService: {},
+      pedantService: {},
+      museService: {},
+      brainRoundService: { plan() {}, run() {}, status() {} },
+      turnEngine: {
+        isInFlight() {
+          return false;
+        },
+        async awaitBookkeeping(targetCampaignId) {
+          awaitedCampaignIds.push(targetCampaignId);
+          if (enteredGate !== null) {
+            enteredGate();
+          }
+          if (currentGate !== null) {
+            await currentGate;
+          }
+        },
+      },
+      publicDir: env.publicDir,
+      csrfToken: suite.CsrfStub,
+      port: suite.PortZero,
+      modelCatalog: fakeCatalog.catalog,
+      modelAvailability: {
+        checkSlotChanges() {},
+        checkOverrideChange() {},
+        blockingMessage() {
+          return null;
+        },
+      },
+    });
+    const lockedServer = http.createServer((req, res) => {
+      void lockedRouter.handle(req, res);
+    });
+    await new Promise((resolve) => {
+      lockedServer.listen(suite.PortZero, suite.LoopbackHost, resolve);
+    });
+    const lockedPort = lockedServer.address().port;
+    lockedRouter.setPort(lockedPort);
+    const lockedStarted = {
+      url: `${suite.HttpPrefix}${suite.LoopbackHost}${suite.Colon}${lockedPort}`,
+      csrfToken: suite.CsrfStub,
+    };
+    testContext.after(async () => {
+      await new Promise((resolve) => lockedServer.close(resolve));
+    });
+
+    const [firstProp, secondProp, thirdProp] = pendingProposals;
+
+    const gateAccept = armBookkeepingGate();
+    const acceptPromise = sendJsonRequest(
+      lockedStarted,
+      suite.MethodPost,
+      `${suite.CampaignsPrefix}${campaign.id}${suite.BrainProposalsPrefix}${firstProp.id}${suite.AcceptSuffix}`,
+      { body: {} },
+    );
+    await gateAccept.entered;
+    assert.equal(store.listPendingBrainProposals(campaign.id).items.length, suite.Three);
+    const conflictDuringAccept = await sendJsonRequest(
+      lockedStarted,
+      suite.MethodPost,
+      `${suite.CampaignsPrefix}${campaign.id}${suite.BrainProposalsPrefix}${secondProp.id}${suite.DropSuffix}`,
+      { body: {} },
+    );
+    assert.equal(conflictDuringAccept.status, suite.StatusConflict);
+    gateAccept.release();
+    const acceptRes = await acceptPromise;
+    assert.equal(acceptRes.status, suite.StatusOk);
+    assert.equal(store.listPendingBrainProposals(campaign.id).items.length, suite.Two);
+
+    const gateDrop = armBookkeepingGate();
+    const dropPromise = sendJsonRequest(
+      lockedStarted,
+      suite.MethodPost,
+      `${suite.CampaignsPrefix}${campaign.id}${suite.BrainProposalsPrefix}${secondProp.id}${suite.DropSuffix}`,
+      { body: {} },
+    );
+    await gateDrop.entered;
+    assert.equal(store.listPendingBrainProposals(campaign.id).items.length, suite.Two);
+    const conflictDuringDrop = await sendJsonRequest(
+      lockedStarted,
+      suite.MethodPost,
+      `${suite.CampaignsPrefix}${campaign.id}${suite.AcceptAllSuffix}`,
+      { body: { proposalIds: [thirdProp.id] } },
+    );
+    assert.equal(conflictDuringDrop.status, suite.StatusConflict);
+    gateDrop.release();
+    const dropRes = await dropPromise;
+    assert.equal(dropRes.status, suite.StatusOk);
+    assert.equal(store.listPendingBrainProposals(campaign.id).items.length, suite.One);
+
+    const gateAcceptAll = armBookkeepingGate();
+    const acceptAllPromise = sendJsonRequest(
+      lockedStarted,
+      suite.MethodPost,
+      `${suite.CampaignsPrefix}${campaign.id}${suite.AcceptAllSuffix}`,
+      { body: { proposalIds: [thirdProp.id] } },
+    );
+    await gateAcceptAll.entered;
+    assert.equal(store.listPendingBrainProposals(campaign.id).items.length, suite.One);
+    const conflictDuringAcceptAll = await sendJsonRequest(
+      lockedStarted,
+      suite.MethodPost,
+      `${suite.CampaignsPrefix}${campaign.id}${suite.BrainProposalsPrefix}${thirdProp.id}${suite.AcceptSuffix}`,
+      { body: {} },
+    );
+    assert.equal(conflictDuringAcceptAll.status, suite.StatusConflict);
+    gateAcceptAll.release();
+    const acceptAllRes = await acceptAllPromise;
+    assert.equal(acceptAllRes.status, suite.StatusOk);
+    assert.equal(store.listPendingBrainProposals(campaign.id).items.length, suite.Zero);
+    assert.deepEqual(awaitedCampaignIds, [campaign.id, campaign.id, campaign.id]);
   });
 });

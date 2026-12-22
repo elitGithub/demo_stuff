@@ -1,5 +1,6 @@
 import { AlertBanner } from './AlertBanner.mjs';
 import { ErrorText } from './ErrorText.mjs';
+import { FocusKeeper } from './FocusKeeper.mjs';
 import { RelationshipsSection } from './RelationshipsSection.mjs';
 
 export class RelationsSubTab {
@@ -103,6 +104,7 @@ export class RelationsSubTab {
     ModalHeader: 'modal-header',
     ModalTitle: 'modal-title',
     ModalBody: 'modal-body world-state-migration-body',
+    ModalBodySelector: '.modal-body',
     ModalFooter: 'modal-footer',
     ModalFooterActions: 'action-row-end',
     ProgressPanel: 'migration-progress-panel',
@@ -231,6 +233,8 @@ export class RelationsSubTab {
     BondRequiredError: 'Standing bond is required.',
     FacetTextRequiredError: 'Facet description is required.',
     MilestoneSummaryRequiredError: 'Milestone summary is required.',
+    MilestoneDayInvalidError: 'Day must be a positive whole number (1 or greater).',
+    MilestoneSceneInvalidError: 'Scene must be a positive whole number (1 or greater).',
     SummaryRequiredError: 'Pact summary is required.',
     RestructureBannerCopy:
       'Convert existing flat relationships into qualitative bonds, current temperatures, facets, and milestones.',
@@ -311,7 +315,6 @@ export class RelationsSubTab {
     InvalidOptions: 'RelationsSubTab options must be a plain object.',
     CharKeyPrefix: 'char-',
     NpcKeyPrefix: 'npc-',
-    AbortErrorName: 'AbortError',
     RestructuredAtKey: 'relationshipsRestructuredAt',
   });
 
@@ -327,7 +330,6 @@ export class RelationsSubTab {
   static #DefaultPage = 1;
   static #DefaultPageSize = 20;
   static #TextareaRows = 2;
-  static #DecimalRadix = 10;
   static #Empty = '';
 
   #documentRef;
@@ -391,7 +393,6 @@ export class RelationsSubTab {
       temperature: RelationsSubTab.#Empty,
       kind: RelationshipsSection.FacetKind.Trusts,
       strength: RelationshipsSection.FacetStrength.Steady,
-      facetStatus: RelationshipsSection.FacetStatus.Active,
       text: RelationsSubTab.#Empty,
       summary: RelationsSubTab.#Empty,
       weight: RelationshipsSection.MilestoneWeight.Core,
@@ -575,7 +576,14 @@ export class RelationsSubTab {
       }
       return;
     }
-    this.#modalRoot.replaceChildren(this.#buildRestructureModalBackdrop());
+    FocusKeeper.keep({
+      documentRef: this.#documentRef,
+      containerElement: this.#modalRoot,
+      scrollSelector: RelationsSubTab.#Css.ModalBodySelector,
+      renderFn: () => {
+        this.#modalRoot.replaceChildren(this.#buildRestructureModalBackdrop());
+      },
+    });
   }
 
   /**
@@ -1003,8 +1011,20 @@ export class RelationsSubTab {
                 this.#draft.facetId.trim().length > RelationsSubTab.#Zero
                 ? this.#draft.facetId.trim()
                 : null;
-              const day = RelationsSubTab.#parseOptionalPositiveInt(this.#draft.day);
-              const sceneNumber = RelationsSubTab.#parseOptionalPositiveInt(this.#draft.sceneNumber);
+              const dayCheck = RelationshipsSection.parseOptionalPositiveInt(this.#draft.day);
+              if (!dayCheck.valid) {
+                this.#formError = copy.MilestoneDayInvalidError;
+                this.#notifyRender();
+                return;
+              }
+              const sceneCheck = RelationshipsSection.parseOptionalPositiveInt(this.#draft.sceneNumber);
+              if (!sceneCheck.valid) {
+                this.#formError = copy.MilestoneSceneInvalidError;
+                this.#notifyRender();
+                return;
+              }
+              const day = dayCheck.value;
+              const sceneNumber = sceneCheck.value;
               if (isMilestoneEdit && typeof this.#callbacks.onUpdateMilestone === types.Function) {
                 await this.#submitFormTask(async () => {
                   await this.#callbacks.onUpdateMilestone(rel.id, targetMilestone.id, {
@@ -1046,6 +1066,8 @@ export class RelationsSubTab {
             expanded: this.#expandedRelIds.has(rel.id),
             busy: this.#saving,
             clearingReview: this.#clearingReviewIds.has(rel.id),
+            clearingFacetIds: this.#clearingReviewIds,
+            clearingMilestoneIds: this.#clearingReviewIds,
             showFrom: true,
             showKnowers: true,
             onToggleExpand: () => {
@@ -1057,27 +1079,7 @@ export class RelationsSubTab {
               this.#notifyRender();
             },
             onClearReview: rel.needsReview === true && typeof this.#callbacks.onUpdateRelationship === types.Function
-              ? async () => {
-                if (this.#clearingReviewIds.has(rel.id)) {
-                  return;
-                }
-                const campaignAtClear = this.#campaignId;
-                this.#clearingReviewIds.add(rel.id);
-                this.#error = RelationsSubTab.#Empty;
-                this.#notifyRender();
-                try {
-                  await this.#callbacks.onUpdateRelationship(rel.id, { needsReview: false });
-                } catch (clearError) {
-                  if (this.#campaignId === campaignAtClear) {
-                    this.#error = ErrorText.of(clearError);
-                  }
-                } finally {
-                  this.#clearingReviewIds.delete(rel.id);
-                  if (this.#campaignId === campaignAtClear) {
-                    this.#notifyRender();
-                  }
-                }
-              }
+              ? () => this.#runClearReview(rel.id, () => this.#callbacks.onUpdateRelationship(rel.id, { needsReview: false }))
               : null,
             onEditRoot: () => {
               this.#openEditForm(RelationsSubTab.#FormMode.RelEdit, rel, ids.BondInput);
@@ -1092,6 +1094,12 @@ export class RelationsSubTab {
                 this.#expandedRelIds.add(rel.id);
                 this.#openChildForm(RelationsSubTab.#FormMode.FacetAdd, rel, null);
               }
+              : null,
+            onClearFacetReview: typeof this.#callbacks.onUpdateFacet === types.Function
+              ? (facet) => this.#runClearReview(
+                facet.id,
+                () => this.#callbacks.onUpdateFacet(rel.id, facet.id, { needsReview: false }),
+              )
               : null,
             onEditFacet: typeof this.#callbacks.onUpdateFacet === types.Function
               ? (facet) => {
@@ -1132,6 +1140,12 @@ export class RelationsSubTab {
                 this.#expandedRelIds.add(rel.id);
                 this.#openChildForm(RelationsSubTab.#FormMode.MilestoneAdd, rel, null);
               }
+              : null,
+            onClearMilestoneReview: typeof this.#callbacks.onUpdateMilestone === types.Function
+              ? (milestone) => this.#runClearReview(
+                milestone.id,
+                () => this.#callbacks.onUpdateMilestone(rel.id, milestone.id, { needsReview: false }),
+              )
               : null,
             onEditMilestone: typeof this.#callbacks.onUpdateMilestone === types.Function
               ? (milestone) => {
@@ -1849,7 +1863,7 @@ export class RelationsSubTab {
       }
       this.#restructureState.abortController = null;
       this.#restructureState.previewing = false;
-      if (previewError?.name === RelationsSubTab.#Messages.AbortErrorName || !this.#restructureState.modalOpen) {
+      if (controller.signal.aborted === true || !this.#restructureState.modalOpen) {
         return;
       }
       this.#restructureState.phase = RelationsSubTab.#RestructurePhase.Error;
@@ -2433,15 +2447,29 @@ export class RelationsSubTab {
   }
 
   /**
-   * @param {unknown} rawValue
-   * @returns {number | null}
+   * @param {string} clearId
+   * @param {() => Promise<unknown>} task
+   * @returns {Promise<void>}
    */
-  static #parseOptionalPositiveInt(rawValue) {
-    const trimmed = String(rawValue ?? RelationsSubTab.#Empty).trim();
-    if (trimmed.length === RelationsSubTab.#Zero) {
-      return null;
+  async #runClearReview(clearId, task) {
+    if (this.#clearingReviewIds.has(clearId)) {
+      return;
     }
-    const parsed = Number.parseInt(trimmed, RelationsSubTab.#DecimalRadix);
-    return Number.isSafeInteger(parsed) && parsed >= RelationsSubTab.#One ? parsed : null;
+    const campaignAtClear = this.#campaignId;
+    this.#clearingReviewIds.add(clearId);
+    this.#error = RelationsSubTab.#Empty;
+    this.#notifyRender();
+    try {
+      await task();
+    } catch (clearError) {
+      if (this.#campaignId === campaignAtClear) {
+        this.#error = ErrorText.of(clearError);
+      }
+    } finally {
+      this.#clearingReviewIds.delete(clearId);
+      if (this.#campaignId === campaignAtClear) {
+        this.#notifyRender();
+      }
+    }
   }
 }

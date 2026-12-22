@@ -4143,9 +4143,10 @@ export class SqliteStore {
       items: pageRows.map((row) => {
         const fit = this.#readBrainProposalFit(row, { allowPendingSiblingRoot: true });
         const payload = this.#parseProposalPayload(row.payload_json);
+        const isExistingRelRoot = row.action === ProposalAction.RelRoot && fit.targetRelationship !== null;
         let currentText = row.current_text;
         if (this.#isRelationshipProposalAction(row.action)) {
-          if (row.action === ProposalAction.RelRoot && fit.targetRelationship !== null) {
+          if (isExistingRelRoot) {
             currentText = fit.targetRelationship.temperature.length > SqliteStore.Settings.Zero
               ? `${fit.targetRelationship.bond}${SqliteStore.Settings.RelationshipCurrentTextSeparator}${fit.targetRelationship.temperature}`
               : fit.targetRelationship.bond;
@@ -4168,6 +4169,8 @@ export class SqliteStore {
           payload,
           entryId: row.entry_id,
           currentText,
+          currentBond: isExistingRelRoot ? fit.targetRelationship.bond : null,
+          currentTemperature: isExistingRelRoot ? fit.targetRelationship.temperature : null,
           basedOnChangedTurn: row.round_stale === 1,
           refusal: fit.refusal,
         };

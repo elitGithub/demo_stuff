@@ -7597,6 +7597,8 @@ describe('SqliteStore brain rounds: proposals and review', () => {
         payload: null,
         entryId: likeEntry.id,
         currentText: Texts.Like,
+        currentBond: null,
+        currentTemperature: null,
         basedOnChangedTurn: false,
         refusal: null,
       });

@@ -1171,7 +1171,10 @@ export class BuilderCharactersSection {
             variant: cfg.Variant.Danger,
             disabled: isBusy,
             onClick: () => {
-              draft.cast.splice(castIndex, cfg.One);
+              const [removedMember] = draft.cast.splice(castIndex, cfg.One);
+              if (removedMember !== undefined) {
+                this.#castRelSections.delete(removedMember);
+              }
               const nextExpanded = new Set();
               for (const existingIdx of this.#expandedCastIndices) {
                 if (existingIdx < castIndex) {
@@ -1612,13 +1615,20 @@ export class BuilderCharactersSection {
           if (!Array.isArray(member.presetRelationships)) {
             member.presetRelationships = [];
           }
+          const activeCastSet = new Set(draft.cast);
+          for (const cachedMember of this.#castRelSections.keys()) {
+            if (!activeCastSet.has(cachedMember)) {
+              this.#castRelSections.delete(cachedMember);
+            }
+          }
+          const relIdentifier = `${cfg.Ids.CastRelSectionPrefix}${castIndex}`;
           let relSection = this.#castRelSections.get(member);
           if (relSection === undefined) {
             relSection = new RelationshipsSection({
               documentRef: this.#documentRef,
               mode: RelationshipsSection.AdapterMode.Draft,
-              sectionId: `${cfg.Ids.CastRelSectionPrefix}${castIndex}`,
-              idPrefix: `${cfg.Ids.CastRelSectionPrefix}${castIndex}`,
+              sectionId: relIdentifier,
+              idPrefix: relIdentifier,
               collapsible: false,
               disabled: isBusy,
               presetRelationships: member.presetRelationships,
@@ -1633,6 +1643,7 @@ export class BuilderCharactersSection {
             });
             this.#castRelSections.set(member, relSection);
           } else {
+            relSection.setIdentifiers({ sectionId: relIdentifier, idPrefix: relIdentifier });
             relSection.setPresetRelationships(member.presetRelationships);
             relSection.setDisabled(isBusy);
           }

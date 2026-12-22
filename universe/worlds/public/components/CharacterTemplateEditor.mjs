@@ -705,9 +705,7 @@ export class CharacterTemplateEditor {
     const basePresets = isExisting
       ? BuilderDraftState.normalizePresetRelationships(template.presetRelationships)
       : [];
-    this.#presetRelationships = convertedPresets.length > settings.Zero
-      ? [...basePresets, ...convertedPresets]
-      : basePresets;
+    this.#presetRelationships = BuilderDraftState.mergePresetRelationships(basePresets, convertedPresets);
     this.#relationshipsSection = null;
 
     this.#initialSnapshot = this.#serializeState();

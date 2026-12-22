@@ -2814,11 +2814,11 @@ export class Router {
             throw this.#createHttpError(Router.#Brain.Status.BadRequest, Router.#Brain.Messages.ProposalIdsShape);
           }
           this.#requireIdleCampaign(campaignId);
-          this.#sendJson(
-            response,
-            Router.#Brain.Status.Ok,
-            this.#store.acceptAllBrainProposals(campaignId, { proposalIds: body.proposalIds }),
-          );
+          const acceptedAll = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+            await this.#awaitCampaignBookkeeping(campaignId);
+            return this.#store.acceptAllBrainProposals(campaignId, { proposalIds: body.proposalIds });
+          });
+          this.#sendJson(response, Router.#Brain.Status.Ok, acceptedAll);
           return;
         }
 
@@ -2846,10 +2846,9 @@ export class Router {
             throw this.#createHttpError(Router.#Brain.Status.BadRequest, Router.#Brain.Messages.TemperatureType);
           }
           this.#requireIdleCampaign(campaignId);
-          this.#sendJson(
-            response,
-            Router.#Brain.Status.Ok,
-            this.#requireFound(this.#store.acceptBrainProposal(
+          const accepted = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+            await this.#awaitCampaignBookkeeping(campaignId);
+            return this.#requireFound(this.#store.acceptBrainProposal(
               campaignId,
               segments[5],
               {
@@ -2857,8 +2856,9 @@ export class Router {
                 bond: body.bond === undefined ? null : body.bond,
                 temperature: body.temperature === undefined ? null : body.temperature,
               },
-            )),
-          );
+            ));
+          });
+          this.#sendJson(response, Router.#Brain.Status.Ok, accepted);
           return;
         }
 
@@ -2877,11 +2877,11 @@ export class Router {
           const body = await Security.readJsonBody(request, { allowEmpty: true });
           this.#assertAllowedKeys(body, Router.#Brain.NoKeys, Router.#Brain.DropLabel);
           this.#requireIdleCampaign(campaignId);
-          this.#sendJson(
-            response,
-            Router.#Brain.Status.Ok,
-            this.#requireFound(this.#store.dropBrainProposal(campaignId, segments[5])),
-          );
+          const dropped = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+            await this.#awaitCampaignBookkeeping(campaignId);
+            return this.#requireFound(this.#store.dropBrainProposal(campaignId, segments[5]));
+          });
+          this.#sendJson(response, Router.#Brain.Status.Ok, dropped);
           return;
         }
 

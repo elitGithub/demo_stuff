@@ -942,6 +942,7 @@ export class WorldsApp {
         const campaignId = this.#activeCampaignId;
         if (campaignId !== null) {
           void this.#refreshRelationships(campaignId);
+          this.#requestBrainRefresh(campaignId);
         }
       },
       /**
@@ -1572,6 +1573,7 @@ export class WorldsApp {
           }
           const saved = await this.#api.upsertRelationship(campaignId, payload);
           await this.#refreshRelationships(campaignId);
+          this.#requestBrainRefresh(campaignId);
           return saved;
         },
         onUpdateRelationship: async (relationshipId, patch) => {
@@ -1581,6 +1583,7 @@ export class WorldsApp {
           }
           const updated = await this.#api.updateRelationship(campaignId, relationshipId, patch);
           await this.#refreshRelationships(campaignId);
+          this.#requestBrainRefresh(campaignId);
           return updated;
         },
         onRequestDeleteRelationship: (relationship) => {
@@ -1597,6 +1600,7 @@ export class WorldsApp {
             onConfirm: async () => {
               await this.#api.deleteRelationship(campaignId, relationship.id);
               await this.#refreshRelationships(campaignId);
+              this.#requestBrainRefresh(campaignId);
             },
           });
         },
@@ -1607,6 +1611,7 @@ export class WorldsApp {
           }
           const created = await this.#api.createRelationshipFacet(campaignId, relationshipId, payload);
           await this.#refreshRelationships(campaignId);
+          this.#requestBrainRefresh(campaignId);
           return created;
         },
         onUpdateFacet: async (relationshipId, facetId, patch) => {
@@ -1616,6 +1621,7 @@ export class WorldsApp {
           }
           const updated = await this.#api.updateRelationshipFacet(campaignId, relationshipId, facetId, patch);
           await this.#refreshRelationships(campaignId);
+          this.#requestBrainRefresh(campaignId);
           return updated;
         },
         onRequestDeleteFacet: (relationship, facet) => {
@@ -1632,6 +1638,7 @@ export class WorldsApp {
             onConfirm: async () => {
               await this.#api.deleteRelationshipFacet(campaignId, relationship.id, facet.id);
               await this.#refreshRelationships(campaignId);
+              this.#requestBrainRefresh(campaignId);
             },
           });
         },
@@ -1642,6 +1649,7 @@ export class WorldsApp {
           }
           const created = await this.#api.createRelationshipMilestone(campaignId, relationshipId, payload);
           await this.#refreshRelationships(campaignId);
+          this.#requestBrainRefresh(campaignId);
           return created;
         },
         onUpdateMilestone: async (relationshipId, milestoneId, patch) => {
@@ -1651,6 +1659,7 @@ export class WorldsApp {
           }
           const updated = await this.#api.updateRelationshipMilestone(campaignId, relationshipId, milestoneId, patch);
           await this.#refreshRelationships(campaignId);
+          this.#requestBrainRefresh(campaignId);
           return updated;
         },
         onRequestDeleteMilestone: (relationship, milestone) => {
@@ -1667,6 +1676,7 @@ export class WorldsApp {
             onConfirm: async () => {
               await this.#api.deleteRelationshipMilestone(campaignId, relationship.id, milestone.id);
               await this.#refreshRelationships(campaignId);
+              this.#requestBrainRefresh(campaignId);
             },
           });
         },
@@ -1699,6 +1709,7 @@ export class WorldsApp {
             this.#applyUpdatedCampaign(applied.campaign, { resetDraft: false });
           }
           await this.#refreshRelationships(campaignId, { loadSeq });
+          this.#requestBrainRefresh(campaignId);
           return applied;
         },
         onDismissRelationshipRestructure: async () => {

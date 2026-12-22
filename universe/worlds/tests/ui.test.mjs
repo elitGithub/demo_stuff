@@ -25,6 +25,7 @@ import { InspectorDrawer } from '../public/components/InspectorDrawer.mjs';
 import { LorebookSection } from '../public/components/LorebookSection.mjs';
 import { ModelCatalogView } from '../public/components/ModelCatalogView.mjs';
 import { RelationshipsSection } from '../public/components/RelationshipsSection.mjs';
+import { RelationsSubTab } from '../public/components/RelationsSubTab.mjs';
 import { SceneImageModal } from '../public/components/SceneImageModal.mjs';
 import { SceneRibbon } from '../public/components/SceneRibbon.mjs';
 import { TimeOfDayOptions } from '../public/components/TimeOfDayOptions.mjs';
@@ -47090,5 +47091,681 @@ describe(RP41_STEP2B_SUITE.SuiteName, () => {
     await drawerRoot.querySelector(suite.Selector.BrainAcceptAllCharA).dispatchEvent(suite.EventClick);
     await waitUntil(() => listRelCalls > relCallsBeforeAll);
     assert.ok(listRelCalls > relCallsBeforeAll);
+  });
+
+  it('Task 6 Fix Round 1 H1: BrainTab displays temperature-only rel_root without duplicating temperature as bond and preserves existing bond/temperature on Edit -> Accept', async () => {
+    const suite = RP41_STEP2B_SUITE;
+    const fix = Object.freeze({
+      Zero: 0,
+      One: 1,
+      Two: 2,
+      TempOnlyId: 'prop-temp-only',
+      BondOnlyId: 'prop-bond-only',
+      ExistingBond: 'Sworn shieldmates in winter.',
+      ExistingTemp: 'Warm camaraderie after the siege.',
+      ProposedTempOnly: 'Tense after the tavern argument.',
+      EditedTempOnly: 'Wary but willing to talk.',
+      ProposedBondOnly: 'Reluctant allies bound by oath.',
+      EditedBondOnly: 'Guarded allies bound by shared debt.',
+      CurrentTextCombined: 'Sworn shieldmates in winter. — Warm camaraderie after the siege.',
+      NowBondPrefix: 'now: ',
+      NowTempPrefix: 'Now: ',
+      Selector: Object.freeze({
+        TempCard: '#brain-proposal-prop-temp-only',
+        TempEditBtn: '#brain-edit-prop-temp-only',
+        TempBondInput: '#brain-edit-bond-prop-temp-only',
+        TempInput: '#brain-edit-temperature-prop-temp-only',
+        TempAcceptBtn: '#brain-accept-prop-temp-only',
+        BondEditBtn: '#brain-edit-prop-bond-only',
+        BondInput: '#brain-edit-bond-prop-bond-only',
+        BondTempInput: '#brain-edit-temperature-prop-bond-only',
+        BondAcceptBtn: '#brain-accept-prop-bond-only',
+      }),
+    });
+
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const drawerEl = shell.querySelector(suite.Selector.Drawer);
+    const acceptCalls = [];
+
+    const brainTab = new BrainTab({
+      documentRef,
+      callbacks: {
+        onAcceptBrainProposal: async (proposalId, editPayload) => {
+          acceptCalls.push({ proposalId, editPayload });
+          return { proposal: { id: proposalId }, relationship: { id: suite.RelIdOne } };
+        },
+      },
+      requestRender: () => {
+        drawerEl.replaceChildren(brainTab.build());
+      },
+    });
+    brainTab.setCampaign(suite.CampaignId);
+    brainTab.setStatus({ modelConfigured: true, covered: fix.Zero, lastRound: null });
+    brainTab.setProposalsPage(
+      {
+        items: [
+          {
+            id: fix.TempOnlyId,
+            characterId: suite.CharAId,
+            characterName: suite.CharAName,
+            action: suite.ActionRelRoot,
+            kind: null,
+            aboutName: suite.CharBName,
+            field: null,
+            text: fix.ProposedTempOnly,
+            currentText: fix.CurrentTextCombined,
+            currentBond: fix.ExistingBond,
+            currentTemperature: fix.ExistingTemp,
+            payload: {
+              temperature: fix.ProposedTempOnly,
+              visibility: suite.VisibilityHidden,
+            },
+            entryId: null,
+            basedOnChangedTurn: false,
+            refusal: null,
+          },
+          {
+            id: fix.BondOnlyId,
+            characterId: suite.CharAId,
+            characterName: suite.CharAName,
+            action: suite.ActionRelRoot,
+            kind: null,
+            aboutName: suite.CharBName,
+            field: null,
+            text: fix.ProposedBondOnly,
+            currentText: fix.CurrentTextCombined,
+            currentBond: fix.ExistingBond,
+            currentTemperature: fix.ExistingTemp,
+            payload: {
+              bond: fix.ProposedBondOnly,
+              visibility: suite.VisibilityHidden,
+            },
+            entryId: null,
+            basedOnChangedTurn: false,
+            refusal: null,
+          },
+        ],
+        total: fix.Two,
+        nextCursor: null,
+      },
+      { append: false },
+    );
+
+    const tempCardText = drawerEl.querySelector(fix.Selector.TempCard).textContent;
+    assert.equal(tempCardText.includes(`${fix.NowTempPrefix}${fix.ProposedTempOnly}`), true);
+    assert.equal(tempCardText.includes(`${fix.NowBondPrefix}${fix.ProposedTempOnly}`), false);
+
+    await drawerEl.querySelector(fix.Selector.TempEditBtn).dispatchEvent(suite.EventClick);
+    const tempOnlyBondInput = drawerEl.querySelector(fix.Selector.TempBondInput);
+    const tempOnlyTempInput = drawerEl.querySelector(fix.Selector.TempInput);
+    assert.equal(tempOnlyBondInput.value, fix.ExistingBond);
+    assert.equal(tempOnlyTempInput.value, fix.ProposedTempOnly);
+    tempOnlyTempInput.value = fix.EditedTempOnly;
+    await tempOnlyTempInput.dispatchEvent(suite.EventInput);
+    await drawerEl.querySelector(fix.Selector.TempAcceptBtn).dispatchEvent(suite.EventClick);
+
+    await drawerEl.querySelector(fix.Selector.BondEditBtn).dispatchEvent(suite.EventClick);
+    const bondOnlyBondInput = drawerEl.querySelector(fix.Selector.BondInput);
+    const bondOnlyTempInput = drawerEl.querySelector(fix.Selector.BondTempInput);
+    assert.equal(bondOnlyBondInput.value, fix.ProposedBondOnly);
+    assert.equal(bondOnlyTempInput.value, fix.ExistingTemp);
+    bondOnlyBondInput.value = fix.EditedBondOnly;
+    await bondOnlyBondInput.dispatchEvent(suite.EventInput);
+    await drawerEl.querySelector(fix.Selector.BondAcceptBtn).dispatchEvent(suite.EventClick);
+
+    assert.equal(acceptCalls.length, fix.Two);
+    assert.deepEqual(acceptCalls[fix.Zero], {
+      proposalId: fix.TempOnlyId,
+      editPayload: { bond: fix.ExistingBond, temperature: fix.EditedTempOnly },
+    });
+    assert.deepEqual(acceptCalls[fix.One], {
+      proposalId: fix.BondOnlyId,
+      editPayload: { bond: fix.EditedBondOnly, temperature: fix.ExistingTemp },
+    });
+  });
+
+  it('Task 6 Fix Round 1 M2: Live RelationshipsSection clamps empty page > 1 after delete and ignores stale out-of-order fetches', async () => {
+    const suite = RP41_STEP2B_SUITE;
+    const fix = Object.freeze({
+      Zero: 0,
+      One: 1,
+      Two: 2,
+      PageSizeOne: 1,
+      SectionId: 'live-m2',
+      RelIdPageOne: 'rel-p1',
+      RelIdPageTwo: 'rel-p2',
+      RelCodeOne: 'R1',
+      RelCodeTwo: 'R2',
+      TargetOne: 'Frost',
+      TargetTwo: 'Sylphira',
+      BondPageOne: 'Page one standing bond.',
+      BondPageTwo: 'Page two standing bond.',
+      ZeroRelationshipsCopy: '0 relationships',
+      Selector: Object.freeze({
+        NextBtn: '#live-m2-next',
+        DeletePageTwo: '#live-m2-delete-rel-p2',
+        CardPageOne: '#live-m2-card-rel-p1',
+        CardPageTwo: '#live-m2-card-rel-p2',
+      }),
+    });
+
+    const { documentRef } = createFakeDomEnvironment();
+    const host = documentRef.createElement(suite.DivTag);
+    let pageTwoDeleted = false;
+    const requestedPages = [];
+    const pageOneItem = {
+      id: fix.RelIdPageOne,
+      code: fix.RelCodeOne,
+      fromLabel: suite.CharAName,
+      toLabel: fix.TargetOne,
+      bond: fix.BondPageOne,
+      temperature: suite.EmptyText,
+      visibility: suite.VisibilityHidden,
+      pinned: false,
+      needsReview: false,
+      facets: [],
+      milestones: [],
+    };
+    const pageTwoItem = {
+      id: fix.RelIdPageTwo,
+      code: fix.RelCodeTwo,
+      fromLabel: suite.CharAName,
+      toLabel: fix.TargetTwo,
+      bond: fix.BondPageTwo,
+      temperature: suite.EmptyText,
+      visibility: suite.VisibilityHidden,
+      pinned: false,
+      needsReview: false,
+      facets: [],
+      milestones: [],
+    };
+
+    const section = new RelationshipsSection({
+      documentRef,
+      mode: RelationshipsSection.AdapterMode.Live,
+      sectionId: fix.SectionId,
+      idPrefix: fix.SectionId,
+      collapsible: false,
+      characterId: suite.CharAId,
+      characterName: suite.CharAName,
+      pageSize: fix.PageSizeOne,
+      onLoadRelationships: async ({ page }) => {
+        requestedPages.push(page);
+        if (page === fix.One) {
+          return {
+            relationships: [pageOneItem],
+            relationshipsTotal: pageTwoDeleted ? fix.One : fix.Two,
+            page: fix.One,
+          };
+        }
+        return {
+          relationships: pageTwoDeleted ? [] : [pageTwoItem],
+          relationshipsTotal: pageTwoDeleted ? fix.One : fix.Two,
+          page: fix.Two,
+        };
+      },
+      onDeleteRelationship: async () => {
+        pageTwoDeleted = true;
+        return { ok: true };
+      },
+      requestRender: () => {
+        host.replaceChildren(section.build());
+      },
+    });
+
+    host.replaceChildren(section.build());
+    await section.load();
+    assert.notEqual(host.querySelector(fix.Selector.CardPageOne), null);
+
+    await host.querySelector(fix.Selector.NextBtn).dispatchEvent(suite.EventClick);
+    assert.notEqual(host.querySelector(fix.Selector.CardPageTwo), null);
+
+    await host.querySelector(fix.Selector.DeletePageTwo).dispatchEvent(suite.EventClick);
+    await waitUntil(() => host.querySelector(fix.Selector.CardPageOne) !== null);
+    assert.equal(host.querySelector(fix.Selector.CardPageTwo), null);
+    assert.equal(host.textContent.includes(fix.ZeroRelationshipsCopy), false);
+    assert.deepEqual(requestedPages, [fix.One, fix.Two, fix.Two, fix.One]);
+
+    const raceHost = documentRef.createElement(suite.DivTag);
+    let resolveSlowPageTwo = null;
+    const slowPageTwoPromise = new Promise((resolve) => {
+      resolveSlowPageTwo = resolve;
+    });
+    let slowNextTriggered = false;
+    let raceCallCount = fix.Zero;
+    const raceSection = new RelationshipsSection({
+      documentRef,
+      mode: RelationshipsSection.AdapterMode.Live,
+      sectionId: fix.SectionId,
+      idPrefix: fix.SectionId,
+      collapsible: false,
+      characterId: suite.CharAId,
+      characterName: suite.CharAName,
+      pageSize: fix.PageSizeOne,
+      onLoadRelationships: async () => {
+        raceCallCount += fix.One;
+        if (raceCallCount === fix.Two) {
+          slowNextTriggered = true;
+          return await slowPageTwoPromise;
+        }
+        return {
+          relationships: [pageOneItem],
+          relationshipsTotal: fix.Two,
+          page: fix.One,
+        };
+      },
+      requestRender: () => {
+        raceHost.replaceChildren(raceSection.build());
+      },
+    });
+
+    raceHost.replaceChildren(raceSection.build());
+    await raceSection.load();
+    const slowNextPromise = raceHost.querySelector(fix.Selector.NextBtn).dispatchEvent(suite.EventClick);
+    assert.equal(slowNextTriggered, true);
+    await raceSection.reload();
+    resolveSlowPageTwo({
+      relationships: [pageTwoItem],
+      relationshipsTotal: fix.Two,
+      page: fix.Two,
+    });
+    await slowNextPromise;
+    assert.notEqual(raceHost.querySelector(fix.Selector.CardPageOne), null);
+    assert.equal(raceHost.querySelector(fix.Selector.CardPageTwo), null);
+  });
+
+  it('Task 6 Fix Round 1 M3: RelationsSubTab transitions to Error on upstream AbortError and preserves Skip focus and modal scrollTop', async () => {
+    const suite = RP41_STEP2B_SUITE;
+    const fix = Object.freeze({
+      Zero: 0,
+      One: 1,
+      ScrollOffset: 145,
+      AbortErrorName: 'AbortError',
+      UpstreamAbortMessage: 'Upstream proxy aborted the preview stream.',
+      CharCName: 'Warden Garrow',
+      RelBondTwo: 'Wary truce across the docks.',
+      Selector: Object.freeze({
+        ModalBody: '.modal-body',
+      }),
+    });
+
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const drawerEl = shell.querySelector(suite.Selector.Drawer);
+    const modalEl = shell.querySelector(suite.Selector.ModalRoot);
+    let previewAttempt = fix.Zero;
+
+    const subTab = new RelationsSubTab({
+      documentRef,
+      modalRoot: modalEl,
+      callbacks: {
+        onPreviewRelationshipRestructure: async () => {
+          previewAttempt += fix.One;
+          if (previewAttempt === fix.One) {
+            const upstreamAbort = new Error(fix.UpstreamAbortMessage);
+            upstreamAbort.name = fix.AbortErrorName;
+            throw upstreamAbort;
+          }
+          return {
+            preview: {
+              warnings: [],
+              pairs: [
+                {
+                  code: suite.RelCodeOne,
+                  fromLabel: suite.CharAName,
+                  toLabel: suite.CharBName,
+                  currentBond: suite.RelBondOne,
+                  skip: false,
+                  bond: suite.RestructureBondNew,
+                  temperature: suite.RestructureTempNew,
+                  facets: [],
+                  milestones: [],
+                },
+                {
+                  code: suite.RelCodeTwo,
+                  fromLabel: suite.CharAName,
+                  toLabel: fix.CharCName,
+                  currentBond: fix.RelBondTwo,
+                  skip: false,
+                  bond: fix.RelBondTwo,
+                  temperature: suite.EmptyText,
+                  facets: [],
+                  milestones: [],
+                },
+              ],
+            },
+          };
+        },
+      },
+      requestRender: () => {
+        drawerEl.replaceChildren(subTab.build());
+        subTab.renderRestructureModal();
+      },
+    });
+
+    subTab.setCampaign(suite.CampaignId, null);
+    subTab.setData({
+      relationships: [
+        {
+          id: suite.RelIdOne,
+          code: suite.RelCodeOne,
+          fromLabel: suite.CharAName,
+          toLabel: suite.CharBName,
+          bond: suite.RelBondOne,
+          temperature: suite.EmptyText,
+          visibility: suite.VisibilityPublic,
+          pinned: false,
+          needsReview: false,
+          knowers: [],
+          facets: [],
+          milestones: [],
+        },
+      ],
+      relationshipsTotal: fix.One,
+      relationshipsRestructuredAt: null,
+      pacts: [],
+      pactsTotal: fix.Zero,
+      page: fix.One,
+      pactPage: fix.One,
+      pageSize: suite.PageSizeTwenty,
+    });
+
+    await drawerEl.querySelector(suite.Selector.RestructurePreviewBtn).dispatchEvent(suite.EventClick);
+    assert.notEqual(modalEl.querySelector(suite.Selector.RestructureRetryBtn), null);
+    assert.equal(modalEl.textContent.includes(fix.UpstreamAbortMessage), true);
+
+    await modalEl.querySelector(suite.Selector.RestructureRetryBtn).dispatchEvent(suite.EventClick);
+    const modalBodyBefore = modalEl.querySelector(fix.Selector.ModalBody);
+    const skipBoxBefore = modalEl.querySelector(suite.Selector.RestructureSkipR2);
+    assert.notEqual(modalBodyBefore, null);
+    assert.notEqual(skipBoxBefore, null);
+    modalBodyBefore.scrollTop = fix.ScrollOffset;
+    skipBoxBefore.focus();
+    skipBoxBefore.checked = true;
+    await skipBoxBefore.dispatchEvent(suite.EventChange);
+
+    const modalBodyAfter = modalEl.querySelector(fix.Selector.ModalBody);
+    const skipBoxAfter = modalEl.querySelector(suite.Selector.RestructureSkipR2);
+    assert.equal(documentRef.activeElement, skipBoxAfter);
+    assert.equal(modalBodyAfter.scrollTop, fix.ScrollOffset);
+    assert.equal(skipBoxAfter.checked, true);
+  });
+
+  it('Task 6 Fix Round 1 L1 & M1 Live: Clear review works on facets and milestones, invalid Day/Scene are rejected inline, and CharacterModal relationship edits refresh Brain', async () => {
+    const suite = RP41_STEP2B_SUITE;
+    const fix = Object.freeze({
+      Zero: 0,
+      One: 1,
+      StatusOk: 200,
+      SectionId: 'live-l1',
+      FractionalDay: '1.5',
+      ZeroScene: '0',
+      NewTarget: 'Sylphira',
+      NewBond: 'Trusted quartermaster of the harbor.',
+      FacetStrengthSteady: 'steady',
+      FacetStatusActive: 'active',
+      MethodPut: 'PUT',
+      TabCast: 'cast',
+      EventToggle: 'toggle',
+      Selector: Object.freeze({
+        RelFacetClear: '#relationship-facet-clear-review-rel-tree-1-facet-1',
+        RelMilestoneClear: '#relationship-milestone-clear-review-rel-tree-1-ms-1',
+        RelMilestoneDay: '#relations-milestone-form-day',
+        RelMilestoneScene: '#relations-milestone-form-scene',
+        LiveToggle: '#live-l1-toggle-rel-tree-1',
+        LiveFacetClear: '#live-l1-facet-clear-review-rel-tree-1-facet-1',
+        LiveMilestoneClear: '#live-l1-milestone-clear-review-rel-tree-1-ms-1',
+        LiveMilestoneAdd: '#live-l1-milestone-add-rel-tree-1',
+        LiveMilestoneSummary: '#live-l1-summary-input',
+        LiveMilestoneDay: '#live-l1-day',
+        LiveMilestoneScene: '#live-l1-scene',
+        LiveForm: '#live-l1-form',
+        CharModalRelDetails: '#char-section-relationships',
+        CharModalRelAddBtn: '#char-rel-add-btn',
+        CharModalRelTo: '#char-rel-to',
+        CharModalRelBond: '#char-rel-bond',
+        CharModalRelForm: '#char-rel-form',
+        CastOpenFirst: '#cast-open-char-1',
+      }),
+    });
+
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const drawerEl = shell.querySelector(suite.Selector.Drawer);
+    const subFacetPatches = [];
+    const subMilestonePatches = [];
+    const subMilestoneCreates = [];
+
+    const flaggedRelationship = {
+      id: suite.RelIdOne,
+      code: suite.RelCodeOne,
+      fromLabel: suite.CharAName,
+      toLabel: suite.CharBName,
+      bond: suite.RelBondOne,
+      temperature: suite.RelTempOne,
+      visibility: suite.VisibilityPublic,
+      pinned: false,
+      needsReview: false,
+      knowers: [],
+      facets: [
+        {
+          id: suite.FacetIdActive,
+          code: suite.FacetCodeActive,
+          kind: suite.FacetKindTrusts,
+          strength: fix.FacetStrengthSteady,
+          status: fix.FacetStatusActive,
+          text: suite.FacetTextActive,
+          visibility: suite.VisibilityPublic,
+          pinned: false,
+          needsReview: true,
+        },
+      ],
+      milestones: [
+        {
+          id: suite.MilestoneIdOne,
+          code: suite.MilestoneCodeOne,
+          summary: suite.MilestoneSummaryOne,
+          weight: suite.MilestoneWeightCore,
+          facetId: suite.FacetIdActive,
+          day: fix.One,
+          sceneNumber: fix.One,
+          turnSeq: null,
+          visibility: suite.VisibilityPublic,
+          pinned: false,
+          needsReview: true,
+        },
+      ],
+    };
+
+    const subTab = new RelationsSubTab({
+      documentRef,
+      callbacks: {
+        onUpdateFacet: async (relId, facetId, patch) => {
+          subFacetPatches.push({ relId, facetId, patch });
+          return {};
+        },
+        onUpdateMilestone: async (relId, milestoneId, patch) => {
+          subMilestonePatches.push({ relId, milestoneId, patch });
+          return {};
+        },
+        onCreateMilestone: async (relId, payload) => {
+          subMilestoneCreates.push({ relId, payload });
+          return {};
+        },
+      },
+      requestRender: () => {
+        drawerEl.replaceChildren(subTab.build());
+      },
+    });
+    subTab.setCampaign(suite.CampaignId, suite.RestructuredTimestamp);
+    subTab.setData({
+      relationships: [flaggedRelationship],
+      relationshipsTotal: fix.One,
+      relationshipsRestructuredAt: suite.RestructuredTimestamp,
+      pacts: [],
+      pactsTotal: fix.Zero,
+      page: fix.One,
+      pactPage: fix.One,
+      pageSize: suite.PageSizeTwenty,
+    });
+
+    await drawerEl.querySelector(suite.Selector.RelToggleOne).dispatchEvent(suite.EventClick);
+    await drawerEl.querySelector(fix.Selector.RelFacetClear).dispatchEvent(suite.EventClick);
+    await drawerEl.querySelector(fix.Selector.RelMilestoneClear).dispatchEvent(suite.EventClick);
+    assert.deepEqual(subFacetPatches, [{ relId: suite.RelIdOne, facetId: suite.FacetIdActive, patch: { needsReview: false } }]);
+    assert.deepEqual(subMilestonePatches, [
+      { relId: suite.RelIdOne, milestoneId: suite.MilestoneIdOne, patch: { needsReview: false } },
+    ]);
+
+    await drawerEl.querySelector(suite.Selector.RelMilestoneAddOne).dispatchEvent(suite.EventClick);
+    const subSummary = drawerEl.querySelector(suite.Selector.MilestoneSummary);
+    subSummary.value = suite.MilestoneNewSummary;
+    await subSummary.dispatchEvent(suite.EventInput);
+    const subDay = drawerEl.querySelector(fix.Selector.RelMilestoneDay);
+    subDay.value = fix.FractionalDay;
+    await subDay.dispatchEvent(suite.EventInput);
+    await drawerEl.querySelector(suite.Selector.MilestoneForm).dispatchEvent(suite.EventSubmit);
+    assert.equal(subMilestoneCreates.length, fix.Zero);
+    assert.notEqual(drawerEl.querySelector(suite.Selector.AlertDanger), null);
+
+    subDay.value = suite.EmptyText;
+    await subDay.dispatchEvent(suite.EventInput);
+    const subScene = drawerEl.querySelector(fix.Selector.RelMilestoneScene);
+    subScene.value = fix.ZeroScene;
+    await subScene.dispatchEvent(suite.EventInput);
+    await drawerEl.querySelector(suite.Selector.MilestoneForm).dispatchEvent(suite.EventSubmit);
+    assert.equal(subMilestoneCreates.length, fix.Zero);
+
+    const liveHost = documentRef.createElement(suite.DivTag);
+    const liveFacetPatches = [];
+    const liveMilestonePatches = [];
+    const liveMilestoneCreates = [];
+    const liveSection = new RelationshipsSection({
+      documentRef,
+      mode: RelationshipsSection.AdapterMode.Live,
+      sectionId: fix.SectionId,
+      idPrefix: fix.SectionId,
+      collapsible: false,
+      characterId: suite.CharAId,
+      characterName: suite.CharAName,
+      onLoadRelationships: async () => ({
+        relationships: [flaggedRelationship],
+        relationshipsTotal: fix.One,
+        page: fix.One,
+      }),
+      onUpdateFacet: async (relId, facetId, patch) => {
+        liveFacetPatches.push({ relId, facetId, patch });
+        return {};
+      },
+      onUpdateMilestone: async (relId, milestoneId, patch) => {
+        liveMilestonePatches.push({ relId, milestoneId, patch });
+        return {};
+      },
+      onCreateMilestone: async (relId, payload) => {
+        liveMilestoneCreates.push({ relId, payload });
+        return {};
+      },
+      requestRender: () => {
+        liveHost.replaceChildren(liveSection.build());
+      },
+    });
+    liveHost.replaceChildren(liveSection.build());
+    await liveSection.load();
+    await liveHost.querySelector(fix.Selector.LiveToggle).dispatchEvent(suite.EventClick);
+    await liveHost.querySelector(fix.Selector.LiveFacetClear).dispatchEvent(suite.EventClick);
+    await liveHost.querySelector(fix.Selector.LiveMilestoneClear).dispatchEvent(suite.EventClick);
+    assert.deepEqual(liveFacetPatches, [{ relId: suite.RelIdOne, facetId: suite.FacetIdActive, patch: { needsReview: false } }]);
+    assert.deepEqual(liveMilestonePatches, [
+      { relId: suite.RelIdOne, milestoneId: suite.MilestoneIdOne, patch: { needsReview: false } },
+    ]);
+
+    await liveHost.querySelector(fix.Selector.LiveMilestoneAdd).dispatchEvent(suite.EventClick);
+    const liveSummary = liveHost.querySelector(fix.Selector.LiveMilestoneSummary);
+    liveSummary.value = suite.MilestoneNewSummary;
+    await liveSummary.dispatchEvent(suite.EventInput);
+    const liveDay = liveHost.querySelector(fix.Selector.LiveMilestoneDay);
+    liveDay.value = fix.FractionalDay;
+    await liveDay.dispatchEvent(suite.EventInput);
+    await liveHost.querySelector(fix.Selector.LiveForm).dispatchEvent(suite.EventSubmit);
+    assert.equal(liveMilestoneCreates.length, fix.Zero);
+
+    let brainStatusCalls = fix.Zero;
+    let relRefreshCalls = fix.Zero;
+    const modalCharacter = buildCharacter({ isPlayer: false });
+    const harness = createBrowserHarness({
+      castItems: [modalCharacter],
+      characterGetHandler: () => ({ status: fix.StatusOk, body: modalCharacter }),
+      routeOverride: async (record) => {
+        const basePath = `${suite.CampaignsPath}/${BrowserCampaign.id}`;
+        if (record.method === suite.MethodGet && record.path === `${basePath}${suite.RelationshipsPathSuffix}`) {
+          relRefreshCalls += fix.One;
+          return jsonAnswer({
+            relationships: [],
+            relationshipsTotal: fix.Zero,
+            relationshipsRestructuredAt: null,
+            pacts: [],
+            pactsTotal: fix.Zero,
+            page: fix.One,
+            pactPage: fix.One,
+            pageSize: suite.PageSizeTwenty,
+          });
+        }
+        if (record.method === fix.MethodPut && record.path === `${basePath}${suite.RelationshipsPathSuffix}`) {
+          return jsonAnswer(flaggedRelationship);
+        }
+        if (record.method === suite.MethodGet && record.path === `${basePath}${suite.BrainPathSuffix}`) {
+          brainStatusCalls += fix.One;
+          return jsonAnswer({
+            modelConfigured: true,
+            covered: fix.Zero,
+            pending: fix.Zero,
+            needsReview: fix.Zero,
+            lastRound: null,
+            turnsInFull: suite.PageSizeTwenty,
+          });
+        }
+        if (record.method === suite.MethodGet && record.path === `${basePath}${suite.BrainCharactersSuffix}`) {
+          return jsonAnswer(buildPage([]));
+        }
+        if (record.method === suite.MethodGet && record.path === `${basePath}${suite.BrainProposalsSuffix}`) {
+          return jsonAnswer(buildPage([]));
+        }
+        if (record.method === suite.MethodGet && record.path === `${basePath}${suite.BrainReviewSuffix}`) {
+          return jsonAnswer(buildPage([]));
+        }
+        return null;
+      },
+    });
+
+    await harness.app.init();
+    await openDrawerTab(harness, suite.TabBrain);
+    await waitUntil(() => brainStatusCalls >= fix.One);
+    const brainCallsBefore = brainStatusCalls;
+    const relCallsBefore = relRefreshCalls;
+
+    await openDrawerTab(harness, fix.TabCast);
+    const castOpenBtn = harness.shell.querySelector(fix.Selector.CastOpenFirst);
+    assert.notEqual(castOpenBtn, null);
+    await castOpenBtn.dispatchEvent(suite.EventClick);
+    const modalRoot = harness.shell.querySelector(suite.Selector.ModalRoot);
+    await waitUntil(() => modalRoot.querySelector(fix.Selector.CharModalRelDetails) !== null);
+    const detailsEl = modalRoot.querySelector(fix.Selector.CharModalRelDetails);
+    detailsEl.open = true;
+    await detailsEl.dispatchEvent({ type: fix.EventToggle, target: detailsEl });
+    await waitUntil(() => modalRoot.querySelector(fix.Selector.CharModalRelAddBtn) !== null);
+
+    await modalRoot.querySelector(fix.Selector.CharModalRelAddBtn).dispatchEvent(suite.EventClick);
+    const modalToInput = modalRoot.querySelector(fix.Selector.CharModalRelTo);
+    modalToInput.value = fix.NewTarget;
+    await modalToInput.dispatchEvent(suite.EventInput);
+    const modalBondInput = modalRoot.querySelector(fix.Selector.CharModalRelBond);
+    modalBondInput.value = fix.NewBond;
+    await modalBondInput.dispatchEvent(suite.EventInput);
+    await modalRoot.querySelector(fix.Selector.CharModalRelForm).dispatchEvent(suite.EventSubmit);
+
+    await waitUntil(() => relRefreshCalls > relCallsBefore && brainStatusCalls > brainCallsBefore);
+    assert.ok(relRefreshCalls > relCallsBefore);
+    assert.ok(brainStatusCalls > brainCallsBefore);
   });
 });

@@ -16,7 +16,14 @@ export class BrainTab {
   static #ClickEvent = 'click';
   static #ButtonType = 'button';
   static #ClassSeparator = ' ';
-  static #Tag = Object.freeze({ Input: 'input', Textarea: 'textarea' });
+  static #Tag = Object.freeze({
+    Div: 'div',
+    Span: 'span',
+    Label: 'label',
+    Input: 'input',
+    Textarea: 'textarea',
+  });
+  static #ValueType = Object.freeze({ Object: 'object', String: 'string' });
   static #InputEvent = 'input';
   static #TextType = 'text';
   static #ForAttribute = 'for';
@@ -1431,69 +1438,71 @@ export class BrainTab {
         }
         cards.append(groupHead);
       }
+      const Tag = BrainTab.#Tag;
+      const ValueType = BrainTab.#ValueType;
       for (const item of group.items) {
         const row = list.rows.get(item.id);
         const isRowBusy = row.busyId !== null;
-        const card = this.#documentRef.createElement('div');
+        const card = this.#documentRef.createElement(Tag.Div);
         card.id = `${config.rowPrefix}${item.id}`;
         card.className = Css.Card;
-        const actions = this.#documentRef.createElement('div');
+        const actions = this.#documentRef.createElement(Tag.Div);
         actions.className = Css.Actions;
         if (isProposals) {
           const isRelProposal = BrainTab.#RelActions.has(item.action);
-          const payload = item.payload !== null && typeof item.payload === 'object' ? item.payload : {};
+          const payload = item.payload !== null && typeof item.payload === ValueType.Object ? item.payload : {};
           const kindText = isRelProposal
             ? (item.aboutName ?? payload.toLabel ?? BrainTab.#Empty)
             : (item.action === Action.Field
               ? CharacterModal.fieldLabel(item.field)
               : LorebookSection.kindLabel(item.kind, item.aboutName));
-          const head = this.#documentRef.createElement('div');
+          const head = this.#documentRef.createElement(Tag.Div);
           head.className = Css.CardTitle;
           head.textContent = `${HeadPrefix[item.action]}${kindText}`;
           card.append(head);
 
           if (isRelProposal) {
-            const chips = this.#documentRef.createElement('div');
+            const chips = this.#documentRef.createElement(Tag.Div);
             chips.className = Css.ChipRow;
             const facetKind = payload.facetKind ?? payload.kind ?? null;
-            if (typeof facetKind === 'string' && facetKind.length > Count.None) {
-              const kindChip = this.#documentRef.createElement('span');
+            if (typeof facetKind === ValueType.String && facetKind.length > Count.None) {
+              const kindChip = this.#documentRef.createElement(Tag.Span);
               kindChip.className = Css.PillStatus;
               kindChip.textContent = RelationshipsSection.EnumLabels.facetKind[facetKind] ?? facetKind;
               chips.append(kindChip);
             }
-            if (typeof payload.strength === 'string' && payload.strength.length > Count.None) {
-              const strengthChip = this.#documentRef.createElement('span');
+            if (typeof payload.strength === ValueType.String && payload.strength.length > Count.None) {
+              const strengthChip = this.#documentRef.createElement(Tag.Span);
               strengthChip.className = Css.PillDefault;
               strengthChip.textContent = RelationshipsSection.EnumLabels.facetStrength[payload.strength] ?? payload.strength;
               chips.append(strengthChip);
             }
-            if (typeof payload.weight === 'string' && payload.weight.length > Count.None) {
-              const weightChip = this.#documentRef.createElement('span');
+            if (typeof payload.weight === ValueType.String && payload.weight.length > Count.None) {
+              const weightChip = this.#documentRef.createElement(Tag.Span);
               weightChip.className = Css.PillStatus;
               weightChip.textContent = RelationshipsSection.EnumLabels.milestoneWeight[payload.weight] ?? payload.weight;
               chips.append(weightChip);
             }
             if (Number.isInteger(payload.day)) {
-              const dayChip = this.#documentRef.createElement('span');
+              const dayChip = this.#documentRef.createElement(Tag.Span);
               dayChip.className = Css.PillDefault;
               dayChip.textContent = `${Text.DayPrefix}${payload.day}`;
               chips.append(dayChip);
             }
             if (Number.isInteger(payload.sceneNumber)) {
-              const sceneChip = this.#documentRef.createElement('span');
+              const sceneChip = this.#documentRef.createElement(Tag.Span);
               sceneChip.className = Css.PillDefault;
               sceneChip.textContent = `${Text.ScenePrefix}${payload.sceneNumber}`;
               chips.append(sceneChip);
             }
             if (Number.isInteger(payload.turnSeq)) {
-              const turnChip = this.#documentRef.createElement('span');
+              const turnChip = this.#documentRef.createElement(Tag.Span);
               turnChip.className = Css.PillDefault;
               turnChip.textContent = `${Text.TurnPrefix}${payload.turnSeq}`;
               chips.append(turnChip);
             }
-            if (typeof payload.visibility === 'string' && payload.visibility.length > Count.None) {
-              const visChip = this.#documentRef.createElement('span');
+            if (typeof payload.visibility === ValueType.String && payload.visibility.length > Count.None) {
+              const visChip = this.#documentRef.createElement(Tag.Span);
               visChip.className = payload.visibility === RelationshipsSection.Visibility.Hidden
                 ? Css.PillWarning
                 : Css.PillDefault;
@@ -1512,27 +1521,27 @@ export class BrainTab {
           const isRelFacetFade = item.action === Action.RelFacetFade;
           const isEditable = item.action !== Action.Retire && !isRelFacetFade;
           const boxId = isRelRoot ? `${Ids.EditBondPrefix}${item.id}` : `${Ids.EditTextPrefix}${item.id}`;
-          const hasCurrentText = typeof item.currentText === 'string' && item.currentText.length > Count.None;
+          const hasCurrentText = typeof item.currentText === ValueType.String && item.currentText.length > Count.None;
           if (isReplace || ((isRelRoot || isRelFacetUpdate) && hasCurrentText)) {
             card.append(this.#buildText(BrainTab.#Format.was(item.currentText), Css.RowText));
           }
           if (isEditing && isRelRoot) {
             const editDraft = this.#edits.get(item.id);
-            const stack = this.#documentRef.createElement('div');
+            const stack = this.#documentRef.createElement(Tag.Div);
             stack.className = Css.EditStack;
 
-            const bondField = this.#documentRef.createElement('div');
+            const bondField = this.#documentRef.createElement(Tag.Div);
             bondField.className = Css.EditBox;
-            const bondLabel = this.#documentRef.createElement('label');
+            const bondLabel = this.#documentRef.createElement(Tag.Label);
             bondLabel.className = Css.FieldLabel;
             bondLabel.setAttribute(BrainTab.#ForAttribute, boxId);
             bondLabel.append(this.#documentRef.createTextNode(Text.BondLabel));
-            const bondMarker = this.#documentRef.createElement('span');
+            const bondMarker = this.#documentRef.createElement(Tag.Span);
             bondMarker.className = Css.RequiredMarker;
             bondMarker.setAttribute(BrainTab.#AriaHidden, BrainTab.#AriaTrue);
             bondMarker.textContent = Text.RequiredMarker;
             bondLabel.append(bondMarker);
-            const bondBox = this.#documentRef.createElement(BrainTab.#Tag.Input);
+            const bondBox = this.#documentRef.createElement(Tag.Input);
             bondBox.id = boxId;
             bondBox.type = BrainTab.#TextType;
             bondBox.className = Css.FieldControl;
@@ -1545,13 +1554,13 @@ export class BrainTab {
             bondField.append(bondLabel, bondBox);
 
             const tempId = `${Ids.EditTemperaturePrefix}${item.id}`;
-            const tempField = this.#documentRef.createElement('div');
+            const tempField = this.#documentRef.createElement(Tag.Div);
             tempField.className = Css.EditBox;
-            const tempLabel = this.#documentRef.createElement('label');
+            const tempLabel = this.#documentRef.createElement(Tag.Label);
             tempLabel.className = Css.FieldLabel;
             tempLabel.setAttribute(BrainTab.#ForAttribute, tempId);
             tempLabel.textContent = Text.TemperatureLabel;
-            const tempBox = this.#documentRef.createElement(BrainTab.#Tag.Input);
+            const tempBox = this.#documentRef.createElement(Tag.Input);
             tempBox.id = tempId;
             tempBox.type = BrainTab.#TextType;
             tempBox.className = Css.FieldControl;
@@ -1566,18 +1575,18 @@ export class BrainTab {
             stack.append(bondField, tempField);
             card.append(stack);
           } else if (isEditing) {
-            const field = this.#documentRef.createElement('div');
+            const field = this.#documentRef.createElement(Tag.Div);
             field.className = Css.EditBox;
-            const label = this.#documentRef.createElement('label');
+            const label = this.#documentRef.createElement(Tag.Label);
             label.className = Css.FieldLabel;
             label.setAttribute(BrainTab.#ForAttribute, boxId);
             label.append(this.#documentRef.createTextNode(Text.EditLabel));
-            const marker = this.#documentRef.createElement('span');
+            const marker = this.#documentRef.createElement(Tag.Span);
             marker.className = Css.RequiredMarker;
             marker.setAttribute(BrainTab.#AriaHidden, BrainTab.#AriaTrue);
             marker.textContent = Text.RequiredMarker;
             label.append(marker);
-            const box = this.#documentRef.createElement(item.action === Action.Field ? BrainTab.#Tag.Textarea : BrainTab.#Tag.Input);
+            const box = this.#documentRef.createElement(item.action === Action.Field ? Tag.Textarea : Tag.Input);
             box.id = boxId;
             box.className = Css.FieldControl;
             if (item.action !== Action.Field) {
@@ -1592,16 +1601,18 @@ export class BrainTab {
             field.append(label, box);
             card.append(field);
           } else if (isRelRoot) {
-            const proposedBond = typeof payload.bond === 'string' && payload.bond.length > Count.None
+            const proposedBond = typeof payload.bond === ValueType.String && payload.bond.length > Count.None
               ? payload.bond
-              : (item.text ?? BrainTab.#Empty);
-            card.append(
-              this.#buildText(
-                hasCurrentText ? BrainTab.#Format.now(proposedBond) : proposedBond,
-                Css.RowText,
-              ),
-            );
-            if (typeof payload.temperature === 'string' && payload.temperature.trim().length > Count.None) {
+              : BrainTab.#Empty;
+            if (proposedBond.length > Count.None) {
+              card.append(
+                this.#buildText(
+                  hasCurrentText ? BrainTab.#Format.now(proposedBond) : proposedBond,
+                  Css.RowText,
+                ),
+              );
+            }
+            if (typeof payload.temperature === ValueType.String && payload.temperature.trim().length > Count.None) {
               card.append(this.#buildMeta(`${Text.TemperaturePrefix}${payload.temperature.trim()}`));
             }
           } else if (isReplace || (isRelFacetUpdate && hasCurrentText)) {
@@ -1636,11 +1647,19 @@ export class BrainTab {
                     this.#requestRender(editId);
                   } else {
                     if (isRelRoot) {
+                      const currentBond = typeof item.currentBond === ValueType.String
+                        ? item.currentBond
+                        : BrainTab.#Empty;
+                      const currentTemperature = typeof item.currentTemperature === ValueType.String
+                        ? item.currentTemperature
+                        : BrainTab.#Empty;
                       this.#edits.set(item.id, {
-                        bond: typeof payload.bond === 'string' && payload.bond.length > Count.None
+                        bond: typeof payload.bond === ValueType.String && payload.bond.length > Count.None
                           ? payload.bond
-                          : (item.text ?? BrainTab.#Empty),
-                        temperature: typeof payload.temperature === 'string' ? payload.temperature : BrainTab.#Empty,
+                          : currentBond,
+                        temperature: typeof payload.temperature === ValueType.String
+                          ? payload.temperature
+                          : currentTemperature,
                       });
                     } else if (isRelProposal) {
                       this.#edits.set(item.id, item.text ?? payload.text ?? payload.summary ?? BrainTab.#Empty);

@@ -1151,9 +1151,11 @@ describe('createCampaignFromWizard ruleToggles, template avatar copy & atomic dr
   it('Task 2 Fix Round 1: BuilderDraftState enforces strict plain objects, symbol/unknown key TypeErrors, lone surrogates, pinned booleans, non-array presets, and target hygiene', () => {
     const suite = Object.freeze({
       Zero: 0,
+      One: 1,
       Title: 'Strict Preset Validation',
       CastName: 'Tralliska',
       CastSlug: 'tralliska',
+      LegacyRelationshipKind: 'relationship',
       TargetFrost: 'Frost',
       TargetFrostLower: 'frost',
       TargetFrostQuoted: '"Frost"',
@@ -1163,6 +1165,7 @@ describe('createCampaignFromWizard ruleToggles, template avatar copy & atomic dr
       TargetCurlyApostrophe: 'Kael\u2019s Blade',
       TargetStraightApostrophe: "Kael's Blade",
       BondText: 'Sworn allies in winter.',
+      LegacyBondText: 'Older legacy bond text.',
       FacetText: 'Trusts Frost completely.',
       MilestoneSummary: 'Survived the northern gate collapse.',
       LoneSurrogateText: 'Broken \uD800 surrogate',
@@ -1181,6 +1184,8 @@ describe('createCampaignFromWizard ruleToggles, template avatar copy & atomic dr
       UnknownPresetKey: 'bogusPresetKey',
       UnknownFacetKey: 'bogusFacetKey',
       UnknownMilestoneKey: 'bogusMilestoneKey',
+      LorebookKindInvalidMessage: 'Lorebook entry kind is invalid.',
+      PresetToLabelNeedsNameMessage: 'Preset relationship target must contain at least one letter or number.',
       ExtraSymbol: Symbol('extra'),
     });
 
@@ -1421,23 +1426,43 @@ describe('createCampaignFromWizard ruleToggles, template avatar copy & atomic dr
       assert.equal(result.errors.some((err) => err.section === BuilderDraftState.Section.Cast), true);
     }
 
-    const crossCollisionDraft = BuilderDraftState.normalizeDraft(draft);
-    crossCollisionDraft.cast[suite.Zero].lorebookEntries = [
+    const rawLegacyRejectedDraft = BuilderDraftState.normalizeDraft(draft);
+    rawLegacyRejectedDraft.cast[suite.Zero].lorebookEntries = [
       {
-        kind: BuilderDraftState.LorebookKind.Relationship,
+        kind: suite.LegacyRelationshipKind,
         about: suite.TargetFrostSan,
-        text: suite.BondText,
+        text: suite.LegacyBondText,
       },
     ];
-    crossCollisionDraft.cast[suite.Zero].presetRelationships = [
+    const rawLegacyResult = BuilderDraftState.validateFullDraft(rawLegacyRejectedDraft);
+    assert.equal(rawLegacyResult.valid, false);
+    assert.equal(
+      rawLegacyResult.errors.some(
+        (err) => err.section === BuilderDraftState.Section.Cast && err.message === suite.LorebookKindInvalidMessage,
+      ),
+      true,
+    );
+
+    const rawCrossCollisionDraft = BuilderDraftState.normalizeDraft(draft);
+    rawCrossCollisionDraft.cast[suite.Zero].lorebookEntries = [
+      {
+        kind: suite.LegacyRelationshipKind,
+        about: suite.TargetFrostSan,
+        text: suite.LegacyBondText,
+      },
+    ];
+    rawCrossCollisionDraft.cast[suite.Zero].presetRelationships = [
       {
         toLabel: suite.TargetFrostQuoted,
         bond: suite.BondText,
       },
     ];
-    const crossResult = BuilderDraftState.validateFullDraft(crossCollisionDraft);
-    assert.equal(crossResult.valid, false);
-    assert.equal(crossResult.errors.some((err) => err.section === BuilderDraftState.Section.Cast), true);
+    const normalizedCrossDraft = BuilderDraftState.normalizeDraft(rawCrossCollisionDraft);
+    assert.equal(normalizedCrossDraft.cast[suite.Zero].lorebookEntries.length, suite.Zero);
+    assert.equal(normalizedCrossDraft.cast[suite.Zero].presetRelationships.length, suite.One);
+    assert.equal(normalizedCrossDraft.cast[suite.Zero].presetRelationships[suite.Zero].toLabel, suite.TargetFrostQuoted);
+    assert.equal(normalizedCrossDraft.cast[suite.Zero].presetRelationships[suite.Zero].bond, suite.BondText);
+    assert.equal(BuilderDraftState.validateFullDraft(normalizedCrossDraft).valid, true);
 
     for (const badLegacyTarget of [
       suite.BareHonorificTarget,
@@ -1446,18 +1471,26 @@ describe('createCampaignFromWizard ruleToggles, template avatar copy & atomic dr
       suite.BareArticleSanTarget,
       suite.BareArticleEllipsis,
     ]) {
-      const legacyTargetDraft = BuilderDraftState.normalizeDraft(draft);
-      legacyTargetDraft.cast[suite.Zero].presetRelationships = [];
-      legacyTargetDraft.cast[suite.Zero].lorebookEntries = [
+      const rawLegacyTargetDraft = BuilderDraftState.normalizeDraft(draft);
+      rawLegacyTargetDraft.cast[suite.Zero].presetRelationships = [];
+      rawLegacyTargetDraft.cast[suite.Zero].lorebookEntries = [
         {
-          kind: BuilderDraftState.LorebookKind.Relationship,
+          kind: suite.LegacyRelationshipKind,
           about: badLegacyTarget,
           text: suite.BondText,
         },
       ];
-      const legacyTargetResult = BuilderDraftState.validateFullDraft(legacyTargetDraft);
+      const normalizedLegacyTargetDraft = BuilderDraftState.normalizeDraft(rawLegacyTargetDraft);
+      assert.equal(normalizedLegacyTargetDraft.cast[suite.Zero].lorebookEntries.length, suite.Zero);
+      assert.equal(normalizedLegacyTargetDraft.cast[suite.Zero].presetRelationships.length, suite.One);
+      const legacyTargetResult = BuilderDraftState.validateFullDraft(normalizedLegacyTargetDraft);
       assert.equal(legacyTargetResult.valid, false);
-      assert.equal(legacyTargetResult.errors.some((err) => err.section === BuilderDraftState.Section.Cast), true);
+      assert.equal(
+        legacyTargetResult.errors.some(
+          (err) => err.section === BuilderDraftState.Section.Cast && err.message === suite.PresetToLabelNeedsNameMessage,
+        ),
+        true,
+      );
     }
 
     const validTheNamesDraft = BuilderDraftState.normalizeDraft(draft);

@@ -4477,4 +4477,105 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
       charsSection.destroy();
     }
   });
+
+  it('Task 6 Fix Round 2 L2-new: Draft RelationshipsSection milestone edit preserves existing turnSeq while new milestones default turnSeq to null', () => {
+    const suite = Object.freeze({
+      Zero: 0,
+      One: 1,
+      Two: 2,
+      TurnTwelve: 12,
+      DivTag: 'div',
+      AlphaName: 'Aurelia',
+      AlphaSlug: 'aurelia',
+      TargetName: 'Frost',
+      BondText: 'Trusted harbor ally.',
+      OriginalSummary: 'Pulled her out of the flooded cellar.',
+      EditedSummary: 'Pulled her out of the flooded cellar and swore an oath.',
+      AddedSummary: 'Shared watch on the western tower.',
+      WeightCore: 'core',
+      VisibilityPublic: 'public',
+      TurnChipTwelve: 'Turn #12',
+      SubmitEvent: 'submit',
+      Selector: Object.freeze({
+        RelToggleZero: '#builder-cast-rel-0-toggle-0',
+        MilestoneEditZero: '#builder-cast-rel-0-milestone-edit-0-0',
+        MilestoneAddZero: '#builder-cast-rel-0-milestone-add-0',
+        MilestoneSummaryZero: '#builder-cast-rel-0-summary-input',
+        RelFormZero: '#builder-cast-rel-0-form',
+      }),
+    });
+
+    const draft = BuilderDraftState.createEmptyDraft();
+    const memberAlpha = BuilderDraftState.createEmptyCharacter({ isPlayer: false });
+    memberAlpha.name = suite.AlphaName;
+    memberAlpha.slug = suite.AlphaSlug;
+    memberAlpha.presetRelationships = [
+      {
+        toLabel: suite.TargetName,
+        bond: suite.BondText,
+        temperature: Fixtures.Empty,
+        visibility: suite.VisibilityPublic,
+        pinned: true,
+        facets: [],
+        milestones: [
+          {
+            summary: suite.OriginalSummary,
+            weight: suite.WeightCore,
+            day: suite.Two,
+            sceneNumber: suite.One,
+            turnSeq: suite.TurnTwelve,
+            visibility: suite.VisibilityPublic,
+            pinned: true,
+          },
+        ],
+      },
+    ];
+    draft.cast = [memberAlpha];
+
+    const { documentRef } = createFakeDom();
+    const container = documentRef.createElement(suite.DivTag);
+    const charsSection = new BuilderCharactersSection({
+      documentRef,
+      api: {
+        listCharacterTemplates: async () => ({ items: [], total: suite.Zero, nextCursor: null }),
+      },
+      onDraftMutated: () => {},
+      onRerender: () => {
+        charsSection.renderCast(container, draft);
+      },
+      onAlert: () => {},
+      isOpenCheck: () => true,
+    });
+
+    try {
+      charsSection.expandCastIndex(suite.Zero);
+      charsSection.renderCast(container, draft);
+
+      container.querySelector(suite.Selector.RelToggleZero).click();
+      assert.equal(container.textContent.includes(suite.TurnChipTwelve), true);
+
+      container.querySelector(suite.Selector.MilestoneEditZero).click();
+      const editSummary = container.querySelector(suite.Selector.MilestoneSummaryZero);
+      editSummary.value = suite.EditedSummary;
+      editSummary.dispatchEvent({ type: Fixtures.InputEvent, target: editSummary });
+      const editForm = container.querySelector(suite.Selector.RelFormZero);
+      editForm.dispatchEvent({ type: suite.SubmitEvent, target: editForm, preventDefault: () => {} });
+
+      assert.equal(draft.cast[suite.Zero].presetRelationships[suite.Zero].milestones[suite.Zero].summary, suite.EditedSummary);
+      assert.equal(draft.cast[suite.Zero].presetRelationships[suite.Zero].milestones[suite.Zero].turnSeq, suite.TurnTwelve);
+      assert.equal(container.textContent.includes(suite.TurnChipTwelve), true);
+
+      container.querySelector(suite.Selector.MilestoneAddZero).click();
+      const addSummary = container.querySelector(suite.Selector.MilestoneSummaryZero);
+      addSummary.value = suite.AddedSummary;
+      addSummary.dispatchEvent({ type: Fixtures.InputEvent, target: addSummary });
+      const addForm = container.querySelector(suite.Selector.RelFormZero);
+      addForm.dispatchEvent({ type: suite.SubmitEvent, target: addForm, preventDefault: () => {} });
+
+      assert.equal(draft.cast[suite.Zero].presetRelationships[suite.Zero].milestones.length, suite.Two);
+      assert.equal(draft.cast[suite.Zero].presetRelationships[suite.Zero].milestones[suite.One].turnSeq, null);
+    } finally {
+      charsSection.destroy();
+    }
+  });
 });

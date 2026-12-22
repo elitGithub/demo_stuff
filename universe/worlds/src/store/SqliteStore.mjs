@@ -4106,7 +4106,7 @@ export class SqliteStore {
   /**
    * @param {string} campaignId
    * @param {{limit?: number, after?: string | null}} [options]
-   * @returns {{items: Array<{id: string, characterId: string, characterName: string, action: string, kind: string | null, aboutName: string | null, field: string | null, text: string | null, entryId: string | null, currentText: string | null, basedOnChangedTurn: boolean, refusal: string | null}>, total: number, nextCursor: string | null} | null}
+   * @returns {{items: Array<{id: string, characterId: string, characterName: string, action: string, kind: string | null, aboutName: string | null, field: string | null, text: string | null, payload: object | null, entryId: string | null, currentText: string | null, currentBond: string | null, currentTemperature: string | null, basedOnChangedTurn: boolean, refusal: string | null}>, total: number, nextCursor: string | null} | null}
    * @throws {Error}
    */
   listPendingBrainProposals(campaignId, { limit = 25, after = null } = {}) {

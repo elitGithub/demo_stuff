@@ -71,11 +71,6 @@ export class RelationshipsSection {
     Object.freeze({ value: RelationshipsSection.MilestoneWeight.Notable, label: 'Notable' }),
   ]);
 
-  static VisibilityOptions = Object.freeze([
-    Object.freeze({ value: RelationshipsSection.Visibility.Hidden, label: 'Hidden' }),
-    Object.freeze({ value: RelationshipsSection.Visibility.Public, label: 'Public' }),
-  ]);
-
   static EnumLabels = Object.freeze({
     facetKind: Object.freeze({
       [RelationshipsSection.FacetKind.Likes]: 'Likes',
@@ -218,8 +213,6 @@ export class RelationshipsSection {
     Details: 'details',
     Summary: 'summary',
     Div: 'div',
-    Section: 'section',
-    H3: 'h3',
     H4: 'h4',
     H5: 'h5',
     P: 'p',
@@ -257,10 +250,8 @@ export class RelationshipsSection {
   static #Type = Object.freeze({
     Object: 'object',
     String: 'string',
-    Number: 'number',
     Boolean: 'boolean',
     Function: 'function',
-    Undefined: 'undefined',
   });
 
   static #Copy = Object.freeze({
@@ -301,7 +292,6 @@ export class RelationshipsSection {
     MilestoneFacetNone: 'None',
     MilestoneDayLabel: 'Day',
     MilestoneSceneLabel: 'Scene',
-    MilestoneTurnLabel: 'Turn',
     Cancel: 'Cancel',
     Save: 'Save',
     Saving: 'Saving...',
@@ -349,7 +339,6 @@ export class RelationshipsSection {
     ConfirmDeleteMilestoneMessagePrefix: 'Delete this milestone: ',
     ConfirmDeleteSuffix: '?',
     ConfirmDeleteBtn: 'Delete',
-    FromRequiredError: 'From entity is required.',
     ToRequiredError: 'To entity is required.',
     BondRequiredError: 'Standing bond is required.',
     FacetTextRequiredError: 'Facet description is required.',
@@ -380,7 +369,6 @@ export class RelationshipsSection {
     FacetSelect: '-facet-select',
     Day: '-day',
     Scene: '-scene',
-    Turn: '-turn',
     Cancel: '-cancel',
     Save: '-save',
     CardPrefix: '-card-',
@@ -452,6 +440,7 @@ export class RelationshipsSection {
   #isCurrent;
   #element = null;
   #phase = RelationshipsSection.#Phase.Idle;
+  #hasLoaded = false;
   #loadError = RelationshipsSection.#Empty;
   #items = [];
   #total = 0;
@@ -482,6 +471,10 @@ export class RelationshipsSection {
       if (!allowedSet.has(key)) {
         throw new TypeError(`${errors.UnknownOptionPrefix}${key}`);
       }
+    }
+    const symbolKeys = Object.getOwnPropertySymbols(options);
+    if (symbolKeys.length > RelationshipsSection.#Zero) {
+      throw new TypeError(`${errors.UnknownOptionPrefix}${String(symbolKeys[RelationshipsSection.#Zero])}`);
     }
     const {
       documentRef,
@@ -523,9 +516,7 @@ export class RelationshipsSection {
     ) {
       throw new TypeError(`${errors.InvalidModePrefix}${String(mode)}`);
     }
-    if (typeof sectionId !== types.String || sectionId.trim().length === RelationshipsSection.#Zero) {
-      throw new TypeError(errors.SectionId);
-    }
+    this.setIdentifiers({ sectionId, idPrefix });
     if (requestRender !== null && typeof requestRender !== types.Function) {
       throw new TypeError(errors.RequestRender);
     }
@@ -542,8 +533,6 @@ export class RelationshipsSection {
 
     this.#documentRef = documentRef;
     this.#mode = mode;
-    this.#sectionId = sectionId;
-    this.#idPrefix = idPrefix;
     this.#collapsible = Boolean(collapsible);
     this.#isOpen = Boolean(isOpen);
     this.#disabled = Boolean(disabled);
@@ -1681,17 +1670,20 @@ export class RelationshipsSection {
       );
       body.append(header);
 
+      if (isLive && this.#loadError.length > RelationshipsSection.#Zero) {
+        body.append(
+          this.#buildDismissibleError(this.#loadError, () => {
+            this.#loadError = RelationshipsSection.#Empty;
+            this.#notifyRender();
+          }),
+        );
+      }
+
       if (this.#actionError.length > RelationshipsSection.#Zero) {
         body.append(
-          AlertBanner.build({
-            documentRef: doc,
-            message: this.#actionError,
-            className: css.AlertDanger,
-            isAlertRole: true,
-            onDismiss: () => {
-              this.#actionError = RelationshipsSection.#Empty;
-              this.#notifyRender();
-            },
+          this.#buildDismissibleError(this.#actionError, () => {
+            this.#actionError = RelationshipsSection.#Empty;
+            this.#notifyRender();
           }),
         );
       }
@@ -2028,12 +2020,23 @@ export class RelationshipsSection {
                   const day = dayCheck.value;
                   const sceneNumber = sceneCheck.value;
                   if (!isLive) {
+                    const currentPreset = this.#presetRelationships[relIndex];
+                    const editIdx = isMilestoneEdit
+                      ? Number.parseInt(this.#targetChildKey, RelationshipsSection.#DecimalRadix)
+                      : null;
+                    const hasValidEditIdx = isMilestoneEdit &&
+                      Number.isInteger(editIdx) &&
+                      editIdx >= RelationshipsSection.#Zero &&
+                      editIdx < (currentPreset?.milestones?.length ?? RelationshipsSection.#Zero);
+                    const existingTurnSeq = hasValidEditIdx
+                      ? (currentPreset.milestones[editIdx]?.turnSeq ?? null)
+                      : null;
                     const milestoneError = BuilderDraftState.validatePresetMilestone({
                       summary: rawSummary,
                       weight: this.#draft.weight,
                       day,
                       sceneNumber,
-                      turnSeq: null,
+                      turnSeq: existingTurnSeq,
                       visibility,
                       pinned,
                     });
@@ -2049,17 +2052,12 @@ export class RelationshipsSection {
                       weight: this.#draft.weight,
                       day,
                       sceneNumber,
-                      turnSeq: null,
+                      turnSeq: existingTurnSeq,
                       visibility,
                       pinned,
                     };
                     if (isMilestoneEdit) {
-                      const editIdx = Number.parseInt(this.#targetChildKey, RelationshipsSection.#DecimalRadix);
-                      if (
-                        Number.isInteger(editIdx) &&
-                        editIdx >= RelationshipsSection.#Zero &&
-                        editIdx < targetPreset.milestones.length
-                      ) {
+                      if (hasValidEditIdx) {
                         targetPreset.milestones[editIdx] = nextMilestone;
                       }
                     } else {
@@ -2372,12 +2370,27 @@ export class RelationshipsSection {
     summary.className = css.SectionTitle;
     const countValue = !isLive
       ? this.#presetRelationships.length
-      : (this.#phase === RelationshipsSection.#Phase.Ready ? this.#total : null);
+      : (this.#hasLoaded ? this.#total : null);
     summary.textContent = countValue === null
       ? copy.SectionTitle
       : `${copy.SectionTitle} (${countValue})`;
     details.append(summary, body);
     return details;
+  }
+
+  /**
+   * @param {string} message
+   * @param {() => void} onDismiss
+   * @returns {HTMLElement}
+   */
+  #buildDismissibleError(message, onDismiss) {
+    return AlertBanner.build({
+      documentRef: this.#documentRef,
+      message,
+      className: RelationshipsSection.#Css.AlertDanger,
+      isAlertRole: true,
+      onDismiss,
+    });
   }
 
   /**
@@ -2506,6 +2519,7 @@ export class RelationshipsSection {
       this.#total = total;
       this.#page = total === RelationshipsSection.#Zero ? RelationshipsSection.#One : resolvedPage;
       this.#phase = RelationshipsSection.#Phase.Ready;
+      this.#hasLoaded = true;
     } catch (loadError) {
       if (fetchSeq !== this.#fetchSeq || !this.#isCurrent()) {
         return;

@@ -159,6 +159,7 @@ export class BrainTab {
     TemperatureLabel: 'Current temperature',
     TemperaturePlaceholder: 'Optional current emotional temperature',
     TemperaturePrefix: 'Now: ',
+    ClearTemperature: 'Temperature: (cleared)',
     TurnPrefix: 'Turn #',
     DayPrefix: 'Day ',
     ScenePrefix: 'Scene ',
@@ -1612,8 +1613,21 @@ export class BrainTab {
                 ),
               );
             }
-            if (typeof payload.temperature === ValueType.String && payload.temperature.trim().length > Count.None) {
-              card.append(this.#buildMeta(`${Text.TemperaturePrefix}${payload.temperature.trim()}`));
+            const hasStringTemp = typeof payload.temperature === ValueType.String;
+            const trimmedTemp = hasStringTemp ? payload.temperature.trim() : BrainTab.#Empty;
+            const hasEmptyProposedTemp = hasStringTemp && trimmedTemp.length === Count.None;
+            const hasExistingTemp =
+              typeof item.currentTemperature === ValueType.String &&
+              item.currentTemperature.trim().length > Count.None;
+            const isOrphanedTempClear =
+              item.currentTemperature === null &&
+              proposedBond.length === Count.None &&
+              payload.visibility === undefined;
+            if (trimmedTemp.length > Count.None) {
+              card.append(this.#buildMeta(`${Text.TemperaturePrefix}${trimmedTemp}`));
+            }
+            if (hasEmptyProposedTemp && (hasExistingTemp || isOrphanedTempClear)) {
+              card.append(this.#buildMeta(Text.ClearTemperature));
             }
           } else if (isReplace || (isRelFacetUpdate && hasCurrentText)) {
             const proposedText = item.text ?? payload.text ?? BrainTab.#Empty;

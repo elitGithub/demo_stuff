@@ -47690,6 +47690,15 @@ describe(RP41_STEP2B_SUITE.SuiteName, () => {
     await liveHost.querySelector(fix.Selector.LiveForm).dispatchEvent(suite.EventSubmit);
     assert.equal(liveMilestoneCreates.length, fix.Zero);
 
+    const liveDayReset = liveHost.querySelector(fix.Selector.LiveMilestoneDay);
+    liveDayReset.value = suite.EmptyText;
+    await liveDayReset.dispatchEvent(suite.EventInput);
+    const liveScene = liveHost.querySelector(fix.Selector.LiveMilestoneScene);
+    liveScene.value = fix.ZeroScene;
+    await liveScene.dispatchEvent(suite.EventInput);
+    await liveHost.querySelector(fix.Selector.LiveForm).dispatchEvent(suite.EventSubmit);
+    assert.equal(liveMilestoneCreates.length, fix.Zero);
+
     let brainStatusCalls = fix.Zero;
     let relRefreshCalls = fix.Zero;
     const modalCharacter = buildCharacter({ isPlayer: false });
@@ -47767,5 +47776,237 @@ describe(RP41_STEP2B_SUITE.SuiteName, () => {
     await waitUntil(() => relRefreshCalls > relCallsBefore && brainStatusCalls > brainCallsBefore);
     assert.ok(relRefreshCalls > relCallsBefore);
     assert.ok(brainStatusCalls > brainCallsBefore);
+  });
+
+  it('Task 6 Fix Round 2 M1-new, L1-new & L4-new: Live page-2 failure renders dismissible alert while keeping summary count, BrainTab renders cleared temperature, and RelationshipsSection constructor rejects invalid idPrefix and symbol keys', async () => {
+    const suite = RP41_STEP2B_SUITE;
+    const fix = Object.freeze({
+      One: 1,
+      Two: 2,
+      Four: 4,
+      Zero: 0,
+      SectionId: 'live-m1-new',
+      RelIdPageOne: 'rel-p1',
+      RelCodeOne: 'R1',
+      TargetOne: 'Frost',
+      BondPageOne: 'Page one standing bond.',
+      PageTwoError: '500 Internal Server Error',
+      SummaryWithTwo: 'Relationships (2)',
+      ClearTempPropId: 'prop-clear-temp',
+      CombinedBondClearPropId: 'prop-bond-clear-temp',
+      VisibilityOnlyClearPropId: 'prop-vis-only-empty-temp',
+      OrphanedClearPropId: 'prop-orphaned-clear-temp',
+      ExistingBond: 'Sworn shieldmates in winter.',
+      ExistingTemp: 'Warm camaraderie after the siege.',
+      CombinedNewBond: 'Unbreakable ward partners.',
+      CurrentTextCombined: 'Sworn shieldmates in winter. | Warm camaraderie after the siege.',
+      NowBondPrefix: 'now: ',
+      ClearedTempText: 'Temperature: (cleared)',
+      OrphanedRefusal: 'That relationship is no longer present.',
+      SymbolDesc: 'unexpectedOption',
+      Selector: Object.freeze({
+        Summary: '#live-m1-new-summary',
+        CardPageOne: '#live-m1-new-card-rel-p1',
+        NextBtn: '#live-m1-new-next',
+        AlertDismiss: '.alert-dismiss-btn',
+        ClearTempCard: '#brain-proposal-prop-clear-temp',
+        CombinedBondClearCard: '#brain-proposal-prop-bond-clear-temp',
+        VisibilityOnlyClearCard: '#brain-proposal-prop-vis-only-empty-temp',
+        OrphanedClearCard: '#brain-proposal-prop-orphaned-clear-temp',
+      }),
+    });
+
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const host = documentRef.createElement(suite.DivTag);
+    const pageOneItem = {
+      id: fix.RelIdPageOne,
+      code: fix.RelCodeOne,
+      fromLabel: suite.CharAName,
+      toLabel: fix.TargetOne,
+      bond: fix.BondPageOne,
+      temperature: suite.EmptyText,
+      visibility: suite.VisibilityHidden,
+      pinned: false,
+      needsReview: false,
+      facets: [],
+      milestones: [],
+    };
+
+    const section = new RelationshipsSection({
+      documentRef,
+      mode: RelationshipsSection.AdapterMode.Live,
+      sectionId: fix.SectionId,
+      idPrefix: fix.SectionId,
+      collapsible: true,
+      isOpen: true,
+      characterId: suite.CharAId,
+      characterName: suite.CharAName,
+      pageSize: fix.One,
+      onLoadRelationships: async ({ page }) => {
+        if (page === fix.One) {
+          return {
+            relationships: [pageOneItem],
+            relationshipsTotal: fix.Two,
+            page: fix.One,
+          };
+        }
+        throw new Error(fix.PageTwoError);
+      },
+      requestRender: () => {
+        host.replaceChildren(section.build());
+      },
+    });
+
+    host.replaceChildren(section.build());
+    await section.load();
+    assert.equal(host.querySelector(fix.Selector.Summary).textContent, fix.SummaryWithTwo);
+    assert.notEqual(host.querySelector(fix.Selector.CardPageOne), null);
+
+    await host.querySelector(fix.Selector.NextBtn).dispatchEvent(suite.EventClick);
+    const loadAlert = host.querySelector(suite.Selector.AlertDanger);
+    assert.notEqual(loadAlert, null);
+    assert.equal(loadAlert.textContent.includes(fix.PageTwoError), true);
+    assert.notEqual(host.querySelector(fix.Selector.CardPageOne), null);
+    assert.equal(host.querySelector(fix.Selector.Summary).textContent, fix.SummaryWithTwo);
+
+    await loadAlert.querySelector(fix.Selector.AlertDismiss).dispatchEvent(suite.EventClick);
+    assert.equal(host.querySelector(suite.Selector.AlertDanger), null);
+    assert.equal(host.querySelector(fix.Selector.Summary).textContent, fix.SummaryWithTwo);
+
+    const shell = createRootShell();
+    const drawerEl = shell.querySelector(suite.Selector.Drawer);
+    const brainTab = new BrainTab({
+      documentRef,
+      callbacks: {},
+      requestRender: () => {
+        drawerEl.replaceChildren(brainTab.build());
+      },
+    });
+    brainTab.setCampaign(suite.CampaignId);
+    brainTab.setStatus({ modelConfigured: true, covered: fix.Zero, lastRound: null });
+    brainTab.setProposalsPage(
+      {
+        items: [
+          {
+            id: fix.ClearTempPropId,
+            characterId: suite.CharAId,
+            characterName: suite.CharAName,
+            action: suite.ActionRelRoot,
+            kind: null,
+            aboutName: suite.CharBName,
+            field: null,
+            text: null,
+            currentText: fix.CurrentTextCombined,
+            currentBond: fix.ExistingBond,
+            currentTemperature: fix.ExistingTemp,
+            payload: {
+              temperature: suite.EmptyText,
+              visibility: suite.VisibilityHidden,
+            },
+            entryId: null,
+            basedOnChangedTurn: false,
+            refusal: null,
+          },
+          {
+            id: fix.CombinedBondClearPropId,
+            characterId: suite.CharAId,
+            characterName: suite.CharAName,
+            action: suite.ActionRelRoot,
+            kind: null,
+            aboutName: suite.CharBName,
+            field: null,
+            text: fix.CombinedNewBond,
+            currentText: fix.CurrentTextCombined,
+            currentBond: fix.ExistingBond,
+            currentTemperature: fix.ExistingTemp,
+            payload: {
+              bond: fix.CombinedNewBond,
+              temperature: suite.EmptyText,
+            },
+            entryId: null,
+            basedOnChangedTurn: false,
+            refusal: null,
+          },
+          {
+            id: fix.VisibilityOnlyClearPropId,
+            characterId: suite.CharAId,
+            characterName: suite.CharAName,
+            action: suite.ActionRelRoot,
+            kind: null,
+            aboutName: suite.CharBName,
+            field: null,
+            text: null,
+            currentText: fix.ExistingBond,
+            currentBond: fix.ExistingBond,
+            currentTemperature: suite.EmptyText,
+            payload: {
+              temperature: suite.EmptyText,
+              visibility: suite.VisibilityPublic,
+            },
+            entryId: null,
+            basedOnChangedTurn: false,
+            refusal: null,
+          },
+          {
+            id: fix.OrphanedClearPropId,
+            characterId: suite.CharAId,
+            characterName: suite.CharAName,
+            action: suite.ActionRelRoot,
+            kind: null,
+            aboutName: suite.CharBName,
+            field: null,
+            text: null,
+            currentText: null,
+            currentBond: null,
+            currentTemperature: null,
+            payload: {
+              temperature: suite.EmptyText,
+            },
+            entryId: null,
+            basedOnChangedTurn: false,
+            refusal: fix.OrphanedRefusal,
+          },
+        ],
+        total: fix.Four,
+        nextCursor: null,
+      },
+      { append: false },
+    );
+    const clearTempCard = drawerEl.querySelector(fix.Selector.ClearTempCard);
+    assert.notEqual(clearTempCard, null);
+    assert.equal(clearTempCard.textContent.includes(fix.ClearedTempText), true);
+
+    const combinedCard = drawerEl.querySelector(fix.Selector.CombinedBondClearCard);
+    assert.notEqual(combinedCard, null);
+    assert.equal(combinedCard.textContent.includes(`${fix.NowBondPrefix}${fix.CombinedNewBond}`), true);
+    assert.equal(combinedCard.textContent.includes(fix.ClearedTempText), true);
+
+    const visOnlyCard = drawerEl.querySelector(fix.Selector.VisibilityOnlyClearCard);
+    assert.notEqual(visOnlyCard, null);
+    assert.equal(visOnlyCard.textContent.includes(fix.ClearedTempText), false);
+
+    const orphanedClearCard = drawerEl.querySelector(fix.Selector.OrphanedClearCard);
+    assert.notEqual(orphanedClearCard, null);
+    assert.equal(orphanedClearCard.textContent.includes(fix.ClearedTempText), true);
+
+    assert.throws(
+      () => new RelationshipsSection({
+        documentRef,
+        mode: RelationshipsSection.AdapterMode.Draft,
+        onChange: () => {},
+        idPrefix: suite.EmptyText,
+      }),
+      TypeError,
+    );
+    const symbolKey = Symbol(fix.SymbolDesc);
+    assert.throws(
+      () => new RelationshipsSection({
+        documentRef,
+        mode: RelationshipsSection.AdapterMode.Draft,
+        onChange: () => {},
+        [symbolKey]: true,
+      }),
+      TypeError,
+    );
   });
 });

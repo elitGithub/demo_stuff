@@ -1,7 +1,9 @@
 import { ScribeText } from '../scribe/ScribeText.mjs';
 import { EncounterConfig } from './EncounterConfig.mjs';
+import { CharacterTier } from './enums/CharacterTier.mjs';
 import { EntityRefKind } from './enums/EntityRefKind.mjs';
 import { ItemHolderKind } from './enums/ItemHolderKind.mjs';
+import { RelationshipMilestoneWeight } from './enums/RelationshipMilestoneWeight.mjs';
 
 export const WorldStateEntityResolver = Object.freeze({
   Settings: Object.freeze({
@@ -36,6 +38,10 @@ export const WorldStateEntityResolver = Object.freeze({
       StorageFormatInvalid: 'Storage holder must follow storage:<Owner>:<Container> format.',
       RefType: 'ref must be a string.',
       RefEmpty: 'ref must be a non-empty string.',
+      EntityRefType: 'entityRef must be a plain object.',
+      CharactersArrayType: 'characters must be an array.',
+      MilestonesArrayType: 'milestones must be an array.',
+      MaxNotableInvalid: 'maxNotable must be a non-negative integer.',
     }),
   }),
 
@@ -370,5 +376,85 @@ export const WorldStateEntityResolver = Object.freeze({
       holderRef: resolvedEntity.ref,
       holderLabel: resolvedEntity.label,
     });
+  },
+
+  /**
+   * @param {{kind: string, ref: string}} entityRef
+   * @param {ReadonlyArray<object>} characters
+   * @returns {boolean}
+   * @throws {TypeError}
+   */
+  isMainCastOwner(entityRef, characters) {
+    const settings = WorldStateEntityResolver.Settings;
+    if (!EncounterConfig.isPlainObject(entityRef)) {
+      throw new TypeError(settings.Messages.EntityRefType);
+    }
+    if (!Array.isArray(characters)) {
+      throw new TypeError(settings.Messages.CharactersArrayType);
+    }
+    if (entityRef.kind !== EntityRefKind.Character || typeof entityRef.ref !== settings.StringType) {
+      return false;
+    }
+    const matched = characters.find((candidate) => {
+      return (
+        candidate !== null &&
+        typeof candidate === settings.ObjectType &&
+        candidate.id === entityRef.ref
+      );
+    });
+    if (matched === undefined) {
+      return false;
+    }
+    return matched.tier === CharacterTier.Main && matched.isPlayer !== true && matched.archived !== true;
+  },
+
+  /**
+   * @param {ReadonlyArray<object>} milestones
+   * @param {number} maxNotable
+   * @returns {ReadonlyArray<object>}
+   * @throws {TypeError | RangeError}
+   */
+  selectMilestonesForPrompt(milestones, maxNotable) {
+    const settings = WorldStateEntityResolver.Settings;
+    if (!Array.isArray(milestones)) {
+      throw new TypeError(settings.Messages.MilestonesArrayType);
+    }
+    if (!Number.isInteger(maxNotable) || maxNotable < settings.Zero) {
+      throw new RangeError(settings.Messages.MaxNotableInvalid);
+    }
+    /**
+     * @param {{turnSeq?: number | null, createdAt?: string, id?: string}} left
+     * @param {{turnSeq?: number | null, createdAt?: string, id?: string}} right
+     * @returns {number}
+     */
+    const compareNewestFirst = (left, right) => {
+      const leftSeq = Number.isInteger(left.turnSeq) ? left.turnSeq : null;
+      const rightSeq = Number.isInteger(right.turnSeq) ? right.turnSeq : null;
+      if (leftSeq !== rightSeq) {
+        if (leftSeq === null) {
+          return settings.One;
+        }
+        if (rightSeq === null) {
+          return -settings.One;
+        }
+        return rightSeq - leftSeq;
+      }
+      const leftCreated = typeof left.createdAt === settings.StringType ? left.createdAt : settings.EmptyText;
+      const rightCreated = typeof right.createdAt === settings.StringType ? right.createdAt : settings.EmptyText;
+      if (leftCreated !== rightCreated) {
+        return rightCreated.localeCompare(leftCreated);
+      }
+      const leftId = typeof left.id === settings.StringType ? left.id : settings.EmptyText;
+      const rightId = typeof right.id === settings.StringType ? right.id : settings.EmptyText;
+      return rightId.localeCompare(leftId);
+    };
+    const coreMilestones = milestones
+      .filter((milestone) => milestone !== null && typeof milestone === settings.ObjectType && milestone.weight === RelationshipMilestoneWeight.Core)
+      .sort(compareNewestFirst);
+    const notableMilestones = milestones
+      .filter((milestone) => milestone !== null && typeof milestone === settings.ObjectType && milestone.weight === RelationshipMilestoneWeight.Notable)
+      .sort(compareNewestFirst)
+      .slice(settings.Zero, maxNotable);
+    return Object.freeze([...coreMilestones, ...notableMilestones]);
   },
 });

@@ -17,6 +17,10 @@ import { FlashbackMode } from '../src/store/enums/FlashbackMode.mjs';
 import { ItemHolderKind } from '../src/store/enums/ItemHolderKind.mjs';
 import { ItemStatus } from '../src/store/enums/ItemStatus.mjs';
 import { PactStatus } from '../src/store/enums/PactStatus.mjs';
+import { RelationshipFacetKind } from '../src/store/enums/RelationshipFacetKind.mjs';
+import { RelationshipFacetStatus } from '../src/store/enums/RelationshipFacetStatus.mjs';
+import { RelationshipFacetStrength } from '../src/store/enums/RelationshipFacetStrength.mjs';
+import { RelationshipMilestoneWeight } from '../src/store/enums/RelationshipMilestoneWeight.mjs';
 import { SceneType } from '../src/store/enums/SceneType.mjs';
 import { SpeakerType } from '../src/store/enums/SpeakerType.mjs';
 import { SpendStage } from '../src/store/enums/SpendStage.mjs';
@@ -170,6 +174,41 @@ const Suite = Object.freeze({
   ChronoStance: 'Respects her steadiness under pressure.',
   ChronoPathItemZero: 'items[0]',
   ChronoPathRelOne: 'relationships[1]',
+  MainCastRejectedMessage: 'Main Cast outgoing relationships are owned by Brain Rounds.',
+  Eight: 8,
+  TreeFixtures: Object.freeze({
+    MainBond: 'Guards her plans around Frost.',
+    MainFacetText: 'Wary of his sudden generosity.',
+    MainMilestoneSummary: 'Frost offered her the dockside keys without a catch.',
+    MainMutatedBond: 'Should never overwrite Main Cast bond.',
+    MainMutatedFacetText: 'Should never overwrite Main Cast facet.',
+    MainMutatedMilestone: 'Should never append Main Cast milestone.',
+    RecurringBond: 'Watches Frost closely from the harbor steps.',
+    RecurringTemp: 'tense after the ledger count',
+    RecurringFacetText: 'Respects his refusal to bluff the auditors.',
+    RecurringFacetUpdatedText: 'Quietly trusts his count when money is on the table.',
+    RecurringMilestoneSummary: 'He split the salvage cleanly in front of the clerks.',
+    NpcBond: 'Treats Frost as a reliable salvage client.',
+    NpcFacetText: 'Appreciates prompt payment in dry silver.',
+    SubjectName: 'Harbor Guild',
+    SubjectBond: 'Keeps tabs on Frost through dockside clerks.',
+    PinnedFacetText: 'Never forgets an unpaid tariff.',
+    PinnedFacetUpdatedText: 'Should be rejected because facet is pinned.',
+    SeededMilestoneSummary: 'Frost settled an old wharf fine without argument.',
+    ConcealReason: 'Kept private after the dock inspection.',
+    UnpromotedSubjectId: 'S9',
+    UnpromotedSubjectLabel: 'Lize',
+    UnpromotedSubjectAka: 'The Silver Lady',
+    RolePlayerTag: '[Player]',
+    RoleMainCastTag: '[Main Cast - BrainRound-owned]',
+    RoleRecurringTag: '[Recurring Cast]',
+    ReadOnlyRelationTag: '[BrainRound-owned - read-only]',
+    AuditMilestoneDayOneSummary: 'Collette overheard the ledger deal on Day 1.',
+    AuditMilestoneBadSeqSummary: 'Out-of-scene turn sequence should be rejected.',
+    OutOfSceneTurnSeq: 99,
+    BlankFacetCode: '',
+    SelfRelationshipBond: 'Self-referential relationship must be rejected.',
+  }),
 });
 
 const tempDirs = [];
@@ -341,17 +380,22 @@ function createSeededWorld({
  * @param {SqliteStore} store
  * @param {string} campaignId
  * @param {{frost: object, lysandra: object, collette: object}} cast
- * @param {{userText: string, assistantText: string, sceneNumber?: number, flashbackId?: string | null}} options
+ * @param {{userText: string, assistantText: string, sceneNumber?: number, day?: number, flashbackId?: string | null}} options
  * @returns {{userTurn: object, assistantTurn: object}}
  * @throws {Error}
  */
-function addTurnPair(store, campaignId, cast, { userText, assistantText, sceneNumber = Suite.One, flashbackId = null }) {
+function addTurnPair(
+  store,
+  campaignId,
+  cast,
+  { userText, assistantText, sceneNumber = Suite.One, day = Suite.One, flashbackId = null },
+) {
   const presentIds = [cast.frost.id, cast.lysandra.id, cast.collette.id];
   const currentSceneState = store.getCampaign(campaignId).sceneState;
   const sceneState = {
     ...currentSceneState,
     sceneNumber,
-    day: Suite.One,
+    day,
     timeLabel: Suite.TimeMorning,
     location: Suite.LocationHarbor,
     sceneType: SceneType.Public,
@@ -614,9 +658,9 @@ describe('WorldStateExtractorService validation, CRUD, repair, budget, truncatio
         ],
         relationships: [
           {
-            op: WorldStateExtractorService.Settings.RelationshipOps.Set,
+            op: WorldStateExtractorService.Settings.RelationshipOps.Root,
             turnSeq: pairOne.assistantTurn.seq,
-            from: Suite.CompanionName,
+            from: Suite.WitnessName,
             to: Suite.PlayerName,
             bond: Suite.Relationships.InitialStance,
             hidden: true,
@@ -727,18 +771,18 @@ describe('WorldStateExtractorService validation, CRUD, repair, budget, truncatio
         ],
         relationships: [
           {
-            op: WorldStateExtractorService.Settings.RelationshipOps.Set,
+            op: WorldStateExtractorService.Settings.RelationshipOps.Root,
             turnSeq: pairTwo.userTurn.seq,
-            from: Suite.CompanionName,
+            from: Suite.WitnessName,
             to: Suite.PlayerName,
             bond: Suite.Relationships.UpdatedStance,
           },
           {
             op: WorldStateExtractorService.Settings.RelationshipOps.Reveal,
             turnSeq: pairTwo.assistantTurn.seq,
-            from: Suite.CompanionName,
+            from: Suite.WitnessName,
             to: Suite.PlayerName,
-            target: Suite.WitnessName,
+            target: Suite.CompanionName,
           },
           {
             op: WorldStateExtractorService.Settings.RelationshipOps.Conceal,
@@ -839,7 +883,7 @@ describe('WorldStateExtractorService validation, CRUD, repair, budget, truncatio
       const updatedRelation = world.store.worldState.getRelationship(world.campaign.id, Suite.Codes.RelationOne);
       assert.equal(updatedRelation.bond, Suite.Relationships.UpdatedStance);
       assert.equal(updatedRelation.visibility, WorldStateVisibility.Hidden);
-      assert.equal(updatedRelation.knowers.some((knower) => knower.knowerRef === world.collette.id), true);
+      assert.equal(updatedRelation.knowers.some((knower) => knower.knowerRef === world.lysandra.id), true);
 
       const endedPact = world.store.worldState.getPact(world.campaign.id, Suite.Codes.PactOne);
       assert.equal(endedPact.summary, Suite.Pacts.UpdatedSummary);
@@ -945,7 +989,7 @@ describe('WorldStateExtractorService validation, CRUD, repair, budget, truncatio
         ],
         relationships: [
           {
-            op: WorldStateExtractorService.Settings.RelationshipOps.Set,
+            op: WorldStateExtractorService.Settings.RelationshipOps.Root,
             turnSeq: pairOne.assistantTurn.seq,
             from: Suite.PlayerName,
             to: Suite.CompanionName,
@@ -1448,8 +1492,8 @@ describe('WorldStateExtractorService validation, CRUD, repair, budget, truncatio
       });
       world.store.worldState.upsertRelationship(world.campaign.id, {
         fromKind: EntityRefKind.Character,
-        fromRef: world.lysandra.id,
-        fromLabel: world.lysandra.name,
+        fromRef: world.collette.id,
+        fromLabel: world.collette.name,
         toKind: EntityRefKind.Character,
         toRef: world.frost.id,
         toLabel: world.frost.name,
@@ -1484,9 +1528,9 @@ describe('WorldStateExtractorService validation, CRUD, repair, budget, truncatio
         ],
         relationships: [
           {
-            op: WorldStateExtractorService.Settings.RelationshipOps.Set,
+            op: WorldStateExtractorService.Settings.RelationshipOps.Root,
             turnSeq: pairOne.assistantTurn.seq,
-            from: Suite.CompanionName,
+            from: Suite.WitnessName,
             to: Suite.LinkedSubjectAlias,
             bond: Suite.Relationships.UpdatedStance,
           },
@@ -1625,7 +1669,7 @@ describe('WorldStateExtractorService validation, CRUD, repair, budget, truncatio
         ],
         relationships: [
           {
-            op: WorldStateExtractorService.Settings.RelationshipOps.Set,
+            op: WorldStateExtractorService.Settings.RelationshipOps.Root,
             turnSeq: pairOne.assistantTurn.seq,
             from: Suite.PlayerName,
             to: Suite.CompanionName,
@@ -1669,7 +1713,7 @@ describe('WorldStateExtractorService validation, CRUD, repair, budget, truncatio
             target: Suite.WitnessName,
           },
           {
-            op: WorldStateExtractorService.Settings.RelationshipOps.Set,
+            op: WorldStateExtractorService.Settings.RelationshipOps.Root,
             turnSeq: pairOne.userTurn.seq,
             from: Suite.PlayerName,
             to: Suite.CompanionName,
@@ -1852,6 +1896,605 @@ describe('WorldStateExtractorService validation, CRUD, repair, budget, truncatio
       assert.equal(warnings.length, Suite.One);
       assert.equal(warnings[Suite.Zero].scope, WorldStateExtractorService.Settings.LogScope.RejectedOps);
       assert.equal(warnings[Suite.Zero].fields.rejectedCount, Suite.One);
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('rejects all 7 relationship ops targeting Main Cast owners with exact warning and zero DB mutation while accepting non-Main-Cast ops in the same batch', async () => {
+    const world = createSeededWorld();
+    try {
+      const pairOne = addTurnPair(world.store, world.campaign.id, world, {
+        userText: Suite.Turns.UserOne,
+        assistantText: Suite.Turns.AssistantOne,
+      });
+      const mainRel = world.store.worldState.upsertRelationship(world.campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: world.lysandra.id,
+        fromLabel: world.lysandra.name,
+        toKind: EntityRefKind.Character,
+        toRef: world.frost.id,
+        toLabel: world.frost.name,
+        bond: Suite.TreeFixtures.MainBond,
+        visibility: WorldStateVisibility.Hidden,
+      });
+      const mainFacet = world.store.worldState.createFacet(world.campaign.id, mainRel.id, {
+        kind: RelationshipFacetKind.Distrusts,
+        strength: RelationshipFacetStrength.Steady,
+        text: Suite.TreeFixtures.MainFacetText,
+        visibility: WorldStateVisibility.Hidden,
+      });
+      const mainMilestone = world.store.worldState.createMilestone(world.campaign.id, mainRel.id, {
+        summary: Suite.TreeFixtures.MainMilestoneSummary,
+        weight: RelationshipMilestoneWeight.Core,
+        visibility: WorldStateVisibility.Hidden,
+      });
+
+      const relOps = WorldStateExtractorService.Settings.RelationshipOps;
+      const mixedBatchReply = JSON.stringify({
+        items: [],
+        relationships: [
+          {
+            op: relOps.Root,
+            turnSeq: pairOne.assistantTurn.seq,
+            from: Suite.CompanionName,
+            to: Suite.PlayerName,
+            bond: Suite.TreeFixtures.MainMutatedBond,
+          },
+          {
+            op: relOps.FacetAdd,
+            turnSeq: pairOne.assistantTurn.seq,
+            from: Suite.CompanionName,
+            to: Suite.PlayerName,
+            kind: RelationshipFacetKind.Likes,
+            strength: RelationshipFacetStrength.Faint,
+            text: Suite.TreeFixtures.MainMutatedFacetText,
+          },
+          {
+            op: relOps.FacetUpdate,
+            turnSeq: pairOne.assistantTurn.seq,
+            code: mainFacet.code,
+            text: Suite.TreeFixtures.MainMutatedFacetText,
+          },
+          {
+            op: relOps.FacetFade,
+            turnSeq: pairOne.assistantTurn.seq,
+            code: mainFacet.code,
+          },
+          {
+            op: relOps.Milestone,
+            turnSeq: pairOne.assistantTurn.seq,
+            code: mainRel.code,
+            summary: Suite.TreeFixtures.MainMutatedMilestone,
+            weight: RelationshipMilestoneWeight.Notable,
+          },
+          {
+            op: relOps.Reveal,
+            turnSeq: pairOne.assistantTurn.seq,
+            code: mainFacet.code,
+            target: Suite.Relationships.PublicTarget,
+          },
+          {
+            op: relOps.Conceal,
+            turnSeq: pairOne.assistantTurn.seq,
+            code: mainMilestone.code,
+            reason: Suite.TreeFixtures.ConcealReason,
+          },
+          {
+            op: relOps.Reveal,
+            turnSeq: pairOne.assistantTurn.seq,
+            code: mainRel.code,
+            target: Suite.Relationships.PublicTarget,
+          },
+          {
+            op: relOps.Root,
+            turnSeq: pairOne.assistantTurn.seq,
+            from: Suite.WitnessName,
+            to: Suite.PlayerName,
+            bond: Suite.TreeFixtures.RecurringBond,
+            temperature: Suite.TreeFixtures.RecurringTemp,
+          },
+        ],
+        pacts: [],
+      });
+
+      const { client, calls } = createFakeClient([mixedBatchReply], { store: world.store });
+      const { serverLog, warnings } = createFakeServerLog();
+      const extractor = new WorldStateExtractorService({
+        store: world.store,
+        client,
+        scribeService: world.scribeService,
+        serverLog,
+      });
+
+      const result = await extractor.extractPendingTurns({ campaignId: world.campaign.id });
+      assert.equal(calls.length, Suite.One);
+      assert.equal(result.ran, true);
+      assert.equal(result.appliedCount, Suite.One);
+      assert.equal(result.rejectedCount, Suite.Eight);
+
+      const mainCastWarnings = warnings.filter(
+        (entry) => entry.scope === WorldStateExtractorService.Settings.LogEvents.MainCastRelationRejected,
+      );
+      assert.equal(mainCastWarnings.length, Suite.Eight);
+      for (const warningEntry of mainCastWarnings) {
+        assert.equal(warningEntry.fields.message, Suite.MainCastRejectedMessage);
+      }
+
+      const untouchedMainRel = world.store.worldState.getRelationship(world.campaign.id, mainRel.id);
+      assert.equal(untouchedMainRel.bond, Suite.TreeFixtures.MainBond);
+      assert.equal(untouchedMainRel.visibility, WorldStateVisibility.Hidden);
+      assert.equal(untouchedMainRel.facets.length, Suite.One);
+      assert.equal(untouchedMainRel.facets[Suite.Zero].text, Suite.TreeFixtures.MainFacetText);
+      assert.equal(untouchedMainRel.facets[Suite.Zero].status, RelationshipFacetStatus.Active);
+      assert.equal(untouchedMainRel.facets[Suite.Zero].visibility, WorldStateVisibility.Hidden);
+      assert.equal(untouchedMainRel.milestones.length, Suite.One);
+      assert.equal(untouchedMainRel.milestones[Suite.Zero].summary, Suite.TreeFixtures.MainMilestoneSummary);
+
+      const savedRecurring = world.store.worldState.getRelationshipByPair(
+        world.campaign.id,
+        EntityRefKind.Character,
+        world.collette.id,
+        EntityRefKind.Character,
+        world.frost.id,
+      );
+      assert.notEqual(savedRecurring, null);
+      assert.equal(savedRecurring.bond, Suite.TreeFixtures.RecurringBond);
+      assert.equal(savedRecurring.temperature, Suite.TreeFixtures.RecurringTemp);
+      assert.equal(savedRecurring.visibility, WorldStateVisibility.Public);
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('applies full relationship tree ops (root, facet_add, facet_update, facet_fade, milestone, reveal/conceal on R#/RF#/RM#) for Recurring, Walk-on NPC, and Subject while protecting pinned facets', async () => {
+    const world = createSeededWorld();
+    try {
+      const pairOne = addTurnPair(world.store, world.campaign.id, world, {
+        userText: Suite.Turns.UserOne,
+        assistantText: Suite.Turns.AssistantOne,
+      });
+      const pairTwo = addTurnPair(world.store, world.campaign.id, world, {
+        userText: Suite.Turns.UserTwo,
+        assistantText: Suite.Turns.AssistantTwo,
+      });
+
+      const relOps = WorldStateExtractorService.Settings.RelationshipOps;
+      const firstReply = JSON.stringify({
+        items: [],
+        relationships: [
+          {
+            op: relOps.Root,
+            turnSeq: pairOne.userTurn.seq,
+            from: Suite.WitnessName,
+            to: Suite.PlayerName,
+            bond: Suite.TreeFixtures.RecurringBond,
+            temperature: Suite.TreeFixtures.RecurringTemp,
+          },
+          {
+            op: relOps.FacetAdd,
+            turnSeq: pairOne.assistantTurn.seq,
+            from: Suite.WitnessName,
+            to: Suite.PlayerName,
+            kind: RelationshipFacetKind.Respects,
+            strength: RelationshipFacetStrength.Steady,
+            text: Suite.TreeFixtures.RecurringFacetText,
+          },
+          {
+            op: relOps.Root,
+            turnSeq: pairOne.userTurn.seq,
+            from: Suite.NpcName,
+            to: Suite.PlayerName,
+            bond: Suite.TreeFixtures.NpcBond,
+          },
+          {
+            op: relOps.FacetAdd,
+            turnSeq: pairOne.assistantTurn.seq,
+            from: Suite.NpcName,
+            to: Suite.PlayerName,
+            kind: RelationshipFacetKind.Trusts,
+            strength: RelationshipFacetStrength.Faint,
+            text: Suite.TreeFixtures.NpcFacetText,
+            hidden: true,
+          },
+          {
+            op: relOps.Root,
+            turnSeq: pairOne.assistantTurn.seq,
+            from: Suite.TreeFixtures.SubjectName,
+            to: Suite.PlayerName,
+            bond: Suite.TreeFixtures.SubjectBond,
+          },
+        ],
+        pacts: [],
+      });
+
+      const { client: firstClient } = createFakeClient([firstReply], { store: world.store });
+      const firstExtractor = new WorldStateExtractorService({
+        store: world.store,
+        client: firstClient,
+        scribeService: world.scribeService,
+      });
+      const firstOutcome = await firstExtractor.extractPendingTurns({
+        campaignId: world.campaign.id,
+        upToSeq: pairOne.assistantTurn.seq,
+      });
+      assert.equal(firstOutcome.appliedCount, Suite.Five);
+      assert.equal(firstOutcome.rejectedCount, Suite.Zero);
+
+      const recurringRel = world.store.worldState.getRelationshipByPair(
+        world.campaign.id,
+        EntityRefKind.Character,
+        world.collette.id,
+        EntityRefKind.Character,
+        world.frost.id,
+      );
+      assert.equal(recurringRel.visibility, WorldStateVisibility.Public);
+      assert.equal(recurringRel.facets.length, Suite.One);
+      assert.equal(recurringRel.facets[Suite.Zero].visibility, WorldStateVisibility.Public);
+      const recurringFacet = recurringRel.facets[Suite.Zero];
+
+      const npcRel = world.store.worldState.getRelationshipByPair(
+        world.campaign.id,
+        EntityRefKind.Npc,
+        world.vorn.handle,
+        EntityRefKind.Character,
+        world.frost.id,
+      );
+      assert.equal(npcRel.facets.length, Suite.One);
+      assert.equal(npcRel.facets[Suite.Zero].visibility, WorldStateVisibility.Hidden);
+      const npcFacet = npcRel.facets[Suite.Zero];
+
+      const pinnedFacet = world.store.worldState.createFacet(world.campaign.id, npcRel.id, {
+        kind: RelationshipFacetKind.Distrusts,
+        strength: RelationshipFacetStrength.Deep,
+        text: Suite.TreeFixtures.PinnedFacetText,
+        pinned: true,
+      });
+      const seededMilestone = world.store.worldState.createMilestone(world.campaign.id, npcRel.id, {
+        summary: Suite.TreeFixtures.SeededMilestoneSummary,
+        weight: RelationshipMilestoneWeight.Notable,
+        visibility: WorldStateVisibility.Hidden,
+      });
+
+      const secondInitialWithPinned = JSON.stringify({
+        items: [],
+        relationships: [
+          {
+            op: relOps.FacetUpdate,
+            turnSeq: pairTwo.userTurn.seq,
+            code: pinnedFacet.code,
+            text: Suite.TreeFixtures.PinnedFacetUpdatedText,
+          },
+        ],
+        pacts: [],
+      });
+
+      const secondRepaired = JSON.stringify({
+        items: [],
+        relationships: [
+          {
+            op: relOps.FacetUpdate,
+            turnSeq: pairTwo.userTurn.seq,
+            code: recurringFacet.code,
+            kind: RelationshipFacetKind.Trusts,
+            strength: RelationshipFacetStrength.Deep,
+            text: Suite.TreeFixtures.RecurringFacetUpdatedText,
+          },
+          {
+            op: relOps.Milestone,
+            turnSeq: pairTwo.userTurn.seq,
+            code: recurringRel.code,
+            facetCode: recurringFacet.code,
+            weight: RelationshipMilestoneWeight.Core,
+            summary: Suite.TreeFixtures.RecurringMilestoneSummary,
+          },
+          {
+            op: relOps.Conceal,
+            turnSeq: pairTwo.assistantTurn.seq,
+            code: recurringFacet.code,
+            reason: Suite.TreeFixtures.ConcealReason,
+          },
+          {
+            op: relOps.Reveal,
+            turnSeq: pairTwo.assistantTurn.seq,
+            code: npcFacet.code,
+            target: Suite.Relationships.PublicTarget,
+          },
+          {
+            op: relOps.FacetFade,
+            turnSeq: pairTwo.assistantTurn.seq,
+            code: npcFacet.code,
+          },
+          {
+            op: relOps.Reveal,
+            turnSeq: pairTwo.assistantTurn.seq,
+            code: seededMilestone.code,
+            target: Suite.Relationships.PublicTarget,
+          },
+        ],
+        pacts: [],
+      });
+
+      const { client: secondClient, calls: secondCalls } = createFakeClient(
+        [secondInitialWithPinned, secondRepaired],
+        { store: world.store },
+      );
+      const secondExtractor = new WorldStateExtractorService({
+        store: world.store,
+        client: secondClient,
+        scribeService: world.scribeService,
+      });
+      const secondOutcome = await secondExtractor.extractPendingTurns({ campaignId: world.campaign.id });
+      assert.equal(secondCalls.length, Suite.Two);
+      assert.equal(secondCalls[Suite.One].messages[Suite.One].content.includes(Suite.PinnedWarningFragment), true);
+      assert.equal(secondOutcome.appliedCount, Suite.Six);
+      assert.equal(secondOutcome.rejectedCount, Suite.Zero);
+
+      const updatedRecurring = world.store.worldState.getRelationship(world.campaign.id, recurringRel.id);
+      const updatedFacet = updatedRecurring.facets.find((facet) => facet.id === recurringFacet.id);
+      assert.equal(updatedFacet.kind, RelationshipFacetKind.Trusts);
+      assert.equal(updatedFacet.strength, RelationshipFacetStrength.Deep);
+      assert.equal(updatedFacet.text, Suite.TreeFixtures.RecurringFacetUpdatedText);
+      assert.equal(updatedFacet.visibility, WorldStateVisibility.Hidden);
+
+      assert.equal(updatedRecurring.milestones.length, Suite.One);
+      const createdMilestone = updatedRecurring.milestones[Suite.Zero];
+      assert.equal(createdMilestone.facetId, recurringFacet.id);
+      assert.equal(createdMilestone.weight, RelationshipMilestoneWeight.Core);
+      assert.equal(createdMilestone.day, Suite.One);
+      assert.equal(createdMilestone.sceneNumber, Suite.One);
+      assert.equal(createdMilestone.turnSeq, pairTwo.userTurn.seq);
+      assert.equal(createdMilestone.visibility, WorldStateVisibility.Public);
+
+      const updatedNpc = world.store.worldState.getRelationship(world.campaign.id, npcRel.id);
+      const fadedNpcFacet = updatedNpc.facets.find((facet) => facet.id === npcFacet.id);
+      assert.equal(fadedNpcFacet.visibility, WorldStateVisibility.Public);
+      assert.equal(fadedNpcFacet.status, RelationshipFacetStatus.Faded);
+      const untouchedPinned = updatedNpc.facets.find((facet) => facet.id === pinnedFacet.id);
+      assert.equal(untouchedPinned.text, Suite.TreeFixtures.PinnedFacetText);
+      const revealedMilestone = updatedNpc.milestones.find((milestone) => milestone.id === seededMilestone.id);
+      assert.equal(revealedMilestone.visibility, WorldStateVisibility.Public);
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('rejects unpromoted Scribe subject aka targeting Main Cast via canonical resolution, annotates ownership roles in prompts, validates auditScene turnSeq, and handles blank facetCode and self-relationships', async () => {
+    const world = createSeededWorld();
+    try {
+      world.store.updateCharacter(world.campaign.id, world.lysandra.id, {
+        aliases: [Suite.TreeFixtures.UnpromotedSubjectLabel],
+      });
+      const bookLog = ScribeLogCore.create();
+      const emptyState = ScribeReplay.run(bookLog, []);
+      ScribeLogCore.syncCharacterSubject(bookLog, emptyState, {
+        subjectId: Suite.TreeFixtures.UnpromotedSubjectId,
+        name: Suite.TreeFixtures.UnpromotedSubjectLabel,
+        aliases: [Suite.TreeFixtures.UnpromotedSubjectAka],
+      });
+      world.store.saveScribeBook(world.campaign.id, {
+        bookJson: JSON.stringify(bookLog),
+        lastTurnSeq: Suite.Zero,
+        dirty: false,
+      });
+
+      const pairDayOne = addTurnPair(world.store, world.campaign.id, world, {
+        userText: Suite.Turns.UserOne,
+        assistantText: Suite.Turns.AssistantOne,
+        sceneNumber: Suite.One,
+        day: Suite.One,
+      });
+      const pairDayTwo = addTurnPair(world.store, world.campaign.id, world, {
+        userText: Suite.Turns.UserTwo,
+        assistantText: Suite.Turns.AssistantTwo,
+        sceneNumber: Suite.One,
+        day: Suite.Two,
+      });
+
+      const mainRel = world.store.worldState.upsertRelationship(world.campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: world.lysandra.id,
+        fromLabel: world.lysandra.name,
+        toKind: EntityRefKind.Character,
+        toRef: world.frost.id,
+        toLabel: world.frost.name,
+        bond: Suite.TreeFixtures.MainBond,
+        visibility: WorldStateVisibility.Hidden,
+      });
+      const recurringRel = world.store.worldState.upsertRelationship(world.campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: world.collette.id,
+        fromLabel: world.collette.name,
+        toKind: EntityRefKind.Character,
+        toRef: world.frost.id,
+        toLabel: world.frost.name,
+        bond: Suite.TreeFixtures.RecurringBond,
+        visibility: WorldStateVisibility.Public,
+      });
+
+      const relOps = WorldStateExtractorService.Settings.RelationshipOps;
+      const akaMainCastOnlyReply = JSON.stringify({
+        items: [],
+        relationships: [
+          {
+            op: relOps.Root,
+            turnSeq: pairDayOne.assistantTurn.seq,
+            from: Suite.TreeFixtures.UnpromotedSubjectAka,
+            to: Suite.PlayerName,
+            bond: Suite.TreeFixtures.MainMutatedBond,
+          },
+        ],
+        pacts: [],
+      });
+
+      const { client: h1Client, calls: h1Calls } = createFakeClient([akaMainCastOnlyReply], { store: world.store });
+      const { serverLog: h1Log, warnings: h1Warnings } = createFakeServerLog();
+      const h1Extractor = new WorldStateExtractorService({
+        store: world.store,
+        client: h1Client,
+        scribeService: world.scribeService,
+        serverLog: h1Log,
+      });
+
+      const h1Outcome = await h1Extractor.extractPendingTurns({
+        campaignId: world.campaign.id,
+        upToSeq: pairDayOne.assistantTurn.seq,
+      });
+      assert.equal(h1Calls.length, Suite.One);
+      assert.equal(h1Outcome.appliedCount, Suite.Zero);
+      assert.equal(h1Outcome.rejectedCount, Suite.One);
+      assert.equal(
+        h1Warnings.some(
+          (entry) =>
+            entry.scope === WorldStateExtractorService.Settings.LogEvents.MainCastRelationRejected &&
+            entry.fields.message === Suite.MainCastRejectedMessage,
+        ),
+        true,
+      );
+
+      const userPrompt = h1Calls[Suite.Zero].messages[Suite.One].content;
+      assert.equal(userPrompt.includes(Suite.TreeFixtures.RolePlayerTag), true);
+      assert.equal(userPrompt.includes(Suite.TreeFixtures.RoleMainCastTag), true);
+      assert.equal(userPrompt.includes(Suite.TreeFixtures.RoleRecurringTag), true);
+      const mainRelLine = userPrompt
+        .split(WorldStateExtractorService.Settings.Newline)
+        .find((line) => line.includes(mainRel.code));
+      const recurringRelLine = userPrompt
+        .split(WorldStateExtractorService.Settings.Newline)
+        .find((line) => line.includes(recurringRel.code));
+      assert.equal(mainRelLine.includes(Suite.TreeFixtures.ReadOnlyRelationTag), true);
+      assert.equal(recurringRelLine.includes(Suite.TreeFixtures.ReadOnlyRelationTag), false);
+
+      const untouchedMain = world.store.worldState.getRelationship(world.campaign.id, mainRel.id);
+      assert.equal(untouchedMain.bond, Suite.TreeFixtures.MainBond);
+      assert.equal(untouchedMain.visibility, WorldStateVisibility.Hidden);
+      assert.equal(
+        world.store.worldState.listRelationships(world.campaign.id).relationships.length,
+        Suite.Two,
+      );
+
+      const selfAndMainInitial = JSON.stringify({
+        items: [],
+        relationships: [
+          {
+            op: relOps.Root,
+            turnSeq: pairDayTwo.userTurn.seq,
+            from: Suite.WitnessName,
+            to: Suite.WitnessName,
+            bond: Suite.TreeFixtures.SelfRelationshipBond,
+          },
+          {
+            op: relOps.Root,
+            turnSeq: pairDayTwo.userTurn.seq,
+            from: Suite.TreeFixtures.UnpromotedSubjectAka,
+            to: Suite.PlayerName,
+            bond: Suite.TreeFixtures.MainMutatedBond,
+          },
+        ],
+        pacts: [],
+      });
+      const blankFacetRepaired = JSON.stringify({
+        items: [],
+        relationships: [
+          {
+            op: relOps.Milestone,
+            turnSeq: pairDayTwo.userTurn.seq,
+            code: recurringRel.code,
+            facetCode: Suite.TreeFixtures.BlankFacetCode,
+            weight: RelationshipMilestoneWeight.Notable,
+            summary: Suite.TreeFixtures.RecurringMilestoneSummary,
+          },
+        ],
+        pacts: [],
+      });
+
+      const { client: l2Client, calls: l2Calls } = createFakeClient(
+        [selfAndMainInitial, blankFacetRepaired],
+        { store: world.store },
+      );
+      const l2Extractor = new WorldStateExtractorService({
+        store: world.store,
+        client: l2Client,
+        scribeService: world.scribeService,
+      });
+      const l2Outcome = await l2Extractor.extractPendingTurns({ campaignId: world.campaign.id });
+      assert.equal(l2Calls.length, Suite.Two);
+      const repairPrompt = l2Calls[Suite.One].messages[Suite.One].content;
+      assert.equal(repairPrompt.includes(WorldStateExtractorService.Settings.Messages.SelfRelationshipNotAllowed), true);
+      assert.equal(repairPrompt.includes(Suite.MainCastRejectedMessage), true);
+      assert.equal(l2Outcome.appliedCount, Suite.One);
+      assert.equal(l2Outcome.rejectedCount, Suite.Zero);
+
+      const recurringAfterBlankFacet = world.store.worldState.getRelationship(world.campaign.id, recurringRel.id);
+      assert.equal(recurringAfterBlankFacet.milestones.length, Suite.One);
+      assert.equal(recurringAfterBlankFacet.milestones[Suite.Zero].facetId, null);
+
+      const auditInitialReply = JSON.stringify({
+        items: [],
+        relationships: [
+          {
+            op: relOps.Milestone,
+            turnSeq: pairDayOne.assistantTurn.seq,
+            code: recurringRel.code,
+            weight: RelationshipMilestoneWeight.Core,
+            summary: Suite.TreeFixtures.AuditMilestoneDayOneSummary,
+          },
+          {
+            op: relOps.Milestone,
+            turnSeq: Suite.TreeFixtures.OutOfSceneTurnSeq,
+            code: recurringRel.code,
+            weight: RelationshipMilestoneWeight.Notable,
+            summary: Suite.TreeFixtures.AuditMilestoneBadSeqSummary,
+          },
+        ],
+        pacts: [],
+      });
+      const auditRepairedReply = JSON.stringify({
+        items: [],
+        relationships: [
+          {
+            op: relOps.Milestone,
+            turnSeq: pairDayOne.assistantTurn.seq,
+            code: recurringRel.code,
+            weight: RelationshipMilestoneWeight.Core,
+            summary: Suite.TreeFixtures.AuditMilestoneDayOneSummary,
+          },
+        ],
+        pacts: [],
+      });
+
+      const { client: auditClient, calls: auditCalls } = createFakeClient(
+        [auditInitialReply, auditRepairedReply],
+        { store: world.store },
+      );
+      const auditExtractor = new WorldStateExtractorService({
+        store: world.store,
+        client: auditClient,
+        scribeService: world.scribeService,
+      });
+      const auditOutcome = await auditExtractor.auditScene({
+        campaignId: world.campaign.id,
+        sceneNumber: Suite.One,
+      });
+      assert.equal(auditCalls.length, Suite.Two);
+      assert.equal(auditOutcome.ran, true);
+      assert.equal(auditOutcome.appliedCount, Suite.One);
+      assert.equal(auditOutcome.rejectedCount, Suite.Zero);
+
+      const recurringAfterAudit = world.store.worldState.getRelationship(world.campaign.id, recurringRel.id);
+      const dayOneMilestone = recurringAfterAudit.milestones.find(
+        (milestone) => milestone.summary === Suite.TreeFixtures.AuditMilestoneDayOneSummary,
+      );
+      assert.notEqual(dayOneMilestone, undefined);
+      assert.equal(dayOneMilestone.turnSeq, pairDayOne.assistantTurn.seq);
+      assert.equal(dayOneMilestone.day, Suite.One);
+      assert.equal(dayOneMilestone.sceneNumber, Suite.One);
+      assert.equal(
+        recurringAfterAudit.milestones.some(
+          (milestone) => milestone.summary === Suite.TreeFixtures.AuditMilestoneBadSeqSummary,
+        ),
+        false,
+      );
     } finally {
       world.store.close();
     }

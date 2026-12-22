@@ -146,6 +146,7 @@ export class WorldStateStore {
       'pinned',
     ]),
     AllowedListRelationshipKeys: Object.freeze(['q', 'fromKind', 'fromRef', 'includeFaded', 'page', 'pageSize']),
+    AllowedListOutgoingRelationshipKeys: Object.freeze(['fromKind', 'includeFaded']),
     AllowedUpsertRelationshipKeys: Object.freeze([
       'fromKind',
       'fromRef',
@@ -540,6 +541,7 @@ export class WorldStateStore {
       SplitItemOptions: 'splitItem options',
       SplitBranch: 'splitItem branch',
       ListRelationshipsOptions: 'listRelationships options',
+      ListOutgoingRelationshipsOptions: 'listAllOutgoingRelationships options',
       UpsertRelationshipInput: 'upsertRelationship input',
       CreateFacetInput: 'createFacet input',
       UpdateFacetPatch: 'updateFacet patch',
@@ -1340,6 +1342,50 @@ export class WorldStateStore {
       page: pagination.page,
       pageSize: pagination.pageSize,
     };
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} fromRef
+   * @param {{fromKind?: string, includeFaded?: boolean}} [options]
+   * @returns {Array<object>}
+   * @throws {TypeError | RangeError}
+   */
+  listAllOutgoingRelationships(campaignId, fromRef, options = {}) {
+    const settings = WorldStateStore.Settings;
+    const cleanCampaignId = this.#validateNonEmptyText(campaignId, settings.Fields.CampaignId, settings.MaxRefLength);
+    const cleanFromRef = this.#validateNonEmptyText(fromRef, settings.Fields.FromRef, settings.MaxRefLength);
+    this.#assertPlainObject(
+      options,
+      settings.Fields.ListOutgoingRelationshipsOptions,
+      settings.AllowedListOutgoingRelationshipKeys,
+    );
+    const {
+      fromKind = EntityRefKind.Character,
+      includeFaded = false,
+    } = options;
+    EntityRefKind.label(fromKind);
+    const cleanIncludeFaded = this.#validateBoolean(includeFaded, false, settings.Fields.IncludeFaded);
+    const collected = [];
+    let page = settings.DefaultPage;
+    while (true) {
+      const pageResult = this.listRelationships(cleanCampaignId, {
+        fromKind,
+        fromRef: cleanFromRef,
+        includeFaded: cleanIncludeFaded,
+        page,
+        pageSize: settings.MaxPageSize,
+      });
+      collected.push(...pageResult.relationships);
+      if (
+        collected.length >= pageResult.total ||
+        pageResult.relationships.length === settings.Zero
+      ) {
+        break;
+      }
+      page += settings.One;
+    }
+    return collected;
   }
 
   /**

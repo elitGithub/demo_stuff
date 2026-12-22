@@ -6,6 +6,7 @@ import { EntityRefKind } from '../store/enums/EntityRefKind.mjs';
 import { ItemHolderKind } from '../store/enums/ItemHolderKind.mjs';
 import { ItemStatus } from '../store/enums/ItemStatus.mjs';
 import { PactStatus } from '../store/enums/PactStatus.mjs';
+import { RelationshipFacetStatus } from '../store/enums/RelationshipFacetStatus.mjs';
 import { WorldStateVisibility } from '../store/enums/WorldStateVisibility.mjs';
 import { ScribeAnalyzer } from './ScribeAnalyzer.mjs';
 import { ScribeCategory } from './ScribeCategory.mjs';
@@ -16,6 +17,7 @@ export class ScribeWorldStateBridge {
     Zero: 0,
     One: 1,
     MinPlacePrefixSlugLength: 3,
+    MaxNotableMilestonesPerPair: 5,
     MaxPageSize: WorldStateStore.Settings.MaxPageSize,
     EmptyText: '',
     Newline: '\n',
@@ -25,6 +27,15 @@ export class ScribeWorldStateBridge {
     CommaSpace: ', ',
     Joiner: ' | ',
     ListPrefix: '- ',
+    ChildListPrefix: '  - ',
+    StrengthOpen: ' (',
+    StrengthClose: ')',
+    MetaOpen: '[',
+    MetaClose: '] ',
+    DayPrefix: 'Day ',
+    ScenePrefix: 'Scene #',
+    TurnPrefix: 'Turn #',
+    FacetLinkPrefix: 'facet: ',
     HolderPrefix: 'holder: ',
     PlaceHolderTag: ' (place)',
     StorageHolderTag: ' (storage)',
@@ -35,6 +46,7 @@ export class ScribeWorldStateBridge {
     HiddenKnownByPrefix: 'hidden (known by: ',
     HiddenKnownBySuffix: ')',
     PinnedTag: 'pinned',
+    MainCastReadOnlySuffix: ' [BrainRound-owned - read-only]',
     MigratedForbiddenCategories: Object.freeze(['belonging', 'relation']),
     EmptyList: Object.freeze([]),
     Headings: Object.freeze({
@@ -51,6 +63,7 @@ export class ScribeWorldStateBridge {
       String: 'string',
       Object: 'object',
       Function: 'function',
+      Boolean: 'boolean',
     }),
     AllowedCollectAttendeesKeys: Object.freeze(['turns', 'charactersById', 'encounterNpcs']),
     AllowedBuildScopedKeys: Object.freeze([
@@ -63,6 +76,7 @@ export class ScribeWorldStateBridge {
       'turns',
       'sceneLocations',
       'transcriptText',
+      'markMainCastReadOnly',
     ]),
     OptionLabels: Object.freeze({
       CollectSceneAttendees: 'collectSceneAttendees options',
@@ -73,6 +87,7 @@ export class ScribeWorldStateBridge {
       SymbolKeysSuffix: ' must not have symbol keys.',
       UnknownOptionKeyPrefix: 'Unsupported ',
       UnknownOptionKeyJoin: ' key: ',
+      InvalidMarkMainCastReadOnly: 'markMainCastReadOnly must be a boolean.',
     }),
   });
 
@@ -270,7 +285,7 @@ export class ScribeWorldStateBridge {
   }
 
   /**
-   * @param {{store: object | null | undefined, campaignId: string, characters?: ReadonlyArray<object>, encounterNpcs?: ReadonlyArray<object>, subjects?: ReadonlyArray<object>, chosenSubjectIds?: ReadonlyArray<string>, turns?: ReadonlyArray<object>, sceneLocations?: ReadonlyArray<string>, transcriptText?: string}} [options]
+   * @param {{store: object | null | undefined, campaignId: string, characters?: ReadonlyArray<object>, encounterNpcs?: ReadonlyArray<object>, subjects?: ReadonlyArray<object>, chosenSubjectIds?: ReadonlyArray<string>, turns?: ReadonlyArray<object>, sceneLocations?: ReadonlyArray<string>, transcriptText?: string, markMainCastReadOnly?: boolean}} [options]
    * @returns {string}
    * @throws {TypeError}
    */
@@ -291,8 +306,12 @@ export class ScribeWorldStateBridge {
       turns = [],
       sceneLocations = [],
       transcriptText = settings.EmptyText,
+      markMainCastReadOnly = false,
     } = options;
     const types = settings.Types;
+    if (typeof markMainCastReadOnly !== types.Boolean) {
+      throw new TypeError(settings.Messages.InvalidMarkMainCastReadOnly);
+    }
     const worldState = store !== null && store !== undefined ? store.worldState : null;
     if (
       worldState === null ||
@@ -519,9 +538,58 @@ export class ScribeWorldStateBridge {
         typeof relationship.temperature === settings.Types.String && relationship.temperature.trim().length > settings.Zero
           ? `${settings.NowJoiner}${relationship.temperature.trim()}`
           : settings.EmptyText;
+      const ownershipSuffix = markMainCastReadOnly &&
+        WorldStateEntityResolver.isMainCastOwner(
+          { kind: relationship.fromKind, ref: relationship.fromRef },
+          characters,
+        )
+        ? settings.MainCastReadOnlySuffix
+        : settings.EmptyText;
       relationLines.push(
-        `${settings.ListPrefix}${relationship.code}${settings.Joiner}${relationship.fromLabel}${settings.RelationArrow}${relationship.toLabel}${settings.Joiner}${relationship.bond}${temperatureSuffix}${ScribeWorldStateBridge.#formatMarkers(relationship)}`,
+        `${settings.ListPrefix}${relationship.code}${settings.Joiner}${relationship.fromLabel}${settings.RelationArrow}${relationship.toLabel}${settings.Joiner}${relationship.bond}${temperatureSuffix}${ScribeWorldStateBridge.#formatMarkers(relationship)}${ownershipSuffix}`,
       );
+      const rawFacets = Array.isArray(relationship.facets) ? relationship.facets : [];
+      const facetCodeById = new Map();
+      for (const facet of rawFacets) {
+        if (typeof facet.id === types.String && typeof facet.code === types.String) {
+          facetCodeById.set(facet.id, facet.code);
+        }
+        if (facet.status !== RelationshipFacetStatus.Active) {
+          continue;
+        }
+        relationLines.push(
+          `${settings.ChildListPrefix}${facet.code}${settings.Joiner}${facet.kind}${settings.StrengthOpen}${facet.strength}${settings.StrengthClose}${settings.Joiner}${facet.text}${ScribeWorldStateBridge.#formatMarkers(facet)}`,
+        );
+      }
+      const rawMilestones = Array.isArray(relationship.milestones) ? relationship.milestones : [];
+      const selectedMilestones = WorldStateEntityResolver.selectMilestonesForPrompt(
+        rawMilestones,
+        settings.MaxNotableMilestonesPerPair,
+      );
+      for (const milestone of selectedMilestones) {
+        const metaParts = [];
+        if (Number.isInteger(milestone.day)) {
+          metaParts.push(`${settings.DayPrefix}${milestone.day}`);
+        }
+        if (Number.isInteger(milestone.sceneNumber)) {
+          metaParts.push(`${settings.ScenePrefix}${milestone.sceneNumber}`);
+        }
+        if (Number.isInteger(milestone.turnSeq)) {
+          metaParts.push(`${settings.TurnPrefix}${milestone.turnSeq}`);
+        }
+        const metaPrefix = metaParts.length > settings.Zero
+          ? `${settings.MetaOpen}${metaParts.join(settings.CommaSpace)}${settings.MetaClose}`
+          : settings.EmptyText;
+        const linkedFacetCode = typeof milestone.facetId === types.String
+          ? facetCodeById.get(milestone.facetId)
+          : undefined;
+        const facetSegment = linkedFacetCode !== undefined
+          ? `${settings.Joiner}${settings.FacetLinkPrefix}${linkedFacetCode}`
+          : settings.EmptyText;
+        relationLines.push(
+          `${settings.ChildListPrefix}${milestone.code}${settings.Joiner}${milestone.weight}${settings.Joiner}${metaPrefix}${milestone.summary}${facetSegment}${ScribeWorldStateBridge.#formatMarkers(milestone)}`,
+        );
+      }
     }
 
     const pactLines = [];

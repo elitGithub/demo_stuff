@@ -1220,29 +1220,8 @@ export class SqliteStore {
         getCharacter: (campaignId, characterId) => this.getCharacter(campaignId, characterId),
         getCharacterAvatar: (campaignId, characterId) => this.getCharacterAvatar(campaignId, characterId),
         loadCurrentCardEntries: (campaignId, characterIds) => this.loadCurrentCardEntries(campaignId, characterIds),
-        loadOutgoingRelationships: (campaignId, characterId) => {
-          const wsSettings = WorldStateStore.Settings;
-          const collected = [];
-          let page = wsSettings.DefaultPage;
-          while (true) {
-            const pageResult = this.#worldState.listRelationships(campaignId, {
-              fromKind: EntityRefKind.Character,
-              fromRef: characterId,
-              includeFaded: false,
-              page,
-              pageSize: wsSettings.MaxPageSize,
-            });
-            collected.push(...pageResult.relationships);
-            if (
-              collected.length >= pageResult.total ||
-              pageResult.relationships.length === wsSettings.Zero
-            ) {
-              break;
-            }
-            page += wsSettings.One;
-          }
-          return collected;
-        },
+        loadOutgoingRelationships: (campaignId, characterId) =>
+          this.#worldState.listAllOutgoingRelationships(campaignId, characterId, { includeFaded: false }),
         listCampaignRules: (campaignId) => this.listCampaignRules(campaignId),
       });
       this.#libraryStore.seedStarterWorldTemplatesIfNeeded();
@@ -11005,7 +10984,7 @@ export class SqliteStore {
             payload,
           };
         }
-        if (row.action === ProposalAction.RelFacetFade && targetFacet.status === RelationshipFacetStatus.Faded) {
+        if (targetFacet.status === RelationshipFacetStatus.Faded) {
           return {
             refusal: messages.FacetAlreadyFaded,
             character,
@@ -11033,7 +11012,9 @@ export class SqliteStore {
         payload.relationshipId.trim().length > SqliteStore.Settings.Zero
       ) {
         targetRelationship = this.#worldState.getRelationship(row.campaign_id, payload.relationshipId);
-      } else if (
+      }
+      if (
+        targetRelationship === null &&
         typeof payload.toKind === SqliteStore.Settings.StringType &&
         typeof payload.toRef === SqliteStore.Settings.StringType &&
         payload.toRef.trim().length > SqliteStore.Settings.Zero
@@ -11065,21 +11046,42 @@ export class SqliteStore {
             payload,
           };
         }
-        if (
-          targetRelationship === null &&
-          (typeof payload.toKind !== SqliteStore.Settings.StringType ||
+        if (targetRelationship === null) {
+          if (
+            typeof payload.toKind !== SqliteStore.Settings.StringType ||
             typeof payload.toRef !== SqliteStore.Settings.StringType ||
-            typeof payload.toLabel !== SqliteStore.Settings.StringType)
-        ) {
-          return {
-            refusal: messages.InvalidRelationshipPayload,
-            character,
-            aboutCharacterId: null,
-            target: null,
-            targetRelationship: null,
-            targetFacet: null,
-            payload,
-          };
+            typeof payload.toLabel !== SqliteStore.Settings.StringType ||
+            payload.toKind.trim().length === SqliteStore.Settings.Zero ||
+            payload.toRef.trim().length === SqliteStore.Settings.Zero ||
+            payload.toLabel.trim().length === SqliteStore.Settings.Zero
+          ) {
+            return {
+              refusal: messages.InvalidRelationshipPayload,
+              character,
+              aboutCharacterId: null,
+              target: null,
+              targetRelationship: null,
+              targetFacet: null,
+              payload,
+            };
+          }
+          const hasPayloadBond =
+            typeof payload.bond === SqliteStore.Settings.StringType &&
+            payload.bond.trim().length > SqliteStore.Settings.Zero;
+          if (!hasPayloadBond) {
+            const hasRelationshipId =
+              typeof payload.relationshipId === SqliteStore.Settings.StringType &&
+              payload.relationshipId.trim().length > SqliteStore.Settings.Zero;
+            return {
+              refusal: hasRelationshipId ? messages.RelationshipMissing : messages.InvalidRelationshipPayload,
+              character,
+              aboutCharacterId: null,
+              target: null,
+              targetRelationship: null,
+              targetFacet: null,
+              payload,
+            };
+          }
         }
         return {
           refusal: null,
@@ -11114,7 +11116,9 @@ export class SqliteStore {
               siblingPayload.toKind === payload.toKind &&
               siblingPayload.toRef === payload.toRef &&
               typeof siblingPayload.toLabel === settings.StringType &&
-              siblingPayload.toLabel.trim().length > settings.Zero
+              siblingPayload.toLabel.trim().length > settings.Zero &&
+              typeof siblingPayload.bond === settings.StringType &&
+              siblingPayload.bond.trim().length > settings.Zero
             );
           });
           if (hasMatchingSiblingRoot) {

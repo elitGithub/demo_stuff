@@ -1,4 +1,5 @@
 import { EncounterConfig } from '../store/EncounterConfig.mjs';
+import { WorldStateEntityResolver } from '../store/WorldStateEntityResolver.mjs';
 import { EncounterNpcPresence } from '../store/enums/EncounterNpcPresence.mjs';
 import { EntityRefKind } from '../store/enums/EntityRefKind.mjs';
 import { ScribeCategory } from './ScribeCategory.mjs';
@@ -19,11 +20,25 @@ export class WorldStateRoster {
     AliasOpen: ' (aliases: ',
     AliasClose: ')',
     DefaultSubjectKind: ScribeCategory.SubjectKinds.Character,
-    AllowedBuildKeys: Object.freeze(['characters', 'encounterNpcs', 'subjects', 'state', 'filterSubjectIds']),
+    OwnershipRoles: Object.freeze({
+      Player: ' [Player]',
+      MainCast: ' [Main Cast - BrainRound-owned]',
+      RecurringCast: ' [Recurring Cast]',
+    }),
+    AllowedBuildKeys: Object.freeze([
+      'characters',
+      'encounterNpcs',
+      'subjects',
+      'state',
+      'filterSubjectIds',
+      'includeOwnershipRoles',
+    ]),
     AllowedResolveKeys: Object.freeze(['state', 'characters', 'encounterNpcs', 'subjects']),
+    AllowedResolveCanonicalKeys: Object.freeze(['entityContext', 'state']),
     OptionLabels: Object.freeze({
       BuildLines: 'WorldStateRoster.buildLines options',
       Resolve: 'WorldStateRoster.resolveSubjectIdToEntityRef options',
+      ResolveCanonical: 'WorldStateRoster.resolveEntityCanonical options',
     }),
     FieldNames: Object.freeze({
       Characters: 'characters',
@@ -33,6 +48,7 @@ export class WorldStateRoster {
     Types: Object.freeze({
       String: 'string',
       Object: 'object',
+      Boolean: 'boolean',
     }),
     Messages: Object.freeze({
       InvalidOptionsSuffix: ' must be a plain object.',
@@ -42,6 +58,7 @@ export class WorldStateRoster {
       ArrayOptionSuffix: ' must be an array.',
       InvalidState: 'state must be null or a Scribe replay state with a subjects array.',
       InvalidFilterSubjectIds: 'filterSubjectIds must be null, undefined, an array of strings, or a Set of strings.',
+      InvalidIncludeOwnershipRoles: 'includeOwnershipRoles must be a boolean.',
       SubjectIdType: 'subjectId must be a string.',
       SubjectIdEmpty: 'subjectId must be a non-empty string.',
     }),
@@ -274,7 +291,7 @@ export class WorldStateRoster {
   }
 
   /**
-   * @param {{characters?: ReadonlyArray<object>, encounterNpcs?: ReadonlyArray<object>, subjects?: ReadonlyArray<object>, state?: object | null, filterSubjectIds?: ReadonlyArray<string> | ReadonlySet<string> | null}} [options]
+   * @param {{characters?: ReadonlyArray<object>, encounterNpcs?: ReadonlyArray<object>, subjects?: ReadonlyArray<object>, state?: object | null, filterSubjectIds?: ReadonlyArray<string> | ReadonlySet<string> | null, includeOwnershipRoles?: boolean}} [options]
    * @returns {readonly string[]}
    * @throws {TypeError}
    */
@@ -292,12 +309,16 @@ export class WorldStateRoster {
       subjects = [],
       state = null,
       filterSubjectIds = null,
+      includeOwnershipRoles = false,
     } = options;
 
     const validCharacters = WorldStateRoster.#validateArrayOption(characters, settings.FieldNames.Characters);
     const validNpcs = WorldStateRoster.#validateArrayOption(encounterNpcs, settings.FieldNames.EncounterNpcs);
     const validSubjects = WorldStateRoster.#validateArrayOption(subjects, settings.FieldNames.Subjects);
     const validState = WorldStateRoster.#validateStateOption(state);
+    if (typeof includeOwnershipRoles !== types.Boolean) {
+      throw new TypeError(settings.Messages.InvalidIncludeOwnershipRoles);
+    }
 
     const { subjectById, activeSubjects } = WorldStateRoster.#buildSubjectIndex(validSubjects, validState);
 
@@ -375,7 +396,20 @@ export class WorldStateRoster {
 
       const excludedCast = new Set([charName.toLowerCase()]);
       const aliasSuffix = WorldStateRoster.#formatAliasSuffix(rawAliases, excludedCast);
-      lines.push(`${settings.CastPrefix}${charName}${aliasSuffix}`);
+      let roleSuffix = settings.EmptyText;
+      if (includeOwnershipRoles) {
+        if (character.isPlayer === true) {
+          roleSuffix = settings.OwnershipRoles.Player;
+        } else if (
+          typeof character.id === types.String &&
+          WorldStateEntityResolver.isMainCastOwner({ kind: EntityRefKind.Character, ref: character.id }, validCharacters)
+        ) {
+          roleSuffix = settings.OwnershipRoles.MainCast;
+        } else if (character.archived !== true) {
+          roleSuffix = settings.OwnershipRoles.RecurringCast;
+        }
+      }
+      lines.push(`${settings.CastPrefix}${charName}${aliasSuffix}${roleSuffix}`);
     }
 
     const orderedNpcs = WorldStateRoster.#orderNpcs(validNpcs);
@@ -550,6 +584,53 @@ export class WorldStateRoster {
       kind: EntityRefKind.Subject,
       ref: survivorId,
       label: subjectLabel,
+    });
+  }
+
+  /**
+   * @param {string} rawName
+   * @param {{entityContext?: {characters?: ReadonlyArray<object>, encounterNpcs?: ReadonlyArray<object>, subjects?: ReadonlyArray<object>}, state?: object | null}} [options]
+   * @returns {Readonly<{kind: string, ref: string, label: string, storeToken: string}>}
+   * @throws {TypeError | RangeError}
+   */
+  static resolveEntityCanonical(rawName, options = {}) {
+    const settings = WorldStateRoster.Settings;
+    WorldStateRoster.#assertPlainOptions(
+      options,
+      settings.AllowedResolveCanonicalKeys,
+      settings.OptionLabels.ResolveCanonical,
+    );
+    const { entityContext = {}, state = null } = options;
+    const normalizedContext = WorldStateEntityResolver.normalizeContext(entityContext);
+    const validState = WorldStateRoster.#validateStateOption(state);
+
+    let resolved = WorldStateEntityResolver.resolveEntity(rawName, normalizedContext);
+    if (resolved.kind === EntityRefKind.Subject) {
+      const promoted = WorldStateRoster.resolveSubjectIdToEntityRef(resolved.ref, {
+        state: validState,
+        characters: normalizedContext.characters,
+        encounterNpcs: normalizedContext.encounterNpcs,
+        subjects: normalizedContext.subjects,
+      });
+      if (promoted.kind !== EntityRefKind.Subject) {
+        resolved = promoted;
+      }
+      if (resolved.kind === EntityRefKind.Subject) {
+        const labelResolved = WorldStateEntityResolver.resolveEntity(resolved.label, normalizedContext);
+        if (labelResolved.kind !== EntityRefKind.Subject) {
+          resolved = labelResolved;
+        }
+      }
+    }
+    const storeToken =
+      resolved.kind === EntityRefKind.Character || resolved.kind === EntityRefKind.Npc
+        ? resolved.ref
+        : resolved.label;
+    return Object.freeze({
+      kind: resolved.kind,
+      ref: resolved.ref,
+      label: resolved.label,
+      storeToken,
     });
   }
 

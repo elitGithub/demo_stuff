@@ -14,6 +14,10 @@ import { ItemHolderKind } from '../store/enums/ItemHolderKind.mjs';
 import { ItemStatus } from '../store/enums/ItemStatus.mjs';
 import { PactStatus } from '../store/enums/PactStatus.mjs';
 import { RefusalPolicy } from '../store/enums/RefusalPolicy.mjs';
+import { RelationshipFacetKind } from '../store/enums/RelationshipFacetKind.mjs';
+import { RelationshipFacetStatus } from '../store/enums/RelationshipFacetStatus.mjs';
+import { RelationshipFacetStrength } from '../store/enums/RelationshipFacetStrength.mjs';
+import { RelationshipMilestoneWeight } from '../store/enums/RelationshipMilestoneWeight.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
 import { ScribeAnalyzer } from './ScribeAnalyzer.mjs';
 import { ScribeIntakeAdapter } from './ScribeIntakeAdapter.mjs';
@@ -22,6 +26,8 @@ import { ScribeWorldStateBridge } from './ScribeWorldStateBridge.mjs';
 import { WorldStateRoster } from './WorldStateRoster.mjs';
 
 export class WorldStateExtractorService {
+  static #ChoiceSeparator = '|';
+
   static Settings = Object.freeze({
     Zero: 0,
     One: 1,
@@ -56,6 +62,8 @@ export class WorldStateExtractorService {
     FencePattern: /^\s*```(?:json)?\s*([\s\S]*?)\s*```\s*$/iu,
     ScopedItemCodePattern: /^- (I\d+) \|/gmu,
     ScopedRelationCodePattern: /^- (R\d+) \|/gmu,
+    ScopedRelationFacetCodePattern: /^\s*- (RF\d+) \|/gmu,
+    ScopedRelationMilestoneCodePattern: /^\s*- (RM\d+) \|/gmu,
     ScopedPactCodePattern: /^- (P\d+) \|/gmu,
     Mode: Object.freeze({
       Extract: 'extract',
@@ -63,6 +71,9 @@ export class WorldStateExtractorService {
     }),
     LogScope: Object.freeze({
       RejectedOps: 'world_state.rejected_ops',
+    }),
+    LogEvents: Object.freeze({
+      MainCastRelationRejected: 'world_state.main_cast_relation_rejected',
     }),
     SkippedReason: Object.freeze({
       NotMigrated: 'not_migrated',
@@ -94,7 +105,11 @@ export class WorldStateExtractorService {
       Conceal: 'conceal',
     }),
     RelationshipOps: Object.freeze({
-      Set: 'set',
+      Root: 'root',
+      FacetAdd: 'facet_add',
+      FacetUpdate: 'facet_update',
+      FacetFade: 'facet_fade',
+      Milestone: 'milestone',
       Reveal: 'reveal',
       Conceal: 'conceal',
     }),
@@ -169,7 +184,23 @@ export class WorldStateExtractorService {
       'description',
     ]),
     AllowedRelationshipKeysByOp: Object.freeze({
-      set: Object.freeze(['op', 'turnSeq', 'from', 'to', 'bond', 'hidden']),
+      root: Object.freeze(['op', 'turnSeq', 'from', 'to', 'bond', 'temperature', 'hidden']),
+      facet_add: Object.freeze(['op', 'turnSeq', 'code', 'from', 'to', 'kind', 'text', 'strength', 'hidden']),
+      facet_update: Object.freeze(['op', 'turnSeq', 'code', 'kind', 'text', 'strength', 'hidden']),
+      facet_fade: Object.freeze(['op', 'turnSeq', 'code']),
+      milestone: Object.freeze([
+        'op',
+        'turnSeq',
+        'code',
+        'from',
+        'to',
+        'summary',
+        'weight',
+        'facetCode',
+        'day',
+        'sceneNumber',
+        'hidden',
+      ]),
       reveal: Object.freeze(['op', 'turnSeq', 'code', 'from', 'to', 'target']),
       conceal: Object.freeze(['op', 'turnSeq', 'code', 'from', 'to', 'reason']),
     }),
@@ -206,13 +237,20 @@ export class WorldStateExtractorService {
       From: 'from',
       To: 'to',
       Bond: 'bond',
+      Temperature: 'temperature',
+      Text: 'text',
       Summary: 'summary',
       Hidden: 'hidden',
       Remaining: 'remaining',
+      Day: 'day',
+      SceneNumber: 'sceneNumber',
     }),
     CodeLabels: Object.freeze({
       Item: 'I#',
       Relationship: 'R#',
+      RelationshipFacet: 'RF#',
+      RelationshipMilestone: 'RM#',
+      RelationshipAny: 'R#, RF#, or RM#',
       Pact: 'P#',
     }),
     Types: Object.freeze({
@@ -251,10 +289,14 @@ export class WorldStateExtractorService {
       '- reveal: { "op": "reveal", "turnSeq": 12, "code": "I1", "target": "public or Entity Name" }',
       '- conceal: { "op": "conceal", "turnSeq": 12, "code": "I1", "reason": "brief reason" }',
       '',
-      'Relationship ops ("relationships"):',
-      '- set: { "op": "set", "turnSeq": 12, "from": "Entity A", "to": "Entity B", "bond": "one concise standing attitude sentence", "hidden": false }',
-      '- reveal: { "op": "reveal", "turnSeq": 12, "code": "R1", "target": "public or Entity Name" } (or identify by "from" and "to" instead of "code")',
-      '- conceal: { "op": "conceal", "turnSeq": 12, "code": "R1", "reason": "brief reason" } (or identify by "from" and "to" instead of "code")',
+      'Relationship ops ("relationships") — ONLY for Recurring Cast, walk-on NPCs, players, and subjects; NEVER emit any relationship op whose "from" (or parent R# owner) is a Main Cast character (Main Cast outgoing relationships are owned by Brain Rounds):',
+      '- root: { "op": "root", "turnSeq": 12, "from": "Entity A", "to": "Entity B", "bond": "one concise standing attitude sentence", "temperature": "optional short-term scene carryover", "hidden": false }',
+      `- facet_add: { "op": "facet_add", "turnSeq": 12, "from": "Entity A", "to": "Entity B", "kind": "${RelationshipFacetKind.AllValues.join(WorldStateExtractorService.#ChoiceSeparator)}", "strength": "${RelationshipFacetStrength.AllValues.join(WorldStateExtractorService.#ChoiceSeparator)}", "text": "one concise feeling line", "hidden": false } (or identify parent root by "code": "R1")`,
+      `- facet_update: { "op": "facet_update", "turnSeq": 12, "code": "RF1", "kind": "optional", "strength": "${RelationshipFacetStrength.AllValues.join(WorldStateExtractorService.#ChoiceSeparator)}", "text": "optional updated text", "hidden": false } (include at least one changed field)`,
+      '- facet_fade: { "op": "facet_fade", "turnSeq": 12, "code": "RF1" }',
+      `- milestone: { "op": "milestone", "turnSeq": 12, "from": "Entity A", "to": "Entity B", "weight": "${RelationshipMilestoneWeight.AllValues.join(WorldStateExtractorService.#ChoiceSeparator)}", "summary": "concise turning point summary", "facetCode": "optional RF1", "hidden": false } (or identify parent root by "code": "R1")`,
+      '- reveal: { "op": "reveal", "turnSeq": 12, "code": "R1|RF1|RM1", "target": "public or Entity Name" } (or identify R# by "from" and "to")',
+      '- conceal: { "op": "conceal", "turnSeq": 12, "code": "R1|RF1|RM1", "reason": "brief reason" } (or identify R# by "from" and "to")',
       '',
       'Pact ops ("pacts"):',
       '- add: { "op": "add", "turnSeq": 12, "from": "Entity A", "to": "Entity B", "summary": "oath, bargain, debt, or sworn duty", "hidden": false }',
@@ -265,9 +307,10 @@ export class WorldStateExtractorService {
       '',
       'Rules:',
       '1. Use exact entity names from ENTITY ROSTER. Never prefix holder with "place:" or "storage:" when holderKind is "character" or "npc"; use holderKind "place" or "storage" with "container" instead.',
-      '2. Only reference active I#/R#/P# codes shown in ACTIVE WORLD STATE. NEVER mutate (move/split/update/remove/set/end) any row marked pinned; reveal and conceal remain allowed.',
-      '3. Emit only genuine durable state changes. If nothing changed, return { "items": [], "relationships": [], "pacts": [] }.',
-      '4. Output valid JSON only. No prose outside the JSON object.',
+      '2. Only reference active I#/R#/RF#/RM#/P# codes shown in ACTIVE WORLD STATE. NEVER mutate (move/split/update/remove/root/facet_update/facet_fade/end) any row marked pinned; reveal and conceal remain allowed.',
+      '3. Main Cast outgoing relationships are owned by Brain Rounds and must NOT be emitted here.',
+      '4. Emit only genuine durable state changes. If nothing changed, return { "items": [], "relationships": [], "pacts": [] }.',
+      '5. Output valid JSON only. No prose outside the JSON object.',
       ...ContentGuidance.logicLines(),
     ]).join('\n'),
     AuditSystemPrompt: Object.freeze([
@@ -291,15 +334,16 @@ export class WorldStateExtractorService {
       '- reveal: { "op": "reveal", "code": "I1", "target": "public or Entity Name" }',
       '- conceal: { "op": "conceal", "code": "I1", "reason": "..." }',
       '',
-      'Relationship ops ("relationships"): set ({ "op": "set", "from": "...", "to": "...", "bond": "...", "hidden": false }), reveal (code or from+to, target), conceal (code or from+to, reason).',
+      `Relationship ops ("relationships") — NEVER emit ops for Main Cast outgoing relationships (owned by Brain Rounds): root ({ "op": "root", "from": "...", "to": "...", "bond": "...", "temperature": "optional", "hidden": false }), facet_add (code or from+to, kind: ${RelationshipFacetKind.AllValues.join(WorldStateExtractorService.#ChoiceSeparator)}, strength: ${RelationshipFacetStrength.AllValues.join(WorldStateExtractorService.#ChoiceSeparator)}, text, hidden), facet_update (code: RF#, kind/strength/text/hidden), facet_fade (code: RF#), milestone (code or from+to, weight: ${RelationshipMilestoneWeight.AllValues.join(WorldStateExtractorService.#ChoiceSeparator)}, summary, optional facetCode: RF#, hidden), reveal (code: R#|RF#|RM# or from+to, target), conceal (code: R#|RF#|RM# or from+to, reason).`,
       'Pact ops ("pacts"): add ({ "op": "add", "from": "...", "to": "...", "summary": "...", "hidden": false }), update (code, summary), end (code, status: fulfilled|broken|ended, reason), reveal (code, target), conceal (code, reason).',
       '',
       'Rules:',
       '1. Do not duplicate active items, relationships, or pacts already accurately tracked in ACTIVE WORLD STATE.',
       '2. Use exact entity names from ENTITY ROSTER. Never prefix holder with "place:" or "storage:" when holderKind is "character" or "npc"; use holderKind "place" or "storage" with "container" instead.',
-      '3. Only reference active I#/R#/P# codes shown in ACTIVE WORLD STATE. NEVER mutate any row marked pinned.',
-      '4. If world state is already accurate, return { "items": [], "relationships": [], "pacts": [] }.',
-      '5. Output valid JSON only. No prose outside the JSON object.',
+      '3. Only reference active I#/R#/RF#/RM#/P# codes shown in ACTIVE WORLD STATE. NEVER mutate any row marked pinned.',
+      '4. Main Cast outgoing relationships are owned by Brain Rounds and must NOT be emitted here.',
+      '5. If world state is already accurate, return { "items": [], "relationships": [], "pacts": [] }.',
+      '6. Output valid JSON only. No prose outside the JSON object.',
       ...ContentGuidance.logicLines(),
     ]).join('\n'),
     Messages: Object.freeze({
@@ -364,9 +408,27 @@ export class WorldStateExtractorService {
       InvalidRemoveStatusSuffix: '"; expected consumed, destroyed, or lost.',
       PinnedRelationshipPrefix: 'Relationship ',
       PinnedRelationshipSuffix: ' is pinned and cannot be modified.',
+      PinnedFacetPrefix: 'Relationship facet ',
+      InactiveFacetPrefix: 'Relationship facet ',
+      FacetUpdateNeedsField: 'facet_update requires at least one of kind, text, strength, or hidden.',
+      InvalidFacetKindPrefix: 'Invalid facet kind "',
+      InvalidFacetKindSuffix: `"; expected one of ${RelationshipFacetKind.AllValues.join(', ')}.`,
+      InvalidFacetStrengthPrefix: 'Invalid facet strength "',
+      InvalidFacetStrengthSuffix: `"; expected one of ${RelationshipFacetStrength.AllValues.join(', ')}.`,
+      InvalidMilestoneWeightPrefix: 'Invalid milestone weight "',
+      InvalidMilestoneWeightSuffix: `"; expected one of ${RelationshipMilestoneWeight.AllValues.join(', ')}.`,
+      InvalidPositiveIntSuffix: '" must be a positive integer when provided.',
       MissingRelationTarget: 'Must provide either "code" (R#) or both "from" and "to".',
       UnknownRelationCodePrefix: 'Unknown relationship code "',
       ActiveRelationCodesInfix: '"; active scoped relationship codes are ',
+      UnknownFacetCodePrefix: 'Unknown relationship facet code "',
+      ActiveFacetCodesInfix: '"; active scoped relationship facet codes are ',
+      UnknownMilestoneCodePrefix: 'Unknown relationship milestone code "',
+      ActiveMilestoneCodesInfix: '"; active scoped relationship milestone codes are ',
+      FacetWrongRelationshipPrefix: 'Facet ',
+      FacetWrongRelationshipSuffix: ' does not belong to the target relationship.',
+      MainCastOwnerRejected: 'Main Cast outgoing relationships are owned by Brain Rounds.',
+      SelfRelationshipNotAllowed: 'Relationship "from" and "to" must refer to different entities.',
       UnknownRelationPairPrefix: 'Unknown relationship for ',
       UnknownRelationPairSuffix: '.',
       UnknownPactCodePrefix: 'Unknown pact code "',
@@ -433,6 +495,8 @@ export class WorldStateExtractorService {
       typeof store.worldState.getItem !== types.Function ||
       typeof store.worldState.getRelationship !== types.Function ||
       typeof store.worldState.getRelationshipByPair !== types.Function ||
+      typeof store.worldState.getFacet !== types.Function ||
+      typeof store.worldState.getMilestone !== types.Function ||
       typeof store.worldState.getPact !== types.Function
     ) {
       throw new TypeError(messages.InvalidStore);
@@ -738,11 +802,14 @@ export class WorldStateExtractorService {
 
       const allowedTurnSeqs = new Set(batchTurns.map((turn) => turn.seq));
       const batchTurnsBySeq = new Map(batchTurns.map((turn) => [turn.seq, turn]));
+      const latestBatchTurn = batchTurns[batchTurns.length - settings.One];
       const outcome = await this.#validateWithRepair({
         rawText: completion.text,
         campaignId: cleanCampaignId,
         requireTurnSeq: true,
         allowedTurnSeqs,
+        turnsBySeq: batchTurnsBySeq,
+        latestTurn: latestBatchTurn,
         entityContext: completion.contextData.entityContext,
         scribeState: loaded.state,
         activeScopedCodes: completion.contextData.activeScopedCodes,
@@ -1040,11 +1107,16 @@ export class WorldStateExtractorService {
       );
     }
 
+    const latestSceneTurn = sceneTurns[sceneTurns.length - settings.One];
+    const sceneTurnsBySeq = new Map(sceneTurns.map((turn) => [turn.seq, turn]));
+    const sceneTurnSeqs = new Set(sceneTurns.map((turn) => turn.seq));
     const outcome = await this.#validateWithRepair({
       rawText: completion.text,
       campaignId: cleanCampaignId,
       requireTurnSeq: false,
-      allowedTurnSeqs: null,
+      allowedTurnSeqs: sceneTurnSeqs,
+      turnsBySeq: sceneTurnsBySeq,
+      latestTurn: latestSceneTurn,
       entityContext: contextData.entityContext,
       scribeState: loaded.state,
       activeScopedCodes: contextData.activeScopedCodes,
@@ -1059,7 +1131,6 @@ export class WorldStateExtractorService {
 
     AbortError.throwIfAborted(signal, AbortError.Settings.RequestMessage);
 
-    const latestSceneTurn = sceneTurns[sceneTurns.length - settings.One];
     const sceneAttendees = ScribeWorldStateBridge.collectSceneAttendees({
       turns: sceneTurns,
       charactersById: contextData.charactersById,
@@ -1068,7 +1139,9 @@ export class WorldStateExtractorService {
     const deltasWithSource = outcome.validOps.map((validOp) => {
       const allowedKeys = WorldStateStore.Settings.AllowedDeltaKeysByType[validOp.delta.type];
       if (allowedKeys.includes(WorldStateStore.Settings.Fields.SourceTurnId)) {
-        return { ...validOp.delta, sourceTurnId: latestSceneTurn.id };
+        const matchedTurn = validOp.turnSeq !== null ? sceneTurnsBySeq.get(validOp.turnSeq) : undefined;
+        const sourceTurnId = matchedTurn !== undefined ? matchedTurn.id : latestSceneTurn.id;
+        return { ...validOp.delta, sourceTurnId };
       }
       return validOp.delta;
     });
@@ -1255,7 +1328,7 @@ export class WorldStateExtractorService {
    * @param {ReadonlyArray<object>} targetTurns
    * @param {object} loaded
    * @param {string} transcriptText
-   * @returns {Readonly<{allCharacters: ReadonlyArray<object>, charactersById: Map<string, object>, encounterNpcs: ReadonlyArray<object>, entityContext: Readonly<{characters: ReadonlyArray<object>, encounterNpcs: ReadonlyArray<object>, subjects: ReadonlyArray<object>}>, rosterLines: readonly string[], scopedWorldStateText: string, activeScopedCodes: Readonly<{items: readonly string[], relationships: readonly string[], pacts: readonly string[]}>}>}
+   * @returns {Readonly<{allCharacters: ReadonlyArray<object>, charactersById: Map<string, object>, encounterNpcs: ReadonlyArray<object>, entityContext: Readonly<{characters: ReadonlyArray<object>, encounterNpcs: ReadonlyArray<object>, subjects: ReadonlyArray<object>}>, rosterLines: readonly string[], scopedWorldStateText: string, activeScopedCodes: Readonly<{items: readonly string[], relationships: readonly string[], relationshipFacets: readonly string[], relationshipMilestones: readonly string[], pacts: readonly string[]}>}>}
    * @throws {TypeError}
    */
   #buildContextData(campaignId, targetTurns, loaded, transcriptText) {
@@ -1345,6 +1418,7 @@ export class WorldStateExtractorService {
       subjects: state.subjects,
       state,
       filterSubjectIds: chosenSubjectIds,
+      includeOwnershipRoles: true,
     });
     const scopedWorldStateText = ScribeWorldStateBridge.buildScopedWorldStateText({
       store: this.#store,
@@ -1356,11 +1430,14 @@ export class WorldStateExtractorService {
       turns: targetTurns,
       sceneLocations,
       transcriptText,
+      markMainCastReadOnly: true,
     });
 
     const activeScopedCodes = Object.freeze({
       items: this.#extractCodes(scopedWorldStateText, settings.ScopedItemCodePattern),
       relationships: this.#extractCodes(scopedWorldStateText, settings.ScopedRelationCodePattern),
+      relationshipFacets: this.#extractCodes(scopedWorldStateText, settings.ScopedRelationFacetCodePattern),
+      relationshipMilestones: this.#extractCodes(scopedWorldStateText, settings.ScopedRelationMilestoneCodePattern),
       pacts: this.#extractCodes(scopedWorldStateText, settings.ScopedPactCodePattern),
     });
 
@@ -1421,21 +1498,24 @@ export class WorldStateExtractorService {
   }
 
   /**
-   * @param {{rawText: string, campaignId: string, requireTurnSeq: boolean, allowedTurnSeqs: ReadonlySet<number> | null, entityContext: object, scribeState: object | null, activeScopedCodes: Readonly<{items: readonly string[], relationships: readonly string[], pacts: readonly string[]}>, finalModel: string, finalSampling: object, systemPrompt: string, userPrompt: string, budget: object, repairLogContext: object, signal: AbortSignal | null}} options
+   * @param {{rawText: string, campaignId: string, requireTurnSeq: boolean, allowedTurnSeqs: ReadonlySet<number> | null, turnsBySeq: ReadonlyMap<number, object> | null, latestTurn: object | null, entityContext: object, scribeState: object | null, activeScopedCodes: Readonly<{items: readonly string[], relationships: readonly string[], relationshipFacets: readonly string[], relationshipMilestones: readonly string[], pacts: readonly string[]}>, finalModel: string, finalSampling: object, systemPrompt: string, userPrompt: string, budget: object, repairLogContext: object, signal: AbortSignal | null}} options
    * @returns {Promise<Readonly<{validOps: readonly object[], rejectedOps: readonly object[], warnings: readonly string[]}>>}
    * @throws {RangeError | AbortError | Error}
    */
   async #validateWithRepair(options) {
     const settings = WorldStateExtractorService.Settings;
     const messages = settings.Messages;
-    let validation = this.#parseAndValidate(options.rawText, {
+    const validationContext = {
       campaignId: options.campaignId,
       requireTurnSeq: options.requireTurnSeq,
       allowedTurnSeqs: options.allowedTurnSeqs,
+      turnsBySeq: options.turnsBySeq,
+      latestTurn: options.latestTurn,
       entityContext: options.entityContext,
       scribeState: options.scribeState,
       activeScopedCodes: options.activeScopedCodes,
-    });
+    };
+    let validation = this.#parseAndValidate(options.rawText, validationContext);
     const extraWarnings = [];
 
     if (validation.parseError !== null || validation.rejectedOps.length > settings.Zero) {
@@ -1443,7 +1523,14 @@ export class WorldStateExtractorService {
       if (validation.parseError !== null) {
         diagnostics.push(`${settings.BulletPrefix}${validation.parseError}`);
       }
-      for (const rejected of validation.rejectedOps.slice(settings.Zero, settings.MaxRepairDiagnostics)) {
+      const repairRejections = [
+        ...validation.rejectedOps,
+        ...validation.mainCastRejections.map((rejection) => Object.freeze({
+          path: rejection.path,
+          reason: messages.MainCastOwnerRejected,
+        })),
+      ];
+      for (const rejected of repairRejections.slice(settings.Zero, settings.MaxRepairDiagnostics)) {
         diagnostics.push(`${settings.BulletPrefix}${rejected.path}: ${rejected.reason}`);
       }
       const repairInstructions = [
@@ -1478,14 +1565,7 @@ export class WorldStateExtractorService {
           `World-state repair output was truncated at ${settings.MaxOutputTokens} tokens on ${options.finalModel}.`,
         );
       } else {
-        const repairedValidation = this.#parseAndValidate(repairResult.completion.text, {
-          campaignId: options.campaignId,
-          requireTurnSeq: options.requireTurnSeq,
-          allowedTurnSeqs: options.allowedTurnSeqs,
-          entityContext: options.entityContext,
-          scribeState: options.scribeState,
-          activeScopedCodes: options.activeScopedCodes,
-        });
+        const repairedValidation = this.#parseAndValidate(repairResult.completion.text, validationContext);
         if (repairedValidation.parseError !== null) {
           throw new Error(messages.RepairInvalidJson);
         }
@@ -1493,34 +1573,54 @@ export class WorldStateExtractorService {
       }
     }
 
+    for (const mainCastRejection of validation.mainCastRejections) {
+      this.#serverLog?.warn(settings.LogEvents.MainCastRelationRejected, {
+        campaignId: options.campaignId,
+        op: mainCastRejection.op,
+        code: mainCastRejection.code,
+        from: mainCastRejection.from,
+        message: messages.MainCastOwnerRejected,
+      });
+    }
+
+    const allRejected = [
+      ...validation.rejectedOps,
+      ...validation.mainCastRejections.map((rejection) => Object.freeze({
+        path: rejection.path,
+        reason: messages.MainCastOwnerRejected,
+      })),
+    ];
+
     const warnings = [
       ...extraWarnings,
-      ...validation.rejectedOps.map((rejected) => `${rejected.path}: ${rejected.reason}`),
+      ...allRejected.map((rejected) => `${rejected.path}: ${rejected.reason}`),
     ];
 
     return Object.freeze({
       validOps: Object.freeze(validation.validOps),
-      rejectedOps: Object.freeze(validation.rejectedOps),
+      rejectedOps: Object.freeze(allRejected),
       warnings: Object.freeze(warnings),
     });
   }
 
   /**
    * @param {string} rawText
-   * @param {{campaignId: string, requireTurnSeq: boolean, allowedTurnSeqs: ReadonlySet<number> | null, entityContext: object, scribeState: object | null, activeScopedCodes: Readonly<{items: readonly string[], relationships: readonly string[], pacts: readonly string[]}>}} context
-   * @returns {Readonly<{parseError: string | null, validOps: readonly object[], rejectedOps: readonly object[]}>}
+   * @param {{campaignId: string, requireTurnSeq: boolean, allowedTurnSeqs: ReadonlySet<number> | null, turnsBySeq: ReadonlyMap<number, object> | null, latestTurn: object | null, entityContext: object, scribeState: object | null, activeScopedCodes: Readonly<{items: readonly string[], relationships: readonly string[], relationshipFacets: readonly string[], relationshipMilestones: readonly string[], pacts: readonly string[]}>}} context
+   * @returns {Readonly<{parseError: string | null, validOps: readonly object[], rejectedOps: readonly object[], mainCastRejections: readonly object[]}>}
    * @throws {TypeError | RangeError}
    */
   #parseAndValidate(rawText, context) {
     const settings = WorldStateExtractorService.Settings;
     const types = settings.Types;
     const messages = settings.Messages;
+    const emptyList = Object.freeze([]);
     const trimmedText = typeof rawText === types.String ? rawText.trim() : settings.EmptyText;
     if (trimmedText.length === settings.Zero) {
       return Object.freeze({
         parseError: messages.EmptyOutput,
-        validOps: Object.freeze([]),
-        rejectedOps: Object.freeze([]),
+        validOps: emptyList,
+        rejectedOps: emptyList,
+        mainCastRejections: emptyList,
       });
     }
 
@@ -1534,16 +1634,18 @@ export class WorldStateExtractorService {
       const detail = parseErr instanceof Error ? parseErr.message : String(parseErr);
       return Object.freeze({
         parseError: `${messages.InvalidJsonPrefix}${detail}`,
-        validOps: Object.freeze([]),
-        rejectedOps: Object.freeze([]),
+        validOps: emptyList,
+        rejectedOps: emptyList,
+        mainCastRejections: emptyList,
       });
     }
 
     if (!EncounterConfig.isPlainObject(parsed)) {
       return Object.freeze({
         parseError: messages.TopLevelNotObject,
-        validOps: Object.freeze([]),
-        rejectedOps: Object.freeze([]),
+        validOps: emptyList,
+        rejectedOps: emptyList,
+        mainCastRejections: emptyList,
       });
     }
 
@@ -1551,23 +1653,26 @@ export class WorldStateExtractorService {
     if (topKeys.length === settings.Zero) {
       return Object.freeze({
         parseError: messages.TopLevelNoKnownKeys,
-        validOps: Object.freeze([]),
-        rejectedOps: Object.freeze([]),
+        validOps: emptyList,
+        rejectedOps: emptyList,
+        mainCastRejections: emptyList,
       });
     }
     for (const topKey of topKeys) {
       if (!settings.AllowedTopLevelKeys.includes(topKey)) {
         return Object.freeze({
           parseError: `${messages.TopLevelUnknownKeyPrefix}${topKey}${messages.TopLevelUnknownKeySuffix}`,
-          validOps: Object.freeze([]),
-          rejectedOps: Object.freeze([]),
+          validOps: emptyList,
+          rejectedOps: emptyList,
+          mainCastRejections: emptyList,
         });
       }
       if (!Array.isArray(parsed[topKey])) {
         return Object.freeze({
           parseError: `${messages.TopLevelNotArrayPrefix}${topKey}${messages.TopLevelNotArraySuffix}`,
-          validOps: Object.freeze([]),
-          rejectedOps: Object.freeze([]),
+          validOps: emptyList,
+          rejectedOps: emptyList,
+          mainCastRejections: emptyList,
         });
       }
     }
@@ -1578,7 +1683,9 @@ export class WorldStateExtractorService {
 
     const validOps = [];
     const rejectedOps = [];
+    const mainCastRejections = [];
     const pendingRelationPairs = new Set();
+    const fadedFacetCodes = new Set();
     const deactivatedItemCodes = new Set();
     const deactivatedPactCodes = new Set();
     const storeSettings = WorldStateStore.Settings;
@@ -1928,7 +2035,10 @@ export class WorldStateExtractorService {
         }
         const revealTarget = targetCheck.value.toLowerCase() === storeSettings.PublicKeyword
           ? storeSettings.PublicKeyword
-          : this.#resolveEntityCanonical(targetCheck.value, context.entityContext, context.scribeState).storeToken;
+          : WorldStateRoster.resolveEntityCanonical(targetCheck.value, {
+              entityContext: context.entityContext,
+              state: context.scribeState,
+            }).storeToken;
         validOps.push(Object.freeze({
           turnSeq,
           delta: {
@@ -1962,7 +2072,7 @@ export class WorldStateExtractorService {
     for (const preparedRel of preparedRelationships) {
       const { entry, opPath, opName, turnSeq } = preparedRel;
 
-      if (opName === relOps.Set) {
+      if (opName === relOps.Root) {
         const fromCheck = this.#validateRequiredString(entry.from, settings.FieldNames.From, storeSettings.MaxLabelLength);
         if (fromCheck.error !== null) {
           rejectedOps.push(Object.freeze({ path: opPath, reason: fromCheck.error }));
@@ -1982,14 +2092,45 @@ export class WorldStateExtractorService {
           rejectedOps.push(Object.freeze({ path: opPath, reason: bondCheck.error }));
           continue;
         }
+        const tempCheck = this.#validateOptionalString(
+          entry.temperature,
+          settings.FieldNames.Temperature,
+          storeSettings.MaxTemperatureLength,
+        );
+        if (tempCheck.error !== null) {
+          rejectedOps.push(Object.freeze({ path: opPath, reason: tempCheck.error }));
+          continue;
+        }
         const hiddenCheck = this.#validateOptionalBoolean(entry.hidden, settings.FieldNames.Hidden);
         if (hiddenCheck.error !== null) {
           rejectedOps.push(Object.freeze({ path: opPath, reason: hiddenCheck.error }));
           continue;
         }
 
-        const fromEntity = this.#resolveEntityCanonical(fromCheck.value, context.entityContext, context.scribeState);
-        const toEntity = this.#resolveEntityCanonical(toCheck.value, context.entityContext, context.scribeState);
+        const fromEntity = WorldStateRoster.resolveEntityCanonical(fromCheck.value, {
+          entityContext: context.entityContext,
+          state: context.scribeState,
+        });
+        if (WorldStateEntityResolver.isMainCastOwner(fromEntity, context.entityContext.characters)) {
+          mainCastRejections.push(Object.freeze({
+            path: opPath,
+            op: opName,
+            code: null,
+            from: fromCheck.value,
+          }));
+          continue;
+        }
+        const toEntity = WorldStateRoster.resolveEntityCanonical(toCheck.value, {
+          entityContext: context.entityContext,
+          state: context.scribeState,
+        });
+        if (fromEntity.kind === toEntity.kind && fromEntity.ref === toEntity.ref) {
+          rejectedOps.push(Object.freeze({
+            path: opPath,
+            reason: messages.SelfRelationshipNotAllowed,
+          }));
+          continue;
+        }
         const existingRelationship = this.#store.worldState.getRelationshipByPair(
           context.campaignId,
           fromEntity.kind,
@@ -2014,8 +2155,325 @@ export class WorldStateExtractorService {
           to: toEntity.storeToken,
           bond: bondCheck.value,
         };
+        if (tempCheck.value !== null) {
+          delta.temperature = tempCheck.value;
+        }
         if (hiddenCheck.value !== null) {
           delta.hidden = hiddenCheck.value;
+        } else if (existingRelationship === null) {
+          delta.hidden = false;
+        }
+        validOps.push(Object.freeze({ turnSeq, delta }));
+        continue;
+      }
+
+      if (opName === relOps.FacetAdd) {
+        const parentCheck = this.#resolveRelationParent(entry, context, pendingRelationPairs);
+        if (parentCheck.mainCastRejection !== null) {
+          mainCastRejections.push(Object.freeze({
+            path: opPath,
+            op: opName,
+            code: parentCheck.mainCastRejection.code,
+            from: parentCheck.mainCastRejection.from,
+          }));
+          continue;
+        }
+        if (parentCheck.error !== null) {
+          rejectedOps.push(Object.freeze({ path: opPath, reason: parentCheck.error }));
+          continue;
+        }
+        const rawKind = typeof entry.kind === types.String ? entry.kind.trim().toLowerCase() : settings.EmptyText;
+        if (!RelationshipFacetKind.isValid(rawKind)) {
+          rejectedOps.push(Object.freeze({
+            path: opPath,
+            reason: `${messages.InvalidFacetKindPrefix}${String(entry.kind)}${messages.InvalidFacetKindSuffix}`,
+          }));
+          continue;
+        }
+        const textCheck = this.#validateRequiredString(
+          entry.text,
+          settings.FieldNames.Text,
+          storeSettings.MaxFacetTextLength,
+        );
+        if (textCheck.error !== null) {
+          rejectedOps.push(Object.freeze({ path: opPath, reason: textCheck.error }));
+          continue;
+        }
+        let strengthValue = RelationshipFacetStrength.Steady;
+        if (entry.strength !== undefined && entry.strength !== null) {
+          const rawStrength = typeof entry.strength === types.String
+            ? entry.strength.trim().toLowerCase()
+            : settings.EmptyText;
+          if (!RelationshipFacetStrength.isValid(rawStrength)) {
+            rejectedOps.push(Object.freeze({
+              path: opPath,
+              reason: `${messages.InvalidFacetStrengthPrefix}${String(entry.strength)}${messages.InvalidFacetStrengthSuffix}`,
+            }));
+            continue;
+          }
+          strengthValue = rawStrength;
+        }
+        const hiddenCheck = this.#validateOptionalBoolean(entry.hidden, settings.FieldNames.Hidden);
+        if (hiddenCheck.error !== null) {
+          rejectedOps.push(Object.freeze({ path: opPath, reason: hiddenCheck.error }));
+          continue;
+        }
+        validOps.push(Object.freeze({
+          turnSeq,
+          delta: {
+            type: deltaTypes.RelationFacetAdd,
+            ...parentCheck.identifier,
+            kind: rawKind,
+            text: textCheck.value,
+            strength: strengthValue,
+            hidden: hiddenCheck.value === true,
+          },
+        }));
+        continue;
+      }
+
+      if (opName === relOps.FacetUpdate) {
+        const facetCheck = this.#lookupFacetWithOwnerCheck(entry.code, context);
+        if (facetCheck.mainCastRejection !== null) {
+          mainCastRejections.push(Object.freeze({
+            path: opPath,
+            op: opName,
+            code: facetCheck.mainCastRejection.code,
+            from: facetCheck.mainCastRejection.from,
+          }));
+          continue;
+        }
+        if (facetCheck.error !== null) {
+          rejectedOps.push(Object.freeze({ path: opPath, reason: facetCheck.error }));
+          continue;
+        }
+        const existingFacet = facetCheck.facet;
+        if (existingFacet.pinned === true) {
+          rejectedOps.push(Object.freeze({
+            path: opPath,
+            reason: `${messages.PinnedFacetPrefix}${existingFacet.code}${messages.PinnedSuffix}`,
+          }));
+          continue;
+        }
+        if (existingFacet.status !== RelationshipFacetStatus.Active || fadedFacetCodes.has(existingFacet.code)) {
+          rejectedOps.push(Object.freeze({
+            path: opPath,
+            reason: `${messages.InactiveFacetPrefix}${existingFacet.code}${messages.InactiveItemInfix}${RelationshipFacetStatus.Faded}${messages.InactiveSuffix}`,
+          }));
+          continue;
+        }
+        let nextKind = null;
+        if (entry.kind !== undefined && entry.kind !== null) {
+          const rawKind = typeof entry.kind === types.String ? entry.kind.trim().toLowerCase() : settings.EmptyText;
+          if (!RelationshipFacetKind.isValid(rawKind)) {
+            rejectedOps.push(Object.freeze({
+              path: opPath,
+              reason: `${messages.InvalidFacetKindPrefix}${String(entry.kind)}${messages.InvalidFacetKindSuffix}`,
+            }));
+            continue;
+          }
+          nextKind = rawKind;
+        }
+        let nextStrength = null;
+        if (entry.strength !== undefined && entry.strength !== null) {
+          const rawStrength = typeof entry.strength === types.String
+            ? entry.strength.trim().toLowerCase()
+            : settings.EmptyText;
+          if (!RelationshipFacetStrength.isValid(rawStrength)) {
+            rejectedOps.push(Object.freeze({
+              path: opPath,
+              reason: `${messages.InvalidFacetStrengthPrefix}${String(entry.strength)}${messages.InvalidFacetStrengthSuffix}`,
+            }));
+            continue;
+          }
+          nextStrength = rawStrength;
+        }
+        const textCheck = this.#validateOptionalString(
+          entry.text,
+          settings.FieldNames.Text,
+          storeSettings.MaxFacetTextLength,
+        );
+        if (textCheck.error !== null) {
+          rejectedOps.push(Object.freeze({ path: opPath, reason: textCheck.error }));
+          continue;
+        }
+        const hiddenCheck = this.#validateOptionalBoolean(entry.hidden, settings.FieldNames.Hidden);
+        if (hiddenCheck.error !== null) {
+          rejectedOps.push(Object.freeze({ path: opPath, reason: hiddenCheck.error }));
+          continue;
+        }
+        const hasText = textCheck.value !== null && textCheck.value.length > settings.Zero;
+        if (nextKind === null && nextStrength === null && !hasText && hiddenCheck.value === null) {
+          rejectedOps.push(Object.freeze({ path: opPath, reason: messages.FacetUpdateNeedsField }));
+          continue;
+        }
+        const delta = {
+          type: deltaTypes.RelationFacetUpdate,
+          code: existingFacet.code,
+        };
+        if (nextKind !== null) {
+          delta.kind = nextKind;
+        }
+        if (hasText) {
+          delta.text = textCheck.value;
+        }
+        if (nextStrength !== null) {
+          delta.strength = nextStrength;
+        }
+        if (hiddenCheck.value !== null) {
+          delta.hidden = hiddenCheck.value;
+        }
+        validOps.push(Object.freeze({ turnSeq, delta }));
+        continue;
+      }
+
+      if (opName === relOps.FacetFade) {
+        const facetCheck = this.#lookupFacetWithOwnerCheck(entry.code, context);
+        if (facetCheck.mainCastRejection !== null) {
+          mainCastRejections.push(Object.freeze({
+            path: opPath,
+            op: opName,
+            code: facetCheck.mainCastRejection.code,
+            from: facetCheck.mainCastRejection.from,
+          }));
+          continue;
+        }
+        if (facetCheck.error !== null) {
+          rejectedOps.push(Object.freeze({ path: opPath, reason: facetCheck.error }));
+          continue;
+        }
+        const existingFacet = facetCheck.facet;
+        if (existingFacet.pinned === true) {
+          rejectedOps.push(Object.freeze({
+            path: opPath,
+            reason: `${messages.PinnedFacetPrefix}${existingFacet.code}${messages.PinnedSuffix}`,
+          }));
+          continue;
+        }
+        if (existingFacet.status !== RelationshipFacetStatus.Active || fadedFacetCodes.has(existingFacet.code)) {
+          rejectedOps.push(Object.freeze({
+            path: opPath,
+            reason: `${messages.InactiveFacetPrefix}${existingFacet.code}${messages.InactiveItemInfix}${RelationshipFacetStatus.Faded}${messages.InactiveSuffix}`,
+          }));
+          continue;
+        }
+        fadedFacetCodes.add(existingFacet.code);
+        validOps.push(Object.freeze({
+          turnSeq,
+          delta: {
+            type: deltaTypes.RelationFacetFade,
+            code: existingFacet.code,
+          },
+        }));
+        continue;
+      }
+
+      if (opName === relOps.Milestone) {
+        const parentCheck = this.#resolveRelationParent(entry, context, pendingRelationPairs);
+        if (parentCheck.mainCastRejection !== null) {
+          mainCastRejections.push(Object.freeze({
+            path: opPath,
+            op: opName,
+            code: parentCheck.mainCastRejection.code,
+            from: parentCheck.mainCastRejection.from,
+          }));
+          continue;
+        }
+        if (parentCheck.error !== null) {
+          rejectedOps.push(Object.freeze({ path: opPath, reason: parentCheck.error }));
+          continue;
+        }
+        const summaryCheck = this.#validateRequiredString(
+          entry.summary,
+          settings.FieldNames.Summary,
+          storeSettings.MaxMilestoneSummaryLength,
+        );
+        if (summaryCheck.error !== null) {
+          rejectedOps.push(Object.freeze({ path: opPath, reason: summaryCheck.error }));
+          continue;
+        }
+        let weightValue = RelationshipMilestoneWeight.Notable;
+        if (entry.weight !== undefined && entry.weight !== null) {
+          const rawWeight = typeof entry.weight === types.String
+            ? entry.weight.trim().toLowerCase()
+            : settings.EmptyText;
+          if (!RelationshipMilestoneWeight.isValid(rawWeight)) {
+            rejectedOps.push(Object.freeze({
+              path: opPath,
+              reason: `${messages.InvalidMilestoneWeightPrefix}${String(entry.weight)}${messages.InvalidMilestoneWeightSuffix}`,
+            }));
+            continue;
+          }
+          weightValue = rawWeight;
+        }
+        let linkedFacetCode = null;
+        if (
+          entry.facetCode !== undefined &&
+          entry.facetCode !== null &&
+          !(typeof entry.facetCode === types.String && entry.facetCode.trim().length === settings.Zero)
+        ) {
+          const facetCheck = this.#validateCode(
+            entry.facetCode,
+            storeSettings.CodePatterns.relationship_facet,
+            settings.CodeLabels.RelationshipFacet,
+          );
+          if (facetCheck.error !== null) {
+            rejectedOps.push(Object.freeze({ path: opPath, reason: facetCheck.error }));
+            continue;
+          }
+          const foundFacet = this.#store.worldState.getFacet(context.campaignId, facetCheck.value);
+          if (foundFacet === null) {
+            const activeFacetList = context.activeScopedCodes.relationshipFacets.length > settings.Zero
+              ? context.activeScopedCodes.relationshipFacets.join(settings.CommaSpace)
+              : settings.NoneText;
+            rejectedOps.push(Object.freeze({
+              path: opPath,
+              reason: `${messages.UnknownFacetCodePrefix}${facetCheck.value}${messages.ActiveFacetCodesInfix}${activeFacetList}.`,
+            }));
+            continue;
+          }
+          if (parentCheck.existingRel === null || foundFacet.relationshipId !== parentCheck.existingRel.id) {
+            rejectedOps.push(Object.freeze({
+              path: opPath,
+              reason: `${messages.FacetWrongRelationshipPrefix}${foundFacet.code}${messages.FacetWrongRelationshipSuffix}`,
+            }));
+            continue;
+          }
+          linkedFacetCode = foundFacet.code;
+        }
+        const dayCheck = this.#validateOptionalPositiveInt(entry.day, settings.FieldNames.Day);
+        if (dayCheck.error !== null) {
+          rejectedOps.push(Object.freeze({ path: opPath, reason: dayCheck.error }));
+          continue;
+        }
+        const sceneCheck = this.#validateOptionalPositiveInt(entry.sceneNumber, settings.FieldNames.SceneNumber);
+        if (sceneCheck.error !== null) {
+          rejectedOps.push(Object.freeze({ path: opPath, reason: sceneCheck.error }));
+          continue;
+        }
+        const hiddenCheck = this.#validateOptionalBoolean(entry.hidden, settings.FieldNames.Hidden);
+        if (hiddenCheck.error !== null) {
+          rejectedOps.push(Object.freeze({ path: opPath, reason: hiddenCheck.error }));
+          continue;
+        }
+        const sourceTurn = (turnSeq !== null && context.turnsBySeq !== null ? context.turnsBySeq.get(turnSeq) : null)
+          ?? context.latestTurn
+          ?? null;
+        const resolvedDay = dayCheck.value ?? (Number.isInteger(sourceTurn?.sceneStateAfter?.day) ? sourceTurn.sceneStateAfter.day : null);
+        const resolvedSceneNumber = sceneCheck.value ?? (Number.isInteger(sourceTurn?.sceneNumber) ? sourceTurn.sceneNumber : null);
+        const resolvedTurnSeq = turnSeq ?? (Number.isInteger(sourceTurn?.seq) ? sourceTurn.seq : null);
+        const delta = {
+          type: deltaTypes.RelationMilestone,
+          ...parentCheck.identifier,
+          summary: summaryCheck.value,
+          weight: weightValue,
+          day: resolvedDay,
+          sceneNumber: resolvedSceneNumber,
+          turnSeq: resolvedTurnSeq,
+          hidden: hiddenCheck.value === true,
+        };
+        if (linkedFacetCode !== null) {
+          delta.facetCode = linkedFacetCode;
         }
         validOps.push(Object.freeze({ turnSeq, delta }));
         continue;
@@ -2027,58 +2485,100 @@ export class WorldStateExtractorService {
       let resolvedIdentifier = null;
 
       if (hasCode) {
-        const codeCheck = this.#validateCode(
-          entry.code,
-          storeSettings.CodePatterns.relationship,
-          settings.CodeLabels.Relationship,
-        );
-        if (codeCheck.error !== null) {
-          rejectedOps.push(Object.freeze({ path: opPath, reason: codeCheck.error }));
-          continue;
-        }
-        const existingByCode = this.#store.worldState.getRelationship(context.campaignId, codeCheck.value);
-        if (existingByCode === null) {
-          const activeList = context.activeScopedCodes.relationships.length > settings.Zero
-            ? context.activeScopedCodes.relationships.join(settings.CommaSpace)
-            : settings.NoneText;
+        const upperCode = typeof entry.code === types.String ? entry.code.trim().toUpperCase() : settings.EmptyText;
+        if (storeSettings.CodePatterns.relationship_facet.test(upperCode)) {
+          const facetCheck = this.#lookupFacetWithOwnerCheck(entry.code, context);
+          if (facetCheck.mainCastRejection !== null) {
+            mainCastRejections.push(Object.freeze({
+              path: opPath,
+              op: opName,
+              code: facetCheck.mainCastRejection.code,
+              from: facetCheck.mainCastRejection.from,
+            }));
+            continue;
+          }
+          if (facetCheck.error !== null) {
+            rejectedOps.push(Object.freeze({ path: opPath, reason: facetCheck.error }));
+            continue;
+          }
+          resolvedIdentifier = { code: facetCheck.facet.code };
+        } else if (storeSettings.CodePatterns.relationship_milestone.test(upperCode)) {
+          const milestoneCodeCheck = this.#validateCode(
+            entry.code,
+            storeSettings.CodePatterns.relationship_milestone,
+            settings.CodeLabels.RelationshipMilestone,
+          );
+          if (milestoneCodeCheck.error !== null) {
+            rejectedOps.push(Object.freeze({ path: opPath, reason: milestoneCodeCheck.error }));
+            continue;
+          }
+          const existingMilestone = this.#store.worldState.getMilestone(context.campaignId, milestoneCodeCheck.value);
+          if (existingMilestone === null) {
+            const activeMilestoneList = context.activeScopedCodes.relationshipMilestones.length > settings.Zero
+              ? context.activeScopedCodes.relationshipMilestones.join(settings.CommaSpace)
+              : settings.NoneText;
+            rejectedOps.push(Object.freeze({
+              path: opPath,
+              reason: `${messages.UnknownMilestoneCodePrefix}${milestoneCodeCheck.value}${messages.ActiveMilestoneCodesInfix}${activeMilestoneList}.`,
+            }));
+            continue;
+          }
+          const parentRel = this.#store.worldState.getRelationship(context.campaignId, existingMilestone.relationshipId);
+          if (
+            parentRel !== null &&
+            WorldStateEntityResolver.isMainCastOwner(
+              { kind: parentRel.fromKind, ref: parentRel.fromRef },
+              context.entityContext.characters,
+            )
+          ) {
+            mainCastRejections.push(Object.freeze({
+              path: opPath,
+              op: opName,
+              code: existingMilestone.code,
+              from: parentRel.fromLabel,
+            }));
+            continue;
+          }
+          resolvedIdentifier = { code: existingMilestone.code };
+        } else if (storeSettings.CodePatterns.relationship.test(upperCode)) {
+          const parentCheck = this.#resolveRelationParent(entry, context, pendingRelationPairs);
+          if (parentCheck.mainCastRejection !== null) {
+            mainCastRejections.push(Object.freeze({
+              path: opPath,
+              op: opName,
+              code: parentCheck.mainCastRejection.code,
+              from: parentCheck.mainCastRejection.from,
+            }));
+            continue;
+          }
+          if (parentCheck.error !== null) {
+            rejectedOps.push(Object.freeze({ path: opPath, reason: parentCheck.error }));
+            continue;
+          }
+          resolvedIdentifier = parentCheck.identifier;
+        } else {
           rejectedOps.push(Object.freeze({
             path: opPath,
-            reason: `${messages.UnknownRelationCodePrefix}${codeCheck.value}${messages.ActiveRelationCodesInfix}${activeList}.`,
+            reason: `${messages.InvalidCodeFormatPrefix}${settings.CodeLabels.RelationshipAny}${messages.InvalidCodeFormatSuffix}`,
           }));
           continue;
         }
-        resolvedIdentifier = { code: existingByCode.code };
       } else if (hasFrom && hasTo) {
-        const fromCheck = this.#validateRequiredString(entry.from, settings.FieldNames.From, storeSettings.MaxLabelLength);
-        if (fromCheck.error !== null) {
-          rejectedOps.push(Object.freeze({ path: opPath, reason: fromCheck.error }));
-          continue;
-        }
-        const toCheck = this.#validateRequiredString(entry.to, settings.FieldNames.To, storeSettings.MaxLabelLength);
-        if (toCheck.error !== null) {
-          rejectedOps.push(Object.freeze({ path: opPath, reason: toCheck.error }));
-          continue;
-        }
-        const fromEntity = this.#resolveEntityCanonical(fromCheck.value, context.entityContext, context.scribeState);
-        const toEntity = this.#resolveEntityCanonical(toCheck.value, context.entityContext, context.scribeState);
-        const pairKey = `${fromEntity.kind}${settings.Colon}${fromEntity.ref}${settings.PairArrow}${toEntity.kind}${settings.Colon}${toEntity.ref}`;
-        const existingByPair = this.#store.worldState.getRelationshipByPair(
-          context.campaignId,
-          fromEntity.kind,
-          fromEntity.ref,
-          toEntity.kind,
-          toEntity.ref,
-        );
-        if (existingByPair === null && !pendingRelationPairs.has(pairKey)) {
-          rejectedOps.push(Object.freeze({
+        const parentCheck = this.#resolveRelationParent(entry, context, pendingRelationPairs);
+        if (parentCheck.mainCastRejection !== null) {
+          mainCastRejections.push(Object.freeze({
             path: opPath,
-            reason: `${messages.UnknownRelationPairPrefix}${fromEntity.label}${settings.PairArrow}${toEntity.label}${messages.UnknownRelationPairSuffix}`,
+            op: opName,
+            code: parentCheck.mainCastRejection.code,
+            from: parentCheck.mainCastRejection.from,
           }));
           continue;
         }
-        resolvedIdentifier = existingByPair !== null
-          ? { code: existingByPair.code }
-          : { from: fromEntity.storeToken, to: toEntity.storeToken };
+        if (parentCheck.error !== null) {
+          rejectedOps.push(Object.freeze({ path: opPath, reason: parentCheck.error }));
+          continue;
+        }
+        resolvedIdentifier = parentCheck.identifier;
       } else {
         rejectedOps.push(Object.freeze({ path: opPath, reason: messages.MissingRelationTarget }));
         continue;
@@ -2096,7 +2596,10 @@ export class WorldStateExtractorService {
         }
         const revealTarget = targetCheck.value.toLowerCase() === storeSettings.PublicKeyword
           ? storeSettings.PublicKeyword
-          : this.#resolveEntityCanonical(targetCheck.value, context.entityContext, context.scribeState).storeToken;
+          : WorldStateRoster.resolveEntityCanonical(targetCheck.value, {
+              entityContext: context.entityContext,
+              state: context.scribeState,
+            }).storeToken;
         validOps.push(Object.freeze({
           turnSeq,
           delta: {
@@ -2155,8 +2658,14 @@ export class WorldStateExtractorService {
           rejectedOps.push(Object.freeze({ path: opPath, reason: hiddenCheck.error }));
           continue;
         }
-        const fromEntity = this.#resolveEntityCanonical(fromCheck.value, context.entityContext, context.scribeState);
-        const toEntity = this.#resolveEntityCanonical(toCheck.value, context.entityContext, context.scribeState);
+        const fromEntity = WorldStateRoster.resolveEntityCanonical(fromCheck.value, {
+          entityContext: context.entityContext,
+          state: context.scribeState,
+        });
+        const toEntity = WorldStateRoster.resolveEntityCanonical(toCheck.value, {
+          entityContext: context.entityContext,
+          state: context.scribeState,
+        });
         validOps.push(Object.freeze({
           turnSeq,
           delta: {
@@ -2275,7 +2784,10 @@ export class WorldStateExtractorService {
         }
         const revealTarget = targetCheck.value.toLowerCase() === storeSettings.PublicKeyword
           ? storeSettings.PublicKeyword
-          : this.#resolveEntityCanonical(targetCheck.value, context.entityContext, context.scribeState).storeToken;
+          : WorldStateRoster.resolveEntityCanonical(targetCheck.value, {
+              entityContext: context.entityContext,
+              state: context.scribeState,
+            }).storeToken;
         validOps.push(Object.freeze({
           turnSeq,
           delta: {
@@ -2310,7 +2822,190 @@ export class WorldStateExtractorService {
       parseError: null,
       validOps: Object.freeze(validOps),
       rejectedOps: Object.freeze(rejectedOps),
+      mainCastRejections: Object.freeze(mainCastRejections),
     });
+  }
+
+  /**
+   * @param {Record<string, unknown>} entry
+   * @param {{campaignId: string, entityContext: object, scribeState: object | null, activeScopedCodes: Readonly<{relationships: readonly string[]}>}} context
+   * @param {ReadonlySet<string>} pendingRelationPairs
+   * @returns {Readonly<{identifier: object | null, existingRel: object | null, mainCastRejection: {code: string | null, from: string | null} | null, error: string | null}>}
+   * @throws {TypeError | RangeError}
+   */
+  #resolveRelationParent(entry, context, pendingRelationPairs) {
+    const settings = WorldStateExtractorService.Settings;
+    const storeSettings = WorldStateStore.Settings;
+    const messages = settings.Messages;
+    const hasCode = entry.code !== undefined && entry.code !== null;
+    const hasFrom = entry.from !== undefined && entry.from !== null;
+    const hasTo = entry.to !== undefined && entry.to !== null;
+
+    if (hasCode) {
+      const codeCheck = this.#validateCode(
+        entry.code,
+        storeSettings.CodePatterns.relationship,
+        settings.CodeLabels.Relationship,
+      );
+      if (codeCheck.error !== null) {
+        return Object.freeze({ identifier: null, existingRel: null, mainCastRejection: null, error: codeCheck.error });
+      }
+      const existingByCode = this.#store.worldState.getRelationship(context.campaignId, codeCheck.value);
+      if (existingByCode === null) {
+        const activeList = context.activeScopedCodes.relationships.length > settings.Zero
+          ? context.activeScopedCodes.relationships.join(settings.CommaSpace)
+          : settings.NoneText;
+        return Object.freeze({
+          identifier: null,
+          existingRel: null,
+          mainCastRejection: null,
+          error: `${messages.UnknownRelationCodePrefix}${codeCheck.value}${messages.ActiveRelationCodesInfix}${activeList}.`,
+        });
+      }
+      if (
+        WorldStateEntityResolver.isMainCastOwner(
+          { kind: existingByCode.fromKind, ref: existingByCode.fromRef },
+          context.entityContext.characters,
+        )
+      ) {
+        return Object.freeze({
+          identifier: null,
+          existingRel: null,
+          mainCastRejection: { code: existingByCode.code, from: existingByCode.fromLabel },
+          error: null,
+        });
+      }
+      return Object.freeze({
+        identifier: { code: existingByCode.code },
+        existingRel: existingByCode,
+        mainCastRejection: null,
+        error: null,
+      });
+    }
+
+    if (hasFrom && hasTo) {
+      const fromCheck = this.#validateRequiredString(entry.from, settings.FieldNames.From, storeSettings.MaxLabelLength);
+      if (fromCheck.error !== null) {
+        return Object.freeze({ identifier: null, existingRel: null, mainCastRejection: null, error: fromCheck.error });
+      }
+      const toCheck = this.#validateRequiredString(entry.to, settings.FieldNames.To, storeSettings.MaxLabelLength);
+      if (toCheck.error !== null) {
+        return Object.freeze({ identifier: null, existingRel: null, mainCastRejection: null, error: toCheck.error });
+      }
+      const fromEntity = WorldStateRoster.resolveEntityCanonical(fromCheck.value, {
+        entityContext: context.entityContext,
+        state: context.scribeState,
+      });
+      if (WorldStateEntityResolver.isMainCastOwner(fromEntity, context.entityContext.characters)) {
+        return Object.freeze({
+          identifier: null,
+          existingRel: null,
+          mainCastRejection: { code: null, from: fromCheck.value },
+          error: null,
+        });
+      }
+      const toEntity = WorldStateRoster.resolveEntityCanonical(toCheck.value, {
+        entityContext: context.entityContext,
+        state: context.scribeState,
+      });
+      const pairKey = `${fromEntity.kind}${settings.Colon}${fromEntity.ref}${settings.PairArrow}${toEntity.kind}${settings.Colon}${toEntity.ref}`;
+      const existingByPair = this.#store.worldState.getRelationshipByPair(
+        context.campaignId,
+        fromEntity.kind,
+        fromEntity.ref,
+        toEntity.kind,
+        toEntity.ref,
+      );
+      if (existingByPair === null && !pendingRelationPairs.has(pairKey)) {
+        return Object.freeze({
+          identifier: null,
+          existingRel: null,
+          mainCastRejection: null,
+          error: `${messages.UnknownRelationPairPrefix}${fromEntity.label}${settings.PairArrow}${toEntity.label}${messages.UnknownRelationPairSuffix}`,
+        });
+      }
+      return Object.freeze({
+        identifier: existingByPair !== null
+          ? { code: existingByPair.code }
+          : { from: fromEntity.storeToken, to: toEntity.storeToken },
+        existingRel: existingByPair,
+        mainCastRejection: null,
+        error: null,
+      });
+    }
+
+    return Object.freeze({
+      identifier: null,
+      existingRel: null,
+      mainCastRejection: null,
+      error: messages.MissingRelationTarget,
+    });
+  }
+
+  /**
+   * @param {unknown} rawCode
+   * @param {{campaignId: string, entityContext: object, activeScopedCodes: Readonly<{relationshipFacets: readonly string[]}>}} context
+   * @returns {Readonly<{facet: object | null, mainCastRejection: {code: string, from: string} | null, error: string | null}>}
+   * @throws {TypeError | RangeError}
+   */
+  #lookupFacetWithOwnerCheck(rawCode, context) {
+    const settings = WorldStateExtractorService.Settings;
+    const storeSettings = WorldStateStore.Settings;
+    const messages = settings.Messages;
+    const codeCheck = this.#validateCode(
+      rawCode,
+      storeSettings.CodePatterns.relationship_facet,
+      settings.CodeLabels.RelationshipFacet,
+    );
+    if (codeCheck.error !== null) {
+      return Object.freeze({ facet: null, mainCastRejection: null, error: codeCheck.error });
+    }
+    const existingFacet = this.#store.worldState.getFacet(context.campaignId, codeCheck.value);
+    if (existingFacet === null) {
+      const activeFacetList = context.activeScopedCodes.relationshipFacets.length > settings.Zero
+        ? context.activeScopedCodes.relationshipFacets.join(settings.CommaSpace)
+        : settings.NoneText;
+      return Object.freeze({
+        facet: null,
+        mainCastRejection: null,
+        error: `${messages.UnknownFacetCodePrefix}${codeCheck.value}${messages.ActiveFacetCodesInfix}${activeFacetList}.`,
+      });
+    }
+    const parentRel = this.#store.worldState.getRelationship(context.campaignId, existingFacet.relationshipId);
+    if (
+      parentRel !== null &&
+      WorldStateEntityResolver.isMainCastOwner(
+        { kind: parentRel.fromKind, ref: parentRel.fromRef },
+        context.entityContext.characters,
+      )
+    ) {
+      return Object.freeze({
+        facet: null,
+        mainCastRejection: { code: existingFacet.code, from: parentRel.fromLabel },
+        error: null,
+      });
+    }
+    return Object.freeze({ facet: existingFacet, mainCastRejection: null, error: null });
+  }
+
+  /**
+   * @param {unknown} value
+   * @param {string} fieldName
+   * @returns {Readonly<{value: number | null, error: string | null}>}
+   */
+  #validateOptionalPositiveInt(value, fieldName) {
+    const settings = WorldStateExtractorService.Settings;
+    const messages = settings.Messages;
+    if (value === undefined || value === null) {
+      return Object.freeze({ value: null, error: null });
+    }
+    if (typeof value !== settings.Types.Number || !Number.isSafeInteger(value) || value < settings.One) {
+      return Object.freeze({
+        value: null,
+        error: `${messages.RequiredStringPrefix}${fieldName}${messages.InvalidPositiveIntSuffix}`,
+      });
+    }
+    return Object.freeze({ value, error: null });
   }
 
   /**
@@ -2350,14 +3045,18 @@ export class WorldStateExtractorService {
         continue;
       }
       let turnSeq = null;
-      if (context.requireTurnSeq) {
+      const hasOptionalTurnSeq = !context.requireTurnSeq && entry.turnSeq !== undefined && entry.turnSeq !== null;
+      if (context.requireTurnSeq || hasOptionalTurnSeq) {
         if (
           typeof entry.turnSeq !== settings.Types.Number ||
           !Number.isSafeInteger(entry.turnSeq) ||
           entry.turnSeq < settings.One ||
+          context.allowedTurnSeqs === null ||
           !context.allowedTurnSeqs.has(entry.turnSeq)
         ) {
-          const validSeqList = [...context.allowedTurnSeqs].sort((left, right) => left - right).join(settings.CommaSpace);
+          const validSeqList = context.allowedTurnSeqs !== null
+            ? [...context.allowedTurnSeqs].sort((left, right) => left - right).join(settings.CommaSpace)
+            : settings.NoneText;
           rejectedOps.push(Object.freeze({
             path: opPath,
             reason: `${messages.InvalidTurnSeqPrefix}${validSeqList}${messages.InvalidTurnSeqSuffix}`,
@@ -2383,38 +3082,6 @@ export class WorldStateExtractorService {
       });
     }
     return prepared;
-  }
-
-  /**
-   * @param {string} rawName
-   * @param {{characters: ReadonlyArray<object>, encounterNpcs: ReadonlyArray<object>, subjects: ReadonlyArray<object>}} entityContext
-   * @param {object | null} scribeState
-   * @returns {Readonly<{kind: string, ref: string, label: string, storeToken: string}>}
-   * @throws {TypeError | RangeError}
-   */
-  #resolveEntityCanonical(rawName, entityContext, scribeState) {
-    let resolved = WorldStateEntityResolver.resolveEntity(rawName, entityContext);
-    if (resolved.kind === EntityRefKind.Subject) {
-      const promoted = WorldStateRoster.resolveSubjectIdToEntityRef(resolved.ref, {
-        state: scribeState,
-        characters: entityContext.characters,
-        encounterNpcs: entityContext.encounterNpcs,
-        subjects: entityContext.subjects,
-      });
-      if (promoted.kind !== EntityRefKind.Subject) {
-        resolved = promoted;
-      }
-    }
-    const storeToken =
-      resolved.kind === EntityRefKind.Character || resolved.kind === EntityRefKind.Npc
-        ? resolved.ref
-        : resolved.label;
-    return Object.freeze({
-      kind: resolved.kind,
-      ref: resolved.ref,
-      label: resolved.label,
-      storeToken,
-    });
   }
 
   /**
@@ -2479,7 +3146,10 @@ export class WorldStateExtractorService {
           error: `${messages.HolderPrefixForbiddenPrefix}${cleanHolder}${messages.HolderPrefixForbiddenSuffix}`,
         });
       }
-      const resolvedEntity = this.#resolveEntityCanonical(cleanHolder, entityContext, scribeState);
+      const resolvedEntity = WorldStateRoster.resolveEntityCanonical(cleanHolder, {
+        entityContext,
+        state: scribeState,
+      });
       const mappedKind = resolvedEntity.kind === EntityRefKind.Character
         ? ItemHolderKind.Character
         : ItemHolderKind.Npc;
@@ -2525,7 +3195,10 @@ export class WorldStateExtractorService {
     if (containerCheck.error !== null) {
       return Object.freeze({ holder: null, error: containerCheck.error });
     }
-    const resolvedOwner = this.#resolveEntityCanonical(cleanHolder, entityContext, scribeState);
+    const resolvedOwner = WorldStateRoster.resolveEntityCanonical(cleanHolder, {
+      entityContext,
+      state: scribeState,
+    });
     const containerSlug = WorldStateEntityResolver.normalizeSlug(containerCheck.value);
     const safeContainerSlug = containerSlug.length > settings.Zero
       ? containerSlug

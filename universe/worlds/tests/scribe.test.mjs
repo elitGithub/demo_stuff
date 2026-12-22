@@ -43,6 +43,10 @@ import { ItemStatus } from '../src/store/enums/ItemStatus.mjs';
 import { PactStatus } from '../src/store/enums/PactStatus.mjs';
 import { ReasoningEffort } from '../src/store/enums/ReasoningEffort.mjs';
 import { RefusalPolicy } from '../src/store/enums/RefusalPolicy.mjs';
+import { RelationshipFacetKind } from '../src/store/enums/RelationshipFacetKind.mjs';
+import { RelationshipFacetStatus } from '../src/store/enums/RelationshipFacetStatus.mjs';
+import { RelationshipFacetStrength } from '../src/store/enums/RelationshipFacetStrength.mjs';
+import { RelationshipMilestoneWeight } from '../src/store/enums/RelationshipMilestoneWeight.mjs';
 import { RoundState } from '../src/store/enums/RoundState.mjs';
 import { SceneType } from '../src/store/enums/SceneType.mjs';
 import { SpeakerType } from '../src/store/enums/SpeakerType.mjs';
@@ -23285,6 +23289,111 @@ describe('PedantService.reassessTurnFindings marks a finding fixed by hand when 
       assertLeftOpen(world, reassess(world), filed);
       editBeatNamed(world, suite.MarekAlias, suite.AliasWalkOnEdit);
       assertFixed(world, reassess(world), filed);
+    } finally {
+      store.close();
+    }
+  });
+});
+
+const RP41_BRIDGE_TREE_SUITE = Object.freeze({
+  SuiteTitle: 'RP #41 Task 3: ScribeWorldStateBridge relationship tree rendering',
+  TestTreeEmission: 'emits R#, active RF# (omitting faded facets), and all core plus up to 5 recent notable RM# lines',
+  Bond: 'Reluctant allies sharing a watchtower.',
+  Temperature: 'tense after the bell rang',
+  ActiveFacetText: 'Respects her steady nerve during raids.',
+  FadedFacetText: 'Old suspicion that has since faded away.',
+  CoreSummary: 'She held the gate alone until relief arrived.',
+  NotableSummaryPrefix: 'Notable turning point #',
+  DayTwo: 2,
+  SceneThree: 3,
+  CoreTurnSeq: 10,
+  NotableCount: 7,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  NotableTurnOffset: 20,
+  FacetLinkPrefix: 'facet: ',
+  HiddenMarker: ' | hidden',
+  PinnedMarker: ' | pinned',
+});
+
+describe(RP41_BRIDGE_TREE_SUITE.SuiteTitle, () => {
+  it(RP41_BRIDGE_TREE_SUITE.TestTreeEmission, () => {
+    const suite = RP41_BRIDGE_TREE_SUITE;
+    const { store, campaign, rowan, vesper } = createBudgetCampaign();
+    try {
+      const relation = store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: rowan.id,
+        fromLabel: rowan.name,
+        toKind: EntityRefKind.Character,
+        toRef: vesper.id,
+        toLabel: vesper.name,
+        bond: suite.Bond,
+        temperature: suite.Temperature,
+        visibility: WorldStateVisibility.Public,
+      });
+      const activeFacet = store.worldState.createFacet(campaign.id, relation.id, {
+        kind: RelationshipFacetKind.Respects,
+        strength: RelationshipFacetStrength.Deep,
+        text: suite.ActiveFacetText,
+        visibility: WorldStateVisibility.Hidden,
+        pinned: true,
+      });
+      const fadedFacet = store.worldState.createFacet(campaign.id, relation.id, {
+        kind: RelationshipFacetKind.Distrusts,
+        strength: RelationshipFacetStrength.Faint,
+        text: suite.FadedFacetText,
+        status: RelationshipFacetStatus.Faded,
+        visibility: WorldStateVisibility.Public,
+      });
+      const coreMilestone = store.worldState.createMilestone(campaign.id, relation.id, {
+        facetId: activeFacet.id,
+        day: suite.DayTwo,
+        sceneNumber: suite.SceneThree,
+        turnSeq: suite.CoreTurnSeq,
+        summary: suite.CoreSummary,
+        weight: RelationshipMilestoneWeight.Core,
+        visibility: WorldStateVisibility.Hidden,
+      });
+      const notableMilestones = [];
+      for (let index = suite.One; index <= suite.NotableCount; index += suite.One) {
+        notableMilestones.push(
+          store.worldState.createMilestone(campaign.id, relation.id, {
+            day: suite.DayTwo,
+            sceneNumber: suite.SceneThree,
+            turnSeq: suite.NotableTurnOffset + index,
+            summary: `${suite.NotableSummaryPrefix}${index}`,
+            weight: RelationshipMilestoneWeight.Notable,
+            visibility: WorldStateVisibility.Public,
+          }),
+        );
+      }
+
+      const scopedText = ScribeWorldStateBridge.buildScopedWorldStateText({
+        store,
+        campaignId: campaign.id,
+        characters: [rowan, vesper],
+        transcriptText: rowan.name,
+      });
+
+      assert.equal(scopedText.includes(relation.code), true);
+      assert.equal(scopedText.includes(suite.Bond), true);
+      assert.equal(scopedText.includes(suite.Temperature), true);
+      assert.equal(scopedText.includes(activeFacet.code), true);
+      assert.equal(scopedText.includes(suite.ActiveFacetText), true);
+      assert.equal(scopedText.includes(`${activeFacet.code} | ${RelationshipFacetKind.Respects} (${RelationshipFacetStrength.Deep}) | ${suite.ActiveFacetText}${suite.HiddenMarker}${suite.PinnedMarker}`), true);
+      assert.equal(scopedText.includes(fadedFacet.code), false);
+      assert.equal(scopedText.includes(suite.FadedFacetText), false);
+      assert.equal(scopedText.includes(coreMilestone.code), true);
+      assert.equal(scopedText.includes(`${suite.FacetLinkPrefix}${activeFacet.code}`), true);
+
+      assert.equal(scopedText.includes(notableMilestones[suite.NotableCount - suite.One].code), true);
+      assert.equal(scopedText.includes(notableMilestones[suite.Two].code), true);
+      assert.equal(scopedText.includes(notableMilestones[suite.One].code), false);
+      assert.equal(scopedText.includes(`${suite.NotableSummaryPrefix}${suite.One}`), false);
+      assert.equal(scopedText.includes(`${suite.NotableSummaryPrefix}${suite.Two}`), false);
+      assert.equal(scopedText.includes(`${suite.NotableSummaryPrefix}${suite.Three}`), true);
     } finally {
       store.close();
     }

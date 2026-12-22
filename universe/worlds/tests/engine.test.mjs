@@ -63,6 +63,7 @@ import { CampaignRule } from '../src/store/CampaignRule.mjs';
 import { CharacterCard } from '../src/store/CharacterCard.mjs';
 import { ConflictError } from '../src/store/ConflictError.mjs';
 import { EncounterConfig } from '../src/store/EncounterConfig.mjs';
+import { WorldStateEntityResolver } from '../src/store/WorldStateEntityResolver.mjs';
 import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
 import { BusyLevel } from '../src/store/enums/BusyLevel.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
@@ -81,6 +82,10 @@ import { ProsePov } from '../src/store/enums/ProsePov.mjs';
 import { ProseTense } from '../src/store/enums/ProseTense.mjs';
 import { ReasoningEffort } from '../src/store/enums/ReasoningEffort.mjs';
 import { RefusalPolicy } from '../src/store/enums/RefusalPolicy.mjs';
+import { RelationshipFacetKind } from '../src/store/enums/RelationshipFacetKind.mjs';
+import { RelationshipFacetStatus } from '../src/store/enums/RelationshipFacetStatus.mjs';
+import { RelationshipFacetStrength } from '../src/store/enums/RelationshipFacetStrength.mjs';
+import { RelationshipMilestoneWeight } from '../src/store/enums/RelationshipMilestoneWeight.mjs';
 import { ReplyLength } from '../src/store/enums/ReplyLength.mjs';
 import { RoundCharacterState } from '../src/store/enums/RoundCharacterState.mjs';
 import { RoundState } from '../src/store/enums/RoundState.mjs';
@@ -15011,6 +15016,7 @@ const ROUND_REQUEST_SUITE = Object.freeze({
   IdentityBlock: '<identity>\nPersonality: Sharp-eyed quartermaster.\n</identity>',
   AuthorIntentBlock: '<author_intent>\nShe will come to trust Frost.\n</author_intent>',
   LorebookBlock: '<lorebook>\n[e1] Status: guarded\n[e2] Knows about Frost: wary of him\n[e3] Like: black tea\n</lorebook>',
+  RelationshipsEmptyBlock: '<relationships>\n(none)\n</relationships>',
   EarlierBlock: '<earlier>\nRevised, turns 1 to 3:\nLize counted the stores.\nFrost paid her.\n\nFrost hired a guide.\n</earlier>',
   PlainEarlierBlock: '<earlier>\nFrost hired a guide.\n</earlier>',
   WitnessedBlock: '<witnessed>\nFrost: Hello.\nLize: Hm.\n</witnessed>',
@@ -15020,7 +15026,7 @@ const ROUND_REQUEST_SUITE = Object.freeze({
   IdentityRule: 'Never restate <identity>. Never propose a change to name, appearance or way of speaking.',
   DraftCoreRule: 'Never propose a change to name or appearance.',
   OneLine: 'One entry is one short line of at most 500 characters, written as Lize sees it.',
-  AddShape: '<add kind="status|knowledge|want|belief|like|dislike|sexual_preference|trait|habit|ability|other" about="{person for relationship; optional topic or person for knowledge}">text</add>',
+  AddShape: '<add kind="status|knowledge|want|belief|like|dislike|sexual_preference|trait|habit|ability|other" about="{optional topic or person for knowledge; omit it for trait and want}">text</add>',
   DraftLine: "Lize's card is empty. Also draft it from <story_state>, <earlier> and <witnessed>:",
   FieldShape: '<field name="personalitySummary|traits|habits|behavior|likes|dislikes|sexualityOrientation|sexualityKinks|sexualityLikes|sexualityDislikes|speakingStyle|speakingQuirks|scenario">text</field>',
   Titles: Object.freeze({
@@ -15092,11 +15098,36 @@ describe('BrainRoundRequest', () => {
     assert.equal(
       result.messages[0].content,
       systemText(
-        [suite.Intro, suite.CampaignBlock, suite.IdentityBlock, suite.AuthorIntentBlock, suite.LorebookBlock],
         [
-          suite.SourcesAll, rule.revised(name), rule.authorIntent(name), rule.smallSteps(name),
-          rule.OnlyChanges, suite.IdentityRule, suite.OneLine, rule.mayBeWrong(name), rule.AnswerShape,
-          suite.AddShape, rule.ReplaceShape, rule.RetireShape, rule.NoneShape,
+          suite.Intro,
+          suite.CampaignBlock,
+          suite.IdentityBlock,
+          suite.AuthorIntentBlock,
+          suite.LorebookBlock,
+          suite.RelationshipsEmptyBlock,
+        ],
+        [
+          suite.SourcesAll,
+          rule.revised(name),
+          rule.authorIntent(name),
+          rule.smallSteps(name),
+          rule.NonObservationBoundary,
+          rule.AntiStaleWant,
+          rule.RelationshipContinuity,
+          rule.OnlyChanges,
+          suite.IdentityRule,
+          suite.OneLine,
+          rule.mayBeWrong(name),
+          rule.AnswerShape,
+          suite.AddShape,
+          rule.ReplaceShape,
+          rule.RetireShape,
+          rule.RelRootShape,
+          rule.RelFacetShape,
+          rule.RelFacetUpdateShape,
+          rule.RelFacetFadeShape,
+          rule.RelMilestoneShape,
+          rule.NoneShape,
         ],
       ),
     );
@@ -15117,10 +15148,24 @@ describe('BrainRoundRequest', () => {
     assert.equal(
       result.messages[0].content,
       systemText(
-        [suite.Intro],
+        [suite.Intro, suite.RelationshipsEmptyBlock],
         [
-          suite.SourcesWitnessed, rule.OnlyChanges, rule.NoCoreChange, suite.OneLine, rule.mayBeWrong(name),
-          rule.AnswerShape, suite.AddShape, rule.NoneShape,
+          suite.SourcesWitnessed,
+          rule.NonObservationBoundary,
+          rule.AntiStaleWant,
+          rule.RelationshipContinuity,
+          rule.OnlyChanges,
+          rule.NoCoreChange,
+          suite.OneLine,
+          rule.mayBeWrong(name),
+          rule.AnswerShape,
+          suite.AddShape,
+          rule.RelRootShape,
+          rule.RelFacetShape,
+          rule.RelFacetUpdateShape,
+          rule.RelFacetFadeShape,
+          rule.RelMilestoneShape,
+          rule.NoneShape,
         ],
       ),
     );
@@ -15149,11 +15194,37 @@ describe('BrainRoundRequest', () => {
     assert.equal(
       result.messages[0].content,
       systemText(
-        [suite.Intro, suite.CampaignBlock, suite.AuthorIntentBlock, suite.LorebookBlock],
         [
-          suite.SourcesAll, rule.revised(name), rule.authorIntent(name), rule.smallSteps(name), rule.OnlyChanges,
-          suite.DraftCoreRule, suite.OneLine, rule.mayBeWrong(name), rule.AnswerShape, suite.AddShape,
-          rule.ReplaceShape, rule.RetireShape, rule.NoneShape, suite.DraftLine, suite.FieldShape,
+          suite.Intro,
+          suite.CampaignBlock,
+          suite.AuthorIntentBlock,
+          suite.LorebookBlock,
+          suite.RelationshipsEmptyBlock,
+        ],
+        [
+          suite.SourcesAll,
+          rule.revised(name),
+          rule.authorIntent(name),
+          rule.smallSteps(name),
+          rule.NonObservationBoundary,
+          rule.AntiStaleWant,
+          rule.RelationshipContinuity,
+          rule.OnlyChanges,
+          suite.DraftCoreRule,
+          suite.OneLine,
+          rule.mayBeWrong(name),
+          rule.AnswerShape,
+          suite.AddShape,
+          rule.ReplaceShape,
+          rule.RetireShape,
+          rule.RelRootShape,
+          rule.RelFacetShape,
+          rule.RelFacetUpdateShape,
+          rule.RelFacetFadeShape,
+          rule.RelMilestoneShape,
+          rule.NoneShape,
+          suite.DraftLine,
+          suite.FieldShape,
         ],
       ),
     );
@@ -16097,6 +16168,17 @@ function runLines(firstSeq, lastSeq) {
 
 /**
  * @param {number} firstSeq
+ * @param {number} lastSeq
+ * @returns {string}
+ */
+function runRoundLines(firstSeq, lastSeq) {
+  return seqRange(firstSeq, lastSeq - firstSeq + RUN_SUITE.One)
+    .map((seq) => lineOfTurn(runTurnText(seq), seq))
+    .join(HistoryWindow.Settings.LineSeparator);
+}
+
+/**
+ * @param {number} firstSeq
  * @param {number} count
  * @returns {{fromSeq: number, toSeq: number, turnCount: number}}
  */
@@ -16421,10 +16503,15 @@ function seqOfLine(line) {
 
 /**
  * @param {string} text
+ * @param {number | null} [seq]
  * @returns {string}
  */
-function lineOfTurn(text) {
-  return `${RUN_SUITE.SpeakerName}${HistoryWindow.Settings.SpeakerSeparator}${text}`;
+function lineOfTurn(text, seq = null) {
+  const baseLine = `${RUN_SUITE.SpeakerName}${HistoryWindow.Settings.SpeakerSeparator}${text}`;
+  if (seq === null) {
+    return baseLine;
+  }
+  return `${BrainRoundService.Settings.TurnSeqOpen}${seq}${BrainRoundService.Settings.TurnSeqClose}${baseLine}`;
 }
 
 /**
@@ -16617,7 +16704,7 @@ async function rerunAfterStoppedSummaries(limit) {
       kept.map((summary) => summary.text).join(settings.SectionSeparator),
     );
     const keptEnd = kept.at(suite.Last).toSeq;
-    assert.equal(tagBody(rerunCalls[suite.First], settings.Tag.Witnessed), runLines(keptEnd + suite.One, played.lastSeq));
+    assert.equal(tagBody(rerunCalls[suite.First], settings.Tag.Witnessed), runRoundLines(keptEnd + suite.One, played.lastSeq));
     outcome = { row: latestRow(context, lize.id), played, kept };
   });
   return outcome;
@@ -16700,7 +16787,7 @@ describe('BrainRoundService run', () => {
       assert.ok(firstAt >= suite.None);
       assert.ok(firstAt < secondAt);
       const witnessed = TagReader.read(request, BrainRoundRequest.Settings.Tag.Witnessed)[suite.First].body.trim();
-      assert.equal(witnessed, runLines(newer.lastSeq - suite.Limit + suite.One, newer.lastSeq));
+      assert.equal(witnessed, runRoundLines(newer.lastSeq - suite.Limit + suite.One, newer.lastSeq));
       for (const call of context.calls) {
         assert.equal(
           call.payload.max_tokens,
@@ -16724,8 +16811,8 @@ describe('BrainRoundService run', () => {
       const witnessedUsedTokens = roundTokens(context, context.lize, brainBudget, {
         witnessed: BrainRoundService.Settings.MeasureText,
       });
-      const fitting = brainBudget.estimate(runLines(newer.lastSeq - suite.SmallModelTurns + suite.One, newer.lastSeq));
-      const oneMore = brainBudget.estimate(runLines(newer.lastSeq - suite.SmallModelTurns, newer.lastSeq));
+      const fitting = brainBudget.estimate(runRoundLines(newer.lastSeq - suite.SmallModelTurns + suite.One, newer.lastSeq));
+      const oneMore = brainBudget.estimate(runRoundLines(newer.lastSeq - suite.SmallModelTurns, newer.lastSeq));
       assert.ok(oneMore > fitting);
       contextLengths[suite.BrainModel] = witnessedUsedTokens + fitting + BRAIN_ROUND_REPLY_RESERVE;
       await runRound(context);
@@ -16742,7 +16829,7 @@ describe('BrainRoundService run', () => {
       const witnessedLines = witnessedBody.split(HistoryWindow.Settings.LineSeparator);
       assert.equal(row.read_from_seq, seqOfLine(witnessedLines[suite.First]));
       assert.equal(row.read_to_seq, seqOfLine(witnessedLines.at(suite.Last)));
-      assert.equal(witnessedBody, runLines(row.read_from_seq, row.read_to_seq));
+      assert.equal(witnessedBody, runRoundLines(row.read_from_seq, row.read_to_seq));
     });
   });
 
@@ -17443,7 +17530,7 @@ describe('BrainRoundService run', () => {
       playTurns(context, { count: suite.One, witnessIds: [lize.id], textFor: () => giantText });
       playTurns(context, { count: suite.One, witnessIds: [viola.id] });
       const unlimited = unlimitedBudget(context, suite.BrainModel);
-      const giantTokens = unlimited.estimate(lineOfTurn(giantText));
+      const giantTokens = unlimited.estimate(lineOfTurn(giantText, giantSeq));
       const mandatoryTokens = roundTokens(context, lize, unlimited);
       const witnessedUsedTokens = roundTokens(context, lize, unlimited, {
         witnessed: BrainRoundService.Settings.MeasureText,
@@ -17521,7 +17608,7 @@ describe('BrainRoundService run', () => {
         kept.map((summary) => summary.text).join(settings.SectionSeparator),
       );
       const keptEnd = kept.at(suite.Last).toSeq;
-      assert.equal(tagBody(rerunCalls[suite.First], settings.Tag.Witnessed), runLines(keptEnd + suite.One, played.lastSeq));
+      assert.equal(tagBody(rerunCalls[suite.First], settings.Tag.Witnessed), runRoundLines(keptEnd + suite.One, played.lastSeq));
       const row = latestRow(context, lize.id);
       assert.equal(row.state, RoundCharacterState.Done);
       assert.equal(row.read_turns, played.lastSeq - keptEnd);
@@ -17805,7 +17892,7 @@ describe('BrainRoundService run', () => {
       await runRound(context);
       const newer = playTurns(context, { count: suite.SecondRoundTurns, witnessIds: [lize.id] });
       const unlimited = unlimitedBudget(context, suite.BrainModel);
-      const limitedTurns = unlimited.estimate(runLines(newer.lastSeq - suite.Limit + suite.One, newer.lastSeq));
+      const limitedTurns = unlimited.estimate(runRoundLines(newer.lastSeq - suite.Limit + suite.One, newer.lastSeq));
       const mandatoryTokens = roundTokens(context, lize, unlimited);
       const witnessedUsedTokens = roundTokens(context, lize, unlimited, {
         witnessed: BrainRoundService.Settings.MeasureText,
@@ -17828,7 +17915,7 @@ describe('BrainRoundService run', () => {
     });
 
     const narrowContexts = {};
-    const narrowHandlers = [answerNone(), answerSummary(suite.Summary.First), answerNone()];
+    const narrowHandlers = [answerNone(), answerSummary(suite.Summary.LongOne), answerNone()];
     await withRunWorld({ handlers: narrowHandlers, contextLengths: narrowContexts }, async (context) => {
       const { lize } = context;
       playTurns(context, { count: suite.FirstRoundTurns, witnessIds: [lize.id] });
@@ -17841,9 +17928,9 @@ describe('BrainRoundService run', () => {
         witnessIds: [lize.id],
         textFor: (seq) => (seq === longSeq ? longText : runTurnText(seq)),
       });
-      const oldestShort = lineOfTurn(runTurnText(longSeq - suite.One));
-      const longLine = lineOfTurn(longText);
-      const newestLine = lineOfTurn(runTurnText(played.lastSeq));
+      const oldestShort = lineOfTurn(runTurnText(longSeq - suite.One), longSeq - suite.One);
+      const longLine = lineOfTurn(longText, longSeq);
+      const newestLine = lineOfTurn(runTurnText(played.lastSeq), played.lastSeq);
       const lineSeparator = HistoryWindow.Settings.LineSeparator;
       const unlimited = unlimitedBudget(context, suite.BrainModel);
       const witnessedUsedTokens = roundTokens(context, lize, unlimited, {
@@ -17851,13 +17938,13 @@ describe('BrainRoundService run', () => {
       });
       const threeTokens = unlimited.estimate([oldestShort, longLine, newestLine].join(lineSeparator));
       const limitTokens = witnessedUsedTokens + threeTokens;
-      const olderLine = lineOfTurn(runTurnText(longSeq - suite.Two));
+      const olderLine = lineOfTurn(runTurnText(longSeq - suite.Two), longSeq - suite.Two);
       assert.ok(unlimited.estimate([olderLine, oldestShort, longLine, newestLine].join(lineSeparator)) > threeTokens);
       const summaryRange = seqSpan(firstSeq, suite.OtherTurns);
       const earlier = [{
         fromSeq: summaryRange.fromSeq,
         toSeq: summaryRange.toSeq,
-        text: suite.Summary.First,
+        text: suite.Summary.LongOne,
         revised: false,
       }];
       assert.ok(roundTokens(context, lize, unlimited, { earlier, witnessed: newestLine }) <= limitTokens);
@@ -17869,7 +17956,7 @@ describe('BrainRoundService run', () => {
       narrowContexts[suite.BrainModel] = limitTokens + BRAIN_ROUND_REPLY_RESERVE;
       await runRound(context);
       const request = context.calls.at(suite.Last);
-      assert.equal(tagBody(request, settings.Tag.Earlier), suite.Summary.First);
+      assert.equal(tagBody(request, settings.Tag.Earlier), suite.Summary.LongOne);
       assert.equal(tagBody(request, settings.Tag.Witnessed), newestLine);
       const row = latestRow(context, lize.id);
       assert.equal(row.read_from_seq, played.lastSeq);
@@ -17965,7 +18052,7 @@ describe('BrainRoundService run', () => {
     await withRunWorld({ handlers: [], contextLengths }, async (context) => {
       const { lize } = context;
       const played = playTurns(context, { count: suite.FewNewTurns, witnessIds: [lize.id] });
-      const newestLine = lineOfTurn(runTurnText(played.lastSeq));
+      const newestLine = lineOfTurn(runTurnText(played.lastSeq), played.lastSeq);
       const unlimited = unlimitedBudget(context, suite.BrainModel);
       const turnTokens = unlimited.estimate(newestLine);
       const mandatoryTokens = roundTokens(context, lize, unlimited);
@@ -17999,7 +18086,7 @@ describe('BrainRoundService run', () => {
     await withRunWorld({ handlers: [], contextLengths }, async (context) => {
       const { lize } = context;
       const played = playTurns(context, { count: suite.FewNewTurns, witnessIds: [lize.id] });
-      const newestLine = lineOfTurn(runTurnText(played.lastSeq));
+      const newestLine = lineOfTurn(runTurnText(played.lastSeq), played.lastSeq);
       const unlimited = unlimitedBudget(context, suite.BrainModel);
       const turnTokens = unlimited.estimate(newestLine);
       const mandatoryTokens = roundTokens(context, lize, unlimited);
@@ -30802,5 +30889,1091 @@ describe('TurnEngine.editTurn returns the turn with the findings the edit fixed 
         );
       }
     });
+  });
+});
+
+const RP41_TASK3_SUITE = Object.freeze({
+  SuiteTitle: 'RP #41 Task 3: BrainRound relationship producers, own thoughts, GF-04 rules & Main Cast ownership',
+  TestMainCastOwnerAndListAll: 'WorldStateEntityResolver.isMainCastOwner and WorldStateStore.listAllOutgoingRelationships enforce contracts and pagination',
+  TestThoughts309AndSummaryIsolation: 'forwards own saved thoughts (#309) and [#seq] to BrainRoundRequest while isolating other characters thoughts and stripping both from BrainSummaryRequest',
+  TestPrompt208AndTreeRendering: 'includes GF-04 rules, strips player ((...)) thoughts, and renders relationships with active facets and capped notable milestones',
+  TestAnswerReadBreakingCases: 'BrainRoundAnswer.read validates all 5 rel_* tags, rejects cross-character/pinned/faded/invalid/conflicting mutations, maps turn seqs, and preserves bond on temperature-only updates',
+  TestEndToEndAutoAndManual: 'BrainRoundService.run persists all 5 rel_* actions in autoApply and manual review modes with brain_proposals.kind === null and preserves bond on temperature-only update',
+  TestFixRoundArchivedAndScribeAkaResolution: 'BrainRoundService resolves archived characters and Scribe subject akas canonically while blocking pinned root overwrites and self-targeting via aka',
+  TestFixRoundDeletedRootRecreatedPinnedAndFadedFacetUpdate: 'SqliteStore cleanly refuses pending rel_root after delete or pinned recreation and refuses rel_facet_update on faded facets while BrainRoundAnswer keeps non-empty rootText when clearing temperature',
+  TestFixRoundEarlierAndStaleSummaryTurnCitation: 'BrainRoundService resolves earlier and stale-summary turn citations against full witnessed turnMetaBySeq and stamps omitted turns with defaultTurnMeta',
+  TestFixRoundDedupAndNoOpRelRoot: 'BrainRoundAnswer.read drops no-op rel_root restatements and deduplicates rel_facet and rel_milestone tags within the round and against existing state',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Four: 4,
+  Five: 5,
+  Six: 6,
+  Seven: 7,
+  Ten: 10,
+  ExpectedDroppedCount: 18,
+  TurnSeq308: 308,
+  TurnSeq309: 309,
+  TurnSeqUnknown: 999,
+  DayThree: 3,
+  SceneFour: 4,
+  TotalPaginatedRelations: 205,
+  BogusKey: 'bogusKey',
+  MemoryDb: ':memory:',
+  TargetPrefix: 'Target ',
+  TargetSlugPrefix: 'target-',
+  BondPrefix: 'Standing bond #',
+  SummaryText: 'Lysandra exchanged words with Frost by the dock.',
+  LysandraThought309: 'I do not know what to do with a compliment that is not a bargaining chip',
+  LysandraReply309: 'You say that easily enough.',
+  ViolaThought309: 'Viola secretly plans to slip out the side door.',
+  ViolaReply309: 'I will check the lanterns.',
+  PlayerCompliment309: 'You held the whole pier together tonight, Lysandra.',
+  PlayerWithPrivate208: 'Keep watch on the quay. ((I suspect the ledger was forged last week.))',
+  PlayerPrivateSecret208: 'I suspect the ledger was forged last week.',
+  PlayerSpoken208: 'Keep watch on the quay.',
+  PrivateThoughtMarker: '[private thought: ',
+  CloseBracket: ']',
+  TurnPrefix309: '[#309] ',
+  TurnPrefix1: '[#1] ',
+  CastFixture: Object.freeze({
+    FrostId: 'char-frost',
+    FrostSlug: 'frost-owner',
+    FrostName: 'Frost',
+    FrostAlias: 'Greywolf',
+    LysandraId: 'char-lysandra',
+    LysandraSlug: 'lysandra-owner',
+    LysandraName: 'Lysandra',
+    KiraSlug: 'kira-owner',
+    KiraName: 'Kira',
+    ColletteSlug: 'collette-owner',
+    ColletteName: 'Collette',
+    ViolaId: 'char-viola',
+    ViolaSlug: 'viola',
+    ViolaName: 'Viola',
+    NpcRole: 'Harbor clerk',
+  }),
+  RelIdMain: 'rel-main-1',
+  RelCodeMain: 'R1',
+  RelIdPinned: 'rel-pinned-1',
+  RelCodePinned: 'R2',
+  FacetIdActive: 'facet-active-1',
+  FacetCodeActive: 'RF1',
+  FacetIdFaded: 'facet-faded-1',
+  FacetCodeFaded: 'RF2',
+  FacetIdPinned: 'facet-pinned-1',
+  FacetCodePinned: 'RF3',
+  FacetCodeForeign: 'RF99',
+  FacetIdSecond: 'facet-active-2',
+  FacetCodeSecond: 'RF4',
+  BondFrost: 'Guarded ally who keeps her promises.',
+  TempFrost: 'unsettled by his honesty',
+  TempFrostUpdated: 'warmed but wary after the dockside praise',
+  FacetActiveText: 'Respects how calmly he handles pressure.',
+  FacetUpdatedText: 'Trusts his word even when the room turns hostile.',
+  FacetFadedText: 'Suspected he was working for the guild.',
+  FacetPinnedText: 'Swore never to owe him a blood debt.',
+  FacetSecondText: 'Fears letting her guard drop too far.',
+  CoreMilestoneSummary: 'He defended her before the council without asking a price.',
+  NotableMilestonePrefix: 'Small turning point #',
+  NewTargetName: 'Dockmaster Vorn',
+  NewTargetHandle: 'dockmaster-vorn',
+  NewTargetBond: 'Treats him as a useful harbor contact.',
+  NewTargetTemp: 'businesslike',
+  NewTargetFacetText: 'Respects his sharp ledger memory.',
+  NewTargetMilestoneSummary: 'He cleared the manifest without raising a fuss.',
+  BadEnumValue: 'obsession',
+  BadStrengthValue: 'extreme',
+  BadWeightValue: 'minor',
+  BadVisibilityValue: 'secret',
+  PunctuationTarget: '---!!!',
+  HonorificOnlyTarget: '-san',
+  EmptyText: '',
+  CampaignTitle: 'Harbor Watch',
+  CampaignPremise: 'A storm-lit port full of debts.',
+  CampaignStyle: 'Grounded and tense.',
+  SqlProposalKinds: 'SELECT action, kind, entry_id, field FROM brain_proposals WHERE character_id = ? ORDER BY created_at ASC, id ASC',
+  SqlUpdateTurnSeq: 'UPDATE turns SET seq = ? WHERE id = ?',
+  FixRound: Object.freeze({
+    FrostSubjectAka: 'The Pale Captain',
+    LysandraSubjectAka: 'The Silver Lady',
+    KiraPinnedBond: 'Remembers Kira as a fallen shield-sister.',
+    KiraAttemptedBond: 'Should not overwrite pinned archived root.',
+    KiraMilestoneSummary: 'Found Kira old signet tucked inside the harbor chest.',
+    FrostAkaMilestoneSummary: 'Spoke quietly with the Pale Captain under the jetty.',
+    SelfAkaBond: 'Should be dropped as self-target via Scribe aka.',
+    ViolaInitialBond: 'Wary rival across the guild hall.',
+    ViolaInitialTemp: 'cool and clipped',
+    ViolaUpdatedTemp: 'sharper after the council vote',
+    ViolaRecreatedPinnedBond: 'Recreated and pinned standing truce with Viola.',
+    EarlierTurnSeq: 2,
+    EarlierMilestoneSummary: 'Remembered how he stood his ground during the earlier wharf dispute.',
+    LatestMilestoneSummary: 'Noticed his quieter tone in the latest exchange.',
+    ExistingMilestoneSummary: 'He shared the harbor key at the breakwater.',
+    NewUniqueFacetText: 'Quietly admires his refusal to blink under pressure.',
+    NewUniqueMilestoneSummary: 'He backed her claim before the dock wardens.',
+    ExpectedDedupDropped: 6,
+  }),
+});
+
+describe(RP41_TASK3_SUITE.SuiteTitle, () => {
+  const taskSuite = RP41_TASK3_SUITE;
+  const castFixture = taskSuite.CastFixture;
+
+  it(taskSuite.TestMainCastOwnerAndListAll, () => {
+    const store = new SqliteStore(taskSuite.MemoryDb);
+    try {
+      const campaign = store.createCampaign({
+        title: taskSuite.CampaignTitle,
+        premise: taskSuite.CampaignPremise,
+        styleNotes: taskSuite.CampaignStyle,
+      });
+      const player = store.createCharacter(campaign.id, {
+        slug: castFixture.FrostSlug,
+        name: castFixture.FrostName,
+        tier: CharacterTier.Main,
+        isPlayer: true,
+        avatarToken: AvatarToken.Slate,
+      });
+      const mainActive = store.createCharacter(campaign.id, {
+        slug: castFixture.LysandraSlug,
+        name: castFixture.LysandraName,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Rose,
+      });
+      const mainArchived = store.createCharacter(campaign.id, {
+        slug: castFixture.KiraSlug,
+        name: castFixture.KiraName,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Plum,
+      });
+      store.updateCharacter(campaign.id, mainArchived.id, { archived: true });
+      const archivedRecord = store.getCharacter(campaign.id, mainArchived.id);
+      const recurring = store.createCharacter(campaign.id, {
+        slug: castFixture.ColletteSlug,
+        name: castFixture.ColletteName,
+        tier: CharacterTier.Recurring,
+        avatarToken: AvatarToken.Amber,
+      });
+      const characters = [player, mainActive, archivedRecord, recurring];
+
+      assert.equal(
+        WorldStateEntityResolver.isMainCastOwner({ kind: EntityRefKind.Character, ref: mainActive.id }, characters),
+        true,
+      );
+      assert.equal(
+        WorldStateEntityResolver.isMainCastOwner({ kind: EntityRefKind.Character, ref: player.id }, characters),
+        false,
+      );
+      assert.equal(
+        WorldStateEntityResolver.isMainCastOwner({ kind: EntityRefKind.Character, ref: archivedRecord.id }, characters),
+        false,
+      );
+      assert.equal(
+        WorldStateEntityResolver.isMainCastOwner({ kind: EntityRefKind.Character, ref: recurring.id }, characters),
+        false,
+      );
+      assert.equal(
+        WorldStateEntityResolver.isMainCastOwner({ kind: EntityRefKind.Npc, ref: taskSuite.NewTargetHandle }, characters),
+        false,
+      );
+      assert.throws(() => WorldStateEntityResolver.isMainCastOwner(null, characters), TypeError);
+      assert.throws(
+        () => WorldStateEntityResolver.isMainCastOwner({ kind: EntityRefKind.Character, ref: mainActive.id }, null),
+        TypeError,
+      );
+
+      for (let index = taskSuite.One; index <= taskSuite.TotalPaginatedRelations; index += taskSuite.One) {
+        store.worldState.upsertRelationship(campaign.id, {
+          fromKind: EntityRefKind.Character,
+          fromRef: mainActive.id,
+          fromLabel: mainActive.name,
+          toKind: EntityRefKind.Subject,
+          toRef: `${taskSuite.TargetSlugPrefix}${index}`,
+          toLabel: `${taskSuite.TargetPrefix}${index}`,
+          bond: `${taskSuite.BondPrefix}${index}`,
+        });
+      }
+      const allOutgoing = store.worldState.listAllOutgoingRelationships(campaign.id, mainActive.id, {
+        includeFaded: true,
+      });
+      assert.equal(allOutgoing.length, taskSuite.TotalPaginatedRelations);
+      assert.throws(
+        () => store.worldState.listAllOutgoingRelationships(campaign.id, mainActive.id, {
+          [taskSuite.BogusKey]: true,
+        }),
+        TypeError,
+      );
+    } finally {
+      store.close();
+    }
+  });
+
+  it(taskSuite.TestThoughts309AndSummaryIsolation, async () => {
+    const handlers = [
+      answerNone(),
+      answerSummary(taskSuite.SummaryText),
+      answerNone(),
+    ];
+    await withRunWorld({ handlers }, async (context) => {
+      const { store, campaign, frost, lize, viola } = context;
+      store.updateSettings({ brainRoundTurns: SqliteStore.Settings.BrainRoundTurnsMin });
+      playTurns(context, { count: taskSuite.One, witnessIds: [lize.id, viola.id] });
+      await runRound(context, { characterIds: [lize.id] });
+
+      store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: taskSuite.PlayerCompliment309,
+          sceneNumber: taskSuite.SceneFour,
+          witnessIds: [frost.id, lize.id, viola.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: frost.id,
+          speakerName: frost.name,
+          text: taskSuite.PlayerCompliment309,
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: taskSuite.LysandraReply309,
+          sceneNumber: taskSuite.SceneFour,
+          witnessIds: [frost.id, lize.id, viola.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: lize.id,
+            speakerName: lize.name,
+            text: taskSuite.LysandraReply309,
+            witnessIds: [frost.id, lize.id, viola.id],
+            mindPacket: { thoughts: taskSuite.LysandraThought309, next: null },
+          },
+          {
+            speakerType: SpeakerType.Character,
+            characterId: viola.id,
+            speakerName: viola.name,
+            text: taskSuite.ViolaReply309,
+            witnessIds: [frost.id, lize.id, viola.id],
+            mindPacket: { thoughts: taskSuite.ViolaThought309, next: null },
+          },
+        ],
+        nextSceneState: {
+          ...store.getCampaign(campaign.id).sceneState,
+          sceneNumber: taskSuite.SceneFour,
+          day: taskSuite.DayThree,
+        },
+      });
+      playTurns(context, { count: SqliteStore.Settings.BrainRoundTurnsMin - taskSuite.Two, witnessIds: [lize.id, viola.id] });
+      const secondNew = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: taskSuite.PlayerCompliment309,
+          sceneNumber: taskSuite.SceneFour,
+          witnessIds: [frost.id, lize.id, viola.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: frost.id,
+          speakerName: frost.name,
+          text: taskSuite.PlayerCompliment309,
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: taskSuite.LysandraReply309,
+          sceneNumber: taskSuite.SceneFour,
+          witnessIds: [frost.id, lize.id, viola.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: lize.id,
+            speakerName: lize.name,
+            text: taskSuite.LysandraReply309,
+            witnessIds: [frost.id, lize.id, viola.id],
+            mindPacket: { thoughts: taskSuite.LysandraThought309, next: null },
+          },
+          {
+            speakerType: SpeakerType.Character,
+            characterId: viola.id,
+            speakerName: viola.name,
+            text: taskSuite.ViolaReply309,
+            witnessIds: [frost.id, lize.id, viola.id],
+            mindPacket: { thoughts: taskSuite.ViolaThought309, next: null },
+          },
+        ],
+        nextSceneState: {
+          ...store.getCampaign(campaign.id).sceneState,
+          sceneNumber: taskSuite.SceneFour,
+          day: taskSuite.DayThree,
+        },
+      });
+
+      const rawDb = new DatabaseSync(context.dbPath);
+      try {
+        rawDb.prepare(taskSuite.SqlUpdateTurnSeq).run(taskSuite.TurnSeq309, secondNew.assistantTurn.id);
+      } finally {
+        rawDb.close();
+      }
+
+      await runRound(context, { characterIds: [lize.id] });
+      assert.equal(context.calls.length, taskSuite.Three);
+
+      const summaryCallUser = userContent(context.calls[taskSuite.One]);
+      assert.equal(summaryCallUser.includes(taskSuite.TurnPrefix1), false);
+      assert.equal(summaryCallUser.includes(taskSuite.PrivateThoughtMarker), false);
+      assert.equal(summaryCallUser.includes(taskSuite.LysandraThought309), false);
+      assert.equal(summaryCallUser.includes(taskSuite.ViolaThought309), false);
+
+      const roundCallWitnessed = tagBody(context.calls[taskSuite.Two], BrainRoundRequest.Settings.Tag.Witnessed);
+      assert.equal(roundCallWitnessed.includes(taskSuite.TurnPrefix309), true);
+      assert.equal(
+        roundCallWitnessed.includes(`${taskSuite.PrivateThoughtMarker}${taskSuite.LysandraThought309}${taskSuite.CloseBracket}`),
+        true,
+      );
+      assert.equal(roundCallWitnessed.includes(taskSuite.ViolaThought309), false);
+    });
+  });
+
+  it(taskSuite.TestPrompt208AndTreeRendering, async () => {
+    await withRunWorld({ handlers: [answerNone()] }, async (context) => {
+      const { store, campaign, frost, lize } = context;
+      const relation = store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: lize.id,
+        fromLabel: lize.name,
+        toKind: EntityRefKind.Character,
+        toRef: frost.id,
+        toLabel: frost.name,
+        bond: taskSuite.BondFrost,
+        temperature: taskSuite.TempFrost,
+        visibility: WorldStateVisibility.Hidden,
+      });
+      const activeFacet = store.worldState.createFacet(campaign.id, relation.id, {
+        kind: RelationshipFacetKind.Respects,
+        strength: RelationshipFacetStrength.Steady,
+        text: taskSuite.FacetActiveText,
+        visibility: WorldStateVisibility.Hidden,
+      });
+      const fadedFacet = store.worldState.createFacet(campaign.id, relation.id, {
+        kind: RelationshipFacetKind.Distrusts,
+        strength: RelationshipFacetStrength.Faint,
+        text: taskSuite.FacetFadedText,
+        status: RelationshipFacetStatus.Faded,
+        visibility: WorldStateVisibility.Hidden,
+      });
+      const coreMilestone = store.worldState.createMilestone(campaign.id, relation.id, {
+        facetId: activeFacet.id,
+        day: taskSuite.DayThree,
+        sceneNumber: taskSuite.SceneFour,
+        turnSeq: taskSuite.Ten,
+        summary: taskSuite.CoreMilestoneSummary,
+        weight: RelationshipMilestoneWeight.Core,
+        visibility: WorldStateVisibility.Hidden,
+      });
+      for (let index = taskSuite.One; index <= taskSuite.Seven; index += taskSuite.One) {
+        store.worldState.createMilestone(campaign.id, relation.id, {
+          day: taskSuite.DayThree,
+          sceneNumber: taskSuite.SceneFour,
+          turnSeq: taskSuite.Ten + index,
+          summary: `${taskSuite.NotableMilestonePrefix}${index}`,
+          weight: RelationshipMilestoneWeight.Notable,
+          visibility: WorldStateVisibility.Hidden,
+        });
+      }
+
+      store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: taskSuite.PlayerWithPrivate208,
+          sceneNumber: taskSuite.One,
+          witnessIds: [frost.id, lize.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: frost.id,
+          speakerName: frost.name,
+          text: taskSuite.PlayerWithPrivate208,
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: taskSuite.LysandraReply309,
+          sceneNumber: taskSuite.One,
+          witnessIds: [frost.id, lize.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: lize.id,
+            speakerName: lize.name,
+            text: taskSuite.LysandraReply309,
+            witnessIds: [frost.id, lize.id],
+          },
+        ],
+        nextSceneState: store.getCampaign(campaign.id).sceneState,
+      });
+
+      await runRound(context, { characterIds: [lize.id] });
+      const systemPrompt = context.calls[taskSuite.Zero].payload.messages[taskSuite.Zero].content;
+      const userPrompt = userContent(context.calls[taskSuite.Zero]);
+
+      assert.equal(systemPrompt.includes(BrainRoundRequest.Settings.Rule.NonObservationBoundary), true);
+      assert.equal(systemPrompt.includes(BrainRoundRequest.Settings.Rule.AntiStaleWant), true);
+      assert.equal(systemPrompt.includes(relation.code), true);
+      assert.equal(systemPrompt.includes(activeFacet.code), true);
+      assert.equal(systemPrompt.includes(fadedFacet.code), false);
+      assert.equal(systemPrompt.includes(coreMilestone.code), true);
+      assert.equal(systemPrompt.includes(`${taskSuite.NotableMilestonePrefix}${taskSuite.Seven}`), true);
+      assert.equal(systemPrompt.includes(`${taskSuite.NotableMilestonePrefix}${taskSuite.Three}`), true);
+      assert.equal(systemPrompt.includes(`${taskSuite.NotableMilestonePrefix}${taskSuite.Two}`), false);
+
+      assert.equal(userPrompt.includes(taskSuite.PlayerSpoken208), true);
+      assert.equal(userPrompt.includes(taskSuite.PlayerPrivateSecret208), false);
+    });
+  });
+
+  it(taskSuite.TestAnswerReadBreakingCases, () => {
+    const cast = Object.freeze([
+      Object.freeze({
+        id: castFixture.LysandraId,
+        name: castFixture.LysandraName,
+        slug: castFixture.LysandraSlug,
+        aliases: Object.freeze([]),
+        archived: false,
+      }),
+      Object.freeze({
+        id: castFixture.FrostId,
+        name: castFixture.FrostName,
+        slug: castFixture.FrostSlug,
+        aliases: Object.freeze([castFixture.FrostAlias]),
+        archived: false,
+      }),
+      Object.freeze({
+        id: castFixture.ViolaId,
+        name: castFixture.ViolaName,
+        slug: castFixture.ViolaSlug,
+        aliases: Object.freeze([]),
+        archived: false,
+      }),
+    ]);
+    const entityContext = Object.freeze({
+      characters: cast,
+      encounterNpcs: Object.freeze([
+        Object.freeze({ handle: taskSuite.NewTargetHandle, name: taskSuite.NewTargetName }),
+      ]),
+      subjects: Object.freeze([]),
+    });
+    const relationshipTrees = Object.freeze([
+      Object.freeze({
+        id: taskSuite.RelIdMain,
+        code: taskSuite.RelCodeMain,
+        toKind: EntityRefKind.Character,
+        toRef: castFixture.FrostId,
+        toLabel: castFixture.FrostName,
+        bond: taskSuite.BondFrost,
+        temperature: taskSuite.TempFrost,
+        visibility: WorldStateVisibility.Hidden,
+        pinned: false,
+        facets: Object.freeze([
+          Object.freeze({
+            id: taskSuite.FacetIdActive,
+            code: taskSuite.FacetCodeActive,
+            kind: RelationshipFacetKind.Respects,
+            strength: RelationshipFacetStrength.Steady,
+            status: RelationshipFacetStatus.Active,
+            text: taskSuite.FacetActiveText,
+            visibility: WorldStateVisibility.Hidden,
+            pinned: false,
+          }),
+          Object.freeze({
+            id: taskSuite.FacetIdFaded,
+            code: taskSuite.FacetCodeFaded,
+            kind: RelationshipFacetKind.Distrusts,
+            strength: RelationshipFacetStrength.Faint,
+            status: RelationshipFacetStatus.Faded,
+            text: taskSuite.FacetFadedText,
+            visibility: WorldStateVisibility.Hidden,
+            pinned: false,
+          }),
+          Object.freeze({
+            id: taskSuite.FacetIdPinned,
+            code: taskSuite.FacetCodePinned,
+            kind: RelationshipFacetKind.Protects,
+            strength: RelationshipFacetStrength.Deep,
+            status: RelationshipFacetStatus.Active,
+            text: taskSuite.FacetPinnedText,
+            visibility: WorldStateVisibility.Hidden,
+            pinned: true,
+          }),
+          Object.freeze({
+            id: taskSuite.FacetIdSecond,
+            code: taskSuite.FacetCodeSecond,
+            kind: RelationshipFacetKind.Fears,
+            strength: RelationshipFacetStrength.Faint,
+            status: RelationshipFacetStatus.Active,
+            text: taskSuite.FacetSecondText,
+            visibility: WorldStateVisibility.Hidden,
+            pinned: false,
+          }),
+        ]),
+        milestones: Object.freeze([]),
+      }),
+      Object.freeze({
+        id: taskSuite.RelIdPinned,
+        code: taskSuite.RelCodePinned,
+        toKind: EntityRefKind.Character,
+        toRef: castFixture.ViolaId,
+        toLabel: castFixture.ViolaName,
+        bond: taskSuite.BondFrost,
+        temperature: taskSuite.EmptyText,
+        visibility: WorldStateVisibility.Public,
+        pinned: true,
+        facets: Object.freeze([]),
+        milestones: Object.freeze([]),
+      }),
+    ]);
+    const turnMetaBySeq = new Map([
+      [
+        taskSuite.TurnSeq308,
+        Object.freeze({ day: taskSuite.DayThree, sceneNumber: taskSuite.SceneFour, turnSeq: taskSuite.TurnSeq308 }),
+      ],
+      [
+        taskSuite.TurnSeq309,
+        Object.freeze({ day: taskSuite.DayThree, sceneNumber: taskSuite.SceneFour, turnSeq: taskSuite.TurnSeq309 }),
+      ],
+    ]);
+
+    const answerText = [
+      `<rel_root to="${castFixture.FrostName}" temperature="${taskSuite.TempFrostUpdated}"/>`,
+      `<rel_root to="${taskSuite.NewTargetName}" temperature="${taskSuite.NewTargetTemp}">${taskSuite.NewTargetBond}</rel_root>`,
+      `<rel_root to="${taskSuite.NewTargetName}">${taskSuite.BondFrost}</rel_root>`,
+      `<rel_root to="${castFixture.ViolaName}">${taskSuite.BondFrost}</rel_root>`,
+      `<rel_root to="${castFixture.LysandraName}">${taskSuite.BondFrost}</rel_root>`,
+      `<rel_root to="${taskSuite.PunctuationTarget}">${taskSuite.BondFrost}</rel_root>`,
+      `<rel_root to="${taskSuite.HonorificOnlyTarget}">${taskSuite.BondFrost}</rel_root>`,
+      `<rel_facet to="${taskSuite.NewTargetName}" kind="${RelationshipFacetKind.Respects}" strength="${RelationshipFacetStrength.Steady}">${taskSuite.NewTargetFacetText}</rel_facet>`,
+      `<rel_facet to="${taskSuite.NewTargetName}" kind="${taskSuite.BadEnumValue}" strength="${RelationshipFacetStrength.Steady}">${taskSuite.NewTargetFacetText}</rel_facet>`,
+      `<rel_facet to="${taskSuite.NewTargetName}" kind="${RelationshipFacetKind.Likes}" strength="${taskSuite.BadStrengthValue}">${taskSuite.NewTargetFacetText}</rel_facet>`,
+      `<rel_facet to="${taskSuite.NewTargetName}" kind="${RelationshipFacetKind.Likes}" strength="${RelationshipFacetStrength.Faint}" visibility="${taskSuite.BadVisibilityValue}">${taskSuite.NewTargetFacetText}</rel_facet>`,
+      `<rel_facet_update id="${taskSuite.FacetCodeActive}" kind="${RelationshipFacetKind.Trusts}" strength="${RelationshipFacetStrength.Deep}">${taskSuite.FacetUpdatedText}</rel_facet_update>`,
+      `<rel_facet_fade id="${taskSuite.FacetCodeActive}" />`,
+      `<rel_facet_fade id="${taskSuite.FacetCodeSecond}"></rel_facet_fade>`,
+      `<rel_facet_update id="${taskSuite.FacetCodeForeign}">${taskSuite.FacetUpdatedText}</rel_facet_update>`,
+      `<rel_facet_fade id="${taskSuite.FacetCodeForeign}" />`,
+      `<rel_facet_update id="${taskSuite.FacetCodePinned}">${taskSuite.FacetUpdatedText}</rel_facet_update>`,
+      `<rel_facet_fade id="${taskSuite.FacetCodePinned}" />`,
+      `<rel_facet_update id="${taskSuite.FacetCodeFaded}">${taskSuite.FacetUpdatedText}</rel_facet_update>`,
+      `<rel_facet_fade id="${taskSuite.FacetCodeFaded}" />`,
+      `<rel_milestone to="${castFixture.FrostName}" weight="${RelationshipMilestoneWeight.Core}" facet="${taskSuite.FacetCodeActive}" turn="${taskSuite.TurnSeq308}">${taskSuite.CoreMilestoneSummary}</rel_milestone>`,
+      `<rel_milestone to="${taskSuite.NewTargetName}" weight="${RelationshipMilestoneWeight.Notable}">${taskSuite.NewTargetMilestoneSummary}</rel_milestone>`,
+      `<rel_milestone to="${castFixture.FrostName}" weight="${RelationshipMilestoneWeight.Core}" facet="${taskSuite.FacetCodeForeign}">${taskSuite.CoreMilestoneSummary}</rel_milestone>`,
+      `<rel_milestone to="${castFixture.FrostName}" weight="${taskSuite.BadWeightValue}">${taskSuite.CoreMilestoneSummary}</rel_milestone>`,
+      `<rel_milestone to="${castFixture.FrostName}" weight="${RelationshipMilestoneWeight.Notable}" turn="${taskSuite.TurnSeqUnknown}">${taskSuite.CoreMilestoneSummary}</rel_milestone>`,
+    ].join(HistoryWindow.Settings.LineSeparator);
+
+    const parsed = BrainRoundAnswer.read({
+      text: answerText,
+      aliases: new Map(),
+      entries: [],
+      draft: false,
+      cast,
+      characterId: castFixture.LysandraId,
+      relationshipTrees,
+      entityContext,
+      turnMetaBySeq,
+    });
+
+    assert.equal(parsed.proposals.length, taskSuite.Seven);
+    assert.equal(parsed.droppedTags, taskSuite.ExpectedDroppedCount);
+    for (const proposal of parsed.proposals) {
+      assert.equal(proposal.kind, null);
+      assert.equal(proposal.entryId, null);
+      assert.equal(proposal.field, null);
+    }
+
+    assert.equal(parsed.proposals[taskSuite.Zero].action, ProposalAction.RelRoot);
+    assert.equal(parsed.proposals[taskSuite.Zero].payload.bond, undefined);
+    assert.equal(parsed.proposals[taskSuite.Zero].payload.temperature, taskSuite.TempFrostUpdated);
+    assert.equal(parsed.proposals[taskSuite.Zero].payload.visibility, undefined);
+
+    assert.equal(parsed.proposals[taskSuite.One].action, ProposalAction.RelRoot);
+    assert.equal(parsed.proposals[taskSuite.One].payload.toKind, EntityRefKind.Npc);
+    assert.equal(parsed.proposals[taskSuite.One].payload.toRef, taskSuite.NewTargetHandle);
+    assert.equal(parsed.proposals[taskSuite.One].payload.bond, taskSuite.NewTargetBond);
+
+    assert.equal(parsed.proposals[taskSuite.Two].action, ProposalAction.RelFacetAdd);
+    assert.equal(parsed.proposals[taskSuite.Two].payload.visibility, WorldStateVisibility.Hidden);
+
+    assert.equal(parsed.proposals[taskSuite.Three].action, ProposalAction.RelFacetUpdate);
+    assert.equal(parsed.proposals[taskSuite.Three].payload.facetId, taskSuite.FacetIdActive);
+    assert.equal(parsed.proposals[taskSuite.Three].payload.kind, RelationshipFacetKind.Trusts);
+    assert.equal(parsed.proposals[taskSuite.Three].payload.strength, RelationshipFacetStrength.Deep);
+
+    assert.equal(parsed.proposals[taskSuite.Four].action, ProposalAction.RelFacetFade);
+    assert.equal(parsed.proposals[taskSuite.Four].payload.facetId, taskSuite.FacetIdSecond);
+    assert.equal(parsed.proposals[taskSuite.Four].text, null);
+
+    assert.equal(parsed.proposals[taskSuite.Five].action, ProposalAction.RelMilestone);
+    assert.equal(parsed.proposals[taskSuite.Five].payload.facetId, taskSuite.FacetIdActive);
+    assert.equal(parsed.proposals[taskSuite.Five].payload.turnSeq, taskSuite.TurnSeq308);
+    assert.equal(parsed.proposals[taskSuite.Five].payload.day, taskSuite.DayThree);
+    assert.equal(parsed.proposals[taskSuite.Five].payload.sceneNumber, taskSuite.SceneFour);
+
+    assert.equal(parsed.proposals[taskSuite.Six].action, ProposalAction.RelMilestone);
+    assert.equal(parsed.proposals[taskSuite.Six].payload.turnSeq, taskSuite.TurnSeq309);
+  });
+
+  it(taskSuite.TestEndToEndAutoAndManual, async () => {
+    /**
+     * @param {string} existingFacetCode
+     * @param {string} fadeFacetCode
+     * @returns {string}
+     */
+    const buildRoundReply = (existingFacetCode, fadeFacetCode) => [
+      `<rel_root to="${castFixture.FrostName}" temperature="${taskSuite.TempFrostUpdated}"/>`,
+      `<rel_root to="${taskSuite.NewTargetName}" temperature="${taskSuite.NewTargetTemp}">${taskSuite.NewTargetBond}</rel_root>`,
+      `<rel_facet to="${taskSuite.NewTargetName}" kind="${RelationshipFacetKind.Respects}" strength="${RelationshipFacetStrength.Steady}">${taskSuite.NewTargetFacetText}</rel_facet>`,
+      `<rel_facet_update id="${existingFacetCode}" kind="${RelationshipFacetKind.Trusts}" strength="${RelationshipFacetStrength.Deep}">${taskSuite.FacetUpdatedText}</rel_facet_update>`,
+      `<rel_facet_fade id="${fadeFacetCode}"/>`,
+      `<rel_milestone to="${taskSuite.NewTargetName}" weight="${RelationshipMilestoneWeight.Core}">${taskSuite.NewTargetMilestoneSummary}</rel_milestone>`,
+    ].join(HistoryWindow.Settings.LineSeparator);
+
+    for (const autoApply of [true, false]) {
+      const handlerEntry = { text: taskSuite.EmptyText };
+      await withRunWorld({ handlers: [handlerEntry] }, async (context) => {
+        const { store, campaign, frost, lize } = context;
+        store.createEncounterNpc(campaign.id, {
+          handle: taskSuite.NewTargetHandle,
+          name: taskSuite.NewTargetName,
+          role: castFixture.NpcRole,
+          presence: EncounterNpcPresence.Active,
+        });
+        const existingRel = store.worldState.upsertRelationship(campaign.id, {
+          fromKind: EntityRefKind.Character,
+          fromRef: lize.id,
+          fromLabel: lize.name,
+          toKind: EntityRefKind.Character,
+          toRef: frost.id,
+          toLabel: frost.name,
+          bond: taskSuite.BondFrost,
+          temperature: taskSuite.TempFrost,
+          visibility: WorldStateVisibility.Hidden,
+        });
+        const existingFacet = store.worldState.createFacet(campaign.id, existingRel.id, {
+          kind: RelationshipFacetKind.Respects,
+          strength: RelationshipFacetStrength.Steady,
+          text: taskSuite.FacetActiveText,
+          visibility: WorldStateVisibility.Hidden,
+        });
+        const fadeFacet = store.worldState.createFacet(campaign.id, existingRel.id, {
+          kind: RelationshipFacetKind.Fears,
+          strength: RelationshipFacetStrength.Faint,
+          text: taskSuite.FacetSecondText,
+          visibility: WorldStateVisibility.Hidden,
+        });
+        handlerEntry.text = buildRoundReply(existingFacet.code, fadeFacet.code);
+        playTurns(context, { count: taskSuite.Two, witnessIds: [lize.id] });
+
+        const outcome = await context.service.run({
+          campaignId: campaign.id,
+          characterIds: [lize.id],
+          autoApply,
+        });
+        assert.equal(outcome.state, RoundState.Done);
+
+        const rawProposals = readRaw(context, taskSuite.SqlProposalKinds, lize.id);
+        assert.equal(rawProposals.length, taskSuite.Six);
+        for (const proposalRow of rawProposals) {
+          assert.equal(proposalRow.kind, null);
+          assert.equal(proposalRow.entry_id, null);
+          assert.equal(proposalRow.field, null);
+        }
+
+        if (!autoApply) {
+          assert.equal(outcome.pending, taskSuite.Six);
+          const pending = store.listPendingBrainProposals(campaign.id).items;
+          const acceptOutcome = store.acceptAllBrainProposals(campaign.id, {
+            proposalIds: pending.map((item) => item.id),
+          });
+          assert.equal(acceptOutcome.accepted, taskSuite.Six);
+          assert.equal(acceptOutcome.skipped, taskSuite.Zero);
+        } else {
+          assert.equal(outcome.pending, taskSuite.Zero);
+        }
+
+        const updatedFrostRel = store.worldState.getRelationship(campaign.id, existingRel.id);
+        assert.equal(updatedFrostRel.bond, taskSuite.BondFrost);
+        assert.equal(updatedFrostRel.temperature, taskSuite.TempFrostUpdated);
+        const updatedFacet = updatedFrostRel.facets.find((facet) => facet.id === existingFacet.id);
+        assert.equal(updatedFacet.kind, RelationshipFacetKind.Trusts);
+        assert.equal(updatedFacet.strength, RelationshipFacetStrength.Deep);
+        assert.equal(updatedFacet.text, taskSuite.FacetUpdatedText);
+        const faded = updatedFrostRel.facets.find((facet) => facet.id === fadeFacet.id);
+        assert.equal(faded.status, RelationshipFacetStatus.Faded);
+
+        const createdNpcRel = store.worldState.getRelationshipByPair(
+          campaign.id,
+          EntityRefKind.Character,
+          lize.id,
+          EntityRefKind.Npc,
+          taskSuite.NewTargetHandle,
+        );
+        assert.notEqual(createdNpcRel, null);
+        assert.equal(createdNpcRel.bond, taskSuite.NewTargetBond);
+        assert.equal(createdNpcRel.temperature, taskSuite.NewTargetTemp);
+        assert.equal(createdNpcRel.facets.length, taskSuite.One);
+        assert.equal(createdNpcRel.facets[taskSuite.Zero].text, taskSuite.NewTargetFacetText);
+        assert.equal(createdNpcRel.milestones.length, taskSuite.One);
+        assert.equal(createdNpcRel.milestones[taskSuite.Zero].summary, taskSuite.NewTargetMilestoneSummary);
+      });
+    }
+  });
+
+  it(taskSuite.TestFixRoundArchivedAndScribeAkaResolution, async () => {
+    const fix = taskSuite.FixRound;
+    const roundReply = [
+      `<rel_root to="${castFixture.KiraName}">${fix.KiraAttemptedBond}</rel_root>`,
+      `<rel_milestone to="${castFixture.KiraName}" weight="${RelationshipMilestoneWeight.Core}">${fix.KiraMilestoneSummary}</rel_milestone>`,
+      `<rel_milestone to="${fix.FrostSubjectAka}" weight="${RelationshipMilestoneWeight.Notable}">${fix.FrostAkaMilestoneSummary}</rel_milestone>`,
+      `<rel_root to="${fix.LysandraSubjectAka}">${fix.SelfAkaBond}</rel_root>`,
+    ].join(HistoryWindow.Settings.LineSeparator);
+
+    await withRunWorld({ handlers: [{ text: roundReply }] }, async (context) => {
+      const { store, campaign, frost, lize, kira } = context;
+      store.updateCharacter(campaign.id, kira.id, { archived: true });
+
+      const bookLog = ScribeLogCore.create();
+      const emptyState = ScribeReplay.run(bookLog, []);
+      ScribeLogCore.syncCharacterSubject(bookLog, emptyState, {
+        subjectId: frost.scribeSubjectId,
+        name: frost.name,
+        aliases: [fix.FrostSubjectAka],
+      });
+      const stateAfterFrost = ScribeReplay.run(bookLog, []);
+      ScribeLogCore.syncCharacterSubject(bookLog, stateAfterFrost, {
+        subjectId: lize.scribeSubjectId,
+        name: lize.name,
+        aliases: [fix.LysandraSubjectAka],
+      });
+      store.saveScribeBook(campaign.id, {
+        bookJson: JSON.stringify(bookLog),
+        lastTurnSeq: taskSuite.Zero,
+        dirty: false,
+      });
+
+      const kiraRel = store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: lize.id,
+        fromLabel: lize.name,
+        toKind: EntityRefKind.Character,
+        toRef: kira.id,
+        toLabel: kira.name,
+        bond: fix.KiraPinnedBond,
+        pinned: true,
+        visibility: WorldStateVisibility.Hidden,
+      });
+      const frostRel = store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: lize.id,
+        fromLabel: lize.name,
+        toKind: EntityRefKind.Character,
+        toRef: frost.id,
+        toLabel: frost.name,
+        bond: taskSuite.BondFrost,
+        visibility: WorldStateVisibility.Hidden,
+      });
+
+      playTurns(context, { count: taskSuite.One, witnessIds: [lize.id] });
+      const outcome = await context.service.run({
+        campaignId: campaign.id,
+        characterIds: [lize.id],
+        autoApply: true,
+      });
+      assert.equal(outcome.state, RoundState.Done);
+
+      const allOutgoing = store.worldState.listAllOutgoingRelationships(campaign.id, lize.id, {
+        includeFaded: true,
+      });
+      assert.equal(allOutgoing.length, taskSuite.Two);
+
+      const updatedKiraRel = store.worldState.getRelationship(campaign.id, kiraRel.id);
+      assert.equal(updatedKiraRel.bond, fix.KiraPinnedBond);
+      assert.equal(updatedKiraRel.milestones.length, taskSuite.One);
+      assert.equal(updatedKiraRel.milestones[taskSuite.Zero].summary, fix.KiraMilestoneSummary);
+
+      const updatedFrostRel = store.worldState.getRelationship(campaign.id, frostRel.id);
+      assert.equal(updatedFrostRel.milestones.length, taskSuite.One);
+      assert.equal(updatedFrostRel.milestones[taskSuite.Zero].summary, fix.FrostAkaMilestoneSummary);
+    });
+  });
+
+  it(taskSuite.TestFixRoundDeletedRootRecreatedPinnedAndFadedFacetUpdate, async () => {
+    const fix = taskSuite.FixRound;
+    const handlerEntry = { text: taskSuite.EmptyText };
+    await withRunWorld({ handlers: [handlerEntry] }, async (context) => {
+      const { store, campaign, frost, lize, viola } = context;
+      const frostRel = store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: lize.id,
+        fromLabel: lize.name,
+        toKind: EntityRefKind.Character,
+        toRef: frost.id,
+        toLabel: frost.name,
+        bond: taskSuite.BondFrost,
+        temperature: taskSuite.TempFrost,
+        visibility: WorldStateVisibility.Hidden,
+      });
+      const frostFacet = store.worldState.createFacet(campaign.id, frostRel.id, {
+        kind: RelationshipFacetKind.Respects,
+        strength: RelationshipFacetStrength.Steady,
+        text: taskSuite.FacetActiveText,
+        visibility: WorldStateVisibility.Hidden,
+      });
+      const violaRel = store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: lize.id,
+        fromLabel: lize.name,
+        toKind: EntityRefKind.Character,
+        toRef: viola.id,
+        toLabel: viola.name,
+        bond: fix.ViolaInitialBond,
+        temperature: fix.ViolaInitialTemp,
+        visibility: WorldStateVisibility.Hidden,
+      });
+
+      handlerEntry.text = [
+        `<rel_root to="${frost.name}" temperature=""/>`,
+        `<rel_facet_update id="${frostFacet.code}" strength="${RelationshipFacetStrength.Deep}">${taskSuite.FacetUpdatedText}</rel_facet_update>`,
+        `<rel_root to="${viola.name}" temperature="${fix.ViolaUpdatedTemp}"/>`,
+      ].join(HistoryWindow.Settings.LineSeparator);
+
+      playTurns(context, { count: taskSuite.One, witnessIds: [lize.id] });
+      const outcome = await context.service.run({
+        campaignId: campaign.id,
+        characterIds: [lize.id],
+        autoApply: false,
+      });
+      assert.equal(outcome.pending, taskSuite.Three);
+
+      const initialPending = store.listPendingBrainProposals(campaign.id).items;
+      const frostRootProposal = initialPending.find(
+        (item) => item.action === ProposalAction.RelRoot && item.aboutName === frost.name,
+      );
+      const frostFacetProposal = initialPending.find(
+        (item) => item.action === ProposalAction.RelFacetUpdate,
+      );
+      const violaRootProposal = initialPending.find(
+        (item) => item.action === ProposalAction.RelRoot && item.aboutName === viola.name,
+      );
+      assert.equal(frostRootProposal.text, taskSuite.BondFrost);
+
+      store.worldState.fadeFacet(campaign.id, frostFacet.id);
+      const pendingAfterFade = store.listPendingBrainProposals(campaign.id).items;
+      const fadedProposalView = pendingAfterFade.find((item) => item.id === frostFacetProposal.id);
+      assert.equal(fadedProposalView.refusal, SqliteStore.Settings.BrainMessages.FacetAlreadyFaded);
+      assert.throws(
+        () => store.acceptBrainProposal(campaign.id, frostFacetProposal.id),
+        (error) =>
+          error instanceof ConflictError &&
+          error.message === SqliteStore.Settings.BrainMessages.FacetAlreadyFaded,
+      );
+
+      store.worldState.deleteRelationship(campaign.id, frostRel.id);
+      const pendingAfterDelete = store.listPendingBrainProposals(campaign.id).items;
+      const deletedRootView = pendingAfterDelete.find((item) => item.id === frostRootProposal.id);
+      assert.equal(deletedRootView.refusal, SqliteStore.Settings.BrainMessages.RelationshipMissing);
+      assert.throws(
+        () => store.acceptBrainProposal(campaign.id, frostRootProposal.id),
+        (error) =>
+          error instanceof ConflictError &&
+          error.message === SqliteStore.Settings.BrainMessages.RelationshipMissing,
+      );
+
+      store.worldState.deleteRelationship(campaign.id, violaRel.id);
+      const recreatedPinnedViola = store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: lize.id,
+        fromLabel: lize.name,
+        toKind: EntityRefKind.Character,
+        toRef: viola.id,
+        toLabel: viola.name,
+        bond: fix.ViolaRecreatedPinnedBond,
+        pinned: true,
+        visibility: WorldStateVisibility.Hidden,
+      });
+
+      const pendingAfterRecreate = store.listPendingBrainProposals(campaign.id).items;
+      const pinnedViolaView = pendingAfterRecreate.find((item) => item.id === violaRootProposal.id);
+      assert.equal(pinnedViolaView.refusal, SqliteStore.Settings.BrainMessages.RelationshipPinned);
+
+      const batchOutcome = store.acceptAllBrainProposals(campaign.id, {
+        proposalIds: [frostRootProposal.id, frostFacetProposal.id, violaRootProposal.id],
+      });
+      assert.equal(batchOutcome.accepted, taskSuite.Zero);
+      assert.equal(batchOutcome.skipped, taskSuite.Three);
+      assert.equal(
+        store.worldState.getRelationshipByPair(
+          campaign.id,
+          EntityRefKind.Character,
+          lize.id,
+          EntityRefKind.Character,
+          frost.id,
+        ),
+        null,
+      );
+      assert.equal(
+        store.worldState.getRelationship(campaign.id, recreatedPinnedViola.id).bond,
+        fix.ViolaRecreatedPinnedBond,
+      );
+    });
+  });
+
+  it(taskSuite.TestFixRoundEarlierAndStaleSummaryTurnCitation, async () => {
+    const fix = taskSuite.FixRound;
+    const handlers = [
+      answerNone(),
+      answerSummary(taskSuite.SummaryText),
+      {
+        text: [
+          `<rel_milestone to="${castFixture.FrostName}" weight="${RelationshipMilestoneWeight.Core}" turn="${fix.EarlierTurnSeq}">${fix.EarlierMilestoneSummary}</rel_milestone>`,
+          `<rel_milestone to="${castFixture.FrostName}" weight="${RelationshipMilestoneWeight.Notable}">${fix.LatestMilestoneSummary}</rel_milestone>`,
+        ].join(HistoryWindow.Settings.LineSeparator),
+      },
+    ];
+    await withRunWorld({ handlers }, async (context) => {
+      const { store, campaign, frost, lize } = context;
+      store.updateSettings({ brainRoundTurns: SqliteStore.Settings.BrainRoundTurnsMin });
+      const frostRel = store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: lize.id,
+        fromLabel: lize.name,
+        toKind: EntityRefKind.Character,
+        toRef: frost.id,
+        toLabel: frost.name,
+        bond: taskSuite.BondFrost,
+        visibility: WorldStateVisibility.Hidden,
+      });
+
+      playTurns(context, { count: taskSuite.One, witnessIds: [lize.id] });
+      await runRound(context, { characterIds: [lize.id] });
+      playTurns(context, { count: SqliteStore.Settings.BrainRoundTurnsMin + taskSuite.One, witnessIds: [lize.id] });
+
+      const outcome = await context.service.run({
+        campaignId: campaign.id,
+        characterIds: [lize.id],
+        autoApply: true,
+      });
+      assert.equal(outcome.state, RoundState.Done);
+
+      const updatedRel = store.worldState.getRelationship(campaign.id, frostRel.id);
+      const earlierMilestone = updatedRel.milestones.find(
+        (milestone) => milestone.summary === fix.EarlierMilestoneSummary,
+      );
+      const latestMilestone = updatedRel.milestones.find(
+        (milestone) => milestone.summary === fix.LatestMilestoneSummary,
+      );
+      assert.notEqual(earlierMilestone, undefined);
+      assert.equal(earlierMilestone.turnSeq, fix.EarlierTurnSeq);
+      assert.notEqual(latestMilestone, undefined);
+      assert.equal(latestMilestone.turnSeq > fix.EarlierTurnSeq, true);
+    });
+  });
+
+  it(taskSuite.TestFixRoundDedupAndNoOpRelRoot, () => {
+    const fix = taskSuite.FixRound;
+    const cast = Object.freeze([
+      Object.freeze({
+        id: castFixture.LysandraId,
+        name: castFixture.LysandraName,
+        slug: castFixture.LysandraSlug,
+        aliases: Object.freeze([]),
+        archived: false,
+      }),
+      Object.freeze({
+        id: castFixture.FrostId,
+        name: castFixture.FrostName,
+        slug: castFixture.FrostSlug,
+        aliases: Object.freeze([]),
+        archived: false,
+      }),
+    ]);
+    const relationshipTrees = Object.freeze([
+      Object.freeze({
+        id: taskSuite.RelIdMain,
+        code: taskSuite.RelCodeMain,
+        toKind: EntityRefKind.Character,
+        toRef: castFixture.FrostId,
+        toLabel: castFixture.FrostName,
+        bond: taskSuite.BondFrost,
+        temperature: taskSuite.TempFrost,
+        visibility: WorldStateVisibility.Hidden,
+        pinned: false,
+        facets: Object.freeze([
+          Object.freeze({
+            id: taskSuite.FacetIdActive,
+            code: taskSuite.FacetCodeActive,
+            kind: RelationshipFacetKind.Respects,
+            strength: RelationshipFacetStrength.Steady,
+            status: RelationshipFacetStatus.Active,
+            text: taskSuite.FacetActiveText,
+            visibility: WorldStateVisibility.Hidden,
+            pinned: false,
+          }),
+        ]),
+        milestones: Object.freeze([
+          Object.freeze({
+            id: taskSuite.FacetIdSecond,
+            summary: fix.ExistingMilestoneSummary,
+            weight: RelationshipMilestoneWeight.Core,
+          }),
+        ]),
+      }),
+    ]);
+    const turnMetaBySeq = new Map([
+      [
+        fix.EarlierTurnSeq,
+        Object.freeze({ day: taskSuite.One, sceneNumber: taskSuite.One, turnSeq: fix.EarlierTurnSeq }),
+      ],
+    ]);
+    const defaultTurnMeta = Object.freeze({
+      day: taskSuite.DayThree,
+      sceneNumber: taskSuite.SceneFour,
+      turnSeq: taskSuite.TurnSeq309,
+    });
+
+    const dedupText = [
+      `<rel_root to="${castFixture.FrostName}" temperature="${taskSuite.TempFrost}" visibility="${WorldStateVisibility.Hidden}">${taskSuite.BondFrost}</rel_root>`,
+      `<rel_root to="${castFixture.FrostName}">${taskSuite.BondFrost}</rel_root>`,
+      `<rel_facet to="${castFixture.FrostName}" kind="${RelationshipFacetKind.Respects}" strength="${RelationshipFacetStrength.Steady}">${taskSuite.FacetActiveText}</rel_facet>`,
+      `<rel_facet to="${castFixture.FrostName}" kind="${RelationshipFacetKind.Likes}" strength="${RelationshipFacetStrength.Steady}">${fix.NewUniqueFacetText}</rel_facet>`,
+      `<rel_facet to="${castFixture.FrostName}" kind="${RelationshipFacetKind.Likes}" strength="${RelationshipFacetStrength.Deep}">${fix.NewUniqueFacetText}</rel_facet>`,
+      `<rel_milestone to="${castFixture.FrostName}" weight="${RelationshipMilestoneWeight.Core}">${fix.ExistingMilestoneSummary}</rel_milestone>`,
+      `<rel_milestone to="${castFixture.FrostName}" weight="${RelationshipMilestoneWeight.Notable}">${fix.NewUniqueMilestoneSummary}</rel_milestone>`,
+      `<rel_milestone to="${castFixture.FrostName}" weight="${RelationshipMilestoneWeight.Core}">${fix.NewUniqueMilestoneSummary}</rel_milestone>`,
+    ].join(HistoryWindow.Settings.LineSeparator);
+
+    const parsed = BrainRoundAnswer.read({
+      text: dedupText,
+      aliases: new Map(),
+      entries: [],
+      draft: false,
+      cast,
+      characterId: castFixture.LysandraId,
+      relationshipTrees,
+      turnMetaBySeq,
+      defaultTurnMeta,
+    });
+
+    assert.equal(parsed.proposals.length, taskSuite.Two);
+    assert.equal(parsed.droppedTags, fix.ExpectedDedupDropped);
+    assert.equal(parsed.proposals[taskSuite.Zero].action, ProposalAction.RelFacetAdd);
+    assert.equal(parsed.proposals[taskSuite.Zero].text, fix.NewUniqueFacetText);
+    assert.equal(parsed.proposals[taskSuite.One].action, ProposalAction.RelMilestone);
+    assert.equal(parsed.proposals[taskSuite.One].text, fix.NewUniqueMilestoneSummary);
+    assert.equal(parsed.proposals[taskSuite.One].payload.turnSeq, taskSuite.TurnSeq309);
   });
 });

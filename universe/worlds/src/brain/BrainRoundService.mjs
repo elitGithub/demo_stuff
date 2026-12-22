@@ -19,7 +19,6 @@ import { RefusalPolicy } from '../store/enums/RefusalPolicy.mjs';
 import { RoundState } from '../store/enums/RoundState.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
 import { SqliteStore } from '../store/SqliteStore.mjs';
-import { WorldStateStore } from '../store/WorldStateStore.mjs';
 import { BrainRoundAnswer } from './BrainRoundAnswer.mjs';
 import { BrainRoundEvent } from './BrainRoundEvent.mjs';
 import { BrainRoundRequest } from './BrainRoundRequest.mjs';
@@ -35,8 +34,16 @@ export class BrainRoundService {
     EmptySeq: 0,
     EmptyText: '',
     MeasureText: '.',
+    Space: ' ',
     StringType: 'string',
     BooleanType: 'boolean',
+    FunctionType: 'function',
+    TurnSeqOpen: '[#',
+    TurnSeqClose: '] ',
+    ThoughtPrefix: ' [private thought: ',
+    ThoughtSuffix: ']',
+    WhitespaceCollapsePattern: /\s+/g,
+    MainRoundTurnsTextOptions: Object.freeze({ includeTurnSeq: true, includeOwnThoughts: true }),
     FlashbackTurnPrefix: '[Past flashback — do not overwrite present-day status/wants]\n',
     SkippedReason: Object.freeze({
       ModelUnconfigured: 'model_unconfigured',
@@ -55,12 +62,12 @@ export class BrainRoundService {
     Index: Object.freeze({ First: 0, Last: -1 }),
     RepairLines: Object.freeze([
       'Your previous response did not contain any usable XML tags.',
-      'Re-output strictly using <add>, <replace>, <retire>, or <none/> tags with double-quoted attributes matching the rules.',
+      'Re-output strictly using <add>, <replace>, <retire>, <rel_root>, <rel_facet>, <rel_facet_update>, <rel_facet_fade>, <rel_milestone>, or <none/> tags with double-quoted attributes matching the rules.',
       'If nothing changed, reply with <none/> only. Do not include prose explanations.',
     ]),
     DraftRepairLines: Object.freeze([
       'Your previous response did not contain any usable XML tags.',
-      'Re-output strictly using <add>, <replace>, <retire>, <field>, or <none/> tags with double-quoted attributes matching the rules.',
+      'Re-output strictly using <add>, <replace>, <retire>, <field>, <rel_root>, <rel_facet>, <rel_facet_update>, <rel_facet_fade>, <rel_milestone>, or <none/> tags with double-quoted attributes matching the rules.',
       'If nothing changed, reply with <none/> only. Do not include prose explanations.',
     ]),
     Messages: Object.freeze({
@@ -374,6 +381,14 @@ export class BrainRoundService {
       const members = allCharacters.filter((candidate) => !candidate.archived);
       const memberById = new Map(members.map((member) => [member.id, member]));
       const cast = members.map(({ id, name, slug, aliases, archived }) => ({ id, name, slug, aliases, archived }));
+      const encounterNpcs = typeof store.listAllEncounterNpcs === settings.FunctionType
+        ? store.listAllEncounterNpcs(campaignId)
+        : [];
+      const entityContext = Object.freeze({
+        characters: allCharacters,
+        encounterNpcs,
+        subjects: loaded.state.subjects,
+      });
       const roundMaxTokens = Math.min(planned.replyReserve, settings.MaxOutputTokens);
       const roundBudget = this.#createBudget(planned.model, roundMaxTokens);
       const scribeBudget = planned.scribeModel.length === settings.Count.None
@@ -398,7 +413,10 @@ export class BrainRoundService {
         let unstoredRepairSpendId = null;
         try {
           const entries = store.loadCurrentCardEntries(campaignId, [characterId]).get(characterId);
-          const base = { campaign, character, entries, draft: row.draft };
+          const relationships = store.worldState.listAllOutgoingRelationships(campaignId, characterId, {
+            includeFaded: true,
+          });
+          const base = { campaign, character, entries, relationships, draft: row.draft };
           const contextLength = this.#modelCatalog.contextLength(planned.model);
           const mandatoryTokens = this.#tokensOf(
             this.#roundMessages({ base, storyState: settings.EmptyText, earlier: [], witnessed: settings.EmptyText }).messages,
@@ -418,28 +436,29 @@ export class BrainRoundService {
             roundBudget,
           );
           const windowTurns = this.#turnsBetween(turns, row.fromSeq + settings.Count.Unit, row.toSeq);
-          const witnessedAll = this.#witnessedTurns(windowTurns, characterId);
+          const witnessedAll = this.#witnessedTurns(windowTurns, characterId, { includeOwnMindPacket: true });
           let chosen = [];
           if (witnessedAll.length > settings.Count.None) {
-            const full = HistoryWindow.build({
-              turns: windowTurns,
-              characterId,
-              maxTurns: planned.maxTurns,
-              budget: roundBudget,
-              usedTokens: witnessedUsedTokens,
-            });
-            if (full.turnCount === settings.Count.None) {
+            const recentCandidates = witnessedAll.slice(-planned.maxTurns);
+            for (const candidateTurn of recentCandidates.toReversed()) {
+              const attempt = [candidateTurn, ...chosen];
+              const attemptText = this.#turnsText(attempt, settings.MainRoundTurnsTextOptions);
+              if (!roundBudget.fits(witnessedUsedTokens, attemptText)) {
+                break;
+              }
+              chosen = attempt;
+            }
+            if (chosen.length === settings.Count.None) {
               const newestTurn = witnessedAll.at(settings.Index.Last);
               throw new Error(messages.newestTurnTooBig({
                 name,
                 seq: newestTurn.seq,
-                turnTokens: roundBudget.estimate(this.#turnsText([newestTurn])),
+                turnTokens: roundBudget.estimate(this.#turnsText([newestTurn], settings.MainRoundTurnsTextOptions)),
                 leftTokens: Math.max(settings.Count.None, roundBudget.limitTokens - witnessedUsedTokens),
                 model: planned.model,
                 contextLength,
               }));
             }
-            chosen = witnessedAll.slice(witnessedAll.length - full.turnCount);
           }
           if (chosen.length > settings.Count.None) {
             const overlapping = store.loadBrainSummaries(characterId).filter((stored) => stored.fromSeq > row.fromSeq
@@ -620,7 +639,7 @@ export class BrainRoundService {
                 base,
                 storyState: settings.EmptyText,
                 earlier: packedEarlier,
-                witnessed: this.#turnsText(attempt),
+                witnessed: this.#turnsText(attempt, settings.MainRoundTurnsTextOptions),
                 nonExplicitRetry,
               }).messages;
               if (!this.#fits(attemptMessages, targetBudget)) {
@@ -643,13 +662,13 @@ export class BrainRoundService {
               throw new Error(messages.newestTurnTooBig({
                 name,
                 seq: newestTurn.seq,
-                turnTokens: targetBudget.estimate(this.#turnsText([newestTurn])),
+                turnTokens: targetBudget.estimate(this.#turnsText([newestTurn], settings.MainRoundTurnsTextOptions)),
                 leftTokens: Math.max(settings.Count.None, targetBudget.limitTokens - attemptWitnessedUsedTokens),
                 model: targetModel,
                 contextLength: targetContextLength,
               }));
             }
-            const packedWitnessedText = this.#turnsText(packedSent);
+            const packedWitnessedText = this.#turnsText(packedSent, settings.MainRoundTurnsTextOptions);
             const packedReadFromSeq = packedSent.length === settings.Count.None
               ? null
               : packedSent[settings.Index.First].seq;
@@ -673,12 +692,7 @@ export class BrainRoundService {
                 aboutIds.add(aboutId);
               }
             }
-            const outgoingRelationships = this.#store.worldState.listRelationships(campaignId, {
-              fromKind: EntityRefKind.Character,
-              fromRef: characterId,
-              pageSize: WorldStateStore.Settings.MaxPageSize,
-            }).relationships;
-            for (const relationship of outgoingRelationships) {
+            for (const relationship of relationships) {
               if (relationship.toKind === EntityRefKind.Character && memberById.has(relationship.toRef)) {
                 aboutIds.add(relationship.toRef);
               } else {
@@ -774,12 +788,42 @@ export class BrainRoundService {
           const { earlier, sent, readFromSeq, readToSeq, request } = result.packed;
           unstoredSpendId = result.spendId;
           let effectiveTruncated = result.truncated === true;
+          const allWitnessedUpToRow = this.#witnessedTurns(
+            turns.filter((turn) => turn.seq <= row.toSeq),
+            characterId,
+          );
+          const turnMetaBySeq = new Map(
+            allWitnessedUpToRow.map((turn) => {
+              const sourceTurn = turnsById.get(turn.turnId);
+              return [
+                turn.seq,
+                Object.freeze({
+                  day: sourceTurn?.sceneStateAfter?.day ?? null,
+                  sceneNumber: sourceTurn?.sceneStateAfter?.sceneNumber ?? sourceTurn?.sceneNumber ?? turn.sceneNumber ?? null,
+                  turnSeq: turn.seq,
+                }),
+              ];
+            }),
+          );
+          const latestSentTurn = sent.at(settings.Index.Last);
+          const latestWitnessedTurn = allWitnessedUpToRow.at(settings.Index.Last);
+          const defaultTurnMeta = latestSentTurn !== undefined
+            ? (turnMetaBySeq.get(latestSentTurn.seq) ?? Object.freeze({ day: null, sceneNumber: null, turnSeq: null }))
+            : (latestWitnessedTurn !== undefined
+              ? (turnMetaBySeq.get(latestWitnessedTurn.seq) ?? Object.freeze({ day: null, sceneNumber: null, turnSeq: null }))
+              : Object.freeze({ day: null, sceneNumber: null, turnSeq: null }));
           let answer = BrainRoundAnswer.read({
             text: result.text,
             aliases: request.aliases,
             entries,
             draft: row.draft,
             cast,
+            characterId,
+            relationshipTrees: relationships,
+            entityContext,
+            scribeState: loaded.state,
+            turnMetaBySeq,
+            defaultTurnMeta,
           });
           if (
             answer.proposals.length === settings.Count.None
@@ -816,6 +860,12 @@ export class BrainRoundService {
                 entries,
                 draft: row.draft,
                 cast,
+                characterId,
+                relationshipTrees: relationships,
+                entityContext,
+                scribeState: loaded.state,
+                turnMetaBySeq,
+                defaultTurnMeta,
               });
             }
           }
@@ -1235,28 +1285,49 @@ export class BrainRoundService {
   /**
    * @param {ReadonlyArray<object>} turns
    * @param {string} characterId
+   * @param {{includeOwnMindPacket?: boolean}} [options]
    * @returns {ReadonlyArray<{turnId: string, seq: number, beats: ReadonlyArray<{speakerName: string, text: string}>}>}
    * @throws {TypeError | RangeError}
    */
-  #witnessedTurns(turns, characterId) {
+  #witnessedTurns(turns, characterId, { includeOwnMindPacket = false } = {}) {
     if (turns.length === BrainRoundService.Settings.Count.None) {
       return [];
     }
-    return WitnessFilter.selectWitnessedBeats({ turns, characterId, maxTurns: turns.length });
+    return WitnessFilter.selectWitnessedBeats({ turns, characterId, maxTurns: turns.length, includeOwnMindPacket });
   }
 
   /**
-   * @param {ReadonlyArray<{role: string, beats: ReadonlyArray<{speakerType: string, speakerName: string, text: string}>}>} witnessedTurns
+   * @param {ReadonlyArray<{seq: number, role: string, beats: ReadonlyArray<{speakerType: string, speakerName: string, text: string, mindPacket?: {thoughts?: string} | null}>}>} witnessedTurns
+   * @param {{includeTurnSeq?: boolean, includeOwnThoughts?: boolean}} [options]
    * @returns {string}
    * @throws {TypeError}
    */
-  #turnsText(witnessedTurns) {
+  #turnsText(witnessedTurns, { includeTurnSeq = false, includeOwnThoughts = false } = {}) {
     const historySettings = HistoryWindow.Settings;
     const settings = BrainRoundService.Settings;
     return witnessedTurns
       .map((turn) => {
         const body = turn.beats
-          .map((beat) => SpeakerLabel.line(beat, turn.role, false))
+          .map((beat) => {
+            let line = SpeakerLabel.line(beat, turn.role, false);
+            if (
+              includeOwnThoughts &&
+              beat.mindPacket !== null &&
+              beat.mindPacket !== undefined &&
+              typeof beat.mindPacket.thoughts === settings.StringType
+            ) {
+              const singleLineThoughts = beat.mindPacket.thoughts
+                .replace(settings.WhitespaceCollapsePattern, settings.Space)
+                .trim();
+              if (singleLineThoughts.length > settings.Count.None) {
+                line = `${line}${settings.ThoughtPrefix}${singleLineThoughts}${settings.ThoughtSuffix}`;
+              }
+            }
+            if (includeTurnSeq) {
+              line = `${settings.TurnSeqOpen}${turn.seq}${settings.TurnSeqClose}${line}`;
+            }
+            return line;
+          })
           .join(historySettings.LineSeparator);
         if (BrainRoundService.#isFlashbackTurn(turn)) {
           return `${settings.FlashbackTurnPrefix}${body}`;
@@ -1327,7 +1398,7 @@ export class BrainRoundService {
   }
 
   /**
-   * @param {{base: {campaign: object, character: object, entries: ReadonlyArray<object>, draft: boolean}, storyState: string, earlier: ReadonlyArray<{fromSeq: number, toSeq: number, text: string, revised: boolean}>, witnessed: string, nonExplicitRetry?: boolean}} options
+   * @param {{base: {campaign: object, character: object, entries: ReadonlyArray<object>, relationships: ReadonlyArray<object>, draft: boolean}, storyState: string, earlier: ReadonlyArray<{fromSeq: number, toSeq: number, text: string, revised: boolean}>, witnessed: string, nonExplicitRetry?: boolean}} options
    * @returns {ReturnType<typeof BrainRoundRequest.buildMessages>}
    * @throws {TypeError | RangeError}
    */
@@ -1337,6 +1408,7 @@ export class BrainRoundService {
       character: base.character,
       card: base.character.card,
       entries: base.entries,
+      relationships: base.relationships,
       draft: base.draft,
       storyState,
       earlier,

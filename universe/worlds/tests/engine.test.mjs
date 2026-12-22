@@ -30904,6 +30904,7 @@ const RP41_TASK3_SUITE = Object.freeze({
   TestFixRoundEarlierAndStaleSummaryTurnCitation: 'BrainRoundService resolves earlier and stale-summary turn citations against full witnessed turnMetaBySeq and stamps omitted turns with defaultTurnMeta',
   TestFixRoundDedupAndNoOpRelRoot: 'BrainRoundAnswer.read drops no-op rel_root restatements and deduplicates rel_facet and rel_milestone tags within the round and against existing state',
   TestFixRound2ActiveKiraFactionAndNoOpFacetUpdate: 'Fix Round 2: BrainRoundService favors active Kira over archived duplicate, preserves non-character S31 against alias self-target collision, and drops no-op rel_facet_update restatements',
+  TestFixRound3SharedAliasLinkedCharacter: 'Fix Round 3: linked Main Cast character with shared alias does not hijack distinct character Scribe subject S9 as self-target or cross-target',
   Xml: Object.freeze({
     Open: '<',
     Close: '>',
@@ -31036,6 +31037,17 @@ const RP41_TASK3_SUITE = Object.freeze({
     FactionSubjectKind: 'faction',
     FactionBond: 'Keeps a cautious treaty with House Stormcrown.',
     ExpectedNoOpFacetDropped: 2,
+  }),
+  FixRound3: Object.freeze({
+    VaelenId: 'char-vaelen',
+    VaelenSlug: 'lord-vaelen',
+    VaelenName: 'Lord Vaelen',
+    VaelenSubjectId: 'S1',
+    SharedRegentLabel: 'The Regent',
+    OldRegentSubjectId: 'S9',
+    OldRegentAka: 'Old Regent',
+    VaelenToOldRegentBond: 'Measures himself warily against his exiled predecessor.',
+    LysandraToOldRegentBond: 'Keeps an old debt ledger open on the exiled regent.',
   }),
 });
 
@@ -32200,5 +32212,182 @@ describe(RP41_TASK3_SUITE.SuiteTitle, () => {
     });
     assert.equal(noOpParsed.proposals.length, taskSuite.Zero);
     assert.equal(noOpParsed.droppedTags, fix2.ExpectedNoOpFacetDropped);
+  });
+
+  it(taskSuite.TestFixRound3SharedAliasLinkedCharacter, async () => {
+    const fix3 = taskSuite.FixRound3;
+    const vaelenReply = buildRelTag(
+      relTags.RelRoot,
+      { [relAttrs.To]: fix3.OldRegentAka },
+      fix3.VaelenToOldRegentBond,
+    );
+    const lizeReply = buildRelTag(
+      relTags.RelRoot,
+      { [relAttrs.To]: fix3.OldRegentAka },
+      fix3.LysandraToOldRegentBond,
+    );
+
+    const directCast = Object.freeze([
+      Object.freeze({
+        id: fix3.VaelenId,
+        name: fix3.VaelenName,
+        slug: fix3.VaelenSlug,
+        aliases: Object.freeze([fix3.SharedRegentLabel]),
+        scribeSubjectId: fix3.VaelenSubjectId,
+        archived: false,
+      }),
+      Object.freeze({
+        id: castFixture.LysandraId,
+        name: castFixture.LysandraName,
+        slug: castFixture.LysandraSlug,
+        aliases: Object.freeze([]),
+        scribeSubjectId: null,
+        archived: false,
+      }),
+    ]);
+    const directContext = Object.freeze({
+      characters: directCast,
+      encounterNpcs: Object.freeze([]),
+      subjects: Object.freeze([
+        Object.freeze({
+          id: fix3.VaelenSubjectId,
+          kind: ScribeCategory.SubjectKinds.Character,
+          label: fix3.VaelenName,
+          aka: Object.freeze([fix3.SharedRegentLabel]),
+          mergedInto: null,
+        }),
+        Object.freeze({
+          id: fix3.OldRegentSubjectId,
+          kind: ScribeCategory.SubjectKinds.Character,
+          label: fix3.SharedRegentLabel,
+          aka: Object.freeze([fix3.OldRegentAka]),
+          mergedInto: null,
+        }),
+      ]),
+    });
+
+    const vaelenParsed = BrainRoundAnswer.read({
+      text: vaelenReply,
+      aliases: new Map(),
+      entries: [],
+      draft: false,
+      cast: directCast,
+      characterId: fix3.VaelenId,
+      entityContext: directContext,
+    });
+    assert.equal(vaelenParsed.proposals.length, taskSuite.One);
+    assert.equal(vaelenParsed.droppedTags, taskSuite.Zero);
+    assert.equal(vaelenParsed.proposals[taskSuite.Zero].action, ProposalAction.RelRoot);
+    assert.equal(vaelenParsed.proposals[taskSuite.Zero].payload.toKind, EntityRefKind.Subject);
+    assert.equal(vaelenParsed.proposals[taskSuite.Zero].payload.toRef, fix3.OldRegentSubjectId);
+
+    const lizeParsed = BrainRoundAnswer.read({
+      text: lizeReply,
+      aliases: new Map(),
+      entries: [],
+      draft: false,
+      cast: directCast,
+      characterId: castFixture.LysandraId,
+      entityContext: directContext,
+    });
+    assert.equal(lizeParsed.proposals.length, taskSuite.One);
+    assert.equal(lizeParsed.droppedTags, taskSuite.Zero);
+    assert.equal(lizeParsed.proposals[taskSuite.Zero].action, ProposalAction.RelRoot);
+    assert.equal(lizeParsed.proposals[taskSuite.Zero].payload.toKind, EntityRefKind.Subject);
+    assert.equal(lizeParsed.proposals[taskSuite.Zero].payload.toRef, fix3.OldRegentSubjectId);
+
+    await withRunWorld(
+      { handlers: [{ text: vaelenReply }, { text: lizeReply }] },
+      async (context) => {
+        const { store, campaign, lize } = context;
+        const vaelen = store.createCharacter(campaign.id, {
+          slug: fix3.VaelenSlug,
+          name: fix3.VaelenName,
+          tier: CharacterTier.Main,
+          avatarToken: AvatarToken.Emerald,
+        });
+        store.updateCharacter(campaign.id, vaelen.id, {
+          aliases: [fix3.SharedRegentLabel],
+          scribeSubjectId: fix3.VaelenSubjectId,
+        });
+
+        const bookLog = ScribeLogCore.create();
+        const emptyState = ScribeReplay.run(bookLog, []);
+        ScribeLogCore.syncCharacterSubject(bookLog, emptyState, {
+          subjectId: fix3.VaelenSubjectId,
+          name: fix3.VaelenName,
+          aliases: [fix3.SharedRegentLabel],
+          kind: ScribeCategory.SubjectKinds.Character,
+        });
+        const stateAfterVaelen = ScribeReplay.run(bookLog, []);
+        ScribeLogCore.syncCharacterSubject(bookLog, stateAfterVaelen, {
+          subjectId: fix3.OldRegentSubjectId,
+          name: fix3.SharedRegentLabel,
+          aliases: [fix3.OldRegentAka],
+          kind: ScribeCategory.SubjectKinds.Character,
+        });
+        store.saveScribeBook(campaign.id, {
+          bookJson: JSON.stringify(bookLog),
+          lastTurnSeq: taskSuite.Zero,
+          dirty: false,
+        });
+
+        playTurns(context, { count: taskSuite.One, witnessIds: [vaelen.id, lize.id] });
+
+        const vaelenOutcome = await context.service.run({
+          campaignId: campaign.id,
+          characterIds: [vaelen.id],
+          autoApply: true,
+        });
+        assert.equal(vaelenOutcome.state, RoundState.Done);
+
+        const lizeOutcome = await context.service.run({
+          campaignId: campaign.id,
+          characterIds: [lize.id],
+          autoApply: true,
+        });
+        assert.equal(lizeOutcome.state, RoundState.Done);
+
+        const vaelenToOldRegent = store.worldState.getRelationshipByPair(
+          campaign.id,
+          EntityRefKind.Character,
+          vaelen.id,
+          EntityRefKind.Subject,
+          fix3.OldRegentSubjectId,
+        );
+        assert.notEqual(vaelenToOldRegent, null);
+        assert.equal(vaelenToOldRegent.bond, fix3.VaelenToOldRegentBond);
+        assert.equal(
+          store.worldState.getRelationshipByPair(
+            campaign.id,
+            EntityRefKind.Character,
+            vaelen.id,
+            EntityRefKind.Character,
+            vaelen.id,
+          ),
+          null,
+        );
+
+        const lizeToOldRegent = store.worldState.getRelationshipByPair(
+          campaign.id,
+          EntityRefKind.Character,
+          lize.id,
+          EntityRefKind.Subject,
+          fix3.OldRegentSubjectId,
+        );
+        assert.notEqual(lizeToOldRegent, null);
+        assert.equal(lizeToOldRegent.bond, fix3.LysandraToOldRegentBond);
+        assert.equal(
+          store.worldState.getRelationshipByPair(
+            campaign.id,
+            EntityRefKind.Character,
+            lize.id,
+            EntityRefKind.Character,
+            vaelen.id,
+          ),
+          null,
+        );
+      },
+    );
   });
 });

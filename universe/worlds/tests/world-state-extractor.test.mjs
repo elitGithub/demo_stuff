@@ -212,7 +212,7 @@ const Suite = Object.freeze({
     SelfRelationshipBond: 'Self-referential relationship must be rejected.',
   }),
   FixRound2: Object.freeze({
-    TestTitle: 'Fix Round 2: active Main Cast beats archived duplicate, shared-alias Scribe subjects keep canonical storeToken, and non-character subjects are not promoted to Main Cast',
+    TestTitle: 'Fix Round 2 & 3: active Main Cast beats archived duplicate, unlinked alias subject still rejects as Main Cast, linked shared-alias subjects stay distinct, and non-character subjects are not promoted to Main Cast',
     KiraName: 'Kira',
     KiraFirstSlug: 'kira-first',
     KiraSecondSlug: 'kira-second',
@@ -225,6 +225,11 @@ const Suite = Object.freeze({
     OldRegentAka: 'Old Regent',
     OldRegentBond: 'Watches the harbor council from exile.',
     OldRegentFacetText: 'Resents the port guild for freezing his letters of credit.',
+    ColletteToOldRegentBond: 'Trades quiet coded notes with the exiled regent.',
+    SilverLadyAlias: 'The Silver Lady',
+    SilverLadySubjectId: 'S_alias',
+    SilverLadyAka: 'Lady of Silver',
+    SilverLadyAttemptedBond: 'Should be rejected because unlinked Lysandra owns The Silver Lady.',
     StormcrownAlias: 'Stormcrown',
     FactionSubjectId: 'S31',
     FactionSubjectAka: 'House Stormcrown',
@@ -2552,9 +2557,10 @@ describe('WorldStateExtractorService validation, CRUD, repair, budget, truncatio
       });
       world.store.updateCharacter(world.campaign.id, vaelen.id, {
         scribeSubjectId: fix2.VaelenSubjectId,
+        aliases: [fix2.SharedRegentLabel],
       });
       world.store.updateCharacter(world.campaign.id, world.lysandra.id, {
-        aliases: [fix2.StormcrownAlias],
+        aliases: [fix2.StormcrownAlias, fix2.SilverLadyAlias],
       });
 
       const bookLog = ScribeLogCore.create();
@@ -2574,6 +2580,13 @@ describe('WorldStateExtractorService validation, CRUD, repair, budget, truncatio
       });
       const stateAfterRegent = ScribeReplay.run(bookLog, []);
       ScribeLogCore.syncCharacterSubject(bookLog, stateAfterRegent, {
+        subjectId: fix2.SilverLadySubjectId,
+        name: fix2.SilverLadyAlias,
+        aliases: [fix2.SilverLadyAka],
+        kind: ScribeCategory.SubjectKinds.Character,
+      });
+      const stateAfterSilverLady = ScribeReplay.run(bookLog, []);
+      ScribeLogCore.syncCharacterSubject(bookLog, stateAfterSilverLady, {
         subjectId: fix2.FactionSubjectId,
         name: fix2.StormcrownAlias,
         aliases: [fix2.FactionSubjectAka],
@@ -2608,6 +2621,13 @@ describe('WorldStateExtractorService validation, CRUD, repair, budget, truncatio
             to: Suite.PlayerName,
             bond: fix2.KiraAttemptedBond,
           },
+          {
+            op: relOps.Root,
+            turnSeq: pairOne.assistantTurn.seq,
+            from: fix2.SilverLadyAka,
+            to: Suite.PlayerName,
+            bond: fix2.SilverLadyAttemptedBond,
+          },
         ],
         pacts: [],
       });
@@ -2624,11 +2644,21 @@ describe('WorldStateExtractorService validation, CRUD, repair, budget, truncatio
         upToSeq: pairOne.assistantTurn.seq,
       });
       assert.equal(kiraOutcome.appliedCount, Suite.Zero);
-      assert.equal(kiraOutcome.rejectedCount, Suite.One);
+      assert.equal(kiraOutcome.rejectedCount, Suite.Two);
       assert.equal(
         kiraWarnings.some(
           (entry) =>
             entry.scope === WorldStateExtractorService.Settings.LogEvents.MainCastRelationRejected &&
+            entry.fields.from === fix2.KiraName &&
+            entry.fields.message === Suite.MainCastRejectedMessage,
+        ),
+        true,
+      );
+      assert.equal(
+        kiraWarnings.some(
+          (entry) =>
+            entry.scope === WorldStateExtractorService.Settings.LogEvents.MainCastRelationRejected &&
+            entry.fields.from === fix2.SilverLadyAka &&
             entry.fields.message === Suite.MainCastRejectedMessage,
         ),
         true,
@@ -2657,6 +2687,13 @@ describe('WorldStateExtractorService validation, CRUD, repair, budget, truncatio
           {
             op: relOps.Root,
             turnSeq: pairTwo.assistantTurn.seq,
+            from: Suite.WitnessName,
+            to: fix2.OldRegentAka,
+            bond: fix2.ColletteToOldRegentBond,
+          },
+          {
+            op: relOps.Root,
+            turnSeq: pairTwo.assistantTurn.seq,
             from: fix2.FactionSubjectAka,
             to: Suite.PlayerName,
             bond: fix2.FactionBond,
@@ -2673,7 +2710,7 @@ describe('WorldStateExtractorService validation, CRUD, repair, budget, truncatio
       const subjectOutcome = await subjectExtractor.extractPendingTurns({
         campaignId: world.campaign.id,
       });
-      assert.equal(subjectOutcome.appliedCount, Suite.Three);
+      assert.equal(subjectOutcome.appliedCount, Suite.Four);
       assert.equal(subjectOutcome.rejectedCount, Suite.Zero);
 
       const regentRel = world.store.worldState.getRelationshipByPair(
@@ -2687,6 +2724,26 @@ describe('WorldStateExtractorService validation, CRUD, repair, budget, truncatio
       assert.equal(regentRel.bond, fix2.OldRegentBond);
       assert.equal(regentRel.facets.length, Suite.One);
       assert.equal(regentRel.facets[Suite.Zero].text, fix2.OldRegentFacetText);
+
+      const colletteToRegentRel = world.store.worldState.getRelationshipByPair(
+        world.campaign.id,
+        EntityRefKind.Character,
+        world.collette.id,
+        EntityRefKind.Subject,
+        fix2.OldRegentSubjectId,
+      );
+      assert.notEqual(colletteToRegentRel, null);
+      assert.equal(colletteToRegentRel.bond, fix2.ColletteToOldRegentBond);
+      assert.equal(
+        world.store.worldState.getRelationshipByPair(
+          world.campaign.id,
+          EntityRefKind.Character,
+          world.collette.id,
+          EntityRefKind.Character,
+          vaelen.id,
+        ),
+        null,
+      );
 
       assert.equal(
         world.store.worldState.getRelationshipByPair(

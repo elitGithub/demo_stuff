@@ -640,7 +640,17 @@ export class WorldStateRoster {
           validState !== null ? findSubjectByRef(validState.subjects) : undefined
         );
         if (matchedSubject === undefined || WorldStateRoster.#isCharacterSubject(matchedSubject)) {
-          const labelResolved = WorldStateEntityResolver.resolveEntity(resolved.label, orderedContext);
+          const labelContext = matchedSubject === undefined
+            ? orderedContext
+            : Object.freeze({
+              characters: orderedContext.characters.filter((character) => (
+                typeof character.scribeSubjectId !== types.String ||
+                character.scribeSubjectId.trim().length === settings.Zero
+              )),
+              encounterNpcs: orderedContext.encounterNpcs,
+              subjects: orderedContext.subjects,
+            });
+          const labelResolved = WorldStateEntityResolver.resolveEntity(resolved.label, labelContext);
           if (labelResolved.kind !== EntityRefKind.Subject) {
             resolved = labelResolved;
           }

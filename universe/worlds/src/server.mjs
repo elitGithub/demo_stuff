@@ -16,6 +16,7 @@ import { ReplyLog } from './openrouter/ReplyLog.mjs';
 import { BookPassService } from './scribe/BookPassService.mjs';
 import { MuseService } from './scribe/MuseService.mjs';
 import { PedantService } from './scribe/PedantService.mjs';
+import { RelationshipRestructureService } from './scribe/RelationshipRestructureService.mjs';
 import { ScribeService } from './scribe/ScribeService.mjs';
 import { WorldStateExtractorService } from './scribe/WorldStateExtractorService.mjs';
 import { WorldStateMigrationService } from './scribe/WorldStateMigrationService.mjs';
@@ -363,6 +364,11 @@ export class WorldsServer {
         scribeService,
         modelCatalog: activeModelCatalog,
       });
+      const relationshipRestructureService = new RelationshipRestructureService({
+        store: activeStore,
+        client: activeClient,
+        modelCatalog: activeModelCatalog,
+      });
       const brainRoundService = new BrainRoundService({
         store: activeStore,
         client: activeClient,
@@ -437,6 +443,7 @@ export class WorldsServer {
         bookPassService,
         worldStateExtractorService,
         worldStateMigrationService,
+        relationshipRestructureService,
         brainRoundService,
         turnEngine,
         campaignGeneratorService,

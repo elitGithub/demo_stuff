@@ -6,6 +6,7 @@ import { PlayerMessageReader } from '../engine/PlayerMessageReader.mjs';
 import { PlayerBeatKind } from '../engine/enums/PlayerBeatKind.mjs';
 import { TurnEngine } from '../engine/TurnEngine.mjs';
 import { CardFiling } from '../scribe/CardFiling.mjs';
+import { RelationshipRestructureService } from '../scribe/RelationshipRestructureService.mjs';
 import { ScribeAnalyzer } from '../scribe/ScribeAnalyzer.mjs';
 import { ScribeAnswer } from '../scribe/ScribeAnswer.mjs';
 import { ScribeCategory } from '../scribe/ScribeCategory.mjs';
@@ -1037,6 +1038,8 @@ export class Router {
         'worldStateExtractorService must be null or provide extractPendingTurns() and auditScene().',
       BadMigrationService:
         'worldStateMigrationService must be null or provide countLegacyFacts(), preview(), apply(), and dismiss().',
+      BadRelationshipRestructureService:
+        'relationshipRestructureService must be null or provide previewStream(), apply(), and dismiss().',
       MigrationUnavailable: 'World-state migration service is not available.',
       MustBeObjectSuffix: ' must be a plain object.',
       NoSymbolsSuffix: ' must not contain symbol keys.',
@@ -1077,6 +1080,7 @@ export class Router {
   #bookPassService;
   #worldStateExtractorService;
   #worldStateMigrationService;
+  #relationshipRestructureService;
   #brainRoundService;
   #turnEngine;
   #campaignGeneratorService;
@@ -1098,7 +1102,7 @@ export class Router {
   #deletingCampaigns = new Set();
 
   /**
-   * @param {{config: object, store: object, client?: object | null, scribeService: object, pedantService: object, museService: object, bookPassService?: object | null, worldStateExtractorService?: object | null, worldStateMigrationService?: object | null, brainRoundService: object, turnEngine: object, campaignGeneratorService?: object | null, sceneImageService?: object | null, syncService?: object | null, autoSync?: object | null, publicDir: string, csrfToken: string, port: number, rateLimiter?: RateLimiter, activeControllers?: Set<AbortController>, getSyncStatus?: (() => object) | null, modelCatalog: object, modelAvailability: object, serverLog?: object | null}} [options]
+   * @param {{config: object, store: object, client?: object | null, scribeService: object, pedantService: object, museService: object, bookPassService?: object | null, worldStateExtractorService?: object | null, worldStateMigrationService?: object | null, relationshipRestructureService?: object | null, brainRoundService: object, turnEngine: object, campaignGeneratorService?: object | null, sceneImageService?: object | null, syncService?: object | null, autoSync?: object | null, publicDir: string, csrfToken: string, port: number, rateLimiter?: RateLimiter, activeControllers?: Set<AbortController>, getSyncStatus?: (() => object) | null, modelCatalog: object, modelAvailability: object, serverLog?: object | null}} [options]
    * @throws {TypeError | RangeError}
    */
   constructor(options = {}) {
@@ -1116,6 +1120,7 @@ export class Router {
       bookPassService = null,
       worldStateExtractorService = null,
       worldStateMigrationService = null,
+      relationshipRestructureService = null,
       brainRoundService,
       turnEngine,
       campaignGeneratorService = null,
@@ -1181,6 +1186,18 @@ export class Router {
       )
     ) {
       throw new TypeError(Router.#WorldState.Messages.BadMigrationService);
+    }
+    if (
+      relationshipRestructureService !== null &&
+      (
+        typeof relationshipRestructureService !== Router.#WorldState.ObjectType ||
+        Array.isArray(relationshipRestructureService) ||
+        typeof relationshipRestructureService.previewStream !== Router.#WorldState.FunctionType ||
+        typeof relationshipRestructureService.apply !== Router.#WorldState.FunctionType ||
+        typeof relationshipRestructureService.dismiss !== Router.#WorldState.FunctionType
+      )
+    ) {
+      throw new TypeError(Router.#WorldState.Messages.BadRelationshipRestructureService);
     }
     if (
       brainRoundService === null ||
@@ -1329,6 +1346,39 @@ export class Router {
     } else {
       this.#worldStateMigrationService = null;
     }
+    if (relationshipRestructureService !== null) {
+      this.#relationshipRestructureService = relationshipRestructureService;
+    } else if (
+      store.worldState !== null &&
+      store.worldState !== undefined &&
+      typeof store.worldState === Router.#WorldState.ObjectType &&
+      !Array.isArray(store.worldState) &&
+      typeof store.getCampaign === Router.#WorldState.FunctionType &&
+      typeof store.getSettings === Router.#WorldState.FunctionType &&
+      typeof store.setCampaignRelationshipsRestructuredAt === Router.#WorldState.FunctionType &&
+      typeof store.worldState.listRelationships === Router.#WorldState.FunctionType &&
+      typeof store.worldState.getRelationship === Router.#WorldState.FunctionType &&
+      typeof store.worldState.upsertRelationship === Router.#WorldState.FunctionType &&
+      typeof store.worldState.createFacet === Router.#WorldState.FunctionType &&
+      typeof store.worldState.updateFacet === Router.#WorldState.FunctionType &&
+      typeof store.worldState.createMilestone === Router.#WorldState.FunctionType &&
+      typeof store.worldState.updateMilestone === Router.#WorldState.FunctionType &&
+      typeof store.worldState.deleteMilestone === Router.#WorldState.FunctionType &&
+      typeof store.worldState.clearTurnSnapshots === Router.#WorldState.FunctionType
+    ) {
+      this.#relationshipRestructureService = new RelationshipRestructureService({
+        store,
+        client:
+          client !== null &&
+          typeof client === Router.#WorldState.ObjectType &&
+          typeof client.complete === Router.#WorldState.FunctionType
+            ? client
+            : null,
+        modelCatalog: typeof modelCatalog.contextLength === Router.#WorldState.FunctionType ? modelCatalog : null,
+      });
+    } else {
+      this.#relationshipRestructureService = null;
+    }
     this.#brainRoundService = brainRoundService;
     this.#turnEngine = turnEngine;
     this.#campaignGeneratorService = campaignGeneratorService;
@@ -1356,6 +1406,13 @@ export class Router {
       throw new RangeError(`port must be an integer between 1 and 65535: ${String(port)}`);
     }
     this.#port = port;
+  }
+
+  /**
+   * @returns {RelationshipRestructureService | null}
+   */
+  get relationshipRestructureService() {
+    return this.#relationshipRestructureService;
   }
 
   /**

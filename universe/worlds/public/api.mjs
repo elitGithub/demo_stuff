@@ -205,10 +205,15 @@ export class WorldsApi {
     PathPrefix: '/api/campaigns/',
     ItemsSuffix: '/items',
     RelationshipsSuffix: '/relationships',
+    FacetsSuffix: '/facets',
+    MilestonesSuffix: '/milestones',
     PactsSuffix: '/pacts',
     MigratePreviewSuffix: '/world-state/migrate/preview',
     MigrateApplySuffix: '/world-state/migrate/apply',
     MigrateDismissSuffix: '/world-state/migrate/dismiss',
+    RestructurePreviewSuffix: '/world-state/restructure-relationships/preview',
+    RestructureApplySuffix: '/world-state/restructure-relationships/apply',
+    RestructureDismissSuffix: '/world-state/restructure-relationships/dismiss',
     Slash: '/',
     QueryMark: '?',
     MethodGet: 'GET',
@@ -221,10 +226,15 @@ export class WorldsApi {
     ParamHolder: 'holder',
     ParamHolderKind: 'holderKind',
     ParamHolderRef: 'holderRef',
+    ParamFromKind: 'fromKind',
+    ParamFromRef: 'fromRef',
+    ParamIncludeFaded: 'includeFaded',
     ParamQuery: 'q',
     ParamPage: 'page',
     ParamPactPage: 'pactPage',
     ParamPageSize: 'pageSize',
+    BooleanTrue: 'true',
+    BooleanFalse: 'false',
     DefaultPage: 1,
     DefaultPageSize: 25,
     StringType: 'string',
@@ -237,11 +247,12 @@ export class WorldsApi {
     SseEventProgress: 'progress',
     SseEventDone: 'done',
     AllowedPreviewStreamKeys: Object.freeze(['onProgress', 'signal']),
-    InvalidPreviewStreamOptions: 'previewWorldStateMigrationStream options must be a plain object.',
-    UnknownPreviewStreamOptionPrefix: 'Unsupported previewWorldStateMigrationStream option: ',
+    PreviewMigrationStreamContext: 'previewWorldStateMigrationStream',
+    PreviewRestructureStreamContext: 'previewRelationshipRestructureStream',
     InvalidOnProgress: 'onProgress must be null or a function.',
     InvalidSignal: 'signal must be null or an AbortSignal.',
     UnexpectedStreamEnd: 'Migration preview stream ended unexpectedly.',
+    UnexpectedRestructureStreamEnd: 'Relationship restructure preview stream ended unexpectedly.',
   });
 
   #baseUrl;
@@ -1135,9 +1146,9 @@ export class WorldsApi {
   /**
    * @param {string} campaignId
    * @param {string} proposalId
-   * @param {{text?: string}} payload
+   * @param {{text?: string, bond?: string, temperature?: string}} payload
    * @param {{signal?: AbortSignal | null}} [options]
-   * @returns {Promise<{proposal: object, entry: object | null}>}
+   * @returns {Promise<{proposal: object, entry: object | null, relationship?: object | null}>}
    * @throws {Error}
    */
   async acceptBrainProposal(campaignId, proposalId, payload, { signal = null } = {}) {
@@ -2533,8 +2544,8 @@ export class WorldsApi {
 
   /**
    * @param {string} campaignId
-   * @param {{query?: string | null, pactStatus?: string | null, page?: number, pactPage?: number | null, pageSize?: number, signal?: AbortSignal | null}} [options]
-   * @returns {Promise<{relationships: Array<object>, relationshipsTotal: number, pacts: Array<object>, pactsTotal: number, page: number, pactPage: number, pageSize: number}>}
+   * @param {{query?: string | null, pactStatus?: string | null, fromKind?: string | null, fromRef?: string | null, includeFaded?: boolean | null, page?: number, pactPage?: number | null, pageSize?: number, signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{relationships: Array<object>, relationshipsTotal: number, relationshipsRestructuredAt: string | null, pacts: Array<object>, pactsTotal: number, page: number, pactPage: number, pageSize: number}>}
    * @throws {Error}
    */
   async listRelationships(
@@ -2542,6 +2553,9 @@ export class WorldsApi {
     {
       query = null,
       pactStatus = null,
+      fromKind = null,
+      fromRef = null,
+      includeFaded = null,
       page = WorldsApi.#WorldState.DefaultPage,
       pactPage = null,
       pageSize = WorldsApi.#WorldState.DefaultPageSize,
@@ -2558,6 +2572,15 @@ export class WorldsApi {
     }
     if (typeof pactStatus === cfg.StringType && pactStatus.trim().length > cfg.Zero) {
       params.set(cfg.ParamPactStatus, pactStatus.trim());
+    }
+    if (typeof fromKind === cfg.StringType && fromKind.trim().length > cfg.Zero) {
+      params.set(cfg.ParamFromKind, fromKind.trim());
+    }
+    if (typeof fromRef === cfg.StringType && fromRef.trim().length > cfg.Zero) {
+      params.set(cfg.ParamFromRef, fromRef.trim());
+    }
+    if (typeof includeFaded === cfg.BooleanType) {
+      params.set(cfg.ParamIncludeFaded, includeFaded ? cfg.BooleanTrue : cfg.BooleanFalse);
     }
     if (typeof query === cfg.StringType && query.trim().length > cfg.Zero) {
       params.set(cfg.ParamQuery, query.trim());
@@ -2588,6 +2611,23 @@ export class WorldsApi {
   /**
    * @param {string} campaignId
    * @param {string} relationshipId
+   * @param {Record<string, unknown>} payload
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{relationship: object}>}
+   * @throws {Error}
+   */
+  async updateRelationship(campaignId, relationshipId, payload, { signal = null } = {}) {
+    const cfg = WorldsApi.#WorldState;
+    return await this.#requestJson(
+      cfg.MethodPatch,
+      this.#relationshipPath(campaignId, relationshipId),
+      { body: payload, signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} relationshipId
    * @param {{signal?: AbortSignal | null}} [options]
    * @returns {Promise<{deleted: boolean}>}
    * @throws {Error}
@@ -2596,7 +2636,111 @@ export class WorldsApi {
     const cfg = WorldsApi.#WorldState;
     return await this.#requestJson(
       cfg.MethodDelete,
-      `${cfg.PathPrefix}${encodeURIComponent(campaignId)}${cfg.RelationshipsSuffix}${cfg.Slash}${encodeURIComponent(relationshipId)}`,
+      this.#relationshipPath(campaignId, relationshipId),
+      { signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} relationshipId
+   * @param {Record<string, unknown>} payload
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{facet: object}>}
+   * @throws {Error}
+   */
+  async createRelationshipFacet(campaignId, relationshipId, payload, { signal = null } = {}) {
+    const cfg = WorldsApi.#WorldState;
+    return await this.#requestJson(
+      cfg.MethodPost,
+      `${this.#relationshipPath(campaignId, relationshipId)}${cfg.FacetsSuffix}`,
+      { body: payload, signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} relationshipId
+   * @param {string} facetId
+   * @param {Record<string, unknown>} payload
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{facet: object}>}
+   * @throws {Error}
+   */
+  async updateRelationshipFacet(campaignId, relationshipId, facetId, payload, { signal = null } = {}) {
+    const cfg = WorldsApi.#WorldState;
+    return await this.#requestJson(
+      cfg.MethodPatch,
+      `${this.#relationshipPath(campaignId, relationshipId)}${cfg.FacetsSuffix}${cfg.Slash}${encodeURIComponent(facetId)}`,
+      { body: payload, signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} relationshipId
+   * @param {string} facetId
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{deleted: boolean}>}
+   * @throws {Error}
+   */
+  async deleteRelationshipFacet(campaignId, relationshipId, facetId, { signal = null } = {}) {
+    const cfg = WorldsApi.#WorldState;
+    return await this.#requestJson(
+      cfg.MethodDelete,
+      `${this.#relationshipPath(campaignId, relationshipId)}${cfg.FacetsSuffix}${cfg.Slash}${encodeURIComponent(facetId)}`,
+      { signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} relationshipId
+   * @param {Record<string, unknown>} payload
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{milestone: object}>}
+   * @throws {Error}
+   */
+  async createRelationshipMilestone(campaignId, relationshipId, payload, { signal = null } = {}) {
+    const cfg = WorldsApi.#WorldState;
+    return await this.#requestJson(
+      cfg.MethodPost,
+      `${this.#relationshipPath(campaignId, relationshipId)}${cfg.MilestonesSuffix}`,
+      { body: payload, signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} relationshipId
+   * @param {string} milestoneId
+   * @param {Record<string, unknown>} payload
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{milestone: object}>}
+   * @throws {Error}
+   */
+  async updateRelationshipMilestone(campaignId, relationshipId, milestoneId, payload, { signal = null } = {}) {
+    const cfg = WorldsApi.#WorldState;
+    return await this.#requestJson(
+      cfg.MethodPatch,
+      `${this.#relationshipPath(campaignId, relationshipId)}${cfg.MilestonesSuffix}${cfg.Slash}${encodeURIComponent(milestoneId)}`,
+      { body: payload, signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} relationshipId
+   * @param {string} milestoneId
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{deleted: boolean}>}
+   * @throws {Error}
+   */
+  async deleteRelationshipMilestone(campaignId, relationshipId, milestoneId, { signal = null } = {}) {
+    const cfg = WorldsApi.#WorldState;
+    return await this.#requestJson(
+      cfg.MethodDelete,
+      `${this.#relationshipPath(campaignId, relationshipId)}${cfg.MilestonesSuffix}${cfg.Slash}${encodeURIComponent(milestoneId)}`,
       { signal },
     );
   }
@@ -2673,60 +2817,12 @@ export class WorldsApi {
    */
   async previewWorldStateMigrationStream(campaignId, options = {}) {
     const cfg = WorldsApi.#WorldState;
-    if (options === null || typeof options !== cfg.ObjectType || Array.isArray(options)) {
-      throw new TypeError(cfg.InvalidPreviewStreamOptions);
-    }
-    const allowedSet = new Set(cfg.AllowedPreviewStreamKeys);
-    for (const optionKey of Object.keys(options)) {
-      if (!allowedSet.has(optionKey)) {
-        throw new TypeError(`${cfg.UnknownPreviewStreamOptionPrefix}${optionKey}`);
-      }
-    }
-    const { onProgress = null, signal = null } = options;
-    if (onProgress !== null && typeof onProgress !== cfg.FunctionType) {
-      throw new TypeError(cfg.InvalidOnProgress);
-    }
-    if (
-      signal !== null &&
-      (typeof signal !== cfg.ObjectType || typeof signal.aborted !== cfg.BooleanType)
-    ) {
-      throw new TypeError(cfg.InvalidSignal);
-    }
-
-    let donePayload = null;
-    await this.#openSse(
-      cfg.MethodPost,
+    return await this.#previewWorldStateStream(
       `${cfg.PathPrefix}${encodeURIComponent(campaignId)}${cfg.MigratePreviewSuffix}`,
-      {
-        body: {},
-        extraHeaders: {
-          [cfg.AcceptHeader]: cfg.EventStreamMime,
-        },
-        signal,
-        /**
-         * @param {{event: string, data: unknown}} sseMessage
-         * @returns {Promise<void>}
-         */
-        onEvent: async ({ event, data }) => {
-          if (event === cfg.SseEventProgress) {
-            if (onProgress !== null) {
-              await onProgress(data);
-            }
-          } else if (event === cfg.SseEventDone) {
-            donePayload = data;
-          }
-        },
-      },
+      options,
+      cfg.PreviewMigrationStreamContext,
+      cfg.UnexpectedStreamEnd,
     );
-    if (
-      donePayload === null ||
-      typeof donePayload !== cfg.ObjectType ||
-      donePayload.preview === null ||
-      typeof donePayload.preview !== cfg.ObjectType
-    ) {
-      throw new Error(cfg.UnexpectedStreamEnd);
-    }
-    return { preview: donePayload.preview };
   }
 
   /**
@@ -2758,6 +2854,121 @@ export class WorldsApi {
       `${cfg.PathPrefix}${encodeURIComponent(campaignId)}${cfg.MigrateDismissSuffix}`,
       { signal },
     );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{onProgress?: ((progress: object) => void | Promise<void>) | null, signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{preview: object}>}
+   * @throws {TypeError | Error}
+   */
+  async previewRelationshipRestructureStream(campaignId, options = {}) {
+    const cfg = WorldsApi.#WorldState;
+    return await this.#previewWorldStateStream(
+      `${cfg.PathPrefix}${encodeURIComponent(campaignId)}${cfg.RestructurePreviewSuffix}`,
+      options,
+      cfg.PreviewRestructureStreamContext,
+      cfg.UnexpectedRestructureStreamEnd,
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{pairs: Array<object>}} payload
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{result: object, campaign: object}>}
+   * @throws {Error}
+   */
+  async applyRelationshipRestructure(campaignId, payload, { signal = null } = {}) {
+    const cfg = WorldsApi.#WorldState;
+    return await this.#requestJson(
+      cfg.MethodPost,
+      `${cfg.PathPrefix}${encodeURIComponent(campaignId)}${cfg.RestructureApplySuffix}`,
+      { body: payload, signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{dismissed: boolean, campaign: object}>}
+   * @throws {Error}
+   */
+  async dismissRelationshipRestructure(campaignId, { signal = null } = {}) {
+    const cfg = WorldsApi.#WorldState;
+    return await this.#requestJson(
+      cfg.MethodPost,
+      `${cfg.PathPrefix}${encodeURIComponent(campaignId)}${cfg.RestructureDismissSuffix}`,
+      { signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} relationshipId
+   * @returns {string}
+   */
+  #relationshipPath(campaignId, relationshipId) {
+    const cfg = WorldsApi.#WorldState;
+    return `${cfg.PathPrefix}${encodeURIComponent(campaignId)}${cfg.RelationshipsSuffix}${cfg.Slash}${encodeURIComponent(relationshipId)}`;
+  }
+
+  /**
+   * @param {string} routePath
+   * @param {{onProgress?: ((progress: object) => void | Promise<void>) | null, signal?: AbortSignal | null}} options
+   * @param {string} contextLabel
+   * @param {string} unexpectedEndMessage
+   * @returns {Promise<{preview: object}>}
+   * @throws {TypeError | Error}
+   */
+  async #previewWorldStateStream(routePath, options, contextLabel, unexpectedEndMessage) {
+    const cfg = WorldsApi.#WorldState;
+    this.#assertPlainOptions(options, cfg.AllowedPreviewStreamKeys, contextLabel);
+    const { onProgress = null, signal = null } = options;
+    if (onProgress !== null && typeof onProgress !== cfg.FunctionType) {
+      throw new TypeError(cfg.InvalidOnProgress);
+    }
+    if (
+      signal !== null &&
+      (typeof signal !== cfg.ObjectType || typeof signal.aborted !== cfg.BooleanType)
+    ) {
+      throw new TypeError(cfg.InvalidSignal);
+    }
+
+    let donePayload = null;
+    await this.#openSse(
+      cfg.MethodPost,
+      routePath,
+      {
+        body: {},
+        extraHeaders: {
+          [cfg.AcceptHeader]: cfg.EventStreamMime,
+        },
+        signal,
+        /**
+         * @param {{event: string, data: unknown}} sseMessage
+         * @returns {Promise<void>}
+         */
+        onEvent: async ({ event, data }) => {
+          if (event === cfg.SseEventProgress) {
+            if (onProgress !== null) {
+              await onProgress(data);
+            }
+          } else if (event === cfg.SseEventDone) {
+            donePayload = data;
+          }
+        },
+      },
+    );
+    if (
+      donePayload === null ||
+      typeof donePayload !== cfg.ObjectType ||
+      donePayload.preview === null ||
+      typeof donePayload.preview !== cfg.ObjectType
+    ) {
+      throw new Error(unexpectedEndMessage);
+    }
+    return { preview: donePayload.preview };
   }
 
   /**

@@ -47,7 +47,6 @@ export class LorebookSection {
 
   static #KindValue = Object.freeze({
     Direction: 'direction',
-    Relationship: 'relationship',
     Knowledge: 'knowledge',
   });
 
@@ -59,7 +58,6 @@ export class LorebookSection {
   static #Kinds = Object.freeze([
     Object.freeze({ value: 'direction', label: 'Direction' }),
     Object.freeze({ value: 'status', label: 'Status' }),
-    Object.freeze({ value: 'relationship', label: 'Relationship' }),
     Object.freeze({ value: 'knowledge', label: 'Knowledge' }),
     Object.freeze({ value: 'want', label: 'Want' }),
     Object.freeze({ value: 'belief', label: 'Belief' }),
@@ -89,7 +87,6 @@ export class LorebookSection {
     Retry: 'Retry',
     AddEntry: 'Add entry',
     KindLabel: 'Kind',
-    PersonLabel: 'Person',
     TopicLabel: 'Topic or person (optional)',
     TopicPlaceholder: 'Optional person, faction, or topic',
     TextLabel: 'Text',
@@ -107,14 +104,12 @@ export class LorebookSection {
     LoadMore: 'Load more',
     NeedsReview: 'Needs review',
     DirectionNote: 'Read only by the brain round.',
-    RelationshipPrefix: 'Relationship with ',
     KnowledgePrefix: 'Knows about ',
     EmptyCurrent: 'No entries yet.',
     EmptyRetired: 'No retired entries.',
     EmptyHistory: 'No earlier versions.',
     RefreshFailed: 'The list could not be refreshed.',
     TextRequired: 'Text is required.',
-    PersonRequired: 'Person is required for a relationship.',
     AboutInvalid: 'Topic or person must be at most 60 characters without <, >, or control characters.',
   });
 
@@ -395,7 +390,7 @@ export class LorebookSection {
       kindSelect.value = form.kind;
       kindSelect.addEventListener('change', () => {
         form.kind = kindSelect.value;
-        if (form.kind !== KindValue.Relationship && form.kind !== KindValue.Knowledge) {
+        if (form.kind !== KindValue.Knowledge) {
           form.about = LorebookSection.#Empty;
         }
         this.#clearAlert(LorebookSection.#AlertSource.Form);
@@ -403,9 +398,7 @@ export class LorebookSection {
       });
       formElement.append(this.#buildField(Text.KindLabel, kindSelect));
 
-      const isRelationshipForm = form.kind === KindValue.Relationship;
-      const isKnowledgeForm = form.kind === KindValue.Knowledge;
-      if (isRelationshipForm || isKnowledgeForm) {
+      if (form.kind === KindValue.Knowledge) {
         const aboutInput = this.#documentRef.createElement('input');
         aboutInput.id = Ids.About;
         aboutInput.type = 'text';
@@ -413,12 +406,7 @@ export class LorebookSection {
         aboutInput.maxLength = LorebookSection.#MaxAboutLength;
         aboutInput.value = form.about;
         aboutInput.disabled = form.busy;
-        if (isRelationshipForm) {
-          aboutInput.required = true;
-          aboutInput.setAttribute(LorebookSection.#AriaRequired, LorebookSection.#AriaTrue);
-        } else {
-          aboutInput.placeholder = Text.TopicPlaceholder;
-        }
+        aboutInput.placeholder = Text.TopicPlaceholder;
         aboutInput.addEventListener('input', () => {
           form.about = aboutInput.value;
         });
@@ -429,11 +417,7 @@ export class LorebookSection {
           }
         });
         formElement.append(
-          this.#buildField(
-            isRelationshipForm ? Text.PersonLabel : Text.TopicLabel,
-            aboutInput,
-            { required: isRelationshipForm },
-          ),
+          this.#buildField(Text.TopicLabel, aboutInput, { required: false }),
         );
       }
 
@@ -817,15 +801,9 @@ export class LorebookSection {
     if (form === null || form.busy) {
       return;
     }
-    const isRelationship = form.kind === KindValue.Relationship;
     const isKnowledge = form.kind === KindValue.Knowledge;
     const about = form.about.trim();
     const text = form.text.trim();
-    if (isRelationship && about.length === LorebookSection.#Zero) {
-      this.#setAlert(Text.PersonRequired, LorebookSection.#AlertSource.Form);
-      this.#requestRender(LorebookSection.#Ids.About, LorebookSection.#TakeFocus);
-      return;
-    }
     if (
       isKnowledge &&
       about.length > LorebookSection.#Zero &&
@@ -844,7 +822,7 @@ export class LorebookSection {
       this.#requestRender(LorebookSection.#Ids.Text, LorebookSection.#TakeFocus);
       return;
     }
-    const includeAbout = isRelationship || (isKnowledge && about.length > LorebookSection.#Zero);
+    const includeAbout = isKnowledge && about.length > LorebookSection.#Zero;
     const payload = includeAbout ? { kind: form.kind, about, text } : { kind: form.kind, text };
     form.busy = true;
     this.#requestRender();
@@ -1045,9 +1023,6 @@ export class LorebookSection {
    */
   static kindLabel(kind, aboutName) {
     const { Text, Kinds, KindValue } = LorebookSection.#Parts;
-    if (kind === KindValue.Relationship) {
-      return `${Text.RelationshipPrefix}${aboutName}`;
-    }
     if (kind === KindValue.Knowledge) {
       const trimmedAbout = typeof aboutName === LorebookSection.#StringType
         ? aboutName.trim()
@@ -1056,7 +1031,7 @@ export class LorebookSection {
         return `${Text.KnowledgePrefix}${trimmedAbout}`;
       }
     }
-    return Kinds.find((candidate) => candidate.value === kind).label;
+    return Kinds.find((candidate) => candidate.value === kind)?.label ?? kind;
   }
 
   /**

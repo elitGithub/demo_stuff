@@ -4852,6 +4852,126 @@ textarea.field-control {
   word-break: break-word;
 }
 
+.rel-section-root {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.rel-tree-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.rel-tree-head {
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.rel-tree-temp {
+  font-style: italic;
+  color: var(--text-secondary);
+}
+
+.rel-tree-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.rel-tree-subsection {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.rel-tree-subsection-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.rel-tree-subsection-title {
+  margin: 0;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.rel-tree-sublist {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.rel-facet-row,
+.rel-milestone-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
+}
+
+.rel-facet-faded {
+  opacity: 0.72;
+  border-style: dashed;
+}
+
+.rel-chip-row,
+.brain-rel-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.rel-restructure-banner {
+  background-color: var(--status-info-bg);
+  border-color: var(--status-info);
+}
+
+.rel-restructure-pair-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.rel-restructure-pair-skipped {
+  opacity: 0.68;
+}
+
+.rel-restructure-summary-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
+}
+
+.brain-edit-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.rel-tree-card button:focus-visible,
+.rel-restructure-pair-card button:focus-visible,
+.rel-restructure-pair-card input:focus-visible,
+.rel-restructure-pair-card textarea:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .migration-progress-bar::-webkit-progress-value {
     transition: none;

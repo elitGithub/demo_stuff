@@ -2650,7 +2650,7 @@ const Task4Fixtures = Object.freeze({
   SpeechLineOne: 'Check the tide before you cast off.',
   SpeechLineTwo: 'Every harbor has two ledgers.',
   LoreKindStatus: 'status',
-  LoreKindRelationship: 'relationship',
+  LoreKindKnowledge: 'knowledge',
   LoreAboutMira: 'Mira',
   LoreTextStatus: 'Carries an expired guild charter.',
   LoreTextRel: 'Owes Mira a safe passage south.',
@@ -2975,10 +2975,13 @@ describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter 
 
     container.querySelector(Task4Fixtures.Selector.AddLorebookBtn).click();
     const loreKindOne = container.querySelector(Task4Fixtures.Selector.LoreKindOne);
-    loreKindOne.value = Task4Fixtures.LoreKindRelationship;
+    loreKindOne.value = Task4Fixtures.LoreKindKnowledge;
     loreKindOne.dispatchEvent({ type: Fixtures.ChangeEvent, target: loreKindOne });
     assert.ok(container.querySelector(Task4Fixtures.Selector.LoreAboutOne) !== null);
 
+    const loreAboutOneBad = container.querySelector(Task4Fixtures.Selector.LoreAboutOne);
+    loreAboutOneBad.value = Task4Fixtures.PunctuationAbout;
+    loreAboutOneBad.dispatchEvent({ type: Fixtures.InputEvent, target: loreAboutOneBad });
     const loreTextOneBad = container.querySelector(Task4Fixtures.Selector.LoreTextOne);
     loreTextOneBad.value = Task4Fixtures.LoreTextBad;
     loreTextOneBad.dispatchEvent({ type: Fixtures.InputEvent, target: loreTextOneBad });
@@ -3008,15 +3011,15 @@ describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter 
     assert.equal(castPayload.tier, Task4Fixtures.TierRecurring);
     assert.deepEqual(castPayload.lorebookEntries, [
       { kind: Task4Fixtures.LoreKindStatus, about: null, text: Task4Fixtures.LoreTextStatus },
-      { kind: Task4Fixtures.LoreKindRelationship, about: Task4Fixtures.LoreAboutMira, text: Task4Fixtures.LoreTextRel },
+      { kind: Task4Fixtures.LoreKindKnowledge, about: Task4Fixtures.LoreAboutMira, text: Task4Fixtures.LoreTextRel },
     ]);
     const validatedCast = CharacterTemplate.validateInput(castPayload, {
       partial: true,
       existingRole: Task4Fixtures.RoleCast,
     });
     assert.equal(validatedCast.tier, Task4Fixtures.TierRecurring);
-    assert.equal(validatedCast.lorebookEntries.length, Fixtures.One);
-    assert.equal(validatedCast.presetRelationships.length, Fixtures.One);
+    assert.equal(validatedCast.lorebookEntries.length, Fixtures.Two);
+    assert.equal(validatedCast.presetRelationships.length, Fixtures.Zero);
 
     const dirtyLabel = container.querySelector(Task4Fixtures.Selector.LabelInput);
     dirtyLabel.value = Fixtures.UnsavedEditTitle;
@@ -3791,7 +3794,7 @@ describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter 
       tier: Task4Fixtures.TierMain,
       card: CharacterCard.empty().toObject(),
       lorebookEntries: [
-        { kind: Task4Fixtures.LoreKindRelationship, about: Task4Fixtures.LoreAboutMira, text: Task4Fixtures.LoreTextRel },
+        { kind: Task4Fixtures.LoreKindKnowledge, about: Task4Fixtures.LoreAboutMira, text: Task4Fixtures.LoreTextRel },
       ],
       avatarToken: Task4Fixtures.TokenTeal,
       avatarInitials: Task4Fixtures.InitialsRw,
@@ -3930,9 +3933,7 @@ describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter 
       TextTopic: 'Suspects the silver brooch hides a storm ward.',
       TextNoTopic: 'Knows the harbor gates lock after dusk.',
       ExpectedTopicLabel: 'Topic or person (optional)',
-      ExpectedRelLabel: 'About',
       AttrAriaRequired: 'aria-required',
-      AttrTrue: 'true',
       Selector: Object.freeze({
         LoreKindZero: '#ct-lore-kind-0',
         LoreAboutZero: '#ct-lore-about-0',
@@ -3942,6 +3943,7 @@ describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter 
         LoreTextOne: '#ct-lore-text-1',
         FieldLabel: '.field-label',
         RequiredMarker: '.required-marker',
+        OptionTag: 'option',
       }),
     });
 
@@ -4041,21 +4043,163 @@ describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter 
         { kind: suite.KindKnowledge, about: null, text: suite.TextNoTopic },
       ]);
 
-      const switchToRel = editorContainer.querySelector(suite.Selector.LoreKindOne);
-      switchToRel.value = suite.KindRelationship;
-      switchToRel.dispatchEvent({ type: Fixtures.ChangeEvent, target: switchToRel });
-      const relAboutOne = editorContainer.querySelector(suite.Selector.LoreAboutOne);
-      assert.equal(relAboutOne.required, true);
-      assert.equal(relAboutOne.getAttribute(suite.AttrAriaRequired), suite.AttrTrue);
-      const relLabel = editorContainer
-        .querySelectorAll(suite.Selector.FieldLabel)
-        .find((label) => label.textContent.startsWith(suite.ExpectedRelLabel));
-      assert.notEqual(relLabel.querySelector(suite.Selector.RequiredMarker), null);
+      const kindSelectOne = editorContainer.querySelector(suite.Selector.LoreKindOne);
+      const kindOptions = kindSelectOne.querySelectorAll(suite.Selector.OptionTag).map((opt) => opt.value);
+      assert.equal(kindOptions.includes(suite.KindRelationship), false);
 
       const switchToWant = editorContainer.querySelector(suite.Selector.LoreKindOne);
       switchToWant.value = suite.KindWant;
       switchToWant.dispatchEvent({ type: Fixtures.ChangeEvent, target: switchToWant });
       assert.equal(editorContainer.querySelector(suite.Selector.LoreAboutOne), null);
+    } finally {
+      editor.destroy();
+    }
+  });
+
+  it('Task 6 Step 2B: CharacterTemplateEditor mounts RelationshipsSection for Cast templates, omits it for Player, confirms delete, and round-trips presetRelationships through CharacterTemplate.validateInput', async () => {
+    const suite = Object.freeze({
+      Zero: 0,
+      One: 1,
+      TargetName: 'Harbor Master Vane',
+      BondText: 'Respects Vane while keeping her smuggling manifests hidden.',
+      TempText: 'On edge after the dock inspection.',
+      FacetKind: 'distrusts',
+      FacetStrength: 'steady',
+      FacetText: 'Suspects Vane reports to the Admiralty.',
+      MilestoneSummary: 'Bribed Vane at midnight to clear the cutter.',
+      MilestoneWeight: 'core',
+      SubmitEvent: 'submit',
+      ConfirmDeleteLabel: 'Delete',
+      Selector: Object.freeze({
+        RelSection: '#ct-relationships-section',
+        RelAddBtn: '#ct-rel-add-btn',
+        RelForm: '#ct-rel-form',
+        RelTo: '#ct-rel-to',
+        RelBond: '#ct-rel-bond',
+        RelTemp: '#ct-rel-temperature',
+        RelToggleZero: '#ct-rel-toggle-0',
+        RelDeleteZero: '#ct-rel-delete-0',
+        FacetAddZero: '#ct-rel-facet-add-0',
+        FacetKind: '#ct-rel-kind',
+        FacetStrength: '#ct-rel-strength',
+        FacetText: '#ct-rel-text',
+        MilestoneAddZero: '#ct-rel-milestone-add-0',
+        MilestoneSummary: '#ct-rel-summary-input',
+        MilestoneWeight: '#ct-rel-weight',
+      }),
+    });
+
+    const { documentRef } = createFakeDom();
+    const modalRoot = documentRef.createElement(Fixtures.Dom.HtmlDiv);
+    const editorContainer = documentRef.createElement(Fixtures.Dom.HtmlSection);
+    documentRef.body.append(modalRoot, editorContainer);
+    const confirmModal = new ConfirmModal({ modalRoot, documentRef });
+    const savedPayloads = [];
+
+    const editor = new CharacterTemplateEditor({
+      container: editorContainer,
+      documentRef,
+      confirmModal,
+      api: {
+        listWorldTemplates: async () => ({ items: [], total: suite.Zero, nextCursor: null }),
+        updateCharacterTemplate: async (templateId, payload) => {
+          savedPayloads.push(payload);
+          return {
+            characterTemplate: {
+              id: templateId,
+              ...payload,
+              slug: Fixtures.CastSlug,
+              hasAvatar: false,
+              avatarUpdatedAt: null,
+              avatarPrompt: Fixtures.Empty,
+            },
+          };
+        },
+      },
+    });
+
+    try {
+      editor.open(null, { defaultRole: Task4Fixtures.RolePlayer });
+      assert.equal(editorContainer.querySelector(suite.Selector.RelSection), null);
+
+      editor.open({
+        id: Task4Fixtures.CastTemplateId,
+        role: Task4Fixtures.RoleCast,
+        label: Fixtures.CastLabel,
+        name: Fixtures.CastName,
+        slug: Fixtures.CastSlug,
+        aliases: [],
+        tier: Task4Fixtures.TierMain,
+        card: CharacterCard.empty().toObject(),
+        lorebookEntries: [],
+        presetRelationships: [],
+        avatarToken: Task4Fixtures.TokenTeal,
+        avatarInitials: Task4Fixtures.InitialsRw,
+        hasAvatar: false,
+        avatarUpdatedAt: null,
+        avatarPrompt: Fixtures.Empty,
+      });
+
+      assert.notEqual(editorContainer.querySelector(suite.Selector.RelSection), null);
+      editorContainer.querySelector(suite.Selector.RelAddBtn).click();
+      const toInput = editorContainer.querySelector(suite.Selector.RelTo);
+      toInput.value = suite.TargetName;
+      toInput.dispatchEvent({ type: Fixtures.InputEvent, target: toInput });
+      const bondInput = editorContainer.querySelector(suite.Selector.RelBond);
+      bondInput.value = suite.BondText;
+      bondInput.dispatchEvent({ type: Fixtures.InputEvent, target: bondInput });
+      const tempInput = editorContainer.querySelector(suite.Selector.RelTemp);
+      tempInput.value = suite.TempText;
+      tempInput.dispatchEvent({ type: Fixtures.InputEvent, target: tempInput });
+      const rootForm = editorContainer.querySelector(suite.Selector.RelForm);
+      rootForm.dispatchEvent({ type: suite.SubmitEvent, target: rootForm, preventDefault: () => {} });
+
+      editorContainer.querySelector(suite.Selector.RelToggleZero).click();
+      editorContainer.querySelector(suite.Selector.FacetAddZero).click();
+      const facetKind = editorContainer.querySelector(suite.Selector.FacetKind);
+      facetKind.value = suite.FacetKind;
+      facetKind.dispatchEvent({ type: Fixtures.ChangeEvent, target: facetKind });
+      const facetStrength = editorContainer.querySelector(suite.Selector.FacetStrength);
+      facetStrength.value = suite.FacetStrength;
+      facetStrength.dispatchEvent({ type: Fixtures.ChangeEvent, target: facetStrength });
+      const facetText = editorContainer.querySelector(suite.Selector.FacetText);
+      facetText.value = suite.FacetText;
+      facetText.dispatchEvent({ type: Fixtures.InputEvent, target: facetText });
+      const facetForm = editorContainer.querySelector(suite.Selector.RelForm);
+      facetForm.dispatchEvent({ type: suite.SubmitEvent, target: facetForm, preventDefault: () => {} });
+
+      editorContainer.querySelector(suite.Selector.MilestoneAddZero).click();
+      const milestoneSummary = editorContainer.querySelector(suite.Selector.MilestoneSummary);
+      milestoneSummary.value = suite.MilestoneSummary;
+      milestoneSummary.dispatchEvent({ type: Fixtures.InputEvent, target: milestoneSummary });
+      const milestoneWeight = editorContainer.querySelector(suite.Selector.MilestoneWeight);
+      milestoneWeight.value = suite.MilestoneWeight;
+      milestoneWeight.dispatchEvent({ type: Fixtures.ChangeEvent, target: milestoneWeight });
+      const milestoneForm = editorContainer.querySelector(suite.Selector.RelForm);
+      milestoneForm.dispatchEvent({ type: suite.SubmitEvent, target: milestoneForm, preventDefault: () => {} });
+
+      assert.equal(editor.hasUnsavedChanges(), true);
+      editorContainer.querySelector(Task4Fixtures.Selector.SaveBtn).click();
+      await waitUntil(() => savedPayloads.length === suite.One);
+
+      const savedPayload = savedPayloads[suite.Zero];
+      assert.equal(savedPayload.presetRelationships.length, suite.One);
+      assert.equal(savedPayload.presetRelationships[suite.Zero].toLabel, suite.TargetName);
+      assert.equal(savedPayload.presetRelationships[suite.Zero].facets.length, suite.One);
+      assert.equal(savedPayload.presetRelationships[suite.Zero].milestones.length, suite.One);
+
+      const validated = CharacterTemplate.validateInput(savedPayload, {
+        partial: true,
+        existingRole: Task4Fixtures.RoleCast,
+      });
+      assert.equal(validated.presetRelationships.length, suite.One);
+      assert.equal(validated.presetRelationships[suite.Zero].facets[suite.Zero].kind, suite.FacetKind);
+      assert.equal(validated.presetRelationships[suite.Zero].milestones[suite.Zero].summary, suite.MilestoneSummary);
+
+      editorContainer.querySelector(suite.Selector.RelDeleteZero).click();
+      assert.ok(modalRoot.textContent.includes(suite.TargetName));
+      findButtonByText(modalRoot, suite.ConfirmDeleteLabel).click();
+      assert.equal(editorContainer.querySelector(suite.Selector.RelDeleteZero), null);
     } finally {
       editor.destroy();
     }

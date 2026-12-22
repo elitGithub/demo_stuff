@@ -334,6 +334,16 @@ export class WorldsApp {
     DeleteRelArrow: ' -> ',
     DeleteRelMessageSuffix: '?',
     DeleteRelConfirm: 'Delete Relationship',
+    DeleteFacetTitle: 'Delete relationship facet?',
+    DeleteFacetMessagePrefix: 'Permanently delete [',
+    DeleteFacetMessageMid: '] "',
+    DeleteFacetMessageSuffix: '"?',
+    DeleteFacetConfirm: 'Delete Facet',
+    DeleteMilestoneTitle: 'Delete relationship milestone?',
+    DeleteMilestoneMessagePrefix: 'Permanently delete [',
+    DeleteMilestoneMessageMid: '] "',
+    DeleteMilestoneMessageSuffix: '"?',
+    DeleteMilestoneConfirm: 'Delete Milestone',
     DeletePactTitle: 'Delete pact?',
     DeletePactMessagePrefix: 'Permanently delete [',
     DeletePactMessageMid: '] ',
@@ -924,6 +934,28 @@ export class WorldsApp {
        */
       onEntriesChanged: () => {
         this.#requestBrainRefresh(this.#activeCampaignId);
+      },
+      /**
+       * @returns {void}
+       */
+      onRelationshipsChanged: () => {
+        const campaignId = this.#activeCampaignId;
+        if (campaignId !== null) {
+          void this.#refreshRelationships(campaignId);
+        }
+      },
+      /**
+       * @param {{title: string, message: string, confirmLabel: string, onConfirm: () => Promise<void> | void}} config
+       * @returns {void}
+       */
+      onConfirmDelete: ({ title, message, confirmLabel, onConfirm }) => {
+        this.#confirmModal.open({
+          title,
+          message,
+          confirmLabel,
+          busyLabel: WorldsApp.#WorldStateConfirm.BusyDeleting,
+          onConfirm,
+        });
       },
       onSave: async (payload, existingCharacter) => {
         const campaignId = this.#activeCampaignId;
@@ -1542,6 +1574,15 @@ export class WorldsApp {
           await this.#refreshRelationships(campaignId);
           return saved;
         },
+        onUpdateRelationship: async (relationshipId, patch) => {
+          const campaignId = this.#activeCampaignId;
+          if (campaignId === null) {
+            return null;
+          }
+          const updated = await this.#api.updateRelationship(campaignId, relationshipId, patch);
+          await this.#refreshRelationships(campaignId);
+          return updated;
+        },
         onRequestDeleteRelationship: (relationship) => {
           const campaignId = this.#activeCampaignId;
           if (campaignId === null) {
@@ -1558,6 +1599,122 @@ export class WorldsApp {
               await this.#refreshRelationships(campaignId);
             },
           });
+        },
+        onCreateFacet: async (relationshipId, payload) => {
+          const campaignId = this.#activeCampaignId;
+          if (campaignId === null) {
+            return null;
+          }
+          const created = await this.#api.createRelationshipFacet(campaignId, relationshipId, payload);
+          await this.#refreshRelationships(campaignId);
+          return created;
+        },
+        onUpdateFacet: async (relationshipId, facetId, patch) => {
+          const campaignId = this.#activeCampaignId;
+          if (campaignId === null) {
+            return null;
+          }
+          const updated = await this.#api.updateRelationshipFacet(campaignId, relationshipId, facetId, patch);
+          await this.#refreshRelationships(campaignId);
+          return updated;
+        },
+        onRequestDeleteFacet: (relationship, facet) => {
+          const campaignId = this.#activeCampaignId;
+          if (campaignId === null) {
+            return;
+          }
+          const copy = WorldsApp.#WorldStateConfirm;
+          this.#confirmModal.open({
+            title: copy.DeleteFacetTitle,
+            message: `${copy.DeleteFacetMessagePrefix}${facet.code}${copy.DeleteFacetMessageMid}${facet.text}${copy.DeleteFacetMessageSuffix}`,
+            confirmLabel: copy.DeleteFacetConfirm,
+            busyLabel: copy.BusyDeleting,
+            onConfirm: async () => {
+              await this.#api.deleteRelationshipFacet(campaignId, relationship.id, facet.id);
+              await this.#refreshRelationships(campaignId);
+            },
+          });
+        },
+        onCreateMilestone: async (relationshipId, payload) => {
+          const campaignId = this.#activeCampaignId;
+          if (campaignId === null) {
+            return null;
+          }
+          const created = await this.#api.createRelationshipMilestone(campaignId, relationshipId, payload);
+          await this.#refreshRelationships(campaignId);
+          return created;
+        },
+        onUpdateMilestone: async (relationshipId, milestoneId, patch) => {
+          const campaignId = this.#activeCampaignId;
+          if (campaignId === null) {
+            return null;
+          }
+          const updated = await this.#api.updateRelationshipMilestone(campaignId, relationshipId, milestoneId, patch);
+          await this.#refreshRelationships(campaignId);
+          return updated;
+        },
+        onRequestDeleteMilestone: (relationship, milestone) => {
+          const campaignId = this.#activeCampaignId;
+          if (campaignId === null) {
+            return;
+          }
+          const copy = WorldsApp.#WorldStateConfirm;
+          this.#confirmModal.open({
+            title: copy.DeleteMilestoneTitle,
+            message: `${copy.DeleteMilestoneMessagePrefix}${milestone.code}${copy.DeleteMilestoneMessageMid}${milestone.summary}${copy.DeleteMilestoneMessageSuffix}`,
+            confirmLabel: copy.DeleteMilestoneConfirm,
+            busyLabel: copy.BusyDeleting,
+            onConfirm: async () => {
+              await this.#api.deleteRelationshipMilestone(campaignId, relationship.id, milestone.id);
+              await this.#refreshRelationships(campaignId);
+            },
+          });
+        },
+        onPreviewRelationshipRestructure: async ({ onProgress = null, signal = null } = {}) => {
+          const campaignId = this.#activeCampaignId;
+          if (campaignId === null) {
+            throw new Error(WorldsApp.#WorldStateConfirm.NoCampaignError);
+          }
+          const loadSeq = this.#campaignLoadSeq;
+          const preview = await this.#api.previewRelationshipRestructureStream(campaignId, {
+            onProgress,
+            signal,
+          });
+          if (this.#activeCampaignId === campaignId && this.#campaignLoadSeq === loadSeq) {
+            await this.#refreshHealth();
+          }
+          return preview;
+        },
+        onApplyRelationshipRestructure: async (payload) => {
+          const campaignId = this.#activeCampaignId;
+          if (campaignId === null) {
+            throw new Error(WorldsApp.#WorldStateConfirm.NoCampaignError);
+          }
+          const loadSeq = this.#campaignLoadSeq;
+          const applied = await this.#api.applyRelationshipRestructure(campaignId, payload);
+          if (this.#activeCampaignId !== campaignId || this.#campaignLoadSeq !== loadSeq) {
+            return applied;
+          }
+          if (applied?.campaign) {
+            this.#applyUpdatedCampaign(applied.campaign, { resetDraft: false });
+          }
+          await this.#refreshRelationships(campaignId, { loadSeq });
+          return applied;
+        },
+        onDismissRelationshipRestructure: async () => {
+          const campaignId = this.#activeCampaignId;
+          if (campaignId === null) {
+            return;
+          }
+          const loadSeq = this.#campaignLoadSeq;
+          const dismissed = await this.#api.dismissRelationshipRestructure(campaignId);
+          if (this.#activeCampaignId !== campaignId || this.#campaignLoadSeq !== loadSeq) {
+            return;
+          }
+          if (dismissed?.campaign) {
+            this.#applyUpdatedCampaign(dismissed.campaign, { resetDraft: false });
+          }
+          await this.#refreshRelationships(campaignId, { loadSeq });
         },
         onCreatePact: async (payload) => {
           const campaignId = this.#activeCampaignId;
@@ -1885,17 +2042,43 @@ export class WorldsApp {
         },
         /**
          * @param {string} proposalId
-         * @param {string | null} text
+         * @param {string | {text?: string, bond?: string, temperature?: string} | null} editValue
          * @param {boolean} takesReviewRow
          * @returns {Promise<object>}
          * @throws {Error}
          */
-        onAcceptBrainProposal: (proposalId, text, takesReviewRow) => this.#actOnBrainRow(
-          (campaignId) => this.#api.acceptBrainProposal(campaignId, proposalId, text === null ? {} : { text }),
-          takesReviewRow
-            ? [WorldsApp.#BrainCount.Pending, WorldsApp.#BrainCount.NeedsReview]
-            : [WorldsApp.#BrainCount.Pending],
-        ),
+        onAcceptBrainProposal: async (proposalId, editValue, takesReviewRow) => {
+          const payload = {};
+          if (typeof editValue === WorldsApp.#ValueType.String) {
+            payload.text = editValue;
+          } else if (editValue !== null && editValue !== undefined && typeof editValue === WorldsApp.#ValueType.Object) {
+            if (editValue.text !== undefined && editValue.text !== null) {
+              payload.text = editValue.text;
+            }
+            if (editValue.bond !== undefined && editValue.bond !== null) {
+              payload.bond = editValue.bond;
+            }
+            if (editValue.temperature !== undefined && editValue.temperature !== null) {
+              payload.temperature = editValue.temperature;
+            }
+          }
+          const campaignAtAccept = this.#activeCampaignId;
+          const answer = await this.#actOnBrainRow(
+            (campaignId) => this.#api.acceptBrainProposal(campaignId, proposalId, payload),
+            takesReviewRow
+              ? [WorldsApp.#BrainCount.Pending, WorldsApp.#BrainCount.NeedsReview]
+              : [WorldsApp.#BrainCount.Pending],
+          );
+          if (
+            this.#activeCampaignId === campaignAtAccept &&
+            campaignAtAccept !== null &&
+            answer?.relationship !== null &&
+            answer?.relationship !== undefined
+          ) {
+            void this.#refreshRelationships(campaignAtAccept);
+          }
+          return answer;
+        },
         /**
          * @param {string} proposalId
          * @returns {Promise<object>}
@@ -1915,6 +2098,7 @@ export class WorldsApp {
           const report = await this.#api.acceptAllBrainProposals(campaignId, { proposalIds });
           if (this.#activeCampaignId === campaignId) {
             void this.#loadBrain(campaignId);
+            void this.#refreshRelationships(campaignId);
           }
           return report;
         },

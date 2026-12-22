@@ -115,7 +115,7 @@ const Fixtures = Object.freeze({
   CastTemplateDedupeSlug: 'mara-2',
   LoreStatusKind: 'status',
   LoreStatusText: 'Guards the drydock ledger.',
-  LoreRelKind: 'relationship',
+  LoreRelKind: 'knowledge',
   LoreRelAbout: 'Rowan',
   LoreRelText: 'Owes Rowan a quiet favor.',
   AiPlayerName: 'Kaelen',
@@ -3677,10 +3677,8 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
       ExpectedRowWithTopic: 'Knows about Silver-Skin: Knows the brooch channels storm magic.',
       ExpectedRowNoTopic: 'Knowledge: Knows the city gates lock after curfew.',
       ExpectedTopicLabel: 'Topic or person (optional)',
-      ExpectedRelLabel: 'About character',
       SaveLabel: 'Astorion Card',
       AttrAriaRequired: 'aria-required',
-      AttrTrue: 'true',
       Selector: Object.freeze({
         CastLoreKindZero: '#builder-cast-lore-kind-0',
         CastLoreAboutZero: '#builder-cast-lore-about-0',
@@ -3692,6 +3690,7 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
         SaveLibSubmitCastZero: '#builder-save-lib-submit-cast-0',
         FieldLabel: '.field-label',
         RequiredMarker: '.required-marker',
+        OptionTag: 'option',
       }),
     });
 
@@ -3753,17 +3752,8 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
     charsSection.renderCast(container, draft);
 
     const kindSelect = container.querySelector(suite.Selector.CastLoreKindZero);
-    kindSelect.value = suite.KindRelationship;
-    kindSelect.dispatchEvent({ type: Fixtures.ChangeEvent, target: kindSelect });
-    const relAbout = container.querySelector(suite.Selector.CastLoreAboutZero);
-    assert.notEqual(relAbout, null);
-    assert.equal(relAbout.required, true);
-    assert.equal(relAbout.getAttribute(suite.AttrAriaRequired), suite.AttrTrue);
-    assert.equal(relAbout.maxLength, suite.MaxAboutLength);
-    const relLabel = container
-      .querySelectorAll(suite.Selector.FieldLabel)
-      .find((label) => label.textContent.includes(suite.ExpectedRelLabel));
-    assert.notEqual(relLabel.querySelector(suite.Selector.RequiredMarker), null);
+    const kindValues = kindSelect.querySelectorAll(suite.Selector.OptionTag).map((opt) => opt.value);
+    assert.equal(kindValues.includes(suite.KindRelationship), false);
 
     const knowledgeSelect = container.querySelector(suite.Selector.CastLoreKindZero);
     knowledgeSelect.value = suite.KindKnowledge;
@@ -4127,6 +4117,146 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
       assert.equal(savedTemplatePayloads[suite.Zero].presetRelationships[suite.Zero].toLabel, suite.GenTargetName);
       assert.equal(savedTemplatePayloads[suite.Zero].presetRelationships[suite.Zero].bond, suite.GenBond);
       assert.equal(savedTemplatePayloads[suite.Zero].presetRelationships[suite.Zero].temperature, suite.GenTemp);
+    } finally {
+      charsSection.destroy();
+    }
+  });
+
+  it('Task 6 Step 2B: BuilderCharactersSection mounts RelationshipsSection Draft adapter editing presetRelationships and converts legacy relationship lorebook on import', () => {
+    const suite = Object.freeze({
+      Zero: 0,
+      One: 1,
+      Two: 2,
+      LegacyRelKind: 'relationship',
+      LegacyTarget: 'Old Rowan',
+      LegacyBond: 'Distrusts Old Rowan after the toll gate ambush.',
+      CastName: 'Lysandra',
+      CastSlug: 'lysandra',
+      NewTarget: 'Warden Garrow',
+      NewBond: 'Respects his discipline at the northern bridge.',
+      NewTemp: 'Cautious since yesterday.',
+      FacetKind: 'trusts',
+      FacetStrength: 'deep',
+      FacetText: 'Counts on him when blades are drawn.',
+      MilestoneSummary: 'Held the eastern watch together through the storm.',
+      MilestoneWeight: 'core',
+      Selector: Object.freeze({
+        RelAddBtn: '#builder-cast-rel-0-add-btn',
+        RelForm: '#builder-cast-rel-0-form',
+        RelTo: '#builder-cast-rel-0-to',
+        RelBond: '#builder-cast-rel-0-bond',
+        RelTemp: '#builder-cast-rel-0-temperature',
+        RelToggle: '#builder-cast-rel-0-toggle-1',
+        FacetAddBtn: '#builder-cast-rel-0-facet-add-1',
+        FacetKind: '#builder-cast-rel-0-kind',
+        FacetStrength: '#builder-cast-rel-0-strength',
+        FacetText: '#builder-cast-rel-0-text',
+        MilestoneAddBtn: '#builder-cast-rel-0-milestone-add-1',
+        MilestoneSummary: '#builder-cast-rel-0-summary-input',
+        MilestoneWeight: '#builder-cast-rel-0-weight',
+        ToggleBar: '.world-state-toggle-bar',
+        ActionsEnd: '.action-row-end',
+        ButtonTag: 'button',
+      }),
+      CancelLabel: 'Cancel',
+      SaveLabel: 'Save',
+      DivTag: 'div',
+      SubmitEvent: 'submit',
+    });
+
+    const normalizedLegacy = BuilderDraftState.normalizeDraft({
+      cast: [
+        {
+          name: suite.CastName,
+          slug: suite.CastSlug,
+          lorebookEntries: [
+            { kind: suite.LegacyRelKind, about: suite.LegacyTarget, text: suite.LegacyBond },
+          ],
+        },
+      ],
+    });
+    assert.equal(normalizedLegacy.cast[suite.Zero].lorebookEntries.length, suite.Zero);
+    assert.equal(normalizedLegacy.cast[suite.Zero].presetRelationships.length, suite.One);
+    assert.equal(normalizedLegacy.cast[suite.Zero].presetRelationships[suite.Zero].toLabel, suite.LegacyTarget);
+    assert.equal(normalizedLegacy.cast[suite.Zero].presetRelationships[suite.Zero].bond, suite.LegacyBond);
+
+    const { documentRef } = createFakeDom();
+    const container = documentRef.createElement(suite.DivTag);
+    let mutatedCount = suite.Zero;
+    const charsSection = new BuilderCharactersSection({
+      documentRef,
+      api: {
+        listCharacterTemplates: async () => ({ items: [], total: suite.Zero, nextCursor: null }),
+      },
+      onDraftMutated: () => {
+        mutatedCount += suite.One;
+      },
+      onRerender: () => {
+        charsSection.renderCast(container, normalizedLegacy);
+      },
+      onAlert: () => {},
+      isOpenCheck: () => true,
+    });
+
+    try {
+      charsSection.expandCastIndex(suite.Zero);
+      charsSection.renderCast(container, normalizedLegacy);
+
+      container.querySelector(suite.Selector.RelAddBtn).click();
+      const rootForm = container.querySelector(suite.Selector.RelForm);
+      assert.notEqual(rootForm, null);
+      assert.equal(rootForm.children[suite.One].className, suite.Selector.ToggleBar.slice(suite.One));
+      const footerButtons = rootForm.querySelector(suite.Selector.ActionsEnd).querySelectorAll(suite.Selector.ButtonTag);
+      assert.deepEqual(footerButtons.map((btn) => btn.textContent), [suite.CancelLabel, suite.SaveLabel]);
+
+      const toInput = container.querySelector(suite.Selector.RelTo);
+      toInput.value = suite.NewTarget;
+      toInput.dispatchEvent({ type: Fixtures.InputEvent, target: toInput });
+      const bondInput = container.querySelector(suite.Selector.RelBond);
+      bondInput.value = suite.NewBond;
+      bondInput.dispatchEvent({ type: Fixtures.InputEvent, target: bondInput });
+      const tempInput = container.querySelector(suite.Selector.RelTemp);
+      tempInput.value = suite.NewTemp;
+      tempInput.dispatchEvent({ type: Fixtures.InputEvent, target: tempInput });
+      rootForm.dispatchEvent({ type: suite.SubmitEvent, target: rootForm, preventDefault: () => {} });
+
+      assert.equal(normalizedLegacy.cast[suite.Zero].presetRelationships.length, suite.Two);
+      assert.equal(normalizedLegacy.cast[suite.Zero].presetRelationships[suite.One].toLabel, suite.NewTarget);
+      assert.equal(normalizedLegacy.cast[suite.Zero].presetRelationships[suite.One].temperature, suite.NewTemp);
+
+      container.querySelector(suite.Selector.RelToggle).click();
+      container.querySelector(suite.Selector.FacetAddBtn).click();
+      const facetKind = container.querySelector(suite.Selector.FacetKind);
+      facetKind.value = suite.FacetKind;
+      facetKind.dispatchEvent({ type: Fixtures.ChangeEvent, target: facetKind });
+      const facetStrength = container.querySelector(suite.Selector.FacetStrength);
+      facetStrength.value = suite.FacetStrength;
+      facetStrength.dispatchEvent({ type: Fixtures.ChangeEvent, target: facetStrength });
+      const facetText = container.querySelector(suite.Selector.FacetText);
+      facetText.value = suite.FacetText;
+      facetText.dispatchEvent({ type: Fixtures.InputEvent, target: facetText });
+      const facetForm = container.querySelector(suite.Selector.RelForm);
+      facetForm.dispatchEvent({ type: suite.SubmitEvent, target: facetForm, preventDefault: () => {} });
+
+      assert.equal(normalizedLegacy.cast[suite.Zero].presetRelationships[suite.One].facets.length, suite.One);
+      assert.equal(normalizedLegacy.cast[suite.Zero].presetRelationships[suite.One].facets[suite.Zero].text, suite.FacetText);
+
+      container.querySelector(suite.Selector.MilestoneAddBtn).click();
+      const milestoneSummary = container.querySelector(suite.Selector.MilestoneSummary);
+      milestoneSummary.value = suite.MilestoneSummary;
+      milestoneSummary.dispatchEvent({ type: Fixtures.InputEvent, target: milestoneSummary });
+      const milestoneWeight = container.querySelector(suite.Selector.MilestoneWeight);
+      milestoneWeight.value = suite.MilestoneWeight;
+      milestoneWeight.dispatchEvent({ type: Fixtures.ChangeEvent, target: milestoneWeight });
+      const milestoneForm = container.querySelector(suite.Selector.RelForm);
+      milestoneForm.dispatchEvent({ type: suite.SubmitEvent, target: milestoneForm, preventDefault: () => {} });
+
+      assert.equal(normalizedLegacy.cast[suite.Zero].presetRelationships[suite.One].milestones.length, suite.One);
+      assert.equal(
+        normalizedLegacy.cast[suite.Zero].presetRelationships[suite.One].milestones[suite.Zero].summary,
+        suite.MilestoneSummary,
+      );
+      assert.ok(mutatedCount >= suite.Two);
     } finally {
       charsSection.destroy();
     }

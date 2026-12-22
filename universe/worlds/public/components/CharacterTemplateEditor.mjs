@@ -1,7 +1,9 @@
 import { AlertBanner } from './AlertBanner.mjs';
+import { BuilderDraftState } from './BuilderDraftState.mjs';
 import { CollapsibleSection } from './CollapsibleSection.mjs';
 import { ErrorText } from './ErrorText.mjs';
 import { FocusKeeper } from './FocusKeeper.mjs';
+import { RelationshipsSection } from './RelationshipsSection.mjs';
 
 export class CharacterTemplateEditor {
   static Settings = Object.freeze({
@@ -42,6 +44,8 @@ export class CharacterTemplateEditor {
     AboutNameCharPattern: /[\p{L}\p{N}]/u,
     AbortErrorName: 'AbortError',
     LorebookSectionKey: 'initial_lorebook',
+    RelationshipsSectionKey: 'preset_relationships',
+    LegacyRelationshipKind: 'relationship',
     ScrollSelector: '.character-template-editor',
     DefaultAvatarToken: 'slate',
     DefaultInitials: 'CH',
@@ -83,12 +87,10 @@ export class CharacterTemplateEditor {
     ValidAvatarTokens: new Set(['sage', 'rose', 'amber', 'slate', 'plum', 'teal', 'indigo', 'coral']),
     LorebookKind: Object.freeze({
       Status: 'status',
-      Relationship: 'relationship',
       Knowledge: 'knowledge',
     }),
     LorebookKindOptions: Object.freeze([
       Object.freeze({ value: 'status', label: 'Status' }),
-      Object.freeze({ value: 'relationship', label: 'Relationship' }),
       Object.freeze({ value: 'knowledge', label: 'Knowledge' }),
       Object.freeze({ value: 'want', label: 'Want' }),
       Object.freeze({ value: 'belief', label: 'Belief' }),
@@ -102,7 +104,6 @@ export class CharacterTemplateEditor {
     ]),
     ValidLorebookKinds: new Set([
       'status',
-      'relationship',
       'knowledge',
       'want',
       'belief',
@@ -246,6 +247,9 @@ export class CharacterTemplateEditor {
       LorebookAboutPrefix: 'ct-lore-about-',
       LorebookTextPrefix: 'ct-lore-text-',
       LorebookRemovePrefix: 'ct-lore-remove-',
+      RelationshipsSection: 'ct-relationships-section',
+      RelationshipsBody: 'ct-rel-body',
+      RelationshipsPrefix: 'ct-rel',
     }),
     Css: Object.freeze({
       Editor: 'template-editor character-template-editor',
@@ -326,11 +330,10 @@ export class CharacterTemplateEditor {
       SpeechExamplesLabel: 'Speech Examples (one per line)',
       SpeechExamplesPlaceholder: 'Sample lines of dialogue, one per line',
       LorebookTitle: 'Initial Lorebook Entries',
+      RelationshipsTitle: 'Preset Relationships',
       AddLorebookEntry: '+ Add Entry',
       NoLorebookEntries: 'No initial lorebook entries yet.',
       LorebookKindLabel: 'Kind',
-      LorebookAboutLabel: 'About',
-      LorebookAboutPlaceholder: 'Name of person or faction',
       LorebookTopicLabel: 'Topic or person (optional)',
       LorebookTopicPlaceholder: 'Optional person, faction, or topic',
       LorebookTextLabel: 'Entry Text',
@@ -377,7 +380,6 @@ export class CharacterTemplateEditor {
       InitialsTooLong: 'Initials must be at most 4 characters.',
       InitialsForbidden: 'Initials must not contain <, >, or control characters.',
       TooManyLorebook: 'Templates can have at most 40 initial lorebook entries.',
-      LorebookAboutRequired: 'Relationship lorebook entries require an About name.',
       LorebookAboutTooLong: 'Lorebook About name must be at most 60 characters.',
       LorebookAboutForbidden: 'Lorebook About name must be a single line without <, >, or control characters.',
       LorebookAboutVisible: 'Lorebook About name must contain visible characters.',
@@ -421,6 +423,8 @@ export class CharacterTemplateEditor {
   #card = CharacterTemplateEditor.#emptyCard();
   #speechExamplesText = CharacterTemplateEditor.Settings.Empty;
   #lorebookEntries = [];
+  #presetRelationships = [];
+  #relationshipsSection = null;
   #initialSnapshot = CharacterTemplateEditor.Settings.Empty;
 
   #openSections = new Set();
@@ -664,24 +668,47 @@ export class CharacterTemplateEditor {
           .join(settings.NewlineChar)
       : settings.Empty;
 
-    this.#lorebookEntries = isExisting && Array.isArray(template.lorebookEntries)
-      ? template.lorebookEntries.map((entry) => {
-          const entryKind = typeof entry?.kind === settings.ValueType.String &&
-            settings.ValidLorebookKinds.has(entry.kind)
-            ? entry.kind
-            : settings.LorebookKind.Status;
-          return {
-            kind: entryKind,
-            about: (
-              entryKind === settings.LorebookKind.Relationship ||
-              entryKind === settings.LorebookKind.Knowledge
-            ) && typeof entry?.about === settings.ValueType.String
-              ? entry.about
-              : settings.Empty,
-            text: typeof entry?.text === settings.ValueType.String ? entry.text : settings.Empty,
-          };
-        })
+    const convertedPresets = [];
+    const hydratedLorebook = [];
+    if (isExisting && Array.isArray(template.lorebookEntries)) {
+      for (const entry of template.lorebookEntries) {
+        if (entry?.kind === settings.LegacyRelationshipKind) {
+          const aboutText = typeof entry?.about === settings.ValueType.String ? entry.about.trim() : settings.Empty;
+          const bondText = typeof entry?.text === settings.ValueType.String ? entry.text.trim() : settings.Empty;
+          if (aboutText.length > settings.Zero && bondText.length > settings.Zero) {
+            convertedPresets.push({
+              toLabel: aboutText,
+              bond: bondText,
+              temperature: settings.Empty,
+              visibility: RelationshipsSection.Visibility.Hidden,
+              pinned: true,
+              facets: [],
+              milestones: [],
+            });
+          }
+          continue;
+        }
+        const entryKind = typeof entry?.kind === settings.ValueType.String &&
+          settings.ValidLorebookKinds.has(entry.kind)
+          ? entry.kind
+          : settings.LorebookKind.Status;
+        hydratedLorebook.push({
+          kind: entryKind,
+          about: entryKind === settings.LorebookKind.Knowledge && typeof entry?.about === settings.ValueType.String
+            ? entry.about
+            : settings.Empty,
+          text: typeof entry?.text === settings.ValueType.String ? entry.text : settings.Empty,
+        });
+      }
+    }
+    this.#lorebookEntries = hydratedLorebook;
+    const basePresets = isExisting
+      ? BuilderDraftState.normalizePresetRelationships(template.presetRelationships)
       : [];
+    this.#presetRelationships = convertedPresets.length > settings.Zero
+      ? [...basePresets, ...convertedPresets]
+      : basePresets;
+    this.#relationshipsSection = null;
 
     this.#initialSnapshot = this.#serializeState();
   }
@@ -703,6 +730,9 @@ export class CharacterTemplateEditor {
       card: this.#card,
       speechExamplesText: this.#speechExamplesText,
       lorebookEntries: this.#lorebookEntries,
+      presetRelationships: this.#role === CharacterTemplateEditor.Settings.Role.Cast
+        ? this.#presetRelationships
+        : [],
     });
   }
 
@@ -1216,15 +1246,13 @@ export class CharacterTemplateEditor {
                   const kind = settings.ValidLorebookKinds.has(entry.kind)
                     ? entry.kind
                     : settings.LorebookKind.Status;
-                  const isRelationship = kind === settings.LorebookKind.Relationship;
                   const isKnowledge = kind === settings.LorebookKind.Knowledge;
                   let aboutValue = null;
                   let aboutValid = true;
-                  if (isRelationship || isKnowledge) {
+                  if (isKnowledge) {
                     const aboutCheck = this.#validateSingleLine(entry.about, {
-                      required: isRelationship,
+                      required: false,
                       maxLength: settings.MaxLorebookAboutLength,
-                      requiredError: settings.Errors.LorebookAboutRequired,
                       tooLongError: settings.Errors.LorebookAboutTooLong,
                       forbiddenError: settings.Errors.LorebookAboutForbidden,
                       requireVisible: true,
@@ -1297,6 +1325,9 @@ export class CharacterTemplateEditor {
                   ? this.#avatarToken
                   : settings.DefaultAvatarToken,
               };
+              if (this.#role === settings.Role.Cast) {
+                payload.presetRelationships = BuilderDraftState.mapPresetRelationships(this.#presetRelationships);
+              }
               if (initialsCheck.value.length > settings.Zero) {
                 payload.avatarInitials = initialsCheck.value;
               } else if (this.#templateId !== null) {
@@ -1817,10 +1848,8 @@ export class CharacterTemplateEditor {
                             : settings.LorebookKind.Status;
                           return {
                             kind: entryKind,
-                            about: (
-                              entryKind === settings.LorebookKind.Relationship ||
-                              entryKind === settings.LorebookKind.Knowledge
-                            ) && typeof entry.about === settings.ValueType.String
+                            about: entryKind === settings.LorebookKind.Knowledge &&
+                              typeof entry.about === settings.ValueType.String
                               ? entry.about
                               : settings.Empty,
                             text: typeof entry.text === settings.ValueType.String ? entry.text : settings.Empty,
@@ -1830,6 +1859,15 @@ export class CharacterTemplateEditor {
                       if (importedEntries.length > settings.Zero) {
                         this.#lorebookEntries = importedEntries.slice(settings.Zero, settings.MaxLorebookEntries);
                         this.#openSections.add(settings.LorebookSectionKey);
+                      }
+                    }
+                    if (this.#role === settings.Role.Cast && Array.isArray(generated.presetRelationships)) {
+                      const importedPresets = BuilderDraftState.normalizePresetRelationships(
+                        generated.presetRelationships,
+                      );
+                      if (importedPresets.length > settings.Zero) {
+                        this.#presetRelationships = importedPresets;
+                        this.#openSections.add(settings.RelationshipsSectionKey);
                       }
                     }
                   }
@@ -2006,10 +2044,7 @@ export class CharacterTemplateEditor {
             kindSelect.value = entry.kind;
             kindSelect.addEventListener(settings.Event.Change, () => {
               entry.kind = kindSelect.value;
-              if (
-                entry.kind !== settings.LorebookKind.Relationship &&
-                entry.kind !== settings.LorebookKind.Knowledge
-              ) {
+              if (entry.kind !== settings.LorebookKind.Knowledge) {
                 entry.about = settings.Empty;
               }
               this.#render(kindSelect.id);
@@ -2029,25 +2064,17 @@ export class CharacterTemplateEditor {
             rowHead.append(this.#buildField(settings.Text.LorebookKindLabel, kindSelect), removeBtn);
             row.append(rowHead);
 
-            const isRelationshipRow = entry.kind === settings.LorebookKind.Relationship;
-            const isKnowledgeRow = entry.kind === settings.LorebookKind.Knowledge;
-            if (isRelationshipRow || isKnowledgeRow) {
+            if (entry.kind === settings.LorebookKind.Knowledge) {
               const aboutId = `${settings.Ids.LorebookAboutPrefix}${index}`;
               const aboutInput = doc.createElement(settings.Tag.Input);
               aboutInput.id = aboutId;
               aboutInput.type = settings.InputType.Text;
               aboutInput.className = settings.Css.FieldControl;
               aboutInput.maxLength = settings.MaxLorebookAboutLength;
-              if (isRelationshipRow) {
-                aboutInput.required = true;
-                aboutInput.setAttribute(settings.Attr.AriaRequired, settings.Attr.True);
-              }
               if (this.#invalidFields.has(aboutId)) {
                 aboutInput.setAttribute(settings.Attr.AriaInvalid, settings.Attr.True);
               }
-              aboutInput.placeholder = isRelationshipRow
-                ? settings.Text.LorebookAboutPlaceholder
-                : settings.Text.LorebookTopicPlaceholder;
+              aboutInput.placeholder = settings.Text.LorebookTopicPlaceholder;
               aboutInput.value = entry.about;
               aboutInput.disabled = isBusy;
               aboutInput.addEventListener(settings.Event.Input, () => {
@@ -2055,11 +2082,7 @@ export class CharacterTemplateEditor {
                 this.#clearInvalidField(aboutId, aboutInput);
               });
               row.append(
-                this.#buildField(
-                  isRelationshipRow ? settings.Text.LorebookAboutLabel : settings.Text.LorebookTopicLabel,
-                  aboutInput,
-                  { required: isRelationshipRow },
-                ),
+                this.#buildField(settings.Text.LorebookTopicLabel, aboutInput, { required: false }),
               );
             }
 
@@ -2093,6 +2116,53 @@ export class CharacterTemplateEditor {
         lorebookCard.className = settings.Css.Card;
         lorebookCard.append(lorebookCollapsible.details);
         root.append(lorebookCard);
+
+        if (this.#role === settings.Role.Cast) {
+          const relTitle = `${settings.Text.RelationshipsTitle}${settings.Text.CountOpen}${this.#presetRelationships.length}${settings.Text.CountClose}`;
+          const relCollapsible = CollapsibleSection.build({
+            documentRef: doc,
+            id: settings.Ids.RelationshipsSection,
+            key: settings.RelationshipsSectionKey,
+            title: relTitle,
+            openKeys: this.#openSections,
+          });
+          if (this.#relationshipsSection === null) {
+            this.#relationshipsSection = new RelationshipsSection({
+              documentRef: doc,
+              mode: RelationshipsSection.AdapterMode.Draft,
+              sectionId: settings.Ids.RelationshipsBody,
+              idPrefix: settings.Ids.RelationshipsPrefix,
+              collapsible: false,
+              disabled: isBusy,
+              presetRelationships: this.#presetRelationships,
+              onChange: (nextPresets) => {
+                this.#presetRelationships = BuilderDraftState.normalizePresetRelationships(nextPresets);
+                this.#openSections.add(settings.RelationshipsSectionKey);
+                this.#render();
+              },
+              onConfirmDelete: ({ title, message, confirmLabel, onConfirm }) => {
+                this.#confirmModal.open({
+                  title,
+                  message,
+                  confirmLabel,
+                  busyLabel: settings.Text.DeleteBusyLabel,
+                  onConfirm,
+                });
+              },
+              requestRender: (focusId) => {
+                this.#render(focusId);
+              },
+            });
+          } else {
+            this.#relationshipsSection.setPresetRelationships(this.#presetRelationships);
+            this.#relationshipsSection.setDisabled(isBusy);
+          }
+          relCollapsible.content.append(this.#relationshipsSection.build());
+          const relCard = doc.createElement(settings.Tag.Section);
+          relCard.className = settings.Css.Card;
+          relCard.append(relCollapsible.details);
+          root.append(relCard);
+        }
 
         this.#container.replaceChildren(root);
       },

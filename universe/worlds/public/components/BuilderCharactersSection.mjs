@@ -1,6 +1,7 @@
 import { BuilderDraftState } from './BuilderDraftState.mjs';
 import { CollapsibleSection } from './CollapsibleSection.mjs';
 import { ErrorText } from './ErrorText.mjs';
+import { RelationshipsSection } from './RelationshipsSection.mjs';
 
 export class BuilderCharactersSection {
   static Settings = Object.freeze({
@@ -139,6 +140,7 @@ export class BuilderCharactersSection {
       SaveLibLabelPrefix: 'builder-save-lib-label-',
       SaveLibSubmitPrefix: 'builder-save-lib-submit-',
       SaveLibCancelPrefix: 'builder-save-lib-cancel-',
+      CastRelSectionPrefix: 'builder-cast-rel-',
     }),
     Css: Object.freeze({
       Stack: 'builder-section-stack',
@@ -248,8 +250,6 @@ export class BuilderCharactersSection {
       AddExample: '+ Add Example',
       LorebookLabel: 'Lorebook entries',
       LorebookKindLabel: 'Kind',
-      LorebookAboutLabel: 'About character',
-      LorebookAboutPlaceholder: 'Name of related character',
       LorebookTopicLabel: 'Topic or person (optional)',
       LorebookTopicPlaceholder: 'Optional person, faction, or topic',
       LorebookKnowledgePrefix: 'Knows about ',
@@ -269,10 +269,8 @@ export class BuilderCharactersSection {
       SaveNameRequired: 'Character name is required before saving to Library.',
       LorebookTextRequired: 'Lorebook entry text is required.',
       LorebookTextInvalid: 'Lorebook entry text must be a single line (<= 500 chars) without < or >.',
-      LorebookAboutRequired: 'About character is required for relationship lorebook entries.',
       LorebookAboutInvalid: 'About character must be <= 60 chars without <, >, or control characters.',
       LorebookAboutNeedsName: 'About character must contain at least one letter or number.',
-      LorebookDuplicateRelationship: 'Only one relationship lorebook entry per target is allowed.',
       LorebookDuplicateStatus: 'Only one status lorebook entry is allowed per character.',
     }),
   });
@@ -297,6 +295,7 @@ export class BuilderCharactersSection {
   #castConcept = BuilderCharactersSection.Settings.Empty;
   #castGenerateTier = BuilderDraftState.Tier.Main;
   #castLoreDrafts = new Map();
+  #castRelSections = new Map();
 
   #saveLibTargetKey = null;
   #saveLibLabel = BuilderCharactersSection.Settings.Empty;
@@ -378,6 +377,7 @@ export class BuilderCharactersSection {
     this.#playerSlugManual = false;
     this.#castSlugManual.clear();
     this.#castLoreDrafts.clear();
+    this.#castRelSections.clear();
     this.#saveLibTargetKey = null;
     this.#saveLibLabel = cfg.Empty;
     this.#playerAiOpen = false;
@@ -1467,9 +1467,7 @@ export class BuilderCharactersSection {
                   ? `${cfg.Text.LorebookKnowledgePrefix}${trimmedTopic}${cfg.ColonSpace}${loreItem.text}`
                   : `${cfg.Text.LorebookKnowledgeLabel}${cfg.ColonSpace}${loreItem.text}`;
               } else {
-                const prefix = loreItem.kind === BuilderDraftState.LorebookKind.Relationship && loreItem.about
-                  ? `${cfg.BracketOpen}${loreItem.kind}${cfg.ColonSpace}${loreItem.about}${cfg.BracketCloseSpace}`
-                  : `${cfg.BracketOpen}${loreItem.kind}${cfg.BracketCloseSpace}`;
+                const prefix = `${cfg.BracketOpen}${loreItem.kind}${cfg.BracketCloseSpace}`;
                 loreCopy.textContent = `${prefix}${loreItem.text}`;
               }
               const removeLoreBtn = this.#createButton(cfg.Text.Remove, {
@@ -1509,10 +1507,7 @@ export class BuilderCharactersSection {
                 disabled: isBusy,
                 onChange: (nextKind) => {
                   loreDraft.kind = nextKind;
-                  if (
-                    nextKind !== BuilderDraftState.LorebookKind.Relationship &&
-                    nextKind !== BuilderDraftState.LorebookKind.Knowledge
-                  ) {
+                  if (nextKind !== BuilderDraftState.LorebookKind.Knowledge) {
                     loreDraft.about = cfg.Empty;
                   }
                   this.#onRerender(`${cfg.Ids.CastLoreKindPrefix}${castIndex}`);
@@ -1520,26 +1515,22 @@ export class BuilderCharactersSection {
               }),
             ),
           );
-          const isRelationshipDraft = loreDraft.kind === BuilderDraftState.LorebookKind.Relationship;
-          const isKnowledgeDraft = loreDraft.kind === BuilderDraftState.LorebookKind.Knowledge;
-          if (isRelationshipDraft || isKnowledgeDraft) {
+          if (loreDraft.kind === BuilderDraftState.LorebookKind.Knowledge) {
             loreGrid.append(
               this.#createField(
-                isRelationshipDraft ? cfg.Text.LorebookAboutLabel : cfg.Text.LorebookTopicLabel,
+                cfg.Text.LorebookTopicLabel,
                 this.#createTextControl({
                   id: `${cfg.Ids.CastLoreAboutPrefix}${castIndex}`,
                   value: loreDraft.about,
                   disabled: isBusy,
-                  required: isRelationshipDraft,
+                  required: false,
                   maxLength: limits.MaxLorebookAboutLength,
-                  placeholder: isRelationshipDraft
-                    ? cfg.Text.LorebookAboutPlaceholder
-                    : cfg.Text.LorebookTopicPlaceholder,
+                  placeholder: cfg.Text.LorebookTopicPlaceholder,
                   onInput: (nextAbout) => {
                     loreDraft.about = nextAbout;
                   },
                 }),
-                { required: isRelationshipDraft },
+                { required: false },
               ),
             );
           }
@@ -1577,40 +1568,7 @@ export class BuilderCharactersSection {
                   return;
                 }
                 let cleanAbout = null;
-                if (loreDraft.kind === BuilderDraftState.LorebookKind.Relationship) {
-                  cleanAbout = loreDraft.about.trim();
-                  if (cleanAbout.length === cfg.Zero) {
-                    this.#onAlert(cfg.Errors.LorebookAboutRequired, cfg.BannerLevel.Danger);
-                    this.#onRerender(`${cfg.Ids.CastLoreAboutPrefix}${castIndex}`);
-                    return;
-                  }
-                  if (
-                    Array.from(cleanAbout).length > limits.MaxLorebookAboutLength ||
-                    cfg.LorebookPatternSingleLine.test(cleanAbout)
-                  ) {
-                    this.#onAlert(cfg.Errors.LorebookAboutInvalid, cfg.BannerLevel.Danger);
-                    this.#onRerender(`${cfg.Ids.CastLoreAboutPrefix}${castIndex}`);
-                    return;
-                  }
-                  if (!cfg.NameCharPattern.test(cleanAbout)) {
-                    this.#onAlert(cfg.Errors.LorebookAboutNeedsName, cfg.BannerLevel.Danger);
-                    this.#onRerender(`${cfg.Ids.CastLoreAboutPrefix}${castIndex}`);
-                    return;
-                  }
-                  const foldedAbout = cleanAbout.toLowerCase();
-                  if (
-                    member.lorebookEntries.some(
-                      (entry) =>
-                        entry.kind === BuilderDraftState.LorebookKind.Relationship &&
-                        typeof entry.about === cfg.ValueType.String &&
-                        entry.about.trim().toLowerCase() === foldedAbout,
-                    )
-                  ) {
-                    this.#onAlert(cfg.Errors.LorebookDuplicateRelationship, cfg.BannerLevel.Danger);
-                    this.#onRerender(`${cfg.Ids.CastLoreAboutPrefix}${castIndex}`);
-                    return;
-                  }
-                } else if (loreDraft.kind === BuilderDraftState.LorebookKind.Knowledge) {
+                if (loreDraft.kind === BuilderDraftState.LorebookKind.Knowledge) {
                   const trimmedAbout = loreDraft.about.trim();
                   if (trimmedAbout.length > cfg.Zero) {
                     if (
@@ -1650,6 +1608,35 @@ export class BuilderCharactersSection {
           );
           loreGroup.append(loreAddRow);
           memberCard.append(loreGroup);
+
+          if (!Array.isArray(member.presetRelationships)) {
+            member.presetRelationships = [];
+          }
+          let relSection = this.#castRelSections.get(member);
+          if (relSection === undefined) {
+            relSection = new RelationshipsSection({
+              documentRef: this.#documentRef,
+              mode: RelationshipsSection.AdapterMode.Draft,
+              sectionId: `${cfg.Ids.CastRelSectionPrefix}${castIndex}`,
+              idPrefix: `${cfg.Ids.CastRelSectionPrefix}${castIndex}`,
+              collapsible: false,
+              disabled: isBusy,
+              presetRelationships: member.presetRelationships,
+              onChange: (nextPresets) => {
+                member.presetRelationships = BuilderDraftState.normalizePresetRelationships(nextPresets);
+                this.#onDraftMutated();
+                this.#onRerender();
+              },
+              requestRender: (focusId) => {
+                this.#onRerender(focusId);
+              },
+            });
+            this.#castRelSections.set(member, relSection);
+          } else {
+            relSection.setPresetRelationships(member.presetRelationships);
+            relSection.setDisabled(isBusy);
+          }
+          memberCard.append(relSection.build());
         }
 
         castList.append(memberCard);

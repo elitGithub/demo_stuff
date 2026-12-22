@@ -1,5 +1,6 @@
 import { AlertBanner } from './AlertBanner.mjs';
 import { ErrorText } from './ErrorText.mjs';
+import { RelationshipsSection } from './RelationshipsSection.mjs';
 
 export class RelationsSubTab {
   static PactFilter = Object.freeze({
@@ -21,10 +22,7 @@ export class RelationsSubTab {
     Object.freeze({ value: 'ended', label: 'Ended' }),
   ]);
 
-  static Visibility = Object.freeze({
-    Public: 'public',
-    Hidden: 'hidden',
-  });
+  static Visibility = RelationshipsSection.Visibility;
 
   static #PactFilterOptions = Object.freeze([
     Object.freeze({ id: 'active', label: 'Active' }),
@@ -42,9 +40,20 @@ export class RelationsSubTab {
   static #FormMode = Object.freeze({
     RelAdd: 'rel-add',
     RelEdit: 'rel-edit',
+    FacetAdd: 'facet-add',
+    FacetEdit: 'facet-edit',
+    MilestoneAdd: 'milestone-add',
+    MilestoneEdit: 'milestone-edit',
     PactAdd: 'pact-add',
     PactEdit: 'pact-edit',
     PactEnd: 'pact-end',
+  });
+
+  static #RestructurePhase = Object.freeze({
+    Idle: 'idle',
+    Running: 'running',
+    Error: 'error',
+    Review: 'review',
   });
 
   static #Css = Object.freeze({
@@ -85,14 +94,25 @@ export class RelationsSubTab {
     PagerInfo: 'item-meta',
     PagerButtons: 'world-state-pager-buttons',
     AlertInfo: 'inline-alert',
+    AlertWarning: 'inline-alert is-warning',
     AlertDanger: 'inline-alert is-danger',
-    Button: 'btn',
-    Primary: 'btn-primary',
-    Secondary: 'btn-secondary',
-    Ghost: 'btn-ghost',
-    Danger: 'is-danger',
-    Compact: 'btn-compact',
-    Loading: 'is-loading',
+    RestructureBanner: 'world-state-migration-banner rel-restructure-banner',
+    RestructureActions: 'world-state-migration-actions',
+    ModalBackdrop: 'modal-backdrop',
+    ModalCard: 'modal-card world-state-migration-modal',
+    ModalHeader: 'modal-header',
+    ModalTitle: 'modal-title',
+    ModalBody: 'modal-body world-state-migration-body',
+    ModalFooter: 'modal-footer',
+    ModalFooterActions: 'action-row-end',
+    ProgressPanel: 'migration-progress-panel',
+    ProgressLabel: 'migration-progress-label',
+    ProgressBar: 'migration-progress-bar',
+    ProgressCount: 'item-meta migration-progress-count',
+    PairCard: 'item-card rel-restructure-pair-card',
+    PairCardSkipped: 'item-card rel-restructure-pair-card rel-restructure-pair-skipped',
+    SummaryList: 'rel-restructure-summary-list',
+    ChipRow: 'rel-chip-row',
   });
 
   static #Ids = Object.freeze({
@@ -110,11 +130,15 @@ export class RelationsSubTab {
     FromInput: 'relations-form-from',
     ToInput: 'relations-form-to',
     BondInput: 'relations-form-bond',
+    TemperatureInput: 'relations-form-temperature',
     SummaryInput: 'pacts-form-summary',
     PactStatusSelect: 'pacts-form-status',
     PactEndReasonInput: 'pacts-form-end-reason',
     CancelBtn: 'relations-form-cancel',
     SaveBtn: 'relations-form-save',
+    RelTreePrefix: 'relationship',
+    FacetFormPrefix: 'relations-facet-form',
+    MilestoneFormPrefix: 'relations-milestone-form',
     RelCardPrefix: 'relationship-card-',
     RelEditBtnPrefix: 'relationship-edit-btn-',
     RelDeleteBtnPrefix: 'relationship-delete-btn-',
@@ -126,6 +150,21 @@ export class RelationsSubTab {
     PactDeleteBtnPrefix: 'pact-delete-btn-',
     PactPrevBtn: 'pacts-prev-page',
     PactNextBtn: 'pacts-next-page',
+    RestructureBanner: 'relations-restructure-banner',
+    RestructurePreviewBtn: 'relations-restructure-preview-btn',
+    RestructureDismissBtn: 'relations-restructure-dismiss-btn',
+    RestructureModalBackdrop: 'relations-restructure-modal',
+    RestructureModalTitle: 'relations-restructure-modal-title',
+    RestructureCloseBtn: 'relations-restructure-close-btn',
+    RestructureProgressLabel: 'relations-restructure-progress-label',
+    RestructureProgressBar: 'relations-restructure-progress-bar',
+    RestructureProgressCount: 'relations-restructure-progress-count',
+    RestructureCancelBtn: 'relations-restructure-cancel-btn',
+    RestructureRetryBtn: 'relations-restructure-retry-btn',
+    RestructureApplyBtn: 'relations-restructure-apply-btn',
+    RestructurePairSkipPrefix: 'relations-restructure-skip-',
+    RestructurePairBondPrefix: 'relations-restructure-bond-',
+    RestructurePairTempPrefix: 'relations-restructure-temp-',
   });
 
   static #Copy = Object.freeze({
@@ -143,6 +182,10 @@ export class RelationsSubTab {
     LoadingText: 'Loading relationships and pacts...',
     AddRelHeading: 'Add / Update Standing Relationship',
     EditRelHeadingPrefix: 'Edit ',
+    AddFacetHeading: 'Add Facet',
+    EditFacetHeading: 'Edit Facet',
+    AddMilestoneHeading: 'Add Milestone',
+    EditMilestoneHeading: 'Edit Milestone',
     AddPactHeading: 'Add Pact, Oath, or Debt',
     EditPactHeadingPrefix: 'Edit ',
     EndPactHeadingPrefix: 'End ',
@@ -156,7 +199,8 @@ export class RelationsSubTab {
     ToLabel: 'To',
     ToPlaceholder: 'Character, NPC, or subject name',
     BondLabel: 'Standing bond',
-    BondPlaceholder: 'One concise sentence describing how From regards To',
+    TemperatureLabel: 'Current temperature',
+    TemperaturePlaceholder: 'Optional short phrase for how things feel right now',
     SummaryLabel: 'Pact, oath, bargain, or debt',
     SummaryPlaceholder: 'Durable promise, debt, or sworn obligation',
     StatusLabel: 'Status',
@@ -172,8 +216,6 @@ export class RelationsSubTab {
     RelArrow: ' -> ',
     PactArrow: ' <-> ',
     ReasonPrefix: 'Reason: ',
-    KnownByPrefix: 'Known by: ',
-    KnownByParticipantsOnly: 'participants only',
     HiddenBadge: 'Hidden',
     PinnedBadge: 'Pinned',
     Prev: 'Prev',
@@ -187,14 +229,39 @@ export class RelationsSubTab {
     FromRequiredError: 'From entity is required.',
     ToRequiredError: 'To entity is required.',
     BondRequiredError: 'Standing bond is required.',
+    FacetTextRequiredError: 'Facet description is required.',
+    MilestoneSummaryRequiredError: 'Milestone summary is required.',
     SummaryRequiredError: 'Pact summary is required.',
+    RestructureBannerCopy:
+      'Convert existing flat relationships into qualitative bonds, current temperatures, facets, and milestones.',
+    RestructureBtn: 'Restructure relationships',
+    RestructuringBtn: 'Analyzing...',
+    DismissBtn: 'Dismiss',
+    DismissingBtn: 'Dismissing...',
+    RestructureModalTitle: 'Restructure Relationships',
+    CloseBtn: 'Close',
+    RetryBtn: 'Retry',
+    ApplyBtn: 'Apply',
+    ApplyingBtn: 'Applying...',
+    PreparingLabel: 'Preparing relationship restructure...',
+    PairsProgressSep: ' / ',
+    PairsProgressSuffix: ' pairs processed',
+    EmptyRestructurePreview: 'No relationship updates were proposed.',
+    SkipPairToggle: 'Skip this pair (leave unchanged)',
+    CurrentBondPrefix: 'Current bond: ',
+    ProposedFacetsPrefix: 'Facets (',
+    ProposedMilestonesPrefix: 'Milestones (',
+    RestructureBondRequiredPrefix: 'Standing bond is required for ',
+    ColonSpace: ': ',
+    BracketOpen: '[',
+    BracketClose: ']',
     CommaSpace: ', ',
-    Space: ' ',
   });
 
   static #Tag = Object.freeze({
     Div: 'div',
     Section: 'section',
+    H2: 'h2',
     H3: 'h3',
     H4: 'h4',
     P: 'p',
@@ -206,14 +273,24 @@ export class RelationsSubTab {
     Select: 'select',
     Option: 'option',
     Button: 'button',
+    Progress: 'progress',
   });
 
-  static #InputType = Object.freeze({
+  static #Attr = Object.freeze({
     Text: 'text',
     Search: 'search',
     Checkbox: 'checkbox',
     Button: 'button',
     Submit: 'submit',
+    Role: 'role',
+    Dialog: 'dialog',
+    AriaModal: 'aria-modal',
+    AriaLabelledBy: 'aria-labelledby',
+    AriaLive: 'aria-live',
+    AriaPolite: 'polite',
+    TrueStr: 'true',
+    Max: 'max',
+    Value: 'value',
   });
 
   static #Event = Object.freeze({
@@ -234,6 +311,8 @@ export class RelationsSubTab {
     InvalidOptions: 'RelationsSubTab options must be a plain object.',
     CharKeyPrefix: 'char-',
     NpcKeyPrefix: 'npc-',
+    AbortErrorName: 'AbortError',
+    RestructuredAtKey: 'relationshipsRestructuredAt',
   });
 
   static #Variant = Object.freeze({
@@ -248,10 +327,11 @@ export class RelationsSubTab {
   static #DefaultPage = 1;
   static #DefaultPageSize = 20;
   static #TextareaRows = 2;
+  static #DecimalRadix = 10;
   static #Empty = '';
-  static #Comma = ',';
 
   #documentRef;
+  #modalRoot;
   #callbacks;
   #requestRender;
   #campaignId = null;
@@ -259,6 +339,7 @@ export class RelationsSubTab {
   #encounterNpcs = [];
   #relationships = [];
   #relationshipsTotal = 0;
+  #relationshipsRestructuredAt = null;
   #pacts = [];
   #pactsTotal = 0;
   #page = RelationsSubTab.#DefaultPage;
@@ -269,14 +350,18 @@ export class RelationsSubTab {
   #queryDraft = RelationsSubTab.#Empty;
   #loading = false;
   #error = RelationsSubTab.#Empty;
+  #expandedRelIds = new Set();
+  #clearingReviewIds = new Set();
   #mode = null;
   #targetRow = null;
+  #targetChild = null;
   #saving = false;
   #formError = RelationsSubTab.#Empty;
   #draft = RelationsSubTab.#createEmptyDraft();
+  #restructureState = RelationsSubTab.#createRestructureState();
 
   /**
-   * @param {{documentRef?: Document | null, callbacks?: Record<string, Function>, requestRender?: ((focusId?: string) => void) | null}} [options]
+   * @param {{documentRef?: Document | null, modalRoot?: HTMLElement | null, callbacks?: Record<string, Function>, requestRender?: ((focusId?: string) => void) | null}} [options]
    * @throws {TypeError}
    */
   constructor(options = {}) {
@@ -285,10 +370,12 @@ export class RelationsSubTab {
     }
     const {
       documentRef = null,
+      modalRoot = null,
       callbacks = {},
       requestRender = null,
     } = options;
     this.#documentRef = documentRef ?? (typeof document !== RelationsSubTab.#Type.Undefined ? document : null);
+    this.#modalRoot = modalRoot ?? null;
     this.#callbacks = callbacks !== null && typeof callbacks === RelationsSubTab.#Type.Object ? callbacks : {};
     this.#requestRender = typeof requestRender === RelationsSubTab.#Type.Function ? requestRender : null;
   }
@@ -301,7 +388,16 @@ export class RelationsSubTab {
       from: RelationsSubTab.#Empty,
       to: RelationsSubTab.#Empty,
       bond: RelationsSubTab.#Empty,
+      temperature: RelationsSubTab.#Empty,
+      kind: RelationshipsSection.FacetKind.Trusts,
+      strength: RelationshipsSection.FacetStrength.Steady,
+      facetStatus: RelationshipsSection.FacetStatus.Active,
+      text: RelationsSubTab.#Empty,
       summary: RelationsSubTab.#Empty,
+      weight: RelationshipsSection.MilestoneWeight.Core,
+      facetId: RelationsSubTab.#Empty,
+      day: RelationsSubTab.#Empty,
+      sceneNumber: RelationsSubTab.#Empty,
       status: RelationsSubTab.PactFilter.Active,
       endReason: RelationsSubTab.#Empty,
       hidden: false,
@@ -312,16 +408,42 @@ export class RelationsSubTab {
   }
 
   /**
+   * @returns {object}
+   */
+  static #createRestructureState() {
+    return {
+      modalOpen: false,
+      phase: RelationsSubTab.#RestructurePhase.Idle,
+      progress: null,
+      previewError: RelationsSubTab.#Empty,
+      preview: null,
+      draftPairs: [],
+      previewing: false,
+      applying: false,
+      applyError: RelationsSubTab.#Empty,
+      dismissing: false,
+      bannerError: RelationsSubTab.#Empty,
+      abortController: null,
+    };
+  }
+
+  /**
    * @param {string | null} campaignId
+   * @param {string | null} [relationshipsRestructuredAt]
    * @returns {void}
    */
-  setCampaign(campaignId) {
+  setCampaign(campaignId, relationshipsRestructuredAt = null) {
     if (this.#campaignId === campaignId) {
+      if (relationshipsRestructuredAt !== undefined) {
+        this.#relationshipsRestructuredAt = relationshipsRestructuredAt ?? null;
+      }
       return;
     }
+    this.#closeRestructureModal();
     this.#campaignId = campaignId;
     this.#relationships = [];
     this.#relationshipsTotal = RelationsSubTab.#Zero;
+    this.#relationshipsRestructuredAt = relationshipsRestructuredAt ?? null;
     this.#pacts = [];
     this.#pactsTotal = RelationsSubTab.#Zero;
     this.#page = RelationsSubTab.#DefaultPage;
@@ -331,11 +453,15 @@ export class RelationsSubTab {
     this.#queryDraft = RelationsSubTab.#Empty;
     this.#loading = false;
     this.#error = RelationsSubTab.#Empty;
+    this.#expandedRelIds = new Set();
+    this.#clearingReviewIds = new Set();
     this.#mode = null;
     this.#targetRow = null;
+    this.#targetChild = null;
     this.#saving = false;
     this.#formError = RelationsSubTab.#Empty;
     this.#draft = RelationsSubTab.#createEmptyDraft();
+    this.#restructureState = RelationsSubTab.#createRestructureState();
   }
 
   /**
@@ -348,7 +474,7 @@ export class RelationsSubTab {
   }
 
   /**
-   * @param {{relationships?: ReadonlyArray<object>, relationshipsTotal?: number, pacts?: ReadonlyArray<object>, pactsTotal?: number, page?: number, pactPage?: number, pageSize?: number}} data
+   * @param {{relationships?: ReadonlyArray<object>, relationshipsTotal?: number, relationshipsRestructuredAt?: string | null, pacts?: ReadonlyArray<object>, pactsTotal?: number, page?: number, pactPage?: number, pageSize?: number}} data
    * @returns {void}
    */
   setData(data) {
@@ -359,6 +485,9 @@ export class RelationsSubTab {
     this.#relationshipsTotal = Number.isInteger(data.relationshipsTotal)
       ? data.relationshipsTotal
       : this.#relationships.length;
+    if (Object.hasOwn(data, RelationsSubTab.#Messages.RestructuredAtKey)) {
+      this.#relationshipsRestructuredAt = data.relationshipsRestructuredAt ?? null;
+    }
     this.#pacts = Array.isArray(data.pacts) ? [...data.pacts] : [];
     this.#pactsTotal = Number.isInteger(data.pactsTotal) ? data.pactsTotal : this.#pacts.length;
     this.#page = Number.isInteger(data.page) && data.page > RelationsSubTab.#Zero
@@ -415,23 +544,61 @@ export class RelationsSubTab {
   }
 
   /**
+   * @returns {boolean}
+   */
+  handleEscape() {
+    if (!this.#restructureState.modalOpen) {
+      return false;
+    }
+    if (this.#restructureState.applying) {
+      return true;
+    }
+    this.#closeRestructureModal();
+    this.#notifyRender();
+    return true;
+  }
+
+  /**
+   * @returns {void}
+   */
+  renderRestructureModal() {
+    if (this.#modalRoot === null || this.#documentRef === null) {
+      return;
+    }
+    const ids = RelationsSubTab.#Ids;
+    if (!this.#restructureState.modalOpen) {
+      if (
+        typeof this.#modalRoot.querySelector === RelationsSubTab.#Type.Function &&
+        this.#modalRoot.querySelector(`#${ids.RestructureModalBackdrop}`) !== null
+      ) {
+        this.#modalRoot.replaceChildren();
+      }
+      return;
+    }
+    this.#modalRoot.replaceChildren(this.#buildRestructureModalBackdrop());
+  }
+
+  /**
    * @returns {HTMLElement}
    */
   build() {
+    const doc = this.#documentRef;
     const css = RelationsSubTab.#Css;
     const copy = RelationsSubTab.#Copy;
     const ids = RelationsSubTab.#Ids;
     const tag = RelationsSubTab.#Tag;
-    const root = this.#documentRef.createElement(tag.Div);
+    const attr = RelationsSubTab.#Attr;
+    const types = RelationsSubTab.#Type;
+    const root = doc.createElement(tag.Div);
     root.className = css.Root;
 
-    const searchForm = this.#documentRef.createElement(tag.Form);
+    const searchForm = doc.createElement(tag.Form);
     searchForm.className = css.FilterForm;
-    const searchRow = this.#documentRef.createElement(tag.Div);
+    const searchRow = doc.createElement(tag.Div);
     searchRow.className = css.FilterRow;
-    const searchInput = this.#documentRef.createElement(tag.Input);
+    const searchInput = doc.createElement(tag.Input);
     searchInput.id = ids.SearchInput;
-    searchInput.type = RelationsSubTab.#InputType.Search;
+    searchInput.type = attr.Search;
     searchInput.className = css.FieldControl;
     searchInput.placeholder = copy.SearchPlaceholder;
     searchInput.value = this.#queryDraft;
@@ -441,18 +608,18 @@ export class RelationsSubTab {
     });
     searchRow.append(
       searchInput,
-      this.#buildButton(copy.Search, {
+      RelationshipsSection.buildButton(doc, copy.Search, {
         id: ids.SearchBtn,
         variant: RelationsSubTab.#Variant.Secondary,
         compact: true,
-        type: RelationsSubTab.#InputType.Submit,
+        type: attr.Submit,
         busy: this.#loading,
         busyLabel: copy.Searching,
       }),
     );
     if (this.#query.length > RelationsSubTab.#Zero) {
       searchRow.append(
-        this.#buildButton(copy.Clear, {
+        RelationshipsSection.buildButton(doc, copy.Clear, {
           id: ids.ClearBtn,
           variant: RelationsSubTab.#Variant.Ghost,
           compact: true,
@@ -483,7 +650,7 @@ export class RelationsSubTab {
     if (this.#error.length > RelationsSubTab.#Zero) {
       root.append(
         AlertBanner.build({
-          documentRef: this.#documentRef,
+          documentRef: doc,
           message: this.#error,
           className: css.AlertDanger,
           isAlertRole: true,
@@ -495,16 +662,93 @@ export class RelationsSubTab {
       );
     }
 
-    const relSection = this.#documentRef.createElement(tag.Section);
+    if (
+      this.#relationshipsRestructuredAt === null &&
+      this.#relationshipsTotal > RelationsSubTab.#Zero
+    ) {
+      const banner = doc.createElement(tag.Div);
+      banner.id = ids.RestructureBanner;
+      banner.className = css.RestructureBanner;
+      const bannerText = doc.createElement(tag.P);
+      bannerText.className = css.Copy;
+      bannerText.textContent = copy.RestructureBannerCopy;
+      banner.append(bannerText);
+      if (this.#restructureState.bannerError.length > RelationsSubTab.#Zero) {
+        banner.append(
+          AlertBanner.build({
+            documentRef: doc,
+            message: this.#restructureState.bannerError,
+            className: css.AlertDanger,
+            isAlertRole: true,
+            onDismiss: () => {
+              this.#restructureState.bannerError = RelationsSubTab.#Empty;
+              this.#notifyRender();
+            },
+          }),
+        );
+      }
+      const bannerActions = doc.createElement(tag.Div);
+      bannerActions.className = css.RestructureActions;
+      bannerActions.append(
+        RelationshipsSection.buildButton(doc, copy.DismissBtn, {
+          id: ids.RestructureDismissBtn,
+          variant: RelationsSubTab.#Variant.Secondary,
+          compact: true,
+          busy: this.#restructureState.dismissing,
+          busyLabel: copy.DismissingBtn,
+          disabled: this.#restructureState.previewing || typeof this.#callbacks.onDismissRelationshipRestructure !== types.Function,
+          onClick: async () => {
+            if (
+              this.#restructureState.dismissing ||
+              typeof this.#callbacks.onDismissRelationshipRestructure !== types.Function
+            ) {
+              return;
+            }
+            const campaignAtDismiss = this.#campaignId;
+            this.#restructureState.dismissing = true;
+            this.#restructureState.bannerError = RelationsSubTab.#Empty;
+            this.#notifyRender();
+            try {
+              await this.#callbacks.onDismissRelationshipRestructure();
+              if (this.#campaignId === campaignAtDismiss) {
+                this.#restructureState.dismissing = false;
+                this.#notifyRender();
+              }
+            } catch (dismissError) {
+              if (this.#campaignId === campaignAtDismiss) {
+                this.#restructureState.dismissing = false;
+                this.#restructureState.bannerError = ErrorText.of(dismissError);
+                this.#notifyRender();
+              }
+            }
+          },
+        }),
+        RelationshipsSection.buildButton(doc, copy.RestructureBtn, {
+          id: ids.RestructurePreviewBtn,
+          variant: RelationsSubTab.#Variant.Primary,
+          compact: true,
+          busy: this.#restructureState.previewing,
+          busyLabel: copy.RestructuringBtn,
+          disabled: this.#restructureState.dismissing || typeof this.#callbacks.onPreviewRelationshipRestructure !== types.Function,
+          onClick: async () => {
+            await this.#startRestructurePreview();
+          },
+        }),
+      );
+      banner.append(bannerActions);
+      root.append(banner);
+    }
+
+    const relSection = doc.createElement(tag.Section);
     relSection.className = css.SectionBlock;
-    const relHeader = this.#documentRef.createElement(tag.Div);
+    const relHeader = doc.createElement(tag.Div);
     relHeader.className = css.Header;
-    const relTitle = this.#documentRef.createElement(tag.H3);
+    const relTitle = doc.createElement(tag.H3);
     relTitle.className = css.Title;
     relTitle.textContent = `${copy.RelSectionPrefix}${this.#relationshipsTotal}${copy.TitleSuffix}`;
     relHeader.append(
       relTitle,
-      this.#buildButton(copy.AddRelationship, {
+      RelationshipsSection.buildButton(doc, copy.AddRelationship, {
         id: ids.AddRelToggle,
         variant: RelationsSubTab.#Variant.Primary,
         compact: true,
@@ -515,6 +759,7 @@ export class RelationsSubTab {
           } else {
             this.#mode = RelationsSubTab.#FormMode.RelAdd;
             this.#targetRow = null;
+            this.#targetChild = null;
             this.#formError = RelationsSubTab.#Empty;
             this.#draft = RelationsSubTab.#createEmptyDraft();
             this.#notifyRender(ids.FromInput);
@@ -527,13 +772,118 @@ export class RelationsSubTab {
     const isRelForm =
       this.#mode === RelationsSubTab.#FormMode.RelAdd || this.#mode === RelationsSubTab.#FormMode.RelEdit;
     if (isRelForm) {
-      relSection.append(this.#buildEditorForm());
+      const isEdit = this.#mode === RelationsSubTab.#FormMode.RelEdit;
+      const target = this.#targetRow;
+      relSection.append(
+        RelationshipsSection.buildRootForm(doc, this.#draft, {
+          ids: {
+            form: ids.Form,
+            hidden: ids.HiddenCheck,
+            pinned: ids.PinnedCheck,
+            knowerPrefix: ids.KnowerCheckPrefix,
+            customKnowers: ids.CustomKnowers,
+            from: ids.FromInput,
+            to: ids.ToInput,
+            bond: ids.BondInput,
+            temperature: ids.TemperatureInput,
+            cancel: ids.CancelBtn,
+            save: ids.SaveBtn,
+          },
+          headingText: isEdit
+            ? `${copy.EditRelHeadingPrefix}${copy.BracketOpen}${target.code}${copy.BracketClose} ${target.fromLabel}${copy.RelArrow}${target.toLabel}`
+            : copy.AddRelHeading,
+          showFrom: !isEdit,
+          showTo: !isEdit,
+          showKnowers: true,
+          knowerChoices: this.#buildKnowerChoices(),
+          saving: this.#saving,
+          errorMessage: this.#formError,
+          onDismissError: () => {
+            this.#formError = RelationsSubTab.#Empty;
+            this.#notifyRender();
+          },
+          onToggleHidden: () => {
+            this.#notifyRender();
+          },
+          onCancel: () => {
+            this.#closeForm();
+          },
+          onSubmit: async () => {
+            if (this.#saving || this.#mode === null) {
+              return;
+            }
+            const trimmedBond = this.#draft.bond.trim();
+            if (trimmedBond.length === RelationsSubTab.#Zero) {
+              this.#formError = copy.BondRequiredError;
+              this.#notifyRender();
+              return;
+            }
+            const trimmedTemperature = this.#draft.temperature.trim();
+            const visibility = this.#draft.hidden
+              ? RelationsSubTab.Visibility.Hidden
+              : RelationsSubTab.Visibility.Public;
+            const knowers = this.#draft.hidden
+              ? RelationshipsSection.collectKnowers(this.#draft.selectedKnowers, this.#draft.customKnowers)
+              : [];
+
+            if (isEdit && typeof this.#callbacks.onUpdateRelationship === types.Function) {
+              await this.#submitFormTask(async () => {
+                await this.#callbacks.onUpdateRelationship(target.id, {
+                  bond: trimmedBond,
+                  temperature: trimmedTemperature,
+                  visibility,
+                  pinned: this.#draft.pinned,
+                  knowers,
+                  needsReview: false,
+                });
+              });
+              return;
+            }
+            if (typeof this.#callbacks.onUpsertRelationship !== types.Function) {
+              return;
+            }
+            const payload = {
+              bond: trimmedBond,
+              temperature: trimmedTemperature,
+              visibility,
+              pinned: this.#draft.pinned,
+              knowers,
+            };
+            if (isEdit) {
+              payload.fromKind = target.fromKind;
+              payload.fromRef = target.fromRef;
+              payload.fromLabel = target.fromLabel;
+              payload.toKind = target.toKind;
+              payload.toRef = target.toRef;
+              payload.toLabel = target.toLabel;
+            } else {
+              const trimmedFrom = this.#draft.from.trim();
+              const trimmedTo = this.#draft.to.trim();
+              if (trimmedFrom.length === RelationsSubTab.#Zero) {
+                this.#formError = copy.FromRequiredError;
+                this.#notifyRender();
+                return;
+              }
+              if (trimmedTo.length === RelationsSubTab.#Zero) {
+                this.#formError = copy.ToRequiredError;
+                this.#notifyRender();
+                return;
+              }
+              payload.from = trimmedFrom;
+              payload.to = trimmedTo;
+            }
+            await this.#submitFormTask(async () => {
+              await this.#callbacks.onUpsertRelationship(payload);
+            });
+          },
+        }),
+      );
     }
 
     if (this.#loading && this.#relationships.length === RelationsSubTab.#Zero) {
       relSection.append(
         AlertBanner.build({
-          documentRef: this.#documentRef,
+          documentRef: doc,
           message: copy.LoadingText,
           className: css.AlertInfo,
         }),
@@ -541,83 +891,262 @@ export class RelationsSubTab {
     } else if (this.#relationships.length === RelationsSubTab.#Zero) {
       relSection.append(
         AlertBanner.build({
-          documentRef: this.#documentRef,
+          documentRef: doc,
           message: copy.EmptyRelationships,
           className: css.AlertInfo,
         }),
       );
     } else {
-      const relList = this.#documentRef.createElement(tag.Div);
+      const relList = doc.createElement(tag.Div);
       relList.className = css.List;
       for (const rel of this.#relationships) {
-        const card = this.#documentRef.createElement(tag.Div);
-        card.id = `${ids.RelCardPrefix}${rel.id}`;
-        card.className = css.Card;
-
-        const topRow = this.#documentRef.createElement(tag.Div);
-        topRow.className = css.CardRow;
-        const titleGroup = this.#documentRef.createElement(tag.Div);
-        titleGroup.className = css.CardTitleGroup;
-        const codeBadge = this.#documentRef.createElement(tag.Span);
-        codeBadge.className = css.CodeBadge;
-        codeBadge.textContent = `[${rel.code}]`;
-        const titleEl = this.#documentRef.createElement(tag.Div);
-        titleEl.className = css.CardTitle;
-        titleEl.textContent = `${rel.fromLabel}${copy.RelArrow}${rel.toLabel}`;
-        titleGroup.append(codeBadge, titleEl);
-
-        const badgeRow = this.#documentRef.createElement(tag.Div);
-        badgeRow.className = css.BadgeRow;
-        if (rel.visibility === RelationsSubTab.Visibility.Hidden) {
-          const hiddenBadge = this.#documentRef.createElement(tag.Span);
-          hiddenBadge.className = css.WarningPill;
-          hiddenBadge.textContent = copy.HiddenBadge;
-          badgeRow.append(hiddenBadge);
+        const isTargetRel = this.#targetRow !== null && this.#targetRow.id === rel.id;
+        let inlineForm = null;
+        if (isTargetRel && (this.#mode === RelationsSubTab.#FormMode.FacetAdd || this.#mode === RelationsSubTab.#FormMode.FacetEdit)) {
+          const isFacetEdit = this.#mode === RelationsSubTab.#FormMode.FacetEdit;
+          const targetFacet = this.#targetChild;
+          inlineForm = RelationshipsSection.buildFacetForm(doc, this.#draft, {
+            idPrefix: ids.FacetFormPrefix,
+            headingText: isFacetEdit ? copy.EditFacetHeading : copy.AddFacetHeading,
+            showStatus: isFacetEdit,
+            showKnowers: true,
+            knowerChoices: this.#buildKnowerChoices(),
+            saving: this.#saving,
+            errorMessage: this.#formError,
+            onDismissError: () => {
+              this.#formError = RelationsSubTab.#Empty;
+              this.#notifyRender();
+            },
+            onToggleHidden: () => {
+              this.#notifyRender();
+            },
+            onCancel: () => {
+              this.#closeForm();
+            },
+            onSubmit: async () => {
+              const trimmedText = this.#draft.text.trim();
+              if (trimmedText.length === RelationsSubTab.#Zero) {
+                this.#formError = copy.FacetTextRequiredError;
+                this.#notifyRender();
+                return;
+              }
+              const visibility = this.#draft.hidden
+                ? RelationsSubTab.Visibility.Hidden
+                : RelationsSubTab.Visibility.Public;
+              const knowers = this.#draft.hidden
+                ? RelationshipsSection.collectKnowers(this.#draft.selectedKnowers, this.#draft.customKnowers)
+                : [];
+              if (isFacetEdit && typeof this.#callbacks.onUpdateFacet === types.Function) {
+                await this.#submitFormTask(async () => {
+                  await this.#callbacks.onUpdateFacet(rel.id, targetFacet.id, {
+                    kind: this.#draft.kind,
+                    strength: this.#draft.strength,
+                    status: this.#draft.status,
+                    text: trimmedText,
+                    visibility,
+                    pinned: this.#draft.pinned,
+                    knowers,
+                    needsReview: false,
+                  });
+                });
+              } else if (!isFacetEdit && typeof this.#callbacks.onCreateFacet === types.Function) {
+                await this.#submitFormTask(async () => {
+                  await this.#callbacks.onCreateFacet(rel.id, {
+                    kind: this.#draft.kind,
+                    strength: this.#draft.strength,
+                    text: trimmedText,
+                    visibility,
+                    pinned: this.#draft.pinned,
+                    knowers,
+                  });
+                });
+              }
+            },
+          });
+        } else if (isTargetRel && (this.#mode === RelationsSubTab.#FormMode.MilestoneAdd || this.#mode === RelationsSubTab.#FormMode.MilestoneEdit)) {
+          const isMilestoneEdit = this.#mode === RelationsSubTab.#FormMode.MilestoneEdit;
+          const targetMilestone = this.#targetChild;
+          inlineForm = RelationshipsSection.buildMilestoneForm(doc, this.#draft, {
+            idPrefix: ids.MilestoneFormPrefix,
+            headingText: isMilestoneEdit ? copy.EditMilestoneHeading : copy.AddMilestoneHeading,
+            facets: Array.isArray(rel.facets) ? rel.facets : [],
+            showFacetLink: true,
+            showTiming: true,
+            showKnowers: true,
+            knowerChoices: this.#buildKnowerChoices(),
+            saving: this.#saving,
+            errorMessage: this.#formError,
+            onDismissError: () => {
+              this.#formError = RelationsSubTab.#Empty;
+              this.#notifyRender();
+            },
+            onToggleHidden: () => {
+              this.#notifyRender();
+            },
+            onCancel: () => {
+              this.#closeForm();
+            },
+            onSubmit: async () => {
+              const trimmedSummary = this.#draft.summary.trim();
+              if (trimmedSummary.length === RelationsSubTab.#Zero) {
+                this.#formError = copy.MilestoneSummaryRequiredError;
+                this.#notifyRender();
+                return;
+              }
+              const visibility = this.#draft.hidden
+                ? RelationsSubTab.Visibility.Hidden
+                : RelationsSubTab.Visibility.Public;
+              const knowers = this.#draft.hidden
+                ? RelationshipsSection.collectKnowers(this.#draft.selectedKnowers, this.#draft.customKnowers)
+                : [];
+              const facetId = typeof this.#draft.facetId === types.String &&
+                this.#draft.facetId.trim().length > RelationsSubTab.#Zero
+                ? this.#draft.facetId.trim()
+                : null;
+              const day = RelationsSubTab.#parseOptionalPositiveInt(this.#draft.day);
+              const sceneNumber = RelationsSubTab.#parseOptionalPositiveInt(this.#draft.sceneNumber);
+              if (isMilestoneEdit && typeof this.#callbacks.onUpdateMilestone === types.Function) {
+                await this.#submitFormTask(async () => {
+                  await this.#callbacks.onUpdateMilestone(rel.id, targetMilestone.id, {
+                    summary: trimmedSummary,
+                    weight: this.#draft.weight,
+                    facetId,
+                    day,
+                    sceneNumber,
+                    visibility,
+                    pinned: this.#draft.pinned,
+                    knowers,
+                    needsReview: false,
+                  });
+                });
+              } else if (!isMilestoneEdit && typeof this.#callbacks.onCreateMilestone === types.Function) {
+                await this.#submitFormTask(async () => {
+                  await this.#callbacks.onCreateMilestone(rel.id, {
+                    summary: trimmedSummary,
+                    weight: this.#draft.weight,
+                    facetId,
+                    day,
+                    sceneNumber,
+                    visibility,
+                    pinned: this.#draft.pinned,
+                    knowers,
+                  });
+                });
+              }
+            },
+          });
         }
-        if (rel.pinned) {
-          const pinnedBadge = this.#documentRef.createElement(tag.Span);
-          pinnedBadge.className = css.DefaultPill;
-          pinnedBadge.textContent = copy.PinnedBadge;
-          badgeRow.append(pinnedBadge);
-        }
-        topRow.append(titleGroup, badgeRow);
-        card.append(topRow);
 
-        const bondEl = this.#documentRef.createElement(tag.P);
-        bondEl.className = css.Copy;
-        bondEl.textContent = rel.bond;
-        card.append(bondEl);
-
-        if (rel.visibility === RelationsSubTab.Visibility.Hidden) {
-          card.append(this.#buildKnowersLine(rel.knowers));
-        }
-
-        const cardActions = this.#documentRef.createElement(tag.Div);
-        cardActions.className = css.CardActions;
-        cardActions.append(
-          this.#buildButton(copy.Edit, {
-            id: `${ids.RelEditBtnPrefix}${rel.id}`,
-            variant: RelationsSubTab.#Variant.Secondary,
-            compact: true,
-            disabled: this.#saving,
-            onClick: () => {
+        relList.append(
+          RelationshipsSection.renderRelationshipTreeCard(doc, rel, {
+            idPrefix: ids.RelTreePrefix,
+            cardId: `${ids.RelCardPrefix}${rel.id}`,
+            editBtnId: `${ids.RelEditBtnPrefix}${rel.id}`,
+            deleteBtnId: `${ids.RelDeleteBtnPrefix}${rel.id}`,
+            expanded: this.#expandedRelIds.has(rel.id),
+            busy: this.#saving,
+            clearingReview: this.#clearingReviewIds.has(rel.id),
+            showFrom: true,
+            showKnowers: true,
+            onToggleExpand: () => {
+              if (this.#expandedRelIds.has(rel.id)) {
+                this.#expandedRelIds.delete(rel.id);
+              } else {
+                this.#expandedRelIds.add(rel.id);
+              }
+              this.#notifyRender();
+            },
+            onClearReview: rel.needsReview === true && typeof this.#callbacks.onUpdateRelationship === types.Function
+              ? async () => {
+                if (this.#clearingReviewIds.has(rel.id)) {
+                  return;
+                }
+                const campaignAtClear = this.#campaignId;
+                this.#clearingReviewIds.add(rel.id);
+                this.#error = RelationsSubTab.#Empty;
+                this.#notifyRender();
+                try {
+                  await this.#callbacks.onUpdateRelationship(rel.id, { needsReview: false });
+                } catch (clearError) {
+                  if (this.#campaignId === campaignAtClear) {
+                    this.#error = ErrorText.of(clearError);
+                  }
+                } finally {
+                  this.#clearingReviewIds.delete(rel.id);
+                  if (this.#campaignId === campaignAtClear) {
+                    this.#notifyRender();
+                  }
+                }
+              }
+              : null,
+            onEditRoot: () => {
               this.#openEditForm(RelationsSubTab.#FormMode.RelEdit, rel, ids.BondInput);
             },
-          }),
-          this.#buildButton(copy.Delete, {
-            id: `${ids.RelDeleteBtnPrefix}${rel.id}`,
-            variant: RelationsSubTab.#Variant.Danger,
-            compact: true,
-            disabled: this.#saving,
-            onClick: () => {
-              if (typeof this.#callbacks.onRequestDeleteRelationship === RelationsSubTab.#Type.Function) {
+            onDeleteRoot: () => {
+              if (typeof this.#callbacks.onRequestDeleteRelationship === types.Function) {
                 this.#callbacks.onRequestDeleteRelationship(rel);
               }
             },
+            onAddFacet: typeof this.#callbacks.onCreateFacet === types.Function
+              ? () => {
+                this.#expandedRelIds.add(rel.id);
+                this.#openChildForm(RelationsSubTab.#FormMode.FacetAdd, rel, null);
+              }
+              : null,
+            onEditFacet: typeof this.#callbacks.onUpdateFacet === types.Function
+              ? (facet) => {
+                this.#expandedRelIds.add(rel.id);
+                this.#openChildForm(RelationsSubTab.#FormMode.FacetEdit, rel, facet);
+              }
+              : null,
+            onFadeFacet: typeof this.#callbacks.onUpdateFacet === types.Function
+              ? async (facet) => {
+                const campaignAtFade = this.#campaignId;
+                this.#saving = true;
+                this.#error = RelationsSubTab.#Empty;
+                this.#notifyRender();
+                try {
+                  await this.#callbacks.onUpdateFacet(rel.id, facet.id, {
+                    status: RelationshipsSection.FacetStatus.Faded,
+                    needsReview: false,
+                  });
+                } catch (fadeError) {
+                  if (this.#campaignId === campaignAtFade) {
+                    this.#error = ErrorText.of(fadeError);
+                  }
+                } finally {
+                  if (this.#campaignId === campaignAtFade) {
+                    this.#saving = false;
+                    this.#notifyRender();
+                  }
+                }
+              }
+              : null,
+            onDeleteFacet: typeof this.#callbacks.onRequestDeleteFacet === types.Function
+              ? (facet) => {
+                this.#callbacks.onRequestDeleteFacet(rel, facet);
+              }
+              : null,
+            onAddMilestone: typeof this.#callbacks.onCreateMilestone === types.Function
+              ? () => {
+                this.#expandedRelIds.add(rel.id);
+                this.#openChildForm(RelationsSubTab.#FormMode.MilestoneAdd, rel, null);
+              }
+              : null,
+            onEditMilestone: typeof this.#callbacks.onUpdateMilestone === types.Function
+              ? (milestone) => {
+                this.#expandedRelIds.add(rel.id);
+                this.#openChildForm(RelationsSubTab.#FormMode.MilestoneEdit, rel, milestone);
+              }
+              : null,
+            onDeleteMilestone: typeof this.#callbacks.onRequestDeleteMilestone === types.Function
+              ? (milestone) => {
+                this.#callbacks.onRequestDeleteMilestone(rel, milestone);
+              }
+              : null,
+            inlineFormElement: inlineForm,
           }),
         );
-        card.append(cardActions);
-        relList.append(card);
       }
       relSection.append(relList);
     }
@@ -638,16 +1167,16 @@ export class RelationsSubTab {
     );
     root.append(relSection);
 
-    const pactSection = this.#documentRef.createElement(tag.Section);
+    const pactSection = doc.createElement(tag.Section);
     pactSection.className = css.SectionBlock;
-    const pactHeader = this.#documentRef.createElement(tag.Div);
+    const pactHeader = doc.createElement(tag.Div);
     pactHeader.className = css.Header;
-    const pactTitle = this.#documentRef.createElement(tag.H3);
+    const pactTitle = doc.createElement(tag.H3);
     pactTitle.className = css.Title;
     pactTitle.textContent = `${copy.PactSectionPrefix}${this.#pactsTotal}${copy.TitleSuffix}`;
     pactHeader.append(
       pactTitle,
-      this.#buildButton(copy.AddPact, {
+      RelationshipsSection.buildButton(doc, copy.AddPact, {
         id: ids.AddPactToggle,
         variant: RelationsSubTab.#Variant.Primary,
         compact: true,
@@ -658,6 +1187,7 @@ export class RelationsSubTab {
           } else {
             this.#mode = RelationsSubTab.#FormMode.PactAdd;
             this.#targetRow = null;
+            this.#targetChild = null;
             this.#formError = RelationsSubTab.#Empty;
             this.#draft = RelationsSubTab.#createEmptyDraft();
             this.#notifyRender(ids.FromInput);
@@ -667,11 +1197,11 @@ export class RelationsSubTab {
     );
     pactSection.append(pactHeader);
 
-    const pactFilterPills = this.#documentRef.createElement(tag.Div);
+    const pactFilterPills = doc.createElement(tag.Div);
     pactFilterPills.className = css.PillGroup;
     for (const option of RelationsSubTab.#PactFilterOptions) {
-      const pillBtn = this.#documentRef.createElement(tag.Button);
-      pillBtn.type = RelationsSubTab.#InputType.Button;
+      const pillBtn = doc.createElement(tag.Button);
+      pillBtn.type = attr.Button;
       pillBtn.id = `${ids.PactStatusPillPrefix}${option.id}`;
       pillBtn.className = this.#pactStatus === option.id ? css.PillBtnActive : css.PillBtn;
       pillBtn.disabled = this.#loading || this.#saving;
@@ -693,13 +1223,308 @@ export class RelationsSubTab {
       this.#mode === RelationsSubTab.#FormMode.PactEdit ||
       this.#mode === RelationsSubTab.#FormMode.PactEnd;
     if (isPactForm) {
-      pactSection.append(this.#buildEditorForm());
+      const mode = this.#mode;
+      const target = this.#targetRow;
+      const form = doc.createElement(tag.Form);
+      form.id = ids.Form;
+      form.className = css.FormBox;
+
+      const heading = doc.createElement(tag.H4);
+      heading.className = css.FormTitle;
+      if (mode === RelationsSubTab.#FormMode.PactAdd) {
+        heading.textContent = copy.AddPactHeading;
+      } else if (mode === RelationsSubTab.#FormMode.PactEdit) {
+        heading.textContent = `${copy.EditPactHeadingPrefix}${copy.BracketOpen}${target.code}${copy.BracketClose} ${target.fromLabel}${copy.PactArrow}${target.toLabel}`;
+      } else {
+        heading.textContent = `${copy.EndPactHeadingPrefix}${copy.BracketOpen}${target.code}${copy.BracketClose} ${target.fromLabel}${copy.PactArrow}${target.toLabel}`;
+      }
+      form.append(heading);
+
+      if (mode !== RelationsSubTab.#FormMode.PactEnd) {
+        const toggleBar = doc.createElement(tag.Div);
+        toggleBar.className = css.ToggleBar;
+        toggleBar.append(
+          this.#buildCheckboxRow(ids.HiddenCheck, copy.HiddenToggle, this.#draft.hidden, (checked) => {
+            this.#draft.hidden = checked;
+            this.#notifyRender();
+          }),
+          this.#buildCheckboxRow(ids.PinnedCheck, copy.PinnedToggle, this.#draft.pinned, (checked) => {
+            this.#draft.pinned = checked;
+          }),
+        );
+        form.append(toggleBar);
+
+        if (this.#draft.hidden) {
+          const knowerGroup = doc.createElement(tag.Div);
+          knowerGroup.className = css.FieldGroup;
+          const knowerHeading = doc.createElement(tag.Span);
+          knowerHeading.className = css.FieldLabel;
+          knowerHeading.textContent = copy.KnowersHeading;
+          knowerGroup.append(knowerHeading);
+
+          const choices = this.#buildKnowerChoices();
+          if (choices.length > RelationsSubTab.#Zero) {
+            const knowerGrid = doc.createElement(tag.Div);
+            knowerGrid.className = css.CheckboxGrid;
+            const selectedSet = new Set(this.#draft.selectedKnowers);
+            for (const choice of choices) {
+              knowerGrid.append(
+                this.#buildCheckboxRow(
+                  `${ids.KnowerCheckPrefix}${choice.key}`,
+                  choice.label,
+                  selectedSet.has(choice.label),
+                  (checked) => {
+                    if (checked) {
+                      if (!this.#draft.selectedKnowers.includes(choice.label)) {
+                        this.#draft.selectedKnowers = [...this.#draft.selectedKnowers, choice.label];
+                      }
+                    } else {
+                      this.#draft.selectedKnowers = this.#draft.selectedKnowers.filter(
+                        (entry) => entry !== choice.label,
+                      );
+                    }
+                  },
+                ),
+              );
+            }
+            knowerGroup.append(knowerGrid);
+          }
+
+          const customInput = doc.createElement(tag.Input);
+          customInput.id = ids.CustomKnowers;
+          customInput.type = attr.Text;
+          customInput.className = css.FieldControl;
+          customInput.placeholder = copy.CustomKnowersPlaceholder;
+          customInput.value = this.#draft.customKnowers;
+          customInput.disabled = this.#saving;
+          customInput.addEventListener(RelationsSubTab.#Event.Input, () => {
+            this.#draft.customKnowers = customInput.value;
+          });
+          knowerGroup.append(RelationshipsSection.buildField(doc, copy.CustomKnowersLabel, customInput, false));
+          form.append(knowerGroup);
+        }
+      }
+
+      if (mode === RelationsSubTab.#FormMode.PactAdd) {
+        const fromInput = doc.createElement(tag.Input);
+        fromInput.id = ids.FromInput;
+        fromInput.type = attr.Text;
+        fromInput.className = css.FieldControl;
+        fromInput.placeholder = copy.FromPlaceholder;
+        fromInput.value = this.#draft.from;
+        fromInput.required = true;
+        fromInput.disabled = this.#saving;
+        fromInput.addEventListener(RelationsSubTab.#Event.Input, () => {
+          this.#draft.from = fromInput.value;
+        });
+
+        const toInput = doc.createElement(tag.Input);
+        toInput.id = ids.ToInput;
+        toInput.type = attr.Text;
+        toInput.className = css.FieldControl;
+        toInput.placeholder = copy.ToPlaceholder;
+        toInput.value = this.#draft.to;
+        toInput.required = true;
+        toInput.disabled = this.#saving;
+        toInput.addEventListener(RelationsSubTab.#Event.Input, () => {
+          this.#draft.to = toInput.value;
+        });
+
+        const endpointsGrid = doc.createElement(tag.Div);
+        endpointsGrid.className = css.GridTwo;
+        endpointsGrid.append(
+          RelationshipsSection.buildField(doc, copy.FromLabel, fromInput, true),
+          RelationshipsSection.buildField(doc, copy.ToLabel, toInput, true),
+        );
+        form.append(endpointsGrid);
+      }
+
+      if (mode === RelationsSubTab.#FormMode.PactAdd || mode === RelationsSubTab.#FormMode.PactEdit) {
+        const summaryInput = doc.createElement(tag.Textarea);
+        summaryInput.id = ids.SummaryInput;
+        summaryInput.className = css.FieldControl;
+        summaryInput.rows = RelationsSubTab.#TextareaRows;
+        summaryInput.placeholder = copy.SummaryPlaceholder;
+        summaryInput.value = this.#draft.summary;
+        summaryInput.required = true;
+        summaryInput.disabled = this.#saving;
+        summaryInput.addEventListener(RelationsSubTab.#Event.Input, () => {
+          this.#draft.summary = summaryInput.value;
+        });
+        form.append(RelationshipsSection.buildField(doc, copy.SummaryLabel, summaryInput, true));
+
+        if (mode === RelationsSubTab.#FormMode.PactEdit) {
+          const statusSelect = this.#buildSelect(
+            ids.PactStatusSelect,
+            RelationsSubTab.PactStatusOptions,
+            this.#draft.status,
+            (nextVal) => {
+              this.#draft.status = nextVal;
+            },
+          );
+          const endReasonInput = doc.createElement(tag.Input);
+          endReasonInput.id = ids.PactEndReasonInput;
+          endReasonInput.type = attr.Text;
+          endReasonInput.className = css.FieldControl;
+          endReasonInput.placeholder = copy.EndReasonPlaceholder;
+          endReasonInput.value = this.#draft.endReason;
+          endReasonInput.disabled = this.#saving;
+          endReasonInput.addEventListener(RelationsSubTab.#Event.Input, () => {
+            this.#draft.endReason = endReasonInput.value;
+          });
+          const statusGrid = doc.createElement(tag.Div);
+          statusGrid.className = css.GridTwo;
+          statusGrid.append(
+            RelationshipsSection.buildField(doc, copy.StatusLabel, statusSelect, false),
+            RelationshipsSection.buildField(doc, copy.EndReasonLabel, endReasonInput, false),
+          );
+          form.append(statusGrid);
+        }
+      } else {
+        const outcomeSelect = this.#buildSelect(
+          ids.PactStatusSelect,
+          RelationsSubTab.EndPactStatusOptions,
+          this.#draft.status,
+          (nextVal) => {
+            this.#draft.status = nextVal;
+          },
+        );
+        const endReasonInput = doc.createElement(tag.Input);
+        endReasonInput.id = ids.PactEndReasonInput;
+        endReasonInput.type = attr.Text;
+        endReasonInput.className = css.FieldControl;
+        endReasonInput.placeholder = copy.EndReasonPlaceholder;
+        endReasonInput.value = this.#draft.endReason;
+        endReasonInput.disabled = this.#saving;
+        endReasonInput.addEventListener(RelationsSubTab.#Event.Input, () => {
+          this.#draft.endReason = endReasonInput.value;
+        });
+        form.append(
+          RelationshipsSection.buildField(doc, copy.OutcomeLabel, outcomeSelect, true),
+          RelationshipsSection.buildField(doc, copy.EndReasonLabel, endReasonInput, false),
+        );
+      }
+
+      if (this.#formError.length > RelationsSubTab.#Zero) {
+        form.append(
+          AlertBanner.build({
+            documentRef: doc,
+            message: this.#formError,
+            className: css.AlertDanger,
+            isAlertRole: true,
+            onDismiss: () => {
+              this.#formError = RelationsSubTab.#Empty;
+              this.#notifyRender();
+            },
+          }),
+        );
+      }
+
+      const actions = doc.createElement(tag.Div);
+      actions.className = css.ActionsEnd;
+      actions.append(
+        RelationshipsSection.buildButton(doc, copy.Cancel, {
+          id: ids.CancelBtn,
+          variant: RelationsSubTab.#Variant.Secondary,
+          compact: true,
+          disabled: this.#saving,
+          onClick: () => {
+            this.#closeForm();
+          },
+        }),
+        RelationshipsSection.buildButton(doc, copy.Save, {
+          id: ids.SaveBtn,
+          variant: RelationsSubTab.#Variant.Primary,
+          compact: true,
+          type: attr.Submit,
+          busy: this.#saving,
+          busyLabel: copy.Saving,
+        }),
+      );
+      form.append(actions);
+
+      form.addEventListener(RelationsSubTab.#Event.Submit, async (event) => {
+        event.preventDefault();
+        if (this.#saving || this.#mode === null) {
+          return;
+        }
+        if (mode === RelationsSubTab.#FormMode.PactAdd) {
+          const trimmedFrom = this.#draft.from.trim();
+          const trimmedTo = this.#draft.to.trim();
+          const trimmedSummary = this.#draft.summary.trim();
+          if (trimmedFrom.length === RelationsSubTab.#Zero) {
+            this.#formError = copy.FromRequiredError;
+            this.#notifyRender();
+            return;
+          }
+          if (trimmedTo.length === RelationsSubTab.#Zero) {
+            this.#formError = copy.ToRequiredError;
+            this.#notifyRender();
+            return;
+          }
+          if (trimmedSummary.length === RelationsSubTab.#Zero) {
+            this.#formError = copy.SummaryRequiredError;
+            this.#notifyRender();
+            return;
+          }
+          if (typeof this.#callbacks.onCreatePact !== types.Function) {
+            return;
+          }
+          const payload = {
+            from: trimmedFrom,
+            to: trimmedTo,
+            summary: trimmedSummary,
+            visibility: this.#draft.hidden ? RelationsSubTab.Visibility.Hidden : RelationsSubTab.Visibility.Public,
+            pinned: this.#draft.pinned,
+          };
+          if (this.#draft.hidden) {
+            payload.knowers = RelationshipsSection.collectKnowers(this.#draft.selectedKnowers, this.#draft.customKnowers);
+          }
+          await this.#submitFormTask(async () => {
+            await this.#callbacks.onCreatePact(payload);
+          });
+        } else if (mode === RelationsSubTab.#FormMode.PactEdit) {
+          const trimmedSummary = this.#draft.summary.trim();
+          if (trimmedSummary.length === RelationsSubTab.#Zero) {
+            this.#formError = copy.SummaryRequiredError;
+            this.#notifyRender();
+            return;
+          }
+          if (typeof this.#callbacks.onUpdatePact !== types.Function) {
+            return;
+          }
+          await this.#submitFormTask(async () => {
+            await this.#callbacks.onUpdatePact(target.id, {
+              summary: trimmedSummary,
+              status: this.#draft.status,
+              endReason: this.#draft.endReason.trim(),
+              visibility: this.#draft.hidden ? RelationsSubTab.Visibility.Hidden : RelationsSubTab.Visibility.Public,
+              pinned: this.#draft.pinned,
+              knowers: this.#draft.hidden
+                ? RelationshipsSection.collectKnowers(this.#draft.selectedKnowers, this.#draft.customKnowers)
+                : [],
+            });
+          });
+        } else {
+          if (typeof this.#callbacks.onUpdatePact !== types.Function) {
+            return;
+          }
+          await this.#submitFormTask(async () => {
+            await this.#callbacks.onUpdatePact(target.id, {
+              status: this.#draft.status,
+              endReason: this.#draft.endReason.trim(),
+            });
+          });
+        }
+      });
+
+      pactSection.append(form);
     }
 
     if (this.#loading && this.#pacts.length === RelationsSubTab.#Zero) {
       pactSection.append(
         AlertBanner.build({
-          documentRef: this.#documentRef,
+          documentRef: doc,
           message: copy.LoadingText,
           className: css.AlertInfo,
         }),
@@ -707,47 +1532,47 @@ export class RelationsSubTab {
     } else if (this.#pacts.length === RelationsSubTab.#Zero) {
       pactSection.append(
         AlertBanner.build({
-          documentRef: this.#documentRef,
+          documentRef: doc,
           message: copy.EmptyPacts,
           className: css.AlertInfo,
         }),
       );
     } else {
-      const pactList = this.#documentRef.createElement(tag.Div);
+      const pactList = doc.createElement(tag.Div);
       pactList.className = css.List;
       for (const pact of this.#pacts) {
-        const card = this.#documentRef.createElement(tag.Div);
+        const card = doc.createElement(tag.Div);
         card.id = `${ids.PactCardPrefix}${pact.id}`;
         card.className = css.Card;
 
-        const topRow = this.#documentRef.createElement(tag.Div);
+        const topRow = doc.createElement(tag.Div);
         topRow.className = css.CardRow;
-        const titleGroup = this.#documentRef.createElement(tag.Div);
+        const titleGroup = doc.createElement(tag.Div);
         titleGroup.className = css.CardTitleGroup;
-        const codeBadge = this.#documentRef.createElement(tag.Span);
+        const codeBadge = doc.createElement(tag.Span);
         codeBadge.className = css.CodeBadge;
-        codeBadge.textContent = `[${pact.code}]`;
-        const titleEl = this.#documentRef.createElement(tag.Div);
+        codeBadge.textContent = `${copy.BracketOpen}${pact.code}${copy.BracketClose}`;
+        const titleEl = doc.createElement(tag.Div);
         titleEl.className = css.CardTitle;
         titleEl.textContent = `${pact.fromLabel}${copy.PactArrow}${pact.toLabel}`;
         titleGroup.append(codeBadge, titleEl);
 
-        const badgeRow = this.#documentRef.createElement(tag.Div);
+        const badgeRow = doc.createElement(tag.Div);
         badgeRow.className = css.BadgeRow;
         if (pact.status !== RelationsSubTab.PactFilter.Active) {
-          const statusBadge = this.#documentRef.createElement(tag.Span);
+          const statusBadge = doc.createElement(tag.Span);
           statusBadge.className = css.StatusPill;
           statusBadge.textContent = RelationsSubTab.#PactStatusLabel[pact.status] ?? pact.status;
           badgeRow.append(statusBadge);
         }
         if (pact.visibility === RelationsSubTab.Visibility.Hidden) {
-          const hiddenBadge = this.#documentRef.createElement(tag.Span);
+          const hiddenBadge = doc.createElement(tag.Span);
           hiddenBadge.className = css.WarningPill;
           hiddenBadge.textContent = copy.HiddenBadge;
           badgeRow.append(hiddenBadge);
         }
         if (pact.pinned) {
-          const pinnedBadge = this.#documentRef.createElement(tag.Span);
+          const pinnedBadge = doc.createElement(tag.Span);
           pinnedBadge.className = css.DefaultPill;
           pinnedBadge.textContent = copy.PinnedBadge;
           badgeRow.append(pinnedBadge);
@@ -755,30 +1580,30 @@ export class RelationsSubTab {
         topRow.append(titleGroup, badgeRow);
         card.append(topRow);
 
-        const summaryEl = this.#documentRef.createElement(tag.P);
+        const summaryEl = doc.createElement(tag.P);
         summaryEl.className = css.Copy;
         summaryEl.textContent = pact.summary;
         card.append(summaryEl);
 
         if (pact.visibility === RelationsSubTab.Visibility.Hidden) {
-          card.append(this.#buildKnowersLine(pact.knowers));
+          card.append(RelationshipsSection.buildKnowersLine(doc, pact.knowers));
         }
 
         if (
           pact.status !== RelationsSubTab.PactFilter.Active &&
-          typeof pact.endReason === RelationsSubTab.#Type.String &&
+          typeof pact.endReason === types.String &&
           pact.endReason.length > RelationsSubTab.#Zero
         ) {
-          const reasonMeta = this.#documentRef.createElement(tag.Div);
+          const reasonMeta = doc.createElement(tag.Div);
           reasonMeta.className = css.Meta;
           reasonMeta.textContent = `${copy.ReasonPrefix}${pact.endReason}`;
           card.append(reasonMeta);
         }
 
-        const cardActions = this.#documentRef.createElement(tag.Div);
+        const cardActions = doc.createElement(tag.Div);
         cardActions.className = css.CardActions;
         cardActions.append(
-          this.#buildButton(copy.Edit, {
+          RelationshipsSection.buildButton(doc, copy.Edit, {
             id: `${ids.PactEditBtnPrefix}${pact.id}`,
             variant: RelationsSubTab.#Variant.Secondary,
             compact: true,
@@ -790,7 +1615,7 @@ export class RelationsSubTab {
         );
         if (pact.status === RelationsSubTab.PactFilter.Active) {
           cardActions.append(
-            this.#buildButton(copy.End, {
+            RelationshipsSection.buildButton(doc, copy.End, {
               id: `${ids.PactEndBtnPrefix}${pact.id}`,
               variant: RelationsSubTab.#Variant.Secondary,
               compact: true,
@@ -798,6 +1623,7 @@ export class RelationsSubTab {
               onClick: () => {
                 this.#mode = RelationsSubTab.#FormMode.PactEnd;
                 this.#targetRow = pact;
+                this.#targetChild = null;
                 this.#formError = RelationsSubTab.#Empty;
                 this.#draft = {
                   ...RelationsSubTab.#createEmptyDraft(),
@@ -810,13 +1636,13 @@ export class RelationsSubTab {
           );
         }
         cardActions.append(
-          this.#buildButton(copy.Delete, {
+          RelationshipsSection.buildButton(doc, copy.Delete, {
             id: `${ids.PactDeleteBtnPrefix}${pact.id}`,
             variant: RelationsSubTab.#Variant.Danger,
             compact: true,
             disabled: this.#saving,
             onClick: () => {
-              if (typeof this.#callbacks.onRequestDeletePact === RelationsSubTab.#Type.Function) {
+              if (typeof this.#callbacks.onRequestDeletePact === types.Function) {
                 this.#callbacks.onRequestDeletePact(pact);
               }
             },
@@ -844,6 +1670,10 @@ export class RelationsSubTab {
     );
     root.append(pactSection);
 
+    if (this.#restructureState.modalOpen && this.#modalRoot === null) {
+      root.append(this.#buildRestructureModalBackdrop());
+    }
+
     return root;
   }
 
@@ -860,12 +1690,14 @@ export class RelationsSubTab {
     const knownChoiceLabels = new Set(this.#buildKnowerChoices().map((choice) => choice.label));
     this.#mode = mode;
     this.#targetRow = row;
+    this.#targetChild = null;
     this.#formError = RelationsSubTab.#Empty;
     this.#draft = {
       ...RelationsSubTab.#createEmptyDraft(),
       from: row.fromLabel ?? RelationsSubTab.#Empty,
       to: row.toLabel ?? RelationsSubTab.#Empty,
       bond: row.bond ?? RelationsSubTab.#Empty,
+      temperature: row.temperature ?? RelationsSubTab.#Empty,
       summary: row.summary ?? RelationsSubTab.#Empty,
       status: row.status ?? RelationsSubTab.PactFilter.Active,
       endReason: row.endReason ?? RelationsSubTab.#Empty,
@@ -878,408 +1710,551 @@ export class RelationsSubTab {
   }
 
   /**
+   * @param {string} mode
+   * @param {object} relationship
+   * @param {object | null} childRow
+   * @returns {void}
+   */
+  #openChildForm(mode, relationship, childRow) {
+    const sourceRow = childRow ?? relationship;
+    const knownLabels = Array.isArray(sourceRow.knowers)
+      ? sourceRow.knowers.map((entry) => entry.knowerLabel).filter(Boolean)
+      : [];
+    const knownChoiceLabels = new Set(this.#buildKnowerChoices().map((choice) => choice.label));
+    this.#mode = mode;
+    this.#targetRow = relationship;
+    this.#targetChild = childRow;
+    this.#formError = RelationsSubTab.#Empty;
+    this.#draft = {
+      ...RelationsSubTab.#createEmptyDraft(),
+      kind: childRow?.kind ?? RelationshipsSection.FacetKind.Trusts,
+      strength: childRow?.strength ?? RelationshipsSection.FacetStrength.Steady,
+      status: childRow?.status ?? RelationshipsSection.FacetStatus.Active,
+      text: childRow?.text ?? RelationsSubTab.#Empty,
+      summary: childRow?.summary ?? RelationsSubTab.#Empty,
+      weight: childRow?.weight ?? RelationshipsSection.MilestoneWeight.Core,
+      facetId: childRow?.facetId ?? RelationsSubTab.#Empty,
+      day: Number.isInteger(childRow?.day) ? String(childRow.day) : RelationsSubTab.#Empty,
+      sceneNumber: Number.isInteger(childRow?.sceneNumber) ? String(childRow.sceneNumber) : RelationsSubTab.#Empty,
+      hidden: sourceRow.visibility === RelationsSubTab.Visibility.Hidden,
+      pinned: Boolean(sourceRow.pinned),
+      selectedKnowers: knownLabels.filter((label) => knownChoiceLabels.has(label)),
+      customKnowers: knownLabels.filter((label) => !knownChoiceLabels.has(label)).join(RelationsSubTab.#Copy.CommaSpace),
+    };
+    this.#notifyRender();
+  }
+
+  /**
+   * @param {() => Promise<void>} task
+   * @returns {Promise<void>}
+   */
+  async #submitFormTask(task) {
+    const campaignAtSubmit = this.#campaignId;
+    this.#saving = true;
+    this.#formError = RelationsSubTab.#Empty;
+    this.#notifyRender();
+    try {
+      await task();
+      if (this.#campaignId === campaignAtSubmit) {
+        this.#saving = false;
+        this.#closeForm();
+      }
+    } catch (submitError) {
+      if (this.#campaignId === campaignAtSubmit) {
+        this.#saving = false;
+        this.#formError = ErrorText.of(submitError);
+        this.#notifyRender();
+      }
+    }
+  }
+
+  /**
+   * @returns {Promise<void>}
+   */
+  async #startRestructurePreview() {
+    const types = RelationsSubTab.#Type;
+    if (
+      this.#restructureState.previewing ||
+      typeof this.#callbacks.onPreviewRelationshipRestructure !== types.Function
+    ) {
+      return;
+    }
+    const prevController = this.#restructureState.abortController;
+    if (prevController !== null && !prevController.signal.aborted) {
+      prevController.abort();
+    }
+    const controller = typeof AbortController === types.Function ? new AbortController() : null;
+    const campaignAtStart = this.#campaignId;
+    this.#restructureState.abortController = controller;
+    this.#restructureState.modalOpen = true;
+    this.#restructureState.phase = RelationsSubTab.#RestructurePhase.Running;
+    this.#restructureState.progress = null;
+    this.#restructureState.previewError = RelationsSubTab.#Empty;
+    this.#restructureState.preview = null;
+    this.#restructureState.draftPairs = [];
+    this.#restructureState.applyError = RelationsSubTab.#Empty;
+    this.#restructureState.previewing = true;
+    this.#restructureState.bannerError = RelationsSubTab.#Empty;
+    this.#notifyRender();
+
+    try {
+      const response = await this.#callbacks.onPreviewRelationshipRestructure({
+        signal: controller?.signal ?? null,
+        onProgress: (progressPayload) => {
+          if (
+            this.#campaignId !== campaignAtStart ||
+            this.#restructureState.abortController !== controller ||
+            !this.#restructureState.modalOpen
+          ) {
+            return;
+          }
+          this.#restructureState.progress = progressPayload;
+          this.#notifyRender();
+        },
+      });
+      if (
+        this.#campaignId !== campaignAtStart ||
+        this.#restructureState.abortController !== controller ||
+        !this.#restructureState.modalOpen
+      ) {
+        return;
+      }
+      const preview = response?.preview ?? { pairs: [], warnings: [] };
+      const rawPairs = Array.isArray(preview.pairs) ? preview.pairs : [];
+      this.#restructureState.preview = {
+        pairs: rawPairs,
+        warnings: Array.isArray(preview.warnings) ? preview.warnings : [],
+      };
+      this.#restructureState.draftPairs = rawPairs.map((pair) => ({
+        code: pair.code,
+        fromLabel: pair.fromLabel ?? RelationsSubTab.#Empty,
+        toLabel: pair.toLabel ?? RelationsSubTab.#Empty,
+        currentBond: pair.currentBond ?? RelationsSubTab.#Empty,
+        skip: Boolean(pair.skip),
+        bond: typeof pair.bond === types.String ? pair.bond : (pair.currentBond ?? RelationsSubTab.#Empty),
+        temperature: typeof pair.temperature === types.String ? pair.temperature : RelationsSubTab.#Empty,
+        facets: Array.isArray(pair.facets) ? pair.facets : [],
+        milestones: Array.isArray(pair.milestones) ? pair.milestones : [],
+      }));
+      this.#restructureState.phase = RelationsSubTab.#RestructurePhase.Review;
+      this.#restructureState.previewing = false;
+      this.#restructureState.abortController = null;
+      this.#notifyRender();
+    } catch (previewError) {
+      if (
+        this.#campaignId !== campaignAtStart ||
+        this.#restructureState.abortController !== controller
+      ) {
+        return;
+      }
+      this.#restructureState.abortController = null;
+      this.#restructureState.previewing = false;
+      if (previewError?.name === RelationsSubTab.#Messages.AbortErrorName || !this.#restructureState.modalOpen) {
+        return;
+      }
+      this.#restructureState.phase = RelationsSubTab.#RestructurePhase.Error;
+      this.#restructureState.previewError = ErrorText.of(previewError);
+      this.#notifyRender();
+    }
+  }
+
+  /**
+   * @returns {void}
+   */
+  #closeRestructureModal() {
+    const activeController = this.#restructureState.abortController;
+    this.#restructureState.abortController = null;
+    if (activeController !== null && !activeController.signal.aborted) {
+      activeController.abort();
+    }
+    this.#restructureState.modalOpen = false;
+    this.#restructureState.phase = RelationsSubTab.#RestructurePhase.Idle;
+    this.#restructureState.progress = null;
+    this.#restructureState.previewError = RelationsSubTab.#Empty;
+    this.#restructureState.preview = null;
+    this.#restructureState.draftPairs = [];
+    this.#restructureState.previewing = false;
+    this.#restructureState.applying = false;
+    this.#restructureState.applyError = RelationsSubTab.#Empty;
+    if (
+      this.#modalRoot !== null &&
+      typeof this.#modalRoot.querySelector === RelationsSubTab.#Type.Function &&
+      this.#modalRoot.querySelector(`#${RelationsSubTab.#Ids.RestructureModalBackdrop}`) !== null
+    ) {
+      this.#modalRoot.replaceChildren();
+    }
+  }
+
+  /**
    * @returns {HTMLElement}
    */
-  #buildEditorForm() {
+  #buildRestructureModalBackdrop() {
+    const doc = this.#documentRef;
     const css = RelationsSubTab.#Css;
     const copy = RelationsSubTab.#Copy;
     const ids = RelationsSubTab.#Ids;
     const tag = RelationsSubTab.#Tag;
-    const mode = this.#mode;
-    const target = this.#targetRow;
-    const form = this.#documentRef.createElement(tag.Form);
-    form.id = ids.Form;
-    form.className = css.FormBox;
+    const attr = RelationsSubTab.#Attr;
+    const types = RelationsSubTab.#Type;
+    const state = this.#restructureState;
 
-    const heading = this.#documentRef.createElement(tag.H4);
-    heading.className = css.FormTitle;
-    if (mode === RelationsSubTab.#FormMode.RelAdd) {
-      heading.textContent = copy.AddRelHeading;
-    } else if (mode === RelationsSubTab.#FormMode.RelEdit) {
-      heading.textContent = `${copy.EditRelHeadingPrefix}[${target.code}] ${target.fromLabel}${copy.RelArrow}${target.toLabel}`;
-    } else if (mode === RelationsSubTab.#FormMode.PactAdd) {
-      heading.textContent = copy.AddPactHeading;
-    } else if (mode === RelationsSubTab.#FormMode.PactEdit) {
-      heading.textContent = `${copy.EditPactHeadingPrefix}[${target.code}] ${target.fromLabel}${copy.PactArrow}${target.toLabel}`;
-    } else {
-      heading.textContent = `${copy.EndPactHeadingPrefix}[${target.code}] ${target.fromLabel}${copy.PactArrow}${target.toLabel}`;
-    }
-    form.append(heading);
-
-    if (mode !== RelationsSubTab.#FormMode.PactEnd) {
-      const toggleBar = this.#documentRef.createElement(tag.Div);
-      toggleBar.className = css.ToggleBar;
-      toggleBar.append(
-        this.#buildCheckboxRow(ids.HiddenCheck, copy.HiddenToggle, this.#draft.hidden, (checked) => {
-          this.#draft.hidden = checked;
-          this.#notifyRender();
-        }),
-        this.#buildCheckboxRow(ids.PinnedCheck, copy.PinnedToggle, this.#draft.pinned, (checked) => {
-          this.#draft.pinned = checked;
-        }),
-      );
-      form.append(toggleBar);
-
-      if (this.#draft.hidden) {
-        const knowerGroup = this.#documentRef.createElement(tag.Div);
-        knowerGroup.className = css.FieldGroup;
-        const knowerHeading = this.#documentRef.createElement(tag.Span);
-        knowerHeading.className = css.FieldLabel;
-        knowerHeading.textContent = copy.KnowersHeading;
-        knowerGroup.append(knowerHeading);
-
-        const choices = this.#buildKnowerChoices();
-        if (choices.length > RelationsSubTab.#Zero) {
-          const knowerGrid = this.#documentRef.createElement(tag.Div);
-          knowerGrid.className = css.CheckboxGrid;
-          const selectedSet = new Set(this.#draft.selectedKnowers);
-          for (const choice of choices) {
-            knowerGrid.append(
-              this.#buildCheckboxRow(
-                `${ids.KnowerCheckPrefix}${choice.key}`,
-                choice.label,
-                selectedSet.has(choice.label),
-                (checked) => {
-                  if (checked) {
-                    if (!this.#draft.selectedKnowers.includes(choice.label)) {
-                      this.#draft.selectedKnowers = [...this.#draft.selectedKnowers, choice.label];
-                    }
-                  } else {
-                    this.#draft.selectedKnowers = this.#draft.selectedKnowers.filter(
-                      (entry) => entry !== choice.label,
-                    );
-                  }
-                },
-              ),
-            );
-          }
-          knowerGroup.append(knowerGrid);
-        }
-
-        const customInput = this.#documentRef.createElement(tag.Input);
-        customInput.id = ids.CustomKnowers;
-        customInput.type = RelationsSubTab.#InputType.Text;
-        customInput.className = css.FieldControl;
-        customInput.placeholder = copy.CustomKnowersPlaceholder;
-        customInput.value = this.#draft.customKnowers;
-        customInput.disabled = this.#saving;
-        customInput.addEventListener(RelationsSubTab.#Event.Input, () => {
-          this.#draft.customKnowers = customInput.value;
-        });
-        knowerGroup.append(this.#buildField(copy.CustomKnowersLabel, customInput, false));
-        form.append(knowerGroup);
-      }
-    }
-
-    if (mode === RelationsSubTab.#FormMode.RelAdd || mode === RelationsSubTab.#FormMode.PactAdd) {
-      const fromInput = this.#documentRef.createElement(tag.Input);
-      fromInput.id = ids.FromInput;
-      fromInput.type = RelationsSubTab.#InputType.Text;
-      fromInput.className = css.FieldControl;
-      fromInput.placeholder = copy.FromPlaceholder;
-      fromInput.value = this.#draft.from;
-      fromInput.required = true;
-      fromInput.disabled = this.#saving;
-      fromInput.addEventListener(RelationsSubTab.#Event.Input, () => {
-        this.#draft.from = fromInput.value;
-      });
-
-      const toInput = this.#documentRef.createElement(tag.Input);
-      toInput.id = ids.ToInput;
-      toInput.type = RelationsSubTab.#InputType.Text;
-      toInput.className = css.FieldControl;
-      toInput.placeholder = copy.ToPlaceholder;
-      toInput.value = this.#draft.to;
-      toInput.required = true;
-      toInput.disabled = this.#saving;
-      toInput.addEventListener(RelationsSubTab.#Event.Input, () => {
-        this.#draft.to = toInput.value;
-      });
-
-      const endpointsGrid = this.#documentRef.createElement(tag.Div);
-      endpointsGrid.className = css.GridTwo;
-      endpointsGrid.append(
-        this.#buildField(copy.FromLabel, fromInput, true),
-        this.#buildField(copy.ToLabel, toInput, true),
-      );
-      form.append(endpointsGrid);
-    }
-
-    if (mode === RelationsSubTab.#FormMode.RelAdd || mode === RelationsSubTab.#FormMode.RelEdit) {
-      const bondInput = this.#documentRef.createElement(tag.Textarea);
-      bondInput.id = ids.BondInput;
-      bondInput.className = css.FieldControl;
-      bondInput.rows = RelationsSubTab.#TextareaRows;
-      bondInput.placeholder = copy.BondPlaceholder;
-      bondInput.value = this.#draft.bond;
-      bondInput.required = true;
-      bondInput.disabled = this.#saving;
-      bondInput.addEventListener(RelationsSubTab.#Event.Input, () => {
-        this.#draft.bond = bondInput.value;
-      });
-      form.append(this.#buildField(copy.BondLabel, bondInput, true));
-    } else if (mode === RelationsSubTab.#FormMode.PactAdd || mode === RelationsSubTab.#FormMode.PactEdit) {
-      const summaryInput = this.#documentRef.createElement(tag.Textarea);
-      summaryInput.id = ids.SummaryInput;
-      summaryInput.className = css.FieldControl;
-      summaryInput.rows = RelationsSubTab.#TextareaRows;
-      summaryInput.placeholder = copy.SummaryPlaceholder;
-      summaryInput.value = this.#draft.summary;
-      summaryInput.required = true;
-      summaryInput.disabled = this.#saving;
-      summaryInput.addEventListener(RelationsSubTab.#Event.Input, () => {
-        this.#draft.summary = summaryInput.value;
-      });
-      form.append(this.#buildField(copy.SummaryLabel, summaryInput, true));
-
-      if (mode === RelationsSubTab.#FormMode.PactEdit) {
-        const statusSelect = this.#buildSelect(
-          ids.PactStatusSelect,
-          RelationsSubTab.PactStatusOptions,
-          this.#draft.status,
-          (nextVal) => {
-            this.#draft.status = nextVal;
-          },
-        );
-        const endReasonInput = this.#documentRef.createElement(tag.Input);
-        endReasonInput.id = ids.PactEndReasonInput;
-        endReasonInput.type = RelationsSubTab.#InputType.Text;
-        endReasonInput.className = css.FieldControl;
-        endReasonInput.placeholder = copy.EndReasonPlaceholder;
-        endReasonInput.value = this.#draft.endReason;
-        endReasonInput.disabled = this.#saving;
-        endReasonInput.addEventListener(RelationsSubTab.#Event.Input, () => {
-          this.#draft.endReason = endReasonInput.value;
-        });
-        const statusGrid = this.#documentRef.createElement(tag.Div);
-        statusGrid.className = css.GridTwo;
-        statusGrid.append(
-          this.#buildField(copy.StatusLabel, statusSelect, false),
-          this.#buildField(copy.EndReasonLabel, endReasonInput, false),
-        );
-        form.append(statusGrid);
-      }
-    } else if (mode === RelationsSubTab.#FormMode.PactEnd) {
-      const outcomeSelect = this.#buildSelect(
-        ids.PactStatusSelect,
-        RelationsSubTab.EndPactStatusOptions,
-        this.#draft.status,
-        (nextVal) => {
-          this.#draft.status = nextVal;
-        },
-      );
-      const endReasonInput = this.#documentRef.createElement(tag.Input);
-      endReasonInput.id = ids.PactEndReasonInput;
-      endReasonInput.type = RelationsSubTab.#InputType.Text;
-      endReasonInput.className = css.FieldControl;
-      endReasonInput.placeholder = copy.EndReasonPlaceholder;
-      endReasonInput.value = this.#draft.endReason;
-      endReasonInput.disabled = this.#saving;
-      endReasonInput.addEventListener(RelationsSubTab.#Event.Input, () => {
-        this.#draft.endReason = endReasonInput.value;
-      });
-      form.append(
-        this.#buildField(copy.OutcomeLabel, outcomeSelect, true),
-        this.#buildField(copy.EndReasonLabel, endReasonInput, false),
-      );
-    }
-
-    if (this.#formError.length > RelationsSubTab.#Zero) {
-      form.append(
-        AlertBanner.build({
-          documentRef: this.#documentRef,
-          message: this.#formError,
-          className: css.AlertDanger,
-          isAlertRole: true,
-          onDismiss: () => {
-            this.#formError = RelationsSubTab.#Empty;
-            this.#notifyRender();
-          },
-        }),
-      );
-    }
-
-    const actions = this.#documentRef.createElement(tag.Div);
-    actions.className = css.ActionsEnd;
-    actions.append(
-      this.#buildButton(copy.Cancel, {
-        id: ids.CancelBtn,
-        variant: RelationsSubTab.#Variant.Secondary,
-        compact: true,
-        disabled: this.#saving,
-        onClick: () => {
-          this.#closeForm();
-        },
-      }),
-      this.#buildButton(copy.Save, {
-        id: ids.SaveBtn,
-        variant: RelationsSubTab.#Variant.Primary,
-        compact: true,
-        type: RelationsSubTab.#InputType.Submit,
-        busy: this.#saving,
-        busyLabel: copy.Saving,
-      }),
-    );
-    form.append(actions);
-
-    form.addEventListener(RelationsSubTab.#Event.Submit, async (event) => {
-      event.preventDefault();
-      if (this.#saving || this.#mode === null) {
-        return;
-      }
-      const campaignAtSubmit = this.#campaignId;
-
-      /**
-       * @returns {Array<string>}
-       */
-      const collectKnowers = () => {
-        const customList = this.#draft.customKnowers
-          .split(RelationsSubTab.#Comma)
-          .map((entry) => entry.trim())
-          .filter((entry) => entry.length > RelationsSubTab.#Zero);
-        return [...new Set([...this.#draft.selectedKnowers, ...customList])];
-      };
-
-      let submitPromise;
-      if (mode === RelationsSubTab.#FormMode.RelAdd || mode === RelationsSubTab.#FormMode.RelEdit) {
-        const trimmedBond = this.#draft.bond.trim();
-        if (trimmedBond.length === RelationsSubTab.#Zero) {
-          this.#formError = copy.BondRequiredError;
-          this.#notifyRender();
-          return;
-        }
-        if (typeof this.#callbacks.onUpsertRelationship !== RelationsSubTab.#Type.Function) {
-          return;
-        }
-        const payload = {
-          bond: trimmedBond,
-          visibility: this.#draft.hidden ? RelationsSubTab.Visibility.Hidden : RelationsSubTab.Visibility.Public,
-          pinned: this.#draft.pinned,
-          knowers: this.#draft.hidden ? collectKnowers() : [],
-        };
-        if (mode === RelationsSubTab.#FormMode.RelEdit) {
-          payload.fromKind = target.fromKind;
-          payload.fromRef = target.fromRef;
-          payload.fromLabel = target.fromLabel;
-          payload.toKind = target.toKind;
-          payload.toRef = target.toRef;
-          payload.toLabel = target.toLabel;
-        } else {
-          const trimmedFrom = this.#draft.from.trim();
-          const trimmedTo = this.#draft.to.trim();
-          if (trimmedFrom.length === RelationsSubTab.#Zero) {
-            this.#formError = copy.FromRequiredError;
-            this.#notifyRender();
-            return;
-          }
-          if (trimmedTo.length === RelationsSubTab.#Zero) {
-            this.#formError = copy.ToRequiredError;
-            this.#notifyRender();
-            return;
-          }
-          payload.from = trimmedFrom;
-          payload.to = trimmedTo;
-        }
-        submitPromise = () => this.#callbacks.onUpsertRelationship(payload);
-      } else if (mode === RelationsSubTab.#FormMode.PactAdd) {
-        const trimmedFrom = this.#draft.from.trim();
-        const trimmedTo = this.#draft.to.trim();
-        const trimmedSummary = this.#draft.summary.trim();
-        if (trimmedFrom.length === RelationsSubTab.#Zero) {
-          this.#formError = copy.FromRequiredError;
-          this.#notifyRender();
-          return;
-        }
-        if (trimmedTo.length === RelationsSubTab.#Zero) {
-          this.#formError = copy.ToRequiredError;
-          this.#notifyRender();
-          return;
-        }
-        if (trimmedSummary.length === RelationsSubTab.#Zero) {
-          this.#formError = copy.SummaryRequiredError;
-          this.#notifyRender();
-          return;
-        }
-        if (typeof this.#callbacks.onCreatePact !== RelationsSubTab.#Type.Function) {
-          return;
-        }
-        const payload = {
-          from: trimmedFrom,
-          to: trimmedTo,
-          summary: trimmedSummary,
-          visibility: this.#draft.hidden ? RelationsSubTab.Visibility.Hidden : RelationsSubTab.Visibility.Public,
-          pinned: this.#draft.pinned,
-        };
-        if (this.#draft.hidden) {
-          payload.knowers = collectKnowers();
-        }
-        submitPromise = () => this.#callbacks.onCreatePact(payload);
-      } else if (mode === RelationsSubTab.#FormMode.PactEdit) {
-        const trimmedSummary = this.#draft.summary.trim();
-        if (trimmedSummary.length === RelationsSubTab.#Zero) {
-          this.#formError = copy.SummaryRequiredError;
-          this.#notifyRender();
-          return;
-        }
-        if (typeof this.#callbacks.onUpdatePact !== RelationsSubTab.#Type.Function) {
-          return;
-        }
-        submitPromise = () => this.#callbacks.onUpdatePact(target.id, {
-          summary: trimmedSummary,
-          status: this.#draft.status,
-          endReason: this.#draft.endReason.trim(),
-          visibility: this.#draft.hidden ? RelationsSubTab.Visibility.Hidden : RelationsSubTab.Visibility.Public,
-          pinned: this.#draft.pinned,
-          knowers: this.#draft.hidden ? collectKnowers() : [],
-        });
-      } else {
-        if (typeof this.#callbacks.onUpdatePact !== RelationsSubTab.#Type.Function) {
-          return;
-        }
-        submitPromise = () => this.#callbacks.onUpdatePact(target.id, {
-          status: this.#draft.status,
-          endReason: this.#draft.endReason.trim(),
-        });
-      }
-
-      this.#saving = true;
-      this.#formError = RelationsSubTab.#Empty;
-      this.#notifyRender();
-      try {
-        await submitPromise();
-        if (this.#campaignId === campaignAtSubmit) {
-          this.#saving = false;
-          this.#closeForm();
-        }
-      } catch (submitError) {
-        if (this.#campaignId === campaignAtSubmit) {
-          this.#saving = false;
-          this.#formError = ErrorText.of(submitError);
-          this.#notifyRender();
-        }
+    const backdrop = doc.createElement(tag.Div);
+    backdrop.id = ids.RestructureModalBackdrop;
+    backdrop.className = css.ModalBackdrop;
+    backdrop.addEventListener(RelationsSubTab.#Event.Click, (event) => {
+      if (event.target === backdrop && !state.applying) {
+        this.#closeRestructureModal();
+        this.#notifyRender();
       }
     });
 
-    return form;
-  }
+    const modalCard = doc.createElement(tag.Div);
+    modalCard.className = css.ModalCard;
+    modalCard.setAttribute(attr.Role, attr.Dialog);
+    modalCard.setAttribute(attr.AriaModal, attr.TrueStr);
+    modalCard.setAttribute(attr.AriaLabelledBy, ids.RestructureModalTitle);
 
-  /**
-   * @param {ReadonlyArray<object> | undefined} knowers
-   * @returns {HTMLElement}
-   */
-  #buildKnowersLine(knowers) {
-    const copy = RelationsSubTab.#Copy;
-    const line = this.#documentRef.createElement(RelationsSubTab.#Tag.Div);
-    line.className = RelationsSubTab.#Css.Meta;
-    const labels = Array.isArray(knowers)
-      ? knowers
-          .map((entry) => entry?.knowerLabel)
-          .filter((label) => typeof label === RelationsSubTab.#Type.String && label.length > RelationsSubTab.#Zero)
-      : [];
-    line.textContent = labels.length > RelationsSubTab.#Zero
-      ? `${copy.KnownByPrefix}${labels.join(copy.CommaSpace)}`
-      : `${copy.KnownByPrefix}${copy.KnownByParticipantsOnly}`;
-    return line;
+    const modalHeader = doc.createElement(tag.Div);
+    modalHeader.className = css.ModalHeader;
+    const modalTitle = doc.createElement(tag.H2);
+    modalTitle.id = ids.RestructureModalTitle;
+    modalTitle.className = css.ModalTitle;
+    modalTitle.textContent = copy.RestructureModalTitle;
+    const closeBtn = RelationshipsSection.buildButton(doc, copy.CloseBtn, {
+      id: ids.RestructureCloseBtn,
+      variant: RelationsSubTab.#Variant.Ghost,
+      compact: true,
+      disabled: state.applying,
+      onClick: () => {
+        if (!state.applying) {
+          this.#closeRestructureModal();
+          this.#notifyRender();
+        }
+      },
+    });
+    modalHeader.append(modalTitle, closeBtn);
+
+    const modalBody = doc.createElement(tag.Div);
+    modalBody.className = css.ModalBody;
+
+    const modalFooter = doc.createElement(tag.Div);
+    modalFooter.className = css.ModalFooter;
+    const footerActions = doc.createElement(tag.Div);
+    footerActions.className = css.ModalFooterActions;
+
+    if (state.phase === RelationsSubTab.#RestructurePhase.Running) {
+      const progress = state.progress;
+      const progressPanel = doc.createElement(tag.Div);
+      progressPanel.className = css.ProgressPanel;
+      progressPanel.setAttribute(attr.AriaLive, attr.AriaPolite);
+
+      const statusLabel = doc.createElement(tag.P);
+      statusLabel.id = ids.RestructureProgressLabel;
+      statusLabel.className = css.ProgressLabel;
+      statusLabel.textContent =
+        typeof progress?.message === types.String && progress.message.trim().length > RelationsSubTab.#Zero
+          ? progress.message
+          : copy.PreparingLabel;
+
+      const progressBar = doc.createElement(tag.Progress);
+      progressBar.id = ids.RestructureProgressBar;
+      progressBar.className = css.ProgressBar;
+      progressPanel.append(statusLabel, progressBar);
+
+      const totalPairs = Number(progress?.totalPairs ?? RelationsSubTab.#Zero);
+      if (Number.isFinite(totalPairs) && totalPairs > RelationsSubTab.#Zero) {
+        const rawCompleted = Number(progress?.completedPairs ?? RelationsSubTab.#Zero);
+        const clampedCompleted = Number.isFinite(rawCompleted)
+          ? Math.max(RelationsSubTab.#Zero, Math.min(rawCompleted, totalPairs))
+          : RelationsSubTab.#Zero;
+        progressBar.setAttribute(attr.Max, String(totalPairs));
+        progressBar.setAttribute(attr.Value, String(clampedCompleted));
+        const countMeta = doc.createElement(tag.Div);
+        countMeta.id = ids.RestructureProgressCount;
+        countMeta.className = css.ProgressCount;
+        countMeta.textContent = `${clampedCompleted}${copy.PairsProgressSep}${totalPairs}${copy.PairsProgressSuffix}`;
+        progressPanel.append(countMeta);
+      }
+
+      modalBody.append(progressPanel);
+      footerActions.append(
+        RelationshipsSection.buildButton(doc, copy.Cancel, {
+          id: ids.RestructureCancelBtn,
+          variant: RelationsSubTab.#Variant.Secondary,
+          onClick: () => {
+            this.#closeRestructureModal();
+            this.#notifyRender();
+          },
+        }),
+      );
+    } else if (state.phase === RelationsSubTab.#RestructurePhase.Error) {
+      modalBody.append(
+        AlertBanner.build({
+          documentRef: doc,
+          message: state.previewError,
+          className: css.AlertDanger,
+          isAlertRole: true,
+        }),
+      );
+      footerActions.append(
+        RelationshipsSection.buildButton(doc, copy.DismissBtn, {
+          id: ids.RestructureCancelBtn,
+          variant: RelationsSubTab.#Variant.Secondary,
+          onClick: () => {
+            this.#closeRestructureModal();
+            this.#notifyRender();
+          },
+        }),
+        RelationshipsSection.buildButton(doc, copy.RetryBtn, {
+          id: ids.RestructureRetryBtn,
+          variant: RelationsSubTab.#Variant.Primary,
+          disabled: typeof this.#callbacks.onPreviewRelationshipRestructure !== types.Function,
+          onClick: async () => {
+            await this.#startRestructurePreview();
+          },
+        }),
+      );
+    } else if (state.preview !== null) {
+      for (const warningText of state.preview.warnings) {
+        modalBody.append(
+          AlertBanner.build({
+            documentRef: doc,
+            message: warningText,
+            className: css.AlertWarning,
+          }),
+        );
+      }
+
+      if (state.draftPairs.length === RelationsSubTab.#Zero) {
+        modalBody.append(
+          AlertBanner.build({
+            documentRef: doc,
+            message: copy.EmptyRestructurePreview,
+            className: css.AlertInfo,
+          }),
+        );
+      } else {
+        const pairList = doc.createElement(tag.Div);
+        pairList.className = css.List;
+        for (let pairIdx = RelationsSubTab.#Zero; pairIdx < state.draftPairs.length; pairIdx += RelationsSubTab.#One) {
+          const pair = state.draftPairs[pairIdx];
+          const pairCard = doc.createElement(tag.Div);
+          pairCard.className = pair.skip ? css.PairCardSkipped : css.PairCard;
+
+          const skipToggleBar = doc.createElement(tag.Div);
+          skipToggleBar.className = css.ToggleBar;
+          const skipLabel = doc.createElement(tag.Label);
+          skipLabel.className = css.CheckboxRow;
+          const skipInput = doc.createElement(tag.Input);
+          skipInput.id = `${ids.RestructurePairSkipPrefix}${pair.code}`;
+          skipInput.type = attr.Checkbox;
+          skipInput.checked = pair.skip;
+          skipInput.disabled = state.applying;
+          skipInput.addEventListener(RelationsSubTab.#Event.Change, () => {
+            pair.skip = skipInput.checked;
+            this.#notifyRender();
+          });
+          const skipSpan = doc.createElement(tag.Span);
+          skipSpan.textContent = copy.SkipPairToggle;
+          skipLabel.append(skipInput, skipSpan);
+          skipToggleBar.append(skipLabel);
+          pairCard.append(skipToggleBar);
+
+          const headRow = doc.createElement(tag.Div);
+          headRow.className = css.CardTitleGroup;
+          const codeSpan = doc.createElement(tag.Span);
+          codeSpan.className = css.CodeBadge;
+          codeSpan.textContent = `${copy.BracketOpen}${pair.code}${copy.BracketClose}`;
+          const titleSpan = doc.createElement(tag.Div);
+          titleSpan.className = css.CardTitle;
+          titleSpan.textContent = pair.fromLabel.length > RelationsSubTab.#Zero
+            ? `${pair.fromLabel}${copy.RelArrow}${pair.toLabel}`
+            : pair.code;
+          headRow.append(codeSpan, titleSpan);
+          pairCard.append(headRow);
+
+          if (pair.currentBond.length > RelationsSubTab.#Zero) {
+            const currentMeta = doc.createElement(tag.Div);
+            currentMeta.className = css.Meta;
+            currentMeta.textContent = `${copy.CurrentBondPrefix}${pair.currentBond}`;
+            pairCard.append(currentMeta);
+          }
+
+          if (!pair.skip) {
+            const bondArea = doc.createElement(tag.Textarea);
+            bondArea.id = `${ids.RestructurePairBondPrefix}${pair.code}`;
+            bondArea.className = css.FieldControl;
+            bondArea.rows = RelationsSubTab.#TextareaRows;
+            bondArea.value = pair.bond;
+            bondArea.required = true;
+            bondArea.disabled = state.applying;
+            bondArea.addEventListener(RelationsSubTab.#Event.Input, () => {
+              pair.bond = bondArea.value;
+            });
+            pairCard.append(RelationshipsSection.buildField(doc, copy.BondLabel, bondArea, true));
+
+            const tempInput = doc.createElement(tag.Input);
+            tempInput.id = `${ids.RestructurePairTempPrefix}${pair.code}`;
+            tempInput.type = attr.Text;
+            tempInput.className = css.FieldControl;
+            tempInput.placeholder = copy.TemperaturePlaceholder;
+            tempInput.value = pair.temperature;
+            tempInput.disabled = state.applying;
+            tempInput.addEventListener(RelationsSubTab.#Event.Input, () => {
+              pair.temperature = tempInput.value;
+            });
+            pairCard.append(RelationshipsSection.buildField(doc, copy.TemperatureLabel, tempInput, false));
+
+            if (pair.facets.length > RelationsSubTab.#Zero) {
+              const facetsTitle = doc.createElement(tag.Div);
+              facetsTitle.className = css.Meta;
+              facetsTitle.textContent = `${copy.ProposedFacetsPrefix}${pair.facets.length}${copy.TitleSuffix}`;
+              const facetsSummary = doc.createElement(tag.Div);
+              facetsSummary.className = css.SummaryList;
+              for (const facet of pair.facets) {
+                const line = doc.createElement(tag.Div);
+                line.className = css.ChipRow;
+                const kindPill = doc.createElement(tag.Span);
+                kindPill.className = css.StatusPill;
+                kindPill.textContent = RelationshipsSection.EnumLabels.facetKind[facet.kind] ?? facet.kind;
+                const strengthPill = doc.createElement(tag.Span);
+                strengthPill.className = css.DefaultPill;
+                strengthPill.textContent = RelationshipsSection.EnumLabels.facetStrength[facet.strength] ?? facet.strength;
+                const textSpan = doc.createElement(tag.Span);
+                textSpan.className = css.Copy;
+                textSpan.textContent = facet.text;
+                line.append(kindPill, strengthPill, textSpan);
+                facetsSummary.append(line);
+              }
+              pairCard.append(facetsTitle, facetsSummary);
+            }
+
+            if (pair.milestones.length > RelationsSubTab.#Zero) {
+              const milestonesTitle = doc.createElement(tag.Div);
+              milestonesTitle.className = css.Meta;
+              milestonesTitle.textContent = `${copy.ProposedMilestonesPrefix}${pair.milestones.length}${copy.TitleSuffix}`;
+              const milestonesSummary = doc.createElement(tag.Div);
+              milestonesSummary.className = css.SummaryList;
+              for (const milestone of pair.milestones) {
+                const line = doc.createElement(tag.Div);
+                line.className = css.ChipRow;
+                const weightPill = doc.createElement(tag.Span);
+                weightPill.className = css.DefaultPill;
+                weightPill.textContent = RelationshipsSection.EnumLabels.milestoneWeight[milestone.weight] ?? milestone.weight;
+                const textSpan = doc.createElement(tag.Span);
+                textSpan.className = css.Copy;
+                textSpan.textContent = milestone.summary;
+                line.append(weightPill, textSpan);
+                milestonesSummary.append(line);
+              }
+              pairCard.append(milestonesTitle, milestonesSummary);
+            }
+          }
+
+          pairList.append(pairCard);
+        }
+        modalBody.append(pairList);
+      }
+
+      if (state.applyError.length > RelationsSubTab.#Zero) {
+        modalBody.append(
+          AlertBanner.build({
+            documentRef: doc,
+            message: state.applyError,
+            className: css.AlertDanger,
+            isAlertRole: true,
+            onDismiss: () => {
+              state.applyError = RelationsSubTab.#Empty;
+              this.#notifyRender();
+            },
+          }),
+        );
+      }
+
+      footerActions.append(
+        RelationshipsSection.buildButton(doc, copy.Cancel, {
+          id: ids.RestructureCancelBtn,
+          variant: RelationsSubTab.#Variant.Secondary,
+          disabled: state.applying,
+          onClick: () => {
+            if (!state.applying) {
+              this.#closeRestructureModal();
+              this.#notifyRender();
+            }
+          },
+        }),
+        RelationshipsSection.buildButton(doc, copy.ApplyBtn, {
+          id: ids.RestructureApplyBtn,
+          variant: RelationsSubTab.#Variant.Primary,
+          busy: state.applying,
+          busyLabel: copy.ApplyingBtn,
+          disabled: typeof this.#callbacks.onApplyRelationshipRestructure !== types.Function,
+          onClick: async () => {
+            if (
+              state.applying ||
+              typeof this.#callbacks.onApplyRelationshipRestructure !== types.Function
+            ) {
+              return;
+            }
+            const pairsPayload = [];
+            for (const pair of state.draftPairs) {
+              if (pair.skip) {
+                pairsPayload.push({ code: pair.code, skip: true });
+              } else {
+                const cleanBond = pair.bond.trim();
+                if (cleanBond.length === RelationsSubTab.#Zero) {
+                  state.applyError = `${copy.RestructureBondRequiredPrefix}${pair.code}.`;
+                  this.#notifyRender();
+                  return;
+                }
+                pairsPayload.push({
+                  code: pair.code,
+                  skip: false,
+                  bond: cleanBond,
+                  temperature: pair.temperature.trim(),
+                  facets: pair.facets.map((facet) => ({
+                    kind: facet.kind,
+                    strength: facet.strength,
+                    text: facet.text,
+                    visibility: facet.visibility,
+                    pinned: Boolean(facet.pinned),
+                  })),
+                  milestones: pair.milestones.map((milestone) => ({
+                    summary: milestone.summary,
+                    weight: milestone.weight,
+                    visibility: milestone.visibility,
+                    pinned: Boolean(milestone.pinned),
+                    facetIndex: Number.isInteger(milestone.facetIndex) ? milestone.facetIndex : null,
+                  })),
+                });
+              }
+            }
+            const campaignAtApply = this.#campaignId;
+            state.applying = true;
+            state.applyError = RelationsSubTab.#Empty;
+            this.#notifyRender();
+            try {
+              await this.#callbacks.onApplyRelationshipRestructure({ pairs: pairsPayload });
+              if (this.#campaignId === campaignAtApply) {
+                this.#closeRestructureModal();
+                this.#notifyRender();
+              }
+            } catch (applyError) {
+              if (this.#campaignId === campaignAtApply) {
+                state.applying = false;
+                state.applyError = ErrorText.of(applyError);
+                this.#notifyRender();
+              }
+            }
+          },
+        }),
+      );
+    }
+
+    modalFooter.append(footerActions);
+    modalCard.append(modalHeader, modalBody, modalFooter);
+    backdrop.append(modalCard);
+    return backdrop;
   }
 
   /**
@@ -1287,12 +2262,13 @@ export class RelationsSubTab {
    * @returns {HTMLElement}
    */
   #buildSectionPager({ shownLength, total, page, zeroLabel, prevId, nextId, onPageChange }) {
+    const doc = this.#documentRef;
     const css = RelationsSubTab.#Css;
     const copy = RelationsSubTab.#Copy;
     const tag = RelationsSubTab.#Tag;
-    const pager = this.#documentRef.createElement(tag.Div);
+    const pager = doc.createElement(tag.Div);
     pager.className = css.Pager;
-    const info = this.#documentRef.createElement(tag.Span);
+    const info = doc.createElement(tag.Span);
     info.className = css.PagerInfo;
     if (total === RelationsSubTab.#Zero || shownLength === RelationsSubTab.#Zero) {
       info.textContent = zeroLabel;
@@ -1302,10 +2278,10 @@ export class RelationsSubTab {
       info.textContent = `${copy.ShowingPrefix}${startIndex}${copy.ShowingDash}${endIndex}${copy.ShowingOf}${total}`;
     }
     const totalPages = Math.max(RelationsSubTab.#One, Math.ceil(total / this.#pageSize));
-    const buttons = this.#documentRef.createElement(tag.Div);
+    const buttons = doc.createElement(tag.Div);
     buttons.className = css.PagerButtons;
     buttons.append(
-      this.#buildButton(copy.Prev, {
+      RelationshipsSection.buildButton(doc, copy.Prev, {
         id: prevId,
         variant: RelationsSubTab.#Variant.Secondary,
         compact: true,
@@ -1316,7 +2292,7 @@ export class RelationsSubTab {
           }
         },
       }),
-      this.#buildButton(copy.Next, {
+      RelationshipsSection.buildButton(doc, copy.Next, {
         id: nextId,
         variant: RelationsSubTab.#Variant.Secondary,
         compact: true,
@@ -1387,6 +2363,7 @@ export class RelationsSubTab {
   #closeForm() {
     this.#mode = null;
     this.#targetRow = null;
+    this.#targetChild = null;
     this.#formError = RelationsSubTab.#Empty;
     this.#draft = RelationsSubTab.#createEmptyDraft();
     this.#notifyRender();
@@ -1403,30 +2380,6 @@ export class RelationsSubTab {
   }
 
   /**
-   * @param {string} labelText
-   * @param {HTMLElement} control
-   * @param {boolean} required
-   * @returns {HTMLElement}
-   */
-  #buildField(labelText, control, required) {
-    const css = RelationsSubTab.#Css;
-    const tag = RelationsSubTab.#Tag;
-    const wrapper = this.#documentRef.createElement(tag.Label);
-    wrapper.className = css.FieldGroup;
-    const labelSpan = this.#documentRef.createElement(tag.Span);
-    labelSpan.className = css.FieldLabel;
-    labelSpan.textContent = labelText;
-    if (required) {
-      const marker = this.#documentRef.createElement(tag.Span);
-      marker.className = css.RequiredMarker;
-      marker.textContent = RelationsSubTab.#Copy.RequiredStar;
-      labelSpan.append(marker);
-    }
-    wrapper.append(labelSpan, control);
-    return wrapper;
-  }
-
-  /**
    * @param {string} inputId
    * @param {string} labelText
    * @param {boolean} checked
@@ -1440,7 +2393,7 @@ export class RelationsSubTab {
     row.className = css.CheckboxRow;
     const input = this.#documentRef.createElement(tag.Input);
     input.id = inputId;
-    input.type = RelationsSubTab.#InputType.Checkbox;
+    input.type = RelationsSubTab.#Attr.Checkbox;
     input.checked = checked;
     input.disabled = this.#saving;
     input.addEventListener(RelationsSubTab.#Event.Change, () => {
@@ -1480,51 +2433,15 @@ export class RelationsSubTab {
   }
 
   /**
-   * @param {string} label
-   * @param {{id?: string, variant?: string, compact?: boolean, type?: string, disabled?: boolean, busy?: boolean, busyLabel?: string, onClick?: (() => void | Promise<void>) | null}} [options]
-   * @returns {HTMLButtonElement}
+   * @param {unknown} rawValue
+   * @returns {number | null}
    */
-  #buildButton(
-    label,
-    {
-      id = RelationsSubTab.#Empty,
-      variant = RelationsSubTab.#Variant.Secondary,
-      compact = false,
-      type = RelationsSubTab.#InputType.Button,
-      disabled = false,
-      busy = false,
-      busyLabel = label,
-      onClick = null,
-    } = {},
-  ) {
-    const css = RelationsSubTab.#Css;
-    const button = this.#documentRef.createElement(RelationsSubTab.#Tag.Button);
-    button.type = type;
-    if (id.length > RelationsSubTab.#Zero) {
-      button.id = id;
+  static #parseOptionalPositiveInt(rawValue) {
+    const trimmed = String(rawValue ?? RelationsSubTab.#Empty).trim();
+    if (trimmed.length === RelationsSubTab.#Zero) {
+      return null;
     }
-    const classes = [css.Button];
-    if (variant === RelationsSubTab.#Variant.Primary) {
-      classes.push(css.Primary);
-    } else if (variant === RelationsSubTab.#Variant.Ghost) {
-      classes.push(css.Ghost);
-    } else if (variant === RelationsSubTab.#Variant.Danger) {
-      classes.push(css.Ghost, css.Danger);
-    } else {
-      classes.push(css.Secondary);
-    }
-    if (compact) {
-      classes.push(css.Compact);
-    }
-    if (busy) {
-      classes.push(css.Loading);
-    }
-    button.className = classes.join(RelationsSubTab.#Copy.Space);
-    button.textContent = busy ? busyLabel : label;
-    button.disabled = Boolean(disabled || busy);
-    if (typeof onClick === RelationsSubTab.#Type.Function) {
-      button.addEventListener(RelationsSubTab.#Event.Click, onClick);
-    }
-    return button;
+    const parsed = Number.parseInt(trimmed, RelationsSubTab.#DecimalRadix);
+    return Number.isSafeInteger(parsed) && parsed >= RelationsSubTab.#One ? parsed : null;
   }
 }

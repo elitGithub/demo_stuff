@@ -5,6 +5,7 @@ import { FocusKeeper } from './FocusKeeper.mjs';
 import { GlossaryTab } from './GlossaryTab.mjs';
 import { LorebookSection } from './LorebookSection.mjs';
 import { ModelCatalogView } from './ModelCatalogView.mjs';
+import { RelationshipsSection } from './RelationshipsSection.mjs';
 
 export class CharacterModal {
   static #AvatarTokens = Object.freeze([
@@ -42,14 +43,12 @@ export class CharacterModal {
   ]);
 
   static #LorebookKind = Object.freeze({
-    Relationship: 'relationship',
     Knowledge: 'knowledge',
   });
 
   static #LorebookKindLabels = Object.freeze({
     direction: 'Direction',
     status: 'Status',
-    relationship: 'Relationship',
     knowledge: 'Knowledge',
     want: 'Want',
     belief: 'Belief',
@@ -66,6 +65,8 @@ export class CharacterModal {
   static #AppearanceSectionKey = 'appearance';
   static #KnowsAboutSectionKey = 'knows-about';
   static #LorebookSectionKey = 'lorebook';
+  static #RelationshipsSectionKey = 'relationships';
+  static #RelationshipsIdPrefix = 'char-rel';
   static #HintPrefix = 'In the book now: ';
   static #ExampleAddButtonId = 'char-example-add';
   static #ExampleInputIdPrefix = 'char-example-';
@@ -338,9 +339,7 @@ export class CharacterModal {
     LorebookTitle: 'Character Lorebook',
     LorebookLoading: 'Loading lorebook...',
     LorebookEmpty: 'No current lorebook entries yet.',
-    RelationshipPrefix: 'Relationship with ',
     KnowledgePrefix: 'Knows about ',
-    MissingAboutName: 'someone',
     BasicsTitle: 'Basics',
     NameLabel: 'Name (max 60)',
     NamePlaceholder: 'Character name',
@@ -485,12 +484,15 @@ export class CharacterModal {
   #onSave;
   #api;
   #onEntriesChanged;
+  #onRelationshipsChanged;
+  #onConfirmDelete;
   #avatarUrlBuilder;
   #onChangeAvatar;
   #onSetPresence;
   #onSaveToLibrary;
   #onOpenLibrary;
   #lorebook = null;
+  #relationships = null;
   #state = null;
   #keyHandler = null;
   #firstWarningElement = null;
@@ -498,7 +500,7 @@ export class CharacterModal {
   #saveLibrarySeq = 0;
 
   /**
-   * @param {{modalRoot: HTMLElement, documentRef?: Document | null, onSave: (payload: Record<string, unknown>, existingCharacter: object | null) => Promise<object | void>, api: object, onEntriesChanged?: (() => void) | null, avatarUrlBuilder?: ((characterId: string, updatedAt: string | null) => string) | null, onChangeAvatar?: ((character: object, triggerElement: HTMLElement) => void) | null, onSetPresence?: ((characterId: string, mode: string) => Promise<void>) | null, onSaveToLibrary?: ((character: object, payload: {label: string}) => Promise<object | null>) | null, onOpenLibrary?: ((options: {tab: string, characterTemplateId: string | null}) => void) | null}} [options]
+   * @param {{modalRoot: HTMLElement, documentRef?: Document | null, onSave: (payload: Record<string, unknown>, existingCharacter: object | null) => Promise<object | void>, api: object, onEntriesChanged?: (() => void) | null, onRelationshipsChanged?: (() => void) | null, onConfirmDelete?: ((config: {title: string, message: string, confirmLabel: string, onConfirm: () => Promise<void> | void}) => void) | null, avatarUrlBuilder?: ((characterId: string, updatedAt: string | null) => string) | null, onChangeAvatar?: ((character: object, triggerElement: HTMLElement) => void) | null, onSetPresence?: ((characterId: string, mode: string) => Promise<void>) | null, onSaveToLibrary?: ((character: object, payload: {label: string}) => Promise<object | null>) | null, onOpenLibrary?: ((options: {tab: string, characterTemplateId: string | null}) => void) | null}} [options]
    * @throws {TypeError}
    */
   constructor(options = {}) {
@@ -511,6 +513,8 @@ export class CharacterModal {
       onSave,
       api,
       onEntriesChanged = null,
+      onRelationshipsChanged = null,
+      onConfirmDelete = null,
       avatarUrlBuilder = null,
       onChangeAvatar = null,
       onSetPresence = null,
@@ -546,6 +550,10 @@ export class CharacterModal {
     this.#onSave = onSave;
     this.#api = api;
     this.#onEntriesChanged = onEntriesChanged;
+    this.#onRelationshipsChanged = typeof onRelationshipsChanged === CharacterModal.#Type.Function
+      ? onRelationshipsChanged
+      : null;
+    this.#onConfirmDelete = typeof onConfirmDelete === CharacterModal.#Type.Function ? onConfirmDelete : null;
     this.#avatarUrlBuilder = avatarUrlBuilder;
     this.#onChangeAvatar = onChangeAvatar;
     this.#onSetPresence = onSetPresence;
@@ -661,8 +669,10 @@ export class CharacterModal {
 
     if (normalizedMode === CharacterModal.#Mode.Edit) {
       this.#lorebook = this.#createLorebook(this.#state.character, { isOpen: false });
+      this.#relationships = this.#createRelationships(this.#state.character, { isOpen: false });
     } else {
       this.#lorebook = null;
+      this.#relationships = this.#createRelationships(this.#state.character, { isOpen: false });
       this.#loadViewLorebook();
     }
 
@@ -782,6 +792,7 @@ export class CharacterModal {
     this.#keyHandler = null;
     this.#state = null;
     this.#lorebook = null;
+    this.#relationships = null;
     this.#firstWarningElement = null;
     this.#modalRoot.replaceChildren();
     if (restoreFocus) {
@@ -1040,6 +1051,7 @@ export class CharacterModal {
     state.warnings = [];
     state.presenceError = CharacterModal.#Copy.Empty;
     this.#lorebook = null;
+    this.#relationships = this.#createRelationships(state.character, { isOpen: false });
     state.mode = CharacterModal.#Mode.View;
     this.#loadViewLorebook();
     this.#render({ focusInitial: true });
@@ -1258,6 +1270,7 @@ export class CharacterModal {
           state.warnings = [];
           state.presenceError = CharacterModal.#Copy.Empty;
           this.#lorebook = this.#createLorebook(state.character, { isOpen: false });
+          this.#relationships = this.#createRelationships(state.character, { isOpen: false });
           this.#render({ focusInitial: true });
         },
       });
@@ -1778,13 +1791,7 @@ export class CharacterModal {
               ? entry.aboutName.trim()
               : CharacterModal.#Copy.Empty;
             let kindLabel;
-            if (rawKind === CharacterModal.#LorebookKind.Relationship) {
-              kindLabel = `${CharacterModal.#Copy.RelationshipPrefix}${
-                trimmedAbout.length > CharacterModal.#Numbers.Zero
-                  ? trimmedAbout
-                  : CharacterModal.#Copy.MissingAboutName
-              }`;
-            } else if (rawKind === CharacterModal.#LorebookKind.Knowledge && trimmedAbout.length > CharacterModal.#Numbers.Zero) {
+            if (rawKind === CharacterModal.#LorebookKind.Knowledge && trimmedAbout.length > CharacterModal.#Numbers.Zero) {
               kindLabel = `${CharacterModal.#Copy.KnowledgePrefix}${trimmedAbout}`;
             } else {
               kindLabel = CharacterModal.#LorebookKindLabels[rawKind] ?? rawKind;
@@ -1803,6 +1810,10 @@ export class CharacterModal {
           lorebookSection.append(entriesList);
         }
         viewRightCol.append(lorebookSection);
+      }
+
+      if (this.#relationships !== null) {
+        viewRightCol.append(this.#relationships.build());
       }
 
       const viewGrid = this.#documentRef.createElement(CharacterModal.#Tag.Div);
@@ -2442,6 +2453,9 @@ export class CharacterModal {
     if (this.#lorebook !== null) {
       editRightCol.append(this.#lorebook.build());
     }
+    if (this.#relationships !== null) {
+      editRightCol.append(this.#relationships.build());
+    }
 
     editGrid.append(editLeftCol, editRightCol);
     body.append(editGrid);
@@ -2617,10 +2631,24 @@ export class CharacterModal {
         if (!keepsLorebook) {
           this.#lorebook = this.#createLorebook(mergedSaved, { isOpen: wasLorebookOpen });
         }
+        const relElement = this.#modalRoot.querySelector(
+          `#${CharacterModal.#SectionIdPrefix}${CharacterModal.#RelationshipsSectionKey}`,
+        );
+        const wasRelOpen = relElement !== null && relElement.open === true;
+        const keepsRel = this.#relationships !== null &&
+          state.character !== null &&
+          state.character.id === savedCharacter.id &&
+          savedCharacter.isPlayer !== true;
+        if (!keepsRel) {
+          this.#relationships = this.#createRelationships(mergedSaved, { isOpen: wasRelOpen });
+        }
         this.#render({ focusInitial: false });
         FocusKeeper.reveal(this.#firstWarningElement);
         if (wasLorebookOpen && this.#lorebook !== null) {
           this.#lorebook.load();
+        }
+        if (wasRelOpen && this.#relationships !== null) {
+          void this.#relationships.load();
         }
       } catch (saveError) {
         if (this.#state === state) {
@@ -2697,6 +2725,81 @@ export class CharacterModal {
         }
       },
       isCurrent: () => this.#lorebook === section,
+    });
+    return section;
+  }
+
+  /**
+   * @param {{id: string, name?: string, isPlayer?: boolean} | null} character
+   * @param {{isOpen: boolean}} options
+   * @returns {RelationshipsSection | null}
+   */
+  #createRelationships(character, { isOpen }) {
+    if (character !== null && character.isPlayer === true) {
+      return null;
+    }
+    const campaignId = this.#state?.campaignId ?? null;
+    if (
+      character !== null &&
+      (
+        typeof campaignId !== CharacterModal.#Type.String ||
+        campaignId.length === CharacterModal.#Numbers.Zero ||
+        typeof this.#api.listRelationships !== CharacterModal.#Type.Function
+      )
+    ) {
+      return null;
+    }
+    const section = new RelationshipsSection({
+      documentRef: this.#documentRef,
+      mode: RelationshipsSection.AdapterMode.Live,
+      sectionId: `${CharacterModal.#SectionIdPrefix}${CharacterModal.#RelationshipsSectionKey}`,
+      idPrefix: CharacterModal.#RelationshipsIdPrefix,
+      collapsible: true,
+      isOpen,
+      characterId: character === null ? null : character.id,
+      characterName: character?.name ?? CharacterModal.#Copy.Empty,
+      onLoadRelationships: character === null
+        ? null
+        : async (params) => await this.#api.listRelationships(campaignId, params),
+      onSaveRelationship: typeof this.#api.upsertRelationship === CharacterModal.#Type.Function
+        ? async (payload) => await this.#api.upsertRelationship(campaignId, payload)
+        : null,
+      onUpdateRelationship: typeof this.#api.updateRelationship === CharacterModal.#Type.Function
+        ? async (relId, patch) => await this.#api.updateRelationship(campaignId, relId, patch)
+        : null,
+      onDeleteRelationship: typeof this.#api.deleteRelationship === CharacterModal.#Type.Function
+        ? async (relId) => await this.#api.deleteRelationship(campaignId, relId)
+        : null,
+      onCreateFacet: typeof this.#api.createRelationshipFacet === CharacterModal.#Type.Function
+        ? async (relId, payload) => await this.#api.createRelationshipFacet(campaignId, relId, payload)
+        : null,
+      onUpdateFacet: typeof this.#api.updateRelationshipFacet === CharacterModal.#Type.Function
+        ? async (relId, facetId, patch) => await this.#api.updateRelationshipFacet(campaignId, relId, facetId, patch)
+        : null,
+      onDeleteFacet: typeof this.#api.deleteRelationshipFacet === CharacterModal.#Type.Function
+        ? async (relId, facetId) => await this.#api.deleteRelationshipFacet(campaignId, relId, facetId)
+        : null,
+      onCreateMilestone: typeof this.#api.createRelationshipMilestone === CharacterModal.#Type.Function
+        ? async (relId, payload) => await this.#api.createRelationshipMilestone(campaignId, relId, payload)
+        : null,
+      onUpdateMilestone: typeof this.#api.updateRelationshipMilestone === CharacterModal.#Type.Function
+        ? async (relId, milestoneId, patch) => await this.#api.updateRelationshipMilestone(campaignId, relId, milestoneId, patch)
+        : null,
+      onDeleteMilestone: typeof this.#api.deleteRelationshipMilestone === CharacterModal.#Type.Function
+        ? async (relId, milestoneId) => await this.#api.deleteRelationshipMilestone(campaignId, relId, milestoneId)
+        : null,
+      onConfirmDelete: this.#onConfirmDelete,
+      requestRender: (returnFocusId) => {
+        if (this.#relationships === section) {
+          this.#keepRender(returnFocusId);
+        }
+      },
+      onChanged: () => {
+        if (this.#onRelationshipsChanged !== null) {
+          this.#onRelationshipsChanged();
+        }
+      },
+      isCurrent: () => this.#relationships === section,
     });
     return section;
   }

@@ -24,6 +24,7 @@ import { ImageProviderOptionView } from '../public/components/ImageProviderOptio
 import { InspectorDrawer } from '../public/components/InspectorDrawer.mjs';
 import { LorebookSection } from '../public/components/LorebookSection.mjs';
 import { ModelCatalogView } from '../public/components/ModelCatalogView.mjs';
+import { RelationshipsSection } from '../public/components/RelationshipsSection.mjs';
 import { SceneImageModal } from '../public/components/SceneImageModal.mjs';
 import { SceneRibbon } from '../public/components/SceneRibbon.mjs';
 import { TimeOfDayOptions } from '../public/components/TimeOfDayOptions.mjs';
@@ -1683,6 +1684,7 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
       'components/LorebookSection.mjs',
       'components/ModelCatalogView.mjs',
       'components/RelationsSubTab.mjs',
+      'components/RelationshipsSection.mjs',
       'components/SceneChangeSummary.mjs',
       'components/SceneImageModal.mjs',
       'components/SceneRibbon.mjs',
@@ -3673,19 +3675,19 @@ describe('Browser model catalog: boot, races, dropdowns, status lines, alerts an
     assert.equal(directorPicker.value, '');
   });
 
-  it('renders the seven groups in order with Basics open and every card field as the right control with its label', () => {
+  it('renders the eight groups in order with Basics open and every card field as the right control with its label', () => {
     const { modalRoot } = createModalHarness();
 
     const groups = modalRoot.querySelectorAll('details');
     assert.deepEqual(
       groups.map((group) => group.id),
-      ['char-section-basics', 'char-section-appearance', 'char-section-personality', 'char-section-intimacy', 'char-section-voice', 'char-section-role', 'char-section-lorebook'],
+      ['char-section-basics', 'char-section-appearance', 'char-section-personality', 'char-section-intimacy', 'char-section-voice', 'char-section-role', 'char-section-lorebook', 'char-section-relationships'],
     );
     assert.deepEqual(
       groups.map((group) => group.querySelector('summary').textContent),
-      ['Basics', 'Appearance', 'Personality', 'Intimacy', 'Voice', 'Role and portrayal', LorebookSuite.Label.SectionTitle],
+      ['Basics', 'Appearance', 'Personality', 'Intimacy', 'Voice', 'Role and portrayal', LorebookSuite.Label.SectionTitle, 'Relationships'],
     );
-    assert.deepEqual(groups.map((group) => group.open), [true, false, false, false, false, false, false]);
+    assert.deepEqual(groups.map((group) => group.open), [true, false, false, false, false, false, false, false]);
 
     const expectedFields = [
       ['age', 'Age', 'INPUT'],
@@ -9741,7 +9743,6 @@ const LorebookSuite = Object.freeze({
   KindOrder: Object.freeze([
     'direction',
     'status',
-    'relationship',
     'knowledge',
     'want',
     'belief',
@@ -9756,7 +9757,6 @@ const LorebookSuite = Object.freeze({
   KindLabels: Object.freeze([
     'Direction',
     'Status',
-    'Relationship',
     'Knowledge',
     'Want',
     'Belief',
@@ -9812,7 +9812,7 @@ const LorebookSuite = Object.freeze({
     Retry: 'Retry',
     AddEntry: 'Add entry',
     KindField: 'Kind',
-    PersonField: 'Person',
+    TopicField: 'Topic or person (optional)',
     TextField: 'Text',
     Cancel: 'Cancel',
     Save: 'Save',
@@ -9827,11 +9827,11 @@ const LorebookSuite = Object.freeze({
     LoadMore: 'Load more',
     NeedsReview: 'Needs review',
     DirectionNote: 'Read only by the brain round.',
-    RelationshipPrefix: 'Relationship with ',
+    KnowledgePrefix: 'Knows about ',
     EmptyCurrent: 'No entries yet.',
     EmptyRetired: 'No retired entries.',
     TextRequired: 'Text is required.',
-    PersonRequired: 'Person is required for a relationship.',
+    AboutInvalid: 'Topic or person must be at most 60 characters without <, >, or control characters.',
     You: 'You',
     Brain: 'Brain',
     RequiredMarker: '*',
@@ -9898,6 +9898,7 @@ const LorebookSuite = Object.freeze({
     SavedName: 'Zed',
     SavedSlug: 'zed',
     OtherName: 'Nia',
+    InvalidAbout: 'bad<tag>',
     OtherSlug: 'nia',
     OtherEntry: 'Nia keeps a ledger.',
     NumberedPrefix: 'Numbered ',
@@ -9975,7 +9976,7 @@ function buildStandardEntries() {
     buildLorebookEntry({ id: LorebookSuite.EntryId.Direction, kind: LorebookSuite.Kind.Direction, text: LorebookSuite.Text.DirectionText, position: 1 }),
     buildLorebookEntry({
       id: LorebookSuite.EntryId.Relationship,
-      kind: LorebookSuite.Kind.Relationship,
+      kind: LorebookSuite.Kind.Knowledge,
       aboutName: LorebookSuite.Text.PartnerName,
       text: LorebookSuite.Text.RelationshipText,
       author: LorebookSuite.Author.Round,
@@ -10536,7 +10537,7 @@ describe('Card window Lorebook section (fake network)', () => {
   it('is the seventh group, closed at first, and absent for the saved player but not for a ticked checkbox', async () => {
     const harness = createLorebookHarness();
     const groups = harness.modalRoot.querySelectorAll(LorebookSuite.Css.Details);
-    assert.equal(groups.length, 7);
+    assert.equal(groups.length, 8);
     assert.equal(groups[6].id, LorebookSuite.SectionId);
     assert.equal(groups[6].open, false);
     assert.equal(harness.server.requests.length, 0);
@@ -10600,8 +10601,8 @@ describe('Card window Lorebook section (fake network)', () => {
     const titles = lorebookSection(harness).querySelectorAll(LorebookSuite.Css.Title).map((title) => title.textContent);
     assert.deepEqual(titles, [
       LorebookSuite.KindLabels[0],
-      `${LorebookSuite.Label.RelationshipPrefix}${LorebookSuite.Text.PartnerName}`,
-      LorebookSuite.KindLabels[6],
+      `${LorebookSuite.Label.KnowledgePrefix}${LorebookSuite.Text.PartnerName}`,
+      LorebookSuite.KindLabels[5],
     ]);
     const pillsByRow = lorebookSection(harness)
       .querySelectorAll(LorebookSuite.Css.Card)
@@ -10724,41 +10725,39 @@ describe('Card window Lorebook section (fake network)', () => {
     assert.equal(lorebookById(harness, LorebookSuite.Id.Text).value, '');
   });
 
-  it('adds a relationship: the person field appears with its marker, is required, and is sent with the entry', async () => {
+  it('omits Relationship from kind selector and supports Knowledge with optional about', async () => {
     const harness = createLorebookHarness({ entries: [] });
     await openLorebook(harness);
     await clickLorebook(harness, LorebookSuite.Id.Add);
     const kindSelect = lorebookById(harness, LorebookSuite.Id.Kind);
-    kindSelect.value = LorebookSuite.Kind.Relationship;
+    const kindOptions = kindSelect.querySelectorAll(LorebookSuite.Css.Option).map((option) => option.value);
+    assert.equal(kindOptions.includes(LorebookSuite.Kind.Relationship), false);
+
+    kindSelect.value = LorebookSuite.Kind.Knowledge;
     await kindSelect.dispatchEvent(LorebookSuite.Event.Change);
     assert.ok(lorebookById(harness, LorebookSuite.Id.About) !== null);
-    assert.equal(lorebookSection(harness).querySelectorAll(LorebookSuite.Css.RequiredMarker).length, 3);
+    assert.equal(lorebookSection(harness).querySelectorAll(LorebookSuite.Css.RequiredMarker).length, 2);
     assert.deepEqual(
       lorebookSection(harness).querySelectorAll(LorebookSuite.Css.Label).map((label) => label.textContent),
       [
         `${LorebookSuite.Label.KindField}${LorebookSuite.Label.RequiredMarker}`,
-        `${LorebookSuite.Label.PersonField}${LorebookSuite.Label.RequiredMarker}`,
+        LorebookSuite.Label.TopicField,
         `${LorebookSuite.Label.TextField}${LorebookSuite.Label.RequiredMarker}`,
       ],
     );
     assert.equal(harness.documentRef.activeElement, lorebookById(harness, LorebookSuite.Id.Kind));
 
+    await typeIntoLorebook(harness, LorebookSuite.Id.About, LorebookSuite.Text.TypedPerson);
     await typeIntoLorebook(harness, LorebookSuite.Id.Text, LorebookSuite.Text.RelationshipText);
     await clickLorebook(harness, LorebookSuite.Id.Save);
-    assert.deepEqual(readAlertTexts(harness), [LorebookSuite.Label.PersonRequired]);
-    assert.equal(listServerRequests(harness, LorebookSuite.Method.Post).length, 0);
-    assert.equal(lorebookById(harness, LorebookSuite.Id.Text).value, LorebookSuite.Text.RelationshipText);
-
-    await typeIntoLorebook(harness, LorebookSuite.Id.About, LorebookSuite.Text.TypedPerson);
-    await clickLorebook(harness, LorebookSuite.Id.Save);
     assert.deepEqual(listServerRequests(harness, LorebookSuite.Method.Post)[0].body, {
-      kind: LorebookSuite.Kind.Relationship,
+      kind: LorebookSuite.Kind.Knowledge,
       about: LorebookSuite.Text.TypedPerson,
       text: LorebookSuite.Text.RelationshipText,
     });
     assert.deepEqual(
       lorebookSection(harness).querySelectorAll(LorebookSuite.Css.Title).map((title) => title.textContent),
-      [`${LorebookSuite.Label.RelationshipPrefix}${LorebookSuite.Text.TypedPerson}`],
+      [`${LorebookSuite.Label.KnowledgePrefix}${LorebookSuite.Text.TypedPerson}`],
     );
 
     await clickLorebook(harness, LorebookSuite.Id.Add);
@@ -11536,12 +11535,13 @@ describe('Card window Lorebook section (fake network)', () => {
     await openLorebook(harness);
     await clickLorebook(harness, LorebookSuite.Id.Add);
     const kindSelect = lorebookById(harness, LorebookSuite.Id.Kind);
-    kindSelect.value = LorebookSuite.Kind.Relationship;
+    kindSelect.value = LorebookSuite.Kind.Knowledge;
     await kindSelect.dispatchEvent(LorebookSuite.Event.Change);
-    for (const inputId of [LorebookSuite.Id.Kind, LorebookSuite.Id.About, LorebookSuite.Id.Text]) {
+    for (const inputId of [LorebookSuite.Id.Kind, LorebookSuite.Id.Text]) {
       assert.equal(lorebookById(harness, inputId).required, true, inputId);
       assert.equal(lorebookById(harness, inputId).getAttribute(LorebookSuite.Attribute.AriaRequired), LorebookSuite.Attribute.True, inputId);
     }
+    assert.equal(lorebookById(harness, LorebookSuite.Id.About).required, false);
     await clickLorebook(harness, LorebookSuite.Id.Cancel);
 
     await clickLorebook(harness, `${LorebookSuite.Id.EditPrefix}${LorebookSuite.EntryId.Like}`);
@@ -12064,11 +12064,12 @@ describe('Card window Lorebook section (fake network)', () => {
     await openLorebook(kind);
     await clickLorebook(kind, LorebookSuite.Id.Add);
     const kindSelect = lorebookById(kind, LorebookSuite.Id.Kind);
-    kindSelect.value = LorebookSuite.Kind.Relationship;
+    kindSelect.value = LorebookSuite.Kind.Knowledge;
     await kindSelect.dispatchEvent(LorebookSuite.Event.Change);
+    await typeIntoLorebook(kind, LorebookSuite.Id.About, LorebookSuite.Text.InvalidAbout);
     await typeIntoLorebook(kind, LorebookSuite.Id.Text, LorebookSuite.Text.Added);
     await clickLorebook(kind, LorebookSuite.Id.Save);
-    assert.deepEqual(readAlertTexts(kind), [LorebookSuite.Label.PersonRequired]);
+    assert.deepEqual(readAlertTexts(kind), [LorebookSuite.Label.AboutInvalid]);
     const changedKind = lorebookById(kind, LorebookSuite.Id.Kind);
     changedKind.value = LorebookSuite.Kind.Want;
     await changedKind.dispatchEvent(LorebookSuite.Event.Change);
@@ -12969,7 +12970,7 @@ describe('Brain tab Round block', () => {
       Action: Object.freeze({ Add: 'add', Replace: 'replace', Retire: 'retire', Field: 'field' }),
       Kind: Object.freeze({
         Like: 'like',
-        Relationship: 'relationship',
+        Knowledge: 'knowledge',
         Habit: 'habit',
         Belief: 'belief',
         Want: 'want',
@@ -13027,7 +13028,7 @@ describe('Brain tab Round block', () => {
         FinishEdit: 'Finish or cancel the open edit first.',
         RequiredMarker: '*',
         HeadNew: 'New: Like',
-        HeadChange: 'Change: Relationship with Frost',
+        HeadChange: 'Change: Knows about Frost',
         HeadRetire: 'Retire: Habit',
         HeadCard: 'Card: Hair',
         AddText: 'Likes strong tea.',
@@ -13045,8 +13046,8 @@ describe('Brain tab Round block', () => {
         ReviewRetiredText: 'Used to fear fire.',
         ReviewCurrentLine: 'Lize, Belief: Fears deep water.',
         ReviewRetiredLine: 'Lize, Want: Used to fear fire.',
-        ReviewRelationshipLine: 'Frost, Relationship with Lize: Owes her a debt.',
-        ReviewRelationshipText: 'Owes her a debt.',
+        ReviewKnowledgeLine: 'Frost, Knows about Lize: Owes her a debt.',
+        ReviewKnowledgeText: 'Owes her a debt.',
         Message: 'That proposal was already settled.',
         AcceptAllError: 'The proposals changed. Reload and try again.',
         Report: '2 accepted, 1 could not be applied.',
@@ -13082,7 +13083,7 @@ describe('Brain tab Round block', () => {
       KindCases: Object.freeze([
         Object.freeze({ kind: 'direction', aboutName: null, expected: 'Direction' }),
         Object.freeze({ kind: 'status', aboutName: null, expected: 'Status' }),
-        Object.freeze({ kind: 'relationship', aboutName: 'Frost', expected: 'Relationship with Frost' }),
+        Object.freeze({ kind: 'knowledge', aboutName: 'Frost', expected: 'Knows about Frost' }),
         Object.freeze({ kind: 'want', aboutName: null, expected: 'Want' }),
         Object.freeze({ kind: 'belief', aboutName: null, expected: 'Belief' }),
         Object.freeze({ kind: 'like', aboutName: null, expected: 'Like' }),
@@ -14409,7 +14410,7 @@ describe('Brain tab Round block', () => {
         buildProposal({
           id: ProposalId.Replace,
           action: Action.Replace,
-          kind: Kind.Relationship,
+          kind: Kind.Knowledge,
           aboutName: Frost.name,
           entryId: EntryId.Current,
           currentText: Text.CurrentText,
@@ -14474,7 +14475,7 @@ describe('Brain tab Round block', () => {
       assert.equal(readById(drawerEl, `${Id.AcceptAllPrefix}${Lize.characterId}`), null);
     });
 
-    it('draws a current and a retired needs-review row with their buttons in order, and a relationship with its person', () => {
+    it('draws a current and a retired needs-review row with their buttons in order, and a knowledge row with its topic', () => {
       const review = [
         buildEntry(),
         buildEntry({ id: EntryId.Retired, kind: Kind.Want, text: Text.ReviewRetiredText, state: State.Retired }),
@@ -14482,9 +14483,9 @@ describe('Brain tab Round block', () => {
           id: EntryId.Third,
           characterId: Frost.characterId,
           characterName: Frost.name,
-          kind: Kind.Relationship,
+          kind: Kind.Knowledge,
           aboutName: Lize.name,
-          text: Text.ReviewRelationshipText,
+          text: Text.ReviewKnowledgeText,
         }),
       ];
       const { drawerEl } = createListsBrain({ review });
@@ -14492,7 +14493,7 @@ describe('Brain tab Round block', () => {
       const expectations = [
         { id: EntryId.Current, line: Text.ReviewCurrentLine, labels: [Label.Remove, Label.Keep] },
         { id: EntryId.Retired, line: Text.ReviewRetiredLine, labels: [Label.Restore, Label.Keep] },
-        { id: EntryId.Third, line: Text.ReviewRelationshipLine, labels: [Label.Remove, Label.Keep] },
+        { id: EntryId.Third, line: Text.ReviewKnowledgeLine, labels: [Label.Remove, Label.Keep] },
       ];
       for (const expected of expectations) {
         const card = reviewCard(drawerEl, expected.id);
@@ -34821,6 +34822,7 @@ const TaskTwoUnifiedCharModalSuite = Object.freeze({
       'char-section-voice',
       'char-section-role',
       'char-section-lorebook',
+      'char-section-relationships',
     ]),
     SectionTitles: Object.freeze([
       'Basics',
@@ -34830,6 +34832,7 @@ const TaskTwoUnifiedCharModalSuite = Object.freeze({
       'Voice',
       'Role and portrayal',
       'Lorebook',
+      'Relationships',
     ]),
     LeftEditSectionIds: Object.freeze(['char-section-basics', 'char-section-appearance']),
     RightEditSectionIds: Object.freeze([
@@ -34838,6 +34841,7 @@ const TaskTwoUnifiedCharModalSuite = Object.freeze({
       'char-section-voice',
       'char-section-role',
       'char-section-lorebook',
+      'char-section-relationships',
     ]),
   }),
 });
@@ -40991,7 +40995,6 @@ const RELATIONAL_KNOWLEDGE_UI_SUITE = Object.freeze({
   ExpectedKnowsAboutTopic: 'Knows about Silver-Skin',
   ExpectedKnowledgeLabel: 'Knowledge',
   ExpectedTopicFieldLabel: 'Topic or person (optional)',
-  ExpectedPersonFieldLabel: 'Person*',
   ExpectedCategoryLore: 'Lore',
   ExpectedViaDomain: '(via domain)',
   ExpectedRemovedSuffix: '(removed)',
@@ -41374,19 +41377,10 @@ describe(RELATIONAL_KNOWLEDGE_UI_SUITE.SuiteName, () => {
     await clickLorebook(harness, LorebookSuite.Id.Add);
 
     const kindSelect = lorebookById(harness, LorebookSuite.Id.Kind);
-    kindSelect.value = suite.LoreKindRelationship;
-    await kindSelect.dispatchEvent(suite.Event.Change);
-    const relAbout = lorebookById(harness, LorebookSuite.Id.About);
-    assert.notEqual(relAbout, null);
-    assert.equal(relAbout.required, true);
-    assert.equal(relAbout.getAttribute(suite.AttrAriaRequired), suite.AttrTrue);
-    assert.equal(relAbout.maxLength, suite.MaxAboutLength);
-    assert.equal(
-      lorebookSection(harness)
-        .querySelectorAll(suite.Selector.FieldLabel)
-        .some((label) => label.textContent === suite.ExpectedPersonFieldLabel),
-      true,
-    );
+    const kindOptionValues = kindSelect
+      .querySelectorAll(LorebookSuite.Css.Option)
+      .map((option) => option.value);
+    assert.equal(kindOptionValues.includes(suite.LoreKindRelationship), false);
 
     lorebookById(harness, LorebookSuite.Id.Kind).value = suite.LoreKindKnowledge;
     await lorebookById(harness, LorebookSuite.Id.Kind).dispatchEvent(suite.Event.Change);
@@ -46265,5 +46259,836 @@ describe(WAVE3_UI_SUITE.SuiteName, () => {
     avatarModal.setCatalog(catalog);
     assert.equal(modalRoot.querySelector(suite.Selector.AvatarNotice).hidden, false);
     avatarModal.close({ restoreFocus: false });
+  });
+});
+
+const RP41_STEP2B_SUITE = Object.freeze({
+  SuiteName: 'RP #41 Task 6 Step 2B: RelationshipsSection, RelationsSubTab Tree/Restructure SSE, BrainTab rel_* & WorldsApp Refresh',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Four: 4,
+  Five: 5,
+  TurnSeqTwelve: 12,
+  PageSizeTwenty: 20,
+  EmptyText: '',
+  SlashSpace: ' / ',
+  TurnPrefix: 'Turn #',
+  MethodGet: 'GET',
+  MethodPost: 'POST',
+  CampaignsPath: '/api/campaigns',
+  RelationshipsPathSuffix: '/relationships',
+  BrainPathSuffix: '/brain',
+  BrainProposalsSuffix: '/brain/proposals',
+  BrainReviewSuffix: '/brain/review',
+  BrainCharactersSuffix: '/brain/characters',
+  BrainAcceptSuffix: '/accept',
+  BrainAcceptAllSuffix: '/brain/proposals/accept-all',
+  TabBrain: 'brain',
+  LivePrefix: 'live-rel',
+  CampaignId: 'camp-rel-1',
+  CampaignTitle: 'Harbor Compact',
+  CharAId: 'char-a',
+  CharAName: 'Lysandra',
+  CharBId: 'char-b',
+  CharBName: 'Frost',
+  RelIdOne: 'rel-tree-1',
+  RelIdTwo: 'rel-tree-2',
+  RelCodeOne: 'R1',
+  RelCodeTwo: 'R2',
+  RelBondOne: 'Counts Frost as her closest ally in the ward.',
+  RelTempOne: 'Guarded after the pier argument.',
+  RelBondEdited: 'Counts Frost as an indispensable partner.',
+  RelTempEdited: 'Warming back up after their truce.',
+  FacetIdActive: 'facet-1',
+  FacetCodeActive: 'RF1',
+  FacetKindTrusts: 'trusts',
+  FacetStrengthDeep: 'deep',
+  FacetTextActive: 'Trusts him with the cipher key.',
+  FacetIdFaded: 'facet-2',
+  FacetCodeFaded: 'RF2',
+  FacetKindFears: 'fears',
+  FacetStrengthFaint: 'faint',
+  FacetStatusFaded: 'faded',
+  FacetTextFaded: 'Used to fear his temper.',
+  FacetNewText: 'Protects his flank during raids.',
+  FacetKindProtects: 'protects',
+  MilestoneIdOne: 'ms-1',
+  MilestoneCodeOne: 'RM1',
+  MilestoneWeightCore: 'core',
+  MilestoneSummaryOne: 'Pulled her out of the flooded cellar.',
+  MilestoneNewSummary: 'Swore to guard the harbor ledger together.',
+  VisibilityHidden: 'hidden',
+  VisibilityPublic: 'public',
+  FromKindChar: 'character',
+  ActionRelRoot: 'rel_root',
+  ActionRelFacetAdd: 'rel_facet_add',
+  ActionRelFacetUpdate: 'rel_facet_update',
+  ActionRelFacetFade: 'rel_facet_fade',
+  ActionRelMilestone: 'rel_milestone',
+  RestructuredTimestamp: '2026-12-22T12:00:00Z',
+  RestructureProgressMsg: 'Restructuring relationships (batch 1 of 1)...',
+  RestructureErrMsg: 'Scribe model timed out.',
+  RestructureWarn: 'Clamped hidden root facet visibility.',
+  RestructureBondNew: 'Respects Frost as a sworn harbor sentinel.',
+  RestructureTempNew: 'Steady and focused.',
+  ProposalIdRoot: 'prop-rel-root',
+  ProposalIdFacetAdd: 'prop-rel-facet-add',
+  ProposalIdFacetUpd: 'prop-rel-facet-upd',
+  ProposalIdFacetFade: 'prop-rel-facet-fade',
+  ProposalIdMilestone: 'prop-rel-ms',
+  ProposalBondEdited: 'Deeply relies on Frost despite old scars.',
+  ProposalTempEdited: 'Cautiously hopeful tonight.',
+  ProposalCurrentBond: 'Old standing bond text.',
+  ProposalCurrentFacet: 'Old facet description.',
+  ProposalUpdatedFacet: 'Updated facet description.',
+  ProposalMilestoneText: 'Shared the watch tower key.',
+  CancelLabel: 'Cancel',
+  SaveLabel: 'Save',
+  ApplyLabel: 'Apply',
+  TabMemory: 'memory',
+  EventClick: 'click',
+  EventInput: 'input',
+  EventChange: 'change',
+  EventSubmit: 'submit',
+  DivTag: 'div',
+  ButtonTag: 'button',
+  ProgressTag: 'progress',
+  UnknownKey: 'badOptionKey',
+  AllowedApplyPairKeys: Object.freeze(['code', 'skip', 'bond', 'temperature', 'facets', 'milestones']),
+  Selector: Object.freeze({
+    Drawer: '#inspector-drawer',
+    Backdrop: '#drawer-backdrop',
+    ModalRoot: '#modal-root',
+    PillBtn: '.pill-btn',
+    RestructureBanner: '#relations-restructure-banner',
+    RestructurePreviewBtn: '#relations-restructure-preview-btn',
+    RestructureDismissBtn: '#relations-restructure-dismiss-btn',
+    RestructureModal: '#relations-restructure-modal',
+    RestructureProgressLabel: '#relations-restructure-progress-label',
+    RestructureProgressBar: '#relations-restructure-progress-bar',
+    RestructureProgressCount: '#relations-restructure-progress-count',
+    RestructureRetryBtn: '#relations-restructure-retry-btn',
+    RestructureApplyBtn: '#relations-restructure-apply-btn',
+    RestructureSkipR2: '#relations-restructure-skip-R2',
+    RestructureBondR1: '#relations-restructure-bond-R1',
+    RestructureTempR1: '#relations-restructure-temp-R1',
+    RelToggleOne: '#relationship-toggle-rel-tree-1',
+    RelClearReviewOne: '#relationship-clear-review-rel-tree-1',
+    RelFacetAddOne: '#relationship-facet-add-rel-tree-1',
+    RelFacetFadeOne: '#relationship-facet-fade-rel-tree-1-facet-1',
+    RelMilestoneAddOne: '#relationship-milestone-add-rel-tree-1',
+    FacetForm: '#relations-facet-form-form',
+    FacetText: '#relations-facet-form-text',
+    MilestoneForm: '#relations-milestone-form-form',
+    MilestoneSummary: '#relations-milestone-form-summary-input',
+    LiveSectionSummary: '#live-rel-summary',
+    LiveAddBtn: '#live-rel-add-btn',
+    LiveForm: '#live-rel-form',
+    LiveTo: '#live-rel-to',
+    LiveBond: '#live-rel-bond',
+    LiveTemp: '#live-rel-temperature',
+    LiveToggleOne: '#live-rel-toggle-rel-tree-1',
+    LiveClearReviewOne: '#live-rel-clear-review-rel-tree-1',
+    LiveDeleteOne: '#live-rel-delete-rel-tree-1',
+    ToggleBar: '.world-state-toggle-bar',
+    ActionsEnd: '.action-row-end',
+    ModalFooter: '.modal-footer',
+    AlertDanger: '.inline-alert',
+    FadedFacetRow: '.rel-facet-faded',
+    BrainEditRoot: '#brain-edit-prop-rel-root',
+    BrainEditBondRoot: '#brain-edit-bond-prop-rel-root',
+    BrainEditTempRoot: '#brain-edit-temperature-prop-rel-root',
+    BrainAcceptRoot: '#brain-accept-prop-rel-root',
+    BrainEditFade: '#brain-edit-prop-rel-facet-fade',
+    BrainProposalRoot: '#brain-proposal-prop-rel-root',
+    BrainProposalFacetAdd: '#brain-proposal-prop-rel-facet-add',
+    BrainProposalFacetUpd: '#brain-proposal-prop-rel-facet-upd',
+    BrainProposalFacetFade: '#brain-proposal-prop-rel-facet-fade',
+    BrainProposalMilestone: '#brain-proposal-prop-rel-ms',
+    BrainAcceptAllCharA: '#brain-accept-all-char-a',
+  }),
+});
+
+describe(RP41_STEP2B_SUITE.SuiteName, () => {
+  it('validates RelationshipsSection options strictly, drives Live adapter CRUD + Clear review + Screen Laws, and emits zero inline styles', async () => {
+    const suite = RP41_STEP2B_SUITE;
+    const { documentRef } = createFakeDomEnvironment();
+    assert.throws(
+      () => new RelationshipsSection({ documentRef, [suite.UnknownKey]: true }),
+      TypeError,
+    );
+
+    const loadCalls = [];
+    const savedCalls = [];
+    const updatedCalls = [];
+    const deletedCalls = [];
+    const confirmPrompts = [];
+    let currentRows = [
+      {
+        id: suite.RelIdOne,
+        code: suite.RelCodeOne,
+        fromKind: suite.FromKindChar,
+        fromRef: suite.CharAId,
+        fromLabel: suite.CharAName,
+        toKind: suite.FromKindChar,
+        toRef: suite.CharBId,
+        toLabel: suite.CharBName,
+        bond: suite.RelBondOne,
+        temperature: suite.RelTempOne,
+        visibility: suite.VisibilityHidden,
+        pinned: false,
+        needsReview: true,
+        facets: [
+          {
+            id: suite.FacetIdActive,
+            code: suite.FacetCodeActive,
+            kind: suite.FacetKindTrusts,
+            strength: suite.FacetStrengthDeep,
+            status: RelationshipsSection.FacetStatus.Active,
+            text: suite.FacetTextActive,
+            visibility: suite.VisibilityHidden,
+            pinned: true,
+          },
+          {
+            id: suite.FacetIdFaded,
+            code: suite.FacetCodeFaded,
+            kind: suite.FacetKindFears,
+            strength: suite.FacetStrengthFaint,
+            status: suite.FacetStatusFaded,
+            text: suite.FacetTextFaded,
+            visibility: suite.VisibilityHidden,
+            pinned: false,
+          },
+        ],
+        milestones: [
+          {
+            id: suite.MilestoneIdOne,
+            code: suite.MilestoneCodeOne,
+            weight: suite.MilestoneWeightCore,
+            summary: suite.MilestoneSummaryOne,
+            facetId: suite.FacetIdActive,
+            visibility: suite.VisibilityHidden,
+            pinned: true,
+          },
+        ],
+      },
+    ];
+
+    const host = documentRef.createElement(suite.DivTag);
+    const section = new RelationshipsSection({
+      documentRef,
+      mode: RelationshipsSection.AdapterMode.Live,
+      sectionId: suite.LiveSectionSummary,
+      idPrefix: suite.LivePrefix,
+      collapsible: true,
+      isOpen: true,
+      characterId: suite.CharAId,
+      characterName: suite.CharAName,
+      onLoadRelationships: async (params) => {
+        loadCalls.push(params);
+        return {
+          relationships: currentRows,
+          relationshipsTotal: currentRows.length,
+          page: suite.One,
+        };
+      },
+      onSaveRelationship: async (payload) => {
+        savedCalls.push(payload);
+        return { relationship: { id: suite.RelIdOne } };
+      },
+      onUpdateRelationship: async (relId, patch) => {
+        updatedCalls.push({ relId, patch });
+        currentRows = currentRows.map((row) => (row.id === relId ? { ...row, ...patch } : row));
+        return { relationship: currentRows[suite.Zero] };
+      },
+      onDeleteRelationship: async (relId) => {
+        deletedCalls.push(relId);
+        currentRows = [];
+        return { deleted: true };
+      },
+      onConfirmDelete: (config) => {
+        confirmPrompts.push(config);
+      },
+      requestRender: () => {
+        host.replaceChildren(section.build());
+      },
+    });
+
+    host.replaceChildren(section.build());
+    await section.load();
+
+    assert.equal(loadCalls.length, suite.One);
+    assert.equal(loadCalls[suite.Zero].fromKind, suite.FromKindChar);
+    assert.equal(loadCalls[suite.Zero].fromRef, suite.CharAId);
+    assert.equal(loadCalls[suite.Zero].includeFaded, true);
+    assert.equal(host.textContent.includes(suite.RelBondOne), true);
+    assert.equal(host.textContent.includes(suite.RelTempOne), true);
+
+    await host.querySelector(suite.Selector.LiveToggleOne).dispatchEvent(suite.EventClick);
+    assert.equal(host.textContent.includes(suite.FacetTextActive), true);
+    assert.notEqual(host.querySelector(suite.Selector.FadedFacetRow), null);
+    assert.equal(host.textContent.includes(suite.MilestoneSummaryOne), true);
+
+    await host.querySelector(suite.Selector.LiveClearReviewOne).dispatchEvent(suite.EventClick);
+    assert.equal(updatedCalls.length, suite.One);
+    assert.deepEqual(updatedCalls[suite.Zero], { relId: suite.RelIdOne, patch: { needsReview: false } });
+    assert.equal(host.querySelector(suite.Selector.LiveClearReviewOne), null);
+
+    await host.querySelector(suite.Selector.LiveAddBtn).dispatchEvent(suite.EventClick);
+    const liveForm = host.querySelector(suite.Selector.LiveForm);
+    assert.equal(liveForm.children[suite.One].className, suite.Selector.ToggleBar.slice(suite.One));
+    const formBtns = liveForm.querySelector(suite.Selector.ActionsEnd).querySelectorAll(suite.ButtonTag);
+    assert.deepEqual(formBtns.map((btn) => btn.textContent), [suite.CancelLabel, suite.SaveLabel]);
+
+    const toInput = host.querySelector(suite.Selector.LiveTo);
+    toInput.value = suite.CharBName;
+    await toInput.dispatchEvent(suite.EventInput);
+    const bondInput = host.querySelector(suite.Selector.LiveBond);
+    bondInput.value = suite.RelBondEdited;
+    await bondInput.dispatchEvent(suite.EventInput);
+    const tempInput = host.querySelector(suite.Selector.LiveTemp);
+    tempInput.value = suite.RelTempEdited;
+    await tempInput.dispatchEvent(suite.EventInput);
+    await liveForm.dispatchEvent(suite.EventSubmit);
+    assert.equal(savedCalls.length, suite.One);
+    assert.equal(savedCalls[suite.Zero].temperature, suite.RelTempEdited);
+
+    await host.querySelector(suite.Selector.LiveDeleteOne).dispatchEvent(suite.EventClick);
+    assert.equal(confirmPrompts.length, suite.One);
+    await confirmPrompts[suite.Zero].onConfirm();
+    assert.deepEqual(deletedCalls, [suite.RelIdOne]);
+  });
+
+  it('upgrades RelationsSubTab with tree cards, conditional Restructure banner, and 3-state SSE modal (running, error/retry, review/skip/apply, dismiss)', async () => {
+    const suite = RP41_STEP2B_SUITE;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const drawerEl = shell.querySelector(suite.Selector.Drawer);
+    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
+
+    const previewGateOne = createDeferred();
+    const previewGateTwo = createDeferred();
+    let previewAttempts = suite.Zero;
+    let capturedOnProgress = null;
+    const appliedPayloads = [];
+    const facetCreated = [];
+    const facetUpdated = [];
+    const milestoneCreated = [];
+    const relUpdated = [];
+    let dismissedCount = suite.Zero;
+
+    const drawer = new InspectorDrawer({
+      drawerElement: drawerEl,
+      backdropElement: shell.querySelector(suite.Selector.Backdrop),
+      modalRoot,
+      documentRef,
+      callbacks: {
+        onUpdateRelationship: async (relId, patch) => {
+          relUpdated.push({ relId, patch });
+          return { relationship: { id: relId, ...patch } };
+        },
+        onCreateFacet: async (relId, payload) => {
+          facetCreated.push({ relId, payload });
+          return { facet: { id: suite.FacetIdActive } };
+        },
+        onUpdateFacet: async (relId, facetId, patch) => {
+          facetUpdated.push({ relId, facetId, patch });
+          return { facet: { id: facetId, ...patch } };
+        },
+        onCreateMilestone: async (relId, payload) => {
+          milestoneCreated.push({ relId, payload });
+          return { milestone: { id: suite.MilestoneIdOne } };
+        },
+        onPreviewRelationshipRestructure: async ({ onProgress }) => {
+          previewAttempts += suite.One;
+          capturedOnProgress = onProgress;
+          if (previewAttempts === suite.One) {
+            await previewGateOne.promise;
+            throw new Error(suite.RestructureErrMsg);
+          }
+          return await previewGateTwo.promise;
+        },
+        onApplyRelationshipRestructure: async (payload) => {
+          appliedPayloads.push(payload);
+          return { result: { pairsUpdated: suite.One, pairsSkipped: suite.One } };
+        },
+        onDismissRelationshipRestructure: async () => {
+          dismissedCount += suite.One;
+          return { dismissed: true };
+        },
+      },
+    });
+
+    drawer.setCampaign({
+      id: suite.CampaignId,
+      title: suite.CampaignTitle,
+      campaignType: CampaignType.Ensemble,
+      relationshipsRestructuredAt: suite.RestructuredTimestamp,
+      sceneState: { presentIds: [], remoteIds: [] },
+    });
+    drawer.setTab(suite.TabMemory);
+    await drawerEl.querySelectorAll(suite.Selector.PillBtn)[suite.One].dispatchEvent(suite.EventClick);
+
+    const sampleRel = {
+      id: suite.RelIdOne,
+      code: suite.RelCodeOne,
+      fromKind: suite.FromKindChar,
+      fromRef: suite.CharAId,
+      fromLabel: suite.CharAName,
+      toKind: suite.FromKindChar,
+      toRef: suite.CharBId,
+      toLabel: suite.CharBName,
+      bond: suite.RelBondOne,
+      temperature: suite.RelTempOne,
+      visibility: suite.VisibilityHidden,
+      pinned: false,
+      needsReview: true,
+      facets: [
+        {
+          id: suite.FacetIdActive,
+          code: suite.FacetCodeActive,
+          kind: suite.FacetKindTrusts,
+          strength: suite.FacetStrengthDeep,
+          status: RelationshipsSection.FacetStatus.Active,
+          text: suite.FacetTextActive,
+          visibility: suite.VisibilityHidden,
+          pinned: false,
+        },
+      ],
+      milestones: [],
+    };
+
+    drawer.setRelationshipsData({
+      relationships: [sampleRel],
+      relationshipsTotal: suite.One,
+      relationshipsRestructuredAt: suite.RestructuredTimestamp,
+      pacts: [],
+      pactsTotal: suite.Zero,
+      page: suite.One,
+      pactPage: suite.One,
+      pageSize: suite.Two,
+    });
+    assert.equal(drawerEl.querySelector(suite.Selector.RestructureBanner), null);
+
+    drawer.setRelationshipsData({
+      relationships: [sampleRel],
+      relationshipsTotal: suite.One,
+      relationshipsRestructuredAt: null,
+      pacts: [],
+      pactsTotal: suite.Zero,
+      page: suite.One,
+      pactPage: suite.One,
+      pageSize: suite.Two,
+    });
+    assert.notEqual(drawerEl.querySelector(suite.Selector.RestructureBanner), null);
+
+    await drawerEl.querySelector(suite.Selector.RelClearReviewOne).dispatchEvent(suite.EventClick);
+    assert.deepEqual(relUpdated, [{ relId: suite.RelIdOne, patch: { needsReview: false } }]);
+
+    await drawerEl.querySelector(suite.Selector.RelToggleOne).dispatchEvent(suite.EventClick);
+    await drawerEl.querySelector(suite.Selector.RelFacetFadeOne).dispatchEvent(suite.EventClick);
+    assert.deepEqual(facetUpdated, [
+      {
+        relId: suite.RelIdOne,
+        facetId: suite.FacetIdActive,
+        patch: { status: suite.FacetStatusFaded, needsReview: false },
+      },
+    ]);
+
+    await drawerEl.querySelector(suite.Selector.RelFacetAddOne).dispatchEvent(suite.EventClick);
+    const facetTextInput = drawerEl.querySelector(suite.Selector.FacetText);
+    facetTextInput.value = suite.FacetNewText;
+    await facetTextInput.dispatchEvent(suite.EventInput);
+    await drawerEl.querySelector(suite.Selector.FacetForm).dispatchEvent(suite.EventSubmit);
+    assert.equal(facetCreated.length, suite.One);
+    assert.equal(facetCreated[suite.Zero].payload.text, suite.FacetNewText);
+
+    await drawerEl.querySelector(suite.Selector.RelMilestoneAddOne).dispatchEvent(suite.EventClick);
+    const msSummaryInput = drawerEl.querySelector(suite.Selector.MilestoneSummary);
+    msSummaryInput.value = suite.MilestoneNewSummary;
+    await msSummaryInput.dispatchEvent(suite.EventInput);
+    await drawerEl.querySelector(suite.Selector.MilestoneForm).dispatchEvent(suite.EventSubmit);
+    assert.equal(milestoneCreated.length, suite.One);
+    assert.equal(milestoneCreated[suite.Zero].payload.summary, suite.MilestoneNewSummary);
+
+    const firstPreviewPromise = drawerEl.querySelector(suite.Selector.RestructurePreviewBtn).dispatchEvent(suite.EventClick);
+    assert.notEqual(modalRoot.querySelector(suite.Selector.RestructureModal), null);
+    assert.equal(modalRoot.querySelector(suite.Selector.RestructureProgressBar).tagName, suite.ProgressTag.toUpperCase());
+
+    capturedOnProgress({
+      completedPairs: suite.One,
+      totalPairs: suite.Two,
+      message: suite.RestructureProgressMsg,
+    });
+    assert.equal(modalRoot.querySelector(suite.Selector.RestructureProgressLabel).textContent, suite.RestructureProgressMsg);
+    assert.equal(
+      modalRoot.querySelector(suite.Selector.RestructureProgressCount).textContent.includes(`${suite.One}${suite.SlashSpace}${suite.Two}`),
+      true,
+    );
+
+    previewGateOne.resolve();
+    await firstPreviewPromise;
+    assert.equal(modalRoot.querySelector(suite.Selector.AlertDanger).textContent.includes(suite.RestructureErrMsg), true);
+
+    const retryPromise = modalRoot.querySelector(suite.Selector.RestructureRetryBtn).dispatchEvent(suite.EventClick);
+    previewGateTwo.resolve({
+      preview: {
+        warnings: [suite.RestructureWarn],
+        pairs: [
+          {
+            code: suite.RelCodeOne,
+            relationshipId: suite.RelIdOne,
+            fromLabel: suite.CharAName,
+            toLabel: suite.CharBName,
+            currentBond: suite.RelBondOne,
+            skip: false,
+            bond: suite.RelBondOne,
+            temperature: suite.RelTempOne,
+            facets: [
+              {
+                kind: suite.FacetKindProtects,
+                strength: suite.FacetStrengthDeep,
+                text: suite.FacetNewText,
+                visibility: suite.VisibilityHidden,
+                pinned: false,
+              },
+            ],
+            milestones: [
+              {
+                summary: suite.MilestoneNewSummary,
+                weight: suite.MilestoneWeightCore,
+                visibility: suite.VisibilityHidden,
+                pinned: false,
+                facetIndex: suite.Zero,
+              },
+            ],
+          },
+          {
+            code: suite.RelCodeTwo,
+            relationshipId: suite.RelIdTwo,
+            fromLabel: suite.CharBName,
+            toLabel: suite.CharAName,
+            currentBond: suite.RelBondOne,
+            skip: false,
+            bond: suite.RelBondOne,
+            temperature: suite.EmptyText,
+            facets: [],
+            milestones: [],
+          },
+        ],
+      },
+    });
+    await retryPromise;
+
+    const modalEl = modalRoot.querySelector(suite.Selector.RestructureModal);
+    const footerBtns = modalEl
+      .querySelector(suite.Selector.ModalFooter)
+      .querySelector(suite.Selector.ActionsEnd)
+      .querySelectorAll(suite.ButtonTag);
+    assert.deepEqual(footerBtns.map((btn) => btn.textContent), [suite.CancelLabel, suite.ApplyLabel]);
+
+    const r1Bond = modalEl.querySelector(suite.Selector.RestructureBondR1);
+    r1Bond.value = suite.RestructureBondNew;
+    await r1Bond.dispatchEvent(suite.EventInput);
+    const r1Temp = modalEl.querySelector(suite.Selector.RestructureTempR1);
+    r1Temp.value = suite.RestructureTempNew;
+    await r1Temp.dispatchEvent(suite.EventInput);
+    const r2Skip = modalEl.querySelector(suite.Selector.RestructureSkipR2);
+    r2Skip.checked = true;
+    await r2Skip.dispatchEvent(suite.EventChange);
+
+    await modalEl.querySelector(suite.Selector.RestructureApplyBtn).dispatchEvent(suite.EventClick);
+    assert.equal(appliedPayloads.length, suite.One);
+    assert.equal(appliedPayloads[suite.Zero].pairs.length, suite.Two);
+    assert.equal(appliedPayloads[suite.Zero].pairs[suite.Zero].bond, suite.RestructureBondNew);
+    assert.equal(appliedPayloads[suite.Zero].pairs[suite.Zero].temperature, suite.RestructureTempNew);
+    assert.deepEqual(appliedPayloads[suite.Zero].pairs[suite.One], { code: suite.RelCodeTwo, skip: true });
+    for (const pairPayload of appliedPayloads[suite.Zero].pairs) {
+      for (const pairKey of Object.keys(pairPayload)) {
+        assert.equal(suite.AllowedApplyPairKeys.includes(pairKey), true);
+      }
+    }
+
+    await drawerEl.querySelector(suite.Selector.RestructureDismissBtn).dispatchEvent(suite.EventClick);
+    assert.equal(dismissedCount, suite.One);
+  });
+
+  it('renders all 5 rel_* proposals in BrainTab with independent bond/temperature editing and refreshes RelationsSubTab in WorldsApp on accept and Accept all', async () => {
+    const suite = RP41_STEP2B_SUITE;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const drawerEl = shell.querySelector(suite.Selector.Drawer);
+    const acceptCalls = [];
+    const acceptAllCalls = [];
+
+    const brainTab = new BrainTab({
+      documentRef,
+      callbacks: {
+        onAcceptBrainProposal: async (proposalId, editPayload, takesReviewRow) => {
+          acceptCalls.push({ proposalId, editPayload, takesReviewRow });
+          return { proposal: { id: proposalId }, relationship: { id: suite.RelIdOne } };
+        },
+        onAcceptAllBrainProposals: async (proposalIds) => {
+          acceptAllCalls.push(proposalIds);
+          return { accepted: proposalIds.length, skipped: suite.Zero };
+        },
+      },
+      requestRender: () => {
+        drawerEl.replaceChildren(brainTab.build());
+      },
+    });
+    brainTab.setCampaign(suite.CampaignId);
+    brainTab.setStatus({ modelConfigured: true, covered: suite.Zero, lastRound: null });
+    brainTab.setProposalsPage(
+      {
+        items: [
+          {
+            id: suite.ProposalIdRoot,
+            characterId: suite.CharAId,
+            characterName: suite.CharAName,
+            action: suite.ActionRelRoot,
+            kind: null,
+            aboutName: suite.CharBName,
+            field: null,
+            text: suite.RelBondOne,
+            currentText: suite.ProposalCurrentBond,
+            payload: {
+              bond: suite.RelBondOne,
+              temperature: suite.RelTempOne,
+              visibility: suite.VisibilityHidden,
+            },
+            entryId: null,
+            basedOnChangedTurn: false,
+            refusal: null,
+          },
+          {
+            id: suite.ProposalIdFacetAdd,
+            characterId: suite.CharAId,
+            characterName: suite.CharAName,
+            action: suite.ActionRelFacetAdd,
+            kind: null,
+            aboutName: suite.CharBName,
+            field: null,
+            text: suite.FacetNewText,
+            currentText: null,
+            payload: {
+              facetKind: suite.FacetKindProtects,
+              strength: suite.FacetStrengthDeep,
+              visibility: suite.VisibilityHidden,
+            },
+            entryId: null,
+            basedOnChangedTurn: false,
+            refusal: null,
+          },
+          {
+            id: suite.ProposalIdFacetUpd,
+            characterId: suite.CharAId,
+            characterName: suite.CharAName,
+            action: suite.ActionRelFacetUpdate,
+            kind: null,
+            aboutName: suite.CharBName,
+            field: null,
+            text: suite.ProposalUpdatedFacet,
+            currentText: suite.ProposalCurrentFacet,
+            payload: {
+              facetKind: suite.FacetKindTrusts,
+              strength: suite.FacetStrengthDeep,
+              visibility: suite.VisibilityPublic,
+            },
+            entryId: null,
+            basedOnChangedTurn: false,
+            refusal: null,
+          },
+          {
+            id: suite.ProposalIdFacetFade,
+            characterId: suite.CharAId,
+            characterName: suite.CharAName,
+            action: suite.ActionRelFacetFade,
+            kind: null,
+            aboutName: suite.CharBName,
+            field: null,
+            text: null,
+            currentText: suite.FacetTextFaded,
+            payload: {
+              facetKind: suite.FacetKindFears,
+              visibility: suite.VisibilityHidden,
+            },
+            entryId: null,
+            basedOnChangedTurn: false,
+            refusal: null,
+          },
+          {
+            id: suite.ProposalIdMilestone,
+            characterId: suite.CharAId,
+            characterName: suite.CharAName,
+            action: suite.ActionRelMilestone,
+            kind: null,
+            aboutName: suite.CharBName,
+            field: null,
+            text: suite.ProposalMilestoneText,
+            currentText: null,
+            payload: {
+              weight: suite.MilestoneWeightCore,
+              turnSeq: suite.TurnSeqTwelve,
+              visibility: suite.VisibilityHidden,
+            },
+            entryId: null,
+            basedOnChangedTurn: false,
+            refusal: null,
+          },
+        ],
+        total: suite.Five,
+        nextCursor: null,
+      },
+      { append: false },
+    );
+
+    assert.notEqual(drawerEl.querySelector(suite.Selector.BrainProposalRoot), null);
+    assert.notEqual(drawerEl.querySelector(suite.Selector.BrainProposalFacetAdd), null);
+    assert.notEqual(drawerEl.querySelector(suite.Selector.BrainProposalFacetUpd), null);
+    assert.notEqual(drawerEl.querySelector(suite.Selector.BrainProposalFacetFade), null);
+    assert.notEqual(drawerEl.querySelector(suite.Selector.BrainProposalMilestone), null);
+    assert.equal(
+      drawerEl.querySelector(suite.Selector.BrainProposalMilestone).textContent.includes(`${suite.TurnPrefix}${suite.TurnSeqTwelve}`),
+      true,
+    );
+    assert.equal(drawerEl.querySelector(suite.Selector.BrainEditFade), null);
+
+    await drawerEl.querySelector(suite.Selector.BrainEditRoot).dispatchEvent(suite.EventClick);
+    const bondBox = drawerEl.querySelector(suite.Selector.BrainEditBondRoot);
+    const tempBox = drawerEl.querySelector(suite.Selector.BrainEditTempRoot);
+    assert.notEqual(bondBox, null);
+    assert.notEqual(tempBox, null);
+    bondBox.value = suite.ProposalBondEdited;
+    await bondBox.dispatchEvent(suite.EventInput);
+    tempBox.value = suite.ProposalTempEdited;
+    await tempBox.dispatchEvent(suite.EventInput);
+    await drawerEl.querySelector(suite.Selector.BrainAcceptRoot).dispatchEvent(suite.EventClick);
+
+    assert.equal(acceptCalls.length, suite.One);
+    assert.deepEqual(acceptCalls[suite.Zero].editPayload, {
+      bond: suite.ProposalBondEdited,
+      temperature: suite.ProposalTempEdited,
+    });
+
+    await drawerEl.querySelector(suite.Selector.BrainAcceptAllCharA).dispatchEvent(suite.EventClick);
+    assert.equal(acceptAllCalls.length, suite.One);
+    assert.equal(acceptAllCalls[suite.Zero].length, suite.Four);
+
+    let listRelCalls = suite.Zero;
+    const acceptedApiPayloads = [];
+    const harness = createBrowserHarness({
+      routeOverride: async (record) => {
+        const basePath = `${suite.CampaignsPath}/${BrowserCampaign.id}`;
+        if (record.method === suite.MethodGet && record.path === `${basePath}${suite.RelationshipsPathSuffix}`) {
+          listRelCalls += suite.One;
+          return jsonAnswer({
+            relationships: [],
+            relationshipsTotal: suite.Zero,
+            relationshipsRestructuredAt: null,
+            pacts: [],
+            pactsTotal: suite.Zero,
+            page: suite.One,
+            pactPage: suite.One,
+            pageSize: suite.PageSizeTwenty,
+          });
+        }
+        if (record.method === suite.MethodGet && record.path === `${basePath}${suite.BrainPathSuffix}`) {
+          return jsonAnswer({
+            modelConfigured: true,
+            covered: suite.Zero,
+            pending: suite.Two,
+            needsReview: suite.Zero,
+            lastRound: null,
+            turnsInFull: suite.PageSizeTwenty,
+          });
+        }
+        if (record.method === suite.MethodGet && record.path === `${basePath}${suite.BrainCharactersSuffix}`) {
+          return jsonAnswer(buildPage([]));
+        }
+        if (record.method === suite.MethodGet && record.path === `${basePath}${suite.BrainProposalsSuffix}`) {
+          return jsonAnswer(
+            buildPage([
+              {
+                id: suite.ProposalIdRoot,
+                characterId: suite.CharAId,
+                characterName: suite.CharAName,
+                action: suite.ActionRelRoot,
+                kind: null,
+                aboutName: suite.CharBName,
+                field: null,
+                text: suite.RelBondOne,
+                currentText: null,
+                payload: { bond: suite.RelBondOne, temperature: suite.RelTempOne, visibility: suite.VisibilityHidden },
+                entryId: null,
+                basedOnChangedTurn: false,
+                refusal: null,
+              },
+              {
+                id: suite.ProposalIdFacetAdd,
+                characterId: suite.CharAId,
+                characterName: suite.CharAName,
+                action: suite.ActionRelFacetAdd,
+                kind: null,
+                aboutName: suite.CharBName,
+                field: null,
+                text: suite.FacetNewText,
+                currentText: null,
+                payload: { facetKind: suite.FacetKindProtects, strength: suite.FacetStrengthDeep, visibility: suite.VisibilityHidden },
+                entryId: null,
+                basedOnChangedTurn: false,
+                refusal: null,
+              },
+            ]),
+          );
+        }
+        if (record.method === suite.MethodGet && record.path === `${basePath}${suite.BrainReviewSuffix}`) {
+          return jsonAnswer(buildPage([]));
+        }
+        if (
+          record.method === suite.MethodPost &&
+          record.path === `${basePath}${suite.BrainProposalsSuffix}/${suite.ProposalIdRoot}${suite.BrainAcceptSuffix}`
+        ) {
+          acceptedApiPayloads.push(record.body);
+          return jsonAnswer({
+            proposal: { id: suite.ProposalIdRoot },
+            entry: null,
+            relationship: { id: suite.RelIdOne },
+          });
+        }
+        if (record.method === suite.MethodPost && record.path === `${basePath}${suite.BrainAcceptAllSuffix}`) {
+          return jsonAnswer({ accepted: suite.One, skipped: suite.Zero });
+        }
+        return null;
+      },
+    });
+
+    await harness.app.init();
+    const drawerRoot = harness.shell.querySelector(suite.Selector.Drawer);
+    await openDrawerTab(harness, suite.TabBrain);
+    await waitUntil(() => drawerRoot.querySelector(suite.Selector.BrainAcceptRoot) !== null);
+
+    const relCallsBeforeSingle = listRelCalls;
+    await drawerRoot.querySelector(suite.Selector.BrainEditRoot).dispatchEvent(suite.EventClick);
+    const appBondBox = drawerRoot.querySelector(suite.Selector.BrainEditBondRoot);
+    appBondBox.value = suite.ProposalBondEdited;
+    await appBondBox.dispatchEvent(suite.EventInput);
+    const appTempBox = drawerRoot.querySelector(suite.Selector.BrainEditTempRoot);
+    appTempBox.value = suite.ProposalTempEdited;
+    await appTempBox.dispatchEvent(suite.EventInput);
+    await drawerRoot.querySelector(suite.Selector.BrainAcceptRoot).dispatchEvent(suite.EventClick);
+
+    await waitUntil(() => listRelCalls > relCallsBeforeSingle);
+    assert.equal(acceptedApiPayloads.length, suite.One);
+    assert.deepEqual(acceptedApiPayloads[suite.Zero], {
+      bond: suite.ProposalBondEdited,
+      temperature: suite.ProposalTempEdited,
+    });
+
+    const relCallsBeforeAll = listRelCalls;
+    await drawerRoot.querySelector(suite.Selector.BrainAcceptAllCharA).dispatchEvent(suite.EventClick);
+    await waitUntil(() => listRelCalls > relCallsBeforeAll);
+    assert.ok(listRelCalls > relCallsBeforeAll);
   });
 });

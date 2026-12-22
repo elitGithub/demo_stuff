@@ -45,6 +45,10 @@ import { ItemHolderKind } from '../store/enums/ItemHolderKind.mjs';
 import { ItemStatus } from '../store/enums/ItemStatus.mjs';
 import { LoreCategory } from '../store/enums/LoreCategory.mjs';
 import { PactStatus } from '../store/enums/PactStatus.mjs';
+import { RelationshipFacetKind } from '../store/enums/RelationshipFacetKind.mjs';
+import { RelationshipFacetStatus } from '../store/enums/RelationshipFacetStatus.mjs';
+import { RelationshipFacetStrength } from '../store/enums/RelationshipFacetStrength.mjs';
+import { RelationshipMilestoneWeight } from '../store/enums/RelationshipMilestoneWeight.mjs';
 import { SceneStyle } from '../store/enums/SceneStyle.mjs';
 import { SpeakerType } from '../store/enums/SpeakerType.mjs';
 import { TurnMode } from '../store/enums/TurnMode.mjs';
@@ -223,7 +227,7 @@ export class Router {
     AcceptAll: 'accept-all',
     Review: 'review',
     Rounds: 'rounds',
-    AcceptKeys: Object.freeze(['text']),
+    AcceptKeys: Object.freeze(['text', 'bond', 'temperature']),
     AcceptAllKeys: Object.freeze(['proposalIds']),
     RoundKeys: Object.freeze(['characterIds']),
     NoKeys: Object.freeze([]),
@@ -236,6 +240,8 @@ export class Router {
       BadService: 'brainRoundService must provide plan(), run() and status().',
       MethodNotAllowed: 'Method not allowed.',
       TextType: 'text must be a string.',
+      BondType: 'bond must be a string.',
+      TemperatureType: 'temperature must be a string.',
       CharacterIdsShape: 'characterIds must be a non-empty array of distinct character ids.',
       ProposalIdsShape: 'proposalIds must be a non-empty array of distinct proposal ids.',
     }),
@@ -860,9 +866,12 @@ export class Router {
     Segment: Object.freeze({
       Items: 'items',
       Relationships: 'relationships',
+      Facets: 'facets',
+      Milestones: 'milestones',
       Pacts: 'pacts',
       WorldState: 'world-state',
       Migrate: 'migrate',
+      RestructureRelationships: 'restructure-relationships',
       Preview: 'preview',
       Apply: 'apply',
       Dismiss: 'dismiss',
@@ -877,17 +886,24 @@ export class Router {
     SegmentCountCollection: 4,
     SegmentCountItem: 5,
     SegmentCountMigrateAction: 6,
+    SegmentCountRelChildCollection: 6,
+    SegmentCountRelChildItem: 7,
     RouteIndex: 3,
     ItemIdIndex: 4,
     MigrateIndex: 4,
     MigrateActionIndex: 5,
+    ChildCollectionIndex: 5,
+    ChildIdIndex: 6,
     Zero: 0,
     One: 1,
     EmptyText: '',
     Colon: ':',
     StringType: 'string',
+    BooleanType: 'boolean',
     ObjectType: 'object',
     FunctionType: 'function',
+    BooleanTrue: 'true',
+    BooleanFalse: 'false',
     ControlPattern: /[\u0000-\u001f\u007f]/,
     BelongingCategory: WorldStateMigrationService.Settings.BelongingCategory,
     RelationCategory: ScribeCategory.Settings.RelationCategory,
@@ -897,13 +913,25 @@ export class Router {
       Holder: 'holder',
       HolderKind: 'holderKind',
       HolderRef: 'holderRef',
+      FromKind: 'fromKind',
+      FromRef: 'fromRef',
+      IncludeFaded: 'includeFaded',
       Query: 'q',
       Page: 'page',
       PactPage: 'pactPage',
       PageSize: 'pageSize',
     }),
     ItemListParams: Object.freeze(['status', 'holder', 'holderKind', 'holderRef', 'q', 'page', 'pageSize']),
-    RelationshipListParams: Object.freeze(['q', 'pactStatus', 'page', 'pactPage', 'pageSize']),
+    RelationshipListParams: Object.freeze([
+      'q',
+      'pactStatus',
+      'fromKind',
+      'fromRef',
+      'includeFaded',
+      'page',
+      'pactPage',
+      'pageSize',
+    ]),
     PageRule: Object.freeze({
       name: 'page',
       min: 1,
@@ -971,6 +999,55 @@ export class Router {
       'knowers',
       'pinned',
     ]),
+    RelationshipPatchKeys: Object.freeze([
+      'bond',
+      'temperature',
+      'visibility',
+      'knowers',
+      'pinned',
+      'needsReview',
+    ]),
+    FacetCreateKeys: Object.freeze([
+      'kind',
+      'strength',
+      'text',
+      'visibility',
+      'knowers',
+      'pinned',
+    ]),
+    FacetPatchKeys: Object.freeze([
+      'kind',
+      'strength',
+      'text',
+      'status',
+      'visibility',
+      'knowers',
+      'pinned',
+      'needsReview',
+    ]),
+    MilestoneCreateKeys: Object.freeze([
+      'summary',
+      'weight',
+      'facetId',
+      'day',
+      'sceneNumber',
+      'turnSeq',
+      'visibility',
+      'knowers',
+      'pinned',
+    ]),
+    MilestonePatchKeys: Object.freeze([
+      'summary',
+      'weight',
+      'facetId',
+      'day',
+      'sceneNumber',
+      'turnSeq',
+      'visibility',
+      'knowers',
+      'pinned',
+      'needsReview',
+    ]),
     PactCreateKeys: Object.freeze([
       'from',
       'fromKind',
@@ -1007,12 +1084,20 @@ export class Router {
       ItemSplit: 'itemSplit',
       ItemSplitBranch: 'itemSplitBranch',
       Relationship: 'relationship',
+      RelationshipPatch: 'relationshipPatch',
+      FacetCreate: 'relationshipFacet',
+      FacetPatch: 'relationshipFacetPatch',
+      MilestoneCreate: 'relationshipMilestone',
+      MilestonePatch: 'relationshipMilestonePatch',
       PactCreate: 'pact',
       PactPatch: 'pactPatch',
       Knower: 'knower',
       MigrationPreview: 'worldStateMigrationPreview',
       MigrationApply: 'worldStateMigrationApply',
       MigrationDismiss: 'worldStateMigrationDismiss',
+      RestructurePreview: 'relationshipRestructurePreview',
+      RestructureApply: 'relationshipRestructureApply',
+      RestructureDismiss: 'relationshipRestructureDismiss',
     }),
     Status: Object.freeze({
       Ok: 200,
@@ -1041,9 +1126,16 @@ export class Router {
       BadRelationshipRestructureService:
         'relationshipRestructureService must be null or provide previewStream(), apply(), and dismiss().',
       MigrationUnavailable: 'World-state migration service is not available.',
+      RelationshipRestructureUnavailable: 'Relationship restructure service is not available.',
       MustBeObjectSuffix: ' must be a plain object.',
       NoSymbolsSuffix: ' must not contain symbol keys.',
       EmptyPatch: 'At least one field must be provided.',
+      PinnedBoolean: 'pinned must be a boolean.',
+      NeedsReviewBoolean: 'needsReview must be a boolean.',
+      InvalidFromKindParam: 'fromKind must be a valid EntityRefKind.',
+      InvalidFromRefParam: 'fromRef must be a non-empty string.',
+      InvalidIncludeFadedParam: 'includeFaded must be true or false.',
+      InvalidFacetId: 'facetId must be null or a non-empty string.',
       SplitConflict: 'split cannot be combined with other item update fields.',
       SplitBranchesRequired: 'split.branches must be a non-empty array.',
       SplitNotesConflict: 'split branch cannot specify both notes and description.',
@@ -1065,6 +1157,8 @@ export class Router {
       EndpointTupleSuffix: ' requires non-empty kind, ref, and label.',
       ItemNotFoundPrefix: 'Item not found: ',
       RelationshipNotFoundPrefix: 'Relationship not found: ',
+      FacetNotFoundPrefix: 'Relationship facet not found: ',
+      MilestoneNotFoundPrefix: 'Relationship milestone not found: ',
       PactNotFoundPrefix: 'Pact not found: ',
       UnknownQueryParamPrefix: 'Unsupported ',
       UnknownQueryParamJoin: ' parameter: ',
@@ -1588,7 +1682,10 @@ export class Router {
                 )) ||
               (segments.length === Router.#WorldState.SegmentCountMigrateAction &&
                 segments[Router.#WorldState.RouteIndex] === Router.#WorldState.Segment.WorldState &&
-                segments[Router.#WorldState.MigrateIndex] === Router.#WorldState.Segment.Migrate &&
+                (
+                  segments[Router.#WorldState.MigrateIndex] === Router.#WorldState.Segment.Migrate ||
+                  segments[Router.#WorldState.MigrateIndex] === Router.#WorldState.Segment.RestructureRelationships
+                ) &&
                 segments[Router.#WorldState.MigrateActionIndex] === Router.#WorldState.Segment.Preview) ||
               (segments.length >= 5 && segments[3] === Router.#Generator.Segment)
             ))
@@ -2739,8 +2836,14 @@ export class Router {
           this.#requireEnsembleCampaign(campaignId);
           const body = await Security.readJsonBody(request, { allowEmpty: true });
           this.#assertAllowedKeys(body, Router.#Brain.AcceptKeys, Router.#Brain.AcceptLabel);
-          if (body.text !== undefined && typeof body.text !== 'string') {
+          if (body.text !== undefined && typeof body.text !== Router.#WorldState.StringType) {
             throw this.#createHttpError(Router.#Brain.Status.BadRequest, Router.#Brain.Messages.TextType);
+          }
+          if (body.bond !== undefined && typeof body.bond !== Router.#WorldState.StringType) {
+            throw this.#createHttpError(Router.#Brain.Status.BadRequest, Router.#Brain.Messages.BondType);
+          }
+          if (body.temperature !== undefined && typeof body.temperature !== Router.#WorldState.StringType) {
+            throw this.#createHttpError(Router.#Brain.Status.BadRequest, Router.#Brain.Messages.TemperatureType);
           }
           this.#requireIdleCampaign(campaignId);
           this.#sendJson(
@@ -2749,7 +2852,11 @@ export class Router {
             this.#requireFound(this.#store.acceptBrainProposal(
               campaignId,
               segments[5],
-              { text: body.text === undefined ? null : body.text },
+              {
+                text: body.text === undefined ? null : body.text,
+                bond: body.bond === undefined ? null : body.bond,
+                temperature: body.temperature === undefined ? null : body.temperature,
+              },
             )),
           );
           return;
@@ -5134,7 +5241,7 @@ export class Router {
         ) {
           const ws = Router.#WorldState;
           if (method === ws.Method.Get) {
-            this.#requireEnsembleCampaign(campaignId);
+            const campaign = this.#requireEnsembleCampaign(campaignId);
             this.#assertAllowedQueryParams(searchParams, ws.RelationshipListParams, ws.Label.RelationshipsQuery);
             let pactStatus = null;
             if (searchParams.has(ws.Param.PactStatus)) {
@@ -5148,6 +5255,33 @@ export class Router {
               }
               pactStatus = rawPactStatus;
             }
+            let fromKind = null;
+            if (searchParams.has(ws.Param.FromKind)) {
+              const rawFromKind = searchParams.get(ws.Param.FromKind);
+              if (!EntityRefKind.isValid(rawFromKind)) {
+                throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.InvalidFromKindParam);
+              }
+              fromKind = rawFromKind;
+            }
+            let fromRef = null;
+            if (searchParams.has(ws.Param.FromRef)) {
+              const rawFromRef = searchParams.get(ws.Param.FromRef);
+              if (typeof rawFromRef !== ws.StringType || rawFromRef.trim().length === ws.Zero) {
+                throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.InvalidFromRefParam);
+              }
+              fromRef = rawFromRef.trim();
+            }
+            let includeFaded = true;
+            if (searchParams.has(ws.Param.IncludeFaded)) {
+              const rawIncludeFaded = searchParams.get(ws.Param.IncludeFaded);
+              if (rawIncludeFaded === ws.BooleanTrue) {
+                includeFaded = true;
+              } else if (rawIncludeFaded === ws.BooleanFalse) {
+                includeFaded = false;
+              } else {
+                throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.InvalidIncludeFadedParam);
+              }
+            }
             const query = this.#validateWorldStateSearchQuery(searchParams.get(ws.Param.Query));
             const page = this.#parseIntParam(searchParams.get(ws.Param.Page), ws.PageRule);
             const pactPage = searchParams.has(ws.Param.PactPage)
@@ -5158,6 +5292,9 @@ export class Router {
               q: query,
               page,
               pageSize,
+              ...(fromKind !== null ? { fromKind } : {}),
+              ...(fromRef !== null ? { fromRef } : {}),
+              includeFaded,
             });
             const pactResult = this.#store.worldState.listPacts(campaignId, {
               status: pactStatus,
@@ -5168,6 +5305,7 @@ export class Router {
             this.#sendJson(response, ws.Status.Ok, {
               relationships: relResult.relationships,
               relationshipsTotal: relResult.total,
+              relationshipsRestructuredAt: campaign.relationshipsRestructuredAt ?? null,
               pacts: pactResult.pacts,
               pactsTotal: pactResult.total,
               page: relResult.page,
@@ -5229,6 +5367,47 @@ export class Router {
         ) {
           const ws = Router.#WorldState;
           const relationshipId = segments[ws.ItemIdIndex];
+          if (method === ws.Method.Patch) {
+            this.#requireEnsembleCampaign(campaignId);
+            const body = await Security.readJsonBody(request);
+            this.#assertAllowedKeys(body, ws.RelationshipPatchKeys, ws.Label.RelationshipPatch);
+            if (Object.keys(body).length === ws.Zero) {
+              throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.EmptyPatch);
+            }
+            if (body.visibility !== undefined) {
+              WorldStateVisibility.label(body.visibility);
+            }
+            this.#assertOptionalBoolean(body.pinned, ws.Messages.PinnedBoolean);
+            this.#assertOptionalBoolean(body.needsReview, ws.Messages.NeedsReviewBoolean);
+            this.#requireIdleCampaign(campaignId);
+            const updatedRelationship = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+              await this.#awaitCampaignBookkeeping(campaignId);
+              const existing = this.#requireWorldStateRelationship(campaignId, relationshipId);
+              const upsertInput = {
+                fromKind: existing.fromKind,
+                fromRef: existing.fromRef,
+                fromLabel: existing.fromLabel,
+                toKind: existing.toKind,
+                toRef: existing.toRef,
+                toLabel: existing.toLabel,
+                bond: body.bond === undefined ? existing.bond : body.bond,
+                temperature: body.temperature === undefined ? existing.temperature : body.temperature,
+                visibility: body.visibility === undefined ? existing.visibility : body.visibility,
+                pinned: body.pinned === undefined ? existing.pinned : body.pinned,
+                needsReview: body.needsReview === undefined ? existing.needsReview : body.needsReview,
+                respectPinned: false,
+              };
+              if (body.knowers !== undefined) {
+                const entityContext = this.#loadWorldStateEntityContext(campaignId);
+                upsertInput.knowers = this.#resolveWorldStateKnowers(body.knowers, entityContext);
+              }
+              const saved = this.#store.worldState.upsertRelationship(campaignId, upsertInput);
+              this.#store.worldState.clearTurnSnapshots(campaignId);
+              return saved;
+            });
+            this.#sendJson(response, ws.Status.Ok, { relationship: updatedRelationship });
+            return;
+          }
           if (method === ws.Method.Delete) {
             this.#requireEnsembleCampaign(campaignId);
             this.#requireIdleCampaign(campaignId);
@@ -5245,6 +5424,306 @@ export class Router {
                 ws.Status.NotFound,
                 `${ws.Messages.RelationshipNotFoundPrefix}${relationshipId}`,
               );
+            }
+            this.#sendJson(response, ws.Status.Ok, { deleted: true });
+            return;
+          }
+          this.#sendMethodNotAllowed(response);
+          return;
+        }
+
+        if (
+          segments.length === Router.#WorldState.SegmentCountRelChildCollection &&
+          segments[Router.#WorldState.RouteIndex] === Router.#WorldState.Segment.Relationships &&
+          segments[Router.#WorldState.ItemIdIndex].length > Router.#WorldState.Zero &&
+          segments[Router.#WorldState.ChildCollectionIndex] === Router.#WorldState.Segment.Facets
+        ) {
+          const ws = Router.#WorldState;
+          const relationshipId = segments[ws.ItemIdIndex];
+          if (method === ws.Method.Post) {
+            this.#requireEnsembleCampaign(campaignId);
+            const body = await Security.readJsonBody(request);
+            this.#assertAllowedKeys(body, ws.FacetCreateKeys, ws.Label.FacetCreate);
+            RelationshipFacetKind.label(body.kind);
+            if (body.strength !== undefined) {
+              RelationshipFacetStrength.label(body.strength);
+            }
+            if (body.visibility !== undefined) {
+              WorldStateVisibility.label(body.visibility);
+            }
+            this.#assertOptionalBoolean(body.pinned, ws.Messages.PinnedBoolean);
+            this.#requireIdleCampaign(campaignId);
+            const createdFacet = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+              await this.#awaitCampaignBookkeeping(campaignId);
+              const existingRel = this.#requireWorldStateRelationship(campaignId, relationshipId);
+              const createInput = {
+                kind: body.kind,
+                text: body.text,
+                needsReview: false,
+              };
+              if (body.strength !== undefined) {
+                createInput.strength = body.strength;
+              }
+              if (body.visibility !== undefined) {
+                createInput.visibility = body.visibility;
+              }
+              if (body.knowers !== undefined) {
+                const entityContext = this.#loadWorldStateEntityContext(campaignId);
+                createInput.knowers = this.#resolveWorldStateKnowers(body.knowers, entityContext);
+              }
+              if (body.pinned !== undefined) {
+                createInput.pinned = body.pinned;
+              }
+              const saved = this.#store.worldState.createFacet(campaignId, existingRel.id, createInput);
+              this.#store.worldState.clearTurnSnapshots(campaignId);
+              return saved;
+            });
+            this.#sendJson(response, ws.Status.Created, { facet: createdFacet });
+            return;
+          }
+          this.#sendMethodNotAllowed(response);
+          return;
+        }
+
+        if (
+          segments.length === Router.#WorldState.SegmentCountRelChildItem &&
+          segments[Router.#WorldState.RouteIndex] === Router.#WorldState.Segment.Relationships &&
+          segments[Router.#WorldState.ItemIdIndex].length > Router.#WorldState.Zero &&
+          segments[Router.#WorldState.ChildCollectionIndex] === Router.#WorldState.Segment.Facets &&
+          segments[Router.#WorldState.ChildIdIndex].length > Router.#WorldState.Zero
+        ) {
+          const ws = Router.#WorldState;
+          const relationshipId = segments[ws.ItemIdIndex];
+          const facetId = segments[ws.ChildIdIndex];
+          if (method === ws.Method.Patch) {
+            this.#requireEnsembleCampaign(campaignId);
+            const body = await Security.readJsonBody(request);
+            this.#assertAllowedKeys(body, ws.FacetPatchKeys, ws.Label.FacetPatch);
+            if (Object.keys(body).length === ws.Zero) {
+              throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.EmptyPatch);
+            }
+            if (body.kind !== undefined) {
+              RelationshipFacetKind.label(body.kind);
+            }
+            if (body.strength !== undefined) {
+              RelationshipFacetStrength.label(body.strength);
+            }
+            if (body.status !== undefined) {
+              RelationshipFacetStatus.label(body.status);
+            }
+            if (body.visibility !== undefined) {
+              WorldStateVisibility.label(body.visibility);
+            }
+            this.#assertOptionalBoolean(body.pinned, ws.Messages.PinnedBoolean);
+            this.#assertOptionalBoolean(body.needsReview, ws.Messages.NeedsReviewBoolean);
+            this.#requireIdleCampaign(campaignId);
+            const updatedFacet = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+              await this.#awaitCampaignBookkeeping(campaignId);
+              const existingFacet = this.#requireWorldStateFacet(campaignId, relationshipId, facetId);
+              const updatePatch = { respectPinned: false };
+              if (body.kind !== undefined) {
+                updatePatch.kind = body.kind;
+              }
+              if (body.strength !== undefined) {
+                updatePatch.strength = body.strength;
+              }
+              if (body.text !== undefined) {
+                updatePatch.text = body.text;
+              }
+              if (body.status !== undefined) {
+                updatePatch.status = body.status;
+              }
+              if (body.visibility !== undefined) {
+                updatePatch.visibility = body.visibility;
+              }
+              if (body.knowers !== undefined) {
+                const entityContext = this.#loadWorldStateEntityContext(campaignId);
+                updatePatch.knowers = this.#resolveWorldStateKnowers(body.knowers, entityContext);
+              }
+              if (body.pinned !== undefined) {
+                updatePatch.pinned = body.pinned;
+              }
+              if (body.needsReview !== undefined) {
+                updatePatch.needsReview = body.needsReview;
+              }
+              const saved = this.#store.worldState.updateFacet(campaignId, existingFacet.id, updatePatch);
+              this.#store.worldState.clearTurnSnapshots(campaignId);
+              return saved;
+            });
+            this.#sendJson(response, ws.Status.Ok, { facet: updatedFacet });
+            return;
+          }
+          if (method === ws.Method.Delete) {
+            this.#requireEnsembleCampaign(campaignId);
+            this.#requireIdleCampaign(campaignId);
+            const deleted = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+              await this.#awaitCampaignBookkeeping(campaignId);
+              const existingFacet = this.#requireWorldStateFacet(campaignId, relationshipId, facetId);
+              const didDelete = this.#store.worldState.deleteFacet(campaignId, existingFacet.id);
+              if (didDelete) {
+                this.#store.worldState.clearTurnSnapshots(campaignId);
+              }
+              return didDelete;
+            });
+            if (!deleted) {
+              throw this.#createHttpError(ws.Status.NotFound, `${ws.Messages.FacetNotFoundPrefix}${facetId}`);
+            }
+            this.#sendJson(response, ws.Status.Ok, { deleted: true });
+            return;
+          }
+          this.#sendMethodNotAllowed(response);
+          return;
+        }
+
+        if (
+          segments.length === Router.#WorldState.SegmentCountRelChildCollection &&
+          segments[Router.#WorldState.RouteIndex] === Router.#WorldState.Segment.Relationships &&
+          segments[Router.#WorldState.ItemIdIndex].length > Router.#WorldState.Zero &&
+          segments[Router.#WorldState.ChildCollectionIndex] === Router.#WorldState.Segment.Milestones
+        ) {
+          const ws = Router.#WorldState;
+          const relationshipId = segments[ws.ItemIdIndex];
+          if (method === ws.Method.Post) {
+            this.#requireEnsembleCampaign(campaignId);
+            const body = await Security.readJsonBody(request);
+            this.#assertAllowedKeys(body, ws.MilestoneCreateKeys, ws.Label.MilestoneCreate);
+            if (body.weight !== undefined) {
+              RelationshipMilestoneWeight.label(body.weight);
+            }
+            if (body.visibility !== undefined) {
+              WorldStateVisibility.label(body.visibility);
+            }
+            this.#assertOptionalBoolean(body.pinned, ws.Messages.PinnedBoolean);
+            this.#requireIdleCampaign(campaignId);
+            const createdMilestone = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+              await this.#awaitCampaignBookkeeping(campaignId);
+              const existingRel = this.#requireWorldStateRelationship(campaignId, relationshipId);
+              const createInput = {
+                summary: body.summary,
+                needsReview: false,
+              };
+              if (body.weight !== undefined) {
+                createInput.weight = body.weight;
+              }
+              if (body.facetId !== undefined) {
+                createInput.facetId = this.#resolveMilestoneFacetId(campaignId, existingRel.id, body.facetId);
+              }
+              if (body.day !== undefined) {
+                createInput.day = body.day;
+              }
+              if (body.sceneNumber !== undefined) {
+                createInput.sceneNumber = body.sceneNumber;
+              }
+              if (body.turnSeq !== undefined) {
+                createInput.turnSeq = body.turnSeq;
+              }
+              if (body.visibility !== undefined) {
+                createInput.visibility = body.visibility;
+              }
+              if (body.knowers !== undefined) {
+                const entityContext = this.#loadWorldStateEntityContext(campaignId);
+                createInput.knowers = this.#resolveWorldStateKnowers(body.knowers, entityContext);
+              }
+              if (body.pinned !== undefined) {
+                createInput.pinned = body.pinned;
+              }
+              const saved = this.#store.worldState.createMilestone(campaignId, existingRel.id, createInput);
+              this.#store.worldState.clearTurnSnapshots(campaignId);
+              return saved;
+            });
+            this.#sendJson(response, ws.Status.Created, { milestone: createdMilestone });
+            return;
+          }
+          this.#sendMethodNotAllowed(response);
+          return;
+        }
+
+        if (
+          segments.length === Router.#WorldState.SegmentCountRelChildItem &&
+          segments[Router.#WorldState.RouteIndex] === Router.#WorldState.Segment.Relationships &&
+          segments[Router.#WorldState.ItemIdIndex].length > Router.#WorldState.Zero &&
+          segments[Router.#WorldState.ChildCollectionIndex] === Router.#WorldState.Segment.Milestones &&
+          segments[Router.#WorldState.ChildIdIndex].length > Router.#WorldState.Zero
+        ) {
+          const ws = Router.#WorldState;
+          const relationshipId = segments[ws.ItemIdIndex];
+          const milestoneId = segments[ws.ChildIdIndex];
+          if (method === ws.Method.Patch) {
+            this.#requireEnsembleCampaign(campaignId);
+            const body = await Security.readJsonBody(request);
+            this.#assertAllowedKeys(body, ws.MilestonePatchKeys, ws.Label.MilestonePatch);
+            if (Object.keys(body).length === ws.Zero) {
+              throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.EmptyPatch);
+            }
+            if (body.weight !== undefined) {
+              RelationshipMilestoneWeight.label(body.weight);
+            }
+            if (body.visibility !== undefined) {
+              WorldStateVisibility.label(body.visibility);
+            }
+            this.#assertOptionalBoolean(body.pinned, ws.Messages.PinnedBoolean);
+            this.#assertOptionalBoolean(body.needsReview, ws.Messages.NeedsReviewBoolean);
+            this.#requireIdleCampaign(campaignId);
+            const updatedMilestone = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+              await this.#awaitCampaignBookkeeping(campaignId);
+              const existingMilestone = this.#requireWorldStateMilestone(campaignId, relationshipId, milestoneId);
+              const updatePatch = { respectPinned: false };
+              if (body.summary !== undefined) {
+                updatePatch.summary = body.summary;
+              }
+              if (body.weight !== undefined) {
+                updatePatch.weight = body.weight;
+              }
+              if (body.facetId !== undefined) {
+                updatePatch.facetId = this.#resolveMilestoneFacetId(
+                  campaignId,
+                  existingMilestone.relationshipId,
+                  body.facetId,
+                );
+              }
+              if (body.day !== undefined) {
+                updatePatch.day = body.day;
+              }
+              if (body.sceneNumber !== undefined) {
+                updatePatch.sceneNumber = body.sceneNumber;
+              }
+              if (body.turnSeq !== undefined) {
+                updatePatch.turnSeq = body.turnSeq;
+              }
+              if (body.visibility !== undefined) {
+                updatePatch.visibility = body.visibility;
+              }
+              if (body.knowers !== undefined) {
+                const entityContext = this.#loadWorldStateEntityContext(campaignId);
+                updatePatch.knowers = this.#resolveWorldStateKnowers(body.knowers, entityContext);
+              }
+              if (body.pinned !== undefined) {
+                updatePatch.pinned = body.pinned;
+              }
+              if (body.needsReview !== undefined) {
+                updatePatch.needsReview = body.needsReview;
+              }
+              const saved = this.#store.worldState.updateMilestone(campaignId, existingMilestone.id, updatePatch);
+              this.#store.worldState.clearTurnSnapshots(campaignId);
+              return saved;
+            });
+            this.#sendJson(response, ws.Status.Ok, { milestone: updatedMilestone });
+            return;
+          }
+          if (method === ws.Method.Delete) {
+            this.#requireEnsembleCampaign(campaignId);
+            this.#requireIdleCampaign(campaignId);
+            const deleted = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+              await this.#awaitCampaignBookkeeping(campaignId);
+              const existingMilestone = this.#requireWorldStateMilestone(campaignId, relationshipId, milestoneId);
+              const didDelete = this.#store.worldState.deleteMilestone(campaignId, existingMilestone.id);
+              if (didDelete) {
+                this.#store.worldState.clearTurnSnapshots(campaignId);
+              }
+              return didDelete;
+            });
+            if (!deleted) {
+              throw this.#createHttpError(ws.Status.NotFound, `${ws.Messages.MilestoneNotFoundPrefix}${milestoneId}`);
             }
             this.#sendJson(response, ws.Status.Ok, { deleted: true });
             return;
@@ -5370,92 +5849,37 @@ export class Router {
           segments[Router.#WorldState.MigrateIndex] === Router.#WorldState.Segment.Migrate
         ) {
           const ws = Router.#WorldState;
-          const migrateAction = segments[ws.MigrateActionIndex];
-          if (
-            migrateAction !== ws.Segment.Preview &&
-            migrateAction !== ws.Segment.Apply &&
-            migrateAction !== ws.Segment.Dismiss
-          ) {
-            this.#sendJson(response, ws.Status.NotFound, { error: Router.#Entry.NotFound });
-            return;
-          }
-          if (method !== ws.Method.Post) {
-            this.#sendMethodNotAllowed(response);
-            return;
-          }
-          this.#requireEnsembleCampaign(campaignId);
-          if (this.#worldStateMigrationService === null) {
-            throw this.#createHttpError(ws.Status.ServiceUnavailable, ws.Messages.MigrationUnavailable);
-          }
-          if (migrateAction === ws.Segment.Preview) {
-            const body = await Security.readJsonBody(request, { allowEmpty: true });
-            this.#assertAllowedKeys(body, ws.NoKeys, ws.Label.MigrationPreview);
-            this.#requireIdleCampaign(campaignId);
-            const rawAccept = request.headers?.[ws.AcceptHeader];
-            const wantsSse =
-              typeof rawAccept === ws.StringType &&
-              rawAccept.toLowerCase().includes(ws.EventStreamMime);
-            if (wantsSse) {
-              await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
-                await this.#runSseStream(
-                  request,
-                  response,
-                  async (signal, emit) => {
-                    if (this.#turnEngine.isInFlight(campaignId)) {
-                      throw this.#createHttpError(ws.Status.Conflict, Router.#CampaignBusyMessage);
-                    }
-                    await this.#awaitCampaignBookkeeping(campaignId, { signal });
-                    const preview = await this.#worldStateMigrationService.preview(campaignId, {
-                      signal,
-                      onProgress: async (progress) => {
-                        await emit({ event: ws.SseEvent.Progress, data: progress });
-                      },
-                    });
-                    await emit({ event: ws.SseEvent.Done, data: { preview } });
-                    return { preview };
-                  },
-                  { sendTurnDone: false, campaignId },
-                );
-              });
-              return;
-            }
-            const preview = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
-              return await this.#runWithAbortController(request, response, async (signal) => {
-                if (this.#turnEngine.isInFlight(campaignId)) {
-                  throw this.#createHttpError(ws.Status.Conflict, Router.#CampaignBusyMessage);
-                }
-                await this.#awaitCampaignBookkeeping(campaignId, { signal });
-                return await this.#worldStateMigrationService.preview(campaignId, { signal });
-              });
-            });
-            this.#sendJson(response, ws.Status.Ok, { preview });
-            return;
-          }
-          if (migrateAction === ws.Segment.Apply) {
-            const body = await Security.readJsonBody(request);
-            this.#assertAllowedKeys(
-              body,
-              WorldStateMigrationService.Settings.AllowedApplyPayloadKeys,
-              ws.Label.MigrationApply,
-            );
-            this.#requireIdleCampaign(campaignId);
-            const applyResult = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
-              await this.#awaitCampaignBookkeeping(campaignId);
-              return this.#worldStateMigrationService.apply(campaignId, body);
-            });
-            const updatedCampaign = this.#store.getCampaign(campaignId);
-            this.#sendJson(response, ws.Status.Ok, { result: applyResult, campaign: updatedCampaign });
-            return;
-          }
-          const body = await Security.readJsonBody(request, { allowEmpty: true });
-          this.#assertAllowedKeys(body, ws.NoKeys, ws.Label.MigrationDismiss);
-          this.#requireIdleCampaign(campaignId);
-          await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
-            await this.#awaitCampaignBookkeeping(campaignId);
-            return this.#worldStateMigrationService.dismiss(campaignId);
+          await this.#handleWorldStateBatchAction(request, response, method, campaignId, segments[ws.MigrateActionIndex], {
+            service: this.#worldStateMigrationService,
+            unavailableMessage: ws.Messages.MigrationUnavailable,
+            previewLabel: ws.Label.MigrationPreview,
+            applyLabel: ws.Label.MigrationApply,
+            dismissLabel: ws.Label.MigrationDismiss,
+            allowedApplyKeys: WorldStateMigrationService.Settings.AllowedApplyPayloadKeys,
+            runPreview: (options) => this.#worldStateMigrationService.preview(campaignId, options),
+            runApply: (body) => this.#worldStateMigrationService.apply(campaignId, body),
+            runDismiss: () => this.#worldStateMigrationService.dismiss(campaignId),
           });
-          const updatedCampaign = this.#store.getCampaign(campaignId);
-          this.#sendJson(response, ws.Status.Ok, { dismissed: true, campaign: updatedCampaign });
+          return;
+        }
+
+        if (
+          segments.length === Router.#WorldState.SegmentCountMigrateAction &&
+          segments[Router.#WorldState.RouteIndex] === Router.#WorldState.Segment.WorldState &&
+          segments[Router.#WorldState.MigrateIndex] === Router.#WorldState.Segment.RestructureRelationships
+        ) {
+          const ws = Router.#WorldState;
+          await this.#handleWorldStateBatchAction(request, response, method, campaignId, segments[ws.MigrateActionIndex], {
+            service: this.#relationshipRestructureService,
+            unavailableMessage: ws.Messages.RelationshipRestructureUnavailable,
+            previewLabel: ws.Label.RestructurePreview,
+            applyLabel: ws.Label.RestructureApply,
+            dismissLabel: ws.Label.RestructureDismiss,
+            allowedApplyKeys: RelationshipRestructureService.Settings.AllowedApplyPayloadKeys,
+            runPreview: (options) => this.#relationshipRestructureService.previewStream({ campaignId, ...options }),
+            runApply: (body) => this.#relationshipRestructureService.apply(campaignId, body),
+            runDismiss: () => this.#relationshipRestructureService.dismiss(campaignId),
+          });
           return;
         }
 
@@ -6876,6 +7300,188 @@ export class Router {
       }
     }
     return Object.freeze(resolved);
+  }
+
+  /**
+   * @param {unknown} value
+   * @param {string} errorMessage
+   * @returns {void}
+   * @throws {Error}
+   */
+  #assertOptionalBoolean(value, errorMessage) {
+    const ws = Router.#WorldState;
+    if (value !== undefined && typeof value !== ws.BooleanType) {
+      throw this.#createHttpError(ws.Status.BadRequest, errorMessage);
+    }
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} relationshipId
+   * @returns {object}
+   * @throws {Error}
+   */
+  #requireWorldStateRelationship(campaignId, relationshipId) {
+    const ws = Router.#WorldState;
+    const existing = this.#store.worldState.getRelationship(campaignId, relationshipId);
+    if (existing === null) {
+      throw this.#createHttpError(
+        ws.Status.NotFound,
+        `${ws.Messages.RelationshipNotFoundPrefix}${relationshipId}`,
+      );
+    }
+    return existing;
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} relationshipId
+   * @param {string} facetId
+   * @returns {object}
+   * @throws {Error}
+   */
+  #requireWorldStateFacet(campaignId, relationshipId, facetId) {
+    const ws = Router.#WorldState;
+    const existingRel = this.#requireWorldStateRelationship(campaignId, relationshipId);
+    const existingFacet = this.#store.worldState.getFacet(campaignId, facetId);
+    if (existingFacet === null || existingFacet.relationshipId !== existingRel.id) {
+      throw this.#createHttpError(ws.Status.NotFound, `${ws.Messages.FacetNotFoundPrefix}${facetId}`);
+    }
+    return existingFacet;
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} relationshipId
+   * @param {string} milestoneId
+   * @returns {object}
+   * @throws {Error}
+   */
+  #requireWorldStateMilestone(campaignId, relationshipId, milestoneId) {
+    const ws = Router.#WorldState;
+    const existingRel = this.#requireWorldStateRelationship(campaignId, relationshipId);
+    const existingMilestone = this.#store.worldState.getMilestone(campaignId, milestoneId);
+    if (existingMilestone === null || existingMilestone.relationshipId !== existingRel.id) {
+      throw this.#createHttpError(ws.Status.NotFound, `${ws.Messages.MilestoneNotFoundPrefix}${milestoneId}`);
+    }
+    return existingMilestone;
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} relationshipId
+   * @param {unknown} rawFacetId
+   * @returns {string | null}
+   * @throws {Error}
+   */
+  #resolveMilestoneFacetId(campaignId, relationshipId, rawFacetId) {
+    const ws = Router.#WorldState;
+    if (rawFacetId === null) {
+      return null;
+    }
+    if (typeof rawFacetId !== ws.StringType || rawFacetId.trim().length === ws.Zero) {
+      throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.InvalidFacetId);
+    }
+    const linkedFacet = this.#store.worldState.getFacet(campaignId, rawFacetId.trim());
+    if (linkedFacet === null || linkedFacet.relationshipId !== relationshipId) {
+      throw this.#createHttpError(ws.Status.BadRequest, WorldStateStore.Settings.Messages.FacetNotOnRelationship);
+    }
+    return linkedFacet.id;
+  }
+
+  /**
+   * @param {import('node:http').IncomingMessage} request
+   * @param {import('node:http').ServerResponse} response
+   * @param {string} method
+   * @param {string} campaignId
+   * @param {string} action
+   * @param {{service: object | null, unavailableMessage: string, previewLabel: string, applyLabel: string, dismissLabel: string, allowedApplyKeys: readonly string[], runPreview: (options: {signal: AbortSignal, onProgress?: (progress: object) => Promise<void>}) => Promise<object>, runApply: (body: Record<string, unknown>) => object, runDismiss: () => object}} config
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  async #handleWorldStateBatchAction(request, response, method, campaignId, action, config) {
+    const ws = Router.#WorldState;
+    if (
+      action !== ws.Segment.Preview &&
+      action !== ws.Segment.Apply &&
+      action !== ws.Segment.Dismiss
+    ) {
+      this.#sendJson(response, ws.Status.NotFound, { error: Router.#Entry.NotFound });
+      return;
+    }
+    if (method !== ws.Method.Post) {
+      this.#sendMethodNotAllowed(response);
+      return;
+    }
+    this.#requireEnsembleCampaign(campaignId);
+    if (config.service === null) {
+      throw this.#createHttpError(ws.Status.ServiceUnavailable, config.unavailableMessage);
+    }
+    if (action === ws.Segment.Preview) {
+      const body = await Security.readJsonBody(request, { allowEmpty: true });
+      this.#assertAllowedKeys(body, ws.NoKeys, config.previewLabel);
+      this.#requireIdleCampaign(campaignId);
+      const rawAccept = request.headers?.[ws.AcceptHeader];
+      const wantsSse =
+        typeof rawAccept === ws.StringType &&
+        rawAccept.toLowerCase().includes(ws.EventStreamMime);
+      if (wantsSse) {
+        await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+          await this.#runSseStream(
+            request,
+            response,
+            async (signal, emit) => {
+              if (this.#turnEngine.isInFlight(campaignId)) {
+                throw this.#createHttpError(ws.Status.Conflict, Router.#CampaignBusyMessage);
+              }
+              await this.#awaitCampaignBookkeeping(campaignId, { signal });
+              const preview = await config.runPreview({
+                signal,
+                onProgress: async (progress) => {
+                  await emit({ event: ws.SseEvent.Progress, data: progress });
+                },
+              });
+              await emit({ event: ws.SseEvent.Done, data: { preview } });
+              return { preview };
+            },
+            { sendTurnDone: false, campaignId },
+          );
+        });
+        return;
+      }
+      const preview = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+        return await this.#runWithAbortController(request, response, async (signal) => {
+          if (this.#turnEngine.isInFlight(campaignId)) {
+            throw this.#createHttpError(ws.Status.Conflict, Router.#CampaignBusyMessage);
+          }
+          await this.#awaitCampaignBookkeeping(campaignId, { signal });
+          return await config.runPreview({ signal });
+        });
+      });
+      this.#sendJson(response, ws.Status.Ok, { preview });
+      return;
+    }
+    if (action === ws.Segment.Apply) {
+      const body = await Security.readJsonBody(request);
+      this.#assertAllowedKeys(body, config.allowedApplyKeys, config.applyLabel);
+      this.#requireIdleCampaign(campaignId);
+      const applyResult = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+        await this.#awaitCampaignBookkeeping(campaignId);
+        return config.runApply(body);
+      });
+      const updatedCampaign = this.#store.getCampaign(campaignId);
+      this.#sendJson(response, ws.Status.Ok, { result: applyResult, campaign: updatedCampaign });
+      return;
+    }
+    const body = await Security.readJsonBody(request, { allowEmpty: true });
+    this.#assertAllowedKeys(body, ws.NoKeys, config.dismissLabel);
+    this.#requireIdleCampaign(campaignId);
+    await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+      await this.#awaitCampaignBookkeeping(campaignId);
+      return config.runDismiss();
+    });
+    const updatedCampaign = this.#store.getCampaign(campaignId);
+    this.#sendJson(response, ws.Status.Ok, { dismissed: true, campaign: updatedCampaign });
   }
 
   /**

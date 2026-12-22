@@ -42,17 +42,23 @@ import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
 import { ContentCeiling } from '../src/store/enums/ContentCeiling.mjs';
 import { EncounterNpcPresence } from '../src/store/enums/EncounterNpcPresence.mjs';
+import { EntityRefKind } from '../src/store/enums/EntityRefKind.mjs';
 import { EntryKind } from '../src/store/enums/EntryKind.mjs';
 import { EntryState } from '../src/store/enums/EntryState.mjs';
 import { FindingKind } from '../src/store/enums/FindingKind.mjs';
 import { FindingStatus } from '../src/store/enums/FindingStatus.mjs';
 import { HookStatus } from '../src/store/enums/HookStatus.mjs';
 import { LoreCategory } from '../src/store/enums/LoreCategory.mjs';
+import { ProposalAction } from '../src/store/enums/ProposalAction.mjs';
 import { ProposalState } from '../src/store/enums/ProposalState.mjs';
 import { ProsePov } from '../src/store/enums/ProsePov.mjs';
 import { ProseTense } from '../src/store/enums/ProseTense.mjs';
 import { ReasoningEffort } from '../src/store/enums/ReasoningEffort.mjs';
 import { RefusalPolicy } from '../src/store/enums/RefusalPolicy.mjs';
+import { RelationshipFacetKind } from '../src/store/enums/RelationshipFacetKind.mjs';
+import { RelationshipFacetStatus } from '../src/store/enums/RelationshipFacetStatus.mjs';
+import { RelationshipFacetStrength } from '../src/store/enums/RelationshipFacetStrength.mjs';
+import { RelationshipMilestoneWeight } from '../src/store/enums/RelationshipMilestoneWeight.mjs';
 import { ReplyLength } from '../src/store/enums/ReplyLength.mjs';
 import { RoundCharacterState } from '../src/store/enums/RoundCharacterState.mjs';
 import { RoundState } from '../src/store/enums/RoundState.mjs';
@@ -63,6 +69,7 @@ import { SpeakerType } from '../src/store/enums/SpeakerType.mjs';
 import { SpendStage } from '../src/store/enums/SpendStage.mjs';
 import { TurnMode } from '../src/store/enums/TurnMode.mjs';
 import { TurnRole } from '../src/store/enums/TurnRole.mjs';
+import { WorldStateVisibility } from '../src/store/enums/WorldStateVisibility.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { R2Transport } from '../src/sync/R2Transport.mjs';
 import { SyncStatus } from '../src/sync/SyncStatus.mjs';
@@ -19844,5 +19851,1103 @@ describe(WAVE3_HTTP_SETTINGS_SUITE.SuiteName, () => {
       store.close();
       fs.rmSync(env.tempRoot, { recursive: true, force: true });
     }
+  });
+});
+
+const RP41_TASK6_STEP2A_SUITE = Object.freeze({
+  ApiKey: 'test-key-rp41-task6-step2a',
+  LiveModel: 'openrouter/rp41-step2a-scribe',
+  CampaignTitle: 'Glass Harbor',
+  CampaignTwoTitle: 'Ash Quay',
+  LysandraSlug: 'lysandra',
+  LysandraName: 'Lysandra Mirelen',
+  FrostSlug: 'frost',
+  FrostName: 'Frost',
+  AriaSlug: 'aria',
+  AriaName: 'Aria Vance',
+  LocationDock: 'Lantern Pier',
+  TimeEvening: 'Evening',
+  UserTurnText: 'She steadied the lantern between them.',
+  AssistantTurnText: 'Frost nodded once and checked the moorings.',
+  InitialBond: 'Wary partners bound by an old debt.',
+  InitialTemp: 'Guarded after the pier argument',
+  EditedBond: 'Steadfast allies who still keep secrets.',
+  EditedTemp: 'Quietly relieved after the storm',
+  SecondBond: 'Respects her nerve under pressure.',
+  SecondTemp: 'Coolly professional',
+  AriaBond: 'Keeps careful distance after the ledger fire.',
+  UpdatedBond: 'Reluctant confidants sharing one alibi.',
+  UpdatedTemp: 'Tense but cooperative',
+  FacetOneText: 'Trusts his judgment when negotiations turn hostile.',
+  FacetTwoText: 'Still resents his silence about the missing manifest.',
+  FacetUpdatedText: 'No longer resents his silence after he shared the ledger.',
+  FacetRelTwoText: 'Watches her hands whenever ink is on the table.',
+  MilestoneOneSummary: 'Covered each other during the harbor watch raid.',
+  MilestoneUpdatedSummary: 'Split the sealed manifest before the patrol arrived.',
+  RestructureBond: 'Tested allies bound by mutual reliance.',
+  RestructureTemp: 'Calm and focused',
+  RestructureFacetText: 'Relies on his steadiness during crises.',
+  RestructureMilestoneSummary: 'Held the pier gate together in the fog.',
+  RelCodeOne: 'R1',
+  RestructuredIso: '2026-12-22T12:00:00.000Z',
+  UnknownId: 'missing-entity-id',
+  InvalidFromKind: 'not-an-entity-kind',
+  InvalidIncludeFaded: 'maybe',
+  InvalidFacetStatus: 'expired',
+  InvalidFacetKind: 'not-a-kind',
+  UnknownKey: 'unexpectedField',
+  UnknownParam: 'bogusParam',
+  SymbolDescription: 'rp41SymbolKey',
+  EmptyText: '',
+  WhitespaceText: '   ',
+  DeltaItemName: 'Harbor Token',
+  DeltaItemOp: 'ItemAdd',
+  HolderKindCharacter: 'character',
+  SelectSnapshotSql: 'SELECT world_state_before_json FROM turns WHERE id = ?',
+  CampaignsPrefix: '/api/campaigns/',
+  RelationshipsSuffix: '/relationships',
+  FacetsSuffix: '/facets',
+  MilestonesSuffix: '/milestones',
+  BrainAcceptInfix: '/brain/proposals/',
+  BrainAcceptSuffix: '/accept',
+  RestructurePreviewSuffix: '/world-state/restructure-relationships/preview',
+  RestructureApplySuffix: '/world-state/restructure-relationships/apply',
+  RestructureDismissSuffix: '/world-state/restructure-relationships/dismiss',
+  Slash: '/',
+  QueryMark: '?',
+  Equals: '=',
+  ParamFromKind: 'fromKind',
+  ParamFromRef: 'fromRef',
+  ParamIncludeFaded: 'includeFaded',
+  MethodGet: 'GET',
+  MethodPost: 'POST',
+  MethodPatch: 'PATCH',
+  MethodDelete: 'DELETE',
+  OriginHeader: 'Origin',
+  CsrfHeader: 'X-Worlds-CSRF',
+  ContentTypeHeader: 'Content-Type',
+  JsonMime: 'application/json',
+  CsrfStub: 'rp41-step2a-csrf-token',
+  StubCampaignId: 'camp-stub-503',
+  LoopbackHost: '127.0.0.1',
+  HttpPrefix: 'http://',
+  Colon: ':',
+  PortZero: 0,
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  DayTwo: 2,
+  SceneThree: 3,
+  TurnSeqFour: 4,
+  BadNumber: 123,
+  RateLimitApiMax: 100,
+  RateLimitLlmMax: 1,
+  StatusOk: 200,
+  StatusBadRequest: 400,
+  StatusForbidden: 403,
+  StatusNotFound: 404,
+  StatusTooManyRequests: 429,
+  StatusServiceUnavailable: 503,
+  StringType: 'string',
+});
+
+describe('RP #41 Task 6 Step 2A: Relationships CRUD, Brain RelRoot Accept, and Restructure HTTP/API', () => {
+  /**
+   * @param {SqliteStore} store
+   * @returns {void}
+   */
+  const configureModels = (store) => {
+    const suite = RP41_TASK6_STEP2A_SUITE;
+    store.updateSettings({
+      pedantEnabled: false,
+      models: {
+        director: suite.LiveModel,
+        composer: suite.LiveModel,
+        main: suite.LiveModel,
+        recurring: suite.LiveModel,
+        scribe: suite.LiveModel,
+        pedant: suite.LiveModel,
+        muse: suite.LiveModel,
+        bookPass: suite.LiveModel,
+        brainRound: suite.LiveModel,
+      },
+    });
+  };
+
+  /**
+   * @param {{url: string, csrfToken: string}} started
+   * @returns {WorldsApi}
+   */
+  const createOriginApi = (started) => new WorldsApi({
+    baseUrl: started.url,
+    csrfToken: started.csrfToken,
+    /**
+     * @param {string} url
+     * @param {RequestInit} [init]
+     * @returns {Promise<Response>}
+     */
+    fetchImpl: (url, init = {}) => fetch(url, {
+      ...init,
+      headers: {
+        [RP41_TASK6_STEP2A_SUITE.OriginHeader]: started.url,
+        ...(init.headers ?? {}),
+      },
+    }),
+  });
+
+  /**
+   * @param {{url: string, csrfToken: string}} started
+   * @param {string} method
+   * @param {string} pathName
+   * @param {{body?: unknown, includeCsrf?: boolean}} [options]
+   * @returns {Promise<{status: number, json: any}>}
+   * @throws {Error}
+   */
+  const sendJsonRequest = async (started, method, pathName, { body = undefined, includeCsrf = true } = {}) => {
+    const suite = RP41_TASK6_STEP2A_SUITE;
+    const headers = {
+      [suite.OriginHeader]: started.url,
+      [suite.ContentTypeHeader]: suite.JsonMime,
+    };
+    if (includeCsrf) {
+      headers[suite.CsrfHeader] = started.csrfToken;
+    }
+    const response = await fetch(`${started.url}${pathName}`, {
+      method,
+      headers,
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    return { status: response.status, json: await response.json() };
+  };
+
+  it('accepts rel_root brain proposals with independent bond and temperature overrides and rejects invalid fields', async (testContext) => {
+    const suite = RP41_TASK6_STEP2A_SUITE;
+    const env = createTempEnvironment({ envApiKey: suite.ApiKey });
+    const store = new SqliteStore(env.config.dbPath);
+    configureModels(store);
+    const fakeCatalog = createFakeModelCatalog({ modelIds: [suite.LiveModel] });
+    const { client } = createScriptedOpenRouterClient([], { store });
+    const server = await WorldsServer.create({
+      config: env.config,
+      store,
+      client,
+      publicDir: env.publicDir,
+      modelCatalog: fakeCatalog.catalog,
+    });
+    const started = await server.start();
+    testContext.after(async () => {
+      await server.stop();
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    });
+
+    const campaign = store.createCampaign({
+      title: suite.CampaignTitle,
+      campaignType: CampaignType.Ensemble,
+    });
+    store.setCampaignRelationshipsRestructuredAt(campaign.id, null);
+    const lysandra = store.createCharacter(campaign.id, {
+      slug: suite.LysandraSlug,
+      name: suite.LysandraName,
+      tier: CharacterTier.Main,
+    });
+    const frost = store.createCharacter(campaign.id, {
+      slug: suite.FrostSlug,
+      name: suite.FrostName,
+      tier: CharacterTier.Main,
+    });
+
+    const createdRound = store.createBrainRound(campaign.id, {
+      model: suite.LiveModel,
+      toSeq: suite.One,
+      characters: [
+        { characterId: lysandra.id, fromSeq: suite.Zero, draft: false },
+        { characterId: frost.id, fromSeq: suite.Zero, draft: false },
+      ],
+    });
+    const [lysandraRow, frostRow] = createdRound.rows;
+    store.startBrainRoundCharacter(lysandraRow.id);
+    store.finishBrainRoundCharacter(lysandraRow.id, {
+      readFromSeq: null,
+      readToSeq: null,
+      readTurns: suite.Zero,
+      summarisedTurns: suite.Zero,
+      skippedTurns: suite.Zero,
+      droppedTags: suite.Zero,
+      truncated: false,
+      autoApply: false,
+      spendId: null,
+      repairSpendId: null,
+      proposals: [
+        {
+          action: ProposalAction.RelRoot,
+          entryId: null,
+          kind: null,
+          aboutName: frost.name,
+          field: null,
+          text: suite.InitialBond,
+          payload: {
+            toKind: EntityRefKind.Character,
+            toRef: frost.id,
+            toLabel: frost.name,
+            bond: suite.InitialBond,
+            temperature: suite.InitialTemp,
+          },
+        },
+      ],
+    });
+    store.startBrainRoundCharacter(frostRow.id);
+    store.finishBrainRoundCharacter(frostRow.id, {
+      readFromSeq: null,
+      readToSeq: null,
+      readTurns: suite.Zero,
+      summarisedTurns: suite.Zero,
+      skippedTurns: suite.Zero,
+      droppedTags: suite.Zero,
+      truncated: false,
+      autoApply: false,
+      spendId: null,
+      repairSpendId: null,
+      proposals: [
+        {
+          action: ProposalAction.RelRoot,
+          entryId: null,
+          kind: null,
+          aboutName: lysandra.name,
+          field: null,
+          text: suite.SecondBond,
+          payload: {
+            toKind: EntityRefKind.Character,
+            toRef: lysandra.id,
+            toLabel: lysandra.name,
+            bond: suite.SecondBond,
+            temperature: suite.SecondTemp,
+          },
+        },
+      ],
+    });
+    store.endBrainRound(createdRound.round.id, RoundState.Done);
+
+    const api = createOriginApi(started);
+    const listedProposals = await api.listBrainProposals(campaign.id);
+    const lysandraProposal = listedProposals.items.find((proposal) => proposal.characterId === lysandra.id);
+    const frostProposal = listedProposals.items.find((proposal) => proposal.characterId === frost.id);
+    assert.notEqual(lysandraProposal, undefined);
+    assert.notEqual(frostProposal, undefined);
+
+    const acceptOnePath = `${suite.CampaignsPrefix}${campaign.id}${suite.BrainAcceptInfix}${lysandraProposal.id}${suite.BrainAcceptSuffix}`;
+    const badBond = await sendJsonRequest(started, suite.MethodPost, acceptOnePath, {
+      body: { bond: suite.BadNumber },
+    });
+    assert.equal(badBond.status, suite.StatusBadRequest);
+
+    const badTemp = await sendJsonRequest(started, suite.MethodPost, acceptOnePath, {
+      body: { temperature: true },
+    });
+    assert.equal(badTemp.status, suite.StatusBadRequest);
+
+    const unknownField = await sendJsonRequest(started, suite.MethodPost, acceptOnePath, {
+      body: { [suite.UnknownKey]: suite.EditedBond },
+    });
+    assert.equal(unknownField.status, suite.StatusBadRequest);
+
+    const acceptedOne = await api.acceptBrainProposal(campaign.id, lysandraProposal.id, {
+      bond: suite.EditedBond,
+      temperature: suite.EditedTemp,
+    });
+    assert.equal(acceptedOne.proposal.state, ProposalState.Accepted);
+    assert.notEqual(acceptedOne.relationship, null);
+    assert.equal(acceptedOne.relationship.bond, suite.EditedBond);
+    assert.equal(acceptedOne.relationship.temperature, suite.EditedTemp);
+
+    const acceptedTwo = await api.acceptBrainProposal(campaign.id, frostProposal.id, {
+      bond: suite.SecondBond,
+      temperature: suite.EmptyText,
+    });
+    assert.equal(acceptedTwo.proposal.state, ProposalState.Accepted);
+    assert.equal(acceptedTwo.relationship.bond, suite.SecondBond);
+    assert.equal(acceptedTwo.relationship.temperature, suite.EmptyText);
+  });
+
+  it('GET /relationships returns relationshipsRestructuredAt, nested facets/milestones, filters by fromKind/fromRef/includeFaded, and rejects invalid query params', async (testContext) => {
+    const suite = RP41_TASK6_STEP2A_SUITE;
+    const env = createTempEnvironment({ envApiKey: suite.ApiKey });
+    const store = new SqliteStore(env.config.dbPath);
+    configureModels(store);
+    const fakeCatalog = createFakeModelCatalog({ modelIds: [suite.LiveModel] });
+    const { client } = createScriptedOpenRouterClient([], { store });
+    const server = await WorldsServer.create({
+      config: env.config,
+      store,
+      client,
+      publicDir: env.publicDir,
+      modelCatalog: fakeCatalog.catalog,
+    });
+    const started = await server.start();
+    testContext.after(async () => {
+      await server.stop();
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    });
+
+    const campaign = store.createCampaign({
+      title: suite.CampaignTitle,
+      campaignType: CampaignType.Ensemble,
+    });
+    store.setCampaignRelationshipsRestructuredAt(campaign.id, null);
+    const lysandra = store.createCharacter(campaign.id, {
+      slug: suite.LysandraSlug,
+      name: suite.LysandraName,
+      isPlayer: true,
+    });
+    const frost = store.createCharacter(campaign.id, {
+      slug: suite.FrostSlug,
+      name: suite.FrostName,
+    });
+
+    const relOne = store.worldState.upsertRelationship(campaign.id, {
+      fromKind: EntityRefKind.Character,
+      fromRef: lysandra.id,
+      fromLabel: lysandra.name,
+      toKind: EntityRefKind.Character,
+      toRef: frost.id,
+      toLabel: frost.name,
+      bond: suite.InitialBond,
+      temperature: suite.InitialTemp,
+      visibility: WorldStateVisibility.Hidden,
+    });
+    store.worldState.upsertRelationship(campaign.id, {
+      fromKind: EntityRefKind.Character,
+      fromRef: frost.id,
+      fromLabel: frost.name,
+      toKind: EntityRefKind.Character,
+      toRef: lysandra.id,
+      toLabel: lysandra.name,
+      bond: suite.SecondBond,
+      visibility: WorldStateVisibility.Public,
+    });
+    const activeFacet = store.worldState.createFacet(campaign.id, relOne.id, {
+      kind: RelationshipFacetKind.Trusts,
+      strength: RelationshipFacetStrength.Deep,
+      text: suite.FacetOneText,
+      visibility: WorldStateVisibility.Hidden,
+    });
+    const fadedFacet = store.worldState.createFacet(campaign.id, relOne.id, {
+      kind: RelationshipFacetKind.Resents,
+      strength: RelationshipFacetStrength.Faint,
+      text: suite.FacetTwoText,
+      status: RelationshipFacetStatus.Faded,
+      visibility: WorldStateVisibility.Hidden,
+    });
+    const milestone = store.worldState.createMilestone(campaign.id, relOne.id, {
+      facetId: activeFacet.id,
+      summary: suite.MilestoneOneSummary,
+      weight: RelationshipMilestoneWeight.Core,
+      visibility: WorldStateVisibility.Hidden,
+    });
+
+    const api = createOriginApi(started);
+    const fullList = await api.listRelationships(campaign.id);
+    assert.equal(fullList.relationshipsRestructuredAt, null);
+    assert.equal(fullList.relationshipsTotal, suite.Two);
+    const listedRelOne = fullList.relationships.find((item) => item.id === relOne.id);
+    assert.equal(listedRelOne.facets.length, suite.Two);
+    assert.equal(listedRelOne.facets.some((facet) => facet.id === fadedFacet.id), true);
+    assert.equal(listedRelOne.milestones.length, suite.One);
+    assert.equal(listedRelOne.milestones[suite.Zero].id, milestone.id);
+
+    const filteredList = await api.listRelationships(campaign.id, {
+      fromKind: EntityRefKind.Character,
+      fromRef: lysandra.id,
+      includeFaded: false,
+    });
+    assert.equal(filteredList.relationshipsTotal, suite.One);
+    assert.equal(filteredList.relationships[suite.Zero].id, relOne.id);
+    assert.equal(filteredList.relationships[suite.Zero].facets.length, suite.One);
+    assert.equal(filteredList.relationships[suite.Zero].facets[suite.Zero].id, activeFacet.id);
+
+    const filteredWithFaded = await api.listRelationships(campaign.id, {
+      fromKind: EntityRefKind.Character,
+      fromRef: lysandra.id,
+      includeFaded: true,
+    });
+    assert.equal(filteredWithFaded.relationships[suite.Zero].facets.length, suite.Two);
+
+    const relBasePath = `${suite.CampaignsPrefix}${campaign.id}${suite.RelationshipsSuffix}`;
+    const badFromKind = await sendJsonRequest(
+      started,
+      suite.MethodGet,
+      `${relBasePath}${suite.QueryMark}${suite.ParamFromKind}${suite.Equals}${suite.InvalidFromKind}`,
+    );
+    assert.equal(badFromKind.status, suite.StatusBadRequest);
+
+    const badFromRef = await sendJsonRequest(
+      started,
+      suite.MethodGet,
+      `${relBasePath}${suite.QueryMark}${suite.ParamFromRef}${suite.Equals}${encodeURIComponent(suite.WhitespaceText)}`,
+    );
+    assert.equal(badFromRef.status, suite.StatusBadRequest);
+
+    const badIncludeFaded = await sendJsonRequest(
+      started,
+      suite.MethodGet,
+      `${relBasePath}${suite.QueryMark}${suite.ParamIncludeFaded}${suite.Equals}${suite.InvalidIncludeFaded}`,
+    );
+    assert.equal(badIncludeFaded.status, suite.StatusBadRequest);
+
+    const unknownQueryParam = await sendJsonRequest(
+      started,
+      suite.MethodGet,
+      `${relBasePath}${suite.QueryMark}${suite.UnknownParam}${suite.Equals}${suite.One}`,
+    );
+    assert.equal(unknownQueryParam.status, suite.StatusBadRequest);
+
+    store.setCampaignRelationshipsRestructuredAt(campaign.id, suite.RestructuredIso);
+    const afterRestructure = await api.listRelationships(campaign.id);
+    assert.equal(afterRestructure.relationshipsRestructuredAt, suite.RestructuredIso);
+  });
+
+  it('supports PATCH /relationships/:relId and full facet/milestone CRUD with CSRF, ownership checks, fading, and snapshot clearing', async (testContext) => {
+    const suite = RP41_TASK6_STEP2A_SUITE;
+    const env = createTempEnvironment({ envApiKey: suite.ApiKey });
+    const store = new SqliteStore(env.config.dbPath);
+    configureModels(store);
+    const fakeCatalog = createFakeModelCatalog({ modelIds: [suite.LiveModel] });
+    const { client } = createScriptedOpenRouterClient([], { store });
+    const server = await WorldsServer.create({
+      config: env.config,
+      store,
+      client,
+      publicDir: env.publicDir,
+      modelCatalog: fakeCatalog.catalog,
+    });
+    const started = await server.start();
+    const inspectDb = new DatabaseSync(env.config.dbPath);
+    testContext.after(async () => {
+      inspectDb.close();
+      await server.stop();
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    });
+
+    const campaign = store.createCampaign({
+      title: suite.CampaignTitle,
+      campaignType: CampaignType.Ensemble,
+      sceneState: {
+        sceneNumber: suite.One,
+        day: suite.One,
+        timeLabel: suite.TimeEvening,
+        location: suite.LocationDock,
+        sceneType: SceneType.Public,
+        presentIds: [],
+        remoteIds: [],
+        activeWalkOns: [],
+      },
+    });
+    const lysandra = store.createCharacter(campaign.id, {
+      slug: suite.LysandraSlug,
+      name: suite.LysandraName,
+      isPlayer: true,
+    });
+    const frost = store.createCharacter(campaign.id, {
+      slug: suite.FrostSlug,
+      name: suite.FrostName,
+    });
+    const aria = store.createCharacter(campaign.id, {
+      slug: suite.AriaSlug,
+      name: suite.AriaName,
+    });
+    const sceneState = { ...campaign.sceneState, presentIds: [lysandra.id, frost.id, aria.id] };
+    store.updateCampaign(campaign.id, { playerCharacterId: lysandra.id, sceneState });
+    const committedTurn = store.commitTurnPair({
+      campaignId: campaign.id,
+      userTurn: {
+        mode: TurnMode.Normal,
+        rawText: suite.UserTurnText,
+        sceneNumber: suite.One,
+        witnessIds: [lysandra.id, frost.id],
+      },
+      userBeat: {
+        speakerType: SpeakerType.Player,
+        characterId: lysandra.id,
+        speakerName: lysandra.name,
+        text: suite.UserTurnText,
+      },
+      assistantTurn: {
+        mode: TurnMode.Normal,
+        rawText: suite.AssistantTurnText,
+        sceneNumber: suite.One,
+        witnessIds: [lysandra.id, frost.id],
+      },
+      assistantBeats: [
+        {
+          speakerType: SpeakerType.Character,
+          characterId: frost.id,
+          speakerName: frost.name,
+          text: suite.AssistantTurnText,
+          witnessIds: [lysandra.id, frost.id],
+        },
+      ],
+      nextSceneState: sceneState,
+    });
+
+    const relOne = store.worldState.upsertRelationship(campaign.id, {
+      fromKind: EntityRefKind.Character,
+      fromRef: lysandra.id,
+      fromLabel: lysandra.name,
+      toKind: EntityRefKind.Character,
+      toRef: frost.id,
+      toLabel: frost.name,
+      bond: suite.InitialBond,
+      temperature: suite.InitialTemp,
+      visibility: WorldStateVisibility.Public,
+      pinned: true,
+      needsReview: true,
+    });
+    const relTwo = store.worldState.upsertRelationship(campaign.id, {
+      fromKind: EntityRefKind.Character,
+      fromRef: frost.id,
+      fromLabel: frost.name,
+      toKind: EntityRefKind.Character,
+      toRef: aria.id,
+      toLabel: aria.name,
+      bond: suite.AriaBond,
+      visibility: WorldStateVisibility.Hidden,
+    });
+
+    /**
+     * @returns {void}
+     */
+    const seedTurnSnapshot = () => {
+      store.worldState.applyStructuredDeltas(campaign.id, {
+        snapshotTurnId: committedTurn.assistantTurn.id,
+        deltas: [
+          {
+            type: suite.DeltaItemOp,
+            name: suite.DeltaItemName,
+            holderKind: suite.HolderKindCharacter,
+            holderRef: lysandra.id,
+            holderLabel: lysandra.name,
+          },
+        ],
+        context: { characters: [lysandra, frost, aria], encounterNpcs: [], subjects: [] },
+      });
+      const snapshotRow = inspectDb.prepare(suite.SelectSnapshotSql).get(committedTurn.assistantTurn.id);
+      assert.equal(typeof snapshotRow.world_state_before_json, suite.StringType);
+    };
+
+    /**
+     * @returns {void}
+     */
+    const assertSnapshotCleared = () => {
+      const snapshotRow = inspectDb.prepare(suite.SelectSnapshotSql).get(committedTurn.assistantTurn.id);
+      assert.equal(snapshotRow.world_state_before_json, null);
+    };
+
+    const relOnePath = `${suite.CampaignsPrefix}${campaign.id}${suite.RelationshipsSuffix}${suite.Slash}${relOne.id}`;
+    const relTwoPath = `${suite.CampaignsPrefix}${campaign.id}${suite.RelationshipsSuffix}${suite.Slash}${relTwo.id}`;
+    const missingRelPath = `${suite.CampaignsPrefix}${campaign.id}${suite.RelationshipsSuffix}${suite.Slash}${suite.UnknownId}`;
+
+    const noCsrfRelPatch = await sendJsonRequest(started, suite.MethodPatch, relOnePath, {
+      body: { bond: suite.UpdatedBond },
+      includeCsrf: false,
+    });
+    assert.equal(noCsrfRelPatch.status, suite.StatusForbidden);
+
+    const emptyRelPatch = await sendJsonRequest(started, suite.MethodPatch, relOnePath, { body: {} });
+    assert.equal(emptyRelPatch.status, suite.StatusBadRequest);
+
+    const unknownRelPatch = await sendJsonRequest(started, suite.MethodPatch, relOnePath, {
+      body: { [suite.UnknownKey]: suite.UpdatedBond },
+    });
+    assert.equal(unknownRelPatch.status, suite.StatusBadRequest);
+
+    const badNeedsReviewPatch = await sendJsonRequest(started, suite.MethodPatch, relOnePath, {
+      body: { needsReview: suite.One },
+    });
+    assert.equal(badNeedsReviewPatch.status, suite.StatusBadRequest);
+
+    const missingRelPatch = await sendJsonRequest(started, suite.MethodPatch, missingRelPath, {
+      body: { bond: suite.UpdatedBond },
+    });
+    assert.equal(missingRelPatch.status, suite.StatusNotFound);
+
+    const api = createOriginApi(started);
+    seedTurnSnapshot();
+    const patchedRel = await api.updateRelationship(campaign.id, relOne.id, {
+      bond: suite.UpdatedBond,
+      temperature: suite.UpdatedTemp,
+      visibility: WorldStateVisibility.Hidden,
+      knowers: [lysandra.name],
+      needsReview: false,
+    });
+    assert.equal(patchedRel.relationship.bond, suite.UpdatedBond);
+    assert.equal(patchedRel.relationship.temperature, suite.UpdatedTemp);
+    assert.equal(patchedRel.relationship.visibility, WorldStateVisibility.Hidden);
+    assert.equal(patchedRel.relationship.pinned, true);
+    assert.equal(patchedRel.relationship.needsReview, false);
+    assert.equal(patchedRel.relationship.knowers.length, suite.One);
+    assert.equal(patchedRel.relationship.knowers[suite.Zero].knowerRef, lysandra.id);
+    assertSnapshotCleared();
+
+    const noCsrfFacetPost = await sendJsonRequest(started, suite.MethodPost, `${relOnePath}${suite.FacetsSuffix}`, {
+      body: { kind: RelationshipFacetKind.Trusts, text: suite.FacetOneText },
+      includeCsrf: false,
+    });
+    assert.equal(noCsrfFacetPost.status, suite.StatusForbidden);
+
+    const badFacetKind = await sendJsonRequest(started, suite.MethodPost, `${relOnePath}${suite.FacetsSuffix}`, {
+      body: { kind: suite.InvalidFacetKind, text: suite.FacetOneText },
+    });
+    assert.equal(badFacetKind.status, suite.StatusBadRequest);
+
+    seedTurnSnapshot();
+    const createdFacet = await api.createRelationshipFacet(campaign.id, relOne.id, {
+      kind: RelationshipFacetKind.Resents,
+      strength: RelationshipFacetStrength.Deep,
+      text: suite.FacetTwoText,
+      visibility: WorldStateVisibility.Hidden,
+      knowers: [lysandra.name],
+      pinned: true,
+    });
+    assert.equal(createdFacet.facet.kind, RelationshipFacetKind.Resents);
+    assert.equal(createdFacet.facet.strength, RelationshipFacetStrength.Deep);
+    assert.equal(createdFacet.facet.pinned, true);
+    assert.equal(createdFacet.facet.needsReview, false);
+    assertSnapshotCleared();
+
+    const crossRelFacetPatch = await sendJsonRequest(
+      started,
+      suite.MethodPatch,
+      `${relTwoPath}${suite.FacetsSuffix}${suite.Slash}${createdFacet.facet.id}`,
+      { body: { text: suite.FacetUpdatedText } },
+    );
+    assert.equal(crossRelFacetPatch.status, suite.StatusNotFound);
+
+    const crossRelFacetDelete = await sendJsonRequest(
+      started,
+      suite.MethodDelete,
+      `${relTwoPath}${suite.FacetsSuffix}${suite.Slash}${createdFacet.facet.id}`,
+    );
+    assert.equal(crossRelFacetDelete.status, suite.StatusNotFound);
+
+    const emptyFacetPatch = await sendJsonRequest(
+      started,
+      suite.MethodPatch,
+      `${relOnePath}${suite.FacetsSuffix}${suite.Slash}${createdFacet.facet.id}`,
+      { body: {} },
+    );
+    assert.equal(emptyFacetPatch.status, suite.StatusBadRequest);
+
+    const badFacetStatus = await sendJsonRequest(
+      started,
+      suite.MethodPatch,
+      `${relOnePath}${suite.FacetsSuffix}${suite.Slash}${createdFacet.facet.id}`,
+      { body: { status: suite.InvalidFacetStatus } },
+    );
+    assert.equal(badFacetStatus.status, suite.StatusBadRequest);
+
+    seedTurnSnapshot();
+    const fadedFacet = await api.updateRelationshipFacet(campaign.id, relOne.id, createdFacet.facet.id, {
+      status: RelationshipFacetStatus.Faded,
+      text: suite.FacetUpdatedText,
+      needsReview: false,
+    });
+    assert.equal(fadedFacet.facet.status, RelationshipFacetStatus.Faded);
+    assert.equal(fadedFacet.facet.text, suite.FacetUpdatedText);
+    assertSnapshotCleared();
+
+    seedTurnSnapshot();
+    const deletedFacet = await api.deleteRelationshipFacet(campaign.id, relOne.id, createdFacet.facet.id);
+    assert.deepEqual(deletedFacet, { deleted: true });
+    assertSnapshotCleared();
+
+    const relOneFacet = (await api.createRelationshipFacet(campaign.id, relOne.id, {
+      kind: RelationshipFacetKind.Trusts,
+      strength: RelationshipFacetStrength.Steady,
+      text: suite.FacetOneText,
+    })).facet;
+    const relTwoFacet = (await api.createRelationshipFacet(campaign.id, relTwo.id, {
+      kind: RelationshipFacetKind.Distrusts,
+      strength: RelationshipFacetStrength.Steady,
+      text: suite.FacetRelTwoText,
+    })).facet;
+
+    const noCsrfMilestonePost = await sendJsonRequest(
+      started,
+      suite.MethodPost,
+      `${relOnePath}${suite.MilestonesSuffix}`,
+      { body: { summary: suite.MilestoneOneSummary }, includeCsrf: false },
+    );
+    assert.equal(noCsrfMilestonePost.status, suite.StatusForbidden);
+
+    const crossFacetMilestone = await sendJsonRequest(
+      started,
+      suite.MethodPost,
+      `${relOnePath}${suite.MilestonesSuffix}`,
+      { body: { summary: suite.MilestoneOneSummary, facetId: relTwoFacet.id } },
+    );
+    assert.equal(crossFacetMilestone.status, suite.StatusBadRequest);
+
+    const missingFacetMilestone = await sendJsonRequest(
+      started,
+      suite.MethodPost,
+      `${relOnePath}${suite.MilestonesSuffix}`,
+      { body: { summary: suite.MilestoneOneSummary, facetId: suite.UnknownId } },
+    );
+    assert.equal(missingFacetMilestone.status, suite.StatusBadRequest);
+
+    seedTurnSnapshot();
+    const createdMilestone = await api.createRelationshipMilestone(campaign.id, relOne.id, {
+      summary: suite.MilestoneOneSummary,
+      weight: RelationshipMilestoneWeight.Core,
+      facetId: relOneFacet.id,
+      day: suite.DayTwo,
+      sceneNumber: suite.SceneThree,
+      turnSeq: suite.TurnSeqFour,
+      visibility: WorldStateVisibility.Hidden,
+      knowers: [lysandra.name],
+      pinned: true,
+    });
+    assert.equal(createdMilestone.milestone.facetId, relOneFacet.id);
+    assert.equal(createdMilestone.milestone.weight, RelationshipMilestoneWeight.Core);
+    assert.equal(createdMilestone.milestone.day, suite.DayTwo);
+    assert.equal(createdMilestone.milestone.sceneNumber, suite.SceneThree);
+    assert.equal(createdMilestone.milestone.turnSeq, suite.TurnSeqFour);
+    assert.equal(createdMilestone.milestone.pinned, true);
+    assert.equal(createdMilestone.milestone.needsReview, false);
+    assertSnapshotCleared();
+
+    const crossRelMilestonePatch = await sendJsonRequest(
+      started,
+      suite.MethodPatch,
+      `${relTwoPath}${suite.MilestonesSuffix}${suite.Slash}${createdMilestone.milestone.id}`,
+      { body: { summary: suite.MilestoneUpdatedSummary } },
+    );
+    assert.equal(crossRelMilestonePatch.status, suite.StatusNotFound);
+
+    const crossRelMilestoneDelete = await sendJsonRequest(
+      started,
+      suite.MethodDelete,
+      `${relTwoPath}${suite.MilestonesSuffix}${suite.Slash}${createdMilestone.milestone.id}`,
+    );
+    assert.equal(crossRelMilestoneDelete.status, suite.StatusNotFound);
+
+    const badLinkMilestonePatch = await sendJsonRequest(
+      started,
+      suite.MethodPatch,
+      `${relOnePath}${suite.MilestonesSuffix}${suite.Slash}${createdMilestone.milestone.id}`,
+      { body: { facetId: relTwoFacet.id } },
+    );
+    assert.equal(badLinkMilestonePatch.status, suite.StatusBadRequest);
+
+    seedTurnSnapshot();
+    const updatedMilestone = await api.updateRelationshipMilestone(
+      campaign.id,
+      relOne.id,
+      createdMilestone.milestone.id,
+      {
+        summary: suite.MilestoneUpdatedSummary,
+        weight: RelationshipMilestoneWeight.Notable,
+        facetId: null,
+        needsReview: false,
+      },
+    );
+    assert.equal(updatedMilestone.milestone.summary, suite.MilestoneUpdatedSummary);
+    assert.equal(updatedMilestone.milestone.weight, RelationshipMilestoneWeight.Notable);
+    assert.equal(updatedMilestone.milestone.facetId, null);
+    assertSnapshotCleared();
+
+    seedTurnSnapshot();
+    const deletedMilestone = await api.deleteRelationshipMilestone(
+      campaign.id,
+      relOne.id,
+      createdMilestone.milestone.id,
+    );
+    assert.deepEqual(deletedMilestone, { deleted: true });
+    assertSnapshotCleared();
+  });
+
+  it('handles restructure-relationships preview (SSE + JSON), apply, dismiss, Llm rate limit, and 503 when unavailable', async (testContext) => {
+    const suite = RP41_TASK6_STEP2A_SUITE;
+    const env = createTempEnvironment({ envApiKey: suite.ApiKey });
+    const store = new SqliteStore(env.config.dbPath);
+    configureModels(store);
+    const fakeCatalog = createFakeModelCatalog({ modelIds: [suite.LiveModel] });
+
+    const restructureReply = JSON.stringify({
+      pairs: [
+        {
+          code: suite.RelCodeOne,
+          bond: suite.RestructureBond,
+          temperature: suite.RestructureTemp,
+          facets: [
+            {
+              kind: RelationshipFacetKind.Trusts,
+              strength: RelationshipFacetStrength.Deep,
+              text: suite.RestructureFacetText,
+              visibility: WorldStateVisibility.Hidden,
+              pinned: false,
+            },
+          ],
+          milestones: [
+            {
+              summary: suite.RestructureMilestoneSummary,
+              weight: RelationshipMilestoneWeight.Core,
+              visibility: WorldStateVisibility.Hidden,
+              pinned: false,
+              facetIndex: suite.Zero,
+            },
+          ],
+        },
+      ],
+      warnings: [],
+    });
+    const { client } = createScriptedOpenRouterClient(
+      [
+        { text: restructureReply },
+        { text: restructureReply },
+      ],
+      { store },
+    );
+
+    const server = await WorldsServer.create({
+      config: env.config,
+      store,
+      client,
+      publicDir: env.publicDir,
+      modelCatalog: fakeCatalog.catalog,
+    });
+    const started = await server.start();
+    testContext.after(async () => {
+      await server.stop();
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    });
+
+    const campaignOne = store.createCampaign({
+      title: suite.CampaignTitle,
+      campaignType: CampaignType.Ensemble,
+    });
+    store.setCampaignRelationshipsRestructuredAt(campaignOne.id, null);
+    const campaignTwo = store.createCampaign({
+      title: suite.CampaignTwoTitle,
+      campaignType: CampaignType.Ensemble,
+    });
+    store.setCampaignRelationshipsRestructuredAt(campaignTwo.id, null);
+    const lysandra = store.createCharacter(campaignOne.id, {
+      slug: suite.LysandraSlug,
+      name: suite.LysandraName,
+      isPlayer: true,
+    });
+    const frost = store.createCharacter(campaignOne.id, {
+      slug: suite.FrostSlug,
+      name: suite.FrostName,
+    });
+    store.worldState.upsertRelationship(campaignOne.id, {
+      fromKind: EntityRefKind.Character,
+      fromRef: lysandra.id,
+      fromLabel: lysandra.name,
+      toKind: EntityRefKind.Character,
+      toRef: frost.id,
+      toLabel: frost.name,
+      bond: suite.InitialBond,
+      temperature: suite.InitialTemp,
+      visibility: WorldStateVisibility.Hidden,
+    });
+
+    const api = createOriginApi(started);
+    await assert.rejects(
+      () => api.previewRelationshipRestructureStream(campaignOne.id, { [suite.UnknownKey]: true }),
+      TypeError,
+    );
+    await assert.rejects(
+      () => api.previewRelationshipRestructureStream(campaignOne.id, { [Symbol(suite.SymbolDescription)]: true }),
+      TypeError,
+    );
+
+    const progressEvents = [];
+    const streamed = await api.previewRelationshipRestructureStream(campaignOne.id, {
+      /**
+       * @param {object} progressData
+       * @returns {void}
+       */
+      onProgress: (progressData) => {
+        progressEvents.push(progressData);
+      },
+    });
+    assert.equal(progressEvents.length >= suite.Two, true);
+    assert.equal(streamed.preview.alreadyRestructured, false);
+    assert.equal(streamed.preview.pairs.length, suite.One);
+    assert.equal(streamed.preview.pairs[suite.Zero].code, suite.RelCodeOne);
+
+    const jsonFallback = await sendJsonRequest(
+      started,
+      suite.MethodPost,
+      `${suite.CampaignsPrefix}${campaignOne.id}${suite.RestructurePreviewSuffix}`,
+      { body: {} },
+    );
+    assert.equal(jsonFallback.status, suite.StatusOk);
+    assert.equal(jsonFallback.json.preview.pairs.length, suite.One);
+
+    const applyPairs = streamed.preview.pairs.map((pair) => ({
+      code: pair.code,
+      skip: pair.skip,
+      bond: pair.bond,
+      temperature: pair.temperature,
+      facets: pair.facets,
+      milestones: pair.milestones,
+    }));
+
+    const badApply = await sendJsonRequest(
+      started,
+      suite.MethodPost,
+      `${suite.CampaignsPrefix}${campaignOne.id}${suite.RestructureApplySuffix}`,
+      { body: { pairs: applyPairs, [suite.UnknownKey]: true } },
+    );
+    assert.equal(badApply.status, suite.StatusBadRequest);
+
+    const applied = await api.applyRelationshipRestructure(campaignOne.id, {
+      pairs: applyPairs,
+    });
+    assert.equal(applied.result.pairsUpdated, suite.One);
+    assert.equal(applied.result.facetsCreated, suite.One);
+    assert.equal(applied.result.milestonesCreated, suite.One);
+    assert.equal(typeof applied.campaign.relationshipsRestructuredAt, suite.StringType);
+
+    const dismissed = await api.dismissRelationshipRestructure(campaignTwo.id);
+    assert.equal(dismissed.dismissed, true);
+    assert.equal(typeof dismissed.campaign.relationshipsRestructuredAt, suite.StringType);
+
+    const limitedRouter = new Router({
+      config: env.config,
+      store,
+      client,
+      scribeService: new ScribeService({ store }),
+      pedantService: {},
+      museService: {},
+      brainRoundService: { plan() {}, run() {}, status() {} },
+      turnEngine: {
+        isInFlight() {
+          return false;
+        },
+        async awaitBookkeeping() {},
+      },
+      rateLimiter: new RateLimiter({
+        apiLimit: suite.RateLimitApiMax,
+        llmLimit: suite.RateLimitLlmMax,
+      }),
+      publicDir: env.publicDir,
+      csrfToken: suite.CsrfStub,
+      port: suite.PortZero,
+      modelCatalog: fakeCatalog.catalog,
+      modelAvailability: {
+        checkSlotChanges() {},
+        checkOverrideChange() {},
+        blockingMessage() {
+          return null;
+        },
+      },
+    });
+    const limitedServer = http.createServer((req, res) => {
+      void limitedRouter.handle(req, res);
+    });
+    await new Promise((resolve) => {
+      limitedServer.listen(suite.PortZero, suite.LoopbackHost, resolve);
+    });
+    const limitedPort = limitedServer.address().port;
+    limitedRouter.setPort(limitedPort);
+    const limitedStarted = {
+      url: `${suite.HttpPrefix}${suite.LoopbackHost}${suite.Colon}${limitedPort}`,
+      csrfToken: suite.CsrfStub,
+    };
+    testContext.after(async () => {
+      await new Promise((resolve) => limitedServer.close(resolve));
+    });
+
+    const firstPreview = await sendJsonRequest(
+      limitedStarted,
+      suite.MethodPost,
+      `${suite.CampaignsPrefix}${campaignOne.id}${suite.RestructurePreviewSuffix}`,
+      { body: {} },
+    );
+    assert.equal(firstPreview.status, suite.StatusOk);
+    const rateLimitedPreview = await sendJsonRequest(
+      limitedStarted,
+      suite.MethodPost,
+      `${suite.CampaignsPrefix}${campaignOne.id}${suite.RestructurePreviewSuffix}`,
+      { body: {} },
+    );
+    assert.equal(rateLimitedPreview.status, suite.StatusTooManyRequests);
+
+    const unavailableRouter = new Router({
+      config: env.config,
+      store: {
+        getCampaign(targetId) {
+          return targetId === suite.StubCampaignId
+            ? { id: suite.StubCampaignId, campaignType: CampaignType.Ensemble }
+            : null;
+        },
+      },
+      scribeService: {},
+      pedantService: {},
+      museService: {},
+      brainRoundService: { plan() {}, run() {}, status() {} },
+      turnEngine: {
+        isInFlight() {
+          return false;
+        },
+      },
+      publicDir: env.publicDir,
+      csrfToken: suite.CsrfStub,
+      port: suite.PortZero,
+      modelCatalog: fakeCatalog.catalog,
+      modelAvailability: {
+        checkSlotChanges() {},
+        checkOverrideChange() {},
+        blockingMessage() {
+          return null;
+        },
+      },
+    });
+    const unavailableServer = http.createServer((req, res) => {
+      void unavailableRouter.handle(req, res);
+    });
+    await new Promise((resolve) => {
+      unavailableServer.listen(suite.PortZero, suite.LoopbackHost, resolve);
+    });
+    const unavailablePort = unavailableServer.address().port;
+    unavailableRouter.setPort(unavailablePort);
+    const unavailableStarted = {
+      url: `${suite.HttpPrefix}${suite.LoopbackHost}${suite.Colon}${unavailablePort}`,
+      csrfToken: suite.CsrfStub,
+    };
+    testContext.after(async () => {
+      await new Promise((resolve) => unavailableServer.close(resolve));
+    });
+
+    const preview503 = await sendJsonRequest(
+      unavailableStarted,
+      suite.MethodPost,
+      `${suite.CampaignsPrefix}${suite.StubCampaignId}${suite.RestructurePreviewSuffix}`,
+      { body: {} },
+    );
+    assert.equal(preview503.status, suite.StatusServiceUnavailable);
+
+    const apply503 = await sendJsonRequest(
+      unavailableStarted,
+      suite.MethodPost,
+      `${suite.CampaignsPrefix}${suite.StubCampaignId}${suite.RestructureApplySuffix}`,
+      { body: { pairs: [] } },
+    );
+    assert.equal(apply503.status, suite.StatusServiceUnavailable);
+
+    const dismiss503 = await sendJsonRequest(
+      unavailableStarted,
+      suite.MethodPost,
+      `${suite.CampaignsPrefix}${suite.StubCampaignId}${suite.RestructureDismissSuffix}`,
+      { body: {} },
+    );
+    assert.equal(dismiss503.status, suite.StatusServiceUnavailable);
   });
 });

@@ -1430,6 +1430,7 @@ export class InspectorDrawer {
     });
     this.#relationsSubTab = new RelationsSubTab({
       documentRef: this.#documentRef,
+      modalRoot: this.#modalRoot,
       callbacks: this.#callbacks,
       /**
        * @param {string} [focusId]
@@ -1438,6 +1439,8 @@ export class InspectorDrawer {
       requestRender: (focusId = InspectorDrawer.#WorldStateUi.Empty) => {
         if (this.getActiveTab() === InspectorDrawer.#MemoryTabId) {
           this.#renderKeepingFocus(focusId);
+        } else {
+          this.#relationsSubTab.renderRestructureModal();
         }
       },
     });
@@ -1478,6 +1481,9 @@ export class InspectorDrawer {
               }
               this.#closeMigrationModal();
               this.render();
+              return;
+            }
+            if (this.#relationsSubTab.handleEscape()) {
               return;
             }
             this.setOpen(false);
@@ -1765,7 +1771,7 @@ export class InspectorDrawer {
       this.#migrationState.dismissing = false;
       this.#migrationState.bannerError = InspectorDrawer.#WorldStateUi.Empty;
       this.#itemsSubTab.setCampaign(nextId);
-      this.#relationsSubTab.setCampaign(nextId);
+      this.#relationsSubTab.setCampaign(nextId, campaign?.relationshipsRestructuredAt ?? null);
       this.#findingsData.replacements = new Map();
       this.#findingsData.error = '';
       this.#brainWaiting = 0;
@@ -1787,6 +1793,8 @@ export class InspectorDrawer {
           void this.#callbacks.onLoadEncounterNpcs();
         }
       }
+    } else {
+      this.#relationsSubTab.setCampaign(nextId, campaign?.relationshipsRestructuredAt ?? null);
     }
     if (this.#documentRef !== null) {
       FocusKeeper.keep({
@@ -1982,7 +1990,7 @@ export class InspectorDrawer {
   }
 
   /**
-   * @param {{relationships?: ReadonlyArray<object>, relationshipsTotal?: number, pacts?: ReadonlyArray<object>, pactsTotal?: number, page?: number, pactPage?: number, pageSize?: number}} data
+   * @param {{relationships?: ReadonlyArray<object>, relationshipsTotal?: number, relationshipsRestructuredAt?: string | null, pacts?: ReadonlyArray<object>, pactsTotal?: number, page?: number, pactPage?: number, pageSize?: number}} data
    * @returns {void}
    */
   setRelationshipsData(data) {
@@ -6088,6 +6096,8 @@ export class InspectorDrawer {
           } else {
             bookSection.append(backdrop);
           }
+        } else {
+          this.#relationsSubTab.renderRestructureModal();
         }
 
         body.append(bookSection);

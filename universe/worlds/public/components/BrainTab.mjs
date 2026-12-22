@@ -1,6 +1,7 @@
 import { AlertBanner } from './AlertBanner.mjs';
 import { CharacterModal } from './CharacterModal.mjs';
 import { LorebookSection } from './LorebookSection.mjs';
+import { RelationshipsSection } from './RelationshipsSection.mjs';
 
 export class BrainTab {
   static #Count = Object.freeze({ None: 0, One: 1 });
@@ -60,6 +61,8 @@ export class BrainTab {
     AcceptAllPrefix: 'brain-accept-all-',
     EditPrefix: 'brain-edit-',
     EditTextPrefix: 'brain-edit-text-',
+    EditBondPrefix: 'brain-edit-bond-',
+    EditTemperaturePrefix: 'brain-edit-temperature-',
     DropPrefix: 'brain-drop-',
     AcceptPrefix: 'brain-accept-',
     RemovePrefix: 'brain-remove-',
@@ -81,7 +84,11 @@ export class BrainTab {
     Pager: 'pager-footer',
     Summary: 'brain-summary',
     SummaryText: 'brain-summary-text',
+    PillDefault: 'tag-pill',
+    PillStatus: 'tag-pill is-dirty',
     PillWarning: 'tag-pill is-warning',
+    ChipRow: 'world-state-badge-row brain-rel-chips',
+    EditStack: 'brain-edit-stack',
     Button: 'btn',
     Compact: 'btn-compact',
     Loading: 'is-loading',
@@ -141,6 +148,13 @@ export class BrainTab {
     ListChanged: 'List changed',
     Show: 'Show',
     EditLabel: 'Text',
+    BondLabel: 'Standing bond',
+    TemperatureLabel: 'Current temperature',
+    TemperaturePlaceholder: 'Optional current emotional temperature',
+    TemperaturePrefix: 'Now: ',
+    TurnPrefix: 'Turn #',
+    DayPrefix: 'Day ',
+    ScenePrefix: 'Scene ',
     RequiredMarker: '*',
   });
 
@@ -149,6 +163,11 @@ export class BrainTab {
     Replace: 'replace',
     Retire: 'retire',
     Field: 'field',
+    RelRoot: 'rel_root',
+    RelFacetAdd: 'rel_facet_add',
+    RelFacetUpdate: 'rel_facet_update',
+    RelFacetFade: 'rel_facet_fade',
+    RelMilestone: 'rel_milestone',
   });
 
   static #HeadPrefix = Object.freeze({
@@ -156,7 +175,20 @@ export class BrainTab {
     [BrainTab.#Action.Replace]: 'Change: ',
     [BrainTab.#Action.Retire]: 'Retire: ',
     [BrainTab.#Action.Field]: 'Card: ',
+    [BrainTab.#Action.RelRoot]: 'Relationship: ',
+    [BrainTab.#Action.RelFacetAdd]: 'New facet: ',
+    [BrainTab.#Action.RelFacetUpdate]: 'Update facet: ',
+    [BrainTab.#Action.RelFacetFade]: 'Fade facet: ',
+    [BrainTab.#Action.RelMilestone]: 'Milestone: ',
   });
+
+  static #RelActions = new Set([
+    BrainTab.#Action.RelRoot,
+    BrainTab.#Action.RelFacetAdd,
+    BrainTab.#Action.RelFacetUpdate,
+    BrainTab.#Action.RelFacetFade,
+    BrainTab.#Action.RelMilestone,
+  ]);
 
   static #EntryState = Object.freeze({ Current: 'current', Retired: 'retired' });
 
@@ -1408,20 +1440,132 @@ export class BrainTab {
         const actions = this.#documentRef.createElement('div');
         actions.className = Css.Actions;
         if (isProposals) {
-          const kindText = item.action === Action.Field
-            ? CharacterModal.fieldLabel(item.field)
-            : LorebookSection.kindLabel(item.kind, item.aboutName);
+          const isRelProposal = BrainTab.#RelActions.has(item.action);
+          const payload = item.payload !== null && typeof item.payload === 'object' ? item.payload : {};
+          const kindText = isRelProposal
+            ? (item.aboutName ?? payload.toLabel ?? BrainTab.#Empty)
+            : (item.action === Action.Field
+              ? CharacterModal.fieldLabel(item.field)
+              : LorebookSection.kindLabel(item.kind, item.aboutName));
           const head = this.#documentRef.createElement('div');
           head.className = Css.CardTitle;
           head.textContent = `${HeadPrefix[item.action]}${kindText}`;
           card.append(head);
+
+          if (isRelProposal) {
+            const chips = this.#documentRef.createElement('div');
+            chips.className = Css.ChipRow;
+            const facetKind = payload.facetKind ?? payload.kind ?? null;
+            if (typeof facetKind === 'string' && facetKind.length > Count.None) {
+              const kindChip = this.#documentRef.createElement('span');
+              kindChip.className = Css.PillStatus;
+              kindChip.textContent = RelationshipsSection.EnumLabels.facetKind[facetKind] ?? facetKind;
+              chips.append(kindChip);
+            }
+            if (typeof payload.strength === 'string' && payload.strength.length > Count.None) {
+              const strengthChip = this.#documentRef.createElement('span');
+              strengthChip.className = Css.PillDefault;
+              strengthChip.textContent = RelationshipsSection.EnumLabels.facetStrength[payload.strength] ?? payload.strength;
+              chips.append(strengthChip);
+            }
+            if (typeof payload.weight === 'string' && payload.weight.length > Count.None) {
+              const weightChip = this.#documentRef.createElement('span');
+              weightChip.className = Css.PillStatus;
+              weightChip.textContent = RelationshipsSection.EnumLabels.milestoneWeight[payload.weight] ?? payload.weight;
+              chips.append(weightChip);
+            }
+            if (Number.isInteger(payload.day)) {
+              const dayChip = this.#documentRef.createElement('span');
+              dayChip.className = Css.PillDefault;
+              dayChip.textContent = `${Text.DayPrefix}${payload.day}`;
+              chips.append(dayChip);
+            }
+            if (Number.isInteger(payload.sceneNumber)) {
+              const sceneChip = this.#documentRef.createElement('span');
+              sceneChip.className = Css.PillDefault;
+              sceneChip.textContent = `${Text.ScenePrefix}${payload.sceneNumber}`;
+              chips.append(sceneChip);
+            }
+            if (Number.isInteger(payload.turnSeq)) {
+              const turnChip = this.#documentRef.createElement('span');
+              turnChip.className = Css.PillDefault;
+              turnChip.textContent = `${Text.TurnPrefix}${payload.turnSeq}`;
+              chips.append(turnChip);
+            }
+            if (typeof payload.visibility === 'string' && payload.visibility.length > Count.None) {
+              const visChip = this.#documentRef.createElement('span');
+              visChip.className = payload.visibility === RelationshipsSection.Visibility.Hidden
+                ? Css.PillWarning
+                : Css.PillDefault;
+              visChip.textContent = RelationshipsSection.EnumLabels.visibility[payload.visibility] ?? payload.visibility;
+              chips.append(visChip);
+            }
+            if (chips.children.length > Count.None) {
+              card.append(chips);
+            }
+          }
+
           const isEditing = this.#edits.has(item.id);
           const isReplace = item.action === Action.Replace;
-          const boxId = `${Ids.EditTextPrefix}${item.id}`;
-          if (isReplace) {
+          const isRelRoot = item.action === Action.RelRoot;
+          const isRelFacetUpdate = item.action === Action.RelFacetUpdate;
+          const isRelFacetFade = item.action === Action.RelFacetFade;
+          const isEditable = item.action !== Action.Retire && !isRelFacetFade;
+          const boxId = isRelRoot ? `${Ids.EditBondPrefix}${item.id}` : `${Ids.EditTextPrefix}${item.id}`;
+          const hasCurrentText = typeof item.currentText === 'string' && item.currentText.length > Count.None;
+          if (isReplace || ((isRelRoot || isRelFacetUpdate) && hasCurrentText)) {
             card.append(this.#buildText(BrainTab.#Format.was(item.currentText), Css.RowText));
           }
-          if (isEditing) {
+          if (isEditing && isRelRoot) {
+            const editDraft = this.#edits.get(item.id);
+            const stack = this.#documentRef.createElement('div');
+            stack.className = Css.EditStack;
+
+            const bondField = this.#documentRef.createElement('div');
+            bondField.className = Css.EditBox;
+            const bondLabel = this.#documentRef.createElement('label');
+            bondLabel.className = Css.FieldLabel;
+            bondLabel.setAttribute(BrainTab.#ForAttribute, boxId);
+            bondLabel.append(this.#documentRef.createTextNode(Text.BondLabel));
+            const bondMarker = this.#documentRef.createElement('span');
+            bondMarker.className = Css.RequiredMarker;
+            bondMarker.setAttribute(BrainTab.#AriaHidden, BrainTab.#AriaTrue);
+            bondMarker.textContent = Text.RequiredMarker;
+            bondLabel.append(bondMarker);
+            const bondBox = this.#documentRef.createElement(BrainTab.#Tag.Input);
+            bondBox.id = boxId;
+            bondBox.type = BrainTab.#TextType;
+            bondBox.className = Css.FieldControl;
+            bondBox.value = editDraft.bond;
+            bondBox.disabled = isRowBusy;
+            bondBox.setAttribute(BrainTab.#AriaRequired, BrainTab.#AriaTrue);
+            bondBox.addEventListener(BrainTab.#InputEvent, () => {
+              editDraft.bond = bondBox.value;
+            });
+            bondField.append(bondLabel, bondBox);
+
+            const tempId = `${Ids.EditTemperaturePrefix}${item.id}`;
+            const tempField = this.#documentRef.createElement('div');
+            tempField.className = Css.EditBox;
+            const tempLabel = this.#documentRef.createElement('label');
+            tempLabel.className = Css.FieldLabel;
+            tempLabel.setAttribute(BrainTab.#ForAttribute, tempId);
+            tempLabel.textContent = Text.TemperatureLabel;
+            const tempBox = this.#documentRef.createElement(BrainTab.#Tag.Input);
+            tempBox.id = tempId;
+            tempBox.type = BrainTab.#TextType;
+            tempBox.className = Css.FieldControl;
+            tempBox.placeholder = Text.TemperaturePlaceholder;
+            tempBox.value = editDraft.temperature;
+            tempBox.disabled = isRowBusy;
+            tempBox.addEventListener(BrainTab.#InputEvent, () => {
+              editDraft.temperature = tempBox.value;
+            });
+            tempField.append(tempLabel, tempBox);
+
+            stack.append(bondField, tempField);
+            card.append(stack);
+          } else if (isEditing) {
             const field = this.#documentRef.createElement('div');
             field.className = Css.EditBox;
             const label = this.#documentRef.createElement('label');
@@ -1447,8 +1591,27 @@ export class BrainTab {
             });
             field.append(label, box);
             card.append(field);
-          } else if (isReplace) {
-            card.append(this.#buildText(BrainTab.#Format.now(item.text), Css.RowText));
+          } else if (isRelRoot) {
+            const proposedBond = typeof payload.bond === 'string' && payload.bond.length > Count.None
+              ? payload.bond
+              : (item.text ?? BrainTab.#Empty);
+            card.append(
+              this.#buildText(
+                hasCurrentText ? BrainTab.#Format.now(proposedBond) : proposedBond,
+                Css.RowText,
+              ),
+            );
+            if (typeof payload.temperature === 'string' && payload.temperature.trim().length > Count.None) {
+              card.append(this.#buildMeta(`${Text.TemperaturePrefix}${payload.temperature.trim()}`));
+            }
+          } else if (isReplace || (isRelFacetUpdate && hasCurrentText)) {
+            const proposedText = item.text ?? payload.text ?? BrainTab.#Empty;
+            card.append(this.#buildText(BrainTab.#Format.now(proposedText), Css.RowText));
+          } else if (isRelFacetFade) {
+            card.append(this.#buildText(item.currentText ?? item.text ?? BrainTab.#Empty, Css.RowText));
+          } else if (isRelProposal) {
+            const relBody = item.text ?? payload.text ?? payload.summary ?? BrainTab.#Empty;
+            card.append(this.#buildText(relBody, Css.RowText));
           } else {
             card.append(
               this.#buildText(item.action === Action.Retire ? item.currentText : item.text, Css.RowText),
@@ -1459,7 +1622,7 @@ export class BrainTab {
           }
           if (item.refusal !== null) {
             card.append(this.#buildText(item.refusal, Css.ListLine));
-          } else if (item.action !== Action.Retire) {
+          } else if (isEditable) {
             const editId = `${Ids.EditPrefix}${item.id}`;
             actions.append(
               this.#buildButton(isEditing ? Text.Cancel : Text.Edit, {
@@ -1472,7 +1635,18 @@ export class BrainTab {
                     this.#edits.delete(item.id);
                     this.#requestRender(editId);
                   } else {
-                    this.#edits.set(item.id, item.text);
+                    if (isRelRoot) {
+                      this.#edits.set(item.id, {
+                        bond: typeof payload.bond === 'string' && payload.bond.length > Count.None
+                          ? payload.bond
+                          : (item.text ?? BrainTab.#Empty),
+                        temperature: typeof payload.temperature === 'string' ? payload.temperature : BrainTab.#Empty,
+                      });
+                    } else if (isRelProposal) {
+                      this.#edits.set(item.id, item.text ?? payload.text ?? payload.summary ?? BrainTab.#Empty);
+                    } else {
+                      this.#edits.set(item.id, item.text);
+                    }
                     this.#requestRender(BrainTab.#Empty);
                     this.#element.querySelector(`#${boxId}`).focus();
                   }
@@ -1504,13 +1678,27 @@ export class BrainTab {
                 onClick: () => {
                   const takesReviewRow = BrainTab.#replacesEntry(item)
                     && this.#lists[ListKey.Review].items.some((entry) => entry.id === item.entryId);
+                  let editPayload = null;
+                  if (this.#edits.has(item.id)) {
+                    const editedValue = this.#edits.get(item.id);
+                    if (isRelRoot) {
+                      editPayload = {
+                        bond: editedValue.bond,
+                        temperature: editedValue.temperature,
+                      };
+                    } else if (isRelProposal) {
+                      editPayload = { text: editedValue };
+                    } else {
+                      editPayload = editedValue;
+                    }
+                  }
                   this.#actOnRow(
                     key,
                     item.id,
                     acceptId,
                     Callback.AcceptProposal,
                     item.id,
-                    this.#edits.get(item.id) ?? null,
+                    editPayload,
                     takesReviewRow,
                   );
                 },

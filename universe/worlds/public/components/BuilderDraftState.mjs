@@ -247,13 +247,11 @@ export class BuilderDraftState {
 
   static LorebookKind = Object.freeze({
     Status: 'status',
-    Relationship: 'relationship',
     Knowledge: 'knowledge',
   });
 
   static LorebookKinds = Object.freeze([
     Object.freeze({ value: 'status', label: 'Status' }),
-    Object.freeze({ value: 'relationship', label: 'Relationship' }),
     Object.freeze({ value: 'knowledge', label: 'Knowledge' }),
     Object.freeze({ value: 'want', label: 'Want' }),
     Object.freeze({ value: 'belief', label: 'Belief' }),
@@ -546,6 +544,7 @@ export class BuilderDraftState {
     DefaultPlayerSlug: 'player-character',
     DefaultCastSlug: 'character',
     NarratorReserved: 'narrator',
+    LegacyRelationshipKind: 'relationship',
     NpcNameKey: 'name',
     ValueType: Object.freeze({
       String: 'string',
@@ -605,10 +604,8 @@ export class BuilderDraftState {
       LorebookKindInvalid: 'Lorebook entry kind is invalid.',
       LorebookTextRequired: 'Lorebook entry text is required.',
       LorebookTextInvalid: `Lorebook entry text must be a single line (<= ${BuilderDraftState.Limits.MaxLorebookTextLength} chars) without <, >, or control characters.`,
-      LorebookAboutRequired: 'About character is required for relationship lorebook entries.',
       LorebookAboutInvalid: `About character must be <= ${BuilderDraftState.Limits.MaxLorebookAboutLength} chars without <, >, or control characters.`,
       LorebookAboutNeedsName: 'About character must contain at least one letter or number.',
-      LorebookDuplicateRelationship: 'Only one relationship lorebook entry per target is allowed per character.',
       LorebookDuplicateStatus: 'Only one status lorebook entry is allowed per character.',
       PresetMemberInvalid: 'Cast member must be a plain object.',
       PresetRelationshipsInvalid: 'Preset relationships must be an array.',
@@ -2179,16 +2176,56 @@ export class BuilderDraftState {
 
     if (!isPlayer) {
       base.present = rawCharacter.present !== false;
-      base.lorebookEntries = Array.isArray(rawCharacter.lorebookEntries)
-        ? rawCharacter.lorebookEntries
-          .filter((entry) => entry !== null && typeof entry === cfg.ValueType.Object && !Array.isArray(entry))
-          .map((entry) => ({
-            kind: typeof entry.kind === cfg.ValueType.String ? entry.kind : BuilderDraftState.LorebookKind.Status,
+      const convertedPresets = [];
+      const keptLorebook = [];
+      if (Array.isArray(rawCharacter.lorebookEntries)) {
+        for (const entry of rawCharacter.lorebookEntries) {
+          if (entry === null || typeof entry !== cfg.ValueType.Object || Array.isArray(entry)) {
+            continue;
+          }
+          const entryKind = typeof entry.kind === cfg.ValueType.String
+            ? entry.kind
+            : BuilderDraftState.LorebookKind.Status;
+          if (entryKind === cfg.LegacyRelationshipKind) {
+            const rawAbout = typeof entry.about === cfg.ValueType.String ? entry.about.trim() : cfg.Empty;
+            const rawBond = typeof entry.text === cfg.ValueType.String ? entry.text.trim() : cfg.Empty;
+            if (rawAbout.length > limits.Zero && rawBond.length > limits.Zero) {
+              convertedPresets.push({
+                toLabel: rawAbout,
+                bond: rawBond,
+                temperature: cfg.Empty,
+                visibility: BuilderDraftState.RelationshipVisibility.Hidden,
+                pinned: true,
+                facets: [],
+                milestones: [],
+              });
+            }
+            continue;
+          }
+          keptLorebook.push({
+            kind: entryKind,
             about: typeof entry.about === cfg.ValueType.String ? entry.about : null,
             text: typeof entry.text === cfg.ValueType.String ? entry.text : cfg.Empty,
-          }))
-        : [];
-      base.presetRelationships = BuilderDraftState.normalizePresetRelationships(rawCharacter.presetRelationships);
+          });
+        }
+      }
+      base.lorebookEntries = keptLorebook;
+      const existingPresets = BuilderDraftState.normalizePresetRelationships(rawCharacter.presetRelationships);
+      if (convertedPresets.length > limits.Zero) {
+        const seenTargets = new Set(
+          existingPresets
+            .map((preset) => BuilderDraftState.#normalisePresetTarget(preset.toLabel))
+            .filter((target) => target.length > limits.Zero),
+        );
+        for (const converted of convertedPresets) {
+          const normalizedTarget = BuilderDraftState.#normalisePresetTarget(converted.toLabel);
+          if (normalizedTarget.length > limits.Zero && !seenTargets.has(normalizedTarget)) {
+            seenTargets.add(normalizedTarget);
+            existingPresets.push(converted);
+          }
+        }
+      }
+      base.presetRelationships = existingPresets;
     }
     return base;
   }
@@ -2224,9 +2261,7 @@ export class BuilderDraftState {
     }
     return entries.map((entry) => {
       let mappedAbout = null;
-      if (entry.kind === BuilderDraftState.LorebookKind.Relationship) {
-        mappedAbout = typeof entry.about === cfg.ValueType.String ? entry.about.trim() : null;
-      } else if (entry.kind === BuilderDraftState.LorebookKind.Knowledge) {
+      if (entry.kind === BuilderDraftState.LorebookKind.Knowledge) {
         const trimmedAbout = typeof entry.about === cfg.ValueType.String ? entry.about.trim() : cfg.Empty;
         mappedAbout = trimmedAbout.length > limits.Zero ? trimmedAbout : null;
       }
@@ -2620,30 +2655,7 @@ export class BuilderDraftState {
           errors.push({ section, fieldId: loreFieldId, message: cfg.Errors.LorebookTextInvalid });
           break;
         }
-        if (entry.kind === BuilderDraftState.LorebookKind.Relationship) {
-          const cleanAbout = typeof entry.about === cfg.ValueType.String ? entry.about.trim() : cfg.Empty;
-          if (cleanAbout.length === limits.Zero) {
-            errors.push({ section, fieldId: loreFieldId, message: cfg.Errors.LorebookAboutRequired });
-            break;
-          }
-          if (
-            Array.from(cleanAbout).length > limits.MaxLorebookAboutLength ||
-            cfg.Patterns.SingleLineForbidden.test(cleanAbout)
-          ) {
-            errors.push({ section, fieldId: loreFieldId, message: cfg.Errors.LorebookAboutInvalid });
-            break;
-          }
-          const normalizedAbout = BuilderDraftState.#normalisePresetTarget(cleanAbout);
-          if (!cfg.Patterns.NameChar.test(normalizedAbout)) {
-            errors.push({ section, fieldId: loreFieldId, message: cfg.Errors.LorebookAboutNeedsName });
-            break;
-          }
-          if (seenRelationshipTargets.has(normalizedAbout)) {
-            errors.push({ section, fieldId: loreFieldId, message: cfg.Errors.LorebookDuplicateRelationship });
-            break;
-          }
-          seenRelationshipTargets.add(normalizedAbout);
-        } else if (entry.kind === BuilderDraftState.LorebookKind.Knowledge) {
+        if (entry.kind === BuilderDraftState.LorebookKind.Knowledge) {
           const cleanAbout = typeof entry.about === cfg.ValueType.String ? entry.about.trim() : cfg.Empty;
           if (cleanAbout.length > limits.Zero) {
             if (

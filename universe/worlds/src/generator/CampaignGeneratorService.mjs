@@ -10,8 +10,11 @@ import { AbortError } from '../store/AbortError.mjs';
 import { CampaignModelSettings } from '../store/CampaignModelSettings.mjs';
 import { CardEntryRules } from '../store/CardEntryRules.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
+import { CharacterTemplate } from '../store/CharacterTemplate.mjs';
 import { EncounterConfig } from '../store/EncounterConfig.mjs';
 import { SqliteStore } from '../store/SqliteStore.mjs';
+import { WorldStateEntityResolver } from '../store/WorldStateEntityResolver.mjs';
+import { WorldStateStore } from '../store/WorldStateStore.mjs';
 import { CampaignType } from '../store/enums/CampaignType.mjs';
 import { CharacterTier } from '../store/enums/CharacterTier.mjs';
 import { EntryKind } from '../store/enums/EntryKind.mjs';
@@ -68,6 +71,7 @@ export class CampaignGeneratorService {
     DayExtractPattern: /^(?:day\s+)?(\d+)$/i,
     AnySlotValue: 'any',
     KnownCastIdPrefix: 'known-',
+    NormalizedNameKeyPrefix: 'name:',
     BoolYes: 'yes',
     BoolTrue: 'true',
     SecretPremisePrefix: 'Secret premise (GM / player-only — do NOT reveal through NPCs unless revealed in play): ',
@@ -85,6 +89,7 @@ export class CampaignGeneratorService {
       KnowledgeDomains: 'knowledge_domains',
       SpeechExample: 'speech_example',
       Lorebook: 'lorebook',
+      Relationship: 'relationship',
       Value: 'value',
       ForcedRelation: 'forced_relation',
       GroupSize: 'group_size',
@@ -108,6 +113,9 @@ export class CampaignGeneratorService {
     Attr: Object.freeze({
       Kind: 'kind',
       About: 'about',
+      To: 'to',
+      Temperature: 'temperature',
+      Visibility: 'visibility',
       Label: 'label',
       Weight: 'weight',
       Min: 'min',
@@ -404,7 +412,7 @@ export class CampaignGeneratorService {
 
   /**
    * @param {{scenario: object, player?: object | null, existingCast?: ReadonlyArray<object>, concept?: string, tier?: string, modelOverride?: string | null, signal?: AbortSignal | null}} [options]
-   * @returns {Promise<Readonly<{name: string, slug: string, aliases: ReadonlyArray<string>, knowledgeDomains: ReadonlyArray<string>, tier: string, card: Readonly<object>, lorebookEntries: ReadonlyArray<Readonly<{kind: string, about: string | null, text: string}>>}>>}
+   * @returns {Promise<Readonly<{name: string, slug: string, aliases: ReadonlyArray<string>, knowledgeDomains: ReadonlyArray<string>, tier: string, card: Readonly<object>, lorebookEntries: ReadonlyArray<Readonly<{kind: string, about: string | null, text: string}>>, presetRelationships: ReadonlyArray<Readonly<object>>}>>}
    * @throws {TypeError | RangeError | Error}
    */
   async generateCharacter(options = {}) {
@@ -439,7 +447,8 @@ export class CampaignGeneratorService {
       '<knowledge_domains>optional comma-separated lowercase specialist domains (e.g. arcane, nobility, military)</knowledge_domains>',
       '<speech_example>Optional example line of dialogue</speech_example>',
       CampaignGeneratorService.#CardTagGuide,
-      `Emit optional <lorebook kind="..." about="...">single-line fact <= 500 chars</lorebook> tags. Valid kinds: ${allowedLoreKinds}. Include about="..." when kind="relationship" (required) or optionally when kind="knowledge"; omit about for all other kinds.`,
+      `Emit optional <lorebook kind="..." about="...">single-line fact <= 500 chars</lorebook> tags. Valid kinds: ${allowedLoreKinds}. Optionally include about="..." when kind="knowledge"; omit about for all other kinds.`,
+      `<relationship to="Target Name" temperature="optional present tension" visibility="hidden|public">durable bond summary <= ${WorldStateStore.Settings.MaxBondLength} chars</relationship>`,
     ].join(settings.Newline);
 
     const userSections = this.#buildContextSections({ scenario, player, cast: existingCast });
@@ -1505,7 +1514,7 @@ export class CampaignGeneratorService {
 
   /**
    * @param {{rawReply: string, fallbackName: string, defaultName: string, fallbackSlug: string, takenSlugs: Set<string>, allowLorebook: boolean, knownCast: ReadonlyArray<{id: string, name: string, slug: string, aliases: ReadonlyArray<string>}>}} options
-   * @returns {Readonly<{name: string, slug: string, aliases: ReadonlyArray<string>, knowledgeDomains: ReadonlyArray<string>, card: Readonly<object>, lorebookEntries: ReadonlyArray<Readonly<{kind: string, about: string | null, text: string}>>}> | null}
+   * @returns {Readonly<{name: string, slug: string, aliases: ReadonlyArray<string>, knowledgeDomains: ReadonlyArray<string>, card: Readonly<object>, lorebookEntries: ReadonlyArray<Readonly<{kind: string, about: string | null, text: string}>>, presetRelationships: ReadonlyArray<Readonly<object>>}> | null}
    */
   #parseCharacterProfile({
     rawReply,
@@ -1617,13 +1626,46 @@ export class CampaignGeneratorService {
     const presetRelationships = [];
     if (allowLorebook) {
       const ruleSettings = CardEntryRules.Settings;
+      const wsSettings = WorldStateStore.Settings;
       const validKinds = new Set(ruleSettings.RoundKinds);
       let hasStatus = false;
-      const seenRelEntries = [];
+      const seenRelKeys = new Set();
       const seenEntryKeys = new Set();
 
+      for (const relTag of TagReader.read(rawReply, settings.Tag.Relationship)) {
+        const cleanTo = this.#sanitizeText(relTag.attributes[settings.Attr.To], wsSettings.MaxLabelLength);
+        const normalizedTarget = CharacterTemplate.normalizePresetTarget(cleanTo);
+        if (cleanTo.length === settings.Zero || normalizedTarget === null) {
+          continue;
+        }
+        const cleanBond = this.#sanitizeText(relTag.body, wsSettings.MaxBondLength);
+        if (cleanBond.length === settings.Zero) {
+          continue;
+        }
+        const cleanTemperature = this.#sanitizeText(
+          relTag.attributes[settings.Attr.Temperature],
+          wsSettings.MaxTemperatureLength,
+        );
+        const rawVisibility = typeof relTag.attributes[settings.Attr.Visibility] === settings.StringType
+          ? relTag.attributes[settings.Attr.Visibility].trim().toLowerCase()
+          : settings.EmptyText;
+        const visibility = WorldStateVisibility.isValid(rawVisibility)
+          ? rawVisibility
+          : WorldStateVisibility.Hidden;
+        this.#tryAppendPresetRelationship({
+          toLabel: cleanTo,
+          normalizedTarget,
+          bond: cleanBond,
+          temperature: cleanTemperature,
+          visibility,
+          knownCast,
+          seenRelKeys,
+          presetRelationships,
+        });
+      }
+
       for (const loreTag of TagReader.read(rawReply, settings.Tag.Lorebook)) {
-        const rawKind = typeof loreTag.attributes[settings.Attr.Kind] === 'string'
+        const rawKind = typeof loreTag.attributes[settings.Attr.Kind] === settings.StringType
           ? loreTag.attributes[settings.Attr.Kind].trim().toLowerCase()
           : settings.EmptyText;
         const isLegacyRelationship = rawKind === EntryKind.Relationship;
@@ -1631,7 +1673,7 @@ export class CampaignGeneratorService {
           continue;
         }
         const cleanText = this.#sanitizeText(loreTag.body, ruleSettings.MaxTextLength);
-        if (cleanText.length === 0) {
+        if (cleanText.length === settings.Zero) {
           continue;
         }
         if (CardEntryRules.findLineProblem(cleanText, ruleSettings.TextField, ruleSettings.MaxTextLength) !== null) {
@@ -1640,32 +1682,28 @@ export class CampaignGeneratorService {
 
         let cleanAbout = null;
         if (isLegacyRelationship) {
-          const rawAbout = typeof loreTag.attributes[settings.Attr.About] === 'string'
+          const rawAbout = typeof loreTag.attributes[settings.Attr.About] === settings.StringType
             ? loreTag.attributes[settings.Attr.About]
             : settings.EmptyText;
           cleanAbout = this.#sanitizeText(rawAbout, ruleSettings.MaxAboutLength);
-          if (cleanAbout.length === 0 || CardEntryRules.findAboutProblem(cleanAbout) !== null) {
+          const normalizedAbout = CharacterTemplate.normalizePresetTarget(cleanAbout);
+          if (
+            cleanAbout.length === settings.Zero ||
+            normalizedAbout === null ||
+            CardEntryRules.findAboutProblem(cleanAbout) !== null
+          ) {
             continue;
           }
-          const linked = CardEntryRules.findLinked(knownCast, cleanAbout);
-          const candidate = {
-            aboutName: cleanAbout,
-            aboutCharacterId: linked !== null ? linked.id : null,
-            linked,
-          };
-          if (seenRelEntries.some((existing) => CardEntryRules.samePerson(candidate, existing))) {
-            continue;
-          }
-          seenRelEntries.push(candidate);
-          presetRelationships.push(Object.freeze({
+          this.#tryAppendPresetRelationship({
             toLabel: cleanAbout,
+            normalizedTarget: normalizedAbout,
             bond: cleanText,
             temperature: settings.EmptyText,
             visibility: WorldStateVisibility.Hidden,
-            pinned: true,
-            facets: Object.freeze([]),
-            milestones: Object.freeze([]),
-          }));
+            knownCast,
+            seenRelKeys,
+            presetRelationships,
+          });
           continue;
         } else if (rawKind === EntryKind.Knowledge) {
           const rawAbout = typeof loreTag.attributes[settings.Attr.About] === settings.StringType
@@ -1709,6 +1747,41 @@ export class CampaignGeneratorService {
       lorebookEntries: Object.freeze(lorebookEntries),
       presetRelationships: Object.freeze(presetRelationships),
     });
+  }
+
+  /**
+   * @param {{toLabel: string, normalizedTarget: string, bond: string, temperature: string, visibility: string, knownCast: ReadonlyArray<object>, seenRelKeys: Set<string>, presetRelationships: Array<object>}} params
+   * @returns {boolean}
+   */
+  #tryAppendPresetRelationship({
+    toLabel,
+    normalizedTarget,
+    bond,
+    temperature,
+    visibility,
+    knownCast,
+    seenRelKeys,
+    presetRelationships,
+  }) {
+    const settings = CampaignGeneratorService.Settings;
+    const entity = WorldStateEntityResolver.resolveEntity(toLabel, { characters: knownCast });
+    const pairKey = `${entity.kind}${WorldStateStore.Settings.Colon}${entity.ref}`;
+    const nameKey = `${settings.NormalizedNameKeyPrefix}${normalizedTarget}`;
+    if (seenRelKeys.has(pairKey) || seenRelKeys.has(nameKey)) {
+      return false;
+    }
+    seenRelKeys.add(pairKey);
+    seenRelKeys.add(nameKey);
+    presetRelationships.push(Object.freeze({
+      toLabel,
+      bond,
+      temperature,
+      visibility,
+      pinned: true,
+      facets: Object.freeze([]),
+      milestones: Object.freeze([]),
+    }));
+    return true;
   }
 
   /**

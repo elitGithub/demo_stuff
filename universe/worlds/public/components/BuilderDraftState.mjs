@@ -266,6 +266,64 @@ export class BuilderDraftState {
     Object.freeze({ value: 'other', label: 'Other' }),
   ]);
 
+  static RelationshipFacetKind = Object.freeze({
+    Likes: 'likes',
+    Loves: 'loves',
+    Desires: 'desires',
+    Trusts: 'trusts',
+    Respects: 'respects',
+    Protects: 'protects',
+    Distrusts: 'distrusts',
+    Resents: 'resents',
+    Hates: 'hates',
+    Fears: 'fears',
+  });
+
+  static RelationshipFacetKinds = Object.freeze([
+    Object.freeze({ value: BuilderDraftState.RelationshipFacetKind.Likes, label: 'Likes' }),
+    Object.freeze({ value: BuilderDraftState.RelationshipFacetKind.Loves, label: 'Loves' }),
+    Object.freeze({ value: BuilderDraftState.RelationshipFacetKind.Desires, label: 'Desires' }),
+    Object.freeze({ value: BuilderDraftState.RelationshipFacetKind.Trusts, label: 'Trusts' }),
+    Object.freeze({ value: BuilderDraftState.RelationshipFacetKind.Respects, label: 'Respects' }),
+    Object.freeze({ value: BuilderDraftState.RelationshipFacetKind.Protects, label: 'Protects' }),
+    Object.freeze({ value: BuilderDraftState.RelationshipFacetKind.Distrusts, label: 'Distrusts' }),
+    Object.freeze({ value: BuilderDraftState.RelationshipFacetKind.Resents, label: 'Resents' }),
+    Object.freeze({ value: BuilderDraftState.RelationshipFacetKind.Hates, label: 'Hates' }),
+    Object.freeze({ value: BuilderDraftState.RelationshipFacetKind.Fears, label: 'Fears' }),
+  ]);
+
+  static RelationshipFacetStrength = Object.freeze({
+    Faint: 'faint',
+    Steady: 'steady',
+    Deep: 'deep',
+  });
+
+  static RelationshipFacetStrengths = Object.freeze([
+    Object.freeze({ value: BuilderDraftState.RelationshipFacetStrength.Faint, label: 'Faint' }),
+    Object.freeze({ value: BuilderDraftState.RelationshipFacetStrength.Steady, label: 'Steady' }),
+    Object.freeze({ value: BuilderDraftState.RelationshipFacetStrength.Deep, label: 'Deep' }),
+  ]);
+
+  static RelationshipMilestoneWeight = Object.freeze({
+    Core: 'core',
+    Notable: 'notable',
+  });
+
+  static RelationshipMilestoneWeights = Object.freeze([
+    Object.freeze({ value: BuilderDraftState.RelationshipMilestoneWeight.Core, label: 'Core' }),
+    Object.freeze({ value: BuilderDraftState.RelationshipMilestoneWeight.Notable, label: 'Notable' }),
+  ]);
+
+  static RelationshipVisibility = Object.freeze({
+    Hidden: 'hidden',
+    Public: 'public',
+  });
+
+  static RelationshipVisibilities = Object.freeze([
+    Object.freeze({ value: BuilderDraftState.RelationshipVisibility.Hidden, label: 'Hidden' }),
+    Object.freeze({ value: BuilderDraftState.RelationshipVisibility.Public, label: 'Public' }),
+  ]);
+
   static CardGroups = Object.freeze([
     Object.freeze({
       key: 'appearance',
@@ -404,6 +462,11 @@ export class BuilderDraftState {
     MaxLorebookEntries: 40,
     MaxLorebookTextLength: 500,
     MaxLorebookAboutLength: 60,
+    MaxPresetToLabelLength: 200,
+    MaxPresetBondLength: 600,
+    MaxPresetTemperatureLength: 600,
+    MaxPresetFacetTextLength: 400,
+    MaxPresetMilestoneSummaryLength: 600,
     MaxGlossaryTermLength: 120,
     MaxGlossaryAliases: 20,
     MaxGlossaryDefinitionLength: GlossaryTab.Limits.MaxDefinitionLength,
@@ -443,6 +506,21 @@ export class BuilderDraftState {
     SceneSetting: new Set(Object.values(BuilderDraftState.SceneSetting)),
     BusyLevel: new Set(BuilderDraftState.BusyLevels.map((level) => level.key)),
     LorebookKind: new Set(BuilderDraftState.LorebookKinds.map((entry) => entry.value)),
+    RelationshipFacetKind: new Set(BuilderDraftState.RelationshipFacetKinds.map((entry) => entry.value)),
+    RelationshipFacetStrength: new Set(BuilderDraftState.RelationshipFacetStrengths.map((entry) => entry.value)),
+    RelationshipMilestoneWeight: new Set(BuilderDraftState.RelationshipMilestoneWeights.map((entry) => entry.value)),
+    RelationshipVisibility: new Set(BuilderDraftState.RelationshipVisibilities.map((entry) => entry.value)),
+    AllowedPresetKeys: new Set(['toLabel', 'bond', 'temperature', 'visibility', 'pinned', 'facets', 'milestones']),
+    AllowedPresetFacetKeys: new Set(['kind', 'text', 'strength', 'visibility', 'pinned']),
+    AllowedPresetMilestoneKeys: new Set([
+      'summary',
+      'weight',
+      'day',
+      'sceneNumber',
+      'turnSeq',
+      'visibility',
+      'pinned',
+    ]),
     ModelSlot: new Set(BuilderDraftState.ModelSlots.map((slot) => slot.key)),
   });
 
@@ -460,6 +538,10 @@ export class BuilderDraftState {
     Hyphen: '-',
     Comma: ',',
     CommaSpace: ', ',
+    NormalForm: 'NFC',
+    PlainApostrophe: "'",
+    FirstCapture: '$1',
+    BareArticle: 'the',
     DefaultAvatarToken: 'slate',
     DefaultPlayerSlug: 'player-character',
     DefaultCastSlug: 'character',
@@ -483,6 +565,14 @@ export class BuilderDraftState {
       NulChar: /\0/,
       SceneFactKeyForbidden: /[\p{Cc}<>:]/u,
       NameChar: /[\p{L}\p{N}]/u,
+      NonNameToken: /[^\p{L}\p{M}\p{N}]+/gu,
+      StrippedMarks: /[“”"*`#]/g,
+      HonorificSuffix: /[-‐‑‒–—−－](?:san|kun|chan|sama)(?![\p{L}\p{N}])/gu,
+      Apostrophes: /[’‘´ʼ]/g,
+      FullStops: /\./g,
+      Whitespace: /\s+/g,
+      WrappingQuotes: /^'\s*(.*?)\s*'$/,
+      LeadingThe: /^the /,
       LineBreak: /\r?\n/,
       SpeakerMarkerLine: /^[ \t]*@([^:\r\n]*):(.*)$/,
     }),
@@ -520,6 +610,38 @@ export class BuilderDraftState {
       LorebookAboutNeedsName: 'About character must contain at least one letter or number.',
       LorebookDuplicateRelationship: 'Only one relationship lorebook entry per target is allowed per character.',
       LorebookDuplicateStatus: 'Only one status lorebook entry is allowed per character.',
+      PresetMemberInvalid: 'Cast member must be a plain object.',
+      PresetRelationshipsInvalid: 'Preset relationships must be an array.',
+      PresetInvalid: 'Preset relationship must be a plain object.',
+      PresetFacetInvalid: 'Preset relationship facet must be a plain object.',
+      PresetMilestoneInvalid: 'Preset relationship milestone must be a plain object.',
+      PresetSymbolsInvalid: 'Preset relationship objects must not contain symbol keys.',
+      PresetUnknownKeyPrefix: 'Unsupported preset relationship field: ',
+      PresetIndexType: 'Preset relationship index must be an integer.',
+      PresetIndexRange: 'Preset relationship index is out of bounds.',
+      PresetToLabelRequired: 'Preset relationship target is required.',
+      PresetToLabelInvalid: `Preset relationship target must be a single line (<= ${BuilderDraftState.Limits.MaxPresetToLabelLength} chars) without <, >, or control characters.`,
+      PresetToLabelNeedsName: 'Preset relationship target must contain at least one letter or number.',
+      PresetDuplicateTarget: 'Only one preset relationship per target is allowed per character.',
+      PresetPinnedInvalid: 'Preset relationship pinned flag must be a boolean.',
+      PresetBondRequired: 'Preset relationship bond is required.',
+      PresetBondInvalid: `Preset relationship bond must be a single line (<= ${BuilderDraftState.Limits.MaxPresetBondLength} chars) without <, >, or control characters.`,
+      PresetTemperatureInvalid: `Preset relationship temperature must be a single line (<= ${BuilderDraftState.Limits.MaxPresetTemperatureLength} chars) without <, >, or control characters.`,
+      PresetVisibilityInvalid: 'Preset relationship visibility must be hidden or public.',
+      PresetFacetsInvalid: 'Preset relationship facets must be an array.',
+      PresetFacetKindInvalid: 'Preset relationship facet kind is invalid.',
+      PresetFacetTextRequired: 'Preset relationship facet text is required.',
+      PresetFacetTextInvalid: `Preset relationship facet text must be a single line (<= ${BuilderDraftState.Limits.MaxPresetFacetTextLength} chars) without <, >, or control characters.`,
+      PresetFacetStrengthInvalid: 'Preset relationship facet strength is invalid.',
+      PresetFacetVisibilityInvalid: 'Preset relationship facet visibility must be hidden or public.',
+      PresetMilestonesInvalid: 'Preset relationship milestones must be an array.',
+      PresetMilestoneSummaryRequired: 'Preset relationship milestone summary is required.',
+      PresetMilestoneSummaryInvalid: `Preset relationship milestone summary must be a single line (<= ${BuilderDraftState.Limits.MaxPresetMilestoneSummaryLength} chars) without <, >, or control characters.`,
+      PresetMilestoneWeightInvalid: 'Preset relationship milestone weight must be core or notable.',
+      PresetMilestoneVisibilityInvalid: 'Preset relationship milestone visibility must be hidden or public.',
+      PresetMilestoneDayInvalid: 'Preset relationship milestone day must be an integer >= 1.',
+      PresetMilestoneSceneInvalid: 'Preset relationship milestone scene number must be an integer >= 1.',
+      PresetMilestoneTurnInvalid: 'Preset relationship milestone turn number must be an integer >= 0.',
       GroupMinInvalid: `Group size min must be an integer from ${BuilderDraftState.Limits.MinGroupSize} to ${BuilderDraftState.Limits.MaxGroupSize}.`,
       GroupMaxInvalid: `Group size max must be an integer from group size min to ${BuilderDraftState.Limits.MaxGroupSize}.`,
       ForcedRelationInvalid: `Forced relation must be <= ${BuilderDraftState.Limits.MaxForcedRelationLength} chars without <, >, or control characters.`,
@@ -652,6 +774,7 @@ export class BuilderDraftState {
     if (!isPlayer) {
       base.present = true;
       base.lorebookEntries = [];
+      base.presetRelationships = [];
     }
     return base;
   }
@@ -1140,6 +1263,7 @@ export class BuilderDraftState {
         present: Boolean(member.present),
         card: BuilderDraftState.buildCardPayload(member.card, member.speechExamples),
         lorebookEntries: BuilderDraftState.mapLorebookEntries(member.lorebookEntries),
+        presetRelationships: BuilderDraftState.mapPresetRelationships(member.presetRelationships),
       }));
   }
 
@@ -2064,6 +2188,7 @@ export class BuilderDraftState {
             text: typeof entry.text === cfg.ValueType.String ? entry.text : cfg.Empty,
           }))
         : [];
+      base.presetRelationships = BuilderDraftState.normalizePresetRelationships(rawCharacter.presetRelationships);
     }
     return base;
   }
@@ -2111,6 +2236,301 @@ export class BuilderDraftState {
         text: entry.text,
       };
     });
+  }
+
+  /**
+   * @param {unknown} rawList
+   * @returns {Array<Record<string, unknown>>}
+   */
+  static normalizePresetRelationships(rawList) {
+    return BuilderDraftState.#mapPresetList(rawList, false);
+  }
+
+  /**
+   * @param {unknown} presets
+   * @returns {Array<Record<string, unknown>>}
+   */
+  static mapPresetRelationships(presets) {
+    return BuilderDraftState.#mapPresetList(presets, true);
+  }
+
+  /**
+   * @param {Record<string, unknown>} member
+   * @param {Record<string, unknown>} [preset]
+   * @returns {Record<string, unknown>}
+   * @throws {TypeError}
+   */
+  static addPresetRelationship(member, preset = {}) {
+    const list = BuilderDraftState.#assertPresetMember(member);
+    BuilderDraftState.#assertPresetPatch(preset);
+    const normalized = BuilderDraftState.#normalizeSinglePresetRelationship(preset);
+    list.push(normalized);
+    return normalized;
+  }
+
+  /**
+   * @param {Record<string, unknown>} member
+   * @param {number} index
+   * @param {Record<string, unknown>} patch
+   * @returns {Record<string, unknown>}
+   * @throws {TypeError | RangeError}
+   */
+  static updatePresetRelationship(member, index, patch) {
+    const list = BuilderDraftState.#assertPresetMember(member);
+    BuilderDraftState.#assertPresetIndex(list, index);
+    BuilderDraftState.#assertPresetPatch(patch);
+    const updated = BuilderDraftState.#normalizeSinglePresetRelationship({
+      ...list[index],
+      ...patch,
+    });
+    list[index] = updated;
+    return updated;
+  }
+
+  /**
+   * @param {Record<string, unknown>} member
+   * @param {number} index
+   * @returns {Record<string, unknown>}
+   * @throws {TypeError | RangeError}
+   */
+  static removePresetRelationship(member, index) {
+    const limits = BuilderDraftState.Limits;
+    const list = BuilderDraftState.#assertPresetMember(member);
+    BuilderDraftState.#assertPresetIndex(list, index);
+    const [removed] = list.splice(index, limits.One);
+    return removed;
+  }
+
+  /**
+   * @param {unknown} value
+   * @returns {boolean}
+   */
+  static #isRecord(value) {
+    if (value === null || typeof value !== BuilderDraftState.#Settings.ValueType.Object || Array.isArray(value)) {
+      return false;
+    }
+    const proto = Object.getPrototypeOf(value);
+    return proto === Object.prototype || proto === null;
+  }
+
+  /**
+   * @param {unknown} value
+   * @param {Set<string>} allowedSet
+   * @param {string} invalidMessage
+   * @returns {void}
+   * @throws {TypeError}
+   */
+  static #assertPlainAllowedObject(value, allowedSet, invalidMessage) {
+    const cfg = BuilderDraftState.#Settings;
+    const limits = BuilderDraftState.Limits;
+    if (!BuilderDraftState.#isRecord(value)) {
+      throw new TypeError(invalidMessage);
+    }
+    if (Object.getOwnPropertySymbols(value).length > limits.Zero) {
+      throw new TypeError(cfg.Errors.PresetSymbolsInvalid);
+    }
+    for (const key of Object.keys(value)) {
+      if (!allowedSet.has(key)) {
+        throw new TypeError(`${cfg.Errors.PresetUnknownKeyPrefix}${key}`);
+      }
+    }
+    if (value.pinned !== undefined && typeof value.pinned !== cfg.ValueType.Boolean) {
+      throw new TypeError(cfg.Errors.PresetPinnedInvalid);
+    }
+  }
+
+  /**
+   * @param {unknown} rawPreset
+   * @returns {void}
+   * @throws {TypeError}
+   */
+  static #assertPresetPatch(rawPreset) {
+    const cfg = BuilderDraftState.#Settings;
+    const sets = BuilderDraftState.#Sets;
+    BuilderDraftState.#assertPlainAllowedObject(rawPreset, sets.AllowedPresetKeys, cfg.Errors.PresetInvalid);
+    if (rawPreset.facets !== undefined) {
+      if (!Array.isArray(rawPreset.facets)) {
+        throw new TypeError(cfg.Errors.PresetFacetsInvalid);
+      }
+      for (const facet of rawPreset.facets) {
+        BuilderDraftState.#assertPlainAllowedObject(facet, sets.AllowedPresetFacetKeys, cfg.Errors.PresetFacetInvalid);
+      }
+    }
+    if (rawPreset.milestones !== undefined) {
+      if (!Array.isArray(rawPreset.milestones)) {
+        throw new TypeError(cfg.Errors.PresetMilestonesInvalid);
+      }
+      for (const milestone of rawPreset.milestones) {
+        BuilderDraftState.#assertPlainAllowedObject(
+          milestone,
+          sets.AllowedPresetMilestoneKeys,
+          cfg.Errors.PresetMilestoneInvalid,
+        );
+      }
+    }
+  }
+
+  /**
+   * @param {unknown} member
+   * @returns {Array<Record<string, unknown>>}
+   * @throws {TypeError}
+   */
+  static #assertPresetMember(member) {
+    if (!BuilderDraftState.#isRecord(member)) {
+      throw new TypeError(BuilderDraftState.#Settings.Errors.PresetMemberInvalid);
+    }
+    if (!Array.isArray(member.presetRelationships)) {
+      member.presetRelationships = [];
+    }
+    return member.presetRelationships;
+  }
+
+  /**
+   * @param {Array<Record<string, unknown>>} list
+   * @param {unknown} index
+   * @returns {void}
+   * @throws {TypeError | RangeError}
+   */
+  static #assertPresetIndex(list, index) {
+    const cfg = BuilderDraftState.#Settings;
+    const limits = BuilderDraftState.Limits;
+    if (typeof index !== cfg.ValueType.Number || !Number.isInteger(index)) {
+      throw new TypeError(cfg.Errors.PresetIndexType);
+    }
+    if (index < limits.Zero || index >= list.length) {
+      throw new RangeError(cfg.Errors.PresetIndexRange);
+    }
+  }
+
+  /**
+   * @param {unknown} rawList
+   * @param {boolean} trim
+   * @returns {Array<Record<string, unknown>>}
+   */
+  static #mapPresetList(rawList, trim) {
+    if (!Array.isArray(rawList)) {
+      return [];
+    }
+    return rawList
+      .filter((entry) => BuilderDraftState.#isRecord(entry))
+      .map((entry) => BuilderDraftState.#normalizeSinglePresetRelationship(entry, { trim }));
+  }
+
+  /**
+   * @param {unknown} rawPreset
+   * @param {{trim?: boolean}} [options]
+   * @returns {Record<string, unknown>}
+   */
+  static #normalizeSinglePresetRelationship(rawPreset, { trim = false } = {}) {
+    const cfg = BuilderDraftState.#Settings;
+    const sets = BuilderDraftState.#Sets;
+    const limits = BuilderDraftState.Limits;
+    const presetObj = BuilderDraftState.#isRecord(rawPreset) ? rawPreset : {};
+    /**
+     * @param {unknown} rawValue
+     * @returns {string}
+     */
+    const readText = (rawValue) => {
+      if (typeof rawValue !== cfg.ValueType.String) {
+        return cfg.Empty;
+      }
+      return trim ? rawValue.trim() : rawValue;
+    };
+    const pinned = typeof presetObj.pinned === cfg.ValueType.Boolean ? presetObj.pinned : true;
+    const visibility = sets.RelationshipVisibility.has(presetObj.visibility)
+      ? presetObj.visibility
+      : BuilderDraftState.RelationshipVisibility.Hidden;
+    const rawFacets = Array.isArray(presetObj.facets) ? presetObj.facets : [];
+    const facets = rawFacets
+      .filter((facet) => BuilderDraftState.#isRecord(facet))
+      .map((facet) => ({
+        kind: sets.RelationshipFacetKind.has(facet.kind)
+          ? facet.kind
+          : BuilderDraftState.RelationshipFacetKind.Likes,
+        text: readText(facet.text),
+        strength: sets.RelationshipFacetStrength.has(facet.strength)
+          ? facet.strength
+          : BuilderDraftState.RelationshipFacetStrength.Steady,
+        visibility: sets.RelationshipVisibility.has(facet.visibility)
+          ? facet.visibility
+          : BuilderDraftState.RelationshipVisibility.Hidden,
+        pinned: typeof facet.pinned === cfg.ValueType.Boolean ? facet.pinned : pinned,
+      }));
+    const rawMilestones = Array.isArray(presetObj.milestones) ? presetObj.milestones : [];
+    const milestones = rawMilestones
+      .filter((milestone) => BuilderDraftState.#isRecord(milestone))
+      .map((milestone) => ({
+        summary: readText(milestone.summary),
+        weight: sets.RelationshipMilestoneWeight.has(milestone.weight)
+          ? milestone.weight
+          : BuilderDraftState.RelationshipMilestoneWeight.Core,
+        day: Number.isInteger(milestone.day) && milestone.day >= limits.One ? milestone.day : null,
+        sceneNumber: Number.isInteger(milestone.sceneNumber) && milestone.sceneNumber >= limits.One
+          ? milestone.sceneNumber
+          : null,
+        turnSeq: Number.isInteger(milestone.turnSeq) && milestone.turnSeq >= limits.Zero ? milestone.turnSeq : null,
+        visibility: sets.RelationshipVisibility.has(milestone.visibility)
+          ? milestone.visibility
+          : BuilderDraftState.RelationshipVisibility.Hidden,
+        pinned: typeof milestone.pinned === cfg.ValueType.Boolean ? milestone.pinned : pinned,
+      }));
+    return {
+      toLabel: readText(presetObj.toLabel),
+      bond: readText(presetObj.bond),
+      temperature: readText(presetObj.temperature),
+      visibility,
+      pinned,
+      facets,
+      milestones,
+    };
+  }
+
+  /**
+   * @param {unknown} rawValue
+   * @param {{required: boolean, maxLength: number, requiredMessage?: string, invalidMessage: string}} rules
+   * @returns {string | null}
+   */
+  static #findSingleLineError(rawValue, { required, maxLength, requiredMessage = BuilderDraftState.#Settings.Empty, invalidMessage }) {
+    const cfg = BuilderDraftState.#Settings;
+    const limits = BuilderDraftState.Limits;
+    if (!required && (rawValue === undefined || rawValue === null)) {
+      return null;
+    }
+    if (typeof rawValue !== cfg.ValueType.String) {
+      return required ? requiredMessage : invalidMessage;
+    }
+    if (!rawValue.isWellFormed()) {
+      return invalidMessage;
+    }
+    const trimmed = rawValue.trim();
+    if (trimmed.length === limits.Zero) {
+      return required ? requiredMessage : null;
+    }
+    if (Array.from(trimmed).length > maxLength || cfg.Patterns.SingleLineForbidden.test(trimmed)) {
+      return invalidMessage;
+    }
+    return null;
+  }
+
+  /**
+   * @param {string} rawName
+   * @returns {string}
+   */
+  static #normalisePresetTarget(rawName) {
+    const cfg = BuilderDraftState.#Settings;
+    const normalized = rawName
+      .normalize(cfg.NormalForm)
+      .replace(cfg.Patterns.StrippedMarks, cfg.Empty)
+      .toLowerCase()
+      .replace(cfg.Patterns.HonorificSuffix, cfg.Empty)
+      .replace(cfg.Patterns.Apostrophes, cfg.PlainApostrophe)
+      .replace(cfg.Patterns.FullStops, cfg.Space)
+      .replace(cfg.Patterns.Whitespace, cfg.Space)
+      .trim()
+      .replace(cfg.Patterns.WrappingQuotes, cfg.FirstCapture)
+      .replace(cfg.Patterns.LeadingThe, cfg.Empty);
+    const bareLetters = normalized.replace(cfg.Patterns.NonNameToken, cfg.Empty);
+    return bareLetters === cfg.BareArticle ? cfg.Empty : normalized;
   }
 
   /**
@@ -2177,12 +2597,12 @@ export class BuilderDraftState {
       errors.push({ section, fieldId: aliasesFieldId, message: knowledgeDomainsCheck.error });
     }
 
+    const seenRelationshipTargets = new Set();
     if (!isPlayer && Array.isArray(character.lorebookEntries)) {
       if (character.lorebookEntries.length > limits.MaxLorebookEntries) {
         errors.push({ section, fieldId: loreFieldId, message: cfg.Errors.TooManyLorebook });
       }
       let hasStatus = false;
-      const seenRelationships = new Set();
       for (const entry of character.lorebookEntries) {
         if (!sets.LorebookKind.has(entry.kind)) {
           errors.push({ section, fieldId: loreFieldId, message: cfg.Errors.LorebookKindInvalid });
@@ -2213,16 +2633,16 @@ export class BuilderDraftState {
             errors.push({ section, fieldId: loreFieldId, message: cfg.Errors.LorebookAboutInvalid });
             break;
           }
-          if (!cfg.Patterns.NameChar.test(cleanAbout)) {
+          const normalizedAbout = BuilderDraftState.#normalisePresetTarget(cleanAbout);
+          if (!cfg.Patterns.NameChar.test(normalizedAbout)) {
             errors.push({ section, fieldId: loreFieldId, message: cfg.Errors.LorebookAboutNeedsName });
             break;
           }
-          const foldedAbout = cleanAbout.toLowerCase();
-          if (seenRelationships.has(foldedAbout)) {
+          if (seenRelationshipTargets.has(normalizedAbout)) {
             errors.push({ section, fieldId: loreFieldId, message: cfg.Errors.LorebookDuplicateRelationship });
             break;
           }
-          seenRelationships.add(foldedAbout);
+          seenRelationshipTargets.add(normalizedAbout);
         } else if (entry.kind === BuilderDraftState.LorebookKind.Knowledge) {
           const cleanAbout = typeof entry.about === cfg.ValueType.String ? entry.about.trim() : cfg.Empty;
           if (cleanAbout.length > limits.Zero) {
@@ -2244,6 +2664,161 @@ export class BuilderDraftState {
             break;
           }
           hasStatus = true;
+        }
+      }
+    }
+
+    if (!isPlayer && character.presetRelationships !== undefined) {
+      if (!Array.isArray(character.presetRelationships)) {
+        errors.push({ section, fieldId: loreFieldId, message: cfg.Errors.PresetRelationshipsInvalid });
+      } else {
+        let presetError = null;
+        for (const preset of character.presetRelationships) {
+          if (!BuilderDraftState.#isRecord(preset)) {
+            presetError = cfg.Errors.PresetInvalid;
+            break;
+          }
+          presetError =
+            BuilderDraftState.#findSingleLineError(preset.toLabel, {
+              required: true,
+              maxLength: limits.MaxPresetToLabelLength,
+              requiredMessage: cfg.Errors.PresetToLabelRequired,
+              invalidMessage: cfg.Errors.PresetToLabelInvalid,
+            }) ??
+            BuilderDraftState.#findSingleLineError(preset.bond, {
+              required: true,
+              maxLength: limits.MaxPresetBondLength,
+              requiredMessage: cfg.Errors.PresetBondRequired,
+              invalidMessage: cfg.Errors.PresetBondInvalid,
+            }) ??
+            BuilderDraftState.#findSingleLineError(preset.temperature, {
+              required: false,
+              maxLength: limits.MaxPresetTemperatureLength,
+              invalidMessage: cfg.Errors.PresetTemperatureInvalid,
+            });
+          if (presetError !== null) {
+            break;
+          }
+          const cleanToLabel = preset.toLabel.trim();
+          const normalizedTarget = BuilderDraftState.#normalisePresetTarget(cleanToLabel);
+          if (!cfg.Patterns.NameChar.test(normalizedTarget)) {
+            presetError = cfg.Errors.PresetToLabelNeedsName;
+            break;
+          }
+          if (seenRelationshipTargets.has(normalizedTarget)) {
+            presetError = cfg.Errors.PresetDuplicateTarget;
+            break;
+          }
+          seenRelationshipTargets.add(normalizedTarget);
+          if (preset.visibility !== undefined && !sets.RelationshipVisibility.has(preset.visibility)) {
+            presetError = cfg.Errors.PresetVisibilityInvalid;
+            break;
+          }
+          if (preset.pinned !== undefined && typeof preset.pinned !== cfg.ValueType.Boolean) {
+            presetError = cfg.Errors.PresetPinnedInvalid;
+            break;
+          }
+          if (preset.facets !== undefined) {
+            if (!Array.isArray(preset.facets)) {
+              presetError = cfg.Errors.PresetFacetsInvalid;
+              break;
+            }
+            for (const facet of preset.facets) {
+              if (!BuilderDraftState.#isRecord(facet) || !sets.RelationshipFacetKind.has(facet.kind)) {
+                presetError = cfg.Errors.PresetFacetKindInvalid;
+                break;
+              }
+              const facetTextError = BuilderDraftState.#findSingleLineError(facet.text, {
+                required: true,
+                maxLength: limits.MaxPresetFacetTextLength,
+                requiredMessage: cfg.Errors.PresetFacetTextRequired,
+                invalidMessage: cfg.Errors.PresetFacetTextInvalid,
+              });
+              if (facetTextError !== null) {
+                presetError = facetTextError;
+                break;
+              }
+              if (facet.strength !== undefined && !sets.RelationshipFacetStrength.has(facet.strength)) {
+                presetError = cfg.Errors.PresetFacetStrengthInvalid;
+                break;
+              }
+              if (facet.visibility !== undefined && !sets.RelationshipVisibility.has(facet.visibility)) {
+                presetError = cfg.Errors.PresetFacetVisibilityInvalid;
+                break;
+              }
+              if (facet.pinned !== undefined && typeof facet.pinned !== cfg.ValueType.Boolean) {
+                presetError = cfg.Errors.PresetPinnedInvalid;
+                break;
+              }
+            }
+            if (presetError !== null) {
+              break;
+            }
+          }
+          if (preset.milestones !== undefined) {
+            if (!Array.isArray(preset.milestones)) {
+              presetError = cfg.Errors.PresetMilestonesInvalid;
+              break;
+            }
+            for (const milestone of preset.milestones) {
+              if (!BuilderDraftState.#isRecord(milestone)) {
+                presetError = cfg.Errors.PresetMilestoneSummaryRequired;
+                break;
+              }
+              const summaryError = BuilderDraftState.#findSingleLineError(milestone.summary, {
+                required: true,
+                maxLength: limits.MaxPresetMilestoneSummaryLength,
+                requiredMessage: cfg.Errors.PresetMilestoneSummaryRequired,
+                invalidMessage: cfg.Errors.PresetMilestoneSummaryInvalid,
+              });
+              if (summaryError !== null) {
+                presetError = summaryError;
+                break;
+              }
+              if (milestone.weight !== undefined && !sets.RelationshipMilestoneWeight.has(milestone.weight)) {
+                presetError = cfg.Errors.PresetMilestoneWeightInvalid;
+                break;
+              }
+              if (milestone.visibility !== undefined && !sets.RelationshipVisibility.has(milestone.visibility)) {
+                presetError = cfg.Errors.PresetMilestoneVisibilityInvalid;
+                break;
+              }
+              if (milestone.pinned !== undefined && typeof milestone.pinned !== cfg.ValueType.Boolean) {
+                presetError = cfg.Errors.PresetPinnedInvalid;
+                break;
+              }
+              if (
+                milestone.day !== undefined &&
+                milestone.day !== null &&
+                (!Number.isInteger(milestone.day) || milestone.day < limits.One)
+              ) {
+                presetError = cfg.Errors.PresetMilestoneDayInvalid;
+                break;
+              }
+              if (
+                milestone.sceneNumber !== undefined &&
+                milestone.sceneNumber !== null &&
+                (!Number.isInteger(milestone.sceneNumber) || milestone.sceneNumber < limits.One)
+              ) {
+                presetError = cfg.Errors.PresetMilestoneSceneInvalid;
+                break;
+              }
+              if (
+                milestone.turnSeq !== undefined &&
+                milestone.turnSeq !== null &&
+                (!Number.isInteger(milestone.turnSeq) || milestone.turnSeq < limits.Zero)
+              ) {
+                presetError = cfg.Errors.PresetMilestoneTurnInvalid;
+                break;
+              }
+            }
+            if (presetError !== null) {
+              break;
+            }
+          }
+        }
+        if (presetError !== null) {
+          errors.push({ section, fieldId: loreFieldId, message: presetError });
         }
       }
     }
@@ -2287,6 +2862,7 @@ export class BuilderDraftState {
         : BuilderDraftState.Tier.Main;
       dto.present = Boolean(character.present);
       dto.lorebookEntries = BuilderDraftState.mapLorebookEntries(character.lorebookEntries);
+      dto.presetRelationships = BuilderDraftState.mapPresetRelationships(character.presetRelationships);
     }
     return dto;
   }

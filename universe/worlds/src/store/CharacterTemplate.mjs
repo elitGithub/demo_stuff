@@ -42,6 +42,9 @@ export class CharacterTemplate {
     FallbackPlayerSlug: 'player-character',
     FallbackCastSlug: 'character',
     NarratorSlug: ScribeAnswer.Settings.NarratorName,
+    BareArticle: 'the',
+    NameCharPattern: /[\p{L}\p{N}]/u,
+    NonNameTokenPattern: /[^\p{L}\p{M}\p{N}]+/gu,
     GlossaryForbiddenPattern: WorldTemplate.Settings.GlossaryForbiddenPattern,
     RoundKindSet: new Set(CardEntryRules.Settings.RoundKinds),
     AvatarTokens: Object.freeze([
@@ -149,6 +152,8 @@ export class CharacterTemplate {
       LorebookMaxPrefix: 'lorebookEntries must contain at most ',
       LorebookUnknownKind: 'lorebookEntries[].kind is not a supported character entry kind.',
       PresetRelationshipsArray: 'presetRelationships must be an array.',
+      PresetToLabelNeedsName: 'presetRelationships[].toLabel must contain at least one letter or number.',
+      PresetDuplicateTarget: 'presetRelationships must not contain duplicate targets.',
       UnsupportedSymbolKeysSuffix: ' must not contain symbol keys.',
     }),
   });
@@ -404,7 +409,9 @@ export class CharacterTemplate {
     if (!partial || raw.presetRelationships !== undefined || convertedPresets.length > settings.Zero) {
       const rawPresets = raw.presetRelationships === undefined ? [] : raw.presetRelationships;
       const validatedPresets = CharacterTemplate.validatePresetRelationships(rawPresets);
-      result.presetRelationships = Object.freeze([...validatedPresets, ...convertedPresets]);
+      const combinedPresets = [...validatedPresets, ...convertedPresets];
+      CharacterTemplate.#assertUniquePresetTargets(combinedPresets);
+      result.presetRelationships = Object.freeze(combinedPresets);
     }
 
     if (!partial) {
@@ -608,7 +615,43 @@ export class CharacterTemplate {
         milestones: Object.freeze(normalizedMilestones),
       }));
     }
+    CharacterTemplate.#assertUniquePresetTargets(normalized);
     return Object.freeze(normalized);
+  }
+
+  /**
+   * @param {string} rawLabel
+   * @returns {string | null}
+   * @throws {TypeError}
+   */
+  static normalizePresetTarget(rawLabel) {
+    const settings = CharacterTemplate.Settings;
+    const normalized = ScribeText.normaliseName(rawLabel);
+    const bareLetters = normalized.replace(settings.NonNameTokenPattern, settings.EmptyText);
+    if (bareLetters === settings.BareArticle || !settings.NameCharPattern.test(normalized)) {
+      return null;
+    }
+    return normalized;
+  }
+
+  /**
+   * @param {ReadonlyArray<{toLabel: string}>} presets
+   * @returns {void}
+   * @throws {RangeError}
+   */
+  static #assertUniquePresetTargets(presets) {
+    const settings = CharacterTemplate.Settings;
+    const seenTargets = new Set();
+    for (const preset of presets) {
+      const normalizedTarget = CharacterTemplate.normalizePresetTarget(preset.toLabel);
+      if (normalizedTarget === null) {
+        throw new RangeError(settings.Messages.PresetToLabelNeedsName);
+      }
+      if (seenTargets.has(normalizedTarget)) {
+        throw new RangeError(settings.Messages.PresetDuplicateTarget);
+      }
+      seenTargets.add(normalizedTarget);
+    }
   }
 
   /**

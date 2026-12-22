@@ -1046,6 +1046,11 @@ export class BuilderCharactersSection {
                     text: typeof entry.text === cfg.ValueType.String ? entry.text : cfg.Empty,
                   }));
               }
+              if (Array.isArray(generated?.presetRelationships)) {
+                member.presetRelationships = BuilderDraftState.normalizePresetRelationships(
+                  generated.presetRelationships,
+                );
+              }
               draft.cast.push(member);
               const newIndex = draft.cast.length - cfg.One;
               this.#expandedCastIndices.add(newIndex);
@@ -1716,6 +1721,9 @@ export class BuilderCharactersSection {
             text: typeof entry.text === cfg.ValueType.String ? entry.text : cfg.Empty,
           }))
         : [];
+      base.presetRelationships = BuilderDraftState.normalizePresetRelationships(
+        templateData?.presetRelationships,
+      );
     }
     return base;
   }
@@ -2035,6 +2043,11 @@ export class BuilderCharactersSection {
             }
             if (role === cfg.RoleCast && Array.isArray(character.lorebookEntries)) {
               payload.lorebookEntries = BuilderDraftState.mapLorebookEntries(character.lorebookEntries);
+            }
+            if (role === cfg.RoleCast && Array.isArray(character.presetRelationships)) {
+              payload.presetRelationships = BuilderDraftState.mapPresetRelationships(
+                character.presetRelationships,
+              );
             }
             await this.#api.createCharacterTemplate(payload, { signal: controller.signal });
             if (gen !== this.#generation || !this.#isOpenCheck()) {

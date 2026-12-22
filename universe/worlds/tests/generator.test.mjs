@@ -17,6 +17,7 @@ import { ReplyLength } from '../src/store/enums/ReplyLength.mjs';
 import { SceneType } from '../src/store/enums/SceneType.mjs';
 import { SpendStage } from '../src/store/enums/SpendStage.mjs';
 import { TimeOfDay } from '../src/store/enums/TimeOfDay.mjs';
+import { WorldStateVisibility } from '../src/store/enums/WorldStateVisibility.mjs';
 import { createFakeModelCatalog } from './support/createFakeModelCatalog.mjs';
 
 const GeneratorFixture = Object.freeze({
@@ -1445,5 +1446,91 @@ describe('CampaignGeneratorService', () => {
       scenario: { title: GeneratorFixture.TitleExpected, premise: GeneratorFixture.PremiseExpected },
     });
     assert.deepEqual(playerWithDomains.knowledgeDomains, [...suite.ExpectedDomainsPlayer]);
+  });
+
+  it('Task 2: emits <relationship> presetRelationships, updates prompt guidance, and deduplicates cross-tag targets', async () => {
+    const suite = Object.freeze({
+      Zero: 0,
+      One: 1,
+      Two: 2,
+      Three: 3,
+      Four: 4,
+      Five: 5,
+      EmptyText: '',
+      LegacyKindPromptToken: 'kind="relationship"',
+      NewRelPromptToken: '<relationship to="Target Name"',
+      TargetCorin: 'Corin Vale',
+      TargetAliasDiver: 'The Diver',
+      TargetSera: 'Sera Quill',
+      TargetJeanLuc: 'Jean-Luc',
+      TargetKoreanOne: '서준',
+      TargetKoreanTwo: '민호',
+      BondCorin: 'Trusted deckmate who pulled her from the surge.',
+      TempCorin: 'Terse after the missed signal flare.',
+      BondSera: 'Old debts from the harbor guild.',
+      BondJeanLuc: 'Shared watch duty on the outer pier.',
+      BondKoreanOne: 'Old trading contact from the eastern port.',
+      BondKoreanTwo: 'Rival helmsman from the autumn regatta.',
+      ReplyWithRelationshipTags: [
+        '<name>Vespera Reed</name>',
+        '<slug>vespera-reed</slug>',
+        '<personalitySummary>Sharp-eyed navigator.</personalitySummary>',
+        '<relationship to="Corin Vale" temperature="Terse after the missed signal flare." visibility="public">Trusted deckmate who pulled her from the surge.</relationship>',
+        '<relationship to="@Corin Vale">Duplicate via at-prefix must be dropped.</relationship>',
+        '<lorebook kind="relationship" about="The Diver">Legacy duplicate for Corin via alias must lose to relationship tag.</lorebook>',
+        '<relationship to="Sera Quill" visibility="not-a-vis">Old debts from the harbor guild.</relationship>',
+        '<relationship to="Jean-Luc">Shared watch duty on the outer pier.</relationship>',
+        '<relationship to="Jean Luc">Duplicate slug-equivalent target must be dropped.</relationship>',
+        '<relationship to="서준">Old trading contact from the eastern port.</relationship>',
+        '<relationship to="민호">Rival helmsman from the autumn regatta.</relationship>',
+        '<relationship to="   ">Missing target must be dropped.</relationship>',
+        '<relationship to="---">Punctuation-only target must be dropped.</relationship>',
+        '<relationship to="???-san">Honorific-only punctuation target must be dropped.</relationship>',
+        '<relationship to="The ...-san">Bare article plus punctuation target must be dropped.</relationship>',
+        '<relationship to="-san">Bare honorific target must be dropped.</relationship>',
+        '<lorebook kind="relationship" about="???">Punctuation-only legacy target must be dropped.</lorebook>',
+      ].join('\n'),
+    });
+
+    const { calls, service } = createHarness([suite.ReplyWithRelationshipTags]);
+    const generated = await service.generateCharacter({
+      scenario: { title: GeneratorFixture.TitleExpected, premise: GeneratorFixture.PremiseExpected },
+      player: {
+        name: suite.TargetCorin,
+        slug: GeneratorFixture.PlayerSlugExpected,
+        aliases: [suite.TargetAliasDiver],
+      },
+      existingCast: [],
+      tier: CharacterTier.Main,
+    });
+
+    const systemPrompt = calls[suite.Zero].payload.messages.find(
+      (msg) => msg.role === GeneratorFixture.RoleSystem,
+    ).content;
+    assert.equal(systemPrompt.includes(suite.LegacyKindPromptToken), false);
+    assert.equal(systemPrompt.includes(suite.NewRelPromptToken), true);
+
+    assert.equal(generated.lorebookEntries.length, suite.Zero);
+    assert.equal(generated.presetRelationships.length, suite.Five);
+    assert.equal(generated.presetRelationships[suite.Zero].toLabel, suite.TargetCorin);
+    assert.equal(generated.presetRelationships[suite.Zero].bond, suite.BondCorin);
+    assert.equal(generated.presetRelationships[suite.Zero].temperature, suite.TempCorin);
+    assert.equal(generated.presetRelationships[suite.Zero].visibility, WorldStateVisibility.Public);
+    assert.equal(generated.presetRelationships[suite.Zero].pinned, true);
+    assert.deepEqual(generated.presetRelationships[suite.Zero].facets, []);
+    assert.deepEqual(generated.presetRelationships[suite.Zero].milestones, []);
+
+    assert.equal(generated.presetRelationships[suite.One].toLabel, suite.TargetSera);
+    assert.equal(generated.presetRelationships[suite.One].bond, suite.BondSera);
+    assert.equal(generated.presetRelationships[suite.One].temperature, suite.EmptyText);
+    assert.equal(generated.presetRelationships[suite.One].visibility, WorldStateVisibility.Hidden);
+    assert.equal(generated.presetRelationships[suite.One].pinned, true);
+
+    assert.equal(generated.presetRelationships[suite.Two].toLabel, suite.TargetJeanLuc);
+    assert.equal(generated.presetRelationships[suite.Two].bond, suite.BondJeanLuc);
+    assert.equal(generated.presetRelationships[suite.Three].toLabel, suite.TargetKoreanOne);
+    assert.equal(generated.presetRelationships[suite.Three].bond, suite.BondKoreanOne);
+    assert.equal(generated.presetRelationships[suite.Four].toLabel, suite.TargetKoreanTwo);
+    assert.equal(generated.presetRelationships[suite.Four].bond, suite.BondKoreanTwo);
   });
 });

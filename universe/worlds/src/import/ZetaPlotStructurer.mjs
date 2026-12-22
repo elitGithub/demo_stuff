@@ -5,7 +5,10 @@ import { ScribeAnswer } from '../scribe/ScribeAnswer.mjs';
 import { AbortError } from '../store/AbortError.mjs';
 import { CardEntryRules } from '../store/CardEntryRules.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
+import { CharacterTemplate } from '../store/CharacterTemplate.mjs';
 import { SqliteStore } from '../store/SqliteStore.mjs';
+import { WorldStateEntityResolver } from '../store/WorldStateEntityResolver.mjs';
+import { WorldStateStore } from '../store/WorldStateStore.mjs';
 import { AvatarToken } from '../store/enums/AvatarToken.mjs';
 import { CampaignType } from '../store/enums/CampaignType.mjs';
 import { CharacterTier } from '../store/enums/CharacterTier.mjs';
@@ -49,6 +52,7 @@ export class ZetaPlotStructurer {
     DoubleNewline: '\n\n',
     Hyphen: '-',
     ColonSpace: ': ',
+    NormalizedNameKeyPrefix: 'name:',
     NoneLabel: '(none)',
     RoleSystem: 'system',
     RoleUser: 'user',
@@ -81,6 +85,7 @@ export class ZetaPlotStructurer {
       Unmapped: 'unmapped',
       Alias: 'alias',
       Lorebook: 'lorebook',
+      Relationship: 'relationship',
       NpcAdd: 'npc_add',
       SpeechExample: 'speech_example',
     }),
@@ -95,6 +100,9 @@ export class ZetaPlotStructurer {
       Always: 'always',
       Kind: 'kind',
       About: 'about',
+      To: 'to',
+      Temperature: 'temperature',
+      Visibility: 'visibility',
       Handle: 'handle',
       Name: 'name',
       Species: 'species',
@@ -150,7 +158,8 @@ export class ZetaPlotStructurer {
         'Emit <flag>...</flag> for contradictions or unusable instructions.',
       ]),
       LorebookGuidePrefix: 'For this non-player character, you may also emit <lorebook kind="..." about="...">single-line fact</lorebook> using kinds: ',
-      LorebookAboutRule: 'Set about="Target Name" when kind="relationship" (required) or optionally about="Topic or Person" when kind="knowledge"; omit about for all other kinds.',
+      LorebookAboutRule: 'Optionally set about="Topic or Person" when kind="knowledge"; omit about for all other kinds.',
+      RelationshipGuide: `<relationship to="Target Name" temperature="optional present tension" visibility="hidden|public">single-line durable bond summary (at most ${WorldStateStore.Settings.MaxBondLength} chars)</relationship>`,
       SoloNpcSystemHeader: 'You are extracting a Solo campaign opening encounter NPC from a Zeta character profile.',
       SoloNpcSystemTags: Object.freeze([
         '<npc_add handle="slug" name="Name" species="Species" gender="Gender" age="Age" role="Role" demeanor="Demeanor" status="Current status">Concise appearance summary (at most 600 chars)</npc_add>',
@@ -171,6 +180,11 @@ export class ZetaPlotStructurer {
       SlugLabel: 'SLUG: ',
       KnownPeopleLabel: 'KNOWN PEOPLE:\n',
       DescriptionLabel: 'RAW DESCRIPTION:\n',
+    }),
+    Fields: Object.freeze({
+      RelationshipTo: 'relationship target',
+      RelationshipBond: 'relationship bond',
+      RelationshipTemperature: 'relationship temperature',
     }),
     Messages: Object.freeze({
       ParsedPlotMustBeObject: 'parsedPlot must be a plain object.',
@@ -201,8 +215,13 @@ export class ZetaPlotStructurer {
       InvalidLorebookKindPrefix: 'Dropped lorebook entry for ',
       InvalidLorebookKindMiddle: ' with unsupported kind "',
       InvalidLorebookEntryPrefix: 'Dropped invalid lorebook entry for ',
+      InvalidRelationshipEntryPrefix: 'Dropped invalid relationship entry for ',
+      InvalidRelationshipVisibilityPrefix: 'Ignored invalid relationship visibility "',
+      InvalidRelationshipVisibilityMiddle: '" for ',
+      InvalidRelationshipVisibilitySuffix: '; kept hidden.',
       DuplicateStatusEntryPrefix: 'Dropped extra status lorebook entry for ',
       DuplicateRelationshipPrefix: 'Dropped duplicate relationship lorebook entry for ',
+      DuplicatePresetRelationshipPrefix: 'Dropped duplicate relationship entry for ',
       DuplicateRelationshipMiddle: ' about "',
       MissingNpcTagPrefix: 'LLM solo NPC structuring returned no valid <npc_add> for ',
       MissingNpcTagSuffix: '; kept deterministic NPC entry.',
@@ -533,6 +552,7 @@ export class ZetaPlotStructurer {
     if (allowLorebook) {
       systemLines.push(`${prompts.LorebookGuidePrefix}${CardEntryRules.Settings.RoundKinds.join(settings.CommaSpace)}`);
       systemLines.push(prompts.LorebookAboutRule);
+      systemLines.push(prompts.RelationshipGuide);
     }
 
     const userSections = [
@@ -745,6 +765,7 @@ export class ZetaPlotStructurer {
         card: ZetaPlotStructurer.#buildCardObject({ personalitySummary: member.description }, []),
         present: allPresent ? true : openingPresentSlugs.has(member.slug.trim().toLowerCase()),
         lorebookEntries: Object.freeze([]),
+        presetRelationships: Object.freeze([]),
       })));
       wizardPayload.glossary = Object.freeze([]);
     } else {
@@ -1161,15 +1182,78 @@ export class ZetaPlotStructurer {
       }
 
       const validRoundKinds = new Set(CardEntryRules.Settings.RoundKinds);
+      const wsSettings = WorldStateStore.Settings;
       const cast = [];
       for (const draft of castDrafts) {
         const lorebookEntries = [];
         const presetRelationships = [];
-        if (draft.rawReply.length > 0) {
+        if (draft.rawReply.length > settings.Zero) {
           let hasStatus = false;
-          const seenRelEntries = [];
+          const seenRelKeys = new Set();
+          for (const relTag of TagReader.read(draft.rawReply, settings.Tag.Relationship)) {
+            const rawTo = typeof relTag.attributes[settings.Attr.To] === settings.StringType
+              ? relTag.attributes[settings.Attr.To]
+              : settings.EmptyString;
+            const rawTemp = typeof relTag.attributes[settings.Attr.Temperature] === settings.StringType
+              ? relTag.attributes[settings.Attr.Temperature]
+              : settings.EmptyString;
+            let cleanTo;
+            let normalizedTarget;
+            let cleanBond;
+            let cleanTemperature = settings.EmptyString;
+            try {
+              cleanTo = CardEntryRules.checkLine(rawTo, settings.Fields.RelationshipTo, wsSettings.MaxLabelLength);
+              normalizedTarget = CharacterTemplate.normalizePresetTarget(cleanTo);
+              if (normalizedTarget === null) {
+                throw new RangeError(CardEntryRules.Settings.Messages.AboutNeedsName);
+              }
+              cleanBond = CardEntryRules.checkLine(
+                relTag.body,
+                settings.Fields.RelationshipBond,
+                wsSettings.MaxBondLength,
+              );
+              if (rawTemp.trim().length > settings.Zero) {
+                cleanTemperature = CardEntryRules.checkLine(
+                  rawTemp,
+                  settings.Fields.RelationshipTemperature,
+                  wsSettings.MaxTemperatureLength,
+                );
+              }
+            } catch (error) {
+              warnings.push(
+                `${messages.InvalidRelationshipEntryPrefix}${draft.member.name}${settings.ColonSpace}${error.message}`,
+              );
+              continue;
+            }
+            const rawVisibility = typeof relTag.attributes[settings.Attr.Visibility] === settings.StringType
+              ? relTag.attributes[settings.Attr.Visibility].trim().toLowerCase()
+              : settings.EmptyString;
+            let visibility = WorldStateVisibility.Hidden;
+            if (rawVisibility.length > settings.Zero) {
+              if (WorldStateVisibility.isValid(rawVisibility)) {
+                visibility = rawVisibility;
+              } else {
+                warnings.push(
+                  `${messages.InvalidRelationshipVisibilityPrefix}${rawVisibility}${messages.InvalidRelationshipVisibilityMiddle}${draft.member.name}${messages.InvalidRelationshipVisibilitySuffix}`,
+                );
+              }
+            }
+            ZetaPlotStructurer.#tryAppendPresetRelationship({
+              memberName: draft.member.name,
+              toLabel: cleanTo,
+              normalizedTarget,
+              bond: cleanBond,
+              temperature: cleanTemperature,
+              visibility,
+              duplicatePrefix: messages.DuplicatePresetRelationshipPrefix,
+              knownPeople,
+              seenRelKeys,
+              presetRelationships,
+              warnings,
+            });
+          }
           for (const loreTag of TagReader.read(draft.rawReply, settings.Tag.Lorebook)) {
-            const rawKind = typeof loreTag.attributes[settings.Attr.Kind] === 'string'
+            const rawKind = typeof loreTag.attributes[settings.Attr.Kind] === settings.StringType
               ? loreTag.attributes[settings.Attr.Kind].trim().toLowerCase()
               : settings.EmptyString;
             const isLegacyRelationship = rawKind === EntryKind.Relationship;
@@ -1180,13 +1264,14 @@ export class ZetaPlotStructurer {
               continue;
             }
             const rawAbout = (isLegacyRelationship || rawKind === EntryKind.Knowledge)
-              ? (typeof loreTag.attributes[settings.Attr.About] === 'string'
+              ? (typeof loreTag.attributes[settings.Attr.About] === settings.StringType
                 ? loreTag.attributes[settings.Attr.About]
                 : null)
               : null;
 
             let cleanText;
             let cleanAbout;
+            let normalizedLegacyTarget = null;
             try {
               cleanText = CardEntryRules.checkText(loreTag.body);
               if (isLegacyRelationship) {
@@ -1198,6 +1283,10 @@ export class ZetaPlotStructurer {
                   throw new RangeError(aboutProblem);
                 }
                 cleanAbout = rawAbout.trim();
+                normalizedLegacyTarget = CharacterTemplate.normalizePresetTarget(cleanAbout);
+                if (normalizedLegacyTarget === null) {
+                  throw new RangeError(CardEntryRules.Settings.Messages.AboutNeedsName);
+                }
               } else {
                 cleanAbout = CardEntryRules.checkAbout(rawKind, rawAbout);
               }
@@ -1217,28 +1306,19 @@ export class ZetaPlotStructurer {
             }
 
             if (isLegacyRelationship) {
-              const linked = CardEntryRules.findLinked(knownPeople, cleanAbout);
-              const candidate = {
-                aboutName: cleanAbout,
-                aboutCharacterId: linked !== null ? linked.id : null,
-                linked,
-              };
-              if (seenRelEntries.some((existing) => CardEntryRules.samePerson(candidate, existing))) {
-                warnings.push(
-                  `${messages.DuplicateRelationshipPrefix}${draft.member.name}${messages.DuplicateRelationshipMiddle}${cleanAbout}${messages.ClosingQuote}`,
-                );
-                continue;
-              }
-              seenRelEntries.push(candidate);
-              presetRelationships.push(Object.freeze({
+              ZetaPlotStructurer.#tryAppendPresetRelationship({
+                memberName: draft.member.name,
                 toLabel: cleanAbout,
+                normalizedTarget: normalizedLegacyTarget,
                 bond: cleanText,
                 temperature: settings.EmptyString,
                 visibility: WorldStateVisibility.Hidden,
-                pinned: true,
-                facets: Object.freeze([]),
-                milestones: Object.freeze([]),
-              }));
+                duplicatePrefix: messages.DuplicateRelationshipPrefix,
+                knownPeople,
+                seenRelKeys,
+                presetRelationships,
+                warnings,
+              });
               continue;
             }
 
@@ -1371,6 +1451,48 @@ export class ZetaPlotStructurer {
       wizardPayload: Object.freeze(nextPayload),
       warnings: Object.freeze(warnings),
     });
+  }
+
+  /**
+   * @param {{memberName: string, toLabel: string, normalizedTarget: string, bond: string, temperature: string, visibility: string, duplicatePrefix: string, knownPeople: ReadonlyArray<object>, seenRelKeys: Set<string>, presetRelationships: Array<object>, warnings: Array<string>}} params
+   * @returns {boolean}
+   */
+  static #tryAppendPresetRelationship({
+    memberName,
+    toLabel,
+    normalizedTarget,
+    bond,
+    temperature,
+    visibility,
+    duplicatePrefix,
+    knownPeople,
+    seenRelKeys,
+    presetRelationships,
+    warnings,
+  }) {
+    const settings = ZetaPlotStructurer.Settings;
+    const messages = settings.Messages;
+    const entity = WorldStateEntityResolver.resolveEntity(toLabel, { characters: knownPeople });
+    const pairKey = `${entity.kind}${WorldStateStore.Settings.Colon}${entity.ref}`;
+    const nameKey = `${settings.NormalizedNameKeyPrefix}${normalizedTarget}`;
+    if (seenRelKeys.has(pairKey) || seenRelKeys.has(nameKey)) {
+      warnings.push(
+        `${duplicatePrefix}${memberName}${messages.DuplicateRelationshipMiddle}${toLabel}${messages.ClosingQuote}`,
+      );
+      return false;
+    }
+    seenRelKeys.add(pairKey);
+    seenRelKeys.add(nameKey);
+    presetRelationships.push(Object.freeze({
+      toLabel,
+      bond,
+      temperature,
+      visibility,
+      pinned: true,
+      facets: Object.freeze([]),
+      milestones: Object.freeze([]),
+    }));
+    return true;
   }
 
   static {

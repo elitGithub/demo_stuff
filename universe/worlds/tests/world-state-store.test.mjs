@@ -1932,4 +1932,77 @@ describe(Rp37StoreSuite.SuiteName, () => {
       store.close();
     }
   });
+
+  it('Task 2 Fix Round 4: WorldStateEntityResolver.normalizeSlug preserves distinct non-Latin slugs and ASCII slug hygiene', () => {
+    const suite = Object.freeze({
+      KoreanOne: '서준',
+      KoreanTwo: '민호',
+      HyphenName: 'Jean-Luc',
+      SpacedName: 'Jean Luc',
+      ExpectedJeanLuc: 'jean-luc',
+      CafeDecomposed: 'Cafe\u0301',
+      CafeComposed: 'Café',
+      ElodieDecomposed: 'E\u0301lodie',
+      ElodieComposed: 'Élodie',
+      DevanagariOne: 'राम',
+      DevanagariTwo: 'रीम',
+      BareCombiningMark: '\u0301',
+      HyphenChar: '-',
+      PunctOnly: '---',
+      EmptyText: '',
+      AstralOwnerRef: '𠀋',
+      AstralStorageInput: 'storage:𠀋:pack',
+      AstralItemName: 'Jade Seal',
+      RenamedOwnerLabel: 'Master Zhang',
+      ExpectedRenamedHolderLabel: 'Master Zhang (pack)',
+    });
+
+    assert.equal(WorldStateEntityResolver.normalizeSlug(suite.KoreanOne), suite.KoreanOne);
+    assert.equal(WorldStateEntityResolver.normalizeSlug(suite.KoreanTwo), suite.KoreanTwo);
+    assert.notEqual(
+      WorldStateEntityResolver.normalizeSlug(suite.KoreanOne),
+      WorldStateEntityResolver.normalizeSlug(suite.KoreanTwo),
+    );
+    assert.equal(WorldStateEntityResolver.normalizeSlug(suite.HyphenName), suite.ExpectedJeanLuc);
+    assert.equal(WorldStateEntityResolver.normalizeSlug(suite.SpacedName), suite.ExpectedJeanLuc);
+    assert.equal(
+      WorldStateEntityResolver.normalizeSlug(suite.CafeDecomposed),
+      WorldStateEntityResolver.normalizeSlug(suite.CafeComposed),
+    );
+    assert.equal(
+      WorldStateEntityResolver.normalizeSlug(suite.ElodieDecomposed),
+      WorldStateEntityResolver.normalizeSlug(suite.ElodieComposed),
+    );
+    const devOneSlug = WorldStateEntityResolver.normalizeSlug(suite.DevanagariOne);
+    const devTwoSlug = WorldStateEntityResolver.normalizeSlug(suite.DevanagariTwo);
+    assert.equal(devOneSlug, suite.DevanagariOne);
+    assert.equal(devTwoSlug, suite.DevanagariTwo);
+    assert.notEqual(devOneSlug, devTwoSlug);
+    assert.equal(devOneSlug.includes(suite.HyphenChar), false);
+    assert.equal(devTwoSlug.includes(suite.HyphenChar), false);
+    assert.equal(WorldStateEntityResolver.normalizeSlug(suite.BareCombiningMark), suite.EmptyText);
+    assert.equal(WorldStateEntityResolver.normalizeSlug(suite.PunctOnly), suite.EmptyText);
+
+    const store = new SqliteStore(Suite.MemoryDb);
+    try {
+      const campaign = store.createCampaign({ title: Suite.CampaignTitle });
+      const resolvedHolder = WorldStateEntityResolver.resolveHolder(suite.AstralStorageInput, {});
+      const createdItem = store.worldState.createItem(campaign.id, {
+        name: suite.AstralItemName,
+        holderKind: resolvedHolder.holderKind,
+        holderRef: resolvedHolder.holderRef,
+        holderLabel: resolvedHolder.holderLabel,
+      });
+      store.worldState.syncEntityLabel(
+        campaign.id,
+        EntityRefKind.Subject,
+        suite.AstralOwnerRef,
+        suite.RenamedOwnerLabel,
+      );
+      const updatedItem = store.worldState.getItem(campaign.id, createdItem.id);
+      assert.equal(updatedItem.holderLabel, suite.ExpectedRenamedHolderLabel);
+    } finally {
+      store.close();
+    }
+  });
 });

@@ -14,6 +14,7 @@ import { WorldTemplate } from '../src/store/WorldTemplate.mjs';
 import { BuilderSection } from '../src/store/enums/BuilderSection.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { CharacterTemplateRole } from '../src/store/enums/CharacterTemplateRole.mjs';
+import { BuilderDraftState } from '../public/components/BuilderDraftState.mjs';
 
 const Fixture = Object.freeze({
   MemoryDb: ':memory:',
@@ -947,5 +948,525 @@ describe('createCampaignFromWizard ruleToggles, template avatar copy & atomic dr
     } finally {
       store.close();
     }
+  });
+
+  it('Task 2: BuilderDraftState normalizes, mutates, validates, and maps presetRelationships across drafts, wizard payload, and cast context', () => {
+    const suite = Object.freeze({
+      Zero: 0,
+      One: 1,
+      Two: 2,
+      Five: 5,
+      NegativeOne: -1,
+      NonIntegerIndex: 1.5,
+      Title: 'Preset Draft Campaign',
+      CastName: 'Tralliska the Gray',
+      CastSlug: 'tralliska',
+      TargetFrostPadded: '  Frost Stormcrown  ',
+      TargetFrost: 'Frost Stormcrown',
+      TargetVeymar: 'Lord Veymar',
+      BondPadded: '  Sworn sister in arms.  ',
+      BondTrimmed: 'Sworn sister in arms.',
+      BondUpdated: 'Former lovers bound by winter oath.',
+      TempPadded: '  Quietly guarded today.  ',
+      TempTrimmed: 'Quietly guarded today.',
+      FacetTextPadded: '  Still loves him deeply.  ',
+      FacetTextTrimmed: 'Still loves him deeply.',
+      MilestoneSummaryPadded: '  Held the gate together.  ',
+      MilestoneSummaryTrimmed: 'Held the gate together.',
+      InvalidEnum: 'not-a-valid-enum',
+      ForbiddenAngleText: 'Bad <tag> text',
+      NotAnObject: 'not-an-object',
+      EmptyText: '',
+      OverToLabelCount: 201,
+      OverBondCount: 601,
+      OverFacetCount: 401,
+      RepeatChar: 'x',
+    });
+
+    const draft = BuilderDraftState.createEmptyDraft();
+    draft.scenario.title = suite.Title;
+    const member = BuilderDraftState.createEmptyCharacter({ isPlayer: false });
+    member.name = suite.CastName;
+    member.slug = suite.CastSlug;
+    assert.deepEqual(member.presetRelationships, []);
+
+    assert.throws(() => BuilderDraftState.addPresetRelationship(null, {}), TypeError);
+    assert.throws(() => BuilderDraftState.addPresetRelationship(member, suite.NotAnObject), TypeError);
+    assert.throws(() => BuilderDraftState.updatePresetRelationship(member, suite.NonIntegerIndex, {}), TypeError);
+    assert.throws(() => BuilderDraftState.updatePresetRelationship(member, suite.Zero, {}), RangeError);
+    assert.throws(() => BuilderDraftState.removePresetRelationship(member, suite.NegativeOne), RangeError);
+
+    const addedFirst = BuilderDraftState.addPresetRelationship(member, {
+      toLabel: suite.TargetFrostPadded,
+      bond: suite.BondPadded,
+      temperature: suite.TempPadded,
+      visibility: suite.InvalidEnum,
+      facets: [
+        {
+          kind: BuilderDraftState.RelationshipFacetKind.Loves,
+          text: suite.FacetTextPadded,
+          strength: BuilderDraftState.RelationshipFacetStrength.Deep,
+        },
+      ],
+      milestones: [
+        {
+          summary: suite.MilestoneSummaryPadded,
+          weight: BuilderDraftState.RelationshipMilestoneWeight.Core,
+          day: suite.Two,
+          sceneNumber: suite.One,
+          turnSeq: suite.Five,
+        },
+      ],
+    });
+    assert.equal(addedFirst.visibility, BuilderDraftState.RelationshipVisibility.Hidden);
+    assert.equal(addedFirst.pinned, true);
+    assert.equal(addedFirst.facets.length, suite.One);
+    assert.equal(addedFirst.facets[suite.Zero].pinned, true);
+    assert.equal(addedFirst.milestones.length, suite.One);
+    assert.equal(addedFirst.milestones[suite.Zero].day, suite.Two);
+
+    BuilderDraftState.addPresetRelationship(member, {
+      toLabel: suite.TargetVeymar,
+      bond: suite.BondUpdated,
+      visibility: BuilderDraftState.RelationshipVisibility.Public,
+      pinned: false,
+    });
+    assert.equal(member.presetRelationships.length, suite.Two);
+
+    const updatedFirst = BuilderDraftState.updatePresetRelationship(member, suite.Zero, {
+      bond: suite.BondUpdated,
+    });
+    assert.equal(updatedFirst.bond, suite.BondUpdated);
+    assert.equal(updatedFirst.toLabel, suite.TargetFrostPadded);
+
+    const removedSecond = BuilderDraftState.removePresetRelationship(member, suite.One);
+    assert.equal(removedSecond.toLabel, suite.TargetVeymar);
+    assert.equal(member.presetRelationships.length, suite.One);
+
+    draft.cast.push(member);
+    assert.equal(BuilderDraftState.validateFullDraft(draft).valid, true);
+
+    const castContext = BuilderDraftState.buildCastContext(draft);
+    assert.equal(castContext.length, suite.One);
+    assert.equal(castContext[suite.Zero].presetRelationships.length, suite.One);
+    assert.equal(castContext[suite.Zero].presetRelationships[suite.Zero].toLabel, suite.TargetFrost);
+    assert.equal(castContext[suite.Zero].presetRelationships[suite.Zero].bond, suite.BondUpdated);
+    assert.equal(castContext[suite.Zero].presetRelationships[suite.Zero].temperature, suite.TempTrimmed);
+    assert.equal(castContext[suite.Zero].presetRelationships[suite.Zero].facets[suite.Zero].text, suite.FacetTextTrimmed);
+    assert.equal(
+      castContext[suite.Zero].presetRelationships[suite.Zero].milestones[suite.Zero].summary,
+      suite.MilestoneSummaryTrimmed,
+    );
+
+    const wizardPayload = BuilderDraftState.toWizardPayload(draft);
+    assert.deepEqual(wizardPayload.cast[suite.Zero].presetRelationships, castContext[suite.Zero].presetRelationships);
+
+    const normalizedDraft = BuilderDraftState.normalizeDraft(draft);
+    assert.equal(normalizedDraft.cast[suite.Zero].presetRelationships.length, suite.One);
+
+    const invalidCases = [
+      [{ toLabel: suite.EmptyText, bond: suite.BondTrimmed }],
+      [{ toLabel: suite.RepeatChar.repeat(suite.OverToLabelCount), bond: suite.BondTrimmed }],
+      [{ toLabel: suite.TargetFrost, bond: suite.EmptyText }],
+      [{ toLabel: suite.TargetFrost, bond: suite.RepeatChar.repeat(suite.OverBondCount) }],
+      [{ toLabel: suite.TargetFrost, bond: suite.BondTrimmed, temperature: suite.ForbiddenAngleText }],
+      [{ toLabel: suite.TargetFrost, bond: suite.BondTrimmed, visibility: suite.InvalidEnum }],
+      [{
+        toLabel: suite.TargetFrost,
+        bond: suite.BondTrimmed,
+        facets: [{ kind: suite.InvalidEnum, text: suite.FacetTextTrimmed }],
+      }],
+      [{
+        toLabel: suite.TargetFrost,
+        bond: suite.BondTrimmed,
+        facets: [{ kind: BuilderDraftState.RelationshipFacetKind.Loves, text: suite.EmptyText }],
+      }],
+      [{
+        toLabel: suite.TargetFrost,
+        bond: suite.BondTrimmed,
+        facets: [{
+          kind: BuilderDraftState.RelationshipFacetKind.Loves,
+          text: suite.RepeatChar.repeat(suite.OverFacetCount),
+        }],
+      }],
+      [{
+        toLabel: suite.TargetFrost,
+        bond: suite.BondTrimmed,
+        facets: [{
+          kind: BuilderDraftState.RelationshipFacetKind.Loves,
+          text: suite.FacetTextTrimmed,
+          strength: suite.InvalidEnum,
+        }],
+      }],
+      [{
+        toLabel: suite.TargetFrost,
+        bond: suite.BondTrimmed,
+        facets: [{
+          kind: BuilderDraftState.RelationshipFacetKind.Loves,
+          text: suite.FacetTextTrimmed,
+          visibility: suite.InvalidEnum,
+        }],
+      }],
+      [{
+        toLabel: suite.TargetFrost,
+        bond: suite.BondTrimmed,
+        milestones: [{ summary: suite.EmptyText }],
+      }],
+      [{
+        toLabel: suite.TargetFrost,
+        bond: suite.BondTrimmed,
+        milestones: [{ summary: suite.MilestoneSummaryTrimmed, weight: suite.InvalidEnum }],
+      }],
+      [{
+        toLabel: suite.TargetFrost,
+        bond: suite.BondTrimmed,
+        milestones: [{ summary: suite.MilestoneSummaryTrimmed, visibility: suite.InvalidEnum }],
+      }],
+      [{
+        toLabel: suite.TargetFrost,
+        bond: suite.BondTrimmed,
+        milestones: [{ summary: suite.MilestoneSummaryTrimmed, day: suite.Zero }],
+      }],
+      [{
+        toLabel: suite.TargetFrost,
+        bond: suite.BondTrimmed,
+        milestones: [{ summary: suite.MilestoneSummaryTrimmed, sceneNumber: suite.Zero }],
+      }],
+      [{
+        toLabel: suite.TargetFrost,
+        bond: suite.BondTrimmed,
+        milestones: [{ summary: suite.MilestoneSummaryTrimmed, turnSeq: suite.NegativeOne }],
+      }],
+    ];
+
+    for (const invalidPresets of invalidCases) {
+      const checkDraft = BuilderDraftState.normalizeDraft(draft);
+      checkDraft.cast[suite.Zero].presetRelationships = invalidPresets;
+      const result = BuilderDraftState.validateFullDraft(checkDraft);
+      assert.equal(result.valid, false);
+      assert.equal(result.errors.some((err) => err.section === BuilderDraftState.Section.Cast), true);
+    }
+  });
+
+  it('Task 2 Fix Round 1: BuilderDraftState enforces strict plain objects, symbol/unknown key TypeErrors, lone surrogates, pinned booleans, non-array presets, and target hygiene', () => {
+    const suite = Object.freeze({
+      Zero: 0,
+      Title: 'Strict Preset Validation',
+      CastName: 'Tralliska',
+      CastSlug: 'tralliska',
+      TargetFrost: 'Frost',
+      TargetFrostLower: 'frost',
+      TargetFrostQuoted: '"Frost"',
+      TargetFrostSan: 'Frost-san',
+      TargetTheWarden: 'The Gray Warden',
+      TargetWarden: 'Gray Warden',
+      TargetCurlyApostrophe: 'Kael\u2019s Blade',
+      TargetStraightApostrophe: "Kael's Blade",
+      BondText: 'Sworn allies in winter.',
+      FacetText: 'Trusts Frost completely.',
+      MilestoneSummary: 'Survived the northern gate collapse.',
+      LoneSurrogateText: 'Broken \uD800 surrogate',
+      PunctuationOnlyTarget: '---',
+      BareHonorificTarget: '-san',
+      HonorificPunctTarget: '???-san',
+      LeadingThePunctTarget: 'The ---',
+      BareArticleSanTarget: 'The ...-san',
+      BareArticleEllipsis: 'The\u2026',
+      ValidTheFrost: 'The Frost',
+      ValidTheo: 'Theo',
+      ValidTheOne: 'The-One',
+      NotAnArrayValue: 'bad',
+      NonBooleanPinnedString: 'false',
+      NonBooleanPinnedZero: 0,
+      UnknownPresetKey: 'bogusPresetKey',
+      UnknownFacetKey: 'bogusFacetKey',
+      UnknownMilestoneKey: 'bogusMilestoneKey',
+      ExtraSymbol: Symbol('extra'),
+    });
+
+    const draft = BuilderDraftState.createEmptyDraft();
+    draft.scenario.title = suite.Title;
+    const member = BuilderDraftState.createEmptyCharacter({ isPlayer: false });
+    member.name = suite.CastName;
+    member.slug = suite.CastSlug;
+    BuilderDraftState.addPresetRelationship(member, {
+      toLabel: suite.TargetFrost,
+      bond: suite.BondText,
+    });
+
+    assert.throws(() => BuilderDraftState.addPresetRelationship(new Date(), {}), TypeError);
+    assert.throws(() => BuilderDraftState.addPresetRelationship(member, new Date()), TypeError);
+    assert.throws(
+      () => BuilderDraftState.addPresetRelationship(member, {
+        toLabel: suite.TargetFrost,
+        bond: suite.BondText,
+        [suite.UnknownPresetKey]: true,
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => BuilderDraftState.addPresetRelationship(member, {
+        toLabel: suite.TargetFrost,
+        bond: suite.BondText,
+        [suite.ExtraSymbol]: true,
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => BuilderDraftState.addPresetRelationship(member, {
+        toLabel: suite.TargetFrost,
+        bond: suite.BondText,
+        facets: suite.NotAnArrayValue,
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => BuilderDraftState.addPresetRelationship(member, {
+        toLabel: suite.TargetFrost,
+        bond: suite.BondText,
+        facets: [{
+          kind: BuilderDraftState.RelationshipFacetKind.Trusts,
+          text: suite.FacetText,
+          [suite.UnknownFacetKey]: true,
+        }],
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => BuilderDraftState.addPresetRelationship(member, {
+        toLabel: suite.TargetFrost,
+        bond: suite.BondText,
+        facets: [{
+          kind: BuilderDraftState.RelationshipFacetKind.Trusts,
+          text: suite.FacetText,
+          [suite.ExtraSymbol]: true,
+        }],
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => BuilderDraftState.addPresetRelationship(member, {
+        toLabel: suite.TargetFrost,
+        bond: suite.BondText,
+        milestones: suite.NotAnArrayValue,
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => BuilderDraftState.addPresetRelationship(member, {
+        toLabel: suite.TargetFrost,
+        bond: suite.BondText,
+        milestones: [{
+          summary: suite.MilestoneSummary,
+          [suite.UnknownMilestoneKey]: true,
+        }],
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => BuilderDraftState.addPresetRelationship(member, {
+        toLabel: suite.TargetFrost,
+        bond: suite.BondText,
+        milestones: [{
+          summary: suite.MilestoneSummary,
+          [suite.ExtraSymbol]: true,
+        }],
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => BuilderDraftState.updatePresetRelationship(member, suite.Zero, new Date()),
+      TypeError,
+    );
+    assert.throws(
+      () => BuilderDraftState.updatePresetRelationship(member, suite.Zero, {
+        [suite.UnknownPresetKey]: true,
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => BuilderDraftState.updatePresetRelationship(member, suite.Zero, {
+        facets: [{
+          kind: BuilderDraftState.RelationshipFacetKind.Trusts,
+          text: suite.FacetText,
+          [suite.UnknownFacetKey]: true,
+        }],
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => BuilderDraftState.updatePresetRelationship(member, suite.Zero, {
+        milestones: [{
+          summary: suite.MilestoneSummary,
+          [suite.ExtraSymbol]: true,
+        }],
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => BuilderDraftState.addPresetRelationship(member, {
+        toLabel: suite.TargetFrost,
+        bond: suite.BondText,
+        pinned: suite.NonBooleanPinnedString,
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => BuilderDraftState.addPresetRelationship(member, {
+        toLabel: suite.TargetFrost,
+        bond: suite.BondText,
+        facets: [{
+          kind: BuilderDraftState.RelationshipFacetKind.Trusts,
+          text: suite.FacetText,
+          pinned: suite.NonBooleanPinnedString,
+        }],
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => BuilderDraftState.addPresetRelationship(member, {
+        toLabel: suite.TargetFrost,
+        bond: suite.BondText,
+        milestones: [{
+          summary: suite.MilestoneSummary,
+          pinned: suite.NonBooleanPinnedZero,
+        }],
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => BuilderDraftState.updatePresetRelationship(member, suite.Zero, {
+        pinned: suite.NonBooleanPinnedString,
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => BuilderDraftState.updatePresetRelationship(member, suite.Zero, {
+        facets: [{
+          kind: BuilderDraftState.RelationshipFacetKind.Trusts,
+          text: suite.FacetText,
+          pinned: suite.NonBooleanPinnedString,
+        }],
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => BuilderDraftState.updatePresetRelationship(member, suite.Zero, {
+        milestones: [{
+          summary: suite.MilestoneSummary,
+          pinned: suite.NonBooleanPinnedZero,
+        }],
+      }),
+      TypeError,
+    );
+
+    draft.cast.push(member);
+
+    const invalidPresetPayloads = [
+      suite.NotAnArrayValue,
+      [{ toLabel: suite.LoneSurrogateText, bond: suite.BondText }],
+      [{ toLabel: suite.TargetFrost, bond: suite.LoneSurrogateText }],
+      [{ toLabel: suite.PunctuationOnlyTarget, bond: suite.BondText }],
+      [{ toLabel: suite.BareHonorificTarget, bond: suite.BondText }],
+      [{ toLabel: suite.HonorificPunctTarget, bond: suite.BondText }],
+      [{ toLabel: suite.LeadingThePunctTarget, bond: suite.BondText }],
+      [{ toLabel: suite.BareArticleSanTarget, bond: suite.BondText }],
+      [{ toLabel: suite.BareArticleEllipsis, bond: suite.BondText }],
+      [
+        { toLabel: suite.TargetFrost, bond: suite.BondText },
+        { toLabel: suite.TargetFrostLower, bond: suite.BondText },
+      ],
+      [
+        { toLabel: suite.TargetTheWarden, bond: suite.BondText },
+        { toLabel: suite.TargetWarden, bond: suite.BondText },
+      ],
+      [
+        { toLabel: suite.TargetCurlyApostrophe, bond: suite.BondText },
+        { toLabel: suite.TargetStraightApostrophe, bond: suite.BondText },
+      ],
+      [
+        { toLabel: suite.TargetFrostQuoted, bond: suite.BondText },
+        { toLabel: suite.TargetFrost, bond: suite.BondText },
+      ],
+      [
+        { toLabel: suite.TargetFrostSan, bond: suite.BondText },
+        { toLabel: suite.TargetFrost, bond: suite.BondText },
+      ],
+      [{ toLabel: suite.TargetFrost, bond: suite.BondText, pinned: suite.NonBooleanPinnedString }],
+      [{ toLabel: suite.TargetFrost, bond: suite.BondText, pinned: suite.NonBooleanPinnedZero }],
+      [{
+        toLabel: suite.TargetFrost,
+        bond: suite.BondText,
+        facets: [{
+          kind: BuilderDraftState.RelationshipFacetKind.Trusts,
+          text: suite.FacetText,
+          pinned: suite.NonBooleanPinnedString,
+        }],
+      }],
+      [{
+        toLabel: suite.TargetFrost,
+        bond: suite.BondText,
+        milestones: [{
+          summary: suite.MilestoneSummary,
+          pinned: suite.NonBooleanPinnedZero,
+        }],
+      }],
+    ];
+
+    for (const invalidPresets of invalidPresetPayloads) {
+      const checkDraft = BuilderDraftState.normalizeDraft(draft);
+      checkDraft.cast[suite.Zero].presetRelationships = invalidPresets;
+      const result = BuilderDraftState.validateFullDraft(checkDraft);
+      assert.equal(result.valid, false);
+      assert.equal(result.errors.some((err) => err.section === BuilderDraftState.Section.Cast), true);
+    }
+
+    const crossCollisionDraft = BuilderDraftState.normalizeDraft(draft);
+    crossCollisionDraft.cast[suite.Zero].lorebookEntries = [
+      {
+        kind: BuilderDraftState.LorebookKind.Relationship,
+        about: suite.TargetFrostSan,
+        text: suite.BondText,
+      },
+    ];
+    crossCollisionDraft.cast[suite.Zero].presetRelationships = [
+      {
+        toLabel: suite.TargetFrostQuoted,
+        bond: suite.BondText,
+      },
+    ];
+    const crossResult = BuilderDraftState.validateFullDraft(crossCollisionDraft);
+    assert.equal(crossResult.valid, false);
+    assert.equal(crossResult.errors.some((err) => err.section === BuilderDraftState.Section.Cast), true);
+
+    for (const badLegacyTarget of [
+      suite.BareHonorificTarget,
+      suite.HonorificPunctTarget,
+      suite.LeadingThePunctTarget,
+      suite.BareArticleSanTarget,
+      suite.BareArticleEllipsis,
+    ]) {
+      const legacyTargetDraft = BuilderDraftState.normalizeDraft(draft);
+      legacyTargetDraft.cast[suite.Zero].presetRelationships = [];
+      legacyTargetDraft.cast[suite.Zero].lorebookEntries = [
+        {
+          kind: BuilderDraftState.LorebookKind.Relationship,
+          about: badLegacyTarget,
+          text: suite.BondText,
+        },
+      ];
+      const legacyTargetResult = BuilderDraftState.validateFullDraft(legacyTargetDraft);
+      assert.equal(legacyTargetResult.valid, false);
+      assert.equal(legacyTargetResult.errors.some((err) => err.section === BuilderDraftState.Section.Cast), true);
+    }
+
+    const validTheNamesDraft = BuilderDraftState.normalizeDraft(draft);
+    validTheNamesDraft.cast[suite.Zero].lorebookEntries = [];
+    validTheNamesDraft.cast[suite.Zero].presetRelationships = [
+      { toLabel: suite.ValidTheFrost, bond: suite.BondText },
+      { toLabel: suite.ValidTheo, bond: suite.BondText },
+      { toLabel: suite.ValidTheOne, bond: suite.BondText },
+    ];
+    assert.equal(BuilderDraftState.validateFullDraft(validTheNamesDraft).valid, true);
   });
 });

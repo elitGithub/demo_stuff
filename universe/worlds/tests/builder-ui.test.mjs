@@ -3973,4 +3973,162 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
       scenarioSection.destroy();
     }
   });
+
+  it('Task 2: BuilderCharactersSection preserves presetRelationships across AI generate, Library load, and Save-to-Library', async () => {
+    const suite = Object.freeze({
+      Zero: 0,
+      One: 1,
+      Two: 2,
+      Title: 'Preset Preservation Campaign',
+      GenCastName: 'Tralliska the Gray',
+      GenCastSlug: 'tralliska',
+      GenTargetName: 'Frost Stormcrown',
+      GenBond: 'Sworn brother and sister after a past romance.',
+      GenTemp: 'Guarded warmth by the hearth.',
+      LibTemplateId: 'tpl-preset-cast-1',
+      LibTemplateLabel: 'Sylphira (Library)',
+      LibCastName: 'Sylphira',
+      LibCastSlug: 'sylphira',
+      LibTargetName: 'Taryn',
+      LibBond: 'Uneasy truce forged under siege.',
+      LibFacetText: 'Respects Taryn under pressure.',
+      LibMilestoneSummary: 'Shared the seal key in the archive.',
+      SavedLabel: 'Tralliska Saved With Presets',
+      DivTag: 'div',
+      Selector: Object.freeze({
+        CastAiToggle: '#builder-cast-ai-toggle',
+        GenerateCastBtn: '#builder-generate-cast-btn',
+        CastLibraryToggle: '#builder-cast-library-toggle',
+        PickLibTemplate: '#builder-library-pick-cast-tpl-preset-cast-1',
+        SaveLibToggleZero: '#builder-cast-save-library-toggle-0',
+        SaveLibLabelZero: '#builder-save-lib-label-cast-0',
+        SaveLibSubmitZero: '#builder-save-lib-submit-cast-0',
+      }),
+    });
+
+    const env = createFakeDom();
+    const container = env.documentRef.createElement(suite.DivTag);
+    env.documentRef.body.append(container);
+    const draft = BuilderDraftState.createEmptyDraft();
+    draft.scenario.title = suite.Title;
+
+    const savedTemplatePayloads = [];
+    const libraryTemplate = {
+      id: suite.LibTemplateId,
+      role: Fixtures.RoleCast,
+      label: suite.LibTemplateLabel,
+      name: suite.LibCastName,
+      slug: suite.LibCastSlug,
+      aliases: [],
+      tier: BuilderDraftState.Tier.Main,
+      avatarToken: Fixtures.CastTemplateToken,
+      avatarInitials: Fixtures.Empty,
+      hasAvatar: false,
+      avatarUpdatedAt: null,
+      card: {},
+      lorebookEntries: [],
+      presetRelationships: [
+        {
+          toLabel: suite.LibTargetName,
+          bond: suite.LibBond,
+          temperature: Fixtures.Empty,
+          visibility: BuilderDraftState.RelationshipVisibility.Hidden,
+          pinned: true,
+          facets: [
+            {
+              kind: BuilderDraftState.RelationshipFacetKind.Respects,
+              text: suite.LibFacetText,
+              strength: BuilderDraftState.RelationshipFacetStrength.Steady,
+              visibility: BuilderDraftState.RelationshipVisibility.Hidden,
+              pinned: true,
+            },
+          ],
+          milestones: [
+            {
+              summary: suite.LibMilestoneSummary,
+              weight: BuilderDraftState.RelationshipMilestoneWeight.Core,
+              day: suite.One,
+              sceneNumber: suite.One,
+              turnSeq: suite.Zero,
+              visibility: BuilderDraftState.RelationshipVisibility.Hidden,
+              pinned: true,
+            },
+          ],
+        },
+      ],
+    };
+
+    const charsSection = new BuilderCharactersSection({
+      documentRef: env.documentRef,
+      api: {
+        generateCharacter: async () => ({
+          name: suite.GenCastName,
+          slug: suite.GenCastSlug,
+          aliases: [],
+          card: {},
+          lorebookEntries: [],
+          presetRelationships: [
+            {
+              toLabel: suite.GenTargetName,
+              bond: suite.GenBond,
+              temperature: suite.GenTemp,
+              visibility: BuilderDraftState.RelationshipVisibility.Hidden,
+              pinned: true,
+              facets: [],
+              milestones: [],
+            },
+          ],
+        }),
+        listCharacterTemplates: async () => ({
+          items: [libraryTemplate],
+          total: suite.One,
+          nextCursor: null,
+        }),
+        getCharacterTemplate: async () => ({ characterTemplate: libraryTemplate }),
+        createCharacterTemplate: async (payload) => {
+          savedTemplatePayloads.push(payload);
+          return { characterTemplate: { id: Fixtures.DraftIdDup, ...payload } };
+        },
+      },
+      onDraftMutated: () => {},
+      onRerender: () => {
+        charsSection.renderCast(container, draft);
+      },
+      onAlert: () => {},
+      isOpenCheck: () => true,
+    });
+
+    try {
+      charsSection.renderCast(container, draft);
+      container.querySelector(suite.Selector.CastAiToggle).click();
+      container.querySelector(suite.Selector.GenerateCastBtn).click();
+      await waitUntil(() => draft.cast.length === suite.One);
+      assert.equal(draft.cast[suite.Zero].presetRelationships.length, suite.One);
+      assert.equal(draft.cast[suite.Zero].presetRelationships[suite.Zero].toLabel, suite.GenTargetName);
+      assert.equal(draft.cast[suite.Zero].presetRelationships[suite.Zero].bond, suite.GenBond);
+      assert.equal(draft.cast[suite.Zero].presetRelationships[suite.Zero].temperature, suite.GenTemp);
+
+      container.querySelector(suite.Selector.CastLibraryToggle).click();
+      await waitUntil(() => container.querySelector(suite.Selector.PickLibTemplate) !== null);
+      container.querySelector(suite.Selector.PickLibTemplate).click();
+      await waitUntil(() => draft.cast.length === suite.Two);
+      assert.equal(draft.cast[suite.One].presetRelationships.length, suite.One);
+      assert.equal(draft.cast[suite.One].presetRelationships[suite.Zero].toLabel, suite.LibTargetName);
+      assert.equal(draft.cast[suite.One].presetRelationships[suite.Zero].facets.length, suite.One);
+      assert.equal(draft.cast[suite.One].presetRelationships[suite.Zero].milestones.length, suite.One);
+
+      container.querySelector(suite.Selector.SaveLibToggleZero).click();
+      const saveLabelInput = container.querySelector(suite.Selector.SaveLibLabelZero);
+      saveLabelInput.value = suite.SavedLabel;
+      saveLabelInput.dispatchEvent({ type: Fixtures.InputEvent, target: saveLabelInput });
+      container.querySelector(suite.Selector.SaveLibSubmitZero).click();
+      await waitUntil(() => savedTemplatePayloads.length === suite.One);
+      assert.equal(savedTemplatePayloads[suite.Zero].presetRelationships.length, suite.One);
+      assert.equal(savedTemplatePayloads[suite.Zero].presetRelationships[suite.Zero].toLabel, suite.GenTargetName);
+      assert.equal(savedTemplatePayloads[suite.Zero].presetRelationships[suite.Zero].bond, suite.GenBond);
+      assert.equal(savedTemplatePayloads[suite.Zero].presetRelationships[suite.Zero].temperature, suite.GenTemp);
+    } finally {
+      charsSection.destroy();
+    }
+  });
 });

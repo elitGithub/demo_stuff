@@ -118,6 +118,7 @@ export class SqliteStore {
       UnknownGlossaryPrefix: 'Glossary entry does not belong to campaign: ',
       SelfHiddenFeatureKnower: 'knownHiddenFeatureCharacterIds cannot include the character itself.',
       UnknownWizardCharacterPrefix: 'Unknown wizard character reference: ',
+      DuplicatePresetTarget: 'presetRelationships must not resolve to duplicate targets for the same cast member.',
     }),
     MaxHookTextLength: 600,
     MaxHookConsequenceLength: 600,
@@ -1219,6 +1220,29 @@ export class SqliteStore {
         getCharacter: (campaignId, characterId) => this.getCharacter(campaignId, characterId),
         getCharacterAvatar: (campaignId, characterId) => this.getCharacterAvatar(campaignId, characterId),
         loadCurrentCardEntries: (campaignId, characterIds) => this.loadCurrentCardEntries(campaignId, characterIds),
+        loadOutgoingRelationships: (campaignId, characterId) => {
+          const wsSettings = WorldStateStore.Settings;
+          const collected = [];
+          let page = wsSettings.DefaultPage;
+          while (true) {
+            const pageResult = this.#worldState.listRelationships(campaignId, {
+              fromKind: EntityRefKind.Character,
+              fromRef: characterId,
+              includeFaded: false,
+              page,
+              pageSize: wsSettings.MaxPageSize,
+            });
+            collected.push(...pageResult.relationships);
+            if (
+              collected.length >= pageResult.total ||
+              pageResult.relationships.length === wsSettings.Zero
+            ) {
+              break;
+            }
+            page += wsSettings.One;
+          }
+          return collected;
+        },
         listCampaignRules: (campaignId) => this.listCampaignRules(campaignId),
       });
       this.#libraryStore.seedStarterWorldTemplatesIfNeeded();
@@ -8569,7 +8593,8 @@ export class SqliteStore {
         throw new TypeError('cast member lorebookEntries must be an array.');
       }
       const rawPresets = castItem.presetRelationships === undefined ? [] : castItem.presetRelationships;
-      const presetRelationships = [...CharacterTemplate.validatePresetRelationships(rawPresets)];
+      let presetRelationships = [...CharacterTemplate.validatePresetRelationships(rawPresets)];
+      let convertedLegacyRelationship = false;
       const lorebookEntries = [];
       for (const entry of rawLorebook) {
         this.#assertPlainObject(entry, 'Lorebook entry', settings.WizardLorebookEntryKeys);
@@ -8591,6 +8616,7 @@ export class SqliteStore {
             facets: [],
             milestones: [],
           });
+          convertedLegacyRelationship = true;
         } else {
           lorebookEntries.push({
             kind: entry.kind,
@@ -8598,6 +8624,9 @@ export class SqliteStore {
             text: entry.text,
           });
         }
+      }
+      if (convertedLegacyRelationship) {
+        presetRelationships = [...CharacterTemplate.validatePresetRelationships(presetRelationships)];
       }
       castDrafts.push({
         characterDto: validatedMember,
@@ -8854,8 +8883,14 @@ export class SqliteStore {
           knowerRef: castRecord.character.id,
           knowerLabel: castRecord.character.name,
         });
+        const seenPairKeys = new Set();
         for (const preset of castRecord.presetRelationships) {
           const toEntity = WorldStateEntityResolver.resolveEntity(preset.toLabel, presetEntityContext);
+          const pairKey = `${toEntity.kind}${WorldStateStore.Settings.Colon}${toEntity.ref}`;
+          if (seenPairKeys.has(pairKey)) {
+            throw new RangeError(settings.RelationMessages.DuplicatePresetTarget);
+          }
+          seenPairKeys.add(pairKey);
           const presetPinned = preset.pinned === undefined ? true : preset.pinned;
           const presetVisibility = preset.visibility ?? WorldStateVisibility.Hidden;
           const savedRoot = this.#worldState.upsertRelationship(campaignId, {

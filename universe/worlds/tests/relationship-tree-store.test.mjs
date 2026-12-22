@@ -2177,4 +2177,367 @@ describe('Task 1: Relationship Tree Enums, Schema v27 Upgrade, WorldStateStore &
       store.close();
     }
   });
+
+  it('Task 2: seeds Tralliska -> Frost preset relationship with alias resolution, off-cast fallback, template round-trip, and strict TypeError key checks', () => {
+    const suite = Object.freeze({
+      Zero: 0,
+      One: 1,
+      Two: 2,
+      Four: 4,
+      DayOne: 1,
+      SceneOne: 1,
+      TurnSeqZero: 0,
+      CampaignOneTitle: 'Finally Unsealed First Run',
+      CampaignTwoTitle: 'Finally Unsealed Second Run',
+      PremiseText: 'Winter seals fail across the northern march.',
+      PlayerSlug: 'frost-stormcrown',
+      PlayerName: 'Frost Stormcrown',
+      PlayerAliasFrost: 'Frost',
+      TralliskaSlug: 'tralliska-the-gray',
+      TralliskaName: 'Tralliska the Gray',
+      OffCastTargetName: 'Lord Veymar',
+      OffCastExpectedSlug: 'lord-veymar',
+      TralliskaBond: 'Former lovers who chose to remain sworn brother and sister.',
+      TralliskaTemp: 'Wary tenderness after reuniting at the hearth.',
+      FacetLovesText: 'Still loves Frost with fierce unspoken devotion.',
+      FacetTrustsText: 'Trusts Frost with her true name and her back.',
+      CoreMilestoneText: 'Frost broke the binding ward to save Tralliska from exile.',
+      OffCastBond: 'Owes Lord Veymar a blood-debt from the border war.',
+      SavedTemplateLabel: 'Tralliska Preset Snapshot',
+      UnknownPresetField: 'bogusPresetField',
+      UnknownFacetField: 'bogusFacetField',
+      UnknownMilestoneField: 'bogusMilestoneField',
+      PunctuationTarget: '---',
+      UnicodeCampaignTitle: 'Unicode Off-Cast Presets',
+      KoreanTargetOne: '서준',
+      KoreanTargetTwo: '민호',
+      KoreanBondOne: 'Old friend from the southern market.',
+      KoreanBondTwo: 'Rival courier along the river road.',
+      DevanagariTargetOne: 'राम',
+      DevanagariTargetTwo: 'रीम',
+      DevanagariBondOne: 'Trusted guide from the mountain pass.',
+      DevanagariBondTwo: 'Wary trader from the eastern bazaar.',
+    });
+
+    assert.throws(
+      () => CharacterTemplate.validatePresetRelationships([
+        {
+          toLabel: suite.PlayerAliasFrost,
+          bond: suite.TralliskaBond,
+          [suite.UnknownPresetField]: true,
+        },
+      ]),
+      TypeError,
+    );
+    assert.throws(
+      () => CharacterTemplate.validatePresetRelationships([
+        {
+          toLabel: suite.PlayerAliasFrost,
+          bond: suite.TralliskaBond,
+          facets: [
+            {
+              kind: RelationshipFacetKind.Loves,
+              text: suite.FacetLovesText,
+              [suite.UnknownFacetField]: true,
+            },
+          ],
+        },
+      ]),
+      TypeError,
+    );
+    assert.throws(
+      () => CharacterTemplate.validatePresetRelationships([
+        {
+          toLabel: suite.PlayerAliasFrost,
+          bond: suite.TralliskaBond,
+          milestones: [
+            {
+              summary: suite.CoreMilestoneText,
+              [suite.UnknownMilestoneField]: true,
+            },
+          ],
+        },
+      ]),
+      TypeError,
+    );
+
+    const store = new SqliteStore(SUITE.MemoryDb);
+    try {
+      const createdFirst = store.createCampaignFromWizard({
+        campaignType: CampaignType.Ensemble,
+        title: suite.CampaignOneTitle,
+        premise: suite.PremiseText,
+        player: {
+          slug: suite.PlayerSlug,
+          name: suite.PlayerName,
+          aliases: [suite.PlayerAliasFrost],
+        },
+        cast: [
+          {
+            slug: suite.TralliskaSlug,
+            name: suite.TralliskaName,
+            tier: CharacterTier.Main,
+            present: true,
+            presetRelationships: [
+              {
+                toLabel: suite.PlayerAliasFrost,
+                bond: suite.TralliskaBond,
+                temperature: suite.TralliskaTemp,
+                visibility: WorldStateVisibility.Hidden,
+                pinned: true,
+                facets: [
+                  {
+                    kind: RelationshipFacetKind.Loves,
+                    text: suite.FacetLovesText,
+                    strength: RelationshipFacetStrength.Deep,
+                    visibility: WorldStateVisibility.Hidden,
+                    pinned: true,
+                  },
+                  {
+                    kind: RelationshipFacetKind.Trusts,
+                    text: suite.FacetTrustsText,
+                    strength: RelationshipFacetStrength.Deep,
+                    visibility: WorldStateVisibility.Hidden,
+                    pinned: true,
+                  },
+                ],
+                milestones: [
+                  {
+                    summary: suite.CoreMilestoneText,
+                    weight: RelationshipMilestoneWeight.Core,
+                    day: suite.DayOne,
+                    sceneNumber: suite.SceneOne,
+                    turnSeq: suite.TurnSeqZero,
+                    visibility: WorldStateVisibility.Hidden,
+                    pinned: true,
+                  },
+                ],
+              },
+              {
+                toLabel: suite.OffCastTargetName,
+                bond: suite.OffCastBond,
+              },
+            ],
+          },
+        ],
+      });
+
+      const frostFirst = createdFirst.characters.find((character) => character.slug === suite.PlayerSlug);
+      const tralliskaFirst = createdFirst.characters.find((character) => character.slug === suite.TralliskaSlug);
+      const firstRels = store.worldState.listRelationships(createdFirst.campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: tralliskaFirst.id,
+      }).relationships;
+      assert.equal(firstRels.length, suite.Two);
+
+      const frostRel = firstRels.find((rel) => rel.toRef === frostFirst.id);
+      assert.notEqual(frostRel, undefined);
+      assert.equal(frostRel.toKind, EntityRefKind.Character);
+      assert.equal(frostRel.toLabel, suite.PlayerName);
+      assert.equal(frostRel.bond, suite.TralliskaBond);
+      assert.equal(frostRel.temperature, suite.TralliskaTemp);
+      assert.equal(frostRel.visibility, WorldStateVisibility.Hidden);
+      assert.equal(frostRel.pinned, true);
+      assert.equal(frostRel.knowers.length, suite.One);
+      assert.equal(frostRel.knowers[suite.Zero].knowerRef, tralliskaFirst.id);
+      assert.equal(frostRel.facets.length, suite.Two);
+      assert.equal(frostRel.facets[suite.Zero].kind, RelationshipFacetKind.Loves);
+      assert.equal(frostRel.facets[suite.Zero].strength, RelationshipFacetStrength.Deep);
+      assert.equal(frostRel.facets[suite.Zero].visibility, WorldStateVisibility.Hidden);
+      assert.equal(frostRel.facets[suite.Zero].pinned, true);
+      assert.equal(frostRel.facets[suite.One].kind, RelationshipFacetKind.Trusts);
+      assert.equal(frostRel.facets[suite.One].strength, RelationshipFacetStrength.Deep);
+      assert.equal(frostRel.facets[suite.One].pinned, true);
+      assert.equal(frostRel.milestones.length, suite.One);
+      assert.equal(frostRel.milestones[suite.Zero].summary, suite.CoreMilestoneText);
+      assert.equal(frostRel.milestones[suite.Zero].weight, RelationshipMilestoneWeight.Core);
+      assert.equal(frostRel.milestones[suite.Zero].pinned, true);
+
+      const offCastRel = firstRels.find((rel) => rel.toKind === EntityRefKind.Subject);
+      assert.notEqual(offCastRel, undefined);
+      assert.equal(offCastRel.toRef, suite.OffCastExpectedSlug);
+      assert.equal(offCastRel.toLabel, suite.OffCastTargetName);
+      assert.equal(offCastRel.bond, suite.OffCastBond);
+      assert.equal(offCastRel.visibility, WorldStateVisibility.Hidden);
+      assert.equal(offCastRel.pinned, true);
+
+      const legacyCardEntries = store.listCardEntries(createdFirst.campaign.id, tralliskaFirst.id, {});
+      assert.equal(
+        legacyCardEntries.items.some((entry) => entry.kind === EntryKind.Relationship),
+        false,
+      );
+
+      const exportedTemplate = store.saveCharacterTemplateFromCampaign(
+        createdFirst.campaign.id,
+        tralliskaFirst.id,
+        { label: suite.SavedTemplateLabel },
+      );
+      assert.equal(exportedTemplate.presetRelationships.length, suite.Two);
+
+      const createdSecond = store.createCampaignFromWizard({
+        campaignType: CampaignType.Ensemble,
+        title: suite.CampaignTwoTitle,
+        premise: suite.PremiseText,
+        player: {
+          slug: suite.PlayerSlug,
+          name: suite.PlayerName,
+          aliases: [suite.PlayerAliasFrost],
+        },
+        cast: [
+          {
+            slug: exportedTemplate.slug,
+            name: exportedTemplate.name,
+            tier: exportedTemplate.tier,
+            present: true,
+            sourceTemplateId: exportedTemplate.id,
+            presetRelationships: exportedTemplate.presetRelationships,
+          },
+        ],
+      });
+
+      const frostSecond = createdSecond.characters.find((character) => character.slug === suite.PlayerSlug);
+      const tralliskaSecond = createdSecond.characters.find((character) => character.slug === suite.TralliskaSlug);
+      const secondRels = store.worldState.listRelationships(createdSecond.campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: tralliskaSecond.id,
+      }).relationships;
+      assert.equal(secondRels.length, suite.Two);
+      const roundTrippedFrost = secondRels.find((rel) => rel.toRef === frostSecond.id);
+      assert.notEqual(roundTrippedFrost, undefined);
+      assert.equal(roundTrippedFrost.bond, suite.TralliskaBond);
+      assert.equal(roundTrippedFrost.temperature, suite.TralliskaTemp);
+      assert.equal(roundTrippedFrost.facets.length, suite.Two);
+      assert.equal(roundTrippedFrost.milestones.length, suite.One);
+      assert.equal(roundTrippedFrost.milestones[suite.Zero].summary, suite.CoreMilestoneText);
+
+      const campaignsBeforeDuplicate = store.listCampaigns().total;
+      assert.throws(
+        () => store.createCampaignFromWizard({
+          campaignType: CampaignType.Ensemble,
+          title: suite.CampaignTwoTitle,
+          premise: suite.PremiseText,
+          player: {
+            slug: suite.PlayerSlug,
+            name: suite.PlayerName,
+            aliases: [suite.PlayerAliasFrost],
+          },
+          cast: [
+            {
+              slug: suite.TralliskaSlug,
+              name: suite.TralliskaName,
+              tier: CharacterTier.Main,
+              present: true,
+              presetRelationships: [
+                { toLabel: suite.PlayerAliasFrost, bond: suite.TralliskaBond },
+                { toLabel: suite.PlayerName, bond: suite.OffCastBond },
+              ],
+            },
+          ],
+        }),
+        RangeError,
+      );
+      assert.equal(store.listCampaigns().total, campaignsBeforeDuplicate);
+
+      assert.throws(
+        () => store.createCampaignFromWizard({
+          campaignType: CampaignType.Ensemble,
+          title: suite.CampaignTwoTitle,
+          premise: suite.PremiseText,
+          player: {
+            slug: suite.PlayerSlug,
+            name: suite.PlayerName,
+            aliases: [suite.PlayerAliasFrost],
+          },
+          cast: [
+            {
+              slug: suite.TralliskaSlug,
+              name: suite.TralliskaName,
+              tier: CharacterTier.Main,
+              present: true,
+              lorebookEntries: [
+                {
+                  kind: EntryKind.Relationship,
+                  about: suite.PunctuationTarget,
+                  text: suite.TralliskaBond,
+                },
+              ],
+            },
+          ],
+        }),
+        RangeError,
+      );
+      assert.throws(
+        () => store.createCampaignFromWizard({
+          campaignType: CampaignType.Ensemble,
+          title: suite.CampaignTwoTitle,
+          premise: suite.PremiseText,
+          player: {
+            slug: suite.PlayerSlug,
+            name: suite.PlayerName,
+            aliases: [suite.PlayerAliasFrost],
+          },
+          cast: [
+            {
+              slug: suite.TralliskaSlug,
+              name: suite.TralliskaName,
+              tier: CharacterTier.Main,
+              present: true,
+              presetRelationships: [
+                { toLabel: suite.PlayerAliasFrost, bond: suite.TralliskaBond },
+              ],
+              lorebookEntries: [
+                {
+                  kind: EntryKind.Relationship,
+                  about: suite.PlayerAliasFrost,
+                  text: suite.OffCastBond,
+                },
+              ],
+            },
+          ],
+        }),
+        RangeError,
+      );
+      assert.equal(store.listCampaigns().total, campaignsBeforeDuplicate);
+
+      const unicodeCampaign = store.createCampaignFromWizard({
+        campaignType: CampaignType.Ensemble,
+        title: suite.UnicodeCampaignTitle,
+        premise: suite.PremiseText,
+        cast: [
+          {
+            slug: suite.TralliskaSlug,
+            name: suite.TralliskaName,
+            tier: CharacterTier.Main,
+            present: true,
+            presetRelationships: [
+              { toLabel: suite.KoreanTargetOne, bond: suite.KoreanBondOne },
+              { toLabel: suite.KoreanTargetTwo, bond: suite.KoreanBondTwo },
+              { toLabel: suite.DevanagariTargetOne, bond: suite.DevanagariBondOne },
+              { toLabel: suite.DevanagariTargetTwo, bond: suite.DevanagariBondTwo },
+            ],
+          },
+        ],
+      });
+      const unicodeRels = store.worldState.listRelationships(unicodeCampaign.campaign.id).relationships;
+      assert.equal(unicodeRels.length, suite.Four);
+      const koreanOneRel = unicodeRels.find((rel) => rel.toRef === suite.KoreanTargetOne);
+      const koreanTwoRel = unicodeRels.find((rel) => rel.toRef === suite.KoreanTargetTwo);
+      const devOneRel = unicodeRels.find((rel) => rel.toRef === suite.DevanagariTargetOne);
+      const devTwoRel = unicodeRels.find((rel) => rel.toRef === suite.DevanagariTargetTwo);
+      assert.notEqual(koreanOneRel, undefined);
+      assert.notEqual(koreanTwoRel, undefined);
+      assert.notEqual(devOneRel, undefined);
+      assert.notEqual(devTwoRel, undefined);
+      assert.equal(koreanOneRel.toKind, EntityRefKind.Subject);
+      assert.equal(koreanTwoRel.toKind, EntityRefKind.Subject);
+      assert.equal(devOneRel.toKind, EntityRefKind.Subject);
+      assert.equal(devTwoRel.toKind, EntityRefKind.Subject);
+      assert.equal(koreanOneRel.bond, suite.KoreanBondOne);
+      assert.equal(koreanTwoRel.bond, suite.KoreanBondTwo);
+      assert.equal(devOneRel.bond, suite.DevanagariBondOne);
+      assert.equal(devTwoRel.bond, suite.DevanagariBondTwo);
+    } finally {
+      store.close();
+    }
+  });
 });

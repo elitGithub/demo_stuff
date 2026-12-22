@@ -3015,7 +3015,8 @@ describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter 
       existingRole: Task4Fixtures.RoleCast,
     });
     assert.equal(validatedCast.tier, Task4Fixtures.TierRecurring);
-    assert.equal(validatedCast.lorebookEntries.length, Fixtures.Two);
+    assert.equal(validatedCast.lorebookEntries.length, Fixtures.One);
+    assert.equal(validatedCast.presetRelationships.length, Fixtures.One);
 
     const dirtyLabel = container.querySelector(Task4Fixtures.Selector.LabelInput);
     dirtyLabel.value = Fixtures.UnsavedEditTitle;

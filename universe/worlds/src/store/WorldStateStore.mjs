@@ -3290,7 +3290,7 @@ export class WorldStateStore {
 
       const storageRows = this.#db.prepare(settings.Sql.SelectStorageItemsByOwnerPrefix).all(
         cleanCampaignId,
-        storagePrefix.length,
+        Array.from(storagePrefix).length,
         storagePrefix,
       );
       if (storageRows.length > settings.Zero) {

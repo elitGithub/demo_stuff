@@ -8,17 +8,24 @@ import { AvatarImage } from '../src/store/AvatarImage.mjs';
 import { CharacterCard } from '../src/store/CharacterCard.mjs';
 import { CharacterTemplate } from '../src/store/CharacterTemplate.mjs';
 import { ConflictError } from '../src/store/ConflictError.mjs';
+import { LibraryStore } from '../src/store/LibraryStore.mjs';
 import { RuleDefaults } from '../src/store/RuleDefaults.mjs';
 import { SchemaUpgrades } from '../src/store/SchemaUpgrades.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
+import { WorldStateStore } from '../src/store/WorldStateStore.mjs';
 import { WorldTemplate } from '../src/store/WorldTemplate.mjs';
 import { WorldTemplateSeeds } from '../src/store/WorldTemplateSeeds.mjs';
 import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
 import { CharacterTemplateRole } from '../src/store/enums/CharacterTemplateRole.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
+import { EntityRefKind } from '../src/store/enums/EntityRefKind.mjs';
 import { EntryKind } from '../src/store/enums/EntryKind.mjs';
 import { LoreCategory } from '../src/store/enums/LoreCategory.mjs';
+import { RelationshipFacetKind } from '../src/store/enums/RelationshipFacetKind.mjs';
+import { RelationshipFacetStrength } from '../src/store/enums/RelationshipFacetStrength.mjs';
+import { RelationshipMilestoneWeight } from '../src/store/enums/RelationshipMilestoneWeight.mjs';
 import { TemplateVariableType } from '../src/store/enums/TemplateVariableType.mjs';
+import { WorldStateVisibility } from '../src/store/enums/WorldStateVisibility.mjs';
 
 const Fixture = Object.freeze({
   MemoryDb: ':memory:',
@@ -1487,6 +1494,427 @@ describe('Save from campaign, pagination, search & commit-safe onChange', () => 
         label: suite.SavedCharLabel,
       });
       assert.deepEqual(savedChar.knowledgeDomains, [...suite.ExpectedDomains]);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('Task 2: saveCharacterTemplateFromCampaign copies outgoing relationship trees (excluding faded facets), paginates past 200, and LibraryStore enforces loadOutgoingRelationships', () => {
+    const suite = Object.freeze({
+      Zero: 0,
+      One: 1,
+      Two: 2,
+      DayTwo: 2,
+      SceneThree: 3,
+      TurnSeqFourteen: 14,
+      PaginationCount: 205,
+      CampaignTitle: 'Frozen Citadel',
+      TralliskaSlug: 'tralliska',
+      TralliskaName: 'Tralliska the Gray',
+      FrostSlug: 'frost-stormcrown',
+      FrostName: 'Frost Stormcrown',
+      SavedLabel: 'Tralliska Exported',
+      PagedLabel: 'Tralliska Many Links',
+      BondText: 'Former lovers now sworn as brother and sister.',
+      TemperatureText: 'Quiet warmth mixed with protective vigilance.',
+      ActiveFacetText: 'Loves Frost deeply beyond their vow.',
+      FadedFacetText: 'Once resented Frost for hiding his lineage.',
+      MilestoneSummary: 'Swore the winter oath together in the ruined hall.',
+      SubjectRefPrefix: 'acquaintance-',
+      SubjectLabelPrefix: 'Acquaintance ',
+      SubjectBondPrefix: 'Knows acquaintance number ',
+      StubTimestamp: '2026-12-22T00:00:00.000Z',
+    });
+
+    const rawDb = new DatabaseSync(Fixture.MemoryDb);
+    try {
+      assert.throws(
+        () => new LibraryStore({
+          db: rawDb,
+          ruleDefaults: new RuleDefaults(),
+          runTransaction: (operation) => operation(),
+          bumpChangeSeq: () => {},
+          clock: () => suite.StubTimestamp,
+          getCampaign: () => null,
+          listAllGlossaryEntries: () => [],
+          getCharacter: () => null,
+          getCharacterAvatar: () => null,
+          loadCurrentCardEntries: () => new Map(),
+          listCampaignRules: () => [],
+        }),
+        TypeError,
+      );
+    } finally {
+      rawDb.close();
+    }
+
+    const store = new SqliteStore(Fixture.MemoryDb);
+    try {
+      const campaign = store.createCampaign({ title: suite.CampaignTitle });
+      const tralliska = store.createCharacter(campaign.id, {
+        slug: suite.TralliskaSlug,
+        name: suite.TralliskaName,
+      });
+      const frost = store.createCharacter(campaign.id, {
+        slug: suite.FrostSlug,
+        name: suite.FrostName,
+      });
+
+      const savedRel = store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: tralliska.id,
+        fromLabel: tralliska.name,
+        toKind: EntityRefKind.Character,
+        toRef: frost.id,
+        toLabel: frost.name,
+        bond: suite.BondText,
+        temperature: suite.TemperatureText,
+        visibility: WorldStateVisibility.Hidden,
+        pinned: true,
+        knowers: [{
+          knowerKind: EntityRefKind.Character,
+          knowerRef: tralliska.id,
+          knowerLabel: tralliska.name,
+        }],
+      });
+      store.worldState.createFacet(campaign.id, savedRel.id, {
+        kind: RelationshipFacetKind.Loves,
+        text: suite.ActiveFacetText,
+        strength: RelationshipFacetStrength.Deep,
+        visibility: WorldStateVisibility.Hidden,
+        pinned: true,
+        knowers: [{
+          knowerKind: EntityRefKind.Character,
+          knowerRef: tralliska.id,
+          knowerLabel: tralliska.name,
+        }],
+      });
+      const fadedFacet = store.worldState.createFacet(campaign.id, savedRel.id, {
+        kind: RelationshipFacetKind.Resents,
+        text: suite.FadedFacetText,
+        strength: RelationshipFacetStrength.Faint,
+        visibility: WorldStateVisibility.Hidden,
+        pinned: false,
+      });
+      store.worldState.fadeFacet(campaign.id, fadedFacet.id, {});
+      store.worldState.createMilestone(campaign.id, savedRel.id, {
+        summary: suite.MilestoneSummary,
+        weight: RelationshipMilestoneWeight.Core,
+        day: suite.DayTwo,
+        sceneNumber: suite.SceneThree,
+        turnSeq: suite.TurnSeqFourteen,
+        visibility: WorldStateVisibility.Hidden,
+        pinned: true,
+      });
+
+      const savedTemplate = store.saveCharacterTemplateFromCampaign(campaign.id, tralliska.id, {
+        label: suite.SavedLabel,
+      });
+      assert.equal(savedTemplate.presetRelationships.length, suite.One);
+      const copiedPreset = savedTemplate.presetRelationships[suite.Zero];
+      assert.equal(copiedPreset.toLabel, suite.FrostName);
+      assert.equal(copiedPreset.bond, suite.BondText);
+      assert.equal(copiedPreset.temperature, suite.TemperatureText);
+      assert.equal(copiedPreset.visibility, WorldStateVisibility.Hidden);
+      assert.equal(copiedPreset.pinned, true);
+      assert.equal(copiedPreset.facets.length, suite.One);
+      assert.equal(copiedPreset.facets[suite.Zero].kind, RelationshipFacetKind.Loves);
+      assert.equal(copiedPreset.facets[suite.Zero].text, suite.ActiveFacetText);
+      assert.equal(copiedPreset.facets[suite.Zero].strength, RelationshipFacetStrength.Deep);
+      assert.equal(copiedPreset.facets[suite.Zero].pinned, true);
+      assert.equal(copiedPreset.milestones.length, suite.One);
+      assert.equal(copiedPreset.milestones[suite.Zero].summary, suite.MilestoneSummary);
+      assert.equal(copiedPreset.milestones[suite.Zero].weight, RelationshipMilestoneWeight.Core);
+      assert.equal(copiedPreset.milestones[suite.Zero].day, suite.DayTwo);
+      assert.equal(copiedPreset.milestones[suite.Zero].sceneNumber, suite.SceneThree);
+      assert.equal(copiedPreset.milestones[suite.Zero].turnSeq, suite.TurnSeqFourteen);
+
+      const duplicated = store.duplicateCharacterTemplate(savedTemplate.id);
+      assert.deepEqual(duplicated.presetRelationships, savedTemplate.presetRelationships);
+
+      for (let index = suite.One; index < suite.PaginationCount; index += suite.One) {
+        store.worldState.upsertRelationship(campaign.id, {
+          fromKind: EntityRefKind.Character,
+          fromRef: tralliska.id,
+          fromLabel: tralliska.name,
+          toKind: EntityRefKind.Subject,
+          toRef: `${suite.SubjectRefPrefix}${index}`,
+          toLabel: `${suite.SubjectLabelPrefix}${index}`,
+          bond: `${suite.SubjectBondPrefix}${index}`,
+          visibility: WorldStateVisibility.Hidden,
+        });
+      }
+      assert.ok(suite.PaginationCount > WorldStateStore.Settings.MaxPageSize);
+      const pagedTemplate = store.saveCharacterTemplateFromCampaign(campaign.id, tralliska.id, {
+        label: suite.PagedLabel,
+      });
+      assert.equal(pagedTemplate.presetRelationships.length, suite.PaginationCount);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('Task 2 Fix Round 1: sanitizes/deduplicates exported relationships, preserves existing trees on legacy lorebook update, and rejects punctuation-only or duplicate preset targets', () => {
+    const suite = Object.freeze({
+      Zero: 0,
+      One: 1,
+      Two: 2,
+      CampaignTitle: 'Sanitize & Merge Citadel',
+      TralliskaSlug: 'tralliska',
+      TralliskaName: 'Tralliska the Gray',
+      DirtyLabel: '  Lord\nVeymar <Elder>  ',
+      CleanLabel: 'Lord Veymar Elder',
+      DirtyBond: 'Sworn\n<oath>\u0007\uD800bound',
+      CleanBond: 'Sworn oath \uFFFDbound',
+      DirtyTemp: 'Wary\r\n<glare>',
+      CleanTemp: 'Wary glare',
+      DirtyFacetText: 'Respects\n<resolve>',
+      CleanFacetText: 'Respects resolve',
+      EmptyAfterSanitizeText: '<>\n\t',
+      DirtyMilestoneSummary: 'Met\t<by>\nfirelight',
+      CleanMilestoneSummary: 'Met by firelight',
+      EmptyBondRef: 'empty-bond-subj',
+      EmptyBondLabel: 'Empty Bond Target',
+      DupLabelRefOne: 'dup-subj-1',
+      DupLabelRefTwo: 'dup-subj-2',
+      DupLabelText: 'Shared Display Name',
+      DupBondFirst: 'First bond kept for shared display name.',
+      DupBondSecond: 'Second bond dropped on display-name collision.',
+      SavedDirtyLabel: 'Tralliska Sanitized Export',
+      FrostName: 'Frost Stormcrown',
+      FrostLower: 'frost stormcrown',
+      FrostBondOriginal: 'Original deep bond with Frost.',
+      FrostFacetOriginal: 'Loves Frost beyond measure.',
+      FrostMilestoneOriginal: 'Swore the winter oath together.',
+      FrostOverwriteAttempt: 'Legacy overwrite attempt.',
+      VeymarName: 'Lord Veymar',
+      VeymarLegacyBond: 'Appended legacy relationship to Lord Veymar.',
+      TemplateLabel: 'Tralliska Merge Template',
+      PunctuationOnlyTarget: '---',
+      HonorificPunctTarget: '???-san',
+      LeadingThePunctTarget: 'The ---',
+      BareArticleSanTarget: 'The ...-san',
+      BareHonorificTarget: '-san',
+      BareArticleEllipsis: 'The\u2026',
+      BareArticleEllipsisSan: 'The\u2026-san',
+      BareArticleQuestion: 'The?',
+      BareArticleDashes: 'The---',
+      ValidTheFrost: 'The Frost',
+      ValidTheo: 'Theo',
+      ValidTheOne: 'The-One',
+      ExpectedFrost: 'frost',
+      ExpectedTheo: 'theo',
+      ExpectedTheOne: 'the-one',
+    });
+
+    assert.equal(CharacterTemplate.normalizePresetTarget(suite.BareArticleEllipsis), null);
+    assert.equal(CharacterTemplate.normalizePresetTarget(suite.BareArticleEllipsisSan), null);
+    assert.equal(CharacterTemplate.normalizePresetTarget(suite.BareArticleQuestion), null);
+    assert.equal(CharacterTemplate.normalizePresetTarget(suite.BareArticleDashes), null);
+    assert.equal(CharacterTemplate.normalizePresetTarget(suite.ValidTheFrost), suite.ExpectedFrost);
+    assert.equal(CharacterTemplate.normalizePresetTarget(suite.ValidTheo), suite.ExpectedTheo);
+    assert.equal(CharacterTemplate.normalizePresetTarget(suite.ValidTheOne), suite.ExpectedTheOne);
+
+    assert.throws(
+      () => CharacterTemplate.validatePresetRelationships([
+        { toLabel: suite.PunctuationOnlyTarget, bond: suite.FrostBondOriginal },
+      ]),
+      RangeError,
+    );
+    assert.throws(
+      () => CharacterTemplate.validatePresetRelationships([
+        { toLabel: suite.HonorificPunctTarget, bond: suite.FrostBondOriginal },
+      ]),
+      RangeError,
+    );
+    assert.throws(
+      () => CharacterTemplate.validatePresetRelationships([
+        { toLabel: suite.LeadingThePunctTarget, bond: suite.FrostBondOriginal },
+      ]),
+      RangeError,
+    );
+    assert.throws(
+      () => CharacterTemplate.validatePresetRelationships([
+        { toLabel: suite.BareArticleSanTarget, bond: suite.FrostBondOriginal },
+      ]),
+      RangeError,
+    );
+    assert.throws(
+      () => CharacterTemplate.validatePresetRelationships([
+        { toLabel: suite.BareHonorificTarget, bond: suite.FrostBondOriginal },
+      ]),
+      RangeError,
+    );
+    assert.throws(
+      () => CharacterTemplate.validatePresetRelationships([
+        { toLabel: suite.FrostName, bond: suite.FrostBondOriginal },
+        { toLabel: suite.FrostLower, bond: suite.VeymarLegacyBond },
+      ]),
+      RangeError,
+    );
+    assert.throws(
+      () => CharacterTemplate.validateInput({
+        role: CharacterTemplateRole.Cast,
+        label: suite.TemplateLabel,
+        name: suite.TralliskaName,
+        lorebookEntries: [
+          { kind: EntryKind.Relationship, about: suite.FrostName, text: suite.FrostBondOriginal },
+          { kind: EntryKind.Relationship, about: suite.FrostLower, text: suite.FrostOverwriteAttempt },
+        ],
+      }),
+      RangeError,
+    );
+    assert.throws(
+      () => CharacterTemplate.validateInput({
+        role: CharacterTemplateRole.Cast,
+        label: suite.TemplateLabel,
+        name: suite.TralliskaName,
+        presetRelationships: [
+          { toLabel: suite.FrostName, bond: suite.FrostBondOriginal },
+        ],
+        lorebookEntries: [
+          { kind: EntryKind.Relationship, about: suite.FrostLower, text: suite.FrostOverwriteAttempt },
+        ],
+      }),
+      RangeError,
+    );
+
+    const store = new SqliteStore(Fixture.MemoryDb);
+    try {
+      const campaign = store.createCampaign({ title: suite.CampaignTitle });
+      const tralliska = store.createCharacter(campaign.id, {
+        slug: suite.TralliskaSlug,
+        name: suite.TralliskaName,
+      });
+
+      const dirtyRel = store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: tralliska.id,
+        fromLabel: tralliska.name,
+        toKind: EntityRefKind.Subject,
+        toRef: suite.DupLabelRefOne,
+        toLabel: suite.DirtyLabel,
+        bond: suite.DirtyBond,
+        temperature: suite.DirtyTemp,
+        visibility: WorldStateVisibility.Hidden,
+        pinned: true,
+      });
+      store.worldState.createFacet(campaign.id, dirtyRel.id, {
+        kind: RelationshipFacetKind.Respects,
+        text: suite.DirtyFacetText,
+        strength: RelationshipFacetStrength.Steady,
+      });
+      store.worldState.createFacet(campaign.id, dirtyRel.id, {
+        kind: RelationshipFacetKind.Likes,
+        text: suite.EmptyAfterSanitizeText,
+        strength: RelationshipFacetStrength.Faint,
+      });
+      store.worldState.createMilestone(campaign.id, dirtyRel.id, {
+        summary: suite.DirtyMilestoneSummary,
+        weight: RelationshipMilestoneWeight.Core,
+      });
+      store.worldState.createMilestone(campaign.id, dirtyRel.id, {
+        summary: suite.EmptyAfterSanitizeText,
+        weight: RelationshipMilestoneWeight.Notable,
+      });
+
+      store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: tralliska.id,
+        fromLabel: tralliska.name,
+        toKind: EntityRefKind.Subject,
+        toRef: suite.EmptyBondRef,
+        toLabel: suite.EmptyBondLabel,
+        bond: suite.EmptyAfterSanitizeText,
+      });
+
+      store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Subject,
+        fromRef: suite.EmptyBondRef,
+        fromLabel: suite.EmptyBondLabel,
+        toKind: EntityRefKind.Subject,
+        toRef: suite.DupLabelRefTwo,
+        toLabel: suite.DupLabelText,
+        bond: suite.DupBondFirst,
+      });
+      store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: tralliska.id,
+        fromLabel: tralliska.name,
+        toKind: EntityRefKind.Subject,
+        toRef: suite.DupLabelRefTwo,
+        toLabel: suite.DupLabelText,
+        bond: suite.DupBondFirst,
+      });
+      store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: tralliska.id,
+        fromLabel: tralliska.name,
+        toKind: EntityRefKind.Npc,
+        toRef: suite.DupLabelRefTwo,
+        toLabel: suite.DupLabelText,
+        bond: suite.DupBondSecond,
+      });
+
+      const exported = store.saveCharacterTemplateFromCampaign(campaign.id, tralliska.id, {
+        label: suite.SavedDirtyLabel,
+      });
+      assert.equal(exported.presetRelationships.length, suite.Two);
+      const cleanExported = exported.presetRelationships.find((entry) => entry.toLabel === suite.CleanLabel);
+      assert.notEqual(cleanExported, undefined);
+      assert.equal(cleanExported.bond, suite.CleanBond);
+      assert.equal(cleanExported.temperature, suite.CleanTemp);
+      assert.equal(cleanExported.facets.length, suite.One);
+      assert.equal(cleanExported.facets[suite.Zero].text, suite.CleanFacetText);
+      assert.equal(cleanExported.milestones.length, suite.One);
+      assert.equal(cleanExported.milestones[suite.Zero].summary, suite.CleanMilestoneSummary);
+
+      const dedupedExported = exported.presetRelationships.find((entry) => entry.toLabel === suite.DupLabelText);
+      assert.notEqual(dedupedExported, undefined);
+      assert.equal(dedupedExported.bond, suite.DupBondFirst);
+
+      const template = store.createCharacterTemplate({
+        role: CharacterTemplateRole.Cast,
+        label: suite.TemplateLabel,
+        name: suite.TralliskaName,
+        presetRelationships: [
+          {
+            toLabel: suite.FrostName,
+            bond: suite.FrostBondOriginal,
+            facets: [
+              {
+                kind: RelationshipFacetKind.Loves,
+                text: suite.FrostFacetOriginal,
+                strength: RelationshipFacetStrength.Deep,
+              },
+            ],
+            milestones: [
+              {
+                summary: suite.FrostMilestoneOriginal,
+                weight: RelationshipMilestoneWeight.Core,
+              },
+            ],
+          },
+        ],
+      });
+
+      const updated = store.updateCharacterTemplate(template.id, {
+        lorebookEntries: [
+          { kind: EntryKind.Relationship, about: suite.VeymarName, text: suite.VeymarLegacyBond },
+          { kind: EntryKind.Relationship, about: suite.FrostName, text: suite.FrostOverwriteAttempt },
+        ],
+      });
+      assert.equal(updated.presetRelationships.length, suite.Two);
+      const preservedFrost = updated.presetRelationships[suite.Zero];
+      assert.equal(preservedFrost.toLabel, suite.FrostName);
+      assert.equal(preservedFrost.bond, suite.FrostBondOriginal);
+      assert.equal(preservedFrost.facets.length, suite.One);
+      assert.equal(preservedFrost.facets[suite.Zero].text, suite.FrostFacetOriginal);
+      assert.equal(preservedFrost.milestones.length, suite.One);
+      assert.equal(preservedFrost.milestones[suite.Zero].summary, suite.FrostMilestoneOriginal);
+      const appendedVeymar = updated.presetRelationships[suite.One];
+      assert.equal(appendedVeymar.toLabel, suite.VeymarName);
+      assert.equal(appendedVeymar.bond, suite.VeymarLegacyBond);
     } finally {
       store.close();
     }

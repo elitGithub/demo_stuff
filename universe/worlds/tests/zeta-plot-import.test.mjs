@@ -25,6 +25,7 @@ import { SpendStage } from '../src/store/enums/SpendStage.mjs';
 import { TimeOfDay } from '../src/store/enums/TimeOfDay.mjs';
 import { TurnMode } from '../src/store/enums/TurnMode.mjs';
 import { TurnRole } from '../src/store/enums/TurnRole.mjs';
+import { WorldStateVisibility } from '../src/store/enums/WorldStateVisibility.mjs';
 
 const Fixture = Object.freeze({
   PlotKey: 'plot',
@@ -2196,5 +2197,167 @@ describe('ZetaPlotImporter', () => {
 
     const allPresentCampaign = verifyStore.getCampaign(ensembleAllPresent.campaignId);
     assert.equal(allPresentCampaign.sceneState.presentIds.length, suite.Three);
+  });
+
+  it('Task 2: parses <relationship> tags with warnings, emits deterministic presetRelationships, updates prompt, and seeds relationships in ZetaPlotImporter.run', async (testContext) => {
+    const suite = Object.freeze({
+      Zero: 0,
+      One: 1,
+      Two: 2,
+      Three: 3,
+      Four: 4,
+      Five: 5,
+      Ten: 10,
+      EmptyText: '',
+      LegacyKindToken: 'kind="relationship"',
+      RelGuideToken: '<relationship to="Target Name"',
+      Title: 'Zeta Preset Relationships Campaign',
+      BondFrost: 'Sworn shield-sister to Frost since the bridge collapse.',
+      TempFrost: 'Testing his resolve after the border council.',
+      BondKael: 'Wary respect for Kael from the watchtower patrols.',
+      TargetJeanLuc: 'Jean-Luc',
+      BondJeanLuc: 'Owes Jean-Luc a favor from the harbor crossing.',
+      TargetKoreanOne: '서준',
+      BondKoreanOne: 'Traded maps with Seojun across the strait.',
+      TargetKoreanTwo: '민호',
+      BondKoreanTwo: 'Rivals Minho in winter archery trials.',
+      WarnInvalidRel: 'Dropped invalid relationship entry',
+      WarnInvalidLorebook: 'Dropped invalid lorebook entry',
+      WarnInvalidVis: 'Ignored invalid relationship visibility',
+      WarnDupRel: 'Dropped duplicate relationship',
+      ExportFile: 'preset-rel-plot.json',
+      DbFile: 'preset-rel.sqlite',
+      Call1CleanReply: [
+        '<premise>A fugitive princess and her knight flee toward the Iron Citadel.</premise>',
+        '<scene location="Iron Citadel Gate" time="Noon" type="private" present="mirra, frost"/>',
+      ].join('\n'),
+      MirraRelReply: [
+        '<personality_summary>Steadfast warden of the outer wall.</personality_summary>',
+        '<relationship to="Frost" temperature="Testing his resolve after the border council." visibility="public">Sworn shield-sister to Frost since the bridge collapse.</relationship>',
+        '<relationship to="@Frost">Duplicate via at-prefix must warn and drop.</relationship>',
+        '<lorebook kind="relationship" about="White Wolf">Duplicate alias entry must be dropped in favor of relationship tag.</lorebook>',
+        '<relationship to="Kael" visibility="bogus">Wary respect for Kael from the watchtower patrols.</relationship>',
+        '<relationship to="Jean-Luc">Owes Jean-Luc a favor from the harbor crossing.</relationship>',
+        '<relationship to="Jean Luc">Duplicate slug-equivalent subject must warn and drop.</relationship>',
+        '<relationship to="서준">Traded maps with Seojun across the strait.</relationship>',
+        '<relationship to="민호">Rivals Minho in winter archery trials.</relationship>',
+        '<relationship to="">Missing target should warn and drop.</relationship>',
+        '<relationship to="???">Punctuation-only relationship target should warn and drop.</relationship>',
+        '<relationship to="???-san">Honorific-only punctuation target should warn and drop.</relationship>',
+        '<relationship to="The ...-san">Bare article plus punctuation target should warn and drop.</relationship>',
+        '<relationship to="-san">Bare honorific target should warn and drop.</relationship>',
+        '<lorebook kind="relationship" about="---">Punctuation-only legacy relationship target should warn and drop.</lorebook>',
+      ].join('\n'),
+      KaelSimpleReply: '<personality_summary>Watchful sentry.</personality_summary>',
+    });
+
+    const parsedPlot = buildParsedTwoCastPlot();
+    const deterministic = ZetaPlotStructurer.buildDeterministicPayload(parsedPlot, {
+      campaignType: CampaignType.Ensemble,
+    });
+    assert.deepEqual(deterministic.wizardPayload.cast[suite.Zero].presetRelationships, []);
+    assert.deepEqual(deterministic.wizardPayload.cast[suite.One].presetRelationships, []);
+
+    const { calls, client } = createQueuedClient([
+      suite.Call1CleanReply,
+      StructurerFixture.PlayerStructuredReply,
+      suite.MirraRelReply,
+      suite.KaelSimpleReply,
+    ]);
+    const structured = await ZetaPlotStructurer.structure(parsedPlot, {
+      campaignType: CampaignType.Ensemble,
+      model: StructurerFixture.ModelId,
+      client,
+    });
+
+    const castSystemPrompt = calls[suite.Two].messages[suite.Zero].content;
+    assert.equal(castSystemPrompt.includes(suite.LegacyKindToken), false);
+    assert.equal(castSystemPrompt.includes(suite.RelGuideToken), true);
+
+    const mirra = structured.wizardPayload.cast[suite.Zero];
+    assert.equal(mirra.presetRelationships.length, suite.Five);
+    assert.equal(mirra.presetRelationships[suite.Zero].toLabel, Fixture.PlayerNameFrost);
+    assert.equal(mirra.presetRelationships[suite.Zero].bond, suite.BondFrost);
+    assert.equal(mirra.presetRelationships[suite.Zero].temperature, suite.TempFrost);
+    assert.equal(mirra.presetRelationships[suite.Zero].visibility, WorldStateVisibility.Public);
+    assert.equal(mirra.presetRelationships[suite.Zero].pinned, true);
+    assert.equal(mirra.presetRelationships[suite.One].toLabel, StructurerFixture.KaelName);
+    assert.equal(mirra.presetRelationships[suite.One].bond, suite.BondKael);
+    assert.equal(mirra.presetRelationships[suite.One].temperature, suite.EmptyText);
+    assert.equal(mirra.presetRelationships[suite.One].visibility, WorldStateVisibility.Hidden);
+    assert.equal(mirra.presetRelationships[suite.Two].toLabel, suite.TargetJeanLuc);
+    assert.equal(mirra.presetRelationships[suite.Two].bond, suite.BondJeanLuc);
+    assert.equal(mirra.presetRelationships[suite.Three].toLabel, suite.TargetKoreanOne);
+    assert.equal(mirra.presetRelationships[suite.Three].bond, suite.BondKoreanOne);
+    assert.equal(mirra.presetRelationships[suite.Four].toLabel, suite.TargetKoreanTwo);
+    assert.equal(mirra.presetRelationships[suite.Four].bond, suite.BondKoreanTwo);
+    assert.equal(structured.warnings.length, suite.Ten);
+    assert.equal(
+      structured.warnings.filter((warning) => warning.includes(suite.WarnInvalidRel)).length,
+      suite.Five,
+    );
+    assert.equal(
+      structured.warnings.filter((warning) => warning.includes(suite.WarnInvalidLorebook)).length,
+      suite.One,
+    );
+    assert.equal(
+      structured.warnings.filter((warning) => warning.includes(suite.WarnInvalidVis)).length,
+      suite.One,
+    );
+    assert.equal(
+      structured.warnings.filter((warning) => warning.includes(suite.WarnDupRel)).length,
+      suite.Three,
+    );
+
+    const tempDir = createTempDir(testContext);
+    const exportPath = path.join(tempDir, suite.ExportFile);
+    const dbPath = path.join(tempDir, suite.DbFile);
+    fs.writeFileSync(
+      exportPath,
+      JSON.stringify(buildPlotEnvelope({
+        plot: {
+          name: suite.Title,
+          shortDescription: Fixture.ShortDesc,
+          longDescription: Fixture.LongDesc,
+          about: Fixture.AboutDesc,
+          characters: [
+            { name: Fixture.MirraName, description: Fixture.MirraDesc },
+            { name: StructurerFixture.KaelName, description: StructurerFixture.KaelDesc },
+          ],
+          opening: [{ speaker: Fixture.SpeakerMirra, text: Fixture.OpeningMirraText }],
+        },
+      })),
+      Fixture.EncodingUtf8,
+    );
+
+    const imported = await ZetaPlotImporter.run({
+      exportPath,
+      dbPath,
+      allowedRoots: [tempDir],
+      client: createQueuedClient([
+        suite.Call1CleanReply,
+        StructurerFixture.PlayerStructuredReply,
+        suite.MirraRelReply,
+        suite.KaelSimpleReply,
+      ]).client,
+      config: buildTestConfig(tempDir, null),
+    });
+
+    const verifyStore = new SqliteStore(dbPath);
+    testContext.after(() => {
+      verifyStore.close();
+    });
+    const relationships = verifyStore.worldState.listRelationships(imported.campaignId).relationships;
+    assert.equal(relationships.length, suite.Five);
+    const frostRel = relationships.find((rel) => rel.toLabel === Fixture.PlayerNameFrost);
+    assert.notEqual(frostRel, undefined);
+    assert.equal(frostRel.bond, suite.BondFrost);
+    assert.equal(frostRel.temperature, suite.TempFrost);
+    assert.equal(frostRel.visibility, WorldStateVisibility.Public);
+    assert.equal(frostRel.pinned, true);
+    const kaelRel = relationships.find((rel) => rel.toLabel === StructurerFixture.KaelName);
+    assert.notEqual(kaelRel, undefined);
+    assert.equal(kaelRel.bond, suite.BondKael);
+    assert.equal(kaelRel.visibility, WorldStateVisibility.Hidden);
   });
 });

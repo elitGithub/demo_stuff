@@ -6,6 +6,7 @@ import { ConflictError } from './ConflictError.mjs';
 import { EncounterConfig } from './EncounterConfig.mjs';
 import { PlainObjectCheck } from './PlainObjectCheck.mjs';
 import { StorePagination } from './StorePagination.mjs';
+import { WorldStateStore } from './WorldStateStore.mjs';
 import { WorldTemplate } from './WorldTemplate.mjs';
 import { WorldTemplateSeeds } from './WorldTemplateSeeds.mjs';
 import { CharacterTemplateRole } from './enums/CharacterTemplateRole.mjs';
@@ -20,6 +21,8 @@ export class LibraryStore {
     One: 1,
     EmptyText: '',
     Space: ' ',
+    ForbiddenSingleLinePattern: /[\p{Cc}\p{Zl}\p{Zp}<>]+/gu,
+    WhitespaceCollapsePattern: /\s+/g,
     StringType: 'string',
     BooleanType: 'boolean',
     FunctionType: 'function',
@@ -37,6 +40,7 @@ export class LibraryStore {
       'getCharacter',
       'getCharacterAvatar',
       'loadCurrentCardEntries',
+      'loadOutgoingRelationships',
       'listCampaignRules',
     ]),
     RequiredObjectDependencies: Object.freeze(['db', 'ruleDefaults']),
@@ -169,10 +173,11 @@ export class LibraryStore {
   #getCharacter;
   #getCharacterAvatar;
   #loadCurrentCardEntries;
+  #loadOutgoingRelationships;
   #listCampaignRules;
 
   /**
-   * @param {{db: import('node:sqlite').DatabaseSync, runTransaction: (operation: () => unknown) => unknown, bumpChangeSeq: () => void, ruleDefaults: import('./RuleDefaults.mjs').RuleDefaults, clock: () => string, getCampaign: (campaignId: string) => object | null, listAllGlossaryEntries: (campaignId: string) => Array<object>, getCharacter: (campaignId: string, characterId: string) => object | null, getCharacterAvatar: (campaignId: string, characterId: string) => object | null, loadCurrentCardEntries: (campaignId: string, characterIds: ReadonlyArray<string>) => Map<string, ReadonlyArray<object>>, listCampaignRules: (campaignId: string) => ReadonlyArray<object>}} dependencies
+   * @param {{db: import('node:sqlite').DatabaseSync, runTransaction: (operation: () => unknown) => unknown, bumpChangeSeq: () => void, ruleDefaults: import('./RuleDefaults.mjs').RuleDefaults, clock: () => string, getCampaign: (campaignId: string) => object | null, listAllGlossaryEntries: (campaignId: string) => Array<object>, getCharacter: (campaignId: string, characterId: string) => object | null, getCharacterAvatar: (campaignId: string, characterId: string) => object | null, loadCurrentCardEntries: (campaignId: string, characterIds: ReadonlyArray<string>) => Map<string, ReadonlyArray<object>>, loadOutgoingRelationships: (campaignId: string, characterId: string) => ReadonlyArray<object>, listCampaignRules: (campaignId: string) => ReadonlyArray<object>}} dependencies
    * @throws {TypeError}
    */
   constructor(dependencies) {
@@ -201,6 +206,7 @@ export class LibraryStore {
     this.#getCharacter = dependencies.getCharacter;
     this.#getCharacterAvatar = dependencies.getCharacterAvatar;
     this.#loadCurrentCardEntries = dependencies.loadCurrentCardEntries;
+    this.#loadOutgoingRelationships = dependencies.loadOutgoingRelationships;
     this.#listCampaignRules = dependencies.listCampaignRules;
   }
 
@@ -802,7 +808,18 @@ export class LibraryStore {
       const nextCard = validatedPatch.card ?? existing.card;
       const nextKnowledgeDomains = validatedPatch.knowledgeDomains ?? existing.knowledgeDomains;
       const nextLorebook = validatedPatch.lorebookEntries ?? existing.lorebookEntries;
-      const nextPresetRelationships = validatedPatch.presetRelationships ?? existing.presetRelationships;
+      let nextPresetRelationships = existing.presetRelationships;
+      if (patch.presetRelationships !== undefined) {
+        nextPresetRelationships = validatedPatch.presetRelationships;
+      } else if (validatedPatch.presetRelationships !== undefined) {
+        const existingTargets = new Set(
+          existing.presetRelationships.map((entry) => CharacterTemplate.normalizePresetTarget(entry.toLabel)),
+        );
+        const appended = validatedPatch.presetRelationships.filter(
+          (entry) => !existingTargets.has(CharacterTemplate.normalizePresetTarget(entry.toLabel)),
+        );
+        nextPresetRelationships = [...existing.presetRelationships, ...appended];
+      }
       const nextAvatarToken = validatedPatch.avatarToken ?? existing.avatarToken;
       const nextAvatarInitials = validatedPatch.avatarInitials ?? existing.avatarInitials;
       const now = this.#clock();
@@ -1077,6 +1094,70 @@ export class LibraryStore {
         about: entry.aboutName,
         text: entry.text,
       }));
+      const outgoingRelationships = this.#loadOutgoingRelationships(trimmedCampaignId, trimmedCharacterId);
+      const wsLimits = WorldStateStore.Settings;
+      const seenTargets = new Set();
+      const presetRelationships = [];
+      for (const relationship of outgoingRelationships) {
+        const toLabel = LibraryStore.#sanitizePresetSingleLine(relationship.toLabel, wsLimits.MaxLabelLength);
+        const normalizedTarget = CharacterTemplate.normalizePresetTarget(toLabel);
+        const bond = LibraryStore.#sanitizePresetSingleLine(relationship.bond, wsLimits.MaxBondLength);
+        if (
+          toLabel.length === settings.Zero ||
+          normalizedTarget === null ||
+          bond.length === settings.Zero ||
+          seenTargets.has(normalizedTarget)
+        ) {
+          continue;
+        }
+        seenTargets.add(normalizedTarget);
+        const temperature = LibraryStore.#sanitizePresetSingleLine(
+          relationship.temperature,
+          wsLimits.MaxTemperatureLength,
+        );
+        const facets = [];
+        for (const facet of relationship.facets) {
+          const text = LibraryStore.#sanitizePresetSingleLine(facet.text, wsLimits.MaxFacetTextLength);
+          if (text.length === settings.Zero) {
+            continue;
+          }
+          facets.push({
+            kind: facet.kind,
+            text,
+            strength: facet.strength,
+            visibility: facet.visibility,
+            pinned: facet.pinned,
+          });
+        }
+        const milestones = [];
+        for (const milestone of relationship.milestones) {
+          const summary = LibraryStore.#sanitizePresetSingleLine(
+            milestone.summary,
+            wsLimits.MaxMilestoneSummaryLength,
+          );
+          if (summary.length === settings.Zero) {
+            continue;
+          }
+          milestones.push({
+            summary,
+            weight: milestone.weight,
+            day: milestone.day,
+            sceneNumber: milestone.sceneNumber,
+            turnSeq: milestone.turnSeq,
+            visibility: milestone.visibility,
+            pinned: milestone.pinned,
+          });
+        }
+        presetRelationships.push({
+          toLabel,
+          bond,
+          temperature,
+          visibility: relationship.visibility,
+          pinned: relationship.pinned,
+          facets,
+          milestones,
+        });
+      }
 
       const resolvedRole = role ?? (character.isPlayer ? CharacterTemplateRole.Player : CharacterTemplateRole.Cast);
       let resolvedLabel;
@@ -1106,7 +1187,7 @@ export class LibraryStore {
           card: character.card.toObject(),
           knowledgeDomains: character.knowledgeDomains,
           lorebookEntries,
-          presetRelationships: [],
+          presetRelationships,
           avatarToken: character.avatarToken,
           avatarInitials: character.avatarInitials,
         },
@@ -1131,6 +1212,27 @@ export class LibraryStore {
       this.#bumpChangeSeq();
       return this.getCharacterTemplate(newId);
     });
+  }
+
+  /**
+   * @param {unknown} rawValue
+   * @param {number} maxLength
+   * @returns {string}
+   */
+  static #sanitizePresetSingleLine(rawValue, maxLength) {
+    const settings = LibraryStore.Settings;
+    if (typeof rawValue !== settings.StringType) {
+      return settings.EmptyText;
+    }
+    const cleaned = rawValue
+      .toWellFormed()
+      .replace(settings.ForbiddenSingleLinePattern, settings.Space)
+      .replace(settings.WhitespaceCollapsePattern, settings.Space)
+      .trim();
+    if (cleaned.length === settings.Zero) {
+      return settings.EmptyText;
+    }
+    return Array.from(cleaned).slice(settings.Zero, maxLength).join(settings.EmptyText).trim();
   }
 
   /**

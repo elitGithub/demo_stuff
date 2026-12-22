@@ -19,7 +19,9 @@ export const WorldStateEntityResolver = Object.freeze({
     ObjectType: 'object',
     Zero: 0,
     One: 1,
-    SlugStripPattern: /[^a-z0-9]+/g,
+    NormalForm: 'NFC',
+    SlugBaseCharPattern: /[\p{L}\p{N}]/u,
+    SlugStripPattern: /[^\p{L}\p{M}\p{N}]+/gu,
     SlugTrimPattern: /^-+|-+$/g,
     AllowedContextKeys: Object.freeze(['characters', 'encounterNpcs', 'subjects']),
     Messages: Object.freeze({
@@ -47,11 +49,13 @@ export const WorldStateEntityResolver = Object.freeze({
     if (typeof rawText !== settings.StringType) {
       throw new TypeError(settings.Messages.RawTextType);
     }
-    return rawText
+    const slug = rawText
+      .normalize(settings.NormalForm)
       .trim()
       .toLowerCase()
       .replace(settings.SlugStripPattern, settings.Hyphen)
       .replace(settings.SlugTrimPattern, settings.EmptyText);
+    return settings.SlugBaseCharPattern.test(slug) ? slug : settings.EmptyText;
   },
 
   /**

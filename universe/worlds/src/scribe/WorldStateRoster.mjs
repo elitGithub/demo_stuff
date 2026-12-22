@@ -595,6 +595,7 @@ export class WorldStateRoster {
    */
   static resolveEntityCanonical(rawName, options = {}) {
     const settings = WorldStateRoster.Settings;
+    const types = settings.Types;
     WorldStateRoster.#assertPlainOptions(
       options,
       settings.AllowedResolveCanonicalKeys,
@@ -603,8 +604,14 @@ export class WorldStateRoster {
     const { entityContext = {}, state = null } = options;
     const normalizedContext = WorldStateEntityResolver.normalizeContext(entityContext);
     const validState = WorldStateRoster.#validateStateOption(state);
+    const orderedContext = Object.freeze({
+      characters: WorldStateRoster.#orderCharacters(normalizedContext.characters),
+      encounterNpcs: WorldStateRoster.#orderNpcs(normalizedContext.encounterNpcs),
+      subjects: normalizedContext.subjects,
+    });
 
-    let resolved = WorldStateEntityResolver.resolveEntity(rawName, normalizedContext);
+    let resolved = WorldStateEntityResolver.resolveEntity(rawName, orderedContext);
+    let cataloguedSubject = undefined;
     if (resolved.kind === EntityRefKind.Subject) {
       const promoted = WorldStateRoster.resolveSubjectIdToEntityRef(resolved.ref, {
         state: validState,
@@ -616,14 +623,34 @@ export class WorldStateRoster {
         resolved = promoted;
       }
       if (resolved.kind === EntityRefKind.Subject) {
-        const labelResolved = WorldStateEntityResolver.resolveEntity(resolved.label, normalizedContext);
-        if (labelResolved.kind !== EntityRefKind.Subject) {
-          resolved = labelResolved;
+        /**
+         * @param {ReadonlyArray<object>} subjectList
+         * @returns {object | undefined}
+         */
+        const findSubjectByRef = (subjectList) => subjectList.find((subject) => (
+          subject !== null &&
+          typeof subject === types.Object &&
+          typeof subject.id === types.String &&
+          subject.id.trim() === resolved.ref &&
+          typeof subject.label === types.String &&
+          subject.label.trim().length > settings.Zero
+        ));
+        cataloguedSubject = findSubjectByRef(normalizedContext.subjects);
+        const matchedSubject = cataloguedSubject ?? (
+          validState !== null ? findSubjectByRef(validState.subjects) : undefined
+        );
+        if (matchedSubject === undefined || WorldStateRoster.#isCharacterSubject(matchedSubject)) {
+          const labelResolved = WorldStateEntityResolver.resolveEntity(resolved.label, orderedContext);
+          if (labelResolved.kind !== EntityRefKind.Subject) {
+            resolved = labelResolved;
+          }
         }
       }
     }
     const storeToken =
-      resolved.kind === EntityRefKind.Character || resolved.kind === EntityRefKind.Npc
+      resolved.kind === EntityRefKind.Character ||
+      resolved.kind === EntityRefKind.Npc ||
+      (resolved.kind === EntityRefKind.Subject && cataloguedSubject !== undefined)
         ? resolved.ref
         : resolved.label;
     return Object.freeze({

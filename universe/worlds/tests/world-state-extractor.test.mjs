@@ -4,10 +4,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { ReplyLogAction } from '../src/openrouter/ReplyLogAction.mjs';
+import { ScribeCategory } from '../src/scribe/ScribeCategory.mjs';
 import { ScribeLogCore } from '../src/scribe/ScribeLogCore.mjs';
 import { ScribeReplay } from '../src/scribe/ScribeReplay.mjs';
 import { ScribeService } from '../src/scribe/ScribeService.mjs';
 import { WorldStateExtractorService } from '../src/scribe/WorldStateExtractorService.mjs';
+import { WorldStateRoster } from '../src/scribe/WorldStateRoster.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
@@ -208,6 +210,26 @@ const Suite = Object.freeze({
     OutOfSceneTurnSeq: 99,
     BlankFacetCode: '',
     SelfRelationshipBond: 'Self-referential relationship must be rejected.',
+  }),
+  FixRound2: Object.freeze({
+    TestTitle: 'Fix Round 2: active Main Cast beats archived duplicate, shared-alias Scribe subjects keep canonical storeToken, and non-character subjects are not promoted to Main Cast',
+    KiraName: 'Kira',
+    KiraFirstSlug: 'kira-first',
+    KiraSecondSlug: 'kira-second',
+    KiraAttemptedBond: 'Should be rejected because active Kira is Main Cast.',
+    VaelenSlug: 'lord-vaelen',
+    VaelenName: 'Lord Vaelen',
+    VaelenSubjectId: 'S1',
+    SharedRegentLabel: 'The Regent',
+    OldRegentSubjectId: 'S9',
+    OldRegentAka: 'Old Regent',
+    OldRegentBond: 'Watches the harbor council from exile.',
+    OldRegentFacetText: 'Resents the port guild for freezing his letters of credit.',
+    StormcrownAlias: 'Stormcrown',
+    FactionSubjectId: 'S31',
+    FactionSubjectAka: 'House Stormcrown',
+    FactionSubjectKind: 'faction',
+    FactionBond: 'Keeps a cool ledger over Frost harbor dues.',
   }),
 });
 
@@ -2495,6 +2517,237 @@ describe('WorldStateExtractorService validation, CRUD, repair, budget, truncatio
         ),
         false,
       );
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it(Suite.FixRound2.TestTitle, async () => {
+    const fix2 = Suite.FixRound2;
+    const relOps = WorldStateExtractorService.Settings.RelationshipOps;
+    const world = createSeededWorld();
+    try {
+      const firstKira = world.store.createCharacter(world.campaign.id, {
+        slug: fix2.KiraFirstSlug,
+        name: fix2.KiraName,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Slate,
+      });
+      const secondKira = world.store.createCharacter(world.campaign.id, {
+        slug: fix2.KiraSecondSlug,
+        name: fix2.KiraName,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Amber,
+      });
+      const archivedKira = firstKira.id < secondKira.id ? firstKira : secondKira;
+      const activeKira = firstKira.id < secondKira.id ? secondKira : firstKira;
+      world.store.updateCharacter(world.campaign.id, archivedKira.id, { archived: true });
+      assert.equal(archivedKira.id < activeKira.id, true);
+
+      const vaelen = world.store.createCharacter(world.campaign.id, {
+        slug: fix2.VaelenSlug,
+        name: fix2.VaelenName,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Emerald,
+      });
+      world.store.updateCharacter(world.campaign.id, vaelen.id, {
+        scribeSubjectId: fix2.VaelenSubjectId,
+      });
+      world.store.updateCharacter(world.campaign.id, world.lysandra.id, {
+        aliases: [fix2.StormcrownAlias],
+      });
+
+      const bookLog = ScribeLogCore.create();
+      const emptyState = ScribeReplay.run(bookLog, []);
+      ScribeLogCore.syncCharacterSubject(bookLog, emptyState, {
+        subjectId: fix2.VaelenSubjectId,
+        name: fix2.VaelenName,
+        aliases: [fix2.SharedRegentLabel],
+        kind: ScribeCategory.SubjectKinds.Character,
+      });
+      const stateAfterVaelen = ScribeReplay.run(bookLog, []);
+      ScribeLogCore.syncCharacterSubject(bookLog, stateAfterVaelen, {
+        subjectId: fix2.OldRegentSubjectId,
+        name: fix2.SharedRegentLabel,
+        aliases: [fix2.OldRegentAka],
+        kind: ScribeCategory.SubjectKinds.Character,
+      });
+      const stateAfterRegent = ScribeReplay.run(bookLog, []);
+      ScribeLogCore.syncCharacterSubject(bookLog, stateAfterRegent, {
+        subjectId: fix2.FactionSubjectId,
+        name: fix2.StormcrownAlias,
+        aliases: [fix2.FactionSubjectAka],
+        kind: ScribeCategory.SubjectKinds.Group,
+      });
+      world.store.saveScribeBook(world.campaign.id, {
+        bookJson: JSON.stringify(bookLog),
+        lastTurnSeq: Suite.Zero,
+        dirty: false,
+      });
+
+      const pairOne = addTurnPair(world.store, world.campaign.id, world, {
+        userText: Suite.Turns.UserOne,
+        assistantText: Suite.Turns.AssistantOne,
+        sceneNumber: Suite.One,
+        day: Suite.One,
+      });
+      const pairTwo = addTurnPair(world.store, world.campaign.id, world, {
+        userText: Suite.Turns.UserTwo,
+        assistantText: Suite.Turns.AssistantTwo,
+        sceneNumber: Suite.One,
+        day: Suite.One,
+      });
+
+      const archivedDuplicateReply = JSON.stringify({
+        items: [],
+        relationships: [
+          {
+            op: relOps.Root,
+            turnSeq: pairOne.assistantTurn.seq,
+            from: fix2.KiraName,
+            to: Suite.PlayerName,
+            bond: fix2.KiraAttemptedBond,
+          },
+        ],
+        pacts: [],
+      });
+      const { client: kiraClient } = createFakeClient([archivedDuplicateReply], { store: world.store });
+      const { serverLog: kiraLog, warnings: kiraWarnings } = createFakeServerLog();
+      const kiraExtractor = new WorldStateExtractorService({
+        store: world.store,
+        client: kiraClient,
+        scribeService: world.scribeService,
+        serverLog: kiraLog,
+      });
+      const kiraOutcome = await kiraExtractor.extractPendingTurns({
+        campaignId: world.campaign.id,
+        upToSeq: pairOne.assistantTurn.seq,
+      });
+      assert.equal(kiraOutcome.appliedCount, Suite.Zero);
+      assert.equal(kiraOutcome.rejectedCount, Suite.One);
+      assert.equal(
+        kiraWarnings.some(
+          (entry) =>
+            entry.scope === WorldStateExtractorService.Settings.LogEvents.MainCastRelationRejected &&
+            entry.fields.message === Suite.MainCastRejectedMessage,
+        ),
+        true,
+      );
+      assert.equal(world.store.worldState.listRelationships(world.campaign.id).relationships.length, Suite.Zero);
+
+      const subjectAndFactionReply = JSON.stringify({
+        items: [],
+        relationships: [
+          {
+            op: relOps.Root,
+            turnSeq: pairTwo.userTurn.seq,
+            from: fix2.OldRegentAka,
+            to: Suite.PlayerName,
+            bond: fix2.OldRegentBond,
+          },
+          {
+            op: relOps.FacetAdd,
+            turnSeq: pairTwo.assistantTurn.seq,
+            from: fix2.OldRegentAka,
+            to: Suite.PlayerName,
+            kind: RelationshipFacetKind.Distrusts,
+            strength: RelationshipFacetStrength.Steady,
+            text: fix2.OldRegentFacetText,
+          },
+          {
+            op: relOps.Root,
+            turnSeq: pairTwo.assistantTurn.seq,
+            from: fix2.FactionSubjectAka,
+            to: Suite.PlayerName,
+            bond: fix2.FactionBond,
+          },
+        ],
+        pacts: [],
+      });
+      const { client: subjectClient } = createFakeClient([subjectAndFactionReply], { store: world.store });
+      const subjectExtractor = new WorldStateExtractorService({
+        store: world.store,
+        client: subjectClient,
+        scribeService: world.scribeService,
+      });
+      const subjectOutcome = await subjectExtractor.extractPendingTurns({
+        campaignId: world.campaign.id,
+      });
+      assert.equal(subjectOutcome.appliedCount, Suite.Three);
+      assert.equal(subjectOutcome.rejectedCount, Suite.Zero);
+
+      const regentRel = world.store.worldState.getRelationshipByPair(
+        world.campaign.id,
+        EntityRefKind.Subject,
+        fix2.OldRegentSubjectId,
+        EntityRefKind.Character,
+        world.frost.id,
+      );
+      assert.notEqual(regentRel, null);
+      assert.equal(regentRel.bond, fix2.OldRegentBond);
+      assert.equal(regentRel.facets.length, Suite.One);
+      assert.equal(regentRel.facets[Suite.Zero].text, fix2.OldRegentFacetText);
+
+      assert.equal(
+        world.store.worldState.getRelationshipByPair(
+          world.campaign.id,
+          EntityRefKind.Subject,
+          fix2.VaelenSubjectId,
+          EntityRefKind.Character,
+          world.frost.id,
+        ),
+        null,
+      );
+      assert.equal(
+        world.store.worldState.getRelationshipByPair(
+          world.campaign.id,
+          EntityRefKind.Character,
+          vaelen.id,
+          EntityRefKind.Character,
+          world.frost.id,
+        ),
+        null,
+      );
+
+      const factionRel = world.store.worldState.getRelationshipByPair(
+        world.campaign.id,
+        EntityRefKind.Subject,
+        fix2.FactionSubjectId,
+        EntityRefKind.Character,
+        world.frost.id,
+      );
+      assert.notEqual(factionRel, null);
+      assert.equal(factionRel.bond, fix2.FactionBond);
+      assert.equal(
+        world.store.worldState.getRelationshipByPair(
+          world.campaign.id,
+          EntityRefKind.Character,
+          world.lysandra.id,
+          EntityRefKind.Character,
+          world.frost.id,
+        ),
+        null,
+      );
+
+      const canonicalFaction = WorldStateRoster.resolveEntityCanonical(fix2.FactionSubjectAka, {
+        entityContext: {
+          characters: [world.lysandra],
+          encounterNpcs: [],
+          subjects: [
+            {
+              id: fix2.FactionSubjectId,
+              kind: fix2.FactionSubjectKind,
+              label: fix2.StormcrownAlias,
+              aka: [fix2.FactionSubjectAka],
+              mergedInto: null,
+            },
+          ],
+        },
+      });
+      assert.equal(canonicalFaction.kind, EntityRefKind.Subject);
+      assert.equal(canonicalFaction.ref, fix2.FactionSubjectId);
+      assert.equal(canonicalFaction.label, fix2.StormcrownAlias);
+      assert.equal(canonicalFaction.storeToken, fix2.FactionSubjectId);
     } finally {
       world.store.close();
     }

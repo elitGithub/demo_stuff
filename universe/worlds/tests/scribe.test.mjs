@@ -23313,8 +23313,6 @@ const RP41_BRIDGE_TREE_SUITE = Object.freeze({
   Three: 3,
   NotableTurnOffset: 20,
   FacetLinkPrefix: 'facet: ',
-  HiddenMarker: ' | hidden',
-  PinnedMarker: ' | pinned',
 });
 
 describe(RP41_BRIDGE_TREE_SUITE.SuiteTitle, () => {
@@ -23382,7 +23380,15 @@ describe(RP41_BRIDGE_TREE_SUITE.SuiteTitle, () => {
       assert.equal(scopedText.includes(suite.Temperature), true);
       assert.equal(scopedText.includes(activeFacet.code), true);
       assert.equal(scopedText.includes(suite.ActiveFacetText), true);
-      assert.equal(scopedText.includes(`${activeFacet.code} | ${RelationshipFacetKind.Respects} (${RelationshipFacetStrength.Deep}) | ${suite.ActiveFacetText}${suite.HiddenMarker}${suite.PinnedMarker}`), true);
+      const bridgeSettings = ScribeWorldStateBridge.Settings;
+      const expectedFacetLine = [
+        activeFacet.code,
+        `${RelationshipFacetKind.Respects}${bridgeSettings.StrengthOpen}${RelationshipFacetStrength.Deep}${bridgeSettings.StrengthClose}`,
+        suite.ActiveFacetText,
+        bridgeSettings.HiddenTag,
+        bridgeSettings.PinnedTag,
+      ].join(bridgeSettings.Joiner);
+      assert.equal(scopedText.includes(expectedFacetLine), true);
       assert.equal(scopedText.includes(fadedFacet.code), false);
       assert.equal(scopedText.includes(suite.FadedFacetText), false);
       assert.equal(scopedText.includes(coreMilestone.code), true);

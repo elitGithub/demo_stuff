@@ -30903,6 +30903,16 @@ const RP41_TASK3_SUITE = Object.freeze({
   TestFixRoundDeletedRootRecreatedPinnedAndFadedFacetUpdate: 'SqliteStore cleanly refuses pending rel_root after delete or pinned recreation and refuses rel_facet_update on faded facets while BrainRoundAnswer keeps non-empty rootText when clearing temperature',
   TestFixRoundEarlierAndStaleSummaryTurnCitation: 'BrainRoundService resolves earlier and stale-summary turn citations against full witnessed turnMetaBySeq and stamps omitted turns with defaultTurnMeta',
   TestFixRoundDedupAndNoOpRelRoot: 'BrainRoundAnswer.read drops no-op rel_root restatements and deduplicates rel_facet and rel_milestone tags within the round and against existing state',
+  TestFixRound2ActiveKiraFactionAndNoOpFacetUpdate: 'Fix Round 2: BrainRoundService favors active Kira over archived duplicate, preserves non-character S31 against alias self-target collision, and drops no-op rel_facet_update restatements',
+  Xml: Object.freeze({
+    Open: '<',
+    Close: '>',
+    SelfClose: '/>',
+    EndOpen: '</',
+    Space: ' ',
+    AttrJoin: '="',
+    Quote: '"',
+  }),
   Zero: 0,
   One: 1,
   Two: 2,
@@ -31015,11 +31025,42 @@ const RP41_TASK3_SUITE = Object.freeze({
     NewUniqueMilestoneSummary: 'He backed her claim before the dock wardens.',
     ExpectedDedupDropped: 6,
   }),
+  FixRound2: Object.freeze({
+    KiraDuplicateSlug: 'kira-duplicate',
+    ActiveKiraPinnedBond: 'Protects active Kira as her sworn partner.',
+    ActiveKiraAttemptedBond: 'Should never overwrite active Kira pinned root.',
+    ActiveKiraMilestoneSummary: 'Backed active Kira during the midnight dock audit.',
+    StormcrownAlias: 'Stormcrown',
+    FactionSubjectId: 'S31',
+    FactionSubjectAka: 'House Stormcrown',
+    FactionSubjectKind: 'faction',
+    FactionBond: 'Keeps a cautious treaty with House Stormcrown.',
+    ExpectedNoOpFacetDropped: 2,
+  }),
 });
 
 describe(RP41_TASK3_SUITE.SuiteTitle, () => {
   const taskSuite = RP41_TASK3_SUITE;
   const castFixture = taskSuite.CastFixture;
+  const relTags = BrainRoundRequest.Settings.AnswerTag;
+  const relAttrs = BrainRoundRequest.Settings.Attr;
+
+  /**
+   * @param {string} tagName
+   * @param {Readonly<Record<string, string | number>>} attrs
+   * @param {string | null} [body]
+   * @returns {string}
+   */
+  const buildRelTag = (tagName, attrs, body = null) => {
+    const xml = taskSuite.Xml;
+    const attrText = Object.entries(attrs)
+      .map(([attrName, attrValue]) => `${xml.Space}${attrName}${xml.AttrJoin}${attrValue}${xml.Quote}`)
+      .join(taskSuite.EmptyText);
+    if (body === null) {
+      return `${xml.Open}${tagName}${attrText}${xml.SelfClose}`;
+    }
+    return `${xml.Open}${tagName}${attrText}${xml.Close}${body}${xml.EndOpen}${tagName}${xml.Close}`;
+  };
 
   it(taskSuite.TestMainCastOwnerAndListAll, () => {
     const store = new SqliteStore(taskSuite.MemoryDb);
@@ -31448,31 +31489,31 @@ describe(RP41_TASK3_SUITE.SuiteTitle, () => {
     ]);
 
     const answerText = [
-      `<rel_root to="${castFixture.FrostName}" temperature="${taskSuite.TempFrostUpdated}"/>`,
-      `<rel_root to="${taskSuite.NewTargetName}" temperature="${taskSuite.NewTargetTemp}">${taskSuite.NewTargetBond}</rel_root>`,
-      `<rel_root to="${taskSuite.NewTargetName}">${taskSuite.BondFrost}</rel_root>`,
-      `<rel_root to="${castFixture.ViolaName}">${taskSuite.BondFrost}</rel_root>`,
-      `<rel_root to="${castFixture.LysandraName}">${taskSuite.BondFrost}</rel_root>`,
-      `<rel_root to="${taskSuite.PunctuationTarget}">${taskSuite.BondFrost}</rel_root>`,
-      `<rel_root to="${taskSuite.HonorificOnlyTarget}">${taskSuite.BondFrost}</rel_root>`,
-      `<rel_facet to="${taskSuite.NewTargetName}" kind="${RelationshipFacetKind.Respects}" strength="${RelationshipFacetStrength.Steady}">${taskSuite.NewTargetFacetText}</rel_facet>`,
-      `<rel_facet to="${taskSuite.NewTargetName}" kind="${taskSuite.BadEnumValue}" strength="${RelationshipFacetStrength.Steady}">${taskSuite.NewTargetFacetText}</rel_facet>`,
-      `<rel_facet to="${taskSuite.NewTargetName}" kind="${RelationshipFacetKind.Likes}" strength="${taskSuite.BadStrengthValue}">${taskSuite.NewTargetFacetText}</rel_facet>`,
-      `<rel_facet to="${taskSuite.NewTargetName}" kind="${RelationshipFacetKind.Likes}" strength="${RelationshipFacetStrength.Faint}" visibility="${taskSuite.BadVisibilityValue}">${taskSuite.NewTargetFacetText}</rel_facet>`,
-      `<rel_facet_update id="${taskSuite.FacetCodeActive}" kind="${RelationshipFacetKind.Trusts}" strength="${RelationshipFacetStrength.Deep}">${taskSuite.FacetUpdatedText}</rel_facet_update>`,
-      `<rel_facet_fade id="${taskSuite.FacetCodeActive}" />`,
-      `<rel_facet_fade id="${taskSuite.FacetCodeSecond}"></rel_facet_fade>`,
-      `<rel_facet_update id="${taskSuite.FacetCodeForeign}">${taskSuite.FacetUpdatedText}</rel_facet_update>`,
-      `<rel_facet_fade id="${taskSuite.FacetCodeForeign}" />`,
-      `<rel_facet_update id="${taskSuite.FacetCodePinned}">${taskSuite.FacetUpdatedText}</rel_facet_update>`,
-      `<rel_facet_fade id="${taskSuite.FacetCodePinned}" />`,
-      `<rel_facet_update id="${taskSuite.FacetCodeFaded}">${taskSuite.FacetUpdatedText}</rel_facet_update>`,
-      `<rel_facet_fade id="${taskSuite.FacetCodeFaded}" />`,
-      `<rel_milestone to="${castFixture.FrostName}" weight="${RelationshipMilestoneWeight.Core}" facet="${taskSuite.FacetCodeActive}" turn="${taskSuite.TurnSeq308}">${taskSuite.CoreMilestoneSummary}</rel_milestone>`,
-      `<rel_milestone to="${taskSuite.NewTargetName}" weight="${RelationshipMilestoneWeight.Notable}">${taskSuite.NewTargetMilestoneSummary}</rel_milestone>`,
-      `<rel_milestone to="${castFixture.FrostName}" weight="${RelationshipMilestoneWeight.Core}" facet="${taskSuite.FacetCodeForeign}">${taskSuite.CoreMilestoneSummary}</rel_milestone>`,
-      `<rel_milestone to="${castFixture.FrostName}" weight="${taskSuite.BadWeightValue}">${taskSuite.CoreMilestoneSummary}</rel_milestone>`,
-      `<rel_milestone to="${castFixture.FrostName}" weight="${RelationshipMilestoneWeight.Notable}" turn="${taskSuite.TurnSeqUnknown}">${taskSuite.CoreMilestoneSummary}</rel_milestone>`,
+      buildRelTag(relTags.RelRoot, { [relAttrs.To]: castFixture.FrostName, [relAttrs.Temperature]: taskSuite.TempFrostUpdated }),
+      buildRelTag(relTags.RelRoot, { [relAttrs.To]: taskSuite.NewTargetName, [relAttrs.Temperature]: taskSuite.NewTargetTemp }, taskSuite.NewTargetBond),
+      buildRelTag(relTags.RelRoot, { [relAttrs.To]: taskSuite.NewTargetName }, taskSuite.BondFrost),
+      buildRelTag(relTags.RelRoot, { [relAttrs.To]: castFixture.ViolaName }, taskSuite.BondFrost),
+      buildRelTag(relTags.RelRoot, { [relAttrs.To]: castFixture.LysandraName }, taskSuite.BondFrost),
+      buildRelTag(relTags.RelRoot, { [relAttrs.To]: taskSuite.PunctuationTarget }, taskSuite.BondFrost),
+      buildRelTag(relTags.RelRoot, { [relAttrs.To]: taskSuite.HonorificOnlyTarget }, taskSuite.BondFrost),
+      buildRelTag(relTags.RelFacet, { [relAttrs.To]: taskSuite.NewTargetName, [relAttrs.Kind]: RelationshipFacetKind.Respects, [relAttrs.Strength]: RelationshipFacetStrength.Steady }, taskSuite.NewTargetFacetText),
+      buildRelTag(relTags.RelFacet, { [relAttrs.To]: taskSuite.NewTargetName, [relAttrs.Kind]: taskSuite.BadEnumValue, [relAttrs.Strength]: RelationshipFacetStrength.Steady }, taskSuite.NewTargetFacetText),
+      buildRelTag(relTags.RelFacet, { [relAttrs.To]: taskSuite.NewTargetName, [relAttrs.Kind]: RelationshipFacetKind.Likes, [relAttrs.Strength]: taskSuite.BadStrengthValue }, taskSuite.NewTargetFacetText),
+      buildRelTag(relTags.RelFacet, { [relAttrs.To]: taskSuite.NewTargetName, [relAttrs.Kind]: RelationshipFacetKind.Likes, [relAttrs.Strength]: RelationshipFacetStrength.Faint, [relAttrs.Visibility]: taskSuite.BadVisibilityValue }, taskSuite.NewTargetFacetText),
+      buildRelTag(relTags.RelFacetUpdate, { [relAttrs.Id]: taskSuite.FacetCodeActive, [relAttrs.Kind]: RelationshipFacetKind.Trusts, [relAttrs.Strength]: RelationshipFacetStrength.Deep }, taskSuite.FacetUpdatedText),
+      buildRelTag(relTags.RelFacetFade, { [relAttrs.Id]: taskSuite.FacetCodeActive }),
+      buildRelTag(relTags.RelFacetFade, { [relAttrs.Id]: taskSuite.FacetCodeSecond }, taskSuite.EmptyText),
+      buildRelTag(relTags.RelFacetUpdate, { [relAttrs.Id]: taskSuite.FacetCodeForeign }, taskSuite.FacetUpdatedText),
+      buildRelTag(relTags.RelFacetFade, { [relAttrs.Id]: taskSuite.FacetCodeForeign }),
+      buildRelTag(relTags.RelFacetUpdate, { [relAttrs.Id]: taskSuite.FacetCodePinned }, taskSuite.FacetUpdatedText),
+      buildRelTag(relTags.RelFacetFade, { [relAttrs.Id]: taskSuite.FacetCodePinned }),
+      buildRelTag(relTags.RelFacetUpdate, { [relAttrs.Id]: taskSuite.FacetCodeFaded }, taskSuite.FacetUpdatedText),
+      buildRelTag(relTags.RelFacetFade, { [relAttrs.Id]: taskSuite.FacetCodeFaded }),
+      buildRelTag(relTags.RelMilestone, { [relAttrs.To]: castFixture.FrostName, [relAttrs.Weight]: RelationshipMilestoneWeight.Core, [relAttrs.Facet]: taskSuite.FacetCodeActive, [relAttrs.Turn]: taskSuite.TurnSeq308 }, taskSuite.CoreMilestoneSummary),
+      buildRelTag(relTags.RelMilestone, { [relAttrs.To]: taskSuite.NewTargetName, [relAttrs.Weight]: RelationshipMilestoneWeight.Notable }, taskSuite.NewTargetMilestoneSummary),
+      buildRelTag(relTags.RelMilestone, { [relAttrs.To]: castFixture.FrostName, [relAttrs.Weight]: RelationshipMilestoneWeight.Core, [relAttrs.Facet]: taskSuite.FacetCodeForeign }, taskSuite.CoreMilestoneSummary),
+      buildRelTag(relTags.RelMilestone, { [relAttrs.To]: castFixture.FrostName, [relAttrs.Weight]: taskSuite.BadWeightValue }, taskSuite.CoreMilestoneSummary),
+      buildRelTag(relTags.RelMilestone, { [relAttrs.To]: castFixture.FrostName, [relAttrs.Weight]: RelationshipMilestoneWeight.Notable, [relAttrs.Turn]: taskSuite.TurnSeqUnknown }, taskSuite.CoreMilestoneSummary),
     ].join(HistoryWindow.Settings.LineSeparator);
 
     const parsed = BrainRoundAnswer.read({
@@ -31534,12 +31575,12 @@ describe(RP41_TASK3_SUITE.SuiteTitle, () => {
      * @returns {string}
      */
     const buildRoundReply = (existingFacetCode, fadeFacetCode) => [
-      `<rel_root to="${castFixture.FrostName}" temperature="${taskSuite.TempFrostUpdated}"/>`,
-      `<rel_root to="${taskSuite.NewTargetName}" temperature="${taskSuite.NewTargetTemp}">${taskSuite.NewTargetBond}</rel_root>`,
-      `<rel_facet to="${taskSuite.NewTargetName}" kind="${RelationshipFacetKind.Respects}" strength="${RelationshipFacetStrength.Steady}">${taskSuite.NewTargetFacetText}</rel_facet>`,
-      `<rel_facet_update id="${existingFacetCode}" kind="${RelationshipFacetKind.Trusts}" strength="${RelationshipFacetStrength.Deep}">${taskSuite.FacetUpdatedText}</rel_facet_update>`,
-      `<rel_facet_fade id="${fadeFacetCode}"/>`,
-      `<rel_milestone to="${taskSuite.NewTargetName}" weight="${RelationshipMilestoneWeight.Core}">${taskSuite.NewTargetMilestoneSummary}</rel_milestone>`,
+      buildRelTag(relTags.RelRoot, { [relAttrs.To]: castFixture.FrostName, [relAttrs.Temperature]: taskSuite.TempFrostUpdated }),
+      buildRelTag(relTags.RelRoot, { [relAttrs.To]: taskSuite.NewTargetName, [relAttrs.Temperature]: taskSuite.NewTargetTemp }, taskSuite.NewTargetBond),
+      buildRelTag(relTags.RelFacet, { [relAttrs.To]: taskSuite.NewTargetName, [relAttrs.Kind]: RelationshipFacetKind.Respects, [relAttrs.Strength]: RelationshipFacetStrength.Steady }, taskSuite.NewTargetFacetText),
+      buildRelTag(relTags.RelFacetUpdate, { [relAttrs.Id]: existingFacetCode, [relAttrs.Kind]: RelationshipFacetKind.Trusts, [relAttrs.Strength]: RelationshipFacetStrength.Deep }, taskSuite.FacetUpdatedText),
+      buildRelTag(relTags.RelFacetFade, { [relAttrs.Id]: fadeFacetCode }),
+      buildRelTag(relTags.RelMilestone, { [relAttrs.To]: taskSuite.NewTargetName, [relAttrs.Weight]: RelationshipMilestoneWeight.Core }, taskSuite.NewTargetMilestoneSummary),
     ].join(HistoryWindow.Settings.LineSeparator);
 
     for (const autoApply of [true, false]) {
@@ -31636,10 +31677,10 @@ describe(RP41_TASK3_SUITE.SuiteTitle, () => {
   it(taskSuite.TestFixRoundArchivedAndScribeAkaResolution, async () => {
     const fix = taskSuite.FixRound;
     const roundReply = [
-      `<rel_root to="${castFixture.KiraName}">${fix.KiraAttemptedBond}</rel_root>`,
-      `<rel_milestone to="${castFixture.KiraName}" weight="${RelationshipMilestoneWeight.Core}">${fix.KiraMilestoneSummary}</rel_milestone>`,
-      `<rel_milestone to="${fix.FrostSubjectAka}" weight="${RelationshipMilestoneWeight.Notable}">${fix.FrostAkaMilestoneSummary}</rel_milestone>`,
-      `<rel_root to="${fix.LysandraSubjectAka}">${fix.SelfAkaBond}</rel_root>`,
+      buildRelTag(relTags.RelRoot, { [relAttrs.To]: castFixture.KiraName }, fix.KiraAttemptedBond),
+      buildRelTag(relTags.RelMilestone, { [relAttrs.To]: castFixture.KiraName, [relAttrs.Weight]: RelationshipMilestoneWeight.Core }, fix.KiraMilestoneSummary),
+      buildRelTag(relTags.RelMilestone, { [relAttrs.To]: fix.FrostSubjectAka, [relAttrs.Weight]: RelationshipMilestoneWeight.Notable }, fix.FrostAkaMilestoneSummary),
+      buildRelTag(relTags.RelRoot, { [relAttrs.To]: fix.LysandraSubjectAka }, fix.SelfAkaBond),
     ].join(HistoryWindow.Settings.LineSeparator);
 
     await withRunWorld({ handlers: [{ text: roundReply }] }, async (context) => {
@@ -31746,9 +31787,9 @@ describe(RP41_TASK3_SUITE.SuiteTitle, () => {
       });
 
       handlerEntry.text = [
-        `<rel_root to="${frost.name}" temperature=""/>`,
-        `<rel_facet_update id="${frostFacet.code}" strength="${RelationshipFacetStrength.Deep}">${taskSuite.FacetUpdatedText}</rel_facet_update>`,
-        `<rel_root to="${viola.name}" temperature="${fix.ViolaUpdatedTemp}"/>`,
+        buildRelTag(relTags.RelRoot, { [relAttrs.To]: frost.name, [relAttrs.Temperature]: taskSuite.EmptyText }),
+        buildRelTag(relTags.RelFacetUpdate, { [relAttrs.Id]: frostFacet.code, [relAttrs.Strength]: RelationshipFacetStrength.Deep }, taskSuite.FacetUpdatedText),
+        buildRelTag(relTags.RelRoot, { [relAttrs.To]: viola.name, [relAttrs.Temperature]: fix.ViolaUpdatedTemp }),
       ].join(HistoryWindow.Settings.LineSeparator);
 
       playTurns(context, { count: taskSuite.One, witnessIds: [lize.id] });
@@ -31839,8 +31880,8 @@ describe(RP41_TASK3_SUITE.SuiteTitle, () => {
       answerSummary(taskSuite.SummaryText),
       {
         text: [
-          `<rel_milestone to="${castFixture.FrostName}" weight="${RelationshipMilestoneWeight.Core}" turn="${fix.EarlierTurnSeq}">${fix.EarlierMilestoneSummary}</rel_milestone>`,
-          `<rel_milestone to="${castFixture.FrostName}" weight="${RelationshipMilestoneWeight.Notable}">${fix.LatestMilestoneSummary}</rel_milestone>`,
+          buildRelTag(relTags.RelMilestone, { [relAttrs.To]: castFixture.FrostName, [relAttrs.Weight]: RelationshipMilestoneWeight.Core, [relAttrs.Turn]: fix.EarlierTurnSeq }, fix.EarlierMilestoneSummary),
+          buildRelTag(relTags.RelMilestone, { [relAttrs.To]: castFixture.FrostName, [relAttrs.Weight]: RelationshipMilestoneWeight.Notable }, fix.LatestMilestoneSummary),
         ].join(HistoryWindow.Settings.LineSeparator),
       },
     ];
@@ -31946,14 +31987,14 @@ describe(RP41_TASK3_SUITE.SuiteTitle, () => {
     });
 
     const dedupText = [
-      `<rel_root to="${castFixture.FrostName}" temperature="${taskSuite.TempFrost}" visibility="${WorldStateVisibility.Hidden}">${taskSuite.BondFrost}</rel_root>`,
-      `<rel_root to="${castFixture.FrostName}">${taskSuite.BondFrost}</rel_root>`,
-      `<rel_facet to="${castFixture.FrostName}" kind="${RelationshipFacetKind.Respects}" strength="${RelationshipFacetStrength.Steady}">${taskSuite.FacetActiveText}</rel_facet>`,
-      `<rel_facet to="${castFixture.FrostName}" kind="${RelationshipFacetKind.Likes}" strength="${RelationshipFacetStrength.Steady}">${fix.NewUniqueFacetText}</rel_facet>`,
-      `<rel_facet to="${castFixture.FrostName}" kind="${RelationshipFacetKind.Likes}" strength="${RelationshipFacetStrength.Deep}">${fix.NewUniqueFacetText}</rel_facet>`,
-      `<rel_milestone to="${castFixture.FrostName}" weight="${RelationshipMilestoneWeight.Core}">${fix.ExistingMilestoneSummary}</rel_milestone>`,
-      `<rel_milestone to="${castFixture.FrostName}" weight="${RelationshipMilestoneWeight.Notable}">${fix.NewUniqueMilestoneSummary}</rel_milestone>`,
-      `<rel_milestone to="${castFixture.FrostName}" weight="${RelationshipMilestoneWeight.Core}">${fix.NewUniqueMilestoneSummary}</rel_milestone>`,
+      buildRelTag(relTags.RelRoot, { [relAttrs.To]: castFixture.FrostName, [relAttrs.Temperature]: taskSuite.TempFrost, [relAttrs.Visibility]: WorldStateVisibility.Hidden }, taskSuite.BondFrost),
+      buildRelTag(relTags.RelRoot, { [relAttrs.To]: castFixture.FrostName }, taskSuite.BondFrost),
+      buildRelTag(relTags.RelFacet, { [relAttrs.To]: castFixture.FrostName, [relAttrs.Kind]: RelationshipFacetKind.Respects, [relAttrs.Strength]: RelationshipFacetStrength.Steady }, taskSuite.FacetActiveText),
+      buildRelTag(relTags.RelFacet, { [relAttrs.To]: castFixture.FrostName, [relAttrs.Kind]: RelationshipFacetKind.Likes, [relAttrs.Strength]: RelationshipFacetStrength.Steady }, fix.NewUniqueFacetText),
+      buildRelTag(relTags.RelFacet, { [relAttrs.To]: castFixture.FrostName, [relAttrs.Kind]: RelationshipFacetKind.Likes, [relAttrs.Strength]: RelationshipFacetStrength.Deep }, fix.NewUniqueFacetText),
+      buildRelTag(relTags.RelMilestone, { [relAttrs.To]: castFixture.FrostName, [relAttrs.Weight]: RelationshipMilestoneWeight.Core }, fix.ExistingMilestoneSummary),
+      buildRelTag(relTags.RelMilestone, { [relAttrs.To]: castFixture.FrostName, [relAttrs.Weight]: RelationshipMilestoneWeight.Notable }, fix.NewUniqueMilestoneSummary),
+      buildRelTag(relTags.RelMilestone, { [relAttrs.To]: castFixture.FrostName, [relAttrs.Weight]: RelationshipMilestoneWeight.Core }, fix.NewUniqueMilestoneSummary),
     ].join(HistoryWindow.Settings.LineSeparator);
 
     const parsed = BrainRoundAnswer.read({
@@ -31975,5 +32016,189 @@ describe(RP41_TASK3_SUITE.SuiteTitle, () => {
     assert.equal(parsed.proposals[taskSuite.One].action, ProposalAction.RelMilestone);
     assert.equal(parsed.proposals[taskSuite.One].text, fix.NewUniqueMilestoneSummary);
     assert.equal(parsed.proposals[taskSuite.One].payload.turnSeq, taskSuite.TurnSeq309);
+  });
+
+  it(taskSuite.TestFixRound2ActiveKiraFactionAndNoOpFacetUpdate, async () => {
+    const fix2 = taskSuite.FixRound2;
+    const roundReply = [
+      buildRelTag(relTags.RelRoot, { [relAttrs.To]: castFixture.KiraName }, fix2.ActiveKiraAttemptedBond),
+      buildRelTag(relTags.RelMilestone, { [relAttrs.To]: castFixture.KiraName, [relAttrs.Weight]: RelationshipMilestoneWeight.Core }, fix2.ActiveKiraMilestoneSummary),
+      buildRelTag(relTags.RelRoot, { [relAttrs.To]: fix2.FactionSubjectAka }, fix2.FactionBond),
+    ].join(HistoryWindow.Settings.LineSeparator);
+
+    await withRunWorld({ handlers: [{ text: roundReply }] }, async (context) => {
+      const { store, campaign, lize, kira } = context;
+      const duplicateKira = store.createCharacter(campaign.id, {
+        slug: fix2.KiraDuplicateSlug,
+        name: kira.name,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Slate,
+      });
+      const archivedKira = duplicateKira.id < kira.id ? duplicateKira : kira;
+      const activeKira = duplicateKira.id < kira.id ? kira : duplicateKira;
+      store.updateCharacter(campaign.id, archivedKira.id, { archived: true });
+      store.updateCharacter(campaign.id, lize.id, { aliases: [fix2.StormcrownAlias] });
+      assert.equal(archivedKira.id < activeKira.id, true);
+
+      const bookLog = ScribeLogCore.create();
+      const emptyState = ScribeReplay.run(bookLog, []);
+      ScribeLogCore.syncCharacterSubject(bookLog, emptyState, {
+        subjectId: fix2.FactionSubjectId,
+        name: fix2.StormcrownAlias,
+        aliases: [fix2.FactionSubjectAka],
+        kind: ScribeCategory.SubjectKinds.Group,
+      });
+      store.saveScribeBook(campaign.id, {
+        bookJson: JSON.stringify(bookLog),
+        lastTurnSeq: taskSuite.Zero,
+        dirty: false,
+      });
+
+      const activeKiraRel = store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: lize.id,
+        fromLabel: lize.name,
+        toKind: EntityRefKind.Character,
+        toRef: activeKira.id,
+        toLabel: activeKira.name,
+        bond: fix2.ActiveKiraPinnedBond,
+        pinned: true,
+        visibility: WorldStateVisibility.Hidden,
+      });
+
+      playTurns(context, { count: taskSuite.One, witnessIds: [lize.id] });
+      const outcome = await context.service.run({
+        campaignId: campaign.id,
+        characterIds: [lize.id],
+        autoApply: true,
+      });
+      assert.equal(outcome.state, RoundState.Done);
+
+      const updatedActiveKiraRel = store.worldState.getRelationship(campaign.id, activeKiraRel.id);
+      assert.equal(updatedActiveKiraRel.bond, fix2.ActiveKiraPinnedBond);
+      assert.equal(updatedActiveKiraRel.milestones.length, taskSuite.One);
+      assert.equal(updatedActiveKiraRel.milestones[taskSuite.Zero].summary, fix2.ActiveKiraMilestoneSummary);
+
+      assert.equal(
+        store.worldState.getRelationshipByPair(
+          campaign.id,
+          EntityRefKind.Character,
+          lize.id,
+          EntityRefKind.Character,
+          archivedKira.id,
+        ),
+        null,
+      );
+
+      const factionRel = store.worldState.getRelationshipByPair(
+        campaign.id,
+        EntityRefKind.Character,
+        lize.id,
+        EntityRefKind.Subject,
+        fix2.FactionSubjectId,
+      );
+      assert.notEqual(factionRel, null);
+      assert.equal(factionRel.bond, fix2.FactionBond);
+    });
+
+    const frostCast = Object.freeze([
+      Object.freeze({
+        id: castFixture.FrostId,
+        name: castFixture.FrostName,
+        slug: castFixture.FrostSlug,
+        aliases: Object.freeze([fix2.StormcrownAlias]),
+        archived: false,
+      }),
+      Object.freeze({
+        id: castFixture.LysandraId,
+        name: castFixture.LysandraName,
+        slug: castFixture.LysandraSlug,
+        aliases: Object.freeze([]),
+        archived: false,
+      }),
+    ]);
+    const factionContext = Object.freeze({
+      characters: frostCast,
+      encounterNpcs: Object.freeze([]),
+      subjects: Object.freeze([
+        Object.freeze({
+          id: fix2.FactionSubjectId,
+          kind: fix2.FactionSubjectKind,
+          label: fix2.StormcrownAlias,
+          aka: Object.freeze([fix2.FactionSubjectAka]),
+          mergedInto: null,
+        }),
+      ]),
+    });
+    const frostFactionReply = buildRelTag(relTags.RelRoot, { [relAttrs.To]: fix2.FactionSubjectAka }, fix2.FactionBond);
+    const frostParsed = BrainRoundAnswer.read({
+      text: frostFactionReply,
+      aliases: new Map(),
+      entries: [],
+      draft: false,
+      cast: frostCast,
+      characterId: castFixture.FrostId,
+      entityContext: factionContext,
+    });
+    assert.equal(frostParsed.proposals.length, taskSuite.One);
+    assert.equal(frostParsed.droppedTags, taskSuite.Zero);
+    assert.equal(frostParsed.proposals[taskSuite.Zero].action, ProposalAction.RelRoot);
+    assert.equal(frostParsed.proposals[taskSuite.Zero].payload.toKind, EntityRefKind.Subject);
+    assert.equal(frostParsed.proposals[taskSuite.Zero].payload.toRef, fix2.FactionSubjectId);
+
+    const noOpTrees = Object.freeze([
+      Object.freeze({
+        id: taskSuite.RelIdMain,
+        code: taskSuite.RelCodeMain,
+        toKind: EntityRefKind.Character,
+        toRef: castFixture.LysandraId,
+        toLabel: castFixture.LysandraName,
+        bond: taskSuite.BondFrost,
+        temperature: taskSuite.TempFrost,
+        visibility: WorldStateVisibility.Hidden,
+        pinned: false,
+        facets: Object.freeze([
+          Object.freeze({
+            id: taskSuite.FacetIdActive,
+            code: taskSuite.FacetCodeActive,
+            kind: RelationshipFacetKind.Respects,
+            strength: RelationshipFacetStrength.Steady,
+            status: RelationshipFacetStatus.Active,
+            text: taskSuite.FacetActiveText,
+            visibility: WorldStateVisibility.Hidden,
+            pinned: false,
+          }),
+        ]),
+        milestones: Object.freeze([]),
+      }),
+    ]);
+    const noOpFacetReply = [
+      buildRelTag(
+        relTags.RelFacetUpdate,
+        {
+          [relAttrs.Id]: taskSuite.FacetCodeActive,
+          [relAttrs.Kind]: RelationshipFacetKind.Respects,
+          [relAttrs.Strength]: RelationshipFacetStrength.Steady,
+          [relAttrs.Visibility]: WorldStateVisibility.Hidden,
+        },
+        taskSuite.FacetActiveText,
+      ),
+      buildRelTag(
+        relTags.RelFacetUpdate,
+        { [relAttrs.Id]: taskSuite.FacetCodeActive },
+        taskSuite.FacetActiveText,
+      ),
+    ].join(HistoryWindow.Settings.LineSeparator);
+    const noOpParsed = BrainRoundAnswer.read({
+      text: noOpFacetReply,
+      aliases: new Map(),
+      entries: [],
+      draft: false,
+      cast: frostCast,
+      characterId: castFixture.FrostId,
+      relationshipTrees: noOpTrees,
+    });
+    assert.equal(noOpParsed.proposals.length, taskSuite.Zero);
+    assert.equal(noOpParsed.droppedTags, fix2.ExpectedNoOpFacetDropped);
   });
 });

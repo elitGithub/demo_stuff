@@ -551,6 +551,15 @@ export class BrainRoundAnswer {
         continue;
       }
       const cleanBody = tag.body.trim();
+      const isNoOp =
+        cleanBody === matched.facet.text &&
+        (nextStrength === undefined || nextStrength === matched.facet.strength) &&
+        (nextKind === undefined || nextKind === matched.facet.kind) &&
+        (visibilityCheck.value === undefined || visibilityCheck.value === matched.facet.visibility);
+      if (isNoOp) {
+        droppedTags += settings.One;
+        continue;
+      }
       const payload = {
         facetId: matched.facet.id,
         facetCode: matched.facet.code,

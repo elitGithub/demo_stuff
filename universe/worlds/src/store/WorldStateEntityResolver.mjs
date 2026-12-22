@@ -216,65 +216,89 @@ export const WorldStateEntityResolver = Object.freeze({
     const subjectsById = new Map();
     for (const subject of validatedContext.subjects) {
       if (subject !== null && typeof subject === settings.ObjectType && typeof subject.id === settings.StringType) {
-        subjectsById.set(subject.id.trim(), subject);
+        const trimmedSubjectId = subject.id.trim();
+        if (trimmedSubjectId.length > settings.Zero) {
+          subjectsById.set(trimmedSubjectId, subject);
+        }
       }
     }
-    for (const subject of validatedContext.subjects) {
-      if (subject === null || typeof subject !== settings.ObjectType) {
-        continue;
-      }
-      const subjectId = typeof subject.id === settings.StringType ? subject.id.trim() : settings.EmptyText;
-      const subjectLabel = typeof subject.label === settings.StringType ? subject.label.trim() : settings.EmptyText;
-      const subjectName = typeof subject.name === settings.StringType ? subject.name.trim() : settings.EmptyText;
-      if (subjectId.length === settings.Zero || subjectLabel.length === settings.Zero) {
-        continue;
-      }
-      const akaList = Array.isArray(subject.aka) ? subject.aka : [];
-      const matchesSubject =
-        subjectId === trimmed ||
-        subjectLabel.toLowerCase() === lowered ||
-        subjectLabel.toLowerCase() === loweredStripped ||
-        (normalizedName.length > settings.Zero && ScribeText.normaliseName(subjectLabel) === normalizedName) ||
-        (subjectName.length > settings.Zero &&
-          (subjectName.toLowerCase() === lowered ||
-            subjectName.toLowerCase() === loweredStripped ||
-            (normalizedName.length > settings.Zero && ScribeText.normaliseName(subjectName) === normalizedName))) ||
-        akaList.some((akaEntry) => {
-          if (typeof akaEntry !== settings.StringType) {
-            return false;
-          }
-          const trimmedAka = akaEntry.trim();
-          if (trimmedAka.length === settings.Zero) {
-            return false;
-          }
-          return (
-            trimmedAka.toLowerCase() === lowered ||
-            trimmedAka.toLowerCase() === loweredStripped ||
-            (normalizedName.length > settings.Zero && ScribeText.normaliseName(trimmedAka) === normalizedName)
-          );
-        });
-      if (matchesSubject) {
-        let survivor = subject;
-        const visited = new Set([subjectId]);
-        while (
-          typeof survivor.mergedInto === settings.StringType &&
-          survivor.mergedInto.trim().length > settings.Zero &&
-          !visited.has(survivor.mergedInto.trim())
-        ) {
-          const nextId = survivor.mergedInto.trim();
-          visited.add(nextId);
-          const nextSubject = subjectsById.get(nextId);
-          if (nextSubject === undefined) {
-            break;
-          }
-          survivor = nextSubject;
+    let matchedSubject = null;
+    const exactSubject = subjectsById.get(trimmed);
+    if (
+      exactSubject !== undefined &&
+      typeof exactSubject.id === settings.StringType &&
+      exactSubject.id.trim().length > settings.Zero &&
+      typeof exactSubject.label === settings.StringType &&
+      exactSubject.label.trim().length > settings.Zero
+    ) {
+      matchedSubject = exactSubject;
+    } else {
+      for (const subject of validatedContext.subjects) {
+        if (subject === null || typeof subject !== settings.ObjectType) {
+          continue;
         }
-        return Object.freeze({
-          kind: EntityRefKind.Subject,
-          ref: survivor.id.trim(),
-          label: survivor.label.trim(),
-        });
+        const subjectId = typeof subject.id === settings.StringType ? subject.id.trim() : settings.EmptyText;
+        const subjectLabel = typeof subject.label === settings.StringType ? subject.label.trim() : settings.EmptyText;
+        const subjectName = typeof subject.name === settings.StringType ? subject.name.trim() : settings.EmptyText;
+        if (subjectId.length === settings.Zero || subjectLabel.length === settings.Zero) {
+          continue;
+        }
+        const akaList = Array.isArray(subject.aka) ? subject.aka : [];
+        const matchesSubject =
+          subjectLabel.toLowerCase() === lowered ||
+          subjectLabel.toLowerCase() === loweredStripped ||
+          (normalizedName.length > settings.Zero && ScribeText.normaliseName(subjectLabel) === normalizedName) ||
+          (subjectName.length > settings.Zero &&
+            (subjectName.toLowerCase() === lowered ||
+              subjectName.toLowerCase() === loweredStripped ||
+              (normalizedName.length > settings.Zero && ScribeText.normaliseName(subjectName) === normalizedName))) ||
+          akaList.some((akaEntry) => {
+            if (typeof akaEntry !== settings.StringType) {
+              return false;
+            }
+            const trimmedAka = akaEntry.trim();
+            if (trimmedAka.length === settings.Zero) {
+              return false;
+            }
+            return (
+              trimmedAka.toLowerCase() === lowered ||
+              trimmedAka.toLowerCase() === loweredStripped ||
+              (normalizedName.length > settings.Zero && ScribeText.normaliseName(trimmedAka) === normalizedName)
+            );
+          });
+        if (matchesSubject) {
+          matchedSubject = subject;
+          break;
+        }
       }
+    }
+    if (matchedSubject !== null) {
+      let survivor = matchedSubject;
+      const visited = new Set([matchedSubject.id.trim()]);
+      while (
+        typeof survivor.mergedInto === settings.StringType &&
+        survivor.mergedInto.trim().length > settings.Zero &&
+        !visited.has(survivor.mergedInto.trim())
+      ) {
+        const nextId = survivor.mergedInto.trim();
+        visited.add(nextId);
+        const nextSubject = subjectsById.get(nextId);
+        if (
+          nextSubject === undefined ||
+          typeof nextSubject.id !== settings.StringType ||
+          nextSubject.id.trim().length === settings.Zero ||
+          typeof nextSubject.label !== settings.StringType ||
+          nextSubject.label.trim().length === settings.Zero
+        ) {
+          break;
+        }
+        survivor = nextSubject;
+      }
+      return Object.freeze({
+        kind: EntityRefKind.Subject,
+        ref: survivor.id.trim(),
+        label: survivor.label.trim(),
+      });
     }
 
     const fallbackSlug = WorldStateEntityResolver.normalizeSlug(trimmed);

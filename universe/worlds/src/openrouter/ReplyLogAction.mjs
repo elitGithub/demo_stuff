@@ -42,6 +42,8 @@ export const ReplyLogAction = Object.freeze({
   WorldStateAuditRepair: 'world_state_audit_repair',
   WorldStateMigration: 'world_state_migration',
   WorldStateMigrationRepair: 'world_state_migration_repair',
+  RelationshipRestructure: 'relationship_restructure',
+  RelationshipRestructureRepair: 'relationship_restructure_repair',
   AllValues: Object.freeze([
     'play',
     'regenerate',
@@ -86,6 +88,8 @@ export const ReplyLogAction = Object.freeze({
     'world_state_audit_repair',
     'world_state_migration',
     'world_state_migration_repair',
+    'relationship_restructure',
+    'relationship_restructure_repair',
   ]),
 
   /**
@@ -223,6 +227,12 @@ export const ReplyLogAction = Object.freeze({
       }
       case ReplyLogAction.WorldStateMigrationRepair: {
         return 'World-State Migration Repair';
+      }
+      case ReplyLogAction.RelationshipRestructure: {
+        return 'Relationship Restructure';
+      }
+      case ReplyLogAction.RelationshipRestructureRepair: {
+        return 'Relationship Restructure Repair';
       }
       default: {
         throw new RangeError(`Unknown ReplyLogAction: ${String(value)}`);

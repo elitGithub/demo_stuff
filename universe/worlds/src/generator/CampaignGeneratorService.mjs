@@ -20,6 +20,7 @@ import { SceneType } from '../store/enums/SceneType.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
 import { TimeOfDay } from '../store/enums/TimeOfDay.mjs';
 import { TurnMode } from '../store/enums/TurnMode.mjs';
+import { WorldStateVisibility } from '../store/enums/WorldStateVisibility.mjs';
 
 export class CampaignGeneratorService {
   static Settings = Object.freeze({
@@ -503,6 +504,7 @@ export class CampaignGeneratorService {
       tier,
       card: parsed.card,
       lorebookEntries: parsed.lorebookEntries,
+      presetRelationships: parsed.presetRelationships,
     });
   }
 
@@ -1612,6 +1614,7 @@ export class CampaignGeneratorService {
     Object.freeze(cardWithoutFiled);
 
     const lorebookEntries = [];
+    const presetRelationships = [];
     if (allowLorebook) {
       const ruleSettings = CardEntryRules.Settings;
       const validKinds = new Set(ruleSettings.RoundKinds);
@@ -1623,7 +1626,8 @@ export class CampaignGeneratorService {
         const rawKind = typeof loreTag.attributes[settings.Attr.Kind] === 'string'
           ? loreTag.attributes[settings.Attr.Kind].trim().toLowerCase()
           : settings.EmptyText;
-        if (!validKinds.has(rawKind)) {
+        const isLegacyRelationship = rawKind === EntryKind.Relationship;
+        if (!isLegacyRelationship && !validKinds.has(rawKind)) {
           continue;
         }
         const cleanText = this.#sanitizeText(loreTag.body, ruleSettings.MaxTextLength);
@@ -1635,7 +1639,7 @@ export class CampaignGeneratorService {
         }
 
         let cleanAbout = null;
-        if (rawKind === EntryKind.Relationship) {
+        if (isLegacyRelationship) {
           const rawAbout = typeof loreTag.attributes[settings.Attr.About] === 'string'
             ? loreTag.attributes[settings.Attr.About]
             : settings.EmptyText;
@@ -1653,6 +1657,16 @@ export class CampaignGeneratorService {
             continue;
           }
           seenRelEntries.push(candidate);
+          presetRelationships.push(Object.freeze({
+            toLabel: cleanAbout,
+            bond: cleanText,
+            temperature: settings.EmptyText,
+            visibility: WorldStateVisibility.Hidden,
+            pinned: true,
+            facets: Object.freeze([]),
+            milestones: Object.freeze([]),
+          }));
+          continue;
         } else if (rawKind === EntryKind.Knowledge) {
           const rawAbout = typeof loreTag.attributes[settings.Attr.About] === settings.StringType
             ? loreTag.attributes[settings.Attr.About]
@@ -1693,6 +1707,7 @@ export class CampaignGeneratorService {
       knowledgeDomains,
       card: cardWithoutFiled,
       lorebookEntries: Object.freeze(lorebookEntries),
+      presetRelationships: Object.freeze(presetRelationships),
     });
   }
 

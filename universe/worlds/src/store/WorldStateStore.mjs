@@ -7,6 +7,10 @@ import { EntityRefKind } from './enums/EntityRefKind.mjs';
 import { ItemHolderKind } from './enums/ItemHolderKind.mjs';
 import { ItemStatus } from './enums/ItemStatus.mjs';
 import { PactStatus } from './enums/PactStatus.mjs';
+import { RelationshipFacetKind } from './enums/RelationshipFacetKind.mjs';
+import { RelationshipFacetStatus } from './enums/RelationshipFacetStatus.mjs';
+import { RelationshipFacetStrength } from './enums/RelationshipFacetStrength.mjs';
+import { RelationshipMilestoneWeight } from './enums/RelationshipMilestoneWeight.mjs';
 import { WorldStateVisibility } from './enums/WorldStateVisibility.mjs';
 
 export class WorldStateStore {
@@ -18,7 +22,11 @@ export class WorldStateStore {
     ItemRemove: 'ItemRemove',
     ItemReveal: 'ItemReveal',
     ItemConceal: 'ItemConceal',
-    RelationSet: 'RelationSet',
+    RelationRoot: 'RelationRoot',
+    RelationFacetAdd: 'RelationFacetAdd',
+    RelationFacetUpdate: 'RelationFacetUpdate',
+    RelationFacetFade: 'RelationFacetFade',
+    RelationMilestone: 'RelationMilestone',
     RelationReveal: 'RelationReveal',
     RelationConceal: 'RelationConceal',
     PactAdd: 'PactAdd',
@@ -41,7 +49,10 @@ export class WorldStateStore {
     MaxLabelLength: 200,
     MaxRefLength: 200,
     MaxEndReasonLength: 300,
-    MaxStanceLength: 600,
+    MaxBondLength: 600,
+    MaxTemperatureLength: 600,
+    MaxFacetTextLength: 400,
+    MaxMilestoneSummaryLength: 600,
     MaxSummaryLength: 800,
     EmptyText: '',
     Colon: ':',
@@ -54,6 +65,7 @@ export class WorldStateStore {
     PublicKeyword: 'public',
     HistoryStatusFilter: 'history',
     AllStatusFilter: 'all',
+    LegacyStanceKey: 'stance',
     OpenContainer: ' (',
     CloseContainer: ')',
     RetiredRemainingValues: Object.freeze(['', '0', 'none', 'empty']),
@@ -61,16 +73,22 @@ export class WorldStateStore {
       Item: 'item',
       Relationship: 'relationship',
       Pact: 'pact',
+      RelationshipFacet: 'relationship_facet',
+      RelationshipMilestone: 'relationship_milestone',
     }),
     CodePrefixes: Object.freeze({
       item: 'I',
       relationship: 'R',
       pact: 'P',
+      relationship_facet: 'RF',
+      relationship_milestone: 'RM',
     }),
     CodePatterns: Object.freeze({
       item: /^I(\d+)$/i,
       relationship: /^R(\d+)$/i,
       pact: /^P(\d+)$/i,
+      relationship_facet: /^RF(\d+)$/i,
+      relationship_milestone: /^RM(\d+)$/i,
     }),
     AllowedConstructorKeys: Object.freeze(['db', 'bumpChangeSeq', 'runTransaction']),
     AllowedKnowerKeys: Object.freeze(['knowerKind', 'knowerRef', 'knowerLabel']),
@@ -127,7 +145,7 @@ export class WorldStateStore {
       'knowers',
       'pinned',
     ]),
-    AllowedListRelationshipKeys: Object.freeze(['q', 'page', 'pageSize']),
+    AllowedListRelationshipKeys: Object.freeze(['q', 'fromKind', 'fromRef', 'includeFaded', 'page', 'pageSize']),
     AllowedUpsertRelationshipKeys: Object.freeze([
       'fromKind',
       'fromRef',
@@ -135,13 +153,73 @@ export class WorldStateStore {
       'toKind',
       'toRef',
       'toLabel',
-      'stance',
+      'bond',
+      'temperature',
       'visibility',
       'knowers',
       'pinned',
+      'needsReview',
+      'roundCharacterId',
       'sourceTurnId',
       'respectPinned',
     ]),
+    AllowedCreateFacetKeys: Object.freeze([
+      'kind',
+      'text',
+      'strength',
+      'status',
+      'visibility',
+      'knowers',
+      'pinned',
+      'needsReview',
+      'roundCharacterId',
+      'sourceTurnId',
+    ]),
+    AllowedUpdateFacetKeys: Object.freeze([
+      'kind',
+      'text',
+      'strength',
+      'status',
+      'visibility',
+      'knowers',
+      'pinned',
+      'needsReview',
+      'roundCharacterId',
+      'sourceTurnId',
+      'respectPinned',
+    ]),
+    ProtectedFacetKeys: Object.freeze(['kind', 'text', 'strength', 'status', 'pinned']),
+    AllowedFadeFacetKeys: Object.freeze(['roundCharacterId', 'sourceTurnId', 'respectPinned', 'needsReview']),
+    AllowedCreateMilestoneKeys: Object.freeze([
+      'facetId',
+      'day',
+      'sceneNumber',
+      'turnSeq',
+      'summary',
+      'weight',
+      'visibility',
+      'knowers',
+      'pinned',
+      'needsReview',
+      'roundCharacterId',
+      'sourceTurnId',
+    ]),
+    AllowedUpdateMilestoneKeys: Object.freeze([
+      'facetId',
+      'day',
+      'sceneNumber',
+      'turnSeq',
+      'summary',
+      'weight',
+      'visibility',
+      'knowers',
+      'pinned',
+      'needsReview',
+      'roundCharacterId',
+      'sourceTurnId',
+      'respectPinned',
+    ]),
+    ProtectedMilestoneKeys: Object.freeze(['facetId', 'day', 'sceneNumber', 'turnSeq', 'summary', 'weight', 'pinned']),
     AllowedListPactKeys: Object.freeze(['status', 'q', 'page', 'pageSize']),
     AllowedCreatePactKeys: Object.freeze([
       'fromKind',
@@ -187,7 +265,7 @@ export class WorldStateStore {
       'pinned',
     ]),
     AllowedApplyDeltaOptionsKeys: Object.freeze(['deltas', 'context', 'snapshotTurnId', 'sceneAttendees']),
-    AllowedSnapshotKeys: Object.freeze(['items', 'relationships', 'pacts']),
+    AllowedSnapshotKeys: Object.freeze(['items', 'relationships', 'relationshipFacets', 'relationshipMilestones', 'pacts']),
     AllowedSnapshotItemKeys: Object.freeze([
       'id',
       'campaignId',
@@ -217,9 +295,50 @@ export class WorldStateStore {
       'toKind',
       'toRef',
       'toLabel',
-      'stance',
+      'bond',
+      'temperature',
       'visibility',
       'pinned',
+      'needsReview',
+      'roundCharacterId',
+      'sourceTurnId',
+      'knowers',
+      'createdAt',
+      'updatedAt',
+    ]),
+    AllowedSnapshotFacetKeys: Object.freeze([
+      'id',
+      'campaignId',
+      'relationshipId',
+      'code',
+      'kind',
+      'text',
+      'strength',
+      'status',
+      'visibility',
+      'pinned',
+      'needsReview',
+      'roundCharacterId',
+      'sourceTurnId',
+      'knowers',
+      'createdAt',
+      'updatedAt',
+    ]),
+    AllowedSnapshotMilestoneKeys: Object.freeze([
+      'id',
+      'campaignId',
+      'relationshipId',
+      'code',
+      'facetId',
+      'day',
+      'sceneNumber',
+      'turnSeq',
+      'summary',
+      'weight',
+      'visibility',
+      'pinned',
+      'needsReview',
+      'roundCharacterId',
       'sourceTurnId',
       'knowers',
       'createdAt',
@@ -297,11 +416,62 @@ export class WorldStateStore {
       ItemRemove: Object.freeze(['type', 'code', 'itemId', 'status', 'reason', 'endReason', 'sourceTurnId']),
       ItemReveal: Object.freeze(['type', 'code', 'itemId', 'target', 'knower', 'public']),
       ItemConceal: Object.freeze(['type', 'code', 'itemId', 'reason', 'knowers']),
-      RelationSet: Object.freeze([
+      RelationRoot: Object.freeze([
         'type',
         'from',
         'to',
-        'stance',
+        'bond',
+        'temperature',
+        'hidden',
+        'visibility',
+        'knowers',
+        'sourceTurnId',
+      ]),
+      RelationFacetAdd: Object.freeze([
+        'type',
+        'from',
+        'to',
+        'relationshipId',
+        'code',
+        'kind',
+        'text',
+        'strength',
+        'hidden',
+        'visibility',
+        'knowers',
+        'sourceTurnId',
+      ]),
+      RelationFacetUpdate: Object.freeze([
+        'type',
+        'code',
+        'facetId',
+        'kind',
+        'text',
+        'strength',
+        'hidden',
+        'visibility',
+        'knowers',
+        'sourceTurnId',
+      ]),
+      RelationFacetFade: Object.freeze([
+        'type',
+        'code',
+        'facetId',
+        'sourceTurnId',
+      ]),
+      RelationMilestone: Object.freeze([
+        'type',
+        'from',
+        'to',
+        'relationshipId',
+        'code',
+        'facetCode',
+        'facetId',
+        'day',
+        'sceneNumber',
+        'turnSeq',
+        'summary',
+        'weight',
         'hidden',
         'visibility',
         'knowers',
@@ -358,6 +528,8 @@ export class WorldStateStore {
       CampaignId: 'campaignId',
       ItemIdOrCode: 'itemIdOrCode',
       RelationshipIdOrCode: 'relationshipIdOrCode',
+      FacetIdOrCode: 'facetIdOrCode',
+      MilestoneIdOrCode: 'milestoneIdOrCode',
       PactIdOrCode: 'pactIdOrCode',
       TargetCode: 'targetCode',
       Knower: 'knower',
@@ -369,6 +541,11 @@ export class WorldStateStore {
       SplitBranch: 'splitItem branch',
       ListRelationshipsOptions: 'listRelationships options',
       UpsertRelationshipInput: 'upsertRelationship input',
+      CreateFacetInput: 'createFacet input',
+      UpdateFacetPatch: 'updateFacet patch',
+      FadeFacetOptions: 'fadeFacet options',
+      CreateMilestoneInput: 'createMilestone input',
+      UpdateMilestonePatch: 'updateMilestone patch',
       ListPactsOptions: 'listPacts options',
       CreatePactInput: 'createPact input',
       UpdatePactPatch: 'updatePact patch',
@@ -378,6 +555,8 @@ export class WorldStateStore {
       Snapshot: 'world state snapshot',
       SnapshotItem: 'snapshot item',
       SnapshotRelationship: 'snapshot relationship',
+      SnapshotFacet: 'snapshot relationship facet',
+      SnapshotMilestone: 'snapshot relationship milestone',
       SnapshotPact: 'snapshot pact',
       Attendee: 'scene attendee',
       Name: 'name',
@@ -387,13 +566,21 @@ export class WorldStateStore {
       HolderLabel: 'holderLabel',
       EndReason: 'endReason',
       SourceTurnId: 'sourceTurnId',
+      RoundCharacterId: 'roundCharacterId',
       SnapshotTurnId: 'snapshotTurnId',
       FromRef: 'fromRef',
       FromLabel: 'fromLabel',
       ToRef: 'toRef',
       ToLabel: 'toLabel',
-      Stance: 'stance',
+      Bond: 'bond',
+      Temperature: 'temperature',
+      Text: 'text',
       Summary: 'summary',
+      FacetId: 'facetId',
+      RelationshipId: 'relationshipId',
+      Day: 'day',
+      SceneNumber: 'sceneNumber',
+      TurnSeq: 'turnSeq',
       KnowerRef: 'knowerRef',
       KnowerLabel: 'knowerLabel',
       CharacterId: 'characterId',
@@ -404,6 +591,8 @@ export class WorldStateStore {
       CreatedAt: 'createdAt',
       UpdatedAt: 'updatedAt',
       Pinned: 'pinned',
+      NeedsReview: 'needsReview',
+      IncludeFaded: 'includeFaded',
       RespectPinned: 'respectPinned',
     }),
     Messages: Object.freeze({
@@ -421,17 +610,22 @@ export class WorldStateStore {
       BooleanTypeSuffix: ' must be a boolean.',
       ArrayTypeSuffix: ' must be an array.',
       NonEmptyArraySuffix: ' must be a non-empty array.',
+      IntegerMinJoin: ' must be an integer >= ',
+      IntegerMinSuffix: '.',
       PageInvalid: 'page must be a positive integer.',
       PageSizeInvalid: 'pageSize must be an integer between 1 and 200.',
       PinnedItemConflict: 'Cannot mutate pinned item under respectPinned.',
       PinnedRelationshipConflict: 'Cannot mutate pinned relationship under respectPinned.',
+      PinnedFacetConflict: 'Cannot mutate pinned relationship facet under respectPinned.',
+      PinnedMilestoneConflict: 'Cannot mutate pinned relationship milestone under respectPinned.',
       PinnedPactConflict: 'Cannot mutate pinned pact under respectPinned.',
+      FacetNotOnRelationship: 'facetId does not belong to the target relationship.',
       UnknownDeltaTypePrefix: 'Unsupported structured delta type: ',
       InvalidStatusFilterPrefix: 'Unsupported status filter: ',
       InvalidCodeFormatPrefix: 'Invalid code format: ',
       InvalidTargetCodePrefix: 'Unsupported target code: ',
       InvalidRevealTarget: 'Reveal target must be a non-empty string or knower object.',
-      MissingRelationIdentifier: 'RelationReveal/RelationConceal requires relationshipId, code, or both from and to.',
+      MissingRelationIdentifier: 'Relation delta requires relationshipId, code, or both from and to.',
     }),
     Sql: Object.freeze({
       BeginImmediate: 'BEGIN IMMEDIATE',
@@ -447,9 +641,11 @@ export class WorldStateStore {
         VALUES (?, ?, ?)
         ON CONFLICT(campaign_id, counter_kind) DO UPDATE SET last_number = MAX(last_number, excluded.last_number)`,
       SelectMaxCodeByKind: Object.freeze({
-        item: 'SELECT COALESCE(MAX(CAST(SUBSTR(code, 2) AS INTEGER)), 0) AS max_num FROM campaign_items WHERE campaign_id = ?',
-        relationship: 'SELECT COALESCE(MAX(CAST(SUBSTR(code, 2) AS INTEGER)), 0) AS max_num FROM character_relationships WHERE campaign_id = ?',
-        pact: 'SELECT COALESCE(MAX(CAST(SUBSTR(code, 2) AS INTEGER)), 0) AS max_num FROM character_pacts WHERE campaign_id = ?',
+        item: 'SELECT COALESCE(MAX(CAST(SUBSTR(code, ?) AS INTEGER)), 0) AS max_num FROM campaign_items WHERE campaign_id = ?',
+        relationship: 'SELECT COALESCE(MAX(CAST(SUBSTR(code, ?) AS INTEGER)), 0) AS max_num FROM character_relationships WHERE campaign_id = ?',
+        pact: 'SELECT COALESCE(MAX(CAST(SUBSTR(code, ?) AS INTEGER)), 0) AS max_num FROM character_pacts WHERE campaign_id = ?',
+        relationship_facet: 'SELECT COALESCE(MAX(CAST(SUBSTR(code, ?) AS INTEGER)), 0) AS max_num FROM relationship_facets WHERE campaign_id = ?',
+        relationship_milestone: 'SELECT COALESCE(MAX(CAST(SUBSTR(code, ?) AS INTEGER)), 0) AS max_num FROM relationship_milestones WHERE campaign_id = ?',
       }),
       SelectKnowersByKind: Object.freeze({
         item: `SELECT item_id AS parent_id, knower_kind, knower_ref, knower_label
@@ -464,11 +660,21 @@ export class WorldStateStore {
           FROM character_pact_knowers
           WHERE pact_id IN (SELECT value FROM json_each(?))
           ORDER BY knower_kind ASC, knower_ref ASC`,
+        relationship_facet: `SELECT facet_id AS parent_id, knower_kind, knower_ref, knower_label
+          FROM relationship_facet_knowers
+          WHERE facet_id IN (SELECT value FROM json_each(?))
+          ORDER BY knower_kind ASC, knower_ref ASC`,
+        relationship_milestone: `SELECT milestone_id AS parent_id, knower_kind, knower_ref, knower_label
+          FROM relationship_milestone_knowers
+          WHERE milestone_id IN (SELECT value FROM json_each(?))
+          ORDER BY knower_kind ASC, knower_ref ASC`,
       }),
       DeleteKnowersByKind: Object.freeze({
         item: 'DELETE FROM campaign_item_knowers WHERE item_id = ?',
         relationship: 'DELETE FROM character_relationship_knowers WHERE relationship_id = ?',
         pact: 'DELETE FROM character_pact_knowers WHERE pact_id = ?',
+        relationship_facet: 'DELETE FROM relationship_facet_knowers WHERE facet_id = ?',
+        relationship_milestone: 'DELETE FROM relationship_milestone_knowers WHERE milestone_id = ?',
       }),
       InsertKnowerByKind: Object.freeze({
         item: `INSERT OR IGNORE INTO campaign_item_knowers (item_id, knower_kind, knower_ref, knower_label)
@@ -477,11 +683,17 @@ export class WorldStateStore {
           VALUES (?, ?, ?, ?)`,
         pact: `INSERT OR IGNORE INTO character_pact_knowers (pact_id, knower_kind, knower_ref, knower_label)
           VALUES (?, ?, ?, ?)`,
+        relationship_facet: `INSERT OR IGNORE INTO relationship_facet_knowers (facet_id, knower_kind, knower_ref, knower_label)
+          VALUES (?, ?, ?, ?)`,
+        relationship_milestone: `INSERT OR IGNORE INTO relationship_milestone_knowers (milestone_id, knower_kind, knower_ref, knower_label)
+          VALUES (?, ?, ?, ?)`,
       }),
       UpdateVisibilityByKind: Object.freeze({
         item: 'UPDATE campaign_items SET visibility = ?, updated_at = ? WHERE campaign_id = ? AND id = ?',
         relationship: 'UPDATE character_relationships SET visibility = ?, updated_at = ? WHERE campaign_id = ? AND id = ?',
         pact: 'UPDATE character_pacts SET visibility = ?, updated_at = ? WHERE campaign_id = ? AND id = ?',
+        relationship_facet: 'UPDATE relationship_facets SET visibility = ?, updated_at = ? WHERE campaign_id = ? AND id = ?',
+        relationship_milestone: 'UPDATE relationship_milestones SET visibility = ?, updated_at = ? WHERE campaign_id = ? AND id = ?',
       }),
       CountItemsPrefix: 'SELECT COUNT(*) AS total FROM campaign_items ',
       SelectItemsPrefix: 'SELECT * FROM campaign_items ',
@@ -515,26 +727,68 @@ export class WorldStateStore {
       CountRelationshipsPrefix: 'SELECT COUNT(*) AS total FROM character_relationships ',
       SelectRelationshipsPrefix: 'SELECT * FROM character_relationships ',
       RelationshipsOrderLimitSuffix: ' ORDER BY CAST(SUBSTR(code, 2) AS INTEGER) ASC, id ASC LIMIT ? OFFSET ?',
+      RelationshipFromKindClause: 'from_kind = ?',
+      RelationshipFromRefClause: 'from_ref = ?',
       RelationshipSearchClause: `(lower(from_label) LIKE ? ESCAPE '\\' OR lower(to_label) LIKE ? ESCAPE '\\'
-        OR lower(stance) LIKE ? ESCAPE '\\' OR lower(code) LIKE ? ESCAPE '\\')`,
+        OR lower(bond) LIKE ? ESCAPE '\\' OR lower(temperature) LIKE ? ESCAPE '\\' OR lower(code) LIKE ? ESCAPE '\\')`,
       SelectRelationshipByIdOrCode:
         'SELECT * FROM character_relationships WHERE campaign_id = ? AND (id = ? OR upper(code) = upper(?))',
       SelectRelationshipByPair: `SELECT * FROM character_relationships
         WHERE campaign_id = ? AND from_kind = ? AND from_ref = ? AND to_kind = ? AND to_ref = ?`,
+      SelectRoundCharacterExists: 'SELECT 1 FROM brain_round_characters WHERE id = ?',
       SelectAllRelationshipsForCampaign: `SELECT * FROM character_relationships
         WHERE campaign_id = ?
         ORDER BY CAST(SUBSTR(code, 2) AS INTEGER) ASC, id ASC`,
       InsertRelationship: `INSERT INTO character_relationships (
         id, campaign_id, code, from_kind, from_ref, from_label,
-        to_kind, to_ref, to_label, stance, visibility, pinned,
-        source_turn_id, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        to_kind, to_ref, to_label, bond, temperature, visibility, pinned,
+        needs_review, round_character_id, source_turn_id, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       UpdateRelationship: `UPDATE character_relationships
-        SET from_label = ?, to_label = ?, stance = ?, visibility = ?,
-            pinned = ?, source_turn_id = ?, updated_at = ?
+        SET from_label = ?, to_label = ?, bond = ?, temperature = ?, visibility = ?,
+            pinned = ?, needs_review = ?, round_character_id = ?, source_turn_id = ?, updated_at = ?
         WHERE campaign_id = ? AND id = ?`,
-      DeleteRelationship: 'DELETE FROM character_relationships WHERE campaign_id = ? AND id = ?',
+      DeleteRelationship: 'DELETE FROM character_relationships WHERE campaign_id = ? AND (id = ? OR upper(code) = upper(?))',
       DeleteAllRelationshipsForCampaign: 'DELETE FROM character_relationships WHERE campaign_id = ?',
+      SelectFacetsByRelationshipIds: `SELECT * FROM relationship_facets
+        WHERE relationship_id IN (SELECT value FROM json_each(?))
+        ORDER BY CAST(SUBSTR(code, 3) AS INTEGER) ASC, id ASC`,
+      SelectAllFacetsForCampaign: `SELECT * FROM relationship_facets
+        WHERE campaign_id = ?
+        ORDER BY CAST(SUBSTR(code, 3) AS INTEGER) ASC, id ASC`,
+      SelectFacetByIdOrCode:
+        'SELECT * FROM relationship_facets WHERE campaign_id = ? AND (id = ? OR upper(code) = upper(?))',
+      InsertFacet: `INSERT INTO relationship_facets (
+        id, campaign_id, relationship_id, code, kind, text, strength, status,
+        visibility, pinned, needs_review, round_character_id, source_turn_id, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      UpdateFacet: `UPDATE relationship_facets
+        SET kind = ?, text = ?, strength = ?, status = ?, visibility = ?, pinned = ?,
+            needs_review = ?, round_character_id = ?, source_turn_id = ?, updated_at = ?
+        WHERE campaign_id = ? AND id = ?`,
+      DeleteFacet: 'DELETE FROM relationship_facets WHERE campaign_id = ? AND (id = ? OR upper(code) = upper(?))',
+      DeleteAllFacetsForCampaign: 'DELETE FROM relationship_facets WHERE campaign_id = ?',
+      SelectMilestonesByRelationshipIds: `SELECT * FROM relationship_milestones
+        WHERE relationship_id IN (SELECT value FROM json_each(?))
+        ORDER BY CASE weight WHEN 'core' THEN 0 ELSE 1 END,
+          CASE WHEN turn_seq IS NULL THEN 1 ELSE 0 END,
+          turn_seq DESC, created_at DESC, id DESC`,
+      SelectAllMilestonesForCampaign: `SELECT * FROM relationship_milestones
+        WHERE campaign_id = ?
+        ORDER BY CAST(SUBSTR(code, 3) AS INTEGER) ASC, id ASC`,
+      SelectMilestoneByIdOrCode:
+        'SELECT * FROM relationship_milestones WHERE campaign_id = ? AND (id = ? OR upper(code) = upper(?))',
+      InsertMilestone: `INSERT INTO relationship_milestones (
+        id, campaign_id, relationship_id, code, facet_id, day, scene_number, turn_seq,
+        summary, weight, visibility, pinned, needs_review, round_character_id, source_turn_id,
+        created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      UpdateMilestone: `UPDATE relationship_milestones
+        SET facet_id = ?, day = ?, scene_number = ?, turn_seq = ?, summary = ?, weight = ?,
+            visibility = ?, pinned = ?, needs_review = ?, round_character_id = ?, source_turn_id = ?, updated_at = ?
+        WHERE campaign_id = ? AND id = ?`,
+      DeleteMilestone: 'DELETE FROM relationship_milestones WHERE campaign_id = ? AND (id = ? OR upper(code) = upper(?))',
+      DeleteAllMilestonesForCampaign: 'DELETE FROM relationship_milestones WHERE campaign_id = ?',
       CountPactsPrefix: 'SELECT COUNT(*) AS total FROM character_pacts ',
       SelectPactsPrefix: 'SELECT * FROM character_pacts ',
       PactsOrderLimitSuffix: ` ORDER BY CASE status WHEN 'active' THEN 0 ELSE 1 END,
@@ -581,6 +835,14 @@ export class WorldStateStore {
         SET knower_label = ?
         WHERE knower_kind = ? AND knower_ref = ?
           AND relationship_id IN (SELECT id FROM character_relationships WHERE campaign_id = ?)`,
+      SyncRelationshipFacetKnowerLabel: `UPDATE relationship_facet_knowers
+        SET knower_label = ?
+        WHERE knower_kind = ? AND knower_ref = ?
+          AND facet_id IN (SELECT id FROM relationship_facets WHERE campaign_id = ?)`,
+      SyncRelationshipMilestoneKnowerLabel: `UPDATE relationship_milestone_knowers
+        SET knower_label = ?
+        WHERE knower_kind = ? AND knower_ref = ?
+          AND milestone_id IN (SELECT id FROM relationship_milestones WHERE campaign_id = ?)`,
       SyncPactKnowerLabel: `UPDATE character_pact_knowers
         SET knower_label = ?
         WHERE knower_kind = ? AND knower_ref = ?
@@ -603,6 +865,12 @@ export class WorldStateStore {
       DeleteCharacterRelationshipKnowers: `DELETE FROM character_relationship_knowers
         WHERE knower_kind = 'character' AND knower_ref = ?
           AND relationship_id IN (SELECT id FROM character_relationships WHERE campaign_id = ?)`,
+      DeleteCharacterRelationshipFacetKnowers: `DELETE FROM relationship_facet_knowers
+        WHERE knower_kind = 'character' AND knower_ref = ?
+          AND facet_id IN (SELECT id FROM relationship_facets WHERE campaign_id = ?)`,
+      DeleteCharacterRelationshipMilestoneKnowers: `DELETE FROM relationship_milestone_knowers
+        WHERE knower_kind = 'character' AND knower_ref = ?
+          AND milestone_id IN (SELECT id FROM relationship_milestones WHERE campaign_id = ?)`,
       DeleteCharacterPactKnowers: `DELETE FROM character_pact_knowers
         WHERE knower_kind = 'character' AND knower_ref = ?
           AND pact_id IN (SELECT id FROM character_pacts WHERE campaign_id = ?)`,
@@ -1025,7 +1293,7 @@ export class WorldStateStore {
 
   /**
    * @param {string} campaignId
-   * @param {{q?: string | null, page?: number, pageSize?: number}} [options]
+   * @param {{q?: string | null, fromKind?: string | null, fromRef?: string | null, includeFaded?: boolean, page?: number, pageSize?: number}} [options]
    * @returns {{relationships: Array<object>, total: number, page: number, pageSize: number}}
    * @throws {TypeError | RangeError}
    */
@@ -1035,17 +1303,31 @@ export class WorldStateStore {
     this.#assertPlainObject(options, settings.Fields.ListRelationshipsOptions, settings.AllowedListRelationshipKeys);
     const {
       q = settings.EmptyText,
+      fromKind = null,
+      fromRef = null,
+      includeFaded = true,
       page = settings.DefaultPage,
       pageSize = settings.DefaultPageSize,
     } = options;
+    const cleanIncludeFaded = this.#validateBoolean(includeFaded, true, settings.Fields.IncludeFaded);
     const pagination = this.#validatePagination(page, pageSize);
     const clauses = [settings.Sql.CampaignIdClause];
     const params = [cleanCampaignId];
+    if (fromKind !== null) {
+      EntityRefKind.label(fromKind);
+      clauses.push(settings.Sql.RelationshipFromKindClause);
+      params.push(fromKind);
+    }
+    if (fromRef !== null) {
+      const cleanFromRef = this.#validateNonEmptyText(fromRef, settings.Fields.FromRef, settings.MaxRefLength);
+      clauses.push(settings.Sql.RelationshipFromRefClause);
+      params.push(cleanFromRef);
+    }
     const normalizedQuery = StorePagination.normalizeSearchQuery(q);
     if (normalizedQuery !== null) {
       const likePattern = StorePagination.buildLikePattern(normalizedQuery);
       clauses.push(settings.Sql.RelationshipSearchClause);
-      params.push(likePattern, likePattern, likePattern, likePattern);
+      params.push(likePattern, likePattern, likePattern, likePattern, likePattern);
     }
     const whereSql = `${settings.Sql.WherePrefix}${clauses.join(settings.Sql.AndJoin)}`;
     const totalRow = this.#db.prepare(`${settings.Sql.CountRelationshipsPrefix}${whereSql}`).get(...params);
@@ -1053,7 +1335,7 @@ export class WorldStateStore {
       `${settings.Sql.SelectRelationshipsPrefix}${whereSql}${settings.Sql.RelationshipsOrderLimitSuffix}`,
     ).all(...params, pagination.pageSize, pagination.offset);
     return {
-      relationships: this.#mapRelationships(rows),
+      relationships: this.#mapRelationships(rows, { includeTree: true, includeFaded: cleanIncludeFaded }),
       total: Number(totalRow.total),
       page: pagination.page,
       pageSize: pagination.pageSize,
@@ -1087,6 +1369,16 @@ export class WorldStateStore {
 
   /**
    * @param {string} campaignId
+   * @param {string} relationshipIdOrCode
+   * @returns {object | null}
+   * @throws {TypeError | RangeError}
+   */
+  getRelationshipTree(campaignId, relationshipIdOrCode) {
+    return this.getRelationship(campaignId, relationshipIdOrCode);
+  }
+
+  /**
+   * @param {string} campaignId
    * @param {string} fromKind
    * @param {string} fromRef
    * @param {string} toKind
@@ -1116,7 +1408,7 @@ export class WorldStateStore {
 
   /**
    * @param {string} campaignId
-   * @param {{fromKind: string, fromRef: string, fromLabel: string, toKind: string, toRef: string, toLabel: string, stance: string, visibility?: string, knowers?: ReadonlyArray<object>, pinned?: boolean, sourceTurnId?: string | null, respectPinned?: boolean}} input
+   * @param {{fromKind: string, fromRef: string, fromLabel: string, toKind: string, toRef: string, toLabel: string, bond: string, temperature?: string, visibility?: string, knowers?: ReadonlyArray<object>, pinned?: boolean, needsReview?: boolean, roundCharacterId?: string | null, sourceTurnId?: string | null, respectPinned?: boolean}} input
    * @returns {object}
    * @throws {TypeError | RangeError | ConflictError}
    */
@@ -1130,8 +1422,17 @@ export class WorldStateStore {
     EntityRefKind.label(input.toKind);
     const toRef = this.#validateNonEmptyText(input.toRef, settings.Fields.ToRef, settings.MaxRefLength);
     const toLabel = this.#validateNonEmptyText(input.toLabel, settings.Fields.ToLabel, settings.MaxLabelLength);
-    const stance = this.#validateNonEmptyText(input.stance, settings.Fields.Stance, settings.MaxStanceLength);
+    const bond = this.#validateNonEmptyText(input.bond, settings.Fields.Bond, settings.MaxBondLength);
+    const temperature = input.temperature === undefined
+      ? undefined
+      : this.#validateOptionalText(input.temperature, settings.Fields.Temperature, settings.MaxTemperatureLength);
     const respectPinned = this.#validateBoolean(input.respectPinned, false, settings.Fields.RespectPinned);
+    const inputNeedsReview = input.needsReview === undefined
+      ? undefined
+      : this.#validateBoolean(input.needsReview, false, settings.Fields.NeedsReview);
+    const roundCharacterId = input.roundCharacterId === undefined
+      ? undefined
+      : this.#validateOptionalId(input.roundCharacterId, settings.Fields.RoundCharacterId);
     const sourceTurnId = input.sourceTurnId === undefined
       ? undefined
       : this.#validateOptionalId(input.sourceTurnId, settings.Fields.SourceTurnId);
@@ -1154,19 +1455,25 @@ export class WorldStateStore {
       );
       const now = new Date().toISOString();
       if (existingRow !== undefined) {
-        const existing = this.#mapRelationships([existingRow])[settings.Zero];
+        const existing = this.#mapRelationships([existingRow], { includeTree: false })[settings.Zero];
         if (respectPinned && existing.pinned) {
           throw new ConflictError(settings.Messages.PinnedRelationshipConflict);
         }
         const nextPinned = this.#validateBoolean(input.pinned, existing.pinned, settings.Fields.Pinned);
+        const nextNeedsReview = inputNeedsReview === undefined ? existing.needsReview : inputNeedsReview;
         const nextVisibility = visibility ?? existing.visibility;
+        const nextTemperature = temperature === undefined ? existing.temperature : temperature;
+        const nextRoundCharacterId = roundCharacterId === undefined ? existing.roundCharacterId : roundCharacterId;
         const nextSourceTurnId = sourceTurnId === undefined ? existing.sourceTurnId : sourceTurnId;
         this.#db.prepare(settings.Sql.UpdateRelationship).run(
           fromLabel,
           toLabel,
-          stance,
+          bond,
+          nextTemperature,
           nextVisibility,
           nextPinned ? settings.One : settings.Zero,
+          nextNeedsReview ? settings.One : settings.Zero,
+          nextRoundCharacterId,
           nextSourceTurnId,
           now,
           cleanCampaignId,
@@ -1182,6 +1489,7 @@ export class WorldStateStore {
       const relationshipId = randomUUID();
       const code = this.#allocateCode(cleanCampaignId, settings.CounterKinds.Relationship);
       const nextPinned = this.#validateBoolean(input.pinned, false, settings.Fields.Pinned);
+      const nextNeedsReview = inputNeedsReview === undefined ? false : inputNeedsReview;
       const nextVisibility = visibility ?? WorldStateVisibility.Public;
       this.#db.prepare(settings.Sql.InsertRelationship).run(
         relationshipId,
@@ -1193,9 +1501,12 @@ export class WorldStateStore {
         input.toKind,
         toRef,
         toLabel,
-        stance,
+        bond,
+        temperature ?? settings.EmptyText,
         nextVisibility,
         nextPinned ? settings.One : settings.Zero,
+        nextNeedsReview ? settings.One : settings.Zero,
+        roundCharacterId ?? null,
         sourceTurnId ?? null,
         now,
         now,
@@ -1208,20 +1519,446 @@ export class WorldStateStore {
 
   /**
    * @param {string} campaignId
-   * @param {string} relationshipId
+   * @param {string} relationshipIdOrCode
    * @returns {boolean}
    * @throws {TypeError | RangeError}
    */
-  deleteRelationship(campaignId, relationshipId) {
+  deleteRelationship(campaignId, relationshipIdOrCode) {
     const settings = WorldStateStore.Settings;
     const cleanCampaignId = this.#validateNonEmptyText(campaignId, settings.Fields.CampaignId, settings.MaxRefLength);
     const cleanRelationshipId = this.#validateNonEmptyText(
-      relationshipId,
+      relationshipIdOrCode,
       settings.Fields.RelationshipIdOrCode,
       settings.MaxRefLength,
     );
     return this.#runTx(() => {
-      const result = this.#db.prepare(settings.Sql.DeleteRelationship).run(cleanCampaignId, cleanRelationshipId);
+      const result = this.#db.prepare(settings.Sql.DeleteRelationship).run(
+        cleanCampaignId,
+        cleanRelationshipId,
+        cleanRelationshipId,
+      );
+      if (Number(result.changes) > settings.Zero) {
+        this.#bumpChangeSeq();
+        return true;
+      }
+      return false;
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} facetIdOrCode
+   * @returns {object | null}
+   * @throws {TypeError | RangeError}
+   */
+  getFacet(campaignId, facetIdOrCode) {
+    const settings = WorldStateStore.Settings;
+    const cleanCampaignId = this.#validateNonEmptyText(campaignId, settings.Fields.CampaignId, settings.MaxRefLength);
+    const cleanLookup = this.#validateNonEmptyText(
+      facetIdOrCode,
+      settings.Fields.FacetIdOrCode,
+      settings.MaxRefLength,
+    );
+    const row = this.#db.prepare(settings.Sql.SelectFacetByIdOrCode).get(cleanCampaignId, cleanLookup, cleanLookup);
+    if (row === undefined) {
+      return null;
+    }
+    return this.#mapFacets([row])[settings.Zero];
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} relationshipIdOrCode
+   * @param {{kind: string, text: string, strength?: string, status?: string, visibility?: string, knowers?: ReadonlyArray<object>, pinned?: boolean, needsReview?: boolean, roundCharacterId?: string | null, sourceTurnId?: string | null}} input
+   * @returns {object | null}
+   * @throws {TypeError | RangeError}
+   */
+  createFacet(campaignId, relationshipIdOrCode, input) {
+    const settings = WorldStateStore.Settings;
+    const cleanCampaignId = this.#validateNonEmptyText(campaignId, settings.Fields.CampaignId, settings.MaxRefLength);
+    const cleanRelLookup = this.#validateNonEmptyText(
+      relationshipIdOrCode,
+      settings.Fields.RelationshipIdOrCode,
+      settings.MaxRefLength,
+    );
+    this.#assertPlainObject(input, settings.Fields.CreateFacetInput, settings.AllowedCreateFacetKeys);
+    RelationshipFacetKind.label(input.kind);
+    const text = this.#validateNonEmptyText(input.text, settings.Fields.Text, settings.MaxFacetTextLength);
+    const strength = input.strength === undefined ? RelationshipFacetStrength.Steady : input.strength;
+    RelationshipFacetStrength.label(strength);
+    const status = input.status === undefined ? RelationshipFacetStatus.Active : input.status;
+    RelationshipFacetStatus.label(status);
+    const visibility = input.visibility === undefined ? WorldStateVisibility.Hidden : input.visibility;
+    WorldStateVisibility.label(visibility);
+    const pinned = this.#validateBoolean(input.pinned, false, settings.Fields.Pinned);
+    const needsReview = this.#validateBoolean(input.needsReview, false, settings.Fields.NeedsReview);
+    const roundCharacterId = this.#validateOptionalId(input.roundCharacterId, settings.Fields.RoundCharacterId);
+    const sourceTurnId = this.#validateOptionalId(input.sourceTurnId, settings.Fields.SourceTurnId);
+    const knowers = this.#normalizeKnowers(input.knowers, settings.Fields.Knowers);
+
+    return this.#runTx(() => {
+      const relRow = this.#db.prepare(settings.Sql.SelectRelationshipByIdOrCode).get(
+        cleanCampaignId,
+        cleanRelLookup,
+        cleanRelLookup,
+      );
+      if (relRow === undefined) {
+        return null;
+      }
+      const facetId = randomUUID();
+      const code = this.#allocateCode(cleanCampaignId, settings.CounterKinds.RelationshipFacet);
+      const now = new Date().toISOString();
+      this.#db.prepare(settings.Sql.InsertFacet).run(
+        facetId,
+        cleanCampaignId,
+        relRow.id,
+        code,
+        input.kind,
+        text,
+        strength,
+        status,
+        visibility,
+        pinned ? settings.One : settings.Zero,
+        needsReview ? settings.One : settings.Zero,
+        roundCharacterId,
+        sourceTurnId,
+        now,
+        now,
+      );
+      this.#replaceKnowers(settings.CounterKinds.RelationshipFacet, facetId, knowers);
+      this.#bumpChangeSeq();
+      return this.getFacet(cleanCampaignId, facetId);
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} facetIdOrCode
+   * @param {Record<string, unknown>} patch
+   * @returns {object | null}
+   * @throws {TypeError | RangeError | ConflictError}
+   */
+  updateFacet(campaignId, facetIdOrCode, patch) {
+    const settings = WorldStateStore.Settings;
+    const cleanCampaignId = this.#validateNonEmptyText(campaignId, settings.Fields.CampaignId, settings.MaxRefLength);
+    const cleanLookup = this.#validateNonEmptyText(
+      facetIdOrCode,
+      settings.Fields.FacetIdOrCode,
+      settings.MaxRefLength,
+    );
+    this.#assertPlainObject(patch, settings.Fields.UpdateFacetPatch, settings.AllowedUpdateFacetKeys);
+    const respectPinned = this.#validateBoolean(patch.respectPinned, false, settings.Fields.RespectPinned);
+
+    return this.#runTx(() => {
+      const existing = this.getFacet(cleanCampaignId, cleanLookup);
+      if (existing === null) {
+        return null;
+      }
+      if (
+        respectPinned &&
+        existing.pinned &&
+        settings.ProtectedFacetKeys.some((protectedKey) => patch[protectedKey] !== undefined)
+      ) {
+        throw new ConflictError(settings.Messages.PinnedFacetConflict);
+      }
+
+      const kind = patch.kind === undefined ? existing.kind : patch.kind;
+      RelationshipFacetKind.label(kind);
+      const text = patch.text === undefined
+        ? existing.text
+        : this.#validateNonEmptyText(patch.text, settings.Fields.Text, settings.MaxFacetTextLength);
+      const strength = patch.strength === undefined ? existing.strength : patch.strength;
+      RelationshipFacetStrength.label(strength);
+      const status = patch.status === undefined ? existing.status : patch.status;
+      RelationshipFacetStatus.label(status);
+      const visibility = patch.visibility === undefined ? existing.visibility : patch.visibility;
+      WorldStateVisibility.label(visibility);
+      const pinned = this.#validateBoolean(patch.pinned, existing.pinned, settings.Fields.Pinned);
+      const needsReview = this.#validateBoolean(patch.needsReview, existing.needsReview, settings.Fields.NeedsReview);
+      const roundCharacterId = patch.roundCharacterId === undefined
+        ? existing.roundCharacterId
+        : this.#validateOptionalId(patch.roundCharacterId, settings.Fields.RoundCharacterId);
+      const sourceTurnId = patch.sourceTurnId === undefined
+        ? existing.sourceTurnId
+        : this.#validateOptionalId(patch.sourceTurnId, settings.Fields.SourceTurnId);
+      const nextKnowers = patch.knowers === undefined
+        ? null
+        : this.#normalizeKnowers(patch.knowers, settings.Fields.Knowers);
+
+      const now = new Date().toISOString();
+      this.#db.prepare(settings.Sql.UpdateFacet).run(
+        kind,
+        text,
+        strength,
+        status,
+        visibility,
+        pinned ? settings.One : settings.Zero,
+        needsReview ? settings.One : settings.Zero,
+        roundCharacterId,
+        sourceTurnId,
+        now,
+        cleanCampaignId,
+        existing.id,
+      );
+      if (nextKnowers !== null) {
+        this.#replaceKnowers(settings.CounterKinds.RelationshipFacet, existing.id, nextKnowers);
+      }
+      this.#bumpChangeSeq();
+      return this.getFacet(cleanCampaignId, existing.id);
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} facetIdOrCode
+   * @param {{roundCharacterId?: string | null, sourceTurnId?: string | null, respectPinned?: boolean, needsReview?: boolean}} [options]
+   * @returns {object | null}
+   * @throws {TypeError | RangeError | ConflictError}
+   */
+  fadeFacet(campaignId, facetIdOrCode, options = {}) {
+    const settings = WorldStateStore.Settings;
+    this.#assertPlainObject(options, settings.Fields.FadeFacetOptions, settings.AllowedFadeFacetKeys);
+    const patch = {
+      status: RelationshipFacetStatus.Faded,
+      respectPinned: this.#validateBoolean(options.respectPinned, false, settings.Fields.RespectPinned),
+    };
+    if (options.roundCharacterId !== undefined) {
+      patch.roundCharacterId = options.roundCharacterId;
+    }
+    if (options.sourceTurnId !== undefined) {
+      patch.sourceTurnId = options.sourceTurnId;
+    }
+    if (options.needsReview !== undefined) {
+      patch.needsReview = options.needsReview;
+    }
+    return this.updateFacet(campaignId, facetIdOrCode, patch);
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} facetIdOrCode
+   * @returns {boolean}
+   * @throws {TypeError | RangeError}
+   */
+  deleteFacet(campaignId, facetIdOrCode) {
+    const settings = WorldStateStore.Settings;
+    const cleanCampaignId = this.#validateNonEmptyText(campaignId, settings.Fields.CampaignId, settings.MaxRefLength);
+    const cleanLookup = this.#validateNonEmptyText(
+      facetIdOrCode,
+      settings.Fields.FacetIdOrCode,
+      settings.MaxRefLength,
+    );
+    return this.#runTx(() => {
+      const result = this.#db.prepare(settings.Sql.DeleteFacet).run(cleanCampaignId, cleanLookup, cleanLookup);
+      if (Number(result.changes) > settings.Zero) {
+        this.#bumpChangeSeq();
+        return true;
+      }
+      return false;
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} milestoneIdOrCode
+   * @returns {object | null}
+   * @throws {TypeError | RangeError}
+   */
+  getMilestone(campaignId, milestoneIdOrCode) {
+    const settings = WorldStateStore.Settings;
+    const cleanCampaignId = this.#validateNonEmptyText(campaignId, settings.Fields.CampaignId, settings.MaxRefLength);
+    const cleanLookup = this.#validateNonEmptyText(
+      milestoneIdOrCode,
+      settings.Fields.MilestoneIdOrCode,
+      settings.MaxRefLength,
+    );
+    const row = this.#db.prepare(settings.Sql.SelectMilestoneByIdOrCode).get(cleanCampaignId, cleanLookup, cleanLookup);
+    if (row === undefined) {
+      return null;
+    }
+    return this.#mapMilestones([row])[settings.Zero];
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} relationshipIdOrCode
+   * @param {{facetId?: string | null, day?: number | null, sceneNumber?: number | null, turnSeq?: number | null, summary: string, weight?: string, visibility?: string, knowers?: ReadonlyArray<object>, pinned?: boolean, needsReview?: boolean, roundCharacterId?: string | null, sourceTurnId?: string | null}} input
+   * @returns {object | null}
+   * @throws {TypeError | RangeError}
+   */
+  createMilestone(campaignId, relationshipIdOrCode, input) {
+    const settings = WorldStateStore.Settings;
+    const cleanCampaignId = this.#validateNonEmptyText(campaignId, settings.Fields.CampaignId, settings.MaxRefLength);
+    const cleanRelLookup = this.#validateNonEmptyText(
+      relationshipIdOrCode,
+      settings.Fields.RelationshipIdOrCode,
+      settings.MaxRefLength,
+    );
+    this.#assertPlainObject(input, settings.Fields.CreateMilestoneInput, settings.AllowedCreateMilestoneKeys);
+    const summary = this.#validateNonEmptyText(
+      input.summary,
+      settings.Fields.Summary,
+      settings.MaxMilestoneSummaryLength,
+    );
+    const weight = input.weight === undefined ? RelationshipMilestoneWeight.Notable : input.weight;
+    RelationshipMilestoneWeight.label(weight);
+    const visibility = input.visibility === undefined ? WorldStateVisibility.Hidden : input.visibility;
+    WorldStateVisibility.label(visibility);
+    const day = this.#validateOptionalInteger(input.day, settings.One, settings.Fields.Day);
+    const sceneNumber = this.#validateOptionalInteger(input.sceneNumber, settings.One, settings.Fields.SceneNumber);
+    const turnSeq = this.#validateOptionalInteger(input.turnSeq, settings.Zero, settings.Fields.TurnSeq);
+    const pinned = this.#validateBoolean(input.pinned, false, settings.Fields.Pinned);
+    const needsReview = this.#validateBoolean(input.needsReview, false, settings.Fields.NeedsReview);
+    const roundCharacterId = this.#validateOptionalId(input.roundCharacterId, settings.Fields.RoundCharacterId);
+    const sourceTurnId = this.#validateOptionalId(input.sourceTurnId, settings.Fields.SourceTurnId);
+    const rawFacetId = this.#validateOptionalId(input.facetId, settings.Fields.FacetId);
+    const knowers = this.#normalizeKnowers(input.knowers, settings.Fields.Knowers);
+
+    return this.#runTx(() => {
+      const relRow = this.#db.prepare(settings.Sql.SelectRelationshipByIdOrCode).get(
+        cleanCampaignId,
+        cleanRelLookup,
+        cleanRelLookup,
+      );
+      if (relRow === undefined) {
+        return null;
+      }
+      const resolvedFacetId = this.#resolveFacetOnRelationship(cleanCampaignId, relRow.id, rawFacetId);
+      const milestoneId = randomUUID();
+      const code = this.#allocateCode(cleanCampaignId, settings.CounterKinds.RelationshipMilestone);
+      const now = new Date().toISOString();
+      this.#db.prepare(settings.Sql.InsertMilestone).run(
+        milestoneId,
+        cleanCampaignId,
+        relRow.id,
+        code,
+        resolvedFacetId,
+        day,
+        sceneNumber,
+        turnSeq,
+        summary,
+        weight,
+        visibility,
+        pinned ? settings.One : settings.Zero,
+        needsReview ? settings.One : settings.Zero,
+        roundCharacterId,
+        sourceTurnId,
+        now,
+        now,
+      );
+      this.#replaceKnowers(settings.CounterKinds.RelationshipMilestone, milestoneId, knowers);
+      this.#bumpChangeSeq();
+      return this.getMilestone(cleanCampaignId, milestoneId);
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} milestoneIdOrCode
+   * @param {Record<string, unknown>} patch
+   * @returns {object | null}
+   * @throws {TypeError | RangeError | ConflictError}
+   */
+  updateMilestone(campaignId, milestoneIdOrCode, patch) {
+    const settings = WorldStateStore.Settings;
+    const cleanCampaignId = this.#validateNonEmptyText(campaignId, settings.Fields.CampaignId, settings.MaxRefLength);
+    const cleanLookup = this.#validateNonEmptyText(
+      milestoneIdOrCode,
+      settings.Fields.MilestoneIdOrCode,
+      settings.MaxRefLength,
+    );
+    this.#assertPlainObject(patch, settings.Fields.UpdateMilestonePatch, settings.AllowedUpdateMilestoneKeys);
+    const respectPinned = this.#validateBoolean(patch.respectPinned, false, settings.Fields.RespectPinned);
+
+    return this.#runTx(() => {
+      const existing = this.getMilestone(cleanCampaignId, cleanLookup);
+      if (existing === null) {
+        return null;
+      }
+      if (
+        respectPinned &&
+        existing.pinned &&
+        settings.ProtectedMilestoneKeys.some((protectedKey) => patch[protectedKey] !== undefined)
+      ) {
+        throw new ConflictError(settings.Messages.PinnedMilestoneConflict);
+      }
+
+      const facetId = patch.facetId === undefined
+        ? existing.facetId
+        : this.#resolveFacetOnRelationship(
+            cleanCampaignId,
+            existing.relationshipId,
+            this.#validateOptionalId(patch.facetId, settings.Fields.FacetId),
+          );
+      const day = patch.day === undefined
+        ? existing.day
+        : this.#validateOptionalInteger(patch.day, settings.One, settings.Fields.Day);
+      const sceneNumber = patch.sceneNumber === undefined
+        ? existing.sceneNumber
+        : this.#validateOptionalInteger(patch.sceneNumber, settings.One, settings.Fields.SceneNumber);
+      const turnSeq = patch.turnSeq === undefined
+        ? existing.turnSeq
+        : this.#validateOptionalInteger(patch.turnSeq, settings.Zero, settings.Fields.TurnSeq);
+      const summary = patch.summary === undefined
+        ? existing.summary
+        : this.#validateNonEmptyText(patch.summary, settings.Fields.Summary, settings.MaxMilestoneSummaryLength);
+      const weight = patch.weight === undefined ? existing.weight : patch.weight;
+      RelationshipMilestoneWeight.label(weight);
+      const visibility = patch.visibility === undefined ? existing.visibility : patch.visibility;
+      WorldStateVisibility.label(visibility);
+      const pinned = this.#validateBoolean(patch.pinned, existing.pinned, settings.Fields.Pinned);
+      const needsReview = this.#validateBoolean(patch.needsReview, existing.needsReview, settings.Fields.NeedsReview);
+      const roundCharacterId = patch.roundCharacterId === undefined
+        ? existing.roundCharacterId
+        : this.#validateOptionalId(patch.roundCharacterId, settings.Fields.RoundCharacterId);
+      const sourceTurnId = patch.sourceTurnId === undefined
+        ? existing.sourceTurnId
+        : this.#validateOptionalId(patch.sourceTurnId, settings.Fields.SourceTurnId);
+      const nextKnowers = patch.knowers === undefined
+        ? null
+        : this.#normalizeKnowers(patch.knowers, settings.Fields.Knowers);
+
+      const now = new Date().toISOString();
+      this.#db.prepare(settings.Sql.UpdateMilestone).run(
+        facetId,
+        day,
+        sceneNumber,
+        turnSeq,
+        summary,
+        weight,
+        visibility,
+        pinned ? settings.One : settings.Zero,
+        needsReview ? settings.One : settings.Zero,
+        roundCharacterId,
+        sourceTurnId,
+        now,
+        cleanCampaignId,
+        existing.id,
+      );
+      if (nextKnowers !== null) {
+        this.#replaceKnowers(settings.CounterKinds.RelationshipMilestone, existing.id, nextKnowers);
+      }
+      this.#bumpChangeSeq();
+      return this.getMilestone(cleanCampaignId, existing.id);
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} milestoneIdOrCode
+   * @returns {boolean}
+   * @throws {TypeError | RangeError}
+   */
+  deleteMilestone(campaignId, milestoneIdOrCode) {
+    const settings = WorldStateStore.Settings;
+    const cleanCampaignId = this.#validateNonEmptyText(campaignId, settings.Fields.CampaignId, settings.MaxRefLength);
+    const cleanLookup = this.#validateNonEmptyText(
+      milestoneIdOrCode,
+      settings.Fields.MilestoneIdOrCode,
+      settings.MaxRefLength,
+    );
+    return this.#runTx(() => {
+      const result = this.#db.prepare(settings.Sql.DeleteMilestone).run(cleanCampaignId, cleanLookup, cleanLookup);
       if (Number(result.changes) > settings.Zero) {
         this.#bumpChangeSeq();
         return true;
@@ -1474,6 +2211,10 @@ export class WorldStateStore {
     let targetKind = null;
     if (settings.CodePatterns.item.test(cleanCode)) {
       targetKind = settings.CounterKinds.Item;
+    } else if (settings.CodePatterns.relationship_facet.test(cleanCode)) {
+      targetKind = settings.CounterKinds.RelationshipFacet;
+    } else if (settings.CodePatterns.relationship_milestone.test(cleanCode)) {
+      targetKind = settings.CounterKinds.RelationshipMilestone;
     } else if (settings.CodePatterns.relationship.test(cleanCode)) {
       targetKind = settings.CounterKinds.Relationship;
     } else if (settings.CodePatterns.pact.test(cleanCode)) {
@@ -1486,6 +2227,10 @@ export class WorldStateStore {
       let targetRow = null;
       if (targetKind === settings.CounterKinds.Item) {
         targetRow = this.getItem(cleanCampaignId, cleanCode);
+      } else if (targetKind === settings.CounterKinds.RelationshipFacet) {
+        targetRow = this.getFacet(cleanCampaignId, cleanCode);
+      } else if (targetKind === settings.CounterKinds.RelationshipMilestone) {
+        targetRow = this.getMilestone(cleanCampaignId, cleanCode);
       } else if (targetKind === settings.CounterKinds.Relationship) {
         targetRow = this.getRelationship(cleanCampaignId, cleanCode);
       } else {
@@ -1760,7 +2505,7 @@ export class WorldStateStore {
             appliedCount += settings.One;
             break;
           }
-          case deltaTypes.RelationSet: {
+          case deltaTypes.RelationRoot: {
             const fromEntity = WorldStateEntityResolver.resolveEntity(delta.from, validatedContext);
             const toEntity = WorldStateEntityResolver.resolveEntity(delta.to, validatedContext);
             const existingRow = this.#db.prepare(settings.Sql.SelectRelationshipByPair).get(
@@ -1781,10 +2526,13 @@ export class WorldStateStore {
               toKind: toEntity.kind,
               toRef: toEntity.ref,
               toLabel: toEntity.label,
-              stance: delta.stance,
+              bond: delta.bond,
               sourceTurnId: effectiveTurnId,
               respectPinned: true,
             };
+            if (delta.temperature !== undefined) {
+              relationInput.temperature = delta.temperature;
+            }
             if (existingRow === undefined || delta.visibility !== undefined || delta.hidden !== undefined) {
               relationInput.visibility = delta.visibility ?? (
                 delta.hidden === true ? WorldStateVisibility.Hidden : WorldStateVisibility.Public
@@ -1799,35 +2547,149 @@ export class WorldStateStore {
             appliedCount += settings.One;
             break;
           }
-          case deltaTypes.RelationReveal:
-          case deltaTypes.RelationConceal: {
-            let targetRelationship = null;
-            if (delta.relationshipId !== undefined || delta.code !== undefined) {
-              targetRelationship = this.getRelationship(cleanCampaignId, delta.relationshipId ?? delta.code);
-            } else if (delta.from !== undefined && delta.to !== undefined) {
-              const fromEntity = WorldStateEntityResolver.resolveEntity(delta.from, validatedContext);
-              const toEntity = WorldStateEntityResolver.resolveEntity(delta.to, validatedContext);
-              const pairRow = this.#db.prepare(settings.Sql.SelectRelationshipByPair).get(
-                cleanCampaignId,
-                fromEntity.kind,
-                fromEntity.ref,
-                toEntity.kind,
-                toEntity.ref,
-              );
-              if (pairRow !== undefined) {
-                targetRelationship = this.#mapRelationships([pairRow])[settings.Zero];
-              }
-            } else {
-              throw new TypeError(settings.Messages.MissingRelationIdentifier);
-            }
+          case deltaTypes.RelationFacetAdd: {
+            const targetRelationship = this.#resolveRelationshipTarget(cleanCampaignId, delta, validatedContext);
             if (targetRelationship === null) {
               skippedMissingCount += settings.One;
               break;
             }
+            const visibility = delta.visibility ?? (
+              delta.hidden === true ? WorldStateVisibility.Hidden : WorldStateVisibility.Public
+            );
+            const knowers = delta.knowers !== undefined
+              ? this.#normalizeKnowers(delta.knowers, settings.Fields.Knowers)
+              : (visibility === WorldStateVisibility.Hidden ? defaultHiddenKnowers : []);
+            const facetInput = {
+              kind: delta.kind,
+              text: delta.text,
+              visibility,
+              knowers,
+              sourceTurnId: effectiveTurnId,
+            };
+            if (delta.strength !== undefined) {
+              facetInput.strength = delta.strength;
+            }
+            this.createFacet(cleanCampaignId, targetRelationship.id, facetInput);
+            appliedCount += settings.One;
+            break;
+          }
+          case deltaTypes.RelationFacetUpdate: {
+            const targetFacet = this.getFacet(cleanCampaignId, delta.facetId ?? delta.code);
+            if (targetFacet === null) {
+              skippedMissingCount += settings.One;
+              break;
+            }
+            if (targetFacet.pinned) {
+              skippedPinnedCount += settings.One;
+              break;
+            }
+            const facetPatch = {
+              sourceTurnId: effectiveTurnId,
+              respectPinned: true,
+            };
+            if (delta.kind !== undefined) {
+              facetPatch.kind = delta.kind;
+            }
+            if (delta.text !== undefined) {
+              facetPatch.text = delta.text;
+            }
+            if (delta.strength !== undefined) {
+              facetPatch.strength = delta.strength;
+            }
+            if (delta.visibility !== undefined || delta.hidden !== undefined) {
+              facetPatch.visibility = delta.visibility ?? (
+                delta.hidden === true ? WorldStateVisibility.Hidden : WorldStateVisibility.Public
+              );
+            }
+            if (delta.knowers !== undefined) {
+              facetPatch.knowers = delta.knowers;
+            }
+            this.updateFacet(cleanCampaignId, targetFacet.id, facetPatch);
+            appliedCount += settings.One;
+            break;
+          }
+          case deltaTypes.RelationFacetFade: {
+            const targetFacet = this.getFacet(cleanCampaignId, delta.facetId ?? delta.code);
+            if (targetFacet === null) {
+              skippedMissingCount += settings.One;
+              break;
+            }
+            if (targetFacet.pinned) {
+              skippedPinnedCount += settings.One;
+              break;
+            }
+            this.fadeFacet(cleanCampaignId, targetFacet.id, {
+              sourceTurnId: effectiveTurnId,
+              respectPinned: true,
+            });
+            appliedCount += settings.One;
+            break;
+          }
+          case deltaTypes.RelationMilestone: {
+            const targetRelationship = this.#resolveRelationshipTarget(cleanCampaignId, delta, validatedContext);
+            if (targetRelationship === null) {
+              skippedMissingCount += settings.One;
+              break;
+            }
+            const visibility = delta.visibility ?? (
+              delta.hidden === true ? WorldStateVisibility.Hidden : WorldStateVisibility.Public
+            );
+            const knowers = delta.knowers !== undefined
+              ? this.#normalizeKnowers(delta.knowers, settings.Fields.Knowers)
+              : (visibility === WorldStateVisibility.Hidden ? defaultHiddenKnowers : []);
+            let resolvedFacetId = null;
+            const rawFacetLookup = delta.facetId ?? delta.facetCode;
+            if (typeof rawFacetLookup === settings.StringType && rawFacetLookup.trim().length > settings.Zero) {
+              const foundFacet = this.getFacet(cleanCampaignId, rawFacetLookup);
+              if (foundFacet !== null && foundFacet.relationshipId === targetRelationship.id) {
+                resolvedFacetId = foundFacet.id;
+              }
+            }
+            const milestoneInput = {
+              summary: delta.summary,
+              facetId: resolvedFacetId,
+              visibility,
+              knowers,
+              sourceTurnId: effectiveTurnId,
+            };
+            if (delta.weight !== undefined) {
+              milestoneInput.weight = delta.weight;
+            }
+            if (delta.day !== undefined) {
+              milestoneInput.day = delta.day;
+            }
+            if (delta.sceneNumber !== undefined) {
+              milestoneInput.sceneNumber = delta.sceneNumber;
+            }
+            if (delta.turnSeq !== undefined) {
+              milestoneInput.turnSeq = delta.turnSeq;
+            }
+            this.createMilestone(cleanCampaignId, targetRelationship.id, milestoneInput);
+            appliedCount += settings.One;
+            break;
+          }
+          case deltaTypes.RelationReveal:
+          case deltaTypes.RelationConceal: {
+            const codeLookup = typeof delta.code === settings.StringType ? delta.code.trim() : settings.EmptyText;
+            let targetKind = settings.CounterKinds.Relationship;
+            let targetRow = null;
+            if (codeLookup.length > settings.Zero && settings.CodePatterns.relationship_facet.test(codeLookup)) {
+              targetKind = settings.CounterKinds.RelationshipFacet;
+              targetRow = this.getFacet(cleanCampaignId, codeLookup);
+            } else if (codeLookup.length > settings.Zero && settings.CodePatterns.relationship_milestone.test(codeLookup)) {
+              targetKind = settings.CounterKinds.RelationshipMilestone;
+              targetRow = this.getMilestone(cleanCampaignId, codeLookup);
+            } else {
+              targetRow = this.#resolveRelationshipTarget(cleanCampaignId, delta, validatedContext);
+            }
+            if (targetRow === null) {
+              skippedMissingCount += settings.One;
+              break;
+            }
             this.#applyVisibilityDelta(
-              settings.CounterKinds.Relationship,
+              targetKind,
               cleanCampaignId,
-              targetRelationship,
+              targetRow,
               delta,
               validatedContext,
             );
@@ -1928,7 +2790,7 @@ export class WorldStateStore {
 
   /**
    * @param {string} campaignId
-   * @returns {{items: Array<object>, relationships: Array<object>, pacts: Array<object>}}
+   * @returns {{items: Array<object>, relationships: Array<object>, relationshipFacets: Array<object>, relationshipMilestones: Array<object>, pacts: Array<object>}}
    * @throws {TypeError | RangeError}
    */
   captureSnapshot(campaignId) {
@@ -1936,17 +2798,21 @@ export class WorldStateStore {
     const cleanCampaignId = this.#validateNonEmptyText(campaignId, settings.Fields.CampaignId, settings.MaxRefLength);
     const itemRows = this.#db.prepare(settings.Sql.SelectAllItemsForCampaign).all(cleanCampaignId);
     const relationshipRows = this.#db.prepare(settings.Sql.SelectAllRelationshipsForCampaign).all(cleanCampaignId);
+    const facetRows = this.#db.prepare(settings.Sql.SelectAllFacetsForCampaign).all(cleanCampaignId);
+    const milestoneRows = this.#db.prepare(settings.Sql.SelectAllMilestonesForCampaign).all(cleanCampaignId);
     const pactRows = this.#db.prepare(settings.Sql.SelectAllPactsForCampaign).all(cleanCampaignId);
     return {
       items: this.#mapItems(itemRows),
-      relationships: this.#mapRelationships(relationshipRows),
+      relationships: this.#mapRelationships(relationshipRows, { includeTree: false }),
+      relationshipFacets: this.#mapFacets(facetRows),
+      relationshipMilestones: this.#mapMilestones(milestoneRows),
       pacts: this.#mapPacts(pactRows),
     };
   }
 
   /**
    * @param {string} campaignId
-   * @param {{items: ReadonlyArray<object>, relationships: ReadonlyArray<object>, pacts: ReadonlyArray<object>}} snapshot
+   * @param {{items: ReadonlyArray<object>, relationships: ReadonlyArray<object>, relationshipFacets?: ReadonlyArray<object>, relationshipMilestones?: ReadonlyArray<object>, pacts: ReadonlyArray<object>}} snapshot
    * @returns {void}
    * @throws {TypeError | RangeError}
    */
@@ -1959,6 +2825,14 @@ export class WorldStateStore {
     }
     if (!Array.isArray(snapshot.relationships)) {
       throw new TypeError(`${settings.Fields.SnapshotRelationship}${settings.Messages.ArrayTypeSuffix}`);
+    }
+    const rawFacets = snapshot.relationshipFacets === undefined ? [] : snapshot.relationshipFacets;
+    if (!Array.isArray(rawFacets)) {
+      throw new TypeError(`${settings.Fields.SnapshotFacet}${settings.Messages.ArrayTypeSuffix}`);
+    }
+    const rawMilestones = snapshot.relationshipMilestones === undefined ? [] : snapshot.relationshipMilestones;
+    if (!Array.isArray(rawMilestones)) {
+      throw new TypeError(`${settings.Fields.SnapshotMilestone}${settings.Messages.ArrayTypeSuffix}`);
     }
     if (!Array.isArray(snapshot.pacts)) {
       throw new TypeError(`${settings.Fields.SnapshotPact}${settings.Messages.ArrayTypeSuffix}`);
@@ -2003,34 +2877,160 @@ export class WorldStateStore {
     });
 
     const validatedRelationships = snapshot.relationships.map((rawRel) => {
-      this.#assertPlainObject(rawRel, settings.Fields.SnapshotRelationship, settings.AllowedSnapshotRelationshipKeys);
-      const id = this.#validateNonEmptyText(rawRel.id, settings.Fields.Id, settings.MaxRefLength);
-      const code = this.#validateCodeFormat(rawRel.code, settings.CounterKinds.Relationship);
-      EntityRefKind.label(rawRel.fromKind);
-      const fromRef = this.#validateNonEmptyText(rawRel.fromRef, settings.Fields.FromRef, settings.MaxRefLength);
-      const fromLabel = this.#validateNonEmptyText(rawRel.fromLabel, settings.Fields.FromLabel, settings.MaxLabelLength);
-      EntityRefKind.label(rawRel.toKind);
-      const toRef = this.#validateNonEmptyText(rawRel.toRef, settings.Fields.ToRef, settings.MaxRefLength);
-      const toLabel = this.#validateNonEmptyText(rawRel.toLabel, settings.Fields.ToLabel, settings.MaxLabelLength);
-      const stance = this.#validateNonEmptyText(rawRel.stance, settings.Fields.Stance, settings.MaxStanceLength);
-      WorldStateVisibility.label(rawRel.visibility);
-      const pinned = this.#validateBoolean(rawRel.pinned, false, settings.Fields.Pinned);
-      const sourceTurnId = this.#validateOptionalId(rawRel.sourceTurnId, settings.Fields.SourceTurnId);
-      const knowers = this.#normalizeKnowers(rawRel.knowers, settings.Fields.Knowers);
-      const createdAt = this.#validateNonEmptyText(rawRel.createdAt, settings.Fields.CreatedAt, settings.MaxRefLength);
-      const updatedAt = this.#validateNonEmptyText(rawRel.updatedAt, settings.Fields.UpdatedAt, settings.MaxRefLength);
+      let normalizedRel = rawRel;
+      if (
+        EncounterConfig.isPlainObject(rawRel) &&
+        Object.getOwnPropertySymbols(rawRel).length === settings.Zero &&
+        Object.hasOwn(rawRel, settings.LegacyStanceKey) &&
+        !Object.hasOwn(rawRel, settings.Fields.Bond)
+      ) {
+        normalizedRel = {
+          ...rawRel,
+          bond: rawRel[settings.LegacyStanceKey],
+          temperature: settings.EmptyText,
+          needsReview: false,
+          roundCharacterId: null,
+        };
+        delete normalizedRel[settings.LegacyStanceKey];
+      }
+      this.#assertPlainObject(normalizedRel, settings.Fields.SnapshotRelationship, settings.AllowedSnapshotRelationshipKeys);
+      const id = this.#validateNonEmptyText(normalizedRel.id, settings.Fields.Id, settings.MaxRefLength);
+      const code = this.#validateCodeFormat(normalizedRel.code, settings.CounterKinds.Relationship);
+      EntityRefKind.label(normalizedRel.fromKind);
+      const fromRef = this.#validateNonEmptyText(normalizedRel.fromRef, settings.Fields.FromRef, settings.MaxRefLength);
+      const fromLabel = this.#validateNonEmptyText(normalizedRel.fromLabel, settings.Fields.FromLabel, settings.MaxLabelLength);
+      EntityRefKind.label(normalizedRel.toKind);
+      const toRef = this.#validateNonEmptyText(normalizedRel.toRef, settings.Fields.ToRef, settings.MaxRefLength);
+      const toLabel = this.#validateNonEmptyText(normalizedRel.toLabel, settings.Fields.ToLabel, settings.MaxLabelLength);
+      const bond = this.#validateNonEmptyText(normalizedRel.bond, settings.Fields.Bond, settings.MaxBondLength);
+      const temperature = this.#validateOptionalText(
+        normalizedRel.temperature,
+        settings.Fields.Temperature,
+        settings.MaxTemperatureLength,
+      );
+      WorldStateVisibility.label(normalizedRel.visibility);
+      const pinned = this.#validateBoolean(normalizedRel.pinned, false, settings.Fields.Pinned);
+      const needsReview = this.#validateBoolean(normalizedRel.needsReview, false, settings.Fields.NeedsReview);
+      const roundCharacterId = this.#validateOptionalId(
+        normalizedRel.roundCharacterId,
+        settings.Fields.RoundCharacterId,
+      );
+      const sourceTurnId = this.#validateOptionalId(normalizedRel.sourceTurnId, settings.Fields.SourceTurnId);
+      const knowers = this.#normalizeKnowers(normalizedRel.knowers, settings.Fields.Knowers);
+      const createdAt = this.#validateNonEmptyText(normalizedRel.createdAt, settings.Fields.CreatedAt, settings.MaxRefLength);
+      const updatedAt = this.#validateNonEmptyText(normalizedRel.updatedAt, settings.Fields.UpdatedAt, settings.MaxRefLength);
       return {
         id,
         code,
-        fromKind: rawRel.fromKind,
+        fromKind: normalizedRel.fromKind,
         fromRef,
         fromLabel,
-        toKind: rawRel.toKind,
+        toKind: normalizedRel.toKind,
         toRef,
         toLabel,
-        stance,
-        visibility: rawRel.visibility,
+        bond,
+        temperature,
+        visibility: normalizedRel.visibility,
         pinned,
+        needsReview,
+        roundCharacterId,
+        sourceTurnId,
+        knowers,
+        createdAt,
+        updatedAt,
+      };
+    });
+
+    const validatedFacets = rawFacets.map((rawFacet) => {
+      this.#assertPlainObject(rawFacet, settings.Fields.SnapshotFacet, settings.AllowedSnapshotFacetKeys);
+      const id = this.#validateNonEmptyText(rawFacet.id, settings.Fields.Id, settings.MaxRefLength);
+      const relationshipId = this.#validateNonEmptyText(
+        rawFacet.relationshipId,
+        settings.Fields.RelationshipId,
+        settings.MaxRefLength,
+      );
+      const code = this.#validateCodeFormat(rawFacet.code, settings.CounterKinds.RelationshipFacet);
+      RelationshipFacetKind.label(rawFacet.kind);
+      const text = this.#validateNonEmptyText(rawFacet.text, settings.Fields.Text, settings.MaxFacetTextLength);
+      RelationshipFacetStrength.label(rawFacet.strength);
+      RelationshipFacetStatus.label(rawFacet.status);
+      WorldStateVisibility.label(rawFacet.visibility);
+      const pinned = this.#validateBoolean(rawFacet.pinned, false, settings.Fields.Pinned);
+      const needsReview = this.#validateBoolean(rawFacet.needsReview, false, settings.Fields.NeedsReview);
+      const roundCharacterId = this.#validateOptionalId(rawFacet.roundCharacterId, settings.Fields.RoundCharacterId);
+      const sourceTurnId = this.#validateOptionalId(rawFacet.sourceTurnId, settings.Fields.SourceTurnId);
+      const knowers = this.#normalizeKnowers(rawFacet.knowers, settings.Fields.Knowers);
+      const createdAt = this.#validateNonEmptyText(rawFacet.createdAt, settings.Fields.CreatedAt, settings.MaxRefLength);
+      const updatedAt = this.#validateNonEmptyText(rawFacet.updatedAt, settings.Fields.UpdatedAt, settings.MaxRefLength);
+      return {
+        id,
+        relationshipId,
+        code,
+        kind: rawFacet.kind,
+        text,
+        strength: rawFacet.strength,
+        status: rawFacet.status,
+        visibility: rawFacet.visibility,
+        pinned,
+        needsReview,
+        roundCharacterId,
+        sourceTurnId,
+        knowers,
+        createdAt,
+        updatedAt,
+      };
+    });
+
+    const validatedMilestones = rawMilestones.map((rawMilestone) => {
+      this.#assertPlainObject(rawMilestone, settings.Fields.SnapshotMilestone, settings.AllowedSnapshotMilestoneKeys);
+      const id = this.#validateNonEmptyText(rawMilestone.id, settings.Fields.Id, settings.MaxRefLength);
+      const relationshipId = this.#validateNonEmptyText(
+        rawMilestone.relationshipId,
+        settings.Fields.RelationshipId,
+        settings.MaxRefLength,
+      );
+      const code = this.#validateCodeFormat(rawMilestone.code, settings.CounterKinds.RelationshipMilestone);
+      const facetId = this.#validateOptionalId(rawMilestone.facetId, settings.Fields.FacetId);
+      const day = this.#validateOptionalInteger(rawMilestone.day, settings.One, settings.Fields.Day);
+      const sceneNumber = this.#validateOptionalInteger(
+        rawMilestone.sceneNumber,
+        settings.One,
+        settings.Fields.SceneNumber,
+      );
+      const turnSeq = this.#validateOptionalInteger(rawMilestone.turnSeq, settings.Zero, settings.Fields.TurnSeq);
+      const summary = this.#validateNonEmptyText(
+        rawMilestone.summary,
+        settings.Fields.Summary,
+        settings.MaxMilestoneSummaryLength,
+      );
+      RelationshipMilestoneWeight.label(rawMilestone.weight);
+      WorldStateVisibility.label(rawMilestone.visibility);
+      const pinned = this.#validateBoolean(rawMilestone.pinned, false, settings.Fields.Pinned);
+      const needsReview = this.#validateBoolean(rawMilestone.needsReview, false, settings.Fields.NeedsReview);
+      const roundCharacterId = this.#validateOptionalId(
+        rawMilestone.roundCharacterId,
+        settings.Fields.RoundCharacterId,
+      );
+      const sourceTurnId = this.#validateOptionalId(rawMilestone.sourceTurnId, settings.Fields.SourceTurnId);
+      const knowers = this.#normalizeKnowers(rawMilestone.knowers, settings.Fields.Knowers);
+      const createdAt = this.#validateNonEmptyText(rawMilestone.createdAt, settings.Fields.CreatedAt, settings.MaxRefLength);
+      const updatedAt = rawMilestone.updatedAt === undefined
+        ? createdAt
+        : this.#validateNonEmptyText(rawMilestone.updatedAt, settings.Fields.UpdatedAt, settings.MaxRefLength);
+      return {
+        id,
+        relationshipId,
+        code,
+        facetId,
+        day,
+        sceneNumber,
+        turnSeq,
+        summary,
+        weight: rawMilestone.weight,
+        visibility: rawMilestone.visibility,
+        pinned,
+        needsReview,
+        roundCharacterId,
         sourceTurnId,
         knowers,
         createdAt,
@@ -2079,8 +3079,10 @@ export class WorldStateStore {
     });
 
     this.#runTx(() => {
-      this.#db.prepare(settings.Sql.DeleteAllItemsForCampaign).run(cleanCampaignId);
+      this.#db.prepare(settings.Sql.DeleteAllMilestonesForCampaign).run(cleanCampaignId);
+      this.#db.prepare(settings.Sql.DeleteAllFacetsForCampaign).run(cleanCampaignId);
       this.#db.prepare(settings.Sql.DeleteAllRelationshipsForCampaign).run(cleanCampaignId);
+      this.#db.prepare(settings.Sql.DeleteAllItemsForCampaign).run(cleanCampaignId);
       this.#db.prepare(settings.Sql.DeleteAllPactsForCampaign).run(cleanCampaignId);
 
       const insertItemStmt = this.#db.prepare(settings.Sql.InsertItem);
@@ -2107,6 +3109,22 @@ export class WorldStateStore {
         this.#syncCounterFloor(cleanCampaignId, settings.CounterKinds.Item, item.code);
       }
 
+      const selectRoundCharStmt = this.#db.prepare(settings.Sql.SelectRoundCharacterExists);
+      const roundCharExistsCache = new Map();
+      /**
+       * @param {string | null} candidateId
+       * @returns {string | null}
+       */
+      const resolveRoundCharacterId = (candidateId) => {
+        if (candidateId === null) {
+          return null;
+        }
+        if (!roundCharExistsCache.has(candidateId)) {
+          roundCharExistsCache.set(candidateId, selectRoundCharStmt.get(candidateId) !== undefined);
+        }
+        return roundCharExistsCache.get(candidateId) ? candidateId : null;
+      };
+
       const insertRelStmt = this.#db.prepare(settings.Sql.InsertRelationship);
       for (const rel of validatedRelationships) {
         insertRelStmt.run(
@@ -2119,15 +3137,66 @@ export class WorldStateStore {
           rel.toKind,
           rel.toRef,
           rel.toLabel,
-          rel.stance,
+          rel.bond,
+          rel.temperature,
           rel.visibility,
           rel.pinned ? settings.One : settings.Zero,
+          rel.needsReview ? settings.One : settings.Zero,
+          resolveRoundCharacterId(rel.roundCharacterId),
           rel.sourceTurnId,
           rel.createdAt,
           rel.updatedAt,
         );
         this.#replaceKnowers(settings.CounterKinds.Relationship, rel.id, rel.knowers);
         this.#syncCounterFloor(cleanCampaignId, settings.CounterKinds.Relationship, rel.code);
+      }
+
+      const insertFacetStmt = this.#db.prepare(settings.Sql.InsertFacet);
+      for (const facet of validatedFacets) {
+        insertFacetStmt.run(
+          facet.id,
+          cleanCampaignId,
+          facet.relationshipId,
+          facet.code,
+          facet.kind,
+          facet.text,
+          facet.strength,
+          facet.status,
+          facet.visibility,
+          facet.pinned ? settings.One : settings.Zero,
+          facet.needsReview ? settings.One : settings.Zero,
+          resolveRoundCharacterId(facet.roundCharacterId),
+          facet.sourceTurnId,
+          facet.createdAt,
+          facet.updatedAt,
+        );
+        this.#replaceKnowers(settings.CounterKinds.RelationshipFacet, facet.id, facet.knowers);
+        this.#syncCounterFloor(cleanCampaignId, settings.CounterKinds.RelationshipFacet, facet.code);
+      }
+
+      const insertMilestoneStmt = this.#db.prepare(settings.Sql.InsertMilestone);
+      for (const milestone of validatedMilestones) {
+        insertMilestoneStmt.run(
+          milestone.id,
+          cleanCampaignId,
+          milestone.relationshipId,
+          milestone.code,
+          milestone.facetId,
+          milestone.day,
+          milestone.sceneNumber,
+          milestone.turnSeq,
+          milestone.summary,
+          milestone.weight,
+          milestone.visibility,
+          milestone.pinned ? settings.One : settings.Zero,
+          milestone.needsReview ? settings.One : settings.Zero,
+          resolveRoundCharacterId(milestone.roundCharacterId),
+          milestone.sourceTurnId,
+          milestone.createdAt,
+          milestone.updatedAt,
+        );
+        this.#replaceKnowers(settings.CounterKinds.RelationshipMilestone, milestone.id, milestone.knowers);
+        this.#syncCounterFloor(cleanCampaignId, settings.CounterKinds.RelationshipMilestone, milestone.code);
       }
 
       const insertPactStmt = this.#db.prepare(settings.Sql.InsertPact);
@@ -2259,6 +3328,22 @@ export class WorldStateStore {
         ).changes,
       );
       totalChanges += Number(
+        this.#db.prepare(settings.Sql.SyncRelationshipFacetKnowerLabel).run(
+          cleanNewLabel,
+          kind,
+          cleanRef,
+          cleanCampaignId,
+        ).changes,
+      );
+      totalChanges += Number(
+        this.#db.prepare(settings.Sql.SyncRelationshipMilestoneKnowerLabel).run(
+          cleanNewLabel,
+          kind,
+          cleanRef,
+          cleanCampaignId,
+        ).changes,
+      );
+      totalChanges += Number(
         this.#db.prepare(settings.Sql.SyncPactKnowerLabel).run(
           cleanNewLabel,
           kind,
@@ -2303,6 +3388,8 @@ export class WorldStateStore {
         ).changes,
       );
 
+      this.clearTurnSnapshots(cleanCampaignId);
+
       if (totalChanges > settings.Zero) {
         this.#bumpChangeSeq();
       }
@@ -2330,6 +3417,12 @@ export class WorldStateStore {
       );
       totalChanges += Number(
         this.#db.prepare(settings.Sql.DeleteCharacterRelationshipKnowers).run(cleanCharId, cleanCampaignId).changes,
+      );
+      totalChanges += Number(
+        this.#db.prepare(settings.Sql.DeleteCharacterRelationshipFacetKnowers).run(cleanCharId, cleanCampaignId).changes,
+      );
+      totalChanges += Number(
+        this.#db.prepare(settings.Sql.DeleteCharacterRelationshipMilestoneKnowers).run(cleanCharId, cleanCampaignId).changes,
       );
       totalChanges += Number(
         this.#db.prepare(settings.Sql.DeleteCharacterPactKnowers).run(cleanCharId, cleanCampaignId).changes,
@@ -2360,6 +3453,8 @@ export class WorldStateStore {
           storagePrefix,
         ).changes,
       );
+
+      this.clearTurnSnapshots(cleanCampaignId);
 
       if (totalChanges > settings.Zero) {
         this.#bumpChangeSeq();
@@ -2548,14 +3643,81 @@ export class WorldStateStore {
   }
 
   /**
+   * @param {unknown} value
+   * @param {number} minValue
+   * @param {string} fieldName
+   * @returns {number | null}
+   * @throws {RangeError}
+   */
+  #validateOptionalInteger(value, minValue, fieldName) {
+    const settings = WorldStateStore.Settings;
+    if (value === undefined || value === null) {
+      return null;
+    }
+    if (!Number.isInteger(value) || value < minValue) {
+      throw new RangeError(`${fieldName}${settings.Messages.IntegerMinJoin}${minValue}${settings.Messages.IntegerMinSuffix}`);
+    }
+    return value;
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} relationshipId
+   * @param {string | null} rawFacetId
+   * @returns {string | null}
+   * @throws {RangeError}
+   */
+  #resolveFacetOnRelationship(campaignId, relationshipId, rawFacetId) {
+    if (rawFacetId === null) {
+      return null;
+    }
+    const facet = this.getFacet(campaignId, rawFacetId);
+    if (facet === null || facet.relationshipId !== relationshipId) {
+      throw new RangeError(WorldStateStore.Settings.Messages.FacetNotOnRelationship);
+    }
+    return facet.id;
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {Record<string, unknown>} delta
+   * @param {Readonly<{characters: ReadonlyArray<object>, encounterNpcs: ReadonlyArray<object>, subjects: ReadonlyArray<object>}>} context
+   * @returns {object | null}
+   * @throws {TypeError | RangeError}
+   */
+  #resolveRelationshipTarget(campaignId, delta, context) {
+    const settings = WorldStateStore.Settings;
+    if (delta.relationshipId !== undefined || delta.code !== undefined) {
+      return this.getRelationship(campaignId, delta.relationshipId ?? delta.code);
+    }
+    if (delta.from !== undefined && delta.to !== undefined) {
+      const fromEntity = WorldStateEntityResolver.resolveEntity(delta.from, context);
+      const toEntity = WorldStateEntityResolver.resolveEntity(delta.to, context);
+      const pairRow = this.#db.prepare(settings.Sql.SelectRelationshipByPair).get(
+        campaignId,
+        fromEntity.kind,
+        fromEntity.ref,
+        toEntity.kind,
+        toEntity.ref,
+      );
+      if (pairRow === undefined) {
+        return null;
+      }
+      return this.#mapRelationships([pairRow], { includeTree: false })[settings.Zero];
+    }
+    throw new TypeError(settings.Messages.MissingRelationIdentifier);
+  }
+
+  /**
    * @param {string} campaignId
    * @param {string} counterKind
    * @returns {string}
    */
   #allocateCode(campaignId, counterKind) {
     const settings = WorldStateStore.Settings;
+    const prefixStart = settings.CodePrefixes[counterKind].length + settings.One;
     const counterRow = this.#db.prepare(settings.Sql.SelectCounter).get(campaignId, counterKind);
-    const maxRow = this.#db.prepare(settings.Sql.SelectMaxCodeByKind[counterKind]).get(campaignId);
+    const maxRow = this.#db.prepare(settings.Sql.SelectMaxCodeByKind[counterKind]).get(prefixStart, campaignId);
     const currentCounter = counterRow === undefined ? settings.Zero : Number(counterRow.last_number);
     const existingMax = Number(maxRow.max_num);
     const nextNumber = Math.max(currentCounter, existingMax) + settings.One;
@@ -2771,33 +3933,165 @@ export class WorldStateStore {
    * @param {ReadonlyArray<Record<string, unknown>>} rows
    * @returns {Array<object>}
    */
-  #mapRelationships(rows) {
+  #mapFacets(rows) {
     const settings = WorldStateStore.Settings;
     if (rows.length === settings.Zero) {
       return [];
     }
-    const knowersByRel = this.#loadKnowersByParentIds(
-      settings.CounterKinds.Relationship,
+    const knowersByFacet = this.#loadKnowersByParentIds(
+      settings.CounterKinds.RelationshipFacet,
       rows.map((row) => row.id),
     );
     return rows.map((row) => ({
       id: row.id,
       campaignId: row.campaign_id,
+      relationshipId: row.relationship_id,
       code: row.code,
-      fromKind: row.from_kind,
-      fromRef: row.from_ref,
-      fromLabel: row.from_label,
-      toKind: row.to_kind,
-      toRef: row.to_ref,
-      toLabel: row.to_label,
-      stance: row.stance,
+      kind: row.kind,
+      text: row.text,
+      strength: row.strength,
+      status: row.status,
       visibility: row.visibility,
       pinned: Number(row.pinned) === settings.One,
+      needsReview: Number(row.needs_review) === settings.One,
+      roundCharacterId: row.round_character_id ?? null,
       sourceTurnId: row.source_turn_id ?? null,
-      knowers: Object.freeze(knowersByRel.get(row.id) ?? []),
+      knowers: Object.freeze(knowersByFacet.get(row.id) ?? []),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     }));
+  }
+
+  /**
+   * @param {ReadonlyArray<Record<string, unknown>>} rows
+   * @returns {Array<object>}
+   */
+  #mapMilestones(rows) {
+    const settings = WorldStateStore.Settings;
+    if (rows.length === settings.Zero) {
+      return [];
+    }
+    const knowersByMilestone = this.#loadKnowersByParentIds(
+      settings.CounterKinds.RelationshipMilestone,
+      rows.map((row) => row.id),
+    );
+    return rows.map((row) => ({
+      id: row.id,
+      campaignId: row.campaign_id,
+      relationshipId: row.relationship_id,
+      code: row.code,
+      facetId: row.facet_id ?? null,
+      day: row.day === null || row.day === undefined ? null : Number(row.day),
+      sceneNumber: row.scene_number === null || row.scene_number === undefined ? null : Number(row.scene_number),
+      turnSeq: row.turn_seq === null || row.turn_seq === undefined ? null : Number(row.turn_seq),
+      summary: row.summary,
+      weight: row.weight,
+      visibility: row.visibility,
+      pinned: Number(row.pinned) === settings.One,
+      needsReview: Number(row.needs_review) === settings.One,
+      roundCharacterId: row.round_character_id ?? null,
+      sourceTurnId: row.source_turn_id ?? null,
+      knowers: Object.freeze(knowersByMilestone.get(row.id) ?? []),
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }));
+  }
+
+  /**
+   * @param {ReadonlyArray<Record<string, unknown>>} rows
+   * @param {{includeTree?: boolean, includeFaded?: boolean}} [options]
+   * @returns {Array<object>}
+   */
+  #mapRelationships(rows, { includeTree = true, includeFaded = true } = {}) {
+    const settings = WorldStateStore.Settings;
+    if (rows.length === settings.Zero) {
+      return [];
+    }
+    const relIds = rows.map((row) => row.id);
+    const knowersByRel = this.#loadKnowersByParentIds(settings.CounterKinds.Relationship, relIds);
+    let facetsByRel = null;
+    let milestonesByRel = null;
+    if (includeTree) {
+      const idsJson = JSON.stringify(relIds);
+      const mappedFacets = this.#mapFacets(
+        this.#db.prepare(settings.Sql.SelectFacetsByRelationshipIds).all(idsJson),
+      );
+      facetsByRel = new Map();
+      for (const facet of mappedFacets) {
+        if (!includeFaded && facet.status === RelationshipFacetStatus.Faded) {
+          continue;
+        }
+        let bucket = facetsByRel.get(facet.relationshipId);
+        if (bucket === undefined) {
+          bucket = [];
+          facetsByRel.set(facet.relationshipId, bucket);
+        }
+        bucket.push(facet);
+      }
+      const kindRank = new Map(
+        RelationshipFacetKind.AllValues.map((kindValue, index) => [kindValue, index]),
+      );
+      for (const bucket of facetsByRel.values()) {
+        bucket.sort((first, second) => {
+          const firstStatusRank = first.status === RelationshipFacetStatus.Active ? settings.Zero : settings.One;
+          const secondStatusRank = second.status === RelationshipFacetStatus.Active ? settings.Zero : settings.One;
+          if (firstStatusRank !== secondStatusRank) {
+            return firstStatusRank - secondStatusRank;
+          }
+          const firstKindRank = kindRank.get(first.kind) ?? RelationshipFacetKind.AllValues.length;
+          const secondKindRank = kindRank.get(second.kind) ?? RelationshipFacetKind.AllValues.length;
+          if (firstKindRank !== secondKindRank) {
+            return firstKindRank - secondKindRank;
+          }
+          if (first.createdAt !== second.createdAt) {
+            return first.createdAt.localeCompare(second.createdAt);
+          }
+          return first.id.localeCompare(second.id);
+        });
+      }
+
+      const mappedMilestones = this.#mapMilestones(
+        this.#db.prepare(settings.Sql.SelectMilestonesByRelationshipIds).all(idsJson),
+      );
+      milestonesByRel = new Map();
+      for (const milestone of mappedMilestones) {
+        let bucket = milestonesByRel.get(milestone.relationshipId);
+        if (bucket === undefined) {
+          bucket = [];
+          milestonesByRel.set(milestone.relationshipId, bucket);
+        }
+        bucket.push(milestone);
+      }
+    }
+
+    return rows.map((row) => {
+      const mapped = {
+        id: row.id,
+        campaignId: row.campaign_id,
+        code: row.code,
+        fromKind: row.from_kind,
+        fromRef: row.from_ref,
+        fromLabel: row.from_label,
+        toKind: row.to_kind,
+        toRef: row.to_ref,
+        toLabel: row.to_label,
+        bond: row.bond,
+        temperature: row.temperature,
+        visibility: row.visibility,
+        pinned: Number(row.pinned) === settings.One,
+        needsReview: Number(row.needs_review) === settings.One,
+        roundCharacterId: row.round_character_id ?? null,
+        sourceTurnId: row.source_turn_id ?? null,
+        knowers: Object.freeze(knowersByRel.get(row.id) ?? []),
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      };
+      if (includeTree) {
+        mapped.facets = Object.freeze(facetsByRel.get(row.id) ?? []);
+        mapped.milestones = Object.freeze(milestonesByRel.get(row.id) ?? []);
+      }
+      return mapped;
+    });
   }
 
   /**

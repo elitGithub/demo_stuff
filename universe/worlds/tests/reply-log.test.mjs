@@ -109,7 +109,7 @@ const REPLY_LOG_SUITE = Object.freeze({
   LongReplyPayload: 'A'.repeat(180),
   ExpectedRecordTypeValues: Object.freeze(['call', 'turn']),
   ExpectedTurnStatusValues: Object.freeze(['committed', 'failed', 'aborted']),
-  ExpectedActionCount: 43,
+  ExpectedActionCount: 45,
   ExpectedWorldStateActionLabels: Object.freeze([
     Object.freeze([ReplyLogAction.WorldStateExtract, 'world_state_extract', 'World-State Extract']),
     Object.freeze([ReplyLogAction.WorldStateExtractRepair, 'world_state_extract_repair', 'World-State Extract Repair']),
@@ -117,6 +117,8 @@ const REPLY_LOG_SUITE = Object.freeze({
     Object.freeze([ReplyLogAction.WorldStateAuditRepair, 'world_state_audit_repair', 'World-State Audit Repair']),
     Object.freeze([ReplyLogAction.WorldStateMigration, 'world_state_migration', 'World-State Migration']),
     Object.freeze([ReplyLogAction.WorldStateMigrationRepair, 'world_state_migration_repair', 'World-State Migration Repair']),
+    Object.freeze([ReplyLogAction.RelationshipRestructure, 'relationship_restructure', 'Relationship Restructure']),
+    Object.freeze([ReplyLogAction.RelationshipRestructureRepair, 'relationship_restructure_repair', 'Relationship Restructure Repair']),
   ]),
   DegenerateRetryLabel: 'Degenerate Retry',
   DegenerateFallbackLabel: 'Degenerate Fallback',

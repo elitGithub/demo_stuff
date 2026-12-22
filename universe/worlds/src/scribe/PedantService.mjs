@@ -142,6 +142,7 @@ export class PedantService {
   static #Parse = Object.freeze({
     StringType: 'string',
     EmptyText: '',
+    NowJoiner: ' | now: ',
     Zero: 0,
     One: 1,
     Two: 2,
@@ -1286,7 +1287,11 @@ export class PedantService {
           continue;
         }
         const pairLabel = `${relationship.fromLabel}${defaults.RelationArrow}${relationship.toLabel}`;
-        const bookText = relationship.stance;
+        const temperatureSuffix =
+          typeof relationship.temperature === PedantService.#Parse.StringType && relationship.temperature.trim().length > defaults.Zero
+            ? `${PedantService.#Parse.NowJoiner}${relationship.temperature.trim()}`
+            : defaults.EmptyText;
+        const bookText = `${relationship.bond}${temperatureSuffix}`;
         const baseLine = [relationship.code, pairLabel, defaults.RelationshipCategory, bookText].join(
           PedantService.#Parse.PipeJoin,
         );
@@ -2130,10 +2135,14 @@ export class PedantService {
               toKind: existingRelationship.toKind,
               toRef: existingRelationship.toRef,
               toLabel: existingRelationship.toLabel,
-              stance: trimmedStructuredReplacement,
+              bond: trimmedStructuredReplacement,
+              temperature: existingRelationship.temperature,
+              visibility: existingRelationship.visibility,
+              knowers: existingRelationship.knowers,
               pinned: true,
             });
           }
+          worldState.clearTurnSnapshots(validatedCampaignId);
         } else {
           const existingPact = worldState.getPact(validatedCampaignId, cleanCode);
           if (existingPact === null) {

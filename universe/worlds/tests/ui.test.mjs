@@ -43828,7 +43828,7 @@ const RP36_TASK4_UI_SUITE = Object.freeze({
     RelEditorForm: '#relations-editor-form',
     RelFormFrom: '#relations-form-from',
     RelFormTo: '#relations-form-to',
-    RelFormStance: '#relations-form-stance',
+    RelFormBond: '#relations-form-bond',
     PactFormSummary: '#pacts-form-summary',
     RelDeleteBtn1: '#relationship-delete-btn-rel-1',
     PactEndBtn1: '#pact-end-btn-pact-1',
@@ -43952,7 +43952,7 @@ describe(RP36_TASK4_UI_SUITE.SuiteName, () => {
           { name: suite.ItemNameLantern, holderLabel: suite.CharLysandraName, quantityText: suite.ItemQtyOne, visibility: suite.VisibilityHidden, pinned: true },
         ],
         relationships: [
-          { fromLabel: suite.CharLysandraName, toLabel: suite.CharFrostName, stance: suite.RelStanceOne },
+          { fromLabel: suite.CharLysandraName, toLabel: suite.CharFrostName, bond: suite.RelStanceOne },
         ],
         pacts: [
           { fromLabel: suite.CharLysandraName, toLabel: suite.CharFrostName, summary: suite.PactSummaryOne },
@@ -44191,7 +44191,7 @@ describe(RP36_TASK4_UI_SUITE.SuiteName, () => {
           toKind: suite.EntityKindCharacter,
           toRef: suite.CharFrostId,
           toLabel: suite.CharFrostName,
-          stance: suite.RelStanceOne,
+          bond: suite.RelStanceOne,
           visibility: suite.VisibilityHidden,
           knowers: [{ knowerKind: suite.EntityKindCharacter, knowerRef: suite.CharLysandraId, knowerLabel: suite.CharLysandraName }],
           pinned: true,
@@ -44237,12 +44237,12 @@ describe(RP36_TASK4_UI_SUITE.SuiteName, () => {
     const toIn = relForm.querySelector(suite.Selector.RelFormTo);
     toIn.value = suite.CharFrostName;
     await toIn.dispatchEvent(suite.EventInput);
-    const stanceIn = relForm.querySelector(suite.Selector.RelFormStance);
-    stanceIn.value = suite.RelStanceUpdated;
-    await stanceIn.dispatchEvent(suite.EventInput);
+    const bondIn = relForm.querySelector(suite.Selector.RelFormBond);
+    bondIn.value = suite.RelStanceUpdated;
+    await bondIn.dispatchEvent(suite.EventInput);
     await relForm.dispatchEvent(suite.EventSubmit);
     assert.equal(recorded.upsertedRels.length, suite.One);
-    assert.equal(recorded.upsertedRels[suite.Zero].stance, suite.RelStanceUpdated);
+    assert.equal(recorded.upsertedRels[suite.Zero].bond, suite.RelStanceUpdated);
 
     await drawerEl.querySelector(suite.Selector.PactAddToggle).dispatchEvent(suite.EventClick);
     const pactForm = drawerEl.querySelector(suite.Selector.RelEditorForm);
@@ -44336,7 +44336,7 @@ describe(RP36_TASK4_UI_SUITE.SuiteName, () => {
               data: {
                 preview: {
                   items: [{ name: suite.ItemNameCoins, holderLabel: suite.ItemHolderAtticLabel, quantityText: suite.ItemQty300 }],
-                  relationships: [{ fromLabel: suite.CharLysandraName, toLabel: suite.CharFrostName, stance: suite.RelStanceOne }],
+                  relationships: [{ fromLabel: suite.CharLysandraName, toLabel: suite.CharFrostName, bond: suite.RelStanceOne }],
                   pacts: [{ fromLabel: suite.CharLysandraName, toLabel: suite.CharFrostName, summary: suite.PactSummaryOne }],
                   retiredFactIds: [suite.FactIdOne],
                   retiredFactDetails: [],
@@ -44378,7 +44378,7 @@ describe(RP36_TASK4_UI_SUITE.SuiteName, () => {
               toKind: suite.EntityKindCharacter,
               toRef: suite.CharFrostId,
               toLabel: suite.CharFrostName,
-              stance: suite.RelStanceOne,
+              bond: suite.RelStanceOne,
               visibility: suite.VisibilityPublic,
               knowers: [],
               pinned: false,

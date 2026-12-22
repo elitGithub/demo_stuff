@@ -929,15 +929,15 @@ describe('ZetaPlotStructurer', () => {
     assert.equal(mirra.aliases[1].length, StructurerFixture.MaxAliasLength);
     assert.equal(Object.hasOwn(mirra.card, StructurerFixture.FiledFactIdsKey), false);
 
-    assert.equal(mirra.lorebookEntries.length, 3);
+    assert.equal(mirra.lorebookEntries.length, 2);
     assert.equal(mirra.lorebookEntries[0].kind, EntryKind.Want);
     assert.equal(mirra.lorebookEntries[0].about, null);
     assert.equal(mirra.lorebookEntries[1].kind, EntryKind.Status);
     assert.equal(mirra.lorebookEntries[1].about, null);
     assert.equal(mirra.lorebookEntries[1].text, StructurerFixture.LoreStatusOne);
-    assert.equal(mirra.lorebookEntries[2].kind, EntryKind.Relationship);
-    assert.equal(mirra.lorebookEntries[2].about, Fixture.PlayerNameFrost);
-    assert.equal(mirra.lorebookEntries[2].text, StructurerFixture.LoreRelFrost);
+    assert.equal(mirra.presetRelationships.length, 1);
+    assert.equal(mirra.presetRelationships[0].toLabel, Fixture.PlayerNameFrost);
+    assert.equal(mirra.presetRelationships[0].bond, StructurerFixture.LoreRelFrost);
 
     const kael = payload.cast[1];
     assert.equal(kael.present, false);
@@ -968,7 +968,10 @@ describe('ZetaPlotStructurer', () => {
     const mirraRecord = created.characters.find((character) => character.slug === mirra.slug);
     assert.notEqual(mirraRecord, undefined);
     const mirraEntries = store.listCardEntries(created.campaign.id, mirraRecord.id);
-    assert.equal(mirraEntries.items.length, 3);
+    assert.equal(mirraEntries.items.length, 2);
+    const mirraRelations = store.worldState.listRelationships(created.campaign.id).relationships;
+    assert.equal(mirraRelations.length, 1);
+    assert.equal(mirraRelations[0].bond, StructurerFixture.LoreRelFrost);
   });
 
   it('handles Call 1 fallbacks, 20-alias glossary cap, empty player description skip, and solo NPC structuring', async (testContext) => {

@@ -10,6 +10,7 @@ import { SchemaUpgrades } from '../src/store/SchemaUpgrades.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { EncounterNpcPresence } from '../src/store/enums/EncounterNpcPresence.mjs';
+import { EntityRefKind } from '../src/store/enums/EntityRefKind.mjs';
 import { EntryKind } from '../src/store/enums/EntryKind.mjs';
 import { ReasoningEffort } from '../src/store/enums/ReasoningEffort.mjs';
 import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
@@ -22,7 +23,10 @@ const tempDirs = [];
 
 const Fixture = Object.freeze({
   MemoryDb: ':memory:',
-  ExpectedSchemaLatest: 26,
+  ExpectedSchemaLatest: 27,
+  Zero: 0,
+  One: 1,
+  WizardRowanBond: 'Trusts Rowan with the ledger.',
   TempPrefix: 'worlds-solo-store-test-',
   V1DbName: 'v1-legacy.sqlite',
   Timestamp: '2026-11-30T10:00:00.000Z',
@@ -1058,9 +1062,15 @@ describe('createCampaignFromWizard atomicity and validation', () => {
       assert.equal(result.campaign.sceneState.presentIds.includes(dorn.id), false);
 
       const miraEntries = store.listCardEntries(result.campaign.id, mira.id);
-      assert.equal(miraEntries.total, 2);
-      const relationEntry = miraEntries.items.find((entry) => entry.kind === EntryKind.Relationship);
-      assert.equal(relationEntry.aboutCharacterId, player.id);
+      assert.equal(miraEntries.total, Fixture.One);
+      const miraRelations = store.worldState.listRelationships(result.campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: mira.id,
+      }).relationships;
+      assert.equal(miraRelations.length, Fixture.One);
+      assert.equal(miraRelations[Fixture.Zero].toKind, EntityRefKind.Character);
+      assert.equal(miraRelations[Fixture.Zero].toRef, player.id);
+      assert.equal(miraRelations[Fixture.Zero].bond, Fixture.WizardRowanBond);
 
       const openingTurn = store.listTurns(result.campaign.id, { limit: 10 }).items[0];
       assert.equal(openingTurn.encounterNpcsBefore, null);

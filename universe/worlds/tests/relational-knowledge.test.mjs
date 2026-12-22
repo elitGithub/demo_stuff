@@ -61,7 +61,7 @@ const Suite = Object.freeze({
   StatusOk: 200,
   StatusCreated: 201,
   StatusBadRequest: 400,
-  ExpectedLatestVersion: 26,
+  ExpectedLatestVersion: 27,
   InvalidAboutNumber: 123,
   OverlongAboutLength: 61,
   FillerChar: 'a',
@@ -223,7 +223,14 @@ const Suite = Object.freeze({
       created_at TEXT NOT NULL,
       decided_at TEXT
     );
-    INSERT INTO brain_proposals_v20 SELECT * FROM brain_proposals;
+    INSERT INTO brain_proposals_v20 (
+      id, campaign_id, round_character_id, character_id, action, entry_id, kind,
+      about_name, field, text, state, created_at, decided_at
+    )
+    SELECT
+      id, campaign_id, round_character_id, character_id, action, entry_id, kind,
+      about_name, field, text, state, created_at, decided_at
+    FROM brain_proposals;
     DROP TABLE brain_proposals;
     ALTER TABLE brain_proposals_v20 RENAME TO brain_proposals;
     CREATE INDEX idx_brain_proposals_campaign_state ON brain_proposals(campaign_id, state);
@@ -494,12 +501,11 @@ describe('Relational Character Knowledge & EntryKind.Knowledge (Schema v21)', ()
         deepNotes: Suite.GlossaryDeepTwo,
       });
 
-      const relEntryFirst = seedStore.createCardEntry(campaignA.id, tralliska.id, {
-        kind: EntryKind.Relationship,
-        about: Suite.FrostName,
+      const statusEntryFirst = seedStore.createCardEntry(campaignA.id, tralliska.id, {
+        kind: EntryKind.Status,
         text: Suite.RelationshipText,
       });
-      const relEntrySecond = seedStore.editCardEntry(campaignA.id, tralliska.id, relEntryFirst.id, {
+      const statusEntrySecond = seedStore.editCardEntry(campaignA.id, tralliska.id, statusEntryFirst.id, {
         text: Suite.EditedRelationshipText,
       });
       const seqBeforeUpgrade = seedStore.getLocalChangeSeq();
@@ -555,9 +561,9 @@ describe('Relational Character Knowledge & EntryKind.Knowledge (Schema v21)', ()
           Suite.RoundCharId,
           tralliska.id,
           ProposalAction.Replace,
-          relEntrySecond.id,
-          EntryKind.Relationship,
-          Suite.FrostName,
+          statusEntrySecond.id,
+          EntryKind.Status,
+          null,
           Suite.EditedRelationshipText,
           ProposalState.Pending,
           Suite.Timestamp,
@@ -634,13 +640,13 @@ describe('Relational Character Knowledge & EntryKind.Knowledge (Schema v21)', ()
           assert.equal(hiddenKnowers[Suite.Zero].knower_character_id, tralliska.id);
 
           const entries = inspectDb.prepare(Suite.SelectCardEntriesSql).all();
-          const preservedSecond = entries.find((entry) => entry.id === relEntrySecond.id);
-          assert.equal(preservedSecond.replaces_entry_id, relEntryFirst.id);
+          const preservedSecond = entries.find((entry) => entry.id === statusEntrySecond.id);
+          assert.equal(preservedSecond.replaces_entry_id, statusEntryFirst.id);
 
           const proposals = inspectDb.prepare(Suite.SelectBrainProposalsSql).all();
           assert.equal(proposals.length, Suite.One);
           assert.equal(proposals[Suite.Zero].id, Suite.ProposalId);
-          assert.equal(proposals[Suite.Zero].entry_id, relEntrySecond.id);
+          assert.equal(proposals[Suite.Zero].entry_id, statusEntrySecond.id);
         } finally {
           inspectDb.close();
         }
@@ -1315,7 +1321,7 @@ describe('Relational Character Knowledge & EntryKind.Knowledge (Schema v21)', ()
     );
     assert.equal(
       CardEntryRules.Settings.RoundKinds.indexOf(EntryKind.Knowledge),
-      CardEntryRules.Settings.RoundKinds.indexOf(EntryKind.Relationship) + Suite.One,
+      CardEntryRules.Settings.RoundKinds.indexOf(EntryKind.Status) + Suite.One,
     );
     assert.equal(CardEntryRules.Settings.SingleSlotKinds.includes(EntryKind.Knowledge), false);
 

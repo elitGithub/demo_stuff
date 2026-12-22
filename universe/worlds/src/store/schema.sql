@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS campaigns (
   visual_style_json TEXT NOT NULL DEFAULT '{}',
   world_state_migrated_at TEXT,
   world_state_last_turn_seq INTEGER NOT NULL DEFAULT 0 CHECK (world_state_last_turn_seq >= 0),
+  relationships_restructured_at TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -67,6 +68,7 @@ CREATE TABLE IF NOT EXISTS character_templates (
   card_json TEXT NOT NULL DEFAULT '{}',
   knowledge_domains_json TEXT NOT NULL DEFAULT '[]',
   lorebook_entries_json TEXT NOT NULL DEFAULT '[]',
+  preset_relationships_json TEXT NOT NULL DEFAULT '[]',
   avatar_token TEXT NOT NULL CHECK (avatar_token IN ('sage', 'rose', 'amber', 'slate', 'plum', 'teal', 'indigo', 'coral')),
   avatar_initials TEXT NOT NULL CHECK (length(trim(avatar_initials)) > 0),
   created_at TEXT NOT NULL,
@@ -238,7 +240,7 @@ CREATE TABLE IF NOT EXISTS card_entries (
   id TEXT PRIMARY KEY,
   campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
   character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
-  kind TEXT NOT NULL CHECK (kind IN ('direction', 'status', 'relationship', 'knowledge', 'want', 'belief', 'like', 'dislike',
+  kind TEXT NOT NULL CHECK (kind IN ('direction', 'status', 'knowledge', 'want', 'belief', 'like', 'dislike',
     'sexual_preference', 'trait', 'habit', 'ability', 'other')),
   about_name TEXT,
   about_character_id TEXT REFERENCES characters(id) ON DELETE SET NULL,
@@ -253,12 +255,11 @@ CREATE TABLE IF NOT EXISTS card_entries (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   CHECK (
-    (kind = 'relationship' AND about_name IS NOT NULL AND length(trim(about_name)) > 0)
-    OR (kind = 'knowledge' AND (
+    (kind = 'knowledge' AND (
       (about_name IS NULL AND about_character_id IS NULL)
       OR (about_name IS NOT NULL AND length(trim(about_name)) > 0)
     ))
-    OR (kind NOT IN ('relationship', 'knowledge') AND about_name IS NULL AND about_character_id IS NULL)
+    OR (kind <> 'knowledge' AND about_name IS NULL AND about_character_id IS NULL)
   )
 );
 
@@ -269,13 +270,14 @@ CREATE TABLE IF NOT EXISTS brain_proposals (
   campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
   round_character_id TEXT NOT NULL REFERENCES brain_round_characters(id) ON DELETE CASCADE,
   character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
-  action TEXT NOT NULL CHECK (action IN ('add', 'replace', 'retire', 'field')),
+  action TEXT NOT NULL CHECK (action IN ('add', 'replace', 'retire', 'field', 'rel_root', 'rel_facet_add', 'rel_facet_update', 'rel_facet_fade', 'rel_milestone')),
   entry_id TEXT REFERENCES card_entries(id) ON DELETE CASCADE,
-  kind TEXT CHECK (kind IS NULL OR kind IN ('direction', 'status', 'relationship', 'knowledge', 'want', 'belief', 'like',
+  kind TEXT CHECK (kind IS NULL OR kind IN ('direction', 'status', 'knowledge', 'want', 'belief', 'like',
     'dislike', 'sexual_preference', 'trait', 'habit', 'ability', 'other')),
   about_name TEXT,
   field TEXT,
   text TEXT,
+  payload_json TEXT,
   state TEXT NOT NULL CHECK (state IN ('pending', 'accepted', 'dropped')),
   created_at TEXT NOT NULL,
   decided_at TEXT
@@ -517,9 +519,12 @@ CREATE TABLE IF NOT EXISTS character_relationships (
   to_kind TEXT NOT NULL CHECK (to_kind IN ('character', 'npc', 'subject')),
   to_ref TEXT NOT NULL,
   to_label TEXT NOT NULL,
-  stance TEXT NOT NULL,
+  bond TEXT NOT NULL,
+  temperature TEXT NOT NULL DEFAULT '',
   visibility TEXT NOT NULL DEFAULT 'public' CHECK (visibility IN ('public', 'hidden')),
   pinned INTEGER NOT NULL DEFAULT 0 CHECK (pinned IN (0, 1)),
+  needs_review INTEGER NOT NULL DEFAULT 0 CHECK (needs_review IN (0, 1)),
+  round_character_id TEXT REFERENCES brain_round_characters(id) ON DELETE SET NULL,
   source_turn_id TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
@@ -530,12 +535,80 @@ CREATE TABLE IF NOT EXISTS character_relationships (
 CREATE INDEX IF NOT EXISTS idx_char_rels_campaign
   ON character_relationships (campaign_id);
 
+CREATE INDEX IF NOT EXISTS idx_char_rels_from
+  ON character_relationships (campaign_id, from_kind, from_ref);
+
 CREATE TABLE IF NOT EXISTS character_relationship_knowers (
   relationship_id TEXT NOT NULL REFERENCES character_relationships(id) ON DELETE CASCADE,
   knower_kind TEXT NOT NULL CHECK (knower_kind IN ('character', 'npc', 'subject')),
   knower_ref TEXT NOT NULL,
   knower_label TEXT NOT NULL,
   PRIMARY KEY (relationship_id, knower_kind, knower_ref)
+);
+
+CREATE TABLE IF NOT EXISTS relationship_facets (
+  id TEXT PRIMARY KEY,
+  campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+  relationship_id TEXT NOT NULL REFERENCES character_relationships(id) ON DELETE CASCADE,
+  code TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN (
+    'likes', 'loves', 'desires', 'trusts', 'respects',
+    'protects', 'distrusts', 'resents', 'hates', 'fears'
+  )),
+  text TEXT NOT NULL CHECK (length(trim(text)) > 0),
+  strength TEXT NOT NULL DEFAULT 'steady' CHECK (strength IN ('faint', 'steady', 'deep')),
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'faded')),
+  visibility TEXT NOT NULL DEFAULT 'hidden' CHECK (visibility IN ('public', 'hidden')),
+  pinned INTEGER NOT NULL DEFAULT 0 CHECK (pinned IN (0, 1)),
+  needs_review INTEGER NOT NULL DEFAULT 0 CHECK (needs_review IN (0, 1)),
+  round_character_id TEXT REFERENCES brain_round_characters(id) ON DELETE SET NULL,
+  source_turn_id TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (campaign_id, code)
+);
+
+CREATE INDEX IF NOT EXISTS idx_rel_facets_rel_status
+  ON relationship_facets (relationship_id, status, kind, created_at);
+
+CREATE TABLE IF NOT EXISTS relationship_facet_knowers (
+  facet_id TEXT NOT NULL REFERENCES relationship_facets(id) ON DELETE CASCADE,
+  knower_kind TEXT NOT NULL CHECK (knower_kind IN ('character', 'npc', 'subject')),
+  knower_ref TEXT NOT NULL,
+  knower_label TEXT NOT NULL,
+  PRIMARY KEY (facet_id, knower_kind, knower_ref)
+);
+
+CREATE TABLE IF NOT EXISTS relationship_milestones (
+  id TEXT PRIMARY KEY,
+  campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+  relationship_id TEXT NOT NULL REFERENCES character_relationships(id) ON DELETE CASCADE,
+  code TEXT NOT NULL,
+  facet_id TEXT REFERENCES relationship_facets(id) ON DELETE SET NULL,
+  day INTEGER CHECK (day IS NULL OR day >= 1),
+  scene_number INTEGER CHECK (scene_number IS NULL OR scene_number >= 1),
+  turn_seq INTEGER CHECK (turn_seq IS NULL OR turn_seq >= 0),
+  summary TEXT NOT NULL CHECK (length(trim(summary)) > 0),
+  weight TEXT NOT NULL DEFAULT 'notable' CHECK (weight IN ('core', 'notable')),
+  visibility TEXT NOT NULL DEFAULT 'hidden' CHECK (visibility IN ('public', 'hidden')),
+  pinned INTEGER NOT NULL DEFAULT 0 CHECK (pinned IN (0, 1)),
+  needs_review INTEGER NOT NULL DEFAULT 0 CHECK (needs_review IN (0, 1)),
+  round_character_id TEXT REFERENCES brain_round_characters(id) ON DELETE SET NULL,
+  source_turn_id TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (campaign_id, code)
+);
+
+CREATE INDEX IF NOT EXISTS idx_rel_milestones_rel_seq
+  ON relationship_milestones (relationship_id, weight, turn_seq DESC, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS relationship_milestone_knowers (
+  milestone_id TEXT NOT NULL REFERENCES relationship_milestones(id) ON DELETE CASCADE,
+  knower_kind TEXT NOT NULL CHECK (knower_kind IN ('character', 'npc', 'subject')),
+  knower_ref TEXT NOT NULL,
+  knower_label TEXT NOT NULL,
+  PRIMARY KEY (milestone_id, knower_kind, knower_ref)
 );
 
 CREATE TABLE IF NOT EXISTS character_pacts (
@@ -572,7 +645,7 @@ CREATE TABLE IF NOT EXISTS character_pact_knowers (
 
 CREATE TABLE IF NOT EXISTS world_state_counters (
   campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
-  counter_kind TEXT NOT NULL CHECK (counter_kind IN ('item', 'relationship', 'pact')),
+  counter_kind TEXT NOT NULL CHECK (counter_kind IN ('item', 'relationship', 'pact', 'relationship_facet', 'relationship_milestone')),
   last_number INTEGER NOT NULL DEFAULT 0 CHECK (last_number >= 0),
   PRIMARY KEY (campaign_id, counter_kind)
 );

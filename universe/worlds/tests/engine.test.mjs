@@ -6861,7 +6861,7 @@ describe('TagReader', () => {
 const SCENE_WANTS_OTHER_KINDS = Object.freeze([
   EntryKind.Direction,
   EntryKind.Status,
-  EntryKind.Relationship,
+  EntryKind.Knowledge,
   EntryKind.Belief,
   EntryKind.Like,
   EntryKind.Dislike,
@@ -6875,7 +6875,7 @@ const SCENE_WANTS_SUITE = Object.freeze({
   TypeErrorName: 'TypeError',
   WantPrefix: 'SW_WANT_',
   OtherPrefix: 'SW_OTHER_',
-  RelationshipAbout: 'Frost',
+  KnowledgeAbout: 'Frost',
   NotFoundIndex: -1,
   LinePrefix: '- ',
   LineJoin: ': ',
@@ -8294,8 +8294,8 @@ describe('Clock roll and clock line through TurnEngine', () => {
 function buildSceneWantsOtherSpecs() {
   return SCENE_WANTS_OTHER_KINDS.map((kind) => {
     const text = `${SCENE_WANTS_SUITE.OtherPrefix}${kind}`;
-    return kind === EntryKind.Relationship
-      ? { kind, about: SCENE_WANTS_SUITE.RelationshipAbout, text }
+    return kind === EntryKind.Knowledge
+      ? { kind, about: SCENE_WANTS_SUITE.KnowledgeAbout, text }
       : { kind, text };
   });
 }
@@ -10015,7 +10015,7 @@ describe('Character lorebook in the reply request', () => {
   const PREMISE_TEXT = 'A caravan.';
   const ABOUT_FROST = 'Frost';
   const ABOUT_VIOLA = 'Viola';
-  const RELATION_PREFIX = 'Relationship with ';
+  const KNOWLEDGE_PREFIX = 'Knows about ';
   const INTRO_PREFIX = 'You are ';
   const WANT_PREFIX = 'Want: ';
   const BELIEF_PREFIX = 'Belief: ';
@@ -10066,20 +10066,20 @@ describe('Character lorebook in the reply request', () => {
     { kind: EntryKind.Want, text: LORE_TEXT.Want },
     { kind: EntryKind.Direction, text: LORE_TEXT.Direction },
     { kind: EntryKind.Habit, text: LORE_TEXT.Habit },
-    { kind: EntryKind.Relationship, about: ABOUT_FROST, text: LORE_TEXT.RelationFrost },
+    { kind: EntryKind.Knowledge, about: ABOUT_FROST, text: LORE_TEXT.RelationFrost },
     { kind: EntryKind.Trait, text: LORE_TEXT.Trait },
     { kind: EntryKind.SexualPreference, text: LORE_TEXT.SexualPreference },
     { kind: EntryKind.Dislike, text: LORE_TEXT.Dislike },
     { kind: EntryKind.Want, text: LORE_TEXT.WantLater },
     { kind: EntryKind.Like, text: LORE_TEXT.Like },
     { kind: EntryKind.Belief, text: LORE_TEXT.Belief },
-    { kind: EntryKind.Relationship, about: ABOUT_VIOLA, text: LORE_TEXT.RelationViola },
+    { kind: EntryKind.Knowledge, about: ABOUT_VIOLA, text: LORE_TEXT.RelationViola },
     { kind: EntryKind.Status, text: LORE_TEXT.Status },
   ]);
   const FULL_LINES = Object.freeze([
     `Status: ${LORE_TEXT.Status}`,
-    `${RELATION_PREFIX}${ABOUT_FROST}: ${LORE_TEXT.RelationFrost}`,
-    `${RELATION_PREFIX}${ABOUT_VIOLA}: ${LORE_TEXT.RelationViola}`,
+    `${KNOWLEDGE_PREFIX}${ABOUT_FROST}: ${LORE_TEXT.RelationFrost}`,
+    `${KNOWLEDGE_PREFIX}${ABOUT_VIOLA}: ${LORE_TEXT.RelationViola}`,
     `${WANT_PREFIX}${LORE_TEXT.Want}`,
     `${WANT_PREFIX}${LORE_TEXT.WantLater}`,
     `${BELIEF_PREFIX}${LORE_TEXT.Belief}`,
@@ -14988,13 +14988,13 @@ const ROUND_REQUEST_SUITE = Object.freeze({
   Entries: Object.freeze([
     Object.freeze({ id: 'entry-like', kind: EntryKind.Like, aboutName: null, text: 'black tea', state: EntryState.Current }),
     Object.freeze({ id: 'entry-direction', kind: EntryKind.Direction, aboutName: null, text: 'She will come to trust Frost.', state: EntryState.Current }),
-    Object.freeze({ id: 'entry-relationship', kind: EntryKind.Relationship, aboutName: 'Frost', text: 'wary of him', state: EntryState.Current }),
+    Object.freeze({ id: 'entry-knowledge', kind: EntryKind.Knowledge, aboutName: 'Frost', text: 'wary of him', state: EntryState.Current }),
     Object.freeze({ id: 'entry-retired', kind: EntryKind.Want, aboutName: null, text: 'a way out', state: EntryState.Retired }),
     Object.freeze({ id: 'entry-status', kind: EntryKind.Status, aboutName: null, text: 'guarded', state: EntryState.Current }),
   ]),
   AliasPairs: Object.freeze([
     Object.freeze(['e1', 'entry-status']),
-    Object.freeze(['e2', 'entry-relationship']),
+    Object.freeze(['e2', 'entry-knowledge']),
     Object.freeze(['e3', 'entry-like']),
   ]),
   StoryState: '<story_state>\n- Lize: role: quartermaster\n</story_state>',
@@ -15010,7 +15010,7 @@ const ROUND_REQUEST_SUITE = Object.freeze({
   CampaignBlock: '<campaign>\nPremise: A caravan crosses the salt flats.\nStyle: Slow burn.\n</campaign>',
   IdentityBlock: '<identity>\nPersonality: Sharp-eyed quartermaster.\n</identity>',
   AuthorIntentBlock: '<author_intent>\nShe will come to trust Frost.\n</author_intent>',
-  LorebookBlock: '<lorebook>\n[e1] Status: guarded\n[e2] Relationship with Frost: wary of him\n[e3] Like: black tea\n</lorebook>',
+  LorebookBlock: '<lorebook>\n[e1] Status: guarded\n[e2] Knows about Frost: wary of him\n[e3] Like: black tea\n</lorebook>',
   EarlierBlock: '<earlier>\nRevised, turns 1 to 3:\nLize counted the stores.\nFrost paid her.\n\nFrost hired a guide.\n</earlier>',
   PlainEarlierBlock: '<earlier>\nFrost hired a guide.\n</earlier>',
   WitnessedBlock: '<witnessed>\nFrost: Hello.\nLize: Hm.\n</witnessed>',
@@ -15020,7 +15020,7 @@ const ROUND_REQUEST_SUITE = Object.freeze({
   IdentityRule: 'Never restate <identity>. Never propose a change to name, appearance or way of speaking.',
   DraftCoreRule: 'Never propose a change to name or appearance.',
   OneLine: 'One entry is one short line of at most 500 characters, written as Lize sees it.',
-  AddShape: '<add kind="status|relationship|knowledge|want|belief|like|dislike|sexual_preference|trait|habit|ability|other" about="{person for relationship; optional topic or person for knowledge}">text</add>',
+  AddShape: '<add kind="status|knowledge|want|belief|like|dislike|sexual_preference|trait|habit|ability|other" about="{person for relationship; optional topic or person for knowledge}">text</add>',
   DraftLine: "Lize's card is empty. Also draft it from <story_state>, <earlier> and <witnessed>:",
   FieldShape: '<field name="personalitySummary|traits|habits|behavior|likes|dislikes|sexualityOrientation|sexualityKinks|sexualityLikes|sexualityDislikes|speakingStyle|speakingQuirks|scenario">text</field>',
   Titles: Object.freeze({
@@ -15229,13 +15229,11 @@ const ANSWER_FIXTURE = Object.freeze({
     Object.freeze({ id: 'char-marek', name: 'Marek', slug: 'marek', aliases: Object.freeze(['Bear']), archived: true }),
   ]),
   Status: Object.freeze({ id: 'entry-status', kind: EntryKind.Status, aboutName: null, aboutCharacterId: null, text: 'guarded', state: EntryState.Current }),
-  Frost: Object.freeze({ id: 'entry-frost', kind: EntryKind.Relationship, aboutName: 'Frost', aboutCharacterId: 'char-frost', text: 'wary of him', state: EntryState.Current }),
+  Frost: Object.freeze({ id: 'entry-frost', kind: EntryKind.Knowledge, aboutName: 'Frost', aboutCharacterId: 'char-frost', text: 'wary of him', state: EntryState.Current }),
   Like: Object.freeze({ id: 'entry-like', kind: EntryKind.Like, aboutName: null, aboutCharacterId: null, text: 'black tea', state: EntryState.Current }),
   Direction: Object.freeze({ id: 'entry-direction', kind: EntryKind.Direction, aboutName: null, aboutCharacterId: null, text: 'She will come to trust Frost.', state: EntryState.Current }),
-  Marek: Object.freeze({ id: 'entry-marek', kind: EntryKind.Relationship, aboutName: 'Marek', aboutCharacterId: 'char-marek', text: 'misses him', state: EntryState.Current }),
-  Alias: Object.freeze({ Status: 'e1', Frost: 'e2', Like: 'e3', Marek: 'e4', Unknown: 'e9' }),
+  Alias: Object.freeze({ Status: 'e1', Frost: 'e2', Like: 'e3', Unknown: 'e9' }),
   Field: Object.freeze({ Traits: 'traits', Hair: 'hair' }),
-  Name: Object.freeze({ Viola: 'Viola', FrostAlias: 'Greywolf', MarekAlias: 'Bear' }),
   UnknownKind: 'mood',
   Text: Object.freeze({
     Want: 'a warm bed',
@@ -15245,7 +15243,6 @@ const ANSWER_FIXTURE = Object.freeze({
     AtEase: 'at ease',
     Calm: 'calm',
     LikesHer: 'likes her',
-    EnviesHer: 'envies her',
     Patience: 'his patience',
     Watchful: 'Watchful.',
     Loud: 'Loud.',
@@ -15266,12 +15263,11 @@ const ANSWER_FIXTURE = Object.freeze({
 });
 
 const ANSWER_SUITE = Object.freeze({
-  Entries: Object.freeze([ANSWER_FIXTURE.Status, ANSWER_FIXTURE.Frost, ANSWER_FIXTURE.Marek, ANSWER_FIXTURE.Like, ANSWER_FIXTURE.Direction]),
+  Entries: Object.freeze([ANSWER_FIXTURE.Status, ANSWER_FIXTURE.Frost, ANSWER_FIXTURE.Like, ANSWER_FIXTURE.Direction]),
   Aliases: new Map([
     [ANSWER_FIXTURE.Alias.Status, ANSWER_FIXTURE.Status.id],
     [ANSWER_FIXTURE.Alias.Frost, ANSWER_FIXTURE.Frost.id],
     [ANSWER_FIXTURE.Alias.Like, ANSWER_FIXTURE.Like.id],
-    [ANSWER_FIXTURE.Alias.Marek, ANSWER_FIXTURE.Marek.id],
   ]),
   Scenarios: Object.freeze([
     Object.freeze({
@@ -15394,15 +15390,15 @@ const ANSWER_SUITE = Object.freeze({
       expected: expectedReading([], 1, false),
     }),
     Object.freeze({
-      name: 'drops a relationship without about',
+      name: 'drops a retired relationship add',
       draft: false,
-      text: `<add kind="${EntryKind.Relationship}">${ANSWER_FIXTURE.Text.LikesHer}</add>`,
+      text: `<add kind="${EntryKind.Relationship}" about="${ANSWER_FIXTURE.Frost.aboutName}">${ANSWER_FIXTURE.Text.LikesHer}</add>`,
       expected: expectedReading([], 1, false),
     }),
     Object.freeze({
-      name: 'drops a relationship with an about over 60 characters',
+      name: 'drops a knowledge add with an about over 60 characters',
       draft: false,
-      text: `<add kind="${EntryKind.Relationship}" about="${ANSWER_FIXTURE.Text.LongAbout}">${ANSWER_FIXTURE.Text.LikesHer}</add>`,
+      text: `<add kind="${EntryKind.Knowledge}" about="${ANSWER_FIXTURE.Text.LongAbout}">${ANSWER_FIXTURE.Text.LikesHer}</add>`,
       expected: expectedReading([], 1, false),
     }),
     Object.freeze({
@@ -15412,34 +15408,10 @@ const ANSWER_SUITE = Object.freeze({
       expected: expectedReading([expectedAdd(EntryKind.Like, null, ANSWER_FIXTURE.Text.Patience)], 0, false),
     }),
     Object.freeze({
-      name: 'turns an add for a person with a current relationship into a change',
-      draft: false,
-      text: `<add kind="${EntryKind.Relationship}" about="${ANSWER_FIXTURE.Frost.aboutName}">${ANSWER_FIXTURE.Text.Trusts}</add>`,
-      expected: expectedReading([expectedOnEntry(ProposalAction.Replace, ANSWER_FIXTURE.Frost, ANSWER_FIXTURE.Text.Trusts)], 0, false),
-    }),
-    Object.freeze({
-      name: 'turns an add by the alias of a linked character into a change',
-      draft: false,
-      text: `<add kind="${EntryKind.Relationship}" about="${ANSWER_FIXTURE.Name.FrostAlias}">${ANSWER_FIXTURE.Text.Trusts}</add>`,
-      expected: expectedReading([expectedOnEntry(ProposalAction.Replace, ANSWER_FIXTURE.Frost, ANSWER_FIXTURE.Text.Trusts)], 0, false),
-    }),
-    Object.freeze({
-      name: 'turns an add by the alias of an archived linked character into a change',
-      draft: false,
-      text: `<add kind="${EntryKind.Relationship}" about="${ANSWER_FIXTURE.Name.MarekAlias}">${ANSWER_FIXTURE.Text.Trusts}</add>`,
-      expected: expectedReading([expectedOnEntry(ProposalAction.Replace, ANSWER_FIXTURE.Marek, ANSWER_FIXTURE.Text.Trusts)], 0, false),
-    }),
-    Object.freeze({
       name: 'turns an added status into a change of the current status',
       draft: false,
       text: `<add kind="${EntryKind.Status}">${ANSWER_FIXTURE.Text.AtEase}</add>`,
       expected: expectedReading([expectedOnEntry(ProposalAction.Replace, ANSWER_FIXTURE.Status, ANSWER_FIXTURE.Text.AtEase)], 0, false),
-    }),
-    Object.freeze({
-      name: 'keeps the first of two adds for one empty slot',
-      draft: false,
-      text: `<add kind="${EntryKind.Relationship}" about="${ANSWER_FIXTURE.Name.Viola}">${ANSWER_FIXTURE.Text.LikesHer}</add><add kind="${EntryKind.Relationship}" about="${ANSWER_FIXTURE.Name.Viola}">${ANSWER_FIXTURE.Text.EnviesHer}</add>`,
-      expected: expectedReading([expectedAdd(EntryKind.Relationship, ANSWER_FIXTURE.Name.Viola, ANSWER_FIXTURE.Text.LikesHer)], 1, false),
     }),
     Object.freeze({
       name: 'lets a retire win over a replace and an add that became a change',
@@ -17414,7 +17386,7 @@ describe('BrainRoundService run', () => {
       const { store, campaign, lize, frost, viola } = context;
       const wanted = store.createCardEntry(campaign.id, lize.id, { kind: EntryKind.Want, text: suite.EntryText });
       const relation = store.createCardEntry(campaign.id, lize.id, {
-        kind: EntryKind.Relationship,
+        kind: EntryKind.Knowledge,
         about: frost.name,
         text: suite.RelationText,
       });
@@ -17910,11 +17882,29 @@ describe('BrainRoundService run', () => {
     await withRunWorld({ handlers: [answerNone()] }, async (context) => {
       const { store, campaign, frost, lize, viola, collette, mirra, kira } = context;
       const people = suite.People;
-      for (const about of [collette.name, people.NameOnly, people.Unknown]) {
-        store.createCardEntry(campaign.id, lize.id, {
-          kind: EntryKind.Relationship,
-          about,
-          text: suite.RelationText,
+      store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: lize.id,
+        fromLabel: lize.name,
+        toKind: EntityRefKind.Character,
+        toRef: collette.id,
+        toLabel: collette.name,
+        bond: suite.RelationText,
+        visibility: WorldStateVisibility.Hidden,
+      });
+      for (const unlinked of [
+        { ref: people.NameOnlySlug, label: people.NameOnly },
+        { ref: people.Unknown, label: people.Unknown },
+      ]) {
+        store.worldState.upsertRelationship(campaign.id, {
+          fromKind: EntityRefKind.Character,
+          fromRef: lize.id,
+          fromLabel: lize.name,
+          toKind: EntityRefKind.Subject,
+          toRef: unlinked.ref,
+          toLabel: unlinked.label,
+          bond: suite.RelationText,
+          visibility: WorldStateVisibility.Hidden,
         });
       }
       const nightjar = store.createCharacter(campaign.id, {
@@ -29851,7 +29841,7 @@ describe(RP36_TASK3_ENGINE_SUITE.SuiteTitle, () => {
         toKind: EntityRefKind.Character,
         toRef: collette.id,
         toLabel: suite.ColletteName,
-        stance: suite.HiddenStance,
+        bond: suite.HiddenStance,
         visibility: WorldStateVisibility.Hidden,
       });
       store.worldState.createPact(campaign.id, {
@@ -29890,7 +29880,7 @@ describe(RP36_TASK3_ENGINE_SUITE.SuiteTitle, () => {
       assert.equal(directLizeSlice.items.some((item) => item.name === suite.HiddenKeyName), false);
       assert.equal(directLizeSlice.items.some((item) => item.name === suite.DistantItemName), false);
       assert.equal(directLizeSlice.hiddenForViewer.items.some((item) => item.name === suite.HiddenKeyName), true);
-      assert.equal(directLizeSlice.hiddenForViewer.relationships.some((rel) => rel.stance === suite.HiddenStance), true);
+      assert.equal(directLizeSlice.hiddenForViewer.relationships.some((rel) => rel.bond === suite.HiddenStance), true);
       assert.equal(directLizeSlice.hiddenForViewer.pacts.some((pact) => pact.summary === suite.HiddenPactSummary), true);
 
       const planText = buildTaggedDirectorPlan({

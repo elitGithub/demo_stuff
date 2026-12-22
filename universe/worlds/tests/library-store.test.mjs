@@ -26,7 +26,7 @@ const Fixture = Object.freeze({
   FreshDbName: 'fresh-library.sqlite',
   UpgradeDbName: 'v14-upgrade.sqlite',
   PersistDbName: 'starter-persist.sqlite',
-  ExpectedLatestVersion: 26,
+  ExpectedLatestVersion: 27,
   VersionFourteen: 14,
   Zero: 0,
   One: 1,
@@ -846,7 +846,7 @@ describe('CharacterTemplate validation, avatars & campaign provenance', () => {
         name: Fixture.CastName,
         lorebookEntries: [{ kind: EntryKind.Relationship, about: null, text: Fixture.LorebookRelationshipText }],
       }),
-      RangeError,
+      TypeError,
     );
 
     assert.throws(

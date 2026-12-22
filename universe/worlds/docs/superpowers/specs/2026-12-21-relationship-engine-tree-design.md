@@ -230,7 +230,7 @@ CREATE TABLE IF NOT EXISTS relationship_milestone_knowers (
 ### 5.3 `WorldStateStore.mjs` & `SqliteStore.mjs` Contracts
 
 - **Validation limits & counter allocation:**
-  - `MaxBondLength: 600` (matches existing `MaxStanceLength` at `WorldStateStore.mjs:44`), `MaxTemperatureLength: 600`, `MaxFacetTextLength: 400`, `MaxMilestoneSummaryLength: 500`.
+  - `MaxBondLength: 600` (matches existing `MaxStanceLength` at `WorldStateStore.mjs:44`), `MaxTemperatureLength: 600`, `MaxFacetTextLength: 400`, `MaxMilestoneSummaryLength: 600` (matches `MaxBondLength` / legacy `MaxStanceLength` so displaced v26 stances restore cleanly from snapshots).
   - `#allocateCode` (`WorldStateStore.mjs:451`): replace hardcoded `SUBSTR(code, 2)` with `SUBSTR(code, ?)` passing `CodePrefixes[kind].length + 1` so `RF#` and `RM#` parse from index 3 instead of yielding `'F1'`/`'M1' -> 0`.
 - **Delta types (`WorldStateStore.DeltaType`):**
   - Replace `RelationSet` with `RelationRoot`, `RelationFacetAdd`, `RelationFacetUpdate`, `RelationFacetFade`, `RelationMilestone`.

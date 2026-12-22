@@ -3,7 +3,7 @@
 Date: 2026-12-21
 Spec: `docs/superpowers/specs/2026-12-21-relationship-engine-tree-design.md` (approved by operator 2026-12-21, builder-checked with all 19 findings folded in, all 10 Section 6 calls locked, plus plan-time amendments recorded in Spec Section 9)
 Scope: `universe/worlds` (`RP #41` / `GF-25`, `GF-29`, `GF-04` BrainRound side)
-Status: Adversarially reviewed 2026-12-21 (`7H/5M/2L/1N` — all 15 findings verified on lines and cured in plan text) — awaiting operator approval. Nothing built yet.
+Status: Approved by operator 2026-12-22 (adversarially reviewed 2026-12-21, `7H/5M/2L/1N` cured). **Task 1 Commit-ready** (2026-12-22 — `0` audit hits across 44 files; `21/21` initial + `17/17` FR1 + `6/6` FR2 serial suites green; Fix Round 2 scoped re-review clean `0H/0M/0L/0N`). Tasks 2–6 not started.
 
 **Goal:** Replace the split flat-string relationship stores (`card_entries` `kind = 'relationship'` and `character_relationships.stance`) with a single SQLite 3-table qualitative relationship tree (`R#` root `bond` + `temperature`, `RF#` typed facets with strength/status/per-facet visibility/pinned, append-only `RM#` milestones with weight/optional facet link/per-milestone visibility/pinned), split ownership cleanly (`BrainRound` owns Main Cast outgoing trees with saved own `<thoughts>` and `GF-04` rules; `WorldStateExtractorService` owns Recurring/NPC/Subject outgoing trees), wire `Director.planTurn` to read full trees and emit optional `<direction refs="..." focus="...">` forwarded through `SceneRoster` with deterministic epistemically filtered code pull into `CharacterBrain` `[Stage note]`, ship preset seeding (Templates, Builder, Generator, Zeta Importer), and provide a one-shot batched SSE **Restructure relationships** upgrade tool plus shared UI editing.
 
@@ -98,7 +98,7 @@ Status: Adversarially reviewed 2026-12-21 (`7H/5M/2L/1N` — all 15 findings ver
      9. Set `campaigns.relationships_restructured_at = created_at` for campaigns with zero `character_relationships` rows (`WHERE relationships_restructured_at IS NULL`); leave `NULL` for campaigns with migrated rows so the Inspector banner invites the operator to run **Restructure relationships**.
      10. Seed `world_state_counters` for `relationship_facet` (`RF`) and `relationship_milestone` (`RM`) at max allocated numeric suffix (`0` if none).
 10. `src/store/WorldStateStore.mjs`:
-    - Add `MaxBondLength: 600`, `MaxTemperatureLength: 600`, `MaxFacetTextLength: 400`, `MaxMilestoneSummaryLength: 500`; replace `MaxStanceLength` callers.
+    - Add `MaxBondLength: 600`, `MaxTemperatureLength: 600`, `MaxFacetTextLength: 400`, `MaxMilestoneSummaryLength: 600`; replace `MaxStanceLength` callers.
     - Add `CounterKinds.RelationshipFacet: 'relationship_facet'`, `CounterKinds.RelationshipMilestone: 'relationship_milestone'`, `CodePrefixes: { ..., relationship_facet: 'RF', relationship_milestone: 'RM' }`, `CodePatterns` for `/^RF\d+$/`, `/^RM\d+$/`.
     - Fix `#allocateCode` (`:451`): replace hardcoded `SUBSTR(code, 2)` with `SUBSTR(code, ?)` passing `CodePrefixes[kind].length + 1` so `RF10` parses as `10` (not `0`).
     - Replace `DeltaType.RelationSet` with `RelationRoot`, `RelationFacetAdd`, `RelationFacetUpdate`, `RelationFacetFade`, `RelationMilestone`; extend `RelationReveal`/`RelationConceal` (`:1802`), `UpdateVisibilityByKind`, and `addKnower` (`:1469`) for `RF#` and `RM#`.

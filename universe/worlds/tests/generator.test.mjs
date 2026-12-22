@@ -437,11 +437,10 @@ describe('CampaignGeneratorService', () => {
     assert.equal(Object.hasOwn(character.card, GeneratorFixture.FiledFactIdsKey), false);
 
     const statusEntries = character.lorebookEntries.filter((entry) => entry.kind === EntryKind.Status);
-    const relEntries = character.lorebookEntries.filter((entry) => entry.kind === EntryKind.Relationship);
     assert.equal(statusEntries.length, GeneratorFixture.One);
     assert.equal(statusEntries[GeneratorFixture.Zero].about, null);
-    assert.equal(relEntries.length, GeneratorFixture.One);
-    assert.equal(character.lorebookEntries.length, GeneratorFixture.Four);
+    assert.equal(character.presetRelationships.length, GeneratorFixture.One);
+    assert.equal(character.lorebookEntries.length, GeneratorFixture.Three);
     for (const entry of character.lorebookEntries) {
       assert.equal(Object.isFrozen(entry), true);
       assert.doesNotThrow(() => CardEntryRules.checkText(entry.text));
@@ -833,10 +832,7 @@ describe('CampaignGeneratorService', () => {
       tier: CharacterTier.Recurring,
     });
 
-    const aliasRelEntries = secondCast.lorebookEntries.filter(
-      (entry) => entry.kind === EntryKind.Relationship,
-    );
-    assert.equal(aliasRelEntries.length, GeneratorFixture.Two);
+    assert.equal(secondCast.presetRelationships.length, GeneratorFixture.Two);
 
     const created = store.createCampaignFromWizard({
       campaignType: CampaignType.Ensemble,

@@ -169,7 +169,7 @@ export class WorldStateExtractorService {
       'description',
     ]),
     AllowedRelationshipKeysByOp: Object.freeze({
-      set: Object.freeze(['op', 'turnSeq', 'from', 'to', 'stance', 'hidden']),
+      set: Object.freeze(['op', 'turnSeq', 'from', 'to', 'bond', 'hidden']),
       reveal: Object.freeze(['op', 'turnSeq', 'code', 'from', 'to', 'target']),
       conceal: Object.freeze(['op', 'turnSeq', 'code', 'from', 'to', 'reason']),
     }),
@@ -205,7 +205,7 @@ export class WorldStateExtractorService {
       Target: 'target',
       From: 'from',
       To: 'to',
-      Stance: 'stance',
+      Bond: 'bond',
       Summary: 'summary',
       Hidden: 'hidden',
       Remaining: 'remaining',
@@ -252,7 +252,7 @@ export class WorldStateExtractorService {
       '- conceal: { "op": "conceal", "turnSeq": 12, "code": "I1", "reason": "brief reason" }',
       '',
       'Relationship ops ("relationships"):',
-      '- set: { "op": "set", "turnSeq": 12, "from": "Entity A", "to": "Entity B", "stance": "one concise standing attitude sentence", "hidden": false }',
+      '- set: { "op": "set", "turnSeq": 12, "from": "Entity A", "to": "Entity B", "bond": "one concise standing attitude sentence", "hidden": false }',
       '- reveal: { "op": "reveal", "turnSeq": 12, "code": "R1", "target": "public or Entity Name" } (or identify by "from" and "to" instead of "code")',
       '- conceal: { "op": "conceal", "turnSeq": 12, "code": "R1", "reason": "brief reason" } (or identify by "from" and "to" instead of "code")',
       '',
@@ -291,7 +291,7 @@ export class WorldStateExtractorService {
       '- reveal: { "op": "reveal", "code": "I1", "target": "public or Entity Name" }',
       '- conceal: { "op": "conceal", "code": "I1", "reason": "..." }',
       '',
-      'Relationship ops ("relationships"): set ({ "op": "set", "from": "...", "to": "...", "stance": "...", "hidden": false }), reveal (code or from+to, target), conceal (code or from+to, reason).',
+      'Relationship ops ("relationships"): set ({ "op": "set", "from": "...", "to": "...", "bond": "...", "hidden": false }), reveal (code or from+to, target), conceal (code or from+to, reason).',
       'Pact ops ("pacts"): add ({ "op": "add", "from": "...", "to": "...", "summary": "...", "hidden": false }), update (code, summary), end (code, status: fulfilled|broken|ended, reason), reveal (code, target), conceal (code, reason).',
       '',
       'Rules:',
@@ -1973,13 +1973,13 @@ export class WorldStateExtractorService {
           rejectedOps.push(Object.freeze({ path: opPath, reason: toCheck.error }));
           continue;
         }
-        const stanceCheck = this.#validateRequiredString(
-          entry.stance,
-          settings.FieldNames.Stance,
-          storeSettings.MaxStanceLength,
+        const bondCheck = this.#validateRequiredString(
+          entry.bond,
+          settings.FieldNames.Bond,
+          storeSettings.MaxBondLength,
         );
-        if (stanceCheck.error !== null) {
-          rejectedOps.push(Object.freeze({ path: opPath, reason: stanceCheck.error }));
+        if (bondCheck.error !== null) {
+          rejectedOps.push(Object.freeze({ path: opPath, reason: bondCheck.error }));
           continue;
         }
         const hiddenCheck = this.#validateOptionalBoolean(entry.hidden, settings.FieldNames.Hidden);
@@ -2009,10 +2009,10 @@ export class WorldStateExtractorService {
         pendingRelationPairs.add(pairKey);
 
         const delta = {
-          type: deltaTypes.RelationSet,
+          type: deltaTypes.RelationRoot,
           from: fromEntity.storeToken,
           to: toEntity.storeToken,
-          stance: stanceCheck.value,
+          bond: bondCheck.value,
         };
         if (hiddenCheck.value !== null) {
           delta.hidden = hiddenCheck.value;

@@ -103,7 +103,7 @@ const Suite = Object.freeze({
   HiddenPairFactTwo: 'secretly plans to relocate the vault keys before dawn',
   UnbackedSecretStance: 'Secretly hostile and plotting betrayal.',
   UnbackedSecretPact: 'Secretly bound to burn the ledgers at dawn.',
-  DroppedStanceWarningSnippet: 'Dropped unbacked stance for PAIR1',
+  DroppedStanceWarningSnippet: 'Dropped unbacked bond for PAIR1',
   DroppedPactWarningSnippet: 'Dropped unbacked pact for PAIR1',
   UnresolvableWarningSnippet: 'missing or unresolvable target',
   ActionMigrate: 'migrate',
@@ -975,8 +975,8 @@ describe('WorldStateMigrationService & WorldStateSlice', () => {
           if (pairInfo.pairKey === Suite.PairKeyOne) {
             return {
               pairKey: pairInfo.pairKey,
-              stance: Suite.MergedStance,
-              stanceSourceFactIds: [
+              bond: Suite.MergedStance,
+              bondSourceFactIds: [
                 pairInfo.factIds[Suite.Zero],
                 pairInfo.factIds[Suite.One],
                 pairInfo.factIds[Suite.Two],
@@ -1002,8 +1002,8 @@ describe('WorldStateMigrationService & WorldStateSlice', () => {
           }
           return {
             pairKey: pairInfo.pairKey,
-            stance: `${Suite.PairStancePrefix}${pairInfo.pairKey}`,
-            stanceSourceFactIds: pairInfo.factIds,
+            bond: `${Suite.PairStancePrefix}${pairInfo.pairKey}`,
+            bondSourceFactIds: pairInfo.factIds,
             pacts: [],
             keepInScribe: [],
           };
@@ -1013,8 +1013,8 @@ describe('WorldStateMigrationService & WorldStateSlice', () => {
         .slice(WorldStateMigrationService.Settings.RelationPairBatchSize)
         .map((pairInfo) => ({
           pairKey: pairInfo.pairKey,
-          stance: `${Suite.PairStancePrefix}${pairInfo.pairKey}`,
-          stanceSourceFactIds: pairInfo.factIds,
+          bond: `${Suite.PairStancePrefix}${pairInfo.pairKey}`,
+          bondSourceFactIds: pairInfo.factIds,
           pacts: [],
           keepInScribe: [],
         }));
@@ -1229,15 +1229,15 @@ describe('WorldStateMigrationService & WorldStateSlice', () => {
         pairs: [
           {
             pairKey: Suite.PairKeyOne,
-            stance: Suite.MergedStance,
-            stanceSourceFactIds: [],
+            bond: Suite.MergedStance,
+            bondSourceFactIds: [],
             pacts: [],
             keepInScribe: [],
           },
           {
             pairKey: Suite.PairKeyBogus,
-            stance: Suite.MergedStance,
-            stanceSourceFactIds: [],
+            bond: Suite.MergedStance,
+            bondSourceFactIds: [],
             pacts: [],
             keepInScribe: [],
           },
@@ -1309,8 +1309,8 @@ describe('WorldStateMigrationService & WorldStateSlice', () => {
       const relPairs = [
         {
           pairKey: Suite.PairKeyOne,
-          stance: Suite.MergedStance,
-          stanceSourceFactIds: multiFixture.factIds.relations,
+          bond: Suite.MergedStance,
+          bondSourceFactIds: multiFixture.factIds.relations,
           pacts: [],
           keepInScribe: [],
         },
@@ -1525,8 +1525,8 @@ describe('WorldStateMigrationService & WorldStateSlice', () => {
         pairs: [
           {
             pairKey: Suite.PairKeyOne,
-            stance: Suite.UnbackedSecretStance,
-            stanceSourceFactIds: [],
+            bond: Suite.UnbackedSecretStance,
+            bondSourceFactIds: [],
             pacts: [
               {
                 summary: Suite.UnbackedSecretPact,
@@ -1577,8 +1577,8 @@ describe('WorldStateMigrationService & WorldStateSlice', () => {
       const relationPairs = [
         {
           pairKey: Suite.PairKeyOne,
-          stance: Suite.MergedStance,
-          stanceSourceFactIds: finalAbortFixture.factIds.relations,
+          bond: Suite.MergedStance,
+          bondSourceFactIds: finalAbortFixture.factIds.relations,
           pacts: [],
           keepInScribe: [],
         },
@@ -1752,7 +1752,7 @@ describe('WorldStateMigrationService & WorldStateSlice', () => {
             {
               from: Suite.LysandraName,
               to: Suite.FrostSurnameAlias,
-              stance: Suite.MergedStance,
+              bond: Suite.MergedStance,
               visibility: WorldStateVisibility.Public,
               knowers: [],
               pinned: false,
@@ -1859,7 +1859,7 @@ describe('WorldStateMigrationService & WorldStateSlice', () => {
         toKind: EntityRefKind.Character,
         toRef: fixture.frost.id,
         toLabel: Suite.FrostName,
-        stance: Suite.MergedStance,
+        bond: Suite.MergedStance,
       });
       fixture.store.worldState.createPact(fixture.campaign.id, {
         fromKind: EntityRefKind.Character,

@@ -618,7 +618,7 @@ describe('WorldStateExtractorService validation, CRUD, repair, budget, truncatio
             turnSeq: pairOne.assistantTurn.seq,
             from: Suite.CompanionName,
             to: Suite.PlayerName,
-            stance: Suite.Relationships.InitialStance,
+            bond: Suite.Relationships.InitialStance,
             hidden: true,
           },
         ],
@@ -731,7 +731,7 @@ describe('WorldStateExtractorService validation, CRUD, repair, budget, truncatio
             turnSeq: pairTwo.userTurn.seq,
             from: Suite.CompanionName,
             to: Suite.PlayerName,
-            stance: Suite.Relationships.UpdatedStance,
+            bond: Suite.Relationships.UpdatedStance,
           },
           {
             op: WorldStateExtractorService.Settings.RelationshipOps.Reveal,
@@ -837,7 +837,7 @@ describe('WorldStateExtractorService validation, CRUD, repair, budget, truncatio
       assert.equal(splitChildren.some((item) => item.holderKind === ItemHolderKind.Place), true);
 
       const updatedRelation = world.store.worldState.getRelationship(world.campaign.id, Suite.Codes.RelationOne);
-      assert.equal(updatedRelation.stance, Suite.Relationships.UpdatedStance);
+      assert.equal(updatedRelation.bond, Suite.Relationships.UpdatedStance);
       assert.equal(updatedRelation.visibility, WorldStateVisibility.Hidden);
       assert.equal(updatedRelation.knowers.some((knower) => knower.knowerRef === world.collette.id), true);
 
@@ -882,7 +882,7 @@ describe('WorldStateExtractorService validation, CRUD, repair, budget, truncatio
         toKind: EntityRefKind.Character,
         toRef: world.lysandra.id,
         toLabel: world.lysandra.name,
-        stance: Suite.Relationships.PinnedStance,
+        bond: Suite.Relationships.PinnedStance,
         pinned: true,
       });
       const pinnedPact = world.store.worldState.createPact(world.campaign.id, {
@@ -949,7 +949,7 @@ describe('WorldStateExtractorService validation, CRUD, repair, budget, truncatio
             turnSeq: pairOne.assistantTurn.seq,
             from: Suite.PlayerName,
             to: Suite.CompanionName,
-            stance: Suite.Relationships.UpdatedStance,
+            bond: Suite.Relationships.UpdatedStance,
           },
         ],
         pacts: [
@@ -1453,7 +1453,7 @@ describe('WorldStateExtractorService validation, CRUD, repair, budget, truncatio
         toKind: EntityRefKind.Character,
         toRef: world.frost.id,
         toLabel: world.frost.name,
-        stance: Suite.Relationships.PinnedStance,
+        bond: Suite.Relationships.PinnedStance,
         pinned: true,
       });
 
@@ -1488,7 +1488,7 @@ describe('WorldStateExtractorService validation, CRUD, repair, budget, truncatio
             turnSeq: pairOne.assistantTurn.seq,
             from: Suite.CompanionName,
             to: Suite.LinkedSubjectAlias,
-            stance: Suite.Relationships.UpdatedStance,
+            bond: Suite.Relationships.UpdatedStance,
           },
         ],
         pacts: [
@@ -1554,7 +1554,7 @@ describe('WorldStateExtractorService validation, CRUD, repair, budget, truncatio
 
       const allRelationships = world.store.worldState.listRelationships(world.campaign.id).relationships;
       assert.equal(allRelationships.length, Suite.One);
-      assert.equal(allRelationships[Suite.Zero].stance, Suite.Relationships.PinnedStance);
+      assert.equal(allRelationships[Suite.Zero].bond, Suite.Relationships.PinnedStance);
 
       const allItems = world.store.worldState.listItems(world.campaign.id, { status: ItemStatus.Active }).items;
       const ledgers = allItems.find((item) => item.name === Suite.Items.VaultLedgers);
@@ -1629,7 +1629,7 @@ describe('WorldStateExtractorService validation, CRUD, repair, budget, truncatio
             turnSeq: pairOne.assistantTurn.seq,
             from: Suite.PlayerName,
             to: Suite.CompanionName,
-            stance: Suite.ChronoStance,
+            bond: Suite.ChronoStance,
             hidden: true,
           },
           {
@@ -1673,7 +1673,7 @@ describe('WorldStateExtractorService validation, CRUD, repair, budget, truncatio
             turnSeq: pairOne.userTurn.seq,
             from: Suite.PlayerName,
             to: Suite.CompanionName,
-            stance: Suite.ChronoStance,
+            bond: Suite.ChronoStance,
             hidden: true,
           },
         ],
@@ -1707,7 +1707,7 @@ describe('WorldStateExtractorService validation, CRUD, repair, budget, truncatio
         EntityRefKind.Character,
         world.lysandra.id,
       );
-      assert.equal(finalRelation.stance, Suite.ChronoStance);
+      assert.equal(finalRelation.bond, Suite.ChronoStance);
       assert.equal(finalRelation.knowers.some((knower) => knower.knowerRef === world.collette.id), true);
     } finally {
       world.store.close();

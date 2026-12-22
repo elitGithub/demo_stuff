@@ -14,6 +14,7 @@ import { OpeningTurnParser } from '../engine/OpeningTurnParser.mjs';
 import { ScribeAnswer } from '../scribe/ScribeAnswer.mjs';
 import { ScribeText } from '../scribe/ScribeText.mjs';
 import { CharacterCard } from './CharacterCard.mjs';
+import { CharacterTemplate } from './CharacterTemplate.mjs';
 import { ConflictError } from './ConflictError.mjs';
 import { EncounterConfig } from './EncounterConfig.mjs';
 import { FindingExcerpt } from './FindingExcerpt.mjs';
@@ -21,6 +22,7 @@ import { LibraryStore } from './LibraryStore.mjs';
 import { PlainObjectCheck } from './PlainObjectCheck.mjs';
 import { RuleDefaults } from './RuleDefaults.mjs';
 import { SchemaUpgrades } from './SchemaUpgrades.mjs';
+import { WorldStateEntityResolver } from './WorldStateEntityResolver.mjs';
 import { WorldStateStore } from './WorldStateStore.mjs';
 import { WorldTemplate } from './WorldTemplate.mjs';
 import { AvatarToken } from './enums/AvatarToken.mjs';
@@ -46,6 +48,9 @@ import { ProposalState } from './enums/ProposalState.mjs';
 import { ProsePov } from './enums/ProsePov.mjs';
 import { ProseTense } from './enums/ProseTense.mjs';
 import { RefusalPolicy } from './enums/RefusalPolicy.mjs';
+import { RelationshipFacetStatus } from './enums/RelationshipFacetStatus.mjs';
+import { RelationshipFacetStrength } from './enums/RelationshipFacetStrength.mjs';
+import { RelationshipMilestoneWeight } from './enums/RelationshipMilestoneWeight.mjs';
 import { ReplyLength } from './enums/ReplyLength.mjs';
 import { RoundCharacterState } from './enums/RoundCharacterState.mjs';
 import { RoundState } from './enums/RoundState.mjs';
@@ -57,6 +62,7 @@ import { SpendStage } from './enums/SpendStage.mjs';
 import { TimeOfDay } from './enums/TimeOfDay.mjs';
 import { TurnMode } from './enums/TurnMode.mjs';
 import { TurnRole } from './enums/TurnRole.mjs';
+import { WorldStateVisibility } from './enums/WorldStateVisibility.mjs';
 
 export class SqliteStore {
   static #MaxRepliesPerCharacter = 5;
@@ -363,6 +369,7 @@ export class SqliteStore {
       'avatarInitials',
       'present',
       'lorebookEntries',
+      'presetRelationships',
       'sourceTemplateId',
     ]),
     WizardCampaignFields: Object.freeze([
@@ -507,14 +514,6 @@ export class SqliteStore {
         return `${characterName} already has a status entry.`;
       },
       /**
-       * @param {string} characterName
-       * @param {string} aboutName
-       * @returns {string}
-       */
-      relationshipTaken(characterName, aboutName) {
-        return `${characterName} already has a relationship entry for ${aboutName}.`;
-      },
-      /**
        * @param {string} fact
        * @returns {string}
        */
@@ -522,6 +521,34 @@ export class SqliteStore {
         return `${fact} Edit that one.`;
       },
     }),
+    RelationshipProposalActions: Object.freeze([
+      ProposalAction.RelRoot,
+      ProposalAction.RelFacetAdd,
+      ProposalAction.RelFacetUpdate,
+      ProposalAction.RelFacetFade,
+      ProposalAction.RelMilestone,
+    ]),
+    RelationshipCurrentTextSeparator: ' | ',
+    ProposalApplyRank: Object.freeze({
+      [ProposalAction.RelRoot]: 0,
+      [ProposalAction.RelFacetAdd]: 1,
+      [ProposalAction.RelFacetUpdate]: 2,
+      [ProposalAction.RelFacetFade]: 3,
+      [ProposalAction.RelMilestone]: 4,
+    }),
+    DefaultProposalApplyRank: 5,
+    SelectPendingSiblingRootsSql:
+      'SELECT payload_json FROM brain_proposals WHERE campaign_id = ? AND character_id = ? AND state = ? AND action = ?',
+    SelectAcceptAllProposalsSql: `SELECT * FROM brain_proposals
+      WHERE campaign_id = ? AND state = ? AND id IN (SELECT value FROM json_each(?))
+      ORDER BY CASE action
+        WHEN ? THEN 0
+        WHEN ? THEN 1
+        WHEN ? THEN 2
+        WHEN ? THEN 3
+        WHEN ? THEN 4
+        ELSE 5
+      END ASC, created_at ASC, id ASC`,
     BrainMessages: Object.freeze({
       RoundRunning: 'A brain round is already running for this campaign.',
       AppStopped: 'The app stopped during this round.',
@@ -541,6 +568,14 @@ export class SqliteStore {
       FieldFilled: 'This field has been filled in since the round ran.',
       ProtectedField: 'This card field cannot be changed by a brain round.',
       TextNotString: 'text must be a string or null.',
+      BondNotString: 'bond must be a string or null.',
+      TemperatureNotString: 'temperature must be a string or null.',
+      RelationshipMissing: 'This relationship no longer exists.',
+      FacetMissing: 'This relationship feeling no longer exists.',
+      RelationshipPinned: 'This relationship is pinned and cannot be changed by a brain round.',
+      FacetPinned: 'This relationship feeling is pinned and cannot be changed by a brain round.',
+      FacetAlreadyFaded: 'This relationship feeling has already faded.',
+      InvalidRelationshipPayload: 'Relationship proposal payload is invalid.',
       ChangedTurnsNotArray: 'turns must be a non-empty array.',
       ChangedTurnNotObject: 'each turn must be an object with seq and witnessIds.',
       ChangedTurnSeqInvalid: 'turn seq must be a positive integer.',
@@ -827,15 +862,30 @@ export class SqliteStore {
       prose_sample, content_ceiling, refusal_policy, player_character_id, scene_state_json,
       encounter_public_odds, encounter_private_odds, scribe_interval, brain_auto_apply, time_roll_odds,
       campaign_type, encounter_config_json, models_json, sampling_json, visual_style_json,
-      world_state_migrated_at, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      world_state_migrated_at, relationships_restructured_at, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     UpdateCampaignWorldStateMigratedAtSql:
       'UPDATE campaigns SET world_state_migrated_at = ?, updated_at = ? WHERE id = ?',
+    UpdateCampaignRelationshipsRestructuredAtSql:
+      'UPDATE campaigns SET relationships_restructured_at = ?, updated_at = ? WHERE id = ?',
+    MarkRelationshipsNeedsReviewSql: `UPDATE character_relationships
+      SET needs_review = 1
+      WHERE campaign_id = ? AND needs_review = 0
+        AND round_character_id IN (SELECT value FROM json_each(?))`,
+    MarkFacetsNeedsReviewSql: `UPDATE relationship_facets
+      SET needs_review = 1
+      WHERE campaign_id = ? AND needs_review = 0
+        AND round_character_id IN (SELECT value FROM json_each(?))`,
+    MarkMilestonesNeedsReviewSql: `UPDATE relationship_milestones
+      SET needs_review = 1
+      WHERE campaign_id = ? AND needs_review = 0
+        AND round_character_id IN (SELECT value FROM json_each(?))`,
     UpdateCampaignWorldStateLastTurnSeqSql:
       'UPDATE campaigns SET world_state_last_turn_seq = ?, updated_at = ? WHERE id = ?',
     ClampCampaignWorldStateLastTurnSeqSql:
       'UPDATE campaigns SET world_state_last_turn_seq = MIN(world_state_last_turn_seq, ?), updated_at = ? WHERE id = ?',
     WorldStateMigratedAtField: 'isoTimestamp',
+    RelationshipsRestructuredAtField: 'relationshipsRestructuredAt',
     WorldStateLastTurnSeqTypeError: 'seq must be a number.',
     WorldStateLastTurnSeqRangeError: 'seq must be a non-negative safe integer.',
     FindingSpeakerKindField: 'speakerKind',
@@ -1685,6 +1735,7 @@ export class SqliteStore {
         now,
         now,
         now,
+        now,
       );
       CampaignProtocolCopy.insertRules(this.#db, campaignId, campaignRules, now);
       CampaignProtocolCopy.insertStyles(this.#db, campaignId, settings.sceneStyles, now);
@@ -1711,6 +1762,35 @@ export class SqliteStore {
     return this.#runTransaction(() => {
       const now = new Date().toISOString();
       const result = this.#db.prepare(settings.UpdateCampaignWorldStateMigratedAtSql).run(
+        normalizedTimestamp,
+        now,
+        campaignId,
+      );
+      if (Number(result.changes) === settings.Zero) {
+        return null;
+      }
+      this.#bumpChangeSeq();
+      return this.getCampaign(campaignId);
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string | null} isoTimestamp
+   * @returns {object | null}
+   * @throws {TypeError | RangeError}
+   */
+  setCampaignRelationshipsRestructuredAt(campaignId, isoTimestamp) {
+    const settings = SqliteStore.Settings;
+    this.#validateNonEmptyString(campaignId, settings.CampaignIdField);
+    let normalizedTimestamp = null;
+    if (isoTimestamp !== null) {
+      this.#validateNonEmptyString(isoTimestamp, settings.RelationshipsRestructuredAtField);
+      normalizedTimestamp = isoTimestamp.trim();
+    }
+    return this.#runTransaction(() => {
+      const now = new Date().toISOString();
+      const result = this.#db.prepare(settings.UpdateCampaignRelationshipsRestructuredAtSql).run(
         normalizedTimestamp,
         now,
         campaignId,
@@ -2741,7 +2821,7 @@ export class SqliteStore {
         throw new TypeError(SqliteStore.Settings.EntryMessages.PayloadNotObject);
       }
       const { kind, about = null, text } = payload;
-      if (!EntryKind.AllValues.includes(kind)) {
+      if (!SqliteStore.Settings.EntryListKindOrder.includes(kind)) {
         throw new RangeError(SqliteStore.Settings.EntryMessages.UnknownKind);
       }
       const cleanText = CardEntryRules.checkText(text);
@@ -2750,7 +2830,7 @@ export class SqliteStore {
         throw new ConflictError(SqliteStore.Settings.EntryMessages.PlayerHasNoLorebook);
       }
       const aboutCharacterId = aboutName === null ? null : this.#findLinkedCharacterId(campaignId, aboutName);
-      const slotTaken = this.#slotTakenMessage(character, kind, aboutName, aboutCharacterId);
+      const slotTaken = this.#slotTakenMessage(character, kind);
       if (slotTaken !== null) {
         throw new ConflictError(SqliteStore.Settings.EntryMessages.editThatOne(slotTaken));
       }
@@ -3197,12 +3277,16 @@ export class SqliteStore {
       const insertProposalStmt = this.#db.prepare(
         `INSERT INTO brain_proposals (
            id, campaign_id, round_character_id, character_id, action, entry_id, kind, about_name, field, text,
-           state, created_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           payload_json, state, created_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       const dropProposalStmt = autoApply ? this.#db.prepare(storeSettings.DropBrainProposalSql) : null;
-      for (const proposal of proposals) {
+      const autoApplyRows = [];
+      for (const [originalIndex, proposal] of proposals.entries()) {
         const proposalId = randomUUID();
+        const payloadJson = proposal.payload === undefined || proposal.payload === null
+          ? null
+          : JSON.stringify(proposal.payload);
         insertProposalStmt.run(
           proposalId,
           row.campaign_id,
@@ -3214,27 +3298,48 @@ export class SqliteStore {
           proposal.aboutName,
           proposal.field,
           proposal.text,
+          payloadJson,
           ProposalState.Pending,
           now,
         );
         if (autoApply) {
-          const proposalRow = {
-            id: proposalId,
-            campaign_id: row.campaign_id,
-            round_character_id: rowId,
-            character_id: row.character_id,
-            action: proposal.action,
-            entry_id: proposal.entryId,
-            kind: proposal.kind,
-            about_name: proposal.aboutName,
-            field: proposal.field,
-            text: proposal.text,
-          };
+          autoApplyRows.push({
+            originalIndex,
+            proposalRow: {
+              id: proposalId,
+              campaign_id: row.campaign_id,
+              round_character_id: rowId,
+              character_id: row.character_id,
+              action: proposal.action,
+              entry_id: proposal.entryId,
+              kind: proposal.kind,
+              about_name: proposal.aboutName,
+              field: proposal.field,
+              text: proposal.text,
+              payload_json: payloadJson,
+            },
+          });
+        }
+      }
+      let autoAppliedRelationship = false;
+      if (autoApply) {
+        autoApplyRows.sort((left, right) => {
+          const leftRank = storeSettings.ProposalApplyRank[left.proposalRow.action] ?? storeSettings.DefaultProposalApplyRank;
+          const rightRank = storeSettings.ProposalApplyRank[right.proposalRow.action] ?? storeSettings.DefaultProposalApplyRank;
+          if (leftRank !== rightRank) {
+            return leftRank - rightRank;
+          }
+          return left.originalIndex - right.originalIndex;
+        });
+        for (const { proposalRow } of autoApplyRows) {
           let appliedRefusal = null;
           let failedApply = false;
           try {
-            const applied = this.#applyBrainProposal(proposalRow, proposal.text, now);
+            const applied = this.#applyBrainProposal(proposalRow, proposalRow.text, now);
             appliedRefusal = applied.refusal;
+            if (applied.refusal === null && applied.relationshipId !== null) {
+              autoAppliedRelationship = true;
+            }
           } catch (applyError) {
             if (applyError instanceof RangeError || applyError instanceof TypeError) {
               failedApply = true;
@@ -3243,9 +3348,12 @@ export class SqliteStore {
             }
           }
           if (failedApply || appliedRefusal !== null) {
-            dropProposalStmt.run(ProposalState.Dropped, now, proposalId);
+            dropProposalStmt.run(ProposalState.Dropped, now, proposalRow.id);
           }
         }
+      }
+      if (autoAppliedRelationship) {
+        this.#worldState.clearTurnSnapshots(row.campaign_id);
       }
       this.#db.prepare(
         `UPDATE brain_round_characters
@@ -3627,6 +3735,9 @@ export class SqliteStore {
              AND ((state = ? AND round_character_id IN (SELECT value FROM json_each(?)))
                OR (state = ? AND retired_by_round_character_id IN (SELECT value FROM json_each(?))))`,
         ).run(campaignId, EntryState.Current, doneRowIdsJson, EntryState.Retired, doneRowIdsJson).changes);
+        markedEntries += Number(this.#db.prepare(settings.MarkRelationshipsNeedsReviewSql).run(campaignId, doneRowIdsJson).changes);
+        markedEntries += Number(this.#db.prepare(settings.MarkFacetsNeedsReviewSql).run(campaignId, doneRowIdsJson).changes);
+        markedEntries += Number(this.#db.prepare(settings.MarkMilestonesNeedsReviewSql).run(campaignId, doneRowIdsJson).changes);
         changed += markedEntries;
         changed += Number(this.#db.prepare(
           'UPDATE brain_round_characters SET stale = 1 WHERE stale = 0 AND id IN (SELECT value FROM json_each(?))',
@@ -3853,16 +3964,22 @@ export class SqliteStore {
   /**
    * @param {string} campaignId
    * @param {string} proposalId
-   * @param {{text?: string | null}} [options]
-   * @returns {{proposal: {id: string, characterId: string, action: string, kind: string | null, aboutName: string | null, field: string | null, text: string | null, entryId: string | null, state: string, decidedAt: string | null}, entry: object | null} | null}
+   * @param {{text?: string | null, bond?: string | null, temperature?: string | null}} [options]
+   * @returns {{proposal: {id: string, characterId: string, action: string, kind: string | null, aboutName: string | null, field: string | null, text: string | null, payload: object | null, entryId: string | null, state: string, decidedAt: string | null}, entry: object | null, relationship: object | null} | null}
    * @throws {TypeError|RangeError|ConflictError}
    */
-  acceptBrainProposal(campaignId, proposalId, { text = null } = {}) {
+  acceptBrainProposal(campaignId, proposalId, { text = null, bond = null, temperature = null } = {}) {
     this.#validateNonEmptyString(campaignId, 'campaignId');
     this.#validateNonEmptyString(proposalId, 'proposalId');
     const messages = SqliteStore.Settings.BrainMessages;
     if (text !== null && typeof text !== 'string') {
       throw new TypeError(messages.TextNotString);
+    }
+    if (bond !== null && typeof bond !== SqliteStore.Settings.StringType) {
+      throw new TypeError(messages.BondNotString);
+    }
+    if (temperature !== null && typeof temperature !== SqliteStore.Settings.StringType) {
+      throw new TypeError(messages.TemperatureNotString);
     }
     return this.#runTransaction(() => {
       const row = this.#db.prepare(
@@ -3874,9 +3991,17 @@ export class SqliteStore {
       if (row.state !== ProposalState.Pending) {
         throw new ConflictError(messages.AlreadyDecided);
       }
-      const applied = this.#applyBrainProposal(row, text === null ? row.text : text, new Date().toISOString());
+      const applied = this.#applyBrainProposal(
+        row,
+        text === null ? row.text : text,
+        new Date().toISOString(),
+        { bond, temperature },
+      );
       if (applied.refusal !== null) {
         throw new ConflictError(applied.refusal);
+      }
+      if (applied.relationshipId !== null) {
+        this.#worldState.clearTurnSnapshots(campaignId);
       }
       this.#bumpChangeSeq();
       return {
@@ -3884,6 +4009,9 @@ export class SqliteStore {
         entry: applied.entryId === null
           ? null
           : this.#mapCardEntry(this.#db.prepare('SELECT * FROM card_entries WHERE id = ?').get(applied.entryId)),
+        relationship: applied.relationshipId === null
+          ? null
+          : this.#worldState.getRelationship(campaignId, applied.relationshipId),
       };
     });
   }
@@ -3934,17 +4062,36 @@ export class SqliteStore {
       throw new TypeError(SqliteStore.Settings.BrainMessages.ProposalIdsNotArray);
     }
     return this.#runTransaction(() => {
-      const rows = this.#db.prepare(
-        `SELECT * FROM brain_proposals
-         WHERE campaign_id = ? AND state = ? AND id IN (SELECT value FROM json_each(?))
-         ORDER BY created_at ASC, id ASC`,
-      ).all(campaignId, ProposalState.Pending, JSON.stringify(proposalIds));
+      const rows = this.#db.prepare(SqliteStore.Settings.SelectAcceptAllProposalsSql).all(
+        campaignId,
+        ProposalState.Pending,
+        JSON.stringify(proposalIds),
+        ProposalAction.RelRoot,
+        ProposalAction.RelFacetAdd,
+        ProposalAction.RelFacetUpdate,
+        ProposalAction.RelFacetFade,
+        ProposalAction.RelMilestone,
+      );
       const now = new Date().toISOString();
       let accepted = 0;
+      let acceptedRelationship = false;
       for (const row of rows) {
-        if (this.#applyBrainProposal(row, row.text, now).refusal === null) {
-          accepted += 1;
+        try {
+          const applied = this.#applyBrainProposal(row, row.text, now);
+          if (applied.refusal === null) {
+            accepted += 1;
+            if (applied.relationshipId !== null) {
+              acceptedRelationship = true;
+            }
+          }
+        } catch (applyError) {
+          if (!(applyError instanceof RangeError || applyError instanceof TypeError)) {
+            throw applyError;
+          }
         }
+      }
+      if (acceptedRelationship) {
+        this.#worldState.clearTurnSnapshots(campaignId);
       }
       if (accepted > 0) {
         this.#bumpChangeSeq();
@@ -3990,20 +4137,38 @@ export class SqliteStore {
       ? this.#encodeCursor({ name: lastRow.character_name, createdAt: lastRow.created_at, id: lastRow.id })
       : null;
     return {
-      items: pageRows.map((row) => ({
-        id: row.id,
-        characterId: row.character_id,
-        characterName: row.character_name,
-        action: row.action,
-        kind: row.kind,
-        aboutName: row.about_name,
-        field: row.field,
-        text: row.text,
-        entryId: row.entry_id,
-        currentText: row.current_text,
-        basedOnChangedTurn: row.round_stale === 1,
-        refusal: this.#readBrainProposalFit(row).refusal,
-      })),
+      items: pageRows.map((row) => {
+        const fit = this.#readBrainProposalFit(row, { allowPendingSiblingRoot: true });
+        const payload = this.#parseProposalPayload(row.payload_json);
+        let currentText = row.current_text;
+        if (this.#isRelationshipProposalAction(row.action)) {
+          if (row.action === ProposalAction.RelRoot && fit.targetRelationship !== null) {
+            currentText = fit.targetRelationship.temperature.length > SqliteStore.Settings.Zero
+              ? `${fit.targetRelationship.bond}${SqliteStore.Settings.RelationshipCurrentTextSeparator}${fit.targetRelationship.temperature}`
+              : fit.targetRelationship.bond;
+          } else if (
+            (row.action === ProposalAction.RelFacetUpdate || row.action === ProposalAction.RelFacetFade) &&
+            fit.targetFacet !== null
+          ) {
+            currentText = fit.targetFacet.text;
+          }
+        }
+        return {
+          id: row.id,
+          characterId: row.character_id,
+          characterName: row.character_name,
+          action: row.action,
+          kind: row.kind,
+          aboutName: row.about_name,
+          field: row.field,
+          text: row.text,
+          payload,
+          entryId: row.entry_id,
+          currentText,
+          basedOnChangedTurn: row.round_stale === 1,
+          refusal: fit.refusal,
+        };
+      }),
       total: this.countBrainWaiting(campaignId).pending,
       nextCursor,
     };
@@ -8403,18 +8568,42 @@ export class SqliteStore {
       if (!Array.isArray(rawLorebook)) {
         throw new TypeError('cast member lorebookEntries must be an array.');
       }
-      const lorebookEntries = rawLorebook.map((entry) => {
+      const rawPresets = castItem.presetRelationships === undefined ? [] : castItem.presetRelationships;
+      const presetRelationships = [...CharacterTemplate.validatePresetRelationships(rawPresets)];
+      const lorebookEntries = [];
+      for (const entry of rawLorebook) {
         this.#assertPlainObject(entry, 'Lorebook entry', settings.WizardLorebookEntryKeys);
-        return {
-          kind: entry.kind,
-          about: entry.about,
-          text: entry.text,
-        };
-      });
+        if (entry.kind === EntryKind.Relationship) {
+          if (typeof entry.about !== settings.StringType) {
+            throw new TypeError(CardEntryRules.Settings.Messages.notString(CardEntryRules.Settings.AboutField));
+          }
+          const aboutProblem = CardEntryRules.findAboutProblem(entry.about);
+          if (aboutProblem !== null) {
+            throw new RangeError(aboutProblem);
+          }
+          const bondText = CardEntryRules.checkText(entry.text);
+          presetRelationships.push({
+            toLabel: entry.about.trim(),
+            bond: bondText,
+            temperature: settings.EmptyText,
+            visibility: WorldStateVisibility.Hidden,
+            pinned: true,
+            facets: [],
+            milestones: [],
+          });
+        } else {
+          lorebookEntries.push({
+            kind: entry.kind,
+            about: entry.about,
+            text: entry.text,
+          });
+        }
+      }
       castDrafts.push({
         characterDto: validatedMember,
         present,
         lorebookEntries,
+        presetRelationships,
       });
     }
 
@@ -8601,6 +8790,7 @@ export class SqliteStore {
         castRecords.push({
           character: castCharacter,
           lorebookEntries: memberDraft.lorebookEntries,
+          presetRelationships: memberDraft.presetRelationships,
         });
       }
 
@@ -8645,9 +8835,68 @@ export class SqliteStore {
       }
       const updatedCampaign = this.updateCampaign(campaignId, campaignPatch);
 
+      const presetEntityContext = {
+        characters: characters.map((createdCharacter) => ({
+          id: createdCharacter.id,
+          name: createdCharacter.name,
+          slug: createdCharacter.slug,
+          aliases: createdCharacter.aliases,
+        })),
+        encounterNpcs: [],
+        subjects: [],
+      };
       for (const castRecord of castRecords) {
         for (const lorebookEntry of castRecord.lorebookEntries) {
           this.createCardEntry(campaignId, castRecord.character.id, lorebookEntry);
+        }
+        const fromKnower = Object.freeze({
+          knowerKind: EntityRefKind.Character,
+          knowerRef: castRecord.character.id,
+          knowerLabel: castRecord.character.name,
+        });
+        for (const preset of castRecord.presetRelationships) {
+          const toEntity = WorldStateEntityResolver.resolveEntity(preset.toLabel, presetEntityContext);
+          const presetPinned = preset.pinned === undefined ? true : preset.pinned;
+          const presetVisibility = preset.visibility ?? WorldStateVisibility.Hidden;
+          const savedRoot = this.#worldState.upsertRelationship(campaignId, {
+            fromKind: EntityRefKind.Character,
+            fromRef: castRecord.character.id,
+            fromLabel: castRecord.character.name,
+            toKind: toEntity.kind,
+            toRef: toEntity.ref,
+            toLabel: toEntity.label,
+            bond: preset.bond,
+            temperature: preset.temperature ?? settings.EmptyText,
+            visibility: presetVisibility,
+            pinned: presetPinned,
+            knowers: [fromKnower],
+          });
+          if (Array.isArray(preset.facets)) {
+            for (const facet of preset.facets) {
+              this.#worldState.createFacet(campaignId, savedRoot.id, {
+                kind: facet.kind,
+                text: facet.text,
+                strength: facet.strength ?? RelationshipFacetStrength.Steady,
+                visibility: facet.visibility ?? WorldStateVisibility.Hidden,
+                pinned: facet.pinned === undefined ? presetPinned : facet.pinned,
+                knowers: [fromKnower],
+              });
+            }
+          }
+          if (Array.isArray(preset.milestones)) {
+            for (const milestone of preset.milestones) {
+              this.#worldState.createMilestone(campaignId, savedRoot.id, {
+                summary: milestone.summary,
+                weight: milestone.weight ?? RelationshipMilestoneWeight.Core,
+                day: milestone.day ?? null,
+                sceneNumber: milestone.sceneNumber ?? null,
+                turnSeq: milestone.turnSeq ?? null,
+                visibility: milestone.visibility ?? WorldStateVisibility.Hidden,
+                pinned: milestone.pinned === undefined ? presetPinned : milestone.pinned,
+                knowers: [fromKnower],
+              });
+            }
+          }
         }
       }
 
@@ -10064,6 +10313,7 @@ export class SqliteStore {
       ),
       worldStateMigratedAt: row.world_state_migrated_at ?? null,
       worldStateLastTurnSeq: Number(row.world_state_last_turn_seq ?? SqliteStore.Settings.Zero),
+      relationshipsRestructuredAt: row.relationships_restructured_at ?? null,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
@@ -10364,41 +10614,22 @@ export class SqliteStore {
   /**
    * @param {{id: string, name: string}} character
    * @param {string} kind
-   * @param {string | null} aboutName
-   * @param {string | null} aboutCharacterId
    * @returns {string | null}
    * @throws {Error}
    */
-  #slotTakenMessage(character, kind, aboutName, aboutCharacterId) {
+  #slotTakenMessage(character, kind) {
     if (!CardEntryRules.Settings.SingleSlotKinds.includes(kind)) {
       return null;
     }
     const currentRows = this.#db.prepare(
-      `SELECT about_name, about_character_id FROM card_entries
+      `SELECT id FROM card_entries
        WHERE character_id = ? AND kind = ? AND state = ?
        ORDER BY position ASC`,
     ).all(character.id, kind, EntryState.Current);
     if (kind === EntryKind.Status) {
-      return currentRows.length > 0 ? SqliteStore.Settings.EntryMessages.statusTaken(character.name) : null;
-    }
-    const linkedIds = [aboutCharacterId, ...currentRows.map((row) => row.about_character_id)]
-      .filter((linkedId) => linkedId !== null);
-    const linkedById = new Map(this.#db.prepare(
-      'SELECT id, name, slug, aliases_json FROM characters WHERE id IN (SELECT value FROM json_each(?))',
-    ).all(JSON.stringify(linkedIds)).map((linkedRow) => [
-      linkedRow.id,
-      { name: linkedRow.name, slug: linkedRow.slug, aliases: JSON.parse(linkedRow.aliases_json) },
-    ]));
-    const candidate = { aboutName, aboutCharacterId, linked: linkedById.get(aboutCharacterId) ?? null };
-    for (const row of currentRows) {
-      const existing = {
-        aboutName: row.about_name,
-        aboutCharacterId: row.about_character_id,
-        linked: linkedById.get(row.about_character_id) ?? null,
-      };
-      if (CardEntryRules.samePerson(candidate, existing)) {
-        return SqliteStore.Settings.EntryMessages.relationshipTaken(character.name, row.about_name);
-      }
+      return currentRows.length > SqliteStore.Settings.Zero
+        ? SqliteStore.Settings.EntryMessages.statusTaken(character.name)
+        : null;
     }
     return null;
   }
@@ -10652,35 +10883,268 @@ export class SqliteStore {
   }
 
   /**
+   * @param {string} action
+   * @returns {boolean}
+   */
+  #isRelationshipProposalAction(action) {
+    return SqliteStore.Settings.RelationshipProposalActions.includes(action);
+  }
+
+  /**
+   * @param {unknown} rawPayload
+   * @returns {Record<string, unknown> | null}
+   * @throws {SyntaxError}
+   */
+  #parseProposalPayload(rawPayload) {
+    if (typeof rawPayload !== SqliteStore.Settings.StringType) {
+      return null;
+    }
+    const parsed = JSON.parse(rawPayload);
+    return CharacterCard.isPlainObject(parsed) ? parsed : null;
+  }
+
+  /**
    * @param {Record<string, unknown>} row
-   * @returns {{refusal: string | null, character: object | null, aboutCharacterId: string | null, target: object | null}}
+   * @param {{allowPendingSiblingRoot?: boolean}} [options]
+   * @returns {{refusal: string | null, character: object | null, aboutCharacterId: string | null, target: object | null, targetRelationship: object | null, targetFacet: object | null, payload: Record<string, unknown> | null}}
    * @throws {Error}
    */
-  #readBrainProposalFit(row) {
+  #readBrainProposalFit(row, options = {}) {
+    const { allowPendingSiblingRoot = false } = options;
+    const settings = SqliteStore.Settings;
+    const messages = settings.BrainMessages;
+    if (this.#isRelationshipProposalAction(row.action)) {
+      const character = this.getCharacter(row.campaign_id, row.character_id);
+      const payload = this.#parseProposalPayload(row.payload_json);
+      if (character === null || payload === null) {
+        return {
+          refusal: messages.InvalidRelationshipPayload,
+          character,
+          aboutCharacterId: null,
+          target: null,
+          targetRelationship: null,
+          targetFacet: null,
+          payload,
+        };
+      }
+      if (row.action === ProposalAction.RelFacetUpdate || row.action === ProposalAction.RelFacetFade) {
+        const facetLookup = payload.facetId ?? payload.facetCode;
+        const targetFacet = typeof facetLookup === SqliteStore.Settings.StringType && facetLookup.trim().length > SqliteStore.Settings.Zero
+          ? this.#worldState.getFacet(row.campaign_id, facetLookup)
+          : null;
+        if (targetFacet === null) {
+          return {
+            refusal: messages.FacetMissing,
+            character,
+            aboutCharacterId: null,
+            target: null,
+            targetRelationship: null,
+            targetFacet: null,
+            payload,
+          };
+        }
+        const parentRel = this.#worldState.getRelationship(row.campaign_id, targetFacet.relationshipId);
+        if (
+          parentRel === null ||
+          parentRel.fromKind !== EntityRefKind.Character ||
+          parentRel.fromRef !== character.id
+        ) {
+          return {
+            refusal: messages.FacetMissing,
+            character,
+            aboutCharacterId: null,
+            target: null,
+            targetRelationship: null,
+            targetFacet: null,
+            payload,
+          };
+        }
+        if (targetFacet.pinned) {
+          return {
+            refusal: messages.FacetPinned,
+            character,
+            aboutCharacterId: null,
+            target: null,
+            targetRelationship: parentRel,
+            targetFacet,
+            payload,
+          };
+        }
+        if (row.action === ProposalAction.RelFacetFade && targetFacet.status === RelationshipFacetStatus.Faded) {
+          return {
+            refusal: messages.FacetAlreadyFaded,
+            character,
+            aboutCharacterId: null,
+            target: null,
+            targetRelationship: parentRel,
+            targetFacet,
+            payload,
+          };
+        }
+        return {
+          refusal: null,
+          character,
+          aboutCharacterId: null,
+          target: null,
+          targetRelationship: parentRel,
+          targetFacet,
+          payload,
+        };
+      }
+
+      let targetRelationship = null;
+      if (
+        typeof payload.relationshipId === SqliteStore.Settings.StringType &&
+        payload.relationshipId.trim().length > SqliteStore.Settings.Zero
+      ) {
+        targetRelationship = this.#worldState.getRelationship(row.campaign_id, payload.relationshipId);
+      } else if (
+        typeof payload.toKind === SqliteStore.Settings.StringType &&
+        typeof payload.toRef === SqliteStore.Settings.StringType &&
+        payload.toRef.trim().length > SqliteStore.Settings.Zero
+      ) {
+        targetRelationship = this.#worldState.getRelationshipByPair(
+          row.campaign_id,
+          EntityRefKind.Character,
+          character.id,
+          payload.toKind,
+          payload.toRef,
+        );
+      }
+      if (
+        targetRelationship !== null &&
+        (targetRelationship.fromKind !== EntityRefKind.Character || targetRelationship.fromRef !== character.id)
+      ) {
+        targetRelationship = null;
+      }
+
+      if (row.action === ProposalAction.RelRoot) {
+        if (targetRelationship !== null && targetRelationship.pinned) {
+          return {
+            refusal: messages.RelationshipPinned,
+            character,
+            aboutCharacterId: null,
+            target: null,
+            targetRelationship,
+            targetFacet: null,
+            payload,
+          };
+        }
+        if (
+          targetRelationship === null &&
+          (typeof payload.toKind !== SqliteStore.Settings.StringType ||
+            typeof payload.toRef !== SqliteStore.Settings.StringType ||
+            typeof payload.toLabel !== SqliteStore.Settings.StringType)
+        ) {
+          return {
+            refusal: messages.InvalidRelationshipPayload,
+            character,
+            aboutCharacterId: null,
+            target: null,
+            targetRelationship: null,
+            targetFacet: null,
+            payload,
+          };
+        }
+        return {
+          refusal: null,
+          character,
+          aboutCharacterId: null,
+          target: null,
+          targetRelationship,
+          targetFacet: null,
+          payload,
+        };
+      }
+
+      if (targetRelationship === null) {
+        if (
+          allowPendingSiblingRoot &&
+          (row.action === ProposalAction.RelFacetAdd || row.action === ProposalAction.RelMilestone) &&
+          typeof payload.toKind === settings.StringType &&
+          payload.toKind.trim().length > settings.Zero &&
+          typeof payload.toRef === settings.StringType &&
+          payload.toRef.trim().length > settings.Zero
+        ) {
+          const siblingRoots = this.#db.prepare(settings.SelectPendingSiblingRootsSql).all(
+            row.campaign_id,
+            row.character_id,
+            ProposalState.Pending,
+            ProposalAction.RelRoot,
+          );
+          const hasMatchingSiblingRoot = siblingRoots.some((siblingRow) => {
+            const siblingPayload = this.#parseProposalPayload(siblingRow.payload_json);
+            return (
+              siblingPayload !== null &&
+              siblingPayload.toKind === payload.toKind &&
+              siblingPayload.toRef === payload.toRef &&
+              typeof siblingPayload.toLabel === settings.StringType &&
+              siblingPayload.toLabel.trim().length > settings.Zero
+            );
+          });
+          if (hasMatchingSiblingRoot) {
+            return {
+              refusal: null,
+              character,
+              aboutCharacterId: null,
+              target: null,
+              targetRelationship: null,
+              targetFacet: null,
+              payload,
+            };
+          }
+        }
+        return {
+          refusal: messages.RelationshipMissing,
+          character,
+          aboutCharacterId: null,
+          target: null,
+          targetRelationship: null,
+          targetFacet: null,
+          payload,
+        };
+      }
+      return {
+        refusal: null,
+        character,
+        aboutCharacterId: null,
+        target: null,
+        targetRelationship,
+        targetFacet: null,
+        payload,
+      };
+    }
+
     if (row.action === ProposalAction.Add) {
       const character = this.getCharacter(row.campaign_id, row.character_id);
       const aboutCharacterId = row.about_name === null
         ? null
         : this.#findLinkedCharacterId(row.campaign_id, row.about_name);
       return {
-        refusal: this.#slotTakenMessage(character, row.kind, row.about_name, aboutCharacterId),
+        refusal: this.#slotTakenMessage(character, row.kind),
         character,
         aboutCharacterId,
         target: null,
+        targetRelationship: null,
+        targetFacet: null,
+        payload: null,
       };
     }
     if (row.action === ProposalAction.Field) {
       const character = this.getCharacter(row.campaign_id, row.character_id);
       const fieldRefusal = row.field === CharacterCard.Field.HiddenFeatures
-        ? SqliteStore.Settings.BrainMessages.ProtectedField
+        ? messages.ProtectedField
         : character.card[row.field].length > SqliteStore.Settings.Zero
-          ? SqliteStore.Settings.BrainMessages.FieldFilled
+          ? messages.FieldFilled
           : null;
       return {
         refusal: fieldRefusal,
         character,
         aboutCharacterId: null,
         target: null,
+        targetRelationship: null,
+        targetFacet: null,
+        payload: null,
       };
     }
     const target = this.#db.prepare(
@@ -10688,11 +11152,14 @@ export class SqliteStore {
     ).get(row.entry_id, row.character_id);
     return {
       refusal: target === undefined || target.state !== EntryState.Current
-        ? SqliteStore.Settings.BrainMessages.EntryChanged
+        ? messages.EntryChanged
         : null,
       character: null,
       aboutCharacterId: null,
       target: target ?? null,
+      targetRelationship: null,
+      targetFacet: null,
+      payload: null,
     };
   }
 
@@ -10700,16 +11167,127 @@ export class SqliteStore {
    * @param {Record<string, unknown>} row
    * @param {string | null} text
    * @param {string} now
-   * @returns {{refusal: string | null, entryId: string | null}}
+   * @param {{bond?: string | null, temperature?: string | null}} [rootEdits]
+   * @returns {{refusal: string | null, entryId: string | null, relationshipId: string | null}}
    * @throws {Error}
    */
-  #applyBrainProposal(row, text, now) {
-    const { refusal, character, aboutCharacterId, target } = this.#readBrainProposalFit(row);
+  #applyBrainProposal(row, text, now, { bond = null, temperature = null } = {}) {
+    const {
+      refusal,
+      character,
+      aboutCharacterId,
+      target,
+      targetRelationship,
+      targetFacet,
+      payload,
+    } = this.#readBrainProposalFit(row);
     if (refusal !== null) {
-      return { refusal, entryId: null };
+      return { refusal, entryId: null, relationshipId: null };
     }
     let entryId = null;
-    if (row.action === ProposalAction.Add) {
+    let relationshipId = null;
+    if (this.#isRelationshipProposalAction(row.action)) {
+      const fromKnower = Object.freeze({
+        knowerKind: EntityRefKind.Character,
+        knowerRef: character.id,
+        knowerLabel: character.name,
+      });
+      if (row.action === ProposalAction.RelRoot) {
+        const nextBond = bond !== null
+          ? bond
+          : (typeof payload.bond === SqliteStore.Settings.StringType
+            ? payload.bond
+            : (targetRelationship !== null ? targetRelationship.bond : text));
+        const nextTemperature = temperature !== null
+          ? temperature
+          : (typeof payload.temperature === SqliteStore.Settings.StringType
+            ? payload.temperature
+            : (targetRelationship !== null ? targetRelationship.temperature : SqliteStore.Settings.EmptyText));
+        const upsertInput = {
+          fromKind: EntityRefKind.Character,
+          fromRef: character.id,
+          fromLabel: character.name,
+          toKind: targetRelationship !== null ? targetRelationship.toKind : payload.toKind,
+          toRef: targetRelationship !== null ? targetRelationship.toRef : payload.toRef,
+          toLabel: targetRelationship !== null ? targetRelationship.toLabel : payload.toLabel,
+          bond: nextBond,
+          temperature: nextTemperature,
+          visibility: targetRelationship !== null
+            ? (payload.visibility ?? targetRelationship.visibility)
+            : (payload.visibility ?? WorldStateVisibility.Hidden),
+          needsReview: false,
+          roundCharacterId: row.round_character_id,
+          respectPinned: true,
+        };
+        if (targetRelationship === null) {
+          upsertInput.knowers = [fromKnower];
+        }
+        const savedRel = this.#worldState.upsertRelationship(row.campaign_id, upsertInput);
+        relationshipId = savedRel.id;
+      } else if (row.action === ProposalAction.RelFacetAdd) {
+        const facetText = text ?? payload.text;
+        this.#worldState.createFacet(row.campaign_id, targetRelationship.id, {
+          kind: payload.facetKind,
+          text: facetText,
+          strength: payload.strength ?? RelationshipFacetStrength.Steady,
+          visibility: payload.visibility ?? WorldStateVisibility.Hidden,
+          knowers: [fromKnower],
+          needsReview: false,
+          roundCharacterId: row.round_character_id,
+        });
+        relationshipId = targetRelationship.id;
+      } else if (row.action === ProposalAction.RelFacetUpdate) {
+        const facetPatch = {
+          text: text ?? payload.text ?? targetFacet.text,
+          needsReview: false,
+          roundCharacterId: row.round_character_id,
+          respectPinned: true,
+        };
+        if (payload.strength !== undefined) {
+          facetPatch.strength = payload.strength;
+        }
+        if (payload.visibility !== undefined) {
+          facetPatch.visibility = payload.visibility;
+        }
+        if (payload.kind !== undefined) {
+          facetPatch.kind = payload.kind;
+        }
+        this.#worldState.updateFacet(row.campaign_id, targetFacet.id, facetPatch);
+        relationshipId = targetFacet.relationshipId;
+      } else if (row.action === ProposalAction.RelFacetFade) {
+        this.#worldState.fadeFacet(row.campaign_id, targetFacet.id, {
+          roundCharacterId: row.round_character_id,
+          respectPinned: true,
+          needsReview: false,
+        });
+        relationshipId = targetFacet.relationshipId;
+      } else if (row.action === ProposalAction.RelMilestone) {
+        let resolvedFacetId = null;
+        const rawFacetLookup = payload.facetId ?? payload.facetCode;
+        if (
+          typeof rawFacetLookup === SqliteStore.Settings.StringType &&
+          rawFacetLookup.trim().length > SqliteStore.Settings.Zero
+        ) {
+          const foundFacet = this.#worldState.getFacet(row.campaign_id, rawFacetLookup);
+          if (foundFacet !== null && foundFacet.relationshipId === targetRelationship.id) {
+            resolvedFacetId = foundFacet.id;
+          }
+        }
+        this.#worldState.createMilestone(row.campaign_id, targetRelationship.id, {
+          summary: text ?? payload.summary,
+          weight: payload.weight ?? RelationshipMilestoneWeight.Notable,
+          facetId: resolvedFacetId,
+          day: payload.day ?? null,
+          sceneNumber: payload.sceneNumber ?? null,
+          turnSeq: payload.turnSeq ?? null,
+          visibility: payload.visibility ?? WorldStateVisibility.Hidden,
+          knowers: [fromKnower],
+          needsReview: false,
+          roundCharacterId: row.round_character_id,
+        });
+        relationshipId = targetRelationship.id;
+      }
+    } else if (row.action === ProposalAction.Add) {
       const cleanText = CardEntryRules.checkText(text);
       const cleanAboutName = CardEntryRules.checkAbout(row.kind, row.about_name);
       const resolvedAboutCharacterId = cleanAboutName === null
@@ -10771,7 +11349,7 @@ export class SqliteStore {
       now,
       row.id,
     );
-    return { refusal: null, entryId };
+    return { refusal: null, entryId, relationshipId };
   }
 
   /**
@@ -10795,7 +11373,7 @@ export class SqliteStore {
 
   /**
    * @param {Record<string, unknown>} row
-   * @returns {{id: string, characterId: string, action: string, kind: string | null, aboutName: string | null, field: string | null, text: string | null, entryId: string | null, state: string, decidedAt: string | null}}
+   * @returns {{id: string, characterId: string, action: string, kind: string | null, aboutName: string | null, field: string | null, text: string | null, payload: Record<string, unknown> | null, entryId: string | null, state: string, decidedAt: string | null}}
    */
   #mapBrainProposal(row) {
     return {
@@ -10806,6 +11384,7 @@ export class SqliteStore {
       aboutName: row.about_name,
       field: row.field,
       text: row.text,
+      payload: this.#parseProposalPayload(row.payload_json),
       entryId: row.entry_id,
       state: row.state,
       decidedAt: row.decided_at,

@@ -3,10 +3,16 @@ import { ScribeText } from '../scribe/ScribeText.mjs';
 import { CardEntryRules } from './CardEntryRules.mjs';
 import { CharacterCard } from './CharacterCard.mjs';
 import { PlainObjectCheck } from './PlainObjectCheck.mjs';
+import { WorldStateStore } from './WorldStateStore.mjs';
 import { WorldTemplate } from './WorldTemplate.mjs';
 import { AvatarToken } from './enums/AvatarToken.mjs';
 import { CharacterTemplateRole } from './enums/CharacterTemplateRole.mjs';
 import { CharacterTier } from './enums/CharacterTier.mjs';
+import { EntryKind } from './enums/EntryKind.mjs';
+import { RelationshipFacetKind } from './enums/RelationshipFacetKind.mjs';
+import { RelationshipFacetStrength } from './enums/RelationshipFacetStrength.mjs';
+import { RelationshipMilestoneWeight } from './enums/RelationshipMilestoneWeight.mjs';
+import { WorldStateVisibility } from './enums/WorldStateVisibility.mjs';
 
 export class CharacterTemplate {
   static Settings = Object.freeze({
@@ -26,6 +32,7 @@ export class CharacterTemplate {
     EmptyText: '',
     StringType: 'string',
     BooleanType: 'boolean',
+    NumberType: 'number',
     NfkdForm: 'NFKD',
     CombiningMarksPattern: /[\u0300-\u036f]/g,
     SlugStripPattern: /[^a-z0-9]+/g,
@@ -58,10 +65,30 @@ export class CharacterTemplate {
       'card',
       'knowledgeDomains',
       'lorebookEntries',
+      'presetRelationships',
       'avatarToken',
       'avatarInitials',
     ]),
     AllowedLorebookEntryKeys: Object.freeze(['kind', 'about', 'text']),
+    AllowedPresetRelationshipKeys: Object.freeze([
+      'toLabel',
+      'bond',
+      'temperature',
+      'visibility',
+      'pinned',
+      'facets',
+      'milestones',
+    ]),
+    AllowedPresetFacetKeys: Object.freeze(['kind', 'text', 'strength', 'visibility', 'pinned']),
+    AllowedPresetMilestoneKeys: Object.freeze([
+      'summary',
+      'weight',
+      'day',
+      'sceneNumber',
+      'turnSeq',
+      'visibility',
+      'pinned',
+    ]),
     AllowedValidateOptionsKeys: Object.freeze(['partial', 'existingRole']),
     Fields: Object.freeze({
       Template: 'characterTemplate',
@@ -72,12 +99,41 @@ export class CharacterTemplate {
       Card: 'card',
       KnowledgeDomains: 'knowledgeDomains',
       LorebookEntry: 'lorebookEntries[]',
+      PresetRelationship: 'presetRelationships[]',
+      PresetToLabel: 'presetRelationships[].toLabel',
+      PresetBond: 'presetRelationships[].bond',
+      PresetTemperature: 'presetRelationships[].temperature',
+      PresetVisibility: 'presetRelationships[].visibility',
+      PresetPinned: 'presetRelationships[].pinned',
+      PresetFacets: 'presetRelationships[].facets',
+      PresetFacet: 'presetRelationships[].facets[]',
+      PresetFacetKind: 'presetRelationships[].facets[].kind',
+      PresetFacetText: 'presetRelationships[].facets[].text',
+      PresetFacetStrength: 'presetRelationships[].facets[].strength',
+      PresetFacetVisibility: 'presetRelationships[].facets[].visibility',
+      PresetFacetPinned: 'presetRelationships[].facets[].pinned',
+      PresetMilestones: 'presetRelationships[].milestones',
+      PresetMilestone: 'presetRelationships[].milestones[]',
+      PresetMilestoneSummary: 'presetRelationships[].milestones[].summary',
+      PresetMilestoneWeight: 'presetRelationships[].milestones[].weight',
+      PresetMilestoneDay: 'presetRelationships[].milestones[].day',
+      PresetMilestoneSceneNumber: 'presetRelationships[].milestones[].sceneNumber',
+      PresetMilestoneTurnSeq: 'presetRelationships[].milestones[].turnSeq',
+      PresetMilestoneVisibility: 'presetRelationships[].milestones[].visibility',
+      PresetMilestonePinned: 'presetRelationships[].milestones[].pinned',
       AvatarInitials: 'avatarInitials',
     }),
     Messages: Object.freeze({
       RemovedLegacyPrefix: 'Unsupported character template field: ',
       PartialNotBoolean: 'partial must be a boolean.',
       MustBeString: ' must be a string.',
+      MustBeBoolean: ' must be a boolean.',
+      MustBeArray: ' must be an array.',
+      MustBePlainObject: ' must be a plain object.',
+      MustBeNumberOrNull: ' must be an integer or null.',
+      MustBeIntegerAtLeastPrefix: ' must be an integer >= ',
+      UnknownFieldPrefix: 'Unsupported ',
+      UnknownFieldMid: ' field: ',
       MustBeWellFormed: ' must be well-formed text.',
       ForbiddenSingleLine: ' must not contain <, >, or control characters.',
       LengthRangePrefix: ' must be ',
@@ -92,6 +148,8 @@ export class CharacterTemplate {
       LorebookArray: 'lorebookEntries must be an array.',
       LorebookMaxPrefix: 'lorebookEntries must contain at most ',
       LorebookUnknownKind: 'lorebookEntries[].kind is not a supported character entry kind.',
+      PresetRelationshipsArray: 'presetRelationships must be an array.',
+      UnsupportedSymbolKeysSuffix: ' must not contain symbol keys.',
     }),
   });
 
@@ -299,6 +357,7 @@ export class CharacterTemplate {
         : WorldTemplate.normalizeKnowledgeDomains(raw.knowledgeDomains, fields.KnowledgeDomains);
     }
 
+    const convertedPresets = [];
     if (!partial || raw.lorebookEntries !== undefined) {
       const rawLorebook = raw.lorebookEntries === undefined ? [] : raw.lorebookEntries;
       if (!Array.isArray(rawLorebook)) {
@@ -312,6 +371,26 @@ export class CharacterTemplate {
       const normalizedLorebook = [];
       for (const rawEntry of rawLorebook) {
         PlainObjectCheck.assert(rawEntry, fields.LorebookEntry, settings.AllowedLorebookEntryKeys);
+        if (rawEntry.kind === EntryKind.Relationship) {
+          if (typeof rawEntry.about !== settings.StringType) {
+            throw new TypeError(CardEntryRules.Settings.Messages.notString(CardEntryRules.Settings.AboutField));
+          }
+          const aboutProblem = CardEntryRules.findAboutProblem(rawEntry.about);
+          if (aboutProblem !== null) {
+            throw new RangeError(aboutProblem);
+          }
+          const bond = CardEntryRules.checkText(rawEntry.text);
+          convertedPresets.push(Object.freeze({
+            toLabel: rawEntry.about.trim(),
+            bond,
+            temperature: settings.EmptyText,
+            visibility: WorldStateVisibility.Hidden,
+            pinned: true,
+            facets: Object.freeze([]),
+            milestones: Object.freeze([]),
+          }));
+          continue;
+        }
         if (!settings.RoundKindSet.has(rawEntry.kind)) {
           throw new RangeError(messages.LorebookUnknownKind);
         }
@@ -320,6 +399,12 @@ export class CharacterTemplate {
         normalizedLorebook.push(Object.freeze({ kind: rawEntry.kind, about, text }));
       }
       result.lorebookEntries = Object.freeze(normalizedLorebook);
+    }
+
+    if (!partial || raw.presetRelationships !== undefined || convertedPresets.length > settings.Zero) {
+      const rawPresets = raw.presetRelationships === undefined ? [] : raw.presetRelationships;
+      const validatedPresets = CharacterTemplate.validatePresetRelationships(rawPresets);
+      result.presetRelationships = Object.freeze([...validatedPresets, ...convertedPresets]);
     }
 
     if (!partial) {
@@ -353,6 +438,222 @@ export class CharacterTemplate {
     }
 
     return Object.freeze(result);
+  }
+
+  /**
+   * @param {unknown} raw
+   * @returns {ReadonlyArray<Readonly<{toLabel: string, bond: string, temperature: string, visibility: string, pinned: boolean, facets: ReadonlyArray<Readonly<{kind: string, text: string, strength: string, visibility: string, pinned: boolean}>>, milestones: ReadonlyArray<Readonly<{summary: string, weight: string, day: number | null, sceneNumber: number | null, turnSeq: number | null, visibility: string, pinned: boolean}>>}>>}
+   * @throws {TypeError | RangeError}
+   */
+  static validatePresetRelationships(raw) {
+    const settings = CharacterTemplate.Settings;
+    const fields = settings.Fields;
+    const messages = settings.Messages;
+    const wsLimits = WorldStateStore.Settings;
+    if (!Array.isArray(raw)) {
+      throw new TypeError(messages.PresetRelationshipsArray);
+    }
+
+    const normalized = [];
+    for (const rawPreset of raw) {
+      CharacterTemplate.#assertPresetPlainObject(
+        rawPreset,
+        fields.PresetRelationship,
+        settings.AllowedPresetRelationshipKeys,
+      );
+      const toLabel = CharacterTemplate.#validateSingleLineText(
+        rawPreset.toLabel,
+        fields.PresetToLabel,
+        wsLimits.MaxLabelLength,
+      );
+      const bond = CharacterTemplate.#validateSingleLineText(
+        rawPreset.bond,
+        fields.PresetBond,
+        wsLimits.MaxBondLength,
+      );
+
+      let temperature = settings.EmptyText;
+      if (rawPreset.temperature !== undefined) {
+        if (typeof rawPreset.temperature !== settings.StringType) {
+          throw new TypeError(`${fields.PresetTemperature}${messages.MustBeString}`);
+        }
+        if (rawPreset.temperature.trim().length > settings.Zero) {
+          temperature = CharacterTemplate.#validateSingleLineText(
+            rawPreset.temperature,
+            fields.PresetTemperature,
+            wsLimits.MaxTemperatureLength,
+          );
+        }
+      }
+
+      const visibility = rawPreset.visibility === undefined ? WorldStateVisibility.Hidden : rawPreset.visibility;
+      if (typeof visibility !== settings.StringType) {
+        throw new TypeError(`${fields.PresetVisibility}${messages.MustBeString}`);
+      }
+      WorldStateVisibility.label(visibility);
+
+      const pinned = rawPreset.pinned === undefined ? true : rawPreset.pinned;
+      if (typeof pinned !== settings.BooleanType) {
+        throw new TypeError(`${fields.PresetPinned}${messages.MustBeBoolean}`);
+      }
+
+      const rawFacets = rawPreset.facets === undefined ? [] : rawPreset.facets;
+      if (!Array.isArray(rawFacets)) {
+        throw new TypeError(`${fields.PresetFacets}${messages.MustBeArray}`);
+      }
+      const normalizedFacets = [];
+      for (const rawFacet of rawFacets) {
+        CharacterTemplate.#assertPresetPlainObject(
+          rawFacet,
+          fields.PresetFacet,
+          settings.AllowedPresetFacetKeys,
+        );
+        if (typeof rawFacet.kind !== settings.StringType) {
+          throw new TypeError(`${fields.PresetFacetKind}${messages.MustBeString}`);
+        }
+        RelationshipFacetKind.label(rawFacet.kind);
+        const facetText = CharacterTemplate.#validateSingleLineText(
+          rawFacet.text,
+          fields.PresetFacetText,
+          wsLimits.MaxFacetTextLength,
+        );
+        const facetStrength = rawFacet.strength === undefined ? RelationshipFacetStrength.Steady : rawFacet.strength;
+        if (typeof facetStrength !== settings.StringType) {
+          throw new TypeError(`${fields.PresetFacetStrength}${messages.MustBeString}`);
+        }
+        RelationshipFacetStrength.label(facetStrength);
+        const facetVisibility = rawFacet.visibility === undefined ? WorldStateVisibility.Hidden : rawFacet.visibility;
+        if (typeof facetVisibility !== settings.StringType) {
+          throw new TypeError(`${fields.PresetFacetVisibility}${messages.MustBeString}`);
+        }
+        WorldStateVisibility.label(facetVisibility);
+        const facetPinned = rawFacet.pinned === undefined ? pinned : rawFacet.pinned;
+        if (typeof facetPinned !== settings.BooleanType) {
+          throw new TypeError(`${fields.PresetFacetPinned}${messages.MustBeBoolean}`);
+        }
+        normalizedFacets.push(Object.freeze({
+          kind: rawFacet.kind,
+          text: facetText,
+          strength: facetStrength,
+          visibility: facetVisibility,
+          pinned: facetPinned,
+        }));
+      }
+
+      const rawMilestones = rawPreset.milestones === undefined ? [] : rawPreset.milestones;
+      if (!Array.isArray(rawMilestones)) {
+        throw new TypeError(`${fields.PresetMilestones}${messages.MustBeArray}`);
+      }
+      const normalizedMilestones = [];
+      for (const rawMilestone of rawMilestones) {
+        CharacterTemplate.#assertPresetPlainObject(
+          rawMilestone,
+          fields.PresetMilestone,
+          settings.AllowedPresetMilestoneKeys,
+        );
+        const summary = CharacterTemplate.#validateSingleLineText(
+          rawMilestone.summary,
+          fields.PresetMilestoneSummary,
+          wsLimits.MaxMilestoneSummaryLength,
+        );
+        const weight = rawMilestone.weight === undefined ? RelationshipMilestoneWeight.Core : rawMilestone.weight;
+        if (typeof weight !== settings.StringType) {
+          throw new TypeError(`${fields.PresetMilestoneWeight}${messages.MustBeString}`);
+        }
+        RelationshipMilestoneWeight.label(weight);
+        const day = CharacterTemplate.#validatePresetOptionalInteger(
+          rawMilestone.day,
+          fields.PresetMilestoneDay,
+          settings.One,
+        );
+        const sceneNumber = CharacterTemplate.#validatePresetOptionalInteger(
+          rawMilestone.sceneNumber,
+          fields.PresetMilestoneSceneNumber,
+          settings.One,
+        );
+        const turnSeq = CharacterTemplate.#validatePresetOptionalInteger(
+          rawMilestone.turnSeq,
+          fields.PresetMilestoneTurnSeq,
+          settings.Zero,
+        );
+        const milestoneVisibility = rawMilestone.visibility === undefined
+          ? WorldStateVisibility.Hidden
+          : rawMilestone.visibility;
+        if (typeof milestoneVisibility !== settings.StringType) {
+          throw new TypeError(`${fields.PresetMilestoneVisibility}${messages.MustBeString}`);
+        }
+        WorldStateVisibility.label(milestoneVisibility);
+        const milestonePinned = rawMilestone.pinned === undefined ? pinned : rawMilestone.pinned;
+        if (typeof milestonePinned !== settings.BooleanType) {
+          throw new TypeError(`${fields.PresetMilestonePinned}${messages.MustBeBoolean}`);
+        }
+        normalizedMilestones.push(Object.freeze({
+          summary,
+          weight,
+          day,
+          sceneNumber,
+          turnSeq,
+          visibility: milestoneVisibility,
+          pinned: milestonePinned,
+        }));
+      }
+
+      normalized.push(Object.freeze({
+        toLabel,
+        bond,
+        temperature,
+        visibility,
+        pinned,
+        facets: Object.freeze(normalizedFacets),
+        milestones: Object.freeze(normalizedMilestones),
+      }));
+    }
+    return Object.freeze(normalized);
+  }
+
+  /**
+   * @param {unknown} value
+   * @param {string} label
+   * @param {ReadonlyArray<string>} allowedKeys
+   * @returns {void}
+   * @throws {TypeError}
+   */
+  static #assertPresetPlainObject(value, label, allowedKeys) {
+    const settings = CharacterTemplate.Settings;
+    const messages = settings.Messages;
+    if (!CharacterCard.isPlainObject(value)) {
+      throw new TypeError(`${label}${messages.MustBePlainObject}`);
+    }
+    if (Object.getOwnPropertySymbols(value).length > settings.Zero) {
+      throw new TypeError(`${label}${messages.UnsupportedSymbolKeysSuffix}`);
+    }
+    for (const key of Object.keys(value)) {
+      if (!allowedKeys.includes(key)) {
+        throw new TypeError(`${messages.UnknownFieldPrefix}${label}${messages.UnknownFieldMid}${key}`);
+      }
+    }
+  }
+
+  /**
+   * @param {unknown} value
+   * @param {string} fieldName
+   * @param {number} minValue
+   * @returns {number | null}
+   * @throws {TypeError | RangeError}
+   */
+  static #validatePresetOptionalInteger(value, fieldName, minValue) {
+    const settings = CharacterTemplate.Settings;
+    const messages = settings.Messages;
+    if (value === undefined || value === null) {
+      return null;
+    }
+    if (typeof value !== settings.NumberType) {
+      throw new TypeError(`${fieldName}${messages.MustBeNumberOrNull}`);
+    }
+    if (!Number.isInteger(value) || value < minValue) {
+      throw new RangeError(`${fieldName}${messages.MustBeIntegerAtLeastPrefix}${minValue}.`);
+    }
+    return value;
   }
 
   /**

@@ -13,11 +13,13 @@ import { CardEntryRules } from '../store/CardEntryRules.mjs';
 import { ConflictError } from '../store/ConflictError.mjs';
 import { CharacterTier } from '../store/enums/CharacterTier.mjs';
 import { CoverageReason } from '../store/enums/CoverageReason.mjs';
+import { EntityRefKind } from '../store/enums/EntityRefKind.mjs';
 import { EntryKind } from '../store/enums/EntryKind.mjs';
 import { RefusalPolicy } from '../store/enums/RefusalPolicy.mjs';
 import { RoundState } from '../store/enums/RoundState.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
 import { SqliteStore } from '../store/SqliteStore.mjs';
+import { WorldStateStore } from '../store/WorldStateStore.mjs';
 import { BrainRoundAnswer } from './BrainRoundAnswer.mjs';
 import { BrainRoundEvent } from './BrainRoundEvent.mjs';
 import { BrainRoundRequest } from './BrainRoundRequest.mjs';
@@ -661,8 +663,7 @@ export class BrainRoundService {
             const aboutIds = new Set();
             const unlinkedNames = [];
             for (const entry of entries.filter((candidate) => (
-              candidate.kind === EntryKind.Relationship
-              || (candidate.kind === EntryKind.Knowledge && candidate.aboutName !== null)
+              candidate.kind === EntryKind.Knowledge && candidate.aboutName !== null
             ))) {
               const linked = entry.aboutCharacterId === null ? CardEntryRules.findLinked(cast, entry.aboutName) : null;
               const aboutId = linked === null ? entry.aboutCharacterId : linked.id;
@@ -670,6 +671,18 @@ export class BrainRoundService {
                 unlinkedNames.push(entry.aboutName);
               } else {
                 aboutIds.add(aboutId);
+              }
+            }
+            const outgoingRelationships = this.#store.worldState.listRelationships(campaignId, {
+              fromKind: EntityRefKind.Character,
+              fromRef: characterId,
+              pageSize: WorldStateStore.Settings.MaxPageSize,
+            }).relationships;
+            for (const relationship of outgoingRelationships) {
+              if (relationship.toKind === EntityRefKind.Character && memberById.has(relationship.toRef)) {
+                aboutIds.add(relationship.toRef);
+              } else {
+                unlinkedNames.push(relationship.toLabel);
               }
             }
             const presentSubjectIds = members

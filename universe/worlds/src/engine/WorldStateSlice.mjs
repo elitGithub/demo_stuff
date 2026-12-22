@@ -27,6 +27,7 @@ export class WorldStateSlice {
     StorageHolderTag: ' (storage)',
     RelationArrow: ' -> ',
     PactArrow: ' <-> ',
+    NowJoiner: ' | now: ',
     HiddenPromptSuffix: ' (hidden)',
     HiddenMarker: 'hidden',
     HiddenKnownByPrefix: 'hidden (known by: ',
@@ -560,13 +561,18 @@ export class WorldStateSlice {
     const relationsLines = [];
     for (const relationship of selection.relationships) {
       const visibilitySuffix = WorldStateSlice.#formatVisibilitySuffix(relationship, includeIds, includeHiddenTag);
+      const temperatureSuffix =
+        typeof relationship.temperature === settings.Types.String && relationship.temperature.trim().length > settings.Zero
+          ? `${settings.NowJoiner}${relationship.temperature.trim()}`
+          : settings.EmptyText;
+      const summaryText = `${relationship.bond}${temperatureSuffix}`;
       if (includeIds) {
         relationsLines.push(
-          `${settings.BulletPrefix}${relationship.code}${settings.Joiner}${relationship.fromLabel}${settings.RelationArrow}${relationship.toLabel}${settings.Joiner}${relationship.stance}${visibilitySuffix}`,
+          `${settings.BulletPrefix}${relationship.code}${settings.Joiner}${relationship.fromLabel}${settings.RelationArrow}${relationship.toLabel}${settings.Joiner}${summaryText}${visibilitySuffix}`,
         );
       } else {
         relationsLines.push(
-          `${settings.BulletPrefix}${relationship.fromLabel}${settings.RelationArrow}${relationship.toLabel}${settings.ColonSpace}${relationship.stance}${visibilitySuffix}`,
+          `${settings.BulletPrefix}${relationship.fromLabel}${settings.RelationArrow}${relationship.toLabel}${settings.ColonSpace}${summaryText}${visibilitySuffix}`,
         );
       }
     }

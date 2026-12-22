@@ -5344,8 +5344,7 @@ describe('Card entry routes and WorldsApi entry methods', () => {
       TextLength: 'text must be 1 to 500 characters.',
       TextLine: 'text must be a single line without control characters.',
       TextTag: 'text must not contain < or >.',
-      AboutRequired: 'about is required for a relationship.',
-      AboutOnly: 'about is only accepted for a relationship.',
+      AboutOnly: 'about is only accepted for knowledge.',
       UnknownKind: 'kind is not a known entry kind.',
       TextWellFormed: 'text must be well-formed text.',
       AboutWellFormed: 'about must be well-formed text.',
@@ -5353,7 +5352,6 @@ describe('Card entry routes and WorldsApi entry methods', () => {
       AboutVisible: 'about must hold visible characters.',
       AboutName: 'about must hold a name.',
       AboutLine: 'about must be a single line without control characters.',
-      RelationshipTaken: 'Lize already has a relationship entry for Gamel. Edit that one.',
       UnsupportedExtra: 'Unsupported entry field: extra',
       UnsupportedKind: 'Unsupported entry field: kind',
       UnsupportedStrange: 'Unsupported entry field: x',
@@ -5413,7 +5411,7 @@ describe('Card entry routes and WorldsApi entry methods', () => {
     RawLowSurrogateJson: '\\udc00',
     RawJsonPrefix: '{"kind":"like","text":"pepper',
     RawJsonSuffix: '"}',
-    RawAboutJsonPrefix: '{"kind":"relationship","text":"x","about":"Fro',
+    RawAboutJsonPrefix: '{"kind":"knowledge","text":"x","about":"Fro',
     LoneHead: 'ab',
     LoneTail: 'cd',
     PunctuationAbout: '.',
@@ -5593,18 +5591,18 @@ describe('Card entry routes and WorldsApi entry methods', () => {
     assert.equal(created.json.campaignId, campaignId);
     assert.equal(created.json.hasHistory, false);
 
-    const relationship = await requestEntryJson(context, ENTRY_HTTP.MethodPost, listPath, {
-      kind: EntryKind.Relationship,
+    const knowledge = await requestEntryJson(context, ENTRY_HTTP.MethodPost, listPath, {
+      kind: EntryKind.Knowledge,
       about: ENTRY_HTTP.GamelName,
       text: ENTRY_HTTP.SecondText,
     });
-    assert.equal(relationship.status, ENTRY_HTTP.Status.Created);
-    assert.equal(relationship.json.aboutName, ENTRY_HTTP.GamelName);
-    assert.notEqual(relationship.json.aboutCharacterId, null);
+    assert.equal(knowledge.status, ENTRY_HTTP.Status.Created);
+    assert.equal(knowledge.json.aboutName, ENTRY_HTTP.GamelName);
+    assert.notEqual(knowledge.json.aboutCharacterId, null);
 
     const listed = await requestEntryJson(context, ENTRY_HTTP.MethodGet, listPath);
     assert.deepEqual(Object.keys(listed.json).toSorted(), [...ENTRY_HTTP.PageKeys]);
-    assert.deepEqual(listed.json.items.map((entry) => entry.kind), [EntryKind.Relationship, EntryKind.Want]);
+    assert.deepEqual(listed.json.items.map((entry) => entry.kind), [EntryKind.Knowledge, EntryKind.Want]);
     assert.equal(listed.json.total, 2);
     const firstPage = await requestEntryJson(context, ENTRY_HTTP.MethodGet, `${listPath}${ENTRY_HTTP.LimitQuery}`);
     assert.equal(firstPage.json.items.length, 1);
@@ -5769,22 +5767,22 @@ describe('Card entry routes and WorldsApi entry methods', () => {
       { send: { kind: EntryKind.Want, text: ENTRY_HTTP.ParagraphText }, message: messages.TextLine },
       { send: { kind: EntryKind.Want, text: ENTRY_HTTP.ZeroWidthText }, message: messages.TextVisible },
       {
-        send: { kind: EntryKind.Relationship, about: ENTRY_HTTP.SeparatorText, text: ENTRY_HTTP.FirstText },
+        send: { kind: EntryKind.Knowledge, about: ENTRY_HTTP.SeparatorText, text: ENTRY_HTTP.FirstText },
         message: messages.AboutLine,
       },
       {
-        send: { kind: EntryKind.Relationship, about: ENTRY_HTTP.ZeroWidthText, text: ENTRY_HTTP.FirstText },
+        send: { kind: EntryKind.Knowledge, about: ENTRY_HTTP.ZeroWidthText, text: ENTRY_HTTP.FirstText },
         message: messages.AboutVisible,
       },
       {
-        send: { kind: EntryKind.Relationship, about: ENTRY_HTTP.PunctuationAbout, text: ENTRY_HTTP.FirstText },
+        send: { kind: EntryKind.Knowledge, about: ENTRY_HTTP.PunctuationAbout, text: ENTRY_HTTP.FirstText },
         message: messages.AboutName,
       },
       { send: { kind: EntryKind.Want, text: ENTRY_HTTP.LongText }, message: messages.TextLength },
       { send: { kind: EntryKind.Want, text: ENTRY_HTTP.LineText }, message: messages.TextLine },
       { send: { kind: EntryKind.Want, text: ENTRY_HTTP.TagText }, message: messages.TextTag },
       { send: { kind: EntryKind.Want, text: 5 }, message: messages.TextType },
-      { send: { kind: EntryKind.Relationship, text: ENTRY_HTTP.FirstText }, message: messages.AboutRequired },
+      { send: { kind: EntryKind.Relationship, text: ENTRY_HTTP.FirstText }, message: messages.UnknownKind },
       { send: { kind: EntryKind.Want, about: ENTRY_HTTP.GamelName, text: ENTRY_HTTP.FirstText }, message: messages.AboutOnly },
       { send: { text: ENTRY_HTTP.FirstText }, message: messages.UnknownKind },
       { send: { kind: ENTRY_HTTP.InjectionKind, text: ENTRY_HTTP.FirstText }, message: messages.UnknownKind },
@@ -5977,24 +5975,19 @@ describe('Card entry routes and WorldsApi entry methods', () => {
     }
   }
 
-  it('refuses a second relationship for the same person and applies the player rule over HTTP', async () => {
+  it('refuses a retired relationship kind and applies the player rule over HTTP', async () => {
     const context = await startEntryServer();
     const { campaignId, lize, gamel } = await seedEntryRoutes(context);
     const messages = ENTRY_HTTP.Messages;
     const listPath = buildEntriesPath(campaignId, lize.id);
-    await createEntry(context, campaignId, lize.id, {
-      kind: EntryKind.Relationship,
-      about: ENTRY_HTTP.GamelName,
-      text: ENTRY_HTTP.FirstText,
-    });
     assertError(
       await requestEntryJson(context, ENTRY_HTTP.MethodPost, listPath, {
         kind: EntryKind.Relationship,
         about: ENTRY_HTTP.GamelName,
         text: ENTRY_HTTP.SecondText,
       }),
-      ENTRY_HTTP.Status.Conflict,
-      messages.RelationshipTaken,
+      ENTRY_HTTP.Status.BadRequest,
+      messages.UnknownKind,
     );
     const wantEntry = await createEntry(context, campaignId, lize.id, { kind: EntryKind.Want, text: ENTRY_HTTP.FirstText });
     const likeEntry = await createEntry(context, campaignId, lize.id, { kind: EntryKind.Like, text: ENTRY_HTTP.FirstText });
@@ -6429,14 +6422,14 @@ const BRAIN_ROUTES = Object.freeze({
   ]),
   ProposalKeys: Object.freeze([
     'aboutName', 'action', 'basedOnChangedTurn', 'characterId', 'characterName', 'currentText', 'entryId', 'field',
-    'id', 'kind', 'refusal', 'text',
+    'id', 'kind', 'payload', 'refusal', 'text',
   ]),
   ReviewKeys: Object.freeze([
     'aboutCharacterId', 'aboutName', 'author', 'campaignId', 'characterId', 'characterName', 'createdAt',
     'hasHistory', 'id', 'kind', 'needsReview', 'replacesEntryId', 'retiredByRoundCharacterId', 'roundCharacterId',
     'state', 'text', 'updatedAt',
   ]),
-  ProposalResultKeys: Object.freeze(['entry', 'proposal']),
+  ProposalResultKeys: Object.freeze(['entry', 'proposal', 'relationship']),
   Status: Object.freeze({
     Ok: 200,
     Created: 201,
@@ -18210,7 +18203,7 @@ describe(RP36_TASK4_HTTP_SUITE.SuiteName, () => {
       body: JSON.stringify({
         from: suite.LysandraName,
         to: suite.FrostName,
-        stance: suite.StanceInitial,
+        bond: suite.StanceInitial,
         visibility: suite.VisibilityHidden,
         knowers: [suite.MorwenName],
       }),
@@ -18219,7 +18212,7 @@ describe(RP36_TASK4_HTTP_SUITE.SuiteName, () => {
     const relBody1 = await putRelRes.json();
     assert.equal(relBody1.relationship.fromRef, lysandra.id);
     assert.equal(relBody1.relationship.toRef, frost.id);
-    assert.equal(relBody1.relationship.stance, suite.StanceInitial);
+    assert.equal(relBody1.relationship.bond, suite.StanceInitial);
 
     const upsertRelRes = await fetch(relsUrl, {
       method: suite.MethodPut,
@@ -18227,14 +18220,14 @@ describe(RP36_TASK4_HTTP_SUITE.SuiteName, () => {
       body: JSON.stringify({
         from: suite.LysandraName,
         to: suite.FrostName,
-        stance: suite.StanceUpdated,
+        bond: suite.StanceUpdated,
         pinned: true,
       }),
     });
     assert.equal(upsertRelRes.status, suite.StatusOk);
     const relBody2 = await upsertRelRes.json();
     assert.equal(relBody2.relationship.id, relBody1.relationship.id);
-    assert.equal(relBody2.relationship.stance, suite.StanceUpdated);
+    assert.equal(relBody2.relationship.bond, suite.StanceUpdated);
     assert.equal(relBody2.relationship.pinned, true);
 
     const createPactRes = await fetch(pactsUrl, {
@@ -18454,8 +18447,8 @@ describe(RP36_TASK4_HTTP_SUITE.SuiteName, () => {
         pairs: [
           {
             pairKey: suite.PairKeyOne,
-            stance: suite.MigratedRelStance,
-            stanceSourceFactIds: [relationFactId],
+            bond: suite.MigratedRelStance,
+            bondSourceFactIds: [relationFactId],
             pacts: [
               {
                 summary: suite.MigratedPactSummary,
@@ -18643,7 +18636,7 @@ describe(RP36_TASK4_HTTP_SUITE.SuiteName, () => {
     const busyUpsertRel = await fetch(`${baseUrl}${suite.CampaignsPath}/${campaign.id}${suite.RelationshipsSuffix}`, {
       method: suite.MethodPut,
       headers,
-      body: JSON.stringify({ from: suite.LysandraName, to: suite.FrostName, stance: suite.StanceInitial }),
+      body: JSON.stringify({ from: suite.LysandraName, to: suite.FrostName, bond: suite.StanceInitial }),
     });
     assert.equal(busyUpsertRel.status, suite.StatusConflict);
 
@@ -18688,14 +18681,14 @@ describe(RP36_TASK4_HTTP_SUITE.SuiteName, () => {
     const relOneRes = await fetch(relsUrl, {
       method: suite.MethodPut,
       headers,
-      body: JSON.stringify({ from: suite.LysandraName, to: suite.FrostName, stance: suite.StanceInitial }),
+      body: JSON.stringify({ from: suite.LysandraName, to: suite.FrostName, bond: suite.StanceInitial }),
     });
     assert.equal(relOneRes.status, suite.StatusOk);
 
     const relTwoRes = await fetch(relsUrl, {
       method: suite.MethodPut,
       headers,
-      body: JSON.stringify({ from: suite.FrostName, to: suite.MorwenName, stance: suite.StanceSecondPair }),
+      body: JSON.stringify({ from: suite.FrostName, to: suite.MorwenName, bond: suite.StanceSecondPair }),
     });
     assert.equal(relTwoRes.status, suite.StatusOk);
     const relTwoBody = await relTwoRes.json();
@@ -18948,8 +18941,8 @@ describe(RP37_TASK4_HTTP_SUITE.SuiteName, () => {
         pairs: [
           {
             pairKey: suite.PairKeyOne,
-            stance: suite.MigratedStance,
-            stanceSourceFactIds: [relationFactId],
+            bond: suite.MigratedStance,
+            bondSourceFactIds: [relationFactId],
             pacts: [],
             keepInScribe: [],
           },
@@ -19135,7 +19128,7 @@ describe(RP37_TASK4_HTTP_SUITE.SuiteName, () => {
           op: suite.RelOpSet,
           from: suite.LysandraName,
           to: suite.FrostName,
-          stance: suite.AuditStance,
+          bond: suite.AuditStance,
         },
       ],
       pacts: [],

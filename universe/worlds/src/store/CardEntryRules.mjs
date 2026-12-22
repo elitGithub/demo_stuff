@@ -6,7 +6,6 @@ import { EntryState } from './enums/EntryState.mjs';
 export class CardEntryRules {
   static #RoundKinds = Object.freeze([
     EntryKind.Status,
-    EntryKind.Relationship,
     EntryKind.Knowledge,
     EntryKind.Want,
     EntryKind.Belief,
@@ -27,18 +26,16 @@ export class CardEntryRules {
     TagCharPattern: /[<>]/u,
     VisibleCharPattern: /[\p{L}\p{N}\p{P}\p{S}]/u,
     RequestOrder: CardEntryRules.#RoundKinds,
-    SingleSlotKinds: Object.freeze([EntryKind.Status, EntryKind.Relationship]),
+    SingleSlotKinds: Object.freeze([EntryKind.Status]),
     RoundKinds: CardEntryRules.#RoundKinds,
     TextField: 'text',
     AboutField: 'about',
     LineSeparator: ': ',
-    RelationshipPrefix: 'Relationship with ',
     KnowledgePrefix: 'Knows about ',
     ZeroLength: 0,
     StringType: 'string',
     Messages: Object.freeze({
-      AboutOnlyForRelationship: 'about is only accepted for a relationship.',
-      AboutRequired: 'about is required for a relationship.',
+      AboutOnlyForKnowledge: 'about is only accepted for knowledge.',
       AboutNeedsName: 'about must hold a name.',
       BadMaxLength: 'maxLength must be null or a positive integer.',
       /**
@@ -193,23 +190,10 @@ export class CardEntryRules {
       }
       return trimmedKnowledgeAbout;
     }
-    if (kind !== EntryKind.Relationship) {
-      if (!isMissing) {
-        throw new RangeError(settings.Messages.AboutOnlyForRelationship);
-      }
-      return null;
+    if (!isMissing) {
+      throw new RangeError(settings.Messages.AboutOnlyForKnowledge);
     }
-    if (isMissing) {
-      throw new RangeError(settings.Messages.AboutRequired);
-    }
-    if (typeof about !== settings.StringType) {
-      throw new TypeError(settings.Messages.notString(settings.AboutField));
-    }
-    const problem = CardEntryRules.findAboutProblem(about);
-    if (problem !== null) {
-      throw new RangeError(problem);
-    }
-    return about.trim();
+    return null;
   }
 
   /**
@@ -273,9 +257,7 @@ export class CardEntryRules {
   static requestLine(entry) {
     const settings = CardEntryRules.Settings;
     let label;
-    if (entry.kind === EntryKind.Relationship) {
-      label = `${settings.RelationshipPrefix}${entry.aboutName}`;
-    } else if (
+    if (
       entry.kind === EntryKind.Knowledge &&
       typeof entry.aboutName === settings.StringType &&
       entry.aboutName.trim().length > settings.ZeroLength

@@ -38,7 +38,7 @@ const Suite = Object.freeze({
   V24FindingsSpeakerLines: '  speaker_kind TEXT,\n  speaker_ref TEXT,\n  speaker_label TEXT,\n',
   FactOneId: 'F1',
   FactTwoId: 'F2',
-  ExpectedLatestVersion: 26,
+  ExpectedLatestVersion: 27,
   Zero: 0,
   One: 1,
   Two: 2,
@@ -610,7 +610,7 @@ describe('RP #36 Task 1: WorldStateStore CRUD, Monotonic Codes, Split, and Pinne
         toKind: EntityRefKind.Character,
         toRef: frost.id,
         toLabel: frost.name,
-        stance: Suite.StanceInitial,
+        bond: Suite.StanceInitial,
       });
       const relOneUpdated = store.worldState.upsertRelationship(campaign.id, {
         fromKind: EntityRefKind.Character,
@@ -619,12 +619,12 @@ describe('RP #36 Task 1: WorldStateStore CRUD, Monotonic Codes, Split, and Pinne
         toKind: EntityRefKind.Character,
         toRef: frost.id,
         toLabel: frost.name,
-        stance: Suite.StanceUpdated,
+        bond: Suite.StanceUpdated,
       });
       assert.equal(relOne.code, Suite.CodeR1);
       assert.equal(relOneUpdated.id, relOne.id);
       assert.equal(relOneUpdated.code, Suite.CodeR1);
-      assert.equal(relOneUpdated.stance, Suite.StanceUpdated);
+      assert.equal(relOneUpdated.bond, Suite.StanceUpdated);
 
       const relTwo = store.worldState.upsertRelationship(campaign.id, {
         fromKind: EntityRefKind.Character,
@@ -633,7 +633,7 @@ describe('RP #36 Task 1: WorldStateStore CRUD, Monotonic Codes, Split, and Pinne
         toKind: EntityRefKind.Npc,
         toRef: garrow.handle,
         toLabel: garrow.name,
-        stance: Suite.StanceInitial,
+        bond: Suite.StanceInitial,
       });
       assert.equal(relTwo.code, Suite.CodeR2);
       assert.equal(store.worldState.deleteRelationship(campaign.id, relTwo.id), true);
@@ -644,7 +644,7 @@ describe('RP #36 Task 1: WorldStateStore CRUD, Monotonic Codes, Split, and Pinne
         toKind: EntityRefKind.Npc,
         toRef: garrow.handle,
         toLabel: garrow.name,
-        stance: Suite.StanceInitial,
+        bond: Suite.StanceInitial,
       });
       assert.equal(relThree.code, Suite.CodeR3);
 
@@ -782,7 +782,7 @@ describe('RP #36 Task 1: WorldStateStore CRUD, Monotonic Codes, Split, and Pinne
         toKind: EntityRefKind.Character,
         toRef: frost.id,
         toLabel: frost.name,
-        stance: Suite.StanceInitial,
+        bond: Suite.StanceInitial,
         visibility: WorldStateVisibility.Hidden,
         pinned: true,
       });
@@ -821,7 +821,7 @@ describe('RP #36 Task 1: WorldStateStore CRUD, Monotonic Codes, Split, and Pinne
           toKind: EntityRefKind.Character,
           toRef: frost.id,
           toLabel: frost.name,
-          stance: Suite.StancePinnedAttempt,
+          bond: Suite.StancePinnedAttempt,
           respectPinned: true,
         }),
         ConflictError,
@@ -848,7 +848,7 @@ describe('RP #36 Task 1: WorldStateStore CRUD, Monotonic Codes, Split, and Pinne
         deltas: [
           { type: WorldStateStore.DeltaType.ItemMove, code: pinnedItem.code, holder: Suite.FrostName },
           { type: WorldStateStore.DeltaType.ItemRemove, code: pinnedItem.code, status: ItemStatus.Lost, reason: Suite.ItemRemoveReason },
-          { type: WorldStateStore.DeltaType.RelationSet, from: Suite.LysandraName, to: Suite.FrostName, stance: Suite.StancePinnedAttempt },
+          { type: WorldStateStore.DeltaType.RelationRoot, from: Suite.LysandraName, to: Suite.FrostName, bond: Suite.StancePinnedAttempt },
           { type: WorldStateStore.DeltaType.PactEnd, code: pinnedPact.code, status: PactStatus.Broken, reason: Suite.PactEndReason },
           { type: WorldStateStore.DeltaType.ItemReveal, code: pinnedItem.code, target: Suite.PublicTarget },
           { type: WorldStateStore.DeltaType.RelationReveal, code: pinnedRel.code, target: Suite.GarrowName },
@@ -865,7 +865,7 @@ describe('RP #36 Task 1: WorldStateStore CRUD, Monotonic Codes, Split, and Pinne
       assert.equal(reloadedItem.knowers.some((entry) => entry.knowerRef === taryn.id), true);
 
       const reloadedRel = store.worldState.getRelationship(campaign.id, pinnedRel.code);
-      assert.equal(reloadedRel.stance, Suite.StanceInitial);
+      assert.equal(reloadedRel.bond, Suite.StanceInitial);
       assert.equal(reloadedRel.knowers.some((entry) => entry.knowerRef === garrow.handle), true);
 
       const reloadedPact = store.worldState.getPact(campaign.id, pinnedPact.code);
@@ -928,7 +928,7 @@ describe('RP #36 Task 1: Entity Rename Sync, Delete Cleanup, Turn Rollback, and 
         toKind: EntityRefKind.Character,
         toRef: taryn.id,
         toLabel: taryn.name,
-        stance: Suite.StanceInitial,
+        bond: Suite.StanceInitial,
         knowers: [{ knowerKind: EntityRefKind.Character, knowerRef: taryn.id, knowerLabel: taryn.name }],
       });
       const relLysandraGarrow = store.worldState.upsertRelationship(campaign.id, {
@@ -938,7 +938,7 @@ describe('RP #36 Task 1: Entity Rename Sync, Delete Cleanup, Turn Rollback, and 
         toKind: EntityRefKind.Npc,
         toRef: garrow.handle,
         toLabel: garrow.name,
-        stance: Suite.StanceInitial,
+        bond: Suite.StanceInitial,
         knowers: [
           { knowerKind: EntityRefKind.Character, knowerRef: frost.id, knowerLabel: frost.name },
           { knowerKind: EntityRefKind.Character, knowerRef: taryn.id, knowerLabel: taryn.name },
@@ -1339,7 +1339,7 @@ describe('RP #36 Task 1: Strict Unknown-Key TypeError Validation', () => {
           toKind: EntityRefKind.Character,
           toRef: frost.id,
           toLabel: frost.name,
-          stance: Suite.StanceInitial,
+          bond: Suite.StanceInitial,
           [Suite.UnknownKeyName]: Suite.UnknownKeyValue,
         }),
         TypeError,
@@ -1397,7 +1397,7 @@ describe('RP #36 Task 1: Strict Unknown-Key TypeError Validation', () => {
 });
 
 describe('RP #36 Task 1: Fix Round Regressions', () => {
-  it('preserves hidden visibility and existing knowers when RelationSet updates a hidden relationship without visibility or hidden', () => {
+  it('preserves hidden visibility and existing knowers when RelationRoot updates a hidden relationship without visibility or hidden', () => {
     const store = new SqliteStore(Suite.MemoryDb);
     try {
       const { campaign, lysandra, frost, taryn } = seedCampaignCast(store);
@@ -1409,7 +1409,7 @@ describe('RP #36 Task 1: Fix Round Regressions', () => {
         toKind: EntityRefKind.Character,
         toRef: frost.id,
         toLabel: frost.name,
-        stance: Suite.StanceInitial,
+        bond: Suite.StanceInitial,
         visibility: WorldStateVisibility.Hidden,
         knowers: [
           { knowerKind: EntityRefKind.Character, knowerRef: taryn.id, knowerLabel: taryn.name },
@@ -1420,17 +1420,17 @@ describe('RP #36 Task 1: Fix Round Regressions', () => {
         context,
         deltas: [
           {
-            type: WorldStateStore.DeltaType.RelationSet,
+            type: WorldStateStore.DeltaType.RelationRoot,
             from: Suite.LysandraName,
             to: Suite.FrostName,
-            stance: Suite.StanceUpdated,
+            bond: Suite.StanceUpdated,
           },
         ],
       });
       assert.equal(outcome.appliedCount, Suite.One);
 
       const updated = store.worldState.getRelationship(campaign.id, created.code);
-      assert.equal(updated.stance, Suite.StanceUpdated);
+      assert.equal(updated.bond, Suite.StanceUpdated);
       assert.equal(updated.visibility, WorldStateVisibility.Hidden);
       assert.equal(updated.knowers.length, Suite.One);
       assert.equal(updated.knowers[Suite.Zero].knowerRef, taryn.id);
@@ -1855,7 +1855,7 @@ describe(Rp37StoreSuite.SuiteName, () => {
         toKind: EntityRefKind.Character,
         toRef: frost.id,
         toLabel: frost.name,
-        stance: Suite.StanceInitial,
+        bond: Suite.StanceInitial,
         visibility: WorldStateVisibility.Hidden,
         pinned: true,
         knowers: [{ knowerKind: EntityRefKind.Character, knowerRef: taryn.id, knowerLabel: taryn.name }],
@@ -1871,7 +1871,7 @@ describe(Rp37StoreSuite.SuiteName, () => {
       assert.notEqual(found, null);
       assert.equal(found.id, created.id);
       assert.equal(found.code, created.code);
-      assert.equal(found.stance, Suite.StanceInitial);
+      assert.equal(found.bond, Suite.StanceInitial);
       assert.equal(found.pinned, true);
       assert.equal(found.visibility, WorldStateVisibility.Hidden);
       assert.equal(found.knowers.length, suite.One);

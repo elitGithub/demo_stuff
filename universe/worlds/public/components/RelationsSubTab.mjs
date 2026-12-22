@@ -109,7 +109,7 @@ export class RelationsSubTab {
     CustomKnowers: 'relations-form-custom-knowers',
     FromInput: 'relations-form-from',
     ToInput: 'relations-form-to',
-    StanceInput: 'relations-form-stance',
+    BondInput: 'relations-form-bond',
     SummaryInput: 'pacts-form-summary',
     PactStatusSelect: 'pacts-form-status',
     PactEndReasonInput: 'pacts-form-end-reason',
@@ -155,8 +155,8 @@ export class RelationsSubTab {
     FromPlaceholder: 'Character, NPC, or subject name',
     ToLabel: 'To',
     ToPlaceholder: 'Character, NPC, or subject name',
-    StanceLabel: 'Standing attitude / bond',
-    StancePlaceholder: 'One concise sentence describing how From regards To',
+    BondLabel: 'Standing bond',
+    BondPlaceholder: 'One concise sentence describing how From regards To',
     SummaryLabel: 'Pact, oath, bargain, or debt',
     SummaryPlaceholder: 'Durable promise, debt, or sworn obligation',
     StatusLabel: 'Status',
@@ -186,7 +186,7 @@ export class RelationsSubTab {
     RequiredStar: ' *',
     FromRequiredError: 'From entity is required.',
     ToRequiredError: 'To entity is required.',
-    StanceRequiredError: 'Standing attitude is required.',
+    BondRequiredError: 'Standing bond is required.',
     SummaryRequiredError: 'Pact summary is required.',
     CommaSpace: ', ',
     Space: ' ',
@@ -300,7 +300,7 @@ export class RelationsSubTab {
     return {
       from: RelationsSubTab.#Empty,
       to: RelationsSubTab.#Empty,
-      stance: RelationsSubTab.#Empty,
+      bond: RelationsSubTab.#Empty,
       summary: RelationsSubTab.#Empty,
       status: RelationsSubTab.PactFilter.Active,
       endReason: RelationsSubTab.#Empty,
@@ -583,10 +583,10 @@ export class RelationsSubTab {
         topRow.append(titleGroup, badgeRow);
         card.append(topRow);
 
-        const stanceEl = this.#documentRef.createElement(tag.P);
-        stanceEl.className = css.Copy;
-        stanceEl.textContent = rel.stance;
-        card.append(stanceEl);
+        const bondEl = this.#documentRef.createElement(tag.P);
+        bondEl.className = css.Copy;
+        bondEl.textContent = rel.bond;
+        card.append(bondEl);
 
         if (rel.visibility === RelationsSubTab.Visibility.Hidden) {
           card.append(this.#buildKnowersLine(rel.knowers));
@@ -601,7 +601,7 @@ export class RelationsSubTab {
             compact: true,
             disabled: this.#saving,
             onClick: () => {
-              this.#openEditForm(RelationsSubTab.#FormMode.RelEdit, rel, ids.StanceInput);
+              this.#openEditForm(RelationsSubTab.#FormMode.RelEdit, rel, ids.BondInput);
             },
           }),
           this.#buildButton(copy.Delete, {
@@ -865,7 +865,7 @@ export class RelationsSubTab {
       ...RelationsSubTab.#createEmptyDraft(),
       from: row.fromLabel ?? RelationsSubTab.#Empty,
       to: row.toLabel ?? RelationsSubTab.#Empty,
-      stance: row.stance ?? RelationsSubTab.#Empty,
+      bond: row.bond ?? RelationsSubTab.#Empty,
       summary: row.summary ?? RelationsSubTab.#Empty,
       status: row.status ?? RelationsSubTab.PactFilter.Active,
       endReason: row.endReason ?? RelationsSubTab.#Empty,
@@ -1006,18 +1006,18 @@ export class RelationsSubTab {
     }
 
     if (mode === RelationsSubTab.#FormMode.RelAdd || mode === RelationsSubTab.#FormMode.RelEdit) {
-      const stanceInput = this.#documentRef.createElement(tag.Textarea);
-      stanceInput.id = ids.StanceInput;
-      stanceInput.className = css.FieldControl;
-      stanceInput.rows = RelationsSubTab.#TextareaRows;
-      stanceInput.placeholder = copy.StancePlaceholder;
-      stanceInput.value = this.#draft.stance;
-      stanceInput.required = true;
-      stanceInput.disabled = this.#saving;
-      stanceInput.addEventListener(RelationsSubTab.#Event.Input, () => {
-        this.#draft.stance = stanceInput.value;
+      const bondInput = this.#documentRef.createElement(tag.Textarea);
+      bondInput.id = ids.BondInput;
+      bondInput.className = css.FieldControl;
+      bondInput.rows = RelationsSubTab.#TextareaRows;
+      bondInput.placeholder = copy.BondPlaceholder;
+      bondInput.value = this.#draft.bond;
+      bondInput.required = true;
+      bondInput.disabled = this.#saving;
+      bondInput.addEventListener(RelationsSubTab.#Event.Input, () => {
+        this.#draft.bond = bondInput.value;
       });
-      form.append(this.#buildField(copy.StanceLabel, stanceInput, true));
+      form.append(this.#buildField(copy.BondLabel, bondInput, true));
     } else if (mode === RelationsSubTab.#FormMode.PactAdd || mode === RelationsSubTab.#FormMode.PactEdit) {
       const summaryInput = this.#documentRef.createElement(tag.Textarea);
       summaryInput.id = ids.SummaryInput;
@@ -1142,9 +1142,9 @@ export class RelationsSubTab {
 
       let submitPromise;
       if (mode === RelationsSubTab.#FormMode.RelAdd || mode === RelationsSubTab.#FormMode.RelEdit) {
-        const trimmedStance = this.#draft.stance.trim();
-        if (trimmedStance.length === RelationsSubTab.#Zero) {
-          this.#formError = copy.StanceRequiredError;
+        const trimmedBond = this.#draft.bond.trim();
+        if (trimmedBond.length === RelationsSubTab.#Zero) {
+          this.#formError = copy.BondRequiredError;
           this.#notifyRender();
           return;
         }
@@ -1152,7 +1152,7 @@ export class RelationsSubTab {
           return;
         }
         const payload = {
-          stance: trimmedStance,
+          bond: trimmedBond,
           visibility: this.#draft.hidden ? RelationsSubTab.Visibility.Hidden : RelationsSubTab.Visibility.Public,
           pinned: this.#draft.pinned,
           knowers: this.#draft.hidden ? collectKnowers() : [],

@@ -20,7 +20,7 @@ const Fixture = Object.freeze({
   TempPrefix: 'worlds-builder-drafts-store-test-',
   FreshDbName: 'fresh-v16.sqlite',
   UpgradeDbName: 'upgrade-v15.sqlite',
-  ExpectedLatestVersion: 26,
+  ExpectedLatestVersion: 27,
   VersionSixteen: 16,
   Zero: 0,
   One: 1,

@@ -58,13 +58,13 @@ export class WorldStateMigrationService {
     '  "pairs": [',
     '    {',
     '      "pairKey": "PAIR1",',
-    '      "stance": "One concise sentence summarizing current standing attitude (or null if no standing relation).",',
-    '      "stanceSourceFactIds": ["F306", "F333"],',
+    '      "bond": "One concise sentence summarizing current standing attitude (or null if no standing relation).",',
+    '      "bondSourceFactIds": ["F306", "F333"],',
     '      "pacts": [',
     '        { "summary": "Sworn mutual oath or debt", "sourceFactIds": ["F420", "F421"] }',
     '      ],',
     '      "keepInScribe": [',
-    '        { "factId": "F479", "reason": "Private hidden inner feeling kept secret in Scribe so it does not leak into the public stance." }',
+    '        { "factId": "F479", "reason": "Private hidden inner feeling kept secret in Scribe so it does not leak into the public bond." }',
     '      ]',
     '    }',
     '  ],',
@@ -74,9 +74,9 @@ export class WorldStateMigrationService {
     'Rules:',
     '1. Do NOT emit from, to, visibility, knowers, or pinned. Code preserves endpoints and Scribe metadata automatically.',
     '2. Emit exactly ONE entry for EVERY pairKey in TARGET RELATION PAIRS. Never emit pairKeys outside TARGET RELATION PAIRS.',
-    '3. Account for EVERY factId under a pair in stanceSourceFactIds, a pact sourceFactIds array, or keepInScribe. Never invent fact IDs or move a fact across pairs.',
-    '4. Separate durable oaths, bargains, vows, debts, or sworn duties into pacts[]. Summarize standing attitude in at most ONE concise stance sentence (or null if all facts in the pair are pacts or kept in Scribe).',
-    '5. Mixed public/hidden pairs: if a pair has both public relation facts and a private (hidden) inner feeling or secret, place that hidden fact in keepInScribe so the secret stays private in Scribe instead of leaking into the public standing stance.',
+    '3. Account for EVERY factId under a pair in bondSourceFactIds, a pact sourceFactIds array, or keepInScribe. Never invent fact IDs or move a fact across pairs.',
+    '4. Separate durable oaths, bargains, vows, debts, or sworn duties into pacts[]. Summarize standing attitude in at most ONE concise bond sentence (or null if all facts in the pair are pacts or kept in Scribe).',
+    '5. Mixed public/hidden pairs: if a pair has both public relation facts and a private (hidden) inner feeling or secret, place that hidden fact in keepInScribe so the secret stays private in Scribe instead of leaking into the public standing bond.',
     '6. Output valid JSON only. Do not include prose outside the JSON object.',
     ...ContentGuidance.logicLines(),
   ]).join('\n');
@@ -146,8 +146,8 @@ export class WorldStateMigrationService {
       Pinned: 'pinned',
       Reason: 'reason',
       PairKey: 'pairKey',
-      Stance: 'stance',
-      StanceSourceFactIds: 'stanceSourceFactIds',
+      Bond: 'bond',
+      BondSourceFactIds: 'bondSourceFactIds',
       PactSummary: 'summary',
       PactSourceFactIds: 'sourceFactIds',
       KeepInScribe: 'keepInScribe',
@@ -208,7 +208,7 @@ export class WorldStateMigrationService {
     ]),
     AllowedSupersededDecisionKeys: Object.freeze(['factId', 'action', 'supersededBy', 'reason']),
     AllowedKeepDecisionKeys: Object.freeze(['factId', 'action', 'reason']),
-    AllowedRelationPairKeys: Object.freeze(['pairKey', 'stance', 'stanceSourceFactIds', 'pacts', 'keepInScribe']),
+    AllowedRelationPairKeys: Object.freeze(['pairKey', 'bond', 'bondSourceFactIds', 'pacts', 'keepInScribe']),
     AllowedRelationPactKeys: Object.freeze(['summary', 'sourceFactIds']),
     AllowedRelationKeepKeys: Object.freeze(['factId', 'reason']),
     AllowedItemKeys: Object.freeze([
@@ -236,7 +236,7 @@ export class WorldStateMigrationService {
       'toKind',
       'toRef',
       'toLabel',
-      'stance',
+      'bond',
       'visibility',
       'knowers',
       'pinned',
@@ -343,20 +343,20 @@ export class WorldStateMigrationService {
       DuplicatePairSuffix: '".',
       MissingPairPrefix: 'Missing entry for target pairKey "',
       MissingPairSuffix: '".',
-      InvalidStanceType: 'Field "stance" must be a string or null.',
+      InvalidBondType: 'Field "bond" must be a string or null.',
       InvalidFactIdListPrefix: 'Field "',
       InvalidFactIdListSuffix: '" must be an array of fact IDs belonging to this pair.',
       InvalidPactsArray: 'Field "pacts" must be an array of plain objects.',
       InvalidKeepInScribeArray: 'Field "keepInScribe" must be an array of plain objects.',
       FactOverlapPrefix: 'Fact "',
-      FactOverlapSuffix: '" cannot appear in both keepInScribe and stance/pacts.',
+      FactOverlapSuffix: '" cannot appear in both keepInScribe and bond/pacts.',
       UncoveredPairFactPrefix: 'Pair ',
       UncoveredPairFactInfix: ' omitted factId "',
-      UncoveredPairFactSuffix: '"; every pair fact must be in stanceSourceFactIds, pacts[].sourceFactIds, or keepInScribe.',
-      UnbackedStanceDiagnostic: 'stance must cite at least one non-kept fact ID in stanceSourceFactIds (or set stance to null).',
+      UncoveredPairFactSuffix: '"; every pair fact must be in bondSourceFactIds, pacts[].sourceFactIds, or keepInScribe.',
+      UnbackedBondDiagnostic: 'bond must cite at least one non-kept fact ID in bondSourceFactIds (or set bond to null).',
       UnbackedPactPrefix: 'pacts[',
       UnbackedPactSuffix: '] must cite at least one non-kept fact ID in sourceFactIds (or omit the unbacked pact).',
-      DroppedUnbackedStancePrefix: 'Dropped unbacked stance for ',
+      DroppedUnbackedBondPrefix: 'Dropped unbacked bond for ',
       DroppedUnbackedPactPrefix: 'Dropped unbacked pact for ',
       DroppedUnbackedSuffix: ' (all facts in pair kept in Scribe).',
       NotClassifiedReason: 'Not classified by model; kept in Scribe for review.',
@@ -2100,42 +2100,42 @@ export class WorldStateMigrationService {
             continue;
           }
 
-          let cleanStance = null;
-          if (entry.stance !== undefined && entry.stance !== null) {
-            if (typeof entry.stance !== types.String) {
-              diagnostics.push(`${pairKey}: ${messages.InvalidStanceType}`);
+          let cleanBond = null;
+          if (entry.bond !== undefined && entry.bond !== null) {
+            if (typeof entry.bond !== types.String) {
+              diagnostics.push(`${pairKey}: ${messages.InvalidBondType}`);
               continue;
             }
-            const trimmedStance = entry.stance.trim();
-            if (Array.from(trimmedStance).length > storeSettings.MaxStanceLength) {
+            const trimmedBond = entry.bond.trim();
+            if (Array.from(trimmedBond).length > storeSettings.MaxBondLength) {
               diagnostics.push(
-                `${pairKey}: ${messages.RequiredStringPrefix}${settings.FieldNames.Stance}${messages.MaxLengthInfix}${storeSettings.MaxStanceLength}${messages.MaxLengthSuffix}`,
+                `${pairKey}: ${messages.RequiredStringPrefix}${settings.FieldNames.Bond}${messages.MaxLengthInfix}${storeSettings.MaxBondLength}${messages.MaxLengthSuffix}`,
               );
               continue;
             }
-            cleanStance = trimmedStance.length > settings.Zero ? trimmedStance : null;
+            cleanBond = trimmedBond.length > settings.Zero ? trimmedBond : null;
           }
 
-          const stanceSourceFactIds = [];
+          const bondSourceFactIds = [];
           let hasPairError = false;
-          if (entry.stanceSourceFactIds !== undefined && entry.stanceSourceFactIds !== null) {
-            if (!Array.isArray(entry.stanceSourceFactIds)) {
+          if (entry.bondSourceFactIds !== undefined && entry.bondSourceFactIds !== null) {
+            if (!Array.isArray(entry.bondSourceFactIds)) {
               diagnostics.push(
-                `${pairKey}: ${messages.InvalidFactIdListPrefix}${settings.FieldNames.StanceSourceFactIds}${messages.InvalidFactIdListSuffix}`,
+                `${pairKey}: ${messages.InvalidFactIdListPrefix}${settings.FieldNames.BondSourceFactIds}${messages.InvalidFactIdListSuffix}`,
               );
               hasPairError = true;
             } else {
-              for (const rawId of entry.stanceSourceFactIds) {
+              for (const rawId of entry.bondSourceFactIds) {
                 if (typeof rawId !== types.String || !targetPair.factIdSet.has(rawId.trim())) {
                   diagnostics.push(
-                    `${pairKey}: ${messages.InvalidFactIdListPrefix}${settings.FieldNames.StanceSourceFactIds}${messages.InvalidFactIdListSuffix}`,
+                    `${pairKey}: ${messages.InvalidFactIdListPrefix}${settings.FieldNames.BondSourceFactIds}${messages.InvalidFactIdListSuffix}`,
                   );
                   hasPairError = true;
                   break;
                 }
                 const cleanId = rawId.trim();
-                if (!stanceSourceFactIds.includes(cleanId)) {
-                  stanceSourceFactIds.push(cleanId);
+                if (!bondSourceFactIds.includes(cleanId)) {
+                  bondSourceFactIds.push(cleanId);
                 }
               }
             }
@@ -2269,18 +2269,18 @@ export class WorldStateMigrationService {
           }
 
           const coveredIds = new Set();
-          if (cleanStance !== null) {
-            let stanceBackingCount = settings.Zero;
-            for (const id of stanceSourceFactIds) {
+          if (cleanBond !== null) {
+            let bondBackingCount = settings.Zero;
+            for (const id of bondSourceFactIds) {
               if (keepIdSet.has(id)) {
                 diagnostics.push(`${pairKey}: ${messages.FactOverlapPrefix}${id}${messages.FactOverlapSuffix}`);
               } else {
                 coveredIds.add(id);
-                stanceBackingCount += settings.One;
+                bondBackingCount += settings.One;
               }
             }
-            if (stanceBackingCount === settings.Zero) {
-              diagnostics.push(`${pairKey}: ${messages.UnbackedStanceDiagnostic}`);
+            if (bondBackingCount === settings.Zero) {
+              diagnostics.push(`${pairKey}: ${messages.UnbackedBondDiagnostic}`);
             }
           }
           for (let pactIndex = settings.Zero; pactIndex < parsedPacts.length; pactIndex += settings.One) {
@@ -2312,8 +2312,8 @@ export class WorldStateMigrationService {
             pairKey,
             Object.freeze({
               pairKey,
-              stance: cleanStance,
-              stanceSourceFactIds: Object.freeze(stanceSourceFactIds),
+              bond: cleanBond,
+              bondSourceFactIds: Object.freeze(bondSourceFactIds),
               pacts: Object.freeze(parsedPacts),
               keepInScribe: Object.freeze(parsedKeepList),
             }),
@@ -2392,20 +2392,20 @@ export class WorldStateMigrationService {
         const nonKeptPairFacts = targetPair.facts.filter((factMeta) => !keptMap.has(factMeta.factId));
         const coveredPairFactIds = new Set();
 
-        if (pairDecision.stance !== null) {
+        if (pairDecision.bond !== null) {
           if (nonKeptPairFacts.length === settings.Zero) {
             warnings.push(
-              `${messages.DroppedUnbackedStancePrefix}${targetPair.pairKey}${messages.DroppedUnbackedSuffix}`,
+              `${messages.DroppedUnbackedBondPrefix}${targetPair.pairKey}${messages.DroppedUnbackedSuffix}`,
             );
           } else {
-            const stanceMeta = WorldStateMigrationService.#deriveRelationMetadata(
-              pairDecision.stanceSourceFactIds,
+            const bondMeta = WorldStateMigrationService.#deriveRelationMetadata(
+              pairDecision.bondSourceFactIds,
               targetPair,
               keptMap,
               nonKeptPairFacts,
               factMetaById,
             );
-            for (const coveredId of stanceMeta.sourceFactIds) {
+            for (const coveredId of bondMeta.sourceFactIds) {
               coveredPairFactIds.add(coveredId);
             }
             normalizedRelationships.push(Object.freeze({
@@ -2415,11 +2415,11 @@ export class WorldStateMigrationService {
               toKind: targetPair.toEntity.kind,
               toRef: targetPair.toEntity.ref,
               toLabel: targetPair.toEntity.label,
-              stance: pairDecision.stance,
-              visibility: stanceMeta.visibility,
-              knowers: stanceMeta.knowers,
-              pinned: stanceMeta.pinned,
-              sourceFactIds: stanceMeta.sourceFactIds,
+              bond: pairDecision.bond,
+              visibility: bondMeta.visibility,
+              knowers: bondMeta.knowers,
+              pinned: bondMeta.pinned,
+              sourceFactIds: bondMeta.sourceFactIds,
             }));
           }
         }
@@ -2691,8 +2691,8 @@ export class WorldStateMigrationService {
       );
       const fromEntity = WorldStateMigrationService.#resolveEndpoint(rawEntry, true, resolverContext, loaded.state);
       const toEntity = WorldStateMigrationService.#resolveEndpoint(rawEntry, false, resolverContext, loaded.state);
-      if (typeof rawEntry.stance !== types.String || rawEntry.stance.trim().length === settings.Zero) {
-        throw new RangeError(`${messages.NonEmptyStringPrefix}${settings.FieldNames.Stance}${messages.NonEmptyStringSuffix}`);
+      if (typeof rawEntry.bond !== types.String || rawEntry.bond.trim().length === settings.Zero) {
+        throw new RangeError(`${messages.NonEmptyStringPrefix}${settings.FieldNames.Bond}${messages.NonEmptyStringSuffix}`);
       }
       const visibility = rawEntry.visibility === undefined ? WorldStateVisibility.Public : rawEntry.visibility;
       WorldStateVisibility.label(visibility);
@@ -2713,7 +2713,7 @@ export class WorldStateMigrationService {
         toKind: toEntity.kind,
         toRef: toEntity.ref,
         toLabel: toEntity.label,
-        stance: rawEntry.stance.trim(),
+        bond: rawEntry.bond.trim(),
         visibility,
         knowers,
         pinned,
@@ -2809,7 +2809,8 @@ export class WorldStateMigrationService {
           toKind: relationship.toKind,
           toRef: relationship.toRef,
           toLabel: relationship.toLabel,
-          stance: relationship.stance,
+          bond: relationship.bond,
+          temperature: settings.EmptyText,
           visibility: relationship.visibility,
           knowers: relationship.knowers,
           pinned: relationship.pinned,

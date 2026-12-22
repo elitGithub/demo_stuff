@@ -116,11 +116,11 @@ export class LibraryStore {
       SelectCharacterTemplateId: 'SELECT id FROM character_templates WHERE id = ?',
       InsertCharacterTemplate: `INSERT INTO character_templates (
         id, role, label, name, slug, aliases_json, tier, card_json, knowledge_domains_json,
-        lorebook_entries_json, avatar_token, avatar_initials, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        lorebook_entries_json, preset_relationships_json, avatar_token, avatar_initials, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       UpdateCharacterTemplate: `UPDATE character_templates
         SET role = ?, label = ?, name = ?, slug = ?, aliases_json = ?, tier = ?, card_json = ?,
-            knowledge_domains_json = ?, lorebook_entries_json = ?, avatar_token = ?,
+            knowledge_domains_json = ?, lorebook_entries_json = ?, preset_relationships_json = ?, avatar_token = ?,
             avatar_initials = ?, updated_at = ?
         WHERE id = ?`,
       DeleteCharacterTemplate: 'DELETE FROM character_templates WHERE id = ?',
@@ -802,6 +802,7 @@ export class LibraryStore {
       const nextCard = validatedPatch.card ?? existing.card;
       const nextKnowledgeDomains = validatedPatch.knowledgeDomains ?? existing.knowledgeDomains;
       const nextLorebook = validatedPatch.lorebookEntries ?? existing.lorebookEntries;
+      const nextPresetRelationships = validatedPatch.presetRelationships ?? existing.presetRelationships;
       const nextAvatarToken = validatedPatch.avatarToken ?? existing.avatarToken;
       const nextAvatarInitials = validatedPatch.avatarInitials ?? existing.avatarInitials;
       const now = this.#clock();
@@ -816,6 +817,7 @@ export class LibraryStore {
         JSON.stringify(nextCard.toObject()),
         JSON.stringify(nextKnowledgeDomains),
         JSON.stringify(nextLorebook),
+        JSON.stringify(nextPresetRelationships),
         nextAvatarToken,
         nextAvatarInitials,
         now,
@@ -888,6 +890,7 @@ export class LibraryStore {
           card: existing.card.toObject(),
           knowledgeDomains: existing.knowledgeDomains,
           lorebookEntries: existing.lorebookEntries,
+          presetRelationships: existing.presetRelationships,
           avatarToken: existing.avatarToken,
           avatarInitials: existing.avatarInitials,
         },
@@ -1103,6 +1106,7 @@ export class LibraryStore {
           card: character.card.toObject(),
           knowledgeDomains: character.knowledgeDomains,
           lorebookEntries,
+          presetRelationships: [],
           avatarToken: character.avatarToken,
           avatarInitials: character.avatarInitials,
         },
@@ -1168,6 +1172,7 @@ export class LibraryStore {
       JSON.stringify(validated.card.toObject()),
       JSON.stringify(validated.knowledgeDomains),
       JSON.stringify(validated.lorebookEntries),
+      JSON.stringify(validated.presetRelationships ?? []),
       validated.avatarToken,
       validated.avatarInitials,
       timestamp,
@@ -1195,6 +1200,9 @@ export class LibraryStore {
         ? JSON.parse(row.knowledge_domains_json)
         : [],
       lorebookEntries: JSON.parse(row.lorebook_entries_json),
+      presetRelationships: typeof row.preset_relationships_json === settings.StringType
+        ? JSON.parse(row.preset_relationships_json)
+        : [],
       avatarToken: row.avatar_token,
       avatarInitials: row.avatar_initials,
       hasAvatar: row.avatar_updated_at !== null && row.avatar_updated_at !== undefined,

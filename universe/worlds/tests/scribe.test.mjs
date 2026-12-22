@@ -22415,7 +22415,7 @@ describe(RP36_TASK3_PEDANT_SUITE.SuiteTitle, () => {
         toKind: EntityRefKind.Character,
         toRef: frost.id,
         toLabel: suite.FrostName,
-        stance: suite.HiddenStance,
+        bond: suite.HiddenStance,
         visibility: WorldStateVisibility.Hidden,
       });
       assert.equal(hiddenRel.code, suite.CodeR1);
@@ -22571,7 +22571,7 @@ describe(RP36_TASK3_PEDANT_SUITE.SuiteTitle, () => {
       });
       assert.equal(ruledRel.status, FindingStatus.Ruled);
       const pinnedRel = store.worldState.getRelationship(campaign.id, suite.CodeR1);
-      assert.equal(pinnedRel.stance, suite.RuledRelReplacement);
+      assert.equal(pinnedRel.bond, suite.RuledRelReplacement);
       assert.equal(pinnedRel.pinned, true);
 
       const removeRelFinding = store.insertFindings(campaign.id, turn.id, [

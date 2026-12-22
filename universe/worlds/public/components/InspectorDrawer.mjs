@@ -5914,7 +5914,7 @@ export class InspectorDrawer {
                   }
                 });
                 const textSpan = this.#documentRef.createElement(ws.Tag.Span);
-                textSpan.textContent = `${entry.fromLabel ?? entry.from ?? ws.Empty}${ws.Copy.RelArrow}${entry.toLabel ?? entry.to ?? ws.Empty}${ws.Copy.ColonSpace}${entry.stance}`;
+                textSpan.textContent = `${entry.fromLabel ?? entry.from ?? ws.Empty}${ws.Copy.RelArrow}${entry.toLabel ?? entry.to ?? ws.Empty}${ws.Copy.ColonSpace}${entry.bond}`;
                 row.append(checkbox, textSpan);
                 listEl.append(row);
               }

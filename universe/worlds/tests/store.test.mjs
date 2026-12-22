@@ -23,6 +23,7 @@ import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
 import { ContentCeiling } from '../src/store/enums/ContentCeiling.mjs';
 import { CoverageReason } from '../src/store/enums/CoverageReason.mjs';
 import { EncounterNpcPresence } from '../src/store/enums/EncounterNpcPresence.mjs';
+import { EntityRefKind } from '../src/store/enums/EntityRefKind.mjs';
 import { EntryAuthor } from '../src/store/enums/EntryAuthor.mjs';
 import { EntryKind } from '../src/store/enums/EntryKind.mjs';
 import { EntryState } from '../src/store/enums/EntryState.mjs';
@@ -2039,8 +2040,8 @@ describe('SqliteStore schema upgrades', () => {
       store.close();
     }
     const expectedSchema = Object.freeze({
-      LatestVersion: 26,
-      Steps: Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]),
+      LatestVersion: 27,
+      Steps: Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27]),
     });
     assert.equal(readUserVersion(dbPath), SchemaUpgrades.Latest);
     assert.equal(SchemaUpgrades.Latest, expectedSchema.LatestVersion);
@@ -3716,8 +3717,8 @@ const ENTRY_SUITE = Object.freeze({
   }),
   ExpectedLines: Object.freeze([
     'Status: status text',
-    'Relationship with Frost Weaver: frost text',
-    'Relationship with Gamel: gamel text',
+    'Knows about Frost Weaver: frost text',
+    'Knows about Gamel: gamel text',
     'Want: want one text',
     'Want: want two text',
     'Sexual preference: preference text',
@@ -3749,7 +3750,7 @@ const ENTRY_SUITE = Object.freeze({
   ]),
   ConflictName: 'ConflictError',
   ConflictStatus: 409,
-  RoundKindCount: 12,
+  RoundKindCount: 11,
   KindCount: 13,
   BadKindValues: Object.freeze(['Status', 'STATUS', ' status', '', null, undefined, 5, {}, ['status']]),
   BadPayloads: Object.freeze([null, undefined, [], 'text', 5]),
@@ -3770,9 +3771,8 @@ const ENTRY_SUITE = Object.freeze({
     TextLine: 'text must be a single line without control characters.',
     TextTag: 'text must not contain < or >.',
     AboutType: 'about must be a string.',
-    AboutRequired: 'about is required for a relationship.',
     AboutLength: 'about must be 1 to 60 characters.',
-    AboutOnly: 'about is only accepted for a relationship.',
+    AboutOnly: 'about is only accepted for knowledge.',
     AboutLine: 'about must be a single line without control characters.',
     AboutTag: 'about must not contain < or >.',
     UnknownKind: 'kind is not a known entry kind.',
@@ -3783,10 +3783,6 @@ const ENTRY_SUITE = Object.freeze({
     NotCurrent: 'This entry is not current.',
     NotRetired: 'This entry is not retired.',
     StatusTaken: 'Lize already has a status entry. Edit that one.',
-    RelationshipTakenFrost: 'Lize already has a relationship entry for Frost Weaver. Edit that one.',
-    RelationshipTakenMira: 'Lize already has a relationship entry for Mira. Edit that one.',
-    RelationshipTakenFrosty: 'Lize already has a relationship entry for Frosty. Edit that one.',
-    GamelRelationshipTakenFrost: 'Gamel already has a relationship entry for Frost Weaver. Edit that one.',
     TextWellFormed: 'text must be well-formed text.',
     AboutWellFormed: 'about must be well-formed text.',
     TextVisible: 'text must hold visible characters.',
@@ -3901,7 +3897,7 @@ function seedEntryWorld(store) {
  * @throws {RangeError}
  */
 function buildEntryPayload(kind, text = `${EntryKind.label(kind)}${ENTRY_SUITE.TextSuffix}`) {
-  if (kind === EntryKind.Relationship) {
+  if (kind === EntryKind.Knowledge) {
     return { kind, about: ENTRY_SUITE.GamelName, text };
   }
   return { kind, text };
@@ -3916,8 +3912,8 @@ function buildEntryPayload(kind, text = `${EntryKind.label(kind)}${ENTRY_SUITE.T
  * @returns {object | null}
  * @throws {Error}
  */
-function addRelationship(store, campaignId, characterId, about, text = ENTRY_SUITE.FirstText) {
-  return store.createCardEntry(campaignId, characterId, { kind: EntryKind.Relationship, about, text });
+function addKnowledgeAbout(store, campaignId, characterId, about, text = ENTRY_SUITE.FirstText) {
+  return store.createCardEntry(campaignId, characterId, { kind: EntryKind.Knowledge, about, text });
 }
 
 /**
@@ -4052,7 +4048,7 @@ describe('Entry enums and ConflictError', () => {
     assert.equal(Object.isFrozen(CardEntryRules.Settings.RequestOrder), true);
     assert.equal(CardEntryRules.Settings.RequestOrder.includes(EntryKind.Direction), false);
     assert.equal(CardEntryRules.Settings.RoundKinds.length, ENTRY_SUITE.RoundKindCount);
-    assert.deepEqual([...CardEntryRules.Settings.SingleSlotKinds], [EntryKind.Status, EntryKind.Relationship]);
+    assert.deepEqual([...CardEntryRules.Settings.SingleSlotKinds], [EntryKind.Status]);
   });
 });
 
@@ -4191,26 +4187,26 @@ describe('CardEntryRules', () => {
     }
   });
 
-  it('checks about only for a relationship, at every length edge', () => {
+  it('checks about only for knowledge, at every length edge', () => {
     const messages = ENTRY_SUITE.Messages;
-    assert.equal(CardEntryRules.checkAbout(EntryKind.Relationship, buildFiller(ENTRY_SUITE.MinimumLength)), buildFiller(ENTRY_SUITE.MinimumLength));
+    assert.equal(CardEntryRules.checkAbout(EntryKind.Knowledge, undefined), null);
+    assert.equal(CardEntryRules.checkAbout(EntryKind.Knowledge, null), null);
+    assert.equal(CardEntryRules.checkAbout(EntryKind.Knowledge, ENTRY_SUITE.EmptyText), null);
+    assert.equal(CardEntryRules.checkAbout(EntryKind.Knowledge, ENTRY_SUITE.BlankText), null);
+    assert.equal(CardEntryRules.checkAbout(EntryKind.Knowledge, ENTRY_SUITE.NoBreakSpaceText), null);
+    assert.equal(CardEntryRules.checkAbout(EntryKind.Knowledge, buildFiller(ENTRY_SUITE.MinimumLength)), buildFiller(ENTRY_SUITE.MinimumLength));
     assert.equal(
-      CardEntryRules.checkAbout(EntryKind.Relationship, buildFiller(ENTRY_SUITE.AboutLimit)),
+      CardEntryRules.checkAbout(EntryKind.Knowledge, buildFiller(ENTRY_SUITE.AboutLimit)),
       buildFiller(ENTRY_SUITE.AboutLimit),
     );
     assert.equal(
       CardEntryRules.checkAbout(
-        EntryKind.Relationship,
+        EntryKind.Knowledge,
         `${ENTRY_SUITE.Padding}${buildFiller(ENTRY_SUITE.AboutLimit)}${ENTRY_SUITE.TrailingPadding}`,
       ),
       buildFiller(ENTRY_SUITE.AboutLimit),
     );
     const refusals = [
-      { about: undefined, type: RangeError, message: messages.AboutRequired },
-      { about: null, type: RangeError, message: messages.AboutRequired },
-      { about: ENTRY_SUITE.EmptyText, type: RangeError, message: messages.AboutLength },
-      { about: ENTRY_SUITE.BlankText, type: RangeError, message: messages.AboutLength },
-      { about: ENTRY_SUITE.NoBreakSpaceText, type: RangeError, message: messages.AboutLength },
       { about: buildFiller(ENTRY_SUITE.AboutLimit + 1), type: RangeError, message: messages.AboutLength },
       { about: ENTRY_SUITE.LineSeparatorText, type: RangeError, message: messages.AboutLine },
       { about: ENTRY_SUITE.ParagraphSeparatorText, type: RangeError, message: messages.AboutLine },
@@ -4226,14 +4222,12 @@ describe('CardEntryRules', () => {
     ];
     for (const refusal of refusals) {
       assertRefused(
-        () => CardEntryRules.checkAbout(EntryKind.Relationship, refusal.about),
+        () => CardEntryRules.checkAbout(EntryKind.Knowledge, refusal.about),
         refusal.type,
         refusal.message,
       );
     }
-    for (const kind of EntryKind.AllValues.filter(
-      (candidate) => candidate !== EntryKind.Relationship && candidate !== EntryKind.Knowledge,
-    )) {
+    for (const kind of EntryKind.AllValues.filter((candidate) => candidate !== EntryKind.Knowledge)) {
       assert.equal(CardEntryRules.checkAbout(kind, undefined), null);
       assert.equal(CardEntryRules.checkAbout(kind, null), null);
       for (const about of [ENTRY_SUITE.GamelName, ENTRY_SUITE.EmptyText, 0, false, {}]) {
@@ -4304,13 +4298,13 @@ describe('CardEntryRules', () => {
       entry(EntryKind.Other, lineTexts.Other),
       entry(EntryKind.Direction, lineTexts.Secret),
       entry(EntryKind.Want, lineTexts.WantOne),
-      entry(EntryKind.Relationship, lineTexts.RelationshipFrost, ENTRY_SUITE.FrostName),
+      entry(EntryKind.Knowledge, lineTexts.RelationshipFrost, ENTRY_SUITE.FrostName),
       entry(EntryKind.Want, lineTexts.WantTwo),
       entry(EntryKind.Status, lineTexts.Status),
       entry(EntryKind.SexualPreference, lineTexts.Preference),
       entry(EntryKind.Like, lineTexts.Gone, null, EntryState.Retired),
       entry(EntryKind.Like, lineTexts.Old, null, EntryState.Replaced),
-      entry(EntryKind.Relationship, lineTexts.RelationshipGamel, ENTRY_SUITE.GamelName),
+      entry(EntryKind.Knowledge, lineTexts.RelationshipGamel, ENTRY_SUITE.GamelName),
     ]);
     assert.deepEqual(lines, [...ENTRY_SUITE.ExpectedLines]);
     assert.deepEqual(CardEntryRules.requestLines([entry(EntryKind.Direction, lineTexts.Secret)]), []);
@@ -4323,7 +4317,7 @@ describe('SqliteStore card entries: create, list, order and validation', () => {
     try {
       const world = seedEntryWorld(store);
       const created = [];
-      for (const kind of [...EntryKind.AllValues].reverse()) {
+      for (const kind of [...SqliteStore.Settings.EntryListKindOrder].reverse()) {
         created.push(store.createCardEntry(world.campaign.id, world.lize.id, buildEntryPayload(kind)));
       }
       const secondWant = store.createCardEntry(
@@ -4341,8 +4335,8 @@ describe('SqliteStore card entries: create, list, order and validation', () => {
           campaignId: world.campaign.id,
           characterId: world.lize.id,
           kind: entry.kind,
-          aboutName: entry.kind === EntryKind.Relationship ? ENTRY_SUITE.GamelName : null,
-          aboutCharacterId: entry.kind === EntryKind.Relationship ? world.gamel.id : null,
+          aboutName: entry.kind === EntryKind.Knowledge ? ENTRY_SUITE.GamelName : null,
+          aboutCharacterId: entry.kind === EntryKind.Knowledge ? world.gamel.id : null,
           text: `${EntryKind.label(entry.kind)}${ENTRY_SUITE.TextSuffix}`,
           author: EntryAuthor.Operator,
           state: EntryState.Current,
@@ -4358,7 +4352,7 @@ describe('SqliteStore card entries: create, list, order and validation', () => {
 
       runRawStatement(dbPath, ENTRY_SUITE.Sql.FixTimestamps, ENTRY_SUITE.FixedTimestamp, world.lize.id);
       const listed = store.listCardEntries(world.campaign.id, world.lize.id, { limit: ENTRY_SUITE.FullPage });
-      const expectedKinds = [...EntryKind.AllValues];
+      const expectedKinds = [...SqliteStore.Settings.EntryListKindOrder];
       expectedKinds.splice(expectedKinds.indexOf(EntryKind.Want) + 1, 0, EntryKind.Want);
       assert.deepEqual(listed.items.map((entry) => entry.kind), expectedKinds);
       assert.equal(listed.total, created.length + 1);
@@ -4395,18 +4389,18 @@ describe('SqliteStore card entries: create, list, order and validation', () => {
        * @param {unknown} about
        * @returns {{kind: string, about: unknown, text: string}}
        */
-      const relationshipWith = (about) => ({ kind: EntryKind.Relationship, about, text: ENTRY_SUITE.FirstText });
+      const knowledgeWith = (about) => ({ kind: EntryKind.Knowledge, about, text: ENTRY_SUITE.FirstText });
 
       assertRefused(create(wantWith(ENTRY_SUITE.EmptyText)), RangeError, messages.TextLength);
       for (const separatorText of [ENTRY_SUITE.LineSeparatorText, ENTRY_SUITE.ParagraphSeparatorText]) {
         assertRefused(create(wantWith(separatorText)), RangeError, messages.TextLine);
-        assertRefused(create(relationshipWith(separatorText)), RangeError, messages.AboutLine);
+        assertRefused(create(knowledgeWith(separatorText)), RangeError, messages.AboutLine);
       }
       assertRefused(create(wantWith(ENTRY_SUITE.ZeroWidthText)), RangeError, messages.TextVisible);
       assertRefused(create(wantWith(ENTRY_SUITE.NoBreakSpaceText)), RangeError, messages.TextLength);
-      assertRefused(create(relationshipWith(ENTRY_SUITE.ZeroWidthText)), RangeError, messages.AboutVisible);
-      assertRefused(create(relationshipWith(ENTRY_SUITE.PunctuationAbout)), RangeError, messages.AboutName);
-      assertRefused(create(relationshipWith(ENTRY_SUITE.DoublePunctuationAbout)), RangeError, messages.AboutName);
+      assertRefused(create(knowledgeWith(ENTRY_SUITE.ZeroWidthText)), RangeError, messages.AboutVisible);
+      assertRefused(create(knowledgeWith(ENTRY_SUITE.PunctuationAbout)), RangeError, messages.AboutName);
+      assertRefused(create(knowledgeWith(ENTRY_SUITE.DoublePunctuationAbout)), RangeError, messages.AboutName);
       assertRefused(create(wantWith(buildFiller(ENTRY_SUITE.TextLimit + 1))), RangeError, messages.TextLength);
       assertRefused(create(wantWith(ENTRY_SUITE.TabText)), RangeError, messages.TextLine);
       assertRefused(create(wantWith(ENTRY_SUITE.NewlineText)), RangeError, messages.TextLine);
@@ -4414,17 +4408,15 @@ describe('SqliteStore card entries: create, list, order and validation', () => {
       assertRefused(create(wantWith(ENTRY_SUITE.GreaterThanText)), RangeError, messages.TextTag);
       assertRefused(create(wantWith(5)), TypeError, messages.TextType);
       assertRefused(create({ kind: EntryKind.Want }), TypeError, messages.TextType);
-      assertRefused(create(relationshipWith(undefined)), RangeError, messages.AboutRequired);
-      assertRefused(create(relationshipWith(ENTRY_SUITE.EmptyText)), RangeError, messages.AboutLength);
-      assertRefused(create(relationshipWith(buildFiller(ENTRY_SUITE.AboutLimit + 1))), RangeError, messages.AboutLength);
-      assertRefused(create(relationshipWith(ENTRY_SUITE.TabText)), RangeError, messages.AboutLine);
-      assertRefused(create(relationshipWith(ENTRY_SUITE.GreaterThanText)), RangeError, messages.AboutTag);
+      assertRefused(create(knowledgeWith(buildFiller(ENTRY_SUITE.AboutLimit + 1))), RangeError, messages.AboutLength);
+      assertRefused(create(knowledgeWith(ENTRY_SUITE.TabText)), RangeError, messages.AboutLine);
+      assertRefused(create(knowledgeWith(ENTRY_SUITE.GreaterThanText)), RangeError, messages.AboutTag);
       assertRefused(
         create({ kind: EntryKind.Want, about: ENTRY_SUITE.GamelName, text: ENTRY_SUITE.FirstText }),
         RangeError,
         messages.AboutOnly,
       );
-      for (const kind of [ENTRY_SUITE.InjectionKind, ...ENTRY_SUITE.BadKindValues]) {
+      for (const kind of [EntryKind.Relationship, ENTRY_SUITE.InjectionKind, ...ENTRY_SUITE.BadKindValues]) {
         assertRefused(create({ kind, text: ENTRY_SUITE.FirstText }), RangeError, messages.UnknownKind);
       }
       for (const payload of ENTRY_SUITE.BadPayloads) {
@@ -4438,10 +4430,10 @@ describe('SqliteStore card entries: create, list, order and validation', () => {
         wantWith(buildFiller(ENTRY_SUITE.MinimumLength)),
         wantWith(buildFiller(ENTRY_SUITE.TextLimit)),
         wantWith(ENTRY_SUITE.PaddedText),
-        relationshipWith(buildFiller(ENTRY_SUITE.MinimumLength)),
-        relationshipWith(buildFiller(ENTRY_SUITE.AboutLimit)),
+        knowledgeWith(buildFiller(ENTRY_SUITE.MinimumLength)),
+        knowledgeWith(buildFiller(ENTRY_SUITE.AboutLimit)),
         wantWith(ENTRY_SUITE.InjectionText),
-        relationshipWith(ENTRY_SUITE.InjectionAbout),
+        knowledgeWith(ENTRY_SUITE.InjectionAbout),
       ];
       const stored = edges.map((payload) => store.createCardEntry(world.campaign.id, world.lize.id, payload));
       assert.equal(stored[2].text, ENTRY_SUITE.PaddedTrimmedText);
@@ -4484,7 +4476,7 @@ describe('SqliteStore card entries: create, list, order and validation', () => {
         { about: ENTRY_SUITE.FrostLongerName, stored: ENTRY_SUITE.FrostLongerName, linkedId: null },
       ];
       for (const linkCase of cases) {
-        const entry = addRelationship(store, world.campaign.id, world.lize.id, linkCase.about);
+        const entry = addKnowledgeAbout(store, world.campaign.id, world.lize.id, linkCase.about);
         assert.equal(entry.aboutName, linkCase.stored);
         assert.equal(entry.aboutCharacterId, linkCase.linkedId);
         store.retireCardEntry(world.campaign.id, world.lize.id, entry.id);
@@ -4546,73 +4538,26 @@ describe('SqliteStore card entries: slots', () => {
     }
   });
 
-  it('allows one current relationship per person across names, aliases, slugs and links', () => {
+  it('rejects retired relationship kind on createCardEntry and allows multiple knowledge entries about the same person', () => {
     const { store } = openEntryStore();
     try {
       const world = seedEntryWorld(store);
       const campaignId = world.campaign.id;
       const lizeId = world.lize.id;
-      const frostEntry = addRelationship(store, campaignId, lizeId, ENTRY_SUITE.FrostName);
-      const sequenceBefore = store.getLocalChangeSeq();
-      for (const same of [
-        ENTRY_SUITE.FrostName,
-        ENTRY_SUITE.FrostShoutName,
-        ENTRY_SUITE.PaddedFrostName,
-        ENTRY_SUITE.FrostyName,
-        ENTRY_SUITE.FrostSlugName,
-        ENTRY_SUITE.WeaverAliasName,
-      ]) {
-        assertConflict(() => addRelationship(store, campaignId, lizeId, same), ENTRY_SUITE.Messages.RelationshipTakenFrost);
-      }
-      assert.equal(store.getLocalChangeSeq(), sequenceBefore);
-      assert.equal(store.listCardEntries(campaignId, lizeId).total, 1);
-
-      assert.equal(addRelationship(store, campaignId, lizeId, ENTRY_SUITE.GamelName).aboutName, ENTRY_SUITE.GamelName);
-      assert.equal(addRelationship(store, campaignId, lizeId, ENTRY_SUITE.FrostLongerName).aboutCharacterId, null);
-      assert.equal(addRelationship(store, campaignId, world.gamel.id, ENTRY_SUITE.FrostName).aboutCharacterId, world.frost.id);
-
-      const edited = store.editCardEntry(campaignId, lizeId, frostEntry.id, { text: ENTRY_SUITE.EditedText });
-      assert.equal(edited.aboutName, ENTRY_SUITE.FrostName);
-      assert.equal(edited.aboutCharacterId, world.frost.id);
-
-      store.retireCardEntry(campaignId, lizeId, edited.id);
-      const replacement = addRelationship(store, campaignId, lizeId, ENTRY_SUITE.FrostyName, ENTRY_SUITE.SecondText);
-      assertConflict(
-        () => store.restoreCardEntry(campaignId, lizeId, edited.id),
-        ENTRY_SUITE.Messages.RelationshipTakenFrosty,
+      assertRefused(
+        () => store.createCardEntry(campaignId, lizeId, {
+          kind: EntryKind.Relationship,
+          about: ENTRY_SUITE.FrostName,
+          text: ENTRY_SUITE.FirstText,
+        }),
+        RangeError,
+        ENTRY_SUITE.Messages.UnknownKind,
       );
-      store.retireCardEntry(campaignId, lizeId, replacement.id);
-      assert.equal(store.restoreCardEntry(campaignId, lizeId, edited.id).state, EntryState.Current);
-    } finally {
-      store.close();
-    }
-  });
-
-  it('matches a name entry with a later linked one and a linked entry with a later name for the same person', () => {
-    const { store } = openEntryStore();
-    try {
-      const world = seedEntryWorld(store);
-      const campaignId = world.campaign.id;
-      const lizeId = world.lize.id;
-      const nameOnly = addRelationship(store, campaignId, lizeId, ENTRY_SUITE.MiraName);
-      assert.equal(nameOnly.aboutCharacterId, null);
-      addEntryCharacter(store, campaignId, ENTRY_SUITE.MiraSlug, ENTRY_SUITE.MiraStoneName);
-      assertConflict(
-        () => addRelationship(store, campaignId, lizeId, ENTRY_SUITE.MiraStoneName),
-        ENTRY_SUITE.Messages.RelationshipTakenMira,
-      );
-
-      const linked = addRelationship(store, campaignId, world.gamel.id, ENTRY_SUITE.FrostName);
-      assert.equal(linked.aboutCharacterId, world.frost.id);
-      store.updateCharacter(campaignId, world.frost.id, { archived: true });
-      assertConflict(
-        () => addRelationship(store, campaignId, world.gamel.id, ENTRY_SUITE.FrostyName),
-        ENTRY_SUITE.Messages.GamelRelationshipTakenFrost,
-      );
-      assertConflict(
-        () => addRelationship(store, campaignId, world.gamel.id, ENTRY_SUITE.WeaverAliasName),
-        ENTRY_SUITE.Messages.GamelRelationshipTakenFrost,
-      );
+      const firstKnowledge = addKnowledgeAbout(store, campaignId, lizeId, ENTRY_SUITE.FrostName, ENTRY_SUITE.FirstText);
+      const secondKnowledge = addKnowledgeAbout(store, campaignId, lizeId, ENTRY_SUITE.FrostyName, ENTRY_SUITE.SecondText);
+      assert.equal(firstKnowledge.aboutCharacterId, world.frost.id);
+      assert.equal(secondKnowledge.aboutCharacterId, world.frost.id);
+      assert.equal(store.listCardEntries(campaignId, lizeId).total, 2);
     } finally {
       store.close();
     }
@@ -4762,7 +4707,7 @@ describe('SqliteStore card entries: paging', () => {
         EntryKind.Other,
         EntryKind.Want,
         EntryKind.Like,
-        EntryKind.Relationship,
+        EntryKind.Knowledge,
         EntryKind.Direction,
         EntryKind.Want,
         EntryKind.Status,
@@ -4780,7 +4725,7 @@ describe('SqliteStore card entries: paging', () => {
       assert.deepEqual(everything.items.map((entry) => entry.kind), [
         EntryKind.Direction,
         EntryKind.Status,
-        EntryKind.Relationship,
+        EntryKind.Knowledge,
         EntryKind.Want,
         EntryKind.Want,
         EntryKind.Like,
@@ -5026,11 +4971,11 @@ describe('SqliteStore card entries: the player, isolation, writes and loading', 
       store.loadCurrentCardEntries(campaignId, [lizeId]);
       assert.equal(store.getLocalChangeSeq(), sequence);
 
-      const relationship = addRelationship(store, campaignId, lizeId, ENTRY_SUITE.FrostName);
-      assert.equal(relationship.aboutCharacterId, world.frost.id);
-      addRelationship(store, campaignId, world.gamel.id, ENTRY_SUITE.FrostName);
+      const knowledge = addKnowledgeAbout(store, campaignId, lizeId, ENTRY_SUITE.FrostName);
+      assert.equal(knowledge.aboutCharacterId, world.frost.id);
+      addKnowledgeAbout(store, campaignId, world.gamel.id, ENTRY_SUITE.FrostName);
       assert.equal(store.deleteCharacter(campaignId, world.frost.id), true);
-      const afterDelete = store.listCardEntries(campaignId, lizeId, { limit: ENTRY_SUITE.FullPage }).items.find((entry) => entry.id === relationship.id);
+      const afterDelete = store.listCardEntries(campaignId, lizeId, { limit: ENTRY_SUITE.FullPage }).items.find((entry) => entry.id === knowledge.id);
       assert.equal(afterDelete.aboutName, ENTRY_SUITE.FrostName);
       assert.equal(afterDelete.aboutCharacterId, null);
 
@@ -5251,7 +5196,7 @@ describe('SqliteStore card entries: decisions on marked entries, places, unknown
       insertRawEntry(dbPath, {
         ...base,
         entryId: validRelationship,
-        kind: EntryKind.Relationship,
+        kind: EntryKind.Knowledge,
         aboutName: ENTRY_SUITE.RawRelationshipAbout,
       });
       assert.equal(countRawRows(dbPath, ENTRY_SUITE.Sql.CountAll), 1);
@@ -5353,7 +5298,7 @@ describe('SqliteStore card entries: decisions on marked entries, places, unknown
         for (const variant of variants) {
           assertRefused(() => CardEntryRules.checkText(variant), RangeError, messages.TextWellFormed);
           assertRefused(
-            () => CardEntryRules.checkAbout(EntryKind.Relationship, variant),
+            () => CardEntryRules.checkAbout(EntryKind.Knowledge, variant),
             RangeError,
             messages.AboutWellFormed,
           );
@@ -5364,7 +5309,7 @@ describe('SqliteStore card entries: decisions on marked entries, places, unknown
           );
           assertRefused(
             () => store.createCardEntry(world.campaign.id, world.lize.id, {
-              kind: EntryKind.Relationship,
+              kind: EntryKind.Knowledge,
               about: variant,
               text: ENTRY_SUITE.FirstText,
             }),
@@ -5378,7 +5323,7 @@ describe('SqliteStore card entries: decisions on marked entries, places, unknown
 
       assertRefused(() => CardEntryRules.checkText(ENTRY_SUITE.CombiningMarkText), RangeError, messages.TextVisible);
       assertRefused(
-        () => CardEntryRules.checkAbout(EntryKind.Relationship, ENTRY_SUITE.CombiningMarkText),
+        () => CardEntryRules.checkAbout(EntryKind.Knowledge, ENTRY_SUITE.CombiningMarkText),
         RangeError,
         messages.AboutVisible,
       );
@@ -5490,6 +5435,11 @@ const BRAIN_SUITE = Object.freeze({
         Object.freeze({ stored: 'replace', label: 'Replace' }),
         Object.freeze({ stored: 'retire', label: 'Retire' }),
         Object.freeze({ stored: 'field', label: 'Field' }),
+        Object.freeze({ stored: 'rel_root', label: 'Update relationship' }),
+        Object.freeze({ stored: 'rel_facet_add', label: 'Add feeling' }),
+        Object.freeze({ stored: 'rel_facet_update', label: 'Update feeling' }),
+        Object.freeze({ stored: 'rel_facet_fade', label: 'Fade feeling' }),
+        Object.freeze({ stored: 'rel_milestone', label: 'Record turning point' }),
       ]),
     }),
     Object.freeze({
@@ -6094,7 +6044,7 @@ describe('SqliteStore brain rounds: lifecycle, read points and proposals', () =>
         {
           action: ProposalAction.Add,
           entryId: null,
-          kind: EntryKind.Relationship,
+          kind: EntryKind.Knowledge,
           aboutName: ENTRY_SUITE.GamelName,
           field: null,
           text: ENTRY_SUITE.SecondText,
@@ -7117,7 +7067,7 @@ const REVIEW_SUITE = Object.freeze({
     FrostRelationship: Object.freeze({
       action: ProposalAction.Add,
       entryId: null,
-      kind: EntryKind.Relationship,
+      kind: EntryKind.Knowledge,
       aboutName: ENTRY_SUITE.FrostName,
       field: null,
       text: 'Trusts Frost with the map.',
@@ -7152,7 +7102,6 @@ const REVIEW_SUITE = Object.freeze({
     EntryChanged: 'This entry changed since the round ran.',
     FieldFilled: 'This field has been filled in since the round ran.',
     LizeStatusTaken: 'Lize already has a status entry.',
-    LizeRelationshipTakenFrosty: 'Lize already has a relationship entry for Frosty.',
     ProposalIdsNotArray: 'proposalIds must be a non-empty array of distinct non-empty strings.',
   }),
   BadIdLists: Object.freeze({
@@ -7269,7 +7218,7 @@ describe('SqliteStore brain rounds: proposals and review', () => {
         },
         {
           state: EntryState.Current,
-          kind: EntryKind.Relationship,
+          kind: EntryKind.Knowledge,
           aboutName: ENTRY_SUITE.FrostName,
           author: EntryAuthor.Round,
           roundCharacterId: lizeRow.id,
@@ -7445,23 +7394,46 @@ describe('SqliteStore brain rounds: proposals and review', () => {
     }
   });
 
-  it('names the relationship the operator filled after the round when a proposed relationship add no longer fits', () => {
+  it('refuses a rel_root proposal when the operator pinned that relationship after the round', () => {
     const { store } = openEntryStore();
     try {
       const world = seedEntryWorld(store);
       const campaignId = world.campaign.id;
-      runProposalRound(store, campaignId, [{ character: world.lize, proposals: [REVIEW_SUITE.Proposals.FrostRelationship] }]);
+      const relProposal = {
+        action: ProposalAction.RelRoot,
+        entryId: null,
+        kind: null,
+        aboutName: ENTRY_SUITE.FrostName,
+        field: null,
+        text: REVIEW_SUITE.Proposals.FrostRelationship.text,
+        payload: {
+          toKind: EntityRefKind.Character,
+          toRef: world.frost.id,
+          toLabel: ENTRY_SUITE.FrostName,
+          bond: REVIEW_SUITE.Proposals.FrostRelationship.text,
+        },
+      };
+      runProposalRound(store, campaignId, [{ character: world.lize, proposals: [relProposal] }]);
       const [fitting] = listAllPending(store, campaignId);
       assert.equal(fitting.refusal, null);
 
-      addRelationship(store, campaignId, world.lize.id, ENTRY_SUITE.FrostyName);
+      store.worldState.upsertRelationship(campaignId, {
+        fromKind: EntityRefKind.Character,
+        fromRef: world.lize.id,
+        fromLabel: ENTRY_SUITE.LizeName,
+        toKind: EntityRefKind.Character,
+        toRef: world.frost.id,
+        toLabel: ENTRY_SUITE.FrostName,
+        bond: ENTRY_SUITE.FirstText,
+        pinned: true,
+      });
 
       const [refused] = listAllPending(store, campaignId);
       assert.equal(refused.id, fitting.id);
-      assert.equal(refused.refusal, REVIEW_SUITE.Messages.LizeRelationshipTakenFrosty);
+      assert.equal(refused.refusal, SqliteStore.Settings.BrainMessages.RelationshipPinned);
       assertConflict(
         () => store.acceptBrainProposal(campaignId, refused.id),
-        REVIEW_SUITE.Messages.LizeRelationshipTakenFrosty,
+        SqliteStore.Settings.BrainMessages.RelationshipPinned,
       );
     } finally {
       store.close();
@@ -7509,6 +7481,7 @@ describe('SqliteStore brain rounds: proposals and review', () => {
         aboutName: dislikeAdd.aboutName,
         field: dislikeAdd.field,
         text: dislikeAdd.text,
+        payload: null,
         entryId: dislikeAdd.entryId,
         state: ProposalState.Dropped,
         decidedAt: dropped.decidedAt,
@@ -7621,6 +7594,7 @@ describe('SqliteStore brain rounds: proposals and review', () => {
         aboutName: null,
         field: null,
         text: Texts.Replacing,
+        payload: null,
         entryId: likeEntry.id,
         currentText: Texts.Like,
         basedOnChangedTurn: false,
@@ -9372,7 +9346,7 @@ const SECRET_PREMISE_STORE_SUITE = Object.freeze({
   DbName: 'v5-upgrade.sqlite',
   DropSecretPremiseSql: 'ALTER TABLE campaigns DROP COLUMN secret_premise',
   SetVersionFiveSql: 'PRAGMA user_version = 5',
-  ExpectedLatest: 26,
+  ExpectedLatest: 27,
   EmptyText: '',
   Newline: '\n',
   CampaignTitle: 'Lantern Harbor',
@@ -9495,7 +9469,7 @@ const WAVE_4_PROSE_STORE_SUITE = Object.freeze({
   TempPrefix: 'worlds-store-wave4-prose-',
   FullUpgradeDbName: 'v6-full-upgrade.sqlite',
   PartialUpgradeDbName: 'v6-partial-upgrade.sqlite',
-  ExpectedLatest: 26,
+  ExpectedLatest: 27,
   EmptyText: '',
   CampaignTitle: 'Ashen Spire',
   OtherCampaignTitle: 'Default Prose',
@@ -9948,7 +9922,7 @@ const V9_RETIRED_MODEL_UPGRADE_SUITE = Object.freeze({
   SelectCampaignModelsSql: 'SELECT models_json FROM campaigns WHERE id = ?',
   UpdateCampaignModelsSql: 'UPDATE campaigns SET models_json = ? WHERE id = ?',
   ModelsKey: 'models',
-  ExpectedLatest: 26,
+  ExpectedLatest: 27,
   ParentDir: '..',
   SrcDir: 'src',
   OpenRouterDir: 'openrouter',
@@ -11233,7 +11207,7 @@ const ENCOUNTER_NPC_PRESENCE_STORE_SUITE = Object.freeze({
   UpdateLegacySnapshotSql: 'UPDATE turns SET encounter_npcs_before_json = ? WHERE id = ?',
   ReadIndexSql: "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_encounter_npcs_campaign_presence'",
   MemoryDb: ':memory:',
-  ExpectedLatest: 26,
+  ExpectedLatest: 27,
   LabelActive: 'In scene',
   LabelRemote: 'Remote',
   LabelDeparted: 'Departed',
@@ -11570,7 +11544,7 @@ const REFUSAL_ROUTING_TASK1_STORE_SUITE = Object.freeze({
   TableInfoCampaignsSql: 'PRAGMA table_info(campaigns)',
   ContentCeilingColumn: 'content_ceiling',
   RefusalPolicyColumn: 'refusal_policy',
-  ExpectedLatest: 26,
+  ExpectedLatest: 27,
   EmptyModelsJson: '{}',
   EmptyText: '',
   WhitespaceText: '   ',
@@ -13020,7 +12994,7 @@ describe('Task B1: Schema v18 upgrade, brainRoundAutoApply/brainAutoApply, Recur
     MemoryDb: ':memory:',
     VersionSeventeen: 17,
     VersionEighteen: 18,
-    ExpectedLatest: 26,
+    ExpectedLatest: 27,
     DropV18ColumnsSql: `
       ALTER TABLE campaigns DROP COLUMN brain_auto_apply;
       ALTER TABLE brain_summaries DROP COLUMN scene_number;
@@ -13330,7 +13304,7 @@ describe('Task C1: Schema v19 upgrade & 3-tier knowledge depth store CRUD', () =
     DbName: 'v19-knowledge-depth.sqlite',
     MemoryDb: ':memory:',
     VersionNineteen: 19,
-    ExpectedLatestVersion: 26,
+    ExpectedLatestVersion: 27,
     DowngradeToV18Sql: `
       CREATE TABLE glossary_entries_v18 (
         id TEXT PRIMARY KEY,
@@ -13671,7 +13645,7 @@ describe('Task D1: CharacterCard hiddenFeaturesKnownBy, BrainRound hiddenFeature
     TempPrefix: 'worlds-v20-upgrade-',
     DbFileName: 'v19-to-v20.sqlite',
     VersionTwenty: 20,
-    ExpectedLatestVersion: 26,
+    ExpectedLatestVersion: 27,
     Zero: 0,
     One: 1,
     TurnLimit: 10,
@@ -14115,9 +14089,9 @@ describe('Schema v26 upgrade and the fixed_by_hand finding status', () => {
     UserText: 'Ask about the writ.',
     AssistantText: 'The writ is in the pouch.',
     NarratorName: 'Narrator',
-    ExpectedLatestVersion: 26,
-    NewerVersionSql: 'PRAGMA user_version = 27',
-    NewerVersionPattern: /Database schema version 27 is newer than this app supports \(26\)\./,
+    ExpectedLatestVersion: 27,
+    NewerVersionSql: 'PRAGMA user_version = 28',
+    NewerVersionPattern: /Database schema version 28 is newer than this app supports \(27\)\./,
     UnknownStatus: 'nonsense',
     FixedByHandValue: 'fixed_by_hand',
     FixedByHandLabel: 'Fixed by hand',
@@ -14420,7 +14394,7 @@ describe('Schema v26 upgrade and the fixed_by_hand finding status', () => {
     }
   });
 
-  it('refuses a database whose schema version is newer than 26', () => {
+  it('refuses a database whose schema version is newer than 27', () => {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
     const dbPath = path.join(tempDir, suite.NewerDbName);
     try {

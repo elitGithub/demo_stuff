@@ -10,10 +10,17 @@ import { CampaignModelSettings } from './CampaignModelSettings.mjs';
 import { CampaignProtocolCopy } from './CampaignProtocolCopy.mjs';
 import { CharacterCard } from './CharacterCard.mjs';
 import { RuleDefaults } from './RuleDefaults.mjs';
+import { WorldStateEntityResolver } from './WorldStateEntityResolver.mjs';
+import { EntityRefKind } from './enums/EntityRefKind.mjs';
+import { EntryAuthor } from './enums/EntryAuthor.mjs';
+import { EntryKind } from './enums/EntryKind.mjs';
+import { EntryState } from './enums/EntryState.mjs';
+import { RelationshipMilestoneWeight } from './enums/RelationshipMilestoneWeight.mjs';
 import { SceneStyle } from './enums/SceneStyle.mjs';
+import { WorldStateVisibility } from './enums/WorldStateVisibility.mjs';
 
 export class SchemaUpgrades {
-  static Latest = 26;
+  static Latest = 27;
 
   static Settings = Object.freeze({
     SceneStylesKey: 'sceneStyles',
@@ -537,6 +544,261 @@ export class SchemaUpgrades {
         0
       )
       WHERE world_state_last_turn_seq = 0`,
+    CharacterRelationshipsTable: 'character_relationships',
+    WorldStateCountersTable: 'world_state_counters',
+    CampaignBuilderDraftsTable: 'campaign_builder_drafts',
+    StanceColumn: 'stance',
+    RelationshipsRestructuredAtColumn: 'relationships_restructured_at',
+    PresetRelationshipsJsonColumn: 'preset_relationships_json',
+    PayloadJsonColumn: 'payload_json',
+    SelectTableSql: "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?",
+    RelationshipMilestoneCounterKind: 'relationship_milestone',
+    RelationshipFacetCounterKind: 'relationship_facet',
+    RelationshipCounterKind: 'relationship',
+    RelationshipCodePrefix: 'R',
+    RelationshipMilestoneCodePrefix: 'RM',
+    QuotedRelationshipLiteral: "'relationship'",
+    GroupKeySeparator: '\0',
+    ZeroFlag: 0,
+    One: 1,
+    AddCampaignRelationshipsRestructuredAtSql:
+      'ALTER TABLE campaigns ADD COLUMN relationships_restructured_at TEXT',
+    AddCharacterTemplatePresetRelationshipsSql:
+      "ALTER TABLE character_templates ADD COLUMN preset_relationships_json TEXT NOT NULL DEFAULT '[]'",
+    CreateCharacterRelationshipsV27Sql: `CREATE TABLE character_relationships_v27 (
+      id TEXT PRIMARY KEY,
+      campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+      code TEXT NOT NULL,
+      from_kind TEXT NOT NULL CHECK (from_kind IN ('character', 'npc', 'subject')),
+      from_ref TEXT NOT NULL,
+      from_label TEXT NOT NULL,
+      to_kind TEXT NOT NULL CHECK (to_kind IN ('character', 'npc', 'subject')),
+      to_ref TEXT NOT NULL,
+      to_label TEXT NOT NULL,
+      bond TEXT NOT NULL,
+      temperature TEXT NOT NULL DEFAULT '',
+      visibility TEXT NOT NULL DEFAULT 'public' CHECK (visibility IN ('public', 'hidden')),
+      pinned INTEGER NOT NULL DEFAULT 0 CHECK (pinned IN (0, 1)),
+      needs_review INTEGER NOT NULL DEFAULT 0 CHECK (needs_review IN (0, 1)),
+      round_character_id TEXT REFERENCES brain_round_characters(id) ON DELETE SET NULL,
+      source_turn_id TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE (campaign_id, code),
+      UNIQUE (campaign_id, from_kind, from_ref, to_kind, to_ref)
+    )`,
+    CopyCharacterRelationshipsV27Sql: `INSERT INTO character_relationships_v27 (
+      id, campaign_id, code, from_kind, from_ref, from_label,
+      to_kind, to_ref, to_label, bond, temperature, visibility, pinned,
+      needs_review, round_character_id, source_turn_id, created_at, updated_at
+    )
+    SELECT
+      id, campaign_id, code, from_kind, from_ref, from_label,
+      to_kind, to_ref, to_label, stance, '', visibility, pinned,
+      0, NULL, source_turn_id, created_at, updated_at
+    FROM character_relationships`,
+    DropOldCharacterRelationshipsSql: 'DROP TABLE character_relationships',
+    RenameCharacterRelationshipsV27Sql: 'ALTER TABLE character_relationships_v27 RENAME TO character_relationships',
+    CreateCharacterRelationshipsFromIndexSql:
+      'CREATE INDEX IF NOT EXISTS idx_char_rels_from ON character_relationships (campaign_id, from_kind, from_ref)',
+    CreateRelationshipFacetsTableSql: `CREATE TABLE IF NOT EXISTS relationship_facets (
+      id TEXT PRIMARY KEY,
+      campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+      relationship_id TEXT NOT NULL REFERENCES character_relationships(id) ON DELETE CASCADE,
+      code TEXT NOT NULL,
+      kind TEXT NOT NULL CHECK (kind IN (
+        'likes', 'loves', 'desires', 'trusts', 'respects',
+        'protects', 'distrusts', 'resents', 'hates', 'fears'
+      )),
+      text TEXT NOT NULL CHECK (length(trim(text)) > 0),
+      strength TEXT NOT NULL DEFAULT 'steady' CHECK (strength IN ('faint', 'steady', 'deep')),
+      status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'faded')),
+      visibility TEXT NOT NULL DEFAULT 'hidden' CHECK (visibility IN ('public', 'hidden')),
+      pinned INTEGER NOT NULL DEFAULT 0 CHECK (pinned IN (0, 1)),
+      needs_review INTEGER NOT NULL DEFAULT 0 CHECK (needs_review IN (0, 1)),
+      round_character_id TEXT REFERENCES brain_round_characters(id) ON DELETE SET NULL,
+      source_turn_id TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE (campaign_id, code)
+    )`,
+    CreateRelationshipFacetsIndexSql: `CREATE INDEX IF NOT EXISTS idx_rel_facets_rel_status
+      ON relationship_facets (relationship_id, status, kind, created_at)`,
+    CreateRelationshipFacetKnowersTableSql: `CREATE TABLE IF NOT EXISTS relationship_facet_knowers (
+      facet_id TEXT NOT NULL REFERENCES relationship_facets(id) ON DELETE CASCADE,
+      knower_kind TEXT NOT NULL CHECK (knower_kind IN ('character', 'npc', 'subject')),
+      knower_ref TEXT NOT NULL,
+      knower_label TEXT NOT NULL,
+      PRIMARY KEY (facet_id, knower_kind, knower_ref)
+    )`,
+    CreateRelationshipMilestonesTableSql: `CREATE TABLE IF NOT EXISTS relationship_milestones (
+      id TEXT PRIMARY KEY,
+      campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+      relationship_id TEXT NOT NULL REFERENCES character_relationships(id) ON DELETE CASCADE,
+      code TEXT NOT NULL,
+      facet_id TEXT REFERENCES relationship_facets(id) ON DELETE SET NULL,
+      day INTEGER CHECK (day IS NULL OR day >= 1),
+      scene_number INTEGER CHECK (scene_number IS NULL OR scene_number >= 1),
+      turn_seq INTEGER CHECK (turn_seq IS NULL OR turn_seq >= 0),
+      summary TEXT NOT NULL CHECK (length(trim(summary)) > 0),
+      weight TEXT NOT NULL DEFAULT 'notable' CHECK (weight IN ('core', 'notable')),
+      visibility TEXT NOT NULL DEFAULT 'hidden' CHECK (visibility IN ('public', 'hidden')),
+      pinned INTEGER NOT NULL DEFAULT 0 CHECK (pinned IN (0, 1)),
+      needs_review INTEGER NOT NULL DEFAULT 0 CHECK (needs_review IN (0, 1)),
+      round_character_id TEXT REFERENCES brain_round_characters(id) ON DELETE SET NULL,
+      source_turn_id TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE (campaign_id, code)
+    )`,
+    CreateRelationshipMilestonesIndexSql: `CREATE INDEX IF NOT EXISTS idx_rel_milestones_rel_seq
+      ON relationship_milestones (relationship_id, weight, turn_seq DESC, created_at DESC)`,
+    CreateRelationshipMilestoneKnowersTableSql: `CREATE TABLE IF NOT EXISTS relationship_milestone_knowers (
+      milestone_id TEXT NOT NULL REFERENCES relationship_milestones(id) ON DELETE CASCADE,
+      knower_kind TEXT NOT NULL CHECK (knower_kind IN ('character', 'npc', 'subject')),
+      knower_ref TEXT NOT NULL,
+      knower_label TEXT NOT NULL,
+      PRIMARY KEY (milestone_id, knower_kind, knower_ref)
+    )`,
+    CreateWorldStateCountersV27Sql: `CREATE TABLE world_state_counters_v27 (
+      campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+      counter_kind TEXT NOT NULL CHECK (counter_kind IN ('item', 'relationship', 'pact', 'relationship_facet', 'relationship_milestone')),
+      last_number INTEGER NOT NULL DEFAULT 0 CHECK (last_number >= 0),
+      PRIMARY KEY (campaign_id, counter_kind)
+    )`,
+    CopyWorldStateCountersV27Sql: `INSERT INTO world_state_counters_v27 (campaign_id, counter_kind, last_number)
+      SELECT campaign_id, counter_kind, last_number FROM world_state_counters`,
+    DropOldWorldStateCountersSql: 'DROP TABLE world_state_counters',
+    RenameWorldStateCountersV27Sql: 'ALTER TABLE world_state_counters_v27 RENAME TO world_state_counters',
+    SelectRelationshipCardEntriesSql: `SELECT
+        id, campaign_id, character_id, about_name, about_character_id,
+        text, author, state, needs_review, position, created_at, updated_at
+      FROM card_entries
+      WHERE kind = 'relationship'
+      ORDER BY campaign_id ASC, created_at ASC, position ASC, id ASC`,
+    SelectCampaignCharactersForResolveSql:
+      'SELECT id, name, slug, aliases_json FROM characters WHERE campaign_id = ?',
+    SelectMaxRelationshipCodeSql:
+      'SELECT COALESCE(MAX(CAST(SUBSTR(code, 2) AS INTEGER)), 0) AS max_num FROM character_relationships WHERE campaign_id = ?',
+    SelectMaxFacetCodeSql:
+      'SELECT COALESCE(MAX(CAST(SUBSTR(code, 3) AS INTEGER)), 0) AS max_num FROM relationship_facets WHERE campaign_id = ?',
+    SelectMaxMilestoneCodeSql:
+      'SELECT COALESCE(MAX(CAST(SUBSTR(code, 3) AS INTEGER)), 0) AS max_num FROM relationship_milestones WHERE campaign_id = ?',
+    SelectCounterNumberSql:
+      'SELECT last_number FROM world_state_counters WHERE campaign_id = ? AND counter_kind = ?',
+    SelectExistingRelationshipByPairSql: `SELECT id, code, bond, temperature, visibility, pinned, needs_review, created_at, updated_at
+      FROM character_relationships
+      WHERE campaign_id = ? AND from_kind = ? AND from_ref = ? AND to_kind = ? AND to_ref = ?`,
+    InsertMigratedRelationshipSql: `INSERT INTO character_relationships (
+      id, campaign_id, code, from_kind, from_ref, from_label,
+      to_kind, to_ref, to_label, bond, temperature, visibility, pinned,
+      needs_review, round_character_id, source_turn_id, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?)`,
+    UpdateMigratedRelationshipSql: `UPDATE character_relationships
+      SET bond = ?, temperature = ?, pinned = ?, needs_review = ?, updated_at = ?
+      WHERE id = ?`,
+    InsertRelationshipKnowerSql: `INSERT OR IGNORE INTO character_relationship_knowers (
+      relationship_id, knower_kind, knower_ref, knower_label
+    ) VALUES (?, ?, ?, ?)`,
+    InsertMigratedMilestoneSql: `INSERT INTO relationship_milestones (
+      id, campaign_id, relationship_id, code, facet_id, day, scene_number, turn_seq,
+      summary, weight, visibility, pinned, needs_review, round_character_id,
+      source_turn_id, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, NULL, NULL, NULL, NULL, ?, ?, ?, ?, 0, NULL, NULL, ?, ?)`,
+    InsertMilestoneKnowerSql: `INSERT OR IGNORE INTO relationship_milestone_knowers (
+      milestone_id, knower_kind, knower_ref, knower_label
+    ) VALUES (?, ?, ?, ?)`,
+    ClearCampaignTurnWorldSnapshotsSql:
+      'UPDATE turns SET world_state_before_json = NULL WHERE campaign_id = ?',
+    DeleteLegacyRelationshipProposalsWithEntriesSql: `DELETE FROM brain_proposals
+      WHERE kind = 'relationship'
+        OR entry_id IN (SELECT id FROM card_entries WHERE kind = 'relationship')`,
+    DeleteLegacyRelationshipProposalsOnlySql:
+      "DELETE FROM brain_proposals WHERE kind = 'relationship'",
+    ClearReplacesRelationshipEntriesSql: `UPDATE card_entries
+      SET replaces_entry_id = NULL
+      WHERE replaces_entry_id IN (SELECT id FROM card_entries WHERE kind = 'relationship')`,
+    DeleteRelationshipCardEntriesSql: "DELETE FROM card_entries WHERE kind = 'relationship'",
+    CreateCardEntriesV27Sql: `CREATE TABLE card_entries_v27 (
+      id TEXT PRIMARY KEY,
+      campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+      character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL CHECK (kind IN ('direction', 'status', 'knowledge', 'want', 'belief', 'like', 'dislike',
+        'sexual_preference', 'trait', 'habit', 'ability', 'other')),
+      about_name TEXT,
+      about_character_id TEXT REFERENCES characters(id) ON DELETE SET NULL,
+      text TEXT NOT NULL CHECK (length(trim(text)) > 0),
+      author TEXT NOT NULL CHECK (author IN ('operator', 'round')),
+      round_character_id TEXT REFERENCES brain_round_characters(id) ON DELETE SET NULL,
+      retired_by_round_character_id TEXT REFERENCES brain_round_characters(id) ON DELETE SET NULL,
+      state TEXT NOT NULL CHECK (state IN ('current', 'replaced', 'retired')),
+      replaces_entry_id TEXT REFERENCES card_entries(id) ON DELETE SET NULL,
+      position INTEGER NOT NULL CHECK (position >= 1),
+      needs_review INTEGER NOT NULL DEFAULT 0 CHECK (needs_review IN (0, 1)),
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      CHECK (
+        (kind = 'knowledge' AND (
+          (about_name IS NULL AND about_character_id IS NULL)
+          OR (about_name IS NOT NULL AND length(trim(about_name)) > 0)
+        ))
+        OR (kind <> 'knowledge' AND about_name IS NULL AND about_character_id IS NULL)
+      )
+    )`,
+    CopyCardEntriesV27Sql: `INSERT INTO card_entries_v27 (
+      id, campaign_id, character_id, kind, about_name, about_character_id, text, author,
+      round_character_id, retired_by_round_character_id, state, replaces_entry_id, position,
+      needs_review, created_at, updated_at
+    )
+    SELECT
+      id, campaign_id, character_id, kind, about_name, about_character_id, text, author,
+      round_character_id, retired_by_round_character_id, state, replaces_entry_id, position,
+      needs_review, created_at, updated_at
+    FROM card_entries`,
+    RenameCardEntriesV27Sql: 'ALTER TABLE card_entries_v27 RENAME TO card_entries',
+    CreateBrainProposalsV27Sql: `CREATE TABLE brain_proposals_v27 (
+      id TEXT PRIMARY KEY,
+      campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+      round_character_id TEXT NOT NULL REFERENCES brain_round_characters(id) ON DELETE CASCADE,
+      character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+      action TEXT NOT NULL CHECK (action IN ('add', 'replace', 'retire', 'field', 'rel_root', 'rel_facet_add', 'rel_facet_update', 'rel_facet_fade', 'rel_milestone')),
+      entry_id TEXT REFERENCES card_entries(id) ON DELETE CASCADE,
+      kind TEXT CHECK (kind IS NULL OR kind IN ('direction', 'status', 'knowledge', 'want', 'belief', 'like',
+        'dislike', 'sexual_preference', 'trait', 'habit', 'ability', 'other')),
+      about_name TEXT,
+      field TEXT,
+      text TEXT,
+      payload_json TEXT,
+      state TEXT NOT NULL CHECK (state IN ('pending', 'accepted', 'dropped')),
+      created_at TEXT NOT NULL,
+      decided_at TEXT
+    )`,
+    CopyBrainProposalsV27Sql: `INSERT INTO brain_proposals_v27 (
+      id, campaign_id, round_character_id, character_id, action, entry_id, kind, about_name,
+      field, text, payload_json, state, created_at, decided_at
+    )
+    SELECT
+      id, campaign_id, round_character_id, character_id, action, entry_id, kind, about_name,
+      field, text, NULL, state, created_at, decided_at
+    FROM brain_proposals`,
+    RenameBrainProposalsV27Sql: 'ALTER TABLE brain_proposals_v27 RENAME TO brain_proposals',
+    SelectCharacterTemplatesLorebookSql:
+      'SELECT id, lorebook_entries_json, preset_relationships_json FROM character_templates',
+    UpdateCharacterTemplateMigrationSql:
+      'UPDATE character_templates SET lorebook_entries_json = ?, preset_relationships_json = ? WHERE id = ?',
+    SelectBuilderDraftsSql: 'SELECT id, draft_json FROM campaign_builder_drafts',
+    UpdateBuilderDraftJsonSql: 'UPDATE campaign_builder_drafts SET draft_json = ? WHERE id = ?',
+    MarkEmptyCampaignsRestructuredSql: `UPDATE campaigns
+      SET relationships_restructured_at = created_at
+      WHERE relationships_restructured_at IS NULL
+        AND NOT EXISTS (
+          SELECT 1 FROM character_relationships
+          WHERE character_relationships.campaign_id = campaigns.id
+        )`,
+    UpsertWorldStateCounterSql: `INSERT INTO world_state_counters (campaign_id, counter_kind, last_number)
+      VALUES (?, ?, ?)
+      ON CONFLICT(campaign_id, counter_kind)
+      DO UPDATE SET last_number = MAX(world_state_counters.last_number, excluded.last_number)`,
   });
 
   static steps = Object.freeze([
@@ -1370,7 +1632,10 @@ export class SchemaUpgrades {
           }
         }
 
-        if (SchemaUpgrades.hasTable(db, settings.CardEntriesTable)) {
+        const isAlreadyV27Proposals =
+          SchemaUpgrades.hasTable(db, settings.BrainProposalsTable) &&
+          SchemaUpgrades.hasColumn(db, settings.BrainProposalsTable, settings.PayloadJsonColumn);
+        if (!isAlreadyV27Proposals && SchemaUpgrades.hasTable(db, settings.CardEntriesTable)) {
           db.exec(settings.CreateCardEntriesV21Sql);
           db.exec(settings.CopyCardEntriesV21Sql);
           db.exec(settings.DropOldCardEntriesSql);
@@ -1378,7 +1643,7 @@ export class SchemaUpgrades {
           db.exec(settings.CreateCardEntriesIndexSql);
         }
 
-        if (SchemaUpgrades.hasTable(db, settings.BrainProposalsTable)) {
+        if (!isAlreadyV27Proposals && SchemaUpgrades.hasTable(db, settings.BrainProposalsTable)) {
           db.exec(settings.CreateBrainProposalsV21Sql);
           db.exec(settings.CopyBrainProposalsV21Sql);
           db.exec(settings.DropOldBrainProposalsSql);
@@ -1566,6 +1831,512 @@ export class SchemaUpgrades {
         db.exec(settings.CreateFindingsCreatedIndexSql);
       },
     }),
+    Object.freeze({
+      version: 27,
+
+      /**
+       * @param {import('node:sqlite').DatabaseSync} db
+       * @returns {void}
+       * @throws {Error}
+       */
+      apply(db) {
+        const settings = SchemaUpgrades.Settings;
+        if (SchemaUpgrades.hasTable(db, settings.CharacterRelationshipsTable)) {
+          if (SchemaUpgrades.hasColumn(db, settings.CharacterRelationshipsTable, settings.StanceColumn)) {
+            db.exec(settings.CreateCharacterRelationshipsV27Sql);
+            db.exec(settings.CopyCharacterRelationshipsV27Sql);
+            db.exec(settings.DropOldCharacterRelationshipsSql);
+            db.exec(settings.RenameCharacterRelationshipsV27Sql);
+            db.exec(settings.CreateCharacterRelationshipsIndexSql);
+          }
+          db.exec(settings.CreateCharacterRelationshipsFromIndexSql);
+        }
+
+        db.exec(settings.CreateRelationshipFacetsTableSql);
+        db.exec(settings.CreateRelationshipFacetsIndexSql);
+        db.exec(settings.CreateRelationshipFacetKnowersTableSql);
+        db.exec(settings.CreateRelationshipMilestonesTableSql);
+        db.exec(settings.CreateRelationshipMilestonesIndexSql);
+        db.exec(settings.CreateRelationshipMilestoneKnowersTableSql);
+
+        if (
+          SchemaUpgrades.hasTable(db, settings.CampaignsTable) &&
+          !SchemaUpgrades.hasColumn(db, settings.CampaignsTable, settings.RelationshipsRestructuredAtColumn)
+        ) {
+          db.exec(settings.AddCampaignRelationshipsRestructuredAtSql);
+        }
+        if (
+          SchemaUpgrades.hasTable(db, settings.CharacterTemplatesTable) &&
+          !SchemaUpgrades.hasColumn(db, settings.CharacterTemplatesTable, settings.PresetRelationshipsJsonColumn)
+        ) {
+          db.exec(settings.AddCharacterTemplatePresetRelationshipsSql);
+        }
+
+        if (SchemaUpgrades.hasTable(db, settings.WorldStateCountersTable)) {
+          const counterTableRow = db.prepare(settings.SelectTableSql).get(settings.WorldStateCountersTable);
+          const counterSql = typeof counterTableRow?.sql === settings.StringType ? counterTableRow.sql : settings.EmptyText;
+          if (!counterSql.includes(settings.RelationshipMilestoneCounterKind)) {
+            db.exec(settings.CreateWorldStateCountersV27Sql);
+            db.exec(settings.CopyWorldStateCountersV27Sql);
+            db.exec(settings.DropOldWorldStateCountersSql);
+            db.exec(settings.RenameWorldStateCountersV27Sql);
+          }
+        }
+
+        const hasCardEntries = SchemaUpgrades.hasTable(db, settings.CardEntriesTable);
+        const hasCharacterRelationships = SchemaUpgrades.hasTable(db, settings.CharacterRelationshipsTable);
+        const hasCharacters = SchemaUpgrades.hasTable(db, settings.CharactersTable);
+        const migratedCampaignIds = new Set();
+
+        if (hasCardEntries && hasCharacterRelationships && hasCharacters) {
+          const legacyEntries = db.prepare(settings.SelectRelationshipCardEntriesSql).all();
+          if (legacyEntries.length > settings.Zero) {
+            const entriesByCampaign = new Map();
+            for (const entryRow of legacyEntries) {
+              let campaignList = entriesByCampaign.get(entryRow.campaign_id);
+              if (campaignList === undefined) {
+                campaignList = [];
+                entriesByCampaign.set(entryRow.campaign_id, campaignList);
+              }
+              campaignList.push(entryRow);
+            }
+
+            const hasEncounterNpcs = SchemaUpgrades.hasTable(db, settings.EncounterNpcsTable);
+            const hasScribeBooks = SchemaUpgrades.hasTable(db, settings.ScribeBooksTable);
+            const hasTurns = SchemaUpgrades.hasTable(db, settings.TurnsTable);
+            const hasCounters = SchemaUpgrades.hasTable(db, settings.WorldStateCountersTable);
+            const selectCharsStmt = db.prepare(settings.SelectCampaignCharactersForResolveSql);
+            const selectNpcsStmt = hasEncounterNpcs ? db.prepare(settings.SelectEncounterNpcsSql) : null;
+            const selectBookStmt = hasScribeBooks ? db.prepare(settings.SelectScribeBookByCampaignSql) : null;
+            const selectTurnsStmt = hasTurns ? db.prepare(settings.SelectCampaignTurnOrderSql) : null;
+            const selectMaxRelStmt = db.prepare(settings.SelectMaxRelationshipCodeSql);
+            const selectMaxMilestoneStmt = db.prepare(settings.SelectMaxMilestoneCodeSql);
+            const selectCounterStmt = hasCounters ? db.prepare(settings.SelectCounterNumberSql) : null;
+            const selectExistingRelStmt = db.prepare(settings.SelectExistingRelationshipByPairSql);
+            const insertRelStmt = db.prepare(settings.InsertMigratedRelationshipSql);
+            const updateRelStmt = db.prepare(settings.UpdateMigratedRelationshipSql);
+            const insertRelKnowerStmt = db.prepare(settings.InsertRelationshipKnowerSql);
+            const insertMilestoneStmt = db.prepare(settings.InsertMigratedMilestoneSql);
+            const insertMilestoneKnowerStmt = db.prepare(settings.InsertMilestoneKnowerSql);
+
+            for (const [campaignId, campaignEntries] of entriesByCampaign.entries()) {
+              const charRows = selectCharsStmt.all(campaignId);
+              const charactersById = new Map();
+              const resolvedCharacters = [];
+              for (const charRow of charRows) {
+                let parsedAliases = [];
+                if (typeof charRow.aliases_json === settings.StringType) {
+                  try {
+                    const candidateAliases = JSON.parse(charRow.aliases_json);
+                    if (Array.isArray(candidateAliases)) {
+                      parsedAliases = candidateAliases;
+                    }
+                  } catch {
+                    parsedAliases = [];
+                  }
+                }
+                const characterRecord = {
+                  id: charRow.id,
+                  name: charRow.name,
+                  slug: charRow.slug,
+                  aliases: parsedAliases,
+                };
+                charactersById.set(charRow.id, characterRecord);
+                resolvedCharacters.push(characterRecord);
+              }
+              const encounterNpcs = selectNpcsStmt === null ? [] : selectNpcsStmt.all(campaignId);
+              let subjects = [];
+              if (selectBookStmt !== null) {
+                const bookRow = selectBookStmt.get(campaignId);
+                if (bookRow !== undefined && typeof bookRow.book_json === settings.StringType) {
+                  let parsedLog = null;
+                  try {
+                    parsedLog = JSON.parse(bookRow.book_json);
+                  } catch {
+                    parsedLog = null;
+                  }
+                  if (
+                    SchemaUpgrades.#isPlainObject(parsedLog) &&
+                    Array.isArray(parsedLog.entries) &&
+                    Number.isInteger(parsedLog.revision)
+                  ) {
+                    const turnRows = selectTurnsStmt === null ? [] : selectTurnsStmt.all(campaignId);
+                    const order = turnRows.map((turnRow) => ({ id: turnRow.id, position: Number(turnRow.seq) }));
+                    const replayState = ScribeReplay.run(parsedLog, order);
+                    subjects = Array.isArray(replayState.subjects) ? replayState.subjects : [];
+                  }
+                }
+              }
+              const entityContext = {
+                characters: resolvedCharacters,
+                encounterNpcs,
+                subjects,
+              };
+
+              let maxRelNum = Number(selectMaxRelStmt.get(campaignId)?.max_num ?? settings.Zero);
+              let maxMilestoneNum = Number(selectMaxMilestoneStmt.get(campaignId)?.max_num ?? settings.Zero);
+              if (selectCounterStmt !== null) {
+                const relCounter = selectCounterStmt.get(campaignId, settings.RelationshipCounterKind);
+                if (relCounter !== undefined) {
+                  maxRelNum = Math.max(maxRelNum, Number(relCounter.last_number));
+                }
+                const milestoneCounter = selectCounterStmt.get(campaignId, settings.RelationshipMilestoneCounterKind);
+                if (milestoneCounter !== undefined) {
+                  maxMilestoneNum = Math.max(maxMilestoneNum, Number(milestoneCounter.last_number));
+                }
+              }
+
+              const pairGroups = new Map();
+              for (const entryRow of campaignEntries) {
+                const fromCharacter = charactersById.get(entryRow.character_id);
+                if (fromCharacter === undefined) {
+                  continue;
+                }
+                let targetRef = null;
+                if (
+                  typeof entryRow.about_character_id === settings.StringType &&
+                  charactersById.has(entryRow.about_character_id)
+                ) {
+                  const toCharacter = charactersById.get(entryRow.about_character_id);
+                  targetRef = {
+                    kind: EntityRefKind.Character,
+                    ref: toCharacter.id,
+                    label: toCharacter.name,
+                  };
+                } else if (typeof entryRow.about_name === settings.StringType && entryRow.about_name.trim().length > settings.Zero) {
+                  targetRef = WorldStateEntityResolver.resolveEntity(entryRow.about_name, entityContext);
+                }
+                if (targetRef === null) {
+                  continue;
+                }
+                const groupKey = `${fromCharacter.id}${settings.GroupKeySeparator}${targetRef.kind}${settings.GroupKeySeparator}${targetRef.ref}`;
+                let group = pairGroups.get(groupKey);
+                if (group === undefined) {
+                  group = {
+                    from: {
+                      kind: EntityRefKind.Character,
+                      ref: fromCharacter.id,
+                      label: fromCharacter.name,
+                    },
+                    to: targetRef,
+                    entries: [],
+                  };
+                  pairGroups.set(groupKey, group);
+                }
+                group.entries.push(entryRow);
+              }
+
+              for (const group of pairGroups.values()) {
+                const chain = group.entries;
+                const earliest = chain[settings.Zero];
+                const currentEntries = chain.filter((item) => item.state === EntryState.Current);
+                const latestCurrent = currentEntries.length > settings.Zero
+                  ? currentEntries[currentEntries.length - settings.One]
+                  : null;
+                const anyCurrentNeedsReview = currentEntries.some(
+                  (item) => Number(item.needs_review) === settings.One,
+                );
+                const usedEntryIds = new Set();
+                const displacedMilestones = [];
+                const existingRoot = selectExistingRelStmt.get(
+                  campaignId,
+                  group.from.kind,
+                  group.from.ref,
+                  group.to.kind,
+                  group.to.ref,
+                );
+                let relationshipId;
+
+                if (existingRoot === undefined) {
+                  relationshipId = randomUUID();
+                  maxRelNum += settings.One;
+                  const relCode = `${settings.RelationshipCodePrefix}${maxRelNum}`;
+                  const bondText = earliest.text.trim();
+                  usedEntryIds.add(earliest.id);
+                  const pinnedFlag = earliest.author === EntryAuthor.Operator ? settings.One : settings.ZeroFlag;
+                  let temperatureText = settings.EmptyText;
+                  if (chain.length > settings.One && latestCurrent !== null && latestCurrent.id !== earliest.id) {
+                    const candidateTemp = latestCurrent.text.trim();
+                    if (candidateTemp !== bondText) {
+                      temperatureText = candidateTemp;
+                    }
+                    usedEntryIds.add(latestCurrent.id);
+                  }
+                  const updatedAt = latestCurrent !== null
+                    ? latestCurrent.updated_at
+                    : chain[chain.length - settings.One].updated_at;
+                  insertRelStmt.run(
+                    relationshipId,
+                    campaignId,
+                    relCode,
+                    group.from.kind,
+                    group.from.ref,
+                    group.from.label,
+                    group.to.kind,
+                    group.to.ref,
+                    group.to.label,
+                    bondText,
+                    temperatureText,
+                    WorldStateVisibility.Hidden,
+                    pinnedFlag,
+                    anyCurrentNeedsReview ? settings.One : settings.ZeroFlag,
+                    earliest.created_at,
+                    updatedAt,
+                  );
+                  insertRelKnowerStmt.run(
+                    relationshipId,
+                    group.from.kind,
+                    group.from.ref,
+                    group.from.label,
+                  );
+                } else {
+                  relationshipId = existingRoot.id;
+                  let bondText = existingRoot.bond;
+                  let temperatureText = existingRoot.temperature;
+                  let pinnedFlag = Number(existingRoot.pinned);
+                  const needsReviewFlag =
+                    Number(existingRoot.needs_review) === settings.One || anyCurrentNeedsReview
+                      ? settings.One
+                      : settings.ZeroFlag;
+
+                  if (earliest.author === EntryAuthor.Operator) {
+                    const operatorBaseline = earliest.text.trim();
+                    const previousBond = bondText.trim();
+                    if (previousBond.length > settings.Zero && previousBond !== operatorBaseline) {
+                      displacedMilestones.push({
+                        summary: previousBond,
+                        weight: RelationshipMilestoneWeight.Notable,
+                        pinned: settings.ZeroFlag,
+                        createdAt: existingRoot.created_at,
+                        updatedAt: existingRoot.updated_at,
+                      });
+                    }
+                    bondText = operatorBaseline;
+                    pinnedFlag = settings.One;
+                    usedEntryIds.add(earliest.id);
+                  }
+
+                  if (latestCurrent !== null && !usedEntryIds.has(latestCurrent.id)) {
+                    const candidateTemp = latestCurrent.text.trim();
+                    if (candidateTemp !== bondText.trim()) {
+                      temperatureText = candidateTemp;
+                    }
+                    usedEntryIds.add(latestCurrent.id);
+                  }
+
+                  const updatedAt = latestCurrent !== null ? latestCurrent.updated_at : existingRoot.updated_at;
+                  updateRelStmt.run(
+                    bondText,
+                    temperatureText,
+                    pinnedFlag,
+                    needsReviewFlag,
+                    updatedAt,
+                    relationshipId,
+                  );
+                }
+
+                for (const displaced of displacedMilestones) {
+                  maxMilestoneNum += settings.One;
+                  const milestoneId = randomUUID();
+                  insertMilestoneStmt.run(
+                    milestoneId,
+                    campaignId,
+                    relationshipId,
+                    `${settings.RelationshipMilestoneCodePrefix}${maxMilestoneNum}`,
+                    displaced.summary,
+                    displaced.weight,
+                    WorldStateVisibility.Hidden,
+                    displaced.pinned,
+                    displaced.createdAt,
+                    displaced.updatedAt,
+                  );
+                  insertMilestoneKnowerStmt.run(
+                    milestoneId,
+                    group.from.kind,
+                    group.from.ref,
+                    group.from.label,
+                  );
+                }
+
+                for (const entryRow of chain) {
+                  if (usedEntryIds.has(entryRow.id)) {
+                    continue;
+                  }
+                  const summaryText = entryRow.text.trim();
+                  if (summaryText.length === settings.Zero) {
+                    continue;
+                  }
+                  maxMilestoneNum += settings.One;
+                  const milestoneId = randomUUID();
+                  const isOperator = entryRow.author === EntryAuthor.Operator;
+                  insertMilestoneStmt.run(
+                    milestoneId,
+                    campaignId,
+                    relationshipId,
+                    `${settings.RelationshipMilestoneCodePrefix}${maxMilestoneNum}`,
+                    summaryText,
+                    isOperator ? RelationshipMilestoneWeight.Core : RelationshipMilestoneWeight.Notable,
+                    WorldStateVisibility.Hidden,
+                    isOperator ? settings.One : settings.ZeroFlag,
+                    entryRow.created_at,
+                    entryRow.created_at,
+                  );
+                  insertMilestoneKnowerStmt.run(
+                    milestoneId,
+                    group.from.kind,
+                    group.from.ref,
+                    group.from.label,
+                  );
+                }
+              }
+
+              migratedCampaignIds.add(campaignId);
+            }
+          }
+        }
+
+        if (
+          migratedCampaignIds.size > settings.Zero &&
+          SchemaUpgrades.hasTable(db, settings.TurnsTable) &&
+          SchemaUpgrades.hasColumn(db, settings.TurnsTable, settings.WorldStateBeforeColumn)
+        ) {
+          const clearSnapshotsStmt = db.prepare(settings.ClearCampaignTurnWorldSnapshotsSql);
+          for (const campaignId of migratedCampaignIds) {
+            clearSnapshotsStmt.run(campaignId);
+          }
+        }
+
+        const hasBrainProposals = SchemaUpgrades.hasTable(db, settings.BrainProposalsTable);
+        const needsBrainProposalsRebuild =
+          hasBrainProposals &&
+          !SchemaUpgrades.hasColumn(db, settings.BrainProposalsTable, settings.PayloadJsonColumn);
+        let needsCardEntriesRebuild = false;
+        if (hasCardEntries) {
+          const cardTableRow = db.prepare(settings.SelectTableSql).get(settings.CardEntriesTable);
+          const cardTableSql = typeof cardTableRow?.sql === settings.StringType ? cardTableRow.sql : settings.EmptyText;
+          needsCardEntriesRebuild = cardTableSql.includes(settings.QuotedRelationshipLiteral);
+        }
+
+        if (needsBrainProposalsRebuild) {
+          if (hasCardEntries) {
+            db.exec(settings.DeleteLegacyRelationshipProposalsWithEntriesSql);
+          } else {
+            db.exec(settings.DeleteLegacyRelationshipProposalsOnlySql);
+          }
+        }
+        if (needsCardEntriesRebuild) {
+          db.exec(settings.ClearReplacesRelationshipEntriesSql);
+          db.exec(settings.DeleteRelationshipCardEntriesSql);
+          db.exec(settings.CreateCardEntriesV27Sql);
+          db.exec(settings.CopyCardEntriesV27Sql);
+          db.exec(settings.DropOldCardEntriesSql);
+          db.exec(settings.RenameCardEntriesV27Sql);
+          db.exec(settings.CreateCardEntriesIndexSql);
+        }
+        if (needsBrainProposalsRebuild) {
+          db.exec(settings.CreateBrainProposalsV27Sql);
+          db.exec(settings.CopyBrainProposalsV27Sql);
+          db.exec(settings.DropOldBrainProposalsSql);
+          db.exec(settings.RenameBrainProposalsV27Sql);
+          db.exec(settings.CreateBrainProposalsIndexSql);
+        }
+
+        if (SchemaUpgrades.hasTable(db, settings.CharacterTemplatesTable)) {
+          const updateTemplateStmt = db.prepare(settings.UpdateCharacterTemplateMigrationSql);
+          for (const templateRow of db.prepare(settings.SelectCharacterTemplatesLorebookSql).all()) {
+            let lorebookEntries = [];
+            let presetRelationships = [];
+            try {
+              const parsedLore = JSON.parse(templateRow.lorebook_entries_json);
+              if (Array.isArray(parsedLore)) {
+                lorebookEntries = parsedLore;
+              }
+            } catch {
+              continue;
+            }
+            try {
+              const parsedPresets = JSON.parse(templateRow.preset_relationships_json);
+              if (Array.isArray(parsedPresets)) {
+                presetRelationships = parsedPresets;
+              }
+            } catch {
+              presetRelationships = [];
+            }
+            const splitResult = SchemaUpgrades.#splitLegacyRelationshipLorebook(lorebookEntries, presetRelationships);
+            if (splitResult.converted) {
+              updateTemplateStmt.run(
+                JSON.stringify(splitResult.remainingLorebook),
+                JSON.stringify(splitResult.presetRelationships),
+                templateRow.id,
+              );
+            }
+          }
+        }
+
+        if (SchemaUpgrades.hasTable(db, settings.CampaignBuilderDraftsTable)) {
+          const updateDraftStmt = db.prepare(settings.UpdateBuilderDraftJsonSql);
+          for (const draftRow of db.prepare(settings.SelectBuilderDraftsSql).all()) {
+            if (typeof draftRow.draft_json !== settings.StringType) {
+              continue;
+            }
+            let parsedDraft = null;
+            try {
+              parsedDraft = JSON.parse(draftRow.draft_json);
+            } catch {
+              continue;
+            }
+            if (!SchemaUpgrades.#isPlainObject(parsedDraft) || !Array.isArray(parsedDraft.cast)) {
+              continue;
+            }
+            let draftChanged = false;
+            for (const member of parsedDraft.cast) {
+              if (!SchemaUpgrades.#isPlainObject(member) || !Array.isArray(member.lorebookEntries)) {
+                continue;
+              }
+              const existingPresets = Array.isArray(member.presetRelationships) ? member.presetRelationships : [];
+              const splitResult = SchemaUpgrades.#splitLegacyRelationshipLorebook(
+                member.lorebookEntries,
+                existingPresets,
+              );
+              if (splitResult.converted) {
+                member.lorebookEntries = splitResult.remainingLorebook;
+                member.presetRelationships = splitResult.presetRelationships;
+                draftChanged = true;
+              }
+            }
+            if (draftChanged) {
+              updateDraftStmt.run(JSON.stringify(parsedDraft), draftRow.id);
+            }
+          }
+        }
+
+        if (SchemaUpgrades.hasTable(db, settings.CampaignsTable)) {
+          if (hasCharacterRelationships) {
+            db.exec(settings.MarkEmptyCampaignsRestructuredSql);
+          }
+          if (SchemaUpgrades.hasTable(db, settings.WorldStateCountersTable)) {
+            const selectMaxRelStmt = hasCharacterRelationships
+              ? db.prepare(settings.SelectMaxRelationshipCodeSql)
+              : null;
+            const selectMaxFacetStmt = db.prepare(settings.SelectMaxFacetCodeSql);
+            const selectMaxMilestoneStmt = db.prepare(settings.SelectMaxMilestoneCodeSql);
+            const upsertCounterStmt = db.prepare(settings.UpsertWorldStateCounterSql);
+            for (const campaignRow of db.prepare(settings.SelectCampaignIdsSql).all()) {
+              if (selectMaxRelStmt !== null) {
+                const maxRel = Number(selectMaxRelStmt.get(campaignRow.id)?.max_num ?? settings.Zero);
+                if (maxRel > settings.Zero) {
+                  upsertCounterStmt.run(campaignRow.id, settings.RelationshipCounterKind, maxRel);
+                }
+              }
+              const maxFacet = Number(selectMaxFacetStmt.get(campaignRow.id)?.max_num ?? settings.Zero);
+              upsertCounterStmt.run(campaignRow.id, settings.RelationshipFacetCounterKind, maxFacet);
+              const maxMilestone = Number(selectMaxMilestoneStmt.get(campaignRow.id)?.max_num ?? settings.Zero);
+              upsertCounterStmt.run(campaignRow.id, settings.RelationshipMilestoneCounterKind, maxMilestone);
+            }
+          }
+        }
+      },
+    }),
   ]);
 
   /**
@@ -1713,6 +2484,39 @@ export class SchemaUpgrades {
       }
     }
     return { changed, models: nextModels };
+  }
+
+  /**
+   * @param {ReadonlyArray<unknown>} lorebookEntries
+   * @param {ReadonlyArray<unknown>} existingPresets
+   * @returns {{converted: boolean, remainingLorebook: Array<unknown>, presetRelationships: Array<unknown>}}
+   */
+  static #splitLegacyRelationshipLorebook(lorebookEntries, existingPresets) {
+    const settings = SchemaUpgrades.Settings;
+    const remainingLorebook = [];
+    const presetRelationships = [...existingPresets];
+    let converted = false;
+    for (const item of lorebookEntries) {
+      if (SchemaUpgrades.#isPlainObject(item) && item.kind === EntryKind.Relationship) {
+        converted = true;
+        const toLabel = typeof item.about === settings.StringType ? item.about.trim() : settings.EmptyText;
+        const bond = typeof item.text === settings.StringType ? item.text.trim() : settings.EmptyText;
+        if (toLabel.length > settings.Zero && bond.length > settings.Zero) {
+          presetRelationships.push({
+            toLabel,
+            bond,
+            temperature: settings.EmptyText,
+            visibility: WorldStateVisibility.Hidden,
+            pinned: true,
+            facets: [],
+            milestones: [],
+          });
+        }
+      } else {
+        remainingLorebook.push(item);
+      }
+    }
+    return { converted, remainingLorebook, presetRelationships };
   }
 
   /**

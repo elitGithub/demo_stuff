@@ -964,7 +964,8 @@ export class Router {
       'toKind',
       'toRef',
       'toLabel',
-      'stance',
+      'bond',
+      'temperature',
       'visibility',
       'knowers',
       'pinned',
@@ -2057,6 +2058,16 @@ export class Router {
               }
               this.#assertAllowedKeys(castItem, SqliteStore.Settings.WizardCastKeys, Router.#Solo.Label.WizardCast);
               this.#assertCharacterIdentity(castItem);
+              if (castItem.presetRelationships !== undefined) {
+                try {
+                  CharacterTemplate.validatePresetRelationships(castItem.presetRelationships);
+                } catch (validationError) {
+                  if (validationError instanceof TypeError || validationError instanceof RangeError) {
+                    throw this.#createHttpError(Router.#Solo.Status.BadRequest, validationError.message);
+                  }
+                  throw validationError;
+                }
+              }
               if (castItem.lorebookEntries !== undefined) {
                 if (!Array.isArray(castItem.lorebookEntries)) {
                   throw this.#createHttpError(
@@ -2064,6 +2075,11 @@ export class Router {
                     Router.#Solo.Messages.WizardLorebookNotArray,
                   );
                 }
+                const remainingLorebook = [];
+                const convertedPresets = Array.isArray(castItem.presetRelationships)
+                  ? [...castItem.presetRelationships]
+                  : [];
+                let convertedLegacy = false;
                 for (const lorebookEntry of castItem.lorebookEntries) {
                   if (lorebookEntry === null || typeof lorebookEntry !== 'object' || Array.isArray(lorebookEntry)) {
                     throw this.#createHttpError(
@@ -2076,7 +2092,31 @@ export class Router {
                     SqliteStore.Settings.WizardLorebookEntryKeys,
                     Router.#Solo.Label.WizardLorebookEntry,
                   );
-                  if (!EntryKind.AllValues.includes(lorebookEntry.kind)) {
+                  if (lorebookEntry.kind === EntryKind.Relationship) {
+                    const cleanText = CardEntryRules.checkText(lorebookEntry.text);
+                    if (typeof lorebookEntry.about !== Router.#WorldState.StringType) {
+                      throw this.#createHttpError(
+                        Router.#Solo.Status.BadRequest,
+                        CardEntryRules.Settings.Messages.notString(CardEntryRules.Settings.AboutField),
+                      );
+                    }
+                    const aboutProblem = CardEntryRules.findAboutProblem(lorebookEntry.about);
+                    if (aboutProblem !== null) {
+                      throw this.#createHttpError(Router.#Solo.Status.BadRequest, aboutProblem);
+                    }
+                    convertedPresets.push({
+                      toLabel: lorebookEntry.about.trim(),
+                      bond: cleanText,
+                      temperature: Router.#WorldState.EmptyText,
+                      visibility: WorldStateVisibility.Hidden,
+                      pinned: true,
+                      facets: [],
+                      milestones: [],
+                    });
+                    convertedLegacy = true;
+                    continue;
+                  }
+                  if (!SqliteStore.Settings.EntryListKindOrder.includes(lorebookEntry.kind)) {
                     throw this.#createHttpError(
                       Router.#Solo.Status.BadRequest,
                       SqliteStore.Settings.EntryMessages.UnknownKind,
@@ -2084,6 +2124,11 @@ export class Router {
                   }
                   CardEntryRules.checkText(lorebookEntry.text);
                   CardEntryRules.checkAbout(lorebookEntry.kind, lorebookEntry.about);
+                  remainingLorebook.push(lorebookEntry);
+                }
+                if (convertedLegacy) {
+                  castItem.lorebookEntries = remainingLorebook;
+                  castItem.presetRelationships = convertedPresets;
                 }
               }
             }
@@ -3840,6 +3885,7 @@ export class Router {
             lastTurnSeq: loaded.lastTurnSeq,
             turnsSinceScribe: this.#store.countTurnsSinceScribe(campaignId),
             worldStateMigratedAt: campaign.worldStateMigratedAt ?? null,
+            relationshipsRestructuredAt: campaign.relationshipsRestructuredAt ?? null,
             legacyWorldStateCount: legacyWorldStateCounts.total,
             legacyWorldStateCounts,
             counts: {
@@ -5093,8 +5139,12 @@ export class Router {
                 toKind: toEntity.kind,
                 toRef: toEntity.ref,
                 toLabel: toEntity.label,
-                stance: body.stance,
+                bond: body.bond,
+                needsReview: false,
               };
+              if (body.temperature !== undefined) {
+                upsertInput.temperature = body.temperature;
+              }
               if (body.visibility !== undefined) {
                 upsertInput.visibility = body.visibility;
               }
@@ -5104,7 +5154,9 @@ export class Router {
               if (body.pinned !== undefined) {
                 upsertInput.pinned = body.pinned;
               }
-              return this.#store.worldState.upsertRelationship(campaignId, upsertInput);
+              const saved = this.#store.worldState.upsertRelationship(campaignId, upsertInput);
+              this.#store.worldState.clearTurnSnapshots(campaignId);
+              return saved;
             });
             this.#sendJson(response, ws.Status.Ok, { relationship: upsertedRelationship });
             return;
@@ -5125,7 +5177,11 @@ export class Router {
             this.#requireIdleCampaign(campaignId);
             const deleted = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
               await this.#awaitCampaignBookkeeping(campaignId);
-              return this.#store.worldState.deleteRelationship(campaignId, relationshipId);
+              const didDelete = this.#store.worldState.deleteRelationship(campaignId, relationshipId);
+              if (didDelete) {
+                this.#store.worldState.clearTurnSnapshots(campaignId);
+              }
+              return didDelete;
             });
             if (!deleted) {
               throw this.#createHttpError(

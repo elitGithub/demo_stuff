@@ -48,17 +48,16 @@ export class BrainRoundAnswer {
   }
 
   /**
-   * @param {{text: string, aliases: Map<string, string>, entries: ReadonlyArray<{id: string, kind: string, aboutName: string | null, aboutCharacterId: string | null, text: string, state: string}>, draft: boolean, cast: ReadonlyArray<{id: string, name: string, slug: string, aliases: ReadonlyArray<string>, archived: boolean}>}} options
+   * @param {{text: string, aliases: Map<string, string>, entries: ReadonlyArray<{id: string, kind: string, aboutName: string | null, aboutCharacterId: string | null, text: string, state: string}>, draft: boolean, cast?: ReadonlyArray<{id: string, name: string, slug: string, aliases: ReadonlyArray<string>, archived: boolean}>}} options
    * @returns {Readonly<{proposals: ReadonlyArray<Readonly<{action: string, entryId: string | null, kind: string | null, aboutName: string | null, field: string | null, text: string | null}>>, droppedTags: number, none: boolean}>}
    * @throws {TypeError | RangeError}
    */
-  static read({ text, aliases, entries, draft, cast }) {
+  static read({ text, aliases, entries, draft }) {
     const request = BrainRoundRequest.Settings;
     const rules = CardEntryRules.Settings;
     let droppedTags = 0;
     const current = entries.filter((entry) => entry.state === EntryState.Current);
     const entryById = new Map(current.map((entry) => [entry.id, entry]));
-    const linkable = cast.filter((member) => !member.archived);
 
     const retires = new Map();
     for (const tag of TagReader.read(text, request.AnswerTag.Retire)) {
@@ -92,7 +91,6 @@ export class BrainRoundAnswer {
     for (const tag of TagReader.read(text, request.AnswerTag.Add)) {
       const kind = tag.attributes[request.Attr.Kind];
       const about = tag.attributes[request.Attr.About];
-      const isRelationship = kind === EntryKind.Relationship;
       const isKnowledge = kind === EntryKind.Knowledge;
       const trimmedKnowledgeAbout = isKnowledge && typeof about === rules.StringType
         ? about.trim()
@@ -103,28 +101,16 @@ export class BrainRoundAnswer {
         || CardEntryRules.findAboutProblem(about) === null;
       const isReadable = rules.RoundKinds.includes(kind)
         && CardEntryRules.findLineProblem(tag.body, rules.TextField, rules.MaxTextLength) === null
-        && (!isRelationship || (about !== undefined && CardEntryRules.findAboutProblem(about) === null))
         && knowledgeAboutValid;
       if (!isReadable) {
         droppedTags += 1;
         continue;
       }
       const addText = tag.body.trim();
-      let person = null;
-      let aboutName = null;
-      if (isRelationship) {
-        aboutName = about.trim();
-        const linked = CardEntryRules.findLinked(linkable, aboutName);
-        person = { aboutName, aboutCharacterId: linked === null ? null : linked.id, linked };
-      } else if (isKnowledge && trimmedKnowledgeAbout.length > rules.ZeroLength) {
-        aboutName = trimmedKnowledgeAbout;
-      }
-      const target = current.find((entry) => entry.kind === kind && (kind === EntryKind.Status
-        || (isRelationship && CardEntryRules.samePerson(person, {
-          aboutName: entry.aboutName,
-          aboutCharacterId: entry.aboutCharacterId,
-          linked: cast.find((member) => member.id === entry.aboutCharacterId) ?? null,
-        }))));
+      const aboutName = isKnowledge && trimmedKnowledgeAbout.length > rules.ZeroLength
+        ? trimmedKnowledgeAbout
+        : null;
+      const target = current.find((entry) => entry.kind === kind && kind === EntryKind.Status);
       if (target !== undefined) {
         if (
           !retires.has(target.id)
@@ -138,22 +124,19 @@ export class BrainRoundAnswer {
         }
         continue;
       }
-      const slotTaken = rules.SingleSlotKinds.includes(kind) && keptSlots.some((slot) => slot.kind === kind
-        && (person === null || CardEntryRules.samePerson(person, slot.person)));
-      const isRepeat = !isRelationship
-        && (
-          current.some((entry) => entry.kind === kind
-            && BrainRoundAnswer.#sameAbout(entry.aboutName, aboutName)
-            && BrainRoundAnswer.#sameText(entry.text, addText))
-          || adds.some((added) => added.kind === kind
-            && BrainRoundAnswer.#sameAbout(added.aboutName, aboutName)
-            && BrainRoundAnswer.#sameText(added.text, addText))
-        );
+      const slotTaken = rules.SingleSlotKinds.includes(kind) && keptSlots.some((slot) => slot.kind === kind);
+      const isRepeat =
+        current.some((entry) => entry.kind === kind
+          && BrainRoundAnswer.#sameAbout(entry.aboutName, aboutName)
+          && BrainRoundAnswer.#sameText(entry.text, addText))
+        || adds.some((added) => added.kind === kind
+          && BrainRoundAnswer.#sameAbout(added.aboutName, aboutName)
+          && BrainRoundAnswer.#sameText(added.text, addText));
       if (slotTaken || isRepeat) {
         droppedTags += 1;
         continue;
       }
-      keptSlots.push({ kind, person });
+      keptSlots.push({ kind });
       adds.push(Object.freeze({
         action: ProposalAction.Add,
         entryId: null,

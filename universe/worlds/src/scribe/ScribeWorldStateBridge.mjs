@@ -30,6 +30,7 @@ export class ScribeWorldStateBridge {
     StorageHolderTag: ' (storage)',
     RelationArrow: ' -> ',
     PactArrow: ' <-> ',
+    NowJoiner: ' | now: ',
     HiddenTag: 'hidden',
     HiddenKnownByPrefix: 'hidden (known by: ',
     HiddenKnownBySuffix: ')',
@@ -514,8 +515,12 @@ export class ScribeWorldStateBridge {
       ) {
         continue;
       }
+      const temperatureSuffix =
+        typeof relationship.temperature === settings.Types.String && relationship.temperature.trim().length > settings.Zero
+          ? `${settings.NowJoiner}${relationship.temperature.trim()}`
+          : settings.EmptyText;
       relationLines.push(
-        `${settings.ListPrefix}${relationship.code}${settings.Joiner}${relationship.fromLabel}${settings.RelationArrow}${relationship.toLabel}${settings.Joiner}${relationship.stance}${ScribeWorldStateBridge.#formatMarkers(relationship)}`,
+        `${settings.ListPrefix}${relationship.code}${settings.Joiner}${relationship.fromLabel}${settings.RelationArrow}${relationship.toLabel}${settings.Joiner}${relationship.bond}${temperatureSuffix}${ScribeWorldStateBridge.#formatMarkers(relationship)}`,
       );
     }
 

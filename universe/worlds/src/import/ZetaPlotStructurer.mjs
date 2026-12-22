@@ -11,6 +11,7 @@ import { CampaignType } from '../store/enums/CampaignType.mjs';
 import { CharacterTier } from '../store/enums/CharacterTier.mjs';
 import { EntryKind } from '../store/enums/EntryKind.mjs';
 import { LoreCategory } from '../store/enums/LoreCategory.mjs';
+import { WorldStateVisibility } from '../store/enums/WorldStateVisibility.mjs';
 import { SceneType } from '../store/enums/SceneType.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
 import { TimeOfDay } from '../store/enums/TimeOfDay.mjs';
@@ -1163,6 +1164,7 @@ export class ZetaPlotStructurer {
       const cast = [];
       for (const draft of castDrafts) {
         const lorebookEntries = [];
+        const presetRelationships = [];
         if (draft.rawReply.length > 0) {
           let hasStatus = false;
           const seenRelEntries = [];
@@ -1170,13 +1172,14 @@ export class ZetaPlotStructurer {
             const rawKind = typeof loreTag.attributes[settings.Attr.Kind] === 'string'
               ? loreTag.attributes[settings.Attr.Kind].trim().toLowerCase()
               : settings.EmptyString;
-            if (!validRoundKinds.has(rawKind)) {
+            const isLegacyRelationship = rawKind === EntryKind.Relationship;
+            if (!isLegacyRelationship && !validRoundKinds.has(rawKind)) {
               warnings.push(
                 `${messages.InvalidLorebookKindPrefix}${draft.member.name}${messages.InvalidLorebookKindMiddle}${rawKind}${messages.ClosingQuote}`,
               );
               continue;
             }
-            const rawAbout = (rawKind === EntryKind.Relationship || rawKind === EntryKind.Knowledge)
+            const rawAbout = (isLegacyRelationship || rawKind === EntryKind.Knowledge)
               ? (typeof loreTag.attributes[settings.Attr.About] === 'string'
                 ? loreTag.attributes[settings.Attr.About]
                 : null)
@@ -1186,7 +1189,18 @@ export class ZetaPlotStructurer {
             let cleanAbout;
             try {
               cleanText = CardEntryRules.checkText(loreTag.body);
-              cleanAbout = CardEntryRules.checkAbout(rawKind, rawAbout);
+              if (isLegacyRelationship) {
+                if (rawAbout === null) {
+                  throw new RangeError(CardEntryRules.Settings.Messages.AboutNeedsName);
+                }
+                const aboutProblem = CardEntryRules.findAboutProblem(rawAbout);
+                if (aboutProblem !== null) {
+                  throw new RangeError(aboutProblem);
+                }
+                cleanAbout = rawAbout.trim();
+              } else {
+                cleanAbout = CardEntryRules.checkAbout(rawKind, rawAbout);
+              }
             } catch (error) {
               warnings.push(
                 `${messages.InvalidLorebookEntryPrefix}${draft.member.name}${settings.ColonSpace}${error.message}`,
@@ -1202,7 +1216,7 @@ export class ZetaPlotStructurer {
               hasStatus = true;
             }
 
-            if (rawKind === EntryKind.Relationship) {
+            if (isLegacyRelationship) {
               const linked = CardEntryRules.findLinked(knownPeople, cleanAbout);
               const candidate = {
                 aboutName: cleanAbout,
@@ -1216,6 +1230,16 @@ export class ZetaPlotStructurer {
                 continue;
               }
               seenRelEntries.push(candidate);
+              presetRelationships.push(Object.freeze({
+                toLabel: cleanAbout,
+                bond: cleanText,
+                temperature: settings.EmptyString,
+                visibility: WorldStateVisibility.Hidden,
+                pinned: true,
+                facets: Object.freeze([]),
+                milestones: Object.freeze([]),
+              }));
+              continue;
             }
 
             lorebookEntries.push(Object.freeze({
@@ -1235,6 +1259,7 @@ export class ZetaPlotStructurer {
           card: draft.card,
           present: memberPresent,
           lorebookEntries: Object.freeze(lorebookEntries),
+          presetRelationships: Object.freeze(presetRelationships),
         }));
       }
 

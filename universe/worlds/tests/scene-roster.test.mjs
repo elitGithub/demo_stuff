@@ -2129,3 +2129,144 @@ describe('SceneRoster Task A2: findAddressedCastIds, pacing ceilings, and player
     assert.equal(inSceneAddressedNarratorOnly.walkOnDirections.length, suite.One);
   });
 });
+
+const RP41_TASK4_ROSTER_SUITE = Object.freeze({
+  SuiteTitle: 'RP #41 Task 4: SceneRoster direction refs and focus forwarding',
+  TestForwardAndSynthesize: 'normalizes and forwards refs and focus on directed Cast and initializes empty defaults on addressed-cast synthesis',
+  One: 1,
+  Two: 2,
+  SceneNumber: 4,
+  TurnSeq: 12,
+  NowIso: '2026-12-21T10:00:00.000Z',
+  CharacterIds: Object.freeze({
+    Frost: 'char-rp41-frost',
+    Taryn: 'char-rp41-taryn',
+    Lysandra: 'char-rp41-lysandra',
+    Morwen: 'char-rp41-morwen',
+  }),
+  Slugs: Object.freeze({
+    Frost: 'frost',
+    Taryn: 'taryn',
+    Lysandra: 'lysandra',
+    Morwen: 'morwen',
+  }),
+  Names: Object.freeze({
+    Frost: 'Frost',
+    Taryn: 'Taryn',
+    Lysandra: 'Lysandra',
+    Morwen: 'Morwen',
+  }),
+  BeatGoals: Object.freeze({
+    Taryn: 'Hold the archway and weigh Frosts words.',
+    Lysandra: 'Issue harvest tallies with firelight warmth underneath.',
+  }),
+  RawRefsString: ' rf1 , rm2 , RF1 ',
+  RawRefsArray: Object.freeze(['rm3', ' rf4, RM3 ']),
+  ExpectedTarynRefs: Object.freeze(['RF1', 'RM2']),
+  ExpectedLysandraRefs: Object.freeze(['RM3', 'RF4']),
+  EmptyRefs: Object.freeze([]),
+  EmptyAliases: Object.freeze([]),
+  EmptyNpcs: Object.freeze([]),
+  RawTarynFocus: '  guarded warmth beneath brisk orders  ',
+  ExpectedTarynFocus: 'guarded warmth beneath brisk orders',
+  RawLysandraFocus: '  steady firelight fondness  ',
+  ExpectedLysandraFocus: 'steady firelight fondness',
+  EmptyText: '',
+});
+
+describe(RP41_TASK4_ROSTER_SUITE.SuiteTitle, () => {
+  it(RP41_TASK4_ROSTER_SUITE.TestForwardAndSynthesize, () => {
+    const suite = RP41_TASK4_ROSTER_SUITE;
+    const playerChar = Object.freeze({
+      id: suite.CharacterIds.Frost,
+      slug: suite.Slugs.Frost,
+      name: suite.Names.Frost,
+      aliases: suite.EmptyAliases,
+      isPlayer: true,
+      archived: false,
+    });
+    const characters = [
+      playerChar,
+      Object.freeze({
+        id: suite.CharacterIds.Taryn,
+        slug: suite.Slugs.Taryn,
+        name: suite.Names.Taryn,
+        aliases: suite.EmptyAliases,
+        isPlayer: false,
+        archived: false,
+      }),
+      Object.freeze({
+        id: suite.CharacterIds.Lysandra,
+        slug: suite.Slugs.Lysandra,
+        name: suite.Names.Lysandra,
+        aliases: suite.EmptyAliases,
+        isPlayer: false,
+        archived: false,
+      }),
+      Object.freeze({
+        id: suite.CharacterIds.Morwen,
+        slug: suite.Slugs.Morwen,
+        name: suite.Names.Morwen,
+        aliases: suite.EmptyAliases,
+        isPlayer: false,
+        archived: false,
+      }),
+    ];
+    const preRoster = SceneRoster.fromState({
+      characters,
+      playerCharacterId: suite.CharacterIds.Frost,
+      preState: {
+        presentIds: [
+          suite.CharacterIds.Frost,
+          suite.CharacterIds.Taryn,
+          suite.CharacterIds.Lysandra,
+          suite.CharacterIds.Morwen,
+        ],
+        remoteIds: suite.EmptyRefs,
+      },
+      preEncounterNpcs: suite.EmptyNpcs,
+    });
+
+    const result = SceneRoster.applyPlan({
+      preRoster,
+      plan: {
+        rawDirections: [
+          {
+            to: suite.Slugs.Taryn,
+            beatGoal: suite.BeatGoals.Taryn,
+            refs: suite.RawRefsString,
+            focus: suite.RawTarynFocus,
+          },
+          {
+            to: suite.Slugs.Lysandra,
+            beatGoal: suite.BeatGoals.Lysandra,
+            refs: suite.RawRefsArray,
+            focus: suite.RawLysandraFocus,
+          },
+        ],
+      },
+      mode: TurnMode.Normal,
+      playerChar,
+      addressedCastIds: [suite.CharacterIds.Morwen],
+      pacing: SceneRoster.Settings.Pacing.GroupBanter,
+      sceneNumber: suite.SceneNumber,
+      turnSeq: suite.TurnSeq,
+      nowIso: suite.NowIso,
+    });
+
+    assert.equal(result.responders.length, suite.Two + suite.One);
+    const tarynResponder = result.responders.find((entry) => entry.slug === suite.Slugs.Taryn);
+    const lysandraResponder = result.responders.find((entry) => entry.slug === suite.Slugs.Lysandra);
+    const morwenResponder = result.responders.find((entry) => entry.slug === suite.Slugs.Morwen);
+
+    assert.deepEqual(tarynResponder.refs, suite.ExpectedTarynRefs);
+    assert.equal(tarynResponder.focus, suite.ExpectedTarynFocus);
+    assert.equal(Object.isFrozen(tarynResponder.refs), true);
+
+    assert.deepEqual(lysandraResponder.refs, suite.ExpectedLysandraRefs);
+    assert.equal(lysandraResponder.focus, suite.ExpectedLysandraFocus);
+
+    assert.deepEqual(morwenResponder.refs, suite.EmptyRefs);
+    assert.equal(morwenResponder.focus, suite.EmptyText);
+  });
+});

@@ -123,6 +123,8 @@ export class TurnEngine {
     EmptyOffscreenOps: Object.freeze([]),
     EmptyHooks: Object.freeze([]),
     EmptyHookRejections: Object.freeze([]),
+    EmptyRelationships: Object.freeze([]),
+    EmptyDirectionRefs: Object.freeze([]),
     DefaultPageLimit: 50,
     SingleTurnWindow: 1,
     SoloGlossaryHistoryTurns: 2,
@@ -1161,14 +1163,7 @@ export class TurnEngine {
             typeof storedDirection === engineSettings.ObjectType &&
             !Array.isArray(storedDirection)
           ) {
-            brainDirection = {
-              reacting: typeof storedDirection.reacting === engineSettings.StringType
-                ? storedDirection.reacting
-                : engineSettings.EmptyText,
-              beatGoal: typeof storedDirection.beatGoal === engineSettings.StringType
-                ? storedDirection.beatGoal
-                : engineSettings.EmptyText,
-            };
+            brainDirection = TurnEngine.#normalizeBrainDirection(storedDirection);
           } else if (Array.isArray(directorPlan?.responders)) {
             let occurrenceIndex = engineSettings.Zero;
             for (let beatOffset = engineSettings.Zero; beatOffset < targetIndex; beatOffset += engineSettings.One) {
@@ -1188,24 +1183,19 @@ export class TurnEngine {
             });
             const matchedResponder = matchingResponders[occurrenceIndex];
             if (matchedResponder !== undefined) {
-              brainDirection = {
-                reacting: typeof matchedResponder.reacting === engineSettings.StringType
-                  ? matchedResponder.reacting
-                  : engineSettings.EmptyText,
-                beatGoal: typeof matchedResponder.beatGoal === engineSettings.StringType
-                  ? matchedResponder.beatGoal
-                  : engineSettings.EmptyText,
-              };
+              brainDirection = TurnEngine.#normalizeBrainDirection(matchedResponder);
             }
           }
           if (brainDirection === null) {
             const fallbackReacting = targetIndex > engineSettings.Zero
               ? assistantTurn.beats[targetIndex - engineSettings.One].speakerName
               : (playerName || CharacterBrain.Settings.DefaultPlayerReference);
-            brainDirection = {
+            brainDirection = Object.freeze({
               reacting: fallbackReacting,
               beatGoal: engineSettings.EmptyText,
-            };
+              refs: engineSettings.EmptyDirectionRefs,
+              focus: engineSettings.EmptyText,
+            });
           }
 
           const castBeatCount = assistantTurn.beats.filter((beat) => {
@@ -2570,7 +2560,30 @@ export class TurnEngine {
   }
 
   /**
-   * @param {{campaignId: string, scribeState: object | null, scene: {location?: string} | null, characters: ReadonlyArray<object>, sceneParticipantIds: ReadonlyArray<string>, presentSubjectIds: ReadonlyArray<string>, remoteSubjectIds: ReadonlyArray<string>, encounterNpcs: ReadonlyArray<object>, namedText: string, viewerRef: {kind: string, ref: string} | null}} options
+   * @param {{reacting?: unknown, beatGoal?: unknown, refs?: unknown, focus?: unknown}} rawDirection
+   * @returns {Readonly<{reacting: string, beatGoal: string, refs: readonly string[], focus: string}>}
+   * @throws {TypeError}
+   */
+  static #normalizeBrainDirection(rawDirection) {
+    const engineSettings = TurnEngine.Settings;
+    const refs =
+      typeof rawDirection.refs === engineSettings.StringType || Array.isArray(rawDirection.refs)
+        ? WorldStateSlice.parseDirectionRefCodes(rawDirection.refs)
+        : engineSettings.EmptyDirectionRefs;
+    return Object.freeze({
+      reacting: typeof rawDirection.reacting === engineSettings.StringType
+        ? rawDirection.reacting
+        : engineSettings.EmptyText,
+      beatGoal: typeof rawDirection.beatGoal === engineSettings.StringType
+        ? rawDirection.beatGoal
+        : engineSettings.EmptyText,
+      refs,
+      focus: WorldStateSlice.normalizeDirectionFocus(rawDirection.focus),
+    });
+  }
+
+  /**
+   * @param {{campaignId: string, scribeState: object | null, scene: {location?: string} | null, characters: ReadonlyArray<object>, sceneParticipantIds: ReadonlyArray<string>, presentSubjectIds: ReadonlyArray<string>, remoteSubjectIds: ReadonlyArray<string>, encounterNpcs: ReadonlyArray<object>, namedText: string, viewerRef: {kind: string, ref: string} | null, relationshipsPublicOnly?: boolean}} options
    * @returns {object | null}
    * @throws {TypeError | RangeError}
    */
@@ -2585,6 +2598,7 @@ export class TurnEngine {
     encounterNpcs,
     namedText,
     viewerRef,
+    relationshipsPublicOnly = false,
   }) {
     const engineSettings = TurnEngine.Settings;
     const worldState = this.#store.worldState;
@@ -2745,6 +2759,7 @@ export class TurnEngine {
       sceneLocation: typeof scene?.location === engineSettings.StringType ? scene.location : engineSettings.EmptyText,
       mentionedPlaceSlugs,
       viewerRef,
+      relationshipsPublicOnly,
     });
   }
 
@@ -3966,6 +3981,7 @@ export class TurnEngine {
       encounterNpcs: nextEncounterNpcs,
       namedText: narratorNamedText,
       viewerRef: null,
+      relationshipsPublicOnly: true,
     });
     const narratorSuppressLegacy =
       typeof campaign.worldStateMigratedAt === engineSettings.StringType &&
@@ -4398,6 +4414,38 @@ export class TurnEngine {
       namedText: characterNamedText,
       viewerRef: { kind: EntityRefKind.Character, ref: character.id },
     });
+    const brainRelationshipsText = brainWorldStateSelection === null
+      ? engineSettings.EmptyText
+      : WorldStateSlice.formatForPrompt(brainWorldStateSelection, {
+          includeIds: false,
+          includeHiddenTag: false,
+        }).relationsLines.join(engineSettings.LineSeparator);
+    const brainStoryStateWorldSelection = brainWorldStateSelection === null
+      ? null
+      : Object.freeze({
+          ...brainWorldStateSelection,
+          relationships: engineSettings.EmptyRelationships,
+        });
+    const brainDirectionRefs = Array.isArray(brainDirection.refs)
+      ? brainDirection.refs
+      : engineSettings.EmptyDirectionRefs;
+    const resolvedRefLines = brainDirectionRefs.length > engineSettings.Zero
+      ? WorldStateSlice.resolveDirectionRefs({
+          store: this.#store,
+          campaignId: campaign.id,
+          targetCharacter: character,
+          refs: brainDirectionRefs,
+          serverLog: this.#serverLog,
+        })
+      : engineSettings.EmptyDirectionRefs;
+    const brainPromptDirection = Object.freeze({
+      ...brainDirection,
+      refs: brainDirectionRefs,
+      focus: typeof brainDirection.focus === engineSettings.StringType
+        ? brainDirection.focus
+        : engineSettings.EmptyText,
+      resolvedRefLines,
+    });
     const brainSuppressLegacy =
       typeof campaign.worldStateMigratedAt === engineSettings.StringType &&
       campaign.worldStateMigratedAt.trim().length > engineSettings.Zero;
@@ -4453,6 +4501,7 @@ export class TurnEngine {
                 activeEncountersText,
                 remoteEncountersText,
                 glossaryText,
+                relationshipsText: brainRelationshipsText,
                 storyState: storyStateText,
                 witnessedMemory: witnessedMemoryText,
                 historyMessages,
@@ -4470,7 +4519,7 @@ export class TurnEngine {
                 styleRuleLines: characterStyleRuleLines,
                 overruleLines,
                 playerNote,
-                direction: brainDirection,
+                direction: brainPromptDirection,
               });
             },
             scribeState,
@@ -4499,7 +4548,7 @@ export class TurnEngine {
               : engineSettings.EmptyKnowledgeDomains,
             witnessedMemorySummaries: priorSceneSummaries,
             historyMode: engineSettings.HistoryMode.Messages,
-            worldStateSelection: brainWorldStateSelection,
+            worldStateSelection: brainStoryStateWorldSelection,
             suppressLegacyBelongingRelation: brainSuppressLegacy,
           });
           const attemptStreamBuffer = emit === null
@@ -4535,6 +4584,7 @@ export class TurnEngine {
               activeEncountersText: brainContext.activeEncountersText,
               remoteEncountersText: brainContext.remoteEncountersText,
               glossaryText: brainContext.glossaryText,
+              relationshipsText: brainRelationshipsText,
               storyState: brainContext.storyState,
               witnessedMemory: brainContext.witnessedMemory,
               historyMessages: brainContext.historyMessages,
@@ -4552,7 +4602,7 @@ export class TurnEngine {
               styleRuleLines: characterStyleRuleLines,
               overruleLines,
               playerNote,
-              direction: brainDirection,
+              direction: brainPromptDirection,
               model: attemptModel,
               temperature: attemptSampling.temperature,
               minP: attemptSampling.minP,
@@ -5623,6 +5673,27 @@ export class TurnEngine {
             .join(engineSettings.LineSeparator);
     }
     const directorFlashbackFrame = this.#buildFlashbackFrame(activeFlashback, effectivePreState.location);
+    const directorWorldStateSelection = this.#selectWorldStateForScene({
+      campaignId: campaign.id,
+      scribeState,
+      scene: effectivePreState,
+      characters: nonArchivedChars,
+      sceneParticipantIds: [...effectivePreState.presentIds, ...effectivePreState.remoteIds],
+      presentSubjectIds: engineSettings.EmptyCastIds,
+      remoteSubjectIds: engineSettings.EmptyCastIds,
+      encounterNpcs: workingPreEncounterNpcs,
+      namedText: [directorTurnInput, playerNote]
+        .filter((part) => part.trim().length > engineSettings.Zero)
+        .join(engineSettings.LineSeparator),
+      viewerRef: null,
+      relationshipsPublicOnly: false,
+    });
+    const directorRelationshipsText = directorWorldStateSelection === null
+      ? engineSettings.EmptyText
+      : WorldStateSlice.formatForPrompt(directorWorldStateSelection, {
+          includeIds: true,
+          includeHiddenTag: true,
+        }).relationsLines.join(engineSettings.LineSeparator);
     const baseDirectorOptions = {
       campaign,
       characters: allCharacters,
@@ -5644,6 +5715,7 @@ export class TurnEngine {
       preferenceLines: sceneWants.preferenceLines,
       ruleLines: directorRuleLines,
       overruleLines,
+      relationshipsText: directorRelationshipsText,
       encounterNpcs: workingPreEncounterNpcs,
       encounterConfig: campaign.encounterConfig,
       priorSituation,
@@ -6361,10 +6433,7 @@ export class TurnEngine {
         slug: character.slug,
       });
 
-      const brainDirection = {
-        reacting: entry.reacting,
-        beatGoal: entry.beatGoal,
-      };
+      const brainDirection = TurnEngine.#normalizeBrainDirection(entry);
       const brainStreamIndex = nextStreamBeatIndex;
       const brainStreamState = { emittedDelta: false, hasUnresetOutput: false };
       let brainResult = null;
@@ -6535,6 +6604,8 @@ export class TurnEngine {
               name: handoffTarget.name,
               beatGoal: engineSettings.EmptyText,
               reacting: character.slug,
+              refs: engineSettings.EmptyDirectionRefs,
+              focus: engineSettings.EmptyText,
             });
             queuedIds.add(handoffTarget.id);
           }

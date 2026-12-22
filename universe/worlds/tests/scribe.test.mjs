@@ -8,6 +8,7 @@ import { PlayerOverrules } from '../src/engine/PlayerOverrules.mjs';
 import { RequestBudget } from '../src/engine/RequestBudget.mjs';
 import { SpeakerLabel } from '../src/engine/SpeakerLabel.mjs';
 import { StorySlice } from '../src/engine/StorySlice.mjs';
+import { WorldStateSlice } from '../src/engine/WorldStateSlice.mjs';
 import { FormatRepair } from '../src/openrouter/FormatRepair.mjs';
 import { OpenRouterClient } from '../src/openrouter/OpenRouterClient.mjs';
 import { ReplyLogAction } from '../src/openrouter/ReplyLogAction.mjs';
@@ -55,6 +56,7 @@ import { TurnMode } from '../src/store/enums/TurnMode.mjs';
 import { TurnRole } from '../src/store/enums/TurnRole.mjs';
 import { WorldStateVisibility } from '../src/store/enums/WorldStateVisibility.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
+import { WorldStateStore } from '../src/store/WorldStateStore.mjs';
 import { HistoryMessageText } from './support/HistoryMessageText.mjs';
 
 const FinishReason = Object.freeze({ Stop: 'stop', Length: 'length' });
@@ -23400,6 +23402,616 @@ describe(RP41_BRIDGE_TREE_SUITE.SuiteTitle, () => {
       assert.equal(scopedText.includes(`${suite.NotableSummaryPrefix}${suite.One}`), false);
       assert.equal(scopedText.includes(`${suite.NotableSummaryPrefix}${suite.Two}`), false);
       assert.equal(scopedText.includes(`${suite.NotableSummaryPrefix}${suite.Three}`), true);
+    } finally {
+      store.close();
+    }
+  });
+});
+
+const RP41_TASK4_PEDANT_SUITE = Object.freeze({
+  SuiteTitle: 'RP #41 Task 4: PedantService RF#/RM# parsing, SecretLeak, Told, and Ruled',
+  TestParseRfRm: 'parses RF# and RM# codes in CONTRADICTIONS and LEAKS blocks',
+  TestSecretLeakAndTold: 'files SecretLeak on hidden RF# and hidden RM# under a public root and Told adds speaker knower + clears turn snapshots',
+  TestHiddenRootKnowerAfterTold: 'honors node-level knowers under a hidden R# root after Told without re-flagging Pedant or exposing R# bond, while keeping public children dropped for non-knowers',
+  TestRuledRootFacetMilestone: 'resolves Ruled on R# preserving temperature, updates + pins RF# and RM# (deleting on empty), and clears turn snapshots',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  DayTwo: 2,
+  SceneOne: 1,
+  TurnSeqTen: 10,
+  Newline: '\n',
+  PipeJoin: ' | ',
+  ContradictionsHeader: '=== CONTRADICTIONS',
+  LeaksHeader: '=== LEAKS',
+  FacetCodeLower: 'rf01',
+  MilestoneCodeLower: 'rm02',
+  FacetCodeExpected: 'RF1',
+  MilestoneCodeExpected: 'RM2',
+  FacetCategory: 'relationship_facet',
+  MilestoneCategory: 'relationship_milestone',
+  PairLabel: 'Rowan -> Vesper',
+  ContradictionSaid: 'Rowan claims she never trusted Vesper.',
+  LeakSpeaker: 'Vesper',
+  LeakFacetWords: 'I know you secretly pine over that lantern note.',
+  LeakMilestoneWords: 'I heard about your secret firelight vow.',
+  BondOriginal: 'Cautious watchtower partners.',
+  BondUpdated: 'Sworn watchtower allies.',
+  TemperatureOriginal: 'steady beneath winter rain',
+  FacetTextOriginal: 'Secretly cherishes the lantern note he folded for her.',
+  FacetTextUpdated: 'Openly keeps the folded lantern note in her coat.',
+  MilestoneSummaryOriginal: 'Secret firelight vow beneath the bell arch.',
+  MilestoneSummaryUpdated: 'Shared firelight vow beneath the bell arch.',
+  PlayerPrompt: 'Rowan checks the watch roster.',
+  SecondPlayerPrompt: 'Rowan checks the lantern oil beside the parapet.',
+  VesperReply: 'I know you secretly pine over that lantern note. I heard about your secret firelight vow.',
+  SecondVesperReply: 'You told me about that lantern note already, Rowan.',
+  HiddenRootBond: 'Secretly suspects Vesper of smuggling dispatches.',
+  PublicChildFacetText: 'Respects Vesper on watchtower patrol.',
+  SnapshotItemName: 'Watch Lantern',
+  SnapshotItemDesc: 'Keeps a snapshot on the turn.',
+  EmptyText: '',
+});
+
+describe(RP41_TASK4_PEDANT_SUITE.SuiteTitle, () => {
+  it(RP41_TASK4_PEDANT_SUITE.TestParseRfRm, () => {
+    const suite = RP41_TASK4_PEDANT_SUITE;
+    const raw = [
+      suite.ContradictionsHeader,
+      [suite.FacetCodeLower, suite.PairLabel, suite.FacetCategory, suite.ContradictionSaid].join(suite.PipeJoin),
+      suite.LeaksHeader,
+      [suite.MilestoneCodeLower, suite.LeakSpeaker, suite.LeakMilestoneWords].join(suite.PipeJoin),
+    ].join(suite.Newline);
+
+    const parsed = PedantService.parseReply(raw);
+    assert.equal(parsed.unrecognizedContentLines, suite.Zero);
+    assert.equal(parsed.contradictions.length, suite.One);
+    assert.equal(parsed.contradictions[suite.Zero].fact, suite.FacetCodeExpected);
+    assert.equal(parsed.leaks.length, suite.One);
+    assert.equal(parsed.leaks[suite.Zero].fact, suite.MilestoneCodeExpected);
+  });
+
+  it(RP41_TASK4_PEDANT_SUITE.TestSecretLeakAndTold, async () => {
+    const suite = RP41_TASK4_PEDANT_SUITE;
+    const { store, campaign, rowan, vesper } = createBudgetCampaign();
+    try {
+      const root = store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: rowan.id,
+        fromLabel: rowan.name,
+        toKind: EntityRefKind.Character,
+        toRef: vesper.id,
+        toLabel: vesper.name,
+        bond: suite.BondOriginal,
+        temperature: suite.TemperatureOriginal,
+        visibility: WorldStateVisibility.Public,
+      });
+      const hiddenFacet = store.worldState.createFacet(campaign.id, root.id, {
+        kind: RelationshipFacetKind.Loves,
+        strength: RelationshipFacetStrength.Deep,
+        text: suite.FacetTextOriginal,
+        visibility: WorldStateVisibility.Hidden,
+      });
+      const hiddenMilestone = store.worldState.createMilestone(campaign.id, root.id, {
+        facetId: hiddenFacet.id,
+        day: suite.DayTwo,
+        sceneNumber: suite.SceneOne,
+        turnSeq: suite.TurnSeqTen,
+        summary: suite.MilestoneSummaryOriginal,
+        weight: RelationshipMilestoneWeight.Core,
+        visibility: WorldStateVisibility.Hidden,
+      });
+
+      const pair = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.PlayerPrompt,
+          sceneNumber: suite.SceneOne,
+          witnessIds: [rowan.id, vesper.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: rowan.id,
+          speakerName: rowan.name,
+          text: suite.PlayerPrompt,
+          witnessIds: [rowan.id, vesper.id],
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.VesperReply,
+          sceneNumber: suite.SceneOne,
+          witnessIds: [rowan.id, vesper.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: vesper.id,
+            speakerName: vesper.name,
+            text: suite.VesperReply,
+            witnessIds: [rowan.id, vesper.id],
+          },
+        ],
+        nextSceneState: campaign.sceneState,
+        sceneStateBefore: campaign.sceneState,
+      });
+
+      store.worldState.applyStructuredDeltas(campaign.id, {
+        deltas: [
+          {
+            type: WorldStateStore.DeltaType.ItemAdd,
+            name: suite.SnapshotItemName,
+            description: suite.SnapshotItemDesc,
+            holder: rowan.name,
+            visibility: WorldStateVisibility.Public,
+          },
+        ],
+        context: { characters: [rowan, vesper] },
+        snapshotTurnId: pair.assistantTurn.id,
+      });
+
+      const scribeService = new ScribeService({ store });
+      const { client } = createFakeClient(
+        [
+          [
+            suite.LeaksHeader,
+            [hiddenFacet.code, vesper.name, suite.LeakFacetWords].join(suite.PipeJoin),
+            [hiddenMilestone.code, vesper.name, suite.LeakMilestoneWords].join(suite.PipeJoin),
+          ].join(suite.Newline),
+        ],
+        { store },
+      );
+
+      const pedant = new PedantService({ store, client, scribeService });
+      const findings = await pedant.checkTurn({
+        campaignId: campaign.id,
+        turn: pair.assistantTurn,
+      });
+      assert.equal(findings.length, suite.Two);
+      const facetFinding = findings.find((entry) => entry.factId === hiddenFacet.code);
+      const milestoneFinding = findings.find((entry) => entry.factId === hiddenMilestone.code);
+      assert.equal(facetFinding.kind, FindingKind.SecretLeak);
+      assert.equal(milestoneFinding.kind, FindingKind.SecretLeak);
+
+      pedant.resolveFinding({
+        campaignId: campaign.id,
+        findingId: facetFinding.id,
+        action: FindingStatus.Told,
+      });
+      pedant.resolveFinding({
+        campaignId: campaign.id,
+        findingId: milestoneFinding.id,
+        action: FindingStatus.Told,
+      });
+
+      const facetAfterTold = store.worldState.getFacet(campaign.id, hiddenFacet.id);
+      const milestoneAfterTold = store.worldState.getMilestone(campaign.id, hiddenMilestone.id);
+      assert.equal(facetAfterTold.knowers.some((knower) => knower.knowerRef === vesper.id), true);
+      assert.equal(milestoneAfterTold.knowers.some((knower) => knower.knowerRef === vesper.id), true);
+
+      store.deleteLastAssistantTurn(campaign.id);
+      assert.equal(
+        store.worldState.getFacet(campaign.id, hiddenFacet.id).knowers.some((knower) => knower.knowerRef === vesper.id),
+        true,
+      );
+      assert.equal(
+        store.worldState.getMilestone(campaign.id, hiddenMilestone.id).knowers.some((knower) => knower.knowerRef === vesper.id),
+        true,
+      );
+    } finally {
+      store.close();
+    }
+  });
+
+  it(RP41_TASK4_PEDANT_SUITE.TestRuledRootFacetMilestone, () => {
+    const suite = RP41_TASK4_PEDANT_SUITE;
+    const { store, campaign, rowan, vesper } = createBudgetCampaign();
+    try {
+      const root = store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: rowan.id,
+        fromLabel: rowan.name,
+        toKind: EntityRefKind.Character,
+        toRef: vesper.id,
+        toLabel: vesper.name,
+        bond: suite.BondOriginal,
+        temperature: suite.TemperatureOriginal,
+        visibility: WorldStateVisibility.Public,
+      });
+      const facetKeep = store.worldState.createFacet(campaign.id, root.id, {
+        kind: RelationshipFacetKind.Trusts,
+        strength: RelationshipFacetStrength.Deep,
+        text: suite.FacetTextOriginal,
+        visibility: WorldStateVisibility.Public,
+      });
+      const facetDrop = store.worldState.createFacet(campaign.id, root.id, {
+        kind: RelationshipFacetKind.Distrusts,
+        strength: RelationshipFacetStrength.Faint,
+        text: suite.FacetTextOriginal,
+        visibility: WorldStateVisibility.Public,
+      });
+      const milestoneKeep = store.worldState.createMilestone(campaign.id, root.id, {
+        day: suite.DayTwo,
+        sceneNumber: suite.SceneOne,
+        turnSeq: suite.TurnSeqTen,
+        summary: suite.MilestoneSummaryOriginal,
+        weight: RelationshipMilestoneWeight.Core,
+        visibility: WorldStateVisibility.Public,
+      });
+      const milestoneDrop = store.worldState.createMilestone(campaign.id, root.id, {
+        day: suite.DayTwo,
+        sceneNumber: suite.SceneOne,
+        turnSeq: suite.TurnSeqTen + suite.One,
+        summary: suite.MilestoneSummaryOriginal,
+        weight: RelationshipMilestoneWeight.Notable,
+        visibility: WorldStateVisibility.Public,
+      });
+
+      const pair = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.PlayerPrompt,
+          sceneNumber: suite.SceneOne,
+          witnessIds: [rowan.id, vesper.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: rowan.id,
+          speakerName: rowan.name,
+          text: suite.PlayerPrompt,
+          witnessIds: [rowan.id, vesper.id],
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.VesperReply,
+          sceneNumber: suite.SceneOne,
+          witnessIds: [rowan.id, vesper.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: vesper.id,
+            speakerName: vesper.name,
+            text: suite.VesperReply,
+            witnessIds: [rowan.id, vesper.id],
+          },
+        ],
+        nextSceneState: campaign.sceneState,
+        sceneStateBefore: campaign.sceneState,
+      });
+
+      store.worldState.applyStructuredDeltas(campaign.id, {
+        deltas: [
+          {
+            type: WorldStateStore.DeltaType.ItemAdd,
+            name: suite.SnapshotItemName,
+            description: suite.SnapshotItemDesc,
+            holder: rowan.name,
+            visibility: WorldStateVisibility.Public,
+          },
+        ],
+        context: { characters: [rowan, vesper] },
+        snapshotTurnId: pair.assistantTurn.id,
+      });
+
+      const inserted = store.insertFindings(campaign.id, pair.assistantTurn.id, [
+        {
+          kind: FindingKind.Contradiction,
+          subjectId: rowan.id,
+          subjectName: suite.PairLabel,
+          factId: root.code,
+          category: suite.FacetCategory,
+          summary: suite.ContradictionSaid,
+          quote: suite.ContradictionSaid,
+        },
+        {
+          kind: FindingKind.Contradiction,
+          subjectId: rowan.id,
+          subjectName: suite.PairLabel,
+          factId: facetKeep.code,
+          category: suite.FacetCategory,
+          summary: suite.ContradictionSaid,
+          quote: suite.ContradictionSaid,
+        },
+        {
+          kind: FindingKind.Contradiction,
+          subjectId: rowan.id,
+          subjectName: suite.PairLabel,
+          factId: facetDrop.code,
+          category: suite.FacetCategory,
+          summary: suite.ContradictionSaid,
+          quote: suite.ContradictionSaid,
+        },
+        {
+          kind: FindingKind.Contradiction,
+          subjectId: rowan.id,
+          subjectName: suite.PairLabel,
+          factId: milestoneKeep.code,
+          category: suite.MilestoneCategory,
+          summary: suite.ContradictionSaid,
+          quote: suite.ContradictionSaid,
+        },
+        {
+          kind: FindingKind.Contradiction,
+          subjectId: rowan.id,
+          subjectName: suite.PairLabel,
+          factId: milestoneDrop.code,
+          category: suite.MilestoneCategory,
+          summary: suite.ContradictionSaid,
+          quote: suite.ContradictionSaid,
+        },
+      ]);
+
+      const pedant = new PedantService({ store, scribeService: new ScribeService({ store }) });
+      pedant.resolveFinding({
+        campaignId: campaign.id,
+        findingId: inserted[suite.Zero].id,
+        action: FindingStatus.Ruled,
+        replacementText: suite.BondUpdated,
+      });
+      pedant.resolveFinding({
+        campaignId: campaign.id,
+        findingId: inserted[suite.One].id,
+        action: FindingStatus.Ruled,
+        replacementText: suite.FacetTextUpdated,
+      });
+      pedant.resolveFinding({
+        campaignId: campaign.id,
+        findingId: inserted[suite.Two].id,
+        action: FindingStatus.Ruled,
+        replacementText: suite.EmptyText,
+      });
+      pedant.resolveFinding({
+        campaignId: campaign.id,
+        findingId: inserted[suite.Three].id,
+        action: FindingStatus.Ruled,
+        replacementText: suite.MilestoneSummaryUpdated,
+      });
+      pedant.resolveFinding({
+        campaignId: campaign.id,
+        findingId: inserted[suite.Three + suite.One].id,
+        action: FindingStatus.Ruled,
+        replacementText: suite.EmptyText,
+      });
+
+      const updatedRoot = store.worldState.getRelationship(campaign.id, root.id);
+      assert.equal(updatedRoot.bond, suite.BondUpdated);
+      assert.equal(updatedRoot.temperature, suite.TemperatureOriginal);
+      assert.equal(updatedRoot.pinned, true);
+
+      const updatedFacet = store.worldState.getFacet(campaign.id, facetKeep.id);
+      assert.equal(updatedFacet.text, suite.FacetTextUpdated);
+      assert.equal(updatedFacet.pinned, true);
+      assert.equal(store.worldState.getFacet(campaign.id, facetDrop.id), null);
+
+      const updatedMilestone = store.worldState.getMilestone(campaign.id, milestoneKeep.id);
+      assert.equal(updatedMilestone.summary, suite.MilestoneSummaryUpdated);
+      assert.equal(updatedMilestone.pinned, true);
+      assert.equal(store.worldState.getMilestone(campaign.id, milestoneDrop.id), null);
+
+      store.deleteLastAssistantTurn(campaign.id);
+      assert.equal(store.worldState.getRelationship(campaign.id, root.id).bond, suite.BondUpdated);
+      assert.equal(store.worldState.getFacet(campaign.id, facetKeep.id).text, suite.FacetTextUpdated);
+      assert.equal(store.worldState.getMilestone(campaign.id, milestoneKeep.id).summary, suite.MilestoneSummaryUpdated);
+    } finally {
+      store.close();
+    }
+  });
+
+  it(RP41_TASK4_PEDANT_SUITE.TestHiddenRootKnowerAfterTold, async () => {
+    const suite = RP41_TASK4_PEDANT_SUITE;
+    const { store, campaign, rowan, vesper } = createBudgetCampaign();
+    try {
+      const hiddenRoot = store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: rowan.id,
+        fromLabel: rowan.name,
+        toKind: EntityRefKind.Character,
+        toRef: vesper.id,
+        toLabel: vesper.name,
+        bond: suite.HiddenRootBond,
+        temperature: suite.TemperatureOriginal,
+        visibility: WorldStateVisibility.Hidden,
+        knowers: [
+          {
+            knowerKind: EntityRefKind.Character,
+            knowerRef: rowan.id,
+            knowerLabel: rowan.name,
+          },
+        ],
+      });
+      const hiddenFacet = store.worldState.createFacet(campaign.id, hiddenRoot.id, {
+        kind: RelationshipFacetKind.Loves,
+        strength: RelationshipFacetStrength.Deep,
+        text: suite.FacetTextOriginal,
+        visibility: WorldStateVisibility.Hidden,
+        knowers: [
+          {
+            knowerKind: EntityRefKind.Character,
+            knowerRef: rowan.id,
+            knowerLabel: rowan.name,
+          },
+        ],
+      });
+      const publicFacetUnderHiddenRoot = store.worldState.createFacet(campaign.id, hiddenRoot.id, {
+        kind: RelationshipFacetKind.Trusts,
+        strength: RelationshipFacetStrength.Steady,
+        text: suite.PublicChildFacetText,
+        visibility: WorldStateVisibility.Public,
+      });
+
+      const warnedBefore = [];
+      const beforeLog = {
+        /**
+         * @param {string} scope
+         * @param {Record<string, unknown>} fields
+         * @returns {void}
+         */
+        warn(scope, fields) {
+          warnedBefore.push({ scope, fields });
+        },
+      };
+      const resolvedBeforeTold = WorldStateSlice.resolveDirectionRefs({
+        store,
+        campaignId: campaign.id,
+        targetCharacter: vesper,
+        refs: [hiddenFacet.code, publicFacetUnderHiddenRoot.code],
+        serverLog: beforeLog,
+      });
+      assert.deepEqual(resolvedBeforeTold, []);
+      assert.equal(warnedBefore.length, suite.Two);
+      assert.equal(warnedBefore[suite.Zero].fields.reason, WorldStateSlice.Settings.DropReason.NotVisible);
+      assert.equal(warnedBefore[suite.One].fields.reason, WorldStateSlice.Settings.DropReason.NotVisible);
+
+      const firstPair = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.PlayerPrompt,
+          sceneNumber: suite.SceneOne,
+          witnessIds: [rowan.id, vesper.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: rowan.id,
+          speakerName: rowan.name,
+          text: suite.PlayerPrompt,
+          witnessIds: [rowan.id, vesper.id],
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.VesperReply,
+          sceneNumber: suite.SceneOne,
+          witnessIds: [rowan.id, vesper.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: vesper.id,
+            speakerName: vesper.name,
+            text: suite.VesperReply,
+            witnessIds: [rowan.id, vesper.id],
+          },
+        ],
+        nextSceneState: campaign.sceneState,
+        sceneStateBefore: campaign.sceneState,
+      });
+
+      const leakReply = [
+        suite.LeaksHeader,
+        [hiddenFacet.code, vesper.name, suite.LeakFacetWords].join(suite.PipeJoin),
+      ].join(suite.Newline);
+      const scribeService = new ScribeService({ store });
+      const { client } = createFakeClient([leakReply, leakReply], { store });
+      const pedant = new PedantService({ store, client, scribeService });
+
+      const firstFindings = await pedant.checkTurn({
+        campaignId: campaign.id,
+        turn: firstPair.assistantTurn,
+      });
+      assert.equal(firstFindings.length, suite.One);
+      assert.equal(firstFindings[suite.Zero].kind, FindingKind.SecretLeak);
+      assert.equal(firstFindings[suite.Zero].factId, hiddenFacet.code);
+
+      pedant.resolveFinding({
+        campaignId: campaign.id,
+        findingId: firstFindings[suite.Zero].id,
+        action: FindingStatus.Told,
+      });
+
+      const refreshedRoot = store.worldState.getRelationship(campaign.id, hiddenRoot.id);
+      const refreshedFacet = store.worldState.getFacet(campaign.id, hiddenFacet.id);
+      assert.equal(refreshedRoot.knowers.some((knower) => knower.knowerRef === vesper.id), false);
+      assert.equal(refreshedFacet.knowers.some((knower) => knower.knowerRef === vesper.id), true);
+
+      const selectionAfterTold = WorldStateSlice.select({
+        store,
+        campaignId: campaign.id,
+        subjectRefs: [
+          { kind: EntityRefKind.Character, ref: rowan.id },
+          { kind: EntityRefKind.Character, ref: vesper.id },
+        ],
+        viewerRef: { kind: EntityRefKind.Character, ref: vesper.id },
+      });
+      assert.equal(
+        selectionAfterTold.hiddenForViewer.relationships.some((entry) => entry.code === hiddenRoot.code),
+        true,
+      );
+      assert.equal(
+        selectionAfterTold.hiddenForViewer.relationships.some((entry) => entry.code === hiddenFacet.code),
+        false,
+      );
+      assert.equal(
+        selectionAfterTold.hiddenForViewer.relationships.some((entry) => entry.code === publicFacetUnderHiddenRoot.code),
+        true,
+      );
+
+      const secondPair = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.SecondPlayerPrompt,
+          sceneNumber: suite.SceneOne,
+          witnessIds: [rowan.id, vesper.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: rowan.id,
+          speakerName: rowan.name,
+          text: suite.SecondPlayerPrompt,
+          witnessIds: [rowan.id, vesper.id],
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.SecondVesperReply,
+          sceneNumber: suite.SceneOne,
+          witnessIds: [rowan.id, vesper.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: vesper.id,
+            speakerName: vesper.name,
+            text: suite.SecondVesperReply,
+            witnessIds: [rowan.id, vesper.id],
+          },
+        ],
+        nextSceneState: campaign.sceneState,
+        sceneStateBefore: campaign.sceneState,
+      });
+
+      const secondFindings = await pedant.checkTurn({
+        campaignId: campaign.id,
+        turn: secondPair.assistantTurn,
+      });
+      assert.equal(secondFindings.length, suite.Zero);
+
+      const warnedAfter = [];
+      const afterLog = {
+        /**
+         * @param {string} scope
+         * @param {Record<string, unknown>} fields
+         * @returns {void}
+         */
+        warn(scope, fields) {
+          warnedAfter.push({ scope, fields });
+        },
+      };
+      const resolvedAfterTold = WorldStateSlice.resolveDirectionRefs({
+        store,
+        campaignId: campaign.id,
+        targetCharacter: vesper,
+        refs: [hiddenFacet.code, publicFacetUnderHiddenRoot.code],
+        serverLog: afterLog,
+      });
+      assert.equal(resolvedAfterTold.length, suite.One);
+      assert.equal(resolvedAfterTold[suite.Zero].includes(suite.FacetTextOriginal), true);
+      assert.equal(resolvedAfterTold[suite.Zero].includes(suite.HiddenRootBond), false);
+      assert.equal(warnedAfter.length, suite.One);
+      assert.equal(warnedAfter[suite.Zero].fields.code, publicFacetUnderHiddenRoot.code);
+      assert.equal(warnedAfter[suite.Zero].fields.reason, WorldStateSlice.Settings.DropReason.NotVisible);
     } finally {
       store.close();
     }

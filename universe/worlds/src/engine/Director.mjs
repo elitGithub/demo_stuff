@@ -32,6 +32,7 @@ import { SceneRoster } from './SceneRoster.mjs';
 import { SpeakerLabel } from './SpeakerLabel.mjs';
 import { TagBlock } from './TagBlock.mjs';
 import { TagReader } from './TagReader.mjs';
+import { WorldStateSlice } from './WorldStateSlice.mjs';
 
 export class Director {
   static #TagNames = Object.freeze({
@@ -57,6 +58,7 @@ export class Director {
     Setting: 'setting',
     Fact: 'fact',
     FactDrop: 'fact_drop',
+    Relationships: 'relationships',
   });
 
   static #AttrNames = Object.freeze({
@@ -64,6 +66,8 @@ export class Director {
     To: 'to',
     Accepted: 'accepted',
     Reacting: 'reacting',
+    Refs: 'refs',
+    Focus: 'focus',
     Handle: 'handle',
     Name: 'name',
     Presence: 'presence',
@@ -220,6 +224,9 @@ export class Director {
     SceneAwareStanceRule: 'Scene-checked encounter stance: When no forcedRelation is set, treat encounterRoll.stance as a scene-checked baseline, not a rigid mandate—weigh current location, scene visibility (public/private), busy level, and story context. In safe or controlled spaces (such as the player\'s own room in their castle, a friendly home, or a guarded ally hub), downgrade an enemy or hostile roll to a neutral, curious, or friendly arrival unless active story threats (ongoing siege, active bounty/assassin plot, enemy territory) make hostility plausible.',
     EnsembleWalkOnIntentRule: 'Walk-on direction & intent: Emit <direction to="{handle}"> for active or remote walk-ons in <scene_roster> who should take a beat this turn; use <narrator> ONLY for room ambience, transitions, arrivals, and unscripted background crowd—never cue a cast member\'s reaction, dialogue, or reply inside <narrator>, even under an anonymous label like "the stranger" or "the woman".',
     EnsemblePacingRule: 'Pacing & responder routing: Match <pacing> to the beat and cap <direction> cast counts accordingly: narrator_only = 0 cast responders (world/walk-on beat); focused_one = 1 cast responder (1-on-1 exchange or single directly engaged character); intimate_deep = 1–2 cast responders (close personal, emotional, or intimate beat); group_banter = 2–3 cast responders (lively multi-character exchange—quiet characters stay quiet); full_group = all present cast responders (reserved for whole-party shocks, reveals, or group-wide actions). Player-addressed rule: Every present or remote cast member the player directly names or addresses MUST receive a <direction> tag.',
+    RelationshipContinuityRule: 'Relationship continuity: Check <relationships> before writing <direction>. When a bond, active facet (RF#), or milestone (RM#) bears on how a speaker feels or reacts right now (even during practical/tactical scenes), cite its codes in refs="RF#,RM#" and set focus="..." so their true dynamic shapes their tone. Never copy another character\'s private facet into <situation>, <narrator>, or a different character\'s <direction>.',
+    RelationshipsTextTypeError: 'relationshipsText must be a string.',
+    EmptyRefs: Object.freeze([]),
     EncounterTableKey: 'encounterTable',
     UnsetLabel: '(unset)',
     CurrentSceneStateHeader: 'CURRENT SCENE STATE (preState):\n',
@@ -625,7 +632,7 @@ export class Director {
   }
 
   /**
-   * @param {{campaign: object, characters: readonly object[], preState: object, recentTurns?: readonly object[], turnInput: string, addressedPlayerText?: string | null, mode: string, continueScene?: boolean, includePlayer?: boolean, playerHeader?: {rawHeader: string} | null, oocNudge?: string | null, gateCorrection?: string | null, encounterRoll: object, openThreadTitles?: readonly string[], glossaryEntries?: readonly object[], glossaryDomains?: readonly string[], campaignHooks?: readonly object[], wantLines?: readonly {slug: string, text: string}[], preferenceLines?: readonly {slug: string, text: string}[], ruleLines?: readonly string[], overruleLines?: readonly string[], encounterNpcs?: readonly object[], encounterConfig?: EncounterConfig | Record<string, unknown> | null, priorSituation?: string, flashbackFrame?: {mode: string, povName: string, eraLabel?: string, location: string} | null, nextUniqueSceneNumber?: number | null, model: string, client: object, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, refusalPolicy?: string | null, fallbackModel?: string | null, fallbackSampling?: {temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null} | null, modelCatalog?: {contextLength: (modelId: string) => number | null} | null, store?: object | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, signal?: AbortSignal | null, maxResponders?: number | null, replyReserve?: number | null, soloHistoryMaxTurns?: number | null, budget?: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean} | null}} [options]
+   * @param {{campaign: object, characters: readonly object[], preState: object, recentTurns?: readonly object[], turnInput: string, addressedPlayerText?: string | null, mode: string, continueScene?: boolean, includePlayer?: boolean, playerHeader?: {rawHeader: string} | null, oocNudge?: string | null, gateCorrection?: string | null, encounterRoll: object, openThreadTitles?: readonly string[], glossaryEntries?: readonly object[], glossaryDomains?: readonly string[], campaignHooks?: readonly object[], wantLines?: readonly {slug: string, text: string}[], preferenceLines?: readonly {slug: string, text: string}[], ruleLines?: readonly string[], overruleLines?: readonly string[], relationshipsText?: string, encounterNpcs?: readonly object[], encounterConfig?: EncounterConfig | Record<string, unknown> | null, priorSituation?: string, flashbackFrame?: {mode: string, povName: string, eraLabel?: string, location: string} | null, nextUniqueSceneNumber?: number | null, model: string, client: object, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, refusalPolicy?: string | null, fallbackModel?: string | null, fallbackSampling?: {temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null} | null, modelCatalog?: {contextLength: (modelId: string) => number | null} | null, store?: object | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, signal?: AbortSignal | null, maxResponders?: number | null, replyReserve?: number | null, soloHistoryMaxTurns?: number | null, budget?: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean} | null}} [options]
    * @returns {Promise<Readonly<{plan: object, nextState: object, spendIds: readonly string[]}>>}
    * @throws {Error}
    */
@@ -657,6 +664,7 @@ export class Director {
       preferenceLines = [],
       ruleLines = TagBlock.Settings.NoLines,
       overruleLines = TagBlock.Settings.NoLines,
+      relationshipsText = settings.EmptyText,
       encounterNpcs = [],
       encounterConfig = null,
       priorSituation = settings.EmptyText,
@@ -792,6 +800,13 @@ export class Director {
     }
     RuleLines.requireLines(ruleLines);
     RuleLines.requireLines(overruleLines);
+    if (typeof relationshipsText !== settings.StringType) {
+      throw new TypeError(settings.RelationshipsTextTypeError);
+    }
+    const trimmedRelationshipsText = relationshipsText.trim();
+    const relationshipsBlock = trimmedRelationshipsText.length > settings.Zero
+      ? TagBlock.wrapIfNeeded(settings.Tag.Relationships, trimmedRelationshipsText)
+      : settings.EmptyText;
     if (!Array.isArray(encounterNpcs)) {
       throw new TypeError('encounterNpcs must be an array.');
     }
@@ -1108,6 +1123,7 @@ export class Director {
           '<style>{name}</style>',
           ...settings.NpcFormatLines,
           ...settings.HookFormatLines,
+          ...(relationshipsBlock.length > settings.Zero ? [settings.EmptyText, relationshipsBlock] : []),
         ].join(settings.LineSeparator);
 
         const styleNotesBody = typeof campaign.styleNotes === 'string' && campaign.styleNotes.trim().length > 0
@@ -1323,6 +1339,7 @@ export class Director {
             npcKnowledgeRule,
             settings.EnsembleWalkOnIntentRule,
             settings.EnsemblePacingRule,
+            settings.RelationshipContinuityRule,
             ...(forcedRelation.length === 0 ? [settings.SceneAwareStanceRule] : []),
             settings.EpistemicRule,
             settings.EnsembleEpistemicWrongExample,
@@ -1351,10 +1368,11 @@ export class Director {
             '<narrator>{OPTIONAL 1–2 sentence macro intent note: fill ONLY when location or time changed, a physical world event or magic effect occurred, walk-ons act/arrive/depart, or <pacing> is narrator_only; leave empty (<narrator/>) on pure cast-to-player dialogue or banter in an established room with no walk-ons or environmental shifts; direct specific active or remote walk-ons via <direction to="{handle}"> instead; leave specific gestures, phrasing, and pacing to the Narrator; NEVER put cast reactions, dialogue, or replies here—even under an anonymous label like "the stranger" or "the woman"—and NEVER write quoted dialogue ("...") or finished prose}</narrator>',
             'WRONG <narrator>: "Nine gold, take it or leave it," the slaver snaps, tapping his thumb against the wax tablet while Mirra glares from the post.',
             'RIGHT <narrator>: The slaver presses his price and house rules for the sale while the noisy hall carries on around them.',
-            '<direction to="{slug-or-handle}" reacting="{slug-or-handle or player}">{optional 1-line macro intent, emotional stake, or hook for a Present or Remote Cast member or Walk-on; leave phrasing, gestures, and pacing to the character or Narrator}</direction>',
+            '<direction to="{slug-or-handle}" reacting="{slug-or-handle or player}" refs="{optional comma-separated RF#,RM# codes}" focus="{optional short relational/emotional tone cue}">{optional 1-line macro intent, emotional stake, or hook for a Present or Remote Cast member or Walk-on; leave phrasing, gestures, and pacing to the character or Narrator}</direction>',
             '<style>{name}</style>',
             ...settings.NpcFormatLines,
             ...settings.HookFormatLines,
+            ...(relationshipsBlock.length > settings.Zero ? [settings.EmptyText, relationshipsBlock] : []),
           ].join(settings.LineSeparator);
         };
         systemPrompt = buildEnsemblePrompt(false);
@@ -1688,6 +1706,8 @@ export class Director {
                 name: character.name,
                 beatGoal: settings.EmptyText,
                 reacting: settings.ReactingPlayer,
+                refs: settings.EmptyRefs,
+                focus: settings.EmptyText,
               }),
             );
           }
@@ -1983,11 +2003,19 @@ export class Director {
             continue;
           }
           const reacting = Director.#readAttr(directionTag.attributes, settings.Attr.Reacting);
+          const refs = WorldStateSlice.parseDirectionRefCodes(
+            Director.#readAttr(directionTag.attributes, settings.Attr.Refs),
+          );
+          const focus = WorldStateSlice.normalizeDirectionFocus(
+            Director.#readAttr(directionTag.attributes, settings.Attr.Focus),
+          );
           rawDirections.push(
             Object.freeze({
               to,
               reacting,
               beatGoal: directionTag.body.trim(),
+              refs,
+              focus,
             }),
           );
         }

@@ -822,6 +822,8 @@ describe('Director tagged invariants and full-miss fallback', () => {
       name: 'Lize',
       beatGoal: 'Check prices',
       reacting: 'collette',
+      refs: Director.Settings.EmptyRefs,
+      focus: Director.Settings.EmptyText,
     });
     assert.deepEqual(result.plan.responders[1], {
       characterId: collette.id,
@@ -829,6 +831,8 @@ describe('Director tagged invariants and full-miss fallback', () => {
       name: 'Collette',
       beatGoal: 'Call over the stall',
       reacting: Director.Settings.ReactingPlayer,
+      refs: Director.Settings.EmptyRefs,
+      focus: Director.Settings.EmptyText,
     });
   });
 
@@ -888,6 +892,8 @@ describe('Director tagged invariants and full-miss fallback', () => {
           name: 'Lize',
           beatGoal: '',
           reacting: Director.Settings.ReactingPlayer,
+          refs: Director.Settings.EmptyRefs,
+          focus: Director.Settings.EmptyText,
         },
         {
           characterId: viola.id,
@@ -895,6 +901,8 @@ describe('Director tagged invariants and full-miss fallback', () => {
           name: 'Viola',
           beatGoal: '',
           reacting: Director.Settings.ReactingPlayer,
+          refs: Director.Settings.EmptyRefs,
+          focus: Director.Settings.EmptyText,
         },
       ]);
     }
@@ -22859,7 +22867,7 @@ describe('Wave 3 Task 4: State & Intent Director', () => {
     EnsembleAnonymousCastBanFragment: 'anonymous label like "the stranger" or "the woman"',
     EnsembleWrongExample: 'WRONG <narrator>: "Nine gold, take it or leave it," the slaver snaps, tapping his thumb against the wax tablet while Mirra glares from the post.',
     EnsembleRightExample: 'RIGHT <narrator>: The slaver presses his price and house rules for the sale while the noisy hall carries on around them.',
-    EnsembleDirectionTemplate: '<direction to="{slug-or-handle}" reacting="{slug-or-handle or player}">{optional 1-line macro intent, emotional stake, or hook for a Present or Remote Cast member or Walk-on; leave phrasing, gestures, and pacing to the character or Narrator}</direction>',
+    EnsembleDirectionTemplate: '<direction to="{slug-or-handle}" reacting="{slug-or-handle or player}" refs="{optional comma-separated RF#,RM# codes}" focus="{optional short relational/emotional tone cue}">{optional 1-line macro intent, emotional stake, or hook for a Present or Remote Cast member or Walk-on; leave phrasing, gestures, and pacing to the character or Narrator}</direction>',
     SoloRuleOne: '1. Complete "Yes, and" compliance: the player\'s stated actions, tone, framing, player-introduced characters or groups, player narration, and OOC nudge are absolute canon. Accept them immediately and direct active NPCs and the world to build forward on them with concrete reactions, grounded follow-through, or fresh beats that fit the campaign premise and tone—never refuse, soften, or reject a player-prompted encounter or direction on plausibility grounds.',
     SoloRuleSeven: '7. Always emit <pacing>narrator_only</pacing> and a concise 1–2 sentence <narrator> macro intent note naming what active NPCs want or press toward and any scene/environmental shifts—leave specific gestures, props, phrasing, and pacing to the Narrator. NEVER write quoted dialogue ("...") or finished prose inside <narrator>. NEVER emit <direction>, <walkons>, or <offscreen>.',
     SoloAgencyRule: '9. Player agency: Direct only the world, environment, and NPCs—leave Frost (the player character)\'s dialogue, choices, actions, and inner thoughts to the player. You may refer to Frost (the player character) naturally as the target of NPC attention, speech, or events, and always leave the next player move open.',
@@ -23074,6 +23082,8 @@ describe('Wave 3 Task 4: State & Intent Director', () => {
         name: lize.name,
         beatGoal: suite.ExpectedBeatGoal,
         reacting: Director.Settings.ReactingPlayer,
+        refs: [],
+        focus: suite.EmptyText,
       });
 
       const fallbackResult = await Director.planTurn({
@@ -23098,6 +23108,8 @@ describe('Wave 3 Task 4: State & Intent Director', () => {
         name: lize.name,
         beatGoal: suite.EmptyText,
         reacting: Director.Settings.ReactingPlayer,
+        refs: [],
+        focus: suite.EmptyText,
       });
     } finally {
       fixture.store.close();
@@ -29930,6 +29942,13 @@ describe(RP36_TASK3_ENGINE_SUITE.SuiteTitle, () => {
         toLabel: suite.ColletteName,
         bond: suite.HiddenStance,
         visibility: WorldStateVisibility.Hidden,
+        knowers: [
+          {
+            knowerKind: EntityRefKind.Character,
+            knowerRef: collette.id,
+            knowerLabel: suite.ColletteName,
+          },
+        ],
       });
       store.worldState.createPact(campaign.id, {
         fromKind: EntityRefKind.Character,
@@ -30006,7 +30025,7 @@ describe(RP36_TASK3_ENGINE_SUITE.SuiteTitle, () => {
       const narratorPayloadText = calls[suite.One].payload.messages.map((message) => message.content).join(suite.Newline);
       assert.equal(narratorPayloadText.includes(suite.PublicCoinName), true);
       assert.equal(narratorPayloadText.includes(suite.HiddenKeyName), true);
-      assert.equal(narratorPayloadText.includes(suite.HiddenStance), true);
+      assert.equal(narratorPayloadText.includes(suite.HiddenStance), false);
       assert.equal(narratorPayloadText.includes(suite.HiddenPactSummary), true);
       assert.equal(narratorPayloadText.includes(suite.DistantItemName), false);
 
@@ -32389,5 +32408,906 @@ describe(RP41_TASK3_SUITE.SuiteTitle, () => {
         );
       },
     );
+  });
+});
+
+const RP41_TASK4_ENGINE_SUITE = Object.freeze({
+  SuiteTitle: 'RP #41 Task 4: Consumers & Deterministic Ref Pull',
+  TestArcSurvival: 'preserves #309 core milestone RM1 + 5 recent notable milestones, delivers Director refs/focus into CharacterBrain [Stage note], and renders <relationships> once',
+  TestCrossCharLeakDenial: 'strips cross-character private facet refs, logs relationship.ref_dropped, and restricts hidden toRef visibility to Pact only',
+  TestNarratorPublicOnly: 'omits hidden facets and hidden milestones from Narrator prompt while preserving public nodes and item/pact scoping',
+  TestStorySliceIdsFlag: 'controls WorldState code emission via StorySlice includeWorldStateIds and rejects non-boolean values with TypeError',
+  TestZeroPaddedAndOverlongRefs: 'normalizes zero-padded RF#/RM# codes before dedupe and drops overlong codes with invalid_code without throwing',
+  TestDirectorOocNudgeRelationships: 'includes absent cast and subject named in oocNudge during ensemble Go on... turn in Director <relationships>',
+  TestSharedFocusNormalization: 'collapses multi-line >300-char direction focus to single line capped at 300 chars across SceneRoster and CharacterBrain',
+  TestFadedFacetOmittedFromMilestoneRef: 'omits linked faded facet code from milestone prompt line when formatForPrompt receives raw store row',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Six: 6,
+  OverlongDigitCount: 200,
+  FocusRepeatCount: 340,
+  CoreTurnSeq: 309,
+  NotableBaseTurnSeq: 320,
+  DayTwo: 2,
+  SceneSeven: 7,
+  LysandraName: 'Lysandra',
+  LysandraSlug: 'lysandra',
+  TarynName: 'Taryn',
+  TarynSlug: 'taryn',
+  CorveName: 'Corve',
+  CorveSubjectId: 'S99',
+  TarynToCorveBond: 'Owes Corve an unpaid harbour debt.',
+  OocNudgeTarynCorve: 'Have Taryn arrive at the door asking about Corve.',
+  FrostName: 'Frost',
+  FrostSlug: 'frost',
+  EmptyText: '',
+  Space: ' ',
+  TabChar: '\t',
+  DigitOne: '1',
+  RefFacetPrefix: 'RF',
+  ZeroPaddedRefList: 'rf01, RF1, RM002',
+  ExpectedRfOne: 'RF1',
+  ExpectedRmTwo: 'RM2',
+  ZeroPaddedRfOne: 'RF01',
+  FocusWord: 'x',
+  FocusLeadText: 'Keep steady',
+  FocusMidText: 'under pressure',
+  FocusStyleText: 'measured',
+  FocusSceneAnchor: 'Courtyard, evening.',
+  FocusClockLine: 'Day 2, Evening.',
+  FocusCampaignId: 'camp-focus-check',
+  FadedFacetText: 'Old hesitation from the winter siege.',
+  FadedLinkedMilestoneSummary: 'Cleared the gate ledger together.',
+  LysandraBond: 'Trusted partner sharing hearth and command.',
+  LysandraTemp: 'warm beneath brisk harvest discipline',
+  LysandraFacetText: 'Still glows when she recalls his quiet praise by the fire.',
+  CoreSummary: 'Firelight compliment at #309 made her laugh softly.',
+  NotableSummaryPrefix: 'Harvest logistics checkpoint #',
+  TarynBond: 'Guarded ally watching from the doorway.',
+  TarynPrivateFacetText: 'Secretly fears Frost will abandon the hall before winter.',
+  HiddenFrostToLysandraBond: 'Secretly suspects the harvest books were doctored.',
+  HiddenPactSummary: 'Meet beside the north cistern at moonrise.',
+  PublicItemName: 'Brass Field Compass',
+  PublicFacetText: 'Relies on his steady hand during harvest inspections.',
+  HiddenMilestoneSummary: 'Quiet private confession behind the granary.',
+  DirectorFocus: 'keep firelight warmth under brisk harvest command',
+  LysandraGoal: 'Issue crisp harvest tally orders without losing the warmth underneath.',
+  PlayerPrompt: 'Frost steps into the courtyard and asks Lysandra for the harvest tally.',
+  NarratorDirective: 'Brief courtyard breeze.',
+  NarratorText: 'Cool wind swept across the harvest barrels.',
+  LysandraThoughts: 'He still remembers that firelight night.',
+  LysandraReply: 'Three wagons are ready, Frost—and bring your cloak before dusk.',
+  Newline: '\n',
+  Comma: ',',
+  OpenRelationshipsTag: `<${CharacterBrain.Settings.Tag.Relationships}>`,
+  OpenStoryStateTag: StorySlice.Settings.OpenTag,
+  CloseStoryStateTag: StorySlice.Settings.CloseTag,
+  ResolvedRefLinesKey: 'resolvedRefLines',
+  InvalidBooleanString: 'yes',
+  BudgetLimit: 4000,
+  ReplyReserve: 500,
+  CharsPerToken: 4,
+  SceneLocation: 'Courtyard',
+  TimeLabel: 'Evening',
+  SituationText: 'Harvest wagons line the courtyard.',
+});
+
+describe(RP41_TASK4_ENGINE_SUITE.SuiteTitle, () => {
+  it(RP41_TASK4_ENGINE_SUITE.TestArcSurvival, async () => {
+    const suite = RP41_TASK4_ENGINE_SUITE;
+    const fixture = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { store, campaign, frost } = fixture;
+      const lysandra = store.createCharacter(campaign.id, {
+        name: suite.LysandraName,
+        slug: suite.LysandraSlug,
+        tier: CharacterTier.Main,
+        card: CharacterCard.empty(),
+      });
+      store.updateCampaign(campaign.id, {
+        sceneState: {
+          ...campaign.sceneState,
+          presentIds: [frost.id, lysandra.id],
+        },
+      });
+
+      const root = store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: lysandra.id,
+        fromLabel: suite.LysandraName,
+        toKind: EntityRefKind.Character,
+        toRef: frost.id,
+        toLabel: suite.FrostName,
+        bond: suite.LysandraBond,
+        temperature: suite.LysandraTemp,
+        visibility: WorldStateVisibility.Public,
+      });
+      const facet = store.worldState.createFacet(campaign.id, root.id, {
+        kind: RelationshipFacetKind.Loves,
+        strength: RelationshipFacetStrength.Deep,
+        text: suite.LysandraFacetText,
+        visibility: WorldStateVisibility.Hidden,
+      });
+      const coreMilestone = store.worldState.createMilestone(campaign.id, root.id, {
+        facetId: facet.id,
+        day: suite.DayTwo,
+        sceneNumber: suite.SceneSeven,
+        turnSeq: suite.CoreTurnSeq,
+        summary: suite.CoreSummary,
+        weight: RelationshipMilestoneWeight.Core,
+        visibility: WorldStateVisibility.Hidden,
+      });
+      const notableMilestones = [];
+      for (let index = suite.One; index <= suite.Six; index += suite.One) {
+        notableMilestones.push(
+          store.worldState.createMilestone(campaign.id, root.id, {
+            day: suite.DayTwo,
+            sceneNumber: suite.SceneSeven,
+            turnSeq: suite.NotableBaseTurnSeq + index,
+            summary: `${suite.NotableSummaryPrefix}${index}`,
+            weight: RelationshipMilestoneWeight.Notable,
+            visibility: WorldStateVisibility.Public,
+          }),
+        );
+      }
+
+      const directionAttrs = [
+        `${Director.Settings.Attr.To}="${suite.LysandraSlug}"`,
+        `${Director.Settings.Attr.Reacting}="${Director.Settings.ReactingPlayer}"`,
+        `${Director.Settings.Attr.Refs}="${facet.code}${suite.Comma}${coreMilestone.code}"`,
+        `${Director.Settings.Attr.Focus}="${suite.DirectorFocus}"`,
+      ].join(Director.Settings.Space);
+      const directorReply = [
+        `<${Director.Settings.Tag.Scene} ${Director.Settings.Attr.Changed}="${Director.Settings.Bool.No}">${campaign.sceneState.location} | day ${campaign.sceneState.day} | ${campaign.sceneState.timeLabel} | ${campaign.sceneState.sceneType}</${Director.Settings.Tag.Scene}>`,
+        `<${Director.Settings.Tag.Situation}>${suite.SituationText}</${Director.Settings.Tag.Situation}>`,
+        `<${Director.Settings.Tag.Input}>${Director.Settings.InputKind.PlayerTag}</${Director.Settings.Tag.Input}>`,
+        `<${Director.Settings.Tag.Encounter} ${Director.Settings.Attr.Accepted}="${Director.Settings.Bool.No}"></${Director.Settings.Tag.Encounter}>`,
+        `<${Director.Settings.Tag.Pacing}>${Director.Settings.Pacing.FocusedOne}</${Director.Settings.Tag.Pacing}>`,
+        `<${Director.Settings.Tag.Narrator}>${suite.NarratorDirective}</${Director.Settings.Tag.Narrator}>`,
+        `<${Director.Settings.Tag.Direction} ${directionAttrs}>${suite.LysandraGoal}</${Director.Settings.Tag.Direction}>`,
+        `<${Director.Settings.Tag.Style}>${SceneStyle.Emotional}</${Director.Settings.Tag.Style}>`,
+      ].join(Director.Settings.LineSeparator);
+
+      const { client, calls } = createScriptedClient(
+        [
+          { text: directorReply },
+          { text: suite.NarratorText },
+          buildBrainStreamEntry({ thoughts: suite.LysandraThoughts, reply: suite.LysandraReply }),
+        ],
+        { store },
+      );
+      const scribeService = new ScribeService({ store });
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService,
+        pedantService: null,
+        modelCatalog: createContextCatalog(),
+      });
+
+      const outcome = await engine.runTurn({
+        campaignId: campaign.id,
+        text: suite.PlayerPrompt,
+      });
+
+      const directorSystem = calls[suite.Zero].payload.messages[suite.Zero].content;
+      assert.equal(directorSystem.includes(suite.OpenRelationshipsTag), true);
+      assert.equal(directorSystem.includes(root.code), true);
+      assert.equal(directorSystem.includes(facet.code), true);
+      assert.equal(directorSystem.includes(coreMilestone.code), true);
+      assert.equal(directorSystem.includes(suite.CoreSummary), true);
+      assert.equal(directorSystem.includes(`${suite.NotableSummaryPrefix}${suite.One}`), false);
+      assert.equal(directorSystem.includes(`${suite.NotableSummaryPrefix}${suite.Two}`), true);
+      assert.equal(directorSystem.includes(`${suite.NotableSummaryPrefix}${suite.Six}`), true);
+
+      const brainSystem = calls[suite.Two].payload.messages[suite.Zero].content;
+      const brainUser = calls[suite.Two].payload.messages[calls[suite.Two].payload.messages.length - suite.One].content;
+      assert.equal(brainSystem.includes(suite.OpenRelationshipsTag), true);
+      assert.equal(brainSystem.includes(suite.LysandraBond), true);
+      assert.equal(brainSystem.includes(suite.LysandraFacetText), true);
+      assert.equal(brainSystem.includes(suite.CoreSummary), true);
+      assert.equal(brainSystem.includes(`${suite.NotableSummaryPrefix}${suite.One}`), false);
+      assert.equal(brainSystem.includes(`${suite.NotableSummaryPrefix}${suite.Two}`), true);
+      assert.equal(brainSystem.includes(`${suite.NotableSummaryPrefix}${suite.Six}`), true);
+      assert.equal(brainSystem.includes(coreMilestone.code), false);
+      assert.equal(brainSystem.includes(facet.code), false);
+
+      const storyStateStart = brainSystem.indexOf(suite.OpenStoryStateTag);
+      const storyStateEnd = brainSystem.indexOf(suite.CloseStoryStateTag);
+      if (storyStateStart !== -suite.One && storyStateEnd !== -suite.One) {
+        const storyStateSlice = brainSystem.slice(storyStateStart, storyStateEnd);
+        assert.equal(storyStateSlice.includes(suite.LysandraBond), false);
+        assert.equal(storyStateSlice.includes(suite.CoreSummary), false);
+      }
+
+      const expectedIntentLine = `${CharacterBrain.Settings.IntentPrefix}${suite.LysandraGoal}`;
+      const expectedFocusLine = `${CharacterBrain.Settings.EmotionalFocusPrefix}${suite.DirectorFocus}`;
+      const intentIndex = brainUser.indexOf(expectedIntentLine);
+      const anchorsIndex = brainUser.indexOf(CharacterBrain.Settings.RelationshipAnchorsPrefix);
+      const focusIndex = brainUser.indexOf(expectedFocusLine);
+      assert.equal(intentIndex >= suite.Zero, true);
+      assert.equal(anchorsIndex > intentIndex, true);
+      assert.equal(focusIndex > anchorsIndex, true);
+      assert.equal(brainUser.includes(suite.LysandraFacetText), true);
+      assert.equal(brainUser.includes(suite.CoreSummary), true);
+
+      const storedCastBeat = outcome.assistantTurn.beats.find((beat) => beat.characterId === lysandra.id);
+      assert.deepEqual(storedCastBeat.mindPacket.direction, {
+        reacting: Director.Settings.ReactingPlayer,
+        beatGoal: suite.LysandraGoal,
+        refs: [facet.code, coreMilestone.code],
+        focus: suite.DirectorFocus,
+      });
+      assert.equal(Object.hasOwn(storedCastBeat.mindPacket.direction, suite.ResolvedRefLinesKey), false);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it(RP41_TASK4_ENGINE_SUITE.TestCrossCharLeakDenial, async () => {
+    const suite = RP41_TASK4_ENGINE_SUITE;
+    const fixture = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { store, campaign, frost } = fixture;
+      const lysandra = store.createCharacter(campaign.id, {
+        name: suite.LysandraName,
+        slug: suite.LysandraSlug,
+        tier: CharacterTier.Main,
+        card: CharacterCard.empty(),
+      });
+      const taryn = store.createCharacter(campaign.id, {
+        name: suite.TarynName,
+        slug: suite.TarynSlug,
+        tier: CharacterTier.Main,
+        card: CharacterCard.empty(),
+      });
+      store.updateCampaign(campaign.id, {
+        sceneState: {
+          ...campaign.sceneState,
+          presentIds: [frost.id, lysandra.id, taryn.id],
+        },
+      });
+
+      const tarynRoot = store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: taryn.id,
+        fromLabel: suite.TarynName,
+        toKind: EntityRefKind.Character,
+        toRef: frost.id,
+        toLabel: suite.FrostName,
+        bond: suite.TarynBond,
+        visibility: WorldStateVisibility.Public,
+      });
+      const tarynPrivateFacet = store.worldState.createFacet(campaign.id, tarynRoot.id, {
+        kind: RelationshipFacetKind.Distrusts,
+        strength: RelationshipFacetStrength.Deep,
+        text: suite.TarynPrivateFacetText,
+        visibility: WorldStateVisibility.Hidden,
+      });
+      const hiddenFrostToLysandra = store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: frost.id,
+        fromLabel: suite.FrostName,
+        toKind: EntityRefKind.Character,
+        toRef: lysandra.id,
+        toLabel: suite.LysandraName,
+        bond: suite.HiddenFrostToLysandraBond,
+        visibility: WorldStateVisibility.Hidden,
+        knowers: [
+          {
+            knowerKind: EntityRefKind.Character,
+            knowerRef: frost.id,
+            knowerLabel: suite.FrostName,
+          },
+        ],
+      });
+      const frostHiddenFacet = store.worldState.createFacet(campaign.id, hiddenFrostToLysandra.id, {
+        kind: RelationshipFacetKind.Distrusts,
+        strength: RelationshipFacetStrength.Steady,
+        text: suite.HiddenFrostToLysandraBond,
+        visibility: WorldStateVisibility.Hidden,
+      });
+      store.worldState.createPact(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: frost.id,
+        fromLabel: suite.FrostName,
+        toKind: EntityRefKind.Character,
+        toRef: lysandra.id,
+        toLabel: suite.LysandraName,
+        summary: suite.HiddenPactSummary,
+        visibility: WorldStateVisibility.Hidden,
+      });
+
+      const lysandraSelection = WorldStateSlice.select({
+        store,
+        campaignId: campaign.id,
+        subjectRefs: [
+          { kind: EntityRefKind.Character, ref: frost.id },
+          { kind: EntityRefKind.Character, ref: lysandra.id },
+          { kind: EntityRefKind.Character, ref: taryn.id },
+        ],
+        viewerRef: { kind: EntityRefKind.Character, ref: lysandra.id },
+      });
+      assert.equal(
+        lysandraSelection.relationships.some((rel) => rel.id === hiddenFrostToLysandra.id),
+        false,
+      );
+      assert.equal(
+        lysandraSelection.hiddenForViewer.relationships.some((entry) => entry.code === hiddenFrostToLysandra.code),
+        true,
+      );
+      assert.equal(
+        lysandraSelection.hiddenForViewer.relationships.some((entry) => entry.code === frostHiddenFacet.code),
+        true,
+      );
+      assert.equal(
+        lysandraSelection.pacts.some((pact) => pact.summary === suite.HiddenPactSummary),
+        true,
+      );
+
+      const warnedEvents = [];
+      const serverLog = {
+        /**
+         * @returns {void}
+         */
+        info() {},
+        /**
+         * @param {string} scope
+         * @param {Record<string, unknown>} fields
+         * @returns {void}
+         */
+        warn(scope, fields) {
+          warnedEvents.push({ scope, fields });
+        },
+        /**
+         * @returns {void}
+         */
+        error() {},
+      };
+
+      const directResolved = WorldStateSlice.resolveDirectionRefs({
+        store,
+        campaignId: campaign.id,
+        targetCharacter: lysandra,
+        refs: [tarynPrivateFacet.code, frostHiddenFacet.code],
+        serverLog,
+      });
+      assert.deepEqual(directResolved, []);
+      assert.equal(warnedEvents.length, suite.Two);
+      assert.equal(warnedEvents[suite.Zero].scope, WorldStateSlice.Settings.RefDroppedLogEvent);
+      assert.equal(warnedEvents[suite.Zero].fields.code, tarynPrivateFacet.code);
+      assert.equal(warnedEvents[suite.Zero].fields.reason, WorldStateSlice.Settings.DropReason.NotVisible);
+      assert.equal(warnedEvents[suite.One].fields.code, frostHiddenFacet.code);
+      assert.equal(warnedEvents[suite.One].fields.reason, WorldStateSlice.Settings.DropReason.NotVisible);
+
+      warnedEvents.length = suite.Zero;
+      const leakAttrs = [
+        `${Director.Settings.Attr.To}="${suite.LysandraSlug}"`,
+        `${Director.Settings.Attr.Reacting}="${Director.Settings.ReactingPlayer}"`,
+        `${Director.Settings.Attr.Refs}="${tarynPrivateFacet.code}"`,
+      ].join(Director.Settings.Space);
+      const directorReply = [
+        `<${Director.Settings.Tag.Scene} ${Director.Settings.Attr.Changed}="${Director.Settings.Bool.No}">${campaign.sceneState.location} | day ${campaign.sceneState.day} | ${campaign.sceneState.timeLabel} | ${campaign.sceneState.sceneType}</${Director.Settings.Tag.Scene}>`,
+        `<${Director.Settings.Tag.Situation}>${suite.SituationText}</${Director.Settings.Tag.Situation}>`,
+        `<${Director.Settings.Tag.Input}>${Director.Settings.InputKind.PlayerTag}</${Director.Settings.Tag.Input}>`,
+        `<${Director.Settings.Tag.Encounter} ${Director.Settings.Attr.Accepted}="${Director.Settings.Bool.No}"></${Director.Settings.Tag.Encounter}>`,
+        `<${Director.Settings.Tag.Pacing}>${Director.Settings.Pacing.FocusedOne}</${Director.Settings.Tag.Pacing}>`,
+        `<${Director.Settings.Tag.Narrator}/>`,
+        `<${Director.Settings.Tag.Direction} ${leakAttrs}>${suite.LysandraGoal}</${Director.Settings.Tag.Direction}>`,
+        `<${Director.Settings.Tag.Style}>${SceneStyle.Tension}</${Director.Settings.Tag.Style}>`,
+      ].join(Director.Settings.LineSeparator);
+
+      const { client, calls } = createScriptedClient(
+        [
+          { text: directorReply },
+          buildBrainStreamEntry({ thoughts: suite.LysandraThoughts, reply: suite.LysandraReply }),
+        ],
+        { store },
+      );
+      const scribeService = new ScribeService({ store });
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService,
+        pedantService: null,
+        modelCatalog: createContextCatalog(),
+        serverLog,
+      });
+
+      await engine.runTurn({
+        campaignId: campaign.id,
+        text: suite.PlayerPrompt,
+      });
+
+      const lysandraPromptText = calls[suite.One].payload.messages.map((message) => message.content).join(suite.Newline);
+      assert.equal(lysandraPromptText.includes(suite.TarynPrivateFacetText), false);
+      assert.equal(lysandraPromptText.includes(CharacterBrain.Settings.RelationshipAnchorsPrefix), false);
+      assert.equal(
+        warnedEvents.some(
+          (entry) =>
+            entry.scope === WorldStateSlice.Settings.RefDroppedLogEvent &&
+            entry.fields.code === tarynPrivateFacet.code &&
+            entry.fields.reason === WorldStateSlice.Settings.DropReason.NotVisible,
+        ),
+        true,
+      );
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it(RP41_TASK4_ENGINE_SUITE.TestNarratorPublicOnly, async () => {
+    const suite = RP41_TASK4_ENGINE_SUITE;
+    const fixture = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { store, campaign, frost } = fixture;
+      const lysandra = store.createCharacter(campaign.id, {
+        name: suite.LysandraName,
+        slug: suite.LysandraSlug,
+        tier: CharacterTier.Main,
+        card: CharacterCard.empty(),
+      });
+      store.updateCampaign(campaign.id, {
+        sceneState: {
+          ...campaign.sceneState,
+          presentIds: [frost.id, lysandra.id],
+        },
+      });
+
+      store.worldState.createItem(campaign.id, {
+        name: suite.PublicItemName,
+        holderKind: ItemHolderKind.Character,
+        holderRef: frost.id,
+        holderLabel: suite.FrostName,
+        visibility: WorldStateVisibility.Public,
+      });
+      store.worldState.createPact(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: frost.id,
+        fromLabel: suite.FrostName,
+        toKind: EntityRefKind.Character,
+        toRef: lysandra.id,
+        toLabel: suite.LysandraName,
+        summary: suite.HiddenPactSummary,
+        visibility: WorldStateVisibility.Hidden,
+      });
+      const publicRoot = store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: lysandra.id,
+        fromLabel: suite.LysandraName,
+        toKind: EntityRefKind.Character,
+        toRef: frost.id,
+        toLabel: suite.FrostName,
+        bond: suite.LysandraBond,
+        visibility: WorldStateVisibility.Public,
+      });
+      store.worldState.createFacet(campaign.id, publicRoot.id, {
+        kind: RelationshipFacetKind.Trusts,
+        strength: RelationshipFacetStrength.Deep,
+        text: suite.PublicFacetText,
+        visibility: WorldStateVisibility.Public,
+      });
+      store.worldState.createFacet(campaign.id, publicRoot.id, {
+        kind: RelationshipFacetKind.Loves,
+        strength: RelationshipFacetStrength.Deep,
+        text: suite.LysandraFacetText,
+        visibility: WorldStateVisibility.Hidden,
+      });
+      store.worldState.createMilestone(campaign.id, publicRoot.id, {
+        day: suite.DayTwo,
+        sceneNumber: suite.SceneSeven,
+        turnSeq: suite.CoreTurnSeq,
+        summary: suite.HiddenMilestoneSummary,
+        weight: RelationshipMilestoneWeight.Core,
+        visibility: WorldStateVisibility.Hidden,
+      });
+
+      const directorReply = buildTaggedDirectorPlan({
+        presentSlugs: [suite.FrostSlug, suite.LysandraSlug],
+        pacing: Director.Settings.Pacing.FocusedOne,
+        responders: [{ slug: suite.LysandraSlug, beatGoal: suite.LysandraGoal }],
+        narratorDirective: suite.NarratorDirective,
+      });
+      const { client, calls } = createScriptedClient(
+        [
+          { text: directorReply },
+          { text: suite.NarratorText },
+          buildBrainStreamEntry({ thoughts: suite.LysandraThoughts, reply: suite.LysandraReply }),
+        ],
+        { store },
+      );
+      const scribeService = new ScribeService({ store });
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService,
+        pedantService: null,
+        modelCatalog: createContextCatalog(),
+      });
+
+      await engine.runTurn({
+        campaignId: campaign.id,
+        text: suite.PlayerPrompt,
+      });
+
+      const narratorPayloadText = calls[suite.One].payload.messages.map((message) => message.content).join(suite.Newline);
+      assert.equal(narratorPayloadText.includes(suite.PublicItemName), true);
+      assert.equal(narratorPayloadText.includes(suite.HiddenPactSummary), true);
+      assert.equal(narratorPayloadText.includes(suite.LysandraBond), true);
+      assert.equal(narratorPayloadText.includes(suite.PublicFacetText), true);
+      assert.equal(narratorPayloadText.includes(suite.LysandraFacetText), false);
+      assert.equal(narratorPayloadText.includes(suite.HiddenMilestoneSummary), false);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it(RP41_TASK4_ENGINE_SUITE.TestStorySliceIdsFlag, () => {
+    const suite = RP41_TASK4_ENGINE_SUITE;
+    const fixture = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { store, campaign, frost } = fixture;
+      const lysandra = store.createCharacter(campaign.id, {
+        name: suite.LysandraName,
+        slug: suite.LysandraSlug,
+        tier: CharacterTier.Main,
+        card: CharacterCard.empty(),
+      });
+      const root = store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: lysandra.id,
+        fromLabel: suite.LysandraName,
+        toKind: EntityRefKind.Character,
+        toRef: frost.id,
+        toLabel: suite.FrostName,
+        bond: suite.LysandraBond,
+        visibility: WorldStateVisibility.Public,
+      });
+      const facet = store.worldState.createFacet(campaign.id, root.id, {
+        kind: RelationshipFacetKind.Trusts,
+        strength: RelationshipFacetStrength.Deep,
+        text: suite.PublicFacetText,
+        visibility: WorldStateVisibility.Public,
+      });
+      const milestone = store.worldState.createMilestone(campaign.id, root.id, {
+        day: suite.DayTwo,
+        sceneNumber: suite.SceneSeven,
+        turnSeq: suite.CoreTurnSeq,
+        summary: suite.CoreSummary,
+        weight: RelationshipMilestoneWeight.Core,
+        visibility: WorldStateVisibility.Public,
+      });
+
+      const selection = WorldStateSlice.select({
+        store,
+        campaignId: campaign.id,
+        subjectRefs: [
+          { kind: EntityRefKind.Character, ref: frost.id },
+          { kind: EntityRefKind.Character, ref: lysandra.id },
+        ],
+        viewerRef: null,
+      });
+      const budget = RequestBudget.create({
+        contextLength: suite.BudgetLimit,
+        replyReserve: suite.ReplyReserve,
+        charsPerToken: suite.CharsPerToken,
+      });
+      const baseBuildOptions = {
+        state: { subjects: [], facts: [], threads: [], scenes: [] },
+        viewer: { omniscient: true, subjectId: null },
+        scene: {
+          location: suite.SceneLocation,
+          day: suite.DayTwo,
+          timeLabel: suite.TimeLabel,
+          sceneType: SceneType.Public,
+          situation: suite.SituationText,
+        },
+        budget,
+        worldStateSelection: selection,
+      };
+
+      const proseSlice = StorySlice.build(baseBuildOptions);
+      assert.equal(proseSlice.text.includes(suite.LysandraBond), true);
+      assert.equal(proseSlice.text.includes(suite.PublicFacetText), true);
+      assert.equal(proseSlice.text.includes(suite.CoreSummary), true);
+      assert.equal(proseSlice.text.includes(root.code), false);
+      assert.equal(proseSlice.text.includes(facet.code), false);
+      assert.equal(proseSlice.text.includes(milestone.code), false);
+
+      const idsSlice = StorySlice.build({
+        ...baseBuildOptions,
+        includeWorldStateIds: true,
+      });
+      assert.equal(idsSlice.text.includes(root.code), true);
+      assert.equal(idsSlice.text.includes(facet.code), true);
+      assert.equal(idsSlice.text.includes(milestone.code), true);
+
+      assert.throws(
+        () => StorySlice.build({ ...baseBuildOptions, includeWorldStateIds: suite.InvalidBooleanString }),
+        TypeError,
+      );
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it(RP41_TASK4_ENGINE_SUITE.TestZeroPaddedAndOverlongRefs, () => {
+    const suite = RP41_TASK4_ENGINE_SUITE;
+    const fixture = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { store, campaign, frost } = fixture;
+      const lysandra = store.createCharacter(campaign.id, {
+        name: suite.LysandraName,
+        slug: suite.LysandraSlug,
+        tier: CharacterTier.Main,
+        card: CharacterCard.empty(),
+      });
+      const root = store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: lysandra.id,
+        fromLabel: suite.LysandraName,
+        toKind: EntityRefKind.Character,
+        toRef: frost.id,
+        toLabel: suite.FrostName,
+        bond: suite.LysandraBond,
+        visibility: WorldStateVisibility.Public,
+      });
+      const facet = store.worldState.createFacet(campaign.id, root.id, {
+        kind: RelationshipFacetKind.Trusts,
+        strength: RelationshipFacetStrength.Deep,
+        text: suite.PublicFacetText,
+        visibility: WorldStateVisibility.Public,
+      });
+      assert.equal(facet.code, suite.ExpectedRfOne);
+
+      assert.deepEqual(
+        WorldStateSlice.parseDirectionRefCodes(suite.ZeroPaddedRefList),
+        [suite.ExpectedRfOne, suite.ExpectedRmTwo],
+      );
+
+      const warnedEvents = [];
+      const serverLog = {
+        /**
+         * @param {string} scope
+         * @param {Record<string, unknown>} fields
+         * @returns {void}
+         */
+        warn(scope, fields) {
+          warnedEvents.push({ scope, fields });
+        },
+      };
+      const overlongCode = `${suite.RefFacetPrefix}${suite.DigitOne.repeat(suite.OverlongDigitCount)}`;
+      const resolved = WorldStateSlice.resolveDirectionRefs({
+        store,
+        campaignId: campaign.id,
+        targetCharacter: lysandra,
+        refs: [suite.ZeroPaddedRfOne, overlongCode],
+        serverLog,
+      });
+      assert.equal(resolved.length, suite.One);
+      assert.equal(resolved[suite.Zero].includes(suite.PublicFacetText), true);
+      assert.equal(warnedEvents.length, suite.One);
+      assert.equal(warnedEvents[suite.Zero].scope, WorldStateSlice.Settings.RefDroppedLogEvent);
+      assert.equal(warnedEvents[suite.Zero].fields.code, overlongCode);
+      assert.equal(warnedEvents[suite.Zero].fields.reason, WorldStateSlice.Settings.DropReason.InvalidCode);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it(RP41_TASK4_ENGINE_SUITE.TestDirectorOocNudgeRelationships, async () => {
+    const suite = RP41_TASK4_ENGINE_SUITE;
+    const fixture = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { store, campaign, frost } = fixture;
+      const lysandra = store.createCharacter(campaign.id, {
+        name: suite.LysandraName,
+        slug: suite.LysandraSlug,
+        tier: CharacterTier.Main,
+        card: CharacterCard.empty(),
+      });
+      const taryn = store.createCharacter(campaign.id, {
+        name: suite.TarynName,
+        slug: suite.TarynSlug,
+        tier: CharacterTier.Main,
+        card: CharacterCard.empty(),
+      });
+      store.updateCampaign(campaign.id, {
+        sceneState: {
+          ...campaign.sceneState,
+          presentIds: [frost.id, lysandra.id],
+        },
+      });
+
+      const scribeService = new ScribeService({ store });
+      const loaded = scribeService.loadState(campaign.id);
+      ScribeLogCore.syncCharacterSubject(loaded.log, loaded.state, {
+        subjectId: suite.CorveSubjectId,
+        name: suite.CorveName,
+        aliases: [],
+        kind: ScribeCategory.SubjectKinds.Character,
+      });
+      store.saveScribeBook(campaign.id, {
+        bookJson: JSON.stringify(loaded.log),
+        lastTurnSeq: suite.Zero,
+        dirty: false,
+      });
+
+      store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: taryn.id,
+        fromLabel: suite.TarynName,
+        toKind: EntityRefKind.Subject,
+        toRef: suite.CorveSubjectId,
+        toLabel: suite.CorveName,
+        bond: suite.TarynToCorveBond,
+        visibility: WorldStateVisibility.Public,
+      });
+
+      const directorReply = buildTaggedDirectorPlan({
+        presentSlugs: [suite.FrostSlug, suite.LysandraSlug],
+        pacing: Director.Settings.Pacing.FocusedOne,
+        responders: [{ slug: suite.LysandraSlug, beatGoal: suite.LysandraGoal }],
+        narratorDirective: suite.NarratorDirective,
+      });
+      const { client, calls } = createScriptedClient(
+        [
+          { text: directorReply },
+          { text: suite.NarratorText },
+          buildBrainStreamEntry({ thoughts: suite.LysandraThoughts, reply: suite.LysandraReply }),
+        ],
+        { store },
+      );
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService,
+        pedantService: null,
+        modelCatalog: createContextCatalog(),
+      });
+
+      await engine.runTurn({
+        campaignId: campaign.id,
+        text: suite.EmptyText,
+        continueScene: true,
+        oocNudge: suite.OocNudgeTarynCorve,
+      });
+
+      const directorSystem = calls[suite.Zero].payload.messages[suite.Zero].content;
+      assert.equal(directorSystem.includes(suite.OpenRelationshipsTag), true);
+      assert.equal(directorSystem.includes(`${suite.TarynName}${WorldStateSlice.Settings.RelationArrow}${suite.CorveName}`), true);
+      assert.equal(directorSystem.includes(suite.TarynToCorveBond), true);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it(RP41_TASK4_ENGINE_SUITE.TestSharedFocusNormalization, () => {
+    const suite = RP41_TASK4_ENGINE_SUITE;
+    const fixture = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { store, campaign, frost } = fixture;
+      const lysandra = store.createCharacter(campaign.id, {
+        name: suite.LysandraName,
+        slug: suite.LysandraSlug,
+        tier: CharacterTier.Main,
+        card: CharacterCard.empty(),
+      });
+      const noisyFocus = `${suite.FocusLeadText}${suite.Newline}${suite.TabChar}${suite.FocusMidText}${suite.Space}${suite.FocusWord.repeat(suite.FocusRepeatCount)}`;
+      const expectedNormalized = WorldStateSlice.normalizeDirectionFocus(noisyFocus);
+      assert.equal(expectedNormalized.length, WorldStateSlice.Settings.MaxDirectionFocusLength);
+      assert.equal(expectedNormalized.includes(suite.Newline), false);
+      assert.equal(expectedNormalized.includes(suite.TabChar), false);
+      assert.equal(expectedNormalized.startsWith(`${suite.FocusLeadText}${suite.Space}${suite.FocusMidText}${suite.Space}`), true);
+
+      const preRoster = SceneRoster.fromState({
+        characters: [frost, lysandra],
+        playerCharacterId: frost.id,
+        preState: { presentIds: [frost.id, lysandra.id], remoteIds: [] },
+      });
+      const applied = SceneRoster.applyPlan({
+        preRoster,
+        plan: {
+          rawDirections: [
+            {
+              to: suite.LysandraSlug,
+              reacting: Director.Settings.ReactingPlayer,
+              beatGoal: suite.LysandraGoal,
+              refs: [],
+              focus: noisyFocus,
+            },
+          ],
+        },
+        sceneChanged: false,
+        encounterAccepted: false,
+        playerText: suite.PlayerPrompt,
+        mode: TurnMode.Normal,
+        playerChar: frost,
+        userInputKind: SceneRoster.Settings.InputKind.PlayerInScene,
+        isSolo: false,
+        addressedCastIds: [lysandra.id],
+        pacing: SceneRoster.Settings.Pacing.FocusedOne,
+        sceneNumber: suite.One,
+        turnSeq: suite.One,
+      });
+      assert.equal(applied.responders.length, suite.One);
+      assert.equal(applied.responders[suite.Zero].focus, expectedNormalized);
+      assert.equal(applied.responders[suite.Zero].focus.length, WorldStateSlice.Settings.MaxDirectionFocusLength);
+
+      const brainMessages = CharacterBrain.buildMessages({
+        campaign: { id: suite.FocusCampaignId, premise: suite.EmptyText, styleNotes: suite.EmptyText },
+        character: { name: suite.LysandraName },
+        card: CharacterCard.empty(),
+        playerName: suite.FrostName,
+        thisTurn: suite.PlayerPrompt,
+        styleText: suite.FocusStyleText,
+        sceneAnchor: suite.FocusSceneAnchor,
+        clockLine: suite.FocusClockLine,
+        direction: {
+          reacting: Director.Settings.ReactingPlayer,
+          beatGoal: suite.LysandraGoal,
+          focus: noisyFocus,
+        },
+      });
+      const finalUserMessage = brainMessages[brainMessages.length - suite.One].content;
+      const expectedFocusLine = `${CharacterBrain.Settings.EmotionalFocusPrefix}${expectedNormalized}`;
+      assert.equal(finalUserMessage.includes(expectedFocusLine), true);
+      assert.equal(finalUserMessage.includes(`${suite.FocusLeadText}${suite.Newline}`), false);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it(RP41_TASK4_ENGINE_SUITE.TestFadedFacetOmittedFromMilestoneRef, () => {
+    const suite = RP41_TASK4_ENGINE_SUITE;
+    const fixture = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { store, campaign, frost } = fixture;
+      const lysandra = store.createCharacter(campaign.id, {
+        name: suite.LysandraName,
+        slug: suite.LysandraSlug,
+        tier: CharacterTier.Main,
+        card: CharacterCard.empty(),
+      });
+      const root = store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: lysandra.id,
+        fromLabel: suite.LysandraName,
+        toKind: EntityRefKind.Character,
+        toRef: frost.id,
+        toLabel: suite.FrostName,
+        bond: suite.LysandraBond,
+        visibility: WorldStateVisibility.Public,
+      });
+      const fadedFacet = store.worldState.createFacet(campaign.id, root.id, {
+        kind: RelationshipFacetKind.Distrusts,
+        strength: RelationshipFacetStrength.Faint,
+        text: suite.FadedFacetText,
+        visibility: WorldStateVisibility.Public,
+      });
+      const milestone = store.worldState.createMilestone(campaign.id, root.id, {
+        facetId: fadedFacet.id,
+        day: suite.DayTwo,
+        sceneNumber: suite.SceneSeven,
+        turnSeq: suite.CoreTurnSeq,
+        summary: suite.FadedLinkedMilestoneSummary,
+        weight: RelationshipMilestoneWeight.Core,
+        visibility: WorldStateVisibility.Public,
+      });
+      store.worldState.fadeFacet(campaign.id, fadedFacet.id);
+
+      const rawStoreRow = store.worldState.getRelationship(campaign.id, root.id);
+      const formatted = WorldStateSlice.formatForPrompt(
+        { items: [], relationships: [rawStoreRow], pacts: [] },
+        { includeIds: true, includeHiddenTag: true },
+      );
+      const milestoneLine = formatted.relationsLines.find((line) => line.includes(milestone.code));
+      assert.notEqual(milestoneLine, undefined);
+      assert.equal(milestoneLine.includes(suite.FadedLinkedMilestoneSummary), true);
+      assert.equal(milestoneLine.includes(`${WorldStateSlice.Settings.FacetRefPrefix}${fadedFacet.code}`), false);
+    } finally {
+      fixture.store.close();
+    }
   });
 });

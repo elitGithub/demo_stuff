@@ -6,6 +6,7 @@ import { GlossaryMatcher } from './GlossaryMatcher.mjs';
 import { PrivateThoughts } from './PrivateThoughts.mjs';
 import { RequestBudget } from './RequestBudget.mjs';
 import { SceneGate } from './SceneGate.mjs';
+import { WorldStateSlice } from './WorldStateSlice.mjs';
 
 export class SceneRoster {
   static #PacingModes = Object.freeze({
@@ -64,6 +65,7 @@ export class SceneRoster {
     ObjectType: 'object',
     MinMentionTokenLength: 3,
     ReactingPlayer: 'player',
+    EmptyRefs: Object.freeze([]),
     OpenTag: '<scene_roster>',
     CloseTag: '</scene_roster>',
     PresentHeading: 'Present:',
@@ -1677,6 +1679,11 @@ export class SceneRoster {
         const beatGoal = typeof rawDirection.beatGoal === settings.StringType
           ? rawDirection.beatGoal.trim()
           : settings.EmptyText;
+        const refs =
+          typeof rawDirection.refs === settings.StringType || Array.isArray(rawDirection.refs)
+            ? WorldStateSlice.parseDirectionRefCodes(rawDirection.refs)
+            : settings.EmptyRefs;
+        const focus = WorldStateSlice.normalizeDirectionFocus(rawDirection.focus);
 
         const resolution = nextRoster.resolve(rawTo);
         if (
@@ -1744,6 +1751,8 @@ export class SceneRoster {
               name: entry.name,
               beatGoal,
               reacting,
+              refs,
+              focus,
             }),
           );
         } else {
@@ -1821,6 +1830,8 @@ export class SceneRoster {
             name: addressedEntry.name,
             beatGoal: settings.EmptyText,
             reacting: settings.ReactingPlayer,
+            refs: settings.EmptyRefs,
+            focus: settings.EmptyText,
           }),
         );
       }

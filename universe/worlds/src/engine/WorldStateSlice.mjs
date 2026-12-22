@@ -5,34 +5,68 @@ import { EntityRefKind } from '../store/enums/EntityRefKind.mjs';
 import { ItemHolderKind } from '../store/enums/ItemHolderKind.mjs';
 import { ItemStatus } from '../store/enums/ItemStatus.mjs';
 import { PactStatus } from '../store/enums/PactStatus.mjs';
+import { RelationshipFacetStatus } from '../store/enums/RelationshipFacetStatus.mjs';
 import { WorldStateVisibility } from '../store/enums/WorldStateVisibility.mjs';
 
 export class WorldStateSlice {
   static Settings = Object.freeze({
     Zero: 0,
     One: 1,
+    Two: 2,
     MinPlacePrefixSlugLength: 3,
     MaxPageSize: WorldStateStore.Settings.MaxPageSize,
+    MaxNotableMilestonesPerPair: 5,
+    MaxDirectionRefs: 8,
+    MaxDirectionFocusLength: 300,
+    ZeroPaddedRefPattern: /^(RF|RM)0*([1-9]\d*)$/i,
+    PositiveRefCodePattern: /^(?:RF|RM)[1-9]\d*$/,
+    WhitespaceCollapsePattern: /\s+/g,
+    RefDroppedLogEvent: 'relationship.ref_dropped',
     EmptyText: '',
+    Space: ' ',
+    Comma: ',',
     Colon: ':',
     Hyphen: '-',
     CommaSpace: ', ',
+    SemicolonSpace: '; ',
     Joiner: ' | ',
     ColonSpace: ': ',
     BulletPrefix: '- ',
+    ChildBulletPrefix: '  - ',
     HolderPrefix: 'holder: ',
     OpenParen: ' (',
     CloseParen: ')',
+    OpenBracket: '[',
+    CloseBracket: ']',
     PlaceHolderTag: ' (place)',
     StorageHolderTag: ' (storage)',
     RelationArrow: ' -> ',
     PactArrow: ' <-> ',
     NowJoiner: ' | now: ',
+    EmDashBondPrefix: ' — Bond: ',
+    ProseNowJoiner: ' | Now: ',
+    ProseFeelsPrefix: '  Feels: ',
+    ProseKeyMomentsPrefix: '  Key moments: ',
+    ProseDash: ' — ',
+    DayPrefix: 'Day ',
+    ScenePrefix: 'Scene #',
+    TurnPrefix: 'Turn #',
+    FacetRefPrefix: ' | facet: ',
+    MilestoneTurnTagPrefix: ', Turn #',
+    RefAnchorOpen: ' (',
+    RefAnchorClose: '): ',
     HiddenPromptSuffix: ' (hidden)',
     HiddenMarker: 'hidden',
     HiddenKnownByPrefix: 'hidden (known by: ',
     HiddenKnownBySuffix: ')',
     PinnedTag: 'pinned',
+    DropReason: Object.freeze({
+      InvalidCode: 'invalid_code',
+      NotFound: 'not_found',
+      FadedFacet: 'faded_facet',
+      NotVisible: 'not_visible',
+      MaxRefsExceeded: 'max_refs_exceeded',
+    }),
     ListKeys: Object.freeze({
       Items: 'items',
       Relationships: 'relationships',
@@ -46,6 +80,7 @@ export class WorldStateSlice {
     Types: Object.freeze({
       String: 'string',
       Boolean: 'boolean',
+      Number: 'number',
       Object: 'object',
       Function: 'function',
     }),
@@ -58,14 +93,24 @@ export class WorldStateSlice {
       'mentionedPlaceSlugs',
       'viewerRef',
       'includeRetiredForTurnIds',
+      'relationshipsPublicOnly',
     ]),
     AllowedEntityRefKeys: Object.freeze(['kind', 'ref', 'label']),
     AllowedFormatOptionKeys: Object.freeze(['includeIds', 'includeHiddenTag']),
+    AllowedResolveRefsOptionKeys: Object.freeze([
+      'store',
+      'campaignId',
+      'targetCharacter',
+      'refs',
+      'maxRefs',
+      'serverLog',
+    ]),
     Labels: Object.freeze({
       SelectOptions: 'WorldStateSlice.select options',
       SubjectRef: 'subjectRefs entry',
       ViewerRef: 'viewerRef',
       FormatOptions: 'WorldStateSlice.formatForPrompt options',
+      ResolveRefsOptions: 'WorldStateSlice.resolveDirectionRefs options',
     }),
     Messages: Object.freeze({
       MustBePlainObjectSuffix: ' must be a plain object.',
@@ -82,9 +127,15 @@ export class WorldStateSlice {
       SceneLocationsArray: 'sceneLocations must be an array of strings.',
       MentionedPlacesArray: 'mentionedPlaceSlugs must be an array of strings.',
       IncludeRetiredArray: 'includeRetiredForTurnIds must be an array of strings.',
+      RelationshipsPublicOnlyBoolean: 'relationshipsPublicOnly must be a boolean.',
       SelectionInvalid: 'selection must be a plain object with items, relationships, and pacts arrays.',
       IncludeIdsBoolean: 'includeIds must be a boolean.',
       IncludeHiddenTagBoolean: 'includeHiddenTag must be a boolean.',
+      TargetCharacterInvalid: 'targetCharacter must be an object with a non-empty string id.',
+      RawRefsInvalid: 'refs must be a string or an array of strings.',
+      MaxRefsType: 'maxRefs must be a positive integer.',
+      MaxRefsRange: 'maxRefs must be a positive integer.',
+      ServerLogInvalid: 'serverLog must be null or provide warn().',
     }),
   });
 
@@ -153,6 +204,19 @@ export class WorldStateSlice {
   }
 
   /**
+   * @param {{knowers?: ReadonlyArray<{knowerKind: string, knowerRef: string}>}} entry
+   * @param {string} viewerKind
+   * @param {string} viewerRef
+   * @returns {boolean}
+   */
+  static #viewerInKnowers(entry, viewerKind, viewerRef) {
+    return (
+      Array.isArray(entry.knowers) &&
+      entry.knowers.some((knower) => knower.knowerKind === viewerKind && knower.knowerRef === viewerRef)
+    );
+  }
+
+  /**
    * @param {object} entry
    * @param {string} entryKind
    * @param {Readonly<{kind: string, ref: string}>} viewerRef
@@ -171,19 +235,72 @@ export class WorldStateSlice {
       if (entry.holderKind === ItemHolderKind.Storage && entry.holderRef.startsWith(viewerStoragePrefix)) {
         return true;
       }
-    } else if (
-      (entry.fromKind === viewerRef.kind && entry.fromRef === viewerRef.ref) ||
-      (entry.toKind === viewerRef.kind && entry.toRef === viewerRef.ref)
-    ) {
+    } else if (entryKind === settings.EntryKind.Pact) {
+      if (
+        (entry.fromKind === viewerRef.kind && entry.fromRef === viewerRef.ref) ||
+        (entry.toKind === viewerRef.kind && entry.toRef === viewerRef.ref)
+      ) {
+        return true;
+      }
+    } else if (entry.fromKind === viewerRef.kind && entry.fromRef === viewerRef.ref) {
       return true;
     }
-    if (
-      Array.isArray(entry.knowers) &&
-      entry.knowers.some((knower) => knower.knowerKind === viewerRef.kind && knower.knowerRef === viewerRef.ref)
-    ) {
-      return true;
+    return WorldStateSlice.#viewerInKnowers(entry, viewerRef.kind, viewerRef.ref);
+  }
+
+  /**
+   * @param {string | ReadonlyArray<string>} rawRefs
+   * @returns {readonly string[]}
+   * @throws {TypeError}
+   */
+  static parseDirectionRefCodes(rawRefs) {
+    const settings = WorldStateSlice.Settings;
+    const rawItems = typeof rawRefs === settings.Types.String
+      ? [rawRefs]
+      : Array.isArray(rawRefs)
+        ? rawRefs
+        : null;
+    if (rawItems === null) {
+      throw new TypeError(settings.Messages.RawRefsInvalid);
     }
-    return false;
+    const seen = new Set();
+    const parsed = [];
+    for (const rawItem of rawItems) {
+      if (typeof rawItem !== settings.Types.String) {
+        throw new TypeError(settings.Messages.RawRefsInvalid);
+      }
+      for (const rawPart of rawItem.split(settings.Comma)) {
+        const upperCode = rawPart.trim().toUpperCase();
+        if (upperCode.length === settings.Zero) {
+          continue;
+        }
+        const zeroPaddedMatch = settings.ZeroPaddedRefPattern.exec(upperCode);
+        const cleanCode = zeroPaddedMatch !== null
+          ? `${zeroPaddedMatch[settings.One]}${zeroPaddedMatch[settings.Two]}`
+          : upperCode;
+        if (!seen.has(cleanCode)) {
+          seen.add(cleanCode);
+          parsed.push(cleanCode);
+        }
+      }
+    }
+    return Object.freeze(parsed);
+  }
+
+  /**
+   * @param {unknown} rawFocus
+   * @returns {string}
+   */
+  static normalizeDirectionFocus(rawFocus) {
+    const settings = WorldStateSlice.Settings;
+    if (typeof rawFocus !== settings.Types.String) {
+      return settings.EmptyText;
+    }
+    return rawFocus
+      .replace(settings.WhitespaceCollapsePattern, settings.Space)
+      .trim()
+      .slice(settings.Zero, settings.MaxDirectionFocusLength)
+      .trim();
   }
 
   /**
@@ -218,7 +335,7 @@ export class WorldStateSlice {
   }
 
   /**
-   * @param {{store: object, campaignId: string, subjectRefs?: ReadonlyArray<{kind: string, ref: string, label?: string}>, sceneLocation?: string | null, sceneLocations?: ReadonlyArray<string>, mentionedPlaceSlugs?: ReadonlyArray<string>, viewerRef?: {kind: string, ref: string, label?: string} | null, includeRetiredForTurnIds?: ReadonlyArray<string>}} [options]
+   * @param {{store: object, campaignId: string, subjectRefs?: ReadonlyArray<{kind: string, ref: string, label?: string}>, sceneLocation?: string | null, sceneLocations?: ReadonlyArray<string>, mentionedPlaceSlugs?: ReadonlyArray<string>, viewerRef?: {kind: string, ref: string, label?: string} | null, includeRetiredForTurnIds?: ReadonlyArray<string>, relationshipsPublicOnly?: boolean}} [options]
    * @returns {Readonly<{items: ReadonlyArray<object>, retiredItems: ReadonlyArray<object>, relationships: ReadonlyArray<object>, pacts: ReadonlyArray<object>, retiredPacts: ReadonlyArray<object>, hiddenForViewer: Readonly<{items: ReadonlyArray<object>, relationships: ReadonlyArray<object>, pacts: ReadonlyArray<object>}>}>}
    * @throws {TypeError | RangeError}
    */
@@ -237,6 +354,7 @@ export class WorldStateSlice {
       mentionedPlaceSlugs = [],
       viewerRef = null,
       includeRetiredForTurnIds = [],
+      relationshipsPublicOnly = false,
     } = options;
 
     if (store === null || store === undefined || typeof store !== types.Object || Array.isArray(store)) {
@@ -272,6 +390,9 @@ export class WorldStateSlice {
       includeRetiredForTurnIds.some((entry) => typeof entry !== types.String)
     ) {
       throw new TypeError(messages.IncludeRetiredArray);
+    }
+    if (typeof relationshipsPublicOnly !== types.Boolean) {
+      throw new TypeError(messages.RelationshipsPublicOnlyBoolean);
     }
 
     const emptyResult = Object.freeze({
@@ -438,19 +559,109 @@ export class WorldStateSlice {
       ) {
         continue;
       }
-      if (
-        validatedViewerRef === null ||
-        WorldStateSlice.#isVisibleToViewer(
-          relationship,
-          settings.EntryKind.Relationship,
-          validatedViewerRef,
-          viewerStoragePrefix,
-        )
-      ) {
-        visibleRelationships.push(relationship);
-      } else {
-        hiddenRelationships.push(relationship);
+      const activeFacets = Array.isArray(relationship.facets)
+        ? relationship.facets.filter((facet) => facet.status === RelationshipFacetStatus.Active)
+        : [];
+      const rawMilestones = Array.isArray(relationship.milestones) ? relationship.milestones : [];
+
+      if (validatedViewerRef === null && !relationshipsPublicOnly) {
+        visibleRelationships.push(
+          Object.freeze({
+            ...relationship,
+            facets: Object.freeze(activeFacets),
+            milestones: Object.freeze(rawMilestones),
+          }),
+        );
+        continue;
       }
+
+      if (relationshipsPublicOnly) {
+        if (relationship.visibility !== WorldStateVisibility.Public) {
+          hiddenRelationships.push(relationship);
+          hiddenRelationships.push(...activeFacets);
+          hiddenRelationships.push(...rawMilestones);
+          continue;
+        }
+        const visibleFacets = [];
+        for (const facet of activeFacets) {
+          if (facet.visibility === WorldStateVisibility.Public) {
+            visibleFacets.push(facet);
+          } else {
+            hiddenRelationships.push(facet);
+          }
+        }
+        const visibleMilestones = [];
+        for (const milestone of rawMilestones) {
+          if (milestone.visibility === WorldStateVisibility.Public) {
+            visibleMilestones.push(milestone);
+          } else {
+            hiddenRelationships.push(milestone);
+          }
+        }
+        visibleRelationships.push(
+          Object.freeze({
+            ...relationship,
+            facets: Object.freeze(visibleFacets),
+            milestones: Object.freeze(visibleMilestones),
+          }),
+        );
+        continue;
+      }
+
+      const rootVisible = WorldStateSlice.#isVisibleToViewer(
+        relationship,
+        settings.EntryKind.Relationship,
+        validatedViewerRef,
+        viewerStoragePrefix,
+      );
+      if (!rootVisible) {
+        hiddenRelationships.push(relationship);
+        for (const facet of activeFacets) {
+          if (!WorldStateSlice.#viewerInKnowers(facet, validatedViewerRef.kind, validatedViewerRef.ref)) {
+            hiddenRelationships.push(facet);
+          }
+        }
+        for (const milestone of rawMilestones) {
+          if (!WorldStateSlice.#viewerInKnowers(milestone, validatedViewerRef.kind, validatedViewerRef.ref)) {
+            hiddenRelationships.push(milestone);
+          }
+        }
+        continue;
+      }
+      const isOwner =
+        relationship.fromKind === validatedViewerRef.kind &&
+        relationship.fromRef === validatedViewerRef.ref;
+      const visibleFacets = [];
+      for (const facet of activeFacets) {
+        if (
+          isOwner ||
+          facet.visibility === WorldStateVisibility.Public ||
+          WorldStateSlice.#viewerInKnowers(facet, validatedViewerRef.kind, validatedViewerRef.ref)
+        ) {
+          visibleFacets.push(facet);
+        } else {
+          hiddenRelationships.push(facet);
+        }
+      }
+      const visibleMilestones = [];
+      for (const milestone of rawMilestones) {
+        if (
+          isOwner ||
+          milestone.visibility === WorldStateVisibility.Public ||
+          WorldStateSlice.#viewerInKnowers(milestone, validatedViewerRef.kind, validatedViewerRef.ref)
+        ) {
+          visibleMilestones.push(milestone);
+        } else {
+          hiddenRelationships.push(milestone);
+        }
+      }
+      visibleRelationships.push(
+        Object.freeze({
+          ...relationship,
+          facets: Object.freeze(visibleFacets),
+          milestones: Object.freeze(visibleMilestones),
+        }),
+      );
     }
 
     const visiblePacts = [];
@@ -561,19 +772,80 @@ export class WorldStateSlice {
     const relationsLines = [];
     for (const relationship of selection.relationships) {
       const visibilitySuffix = WorldStateSlice.#formatVisibilitySuffix(relationship, includeIds, includeHiddenTag);
-      const temperatureSuffix =
-        typeof relationship.temperature === settings.Types.String && relationship.temperature.trim().length > settings.Zero
-          ? `${settings.NowJoiner}${relationship.temperature.trim()}`
-          : settings.EmptyText;
-      const summaryText = `${relationship.bond}${temperatureSuffix}`;
+      const trimmedTemperature =
+        typeof relationship.temperature === types.String ? relationship.temperature.trim() : settings.EmptyText;
+      const rawFacets = Array.isArray(relationship.facets) ? relationship.facets : [];
+      const activeFacets = rawFacets.filter((facet) => facet.status === RelationshipFacetStatus.Active);
+      const facetCodeById = new Map(
+        activeFacets
+          .filter((facet) => typeof facet.id === types.String && typeof facet.code === types.String)
+          .map((facet) => [facet.id, facet.code]),
+      );
+      const rawMilestones = Array.isArray(relationship.milestones) ? relationship.milestones : [];
+      const selectedMilestones = WorldStateEntityResolver.selectMilestonesForPrompt(
+        rawMilestones,
+        settings.MaxNotableMilestonesPerPair,
+      );
+
       if (includeIds) {
+        const temperatureSuffix = trimmedTemperature.length > settings.Zero
+          ? `${settings.NowJoiner}${trimmedTemperature}`
+          : settings.EmptyText;
+        const summaryText = `${relationship.bond}${temperatureSuffix}`;
         relationsLines.push(
           `${settings.BulletPrefix}${relationship.code}${settings.Joiner}${relationship.fromLabel}${settings.RelationArrow}${relationship.toLabel}${settings.Joiner}${summaryText}${visibilitySuffix}`,
         );
+        for (const facet of activeFacets) {
+          const facetVisSuffix = WorldStateSlice.#formatVisibilitySuffix(facet, true, includeHiddenTag);
+          relationsLines.push(
+            `${settings.ChildBulletPrefix}${facet.code}${settings.Joiner}${facet.kind}${settings.OpenParen}${facet.strength}${settings.CloseParen}${settings.Joiner}${facet.text}${facetVisSuffix}`,
+          );
+        }
+        for (const milestone of selectedMilestones) {
+          const milestoneVisSuffix = WorldStateSlice.#formatVisibilitySuffix(milestone, true, includeHiddenTag);
+          const provenanceParts = [];
+          if (Number.isInteger(milestone.day)) {
+            provenanceParts.push(`${settings.DayPrefix}${milestone.day}`);
+          }
+          if (Number.isInteger(milestone.sceneNumber)) {
+            provenanceParts.push(`${settings.ScenePrefix}${milestone.sceneNumber}`);
+          }
+          if (Number.isInteger(milestone.turnSeq)) {
+            provenanceParts.push(`${settings.TurnPrefix}${milestone.turnSeq}`);
+          }
+          const provenancePrefix = provenanceParts.length > settings.Zero
+            ? `${settings.OpenBracket}${provenanceParts.join(settings.CommaSpace)}${settings.CloseBracket}${settings.Space}`
+            : settings.EmptyText;
+          const facetCode = typeof milestone.facetId === types.String ? facetCodeById.get(milestone.facetId) : undefined;
+          const facetSuffix = facetCode !== undefined ? `${settings.FacetRefPrefix}${facetCode}` : settings.EmptyText;
+          relationsLines.push(
+            `${settings.ChildBulletPrefix}${milestone.code}${settings.Joiner}${milestone.weight}${settings.Joiner}${provenancePrefix}${milestone.summary}${facetSuffix}${milestoneVisSuffix}`,
+          );
+        }
       } else {
+        const proseTempSuffix = trimmedTemperature.length > settings.Zero
+          ? `${settings.ProseNowJoiner}${trimmedTemperature}`
+          : settings.EmptyText;
         relationsLines.push(
-          `${settings.BulletPrefix}${relationship.fromLabel}${settings.RelationArrow}${relationship.toLabel}${settings.ColonSpace}${summaryText}${visibilitySuffix}`,
+          `${settings.BulletPrefix}${relationship.fromLabel}${settings.RelationArrow}${relationship.toLabel}${settings.EmDashBondPrefix}${relationship.bond}${proseTempSuffix}${visibilitySuffix}`,
         );
+        if (activeFacets.length > settings.Zero) {
+          const facetParts = activeFacets.map((facet) => {
+            const facetVisSuffix = WorldStateSlice.#formatVisibilitySuffix(facet, false, includeHiddenTag);
+            return `${facet.kind}${settings.OpenParen}${facet.strength}${settings.CloseParen}${settings.ProseDash}${facet.text}${facetVisSuffix}`;
+          });
+          relationsLines.push(`${settings.ProseFeelsPrefix}${facetParts.join(settings.SemicolonSpace)}`);
+        }
+        if (selectedMilestones.length > settings.Zero) {
+          const milestoneParts = selectedMilestones.map((milestone) => {
+            const milestoneVisSuffix = WorldStateSlice.#formatVisibilitySuffix(milestone, false, includeHiddenTag);
+            const turnTag = Number.isInteger(milestone.turnSeq)
+              ? `${settings.MilestoneTurnTagPrefix}${milestone.turnSeq}`
+              : settings.EmptyText;
+            return `${milestone.summary}${settings.OpenParen}${milestone.weight}${turnTag}${settings.CloseParen}${milestoneVisSuffix}`;
+          });
+          relationsLines.push(`${settings.ProseKeyMomentsPrefix}${milestoneParts.join(settings.SemicolonSpace)}`);
+        }
       }
     }
 
@@ -596,6 +868,161 @@ export class WorldStateSlice {
       relationsLines: Object.freeze(relationsLines),
       pactsLines: Object.freeze(pactsLines),
     });
+  }
+
+  /**
+   * @param {{store: object, campaignId: string, targetCharacter: {id: string}, refs: string | ReadonlyArray<string>, maxRefs?: number, serverLog?: {warn: (scope: string, fields?: Record<string, unknown>) => void} | null}} [options]
+   * @returns {readonly string[]}
+   * @throws {TypeError | RangeError}
+   */
+  static resolveDirectionRefs(options = {}) {
+    const settings = WorldStateSlice.Settings;
+    const types = settings.Types;
+    const messages = settings.Messages;
+    WorldStateSlice.#assertPlainOptions(
+      options,
+      settings.AllowedResolveRefsOptionKeys,
+      settings.Labels.ResolveRefsOptions,
+    );
+
+    const {
+      store,
+      campaignId,
+      targetCharacter,
+      refs,
+      maxRefs = settings.MaxDirectionRefs,
+      serverLog = null,
+    } = options;
+
+    if (store === null || store === undefined || typeof store !== types.Object || Array.isArray(store)) {
+      throw new TypeError(messages.StoreInvalid);
+    }
+    if (typeof campaignId !== types.String) {
+      throw new TypeError(messages.CampaignIdType);
+    }
+    const cleanCampaignId = campaignId.trim();
+    if (cleanCampaignId.length === settings.Zero) {
+      throw new RangeError(messages.CampaignIdEmpty);
+    }
+    if (
+      targetCharacter === null ||
+      targetCharacter === undefined ||
+      typeof targetCharacter !== types.Object ||
+      Array.isArray(targetCharacter) ||
+      typeof targetCharacter.id !== types.String ||
+      targetCharacter.id.trim().length === settings.Zero
+    ) {
+      throw new TypeError(messages.TargetCharacterInvalid);
+    }
+    const cleanCharacterId = targetCharacter.id.trim();
+    const allParsedCodes = WorldStateSlice.parseDirectionRefCodes(refs);
+    if (typeof maxRefs !== types.Number) {
+      throw new TypeError(messages.MaxRefsType);
+    }
+    if (!Number.isInteger(maxRefs) || maxRefs < settings.One) {
+      throw new RangeError(messages.MaxRefsRange);
+    }
+    if (
+      serverLog !== null &&
+      (typeof serverLog !== types.Object || Array.isArray(serverLog) || typeof serverLog.warn !== types.Function)
+    ) {
+      throw new TypeError(messages.ServerLogInvalid);
+    }
+
+    const worldState = typeof store.getFacet === types.Function ? store : store.worldState;
+    if (
+      worldState === null ||
+      worldState === undefined ||
+      typeof worldState !== types.Object ||
+      typeof worldState.getFacet !== types.Function ||
+      typeof worldState.getMilestone !== types.Function ||
+      typeof worldState.getRelationship !== types.Function
+    ) {
+      return Object.freeze([]);
+    }
+
+    /**
+     * @param {string} code
+     * @param {string} reason
+     * @returns {void}
+     */
+    const logDrop = (code, reason) => {
+      if (serverLog !== null) {
+        serverLog.warn(settings.RefDroppedLogEvent, {
+          campaignId: cleanCampaignId,
+          characterId: cleanCharacterId,
+          code,
+          reason,
+        });
+      }
+    };
+
+    const keptCodes = allParsedCodes.slice(settings.Zero, maxRefs);
+    for (const excessCode of allParsedCodes.slice(maxRefs)) {
+      logDrop(excessCode, settings.DropReason.MaxRefsExceeded);
+    }
+
+    const codePatterns = WorldStateStore.Settings.CodePatterns;
+    const resolvedLines = [];
+    for (const code of keptCodes) {
+      if (
+        code.length > WorldStateStore.Settings.MaxRefLength ||
+        !settings.PositiveRefCodePattern.test(code)
+      ) {
+        logDrop(code, settings.DropReason.InvalidCode);
+        continue;
+      }
+      const isFacet = codePatterns.relationship_facet.test(code);
+
+      const row = isFacet
+        ? worldState.getFacet(cleanCampaignId, code)
+        : worldState.getMilestone(cleanCampaignId, code);
+      if (row === null) {
+        logDrop(code, settings.DropReason.NotFound);
+        continue;
+      }
+      if (isFacet && row.status !== RelationshipFacetStatus.Active) {
+        logDrop(code, settings.DropReason.FadedFacet);
+        continue;
+      }
+
+      const parentRoot = worldState.getRelationship(cleanCampaignId, row.relationshipId);
+      if (parentRoot === null) {
+        logDrop(code, settings.DropReason.NotFound);
+        continue;
+      }
+
+      const parentIsOwned =
+        parentRoot.fromKind === EntityRefKind.Character &&
+        parentRoot.fromRef === cleanCharacterId;
+      const parentVisible =
+        parentIsOwned ||
+        parentRoot.visibility === WorldStateVisibility.Public ||
+        WorldStateSlice.#viewerInKnowers(parentRoot, EntityRefKind.Character, cleanCharacterId);
+      const rowAccessible =
+        parentIsOwned ||
+        (parentVisible && row.visibility === WorldStateVisibility.Public) ||
+        WorldStateSlice.#viewerInKnowers(row, EntityRefKind.Character, cleanCharacterId);
+      if (!rowAccessible) {
+        logDrop(code, settings.DropReason.NotVisible);
+        continue;
+      }
+
+      if (isFacet) {
+        resolvedLines.push(
+          `${parentRoot.fromLabel}${settings.RelationArrow}${parentRoot.toLabel}${settings.RefAnchorOpen}${row.kind}${settings.CommaSpace}${row.strength}${settings.RefAnchorClose}${row.text}`,
+        );
+      } else {
+        const turnTag = Number.isInteger(row.turnSeq)
+          ? `${settings.MilestoneTurnTagPrefix}${row.turnSeq}`
+          : settings.EmptyText;
+        resolvedLines.push(
+          `${parentRoot.fromLabel}${settings.RelationArrow}${parentRoot.toLabel}${settings.RefAnchorOpen}${row.weight}${turnTag}${settings.RefAnchorClose}${row.summary}`,
+        );
+      }
+    }
+
+    return Object.freeze(resolvedLines);
   }
 
   static {

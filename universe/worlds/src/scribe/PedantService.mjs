@@ -17,6 +17,7 @@ import { FindingStatus } from '../store/enums/FindingStatus.mjs';
 import { ItemHolderKind } from '../store/enums/ItemHolderKind.mjs';
 import { ReasoningEffort } from '../store/enums/ReasoningEffort.mjs';
 import { RefusalPolicy } from '../store/enums/RefusalPolicy.mjs';
+import { RelationshipFacetStatus } from '../store/enums/RelationshipFacetStatus.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
 import { TurnRole } from '../store/enums/TurnRole.mjs';
 import { WorldStateVisibility } from '../store/enums/WorldStateVisibility.mjs';
@@ -164,7 +165,7 @@ export class PedantService {
     BoldReplacement: '$1',
     MarkdownInnerReplacement: '$2',
     ExplicitNonePattern: /^(?:none|\(none\)|<none\s*\/>|no\s+(?:findings|issues(?:\s+found)?|contradictions|leaks|misspellings|errors|problems)(?:\s+found)?|nothing\s+to\s+report)\.?$/iu,
-    FactNumberPattern: /^(F|I|R|P)0*(\d+)$/iu,
+    FactNumberPattern: /^(RF|RM|F|I|R|P)0*(\d+)$/iu,
     CandidateNumberPattern: /^N\s*0*([1-9]\d*)$/iu,
     CheckBlockPattern: /<check\b[^>]*>[\s\S]*?<\/check>/giu,
     InvalidTextMessage: 'text must be a string.',
@@ -211,7 +212,13 @@ export class PedantService {
     PactArrow: ' <-> ',
     ItemCategory: 'item',
     RelationshipCategory: 'relationship',
+    RelationshipFacetCategory: 'relationship_facet',
+    RelationshipMilestoneCategory: 'relationship_milestone',
     PactCategory: 'pact',
+    OpenParen: ' (',
+    CloseParen: ')',
+    FacetDash: ' — ',
+    MilestoneTurnPrefix: ', Turn #',
     RetiredItemPrefix: '(NO LONGER PRESENT — ',
     RetiredPactPrefix: '(NO LONGER ACTIVE — ',
     RetiredClose: ')',
@@ -1282,28 +1289,78 @@ export class PedantService {
       }
 
       for (const relationship of worldSelection.relationships) {
-        const isHidden = relationship.visibility === WorldStateVisibility.Hidden;
-        if (isHidden && !structuredUnknownCodes.has(relationship.code)) {
-          continue;
-        }
         const pairLabel = `${relationship.fromLabel}${defaults.RelationArrow}${relationship.toLabel}`;
-        const temperatureSuffix =
-          typeof relationship.temperature === PedantService.#Parse.StringType && relationship.temperature.trim().length > defaults.Zero
-            ? `${PedantService.#Parse.NowJoiner}${relationship.temperature.trim()}`
-            : defaults.EmptyText;
-        const bookText = `${relationship.bond}${temperatureSuffix}`;
-        const baseLine = [relationship.code, pairLabel, defaults.RelationshipCategory, bookText].join(
-          PedantService.#Parse.PipeJoin,
-        );
-        ledgerLines.push(isHidden ? `${baseLine}${defaults.HiddenSuffix}` : baseLine);
-        structuredByCode.set(relationship.code, {
-          code: relationship.code,
-          subjectId: relationship.fromRef,
-          subjectName: pairLabel,
-          category: defaults.RelationshipCategory,
-          bookText,
-          restricted: isHidden,
-        });
+        const rootIsHidden = relationship.visibility === WorldStateVisibility.Hidden;
+        if (!rootIsHidden || structuredUnknownCodes.has(relationship.code)) {
+          const temperatureSuffix =
+            typeof relationship.temperature === PedantService.#Parse.StringType &&
+            relationship.temperature.trim().length > settings.Zero
+              ? `${PedantService.#Parse.NowJoiner}${relationship.temperature.trim()}`
+              : settings.EmptyText;
+          const bookText = `${relationship.bond}${temperatureSuffix}`;
+          const baseLine = [relationship.code, pairLabel, defaults.RelationshipCategory, bookText].join(
+            PedantService.#Parse.PipeJoin,
+          );
+          ledgerLines.push(rootIsHidden ? `${baseLine}${defaults.HiddenSuffix}` : baseLine);
+          structuredByCode.set(relationship.code, {
+            code: relationship.code,
+            subjectId: relationship.fromRef,
+            subjectName: pairLabel,
+            category: defaults.RelationshipCategory,
+            bookText,
+            restricted: rootIsHidden,
+          });
+        }
+
+        const activeFacets = Array.isArray(relationship.facets)
+          ? relationship.facets.filter((facet) => facet.status === RelationshipFacetStatus.Active)
+          : [];
+        for (const facet of activeFacets) {
+          const facetIsHidden = rootIsHidden || facet.visibility === WorldStateVisibility.Hidden;
+          if (facetIsHidden && !structuredUnknownCodes.has(facet.code)) {
+            continue;
+          }
+          const facetBookText = `${facet.kind}${defaults.OpenParen}${facet.strength}${defaults.CloseParen}${defaults.FacetDash}${facet.text}`;
+          const facetBaseLine = [facet.code, pairLabel, defaults.RelationshipFacetCategory, facetBookText].join(
+            PedantService.#Parse.PipeJoin,
+          );
+          ledgerLines.push(facetIsHidden ? `${facetBaseLine}${defaults.HiddenSuffix}` : facetBaseLine);
+          structuredByCode.set(facet.code, {
+            code: facet.code,
+            subjectId: relationship.fromRef,
+            subjectName: pairLabel,
+            category: defaults.RelationshipFacetCategory,
+            bookText: facetBookText,
+            restricted: facetIsHidden,
+          });
+        }
+
+        const rawMilestones = Array.isArray(relationship.milestones) ? relationship.milestones : [];
+        for (const milestone of rawMilestones) {
+          const milestoneIsHidden = rootIsHidden || milestone.visibility === WorldStateVisibility.Hidden;
+          if (milestoneIsHidden && !structuredUnknownCodes.has(milestone.code)) {
+            continue;
+          }
+          const turnSuffix = Number.isInteger(milestone.turnSeq)
+            ? `${defaults.MilestoneTurnPrefix}${milestone.turnSeq}`
+            : settings.EmptyText;
+          const milestoneBookText = `${milestone.summary}${defaults.OpenParen}${milestone.weight}${turnSuffix}${defaults.CloseParen}`;
+          const milestoneBaseLine = [
+            milestone.code,
+            pairLabel,
+            defaults.RelationshipMilestoneCategory,
+            milestoneBookText,
+          ].join(PedantService.#Parse.PipeJoin);
+          ledgerLines.push(milestoneIsHidden ? `${milestoneBaseLine}${defaults.HiddenSuffix}` : milestoneBaseLine);
+          structuredByCode.set(milestone.code, {
+            code: milestone.code,
+            subjectId: relationship.fromRef,
+            subjectName: pairLabel,
+            category: defaults.RelationshipMilestoneCategory,
+            bookText: milestoneBookText,
+            restricted: milestoneIsHidden,
+          });
+        }
       }
 
       for (const pact of worldSelection.pacts) {
@@ -2032,6 +2089,10 @@ export class PedantService {
     let structuredKind = null;
     if (codePatterns.item.test(cleanFactId)) {
       structuredKind = defaults.ItemCategory;
+    } else if (codePatterns.relationship_facet.test(cleanFactId)) {
+      structuredKind = defaults.RelationshipFacetCategory;
+    } else if (codePatterns.relationship_milestone.test(cleanFactId)) {
+      structuredKind = defaults.RelationshipMilestoneCategory;
     } else if (codePatterns.relationship.test(cleanFactId)) {
       structuredKind = defaults.RelationshipCategory;
     } else if (codePatterns.pact.test(cleanFactId)) {
@@ -2098,6 +2159,7 @@ export class PedantService {
           if (!added) {
             throw new RangeError(`${PedantService.#Messages.StructuredTargetNotFoundPrefix}${cleanCode}`);
           }
+          worldState.clearTurnSnapshots(validatedCampaignId);
           return this.#store.resolveFinding(validatedCampaignId, findingId, FindingStatus.Told);
         });
       }
@@ -2139,6 +2201,34 @@ export class PedantService {
               temperature: existingRelationship.temperature,
               visibility: existingRelationship.visibility,
               knowers: existingRelationship.knowers,
+              pinned: true,
+            });
+          }
+          worldState.clearTurnSnapshots(validatedCampaignId);
+        } else if (structuredKind === defaults.RelationshipFacetCategory) {
+          const existingFacet = worldState.getFacet(validatedCampaignId, cleanCode);
+          if (existingFacet === null) {
+            throw new RangeError(`${PedantService.#Messages.StructuredTargetNotFoundPrefix}${cleanCode}`);
+          }
+          if (trimmedStructuredReplacement === null) {
+            worldState.deleteFacet(validatedCampaignId, existingFacet.id);
+          } else {
+            worldState.updateFacet(validatedCampaignId, existingFacet.id, {
+              text: trimmedStructuredReplacement,
+              pinned: true,
+            });
+          }
+          worldState.clearTurnSnapshots(validatedCampaignId);
+        } else if (structuredKind === defaults.RelationshipMilestoneCategory) {
+          const existingMilestone = worldState.getMilestone(validatedCampaignId, cleanCode);
+          if (existingMilestone === null) {
+            throw new RangeError(`${PedantService.#Messages.StructuredTargetNotFoundPrefix}${cleanCode}`);
+          }
+          if (trimmedStructuredReplacement === null) {
+            worldState.deleteMilestone(validatedCampaignId, existingMilestone.id);
+          } else {
+            worldState.updateMilestone(validatedCampaignId, existingMilestone.id, {
+              summary: trimmedStructuredReplacement,
               pinned: true,
             });
           }

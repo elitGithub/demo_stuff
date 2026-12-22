@@ -18782,7 +18782,7 @@ const RP37_TASK4_HTTP_SUITE = Object.freeze({
   BookPassCleanReply: '(none)',
   ItemOpAdd: 'add',
   ItemOpMove: 'move',
-  RelOpSet: 'set',
+  RelOpSet: 'root',
   HolderKindCharacter: 'character',
   ItemNameKey: 'sealed iron key',
   ItemDescKey: 'Heavy iron key handed over in the vault.',

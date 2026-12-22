@@ -20,16 +20,21 @@ import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
+import { EntityRefKind } from '../src/store/enums/EntityRefKind.mjs';
 import { FindingKind } from '../src/store/enums/FindingKind.mjs';
 import { FindingStatus } from '../src/store/enums/FindingStatus.mjs';
 import { FlashbackMode } from '../src/store/enums/FlashbackMode.mjs';
 import { RefusalPolicy } from '../src/store/enums/RefusalPolicy.mjs';
+import { RelationshipFacetKind } from '../src/store/enums/RelationshipFacetKind.mjs';
+import { RelationshipFacetStrength } from '../src/store/enums/RelationshipFacetStrength.mjs';
+import { RelationshipMilestoneWeight } from '../src/store/enums/RelationshipMilestoneWeight.mjs';
 import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
 import { SceneType } from '../src/store/enums/SceneType.mjs';
 import { SpeakerType } from '../src/store/enums/SpeakerType.mjs';
 import { SpendStage } from '../src/store/enums/SpendStage.mjs';
 import { TurnMode } from '../src/store/enums/TurnMode.mjs';
 import { TurnRole } from '../src/store/enums/TurnRole.mjs';
+import { WorldStateVisibility } from '../src/store/enums/WorldStateVisibility.mjs';
 import { createFakeModelCatalog } from './support/createFakeModelCatalog.mjs';
 
 const SUITE = Object.freeze({
@@ -1532,5 +1537,171 @@ describe('TurnEngine.regenerateBeat', () => {
       }),
       ConflictError,
     );
+  });
+
+  it('preserves refs and focus from mindPacket.direction on regenerateBeat and re-resolves fresh anchors from WorldStateStore', async () => {
+    const regenSuite = Object.freeze({
+      Bond: 'Steadfast hearth partners.',
+      InitialFacetText: 'Quietly values his calm under rain.',
+      UpdatedFacetText: 'Still glows remembering the firelight compliment.',
+      CoreSummary: 'Firelight promise inside the tower.',
+      Focus: 'keep quiet warmth under crisp orders',
+      BeatGoal: 'Direct the lantern watch without losing the warmth.',
+      Reacting: 'player',
+      OriginalReply: 'Check the shutters before the wind shifts.',
+      RegenThoughts: 'He kept that promise.',
+      RegenReply: 'Check the shutters, Rowan—and stay by the hearth once they hold.',
+      PlayerPrompt: 'Rowan asks Lysandra what needs checking next.',
+      ResolvedRefLinesKey: 'resolvedRefLines',
+      DayOne: 1,
+      SceneOne: 1,
+      TurnSeqOne: 1,
+    });
+
+    const fixture = createEnsembleStoreFixture({ pedantEnabled: false });
+    const { store, campaign, player, lysandra } = fixture;
+    const root = store.worldState.upsertRelationship(campaign.id, {
+      fromKind: EntityRefKind.Character,
+      fromRef: lysandra.id,
+      fromLabel: lysandra.name,
+      toKind: EntityRefKind.Character,
+      toRef: player.id,
+      toLabel: player.name,
+      bond: regenSuite.Bond,
+      visibility: WorldStateVisibility.Public,
+    });
+    const facet = store.worldState.createFacet(campaign.id, root.id, {
+      kind: RelationshipFacetKind.Loves,
+      strength: RelationshipFacetStrength.Deep,
+      text: regenSuite.InitialFacetText,
+      visibility: WorldStateVisibility.Hidden,
+    });
+    const milestone = store.worldState.createMilestone(campaign.id, root.id, {
+      facetId: facet.id,
+      day: regenSuite.DayOne,
+      sceneNumber: regenSuite.SceneOne,
+      turnSeq: regenSuite.TurnSeqOne,
+      summary: regenSuite.CoreSummary,
+      weight: RelationshipMilestoneWeight.Core,
+      visibility: WorldStateVisibility.Hidden,
+    });
+
+    const committed = store.commitTurnPair({
+      campaignId: campaign.id,
+      userTurn: {
+        mode: TurnMode.Normal,
+        rawText: regenSuite.PlayerPrompt,
+        sceneNumber: regenSuite.SceneOne,
+        witnessIds: [player.id, lysandra.id],
+      },
+      userBeat: {
+        speakerType: SpeakerType.Player,
+        characterId: player.id,
+        speakerName: player.name,
+        text: regenSuite.PlayerPrompt,
+        witnessIds: [player.id, lysandra.id],
+      },
+      assistantTurn: {
+        mode: TurnMode.Normal,
+        rawText: regenSuite.OriginalReply,
+        sceneNumber: regenSuite.SceneOne,
+        witnessIds: [player.id, lysandra.id],
+        directorPlan: {
+          responders: [
+            {
+              characterId: lysandra.id,
+              slug: lysandra.slug,
+              name: lysandra.name,
+              reacting: regenSuite.Reacting,
+              beatGoal: regenSuite.BeatGoal,
+              refs: [facet.code, milestone.code],
+              focus: regenSuite.Focus,
+            },
+          ],
+        },
+        truncated: false,
+      },
+      assistantBeats: [
+        {
+          speakerType: SpeakerType.Character,
+          characterId: lysandra.id,
+          speakerName: lysandra.name,
+          text: regenSuite.OriginalReply,
+          witnessIds: [player.id, lysandra.id],
+          mindPacket: {
+            thoughts: regenSuite.RegenThoughts,
+            next: CharacterBrain.Settings.NextNone,
+            direction: {
+              reacting: regenSuite.Reacting,
+              beatGoal: regenSuite.BeatGoal,
+              refs: [facet.code, milestone.code],
+              focus: regenSuite.Focus,
+            },
+          },
+        },
+      ],
+      nextSceneState: campaign.sceneState,
+      sceneStateBefore: campaign.sceneState,
+    });
+
+    store.worldState.updateFacet(campaign.id, facet.id, {
+      text: regenSuite.UpdatedFacetText,
+    });
+
+    const capturedStreamCalls = [];
+    const client = {
+      /**
+       * @returns {Promise<object>}
+       */
+      async complete() {
+        return { text: SUITE.EmptyText, truncated: false, spendId: null, refused: false, refusal: null, finishReason: SUITE.FinishStop };
+      },
+      /**
+       * @param {object} request
+       * @returns {Promise<object>}
+       */
+      async stream(request) {
+        capturedStreamCalls.push(request);
+        const xmlReply = [
+          `<${CharacterBrain.Settings.Tag.Thoughts}>${regenSuite.RegenThoughts}</${CharacterBrain.Settings.Tag.Thoughts}>`,
+          `<${CharacterBrain.Settings.Tag.Reply}>${regenSuite.RegenReply}</${CharacterBrain.Settings.Tag.Reply}>`,
+          `<${CharacterBrain.Settings.Tag.Next}>${CharacterBrain.Settings.NextNone}</${CharacterBrain.Settings.Tag.Next}>`,
+        ].join(SUITE.LineSeparator);
+        return { text: xmlReply, truncated: false, spendId: null, refused: false, refusal: null, finishReason: SUITE.FinishStop };
+      },
+    };
+    const catalog = createFakeModelCatalog().catalog;
+    const scribeService = new ScribeService({ store, client, modelCatalog: catalog });
+    const turnEngine = new TurnEngine({ store, client, scribeService, modelCatalog: catalog });
+
+    const targetBeat = committed.assistantTurn.beats[SUITE.Zero];
+    const outcome = await turnEngine.regenerateBeat({
+      campaignId: campaign.id,
+      beatId: targetBeat.id,
+    });
+
+    assert.equal(capturedStreamCalls.length, SUITE.One);
+    const messages = capturedStreamCalls[SUITE.Zero].messages;
+    const userPrompt = messages[messages.length - SUITE.One].content;
+    const expectedIntentLine = `${CharacterBrain.Settings.IntentPrefix}${regenSuite.BeatGoal}`;
+    const expectedFocusLine = `${CharacterBrain.Settings.EmotionalFocusPrefix}${regenSuite.Focus}`;
+    const intentIndex = userPrompt.indexOf(expectedIntentLine);
+    const anchorsIndex = userPrompt.indexOf(CharacterBrain.Settings.RelationshipAnchorsPrefix);
+    const focusIndex = userPrompt.indexOf(expectedFocusLine);
+    assert.equal(intentIndex >= SUITE.Zero, true);
+    assert.equal(anchorsIndex > intentIndex, true);
+    assert.equal(focusIndex > anchorsIndex, true);
+    assert.equal(userPrompt.includes(regenSuite.UpdatedFacetText), true);
+    assert.equal(userPrompt.includes(regenSuite.InitialFacetText), false);
+    assert.equal(userPrompt.includes(regenSuite.CoreSummary), true);
+
+    const updatedBeat = outcome.assistantTurn.beats[SUITE.Zero];
+    assert.deepEqual(updatedBeat.mindPacket.direction, {
+      reacting: regenSuite.Reacting,
+      beatGoal: regenSuite.BeatGoal,
+      refs: [facet.code, milestone.code],
+      focus: regenSuite.Focus,
+    });
+    assert.equal(Object.hasOwn(updatedBeat.mindPacket.direction, regenSuite.ResolvedRefLinesKey), false);
   });
 });

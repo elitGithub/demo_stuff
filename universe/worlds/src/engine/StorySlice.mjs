@@ -61,10 +61,12 @@ export class StorySlice {
       'turnsById',
       'worldStateSelection',
       'suppressLegacyBelongingRelation',
+      'includeWorldStateIds',
     ]),
     OptionsSymbolsError: 'StorySlice options must not have symbol keys.',
     UnknownOptionKeyPrefix: 'Unsupported StorySlice option key: ',
     SuppressLegacyBooleanError: 'suppressLegacyBelongingRelation must be a boolean.',
+    IncludeWorldStateIdsBooleanError: 'includeWorldStateIds must be a boolean.',
     DayOfWeekTypeError: 'scene.dayOfWeek must be null or a string.',
     FlashbackEraLabelTypeError: 'scene.flashbackEraLabel must be null or a string.',
     BusyLevelTypeError: 'scene.busyLevel must be null or a string.',
@@ -243,7 +245,7 @@ export class StorySlice {
   }
 
   /**
-   * @param {{state: object, viewer: {omniscient: boolean, subjectId: string | null, characterId?: string | null}, scene: {location: string, day: number, dayOfWeek?: string | null, timeLabel: string, sceneType: string, busyLevel?: string | null, setting?: string | null, facts?: ReadonlyArray<{key: string, text: string}>, situation: string, flashbackEraLabel?: string | null} | null, presentSubjectIds?: ReadonlyArray<string>, remoteSubjectIds?: ReadonlyArray<string>, namedText?: string, playerName?: string | null, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, usedTokens?: number, turnsById?: ReadonlyMap<string, object> | Record<string, object> | null, worldStateSelection?: {items: ReadonlyArray<object>, relationships: ReadonlyArray<object>, pacts: ReadonlyArray<object>} | null, suppressLegacyBelongingRelation?: boolean}} [options]
+   * @param {{state: object, viewer: {omniscient: boolean, subjectId: string | null, characterId?: string | null}, scene: {location: string, day: number, dayOfWeek?: string | null, timeLabel: string, sceneType: string, busyLevel?: string | null, setting?: string | null, facts?: ReadonlyArray<{key: string, text: string}>, situation: string, flashbackEraLabel?: string | null} | null, presentSubjectIds?: ReadonlyArray<string>, remoteSubjectIds?: ReadonlyArray<string>, namedText?: string, playerName?: string | null, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, usedTokens?: number, turnsById?: ReadonlyMap<string, object> | Record<string, object> | null, worldStateSelection?: {items: ReadonlyArray<object>, relationships: ReadonlyArray<object>, pacts: ReadonlyArray<object>} | null, suppressLegacyBelongingRelation?: boolean, includeWorldStateIds?: boolean}} [options]
    * @returns {Readonly<{text: string, tokens: number}>}
    * @throws {TypeError | RangeError | Error}
    */
@@ -275,15 +277,19 @@ export class StorySlice {
       turnsById = null,
       worldStateSelection = null,
       suppressLegacyBelongingRelation = false,
+      includeWorldStateIds = false,
     } = options;
 
     if (typeof suppressLegacyBelongingRelation !== settings.BooleanType) {
       throw new TypeError(settings.SuppressLegacyBooleanError);
     }
+    if (typeof includeWorldStateIds !== settings.BooleanType) {
+      throw new TypeError(settings.IncludeWorldStateIdsBooleanError);
+    }
     const structuredFormatted = worldStateSelection === null
       ? null
       : WorldStateSlice.formatForPrompt(worldStateSelection, {
-          includeIds: false,
+          includeIds: includeWorldStateIds,
           includeHiddenTag: true,
         });
 

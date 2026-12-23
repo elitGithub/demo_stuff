@@ -7,6 +7,7 @@ import { WorldsApi } from '../public/api.mjs';
 import { WorldsApp } from '../public/app.mjs';
 import { AlertBanner } from '../public/components/AlertBanner.mjs';
 import { AppearancePrefs } from '../public/components/AppearancePrefs.mjs';
+import { AutoGrowTextarea } from '../public/components/AutoGrowTextarea.mjs';
 import { AvatarEditorModal } from '../public/components/AvatarEditorModal.mjs';
 import { AvatarPromptBuilder } from '../public/components/AvatarPromptBuilder.mjs';
 import { BeatTextFormatter } from '../public/components/BeatTextFormatter.mjs';
@@ -23,6 +24,7 @@ import { GlossaryTab } from '../public/components/GlossaryTab.mjs';
 import { ImageProviderOptionView } from '../public/components/ImageProviderOptionView.mjs';
 import { InspectorDrawer } from '../public/components/InspectorDrawer.mjs';
 import { LorebookSection } from '../public/components/LorebookSection.mjs';
+import { ModalLayer } from '../public/components/ModalLayer.mjs';
 import { ModelCatalogView } from '../public/components/ModelCatalogView.mjs';
 import { RelationshipsSection } from '../public/components/RelationshipsSection.mjs';
 import { RelationsSubTab } from '../public/components/RelationsSubTab.mjs';
@@ -1656,6 +1658,7 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
       'app.mjs',
       'components/AlertBanner.mjs',
       'components/AppearancePrefs.mjs',
+      'components/AutoGrowTextarea.mjs',
       'components/AvatarEditorModal.mjs',
       'components/AvatarPromptBuilder.mjs',
       'components/BeatTextFormatter.mjs',
@@ -1683,6 +1686,7 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
       'components/ItemsSubTab.mjs',
       'components/LibraryView.mjs',
       'components/LorebookSection.mjs',
+      'components/ModalLayer.mjs',
       'components/ModelCatalogView.mjs',
       'components/RelationsSubTab.mjs',
       'components/RelationshipsSection.mjs',
@@ -2984,6 +2988,7 @@ describe('Live WorldsServer static serving and WorldsApp boot integration', () =
       ['/app.mjs', 'application/javascript; charset=utf-8'],
       ['/api.mjs', 'application/javascript; charset=utf-8'],
       ['/components/AppearancePrefs.mjs', 'application/javascript; charset=utf-8'],
+      ['/components/AutoGrowTextarea.mjs', 'application/javascript; charset=utf-8'],
       ['/components/CampaignIcon.mjs', 'application/javascript; charset=utf-8'],
       ['/components/ChatView.mjs', 'application/javascript; charset=utf-8'],
       ['/components/BeatTextFormatter.mjs', 'application/javascript; charset=utf-8'],
@@ -2997,6 +3002,7 @@ describe('Live WorldsServer static serving and WorldsApp boot integration', () =
       ['/components/FocusKeeper.mjs', 'application/javascript; charset=utf-8'],
       ['/components/GlossaryTab.mjs', 'application/javascript; charset=utf-8'],
       ['/components/ItemsSubTab.mjs', 'application/javascript; charset=utf-8'],
+      ['/components/ModalLayer.mjs', 'application/javascript; charset=utf-8'],
       ['/components/ModelCatalogView.mjs', 'application/javascript; charset=utf-8'],
       ['/components/RelationsSubTab.mjs', 'application/javascript; charset=utf-8'],
       ['/components/SceneChangeSummary.mjs', 'application/javascript; charset=utf-8'],
@@ -48007,6 +48013,978 @@ describe(RP41_STEP2B_SUITE.SuiteName, () => {
         [symbolKey]: true,
       }),
       TypeError,
+    );
+  });
+});
+
+const ModalLayerAndAutoGrowSuite = Object.freeze({
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Tag: Object.freeze({
+    Div: 'div',
+    Label: 'label',
+    Textarea: 'TEXTAREA',
+  }),
+  Css: Object.freeze({
+    Backdrop: 'modal-backdrop',
+    ConfirmBackdrop: 'modal-backdrop confirm-modal-backdrop',
+    AutoGrowWrap: 'auto-grow-wrap',
+    FieldGroup: 'field-group',
+    FieldLabel: 'field-label',
+  }),
+  Attr: Object.freeze({
+    ReplicatedValue: 'data-replicated-value',
+    For: 'for',
+    Style: 'style',
+  }),
+  Event: Object.freeze({
+    MouseDown: 'mousedown',
+    Click: 'click',
+    Input: 'input',
+    Change: 'change',
+    KeyDown: 'keydown',
+  }),
+  Key: Object.freeze({
+    Escape: 'Escape',
+  }),
+  Selector: Object.freeze({
+    ConfirmBackdrop: '.confirm-modal-backdrop',
+    ConfirmCard: '.confirm-modal-card',
+    ConfirmBtn: '.is-danger',
+    CancelBtn: '.btn-secondary',
+    CloseBtn: '.btn-ghost',
+    LoreAdd: '#lorebook-add',
+    LoreKind: '#lorebook-kind',
+    LoreAbout: '#lorebook-about',
+    LoreText: '#lorebook-text',
+    LoreSave: '#lorebook-save',
+    LoreEditOne: '#lorebook-entry-edit-entry-1',
+    LoreEditTwo: '#lorebook-entry-edit-entry-2',
+    LoreEditorTextOne: '#lorebook-entry-text-entry-1',
+    LoreEditorSaveOne: '#lorebook-entry-save-entry-1',
+    LoreEditorTextTwo: '#lorebook-entry-text-entry-2',
+    RelAddBtn: '#rel-guard-add-btn',
+    RelBond: '#rel-guard-bond',
+    RelTemp: '#rel-guard-temperature',
+    RelHidden: '#rel-guard-hidden',
+    RelPinned: '#rel-guard-pinned',
+    RelCancel: '#rel-guard-cancel',
+    RelToggleZero: '#rel-guard-toggle-0',
+    RelEditZero: '#rel-guard-edit-0',
+    FacetAddZero: '#rel-guard-facet-add-0',
+    FacetText: '#rel-guard-text',
+    FacetKind: '#rel-guard-kind',
+    FacetStrength: '#rel-guard-strength',
+    FacetEditZero: '#rel-guard-facet-edit-0-0',
+    MilestoneAddZero: '#rel-guard-milestone-add-0',
+    MilestoneSummary: '#rel-guard-summary-input',
+    MilestoneWeight: '#rel-guard-weight',
+    MilestoneDay: '#rel-guard-day',
+    MilestoneEditZero: '#rel-guard-milestone-edit-0-0',
+    LiveRelToggle: '#rel-live-toggle-rel-1',
+    LiveFacetEdit: '#rel-live-facet-edit-rel-1-facet-1',
+    LiveFacetStatus: '#rel-live-status',
+    LiveMilestoneEdit: '#rel-live-milestone-edit-rel-1-ms-1',
+    LiveMilestoneFacetSelect: '#rel-live-facet-select',
+    PactAddToggle: '#pacts-add-toggle',
+    PactSummary: '#pacts-form-summary',
+    RestructurePreviewBtn: '#relations-restructure-preview-btn',
+    RestructureBondOne: '#relations-restructure-bond-R1',
+    RestructureTempOne: '#relations-restructure-temp-R1',
+  }),
+  Ids: Object.freeze({
+    UnderCard: 'under-card',
+    SampleField: 'sample-autogrow-field',
+    LoreSection: 'lore-guard-section',
+    RelSection: 'rel-guard-section',
+    RelPrefix: 'rel-guard',
+    LiveRelSection: 'rel-live-section',
+    LiveRelPrefix: 'rel-live',
+    CampaignId: 'camp-guard-1',
+    CharacterId: 'char-guard-1',
+    EntryOne: 'entry-1',
+    EntryTwo: 'entry-2',
+    EntryThree: 'entry-3',
+    RelOne: 'rel-1',
+    RelCodeOne: 'R1',
+    FacetOne: 'facet-1',
+    MilestoneOne: 'ms-1',
+  }),
+  Text: Object.freeze({
+    Empty: '',
+    Whitespace: '   ',
+    SampleLabel: 'Sample bond',
+    InitialMultiline: 'Line one\nLine two <tag>',
+    UpdatedMultiline: 'Updated line\nSecond line',
+    Placeholder: 'Write something',
+    AriaLabel: 'Sample area',
+    ConfirmTitleOne: 'First confirm',
+    ConfirmTitleTwo: 'Second confirm',
+    ConfirmMessage: 'Are you sure?',
+    ConfirmLabel: 'Proceed',
+    CharName: 'Sable',
+    EntryKindBelief: 'belief',
+    EntryKindKnowledge: 'knowledge',
+    EntryAuthorOperator: 'operator',
+    EntryOneText: 'Original entry one',
+    EntryTwoText: 'Original entry two',
+    EditedEntryText: 'Changed entry text',
+    AboutText: 'Guild',
+    LateCreateError: 'Late create failure',
+    LateEditError: 'Late edit failure',
+    FocusSentinel: 'sentinel-focus-id',
+    TargetName: 'Frost',
+    InitialBond: 'Old watchmates',
+    UpdatedBond: 'Trusted partners',
+    InitialTemp: 'Steady',
+    UpdatedTemp: 'Tense',
+    FacetText: 'Remembers the promise',
+    UpdatedFacetText: 'Doubts the promise',
+    MilestoneSummary: 'Shared the watch',
+    UpdatedMilestoneSummary: 'Saved the envoy',
+    DayTwo: '2',
+    PactSummary: 'Oath at dawn\nHold the bridge',
+    RestructureBond: 'Longer restructured bond\nspanning two lines',
+    RestructureTemp: 'Guarded warmth\nstill thawing',
+    UnknownOption: 'bogusKey',
+    NotObject: 'bad',
+    SymbolDesc: 'unknownSymbol',
+  }),
+});
+
+describe('Task 1: ModalLayer, stacked ConfirmModal, AutoGrowTextarea, and dirty-state tracking', () => {
+  it('mounts and unmounts ModalLayer preserving siblings both with and without native replaceWith/remove and rejects invalid args', () => {
+    const suite = ModalLayerAndAutoGrowSuite;
+    const { documentRef } = createFakeDomEnvironment();
+    const modalRoot = documentRef.createElement(suite.Tag.Div);
+    const sibling = documentRef.createElement(suite.Tag.Div);
+    const first = documentRef.createElement(suite.Tag.Div);
+    const second = documentRef.createElement(suite.Tag.Div);
+
+    ModalLayer.mount(modalRoot, null, sibling);
+    ModalLayer.mount(modalRoot, null, first);
+    assert.deepEqual(modalRoot.children, [sibling, first]);
+
+    ModalLayer.mount(modalRoot, first, second);
+    assert.deepEqual(modalRoot.children, [sibling, second]);
+    assert.equal(first.parentNode, null);
+    assert.equal(second.parentNode, modalRoot);
+
+    const detached = documentRef.createElement(suite.Tag.Div);
+    ModalLayer.unmount(modalRoot, detached);
+    assert.deepEqual(modalRoot.children, [sibling, second]);
+    ModalLayer.unmount(null, second);
+    ModalLayer.unmount(modalRoot, null);
+    assert.deepEqual(modalRoot.children, [sibling, second]);
+
+    const third = documentRef.createElement(suite.Tag.Div);
+    ModalLayer.mount(modalRoot, detached, third);
+    assert.deepEqual(modalRoot.children, [sibling, second, third]);
+
+    ModalLayer.unmount(modalRoot, second);
+    assert.deepEqual(modalRoot.children, [sibling, third]);
+
+    let replaceWithCalls = suite.Zero;
+    let removeCalls = suite.Zero;
+    const nativeNode = {
+      parentNode: modalRoot,
+      replaceWith: () => {
+        replaceWithCalls += suite.One;
+      },
+      remove: () => {
+        removeCalls += suite.One;
+      },
+    };
+    const replacementNode = documentRef.createElement(suite.Tag.Div);
+    ModalLayer.mount(modalRoot, nativeNode, replacementNode);
+    assert.equal(replaceWithCalls, suite.One);
+    ModalLayer.unmount(modalRoot, nativeNode);
+    assert.equal(removeCalls, suite.One);
+
+    assert.throws(() => ModalLayer.mount(null, null, first), TypeError);
+    assert.throws(() => ModalLayer.mount(modalRoot, null, []), TypeError);
+    assert.throws(() => ModalLayer.mount(modalRoot, suite.Text.NotObject, first), TypeError);
+    assert.throws(() => ModalLayer.bindBackdropDismiss(null, { onDismiss: () => {} }), TypeError);
+    assert.throws(() => ModalLayer.bindBackdropDismiss(first, null), TypeError);
+    assert.throws(
+      () => ModalLayer.bindBackdropDismiss(first, { onDismiss: () => {}, [suite.Text.UnknownOption]: true }),
+      TypeError,
+    );
+    const badSymbol = Symbol(suite.Text.SymbolDesc);
+    assert.throws(
+      () => ModalLayer.bindBackdropDismiss(first, { onDismiss: () => {}, [badSymbol]: true }),
+      TypeError,
+    );
+    assert.throws(() => ModalLayer.bindBackdropDismiss(first, {}), TypeError);
+    assert.throws(
+      () => ModalLayer.bindBackdropDismiss(first, { onDismiss: () => {}, shouldDismiss: null }),
+      TypeError,
+    );
+  });
+
+  it('guards ModalLayer.bindBackdropDismiss against inner mousedown drags, non-backdrop clicks, and shouldDismiss false', async () => {
+    const suite = ModalLayerAndAutoGrowSuite;
+    const { documentRef } = createFakeDomEnvironment();
+    const backdrop = documentRef.createElement(suite.Tag.Div);
+    const card = documentRef.createElement(suite.Tag.Div);
+    backdrop.append(card);
+
+    let allowDismiss = true;
+    let dismissCount = suite.Zero;
+    ModalLayer.bindBackdropDismiss(backdrop, {
+      shouldDismiss: () => allowDismiss,
+      onDismiss: () => {
+        dismissCount += suite.One;
+      },
+    });
+
+    await backdrop.dispatchEvent(suite.Event.MouseDown, { target: card });
+    await backdrop.dispatchEvent(suite.Event.Click, { target: backdrop });
+    assert.equal(dismissCount, suite.Zero);
+
+    await backdrop.dispatchEvent(suite.Event.Click, { target: backdrop });
+    assert.equal(dismissCount, suite.One);
+
+    await backdrop.dispatchEvent(suite.Event.MouseDown, { target: card });
+    await backdrop.dispatchEvent(suite.Event.Click, { target: card });
+    assert.equal(dismissCount, suite.One);
+
+    await backdrop.dispatchEvent(suite.Event.Click, { target: backdrop });
+    assert.equal(dismissCount, suite.Two);
+
+    allowDismiss = false;
+    await backdrop.dispatchEvent(suite.Event.Click, { target: backdrop });
+    assert.equal(dismissCount, suite.Two);
+  });
+
+  it('stacks ConfirmModal above an existing backdrop, exposes isOpen, stops Escape propagation, and handles reopen cleanly', async () => {
+    const suite = ModalLayerAndAutoGrowSuite;
+    const { documentRef } = createFakeDomEnvironment();
+    const modalRoot = documentRef.createElement(suite.Tag.Div);
+    const underlyingBackdrop = documentRef.createElement(suite.Tag.Div);
+    underlyingBackdrop.className = suite.Css.Backdrop;
+    const underlyingCard = documentRef.createElement(suite.Tag.Div);
+    underlyingCard.id = suite.Ids.UnderCard;
+    underlyingBackdrop.append(underlyingCard);
+    modalRoot.append(underlyingBackdrop);
+
+    let capturedKeyHandler = null;
+    const origAdd = documentRef.addEventListener.bind(documentRef);
+    documentRef.addEventListener = (eventName, handler) => {
+      if (eventName === suite.Event.KeyDown) {
+        capturedKeyHandler = handler;
+      }
+      return origAdd(eventName, handler);
+    };
+
+    const confirmModal = new ConfirmModal({ modalRoot, documentRef });
+    assert.equal(confirmModal.isOpen(), false);
+
+    confirmModal.open({
+      title: suite.Text.ConfirmTitleOne,
+      message: suite.Text.ConfirmMessage,
+      confirmLabel: suite.Text.ConfirmLabel,
+      onConfirm: () => {},
+    });
+    assert.equal(confirmModal.isOpen(), true);
+    assert.equal(modalRoot.children.length, suite.Two);
+    assert.equal(modalRoot.children[suite.Zero], underlyingBackdrop);
+    const confirmBackdrop = modalRoot.querySelector(suite.Selector.ConfirmBackdrop);
+    assert.notEqual(confirmBackdrop, null);
+    assert.equal(confirmBackdrop.className, suite.Css.ConfirmBackdrop);
+    assert.equal(documentRef.getDocumentListenerCount(suite.Event.KeyDown), suite.One);
+
+    confirmModal.open({
+      title: suite.Text.ConfirmTitleTwo,
+      message: suite.Text.ConfirmMessage,
+      confirmLabel: suite.Text.ConfirmLabel,
+      onConfirm: () => {},
+    });
+    assert.equal(modalRoot.children.length, suite.Two);
+    assert.equal(documentRef.getDocumentListenerCount(suite.Event.KeyDown), suite.One);
+    assert.equal(
+      modalRoot.querySelector(suite.Selector.ConfirmCard).textContent.includes(suite.Text.ConfirmTitleTwo),
+      true,
+    );
+
+    let immediateStopped = false;
+    let prevented = false;
+    assert.notEqual(capturedKeyHandler, null);
+    await capturedKeyHandler({
+      key: suite.Key.Escape,
+      preventDefault: () => {
+        prevented = true;
+      },
+      stopImmediatePropagation: () => {
+        immediateStopped = true;
+      },
+    });
+    assert.equal(prevented, true);
+    assert.equal(immediateStopped, true);
+    assert.equal(confirmModal.isOpen(), false);
+    assert.equal(documentRef.getDocumentListenerCount(suite.Event.KeyDown), suite.Zero);
+    assert.equal(modalRoot.children.length, suite.One);
+    assert.equal(modalRoot.children[suite.Zero], underlyingBackdrop);
+
+    confirmModal.open({
+      title: suite.Text.ConfirmTitleOne,
+      message: suite.Text.ConfirmMessage,
+      confirmLabel: suite.Text.ConfirmLabel,
+      onConfirm: () => {},
+    });
+    await documentRef.dispatchKeydown(suite.Key.Escape);
+    assert.equal(confirmModal.isOpen(), false);
+    assert.equal(modalRoot.children.length, suite.One);
+
+    confirmModal.open({
+      title: suite.Text.ConfirmTitleOne,
+      message: suite.Text.ConfirmMessage,
+      confirmLabel: suite.Text.ConfirmLabel,
+      onConfirm: () => {},
+    });
+    await modalRoot
+      .querySelector(suite.Selector.ConfirmBackdrop)
+      .querySelector(suite.Selector.CancelBtn)
+      .dispatchEvent(suite.Event.Click);
+    assert.equal(confirmModal.isOpen(), false);
+    assert.equal(modalRoot.children.length, suite.One);
+
+    confirmModal.open({
+      title: suite.Text.ConfirmTitleOne,
+      message: suite.Text.ConfirmMessage,
+      confirmLabel: suite.Text.ConfirmLabel,
+      onConfirm: () => {},
+    });
+    await modalRoot
+      .querySelector(suite.Selector.ConfirmBackdrop)
+      .querySelector(suite.Selector.CloseBtn)
+      .dispatchEvent(suite.Event.Click);
+    assert.equal(confirmModal.isOpen(), false);
+    assert.equal(modalRoot.children.length, suite.One);
+
+    confirmModal.open({
+      title: suite.Text.ConfirmTitleOne,
+      message: suite.Text.ConfirmMessage,
+      confirmLabel: suite.Text.ConfirmLabel,
+      onConfirm: () => {
+        confirmModal.open({
+          title: suite.Text.ConfirmTitleTwo,
+          message: suite.Text.ConfirmMessage,
+          confirmLabel: suite.Text.ConfirmLabel,
+          onConfirm: () => {},
+        });
+      },
+    });
+    await modalRoot
+      .querySelector(suite.Selector.ConfirmBackdrop)
+      .querySelector(suite.Selector.ConfirmBtn)
+      .dispatchEvent(suite.Event.Click);
+    assert.equal(confirmModal.isOpen(), true);
+    assert.equal(modalRoot.children.length, suite.Two);
+    assert.equal(
+      modalRoot.querySelector(suite.Selector.ConfirmCard).textContent.includes(suite.Text.ConfirmTitleTwo),
+      true,
+    );
+    await documentRef.dispatchKeydown(suite.Key.Escape);
+    assert.equal(confirmModal.isOpen(), false);
+    assert.equal(modalRoot.children.length, suite.One);
+    documentRef.addEventListener = origAdd;
+  });
+
+  it('builds AutoGrowTextarea with replicated-value sync, zero inline styles, option validation, and buildField label association', async () => {
+    const suite = ModalLayerAndAutoGrowSuite;
+    const { documentRef } = createFakeDomEnvironment();
+    let seenValue = suite.Text.Empty;
+
+    const field = AutoGrowTextarea.build(documentRef, {
+      id: suite.Ids.SampleField,
+      value: suite.Text.InitialMultiline,
+      placeholder: suite.Text.Placeholder,
+      required: true,
+      disabled: false,
+      ariaLabel: suite.Text.AriaLabel,
+      onInput: (nextValue) => {
+        seenValue = nextValue;
+      },
+    });
+    assert.equal(field.wrapper.className, suite.Css.AutoGrowWrap);
+    assert.equal(field.wrapper.getAttribute(suite.Attr.ReplicatedValue), suite.Text.InitialMultiline);
+    assert.equal(field.wrapper.getAttribute(suite.Attr.Style), null);
+    assert.equal(field.textarea.tagName, suite.Tag.Textarea);
+    assert.equal(field.textarea.id, suite.Ids.SampleField);
+    assert.equal(field.textarea.rows, suite.One);
+    assert.equal(field.textarea.getAttribute(suite.Attr.Style), null);
+
+    field.textarea.value = suite.Text.UpdatedMultiline;
+    await field.textarea.dispatchEvent(suite.Event.Input);
+    assert.equal(field.wrapper.getAttribute(suite.Attr.ReplicatedValue), suite.Text.UpdatedMultiline);
+    assert.equal(seenValue, suite.Text.UpdatedMultiline);
+
+    const nullField = AutoGrowTextarea.build(documentRef, { value: null });
+    assert.equal(nullField.wrapper.getAttribute(suite.Attr.ReplicatedValue), suite.Text.Empty);
+    const undefinedField = AutoGrowTextarea.build(documentRef, { value: undefined });
+    assert.equal(undefinedField.wrapper.getAttribute(suite.Attr.ReplicatedValue), suite.Text.Empty);
+    await undefinedField.textarea.dispatchEvent(suite.Event.Input);
+
+    const grouped = RelationshipsSection.buildField(
+      documentRef,
+      suite.Text.SampleLabel,
+      field.wrapper,
+      true,
+      field.textarea.id,
+    );
+    assert.equal(grouped.tagName, suite.Tag.Div.toUpperCase());
+    assert.equal(grouped.className, suite.Css.FieldGroup);
+    assert.equal(grouped.children[suite.Zero].tagName, suite.Tag.Label.toUpperCase());
+    assert.equal(grouped.children[suite.Zero].className, suite.Css.FieldLabel);
+    assert.equal(grouped.children[suite.Zero].getAttribute(suite.Attr.For), suite.Ids.SampleField);
+    assert.equal(grouped.children[suite.One], field.wrapper);
+
+    assert.throws(() => AutoGrowTextarea.build(null, {}), TypeError);
+    assert.throws(() => AutoGrowTextarea.build(documentRef, null), TypeError);
+    assert.throws(() => AutoGrowTextarea.build(documentRef, { [suite.Text.UnknownOption]: true }), TypeError);
+    assert.throws(() => AutoGrowTextarea.build(documentRef, { onInput: suite.Text.NotObject }), TypeError);
+  });
+
+  it('tracks LorebookSection dirty state across add, edit, revert, entry switch, and discardDraft', async () => {
+    const suite = ModalLayerAndAutoGrowSuite;
+    const { documentRef } = createFakeDomEnvironment();
+    const host = documentRef.createElement(suite.Tag.Div);
+    const lorebook = new LorebookSection({
+      documentRef,
+      api: {
+        listCardEntries: async () => ({
+          items: [
+            {
+              id: suite.Ids.EntryOne,
+              kind: suite.Text.EntryKindBelief,
+              aboutName: null,
+              text: suite.Text.EntryOneText,
+              author: suite.Text.EntryAuthorOperator,
+              needsReview: false,
+              hasHistory: false,
+            },
+            {
+              id: suite.Ids.EntryTwo,
+              kind: suite.Text.EntryKindBelief,
+              aboutName: null,
+              text: suite.Text.EntryTwoText,
+              author: suite.Text.EntryAuthorOperator,
+              needsReview: false,
+              hasHistory: false,
+            },
+          ],
+          total: suite.Two,
+          nextCursor: null,
+        }),
+      },
+      campaignId: suite.Ids.CampaignId,
+      character: { id: suite.Ids.CharacterId, name: suite.Text.CharName },
+      sectionId: suite.Ids.LoreSection,
+      isOpen: true,
+      onChanged: () => {},
+      isCurrent: () => true,
+      requestRender: () => {
+        host.replaceChildren(lorebook.build());
+      },
+    });
+    lorebook.load();
+    await waitUntil(() => host.querySelector(suite.Selector.LoreAdd) !== null);
+    assert.equal(lorebook.hasUnsavedChanges(), false);
+
+    await host.querySelector(suite.Selector.LoreAdd).dispatchEvent(suite.Event.Click);
+    assert.equal(lorebook.hasUnsavedChanges(), false);
+    const kindSelect = host.querySelector(suite.Selector.LoreKind);
+    kindSelect.value = suite.Text.EntryKindKnowledge;
+    await kindSelect.dispatchEvent(suite.Event.Change);
+    const aboutInput = host.querySelector(suite.Selector.LoreAbout);
+    aboutInput.value = suite.Text.Whitespace;
+    await aboutInput.dispatchEvent(suite.Event.Input);
+    const textInput = host.querySelector(suite.Selector.LoreText);
+    textInput.value = suite.Text.Whitespace;
+    await textInput.dispatchEvent(suite.Event.Input);
+    assert.equal(lorebook.hasUnsavedChanges(), false);
+
+    aboutInput.value = suite.Text.AboutText;
+    await aboutInput.dispatchEvent(suite.Event.Input);
+    assert.equal(lorebook.hasUnsavedChanges(), true);
+
+    aboutInput.value = suite.Text.Empty;
+    await aboutInput.dispatchEvent(suite.Event.Input);
+    assert.equal(lorebook.hasUnsavedChanges(), false);
+
+    textInput.value = suite.Text.EditedEntryText;
+    await textInput.dispatchEvent(suite.Event.Input);
+    assert.equal(lorebook.hasUnsavedChanges(), true);
+
+    lorebook.discardDraft();
+    host.replaceChildren(lorebook.build());
+    assert.equal(lorebook.hasUnsavedChanges(), false);
+
+    await host.querySelector(suite.Selector.LoreEditOne).dispatchEvent(suite.Event.Click);
+    assert.equal(lorebook.hasUnsavedChanges(), false);
+    const editorOne = host.querySelector(suite.Selector.LoreEditorTextOne);
+    editorOne.value = suite.Text.EditedEntryText;
+    await editorOne.dispatchEvent(suite.Event.Input);
+    assert.equal(lorebook.hasUnsavedChanges(), true);
+
+    editorOne.value = suite.Text.EntryOneText;
+    await editorOne.dispatchEvent(suite.Event.Input);
+    assert.equal(lorebook.hasUnsavedChanges(), false);
+
+    editorOne.value = suite.Text.EditedEntryText;
+    await editorOne.dispatchEvent(suite.Event.Input);
+    assert.equal(lorebook.hasUnsavedChanges(), true);
+
+    await host.querySelector(suite.Selector.LoreEditTwo).dispatchEvent(suite.Event.Click);
+    assert.equal(lorebook.hasUnsavedChanges(), false);
+    const editorTwo = host.querySelector(suite.Selector.LoreEditorTextTwo);
+    editorTwo.value = suite.Text.EditedEntryText;
+    await editorTwo.dispatchEvent(suite.Event.Input);
+    assert.equal(lorebook.hasUnsavedChanges(), true);
+
+    lorebook.discardDraft();
+    assert.equal(lorebook.hasUnsavedChanges(), false);
+  });
+
+  it('clears LorebookSection form/editor alerts on discardDraft and handles stale rejected and resolved submits safely', async () => {
+    const suite = ModalLayerAndAutoGrowSuite;
+    const { documentRef } = createFakeDomEnvironment();
+    const host = documentRef.createElement(suite.Tag.Div);
+    let resolveCreate = null;
+    let rejectCreate = null;
+    let resolveEdit = null;
+    let rejectEdit = null;
+    let renderCount = suite.Zero;
+    let lastFocusId = suite.Text.FocusSentinel;
+    const lorebook = new LorebookSection({
+      documentRef,
+      api: {
+        listCardEntries: async () => ({
+          items: [
+            {
+              id: suite.Ids.EntryOne,
+              kind: suite.Text.EntryKindBelief,
+              aboutName: null,
+              text: suite.Text.EntryOneText,
+              author: suite.Text.EntryAuthorOperator,
+              needsReview: false,
+              hasHistory: false,
+            },
+          ],
+          total: suite.One,
+          nextCursor: null,
+        }),
+        createCardEntry: () => new Promise((resolveFn, rejectFn) => {
+          resolveCreate = resolveFn;
+          rejectCreate = rejectFn;
+        }),
+        editCardEntry: () => new Promise((resolveFn, rejectFn) => {
+          resolveEdit = resolveFn;
+          rejectEdit = rejectFn;
+        }),
+      },
+      campaignId: suite.Ids.CampaignId,
+      character: { id: suite.Ids.CharacterId, name: suite.Text.CharName },
+      sectionId: suite.Ids.LoreSection,
+      isOpen: true,
+      onChanged: () => {},
+      isCurrent: () => true,
+      requestRender: (focusId) => {
+        renderCount += suite.One;
+        lastFocusId = focusId;
+        host.replaceChildren(lorebook.build());
+      },
+    });
+    lorebook.load();
+    await waitUntil(() => host.querySelector(suite.Selector.LoreAdd) !== null);
+
+    await host.querySelector(suite.Selector.LoreAdd).dispatchEvent(suite.Event.Click);
+    await host.querySelector(suite.Selector.LoreSave).dispatchEvent(suite.Event.Click);
+    assert.notEqual(findInlineAlertByLevel(host, AlertBanner.Css.IsDanger), null);
+    lorebook.discardDraft();
+    host.replaceChildren(lorebook.build());
+    assert.equal(findInlineAlertByLevel(host, AlertBanner.Css.IsDanger), null);
+
+    await host.querySelector(suite.Selector.LoreEditOne).dispatchEvent(suite.Event.Click);
+    const emptyEditor = host.querySelector(suite.Selector.LoreEditorTextOne);
+    emptyEditor.value = suite.Text.Empty;
+    await emptyEditor.dispatchEvent(suite.Event.Input);
+    await host.querySelector(suite.Selector.LoreEditorSaveOne).dispatchEvent(suite.Event.Click);
+    assert.notEqual(findInlineAlertByLevel(host, AlertBanner.Css.IsDanger), null);
+    lorebook.discardDraft();
+    host.replaceChildren(lorebook.build());
+    assert.equal(findInlineAlertByLevel(host, AlertBanner.Css.IsDanger), null);
+
+    await host.querySelector(suite.Selector.LoreAdd).dispatchEvent(suite.Event.Click);
+    const formText = host.querySelector(suite.Selector.LoreText);
+    formText.value = suite.Text.EditedEntryText;
+    await formText.dispatchEvent(suite.Event.Input);
+    const createPromise = host.querySelector(suite.Selector.LoreSave).dispatchEvent(suite.Event.Click);
+    assert.notEqual(rejectCreate, null);
+    lorebook.discardDraft();
+    host.replaceChildren(lorebook.build());
+    const rendersBeforeCreateReject = renderCount;
+    rejectCreate(new Error(suite.Text.LateCreateError));
+    await createPromise;
+    assert.equal(renderCount, rendersBeforeCreateReject);
+    assert.equal(findInlineAlertByLevel(host, AlertBanner.Css.IsDanger), null);
+
+    await host.querySelector(suite.Selector.LoreEditOne).dispatchEvent(suite.Event.Click);
+    const editText = host.querySelector(suite.Selector.LoreEditorTextOne);
+    editText.value = suite.Text.EditedEntryText;
+    await editText.dispatchEvent(suite.Event.Input);
+    const editPromise = host.querySelector(suite.Selector.LoreEditorSaveOne).dispatchEvent(suite.Event.Click);
+    assert.notEqual(rejectEdit, null);
+    lorebook.discardDraft();
+    host.replaceChildren(lorebook.build());
+    assert.equal(host.querySelector(suite.Selector.LoreEditOne).disabled, true);
+    const rendersBeforeEditReject = renderCount;
+    lastFocusId = suite.Text.FocusSentinel;
+    rejectEdit(new Error(suite.Text.LateEditError));
+    await editPromise;
+    assert.equal(renderCount, rendersBeforeEditReject + suite.One);
+    assert.equal(lastFocusId, undefined);
+    assert.equal(host.querySelector(suite.Selector.LoreEditOne).disabled, false);
+    assert.equal(findInlineAlertByLevel(host, AlertBanner.Css.IsDanger), null);
+
+    await host.querySelector(suite.Selector.LoreAdd).dispatchEvent(suite.Event.Click);
+    const staleCreateText = host.querySelector(suite.Selector.LoreText);
+    staleCreateText.value = suite.Text.EditedEntryText;
+    await staleCreateText.dispatchEvent(suite.Event.Input);
+    const staleCreatePromise = host.querySelector(suite.Selector.LoreSave).dispatchEvent(suite.Event.Click);
+    assert.notEqual(resolveCreate, null);
+    lorebook.discardDraft();
+    host.replaceChildren(lorebook.build());
+    await host.querySelector(suite.Selector.LoreAdd).dispatchEvent(suite.Event.Click);
+    await host.querySelector(suite.Selector.LoreSave).dispatchEvent(suite.Event.Click);
+    assert.notEqual(findInlineAlertByLevel(host, AlertBanner.Css.IsDanger), null);
+    lastFocusId = suite.Text.FocusSentinel;
+    resolveCreate({
+      id: suite.Ids.EntryThree,
+      kind: suite.Text.EntryKindBelief,
+      aboutName: null,
+      text: suite.Text.EditedEntryText,
+      author: suite.Text.EntryAuthorOperator,
+      needsReview: false,
+      hasHistory: false,
+    });
+    await staleCreatePromise;
+    assert.equal(lastFocusId, undefined);
+    assert.notEqual(findInlineAlertByLevel(host, AlertBanner.Css.IsDanger), null);
+    lorebook.discardDraft();
+    host.replaceChildren(lorebook.build());
+
+    await host.querySelector(suite.Selector.LoreEditOne).dispatchEvent(suite.Event.Click);
+    const staleEditText = host.querySelector(suite.Selector.LoreEditorTextOne);
+    staleEditText.value = suite.Text.EditedEntryText;
+    await staleEditText.dispatchEvent(suite.Event.Input);
+    const staleEditPromise = host.querySelector(suite.Selector.LoreEditorSaveOne).dispatchEvent(suite.Event.Click);
+    assert.notEqual(resolveEdit, null);
+    lorebook.discardDraft();
+    host.replaceChildren(lorebook.build());
+    await host.querySelector(suite.Selector.LoreAdd).dispatchEvent(suite.Event.Click);
+    await host.querySelector(suite.Selector.LoreSave).dispatchEvent(suite.Event.Click);
+    assert.notEqual(findInlineAlertByLevel(host, AlertBanner.Css.IsDanger), null);
+    lastFocusId = suite.Text.FocusSentinel;
+    resolveEdit({
+      id: suite.Ids.EntryOne,
+      kind: suite.Text.EntryKindBelief,
+      aboutName: null,
+      text: suite.Text.EditedEntryText,
+      author: suite.Text.EntryAuthorOperator,
+      needsReview: false,
+      hasHistory: false,
+    });
+    await staleEditPromise;
+    assert.equal(lastFocusId, undefined);
+    assert.notEqual(findInlineAlertByLevel(host, AlertBanner.Css.IsDanger), null);
+  });
+
+  it('tracks RelationshipsSection dirty state across root/facet/milestone forms and renders auto-grow textareas with label for', async () => {
+    const suite = ModalLayerAndAutoGrowSuite;
+    const { documentRef } = createFakeDomEnvironment();
+    const host = documentRef.createElement(suite.Tag.Div);
+    const presets = [
+      {
+        id: suite.Ids.RelOne,
+        toLabel: suite.Text.TargetName,
+        bond: suite.Text.InitialBond,
+        temperature: suite.Text.InitialTemp,
+        visibility: RelationshipsSection.Visibility.Hidden,
+        pinned: true,
+        facets: [
+          {
+            id: suite.Ids.FacetOne,
+            kind: RelationshipsSection.FacetKind.Trusts,
+            strength: RelationshipsSection.FacetStrength.Steady,
+            status: RelationshipsSection.FacetStatus.Active,
+            text: suite.Text.FacetText,
+            visibility: RelationshipsSection.Visibility.Hidden,
+            pinned: true,
+          },
+        ],
+        milestones: [
+          {
+            id: suite.Ids.MilestoneOne,
+            summary: suite.Text.MilestoneSummary,
+            weight: RelationshipsSection.MilestoneWeight.Core,
+            facetId: suite.Text.Empty,
+            day: suite.One,
+            sceneNumber: null,
+            visibility: RelationshipsSection.Visibility.Hidden,
+            pinned: true,
+          },
+        ],
+      },
+    ];
+    const section = new RelationshipsSection({
+      documentRef,
+      mode: RelationshipsSection.AdapterMode.Draft,
+      sectionId: suite.Ids.RelSection,
+      idPrefix: suite.Ids.RelPrefix,
+      isOpen: true,
+      presetRelationships: presets,
+      onChange: () => {},
+      requestRender: () => {
+        host.replaceChildren(section.build());
+      },
+    });
+    host.replaceChildren(section.build());
+    assert.equal(section.hasUnsavedChanges(), false);
+
+    await host.querySelector(suite.Selector.RelAddBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(section.hasUnsavedChanges(), false);
+    const bondArea = host.querySelector(suite.Selector.RelBond);
+    const tempArea = host.querySelector(suite.Selector.RelTemp);
+    assert.equal(bondArea.tagName, suite.Tag.Textarea);
+    assert.equal(tempArea.tagName, suite.Tag.Textarea);
+    assert.equal(bondArea.parentNode.className, suite.Css.AutoGrowWrap);
+    assert.equal(tempArea.parentNode.className, suite.Css.AutoGrowWrap);
+    assert.equal(
+      bondArea.parentNode.parentNode.children[suite.Zero].getAttribute(suite.Attr.For),
+      bondArea.id,
+    );
+
+    bondArea.value = suite.Text.UpdatedBond;
+    await bondArea.dispatchEvent(suite.Event.Input);
+    assert.equal(bondArea.parentNode.getAttribute(suite.Attr.ReplicatedValue), suite.Text.UpdatedBond);
+    assert.equal(section.hasUnsavedChanges(), true);
+
+    bondArea.value = suite.Text.Empty;
+    await bondArea.dispatchEvent(suite.Event.Input);
+    assert.equal(section.hasUnsavedChanges(), false);
+
+    const hiddenCheck = host.querySelector(suite.Selector.RelHidden);
+    hiddenCheck.checked = false;
+    await hiddenCheck.dispatchEvent(suite.Event.Change);
+    assert.equal(section.hasUnsavedChanges(), true);
+    section.discardDraft();
+    host.replaceChildren(section.build());
+    assert.equal(section.hasUnsavedChanges(), false);
+
+    await host.querySelector(suite.Selector.RelEditZero).dispatchEvent(suite.Event.Click);
+    assert.equal(section.hasUnsavedChanges(), false);
+    const editTemp = host.querySelector(suite.Selector.RelTemp);
+    editTemp.value = suite.Text.UpdatedTemp;
+    await editTemp.dispatchEvent(suite.Event.Input);
+    assert.equal(section.hasUnsavedChanges(), true);
+    editTemp.value = suite.Text.InitialTemp;
+    await editTemp.dispatchEvent(suite.Event.Input);
+    assert.equal(section.hasUnsavedChanges(), false);
+    const pinnedCheck = host.querySelector(suite.Selector.RelPinned);
+    pinnedCheck.checked = false;
+    await pinnedCheck.dispatchEvent(suite.Event.Change);
+    assert.equal(section.hasUnsavedChanges(), true);
+    await host.querySelector(suite.Selector.RelCancel).dispatchEvent(suite.Event.Click);
+    assert.equal(section.hasUnsavedChanges(), false);
+
+    await host.querySelector(suite.Selector.RelToggleZero).dispatchEvent(suite.Event.Click);
+    await host.querySelector(suite.Selector.FacetAddZero).dispatchEvent(suite.Event.Click);
+    assert.equal(section.hasUnsavedChanges(), false);
+    const facetText = host.querySelector(suite.Selector.FacetText);
+    assert.equal(facetText.tagName, suite.Tag.Textarea);
+    assert.equal(facetText.parentNode.className, suite.Css.AutoGrowWrap);
+    facetText.value = suite.Text.UpdatedFacetText;
+    await facetText.dispatchEvent(suite.Event.Input);
+    assert.equal(section.hasUnsavedChanges(), true);
+    section.discardDraft();
+    host.replaceChildren(section.build());
+    assert.equal(section.hasUnsavedChanges(), false);
+
+    await host.querySelector(suite.Selector.FacetEditZero).dispatchEvent(suite.Event.Click);
+    assert.equal(section.hasUnsavedChanges(), false);
+    const facetKind = host.querySelector(suite.Selector.FacetKind);
+    facetKind.value = RelationshipsSection.FacetKind.Respects;
+    await facetKind.dispatchEvent(suite.Event.Change);
+    assert.equal(section.hasUnsavedChanges(), true);
+    facetKind.value = RelationshipsSection.FacetKind.Trusts;
+    await facetKind.dispatchEvent(suite.Event.Change);
+    assert.equal(section.hasUnsavedChanges(), false);
+    const facetStrength = host.querySelector(suite.Selector.FacetStrength);
+    facetStrength.value = RelationshipsSection.FacetStrength.Deep;
+    await facetStrength.dispatchEvent(suite.Event.Change);
+    assert.equal(section.hasUnsavedChanges(), true);
+    section.discardDraft();
+    host.replaceChildren(section.build());
+
+    await host.querySelector(suite.Selector.MilestoneAddZero).dispatchEvent(suite.Event.Click);
+    assert.equal(section.hasUnsavedChanges(), false);
+    const summaryArea = host.querySelector(suite.Selector.MilestoneSummary);
+    assert.equal(summaryArea.tagName, suite.Tag.Textarea);
+    assert.equal(summaryArea.parentNode.className, suite.Css.AutoGrowWrap);
+    summaryArea.value = suite.Text.UpdatedMilestoneSummary;
+    await summaryArea.dispatchEvent(suite.Event.Input);
+    assert.equal(section.hasUnsavedChanges(), true);
+    section.discardDraft();
+    host.replaceChildren(section.build());
+
+    await host.querySelector(suite.Selector.MilestoneEditZero).dispatchEvent(suite.Event.Click);
+    assert.equal(section.hasUnsavedChanges(), false);
+    const weightSelect = host.querySelector(suite.Selector.MilestoneWeight);
+    weightSelect.value = RelationshipsSection.MilestoneWeight.Notable;
+    await weightSelect.dispatchEvent(suite.Event.Change);
+    assert.equal(section.hasUnsavedChanges(), true);
+    weightSelect.value = RelationshipsSection.MilestoneWeight.Core;
+    await weightSelect.dispatchEvent(suite.Event.Change);
+    assert.equal(section.hasUnsavedChanges(), false);
+    const dayInput = host.querySelector(suite.Selector.MilestoneDay);
+    dayInput.value = suite.Text.DayTwo;
+    await dayInput.dispatchEvent(suite.Event.Input);
+    assert.equal(section.hasUnsavedChanges(), true);
+    dayInput.value = String(suite.One);
+    await dayInput.dispatchEvent(suite.Event.Input);
+    assert.equal(section.hasUnsavedChanges(), false);
+    section.discardDraft();
+    assert.equal(section.hasUnsavedChanges(), false);
+
+    const liveHost = documentRef.createElement(suite.Tag.Div);
+    const liveSection = new RelationshipsSection({
+      documentRef,
+      mode: RelationshipsSection.AdapterMode.Live,
+      sectionId: suite.Ids.LiveRelSection,
+      idPrefix: suite.Ids.LiveRelPrefix,
+      isOpen: true,
+      characterId: suite.Ids.CharacterId,
+      characterName: suite.Text.CharName,
+      onLoadRelationships: async () => ({
+        relationships: presets,
+        relationshipsTotal: suite.One,
+      }),
+      requestRender: () => {
+        liveHost.replaceChildren(liveSection.build());
+      },
+    });
+    liveSection.load();
+    await waitUntil(() => liveHost.querySelector(suite.Selector.LiveRelToggle) !== null);
+    await liveHost.querySelector(suite.Selector.LiveRelToggle).dispatchEvent(suite.Event.Click);
+    await liveHost.querySelector(suite.Selector.LiveFacetEdit).dispatchEvent(suite.Event.Click);
+    assert.equal(liveSection.hasUnsavedChanges(), false);
+    const statusSelect = liveHost.querySelector(suite.Selector.LiveFacetStatus);
+    statusSelect.value = RelationshipsSection.FacetStatus.Faded;
+    await statusSelect.dispatchEvent(suite.Event.Change);
+    assert.equal(liveSection.hasUnsavedChanges(), true);
+    statusSelect.value = RelationshipsSection.FacetStatus.Active;
+    await statusSelect.dispatchEvent(suite.Event.Change);
+    assert.equal(liveSection.hasUnsavedChanges(), false);
+    liveSection.discardDraft();
+    liveHost.replaceChildren(liveSection.build());
+
+    await liveHost.querySelector(suite.Selector.LiveMilestoneEdit).dispatchEvent(suite.Event.Click);
+    assert.equal(liveSection.hasUnsavedChanges(), false);
+    const facetSelect = liveHost.querySelector(suite.Selector.LiveMilestoneFacetSelect);
+    facetSelect.value = suite.Ids.FacetOne;
+    await facetSelect.dispatchEvent(suite.Event.Change);
+    assert.equal(liveSection.hasUnsavedChanges(), true);
+    facetSelect.value = suite.Text.Empty;
+    await facetSelect.dispatchEvent(suite.Event.Change);
+    assert.equal(liveSection.hasUnsavedChanges(), false);
+  });
+
+  it('renders RelationsSubTab Pact summary and Restructure bond/temperature as auto-grow textareas syncing replicated value', async () => {
+    const suite = ModalLayerAndAutoGrowSuite;
+    const { documentRef } = createFakeDomEnvironment();
+    const drawerEl = documentRef.createElement(suite.Tag.Div);
+    const modalRoot = documentRef.createElement(suite.Tag.Div);
+    const subTab = new RelationsSubTab({
+      documentRef,
+      modalRoot,
+      callbacks: {
+        onPreviewRelationshipRestructure: async () => ({
+          preview: {
+            warnings: [],
+            pairs: [
+              {
+                code: suite.Ids.RelCodeOne,
+                fromLabel: suite.Text.CharName,
+                toLabel: suite.Text.TargetName,
+                currentBond: suite.Text.InitialBond,
+                skip: false,
+                bond: suite.Text.InitialBond,
+                temperature: suite.Text.InitialTemp,
+                facets: [],
+                milestones: [],
+              },
+            ],
+          },
+        }),
+      },
+      requestRender: () => {
+        drawerEl.replaceChildren(subTab.build());
+        subTab.renderRestructureModal();
+      },
+    });
+    subTab.setCampaign(suite.Ids.CampaignId, null);
+    subTab.setData({
+      relationships: [
+        {
+          id: suite.Ids.RelOne,
+          code: suite.Ids.RelCodeOne,
+          fromLabel: suite.Text.CharName,
+          toLabel: suite.Text.TargetName,
+          bond: suite.Text.InitialBond,
+          temperature: suite.Text.InitialTemp,
+          visibility: RelationshipsSection.Visibility.Public,
+          pinned: false,
+          facets: [],
+          milestones: [],
+        },
+      ],
+      relationshipsTotal: suite.One,
+      pacts: [],
+      pactsTotal: suite.Zero,
+    });
+    drawerEl.replaceChildren(subTab.build());
+
+    await drawerEl.querySelector(suite.Selector.PactAddToggle).dispatchEvent(suite.Event.Click);
+    const pactSummary = drawerEl.querySelector(suite.Selector.PactSummary);
+    assert.notEqual(pactSummary, null);
+    assert.equal(pactSummary.tagName, suite.Tag.Textarea);
+    assert.equal(pactSummary.parentNode.className, suite.Css.AutoGrowWrap);
+    pactSummary.value = suite.Text.PactSummary;
+    await pactSummary.dispatchEvent(suite.Event.Input);
+    assert.equal(pactSummary.parentNode.getAttribute(suite.Attr.ReplicatedValue), suite.Text.PactSummary);
+
+    await drawerEl.querySelector(suite.Selector.RestructurePreviewBtn).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => modalRoot.querySelector(suite.Selector.RestructureBondOne) !== null);
+    const restructureBond = modalRoot.querySelector(suite.Selector.RestructureBondOne);
+    const restructureTemp = modalRoot.querySelector(suite.Selector.RestructureTempOne);
+    assert.equal(restructureBond.tagName, suite.Tag.Textarea);
+    assert.equal(restructureBond.parentNode.className, suite.Css.AutoGrowWrap);
+    assert.equal(restructureTemp.tagName, suite.Tag.Textarea);
+    assert.equal(restructureTemp.parentNode.className, suite.Css.AutoGrowWrap);
+    restructureBond.value = suite.Text.RestructureBond;
+    await restructureBond.dispatchEvent(suite.Event.Input);
+    assert.equal(
+      restructureBond.parentNode.getAttribute(suite.Attr.ReplicatedValue),
+      suite.Text.RestructureBond,
+    );
+    restructureTemp.value = suite.Text.RestructureTemp;
+    await restructureTemp.dispatchEvent(suite.Event.Input);
+    assert.equal(
+      restructureTemp.parentNode.getAttribute(suite.Attr.ReplicatedValue),
+      suite.Text.RestructureTemp,
     );
   });
 });

@@ -4271,7 +4271,9 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
       SixHundredOne: 601,
       FourHundredOne: 401,
       DivTag: 'div',
-      InputTag: 'INPUT',
+      TextareaTag: 'TEXTAREA',
+      AutoGrowWrapClass: 'auto-grow-wrap',
+      ReplicatedValueAttr: 'data-replicated-value',
       SubmitEvent: 'submit',
       AlphaName: 'Alpha',
       AlphaSlug: 'alpha',
@@ -4378,7 +4380,9 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
       container.querySelector(suite.Selector.RelAddZero).click();
       const bondInput = container.querySelector(suite.Selector.RelBondZero);
       assert.notEqual(bondInput, null);
-      assert.equal(bondInput.tagName, suite.InputTag);
+      assert.equal(bondInput.tagName, suite.TextareaTag);
+      assert.equal(bondInput.parentNode.className, suite.AutoGrowWrapClass);
+      assert.equal(bondInput.parentNode.getAttribute(suite.ReplicatedValueAttr), Fixtures.Empty);
 
       const invalidRootCases = [
         { to: suite.DuplicateTargetSan, bond: suite.ValidBond },

@@ -1,4 +1,5 @@
 import { AlertBanner } from './AlertBanner.mjs';
+import { AutoGrowTextarea } from './AutoGrowTextarea.mjs';
 import { ErrorText } from './ErrorText.mjs';
 import { FocusKeeper } from './FocusKeeper.mjs';
 import { RelationshipsSection } from './RelationshipsSection.mjs';
@@ -270,7 +271,6 @@ export class RelationsSubTab {
     Form: 'form',
     Label: 'label',
     Input: 'input',
-    Textarea: 'textarea',
     Select: 'select',
     Option: 'option',
     Button: 'button',
@@ -326,7 +326,6 @@ export class RelationsSubTab {
   static #One = 1;
   static #DefaultPage = 1;
   static #DefaultPageSize = 20;
-  static #TextareaRows = 2;
   static #Empty = '';
 
   #documentRef;
@@ -1351,18 +1350,25 @@ export class RelationsSubTab {
       }
 
       if (mode === RelationsSubTab.#FormMode.PactAdd || mode === RelationsSubTab.#FormMode.PactEdit) {
-        const summaryInput = doc.createElement(tag.Textarea);
-        summaryInput.id = ids.SummaryInput;
-        summaryInput.className = css.FieldControl;
-        summaryInput.rows = RelationsSubTab.#TextareaRows;
-        summaryInput.placeholder = copy.SummaryPlaceholder;
-        summaryInput.value = this.#draft.summary;
-        summaryInput.required = true;
-        summaryInput.disabled = this.#saving;
-        summaryInput.addEventListener(RelationsSubTab.#Event.Input, () => {
-          this.#draft.summary = summaryInput.value;
+        const summaryField = AutoGrowTextarea.build(doc, {
+          id: ids.SummaryInput,
+          placeholder: copy.SummaryPlaceholder,
+          value: this.#draft.summary,
+          required: true,
+          disabled: this.#saving,
+          onInput: (nextVal) => {
+            this.#draft.summary = nextVal;
+          },
         });
-        form.append(RelationshipsSection.buildField(doc, copy.SummaryLabel, summaryInput, true));
+        form.append(
+          RelationshipsSection.buildField(
+            doc,
+            copy.SummaryLabel,
+            summaryField.wrapper,
+            true,
+            summaryField.textarea.id,
+          ),
+        );
 
         if (mode === RelationsSubTab.#FormMode.PactEdit) {
           const statusSelect = this.#buildSelect(
@@ -2092,29 +2098,44 @@ export class RelationsSubTab {
           }
 
           if (!pair.skip) {
-            const bondArea = doc.createElement(tag.Textarea);
-            bondArea.id = `${ids.RestructurePairBondPrefix}${pair.code}`;
-            bondArea.className = css.FieldControl;
-            bondArea.rows = RelationsSubTab.#TextareaRows;
-            bondArea.value = pair.bond;
-            bondArea.required = true;
-            bondArea.disabled = state.applying;
-            bondArea.addEventListener(RelationsSubTab.#Event.Input, () => {
-              pair.bond = bondArea.value;
+            const bondField = AutoGrowTextarea.build(doc, {
+              id: `${ids.RestructurePairBondPrefix}${pair.code}`,
+              value: pair.bond,
+              required: true,
+              disabled: state.applying,
+              onInput: (nextVal) => {
+                pair.bond = nextVal;
+              },
             });
-            pairCard.append(RelationshipsSection.buildField(doc, copy.BondLabel, bondArea, true));
+            pairCard.append(
+              RelationshipsSection.buildField(
+                doc,
+                copy.BondLabel,
+                bondField.wrapper,
+                true,
+                bondField.textarea.id,
+              ),
+            );
 
-            const tempInput = doc.createElement(tag.Input);
-            tempInput.id = `${ids.RestructurePairTempPrefix}${pair.code}`;
-            tempInput.type = attr.Text;
-            tempInput.className = css.FieldControl;
-            tempInput.placeholder = copy.TemperaturePlaceholder;
-            tempInput.value = pair.temperature;
-            tempInput.disabled = state.applying;
-            tempInput.addEventListener(RelationsSubTab.#Event.Input, () => {
-              pair.temperature = tempInput.value;
+            const tempField = AutoGrowTextarea.build(doc, {
+              id: `${ids.RestructurePairTempPrefix}${pair.code}`,
+              placeholder: copy.TemperaturePlaceholder,
+              value: pair.temperature,
+              required: false,
+              disabled: state.applying,
+              onInput: (nextVal) => {
+                pair.temperature = nextVal;
+              },
             });
-            pairCard.append(RelationshipsSection.buildField(doc, copy.TemperatureLabel, tempInput, false));
+            pairCard.append(
+              RelationshipsSection.buildField(
+                doc,
+                copy.TemperatureLabel,
+                tempField.wrapper,
+                false,
+                tempField.textarea.id,
+              ),
+            );
 
             if (pair.facets.length > RelationsSubTab.#Zero) {
               const facetsTitle = doc.createElement(tag.Div);

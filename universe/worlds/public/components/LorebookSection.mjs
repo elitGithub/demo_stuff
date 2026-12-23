@@ -290,6 +290,37 @@ export class LorebookSection {
   }
 
   /**
+   * @returns {boolean}
+   */
+  hasUnsavedChanges() {
+    if (
+      this.#form !== null
+      && (
+        this.#form.text.trim().length > LorebookSection.#Zero
+        || this.#form.about.trim().length > LorebookSection.#Zero
+      )
+    ) {
+      return true;
+    }
+    if (this.#editor !== null && this.#editor.text !== this.#editor.initialText) {
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * @returns {void}
+   */
+  discardDraft() {
+    this.#clearAlert(LorebookSection.#AlertSource.Form);
+    if (this.#editor !== null) {
+      this.#clearAlert(`${LorebookSection.#AlertSource.EditorPrefix}${this.#editor.entryId}`);
+    }
+    this.#form = null;
+    this.#editor = null;
+  }
+
+  /**
    * @returns {HTMLElement}
    */
   build() {
@@ -831,28 +862,33 @@ export class LorebookSection {
       created = await this.#api.createCardEntry(this.#campaignId, this.#characterId, payload);
     } catch (error) {
       form.busy = false;
+      if (this.#form !== form) {
+        return;
+      }
       this.#setAlert(error.message, LorebookSection.#AlertSource.Form);
       this.#requestRender(focusId);
       return;
     }
     await this.#enqueue(async () => {
+      let stillSameForm = false;
       try {
         const isSettled = await this.#reloadOr(
           LorebookSection.#ListKey.Current,
           () => this.#adjustList(LorebookSection.#ListKey.Current, 1, null),
           { extraRows: 1, mustContainId: created.id },
         );
-        if (isSettled) {
-          this.#clearAlert();
+        stillSameForm = this.#form === form;
+        if (isSettled && stillSameForm) {
+          this.#clearAlert(LorebookSection.#AlertSource.Form);
         }
-        if (this.#form === form) {
+        if (stillSameForm) {
           this.#form = null;
         }
       } finally {
         form.busy = false;
         this.#notifyChanged();
       }
-      this.#requestRender(LorebookSection.#Ids.Add);
+      this.#requestRender(stillSameForm ? LorebookSection.#Ids.Add : undefined);
     });
   }
 
@@ -889,11 +925,16 @@ export class LorebookSection {
     } catch (error) {
       editor.busy = false;
       this.#rowBusy.delete(entry.id);
+      if (this.#editor !== editor) {
+        this.#requestRender();
+        return;
+      }
       this.#setAlert(error.message, rowSource);
       this.#requestRender(focusId);
       return;
     }
     await this.#enqueue(async () => {
+      let stillSameEditor = false;
       try {
         const current = this.#lists[LorebookSection.#ListKey.Current];
         this.#lists[LorebookSection.#ListKey.Current] = {
@@ -902,16 +943,17 @@ export class LorebookSection {
           nextCursor: current.nextCursor,
         };
         this.#histories.delete(entry.id);
-        if (this.#editor === editor) {
+        stillSameEditor = this.#editor === editor;
+        if (stillSameEditor) {
           this.#editor = null;
+          this.#clearAlert(rowSource);
         }
-        this.#clearAlert();
       } finally {
         editor.busy = false;
         this.#rowBusy.delete(entry.id);
         this.#notifyChanged();
       }
-      this.#requestRender(`${Ids.EditPrefix}${saved.id}`);
+      this.#requestRender(stillSameEditor ? `${Ids.EditPrefix}${saved.id}` : undefined);
     });
   }
 
@@ -1266,7 +1308,12 @@ export class LorebookSection {
           if (this.#editor !== null) {
             this.#clearAlert(`${LorebookSection.#AlertSource.EditorPrefix}${this.#editor.entryId}`);
           }
-          this.#editor = { entryId: entry.id, text: entry.text, busy: false };
+          this.#editor = {
+            entryId: entry.id,
+            text: entry.text,
+            initialText: entry.text,
+            busy: false,
+          };
           this.#requestRender(`${Ids.TextPrefix}${entry.id}`, LorebookSection.#TakeFocus);
         },
       }),

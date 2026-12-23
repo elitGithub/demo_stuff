@@ -569,6 +569,36 @@ textarea.field-control {
   resize: vertical;
 }
 
+.auto-grow-wrap {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+}
+
+.auto-grow-wrap::after {
+  content: attr(data-replicated-value) " ";
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  visibility: hidden;
+  pointer-events: none;
+  grid-area: 1 / 1 / 2 / 2;
+  width: 100%;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  font: inherit;
+  line-height: 1.4;
+}
+
+.auto-grow-wrap > .auto-grow-textarea {
+  grid-area: 1 / 1 / 2 / 2;
+  min-height: 44px;
+  resize: none;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
 .field-control::placeholder {
   color: var(--text-muted);
 }
@@ -2392,6 +2422,10 @@ textarea.field-control {
   justify-content: center;
   padding: var(--space-4);
   background-color: var(--bg-backdrop-solid);
+}
+
+.confirm-modal-backdrop {
+  z-index: 70;
 }
 
 .modal-card {

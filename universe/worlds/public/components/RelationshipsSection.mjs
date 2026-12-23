@@ -1,4 +1,5 @@
 import { AlertBanner } from './AlertBanner.mjs';
+import { AutoGrowTextarea } from './AutoGrowTextarea.mjs';
 import { BuilderDraftState } from './BuilderDraftState.mjs';
 import { ErrorText } from './ErrorText.mjs';
 
@@ -450,6 +451,7 @@ export class RelationshipsSection {
   #targetRelKey = null;
   #targetChildKey = null;
   #draft = null;
+  #initialDraftSnapshot = null;
   #saving = false;
   #clearingIds = new Set();
   #fetchSeq = RelationshipsSection.#Zero;
@@ -561,6 +563,27 @@ export class RelationshipsSection {
     this.#requestRender = requestRender;
     this.#onChanged = typeof onChanged === types.Function ? onChanged : null;
     this.#isCurrent = typeof isCurrent === types.Function ? isCurrent : () => true;
+  }
+
+  /**
+   * @returns {boolean}
+   */
+  hasUnsavedChanges() {
+    if (this.#draft === null) {
+      return false;
+    }
+    return RelationshipsSection.#serializeDraft(this.#draft) !== this.#initialDraftSnapshot;
+  }
+
+  /**
+   * @returns {void}
+   */
+  discardDraft() {
+    this.#editorMode = null;
+    this.#targetRelKey = null;
+    this.#targetChildKey = null;
+    this.#setDraft(null);
+    this.#formError = RelationshipsSection.#Empty;
   }
 
   /**
@@ -1079,7 +1102,7 @@ export class RelationshipsSection {
       form.append(RelationshipsSection.buildField(doc, copy.ToLabel, toInput, true));
     }
 
-    const bondInput = RelationshipsSection.#buildTextInput(doc, {
+    const bondField = AutoGrowTextarea.build(doc, {
       id: bondId,
       value: draft.bond ?? RelationshipsSection.#Empty,
       placeholder: copy.BondPlaceholder,
@@ -1089,9 +1112,11 @@ export class RelationshipsSection {
         draft.bond = nextVal;
       },
     });
-    form.append(RelationshipsSection.buildField(doc, copy.BondLabel, bondInput, true));
+    form.append(
+      RelationshipsSection.buildField(doc, copy.BondLabel, bondField.wrapper, true, bondField.textarea.id),
+    );
 
-    const tempInput = RelationshipsSection.#buildTextInput(doc, {
+    const tempField = AutoGrowTextarea.build(doc, {
       id: temperatureId,
       value: draft.temperature ?? RelationshipsSection.#Empty,
       placeholder: copy.TemperaturePlaceholder,
@@ -1101,7 +1126,15 @@ export class RelationshipsSection {
         draft.temperature = nextVal;
       },
     });
-    form.append(RelationshipsSection.buildField(doc, copy.TemperatureLabel, tempInput, false));
+    form.append(
+      RelationshipsSection.buildField(
+        doc,
+        copy.TemperatureLabel,
+        tempField.wrapper,
+        false,
+        tempField.textarea.id,
+      ),
+    );
 
     RelationshipsSection.#appendFormErrorAndFooter(doc, form, {
       errorMessage,
@@ -1211,7 +1244,7 @@ export class RelationshipsSection {
       form.append(RelationshipsSection.buildField(doc, copy.FacetStatusLabel, statusSelect, false));
     }
 
-    const textInput = RelationshipsSection.#buildTextInput(doc, {
+    const textField = AutoGrowTextarea.build(doc, {
       id: `${idPrefix}${suffix.Text}`,
       value: draft.text ?? RelationshipsSection.#Empty,
       placeholder: copy.FacetTextPlaceholder,
@@ -1221,7 +1254,15 @@ export class RelationshipsSection {
         draft.text = nextVal;
       },
     });
-    form.append(RelationshipsSection.buildField(doc, copy.FacetTextLabel, textInput, true));
+    form.append(
+      RelationshipsSection.buildField(
+        doc,
+        copy.FacetTextLabel,
+        textField.wrapper,
+        true,
+        textField.textarea.id,
+      ),
+    );
 
     RelationshipsSection.#appendFormErrorAndFooter(doc, form, {
       errorMessage,
@@ -1291,7 +1332,7 @@ export class RelationshipsSection {
       onToggleHidden,
     });
 
-    const summaryInput = RelationshipsSection.#buildTextInput(doc, {
+    const summaryField = AutoGrowTextarea.build(doc, {
       id: `${idPrefix}${suffix.SummaryInput}`,
       value: draft.summary ?? RelationshipsSection.#Empty,
       placeholder: copy.MilestoneSummaryPlaceholder,
@@ -1301,7 +1342,15 @@ export class RelationshipsSection {
         draft.summary = nextVal;
       },
     });
-    form.append(RelationshipsSection.buildField(doc, copy.MilestoneSummaryLabel, summaryInput, true));
+    form.append(
+      RelationshipsSection.buildField(
+        doc,
+        copy.MilestoneSummaryLabel,
+        summaryField.wrapper,
+        true,
+        summaryField.textarea.id,
+      ),
+    );
 
     const weightSelect = RelationshipsSection.#buildSelect(
       doc,
@@ -1407,28 +1456,32 @@ export class RelationshipsSection {
    * @param {string} labelText
    * @param {HTMLElement} control
    * @param {boolean} required
+   * @param {string} [forId]
    * @returns {HTMLElement}
    */
-  static buildField(doc, labelText, control, required) {
+  static buildField(doc, labelText, control, required, forId = RelationshipsSection.#Empty) {
     const css = RelationshipsSection.#Css;
     const tag = RelationshipsSection.#Tag;
     const attr = RelationshipsSection.#Attr;
-    const wrapper = doc.createElement(tag.Label);
+    const wrapper = doc.createElement(tag.Div);
     wrapper.className = css.FieldGroup;
-    if (typeof control.id === RelationshipsSection.#Type.String && control.id.length > RelationshipsSection.#Zero) {
-      wrapper.setAttribute(attr.For, control.id);
+    const labelElement = doc.createElement(tag.Label);
+    labelElement.className = css.FieldLabel;
+    const resolvedFor = forId.length > RelationshipsSection.#Zero
+      ? forId
+      : (typeof control.id === RelationshipsSection.#Type.String ? control.id : RelationshipsSection.#Empty);
+    if (resolvedFor.length > RelationshipsSection.#Zero) {
+      labelElement.setAttribute(attr.For, resolvedFor);
     }
-    const labelSpan = doc.createElement(tag.Span);
-    labelSpan.className = css.FieldLabel;
-    labelSpan.textContent = labelText;
+    labelElement.textContent = labelText;
     if (required) {
       const marker = doc.createElement(tag.Span);
       marker.className = css.RequiredMarker;
       marker.setAttribute(attr.AriaHidden, attr.TrueStr);
       marker.textContent = RelationshipsSection.#Copy.RequiredStar;
-      labelSpan.append(marker);
+      labelElement.append(marker);
     }
-    wrapper.append(labelSpan, control);
+    wrapper.append(labelElement, control);
     return wrapper;
   }
 
@@ -1656,13 +1709,13 @@ export class RelationshipsSection {
               this.#targetRelKey = null;
               this.#targetChildKey = null;
               this.#formError = RelationshipsSection.#Empty;
-              this.#draft = {
+              this.#setDraft({
                 to: RelationshipsSection.#Empty,
                 bond: RelationshipsSection.#Empty,
                 temperature: RelationshipsSection.#Empty,
                 hidden: true,
                 pinned: !isLive,
-              };
+              });
               this.#notifyRender(`${this.#idPrefix}${suffix.To}`);
             }
           },
@@ -2132,13 +2185,13 @@ export class RelationshipsSection {
                 this.#targetRelKey = relKey;
                 this.#targetChildKey = null;
                 this.#formError = RelationshipsSection.#Empty;
-                this.#draft = {
+                this.#setDraft({
                   to: rel.toLabel ?? RelationshipsSection.#Empty,
                   bond: rel.bond ?? RelationshipsSection.#Empty,
                   temperature: rel.temperature ?? RelationshipsSection.#Empty,
                   hidden: rel.visibility === RelationshipsSection.Visibility.Hidden,
                   pinned: Boolean(rel.pinned),
-                };
+                });
                 this.#notifyRender(`${this.#idPrefix}${suffix.Bond}`);
               },
               onDeleteRoot: () => {
@@ -2167,14 +2220,14 @@ export class RelationshipsSection {
                 this.#targetRelKey = relKey;
                 this.#targetChildKey = null;
                 this.#formError = RelationshipsSection.#Empty;
-                this.#draft = {
+                this.#setDraft({
                   kind: RelationshipsSection.FacetKind.Trusts,
                   strength: RelationshipsSection.FacetStrength.Steady,
                   status: RelationshipsSection.FacetStatus.Active,
                   text: RelationshipsSection.#Empty,
                   hidden: rel.visibility === RelationshipsSection.Visibility.Hidden,
                   pinned: Boolean(rel.pinned),
-                };
+                });
                 this.#notifyRender(`${this.#idPrefix}${suffix.Text}`);
               },
               onClearFacetReview: isLive && typeof this.#onUpdateFacet === types.Function
@@ -2186,14 +2239,14 @@ export class RelationshipsSection {
                 this.#targetRelKey = relKey;
                 this.#targetChildKey = isLive ? facet.id : String(facetIndex);
                 this.#formError = RelationshipsSection.#Empty;
-                this.#draft = {
+                this.#setDraft({
                   kind: facet.kind ?? RelationshipsSection.FacetKind.Likes,
                   strength: facet.strength ?? RelationshipsSection.FacetStrength.Steady,
                   status: facet.status ?? RelationshipsSection.FacetStatus.Active,
                   text: facet.text ?? RelationshipsSection.#Empty,
                   hidden: facet.visibility === RelationshipsSection.Visibility.Hidden,
                   pinned: Boolean(facet.pinned),
-                };
+                });
                 this.#notifyRender(`${this.#idPrefix}${suffix.Text}`);
               },
               onFadeFacet: isLive && typeof this.#onUpdateFacet === types.Function
@@ -2233,7 +2286,7 @@ export class RelationshipsSection {
                 this.#targetRelKey = relKey;
                 this.#targetChildKey = null;
                 this.#formError = RelationshipsSection.#Empty;
-                this.#draft = {
+                this.#setDraft({
                   summary: RelationshipsSection.#Empty,
                   weight: RelationshipsSection.MilestoneWeight.Core,
                   facetId: RelationshipsSection.#Empty,
@@ -2241,7 +2294,7 @@ export class RelationshipsSection {
                   sceneNumber: RelationshipsSection.#Empty,
                   hidden: rel.visibility === RelationshipsSection.Visibility.Hidden,
                   pinned: Boolean(rel.pinned),
-                };
+                });
                 this.#notifyRender(`${this.#idPrefix}${suffix.SummaryInput}`);
               },
               onClearMilestoneReview: isLive && typeof this.#onUpdateMilestone === types.Function
@@ -2256,7 +2309,7 @@ export class RelationshipsSection {
                 this.#targetRelKey = relKey;
                 this.#targetChildKey = isLive ? milestone.id : String(milestoneIndex);
                 this.#formError = RelationshipsSection.#Empty;
-                this.#draft = {
+                this.#setDraft({
                   summary: milestone.summary ?? RelationshipsSection.#Empty,
                   weight: milestone.weight ?? RelationshipsSection.MilestoneWeight.Core,
                   facetId: milestone.facetId ?? RelationshipsSection.#Empty,
@@ -2266,7 +2319,7 @@ export class RelationshipsSection {
                     : RelationshipsSection.#Empty,
                   hidden: milestone.visibility === RelationshipsSection.Visibility.Hidden,
                   pinned: Boolean(milestone.pinned),
-                };
+                });
                 this.#notifyRender(`${this.#idPrefix}${suffix.SummaryInput}`);
               },
               onDeleteMilestone: (milestone, milestoneIndex) => {
@@ -2579,14 +2632,60 @@ export class RelationshipsSection {
   }
 
   /**
+   * @param {object | null} nextDraft
+   * @returns {void}
+   */
+  #setDraft(nextDraft) {
+    this.#draft = nextDraft;
+    this.#initialDraftSnapshot = nextDraft === null
+      ? null
+      : RelationshipsSection.#serializeDraft(nextDraft);
+  }
+
+  /**
+   * @param {object} draft
+   * @returns {string}
+   * @throws {TypeError}
+   */
+  static #serializeDraft(draft) {
+    const empty = RelationshipsSection.#Empty;
+    const rawKnowers = draft.selectedKnowers instanceof Set
+      ? Array.from(draft.selectedKnowers)
+      : (Array.isArray(draft.selectedKnowers) ? draft.selectedKnowers : []);
+    const normalizedKnowers = [...rawKnowers].sort();
+    return JSON.stringify({
+      mode: draft.mode ?? empty,
+      relId: draft.relId ?? empty,
+      relIndex: draft.relIndex ?? null,
+      facetId: draft.facetId ?? empty,
+      facetIndex: draft.facetIndex ?? null,
+      milestoneId: draft.milestoneId ?? empty,
+      milestoneIndex: draft.milestoneIndex ?? null,
+      from: draft.from ?? empty,
+      to: draft.to ?? empty,
+      bond: draft.bond ?? empty,
+      temperature: draft.temperature ?? empty,
+      kind: draft.kind ?? empty,
+      strength: draft.strength ?? empty,
+      status: draft.status ?? empty,
+      text: draft.text ?? empty,
+      summary: draft.summary ?? empty,
+      weight: draft.weight ?? empty,
+      day: draft.day ?? empty,
+      sceneNumber: draft.sceneNumber ?? empty,
+      turnSeq: draft.turnSeq ?? empty,
+      hidden: Boolean(draft.hidden),
+      pinned: Boolean(draft.pinned),
+      selectedKnowers: normalizedKnowers,
+      customKnowers: draft.customKnowers ?? empty,
+    });
+  }
+
+  /**
    * @returns {void}
    */
   #closeEditor() {
-    this.#editorMode = null;
-    this.#targetRelKey = null;
-    this.#targetChildKey = null;
-    this.#draft = null;
-    this.#formError = RelationshipsSection.#Empty;
+    this.discardDraft();
     this.#notifyRender();
   }
 

@@ -8,6 +8,7 @@ import { FocusKeeper } from './FocusKeeper.mjs';
 import { GlossaryTab } from './GlossaryTab.mjs';
 import { ImageProviderOptionView } from './ImageProviderOptionView.mjs';
 import { ItemsSubTab } from './ItemsSubTab.mjs';
+import { ModalLayer } from './ModalLayer.mjs';
 import { ModelCatalogView } from './ModelCatalogView.mjs';
 import { RelationsSubTab } from './RelationsSubTab.mjs';
 import { SceneStyleOptions } from './SceneStyleOptions.mjs';
@@ -1140,6 +1141,7 @@ export class InspectorDrawer {
   #nowAbsentOpen = new Set();
   #campaign = null;
   #escapeHandler = null;
+  #migrationBackdropElement = null;
 
   #sceneDraft = {
     location: '',
@@ -1475,6 +1477,18 @@ export class InspectorDrawer {
       if (this.#escapeHandler === null && this.#documentRef !== null && typeof this.#documentRef.addEventListener === 'function') {
         this.#escapeHandler = (event) => {
           if (event.key === 'Escape' && this.#isOpen) {
+            if (
+              typeof this.#callbacks.isConfirmOpen === InspectorDrawer.#WorldStateUi.FunctionType &&
+              this.#callbacks.isConfirmOpen()
+            ) {
+              return;
+            }
+            if (
+              typeof this.#callbacks.isBlockingModalOpen === InspectorDrawer.#WorldStateUi.FunctionType &&
+              this.#callbacks.isBlockingModalOpen()
+            ) {
+              return;
+            }
             if (this.#migrationState.modalOpen) {
               if (this.#migrationState.applying) {
                 return;
@@ -2058,12 +2072,9 @@ export class InspectorDrawer {
     this.#migrationState.selectedRelationshipIndices = new Set();
     this.#migrationState.selectedPactIndices = new Set();
     this.#migrationState.selectedRetiredFactIds = new Set();
-    if (
-      this.#modalRoot !== null &&
-      typeof this.#modalRoot.querySelector === ws.FunctionType &&
-      this.#modalRoot.querySelector(`#${ws.Ids.ModalBackdrop}`) !== null
-    ) {
-      this.#modalRoot.replaceChildren();
+    if (this.#modalRoot !== null) {
+      ModalLayer.unmount(this.#modalRoot, this.#migrationBackdropElement);
+      this.#migrationBackdropElement = null;
     }
   }
 
@@ -5654,11 +5665,15 @@ export class InspectorDrawer {
           const backdrop = this.#documentRef.createElement(ws.Tag.Div);
           backdrop.id = ws.Ids.ModalBackdrop;
           backdrop.className = ws.Css.Backdrop;
-          backdrop.addEventListener(ws.Event.Click, (event) => {
-            if (event.target === backdrop && !this.#migrationState.applying) {
+          ModalLayer.bindBackdropDismiss(backdrop, {
+            shouldDismiss: () => (
+              !this.#migrationState.applying &&
+              !(typeof this.#callbacks.isConfirmOpen === ws.FunctionType && this.#callbacks.isConfirmOpen())
+            ),
+            onDismiss: () => {
               this.#closeMigrationModal();
               this.render();
-            }
+            },
           });
 
           const modalCard = this.#documentRef.createElement(ws.Tag.Div);
@@ -6092,7 +6107,11 @@ export class InspectorDrawer {
           backdrop.append(modalCard);
 
           if (this.#modalRoot !== null) {
-            this.#modalRoot.replaceChildren(backdrop);
+            this.#migrationBackdropElement = ModalLayer.mount(
+              this.#modalRoot,
+              this.#migrationBackdropElement,
+              backdrop,
+            );
           } else {
             bookSection.append(backdrop);
           }

@@ -2,6 +2,7 @@ import { AlertBanner } from './AlertBanner.mjs';
 import { AutoGrowTextarea } from './AutoGrowTextarea.mjs';
 import { ErrorText } from './ErrorText.mjs';
 import { FocusKeeper } from './FocusKeeper.mjs';
+import { ModalLayer } from './ModalLayer.mjs';
 import { RelationshipsSection } from './RelationshipsSection.mjs';
 
 export class RelationsSubTab {
@@ -242,6 +243,11 @@ export class RelationsSubTab {
     DismissBtn: 'Dismiss',
     DismissingBtn: 'Dismissing...',
     RestructureModalTitle: 'Restructure Relationships',
+    RestructureDiscardTitle: 'Discard restructure preview?',
+    RestructureDiscardRunningMessage: 'Relationship restructuring is still running. Stop it and discard progress?',
+    RestructureDiscardReviewMessage: 'You have unapplied relationship restructure proposals. Discard them?',
+    RestructureDiscardConfirm: 'Discard',
+    RestructureDiscardBusy: 'Discarding...',
     CloseBtn: 'Close',
     RetryBtn: 'Retry',
     ApplyBtn: 'Apply',
@@ -357,6 +363,7 @@ export class RelationsSubTab {
   #formError = RelationsSubTab.#Empty;
   #draft = RelationsSubTab.#createEmptyDraft();
   #restructureState = RelationsSubTab.#createRestructureState();
+  #restructureBackdropElement = null;
 
   /**
    * @param {{documentRef?: Document | null, modalRoot?: HTMLElement | null, callbacks?: Record<string, Function>, requestRender?: ((focusId?: string) => void) | null}} [options]
@@ -543,15 +550,77 @@ export class RelationsSubTab {
   /**
    * @returns {boolean}
    */
+  #isConfirmOpen() {
+    return (
+      typeof this.#callbacks.isConfirmOpen === RelationsSubTab.#Type.Function &&
+      this.#callbacks.isConfirmOpen() === true
+    );
+  }
+
+  /**
+   * @returns {boolean}
+   */
+  #hasUnsavedRestructureState() {
+    return (
+      this.#restructureState.modalOpen &&
+      (this.#restructureState.phase === RelationsSubTab.#RestructurePhase.Running ||
+        (this.#restructureState.phase === RelationsSubTab.#RestructurePhase.Review &&
+          this.#restructureState.draftPairs.length > RelationsSubTab.#Zero))
+    );
+  }
+
+  /**
+   * @returns {void}
+   */
+  #requestCloseRestructureModal() {
+    if (this.#restructureState.applying) {
+      return;
+    }
+    if (
+      !this.#hasUnsavedRestructureState() ||
+      typeof this.#callbacks.onConfirmAction !== RelationsSubTab.#Type.Function
+    ) {
+      this.#closeRestructureModal();
+      this.#notifyRender();
+      return;
+    }
+    const phaseAtConfirm = this.#restructureState.phase;
+    const message = phaseAtConfirm === RelationsSubTab.#RestructurePhase.Running
+      ? RelationsSubTab.#Copy.RestructureDiscardRunningMessage
+      : RelationsSubTab.#Copy.RestructureDiscardReviewMessage;
+    this.#callbacks.onConfirmAction({
+      title: RelationsSubTab.#Copy.RestructureDiscardTitle,
+      message,
+      confirmLabel: RelationsSubTab.#Copy.RestructureDiscardConfirm,
+      busyLabel: RelationsSubTab.#Copy.RestructureDiscardBusy,
+      onConfirm: () => {
+        if (
+          phaseAtConfirm === RelationsSubTab.#RestructurePhase.Running &&
+          this.#restructureState.phase === RelationsSubTab.#RestructurePhase.Review &&
+          this.#restructureState.draftPairs.length > RelationsSubTab.#Zero
+        ) {
+          return;
+        }
+        this.#closeRestructureModal();
+        this.#notifyRender();
+      },
+    });
+  }
+
+  /**
+   * @returns {boolean}
+   */
   handleEscape() {
     if (!this.#restructureState.modalOpen) {
       return false;
     }
+    if (this.#isConfirmOpen()) {
+      return true;
+    }
     if (this.#restructureState.applying) {
       return true;
     }
-    this.#closeRestructureModal();
-    this.#notifyRender();
+    this.#requestCloseRestructureModal();
     return true;
   }
 
@@ -562,14 +631,9 @@ export class RelationsSubTab {
     if (this.#modalRoot === null || this.#documentRef === null) {
       return;
     }
-    const ids = RelationsSubTab.#Ids;
     if (!this.#restructureState.modalOpen) {
-      if (
-        typeof this.#modalRoot.querySelector === RelationsSubTab.#Type.Function &&
-        this.#modalRoot.querySelector(`#${ids.RestructureModalBackdrop}`) !== null
-      ) {
-        this.#modalRoot.replaceChildren();
-      }
+      ModalLayer.unmount(this.#modalRoot, this.#restructureBackdropElement);
+      this.#restructureBackdropElement = null;
       return;
     }
     FocusKeeper.keep({
@@ -577,7 +641,11 @@ export class RelationsSubTab {
       containerElement: this.#modalRoot,
       scrollSelector: RelationsSubTab.#Css.ModalBodySelector,
       renderFn: () => {
-        this.#modalRoot.replaceChildren(this.#buildRestructureModalBackdrop());
+        this.#restructureBackdropElement = ModalLayer.mount(
+          this.#modalRoot,
+          this.#restructureBackdropElement,
+          this.#buildRestructureModalBackdrop(),
+        );
       },
     });
   }
@@ -1893,12 +1961,9 @@ export class RelationsSubTab {
     this.#restructureState.previewing = false;
     this.#restructureState.applying = false;
     this.#restructureState.applyError = RelationsSubTab.#Empty;
-    if (
-      this.#modalRoot !== null &&
-      typeof this.#modalRoot.querySelector === RelationsSubTab.#Type.Function &&
-      this.#modalRoot.querySelector(`#${RelationsSubTab.#Ids.RestructureModalBackdrop}`) !== null
-    ) {
-      this.#modalRoot.replaceChildren();
+    if (this.#modalRoot !== null) {
+      ModalLayer.unmount(this.#modalRoot, this.#restructureBackdropElement);
+      this.#restructureBackdropElement = null;
     }
   }
 
@@ -1918,11 +1983,12 @@ export class RelationsSubTab {
     const backdrop = doc.createElement(tag.Div);
     backdrop.id = ids.RestructureModalBackdrop;
     backdrop.className = css.ModalBackdrop;
-    backdrop.addEventListener(RelationsSubTab.#Event.Click, (event) => {
-      if (event.target === backdrop && !state.applying) {
+    ModalLayer.bindBackdropDismiss(backdrop, {
+      shouldDismiss: () => !state.applying && !this.#hasUnsavedRestructureState() && !this.#isConfirmOpen(),
+      onDismiss: () => {
         this.#closeRestructureModal();
         this.#notifyRender();
-      }
+      },
     });
 
     const modalCard = doc.createElement(tag.Div);
@@ -1943,10 +2009,7 @@ export class RelationsSubTab {
       compact: true,
       disabled: state.applying,
       onClick: () => {
-        if (!state.applying) {
-          this.#closeRestructureModal();
-          this.#notifyRender();
-        }
+        this.#requestCloseRestructureModal();
       },
     });
     modalHeader.append(modalTitle, closeBtn);
@@ -1999,8 +2062,7 @@ export class RelationsSubTab {
           id: ids.RestructureCancelBtn,
           variant: RelationsSubTab.#Variant.Secondary,
           onClick: () => {
-            this.#closeRestructureModal();
-            this.#notifyRender();
+            this.#requestCloseRestructureModal();
           },
         }),
       );
@@ -2018,8 +2080,7 @@ export class RelationsSubTab {
           id: ids.RestructureCancelBtn,
           variant: RelationsSubTab.#Variant.Secondary,
           onClick: () => {
-            this.#closeRestructureModal();
-            this.#notifyRender();
+            this.#requestCloseRestructureModal();
           },
         }),
         RelationshipsSection.buildButton(doc, copy.RetryBtn, {
@@ -2209,10 +2270,7 @@ export class RelationsSubTab {
           variant: RelationsSubTab.#Variant.Secondary,
           disabled: state.applying,
           onClick: () => {
-            if (!state.applying) {
-              this.#closeRestructureModal();
-              this.#notifyRender();
-            }
+            this.#requestCloseRestructureModal();
           },
         }),
         RelationshipsSection.buildButton(doc, copy.ApplyBtn, {

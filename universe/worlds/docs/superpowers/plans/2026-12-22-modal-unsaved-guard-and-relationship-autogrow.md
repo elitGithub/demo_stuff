@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-22  
 **Spec:** `docs/superpowers/specs/2026-12-22-modal-unsaved-guard-and-relationship-autogrow-design.md` (approved 2026-12-22)  
-**Status:** Approved 2026-12-23 — Task 1 Commit-ready (Fix Rounds 1 & 2 clean `0H/0M/0L/0N`; awaiting operator commit before Task 2)  
+**Status:** Approved 2026-12-23 — Task 1 Done (`161b79d` + staged `AutoGrowTextarea.mjs`/`ModalLayer.mjs`); Task 2 Commit-ready (Fix Round 1 clean `0H/0M/0L/1N`)  
 **Scope:** 2 tasks, frontend UI + stylesheet + unit/integration tests (zero schema/API/dependency changes).
 
 ---

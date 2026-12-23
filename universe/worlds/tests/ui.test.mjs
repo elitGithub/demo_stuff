@@ -34745,6 +34745,7 @@ const TaskTwoUnifiedCharModalSuite = Object.freeze({
     CloseBtn: '#char-modal-close',
     ViewEditBtn: '#char-view-edit-btn',
     CancelBtn: '#char-modal-cancel',
+    ConfirmBackdrop: '.confirm-modal-backdrop',
     NameInput: '#char-name-input',
     HairInput: '#char-card-hair',
     HairHint: '#char-card-hint-hair',
@@ -34792,6 +34793,7 @@ const TaskTwoUnifiedCharModalSuite = Object.freeze({
     HairBookHintText: 'In the book now: black braided hair',
     SaveWarning: 'Model override could not be verified.',
     StaleOpenError: 'Stale camp-1 open failure.',
+    DiscardConfirm: 'Discard',
   }),
   Sample: Object.freeze({
     CampOne: 'camp-1',
@@ -35067,6 +35069,9 @@ describe(TaskTwoUnifiedCharModalSuite.SuiteName, () => {
       { id: suite.Sample.LoreUpdatedId, kind: suite.Sample.LoreKindTrait, aboutName: null, text: suite.Sample.LoreUpdatedText },
     ];
     await modalRoot.querySelector(suite.Selector.CancelBtn).dispatchEvent(suite.Event.Click);
+    const discardBackdrop = modalRoot.querySelector(suite.Selector.ConfirmBackdrop);
+    assert.notEqual(discardBackdrop, null);
+    await findButton(discardBackdrop, suite.Label.DiscardConfirm).dispatchEvent(suite.Event.Click);
     await waitUntil(() => modalRoot.textContent.includes(suite.Sample.LoreUpdatedText));
     assert.equal(modalRoot.querySelector(suite.Selector.ModalTitle).textContent, currentMaya.name);
     assert.equal(modalRoot.textContent.includes(suite.Sample.HairInitial), true);
@@ -48986,5 +48991,1047 @@ describe('Task 1: ModalLayer, stacked ConfirmModal, AutoGrowTextarea, and dirty-
       restructureTemp.parentNode.getAttribute(suite.Attr.ReplicatedValue),
       suite.Text.RestructureTemp,
     );
+  });
+});
+
+const ModalUnsavedGuardsSuite = Object.freeze({
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Tag: Object.freeze({
+    Div: 'div',
+    Button: 'button',
+  }),
+  Event: Object.freeze({
+    Click: 'click',
+    MouseDown: 'mousedown',
+    Input: 'input',
+    Submit: 'submit',
+    Toggle: 'toggle',
+  }),
+  Key: Object.freeze({
+    Escape: 'Escape',
+  }),
+  Mode: Object.freeze({
+    Edit: 'edit',
+    View: 'view',
+  }),
+  Presence: Object.freeze({
+    Present: 'present',
+  }),
+  SaveMode: Object.freeze({
+    Warnings: 'warnings',
+    Reject: 'reject',
+  }),
+  PreviewMode: Object.freeze({
+    Hang: 'hang',
+    Error: 'error',
+    Empty: 'empty',
+  }),
+  Attr: Object.freeze({
+    Open: 'open',
+  }),
+  Ids: Object.freeze({
+    CampaignId: 'camp-guards-1',
+    OtherCampaignId: 'camp-guards-2',
+    AppCampaignTwo: 'camp-2',
+    CharacterId: 'char-guards-1',
+    RelOne: 'rel-guards-1',
+    RelCodeOne: 'REL-1',
+    LoreOne: 'lore-guards-1',
+  }),
+  Route: Object.freeze({
+    CampOneRelations: 'GET /api/campaigns/camp-1/relationships',
+    CampOneRestructurePreview: 'POST /api/campaigns/camp-1/world-state/restructure-relationships/preview',
+  }),
+  Section: Object.freeze({
+    Subjects: 'subjects',
+    TabMemory: 'memory',
+  }),
+  Text: Object.freeze({
+    CampaignTitle: 'Lantern Vale',
+    CharName: 'Mara Vance',
+    CharSlug: 'mara_vance',
+    OtherName: 'Talen Cross',
+    EditedName: 'Mara Vance-Kerr',
+    Empty: '',
+    InitialBond: 'Wary allies',
+    EditedBond: 'Trusted partners in the vault',
+    InitialTemp: 'Guarded warmth',
+    LoreText: 'She hides a brass key in her boot.',
+    EditedLoreText: 'She hides a silver key in her coat.',
+    LoreAuthor: 'operator',
+    LoreKind: 'belief',
+    SaveWarning: 'Saved with a warning about slug length.',
+    NetworkError: 'Network failure while saving character.',
+    PreviewError: 'Restructure preview failed.',
+    ProgressOne: 'Analyzing 1 of 2',
+    ProgressTwo: 'Analyzing 2 of 2',
+    DiscardTitle: 'Discard unsaved changes?',
+    DiscardSubformTitle: 'Discard open draft?',
+    DiscardSubformConfirm: 'Save & discard',
+    RestructureDiscardTitle: 'Discard restructure preview?',
+    DiscardConfirm: 'Discard',
+    BusyDeleting: 'Deleting...',
+    CancelLabel: 'Cancel',
+    RelationsPillPrefix: 'Relations & Pacts (',
+  }),
+  Selector: Object.freeze({
+    CharBackdrop: '.modal-backdrop',
+    CharCard: '.character-modal-card',
+    CharClose: '#char-modal-close',
+    CharCancel: '#char-modal-cancel',
+    CharViewEdit: '#char-view-edit-btn',
+    CharNameInput: '#char-name-input',
+    LoreSection: '#char-section-lorebook',
+    LoreAdd: '#lorebook-add',
+    LoreText: '#lorebook-text',
+    LoreEditOne: '#lorebook-entry-edit-lore-guards-1',
+    LoreEditorTextOne: '#lorebook-entry-text-lore-guards-1',
+    RelSection: '#char-section-relationships',
+    RelAdd: '#char-rel-add-btn',
+    RelBond: '#char-rel-bond',
+    RelEditOne: '#char-rel-edit-rel-guards-1',
+    RelDeleteOne: '#char-rel-delete-rel-guards-1',
+    ConfirmBackdrop: '.confirm-modal-backdrop',
+    ConfirmTitle: '#confirm-modal-title',
+    ModalRoot: '#modal-root',
+    DrawerToggle: '#inspector-toggle-btn',
+    DrawerTabBook: '#drawer-tab-book',
+    MigrationPreviewBtn: '#memory-migration-preview-btn',
+    MigrationBackdrop: '#memory-migration-modal',
+    MigrationCloseBtn: '#memory-migration-close-btn',
+    RestructurePreviewBtn: '#relations-restructure-preview-btn',
+    RestructureBackdrop: '#relations-restructure-modal',
+    RestructureCloseBtn: '#relations-restructure-close-btn',
+    RestructureCancelBtn: '#relations-restructure-cancel-btn',
+    RestructureProgressLabel: '#relations-restructure-progress-label',
+    RestructureBondOne: '#relations-restructure-bond-REL-1',
+    AvatarCard: '.avatar-editor-card',
+  }),
+});
+
+/**
+ * @param {{documentRef: object, modalRoot: object, onSave?: Function, api?: object, confirmModal?: object | null, includeConfirm?: boolean}} options
+ * @returns {{characterModal: CharacterModal, confirmModal: ConfirmModal, calls: {saves: Array<object>, entriesChanged: number}}}
+ */
+function createCharacterGuardHarness({
+  documentRef,
+  modalRoot,
+  onSave = async (payload, existing) => ({ ...(existing ?? {}), ...payload }),
+  api = {},
+  confirmModal = null,
+  includeConfirm = true,
+}) {
+  const suite = ModalUnsavedGuardsSuite;
+  const activeConfirm = confirmModal ?? new ConfirmModal({ modalRoot, documentRef });
+  const calls = {
+    saves: [],
+    entriesChanged: suite.Zero,
+  };
+  const wrappedApi = {
+    listCardEntries: async () => ({
+      items: [
+        {
+          id: suite.Ids.LoreOne,
+          kind: suite.Text.LoreKind,
+          aboutName: null,
+          text: suite.Text.LoreText,
+          author: suite.Text.LoreAuthor,
+          needsReview: false,
+          hasHistory: false,
+        },
+      ],
+    }),
+    listRelationships: async () => ({
+      relationships: [
+        {
+          id: suite.Ids.RelOne,
+          toLabel: suite.Text.OtherName,
+          bond: suite.Text.InitialBond,
+          temperature: suite.Text.InitialTemp,
+          visibility: RelationshipsSection.Visibility.Public,
+          pinned: false,
+          facets: [],
+          milestones: [],
+        },
+      ],
+      relationshipsTotal: suite.One,
+    }),
+    ...api,
+  };
+  const characterModal = new CharacterModal({
+    modalRoot,
+    documentRef,
+    api: wrappedApi,
+    onEntriesChanged: () => {
+      calls.entriesChanged += suite.One;
+    },
+    onConfirmDelete: ({ title, message, confirmLabel, onConfirm }) => {
+      activeConfirm.open({
+        title,
+        message,
+        confirmLabel,
+        busyLabel: suite.Text.BusyDeleting,
+        onConfirm,
+      });
+    },
+    onConfirmAction: includeConfirm
+      ? (confirmConfig) => {
+          activeConfirm.open(confirmConfig);
+        }
+      : null,
+    isConfirmOpen: includeConfirm ? () => activeConfirm.isOpen() : null,
+    onSave: async (payload, existing) => {
+      calls.saves.push({ payload, existing });
+      return onSave(payload, existing);
+    },
+  });
+  return { characterModal, confirmModal: activeConfirm, calls };
+}
+
+/**
+ * @returns {object}
+ */
+function buildGuardCharacterFixture() {
+  const suite = ModalUnsavedGuardsSuite;
+  return {
+    id: suite.Ids.CharacterId,
+    name: suite.Text.CharName,
+    slug: suite.Text.CharSlug,
+    aliases: [],
+    knowledgeDomains: [],
+    tier: CharacterTier.Main,
+    isPlayer: false,
+    modelOverride: null,
+    card: {},
+    avatarToken: AvatarToken.Slate,
+    avatarInitials: suite.Text.Empty,
+  };
+}
+
+/**
+ * @param {object} root
+ * @param {string} label
+ * @returns {object | null}
+ */
+function findButtonByText(root, label) {
+  for (const button of root.querySelectorAll(ModalUnsavedGuardsSuite.Tag.Button)) {
+    if (button.textContent === label) {
+      return button;
+    }
+  }
+  return null;
+}
+
+describe('Modal unsaved-state guards, outer-save sub-form guard, and Escape isolation', () => {
+  it('rejects non-function onConfirmAction and isConfirmOpen callbacks with TypeError', () => {
+    const suite = ModalUnsavedGuardsSuite;
+    const { documentRef } = createFakeDomEnvironment();
+    const modalRoot = documentRef.createElement(suite.Tag.Div);
+    assert.throws(
+      () => new CharacterModal({
+        modalRoot,
+        documentRef,
+        api: {},
+        onSave: async () => {},
+        onConfirmAction: suite.Text.CharName,
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => new CharacterModal({
+        modalRoot,
+        documentRef,
+        api: {},
+        onSave: async () => {},
+        isConfirmOpen: suite.One,
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => new AvatarEditorModal({
+        modalRoot,
+        documentRef,
+        onSaveAvatar: async () => ({}),
+        onDeleteAvatar: async () => ({}),
+        onGenerateAvatar: async () => ({}),
+        onRequestConfirm: () => {},
+        isConfirmOpen: suite.Text.CharName,
+      }),
+      TypeError,
+    );
+  });
+
+  it('guards CharacterModal backdrop clicks when dirty or dragged from card, while closing cleanly when unchanged', async () => {
+    const suite = ModalUnsavedGuardsSuite;
+    const { documentRef } = createFakeDomEnvironment();
+    const modalRoot = documentRef.createElement(suite.Tag.Div);
+    const { characterModal, confirmModal } = createCharacterGuardHarness({ documentRef, modalRoot });
+    const character = buildGuardCharacterFixture();
+
+    characterModal.open({
+      character,
+      campaignId: suite.Ids.CampaignId,
+      mode: suite.Mode.Edit,
+    });
+    assert.equal(characterModal.hasUnsavedChanges(), false);
+
+    const cleanBackdrop = modalRoot.querySelector(suite.Selector.CharBackdrop);
+    const cleanCard = modalRoot.querySelector(suite.Selector.CharCard);
+    await cleanBackdrop.dispatchEvent(suite.Event.MouseDown, { target: cleanCard });
+    await cleanBackdrop.dispatchEvent(suite.Event.Click, { target: cleanBackdrop });
+    assert.equal(characterModal.isOpen(), true);
+    assert.equal(confirmModal.isOpen(), false);
+
+    await cleanBackdrop.dispatchEvent(suite.Event.Click, { target: cleanBackdrop });
+    assert.equal(characterModal.isOpen(), false);
+    assert.equal(modalRoot.children.length, suite.Zero);
+
+    characterModal.open({
+      character,
+      campaignId: suite.Ids.CampaignId,
+      mode: suite.Mode.Edit,
+    });
+    const nameInput = modalRoot.querySelector(suite.Selector.CharNameInput);
+    nameInput.value = suite.Text.EditedName;
+    await nameInput.dispatchEvent(suite.Event.Input);
+    assert.equal(characterModal.hasUnsavedMainChanges(), true);
+    assert.equal(characterModal.hasUnsavedChanges(), true);
+
+    characterModal.updateCharacter({ ...character, presence: suite.Presence.Present });
+    assert.equal(characterModal.hasUnsavedMainChanges(), true);
+
+    const dirtyBackdrop = modalRoot.querySelector(suite.Selector.CharBackdrop);
+    await dirtyBackdrop.dispatchEvent(suite.Event.Click, { target: dirtyBackdrop });
+    assert.equal(characterModal.isOpen(), true);
+    assert.equal(confirmModal.isOpen(), false);
+    assert.equal(modalRoot.querySelector(suite.Selector.CharNameInput).value, suite.Text.EditedName);
+
+    nameInput.value = suite.Text.CharName;
+    await nameInput.dispatchEvent(suite.Event.Input);
+    assert.equal(characterModal.hasUnsavedMainChanges(), false);
+    assert.equal(characterModal.hasUnsavedChanges(), false);
+    await modalRoot.querySelector(suite.Selector.CharBackdrop).dispatchEvent(suite.Event.Click, {
+      target: modalRoot.querySelector(suite.Selector.CharBackdrop),
+    });
+    assert.equal(characterModal.isOpen(), false);
+  });
+
+  it('prompts on Escape, Close, and Cancel when CharacterModal main or inline sub-forms are dirty and respects Cancel vs Discard', async () => {
+    const suite = ModalUnsavedGuardsSuite;
+    const { documentRef } = createFakeDomEnvironment();
+    const modalRoot = documentRef.createElement(suite.Tag.Div);
+    const drawerEl = documentRef.createElement(suite.Tag.Div);
+    const drawerBackdrop = documentRef.createElement(suite.Tag.Div);
+    const { characterModal, confirmModal } = createCharacterGuardHarness({ documentRef, modalRoot });
+    const drawer = new InspectorDrawer({
+      drawerElement: drawerEl,
+      backdropElement: drawerBackdrop,
+      modalRoot,
+      documentRef,
+      callbacks: {
+        isConfirmOpen: () => confirmModal.isOpen(),
+      },
+    });
+    drawer.setOpen(true);
+
+    const character = buildGuardCharacterFixture();
+    characterModal.open({
+      character,
+      campaignId: suite.Ids.CampaignId,
+      mode: suite.Mode.View,
+    });
+    await modalRoot.querySelector(suite.Selector.CharViewEdit).dispatchEvent(suite.Event.Click);
+    assert.equal(characterModal.hasUnsavedChanges(), false);
+
+    await modalRoot.querySelector(suite.Selector.CharCancel).dispatchEvent(suite.Event.Click);
+    assert.equal(confirmModal.isOpen(), false);
+    assert.notEqual(modalRoot.querySelector(suite.Selector.CharViewEdit), null);
+
+    await modalRoot.querySelector(suite.Selector.CharViewEdit).dispatchEvent(suite.Event.Click);
+    const nameInput = modalRoot.querySelector(suite.Selector.CharNameInput);
+    nameInput.value = suite.Text.EditedName;
+    await nameInput.dispatchEvent(suite.Event.Input);
+    assert.equal(characterModal.hasUnsavedChanges(), true);
+
+    await modalRoot.querySelector(suite.Selector.CharClose).dispatchEvent(suite.Event.Click);
+    assert.equal(confirmModal.isOpen(), true);
+    assert.equal(modalRoot.children.length, suite.Two);
+    assert.equal(modalRoot.querySelector(suite.Selector.ConfirmTitle).textContent, suite.Text.DiscardTitle);
+
+    await documentRef.dispatchKeydown(suite.Key.Escape);
+    assert.equal(confirmModal.isOpen(), false);
+    assert.equal(characterModal.isOpen(), true);
+    assert.equal(drawer.isOpen(), true);
+    assert.equal(modalRoot.querySelector(suite.Selector.CharNameInput).value, suite.Text.EditedName);
+
+    await modalRoot.querySelector(suite.Selector.CharCancel).dispatchEvent(suite.Event.Click);
+    assert.equal(confirmModal.isOpen(), true);
+    await findButtonByText(
+      modalRoot.querySelector(suite.Selector.ConfirmBackdrop),
+      suite.Text.DiscardConfirm,
+    ).dispatchEvent(suite.Event.Click);
+    assert.equal(confirmModal.isOpen(), false);
+    assert.equal(characterModal.isOpen(), true);
+    assert.notEqual(modalRoot.querySelector(suite.Selector.CharViewEdit), null);
+
+    await modalRoot.querySelector(suite.Selector.CharViewEdit).dispatchEvent(suite.Event.Click);
+    const loreSection = modalRoot.querySelector(suite.Selector.LoreSection);
+    loreSection.setAttribute(suite.Attr.Open, suite.Text.Empty);
+    loreSection.open = true;
+    await loreSection.dispatchEvent(suite.Event.Toggle);
+    await waitUntil(() => modalRoot.querySelector(suite.Selector.LoreAdd) !== null);
+    await modalRoot.querySelector(suite.Selector.LoreAdd).dispatchEvent(suite.Event.Click);
+    const loreText = modalRoot.querySelector(suite.Selector.LoreText);
+    loreText.value = suite.Text.EditedLoreText;
+    await loreText.dispatchEvent(suite.Event.Input);
+    assert.equal(characterModal.hasUnsavedSubformChanges(), true);
+
+    await modalRoot.querySelector(suite.Selector.CharClose).dispatchEvent(suite.Event.Click);
+    assert.equal(confirmModal.isOpen(), true);
+    await findButtonByText(
+      modalRoot.querySelector(suite.Selector.ConfirmBackdrop),
+      suite.Text.CancelLabel,
+    ).dispatchEvent(suite.Event.Click);
+    assert.equal(confirmModal.isOpen(), false);
+    assert.equal(characterModal.isOpen(), true);
+
+    await modalRoot.querySelector(suite.Selector.CharClose).dispatchEvent(suite.Event.Click);
+    await findButtonByText(
+      modalRoot.querySelector(suite.Selector.ConfirmBackdrop),
+      suite.Text.DiscardConfirm,
+    ).dispatchEvent(suite.Event.Click);
+    assert.equal(characterModal.isOpen(), false);
+    assert.equal(modalRoot.children.length, suite.Zero);
+
+    characterModal.open({
+      character,
+      campaignId: suite.Ids.CampaignId,
+      mode: suite.Mode.Edit,
+    });
+    const relSection = modalRoot.querySelector(suite.Selector.RelSection);
+    relSection.open = true;
+    await relSection.dispatchEvent(suite.Event.Toggle);
+    await waitUntil(() => modalRoot.querySelector(suite.Selector.RelEditOne) !== null);
+    await modalRoot.querySelector(suite.Selector.RelEditOne).dispatchEvent(suite.Event.Click);
+    const bondInput = modalRoot.querySelector(suite.Selector.RelBond);
+    bondInput.value = suite.Text.EditedBond;
+    await bondInput.dispatchEvent(suite.Event.Input);
+    assert.equal(characterModal.hasUnsavedSubformChanges(), true);
+
+    await modalRoot.querySelector(suite.Selector.CharClose).dispatchEvent(suite.Event.Click);
+    assert.equal(confirmModal.isOpen(), true);
+    await findButtonByText(
+      modalRoot.querySelector(suite.Selector.ConfirmBackdrop),
+      suite.Text.DiscardConfirm,
+    ).dispatchEvent(suite.Event.Click);
+    assert.equal(characterModal.isOpen(), false);
+
+    characterModal.open({
+      character,
+      campaignId: suite.Ids.CampaignId,
+      mode: suite.Mode.Edit,
+    });
+    const dirtyEscapeName = modalRoot.querySelector(suite.Selector.CharNameInput);
+    dirtyEscapeName.value = suite.Text.EditedName;
+    await dirtyEscapeName.dispatchEvent(suite.Event.Input);
+    await documentRef.dispatchKeydown(suite.Key.Escape);
+    assert.equal(confirmModal.isOpen(), true);
+    assert.equal(characterModal.isOpen(), true);
+    assert.equal(modalRoot.children.length, suite.Two);
+    await findButtonByText(
+      modalRoot.querySelector(suite.Selector.ConfirmBackdrop),
+      suite.Text.CancelLabel,
+    ).dispatchEvent(suite.Event.Click);
+    assert.equal(confirmModal.isOpen(), false);
+    assert.equal(characterModal.isOpen(), true);
+    assert.equal(modalRoot.querySelector(suite.Selector.CharNameInput).value, suite.Text.EditedName);
+  });
+
+  it('stacks relationship delete ConfirmModal above CharacterModal without unmounting CharacterModal on Cancel', async () => {
+    const suite = ModalUnsavedGuardsSuite;
+    const { documentRef } = createFakeDomEnvironment();
+    const modalRoot = documentRef.createElement(suite.Tag.Div);
+    const { characterModal, confirmModal } = createCharacterGuardHarness({ documentRef, modalRoot });
+    characterModal.open({
+      character: buildGuardCharacterFixture(),
+      campaignId: suite.Ids.CampaignId,
+      mode: suite.Mode.Edit,
+    });
+    const relSection = modalRoot.querySelector(suite.Selector.RelSection);
+    relSection.open = true;
+    await relSection.dispatchEvent(suite.Event.Toggle);
+    await waitUntil(() => modalRoot.querySelector(suite.Selector.RelDeleteOne) !== null);
+    await modalRoot.querySelector(suite.Selector.RelDeleteOne).dispatchEvent(suite.Event.Click);
+
+    assert.equal(confirmModal.isOpen(), true);
+    assert.equal(characterModal.isOpen(), true);
+    assert.equal(modalRoot.children.length, suite.Two);
+    await findButtonByText(
+      modalRoot.querySelector(suite.Selector.ConfirmBackdrop),
+      suite.Text.CancelLabel,
+    ).dispatchEvent(suite.Event.Click);
+    assert.equal(confirmModal.isOpen(), false);
+    assert.equal(characterModal.isOpen(), true);
+    assert.equal(modalRoot.children.length, suite.One);
+  });
+
+  it('guards outer CharacterModal Save with dirty inline sub-form, handles validation-first, save warnings snapshot refresh, and rejected save', async () => {
+    const suite = ModalUnsavedGuardsSuite;
+    const { documentRef } = createFakeDomEnvironment();
+    const modalRoot = documentRef.createElement(suite.Tag.Div);
+    let saveMode = suite.SaveMode.Warnings;
+    const { characterModal, confirmModal, calls } = createCharacterGuardHarness({
+      documentRef,
+      modalRoot,
+      onSave: async (payload, existing) => {
+        if (saveMode === suite.SaveMode.Reject) {
+          throw new Error(suite.Text.NetworkError);
+        }
+        return {
+          ...(existing ?? {}),
+          ...payload,
+          warnings: [suite.Text.SaveWarning],
+        };
+      },
+    });
+    const character = buildGuardCharacterFixture();
+    characterModal.open({
+      character,
+      campaignId: suite.Ids.CampaignId,
+      mode: suite.Mode.Edit,
+    });
+    const loreSection = modalRoot.querySelector(suite.Selector.LoreSection);
+    loreSection.open = true;
+    await loreSection.dispatchEvent(suite.Event.Toggle);
+    await waitUntil(() => modalRoot.querySelector(suite.Selector.LoreEditOne) !== null);
+    await modalRoot.querySelector(suite.Selector.LoreEditOne).dispatchEvent(suite.Event.Click);
+    const loreEditor = modalRoot.querySelector(suite.Selector.LoreEditorTextOne);
+    loreEditor.value = suite.Text.EditedLoreText;
+    await loreEditor.dispatchEvent(suite.Event.Input);
+    assert.equal(characterModal.hasUnsavedSubformChanges(), true);
+
+    const nameInput = modalRoot.querySelector(suite.Selector.CharNameInput);
+    nameInput.value = suite.Text.Empty;
+    await nameInput.dispatchEvent(suite.Event.Input);
+    await modalRoot.querySelector(suite.Selector.CharCard).dispatchEvent(suite.Event.Submit);
+    assert.equal(confirmModal.isOpen(), false);
+    assert.equal(calls.saves.length, suite.Zero);
+    assert.notEqual(findInlineAlertByLevel(modalRoot, AlertBanner.Css.IsDanger), null);
+
+    const restoredName = modalRoot.querySelector(suite.Selector.CharNameInput);
+    restoredName.value = suite.Text.EditedName;
+    await restoredName.dispatchEvent(suite.Event.Input);
+    await modalRoot.querySelector(suite.Selector.CharCard).dispatchEvent(suite.Event.Submit);
+    assert.equal(confirmModal.isOpen(), true);
+    assert.equal(modalRoot.querySelector(suite.Selector.ConfirmTitle).textContent, suite.Text.DiscardSubformTitle);
+    assert.equal(calls.saves.length, suite.Zero);
+
+    await findButtonByText(
+      modalRoot.querySelector(suite.Selector.ConfirmBackdrop),
+      suite.Text.CancelLabel,
+    ).dispatchEvent(suite.Event.Click);
+    assert.equal(confirmModal.isOpen(), false);
+    assert.equal(calls.saves.length, suite.Zero);
+    assert.equal(characterModal.hasUnsavedSubformChanges(), true);
+
+    await modalRoot.querySelector(suite.Selector.CharCard).dispatchEvent(suite.Event.Submit);
+    assert.equal(confirmModal.isOpen(), true);
+    await findButtonByText(
+      modalRoot.querySelector(suite.Selector.ConfirmBackdrop),
+      suite.Text.DiscardSubformConfirm,
+    ).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => calls.saves.length === suite.One && !confirmModal.isOpen());
+    assert.equal(characterModal.isOpen(), true);
+    assert.equal(characterModal.hasUnsavedSubformChanges(), false);
+    assert.equal(characterModal.hasUnsavedMainChanges(), false);
+
+    await modalRoot.querySelector(suite.Selector.CharCancel).dispatchEvent(suite.Event.Click);
+    assert.equal(confirmModal.isOpen(), false);
+    assert.equal(characterModal.isOpen(), false);
+
+    saveMode = suite.SaveMode.Reject;
+    characterModal.open({
+      character,
+      campaignId: suite.Ids.CampaignId,
+      mode: suite.Mode.Edit,
+    });
+    const relSection = modalRoot.querySelector(suite.Selector.RelSection);
+    relSection.open = true;
+    await relSection.dispatchEvent(suite.Event.Toggle);
+    await waitUntil(() => modalRoot.querySelector(suite.Selector.RelAdd) !== null);
+    await modalRoot.querySelector(suite.Selector.RelAdd).dispatchEvent(suite.Event.Click);
+    const bondInput = modalRoot.querySelector(suite.Selector.RelBond);
+    bondInput.value = suite.Text.EditedBond;
+    await bondInput.dispatchEvent(suite.Event.Input);
+    await modalRoot.querySelector(suite.Selector.CharCard).dispatchEvent(suite.Event.Submit);
+    assert.equal(confirmModal.isOpen(), true);
+    await findButtonByText(
+      modalRoot.querySelector(suite.Selector.ConfirmBackdrop),
+      suite.Text.DiscardSubformConfirm,
+    ).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => !confirmModal.isOpen() && findInlineAlertByLevel(modalRoot, AlertBanner.Css.IsDanger) !== null);
+    assert.equal(characterModal.isOpen(), true);
+    assert.equal(characterModal.hasUnsavedSubformChanges(), true);
+    assert.equal(
+      findInlineAlertByLevel(modalRoot, AlertBanner.Css.IsDanger).textContent.includes(suite.Text.NetworkError),
+      true,
+    );
+
+    saveMode = suite.SaveMode.Warnings;
+    await modalRoot.querySelector(suite.Selector.CharCard).dispatchEvent(suite.Event.Submit);
+    assert.equal(confirmModal.isOpen(), true);
+    await findButtonByText(
+      modalRoot.querySelector(suite.Selector.ConfirmBackdrop),
+      suite.Text.DiscardSubformConfirm,
+    ).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => calls.saves.length === suite.Three && !confirmModal.isOpen());
+    assert.equal(characterModal.isOpen(), true);
+    assert.equal(characterModal.hasUnsavedSubformChanges(), false);
+    assert.equal(characterModal.hasUnsavedMainChanges(), false);
+  });
+
+  it('guards RelationsSubTab Restructure modal in Running and non-empty Review phases, keeps ConfirmModal stacked on progress ticks, and closes freely on Error or empty Review', async () => {
+    const suite = ModalUnsavedGuardsSuite;
+    const { documentRef } = createFakeDomEnvironment();
+    const drawerHost = documentRef.createElement(suite.Tag.Div);
+    const modalRoot = documentRef.createElement(suite.Tag.Div);
+    const confirmModal = new ConfirmModal({ modalRoot, documentRef });
+    let previewBehavior = suite.PreviewMode.Hang;
+    let emitProgress = null;
+    let activeSignal = null;
+    let resolvePreview = null;
+    let rejectPreview = null;
+    const subTab = new RelationsSubTab({
+      documentRef,
+      modalRoot,
+      callbacks: {
+        onConfirmAction: (confirmConfig) => {
+          confirmModal.open(confirmConfig);
+        },
+        isConfirmOpen: () => confirmModal.isOpen(),
+        onPreviewRelationshipRestructure: async ({ onProgress, signal }) => {
+          emitProgress = onProgress;
+          activeSignal = signal;
+          if (previewBehavior === suite.PreviewMode.Error) {
+            throw new Error(suite.Text.PreviewError);
+          }
+          if (previewBehavior === suite.PreviewMode.Empty) {
+            return { preview: { warnings: [], pairs: [] } };
+          }
+          return new Promise((resolve, reject) => {
+            resolvePreview = resolve;
+            rejectPreview = reject;
+          });
+        },
+      },
+      requestRender: () => {
+        drawerHost.replaceChildren(subTab.build());
+        subTab.renderRestructureModal();
+      },
+    });
+    const relData = {
+      relationships: [
+        {
+          id: suite.Ids.RelOne,
+          code: suite.Ids.RelCodeOne,
+          fromLabel: suite.Text.CharName,
+          toLabel: suite.Text.OtherName,
+          bond: suite.Text.InitialBond,
+          temperature: suite.Text.InitialTemp,
+          visibility: RelationshipsSection.Visibility.Public,
+          pinned: false,
+          facets: [],
+          milestones: [],
+        },
+      ],
+      relationshipsTotal: suite.One,
+      pacts: [],
+      pactsTotal: suite.Zero,
+    };
+    subTab.setCampaign(suite.Ids.CampaignId, null);
+    subTab.setData(relData);
+    drawerHost.replaceChildren(subTab.build());
+
+    const firstPreviewClick = drawerHost.querySelector(suite.Selector.RestructurePreviewBtn).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => modalRoot.querySelector(suite.Selector.RestructureBackdrop) !== null);
+    const runningBackdrop = modalRoot.querySelector(suite.Selector.RestructureBackdrop);
+    await runningBackdrop.dispatchEvent(suite.Event.Click, { target: runningBackdrop });
+    assert.equal(confirmModal.isOpen(), false);
+    assert.notEqual(modalRoot.querySelector(suite.Selector.RestructureBackdrop), null);
+
+    assert.equal(subTab.handleEscape(), true);
+    assert.equal(confirmModal.isOpen(), true);
+    assert.equal(modalRoot.children.length, suite.Two);
+    assert.equal(modalRoot.querySelector(suite.Selector.ConfirmTitle).textContent, suite.Text.RestructureDiscardTitle);
+    assert.equal(subTab.handleEscape(), true);
+    assert.equal(confirmModal.isOpen(), true);
+
+    emitProgress({ message: suite.Text.ProgressTwo, completedPairs: suite.One, totalPairs: suite.Two });
+    assert.equal(confirmModal.isOpen(), true);
+    assert.equal(modalRoot.children.length, suite.Two);
+    assert.equal(modalRoot.children[suite.One], modalRoot.querySelector(suite.Selector.ConfirmBackdrop));
+    assert.equal(
+      modalRoot.querySelector(suite.Selector.RestructureProgressLabel).textContent,
+      suite.Text.ProgressTwo,
+    );
+
+    await findButtonByText(
+      modalRoot.querySelector(suite.Selector.ConfirmBackdrop),
+      suite.Text.CancelLabel,
+    ).dispatchEvent(suite.Event.Click);
+    assert.equal(confirmModal.isOpen(), false);
+    assert.equal(activeSignal.aborted, false);
+
+    await modalRoot.querySelector(suite.Selector.RestructureCloseBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(confirmModal.isOpen(), true);
+    await findButtonByText(
+      modalRoot.querySelector(suite.Selector.ConfirmBackdrop),
+      suite.Text.DiscardConfirm,
+    ).dispatchEvent(suite.Event.Click);
+    assert.equal(activeSignal.aborted, true);
+    assert.equal(modalRoot.querySelector(suite.Selector.RestructureBackdrop), null);
+    assert.equal(modalRoot.children.length, suite.Zero);
+    rejectPreview(new Error(suite.Text.PreviewError));
+    await firstPreviewClick;
+
+    const secondPreviewClick = drawerHost.querySelector(suite.Selector.RestructurePreviewBtn).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => modalRoot.querySelector(suite.Selector.RestructureBackdrop) !== null);
+    resolvePreview({
+      preview: {
+        warnings: [],
+        pairs: [
+          {
+            code: suite.Ids.RelCodeOne,
+            fromLabel: suite.Text.CharName,
+            toLabel: suite.Text.OtherName,
+            currentBond: suite.Text.InitialBond,
+            skip: false,
+            bond: suite.Text.InitialBond,
+            temperature: suite.Text.InitialTemp,
+            facets: [],
+            milestones: [],
+          },
+        ],
+      },
+    });
+    await secondPreviewClick;
+    await waitUntil(() => modalRoot.querySelector(suite.Selector.RestructureBondOne) !== null);
+    const reviewBackdrop = modalRoot.querySelector(suite.Selector.RestructureBackdrop);
+    await reviewBackdrop.dispatchEvent(suite.Event.Click, { target: reviewBackdrop });
+    assert.equal(confirmModal.isOpen(), false);
+    assert.notEqual(modalRoot.querySelector(suite.Selector.RestructureBackdrop), null);
+
+    const reviewBond = modalRoot.querySelector(suite.Selector.RestructureBondOne);
+    reviewBond.value = suite.Text.EditedBond;
+    await reviewBond.dispatchEvent(suite.Event.Input);
+    await modalRoot.querySelector(suite.Selector.RestructureCancelBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(confirmModal.isOpen(), true);
+    await findButtonByText(
+      modalRoot.querySelector(suite.Selector.ConfirmBackdrop),
+      suite.Text.CancelLabel,
+    ).dispatchEvent(suite.Event.Click);
+    assert.equal(confirmModal.isOpen(), false);
+    assert.equal(modalRoot.querySelector(suite.Selector.RestructureBondOne).value, suite.Text.EditedBond);
+
+    subTab.setCampaign(suite.Ids.OtherCampaignId, null);
+    assert.equal(modalRoot.querySelector(suite.Selector.RestructureBackdrop), null);
+    subTab.setData(relData);
+    drawerHost.replaceChildren(subTab.build());
+
+    previewBehavior = suite.PreviewMode.Hang;
+    const racePreviewClick = drawerHost.querySelector(suite.Selector.RestructurePreviewBtn).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => modalRoot.querySelector(suite.Selector.RestructureBackdrop) !== null);
+    assert.equal(subTab.handleEscape(), true);
+    assert.equal(confirmModal.isOpen(), true);
+    resolvePreview({
+      preview: {
+        warnings: [],
+        pairs: [
+          {
+            code: suite.Ids.RelCodeOne,
+            fromLabel: suite.Text.CharName,
+            toLabel: suite.Text.OtherName,
+            currentBond: suite.Text.InitialBond,
+            skip: false,
+            bond: suite.Text.InitialBond,
+            temperature: suite.Text.InitialTemp,
+            facets: [],
+            milestones: [],
+          },
+        ],
+      },
+    });
+    await racePreviewClick;
+    await waitUntil(() => modalRoot.querySelector(suite.Selector.RestructureBondOne) !== null);
+    await findButtonByText(
+      modalRoot.querySelector(suite.Selector.ConfirmBackdrop),
+      suite.Text.DiscardConfirm,
+    ).dispatchEvent(suite.Event.Click);
+    assert.equal(confirmModal.isOpen(), false);
+    assert.notEqual(modalRoot.querySelector(suite.Selector.RestructureBackdrop), null);
+    assert.notEqual(modalRoot.querySelector(suite.Selector.RestructureBondOne), null);
+
+    subTab.setCampaign(suite.Ids.CampaignId, null);
+    assert.equal(modalRoot.querySelector(suite.Selector.RestructureBackdrop), null);
+    subTab.setData(relData);
+    drawerHost.replaceChildren(subTab.build());
+
+    previewBehavior = suite.PreviewMode.Error;
+    await drawerHost.querySelector(suite.Selector.RestructurePreviewBtn).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => findInlineAlertByLevel(modalRoot, AlertBanner.Css.IsDanger) !== null);
+    assert.equal(subTab.handleEscape(), true);
+    assert.equal(confirmModal.isOpen(), false);
+    assert.equal(modalRoot.querySelector(suite.Selector.RestructureBackdrop), null);
+
+    previewBehavior = suite.PreviewMode.Empty;
+    await drawerHost.querySelector(suite.Selector.RestructurePreviewBtn).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => modalRoot.querySelector(suite.Selector.RestructureBackdrop) !== null);
+    const emptyBackdrop = modalRoot.querySelector(suite.Selector.RestructureBackdrop);
+    await emptyBackdrop.dispatchEvent(suite.Event.Click, { target: emptyBackdrop });
+    assert.equal(confirmModal.isOpen(), false);
+    assert.equal(modalRoot.querySelector(suite.Selector.RestructureBackdrop), null);
+  });
+
+  it('isolates Escape to stacked ConfirmModal over InspectorDrawer and AvatarEditorModal', async () => {
+    const suite = ModalUnsavedGuardsSuite;
+    const { documentRef } = createFakeDomEnvironment();
+    const modalRoot = documentRef.createElement(suite.Tag.Div);
+    const drawerEl = documentRef.createElement(suite.Tag.Div);
+    const drawerBackdrop = documentRef.createElement(suite.Tag.Div);
+    const confirmModal = new ConfirmModal({ modalRoot, documentRef });
+    const drawer = new InspectorDrawer({
+      drawerElement: drawerEl,
+      backdropElement: drawerBackdrop,
+      modalRoot,
+      documentRef,
+      callbacks: {
+        isConfirmOpen: () => confirmModal.isOpen(),
+      },
+    });
+    const avatarModal = new AvatarEditorModal({
+      modalRoot,
+      documentRef,
+      onSaveAvatar: async () => ({}),
+      onDeleteAvatar: async () => ({}),
+      onGenerateAvatar: async () => ({}),
+      onRequestConfirm: (confirmConfig) => {
+        confirmModal.open(confirmConfig);
+      },
+      isConfirmOpen: () => confirmModal.isOpen(),
+    });
+
+    drawer.setOpen(true);
+    avatarModal.open({
+      campaign: { id: suite.Ids.CampaignId, title: suite.Text.CampaignTitle },
+      character: buildGuardCharacterFixture(),
+    });
+    confirmModal.open({
+      title: suite.Text.DiscardTitle,
+      message: suite.Text.ProgressOne,
+      confirmLabel: suite.Text.DiscardConfirm,
+      onConfirm: () => {},
+    });
+    assert.equal(modalRoot.children.length, suite.Two);
+
+    await documentRef.dispatchKeydown(suite.Key.Escape);
+    assert.equal(confirmModal.isOpen(), false);
+    assert.equal(drawer.isOpen(), true);
+    assert.notEqual(modalRoot.querySelector(suite.Selector.AvatarCard), null);
+
+    await documentRef.dispatchKeydown(suite.Key.Escape);
+    assert.equal(modalRoot.querySelector(suite.Selector.AvatarCard), null);
+  });
+
+  it('keeps InspectorDrawer open when Escape hits a dirty CharacterModal or AvatarEditorModal before ConfirmModal opens', async () => {
+    const suite = ModalUnsavedGuardsSuite;
+    const { documentRef } = createFakeDomEnvironment();
+    const modalRoot = documentRef.createElement(suite.Tag.Div);
+    const drawerEl = documentRef.createElement(suite.Tag.Div);
+    const drawerBackdrop = documentRef.createElement(suite.Tag.Div);
+    const { characterModal, confirmModal } = createCharacterGuardHarness({ documentRef, modalRoot });
+    const avatarModal = new AvatarEditorModal({
+      modalRoot,
+      documentRef,
+      onSaveAvatar: async () => ({}),
+      onDeleteAvatar: async () => ({}),
+      onGenerateAvatar: async () => ({}),
+      onRequestConfirm: (confirmConfig) => {
+        confirmModal.open(confirmConfig);
+      },
+      isConfirmOpen: () => confirmModal.isOpen(),
+    });
+    const drawer = new InspectorDrawer({
+      drawerElement: drawerEl,
+      backdropElement: drawerBackdrop,
+      modalRoot,
+      documentRef,
+      callbacks: {
+        isConfirmOpen: () => confirmModal.isOpen(),
+        isBlockingModalOpen: () => characterModal.isOpen() || avatarModal.isOpen(),
+      },
+    });
+
+    drawer.setOpen(true);
+    characterModal.open({
+      character: buildGuardCharacterFixture(),
+      campaignId: suite.Ids.CampaignId,
+      mode: suite.Mode.Edit,
+    });
+    const nameInput = modalRoot.querySelector(suite.Selector.CharNameInput);
+    nameInput.value = suite.Text.EditedName;
+    await nameInput.dispatchEvent(suite.Event.Input);
+    assert.equal(confirmModal.isOpen(), false);
+
+    await documentRef.dispatchKeydown(suite.Key.Escape);
+    assert.equal(drawer.isOpen(), true);
+    assert.equal(characterModal.isOpen(), true);
+    assert.equal(confirmModal.isOpen(), true);
+
+    await documentRef.dispatchKeydown(suite.Key.Escape);
+    assert.equal(confirmModal.isOpen(), false);
+    assert.equal(drawer.isOpen(), true);
+    assert.equal(characterModal.isOpen(), true);
+    characterModal.close();
+
+    avatarModal.open({
+      campaign: { id: suite.Ids.CampaignId, title: suite.Text.CampaignTitle },
+      character: buildGuardCharacterFixture(),
+    });
+    assert.equal(confirmModal.isOpen(), false);
+    await documentRef.dispatchKeydown(suite.Key.Escape);
+    assert.equal(drawer.isOpen(), true);
+    assert.equal(avatarModal.isOpen(), false);
+  });
+
+  it('closes stacked ConfirmModal when WorldsApp.selectCampaign switches away from an active Restructure modal', async () => {
+    const suite = ModalUnsavedGuardsSuite;
+    const relPayload = {
+      relationships: [
+        {
+          id: suite.Ids.RelOne,
+          code: suite.Ids.RelCodeOne,
+          fromLabel: suite.Text.CharName,
+          toLabel: suite.Text.OtherName,
+          bond: suite.Text.InitialBond,
+          temperature: suite.Text.InitialTemp,
+          visibility: RelationshipsSection.Visibility.Public,
+          pinned: false,
+          facets: [],
+          milestones: [],
+        },
+      ],
+      relationshipsTotal: suite.One,
+      pacts: [],
+      pactsTotal: suite.Zero,
+      page: suite.One,
+      pactPage: suite.One,
+      pageSize: suite.Two,
+    };
+    const { app, shell, documentRef } = createBrowserHarness({
+      secondCampaign: true,
+      routeOverride: (record) => {
+        const routeKey = `${record.method} ${record.path}`;
+        if (routeKey === suite.Route.CampOneRelations) {
+          return { status: HarnessDefaults.OkStatus, body: relPayload };
+        }
+        if (routeKey === suite.Route.CampOneRestructurePreview) {
+          return new Promise(() => {});
+        }
+        return null;
+      },
+    });
+    await app.init();
+    await shell.querySelector(suite.Selector.DrawerToggle).dispatchEvent(suite.Event.Click);
+    await shell.querySelector(suite.Selector.DrawerTabBook).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => (
+      shell.querySelectorAll(suite.Tag.Button)
+        .find((button) => button.textContent.startsWith(suite.Text.RelationsPillPrefix)) !== undefined
+    ));
+    const relationsPill = shell.querySelectorAll(suite.Tag.Button)
+      .find((button) => button.textContent.startsWith(suite.Text.RelationsPillPrefix));
+    await relationsPill.dispatchEvent(suite.Event.Click);
+    await waitUntil(() => shell.querySelector(suite.Selector.RestructurePreviewBtn) !== null);
+
+    const previewClick = shell.querySelector(suite.Selector.RestructurePreviewBtn).dispatchEvent(suite.Event.Click);
+    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
+    await waitUntil(() => modalRoot.querySelector(suite.Selector.RestructureBackdrop) !== null);
+    await documentRef.dispatchKeydown(suite.Key.Escape);
+    await waitUntil(() => modalRoot.querySelector(suite.Selector.ConfirmBackdrop) !== null);
+    assert.equal(modalRoot.children.length, suite.Two);
+
+    await app.selectCampaign(suite.Ids.AppCampaignTwo);
+    assert.equal(modalRoot.querySelector(suite.Selector.ConfirmBackdrop), null);
+    assert.equal(modalRoot.querySelector(suite.Selector.RestructureBackdrop), null);
+    assert.equal(modalRoot.children.length, suite.Zero);
+    void previewClick;
+  });
+
+  it('mounts and unmounts InspectorDrawer migration modal via ModalLayer without wiping a stacked ConfirmModal', async () => {
+    const suite = ModalUnsavedGuardsSuite;
+    const { documentRef } = createFakeDomEnvironment();
+    const drawerEl = documentRef.createElement(suite.Tag.Div);
+    const drawerBackdrop = documentRef.createElement(suite.Tag.Div);
+    const modalRoot = documentRef.createElement(suite.Tag.Div);
+    const confirmModal = new ConfirmModal({ modalRoot, documentRef });
+    const drawer = new InspectorDrawer({
+      drawerElement: drawerEl,
+      backdropElement: drawerBackdrop,
+      modalRoot,
+      documentRef,
+      callbacks: {
+        isConfirmOpen: () => confirmModal.isOpen(),
+        onPreviewWorldStateMigration: async () => new Promise(() => {}),
+      },
+    });
+    drawer.setCampaign({
+      id: suite.Ids.CampaignId,
+      title: suite.Text.CampaignTitle,
+      campaignType: CampaignType.Ensemble,
+      worldStateMigratedAt: null,
+      sceneState: { presentIds: [], remoteIds: [] },
+    });
+    drawer.setTab(suite.Section.TabMemory);
+    drawer.setMemoryPage({
+      section: suite.Section.Subjects,
+      items: [],
+      total: suite.Zero,
+      nextCursor: null,
+      worldStateMigratedAt: null,
+      legacyWorldStateCount: suite.One,
+      legacyWorldStateCounts: { belongingCount: suite.One, relationCount: suite.Zero, total: suite.One },
+      counts: {
+        subjects: suite.Zero,
+        facts: suite.Zero,
+        relations: suite.Zero,
+        threads: suite.Zero,
+        rulings: suite.Zero,
+      },
+    });
+
+    const previewClick = drawerEl.querySelector(suite.Selector.MigrationPreviewBtn).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => modalRoot.querySelector(suite.Selector.MigrationBackdrop) !== null);
+    confirmModal.open({
+      title: suite.Text.DiscardTitle,
+      message: suite.Text.ProgressOne,
+      confirmLabel: suite.Text.DiscardConfirm,
+      onConfirm: () => {},
+    });
+    assert.equal(confirmModal.isOpen(), true);
+    assert.equal(modalRoot.children.length, suite.Two);
+
+    const migrationBackdrop = modalRoot.querySelector(suite.Selector.MigrationBackdrop);
+    await migrationBackdrop.dispatchEvent(suite.Event.Click, { target: migrationBackdrop });
+    assert.equal(confirmModal.isOpen(), true);
+    assert.notEqual(modalRoot.querySelector(suite.Selector.MigrationBackdrop), null);
+
+    await modalRoot.querySelector(suite.Selector.MigrationCloseBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(modalRoot.querySelector(suite.Selector.MigrationBackdrop), null);
+    assert.equal(confirmModal.isOpen(), true);
+    assert.notEqual(modalRoot.querySelector(suite.Selector.ConfirmBackdrop), null);
+    assert.equal(modalRoot.children.length, suite.One);
+    void previewClick;
   });
 });

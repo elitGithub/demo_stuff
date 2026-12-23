@@ -4,6 +4,7 @@ import { ErrorText } from './ErrorText.mjs';
 import { FocusKeeper } from './FocusKeeper.mjs';
 import { GlossaryTab } from './GlossaryTab.mjs';
 import { LorebookSection } from './LorebookSection.mjs';
+import { ModalLayer } from './ModalLayer.mjs';
 import { ModelCatalogView } from './ModelCatalogView.mjs';
 import { RelationshipsSection } from './RelationshipsSection.mjs';
 
@@ -330,6 +331,13 @@ export class CharacterModal {
     Cancel: 'Cancel',
     Save: 'Save',
     Saving: 'Saving...',
+    DiscardTitle: 'Discard unsaved changes?',
+    DiscardMessage: 'You have unsaved changes in this character form. Discard them?',
+    DiscardConfirm: 'Discard',
+    DiscardBusy: 'Discarding...',
+    DiscardSubformTitle: 'Discard open draft?',
+    DiscardSubformMessage: 'An inline Lorebook or Relationship form has unsaved edits. Save the character and discard those edits?',
+    DiscardSubformConfirm: 'Save & discard',
     AppearanceTitle: 'Appearance',
     VoiceTitle: 'Voice & Speech',
     SpeechExamplesTitle: 'Speech examples',
@@ -475,6 +483,8 @@ export class CharacterModal {
     OnSetPresence: 'onSetPresence must be a function or null.',
     OnSaveToLibrary: 'onSaveToLibrary must be a function or null.',
     OnOpenLibrary: 'onOpenLibrary must be a function or null.',
+    OnConfirmAction: 'onConfirmAction must be a function or null.',
+    IsConfirmOpen: 'isConfirmOpen must be a function or null.',
   });
 
   static #ValidAvatarTokens = new Set(CharacterModal.#AvatarTokens.map((entry) => entry.value));
@@ -486,6 +496,8 @@ export class CharacterModal {
   #onEntriesChanged;
   #onRelationshipsChanged;
   #onConfirmDelete;
+  #onConfirmAction;
+  #isConfirmOpen;
   #avatarUrlBuilder;
   #onChangeAvatar;
   #onSetPresence;
@@ -495,12 +507,13 @@ export class CharacterModal {
   #relationships = null;
   #state = null;
   #keyHandler = null;
+  #backdropElement = null;
   #firstWarningElement = null;
   #viewLoreSeq = 0;
   #saveLibrarySeq = 0;
 
   /**
-   * @param {{modalRoot: HTMLElement, documentRef?: Document | null, onSave: (payload: Record<string, unknown>, existingCharacter: object | null) => Promise<object | void>, api: object, onEntriesChanged?: (() => void) | null, onRelationshipsChanged?: (() => void) | null, onConfirmDelete?: ((config: {title: string, message: string, confirmLabel: string, onConfirm: () => Promise<void> | void}) => void) | null, avatarUrlBuilder?: ((characterId: string, updatedAt: string | null) => string) | null, onChangeAvatar?: ((character: object, triggerElement: HTMLElement) => void) | null, onSetPresence?: ((characterId: string, mode: string) => Promise<void>) | null, onSaveToLibrary?: ((character: object, payload: {label: string}) => Promise<object | null>) | null, onOpenLibrary?: ((options: {tab: string, characterTemplateId: string | null}) => void) | null}} [options]
+   * @param {{modalRoot: HTMLElement, documentRef?: Document | null, onSave: (payload: Record<string, unknown>, existingCharacter: object | null) => Promise<object | void>, api: object, onEntriesChanged?: (() => void) | null, onRelationshipsChanged?: (() => void) | null, onConfirmDelete?: ((config: {title: string, message: string, confirmLabel: string, onConfirm: () => Promise<void> | void}) => void) | null, onConfirmAction?: ((config: {title: string, message: string, confirmLabel: string, busyLabel: string, onConfirm: () => Promise<void> | void}) => void) | null, isConfirmOpen?: (() => boolean) | null, avatarUrlBuilder?: ((characterId: string, updatedAt: string | null) => string) | null, onChangeAvatar?: ((character: object, triggerElement: HTMLElement) => void) | null, onSetPresence?: ((characterId: string, mode: string) => Promise<void>) | null, onSaveToLibrary?: ((character: object, payload: {label: string}) => Promise<object | null>) | null, onOpenLibrary?: ((options: {tab: string, characterTemplateId: string | null}) => void) | null}} [options]
    * @throws {TypeError}
    */
   constructor(options = {}) {
@@ -515,6 +528,8 @@ export class CharacterModal {
       onEntriesChanged = null,
       onRelationshipsChanged = null,
       onConfirmDelete = null,
+      onConfirmAction = null,
+      isConfirmOpen = null,
       avatarUrlBuilder = null,
       onChangeAvatar = null,
       onSetPresence = null,
@@ -545,6 +560,12 @@ export class CharacterModal {
     if (onOpenLibrary !== null && typeof onOpenLibrary !== CharacterModal.#Type.Function) {
       throw new TypeError(CharacterModal.#Error.OnOpenLibrary);
     }
+    if (onConfirmAction !== null && typeof onConfirmAction !== CharacterModal.#Type.Function) {
+      throw new TypeError(CharacterModal.#Error.OnConfirmAction);
+    }
+    if (isConfirmOpen !== null && typeof isConfirmOpen !== CharacterModal.#Type.Function) {
+      throw new TypeError(CharacterModal.#Error.IsConfirmOpen);
+    }
     this.#modalRoot = modalRoot;
     this.#documentRef = documentRef ?? (typeof document !== CharacterModal.#Type.Undefined ? document : null);
     this.#onSave = onSave;
@@ -554,6 +575,8 @@ export class CharacterModal {
       ? onRelationshipsChanged
       : null;
     this.#onConfirmDelete = typeof onConfirmDelete === CharacterModal.#Type.Function ? onConfirmDelete : null;
+    this.#onConfirmAction = onConfirmAction;
+    this.#isConfirmOpen = isConfirmOpen ?? (() => false);
     this.#avatarUrlBuilder = avatarUrlBuilder;
     this.#onChangeAvatar = onChangeAvatar;
     this.#onSetPresence = onSetPresence;
@@ -576,6 +599,36 @@ export class CharacterModal {
    */
   isOpen() {
     return this.#state !== null;
+  }
+
+  /**
+   * @returns {boolean}
+   * @throws {TypeError}
+   */
+  hasUnsavedMainChanges() {
+    return (
+      this.#state !== null &&
+      this.#state.mode === CharacterModal.#Mode.Edit &&
+      CharacterModal.#serializeValues(this.#state.values) !== this.#state.initialValuesSnapshot
+    );
+  }
+
+  /**
+   * @returns {boolean}
+   */
+  hasUnsavedSubformChanges() {
+    return (
+      (this.#lorebook !== null && this.#lorebook.hasUnsavedChanges()) ||
+      (this.#relationships !== null && this.#relationships.hasUnsavedChanges())
+    );
+  }
+
+  /**
+   * @returns {boolean}
+   * @throws {TypeError}
+   */
+  hasUnsavedChanges() {
+    return this.hasUnsavedMainChanges() || this.hasUnsavedSubformChanges();
   }
 
   /**
@@ -624,6 +677,7 @@ export class CharacterModal {
       ? triggerElement.id.trim()
       : null;
 
+    const initialValues = CharacterModal.#buildValues(normalizedCharacter, bookHints);
     this.#state = {
       character: normalizedCharacter,
       campaignId,
@@ -650,7 +704,8 @@ export class CharacterModal {
       slugManuallyEdited: hasCharacter,
       openViewSections: new Set(),
       openEditSections: new Set([CharacterModal.#BasicsSectionKey]),
-      values: CharacterModal.#buildValues(normalizedCharacter, bookHints),
+      values: initialValues,
+      initialValuesSnapshot: CharacterModal.#serializeValues(initialValues),
       busy: false,
       presenceBusy: false,
       presenceError: CharacterModal.#Copy.Empty,
@@ -678,9 +733,14 @@ export class CharacterModal {
 
     if (this.#documentRef !== null && typeof this.#documentRef.addEventListener === CharacterModal.#Type.Function) {
       this.#keyHandler = (event) => {
-        if (event.key === CharacterModal.#Event.Escape && this.#state !== null && !this.#isBusy()) {
-          event.preventDefault();
-          this.close();
+        if (event.key === CharacterModal.#Event.Escape) {
+          if (this.#isConfirmOpen()) {
+            return;
+          }
+          if (this.#state !== null && !this.#isBusy()) {
+            event.preventDefault();
+            this.#requestDismiss({ returnToView: false });
+          }
         }
       };
       this.#documentRef.addEventListener(CharacterModal.#Event.Keydown, this.#keyHandler);
@@ -794,7 +854,8 @@ export class CharacterModal {
     this.#lorebook = null;
     this.#relationships = null;
     this.#firstWarningElement = null;
-    this.#modalRoot.replaceChildren();
+    ModalLayer.unmount(this.#modalRoot, this.#backdropElement);
+    this.#backdropElement = null;
     if (restoreFocus) {
       if (
         previousTrigger !== null &&
@@ -858,6 +919,65 @@ export class CharacterModal {
    */
   #isBusy() {
     return this.#state !== null && (this.#state.busy || this.#state.presenceBusy || this.#state.saveLibraryBusy);
+  }
+
+  /**
+   * @param {{returnToView?: boolean}} [options]
+   * @returns {void}
+   * @throws {TypeError}
+   */
+  #requestDismiss({ returnToView = false } = {}) {
+    if (this.#state === null || this.#isBusy()) {
+      return;
+    }
+    const performDismiss = () => {
+      if (this.#state === null) {
+        return;
+      }
+      if (returnToView && this.#state.openedInView && this.#state.character !== null) {
+        this.#returnToView(null);
+      } else {
+        this.close();
+      }
+    };
+    if (!this.hasUnsavedChanges() || this.#onConfirmAction === null) {
+      performDismiss();
+      return;
+    }
+    this.#onConfirmAction({
+      title: CharacterModal.#Copy.DiscardTitle,
+      message: CharacterModal.#Copy.DiscardMessage,
+      confirmLabel: CharacterModal.#Copy.DiscardConfirm,
+      busyLabel: CharacterModal.#Copy.DiscardBusy,
+      onConfirm: performDismiss,
+    });
+  }
+
+  /**
+   * @param {{name: string, slug: string, aliasesText: string, knowledgeDomainsText: string, knownGlossaryIds: ReadonlyArray<string>, knownHiddenFeatureCharacterIds: ReadonlyArray<string>, tier: string, isPlayer: boolean, modelOverride: string, card: Record<string, string>, speechExamples: ReadonlyArray<string>, hiddenFeaturesKnownBy: ReadonlyArray<string>, avatarToken: string, avatarInitials: string}} values
+   * @returns {string}
+   * @throws {TypeError}
+   */
+  static #serializeValues(values) {
+    const sortedCardEntries = Object.keys(values.card)
+      .sort()
+      .map((fieldName) => [fieldName, values.card[fieldName]]);
+    return JSON.stringify({
+      name: values.name,
+      slug: values.slug,
+      aliasesText: values.aliasesText,
+      knowledgeDomainsText: values.knowledgeDomainsText,
+      knownGlossaryIds: [...values.knownGlossaryIds].sort(),
+      knownHiddenFeatureCharacterIds: [...values.knownHiddenFeatureCharacterIds].sort(),
+      tier: values.tier,
+      isPlayer: values.isPlayer,
+      modelOverride: values.modelOverride,
+      card: Object.fromEntries(sortedCardEntries),
+      speechExamples: [...values.speechExamples],
+      hiddenFeaturesKnownBy: [...values.hiddenFeaturesKnownBy].sort(),
+      avatarToken: values.avatarToken,
+      avatarInitials: values.avatarInitials,
+    });
   }
 
   /**
@@ -1045,6 +1165,7 @@ export class CharacterModal {
       state.character = CharacterModal.#mergeCharacter(state.character, nextCharacter);
     }
     state.values = CharacterModal.#buildValues(state.character);
+    state.initialValuesSnapshot = CharacterModal.#serializeValues(state.values);
     state.slugManuallyEdited = true;
     state.busy = false;
     state.errorMessage = CharacterModal.#Copy.Empty;
@@ -1099,10 +1220,11 @@ export class CharacterModal {
 
     const backdrop = this.#documentRef.createElement(CharacterModal.#Tag.Div);
     backdrop.className = CharacterModal.#Css.Backdrop;
-    backdrop.addEventListener(CharacterModal.#Event.Click, (event) => {
-      if (event.target === backdrop && !this.#isBusy()) {
+    ModalLayer.bindBackdropDismiss(backdrop, {
+      shouldDismiss: () => !this.#isBusy() && !this.hasUnsavedChanges() && !this.#isConfirmOpen(),
+      onDismiss: () => {
         this.close();
-      }
+      },
     });
 
     const card = this.#documentRef.createElement(
@@ -1235,9 +1357,7 @@ export class CharacterModal {
       compact: true,
       disabled: this.#isBusy(),
       onClick: () => {
-        if (!this.#isBusy()) {
-          this.close();
-        }
+        this.#requestDismiss({ returnToView: false });
       },
     });
     header.append(headerMain, closeButton);
@@ -1265,6 +1385,7 @@ export class CharacterModal {
           state.mode = CharacterModal.#Mode.Edit;
           state.openEditSections.add(CharacterModal.#BasicsSectionKey);
           state.values = CharacterModal.#buildValues(state.character);
+          state.initialValuesSnapshot = CharacterModal.#serializeValues(state.values);
           state.slugManuallyEdited = true;
           state.errorMessage = CharacterModal.#Copy.Empty;
           state.warnings = [];
@@ -1828,7 +1949,7 @@ export class CharacterModal {
 
       card.append(header, body);
       backdrop.append(card);
-      this.#modalRoot.replaceChildren(backdrop);
+      this.#backdropElement = ModalLayer.mount(this.#modalRoot, this.#backdropElement, backdrop);
       if (focusInitial && !this.#isBusy() && typeof closeButton.focus === CharacterModal.#Type.Function) {
         closeButton.focus();
       }
@@ -2499,14 +2620,7 @@ export class CharacterModal {
       variant: CharacterModal.#Variant.Secondary,
       disabled: state.busy,
       onClick: () => {
-        if (state.busy) {
-          return;
-        }
-        if (state.openedInView && state.character !== null) {
-          this.#returnToView(null);
-        } else {
-          this.close();
-        }
+        this.#requestDismiss({ returnToView: true });
       },
     });
 
@@ -2596,75 +2710,113 @@ export class CharacterModal {
         payload.avatarInitials = trimmedInitials.slice(CharacterModal.#Numbers.Zero, CharacterModal.#Numbers.Four);
       }
 
-      state.busy = true;
-      state.errorMessage = CharacterModal.#Copy.Empty;
-      state.warnings = [];
-      this.#keepRender();
-      try {
-        const savedCharacter = await this.#onSave(payload, state.character);
-        if (this.#state !== state) {
-          return;
-        }
-        const saveWarnings = Array.isArray(savedCharacter?.warnings) ? savedCharacter.warnings : [];
-        if (saveWarnings.length === CharacterModal.#Numbers.Zero) {
-          if (state.openedInView && savedCharacter !== null && typeof savedCharacter === CharacterModal.#Type.Object) {
-            this.#returnToView(savedCharacter);
-          } else {
-            this.close();
-          }
-          return;
-        }
-        const lorebookElement = this.#modalRoot.querySelector(
-          `#${CharacterModal.#SectionIdPrefix}${CharacterModal.#LorebookSectionKey}`,
-        );
-        const wasLorebookOpen = lorebookElement !== null && lorebookElement.open === true;
-        const keepsLorebook = this.#lorebook !== null &&
-          state.character !== null &&
-          state.character.id === savedCharacter.id &&
-          savedCharacter.isPlayer !== true;
-        const mergedSaved = CharacterModal.#mergeCharacter(state.character, savedCharacter);
-        state.character = mergedSaved;
-        state.values = CharacterModal.#buildValues(mergedSaved);
-        state.slugManuallyEdited = true;
-        state.warnings = saveWarnings;
-        state.busy = false;
-        if (!keepsLorebook) {
-          this.#lorebook = this.#createLorebook(mergedSaved, { isOpen: wasLorebookOpen });
-        }
-        const relElement = this.#modalRoot.querySelector(
-          `#${CharacterModal.#SectionIdPrefix}${CharacterModal.#RelationshipsSectionKey}`,
-        );
-        const wasRelOpen = relElement !== null && relElement.open === true;
-        const keepsRel = this.#relationships !== null &&
-          state.character !== null &&
-          state.character.id === savedCharacter.id &&
-          savedCharacter.isPlayer !== true;
-        if (!keepsRel) {
-          this.#relationships = this.#createRelationships(mergedSaved, { isOpen: wasRelOpen });
-        }
-        this.#render({ focusInitial: false });
-        FocusKeeper.reveal(this.#firstWarningElement);
-        if (wasLorebookOpen && this.#lorebook !== null) {
-          this.#lorebook.load();
-        }
-        if (wasRelOpen && this.#relationships !== null) {
-          void this.#relationships.load();
-        }
-      } catch (saveError) {
-        if (this.#state === state) {
-          state.busy = false;
-          state.errorMessage = ErrorText.of(saveError);
-          this.#keepRender();
-        }
+      if (this.hasUnsavedSubformChanges() && this.#onConfirmAction !== null) {
+        this.#onConfirmAction({
+          title: CharacterModal.#Copy.DiscardSubformTitle,
+          message: CharacterModal.#Copy.DiscardSubformMessage,
+          confirmLabel: CharacterModal.#Copy.DiscardSubformConfirm,
+          busyLabel: CharacterModal.#Copy.Saving,
+          onConfirm: async () => {
+            if (this.#state !== state) {
+              return;
+            }
+            await this.#submitCharacterSave(state, payload, { discardSubforms: true });
+          },
+        });
+        return;
       }
+      await this.#submitCharacterSave(state, payload);
     });
 
     card.append(header, body, footer);
     backdrop.append(card);
-    this.#modalRoot.replaceChildren(backdrop);
+    this.#backdropElement = ModalLayer.mount(this.#modalRoot, this.#backdropElement, backdrop);
 
     if (focusInitial && !state.busy && typeof nameInput.focus === CharacterModal.#Type.Function) {
       nameInput.focus();
+    }
+  }
+
+  /**
+   * @param {object} state
+   * @param {Record<string, unknown>} payload
+   * @param {{discardSubforms?: boolean}} [options]
+   * @returns {Promise<void>}
+   * @throws {TypeError}
+   */
+  async #submitCharacterSave(state, payload, { discardSubforms = false } = {}) {
+    if (state.busy) {
+      return;
+    }
+    state.busy = true;
+    state.errorMessage = CharacterModal.#Copy.Empty;
+    state.warnings = [];
+    this.#keepRender();
+    try {
+      const savedCharacter = await this.#onSave(payload, state.character);
+      if (this.#state !== state) {
+        return;
+      }
+      if (discardSubforms) {
+        if (this.#lorebook !== null) {
+          this.#lorebook.discardDraft();
+        }
+        if (this.#relationships !== null) {
+          this.#relationships.discardDraft();
+        }
+      }
+      const saveWarnings = Array.isArray(savedCharacter?.warnings) ? savedCharacter.warnings : [];
+      if (saveWarnings.length === CharacterModal.#Numbers.Zero) {
+        if (state.openedInView && savedCharacter !== null && typeof savedCharacter === CharacterModal.#Type.Object) {
+          this.#returnToView(savedCharacter);
+        } else {
+          this.close();
+        }
+        return;
+      }
+      const lorebookElement = this.#modalRoot.querySelector(
+        `#${CharacterModal.#SectionIdPrefix}${CharacterModal.#LorebookSectionKey}`,
+      );
+      const wasLorebookOpen = lorebookElement !== null && lorebookElement.open === true;
+      const keepsLorebook = this.#lorebook !== null &&
+        state.character !== null &&
+        state.character.id === savedCharacter.id &&
+        savedCharacter.isPlayer !== true;
+      const mergedSaved = CharacterModal.#mergeCharacter(state.character, savedCharacter);
+      state.character = mergedSaved;
+      state.values = CharacterModal.#buildValues(mergedSaved);
+      state.initialValuesSnapshot = CharacterModal.#serializeValues(state.values);
+      state.slugManuallyEdited = true;
+      state.warnings = saveWarnings;
+      state.busy = false;
+      if (!keepsLorebook) {
+        this.#lorebook = this.#createLorebook(mergedSaved, { isOpen: wasLorebookOpen });
+      }
+      const relElement = this.#modalRoot.querySelector(
+        `#${CharacterModal.#SectionIdPrefix}${CharacterModal.#RelationshipsSectionKey}`,
+      );
+      const wasRelOpen = relElement !== null && relElement.open === true;
+      const keepsRel = this.#relationships !== null &&
+        state.character !== null &&
+        state.character.id === savedCharacter.id &&
+        savedCharacter.isPlayer !== true;
+      if (!keepsRel) {
+        this.#relationships = this.#createRelationships(mergedSaved, { isOpen: wasRelOpen });
+      }
+      this.#render({ focusInitial: false });
+      FocusKeeper.reveal(this.#firstWarningElement);
+      if (wasLorebookOpen && this.#lorebook !== null) {
+        this.#lorebook.load();
+      }
+      if (wasRelOpen && this.#relationships !== null) {
+        void this.#relationships.load();
+      }
+    } catch (saveError) {
+      if (this.#state === state) {
+        state.busy = false;
+        state.errorMessage = ErrorText.of(saveError);
+        this.#keepRender();
+      }
     }
   }
 

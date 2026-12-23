@@ -701,6 +701,7 @@ export class WorldsApp {
       onRequestConfirm: (confirmOptions) => {
         this.#confirmModal.open(confirmOptions);
       },
+      isConfirmOpen: () => this.#confirmModal.isOpen(),
     });
 
     this.#sceneImageModal = new SceneImageModal({
@@ -958,6 +959,10 @@ export class WorldsApp {
           onConfirm,
         });
       },
+      onConfirmAction: (confirmConfig) => {
+        this.#confirmModal.open(confirmConfig);
+      },
+      isConfirmOpen: () => this.#confirmModal.isOpen(),
       onSave: async (payload, existingCharacter) => {
         const campaignId = this.#activeCampaignId;
         if (campaignId === null) {
@@ -1288,6 +1293,15 @@ export class WorldsApp {
       },
       callbacks: {
         avatarUrlBuilder,
+        onConfirmAction: (confirmConfig) => {
+          this.#confirmModal.open(confirmConfig);
+        },
+        isConfirmOpen: () => this.#confirmModal.isOpen(),
+        isBlockingModalOpen: () => (
+          this.#characterModal.isOpen() ||
+          this.#avatarEditorModal.isOpen() ||
+          this.#sceneImageModal.isOpen()
+        ),
         onShowScene: (triggerElement = null) => {
           this.#openSceneImageModal({ triggerElement });
         },
@@ -2934,6 +2948,7 @@ export class WorldsApp {
    */
   async selectCampaign(campaignId) {
     this.#cancelCampaignLoads();
+    this.#confirmModal.close();
     const loadSeq = this.#campaignLoadSeq;
     this.#activeCampaignId = campaignId;
     this.#activeCharacters = [];

@@ -72,7 +72,7 @@ Living index of completed foundations and upcoming major initiatives discussed f
 ### Modal Unsaved-State Guards & Auto-Growing Relationship Textareas
 
 - **Reference:** `docs/superpowers/specs/2026-12-22-modal-unsaved-guard-and-relationship-autogrow-design.md`, `docs/superpowers/plans/2026-12-22-modal-unsaved-guard-and-relationship-autogrow.md`
-- **Status:** Brainstorm complete 2026-12-22 (Fork 1: A, Fork 2: A, Fork 3: A). Design spec approved by operator 2026-12-22. Plan approved by operator 2026-12-23. **Task 1 Done / Commit-ready** (2026-12-23 — `0` `code-law-audit` hits across 8 files; `ui` `599/599`, `builder-ui` `20/20`, `library-ui` `15/15`; Fix Rounds 1 & 2 scoped re-reviews clean `0H/0M/0L/0N` across `ConfirmModal`, `ModalLayer`, and `LorebookSection`; awaiting operator commit before starting Task 2).
+- **Status:** Brainstorm complete 2026-12-22 (Fork 1: A, Fork 2: A, Fork 3: A). Design spec approved by operator 2026-12-22. Plan approved by operator 2026-12-23. **Task 1 Done** (`161b79d`, with `AutoGrowTextarea.mjs` and `ModalLayer.mjs` still staged in git — `0` `code-law-audit` hits; `ui` `599/599`, `builder-ui` `20/20`, `library-ui` `15/15`; Fix Rounds 1 & 2 clean `0H/0M/0L/0N`). **Task 2 Done / Commit-ready** (2026-12-23 — `0` `code-law-audit` hits across 6 files; `ui` `609/609`, `builder-ui` `20/20`, `library-ui` `15/15`; Fix Round 1 scoped re-review clean `0H/0M/0L/1N`; live scratch-server browser smoke check skipped because `server.mjs` has no DB-path env override without inline bootstrap).
 
 ---
 

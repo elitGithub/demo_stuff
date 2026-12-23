@@ -3,6 +3,7 @@ import { AvatarPromptBuilder } from './AvatarPromptBuilder.mjs';
 import { ErrorText } from './ErrorText.mjs';
 import { FocusKeeper } from './FocusKeeper.mjs';
 import { ImageProviderOptionView } from './ImageProviderOptionView.mjs';
+import { ModalLayer } from './ModalLayer.mjs';
 import { ModelCatalogView } from './ModelCatalogView.mjs';
 import { VisualStylePresets } from './VisualStylePresets.mjs';
 
@@ -278,16 +279,18 @@ export class AvatarEditorModal {
   #onSaveDefaultImageModel;
   #onRefreshModels;
   #onRequestConfirm;
+  #isConfirmOpen;
   #successAutoDismissMs;
 
   #state = null;
   #keyHandler = null;
   #pasteHandler = null;
+  #backdropElement = null;
   #statusAutoDismissCancel = null;
   #requestSeq = 0;
 
   /**
-   * @param {{modalRoot: HTMLElement, documentRef?: Document | null, windowRef?: Window | object | null, avatarUrlBuilder?: ((characterId: string, updatedAt: string | null) => string) | null, onSaveAvatar: (campaignId: string, characterId: string, payload: {mimeType: string, dataBase64: string, prompt: string}) => Promise<object>, onDeleteAvatar: (campaignId: string, characterId: string) => Promise<object>, onGenerateAvatar: (campaignId: string, characterId: string, payload: {model: string, prompt: string}, options?: {signal?: AbortSignal}) => Promise<{mimeType: string, dataBase64: string}>, onSaveDefaultImageModel?: ((modelId: string) => Promise<void>) | null, onRefreshModels?: (() => Promise<void>) | null, onRequestConfirm: (options: {title: string, message: string, confirmLabel: string, busyLabel: string, onConfirm: () => Promise<void>}) => void, successAutoDismissMs?: number}} [options]
+   * @param {{modalRoot: HTMLElement, documentRef?: Document | null, windowRef?: Window | object | null, avatarUrlBuilder?: ((characterId: string, updatedAt: string | null) => string) | null, onSaveAvatar: (campaignId: string, characterId: string, payload: {mimeType: string, dataBase64: string, prompt: string}) => Promise<object>, onDeleteAvatar: (campaignId: string, characterId: string) => Promise<object>, onGenerateAvatar: (campaignId: string, characterId: string, payload: {model: string, prompt: string}, options?: {signal?: AbortSignal}) => Promise<{mimeType: string, dataBase64: string}>, onSaveDefaultImageModel?: ((modelId: string) => Promise<void>) | null, onRefreshModels?: (() => Promise<void>) | null, onRequestConfirm: (options: {title: string, message: string, confirmLabel: string, busyLabel: string, onConfirm: () => Promise<void>}) => void, isConfirmOpen?: (() => boolean) | null, successAutoDismissMs?: number}} [options]
    * @throws {TypeError}
    */
   constructor(options = {}) {
@@ -305,6 +308,7 @@ export class AvatarEditorModal {
       onSaveDefaultImageModel = null,
       onRefreshModels = null,
       onRequestConfirm,
+      isConfirmOpen = null,
       successAutoDismissMs = AlertBanner.DefaultSuccessAutoDismissMs,
     } = options;
     if (modalRoot === null || typeof modalRoot !== AvatarEditorModal.#Type.Object) {
@@ -315,7 +319,7 @@ export class AvatarEditorModal {
         throw new TypeError(AvatarEditorModal.#Error.CallbacksRequired);
       }
     }
-    for (const optionalCb of [avatarUrlBuilder, onSaveDefaultImageModel, onRefreshModels]) {
+    for (const optionalCb of [avatarUrlBuilder, onSaveDefaultImageModel, onRefreshModels, isConfirmOpen]) {
       if (optionalCb !== null && typeof optionalCb !== AvatarEditorModal.#Type.Function) {
         throw new TypeError(AvatarEditorModal.#Error.OptionalCallback);
       }
@@ -331,6 +335,7 @@ export class AvatarEditorModal {
     this.#onSaveDefaultImageModel = onSaveDefaultImageModel;
     this.#onRefreshModels = onRefreshModels;
     this.#onRequestConfirm = onRequestConfirm;
+    this.#isConfirmOpen = isConfirmOpen ?? (() => false);
     this.#successAutoDismissMs = successAutoDismissMs;
   }
 
@@ -573,14 +578,18 @@ export class AvatarEditorModal {
       typeof this.#documentRef.addEventListener === AvatarEditorModal.#Type.Function
     ) {
       this.#keyHandler = (event) => {
-        if (
-          event.key === AvatarEditorModal.#Key.Escape &&
-          this.#state !== null &&
-          this.#state.busyAction !== AvatarEditorModal.#Busy.Saving &&
-          this.#state.busyAction !== AvatarEditorModal.#Busy.Removing
-        ) {
-          event.preventDefault();
-          this.close();
+        if (event.key === AvatarEditorModal.#Key.Escape) {
+          if (this.#isConfirmOpen()) {
+            return;
+          }
+          if (
+            this.#state !== null &&
+            this.#state.busyAction !== AvatarEditorModal.#Busy.Saving &&
+            this.#state.busyAction !== AvatarEditorModal.#Busy.Removing
+          ) {
+            event.preventDefault();
+            this.close();
+          }
         }
       };
       this.#documentRef.addEventListener(AvatarEditorModal.#Event.Keydown, this.#keyHandler);
@@ -743,7 +752,8 @@ export class AvatarEditorModal {
     this.#pasteHandler = null;
 
     this.#state = null;
-    this.#modalRoot.replaceChildren();
+    ModalLayer.unmount(this.#modalRoot, this.#backdropElement);
+    this.#backdropElement = null;
 
     if (runAfterClose && afterClose !== null && latestCharacter !== null) {
       afterClose(latestCharacter);
@@ -1060,10 +1070,11 @@ export class AvatarEditorModal {
 
     const backdrop = this.#documentRef.createElement(AvatarEditorModal.#Tag.Div);
     backdrop.className = AvatarEditorModal.#Class.Backdrop;
-    backdrop.addEventListener(AvatarEditorModal.#Event.Click, (event) => {
-      if (event.target === backdrop && !isLocked) {
+    ModalLayer.bindBackdropDismiss(backdrop, {
+      shouldDismiss: () => !isLocked && !this.#isConfirmOpen(),
+      onDismiss: () => {
         this.close();
-      }
+      },
     });
 
     const card = this.#documentRef.createElement(AvatarEditorModal.#Tag.Div);
@@ -2004,7 +2015,7 @@ export class AvatarEditorModal {
     backdrop.append(card);
 
     if (focusClose) {
-      this.#modalRoot.replaceChildren(backdrop);
+      this.#backdropElement = ModalLayer.mount(this.#modalRoot, this.#backdropElement, backdrop);
       if (state.imageLoaded) {
         this.#drawCanvas();
       }
@@ -2022,7 +2033,7 @@ export class AvatarEditorModal {
       containerElement: this.#modalRoot,
       scrollSelector: AvatarEditorModal.#Class.ScrollSelector,
       renderFn: () => {
-        this.#modalRoot.replaceChildren(backdrop);
+        this.#backdropElement = ModalLayer.mount(this.#modalRoot, this.#backdropElement, backdrop);
       },
       returnFocusId,
     });

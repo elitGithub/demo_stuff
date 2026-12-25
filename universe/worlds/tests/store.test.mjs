@@ -29,6 +29,7 @@ import { EntryKind } from '../src/store/enums/EntryKind.mjs';
 import { EntryState } from '../src/store/enums/EntryState.mjs';
 import { FindingKind } from '../src/store/enums/FindingKind.mjs';
 import { FindingStatus } from '../src/store/enums/FindingStatus.mjs';
+import { FlashbackMode } from '../src/store/enums/FlashbackMode.mjs';
 import { ProposalAction } from '../src/store/enums/ProposalAction.mjs';
 import { ProposalState } from '../src/store/enums/ProposalState.mjs';
 import { ProsePov } from '../src/store/enums/ProsePov.mjs';
@@ -2040,8 +2041,8 @@ describe('SqliteStore schema upgrades', () => {
       store.close();
     }
     const expectedSchema = Object.freeze({
-      LatestVersion: 28,
-      Steps: Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]),
+      LatestVersion: 29,
+      Steps: Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]),
     });
     assert.equal(readUserVersion(dbPath), SchemaUpgrades.Latest);
     assert.equal(SchemaUpgrades.Latest, expectedSchema.LatestVersion);
@@ -9348,7 +9349,7 @@ const SECRET_PREMISE_STORE_SUITE = Object.freeze({
   DbName: 'v5-upgrade.sqlite',
   DropSecretPremiseSql: 'ALTER TABLE campaigns DROP COLUMN secret_premise',
   SetVersionFiveSql: 'PRAGMA user_version = 5',
-  ExpectedLatest: 28,
+  ExpectedLatest: 29,
   EmptyText: '',
   Newline: '\n',
   CampaignTitle: 'Lantern Harbor',
@@ -9471,7 +9472,7 @@ const WAVE_4_PROSE_STORE_SUITE = Object.freeze({
   TempPrefix: 'worlds-store-wave4-prose-',
   FullUpgradeDbName: 'v6-full-upgrade.sqlite',
   PartialUpgradeDbName: 'v6-partial-upgrade.sqlite',
-  ExpectedLatest: 28,
+  ExpectedLatest: 29,
   EmptyText: '',
   CampaignTitle: 'Ashen Spire',
   OtherCampaignTitle: 'Default Prose',
@@ -9924,7 +9925,7 @@ const V9_RETIRED_MODEL_UPGRADE_SUITE = Object.freeze({
   SelectCampaignModelsSql: 'SELECT models_json FROM campaigns WHERE id = ?',
   UpdateCampaignModelsSql: 'UPDATE campaigns SET models_json = ? WHERE id = ?',
   ModelsKey: 'models',
-  ExpectedLatest: 28,
+  ExpectedLatest: 29,
   ParentDir: '..',
   SrcDir: 'src',
   OpenRouterDir: 'openrouter',
@@ -10825,6 +10826,26 @@ const REGEN_USER_TURN_STORE_SUITE = Object.freeze({
   Three: 3,
   Four: 4,
   Five: 5,
+  NotABoolean: 'yes',
+  ImportedLine: '@Lize: I kept the door.',
+  WalkOnId: 'walk-on-hearth-woman',
+  WalkOnHandle: 'hearth-woman',
+  WalkOnName: 'Hearth Woman',
+  WalkOnTimestamp: '2026-12-25T10:00:00.000Z',
+  FlashbackEra: 'Last winter',
+  FlashbackLocation: 'Old Mill',
+  UpgradeTempPrefix: 'worlds-store-v29-',
+  UpgradeDbName: 'v28-to-v29.sqlite',
+  DowngradeToV28Sql: `
+    ALTER TABLE beats DROP COLUMN scene_line;
+    ALTER TABLE encounter_npcs DROP COLUMN merged_into_character_id;
+    PRAGMA user_version = 28;
+  `,
+  UpgradedVersion: 29,
+  BeatColumnsSql: 'PRAGMA table_info(beats)',
+  WalkOnColumnsSql: 'PRAGMA table_info(encounter_npcs)',
+  SceneLineColumn: 'scene_line',
+  MergedIntoColumn: 'merged_into_character_id',
 });
 
 describe(REGEN_USER_TURN_STORE_SUITE.SuiteName, () => {
@@ -10915,12 +10936,8 @@ describe(REGEN_USER_TURN_STORE_SUITE.SuiteName, () => {
     const suite = REGEN_USER_TURN_STORE_SUITE;
     const store = new SqliteStore(suite.MemoryDb);
     try {
-      const initialScene = buildRegenSceneState(suite.InitialLocation, suite.One, []);
-      const campaign = store.createCampaign({ title: suite.CampaignOneTitle, sceneState: initialScene });
-      const frost = addCampaignCharacter(store, campaign.id, suite.FrostSlug, suite.FrostName, true);
-      const lize = addCampaignCharacter(store, campaign.id, suite.LizeSlug, suite.LizeName, false);
+      const { campaign, frost, lize, sceneState: sceneBefore } = createSceneCast(store);
       const ada = addCampaignCharacter(store, campaign.id, suite.AdaSlug, suite.AdaName, false);
-      const sceneBefore = buildRegenSceneState(suite.InitialLocation, suite.One, [frost.id, lize.id]);
 
       const pair = store.commitTurnPair({
         campaignId: campaign.id,
@@ -11025,12 +11042,8 @@ describe(REGEN_USER_TURN_STORE_SUITE.SuiteName, () => {
     const suite = REGEN_USER_TURN_STORE_SUITE;
     const store = new SqliteStore(suite.MemoryDb);
     try {
-      const initialScene = buildRegenSceneState(suite.InitialLocation, suite.One, []);
-      const campaign = store.createCampaign({ title: suite.CampaignOneTitle, sceneState: initialScene });
-      const frost = addCampaignCharacter(store, campaign.id, suite.FrostSlug, suite.FrostName, true);
-      const lize = addCampaignCharacter(store, campaign.id, suite.LizeSlug, suite.LizeName, false);
+      const { campaign, frost, lize, sceneState } = createSceneCast(store);
       const viola = addCampaignCharacter(store, campaign.id, suite.ViolaSlug, suite.ViolaName, false);
-      const sceneState = buildRegenSceneState(suite.InitialLocation, suite.One, [frost.id, lize.id]);
 
       const firstPair = store.commitTurnPair({
         campaignId: campaign.id,
@@ -11129,15 +11142,14 @@ describe(REGEN_USER_TURN_STORE_SUITE.SuiteName, () => {
     const suite = REGEN_USER_TURN_STORE_SUITE;
     const store = new SqliteStore(suite.MemoryDb);
     try {
-      const initialScene = buildRegenSceneState(suite.InitialLocation, suite.One, []);
-      const campaign = store.createCampaign({ title: suite.CampaignOneTitle, sceneState: initialScene });
-      const otherCampaign = store.createCampaign({ title: suite.CampaignTwoTitle, sceneState: initialScene });
-      const frost = addCampaignCharacter(store, campaign.id, suite.FrostSlug, suite.FrostName, true);
-      const lize = addCampaignCharacter(store, campaign.id, suite.LizeSlug, suite.LizeName, false);
+      const { campaign, frost, lize, sceneState } = createSceneCast(store);
+      const otherCampaign = store.createCampaign({
+        title: suite.CampaignTwoTitle,
+        sceneState: buildRegenSceneState(suite.InitialLocation, suite.One, []),
+      });
       const ada = addCampaignCharacter(store, campaign.id, suite.AdaSlug, suite.AdaName, false);
       const viola = addCampaignCharacter(store, campaign.id, suite.ViolaSlug, suite.ViolaName, false);
       const otherChar = addCampaignCharacter(store, otherCampaign.id, suite.OtherSlug, suite.OtherName, false);
-      const sceneState = buildRegenSceneState(suite.InitialLocation, suite.One, [frost.id, lize.id]);
 
       store.commitTurnPair({
         campaignId: campaign.id,
@@ -11194,6 +11206,246 @@ describe(REGEN_USER_TURN_STORE_SUITE.SuiteName, () => {
       store.close();
     }
   });
+
+  /**
+   * @param {SqliteStore} store
+   * @returns {{campaign: object, frost: object, lize: object, sceneState: object}}
+   * @throws {Error}
+   */
+  function createSceneCast(store) {
+    const suite = REGEN_USER_TURN_STORE_SUITE;
+    const campaign = store.createCampaign({
+      title: suite.CampaignOneTitle,
+      sceneState: buildRegenSceneState(suite.InitialLocation, suite.One, []),
+    });
+    const frost = addCampaignCharacter(store, campaign.id, suite.FrostSlug, suite.FrostName, true);
+    const lize = addCampaignCharacter(store, campaign.id, suite.LizeSlug, suite.LizeName, false);
+    const sceneState = buildRegenSceneState(suite.InitialLocation, suite.One, [frost.id, lize.id]);
+    return { campaign, frost, lize, sceneState };
+  }
+
+  /**
+   * @param {SqliteStore} store
+   * @param {{campaign: object, frost: object, lize: object, sceneState: object}} cast
+   * @param {{userBeatFields?: object, extraBeatFields?: object, npcFields?: object}} [fields]
+   * @returns {{userTurn: object, assistantTurn: object}}
+   * @throws {Error}
+   */
+  function commitLinePair(store, cast, { userBeatFields = {}, extraBeatFields = {}, npcFields = {} } = {}) {
+    const suite = REGEN_USER_TURN_STORE_SUITE;
+    const witnessIds = [cast.frost.id, cast.lize.id];
+    return store.commitTurnPair({
+      campaignId: cast.campaign.id,
+      userTurn: { mode: TurnMode.Normal, rawText: suite.RawUserText, witnessIds },
+      userBeat: {
+        speakerType: SpeakerType.Player,
+        characterId: cast.frost.id,
+        speakerName: cast.frost.name,
+        text: suite.UserBeatOneText,
+        ...userBeatFields,
+      },
+      userExtraBeats: [{
+        speakerType: SpeakerType.Character,
+        characterId: cast.lize.id,
+        speakerName: cast.lize.name,
+        text: suite.UserBeatTwoText,
+        ...extraBeatFields,
+      }],
+      assistantTurn: { mode: TurnMode.Normal, rawText: suite.ReplyTextOne, witnessIds },
+      assistantBeats: [{
+        speakerType: SpeakerType.Narrator,
+        speakerName: SqliteStore.Settings.NarratorSpeakerName,
+        text: suite.ReplyTextOne,
+      }],
+      nextSceneState: cast.sceneState,
+      ...npcFields,
+    });
+  }
+
+  /**
+   * @param {object} turn
+   * @returns {Array<boolean>}
+   */
+  function sceneLinesOf(turn) {
+    return turn.beats.map((beat) => beat.sceneLine);
+  }
+
+  /**
+   * @param {string} dbPath
+   * @param {string} sql
+   * @returns {Array<string>}
+   * @throws {Error}
+   */
+  function readColumnNames(dbPath, sql) {
+    const rawDb = new DatabaseSync(dbPath);
+    try {
+      return rawDb.prepare(sql).all().map((column) => column.name);
+    } finally {
+      rawDb.close();
+    }
+  }
+
+  it('stores and maps a line\'s scene mark', () => {
+    const suite = REGEN_USER_TURN_STORE_SUITE;
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      const cast = createSceneCast(store);
+      const firstMarked = commitLinePair(store, cast, { userBeatFields: { sceneLine: true } });
+      assert.deepEqual(sceneLinesOf(firstMarked.userTurn), [true, false]);
+      assert.deepEqual(sceneLinesOf(firstMarked.assistantTurn), [false]);
+      const extraMarked = commitLinePair(store, cast, { extraBeatFields: { sceneLine: true } });
+      assert.deepEqual(sceneLinesOf(extraMarked.userTurn), [false, true]);
+
+      store.deleteLastAssistantTurn(cast.campaign.id);
+      const [firstBeat, extraBeat] = extraMarked.userTurn.beats;
+
+      /**
+       * @param {unknown} firstMark
+       * @param {unknown} extraMark
+       * @returns {object}
+       * @throws {Error}
+       */
+      const regenerate = (firstMark, extraMark) => store.commitAssistantTurn({
+        campaignId: cast.campaign.id,
+        userTurnId: extraMarked.userTurn.id,
+        assistantTurn: { mode: TurnMode.Normal, rawText: suite.RegenReplyText },
+        assistantBeats: [{
+          speakerType: SpeakerType.Narrator,
+          speakerName: SqliteStore.Settings.NarratorSpeakerName,
+          text: suite.RegenReplyText,
+        }],
+        nextSceneState: cast.sceneState,
+        spendIds: [],
+        userTurnUpdate: {
+          sceneNumber: suite.One,
+          witnessIds: [cast.frost.id],
+          beatUpdates: [
+            { beatId: firstBeat.id, witnessIds: [cast.frost.id], sceneLine: firstMark },
+            { beatId: extraBeat.id, witnessIds: [cast.frost.id], sceneLine: extraMark },
+          ],
+        },
+      });
+
+      assert.throws(() => regenerate(suite.NotABoolean, false), TypeError);
+      regenerate(true, false);
+      assert.deepEqual(sceneLinesOf(store.getTurn(cast.campaign.id, extraMarked.userTurn.id)), [true, false]);
+
+      assert.throws(
+        () => commitLinePair(store, cast, { userBeatFields: { sceneLine: suite.NotABoolean } }),
+        TypeError,
+      );
+      assert.throws(
+        () => commitLinePair(store, cast, { extraBeatFields: { sceneLine: suite.NotABoolean } }),
+        TypeError,
+      );
+
+      const [imported] = store.importTurns(cast.campaign.id, [{
+        role: TurnRole.User,
+        rawText: suite.ImportedLine,
+        sceneNumber: suite.One,
+        beats: [{
+          speakerType: SpeakerType.Character,
+          characterId: cast.lize.id,
+          speakerName: cast.lize.name,
+          text: suite.ImportedLine,
+        }],
+      }]);
+      assert.deepEqual(sceneLinesOf(store.getTurn(cast.campaign.id, imported.id)), [false]);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('keeps a walk-on\'s merged link through snapshot, restore and flashback', () => {
+    const suite = REGEN_USER_TURN_STORE_SUITE;
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      const cast = createSceneCast(store);
+      const ada = addCampaignCharacter(store, cast.campaign.id, suite.AdaSlug, suite.AdaName, false);
+      store.replaceEncounterNpcs(cast.campaign.id, [{
+        id: suite.WalkOnId,
+        handle: suite.WalkOnHandle,
+        name: suite.WalkOnName,
+        presence: EncounterNpcPresence.Departed,
+        introducedScene: suite.One,
+        introducedTurnSeq: suite.Zero,
+        mergedIntoCharacterId: ada.id,
+        createdAt: suite.WalkOnTimestamp,
+        updatedAt: suite.WalkOnTimestamp,
+      }]);
+
+      /**
+       * @returns {Array<string | null>}
+       * @throws {Error}
+       */
+      const mergedLinks = () => store.listAllEncounterNpcs(cast.campaign.id).map((npc) => npc.mergedIntoCharacterId);
+
+      assert.deepEqual(mergedLinks(), [ada.id]);
+
+      commitLinePair(store, cast, {
+        npcFields: { encounterNpcsBefore: store.listAllEncounterNpcs(cast.campaign.id), nextEncounterNpcs: [] },
+      });
+      assert.deepEqual(mergedLinks(), []);
+      store.deleteLastTurnPair(cast.campaign.id);
+      assert.deepEqual(mergedLinks(), [ada.id]);
+
+      store.startFlashback({
+        campaignId: cast.campaign.id,
+        mode: FlashbackMode.Told,
+        povCharacterId: cast.frost.id,
+        povName: cast.frost.name,
+        eraLabel: suite.FlashbackEra,
+        location: suite.FlashbackLocation,
+        castIds: [cast.frost.id],
+        listenerIds: [cast.lize.id],
+      });
+      assert.deepEqual(mergedLinks(), []);
+      store.restoreSuspendedFlashback(cast.campaign.id);
+      assert.deepEqual(mergedLinks(), [ada.id]);
+
+      assert.equal(store.deleteCharacter(cast.campaign.id, ada.id), true);
+      assert.deepEqual(mergedLinks(), [null]);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('upgrades a version 28 database', () => {
+    const suite = REGEN_USER_TURN_STORE_SUITE;
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.UpgradeTempPrefix));
+    tempDirs.push(tempDir);
+    const dbPath = path.join(tempDir, suite.UpgradeDbName);
+    const seedStore = new SqliteStore(dbPath);
+    const cast = createSceneCast(seedStore);
+    const pair = commitLinePair(seedStore, cast);
+    seedStore.createEncounterNpc(cast.campaign.id, { handle: suite.WalkOnHandle, name: suite.WalkOnName });
+    seedStore.close();
+    const rawDb = new DatabaseSync(dbPath);
+    try {
+      rawDb.exec(suite.DowngradeToV28Sql);
+    } finally {
+      rawDb.close();
+    }
+
+    const upgraded = new SqliteStore(dbPath);
+    try {
+      assert.deepEqual(sceneLinesOf(upgraded.getTurn(cast.campaign.id, pair.userTurn.id)), [false, false]);
+      const [walkOn] = upgraded.listAllEncounterNpcs(cast.campaign.id);
+      assert.equal(walkOn.mergedIntoCharacterId, null);
+    } finally {
+      upgraded.close();
+    }
+    const beatColumns = readColumnNames(dbPath, suite.BeatColumnsSql);
+    const walkOnColumns = readColumnNames(dbPath, suite.WalkOnColumnsSql);
+    assert.ok(beatColumns.includes(suite.SceneLineColumn));
+    assert.ok(walkOnColumns.includes(suite.MergedIntoColumn));
+    assert.equal(readUserVersion(dbPath), suite.UpgradedVersion);
+
+    new SqliteStore(dbPath).close();
+    assert.deepEqual(readColumnNames(dbPath, suite.BeatColumnsSql), beatColumns);
+    assert.deepEqual(readColumnNames(dbPath, suite.WalkOnColumnsSql), walkOnColumns);
+    assert.equal(readUserVersion(dbPath), suite.UpgradedVersion);
+  });
 });
 
 const ENCOUNTER_NPC_PRESENCE_STORE_SUITE = Object.freeze({
@@ -11209,7 +11461,7 @@ const ENCOUNTER_NPC_PRESENCE_STORE_SUITE = Object.freeze({
   UpdateLegacySnapshotSql: 'UPDATE turns SET encounter_npcs_before_json = ? WHERE id = ?',
   ReadIndexSql: "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_encounter_npcs_campaign_presence'",
   MemoryDb: ':memory:',
-  ExpectedLatest: 28,
+  ExpectedLatest: 29,
   LabelActive: 'In scene',
   LabelRemote: 'Remote',
   LabelDeparted: 'Departed',
@@ -11546,7 +11798,7 @@ const REFUSAL_ROUTING_TASK1_STORE_SUITE = Object.freeze({
   TableInfoCampaignsSql: 'PRAGMA table_info(campaigns)',
   ContentCeilingColumn: 'content_ceiling',
   RefusalPolicyColumn: 'refusal_policy',
-  ExpectedLatest: 28,
+  ExpectedLatest: 29,
   EmptyModelsJson: '{}',
   EmptyText: '',
   WhitespaceText: '   ',
@@ -12996,7 +13248,7 @@ describe('Task B1: Schema v18 upgrade, brainRoundAutoApply/brainAutoApply, Recur
     MemoryDb: ':memory:',
     VersionSeventeen: 17,
     VersionEighteen: 18,
-    ExpectedLatest: 28,
+    ExpectedLatest: 29,
     DropV18ColumnsSql: `
       ALTER TABLE campaigns DROP COLUMN brain_auto_apply;
       ALTER TABLE brain_summaries DROP COLUMN scene_number;
@@ -13306,7 +13558,7 @@ describe('Task C1: Schema v19 upgrade & 3-tier knowledge depth store CRUD', () =
     DbName: 'v19-knowledge-depth.sqlite',
     MemoryDb: ':memory:',
     VersionNineteen: 19,
-    ExpectedLatestVersion: 28,
+    ExpectedLatestVersion: 29,
     DowngradeToV18Sql: `
       CREATE TABLE glossary_entries_v18 (
         id TEXT PRIMARY KEY,
@@ -13647,7 +13899,7 @@ describe('Task D1: CharacterCard hiddenFeaturesKnownBy, BrainRound hiddenFeature
     TempPrefix: 'worlds-v20-upgrade-',
     DbFileName: 'v19-to-v20.sqlite',
     VersionTwenty: 20,
-    ExpectedLatestVersion: 28,
+    ExpectedLatestVersion: 29,
     Zero: 0,
     One: 1,
     TurnLimit: 10,
@@ -14091,9 +14343,9 @@ describe('Schema v26 upgrade and the fixed_by_hand finding status', () => {
     UserText: 'Ask about the writ.',
     AssistantText: 'The writ is in the pouch.',
     NarratorName: 'Narrator',
-    ExpectedLatestVersion: 28,
-    NewerVersionSql: 'PRAGMA user_version = 29',
-    NewerVersionPattern: /Database schema version 29 is newer than this app supports \(28\)\./,
+    ExpectedLatestVersion: 29,
+    NewerVersionSql: 'PRAGMA user_version = 30',
+    NewerVersionPattern: /Database schema version 30 is newer than this app supports \(29\)\./,
     UnknownStatus: 'nonsense',
     FixedByHandValue: 'fixed_by_hand',
     FixedByHandLabel: 'Fixed by hand',
@@ -14396,7 +14648,7 @@ describe('Schema v26 upgrade and the fixed_by_hand finding status', () => {
     }
   });
 
-  it('refuses a database whose schema version is newer than 28', () => {
+  it('refuses a database whose schema version is newer than 29', () => {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
     const dbPath = path.join(tempDir, suite.NewerDbName);
     try {

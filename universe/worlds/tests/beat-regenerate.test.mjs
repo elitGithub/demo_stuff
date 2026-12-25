@@ -145,6 +145,8 @@ const SUITE = Object.freeze({
   EventCommitted: 'committed',
   EventWarning: 'warning',
   ScribeFailureMessage: 'Simulated Scribe failure after beat withdrawal',
+  WrittenMorwenText: 'She draws back the bolt and lets herself in.',
+  UnexpectedCompleteMessage: 'Unexpected complete',
 });
 
 const tempDirs = [];
@@ -204,6 +206,32 @@ function buildBrainXml(thoughts, reply, nextSpeaker = SUITE.NoneToken) {
  */
 function buildNarratorXml(text) {
   return `<${SUITE.NarrationTag}>${text}</${SUITE.NarrationTag}>`;
+}
+
+/**
+ * @param {string} replyText
+ * @param {Array<string>} prompts
+ * @returns {{complete: () => Promise<object>, stream: (request: object) => Promise<object>}}
+ * @throws {Error}
+ */
+function createMindReplyClient(replyText, prompts) {
+  return {
+    /**
+     * @returns {Promise<object>}
+     * @throws {Error}
+     */
+    async complete() {
+      throw new Error(SUITE.UnexpectedCompleteMessage);
+    },
+    /**
+     * @param {object} request
+     * @returns {Promise<object>}
+     */
+    async stream(request) {
+      prompts.push(flattenPromptMessages(request.messages));
+      return { ...EmptyCompletion, text: replyText };
+    },
+  };
 }
 
 /**
@@ -310,12 +338,16 @@ function seedMultiBeatLatestTurn(store, fixture, options = {}) {
     mindSize,
     responderSize,
     omitMindDirection = false,
+    writtenMorwenLine = false,
   } = options;
   const participantIds = [fixture.player.id, fixture.taryn.id, fixture.lysandra.id, fixture.morwen.id];
+  const presentBeforeIds = writtenMorwenLine
+    ? participantIds.filter((characterId) => characterId !== fixture.morwen.id)
+    : participantIds;
   const preState = {
     ...fixture.campaign.sceneState,
     sceneNumber: sceneChanged ? SUITE.One : sceneNumber,
-    presentIds: sceneChanged ? [fixture.player.id] : participantIds,
+    presentIds: sceneChanged ? [fixture.player.id] : presentBeforeIds,
     remoteIds: [],
     flashback,
   };
@@ -439,6 +471,16 @@ function seedMultiBeatLatestTurn(store, fixture, options = {}) {
       text: sceneChanged ? SUITE.UserTurnTwoText : SUITE.UserTurnOneText,
       witnessIds: participantIds,
     },
+    userExtraBeats: writtenMorwenLine
+      ? [{
+          speakerType: SpeakerType.Character,
+          characterId: fixture.morwen.id,
+          speakerName: fixture.morwen.name,
+          text: SUITE.WrittenMorwenText,
+          witnessIds: participantIds,
+          sceneLine: true,
+        }]
+      : [],
     assistantTurn: {
       mode: TurnMode.Normal,
       rawText: assistantBeats.map((beat) => beat.text).join(SUITE.ParagraphSeparator),
@@ -1079,6 +1121,25 @@ describe('TurnEngine.regenerateBeat', () => {
     assert.equal(turnSummary.action, ReplyLogAction.RegenerateBeat);
   });
 
+  it('keeps a written line in the scene when one beat is written again', async () => {
+    const fixture = createEnsembleStoreFixture();
+    const { store, campaign } = fixture;
+    const { userTurn, assistantTurn } = seedMultiBeatLatestTurn(store, fixture, { writtenMorwenLine: true });
+    const mindPrompts = [];
+    const turnEngine = buildScribedEngine(store, createMindReplyClient(buildBrainXml(SUITE.GoalTwo, SUITE.TarynReplyUpdated), mindPrompts));
+
+    const updated = await turnEngine.regenerateBeat({
+      campaignId: campaign.id,
+      beatId: assistantTurn.beats[SUITE.One].id,
+    });
+
+    assert.equal(updated.assistantTurn.beats[SUITE.One].text, SUITE.TarynReplyUpdated);
+    assert.ok(mindPrompts[SUITE.Zero].includes(SUITE.WrittenMorwenText));
+    const storedUserTurn = store.getTurn(campaign.id, userTurn.id);
+    assert.deepEqual(storedUserTurn.beats, userTurn.beats);
+    assert.equal(storedUserTurn.beats[SUITE.One].sceneLine, true);
+  });
+
   it('matches the second responder occurrence when a character speaks twice in one turn and supports handoff fallback', async () => {
     const fixture = createEnsembleStoreFixture();
     const { store, campaign } = fixture;
@@ -1086,31 +1147,7 @@ describe('TurnEngine.regenerateBeat', () => {
     const secondTarynBeat = assistantTurn.beats[SUITE.Three];
 
     const mindPrompts = [];
-    const client = {
-      /**
-       * @returns {Promise<object>}
-       * @throws {Error}
-       */
-      async complete() {
-        throw new Error('Unexpected complete');
-      },
-      /**
-       * @param {object} request
-       * @returns {Promise<object>}
-       */
-      async stream(request) {
-        mindPrompts.push(flattenPromptMessages(request.messages));
-        return {
-          text: buildBrainXml(SUITE.GoalTwo, SUITE.TarynReplySecondOcc),
-          truncated: false,
-          spendId: null,
-          refused: false,
-          refusal: null,
-          finishReason: SUITE.FinishStop,
-        };
-      },
-    };
-    const turnEngine = buildScribedEngine(store, client);
+    const turnEngine = buildScribedEngine(store, createMindReplyClient(buildBrainXml(SUITE.GoalTwo, SUITE.TarynReplySecondOcc), mindPrompts));
 
     const updated = await turnEngine.regenerateBeat({
       campaignId: campaign.id,
@@ -1138,7 +1175,7 @@ describe('TurnEngine.regenerateBeat', () => {
        * @throws {Error}
        */
       async complete() {
-        throw new Error('Unexpected complete');
+        throw new Error(SUITE.UnexpectedCompleteMessage);
       },
       /**
        * @param {object} request
@@ -1247,30 +1284,7 @@ describe('TurnEngine.regenerateBeat', () => {
       sceneStateBefore: { ...soloCampaign.sceneState, presentIds: [soloPlayer.id] },
     });
     const soloPrompts = [];
-    const soloClient = {
-      /**
-       * @returns {Promise<object>}
-       * @throws {Error}
-       */
-      async complete() {
-        throw new Error('Unexpected complete');
-      },
-      /**
-       * @param {object} request
-       * @returns {Promise<object>}
-       */
-      async stream(request) {
-        soloPrompts.push(flattenPromptMessages(request.messages));
-        return {
-          text: buildNarratorXml(SUITE.SoloNarratorReplyUpdated),
-          truncated: false,
-          spendId: null,
-          refused: false,
-          refusal: null,
-          finishReason: SUITE.FinishStop,
-        };
-      },
-    };
+    const soloClient = createMindReplyClient(buildNarratorXml(SUITE.SoloNarratorReplyUpdated), soloPrompts);
     const soloCatalog = createFakeModelCatalog().catalog;
     const soloScribe = new ScribeService({ store: soloStore, client: soloClient, modelCatalog: soloCatalog });
     const soloEngine = new TurnEngine({ store: soloStore, client: soloClient, scribeService: soloScribe, modelCatalog: soloCatalog });

@@ -1,8 +1,6 @@
 import { BuilderDraft } from '../../store/BuilderDraft.mjs';
-import { HttpError } from '../HttpError.mjs';
 import { HttpServices } from '../HttpServices.mjs';
 import { RequestChecks } from '../RequestChecks.mjs';
-import { Security } from '../Security.mjs';
 import { HttpMethod } from '../enums/HttpMethod.mjs';
 import { HttpStatus } from '../enums/HttpStatus.mjs';
 import { RouteBucket } from '../enums/RouteBucket.mjs';
@@ -14,7 +12,6 @@ export class BuilderDraftRoutes {
     CollectionPath: '/api/builder/drafts',
     ItemPath: '/api/builder/drafts/:draftId',
     DuplicatePath: '/api/builder/drafts/:draftId/duplicate',
-    NotServicesMessage: 'BuilderDraftRoutes services must be an HttpServices.',
     CreatePatchKeys: BuilderDraft.Settings.AllowedCreatePatchKeys,
     DuplicateKeys: BuilderDraft.Settings.AllowedDuplicateKeys,
     Label: Object.freeze({
@@ -31,18 +28,16 @@ export class BuilderDraftRoutes {
    * @throws {TypeError}
    */
   constructor(services) {
-    if (!(services instanceof HttpServices)) {
-      throw new TypeError(BuilderDraftRoutes.#Settings.NotServicesMessage);
-    }
+    HttpServices.assertInstance(services, BuilderDraftRoutes.name);
     this.#store = services.store;
   }
 
   /**
    * @param {string} draftId
-   * @returns {Error}
+   * @returns {string}
    */
-  static #draftNotFound(draftId) {
-    return HttpError.create(HttpStatus.NotFound, `${BuilderDraftRoutes.#Settings.DraftNotFoundPrefix}${draftId}`);
+  static #draftNotFoundMessage(draftId) {
+    return `${BuilderDraftRoutes.#Settings.DraftNotFoundPrefix}${draftId}`;
   }
 
   /**
@@ -52,20 +47,7 @@ export class BuilderDraftRoutes {
    * @throws {Error}
    */
   static #requireDraft(draft, draftId) {
-    if (draft === null) {
-      throw BuilderDraftRoutes.#draftNotFound(draftId);
-    }
-    return draft;
-  }
-
-  /**
-   * @param {unknown} body
-   * @returns {void}
-   * @throws {Error}
-   */
-  static #assertDraftKeys(body) {
-    const settings = BuilderDraftRoutes.#Settings;
-    RequestChecks.assertAllowedKeys(body, settings.CreatePatchKeys, settings.Label.Draft);
+    return RequestChecks.requireFound(draft, BuilderDraftRoutes.#draftNotFoundMessage(draftId));
   }
 
   /**
@@ -119,11 +101,11 @@ export class BuilderDraftRoutes {
    * @throws {Error}
    */
   async createDraft(request, reply) {
-    const body = await Security.readJsonBody(request.raw, {
+    const settings = BuilderDraftRoutes.#Settings;
+    const body = await RequestChecks.readCheckedBody(request.raw, settings.CreatePatchKeys, settings.Label.Draft, {
       maxBytes: BuilderDraftRoutes.MaxBodyBytes,
       allowEmpty: true,
     });
-    BuilderDraftRoutes.#assertDraftKeys(body);
     const draft = this.#store.createBuilderDraft(body);
     BuilderDraftRoutes.#sendDraft(reply, HttpStatus.Created, draft);
     return reply;
@@ -149,9 +131,11 @@ export class BuilderDraftRoutes {
    * @throws {Error}
    */
   async updateDraft(request, reply) {
+    const settings = BuilderDraftRoutes.#Settings;
     const { draftId } = request.params;
-    const body = await Security.readJsonBody(request.raw, { maxBytes: BuilderDraftRoutes.MaxBodyBytes });
-    BuilderDraftRoutes.#assertDraftKeys(body);
+    const body = await RequestChecks.readCheckedBody(request.raw, settings.CreatePatchKeys, settings.Label.Draft, {
+      maxBytes: BuilderDraftRoutes.MaxBodyBytes,
+    });
     const draft = BuilderDraftRoutes.#requireDraft(this.#store.updateBuilderDraft(draftId, body), draftId);
     BuilderDraftRoutes.#sendDraft(reply, HttpStatus.Ok, draft);
     return reply;
@@ -166,9 +150,7 @@ export class BuilderDraftRoutes {
   async deleteDraft(request, reply) {
     const { draftId } = request.params;
     const deleted = this.#store.deleteBuilderDraft(draftId);
-    if (!deleted) {
-      throw BuilderDraftRoutes.#draftNotFound(draftId);
-    }
+    RequestChecks.requireDeleted(deleted, BuilderDraftRoutes.#draftNotFoundMessage(draftId));
     reply.code(HttpStatus.Ok).send({ deleted: true, id: draftId.trim() });
     return reply;
   }
@@ -182,8 +164,12 @@ export class BuilderDraftRoutes {
   async duplicateDraft(request, reply) {
     const settings = BuilderDraftRoutes.#Settings;
     const { draftId } = request.params;
-    const body = await Security.readJsonBody(request.raw, { allowEmpty: true });
-    RequestChecks.assertAllowedKeys(body, settings.DuplicateKeys, settings.Label.DraftDuplicate);
+    const body = await RequestChecks.readCheckedBody(
+      request.raw,
+      settings.DuplicateKeys,
+      settings.Label.DraftDuplicate,
+      { allowEmpty: true },
+    );
     const draft = BuilderDraftRoutes.#requireDraft(this.#store.duplicateBuilderDraft(draftId, body), draftId);
     BuilderDraftRoutes.#sendDraft(reply, HttpStatus.Created, draft);
     return reply;

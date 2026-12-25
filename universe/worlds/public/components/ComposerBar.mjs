@@ -169,7 +169,7 @@ export class ComposerBar {
     LoadingPreview: 'Previewing beats...',
     NarrationSpeaker: 'Narration',
     WalkOnPrefix: 'NPC: ',
-    AwaySuffix: ' (away)',
+    AwaySuffix: ' (not in scene)',
     At: '@',
     Colon: ':',
     CarriageReturn: '\r',

@@ -27,7 +27,7 @@ const CORE_SUITE = Object.freeze({
   SecondChange: Object.freeze({ dailyWarnUsd: 8.5 }),
   ThirdChange: Object.freeze({ dailyWarnUsd: 9.5 }),
   UnknownKey: 'coreUnknownKey',
-  UnknownKeyPrefix: 'Unsupported settings field: ',
+  SettingsLabel: 'settings',
   ApiKeyTypeMessage: 'openRouterApiKey must be a string or null.',
   ApiKeyCharactersMessage: 'openRouterApiKey contains invalid control or non-ByteString characters.',
   ApiKeyWhitespaceMessage: 'openRouterApiKey must not contain whitespace.',
@@ -96,17 +96,6 @@ async function startSyncServer(testContext, answerManualPush) {
 }
 
 /**
- * @param {string} requestPath
- * @returns {Promise<object>}
- * @throws {Error}
- */
-async function readOk(requestPath) {
-  const answer = await shared.send({ method: HttpMethod.Get, path: requestPath });
-  assert.equal(answer.status, HttpStatus.Ok, requestPath);
-  return answer.body;
-}
-
-/**
  * @returns {object}
  * @throws {Error}
  */
@@ -126,14 +115,14 @@ describe('Core routes on Fastify', () => {
   });
 
   it('answers health with the status, the sync state and the daily spend', async () => {
-    const body = await readOk(CORE_SUITE.HealthPath);
+    const body = await shared.readOk(CORE_SUITE.HealthPath);
     assert.equal(body.status, CORE_SUITE.HealthStatus);
     assert.equal(body.sync.status, SyncStatus.LocalOnly);
     assert.notEqual(body.dailySpend, undefined);
   });
 
   it('reads the stored settings with the key summary', async () => {
-    const body = await readOk(CORE_SUITE.SettingsPath);
+    const body = await shared.readOk(CORE_SUITE.SettingsPath);
     assert.deepEqual(body, {
       ...storedSettings(),
       apiKey: { configured: true, source: CORE_SUITE.EnvKeySource },
@@ -141,16 +130,14 @@ describe('Core routes on Fastify', () => {
   });
 
   it('writes a setting and shows it on the next read', async () => {
-    const written = await shared.send({
-      method: HttpMethod.Put,
-      path: CORE_SUITE.SettingsPath,
-      body: JSON.stringify(CORE_SUITE.ValidChange),
-    });
-    assert.equal(written.status, HttpStatus.Ok);
-    assert.equal(written.body.dailyWarnUsd, CORE_SUITE.ValidChange.dailyWarnUsd);
-    assert.deepEqual(written.body.apiKey, { configured: true, source: CORE_SUITE.EnvKeySource });
-    assert.ok(Array.isArray(written.body.warnings));
-    const read = await readOk(CORE_SUITE.SettingsPath);
+    const written = await shared.sendExpecting(
+      { method: HttpMethod.Put, path: CORE_SUITE.SettingsPath, body: JSON.stringify(CORE_SUITE.ValidChange) },
+      HttpStatus.Ok,
+    );
+    assert.equal(written.dailyWarnUsd, CORE_SUITE.ValidChange.dailyWarnUsd);
+    assert.deepEqual(written.apiKey, { configured: true, source: CORE_SUITE.EnvKeySource });
+    assert.ok(Array.isArray(written.warnings));
+    const read = await shared.readOk(CORE_SUITE.SettingsPath);
     assert.equal(read.dailyWarnUsd, CORE_SUITE.ValidChange.dailyWarnUsd);
   });
 
@@ -227,14 +214,11 @@ describe('Core routes on Fastify', () => {
   });
 
   it('rejects an unknown settings key', async () => {
-    await shared.assertErrorAnswer(
-      {
-        method: HttpMethod.Put,
-        path: CORE_SUITE.SettingsPath,
-        body: JSON.stringify({ [CORE_SUITE.UnknownKey]: true }),
-      },
-      HttpStatus.BadRequest,
-      `${CORE_SUITE.UnknownKeyPrefix}${CORE_SUITE.UnknownKey}`,
+    await shared.assertRejectsUnknownKey(
+      HttpMethod.Put,
+      CORE_SUITE.SettingsPath,
+      CORE_SUITE.SettingsLabel,
+      CORE_SUITE.UnknownKey,
     );
   });
 
@@ -262,31 +246,17 @@ describe('Core routes on Fastify', () => {
   });
 
   it('holds the settings body to the JSON rules', async () => {
-    const rejected = [
-      [RouteTestServer.Sample.EmptyBody, RouteTestServer.Text.EmptyBody],
-      [RouteTestServer.Sample.MalformedBody, RouteTestServer.Text.Malformed],
-      [RouteTestServer.Sample.ArrayBody, RouteTestServer.Text.NotObject],
-    ];
-    for (const [body, message] of rejected) {
-      await shared.assertErrorAnswer(
-        { method: HttpMethod.Put, path: CORE_SUITE.SettingsPath, body },
-        HttpStatus.BadRequest,
-        message,
-      );
-    }
+    await shared.assertRejectsBadBodies(HttpMethod.Put, CORE_SUITE.SettingsPath);
     const accepted = [
       { change: CORE_SUITE.ThirdChange },
       { change: CORE_SUITE.SecondChange, contentType: RouteTestServer.Sample.TextMime },
     ];
     for (const { change, contentType } of accepted) {
-      const answer = await shared.send({
-        method: HttpMethod.Put,
-        path: CORE_SUITE.SettingsPath,
-        body: JSON.stringify(change),
-        contentType,
-      });
-      assert.equal(answer.status, HttpStatus.Ok, JSON.stringify(change));
-      assert.equal(answer.body.dailyWarnUsd, change.dailyWarnUsd);
+      const written = await shared.sendExpecting(
+        { method: HttpMethod.Put, path: CORE_SUITE.SettingsPath, body: JSON.stringify(change), contentType },
+        HttpStatus.Ok,
+      );
+      assert.equal(written.dailyWarnUsd, change.dailyWarnUsd);
     }
   });
 
@@ -296,8 +266,10 @@ describe('Core routes on Fastify', () => {
 
   it('accepts an empty body and rejects a malformed one on refresh and sync save', async () => {
     for (const requestPath of [CORE_SUITE.ModelsRefreshPath, CORE_SUITE.SyncSavePath]) {
-      const answer = await shared.send({ method: HttpMethod.Post, path: requestPath, body: RouteTestServer.Sample.EmptyBody });
-      assert.equal(answer.status, HttpStatus.Ok, requestPath);
+      await shared.sendExpecting(
+        { method: HttpMethod.Post, path: requestPath, body: RouteTestServer.Sample.EmptyBody },
+        HttpStatus.Ok,
+      );
       await shared.assertErrorAnswer(
         { method: HttpMethod.Post, path: requestPath, body: RouteTestServer.Sample.MalformedBody },
         HttpStatus.BadRequest,
@@ -307,11 +279,11 @@ describe('Core routes on Fastify', () => {
   });
 
   it('answers the protocol defaults and the world defaults', async () => {
-    const protocol = await readOk(CORE_SUITE.ProtocolDefaultsPath);
+    const protocol = await shared.readOk(CORE_SUITE.ProtocolDefaultsPath);
     assert.notEqual(protocol.groups, undefined);
     assert.notEqual(protocol.sceneStyles, undefined);
     assert.notEqual(protocol.timeRollOdds, undefined);
-    const worlds = await readOk(CORE_SUITE.WorldDefaultsPath);
+    const worlds = await shared.readOk(CORE_SUITE.WorldDefaultsPath);
     assert.notEqual(worlds.sets, undefined);
   });
 
@@ -322,11 +294,13 @@ describe('Core routes on Fastify', () => {
       modelCatalog.listModels.name,
       async () => CORE_SUITE.ModelsAnswer,
     );
-    const listed = await readOk(CORE_SUITE.ModelsPath);
+    const listed = await shared.readOk(CORE_SUITE.ModelsPath);
     assert.deepEqual(listed, CORE_SUITE.ModelsAnswer);
-    const refreshed = await shared.send({ method: HttpMethod.Post, path: CORE_SUITE.ModelsRefreshPath });
-    assert.equal(refreshed.status, HttpStatus.Ok);
-    assert.deepEqual(refreshed.body, CORE_SUITE.ModelsAnswer);
+    const refreshed = await shared.sendExpecting(
+      { method: HttpMethod.Post, path: CORE_SUITE.ModelsRefreshPath },
+      HttpStatus.Ok,
+    );
+    assert.deepEqual(refreshed, CORE_SUITE.ModelsAnswer);
     assert.deepEqual(
       listModels.mock.calls.map((call) => call.arguments[RouteTestServer.Sample.Zero].refresh),
       [false, true],
@@ -335,9 +309,11 @@ describe('Core routes on Fastify', () => {
 
   it('answers local only to a sync save without a sync service', async () => {
     shared.clearLog();
-    const answer = await shared.send({ method: HttpMethod.Post, path: CORE_SUITE.SyncSavePath });
-    assert.equal(answer.status, HttpStatus.Ok);
-    assert.deepEqual(answer.body, {
+    const answer = await shared.sendExpecting(
+      { method: HttpMethod.Post, path: CORE_SUITE.SyncSavePath },
+      HttpStatus.Ok,
+    );
+    assert.deepEqual(answer, {
       status: SyncStatus.LocalOnly,
       saved: false,
       message: CORE_SUITE.LocalOnlyMessage,
@@ -351,9 +327,11 @@ describe('Core routes on Fastify', () => {
       head: CORE_SUITE.Head,
     }));
     target.clearLog();
-    const answer = await target.send({ method: HttpMethod.Post, path: CORE_SUITE.SyncSavePath });
-    assert.equal(answer.status, HttpStatus.Ok);
-    assert.deepEqual(answer.body, { saved: true, status: SyncStatus.Saved, head: CORE_SUITE.Head });
+    const answer = await target.sendExpecting(
+      { method: HttpMethod.Post, path: CORE_SUITE.SyncSavePath },
+      HttpStatus.Ok,
+    );
+    assert.deepEqual(answer, { saved: true, status: SyncStatus.Saved, head: CORE_SUITE.Head });
     assert.equal(target.callsFor(RouteTestServer.Level.Info, CORE_SUITE.SyncScope).length, RouteTestServer.Sample.One);
   });
 
@@ -363,9 +341,11 @@ describe('Core routes on Fastify', () => {
       message: CORE_SUITE.ConflictMessage,
     }));
     target.clearLog();
-    const answer = await target.send({ method: HttpMethod.Post, path: CORE_SUITE.SyncSavePath });
-    assert.equal(answer.status, HttpStatus.Conflict);
-    assert.deepEqual(answer.body, {
+    const answer = await target.sendExpecting(
+      { method: HttpMethod.Post, path: CORE_SUITE.SyncSavePath },
+      HttpStatus.Conflict,
+    );
+    assert.deepEqual(answer, {
       status: SyncStatus.Conflict,
       saved: false,
       error: CORE_SUITE.ConflictMessage,
@@ -379,9 +359,11 @@ describe('Core routes on Fastify', () => {
       throw new Error(CORE_SUITE.PushFailureMessage);
     });
     target.clearLog();
-    const answer = await target.send({ method: HttpMethod.Post, path: CORE_SUITE.SyncSavePath });
-    assert.equal(answer.status, HttpStatus.ServerError);
-    assert.deepEqual(answer.body, { error: CORE_SUITE.PushFailureMessage });
+    await target.assertErrorAnswer(
+      { method: HttpMethod.Post, path: CORE_SUITE.SyncSavePath },
+      HttpStatus.ServerError,
+      CORE_SUITE.PushFailureMessage,
+    );
     const syncCalls = target.callsFor(RouteTestServer.Level.Error, CORE_SUITE.SyncScope);
     assert.equal(syncCalls.length, RouteTestServer.Sample.One);
     const [[, , fields]] = syncCalls;
@@ -418,12 +400,7 @@ describe('Core routes on Fastify', () => {
       CORE_SUITE.SyncSavePath,
     ];
     for (const requestPath of paths) {
-      const headers = await shared.assertErrorAnswer(
-        { method: HttpMethod.Delete, path: requestPath },
-        HttpStatus.MethodNotAllowed,
-        RouteTestServer.Text.MethodNotAllowed,
-      );
-      RouteTestServer.assertSecurityHeaders(headers);
+      await shared.assertMethodNotAllowed(HttpMethod.Delete, requestPath);
     }
   });
 

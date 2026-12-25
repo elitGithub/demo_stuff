@@ -15,8 +15,10 @@ export class HttpServices {
       'streamRunner',
       'modelChecks',
       'avatarResponder',
+      'campaignGate',
     ]),
     OptionsLabel: 'HttpServices',
+    NotServicesSuffix: ' services must be an HttpServices.',
   });
 
   store;
@@ -31,9 +33,10 @@ export class HttpServices {
   streamRunner;
   modelChecks;
   avatarResponder;
+  campaignGate;
 
   /**
-   * @param {{store: object, config: object, serverLog: object | null, syncService: object | null, autoSync: object | null, getSyncStatus: (() => object) | null, modelCatalog: object, ruleDefaults: import('../store/RuleDefaults.mjs').RuleDefaults, worldDefaults: import('../store/WorldDefaults.mjs').WorldDefaults, streamRunner: import('./StreamRunner.mjs').StreamRunner, modelChecks: import('./ModelChecks.mjs').ModelChecks, avatarResponder: import('./AvatarResponder.mjs').AvatarResponder}} options
+   * @param {{store: object, config: object, serverLog: object | null, syncService: object | null, autoSync: object | null, getSyncStatus: (() => object) | null, modelCatalog: object, ruleDefaults: import('../store/RuleDefaults.mjs').RuleDefaults, worldDefaults: import('../store/WorldDefaults.mjs').WorldDefaults, streamRunner: import('./StreamRunner.mjs').StreamRunner, modelChecks: import('./ModelChecks.mjs').ModelChecks, avatarResponder: import('./AvatarResponder.mjs').AvatarResponder, campaignGate: import('./CampaignGate.mjs').CampaignGate}} options
    * @throws {TypeError}
    */
   constructor(options) {
@@ -51,6 +54,19 @@ export class HttpServices {
     this.streamRunner = options.streamRunner;
     this.modelChecks = options.modelChecks;
     this.avatarResponder = options.avatarResponder;
+    this.campaignGate = options.campaignGate;
     Object.freeze(this);
+  }
+
+  /**
+   * @param {unknown} services
+   * @param {string} ownerName
+   * @returns {void}
+   * @throws {TypeError}
+   */
+  static assertInstance(services, ownerName) {
+    if (!(services instanceof HttpServices)) {
+      throw new TypeError(`${ownerName}${HttpServices.#Settings.NotServicesSuffix}`);
+    }
   }
 }

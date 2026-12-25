@@ -40,7 +40,6 @@ import { EntryState } from '../store/enums/EntryState.mjs';
 import { FindingStatus } from '../store/enums/FindingStatus.mjs';
 import { ItemHolderKind } from '../store/enums/ItemHolderKind.mjs';
 import { ItemStatus } from '../store/enums/ItemStatus.mjs';
-import { LoreCategory } from '../store/enums/LoreCategory.mjs';
 import { PactStatus } from '../store/enums/PactStatus.mjs';
 import { RelationshipFacetKind } from '../store/enums/RelationshipFacetKind.mjs';
 import { RelationshipFacetStatus } from '../store/enums/RelationshipFacetStatus.mjs';
@@ -66,6 +65,7 @@ import { StreamRunner } from './StreamRunner.mjs';
 import { BuilderDraftRoutes } from './routes/BuilderDraftRoutes.mjs';
 import { CoreRoutes } from './routes/CoreRoutes.mjs';
 import { LibraryRoutes } from './routes/LibraryRoutes.mjs';
+import { LoreRoutes } from './routes/LoreRoutes.mjs';
 
 export class Router {
   static #AllowedMethods = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
@@ -172,21 +172,11 @@ export class Router {
     Segment: Object.freeze({
       Campaigns: 'campaigns',
       FromWizard: 'from-wizard',
-      Glossary: 'glossary',
-      Hooks: 'hooks',
-      EncounterNpcs: 'encounter-npcs',
     }),
     Method: Object.freeze({
       Get: 'GET',
       Post: 'POST',
       Patch: 'PATCH',
-      Delete: 'DELETE',
-    }),
-    Param: Object.freeze({
-      Query: 'q',
-      Category: 'category',
-      Active: 'active',
-      Presence: 'presence',
     }),
     Field: Object.freeze({
       CampaignType: 'campaignType',
@@ -199,15 +189,8 @@ export class Router {
       WizardPlayer: 'wizardPlayer',
       WizardCast: 'wizardCast',
       WizardLorebookEntry: 'wizardLorebookEntry',
-      GlossaryEntry: 'glossaryEntry',
-      Hook: 'hook',
-      EncounterNpc: 'encounterNpc',
     }),
     Zero: 0,
-    ActiveTrueDigit: '1',
-    ActiveTrueWord: 'true',
-    ActiveFalseDigit: '0',
-    ActiveFalseWord: 'false',
     CampaignCreateKeys: Object.freeze([
       'title',
       'premise',
@@ -242,9 +225,6 @@ export class Router {
     }),
     Messages: Object.freeze({
       MethodNotAllowed: 'Method not allowed.',
-      InvalidActiveParam: 'active must be 1, 0, true, or false.',
-      InvalidPresenceParam: 'presence must be active, remote, or departed.',
-      ConflictingNpcPresenceParams: 'Cannot filter encounter NPCs by both active and presence.',
       WizardCastNotArray: 'cast must be an array.',
       WizardPlayerNotObject: 'player must be null or a plain object.',
       WizardCastItemNotObject: 'cast entries must be plain objects.',
@@ -262,13 +242,6 @@ export class Router {
         return `Character does not belong to campaign: ${characterId}`;
       },
       campaignNotFound: CampaignGate.campaignNotFoundMessage,
-      /**
-       * @param {number} maxLength
-       * @returns {string}
-       */
-      queryTooLong(maxLength) {
-        return `q must be at most ${maxLength} characters without control characters.`;
-      },
     }),
   });
   static #Protocol = Object.freeze({
@@ -1364,11 +1337,13 @@ export class Router {
       streamRunner: this.#streamRunner,
       modelChecks: this.#modelChecks,
       avatarResponder: this.#avatarResponder,
+      campaignGate: this.#campaignGate,
     });
     const table = new RouteTable({ app: this.#app });
     new BuilderDraftRoutes(services).register(table);
     new CoreRoutes(services).register(table);
     new LibraryRoutes(services).register(table);
+    new LoreRoutes(services).register(table);
   }
 
   /**
@@ -4372,258 +4347,6 @@ export class Router {
           return;
         }
 
-        if (segments.length === 4 && segments[3] === Router.#Solo.Segment.Glossary) {
-          if (method === Router.#Solo.Method.Get) {
-            this.#campaignGate.requireCampaign(campaignId);
-            const limit = RequestChecks.parseIntParam(searchParams.get(Router.#Entry.LimitRule.name), Router.#Entry.LimitRule);
-            const after = RequestChecks.parseCursorParam(searchParams);
-            const rawQuery = searchParams.has(Router.#Solo.Param.Query)
-              ? searchParams.get(Router.#Solo.Param.Query)
-              : null;
-            if (
-              rawQuery !== null &&
-              (
-                rawQuery.length > SqliteStore.Settings.MaxGlossaryQueryLength ||
-                SqliteStore.Settings.ControlCharPattern.test(rawQuery)
-              )
-            ) {
-              throw HttpError.create(
-                Router.#Solo.Status.BadRequest,
-                Router.#Solo.Messages.queryTooLong(SqliteStore.Settings.MaxGlossaryQueryLength),
-              );
-            }
-            const rawCategory = searchParams.get(Router.#Solo.Param.Category);
-            const trimmedCategory = typeof rawCategory === 'string' ? rawCategory.trim() : '';
-            let category = null;
-            if (trimmedCategory.length > Router.#Solo.Zero) {
-              LoreCategory.label(trimmedCategory);
-              category = trimmedCategory;
-            }
-            Security.sendJson(
-              response,
-              Router.#Solo.Status.Ok,
-              this.#store.listGlossaryEntries(campaignId, { query: rawQuery, category, limit, after }),
-            );
-            return;
-          }
-          if (method === Router.#Solo.Method.Post) {
-            this.#campaignGate.requireCampaign(campaignId);
-            const body = await Security.readJsonBody(request);
-            RequestChecks.assertAllowedKeys(
-              body,
-              SqliteStore.Settings.GlossaryAllowedKeys,
-              Router.#Solo.Label.GlossaryEntry,
-            );
-            Security.sendJson(
-              response,
-              Router.#Solo.Status.Created,
-              this.#store.createGlossaryEntry(campaignId, body),
-            );
-            return;
-          }
-          this.#sendMethodNotAllowed(response);
-          return;
-        }
-
-        if (
-          segments.length === 5 &&
-          segments[3] === Router.#Solo.Segment.Glossary &&
-          segments[4].length > 0
-        ) {
-          const entryId = segments[4];
-          if (method === Router.#Solo.Method.Patch) {
-            this.#campaignGate.requireCampaign(campaignId);
-            const body = await Security.readJsonBody(request);
-            RequestChecks.assertAllowedKeys(
-              body,
-              SqliteStore.Settings.GlossaryAllowedKeys,
-              Router.#Solo.Label.GlossaryEntry,
-            );
-            Security.sendJson(
-              response,
-              Router.#Solo.Status.Ok,
-              RequestChecks.requireFound(this.#store.updateGlossaryEntry(campaignId, entryId, body)),
-            );
-            return;
-          }
-          if (method === Router.#Solo.Method.Delete) {
-            this.#campaignGate.requireCampaign(campaignId);
-            const deleted = this.#store.deleteGlossaryEntry(campaignId, entryId);
-            if (!deleted) {
-              throw HttpError.create(Router.#Solo.Status.NotFound, RequestChecks.NotFoundMessage);
-            }
-            Security.sendJson(response, Router.#Solo.Status.Ok, { deleted: true, id: entryId });
-            return;
-          }
-          this.#sendMethodNotAllowed(response);
-          return;
-        }
-
-        if (segments.length === 4 && segments[3] === Router.#Solo.Segment.Hooks) {
-          if (method === Router.#Solo.Method.Get) {
-            this.#campaignGate.requireCampaign(campaignId);
-            Security.sendJson(
-              response,
-              Router.#Solo.Status.Ok,
-              { items: this.#store.listCampaignHooks(campaignId) },
-            );
-            return;
-          }
-          if (method === Router.#Solo.Method.Post) {
-            this.#campaignGate.requireCampaign(campaignId);
-            const body = await Security.readJsonBody(request);
-            RequestChecks.assertAllowedKeys(
-              body,
-              SqliteStore.Settings.HookCreateKeys,
-              Router.#Solo.Label.Hook,
-            );
-            this.#campaignGate.requireIdleCampaign(campaignId);
-            Security.sendJson(
-              response,
-              Router.#Solo.Status.Created,
-              this.#store.createCampaignHook(campaignId, body),
-            );
-            return;
-          }
-          this.#sendMethodNotAllowed(response);
-          return;
-        }
-
-        if (
-          segments.length === 5 &&
-          segments[3] === Router.#Solo.Segment.Hooks &&
-          segments[4].length > Router.#Solo.Zero
-        ) {
-          const hookId = segments[4];
-          if (method === Router.#Solo.Method.Patch) {
-            this.#campaignGate.requireCampaign(campaignId);
-            const body = await Security.readJsonBody(request);
-            RequestChecks.assertAllowedKeys(
-              body,
-              SqliteStore.Settings.HookUpdateKeys,
-              Router.#Solo.Label.Hook,
-            );
-            this.#campaignGate.requireIdleCampaign(campaignId);
-            Security.sendJson(
-              response,
-              Router.#Solo.Status.Ok,
-              RequestChecks.requireFound(this.#store.updateCampaignHook(campaignId, hookId, body)),
-            );
-            return;
-          }
-          if (method === Router.#Solo.Method.Delete) {
-            this.#campaignGate.requireCampaign(campaignId);
-            this.#campaignGate.requireIdleCampaign(campaignId);
-            const deleted = this.#store.deleteCampaignHook(campaignId, hookId);
-            if (!deleted) {
-              throw HttpError.create(Router.#Solo.Status.NotFound, RequestChecks.NotFoundMessage);
-            }
-            Security.sendJson(response, Router.#Solo.Status.Ok, { deleted: true, id: hookId });
-            return;
-          }
-          this.#sendMethodNotAllowed(response);
-          return;
-        }
-
-        if (segments.length === 4 && segments[3] === Router.#Solo.Segment.EncounterNpcs) {
-          if (method === Router.#Solo.Method.Get) {
-            this.#campaignGate.requireCampaign(campaignId);
-            let active = null;
-            if (searchParams.has(Router.#Solo.Param.Active)) {
-              const rawActive = searchParams.get(Router.#Solo.Param.Active);
-              if (rawActive === Router.#Solo.ActiveTrueDigit || rawActive === Router.#Solo.ActiveTrueWord) {
-                active = true;
-              } else if (rawActive === Router.#Solo.ActiveFalseDigit || rawActive === Router.#Solo.ActiveFalseWord) {
-                active = false;
-              } else {
-                throw HttpError.create(
-                  Router.#Solo.Status.BadRequest,
-                  Router.#Solo.Messages.InvalidActiveParam,
-                );
-              }
-            }
-            let presence = null;
-            if (searchParams.has(Router.#Solo.Param.Presence)) {
-              const rawPresence = searchParams.get(Router.#Solo.Param.Presence);
-              if (!EncounterNpcPresence.isValid(rawPresence)) {
-                throw HttpError.create(
-                  Router.#Solo.Status.BadRequest,
-                  Router.#Solo.Messages.InvalidPresenceParam,
-                );
-              }
-              presence = rawPresence;
-            }
-            if (active !== null && presence !== null) {
-              throw HttpError.create(
-                Router.#Solo.Status.BadRequest,
-                Router.#Solo.Messages.ConflictingNpcPresenceParams,
-              );
-            }
-            const limit = RequestChecks.parseIntParam(searchParams.get(Router.#Entry.LimitRule.name), Router.#Entry.LimitRule);
-            const after = RequestChecks.parseCursorParam(searchParams);
-            Security.sendJson(
-              response,
-              Router.#Solo.Status.Ok,
-              this.#store.listEncounterNpcs(campaignId, { active, presence, limit, after }),
-            );
-            return;
-          }
-          if (method === Router.#Solo.Method.Post) {
-            this.#campaignGate.requireCampaign(campaignId);
-            const body = await Security.readJsonBody(request);
-            RequestChecks.assertAllowedKeys(
-              body,
-              SqliteStore.Settings.NpcCreateKeys,
-              Router.#Solo.Label.EncounterNpc,
-            );
-            this.#campaignGate.requireIdleCampaign(campaignId);
-            Security.sendJson(
-              response,
-              Router.#Solo.Status.Created,
-              this.#store.createEncounterNpc(campaignId, body),
-            );
-            return;
-          }
-          this.#sendMethodNotAllowed(response);
-          return;
-        }
-
-        if (
-          segments.length === 5 &&
-          segments[3] === Router.#Solo.Segment.EncounterNpcs &&
-          segments[4].length > 0
-        ) {
-          const npcId = segments[4];
-          if (method === Router.#Solo.Method.Patch) {
-            this.#campaignGate.requireCampaign(campaignId);
-            const body = await Security.readJsonBody(request);
-            RequestChecks.assertAllowedKeys(
-              body,
-              SqliteStore.Settings.NpcUpdateKeys,
-              Router.#Solo.Label.EncounterNpc,
-            );
-            this.#campaignGate.requireIdleCampaign(campaignId);
-            Security.sendJson(
-              response,
-              Router.#Solo.Status.Ok,
-              RequestChecks.requireFound(this.#store.updateEncounterNpc(campaignId, npcId, body)),
-            );
-            return;
-          }
-          if (method === Router.#Solo.Method.Delete) {
-            this.#campaignGate.requireCampaign(campaignId);
-            this.#campaignGate.requireIdleCampaign(campaignId);
-            const deleted = this.#store.deleteEncounterNpc(campaignId, npcId);
-            if (!deleted) {
-              throw HttpError.create(Router.#Solo.Status.NotFound, RequestChecks.NotFoundMessage);
-            }
-            Security.sendJson(response, Router.#Solo.Status.Ok, { deleted: true, id: npcId });
-            return;
-          }
-          this.#sendMethodNotAllowed(response);
-          return;
-        }
-
         if (
           segments.length === Router.#WorldState.SegmentCountCollection &&
           segments[Router.#WorldState.RouteIndex] === Router.#WorldState.Segment.Items
@@ -5927,7 +5650,7 @@ export class Router {
     if (rawQuery.length > StorePagination.Settings.MaxQueryLength || ws.ControlPattern.test(rawQuery)) {
       throw HttpError.create(
         ws.Status.BadRequest,
-        Router.#Solo.Messages.queryTooLong(StorePagination.Settings.MaxQueryLength),
+        RequestChecks.queryTooLongMessage(StorePagination.Settings.MaxQueryLength),
       );
     }
     return rawQuery.trim();

@@ -33,6 +33,15 @@ const Fixtures = Object.freeze({
     Seen: '\u201cCropped   SALT-white hair\u201d and a \u201csplit LIP\u201d',
     RefusedSeen: Object.freeze(['cropped salt-white beard', 'ear', '', '...']),
   }),
+  Written: Object.freeze({
+    PaddedYes: ' YES ',
+    No: 'no',
+    BadOptions: Object.freeze([
+      Object.freeze({ writtenForCastIds: 'char-dorn' }),
+      Object.freeze({ writtenForCastIds: Object.freeze(['']) }),
+      Object.freeze({ inFlashback: 'yes' }),
+    ]),
+  }),
   CastIds: Object.freeze({
     Frost: 'char-frost',
     Seraphina: 'char-seraphina',
@@ -304,14 +313,23 @@ function buildBaseRoster(overrides = {}) {
 }
 
 /**
- * @param {{plan: object, playerText?: string, pacing?: string}} options
+ * @param {{plan: object, playerText?: string, pacing?: string, presentIds?: ReadonlyArray<string>, writtenForCastIds?: ReadonlyArray<string>, inFlashback?: boolean}} options
  * @returns {Readonly<object>}
  * @throws {TypeError | RangeError}
  */
-function applyDescribedPlan({ plan, playerText = Fixtures.Described.PlayerText, pacing = SceneRoster.Settings.Pacing.FocusedOne }) {
+function applyDescribedPlan({
+  plan,
+  playerText = Fixtures.Described.PlayerText,
+  pacing = SceneRoster.Settings.Pacing.FocusedOne,
+  presentIds,
+  writtenForCastIds = [],
+  inFlashback = false,
+}) {
   return SceneRoster.applyPlan({
-    preRoster: buildBaseRoster(),
+    preRoster: buildBaseRoster({ presentIds }),
     plan,
+    writtenForCastIds,
+    inFlashback,
     playerText,
     pacing,
     mode: TurnMode.Normal,
@@ -956,16 +974,87 @@ describe('SceneRoster.applyPlan arrival guard, player leave invariant, and direc
     const preRoster = buildBaseRoster();
     /**
      * @param {string} reason
+     * @param {string} target
      * @returns {string}
      * @throws {TypeError}
      */
-    const formatFor = (reason) => SceneRoster.formatGateCorrection({
+    const formatFor = (reason, target) => SceneRoster.formatGateCorrection({
       preRoster,
-      rosterRejections: [{ reason, target: Fixtures.CastSlugs.Dorn }],
+      rosterRejections: [{ reason, target }],
     });
-    const exception = SceneRoster.Settings.GateCorrection.DescribedCastException;
-    assert.equal(formatFor(SceneRoster.RejectionReason.UnpromptedCastArrival).endsWith(exception), true);
-    assert.equal(formatFor(SceneRoster.RejectionReason.UnknownHandle).includes(exception), false);
+    const exception = SceneRoster.Settings.GateCorrection.CastArrivalException;
+    const { RejectionReason } = SceneRoster;
+    assert.equal(formatFor(RejectionReason.UnpromptedCastArrival, Fixtures.CastSlugs.Dorn).endsWith(exception), true);
+    assert.equal(formatFor(RejectionReason.AbsentDirection, Fixtures.CastSlugs.Dorn).endsWith(exception), true);
+    assert.equal(formatFor(RejectionReason.AbsentDirection, Fixtures.NpcHandles.Runner).includes(exception), false);
+    assert.equal(formatFor(RejectionReason.UnknownHandle, Fixtures.CastSlugs.Dorn).includes(exception), false);
+  });
+
+  it('admits an absent cast member whose line happens here', () => {
+    const writtenDorn = [Fixtures.CastIds.Dorn];
+    const herePlan = {
+      npcReturns: [{ handle: Fixtures.CastSlugs.Dorn, here: Fixtures.Written.PaddedYes }],
+    };
+    const admitted = applyDescribedPlan({ plan: herePlan, writtenForCastIds: writtenDorn });
+    assert.equal(admitted.hasActionableRosterRejection, false);
+    assert.equal(admitted.nextPresentIds.includes(Fixtures.CastIds.Dorn), true);
+    assert.deepEqual(admitted.writtenCastIds, writtenDorn);
+    assert.deepEqual(admitted.responders, []);
+
+    const alsoSeen = applyDescribedPlan({
+      plan: { npcReturns: [{ ...herePlan.npcReturns[Fixtures.Zero], seen: Fixtures.Described.Seen }] },
+      writtenForCastIds: writtenDorn,
+    });
+    assert.deepEqual(alsoSeen.writtenCastIds, writtenDorn);
+    assert.deepEqual(alsoSeen.describedCastIds, []);
+    assert.deepEqual(alsoSeen.responders, []);
+
+    const refusals = [
+      { plan: { npcReturns: [{ handle: Fixtures.CastSlugs.Dorn }] }, writtenForCastIds: writtenDorn },
+      {
+        plan: { npcReturns: [{ handle: Fixtures.CastSlugs.Dorn, here: Fixtures.Written.No }] },
+        writtenForCastIds: writtenDorn,
+      },
+      { plan: herePlan },
+      { plan: herePlan, writtenForCastIds: writtenDorn, inFlashback: true },
+      {
+        plan: { npcReturns: [{ handle: Fixtures.CastSlugs.Frost, here: Fixtures.Written.PaddedYes }] },
+        presentIds: [Fixtures.CastIds.Seraphina, Fixtures.CastIds.Bram],
+        writtenForCastIds: [Fixtures.CastIds.Frost],
+      },
+      {
+        plan: { npcReturns: [{ handle: Fixtures.CastSlugs.Seraphina, here: Fixtures.Written.PaddedYes }] },
+        writtenForCastIds: [Fixtures.CastIds.Seraphina],
+      },
+      {
+        plan: { ...herePlan, npcRemotes: [{ handle: Fixtures.CastSlugs.Dorn }] },
+        playerText: Fixtures.PlayerTexts.MentionSurname,
+        writtenForCastIds: writtenDorn,
+      },
+    ];
+    for (const refusal of refusals) {
+      assert.deepEqual(applyDescribedPlan(refusal).writtenCastIds, [], JSON.stringify(refusal));
+    }
+
+    const oneOfTwo = applyDescribedPlan({
+      plan: herePlan,
+      presentIds: [Fixtures.CastIds.Frost, Fixtures.CastIds.Bram],
+      writtenForCastIds: [Fixtures.CastIds.Dorn, Fixtures.CastIds.Seraphina],
+    });
+    assert.deepEqual(oneOfTwo.writtenCastIds, writtenDorn);
+
+    const directed = applyDescribedPlan({
+      plan: {
+        ...herePlan,
+        rawDirections: [{ to: Fixtures.CastSlugs.Dorn, beatGoal: Fixtures.BeatGoals.DornBeat }],
+      },
+      writtenForCastIds: writtenDorn,
+    });
+    assert.deepEqual(directed.responders.map((responder) => responder.characterId), writtenDorn);
+
+    for (const badOptions of Fixtures.Written.BadOptions) {
+      assert.throws(() => applyDescribedPlan({ plan: herePlan, ...badOptions }), TypeError, JSON.stringify(badOptions));
+    }
   });
 
   it('allows absent Cast arrival when prompted by mention, OOC nudge, sceneChanged, encounterAccepted, or Encounter mode', () => {

@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import { SceneChangeSummary } from '../public/components/SceneChangeSummary.mjs';
 
 const SummarySuite = Object.freeze({
+  ThereAllAlongKeys: Object.freeze(['describedCastIds', 'writtenCastIds']),
   Number: Object.freeze({
     Zero: 0,
     One: 1,
@@ -291,34 +292,42 @@ describe('SceneChangeSummary', () => {
     ]);
   });
 
-  it('does not report a described cast member as arrived', () => {
-    const turn = buildArrivalTurn({ directorPlan: { describedCastIds: [SummarySuite.Id.Lyra] } });
+  it('does not report a cast member who was there all along as arrived', () => {
+    for (const planKey of SummarySuite.ThereAllAlongKeys) {
+      const turn = buildArrivalTurn({ directorPlan: { [planKey]: [SummarySuite.Id.Lyra] } });
 
-    assert.deepEqual(
-      SceneChangeSummary.summarizeMidSceneChanges({ turn, charactersById: buildArrivalCharacters() }),
-      [],
-    );
+      assert.deepEqual(
+        SceneChangeSummary.summarizeMidSceneChanges({ turn, charactersById: buildArrivalCharacters() }),
+        [],
+        planKey,
+      );
+    }
   });
 
   it('still reports other arrivals in the same turn', () => {
-    const turn = buildArrivalTurn({
-      presentIds: [SummarySuite.Id.Lyra, SummarySuite.Id.Sera],
-      directorPlan: { describedCastIds: [SummarySuite.Id.Lyra] },
-    });
+    for (const planKey of SummarySuite.ThereAllAlongKeys) {
+      const turn = buildArrivalTurn({
+        presentIds: [SummarySuite.Id.Lyra, SummarySuite.Id.Sera],
+        directorPlan: { [planKey]: [SummarySuite.Id.Lyra] },
+      });
 
-    assert.deepEqual(
-      SceneChangeSummary.summarizeMidSceneChanges({ turn, charactersById: buildArrivalCharacters() }),
-      [SummarySuite.Expected.SeraArrived],
-    );
+      assert.deepEqual(
+        SceneChangeSummary.summarizeMidSceneChanges({ turn, charactersById: buildArrivalCharacters() }),
+        [SummarySuite.Expected.SeraArrived],
+        planKey,
+      );
+    }
   });
 
-  it('ignores a missing or malformed describedCastIds', () => {
+  it('ignores a missing or malformed there-all-along list', () => {
     const directorPlans = [
       undefined,
       null,
       {},
-      { describedCastIds: null },
-      { describedCastIds: SummarySuite.Id.Lyra },
+      ...SummarySuite.ThereAllAlongKeys.flatMap((planKey) => [
+        { [planKey]: null },
+        { [planKey]: SummarySuite.Id.Lyra },
+      ]),
     ];
 
     for (const directorPlan of directorPlans) {

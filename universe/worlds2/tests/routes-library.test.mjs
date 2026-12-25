@@ -37,8 +37,6 @@ const LIBRARY_SUITE = Object.freeze({
   ListAllQuery: '?limit=50',
   WorldBodyLimitBytes: 768 * 1024,
   AvatarBodyLimitBytes: 384 * 1024,
-  UnsupportedPrefix: 'Unsupported ',
-  UnsupportedFieldJoin: ' field: ',
   Label: Object.freeze({
     WorldTemplate: 'worldTemplate',
     WorldTemplateRestore: 'worldTemplateRestore',
@@ -54,9 +52,6 @@ const LIBRARY_SUITE = Object.freeze({
   AvatarWriteFailureMessage: 'Avatar bytes could not be read.',
   AvatarUpdatedAt: '2026-12-25T00:00:00.000Z',
   CreateOnlyKey: 'builtinKey',
-  SearchQueryPrefix: '?q=',
-  PageQuery: '?limit=1',
-  AfterQueryPrefix: '&after=',
   ImageModel: 'fake/image-model',
   GeneratePrompt: 'Painterly portrait of a wandering scholar.',
   GeneratedData: 'Z2VuZXJhdGVk',
@@ -151,31 +146,11 @@ function avatarUploadBody() {
 }
 
 /**
- * @param {{method: string, path: string, body?: string, contentType?: string}} request
- * @param {number} status
- * @param {RouteTestServer} [target]
- * @returns {Promise<object>}
- * @throws {Error}
- */
-async function sendExpecting(request, status, target = shared) {
-  const answer = await target.send(request);
-  assert.equal(answer.status, status, `${request.method} ${request.path}`);
-  return answer.body;
-}
-
-/**
  * @returns {Promise<object>}
  * @throws {Error}
  */
 async function createWorld() {
-  const body = await sendExpecting(
-    {
-      method: HttpMethod.Post,
-      path: LIBRARY_SUITE.WorldsPath,
-      body: JSON.stringify({ name: LIBRARY_SUITE.WorldName }),
-    },
-    HttpStatus.Created,
-  );
+  const body = await shared.createItem(LIBRARY_SUITE.WorldsPath, { name: LIBRARY_SUITE.WorldName });
   return body.template;
 }
 
@@ -186,31 +161,13 @@ async function createWorld() {
  * @throws {Error}
  */
 async function createCharacter(fields = {}, target = shared) {
-  const body = await sendExpecting(
-    {
-      method: HttpMethod.Post,
-      path: LIBRARY_SUITE.CharactersPath,
-      body: JSON.stringify({
-        role: CharacterTemplateRole.Cast,
-        label: LIBRARY_SUITE.CharacterLabel,
-        name: LIBRARY_SUITE.CharacterName,
-        ...fields,
-      }),
-    },
-    HttpStatus.Created,
-    target,
-  );
+  const body = await target.createItem(LIBRARY_SUITE.CharactersPath, {
+    role: CharacterTemplateRole.Cast,
+    label: LIBRARY_SUITE.CharacterLabel,
+    name: LIBRARY_SUITE.CharacterName,
+    ...fields,
+  });
   return body.characterTemplate;
-}
-
-/**
- * @param {string} label
- * @param {string} [key]
- * @returns {string}
- */
-function unknownKeyMessage(label, key = RouteTestServer.Sample.UnknownKey) {
-  const suite = LIBRARY_SUITE;
-  return `${suite.UnsupportedPrefix}${label}${suite.UnsupportedFieldJoin}${key}`;
 }
 
 /**
@@ -273,45 +230,31 @@ describe('Library routes on Fastify', () => {
   it('creates, reads, lists, patches, duplicates, previews and deletes a world template', async () => {
     const { id } = await createWorld();
 
-    const read = await sendExpecting({ method: HttpMethod.Get, path: worldPath(id) }, HttpStatus.Ok);
+    const read = await shared.readOk(worldPath(id));
     assert.equal(read.template.name, LIBRARY_SUITE.WorldName);
 
-    const listed = await sendExpecting(
-      { method: HttpMethod.Get, path: `${LIBRARY_SUITE.WorldsPath}${LIBRARY_SUITE.ListAllQuery}` },
-      HttpStatus.Ok,
-    );
+    const listed = await shared.readOk(`${LIBRARY_SUITE.WorldsPath}${LIBRARY_SUITE.ListAllQuery}`);
     assert.ok(listed.items.some((item) => item.id === id));
 
-    const patched = await sendExpecting(
-      {
-        method: HttpMethod.Patch,
-        path: worldPath(id),
-        body: JSON.stringify({ name: LIBRARY_SUITE.WorldNameUpdated }),
-      },
-      HttpStatus.Ok,
-    );
+    const patched = await shared.patchItem(worldPath(id), { name: LIBRARY_SUITE.WorldNameUpdated });
     assert.equal(patched.template.name, LIBRARY_SUITE.WorldNameUpdated);
-    await shared.assertErrorAnswer(
-      {
-        method: HttpMethod.Patch,
-        path: worldPath(id),
-        body: JSON.stringify({ [LIBRARY_SUITE.CreateOnlyKey]: null }),
-      },
-      HttpStatus.BadRequest,
-      unknownKeyMessage(LIBRARY_SUITE.Label.WorldTemplate, LIBRARY_SUITE.CreateOnlyKey),
+    await shared.assertRejectsUnknownKey(
+      HttpMethod.Patch,
+      worldPath(id),
+      LIBRARY_SUITE.Label.WorldTemplate,
+      LIBRARY_SUITE.CreateOnlyKey,
     );
 
-    const duplicated = await sendExpecting(
+    const duplicated = await shared.sendExpecting(
       { method: HttpMethod.Post, path: worldDuplicatePath(id) },
       HttpStatus.Created,
     );
     assert.notEqual(duplicated.template.id, id);
 
-    const previewed = await sendExpecting({ method: HttpMethod.Post, path: previewPath(id) }, HttpStatus.Ok);
+    const previewed = await shared.sendExpecting({ method: HttpMethod.Post, path: previewPath(id) }, HttpStatus.Ok);
     assert.notEqual(previewed.resolved, undefined);
 
-    const deleted = await sendExpecting({ method: HttpMethod.Delete, path: worldPath(id) }, HttpStatus.Ok);
-    assert.deepEqual(deleted, { deleted: true, id });
+    await shared.assertDeleted(worldPath(id), id);
 
     await shared.assertErrorAnswer(
       { method: HttpMethod.Get, path: worldPath(id) },
@@ -324,18 +267,14 @@ describe('Library routes on Fastify', () => {
     const { store } = shared.server;
     const restore = testContext.mock.method(store, store.restoreStarterWorldTemplates.name);
 
-    const answer = await sendExpecting(
+    const answer = await shared.sendExpecting(
       { method: HttpMethod.Post, path: LIBRARY_SUITE.RestoreStartersPath, body: RouteTestServer.Sample.EmptyBody },
       HttpStatus.Ok,
     );
 
     const [call] = restore.mock.calls;
     assert.deepEqual(answer, call.result);
-    await shared.assertErrorAnswer(
-      { method: HttpMethod.Get, path: LIBRARY_SUITE.RestoreStartersPath },
-      HttpStatus.MethodNotAllowed,
-      RouteTestServer.Text.MethodNotAllowed,
-    );
+    await shared.assertMethodNotAllowed(HttpMethod.Get, LIBRARY_SUITE.RestoreStartersPath);
   });
 
   it('matches the template id behind the restore-starters segment', async () => {
@@ -355,23 +294,13 @@ describe('Library routes on Fastify', () => {
   it('creates, reads, lists, patches, duplicates and deletes a character template', async () => {
     const { id } = await createCharacter();
 
-    const read = await sendExpecting({ method: HttpMethod.Get, path: characterPath(id) }, HttpStatus.Ok);
+    const read = await shared.readOk(characterPath(id));
     assert.equal(read.characterTemplate.name, LIBRARY_SUITE.CharacterName);
 
-    const listed = await sendExpecting(
-      { method: HttpMethod.Get, path: `${LIBRARY_SUITE.CharactersPath}${LIBRARY_SUITE.ListAllQuery}` },
-      HttpStatus.Ok,
-    );
+    const listed = await shared.readOk(`${LIBRARY_SUITE.CharactersPath}${LIBRARY_SUITE.ListAllQuery}`);
     assert.ok(listed.items.some((item) => item.id === id));
 
-    const patched = await sendExpecting(
-      {
-        method: HttpMethod.Patch,
-        path: characterPath(id),
-        body: JSON.stringify({ label: LIBRARY_SUITE.CharacterLabelUpdated }),
-      },
-      HttpStatus.Ok,
-    );
+    const patched = await shared.patchItem(characterPath(id), { label: LIBRARY_SUITE.CharacterLabelUpdated });
     assert.equal(patched.characterTemplate.label, LIBRARY_SUITE.CharacterLabelUpdated);
     const emptyBodied = [
       [HttpMethod.Post, LIBRARY_SUITE.CharactersPath],
@@ -385,14 +314,13 @@ describe('Library routes on Fastify', () => {
       );
     }
 
-    const duplicated = await sendExpecting(
+    const duplicated = await shared.sendExpecting(
       { method: HttpMethod.Post, path: characterDuplicatePath(id) },
       HttpStatus.Created,
     );
     assert.notEqual(duplicated.characterTemplate.id, id);
 
-    const deleted = await sendExpecting({ method: HttpMethod.Delete, path: characterPath(id) }, HttpStatus.Ok);
-    assert.deepEqual(deleted, { deleted: true, id });
+    await shared.assertDeleted(characterPath(id), id);
 
     await shared.assertErrorAnswer(
       { method: HttpMethod.Get, path: characterPath(id) },
@@ -417,44 +345,21 @@ describe('Library routes on Fastify', () => {
     );
     const rolePath = `${LIBRARY_SUITE.CharactersPath}${LIBRARY_SUITE.RoleQueryPrefix}`;
 
-    const filtered = await sendExpecting(
-      { method: HttpMethod.Get, path: `${rolePath}${padded}` },
-      HttpStatus.Ok,
-      running,
-    );
+    const filtered = await running.readOk(`${rolePath}${padded}`);
     assert.ok(filtered.items.some((item) => item.id === cast.id));
     assert.ok(filtered.items.every((item) => item.role === CharacterTemplateRole.Cast));
 
-    const unfiltered = await sendExpecting(
-      { method: HttpMethod.Get, path: `${rolePath}${encodeURIComponent(LIBRARY_SUITE.RolePadding)}` },
-      HttpStatus.Ok,
-      running,
-    );
+    const unfiltered = await running.readOk(`${rolePath}${encodeURIComponent(LIBRARY_SUITE.RolePadding)}`);
     for (const { id } of [cast, player]) {
       assert.ok(unfiltered.items.some((item) => item.id === id));
     }
 
-    const searched = await sendExpecting(
-      {
-        method: HttpMethod.Get,
-        path: `${LIBRARY_SUITE.CharactersPath}${LIBRARY_SUITE.SearchQueryPrefix}${LIBRARY_SUITE.PlayerName}`,
-      },
-      HttpStatus.Ok,
-      running,
+    const searched = await running.readOk(
+      `${LIBRARY_SUITE.CharactersPath}${RouteTestServer.Sample.QueryPrefix}${LIBRARY_SUITE.PlayerName}`,
     );
     assert.deepEqual(searched.items.map((item) => item.id), [player.id]);
 
-    const pagePath = `${LIBRARY_SUITE.CharactersPath}${LIBRARY_SUITE.PageQuery}`;
-    const firstPage = await sendExpecting({ method: HttpMethod.Get, path: pagePath }, HttpStatus.Ok, running);
-    assert.notEqual(firstPage.nextCursor, null);
-    const secondPage = await sendExpecting(
-      {
-        method: HttpMethod.Get,
-        path: `${pagePath}${LIBRARY_SUITE.AfterQueryPrefix}${encodeURIComponent(firstPage.nextCursor)}`,
-      },
-      HttpStatus.Ok,
-      running,
-    );
+    const { firstPage, secondPage } = await running.readTwoPages(LIBRARY_SUITE.CharactersPath);
     const pagedIds = [...firstPage.items, ...secondPage.items].map((item) => item.id);
     assert.deepEqual(pagedIds.sort(), [cast.id, player.id].sort());
   });
@@ -463,7 +368,7 @@ describe('Library routes on Fastify', () => {
     const { id } = await createCharacter();
     const bytes = avatarBytes();
 
-    const uploaded = await sendExpecting(
+    const uploaded = await shared.sendExpecting(
       { method: HttpMethod.Put, path: avatarPath(id), body: avatarUploadBody() },
       HttpStatus.Ok,
     );
@@ -498,7 +403,7 @@ describe('Library routes on Fastify', () => {
     assert.equal(revalidated.headers.get(LIBRARY_SUITE.ETagHeader), etag);
     RouteTestServer.assertSecurityHeaders(revalidated.headers);
 
-    await sendExpecting({ method: HttpMethod.Delete, path: avatarPath(id) }, HttpStatus.Ok);
+    await shared.sendExpecting({ method: HttpMethod.Delete, path: avatarPath(id) }, HttpStatus.Ok);
     await shared.assertErrorAnswer(
       { method: HttpMethod.Get, path: avatarPath(id) },
       HttpStatus.NotFound,
@@ -513,14 +418,13 @@ describe('Library routes on Fastify', () => {
     const { buckets } = running.rateLimiter;
 
     const beforeGenerate = buckets.length;
-    const generated = await sendExpecting(
+    const generated = await running.sendExpecting(
       {
         method: HttpMethod.Post,
         path: generatePath(id),
         body: JSON.stringify({ model: LIBRARY_SUITE.ImageModel, prompt: LIBRARY_SUITE.GeneratePrompt }),
       },
       HttpStatus.Ok,
-      running,
     );
     assert.deepEqual(buckets.slice(beforeGenerate), [RouteBucket.Llm]);
     assert.deepEqual(generated, {
@@ -537,7 +441,7 @@ describe('Library routes on Fastify', () => {
     assert.equal(options.logContext.campaignTitle, null);
 
     const beforeRead = buckets.length;
-    await sendExpecting({ method: HttpMethod.Get, path: characterPath(id) }, HttpStatus.Ok, running);
+    await running.readOk(characterPath(id));
     assert.deepEqual(buckets.slice(beforeRead), [RouteBucket.Api]);
   });
 
@@ -572,10 +476,10 @@ describe('Library routes on Fastify', () => {
   });
 
   it('checks the world patch keys first and the avatar template before the body', async () => {
-    await shared.assertErrorAnswer(
-      { method: HttpMethod.Patch, path: worldPath(LIBRARY_SUITE.BogusId), body: RouteTestServer.Sample.UnknownKeyBody },
-      HttpStatus.BadRequest,
-      unknownKeyMessage(LIBRARY_SUITE.Label.WorldTemplate),
+    await shared.assertRejectsUnknownKey(
+      HttpMethod.Patch,
+      worldPath(LIBRARY_SUITE.BogusId),
+      LIBRARY_SUITE.Label.WorldTemplate,
     );
     const avatarRequests = [
       { method: HttpMethod.Put, path: avatarPath(LIBRARY_SUITE.BogusId), body: RouteTestServer.Sample.MalformedBody },
@@ -593,23 +497,12 @@ describe('Library routes on Fastify', () => {
   it('reads world create bodies whatever the content type and rejects bad ones', async () => {
     const body = JSON.stringify({ name: LIBRARY_SUITE.WorldName });
     for (const contentType of [undefined, RouteTestServer.Sample.TextMime]) {
-      await sendExpecting(
+      await shared.sendExpecting(
         { method: HttpMethod.Post, path: LIBRARY_SUITE.WorldsPath, body, contentType },
         HttpStatus.Created,
       );
     }
-    const rejected = [
-      [RouteTestServer.Sample.MalformedBody, RouteTestServer.Text.Malformed],
-      [RouteTestServer.Sample.ArrayBody, RouteTestServer.Text.NotObject],
-      [RouteTestServer.Sample.EmptyBody, RouteTestServer.Text.EmptyBody],
-    ];
-    for (const [rejectedBody, message] of rejected) {
-      await shared.assertErrorAnswer(
-        { method: HttpMethod.Post, path: LIBRARY_SUITE.WorldsPath, body: rejectedBody },
-        HttpStatus.BadRequest,
-        message,
-      );
-    }
+    await shared.assertRejectsBadBodies(HttpMethod.Post, LIBRARY_SUITE.WorldsPath);
   });
 
   it('accepts an empty body where it is optional', async () => {
@@ -622,7 +515,10 @@ describe('Library routes on Fastify', () => {
       [previewPath(world.id), HttpStatus.Ok],
     ];
     for (const [requestPath, status] of accepted) {
-      await sendExpecting({ method: HttpMethod.Post, path: requestPath, body: RouteTestServer.Sample.EmptyBody }, status);
+      await shared.sendExpecting(
+        { method: HttpMethod.Post, path: requestPath, body: RouteTestServer.Sample.EmptyBody },
+        status,
+      );
     }
   });
 
@@ -656,27 +552,13 @@ describe('Library routes on Fastify', () => {
       [HttpMethod.Post, generatePath(id), Label.Avatar],
     ];
     for (const [method, requestPath, label] of rejected) {
-      await shared.assertErrorAnswer(
-        { method, path: requestPath, body: RouteTestServer.Sample.UnknownKeyBody },
-        HttpStatus.BadRequest,
-        unknownKeyMessage(label),
-      );
+      await shared.assertRejectsUnknownKey(method, requestPath, label);
     }
   });
 
   it('validates the list query on both lists', async () => {
-    const rejected = [
-      [RouteTestServer.Sample.ZeroLimitQuery, RouteTestServer.Text.Limit],
-      [RouteTestServer.Sample.EmptyCursorQuery, RouteTestServer.Text.Cursor],
-    ];
     for (const listPath of [LIBRARY_SUITE.WorldsPath, LIBRARY_SUITE.CharactersPath]) {
-      for (const [query, message] of rejected) {
-        await shared.assertErrorAnswer(
-          { method: HttpMethod.Get, path: `${listPath}${query}` },
-          HttpStatus.BadRequest,
-          message,
-        );
-      }
+      await shared.assertRejectsBadListQuery(listPath);
     }
   });
 
@@ -697,21 +579,11 @@ describe('Library routes on Fastify', () => {
   });
 
   it('redacts and logs a failing handler once', async (testContext) => {
-    const { store } = shared.server;
-    testContext.mock.method(store, store.listWorldTemplates.name, () => {
-      throw new Error(`${RouteTestServer.Sample.ListFailurePrefix}${LIBRARY_SUITE.EnvApiKey}`);
-    });
-    shared.clearLog();
-    await shared.assertErrorAnswer(
-      { method: HttpMethod.Get, path: `${LIBRARY_SUITE.WorldsPath}${RouteTestServer.Sample.FailingListQuery}` },
-      HttpStatus.ServerError,
-      `${RouteTestServer.Sample.ListFailurePrefix}${RouteTestServer.Text.Redacted}`,
+    await shared.assertRedactedListFailure(
+      testContext,
+      shared.server.store.listWorldTemplates.name,
+      LIBRARY_SUITE.WorldsPath,
     );
-    shared.assertSingleHttpError({
-      method: HttpMethod.Get,
-      path: LIBRARY_SUITE.WorldsPath,
-      statusCode: HttpStatus.ServerError,
-    });
   });
 
   it('answers and logs once when the avatar writer fails', async (testContext) => {
@@ -756,12 +628,7 @@ describe('Library routes on Fastify', () => {
       [HttpMethod.Get, generatePath(id)],
     ];
     for (const [method, requestPath] of wrong) {
-      const headers = await shared.assertErrorAnswer(
-        { method, path: requestPath },
-        HttpStatus.MethodNotAllowed,
-        RouteTestServer.Text.MethodNotAllowed,
-      );
-      RouteTestServer.assertSecurityHeaders(headers);
+      await shared.assertMethodNotAllowed(method, requestPath);
     }
   });
 

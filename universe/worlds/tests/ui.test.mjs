@@ -2086,7 +2086,7 @@ const ComposerUiSuite = Object.freeze({
     Viola: 'Viola',
     Bartender: 'Bartender',
     WalkOnBartender: 'NPC: Bartender',
-    AwayViola: 'Viola (away)',
+    AwayViola: 'Viola (not in scene)',
     NarratorModeBadge: 'Narrator mode',
     PreviewLoading: 'Previewing beats...',
     TurnStoppedNotice: 'Turn stopped. No changes were committed.',
@@ -20835,7 +20835,7 @@ const AtLinesUiSuite = Object.freeze({
     NarratorSpeaker: 'Narrator',
     NarrationPreviewLabel: 'Narration',
     WalkOnBartender: 'NPC: Bartender',
-    AwayViola: 'Viola (away)',
+    AwayViola: 'Viola (not in scene)',
   }),
   Fixture: Object.freeze({
     ApiKey: 'sk-ui-at-lines-key',

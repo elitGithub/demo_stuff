@@ -27,7 +27,6 @@ export class CoreRoutes {
     ModelsPath: '/api/models',
     ModelsRefreshPath: '/api/models/refresh',
     SyncSavePath: '/api/sync/save',
-    NotServicesMessage: 'CoreRoutes services must be an HttpServices.',
     SettingsAllowedKeys: Object.freeze([
       'models',
       'sampling',
@@ -129,9 +128,7 @@ export class CoreRoutes {
    * @throws {TypeError}
    */
   constructor(services) {
-    if (!(services instanceof HttpServices)) {
-      throw new TypeError(CoreRoutes.#Settings.NotServicesMessage);
-    }
+    HttpServices.assertInstance(services, CoreRoutes.name);
     this.#store = services.store;
     this.#config = services.config;
     this.#serverLog = services.serverLog;
@@ -262,9 +259,8 @@ export class CoreRoutes {
   async updateSettings(request, reply) {
     const settings = CoreRoutes.#Settings;
     await this.#streamRunner.runWithAbortController(request.raw, reply.raw, async (signal) => {
-      const body = await Security.readJsonBody(request.raw);
-      RequestChecks.assertAllowedKeys(
-        body,
+      const body = await RequestChecks.readCheckedBody(
+        request.raw,
         settings.SettingsAllowedKeys,
         settings.SettingsContextLabel,
       );

@@ -13,6 +13,7 @@ export class PlayerMessageReader {
     NarratorLabel: SpeakerType.label(SpeakerType.Narrator),
     NarratorLower: SpeakerType.label(SpeakerType.Narrator).toLowerCase(),
     AwayDirectorSuffix: ' (away, not in the scene)',
+    NotInSceneDirectorSuffix: ' (not in the scene before this line)',
     CandidateKindPlayer: 'player',
     CandidateKindCast: 'cast',
     CandidateKindNpc: 'npc',
@@ -375,6 +376,15 @@ export class PlayerMessageReader {
    * @returns {boolean}
    */
   static isAwayStoredBeat(turn, beat) {
+    return PlayerMessageReader.isAbsentSpeakerBeat(turn, beat) && beat.sceneLine !== true;
+  }
+
+  /**
+   * @param {object | null | undefined} turn
+   * @param {object | null | undefined} beat
+   * @returns {boolean}
+   */
+  static isAbsentSpeakerBeat(turn, beat) {
     const settings = PlayerMessageReader.Settings;
     if (
       turn === null ||

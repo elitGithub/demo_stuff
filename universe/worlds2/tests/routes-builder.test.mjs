@@ -13,8 +13,8 @@ const ROUTES_SUITE = Object.freeze({
   BogusId: 'missing-draft-id',
   ValidBody: '{"title":"Routed draft"}',
   PatchedTitle: 'Routed draft revised',
-  UnknownDraftKeyPrefix: 'Unsupported builderDraft field: ',
-  UnknownDuplicateKeyPrefix: 'Unsupported builderDraftDuplicate field: ',
+  DraftLabel: 'builderDraft',
+  DuplicateLabel: 'builderDraftDuplicate',
   DraftNotFoundPrefix: 'Builder draft not found: ',
   BodyLimitBytes: 1024 * 1024,
   TempPrefix: 'worlds-routes-builder-test-',
@@ -69,8 +69,10 @@ describe('Builder draft routes on Fastify', () => {
       { body: RouteTestServer.Sample.EmptyBody },
     ];
     for (const options of accepted) {
-      const answer = await shared.send({ method: HttpMethod.Post, path: ROUTES_SUITE.CollectionPath, ...options });
-      assert.equal(answer.status, HttpStatus.Created, JSON.stringify(options));
+      await shared.sendExpecting(
+        { method: HttpMethod.Post, path: ROUTES_SUITE.CollectionPath, ...options },
+        HttpStatus.Created,
+      );
     }
   });
 
@@ -113,50 +115,37 @@ describe('Builder draft routes on Fastify', () => {
 
   it('rejects unknown body keys on create and duplicate', async () => {
     const rejected = [
-      [ROUTES_SUITE.CollectionPath, ROUTES_SUITE.UnknownDraftKeyPrefix],
-      [duplicatePath(ROUTES_SUITE.BogusId), ROUTES_SUITE.UnknownDuplicateKeyPrefix],
+      [ROUTES_SUITE.CollectionPath, ROUTES_SUITE.DraftLabel],
+      [duplicatePath(ROUTES_SUITE.BogusId), ROUTES_SUITE.DuplicateLabel],
     ];
-    for (const [requestPath, prefix] of rejected) {
-      await shared.assertErrorAnswer(
-        { method: HttpMethod.Post, path: requestPath, body: RouteTestServer.Sample.UnknownKeyBody },
-        HttpStatus.BadRequest,
-        `${prefix}${RouteTestServer.Sample.UnknownKey}`,
-      );
+    for (const [requestPath, label] of rejected) {
+      await shared.assertRejectsUnknownKey(HttpMethod.Post, requestPath, label);
     }
   });
 
   it('creates, reads, lists, patches, duplicates and deletes a draft', async () => {
-    const created = await shared.send({
-      method: HttpMethod.Post,
-      path: ROUTES_SUITE.CollectionPath,
-      body: ROUTES_SUITE.ValidBody,
-    });
-    assert.equal(created.status, HttpStatus.Created);
-    const { id } = created.body.draft;
+    const created = await shared.sendExpecting(
+      { method: HttpMethod.Post, path: ROUTES_SUITE.CollectionPath, body: ROUTES_SUITE.ValidBody },
+      HttpStatus.Created,
+    );
+    const { id } = created.draft;
 
-    const read = await shared.send({ method: HttpMethod.Get, path: itemPath(id) });
-    assert.equal(read.status, HttpStatus.Ok);
-    assert.deepEqual(read.body, created.body);
+    const read = await shared.readOk(itemPath(id));
+    assert.deepEqual(read, created);
 
-    const listed = await shared.send({ method: HttpMethod.Get, path: ROUTES_SUITE.CollectionPath });
-    assert.equal(listed.status, HttpStatus.Ok);
-    assert.ok(listed.body.items.some((item) => item.id === id));
+    const listed = await shared.readOk(ROUTES_SUITE.CollectionPath);
+    assert.ok(listed.items.some((item) => item.id === id));
 
-    const patched = await shared.send({
-      method: HttpMethod.Patch,
-      path: itemPath(id),
-      body: JSON.stringify({ title: ROUTES_SUITE.PatchedTitle }),
-    });
-    assert.equal(patched.status, HttpStatus.Ok);
-    assert.equal(patched.body.draft.title, ROUTES_SUITE.PatchedTitle);
+    const patched = await shared.patchItem(itemPath(id), { title: ROUTES_SUITE.PatchedTitle });
+    assert.equal(patched.draft.title, ROUTES_SUITE.PatchedTitle);
 
-    const duplicated = await shared.send({ method: HttpMethod.Post, path: duplicatePath(id) });
-    assert.equal(duplicated.status, HttpStatus.Created);
-    assert.notEqual(duplicated.body.draft.id, id);
+    const duplicated = await shared.sendExpecting(
+      { method: HttpMethod.Post, path: duplicatePath(id) },
+      HttpStatus.Created,
+    );
+    assert.notEqual(duplicated.draft.id, id);
 
-    const deleted = await shared.send({ method: HttpMethod.Delete, path: itemPath(id) });
-    assert.equal(deleted.status, HttpStatus.Ok);
-    assert.deepEqual(deleted.body, { deleted: true, id });
+    await shared.assertDeleted(itemPath(id), id);
 
     await shared.assertErrorAnswer(
       { method: HttpMethod.Get, path: itemPath(id) },
@@ -166,17 +155,7 @@ describe('Builder draft routes on Fastify', () => {
   });
 
   it('validates the list query', async () => {
-    const rejected = [
-      [RouteTestServer.Sample.ZeroLimitQuery, RouteTestServer.Text.Limit],
-      [RouteTestServer.Sample.EmptyCursorQuery, RouteTestServer.Text.Cursor],
-    ];
-    for (const [query, message] of rejected) {
-      await shared.assertErrorAnswer(
-        { method: HttpMethod.Get, path: `${ROUTES_SUITE.CollectionPath}${query}` },
-        HttpStatus.BadRequest,
-        message,
-      );
-    }
+    await shared.assertRejectsBadListQuery(ROUTES_SUITE.CollectionPath);
   });
 
   it('decodes encoded ids on every item route', async () => {
@@ -193,31 +172,17 @@ describe('Builder draft routes on Fastify', () => {
   });
 
   it('redacts and logs a failing handler once', async (testContext) => {
-    testContext.mock.method(shared.server.store, shared.server.store.listBuilderDrafts.name, () => {
-      throw new Error(`${RouteTestServer.Sample.ListFailurePrefix}${ROUTES_SUITE.EnvApiKey}`);
-    });
-    shared.clearLog();
-    await shared.assertErrorAnswer(
-      { method: HttpMethod.Get, path: `${ROUTES_SUITE.CollectionPath}${RouteTestServer.Sample.FailingListQuery}` },
-      HttpStatus.ServerError,
-      `${RouteTestServer.Sample.ListFailurePrefix}${RouteTestServer.Text.Redacted}`,
+    await shared.assertRedactedListFailure(
+      testContext,
+      shared.server.store.listBuilderDrafts.name,
+      ROUTES_SUITE.CollectionPath,
     );
-    shared.assertSingleHttpError({
-      method: HttpMethod.Get,
-      path: ROUTES_SUITE.CollectionPath,
-      statusCode: HttpStatus.ServerError,
-    });
   });
 
   it('answers 405 with the security headers to a wrong method', async () => {
     const paths = [ROUTES_SUITE.CollectionPath, itemPath(ROUTES_SUITE.BogusId), duplicatePath(ROUTES_SUITE.BogusId)];
     for (const requestPath of paths) {
-      const headers = await shared.assertErrorAnswer(
-        { method: HttpMethod.Put, path: requestPath, body: RouteTestServer.Sample.EmptyObjectBody },
-        HttpStatus.MethodNotAllowed,
-        RouteTestServer.Text.MethodNotAllowed,
-      );
-      RouteTestServer.assertSecurityHeaders(headers);
+      await shared.assertMethodNotAllowed(HttpMethod.Put, requestPath, RouteTestServer.Sample.EmptyObjectBody);
     }
   });
 

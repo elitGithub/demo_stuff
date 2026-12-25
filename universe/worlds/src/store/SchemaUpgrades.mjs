@@ -20,7 +20,7 @@ import { SceneStyle } from './enums/SceneStyle.mjs';
 import { WorldStateVisibility } from './enums/WorldStateVisibility.mjs';
 
 export class SchemaUpgrades {
-  static Latest = 28;
+  static Latest = 29;
 
   static Settings = Object.freeze({
     SceneStylesKey: 'sceneStyles',
@@ -569,6 +569,12 @@ export class SchemaUpgrades {
     WorldDefaultHeadingColumn: 'world_default_heading',
     AddCampaignWorldDefaultSql: 'ALTER TABLE campaigns ADD COLUMN world_default TEXT',
     AddGlossaryWorldDefaultHeadingSql: 'ALTER TABLE glossary_entries ADD COLUMN world_default_heading TEXT',
+    BeatsTable: 'beats',
+    SceneLineColumn: 'scene_line',
+    MergedIntoCharacterIdColumn: 'merged_into_character_id',
+    AddBeatSceneLineSql: 'ALTER TABLE beats ADD COLUMN scene_line INTEGER CHECK (scene_line IS NULL OR scene_line = 1)',
+    AddEncounterNpcMergedIntoSql:
+      'ALTER TABLE encounter_npcs ADD COLUMN merged_into_character_id TEXT REFERENCES characters(id) ON DELETE SET NULL',
     CreateCharacterRelationshipsV27Sql: `CREATE TABLE character_relationships_v27 (
       id TEXT PRIMARY KEY,
       campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
@@ -2362,6 +2368,30 @@ export class SchemaUpgrades {
           !SchemaUpgrades.hasColumn(db, settings.GlossaryEntriesTable, settings.WorldDefaultHeadingColumn)
         ) {
           db.exec(settings.AddGlossaryWorldDefaultHeadingSql);
+        }
+      },
+    }),
+    Object.freeze({
+      version: 29,
+
+      /**
+       * @param {import('node:sqlite').DatabaseSync} db
+       * @returns {void}
+       * @throws {Error}
+       */
+      apply(db) {
+        const settings = SchemaUpgrades.Settings;
+        if (
+          SchemaUpgrades.hasTable(db, settings.BeatsTable) &&
+          !SchemaUpgrades.hasColumn(db, settings.BeatsTable, settings.SceneLineColumn)
+        ) {
+          db.exec(settings.AddBeatSceneLineSql);
+        }
+        if (
+          SchemaUpgrades.hasTable(db, settings.EncounterNpcsTable) &&
+          !SchemaUpgrades.hasColumn(db, settings.EncounterNpcsTable, settings.MergedIntoCharacterIdColumn)
+        ) {
+          db.exec(settings.AddEncounterNpcMergedIntoSql);
         }
       },
     }),

@@ -53,6 +53,7 @@ export class SceneChangeSummary {
     HandlePrefix: 'handle:',
     NamePrefix: 'name:',
     DescribedCastIds: 'describedCastIds',
+    WrittenCastIds: 'writtenCastIds',
   });
 
   static #Numbers = Object.freeze({
@@ -242,13 +243,17 @@ export class SceneChangeSummary {
       ...afterCast.keys(),
       ...beforeCast.keys(),
     ]);
-    const plannedDescribedIds = turn.directorPlan?.[SceneChangeSummary.#Keys.DescribedCastIds];
-    const describedCastIds = new Set(Array.isArray(plannedDescribedIds) ? plannedDescribedIds : null);
+    const thereAllAlongCastIds = new Set(
+      [SceneChangeSummary.#Keys.DescribedCastIds, SceneChangeSummary.#Keys.WrittenCastIds].flatMap((planKey) => {
+        const plannedIds = turn.directorPlan?.[planKey];
+        return Array.isArray(plannedIds) ? plannedIds : [];
+      }),
+    );
     for (const characterId of orderedCastIds) {
       const prevPresence = beforeCast.get(characterId) ?? SceneChangeSummary.#Presence.Absent;
       const nextPresence = afterCast.get(characterId) ?? SceneChangeSummary.#Presence.Absent;
       const wasThereAllAlong = nextPresence === SceneChangeSummary.#Presence.Present &&
-        describedCastIds.has(characterId);
+        thereAllAlongCastIds.has(characterId);
       if (prevPresence === nextPresence || wasThereAllAlong) {
         continue;
       }

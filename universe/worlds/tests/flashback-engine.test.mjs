@@ -105,6 +105,7 @@ const Suite = Object.freeze({
   TimeAfternoon: 'Afternoon',
   FlashbackFrameTag: '<flashback_frame>',
   AwaySuffix: '(away, not in the scene)',
+  NotInSceneSuffix: '(not in the scene before this line)',
   FrostSlug: 'frost',
   FrostName: 'Frost Stormcrown',
   LysandraSlug: 'lysandra',
@@ -465,6 +466,7 @@ describe('Flashback Mode — TurnEngine, Prompts, Isolation & Services', () => {
       assert.equal(directorPrompt.includes(Suite.EraLabel), true);
       assert.equal(directorPrompt.includes(Suite.YeralinaHandle), true);
       assert.equal(directorUserPrompt.includes(Suite.AwaySuffix), false);
+      assert.equal(directorUserPrompt.includes(Suite.NotInSceneSuffix), false);
       assert.equal(directorPrompt.includes(Suite.HookText), false);
 
       const narratorRequest = client.streamCalls.find((call) => call.stage === SpendStage.Composer);
@@ -957,6 +959,7 @@ describe('Flashback Mode — TurnEngine, Prompts, Isolation & Services', () => {
       const regenDirectorPrompt = flattenRequestMessages(regenDirectorCall);
       assert.equal(regenDirectorPrompt.includes(Suite.GorrHandle), true);
       assert.equal(regenDirectorCall.messages[Suite.One].content.includes(Suite.AwaySuffix), false);
+      assert.equal(regenDirectorCall.messages[Suite.One].content.includes(Suite.NotInSceneSuffix), false);
 
       await engine.endFlashback({ campaignId: fixture.campaign.id });
       await assert.rejects(

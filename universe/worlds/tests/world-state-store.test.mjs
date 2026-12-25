@@ -38,7 +38,7 @@ const Suite = Object.freeze({
   V24FindingsSpeakerLines: '  speaker_kind TEXT,\n  speaker_ref TEXT,\n  speaker_label TEXT,\n',
   FactOneId: 'F1',
   FactTwoId: 'F2',
-  ExpectedLatestVersion: 28,
+  ExpectedLatestVersion: 29,
   Zero: 0,
   One: 1,
   Two: 2,

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { Readable } from 'node:stream';
 import { HttpError } from '../src/http/HttpError.mjs';
 import { RequestChecks } from '../src/http/RequestChecks.mjs';
 import { HttpStatus } from '../src/http/enums/HttpStatus.mjs';
@@ -67,6 +68,21 @@ const REQUEST_CHECKS_SUITE = Object.freeze({
   StyleMessage: 'sceneState.style must be a valid SceneStyle.',
   UnknownStyle: 'opera',
   ValidStyle: 'combat',
+  ReadBody: Object.freeze({ alpha: 'first', beta: 'second' }),
+  MalformedBodyText: '{"alpha":',
+  MalformedBodyMessage: 'Malformed JSON request body.',
+  EmptyBodyMessage: 'Request body must not be empty.',
+  EmptyReadResult: Object.freeze({}),
+  PayloadTooLarge: 413,
+  SmallMaxBytes: 4,
+  PayloadTooLargeMessage: 'Request body exceeds maximum allowed size.',
+  TextParam: 'role',
+  AbsentTextQuery: 'other=cast',
+  BlankTextQueries: Object.freeze(['role=', 'role=%20%20%20']),
+  PaddedTextQuery: 'role=%20%20cast%20',
+  TrimmedTextValue: 'cast',
+  QueryMaxLength: 7,
+  QueryTooLongMessage: 'q must be at most 7 characters without control characters.',
 });
 
 /**
@@ -78,6 +94,26 @@ const REQUEST_CHECKS_SUITE = Object.freeze({
  */
 function assertHttpThrow(action, statusCode, message) {
   assert.throws(action, { name: Error.name, statusCode, message });
+}
+
+/**
+ * @param {Promise<unknown>} pending
+ * @param {number} statusCode
+ * @param {string} message
+ * @returns {Promise<void>}
+ * @throws {assert.AssertionError}
+ */
+async function assertHttpReject(pending, statusCode, message) {
+  await assert.rejects(pending, { name: Error.name, statusCode, message });
+}
+
+/**
+ * @param {...string} bodyTexts
+ * @returns {Readable & {headers: Record<string, string>}}
+ */
+function createBodyRequest(...bodyTexts) {
+  const chunks = bodyTexts.map((bodyText) => Buffer.from(bodyText));
+  return Object.assign(Readable.from(chunks), { headers: {} });
 }
 
 describe('HttpError.create', () => {
@@ -99,6 +135,14 @@ describe('HttpStatus.label', () => {
       assert.equal(HttpStatus.label(statusCode), label);
     }
     assert.throws(() => HttpStatus.label(suite.CustomStatus), RangeError);
+  });
+});
+
+describe('RequestChecks.queryTooLongMessage', () => {
+  it('names the maximum length', () => {
+    const suite = REQUEST_CHECKS_SUITE;
+
+    assert.equal(RequestChecks.queryTooLongMessage(suite.QueryMaxLength), suite.QueryTooLongMessage);
   });
 });
 
@@ -135,6 +179,67 @@ describe('RequestChecks.assertAllowedKeys', () => {
 
     assert.doesNotThrow(() => RequestChecks.assertAllowedKeys({ [firstKey]: true }, suite.AllowedKeys, suite.ContextLabel));
     assert.doesNotThrow(() => RequestChecks.assertAllowedKeys({}, suite.AllowedKeys, suite.ContextLabel));
+  });
+});
+
+describe('RequestChecks.readCheckedBody', () => {
+  it('returns a valid body with allowed keys', async () => {
+    const suite = REQUEST_CHECKS_SUITE;
+    const request = createBodyRequest(JSON.stringify(suite.ReadBody));
+
+    const body = await RequestChecks.readCheckedBody(request, suite.AllowedKeys, suite.ContextLabel);
+
+    assert.deepEqual(body, suite.ReadBody);
+  });
+
+  it('rejects an unknown key', async () => {
+    const suite = REQUEST_CHECKS_SUITE;
+    const request = createBodyRequest(JSON.stringify({ [suite.UnknownKey]: true }));
+
+    await assertHttpReject(
+      RequestChecks.readCheckedBody(request, suite.AllowedKeys, suite.ContextLabel),
+      suite.BadRequest,
+      suite.UnknownKeyMessage,
+    );
+  });
+
+  it('rejects malformed JSON with the read error', async () => {
+    const suite = REQUEST_CHECKS_SUITE;
+    const request = createBodyRequest(suite.MalformedBodyText);
+
+    await assertHttpReject(
+      RequestChecks.readCheckedBody(request, suite.AllowedKeys, suite.ContextLabel),
+      suite.BadRequest,
+      suite.MalformedBodyMessage,
+    );
+  });
+
+  it('rejects an empty body unless allowEmpty is set', async () => {
+    const suite = REQUEST_CHECKS_SUITE;
+
+    await assertHttpReject(
+      RequestChecks.readCheckedBody(createBodyRequest(), suite.AllowedKeys, suite.ContextLabel),
+      suite.BadRequest,
+      suite.EmptyBodyMessage,
+    );
+    const body = await RequestChecks.readCheckedBody(
+      createBodyRequest(),
+      suite.AllowedKeys,
+      suite.ContextLabel,
+      { allowEmpty: true },
+    );
+    assert.deepEqual(body, suite.EmptyReadResult);
+  });
+
+  it('rejects a body over maxBytes', async () => {
+    const suite = REQUEST_CHECKS_SUITE;
+    const request = createBodyRequest(JSON.stringify(suite.ReadBody));
+
+    await assertHttpReject(
+      RequestChecks.readCheckedBody(request, suite.AllowedKeys, suite.ContextLabel, { maxBytes: suite.SmallMaxBytes }),
+      suite.PayloadTooLarge,
+      suite.PayloadTooLargeMessage,
+    );
   });
 });
 
@@ -202,6 +307,20 @@ describe('RequestChecks.parseListQuery', () => {
   });
 });
 
+describe('RequestChecks.parseOptionalTextParam', () => {
+  it('returns null for an absent or blank value and trims a given one', () => {
+    const suite = REQUEST_CHECKS_SUITE;
+
+    for (const query of [suite.AbsentTextQuery, ...suite.BlankTextQueries]) {
+      assert.equal(RequestChecks.parseOptionalTextParam(new URLSearchParams(query), suite.TextParam), null, query);
+    }
+    assert.equal(
+      RequestChecks.parseOptionalTextParam(new URLSearchParams(suite.PaddedTextQuery), suite.TextParam),
+      suite.TrimmedTextValue,
+    );
+  });
+});
+
 describe('RequestChecks.requireFound', () => {
   it('throws for null only', () => {
     const suite = REQUEST_CHECKS_SUITE;
@@ -210,6 +329,22 @@ describe('RequestChecks.requireFound', () => {
     for (const value of suite.FoundValues) {
       assert.equal(RequestChecks.requireFound(value), value);
     }
+  });
+
+  it('throws the given message for null', () => {
+    const suite = REQUEST_CHECKS_SUITE;
+
+    assertHttpThrow(() => RequestChecks.requireFound(null, suite.Message), suite.NotFound, suite.Message);
+  });
+});
+
+describe('RequestChecks.requireDeleted', () => {
+  it('throws unless deleted, with the default or the given message', () => {
+    const suite = REQUEST_CHECKS_SUITE;
+
+    assertHttpThrow(() => RequestChecks.requireDeleted(false), suite.NotFound, suite.NotFoundMessage);
+    assertHttpThrow(() => RequestChecks.requireDeleted(false, suite.Message), suite.NotFound, suite.Message);
+    assert.doesNotThrow(() => RequestChecks.requireDeleted(true));
   });
 });
 

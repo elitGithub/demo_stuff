@@ -34,7 +34,7 @@ export class SpeakerLabel {
    */
   static line(beat, turnRole, isAway) {
     const settings = SpeakerLabel.Settings;
-    const awaySuffix = isAway ? PlayerMessageReader.Settings.AwayDirectorSuffix : settings.EmptyText;
+    const awaySuffix = isAway ? PlayerMessageReader.Settings.NotInSceneDirectorSuffix : settings.EmptyText;
     return SpeakerLabel.of(beat, turnRole) + awaySuffix + settings.Separator + PrivateThoughts.forBeat(beat, turnRole);
   }
 

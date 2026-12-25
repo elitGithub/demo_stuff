@@ -131,8 +131,9 @@ export class AvatarResponder {
    */
   async readValidatedAvatarUpload(request) {
     const settings = AvatarResponder.#Settings;
-    const body = await Security.readJsonBody(request, { maxBytes: settings.PutMaxBodyBytes });
-    RequestChecks.assertAllowedKeys(body, settings.PutKeys, settings.Label);
+    const body = await RequestChecks.readCheckedBody(request, settings.PutKeys, settings.Label, {
+      maxBytes: settings.PutMaxBodyBytes,
+    });
     const normalizedPrompt = body.prompt === undefined
       ? settings.EmptyText
       : AvatarImage.normalizePrompt(body.prompt);
@@ -156,8 +157,7 @@ export class AvatarResponder {
   async generateAvatarImage(request, response, { campaignId, campaignTitle, characterName }) {
     const settings = AvatarResponder.#Settings;
     return await this.#streams.runWithAbortController(request, response, async (signal) => {
-      const body = await Security.readJsonBody(request);
-      RequestChecks.assertAllowedKeys(body, settings.GenerateKeys, settings.Label);
+      const body = await RequestChecks.readCheckedBody(request, settings.GenerateKeys, settings.Label);
       if (typeof body.model !== settings.StringType || body.model.trim().length === settings.Zero) {
         throw HttpError.create(HttpStatus.BadRequest, settings.Messages.InvalidModelType);
       }

@@ -6,6 +6,7 @@ import { SqliteStore } from '../store/SqliteStore.mjs';
 import { StorePagination } from '../store/StorePagination.mjs';
 import { SceneStyle } from '../store/enums/SceneStyle.mjs';
 import { HttpError } from './HttpError.mjs';
+import { Security } from './Security.mjs';
 import { HttpStatus } from './enums/HttpStatus.mjs';
 
 export class RequestChecks {
@@ -40,7 +41,18 @@ export class RequestChecks {
     NameTooLongSuffix: ').',
     ScenePinnedStyleInvalidMessage: 'sceneState.pinnedStyle must be null or a valid SceneStyle.',
     SceneStyleInvalidMessage: 'sceneState.style must be a valid SceneStyle.',
+    QueryTooLongPrefix: 'q must be at most ',
+    QueryTooLongSuffix: ' characters without control characters.',
   });
+
+  /**
+   * @param {number} maxLength
+   * @returns {string}
+   */
+  static queryTooLongMessage(maxLength) {
+    const settings = RequestChecks.#Settings;
+    return `${settings.QueryTooLongPrefix}${maxLength}${settings.QueryTooLongSuffix}`;
+  }
 
   /**
    * @param {unknown} body
@@ -66,6 +78,20 @@ export class RequestChecks {
         );
       }
     }
+  }
+
+  /**
+   * @param {import('node:http').IncomingMessage} rawRequest
+   * @param {readonly string[]} allowedKeys
+   * @param {string} label
+   * @param {{maxBytes?: number, allowEmpty?: boolean}} [readOptions]
+   * @returns {Promise<Record<string, unknown>>}
+   * @throws {Error}
+   */
+  static async readCheckedBody(rawRequest, allowedKeys, label, readOptions = {}) {
+    const body = await Security.readJsonBody(rawRequest, readOptions);
+    RequestChecks.assertAllowedKeys(body, allowedKeys, label);
+    return body;
   }
 
   /**
@@ -120,16 +146,44 @@ export class RequestChecks {
   }
 
   /**
+   * @param {URLSearchParams} searchParams
+   * @param {string} name
+   * @returns {string | null}
+   */
+  static parseOptionalTextParam(searchParams, name) {
+    const settings = RequestChecks.#Settings;
+    const rawValue = searchParams.get(name);
+    if (typeof rawValue !== settings.StringType) {
+      return null;
+    }
+    const trimmedValue = rawValue.trim();
+    return trimmedValue.length > settings.Zero ? trimmedValue : null;
+  }
+
+  /**
    * @template ResultType
    * @param {ResultType | null} result
+   * @param {string} [message]
    * @returns {ResultType}
    * @throws {Error}
    */
-  static requireFound(result) {
+  static requireFound(result, message = RequestChecks.NotFoundMessage) {
     if (result === null) {
-      throw HttpError.create(HttpStatus.NotFound, RequestChecks.NotFoundMessage);
+      throw HttpError.create(HttpStatus.NotFound, message);
     }
     return result;
+  }
+
+  /**
+   * @param {boolean} deleted
+   * @param {string} [message]
+   * @returns {void}
+   * @throws {Error}
+   */
+  static requireDeleted(deleted, message = RequestChecks.NotFoundMessage) {
+    if (!deleted) {
+      throw HttpError.create(HttpStatus.NotFound, message);
+    }
   }
 
   /**

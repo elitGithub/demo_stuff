@@ -1,10 +1,8 @@
 import { CharacterTemplate } from '../../store/CharacterTemplate.mjs';
 import { LibraryStore } from '../../store/LibraryStore.mjs';
 import { WorldTemplate } from '../../store/WorldTemplate.mjs';
-import { HttpError } from '../HttpError.mjs';
 import { HttpServices } from '../HttpServices.mjs';
 import { RequestChecks } from '../RequestChecks.mjs';
-import { Security } from '../Security.mjs';
 import { HttpMethod } from '../enums/HttpMethod.mjs';
 import { HttpStatus } from '../enums/HttpStatus.mjs';
 import { RouteBucket } from '../enums/RouteBucket.mjs';
@@ -21,12 +19,8 @@ export class LibraryRoutes {
     CharacterTemplateDuplicatePath: '/api/library/characters/:templateId/duplicate',
     AvatarPath: '/api/library/characters/:templateId/avatar',
     AvatarGeneratePath: '/api/library/characters/:templateId/avatar/generate',
-    NotServicesMessage: 'LibraryRoutes services must be an HttpServices.',
     WorldTemplateMaxBodyBytes: 768 * 1024,
     RoleParam: 'role',
-    StringType: 'string',
-    EmptyText: '',
-    Zero: 0,
     Label: Object.freeze({
       WorldTemplate: 'worldTemplate',
       WorldTemplateDuplicate: 'worldTemplateDuplicate',
@@ -48,22 +42,17 @@ export class LibraryRoutes {
    * @throws {TypeError}
    */
   constructor(services) {
-    if (!(services instanceof HttpServices)) {
-      throw new TypeError(LibraryRoutes.#Settings.NotServicesMessage);
-    }
+    HttpServices.assertInstance(services, LibraryRoutes.name);
     this.#store = services.store;
     this.#avatarResponder = services.avatarResponder;
   }
 
   /**
    * @param {string} templateId
-   * @returns {Error}
+   * @returns {string}
    */
-  static #worldTemplateNotFound(templateId) {
-    return HttpError.create(
-      HttpStatus.NotFound,
-      `${LibraryRoutes.#Settings.WorldTemplateNotFoundPrefix}${templateId}`,
-    );
+  static #worldTemplateNotFoundMessage(templateId) {
+    return `${LibraryRoutes.#Settings.WorldTemplateNotFoundPrefix}${templateId}`;
   }
 
   /**
@@ -73,21 +62,15 @@ export class LibraryRoutes {
    * @throws {Error}
    */
   static #requireWorldTemplate(template, templateId) {
-    if (template === null) {
-      throw LibraryRoutes.#worldTemplateNotFound(templateId);
-    }
-    return template;
+    return RequestChecks.requireFound(template, LibraryRoutes.#worldTemplateNotFoundMessage(templateId));
   }
 
   /**
    * @param {string} templateId
-   * @returns {Error}
+   * @returns {string}
    */
-  static #characterTemplateNotFound(templateId) {
-    return HttpError.create(
-      HttpStatus.NotFound,
-      `${LibraryRoutes.#Settings.CharacterTemplateNotFoundPrefix}${templateId}`,
-    );
+  static #characterTemplateNotFoundMessage(templateId) {
+    return `${LibraryRoutes.#Settings.CharacterTemplateNotFoundPrefix}${templateId}`;
   }
 
   /**
@@ -97,10 +80,10 @@ export class LibraryRoutes {
    * @throws {Error}
    */
   static #requireCharacterTemplate(characterTemplate, templateId) {
-    if (characterTemplate === null) {
-      throw LibraryRoutes.#characterTemplateNotFound(templateId);
-    }
-    return characterTemplate;
+    return RequestChecks.requireFound(
+      characterTemplate,
+      LibraryRoutes.#characterTemplateNotFoundMessage(templateId),
+    );
   }
 
   /**
@@ -140,9 +123,7 @@ export class LibraryRoutes {
    * @throws {Error}
    */
   static async #readOptionalBody(request, allowedKeys, label) {
-    const body = await Security.readJsonBody(request.raw, { allowEmpty: true });
-    RequestChecks.assertAllowedKeys(body, allowedKeys, label);
-    return body;
+    return await RequestChecks.readCheckedBody(request.raw, allowedKeys, label, { allowEmpty: true });
   }
 
   /**
@@ -153,9 +134,9 @@ export class LibraryRoutes {
    */
   static async #readWorldTemplateBody(request, allowedKeys) {
     const settings = LibraryRoutes.#Settings;
-    const body = await Security.readJsonBody(request.raw, { maxBytes: settings.WorldTemplateMaxBodyBytes });
-    RequestChecks.assertAllowedKeys(body, allowedKeys, settings.Label.WorldTemplate);
-    return body;
+    return await RequestChecks.readCheckedBody(request.raw, allowedKeys, settings.Label.WorldTemplate, {
+      maxBytes: settings.WorldTemplateMaxBodyBytes,
+    });
   }
 
   /**
@@ -164,13 +145,11 @@ export class LibraryRoutes {
    * @throws {Error}
    */
   static async #readCharacterTemplateBody(request) {
-    const body = await Security.readJsonBody(request.raw);
-    RequestChecks.assertAllowedKeys(
-      body,
+    return await RequestChecks.readCheckedBody(
+      request.raw,
       CharacterTemplate.Settings.AllowedInputKeys,
       LibraryRoutes.#Settings.Label.CharacterTemplate,
     );
-    return body;
   }
 
   /**
@@ -320,9 +299,7 @@ export class LibraryRoutes {
   async deleteWorldTemplate(request, reply) {
     const { templateId } = request.params;
     const deleted = this.#store.deleteWorldTemplate(templateId);
-    if (!deleted) {
-      throw LibraryRoutes.#worldTemplateNotFound(templateId);
-    }
+    RequestChecks.requireDeleted(deleted, LibraryRoutes.#worldTemplateNotFoundMessage(templateId));
     LibraryRoutes.#sendDeleted(reply, templateId);
     return reply;
   }
@@ -377,11 +354,7 @@ export class LibraryRoutes {
     const settings = LibraryRoutes.#Settings;
     const { searchParams } = request.worldsContext;
     const listQuery = RequestChecks.parseListQuery(searchParams);
-    const rawRole = searchParams.get(settings.RoleParam);
-    const trimmedRole = typeof rawRole === settings.StringType
-      ? rawRole.trim()
-      : settings.EmptyText;
-    const role = trimmedRole.length > settings.Zero ? trimmedRole : null;
+    const role = RequestChecks.parseOptionalTextParam(searchParams, settings.RoleParam);
     reply.code(HttpStatus.Ok).send(this.#store.listCharacterTemplates({ role, ...listQuery }));
     return reply;
   }
@@ -438,9 +411,7 @@ export class LibraryRoutes {
   async deleteCharacterTemplate(request, reply) {
     const { templateId } = request.params;
     const deleted = this.#store.deleteCharacterTemplate(templateId);
-    if (!deleted) {
-      throw LibraryRoutes.#characterTemplateNotFound(templateId);
-    }
+    RequestChecks.requireDeleted(deleted, LibraryRoutes.#characterTemplateNotFoundMessage(templateId));
     LibraryRoutes.#sendDeleted(reply, templateId);
     return reply;
   }
@@ -476,12 +447,7 @@ export class LibraryRoutes {
     const { templateId } = request.params;
     const template = this.#findCharacterTemplate(templateId);
     const avatar = this.#store.getCharacterTemplateAvatar(templateId);
-    if (avatar === null) {
-      throw HttpError.create(
-        HttpStatus.NotFound,
-        `${LibraryRoutes.#Settings.AvatarNotFoundPrefix}${templateId}`,
-      );
-    }
+    RequestChecks.requireFound(avatar, `${LibraryRoutes.#Settings.AvatarNotFoundPrefix}${templateId}`);
     this.#avatarResponder.sendAvatarBlob(request.raw, reply.raw, {
       entityId: template.id,
       avatar,

@@ -119,6 +119,7 @@ export class TurnEngine {
     }),
     EmptyRosterRejections: Object.freeze([]),
     EmptyCastIds: Object.freeze([]),
+    EmptyBeats: Object.freeze([]),
     EmptyWalkOnDirections: Object.freeze([]),
     EmptyOffscreenOps: Object.freeze([]),
     EmptyHooks: Object.freeze([]),
@@ -1057,15 +1058,17 @@ export class TurnEngine {
       const autoJoinedCastSet = new Set(autoJoinedCastIds);
       const nextParticipantSet = new Set([...nextState.presentIds, ...nextState.remoteIds]);
       const sceneChanged = directorPlan?.sceneChanged === true;
-      const describedCastSet = new Set(
-        Array.isArray(directorPlan?.describedCastIds) ? directorPlan.describedCastIds : engineSettings.EmptyCastIds,
+      const thereAllAlongSet = new Set(
+        [directorPlan?.describedCastIds, directorPlan?.writtenCastIds].flatMap(
+          (castIds) => (Array.isArray(castIds) ? castIds : engineSettings.EmptyCastIds),
+        ),
       );
       const arrivingNonPlayerSet = this.#computeArrivingNonPlayerSet({
         preParticipantSet,
         nextParticipantSet,
         sceneChanged,
         autoJoinedCastSet,
-        describedCastSet,
+        thereAllAlongSet,
         excludePlayerId: playerChar !== null ? playerChar.id : null,
       });
 
@@ -2158,6 +2161,18 @@ export class TurnEngine {
   }
 
   /**
+   * @param {{isAway: boolean, characterId: string | null, writtenCastIdSet: ReadonlySet<string>, sceneUserWitnessIds: string[]}} line
+   * @returns {{witnessIds: string[], sceneLine: boolean}}
+   */
+  static #playerLineAudience({ isAway, characterId, writtenCastIdSet, sceneUserWitnessIds }) {
+    const sceneLine = isAway && writtenCastIdSet.has(characterId);
+    return {
+      witnessIds: isAway && !sceneLine ? [characterId] : sceneUserWitnessIds,
+      sceneLine,
+    };
+  }
+
+  /**
    * @param {{beats: ReadonlyArray<{witnessIds: ReadonlyArray<string>}>}} turn
    * @returns {string[]}
    */
@@ -3187,7 +3202,7 @@ export class TurnEngine {
   }
 
   /**
-   * @param {{planResult: Readonly<{plan: object, nextState: object, spendIds: readonly string[]}>, initialMode: string, campaign: object, profile: Readonly<{usesCharacterBrains: boolean, usesEncounterNpcs: boolean}>, nonArchivedChars: ReadonlyArray<object>, playerChar: object | null, preState: object, effectivePreState: object, preEncounterNpcs: ReadonlyArray<object>, preHooks: ReadonlyArray<object>, existingUserTurn: object | null, isStandalone: boolean, visiblePlayerText: string, parsedBeats: ReadonlyArray<object> | null, regenBeatEntries: ReadonlyArray<{beat: object, isAway: boolean}> | null, playerHeader: object | null, headerSceneChanged: boolean, normalizedOocNudge: string | null, targetTurnSeq: number, inFlashback: boolean, nextUniqueSceneNumber: number}} options
+   * @param {{planResult: Readonly<{plan: object, nextState: object, spendIds: readonly string[]}>, initialMode: string, campaign: object, profile: Readonly<{usesCharacterBrains: boolean, usesEncounterNpcs: boolean}>, nonArchivedChars: ReadonlyArray<object>, playerChar: object | null, preState: object, effectivePreState: object, preEncounterNpcs: ReadonlyArray<object>, preHooks: ReadonlyArray<object>, existingUserTurn: object | null, isStandalone: boolean, visiblePlayerText: string, parsedBeats: ReadonlyArray<object> | null, regenBeatEntries: ReadonlyArray<{beat: object, isAway: boolean}> | null, playerHeader: object | null, headerSceneChanged: boolean, normalizedOocNudge: string | null, targetTurnSeq: number, inFlashback: boolean, nextUniqueSceneNumber: number, writtenForCastIds: ReadonlyArray<string>}} options
    * @returns {Readonly<{planResult: Readonly<{plan: object, nextState: object, spendIds: readonly string[]}>, plan: object, preRoster: SceneRoster, addressedCastIds: ReadonlyArray<string>, rosterResult: Readonly<object>, nextParticipantSet: Set<string>, nextOffscreenNotes: Readonly<Record<string, string>>, resolvedBeats: ReadonlyArray<object> | null, attemptMode: string, nextHooks: ReadonlyArray<object>, startedHooks: ReadonlyArray<object>, hookRejectedChanges: ReadonlyArray<object>, encounterArrived: boolean, autoAdvanceClock: boolean, visiblePlayerText: string, gateResult: object, clockWasRejected: boolean, locationWasRejected: boolean, hasClockOrLocationRejection: boolean, hasRosterRejection: boolean, isPairedUnrequestedRelocation: boolean}>}
    * @throws {TypeError | RangeError}
    */
@@ -3213,6 +3228,7 @@ export class TurnEngine {
     targetTurnSeq,
     inFlashback,
     nextUniqueSceneNumber,
+    writtenForCastIds,
   }) {
     const engineSettings = TurnEngine.Settings;
     const { plan } = planResult;
@@ -3253,6 +3269,7 @@ export class TurnEngine {
         nextEncounterNpcs: preRoster.encounterNpcs,
         arrivedCastIds: engineSettings.EmptyCastIds,
         describedCastIds: engineSettings.EmptyCastIds,
+        writtenCastIds: engineSettings.EmptyCastIds,
         remoteConnectedCastIds: engineSettings.EmptyCastIds,
         leftCastIds: engineSettings.EmptyCastIds,
         arrivedEncounterNpcs: engineSettings.EmptyEncounterNpcs,
@@ -3281,6 +3298,8 @@ export class TurnEngine {
         pacing: plan.pacing,
         sceneNumber: attemptSceneNumber,
         turnSeq: targetTurnSeq,
+        writtenForCastIds,
+        inFlashback,
       });
     }
 
@@ -3400,13 +3419,15 @@ export class TurnEngine {
   }
 
   /**
-   * @param {{arrivedCastIds: ReadonlyArray<string>, describedCastIds: ReadonlyArray<string>}} rosterResult
+   * @param {{arrivedCastIds: ReadonlyArray<string>, describedCastIds: ReadonlyArray<string>, writtenCastIds: ReadonlyArray<string>}} rosterResult
    * @param {string | null} playerCharacterId
    * @returns {boolean}
    */
   #hasCastArrival(rosterResult, playerCharacterId) {
     return rosterResult.arrivedCastIds.some(
-      (characterId) => characterId !== playerCharacterId && !rosterResult.describedCastIds.includes(characterId),
+      (characterId) => characterId !== playerCharacterId &&
+        !rosterResult.describedCastIds.includes(characterId) &&
+        !rosterResult.writtenCastIds.includes(characterId),
     );
   }
 
@@ -3453,7 +3474,7 @@ export class TurnEngine {
   }
 
   /**
-   * @param {{preParticipantSet: ReadonlySet<string>, nextParticipantSet: ReadonlySet<string>, sceneChanged: boolean, autoJoinedCastSet: ReadonlySet<string>, describedCastSet: ReadonlySet<string>, [excludePlayerId]: string | null}} options
+   * @param {{preParticipantSet: ReadonlySet<string>, nextParticipantSet: ReadonlySet<string>, sceneChanged: boolean, autoJoinedCastSet: ReadonlySet<string>, thereAllAlongSet: ReadonlySet<string>, [excludePlayerId]: string | null}} options
    * @returns {Set<string>}
    */
   #computeArrivingNonPlayerSet({
@@ -3461,7 +3482,7 @@ export class TurnEngine {
     nextParticipantSet,
     sceneChanged,
     autoJoinedCastSet,
-    describedCastSet,
+    thereAllAlongSet,
     excludePlayerId = null,
   }) {
     if (sceneChanged) {
@@ -3472,7 +3493,7 @@ export class TurnEngine {
         return (
           !preParticipantSet.has(characterId) &&
           !autoJoinedCastSet.has(characterId) &&
-          !describedCastSet.has(characterId) &&
+          !thereAllAlongSet.has(characterId) &&
           characterId !== excludePlayerId
         );
       }),
@@ -5415,7 +5436,7 @@ export class TurnEngine {
     if (existingUserTurn !== null) {
       regenBeatEntries = existingUserTurn.beats.map((beat) => ({
         beat,
-        isAway: PlayerMessageReader.isAwayStoredBeat(existingUserTurn, beat),
+        isAway: PlayerMessageReader.isAbsentSpeakerBeat(existingUserTurn, beat),
       }));
       if (inFlashback) {
         autoJoinedCastIds.push(
@@ -5517,6 +5538,14 @@ export class TurnEngine {
         .map((beat) => SpeakerLabel.line(beat, TurnRole.User, beat.kind === PlayerBeatKind.Absent))
         .join(engineSettings.LineSeparator);
     }
+
+    let writtenForBeats = engineSettings.EmptyBeats;
+    if (regenBeatEntries !== null) {
+      writtenForBeats = regenBeatEntries.filter(({ isAway }) => isAway).map(({ beat }) => beat);
+    } else if (parsedBeats !== null) {
+      writtenForBeats = parsedBeats.filter((beat) => beat.kind === PlayerBeatKind.Absent);
+    }
+    const writtenForCastIds = Object.freeze([...new Set(writtenForBeats.map((beat) => beat.characterId))]);
 
     const normalizedOocNudge = oocNudge !== null && oocNudge.trim().length > 0 ? oocNudge.trim() : null;
     const playerNote = normalizedOocNudge ?? engineSettings.EmptyText;
@@ -5844,6 +5873,7 @@ export class TurnEngine {
       budget: directorBudget,
       replyReserve: settings.replyReserve,
       soloHistoryMaxTurns: settings.soloDirectorHistoryTurns,
+      writtenForCastIds,
     };
 
     const attemptZeroResult = await Director.planTurn({
@@ -5878,6 +5908,7 @@ export class TurnEngine {
       targetTurnSeq,
       inFlashback,
       nextUniqueSceneNumber,
+      writtenForCastIds,
     };
     const attemptZero = this.#evaluateDirectorAttempt({
       ...baseEvalOptions,
@@ -6018,6 +6049,8 @@ export class TurnEngine {
           pacing: plan.pacing,
           sceneNumber: preState.sceneNumber,
           turnSeq: targetTurnSeq,
+          writtenForCastIds,
+          inFlashback,
         });
         nextParticipantSet = new Set([
           ...finalRosterResult.nextPresentIds,
@@ -6122,6 +6155,7 @@ export class TurnEngine {
       responders: finalRosterResult.responders,
       walkOnDirections: finalRosterResult.walkOnDirections,
       describedCastIds: finalRosterResult.describedCastIds,
+      writtenCastIds: finalRosterResult.writtenCastIds,
       gateRejections: allRejectedChanges,
       ...(isStandaloneContinue ? { continueScene: true, includePlayer: effectiveIncludePlayer } : {}),
     };
@@ -6188,6 +6222,8 @@ export class TurnEngine {
     }
 
     const autoJoinedCastSet = new Set(autoJoinedCastIds);
+    const writtenCastIdSet = new Set(finalRosterResult.writtenCastIds);
+    const thereAllAlongSet = new Set([...finalRosterResult.describedCastIds, ...writtenCastIdSet]);
 
     let userHasPlayerBeat = false;
     if (!isStandalone) {
@@ -6203,7 +6239,7 @@ export class TurnEngine {
       const userWitnessSet = new Set([
         ...preParticipantSet,
         ...autoJoinedCastIds,
-        ...finalRosterResult.describedCastIds,
+        ...thereAllAlongSet,
       ]);
       if (userHasPlayerBeat && playerChar !== null && nextParticipantSet.has(playerChar.id)) {
         userWitnessSet.add(playerChar.id);
@@ -6223,17 +6259,29 @@ export class TurnEngine {
           characterId: beat.characterId,
           speakerName: beat.speakerName,
           text: beat.text,
-          witnessIds: beat.kind === PlayerBeatKind.Absent ? [beat.characterId] : sceneUserWitnessIds,
           mindPacket: null,
+          ...TurnEngine.#playerLineAudience({
+            isAway: beat.kind === PlayerBeatKind.Absent,
+            characterId: beat.characterId,
+            writtenCastIdSet,
+            sceneUserWitnessIds,
+          }),
         }));
         userTurnWitnessIds = this.#unionBeatWitnessIds({ beats: storedUserBeats });
         inSceneUserTurnLines = resolvedBeats
-          .filter((beat) => beat.kind !== PlayerBeatKind.Absent)
+          .filter(
+            (beat, beatIndex) => beat.kind !== PlayerBeatKind.Absent || storedUserBeats[beatIndex].sceneLine,
+          )
           .map((beat) => SpeakerLabel.line(beat, TurnRole.User, false));
       } else {
         regenBeatUpdates = regenBeatEntries.map(({ beat, isAway }) => ({
           beatId: beat.id,
-          witnessIds: isAway ? [beat.characterId] : sceneUserWitnessIds,
+          ...TurnEngine.#playerLineAudience({
+            isAway,
+            characterId: beat.characterId,
+            writtenCastIdSet,
+            sceneUserWitnessIds,
+          }),
         }));
         userTurnWitnessIds = this.#unionBeatWitnessIds({ beats: regenBeatUpdates });
         const priorSceneAfter = existingUserTurn.sceneStateAfter;
@@ -6250,11 +6298,12 @@ export class TurnEngine {
           existingUserTurn.sceneNumber !== nextState.sceneNumber ||
           !TurnEngine.#sameStringSet(existingUserTurn.witnessIds, userTurnWitnessIds) ||
           regenBeatEntries.some(
-            ({ beat }, beatIndex) => !TurnEngine.#sameStringSet(beat.witnessIds, regenBeatUpdates[beatIndex].witnessIds),
+            ({ beat }, beatIndex) => beat.sceneLine !== regenBeatUpdates[beatIndex].sceneLine ||
+              !TurnEngine.#sameStringSet(beat.witnessIds, regenBeatUpdates[beatIndex].witnessIds),
           ) ||
           sceneAfterChanged;
         inSceneUserTurnLines = regenBeatEntries
-          .filter(({ isAway }) => !isAway)
+          .filter(({ isAway }, beatIndex) => !isAway || regenBeatUpdates[beatIndex].sceneLine)
           .map(({ beat }) => SpeakerLabel.line(beat, TurnRole.User, false));
       }
     }
@@ -6264,7 +6313,7 @@ export class TurnEngine {
       nextParticipantSet,
       sceneChanged: gateResult.sceneChanged,
       autoJoinedCastSet,
-      describedCastSet: new Set(finalRosterResult.describedCastIds),
+      thereAllAlongSet,
       excludePlayerId: userHasPlayerBeat && playerChar !== null ? playerChar.id : null,
     });
 

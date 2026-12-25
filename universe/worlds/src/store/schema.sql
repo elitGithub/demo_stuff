@@ -143,6 +143,7 @@ CREATE TABLE IF NOT EXISTS beats (
   text TEXT NOT NULL,
   witness_ids_json TEXT NOT NULL DEFAULT '[]',
   mind_packet_json TEXT,
+  scene_line INTEGER CHECK (scene_line IS NULL OR scene_line = 1),
   UNIQUE (turn_id, seq)
 );
 
@@ -373,6 +374,7 @@ CREATE TABLE IF NOT EXISTS encounter_npcs (
   left_turn_seq INTEGER CHECK (left_turn_seq IS NULL OR left_turn_seq >= 0),
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
+  merged_into_character_id TEXT REFERENCES characters(id) ON DELETE SET NULL,
   UNIQUE (campaign_id, handle)
 );
 

@@ -202,13 +202,14 @@ export class SqliteStore {
     EncounterNpcPresenceRankPattern: /^[012]$/,
     EncounterNpcPresenceRankSql: "CASE presence WHEN 'active' THEN 2 WHEN 'remote' THEN 1 ELSE 0 END",
     UserTurnUpdateKeys: Object.freeze(['sceneNumber', 'witnessIds', 'beatUpdates']),
-    BeatWitnessUpdateKeys: Object.freeze(['beatId', 'witnessIds']),
+    BeatWitnessUpdateKeys: Object.freeze(['beatId', 'witnessIds', 'sceneLine']),
     UserTurnUpdateMessages: Object.freeze({
       Label: 'userTurnUpdate',
       WitnessIdsField: 'userTurnUpdate.witnessIds',
       BeatUpdateLabel: 'userTurnUpdate.beatUpdates entry',
       BeatIdField: 'userTurnUpdate.beatUpdates[].beatId',
       BeatWitnessIdsField: 'userTurnUpdate.beatUpdates[].witnessIds',
+      BeatSceneLineField: 'userTurnUpdate.beatUpdates[].sceneLine',
       SceneNumberInvalid: 'userTurnUpdate.sceneNumber must be a positive integer.',
       BeatUpdatesEmpty: 'userTurnUpdate.beatUpdates must be a non-empty array.',
       DuplicateBeatId: 'userTurnUpdate.beatUpdates must not contain duplicate beatId values.',
@@ -1104,6 +1105,30 @@ export class SqliteStore {
       last_book_pass_scene = excluded.last_book_pass_scene,
       dirty = excluded.dirty,
       updated_at = excluded.updated_at`,
+    InsertBeatSql: `INSERT INTO beats (
+      id, turn_id, seq, speaker_type, character_id, speaker_name, text, witness_ids_json, mind_packet_json, scene_line
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    SceneLineFields: Object.freeze({
+      UserBeat: 'userBeat.sceneLine',
+      Beat: 'beat.sceneLine',
+    }),
+    SceneLineTypeSuffix: ' must be a boolean.',
+    MergedWalkOnKeys: Object.freeze(['handle', 'characterId', 'witnessBeatIds']),
+    NoMergedWalkOns: Object.freeze([]),
+    MergedWalkOnMessages: Object.freeze({
+      NotArray: 'directorPlan.mergedWalkOns must be an array.',
+      EntryNotObject: 'Each merged walk-on must be a plain object.',
+      UnknownKeyPrefix: 'Unsupported merged walk-on field: ',
+      NameInvalid: 'A merged walk-on handle and characterId must be non-empty strings.',
+      BeatIdsInvalid: 'A merged walk-on witnessBeatIds must be an array of non-empty strings.',
+      ForeignBeatPrefix: 'Beat does not belong to campaign: ',
+    }),
+    SelectBeatWitnessSql: `SELECT beats.witness_ids_json, turns.seq, turns.campaign_id
+      FROM beats JOIN turns ON turns.id = beats.turn_id
+      WHERE beats.id = ?`,
+    UpdateBeatWitnessSql: 'UPDATE beats SET witness_ids_json = ? WHERE id = ?',
+    RewindBrainReadsSql: `UPDATE brain_reads SET read_seq = ?
+      WHERE campaign_id = ? AND read_seq >= ? AND character_id IN (SELECT value FROM json_each(?))`,
     BeatSegment: Object.freeze({
       OptionsLabel: 'replaceAssistantBeatSegment options',
       AllowedKeys: Object.freeze([
@@ -1136,9 +1161,6 @@ export class SqliteStore {
         WHERE id = ? AND turn_id = ?`,
       DeleteBeatByIdSql: 'DELETE FROM beats WHERE turn_id = ? AND id = ?',
       UpdateBeatSeqSql: 'UPDATE beats SET seq = ? WHERE turn_id = ? AND id = ?',
-      InsertBeatSql: `INSERT INTO beats (
-        id, turn_id, seq, speaker_type, character_id, speaker_name, text, witness_ids_json, mind_packet_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       UpdateTurnSql: 'UPDATE turns SET raw_text = ?, truncated = ? WHERE id = ? AND campaign_id = ?',
       SelectTurnWorldStateBeforeSql: 'SELECT world_state_before_json FROM turns WHERE campaign_id = ? AND id = ?',
       ClearTurnWorldStateBeforeSql: 'UPDATE turns SET world_state_before_json = NULL WHERE id = ? AND campaign_id = ?',
@@ -5144,6 +5166,7 @@ export class SqliteStore {
       ? userWitnessIds
       : this.#validateStringArray(userBeat.witnessIds, 'userBeat.witnessIds');
     const userBeatMindPacket = userBeat.mindPacket === undefined ? null : userBeat.mindPacket;
+    const userBeatSceneLine = this.#validateSceneLine(userBeat.sceneLine, settings.SceneLineFields.UserBeat);
 
     const validatedAssistant = this.#validateAssistantTurn(
       {
@@ -5189,12 +5212,7 @@ export class SqliteStore {
           encounter_npcs_before_json, hooks_before_json, director_plan_json, truncated, created_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
-      const insertBeatStmt = this.#db.prepare(
-        `INSERT INTO beats (
-          id, turn_id, seq, speaker_type, character_id, speaker_name,
-          text, witness_ids_json, mind_packet_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      );
+      const insertBeatStmt = this.#db.prepare(settings.InsertBeatSql);
 
       insertTurnStmt.run(
         userTurnId,
@@ -5237,6 +5255,7 @@ export class SqliteStore {
         userBeat.text,
         JSON.stringify(userBeatWitnessIds),
         userBeatMindPacket === null ? null : JSON.stringify(userBeatMindPacket),
+        userBeatSceneLine ? settings.One : null,
       );
 
       for (let extraIndex = 0; extraIndex < validatedUserExtraBeats.length; extraIndex += 1) {
@@ -5257,6 +5276,7 @@ export class SqliteStore {
           extraBeat.text,
           JSON.stringify(extraBeat.witnessIds),
           null,
+          extraBeat.sceneLine ? settings.One : null,
         );
       }
 
@@ -5348,6 +5368,7 @@ export class SqliteStore {
         validatedBeatUpdates.push({
           beatId: beatUpdate.beatId,
           witnessIds: this.#validateStringArray(beatUpdate.witnessIds, updateMessages.BeatWitnessIdsField),
+          sceneLine: this.#validateSceneLine(beatUpdate.sceneLine, updateMessages.BeatSceneLineField),
         });
       }
       validatedUserTurnUpdate = {
@@ -5419,25 +5440,22 @@ export class SqliteStore {
           campaignId,
         );
         const updateBeatStmt = this.#db.prepare(
-          'UPDATE beats SET witness_ids_json = ? WHERE id = ? AND turn_id = ?',
+          'UPDATE beats SET witness_ids_json = ?, scene_line = ? WHERE id = ? AND turn_id = ?',
         );
         for (const beatUpdate of validatedUserTurnUpdate.beatUpdates) {
-          updateBeatStmt.run(JSON.stringify(beatUpdate.witnessIds), beatUpdate.beatId, userTurnId);
+          updateBeatStmt.run(
+            JSON.stringify(beatUpdate.witnessIds),
+            beatUpdate.sceneLine ? settings.One : null,
+            beatUpdate.beatId,
+            userTurnId,
+          );
         }
 
         const newlyAddedWitnessIds = validatedUserTurnUpdate.witnessIds.filter(
           (witnessId) => !priorWitnessSet.has(witnessId),
         );
         if (newlyAddedWitnessIds.length > settings.ZeroValue) {
-          const userTurnSeq = Number(latestRow.seq);
-          this.#db.prepare(
-            'UPDATE brain_reads SET read_seq = ? WHERE campaign_id = ? AND read_seq >= ? AND character_id IN (SELECT value FROM json_each(?))',
-          ).run(
-            userTurnSeq - settings.StepOne,
-            campaignId,
-            userTurnSeq,
-            JSON.stringify(newlyAddedWitnessIds),
-          );
+          this.#rewindBrainReadsInTx(campaignId, Number(latestRow.seq), newlyAddedWitnessIds);
         }
       }
 
@@ -5632,6 +5650,7 @@ export class SqliteStore {
       if (previousWorldStateBeforeJson !== null) {
         this.#worldState.restoreSnapshot(campaignId, JSON.parse(previousWorldStateBeforeJson));
       }
+      this.#undoMergedWalkOnsInTx(campaignId, rows[0]);
       this.#db.prepare('DELETE FROM turns WHERE id = ?').run(previousAssistantTurnId);
 
       this.#storeAssistantTurn({
@@ -5835,9 +5854,127 @@ export class SqliteStore {
   }
 
   /**
-   * @param {{campaignId: string, turnId: string, seq: number, validated: object, sceneBeforeJson: string, sceneAfterJson: string, encounterNpcsBeforeJson: string | null, hooksBeforeJson?: string | null, spendIds: Array<string>, now: string}} input
+   * @param {unknown} directorPlan
+   * @returns {ReadonlyArray<{handle: string, characterId: string, witnessBeatIds: Array<string>}>}
+   * @throws {TypeError}
+   */
+  #validateMergedWalkOns(directorPlan) {
+    const settings = SqliteStore.Settings;
+    const messages = settings.MergedWalkOnMessages;
+    if (directorPlan === null || directorPlan.mergedWalkOns === undefined) {
+      return settings.NoMergedWalkOns;
+    }
+    if (!Array.isArray(directorPlan.mergedWalkOns)) {
+      throw new TypeError(messages.NotArray);
+    }
+    /**
+     * @param {unknown} value
+     * @returns {boolean}
+     */
+    const isFilled = (value) => typeof value === settings.StringType && value.trim().length > settings.Zero;
+    for (const merge of directorPlan.mergedWalkOns) {
+      if (!CharacterCard.isPlainObject(merge)) {
+        throw new TypeError(messages.EntryNotObject);
+      }
+      for (const key of Reflect.ownKeys(merge)) {
+        if (!settings.MergedWalkOnKeys.includes(key)) {
+          throw new TypeError(`${messages.UnknownKeyPrefix}${String(key)}`);
+        }
+      }
+      if (!isFilled(merge.handle) || !isFilled(merge.characterId)) {
+        throw new TypeError(messages.NameInvalid);
+      }
+      if (!Array.isArray(merge.witnessBeatIds) || !merge.witnessBeatIds.every(isFilled)) {
+        throw new TypeError(messages.BeatIdsInvalid);
+      }
+    }
+    return Object.freeze([...directorPlan.mergedWalkOns]);
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} characterId
+   * @param {ReadonlyArray<string>} beatIds
+   * @param {boolean} isWitness
+   * @returns {Array<number>}
+   * @throws {TypeError | RangeError | SyntaxError | Error}
+   */
+  #setBeatWitnessInTx(campaignId, characterId, beatIds, isWitness) {
+    const settings = SqliteStore.Settings;
+    const messages = settings.MergedWalkOnMessages;
+    const characterRow = this.#db.prepare(settings.BeatSegment.SelectCharacterCampaignSql).get(characterId);
+    const isForeignCharacter = characterRow !== undefined && characterRow.campaign_id !== campaignId;
+    if (isForeignCharacter || (isWitness && characterRow === undefined)) {
+      throw new RangeError(`${settings.BeatSegment.CharacterWrongCampaignPrefix}${characterId}`);
+    }
+    const selectBeat = this.#db.prepare(settings.SelectBeatWitnessSql);
+    const updateBeat = this.#db.prepare(settings.UpdateBeatWitnessSql);
+    const changedSeqs = new Set();
+    for (const beatId of beatIds) {
+      const beatRow = selectBeat.get(beatId);
+      const isForeignBeat = beatRow !== undefined && beatRow.campaign_id !== campaignId;
+      if (isForeignBeat || (isWitness && beatRow === undefined)) {
+        throw new RangeError(`${messages.ForeignBeatPrefix}${beatId}`);
+      }
+      if (beatRow === undefined) {
+        continue;
+      }
+      const witnessIds = JSON.parse(beatRow.witness_ids_json);
+      if (witnessIds.includes(characterId) === isWitness) {
+        continue;
+      }
+      const nextWitnessIds = isWitness
+        ? [...witnessIds, characterId]
+        : witnessIds.filter((witnessId) => witnessId !== characterId);
+      updateBeat.run(JSON.stringify(nextWitnessIds), beatId);
+      changedSeqs.add(Number(beatRow.seq));
+    }
+    const turnSeqs = [...changedSeqs];
+    if (turnSeqs.length > settings.Zero) {
+      this.reportChangedTurns(campaignId, {
+        turns: turnSeqs.map((seq) => ({ seq, witnessIds: [characterId] })),
+        removed: false,
+      });
+    }
+    return turnSeqs;
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {number} turnSeq
+   * @param {ReadonlyArray<string>} characterIds
    * @returns {void}
    * @throws {Error}
+   */
+  #rewindBrainReadsInTx(campaignId, turnSeq, characterIds) {
+    const settings = SqliteStore.Settings;
+    this.#db.prepare(settings.RewindBrainReadsSql).run(
+      turnSeq - settings.StepOne,
+      campaignId,
+      turnSeq,
+      JSON.stringify(characterIds),
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {Record<string, unknown>} assistantRow
+   * @returns {void}
+   * @throws {TypeError | RangeError | SyntaxError | Error}
+   */
+  #undoMergedWalkOnsInTx(campaignId, assistantRow) {
+    if (typeof assistantRow.director_plan_json !== SqliteStore.Settings.StringType) {
+      return;
+    }
+    for (const merge of this.#validateMergedWalkOns(JSON.parse(assistantRow.director_plan_json))) {
+      this.#setBeatWitnessInTx(campaignId, merge.characterId, merge.witnessBeatIds, false);
+    }
+  }
+
+  /**
+   * @param {{campaignId: string, turnId: string, seq: number, validated: object, sceneBeforeJson: string, sceneAfterJson: string, encounterNpcsBeforeJson: string | null, hooksBeforeJson?: string | null, spendIds: Array<string>, now: string}} input
+   * @returns {void}
+   * @throws {TypeError | RangeError | SyntaxError | Error}
    */
   #storeAssistantTurn({
     campaignId,
@@ -5851,6 +5988,7 @@ export class SqliteStore {
     spendIds,
     now,
   }) {
+    const mergedWalkOns = this.#validateMergedWalkOns(validated.directorPlan);
     this.#db.prepare(
       `INSERT INTO turns (
         id, campaign_id, seq, role, mode, raw_text, ooc_nudge, flashback_id, flashback_mode, scene_number,
@@ -5879,12 +6017,7 @@ export class SqliteStore {
     );
 
     const checkCharCampaignStmt = this.#db.prepare('SELECT campaign_id FROM characters WHERE id = ?');
-    const insertBeatStmt = this.#db.prepare(
-      `INSERT INTO beats (
-        id, turn_id, seq, speaker_type, character_id, speaker_name,
-        text, witness_ids_json, mind_packet_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    );
+    const insertBeatStmt = this.#db.prepare(SqliteStore.Settings.InsertBeatSql);
     for (let beatIndex = 0; beatIndex < validated.beats.length; beatIndex += 1) {
       const beat = validated.beats[beatIndex];
       if (beat.characterId !== null) {
@@ -5903,7 +6036,15 @@ export class SqliteStore {
         beat.text,
         JSON.stringify(beat.witnessIds),
         beat.mindPacket === null ? null : JSON.stringify(beat.mindPacket),
+        beat.sceneLine ? SqliteStore.Settings.One : null,
       );
+    }
+
+    for (const merge of mergedWalkOns) {
+      const changedSeqs = this.#setBeatWitnessInTx(campaignId, merge.characterId, merge.witnessBeatIds, true);
+      if (changedSeqs.length > SqliteStore.Settings.Zero) {
+        this.#rewindBrainReadsInTx(campaignId, Math.min(...changedSeqs), [merge.characterId]);
+      }
     }
 
     this.#db.prepare(
@@ -6284,7 +6425,7 @@ export class SqliteStore {
           }
         }
 
-        const insertBeatStmt = this.#db.prepare(beatSegment.InsertBeatSql);
+        const insertBeatStmt = this.#db.prepare(settings.InsertBeatSql);
         for (let insertOffset = settings.Zero; insertOffset < normalizedReplacements.length; insertOffset += settings.One) {
           const nextBeat = normalizedReplacements[insertOffset];
           let beatId;
@@ -6304,6 +6445,7 @@ export class SqliteStore {
             nextBeat.text,
             JSON.stringify(nextBeat.witnessIds),
             nextBeat.mindPacketJson,
+            nextBeat.sceneLine ? settings.One : null,
           );
         }
       }
@@ -6400,6 +6542,7 @@ export class SqliteStore {
         this.#worldState.restoreSnapshot(campaignId, JSON.parse(latestRow.world_state_before_json));
       }
       const deletedFlashbackExitId = this.#cleanupFlashbackExitOnDelete(campaignId, latestRow);
+      this.#undoMergedWalkOnsInTx(campaignId, latestRow);
       this.#db.prepare('DELETE FROM turns WHERE id = ?').run(latestRow.id);
       this.#db.prepare(
         `UPDATE scribe_books
@@ -6484,6 +6627,7 @@ export class SqliteStore {
         this.#worldState.restoreSnapshot(campaignId, JSON.parse(restoreWorldStateJson));
       }
       const deletedFlashbackExitId = this.#cleanupFlashbackExitOnDelete(campaignId, assistantRow);
+      this.#undoMergedWalkOnsInTx(campaignId, assistantRow);
       if (userRow === null) {
         this.#db.prepare('DELETE FROM turns WHERE id = ?').run(assistantRow.id);
       } else {
@@ -6593,6 +6737,7 @@ export class SqliteStore {
       for (const row of removedRows) {
         if (row.role === TurnRole.Assistant) {
           this.#cleanupFlashbackExitOnDelete(campaignId, row);
+          this.#undoMergedWalkOnsInTx(campaignId, row);
         }
       }
       this.#db.prepare(sql.DeleteRemovedTurns).run(campaignId, keptSeq);
@@ -6851,6 +6996,7 @@ export class SqliteStore {
           introducedScene: flashbackSceneNumber,
           introducedTurnSeq: maxSeq,
           leftTurnSeq: null,
+          mergedIntoCharacterId: null,
           createdAt: now,
           updatedAt: now,
         };
@@ -9843,7 +9989,7 @@ export class SqliteStore {
    * @param {unknown} beat
    * @param {string} owner
    * @param {Array<string>} defaultWitnessIds
-   * @returns {{speakerType: string, characterId: string | null, speakerName: string, text: string, witnessIds: Array<string>}}
+   * @returns {{speakerType: string, characterId: string | null, speakerName: string, text: string, witnessIds: Array<string>, sceneLine: boolean}}
    * @throws {TypeError | RangeError}
    */
   #validateTurnBeat(beat, owner, defaultWitnessIds) {
@@ -9866,7 +10012,25 @@ export class SqliteStore {
       witnessIds: beat.witnessIds === undefined
         ? defaultWitnessIds
         : this.#validateStringArray(beat.witnessIds, 'beat.witnessIds'),
+      sceneLine: this.#validateSceneLine(beat.sceneLine, SqliteStore.Settings.SceneLineFields.Beat),
     };
+  }
+
+  /**
+   * @param {unknown} value
+   * @param {string} fieldName
+   * @returns {boolean}
+   * @throws {TypeError}
+   */
+  #validateSceneLine(value, fieldName) {
+    const settings = SqliteStore.Settings;
+    if (value === undefined) {
+      return false;
+    }
+    if (typeof value !== settings.BooleanType) {
+      throw new TypeError(`${fieldName}${settings.SceneLineTypeSuffix}`);
+    }
+    return value;
   }
 
   /**
@@ -10310,6 +10474,7 @@ export class SqliteStore {
   /**
    * @param {Array<string>} turnIds
    * @returns {Map<string, Array<object>>}
+   * @throws {SyntaxError}
    */
   #loadBeatsForTurnIds(turnIds) {
     const beatsByTurnId = new Map();
@@ -10334,6 +10499,7 @@ export class SqliteStore {
         text: row.text,
         witnessIds: JSON.parse(row.witness_ids_json),
         mindPacket: row.mind_packet_json === null ? null : JSON.parse(row.mind_packet_json),
+        sceneLine: row.scene_line === SqliteStore.Settings.One,
       };
       beatsByTurnId.get(row.turn_id).push(mappedBeat);
     }
@@ -12593,6 +12759,7 @@ export class SqliteStore {
       introducedScene: Number(row.introduced_scene),
       introducedTurnSeq: Number(row.introduced_turn_seq),
       leftTurnSeq: row.left_turn_seq === null ? null : Number(row.left_turn_seq),
+      mergedIntoCharacterId: row.merged_into_character_id,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
@@ -12685,6 +12852,10 @@ export class SqliteStore {
       }
       this.#validateNonEmptyString(rawNpc.createdAt, `${fieldName}.createdAt`);
       this.#validateNonEmptyString(rawNpc.updatedAt, `${fieldName}.updatedAt`);
+      const mergedIntoCharacterId = rawNpc.mergedIntoCharacterId === undefined ? null : rawNpc.mergedIntoCharacterId;
+      if (mergedIntoCharacterId !== null) {
+        this.#validateNonEmptyString(mergedIntoCharacterId, `${fieldName}.mergedIntoCharacterId`);
+      }
 
       validated.push({
         id: npcId,
@@ -12706,6 +12877,7 @@ export class SqliteStore {
         introducedScene: rawNpc.introducedScene,
         introducedTurnSeq: rawNpc.introducedTurnSeq,
         leftTurnSeq,
+        mergedIntoCharacterId,
         createdAt: rawNpc.createdAt.trim(),
         updatedAt: rawNpc.updatedAt.trim(),
       });
@@ -12717,6 +12889,7 @@ export class SqliteStore {
    * @param {string} campaignId
    * @param {Array<object>} validatedRows
    * @returns {void}
+   * @throws {Error}
    */
   #replaceEncounterNpcsInTx(campaignId, validatedRows) {
     const settings = SqliteStore.Settings;
@@ -12725,8 +12898,8 @@ export class SqliteStore {
       `INSERT INTO encounter_npcs (
         id, campaign_id, handle, name, species, gender, age, appearance,
         role, demeanor, status, manner, wants, npc_limit, knowledge_domains_json, active, presence,
-        introduced_scene, introduced_turn_seq, left_turn_seq, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        introduced_scene, introduced_turn_seq, left_turn_seq, created_at, updated_at, merged_into_character_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     for (const npcRow of validatedRows) {
       insertStmt.run(
@@ -12752,6 +12925,7 @@ export class SqliteStore {
         npcRow.leftTurnSeq,
         npcRow.createdAt,
         npcRow.updatedAt,
+        npcRow.mergedIntoCharacterId,
       );
     }
   }

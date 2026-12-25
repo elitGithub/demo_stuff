@@ -2715,6 +2715,7 @@ describe('Player @ lines, multi-beat turns, and per-beat witnesses', () => {
     EncounterThoughts: 'Watch out.',
     FollowUpText: 'Hold the line.',
     AwaySuffix: ' (away, not in the scene)',
+    NotInSceneSuffix: ' (not in the scene before this line)',
     DirectorRuleOneAway: '(away, not in the scene)',
     DirectorRuleFourText: 'neither CURRENT TURN INPUT nor oocNudge',
     DirectorRuleTenText: `When CURRENT TURN INPUT includes ${SpeakerLabel.PlayerNarratorName}: lines`,
@@ -3236,7 +3237,7 @@ describe('Player @ lines, multi-beat turns, and per-beat witnesses', () => {
         `${AT_SUITE.FrostName}: ${AT_SUITE.SpecTwo}`,
         `${AT_SUITE.WalkOnSword}: ${AT_SUITE.SpecThree}`,
         HistoryMessageText.speakerLine(SpeakerLabel.PlayerNarratorName, AT_SUITE.SpecFour),
-        `${AT_SUITE.ViolaName}${AT_SUITE.AwaySuffix}: ${AT_SUITE.SpecFive}`,
+        `${AT_SUITE.ViolaName}${AT_SUITE.NotInSceneSuffix}: ${AT_SUITE.SpecFive}`,
       ].join(AT_SUITE.LineSeparator);
       assert.equal(directorUser.includes(expectedDirectorInput), true);
 
@@ -3419,7 +3420,7 @@ describe('Player @ lines, multi-beat turns, and per-beat witnesses', () => {
       const expectedDirectorBlock = [
         `${AT_SUITE.InputHeader}${AT_SUITE.ModePrefix}${TurnMode.Normal}`,
         `${AT_SUITE.FrostName}: ${AT_SUITE.RegenFrostLine}`,
-        `${AT_SUITE.ViolaName}${AT_SUITE.AwaySuffix}: ${AT_SUITE.RegenViolaLine}`,
+        `${AT_SUITE.ViolaName}${AT_SUITE.NotInSceneSuffix}: ${AT_SUITE.RegenViolaLine}`,
       ].join(AT_SUITE.LineSeparator);
       assert.equal(calls[AT_SUITE.IndexZero].payload.messages[AT_SUITE.IndexOne].content.includes(expectedDirectorBlock), true);
       assert.equal(calls[AT_SUITE.IndexThree].payload.messages[AT_SUITE.IndexOne].content.includes(expectedDirectorBlock), true);
@@ -3469,7 +3470,7 @@ describe('Player @ lines, multi-beat turns, and per-beat witnesses', () => {
       assert.deepEqual(result.userTurn.beats[AT_SUITE.IndexZero].witnessIds, [viola.id]);
       assert.deepEqual(result.userTurn.witnessIds, [viola.id]);
 
-      const expectedDirectorBlock = `${AT_SUITE.InputHeader}${AT_SUITE.ModePrefix}${TurnMode.Normal}${AT_SUITE.LineSeparator}${AT_SUITE.ViolaName}${AT_SUITE.AwaySuffix}: ${AT_SUITE.AllAbsentBody}`;
+      const expectedDirectorBlock = `${AT_SUITE.InputHeader}${AT_SUITE.ModePrefix}${TurnMode.Normal}${AT_SUITE.LineSeparator}${AT_SUITE.ViolaName}${AT_SUITE.NotInSceneSuffix}: ${AT_SUITE.AllAbsentBody}`;
       assert.equal(calls[AT_SUITE.IndexZero].payload.messages[AT_SUITE.IndexOne].content.includes(expectedDirectorBlock), true);
 
       const narratorUserPrompt = calls[AT_SUITE.IndexOne].payload.messages[AT_SUITE.IndexOne].content;
@@ -12201,7 +12202,7 @@ describe('SpeakerLabel', () => {
     );
     assert.equal(
       SpeakerLabel.line(labelBeat(SpeakerType.Character, SPEAKER_LABEL_SUITE.CharacterName), TurnRole.User, true),
-      `${SPEAKER_LABEL_SUITE.CharacterName}${PlayerMessageReader.Settings.AwayDirectorSuffix}${separator}${SPEAKER_LABEL_SUITE.LineText}`,
+      `${SPEAKER_LABEL_SUITE.CharacterName}${PlayerMessageReader.Settings.NotInSceneDirectorSuffix}${separator}${SPEAKER_LABEL_SUITE.LineText}`,
     );
   });
 
@@ -20051,6 +20052,15 @@ describe('PlayerBeatKind and PlayerMessageReader', () => {
     assert.throws(() => PlayerMessageReader.read({ text: READER_SUITE.InvalidTextNumber }), TypeError);
     assert.throws(() => PlayerMessageReader.read({ text: READER_SUITE.ValidSampleLine, mode: READER_SUITE.InvalidValue }), RangeError);
   });
+
+  it('a stored line marked as a scene line is not away', () => {
+    const turn = { role: TurnRole.User, sceneStateBefore: { presentIds: [], remoteIds: [] } };
+    const beat = { speakerType: SpeakerType.Character, characterId: READER_SUITE.ViolaId };
+
+    assert.equal(PlayerMessageReader.isAwayStoredBeat(turn, beat), true);
+    assert.equal(PlayerMessageReader.isAwayStoredBeat(turn, { ...beat, sceneLine: false }), true);
+    assert.equal(PlayerMessageReader.isAwayStoredBeat(turn, { ...beat, sceneLine: true }), false);
+  });
 });
 
 const SOLO_BEAT_CUE_FROST = 'Turn size — beat: write what the Intent names and let the place move once, in a short paragraph or two of third-person past prose, and stop where it says.';
@@ -23342,6 +23352,10 @@ describe('Wave 3 Task 4: State & Intent Director', () => {
     EnsembleAgencyPrefix: '13. Player agency: Direct only the world, environment, and NPCs—leave Frost (the player character)\'s dialogue, choices, actions, and inner thoughts to the player. You may refer to Frost (the player character) naturally as the target of NPC attention, speech, or events, and always leave the next player move open.',
     EnsembleYesAndRule: '14. Collaborative "Yes, and": Accept the player\'s stated actions, tone, framing, and player narration immediately as established canon, and direct present cast, walk-ons, and the environment to build forward with concrete reactions, grounded follow-through, or fresh beats that fit the campaign premise and tone.',
     EnsembleDescribedCastRule: '5. Described cast: when CURRENT TURN INPUT describes a person who is there in the scene now (not one only asked about, remembered, or pictured) and whose looks fit exactly one Cast member listed with looks: and presence absent, that person IS that Cast member and has been there all along—bring them in with <npc_return handle="{slug}" seen="{the player\'s exact words that describe them}"/>, give them a <direction>, and do NOT <npc_add> a walk-on for them. When the looks fit nobody, or more than one, use a walk-on.',
+    EnsembleRuleOnePrefix: '1. Unified <scene_roster>',
+    EnsembleRuleOneEnding: 'Talking ABOUT an absent character NEVER makes them present or remote. A line marked "(away, not in the scene)" in RECENT TURNS was a cut-away elsewhere. A line marked "(not in the scene before this line)" in CURRENT TURN INPUT was written by the player for a Cast member who was not here: decide from the line and from the player\'s narration where it happens. If it happens in this scene (they act on, answer, are seen by, or walk up to someone or something here), they ARE here—emit <npc_return handle="{slug}" here="yes"/>, and give them a <direction> only for what comes after the line the player wrote for them, never to redo it. If it happens elsewhere, if the player\'s narration places it elsewhere ("Elsewhere…", "Meanwhile, at…"), or if it is not clear, it is a cut-away—NEVER bring them in or emit <direction> for them; a cut-away is not a scene change and does not move the player character: the scene stays where it is.',
+    EnsembleArrivalParenthesis: '(only on explicit arrival, scene transition, player/OOC cue, accepted encounter, a described match under the Described cast rule, or a player-written line that happens here)',
+    EnsembleReturnFormatLine: '<npc_return handle="{slug-or-handle}" seen="{only for an absent Cast member the player described: the player\'s exact describing words}" here="{yes, only for an absent Cast member the player wrote a line for this turn, when that line happens in this scene}" role="{optional}" demeanor="{optional}" status="{optional}" manner="{optional}" wants="{optional}" limit="{optional}"/>',
     EnsembleForcedWithoutScene: '15. Forced encounter disposition:',
     EnsembleForcedWithScene: '18. Forced encounter disposition:',
     EnsembleNarratorTemplate: '<narrator size="answer|beat|scene">{brief, OPTIONAL text: fill ONLY when location or time changed, a physical world event or magic effect occurred, walk-ons act/arrive/depart, or <pacing> is narrator_only; leave the text empty on pure cast-to-player dialogue or banter in an established room with no walk-ons or environmental shifts, but ALWAYS give the size (<narrator size="beat"/>); direct specific active or remote walk-ons via <direction to="{handle}"> instead; leave specific gestures and phrasing to the Narrator; NEVER restate the player\'s own move; NEVER put cast reactions, dialogue, or replies here—even under an anonymous label like "the stranger" or "the woman"—and NEVER write quoted dialogue ("...") or finished prose}</narrator>',
@@ -23449,6 +23463,11 @@ describe('Wave 3 Task 4: State & Intent Director', () => {
       assert.equal(systemWithoutWants.includes(suite.EnsembleAgencyPrefix), true);
       assert.equal(systemWithoutWants.includes(suite.EnsembleYesAndRule), true);
       assert.equal(systemWithoutWants.includes(suite.EnsembleDescribedCastRule), true);
+      const systemLines = systemWithoutWants.split(Director.Settings.LineSeparator);
+      const ruleOne = systemLines.find((line) => line.startsWith(suite.EnsembleRuleOnePrefix));
+      assert.equal(ruleOne.endsWith(suite.EnsembleRuleOneEnding), true);
+      assert.equal(ruleOne.includes(suite.EnsembleArrivalParenthesis), true);
+      assert.equal(systemLines.includes(suite.EnsembleReturnFormatLine), true);
       assert.equal(systemWithoutWants.includes(suite.EnsembleForcedWithoutScene), true);
       assert.equal(systemWithoutWants.includes(suite.EnsembleForcedWithScene), false);
       assert.equal(systemWithoutWants.includes(suite.EnsembleNarratorTemplate), true);
@@ -28062,6 +28081,11 @@ const UNIFIED_SCENE_ROSTER_SUITE = Object.freeze({
   AbsentDirectionGarrick: 'absent_direction("garrick-dorn")',
   CurrentSceneRosterPrefix: 'Current <scene_roster> Present: [',
   LineSeparator: '\n',
+  LizeSlug: 'lize',
+  HereAttribute: 'here="yes"',
+  WrittenLine: 'He eyes you, then takes your hand in his. "Garrick."',
+  WrittenPlayerText: 'I extend my hand toward the hearth.\n@Lord-Marshal Garrick Dorn: He eyes you, then takes your hand in his. "Garrick."',
+  MarkedWrittenLine: 'Lord-Marshal Garrick Dorn (not in the scene before this line): He eyes you, then takes your hand in his. "Garrick."',
 });
 
 /**
@@ -28110,6 +28134,97 @@ async function runGarrickTurn({ fixture, script, sceneOverrides = {}, turn = {} 
     ...turn,
   });
   return { garrick, calls, result };
+}
+
+/**
+ * @param {{sceneChanged: string, location: string, timeLabel: string, returnAttribute: string, pacing: string, narratorTag: string, extraLines: ReadonlyArray<string>}} options
+ * @returns {string}
+ */
+function buildArrivalReply({ sceneChanged, location, timeLabel, returnAttribute, pacing, narratorTag, extraLines }) {
+  const suite = UNIFIED_SCENE_ROSTER_SUITE;
+  return [
+    `<scene changed="${sceneChanged}">${location} | day ${suite.DayOne} | ${timeLabel} | ${SceneType.Public}</scene>`,
+    `<input>${Director.Settings.InputKind.PlayerTag}</input>`,
+    `<npc_return handle="${suite.GarrickSlug}" ${returnAttribute}/>`,
+    `<encounter accepted="${Director.Settings.Bool.No}"></encounter>`,
+    `<pacing>${pacing}</pacing>`,
+    narratorTag,
+    `<direction to="${suite.GarrickSlug}" reacting="${Director.Settings.ReactingPlayer}">${DESCRIBED_CAST_SUITE.Beat}</direction>`,
+    ...extraLines,
+  ].join(suite.LineSeparator);
+}
+
+/**
+ * @returns {Array<object>}
+ */
+function buildArrivalWriterEntries() {
+  const described = DESCRIBED_CAST_SUITE;
+  return [
+    buildNarratorStreamEntry(described.Narration),
+    buildBrainStreamEntry({ thoughts: described.GarrickThoughts, reply: described.GarrickReply }),
+  ];
+}
+
+/**
+ * @returns {Array<object>}
+ */
+function buildWrittenHereScript() {
+  const suite = UNIFIED_SCENE_ROSTER_SUITE;
+  const reply = buildArrivalReply({
+    sceneChanged: Director.Settings.Bool.No,
+    location: suite.LocationInn,
+    timeLabel: suite.TimeEvening,
+    returnAttribute: suite.HereAttribute,
+    pacing: Director.Settings.Pacing.FocusedOne,
+    narratorTag: `<narrator size="${TurnSize.Beat}">${suite.NarratorDirectiveHearth}</narrator>`,
+    extraLines: [],
+  });
+  return [{ text: reply }, ...buildArrivalWriterEntries()];
+}
+
+/**
+ * @returns {Array<object>}
+ */
+function buildWrittenElsewhereScript() {
+  const suite = UNIFIED_SCENE_ROSTER_SUITE;
+  const reply = buildSizedDirectorReply({
+    narratorTag: `<narrator size="${TurnSize.Beat}">${suite.NarratorDirectiveHearth}</narrator>`,
+    lines: [`<direction to="${suite.LizeSlug}" reacting="${Director.Settings.ReactingPlayer}">${suite.SituationHearth}</direction>`],
+    pacing: Director.Settings.Pacing.FocusedOne,
+  });
+  return [
+    { text: reply },
+    buildNarratorStreamEntry(suite.NarratorProseHearth),
+    buildBrainStreamEntry({ thoughts: suite.LizeThoughts, reply: suite.LizeReply }),
+  ];
+}
+
+/**
+ * @param {{fixture: ReturnType<typeof createWorldFixture>, script: ReadonlyArray<object>}} options
+ * @returns {Promise<{garrick: object, calls: Array<object>, result: object}>}
+ * @throws {Error}
+ */
+async function runWrittenLineTurn({ fixture, script }) {
+  return runGarrickTurn({ fixture, turn: { text: UNIFIED_SCENE_ROSTER_SUITE.WrittenPlayerText }, script });
+}
+
+/**
+ * @param {{userTurn: object, plan: object}} result
+ * @param {{calls: Array<object>, garrickId: string, sceneWitnessIds: ReadonlyArray<string>, isSceneLine: boolean}} expected
+ * @returns {void}
+ * @throws {import('node:assert').AssertionError}
+ */
+function assertWrittenLineStored(result, { calls, garrickId, sceneWitnessIds, isSceneLine }) {
+  const suite = UNIFIED_SCENE_ROSTER_SUITE;
+  assert.equal(callText(calls, suite.Zero).includes(suite.MarkedWrittenLine), true);
+  const writtenBeat = result.userTurn.beats[suite.One];
+  assert.equal(writtenBeat.sceneLine, isSceneLine);
+  assert.deepEqual(
+    [...writtenBeat.witnessIds].sort(),
+    isSceneLine ? [...sceneWitnessIds, garrickId].sort() : [garrickId],
+  );
+  assert.deepEqual(result.plan.writtenCastIds, isSceneLine ? [garrickId] : []);
+  assert.equal(result.plan.presentIds.includes(garrickId), isSceneLine);
 }
 
 /**
@@ -28514,48 +28629,36 @@ describe(UNIFIED_SCENE_ROSTER_SUITE.SuiteName, () => {
   it('brings in a described cast member through runTurn', async () => {
     const suite = UNIFIED_SCENE_ROSTER_SUITE;
     const described = DESCRIBED_CAST_SUITE;
-    /**
-     * @param {{sceneChanged: string, location: string, timeLabel: string, extraLines: ReadonlyArray<string>}} options
-     * @returns {string}
-     */
-    const describedReply = ({ sceneChanged, location, timeLabel, extraLines }) => [
-      `<scene changed="${sceneChanged}">${location} | day ${suite.DayOne} | ${timeLabel} | ${SceneType.Public}</scene>`,
-      `<input>${Director.Settings.InputKind.PlayerTag}</input>`,
-      `<npc_return handle="${suite.GarrickSlug}" seen="${described.Seen}"/>`,
-      `<encounter accepted="${Director.Settings.Bool.No}"></encounter>`,
-      `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
-      `<narrator size="${TurnSize.Beat}"/>`,
-      `<direction to="${suite.GarrickSlug}" reacting="${Director.Settings.ReactingPlayer}">${described.Beat}</direction>`,
-      `<busy>${BusyLevel.Packed}</busy>`,
-      ...extraLines,
-    ].join(suite.LineSeparator);
-    const plainReply = describedReply({
+    const describedShape = {
+      returnAttribute: `seen="${described.Seen}"`,
+      pacing: Director.Settings.Pacing.NarratorOnly,
+      narratorTag: `<narrator size="${TurnSize.Beat}"/>`,
+    };
+    const busyLine = `<busy>${BusyLevel.Packed}</busy>`;
+    const plainReply = buildArrivalReply({
+      ...describedShape,
       sceneChanged: Director.Settings.Bool.No,
       location: suite.LocationInn,
       timeLabel: suite.TimeEvening,
-      extraLines: [],
+      extraLines: [busyLine],
     });
-    const rejectedReply = describedReply({
+    const rejectedReply = buildArrivalReply({
+      ...describedShape,
       sceneChanged: Director.Settings.Bool.No,
       location: suite.LocationInn,
       timeLabel: suite.TimeEvening,
       extraLines: [
+        busyLine,
         `<direction to="${described.AbsentSlug}" reacting="${Director.Settings.ReactingPlayer}">${described.Beat}</direction>`,
       ],
     });
-    const jumpReply = describedReply({
+    const jumpReply = buildArrivalReply({
+      ...describedShape,
       sceneChanged: Director.Settings.Bool.Yes,
       location: suite.LocationKeep,
       timeLabel: suite.TimeNight,
-      extraLines: [],
+      extraLines: [busyLine],
     });
-    /**
-     * @returns {Array<object>}
-     */
-    const writerEntries = () => [
-      buildNarratorStreamEntry(described.Narration),
-      buildBrainStreamEntry({ thoughts: described.GarrickThoughts, reply: described.GarrickReply }),
-    ];
     const cases = [
       { directorReplies: [plainReply] },
       { directorReplies: [rejectedReply, plainReply] },
@@ -28571,7 +28674,7 @@ describe(UNIFIED_SCENE_ROSTER_SUITE.SuiteName, () => {
           fixture,
           turn: { text: described.PlayerText },
           sceneOverrides: { busyLevel: BusyLevel.Sparse },
-          script: [...directorEntries, ...writerEntries()],
+          script: [...directorEntries, ...buildArrivalWriterEntries()],
         });
         assert.equal(result.sceneState.busyLevel, BusyLevel.Sparse);
         assert.equal(
@@ -28596,13 +28699,93 @@ describe(UNIFIED_SCENE_ROSTER_SUITE.SuiteName, () => {
         await beatRun.engine.regenerateBeat({ campaignId: campaign.id, beatId: garrickBeat.id });
         assert.equal(callText(beatRun.calls, described.Zero).includes(described.PlayerText), true);
 
-        const turnRun = createScriptedTurnEngine({ store, script: [...directorEntries, ...writerEntries()] });
+        const turnRun = createScriptedTurnEngine({ store, script: [...directorEntries, ...buildArrivalWriterEntries()] });
         const regenerated = await turnRun.engine.regenerateLastTurn({ campaignId: campaign.id });
         assert.equal(regenerated.sceneState.presentIds.includes(garrick.id), true);
         assert.deepEqual(regenerated.plan.describedCastIds, [garrick.id]);
       } finally {
         store.close();
       }
+    }
+  });
+
+  it('a written line that happens here is a line of the scene', async () => {
+    const suite = UNIFIED_SCENE_ROSTER_SUITE;
+    const fixture = createWorldFixture({ scribeInterval: suite.Zero, pedantEnabled: false });
+    const { store, frost, lize } = fixture;
+    try {
+      const { garrick, calls, result } = await runWrittenLineTurn({ fixture, script: buildWrittenHereScript() });
+
+      assert.equal(calls.length, suite.Three);
+      assertWrittenLineStored(result, { calls, garrickId: garrick.id, sceneWitnessIds: [frost.id, lize.id], isSceneLine: true });
+      assert.deepEqual(result.plan.describedCastIds, []);
+      assert.deepEqual(result.plan.responders.map((responder) => responder.characterId), [garrick.id]);
+      assert.equal(callText(calls, suite.One).includes(suite.WrittenLine), true);
+      assert.equal(callText(calls, suite.Two).includes(suite.WrittenLine), true);
+      assert.equal(callText(calls, suite.One).includes(DESCRIBED_CAST_SUITE.ArrivalFragment), false);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('a written line elsewhere stays a cut-away', async () => {
+    const suite = UNIFIED_SCENE_ROSTER_SUITE;
+    const fixture = createWorldFixture({ scribeInterval: suite.Zero, pedantEnabled: false });
+    const { store, frost, lize } = fixture;
+    try {
+      const { garrick, calls, result } = await runWrittenLineTurn({ fixture, script: buildWrittenElsewhereScript() });
+
+      assertWrittenLineStored(result, { calls, garrickId: garrick.id, sceneWitnessIds: [frost.id, lize.id], isSceneLine: false });
+      assert.equal(callText(calls, suite.One).includes(suite.WrittenLine), false);
+      assert.equal(callText(calls, suite.Two).includes(suite.WrittenLine), false);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('regenerate decides again', async () => {
+    const suite = UNIFIED_SCENE_ROSTER_SUITE;
+    const cases = [
+      { firstScript: buildWrittenElsewhereScript, secondScript: buildWrittenHereScript, isSceneLine: true },
+      { firstScript: buildWrittenHereScript, secondScript: buildWrittenElsewhereScript, isSceneLine: false },
+    ];
+
+    for (const { firstScript, secondScript, isSceneLine } of cases) {
+      const fixture = createWorldFixture({ scribeInterval: suite.Zero, pedantEnabled: false });
+      const { store, campaign, frost, lize } = fixture;
+      try {
+        const { garrick } = await runWrittenLineTurn({ fixture, script: firstScript() });
+        const second = createScriptedTurnEngine({ store, script: secondScript() });
+        const regenerated = await second.engine.regenerateLastTurn({ campaignId: campaign.id });
+
+        assertWrittenLineStored(regenerated, {
+          calls: second.calls,
+          garrickId: garrick.id,
+          sceneWitnessIds: [frost.id, lize.id],
+          isSceneLine,
+        });
+        assert.equal(callText(second.calls, suite.One).includes(suite.WrittenLine), isSceneLine);
+      } finally {
+        store.close();
+      }
+    }
+  });
+
+  it('delete takes the line with the turn', async () => {
+    const suite = UNIFIED_SCENE_ROSTER_SUITE;
+    const fixture = createWorldFixture({ scribeInterval: suite.Zero, pedantEnabled: false });
+    const { store, campaign, frost, lize } = fixture;
+    try {
+      const { garrick, result } = await runWrittenLineTurn({ fixture, script: buildWrittenHereScript() });
+      assert.deepEqual(result.plan.writtenCastIds, [garrick.id]);
+      assert.equal(store.getCampaign(campaign.id).sceneState.presentIds.includes(garrick.id), true);
+      const { engine } = createScriptedTurnEngine({ store, script: [] });
+      engine.deleteLastTurnPair({ campaignId: campaign.id });
+
+      assert.deepEqual(store.listTurns(campaign.id).items, []);
+      assert.deepEqual(store.getCampaign(campaign.id).sceneState.presentIds, [frost.id, lize.id]);
+    } finally {
+      store.close();
     }
   });
 
@@ -28978,7 +29161,7 @@ describe('Wave A Task A2: Single Length Owner, Perspective Split, <pacing> & Con
       AddressTwoAndThinkOne: '"Collette, check the latch. Viola, hold the lantern." ((Mirra looks tired.))',
       PureDialogue: 'I smirk at Lize. "Your move."',
       GroupBanterStart: 'I toss the dice onto the table.',
-      StandaloneAwayAndPrefix: 'Viola (away, not in the scene): First away line.\n  She tells Collette to hide.\nLize: "Quiet evening."',
+      StandaloneAwayAndPrefix: 'Viola (not in the scene before this line): First away line.\n  She tells Collette to hide.\nLize: "Quiet evening."',
       MultiBeatAwayMentioningCollette: '@Viola: She paces outside.\nShe tells Collette to wait.\n@Frost: I stir the embers quietly.',
     }),
     StreamTexts: Object.freeze({

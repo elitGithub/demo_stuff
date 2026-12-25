@@ -89,6 +89,7 @@ export class Director {
     Id: 'id',
     Size: 'size',
     Seen: 'seen',
+    Here: 'here',
   });
 
   static #PacingModes = Object.freeze({
@@ -190,7 +191,7 @@ export class Director {
       '<npc_remote handle="{slug-or-handle}" role="{optional}" demeanor="{optional}" status="{optional}" manner="{optional}" wants="{optional}" limit="{optional}"/>',
       '<npc_update handle="{slug}" name="{optional}" role="{optional}" demeanor="{optional}" status="{optional}" manner="{optional}" wants="{optional}" limit="{optional}" knowledge="{optional}"/>',
       '<npc_leave handle="{slug-or-handle}"/>',
-      '<npc_return handle="{slug-or-handle}" seen="{only for an absent Cast member the player described: the player\'s exact describing words}" role="{optional}" demeanor="{optional}" status="{optional}" manner="{optional}" wants="{optional}" limit="{optional}"/>',
+      '<npc_return handle="{slug-or-handle}" seen="{only for an absent Cast member the player described: the player\'s exact describing words}" here="{yes, only for an absent Cast member the player wrote a line for this turn, when that line happens in this scene}" role="{optional}" demeanor="{optional}" status="{optional}" manner="{optional}" wants="{optional}" limit="{optional}"/>',
     ]),
     HookFormatLines: Object.freeze([
       '<hook_start id="{H1}"/>',
@@ -536,7 +537,7 @@ export class Director {
 
   /**
    * @param {ReadonlyArray<{body: string, attributes: Readonly<Record<string, string>>}>} tags
-   * @returns {Array<Readonly<{handle: string, name: string, role: string, demeanor: string, status: string, manner: string, wants: string, limit: string, seen?: string, knowledgeDomains?: ReadonlyArray<string>}>>}
+   * @returns {Array<Readonly<{handle: string, name: string, role: string, demeanor: string, status: string, manner: string, wants: string, limit: string, seen?: string, here?: string, knowledgeDomains?: ReadonlyArray<string>}>>}
    */
   static #parseNpcDeltaTags(tags) {
     const settings = Director.Settings;
@@ -561,6 +562,7 @@ export class Director {
       const wants = Director.#readAttr(deltaTag.attributes, settings.Attr.Wants);
       const limit = Director.#readAttr(deltaTag.attributes, settings.Attr.Limit);
       const seen = Director.#readAttr(deltaTag.attributes, settings.Attr.Seen);
+      const here = Director.#readAttr(deltaTag.attributes, settings.Attr.Here);
       const knowledgeDomains = Object.hasOwn(deltaTag.attributes, settings.Attr.Knowledge)
         ? EncounterNpcRoster.parseKnowledgeDomains(deltaTag.attributes[settings.Attr.Knowledge])
         : EncounterNpcRoster.Settings.EmptyKnowledgeDomains;
@@ -575,6 +577,7 @@ export class Director {
           wants,
           limit,
           ...(seen.length > settings.Zero ? { seen } : {}),
+          ...(here.length > settings.Zero ? { here } : {}),
           ...(knowledgeDomains.length > settings.Zero ? { knowledgeDomains } : {}),
         }),
       );
@@ -675,7 +678,7 @@ export class Director {
   }
 
   /**
-   * @param {{campaign: object, characters: readonly object[], preState: object, recentTurns?: readonly object[], turnInput: string, addressedPlayerText?: string | null, mode: string, continueScene?: boolean, includePlayer?: boolean, playerHeader?: {rawHeader: string} | null, oocNudge?: string | null, gateCorrection?: string | null, encounterRoll: object, openThreadTitles?: readonly string[], glossaryEntries?: readonly object[], glossaryDomains?: readonly string[], campaignHooks?: readonly object[], wantLines?: readonly {slug: string, text: string}[], preferenceLines?: readonly {slug: string, text: string}[], ruleLines?: readonly string[], overruleLines?: readonly string[], relationshipsText?: string, encounterNpcs?: readonly object[], encounterConfig?: EncounterConfig | Record<string, unknown> | null, priorSituation?: string, flashbackFrame?: {mode: string, povName: string, eraLabel?: string, location: string} | null, nextUniqueSceneNumber?: number | null, model: string, client: object, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, refusalPolicy?: string | null, fallbackModel?: string | null, fallbackSampling?: {temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null} | null, modelCatalog?: {contextLength: (modelId: string) => number | null} | null, store?: object | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, signal?: AbortSignal | null, maxResponders?: number | null, replyReserve?: number | null, soloHistoryMaxTurns?: number | null, budget?: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean} | null}} [options]
+   * @param {{campaign: object, characters: readonly object[], preState: object, recentTurns?: readonly object[], turnInput: string, addressedPlayerText?: string | null, mode: string, continueScene?: boolean, includePlayer?: boolean, playerHeader?: {rawHeader: string} | null, oocNudge?: string | null, gateCorrection?: string | null, encounterRoll: object, openThreadTitles?: readonly string[], glossaryEntries?: readonly object[], glossaryDomains?: readonly string[], campaignHooks?: readonly object[], wantLines?: readonly {slug: string, text: string}[], preferenceLines?: readonly {slug: string, text: string}[], ruleLines?: readonly string[], overruleLines?: readonly string[], relationshipsText?: string, encounterNpcs?: readonly object[], encounterConfig?: EncounterConfig | Record<string, unknown> | null, priorSituation?: string, flashbackFrame?: {mode: string, povName: string, eraLabel?: string, location: string} | null, nextUniqueSceneNumber?: number | null, model: string, client: object, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, refusalPolicy?: string | null, fallbackModel?: string | null, fallbackSampling?: {temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null} | null, modelCatalog?: {contextLength: (modelId: string) => number | null} | null, store?: object | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, signal?: AbortSignal | null, maxResponders?: number | null, replyReserve?: number | null, soloHistoryMaxTurns?: number | null, budget?: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean} | null, writtenForCastIds?: ReadonlyArray<string>}} [options]
    * @returns {Promise<Readonly<{plan: object, nextState: object, spendIds: readonly string[]}>>}
    * @throws {Error}
    */
@@ -731,8 +734,10 @@ export class Director {
       replyReserve = null,
       soloHistoryMaxTurns = null,
       budget = null,
+      writtenForCastIds = [],
     } = options;
 
+    SceneRoster.assertCastIds(writtenForCastIds, SceneRoster.Settings.Errors.WrittenForCastIdsArray);
     if (campaign === null || typeof campaign !== 'object' || Array.isArray(campaign)) {
       throw new TypeError('campaign must be an object.');
     }
@@ -1357,7 +1362,7 @@ export class Director {
         ].join(settings.Space);
 
         const ensembleStrictRules = [
-          '1. Unified <scene_roster> & explicit presence deltas: Code hands you <scene_roster> (all Present and Remote Cast + Walk-ons). Everyone in <scene_roster> stays across turns AND across <scene changed="yes"> unless explicitly removed via <npc_leave handle="{slug-or-handle}"/>. When leaving someone behind on a scene change (e.g. an innkeeper staying at the tavern), emit <npc_leave handle="{slug-or-handle}"/>. Bring absent Cast or departed Walk-ons physically in with <npc_return handle="{slug-or-handle}"/> (only on explicit arrival, scene transition, player/OOC cue, accepted encounter, or a described match under the Described cast rule); connect remotely with <npc_remote handle="{slug-or-handle}"/>. Talking ABOUT an absent character NEVER makes them present or remote, and a line marked "(away, not in the scene)" describes an absent character elsewhere—NEVER bring them in or emit <direction> for them.',
+          '1. Unified <scene_roster> & explicit presence deltas: Code hands you <scene_roster> (all Present and Remote Cast + Walk-ons). Everyone in <scene_roster> stays across turns AND across <scene changed="yes"> unless explicitly removed via <npc_leave handle="{slug-or-handle}"/>. When leaving someone behind on a scene change (e.g. an innkeeper staying at the tavern), emit <npc_leave handle="{slug-or-handle}"/>. Bring absent Cast or departed Walk-ons physically in with <npc_return handle="{slug-or-handle}"/> (only on explicit arrival, scene transition, player/OOC cue, accepted encounter, a described match under the Described cast rule, or a player-written line that happens here); connect remotely with <npc_remote handle="{slug-or-handle}"/>. Talking ABOUT an absent character NEVER makes them present or remote. A line marked "(away, not in the scene)" in RECENT TURNS was a cut-away elsewhere. A line marked "(not in the scene before this line)" in CURRENT TURN INPUT was written by the player for a Cast member who was not here: decide from the line and from the player\'s narration where it happens. If it happens in this scene (they act on, answer, are seen by, or walk up to someone or something here), they ARE here—emit <npc_return handle="{slug}" here="yes"/>, and give them a <direction> only for what comes after the line the player wrote for them, never to redo it. If it happens elsewhere, if the player\'s narration places it elsewhere ("Elsewhere…", "Meanwhile, at…"), or if it is not clear, it is a cut-away—NEVER bring them in or emit <direction> for them; a cut-away is not a scene change and does not move the player character: the scene stays where it is.',
           '2. Cut-away scenes where the player character is elsewhere MUST emit <npc_leave handle="{playerSlug}"/>, set <input>narrator</input>, and note the player character location in <offscreen to="{playerSlug}">...</offscreen>.',
           '3. NEVER emit a <direction> tag for the player character (isPlayer: true).',
           '4. Place-native walk-ons: When a scene starts or changes, or when the player turns to someone, you may emit <npc_add> for walk-on people who naturally belong to the current place (such as a slaver in a slaver\'s hall, a barkeep in a tavern, or a merchant in a shop) without needing encounterRoll.triggered—only as many as the current busyLevel fits. Otherwise, NEVER invent unprompted named cast arrivals or external interruptions when encounterRoll.triggered is false and neither CURRENT TURN INPUT nor oocNudge explicitly brings them in or describes them (Described cast rule).',
@@ -2173,7 +2178,7 @@ export class Director {
       if (addressedPlayerText !== null) {
         inSceneTurnInput = addressedPlayerText;
       } else {
-        const awayMarker = PlayerMessageReader.Settings.AwayDirectorSuffix.trim();
+        const awayMarker = PlayerMessageReader.Settings.NotInSceneDirectorSuffix.trim();
         const knownSpeakerLabels = new Set([
           SpeakerLabel.PlayerNarratorName.toLowerCase(),
           PlayerMessageReader.Settings.NarratorLower,
@@ -2251,6 +2256,8 @@ export class Director {
         pacing,
         sceneNumber,
         turnSeq,
+        writtenForCastIds,
+        inFlashback: flashbackFrame !== null,
       });
       presentIds = [...rosterResult.nextPresentIds];
       remoteIds = [...rosterResult.nextRemoteIds];

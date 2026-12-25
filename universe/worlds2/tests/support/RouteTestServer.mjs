@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { OptionsCheck } from '../../src/http/OptionsCheck.mjs';
 import { Security } from '../../src/http/Security.mjs';
+import { HttpMethod } from '../../src/http/enums/HttpMethod.mjs';
 import { HttpStatus } from '../../src/http/enums/HttpStatus.mjs';
 import { WorldsServer } from '../../src/server.mjs';
 import { createFakeModelCatalog } from './createFakeModelCatalog.mjs';
@@ -13,6 +14,8 @@ export class RouteTestServer {
   static Level = Object.freeze({ Info: 'info', Warn: 'warn', Error: 'error' });
 
   static ErrorScope = 'http.error';
+
+  static CampaignsPath = '/api/campaigns';
 
   static EncodedIdCases = Object.freeze([Object.freeze(['a%20b', 'a b']), Object.freeze(['a%2Fb', 'a/b'])]);
 
@@ -25,6 +28,8 @@ export class RouteTestServer {
     Limit: 'limit must be an integer between 1 and 50.',
     Cursor: 'after cursor must not be empty.',
     Redacted: '[REDACTED]',
+    UnsupportedPrefix: 'Unsupported ',
+    UnsupportedFieldJoin: ' field: ',
   });
 
   static Sample = Object.freeze({
@@ -36,7 +41,7 @@ export class RouteTestServer {
     EmptyObjectBody: '{}',
     EmptyBody: '',
     UnknownKey: 'routesUnknownKey',
-    UnknownKeyBody: '{"routesUnknownKey":true}',
+    QueryPrefix: '?q=',
     ZeroLimitQuery: '?limit=0',
     EmptyCursorQuery: '?after=',
     FailingListQuery: '?limit=5',
@@ -76,6 +81,8 @@ export class RouteTestServer {
     ConnectionHeader: 'Connection',
     ConnectionClose: 'close',
     PaddingCharacter: ' ',
+    PageQuery: '?limit=1',
+    AfterQueryPrefix: '&after=',
   });
 
   static #offlineClient = new Proxy(
@@ -287,6 +294,179 @@ export class RouteTestServer {
   async send(request) {
     const response = await this.fetchResponse(request);
     return { status: response.status, body: await response.json(), headers: response.headers };
+  }
+
+  /**
+   * @param {{method: string, path: string, body?: string, contentType?: string}} request
+   * @param {number} status
+   * @returns {Promise<object>}
+   * @throws {Error}
+   */
+  async sendExpecting(request, status) {
+    const answer = await this.send(request);
+    assert.equal(answer.status, status, `${request.method} ${request.path}`);
+    return answer.body;
+  }
+
+  /**
+   * @param {object} body
+   * @returns {Promise<object>}
+   * @throws {Error}
+   */
+  async createCampaign(body) {
+    return await this.createItem(RouteTestServer.CampaignsPath, body);
+  }
+
+  /**
+   * @param {string} requestPath
+   * @returns {Promise<object>}
+   * @throws {Error}
+   */
+  async readOk(requestPath) {
+    return await this.sendExpecting({ method: HttpMethod.Get, path: requestPath }, HttpStatus.Ok);
+  }
+
+  /**
+   * @param {string} requestPath
+   * @param {object} fields
+   * @returns {Promise<object>}
+   * @throws {Error}
+   */
+  async createItem(requestPath, fields) {
+    return await this.sendExpecting(
+      { method: HttpMethod.Post, path: requestPath, body: JSON.stringify(fields) },
+      HttpStatus.Created,
+    );
+  }
+
+  /**
+   * @param {string} requestPath
+   * @param {object} fields
+   * @returns {Promise<object>}
+   * @throws {Error}
+   */
+  async patchItem(requestPath, fields) {
+    return await this.sendExpecting(
+      { method: HttpMethod.Patch, path: requestPath, body: JSON.stringify(fields) },
+      HttpStatus.Ok,
+    );
+  }
+
+  /**
+   * @param {string} requestPath
+   * @param {string} itemId
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  async assertDeleted(requestPath, itemId) {
+    const deleted = await this.sendExpecting({ method: HttpMethod.Delete, path: requestPath }, HttpStatus.Ok);
+    assert.deepEqual(deleted, { deleted: true, id: itemId });
+  }
+
+  /**
+   * @param {string} method
+   * @param {string} requestPath
+   * @param {string} [body]
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  async assertMethodNotAllowed(method, requestPath, body) {
+    const headers = await this.assertErrorAnswer(
+      { method, path: requestPath, body },
+      HttpStatus.MethodNotAllowed,
+      RouteTestServer.Text.MethodNotAllowed,
+    );
+    RouteTestServer.assertSecurityHeaders(headers);
+  }
+
+  /**
+   * @param {string} method
+   * @param {string} requestPath
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  async assertRejectsBadBodies(method, requestPath) {
+    const rejected = [
+      [RouteTestServer.Sample.MalformedBody, RouteTestServer.Text.Malformed],
+      [RouteTestServer.Sample.ArrayBody, RouteTestServer.Text.NotObject],
+      [RouteTestServer.Sample.EmptyBody, RouteTestServer.Text.EmptyBody],
+    ];
+    for (const [body, message] of rejected) {
+      await this.assertErrorAnswer({ method, path: requestPath, body }, HttpStatus.BadRequest, message);
+    }
+  }
+
+  /**
+   * @param {string} method
+   * @param {string} requestPath
+   * @param {string} label
+   * @param {string} [key]
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  async assertRejectsUnknownKey(method, requestPath, label, key = RouteTestServer.Sample.UnknownKey) {
+    const text = RouteTestServer.Text;
+    await this.assertErrorAnswer(
+      { method, path: requestPath, body: JSON.stringify({ [key]: true }) },
+      HttpStatus.BadRequest,
+      `${text.UnsupportedPrefix}${label}${text.UnsupportedFieldJoin}${key}`,
+    );
+  }
+
+  /**
+   * @param {string} listPath
+   * @returns {Promise<{firstPage: object, secondPage: object}>}
+   * @throws {Error}
+   */
+  async readTwoPages(listPath) {
+    const settings = RouteTestServer.#Settings;
+    const pagePath = `${listPath}${settings.PageQuery}`;
+    const firstPage = await this.readOk(pagePath);
+    assert.notEqual(firstPage.nextCursor, null);
+    const secondPage = await this.readOk(
+      `${pagePath}${settings.AfterQueryPrefix}${encodeURIComponent(firstPage.nextCursor)}`,
+    );
+    return { firstPage, secondPage };
+  }
+
+  /**
+   * @param {string} listPath
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  async assertRejectsBadListQuery(listPath) {
+    const rejected = [
+      [RouteTestServer.Sample.ZeroLimitQuery, RouteTestServer.Text.Limit],
+      [RouteTestServer.Sample.EmptyCursorQuery, RouteTestServer.Text.Cursor],
+    ];
+    for (const [query, message] of rejected) {
+      await this.assertErrorAnswer(
+        { method: HttpMethod.Get, path: `${listPath}${query}` },
+        HttpStatus.BadRequest,
+        message,
+      );
+    }
+  }
+
+  /**
+   * @param {import('node:test').TestContext} testContext
+   * @param {string} storeMethodName
+   * @param {string} listPath
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  async assertRedactedListFailure(testContext, storeMethodName, listPath) {
+    const sample = RouteTestServer.Sample;
+    testContext.mock.method(this.server.store, storeMethodName, () => {
+      throw new Error(`${sample.ListFailurePrefix}${this.config.envApiKey}`);
+    });
+    this.clearLog();
+    await this.assertErrorAnswer(
+      { method: HttpMethod.Get, path: `${listPath}${sample.FailingListQuery}` },
+      HttpStatus.ServerError,
+      `${sample.ListFailurePrefix}${RouteTestServer.Text.Redacted}`,
+    );
+    this.assertSingleHttpError({ method: HttpMethod.Get, path: listPath, statusCode: HttpStatus.ServerError });
   }
 
   /**

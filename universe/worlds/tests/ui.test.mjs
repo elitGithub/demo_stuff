@@ -50644,3 +50644,238 @@ describe('Modal unsaved-state guards, outer-save sub-form guard, and Escape isol
     void previewClick;
   });
 });
+
+const ResetToTurnOneUiSuite = Object.freeze({
+  SuiteName: 'WorldsApp Reset to turn one',
+  ResetPath: '/api/campaigns/camp-1/reset',
+  CampaignsPath: '/api/campaigns',
+  TurnsPath: '/api/campaigns/camp-1/turns',
+  Selector: Object.freeze({
+    Footer: '.modal-footer',
+    NewCampaignBtn: '#new-campaign-btn',
+    Input: 'input',
+  }),
+  SearchType: 'search',
+  Label: Object.freeze({
+    Reset: 'Reset to turn one',
+    Cancel: 'Cancel',
+    Save: 'Save',
+    Confirm: 'Reset',
+    Busy: 'Resetting...',
+  }),
+  Text: Object.freeze({
+    Title: 'Reset campaign?',
+    Question: 'Remove every turn after turn one of "Harbor Nights" and everything play produced? This cannot be undone.',
+    DoneWithRelationships: 'Reset done: 4 turns removed. Relationships the brain rewrote, not changed back: Frost, Lize.',
+    DoneNothing: 'Reset done: 0 turns removed.',
+    Rewrote: 'rewrote',
+    Refusal: 'A brain round is still running for this campaign.',
+    MemoryQuery: 'lighthouse',
+    Empty: '',
+  }),
+  Result: Object.freeze({
+    Rewritten: Object.freeze({ removedTurnCount: 4, keptOpening: true, rewrittenRelationshipCharacters: Object.freeze(['Frost', 'Lize']) }),
+    Nothing: Object.freeze({ removedTurnCount: 0, keptOpening: true, rewrittenRelationshipCharacters: Object.freeze([]) }),
+  }),
+  StatusConflict: 409,
+  Zero: 0,
+  One: 1,
+});
+
+/**
+ * @param {() => {status: number, body: object} | Promise<{status: number, body: object}>} answerReset
+ * @returns {{app: WorldsApp, shell: object, documentRef: object, requests: Array<object>, unexpected: Array<string>}}
+ * @throws {TypeError}
+ */
+function createResetHarness(answerReset) {
+  return createBrowserHarness({
+    routeOverride: (record) => (
+      record.method === PolishConstants.Http.Post && record.path === ResetToTurnOneUiSuite.ResetPath
+        ? answerReset()
+        : null
+    ),
+  });
+}
+
+/**
+ * @param {{app: WorldsApp, shell: object}} harness
+ * @returns {Promise<object>}
+ * @throws {Error}
+ */
+async function openEditCampaignWindow(harness) {
+  await harness.app.init();
+  await harness.shell.querySelector(PolishConstants.Id.EditCampaign).dispatchEvent(PolishConstants.Event.Click);
+  await settleApp();
+  return harness.shell.querySelector(PolishConstants.Id.ModalRoot);
+}
+
+/**
+ * @param {object} harness
+ * @returns {Promise<object>}
+ * @throws {Error}
+ */
+async function openResetConfirmation(harness) {
+  const modalRoot = await openEditCampaignWindow(harness);
+  await findButton(modalRoot, ResetToTurnOneUiSuite.Label.Reset).dispatchEvent(PolishConstants.Event.Click);
+  return modalRoot;
+}
+
+/**
+ * @param {{requests: Array<{method: string, path: string}>}} harness
+ * @returns {Array<{method: string, path: string}>}
+ */
+function listResetRequests(harness) {
+  return harness.requests.filter((request) => request.path === ResetToTurnOneUiSuite.ResetPath);
+}
+
+/**
+ * @param {{requests: Array<{method: string, path: string}>}} harness
+ * @returns {Array<{method: string, path: string}>}
+ */
+function listRequestsAfterReset(harness) {
+  const [resetRequest] = listResetRequests(harness);
+  return harness.requests.slice(harness.requests.indexOf(resetRequest) + ResetToTurnOneUiSuite.One);
+}
+
+/**
+ * @param {object} harness
+ * @returns {Promise<void>}
+ * @throws {Error}
+ */
+async function waitForResetReload(harness) {
+  await waitUntil(() => listRequestsAfterReset(harness).some((request) => request.path === ResetToTurnOneUiSuite.TurnsPath));
+  await settleApp();
+}
+
+/**
+ * @param {object} harness
+ * @param {object} modalRoot
+ * @returns {Promise<void>}
+ * @throws {Error}
+ */
+async function confirmResetAndWaitForReload(harness, modalRoot) {
+  await findButton(modalRoot, ResetToTurnOneUiSuite.Label.Confirm).dispatchEvent(PolishConstants.Event.Click);
+  await waitForResetReload(harness);
+}
+
+/**
+ * @param {object} drawerEl
+ * @returns {object}
+ * @throws {TypeError}
+ */
+function findDrawerSearchInput(drawerEl) {
+  return drawerEl
+    .querySelectorAll(ResetToTurnOneUiSuite.Selector.Input)
+    .find((input) => input.type === ResetToTurnOneUiSuite.SearchType);
+}
+
+describe(ResetToTurnOneUiSuite.SuiteName, () => {
+  it('offers reset only when editing, left of Delete', async () => {
+    const suite = ResetToTurnOneUiSuite;
+    const harness = createBrowserHarness();
+    const modalRoot = await openEditCampaignWindow(harness);
+    assert.deepEqual(
+      findAllButtonLabels(modalRoot.querySelector(suite.Selector.Footer)),
+      [suite.Label.Reset, PolishConstants.Label.Delete, suite.Label.Cancel, suite.Label.Save],
+    );
+
+    await findButton(modalRoot, suite.Label.Cancel).dispatchEvent(PolishConstants.Event.Click);
+    await harness.shell.querySelector(suite.Selector.NewCampaignBtn).dispatchEvent(PolishConstants.Event.Click);
+    await settleApp();
+
+    const newLabels = findAllButtonLabels(modalRoot);
+    assert.equal(newLabels.includes(suite.Label.Save), true);
+    assert.equal(newLabels.includes(suite.Label.Reset), false);
+  });
+
+  it('asks before it resets', async () => {
+    const suite = ResetToTurnOneUiSuite;
+    const harness = createResetHarness(() => jsonAnswer(suite.Result.Nothing));
+    const modalRoot = await openResetConfirmation(harness);
+    assert.equal(modalRoot.textContent.includes(suite.Text.Title), true);
+    assert.equal(modalRoot.textContent.includes(suite.Text.Question), true);
+    assert.equal(listResetRequests(harness).length, suite.Zero);
+
+    await findButton(modalRoot, suite.Label.Cancel).dispatchEvent(PolishConstants.Event.Click);
+
+    assert.equal(modalRoot.textContent.includes(suite.Text.Question), false);
+    assert.equal(listResetRequests(harness).length, suite.Zero);
+  });
+
+  it('reloads the campaign and reports', async () => {
+    const suite = ResetToTurnOneUiSuite;
+    const harness = createResetHarness(() => jsonAnswer(suite.Result.Rewritten));
+    const modalRoot = await openResetConfirmation(harness);
+
+    await confirmResetAndWaitForReload(harness, modalRoot);
+
+    assert.equal(readBannerText(harness).includes(suite.Text.DoneWithRelationships), true);
+    const reloadPaths = listRequestsAfterReset(harness)
+      .filter((request) => request.method === PolishConstants.Http.Get)
+      .map((request) => request.path);
+    assert.equal(reloadPaths.includes(suite.CampaignsPath), true);
+    assert.equal(reloadPaths.includes(suite.TurnsPath), true);
+    assert.equal(modalRoot.textContent.includes(suite.Text.Question), false);
+    assert.deepEqual(harness.unexpected, []);
+  });
+
+  it('clears drawer state on reload', async () => {
+    const suite = ResetToTurnOneUiSuite;
+    const harness = createResetHarness(() => jsonAnswer(suite.Result.Nothing));
+    const modalRoot = await openEditCampaignWindow(harness);
+    await findButton(modalRoot, suite.Label.Cancel).dispatchEvent(PolishConstants.Event.Click);
+    const drawerEl = harness.shell.querySelector(PolishConstants.Id.Drawer);
+    await openDrawerTab(harness, PolishConstants.Tab.Memory);
+    const search = findDrawerSearchInput(drawerEl);
+    search.value = suite.Text.MemoryQuery;
+    await search.dispatchEvent(PolishConstants.Event.Input);
+
+    await harness.shell.querySelector(PolishConstants.Id.EditCampaign).dispatchEvent(PolishConstants.Event.Click);
+    await findButton(modalRoot, suite.Label.Reset).dispatchEvent(PolishConstants.Event.Click);
+    await confirmResetAndWaitForReload(harness, modalRoot);
+
+    assert.equal(findDrawerSearchInput(drawerEl).value, suite.Text.Empty);
+    assert.deepEqual(harness.unexpected, []);
+  });
+
+  it('reports only the turn count when nothing was rewritten', async () => {
+    const suite = ResetToTurnOneUiSuite;
+    const harness = createResetHarness(() => jsonAnswer(suite.Result.Nothing));
+    const modalRoot = await openResetConfirmation(harness);
+
+    await confirmResetAndWaitForReload(harness, modalRoot);
+
+    assert.equal(readBannerText(harness).includes(suite.Text.DoneNothing), true);
+    assert.equal(readBannerText(harness).includes(suite.Text.Rewrote), false);
+  });
+
+  it('shows a refusal in the confirmation and reloads nothing', async () => {
+    const suite = ResetToTurnOneUiSuite;
+    const harness = createResetHarness(() => ({ status: suite.StatusConflict, body: { error: suite.Text.Refusal } }));
+    const modalRoot = await openResetConfirmation(harness);
+
+    await findButton(modalRoot, suite.Label.Confirm).dispatchEvent(PolishConstants.Event.Click);
+    await settleApp();
+
+    assert.equal(modalRoot.textContent.includes(suite.Text.Question), true);
+    assert.equal(modalRoot.textContent.includes(suite.Text.Refusal), true);
+    assert.equal(readBannerText(harness), suite.Text.Empty);
+    assert.deepEqual(listRequestsAfterReset(harness).filter((request) => request.path === suite.TurnsPath), []);
+  });
+
+  it('shows the busy label while waiting', async () => {
+    const suite = ResetToTurnOneUiSuite;
+    const gate = createDeferred();
+    const harness = createResetHarness(() => gate.promise);
+    const modalRoot = await openResetConfirmation(harness);
+
+    const pendingReset = findButton(modalRoot, suite.Label.Confirm).dispatchEvent(PolishConstants.Event.Click);
+    await waitUntil(() => listResetRequests(harness).length === suite.One);
+
+    assert.equal(findButton(modalRoot, suite.Label.Busy).disabled, true);
+
+    gate.resolve(jsonAnswer(suite.Result.Nothing));
+    await pendingReset;
+    await waitForResetReload(harness);
+  });
+});

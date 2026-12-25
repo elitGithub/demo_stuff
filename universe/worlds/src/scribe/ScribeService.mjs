@@ -58,6 +58,7 @@ export class ScribeService {
     FlashbackDefaultEra: 'Past',
     FlashbackSummaryPrefix: '[Flashback — ',
     FlashbackSummarySuffix: ']',
+    InitialDirty: false,
   });
 
   /**
@@ -1026,25 +1027,7 @@ export class ScribeService {
         ? undefined
         : state.subjects.find((subject) => subject.id === character.scribeSubjectId && subject.mergedInto === null);
       if (character.scribeSubjectId === null || existingSubject === undefined) {
-        const excludeSubjectIds = new Set();
-        for (const otherCharacter of allCharacters) {
-          if (
-            otherCharacter.id !== character.id &&
-            typeof otherCharacter.scribeSubjectId === defaults.StringType &&
-            otherCharacter.scribeSubjectId.trim().length > defaults.Zero
-          ) {
-            const trimmedOtherId = otherCharacter.scribeSubjectId.trim();
-            excludeSubjectIds.add(trimmedOtherId);
-            excludeSubjectIds.add(ScribeKnowledge.survivor(state, trimmedOtherId));
-          }
-        }
-        const synced = ScribeLogCore.syncCharacterSubject(log, state, {
-          subjectId: character.scribeSubjectId,
-          name: character.name,
-          aliases: character.aliases,
-          kind: ScribeCategory.SubjectKinds.Character,
-          excludeSubjectIds,
-        });
+        const synced = this.#syncSubjectApartFromOthers(log, state, character, allCharacters);
         if (character.scribeSubjectId !== synced.subjectId) {
           pendingSubjectUpdates.push({ characterId: character.id, scribeSubjectId: synced.subjectId });
           character.scribeSubjectId = synced.subjectId;
@@ -1074,6 +1057,37 @@ export class ScribeService {
   }
 
   /**
+   * @param {object} log
+   * @param {object} state
+   * @param {object} character
+   * @param {ReadonlyArray<object>} allCharacters
+   * @returns {{subjectId: string, changed: boolean}}
+   * @throws {Error}
+   */
+  #syncSubjectApartFromOthers(log, state, character, allCharacters) {
+    const defaults = ScribeService.#Defaults;
+    const excludeSubjectIds = new Set();
+    for (const otherCharacter of allCharacters) {
+      if (
+        otherCharacter.id !== character.id &&
+        typeof otherCharacter.scribeSubjectId === defaults.StringType &&
+        otherCharacter.scribeSubjectId.trim().length > defaults.Zero
+      ) {
+        const trimmedId = otherCharacter.scribeSubjectId.trim();
+        excludeSubjectIds.add(trimmedId);
+        excludeSubjectIds.add(ScribeKnowledge.survivor(state, trimmedId));
+      }
+    }
+    return ScribeLogCore.syncCharacterSubject(log, state, {
+      subjectId: character.scribeSubjectId,
+      name: character.name,
+      aliases: character.aliases,
+      kind: ScribeCategory.SubjectKinds.Character,
+      excludeSubjectIds,
+    });
+  }
+
+  /**
    * @param {string} campaignId
    * @param {object} character
    * @returns {object}
@@ -1081,25 +1095,12 @@ export class ScribeService {
    */
   syncCharacterSubjectInBook(campaignId, character) {
     const loaded = this.loadState(campaignId);
-    const excludeSubjectIds = new Set();
-    for (const otherCharacter of this.listAllCharacters(campaignId)) {
-      if (
-        otherCharacter.id !== character.id &&
-        typeof otherCharacter.scribeSubjectId === ScribeService.#Defaults.StringType &&
-        otherCharacter.scribeSubjectId.trim().length > ScribeService.#Defaults.Zero
-      ) {
-        const trimmedId = otherCharacter.scribeSubjectId.trim();
-        excludeSubjectIds.add(trimmedId);
-        excludeSubjectIds.add(ScribeKnowledge.survivor(loaded.state, trimmedId));
-      }
-    }
-    const synced = ScribeLogCore.syncCharacterSubject(loaded.log, loaded.state, {
-      subjectId: character.scribeSubjectId,
-      name: character.name,
-      aliases: character.aliases,
-      kind: ScribeCategory.SubjectKinds.Character,
-      excludeSubjectIds,
-    });
+    const synced = this.#syncSubjectApartFromOthers(
+      loaded.log,
+      loaded.state,
+      character,
+      this.listAllCharacters(campaignId),
+    );
     if (synced.changed) {
       this.#store.saveScribeBook(campaignId, {
         bookJson: JSON.stringify(loaded.log),
@@ -1183,6 +1184,36 @@ export class ScribeService {
     return withSubjects.map((character) => {
       return this.syncCharacterInBook(campaignId, character, CharacterCard.empty());
     });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {void}
+   * @throws {Error}
+   */
+  renewCampaignBook(campaignId) {
+    const previousLog = this.#store.getScribeBook(campaignId) === null ? null : this.loadState(campaignId).log;
+    this.#store.deleteScribeBook(campaignId);
+    for (const character of this.listAllCharacters(campaignId)) {
+      this.#store.updateCharacter(campaignId, character.id, { scribeSubjectId: null });
+      this.#store.setCardFiledFactIds(campaignId, character.id, {});
+    }
+    if (previousLog !== null) {
+      this.#store.saveScribeBook(campaignId, {
+        bookJson: JSON.stringify({
+          ...ScribeLogCore.create(),
+          nextFact: previousLog.nextFact,
+          nextSubject: previousLog.nextSubject,
+          nextThread: previousLog.nextThread,
+          nextQuestion: previousLog.nextQuestion,
+          nextSequence: previousLog.nextSequence,
+          revision: previousLog.revision,
+        }),
+        lastTurnSeq: ScribeService.#Defaults.Zero,
+        dirty: ScribeService.#Defaults.InitialDirty,
+      });
+    }
+    this.openCampaignBook(campaignId, this.listAllCharacters(campaignId));
   }
 
   /**
@@ -1304,25 +1335,7 @@ export class ScribeService {
         });
       }
       if (character.scribeSubjectId === null || existingSubject === undefined || labelChanged || missingAlias) {
-        const excludeSubjectIds = new Set();
-        for (const otherCharacter of allCharacters) {
-          if (
-            otherCharacter.id !== character.id &&
-            typeof otherCharacter.scribeSubjectId === 'string' &&
-            otherCharacter.scribeSubjectId.trim().length > 0
-          ) {
-            const trimmedId = otherCharacter.scribeSubjectId.trim();
-            excludeSubjectIds.add(trimmedId);
-            excludeSubjectIds.add(ScribeKnowledge.survivor(state, trimmedId));
-          }
-        }
-        const synced = ScribeLogCore.syncCharacterSubject(log, state, {
-          subjectId: character.scribeSubjectId,
-          name: character.name,
-          aliases: character.aliases,
-          kind: ScribeCategory.SubjectKinds.Character,
-          excludeSubjectIds,
-        });
+        const synced = this.#syncSubjectApartFromOthers(log, state, character, allCharacters);
         if (character.scribeSubjectId !== synced.subjectId) {
           pendingSubjectUpdates.push({ characterId: character.id, scribeSubjectId: synced.subjectId });
           character.scribeSubjectId = synced.subjectId;

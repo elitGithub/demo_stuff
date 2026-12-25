@@ -258,6 +258,7 @@ export class CampaignModal {
     Save: 'Save',
     Saving: 'Saving...',
     Delete: 'Delete',
+    Reset: 'Reset to turn one',
     Clear: 'Clear',
     TitleLabel: 'Title',
     TitlePlaceholder: 'Campaign title',
@@ -316,6 +317,7 @@ export class CampaignModal {
     ModalRoot: 'modalRoot element is required.',
     Callbacks: 'onSave and onRequestDelete callbacks are required.',
     OpenBuilder: 'onOpenBuilder must be null or a function.',
+    ResetCallback: 'onRequestReset must be null or a function.',
     HookCallbacks: 'Hook callbacks must be null or functions.',
     LoadProtocol: 'loadProtocol must be a function.',
     LoadDefaultProtocol: 'loadDefaultProtocol must be null or a function.',
@@ -393,6 +395,7 @@ export class CampaignModal {
   #documentRef;
   #onSave;
   #onRequestDelete;
+  #onRequestReset;
   #onOpenBuilder;
   #loadHooks;
   #onCreateHook;
@@ -403,7 +406,7 @@ export class CampaignModal {
   #keyHandler = null;
 
   /**
-   * @param {{modalRoot: HTMLElement, documentRef?: Document | null, onSave: (payload: Record<string, unknown>, existingCampaign: object | null) => Promise<void>, onRequestDelete: (campaign: object) => void, onOpenBuilder?: (() => void) | null, loadHooks?: ((campaignId: string) => Promise<Array<object>>) | null, onCreateHook?: ((campaignId: string, payload: {text: string}) => Promise<object | null | void>) | null, onUpdateHook?: ((campaignId: string, hookId: string, patch: Record<string, unknown>) => Promise<object | null | void>) | null, onDeleteHook?: ((campaignId: string, hookId: string) => Promise<void>) | null, onCopyWorldDefaults?: ((campaignId: string) => Promise<{copied: number, skippedWorldDefaultHeadings: string[]}>) | null}} options
+   * @param {{modalRoot: HTMLElement, documentRef?: Document | null, onSave: (payload: Record<string, unknown>, existingCampaign: object | null) => Promise<void>, onRequestDelete: (campaign: object) => void, onRequestReset?: ((campaign: object) => void) | null, onOpenBuilder?: (() => void) | null, loadHooks?: ((campaignId: string) => Promise<Array<object>>) | null, onCreateHook?: ((campaignId: string, payload: {text: string}) => Promise<object | null | void>) | null, onUpdateHook?: ((campaignId: string, hookId: string, patch: Record<string, unknown>) => Promise<object | null | void>) | null, onDeleteHook?: ((campaignId: string, hookId: string) => Promise<void>) | null, onCopyWorldDefaults?: ((campaignId: string) => Promise<{copied: number, skippedWorldDefaultHeadings: string[]}>) | null}} options
    * @throws {TypeError}
    */
   constructor(options = {}) {
@@ -415,6 +418,7 @@ export class CampaignModal {
       documentRef = null,
       onSave,
       onRequestDelete,
+      onRequestReset = null,
       onOpenBuilder = null,
       loadHooks = null,
       onCreateHook = null,
@@ -431,6 +435,9 @@ export class CampaignModal {
     if (onOpenBuilder !== null && typeof onOpenBuilder !== 'function') {
       throw new TypeError(CampaignModal.#Errors.OpenBuilder);
     }
+    if (onRequestReset !== null && typeof onRequestReset !== CampaignModal.#ValueType.Function) {
+      throw new TypeError(CampaignModal.#Errors.ResetCallback);
+    }
     for (const hookFn of [loadHooks, onCreateHook, onUpdateHook, onDeleteHook]) {
       if (hookFn !== null && typeof hookFn !== 'function') {
         throw new TypeError(CampaignModal.#Errors.HookCallbacks);
@@ -443,6 +450,7 @@ export class CampaignModal {
     this.#documentRef = documentRef ?? (typeof document !== 'undefined' ? document : null);
     this.#onSave = onSave;
     this.#onRequestDelete = onRequestDelete;
+    this.#onRequestReset = onRequestReset;
     this.#onOpenBuilder = onOpenBuilder;
     this.#loadHooks = loadHooks;
     this.#onCreateHook = onCreateHook;
@@ -1507,19 +1515,10 @@ export class CampaignModal {
     footer.className = CampaignModal.#Css.Footer;
 
     if (isEdit) {
-      const deleteButton = this.#documentRef.createElement('button');
-      deleteButton.type = 'button';
-      deleteButton.className = CampaignModal.#Css.ButtonDanger;
-      deleteButton.textContent = CampaignModal.#Text.Delete;
-      deleteButton.disabled = isBusy;
-      deleteButton.addEventListener('click', () => {
-        if (!this.#isBusy(state) && state.campaign !== null) {
-          const targetCampaign = state.campaign;
-          this.close();
-          this.#onRequestDelete(targetCampaign);
-        }
-      });
-      footer.append(deleteButton);
+      if (this.#onRequestReset !== null) {
+        footer.append(this.#dangerButton(CampaignModal.#Text.Reset, state, isBusy, this.#onRequestReset));
+      }
+      footer.append(this.#dangerButton(CampaignModal.#Text.Delete, state, isBusy, this.#onRequestDelete));
     }
 
     const rightActions = this.#documentRef.createElement('div');
@@ -1766,6 +1765,29 @@ export class CampaignModal {
     if (initialFocus && !isBusy && typeof titleInput.focus === CampaignModal.#ValueType.Function) {
       titleInput.focus();
     }
+  }
+
+  /**
+   * @param {string} label
+   * @param {{campaign: object | null}} state
+   * @param {boolean} isBusy
+   * @param {(campaign: object) => void} onRequest
+   * @returns {HTMLElement}
+   */
+  #dangerButton(label, state, isBusy, onRequest) {
+    const button = this.#documentRef.createElement(CampaignModal.#Tag.Button);
+    button.type = CampaignModal.#ButtonType.Button;
+    button.className = CampaignModal.#Css.ButtonDanger;
+    button.textContent = label;
+    button.disabled = isBusy;
+    button.addEventListener(CampaignModal.#Event.Click, () => {
+      if (!this.#isBusy(state) && state.campaign !== null) {
+        const targetCampaign = state.campaign;
+        this.close();
+        onRequest(targetCampaign);
+      }
+    });
+    return button;
   }
 
   /**

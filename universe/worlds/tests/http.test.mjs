@@ -6464,6 +6464,7 @@ const BRAIN_ROUTES = Object.freeze({
     GamelStatusTaken: 'Gamel already has a status entry.',
     InFlight: /Something else is running for this campaign\. Try again when it has finished\./,
     LlmActivePrefix: 'An LLM operation is currently active for campaign ',
+    LlmActiveSuffix: '.',
     RateLimit: 'Rate limit exceeded. Try again shortly.',
     UnservedBrainPrefix: 'Refused: the brainRound slot uses dead/brain, which no OpenRouter provider serves (checked ',
   }),
@@ -7644,7 +7645,7 @@ describe('Brain routes and WorldsApi brain methods', () => {
     assertBrainError(
       await requestBrainJson(context, suite.MethodDelete, campaignPath),
       suite.Status.Conflict,
-      `${suite.Messages.LlmActivePrefix}${campaign.id}.`,
+      `${suite.Messages.LlmActivePrefix}${campaign.id}${suite.Messages.LlmActiveSuffix}`,
     );
     assert.notEqual(context.store.getCampaign(campaign.id), null);
 
@@ -8116,12 +8117,27 @@ const SoloHttp = Object.freeze({
     Rounds: 'rounds',
     WorldDefaults: 'world-defaults',
     ResetDefault: 'reset-default',
+    Reset: 'reset',
+    Replies: 'replies',
   }),
   Params: Object.freeze({
     Limit: 'limit',
     After: 'after',
     Query: 'q',
     Active: 'active',
+  }),
+  CampaignReset: Object.freeze({
+    OpeningMessage: 'The toll bell rings.',
+    UserText: 'I cross the bridge.',
+    ReplyText: 'The planks groan.',
+    MuseModel: 'openrouter/solo-muse',
+    MuseReply: [
+      '<option label="Look">*I look around.*</option>',
+      '<option label="Ask">"Who goes there?"</option>',
+    ].join('\n'),
+    ExtraKeyBody: Object.freeze({ force: true }),
+    FirstSeq: 1,
+    Answer: Object.freeze({ removedTurnCount: 2, keptOpening: true, rewrittenRelationshipCharacters: [] }),
   }),
   WorldDefaults: Object.freeze({
     SetKey: 'modern_day',
@@ -8486,6 +8502,151 @@ describe('Solo HTTP API, Wizard, Glossary, Encounter NPCs, and WorldsApi client'
       const noCsrf = await requestSoloJson(context, SoloHttp.Methods.Post, route, {}, soloHeadersWithoutCsrf(context));
       assert.equal(noCsrf.status, SoloHttp.Status.Forbidden);
     }
+  });
+
+  /**
+   * @param {SqliteStore} store
+   * @returns {{campaign: object, player: object}}
+   * @throws {Error}
+   */
+  function seedPlayedCampaign(store) {
+    const reset = SoloHttp.CampaignReset;
+    const { campaign, characters } = store.createCampaignFromWizard({
+      campaignType: CampaignType.Solo,
+      title: SoloHttp.Values.SoloTitle,
+      player: { slug: SoloHttp.Values.PlayerSlug, name: SoloHttp.Values.PlayerName },
+      openingMessage: reset.OpeningMessage,
+    });
+    const player = characters[SoloHttp.Values.Zero];
+    const witnessIds = [player.id];
+    store.commitTurnPair({
+      campaignId: campaign.id,
+      userTurn: { mode: TurnMode.Normal, rawText: reset.UserText, witnessIds },
+      userBeat: {
+        speakerType: SpeakerType.Player,
+        characterId: player.id,
+        speakerName: player.name,
+        text: reset.UserText,
+      },
+      assistantTurn: { mode: TurnMode.Normal, rawText: reset.ReplyText, witnessIds },
+      assistantBeats: [{
+        speakerType: SpeakerType.Narrator,
+        characterId: null,
+        speakerName: SpeakerType.label(SpeakerType.Narrator),
+        text: reset.ReplyText,
+      }],
+      nextSceneState: { ...store.getCampaign(campaign.id).sceneState },
+    });
+    return { campaign, player };
+  }
+
+  it('POST reset answers the result', async () => {
+    const context = await startSoloHttpServer();
+    const { api } = createSoloApiClient(context);
+    const { campaign } = seedPlayedCampaign(context.store);
+
+    const response = await requestSoloJson(
+      context,
+      SoloHttp.Methods.Post,
+      campaignRoute(campaign.id, SoloHttp.Segments.Reset),
+      {},
+    );
+
+    assert.equal(response.status, SoloHttp.Status.Ok);
+    assert.deepEqual(response.json, SoloHttp.CampaignReset.Answer);
+    assert.equal((await api.resetCampaign(campaign.id)).removedTurnCount, SoloHttp.Values.Zero);
+  });
+
+  it('reset statuses', async () => {
+    const reset = SoloHttp.CampaignReset;
+    const turnGate = createGate();
+    const turnStarted = createGate();
+    const museGate = createGate();
+    const museStarted = createGate();
+    const context = await startSoloHttpServer({
+      clientHandlers: [
+        createHeldBrainAnswer(turnStarted, turnGate, SoloHttp.Values.DirectorSoloStayReply),
+        { type: STREAM_HANDLER_TYPE, text: SoloHttp.Values.NarratorSoloProse },
+        createHeldBrainAnswer(museStarted, museGate, reset.MuseReply),
+      ],
+      /**
+       * @param {SqliteStore} store
+       * @returns {object}
+       */
+      prepare: (store) => store.updateSettings({ models: { ...SoloHttp.Models, muse: reset.MuseModel } }),
+    });
+    const { store } = context;
+    const { campaign, player } = seedPlayedCampaign(store);
+    const route = campaignRoute(campaign.id, SoloHttp.Segments.Reset);
+
+    /**
+     * @param {number} status
+     * @param {{method?: string, pathName?: string, body?: object, headers?: Record<string, string>, message?: string | null}} [options]
+     * @returns {Promise<void>}
+     * @throws {Error}
+     */
+    const assertRefused = async (
+      status,
+      { method = SoloHttp.Methods.Post, pathName = route, body = {}, headers = context.headers, message = null } = {},
+    ) => {
+      const turnsBefore = store.listTurns(campaign.id).items;
+      const sentBody = method === SoloHttp.Methods.Get ? undefined : body;
+      const response = await requestSoloJson(context, method, pathName, sentBody, headers);
+      assert.equal(response.status, status);
+      if (message !== null) {
+        assert.equal(response.json.error, message);
+      }
+      assert.deepEqual(store.listTurns(campaign.id).items, turnsBefore);
+    };
+    /**
+     * @returns {{id: string}}
+     * @throws {Error}
+     */
+    const startRound = () => store.createBrainRound(campaign.id, {
+      model: SoloHttp.Models.brainRound,
+      toSeq: reset.FirstSeq,
+      characters: [{ characterId: player.id, fromSeq: reset.FirstSeq, draft: false }],
+    }).round;
+    const brainRefusal = { message: TurnEngine.Settings.ResetBrainRunningMessage };
+
+    await assertRefused(SoloHttp.Status.NotFound, {
+      pathName: campaignRoute(SoloHttp.Values.BogusId, SoloHttp.Segments.Reset),
+    });
+    await assertRefused(SoloHttp.Status.MethodNotAllowed, { method: SoloHttp.Methods.Get });
+    await assertRefused(SoloHttp.Status.BadRequest, { body: reset.ExtraKeyBody });
+    await assertRefused(SoloHttp.Status.Forbidden, { headers: soloHeadersWithoutCsrf(context) });
+
+    const firstRound = startRound();
+    await assertRefused(SoloHttp.Status.Conflict, brainRefusal);
+    store.endBrainRound(firstRound.id, RoundState.Done);
+
+    const turnResponse = await fetch(
+      `${context.started.url}${campaignRoute(campaign.id, SoloHttp.Segments.Turns)}`,
+      {
+        method: SoloHttp.Methods.Post,
+        headers: context.headers,
+        body: JSON.stringify({ text: SoloHttp.Values.TurnInputHello }),
+      },
+    );
+    await turnStarted.promise;
+    await assertRefused(SoloHttp.Status.Conflict);
+    turnGate.open();
+    await readAllSseEvents(turnResponse);
+
+    const musePending = requestSoloJson(
+      context,
+      SoloHttp.Methods.Post,
+      campaignRoute(campaign.id, SoloHttp.Segments.Muse, SoloHttp.Segments.Replies),
+      {},
+    );
+    await museStarted.promise;
+    await assertRefused(SoloHttp.Status.Conflict, {
+      message: `${BRAIN_ROUTES.Messages.LlmActivePrefix}${campaign.id}${BRAIN_ROUTES.Messages.LlmActiveSuffix}`,
+    });
+    startRound();
+    await assertRefused(SoloHttp.Status.Conflict, brainRefusal);
+    museGate.open();
+    assert.equal((await musePending).status, SoloHttp.Status.Ok);
   });
 
   it('requires CSRF on all new mutating routes and rejects campaignType mutation', async () => {

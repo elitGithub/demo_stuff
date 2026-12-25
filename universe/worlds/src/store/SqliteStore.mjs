@@ -1092,6 +1092,7 @@ export class SqliteStore {
       DeleteSummaries: 'DELETE FROM brain_summaries WHERE campaign_id = ?',
       DeleteRounds: 'DELETE FROM brain_rounds WHERE campaign_id = ?',
       DeleteFindings: 'DELETE FROM findings WHERE campaign_id = ?',
+      DeleteScribeBook: 'DELETE FROM scribe_books WHERE campaign_id = ?',
     }),
     UpdateCharacterCardSql: 'UPDATE characters SET card_json = ?, updated_at = ? WHERE campaign_id = ? AND id = ?',
     UpsertScribeBookWithPassSceneSql: `INSERT INTO scribe_books (
@@ -7165,6 +7166,24 @@ export class SqliteStore {
       dirty: row.dirty === 1,
       updatedAt: row.updated_at,
     };
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {boolean}
+   * @throws {RangeError | Error}
+   */
+  deleteScribeBook(campaignId) {
+    const settings = SqliteStore.Settings;
+    this.#validateNonEmptyString(campaignId, settings.CampaignIdField);
+    return this.#runTransaction(() => {
+      const result = this.#db.prepare(settings.ResetSql.DeleteScribeBook).run(campaignId);
+      if (Number(result.changes) > settings.NoRows) {
+        this.#bumpChangeSeq();
+        return true;
+      }
+      return false;
+    });
   }
 
   /**

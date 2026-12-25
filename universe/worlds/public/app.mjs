@@ -215,6 +215,18 @@ export class WorldsApp {
     ConfirmLabel: 'Reset',
     BusyLabel: 'Resetting...',
   });
+  static #ResetCampaign = Object.freeze({
+    Title: 'Reset campaign?',
+    MessagePrefix: 'Remove every turn after turn one of "',
+    MessageSuffix: '" and everything play produced? This cannot be undone.',
+    ConfirmLabel: 'Reset',
+    BusyLabel: 'Resetting...',
+    DonePrefix: 'Reset done: ',
+    DoneSuffix: ' turns removed.',
+    RelationshipsPrefix: ' Relationships the brain rewrote, not changed back: ',
+    ListSeparator: ', ',
+    SentenceEnd: '.',
+  });
   static #FixedByHandNotice = Object.freeze({
     SingularText: '1 finding marked fixed by hand.',
     PluralSuffix: ' findings marked fixed by hand.',
@@ -845,6 +857,45 @@ export class WorldsApp {
           this.#requestBrainRefresh(existingCampaign.id);
           this.#applyUpdatedCampaign(updated);
         }
+      },
+      /**
+       * @param {{id: string, title: string}} targetCampaign
+       * @returns {void}
+       * @throws {TypeError}
+       */
+      onRequestReset: (targetCampaign) => {
+        const copy = WorldsApp.#ResetCampaign;
+        this.#confirmModal.open({
+          title: copy.Title,
+          message: `${copy.MessagePrefix}${targetCampaign.title}${copy.MessageSuffix}`,
+          confirmLabel: copy.ConfirmLabel,
+          busyLabel: copy.BusyLabel,
+          /**
+           * @returns {Promise<void>}
+           * @throws {Error}
+           */
+          onConfirm: async () => {
+            const result = await this.#api.resetCampaign(targetCampaign.id);
+            const doneText = `${copy.DonePrefix}${result.removedTurnCount}${copy.DoneSuffix}`;
+            const names = result.rewrittenRelationshipCharacters;
+            this.#setGlobalBanner(
+              names.length > WorldsApp.#Zero
+                ? `${doneText}${copy.RelationshipsPrefix}${names.join(copy.ListSeparator)}${copy.SentenceEnd}`
+                : doneText,
+            );
+            this.#inspectorDrawer.setCampaign(null);
+            void this.#api.listCampaigns({ limit: WorldsApp.#CampaignPinning.ListLimit })
+              .then(async (campaignsPage) => {
+                const readById = new Map(campaignsPage.items.map((entry) => [entry.id, entry]));
+                this.#campaigns = this.#campaigns.map((entry) => readById.get(entry.id) ?? entry);
+                await this.selectCampaign(targetCampaign.id);
+                this.#requestBrainRefresh(targetCampaign.id);
+              })
+              .catch((listError) => {
+                this.#setGlobalBanner(ErrorText.of(listError), WorldsApp.#BannerLevel.Danger);
+              });
+          },
+        });
       },
       onRequestDelete: (targetCampaign) => {
         this.#confirmModal.open({

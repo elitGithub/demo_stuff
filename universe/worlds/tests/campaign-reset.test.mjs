@@ -5,6 +5,13 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, describe, it } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import { TurnEngine } from '../src/engine/TurnEngine.mjs';
+import { OpenRouterClient } from '../src/openrouter/OpenRouterClient.mjs';
+import { ScribeAnswer } from '../src/scribe/ScribeAnswer.mjs';
+import { ScribeCategory } from '../src/scribe/ScribeCategory.mjs';
+import { ScribeLogCore } from '../src/scribe/ScribeLogCore.mjs';
+import { ScribeReplay } from '../src/scribe/ScribeReplay.mjs';
+import { ScribeService } from '../src/scribe/ScribeService.mjs';
 import { CharacterCard } from '../src/store/CharacterCard.mjs';
 import { ConflictError } from '../src/store/ConflictError.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
@@ -112,6 +119,64 @@ const ResetSuite = Object.freeze({
   NoConsequence: '',
   OneImage: 1,
   SecondIndex: 1,
+  BookCast: Object.freeze([
+    Object.freeze({
+      slug: 'lize',
+      name: 'Lize',
+      card: Object.freeze({ hair: 'black', features: 'A notched ear.' }),
+    }),
+    Object.freeze({ slug: 'frost', name: 'Frost' }),
+  ]),
+  BareCast: Object.freeze([Object.freeze({ slug: 'lize', name: 'Lize' })]),
+  AddedHeight: 'tall',
+  BookFailure: 'The book cannot be renewed.',
+  Models: Object.freeze({
+    director: 'vendor/reset-director',
+    composer: 'vendor/reset-composer',
+    main: 'vendor/reset-main',
+    recurring: 'vendor/reset-recurring',
+    scribe: 'vendor/reset-scribe',
+  }),
+  ApiKey: 'sk-reset-test-key',
+  DirectorReply: [
+    '<scene changed="no">Old Landing | day 1 | Morning | public</scene>',
+    '<situation>Fog lies on the water.</situation>',
+    '<input>player_tag</input>',
+    '<walkons enter="" leave=""/>',
+    '<encounter accepted="no"></encounter>',
+    '<pacing>narrator_only</pacing>',
+    '<narrator>Describe the ferry.</narrator>',
+    '<style>none</style>',
+  ].join('\n'),
+  SoloDirectorReply: [
+    '<scene changed="no">Old Landing | day 1 | Morning | public</scene>',
+    '<situation>Fog lies on the water.</situation>',
+    '<input>player_tag</input>',
+    '<pacing>narrator_only</pacing>',
+    '<narrator>Describe the ferry.</narrator>',
+    '<style>none</style>',
+  ].join('\n'),
+  NarratorReply: '<narration>Mist lifts from the planks.</narration>',
+  SoloNarratorReply: 'Mist lifts from the planks.',
+  ScribeReply: '=== FACTS\n(none)',
+  TurnText: 'I look upriver.',
+  UnexpectedCall: 'Unexpected model call.',
+  StreamMime: 'text/event-stream',
+  JsonMime: 'application/json',
+  ContentTypeHeader: 'content-type',
+  StatusOk: 200,
+  FinishStop: 'stop',
+  DoneFrame: 'data: [DONE]\n\n',
+  FramePrefix: 'data: ',
+  FrameTerminator: '\n\n',
+  FunctionType: 'function',
+  KeptSubject: 'Ferry Guild',
+  LaterSubject: 'Night Watch',
+  KeptBond: 'Indebted',
+  InFlightPrefix: 'A turn operation is already in flight for campaign ',
+  InFlightSuffix: '.',
+  PlayedSeqs: Object.freeze([1, 2, 3, 4, 5]),
+  FreshTurnSeqs: Object.freeze([1, 2, 3]),
 });
 
 const tempDirs = [];
@@ -598,6 +663,462 @@ function listWalkOnNames(store, campaignId) {
   return store.listAllEncounterNpcs(campaignId).map((npc) => npc.name);
 }
 
+/**
+ * @param {SqliteStore} store
+ * @param {string} campaignId
+ * @returns {Array<number>}
+ * @throws {Error}
+ */
+function listSeqs(store, campaignId) {
+  return store.listTurns(campaignId).items.map((turn) => turn.seq).toSorted((left, right) => left - right);
+}
+
+/**
+ * @param {string} text
+ * @returns {{started: Promise<void>, release: () => void, answer: () => Promise<string>}}
+ */
+function holdAnswer(text) {
+  const started = Promise.withResolvers();
+  const released = Promise.withResolvers();
+  return {
+    started: started.promise,
+    release: released.resolve,
+    /**
+     * @returns {Promise<string>}
+     */
+    answer: async () => {
+      started.resolve();
+      await released.promise;
+      return text;
+    },
+  };
+}
+
+/**
+ * @param {SqliteStore} store
+ * @param {{answers?: ReadonlyArray<string | (() => Promise<string>)>, scribeInterval?: number, scribeService?: object | null}} [options]
+ * @returns {{engine: TurnEngine, scribeService: object, calls: Array<{messages: Array<{content: string}>}>}}
+ * @throws {Error}
+ */
+function buildResetEngine(store, { answers = [], scribeInterval = ResetSuite.None, scribeService = null } = {}) {
+  store.updateSettings({
+    models: { ...ResetSuite.Models },
+    publicOdds: ResetSuite.None,
+    privateOdds: ResetSuite.None,
+    scribeInterval,
+    pedantEnabled: false,
+  });
+  const queue = [...answers];
+  const calls = [];
+  const client = new OpenRouterClient({
+    apiKeyProvider: () => ResetSuite.ApiKey,
+    retryOptions: {
+      delaysMs: [ResetSuite.None],
+      wait: async () => {},
+    },
+    /**
+     * @param {string} requestUrl
+     * @param {{body: string}} requestInit
+     * @returns {Promise<Response>}
+     * @throws {Error}
+     */
+    fetchImpl: async (requestUrl, requestInit) => {
+      const payload = JSON.parse(requestInit.body);
+      calls.push(payload);
+      const answer = queue.shift();
+      if (answer === undefined) {
+        throw new Error(ResetSuite.UnexpectedCall);
+      }
+      const text = typeof answer === ResetSuite.FunctionType ? await answer() : answer;
+      if (payload.stream === true) {
+        const frames = [
+          { choices: [{ delta: { content: text } }] },
+          { choices: [{ delta: {}, finish_reason: ResetSuite.FinishStop }] },
+        ].map((frame) => `${ResetSuite.FramePrefix}${JSON.stringify(frame)}${ResetSuite.FrameTerminator}`);
+        return new Response(`${frames.join(ResetSuite.NoFieldText)}${ResetSuite.DoneFrame}`, {
+          status: ResetSuite.StatusOk,
+          headers: { [ResetSuite.ContentTypeHeader]: ResetSuite.StreamMime },
+        });
+      }
+      return new Response(
+        JSON.stringify({ choices: [{ message: { content: text }, finish_reason: ResetSuite.FinishStop }] }),
+        { status: ResetSuite.StatusOk, headers: { [ResetSuite.ContentTypeHeader]: ResetSuite.JsonMime } },
+      );
+    },
+  });
+  const usedScribe = scribeService === null ? new ScribeService({ store, client }) : scribeService;
+  const engine = new TurnEngine({
+    store,
+    client,
+    scribeService: usedScribe,
+    modelCatalog: { contextLength: () => null },
+  });
+  return { engine, scribeService: usedScribe, calls };
+}
+
+/**
+ * @param {SqliteStore} store
+ * @param {ScribeService} scribeService
+ * @param {ReadonlyArray<{slug: string, name: string, card?: Record<string, string>}>} cast
+ * @returns {object}
+ * @throws {Error}
+ */
+function createBookCampaign(store, scribeService, cast) {
+  const { campaign, characters } = store.createCampaignFromWizard({
+    campaignType: CampaignType.Ensemble,
+    title: ResetSuite.EnsembleTitle,
+    player: { ...ResetSuite.Player },
+    cast: cast.map((member) => ({ ...member, card: { ...member.card } })),
+    openingMessage: ResetSuite.OpeningMessage,
+  });
+  store.runTransaction(() => scribeService.openCampaignBook(campaign.id, characters));
+  return campaign;
+}
+
+/**
+ * @param {SqliteStore} store
+ * @returns {{campaign: object, player: object}}
+ * @throws {Error}
+ */
+function createSoloCampaign(store) {
+  const { campaign, characters } = store.createCampaignFromWizard({
+    campaignType: CampaignType.Solo,
+    title: ResetSuite.SoloTitle,
+    player: { ...ResetSuite.Player },
+    openingMessage: ResetSuite.OpeningMessage,
+  });
+  return { campaign, player: characters[ResetSuite.None] };
+}
+
+/**
+ * @param {SqliteStore} store
+ * @param {ScribeService} scribeService
+ * @param {string} campaignId
+ * @param {string} name
+ * @returns {string}
+ * @throws {Error}
+ */
+function addBookSubject(store, scribeService, campaignId, name) {
+  const { log, state, lastTurnSeq, dirty } = scribeService.loadState(campaignId);
+  const { subjectId } = ScribeLogCore.syncCharacterSubject(log, state, {
+    name,
+    kind: ScribeCategory.SubjectKinds.Group,
+  });
+  store.saveScribeBook(campaignId, { bookJson: JSON.stringify(log), lastTurnSeq, dirty });
+  return subjectId;
+}
+
+/**
+ * @param {ScribeService} scribeService
+ * @param {string} campaignId
+ * @returns {Array<{label: string, category: string, text: string, hidden: boolean}>}
+ * @throws {Error}
+ */
+function listBookFacts(scribeService, campaignId) {
+  const { state } = scribeService.loadState(campaignId);
+  const labels = new Map(state.subjects.map((subject) => [subject.id, subject.label]));
+  return state.facts
+    .filter((fact) => fact.status === ScribeReplay.Status.InForce)
+    .map((fact) => ({
+      label: labels.get(fact.subject),
+      category: fact.category,
+      text: fact.text,
+      hidden: fact.hidden,
+    }))
+    .toSorted((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right)));
+}
+
+/**
+ * @param {ScribeService} scribeService
+ * @param {string} campaignId
+ * @returns {Array<string | null>}
+ * @throws {Error}
+ */
+function listSubjectIds(scribeService, campaignId) {
+  return scribeService.listAllCharacters(campaignId).map((character) => character.scribeSubjectId);
+}
+
+/**
+ * @param {SqliteStore} store
+ * @param {string} campaignId
+ * @returns {void}
+ * @throws {Error}
+ * @throws {assert.AssertionError}
+ */
+function assertBookUnread(store, campaignId) {
+  const book = store.getScribeBook(campaignId);
+  assert.equal(book.lastTurnSeq, ResetSuite.None);
+  assert.equal(book.dirty, false);
+}
+
+/**
+ * @param {TurnEngine} engine
+ * @param {SqliteStore} store
+ * @param {string} campaignId
+ * @param {string} message
+ * @returns {void}
+ * @throws {Error}
+ */
+function assertResetRefused(engine, store, campaignId, message) {
+  const seqsBefore = listSeqs(store, campaignId);
+  assert.throws(() => engine.resetCampaignToTurnOne({ campaignId }), new ConflictError(message));
+  assert.deepEqual(listSeqs(store, campaignId), seqsBefore);
+}
+
+describe('TurnEngine resetCampaignToTurnOne', () => {
+  it('renews the book the way a new campaign gets one', () => {
+    const store = new SqliteStore(ResetSuite.MemoryDb);
+    try {
+      const { engine, scribeService } = buildResetEngine(store);
+      const campaign = createBookCampaign(store, scribeService, ResetSuite.BookCast);
+      const lizeSlug = ResetSuite.Lize.slug;
+      const lize = scribeService.listAllCharacters(campaign.id).find((character) => character.slug === lizeSlug);
+      const filedCard = scribeService.fileCardAppearance({
+        campaignId: campaign.id,
+        subjectId: lize.scribeSubjectId,
+        before: lize.card,
+        after: CharacterCard.fromObject({ ...lize.card.toObject(), height: ResetSuite.AddedHeight }),
+      });
+      store.setCardFiledFactIds(campaign.id, lize.id, filedCard.filedFactIds);
+      const oldFiledIds = Object.values(filedCard.filedFactIds);
+      assert.notEqual(oldFiledIds.length, ResetSuite.None);
+      assert.equal(listBookFacts(scribeService, campaign.id).some((fact) => fact.text === ResetSuite.AddedHeight), true);
+
+      engine.resetCampaignToTurnOne({ campaignId: campaign.id });
+
+      const fresh = createBookCampaign(store, scribeService, ResetSuite.BookCast);
+      const renewedFacts = listBookFacts(scribeService, campaign.id);
+      assert.deepEqual(renewedFacts, listBookFacts(scribeService, fresh.id));
+      assert.equal(renewedFacts.some((fact) => fact.text === ResetSuite.AddedHeight), false);
+      const characters = scribeService.listAllCharacters(campaign.id);
+      assert.equal(characters.every((character) => character.scribeSubjectId !== null), true);
+      const filedIds = Object.values(characters.find((character) => character.slug === lizeSlug).card.filedFactIds);
+      const bookIds = new Set(scribeService.loadState(campaign.id).state.facts.map((fact) => fact.id));
+      assert.notEqual(filedIds.length, ResetSuite.None);
+      assert.equal(filedIds.every((factId) => bookIds.has(factId)), true);
+      assert.equal(oldFiledIds.some((factId) => filedIds.includes(factId)), false);
+      assertBookUnread(store, campaign.id);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('empties the book without renumbering it', () => {
+    const store = new SqliteStore(ResetSuite.MemoryDb);
+    try {
+      const { engine, scribeService } = buildResetEngine(store);
+      const campaign = createBookCampaign(store, scribeService, ResetSuite.BareCast);
+      scribeService.ensureCharacterSubjects(
+        campaign.id,
+        scribeService.listAllCharacters(campaign.id).map((character) => character.id),
+      );
+      const notedIds = listSubjectIds(scribeService, campaign.id);
+      const notedNextSubject = scribeService.loadState(campaign.id).log.nextSubject;
+
+      engine.resetCampaignToTurnOne({ campaignId: campaign.id });
+
+      const book = store.getScribeBook(campaign.id);
+      assert.notEqual(book, null);
+      const log = JSON.parse(book.bookJson);
+      const newIds = listSubjectIds(scribeService, campaign.id);
+      const operations = log.entries.flatMap((entry) => entry.operations);
+      assert.equal(operations.every((operation) => operation.type === ScribeAnswer.Type.Subject), true);
+      assert.deepEqual(operations.map((operation) => operation.subject).toSorted(), newIds.toSorted());
+      assert.equal(log.nextSubject >= notedNextSubject, true);
+      assert.equal(newIds.every((subjectId) => subjectId !== null && !notedIds.includes(subjectId)), true);
+      assertBookUnread(store, campaign.id);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('a kept world-state row is not taken over by a new subject', () => {
+    const store = new SqliteStore(ResetSuite.MemoryDb);
+    try {
+      const { engine, scribeService } = buildResetEngine(store);
+      const campaign = createBookCampaign(store, scribeService, ResetSuite.BookCast);
+      const frost = scribeService.listAllCharacters(campaign.id)
+        .find((character) => character.slug === ResetSuite.Frost.slug);
+      const keptId = addBookSubject(store, scribeService, campaign.id, ResetSuite.KeptSubject);
+      store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: frost.id,
+        fromLabel: frost.name,
+        toKind: EntityRefKind.Subject,
+        toRef: keptId,
+        toLabel: ResetSuite.KeptSubject,
+        bond: ResetSuite.KeptBond,
+      });
+
+      engine.resetCampaignToTurnOne({ campaignId: campaign.id });
+      const laterId = addBookSubject(store, scribeService, campaign.id, ResetSuite.LaterSubject);
+
+      assert.notEqual(laterId, keptId);
+      assert.deepEqual(
+        store.worldState.listRelationships(campaign.id).relationships.map(
+          (relationship) => [relationship.toRef, relationship.toLabel, relationship.bond],
+        ),
+        [[keptId, ResetSuite.KeptSubject, ResetSuite.KeptBond]],
+      );
+    } finally {
+      store.close();
+    }
+  });
+
+  it('leaves a Solo campaign without a book', () => {
+    const store = new SqliteStore(ResetSuite.MemoryDb);
+    try {
+      const { engine } = buildResetEngine(store);
+      const { campaign, player } = createSoloCampaign(store);
+      store.updateCharacter(campaign.id, player.id, { card: { ...ResetSuite.Lize.card } });
+
+      engine.resetCampaignToTurnOne({ campaignId: campaign.id });
+
+      assert.equal(store.getScribeBook(campaign.id), null);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('rolls everything back when the book cannot be renewed', () => {
+    const store = new SqliteStore(ResetSuite.MemoryDb);
+    try {
+      const realScribe = new ScribeService({ store });
+      const { engine } = buildResetEngine(store, {
+        scribeService: {
+          loadState: realScribe.loadState.bind(realScribe),
+          updateMemory: realScribe.updateMemory.bind(realScribe),
+          /**
+           * @returns {void}
+           * @throws {Error}
+           */
+          renewCampaignBook: () => {
+            throw new Error(ResetSuite.BookFailure);
+          },
+        },
+      });
+      const fen = buildPlayedCampaign(store);
+      const campaignId = fen.campaign.id;
+
+      assert.throws(() => engine.resetCampaignToTurnOne({ campaignId }), { message: ResetSuite.BookFailure });
+
+      assert.deepEqual(listSeqs(store, campaignId), ResetSuite.PlayedSeqs);
+      assert.equal(store.listCampaignHooks(campaignId)[ResetSuite.None].status, HookStatus.Active);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('refuses while a turn is in flight', async () => {
+    const store = new SqliteStore(ResetSuite.MemoryDb);
+    try {
+      const held = holdAnswer(ResetSuite.DirectorReply);
+      const { engine } = buildResetEngine(store, { answers: [held.answer, ResetSuite.NarratorReply] });
+      const campaignId = createFenCampaign(store).campaign.id;
+      const turn = engine.runTurn({ campaignId, text: ResetSuite.TurnText });
+      await held.started;
+
+      assertResetRefused(
+        engine,
+        store,
+        campaignId,
+        `${ResetSuite.InFlightPrefix}${campaignId}${ResetSuite.InFlightSuffix}`,
+      );
+
+      held.release();
+      await turn;
+    } finally {
+      store.close();
+    }
+  });
+
+  it('refuses while the after-turn job runs', async () => {
+    const store = new SqliteStore(ResetSuite.MemoryDb);
+    try {
+      const held = holdAnswer(ResetSuite.ScribeReply);
+      const { engine } = buildResetEngine(store, {
+        answers: [ResetSuite.DirectorReply, ResetSuite.NarratorReply, held.answer],
+        scribeInterval: ResetSuite.FirstSeq,
+      });
+      const campaignId = createFenCampaign(store).campaign.id;
+      await engine.runTurn({ campaignId, text: ResetSuite.TurnText });
+      await held.started;
+
+      assertResetRefused(engine, store, campaignId, TurnEngine.Settings.BookkeepingConflictMessage);
+
+      held.release();
+      await engine.awaitBookkeeping(campaignId);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('refuses while a brain round runs', () => {
+    const store = new SqliteStore(ResetSuite.MemoryDb);
+    try {
+      const { engine } = buildResetEngine(store);
+      const fen = buildPlayedCampaign(store);
+      const campaignId = fen.campaign.id;
+      store.createBrainRound(campaignId, {
+        model: ResetSuite.BrainModel,
+        toSeq: ResetSuite.ReadSeq,
+        characters: [{ characterId: fen.lize.id, fromSeq: ResetSuite.ReadFromSeq, draft: false }],
+      });
+
+      assertResetRefused(engine, store, campaignId, TurnEngine.Settings.ResetBrainRunningMessage);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('rejects unknown options', () => {
+    const store = new SqliteStore(ResetSuite.MemoryDb);
+    try {
+      const { engine } = buildResetEngine(store);
+      const campaignId = createFenCampaign(store).campaign.id;
+
+      assert.throws(() => engine.resetCampaignToTurnOne({ campaignId, force: true }), TypeError);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('plays a turn after a reset', async () => {
+    const store = new SqliteStore(ResetSuite.MemoryDb);
+    try {
+      const { engine, calls } = buildResetEngine(store, {
+        answers: [
+          ResetSuite.DirectorReply,
+          ResetSuite.NarratorReply,
+          ResetSuite.SoloDirectorReply,
+          ResetSuite.SoloNarratorReply,
+        ],
+      });
+      const fen = createFenCampaign(store);
+      const solo = createSoloCampaign(store);
+      const plays = [
+        { campaignId: fen.campaign.id, speakerId: fen.rowan.id },
+        { campaignId: solo.campaign.id, speakerId: solo.player.id },
+      ];
+      for (const { campaignId, speakerId } of plays) {
+        commitExchange(store, campaignId, speakerId, { ...readScene(store, campaignId) });
+        engine.resetCampaignToTurnOne({ campaignId });
+        const directorCall = calls.length;
+
+        await engine.runTurn({ campaignId, text: ResetSuite.TurnText });
+
+        assert.deepEqual(listSeqs(store, campaignId), ResetSuite.FreshTurnSeqs);
+        const directorRequest = JSON.stringify(calls[directorCall].messages);
+        assert.equal(directorRequest.includes(ResetSuite.TurnText), true);
+        assert.equal(directorRequest.includes(ResetSuite.UserText), false);
+        assert.equal(directorRequest.includes(ResetSuite.ReplyText), false);
+      }
+    } finally {
+      store.close();
+    }
+  });
+});
+
 describe('SqliteStore resetCampaignToTurnOne', () => {
   after(() => {
     for (const tempDir of tempDirs) {
@@ -1013,12 +1534,7 @@ describe('SqliteStore resetCampaignToTurnOne', () => {
   it('resets a Solo campaign', () => {
     const store = new SqliteStore(ResetSuite.MemoryDb);
     try {
-      const { campaign } = store.createCampaignFromWizard({
-        campaignType: CampaignType.Solo,
-        title: ResetSuite.SoloTitle,
-        player: { ...ResetSuite.Player },
-        openingMessage: ResetSuite.OpeningMessage,
-      });
+      const { campaign } = createSoloCampaign(store);
       commitExchange(store, campaign.id, campaign.playerCharacterId, { ...readScene(store, campaign.id) });
 
       const result = store.resetCampaignToTurnOne(campaign.id);

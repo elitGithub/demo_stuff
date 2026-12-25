@@ -1,10 +1,13 @@
 export const HttpStatus = Object.freeze({
   Ok: 200,
+  Created: 201,
   NotModified: 304,
   BadRequest: 400,
   NotFound: 404,
+  MethodNotAllowed: 405,
   Conflict: 409,
   PayloadTooLarge: 413,
+  UnsupportedMediaType: 415,
   ServerError: 500,
   ServiceUnavailable: 503,
 
@@ -18,6 +21,9 @@ export const HttpStatus = Object.freeze({
       case HttpStatus.Ok: {
         return 'OK';
       }
+      case HttpStatus.Created: {
+        return 'Created';
+      }
       case HttpStatus.NotModified: {
         return 'Not Modified';
       }
@@ -27,11 +33,17 @@ export const HttpStatus = Object.freeze({
       case HttpStatus.NotFound: {
         return 'Not Found';
       }
+      case HttpStatus.MethodNotAllowed: {
+        return 'Method Not Allowed';
+      }
       case HttpStatus.Conflict: {
         return 'Conflict';
       }
       case HttpStatus.PayloadTooLarge: {
         return 'Payload Too Large';
+      }
+      case HttpStatus.UnsupportedMediaType: {
+        return 'Unsupported Media Type';
       }
       case HttpStatus.ServerError: {
         return 'Internal Server Error';

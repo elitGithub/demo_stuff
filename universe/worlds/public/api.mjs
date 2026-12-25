@@ -59,6 +59,7 @@ export class WorldsApi {
     Segment: 'protocol',
     Defaults: 'defaults',
     WorldDefaults: 'world-defaults',
+    Reset: 'reset',
     CampaignsSegment: 'campaigns',
   });
 
@@ -1656,10 +1657,31 @@ export class WorldsApi {
    * @throws {Error}
    */
   async copyWorldDefaults(campaignId, { signal = null } = {}) {
+    return await this.#postCampaignAction(campaignId, WorldsApi.Protocol.WorldDefaults, signal);
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{removedTurnCount: number, keptOpening: boolean, rewrittenRelationshipCharacters: string[]}>}
+   * @throws {Error}
+   */
+  async resetCampaign(campaignId, { signal = null } = {}) {
+    return await this.#postCampaignAction(campaignId, WorldsApi.Protocol.Reset, signal);
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} segment
+   * @param {AbortSignal | null} signal
+   * @returns {Promise<object>}
+   * @throws {Error}
+   */
+  async #postCampaignAction(campaignId, segment, signal) {
     const protocol = WorldsApi.Protocol;
     return await this.#requestJson(
       WorldsApi.Glossary.MethodPost,
-      `${protocol.Root}/${protocol.CampaignsSegment}/${encodeURIComponent(campaignId)}/${protocol.WorldDefaults}`,
+      `${protocol.Root}/${protocol.CampaignsSegment}/${encodeURIComponent(campaignId)}/${segment}`,
       { body: {}, signal },
     );
   }

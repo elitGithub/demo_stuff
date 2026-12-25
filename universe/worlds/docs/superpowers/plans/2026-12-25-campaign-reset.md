@@ -304,6 +304,8 @@ Sort the current texts as `listCardEntries` returns them; fix the expected order
 
 ## Task 2b - Fresh book, engine, route, client
 
+**Status (2026-12-25):** built (Sonnet), uncommitted (Tasks 1a to 2a are in commit `a226d8a`). Step 0 done first: the thrice-repeated subject-sync block in `ScribeService` is `#syncSubjectApartFromOthers`. Two folds beyond the steps below, for the reuse law: `TurnEngine#acquireIdleLock` (lock, then refuse while the after-turn job runs; used by the reset, `deleteLastTurnPair` and `editTurn`) and `WorldsApi#postCampaignAction` (used by `resetCampaign` and `copyWorldDefaults`). Audit 0 hits. Runs: `campaign-reset` 32, `http` 163, `solo-engine` 83, `zeta-plot-import` 24, `flashback-http` 7, `book-pass` 19, `stage5-hooks-lorebook-engine` 8, `store` 198, `ui` 618 pass; `scribe` 352 of 353 and `engine` 538 of 539 (the two unrelated failures). Adversarial review (Opus) back: one MEDIUM. `renewCampaignBook` as written below starts the fresh log's subject counter at 1, so an id a kept world-state row points at can be handed to a different subject later, and the row is taken over. **Fix round 1** (brief `sdd-snapshots/campaign-reset/task-2b-fix-1-brief.md`) replaces the rule "there is a book exactly when a new campaign would have one" with **"the reset empties the book and never renumbers it"**: when a book existed, an emptied log with the old log's counters and revision is saved (initial `lastTurnSeq`, `dirty` false) before `openCampaignBook` runs; with no book before, nothing changes. The test `writes no book when a new campaign would have none` becomes `empties the book without renumbering it`; a new test proves a kept row is not taken over. The same round fixes the review's code-law hits in the two test files. Fix round 1 built: audit 0 hits; `campaign-reset` 33, `http` 163, `solo-engine` 83, `store` 198 pass; scoped re-review (Opus) found nothing of Medium or higher. Two small reuse-law folds in `tests/campaign-reset.test.mjs` are Step 0 of Task 3. **Task 2b complete but for those; uncommitted.**
+
 **Files**
 - Modify: `src/store/SqliteStore.mjs` (`deleteScribeBook` beside `getScribeBook`, `:6959`; `Settings.ResetSql`)
 - Modify: `src/scribe/ScribeService.mjs` (`renewCampaignBook` beside `openCampaignBook`)
@@ -362,6 +364,8 @@ assert.equal((await api.resetCampaign(campaign.id)).removedTurnCount, SoloHttp.V
 ---
 
 ## Task 3 - Button, confirmation, reload, banner
+
+**Status (2026-12-25):** built (Sonnet), uncommitted with Task 2b. Step 0 first: two reuse-law folds in `tests/campaign-reset.test.mjs` (`listSubjectIds`, `assertBookUnread`). Audit 0 hits. Runs, all passing: `ui` 625, `campaign-reset` 33, `builder-ui` 24, `flashback-ui` 13, `beat-regenerate-ui` 4, `library-ui` 15, `http` 163, `book-pass` 19, `stage5-hooks-lorebook-engine` 8. Adversarial review (Opus) back: nothing of Medium or higher, no law hit; four lows, none built (a failed re-read after a successful reset leaves the chat stale until the page is reloaded; picking another campaign or sending a turn while the list re-read is in flight; the two-row wrap at phone width). **Task 3 complete; this plan is complete.** The browser check named under "Orchestrator runs" below was NOT done: starting the app from the assistant's session would share the operator's cloud save; the look of the footer at phone width is the operator's to check.
 
 **Files**
 - Modify: `public/components/CampaignModal.mjs` (`#Text` `:252`; `#Errors` `:315`; constructor `:405-450`; footer `:1509-1523`)

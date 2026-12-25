@@ -2,6 +2,8 @@
 
 Status: Draft 2 (2026-12-25), after the plan's draft and its adversarial review were read back into it (walk-ons, when play began, the extractor's read point, card fields, the card-entry rules, five tasks). Approved by the operator in principle ("Yes, exactly. It removes all the play."; "I said yes already, I am aware of what a RESET is"). The plan pass reads this as a builder and reports gaps; an adversarial plan review follows before any code.
 
+**Built 2026-12-25**, five tasks, each built, tested and adversarially reviewed (plan: `docs/superpowers/plans/2026-12-25-campaign-reset.md`). What the builds and reviews changed against the text below is in section 9, items 9 to 17; where they differ, section 9 wins. Not done: a check in a browser.
+
 Tracked in `docs/RP-TUNING-LEDGER.md`, row "Reset a campaign to turn one"; the code read behind it is that ledger's section *Reset to Turn One: code read for the design*. Line numbers are for the working tree at `c9a5df2` plus the uncommitted world defaults tasks; the builder confirms each.
 
 ## 1. Why
@@ -141,6 +143,7 @@ Calls added after the plan's draft read the design as a builder (2026-12-25), re
 14. A brain field proposal whose text has no content (a lone dash) is stored on the card as the "unknown" mark, which is not the proposal's text, so the reset leaves that mark.
 15. Card-entry candidates are walked by the time the brain's act on them took effect (the decision time of the accepted retire or replace proposal that names the entry), newest first; an entry's `updated_at` is only the fallback, because Keep rewrites it.
 16. An operator entry that a round replaced, whose replacement the operator then edited or retired by hand, stays `replaced` (the operator's later word wins). Once the round's entry is deleted, no history leads to that older text any more.
+17. The reset empties Scribe's book; it never renumbers it. When a book existed, the fresh book carries the old one's counters, so no subject or fact id is handed out a second time, and a kept world-state row that points at an old subject can go stale but can never be taken over by a different subject. This replaces the earlier rule that a reset campaign has a book exactly when a new campaign would: a campaign that had a book keeps an empty one.
 
 Two limits of the "created after play began" rule, found by the second plan review and accepted under X3: a world-state row the extractor made before the first played turn stays (Update memory pressed on an opening or an imported history before play; or the very first played turn regenerated, or deleted and replayed, after its world-state snapshot had been cleared), and the opening is then read again on top of it; and a row the operator added by hand during play that play later touched is removed, since it then carries a mark and a date after play began. Both show in the Inspector and can be corrected by hand.
 

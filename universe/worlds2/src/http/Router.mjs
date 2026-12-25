@@ -1,4 +1,6 @@
   import fs from 'node:fs';
+import http from 'node:http';
+import Fastify from 'fastify';
 import { WorldsConfig } from '../config.mjs';
 import { CampaignTypeProfile } from '../engine/CampaignTypeProfile.mjs';
 import { FlashbackDraft } from '../engine/FlashbackDraft.mjs';
@@ -63,6 +65,7 @@ import { HttpError } from './HttpError.mjs';
 import { ModelChecks } from './ModelChecks.mjs';
 import { RateLimiter } from './RateLimiter.mjs';
 import { RequestChecks } from './RequestChecks.mjs';
+import { RequestContext } from './RequestContext.mjs';
 import { SecretRedactor } from './SecretRedactor.mjs';
 import { Security } from './Security.mjs';
 import { StreamRunner } from './StreamRunner.mjs';
@@ -520,6 +523,13 @@ export class Router {
       InvalidFactId: 'factId must be a non-empty string.',
       InvalidKnowers: 'knowerSubjectIds must be a non-empty array of non-empty strings.',
     }),
+  });
+  static #Dispatch = Object.freeze({
+    AnyContentType: '*',
+    ContextDecorator: 'worldsContext',
+    RequestHook: 'onRequest',
+    EmptyParam: '',
+    NoExtraSecrets: Object.freeze([]),
   });
   static #Logging = Object.freeze({
     Scope: Object.freeze({
@@ -1129,6 +1139,9 @@ export class Router {
   #avatarResponder;
   #bookSync;
   #modelChecks;
+  #requestContexts = new WeakMap();
+  #app;
+  #isAppReady = false;
   #ruleDefaults = new RuleDefaults();
   #worldDefaults = new WorldDefaults();
 
@@ -1436,6 +1449,78 @@ export class Router {
     });
     this.#bookSync = new BookSync({ store, scribeService });
     this.#modelChecks = new ModelChecks({ modelAvailability });
+    const dispatch = Router.#Dispatch;
+    this.#app = Fastify({
+      exposeHeadRoutes: false,
+      /**
+       * @param {import('node:http').IncomingMessage} rawRequest
+       * @returns {string}
+       */
+      rewriteUrl: (rawRequest) => this.#requestContexts.get(rawRequest).routedUrl,
+      routerOptions: { maxParamLength: http.maxHeaderSize },
+    });
+    this.#app.removeAllContentTypeParsers();
+    this.#app.addContentTypeParser(
+      dispatch.AnyContentType,
+      /**
+       * @param {import('fastify').FastifyRequest} request
+       * @param {import('node:http').IncomingMessage} payload
+       * @param {(error?: Error | null) => void} done
+       * @returns {void}
+       */
+      (request, payload, done) => {
+        done();
+      },
+    );
+    this.#app.decorateRequest(dispatch.ContextDecorator, null);
+    this.#app.addHook(
+      dispatch.RequestHook,
+      /**
+       * @param {import('fastify').FastifyRequest} request
+       * @param {import('fastify').FastifyReply} reply
+       * @param {(error?: Error) => void} done
+       * @returns {void}
+       */
+      (request, reply, done) => {
+        reply.headers(Security.SecurityHeaders);
+        request.worldsContext = this.#requestContexts.get(request.raw);
+        if (!request.is404 && Object.values(request.params).includes(dispatch.EmptyParam)) {
+          this.#answerThroughLegacy(request, reply);
+          return;
+        }
+        done();
+      },
+    );
+    this.#app.setNotFoundHandler(
+      /**
+       * @param {import('fastify').FastifyRequest} request
+       * @param {import('fastify').FastifyReply} reply
+       * @returns {import('fastify').FastifyReply}
+       */
+      (request, reply) => {
+        this.#answerThroughLegacy(request, reply);
+        return reply;
+      },
+    );
+    this.#app.setErrorHandler(
+      /**
+       * @param {Error} error
+       * @param {import('fastify').FastifyRequest} request
+       * @param {import('fastify').FastifyReply} reply
+       * @returns {void}
+       */
+      (error, request, reply) => {
+        const { method, pathname } = request.worldsContext;
+        const { statusCode, payload, headers } = this.#errorAnswer.resolve({
+          error,
+          method,
+          pathname,
+          extraSecrets: dispatch.NoExtraSecrets,
+          alreadyLogged: false,
+        });
+        reply.code(statusCode).headers(headers).send(payload);
+      },
+    );
   }
 
   /**
@@ -1464,10 +1549,8 @@ export class Router {
    * @throws {Error}
    */
   async handle(request, response) {
-    const extraSecrets = [];
     let method = Router.#Logging.EmptyText;
     let pathname = Router.#Logging.EmptyText;
-    let syncErrorLogged = false;
     try {
       if (!Security.isValidLoopbackHost(request.headers?.host, this.#port)) {
         Security.sendJson(response, 403, { error: 'Forbidden: invalid Host header.' });
@@ -1663,8 +1746,44 @@ export class Router {
         }
       }
 
-      const searchParams = parsedUrl.searchParams;
+      this.#requestContexts.set(
+        request,
+        new RequestContext({
+          method,
+          pathname,
+          search: parsedUrl.search,
+          segments,
+          searchParams: parsedUrl.searchParams,
+        }),
+      );
+      if (!this.#isAppReady) {
+        await this.#app.ready();
+        this.#isAppReady = true;
+      }
+      this.#app.routing(request, response);
+    } catch (error) {
+      this.#errorAnswer.writeRaw(response, {
+        error,
+        method,
+        pathname,
+        extraSecrets: Router.#Dispatch.NoExtraSecrets,
+        alreadyLogged: false,
+      });
+    }
+  }
 
+  /**
+   * @param {import('node:http').IncomingMessage} request
+   * @param {import('node:http').ServerResponse} response
+   * @param {RequestContext} context
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  async handleLegacy(request, response, context) {
+    const extraSecrets = [];
+    const { method, pathname, segments, searchParams } = context;
+    let syncErrorLogged = false;
+    try {
       if (segments.length === 2 && segments[1] === 'health') {
         if (method !== 'GET') {
           Security.sendJson(response, 405, { error: 'Method not allowed.' });
@@ -6409,6 +6528,16 @@ export class Router {
     } catch (error) {
       this.#errorAnswer.writeRaw(response, { error, method, pathname, extraSecrets, alreadyLogged: syncErrorLogged });
     }
+  }
+
+  /**
+   * @param {import('fastify').FastifyRequest} request
+   * @param {import('fastify').FastifyReply} reply
+   * @returns {void}
+   */
+  #answerThroughLegacy(request, reply) {
+    reply.hijack();
+    void this.handleLegacy(request.raw, reply.raw, request.worldsContext);
   }
 
   /**

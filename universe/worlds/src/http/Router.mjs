@@ -254,6 +254,7 @@ export class Router {
       Hooks: 'hooks',
       EncounterNpcs: 'encounter-npcs',
       ResetDefault: 'reset-default',
+      Reset: 'reset',
     }),
     Method: Object.freeze({
       Get: 'GET',
@@ -269,6 +270,11 @@ export class Router {
       ActionIndex: 5,
     }),
     CopyWorldDefaultsKeys: Object.freeze([]),
+    CampaignResetRoute: Object.freeze({
+      SegmentCount: 4,
+      ResourceIndex: 3,
+    }),
+    CampaignResetKeys: Object.freeze([]),
     Param: Object.freeze({
       Query: 'q',
       Category: 'category',
@@ -289,6 +295,7 @@ export class Router {
       GlossaryEntry: 'glossaryEntry',
       CopyWorldDefaults: 'worldDefaults',
       ResetDefault: 'resetDefault',
+      CampaignReset: 'campaignReset',
       Hook: 'hook',
       EncounterNpc: 'encounterNpc',
     }),
@@ -643,6 +650,8 @@ export class Router {
     FunctionType: 'function',
     StringType: 'string',
     MethodNotAllowedMessage: 'Method not allowed.',
+    LlmActivePrefix: 'An LLM operation is currently active for campaign ',
+    LlmActiveSuffix: '.',
     DefaultIdleStatus: Object.freeze({
       pending: false,
       lastCompletedSeq: 0,
@@ -2492,28 +2501,13 @@ export class Router {
           if (method === 'DELETE') {
             this.#requireCampaign(campaignId);
             this.#requireIdleCampaign(campaignId);
-            if ((this.#activeCampaignLlmCounts.get(campaignId) ?? Router.#Bookkeeping.Zero) > Router.#Bookkeeping.Zero) {
-              throw this.#createHttpError(
-                Router.#Bookkeeping.StatusConflict,
-                `An LLM operation is currently active for campaign ${campaignId}.`,
-              );
-            }
+            this.#assertNoOtherLlm(campaignId, Router.#Bookkeeping.Zero);
             const deleted = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
-              if ((this.#activeCampaignLlmCounts.get(campaignId) ?? Router.#Bookkeeping.Zero) > Router.#Bookkeeping.One) {
-                throw this.#createHttpError(
-                  Router.#Bookkeeping.StatusConflict,
-                  `An LLM operation is currently active for campaign ${campaignId}.`,
-                );
-              }
+              this.#assertNoOtherLlm(campaignId, Router.#Bookkeeping.One);
               this.#deletingCampaigns.add(campaignId);
               try {
                 await this.#abortCampaignBookkeeping(campaignId, { clearStatus: true });
-                if ((this.#activeCampaignLlmCounts.get(campaignId) ?? Router.#Bookkeeping.Zero) > Router.#Bookkeeping.One) {
-                  throw this.#createHttpError(
-                    Router.#Bookkeeping.StatusConflict,
-                    `An LLM operation is currently active for campaign ${campaignId}.`,
-                  );
-                }
+                this.#assertNoOtherLlm(campaignId, Router.#Bookkeeping.One);
                 return this.#store.deleteCampaign(campaignId);
               } finally {
                 this.#deletingCampaigns.delete(campaignId);
@@ -3823,6 +3817,35 @@ export class Router {
               });
             }, { sendTurnDone: true, campaignId });
           });
+          return;
+        }
+
+        if (
+          segments.length === Router.#Solo.CampaignResetRoute.SegmentCount &&
+          segments[Router.#Solo.CampaignResetRoute.ResourceIndex] === Router.#Solo.Segment.Reset
+        ) {
+          if (method !== Router.#Solo.Method.Post) {
+            this.#sendMethodNotAllowed(response);
+            return;
+          }
+          this.#requireCampaign(campaignId);
+          const body = await Security.readJsonBody(request);
+          this.#assertAllowedKeys(body, Router.#Solo.CampaignResetKeys, Router.#Solo.Label.CampaignReset);
+          this.#requireIdleCampaign(campaignId);
+          if (this.#store.getRunningBrainRound(campaignId) !== null) {
+            throw this.#createHttpError(
+              Router.#Bookkeeping.StatusConflict,
+              TurnEngine.Settings.ResetBrainRunningMessage,
+            );
+          }
+          this.#assertNoOtherLlm(campaignId, Router.#Bookkeeping.Zero);
+          const reset = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+            this.#assertNoOtherLlm(campaignId, Router.#Bookkeeping.One);
+            await this.#abortCampaignBookkeeping(campaignId, { clearStatus: true });
+            this.#assertNoOtherLlm(campaignId, Router.#Bookkeeping.One);
+            return this.#turnEngine.resetCampaignToTurnOne({ campaignId });
+          });
+          this.#sendJson(response, Router.#Solo.Status.Ok, reset);
           return;
         }
 
@@ -7078,6 +7101,22 @@ export class Router {
   async #abortCampaignBookkeeping(campaignId, options = {}) {
     if (typeof this.#turnEngine.abortBookkeeping === Router.#Bookkeeping.FunctionType) {
       await this.#turnEngine.abortBookkeeping(campaignId, options);
+    }
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {number} allowedCount
+   * @returns {void}
+   * @throws {Error}
+   */
+  #assertNoOtherLlm(campaignId, allowedCount) {
+    const settings = Router.#Bookkeeping;
+    if ((this.#activeCampaignLlmCounts.get(campaignId) ?? settings.Zero) > allowedCount) {
+      throw this.#createHttpError(
+        settings.StatusConflict,
+        `${settings.LlmActivePrefix}${campaignId}${settings.LlmActiveSuffix}`,
+      );
     }
   }
 

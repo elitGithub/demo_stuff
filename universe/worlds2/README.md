@@ -5,7 +5,7 @@ Local-first multi-character interactive story engine with sequential witness-iso
 ## Requirements
 
 - Node.js 24 (uses built-in `node:sqlite`, `node:http`, `node:crypto`, `node:test`, and native `fetch`).
-- Minimal dependencies: `dotenv` for `.env` parsing.
+- Minimal dependencies: `dotenv` for `.env` parsing and `fastify` for HTTP routing.
 
 ## Setup
 

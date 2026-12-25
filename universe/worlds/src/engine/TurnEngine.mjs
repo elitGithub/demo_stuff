@@ -228,6 +228,11 @@ export class TurnEngine {
     WitnessedTurnsSeparator: '-#',
     WitnessedPrefixClose: '] ',
     BookkeepingConflictMessage: 'Post-turn bookkeeping is still running for this campaign.',
+    ResetOptionsMessage: 'resetCampaignToTurnOne options must be a plain object.',
+    ResetOptionKeys: Object.freeze(['campaignId']),
+    ResetUnknownOptionPrefix: 'Unsupported resetCampaignToTurnOne option: ',
+    ResetBrainRunningMessage: 'A brain round is still running for this campaign.',
+    ResetCampaignMissingPrefix: 'Campaign not found: ',
     BookkeepingAbortMessage: 'Post-turn bookkeeping aborted.',
     BookkeepingWaitAbortMessage: 'Turn aborted while waiting for post-turn bookkeeping.',
     BookkeepingLogScope: 'turn.bookkeeping',
@@ -1595,11 +1600,8 @@ export class TurnEngine {
 
     const { campaignId } = options;
 
-    this.#acquireLock(campaignId);
+    this.#acquireIdleLock(campaignId);
     try {
-      if (this.#bookkeepingJobs.has(campaignId)) {
-        throw new ConflictError(TurnEngine.Settings.BookkeepingConflictMessage);
-      }
       const deleted = this.#store.runTransaction(() => {
         const latestRegenerable = this.#store.getLatestRegenerableTurn(campaignId);
         if (latestRegenerable === null) {
@@ -1649,6 +1651,43 @@ export class TurnEngine {
         this.#bookkeepingStatus.delete(campaignId);
       }
       return Object.freeze({ ...deleted });
+    } finally {
+      this.#inFlight.delete(campaignId);
+    }
+  }
+
+  /**
+   * @param {{campaignId: string}} options
+   * @returns {Readonly<{removedTurnCount: number, keptOpening: boolean, rewrittenRelationshipCharacters: string[]}>}
+   * @throws {TypeError | RangeError | ConflictError | Error}
+   */
+  resetCampaignToTurnOne(options) {
+    const engineSettings = TurnEngine.Settings;
+    this.#assertPlainObject(options, engineSettings.ResetOptionsMessage);
+    for (const optionKey of Object.keys(options)) {
+      if (!engineSettings.ResetOptionKeys.includes(optionKey)) {
+        throw new TypeError(`${engineSettings.ResetUnknownOptionPrefix}${optionKey}`);
+      }
+    }
+    const { campaignId } = options;
+
+    this.#acquireIdleLock(campaignId);
+    try {
+      if (this.#store.getRunningBrainRound(campaignId) !== null) {
+        throw new ConflictError(engineSettings.ResetBrainRunningMessage);
+      }
+      const result = this.#store.runTransaction(() => {
+        const reset = this.#store.resetCampaignToTurnOne(campaignId);
+        if (reset === null) {
+          throw new Error(`${engineSettings.ResetCampaignMissingPrefix}${campaignId}`);
+        }
+        if (CampaignTypeProfile.for(this.#store.getCampaign(campaignId).campaignType).runsScribe) {
+          this.#scribeService.renewCampaignBook(campaignId);
+        }
+        return reset;
+      });
+      this.#bookkeepingStatus.delete(campaignId);
+      return Object.freeze({ ...result });
     } finally {
       this.#inFlight.delete(campaignId);
     }
@@ -2016,11 +2055,8 @@ export class TurnEngine {
       beatId = null,
     } = options;
 
-    this.#acquireLock(campaignId);
+    this.#acquireIdleLock(campaignId);
     try {
-      if (this.#bookkeepingJobs.has(campaignId)) {
-        throw new ConflictError(TurnEngine.Settings.BookkeepingConflictMessage);
-      }
       if (typeof turnId !== 'string' || turnId.trim().length === 0) {
         throw new RangeError('turnId must be a non-empty string.');
       }
@@ -2153,6 +2189,19 @@ export class TurnEngine {
       throw new ConflictError(`A turn operation is already in flight for campaign ${campaignId}.`);
     }
     this.#inFlight.add(campaignId);
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {void}
+   * @throws {Error}
+   */
+  #acquireIdleLock(campaignId) {
+    this.#acquireLock(campaignId);
+    if (this.#bookkeepingJobs.has(campaignId)) {
+      this.#inFlight.delete(campaignId);
+      throw new ConflictError(TurnEngine.Settings.BookkeepingConflictMessage);
+    }
   }
 
   /**

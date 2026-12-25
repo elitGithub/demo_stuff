@@ -4,7 +4,6 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { Readable } from 'node:stream';
 import { after, describe, it } from 'node:test';
 import { WorldsApi } from '../public/api.mjs';
 import { BrainRoundEvent } from '../src/brain/BrainRoundEvent.mjs';
@@ -11376,6 +11375,7 @@ const SERVER_LOG_HTTP_SUITE = Object.freeze({
   MethodGet: 'GET',
   MethodPost: 'POST',
   MethodPut: 'PUT',
+  HttpPrefix: 'http://',
   OriginHeader: 'origin',
   CsrfHeader: 'x-worlds-csrf',
   ContentTypeHeader: 'content-type',
@@ -11951,64 +11951,35 @@ describe(SERVER_LOG_HTTP_SUITE.SuiteName, () => {
       ...baseRouterOptions,
       serverLog: routerOnlyEnv.serverLog,
     });
-    const postHeadersReq = Object.assign(Readable.from([]), {
+    const routerServer = http.createServer(
+      /**
+       * @param {import('node:http').IncomingMessage} request
+       * @param {import('node:http').ServerResponse} response
+       * @returns {void}
+       */
+      (request, response) => {
+        void router.handle(request, response);
+      },
+    );
+    await new Promise((resolve) => routerServer.listen(suite.Zero, WorldsServer.Settings.LoopbackHost, resolve));
+    testContext.after(() => new Promise((resolve) => routerServer.close(resolve)));
+    const routerPort = routerServer.address().port;
+    router.setPort(routerPort);
+    const routerUrl = `${suite.HttpPrefix}${WorldsServer.Settings.LoopbackHost}:${routerPort}`;
+    const localSyncRes = await fetch(`${routerUrl}${suite.Paths.SyncSave}`, {
+      method: suite.MethodPost,
       headers: {
-        host: `${WorldsServer.Settings.LoopbackHost}:${started.port}`,
-        [suite.OriginHeader]: started.url,
+        [suite.OriginHeader]: routerUrl,
         [suite.CsrfHeader]: started.csrfToken,
       },
-      method: suite.MethodPost,
-      url: suite.Paths.SyncSave,
-      socket: { remoteAddress: WorldsServer.Settings.LoopbackHost },
     });
-    const localSyncRes = {
-      headersSent: false,
-      writableEnded: false,
-      destroyed: false,
-      statusCode: suite.Zero,
-      /**
-       * @param {number} code
-       * @returns {void}
-       */
-      writeHead(code) {
-        this.statusCode = code;
-        this.headersSent = true;
-      },
-      /**
-       * @returns {void}
-       */
-      end() {
-        this.writableEnded = true;
-      },
-    };
-    await router.handle(postHeadersReq, localSyncRes);
-    assert.equal(localSyncRes.statusCode, suite.Status.Ok);
+    assert.equal(localSyncRes.status, suite.Status.Ok);
 
-    const postHeadersFailReq = {
-      headers: { host: `${WorldsServer.Settings.LoopbackHost}:${started.port}` },
-      method: suite.MethodGet,
-      url: suite.Paths.Health,
-      socket: { remoteAddress: WorldsServer.Settings.LoopbackHost },
-    };
-    const postHeadersFailRes = {
-      headersSent: true,
-      writableEnded: false,
-      destroyed: false,
-      /**
-       * @returns {void}
-       */
-      writeHead() {},
-      /**
-       * @returns {void}
-       */
-      end() {
-        this.writableEnded = true;
-      },
-    };
     routerStore.getDailySpend = () => {
       throw new Error(suite.Messages.PostHeadersError);
     };
-    await router.handle(postHeadersFailReq, postHeadersFailRes);
+    const healthFailRes = await fetch(`${routerUrl}${suite.Paths.Health}`, { method: suite.MethodGet });
+    assert.equal(healthFailRes.status, suite.Status.InternalError);
 
     const mainLogText = fs.readFileSync(env.logPath, suite.Encoding);
     const mainLogLines = mainLogText.trimEnd().split(ServerLog.Settings.Newline);

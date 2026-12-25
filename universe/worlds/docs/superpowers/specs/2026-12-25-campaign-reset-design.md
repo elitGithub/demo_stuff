@@ -1,6 +1,6 @@
 # Reset a campaign to turn one
 
-Status: Draft 1 (2026-12-25). Approved by the operator in principle ("Yes, exactly. It removes all the play."; "I said yes already, I am aware of what a RESET is"). The plan pass reads this as a builder and reports gaps; an adversarial plan review follows before any code.
+Status: Draft 2 (2026-12-25), after the plan's draft and its adversarial review were read back into it (walk-ons, when play began, the extractor's read point, card fields, the card-entry rules, five tasks). Approved by the operator in principle ("Yes, exactly. It removes all the play."; "I said yes already, I am aware of what a RESET is"). The plan pass reads this as a builder and reports gaps; an adversarial plan review follows before any code.
 
 Tracked in `docs/RP-TUNING-LEDGER.md`, row "Reset a campaign to turn one"; the code read behind it is that ledger's section *Reset to Turn One: code read for the design*. Line numbers are for the working tree at `c9a5df2` plus the uncommitted world defaults tasks; the builder confirms each.
 
@@ -51,16 +51,17 @@ The restored state goes through the store's own scene-state parser (`#parseScene
 |---|---|
 | `turns`, `beats` | Turns with `seq > keptSeq` are deleted; their beats, findings and turn-linked scene images cascade. |
 | Flashback-exit knowledge entries | Before a removed assistant turn is deleted, the existing clean-up used by Delete last turn (`#cleanupFlashbackExitOnDelete`, `SqliteStore.mjs:11646`) runs for it, so the card entries a flashback exit wrote are removed. |
-| `encounter_npcs` | Replaced from the first removed turn's `encounter_npcs_before_json` when it has one (`#replaceEncounterNpcsInTx`); otherwise rows with `introduced_turn_seq > keptSeq` are deleted and the rest stay. |
+| `encounter_npcs` | Replaced from the snapshot (`encounter_npcs_before_json`) of the first removed turn, in order, that carries one (`#replaceEncounterNpcsInTx`). When no removed turn carries one, walk-ons are not touched. Nothing is deleted by turn number: the wizard stamps a campaign's opening walk-ons with turn 1, and a rule by number would delete them in a campaign whose first turn is the player's. |
 | `campaign_hooks` | Every hook goes back to unused: status reset, consequence, started and resolved turn numbers cleared. Text, position and any hook the operator added later stay. No snapshot is used. |
-| World state: `campaign_items`, `character_relationships`, `relationship_facets`, `relationship_milestones`, `character_pacts` | Rows made by play are deleted. "Made by play" means the row carries an origin mark (`source_turn_id` from the extractor, or `round_character_id` from the brain) AND was created at or after the first removed turn was. The marks alone are not enough: the extractor and the brain also set them on rows they only update (`WorldStateStore.mjs:1512-1513`, 1724 to 1726), and those rows may be the operator's. A row created before play began stays, with whatever text play left on it. Any milestone with a turn number after `keptSeq` is deleted. Knowers cascade. `needs_review` is cleared on what stays. `campaigns.world_state_last_turn_seq` is clamped to `keptSeq`. Counters are not lowered. No snapshot is used. With no turn to remove, world state is not touched. |
-| `card_entries` | In this order: entries the operator wrote that a round retired go back to current (`retired_by_round_character_id` set, `author = 'operator'`); an entry the operator wrote that was replaced goes back to current when every later entry in its chain (`replaces_entry_id`) was written by a round, and stays replaced when the operator wrote a later one, whose text then stands; an older entry is not put back when its kind allows one current entry and the character already has a current one the operator wrote; every entry with `author = 'round'` is deleted; `needs_review` is cleared on what remains. |
+| World state: `campaign_items`, `character_relationships`, `relationship_facets`, `relationship_milestones`, `character_pacts` | Rows made by play are deleted. "Made by play" means the row carries an origin mark (`source_turn_id` from the extractor, or `round_character_id` from the brain) AND was created at or after play began. "When play began" is the creation time of the first removed turn that carries a hooks snapshot, which is the first turn the engine played: wizard opening turns and imported turns carry none, and imported turns keep the dates of the chat they came from. When no removed turn was played by the engine, world state is not touched. The marks alone are not enough: the extractor and the brain also set them on rows they only update (`WorldStateStore.mjs:1512-1513`, 1724 to 1726), and those rows may be the operator's. A row created before play began stays, with whatever text play left on it. Any milestone with a turn number after `keptSeq` is deleted. Knowers cascade. `needs_review` is cleared on what stays. `campaigns.world_state_last_turn_seq` goes to 0 when a turn was removed, so the extractor reads the kept opening turn again (it reads only turns above that number, and what it had taken from the opening turn was created after play began and is removed). Counters are not lowered. No snapshot is used. With no turn to remove, world state is not touched. |
+| Card fields the brain filled (`characters.card_json`) | A `field` proposal is only ever accepted on an empty card field (`SqliteStore.mjs:11289-11295`), so there is no older text. For each accepted `field` proposal: when the field still holds exactly the proposal's text it is emptied again; when the text differs, the operator has changed it and it stays. |
+| `card_entries` | In this order: entries the operator wrote that a round retired go back to current (`retired_by_round_character_id` set, `author = 'operator'`); an entry the operator wrote that was replaced goes back to current when it has at least one later entry in its chain (`replaces_entry_id`), every later entry was written by a round, and none of them was retired by hand; it stays replaced when the operator wrote a later one, whose text then stands. Entries are put back newest first, and an older entry is not put back when its kind allows one current entry and the character already has a current one the operator wrote; every entry with `author = 'round'` is deleted; `needs_review` is cleared on what remains. |
 | `brain_proposals`, `brain_reads`, `brain_summaries`, `brain_round_characters`, `brain_rounds` | All rows of the campaign are deleted, after the list of section 3.4 is collected and after the card entries are put back (deleting rounds nulls the links those steps read). |
 | `findings` | All rows of the campaign are deleted. |
 | `scene_images` | Those tied to a removed turn go with it. Those with no turn stay. |
 | The Scribe's book (`scribe_books`), campaign types that run the Scribe | Replaced by a fresh book, built the way a new campaign's is: an empty log, then the character-subject sync and the filing of card facts that follow a campaign's creation. Each character's `scribe_subject_id` and the `filedFactIds` on their cards are renewed by that sync. Rulings, notes and answers given during play go with the old book. |
 | `campaigns` | `scene_state_json` (3.2), `world_state_last_turn_seq`, `updated_at`. Nothing else. |
-| `characters` | `card_json` is not changed apart from `filedFactIds` (see section 4, limit 1). |
+| `characters` | `card_json` changes in two ways only: card fields the brain filled are emptied (the row above), and `filedFactIds` is renewed with the fresh book. |
 | `glossary_entries`, `campaign_rules`, `campaign_scene_styles`, `character_avatars`, `spend_log`, reply-log files | Untouched. |
 
 ### 3.4 What the reset reports
@@ -68,14 +69,15 @@ The restored state goes through the store's own scene-state parser (`#parseScene
 The result names what could not be put back, collected before the brain's rows are deleted:
 
 - `removedTurnCount`, `keptOpening` (whether a first assistant turn stayed);
-- `rewrittenCardFields`: for each accepted `field` proposal of the campaign, the character's name and the field, once per pair;
-- `rewrittenRelationshipCharacters`: the names of characters with at least one accepted `rel_*` proposal.
+- `rewrittenRelationshipCharacters`: the names of the characters whose brain rewrote a relationship or facet that stays (rows that survive the world-state step and still carry a `round_character_id`).
+
+Card fields are not in the result: the ones the brain filled are emptied again (3.3).
 
 The page shows it after the reset, in a banner. Nothing is shown before the confirmation beyond the confirmation itself.
 
 ## 4. Limits, accepted (X3)
 
-1. A card field the brain rewrote keeps the brain's text: the older text was never stored (`SqliteStore.mjs:11467-11472`). It is listed in the result.
+1. Withdrawn 2026-12-25. Draft 1 said a card field the brain rewrote could not be put back. That rested on a wrong reading: the brain can only fill a field that is empty, so the reset empties it again (3.3). What remains of this limit: a field the brain filled and the operator then edited keeps the operator's text.
 2. A relationship the brain rewrote in place keeps the rewrite. The characters concerned are listed.
 3. A world-state row with no origin mark is kept, whoever made it (hand edits, campaign presets, Pedant rulings, the migration and restructure passes).
 4. Rulings, notes and answers the operator gave during play are in the Scribe's book and go with it.
@@ -110,9 +112,13 @@ Every test uses an isolated database. The proof on real data is the operator's r
 
 ## 8. Order of building (for the plan to settle)
 
-1. The store and world-state store methods, with their tests.
-2. The fresh book, the engine method, the route and the client call, with their tests.
-3. The button, the confirmation, the reload and the banner, with their tests.
+Five tasks, as the plan review cut them:
+
+1. 1a: the store's reset of turns, scene, walk-ons, hooks and world state, with the world-state store method.
+2. 1b: the store's reset of card fields, card entries, the brain's rows and findings, and the result.
+3. 2a: the two character-sync methods move from the router to the Scribe's service and the wizard route and the importer call them there. No behaviour changes.
+4. 2b: the fresh book, the engine method, the route and the client call.
+5. 3: the button, the confirmation, the reload and the banner. After the server answers the page sets the banner, clears the Inspector drawer as the delete-campaign flow does, then reloads the campaign.
 
 ## 9. Calls made by the assistant
 
@@ -126,6 +132,9 @@ Calls added after the plan's draft read the design as a builder (2026-12-25), re
 
 6. World state is "made by play" only when it is marked and was created after play began (the table of 3.3). The draft's own table would have deleted an authored relationship the brain had merely rewritten, together with its authored facets and milestones.
 7. Among card entries the operator's latest word wins: an older entry is not put back over a later one the operator wrote, nor beside a current one of a kind that allows one.
-8. `rewrittenRelationshipCharacters` names characters whose accepted proposals changed an existing relationship row, not ones that only added a row.
+8. `rewrittenRelationshipCharacters` is read from the rows that survive: the characters whose brain round is still named on a relationship or facet after the world-state step. A proposal does not record whether it created a row or rewrote one, so the proposals cannot say.
+9. Walk-ons are restored from the first removed turn that carries a walk-on snapshot. When that turn was played inside a flashback and the restored scene is not one, the walk-ons the flashback had set aside are restored instead of the flashback's cast.
+
+Two limits of the "created after play began" rule, found by the second plan review and accepted under X3: a world-state row the extractor made before the first played turn stays (Update memory pressed on an opening or an imported history before play; or the very first played turn regenerated, or deleted and replayed, after its world-state snapshot had been cleared), and the opening is then read again on top of it; and a row the operator added by hand during play that play later touched is removed, since it then carries a mark and a date after play began. Both show in the Inspector and can be corrected by hand.
 
 More limits the plan pass found, accepted under X3: a walk-on the operator added during play is removed with the rest when the first removed turn carries a walk-on snapshot; a world-state row the operator wrote that names a Scribe subject (not a character) may point to a subject the fresh book no longer has; when a flashback was begun before the first played turn, the restored scene is that flashback's; the confirmation says "after turn one" even for a campaign whose first turn is the player's, where no turn stays.

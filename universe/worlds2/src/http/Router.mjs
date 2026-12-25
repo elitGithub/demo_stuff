@@ -58,6 +58,7 @@ import { ModelCatalog } from '../openrouter/ModelCatalog.mjs';
 import { ReplyLogAction } from '../openrouter/ReplyLogAction.mjs';
 import { SyncPushReason } from '../sync/SyncPushReason.mjs';
 import { SyncStatus } from '../sync/SyncStatus.mjs';
+import { CampaignGate } from './CampaignGate.mjs';
 import { ErrorAnswer } from './ErrorAnswer.mjs';
 import { HttpError } from './HttpError.mjs';
 import { RateLimiter } from './RateLimiter.mjs';
@@ -95,7 +96,6 @@ export class Router {
   ]);
   static #SettingsContextLabel = 'settings';
   static #NewCharacterName = 'The new character';
-  static #CampaignBusyMessage = 'Something else is running for this campaign. Try again when it has finished.';
   static #Avatar = Object.freeze({
     CharactersSegment: 'characters',
     Segment: 'avatar',
@@ -325,7 +325,6 @@ export class Router {
     }),
     Messages: Object.freeze({
       MethodNotAllowed: 'Method not allowed.',
-      NotAvailableForSolo: 'Not available for solo campaigns.',
       InvalidActiveParam: 'active must be 1, 0, true, or false.',
       InvalidPresenceParam: 'presence must be active, remote, or departed.',
       ConflictingNpcPresenceParams: 'Cannot filter encounter NPCs by both active and presence.',
@@ -346,13 +345,7 @@ export class Router {
       characterNotInCampaign(characterId) {
         return `Character does not belong to campaign: ${characterId}`;
       },
-      /**
-       * @param {string} campaignId
-       * @returns {string}
-       */
-      campaignNotFound(campaignId) {
-        return `Campaign not found: ${campaignId}`;
-      },
+      campaignNotFound: CampaignGate.campaignNotFoundMessage,
       /**
        * @param {string} slotName
        * @returns {string}
@@ -1190,11 +1183,9 @@ export class Router {
   #serverLog;
   #secretRedactor;
   #errorAnswer;
-  #exclusiveCampaignOps = new Set();
+  #campaignGate;
   #ruleDefaults = new RuleDefaults();
   #worldDefaults = new WorldDefaults();
-  #activeCampaignLlmCounts = new Map();
-  #deletingCampaigns = new Set();
 
   /**
    * @param {{config: object, store: object, client?: object | null, scribeService: object, pedantService: object, museService: object, bookPassService?: object | null, worldStateExtractorService?: object | null, worldStateMigrationService?: object | null, relationshipRestructureService?: object | null, brainRoundService: object, turnEngine: object, campaignGeneratorService?: object | null, sceneImageService?: object | null, syncService?: object | null, autoSync?: object | null, publicDir: string, csrfToken: string, port: number, rateLimiter?: RateLimiter, activeControllers?: Set<AbortController>, getSyncStatus?: (() => object) | null, modelCatalog: object, modelAvailability: object, serverLog?: object | null}} [options]
@@ -1476,6 +1467,7 @@ export class Router {
     }
     this.#brainRoundService = brainRoundService;
     this.#turnEngine = turnEngine;
+    this.#campaignGate = new CampaignGate({ store, turnEngine });
     this.#campaignGeneratorService = campaignGeneratorService;
     this.#sceneImageService = sceneImageService;
     this.#syncService = syncService;
@@ -2350,7 +2342,7 @@ export class Router {
           if (method === Router.#Solo.Method.Patch) {
             await this.#runWithAbortController(request, response, async (signal) => {
               const body = await Security.readJsonBody(request);
-              const existingCampaign = this.#requireCampaign(campaignId);
+              const existingCampaign = this.#campaignGate.requireCampaign(campaignId);
               if (Object.hasOwn(body, Router.#Solo.Field.CampaignType)) {
                 throw HttpError.create(
                   Router.#Solo.Status.BadRequest,
@@ -2363,7 +2355,7 @@ export class Router {
                 body[Router.#Solo.Field.EncounterConfig] !== undefined ||
                 body[Router.#Solo.Field.EncounterNpcPresence] !== undefined
               ) {
-                this.#requireIdleCampaign(campaignId);
+                this.#campaignGate.requireIdleCampaign(campaignId);
               }
               if (body.sceneState !== undefined) {
                 RequestChecks.assertSceneStateStyles(body.sceneState);
@@ -2491,25 +2483,25 @@ export class Router {
             return;
           }
           if (method === 'DELETE') {
-            this.#requireCampaign(campaignId);
-            this.#requireIdleCampaign(campaignId);
-            if ((this.#activeCampaignLlmCounts.get(campaignId) ?? Router.#Bookkeeping.Zero) > Router.#Bookkeeping.Zero) {
+            this.#campaignGate.requireCampaign(campaignId);
+            this.#campaignGate.requireIdleCampaign(campaignId);
+            if (this.#campaignGate.activeOperationCount(campaignId) > Router.#Bookkeeping.Zero) {
               throw HttpError.create(
                 Router.#Bookkeeping.StatusConflict,
                 `An LLM operation is currently active for campaign ${campaignId}.`,
               );
             }
-            const deleted = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
-              if ((this.#activeCampaignLlmCounts.get(campaignId) ?? Router.#Bookkeeping.Zero) > Router.#Bookkeeping.One) {
+            const deleted = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
+              if (this.#campaignGate.activeOperationCount(campaignId) > Router.#Bookkeeping.One) {
                 throw HttpError.create(
                   Router.#Bookkeeping.StatusConflict,
                   `An LLM operation is currently active for campaign ${campaignId}.`,
                 );
               }
-              this.#deletingCampaigns.add(campaignId);
+              this.#campaignGate.beginDelete(campaignId);
               try {
-                await this.#abortCampaignBookkeeping(campaignId, { clearStatus: true });
-                if ((this.#activeCampaignLlmCounts.get(campaignId) ?? Router.#Bookkeeping.Zero) > Router.#Bookkeeping.One) {
+                await this.#campaignGate.abortCampaignBookkeeping(campaignId, { clearStatus: true });
+                if (this.#campaignGate.activeOperationCount(campaignId) > Router.#Bookkeeping.One) {
                   throw HttpError.create(
                     Router.#Bookkeeping.StatusConflict,
                     `An LLM operation is currently active for campaign ${campaignId}.`,
@@ -2517,11 +2509,11 @@ export class Router {
                 }
                 return this.#store.deleteCampaign(campaignId);
               } finally {
-                this.#deletingCampaigns.delete(campaignId);
+                this.#campaignGate.endDelete(campaignId);
               }
             });
             if (!deleted) {
-              throw HttpError.create(Router.#Bookkeeping.StatusNotFound, `Campaign not found: ${campaignId}`);
+              throw HttpError.create(Router.#Bookkeeping.StatusNotFound, CampaignGate.campaignNotFoundMessage(campaignId));
             }
             Security.sendJson(response, Router.#Bookkeeping.StatusOk, { deleted: true });
             return;
@@ -2532,7 +2524,7 @@ export class Router {
 
         if (segments.length === 4 && segments[3] === 'characters') {
           if (method === 'GET') {
-            this.#requireCampaign(campaignId);
+            this.#campaignGate.requireCampaign(campaignId);
             let includeArchived = false;
             if (searchParams.has('includeArchived')) {
               const rawInclude = searchParams.get('includeArchived');
@@ -2572,7 +2564,7 @@ export class Router {
             return;
           }
           if (method === 'POST') {
-            this.#requireCampaign(campaignId);
+            this.#campaignGate.requireCampaign(campaignId);
             const body = await Security.readJsonBody(request);
             RequestChecks.assertAllowedKeys(
               body,
@@ -2605,10 +2597,10 @@ export class Router {
               storedOverride: null,
               body,
             });
-            this.#requireIdleCampaign(campaignId);
+            this.#campaignGate.requireIdleCampaign(campaignId);
 
-            const created = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
-              await this.#awaitCampaignBookkeeping(campaignId);
+            const created = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
+              await this.#campaignGate.awaitCampaignBookkeeping(campaignId);
               return this.#store.runTransaction(() => {
                 if (typeof body.name === 'string' && body.name.trim().length > 0) {
                   this.#store.assertUniqueCharacterName(campaignId, body.name);
@@ -2665,7 +2657,7 @@ export class Router {
             this.#requireEntryScope(campaignId, characterId, null);
             const body = await Security.readJsonBody(request);
             RequestChecks.assertAllowedKeys(body, Router.#Entry.CreateKeys, Router.#Entry.Label);
-            this.#requireIdleCampaign(campaignId);
+            this.#campaignGate.requireIdleCampaign(campaignId);
             Security.sendJson(
               response,
               201,
@@ -2691,7 +2683,7 @@ export class Router {
           this.#requireEntryScope(campaignId, segments[4], segments[6]);
           const body = await Security.readJsonBody(request);
           RequestChecks.assertAllowedKeys(body, Router.#Entry.EditKeys, Router.#Entry.Label);
-          this.#requireIdleCampaign(campaignId);
+          this.#campaignGate.requireIdleCampaign(campaignId);
           Security.sendJson(
             response,
             200,
@@ -2738,7 +2730,7 @@ export class Router {
           this.#requireEntryScope(campaignId, segments[4], segments[6]);
           const body = await Security.readJsonBody(request, { allowEmpty: true });
           RequestChecks.assertAllowedKeys(body, Router.#Entry.NoKeys, Router.#Entry.Label);
-          this.#requireIdleCampaign(campaignId);
+          this.#campaignGate.requireIdleCampaign(campaignId);
           let entry;
           if (segments[7] === Router.#Entry.Retire) {
             entry = this.#store.retireCardEntry(campaignId, segments[4], segments[6]);
@@ -2756,7 +2748,7 @@ export class Router {
             Security.sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
             return;
           }
-          this.#requireEnsembleCampaign(campaignId);
+          this.#campaignGate.requireEnsembleCampaign(campaignId);
           Security.sendJson(response, Router.#Brain.Status.Ok, this.#brainRoundService.status(campaignId));
           return;
         }
@@ -2766,7 +2758,7 @@ export class Router {
             Security.sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
             return;
           }
-          this.#requireEnsembleCampaign(campaignId);
+          this.#campaignGate.requireEnsembleCampaign(campaignId);
           const limit = RequestChecks.parseIntParam(searchParams.get(Router.#Entry.LimitRule.name), Router.#Entry.LimitRule);
           const after = RequestChecks.parseCursorParam(searchParams);
           Security.sendJson(
@@ -2788,7 +2780,7 @@ export class Router {
             Security.sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
             return;
           }
-          this.#requireEnsembleCampaign(campaignId);
+          this.#campaignGate.requireEnsembleCampaign(campaignId);
           const limit = RequestChecks.parseIntParam(searchParams.get(Router.#Entry.LimitRule.name), Router.#Entry.LimitRule);
           const after = RequestChecks.parseCursorParam(searchParams);
           Security.sendJson(
@@ -2804,7 +2796,7 @@ export class Router {
             Security.sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
             return;
           }
-          this.#requireEnsembleCampaign(campaignId);
+          this.#campaignGate.requireEnsembleCampaign(campaignId);
           const limit = RequestChecks.parseIntParam(searchParams.get(Router.#Entry.LimitRule.name), Router.#Entry.LimitRule);
           const after = RequestChecks.parseCursorParam(searchParams);
           Security.sendJson(
@@ -2825,15 +2817,15 @@ export class Router {
             Security.sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
             return;
           }
-          this.#requireEnsembleCampaign(campaignId);
+          this.#campaignGate.requireEnsembleCampaign(campaignId);
           const body = await Security.readJsonBody(request, { allowEmpty: true });
           RequestChecks.assertAllowedKeys(body, Router.#Brain.AcceptAllKeys, Router.#Brain.AcceptAllLabel);
           if (!this.#isDistinctIdList(body.proposalIds)) {
             throw HttpError.create(Router.#Brain.Status.BadRequest, Router.#Brain.Messages.ProposalIdsShape);
           }
-          this.#requireIdleCampaign(campaignId);
-          const acceptedAll = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
-            await this.#awaitCampaignBookkeeping(campaignId);
+          this.#campaignGate.requireIdleCampaign(campaignId);
+          const acceptedAll = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
+            await this.#campaignGate.awaitCampaignBookkeeping(campaignId);
             return this.#store.acceptAllBrainProposals(campaignId, { proposalIds: body.proposalIds });
           });
           Security.sendJson(response, Router.#Brain.Status.Ok, acceptedAll);
@@ -2851,7 +2843,7 @@ export class Router {
             Security.sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
             return;
           }
-          this.#requireEnsembleCampaign(campaignId);
+          this.#campaignGate.requireEnsembleCampaign(campaignId);
           const body = await Security.readJsonBody(request, { allowEmpty: true });
           RequestChecks.assertAllowedKeys(body, Router.#Brain.AcceptKeys, Router.#Brain.AcceptLabel);
           if (body.text !== undefined && typeof body.text !== Router.#WorldState.StringType) {
@@ -2863,9 +2855,9 @@ export class Router {
           if (body.temperature !== undefined && typeof body.temperature !== Router.#WorldState.StringType) {
             throw HttpError.create(Router.#Brain.Status.BadRequest, Router.#Brain.Messages.TemperatureType);
           }
-          this.#requireIdleCampaign(campaignId);
-          const accepted = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
-            await this.#awaitCampaignBookkeeping(campaignId);
+          this.#campaignGate.requireIdleCampaign(campaignId);
+          const accepted = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
+            await this.#campaignGate.awaitCampaignBookkeeping(campaignId);
             return RequestChecks.requireFound(this.#store.acceptBrainProposal(
               campaignId,
               segments[5],
@@ -2891,12 +2883,12 @@ export class Router {
             Security.sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
             return;
           }
-          this.#requireEnsembleCampaign(campaignId);
+          this.#campaignGate.requireEnsembleCampaign(campaignId);
           const body = await Security.readJsonBody(request, { allowEmpty: true });
           RequestChecks.assertAllowedKeys(body, Router.#Brain.NoKeys, Router.#Brain.DropLabel);
-          this.#requireIdleCampaign(campaignId);
-          const dropped = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
-            await this.#awaitCampaignBookkeeping(campaignId);
+          this.#campaignGate.requireIdleCampaign(campaignId);
+          const dropped = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
+            await this.#campaignGate.awaitCampaignBookkeeping(campaignId);
             return RequestChecks.requireFound(this.#store.dropBrainProposal(campaignId, segments[5]));
           });
           Security.sendJson(response, Router.#Brain.Status.Ok, dropped);
@@ -2908,7 +2900,7 @@ export class Router {
             Security.sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
             return;
           }
-          this.#requireEnsembleCampaign(campaignId);
+          this.#campaignGate.requireEnsembleCampaign(campaignId);
           const limit = RequestChecks.parseIntParam(searchParams.get(Router.#Entry.LimitRule.name), Router.#Entry.LimitRule);
           const after = RequestChecks.parseCursorParam(searchParams);
           Security.sendJson(
@@ -2924,7 +2916,7 @@ export class Router {
             Security.sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
             return;
           }
-          this.#requireEnsembleCampaign(campaignId);
+          this.#campaignGate.requireEnsembleCampaign(campaignId);
           const body = await Security.readJsonBody(request, { allowEmpty: true });
           RequestChecks.assertAllowedKeys(body, Router.#Brain.RoundKeys, Router.#Brain.RoundLabel);
           const hasCharacterIds = body.characterIds !== undefined;
@@ -2934,9 +2926,9 @@ export class Router {
           const characterIds = hasCharacterIds ? body.characterIds : null;
           this.#brainRoundService.plan({ campaignId, characterIds });
 
-          await this.#withCampaignLock(campaignId, { exclusive: false }, async () => {
+          await this.#campaignGate.withCampaignLock(campaignId, { exclusive: false }, async () => {
             await this.#runSseStream(request, response, async (signal, emit) => {
-              await this.#awaitCampaignBookkeeping(campaignId, { signal });
+              await this.#campaignGate.awaitCampaignBookkeeping(campaignId, { signal });
               return await this.#brainRoundService.run({
                 campaignId,
                 characterIds,
@@ -2958,7 +2950,7 @@ export class Router {
         ) {
           const characterId = segments[Router.#Avatar.CharacterIdIndex];
           if (method === Router.#Avatar.MethodGet) {
-            this.#requireCampaign(campaignId);
+            this.#campaignGate.requireCampaign(campaignId);
             const character = this.#store.getCharacter(campaignId, characterId);
             if (character === null) {
               throw HttpError.create(
@@ -2981,7 +2973,7 @@ export class Router {
             return;
           }
           if (method === Router.#Avatar.MethodPut) {
-            this.#requireCampaign(campaignId);
+            this.#campaignGate.requireCampaign(campaignId);
             const existingCharacter = this.#store.getCharacter(campaignId, characterId);
             if (existingCharacter === null) {
               throw HttpError.create(
@@ -3001,7 +2993,7 @@ export class Router {
             return;
           }
           if (method === Router.#Avatar.MethodDelete) {
-            this.#requireCampaign(campaignId);
+            this.#campaignGate.requireCampaign(campaignId);
             const updatedCharacter = this.#store.deleteCharacterAvatar(campaignId, characterId);
             if (updatedCharacter === null) {
               throw HttpError.create(
@@ -3031,7 +3023,7 @@ export class Router {
             });
             return;
           }
-          const campaign = this.#requireCampaign(campaignId);
+          const campaign = this.#campaignGate.requireCampaign(campaignId);
           const characterId = segments[Router.#Avatar.CharacterIdIndex];
           const character = this.#store.getCharacter(campaignId, characterId);
           if (character === null) {
@@ -3060,7 +3052,7 @@ export class Router {
             return;
           }
           const characterId = segments[Router.#Library.CharacterIdIndex];
-          this.#requireCampaign(campaignId);
+          this.#campaignGate.requireCampaign(campaignId);
           const character = this.#store.getCharacter(campaignId, characterId);
           if (character === null) {
             throw HttpError.create(
@@ -3093,7 +3085,7 @@ export class Router {
             this.#sendMethodNotAllowed(response);
             return;
           }
-          this.#requireCampaign(campaignId);
+          this.#campaignGate.requireCampaign(campaignId);
           const body = await Security.readJsonBody(request);
           RequestChecks.assertAllowedKeys(
             body,
@@ -3114,7 +3106,7 @@ export class Router {
         if (segments.length === 5 && segments[3] === 'characters' && segments[4].length > 0) {
           const characterId = segments[4];
           if (method === 'GET') {
-            this.#requireCampaign(campaignId);
+            this.#campaignGate.requireCampaign(campaignId);
             const character = this.#store.getCharacter(campaignId, characterId);
             if (character === null) {
               throw HttpError.create(404, `Character not found: ${characterId}`);
@@ -3123,7 +3115,7 @@ export class Router {
             return;
           }
           if (method === 'PATCH') {
-            this.#requireCampaign(campaignId);
+            this.#campaignGate.requireCampaign(campaignId);
             const existingCharacter = this.#store.getCharacter(campaignId, characterId);
             if (existingCharacter === null) {
               throw HttpError.create(404, `Character not found: ${characterId}`);
@@ -3162,10 +3154,10 @@ export class Router {
               storedOverride: existingCharacter.modelOverride,
               body,
             });
-            this.#requireIdleCampaign(campaignId);
+            this.#campaignGate.requireIdleCampaign(campaignId);
 
-            const updated = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
-              await this.#awaitCampaignBookkeeping(campaignId);
+            const updated = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
+              await this.#campaignGate.awaitCampaignBookkeeping(campaignId);
               return this.#store.runTransaction(() => {
                 const freshExisting = this.#store.getCharacter(campaignId, characterId);
                 if (freshExisting === null) {
@@ -3258,14 +3250,14 @@ export class Router {
             return;
           }
           if (method === 'DELETE') {
-            this.#requireCampaign(campaignId);
+            this.#campaignGate.requireCampaign(campaignId);
             const existingCharacter = this.#store.getCharacter(campaignId, characterId);
             if (existingCharacter === null) {
               throw HttpError.create(404, `Character not found: ${characterId}`);
             }
-            this.#requireIdleCampaign(campaignId);
-            const deleted = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
-              await this.#awaitCampaignBookkeeping(campaignId);
+            this.#campaignGate.requireIdleCampaign(campaignId);
+            const deleted = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
+              await this.#campaignGate.awaitCampaignBookkeeping(campaignId);
               return this.#store.runTransaction(() => {
                 const freshExisting = this.#store.getCharacter(campaignId, characterId);
                 if (freshExisting === null) {
@@ -3304,12 +3296,12 @@ export class Router {
             });
             return;
           }
-          this.#requireCampaign(campaignId);
+          this.#campaignGate.requireCampaign(campaignId);
           this.#requireSceneImageGenerationReady();
           const body = await Security.readJsonBody(request, { allowEmpty: true });
           RequestChecks.assertAllowedKeys(body, Router.#SceneImages.DraftKeys, Router.#SceneImages.Label.Draft);
           try {
-            const drafted = await this.#withCampaignLock(campaignId, { exclusive: false }, async () => {
+            const drafted = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: false }, async () => {
               return await this.#runWithAbortController(request, response, async (signal) => {
                 return await this.#sceneImageService.draftPrompt({
                   campaignId,
@@ -3344,12 +3336,12 @@ export class Router {
             });
             return;
           }
-          this.#requireCampaign(campaignId);
+          this.#campaignGate.requireCampaign(campaignId);
           this.#requireSceneImageGenerationReady();
           const body = await Security.readJsonBody(request);
           RequestChecks.assertAllowedKeys(body, Router.#SceneImages.RenderKeys, Router.#SceneImages.Label.Render);
           try {
-            const rendered = await this.#withCampaignLock(campaignId, { exclusive: false }, async () => {
+            const rendered = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: false }, async () => {
               return await this.#runWithAbortController(request, response, async (signal) => {
                 return await this.#sceneImageService.renderImage({
                   campaignId,
@@ -3407,8 +3399,8 @@ export class Router {
               searchParams.get(Router.#SceneImages.Param.SceneNumber),
               Router.#SceneImages.SceneNumberRule,
             );
-            const page = await this.#withCampaignLock(campaignId, { exclusive: false }, async () => {
-              this.#requireCampaign(campaignId);
+            const page = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: false }, async () => {
+              this.#campaignGate.requireCampaign(campaignId);
               return this.#store.listSceneImages(campaignId, { limit, beforeId, sceneNumber });
             });
             Security.sendJson(response, Router.#SceneImages.Status.Ok, page);
@@ -3423,8 +3415,8 @@ export class Router {
               SqliteStore.Settings.SceneImageCreateKeys,
               Router.#SceneImages.Label.Create,
             );
-            const sceneImage = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
-              this.#requireCampaign(campaignId);
+            const sceneImage = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
+              this.#campaignGate.requireCampaign(campaignId);
               return this.#store.createSceneImage(campaignId, body);
             });
             Security.sendJson(response, Router.#SceneImages.Status.Created, { sceneImage });
@@ -3451,8 +3443,8 @@ export class Router {
               SqliteStore.Settings.SceneImageUpdateKeys,
               Router.#SceneImages.Label.Update,
             );
-            const updatedSceneImage = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
-              this.#requireCampaign(campaignId);
+            const updatedSceneImage = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
+              this.#campaignGate.requireCampaign(campaignId);
               return this.#store.updateSceneImage(campaignId, imageId, body);
             });
             if (updatedSceneImage === null) {
@@ -3465,8 +3457,8 @@ export class Router {
             return;
           }
           if (method === Router.#Avatar.MethodDelete) {
-            const deleted = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
-              this.#requireCampaign(campaignId);
+            const deleted = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
+              this.#campaignGate.requireCampaign(campaignId);
               return this.#store.deleteSceneImage(campaignId, imageId);
             });
             if (!deleted) {
@@ -3497,8 +3489,8 @@ export class Router {
             return;
           }
           const imageId = segments[Router.#SceneImages.ItemIdIndex];
-          const imageFile = await this.#withCampaignLock(campaignId, { exclusive: false }, async () => {
-            this.#requireCampaign(campaignId);
+          const imageFile = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: false }, async () => {
+            this.#campaignGate.requireCampaign(campaignId);
             return this.#store.getSceneImageFile(campaignId, imageId);
           });
           if (imageFile === null) {
@@ -3526,7 +3518,7 @@ export class Router {
             });
             return;
           }
-          this.#requireCampaign(campaignId);
+          this.#campaignGate.requireCampaign(campaignId);
           const status = typeof this.#turnEngine.getBookkeepingStatus === Router.#Bookkeeping.FunctionType
             ? this.#turnEngine.getBookkeepingStatus(campaignId)
             : Router.#Bookkeeping.DefaultIdleStatus;
@@ -3543,7 +3535,7 @@ export class Router {
 
         if (segments.length === 4 && segments[3] === 'turns') {
           if (method === 'GET') {
-            this.#requireCampaign(campaignId);
+            this.#campaignGate.requireCampaign(campaignId);
             const limit = RequestChecks.parseIntParam(searchParams.get('limit'), {
               name: 'limit',
               min: 1,
@@ -3560,7 +3552,7 @@ export class Router {
             return;
           }
           if (method === Router.#Turn.MethodPost) {
-            const campaign = this.#requireCampaign(campaignId);
+            const campaign = this.#campaignGate.requireCampaign(campaignId);
             const body = await Security.readJsonBody(request);
             if (Object.hasOwn(body, Router.#Turn.NarrationKey)) {
               throw HttpError.create(400, Router.#Turn.NarrationRemovedMessage);
@@ -3606,9 +3598,9 @@ export class Router {
 
             const profile = CampaignTypeProfile.for(campaign.campaignType);
             this.#assertModelsAvailable(campaignId, this.#turnAvailabilityOptions(campaignId, profile));
-            this.#requireIdleCampaign(campaignId);
+            this.#campaignGate.requireIdleCampaign(campaignId);
 
-            await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+            await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
               await this.#runSseStream(request, response, async (signal, emit) => {
                 return await this.#turnEngine.runTurn({
                   campaignId,
@@ -3637,7 +3629,7 @@ export class Router {
             Security.sendJson(response, 405, { error: Router.#Turn.MethodNotAllowed });
             return;
           }
-          const campaign = this.#requireCampaign(campaignId);
+          const campaign = this.#campaignGate.requireCampaign(campaignId);
           const body = await Security.readJsonBody(request);
           RequestChecks.assertAllowedKeys(body, Router.#Turn.PreviewKeys, Router.#Turn.PreviewLabel);
           if (typeof body.text !== 'string') {
@@ -3663,11 +3655,11 @@ export class Router {
             });
             return;
           }
-          this.#requireCampaign(campaignId);
+          this.#campaignGate.requireCampaign(campaignId);
           const body = await Security.readJsonBody(request);
           RequestChecks.assertAllowedKeys(body, flashbackConfig.StartKeys, flashbackConfig.StartLabel);
-          this.#requireIdleCampaign(campaignId);
-          const started = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+          this.#campaignGate.requireIdleCampaign(campaignId);
+          const started = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
             return await this.#runWithAbortController(request, response, async (signal) => {
               return await this.#turnEngine.startFlashback({
                 campaignId,
@@ -3697,11 +3689,11 @@ export class Router {
             });
             return;
           }
-          this.#requireCampaign(campaignId);
+          this.#campaignGate.requireCampaign(campaignId);
           const body = await Security.readJsonBody(request, { allowEmpty: true });
           RequestChecks.assertAllowedKeys(body, flashbackConfig.EndKeys, flashbackConfig.EndLabel);
-          this.#requireIdleCampaign(campaignId);
-          const ended = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+          this.#campaignGate.requireIdleCampaign(campaignId);
+          const ended = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
             return await this.#runWithAbortController(request, response, async (signal) => {
               return await this.#turnEngine.endFlashback({
                 campaignId,
@@ -3718,7 +3710,7 @@ export class Router {
             Security.sendJson(response, Router.#Turn.StatusMethodNotAllowed, { error: Router.#Turn.MethodNotAllowed });
             return;
           }
-          const campaign = this.#requireCampaign(campaignId);
+          const campaign = this.#campaignGate.requireCampaign(campaignId);
           await Security.readJsonBody(request, { allowEmpty: true });
           const latestRegenerable = this.#store.getLatestRegenerableTurn(campaignId);
           if (latestRegenerable === null) {
@@ -3727,9 +3719,9 @@ export class Router {
           this.#assertNotFlashbackExitTurn(latestRegenerable);
           const profile = CampaignTypeProfile.for(campaign.campaignType);
           this.#assertModelsAvailable(campaignId, this.#turnAvailabilityOptions(campaignId, profile));
-          this.#requireIdleCampaign(campaignId);
+          this.#campaignGate.requireIdleCampaign(campaignId);
 
-          await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+          await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
             await this.#runSseStream(request, response, async (signal, emit) => {
               return await this.#turnEngine.regenerateLastTurn({
                 campaignId,
@@ -3746,7 +3738,7 @@ export class Router {
             Security.sendJson(response, Router.#Turn.StatusMethodNotAllowed, { error: Router.#Turn.MethodNotAllowed });
             return;
           }
-          this.#requireCampaign(campaignId);
+          this.#campaignGate.requireCampaign(campaignId);
           await Security.readJsonBody(request, { allowEmpty: true });
           const latestRegenerable = this.#store.getLatestRegenerableTurn(campaignId);
           if (latestRegenerable === null) {
@@ -3812,9 +3804,9 @@ export class Router {
           if (blockingMessage !== null) {
             throw HttpError.create(Router.#Turn.StatusConflict, blockingMessage);
           }
-          this.#requireIdleCampaign(campaignId);
+          this.#campaignGate.requireIdleCampaign(campaignId);
 
-          await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+          await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
             await this.#runSseStream(request, response, async (signal, emit) => {
               return await this.#turnEngine.regenerateBeat({
                 campaignId,
@@ -3832,14 +3824,14 @@ export class Router {
             Security.sendJson(response, 405, { error: 'Method not allowed.' });
             return;
           }
-          this.#requireCampaign(campaignId);
+          this.#campaignGate.requireCampaign(campaignId);
           const latestRegenerable = this.#store.getLatestRegenerableTurn(campaignId);
           if (latestRegenerable === null) {
             throw HttpError.create(404, 'No latest turn pair available to delete.');
           }
-          this.#requireIdleCampaign(campaignId);
-          const deleted = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
-            await this.#abortCampaignBookkeeping(campaignId);
+          this.#campaignGate.requireIdleCampaign(campaignId);
+          const deleted = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
+            await this.#campaignGate.abortCampaignBookkeeping(campaignId);
             return this.#turnEngine.deleteLastTurnPair({ campaignId });
           });
           Security.sendJson(response, 200, deleted);
@@ -3852,7 +3844,7 @@ export class Router {
             Security.sendJson(response, 405, { error: 'Method not allowed.' });
             return;
           }
-          this.#requireCampaign(campaignId);
+          this.#campaignGate.requireCampaign(campaignId);
           const existingTurn = this.#store.getTurn(campaignId, turnId);
           if (existingTurn === null) {
             throw HttpError.create(404, `Turn not found: ${turnId}`);
@@ -3865,9 +3857,9 @@ export class Router {
           if (body.beatId !== undefined && body.beatId !== null && (typeof body.beatId !== 'string' || body.beatId.trim().length === 0)) {
             throw HttpError.create(400, 'beatId must be null or a non-empty string.');
           }
-          this.#requireIdleCampaign(campaignId);
-          const editResult = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
-            await this.#abortCampaignBookkeeping(campaignId);
+          this.#campaignGate.requireIdleCampaign(campaignId);
+          const editResult = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
+            await this.#campaignGate.abortCampaignBookkeeping(campaignId);
             return this.#turnEngine.editTurn({
               campaignId,
               turnId,
@@ -3884,7 +3876,7 @@ export class Router {
             Security.sendJson(response, 405, { error: 'Method not allowed.' });
             return;
           }
-          const campaign = this.#requireEnsembleCampaign(campaignId);
+          const campaign = this.#campaignGate.requireEnsembleCampaign(campaignId);
           let section = 'subjects';
           if (searchParams.has('section')) {
             const requestedSection = searchParams.get('section');
@@ -4086,14 +4078,14 @@ export class Router {
             Security.sendJson(response, 405, { error: 'Method not allowed.' });
             return;
           }
-          this.#requireEnsembleCampaign(campaignId);
+          this.#campaignGate.requireEnsembleCampaign(campaignId);
           await Security.readJsonBody(request, { allowEmpty: true });
           this.#assertModelsAvailable(campaignId);
-          this.#requireIdleCampaign(campaignId);
+          this.#campaignGate.requireIdleCampaign(campaignId);
 
-          const memoryResult = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+          const memoryResult = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
             return await this.#runWithAbortController(request, response, async (signal) => {
-              await this.#awaitCampaignBookkeeping(campaignId, { signal });
+              await this.#campaignGate.awaitCampaignBookkeeping(campaignId, { signal });
               const scribeResult = await this.#scribeService.updateMemory({ campaignId, signal });
               let worldStateApplied = Router.#WorldState.Zero;
               const warnings = [];
@@ -4157,7 +4149,7 @@ export class Router {
             });
             return;
           }
-          const campaign = this.#requireEnsembleCampaign(campaignId);
+          const campaign = this.#campaignGate.requireEnsembleCampaign(campaignId);
           const body = await Security.readJsonBody(request, { allowEmpty: true });
           RequestChecks.assertAllowedKeys(body, Router.#BookPass.AllowedKeys, Router.#BookPass.Label);
           if (
@@ -4175,12 +4167,12 @@ export class Router {
               Router.#BookPass.Messages.Unavailable,
             );
           }
-          this.#requireIdleCampaign(campaignId);
+          this.#campaignGate.requireIdleCampaign(campaignId);
           if (
             typeof this.#store.getRunningBrainRound === Router.#Logging.TypeNames.Function &&
             this.#store.getRunningBrainRound(campaignId) !== null
           ) {
-            throw HttpError.create(Router.#BookPass.StatusConflict, Router.#CampaignBusyMessage);
+            throw HttpError.create(Router.#BookPass.StatusConflict, CampaignGate.BusyMessage);
           }
 
           const collectedTurns = [];
@@ -4290,15 +4282,15 @@ export class Router {
             : [slotNames.BookPass];
           this.#assertModelsAvailable(campaignId, { slots: requiredSlots, includeOverrides: false });
 
-          const summary = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+          const summary = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
             if (
               typeof this.#store.getRunningBrainRound === Router.#Logging.TypeNames.Function &&
               this.#store.getRunningBrainRound(campaignId) !== null
             ) {
-              throw HttpError.create(Router.#BookPass.StatusConflict, Router.#CampaignBusyMessage);
+              throw HttpError.create(Router.#BookPass.StatusConflict, CampaignGate.BusyMessage);
             }
             return await this.#runWithAbortController(request, response, async (signal) => {
-              await this.#awaitCampaignBookkeeping(campaignId, { signal });
+              await this.#campaignGate.awaitCampaignBookkeeping(campaignId, { signal });
               if (hasUnreadUpToScene()) {
                 await this.#scribeService.updateMemory({ campaignId, upToSeq: sceneMaxSeq, signal });
               }
@@ -4395,7 +4387,7 @@ export class Router {
             Security.sendJson(response, 405, { error: 'Method not allowed.' });
             return;
           }
-          this.#requireEnsembleCampaign(campaignId);
+          this.#campaignGate.requireEnsembleCampaign(campaignId);
           const body = await Security.readJsonBody(request);
           if (body.action !== 'preview' && body.action !== 'commit') {
             throw HttpError.create(400, 'tell action must be "preview" or "commit".');
@@ -4412,12 +4404,12 @@ export class Router {
             }
           }
           this.#assertModelsAvailable(campaignId);
-          this.#requireIdleCampaign(campaignId);
+          this.#campaignGate.requireIdleCampaign(campaignId);
 
           if (body.action === 'preview') {
-            const preview = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+            const preview = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
               return await this.#runWithAbortController(request, response, async (signal) => {
-                await this.#awaitCampaignBookkeeping(campaignId, { signal });
+                await this.#campaignGate.awaitCampaignBookkeeping(campaignId, { signal });
                 return await this.#scribeService.tellPreview({
                   campaignId,
                   instruction: body.instruction,
@@ -4430,8 +4422,8 @@ export class Router {
           }
 
           try {
-            const committed = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
-              await this.#awaitCampaignBookkeeping(campaignId);
+            const committed = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
+              await this.#campaignGate.awaitCampaignBookkeeping(campaignId);
               return this.#scribeService.tellCommit({
                 campaignId,
                 operations: body.operations,
@@ -4475,7 +4467,7 @@ export class Router {
             });
             return;
           }
-          this.#requireEnsembleCampaign(campaignId);
+          this.#campaignGate.requireEnsembleCampaign(campaignId);
           const body = await Security.readJsonBody(request);
           RequestChecks.assertAllowedKeys(body, concealConfig.AllowedKeys, concealConfig.Label);
           if (
@@ -4495,18 +4487,18 @@ export class Router {
           ) {
             throw HttpError.create(concealConfig.StatusBadRequest, concealConfig.Messages.InvalidKnowers);
           }
-          this.#requireIdleCampaign(campaignId);
+          this.#campaignGate.requireIdleCampaign(campaignId);
           if (
             typeof this.#turnEngine.getBookkeepingStatus === Router.#Bookkeeping.FunctionType &&
             this.#turnEngine.getBookkeepingStatus(campaignId)?.pending === true
           ) {
-            throw HttpError.create(concealConfig.StatusConflict, Router.#CampaignBusyMessage);
+            throw HttpError.create(concealConfig.StatusConflict, CampaignGate.BusyMessage);
           }
           const trimmedFactId = body.factId.trim();
           const trimmedKnowers = body.knowerSubjectIds.map((knowerId) => knowerId.trim());
           try {
-            const concealed = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
-              await this.#awaitCampaignBookkeeping(campaignId);
+            const concealed = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
+              await this.#campaignGate.awaitCampaignBookkeeping(campaignId);
               return this.#scribeService.concealFact({
                 campaignId,
                 factId: trimmedFactId,
@@ -4552,7 +4544,7 @@ export class Router {
             Security.sendJson(response, 405, { error: 'Method not allowed.' });
             return;
           }
-          const campaign = this.#requireCampaign(campaignId);
+          const campaign = this.#campaignGate.requireCampaign(campaignId);
           const body = await Security.readJsonBody(request, { allowEmpty: true });
           RequestChecks.assertAllowedKeys(body, ['excludeThreadIds'], 'muse');
           const excludeThreadIds = body.excludeThreadIds === undefined ? [] : body.excludeThreadIds;
@@ -4569,10 +4561,10 @@ export class Router {
           }
           this.#assertModelsAvailable(campaignId, Router.#Muse.AvailabilityOptions);
 
-          const suggestion = await this.#withCampaignLock(campaignId, { exclusive: false }, async () => {
+          const suggestion = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: false }, async () => {
             return await this.#runWithAbortController(request, response, async (signal) => {
               if (campaign.campaignType !== CampaignType.Solo) {
-                await this.#awaitCampaignBookkeeping(campaignId, { signal });
+                await this.#campaignGate.awaitCampaignBookkeeping(campaignId, { signal });
               }
               return await this.#museService.suggestDevelopment({
                 campaignId,
@@ -4594,7 +4586,7 @@ export class Router {
             Security.sendJson(response, Router.#Muse.StatusMethodNotAllowed, { error: Router.#Muse.MethodNotAllowed });
             return;
           }
-          const campaign = this.#requireCampaign(campaignId);
+          const campaign = this.#campaignGate.requireCampaign(campaignId);
           const body = await Security.readJsonBody(request, { allowEmpty: true });
           RequestChecks.assertAllowedKeys(body, Router.#Muse.RepliesKeys, Router.#Muse.RepliesLabel);
           const flashbackDraft = body.flashbackDraft === undefined ? null : body.flashbackDraft;
@@ -4627,10 +4619,10 @@ export class Router {
           }
           this.#assertModelsAvailable(campaignId, Router.#Muse.AvailabilityOptions);
 
-          const result = await this.#withCampaignLock(campaignId, { exclusive: false }, async () => {
+          const result = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: false }, async () => {
             return await this.#runWithAbortController(request, response, async (signal) => {
               if (campaign.campaignType !== CampaignType.Solo) {
-                await this.#awaitCampaignBookkeeping(campaignId, { signal });
+                await this.#campaignGate.awaitCampaignBookkeeping(campaignId, { signal });
               }
               return await this.#museService.suggestPlayerReplies({
                 campaignId,
@@ -4648,7 +4640,7 @@ export class Router {
             Security.sendJson(response, 405, { error: 'Method not allowed.' });
             return;
           }
-          this.#requireEnsembleCampaign(campaignId);
+          this.#campaignGate.requireEnsembleCampaign(campaignId);
           let status = null;
           if (searchParams.has('status')) {
             const requestedStatus = searchParams.get('status');
@@ -4677,16 +4669,16 @@ export class Router {
             });
             return;
           }
-          this.#requireEnsembleCampaign(campaignId);
+          this.#campaignGate.requireEnsembleCampaign(campaignId);
           const body = await Security.readJsonBody(request, { allowEmpty: true });
           RequestChecks.assertAllowedKeys(
             body,
             Router.#Findings.NoAllowedKeys,
             Router.#Findings.DismissAllOperation,
           );
-          this.#requireIdleCampaign(campaignId);
-          const result = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
-            await this.#awaitCampaignBookkeeping(campaignId);
+          this.#campaignGate.requireIdleCampaign(campaignId);
+          const result = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
+            await this.#campaignGate.awaitCampaignBookkeeping(campaignId);
             return this.#pedantService.dismissAllOpenFindings(campaignId);
           });
           Security.sendJson(response, Router.#Findings.StatusOk, result);
@@ -4698,7 +4690,7 @@ export class Router {
             Security.sendJson(response, 405, { error: 'Method not allowed.' });
             return;
           }
-          this.#requireEnsembleCampaign(campaignId);
+          this.#campaignGate.requireEnsembleCampaign(campaignId);
           const findingId = segments[4];
           const body = await Security.readJsonBody(request);
           RequestChecks.assertAllowedKeys(body, ['action', 'replacementText'], 'resolveFinding');
@@ -4716,11 +4708,11 @@ export class Router {
           ) {
             throw HttpError.create(400, 'replacementText must be null or a string.');
           }
-          this.#requireIdleCampaign(campaignId);
+          this.#campaignGate.requireIdleCampaign(campaignId);
 
           try {
-            const resolvedFinding = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
-              await this.#awaitCampaignBookkeeping(campaignId);
+            const resolvedFinding = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
+              await this.#campaignGate.awaitCampaignBookkeeping(campaignId);
               return this.#pedantService.resolveFinding({
                 campaignId,
                 findingId,
@@ -4749,7 +4741,7 @@ export class Router {
             this.#sendMethodNotAllowed(response);
             return;
           }
-          this.#requireCampaign(campaignId);
+          this.#campaignGate.requireCampaign(campaignId);
           Security.sendJson(response, Router.#Solo.Status.Ok, {
             groups: RuleGroups.group(this.#store.listCampaignRules(campaignId)),
             sceneStyles: this.#store.getCampaignSceneStyles(campaignId),
@@ -4760,7 +4752,7 @@ export class Router {
 
         if (segments.length === 4 && segments[3] === Router.#Solo.Segment.Glossary) {
           if (method === Router.#Solo.Method.Get) {
-            this.#requireCampaign(campaignId);
+            this.#campaignGate.requireCampaign(campaignId);
             const limit = RequestChecks.parseIntParam(searchParams.get(Router.#Entry.LimitRule.name), Router.#Entry.LimitRule);
             const after = RequestChecks.parseCursorParam(searchParams);
             const rawQuery = searchParams.has(Router.#Solo.Param.Query)
@@ -4793,7 +4785,7 @@ export class Router {
             return;
           }
           if (method === Router.#Solo.Method.Post) {
-            this.#requireCampaign(campaignId);
+            this.#campaignGate.requireCampaign(campaignId);
             const body = await Security.readJsonBody(request);
             RequestChecks.assertAllowedKeys(
               body,
@@ -4818,7 +4810,7 @@ export class Router {
         ) {
           const entryId = segments[4];
           if (method === Router.#Solo.Method.Patch) {
-            this.#requireCampaign(campaignId);
+            this.#campaignGate.requireCampaign(campaignId);
             const body = await Security.readJsonBody(request);
             RequestChecks.assertAllowedKeys(
               body,
@@ -4833,7 +4825,7 @@ export class Router {
             return;
           }
           if (method === Router.#Solo.Method.Delete) {
-            this.#requireCampaign(campaignId);
+            this.#campaignGate.requireCampaign(campaignId);
             const deleted = this.#store.deleteGlossaryEntry(campaignId, entryId);
             if (!deleted) {
               throw HttpError.create(Router.#Solo.Status.NotFound, RequestChecks.NotFoundMessage);
@@ -4847,7 +4839,7 @@ export class Router {
 
         if (segments.length === 4 && segments[3] === Router.#Solo.Segment.Hooks) {
           if (method === Router.#Solo.Method.Get) {
-            this.#requireCampaign(campaignId);
+            this.#campaignGate.requireCampaign(campaignId);
             Security.sendJson(
               response,
               Router.#Solo.Status.Ok,
@@ -4856,14 +4848,14 @@ export class Router {
             return;
           }
           if (method === Router.#Solo.Method.Post) {
-            this.#requireCampaign(campaignId);
+            this.#campaignGate.requireCampaign(campaignId);
             const body = await Security.readJsonBody(request);
             RequestChecks.assertAllowedKeys(
               body,
               SqliteStore.Settings.HookCreateKeys,
               Router.#Solo.Label.Hook,
             );
-            this.#requireIdleCampaign(campaignId);
+            this.#campaignGate.requireIdleCampaign(campaignId);
             Security.sendJson(
               response,
               Router.#Solo.Status.Created,
@@ -4882,14 +4874,14 @@ export class Router {
         ) {
           const hookId = segments[4];
           if (method === Router.#Solo.Method.Patch) {
-            this.#requireCampaign(campaignId);
+            this.#campaignGate.requireCampaign(campaignId);
             const body = await Security.readJsonBody(request);
             RequestChecks.assertAllowedKeys(
               body,
               SqliteStore.Settings.HookUpdateKeys,
               Router.#Solo.Label.Hook,
             );
-            this.#requireIdleCampaign(campaignId);
+            this.#campaignGate.requireIdleCampaign(campaignId);
             Security.sendJson(
               response,
               Router.#Solo.Status.Ok,
@@ -4898,8 +4890,8 @@ export class Router {
             return;
           }
           if (method === Router.#Solo.Method.Delete) {
-            this.#requireCampaign(campaignId);
-            this.#requireIdleCampaign(campaignId);
+            this.#campaignGate.requireCampaign(campaignId);
+            this.#campaignGate.requireIdleCampaign(campaignId);
             const deleted = this.#store.deleteCampaignHook(campaignId, hookId);
             if (!deleted) {
               throw HttpError.create(Router.#Solo.Status.NotFound, RequestChecks.NotFoundMessage);
@@ -4913,7 +4905,7 @@ export class Router {
 
         if (segments.length === 4 && segments[3] === Router.#Solo.Segment.EncounterNpcs) {
           if (method === Router.#Solo.Method.Get) {
-            this.#requireCampaign(campaignId);
+            this.#campaignGate.requireCampaign(campaignId);
             let active = null;
             if (searchParams.has(Router.#Solo.Param.Active)) {
               const rawActive = searchParams.get(Router.#Solo.Param.Active);
@@ -4955,14 +4947,14 @@ export class Router {
             return;
           }
           if (method === Router.#Solo.Method.Post) {
-            this.#requireCampaign(campaignId);
+            this.#campaignGate.requireCampaign(campaignId);
             const body = await Security.readJsonBody(request);
             RequestChecks.assertAllowedKeys(
               body,
               SqliteStore.Settings.NpcCreateKeys,
               Router.#Solo.Label.EncounterNpc,
             );
-            this.#requireIdleCampaign(campaignId);
+            this.#campaignGate.requireIdleCampaign(campaignId);
             Security.sendJson(
               response,
               Router.#Solo.Status.Created,
@@ -4981,14 +4973,14 @@ export class Router {
         ) {
           const npcId = segments[4];
           if (method === Router.#Solo.Method.Patch) {
-            this.#requireCampaign(campaignId);
+            this.#campaignGate.requireCampaign(campaignId);
             const body = await Security.readJsonBody(request);
             RequestChecks.assertAllowedKeys(
               body,
               SqliteStore.Settings.NpcUpdateKeys,
               Router.#Solo.Label.EncounterNpc,
             );
-            this.#requireIdleCampaign(campaignId);
+            this.#campaignGate.requireIdleCampaign(campaignId);
             Security.sendJson(
               response,
               Router.#Solo.Status.Ok,
@@ -4997,8 +4989,8 @@ export class Router {
             return;
           }
           if (method === Router.#Solo.Method.Delete) {
-            this.#requireCampaign(campaignId);
-            this.#requireIdleCampaign(campaignId);
+            this.#campaignGate.requireCampaign(campaignId);
+            this.#campaignGate.requireIdleCampaign(campaignId);
             const deleted = this.#store.deleteEncounterNpc(campaignId, npcId);
             if (!deleted) {
               throw HttpError.create(Router.#Solo.Status.NotFound, RequestChecks.NotFoundMessage);
@@ -5016,7 +5008,7 @@ export class Router {
         ) {
           const ws = Router.#WorldState;
           if (method === ws.Method.Get) {
-            this.#requireEnsembleCampaign(campaignId);
+            this.#campaignGate.requireEnsembleCampaign(campaignId);
             this.#assertAllowedQueryParams(searchParams, ws.ItemListParams, ws.Label.ItemsQuery);
             let status = null;
             if (searchParams.has(ws.Param.Status)) {
@@ -5078,15 +5070,15 @@ export class Router {
             return;
           }
           if (method === ws.Method.Post) {
-            this.#requireEnsembleCampaign(campaignId);
+            this.#campaignGate.requireEnsembleCampaign(campaignId);
             const body = await Security.readJsonBody(request);
             RequestChecks.assertAllowedKeys(body, ws.ItemCreateKeys, ws.Label.ItemCreate);
             if (body.visibility !== undefined) {
               WorldStateVisibility.label(body.visibility);
             }
-            this.#requireIdleCampaign(campaignId);
-            const createdItem = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
-              await this.#awaitCampaignBookkeeping(campaignId);
+            this.#campaignGate.requireIdleCampaign(campaignId);
+            const createdItem = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
+              await this.#campaignGate.awaitCampaignBookkeeping(campaignId);
               const entityContext = this.#loadWorldStateEntityContext(campaignId);
               const resolvedHolder = this.#resolveWorldStateHolder(body, entityContext, true);
               const createInput = {
@@ -5127,7 +5119,7 @@ export class Router {
           const ws = Router.#WorldState;
           const itemId = segments[ws.ItemIdIndex];
           if (method === ws.Method.Patch) {
-            this.#requireEnsembleCampaign(campaignId);
+            this.#campaignGate.requireEnsembleCampaign(campaignId);
             const body = await Security.readJsonBody(request);
             RequestChecks.assertAllowedKeys(body, ws.ItemPatchKeys, ws.Label.ItemPatch);
             const bodyKeys = Object.keys(body);
@@ -5155,9 +5147,9 @@ export class Router {
             } else if (body.visibility !== undefined) {
               WorldStateVisibility.label(body.visibility);
             }
-            this.#requireIdleCampaign(campaignId);
-            const patchResult = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
-              await this.#awaitCampaignBookkeeping(campaignId);
+            this.#campaignGate.requireIdleCampaign(campaignId);
+            const patchResult = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
+              await this.#campaignGate.awaitCampaignBookkeeping(campaignId);
               const entityContext = this.#loadWorldStateEntityContext(campaignId);
               if (hasSplit) {
                 const resolvedBranches = body.split.branches.map((rawBranch) => {
@@ -5237,10 +5229,10 @@ export class Router {
             return;
           }
           if (method === ws.Method.Delete) {
-            this.#requireEnsembleCampaign(campaignId);
-            this.#requireIdleCampaign(campaignId);
-            const deleted = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
-              await this.#awaitCampaignBookkeeping(campaignId);
+            this.#campaignGate.requireEnsembleCampaign(campaignId);
+            this.#campaignGate.requireIdleCampaign(campaignId);
+            const deleted = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
+              await this.#campaignGate.awaitCampaignBookkeeping(campaignId);
               return this.#store.worldState.deleteItem(campaignId, itemId);
             });
             if (!deleted) {
@@ -5259,7 +5251,7 @@ export class Router {
         ) {
           const ws = Router.#WorldState;
           if (method === ws.Method.Get) {
-            const campaign = this.#requireEnsembleCampaign(campaignId);
+            const campaign = this.#campaignGate.requireEnsembleCampaign(campaignId);
             this.#assertAllowedQueryParams(searchParams, ws.RelationshipListParams, ws.Label.RelationshipsQuery);
             let pactStatus = null;
             if (searchParams.has(ws.Param.PactStatus)) {
@@ -5333,15 +5325,15 @@ export class Router {
             return;
           }
           if (method === ws.Method.Put) {
-            this.#requireEnsembleCampaign(campaignId);
+            this.#campaignGate.requireEnsembleCampaign(campaignId);
             const body = await Security.readJsonBody(request);
             RequestChecks.assertAllowedKeys(body, ws.RelationshipPutKeys, ws.Label.Relationship);
             if (body.visibility !== undefined) {
               WorldStateVisibility.label(body.visibility);
             }
-            this.#requireIdleCampaign(campaignId);
-            const upsertedRelationship = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
-              await this.#awaitCampaignBookkeeping(campaignId);
+            this.#campaignGate.requireIdleCampaign(campaignId);
+            const upsertedRelationship = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
+              await this.#campaignGate.awaitCampaignBookkeeping(campaignId);
               const entityContext = this.#loadWorldStateEntityContext(campaignId);
               const fromEntity = this.#resolveWorldStateEndpoint(body, true, entityContext);
               const toEntity = this.#resolveWorldStateEndpoint(body, false, entityContext);
@@ -5386,7 +5378,7 @@ export class Router {
           const ws = Router.#WorldState;
           const relationshipId = segments[ws.ItemIdIndex];
           if (method === ws.Method.Patch) {
-            this.#requireEnsembleCampaign(campaignId);
+            this.#campaignGate.requireEnsembleCampaign(campaignId);
             const body = await Security.readJsonBody(request);
             RequestChecks.assertAllowedKeys(body, ws.RelationshipPatchKeys, ws.Label.RelationshipPatch);
             if (Object.keys(body).length === ws.Zero) {
@@ -5397,9 +5389,9 @@ export class Router {
             }
             this.#assertOptionalBoolean(body.pinned, ws.Messages.PinnedBoolean);
             this.#assertOptionalBoolean(body.needsReview, ws.Messages.NeedsReviewBoolean);
-            this.#requireIdleCampaign(campaignId);
-            const updatedRelationship = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
-              await this.#awaitCampaignBookkeeping(campaignId);
+            this.#campaignGate.requireIdleCampaign(campaignId);
+            const updatedRelationship = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
+              await this.#campaignGate.awaitCampaignBookkeeping(campaignId);
               const existing = this.#requireWorldStateRelationship(campaignId, relationshipId);
               const upsertInput = {
                 fromKind: existing.fromKind,
@@ -5427,10 +5419,10 @@ export class Router {
             return;
           }
           if (method === ws.Method.Delete) {
-            this.#requireEnsembleCampaign(campaignId);
-            this.#requireIdleCampaign(campaignId);
-            const deleted = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
-              await this.#awaitCampaignBookkeeping(campaignId);
+            this.#campaignGate.requireEnsembleCampaign(campaignId);
+            this.#campaignGate.requireIdleCampaign(campaignId);
+            const deleted = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
+              await this.#campaignGate.awaitCampaignBookkeeping(campaignId);
               const didDelete = this.#store.worldState.deleteRelationship(campaignId, relationshipId);
               if (didDelete) {
                 this.#store.worldState.clearTurnSnapshots(campaignId);
@@ -5459,7 +5451,7 @@ export class Router {
           const ws = Router.#WorldState;
           const relationshipId = segments[ws.ItemIdIndex];
           if (method === ws.Method.Post) {
-            this.#requireEnsembleCampaign(campaignId);
+            this.#campaignGate.requireEnsembleCampaign(campaignId);
             const body = await Security.readJsonBody(request);
             RequestChecks.assertAllowedKeys(body, ws.FacetCreateKeys, ws.Label.FacetCreate);
             RelationshipFacetKind.label(body.kind);
@@ -5470,9 +5462,9 @@ export class Router {
               WorldStateVisibility.label(body.visibility);
             }
             this.#assertOptionalBoolean(body.pinned, ws.Messages.PinnedBoolean);
-            this.#requireIdleCampaign(campaignId);
-            const createdFacet = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
-              await this.#awaitCampaignBookkeeping(campaignId);
+            this.#campaignGate.requireIdleCampaign(campaignId);
+            const createdFacet = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
+              await this.#campaignGate.awaitCampaignBookkeeping(campaignId);
               const existingRel = this.#requireWorldStateRelationship(campaignId, relationshipId);
               const createInput = {
                 kind: body.kind,
@@ -5514,7 +5506,7 @@ export class Router {
           const relationshipId = segments[ws.ItemIdIndex];
           const facetId = segments[ws.ChildIdIndex];
           if (method === ws.Method.Patch) {
-            this.#requireEnsembleCampaign(campaignId);
+            this.#campaignGate.requireEnsembleCampaign(campaignId);
             const body = await Security.readJsonBody(request);
             RequestChecks.assertAllowedKeys(body, ws.FacetPatchKeys, ws.Label.FacetPatch);
             if (Object.keys(body).length === ws.Zero) {
@@ -5534,9 +5526,9 @@ export class Router {
             }
             this.#assertOptionalBoolean(body.pinned, ws.Messages.PinnedBoolean);
             this.#assertOptionalBoolean(body.needsReview, ws.Messages.NeedsReviewBoolean);
-            this.#requireIdleCampaign(campaignId);
-            const updatedFacet = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
-              await this.#awaitCampaignBookkeeping(campaignId);
+            this.#campaignGate.requireIdleCampaign(campaignId);
+            const updatedFacet = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
+              await this.#campaignGate.awaitCampaignBookkeeping(campaignId);
               const existingFacet = this.#requireWorldStateFacet(campaignId, relationshipId, facetId);
               const updatePatch = { respectPinned: false };
               if (body.kind !== undefined) {
@@ -5572,10 +5564,10 @@ export class Router {
             return;
           }
           if (method === ws.Method.Delete) {
-            this.#requireEnsembleCampaign(campaignId);
-            this.#requireIdleCampaign(campaignId);
-            const deleted = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
-              await this.#awaitCampaignBookkeeping(campaignId);
+            this.#campaignGate.requireEnsembleCampaign(campaignId);
+            this.#campaignGate.requireIdleCampaign(campaignId);
+            const deleted = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
+              await this.#campaignGate.awaitCampaignBookkeeping(campaignId);
               const existingFacet = this.#requireWorldStateFacet(campaignId, relationshipId, facetId);
               const didDelete = this.#store.worldState.deleteFacet(campaignId, existingFacet.id);
               if (didDelete) {
@@ -5602,7 +5594,7 @@ export class Router {
           const ws = Router.#WorldState;
           const relationshipId = segments[ws.ItemIdIndex];
           if (method === ws.Method.Post) {
-            this.#requireEnsembleCampaign(campaignId);
+            this.#campaignGate.requireEnsembleCampaign(campaignId);
             const body = await Security.readJsonBody(request);
             RequestChecks.assertAllowedKeys(body, ws.MilestoneCreateKeys, ws.Label.MilestoneCreate);
             if (body.weight !== undefined) {
@@ -5612,9 +5604,9 @@ export class Router {
               WorldStateVisibility.label(body.visibility);
             }
             this.#assertOptionalBoolean(body.pinned, ws.Messages.PinnedBoolean);
-            this.#requireIdleCampaign(campaignId);
-            const createdMilestone = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
-              await this.#awaitCampaignBookkeeping(campaignId);
+            this.#campaignGate.requireIdleCampaign(campaignId);
+            const createdMilestone = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
+              await this.#campaignGate.awaitCampaignBookkeeping(campaignId);
               const existingRel = this.#requireWorldStateRelationship(campaignId, relationshipId);
               const createInput = {
                 summary: body.summary,
@@ -5667,7 +5659,7 @@ export class Router {
           const relationshipId = segments[ws.ItemIdIndex];
           const milestoneId = segments[ws.ChildIdIndex];
           if (method === ws.Method.Patch) {
-            this.#requireEnsembleCampaign(campaignId);
+            this.#campaignGate.requireEnsembleCampaign(campaignId);
             const body = await Security.readJsonBody(request);
             RequestChecks.assertAllowedKeys(body, ws.MilestonePatchKeys, ws.Label.MilestonePatch);
             if (Object.keys(body).length === ws.Zero) {
@@ -5681,9 +5673,9 @@ export class Router {
             }
             this.#assertOptionalBoolean(body.pinned, ws.Messages.PinnedBoolean);
             this.#assertOptionalBoolean(body.needsReview, ws.Messages.NeedsReviewBoolean);
-            this.#requireIdleCampaign(campaignId);
-            const updatedMilestone = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
-              await this.#awaitCampaignBookkeeping(campaignId);
+            this.#campaignGate.requireIdleCampaign(campaignId);
+            const updatedMilestone = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
+              await this.#campaignGate.awaitCampaignBookkeeping(campaignId);
               const existingMilestone = this.#requireWorldStateMilestone(campaignId, relationshipId, milestoneId);
               const updatePatch = { respectPinned: false };
               if (body.summary !== undefined) {
@@ -5729,10 +5721,10 @@ export class Router {
             return;
           }
           if (method === ws.Method.Delete) {
-            this.#requireEnsembleCampaign(campaignId);
-            this.#requireIdleCampaign(campaignId);
-            const deleted = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
-              await this.#awaitCampaignBookkeeping(campaignId);
+            this.#campaignGate.requireEnsembleCampaign(campaignId);
+            this.#campaignGate.requireIdleCampaign(campaignId);
+            const deleted = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
+              await this.#campaignGate.awaitCampaignBookkeeping(campaignId);
               const existingMilestone = this.#requireWorldStateMilestone(campaignId, relationshipId, milestoneId);
               const didDelete = this.#store.worldState.deleteMilestone(campaignId, existingMilestone.id);
               if (didDelete) {
@@ -5756,15 +5748,15 @@ export class Router {
         ) {
           const ws = Router.#WorldState;
           if (method === ws.Method.Post) {
-            this.#requireEnsembleCampaign(campaignId);
+            this.#campaignGate.requireEnsembleCampaign(campaignId);
             const body = await Security.readJsonBody(request);
             RequestChecks.assertAllowedKeys(body, ws.PactCreateKeys, ws.Label.PactCreate);
             if (body.visibility !== undefined) {
               WorldStateVisibility.label(body.visibility);
             }
-            this.#requireIdleCampaign(campaignId);
-            const createdPact = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
-              await this.#awaitCampaignBookkeeping(campaignId);
+            this.#campaignGate.requireIdleCampaign(campaignId);
+            const createdPact = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
+              await this.#campaignGate.awaitCampaignBookkeeping(campaignId);
               const entityContext = this.#loadWorldStateEntityContext(campaignId);
               const fromEntity = this.#resolveWorldStateEndpoint(body, true, entityContext);
               const toEntity = this.#resolveWorldStateEndpoint(body, false, entityContext);
@@ -5803,7 +5795,7 @@ export class Router {
           const ws = Router.#WorldState;
           const pactId = segments[ws.ItemIdIndex];
           if (method === ws.Method.Patch) {
-            this.#requireEnsembleCampaign(campaignId);
+            this.#campaignGate.requireEnsembleCampaign(campaignId);
             const body = await Security.readJsonBody(request);
             RequestChecks.assertAllowedKeys(body, ws.PactPatchKeys, ws.Label.PactPatch);
             if (Object.keys(body).length === ws.Zero) {
@@ -5812,9 +5804,9 @@ export class Router {
             if (body.visibility !== undefined) {
               WorldStateVisibility.label(body.visibility);
             }
-            this.#requireIdleCampaign(campaignId);
-            const updatedPact = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
-              await this.#awaitCampaignBookkeeping(campaignId);
+            this.#campaignGate.requireIdleCampaign(campaignId);
+            const updatedPact = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
+              await this.#campaignGate.awaitCampaignBookkeeping(campaignId);
               const updatePatch = {};
               if (body.summary !== undefined) {
                 updatePatch.summary = body.summary;
@@ -5845,10 +5837,10 @@ export class Router {
             return;
           }
           if (method === ws.Method.Delete) {
-            this.#requireEnsembleCampaign(campaignId);
-            this.#requireIdleCampaign(campaignId);
-            const deleted = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
-              await this.#awaitCampaignBookkeeping(campaignId);
+            this.#campaignGate.requireEnsembleCampaign(campaignId);
+            this.#campaignGate.requireIdleCampaign(campaignId);
+            const deleted = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
+              await this.#campaignGate.awaitCampaignBookkeeping(campaignId);
               return this.#store.worldState.deletePact(campaignId, pactId);
             });
             if (!deleted) {
@@ -5909,7 +5901,7 @@ export class Router {
               {
                 keys: Router.#Generator.CampaignEncounterConfigKeys,
                 context: Router.#Generator.Context.CampaignEncounterConfig,
-                resolveCampaign: () => this.#requireCampaign(campaignId),
+                resolveCampaign: () => this.#campaignGate.requireCampaign(campaignId),
                 execute: ({ campaign, body, modelOverride, signal }) => {
                   const { scenario, player, cast } = this.#loadCampaignGeneratorContext(campaign);
                   return this.#campaignGeneratorService.generateEncounterConfig({
@@ -5930,7 +5922,7 @@ export class Router {
               {
                 keys: Router.#Generator.CampaignEncounterNpcsKeys,
                 context: Router.#Generator.Context.CampaignEncounterNpcs,
-                resolveCampaign: () => this.#requireCampaign(campaignId),
+                resolveCampaign: () => this.#campaignGate.requireCampaign(campaignId),
                 execute: ({ campaign, body, modelOverride, signal }) => {
                   const { cast } = this.#loadCampaignGeneratorContext(campaign);
                   const activeNpcs = this.#store
@@ -5956,7 +5948,7 @@ export class Router {
               {
                 keys: Router.#Generator.CampaignGlossaryKeys,
                 context: Router.#Generator.Context.CampaignGlossary,
-                resolveCampaign: () => this.#requireCampaign(campaignId),
+                resolveCampaign: () => this.#campaignGate.requireCampaign(campaignId),
                 execute: ({ campaign, body, modelOverride, signal }) => {
                   const { scenario, player, cast } = this.#loadCampaignGeneratorContext(campaign);
                   const existingEntries = this.#store.listAllGlossaryEntries(campaignId);
@@ -6875,19 +6867,6 @@ export class Router {
   }
 
   /**
-   * @param {string} campaignId
-   * @returns {object}
-   * @throws {Error}
-   */
-  #requireCampaign(campaignId) {
-    const campaign = this.#store.getCampaign(campaignId);
-    if (campaign === null) {
-      throw HttpError.create(404, `Campaign not found: ${campaignId}`);
-    }
-    return campaign;
-  }
-
-  /**
    * @param {object | null | undefined} campaign
    * @returns {boolean}
    */
@@ -6936,64 +6915,16 @@ export class Router {
 
   /**
    * @param {string} campaignId
-   * @returns {object}
-   * @throws {Error}
-   */
-  #requireEnsembleCampaign(campaignId) {
-    const campaign = this.#requireCampaign(campaignId);
-    if (campaign.campaignType === CampaignType.Solo) {
-      throw HttpError.create(Router.#Solo.Status.BadRequest, Router.#Solo.Messages.NotAvailableForSolo);
-    }
-    return campaign;
-  }
-
-  /**
-   * @param {string} campaignId
    * @param {string} characterId
    * @param {string | null} entryId
    * @returns {void}
    * @throws {Error}
    */
   #requireEntryScope(campaignId, characterId, entryId) {
-    this.#requireCampaign(campaignId);
+    this.#campaignGate.requireCampaign(campaignId);
     RequestChecks.requireFound(this.#store.getCharacter(campaignId, characterId));
     if (entryId !== null && !this.#store.hasCardEntry(campaignId, characterId, entryId)) {
       throw HttpError.create(404, RequestChecks.NotFoundMessage);
-    }
-  }
-
-  /**
-   * @param {string} campaignId
-   * @param {{signal?: AbortSignal | null}} [options]
-   * @returns {Promise<void>}
-   * @throws {Error}
-   */
-  async #awaitCampaignBookkeeping(campaignId, options = {}) {
-    if (typeof this.#turnEngine.awaitBookkeeping === Router.#Bookkeeping.FunctionType) {
-      await this.#turnEngine.awaitBookkeeping(campaignId, options);
-    }
-  }
-
-  /**
-   * @param {string} campaignId
-   * @param {{clearStatus?: boolean}} [options]
-   * @returns {Promise<void>}
-   * @throws {Error}
-   */
-  async #abortCampaignBookkeeping(campaignId, options = {}) {
-    if (typeof this.#turnEngine.abortBookkeeping === Router.#Bookkeeping.FunctionType) {
-      await this.#turnEngine.abortBookkeeping(campaignId, options);
-    }
-  }
-
-  /**
-   * @param {string} campaignId
-   * @returns {void}
-   * @throws {Error}
-   */
-  #requireIdleCampaign(campaignId) {
-    if (this.#turnEngine.isInFlight(campaignId) || this.#exclusiveCampaignOps.has(campaignId)) {
-      throw HttpError.create(409, Router.#CampaignBusyMessage);
     }
   }
 
@@ -7006,41 +6937,6 @@ export class Router {
       && value.length > 0
       && value.every((listedId) => typeof listedId === 'string' && listedId.length > 0)
       && new Set(value).size === value.length;
-  }
-
-  /**
-   * @template ResultType
-   * @param {string} campaignId
-   * @param {{exclusive: boolean}} options
-   * @param {() => Promise<ResultType>} action
-   * @returns {Promise<ResultType>}
-   * @throws {Error}
-   */
-  async #withCampaignLock(campaignId, { exclusive }, action) {
-    if (this.#deletingCampaigns.has(campaignId)) {
-      throw HttpError.create(Router.#Bookkeeping.StatusConflict, Router.#CampaignBusyMessage);
-    }
-    if (exclusive) {
-      this.#requireIdleCampaign(campaignId);
-      this.#exclusiveCampaignOps.add(campaignId);
-    }
-    this.#activeCampaignLlmCounts.set(
-      campaignId,
-      (this.#activeCampaignLlmCounts.get(campaignId) ?? 0) + 1,
-    );
-    try {
-      return await action();
-    } finally {
-      const nextCount = (this.#activeCampaignLlmCounts.get(campaignId) ?? 1) - 1;
-      if (nextCount <= 0) {
-        this.#activeCampaignLlmCounts.delete(campaignId);
-      } else {
-        this.#activeCampaignLlmCounts.set(campaignId, nextCount);
-      }
-      if (exclusive) {
-        this.#exclusiveCampaignOps.delete(campaignId);
-      }
-    }
   }
 
   /**
@@ -7360,28 +7256,28 @@ export class Router {
       this.#sendMethodNotAllowed(response);
       return;
     }
-    this.#requireEnsembleCampaign(campaignId);
+    this.#campaignGate.requireEnsembleCampaign(campaignId);
     if (config.service === null) {
       throw HttpError.create(ws.Status.ServiceUnavailable, config.unavailableMessage);
     }
     if (action === ws.Segment.Preview) {
       const body = await Security.readJsonBody(request, { allowEmpty: true });
       RequestChecks.assertAllowedKeys(body, ws.NoKeys, config.previewLabel);
-      this.#requireIdleCampaign(campaignId);
+      this.#campaignGate.requireIdleCampaign(campaignId);
       const rawAccept = request.headers?.[ws.AcceptHeader];
       const wantsSse =
         typeof rawAccept === ws.StringType &&
         rawAccept.toLowerCase().includes(ws.EventStreamMime);
       if (wantsSse) {
-        await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+        await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
           await this.#runSseStream(
             request,
             response,
             async (signal, emit) => {
               if (this.#turnEngine.isInFlight(campaignId)) {
-                throw HttpError.create(ws.Status.Conflict, Router.#CampaignBusyMessage);
+                throw HttpError.create(ws.Status.Conflict, CampaignGate.BusyMessage);
               }
-              await this.#awaitCampaignBookkeeping(campaignId, { signal });
+              await this.#campaignGate.awaitCampaignBookkeeping(campaignId, { signal });
               const preview = await config.runPreview({
                 signal,
                 onProgress: async (progress) => {
@@ -7396,12 +7292,12 @@ export class Router {
         });
         return;
       }
-      const preview = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+      const preview = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
         return await this.#runWithAbortController(request, response, async (signal) => {
           if (this.#turnEngine.isInFlight(campaignId)) {
-            throw HttpError.create(ws.Status.Conflict, Router.#CampaignBusyMessage);
+            throw HttpError.create(ws.Status.Conflict, CampaignGate.BusyMessage);
           }
-          await this.#awaitCampaignBookkeeping(campaignId, { signal });
+          await this.#campaignGate.awaitCampaignBookkeeping(campaignId, { signal });
           return await config.runPreview({ signal });
         });
       });
@@ -7411,9 +7307,9 @@ export class Router {
     if (action === ws.Segment.Apply) {
       const body = await Security.readJsonBody(request);
       RequestChecks.assertAllowedKeys(body, config.allowedApplyKeys, config.applyLabel);
-      this.#requireIdleCampaign(campaignId);
-      const applyResult = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
-        await this.#awaitCampaignBookkeeping(campaignId);
+      this.#campaignGate.requireIdleCampaign(campaignId);
+      const applyResult = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
+        await this.#campaignGate.awaitCampaignBookkeeping(campaignId);
         return config.runApply(body);
       });
       const updatedCampaign = this.#store.getCampaign(campaignId);
@@ -7422,9 +7318,9 @@ export class Router {
     }
     const body = await Security.readJsonBody(request, { allowEmpty: true });
     RequestChecks.assertAllowedKeys(body, ws.NoKeys, config.dismissLabel);
-    this.#requireIdleCampaign(campaignId);
-    await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
-      await this.#awaitCampaignBookkeeping(campaignId);
+    this.#campaignGate.requireIdleCampaign(campaignId);
+    await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
+      await this.#campaignGate.awaitCampaignBookkeeping(campaignId);
       return config.runDismiss();
     });
     const updatedCampaign = this.#store.getCampaign(campaignId);

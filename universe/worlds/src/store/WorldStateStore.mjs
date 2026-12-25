@@ -36,6 +36,10 @@ export class WorldStateStore {
     PactConceal: 'PactConceal',
   });
 
+  static #MarkedByPlaySql = '((source_turn_id IS NOT NULL OR round_character_id IS NOT NULL) AND created_at >= ?)';
+
+  static #ExtractedByPlaySql = 'source_turn_id IS NOT NULL AND created_at >= ?';
+
   static Settings = Object.freeze({
     Zero: 0,
     One: 1,
@@ -596,6 +600,8 @@ export class WorldStateStore {
       NeedsReview: 'needsReview',
       IncludeFaded: 'includeFaded',
       RespectPinned: 'respectPinned',
+      KeptSeq: 'keptSeq',
+      PlayBeganAt: 'playBeganAt',
     }),
     Messages: Object.freeze({
       MustBePlainObjectSuffix: ' must be a plain object.',
@@ -628,6 +634,7 @@ export class WorldStateStore {
       InvalidTargetCodePrefix: 'Unsupported target code: ',
       InvalidRevealTarget: 'Reveal target must be a non-empty string or knower object.',
       MissingRelationIdentifier: 'Relation delta requires relationshipId, code, or both from and to.',
+      KeptSeqInvalid: 'keptSeq must be a non-negative integer.',
     }),
     Sql: Object.freeze({
       BeginImmediate: 'BEGIN IMMEDIATE',
@@ -818,6 +825,19 @@ export class WorldStateStore {
       SetTurnSnapshotIfNull:
         'UPDATE turns SET world_state_before_json = ? WHERE campaign_id = ? AND id = ? AND world_state_before_json IS NULL',
       ClearTurnSnapshots: 'UPDATE turns SET world_state_before_json = NULL WHERE campaign_id = ?',
+      DeletePlayMadeMilestones: `DELETE FROM relationship_milestones
+        WHERE campaign_id = ? AND (turn_seq > ? OR ${WorldStateStore.#MarkedByPlaySql})`,
+      DeletePlayMadeFacets: `DELETE FROM relationship_facets
+        WHERE campaign_id = ? AND ${WorldStateStore.#MarkedByPlaySql}`,
+      DeletePlayMadeRelationships: `DELETE FROM character_relationships
+        WHERE campaign_id = ? AND ${WorldStateStore.#MarkedByPlaySql}`,
+      DeletePlayMadeItems: `DELETE FROM campaign_items
+        WHERE campaign_id = ? AND ${WorldStateStore.#ExtractedByPlaySql}`,
+      DeletePlayMadePacts: `DELETE FROM character_pacts
+        WHERE campaign_id = ? AND ${WorldStateStore.#ExtractedByPlaySql}`,
+      ClearRelationshipReview: 'UPDATE character_relationships SET needs_review = 0 WHERE campaign_id = ? AND needs_review = 1',
+      ClearFacetReview: 'UPDATE relationship_facets SET needs_review = 0 WHERE campaign_id = ? AND needs_review = 1',
+      ClearMilestoneReview: 'UPDATE relationship_milestones SET needs_review = 0 WHERE campaign_id = ? AND needs_review = 1',
       HasAnyRecords: `SELECT (
         EXISTS (SELECT 1 FROM campaign_items WHERE campaign_id = ?)
         OR EXISTS (SELECT 1 FROM character_relationships WHERE campaign_id = ?)
@@ -3285,6 +3305,38 @@ export class WorldStateStore {
     this.#runTx(() => {
       const result = this.#db.prepare(settings.Sql.ClearTurnSnapshots).run(cleanCampaignId);
       if (Number(result.changes) > settings.Zero) {
+        this.#bumpChangeSeq();
+      }
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {number} keptSeq
+   * @param {string} playBeganAt
+   * @returns {void}
+   * @throws {TypeError | RangeError}
+   */
+  removePlayMadeRows(campaignId, keptSeq, playBeganAt) {
+    const settings = WorldStateStore.Settings;
+    const sql = settings.Sql;
+    const cleanCampaignId = this.#validateNonEmptyText(campaignId, settings.Fields.CampaignId, settings.MaxRefLength);
+    if (!Number.isSafeInteger(keptSeq) || keptSeq < settings.Zero) {
+      throw new RangeError(settings.Messages.KeptSeqInvalid);
+    }
+    const cleanPlayBeganAt = this.#validateNonEmptyText(playBeganAt, settings.Fields.PlayBeganAt, settings.MaxRefLength);
+    this.#runTx(() => {
+      const results = [
+        this.#db.prepare(sql.DeletePlayMadeMilestones).run(cleanCampaignId, keptSeq, cleanPlayBeganAt),
+        this.#db.prepare(sql.DeletePlayMadeFacets).run(cleanCampaignId, cleanPlayBeganAt),
+        this.#db.prepare(sql.DeletePlayMadeRelationships).run(cleanCampaignId, cleanPlayBeganAt),
+        this.#db.prepare(sql.DeletePlayMadeItems).run(cleanCampaignId, cleanPlayBeganAt),
+        this.#db.prepare(sql.DeletePlayMadePacts).run(cleanCampaignId, cleanPlayBeganAt),
+        this.#db.prepare(sql.ClearRelationshipReview).run(cleanCampaignId),
+        this.#db.prepare(sql.ClearFacetReview).run(cleanCampaignId),
+        this.#db.prepare(sql.ClearMilestoneReview).run(cleanCampaignId),
+      ];
+      if (results.some((result) => Number(result.changes) > settings.Zero)) {
         this.#bumpChangeSeq();
       }
     });

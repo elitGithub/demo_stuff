@@ -1,0 +1,171 @@
+import { CampaignType } from '../store/enums/CampaignType.mjs';
+import { HttpError } from './HttpError.mjs';
+import { OptionsCheck } from './OptionsCheck.mjs';
+import { HttpStatus } from './enums/HttpStatus.mjs';
+
+export class CampaignGate {
+  static BusyMessage = 'Something else is running for this campaign. Try again when it has finished.';
+
+  static #Settings = Object.freeze({
+    OptionKeys: Object.freeze(['store', 'turnEngine']),
+    OptionsLabel: 'CampaignGate',
+    FunctionType: 'function',
+    Zero: 0,
+    One: 1,
+    CampaignNotFoundPrefix: 'Campaign not found: ',
+    NotAvailableForSoloMessage: 'Not available for solo campaigns.',
+  });
+
+  #store;
+  #turnEngine;
+  #exclusiveCampaignOps = new Set();
+  #activeCampaignLlmCounts = new Map();
+  #deletingCampaigns = new Set();
+
+  /**
+   * @param {{store: object, turnEngine: object}} options
+   * @throws {TypeError}
+   */
+  constructor(options) {
+    const settings = CampaignGate.#Settings;
+    OptionsCheck.assert(options, settings.OptionKeys, settings.OptionsLabel);
+    this.#store = options.store;
+    this.#turnEngine = options.turnEngine;
+  }
+
+  /**
+   * @returns {Error}
+   */
+  static #busyError() {
+    return HttpError.create(HttpStatus.Conflict, CampaignGate.BusyMessage);
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {string}
+   */
+  static campaignNotFoundMessage(campaignId) {
+    return `${CampaignGate.#Settings.CampaignNotFoundPrefix}${campaignId}`;
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {object}
+   * @throws {Error}
+   */
+  requireCampaign(campaignId) {
+    const campaign = this.#store.getCampaign(campaignId);
+    if (campaign === null) {
+      throw HttpError.create(HttpStatus.NotFound, CampaignGate.campaignNotFoundMessage(campaignId));
+    }
+    return campaign;
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {object}
+   * @throws {Error}
+   */
+  requireEnsembleCampaign(campaignId) {
+    const campaign = this.requireCampaign(campaignId);
+    if (campaign.campaignType === CampaignType.Solo) {
+      throw HttpError.create(HttpStatus.BadRequest, CampaignGate.#Settings.NotAvailableForSoloMessage);
+    }
+    return campaign;
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {void}
+   * @throws {Error}
+   */
+  requireIdleCampaign(campaignId) {
+    if (this.#turnEngine.isInFlight(campaignId) || this.#exclusiveCampaignOps.has(campaignId)) {
+      throw CampaignGate.#busyError();
+    }
+  }
+
+  /**
+   * @template ResultType
+   * @param {string} campaignId
+   * @param {{exclusive: boolean}} options
+   * @param {() => Promise<ResultType>} action
+   * @returns {Promise<ResultType>}
+   * @throws {Error}
+   */
+  async withCampaignLock(campaignId, { exclusive }, action) {
+    const settings = CampaignGate.#Settings;
+    if (this.#deletingCampaigns.has(campaignId)) {
+      throw CampaignGate.#busyError();
+    }
+    if (exclusive) {
+      this.requireIdleCampaign(campaignId);
+      this.#exclusiveCampaignOps.add(campaignId);
+    }
+    this.#activeCampaignLlmCounts.set(
+      campaignId,
+      this.activeOperationCount(campaignId) + settings.One,
+    );
+    try {
+      return await action();
+    } finally {
+      const nextCount = (this.#activeCampaignLlmCounts.get(campaignId) ?? settings.One) - settings.One;
+      if (nextCount <= settings.Zero) {
+        this.#activeCampaignLlmCounts.delete(campaignId);
+      } else {
+        this.#activeCampaignLlmCounts.set(campaignId, nextCount);
+      }
+      if (exclusive) {
+        this.#exclusiveCampaignOps.delete(campaignId);
+      }
+    }
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  async awaitCampaignBookkeeping(campaignId, options = {}) {
+    if (typeof this.#turnEngine.awaitBookkeeping === CampaignGate.#Settings.FunctionType) {
+      await this.#turnEngine.awaitBookkeeping(campaignId, options);
+    }
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{clearStatus?: boolean}} [options]
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  async abortCampaignBookkeeping(campaignId, options = {}) {
+    if (typeof this.#turnEngine.abortBookkeeping === CampaignGate.#Settings.FunctionType) {
+      await this.#turnEngine.abortBookkeeping(campaignId, options);
+    }
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {number}
+   */
+  activeOperationCount(campaignId) {
+    return this.#activeCampaignLlmCounts.get(campaignId) ?? CampaignGate.#Settings.Zero;
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {void}
+   */
+  beginDelete(campaignId) {
+    this.#deletingCampaigns.add(campaignId);
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {void}
+   */
+  endDelete(campaignId) {
+    this.#deletingCampaigns.delete(campaignId);
+  }
+}

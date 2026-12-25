@@ -1052,6 +1052,22 @@ export class SqliteStore {
     UpdateCampaignSceneStateSql: 'UPDATE campaigns SET scene_state_json = ?, updated_at = ? WHERE id = ?',
     DeleteCardEntriesByIdsSql: `DELETE FROM card_entries
       WHERE campaign_id = ? AND id IN (SELECT value FROM json_each(?))`,
+    EncounterNpcFieldNames: Object.freeze({
+      EncounterNpcsBefore: 'encounterNpcsBefore',
+    }),
+    ResetMessages: Object.freeze({
+      NoSceneState: 'This campaign cannot be reset: no stored scene state from before play began.',
+    }),
+    ResetSql: Object.freeze({
+      SelectCampaign: 'SELECT id FROM campaigns WHERE id = ?',
+      SelectFirstTurn: 'SELECT seq, role, scene_state_after_json FROM turns WHERE campaign_id = ? ORDER BY seq ASC LIMIT 1',
+      SelectRemovedTurns: 'SELECT * FROM turns WHERE campaign_id = ? AND seq > ? ORDER BY seq ASC',
+      DeleteRemovedTurns: 'DELETE FROM turns WHERE campaign_id = ? AND seq > ?',
+      ResetHooks: `UPDATE campaign_hooks
+        SET status = ?, consequence = '', started_turn_seq = NULL, resolved_turn_seq = NULL, updated_at = ?
+        WHERE campaign_id = ?`,
+      UpdateCampaign: 'UPDATE campaigns SET scene_state_json = COALESCE(?, scene_state_json), updated_at = ? WHERE id = ?',
+    }),
     UpsertScribeBookWithPassSceneSql: `INSERT INTO scribe_books (
       campaign_id, book_json, last_turn_seq, last_book_pass_scene, dirty, updated_at
     ) VALUES (?, ?, ?, ?, ?, ?)
@@ -6428,7 +6444,7 @@ export class SqliteStore {
       let restoredEncounterNpcs = null;
       if (restoreNpcsJson !== null) {
         const parsedNpcs = JSON.parse(restoreNpcsJson);
-        const validatedNpcs = this.#validateEncounterNpcRows(parsedNpcs, 'encounterNpcsBefore');
+        const validatedNpcs = this.#validateEncounterNpcRows(parsedNpcs, settings.EncounterNpcFieldNames.EncounterNpcsBefore);
         this.#replaceEncounterNpcsInTx(campaignId, validatedNpcs);
         restoredEncounterNpcs = this.listAllEncounterNpcs(campaignId);
       }
@@ -6474,6 +6490,88 @@ export class SqliteStore {
         restoredHooks,
         deletedFlashbackExitId,
       };
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {{removedTurnCount: number, keptOpening: boolean} | null}
+   * @throws {TypeError | RangeError | SyntaxError | ConflictError}
+   */
+  resetCampaignToTurnOne(campaignId) {
+    const settings = SqliteStore.Settings;
+    const sql = settings.ResetSql;
+    this.#validateNonEmptyString(campaignId, settings.CampaignIdField);
+    return this.#runTransaction(() => {
+      if (this.#db.prepare(sql.SelectCampaign).get(campaignId) === undefined) {
+        return null;
+      }
+      const firstRow = this.#db.prepare(sql.SelectFirstTurn).get(campaignId);
+      const keptSeq = firstRow !== undefined && firstRow.role === TurnRole.Assistant
+        ? Number(firstRow.seq)
+        : settings.Zero;
+      const keptOpening = keptSeq > settings.Zero;
+      const removedRows = this.#db.prepare(sql.SelectRemovedTurns).all(campaignId, keptSeq);
+
+      let restoredScene = null;
+      let sourceFlashback = null;
+      if (removedRows.length > settings.Zero) {
+        const sourceJson = removedRows[settings.Zero].scene_state_before_json
+          ?? (keptOpening ? firstRow.scene_state_after_json : null);
+        if (sourceJson === null) {
+          throw new ConflictError(settings.ResetMessages.NoSceneState);
+        }
+        const sourceScene = this.#parseSceneState(sourceJson);
+        sourceFlashback = sourceScene.flashback;
+        restoredScene = sourceFlashback === null
+          ? sourceScene
+          : this.#buildPresentSceneFromFlashback(sourceFlashback);
+      }
+
+      const now = new Date().toISOString();
+      const walkOnRow = removedRows.find((row) => row.encounter_npcs_before_json !== null);
+      let npcRows = null;
+      if (sourceFlashback !== null) {
+        npcRows = sourceFlashback.suspendedEncounterNpcs;
+      } else if (walkOnRow !== undefined) {
+        const playedFlashback = walkOnRow.scene_state_before_json === null
+          ? null
+          : this.#parseSceneState(walkOnRow.scene_state_before_json).flashback;
+        npcRows = playedFlashback !== null
+          ? playedFlashback.suspendedEncounterNpcs
+          : JSON.parse(walkOnRow.encounter_npcs_before_json);
+      }
+      if (npcRows !== null) {
+        this.#replaceEncounterNpcsInTx(
+          campaignId,
+          this.#validateEncounterNpcRows(npcRows, settings.EncounterNpcFieldNames.EncounterNpcsBefore),
+        );
+      }
+
+      this.#db.prepare(sql.ResetHooks).run(HookStatus.Unused, now, campaignId);
+
+      const playedRow = removedRows.find((row) => row.hooks_before_json !== null);
+      if (playedRow !== undefined) {
+        this.#worldState.removePlayMadeRows(campaignId, keptSeq, playedRow.created_at);
+      }
+      this.#worldState.clearTurnSnapshots(campaignId);
+
+      for (const row of removedRows) {
+        if (row.role === TurnRole.Assistant) {
+          this.#cleanupFlashbackExitOnDelete(campaignId, row);
+        }
+      }
+      this.#db.prepare(sql.DeleteRemovedTurns).run(campaignId, keptSeq);
+      if (removedRows.length > settings.Zero) {
+        this.#clampCampaignWorldStateLastTurnSeq(campaignId, settings.Zero, now);
+      }
+      this.#db.prepare(sql.UpdateCampaign).run(
+        restoredScene === null ? null : JSON.stringify(restoredScene),
+        now,
+        campaignId,
+      );
+      this.#bumpChangeSeq();
+      return { removedTurnCount: removedRows.length, keptOpening };
     });
   }
 
@@ -6684,11 +6782,7 @@ export class SqliteStore {
         throw new ConflictError(messages.NotInFlashback);
       }
 
-      const restoredScene = this.#normalizeSceneState(
-        { ...flashback.suspendedScene, flashback: null },
-        null,
-        false,
-      );
+      const restoredScene = this.#buildPresentSceneFromFlashback(flashback);
       const validatedNpcs = this.#validateEncounterNpcRows(
         flashback.suspendedEncounterNpcs,
         fields.SuspendedEncounterNpcs,
@@ -6791,11 +6885,7 @@ export class SqliteStore {
 
       const now = new Date().toISOString();
       const currentFlashbackNpcs = this.listAllEncounterNpcs(campaignId);
-      const restoredPresentScene = this.#normalizeSceneState(
-        { ...flashback.suspendedScene, flashback: null },
-        null,
-        false,
-      );
+      const restoredPresentScene = this.#buildPresentSceneFromFlashback(flashback);
       const validatedSuspendedNpcs = this.#validateEncounterNpcRows(
         flashback.suspendedEncounterNpcs,
         fields.SuspendedEncounterNpcs,
@@ -9993,6 +10083,19 @@ export class SqliteStore {
       pinnedStyle,
       flashback,
     };
+  }
+
+  /**
+   * @param {{suspendedScene: Record<string, unknown>}} flashback
+   * @returns {Record<string, unknown>}
+   * @throws {TypeError | RangeError}
+   */
+  #buildPresentSceneFromFlashback(flashback) {
+    return this.#normalizeSceneState(
+      { ...flashback.suspendedScene, flashback: null },
+      null,
+      false,
+    );
   }
 
   /**

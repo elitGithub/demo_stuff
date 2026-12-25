@@ -312,6 +312,7 @@ export class Router {
       SqliteStore.Settings.VisualStyleKey,
       CampaignModelSettings.Settings.ModelsKey,
       CampaignModelSettings.Settings.SamplingKey,
+      SqliteStore.Settings.WorldDefaultKey,
     ]),
     Status: Object.freeze({
       Ok: 200,

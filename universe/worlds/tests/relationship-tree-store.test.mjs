@@ -45,6 +45,7 @@ const SUITE = Object.freeze({
   DayThree: 3,
   TurnSeqTen: 10,
   SchemaV27: 27,
+  LatestSchema: 28,
   BrainModel: 'openai/gpt-4.1',
   TypeofString: 'string',
   EmptyText: '',
@@ -793,7 +794,7 @@ describe('Task 1: Relationship Tree Enums, Schema v27 Upgrade, WorldStateStore &
 
       const inspectDb = new DatabaseSync(dbPath);
       try {
-        assert.equal(inspectDb.prepare(SUITE.Sql.PragmaUserVersion).get().user_version, SUITE.SchemaV27);
+        assert.equal(inspectDb.prepare(SUITE.Sql.PragmaUserVersion).get().user_version, SUITE.LatestSchema);
         assert.deepEqual(inspectDb.prepare(SUITE.Sql.PragmaFkCheck).all(), []);
 
         const turnRows = inspectDb.prepare(SUITE.Sql.SelectTurnSnapshots).all(campaign.id);

@@ -9318,6 +9318,72 @@ describe('Solo HTTP API, Wizard, Glossary, Encounter NPCs, and WorldsApi client'
       assert.equal(postResponse.status, SoloHttp.Status.MethodNotAllowed);
     });
 
+    it('POST /api/campaigns, the wizard, the patch and the lore routes carry the world default fields', async () => {
+      const worldHttp = Object.freeze({
+        CreatedSet: 'modern_day',
+        WizardSet: 'fantasy',
+        PatchedSet: 'science_fiction',
+        UnknownSet: 'western',
+        CreatedHeading: 'money',
+        PatchedHeading: 'order',
+        UnknownHeading: 'weather',
+        Title: 'World Default Road',
+      });
+      const context = await startSoloHttpServer();
+
+      const created = await requestSoloJson(context, SoloHttp.Methods.Post, SoloHttp.Segments.Campaigns, {
+        title: worldHttp.Title,
+        worldDefault: worldHttp.CreatedSet,
+      });
+      const wizard = await requestSoloJson(
+        context,
+        SoloHttp.Methods.Post,
+        campaignRoute(SoloHttp.Segments.FromWizard),
+        {
+          campaignType: CampaignType.Solo,
+          title: worldHttp.Title,
+          worldDefault: worldHttp.WizardSet,
+          player: {
+            slug: SoloHttp.Values.PlayerSlug,
+            name: SoloHttp.Values.PlayerName,
+          },
+          glossary: [SoloHttp.Values.GlossaryEntries[SoloHttp.Values.Zero]],
+        },
+      );
+      const patched = await requestSoloJson(context, SoloHttp.Methods.Patch, campaignRoute(created.json.id), {
+        worldDefault: worldHttp.PatchedSet,
+      });
+      const entryCreated = await requestSoloJson(
+        context,
+        SoloHttp.Methods.Post,
+        campaignRoute(created.json.id, SoloHttp.Segments.Glossary),
+        { ...SoloHttp.Values.GlossaryEntries[SoloHttp.Values.One], worldDefaultHeading: worldHttp.CreatedHeading },
+      );
+      const entryPatched = await requestSoloJson(
+        context,
+        SoloHttp.Methods.Patch,
+        campaignRoute(created.json.id, SoloHttp.Segments.Glossary, entryCreated.json.id),
+        { worldDefaultHeading: worldHttp.PatchedHeading },
+      );
+      const badSet = await requestSoloJson(context, SoloHttp.Methods.Patch, campaignRoute(created.json.id), {
+        worldDefault: worldHttp.UnknownSet,
+      });
+      const badHeading = await requestSoloJson(
+        context,
+        SoloHttp.Methods.Post,
+        campaignRoute(created.json.id, SoloHttp.Segments.Glossary),
+        { ...SoloHttp.Values.GlossaryEntries[SoloHttp.Values.Two], worldDefaultHeading: worldHttp.UnknownHeading },
+      );
+
+      assert.equal(created.json.worldDefault, worldHttp.CreatedSet);
+      assert.equal(wizard.json.campaign.worldDefault, worldHttp.WizardSet);
+      assert.equal(patched.json.worldDefault, worldHttp.PatchedSet);
+      assert.equal(entryCreated.json.worldDefaultHeading, worldHttp.CreatedHeading);
+      assert.equal(entryPatched.json.worldDefaultHeading, worldHttp.PatchedHeading);
+      assert.equal(badSet.status, SoloHttp.Status.BadRequest);
+      assert.equal(badHeading.status, SoloHttp.Status.BadRequest);
+    });
+
     it('WorldsApi protocol methods hit the two GET paths', async () => {
       const context = await startSoloHttpServer();
       const campaign = context.store.createCampaign({ title: ProtocolHttp.FirstCampaignTitle });

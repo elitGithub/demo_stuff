@@ -2040,8 +2040,8 @@ describe('SqliteStore schema upgrades', () => {
       store.close();
     }
     const expectedSchema = Object.freeze({
-      LatestVersion: 27,
-      Steps: Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27]),
+      LatestVersion: 28,
+      Steps: Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]),
     });
     assert.equal(readUserVersion(dbPath), SchemaUpgrades.Latest);
     assert.equal(SchemaUpgrades.Latest, expectedSchema.LatestVersion);
@@ -9348,7 +9348,7 @@ const SECRET_PREMISE_STORE_SUITE = Object.freeze({
   DbName: 'v5-upgrade.sqlite',
   DropSecretPremiseSql: 'ALTER TABLE campaigns DROP COLUMN secret_premise',
   SetVersionFiveSql: 'PRAGMA user_version = 5',
-  ExpectedLatest: 27,
+  ExpectedLatest: 28,
   EmptyText: '',
   Newline: '\n',
   CampaignTitle: 'Lantern Harbor',
@@ -9471,7 +9471,7 @@ const WAVE_4_PROSE_STORE_SUITE = Object.freeze({
   TempPrefix: 'worlds-store-wave4-prose-',
   FullUpgradeDbName: 'v6-full-upgrade.sqlite',
   PartialUpgradeDbName: 'v6-partial-upgrade.sqlite',
-  ExpectedLatest: 27,
+  ExpectedLatest: 28,
   EmptyText: '',
   CampaignTitle: 'Ashen Spire',
   OtherCampaignTitle: 'Default Prose',
@@ -9924,7 +9924,7 @@ const V9_RETIRED_MODEL_UPGRADE_SUITE = Object.freeze({
   SelectCampaignModelsSql: 'SELECT models_json FROM campaigns WHERE id = ?',
   UpdateCampaignModelsSql: 'UPDATE campaigns SET models_json = ? WHERE id = ?',
   ModelsKey: 'models',
-  ExpectedLatest: 27,
+  ExpectedLatest: 28,
   ParentDir: '..',
   SrcDir: 'src',
   OpenRouterDir: 'openrouter',
@@ -11209,7 +11209,7 @@ const ENCOUNTER_NPC_PRESENCE_STORE_SUITE = Object.freeze({
   UpdateLegacySnapshotSql: 'UPDATE turns SET encounter_npcs_before_json = ? WHERE id = ?',
   ReadIndexSql: "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_encounter_npcs_campaign_presence'",
   MemoryDb: ':memory:',
-  ExpectedLatest: 27,
+  ExpectedLatest: 28,
   LabelActive: 'In scene',
   LabelRemote: 'Remote',
   LabelDeparted: 'Departed',
@@ -11546,7 +11546,7 @@ const REFUSAL_ROUTING_TASK1_STORE_SUITE = Object.freeze({
   TableInfoCampaignsSql: 'PRAGMA table_info(campaigns)',
   ContentCeilingColumn: 'content_ceiling',
   RefusalPolicyColumn: 'refusal_policy',
-  ExpectedLatest: 27,
+  ExpectedLatest: 28,
   EmptyModelsJson: '{}',
   EmptyText: '',
   WhitespaceText: '   ',
@@ -12996,7 +12996,7 @@ describe('Task B1: Schema v18 upgrade, brainRoundAutoApply/brainAutoApply, Recur
     MemoryDb: ':memory:',
     VersionSeventeen: 17,
     VersionEighteen: 18,
-    ExpectedLatest: 27,
+    ExpectedLatest: 28,
     DropV18ColumnsSql: `
       ALTER TABLE campaigns DROP COLUMN brain_auto_apply;
       ALTER TABLE brain_summaries DROP COLUMN scene_number;
@@ -13306,7 +13306,7 @@ describe('Task C1: Schema v19 upgrade & 3-tier knowledge depth store CRUD', () =
     DbName: 'v19-knowledge-depth.sqlite',
     MemoryDb: ':memory:',
     VersionNineteen: 19,
-    ExpectedLatestVersion: 27,
+    ExpectedLatestVersion: 28,
     DowngradeToV18Sql: `
       CREATE TABLE glossary_entries_v18 (
         id TEXT PRIMARY KEY,
@@ -13647,7 +13647,7 @@ describe('Task D1: CharacterCard hiddenFeaturesKnownBy, BrainRound hiddenFeature
     TempPrefix: 'worlds-v20-upgrade-',
     DbFileName: 'v19-to-v20.sqlite',
     VersionTwenty: 20,
-    ExpectedLatestVersion: 27,
+    ExpectedLatestVersion: 28,
     Zero: 0,
     One: 1,
     TurnLimit: 10,
@@ -14091,9 +14091,9 @@ describe('Schema v26 upgrade and the fixed_by_hand finding status', () => {
     UserText: 'Ask about the writ.',
     AssistantText: 'The writ is in the pouch.',
     NarratorName: 'Narrator',
-    ExpectedLatestVersion: 27,
-    NewerVersionSql: 'PRAGMA user_version = 28',
-    NewerVersionPattern: /Database schema version 28 is newer than this app supports \(27\)\./,
+    ExpectedLatestVersion: 28,
+    NewerVersionSql: 'PRAGMA user_version = 29',
+    NewerVersionPattern: /Database schema version 29 is newer than this app supports \(28\)\./,
     UnknownStatus: 'nonsense',
     FixedByHandValue: 'fixed_by_hand',
     FixedByHandLabel: 'Fixed by hand',
@@ -14396,7 +14396,7 @@ describe('Schema v26 upgrade and the fixed_by_hand finding status', () => {
     }
   });
 
-  it('refuses a database whose schema version is newer than 27', () => {
+  it('refuses a database whose schema version is newer than 28', () => {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
     const dbPath = path.join(tempDir, suite.NewerDbName);
     try {

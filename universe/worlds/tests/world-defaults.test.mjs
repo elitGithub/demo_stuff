@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { after, describe, it } from 'node:test';
+import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { WorldDefaults } from '../src/store/WorldDefaults.mjs';
 
 const Suite = Object.freeze({
@@ -40,9 +42,39 @@ const Suite = Object.freeze({
   ExtraText: 'A text.',
   EmptyText: '',
   WrongOptions: Object.freeze({ path: 'x' }),
+  MemoryDb: ':memory:',
+  DbFileName: 'world-defaults.sqlite',
+  CampaignTitle: 'Salt Road',
+  RenamedTitle: 'Salt Road Again',
+  EditedDefinition: 'Trade runs on barter.',
+  OtherTerm: 'Market Days',
+  UpgradeTerm: 'Toll Bridge',
+  UnknownHeadingKey: 'weather',
+  NotAString: 3,
+  NoEntries: 0,
+  FirstIndex: 0,
+  SeedFile: new URL('../src/store/world-template-seeds.json', import.meta.url),
+  SeedEntryId: 'gmf-coinage-wages',
+  DowngradeToV27Sql: `
+    ALTER TABLE campaigns DROP COLUMN world_default;
+    ALTER TABLE glossary_entries DROP COLUMN world_default_heading;
+    PRAGMA user_version = 27;
+  `,
+  ReadUserVersionSql: 'PRAGMA user_version',
+  UpgradedVersion: 28,
 });
 
 const tempDirs = [];
+
+/**
+ * @returns {string}
+ * @throws {Error}
+ */
+function makeTempDir() {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), Suite.TempPrefix));
+  tempDirs.push(directory);
+  return directory;
+}
 
 /**
  * @param {(content: any) => void} change
@@ -52,9 +84,7 @@ const tempDirs = [];
 function writeChangedCopy(change) {
   const content = JSON.parse(fs.readFileSync(Suite.ShippedFile, Suite.Encoding));
   change(content);
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), Suite.TempPrefix));
-  tempDirs.push(directory);
-  const filePath = path.join(directory, Suite.FileName);
+  const filePath = path.join(makeTempDir(), Suite.FileName);
   fs.writeFileSync(filePath, JSON.stringify(content), Suite.Encoding);
   return filePath;
 }
@@ -140,5 +170,101 @@ describe('WorldDefaults', () => {
       assert.throws(() => new WorldDefaults({ filePath }), errorClass);
     }
     assert.throws(() => new WorldDefaults(Suite.WrongOptions), TypeError);
+  });
+});
+
+describe('World default stored fields', () => {
+  it('stores, patches and clears a campaign\'s world default without copying anything', () => {
+    const store = new SqliteStore(Suite.MemoryDb);
+    try {
+      const made = store.createCampaign({ title: Suite.CampaignTitle, worldDefault: Suite.FantasySetKey });
+      assert.equal(made.worldDefault, Suite.FantasySetKey);
+      const campaign = store.createCampaign({ title: Suite.CampaignTitle });
+      const patched = store.updateCampaign(campaign.id, { worldDefault: Suite.FantasySetKey });
+      assert.equal(patched.worldDefault, Suite.FantasySetKey);
+      assert.equal(store.listAllGlossaryEntries(campaign.id).length, Suite.NoEntries);
+      const renamed = store.updateCampaign(campaign.id, { title: Suite.RenamedTitle });
+      assert.equal(renamed.worldDefault, Suite.FantasySetKey);
+      assert.equal(store.updateCampaign(campaign.id, { worldDefault: null }).worldDefault, null);
+      assert.throws(() => store.updateCampaign(campaign.id, { worldDefault: Suite.UnknownSetKey }), RangeError);
+      assert.throws(
+        () => store.createCampaign({ title: Suite.CampaignTitle, worldDefault: Suite.NotAString }),
+        TypeError,
+      );
+      assert.equal(store.createCampaign({ title: Suite.CampaignTitle }).worldDefault, null);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('keeps the heading on a seed lore entry through create, update, list and get', () => {
+    const seed = JSON.parse(fs.readFileSync(Suite.SeedFile, Suite.Encoding))
+      .flatMap((template) => template.entries)
+      .find((entry) => entry.id === Suite.SeedEntryId);
+    const store = new SqliteStore(Suite.MemoryDb);
+    try {
+      const campaign = store.createCampaign({ title: Suite.CampaignTitle });
+      const entry = store.createGlossaryEntry(campaign.id, {
+        term: seed.term,
+        aliases: seed.aliases,
+        category: seed.category,
+        definition: seed.definition,
+        alwaysActive: seed.alwaysActive,
+        worldDefaultHeading: Suite.MoneyKey,
+      });
+      assert.equal(entry.worldDefaultHeading, Suite.MoneyKey);
+      const edited = store.updateGlossaryEntry(campaign.id, entry.id, { definition: Suite.EditedDefinition });
+      assert.equal(edited.worldDefaultHeading, Suite.MoneyKey);
+      assert.equal(store.getGlossaryEntry(campaign.id, entry.id).worldDefaultHeading, Suite.MoneyKey);
+      const listed = store.listGlossaryEntries(campaign.id).items[Suite.FirstIndex];
+      assert.equal(listed.worldDefaultHeading, Suite.MoneyKey);
+      const cleared = store.updateGlossaryEntry(campaign.id, entry.id, { worldDefaultHeading: null });
+      assert.equal(cleared.worldDefaultHeading, null);
+      assert.throws(
+        () => store.updateGlossaryEntry(campaign.id, entry.id, { worldDefaultHeading: Suite.EmptyText }),
+        RangeError,
+      );
+      assert.throws(
+        () => store.createGlossaryEntry(campaign.id, {
+          term: Suite.OtherTerm,
+          definition: Suite.EditedDefinition,
+          worldDefaultHeading: Suite.UnknownHeadingKey,
+        }),
+        RangeError,
+      );
+    } finally {
+      store.close();
+    }
+  });
+
+  it('upgrades a version 27 database and keeps its rows', () => {
+    const dbPath = path.join(makeTempDir(), Suite.DbFileName);
+    const seedStore = new SqliteStore(dbPath);
+    const campaign = seedStore.createCampaign({ title: Suite.CampaignTitle });
+    seedStore.createGlossaryEntry(campaign.id, { term: Suite.UpgradeTerm, definition: Suite.EditedDefinition });
+    seedStore.close();
+    const rawDb = new DatabaseSync(dbPath);
+    try {
+      rawDb.exec(Suite.DowngradeToV27Sql);
+    } finally {
+      rawDb.close();
+    }
+
+    const store = new SqliteStore(dbPath);
+    try {
+      const inspectDb = new DatabaseSync(dbPath);
+      try {
+        const { user_version: userVersion } = inspectDb.prepare(Suite.ReadUserVersionSql).get();
+        assert.equal(userVersion, Suite.UpgradedVersion);
+      } finally {
+        inspectDb.close();
+      }
+      const [entry] = store.listAllGlossaryEntries(campaign.id);
+      assert.equal(store.getCampaign(campaign.id).worldDefault, null);
+      assert.equal(entry.worldDefaultHeading, null);
+      assert.equal(entry.term, Suite.UpgradeTerm);
+    } finally {
+      store.close();
+    }
   });
 });

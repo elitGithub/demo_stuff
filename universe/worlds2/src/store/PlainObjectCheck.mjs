@@ -36,4 +36,14 @@ export class PlainObjectCheck {
       }
     }
   }
+
+  /**
+   * @param {object} value
+   * @param {ReadonlyArray<string>} expectedKeys
+   * @returns {boolean}
+   */
+  static hasExactKeys(value, expectedKeys) {
+    const keys = Object.keys(value);
+    return keys.length === expectedKeys.length && expectedKeys.every((key) => keys.includes(key));
+  }
 }

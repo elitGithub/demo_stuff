@@ -197,6 +197,8 @@ assert.equal(postResponse.status, SoloHttp.Status.MethodNotAllowed);
 
 ## Task 2 - The two stored fields (no copying yet)
 
+**Status:** built 2026-12-25 and handed to the operator as commit-ready. Adversarial review: no functional finding. One law fix after it: the two mappers read `row.world_default` and `row.world_default_heading` with no `?? null` (the step below that dictates `?? null` was this plan's error: the columns always exist and hold a string or null). Runs, all passing: the sixteen files listed under "Orchestrator runs". What later tasks should know: `WorldDefaults#requireSetKey` and `#requireHeadingKey` exist; `SqliteStore.Settings.WorldDefaultKey` is `'worldDefault'`; the store holds `#worldDefaults`; `tests/world-defaults.test.mjs` has `makeTempDir()` and a second `describe` for store tests; schema is at 28.
+
 **Files**
 - Modify:
   - `src/store/schema.sql:13-43` (`campaigns`), `glossary_entries` (starts near `:312`)

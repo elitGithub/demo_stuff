@@ -380,6 +380,9 @@ export class Router {
     Segment: 'protocol',
     Defaults: 'defaults',
     WorldDefaults: 'world-defaults',
+    SegmentCount: 3,
+    SegmentIndex: 1,
+    ResourceIndex: 2,
   });
   static #Generator = Object.freeze({
     Segment: 'generator',
@@ -1885,9 +1888,9 @@ export class Router {
       }
 
       if (
-        segments.length === 3 &&
-        segments[1] === Router.#Protocol.Segment &&
-        segments[2] === Router.#Protocol.Defaults
+        segments.length === Router.#Protocol.SegmentCount &&
+        segments[Router.#Protocol.SegmentIndex] === Router.#Protocol.Segment &&
+        segments[Router.#Protocol.ResourceIndex] === Router.#Protocol.Defaults
       ) {
         if (method !== Router.#Solo.Method.Get) {
           this.#sendMethodNotAllowed(response);
@@ -1902,9 +1905,9 @@ export class Router {
       }
 
       if (
-        segments.length === 3 &&
-        segments[1] === Router.#Protocol.Segment &&
-        segments[2] === Router.#Protocol.WorldDefaults
+        segments.length === Router.#Protocol.SegmentCount &&
+        segments[Router.#Protocol.SegmentIndex] === Router.#Protocol.Segment &&
+        segments[Router.#Protocol.ResourceIndex] === Router.#Protocol.WorldDefaults
       ) {
         if (method !== Router.#Solo.Method.Get) {
           this.#sendMethodNotAllowed(response);

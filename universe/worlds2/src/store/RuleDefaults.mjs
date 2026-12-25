@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { CampaignRule } from './CampaignRule.mjs';
+import { PlainObjectCheck } from './PlainObjectCheck.mjs';
 
 export class RuleDefaults {
   static Settings = Object.freeze({
@@ -202,11 +203,7 @@ export class RuleDefaults {
       if (!CampaignRule.isPlainObject(entry)) {
         throw new TypeError(RuleDefaults.Settings.EntryMessage);
       }
-      const keys = Object.keys(entry);
-      const hasExactKeys =
-        keys.length === RuleDefaults.Settings.EntryKeys.length &&
-        RuleDefaults.Settings.EntryKeys.every((key) => keys.includes(key));
-      if (!hasExactKeys) {
+      if (!PlainObjectCheck.hasExactKeys(entry, RuleDefaults.Settings.EntryKeys)) {
         throw new RangeError(
           `${RuleDefaults.Settings.KeysMessage}${RuleDefaults.Settings.EntryKeys.join(RuleDefaults.Settings.KeysSeparator)}`,
         );

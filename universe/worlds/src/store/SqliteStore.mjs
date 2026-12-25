@@ -22,6 +22,7 @@ import { LibraryStore } from './LibraryStore.mjs';
 import { PlainObjectCheck } from './PlainObjectCheck.mjs';
 import { RuleDefaults } from './RuleDefaults.mjs';
 import { SchemaUpgrades } from './SchemaUpgrades.mjs';
+import { WorldDefaults } from './WorldDefaults.mjs';
 import { WorldStateEntityResolver } from './WorldStateEntityResolver.mjs';
 import { WorldStateStore } from './WorldStateStore.mjs';
 import { WorldTemplate } from './WorldTemplate.mjs';
@@ -223,6 +224,7 @@ export class SqliteStore {
       'category',
       'secretNotes',
       'alwaysActive',
+      'worldDefaultHeading',
     ]),
     NpcCreateKeys: Object.freeze([
       'handle',
@@ -289,7 +291,9 @@ export class SqliteStore {
       'visualStyle',
       CampaignModelSettings.Settings.ModelsKey,
       CampaignModelSettings.Settings.SamplingKey,
+      'worldDefault',
     ]),
+    WorldDefaultKey: 'worldDefault',
     WizardRuleTogglesField: 'ruleToggles',
     WizardDraftIdControlPattern: /\p{Cc}/u,
     WizardDraftIdTypeError: 'draftId must be null or a string.',
@@ -395,6 +399,7 @@ export class SqliteStore {
       'visualStyle',
       CampaignModelSettings.Settings.ModelsKey,
       CampaignModelSettings.Settings.SamplingKey,
+      'worldDefault',
     ]),
     WizardCharacterOptionalFields: Object.freeze([
       'aliases',
@@ -863,8 +868,8 @@ export class SqliteStore {
       prose_sample, content_ceiling, refusal_policy, player_character_id, scene_state_json,
       encounter_public_odds, encounter_private_odds, scribe_interval, brain_auto_apply, time_roll_odds,
       campaign_type, encounter_config_json, models_json, sampling_json, visual_style_json,
-      world_state_migrated_at, relationships_restructured_at, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      world_state_migrated_at, relationships_restructured_at, world_default, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     UpdateCampaignWorldStateMigratedAtSql:
       'UPDATE campaigns SET world_state_migrated_at = ?, updated_at = ? WHERE id = ?',
     UpdateCampaignRelationshipsRestructuredAtSql:
@@ -899,7 +904,7 @@ export class SqliteStore {
           refusal_policy = ?, player_character_id = ?, scene_state_json = ?,
           encounter_config_json = ?, encounter_public_odds = ?, encounter_private_odds = ?,
           scribe_interval = ?, brain_auto_apply = ?, time_roll_odds = ?, models_json = ?, sampling_json = ?,
-          visual_style_json = ?, updated_at = ?
+          visual_style_json = ?, world_default = ?, updated_at = ?
       WHERE id = ?`,
     SelectSummaryCharacterSql: `SELECT id AS character_id, campaign_id, name, tier, is_player, archived
       FROM characters
@@ -1100,6 +1105,7 @@ export class SqliteStore {
   #onChange = null;
   #txBumpStack = [];
   #ruleDefaults;
+  #worldDefaults = new WorldDefaults();
   #libraryStore;
   #builderDraftStore;
   #worldState;
@@ -1707,6 +1713,7 @@ export class SqliteStore {
       ? CampaignModelSettings.normalizeSampling(settings.sampling)
       : CampaignModelSettings.mergeSamplingPatch(settings.sampling, dto.sampling).sampling;
     const visualStyle = CampaignVisualStyle.normalize(dto.visualStyle);
+    const worldDefault = this.#worldDefaults.requireSetKey(dto.worldDefault ?? null);
 
     const campaignId = randomUUID();
     const now = new Date().toISOString();
@@ -1737,6 +1744,7 @@ export class SqliteStore {
         JSON.stringify(visualStyle),
         now,
         now,
+        worldDefault,
         now,
         now,
       );
@@ -1900,6 +1908,7 @@ export class SqliteStore {
       SqliteStore.Settings.VisualStyleKey,
       CampaignModelSettings.Settings.ModelsKey,
       CampaignModelSettings.Settings.SamplingKey,
+      SqliteStore.Settings.WorldDefaultKey,
     ]);
     for (const patchKey of Object.keys(patch)) {
       if (!allowedKeys.has(patchKey)) {
@@ -2026,6 +2035,10 @@ export class SqliteStore {
       if (patch.visualStyle !== undefined) {
         visualStyle = CampaignVisualStyle.normalize(patch.visualStyle);
       }
+      let worldDefault = existing.worldDefault;
+      if (patch.worldDefault !== undefined) {
+        worldDefault = this.#worldDefaults.requireSetKey(patch.worldDefault);
+      }
 
       const now = new Date().toISOString();
       this.#db.prepare(SqliteStore.Settings.UpdateCampaignSql).run(
@@ -2050,6 +2063,7 @@ export class SqliteStore {
         modelsJson,
         JSON.stringify(sampling),
         JSON.stringify(visualStyle),
+        worldDefault,
         now,
         campaignId,
       );
@@ -7695,7 +7709,7 @@ export class SqliteStore {
 
   /**
    * @param {string} campaignId
-   * @param {{term: string, aliases?: Array<string>, definition?: string, deepNotes?: string, knowledgeDomains?: ReadonlyArray<string>, knownBy?: ReadonlyArray<string>, category?: string, secretNotes?: string, alwaysActive?: boolean}} payload
+   * @param {{term: string, aliases?: Array<string>, definition?: string, deepNotes?: string, knowledgeDomains?: ReadonlyArray<string>, knownBy?: ReadonlyArray<string>, category?: string, secretNotes?: string, alwaysActive?: boolean, worldDefaultHeading?: string | null}} payload
    * @returns {object}
    * @throws {Error}
    */
@@ -7750,6 +7764,7 @@ export class SqliteStore {
     if (typeof alwaysActive !== 'boolean') {
       throw new TypeError('alwaysActive must be a boolean.');
     }
+    const worldDefaultHeading = this.#worldDefaults.requireHeadingKey(payload.worldDefaultHeading ?? null);
 
     const entryId = randomUUID();
     const now = new Date().toISOString();
@@ -7768,8 +7783,8 @@ export class SqliteStore {
         `INSERT INTO glossary_entries (
           id, campaign_id, term, aliases_json, definition, deep_notes,
           knowledge_domains_json, category, secret_notes,
-          always_active, position, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          always_active, position, world_default_heading, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         entryId,
         campaignId,
@@ -7782,6 +7797,7 @@ export class SqliteStore {
         secretNotes,
         alwaysActive ? 1 : 0,
         position,
+        worldDefaultHeading,
         now,
         now,
       );
@@ -7891,12 +7907,17 @@ export class SqliteStore {
         alwaysActive = patch.alwaysActive;
       }
 
+      let worldDefaultHeading = existing.worldDefaultHeading;
+      if (patch.worldDefaultHeading !== undefined) {
+        worldDefaultHeading = this.#worldDefaults.requireHeadingKey(patch.worldDefaultHeading);
+      }
+
       const now = new Date().toISOString();
       this.#db.prepare(
         `UPDATE glossary_entries
          SET term = ?, aliases_json = ?, definition = ?, deep_notes = ?,
              knowledge_domains_json = ?, category = ?, secret_notes = ?,
-             always_active = ?, updated_at = ?
+             always_active = ?, world_default_heading = ?, updated_at = ?
          WHERE campaign_id = ? AND id = ?`,
       ).run(
         term,
@@ -7907,6 +7928,7 @@ export class SqliteStore {
         category,
         secretNotes,
         alwaysActive ? 1 : 0,
+        worldDefaultHeading,
         now,
         campaignId,
         entryId,
@@ -10331,6 +10353,7 @@ export class SqliteStore {
       worldStateMigratedAt: row.world_state_migrated_at ?? null,
       worldStateLastTurnSeq: Number(row.world_state_last_turn_seq ?? SqliteStore.Settings.Zero),
       relationshipsRestructuredAt: row.relationships_restructured_at ?? null,
+      worldDefault: row.world_default,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
@@ -11801,6 +11824,7 @@ export class SqliteStore {
       secretNotes: row.secret_notes,
       alwaysActive: row.always_active === settings.StepOne,
       position: Number(row.position),
+      worldDefaultHeading: row.world_default_heading,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     }));

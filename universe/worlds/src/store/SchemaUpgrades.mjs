@@ -20,7 +20,7 @@ import { SceneStyle } from './enums/SceneStyle.mjs';
 import { WorldStateVisibility } from './enums/WorldStateVisibility.mjs';
 
 export class SchemaUpgrades {
-  static Latest = 27;
+  static Latest = 28;
 
   static Settings = Object.freeze({
     SceneStylesKey: 'sceneStyles',
@@ -565,6 +565,10 @@ export class SchemaUpgrades {
       'ALTER TABLE campaigns ADD COLUMN relationships_restructured_at TEXT',
     AddCharacterTemplatePresetRelationshipsSql:
       "ALTER TABLE character_templates ADD COLUMN preset_relationships_json TEXT NOT NULL DEFAULT '[]'",
+    WorldDefaultColumn: 'world_default',
+    WorldDefaultHeadingColumn: 'world_default_heading',
+    AddCampaignWorldDefaultSql: 'ALTER TABLE campaigns ADD COLUMN world_default TEXT',
+    AddGlossaryWorldDefaultHeadingSql: 'ALTER TABLE glossary_entries ADD COLUMN world_default_heading TEXT',
     CreateCharacterRelationshipsV27Sql: `CREATE TABLE character_relationships_v27 (
       id TEXT PRIMARY KEY,
       campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
@@ -2334,6 +2338,30 @@ export class SchemaUpgrades {
               upsertCounterStmt.run(campaignRow.id, settings.RelationshipMilestoneCounterKind, maxMilestone);
             }
           }
+        }
+      },
+    }),
+    Object.freeze({
+      version: 28,
+
+      /**
+       * @param {import('node:sqlite').DatabaseSync} db
+       * @returns {void}
+       * @throws {Error}
+       */
+      apply(db) {
+        const settings = SchemaUpgrades.Settings;
+        if (
+          SchemaUpgrades.hasTable(db, settings.CampaignsTable) &&
+          !SchemaUpgrades.hasColumn(db, settings.CampaignsTable, settings.WorldDefaultColumn)
+        ) {
+          db.exec(settings.AddCampaignWorldDefaultSql);
+        }
+        if (
+          SchemaUpgrades.hasTable(db, settings.GlossaryEntriesTable) &&
+          !SchemaUpgrades.hasColumn(db, settings.GlossaryEntriesTable, settings.WorldDefaultHeadingColumn)
+        ) {
+          db.exec(settings.AddGlossaryWorldDefaultHeadingSql);
         }
       },
     }),

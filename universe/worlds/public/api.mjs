@@ -576,7 +576,7 @@ export class WorldsApi {
   }
 
   /**
-   * @param {Record<string, unknown>} payload
+   * @param {Record<string, unknown> & {worldDefault?: string | null}} payload
    * @param {{signal?: AbortSignal | null}} [options]
    * @returns {Promise<object>}
    * @throws {Error}
@@ -600,7 +600,7 @@ export class WorldsApi {
 
   /**
    * @param {string} campaignId
-   * @param {Record<string, unknown>} patch
+   * @param {Record<string, unknown> & {worldDefault?: string | null}} patch
    * @param {{signal?: AbortSignal | null}} [options]
    * @returns {Promise<object>}
    * @throws {Error}
@@ -1604,7 +1604,7 @@ export class WorldsApi {
 
   /**
    * @param {string} campaignId
-   * @param {{term: string, category?: string, aliases?: Array<string>, definition: string, secretNotes?: string, alwaysActive?: boolean}} payload
+   * @param {{term: string, category?: string, aliases?: Array<string>, definition: string, secretNotes?: string, alwaysActive?: boolean, worldDefaultHeading?: string | null}} payload
    * @param {{signal?: AbortSignal | null}} [options]
    * @returns {Promise<object>}
    * @throws {Error}
@@ -1619,7 +1619,7 @@ export class WorldsApi {
   /**
    * @param {string} campaignId
    * @param {string} entryId
-   * @param {Record<string, unknown>} patch
+   * @param {Record<string, unknown> & {worldDefaultHeading?: string | null}} patch
    * @param {{signal?: AbortSignal | null}} [options]
    * @returns {Promise<object>}
    * @throws {Error}

@@ -37,6 +37,11 @@ export class WorldDefaults {
     KeyName: 'key',
     LabelName: 'label',
     TextName: 'text',
+    StringType: 'string',
+    SetKeyTypeMessage: 'worldDefault must be a string or null.',
+    UnknownSetKeyMessage: 'Unknown world default set: ',
+    HeadingKeyTypeMessage: 'worldDefaultHeading must be a string or null.',
+    UnknownHeadingKeyMessage: 'Unknown world default heading: ',
   });
 
   #entryNamePrefix;
@@ -132,6 +137,57 @@ export class WorldDefaults {
    */
   entryTerm(heading) {
     return `${this.#entryNamePrefix}${heading.label}`;
+  }
+
+  /**
+   * @param {unknown} value
+   * @returns {string | null}
+   * @throws {TypeError | RangeError}
+   */
+  requireSetKey(value) {
+    const settings = WorldDefaults.Settings;
+    return WorldDefaults.#requireStoredKey(
+      value,
+      (setKey) => this.setByKey(setKey),
+      settings.SetKeyTypeMessage,
+      settings.UnknownSetKeyMessage,
+    );
+  }
+
+  /**
+   * @param {unknown} value
+   * @returns {string | null}
+   * @throws {TypeError | RangeError}
+   */
+  requireHeadingKey(value) {
+    const settings = WorldDefaults.Settings;
+    return WorldDefaults.#requireStoredKey(
+      value,
+      (headingKey) => this.headingByKey(headingKey),
+      settings.HeadingKeyTypeMessage,
+      settings.UnknownHeadingKeyMessage,
+    );
+  }
+
+  /**
+   * @param {unknown} value
+   * @param {(key: string) => object | null} find
+   * @param {string} typeMessage
+   * @param {string} unknownMessage
+   * @returns {string | null}
+   * @throws {TypeError | RangeError}
+   */
+  static #requireStoredKey(value, find, typeMessage, unknownMessage) {
+    if (value === null) {
+      return null;
+    }
+    if (typeof value !== WorldDefaults.Settings.StringType) {
+      throw new TypeError(typeMessage);
+    }
+    if (find(value) === null) {
+      throw new RangeError(`${unknownMessage}${value}`);
+    }
+    return value;
   }
 
   /**

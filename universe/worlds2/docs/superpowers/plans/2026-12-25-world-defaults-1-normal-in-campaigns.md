@@ -68,6 +68,8 @@ An Opus reviewer attacked this plan before any task was dispatched (`universe/wo
 
 ## Task 1 - Defaults data, loader and sets route
 
+**Status:** built 2026-12-25 and handed to the operator as commit-ready. One fix round after the adversarial review, code-law cleanup with no behaviour change; scoped re-review clean. Runs: `tests/world-defaults.test.mjs` 2 pass, `tests/rule-defaults.test.mjs` 50 pass, `tests/http.test.mjs` 159 pass. What the fix round changed that later tasks should know: the loader checks strings with `ArgumentCheck.requireNonEmptyString` (`src/engine/ArgumentCheck.mjs`); `PlainObjectCheck.hasExactKeys(value, expectedKeys)` exists and both loaders use it; `Router.#Protocol` holds `SegmentCount`, `SegmentIndex`, `ResourceIndex`. Also: `WorldDefaultHeading#textFor` takes `null`, never `undefined`, for "the default".
+
 **Files**
 - Create: `src/store/world-defaults.json`, `src/store/WorldDefaults.mjs`, `src/store/WorldDefaultSet.mjs`, `src/store/WorldDefaultHeading.mjs`, `src/store/WorldDefaultVariant.mjs`
 - Modify: `src/http/Router.mjs:378-381` (`#Protocol`), `:1194` (field), `:1884-1899` (route); `public/api.mjs` (`static Protocol`, and a method after `getProtocolDefaults` at `:619-625`)

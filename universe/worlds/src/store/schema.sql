@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS campaigns (
   world_state_migrated_at TEXT,
   world_state_last_turn_seq INTEGER NOT NULL DEFAULT 0 CHECK (world_state_last_turn_seq >= 0),
   relationships_restructured_at TEXT,
+  world_default TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -321,6 +322,7 @@ CREATE TABLE IF NOT EXISTS glossary_entries (
   secret_notes TEXT NOT NULL DEFAULT '',
   always_active INTEGER NOT NULL DEFAULT 0 CHECK (always_active IN (0, 1)),
   position INTEGER NOT NULL CHECK (position >= 1),
+  world_default_heading TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   CHECK (length(trim(definition)) > 0 OR length(trim(deep_notes)) > 0 OR length(trim(secret_notes)) > 0)

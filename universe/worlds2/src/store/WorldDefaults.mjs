@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { ArgumentCheck } from '../engine/ArgumentCheck.mjs';
 import { CampaignRule } from './CampaignRule.mjs';
+import { PlainObjectCheck } from './PlainObjectCheck.mjs';
 import { WorldDefaultHeading } from './WorldDefaultHeading.mjs';
 import { WorldDefaultSet } from './WorldDefaultSet.mjs';
 import { WorldDefaultVariant } from './WorldDefaultVariant.mjs';
@@ -9,7 +11,6 @@ export class WorldDefaults {
   static Settings = Object.freeze({
     DefaultFileName: 'world-defaults.json',
     Encoding: 'utf8',
-    StringType: 'string',
     EmptyLength: 0,
     OptionKeys: Object.freeze(['filePath']),
     RootKeys: Object.freeze(['entryNamePrefix', 'sets']),
@@ -22,8 +23,7 @@ export class WorldDefaults {
     ObjectMessage: 'World defaults file entries must be plain objects.',
     KeysMessage: 'World defaults file entry must have exactly the keys: ',
     KeysSeparator: ', ',
-    TextTypeMessage: 'World defaults value must be a string: ',
-    TextEmptyMessage: 'World defaults value must not be empty: ',
+    KeyListsSeparator: ' or ',
     ListTypeMessage: 'World defaults value must be an array: ',
     ListEmptyMessage: 'World defaults array must not be empty: ',
     DuplicateSetMessage: 'World defaults file repeats a set key: ',
@@ -52,19 +52,17 @@ export class WorldDefaults {
       throw new TypeError(settings.OptionsMessage);
     }
     const { filePath = path.resolve(import.meta.dirname, settings.DefaultFileName) } = options;
-    WorldDefaults.#requireText(filePath, settings.PathName);
+    ArgumentCheck.requireNonEmptyString(filePath, settings.PathName);
 
     const parsed = JSON.parse(fs.readFileSync(filePath, settings.Encoding));
     WorldDefaults.#requireShape(parsed, settings.RootKeys);
-    WorldDefaults.#requireText(parsed.entryNamePrefix, settings.PrefixName);
+    ArgumentCheck.requireNonEmptyString(parsed.entryNamePrefix, settings.PrefixName);
     WorldDefaults.#requireList(parsed.sets, settings.SetsName);
 
     const sets = [];
     const setKeys = new Set();
     for (const set of parsed.sets) {
-      WorldDefaults.#requireShape(set, settings.SetKeys);
-      WorldDefaults.#requireText(set.key, settings.KeyName);
-      WorldDefaults.#requireText(set.label, settings.LabelName);
+      WorldDefaults.#requireEntry(set, settings.SetKeys);
       WorldDefaults.#requireList(set.headings, settings.HeadingsName);
       WorldDefaults.#requireUnique(setKeys, set.key, settings.DuplicateSetMessage);
 
@@ -72,9 +70,7 @@ export class WorldDefaults {
       const headingKeys = new Set();
       const headingLabels = new Set();
       for (const heading of set.headings) {
-        WorldDefaults.#requireShape(heading, settings.TextHeadingKeys, settings.VariantHeadingKeys);
-        WorldDefaults.#requireText(heading.key, settings.KeyName);
-        WorldDefaults.#requireText(heading.label, settings.LabelName);
+        WorldDefaults.#requireEntry(heading, settings.TextHeadingKeys, settings.VariantHeadingKeys);
         WorldDefaults.#requireUnique(headingKeys, heading.key, settings.DuplicateHeadingKeyMessage);
         WorldDefaults.#requireUnique(headingLabels, heading.label.toLowerCase(), settings.DuplicateHeadingLabelMessage);
 
@@ -84,15 +80,13 @@ export class WorldDefaults {
           WorldDefaults.#requireList(heading.variants, settings.VariantsKey);
           const variantKeys = new Set();
           for (const variant of heading.variants) {
-            WorldDefaults.#requireShape(variant, settings.VariantKeys);
-            WorldDefaults.#requireText(variant.key, settings.KeyName);
-            WorldDefaults.#requireText(variant.label, settings.LabelName);
-            WorldDefaults.#requireText(variant.text, settings.TextName);
+            WorldDefaults.#requireEntry(variant, settings.VariantKeys);
+            ArgumentCheck.requireNonEmptyString(variant.text, settings.TextName);
             WorldDefaults.#requireUnique(variantKeys, variant.key, settings.DuplicateVariantMessage);
             variants.push(new WorldDefaultVariant({ key: variant.key, label: variant.label, text: variant.text }));
           }
         } else {
-          WorldDefaults.#requireText(heading.text, settings.TextName);
+          ArgumentCheck.requireNonEmptyString(heading.text, settings.TextName);
           text = heading.text;
         }
         headings.push(new WorldDefaultHeading({ key: heading.key, label: heading.label, text, variants }));
@@ -150,27 +144,23 @@ export class WorldDefaults {
     if (!CampaignRule.isPlainObject(value)) {
       throw new TypeError(WorldDefaults.Settings.ObjectMessage);
     }
-    const keys = Object.keys(value);
-    const matches = keyLists.some((expected) => keys.length === expected.length && expected.every((key) => keys.includes(key)));
+    const matches = keyLists.some((expected) => PlainObjectCheck.hasExactKeys(value, expected));
     if (!matches) {
       const described = keyLists.map((expected) => expected.join(WorldDefaults.Settings.KeysSeparator));
-      throw new TypeError(`${WorldDefaults.Settings.KeysMessage}${described.join(WorldDefaults.Settings.KeysSeparator)}`);
+      throw new TypeError(`${WorldDefaults.Settings.KeysMessage}${described.join(WorldDefaults.Settings.KeyListsSeparator)}`);
     }
   }
 
   /**
    * @param {unknown} value
-   * @param {string} name
+   * @param {...ReadonlyArray<string>} keyLists
    * @returns {void}
    * @throws {TypeError | RangeError}
    */
-  static #requireText(value, name) {
-    if (typeof value !== WorldDefaults.Settings.StringType) {
-      throw new TypeError(`${WorldDefaults.Settings.TextTypeMessage}${name}`);
-    }
-    if (value.trim().length === WorldDefaults.Settings.EmptyLength) {
-      throw new RangeError(`${WorldDefaults.Settings.TextEmptyMessage}${name}`);
-    }
+  static #requireEntry(value, ...keyLists) {
+    WorldDefaults.#requireShape(value, ...keyLists);
+    ArgumentCheck.requireNonEmptyString(value.key, WorldDefaults.Settings.KeyName);
+    ArgumentCheck.requireNonEmptyString(value.label, WorldDefaults.Settings.LabelName);
   }
 
   /**

@@ -9024,6 +9024,9 @@ describe('Solo HTTP API, Wizard, Glossary, Encounter NPCs, and WorldsApi client'
   describe('Campaign protocol routes and WorldsApi protocol methods', () => {
     const ProtocolHttp = Object.freeze({
       DefaultsPath: '/api/protocol/defaults',
+      WorldDefaultsPath: '/api/protocol/world-defaults',
+      WorldDefaultSetKeys: Object.freeze(['modern_day', 'fantasy', 'science_fiction']),
+      LastIndex: -1,
       ExtraSegment: 'extra',
       FirstGroupLabel: 'Director',
       AllStagesKey: 'director+narrator+character',
@@ -9299,6 +9302,20 @@ describe('Solo HTTP API, Wizard, Glossary, Encounter NPCs, and WorldsApi client'
       assert.equal(refused.status, SoloHttp.Status.BadRequest);
       assert.equal(await campaignTotal(context), totalBefore);
       assert.equal(context.store.getLocalChangeSeq(), changeSeqBefore);
+    });
+
+    it('GET /api/protocol/world-defaults returns the three sets', async () => {
+      const context = await startSoloHttpServer();
+      const { api } = createSoloApiClient(context);
+
+      const response = await requestSoloJson(context, SoloHttp.Methods.Get, ProtocolHttp.WorldDefaultsPath);
+      const postResponse = await requestSoloJson(context, SoloHttp.Methods.Post, ProtocolHttp.WorldDefaultsPath, {});
+
+      assert.equal(response.status, SoloHttp.Status.Ok);
+      assert.deepEqual(response.json.sets.map((set) => set.key), ProtocolHttp.WorldDefaultSetKeys);
+      assert.equal(response.json.sets[SoloHttp.Values.One].headings.at(ProtocolHttp.LastIndex).text, null);
+      assert.deepEqual((await api.getWorldDefaultSets()).sets, response.json.sets);
+      assert.equal(postResponse.status, SoloHttp.Status.MethodNotAllowed);
     });
 
     it('WorldsApi protocol methods hit the two GET paths', async () => {

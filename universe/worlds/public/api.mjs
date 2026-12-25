@@ -56,6 +56,7 @@ export class WorldsApi {
     Root: '/api',
     Segment: 'protocol',
     Defaults: 'defaults',
+    WorldDefaults: 'world-defaults',
     CampaignsSegment: 'campaigns',
   });
 
@@ -620,6 +621,19 @@ export class WorldsApi {
     return await this.#requestJson(
       WorldsApi.Protocol.Method,
       `${WorldsApi.Protocol.Root}/${WorldsApi.Protocol.Segment}/${WorldsApi.Protocol.Defaults}`,
+      { signal },
+    );
+  }
+
+  /**
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{sets: Array<object>}>}
+   * @throws {Error}
+   */
+  async getWorldDefaultSets({ signal = null } = {}) {
+    return await this.#requestJson(
+      WorldsApi.Protocol.Method,
+      `${WorldsApi.Protocol.Root}/${WorldsApi.Protocol.Segment}/${WorldsApi.Protocol.WorldDefaults}`,
       { signal },
     );
   }

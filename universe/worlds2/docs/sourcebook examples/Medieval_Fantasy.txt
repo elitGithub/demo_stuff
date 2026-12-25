@@ -1,0 +1,422 @@
+A medieval fantasy world-building setting featuring magic, swords, and bows.
+
+Message Count 44.0M
+490 Plots
+@shiitake_hanten
+
+Sourcebook Info
+
+Connected Plots
+Magic System and Incantation Principles
+
+Magic
+Incantation
+Mana
+Spell
+Activation
+Magic in this world is a technique that verbalizes magical power to interfere with reality. Magic power is an energy existing within living organisms that can be manipulated through training. Activation is fundamentally based on incantations, stabilizing when the three elements of words, image, and will are aligned. Chantless casting is an advanced technique carrying a high risk of backfiring or failure. Magic is classified into attributes such as fire, water, wind, and earth, but these are actually systems of phenomenal interference with a wide range of applications. Excessive use causes mana depletion, which can lead to loss of consciousness or death.
+
+Magic Application and Dangers
+
+Mage
+Wizard
+Backfire
+Control
+Danger
+Magic is a convenient but extremely dangerous power. Mages master control through years of training, but use by the unskilled leads to backfires. A backfired spell causes damage not only to the caster but also to the surroundings, causing fires and explosions. Magic is not omnipotent; it depends on physical and mental strength, placing limits on continuous use. In cities, unauthorized magic use may be restricted, and offensive magic in particular is strictly managed. Mages are beings who are both respected and feared.
+
+Swords and Close Quarters Combat
+
+Sword
+Combat
+Knight
+Slash
+Weapon
+The sword is the most common weapon and the primary equipment for knights and soldiers. Types vary widely, including one-handed swords, two-handed swords, and daggers. Combat is not a simple exchange of slashes; techniques involving spacing, weight shifting, defense, and striking gaps in armor are vital. Against heavily armored opponents, bludgeoning or thrusting is effective, and slashing is not always the optimal choice. Swordsmanship requires training, and it is difficult for an amateur to fight effectively. The knightly class learns sword handling from childhood and serves as the main force on the battlefield.
+
+Bows and Ranged Combat
+
+Bow
+Arrow
+Shooting
+Ranged
+Hunting
+The bow is a weapon specialized for long-range attacks, used in both hunting and warfare. Archers attack the enemy from the rear and play an important role in swaying the tide of battle. Arrows are consumables and are often recovered after combat. The power of a bow depends on physical strength and skill; an expert can inflict fatal wounds by aiming for gaps in armor. They are easily affected by rain and wind, and accuracy changes depending on the environment. Some carry shortbows for self-defense in cities, but handling them requires training.
+
+Racial Characteristics and Differences
+
+Human
+Elf
+Dwarf
+Race
+Difference
+Multiple races exist in this world. Humans are the most numerous, possessing excellent adaptability and forming the core of society. Elves are long-lived, excel in magic, and have a culture that emphasizes harmony with nature. Dwarves have robust bodies and high blacksmithing skills, often living in underground cities. Lifespan, physical abilities, and values differ greatly between races; they may cooperate at times or conflict at others. Half-bloods exist but are rare, and they may be subjects of discrimination or prejudice.
+
+Elven Culture and Traits
+
+Elf
+Forest
+Long-lived
+Bow
+Nature
+Elves are a long-lived race residing in forests, with lifespans spanning centuries. They emphasize coexistence with nature and dislike acts that harm the forest. They are skilled with bows and excel at quiet, precise combat. They also have high magical aptitude and deep connections with spirits. Their sense of time differs from humans, and they tend to keep their distance from short-lived races. Interaction with the outside world is limited, but they engage with human society as necessary. Due to their beautiful appearance and high abilities, they are often spoken of as legendary beings.
+
+Dwarven Culture and Technology
+
+Dwarf
+Blacksmithing
+Mining
+Alcohol
+Craftsman
+Dwarves are a race that builds cities underground, basing their lives on mining and blacksmithing. Their metalworking techniques are extremely high, and weapons or armor made by master craftsmen are traded at high prices. Though short in stature, they have strong muscles and excellent endurance. They are said to love alcohol and have cheerful yet stubborn personalities. They value bonds with family and comrades and extremely dislike betrayal. In combat, they prefer using axes and hammers. They sometimes conflict with other races over underground resources.
+
+Nations and Political Structure
+
+Kingdom
+Noble
+Lord
+Rule
+Nation
+Nations are formed under a feudal system with a king at the apex. The king grants land to local lords and nobles in exchange for loyalty and taxes. Lords govern their own territories and collect taxes from peasants and cities. Laws and systems differ by country, and relationships with neighboring nations are complex. Wars and alliances occur frequently, and politics are constantly in flux. Ordinary citizens have few opportunities to participate in politics and fundamentally live as the governed.
+
+Role of Religion and Faith
+
+God
+Church
+Faith
+Prayer
+Religion
+Religion is deeply rooted in people's lives. Multiple gods are said to exist, worshipped as beings who govern nature and fate. The church is the center of faith, where prayers and rituals are performed. Illness and disasters are often interpreted as the will of the gods. Clergy are also involved in medicine and education, holding high social status. Conflicts between religions or inquisitions can occur, and faith sometimes becomes a cause of strife. People offer prayers daily, seeking divine protection.
+
+Adventurer's Guild System
+
+Guild
+Adventurer
+Request
+Reward
+Registration
+The Adventurer's Guild is an organization that mediates and manages requests. Requests vary widely, including monster subjugation, escorting, and exploration. Adventurers operate on a registration system, and the requests they can accept change according to their rank. Rewards are paid based on the content of the request, fundamentally as success fees. The guild is also a place for information sharing, where the danger levels of requests and regional information are accumulated. Unskilled adventurers are prohibited from taking high-difficulty requests, but deaths due to reckless challenges never cease.
+
+Adventurer's Daily Life and Reality
+
+Request
+Subjugation
+Reward
+Danger
+Job
+Being an adventurer is a free profession, but it is always side-by-side with danger. One earns rewards by completing requests, but if they fail, there is no income, and they may lose their life. Expenses such as equipment maintenance and inn fees are high, making a stable life difficult. Newcomers start with low-difficulty requests and can challenge high-reward jobs by gaining experience. Success brings fame and wealth, but many sacrifices exist behind the scenes.
+
+Monster Ecology and Threats
+
+Monster
+Monster
+Ecology
+Danger
+Subjugation
+Monsters are beings distinct from the natural world and are often hostile toward humans. Types are diverse, including beast-types, insect-types, and aberrations. They are considered beings that evolved under the influence of magic power and are more powerful than normal animals. They have strong territorial instincts and often inhabit specific regions. Subjugation is an important job for adventurers, and materials are utilized as ingredients for weapons and magic items. If left alone, damage spreads, so periodic culling is necessary.
+
+Monster Materials and Utility Value
+
+Material
+Hide
+Fang
+Magic Stone
+Harvesting
+Monster bodies are precious resources. Hides are processed into armor, while fangs and bones are crafted into weapons or ornaments. Magic stones, in particular, have the property of storing magic power and are important as power sources for magic items. Harvesting requires specialized knowledge, and incorrect processing lowers the value. Material quality varies by individual, and powerful monsters tend to have more expensive materials. For adventurers, subjugation is a source of income, and selling materials is a vital profit stream.
+
+Magic Attributes and Classifications
+
+Fire
+Water
+Wind
+Earth
+Attribute
+Magic is broadly classified into four major attributes. Fire excels at combustion, explosion, and heat manipulation; Water at liquid manipulation, healing support, and cooling; Wind at movement, cutting, and acceleration; and Earth at defense, creation, and binding. These are not pure elements but rather "tendencies of phenomena," and combinations are possible (e.g., Water + Wind = Ice). Attribute aptitude varies by individual, and one's specialty attribute greatly affects learning efficiency and power. Non-attribute magic also exists, dealing with pure force fields or impact. Attribute affinity is also important; tactical elements exist, such as fire being weak to water and wind strengthening fire.
+
+High Magic and Special Abilities
+
+Lightning
+Ice
+Light
+Darkness
+Special
+Lightning, Ice, Light, and Darkness exist as higher attributes. Lightning has high speed and penetration performance, Ice excels at binding and sustained damage, Light at healing and anti-magic effects, and Darkness at mental interference and weakening. These manifest through composite attributes or advanced control, so those who can handle them are limited. Light and Darkness, in particular, often relate to religion or taboos, and users may be subject to surveillance. They are applied not only to combat but also to medicine and daily life, but they are exhausting and cannot be overused.
+
+Guild Ranks and Evaluation System
+
+Rank
+Promotion
+Newcomer
+Advanced
+Evaluation
+Adventurers are managed by a rank system. Generally, they are categorized from the bottom as E, D, C, B, A, and S. E is for newcomers focused on chores, D for simple subjugations, C for full-fledged adventurers, B and above for dangerous missions, A for national-level assets, and S for legendary status. Promotion is based on a comprehensive evaluation of the number of requests completed, success rate, contribution, and skill. Accepting reckless requests is restricted, and violations result in suspension or expulsion. The guild also serves as a guarantor of identity, and criminals cannot register.
+
+Cultural Differences Between Nations
+
+Kingdom
+Empire
+Culture
+Country
+Difference
+Cultures and values differ greatly between nations. Kingdoms emphasize tradition and bloodline, with a strong noble system. Empires emphasize military power and rule, tending toward meritocracy. In commercial nations, the monetary economy is developed, and contracts and credit are highly valued. In religious nations, divine teachings have an influence close to law. Food culture, language, and clothing also differ by region, and price differences occur even within the same currency system. Misunderstandings and conflicts easily arise between different cultures.
+
+Currency Details and Circulation
+
+Gold Coin
+Silver Coin
+Copper Coin
+Exchange
+Wallet
+Currency circulates only as coins, with four types: platinum, gold, silver, and copper. The values are 1 Platinum = 10 Gold = 100 Silver = 1000 Copper. Daily life centers on copper and silver coins, while gold and above are used for high-value transactions. Coins are heavy and carried in pouches or leather wallets. Money changers exist and can exchange large amounts of copper for silver, though a fee is charged. To prevent counterfeiting, engravings and weights are strictly managed, and fraud is a serious crime.
+
+Specific Examples of Prices and Meals
+
+Bread
+Skewer
+Meat
+Fish
+Meal
+Meals are basically grain-centered, and meat is a luxury item. Price estimates are 3 copper coins for one loaf of bread, 5–8 copper coins for a skewer, 8 copper coins for soup, and 12–15 copper coins for stew. Fish dishes range from 10–20 copper coins depending on the region. Meat dishes are expensive at 20–40 copper coins and cannot be eaten daily. Thick cuts of meat like steak are extremely high at 2–5 silver coins and are only served to the wealthy or on special occasions. For the common people, meat is an "occasional treat."
+
+Inn Rates and Value
+
+Inn
+Stay
+Room
+Rate
+Meal
+Inn rates are proportional to facilities and safety. A simple stay at a cheap inn is 15–25 copper coins, or about 40–60 copper coins with meals. Mid-range inns are 1–2 silver coins, and luxury inns are 3 silver coins or more. The meals provided are bread, soup, and simple stews, often with little to no meat. Inn fees include the cost of a bed, use of fire, and maintaining security, making them more expensive than a simple meal. Luxury dishes like steak are not served at ordinary inns.
+
+Inn Rates and Facilities
+
+Inn
+Stay
+Room
+Bath
+Toilet
+Inn facilities and rates differ greatly by grade. Cheap inns have shared rooms with straw bedding; blankets are simple and insects may appear. Mid-range inns have wooden beds and futons, maintaining some level of cleanliness. Luxury inns provide private rooms, clean bedding, fireplaces, and locked doors. Baths are generally not in the rooms; one uses hot water in a tub or utilizes a communal bath. Toilets are mostly outdoor pit latrines, but luxury inns have simple toilets inside the building. Towels are rented cloths that are reused. Rate estimates are 15–25 copper coins for a stay, 40–60 copper coins with meals, 1–2 silver coins for mid-range, and 3 silver coins or more for luxury. Security, cleanliness, and comfort directly correlate to the price.
+
+Daily Goods and Hygiene Habits
+
+Towels
+Cloth
+Water
+Wash
+Cleanliness
+Modern towels and tissues do not exist; cloth is used as a substitute. Washing the face or wiping the body involves water and cloth, and bathing is not frequent. Paper is expensive and is often reused in daily life. After excretion, one processes with water, cloth, or straw. There is also a culture of suppressing odors with fragrances and herbs. Nobles are relatively clean, but the hygiene environment for commoners is poor, and illness is common. Cleanliness is greatly dictated by status and income.
+
+Paper and Recording Media
+
+Paper
+Parchment
+Book
+Letter
+Record
+Paper is a precious commodity, and parchment is primarily used. Because production costs are high, it is not consumed in large quantities. Books are expensive because they are copied by hand, and ordinary people rarely own them. Letters are also written concisely, with unnecessary parts trimmed. Records are often managed by government offices or the church. Literacy rates are low, and those who can read and write are considered the intellectual class. Since information is stored physically, the risk of loss or deterioration is high.
+
+Daily Items and Realities of Life
+
+Clothes
+Shoes
+Laundry
+Sleep
+Living
+Clothing is expensive, and it is common to use a few outfits for a long time. Laundry is done in rivers or wells, and drying is left to nature. Shoes are made of leather and used while being repaired. Bedding consists of straw or simple futons, and pests are common. Heating depends on fireplaces or braziers. Lighting is by candle, and nighttime activities are limited. Daily life is inconvenient and time-consuming, lacking modern comfort, but community ties are strong as a result.
+
+Day Labor and Wage Levels
+
+Job
+Wage
+Day Labor
+Earnings
+Salary
+The market rate for a general laborer's day wage is 20–40 copper coins. For heavy labor or dangerous work, it can be 50 copper coins or more, but it is unstable. Skilled craftsmen may earn around 1 silver coin per day. Peasants have little cash income and live nearly self-sufficiently, so they have few opportunities to use currency. Urban laborers earn wages but have high living expenses and little surplus. Consequently, bread (3 copper coins) is a daily staple, while lodging (40+ copper coins) is a major expense. The sense of monetary value is based on "whether one can stay for one night by working for one day."
+
+Redefinition of Prices and Meals
+
+Bread
+Skewer
+Meat
+Steak
+Meal
+Meals are grain-centered, and meat is a luxury. 1 loaf of bread = 3 copper coins, 1 skewer = 5–8 copper coins, soup = 8 copper coins, stew = 12–15 copper coins. Fish dishes are 10–20 copper coins with regional differences. Meat dishes are expensive at 20–40 copper coins and are not daily fare. Thick-cut steaks are extremely high at 2–5 silver coins (200–500 copper coins) and are only served to the wealthy or at banquets. For the average person, meat is a special treat, and daily meals are bread and soup. Ale costs about 5 copper coins.
+
+Currency and Circulation Realities
+
+Gold Coin
+Silver Coin
+Copper Coin
+Exchange
+Payment
+Currency consists of four types—platinum, gold, silver, and copper—with values of 1 Platinum = 10 Gold = 100 Silver = 1000 Copper. Copper and silver coins are mainly used in daily life. Since large amounts of copper are heavy, merchants and adventurers prefer silver coins or higher. Money changers exist and take a commission. Weights and engravings are strictly managed to prevent counterfeiting. Payments are cash-only, and credit transactions are limited. They are carried in wallets or leather pouches, and many carry them in separate places as a precaution against theft. The sense of currency value is directly linked to working days.
+
+Income Gap: Peasants vs. Adventurers
+
+Peasant
+Adventurer
+Income
+Life
+Gap
+Peasants are fundamentally self-sufficient, with little cash income—only a few silver coins per year. Since they pay taxes in harvested crops, they rarely use currency. On the other hand, adventurers may earn several to dozens of silver coins at once by succeeding in requests, though this involves danger and instability. Low-rank adventurers earn about the same as day laborers, but at mid-rank and above, they significantly exceed general laborers. High-ranks may earn rewards in gold coin units. In short, peasants are stable but poor, while adventurers are unstable but can earn big if they succeed.
+
+Price System for Weapons and Armor
+
+Sword
+Armor
+Equipment
+Price
+Weapon
+Weapons and armor are expensive and out of reach for the average person. A dagger is 1–2 silver coins, a one-handed sword is 5–10 silver coins, and a high-quality sword is 1 gold coin or more. A bow is 3–8 silver coins, and a few arrows cost several copper coins. Leather armor is around 5 silver coins, chainmail is 10–20 silver coins, and metal armor is extremely expensive at several gold coins. Equipment is used for long periods, with repair and maintenance being the premise. High-quality items, such as those made by dwarves, are even more expensive and can have value equivalent to a house or land. The quality of equipment directly links to survival rates.
+
+Realities of Crime and Punishment
+
+Crime
+Theft
+Murder
+Punishment
+Execution
+Punishment for crime is strict and depends heavily on the region or the lord's discretion. Petty crimes (theft, minor injury) are punished by fines, whipping, or hard labor. In cases of recidivism or malice, corporal punishment such as amputation of fingers or branding may be carried out. Felonies such as murder or treason generally result in public execution, using hanging or decapitation. In cities, guards patrol to maintain order, but it is not perfect. Testimony or status may be valued more than evidence, and nobles may get away with light punishments.
+
+Slavery and Social Hierarchy
+
+Slave
+Status
+Trade
+Freedom
+Labor
+Slavery exists in some regions. Slaves include prisoners of war or those unable to repay debts, and they are traded as labor. They have no basic human rights and are treated as the owner's property. They engage in farm work, mining, chores, etc., but their treatment depends on the master. They are sometimes liberated, but it is rare. Social hierarchies such as freemen, peasants, craftsmen, and nobles exist, and social mobility is difficult. Adventurers are in a relatively free position, close to being outside the status system.
+
+Medical Realities and Disease
+
+Disease
+Injury
+Treatment
+Medicine
+Doctor
+Medical technology is underdeveloped, and illness or injury remains a serious, life-threatening issue. Surgical procedures are rudimentary, and because disinfection and anesthesia are insufficient, the risk of infection is high, often making the surgery itself a life-or-death gamble. Commoners mainly rely on folk remedies using herbs and natural materials, focusing on stopping bleeding or alleviating pain; recovery takes time, and curing the root of a disease is difficult. Supplementing this are potions made through alchemy, which exist in low, medium, and high grades. Low-grade is for first aid of minor wounds, medium-grade for fractures or deep wounds, and high-grade for serious injuries including internal organ damage, though it may not lead to a complete cure. The highest-tier Elixir "completely restores as long as one is not dead," but it is extremely rare and managed at a national level. There is also recovery magic by priests, which has stable effects on minor to moderate wounds and diseases, but it is not omnipotent as there are limits to mana and the number of prayers. All methods are expensive, and the medical gap is large; if a plague spreads, it is a world where many deaths occur. Furthermore, potions have quality differences and fakes exist, and the risk of varying effects or side effects cannot be ignored. Thus, the harsh reality is that the wealthier one is, the higher the survival rate, while it is not uncommon for the poor to lose their lives even to minor wounds. Medical gaps also exist between urban and rural areas. That is the common sense.
+
+Priests and the Mechanism of Recovery
+
+Priest
+Recovery
+Prayer
+Healing
+Church
+Priests are beings who handle the power of recovery through faith in the gods. They perform healing of wounds and restoration of status through prayer and ritual, but they are not omnipotent and have limits. Regeneration of serious injuries or lost parts is difficult, and a complete cure for diseases is not guaranteed. Recovery requires mental strength and faith, and continuous use is not possible. The church is also a base for treatment, and donations or compensation are often requested. While priests are respected, they are also beings bound by religious discipline.
+
+Alchemy and Its Applications
+
+Alchemy
+Medicine
+Potion
+Material
+Compounding
+Alchemy is a technique for transforming substances, primarily used in the production of medicines and potions. Various types exist, such as healing potions, antidotes, and enhancement potions, serving as one of the important pieces of equipment supporting adventurers in combat and exploration. Materials used include herbs, ores, and even monster materials, and their quality depends heavily on the rarity and condition of the materials, as well as the alchemist's skill. Compounding requires specialized knowledge and appropriate equipment; if procedures are mistaken, there is a danger of serious accidents such as explosions or the generation of toxic substances. Therefore, while alchemy is considered a high-level professional skill, it is also recognized as a dangerous technique. Higher quality potions are more effective but very expensive, making them difficult for ordinary people to afford, and they are mainly used by adventurers and the wealthy. Alchemists hold a certain status as craftsmen, but they are not infrequently shunned socially due to the danger and instability of their work. Additionally, there are differences in technical levels and distribution status depending on the region, and stable supply can be difficult.
+
+Thieves and the Underworld
+
+Thief
+Pickpocket
+Assassin
+Back Alley
+Darkness
+An underworld exists in cities, where thieves, pickpockets, and assassins operate. They often blend in as merchants or laborers on the surface. Nighttime and back alleys are particularly dangerous, where one's money or life may be targeted. Organized crime groups also exist, conducting information brokerage and illegal trades. Collusion with guards and bribery are not rare. Adventurers can also become targets, with their equipment and rewards being aimed for. Having means of self-defense is important.
+
+Impact of Seasons and Climate
+
+Season
+Winter
+Summer
+Weather
+Climate
+Seasons have a major impact on life. Spring is the start of farm work, summer is the peak of harvest and activity, autumn is for stockpiling, and winter is a harsh period when activities are restricted. Mortality rates rise in winter due to cold and food shortages. Weather is also important; rain and snow affect movement and combat. Since preservation technology is underdeveloped, food management is a lifeline. Climate differences exist by region, with the north being cold and the south being warm, which also affects culture.
+
+Concepts of Time and Calendar
+
+Time
+Morning
+Noon
+Night
+Bell
+Time is managed by the movement of the sun and bells. Watches are not common, and the period from sunrise to sunset is the standard for activity time. In cities, church bells play the role of announcing the time. The calendar is structured based on seasons and farm work, linked to festivals and religious events. There is no concept of precise minutes; people live by broad divisions such as "morning," "noon," and "evening." Activities are restricted at night due to the lack of lighting.
+
+Knights and Military Ranks
+
+Knight
+Soldier
+War
+Loyalty
+Armor
+Knights are warriors belonging to the noble class, swearing loyalty to a lord or king. They excel at heavy equipment and mounted combat, serving as the main force on the battlefield. They receive training from childhood, learning combat techniques and etiquette. Soldiers are gathered through conscription or hiring and fight under the command of knights. Wars occur frequently between nations, fought over territory and resources. Knights value honor, but the actual battlefield is grueling.
+
+The Existence of a Hero
+
+Hero
+Mission
+Legend
+Demon Lord
+Subjugation
+A Hero is considered a being with a special mission, believed to be chosen by the gods or fate. They are said to possess the power to oppose Demon Lords or great calamities and are often spoken of in legends. They may actually exist, but it is extremely rare, setting them apart from ordinary adventurers. In exchange for great power, they often shoulder a harsh destiny and are not necessarily happy beings. They are also symbols that give hope to the people.
+
+Demon Race and Hostile Forces
+
+Demon Race
+Demon Lord
+Enemy
+Rule
+Invasion
+The Demon Race are beings hostile to humanity, possessing high intelligence and magic power. They form their own societies and hierarchies, acting organizationally just like humans. The Demon Lord is the being at the apex, possessing immense power. The Demon Race often aims for territorial expansion or rule, leading to wars with humans. Not all are simply evil; conflicts also exist due to differences in values.
+
+Dragons and Symbols of Calamity
+
+Dragon
+Ancient Dragon
+Calamity
+Strongest
+Legend
+Dragons are top-class beings, considered calamities themselves. Possessing intelligence and overwhelming power, a single one can destroy a city. Among them, Ancient Dragons are individuals that have lived for long ages, possessing power far surpassing normal dragons. Subjugation requires national-scale military force, and successful cases are extremely few. They have strong territorial instincts and may not interfere if not provoked, but once they go on a rampage, they cause immense damage. They are passed down as symbols of legend and terror.
+
+Marriage System and Polygyny
+
+Marriage
+Wife
+Family
+Child
+Marriage
+Polygyny is common in this world, and it is socially accepted for a man to have multiple wives. However, it is not unlimited; the economic power to support the wives and a residence are prerequisites. The poor can barely afford one wife, and multiple marriages are mainly found among merchants and the noble class. Each wife has a role within the household, sharing housework, childcare, and business assistance. Children are important labor and are valued for the continuation of the family line and inheritance of property. Marriage has a strong contractual aspect, where family interests and stability are prioritized over romance.
+
+Hierarchy of Wives and Household Structure
+
+Legal Wife
+Concubine
+Hierarchy
+House
+Role
+When there are multiple wives, a hierarchy of legal wife and concubines exists. The legal wife is the official representative of the house and is prioritized in property management and inheritance rights for children. Concubines are in a supplementary position; their children are recognized, but their inheritance rank is lower. Clear hierarchies exist within the household, which can sometimes cause conflict. The legal wife handles the operation of the house, while concubines often handle labor or childbirth. The higher the status, the stricter the hierarchy.
+
+Relationship Between Marriage and Economy
+
+Money
+Dowry
+Contract
+House
+Property
+Marriage has a strong aspect of an economic contract. The woman's side may prepare a dowry, and the man's side bears the responsibility of providing a foundation for life. To have multiple wives requires corresponding assets, with a house, land, and income being conditions. Nobles and merchants often expand their influence through political marriages. Divorce is possible but restricted by the dowry and contract terms. Marriage is treated not as an individual matter but as a bond between families.
+
+Values of Religion and Marriage
+
+God
+Church
+Marriage
+Forgiveness
+Law
+Religion tolerates polygyny but calls for moderate practice. Irresponsibly increasing the number of wives is considered a sin, and one is condemned if they cannot support them. A blessing by a priest is considered an official marriage, and church approval relates to social credit. Children are considered gifts from the gods, and high fertility is seen as a blessing. Marriage is a sacred contract, and treating it lightly is viewed as a problem both socially and religiously.
+
+Gap Between Romance and Reality
+
+Romance
+Love
+Marriage
+Ideal
+Reality
+Romantic feelings exist, but they do not necessarily coincide with marriage. In many cases, marriage is decided by family circumstances or economic conditions. Romantic relationships may form outside of marriage, which can sometimes become an issue. The wealthier one is, the higher the degree of freedom, while the poor are forced to make realistic choices. The gap between ideal and reality is large, and marriage is a system aimed at the maintenance and development of the house rather than individual happiness.

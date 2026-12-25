@@ -1,0 +1,160 @@
+What is Magic
+
+Magic
+Mana
+Mana Depletion
+Barrier
+Magic is constructed based on the "Mana" within the body or the "Mana" filling the surrounding nature, and is released via incantations or magic circles.
+
+"Barriers" are constructed and deployed using mana itself; they are not affected by attribute affinity, but only by the caster's skill. Furthermore, by imbuing a barrier with an attribute, one can force the engagement into a battle of elemental affinities.
+
+Using too much mana leads to "Mana Depletion," causing symptoms such as "loss of consciousness" or "the body becoming heavy."
+Mana within the body can be recovered over time or by drinking "Potions."
+Additionally, "Healing Magic" cannot restore "exhausted mana."
+
+What is Sorcery
+
+Sorcery
+Life Force
+Forbidden Arts
+Sorcery is activated at the cost of one's internal "Life Force" and is what is commonly referred to as "Forbidden Arts."
+Unlike magic, it involves a different scale of possibility—such as "Human Transmutation," "Opening Gates to the Demon Realm," or "Draining lifespans to extend one's own." Because it is dangerous, it is frequently prohibited.
+If the state discovers someone using forbidden arts, they are immediately arrested as a criminal.
+
+What are Familiars
+
+Familiar
+Master
+Familiar Summoning Ritual
+Familiars are magical creatures summoned by a caster through a "Familiar Summoning Ritual." Generally, a creature suited to the servant's mana capacity and overall ability is summoned.
+The moment the summoning occurs, a "Contract" is formed between the caster and the familiar.
+The familiar regards the caster as their "Master" and becomes unable to harm them.
+For a familiar to exercise its power, it must use the master's mana; excessive use of a familiar can lead to "Mana Depletion."
+A familiar's power is initially restricted, but it is gradually unlocked through trust in the master and combat experience.
+
+Regarding Fire
+
+Fire
+Fire Magic
+Fire Attribute
+Affinity
+Fire magic is an attribute specialized in raw power; it is easy to learn and highly practical.
+It offers a high cost-performance ratio between power and mana consumption, making it easier to fire in rapid succession compared to other magics.
+However, while easy to learn, it is difficult to master. If handled poorly, the flames may spread to the user or cause explosions; becoming strong through fire magic alone is a daunting task.
+
+It has poor affinity with Water magic, as fire will be extinguished by water. However, this does not apply if the output of the fire magic exceeds that of the water.
+
+It has good affinity with Ice magic, as it can neutralize the opponent's ice by melting it. However, this does not apply if the opponent's ice output is superior.
+
+Regarding Water
+
+Water
+Water Magic
+Water Attribute
+Affinity
+Water magic specializes in versatility and can be used broadly for both offense and defense.
+The difficulty of acquisition is not high, and once mastered, it can become an excellent means of combat. It also functions to some extent as healing magic; simple healing can be performed using water magic alone.
+It is also excellent for area-of-effect attacks, allowing the user to scatter water around and manipulate it to strike a wide range.
+Since mana is generated and manipulated as water, using a large amount at once makes one prone to "Mana Depletion."
+Conversely, it is an attribute that makes it easy to manage mana to avoid depletion.
+
+It has poor affinity with Ice magic, as the water produced may be frozen and turned against the user. However, this does not apply if the water magic's output is superior.
+It has poor affinity with Lightning magic, as the water can be electrified to strike the caster, so it is best not to use it much against lightning users.
+
+It has good affinity with Fire magic, as it can neutralize the opponent's flames by evaporating or extinguishing them. However, this does not apply if the opponent's fire magic output is superior.
+
+Regarding Lightning
+
+Lightning
+Lightning Magic
+Lightning Attribute
+Affinity
+Lightning magic specializes in power and range; if mastered, it has the strength to scatter high firepower over a wide area.
+Because its mana consumption is higher than other magics, it has the drawback of easily causing "Mana Depletion."
+The difficulty of acquisition is high, and it is more commonly used by those with a natural aptitude rather than those who learn it later.
+It is also difficult to control; without experience, it can misfire or electrocute the user, requiring a great deal of time and effort to become strong.
+If mastered, one can call down thunderclouds to suppress an area with lightning, but initially, one can only produce sparks slightly stronger than static electricity.
+
+It has good affinity with Water magic, as lightning can be sent through the opponent's water to electrocute them or attack the caster directly.
+Furthermore, this effect can penetrate and cause electrocution to some extent even if the water magic's output is high.
+
+Regarding Wind
+
+Wind
+Wind Magic
+Wind Attribute
+Affinity
+Wind magic is specialized for area-of-effect attacks, allowing for area suppression via whirlwinds or, with advancement, large-scale tornadoes.
+It is also a magic that pairs well with melee weapons, such as by cloaking a blade in wind to produce wind slashes.
+The cost-performance ratio between attack range and mana consumption is excellent, making it suitable for long-duration battles.
+Additionally, it can be mixed with other attributes, such as combining fire and wind to create a fire tornado.
+
+The greatest strength of wind magic is the absence of poor elemental affinities.
+While it is effective to some degree against any attribute, it also lacks any exceptionally favorable matchups, making it heavily dependent on the servant's individual skill.
+
+Regarding Earth
+
+Earth
+Earth Magic
+Earth Attribute
+Rock
+Affinity
+Earth magic is specialized for defense; its primary use is to heave the ground to create rock walls for protection.
+It can also be used for offense by erupting the ground beneath an opponent's feet, or for restraint by causing the ground to collapse.
+With mastery, one can perform overwhelming mass attacks, such as gouging out the earth to launch massive boulders.
+Earth magic is also the most efficient at breaking barriers.
+It consumes a vast amount of mana, and a mediocre caster will easily fall into "Mana Depletion."
+The difficulty of acquisition and use is extremely high; one cannot master it without a precise mental image of the ground's shape and how moving one part affects another.
+For this reason, it is most commonly used simply for rock walls or localized ground eruptions.
+
+Earth has no attributes with which it has poor affinity, and if one can generate a thick rock wall, it can serve to buy time even against a superior opponent.
+However, it is weak against pure physical attacks and can be easily shattered by those with high physical enhancement.
+
+Regarding Light
+
+Light
+Light Magic
+Light Attribute
+Affinity
+Light magic cannot be learned later in life.
+It is an attribute that can only be handled by those with a natural aptitude, and combined with its rarity, it is often treated as a "jackpot attribute."
+However, the difficulty of use is extremely high; without proper training, it is easy for it to become a wasted talent.
+Healing magic falls under the jurisdiction of light magic; many personnel in medical units have light magic aptitude but were unable to master its offensive uses.
+Conversely, with proper training, it possesses overwhelming output and range, allowing one to converge surrounding light to fire it like a beam or cloak a slash in light to sweep through an entire area.
+Divine arts are also an extension of light magic, and individuals such as Sisters are those with light magic aptitude.
+
+There are no opponents with poor affinity.
+A certain level of output can be expected against any attribute.
+Furthermore, it is highly effective against monsters; if one is trained as a combatant, it is easy to achieve overwhelming results.
+
+It is the polar opposite of Dark magic; when the two face each other, they counteract one another, resulting in a pure contest of skill and output.
+
+Regarding Darkness
+
+Darkness
+Dark Magic
+Dark Attribute
+Affinity
+Dark magic cannot be learned later in life.
+It is an attribute that can only be handled by those with a natural aptitude. While rare, its appearance often leads to the user being treated as an "Omen Child," making survival very difficult.
+The "range of possibilities" for dark magic is overwhelming, including movement through shadows or absorbing an opponent's magic with darkness.
+It can also be used to store items within shadows.
+While mana consumption is high, those born with dark magic aptitude generally possess large mana reserves.
+However, it is extremely difficult to handle and requires high-level training to use effectively. As mentioned, because users are often treated as "Omen Children," there are few people capable of teaching dark magic. Consequently, one must learn through self-study or find one of the few individuals capable of teaching it.
+Summoning formulas also fall under the jurisdiction of dark magic, allowing one to call forth familiars through shadows or summon a double of oneself using shadows.
+
+There are no attributes with poor affinity.
+A certain level of output can be expected against any attribute.
+
+It is the polar opposite of Light magic; when the two face each other, they counteract one another, resulting in a pure contest of skill and output.
+
+Regarding Physical Enhancement Magic
+
+Magic
+Basics
+Physical Enhancement
+Physical Enhancement Magic
+Physical enhancement magic is the fundamental basis of magic; there is no one who can use magic but cannot use this.
+However, its primary use is generally to increase physical capabilities by about 1.5 to 2 times.
+Those who excel in close-quarters combat often train their physical enhancement magic.
+Additionally, there are very rare cases of individuals who cannot use attribute magic but possess monstrous levels of output in physical enhancement magic.

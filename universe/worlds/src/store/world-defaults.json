@@ -1,0 +1,56 @@
+{
+  "entryNamePrefix": "World default: ",
+  "sets": [
+    {
+      "key": "modern_day",
+      "label": "Modern day",
+      "headings": [
+        { "key": "world", "label": "World", "text": "The present: electricity, running water, cars, public transit, the internet; nearly everyone carries a phone." },
+        { "key": "money", "label": "Money", "text": "Card or phone at a posted price; cash is rare." },
+        { "key": "day", "label": "The day", "text": "Work and school set the hours; shops close in the evening; streets empty late at night." },
+        { "key": "order", "label": "Order", "text": "Police, ambulance and fire crews come when called and are not standing on the street. Breaking the law means arrest, court and a record." },
+        { "key": "word", "label": "Word", "text": "Anything public is found in seconds; news spreads in minutes; cameras are common." },
+        { "key": "mending", "label": "Mending", "text": "A cut or sprain takes days, a broken bone weeks, serious illness months and money. A broken thing is replaced, not repaired. A reputation recovers slowly." },
+        { "key": "strangers", "label": "Strangers", "text": "Leave each other alone; a nod is normal, a long talk is unusual." },
+        { "key": "eyes", "label": "What draws eyes", "text": "Unremarkable: people talking, eating, a quiet argument, a couple kissing. Draws eyes: shouting, running, nudity, a visible weapon, someone hurt. Brings a call for help: a fight, a weapon drawn, a collapse." }
+      ]
+    },
+    {
+      "key": "fantasy",
+      "label": "Fantasy",
+      "headings": [
+        { "key": "world", "label": "World", "text": "Before engines and gunpowder. Work is done by hand, animal, wind and water; light is fire; travel is on foot, by horse, cart or boat and takes days." },
+        { "key": "money", "label": "Money", "text": "Coins of copper, silver and gold, with haggling, and credit between neighbours." },
+        { "key": "day", "label": "The day", "text": "First light to dusk; bells mark the hours; gates shut at night; the season decides the work." },
+        { "key": "order", "label": "Order", "text": "A lord's bailiff, a town watch, a temple. Justice is local, public and harsh, and rank bends it." },
+        { "key": "word", "label": "Word", "text": "News moves at the speed of a rider, arrives weeks old and changes in the telling. Few can read." },
+        { "key": "mending", "label": "Mending", "text": "A wound takes weeks and may fester; a broken bone may never set right; fever kills. Tools and clothes are mended for years." },
+        { "key": "strangers", "label": "Strangers", "text": "In a village everyone knows everyone; a stranger is noticed, judged by clothes and rank, owed hospitality and watched with suspicion." },
+        { "key": "eyes", "label": "What draws eyes", "text": "Unremarkable: a knife at the belt, beggars, animals in the street. Draws eyes: a drawn sword in town, fine clothes among the poor, a stranger asking questions. Brings the watch: bloodshed, theft, a brawl, an insult to a noble or a priest." },
+        {
+          "key": "magic",
+          "label": "Magic",
+          "variants": [
+            { "key": "with", "label": "With", "text": "Real, rare and a trade: learned over years, tiring, watched by lords, temples or guilds; open magic draws eyes; a healer shortens mending for those who can pay, rarely instant and usually not for the dead." },
+            { "key": "without", "label": "Without", "text": "There is none." }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "science_fiction",
+      "label": "Science fiction",
+      "headings": [
+        { "key": "world", "label": "World", "text": "Starships, stations and settled worlds. Faster-than-light travel is routine and takes days or weeks. Artificial gravity, recycled air, machines that answer to voice." },
+        { "key": "money", "label": "Money", "text": "Credits, paid by device; on the frontier, barter and favours." },
+        { "key": "day", "label": "The day", "text": "Shifts, not sun; arrivals and departures set a station's hours." },
+        { "key": "order", "label": "Order", "text": "A captain aboard, a port authority and security on a station, a government on a world, and a fleet, an empire or the companies over them. Weapons are checked at the dock." },
+        { "key": "word", "label": "Word", "text": "Instant inside a system; days old between stars; what is not on record is rumour." },
+        { "key": "mending", "label": "Mending", "text": "With a medical bay, flesh mends in hours. Not without one, not on the frontier, not for free; not a mind, not late radiation sickness, not the dead. A damaged ship needs a dock, parts and days." },
+        { "key": "strangers", "label": "Strangers", "text": "Civil and brief; uniforms and insignia signal who someone answers to." },
+        { "key": "eyes", "label": "What draws eyes", "text": "Unremarkable: aliens, robots, uniforms, a sidearm on security. Draws eyes: a drawn weapon, someone without papers, an unknown ship. Brings security: a shot fired, a hull alarm, a quarantine breach." },
+        { "key": "machines", "label": "Robots, AIs and aliens", "text": "Machines run from simple tools to persons, and the campaign says where the line is. Aliens are people with their own customs." }
+      ]
+    }
+  ]
+}

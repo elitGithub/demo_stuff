@@ -1,0 +1,15 @@
+{
+  "defaultSlots": {
+    "director": "deepseek/deepseek-v4.1-flash-1017",
+    "composer": "google/gemini-3.8-flash",
+    "main": "google/gemini-3.8-flash",
+    "recurring": "deepseek/deepseek-v4.1-flash-1017",
+    "scribe": "deepseek/deepseek-v4.1-flash-1017",
+    "pedant": "deepseek/deepseek-v4.1-flash-1017",
+    "muse": "google/gemini-3.8-flash",
+    "bookPass": "google/gemini-3.8-flash",
+    "brainRound": "deepseek/deepseek-v4.1-flash-1017",
+    "proseFallback": "",
+    "logicFallback": ""
+  }
+}

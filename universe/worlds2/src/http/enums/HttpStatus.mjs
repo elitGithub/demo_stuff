@@ -8,6 +8,7 @@ export const HttpStatus = Object.freeze({
   Conflict: 409,
   PayloadTooLarge: 413,
   UnsupportedMediaType: 415,
+  UnprocessableEntity: 422,
   ServerError: 500,
   ServiceUnavailable: 503,
 
@@ -44,6 +45,9 @@ export const HttpStatus = Object.freeze({
       }
       case HttpStatus.UnsupportedMediaType: {
         return 'Unsupported Media Type';
+      }
+      case HttpStatus.UnprocessableEntity: {
+        return 'Unprocessable Entity';
       }
       case HttpStatus.ServerError: {
         return 'Internal Server Error';

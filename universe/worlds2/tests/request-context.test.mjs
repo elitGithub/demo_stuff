@@ -12,6 +12,7 @@ const REQUEST_CONTEXT_SUITE = Object.freeze({
   Segments: Object.freeze(['api', 'campaigns', 'one']),
   SearchText: 'limit=5',
   ExtraSecret: 'sk-context-suite-secret',
+  Table: Object.freeze({}),
 });
 
 /**
@@ -26,6 +27,7 @@ function contextOptions(search) {
     search,
     segments: suite.Segments,
     searchParams: new URLSearchParams(suite.SearchText),
+    table: suite.Table,
   });
 }
 
@@ -39,6 +41,7 @@ describe('RequestContext', () => {
     assert.equal(context.pathname, suite.Pathname);
     assert.equal(context.segments, options.segments);
     assert.equal(context.searchParams, options.searchParams);
+    assert.equal(context.table, suite.Table);
     assert.equal(context.routedUrl, suite.RoutedUrl);
   });
 

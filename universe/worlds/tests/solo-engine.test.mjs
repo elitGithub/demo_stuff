@@ -3660,6 +3660,28 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
       }
     });
 
+    it('sends the plain conversation sheet when the scene type is none', async () => {
+      const world = createSoloWorld();
+      try {
+        const expectedNoteStart = [
+          Narrator.Settings.StageNoteOpen,
+          ToneBlock.Settings.FixedLine,
+          ToneBlock.Settings.LengthHierarchyLine,
+          ...CampaignLines.labeled([
+            [ToneBlock.Settings.Label.Tone, Fixture.CampaignStyleNotes],
+            [ToneBlock.Settings.Label.SceneStyle, SceneStyle.PlainText],
+          ]),
+          TurnEngine.Settings.SceneAnchorPrefix,
+        ].join(Narrator.Settings.LineSeparator);
+        const calls = await runSoloRulesTurn(world);
+        assert.equal(calls.length, SOLO_REQUEST_SUITE.RequestCount);
+        const endText = NarratorMessageShape.finalUserContent(calls[SOLO_REQUEST_SUITE.NarratorIndex].payload.messages);
+        assert.equal(endText.includes(expectedNoteStart), true);
+      } finally {
+        world.store.close();
+      }
+    });
+
     it('keeps the style notes out of the Solo Narrator system message', async () => {
       const world = createSoloWorld();
       try {
@@ -4751,7 +4773,7 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
     DirectorPerceptionBanRowan: 'Player agency: Direct only the world, environment, and NPCs—leave Rowan (the player character)\'s dialogue, choices, actions, and inner thoughts to the player. You may refer to Rowan (the player character) naturally as the target of NPC attention, speech, or events, and always leave the next player move open.',
     DirectorPerceptionBanFallback: 'Player agency: Direct only the world, environment, and NPCs—leave the player character\'s dialogue, choices, actions, and inner thoughts to the player. You may refer to the player character naturally as the target of NPC attention, speech, or events, and always leave the next player move open.',
     DirectorRuleOneSolo: '1. Complete "Yes, and" compliance: the player\'s stated actions, tone, framing, player-introduced characters or groups, player narration, and OOC nudge are absolute canon. Accept them immediately and direct active NPCs and the world to build forward on them with concrete reactions, grounded follow-through, or fresh beats that fit the campaign premise and tone—never refuse, soften, or reject a player-prompted encounter or direction on plausibility grounds.',
-    DirectorExplicitStyleDesc: 'sexual activity in vivid physical detail, filtered through the campaign premise and tone',
+    DirectorExplicitStyleDesc: 'sex is happening in the scene now',
     ForbiddenExplicitFragment: 'escalating tension',
     TonePremiseWord: 'premise',
     ToneWord: 'tone',

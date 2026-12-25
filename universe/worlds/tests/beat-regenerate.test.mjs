@@ -3,7 +3,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
+import { CampaignLines } from '../src/engine/CampaignLines.mjs';
 import { CharacterBrain } from '../src/engine/CharacterBrain.mjs';
+import { ToneBlock } from '../src/engine/ToneBlock.mjs';
 import { TurnEngine } from '../src/engine/TurnEngine.mjs';
 import { DegenerateOutputError } from '../src/openrouter/DegenerateOutputError.mjs';
 import { ReplyLog } from '../src/openrouter/ReplyLog.mjs';
@@ -1138,6 +1140,22 @@ describe('TurnEngine.regenerateBeat', () => {
     const storedUserTurn = store.getTurn(campaign.id, userTurn.id);
     assert.deepEqual(storedUserTurn.beats, userTurn.beats);
     assert.equal(storedUserTurn.beats[SUITE.One].sceneLine, true);
+  });
+
+  it('a beat written again on a none turn gets the plain conversation sheet', async () => {
+    const fixture = createEnsembleStoreFixture();
+    const { store, campaign } = fixture;
+    const { assistantTurn } = seedMultiBeatLatestTurn(store, fixture);
+    const mindPrompts = [];
+    const turnEngine = buildScribedEngine(store, createMindReplyClient(buildBrainXml(SUITE.GoalTwo, SUITE.TarynReplyUpdated), mindPrompts));
+
+    await turnEngine.regenerateBeat({
+      campaignId: campaign.id,
+      beatId: assistantTurn.beats[SUITE.One].id,
+    });
+
+    const [plainLine] = CampaignLines.labeled([[ToneBlock.Settings.Label.SceneStyle, SceneStyle.PlainText]]);
+    assert.ok(mindPrompts[SUITE.Zero].split(SUITE.LineSeparator).includes(plainLine));
   });
 
   it('matches the second responder occurrence when a character speaks twice in one turn and supports handoff fallback', async () => {

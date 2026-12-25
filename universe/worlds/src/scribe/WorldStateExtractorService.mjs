@@ -860,20 +860,19 @@ export class WorldStateExtractorService {
         this.#store.setCampaignWorldStateLastTurnSeq(cleanCampaignId, batchLastSeq);
       });
 
-      const batchWarnings = [...outcome.warnings];
-      if (batchSkippedPinned > settings.Zero) {
-        batchWarnings.push(`${messages.SkippedPinnedWarningPrefix}${batchSkippedPinned}${messages.SkippedPinnedWarningSuffix}`);
-      }
-      if (batchSkippedMissing > settings.Zero) {
-        batchWarnings.push(`${messages.SkippedMissingWarningPrefix}${batchSkippedMissing}${messages.SkippedMissingWarningSuffix}`);
-      }
-
       const batchRejectedCount = outcome.rejectedOps.length + batchSkippedPinned + batchSkippedMissing;
-      this.#reportWarnings(cleanCampaignId, settings.Mode.Extract, batchWarnings, batchRejectedCount);
+      this.#reportWarnings(
+        cleanCampaignId,
+        settings.Mode.Extract,
+        outcome.warnings,
+        { skippedPinnedCount: batchSkippedPinned, skippedMissingCount: batchSkippedMissing },
+        outcome.rejectedOps,
+        batchRejectedCount,
+      );
 
       totalAppliedCount += batchApplied;
       totalRejectedCount += batchRejectedCount;
-      allWarnings.push(...batchWarnings);
+      allWarnings.push(...outcome.warnings);
       lastTurnSeq = batchLastSeq;
       cursor += batchTurns.length;
     }
@@ -1163,20 +1162,16 @@ export class WorldStateExtractorService {
       });
     }
 
-    const warnings = [...outcome.warnings];
-    if (applyResult.skippedPinnedCount > settings.Zero) {
-      warnings.push(
-        `${messages.SkippedPinnedWarningPrefix}${applyResult.skippedPinnedCount}${messages.SkippedPinnedWarningSuffix}`,
-      );
-    }
-    if (applyResult.skippedMissingCount > settings.Zero) {
-      warnings.push(
-        `${messages.SkippedMissingWarningPrefix}${applyResult.skippedMissingCount}${messages.SkippedMissingWarningSuffix}`,
-      );
-    }
     const rejectedCount = outcome.rejectedOps.length + applyResult.skippedPinnedCount + applyResult.skippedMissingCount;
 
-    this.#reportWarnings(cleanCampaignId, settings.Mode.Audit, warnings, rejectedCount);
+    this.#reportWarnings(
+      cleanCampaignId,
+      settings.Mode.Audit,
+      outcome.warnings,
+      applyResult,
+      outcome.rejectedOps,
+      rejectedCount,
+    );
 
     return Object.freeze({
       ran: true,
@@ -1184,7 +1179,7 @@ export class WorldStateExtractorService {
       skippedReason: null,
       appliedCount: applyResult.appliedCount,
       rejectedCount,
-      warnings: Object.freeze(warnings),
+      warnings: outcome.warnings,
     });
   }
 
@@ -1531,7 +1526,7 @@ export class WorldStateExtractorService {
         })),
       ];
       for (const rejected of repairRejections.slice(settings.Zero, settings.MaxRepairDiagnostics)) {
-        diagnostics.push(`${settings.BulletPrefix}${rejected.path}: ${rejected.reason}`);
+        diagnostics.push(`${settings.BulletPrefix}${this.#describeRejection(rejected)}`);
       }
       const repairInstructions = [
         ...settings.RepairHeaderLines,
@@ -1591,16 +1586,19 @@ export class WorldStateExtractorService {
       })),
     ];
 
-    const warnings = [
-      ...extraWarnings,
-      ...allRejected.map((rejected) => `${rejected.path}: ${rejected.reason}`),
-    ];
-
     return Object.freeze({
       validOps: Object.freeze(validation.validOps),
       rejectedOps: Object.freeze(allRejected),
-      warnings: Object.freeze(warnings),
+      warnings: Object.freeze(extraWarnings),
     });
+  }
+
+  /**
+   * @param {Readonly<{path: string, reason: string}>} rejected
+   * @returns {string}
+   */
+  #describeRejection(rejected) {
+    return `${rejected.path}: ${rejected.reason}`;
   }
 
   /**
@@ -3352,17 +3350,28 @@ export class WorldStateExtractorService {
    * @param {string} campaignId
    * @param {string} mode
    * @param {ReadonlyArray<string>} warnings
+   * @param {Readonly<{skippedPinnedCount: number, skippedMissingCount: number}>} skipped
+   * @param {ReadonlyArray<Readonly<{path: string, reason: string}>>} rejectedOps
    * @param {number} rejectedCount
    * @returns {void}
    */
-  #reportWarnings(campaignId, mode, warnings, rejectedCount) {
+  #reportWarnings(campaignId, mode, warnings, skipped, rejectedOps, rejectedCount) {
     const settings = WorldStateExtractorService.Settings;
+    const messages = settings.Messages;
     if (rejectedCount > settings.Zero || warnings.length > settings.Zero) {
+      const loggedLines = [...warnings];
+      if (skipped.skippedPinnedCount > settings.Zero) {
+        loggedLines.push(`${messages.SkippedPinnedWarningPrefix}${skipped.skippedPinnedCount}${messages.SkippedPinnedWarningSuffix}`);
+      }
+      if (skipped.skippedMissingCount > settings.Zero) {
+        loggedLines.push(`${messages.SkippedMissingWarningPrefix}${skipped.skippedMissingCount}${messages.SkippedMissingWarningSuffix}`);
+      }
+      loggedLines.push(...rejectedOps.map((rejected) => this.#describeRejection(rejected)));
       this.#serverLog?.warn(settings.LogScope.RejectedOps, {
         campaignId,
         mode,
         rejectedCount,
-        warnings: [...warnings],
+        warnings: loggedLines,
       });
     }
   }

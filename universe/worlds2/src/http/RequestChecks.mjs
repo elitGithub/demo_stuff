@@ -12,6 +12,8 @@ import { HttpStatus } from './enums/HttpStatus.mjs';
 export class RequestChecks {
   static NotFoundMessage = 'Not found.';
   static SceneStateNotObjectMessage = 'sceneState must be a plain object.';
+  static TrueText = 'true';
+  static FalseText = 'false';
 
   static #Settings = Object.freeze({
     ObjectType: 'object',
@@ -52,6 +54,21 @@ export class RequestChecks {
   static queryTooLongMessage(maxLength) {
     const settings = RequestChecks.#Settings;
     return `${settings.QueryTooLongPrefix}${maxLength}${settings.QueryTooLongSuffix}`;
+  }
+
+  /**
+   * @param {string | null} rawQuery
+   * @param {number} maxLength
+   * @returns {void}
+   * @throws {Error}
+   */
+  static assertQueryWithinLimit(rawQuery, maxLength) {
+    if (
+      rawQuery !== null &&
+      (rawQuery.length > maxLength || SqliteStore.Settings.ControlCharPattern.test(rawQuery))
+    ) {
+      throw HttpError.create(HttpStatus.BadRequest, RequestChecks.queryTooLongMessage(maxLength));
+    }
   }
 
   /**

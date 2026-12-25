@@ -278,18 +278,10 @@ describe('Lore routes on Fastify', () => {
   it('reads glossary create bodies whatever the content type and rejects bad ones', async () => {
     const campaignId = await shared.createCampaignId(LORE_SUITE.CampaignTitle);
     const listPath = collectionPath(campaignId, LORE_SUITE.Segment.Glossary);
-    const terms = [LORE_SUITE.Term, LORE_SUITE.OtherTerm];
-    for (const [index, contentType] of RouteTestServer.Sample.ContentTypesWithoutJson.entries()) {
-      await shared.sendExpecting(
-        {
-          method: HttpMethod.Post,
-          path: listPath,
-          body: JSON.stringify({ term: terms[index], definition: LORE_SUITE.Definition }),
-          contentType,
-        },
-        HttpStatus.Created,
-      );
-    }
+    const [firstBody, secondBody] = [LORE_SUITE.Term, LORE_SUITE.OtherTerm].map(
+      (term) => JSON.stringify({ term, definition: LORE_SUITE.Definition }),
+    );
+    await shared.assertCreatesWithoutJsonType(listPath, firstBody, secondBody);
     await shared.assertRejectsBadBodies(HttpMethod.Post, listPath);
     await shared.assertPastLimitCloses(HttpMethod.Post, listPath, Security.MaxBodyBytes);
   });

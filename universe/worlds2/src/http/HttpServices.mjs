@@ -21,6 +21,7 @@ export class HttpServices {
       'bookSync',
       'turnEngine',
       'secretRedactor',
+      'modelAvailability',
     ]),
     OptionsLabel: 'HttpServices',
     NotServicesSuffix: ' services must be an HttpServices.',
@@ -44,9 +45,10 @@ export class HttpServices {
   bookSync;
   turnEngine;
   secretRedactor;
+  modelAvailability;
 
   /**
-   * @param {{store: object, config: object, serverLog: object | null, syncService: object | null, autoSync: object | null, getSyncStatus: (() => object) | null, modelCatalog: object, ruleDefaults: import('../store/RuleDefaults.mjs').RuleDefaults, worldDefaults: import('../store/WorldDefaults.mjs').WorldDefaults, streamRunner: import('./StreamRunner.mjs').StreamRunner, modelChecks: import('./ModelChecks.mjs').ModelChecks, avatarResponder: import('./AvatarResponder.mjs').AvatarResponder, campaignGate: import('./CampaignGate.mjs').CampaignGate, pedantService: import('../scribe/PedantService.mjs').PedantService, scribeService: object, bookSync: import('./BookSync.mjs').BookSync, turnEngine: object, secretRedactor: import('./SecretRedactor.mjs').SecretRedactor}} options
+   * @param {{store: object, config: object, serverLog: object | null, syncService: object | null, autoSync: object | null, getSyncStatus: (() => object) | null, modelCatalog: object, ruleDefaults: import('../store/RuleDefaults.mjs').RuleDefaults, worldDefaults: import('../store/WorldDefaults.mjs').WorldDefaults, streamRunner: import('./StreamRunner.mjs').StreamRunner, modelChecks: import('./ModelChecks.mjs').ModelChecks, avatarResponder: import('./AvatarResponder.mjs').AvatarResponder, campaignGate: import('./CampaignGate.mjs').CampaignGate, pedantService: import('../scribe/PedantService.mjs').PedantService, scribeService: object, bookSync: import('./BookSync.mjs').BookSync, turnEngine: object, secretRedactor: import('./SecretRedactor.mjs').SecretRedactor, modelAvailability: object}} options
    * @throws {TypeError}
    */
   constructor(options) {
@@ -70,6 +72,7 @@ export class HttpServices {
     this.bookSync = options.bookSync;
     this.turnEngine = options.turnEngine;
     this.secretRedactor = options.secretRedactor;
+    this.modelAvailability = options.modelAvailability;
     Object.freeze(this);
   }
 

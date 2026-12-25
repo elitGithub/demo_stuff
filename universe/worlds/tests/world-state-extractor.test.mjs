@@ -177,6 +177,9 @@ const Suite = Object.freeze({
   ChronoPathItemZero: 'items[0]',
   ChronoPathRelOne: 'relationships[1]',
   MainCastRejectedMessage: 'Main Cast outgoing relationships are owned by Brain Rounds.',
+  MainCastRejectedLine: 'relationships[0]: Main Cast outgoing relationships are owned by Brain Rounds.',
+  SkippedPinnedLine: 'Skipped 1 world-state operation(s) targeting pinned rows.',
+  SkippedMissingLine: 'Skipped 1 world-state operation(s) targeting missing rows.',
   Eight: 8,
   TreeFixtures: Object.freeze({
     MainBond: 'Guards her plans around Frost.',
@@ -464,6 +467,67 @@ function addTurnPair(
     ],
     nextSceneState: sceneState,
   });
+}
+
+/**
+ * @param {{fields: Record<string, unknown>}} logEntry
+ * @param {string} lineFragment
+ * @returns {void}
+ * @throws {Error}
+ */
+function assertLoneRejectionLogged(logEntry, lineFragment) {
+  assert.equal(logEntry.fields.warnings.length, Suite.One);
+  assert.equal(logEntry.fields.warnings[Suite.Zero].includes(lineFragment), true);
+}
+
+/**
+ * @param {{store: SqliteStore, campaign: object, scribeService: object, frost: object, lysandra: object, collette: object}} world
+ * @returns {Promise<{tightCatalog: {contextLength: () => number}, partialOutput: string}>}
+ * @throws {Error}
+ */
+async function prepareSkippedRepair(world) {
+  const pairOne = addTurnPair(world.store, world.campaign.id, world, {
+    userText: Suite.Turns.UserOne,
+    assistantText: Suite.Turns.AssistantOne,
+  });
+
+  const probeClient = createFakeClient([JSON.stringify({ items: [], relationships: [], pacts: [] })]);
+  const probeExtractor = new WorldStateExtractorService({
+    store: world.store,
+    client: probeClient.client,
+    scribeService: world.scribeService,
+  });
+  await probeExtractor.extractPendingTurns({ campaignId: world.campaign.id });
+  const probeMessages = probeClient.calls[Suite.Zero].messages;
+  const measuredPrimaryTokens =
+    Math.ceil(probeMessages[Suite.Zero].content.length / Suite.CharsPerToken) +
+    Math.ceil(probeMessages[Suite.One].content.length / Suite.CharsPerToken);
+  world.store.setCampaignWorldStateLastTurnSeq(world.campaign.id, Suite.Zero);
+
+  const tightContextLength = Suite.ExpectedMaxTokens + measuredPrimaryTokens + Suite.TightRepairMarginTokens;
+  const tightCatalog = { contextLength: () => tightContextLength };
+
+  const partialOutput = JSON.stringify({
+    items: [
+      {
+        op: WorldStateExtractorService.Settings.ItemOps.Add,
+        turnSeq: pairOne.userTurn.seq,
+        name: Suite.Items.Lantern,
+        holderKind: ItemHolderKind.Character,
+        holder: Suite.PlayerName,
+      },
+      {
+        op: WorldStateExtractorService.Settings.ItemOps.Move,
+        turnSeq: pairOne.assistantTurn.seq,
+        code: Suite.Codes.ItemUnknown,
+        holderKind: ItemHolderKind.Character,
+        holder: Suite.CompanionName,
+      },
+    ],
+    relationships: [],
+    pacts: [],
+  });
+  return { tightCatalog, partialOutput };
 }
 
 after(() => {
@@ -922,7 +986,7 @@ describe('WorldStateExtractorService validation, CRUD, repair, budget, truncatio
     }
   });
 
-  it('rejects unknown codes, pinned rows, and inactive rows into partial-failure repair and surfaces still-rejected warnings + serverLog.warn', async () => {
+  it('rejects unknown codes, pinned rows, and inactive rows into partial-failure repair and logs still-rejected ops without returning them as warnings', async () => {
     const world = createSeededWorld();
     try {
       const pairOne = addTurnPair(world.store, world.campaign.id, world, {
@@ -1086,11 +1150,11 @@ describe('WorldStateExtractorService validation, CRUD, repair, budget, truncatio
       assert.equal(result.ran, true);
       assert.equal(result.appliedCount, Suite.Two);
       assert.equal(result.rejectedCount, Suite.One);
-      assert.equal(result.warnings.length, Suite.One);
-      assert.equal(result.warnings[Suite.Zero].includes(Suite.UnknownCodeFragment), true);
+      assert.equal(result.warnings.length, Suite.Zero);
       assert.equal(warnings.length, Suite.One);
       assert.equal(warnings[Suite.Zero].scope, WorldStateExtractorService.Settings.LogScope.RejectedOps);
       assert.equal(warnings[Suite.Zero].fields.rejectedCount, Suite.One);
+      assertLoneRejectionLogged(warnings[Suite.Zero], Suite.UnknownCodeFragment);
 
       const pinnedAfterReveal = world.store.worldState.getItem(world.campaign.id, pinnedItem.code);
       assert.equal(pinnedAfterReveal.knowers.some((knower) => knower.knowerRef === world.lysandra.id), true);
@@ -1102,49 +1166,7 @@ describe('WorldStateExtractorService validation, CRUD, repair, budget, truncatio
   it('handles FormatRepair skippedBudget for partial-valid vs unparseable output and throws on post-repair truncation or invalid JSON', async () => {
     const partialWorld = createSeededWorld();
     try {
-      const pairOne = addTurnPair(partialWorld.store, partialWorld.campaign.id, partialWorld, {
-        userText: Suite.Turns.UserOne,
-        assistantText: Suite.Turns.AssistantOne,
-      });
-
-      let measuredPrimaryTokens = Suite.Zero;
-      const probeClient = createFakeClient([JSON.stringify({ items: [], relationships: [], pacts: [] })]);
-      const probeExtractor = new WorldStateExtractorService({
-        store: partialWorld.store,
-        client: probeClient.client,
-        scribeService: partialWorld.scribeService,
-      });
-      await probeExtractor.extractPendingTurns({ campaignId: partialWorld.campaign.id });
-      const probeMessages = probeClient.calls[Suite.Zero].messages;
-      measuredPrimaryTokens =
-        Math.ceil(probeMessages[Suite.Zero].content.length / Suite.CharsPerToken) +
-        Math.ceil(probeMessages[Suite.One].content.length / Suite.CharsPerToken);
-      partialWorld.store.setCampaignWorldStateLastTurnSeq(partialWorld.campaign.id, Suite.Zero);
-
-      const tightContextLength =
-        Suite.ExpectedMaxTokens + measuredPrimaryTokens + Suite.TightRepairMarginTokens;
-      const tightCatalog = { contextLength: () => tightContextLength };
-
-      const partialOutput = JSON.stringify({
-        items: [
-          {
-            op: WorldStateExtractorService.Settings.ItemOps.Add,
-            turnSeq: pairOne.userTurn.seq,
-            name: Suite.Items.Lantern,
-            holderKind: ItemHolderKind.Character,
-            holder: Suite.PlayerName,
-          },
-          {
-            op: WorldStateExtractorService.Settings.ItemOps.Move,
-            turnSeq: pairOne.assistantTurn.seq,
-            code: Suite.Codes.ItemUnknown,
-            holderKind: ItemHolderKind.Character,
-            holder: Suite.CompanionName,
-          },
-        ],
-        relationships: [],
-        pacts: [],
-      });
+      const { tightCatalog, partialOutput } = await prepareSkippedRepair(partialWorld);
 
       const { client: partialClient, calls: partialCalls } = createFakeClient([partialOutput]);
       const { serverLog, warnings } = createFakeServerLog();
@@ -1205,6 +1227,137 @@ describe('WorldStateExtractorService validation, CRUD, repair, budget, truncatio
       );
     } finally {
       partialWorld.store.close();
+    }
+  });
+
+  it('the skipped-repair notice is still returned', async () => {
+    const world = createSeededWorld();
+    try {
+      const { tightCatalog, partialOutput } = await prepareSkippedRepair(world);
+      const { client } = createFakeClient([partialOutput]);
+      const extractor = new WorldStateExtractorService({
+        store: world.store,
+        client,
+        scribeService: world.scribeService,
+        modelCatalog: tightCatalog,
+      });
+
+      const result = await extractor.extractPendingTurns({ campaignId: world.campaign.id });
+      assert.deepEqual(result.warnings, [WorldStateExtractorService.Settings.Messages.RepairSkippedPartialWarning]);
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('a dropped Main Cast relationship is logged and not returned as a warning', async () => {
+    const world = createSeededWorld();
+    try {
+      const pairOne = addTurnPair(world.store, world.campaign.id, world, {
+        userText: Suite.Turns.UserOne,
+        assistantText: Suite.Turns.AssistantOne,
+      });
+      const reply = JSON.stringify({
+        items: [
+          {
+            op: WorldStateExtractorService.Settings.ItemOps.Add,
+            turnSeq: pairOne.userTurn.seq,
+            name: Suite.Items.Lantern,
+            holderKind: ItemHolderKind.Character,
+            holder: Suite.PlayerName,
+          },
+        ],
+        relationships: [
+          {
+            op: WorldStateExtractorService.Settings.RelationshipOps.Root,
+            turnSeq: pairOne.assistantTurn.seq,
+            from: Suite.CompanionName,
+            to: Suite.PlayerName,
+            bond: Suite.Relationships.InitialStance,
+          },
+        ],
+        pacts: [],
+      });
+      const { client } = createFakeClient([reply]);
+      const { serverLog, warnings } = createFakeServerLog();
+      const extractor = new WorldStateExtractorService({
+        store: world.store,
+        client,
+        scribeService: world.scribeService,
+        serverLog,
+      });
+
+      const result = await extractor.extractPendingTurns({ campaignId: world.campaign.id });
+      assert.equal(result.appliedCount, Suite.One);
+      assert.equal(result.rejectedCount, Suite.One);
+      assert.deepEqual(result.warnings, []);
+      assert.equal(world.store.worldState.listItems(world.campaign.id).total, Suite.One);
+      assert.deepEqual(
+        warnings.map((entry) => entry.scope),
+        [
+          WorldStateExtractorService.Settings.LogEvents.MainCastRelationRejected,
+          WorldStateExtractorService.Settings.LogScope.RejectedOps,
+        ],
+      );
+      assertLoneRejectionLogged(warnings[Suite.One], Suite.MainCastRejectedLine);
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('skipped pinned and missing rows are logged and not returned as warnings', async () => {
+    const world = createSeededWorld();
+    try {
+      const pairOne = addTurnPair(world.store, world.campaign.id, world, {
+        userText: Suite.Turns.UserOne,
+        assistantText: Suite.Turns.AssistantOne,
+      });
+      const [pinnedItem, missingItem] = [Suite.Items.PinnedRelic, Suite.Items.Lantern].map((name) => {
+        return world.store.worldState.createItem(world.campaign.id, {
+          name,
+          holderKind: ItemHolderKind.Character,
+          holderRef: world.frost.id,
+          holderLabel: world.frost.name,
+        });
+      });
+      const reply = JSON.stringify({
+        items: [pinnedItem, missingItem].map((item) => {
+          return {
+            op: WorldStateExtractorService.Settings.ItemOps.Move,
+            turnSeq: pairOne.userTurn.seq,
+            code: item.code,
+            holderKind: ItemHolderKind.Character,
+            holder: Suite.CompanionName,
+          };
+        }),
+        relationships: [],
+        pacts: [],
+      });
+      const runTransaction = world.store.runTransaction.bind(world.store);
+      world.store.runTransaction = (operation) => {
+        world.store.worldState.updateItem(world.campaign.id, pinnedItem.code, { pinned: true });
+        world.store.worldState.deleteItem(world.campaign.id, missingItem.id);
+        return runTransaction(operation);
+      };
+      const { client } = createFakeClient([reply]);
+      const { serverLog, warnings } = createFakeServerLog();
+      const extractor = new WorldStateExtractorService({
+        store: world.store,
+        client,
+        scribeService: world.scribeService,
+        serverLog,
+      });
+
+      const result = await extractor.extractPendingTurns({ campaignId: world.campaign.id });
+      assert.equal(result.appliedCount, Suite.Zero);
+      assert.equal(result.rejectedCount, Suite.Two);
+      assert.deepEqual(result.warnings, []);
+      assert.equal(world.store.worldState.getItem(world.campaign.id, pinnedItem.code).holderRef, world.frost.id);
+      assert.equal(world.store.worldState.getItem(world.campaign.id, missingItem.code), null);
+      assert.equal(warnings.length, Suite.One);
+      assert.equal(warnings[Suite.Zero].scope, WorldStateExtractorService.Settings.LogScope.RejectedOps);
+      assert.deepEqual(warnings[Suite.Zero].fields.warnings, [Suite.SkippedPinnedLine, Suite.SkippedMissingLine]);
+    } finally {
+      world.store.close();
     }
   });
 
@@ -1454,7 +1607,8 @@ describe('WorldStateExtractorService validation, CRUD, repair, budget, truncatio
       assert.equal(auditResult.sceneNumber, Suite.One);
       assert.equal(auditResult.appliedCount, Suite.Two);
       assert.equal(auditResult.rejectedCount, Suite.One);
-      assert.equal(auditResult.warnings.length, Suite.One);
+      assert.equal(auditResult.warnings.length, Suite.Zero);
+      assertLoneRejectionLogged(warnings[Suite.Zero], Suite.UnknownCodeFragment);
       assert.equal(calls[Suite.One].model, Suite.Models.BookPass);
       assert.equal(calls[Suite.One].maxTokens, Suite.ExpectedMaxTokens);
       assert.equal(calls[Suite.One].maxReasoningHeadroom, Suite.ExpectedReasoningHeadroom);

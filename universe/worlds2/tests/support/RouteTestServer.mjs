@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { OptionsCheck } from '../../src/http/OptionsCheck.mjs';
+import { RequestContext } from '../../src/http/RequestContext.mjs';
 import { Security } from '../../src/http/Security.mjs';
 import { HttpMethod } from '../../src/http/enums/HttpMethod.mjs';
 import { HttpStatus } from '../../src/http/enums/HttpStatus.mjs';
+import { RouteBucket } from '../../src/http/enums/RouteBucket.mjs';
 import { WorldsServer } from '../../src/server.mjs';
 import { CampaignModelSettings } from '../../src/store/CampaignModelSettings.mjs';
 import { SpeakerType } from '../../src/store/enums/SpeakerType.mjs';
@@ -68,6 +72,11 @@ export class RouteTestServer {
     NarratorSlug: 'narrator',
     Zero: 0,
     One: 1,
+    PngMime: 'image/png',
+    AvatarSuffix: '/avatar',
+    GenerateSuffix: '/generate',
+    AvatarLabel: 'avatar',
+    AvatarBodyLimitBytes: 384 * 1024,
   });
 
   static #Settings = Object.freeze({
@@ -87,6 +96,10 @@ export class RouteTestServer {
     RequestKeys: Object.freeze(['method', 'path', 'body', 'contentType', 'headers']),
     RequestLabel: 'RouteTestServer request',
     AnyPort: 0,
+    LoopbackHost: '127.0.0.1',
+    HttpPrefix: 'http://',
+    PathSeparator: '/',
+    ListeningEvent: 'listening',
     EmptyLength: 0,
     BytesPastLimit: 1,
     LocalDirName: 'local',
@@ -112,6 +125,22 @@ export class RouteTestServer {
     ].map((slotName) => [slotName, 'fake/held']))),
     EndedEarlyPrefix: 'The held request ended before any model call arrived: ',
     AnswerJoin: ' ',
+    PngHeaderBytes: Object.freeze([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]),
+    PngPaddingBytes: 12,
+    PngFillByte: 0x41,
+    Base64: 'base64',
+    VersionQueryPrefix: '?v=',
+    CacheControlHeader: 'Cache-Control',
+    NoStore: 'no-store',
+    Immutable: 'private, max-age=31536000, immutable',
+    ContentLengthHeader: 'Content-Length',
+    ETagHeader: 'ETag',
+    IfNoneMatchHeader: 'If-None-Match',
+    ImageModel: 'fake/image-model',
+    GeneratePrompt: 'Painterly portrait of a wandering scholar.',
+    GeneratedData: 'Z2VuZXJhdGVk',
+    GeneratedUsage: Object.freeze({ promptTokens: 3 }),
+    StandInMessage: 'The client stand-in only generates images.',
   });
 
   static #offlineClient = new Proxy(
@@ -256,6 +285,39 @@ export class RouteTestServer {
   }
 
   /**
+   * @param {import('node:test').TestContext} testContext
+   * @param {import('../../src/http/RouteApp.mjs').RouteApp} app
+   * @param {import('../../src/http/RouteTable.mjs').RouteTable} table
+   * @returns {Promise<string>}
+   * @throws {Error}
+   */
+  static async serveRouteApp(testContext, app, table) {
+    const settings = RouteTestServer.#Settings;
+    const origin = `${settings.HttpPrefix}${settings.LoopbackHost}`;
+    const server = http.createServer((rawRequest, rawResponse) => {
+      const url = new URL(rawRequest.url, origin);
+      const context = new RequestContext({
+        method: rawRequest.method,
+        pathname: url.pathname,
+        search: url.search,
+        segments: url.pathname.split(settings.PathSeparator).slice(RouteTestServer.Sample.One),
+        searchParams: url.searchParams,
+        table,
+      });
+      app.dispatch(rawRequest, rawResponse, context).catch(() => {
+        rawResponse.destroy();
+      });
+    });
+    testContext.after(() => {
+      server.close();
+      server.closeAllConnections();
+    });
+    server.listen(settings.AnyPort, settings.LoopbackHost);
+    await once(server, settings.ListeningEvent);
+    return `${origin}:${server.address().port}`;
+  }
+
+  /**
    * @param {WorldsServer | null} server
    * @param {string} tempRoot
    * @returns {Promise<void>}
@@ -338,11 +400,67 @@ export class RouteTestServer {
 
   /**
    * @param {number} byteLength
+   * @param {string} [body]
    * @returns {string}
    */
-  static paddedBody(byteLength) {
+  static paddedBody(byteLength, body = RouteTestServer.Sample.EmptyObjectBody) {
     const settings = RouteTestServer.#Settings;
-    return RouteTestServer.Sample.EmptyObjectBody.padEnd(byteLength, settings.PaddingCharacter);
+    return body.padEnd(byteLength, settings.PaddingCharacter);
+  }
+
+  /**
+   * @returns {Buffer}
+   */
+  static avatarBytes() {
+    const settings = RouteTestServer.#Settings;
+    return Buffer.concat([
+      Buffer.from(settings.PngHeaderBytes),
+      Buffer.alloc(settings.PngPaddingBytes, settings.PngFillByte),
+    ]);
+  }
+
+  /**
+   * @returns {string}
+   */
+  static avatarUploadBody() {
+    return JSON.stringify({
+      mimeType: RouteTestServer.Sample.PngMime,
+      dataBase64: RouteTestServer.avatarBytes().toString(RouteTestServer.#Settings.Base64),
+    });
+  }
+
+  /**
+   * @param {Array<Record<string, unknown>>} recordedOptions
+   * @returns {object}
+   * @throws {Error}
+   */
+  static imageClient(recordedOptions) {
+    const settings = RouteTestServer.#Settings;
+
+    /**
+     * @returns {Promise<never>}
+     * @throws {Error}
+     */
+    const refuse = async () => {
+      throw new Error(settings.StandInMessage);
+    };
+    return {
+      complete: refuse,
+      stream: refuse,
+      /**
+       * @param {Record<string, unknown>} options
+       * @returns {Promise<object>}
+       */
+      async generateImage(options) {
+        recordedOptions.push(options);
+        return {
+          mimeType: RouteTestServer.Sample.PngMime,
+          dataBase64: settings.GeneratedData,
+          model: options.model,
+          usage: settings.GeneratedUsage,
+        };
+      },
+    };
   }
 
   /**
@@ -500,6 +618,16 @@ export class RouteTestServer {
   }
 
   /**
+   * @param {string} campaignId
+   * @param {Array<{id: string}>} characters
+   * @returns {boolean[]}
+   * @throws {Error}
+   */
+  playerFlags(campaignId, characters) {
+    return characters.map((character) => this.server.store.getCharacter(campaignId, character.id).isPlayer);
+  }
+
+  /**
    * @param {object} body
    * @returns {Promise<object>}
    * @throws {Error}
@@ -630,16 +758,90 @@ export class RouteTestServer {
   /**
    * @param {string} requestPath
    * @param {string} body
+   * @param {string} [secondBody]
    * @returns {Promise<void>}
    * @throws {Error}
    */
-  async assertCreatesWithoutJsonType(requestPath, body) {
-    for (const contentType of RouteTestServer.Sample.ContentTypesWithoutJson) {
+  async assertCreatesWithoutJsonType(requestPath, body, secondBody = body) {
+    const bodies = [body, secondBody];
+    for (const [index, contentType] of RouteTestServer.Sample.ContentTypesWithoutJson.entries()) {
       await this.sendExpecting(
-        { method: HttpMethod.Post, path: requestPath, body, contentType },
+        { method: HttpMethod.Post, path: requestPath, body: bodies[index], contentType },
         HttpStatus.Created,
       );
     }
+  }
+
+  /**
+   * @param {string} avatarPath
+   * @param {string} avatarUpdatedAt
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  async assertServesAvatar(avatarPath, avatarUpdatedAt) {
+    const settings = RouteTestServer.#Settings;
+    const sample = RouteTestServer.Sample;
+    const bytes = RouteTestServer.avatarBytes();
+
+    const read = await this.fetchResponse({ method: HttpMethod.Get, path: avatarPath });
+    assert.equal(read.status, HttpStatus.Ok);
+    assert.deepEqual(Buffer.from(await read.arrayBuffer()), bytes);
+    assert.equal(read.headers.get(sample.ContentTypeHeader), sample.PngMime);
+    assert.equal(read.headers.get(settings.ContentLengthHeader), String(bytes.length));
+    assert.equal(read.headers.get(settings.CacheControlHeader), settings.NoStore);
+    RouteTestServer.assertSecurityHeaders(read.headers);
+    const etag = read.headers.get(settings.ETagHeader);
+    assert.notEqual(etag, null);
+
+    const versioned = await this.fetchResponse({
+      method: HttpMethod.Get,
+      path: `${avatarPath}${settings.VersionQueryPrefix}${encodeURIComponent(avatarUpdatedAt)}`,
+    });
+    assert.equal(versioned.status, HttpStatus.Ok);
+    assert.deepEqual(Buffer.from(await versioned.arrayBuffer()), bytes);
+    assert.equal(versioned.headers.get(settings.CacheControlHeader), settings.Immutable);
+    RouteTestServer.assertSecurityHeaders(versioned.headers, [settings.CacheControlHeader]);
+
+    const revalidated = await this.fetchResponse({
+      method: HttpMethod.Get,
+      path: avatarPath,
+      headers: { [settings.IfNoneMatchHeader]: etag },
+    });
+    assert.equal(revalidated.status, HttpStatus.NotModified);
+    assert.equal((await revalidated.arrayBuffer()).byteLength, sample.Zero);
+    assert.equal(revalidated.headers.get(settings.ETagHeader), etag);
+    RouteTestServer.assertSecurityHeaders(revalidated.headers);
+  }
+
+  /**
+   * @param {string} generatePath
+   * @param {Array<Record<string, unknown>>} recordedOptions
+   * @returns {Promise<Record<string, unknown>>}
+   * @throws {Error}
+   */
+  async assertGeneratesAvatar(generatePath, recordedOptions) {
+    const settings = RouteTestServer.#Settings;
+    const { buckets } = this.rateLimiter;
+    const beforeGenerate = buckets.length;
+    const generated = await this.sendExpecting(
+      {
+        method: HttpMethod.Post,
+        path: generatePath,
+        body: JSON.stringify({ model: settings.ImageModel, prompt: settings.GeneratePrompt }),
+      },
+      HttpStatus.Ok,
+    );
+    assert.deepEqual(buckets.slice(beforeGenerate), [RouteBucket.Llm]);
+    assert.deepEqual(generated, {
+      mimeType: RouteTestServer.Sample.PngMime,
+      dataBase64: settings.GeneratedData,
+      model: settings.ImageModel,
+      prompt: settings.GeneratePrompt,
+      usage: settings.GeneratedUsage,
+    });
+    assert.equal(recordedOptions.length, RouteTestServer.Sample.One);
+    const [options] = recordedOptions;
+    return options;
   }
 
   /**

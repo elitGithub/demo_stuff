@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import Fastify from 'fastify';
 import { RateLimiter } from '../src/http/RateLimiter.mjs';
+import { RouteApp } from '../src/http/RouteApp.mjs';
 import { RouteTable } from '../src/http/RouteTable.mjs';
 import { HttpMethod } from '../src/http/enums/HttpMethod.mjs';
 import { HttpStatus } from '../src/http/enums/HttpStatus.mjs';
 import { RouteBucket } from '../src/http/enums/RouteBucket.mjs';
 import { OptionsContract } from './support/OptionsContract.mjs';
+import { RouteTestServer } from './support/RouteTestServer.mjs';
 
 const ROUTE_TABLE_SUITE = Object.freeze({
   NotAllowedBody: Object.freeze({ error: 'Method not allowed.' }),
@@ -37,7 +38,6 @@ const ROUTE_TABLE_SUITE = Object.freeze({
   EmptyText: '',
   NumberValue: 5,
   ExtraKeyValue: true,
-  RequestHook: 'onRequest',
 });
 
 /**
@@ -61,29 +61,49 @@ function answering(answer) {
 }
 
 /**
- * @param {import('node:test').TestContext} testContext
- * @returns {{app: import('fastify').FastifyInstance, table: RouteTable}}
- * @throws {TypeError}
+ * @param {import('node:http').IncomingMessage} rawRequest
+ * @param {import('node:http').ServerResponse} rawResponse
+ * @returns {Promise<void>}
  */
-function createTable(testContext) {
-  const app = Fastify({ exposeHeadRoutes: false });
-  testContext.after(() => app.close());
-  return { app, table: new RouteTable({ app }) };
+async function unreachedLegacy(rawRequest, rawResponse) {
+  rawResponse.destroy();
 }
 
 /**
- * @param {import('fastify').FastifyInstance} app
- * @param {string} url
+ * @returns {{app: RouteApp, table: RouteTable}}
+ * @throws {TypeError}
+ */
+function createTable() {
+  const app = new RouteApp();
+  const table = new RouteTable({ app, errorAnswer: Object.freeze({}), runLegacy: unreachedLegacy });
+  return { app, table };
+}
+
+/**
+ * @param {string} serverUrl
+ * @param {string} method
+ * @param {string} requestPath
+ * @returns {Promise<{status: number, body: object}>}
+ * @throws {Error}
+ */
+async function send(serverUrl, method, requestPath) {
+  const response = await fetch(`${serverUrl}${requestPath}`, { method });
+  return { status: response.status, body: await response.json() };
+}
+
+/**
+ * @param {string} serverUrl
+ * @param {string} requestPath
  * @param {ReadonlyArray<string>} methods
  * @returns {Promise<void>}
  * @throws {assert.AssertionError}
  */
-async function assertNotAllowed(app, url, methods) {
+async function assertNotAllowed(serverUrl, requestPath, methods) {
   const suite = ROUTE_TABLE_SUITE;
   for (const method of methods) {
-    const response = await app.inject({ method, url });
-    assert.equal(response.statusCode, HttpStatus.MethodNotAllowed);
-    assert.deepEqual(response.json(), suite.NotAllowedBody);
+    const answer = await send(serverUrl, method, requestPath);
+    assert.equal(answer.status, HttpStatus.MethodNotAllowed);
+    assert.deepEqual(answer.body, suite.NotAllowedBody);
   }
 }
 
@@ -108,33 +128,35 @@ describe('route enums', () => {
 describe('RouteTable.add', () => {
   it('reaches the handler for the given method and answers 405 for the other four', async (testContext) => {
     const suite = ROUTE_TABLE_SUITE;
-    const { app, table } = createTable(testContext);
+    const { app, table } = createTable();
     table.add(suite.Path, {
       [HttpMethod.Get]: { bucket: RouteBucket.Api, handler: answering(suite.GetAnswer) },
     });
+    const url = await RouteTestServer.serveRouteApp(testContext, app, table);
 
-    const response = await app.inject({ method: HttpMethod.Get, url: suite.Path });
+    const response = await send(url, HttpMethod.Get, suite.Path);
 
-    assert.equal(response.statusCode, HttpStatus.Ok);
-    assert.equal(response.json().answer, suite.GetAnswer);
-    await assertNotAllowed(app, suite.Path, HttpMethod.Values.filter((method) => method !== HttpMethod.Get));
+    assert.equal(response.status, HttpStatus.Ok);
+    assert.equal(response.body.answer, suite.GetAnswer);
+    await assertNotAllowed(url, suite.Path, HttpMethod.Values.filter((method) => method !== HttpMethod.Get));
   });
 
   it('reaches both handlers of a path with two methods and answers 405 for the other three', async (testContext) => {
     const suite = ROUTE_TABLE_SUITE;
-    const { app, table } = createTable(testContext);
+    const { app, table } = createTable();
     table.add(suite.Path, {
       [HttpMethod.Get]: { bucket: RouteBucket.Api, handler: answering(suite.GetAnswer) },
       [HttpMethod.Post]: { bucket: RouteBucket.Llm, handler: answering(suite.PostAnswer) },
     });
+    const url = await RouteTestServer.serveRouteApp(testContext, app, table);
 
-    const read = await app.inject({ method: HttpMethod.Get, url: suite.Path });
-    const write = await app.inject({ method: HttpMethod.Post, url: suite.Path });
+    const read = await send(url, HttpMethod.Get, suite.Path);
+    const write = await send(url, HttpMethod.Post, suite.Path);
 
-    assert.equal(read.json().answer, suite.GetAnswer);
-    assert.equal(write.json().answer, suite.PostAnswer);
+    assert.equal(read.body.answer, suite.GetAnswer);
+    assert.equal(write.body.answer, suite.PostAnswer);
     await assertNotAllowed(
-      app,
+      url,
       suite.Path,
       HttpMethod.Values.filter((method) => method !== HttpMethod.Get && method !== HttpMethod.Post),
     );
@@ -142,18 +164,8 @@ describe('RouteTable.add', () => {
 
   it('exposes the bucket and value in the route config and gives a 405 route the api bucket', async (testContext) => {
     const suite = ROUTE_TABLE_SUITE;
-    const { app, table } = createTable(testContext);
-    const buckets = new Map();
-    app.addHook(
-      suite.RequestHook,
-      /**
-       * @param {import('fastify').FastifyRequest} request
-       * @returns {Promise<void>}
-       */
-      async (request) => {
-        buckets.set(request.method, request.routeOptions.config.bucket);
-      },
-    );
+    const { app, table } = createTable();
+    const ensured = testContext.mock.method(app, app.ensureRoute.name);
     table.add(suite.Path, {
       [HttpMethod.Post]: {
         bucket: RouteBucket.Llm,
@@ -162,17 +174,20 @@ describe('RouteTable.add', () => {
       },
     });
 
-    const response = await app.inject({ method: HttpMethod.Post, url: suite.Path });
-    await app.inject({ method: HttpMethod.Put, url: suite.Path });
+    const url = await RouteTestServer.serveRouteApp(testContext, app, table);
 
-    assert.equal(response.json().bucket, RouteBucket.Llm);
-    assert.equal(response.json().value, suite.FirstValue);
-    assert.equal(buckets.get(HttpMethod.Put), RouteBucket.Api);
+    const response = await send(url, HttpMethod.Post, suite.Path);
+    await assertNotAllowed(url, suite.Path, [HttpMethod.Put]);
+
+    assert.equal(response.body.bucket, RouteBucket.Llm);
+    assert.equal(response.body.value, suite.FirstValue);
+    const putCall = ensured.mock.calls.find((call) => call.arguments.includes(HttpMethod.Put));
+    assert.deepEqual(putCall.arguments, [HttpMethod.Put, suite.Path, { bucket: RouteBucket.Api }]);
   });
 
   it('delivers its own value to each of two paths sharing a handler', async (testContext) => {
     const suite = ROUTE_TABLE_SUITE;
-    const { app, table } = createTable(testContext);
+    const { app, table } = createTable();
     const handler = answering(suite.GetAnswer);
     table.add(suite.FirstStaticPath, {
       [HttpMethod.Get]: { bucket: RouteBucket.Api, handler, value: suite.FirstValue },
@@ -180,17 +195,18 @@ describe('RouteTable.add', () => {
     table.add(suite.SecondStaticPath, {
       [HttpMethod.Get]: { bucket: RouteBucket.Api, handler, value: suite.SecondValue },
     });
+    const url = await RouteTestServer.serveRouteApp(testContext, app, table);
 
-    const first = await app.inject({ method: HttpMethod.Get, url: suite.FirstStaticPath });
-    const second = await app.inject({ method: HttpMethod.Get, url: suite.SecondStaticPath });
+    const first = await send(url, HttpMethod.Get, suite.FirstStaticPath);
+    const second = await send(url, HttpMethod.Get, suite.SecondStaticPath);
 
-    assert.equal(first.json().value, suite.FirstValue);
-    assert.equal(second.json().value, suite.SecondValue);
+    assert.equal(first.body.value, suite.FirstValue);
+    assert.equal(second.body.value, suite.SecondValue);
   });
 
   it('delivers a path parameter and lets a static sibling win on every method', async (testContext) => {
     const suite = ROUTE_TABLE_SUITE;
-    const { app, table } = createTable(testContext);
+    const { app, table } = createTable();
     const parameterRoutes = Object.fromEntries(
       HttpMethod.Values.map((method) => [method, { bucket: RouteBucket.Api, handler: answering(suite.PostAnswer) }]),
     );
@@ -199,17 +215,39 @@ describe('RouteTable.add', () => {
       [HttpMethod.Get]: { bucket: RouteBucket.Api, handler: answering(suite.GetAnswer) },
     });
 
-    const parameter = await app.inject({ method: HttpMethod.Get, url: suite.ParameterUrl });
-    const sibling = await app.inject({ method: HttpMethod.Get, url: suite.StaticSiblingPath });
+    const url = await RouteTestServer.serveRouteApp(testContext, app, table);
 
-    assert.equal(parameter.json().params.itemId, suite.ParameterValue);
-    assert.equal(sibling.json().answer, suite.GetAnswer);
-    await assertNotAllowed(app, suite.StaticSiblingPath, HttpMethod.Values.filter((method) => method !== HttpMethod.Get));
+    const parameter = await send(url, HttpMethod.Get, suite.ParameterUrl);
+    const sibling = await send(url, HttpMethod.Get, suite.StaticSiblingPath);
+
+    assert.equal(parameter.body.params.itemId, suite.ParameterValue);
+    assert.equal(sibling.body.answer, suite.GetAnswer);
+    await assertNotAllowed(url, suite.StaticSiblingPath, HttpMethod.Values.filter((method) => method !== HttpMethod.Get));
   });
 
-  it('throws TypeError for each invalid argument', (testContext) => {
+  it('throws TypeError for a path added twice to one table and accepts it on a second table', () => {
     const suite = ROUTE_TABLE_SUITE;
-    const { table } = createTable(testContext);
+    const { app, table } = createTable();
+    const firstHandler = answering(suite.GetAnswer);
+    const secondHandler = answering(suite.PostAnswer);
+    table.add(suite.Path, { [HttpMethod.Get]: { bucket: RouteBucket.Api, handler: firstHandler } });
+    const routes = Object.freeze({
+      [HttpMethod.Get]: { bucket: RouteBucket.Api, handler: secondHandler },
+      [HttpMethod.Post]: { bucket: RouteBucket.Api, handler: secondHandler },
+    });
+
+    assert.throws(() => table.add(suite.Path, routes), TypeError);
+    assert.equal(table.handlerFor(HttpMethod.Get, suite.Path), firstHandler);
+    assert.notEqual(table.handlerFor(HttpMethod.Post, suite.Path), secondHandler);
+
+    const otherTable = new RouteTable({ app, errorAnswer: Object.freeze({}), runLegacy: unreachedLegacy });
+    assert.doesNotThrow(() => otherTable.add(suite.Path, routes));
+    assert.equal(otherTable.handlerFor(HttpMethod.Get, suite.Path), secondHandler);
+  });
+
+  it('throws TypeError for each invalid argument', () => {
+    const suite = ROUTE_TABLE_SUITE;
+    const { table } = createTable();
     const handler = answering(suite.GetAnswer);
     const entry = Object.freeze({ bucket: RouteBucket.Api, handler });
     const validRoutes = Object.freeze({ [HttpMethod.Get]: entry });
@@ -246,7 +284,7 @@ describe('RouteTable constructor', () => {
   it('rejects a non-object and an unknown option', () => {
     OptionsContract.assertRejectsBadOptions(
       (options) => new RouteTable(options),
-      Object.freeze({ app: Object.freeze({}) }),
+      Object.freeze({ app: Object.freeze({}), errorAnswer: Object.freeze({}), runLegacy: unreachedLegacy }),
     );
   });
 });

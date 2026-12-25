@@ -20,9 +20,7 @@ export class LoreRoutes {
     ActiveParam: 'active',
     PresenceParam: 'presence',
     ActiveTrueDigit: '1',
-    ActiveTrueWord: 'true',
     ActiveFalseDigit: '0',
-    ActiveFalseWord: 'false',
     Label: Object.freeze({
       GlossaryEntry: 'glossaryEntry',
       Hook: 'hook',
@@ -132,18 +130,7 @@ export class LoreRoutes {
     const { searchParams } = request.worldsContext;
     this.#campaignGate.requireCampaign(campaignId);
     const { limit, after, q: rawQuery } = RequestChecks.parseListQuery(searchParams);
-    if (
-      rawQuery !== null &&
-      (
-        rawQuery.length > SqliteStore.Settings.MaxGlossaryQueryLength ||
-        SqliteStore.Settings.ControlCharPattern.test(rawQuery)
-      )
-    ) {
-      throw HttpError.create(
-        HttpStatus.BadRequest,
-        RequestChecks.queryTooLongMessage(SqliteStore.Settings.MaxGlossaryQueryLength),
-      );
-    }
+    RequestChecks.assertQueryWithinLimit(rawQuery, SqliteStore.Settings.MaxGlossaryQueryLength);
     const category = RequestChecks.parseOptionalTextParam(searchParams, settings.CategoryParam);
     if (category !== null) {
       LoreCategory.label(category);
@@ -273,9 +260,9 @@ export class LoreRoutes {
     let active = null;
     if (searchParams.has(settings.ActiveParam)) {
       const rawActive = searchParams.get(settings.ActiveParam);
-      if (rawActive === settings.ActiveTrueDigit || rawActive === settings.ActiveTrueWord) {
+      if (rawActive === settings.ActiveTrueDigit || rawActive === RequestChecks.TrueText) {
         active = true;
-      } else if (rawActive === settings.ActiveFalseDigit || rawActive === settings.ActiveFalseWord) {
+      } else if (rawActive === settings.ActiveFalseDigit || rawActive === RequestChecks.FalseText) {
         active = false;
       } else {
         throw HttpError.create(HttpStatus.BadRequest, settings.Messages.InvalidActiveParam);

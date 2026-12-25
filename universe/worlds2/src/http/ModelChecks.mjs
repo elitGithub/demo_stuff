@@ -5,6 +5,8 @@ import { OptionsCheck } from './OptionsCheck.mjs';
 import { HttpStatus } from './enums/HttpStatus.mjs';
 
 export class ModelChecks {
+  static InvalidOverrideMessage = 'modelOverride must be a string or null.';
+
   static #Settings = Object.freeze({
     OptionKeys: Object.freeze(['modelAvailability']),
     OptionsLabel: 'ModelChecks',
@@ -61,10 +63,20 @@ export class ModelChecks {
       }
     }
     const slotChecks = await this.#modelAvailability.checkSlotChanges(modelsPayload, { signal, storedModels });
-    if (slotChecks.refusals.length > settings.Zero) {
-      throw HttpError.create(HttpStatus.BadRequest, slotChecks.refusals.join(settings.Space));
+    return ModelChecks.requireAccepted(slotChecks);
+  }
+
+  /**
+   * @param {{refusals: string[], warnings: string[]}} checks
+   * @returns {string[]}
+   * @throws {Error}
+   */
+  static requireAccepted(checks) {
+    const settings = ModelChecks.#Settings;
+    if (checks.refusals.length > settings.Zero) {
+      throw HttpError.create(HttpStatus.BadRequest, checks.refusals.join(settings.Space));
     }
-    return slotChecks.warnings;
+    return checks.warnings;
   }
 
   /**

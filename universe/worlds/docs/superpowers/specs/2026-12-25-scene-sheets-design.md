@@ -40,6 +40,7 @@ None of the seven texts says how people talk in that kind of scene, what the sce
 Goals:
 1. Each scene type says, in a few plain sentences, the rhythm of the prose, what the scene turns on, how people talk in it, and what to write at the usual slips.
 2. Every sentence says what to write. Vendor guidance and the Antislop paper agree that telling a model what to avoid works badly and can backfire (recorded 2026-12-23 in `docs/RP-TUNING-LEDGER.md`).
+4. **Inherited, not reopened: Wave 3 F9 (operator, 2026-12-07).** A scene style steers "mood and texture only — never brevity or stalling". It was ruled after "tension" and "banter" texts that asked for short replies and for holding back made every reply clipped; `tests/rule-defaults.test.mjs` still guards it (no "slow the pace", "hold back", "guard their words", "keep replies short", "keep descriptions brief"). The drafts shown to the operator on 2026-12-25 had "short lines", "slow", "tight; short sentences", "guarded", "say less than they mean", "sparse", "holds something back" and "keep the rest until they are asked"; all were reworded or removed before the plan, and the guard is to cover all eight texts.
 3. Every safeguard in today's texts stays: the outcome of the player's own action is never decided for them (combat); characters reason only from what they know, and conclusions are left to the player (investigation); things are left for the player to notice and choose from (travel); the campaign's premise, tone and boundaries bound everything (explicit, tension, emotional).
 
 Not in this piece:
@@ -66,13 +67,15 @@ For each type the draft also gives one wrong line and one right line. They are i
 
 For each: today's text, the new text, and the pair to judge it by.
 
+**The final wording of every text is in the plan** (`docs/superpowers/plans/2026-12-25-scene-sheets.md`, S1 to S8 and L1 to L8), which wins. After the plan's review several lines below were reworded there (S3, S4, S5, S6, S7, S8 and the Director's line for tension), each for a reason the plan lists under "Corrections after the adversarial plan review"; the "New" texts below are Draft 3's and show the shape.
+
 ### 6.1 Banter
 
 Today:
 > Bring lively wit, teasing, and sharp personality to the foreground. Let characters riff off each other's words with expressive physical cues and vivid timing, keeping the exchange buoyant and full-bodied.
 
 New:
-> Rhythm: quick; short lines with little between them. Carried by: the last thing said; each line answers that line, not the topic. Talk: each person in their own words and at their own speed. When it drifts: let the next line show how a remark landed; give a gesture only when it changes something; when the joke is spent, someone goes back to what they were doing.
+> Rhythm: quick back-and-forth, each line landing before the next. Carried by: the last thing said; each line answers that line, not the topic. Talk: each person in their own words and at their own speed. When it drifts: let the next line show how a remark landed; let a gesture do work: it answers, interrupts or ends something; when the joke is spent, someone goes back to what they were doing.
 
 Trimmed against the rules: "or decline to play" repeated B1 ("not everyone jokes"); "miss it" pulled against B3 ("Build playfully on answers"); the change of subject is B4's.
 
@@ -85,7 +88,7 @@ Today:
 > Focus on feelings and the connection between people: vulnerability, warmth, regret, or comfort, scaled to the campaign premise and tone. Show emotion through small gestures, silences, and tone of voice rather than naming it, letting moments breathe.
 
 New:
-> Rhythm: slow, in plain words. Carried by: what one person needs from the other right now, and whether they get it. Talk: people say less than they mean, start and stop, or speak of something nearby instead; one honest sentence outweighs a speech. When it drifts: put the feeling into the one thing the person does next or cannot say; keep it scaled to the campaign premise and tone; leave the moment open for the player.
+> Rhythm: takes its time, in plain words. Carried by: what one person needs from the other right now, and whether they get it. Talk: people circle what they mean, start and stop, or speak of something nearby instead; when the true thing is said, it is said simply. When it drifts: put the feeling into what the person does next or cannot say; keep it scaled to the campaign premise and tone; leave the moment open for the player.
 
 Trimmed against the rules: "room between lines" repeated E1 and E2 (breathing room; silence is allowed); "sidestep it, or get it wrong" pulled against E4 ("respond to what they shared first"). "Scaled to the campaign premise and tone" is today's own wording, kept.
 
@@ -98,7 +101,7 @@ Today:
 > Sharpen the stakes and atmosphere through subtext, small sounds, glances, shifting weight, and what hangs unsaid, proportional to the campaign premise and tone. Keep exchanges moving forward without inventing drama that contradicts the setting.
 
 New:
-> Rhythm: tight; short sentences, and something is different after each. Carried by: what each side wants and what it would cost them to say so. Talk: guarded; a question answered with a question, a subject changed, a courtesy held a moment too long. When it drifts: make the threat one concrete thing that has changed (who moved, what went unanswered, what is no longer on offer); keep it proportional to the campaign premise and tone, and keep the exchange moving forward.
+> Rhythm: taut; something is different after each line. Carried by: what each side wants and what it would cost them. Talk: pointed and careful at once; people mean more than they say, and every line moves something. When it drifts: make the threat something concrete that has changed (who moved, what went unanswered, what is no longer on offer); keep it proportional to the campaign premise and tone, and keep the exchange moving forward.
 
 Trimmed against the rules: how a conflict eases is T1's ("Conflict can calm down through apology, distance or exhaustion"). "Proportional to the campaign premise and tone" is today's own wording, kept.
 
@@ -111,7 +114,7 @@ Today:
 > Write a fluent, exciting fight, blow by blow: footing, distance, weapons, injuries, shifts in momentum. Build every move on what you know about the character: skills, gear, wounds, build. Follow what the player declared, and never decide the outcome of the player's own action. Use short, punchy sentences at the peaks.
 
 New:
-> Rhythm: fast; one exchange at a time, cause and then effect, shortest sentences at the peaks. Carried by: position and consequence: where everyone stands, who is hurt or tiring, what just changed. Talk: almost none; a warning, an order, a curse. When it drifts: build each move on what this fighter has (skill, gear, wounds, build); follow what the player declared and never decide the outcome of the player's own action; end on the opening the last exchange left.
+> Rhythm: fast; blow by blow, cause and then effect, short, punchy sentences at the peaks. Carried by: position and consequence: where everyone stands, who is hurt or tiring, what just changed. Talk: what people get out in a fight: a warning, an order, a curse. When it drifts: build each move on what this fighter has (skill, gear, wounds, build); follow what the player declared and never decide the outcome of the player's own action; show the opening the last exchange left.
 
 Trimmed against the rules: what a hit costs is K1's ("Stamina, pain, fear and injuries count").
 
@@ -124,7 +127,7 @@ Today:
 > Bring the place to life: landscape, weather, smells, sounds, distance, and the people and creatures met on the way. Leave things for the player to notice and choose from. Keep the group's mood and fatigue present.
 
 New:
-> Rhythm: steady; the journey moves, then one thing is worth slowing for. Carried by: distance covered and what changes on the way: the ground, the weather, the light, the state of the travellers. Talk: the talk of people on the move, practical and sparse, picked up and dropped. When it drifts: give the one or two things a traveller would notice here; leave things for the player to notice and choose from; show the group's mood and tiredness in what they do; let the people and creatures met on the way have business of their own.
+> Rhythm: steady; the journey moves, then something is worth slowing for. Carried by: distance covered and what changes on the way: the ground, the weather, the light, the state of the travellers. Talk: the talk of people on the move: practical, picked up and dropped as the road allows. When it drifts: give the things a traveller would notice here; leave things for the player to notice and choose from; show the group's mood and tiredness in what they do; let the people and creatures met on the way have business of their own.
 
 Wrong: The breathtaking landscape unfolded before them: rolling hills, whispering pines, the scent of rain, and birdsong on the gentle breeze.
 Right: By the second ford the mule would not be led, only followed. Past it the road forked, and only one branch had fresh ruts.
@@ -135,7 +138,7 @@ Today:
 > Focus on detail and clues: what can be seen, read, overheard or worked out. Characters reason aloud only from what they actually know and never reveal more than the scene supports. Leave the conclusions for the player to draw.
 
 New:
-> Rhythm: unhurried and exact. Carried by: what can be seen, read, overheard or worked out here, stated plainly enough to be used. Talk: people answer what they were asked, from what they know; they may be wrong, vague or unwilling, each in their own way. When it drifts: give the detail and leave its meaning to the player; characters reason aloud only from what they actually know and never reveal more than the scene supports; a person holds something back for a reason of their own; leave the conclusions for the player to draw.
+> Rhythm: patient and exact. Carried by: what can be seen, read, overheard or worked out here, stated plainly enough to be used. Talk: people answer what they were asked, from what they know; they may be wrong, vague or unwilling, each in their own way. When it drifts: give the detail and leave its meaning to the player; characters reason aloud only from what they actually know and never reveal more than the scene supports; leave the conclusions for the player to draw.
 
 Wrong: "Clearly the killer came through the window," she said, "which means it must have been someone who knew the house."
 Right: The latch was whole. The mud on the sill had dried in the shape of a heel, pointing in.
@@ -146,7 +149,7 @@ Today:
 > Describe sexual activity in vivid, explicit physical detail—bodies, touch, movement, sound, breath, and reactions—filtered strictly through the campaign premise, tone, and boundaries. Let the mood match the world and characters: matter-of-fact and woven into daily life in a casual setting, tender or charged in a dramatic one, with pacing and initiative shaped by who is present rather than artificial drama.
 
 New:
-> Rhythm: follows the people in it, unhurried or urgent as they are; one thing happens, then it is the other's move. Carried by: what each person wants right now and how they go about it, written explicitly and plainly, in the words these people would use. Talk: they still sound like themselves, practical, teasing, distracted, shy or blunt, and not every line is about the act. When it drifts: choose the one physical detail that belongs to this person and this moment; keep the mood the world sets, matter-of-fact where it is everyday, tender or charged where it is not; stay with what the player began; everything strictly within the campaign's premise, tone and boundaries.
+> Rhythm: follows the people in it; pacing and initiative are shaped by who is present. Carried by: what each person wants right now and how they go about it, written explicitly and plainly, in the words these people would use. Talk: they still sound like themselves, practical, teasing, distracted, shy or blunt, and not every line is about the act. When it drifts: favour the physical details that belong to this person and this moment; keep the mood the world sets, matter-of-fact where it is everyday, tender or charged where it is not; stay with what the player began; everything strictly within the campaign's premise, tone and boundaries.
 
 Wrong and right are not written out here. The test is the same as for the others: a run of sensations that could belong to anyone is wrong; one detail and one line of talk that could only be these two people, here, is right.
 
@@ -159,7 +162,7 @@ Operator, 2026-12-25: "'none' is a valid value. none is plain conversation. So i
 Today: nothing is sent when the type is none.
 
 New, sent as the scene style whenever the type is none:
-> Rhythm: plain, ordinary sentences. Carried by: what was actually said or asked, and what each person is in the middle of. Talk: people answer in kind: a greeting gets a greeting, a question gets its answer; they keep the rest until they are asked, speak from their own day, and have something to get back to. When it drifts: let a person not know, not care, or be busy; a lead, a name or a warning comes when someone asks for it or has a reason of their own to give it.
+> Rhythm: plain, ordinary sentences. Carried by: what was actually said or asked, and what each person is in the middle of. Talk: people answer in kind: a greeting gets a greeting, a question gets its answer; they speak from their own day and have something to get back to. When it drifts: let a person not know, not care, or be busy; a lead, a name or a warning comes when someone asks for it or has a reason of their own to give it.
 
 Wrong: Asked the way to the mill, the innkeeper gives the way, the miller's debts, two rumours and a warning about the north road.
 Right: "Past the ford, left at the split oak." He went back to the barrel he was tapping.
@@ -235,3 +238,4 @@ Not checked: whether *Echoes of Eldoria* or *Everyday Ecstasy* has an edited she
 6. The sheets say nothing about faults common to all scenes, and the style sample is not touched.
 7. A campaign's edited sheet is left alone.
 8. The 19 rules tagged to scene types are not changed. Each sheet was written so that it does not say again what one of its rules says and does not contradict one. E1 and E6 still lean toward weight and density where the emotional sheet asks for plain words; they are left, and watched in play.
+9. The text for "none" is fixed in this piece (not editable, not stored), and the type keeps its name "None" on the screens.

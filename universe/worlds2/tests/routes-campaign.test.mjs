@@ -162,16 +162,6 @@ function createCharacter(campaignId, fields = {}, identity = CAST_MEMBER) {
   return shared.server.store.createCharacter(campaignId, { ...identity, ...fields });
 }
 
-/**
- * @param {string} campaignId
- * @param {Array<{id: string}>} characters
- * @returns {boolean[]}
- * @throws {Error}
- */
-function playerFlags(campaignId, characters) {
-  return characters.map((character) => shared.server.store.getCharacter(campaignId, character.id).isPlayer);
-}
-
 describe('Campaign routes on Fastify', () => {
   before(async () => {
     shared = await RouteTestServer.start(startOptions());
@@ -431,11 +421,11 @@ describe('Campaign routes on Fastify', () => {
 
     const moved = await shared.patchItem(requestPath, { playerCharacterId: next.id });
     assert.equal(moved.playerCharacterId, next.id);
-    assert.deepEqual(playerFlags(campaignId, [previous, next, third]), [false, true, false]);
+    assert.deepEqual(shared.playerFlags(campaignId, [previous, next, third]), [false, true, false]);
 
     const cleared = await shared.patchItem(requestPath, { playerCharacterId: null });
     assert.equal(cleared.playerCharacterId, null);
-    assert.deepEqual(playerFlags(campaignId, [previous, next, third]), [false, false, false]);
+    assert.deepEqual(shared.playerFlags(campaignId, [previous, next, third]), [false, false, false]);
   });
 
   it('reads the patch body before it requires the campaign', async () => {

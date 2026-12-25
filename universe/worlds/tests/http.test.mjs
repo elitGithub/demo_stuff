@@ -19597,8 +19597,7 @@ describe(RP37_TASK4_HTTP_SUITE.SuiteName, () => {
     const updateBody = await updateRes.json();
     assert.equal(updateBody.updated, true);
     assert.equal(updateBody.worldStateApplied, suite.One);
-    assert.equal(Array.isArray(updateBody.warnings), true);
-    assert.equal(updateBody.warnings.length >= suite.One, true);
+    assert.deepEqual(updateBody.warnings, []);
     assert.equal(store.worldState.listItems(campaign.id).total, suite.One);
     assert.equal(store.getCampaign(campaign.id).worldStateLastTurnSeq, suite.Two);
 
@@ -19628,8 +19627,7 @@ describe(RP37_TASK4_HTTP_SUITE.SuiteName, () => {
     const bookPassBody = await bookPassRes.json();
     assert.equal(bookPassBody.ran, true);
     assert.equal(bookPassBody.worldStateAuditApplied, suite.One);
-    assert.equal(Array.isArray(bookPassBody.warnings), true);
-    assert.equal(bookPassBody.warnings.length >= suite.One, true);
+    assert.deepEqual(bookPassBody.warnings, []);
     assert.equal(store.worldState.listRelationships(campaign.id).total, suite.One);
     assert.equal(store.getCampaign(campaign.id).worldStateLastTurnSeq, suite.Two);
   });

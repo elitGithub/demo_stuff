@@ -340,14 +340,14 @@ export class Director {
     EnsembleBlindSpotWrongExample: 'WRONG <fact> / <direction to="scout" reacting="player">: The player writes that their ward slipped slightly and only they noticed, so you emit <fact>the mage\'s ward visibly faltered</fact> or direct the scout to weigh the flawed spell.',
     EnsembleBlindSpotRightExample: 'RIGHT <fact> / <direction to="scout" reacting="player">: Keep <fact> strictly to what bystanders actually saw (the ward snapped up in time), and direct the scout to react only to the player\'s spoken words and visible stance.',
     StyleDescriptions: Object.freeze({
-      [SceneStyle.Explicit]: 'sexual activity in vivid physical detail, filtered through the campaign premise and tone',
-      [SceneStyle.Combat]: 'blow-by-blow fighting, footing, weapons, injuries, momentum',
-      [SceneStyle.Tension]: 'charged atmosphere, subtext, unspoken stakes, forward dramatic edge',
-      [SceneStyle.Emotional]: 'feelings, vulnerability, warmth, regret, small gestures',
-      [SceneStyle.Banter]: 'lively wit, teasing, expressive personality, buoyant back-and-forth',
-      [SceneStyle.Travel]: 'places, weather, sensory journey, group mood and fatigue',
-      [SceneStyle.Investigation]: 'clues, details, cautious reasoning from known facts',
-      [SceneStyle.None]: 'no extra style guidance; campaign style notes alone',
+      [SceneStyle.Explicit]: 'sex is happening in the scene now',
+      [SceneStyle.Combat]: 'people are fighting',
+      [SceneStyle.Tension]: 'something is at stake and could go wrong: a standoff, an argument, sneaking, a threat',
+      [SceneStyle.Emotional]: 'what matters this turn is how these people feel about each other',
+      [SceneStyle.Banter]: 'people are trading lines for the fun of it',
+      [SceneStyle.Travel]: 'the group is on the move between places',
+      [SceneStyle.Investigation]: 'someone is looking for answers: searching, questioning, working something out',
+      [SceneStyle.None]: 'plain conversation or everyday business; none of the others fits',
     }),
 
     /**

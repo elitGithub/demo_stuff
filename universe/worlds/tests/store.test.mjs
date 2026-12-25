@@ -2965,19 +2965,19 @@ describe('SqliteStore.commitTurnPair extra player beats', () => {
 describe('SceneStyle enum and SqliteStore sceneStyles settings', () => {
   const EXPECTED_SPEC_DEFAULTS = Object.freeze({
     [SceneStyle.Explicit]:
-      'Describe sexual activity in vivid, explicit physical detail—bodies, touch, movement, sound, breath, and reactions—filtered strictly through the campaign premise, tone, and boundaries. Let the mood match the world and characters: matter-of-fact and woven into daily life in a casual setting, tender or charged in a dramatic one, with pacing and initiative shaped by who is present rather than artificial drama.',
+      "Rhythm: follows the people in it; pacing and initiative are shaped by who is present. Carried by: what each person wants right now and how they go about it, written explicitly and plainly, in the words these people would use. Talk: they still sound like themselves, practical, teasing, distracted, shy or blunt, and not every line is about the act. When it drifts: favour the physical details that belong to this person and this moment; keep the mood the world sets, matter-of-fact where it is everyday, tender or charged where it is not; stay with what the player began; everything strictly within the campaign's premise, tone and boundaries.",
     [SceneStyle.Combat]:
-      "Write a fluent, exciting fight, blow by blow: footing, distance, weapons, injuries, shifts in momentum. Build every move on what you know about the character: skills, gear, wounds, build. Follow what the player declared, and never decide the outcome of the player's own action. Use short, punchy sentences at the peaks.",
+      "Rhythm: fast; blow by blow, cause and then effect, short, punchy sentences at the peaks. Carried by: position and consequence: where everyone stands, who is hurt or tiring, what just changed. Talk: what people get out in a fight: a warning, an order, a curse. When it drifts: build each move on what this fighter has (skill, gear, wounds, build); follow what the player declared and never decide the outcome of the player's own action; show the opening the last exchange left.",
     [SceneStyle.Tension]:
-      'Sharpen the stakes and atmosphere through subtext, small sounds, glances, shifting weight, and what hangs unsaid, proportional to the campaign premise and tone. Keep exchanges moving forward without inventing drama that contradicts the setting.',
+      'Rhythm: taut. Carried by: what each side wants and what it would cost them. Talk: pointed and careful at once; people mean more than they say. When it drifts: make the threat something concrete that has changed (who moved, what went unanswered, what is no longer on offer); keep it proportional to the campaign premise and tone, and keep the exchange moving forward.',
     [SceneStyle.Emotional]:
-      'Focus on feelings and the connection between people: vulnerability, warmth, regret, or comfort, scaled to the campaign premise and tone. Show emotion through small gestures, silences, and tone of voice rather than naming it, letting moments breathe.',
+      'Rhythm: plain words; moments are allowed to breathe. Carried by: what one person needs from the other right now, and whether they get it. Talk: people circle what they mean, start and stop, or speak of something nearby instead; when the true thing is said, it is said simply. When it drifts: put the feeling into what the person does next or cannot say; keep it scaled to the campaign premise and tone; leave the moment open for the player.',
     [SceneStyle.Banter]:
-      "Bring lively wit, teasing, and sharp personality to the foreground. Let characters riff off each other's words with expressive physical cues and vivid timing, keeping the exchange buoyant and full-bodied.",
+      'Rhythm: quick and light on its feet. Carried by: the last thing said; a line answers that line, not the topic. Talk: each person in their own words and at their own speed. When it drifts: let the reply itself show how a remark landed; let a gesture do work: it answers, interrupts or ends something.',
     [SceneStyle.Travel]:
-      "Bring the place to life: landscape, weather, smells, sounds, distance, and the people and creatures met on the way. Leave things for the player to notice and choose from. Keep the group's mood and fatigue present.",
+      "Rhythm: steady; the journey moves, and now and then something on the way earns a closer look. Carried by: distance covered and what changes on the way: the ground, the weather, the light, the state of the travellers. Talk: the talk of people on the move: practical, picked up and dropped as the road allows. When it drifts: give the things a traveller would notice here; leave things for the player to notice and choose from; show the group's mood and tiredness in what they do; the people and creatures met on the way have business of their own.",
     [SceneStyle.Investigation]:
-      'Focus on detail and clues: what can be seen, read, overheard or worked out. Characters reason aloud only from what they actually know and never reveal more than the scene supports. Leave the conclusions for the player to draw.',
+      'Rhythm: patient and exact. Carried by: what can be seen, read, overheard or worked out here, stated plainly enough to be used. Talk: people answer what they were asked, from what they know; they may be wrong, vague or unwilling, each in their own way. When it drifts: give the detail itself; characters reason aloud only from what they actually know and never reveal more than the scene supports; leave the conclusions for the player to draw.',
   });
 
   const EXPECTED_LABELS = Object.freeze({
@@ -2994,6 +2994,13 @@ describe('SceneStyle enum and SqliteStore sceneStyles settings', () => {
   const UNKNOWN_STYLE_KEY = 'dance';
   const EMPTY_STYLE_KEY = '';
   const INVALID_STYLE_KEYS = Object.freeze([UNKNOWN_STYLE_KEY, SceneStyle.None, '__proto__', 'constructor', EMPTY_STYLE_KEY]);
+  const KEPT_SHEET_SUITE = Object.freeze({
+    TempPrefix: 'worlds-store-kept-sheet-',
+    DbName: 'kept-sheet.sqlite',
+    CampaignTitle: 'Untouched Sheets',
+    EditedCampaignTitle: 'Edited Sheet',
+    EditedText: 'My own tension sheet.',
+  });
 
   it('freezes SceneStyle, validates EditableValues/AllValues, matches exact spec defaults, and labels every case', () => {
     assert.equal(Object.isFrozen(SceneStyle), true);
@@ -3080,6 +3087,34 @@ describe('SceneStyle enum and SqliteStore sceneStyles settings', () => {
       assert.equal(recovered.sceneStyles[SceneStyle.Combat], EXPECTED_SPEC_DEFAULTS[SceneStyle.Combat]);
       assert.equal(recovered.sceneStyles[SceneStyle.Banter], 'Kept string');
       assert.equal(Object.hasOwn(recovered.sceneStyles, SceneStyle.None), false);
+    } finally {
+      reopened.close();
+    }
+  });
+
+  it('a new campaign reads the current sheets and an edited one keeps its own', () => {
+    const suite = KEPT_SHEET_SUITE;
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
+    tempDirs.push(tempDir);
+    const dbPath = path.join(tempDir, suite.DbName);
+    let untouchedId;
+    let editedId;
+    const store = new SqliteStore(dbPath);
+    try {
+      untouchedId = store.createCampaign({ title: suite.CampaignTitle }).id;
+      editedId = store.createCampaign({ title: suite.EditedCampaignTitle }).id;
+      store.updateCampaign(editedId, { sceneStyles: { [SceneStyle.Tension]: suite.EditedText } });
+    } finally {
+      store.close();
+    }
+
+    const reopened = new SqliteStore(dbPath);
+    try {
+      assert.deepEqual(reopened.getCampaignSceneStyles(untouchedId), EXPECTED_SPEC_DEFAULTS);
+      assert.deepEqual(reopened.getCampaignSceneStyles(editedId), {
+        ...EXPECTED_SPEC_DEFAULTS,
+        [SceneStyle.Tension]: suite.EditedText,
+      });
     } finally {
       reopened.close();
     }

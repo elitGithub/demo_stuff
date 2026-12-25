@@ -72,14 +72,37 @@ const Suite = Object.freeze({
   }),
   ExpectedStyleDefaults: Object.freeze({
     explicit:
+      "Rhythm: follows the people in it; pacing and initiative are shaped by who is present. Carried by: what each person wants right now and how they go about it, written explicitly and plainly, in the words these people would use. Talk: they still sound like themselves, practical, teasing, distracted, shy or blunt, and not every line is about the act. When it drifts: favour the physical details that belong to this person and this moment; keep the mood the world sets, matter-of-fact where it is everyday, tender or charged where it is not; stay with what the player began; everything strictly within the campaign's premise, tone and boundaries.",
+    combat:
+      "Rhythm: fast; blow by blow, cause and then effect, short, punchy sentences at the peaks. Carried by: position and consequence: where everyone stands, who is hurt or tiring, what just changed. Talk: what people get out in a fight: a warning, an order, a curse. When it drifts: build each move on what this fighter has (skill, gear, wounds, build); follow what the player declared and never decide the outcome of the player's own action; show the opening the last exchange left.",
+    tension:
+      'Rhythm: taut. Carried by: what each side wants and what it would cost them. Talk: pointed and careful at once; people mean more than they say. When it drifts: make the threat something concrete that has changed (who moved, what went unanswered, what is no longer on offer); keep it proportional to the campaign premise and tone, and keep the exchange moving forward.',
+    emotional:
+      'Rhythm: plain words; moments are allowed to breathe. Carried by: what one person needs from the other right now, and whether they get it. Talk: people circle what they mean, start and stop, or speak of something nearby instead; when the true thing is said, it is said simply. When it drifts: put the feeling into what the person does next or cannot say; keep it scaled to the campaign premise and tone; leave the moment open for the player.',
+    banter:
+      'Rhythm: quick and light on its feet. Carried by: the last thing said; a line answers that line, not the topic. Talk: each person in their own words and at their own speed. When it drifts: let the reply itself show how a remark landed; let a gesture do work: it answers, interrupts or ends something.',
+    travel:
+      "Rhythm: steady; the journey moves, and now and then something on the way earns a closer look. Carried by: distance covered and what changes on the way: the ground, the weather, the light, the state of the travellers. Talk: the talk of people on the move: practical, picked up and dropped as the road allows. When it drifts: give the things a traveller would notice here; leave things for the player to notice and choose from; show the group's mood and tiredness in what they do; the people and creatures met on the way have business of their own.",
+    investigation:
+      'Rhythm: patient and exact. Carried by: what can be seen, read, overheard or worked out here, stated plainly enough to be used. Talk: people answer what they were asked, from what they know; they may be wrong, vague or unwilling, each in their own way. When it drifts: give the detail itself; characters reason aloud only from what they actually know and never reveal more than the scene supports; leave the conclusions for the player to draw.',
+  }),
+  ReplacedStyleDefaults: Object.freeze({
+    explicit:
       'Describe sexual activity in vivid, explicit physical detail—bodies, touch, movement, sound, breath, and reactions—filtered strictly through the campaign premise, tone, and boundaries. Let the mood match the world and characters: matter-of-fact and woven into daily life in a casual setting, tender or charged in a dramatic one, with pacing and initiative shaped by who is present rather than artificial drama.',
+    combat:
+      "Write a fluent, exciting fight, blow by blow: footing, distance, weapons, injuries, shifts in momentum. Build every move on what you know about the character: skills, gear, wounds, build. Follow what the player declared, and never decide the outcome of the player's own action. Use short, punchy sentences at the peaks.",
     tension:
       'Sharpen the stakes and atmosphere through subtext, small sounds, glances, shifting weight, and what hangs unsaid, proportional to the campaign premise and tone. Keep exchanges moving forward without inventing drama that contradicts the setting.',
     emotional:
       'Focus on feelings and the connection between people: vulnerability, warmth, regret, or comfort, scaled to the campaign premise and tone. Show emotion through small gestures, silences, and tone of voice rather than naming it, letting moments breathe.',
     banter:
       "Bring lively wit, teasing, and sharp personality to the foreground. Let characters riff off each other's words with expressive physical cues and vivid timing, keeping the exchange buoyant and full-bodied.",
+    travel:
+      "Bring the place to life: landscape, weather, smells, sounds, distance, and the people and creatures met on the way. Leave things for the player to notice and choose from. Keep the group's mood and fatigue present.",
+    investigation:
+      'Focus on detail and clues: what can be seen, read, overheard or worked out. Characters reason aloud only from what they actually know and never reveal more than the scene supports. Leave the conclusions for the player to draw.',
   }),
+  LastIndex: -1,
   ForbiddenExplicitPhrases: Object.freeze([
     'sexual tension',
     'hesitation and dominance',
@@ -272,15 +295,25 @@ describe('RuleDefaults shipped file', () => {
 
   it('ships premise-steered SceneStyle.Defaults without brevity, stalling, or forced-tension cues', () => {
     for (const [styleKey, expectedText] of Object.entries(Suite.ExpectedStyleDefaults)) {
-      const actualText = SceneStyle.Defaults[styleKey];
-      assert.equal(actualText, expectedText);
+      assert.equal(SceneStyle.Defaults[styleKey], expectedText);
+    }
+    const sheets = [...Object.entries(SceneStyle.Defaults), [SceneStyle.None, SceneStyle.PlainText]];
+    for (const [styleKey, sheet] of sheets) {
       for (const pattern of Suite.ForbiddenStylePatterns) {
-        assert.equal(pattern.test(actualText), false, `${styleKey} matched ${String(pattern)}`);
+        assert.equal(pattern.test(sheet), false, `${styleKey} matched ${String(pattern)}`);
       }
     }
     const explicitText = SceneStyle.Defaults[SceneStyle.Explicit].toLowerCase();
     for (const forbiddenPhrase of Suite.ForbiddenExplicitPhrases) {
       assert.equal(explicitText.includes(forbiddenPhrase), false, forbiddenPhrase);
+    }
+  });
+
+  it("still knows each of today's seven texts as stock", () => {
+    assert.deepEqual(Object.keys(Suite.ReplacedStyleDefaults), [...SceneStyle.EditableValues]);
+    for (const [styleKey, replacedText] of Object.entries(Suite.ReplacedStyleDefaults)) {
+      assert.equal(SceneStyle.isStockDefaultText(styleKey, replacedText), true, styleKey);
+      assert.equal(SceneStyle.LegacyDefaults[styleKey].at(Suite.LastIndex), replacedText);
     }
   });
 

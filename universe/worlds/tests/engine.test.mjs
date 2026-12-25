@@ -59,6 +59,7 @@ import { ScribeKnowledge } from '../src/scribe/ScribeKnowledge.mjs';
 import { ScribeLogCore } from '../src/scribe/ScribeLogCore.mjs';
 import { ScribeReplay } from '../src/scribe/ScribeReplay.mjs';
 import { ScribeService } from '../src/scribe/ScribeService.mjs';
+import { WorldStateExtractorService } from '../src/scribe/WorldStateExtractorService.mjs';
 import { AbortError } from '../src/store/AbortError.mjs';
 import { CampaignRule } from '../src/store/CampaignRule.mjs';
 import { CharacterCard } from '../src/store/CharacterCard.mjs';
@@ -14045,7 +14046,7 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
     }
   });
 
-  it('applies scene styles, pinnedStyle overrides, sceneChanged pin clearing, none omission, and edited campaign sceneStyles', async () => {
+  it('applies scene styles, pinnedStyle overrides, sceneChanged pin clearing, the plain conversation sheet on none, and edited campaign sceneStyles', async () => {
     const fixture = createWorldFixture({ pedantEnabled: false });
     try {
       const { store, campaign, frost, lize, collette } = fixture;
@@ -14164,9 +14165,9 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
 
       const turnFour = await engine.runTurn({ campaignId: campaign.id, text: 'Morning.' });
       assert.equal(turnFour.sceneState.style, SceneStyle.None);
-      const sceneStylePrefix = expectedLine(ToneBlock.Settings.Label.SceneStyle, Narrator.Settings.EmptyText);
-      assert.equal(combinedPromptText(calls[10]).includes(sceneStylePrefix), false);
-      assert.equal(combinedPromptText(calls[11]).includes(sceneStylePrefix), false);
+      const plainSceneStyleLine = expectedLine(ToneBlock.Settings.Label.SceneStyle, SceneStyle.PlainText);
+      assert.equal(combinedPromptText(calls[10]).includes(plainSceneStyleLine), true);
+      assert.equal(combinedPromptText(calls[11]).includes(plainSceneStyleLine), true);
 
       const customCombatStyle = 'CUSTOM_IRON_BLADE_STYLE_TEXT';
       store.updateCampaign(campaign.id, {
@@ -14659,6 +14660,7 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
       PlayerName: 'Frost',
       PlayerSummary: 'Name: Frost\nAge: 28',
       RequestCount: 3,
+      SheetLineCount: 1,
       LengthPhrases: Object.freeze(['brief walk-ons', 'brief, concrete', 'short, grounded', 'scenery dumps']),
       Stages: Object.freeze([
         Object.freeze({ index: 1, stage: RuleStage.Narrator, settings: Narrator.Settings }),
@@ -14754,7 +14756,7 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
       }
     });
 
-    it('style none sends the tone line and notes only', async () => {
+    it('style none sends the tone line, notes and the plain conversation sheet', async () => {
       const world = createWorldFixture({ pedantEnabled: false });
       try {
         const calls = await runToneTurn(world, SceneStyle.None);
@@ -14765,6 +14767,7 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
             ToneBlock.Settings.FixedLine,
             ToneBlock.Settings.LengthHierarchyLine,
             expectedLine(ToneBlock.Settings.Label.Tone, world.campaign.styleNotes),
+            expectedLine(ToneBlock.Settings.Label.SceneStyle, SceneStyle.PlainText),
           ].join(stage.settings.LineSeparator);
           const nextPrefix = stage.stage === RuleStage.Narrator
             ? stage.settings.IntentPrefix
@@ -14786,17 +14789,51 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
       }
     });
 
-    it('empty notes and style none send no block', async () => {
+    it('empty notes and style none send the fixed lines and the plain conversation sheet', async () => {
       const world = createWorldFixture({ pedantEnabled: false });
       try {
         world.store.updateCampaign(world.campaign.id, { styleNotes: TONE_SUITE.EmptyText });
         const calls = await runToneTurn(world, SceneStyle.None);
         assert.equal(calls.length, TONE_SUITE.RequestCount);
-        for (const callRecord of calls) {
-          assert.equal(combinedPromptText(callRecord).includes(`<${ToneBlock.Settings.BlockTag}>`), false);
+        for (const stage of TONE_SUITE.Stages) {
+          const endText = NarratorMessageShape.finalUserContent(calls[stage.index].payload.messages);
+          const expectedNoteStart = [
+            stage.settings.StageNoteOpen,
+            ToneBlock.Settings.FixedLine,
+            ToneBlock.Settings.LengthHierarchyLine,
+            expectedLine(ToneBlock.Settings.Label.SceneStyle, SceneStyle.PlainText),
+            TurnEngine.Settings.SceneAnchorPrefix,
+          ].join(stage.settings.LineSeparator);
+          assert.equal(endText.includes(expectedNoteStart), true);
         }
       } finally {
         world.store.close();
+      }
+    });
+
+    it('sends the plain conversation sheet when the scene type is none', async () => {
+      const tensionWorld = createWorldFixture({ pedantEnabled: false });
+      const plainWorld = createWorldFixture({ pedantEnabled: false });
+      try {
+        const tensionCalls = await runToneTurn(tensionWorld, SceneStyle.Tension);
+        const plainCalls = await runToneTurn(plainWorld, SceneStyle.None);
+        assert.equal(plainCalls.length, TONE_SUITE.RequestCount);
+        const tensionLine = expectedLine(
+          ToneBlock.Settings.Label.SceneStyle,
+          campaignStyleText(tensionWorld, SceneStyle.Tension),
+        );
+        const plainLine = expectedLine(ToneBlock.Settings.Label.SceneStyle, SceneStyle.PlainText);
+        for (const stage of TONE_SUITE.Stages) {
+          const tensionNote = NarratorMessageShape.finalUserContent(tensionCalls[stage.index].payload.messages)
+            .split(stage.settings.LineSeparator);
+          const plainNote = NarratorMessageShape.finalUserContent(plainCalls[stage.index].payload.messages)
+            .split(stage.settings.LineSeparator);
+          assert.equal(plainNote.filter((line) => line === plainLine).length, TONE_SUITE.SheetLineCount);
+          assert.equal(plainNote.indexOf(plainLine), tensionNote.indexOf(tensionLine));
+        }
+      } finally {
+        tensionWorld.store.close();
+        plainWorld.store.close();
       }
     });
 
@@ -21291,7 +21328,7 @@ describe('Solo book prose & Ensemble cast isolation', () => {
         storyState: TurnEngine.Settings.EmptyText,
         historyMessages: Narrator.Settings.EmptyHistoryMessages,
         thisTurn: `${budgetFixture.frost.name}: ${suite.PlayerTurnText}`,
-        styleText: TurnEngine.Settings.EmptyText,
+        styleText: SceneStyle.PlainText,
         sceneAnchor: `${TurnEngine.Settings.SceneAnchorPrefix}${sceneAnchor}`,
         clockLine: TurnEngine.Settings.EmptyText,
         direction: `${suite.DirectorDirective}${TurnEngine.Settings.LineSeparator}${TurnEngine.Settings.EnsembleQuietRoomNote}`,
@@ -23433,10 +23470,10 @@ describe('Wave 3 Task 4: State & Intent Director', () => {
     UserIndex: 1,
     FirstIndex: 0,
     SecondIndex: 1,
-    ExpectedExplicitDesc: 'sexual activity in vivid physical detail, filtered through the campaign premise and tone',
+    ExpectedExplicitDesc: 'sex is happening in the scene now',
     ForbiddenExplicitFragment: 'escalating tension',
-    ExpectedTensionDesc: 'charged atmosphere, subtext, unspoken stakes, forward dramatic edge',
-    ExpectedBanterDesc: 'lively wit, teasing, expressive personality, buoyant back-and-forth',
+    ExpectedTensionDesc: 'something is at stake and could go wrong: a standoff, an argument, sneaking, a threat',
+    ExpectedBanterDesc: 'people are trading lines for the fun of it',
     EnsembleAgencyPrefix: '14. Player agency: Direct only the world, environment, and NPCs—leave Frost (the player character)\'s dialogue, choices, actions, and inner thoughts to the player. You may refer to Frost (the player character) naturally as the target of NPC attention, speech, or events, and always leave the next player move open.',
     EnsembleYesAndRule: '15. Collaborative "Yes, and": Accept the player\'s stated actions, tone, framing, and player narration immediately as established canon, and direct present cast, walk-ons, and the environment to build forward with concrete reactions, grounded follow-through, or fresh beats that fit the campaign premise and tone.',
     EnsembleDescribedCastRule: '5. Described cast: when CURRENT TURN INPUT describes a person who is there in the scene now (not one only asked about, remembered, or pictured, and not someone who is already a walk-on in <scene_roster>: for them see Merged walk-ons) and whose looks fit exactly one Cast member listed with looks: and presence absent, that person IS that Cast member and has been there all along—bring them in with <npc_return handle="{slug}" seen="{the player\'s exact words that describe them}"/>, give them a <direction>, and do NOT <npc_add> a walk-on for them. When the looks fit nobody, or more than one, use a walk-on.',
@@ -24387,6 +24424,7 @@ describe('Wave 3 Task 5: CharacterBrain native history, voice priming & clean st
         storyState: TASK5_SUITE.EmptyText,
         ruleLines: tightRuleLines,
         sceneAnchor: expectedSceneAnchor,
+        styleText: SceneStyle.PlainText,
         thisTurn: TASK5_SUITE.EmptyText,
         direction: {
           reacting: frost.slug,
@@ -31844,7 +31882,70 @@ const RP37_TASK2_ENGINE_SUITE = Object.freeze({
   StageBookPass: 'book_pass',
   StageAudit: 'world_state_audit',
   InvalidExtractorPattern: /worldStateExtractorService must be null or a valid WorldStateExtractorService instance\./,
+  TestDroppedEntryQuiet: 'a dropped bookkeeping entry puts no warning on the turn',
+  AssistantSeqOne: 2,
+  DroppedFrom: 'Lize',
+  DroppedTo: 'Frost',
+  DroppedBond: 'Keeps a wary eye on Frost.',
+  DroppedLine: 'relationships[0]: Main Cast outgoing relationships are owned by Brain Rounds.',
 });
+
+/**
+ * @param {ReadonlyArray<{text: string}>} bookkeepingEntries
+ * @returns {{fixture: ReturnType<typeof createWorldFixture>, client: OpenRouterClient, serverLog: {info: () => void, warn: (scope: string, fields?: Record<string, unknown>) => void, error: () => void}, loggedWarnings: Array<{scope: string, fields: Record<string, unknown>}>}}
+ * @throws {Error}
+ */
+function createSceneBreakBookkeepingScenario(bookkeepingEntries) {
+  const suite = RP37_TASK2_ENGINE_SUITE;
+  const fixture = createWorldFixture({
+    scribeInterval: suite.Zero,
+    pedantEnabled: false,
+    models: { bookPass: suite.BookPassModel },
+  });
+  const { store, campaign, frost, lize } = fixture;
+  store.setCampaignWorldStateMigratedAt(campaign.id, suite.MigratedAt);
+  const directorOne = buildTaggedDirectorPlan({
+    sceneChanged: false,
+    presentSlugs: [frost.slug, lize.slug],
+    narratorDirective: suite.NarratorSceneOne,
+  });
+  const directorTwo = buildTaggedDirectorPlan({
+    sceneChanged: true,
+    location: suite.LocationTwo,
+    presentSlugs: [frost.slug, lize.slug],
+    narratorDirective: suite.NarratorMoveTwo,
+  });
+  const { client } = createScriptedClient(
+    [
+      { text: directorOne },
+      buildNarratorStreamEntry(suite.NarratorSceneOne),
+      { text: directorTwo },
+      buildNarratorStreamEntry(suite.NarratorMoveTwo),
+      ...bookkeepingEntries,
+    ],
+    { store },
+  );
+  const loggedWarnings = [];
+  const serverLog = {
+    /**
+     * @returns {void}
+     */
+    info() {},
+    /**
+     * @param {string} scope
+     * @param {Record<string, unknown>} [fields]
+     * @returns {void}
+     */
+    warn(scope, fields = {}) {
+      loggedWarnings.push({ scope, fields });
+    },
+    /**
+     * @returns {void}
+     */
+    error() {},
+  };
+  return { fixture, client, serverLog, loggedWarnings };
+}
 
 describe(RP37_TASK2_ENGINE_SUITE.SuiteTitle, () => {
   it(RP37_TASK2_ENGINE_SUITE.TestValidationAndSkipUnmigrated, async () => {
@@ -31939,57 +32040,12 @@ describe(RP37_TASK2_ENGINE_SUITE.SuiteTitle, () => {
 
   it(RP37_TASK2_ENGINE_SUITE.TestSceneBreakOrderAndWarnings, async () => {
     const suite = RP37_TASK2_ENGINE_SUITE;
-    const fixture = createWorldFixture({
-      scribeInterval: suite.Zero,
-      pedantEnabled: false,
-      models: { bookPass: suite.BookPassModel },
-    });
-    const { store, campaign, frost, lize } = fixture;
+    const { fixture, client, serverLog, loggedWarnings } = createSceneBreakBookkeepingScenario([]);
+    const { store, campaign } = fixture;
     try {
-      store.setCampaignWorldStateMigratedAt(campaign.id, suite.MigratedAt);
-      const directorOne = buildTaggedDirectorPlan({
-        sceneChanged: false,
-        presentSlugs: [frost.slug, lize.slug],
-        narratorDirective: suite.NarratorSceneOne,
-      });
-      const directorTwo = buildTaggedDirectorPlan({
-        sceneChanged: true,
-        location: suite.LocationTwo,
-        presentSlugs: [frost.slug, lize.slug],
-        narratorDirective: suite.NarratorMoveTwo,
-      });
-      const { client } = createScriptedClient(
-        [
-          { text: directorOne },
-          buildNarratorStreamEntry(suite.NarratorSceneOne),
-          { text: directorTwo },
-          buildNarratorStreamEntry(suite.NarratorMoveTwo),
-        ],
-        { store },
-      );
-
       const orderLog = [];
       const extractCalls = [];
       const auditCalls = [];
-      const loggedWarnings = [];
-      const serverLog = {
-        /**
-         * @returns {void}
-         */
-        info() {},
-        /**
-         * @param {string} scope
-         * @param {Record<string, unknown>} [fields]
-         * @returns {void}
-         */
-        warn(scope, fields = {}) {
-          loggedWarnings.push({ scope, fields });
-        },
-        /**
-         * @returns {void}
-         */
-        error() {},
-      };
 
       const stubScribe = {
         loadState: () => new ScribeService({ store }).loadState(campaign.id),
@@ -32082,6 +32138,70 @@ describe(RP37_TASK2_ENGINE_SUITE.SuiteTitle, () => {
       assert.equal(
         loggedWarnings.some((entry) => entry.fields.message === suite.AuditWarning),
         true,
+      );
+    } finally {
+      store.close();
+    }
+  });
+
+  it(RP37_TASK2_ENGINE_SUITE.TestDroppedEntryQuiet, async () => {
+    const suite = RP37_TASK2_ENGINE_SUITE;
+    const droppedReply = JSON.stringify({
+      items: [],
+      relationships: [
+        {
+          op: WorldStateExtractorService.Settings.RelationshipOps.Root,
+          turnSeq: suite.AssistantSeqOne,
+          from: suite.DroppedFrom,
+          to: suite.DroppedTo,
+          bond: suite.DroppedBond,
+        },
+      ],
+      pacts: [],
+    });
+    const emptyReply = JSON.stringify({ items: [], relationships: [], pacts: [] });
+    const { fixture, client, serverLog, loggedWarnings } = createSceneBreakBookkeepingScenario([
+      { text: droppedReply },
+      { text: emptyReply },
+    ]);
+    const { store, campaign } = fixture;
+    try {
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: {
+          loadState: () => new ScribeService({ store }).loadState(campaign.id),
+          updateMemory: async () => ({ updated: true, operationsAdded: suite.Zero, scenesAdded: suite.Zero, refused: [] }),
+        },
+        bookPassService: {
+          usesCustomModelProvider: () => true,
+          runForScene: async () => ({ ran: true }),
+        },
+        worldStateExtractorService: new WorldStateExtractorService({
+          store,
+          client,
+          scribeService: new ScribeService({ store }),
+          serverLog,
+        }),
+        modelCatalog: createContextCatalog(),
+        serverLog,
+      });
+
+      await engine.runTurn({ campaignId: campaign.id, text: suite.UserSceneOne });
+      await engine.awaitBookkeeping(campaign.id);
+      await engine.runTurn({ campaignId: campaign.id, text: suite.UserMoveTwo });
+      await engine.awaitBookkeeping(campaign.id);
+
+      assert.equal(engine.getBookkeepingStatus(campaign.id).lastError, null);
+      assert.equal(
+        loggedWarnings.some((entry) => entry.scope === TurnEngine.Settings.BookkeepingLogScope),
+        false,
+      );
+      assert.deepEqual(
+        loggedWarnings.find(
+          (entry) => entry.scope === WorldStateExtractorService.Settings.LogScope.RejectedOps,
+        ).fields.warnings,
+        [suite.DroppedLine],
       );
     } finally {
       store.close();

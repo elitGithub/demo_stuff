@@ -3624,7 +3624,7 @@ export class TurnEngine {
   }) {
     const engineSettings = TurnEngine.Settings;
     const styleText = effectiveStyle === SceneStyle.None
-      ? engineSettings.EmptyText
+      ? SceneStyle.PlainText
       : campaign.sceneStyles[effectiveStyle];
     const narratorRuleLines = RuleLines.core(campaign.rules, RuleStage.Narrator, { campaignType: profile.type });
     const characterRuleLines = RuleLines.core(campaign.rules, RuleStage.Character, { campaignType: profile.type });

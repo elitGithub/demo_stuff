@@ -16,14 +16,7 @@ const LIBRARY_SUITE = Object.freeze({
   RestoreStartersId: 'restore-starters',
   CharactersPath: '/api/library/characters',
   PreviewSuffix: '/preview',
-  AvatarSuffix: '/avatar',
-  GenerateSuffix: '/generate',
   BogusId: 'missing-template-id',
-  PngMime: 'image/png',
-  PngHeaderBytes: Object.freeze([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]),
-  PngPaddingBytes: 12,
-  PngFillByte: 0x41,
-  Base64: 'base64',
   WorldName: 'Routed Coast',
   WorldNameUpdated: 'Routed Coast Revised',
   CharacterName: 'Vessa',
@@ -33,10 +26,8 @@ const LIBRARY_SUITE = Object.freeze({
   PlayerLabel: 'Routed player persona',
   RolePadding: '  ',
   RoleQueryPrefix: '?limit=50&role=',
-  VersionQueryPrefix: '?v=',
   ListAllQuery: '?limit=50',
   WorldBodyLimitBytes: 768 * 1024,
-  AvatarBodyLimitBytes: 384 * 1024,
   Label: Object.freeze({
     WorldTemplate: 'worldTemplate',
     WorldTemplateRestore: 'worldTemplateRestore',
@@ -44,7 +35,6 @@ const LIBRARY_SUITE = Object.freeze({
     WorldTemplatePreview: 'worldTemplatePreview',
     CharacterTemplate: 'characterTemplate',
     CharacterTemplateDuplicate: 'characterTemplateDuplicate',
-    Avatar: 'avatar',
   }),
   WorldNotFoundPrefix: 'World template not found: ',
   CharacterNotFoundPrefix: 'Character template not found: ',
@@ -52,17 +42,6 @@ const LIBRARY_SUITE = Object.freeze({
   AvatarWriteFailureMessage: 'Avatar bytes could not be read.',
   AvatarUpdatedAt: '2026-12-25T00:00:00.000Z',
   CreateOnlyKey: 'builtinKey',
-  ImageModel: 'fake/image-model',
-  GeneratePrompt: 'Painterly portrait of a wandering scholar.',
-  GeneratedData: 'Z2VuZXJhdGVk',
-  GeneratedUsage: Object.freeze({ promptTokens: 3 }),
-  StandInMessage: 'The client stand-in only generates images.',
-  CacheControlHeader: 'Cache-Control',
-  NoStore: 'no-store',
-  Immutable: 'private, max-age=31536000, immutable',
-  ContentLengthHeader: 'Content-Length',
-  ETagHeader: 'ETag',
-  IfNoneMatchHeader: 'If-None-Match',
   TempPrefix: 'worlds-routes-library-test-',
   EnvApiKey: 'sk-routes-library-env-secret',
 });
@@ -114,7 +93,7 @@ function characterDuplicatePath(templateId) {
  * @returns {string}
  */
 function avatarPath(templateId) {
-  return `${characterPath(templateId)}${LIBRARY_SUITE.AvatarSuffix}`;
+  return `${characterPath(templateId)}${RouteTestServer.Sample.AvatarSuffix}`;
 }
 
 /**
@@ -122,27 +101,7 @@ function avatarPath(templateId) {
  * @returns {string}
  */
 function generatePath(templateId) {
-  return `${avatarPath(templateId)}${LIBRARY_SUITE.GenerateSuffix}`;
-}
-
-/**
- * @returns {Buffer}
- */
-function avatarBytes() {
-  return Buffer.concat([
-    Buffer.from(LIBRARY_SUITE.PngHeaderBytes),
-    Buffer.alloc(LIBRARY_SUITE.PngPaddingBytes, LIBRARY_SUITE.PngFillByte),
-  ]);
-}
-
-/**
- * @returns {string}
- */
-function avatarUploadBody() {
-  return JSON.stringify({
-    mimeType: LIBRARY_SUITE.PngMime,
-    dataBase64: avatarBytes().toString(LIBRARY_SUITE.Base64),
-  });
+  return `${avatarPath(templateId)}${RouteTestServer.Sample.GenerateSuffix}`;
 }
 
 /**
@@ -182,38 +141,6 @@ async function startOwnServer(testContext, serverOptions) {
     envApiKey: LIBRARY_SUITE.EnvApiKey,
     serverOptions,
   });
-}
-
-/**
- * @param {Array<Record<string, unknown>>} recordedOptions
- * @returns {object}
- * @throws {Error}
- */
-function imageClient(recordedOptions) {
-  /**
-   * @returns {Promise<never>}
-   * @throws {Error}
-   */
-  const refuse = async () => {
-    throw new Error(LIBRARY_SUITE.StandInMessage);
-  };
-  return {
-    complete: refuse,
-    stream: refuse,
-    /**
-     * @param {Record<string, unknown>} options
-     * @returns {Promise<object>}
-     */
-    async generateImage(options) {
-      recordedOptions.push(options);
-      return {
-        mimeType: LIBRARY_SUITE.PngMime,
-        dataBase64: LIBRARY_SUITE.GeneratedData,
-        model: options.model,
-        usage: LIBRARY_SUITE.GeneratedUsage,
-      };
-    },
-  };
 }
 
 describe('Library routes on Fastify', () => {
@@ -361,42 +288,12 @@ describe('Library routes on Fastify', () => {
 
   it('uploads, serves, revalidates and deletes an avatar', async () => {
     const { id } = await createCharacter();
-    const bytes = avatarBytes();
 
     const uploaded = await shared.sendExpecting(
-      { method: HttpMethod.Put, path: avatarPath(id), body: avatarUploadBody() },
+      { method: HttpMethod.Put, path: avatarPath(id), body: RouteTestServer.avatarUploadBody() },
       HttpStatus.Ok,
     );
-    const { avatarUpdatedAt } = uploaded.characterTemplate;
-
-    const read = await shared.fetchResponse({ method: HttpMethod.Get, path: avatarPath(id) });
-    assert.equal(read.status, HttpStatus.Ok);
-    assert.deepEqual(Buffer.from(await read.arrayBuffer()), bytes);
-    assert.equal(read.headers.get(RouteTestServer.Sample.ContentTypeHeader), LIBRARY_SUITE.PngMime);
-    assert.equal(read.headers.get(LIBRARY_SUITE.ContentLengthHeader), String(bytes.length));
-    assert.equal(read.headers.get(LIBRARY_SUITE.CacheControlHeader), LIBRARY_SUITE.NoStore);
-    RouteTestServer.assertSecurityHeaders(read.headers);
-    const etag = read.headers.get(LIBRARY_SUITE.ETagHeader);
-    assert.notEqual(etag, null);
-
-    const versioned = await shared.fetchResponse({
-      method: HttpMethod.Get,
-      path: `${avatarPath(id)}${LIBRARY_SUITE.VersionQueryPrefix}${encodeURIComponent(avatarUpdatedAt)}`,
-    });
-    assert.equal(versioned.status, HttpStatus.Ok);
-    assert.deepEqual(Buffer.from(await versioned.arrayBuffer()), bytes);
-    assert.equal(versioned.headers.get(LIBRARY_SUITE.CacheControlHeader), LIBRARY_SUITE.Immutable);
-    RouteTestServer.assertSecurityHeaders(versioned.headers, [LIBRARY_SUITE.CacheControlHeader]);
-
-    const revalidated = await shared.fetchResponse({
-      method: HttpMethod.Get,
-      path: avatarPath(id),
-      headers: { [LIBRARY_SUITE.IfNoneMatchHeader]: etag },
-    });
-    assert.equal(revalidated.status, HttpStatus.NotModified);
-    assert.equal((await revalidated.arrayBuffer()).byteLength, RouteTestServer.Sample.Zero);
-    assert.equal(revalidated.headers.get(LIBRARY_SUITE.ETagHeader), etag);
-    RouteTestServer.assertSecurityHeaders(revalidated.headers);
+    await shared.assertServesAvatar(avatarPath(id), uploaded.characterTemplate.avatarUpdatedAt);
 
     await shared.sendExpecting({ method: HttpMethod.Delete, path: avatarPath(id) }, HttpStatus.Ok);
     await shared.assertErrorAnswer(
@@ -408,29 +305,11 @@ describe('Library routes on Fastify', () => {
 
   it('generates an avatar in the llm bucket with no campaign', async (testContext) => {
     const recordedOptions = [];
-    const running = await startOwnServer(testContext, { client: imageClient(recordedOptions) });
+    const running = await startOwnServer(testContext, { client: RouteTestServer.imageClient(recordedOptions) });
     const { id } = await createCharacter({}, running);
     const { buckets } = running.rateLimiter;
 
-    const beforeGenerate = buckets.length;
-    const generated = await running.sendExpecting(
-      {
-        method: HttpMethod.Post,
-        path: generatePath(id),
-        body: JSON.stringify({ model: LIBRARY_SUITE.ImageModel, prompt: LIBRARY_SUITE.GeneratePrompt }),
-      },
-      HttpStatus.Ok,
-    );
-    assert.deepEqual(buckets.slice(beforeGenerate), [RouteBucket.Llm]);
-    assert.deepEqual(generated, {
-      mimeType: LIBRARY_SUITE.PngMime,
-      dataBase64: LIBRARY_SUITE.GeneratedData,
-      model: LIBRARY_SUITE.ImageModel,
-      prompt: LIBRARY_SUITE.GeneratePrompt,
-      usage: LIBRARY_SUITE.GeneratedUsage,
-    });
-    assert.equal(recordedOptions.length, RouteTestServer.Sample.One);
-    const [options] = recordedOptions;
+    const options = await running.assertGeneratesAvatar(generatePath(id), recordedOptions);
     assert.equal(options.campaignId, null);
     assert.equal(options.logContext.characterName, LIBRARY_SUITE.CharacterName);
     assert.equal(options.logContext.campaignTitle, null);
@@ -455,7 +334,7 @@ describe('Library routes on Fastify', () => {
       { method: HttpMethod.Delete, path: characterPath(id) },
       { method: HttpMethod.Post, path: characterDuplicatePath(id) },
       { method: HttpMethod.Get, path: avatarPath(id) },
-      { method: HttpMethod.Put, path: avatarPath(id), body: avatarUploadBody() },
+      { method: HttpMethod.Put, path: avatarPath(id), body: RouteTestServer.avatarUploadBody() },
       { method: HttpMethod.Delete, path: avatarPath(id) },
       { method: HttpMethod.Post, path: generatePath(id), body: RouteTestServer.Sample.EmptyObjectBody },
     ];
@@ -519,7 +398,7 @@ describe('Library routes on Fastify', () => {
       [HttpMethod.Patch, worldPath(LIBRARY_SUITE.BogusId), LIBRARY_SUITE.WorldBodyLimitBytes],
       [HttpMethod.Post, LIBRARY_SUITE.CharactersPath, Security.MaxBodyBytes],
       [HttpMethod.Post, worldDuplicatePath(LIBRARY_SUITE.BogusId), Security.MaxBodyBytes],
-      [HttpMethod.Put, avatarPath(id), LIBRARY_SUITE.AvatarBodyLimitBytes],
+      [HttpMethod.Put, avatarPath(id), RouteTestServer.Sample.AvatarBodyLimitBytes],
     ];
     for (const [method, requestPath, limitBytes] of limited) {
       await shared.assertPastLimitCloses(method, requestPath, limitBytes);
@@ -538,8 +417,8 @@ describe('Library routes on Fastify', () => {
       [HttpMethod.Post, LIBRARY_SUITE.CharactersPath, Label.CharacterTemplate],
       [HttpMethod.Patch, characterPath(BogusId), Label.CharacterTemplate],
       [HttpMethod.Post, characterDuplicatePath(BogusId), Label.CharacterTemplateDuplicate],
-      [HttpMethod.Put, avatarPath(id), Label.Avatar],
-      [HttpMethod.Post, generatePath(id), Label.Avatar],
+      [HttpMethod.Put, avatarPath(id), RouteTestServer.Sample.AvatarLabel],
+      [HttpMethod.Post, generatePath(id), RouteTestServer.Sample.AvatarLabel],
     ];
     for (const [method, requestPath, label] of rejected) {
       await shared.assertRejectsUnknownKey(method, requestPath, label);
@@ -580,7 +459,7 @@ describe('Library routes on Fastify', () => {
     const { id } = await createCharacter();
     const { store } = shared.server;
     testContext.mock.method(store, store.getCharacterTemplateAvatar.name, () => ({
-      mimeType: LIBRARY_SUITE.PngMime,
+      mimeType: RouteTestServer.Sample.PngMime,
       updatedAt: LIBRARY_SUITE.AvatarUpdatedAt,
       /**
        * @returns {never}

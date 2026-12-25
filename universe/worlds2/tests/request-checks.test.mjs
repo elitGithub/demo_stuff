@@ -74,6 +74,7 @@ const REQUEST_CHECKS_SUITE = Object.freeze({
   TrimmedTextValue: 'cast',
   QueryMaxLength: 7,
   QueryTooLongMessage: 'q must be at most 7 characters without control characters.',
+  ControlQuery: '\u0001',
 });
 
 const { bodyRequest: createBodyRequest } = RouteTestServer;
@@ -127,6 +128,30 @@ describe('RequestChecks.queryTooLongMessage', () => {
     const suite = REQUEST_CHECKS_SUITE;
 
     assert.equal(RequestChecks.queryTooLongMessage(suite.QueryMaxLength), suite.QueryTooLongMessage);
+  });
+});
+
+describe('RequestChecks.assertQueryWithinLimit', () => {
+  it('accepts an absent query and a query of the maximum length', () => {
+    const suite = REQUEST_CHECKS_SUITE;
+    const longest = suite.NameFiller.repeat(suite.QueryMaxLength);
+
+    for (const rawQuery of [null, longest]) {
+      assert.doesNotThrow(() => RequestChecks.assertQueryWithinLimit(rawQuery, suite.QueryMaxLength));
+    }
+  });
+
+  it('rejects a longer query and a query holding a control character', () => {
+    const suite = REQUEST_CHECKS_SUITE;
+    const rejected = [suite.NameFiller.repeat(suite.QueryMaxLength + suite.One), suite.ControlQuery];
+
+    for (const rawQuery of rejected) {
+      assertHttpThrow(
+        () => RequestChecks.assertQueryWithinLimit(rawQuery, suite.QueryMaxLength),
+        suite.BadRequest,
+        suite.QueryTooLongMessage,
+      );
+    }
   });
 });
 

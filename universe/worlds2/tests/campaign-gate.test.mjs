@@ -10,6 +10,7 @@ import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { SpeakerType } from '../src/store/enums/SpeakerType.mjs';
 import { TurnMode } from '../src/store/enums/TurnMode.mjs';
+import { OptionsContract } from './support/OptionsContract.mjs';
 
 const CAMPAIGN_GATE_SUITE = Object.freeze({
   CampaignId: 'campaign-one',
@@ -33,8 +34,6 @@ const CAMPAIGN_GATE_SUITE = Object.freeze({
     Object.freeze(['awaitCampaignBookkeeping', 'awaitBookkeeping']),
     Object.freeze(['abortCampaignBookkeeping', 'abortBookkeeping']),
   ]),
-  NonObjects: Object.freeze([undefined, null, 'text', Object.freeze([])]),
-  UnknownOption: 'clock',
   TempPrefix: 'worlds-gate-test-',
   LocalDirName: 'local',
   PublicDirName: 'public',
@@ -62,6 +61,7 @@ const CAMPAIGN_GATE_SUITE = Object.freeze({
   AssistantText: 'Hi.',
   MemoryResult: Object.freeze({ updated: true, lastTurnSeq: 2, scenesAdded: 0, operationsAdded: 0 }),
   DeleteResult: Object.freeze({ deleted: true }),
+  ValidOptions: Object.freeze({ store: Object.freeze({}), turnEngine: Object.freeze({}) }),
 });
 
 const BUSY_ERROR = Object.freeze({
@@ -343,14 +343,9 @@ describe('CampaignGate bookkeeping', () => {
 
 describe('CampaignGate constructor', () => {
   it('rejects a non-object and an unknown option', () => {
-    const suite = CAMPAIGN_GATE_SUITE;
-
-    for (const options of suite.NonObjects) {
-      assert.throws(() => new CampaignGate(options), TypeError);
-    }
-    assert.throws(
-      () => new CampaignGate({ store: {}, turnEngine: {}, [suite.UnknownOption]: null }),
-      TypeError,
+    OptionsContract.assertRejectsBadOptions(
+      (options) => new CampaignGate(options),
+      CAMPAIGN_GATE_SUITE.ValidOptions,
     );
   });
 });

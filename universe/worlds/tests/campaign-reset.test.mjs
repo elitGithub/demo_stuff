@@ -1,10 +1,17 @@
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { after, describe, it } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import { CharacterCard } from '../src/store/CharacterCard.mjs';
 import { ConflictError } from '../src/store/ConflictError.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { EntityRefKind } from '../src/store/enums/EntityRefKind.mjs';
+import { EntryAuthor } from '../src/store/enums/EntryAuthor.mjs';
 import { EntryKind } from '../src/store/enums/EntryKind.mjs';
+import { EntryState } from '../src/store/enums/EntryState.mjs';
 import { FindingKind } from '../src/store/enums/FindingKind.mjs';
 import { FlashbackMode } from '../src/store/enums/FlashbackMode.mjs';
 import { HookStatus } from '../src/store/enums/HookStatus.mjs';
@@ -45,6 +52,9 @@ const ResetSuite = Object.freeze({
   FirstSeq: 1,
   FirstReplySeq: 3,
   ReadSeq: 5,
+  LaterReadFromSeq: 3,
+  OneReset: 1,
+  TwoResets: 2,
   EarlyMilestoneSeq: 1,
   LateMilestoneSeq: 4,
   ImportLocation: 'Kept Quay',
@@ -74,7 +84,26 @@ const ResetSuite = Object.freeze({
   PlayPauseMs: 5,
   RemovedPlayed: 4,
   RemovedPair: 2,
-  ResultNothing: Object.freeze({ removedTurnCount: 0, keptOpening: true }),
+  ResultNothing: Object.freeze({
+    removedTurnCount: 0,
+    keptOpening: true,
+    rewrittenRelationshipCharacters: Object.freeze([]),
+  }),
+  NoNames: Object.freeze([]),
+  RoundWant: 'Wants the toll waived.',
+  SecondRoundWant: 'Wants the bridge closed.',
+  RoundBelief: 'Believes the river listens.',
+  EditedWant: 'Wants the deed burned.',
+  FirstStatus: 'Is soaked through.',
+  SecondStatus: 'Is warm again.',
+  FilledEyes: 'green',
+  OperatorEyes: 'grey',
+  NoFieldText: '',
+  SummaryText: 'Lize kept to the pier.',
+  EntryPauseMs: 5,
+  TempPrefix: 'worlds-campaign-reset-test-',
+  DbName: 'reset.sqlite',
+  CountHistorySql: 'SELECT COUNT(*) AS total FROM card_entries WHERE character_id = ? AND (state = ? OR author = ?)',
   FlashbackLocation: 'Old Landing',
   BridgeText: 'The memory fades.',
   KnowledgeText: 'Frost once rowed the night ferry.',
@@ -84,6 +113,8 @@ const ResetSuite = Object.freeze({
   OneImage: 1,
   SecondIndex: 1,
 });
+
+const tempDirs = [];
 
 /**
  * @param {SqliteStore} store
@@ -245,6 +276,43 @@ function playFenExchanges(store, fen) {
 }
 
 /**
+ * @param {SqliteStore} store
+ * @param {string} campaignId
+ * @param {{id: string, name: string}} pov
+ * @returns {{flashback: {id: string, mode: string}}}
+ * @throws {Error}
+ */
+function startToldFlashback(store, campaignId, pov) {
+  return store.startFlashback({
+    campaignId,
+    mode: FlashbackMode.Told,
+    povCharacterId: pov.id,
+    povName: pov.name,
+    location: ResetSuite.FlashbackLocation,
+    castIds: [pov.id],
+    initialNpcs: [{ name: ResetSuite.FlashbackWalkOn }],
+  }).campaign.sceneState;
+}
+
+/**
+ * @param {SqliteStore} store
+ * @param {string} campaignId
+ * @param {string} speakerId
+ * @param {{flashback: {id: string, mode: string}}} sceneState
+ * @param {Record<string, unknown>} [extra]
+ * @returns {void}
+ * @throws {Error}
+ */
+function playFlashbackExchange(store, campaignId, speakerId, sceneState, extra = {}) {
+  commitExchange(store, campaignId, speakerId, { ...sceneState }, {
+    flashbackId: sceneState.flashback.id,
+    flashbackMode: sceneState.flashback.mode,
+    encounterNpcsBefore: store.listAllEncounterNpcs(campaignId),
+    ...extra,
+  });
+}
+
+/**
  * @param {{id: string, name: string}} from
  * @param {{id: string, name: string}} to
  * @param {Record<string, unknown>} fields
@@ -309,11 +377,12 @@ function buildRootProposal(target, bond) {
 /**
  * @param {SqliteStore} store
  * @param {string} campaignId
- * @param {Array<{character: {id: string}, proposals: Array<Record<string, unknown>>}>} plans
+ * @param {Array<{character: {id: string}, proposals: Array<Record<string, unknown>>, summary?: Record<string, unknown>}>} plans
+ * @param {{accept?: boolean, readFromSeq?: number}} [options]
  * @returns {void}
  * @throws {Error}
  */
-function runBrainRound(store, campaignId, plans) {
+function runBrainRound(store, campaignId, plans, { accept = true, readFromSeq = ResetSuite.ReadFromSeq } = {}) {
   const { round, rows } = store.createBrainRound(campaignId, {
     model: ResetSuite.BrainModel,
     toSeq: ResetSuite.ReadSeq,
@@ -326,9 +395,12 @@ function runBrainRound(store, campaignId, plans) {
   for (const plan of plans) {
     const row = rows.find((candidate) => candidate.characterId === plan.character.id);
     store.startBrainRoundCharacter(row.id);
+    if (plan.summary !== undefined) {
+      store.saveBrainSummary(row.id, { ...plan.summary });
+    }
     store.finishBrainRoundCharacter(row.id, {
       proposals: plan.proposals,
-      readFromSeq: ResetSuite.ReadFromSeq,
+      readFromSeq,
       readToSeq: ResetSuite.ReadSeq,
       readTurns: ResetSuite.ReadTurns,
       summarisedTurns: ResetSuite.None,
@@ -339,9 +411,181 @@ function runBrainRound(store, campaignId, plans) {
     });
   }
   store.endBrainRound(round.id, RoundState.Done);
-  for (const proposal of store.listPendingBrainProposals(campaignId).items) {
-    store.acceptBrainProposal(campaignId, proposal.id);
+  if (accept) {
+    for (const proposal of store.listPendingBrainProposals(campaignId).items) {
+      store.acceptBrainProposal(campaignId, proposal.id);
+    }
   }
+}
+
+/**
+ * @param {SqliteStore} store
+ * @returns {{campaign: object, characters: Array<object>, rowan: object, lize: object, frost: object, openingLocation: string}}
+ * @throws {Error}
+ */
+function buildPlayedCampaign(store) {
+  const fen = createFenCampaign(store);
+  playFenExchanges(store, fen);
+  return fen;
+}
+
+/**
+ * @param {string} action
+ * @param {{entryId?: string, kind?: string, field?: string, text?: string}} fields
+ * @returns {Record<string, unknown>}
+ */
+function buildEntryProposal(action, { entryId = null, kind = null, field = null, text = null }) {
+  return { action, entryId, kind, aboutName: null, field, text };
+}
+
+/**
+ * @param {SqliteStore} store
+ * @param {string} campaignId
+ * @param {string} characterId
+ * @param {string} kind
+ * @returns {Array<{id: string, text: string}>}
+ * @throws {Error}
+ */
+function listCurrentOfKind(store, campaignId, characterId, kind) {
+  return store.listCardEntries(campaignId, characterId).items.filter((entry) => entry.kind === kind);
+}
+
+/**
+ * @param {SqliteStore} store
+ * @param {string} campaignId
+ * @param {string} characterId
+ * @param {string} kind
+ * @returns {Array<string>}
+ * @throws {Error}
+ */
+function listCurrentTextsOfKind(store, campaignId, characterId, kind) {
+  return listCurrentOfKind(store, campaignId, characterId, kind).map((entry) => entry.text);
+}
+
+/**
+ * @param {SqliteStore} store
+ * @param {{campaign: {id: string}, lize: {id: string}}} fen
+ * @returns {{id: string, text: string}}
+ * @throws {Error}
+ */
+function replaceWantByRound(store, fen) {
+  const campaignId = fen.campaign.id;
+  const [want] = listCurrentOfKind(store, campaignId, fen.lize.id, EntryKind.Want);
+  runBrainRound(store, campaignId, [
+    {
+      character: fen.lize,
+      proposals: [buildEntryProposal(ProposalAction.Replace, { entryId: want.id, text: ResetSuite.RoundWant })],
+    },
+  ]);
+  return listCurrentOfKind(store, campaignId, fen.lize.id, EntryKind.Want)[ResetSuite.None];
+}
+
+/**
+ * @param {SqliteStore} store
+ * @param {string} campaignId
+ * @param {{id: string}} character
+ * @param {string} entryId
+ * @param {{readFromSeq?: number}} [options]
+ * @returns {void}
+ * @throws {Error}
+ */
+function retireByRound(store, campaignId, character, entryId, options = {}) {
+  runBrainRound(store, campaignId, [
+    { character, proposals: [buildEntryProposal(ProposalAction.Retire, { entryId })] },
+  ], options);
+}
+
+/**
+ * @param {SqliteStore} store
+ * @param {{campaign: {id: string}, lize: {id: string}}} fen
+ * @param {{readFromSeq?: number}} [secondRoundOptions]
+ * @returns {Promise<{id: string}>}
+ * @throws {Error}
+ */
+async function retireTwoStatuses(store, fen, secondRoundOptions = {}) {
+  const campaignId = fen.campaign.id;
+  const older = store.createCardEntry(campaignId, fen.lize.id, {
+    kind: EntryKind.Status,
+    text: ResetSuite.FirstStatus,
+  });
+  retireByRound(store, campaignId, fen.lize, older.id);
+  await delay(ResetSuite.EntryPauseMs);
+  const newer = store.createCardEntry(campaignId, fen.lize.id, {
+    kind: EntryKind.Status,
+    text: ResetSuite.SecondStatus,
+  });
+  await delay(ResetSuite.EntryPauseMs);
+  retireByRound(store, campaignId, fen.lize, newer.id, secondRoundOptions);
+  return older;
+}
+
+/**
+ * @param {SqliteStore} store
+ * @param {{campaign: {id: string}, lize: {id: string}}} fen
+ * @returns {void}
+ * @throws {Error}
+ */
+function reportEditedOpening(store, fen) {
+  store.reportChangedTurns(fen.campaign.id, {
+    turns: [{ seq: ResetSuite.FirstSeq, witnessIds: [fen.lize.id] }],
+    removed: false,
+  });
+}
+
+/**
+ * @param {SqliteStore} store
+ * @param {string} campaignId
+ * @param {string} turnId
+ * @returns {void}
+ * @throws {Error}
+ */
+function addFinding(store, campaignId, turnId) {
+  store.insertFindings(campaignId, turnId, [
+    { kind: FindingKind.Contradiction, summary: ResetSuite.FindingSummary },
+  ]);
+}
+
+/**
+ * @param {number} resetCount
+ * @returns {void}
+ * @throws {Error}
+ */
+function assertEditedWantSurvivesResets(resetCount) {
+  const store = new SqliteStore(ResetSuite.MemoryDb);
+  try {
+    const fen = createFenCampaign(store);
+    const campaignId = fen.campaign.id;
+    const roundWant = replaceWantByRound(store, fen);
+    store.editCardEntry(campaignId, fen.lize.id, roundWant.id, { text: ResetSuite.EditedWant });
+
+    for (let resetIndex = ResetSuite.None; resetIndex < resetCount; resetIndex += 1) {
+      store.resetCampaignToTurnOne(campaignId);
+    }
+
+    assert.deepEqual(
+      listCurrentTextsOfKind(store, campaignId, fen.lize.id, EntryKind.Want),
+      [ResetSuite.EditedWant],
+    );
+  } finally {
+    store.close();
+  }
+}
+
+/**
+ * @param {SqliteStore} store
+ * @param {{campaign: {id: string}, lize: {id: string}}} fen
+ * @returns {void}
+ * @throws {Error}
+ */
+function fillEyesByRound(store, fen) {
+  runBrainRound(store, fen.campaign.id, [
+    {
+      character: fen.lize,
+      proposals: [
+        buildEntryProposal(ProposalAction.Field, { field: CharacterCard.Field.Eyes, text: ResetSuite.FilledEyes }),
+      ],
+    },
+  ]);
 }
 
 /**
@@ -355,6 +599,12 @@ function listWalkOnNames(store, campaignId) {
 }
 
 describe('SqliteStore resetCampaignToTurnOne', () => {
+  after(() => {
+    for (const tempDir of tempDirs) {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
   it('keeps the opening turn and removes the rest', () => {
     const store = new SqliteStore(ResetSuite.MemoryDb);
     try {
@@ -364,14 +614,17 @@ describe('SqliteStore resetCampaignToTurnOne', () => {
       addSceneImage(store, campaignId, { turnId: openingTurnId });
       const { first } = playFenExchanges(store, fen);
       store.setCampaignWorldStateLastTurnSeq(campaignId, ResetSuite.ReadSeq);
-      store.insertFindings(campaignId, first.assistantTurn.id, [
-        { kind: FindingKind.Contradiction, summary: ResetSuite.FindingSummary },
-      ]);
+      addFinding(store, campaignId, first.assistantTurn.id);
+      addFinding(store, campaignId, openingTurnId);
       addSceneImage(store, campaignId, { turnId: first.assistantTurn.id });
 
       const result = store.resetCampaignToTurnOne(campaignId);
 
-      assert.deepEqual(result, { removedTurnCount: ResetSuite.RemovedPlayed, keptOpening: true });
+      assert.deepEqual(result, {
+        removedTurnCount: ResetSuite.RemovedPlayed,
+        keptOpening: true,
+        rewrittenRelationshipCharacters: ResetSuite.NoNames,
+      });
       assert.deepEqual(store.listTurns(campaignId).items.map((turn) => turn.seq), [ResetSuite.FirstSeq]);
       assert.equal(readScene(store, campaignId).sceneNumber, ResetSuite.FirstScene);
       assert.equal(readScene(store, campaignId).location, fen.openingLocation);
@@ -405,7 +658,11 @@ describe('SqliteStore resetCampaignToTurnOne', () => {
 
       const result = store.resetCampaignToTurnOne(campaign.id);
 
-      assert.deepEqual(result, { removedTurnCount: ResetSuite.RemovedPair, keptOpening: false });
+      assert.deepEqual(result, {
+        removedTurnCount: ResetSuite.RemovedPair,
+        keptOpening: false,
+        rewrittenRelationshipCharacters: ResetSuite.NoNames,
+      });
       assert.deepEqual(store.listTurns(campaign.id).items, []);
       assert.deepEqual(readScene(store, campaign.id), sceneBefore);
       assert.deepEqual(store.listSceneImages(campaign.id).items.map((item) => item.id), [image.id]);
@@ -425,10 +682,11 @@ describe('SqliteStore resetCampaignToTurnOne', () => {
         buildImportTurn(TurnRole.User),
         buildImportTurn(TurnRole.Assistant),
       ]);
-      assert.deepEqual(
-        store.resetCampaignToTurnOne(restorable.id),
-        { removedTurnCount: ResetSuite.RemovedPair, keptOpening: true },
-      );
+      assert.deepEqual(store.resetCampaignToTurnOne(restorable.id), {
+        removedTurnCount: ResetSuite.RemovedPair,
+        keptOpening: true,
+        rewrittenRelationshipCharacters: ResetSuite.NoNames,
+      });
       assert.equal(readScene(store, restorable.id).location, ResetSuite.ImportLocation);
 
       const stuck = store.createCampaign({ title: ResetSuite.SoloTitle });
@@ -437,9 +695,7 @@ describe('SqliteStore resetCampaignToTurnOne', () => {
         buildImportTurn(TurnRole.User),
       ]);
       store.createCampaignHook(stuck.id, { text: ResetSuite.LaterHookText, status: HookStatus.Active });
-      store.insertFindings(stuck.id, imported[ResetSuite.SecondIndex].id, [
-        { kind: FindingKind.Contradiction, summary: ResetSuite.FindingSummary },
-      ]);
+      addFinding(store, stuck.id, imported[ResetSuite.SecondIndex].id);
       const turnsBefore = store.listTurns(stuck.id).items;
       const hooksBefore = store.listCampaignHooks(stuck.id);
       const findingsBefore = store.listFindings(stuck.id).items;
@@ -495,6 +751,10 @@ describe('SqliteStore resetCampaignToTurnOne', () => {
         summary: ResetSuite.LateMilestone,
         turnSeq: ResetSuite.LateMilestoneSeq,
       });
+      store.worldState.upsertRelationship(
+        campaignId,
+        buildPair(frost, lize, { bond: ResetSuite.AuthoredBond, needsReview: true }),
+      );
 
       await delay(ResetSuite.PlayPauseMs);
       const { first } = playFenExchanges(store, fen);
@@ -532,13 +792,15 @@ describe('SqliteStore resetCampaignToTurnOne', () => {
         { character: frost, proposals: [buildRootProposal(rowan, ResetSuite.CreatedBond)] },
       ]);
 
-      store.resetCampaignToTurnOne(campaignId);
+      const result = store.resetCampaignToTurnOne(campaignId);
 
+      assert.deepEqual(result.rewrittenRelationshipCharacters, [ResetSuite.Lize.name]);
       assert.deepEqual(
         store.worldState.listItems(campaignId).items.map((item) => item.name),
         [ResetSuite.AuthoredItem],
       );
       const { relationships } = store.worldState.listRelationships(campaignId);
+      assert.equal(relationships[ResetSuite.None].roundCharacterId, null);
       assert.deepEqual(
         relationships.map((relationship) => [
           relationship.fromRef,
@@ -546,7 +808,10 @@ describe('SqliteStore resetCampaignToTurnOne', () => {
           relationship.bond,
           relationship.needsReview,
         ]),
-        [[lize.id, frost.id, ResetSuite.RewrittenBond, false]],
+        [
+          [lize.id, frost.id, ResetSuite.RewrittenBond, false],
+          [frost.id, lize.id, ResetSuite.AuthoredBond, false],
+        ],
       );
       assert.deepEqual(
         relationships[ResetSuite.None].facets.map((facet) => facet.text),
@@ -661,21 +926,9 @@ describe('SqliteStore resetCampaignToTurnOne', () => {
     try {
       const fen = createFenCampaign(store);
       const campaignId = fen.campaign.id;
-      const flashback = store.startFlashback({
-        campaignId,
-        mode: FlashbackMode.Told,
-        povCharacterId: fen.frost.id,
-        povName: fen.frost.name,
-        location: ResetSuite.FlashbackLocation,
-        castIds: [fen.frost.id],
-        initialNpcs: [{ name: ResetSuite.FlashbackWalkOn }],
-      });
-      const { sceneState } = flashback.campaign;
-      commitExchange(store, campaignId, fen.frost.id, { ...sceneState }, {
-        flashbackId: sceneState.flashback.id,
-        flashbackMode: sceneState.flashback.mode,
+      const sceneState = startToldFlashback(store, campaignId, fen.frost);
+      playFlashbackExchange(store, campaignId, fen.frost.id, sceneState, {
         hooksBefore: store.listCampaignHooks(campaignId),
-        encounterNpcsBefore: store.listAllEncounterNpcs(campaignId),
       });
 
       store.resetCampaignToTurnOne(campaignId);
@@ -699,26 +952,59 @@ describe('SqliteStore resetCampaignToTurnOne', () => {
         buildImportTurn(TurnRole.Assistant, { sceneStateAfter: campaign.sceneState }),
         buildImportTurn(TurnRole.User, { sceneStateBefore: campaign.sceneState }),
       ]);
-      const flashback = store.startFlashback({
-        campaignId: campaign.id,
-        mode: FlashbackMode.Told,
-        povCharacterId: frost.id,
-        povName: frost.name,
-        location: ResetSuite.FlashbackLocation,
-        castIds: [frost.id],
-        initialNpcs: [{ name: ResetSuite.FlashbackWalkOn }],
-      });
-      const { sceneState } = flashback.campaign;
-      commitExchange(store, campaign.id, frost.id, { ...sceneState }, {
-        flashbackId: sceneState.flashback.id,
-        flashbackMode: sceneState.flashback.mode,
-        encounterNpcsBefore: store.listAllEncounterNpcs(campaign.id),
-      });
+      const sceneState = startToldFlashback(store, campaign.id, frost);
+      playFlashbackExchange(store, campaign.id, frost.id, sceneState);
 
       store.resetCampaignToTurnOne(campaign.id);
 
       assert.deepEqual(listWalkOnNames(store, campaign.id), [ResetSuite.TollKeeper]);
       assert.equal(readScene(store, campaign.id).flashback, null);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('unwinds an open flashback when no removed turn carries a walk-on snapshot', () => {
+    const store = new SqliteStore(ResetSuite.MemoryDb);
+    try {
+      const campaign = store.createCampaign({ title: ResetSuite.PlainTitle });
+      const frost = store.createCharacter(campaign.id, { ...ResetSuite.Frost });
+      const sceneBefore = { ...campaign.sceneState, location: ResetSuite.ImportLocation };
+      store.importTurns(campaign.id, [
+        buildImportTurn(TurnRole.Assistant, { sceneStateAfter: campaign.sceneState }),
+        buildImportTurn(TurnRole.User, { sceneStateBefore: sceneBefore }),
+        buildImportTurn(TurnRole.Assistant, { sceneStateAfter: campaign.sceneState }),
+      ]);
+      store.createEncounterNpc(campaign.id, { name: ResetSuite.TollKeeper });
+      startToldFlashback(store, campaign.id, frost);
+
+      store.resetCampaignToTurnOne(campaign.id);
+
+      assert.equal(readScene(store, campaign.id).flashback, null);
+      assert.equal(readScene(store, campaign.id).location, ResetSuite.ImportLocation);
+      assert.deepEqual(listWalkOnNames(store, campaign.id), [ResetSuite.TollKeeper]);
+      assert.deepEqual(store.listTurns(campaign.id).items.map((turn) => turn.seq), [ResetSuite.FirstSeq]);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('unwinds an open flashback when there is nothing to remove', () => {
+    const store = new SqliteStore(ResetSuite.MemoryDb);
+    try {
+      const fen = createFenCampaign(store);
+      const campaignId = fen.campaign.id;
+      startToldFlashback(store, campaignId, fen.frost);
+
+      assert.deepEqual(store.resetCampaignToTurnOne(campaignId), ResetSuite.ResultNothing);
+      const sceneAfter = readScene(store, campaignId);
+      assert.equal(sceneAfter.flashback, null);
+      assert.equal(sceneAfter.location, fen.openingLocation);
+      assert.deepEqual(listWalkOnNames(store, campaignId), [ResetSuite.TollKeeper]);
+
+      assert.deepEqual(store.resetCampaignToTurnOne(campaignId), ResetSuite.ResultNothing);
+      assert.deepEqual(readScene(store, campaignId), sceneAfter);
+      assert.deepEqual(listWalkOnNames(store, campaignId), [ResetSuite.TollKeeper]);
     } finally {
       store.close();
     }
@@ -737,7 +1023,11 @@ describe('SqliteStore resetCampaignToTurnOne', () => {
 
       const result = store.resetCampaignToTurnOne(campaign.id);
 
-      assert.deepEqual(result, { removedTurnCount: ResetSuite.RemovedPair, keptOpening: true });
+      assert.deepEqual(result, {
+        removedTurnCount: ResetSuite.RemovedPair,
+        keptOpening: true,
+        rewrittenRelationshipCharacters: ResetSuite.NoNames,
+      });
       assert.deepEqual(store.listTurns(campaign.id).items.map((turn) => turn.seq), [ResetSuite.FirstSeq]);
       assert.equal(store.getScribeBook(campaign.id), null);
     } finally {
@@ -759,6 +1049,216 @@ describe('SqliteStore resetCampaignToTurnOne', () => {
       assert.deepEqual(store.resetCampaignToTurnOne(campaignId), ResetSuite.ResultNothing);
       assert.equal(store.resetCampaignToTurnOne(ResetSuite.UnknownId), null);
       assert.throws(() => store.resetCampaignToTurnOne(ResetSuite.EmptyId), RangeError);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('puts the operator\'s card entries back', () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), ResetSuite.TempPrefix));
+    tempDirs.push(tempDir);
+    const dbPath = path.join(tempDir, ResetSuite.DbName);
+    const store = new SqliteStore(dbPath);
+    try {
+      const fen = buildPlayedCampaign(store);
+      const campaignId = fen.campaign.id;
+      const lizeId = fen.lize.id;
+      const [want] = listCurrentOfKind(store, campaignId, lizeId, EntryKind.Want);
+      const [trait] = listCurrentOfKind(store, campaignId, lizeId, EntryKind.Trait);
+      runBrainRound(store, campaignId, [
+        {
+          character: fen.lize,
+          proposals: [
+            buildEntryProposal(ProposalAction.Replace, { entryId: want.id, text: ResetSuite.RoundWant }),
+            buildEntryProposal(ProposalAction.Retire, { entryId: trait.id }),
+            buildEntryProposal(ProposalAction.Add, { kind: EntryKind.Belief, text: ResetSuite.RoundBelief }),
+          ],
+        },
+      ]);
+      const [roundWant] = listCurrentOfKind(store, campaignId, lizeId, EntryKind.Want);
+      runBrainRound(store, campaignId, [
+        {
+          character: fen.lize,
+          proposals: [
+            buildEntryProposal(ProposalAction.Replace, { entryId: roundWant.id, text: ResetSuite.SecondRoundWant }),
+          ],
+        },
+      ]);
+
+      store.resetCampaignToTurnOne(campaignId);
+
+      assert.deepEqual(
+        store.listCardEntries(campaignId, lizeId).items.map((entry) => entry.text),
+        [ResetSuite.Want, ResetSuite.Trait],
+      );
+      assert.equal(store.listCardEntries(campaignId, lizeId, { state: EntryState.Retired }).total, ResetSuite.None);
+      const rawDb = new DatabaseSync(dbPath, { readOnly: true });
+      try {
+        const history = rawDb.prepare(ResetSuite.CountHistorySql)
+          .get(lizeId, EntryState.Replaced, EntryAuthor.Round);
+        assert.equal(Number(history.total), ResetSuite.None);
+      } finally {
+        rawDb.close();
+      }
+    } finally {
+      store.close();
+    }
+  });
+
+  it('empties a card field the brain filled', () => {
+    const store = new SqliteStore(ResetSuite.MemoryDb);
+    try {
+      const fen = createFenCampaign(store);
+      const campaignId = fen.campaign.id;
+      fillEyesByRound(store, fen);
+      assert.equal(store.getCharacter(campaignId, fen.lize.id).card.eyes, ResetSuite.FilledEyes);
+
+      store.resetCampaignToTurnOne(campaignId);
+
+      const { card } = store.getCharacter(campaignId, fen.lize.id);
+      assert.equal(card.eyes, ResetSuite.NoFieldText);
+      assert.equal(card.hair, ResetSuite.Lize.card.hair);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('keeps the operator\'s edit of a field the brain filled', () => {
+    const store = new SqliteStore(ResetSuite.MemoryDb);
+    try {
+      const fen = createFenCampaign(store);
+      const campaignId = fen.campaign.id;
+      fillEyesByRound(store, fen);
+      store.updateCharacter(campaignId, fen.lize.id, { card: { eyes: ResetSuite.OperatorEyes } });
+
+      store.resetCampaignToTurnOne(campaignId);
+
+      assert.equal(store.getCharacter(campaignId, fen.lize.id).card.eyes, ResetSuite.OperatorEyes);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('an operator\'s later edit wins over the entry a round replaced', () => {
+    assertEditedWantSurvivesResets(ResetSuite.OneReset);
+  });
+
+  it('a second reset does not bring back a superseded entry', () => {
+    assertEditedWantSurvivesResets(ResetSuite.TwoResets);
+  });
+
+  it('one status stays current', async () => {
+    const store = new SqliteStore(ResetSuite.MemoryDb);
+    try {
+      const fen = createFenCampaign(store);
+      const campaignId = fen.campaign.id;
+      await retireTwoStatuses(store, fen);
+
+      store.resetCampaignToTurnOne(campaignId);
+
+      assert.deepEqual(
+        listCurrentTextsOfKind(store, campaignId, fen.lize.id, EntryKind.Status),
+        [ResetSuite.SecondStatus],
+      );
+    } finally {
+      store.close();
+    }
+  });
+
+  it('a kept retirement does not outrank a later one', async () => {
+    const store = new SqliteStore(ResetSuite.MemoryDb);
+    try {
+      const fen = createFenCampaign(store);
+      const campaignId = fen.campaign.id;
+      const older = await retireTwoStatuses(store, fen, { readFromSeq: ResetSuite.LaterReadFromSeq });
+      await delay(ResetSuite.EntryPauseMs);
+      reportEditedOpening(store, fen);
+      const kept = store.keepCardEntry(campaignId, fen.lize.id, older.id);
+      const retired = store.listCardEntries(campaignId, fen.lize.id, { state: EntryState.Retired }).items;
+      const newer = retired.find((entry) => entry.text === ResetSuite.SecondStatus);
+      assert.ok(kept.updatedAt > newer.updatedAt);
+
+      store.resetCampaignToTurnOne(campaignId);
+
+      assert.deepEqual(
+        listCurrentTextsOfKind(store, campaignId, fen.lize.id, EntryKind.Status),
+        [ResetSuite.SecondStatus],
+      );
+    } finally {
+      store.close();
+    }
+  });
+
+  it('clears the review flag of an entry it restores', () => {
+    const store = new SqliteStore(ResetSuite.MemoryDb);
+    try {
+      const fen = createFenCampaign(store);
+      const campaignId = fen.campaign.id;
+      const [trait] = listCurrentOfKind(store, campaignId, fen.lize.id, EntryKind.Trait);
+      retireByRound(store, campaignId, fen.lize, trait.id);
+      reportEditedOpening(store, fen);
+      const [flagged] = store.listCardEntries(campaignId, fen.lize.id, { state: EntryState.Retired }).items;
+      assert.equal(flagged.needsReview, true);
+
+      store.resetCampaignToTurnOne(campaignId);
+
+      const [restored] = listCurrentOfKind(store, campaignId, fen.lize.id, EntryKind.Trait);
+      assert.equal(restored.id, trait.id);
+      assert.equal(restored.needsReview, false);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('an entry the operator retired by hand is not undone', () => {
+    const store = new SqliteStore(ResetSuite.MemoryDb);
+    try {
+      const fen = createFenCampaign(store);
+      const campaignId = fen.campaign.id;
+      const roundWant = replaceWantByRound(store, fen);
+      store.retireCardEntry(campaignId, fen.lize.id, roundWant.id);
+
+      store.resetCampaignToTurnOne(campaignId);
+
+      assert.deepEqual(listCurrentTextsOfKind(store, campaignId, fen.lize.id, EntryKind.Want), []);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('clears the brain', () => {
+    const store = new SqliteStore(ResetSuite.MemoryDb);
+    try {
+      const fen = buildPlayedCampaign(store);
+      const campaignId = fen.campaign.id;
+      runBrainRound(store, campaignId, [
+        {
+          character: fen.lize,
+          proposals: [
+            buildEntryProposal(ProposalAction.Add, { kind: EntryKind.Belief, text: ResetSuite.RoundBelief }),
+          ],
+          summary: {
+            fromSeq: ResetSuite.ReadFromSeq,
+            toSeq: ResetSuite.ReadSeq,
+            turnCount: ResetSuite.ReadTurns,
+            text: ResetSuite.SummaryText,
+          },
+        },
+      ], { accept: false });
+      store.createBrainRound(campaignId, {
+        model: ResetSuite.BrainModel,
+        toSeq: ResetSuite.ReadSeq,
+        characters: [{ characterId: fen.lize.id, fromSeq: ResetSuite.ReadFromSeq, draft: false }],
+      });
+      assert.equal(store.getBrainReadSeq(fen.lize.id), ResetSuite.ReadSeq);
+
+      store.resetCampaignToTurnOne(campaignId);
+
+      assert.equal(store.getLastBrainRound(campaignId), null);
+      assert.equal(store.listPendingBrainProposals(campaignId).total, ResetSuite.None);
+      assert.equal(store.listBrainSummaries(campaignId, fen.lize.id).total, ResetSuite.None);
+      assert.equal(store.getBrainReadSeq(fen.lize.id), ResetSuite.None);
+      assert.equal(store.getRunningBrainRound(campaignId), null);
     } finally {
       store.close();
     }

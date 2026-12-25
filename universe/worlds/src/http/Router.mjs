@@ -5,7 +5,6 @@ import { FlashbackDraft } from '../engine/FlashbackDraft.mjs';
 import { PlayerMessageReader } from '../engine/PlayerMessageReader.mjs';
 import { PlayerBeatKind } from '../engine/enums/PlayerBeatKind.mjs';
 import { TurnEngine } from '../engine/TurnEngine.mjs';
-import { CardFiling } from '../scribe/CardFiling.mjs';
 import { RelationshipRestructureService } from '../scribe/RelationshipRestructureService.mjs';
 import { ScribeAnalyzer } from '../scribe/ScribeAnalyzer.mjs';
 import { ScribeAnswer } from '../scribe/ScribeAnswer.mjs';
@@ -2327,25 +2326,9 @@ export class Router {
           const created = this.#store.createCampaignFromWizard(body);
           let characters = created.characters;
           if (created.campaign.campaignType === CampaignType.Ensemble && characters.length > Router.#Solo.Zero) {
-            characters = this.#store.runTransaction(() => {
-              const hasAppearanceToFile = created.characters.some(
-                (character) =>
-                  !character.archived &&
-                  CardFiling.changedFields(CharacterCard.empty(), character.card).length > Router.#Solo.Zero,
-              );
-              if (!hasAppearanceToFile && this.#store.getScribeBook(created.campaign.id) === null) {
-                return created.characters;
-              }
-              const withSubjects = created.characters.map((character) => {
-                if (character.archived && character.scribeSubjectId === null) {
-                  return character;
-                }
-                return this.#syncCharacterSubjectInBook(created.campaign.id, character);
-              });
-              return withSubjects.map((character) => {
-                return this.#syncCharacterInBook(created.campaign.id, character, CharacterCard.empty());
-              });
-            });
+            characters = this.#store.runTransaction(() =>
+              this.#scribeService.openCampaignBook(created.campaign.id, created.characters),
+            );
           }
           const payload = {
             ...created,
@@ -2644,7 +2627,7 @@ export class Router {
                   }
                   this.#store.updateCampaign(campaignId, { playerCharacterId: character.id });
                 }
-                character = this.#syncCharacterInBook(campaignId, character, CharacterCard.empty());
+                character = this.#scribeService.syncCharacterInBook(campaignId, character, CharacterCard.empty());
                 character = this.#ensureKnowerSubjectIfNeeded(campaignId, character, affectedSubjects);
                 this.#resyncHiddenFeatureSubjects(campaignId, affectedSubjects);
                 return { ...character, bookHints: this.#bookHints(campaignId, character) };
@@ -3263,7 +3246,7 @@ export class Router {
                     }
                   }
                 }
-                character = this.#syncCharacterInBook(campaignId, character, freshExisting.card);
+                character = this.#scribeService.syncCharacterInBook(campaignId, character, freshExisting.card);
                 character = this.#ensureKnowerSubjectIfNeeded(campaignId, character, affectedSubjects);
                 this.#resyncHiddenFeatureSubjects(campaignId, affectedSubjects);
                 return { ...character, bookHints: this.#bookHints(campaignId, character) };
@@ -7835,7 +7818,7 @@ export class Router {
         (snapshot) => snapshot.beforeCard.hiddenFeatures.trim().length > Router.#Solo.Zero,
       )
     ) {
-      return this.#syncCharacterSubjectInBook(campaignId, character);
+      return this.#scribeService.syncCharacterSubjectInBook(campaignId, character);
     }
     return character;
   }
@@ -7850,95 +7833,9 @@ export class Router {
     for (const snapshot of subjectSnapshots) {
       const updatedSubject = this.#store.getCharacter(campaignId, snapshot.id);
       if (updatedSubject !== null) {
-        this.#syncCharacterInBook(campaignId, updatedSubject, snapshot.beforeCard);
+        this.#scribeService.syncCharacterInBook(campaignId, updatedSubject, snapshot.beforeCard);
       }
     }
-  }
-
-  /**
-   * @param {string} campaignId
-   * @param {object} character
-   * @returns {object}
-   * @throws {Error}
-   */
-  #syncCharacterSubjectInBook(campaignId, character) {
-    const loaded = this.#scribeService.loadState(campaignId);
-    const excludeSubjectIds = new Set();
-    for (const otherCharacter of this.#scribeService.listAllCharacters(campaignId)) {
-      if (
-        otherCharacter.id !== character.id &&
-        typeof otherCharacter.scribeSubjectId === SqliteStore.Settings.StringType &&
-        otherCharacter.scribeSubjectId.trim().length > Router.#Solo.Zero
-      ) {
-        const trimmedId = otherCharacter.scribeSubjectId.trim();
-        excludeSubjectIds.add(trimmedId);
-        excludeSubjectIds.add(ScribeKnowledge.survivor(loaded.state, trimmedId));
-      }
-    }
-    const synced = ScribeLogCore.syncCharacterSubject(loaded.log, loaded.state, {
-      subjectId: character.scribeSubjectId,
-      name: character.name,
-      aliases: character.aliases,
-      kind: ScribeCategory.SubjectKinds.Character,
-      excludeSubjectIds,
-    });
-    if (synced.changed) {
-      this.#store.saveScribeBook(campaignId, {
-        bookJson: JSON.stringify(loaded.log),
-        lastTurnSeq: loaded.lastTurnSeq,
-        dirty: loaded.dirty,
-      });
-    }
-    if (character.scribeSubjectId !== synced.subjectId) {
-      const updated = this.#store.updateCharacter(campaignId, character.id, {
-        scribeSubjectId: synced.subjectId,
-      });
-      if (updated !== null) {
-        return updated;
-      }
-    }
-    return character;
-  }
-
-  /**
-   * @param {string} campaignId
-   * @param {object} character
-   * @param {CharacterCard} before
-   * @returns {object}
-   * @throws {Error}
-   */
-  #syncCharacterInBook(campaignId, character, before) {
-    const bookRow = this.#store.getScribeBook(campaignId);
-    const baseline = character.scribeSubjectId === null ? CharacterCard.empty() : before;
-    const appearanceChanged = CardFiling.changedFields(baseline, character.card).length > Router.#Solo.Zero;
-    if (bookRow === null && !appearanceChanged) {
-      return character;
-    }
-    if (character.archived && character.scribeSubjectId === null) {
-      return character;
-    }
-    const synchronized = this.#syncCharacterSubjectInBook(campaignId, character);
-    if (!appearanceChanged) {
-      return synchronized;
-    }
-    if (
-      synchronized.card.hiddenFeatures.trim().length > Router.#Solo.Zero &&
-      synchronized.card.hiddenFeaturesKnownBy.length > Router.#Solo.Zero
-    ) {
-      for (const knowerId of synchronized.card.hiddenFeaturesKnownBy) {
-        const knower = this.#store.getCharacter(campaignId, knowerId);
-        if (knower !== null && !knower.archived && knower.scribeSubjectId === null) {
-          this.#syncCharacterSubjectInBook(campaignId, knower);
-        }
-      }
-    }
-    const filedCard = this.#scribeService.fileCardAppearance({
-      campaignId,
-      subjectId: synchronized.scribeSubjectId,
-      before: baseline,
-      after: synchronized.card,
-    });
-    return this.#store.setCardFiledFactIds(campaignId, synchronized.id, filedCard.filedFactIds);
   }
 
   /**

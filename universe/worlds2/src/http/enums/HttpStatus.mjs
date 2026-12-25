@@ -1,9 +1,12 @@
 export const HttpStatus = Object.freeze({
+  Ok: 200,
+  NotModified: 304,
   BadRequest: 400,
   NotFound: 404,
   Conflict: 409,
   PayloadTooLarge: 413,
   ServerError: 500,
+  ServiceUnavailable: 503,
 
   /**
    * @param {number} value
@@ -12,6 +15,12 @@ export const HttpStatus = Object.freeze({
    */
   label(value) {
     switch (value) {
+      case HttpStatus.Ok: {
+        return 'OK';
+      }
+      case HttpStatus.NotModified: {
+        return 'Not Modified';
+      }
       case HttpStatus.BadRequest: {
         return 'Bad Request';
       }
@@ -26,6 +35,9 @@ export const HttpStatus = Object.freeze({
       }
       case HttpStatus.ServerError: {
         return 'Internal Server Error';
+      }
+      case HttpStatus.ServiceUnavailable: {
+        return 'Service Unavailable';
       }
       default: {
         throw new RangeError(`Unknown HttpStatus: ${String(value)}`);

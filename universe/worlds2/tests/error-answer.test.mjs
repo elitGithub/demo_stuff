@@ -8,6 +8,7 @@ import { ErrorAnswer } from '../src/http/ErrorAnswer.mjs';
 import { SecretRedactor } from '../src/http/SecretRedactor.mjs';
 import { Security } from '../src/http/Security.mjs';
 import { AbortError } from '../src/store/AbortError.mjs';
+import { OptionsContract } from './support/OptionsContract.mjs';
 
 const ERROR_ANSWER_SUITE = Object.freeze({
   TempPrefix: 'worlds-error-answer-test-',
@@ -41,8 +42,7 @@ const ERROR_ANSWER_SUITE = Object.freeze({
   ServerError: 500,
   Zero: 0,
   One: 1,
-  NonObjects: Object.freeze([null, undefined, 'bad', 123, []]),
-  UnknownOption: Object.freeze({ unknown: true }),
+  RedactorOptions: Object.freeze({ config: Object.freeze({}) }),
 });
 
 /**
@@ -328,13 +328,14 @@ describe('ErrorAnswer.writeRaw', () => {
 });
 
 describe('constructors', () => {
-  it('reject non-objects and unknown keys with TypeError', () => {
-    const suite = ERROR_ANSWER_SUITE;
-    for (const badOptions of suite.NonObjects) {
-      assert.throws(() => new SecretRedactor(badOptions), TypeError);
-      assert.throws(() => new ErrorAnswer(badOptions), TypeError);
-    }
-    assert.throws(() => new SecretRedactor(suite.UnknownOption), TypeError);
-    assert.throws(() => new ErrorAnswer(suite.UnknownOption), TypeError);
+  it('reject non-objects and unknown keys with TypeError', (testContext) => {
+    OptionsContract.assertRejectsBadOptions(
+      (options) => new SecretRedactor(options),
+      ERROR_ANSWER_SUITE.RedactorOptions,
+    );
+    OptionsContract.assertRejectsBadOptions(
+      (options) => new ErrorAnswer(options),
+      { serverLog: createServerLog().serverLog, redactor: createRedactor(testContext) },
+    );
   });
 });

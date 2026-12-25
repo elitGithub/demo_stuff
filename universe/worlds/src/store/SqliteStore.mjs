@@ -1059,7 +1059,7 @@ export class SqliteStore {
       NoSceneState: 'This campaign cannot be reset: no stored scene state from before play began.',
     }),
     ResetSql: Object.freeze({
-      SelectCampaign: 'SELECT id FROM campaigns WHERE id = ?',
+      SelectCampaign: 'SELECT id, scene_state_json FROM campaigns WHERE id = ?',
       SelectFirstTurn: 'SELECT seq, role, scene_state_after_json FROM turns WHERE campaign_id = ? ORDER BY seq ASC LIMIT 1',
       SelectRemovedTurns: 'SELECT * FROM turns WHERE campaign_id = ? AND seq > ? ORDER BY seq ASC',
       DeleteRemovedTurns: 'DELETE FROM turns WHERE campaign_id = ? AND seq > ?',
@@ -1067,7 +1067,33 @@ export class SqliteStore {
         SET status = ?, consequence = '', started_turn_seq = NULL, resolved_turn_seq = NULL, updated_at = ?
         WHERE campaign_id = ?`,
       UpdateCampaign: 'UPDATE campaigns SET scene_state_json = COALESCE(?, scene_state_json), updated_at = ? WHERE id = ?',
+      SelectRewrittenRelationshipCharacters: `SELECT DISTINCT characters.name AS characterName
+        FROM brain_round_characters
+        JOIN characters ON characters.id = brain_round_characters.character_id
+        WHERE brain_round_characters.id IN (
+          SELECT round_character_id FROM character_relationships WHERE campaign_id = ?
+          UNION
+          SELECT round_character_id FROM relationship_facets WHERE campaign_id = ?
+        )
+        ORDER BY characters.name ASC`,
+      SelectAcceptedFieldProposals: `SELECT character_id, field, text FROM brain_proposals
+        WHERE campaign_id = ? AND state = ? AND action = ?
+        ORDER BY created_at ASC, id ASC`,
+      SelectEntries: 'SELECT * FROM card_entries WHERE campaign_id = ? ORDER BY updated_at DESC, created_at DESC, id DESC',
+      SelectEntryStopTimes: `SELECT entry_id, MAX(decided_at) AS stopped_at FROM brain_proposals
+        WHERE campaign_id = ? AND state = ? AND action IN (?, ?) AND entry_id IS NOT NULL
+        GROUP BY entry_id`,
+      RestoreEntry: `UPDATE card_entries SET state = ?, retired_by_round_character_id = NULL, updated_at = ?
+        WHERE campaign_id = ? AND id = ?`,
+      DeleteRoundEntries: 'DELETE FROM card_entries WHERE campaign_id = ? AND author = ?',
+      ClearEntryReview: 'UPDATE card_entries SET needs_review = 0 WHERE campaign_id = ? AND needs_review = 1',
+      DeleteProposals: 'DELETE FROM brain_proposals WHERE campaign_id = ?',
+      DeleteReads: 'DELETE FROM brain_reads WHERE campaign_id = ?',
+      DeleteSummaries: 'DELETE FROM brain_summaries WHERE campaign_id = ?',
+      DeleteRounds: 'DELETE FROM brain_rounds WHERE campaign_id = ?',
+      DeleteFindings: 'DELETE FROM findings WHERE campaign_id = ?',
     }),
+    UpdateCharacterCardSql: 'UPDATE characters SET card_json = ?, updated_at = ? WHERE campaign_id = ? AND id = ?',
     UpsertScribeBookWithPassSceneSql: `INSERT INTO scribe_books (
       campaign_id, book_json, last_turn_seq, last_book_pass_scene, dirty, updated_at
     ) VALUES (?, ?, ?, ?, ?, ?)
@@ -4323,9 +4349,7 @@ export class SqliteStore {
         ...this.#mapCharacter(existingRow).card.toObject(),
         filedFactIds,
       });
-      this.#db.prepare(
-        'UPDATE characters SET card_json = ?, updated_at = ? WHERE campaign_id = ? AND id = ?',
-      ).run(this.#serializeCardForStore(card), new Date().toISOString(), campaignId, characterId);
+      this.#writeCharacterCard(campaignId, characterId, card, new Date().toISOString());
       this.#bumpChangeSeq();
       const updatedRow = this.#db.prepare(
         `${SqliteStore.Settings.CharacterSelectFromSql} WHERE c.campaign_id = ? AND c.id = ?`,
@@ -6495,17 +6519,19 @@ export class SqliteStore {
 
   /**
    * @param {string} campaignId
-   * @returns {{removedTurnCount: number, keptOpening: boolean} | null}
-   * @throws {TypeError | RangeError | SyntaxError | ConflictError}
+   * @returns {{removedTurnCount: number, keptOpening: boolean, rewrittenRelationshipCharacters: string[]} | null}
+   * @throws {TypeError | RangeError | SyntaxError | ConflictError | Error}
    */
   resetCampaignToTurnOne(campaignId) {
     const settings = SqliteStore.Settings;
     const sql = settings.ResetSql;
     this.#validateNonEmptyString(campaignId, settings.CampaignIdField);
     return this.#runTransaction(() => {
-      if (this.#db.prepare(sql.SelectCampaign).get(campaignId) === undefined) {
+      const campaignRow = this.#db.prepare(sql.SelectCampaign).get(campaignId);
+      if (campaignRow === undefined) {
         return null;
       }
+      const currentFlashback = this.#parseSceneState(campaignRow.scene_state_json).flashback;
       const firstRow = this.#db.prepare(sql.SelectFirstTurn).get(campaignId);
       const keptSeq = firstRow !== undefined && firstRow.role === TurnRole.Assistant
         ? Number(firstRow.seq)
@@ -6526,26 +6552,30 @@ export class SqliteStore {
         restoredScene = sourceFlashback === null
           ? sourceScene
           : this.#buildPresentSceneFromFlashback(sourceFlashback);
+      } else if (currentFlashback !== null) {
+        restoredScene = this.#buildPresentSceneFromFlashback(currentFlashback);
       }
 
       const now = new Date().toISOString();
       const walkOnRow = removedRows.find((row) => row.encounter_npcs_before_json !== null);
-      let npcRows = null;
-      if (sourceFlashback !== null) {
-        npcRows = sourceFlashback.suspendedEncounterNpcs;
-      } else if (walkOnRow !== undefined) {
-        const playedFlashback = walkOnRow.scene_state_before_json === null
-          ? null
-          : this.#parseSceneState(walkOnRow.scene_state_before_json).flashback;
-        npcRows = playedFlashback !== null
-          ? playedFlashback.suspendedEncounterNpcs
-          : JSON.parse(walkOnRow.encounter_npcs_before_json);
+      let setAsideFlashback = sourceFlashback;
+      let snapshotRows = null;
+      if (sourceFlashback === null) {
+        if (walkOnRow === undefined) {
+          setAsideFlashback = currentFlashback;
+        } else {
+          setAsideFlashback = walkOnRow === removedRows[settings.Zero] || walkOnRow.scene_state_before_json === null
+            ? null
+            : this.#parseSceneState(walkOnRow.scene_state_before_json).flashback;
+          snapshotRows = setAsideFlashback === null ? JSON.parse(walkOnRow.encounter_npcs_before_json) : null;
+        }
       }
+      const npcRows = setAsideFlashback === null ? snapshotRows : setAsideFlashback.suspendedEncounterNpcs;
       if (npcRows !== null) {
-        this.#replaceEncounterNpcsInTx(
-          campaignId,
-          this.#validateEncounterNpcRows(npcRows, settings.EncounterNpcFieldNames.EncounterNpcsBefore),
-        );
+        const npcField = setAsideFlashback === null
+          ? settings.EncounterNpcFieldNames.EncounterNpcsBefore
+          : settings.FlashbackFields.SuspendedEncounterNpcs;
+        this.#replaceEncounterNpcsInTx(campaignId, this.#validateEncounterNpcRows(npcRows, npcField));
       }
 
       this.#db.prepare(sql.ResetHooks).run(HookStatus.Unused, now, campaignId);
@@ -6555,6 +6585,9 @@ export class SqliteStore {
         this.#worldState.removePlayMadeRows(campaignId, keptSeq, playedRow.created_at);
       }
       this.#worldState.clearTurnSnapshots(campaignId);
+      const rewrittenRelationshipCharacters = this.#db.prepare(sql.SelectRewrittenRelationshipCharacters)
+        .all(campaignId, campaignId)
+        .map((row) => row.characterName);
 
       for (const row of removedRows) {
         if (row.role === TurnRole.Assistant) {
@@ -6562,6 +6595,76 @@ export class SqliteStore {
         }
       }
       this.#db.prepare(sql.DeleteRemovedTurns).run(campaignId, keptSeq);
+
+      const fieldProposalRows = this.#db.prepare(sql.SelectAcceptedFieldProposals)
+        .all(campaignId, ProposalState.Accepted, ProposalAction.Field);
+      for (const proposalRow of fieldProposalRows) {
+        const character = this.getCharacter(campaignId, proposalRow.character_id);
+        if (character.card[proposalRow.field] === proposalRow.text) {
+          const card = CharacterCard.fromObject({
+            ...character.card.toObject(),
+            [proposalRow.field]: settings.EmptyText,
+          });
+          this.#writeCharacterCard(campaignId, proposalRow.character_id, card, now);
+        }
+      }
+
+      const entryRows = this.#db.prepare(sql.SelectEntries).all(campaignId);
+      const successorsById = new Map();
+      for (const entryRow of entryRows) {
+        if (entryRow.replaces_entry_id !== null) {
+          const successors = successorsById.get(entryRow.replaces_entry_id) ?? [];
+          successors.push(entryRow);
+          successorsById.set(entryRow.replaces_entry_id, successors);
+        }
+      }
+      const stopTimes = new Map(this.#db.prepare(sql.SelectEntryStopTimes)
+        .all(campaignId, ProposalState.Accepted, ProposalAction.Retire, ProposalAction.Replace)
+        .map((row) => [row.entry_id, row.stopped_at]));
+      const candidates = entryRows.toSorted((left, right) => (stopTimes.get(right.id) ?? right.updated_at)
+        .localeCompare(stopTimes.get(left.id) ?? left.updated_at));
+      const restoreEntry = this.#db.prepare(sql.RestoreEntry);
+      for (const candidate of candidates) {
+        if (candidate.author !== EntryAuthor.Operator) {
+          continue;
+        }
+        const retiredByRound = candidate.state === EntryState.Retired
+          && candidate.retired_by_round_character_id !== null;
+        let replacedByRounds = candidate.state === EntryState.Replaced && successorsById.has(candidate.id);
+        if (replacedByRounds) {
+          const reached = [...successorsById.get(candidate.id)];
+          for (const successor of reached) {
+            const retiredByHand = successor.state === EntryState.Retired
+              && successor.retired_by_round_character_id === null;
+            if (successor.author !== EntryAuthor.Round || retiredByHand) {
+              replacedByRounds = false;
+              break;
+            }
+            reached.push(...(successorsById.get(successor.id) ?? []));
+          }
+        }
+        if (!retiredByRound && !replacedByRounds) {
+          continue;
+        }
+        const slotTaken = CardEntryRules.Settings.SingleSlotKinds.includes(candidate.kind)
+          && entryRows.some((entryRow) => entryRow.character_id === candidate.character_id
+            && entryRow.kind === candidate.kind
+            && entryRow.author === EntryAuthor.Operator
+            && entryRow.state === EntryState.Current);
+        if (!slotTaken) {
+          restoreEntry.run(EntryState.Current, now, campaignId, candidate.id);
+          candidate.state = EntryState.Current;
+        }
+      }
+      this.#db.prepare(sql.DeleteRoundEntries).run(campaignId, EntryAuthor.Round);
+      this.#db.prepare(sql.ClearEntryReview).run(campaignId);
+
+      this.#db.prepare(sql.DeleteProposals).run(campaignId);
+      this.#db.prepare(sql.DeleteReads).run(campaignId);
+      this.#db.prepare(sql.DeleteSummaries).run(campaignId);
+      this.#db.prepare(sql.DeleteRounds).run(campaignId);
+      this.#db.prepare(sql.DeleteFindings).run(campaignId);
+
       if (removedRows.length > settings.Zero) {
         this.#clampCampaignWorldStateLastTurnSeq(campaignId, settings.Zero, now);
       }
@@ -6571,7 +6674,7 @@ export class SqliteStore {
         campaignId,
       );
       this.#bumpChangeSeq();
-      return { removedTurnCount: removedRows.length, keptOpening };
+      return { removedTurnCount: removedRows.length, keptOpening, rewrittenRelationshipCharacters };
     });
   }
 
@@ -10565,6 +10668,23 @@ export class SqliteStore {
 
   /**
    * @param {string} campaignId
+   * @param {string} characterId
+   * @param {CharacterCard} card
+   * @param {string} now
+   * @returns {void}
+   * @throws {Error}
+   */
+  #writeCharacterCard(campaignId, characterId, card, now) {
+    this.#db.prepare(SqliteStore.Settings.UpdateCharacterCardSql).run(
+      this.#serializeCardForStore(card),
+      now,
+      campaignId,
+      characterId,
+    );
+  }
+
+  /**
+   * @param {string} campaignId
    * @param {ReadonlyArray<string>} characterIds
    * @returns {void}
    * @throws {RangeError}
@@ -11570,9 +11690,7 @@ export class SqliteStore {
     } else if (row.action === ProposalAction.Field) {
       this.#validateNonEmptyString(text, 'text');
       const card = CharacterCard.fromObject({ ...character.card.toObject(), [row.field]: text });
-      this.#db.prepare(
-        'UPDATE characters SET card_json = ?, updated_at = ? WHERE campaign_id = ? AND id = ?',
-      ).run(this.#serializeCardForStore(card), now, row.campaign_id, row.character_id);
+      this.#writeCharacterCard(row.campaign_id, row.character_id, card, now);
     } else {
       if (row.action === ProposalAction.Replace) {
         const cleanText = CardEntryRules.checkText(text);

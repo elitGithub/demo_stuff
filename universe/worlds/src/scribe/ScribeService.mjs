@@ -1075,6 +1075,118 @@ export class ScribeService {
 
   /**
    * @param {string} campaignId
+   * @param {object} character
+   * @returns {object}
+   * @throws {Error}
+   */
+  syncCharacterSubjectInBook(campaignId, character) {
+    const loaded = this.loadState(campaignId);
+    const excludeSubjectIds = new Set();
+    for (const otherCharacter of this.listAllCharacters(campaignId)) {
+      if (
+        otherCharacter.id !== character.id &&
+        typeof otherCharacter.scribeSubjectId === ScribeService.#Defaults.StringType &&
+        otherCharacter.scribeSubjectId.trim().length > ScribeService.#Defaults.Zero
+      ) {
+        const trimmedId = otherCharacter.scribeSubjectId.trim();
+        excludeSubjectIds.add(trimmedId);
+        excludeSubjectIds.add(ScribeKnowledge.survivor(loaded.state, trimmedId));
+      }
+    }
+    const synced = ScribeLogCore.syncCharacterSubject(loaded.log, loaded.state, {
+      subjectId: character.scribeSubjectId,
+      name: character.name,
+      aliases: character.aliases,
+      kind: ScribeCategory.SubjectKinds.Character,
+      excludeSubjectIds,
+    });
+    if (synced.changed) {
+      this.#store.saveScribeBook(campaignId, {
+        bookJson: JSON.stringify(loaded.log),
+        lastTurnSeq: loaded.lastTurnSeq,
+        dirty: loaded.dirty,
+      });
+    }
+    if (character.scribeSubjectId !== synced.subjectId) {
+      const updated = this.#store.updateCharacter(campaignId, character.id, {
+        scribeSubjectId: synced.subjectId,
+      });
+      if (updated !== null) {
+        return updated;
+      }
+    }
+    return character;
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {object} character
+   * @param {CharacterCard} before
+   * @returns {object}
+   * @throws {Error}
+   */
+  syncCharacterInBook(campaignId, character, before) {
+    const bookRow = this.#store.getScribeBook(campaignId);
+    const baseline = character.scribeSubjectId === null ? CharacterCard.empty() : before;
+    const appearanceChanged = CardFiling.changedFields(baseline, character.card).length > ScribeService.#Defaults.Zero;
+    if (bookRow === null && !appearanceChanged) {
+      return character;
+    }
+    if (character.archived && character.scribeSubjectId === null) {
+      return character;
+    }
+    const synchronized = this.syncCharacterSubjectInBook(campaignId, character);
+    if (!appearanceChanged) {
+      return synchronized;
+    }
+    if (
+      synchronized.card.hiddenFeatures.trim().length > ScribeService.#Defaults.Zero &&
+      synchronized.card.hiddenFeaturesKnownBy.length > ScribeService.#Defaults.Zero
+    ) {
+      for (const knowerId of synchronized.card.hiddenFeaturesKnownBy) {
+        const knower = this.#store.getCharacter(campaignId, knowerId);
+        if (knower !== null && !knower.archived && knower.scribeSubjectId === null) {
+          this.syncCharacterSubjectInBook(campaignId, knower);
+        }
+      }
+    }
+    const filedCard = this.fileCardAppearance({
+      campaignId,
+      subjectId: synchronized.scribeSubjectId,
+      before: baseline,
+      after: synchronized.card,
+    });
+    return this.#store.setCardFiledFactIds(campaignId, synchronized.id, filedCard.filedFactIds);
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {ReadonlyArray<object>} characters
+   * @returns {Array<object>}
+   * @throws {Error}
+   */
+  openCampaignBook(campaignId, characters) {
+    const hasAppearanceToFile = characters.some(
+      (character) =>
+        !character.archived &&
+        CardFiling.changedFields(CharacterCard.empty(), character.card).length > ScribeService.#Defaults.Zero,
+    );
+    if (!hasAppearanceToFile && this.#store.getScribeBook(campaignId) === null) {
+      return characters;
+    }
+    const withSubjects = characters.map((character) => {
+      if (character.archived && character.scribeSubjectId === null) {
+        return character;
+      }
+      return this.syncCharacterSubjectInBook(campaignId, character);
+    });
+    return withSubjects.map((character) => {
+      return this.syncCharacterInBook(campaignId, character, CharacterCard.empty());
+    });
+  }
+
+  /**
+   * @param {string} campaignId
    * @param {string} flashbackId
    * @returns {number}
    * @throws {RangeError | Error}

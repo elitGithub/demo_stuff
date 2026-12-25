@@ -5,15 +5,10 @@ import { pathToFileURL } from 'node:url';
 import { WorldsConfig } from '../config.mjs';
 import { OpenRouterClient } from '../openrouter/OpenRouterClient.mjs';
 import { ReplyLog } from '../openrouter/ReplyLog.mjs';
-import { CardFiling } from '../scribe/CardFiling.mjs';
 import { ScribeAnswer } from '../scribe/ScribeAnswer.mjs';
-import { ScribeCategory } from '../scribe/ScribeCategory.mjs';
-import { ScribeKnowledge } from '../scribe/ScribeKnowledge.mjs';
 import { ScribeLogCore } from '../scribe/ScribeLogCore.mjs';
-import { ScribeReplay } from '../scribe/ScribeReplay.mjs';
 import { ScribeService } from '../scribe/ScribeService.mjs';
 import { ScribeText } from '../scribe/ScribeText.mjs';
-import { CharacterCard } from '../store/CharacterCard.mjs';
 import { SqliteStore } from '../store/SqliteStore.mjs';
 import { CampaignType } from '../store/enums/CampaignType.mjs';
 import { SpeakerType } from '../store/enums/SpeakerType.mjs';
@@ -653,56 +648,12 @@ export class ZetaPlotImporter {
           : [];
 
         if (campaignType === CampaignType.Ensemble) {
-          const log = ScribeLogCore.create();
-          let state = ScribeReplay.run(log, []);
-          for (const character of created.characters) {
-            const excludeSubjectIds = new Set();
-            for (const otherCharacter of created.characters) {
-              if (
-                otherCharacter.id !== character.id
-                && typeof otherCharacter.scribeSubjectId === 'string'
-                && otherCharacter.scribeSubjectId.trim().length > 0
-              ) {
-                const trimmedSubjectId = otherCharacter.scribeSubjectId.trim();
-                excludeSubjectIds.add(trimmedSubjectId);
-                excludeSubjectIds.add(ScribeKnowledge.survivor(state, trimmedSubjectId));
-              }
-            }
-            const synced = ScribeLogCore.syncCharacterSubject(log, state, {
-              subjectId: character.scribeSubjectId,
-              name: character.name,
-              aliases: character.aliases,
-              kind: ScribeCategory.SubjectKinds.Character,
-              excludeSubjectIds,
-            });
-            if (synced.changed) {
-              state = ScribeReplay.run(log, []);
-            }
-            character.scribeSubjectId = synced.subjectId;
-            store.updateCharacter(created.campaign.id, character.id, {
-              scribeSubjectId: synced.subjectId,
-            });
-          }
-
           store.saveScribeBook(created.campaign.id, {
-            bookJson: JSON.stringify(log),
+            bookJson: JSON.stringify(ScribeLogCore.create()),
             lastTurnSeq: settings.InitialScribeLastTurnSeq,
             dirty: insertedTurns.length > 0,
           });
-
-          const scribeService = new ScribeService({ store });
-          const emptyCard = CharacterCard.empty();
-          for (const character of created.characters) {
-            if (CardFiling.changedFields(emptyCard, character.card).length > 0) {
-              const filed = scribeService.fileCardAppearance({
-                campaignId: created.campaign.id,
-                subjectId: character.scribeSubjectId,
-                before: emptyCard,
-                after: character.card,
-              });
-              store.setCardFiledFactIds(created.campaign.id, character.id, filed.filedFactIds);
-            }
-          }
+          new ScribeService({ store }).openCampaignBook(created.campaign.id, created.characters);
         }
 
         for (const spendDto of bufferedSpends) {

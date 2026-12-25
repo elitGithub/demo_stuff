@@ -578,3 +578,29 @@ Separate observation log for defects, model quirks, and continuity leaks spotted
 - **Source:** `campaign_hooks` of *Finally Unsealed* (`6cc6fbfa`), read 2026-12-23 at `#393`, day 5, scene 39.
 - **What the data shows:** ten hooks. Three are `active` (`H1` since `#13`, `H3` since `#27`, `H5` since `#182`); none is resolved and none has a consequence recorded; seven were never started, among them `H2` (the Mirelen charter "approaches final auction"), `H6` ("General Henrik Stannard masses Aldermere regiments along the eastern border") and `H9` (Solene's expeditions). Each hook is one sentence, unchanged since the campaign was made; a hook has a status and no stage, date or next step.
 - **How a hook moves today (read from `docs/superpowers/specs/2026-12-10-stage-5-hooks-world-lorebook-design.md` and the Director's prompt):** only the Director moves one, inside a scene turn, with `<hook_start>` and `<hook_resolve>`; an ignored hook gets "one natural off-screen consequence" at the Director's discretion. The Director holds the whole secret premise for this. The one stage that runs between scenes is the cast's `brain_round` (`src/brain/BrainRoundService.mjs`, `runForScene`), which covers the main cast's beliefs and wants, not the world.
+
+### GF-49 — A cast member the player describes by her looks comes in as a nameless walk-on
+- **Status:** Open; cause found 2026-12-25, fix proposed to the operator the same day (not ruled).
+- **Hits:** 1
+- **Operator (2026-12-25):** "I also noticed a bug in echoes. the 'hearth woman' is supposed to be a character but the AI didn't switch her."
+- **Source:** *Echoes of Eldoria* (`4782dac5`) `#16`/`#17`, read 2026-12-25 from the database and the reply log with the operator's leave. The player wrote "I notice a woman, with collar-length dark ash-blonde hair, sitting by the hearth"; Seraphina Valecrest's card reads "Collar-length dark ash-blonde hair, cut short the day she deserted".
+- **What happened:** the Director ran twice. First plan: it took the woman for Aria Luminelle (`<npc_return handle="aria-luminelle"/>`, a direction to her, and Bram naming her "Lina Mercer"). The scene gate rejected both (`worlds.log` 15:30:12: `unprompted_cast_arrival`, `absent_direction`). On the replan (`director_gate_replan`) it added a walk-on `hearth-woman` carrying the player's description, and the Narrator voiced her.
+- **Cause 1, read in the Director's request:** an absent cast member is listed as `slug | name | aliases | tier | isPlayer | presence | summary`, the summary being role and history cut short; no looks. "ash-blonde" appears in that request only in the player's own line. The Director had nothing to match the description against.
+- **Cause 2, read in the code:** `SceneRoster.#isCastArrivalAllowed` (`src/engine/SceneRoster.mjs:375-417`) lets an absent cast member arrive only on an accepted encounter, an encounter turn, a scene change, an out-of-character note, or when the player's text holds her name, slug or an alias word. A description by looks is none of these, so Seraphina would have been refused as well.
+- **Way round it today:** regenerate with a note naming her, or name her in the next line.
+- **Proposed:** the Director's list carries the visible looks of cast who are not in the scene; when the player's line describes a person who fits one cast member, the Director brings her in and quotes the player's describing words; the gate admits her when the quote is in the player's line.
+
+### GF-50 — The writer retells the player's own turn
+- **Status:** Open; goes to the turn brief (`RP #42`, scene styles), proposed 2026-12-25.
+- **Hits:** 2 campaigns
+- **Source:** `docs/RP-TUNING-LEDGER.md`, "RP #42 Playtest Log", batches 1 and 2 (2026-12-25).
+- **What the data shows:** *Everyday Ecstasy* `#23` re-narrates all 665 characters of the player's `#22` before adding one new thing; `#11`, `#17`, `#19`, `#25`, `#27`, `#29` open by restating the player's last action; *Echoes of Eldoria* `#17` gives back the player's "She seems surprised" as narration. The Narrator's rule 4 already says "Never repeat or summarize what the player just wrote"; the Director's `Intent` line, placed last in the prompt, restates the player's move each turn (for `#11`: "Mrs. Williams savors Frost's finish and parting spank ... before strolling unbothered into her house").
+
+### GF-51 — A prose sample leaks its props into the scene
+- **Status:** Open; goes to scene styles.
+- **Hits:** 1 campaign, two models
+- **Source:** *Everyday Ecstasy* (`a086edf3`), batches 1 and 2.
+- **What the data shows:** the campaign's style sample (sent as a user/assistant pair marked "not part of the current scene or canon") holds a railing, the word "hun" and a passing group of girls. The 12B narrator put a railing on a sidewalk from its second reply on, used "hun" twice and wrote the group of girls; the Director then carried the railing as a fact; the larger narrator wrote "the railing of a low garden wall" once (`#15`).
+
+### GF-44, further hits (2026-12-25)
+- Both campaigns after the reset, every turn: *Everyday Ecstasy* 1,400 to 2,000 characters to inputs of 94 to 665; *Echoes of Eldoria* 1,400 to 2,600 to inputs of 62 to 264, with one cast member (Bram Oakhart) writing 1,360 to 1,800 characters every turn, including a turn in which the player spoke to nobody. A larger narrator model removed the self-copying and left the size as it was.

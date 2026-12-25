@@ -11,6 +11,7 @@ const REQUEST_CONTEXT_SUITE = Object.freeze({
   RoutedUrl: '/api/campaigns/one?limit=5',
   Segments: Object.freeze(['api', 'campaigns', 'one']),
   SearchText: 'limit=5',
+  ExtraSecret: 'sk-context-suite-secret',
 });
 
 /**
@@ -51,6 +52,31 @@ describe('RequestContext', () => {
   it('is frozen', () => {
     const context = new RequestContext(contextOptions(REQUEST_CONTEXT_SUITE.Search));
 
+    assert.equal(Object.isFrozen(context), true);
+  });
+
+  it('starts with no extra secrets and an unset sync error flag', () => {
+    const context = new RequestContext(contextOptions(REQUEST_CONTEXT_SUITE.Search));
+
+    assert.deepEqual(context.extraSecrets, []);
+    assert.equal(context.syncErrorLogged, false);
+  });
+
+  it('gives every context its own list of extra secrets', () => {
+    const suite = REQUEST_CONTEXT_SUITE;
+    const first = new RequestContext(contextOptions(suite.Search));
+    const second = new RequestContext(contextOptions(suite.Search));
+    first.extraSecrets.push(suite.ExtraSecret);
+
+    assert.deepEqual(first.extraSecrets, [suite.ExtraSecret]);
+    assert.deepEqual(second.extraSecrets, []);
+  });
+
+  it('turns the sync error flag on and stays frozen', () => {
+    const context = new RequestContext(contextOptions(REQUEST_CONTEXT_SUITE.Search));
+    context.markSyncErrorLogged();
+
+    assert.equal(context.syncErrorLogged, true);
     assert.equal(Object.isFrozen(context), true);
   });
 

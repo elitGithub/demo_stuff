@@ -11,6 +11,8 @@ export class RequestContext {
   segments;
   searchParams;
   routedUrl;
+  extraSecrets = [];
+  #syncErrorLogged = false;
 
   /**
    * @param {{method: string, pathname: string, search: string, segments: Array<string>, searchParams: URLSearchParams}} options
@@ -26,5 +28,19 @@ export class RequestContext {
     this.searchParams = searchParams;
     this.routedUrl = `${pathname}${search}`;
     Object.freeze(this);
+  }
+
+  /**
+   * @returns {boolean}
+   */
+  get syncErrorLogged() {
+    return this.#syncErrorLogged;
+  }
+
+  /**
+   * @returns {void}
+   */
+  markSyncErrorLogged() {
+    this.#syncErrorLogged = true;
   }
 }

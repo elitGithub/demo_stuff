@@ -2,20 +2,52 @@ import { OptionsCheck } from './OptionsCheck.mjs';
 
 export class HttpServices {
   static #Settings = Object.freeze({
-    OptionKeys: Object.freeze(['store']),
+    OptionKeys: Object.freeze([
+      'store',
+      'config',
+      'serverLog',
+      'syncService',
+      'autoSync',
+      'getSyncStatus',
+      'modelCatalog',
+      'ruleDefaults',
+      'worldDefaults',
+      'streamRunner',
+      'modelChecks',
+    ]),
     OptionsLabel: 'HttpServices',
   });
 
   store;
+  config;
+  serverLog;
+  syncService;
+  autoSync;
+  getSyncStatus;
+  modelCatalog;
+  ruleDefaults;
+  worldDefaults;
+  streamRunner;
+  modelChecks;
 
   /**
-   * @param {{store: object}} options
+   * @param {{store: object, config: object, serverLog: object | null, syncService: object | null, autoSync: object | null, getSyncStatus: (() => object) | null, modelCatalog: object, ruleDefaults: import('../store/RuleDefaults.mjs').RuleDefaults, worldDefaults: import('../store/WorldDefaults.mjs').WorldDefaults, streamRunner: import('./StreamRunner.mjs').StreamRunner, modelChecks: import('./ModelChecks.mjs').ModelChecks}} options
    * @throws {TypeError}
    */
   constructor(options) {
     const settings = HttpServices.#Settings;
     OptionsCheck.assert(options, settings.OptionKeys, settings.OptionsLabel);
     this.store = options.store;
+    this.config = options.config;
+    this.serverLog = options.serverLog;
+    this.syncService = options.syncService;
+    this.autoSync = options.autoSync;
+    this.getSyncStatus = options.getSyncStatus;
+    this.modelCatalog = options.modelCatalog;
+    this.ruleDefaults = options.ruleDefaults;
+    this.worldDefaults = options.worldDefaults;
+    this.streamRunner = options.streamRunner;
+    this.modelChecks = options.modelChecks;
     Object.freeze(this);
   }
 }

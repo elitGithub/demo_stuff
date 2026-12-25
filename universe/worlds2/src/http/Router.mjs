@@ -39,8 +39,6 @@ import { EntityRefKind } from '../store/enums/EntityRefKind.mjs';
 import { EntryKind } from '../store/enums/EntryKind.mjs';
 import { EntryState } from '../store/enums/EntryState.mjs';
 import { FindingStatus } from '../store/enums/FindingStatus.mjs';
-import { ImageModeration } from '../store/enums/ImageModeration.mjs';
-import { ImageSafetyTolerance } from '../store/enums/ImageSafetyTolerance.mjs';
 import { ItemHolderKind } from '../store/enums/ItemHolderKind.mjs';
 import { ItemStatus } from '../store/enums/ItemStatus.mjs';
 import { LoreCategory } from '../store/enums/LoreCategory.mjs';
@@ -49,13 +47,9 @@ import { RelationshipFacetKind } from '../store/enums/RelationshipFacetKind.mjs'
 import { RelationshipFacetStatus } from '../store/enums/RelationshipFacetStatus.mjs';
 import { RelationshipFacetStrength } from '../store/enums/RelationshipFacetStrength.mjs';
 import { RelationshipMilestoneWeight } from '../store/enums/RelationshipMilestoneWeight.mjs';
-import { SceneStyle } from '../store/enums/SceneStyle.mjs';
 import { SpeakerType } from '../store/enums/SpeakerType.mjs';
 import { TurnMode } from '../store/enums/TurnMode.mjs';
 import { WorldStateVisibility } from '../store/enums/WorldStateVisibility.mjs';
-import { ModelCatalog } from '../openrouter/ModelCatalog.mjs';
-import { SyncPushReason } from '../sync/SyncPushReason.mjs';
-import { SyncStatus } from '../sync/SyncStatus.mjs';
 import { AvatarResponder } from './AvatarResponder.mjs';
 import { BookSync } from './BookSync.mjs';
 import { CampaignGate } from './CampaignGate.mjs';
@@ -71,33 +65,12 @@ import { SecretRedactor } from './SecretRedactor.mjs';
 import { Security } from './Security.mjs';
 import { StreamRunner } from './StreamRunner.mjs';
 import { BuilderDraftRoutes } from './routes/BuilderDraftRoutes.mjs';
+import { CoreRoutes } from './routes/CoreRoutes.mjs';
 
 export class Router {
   static #AllowedMethods = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
   static #MutatingMethods = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
   static #MemorySections = new Set(['subjects', 'facts', 'relations', 'threads', 'rulings']);
-  static #SettingsAllowedKeys = Object.freeze([
-    'models',
-    'sampling',
-    'sceneStyles',
-    'publicOdds',
-    'privateOdds',
-    'scribeInterval',
-    'pedantEnabled',
-    'dailyWarnUsd',
-    'maxRepliesPerCharacter',
-    'replyReserve',
-    'brainRoundTurns',
-    SqliteStore.Settings.BrainRoundAutoApplyKey,
-    SqliteStore.Settings.SoloDirectorHistoryTurnsKey,
-    SqliteStore.Settings.BookPassIntervalKey,
-    SqliteStore.Settings.AvatarImageModelKey,
-    SqliteStore.Settings.SceneImageModelKey,
-    SqliteStore.Settings.ImageModerationKey,
-    SqliteStore.Settings.ImageSafetyToleranceKey,
-    'openRouterApiKey',
-  ]);
-  static #SettingsContextLabel = 'settings';
   static #NewCharacterName = 'The new character';
   static #Avatar = Object.freeze({
     CharactersSegment: 'characters',
@@ -108,7 +81,6 @@ export class Router {
     MethodDelete: 'DELETE',
     MethodPost: 'POST',
     StatusOk: 200,
-    StatusBadRequest: 400,
     StatusNotFound: 404,
     StatusMethodNotAllowed: 405,
     SegmentCountAvatar: 6,
@@ -119,23 +91,8 @@ export class Router {
     GenerateSegmentIndex: 6,
     EmptyText: '',
     Zero: 0,
-    ControlPattern: /[\r\n\0]/,
     Messages: Object.freeze({
       MethodNotAllowed: 'Method not allowed.',
-      /**
-       * @param {string} fieldName
-       * @returns {string}
-       */
-      imageModelSettingType(fieldName) {
-        return `${fieldName} must be a string.`;
-      },
-      /**
-       * @param {string} fieldName
-       * @returns {string}
-       */
-      imageModelSettingChars(fieldName) {
-        return `${fieldName} must not contain CR, LF, or NUL characters.`;
-      },
       /**
        * @param {string} characterId
        * @returns {string}
@@ -149,14 +106,6 @@ export class Router {
        */
       avatarNotFound(characterId) {
         return `Avatar not found for character: ${characterId}`;
-      },
-      /**
-       * @param {string} fieldName
-       * @param {string} modelId
-       * @returns {string}
-       */
-      invalidImageModelSettingId(fieldName, modelId) {
-        return `${fieldName} is not a valid OpenRouter model ID: ${modelId}`;
       },
     }),
   });
@@ -325,11 +274,6 @@ export class Router {
   });
   static #Protocol = Object.freeze({
     Segment: 'protocol',
-    Defaults: 'defaults',
-    WorldDefaults: 'world-defaults',
-    SegmentCount: 3,
-    SegmentIndex: 1,
-    ResourceIndex: 2,
   });
   static #Generator = Object.freeze({
     Segment: 'generator',
@@ -534,27 +478,12 @@ export class Router {
     NoExtraSecrets: Object.freeze([]),
   });
   static #Logging = Object.freeze({
-    Scope: Object.freeze({
-      SyncManual: 'sync.manual',
-    }),
-    Status: Object.freeze({
-      LocalOnly: SyncStatus.LocalOnly,
-      Conflict: SyncStatus.Conflict,
-      Saved: SyncStatus.Saved,
-      Unchanged: SyncStatus.Unchanged,
-    }),
-    ModeConfigured: 'configured',
-    StatusCodeOk: 200,
-    StatusCodeConflict: 409,
     EmptyText: '',
-    LocalOnlyMessage: 'Cloud sync is not configured.',
-    ConflictMessage: 'The other PC saved newer changes.',
     TypeNames: Object.freeze({
       String: 'string',
       Object: 'object',
       Function: 'function',
       Boolean: 'boolean',
-      Number: 'number',
     }),
     InvalidServerLogMessage: 'serverLog must be null or provide info(), warn(), and error().',
     InvalidAutoSyncMessage: 'autoSync must be null or provide runManualPush().',
@@ -1083,14 +1012,10 @@ export class Router {
   #turnEngine;
   #campaignGeneratorService;
   #sceneImageService;
-  #syncService;
-  #autoSync;
   #publicDir;
   #csrfToken;
   #port;
   #rateLimiter;
-  #getSyncStatus;
-  #modelCatalog;
   #modelAvailability;
   #serverLog;
   #secretRedactor;
@@ -1103,8 +1028,6 @@ export class Router {
   #requestContexts = new WeakMap();
   #app;
   #isAppReady = false;
-  #ruleDefaults = new RuleDefaults();
-  #worldDefaults = new WorldDefaults();
 
   /**
    * @param {{config: object, store: object, client?: object | null, scribeService: object, pedantService: object, museService: object, bookPassService?: object | null, worldStateExtractorService?: object | null, worldStateMigrationService?: object | null, relationshipRestructureService?: object | null, brainRoundService: object, turnEngine: object, campaignGeneratorService?: object | null, sceneImageService?: object | null, syncService?: object | null, autoSync?: object | null, publicDir: string, csrfToken: string, port: number, rateLimiter?: RateLimiter, activeControllers?: Set<AbortController>, getSyncStatus?: (() => object) | null, modelCatalog: object, modelAvailability: object, serverLog?: object | null}} [options]
@@ -1388,14 +1311,10 @@ export class Router {
     this.#campaignGate = new CampaignGate({ store, turnEngine });
     this.#campaignGeneratorService = campaignGeneratorService;
     this.#sceneImageService = sceneImageService;
-    this.#syncService = syncService;
-    this.#autoSync = autoSync;
     this.#publicDir = publicDir;
     this.#csrfToken = csrfToken;
     this.#port = port;
     this.#rateLimiter = rateLimiter;
-    this.#getSyncStatus = getSyncStatus;
-    this.#modelCatalog = modelCatalog;
     this.#modelAvailability = modelAvailability;
     this.#serverLog = serverLog;
     this.#secretRedactor = new SecretRedactor({ config });
@@ -1471,20 +1390,33 @@ export class Router {
        * @returns {void}
        */
       (error, request, reply) => {
-        const { method, pathname } = request.worldsContext;
+        const { method, pathname, extraSecrets, syncErrorLogged } = request.worldsContext;
         const { statusCode, payload, headers } = this.#errorAnswer.resolve({
           error,
           method,
           pathname,
-          extraSecrets: dispatch.NoExtraSecrets,
-          alreadyLogged: false,
+          extraSecrets,
+          alreadyLogged: syncErrorLogged,
         });
         reply.code(statusCode).headers(headers).send(payload);
       },
     );
-    const services = new HttpServices({ store });
+    const services = new HttpServices({
+      store,
+      config,
+      serverLog,
+      syncService,
+      autoSync,
+      getSyncStatus,
+      modelCatalog,
+      ruleDefaults: new RuleDefaults(),
+      worldDefaults: new WorldDefaults(),
+      streamRunner: this.#streamRunner,
+      modelChecks: this.#modelChecks,
+    });
     const table = new RouteTable({ app: this.#app });
     new BuilderDraftRoutes(services).register(table);
+    new CoreRoutes(services).register(table);
   }
 
   /**
@@ -1744,306 +1676,8 @@ export class Router {
    * @throws {Error}
    */
   async handleLegacy(request, response, context) {
-    const extraSecrets = [];
-    const { method, pathname, segments, searchParams } = context;
-    let syncErrorLogged = false;
+    const { method, pathname, segments, searchParams, extraSecrets } = context;
     try {
-      if (segments.length === 2 && segments[1] === 'health') {
-        if (method !== 'GET') {
-          Security.sendJson(response, 405, { error: 'Method not allowed.' });
-          return;
-        }
-        const todayUtc = new Date().toISOString().slice(0, 10);
-        const sync = this.#getSyncStatus !== null
-          ? this.#getSyncStatus()
-          : this.#autoSync !== null && typeof this.#autoSync.getStatus === Router.#Logging.TypeNames.Function
-            ? this.#autoSync.getStatus()
-            : this.#syncService !== null && typeof this.#syncService.getStatus === Router.#Logging.TypeNames.Function
-              ? this.#syncService.getStatus()
-              : {
-                  mode: this.#config.r2 ? Router.#Logging.ModeConfigured : Router.#Logging.Status.LocalOnly,
-                  status: Router.#Logging.Status.LocalOnly,
-                };
-        Security.sendJson(response, 200, {
-          status: 'ok',
-          sync,
-          dailySpend: this.#store.getDailySpend(todayUtc),
-        });
-        return;
-      }
-
-      if (segments.length === 2 && segments[1] === 'settings') {
-        if (method === 'GET') {
-          const settings = this.#store.getSettings();
-          const resolved = WorldsConfig.resolveApiKey(this.#config);
-          Security.sendJson(response, 200, {
-            ...settings,
-            apiKey: {
-              configured: resolved.key !== null,
-              source: resolved.source,
-            },
-          });
-          return;
-        }
-        if (method === 'PUT') {
-          await this.#streamRunner.runWithAbortController(request, response, async (signal) => {
-            const body = await Security.readJsonBody(request);
-            RequestChecks.assertAllowedKeys(
-              body,
-              Router.#SettingsAllowedKeys,
-              Router.#SettingsContextLabel,
-            );
-
-            const hasApiKeyField = Object.hasOwn(body, 'openRouterApiKey');
-            if (hasApiKeyField) {
-              const candidateKey = body.openRouterApiKey;
-              if (candidateKey !== null && typeof candidateKey !== 'string') {
-                throw HttpError.create(400, 'openRouterApiKey must be a string or null.');
-              }
-              if (typeof candidateKey === 'string') {
-                extraSecrets.push(candidateKey);
-                if (/[\u0000-\u001f\u007f]|[^\u0000-\u00ff]/.test(candidateKey)) {
-                  throw HttpError.create(400, 'openRouterApiKey contains invalid control or non-ByteString characters.');
-                }
-                const trimmedKey = candidateKey.trim();
-                if (trimmedKey.length > 0 && /\s/.test(trimmedKey)) {
-                  throw HttpError.create(400, 'openRouterApiKey must not contain whitespace.');
-                }
-              }
-            }
-
-            if (body.sceneStyles !== undefined) {
-              if (body.sceneStyles === null || typeof body.sceneStyles !== 'object' || Array.isArray(body.sceneStyles)) {
-                throw HttpError.create(400, 'sceneStyles must be an object.');
-              }
-              const editableStyles = new Set(SceneStyle.EditableValues);
-              for (const [styleKey, styleText] of Object.entries(body.sceneStyles)) {
-                if (!editableStyles.has(styleKey)) {
-                  throw HttpError.create(400, `sceneStyles.${styleKey} is not an editable scene style.`);
-                }
-                if (typeof styleText !== 'string') {
-                  throw HttpError.create(400, `sceneStyles.${styleKey} must be a string.`);
-                }
-              }
-            }
-
-            if (body.avatarImageModel !== undefined) {
-              this.#validateOptionalImageModelSetting(
-                body.avatarImageModel,
-                SqliteStore.Settings.AvatarImageModelKey,
-              );
-            }
-
-            if (body.sceneImageModel !== undefined) {
-              this.#validateOptionalImageModelSetting(
-                body.sceneImageModel,
-                SqliteStore.Settings.SceneImageModelKey,
-              );
-            }
-
-            if (body.imageModeration !== undefined && body.imageModeration !== null) {
-              if (typeof body.imageModeration !== Router.#Logging.TypeNames.String) {
-                throw HttpError.create(
-                  Router.#Avatar.StatusBadRequest,
-                  SqliteStore.Settings.ImageModerationTypeError,
-                );
-              }
-              if (!ImageModeration.AllValues.includes(body.imageModeration)) {
-                throw HttpError.create(
-                  Router.#Avatar.StatusBadRequest,
-                  SqliteStore.Settings.ImageModerationRangeError,
-                );
-              }
-            }
-
-            if (body.imageSafetyTolerance !== undefined && body.imageSafetyTolerance !== null) {
-              if (typeof body.imageSafetyTolerance !== Router.#Logging.TypeNames.Number) {
-                throw HttpError.create(
-                  Router.#Avatar.StatusBadRequest,
-                  SqliteStore.Settings.ImageSafetyToleranceTypeError,
-                );
-              }
-              if (
-                !Number.isInteger(body.imageSafetyTolerance) ||
-                body.imageSafetyTolerance < ImageSafetyTolerance.Min ||
-                body.imageSafetyTolerance > ImageSafetyTolerance.Max
-              ) {
-                throw HttpError.create(
-                  Router.#Avatar.StatusBadRequest,
-                  SqliteStore.Settings.ImageSafetyToleranceRangeError,
-                );
-              }
-            }
-
-            const warnings = body.models !== undefined
-              ? await this.#modelChecks.validateAndCheckSlotModels(body.models, { signal })
-              : [];
-
-            const settingsPatch = {};
-            for (const [patchKey, patchValue] of Object.entries(body)) {
-              if (patchKey !== 'openRouterApiKey') {
-                settingsPatch[patchKey] = patchValue;
-              }
-            }
-
-            const updatedSettings = this.#store.runTransaction(() => {
-              const nextSettings = this.#store.updateSettings(settingsPatch);
-              if (hasApiKeyField) {
-                WorldsConfig.writeSecrets(this.#config.secretsPath, {
-                  openRouterApiKey: body.openRouterApiKey,
-                });
-              }
-              return nextSettings;
-            });
-
-            const resolved = WorldsConfig.resolveApiKey(this.#config);
-            Security.sendJson(response, 200, {
-              ...updatedSettings,
-              apiKey: {
-                configured: resolved.key !== null,
-                source: resolved.source,
-              },
-              warnings,
-            });
-          });
-          return;
-        }
-        Security.sendJson(response, 405, { error: 'Method not allowed.' });
-        return;
-      }
-
-      if (
-        segments.length === Router.#Protocol.SegmentCount &&
-        segments[Router.#Protocol.SegmentIndex] === Router.#Protocol.Segment &&
-        segments[Router.#Protocol.ResourceIndex] === Router.#Protocol.Defaults
-      ) {
-        if (method !== Router.#Solo.Method.Get) {
-          this.#sendMethodNotAllowed(response);
-          return;
-        }
-        Security.sendJson(response, Router.#Solo.Status.Ok, {
-          groups: RuleGroups.group(this.#ruleDefaults.list()),
-          sceneStyles: this.#store.getSettings().sceneStyles,
-          timeRollOdds: this.#ruleDefaults.timeRollOdds(),
-        });
-        return;
-      }
-
-      if (
-        segments.length === Router.#Protocol.SegmentCount &&
-        segments[Router.#Protocol.SegmentIndex] === Router.#Protocol.Segment &&
-        segments[Router.#Protocol.ResourceIndex] === Router.#Protocol.WorldDefaults
-      ) {
-        if (method !== Router.#Solo.Method.Get) {
-          this.#sendMethodNotAllowed(response);
-          return;
-        }
-        Security.sendJson(response, Router.#Solo.Status.Ok, {
-          sets: this.#worldDefaults.list(),
-        });
-        return;
-      }
-
-      if (segments.length === 2 && segments[1] === 'models') {
-        if (method !== 'GET') {
-          Security.sendJson(response, 405, { error: 'Method not allowed.' });
-          return;
-        }
-        const catalogResult = await this.#streamRunner.runWithAbortController(request, response, async (signal) => {
-          return await this.#modelCatalog.listModels({ refresh: false, signal });
-        });
-        Security.sendJson(response, 200, catalogResult);
-        return;
-      }
-
-      if (segments.length === 3 && segments[1] === 'models' && segments[2] === 'refresh') {
-        if (method !== 'POST') {
-          Security.sendJson(response, 405, { error: 'Method not allowed.' });
-          return;
-        }
-        await Security.readJsonBody(request, { allowEmpty: true });
-        const refreshResult = await this.#streamRunner.runWithAbortController(request, response, async (signal) => {
-          return await this.#modelCatalog.listModels({ refresh: true, signal });
-        });
-        Security.sendJson(response, 200, refreshResult);
-        return;
-      }
-
-      if (segments.length === 3 && segments[1] === 'sync' && segments[2] === 'save') {
-        if (method !== 'POST') {
-          Security.sendJson(response, 405, { error: 'Method not allowed.' });
-          return;
-        }
-        await Security.readJsonBody(request, { allowEmpty: true });
-        if (this.#syncService === null && this.#autoSync === null) {
-          this.#serverLog?.info(Router.#Logging.Scope.SyncManual, {
-            status: Router.#Logging.Status.LocalOnly,
-            saved: false,
-          });
-          Security.sendJson(response, Router.#Logging.StatusCodeOk, {
-            status: Router.#Logging.Status.LocalOnly,
-            saved: false,
-            message: Router.#Logging.LocalOnlyMessage,
-          });
-          return;
-        }
-
-        let syncResult;
-        try {
-          syncResult = await this.#streamRunner.runWithAbortController(request, response, async (signal) => {
-            if (this.#autoSync !== null) {
-              return await this.#autoSync.runManualPush({ signal });
-            }
-            return await this.#syncService.pushSnapshot({
-              store: this.#store,
-              syncStatePath: this.#config.syncStatePath,
-              signal,
-              reason: SyncPushReason.Manual,
-            });
-          });
-        } catch (syncError) {
-          if (!AbortError.is(syncError)) {
-            this.#serverLog?.error(
-              Router.#Logging.Scope.SyncManual,
-              { method, path: pathname },
-              syncError,
-            );
-            syncErrorLogged = true;
-          }
-          throw syncError;
-        }
-
-        if (syncResult?.status === Router.#Logging.Status.Conflict) {
-          this.#serverLog?.warn(Router.#Logging.Scope.SyncManual, {
-            status: Router.#Logging.Status.Conflict,
-            saved: false,
-            head: syncResult.head ?? null,
-            message: syncResult.message ?? null,
-          });
-          Security.sendJson(response, Router.#Logging.StatusCodeConflict, {
-            status: Router.#Logging.Status.Conflict,
-            saved: false,
-            error: syncResult.message ?? Router.#Logging.ConflictMessage,
-            ...syncResult,
-          });
-          return;
-        }
-
-        const savedFlag = typeof syncResult?.saved === Router.#Logging.TypeNames.Boolean
-          ? syncResult.saved
-          : syncResult?.status !== Router.#Logging.Status.Unchanged;
-        this.#serverLog?.info(Router.#Logging.Scope.SyncManual, {
-          status: syncResult?.status ?? Router.#Logging.Status.Saved,
-          saved: savedFlag,
-          head: syncResult?.head ?? null,
-        });
-        Security.sendJson(response, Router.#Logging.StatusCodeOk, {
-          saved: savedFlag,
-          ...syncResult,
-        });
-        return;
-      }
-
       if (segments.length === 3 && segments[1] === Router.#Generator.Segment) {
         const generatorRoute = segments[2];
         const generatorRouteMap = new Map([
@@ -6388,7 +6022,7 @@ export class Router {
 
       Security.sendJson(response, 404, { error: 'Not found.' });
     } catch (error) {
-      this.#errorAnswer.writeRaw(response, { error, method, pathname, extraSecrets, alreadyLogged: syncErrorLogged });
+      this.#errorAnswer.writeRaw(response, { error, method, pathname, extraSecrets, alreadyLogged: context.syncErrorLogged });
     }
   }
 
@@ -6400,34 +6034,6 @@ export class Router {
   #answerThroughLegacy(request, reply) {
     reply.hijack();
     void this.handleLegacy(request.raw, reply.raw, request.worldsContext);
-  }
-
-  /**
-   * @param {unknown} rawValue
-   * @param {string} fieldName
-   * @returns {void}
-   * @throws {Error}
-   */
-  #validateOptionalImageModelSetting(rawValue, fieldName) {
-    if (typeof rawValue !== Router.#Logging.TypeNames.String) {
-      throw HttpError.create(
-        Router.#Avatar.StatusBadRequest,
-        Router.#Avatar.Messages.imageModelSettingType(fieldName),
-      );
-    }
-    if (Router.#Avatar.ControlPattern.test(rawValue)) {
-      throw HttpError.create(
-        Router.#Avatar.StatusBadRequest,
-        Router.#Avatar.Messages.imageModelSettingChars(fieldName),
-      );
-    }
-    const trimmedModel = rawValue.trim();
-    if (trimmedModel.length > Router.#Avatar.Zero && !ModelCatalog.isValidModelId(trimmedModel)) {
-      throw HttpError.create(
-        Router.#Avatar.StatusBadRequest,
-        Router.#Avatar.Messages.invalidImageModelSettingId(fieldName, trimmedModel),
-      );
-    }
   }
 
   /**

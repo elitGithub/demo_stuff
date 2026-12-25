@@ -18,7 +18,6 @@ import { ScribeReplay } from '../scribe/ScribeReplay.mjs';
 import { WorldStateExtractorService } from '../scribe/WorldStateExtractorService.mjs';
 import { WorldStateMigrationService } from '../scribe/WorldStateMigrationService.mjs';
 import { AbortError } from '../store/AbortError.mjs';
-import { BuilderDraft } from '../store/BuilderDraft.mjs';
 import { CampaignModelSettings } from '../store/CampaignModelSettings.mjs';
 import { CardEntryRules } from '../store/CardEntryRules.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
@@ -62,13 +61,16 @@ import { BookSync } from './BookSync.mjs';
 import { CampaignGate } from './CampaignGate.mjs';
 import { ErrorAnswer } from './ErrorAnswer.mjs';
 import { HttpError } from './HttpError.mjs';
+import { HttpServices } from './HttpServices.mjs';
 import { ModelChecks } from './ModelChecks.mjs';
 import { RateLimiter } from './RateLimiter.mjs';
 import { RequestChecks } from './RequestChecks.mjs';
 import { RequestContext } from './RequestContext.mjs';
+import { RouteTable } from './RouteTable.mjs';
 import { SecretRedactor } from './SecretRedactor.mjs';
 import { Security } from './Security.mjs';
 import { StreamRunner } from './StreamRunner.mjs';
+import { BuilderDraftRoutes } from './routes/BuilderDraftRoutes.mjs';
 
 export class Router {
   static #AllowedMethods = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
@@ -651,47 +653,6 @@ export class Router {
        */
       characterTemplateAvatarNotFound(templateId) {
         return `Avatar not found for character template: ${templateId}`;
-      },
-    }),
-  });
-  static #Builder = Object.freeze({
-    Segment: 'builder',
-    DraftsSegment: 'drafts',
-    DuplicateSegment: 'duplicate',
-    MaxBodyBytes: 1024 * 1024,
-    CreatePatchKeys: BuilderDraft.Settings.AllowedCreatePatchKeys,
-    DuplicateKeys: BuilderDraft.Settings.AllowedDuplicateKeys,
-    SegmentCountCollection: 3,
-    SegmentCountItem: 4,
-    SegmentCountAction: 5,
-    BuilderSegmentIndex: 1,
-    DraftsSegmentIndex: 2,
-    DraftIdIndex: 3,
-    ActionSegmentIndex: 4,
-    QueryParam: 'q',
-    Zero: 0,
-    LimitRule: Object.freeze({
-      name: 'limit',
-      min: StorePagination.Settings.MinLimit,
-      max: StorePagination.Settings.MaxLimit,
-      defaultValue: StorePagination.Settings.DefaultLimit,
-    }),
-    Label: Object.freeze({
-      Draft: 'builderDraft',
-      DraftDuplicate: 'builderDraftDuplicate',
-    }),
-    Status: Object.freeze({
-      Ok: 200,
-      Created: 201,
-      NotFound: 404,
-    }),
-    Messages: Object.freeze({
-      /**
-       * @param {string} draftId
-       * @returns {string}
-       */
-      draftNotFound(draftId) {
-        return `Builder draft not found: ${draftId}`;
       },
     }),
   });
@@ -1521,6 +1482,9 @@ export class Router {
         reply.code(statusCode).headers(headers).send(payload);
       },
     );
+    const services = new HttpServices({ store });
+    const table = new RouteTable({ app: this.#app });
+    new BuilderDraftRoutes(services).register(table);
   }
 
   /**
@@ -2262,7 +2226,7 @@ export class Router {
           return;
         }
         await this.#streamRunner.runWithAbortController(request, response, async (signal) => {
-          const body = await Security.readJsonBody(request, { maxBytes: Router.#Builder.MaxBodyBytes });
+          const body = await Security.readJsonBody(request, { maxBytes: BuilderDraftRoutes.MaxBodyBytes });
           RequestChecks.assertAllowedKeys(body, SqliteStore.Settings.WizardAllowedKeys, Router.#Solo.Label.Wizard);
           if (body.sceneState !== undefined) {
             this.#assertNewCampaignSceneState(body.sceneState);
@@ -6419,108 +6383,6 @@ export class Router {
             Security.sendJson(response, Router.#Avatar.StatusOk, generated);
             return;
           }
-        }
-      }
-
-      if (
-        segments.length >= Router.#Builder.SegmentCountCollection &&
-        segments[Router.#Builder.BuilderSegmentIndex] === Router.#Builder.Segment &&
-        segments[Router.#Builder.DraftsSegmentIndex] === Router.#Builder.DraftsSegment
-      ) {
-        if (segments.length === Router.#Builder.SegmentCountCollection) {
-          if (method === Router.#Solo.Method.Get) {
-            const limit = RequestChecks.parseIntParam(
-              searchParams.get(Router.#Builder.LimitRule.name),
-              Router.#Builder.LimitRule,
-            );
-            const after = RequestChecks.parseCursorParam(searchParams);
-            const query = searchParams.get(Router.#Builder.QueryParam);
-            Security.sendJson(
-              response,
-              Router.#Builder.Status.Ok,
-              this.#store.listBuilderDrafts({ limit, after, q: query }),
-            );
-            return;
-          }
-          if (method === Router.#Solo.Method.Post) {
-            const body = await Security.readJsonBody(request, {
-              maxBytes: Router.#Builder.MaxBodyBytes,
-              allowEmpty: true,
-            });
-            RequestChecks.assertAllowedKeys(body, Router.#Builder.CreatePatchKeys, Router.#Builder.Label.Draft);
-            const draft = this.#store.createBuilderDraft(body);
-            Security.sendJson(response, Router.#Builder.Status.Created, { draft });
-            return;
-          }
-          this.#sendMethodNotAllowed(response);
-          return;
-        }
-
-        if (
-          segments.length === Router.#Builder.SegmentCountItem &&
-          segments[Router.#Builder.DraftIdIndex].length > Router.#Builder.Zero
-        ) {
-          const draftId = segments[Router.#Builder.DraftIdIndex];
-          if (method === Router.#Solo.Method.Get) {
-            const draft = this.#store.getBuilderDraft(draftId);
-            if (draft === null) {
-              throw HttpError.create(
-                Router.#Builder.Status.NotFound,
-                Router.#Builder.Messages.draftNotFound(draftId),
-              );
-            }
-            Security.sendJson(response, Router.#Builder.Status.Ok, { draft });
-            return;
-          }
-          if (method === Router.#Solo.Method.Patch) {
-            const body = await Security.readJsonBody(request, { maxBytes: Router.#Builder.MaxBodyBytes });
-            RequestChecks.assertAllowedKeys(body, Router.#Builder.CreatePatchKeys, Router.#Builder.Label.Draft);
-            const draft = this.#store.updateBuilderDraft(draftId, body);
-            if (draft === null) {
-              throw HttpError.create(
-                Router.#Builder.Status.NotFound,
-                Router.#Builder.Messages.draftNotFound(draftId),
-              );
-            }
-            Security.sendJson(response, Router.#Builder.Status.Ok, { draft });
-            return;
-          }
-          if (method === Router.#Solo.Method.Delete) {
-            const deleted = this.#store.deleteBuilderDraft(draftId);
-            if (!deleted) {
-              throw HttpError.create(
-                Router.#Builder.Status.NotFound,
-                Router.#Builder.Messages.draftNotFound(draftId),
-              );
-            }
-            Security.sendJson(response, Router.#Builder.Status.Ok, { deleted: true, id: draftId.trim() });
-            return;
-          }
-          this.#sendMethodNotAllowed(response);
-          return;
-        }
-
-        if (
-          segments.length === Router.#Builder.SegmentCountAction &&
-          segments[Router.#Builder.DraftIdIndex].length > Router.#Builder.Zero &&
-          segments[Router.#Builder.ActionSegmentIndex] === Router.#Builder.DuplicateSegment
-        ) {
-          if (method !== Router.#Solo.Method.Post) {
-            this.#sendMethodNotAllowed(response);
-            return;
-          }
-          const draftId = segments[Router.#Builder.DraftIdIndex];
-          const body = await Security.readJsonBody(request, { allowEmpty: true });
-          RequestChecks.assertAllowedKeys(body, Router.#Builder.DuplicateKeys, Router.#Builder.Label.DraftDuplicate);
-          const draft = this.#store.duplicateBuilderDraft(draftId, body);
-          if (draft === null) {
-            throw HttpError.create(
-              Router.#Builder.Status.NotFound,
-              Router.#Builder.Messages.draftNotFound(draftId),
-            );
-          }
-          Security.sendJson(response, Router.#Builder.Status.Created, { draft });
-          return;
         }
       }
 

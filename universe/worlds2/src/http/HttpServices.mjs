@@ -22,6 +22,8 @@ export class HttpServices {
       'turnEngine',
       'secretRedactor',
       'modelAvailability',
+      'brainRoundService',
+      'sceneImageService',
     ]),
     OptionsLabel: 'HttpServices',
     NotServicesSuffix: ' services must be an HttpServices.',
@@ -46,9 +48,11 @@ export class HttpServices {
   turnEngine;
   secretRedactor;
   modelAvailability;
+  brainRoundService;
+  sceneImageService;
 
   /**
-   * @param {{store: object, config: object, serverLog: object | null, syncService: object | null, autoSync: object | null, getSyncStatus: (() => object) | null, modelCatalog: object, ruleDefaults: import('../store/RuleDefaults.mjs').RuleDefaults, worldDefaults: import('../store/WorldDefaults.mjs').WorldDefaults, streamRunner: import('./StreamRunner.mjs').StreamRunner, modelChecks: import('./ModelChecks.mjs').ModelChecks, avatarResponder: import('./AvatarResponder.mjs').AvatarResponder, campaignGate: import('./CampaignGate.mjs').CampaignGate, pedantService: import('../scribe/PedantService.mjs').PedantService, scribeService: object, bookSync: import('./BookSync.mjs').BookSync, turnEngine: object, secretRedactor: import('./SecretRedactor.mjs').SecretRedactor, modelAvailability: object}} options
+   * @param {{store: object, config: object, serverLog: object | null, syncService: object | null, autoSync: object | null, getSyncStatus: (() => object) | null, modelCatalog: object, ruleDefaults: import('../store/RuleDefaults.mjs').RuleDefaults, worldDefaults: import('../store/WorldDefaults.mjs').WorldDefaults, streamRunner: import('./StreamRunner.mjs').StreamRunner, modelChecks: import('./ModelChecks.mjs').ModelChecks, avatarResponder: import('./AvatarResponder.mjs').AvatarResponder, campaignGate: import('./CampaignGate.mjs').CampaignGate, pedantService: import('../scribe/PedantService.mjs').PedantService, scribeService: object, bookSync: import('./BookSync.mjs').BookSync, turnEngine: object, secretRedactor: import('./SecretRedactor.mjs').SecretRedactor, modelAvailability: object, brainRoundService: import('../brain/BrainRoundService.mjs').BrainRoundService, sceneImageService: object | null}} options
    * @throws {TypeError}
    */
   constructor(options) {
@@ -73,6 +77,8 @@ export class HttpServices {
     this.turnEngine = options.turnEngine;
     this.secretRedactor = options.secretRedactor;
     this.modelAvailability = options.modelAvailability;
+    this.brainRoundService = options.brainRoundService;
+    this.sceneImageService = options.sceneImageService;
     Object.freeze(this);
   }
 

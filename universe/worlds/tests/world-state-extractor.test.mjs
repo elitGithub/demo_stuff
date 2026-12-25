@@ -181,6 +181,42 @@ const Suite = Object.freeze({
   SkippedPinnedLine: 'Skipped 1 world-state operation(s) targeting pinned rows.',
   SkippedMissingLine: 'Skipped 1 world-state operation(s) targeting missing rows.',
   Eight: 8,
+  KeptNames: Object.freeze({
+    Heading: 'RELATIONSHIPS YOU KEEP:',
+    ElsewhereHeading: 'RELATIONSHIPS KEPT ELSEWHERE:',
+    KeptTail: ', and any other entity not named under RELATIONSHIPS KEPT ELSEWHERE',
+    KeptTailItem: 'and any other entity not named under RELATIONSHIPS KEPT ELSEWHERE',
+    NoKeptLine: 'any entity not named under RELATIONSHIPS KEPT ELSEWHERE',
+    NoneWord: 'none',
+    RowPrefix: '- ',
+    RowCodeEnd: ' |',
+    OutsiderFacetText: 'Counts his visits to the counting house.',
+    SecondMainSlug: 'maren',
+    SecondMainName: 'Maren Holt',
+    Bond: 'Keeps an eye on the harbor ledgers.',
+    PipedSlug: 'orsa',
+    PipedName: 'Orsa | Quill',
+    HandleMarkedHandle: 'old-tam',
+    HandleMarkedName: 'Old Tam (@the gate)',
+    TwinHandle: 'second-vorn',
+  }),
+  RosterEntries: Object.freeze({
+    CastId: 'cast-1',
+    CastName: 'Ilse Marr',
+    CastAlias: 'The Tallykeeper',
+    NpcHandle: 'bram',
+    NpcName: 'Bram Teller',
+    NamelessNpcHandle: 'watchman',
+    SubjectId: 'S4',
+    SubjectLabel: 'Salt Quay',
+    SubjectAka: 'Old Quay',
+    ExpectedLines: Object.freeze([
+      'Cast: Ilse Marr (aliases: The Tallykeeper) [Recurring Cast]',
+      'NPC: Bram Teller (@bram)',
+      'NPC: watchman (@watchman)',
+      'Subject: Salt Quay | place (aliases: Old Quay)',
+    ]),
+  }),
   TreeFixtures: Object.freeze({
     MainBond: 'Guards her plans around Frost.',
     MainFacetText: 'Wary of his sudden generosity.',
@@ -528,6 +564,83 @@ async function prepareSkippedRepair(world) {
     pacts: [],
   });
   return { tightCatalog, partialOutput };
+}
+
+/**
+ * @returns {{world: ReturnType<typeof createSeededWorld>, pair: {userTurn: object, assistantTurn: object}}}
+ * @throws {Error}
+ */
+function createTwoMainCastWorld() {
+  const world = createSeededWorld();
+  world.store.createCharacter(world.campaign.id, {
+    slug: Suite.KeptNames.SecondMainSlug,
+    name: Suite.KeptNames.SecondMainName,
+    tier: CharacterTier.Main,
+    avatarToken: AvatarToken.Slate,
+  });
+  const pair = addTurnPair(world.store, world.campaign.id, world, {
+    userText: Suite.Turns.UserOne,
+    assistantText: Suite.Turns.AssistantOne,
+  });
+  return { world, pair };
+}
+
+/**
+ * @param {{messages: Array<{content: string}>}} call
+ * @returns {{rosterLines: string[], keptSection: string, elsewhereSection: string}}
+ * @throws {Error}
+ */
+function readRosterAndOwnerSections(call) {
+  const settings = WorldStateExtractorService.Settings;
+  const [rosterSection, keptSection, elsewhereSection] = call.messages[Suite.One].content.split(settings.BlankLine);
+  const [rosterHeading, ...rosterLines] = rosterSection.split(settings.Newline);
+  assert.equal(rosterHeading, settings.SectionHeadings.Roster);
+  return { rosterLines, keptSection, elsewhereSection };
+}
+
+/**
+ * @param {string} section
+ * @returns {string[]}
+ */
+function namesOnSectionLine(section) {
+  const settings = WorldStateExtractorService.Settings;
+  return section.split(settings.Newline)[Suite.One].split(settings.CommaSpace);
+}
+
+/**
+ * @param {ReadonlyArray<string>} rosterLines
+ * @param {ReadonlyArray<string>} names
+ * @returns {string[]}
+ * @throws {Error}
+ */
+function orderByRoster(rosterLines, names) {
+  const ordered = rosterLines
+    .map((rosterLine) => names.find((name) => rosterLine.includes(name)))
+    .filter((name) => name !== undefined);
+  assert.equal(ordered.length, names.length);
+  return ordered;
+}
+
+/**
+ * @param {ReadonlyArray<string>} names
+ * @returns {string}
+ */
+function keptSectionFor(names) {
+  const settings = WorldStateExtractorService.Settings;
+  const line = names.length > Suite.Zero
+    ? `${names.join(settings.CommaSpace)}${Suite.KeptNames.KeptTail}`
+    : Suite.KeptNames.NoKeptLine;
+  return [Suite.KeptNames.Heading, line].join(settings.Newline);
+}
+
+/**
+ * @param {ReadonlyArray<string>} names
+ * @returns {string}
+ */
+function elsewhereSectionFor(names) {
+  const settings = WorldStateExtractorService.Settings;
+  const line = names.length > Suite.Zero ? names.join(settings.CommaSpace) : Suite.KeptNames.NoneWord;
+  return [Suite.KeptNames.ElsewhereHeading, line].join(settings.Newline);
 }
 
 after(() => {
@@ -2959,6 +3072,250 @@ describe('WorldStateExtractorService validation, CRUD, repair, budget, truncatio
       assert.equal(canonicalFaction.ref, fix2.FactionSubjectId);
       assert.equal(canonicalFaction.label, fix2.StormcrownAlias);
       assert.equal(canonicalFaction.storeToken, fix2.FactionSubjectId);
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('names whose relationships the model keeps', async () => {
+    const { world } = createTwoMainCastWorld();
+    try {
+      const { client, calls } = createFakeClient([], { store: world.store });
+      const extractor = new WorldStateExtractorService({
+        store: world.store,
+        client,
+        scribeService: world.scribeService,
+      });
+      await extractor.extractPendingTurns({ campaignId: world.campaign.id });
+      await extractor.auditScene({ campaignId: world.campaign.id, sceneNumber: Suite.One });
+      assert.equal(calls.length, Suite.Two);
+      const keptNames = [Suite.PlayerName, Suite.WitnessName, Suite.NpcName];
+      const elsewhereNames = [Suite.CompanionName, Suite.KeptNames.SecondMainName];
+      for (const call of calls) {
+        const { rosterLines, keptSection, elsewhereSection } = readRosterAndOwnerSections(call);
+        assert.equal(keptSection, keptSectionFor(orderByRoster(rosterLines, keptNames)));
+        assert.equal(elsewhereSection, elsewhereSectionFor(orderByRoster(rosterLines, elsewhereNames)));
+      }
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('lists marked names whole and a shared name once', async () => {
+    const { world } = createTwoMainCastWorld();
+    try {
+      world.store.createCharacter(world.campaign.id, {
+        slug: Suite.KeptNames.PipedSlug,
+        name: Suite.KeptNames.PipedName,
+        tier: CharacterTier.Recurring,
+        avatarToken: AvatarToken.Amber,
+      });
+      world.store.createEncounterNpc(world.campaign.id, {
+        handle: Suite.KeptNames.HandleMarkedHandle,
+        name: Suite.KeptNames.HandleMarkedName,
+        role: Suite.NpcRole,
+        presence: EncounterNpcPresence.Active,
+      });
+      world.store.createEncounterNpc(world.campaign.id, {
+        handle: Suite.KeptNames.TwinHandle,
+        name: Suite.NpcName,
+        role: Suite.NpcRole,
+        presence: EncounterNpcPresence.Active,
+      });
+      const { client, calls } = createFakeClient([], { store: world.store });
+      const extractor = new WorldStateExtractorService({
+        store: world.store,
+        client,
+        scribeService: world.scribeService,
+      });
+      await extractor.extractPendingTurns({ campaignId: world.campaign.id });
+
+      const keptItems = namesOnSectionLine(readRosterAndOwnerSections(calls[Suite.Zero]).keptSection);
+      assert.deepEqual(keptItems.toSorted(), [
+        Suite.PlayerName,
+        Suite.WitnessName,
+        Suite.NpcName,
+        Suite.KeptNames.PipedName,
+        Suite.KeptNames.HandleMarkedName,
+        Suite.KeptNames.KeptTailItem,
+      ].toSorted());
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('buildEntries gives each line with the name it shows', () => {
+    const fixture = Suite.RosterEntries;
+    const options = {
+      characters: [
+        { id: fixture.CastId, name: fixture.CastName, aliases: [fixture.CastAlias], scribeSubjectId: null, archived: false },
+      ],
+      encounterNpcs: [
+        { handle: fixture.NpcHandle, name: fixture.NpcName, presence: EncounterNpcPresence.Active },
+        { handle: fixture.NamelessNpcHandle, presence: EncounterNpcPresence.Active },
+      ],
+      subjects: [
+        {
+          id: fixture.SubjectId,
+          label: fixture.SubjectLabel,
+          kind: ScribeCategory.SubjectKinds.Place,
+          aka: [fixture.SubjectAka],
+          mergedInto: null,
+        },
+      ],
+      includeOwnershipRoles: true,
+    };
+
+    const entries = WorldStateRoster.buildEntries(options);
+
+    assert.deepEqual(entries.map((entry) => entry.line), fixture.ExpectedLines);
+    assert.deepEqual(entries.map((entry) => entry.name), [
+      fixture.CastName,
+      fixture.NpcName,
+      fixture.NamelessNpcHandle,
+      fixture.SubjectLabel,
+    ]);
+  });
+
+  it('names nobody as kept when every roster entity is Main Cast', async () => {
+    const world = createSeededWorld();
+    try {
+      world.store.updateCharacter(world.campaign.id, world.frost.id, { isPlayer: false });
+      world.store.updateCharacter(world.campaign.id, world.collette.id, { tier: CharacterTier.Main });
+      world.store.deleteEncounterNpc(world.campaign.id, world.vorn.id);
+      addTurnPair(world.store, world.campaign.id, world, {
+        userText: Suite.Turns.UserOne,
+        assistantText: Suite.Turns.AssistantOne,
+      });
+      const { client, calls } = createFakeClient([], { store: world.store });
+      const extractor = new WorldStateExtractorService({
+        store: world.store,
+        client,
+        scribeService: world.scribeService,
+      });
+      await extractor.extractPendingTurns({ campaignId: world.campaign.id });
+      const { rosterLines, keptSection, elsewhereSection } = readRosterAndOwnerSections(calls[Suite.Zero]);
+      const mainNames = [Suite.PlayerName, Suite.CompanionName, Suite.WitnessName];
+      assert.equal(keptSection, keptSectionFor([]));
+      assert.equal(elsewhereSection, elsewhereSectionFor(orderByRoster(rosterLines, mainNames)));
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('an owner outside the roster is still the model\'s to keep', async () => {
+    const world = createSeededWorld();
+    try {
+      const pairOne = addTurnPair(world.store, world.campaign.id, world, {
+        userText: Suite.Turns.UserOne,
+        assistantText: Suite.Turns.AssistantOne,
+      });
+      const relOps = WorldStateExtractorService.Settings.RelationshipOps;
+      const rootReply = JSON.stringify({
+        items: [],
+        relationships: [
+          {
+            op: relOps.Root,
+            turnSeq: pairOne.assistantTurn.seq,
+            from: Suite.TreeFixtures.SubjectName,
+            to: Suite.PlayerName,
+            bond: Suite.TreeFixtures.SubjectBond,
+          },
+        ],
+        pacts: [],
+      });
+      const { client: rootClient } = createFakeClient([rootReply], { store: world.store });
+      const rootExtractor = new WorldStateExtractorService({
+        store: world.store,
+        client: rootClient,
+        scribeService: world.scribeService,
+      });
+      await rootExtractor.extractPendingTurns({ campaignId: world.campaign.id });
+      const [outsiderRel] = world.store.worldState.listRelationships(world.campaign.id).relationships;
+
+      const pairTwo = addTurnPair(world.store, world.campaign.id, world, {
+        userText: Suite.Turns.UserTwo,
+        assistantText: Suite.Turns.AssistantTwo,
+      });
+      const facetReply = JSON.stringify({
+        items: [],
+        relationships: [
+          {
+            op: relOps.FacetAdd,
+            turnSeq: pairTwo.assistantTurn.seq,
+            code: outsiderRel.code,
+            kind: RelationshipFacetKind.Respects,
+            strength: RelationshipFacetStrength.Steady,
+            text: Suite.KeptNames.OutsiderFacetText,
+          },
+        ],
+        pacts: [],
+      });
+      const { client, calls } = createFakeClient([facetReply], { store: world.store });
+      const extractor = new WorldStateExtractorService({
+        store: world.store,
+        client,
+        scribeService: world.scribeService,
+      });
+      const outcome = await extractor.extractPendingTurns({ campaignId: world.campaign.id });
+
+      const settings = WorldStateExtractorService.Settings;
+      const rowStart = `${Suite.KeptNames.RowPrefix}${outsiderRel.code}${Suite.KeptNames.RowCodeEnd}`;
+      const row = calls[Suite.Zero].messages[Suite.One].content
+        .split(settings.Newline)
+        .find((line) => line.startsWith(rowStart));
+      assert.equal(row.includes(Suite.TreeFixtures.SubjectName), true);
+      const { elsewhereSection } = readRosterAndOwnerSections(calls[Suite.Zero]);
+      assert.equal(namesOnSectionLine(elsewhereSection).includes(Suite.TreeFixtures.SubjectName), false);
+      assert.equal(outcome.appliedCount, Suite.One);
+      assert.equal(outcome.rejectedCount, Suite.Zero);
+      const updatedRel = world.store.worldState.getRelationship(world.campaign.id, outsiderRel.id);
+      assert.equal(updatedRel.facets[Suite.Zero].text, Suite.KeptNames.OutsiderFacetText);
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('the list and the check agree', async () => {
+    const { world, pair } = createTwoMainCastWorld();
+    try {
+      const rosterNames = [
+        Suite.PlayerName,
+        Suite.CompanionName,
+        Suite.WitnessName,
+        Suite.KeptNames.SecondMainName,
+        Suite.NpcName,
+      ];
+      const reply = JSON.stringify({
+        items: [],
+        relationships: rosterNames.map((rosterName) => ({
+          op: WorldStateExtractorService.Settings.RelationshipOps.Root,
+          turnSeq: pair.assistantTurn.seq,
+          from: rosterName,
+          to: Suite.TreeFixtures.SubjectName,
+          bond: Suite.KeptNames.Bond,
+        })),
+        pacts: [],
+      });
+      const { client, calls } = createFakeClient([reply], { store: world.store });
+      const { serverLog, warnings } = createFakeServerLog();
+      const extractor = new WorldStateExtractorService({
+        store: world.store,
+        client,
+        scribeService: world.scribeService,
+        serverLog,
+      });
+      await extractor.extractPendingTurns({ campaignId: world.campaign.id });
+
+      const { rosterLines, elsewhereSection } = readRosterAndOwnerSections(calls[Suite.Zero]);
+      assert.equal(rosterLines.length, rosterNames.length);
+      const elsewhereNames = namesOnSectionLine(elsewhereSection);
+      const droppedNames = warnings
+        .filter((entry) => entry.scope === WorldStateExtractorService.Settings.LogEvents.MainCastRelationRejected)
+        .map((entry) => entry.fields.from);
+      for (const rosterName of rosterNames) {
+        assert.equal(droppedNames.includes(rosterName), elsewhereNames.includes(rosterName), rosterName);
+      }
     } finally {
       world.store.close();
     }

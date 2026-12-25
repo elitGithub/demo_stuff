@@ -139,15 +139,6 @@ export class CampaignRoutes {
   }
 
   /**
-   * @param {unknown} characterId
-   * @returns {boolean}
-   */
-  static #isBlankId(characterId) {
-    const settings = CampaignRoutes.#Settings;
-    return typeof characterId !== settings.StringType || characterId.trim().length === settings.Zero;
-  }
-
-  /**
    * @param {object} payload
    * @param {string[] | null} warnings
    * @returns {object}
@@ -463,14 +454,14 @@ export class CampaignRoutes {
           idsToCheck.push(...body.sceneState.remoteIds);
         }
         for (const charId of idsToCheck) {
-          if (CampaignRoutes.#isBlankId(charId)) {
+          if (!RequestChecks.isNonBlankString(charId)) {
             throw HttpError.create(HttpStatus.BadRequest, settings.Messages.SceneCharacterIdInvalid);
           }
           this.#requireCampaignCharacter(campaignId, charId);
         }
       }
       if (body.playerCharacterId !== undefined) {
-        if (body.playerCharacterId !== null && CampaignRoutes.#isBlankId(body.playerCharacterId)) {
+        if (body.playerCharacterId !== null && !RequestChecks.isNonBlankString(body.playerCharacterId)) {
           throw HttpError.create(HttpStatus.BadRequest, settings.Messages.PlayerCharacterIdInvalid);
         }
       }

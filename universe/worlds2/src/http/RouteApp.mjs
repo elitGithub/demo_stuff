@@ -15,12 +15,13 @@ export class RouteApp {
   /**
    * @param {import('fastify').FastifyRequest} request
    * @param {import('fastify').FastifyReply} reply
-   * @returns {void}
+   * @returns {import('fastify').FastifyReply}
    */
   static #answerThroughLegacy(request, reply) {
     const context = request.worldsContext;
     reply.hijack();
     void context.table.runLegacy(request.raw, reply.raw, context);
+    return reply;
   }
 
   /**
@@ -32,8 +33,7 @@ export class RouteApp {
   static #tableHandler = (request, reply) => {
     const handler = request.worldsContext.table.handlerFor(request.method, request.routeOptions.url);
     if (handler === null) {
-      RouteApp.#answerThroughLegacy(request, reply);
-      return reply;
+      return RouteApp.#answerThroughLegacy(request, reply);
     }
     return handler(request, reply);
   };
@@ -101,8 +101,7 @@ export class RouteApp {
        * @returns {import('fastify').FastifyReply}
        */
       (request, reply) => {
-        RouteApp.#answerThroughLegacy(request, reply);
-        return reply;
+        return RouteApp.#answerThroughLegacy(request, reply);
       },
     );
     this.#app.setErrorHandler(

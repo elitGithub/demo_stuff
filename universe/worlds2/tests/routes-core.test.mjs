@@ -96,11 +96,22 @@ async function startSyncServer(testContext, answerManualPush) {
 }
 
 /**
+ * @param {RouteTestServer} target
+ * @param {number} status
+ * @returns {Promise<object>}
+ * @throws {Error}
+ */
+async function saveAfterClearingLog(target, status) {
+  target.clearLog();
+  return await target.sendExpecting({ method: HttpMethod.Post, path: CORE_SUITE.SyncSavePath }, status);
+}
+
+/**
  * @returns {object}
  * @throws {Error}
  */
 function storedSettings() {
-  return JSON.parse(JSON.stringify(shared.server.store.getSettings()));
+  return RouteTestServer.asJson(shared.server.store.getSettings());
 }
 
 describe('Core routes on Fastify', () => {
@@ -295,11 +306,7 @@ describe('Core routes on Fastify', () => {
   });
 
   it('answers local only to a sync save without a sync service', async () => {
-    shared.clearLog();
-    const answer = await shared.sendExpecting(
-      { method: HttpMethod.Post, path: CORE_SUITE.SyncSavePath },
-      HttpStatus.Ok,
-    );
+    const answer = await saveAfterClearingLog(shared, HttpStatus.Ok);
     assert.deepEqual(answer, {
       status: SyncStatus.LocalOnly,
       saved: false,
@@ -313,11 +320,7 @@ describe('Core routes on Fastify', () => {
       status: SyncStatus.Saved,
       head: CORE_SUITE.Head,
     }));
-    target.clearLog();
-    const answer = await target.sendExpecting(
-      { method: HttpMethod.Post, path: CORE_SUITE.SyncSavePath },
-      HttpStatus.Ok,
-    );
+    const answer = await saveAfterClearingLog(target, HttpStatus.Ok);
     assert.deepEqual(answer, { saved: true, status: SyncStatus.Saved, head: CORE_SUITE.Head });
     assert.equal(target.callsFor(RouteTestServer.Level.Info, CORE_SUITE.SyncScope).length, RouteTestServer.Sample.One);
   });
@@ -327,11 +330,7 @@ describe('Core routes on Fastify', () => {
       status: SyncStatus.Conflict,
       message: CORE_SUITE.ConflictMessage,
     }));
-    target.clearLog();
-    const answer = await target.sendExpecting(
-      { method: HttpMethod.Post, path: CORE_SUITE.SyncSavePath },
-      HttpStatus.Conflict,
-    );
+    const answer = await saveAfterClearingLog(target, HttpStatus.Conflict);
     assert.deepEqual(answer, {
       status: SyncStatus.Conflict,
       saved: false,

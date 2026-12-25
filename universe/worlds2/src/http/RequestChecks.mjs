@@ -14,6 +14,7 @@ export class RequestChecks {
   static SceneStateNotObjectMessage = 'sceneState must be a plain object.';
   static TrueText = 'true';
   static FalseText = 'false';
+  static NoKeys = Object.freeze([]);
 
   static #Settings = Object.freeze({
     ObjectType: 'object',
@@ -46,6 +47,15 @@ export class RequestChecks {
     QueryTooLongPrefix: 'q must be at most ',
     QueryTooLongSuffix: ' characters without control characters.',
   });
+
+  /**
+   * @param {unknown} value
+   * @returns {boolean}
+   */
+  static isNonBlankString(value) {
+    const settings = RequestChecks.#Settings;
+    return typeof value === settings.StringType && value.trim().length > settings.Zero;
+  }
 
   /**
    * @param {number} maxLength

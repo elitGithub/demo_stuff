@@ -3,14 +3,12 @@ import { after, before, describe, it } from 'node:test';
 import { HttpServices } from '../src/http/HttpServices.mjs';
 import { ModelChecks } from '../src/http/ModelChecks.mjs';
 import { RequestChecks } from '../src/http/RequestChecks.mjs';
-import { Security } from '../src/http/Security.mjs';
 import { HttpMethod } from '../src/http/enums/HttpMethod.mjs';
 import { HttpStatus } from '../src/http/enums/HttpStatus.mjs';
 import { CharacterRoutes } from '../src/http/routes/CharacterRoutes.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { EntryKind } from '../src/store/enums/EntryKind.mjs';
 import { EntryState } from '../src/store/enums/EntryState.mjs';
-import { createFakeModelCatalog } from './support/createFakeModelCatalog.mjs';
 import { OptionsContract } from './support/OptionsContract.mjs';
 import { RouteTestServer } from './support/RouteTestServer.mjs';
 
@@ -26,6 +24,9 @@ const CHARACTER_SUITE = Object.freeze({
     Unknown: 'unknown',
   }),
   CampaignTitle: 'Character routes campaign',
+  DuplicateNamePrefix: 'A character named ',
+  DuplicateNameJoin: ' already exists in ',
+  DuplicateNameSuffix: '.',
   OtherCampaignTitle: 'Character routes other campaign',
   Name: 'Vessa',
   Slug: 'vessa',
@@ -47,7 +48,6 @@ const CHARACTER_SUITE = Object.freeze({
   QueryFiller: 'a',
   ControlQuery: '?q=%01',
   InvalidModel: "bad id'/x",
-  FlakyModel: 'flaky/model',
   TemplateLabel: 'Saved from the campaign',
   NotBoolean: 'yes',
   NotString: 5,
@@ -68,7 +68,6 @@ const CHARACTER_SUITE = Object.freeze({
   RefusalSuffix: "' is not a valid OpenRouter model ID.",
   NewCharacterName: 'The new character',
   WarningMiddle: "'s model override ",
-  WarningSuffix: ' could not be checked: HTTP 500.',
   TempPrefix: 'worlds-routes-character-test-',
   EnvApiKey: 'sk-routes-character-env-secret',
 });
@@ -211,6 +210,31 @@ async function plantSubject(card) {
     card,
   });
   return { campaignId, knownHiddenFeatureCharacterIds: [subject.id] };
+}
+
+/**
+ * @returns {Promise<{campaignId: string, id: string, entry: object}>}
+ * @throws {Error}
+ */
+async function createCharacterWithEntry() {
+  const campaignId = await shared.createCampaignId(CHARACTER_SUITE.CampaignTitle);
+  const { id } = await createCharacter(campaignId);
+  const entry = await createEntry(campaignId, id);
+  return { campaignId, id, entry };
+}
+
+/**
+ * @param {string} requestPath
+ * @param {string} characterId
+ * @returns {Promise<void>}
+ * @throws {Error}
+ */
+async function assertAvatarMissing(requestPath, characterId) {
+  await shared.assertErrorAnswer(
+    { method: HttpMethod.Get, path: requestPath },
+    HttpStatus.NotFound,
+    `${CHARACTER_SUITE.AvatarNotFoundPrefix}${characterId}`,
+  );
 }
 
 /**
@@ -375,6 +399,19 @@ describe('Character routes on Fastify', () => {
       [{ modelOverride: CHARACTER_SUITE.InvalidModel }, refusalMessage(CHARACTER_SUITE.NewCharacterName)],
     ]);
     assert.deepEqual(listedIds(await shared.readOk(listPath)), []);
+
+    const { id } = await createCharacter(campaignId);
+    const { DuplicateNamePrefix, DuplicateNameJoin, DuplicateNameSuffix } = CHARACTER_SUITE;
+    await shared.assertErrorAnswer(
+      {
+        method: HttpMethod.Post,
+        path: listPath,
+        body: JSON.stringify({ slug: CHARACTER_SUITE.OtherSlug, name: CHARACTER_SUITE.Name }),
+      },
+      HttpStatus.Conflict,
+      `${DuplicateNamePrefix}${CHARACTER_SUITE.Name}${DuplicateNameJoin}${CHARACTER_SUITE.CampaignTitle}${DuplicateNameSuffix}`,
+    );
+    assert.deepEqual(listedIds(await shared.readOk(listPath)), [id]);
   });
 
   it('refuses each bad patch field in the order the checks run', async () => {
@@ -415,20 +452,16 @@ describe('Character routes on Fastify', () => {
   });
 
   it('carries the model warnings on create and patch', async (testContext) => {
-    const { catalog } = createFakeModelCatalog({
-      answerProvider: () => new Response(null, { status: HttpStatus.ServerError }),
-    });
-    const running = await RouteTestServer.startForTest(testContext, startOptions({ modelCatalog: catalog }));
+    const running = await RouteTestServer.startFlakyCatalogForTest(testContext, startOptions());
     const campaignId = await running.createCampaignId(CHARACTER_SUITE.CampaignTitle);
-    const warnings = [
-      `${CHARACTER_SUITE.Name}${CHARACTER_SUITE.WarningMiddle}${CHARACTER_SUITE.FlakyModel}${CHARACTER_SUITE.WarningSuffix}`,
-    ];
+    const { FlakyModel, FlakyWarningSuffix } = RouteTestServer.Sample;
+    const warnings = [`${CHARACTER_SUITE.Name}${CHARACTER_SUITE.WarningMiddle}${FlakyModel}${FlakyWarningSuffix}`];
 
-    const created = await createCharacter(campaignId, { modelOverride: CHARACTER_SUITE.FlakyModel }, running);
+    const created = await createCharacter(campaignId, { modelOverride: FlakyModel }, running);
     assert.deepEqual(created.warnings, warnings);
     const requestPath = characterPath(campaignId, created.id);
     await running.patchItem(requestPath, { modelOverride: null });
-    const patched = await running.patchItem(requestPath, { modelOverride: CHARACTER_SUITE.FlakyModel });
+    const patched = await running.patchItem(requestPath, { modelOverride: FlakyModel });
     assert.deepEqual(patched.warnings, warnings);
   });
 
@@ -485,10 +518,8 @@ describe('Character routes on Fastify', () => {
   });
 
   it('creates, lists, edits, retires, restores and keeps an entry', async () => {
-    const campaignId = await shared.createCampaignId(CHARACTER_SUITE.CampaignTitle);
-    const { id } = await createCharacter(campaignId);
+    const { campaignId, id, entry } = await createCharacterWithEntry();
 
-    const entry = await createEntry(campaignId, id);
     assert.deepEqual(listedIds(await shared.readOk(entriesPath(campaignId, id))), [entry.id]);
     const edited = await shared.patchItem(entryPath(campaignId, id, entry.id), {
       text: CHARACTER_SUITE.RevisedEntryText,
@@ -541,11 +572,7 @@ describe('Character routes on Fastify', () => {
     for (const request of foreignEntryRequests) {
       await shared.assertErrorAnswer(request, HttpStatus.NotFound, RequestChecks.NotFoundMessage);
     }
-    await shared.assertErrorAnswer(
-      { method: HttpMethod.Get, path: avatarPath(campaignId, id) },
-      HttpStatus.NotFound,
-      `${CHARACTER_SUITE.AvatarNotFoundPrefix}${id}`,
-    );
+    await assertAvatarMissing(avatarPath(campaignId, id), id);
   });
 
   it('requires the campaign before anything else on every route', async () => {
@@ -582,11 +609,7 @@ describe('Character routes on Fastify', () => {
 
     const removed = await shared.sendExpecting({ method: HttpMethod.Delete, path: requestPath }, HttpStatus.Ok);
     assert.equal(removed.character.id, id);
-    await shared.assertErrorAnswer(
-      { method: HttpMethod.Get, path: requestPath },
-      HttpStatus.NotFound,
-      `${CHARACTER_SUITE.AvatarNotFoundPrefix}${id}`,
-    );
+    await assertAvatarMissing(requestPath, id);
   });
 
   it('generates an avatar in the llm bucket for the campaign', async (testContext) => {
@@ -657,6 +680,16 @@ describe('Character routes on Fastify', () => {
     await running.assertRejectsFields(HttpMethod.Patch, requestPath, [
       [{ modelOverride: CHARACTER_SUITE.InvalidModel }, refusalMessage(CHARACTER_SUITE.Name)],
     ]);
+    await running.assertRejectsFields(HttpMethod.Post, listPath, [
+      [
+        {
+          slug: CHARACTER_SUITE.OtherSlug,
+          name: CHARACTER_SUITE.OtherName,
+          modelOverride: CHARACTER_SUITE.InvalidModel,
+        },
+        refusalMessage(CHARACTER_SUITE.OtherName),
+      ],
+    ]);
     await running.assertRejectsUnknownKey(HttpMethod.Post, listPath, Label.Character);
     await running.assertRejectsUnknownKey(HttpMethod.Patch, requestPath, Label.Character);
     await running.assertRejectsUnknownKey(HttpMethod.Post, entriesPath(campaignId, id), Label.Entry);
@@ -685,14 +718,11 @@ describe('Character routes on Fastify', () => {
       JSON.stringify({ slug: CHARACTER_SUITE.Slug, name: CHARACTER_SUITE.Name }),
       JSON.stringify({ slug: CHARACTER_SUITE.OtherSlug, name: CHARACTER_SUITE.OtherName }),
     );
-    await shared.assertRejectsBadBodies(HttpMethod.Post, listPath);
-    await shared.assertPastLimitCloses(HttpMethod.Post, listPath, Security.MaxBodyBytes);
+    await shared.assertRejectsBadAndOversizedBodies(HttpMethod.Post, listPath);
   });
 
   it('rejects unknown body keys on the entry and avatar routes', async () => {
-    const campaignId = await shared.createCampaignId(CHARACTER_SUITE.CampaignTitle);
-    const { id } = await createCharacter(campaignId);
-    const entry = await createEntry(campaignId, id);
+    const { campaignId, id, entry } = await createCharacterWithEntry();
     const { Entry } = CHARACTER_SUITE.Label;
     const { AvatarLabel } = RouteTestServer.Sample;
     const rejected = [
@@ -702,15 +732,11 @@ describe('Character routes on Fastify', () => {
       [HttpMethod.Put, avatarPath(campaignId, id), AvatarLabel],
       [HttpMethod.Post, generatePath(campaignId, id), AvatarLabel],
     ];
-    for (const [method, requestPath, label] of rejected) {
-      await shared.assertRejectsUnknownKey(method, requestPath, label);
-    }
+    await shared.assertRejectsUnknownKeys(rejected);
   });
 
   it('keeps fixed words apart from ids', async () => {
-    const campaignId = await shared.createCampaignId(CHARACTER_SUITE.CampaignTitle);
-    const { id } = await createCharacter(campaignId);
-    const entry = await createEntry(campaignId, id);
+    const { campaignId, id, entry } = await createCharacterWithEntry();
     const { SaveToLibrary, Entries, Unknown } = CHARACTER_SUITE.Segment;
 
     for (const word of [SaveToLibrary, Entries]) {

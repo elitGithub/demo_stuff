@@ -75,6 +75,8 @@ const REQUEST_CHECKS_SUITE = Object.freeze({
   QueryMaxLength: 7,
   QueryTooLongMessage: 'q must be at most 7 characters without control characters.',
   ControlQuery: '\u0001',
+  NonBlankStrings: Object.freeze(['a', '  a  ']),
+  BlankOrNonStrings: Object.freeze(['', '   ', '\t\n', undefined, null, 5, Object.freeze([]), Object.freeze({})]),
 });
 
 const { bodyRequest: createBodyRequest } = RouteTestServer;
@@ -128,6 +130,19 @@ describe('RequestChecks.queryTooLongMessage', () => {
     const suite = REQUEST_CHECKS_SUITE;
 
     assert.equal(RequestChecks.queryTooLongMessage(suite.QueryMaxLength), suite.QueryTooLongMessage);
+  });
+});
+
+describe('RequestChecks.isNonBlankString', () => {
+  it('accepts a string holding a character and rejects blanks and other values', () => {
+    const suite = REQUEST_CHECKS_SUITE;
+
+    for (const value of suite.NonBlankStrings) {
+      assert.equal(RequestChecks.isNonBlankString(value), true);
+    }
+    for (const value of suite.BlankOrNonStrings) {
+      assert.equal(RequestChecks.isNonBlankString(value), false);
+    }
   });
 });
 

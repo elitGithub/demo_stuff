@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import { HttpServices } from '../src/http/HttpServices.mjs';
 import { RequestChecks } from '../src/http/RequestChecks.mjs';
-import { Security } from '../src/http/Security.mjs';
 import { HttpMethod } from '../src/http/enums/HttpMethod.mjs';
 import { HttpStatus } from '../src/http/enums/HttpStatus.mjs';
 import { LoreRoutes } from '../src/http/routes/LoreRoutes.mjs';
@@ -282,8 +281,7 @@ describe('Lore routes on Fastify', () => {
       (term) => JSON.stringify({ term, definition: LORE_SUITE.Definition }),
     );
     await shared.assertCreatesWithoutJsonType(listPath, firstBody, secondBody);
-    await shared.assertRejectsBadBodies(HttpMethod.Post, listPath);
-    await shared.assertPastLimitCloses(HttpMethod.Post, listPath, Security.MaxBodyBytes);
+    await shared.assertRejectsBadAndOversizedBodies(HttpMethod.Post, listPath);
   });
 
   it('rejects unknown body keys on every route that reads a body', async () => {

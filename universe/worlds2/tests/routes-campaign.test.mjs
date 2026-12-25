@@ -3,7 +3,6 @@ import { after, before, describe, it } from 'node:test';
 import { TurnEngine } from '../src/engine/TurnEngine.mjs';
 import { HttpServices } from '../src/http/HttpServices.mjs';
 import { RequestChecks } from '../src/http/RequestChecks.mjs';
-import { Security } from '../src/http/Security.mjs';
 import { HttpMethod } from '../src/http/enums/HttpMethod.mjs';
 import { HttpStatus } from '../src/http/enums/HttpStatus.mjs';
 import { RouteBucket } from '../src/http/enums/RouteBucket.mjs';
@@ -16,7 +15,6 @@ import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { EntryKind } from '../src/store/enums/EntryKind.mjs';
 import { FlashbackMode } from '../src/store/enums/FlashbackMode.mjs';
 import { WorldStateVisibility } from '../src/store/enums/WorldStateVisibility.mjs';
-import { createFakeModelCatalog } from './support/createFakeModelCatalog.mjs';
 import { OptionsContract } from './support/OptionsContract.mjs';
 import { RouteTestServer } from './support/RouteTestServer.mjs';
 
@@ -31,8 +29,10 @@ const CAMPAIGN_SUITE = Object.freeze({
   SecondTitle: 'Campaign routes second campaign',
   RenamedTitle: 'Campaign routes renamed campaign',
   TemplateName: 'Saved campaign world',
-  FlakyModels: Object.freeze({ main: 'flaky/model' }),
-  FlakyWarnings: Object.freeze(['The main slot model flaky/model could not be checked: HTTP 500.']),
+  FlakyModels: Object.freeze({ main: RouteTestServer.Sample.FlakyModel }),
+  FlakyWarnings: Object.freeze([
+    `The main slot model ${RouteTestServer.Sample.FlakyModel}${RouteTestServer.Sample.FlakyWarningSuffix}`,
+  ]),
   NotObjectValue: 'text',
   PlayerSlug: 'ayla',
   PlayerName: 'Ayla',
@@ -96,11 +96,10 @@ const MISSING_CHARACTER_MESSAGE =
 let shared = null;
 
 /**
- * @param {object} [serverOptions]
- * @returns {{tempPrefix: string, envApiKey: string, serverOptions: object}}
+ * @returns {{tempPrefix: string, envApiKey: string}}
  */
-function startOptions(serverOptions = {}) {
-  return { tempPrefix: CAMPAIGN_SUITE.TempPrefix, envApiKey: CAMPAIGN_SUITE.EnvApiKey, serverOptions };
+function startOptions() {
+  return { tempPrefix: CAMPAIGN_SUITE.TempPrefix, envApiKey: CAMPAIGN_SUITE.EnvApiKey };
 }
 
 /**
@@ -179,7 +178,7 @@ describe('Campaign routes on Fastify', () => {
     const second = await running.createCampaignId(CAMPAIGN_SUITE.SecondTitle);
 
     const listed = await running.readOk(CampaignsPath);
-    assert.deepEqual(listed, JSON.parse(JSON.stringify(running.server.store.listCampaigns())));
+    assert.deepEqual(listed, RouteTestServer.asJson(running.server.store.listCampaigns()));
     const { ids, nextCursor } = await running.readTwoPageIds(CampaignsPath);
     assert.deepEqual(ids.sort(), [first, second].sort());
     assert.equal(nextCursor, null);
@@ -202,10 +201,7 @@ describe('Campaign routes on Fastify', () => {
   });
 
   it('carries the model warnings on create, wizard and patch', async (testContext) => {
-    const { catalog } = createFakeModelCatalog({
-      answerProvider: () => new Response(null, { status: HttpStatus.ServerError }),
-    });
-    const running = await RouteTestServer.startForTest(testContext, startOptions({ modelCatalog: catalog }));
+    const running = await RouteTestServer.startFlakyCatalogForTest(testContext, startOptions());
     const fields = wizardBody({ models: CAMPAIGN_SUITE.FlakyModels });
     const warnings = [...CAMPAIGN_SUITE.FlakyWarnings];
 
@@ -401,7 +397,7 @@ describe('Campaign routes on Fastify', () => {
 
     const { flashback, timeLabel } = campaign.sceneState;
     const unchanged = await shared.patchItem(requestPath, { sceneState: { flashback } });
-    assert.deepEqual(unchanged.sceneState.flashback, JSON.parse(JSON.stringify(flashback)));
+    assert.deepEqual(unchanged.sceneState.flashback, RouteTestServer.asJson(flashback));
     const relabelled = await shared.patchItem(requestPath, {
       sceneState: { timeLabel: `${CAMPAIGN_SUITE.Padding}${timeLabel.toUpperCase()}${CAMPAIGN_SUITE.Padding}` },
     });
@@ -567,10 +563,9 @@ describe('Campaign routes on Fastify', () => {
     const campaignId = await shared.createCampaignId(CAMPAIGN_SUITE.Title);
 
     await shared.assertCreatesWithoutJsonType(CampaignsPath, JSON.stringify(wizardBody()));
-    await shared.assertRejectsBadBodies(HttpMethod.Post, CampaignsPath);
+    await shared.assertRejectsBadAndOversizedBodies(HttpMethod.Post, CampaignsPath);
     await shared.assertRejectsBadBodies(HttpMethod.Post, FROM_WIZARD_PATH);
     await shared.assertRejectsBadBodies(HttpMethod.Patch, campaignPath(campaignId));
-    await shared.assertPastLimitCloses(HttpMethod.Post, CampaignsPath, Security.MaxBodyBytes);
     await shared.assertPastLimitCloses(HttpMethod.Post, FROM_WIZARD_PATH, BuilderDraftRoutes.MaxBodyBytes);
   });
 

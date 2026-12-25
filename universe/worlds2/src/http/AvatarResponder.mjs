@@ -158,7 +158,7 @@ export class AvatarResponder {
     const settings = AvatarResponder.#Settings;
     return await this.#streams.runWithAbortController(request, response, async (signal) => {
       const body = await RequestChecks.readCheckedBody(request, settings.GenerateKeys, settings.Label);
-      if (typeof body.model !== settings.StringType || body.model.trim().length === settings.Zero) {
+      if (!RequestChecks.isNonBlankString(body.model)) {
         throw HttpError.create(HttpStatus.BadRequest, settings.Messages.InvalidModelType);
       }
       const model = body.model.trim();

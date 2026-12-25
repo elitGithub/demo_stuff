@@ -56,6 +56,9 @@ export class WorldStateExtractorService {
     BlockClose: '] ',
     NoStoryText: '(no story text)',
     NoneText: '(none)',
+    KeptNamesTail: ', and any other entity not named under RELATIONSHIPS KEPT ELSEWHERE',
+    NoKeptNamesLine: 'any entity not named under RELATIONSHIPS KEPT ELSEWHERE',
+    NoElsewhereNames: 'none',
     PlacePrefix: WorldStateEntityResolver.Settings.PlacePrefix,
     StoragePrefix: WorldStateEntityResolver.Settings.StoragePrefix,
     LeadingPlacePrefixPattern: /^(?:place:\s*)+/iu,
@@ -84,6 +87,8 @@ export class WorldStateExtractorService {
     }),
     SectionHeadings: Object.freeze({
       Roster: 'ENTITY ROSTER:',
+      KeptRelationships: 'RELATIONSHIPS YOU KEEP:',
+      ElsewhereRelationships: 'RELATIONSHIPS KEPT ELSEWHERE:',
       WorldState: 'ACTIVE WORLD STATE:',
       NewMessages: 'NEW MESSAGES:',
       SceneTranscriptOpen: 'SCENE TRANSCRIPT (Scene #',
@@ -289,7 +294,7 @@ export class WorldStateExtractorService {
       '- reveal: { "op": "reveal", "turnSeq": 12, "code": "I1", "target": "public or Entity Name" }',
       '- conceal: { "op": "conceal", "turnSeq": 12, "code": "I1", "reason": "brief reason" }',
       '',
-      'Relationship ops ("relationships") — ONLY for Recurring Cast, walk-on NPCs, players, and subjects; NEVER emit any relationship op whose "from" (or parent R# owner) is a Main Cast character (Main Cast outgoing relationships are owned by Brain Rounds):',
+      'Relationship ops ("relationships") — write them for the entities named under RELATIONSHIPS YOU KEEP in the request, and for any other entity that is not named under RELATIONSHIPS KEPT ELSEWHERE. When "from" (or the owner of the parent R#) is named under RELATIONSHIPS KEPT ELSEWHERE, emit nothing: those relationships are written by another part of the system:',
       '- root: { "op": "root", "turnSeq": 12, "from": "Entity A", "to": "Entity B", "bond": "one concise standing attitude sentence", "temperature": "optional short-term scene carryover", "hidden": false }',
       `- facet_add: { "op": "facet_add", "turnSeq": 12, "from": "Entity A", "to": "Entity B", "kind": "${RelationshipFacetKind.AllValues.join(WorldStateExtractorService.#ChoiceSeparator)}", "strength": "${RelationshipFacetStrength.AllValues.join(WorldStateExtractorService.#ChoiceSeparator)}", "text": "one concise feeling line", "hidden": false } (or identify parent root by "code": "R1")`,
       `- facet_update: { "op": "facet_update", "turnSeq": 12, "code": "RF1", "kind": "optional", "strength": "${RelationshipFacetStrength.AllValues.join(WorldStateExtractorService.#ChoiceSeparator)}", "text": "optional updated text", "hidden": false } (include at least one changed field)`,
@@ -308,7 +313,7 @@ export class WorldStateExtractorService {
       'Rules:',
       '1. Use exact entity names from ENTITY ROSTER. Never prefix holder with "place:" or "storage:" when holderKind is "character" or "npc"; use holderKind "place" or "storage" with "container" instead.',
       '2. Only reference active I#/R#/RF#/RM#/P# codes shown in ACTIVE WORLD STATE. NEVER mutate (move/split/update/remove/root/facet_update/facet_fade/end) any row marked pinned; reveal and conceal remain allowed.',
-      '3. Main Cast outgoing relationships are owned by Brain Rounds and must NOT be emitted here.',
+      '3. A relationship that starts from a character named under RELATIONSHIPS KEPT ELSEWHERE is not yours: emit no op for it, whatever the turn shows.',
       '4. Emit only genuine durable state changes. If nothing changed, return { "items": [], "relationships": [], "pacts": [] }.',
       '5. Output valid JSON only. No prose outside the JSON object.',
       ...ContentGuidance.logicLines(),
@@ -334,14 +339,14 @@ export class WorldStateExtractorService {
       '- reveal: { "op": "reveal", "code": "I1", "target": "public or Entity Name" }',
       '- conceal: { "op": "conceal", "code": "I1", "reason": "..." }',
       '',
-      `Relationship ops ("relationships") — NEVER emit ops for Main Cast outgoing relationships (owned by Brain Rounds): root ({ "op": "root", "from": "...", "to": "...", "bond": "...", "temperature": "optional", "hidden": false }), facet_add (code or from+to, kind: ${RelationshipFacetKind.AllValues.join(WorldStateExtractorService.#ChoiceSeparator)}, strength: ${RelationshipFacetStrength.AllValues.join(WorldStateExtractorService.#ChoiceSeparator)}, text, hidden), facet_update (code: RF#, kind/strength/text/hidden), facet_fade (code: RF#), milestone (code or from+to, weight: ${RelationshipMilestoneWeight.AllValues.join(WorldStateExtractorService.#ChoiceSeparator)}, summary, optional facetCode: RF#, hidden), reveal (code: R#|RF#|RM# or from+to, target), conceal (code: R#|RF#|RM# or from+to, reason).`,
+      `Relationship ops ("relationships") — for the entities named under RELATIONSHIPS YOU KEEP in the request and any other entity not named under RELATIONSHIPS KEPT ELSEWHERE; emit nothing whose "from" (or the owner of the parent R#) is named under RELATIONSHIPS KEPT ELSEWHERE: root ({ "op": "root", "from": "...", "to": "...", "bond": "...", "temperature": "optional", "hidden": false }), facet_add (code or from+to, kind: ${RelationshipFacetKind.AllValues.join(WorldStateExtractorService.#ChoiceSeparator)}, strength: ${RelationshipFacetStrength.AllValues.join(WorldStateExtractorService.#ChoiceSeparator)}, text, hidden), facet_update (code: RF#, kind/strength/text/hidden), facet_fade (code: RF#), milestone (code or from+to, weight: ${RelationshipMilestoneWeight.AllValues.join(WorldStateExtractorService.#ChoiceSeparator)}, summary, optional facetCode: RF#, hidden), reveal (code: R#|RF#|RM# or from+to, target), conceal (code: R#|RF#|RM# or from+to, reason).`,
       'Pact ops ("pacts"): add ({ "op": "add", "from": "...", "to": "...", "summary": "...", "hidden": false }), update (code, summary), end (code, status: fulfilled|broken|ended, reason), reveal (code, target), conceal (code, reason).',
       '',
       'Rules:',
       '1. Do not duplicate active items, relationships, or pacts already accurately tracked in ACTIVE WORLD STATE.',
       '2. Use exact entity names from ENTITY ROSTER. Never prefix holder with "place:" or "storage:" when holderKind is "character" or "npc"; use holderKind "place" or "storage" with "container" instead.',
       '3. Only reference active I#/R#/RF#/RM#/P# codes shown in ACTIVE WORLD STATE. NEVER mutate any row marked pinned.',
-      '4. Main Cast outgoing relationships are owned by Brain Rounds and must NOT be emitted here.',
+      '4. A relationship that starts from a character named under RELATIONSHIPS KEPT ELSEWHERE is not yours: emit no op for it, whatever the turn shows.',
       '5. If world state is already accurate, return { "items": [], "relationships": [], "pacts": [] }.',
       '6. Output valid JSON only. No prose outside the JSON object.',
       ...ContentGuidance.logicLines(),
@@ -715,6 +720,7 @@ export class WorldStateExtractorService {
           );
           const candidatePrompt = this.#buildUserPrompt(
             candidateContextData.rosterLines,
+            candidateContextData.relationshipOwners,
             candidateContextData.scopedWorldStateText,
             settings.SectionHeadings.NewMessages,
             candidateEntries,
@@ -1004,6 +1010,7 @@ export class WorldStateExtractorService {
       const systemTokens = attemptBudget.estimate(attemptSystemPrompt);
       const mandatoryPrompt = this.#buildUserPrompt(
         contextData.rosterLines,
+        contextData.relationshipOwners,
         contextData.scopedWorldStateText,
         transcriptHeading,
         [],
@@ -1020,6 +1027,7 @@ export class WorldStateExtractorService {
         const candidateSlice = [sceneEntries[entryIndex], ...keptEntries];
         const candidatePrompt = this.#buildUserPrompt(
           contextData.rosterLines,
+          contextData.relationshipOwners,
           contextData.scopedWorldStateText,
           transcriptHeading,
           candidateSlice,
@@ -1033,6 +1041,7 @@ export class WorldStateExtractorService {
       if (sceneEntries.length > settings.Zero && keptEntries.length === settings.Zero) {
         const latestPrompt = this.#buildUserPrompt(
           contextData.rosterLines,
+          contextData.relationshipOwners,
           contextData.scopedWorldStateText,
           transcriptHeading,
           [sceneEntries[sceneEntries.length - settings.One]],
@@ -1047,6 +1056,7 @@ export class WorldStateExtractorService {
         budget: attemptBudget,
         userPrompt: this.#buildUserPrompt(
           contextData.rosterLines,
+          contextData.relationshipOwners,
           contextData.scopedWorldStateText,
           transcriptHeading,
           keptEntries,
@@ -1323,8 +1333,8 @@ export class WorldStateExtractorService {
    * @param {ReadonlyArray<object>} targetTurns
    * @param {object} loaded
    * @param {string} transcriptText
-   * @returns {Readonly<{allCharacters: ReadonlyArray<object>, charactersById: Map<string, object>, encounterNpcs: ReadonlyArray<object>, entityContext: Readonly<{characters: ReadonlyArray<object>, encounterNpcs: ReadonlyArray<object>, subjects: ReadonlyArray<object>}>, rosterLines: readonly string[], scopedWorldStateText: string, activeScopedCodes: Readonly<{items: readonly string[], relationships: readonly string[], relationshipFacets: readonly string[], relationshipMilestones: readonly string[], pacts: readonly string[]}>}>}
-   * @throws {TypeError}
+   * @returns {Readonly<{allCharacters: ReadonlyArray<object>, charactersById: Map<string, object>, encounterNpcs: ReadonlyArray<object>, entityContext: Readonly<{characters: ReadonlyArray<object>, encounterNpcs: ReadonlyArray<object>, subjects: ReadonlyArray<object>}>, rosterLines: readonly string[], relationshipOwners: Readonly<{kept: readonly string[], elsewhere: readonly string[]}>, scopedWorldStateText: string, activeScopedCodes: Readonly<{items: readonly string[], relationships: readonly string[], relationshipFacets: readonly string[], relationshipMilestones: readonly string[], pacts: readonly string[]}>}>}
+   * @throws {TypeError | RangeError}
    */
   #buildContextData(campaignId, targetTurns, loaded, transcriptText) {
     const settings = WorldStateExtractorService.Settings;
@@ -1407,7 +1417,7 @@ export class WorldStateExtractorService {
     );
     const chosenSubjectIds = [...selectedSubjectSet].filter((subjectId) => activeSubjectIds.has(subjectId));
 
-    const rosterLines = WorldStateRoster.buildLines({
+    const rosterEntries = WorldStateRoster.buildEntries({
       characters: allCharacters,
       encounterNpcs,
       subjects: state.subjects,
@@ -1442,12 +1452,28 @@ export class WorldStateExtractorService {
       subjects: state.subjects,
     });
 
+    const rosterLines = Object.freeze(rosterEntries.map((entry) => entry.line));
+    const keptNames = [];
+    const elsewhereNames = [];
+    for (const rosterName of new Set(rosterEntries.map((entry) => entry.name))) {
+      const isKeptElsewhere = WorldStateEntityResolver.isMainCastOwner(
+        WorldStateRoster.resolveEntityCanonical(rosterName, { entityContext, state }),
+        allCharacters,
+      );
+      (isKeptElsewhere ? elsewhereNames : keptNames).push(rosterName);
+    }
+    const relationshipOwners = Object.freeze({
+      kept: Object.freeze(keptNames),
+      elsewhere: Object.freeze(elsewhereNames),
+    });
+
     return Object.freeze({
       allCharacters,
       charactersById,
       encounterNpcs,
       entityContext,
       rosterLines,
+      relationshipOwners,
       scopedWorldStateText,
       activeScopedCodes,
     });
@@ -1475,15 +1501,18 @@ export class WorldStateExtractorService {
 
   /**
    * @param {readonly string[]} rosterLines
+   * @param {Readonly<{kept: readonly string[], elsewhere: readonly string[]}>} relationshipOwners
    * @param {string} scopedWorldStateText
    * @param {string} transcriptHeading
    * @param {ReadonlyArray<string>} transcriptEntries
    * @returns {string}
    */
-  #buildUserPrompt(rosterLines, scopedWorldStateText, transcriptHeading, transcriptEntries) {
+  #buildUserPrompt(rosterLines, relationshipOwners, scopedWorldStateText, transcriptHeading, transcriptEntries) {
     const settings = WorldStateExtractorService.Settings;
     const sections = [
       `${settings.SectionHeadings.Roster}${settings.Newline}${rosterLines.length > settings.Zero ? rosterLines.join(settings.Newline) : settings.NoneText}`,
+      `${settings.SectionHeadings.KeptRelationships}${settings.Newline}${relationshipOwners.kept.length > settings.Zero ? `${relationshipOwners.kept.join(settings.CommaSpace)}${settings.KeptNamesTail}` : settings.NoKeptNamesLine}`,
+      `${settings.SectionHeadings.ElsewhereRelationships}${settings.Newline}${relationshipOwners.elsewhere.length > settings.Zero ? relationshipOwners.elsewhere.join(settings.CommaSpace) : settings.NoElsewhereNames}`,
       scopedWorldStateText.length > settings.Zero
         ? scopedWorldStateText
         : `${settings.SectionHeadings.WorldState}${settings.Newline}${settings.NoneText}`,

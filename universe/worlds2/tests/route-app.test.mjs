@@ -120,6 +120,12 @@ describe('RouteApp.ensureRoute', () => {
     const table = new RouteTable({
       app,
       errorAnswer: Object.freeze({}),
+      /**
+       * @param {import('node:http').IncomingMessage} rawRequest
+       * @param {import('node:http').ServerResponse} rawResponse
+       * @param {import('../src/http/RequestContext.mjs').RequestContext} context
+       * @returns {Promise<void>}
+       */
       runLegacy: async (rawRequest, rawResponse, context) => {
         contexts.push(context);
         rawResponse.end(suite.LegacyAnswer);

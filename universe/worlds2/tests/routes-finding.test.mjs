@@ -1,11 +1,9 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import { HttpServices } from '../src/http/HttpServices.mjs';
-import { Security } from '../src/http/Security.mjs';
 import { HttpMethod } from '../src/http/enums/HttpMethod.mjs';
 import { HttpStatus } from '../src/http/enums/HttpStatus.mjs';
 import { FindingRoutes } from '../src/http/routes/FindingRoutes.mjs';
-import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { EntityRefKind } from '../src/store/enums/EntityRefKind.mjs';
 import { FindingKind } from '../src/store/enums/FindingKind.mjs';
 import { FindingStatus } from '../src/store/enums/FindingStatus.mjs';
@@ -119,6 +117,16 @@ function createItem(campaignId) {
 }
 
 /**
+ * @returns {Promise<{campaignId: string, item: object}>}
+ * @throws {Error}
+ */
+async function createCampaignWithItem() {
+  const campaignId = await shared.createCampaignId(FINDING_SUITE.CampaignTitle);
+  const item = createItem(campaignId);
+  return { campaignId, item };
+}
+
+/**
  * @param {string} campaignId
  * @param {string} findingId
  * @param {object} fields
@@ -191,7 +199,7 @@ describe('Finding routes on Fastify', () => {
     store.resolveFinding(campaignId, dismissed.id, FindingStatus.Dismissed);
 
     const listed = await shared.readOk(listPath);
-    assert.deepEqual(listed, JSON.parse(JSON.stringify(store.listFindings(campaignId))));
+    assert.deepEqual(listed, RouteTestServer.asJson(store.listFindings(campaignId)));
     assert.deepEqual(RouteTestServer.listedIds(listed).sort(), [dismissed.id, open.id].sort());
     for (const [status, finding] of [[FindingStatus.Dismissed, dismissed], [FindingStatus.Open, open]]) {
       const filtered = await shared.readOk(`${listPath}${FINDING_SUITE.StatusQueryPrefix}${status}`);
@@ -249,8 +257,7 @@ describe('Finding routes on Fastify', () => {
   });
 
   it('rules on a finding about a world record with the replacement text', async () => {
-    const campaignId = await shared.createCampaignId(FINDING_SUITE.CampaignTitle);
-    const item = createItem(campaignId);
+    const { campaignId, item } = await createCampaignWithItem();
     const [finding] = seedFindings(campaignId, [
       { kind: FindingKind.Contradiction, factId: item.code, summary: FINDING_SUITE.FirstSummary },
     ]);
@@ -266,8 +273,7 @@ describe('Finding routes on Fastify', () => {
   });
 
   it('tells the speaker of a leaked world record', async () => {
-    const campaignId = await shared.createCampaignId(FINDING_SUITE.CampaignTitle);
-    const item = createItem(campaignId);
+    const { campaignId, item } = await createCampaignWithItem();
     const [finding] = seedFindings(campaignId, [
       {
         kind: FindingKind.SecretLeak,
@@ -334,35 +340,18 @@ describe('Finding routes on Fastify', () => {
   });
 
   it('requires an existing ensemble campaign before anything else on all three routes', async () => {
-    const unknownId = RouteTestServer.Sample.BogusCampaignId;
-    const solo = shared.server.store.createCampaign({
-      title: FINDING_SUITE.SoloTitle,
-      campaignType: CampaignType.Solo,
-    });
-
-    await shared.assertCampaignNotFound(findingRequests(unknownId), unknownId);
-    for (const request of findingRequests(solo.id)) {
-      await shared.assertErrorAnswer(request, HttpStatus.BadRequest, RouteTestServer.Text.NotAvailableForSolo);
-    }
+    await shared.assertRequiresEnsembleCampaign(findingRequests, FINDING_SUITE.SoloTitle);
   });
 
   it('reads resolve bodies whatever the content type and rejects bad ones', async () => {
     const campaignId = await shared.createCampaignId(FINDING_SUITE.CampaignTitle);
     const inserted = seedTwoFindings(campaignId);
-    for (const [index, contentType] of RouteTestServer.Sample.ContentTypesWithoutJson.entries()) {
-      await shared.sendExpecting(
-        {
-          method: HttpMethod.Post,
-          path: resolvePath(campaignId, inserted[index].id),
-          body: DISMISS_BODY,
-          contentType,
-        },
-        HttpStatus.Ok,
-      );
-    }
+    await shared.assertAcceptsWithoutJsonType(
+      inserted.map((finding) => resolvePath(campaignId, finding.id)),
+      DISMISS_BODY,
+    );
     const requestPath = resolvePath(campaignId, FINDING_SUITE.BogusId);
-    await shared.assertRejectsBadBodies(HttpMethod.Post, requestPath);
-    await shared.assertPastLimitCloses(HttpMethod.Post, requestPath, Security.MaxBodyBytes);
+    await shared.assertRejectsBadAndOversizedBodies(HttpMethod.Post, requestPath);
   });
 
   it('decodes encoded campaign and finding ids', async () => {

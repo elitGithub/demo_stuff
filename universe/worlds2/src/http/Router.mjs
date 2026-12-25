@@ -1,5 +1,4 @@
   import fs from 'node:fs';
-import { WorldsConfig } from '../config.mjs';
 import { CampaignTypeProfile } from '../engine/CampaignTypeProfile.mjs';
 import { FlashbackDraft } from '../engine/FlashbackDraft.mjs';
 import { PlayerMessageReader } from '../engine/PlayerMessageReader.mjs';
@@ -19,7 +18,6 @@ import { CampaignModelSettings } from '../store/CampaignModelSettings.mjs';
 import { ConflictError } from '../store/ConflictError.mjs';
 import { EncounterConfig } from '../store/EncounterConfig.mjs';
 import { RuleDefaults } from '../store/RuleDefaults.mjs';
-import { SqliteStore } from '../store/SqliteStore.mjs';
 import { StorePagination } from '../store/StorePagination.mjs';
 import { WorldDefaults } from '../store/WorldDefaults.mjs';
 import { WorldStateEntityResolver } from '../store/WorldStateEntityResolver.mjs';
@@ -52,6 +50,7 @@ import { RouteTable } from './RouteTable.mjs';
 import { SecretRedactor } from './SecretRedactor.mjs';
 import { Security } from './Security.mjs';
 import { StreamRunner } from './StreamRunner.mjs';
+import { BrainRoutes } from './routes/BrainRoutes.mjs';
 import { BuilderDraftRoutes } from './routes/BuilderDraftRoutes.mjs';
 import { CampaignRoutes } from './routes/CampaignRoutes.mjs';
 import { CharacterRoutes } from './routes/CharacterRoutes.mjs';
@@ -59,6 +58,7 @@ import { CoreRoutes } from './routes/CoreRoutes.mjs';
 import { FindingRoutes } from './routes/FindingRoutes.mjs';
 import { LibraryRoutes } from './routes/LibraryRoutes.mjs';
 import { LoreRoutes } from './routes/LoreRoutes.mjs';
+import { SceneImageRoutes } from './routes/SceneImageRoutes.mjs';
 
 export class Router {
   static #AllowedMethods = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
@@ -79,36 +79,11 @@ export class Router {
     GenerateSegmentIndex: 6,
     Zero: 0,
   });
-  static #Entry = Object.freeze({
-    LimitRule: Object.freeze({ name: 'limit', min: 1, max: 50, defaultValue: 25 }),
-  });
   static #Brain = Object.freeze({
     Segment: 'brain',
-    Characters: 'characters',
-    Summaries: 'summaries',
-    Proposals: 'proposals',
-    Accept: 'accept',
-    Drop: 'drop',
-    AcceptAll: 'accept-all',
-    Review: 'review',
     Rounds: 'rounds',
-    AcceptKeys: Object.freeze(['text', 'bond', 'temperature']),
-    AcceptAllKeys: Object.freeze(['proposalIds']),
-    RoundKeys: Object.freeze(['characterIds']),
-    NoKeys: Object.freeze([]),
-    AcceptLabel: 'acceptProposal',
-    AcceptAllLabel: 'acceptAllProposals',
-    DropLabel: 'dropProposal',
-    RoundLabel: 'brainRound',
-    Status: Object.freeze({ Ok: 200, BadRequest: 400, NotFound: 404, MethodNotAllowed: 405 }),
     Messages: Object.freeze({
       BadService: 'brainRoundService must provide plan(), run() and status().',
-      MethodNotAllowed: 'Method not allowed.',
-      TextType: 'text must be a string.',
-      BondType: 'bond must be a string.',
-      TemperatureType: 'temperature must be a string.',
-      CharacterIdsShape: 'characterIds must be a non-empty array of distinct character ids.',
-      ProposalIdsShape: 'proposalIds must be a non-empty array of distinct proposal ids.',
     }),
   });
   static #Solo = Object.freeze({
@@ -376,87 +351,11 @@ export class Router {
     Segment: 'scene-images',
     DraftSegment: 'draft',
     RenderSegment: 'render',
-    FileSegment: 'file',
     SegmentIndex: 3,
-    ItemIdIndex: 4,
     ActionSegmentIndex: 4,
-    FileSegmentIndex: 5,
-    SegmentCountCollection: 4,
-    SegmentCountItem: 5,
     SegmentCountAction: 5,
-    SegmentCountFile: 6,
-    PutMaxBodyBytes: 800 * 1024,
-    ETagPrefix: '"scene-image-',
-    DraftKeys: Object.freeze([
-      'userFocus',
-      'safeFraming',
-      'stylePreset',
-      'customStyle',
-      'aspectRatio',
-      'promptModelOverride',
-    ]),
-    RenderKeys: Object.freeze([
-      'prompt',
-      'stylePreset',
-      'customStyle',
-      'aspectRatio',
-      'imageModel',
-      'referenceCharacterIds',
-      'previousSceneImageId',
-    ]),
-    ListQueryParamSet: new Set(['limit', 'beforeId', 'sceneNumber']),
-    Param: Object.freeze({
-      Limit: 'limit',
-      BeforeId: 'beforeId',
-      SceneNumber: 'sceneNumber',
-    }),
-    LimitRule: Object.freeze({
-      name: 'limit',
-      min: 1,
-      max: SqliteStore.Settings.DefaultSceneImageListLimit,
-      defaultValue: SqliteStore.Settings.DefaultSceneImageListLimit,
-    }),
-    SceneNumberRule: Object.freeze({
-      name: 'sceneNumber',
-      min: 1,
-      max: Number.MAX_SAFE_INTEGER,
-      defaultValue: null,
-    }),
-    Label: Object.freeze({
-      Draft: 'sceneImageDraft',
-      Render: 'sceneImageRender',
-      Create: 'sceneImage',
-      Update: 'sceneImageUpdate',
-    }),
-    Status: Object.freeze({
-      Ok: 200,
-      Created: 201,
-      BadRequest: 400,
-      NotFound: 404,
-      MethodNotAllowed: 405,
-      UnprocessableEntity: 422,
-      ServiceUnavailable: 503,
-    }),
-    Zero: 0,
     Messages: Object.freeze({
       BadService: 'sceneImageService must be null or provide draftPrompt() and renderImage().',
-      Unavailable: 'Scene image service is not available.',
-      MethodNotAllowed: 'Method not allowed.',
-      InvalidBeforeId: 'beforeId must be a non-empty string.',
-      /**
-       * @param {string} paramName
-       * @returns {string}
-       */
-      unknownQueryParam(paramName) {
-        return `Unsupported scene images query parameter: ${paramName}`;
-      },
-      /**
-       * @param {string} imageId
-       * @returns {string}
-       */
-      notFound(imageId) {
-        return `Scene image not found: ${imageId}`;
-      },
     }),
   });
   static #WorldState = Object.freeze({
@@ -759,7 +658,6 @@ export class Router {
     }),
   });
 
-  #config;
   #store;
   #scribeService;
   #museService;
@@ -767,10 +665,8 @@ export class Router {
   #worldStateExtractorService;
   #worldStateMigrationService;
   #relationshipRestructureService;
-  #brainRoundService;
   #turnEngine;
   #campaignGeneratorService;
-  #sceneImageService;
   #publicDir;
   #csrfToken;
   #port;
@@ -781,7 +677,6 @@ export class Router {
   #errorAnswer;
   #campaignGate;
   #streamRunner;
-  #avatarResponder;
   #modelChecks;
   #routeTable;
 
@@ -969,7 +864,6 @@ export class Router {
       }
     }
 
-    this.#config = config;
     this.#store = store;
     this.#scribeService = scribeService;
     this.#museService = museService;
@@ -1061,11 +955,9 @@ export class Router {
     } else {
       this.#relationshipRestructureService = null;
     }
-    this.#brainRoundService = brainRoundService;
     this.#turnEngine = turnEngine;
     this.#campaignGate = new CampaignGate({ store, turnEngine });
     this.#campaignGeneratorService = campaignGeneratorService;
-    this.#sceneImageService = sceneImageService;
     this.#publicDir = publicDir;
     this.#csrfToken = csrfToken;
     this.#port = port;
@@ -1075,7 +967,7 @@ export class Router {
     this.#secretRedactor = new SecretRedactor({ config });
     this.#errorAnswer = new ErrorAnswer({ serverLog, redactor: this.#secretRedactor });
     this.#streamRunner = new StreamRunner({ activeControllers, redactor: this.#secretRedactor, serverLog });
-    this.#avatarResponder = new AvatarResponder({
+    const avatarResponder = new AvatarResponder({
       client,
       config,
       modelCatalog,
@@ -1095,7 +987,7 @@ export class Router {
       worldDefaults: new WorldDefaults(),
       streamRunner: this.#streamRunner,
       modelChecks: this.#modelChecks,
-      avatarResponder: this.#avatarResponder,
+      avatarResponder,
       campaignGate: this.#campaignGate,
       pedantService,
       scribeService: this.#scribeService,
@@ -1103,12 +995,15 @@ export class Router {
       turnEngine: this.#turnEngine,
       secretRedactor: this.#secretRedactor,
       modelAvailability: this.#modelAvailability,
+      brainRoundService,
+      sceneImageService,
     });
     this.#routeTable = new RouteTable({
       app: RouteApp.shared(),
       errorAnswer: this.#errorAnswer,
       runLegacy: this.handleLegacy.bind(this),
     });
+    new BrainRoutes(services).register(this.#routeTable);
     new BuilderDraftRoutes(services).register(this.#routeTable);
     new CampaignRoutes(services).register(this.#routeTable);
     new CharacterRoutes(services).register(this.#routeTable);
@@ -1116,6 +1011,7 @@ export class Router {
     new FindingRoutes(services).register(this.#routeTable);
     new LibraryRoutes(services).register(this.#routeTable);
     new LoreRoutes(services).register(this.#routeTable);
+    new SceneImageRoutes(services).register(this.#routeTable);
   }
 
   /**
@@ -1506,428 +1402,6 @@ export class Router {
 
       if (segments.length >= 3 && segments[1] === 'campaigns' && segments[2].length > 0) {
         const campaignId = segments[2];
-
-        if (segments.length === 4 && segments[3] === Router.#Brain.Segment) {
-          if (method !== 'GET') {
-            Security.sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
-            return;
-          }
-          this.#campaignGate.requireEnsembleCampaign(campaignId);
-          Security.sendJson(response, Router.#Brain.Status.Ok, this.#brainRoundService.status(campaignId));
-          return;
-        }
-
-        if (segments.length === 5 && segments[3] === Router.#Brain.Segment && segments[4] === Router.#Brain.Characters) {
-          if (method !== 'GET') {
-            Security.sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
-            return;
-          }
-          this.#campaignGate.requireEnsembleCampaign(campaignId);
-          const limit = RequestChecks.parseIntParam(searchParams.get(Router.#Entry.LimitRule.name), Router.#Entry.LimitRule);
-          const after = RequestChecks.parseCursorParam(searchParams);
-          Security.sendJson(
-            response,
-            Router.#Brain.Status.Ok,
-            this.#store.listBrainCharacters(campaignId, { limit, after }),
-          );
-          return;
-        }
-
-        if (
-          segments.length === 7 &&
-          segments[3] === Router.#Brain.Segment &&
-          segments[4] === Router.#Brain.Characters &&
-          segments[5].length > 0 &&
-          segments[6] === Router.#Brain.Summaries
-        ) {
-          if (method !== 'GET') {
-            Security.sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
-            return;
-          }
-          this.#campaignGate.requireEnsembleCampaign(campaignId);
-          const limit = RequestChecks.parseIntParam(searchParams.get(Router.#Entry.LimitRule.name), Router.#Entry.LimitRule);
-          const after = RequestChecks.parseCursorParam(searchParams);
-          Security.sendJson(
-            response,
-            Router.#Brain.Status.Ok,
-            RequestChecks.requireFound(this.#store.listBrainSummaries(campaignId, segments[5], { limit, after })),
-          );
-          return;
-        }
-
-        if (segments.length === 5 && segments[3] === Router.#Brain.Segment && segments[4] === Router.#Brain.Proposals) {
-          if (method !== 'GET') {
-            Security.sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
-            return;
-          }
-          this.#campaignGate.requireEnsembleCampaign(campaignId);
-          const limit = RequestChecks.parseIntParam(searchParams.get(Router.#Entry.LimitRule.name), Router.#Entry.LimitRule);
-          const after = RequestChecks.parseCursorParam(searchParams);
-          Security.sendJson(
-            response,
-            Router.#Brain.Status.Ok,
-            this.#store.listPendingBrainProposals(campaignId, { limit, after }),
-          );
-          return;
-        }
-
-        if (
-          segments.length === 6 &&
-          segments[3] === Router.#Brain.Segment &&
-          segments[4] === Router.#Brain.Proposals &&
-          segments[5] === Router.#Brain.AcceptAll
-        ) {
-          if (method !== 'POST') {
-            Security.sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
-            return;
-          }
-          this.#campaignGate.requireEnsembleCampaign(campaignId);
-          const body = await Security.readJsonBody(request, { allowEmpty: true });
-          RequestChecks.assertAllowedKeys(body, Router.#Brain.AcceptAllKeys, Router.#Brain.AcceptAllLabel);
-          if (!this.#isDistinctIdList(body.proposalIds)) {
-            throw HttpError.create(Router.#Brain.Status.BadRequest, Router.#Brain.Messages.ProposalIdsShape);
-          }
-          this.#campaignGate.requireIdleCampaign(campaignId);
-          const acceptedAll = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
-            await this.#campaignGate.awaitCampaignBookkeeping(campaignId);
-            return this.#store.acceptAllBrainProposals(campaignId, { proposalIds: body.proposalIds });
-          });
-          Security.sendJson(response, Router.#Brain.Status.Ok, acceptedAll);
-          return;
-        }
-
-        if (
-          segments.length === 7 &&
-          segments[3] === Router.#Brain.Segment &&
-          segments[4] === Router.#Brain.Proposals &&
-          segments[5].length > 0 &&
-          segments[6] === Router.#Brain.Accept
-        ) {
-          if (method !== 'POST') {
-            Security.sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
-            return;
-          }
-          this.#campaignGate.requireEnsembleCampaign(campaignId);
-          const body = await Security.readJsonBody(request, { allowEmpty: true });
-          RequestChecks.assertAllowedKeys(body, Router.#Brain.AcceptKeys, Router.#Brain.AcceptLabel);
-          if (body.text !== undefined && typeof body.text !== Router.#WorldState.StringType) {
-            throw HttpError.create(Router.#Brain.Status.BadRequest, Router.#Brain.Messages.TextType);
-          }
-          if (body.bond !== undefined && typeof body.bond !== Router.#WorldState.StringType) {
-            throw HttpError.create(Router.#Brain.Status.BadRequest, Router.#Brain.Messages.BondType);
-          }
-          if (body.temperature !== undefined && typeof body.temperature !== Router.#WorldState.StringType) {
-            throw HttpError.create(Router.#Brain.Status.BadRequest, Router.#Brain.Messages.TemperatureType);
-          }
-          this.#campaignGate.requireIdleCampaign(campaignId);
-          const accepted = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
-            await this.#campaignGate.awaitCampaignBookkeeping(campaignId);
-            return RequestChecks.requireFound(this.#store.acceptBrainProposal(
-              campaignId,
-              segments[5],
-              {
-                text: body.text === undefined ? null : body.text,
-                bond: body.bond === undefined ? null : body.bond,
-                temperature: body.temperature === undefined ? null : body.temperature,
-              },
-            ));
-          });
-          Security.sendJson(response, Router.#Brain.Status.Ok, accepted);
-          return;
-        }
-
-        if (
-          segments.length === 7 &&
-          segments[3] === Router.#Brain.Segment &&
-          segments[4] === Router.#Brain.Proposals &&
-          segments[5].length > 0 &&
-          segments[6] === Router.#Brain.Drop
-        ) {
-          if (method !== 'POST') {
-            Security.sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
-            return;
-          }
-          this.#campaignGate.requireEnsembleCampaign(campaignId);
-          const body = await Security.readJsonBody(request, { allowEmpty: true });
-          RequestChecks.assertAllowedKeys(body, Router.#Brain.NoKeys, Router.#Brain.DropLabel);
-          this.#campaignGate.requireIdleCampaign(campaignId);
-          const dropped = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
-            await this.#campaignGate.awaitCampaignBookkeeping(campaignId);
-            return RequestChecks.requireFound(this.#store.dropBrainProposal(campaignId, segments[5]));
-          });
-          Security.sendJson(response, Router.#Brain.Status.Ok, dropped);
-          return;
-        }
-
-        if (segments.length === 5 && segments[3] === Router.#Brain.Segment && segments[4] === Router.#Brain.Review) {
-          if (method !== 'GET') {
-            Security.sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
-            return;
-          }
-          this.#campaignGate.requireEnsembleCampaign(campaignId);
-          const limit = RequestChecks.parseIntParam(searchParams.get(Router.#Entry.LimitRule.name), Router.#Entry.LimitRule);
-          const after = RequestChecks.parseCursorParam(searchParams);
-          Security.sendJson(
-            response,
-            Router.#Brain.Status.Ok,
-            this.#store.listEntriesNeedingReview(campaignId, { limit, after }),
-          );
-          return;
-        }
-
-        if (segments.length === 5 && segments[3] === Router.#Brain.Segment && segments[4] === Router.#Brain.Rounds) {
-          if (method !== 'POST') {
-            Security.sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
-            return;
-          }
-          this.#campaignGate.requireEnsembleCampaign(campaignId);
-          const body = await Security.readJsonBody(request, { allowEmpty: true });
-          RequestChecks.assertAllowedKeys(body, Router.#Brain.RoundKeys, Router.#Brain.RoundLabel);
-          const hasCharacterIds = body.characterIds !== undefined;
-          if (hasCharacterIds && !this.#isDistinctIdList(body.characterIds)) {
-            throw HttpError.create(Router.#Brain.Status.BadRequest, Router.#Brain.Messages.CharacterIdsShape);
-          }
-          const characterIds = hasCharacterIds ? body.characterIds : null;
-          this.#brainRoundService.plan({ campaignId, characterIds });
-
-          await this.#campaignGate.withCampaignLock(campaignId, { exclusive: false }, async () => {
-            await this.#streamRunner.runSseStream(request, response, async (signal, emit) => {
-              await this.#campaignGate.awaitCampaignBookkeeping(campaignId, { signal });
-              return await this.#brainRoundService.run({
-                campaignId,
-                characterIds,
-                signal,
-                emit: async (eventName, payload) => {
-                  await emit({ event: eventName, data: payload });
-                },
-              });
-            }, { sendTurnDone: false, campaignId });
-          });
-          return;
-        }
-
-        if (
-          segments.length === Router.#SceneImages.SegmentCountAction &&
-          segments[Router.#SceneImages.SegmentIndex] === Router.#SceneImages.Segment &&
-          segments[Router.#SceneImages.ActionSegmentIndex] === Router.#SceneImages.DraftSegment
-        ) {
-          if (method !== Router.#Avatar.MethodPost) {
-            Security.sendJson(response, Router.#SceneImages.Status.MethodNotAllowed, {
-              error: Router.#SceneImages.Messages.MethodNotAllowed,
-            });
-            return;
-          }
-          this.#campaignGate.requireCampaign(campaignId);
-          this.#requireSceneImageGenerationReady();
-          const body = await Security.readJsonBody(request, { allowEmpty: true });
-          RequestChecks.assertAllowedKeys(body, Router.#SceneImages.DraftKeys, Router.#SceneImages.Label.Draft);
-          try {
-            const drafted = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: false }, async () => {
-              return await this.#streamRunner.runWithAbortController(request, response, async (signal) => {
-                return await this.#sceneImageService.draftPrompt({
-                  campaignId,
-                  userFocus: body.userFocus,
-                  safeFraming: body.safeFraming,
-                  stylePreset: body.stylePreset,
-                  customStyle: body.customStyle,
-                  aspectRatio: body.aspectRatio,
-                  promptModelOverride: body.promptModelOverride,
-                  signal,
-                });
-              });
-            });
-            Security.sendJson(response, Router.#SceneImages.Status.Ok, drafted);
-          } catch (draftError) {
-            if (this.#handleSceneImageRefusal(response, draftError, extraSecrets)) {
-              return;
-            }
-            throw draftError;
-          }
-          return;
-        }
-
-        if (
-          segments.length === Router.#SceneImages.SegmentCountAction &&
-          segments[Router.#SceneImages.SegmentIndex] === Router.#SceneImages.Segment &&
-          segments[Router.#SceneImages.ActionSegmentIndex] === Router.#SceneImages.RenderSegment
-        ) {
-          if (method !== Router.#Avatar.MethodPost) {
-            Security.sendJson(response, Router.#SceneImages.Status.MethodNotAllowed, {
-              error: Router.#SceneImages.Messages.MethodNotAllowed,
-            });
-            return;
-          }
-          this.#campaignGate.requireCampaign(campaignId);
-          this.#requireSceneImageGenerationReady();
-          const body = await Security.readJsonBody(request);
-          RequestChecks.assertAllowedKeys(body, Router.#SceneImages.RenderKeys, Router.#SceneImages.Label.Render);
-          try {
-            const rendered = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: false }, async () => {
-              return await this.#streamRunner.runWithAbortController(request, response, async (signal) => {
-                return await this.#sceneImageService.renderImage({
-                  campaignId,
-                  prompt: body.prompt,
-                  stylePreset: body.stylePreset,
-                  customStyle: body.customStyle,
-                  aspectRatio: body.aspectRatio,
-                  imageModel: body.imageModel,
-                  referenceCharacterIds: body.referenceCharacterIds,
-                  previousSceneImageId: body.previousSceneImageId,
-                  signal,
-                });
-              });
-            });
-            Security.sendJson(response, Router.#SceneImages.Status.Ok, rendered);
-          } catch (renderError) {
-            if (this.#handleSceneImageRefusal(response, renderError, extraSecrets)) {
-              return;
-            }
-            throw renderError;
-          }
-          return;
-        }
-
-        if (
-          segments.length === Router.#SceneImages.SegmentCountCollection &&
-          segments[Router.#SceneImages.SegmentIndex] === Router.#SceneImages.Segment
-        ) {
-          if (method === Router.#Avatar.MethodGet) {
-            for (const paramName of searchParams.keys()) {
-              if (!Router.#SceneImages.ListQueryParamSet.has(paramName)) {
-                throw HttpError.create(
-                  Router.#SceneImages.Status.BadRequest,
-                  Router.#SceneImages.Messages.unknownQueryParam(paramName),
-                );
-              }
-            }
-            const limit = RequestChecks.parseIntParam(
-              searchParams.get(Router.#SceneImages.Param.Limit),
-              Router.#SceneImages.LimitRule,
-            );
-            const rawBeforeId = searchParams.get(Router.#SceneImages.Param.BeforeId);
-            let beforeId = null;
-            if (rawBeforeId !== null) {
-              const trimmedBeforeId = rawBeforeId.trim();
-              if (trimmedBeforeId.length === Router.#SceneImages.Zero) {
-                throw HttpError.create(
-                  Router.#SceneImages.Status.BadRequest,
-                  Router.#SceneImages.Messages.InvalidBeforeId,
-                );
-              }
-              beforeId = trimmedBeforeId;
-            }
-            const sceneNumber = RequestChecks.parseIntParam(
-              searchParams.get(Router.#SceneImages.Param.SceneNumber),
-              Router.#SceneImages.SceneNumberRule,
-            );
-            const page = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: false }, async () => {
-              this.#campaignGate.requireCampaign(campaignId);
-              return this.#store.listSceneImages(campaignId, { limit, beforeId, sceneNumber });
-            });
-            Security.sendJson(response, Router.#SceneImages.Status.Ok, page);
-            return;
-          }
-          if (method === Router.#Avatar.MethodPost) {
-            const body = await Security.readJsonBody(request, {
-              maxBytes: Router.#SceneImages.PutMaxBodyBytes,
-            });
-            RequestChecks.assertAllowedKeys(
-              body,
-              SqliteStore.Settings.SceneImageCreateKeys,
-              Router.#SceneImages.Label.Create,
-            );
-            const sceneImage = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
-              this.#campaignGate.requireCampaign(campaignId);
-              return this.#store.createSceneImage(campaignId, body);
-            });
-            Security.sendJson(response, Router.#SceneImages.Status.Created, { sceneImage });
-            return;
-          }
-          Security.sendJson(response, Router.#SceneImages.Status.MethodNotAllowed, {
-            error: Router.#SceneImages.Messages.MethodNotAllowed,
-          });
-          return;
-        }
-
-        if (
-          segments.length === Router.#SceneImages.SegmentCountItem &&
-          segments[Router.#SceneImages.SegmentIndex] === Router.#SceneImages.Segment &&
-          segments[Router.#SceneImages.ItemIdIndex].length > Router.#SceneImages.Zero
-        ) {
-          const imageId = segments[Router.#SceneImages.ItemIdIndex];
-          if (method === Router.#Avatar.MethodPut) {
-            const body = await Security.readJsonBody(request, {
-              maxBytes: Router.#SceneImages.PutMaxBodyBytes,
-            });
-            RequestChecks.assertAllowedKeys(
-              body,
-              SqliteStore.Settings.SceneImageUpdateKeys,
-              Router.#SceneImages.Label.Update,
-            );
-            const updatedSceneImage = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
-              this.#campaignGate.requireCampaign(campaignId);
-              return this.#store.updateSceneImage(campaignId, imageId, body);
-            });
-            if (updatedSceneImage === null) {
-              throw HttpError.create(
-                Router.#SceneImages.Status.NotFound,
-                Router.#SceneImages.Messages.notFound(imageId),
-              );
-            }
-            Security.sendJson(response, Router.#SceneImages.Status.Ok, { sceneImage: updatedSceneImage });
-            return;
-          }
-          if (method === Router.#Avatar.MethodDelete) {
-            const deleted = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
-              this.#campaignGate.requireCampaign(campaignId);
-              return this.#store.deleteSceneImage(campaignId, imageId);
-            });
-            if (!deleted) {
-              throw HttpError.create(
-                Router.#SceneImages.Status.NotFound,
-                Router.#SceneImages.Messages.notFound(imageId),
-              );
-            }
-            Security.sendJson(response, Router.#SceneImages.Status.Ok, { deleted: true, id: imageId });
-            return;
-          }
-          Security.sendJson(response, Router.#SceneImages.Status.MethodNotAllowed, {
-            error: Router.#SceneImages.Messages.MethodNotAllowed,
-          });
-          return;
-        }
-
-        if (
-          segments.length === Router.#SceneImages.SegmentCountFile &&
-          segments[Router.#SceneImages.SegmentIndex] === Router.#SceneImages.Segment &&
-          segments[Router.#SceneImages.ItemIdIndex].length > Router.#SceneImages.Zero &&
-          segments[Router.#SceneImages.FileSegmentIndex] === Router.#SceneImages.FileSegment
-        ) {
-          if (method !== Router.#Avatar.MethodGet) {
-            Security.sendJson(response, Router.#SceneImages.Status.MethodNotAllowed, {
-              error: Router.#SceneImages.Messages.MethodNotAllowed,
-            });
-            return;
-          }
-          const imageId = segments[Router.#SceneImages.ItemIdIndex];
-          const imageFile = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: false }, async () => {
-            this.#campaignGate.requireCampaign(campaignId);
-            return this.#store.getSceneImageFile(campaignId, imageId);
-          });
-          if (imageFile === null) {
-            throw HttpError.create(
-              Router.#SceneImages.Status.NotFound,
-              Router.#SceneImages.Messages.notFound(imageId),
-            );
-          }
-          this.#avatarResponder.sendAvatarBlob(request, response, {
-            entityId: imageFile.id,
-            avatar: imageFile,
-            searchParams,
-            etagPrefix: Router.#SceneImages.ETagPrefix,
-          });
-          return;
-        }
 
         if (segments.length === 4 && segments[3] === 'turns') {
           if (method === 'GET') {
@@ -4020,49 +3494,6 @@ export class Router {
   }
 
   /**
-   * @returns {void}
-   * @throws {Error}
-   */
-  #requireSceneImageGenerationReady() {
-    if (this.#sceneImageService === null) {
-      throw HttpError.create(
-        Router.#SceneImages.Status.ServiceUnavailable,
-        Router.#SceneImages.Messages.Unavailable,
-      );
-    }
-    const resolvedKey = WorldsConfig.resolveApiKey(this.#config);
-    if (resolvedKey.key === null || resolvedKey.key.trim().length === Router.#SceneImages.Zero) {
-      throw HttpError.create(
-        Router.#SceneImages.Status.ServiceUnavailable,
-        AvatarResponder.MissingApiKeyMessage,
-      );
-    }
-  }
-
-  /**
-   * @param {import('node:http').ServerResponse} response
-   * @param {unknown} error
-   * @param {ReadonlyArray<string>} extraSecrets
-   * @returns {boolean}
-   */
-  #handleSceneImageRefusal(response, error, extraSecrets) {
-    if (
-      error !== null &&
-      typeof error === Router.#Logging.TypeNames.Object &&
-      error.isContentRefusal === true
-    ) {
-      const rawMessage = error instanceof Error ? error.message : String(error);
-      const safeMessage = this.#secretRedactor.redact(rawMessage, extraSecrets);
-      Security.sendJson(response, Router.#SceneImages.Status.UnprocessableEntity, {
-        error: safeMessage,
-        refused: true,
-      });
-      return true;
-    }
-    return false;
-  }
-
-  /**
    * @param {{request: import('node:http').IncomingMessage, response: import('node:http').ServerResponse, method: string, allowEmptyBody: boolean, resolveCampaign?: (() => object) | null, keys: ReadonlyArray<string>, context: string, execute: (args: {campaign: object | null, body: Record<string, unknown>, modelOverride: string | null, signal: AbortSignal}) => Promise<unknown>}} options
    * @returns {Promise<void>}
    * @throws {Error}
@@ -4263,17 +3694,6 @@ export class Router {
     Security.sendJson(response, Router.#Solo.Status.MethodNotAllowed, {
       error: Router.#Solo.Messages.MethodNotAllowed,
     });
-  }
-
-  /**
-   * @param {unknown} value
-   * @returns {boolean}
-   */
-  #isDistinctIdList(value) {
-    return Array.isArray(value)
-      && value.length > 0
-      && value.every((listedId) => typeof listedId === 'string' && listedId.length > 0)
-      && new Set(value).size === value.length;
   }
 
   /**

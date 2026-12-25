@@ -296,6 +296,15 @@ export class WorldStateRoster {
    * @throws {TypeError}
    */
   static buildLines(options = {}) {
+    return Object.freeze(WorldStateRoster.buildEntries(options).map((entry) => entry.line));
+  }
+
+  /**
+   * @param {{characters?: ReadonlyArray<object>, encounterNpcs?: ReadonlyArray<object>, subjects?: ReadonlyArray<object>, state?: object | null, filterSubjectIds?: ReadonlyArray<string> | ReadonlySet<string> | null, includeOwnershipRoles?: boolean}} options
+   * @returns {ReadonlyArray<Readonly<{name: string, line: string}>>}
+   * @throws {TypeError}
+   */
+  static buildEntries(options) {
     const settings = WorldStateRoster.Settings;
     const types = settings.Types;
     WorldStateRoster.#assertPlainOptions(
@@ -340,7 +349,7 @@ export class WorldStateRoster {
     }
 
     const coveredSubjectIds = new Set();
-    const lines = [];
+    const entries = [];
 
     const orderedCharacters = WorldStateRoster.#orderCharacters(validCharacters);
 
@@ -409,7 +418,10 @@ export class WorldStateRoster {
           roleSuffix = settings.OwnershipRoles.RecurringCast;
         }
       }
-      lines.push(`${settings.CastPrefix}${charName}${aliasSuffix}${roleSuffix}`);
+      entries.push(Object.freeze({
+        name: charName,
+        line: `${settings.CastPrefix}${charName}${aliasSuffix}${roleSuffix}`,
+      }));
     }
 
     const orderedNpcs = WorldStateRoster.#orderNpcs(validNpcs);
@@ -444,9 +456,10 @@ export class WorldStateRoster {
 
       const excludedNpc = new Set([displayName.toLowerCase(), handle.toLowerCase()]);
       const aliasSuffix = WorldStateRoster.#formatAliasSuffix(rawNpcAliases, excludedNpc);
-      lines.push(
-        `${settings.NpcPrefix}${displayName}${settings.NpcHandleOpen}${handle}${settings.NpcHandleClose}${aliasSuffix}`,
-      );
+      entries.push(Object.freeze({
+        name: displayName,
+        line: `${settings.NpcPrefix}${displayName}${settings.NpcHandleOpen}${handle}${settings.NpcHandleClose}${aliasSuffix}`,
+      }));
     }
 
     for (const subject of activeSubjects) {
@@ -469,10 +482,13 @@ export class WorldStateRoster {
         Array.isArray(subject.aka) ? subject.aka : [],
         excludedSubject,
       );
-      lines.push(`${settings.SubjectPrefix}${label}${settings.SubjectKindSeparator}${kind}${aliasSuffix}`);
+      entries.push(Object.freeze({
+        name: label,
+        line: `${settings.SubjectPrefix}${label}${settings.SubjectKindSeparator}${kind}${aliasSuffix}`,
+      }));
     }
 
-    return Object.freeze(lines);
+    return Object.freeze(entries);
   }
 
   /**

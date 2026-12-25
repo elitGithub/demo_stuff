@@ -13,6 +13,7 @@ import { HttpStatus } from '../../src/http/enums/HttpStatus.mjs';
 import { RouteBucket } from '../../src/http/enums/RouteBucket.mjs';
 import { WorldsServer } from '../../src/server.mjs';
 import { CampaignModelSettings } from '../../src/store/CampaignModelSettings.mjs';
+import { CampaignType } from '../../src/store/enums/CampaignType.mjs';
 import { SpeakerType } from '../../src/store/enums/SpeakerType.mjs';
 import { TurnMode } from '../../src/store/enums/TurnMode.mjs';
 import { createFakeModelCatalog } from './createFakeModelCatalog.mjs';
@@ -77,6 +78,9 @@ export class RouteTestServer {
     GenerateSuffix: '/generate',
     AvatarLabel: 'avatar',
     AvatarBodyLimitBytes: 384 * 1024,
+    FlakyModel: 'flaky/model',
+    FlakyWarningSuffix: ' could not be checked: HTTP 500.',
+    EventStreamMime: 'text/event-stream; charset=utf-8',
   });
 
   static #Settings = Object.freeze({
@@ -141,6 +145,10 @@ export class RouteTestServer {
     GeneratedData: 'Z2VuZXJhdGVk',
     GeneratedUsage: Object.freeze({ promptTokens: 3 }),
     StandInMessage: 'The client stand-in only generates images.',
+    EventSeparator: '\n\n',
+    LineSeparator: '\n',
+    EventPrefix: 'event: ',
+    DataPrefix: 'data: ',
   });
 
   static #offlineClient = new Proxy(
@@ -189,6 +197,15 @@ export class RouteTestServer {
     this.tempRoot = tempRoot;
     this.rateLimiter = rateLimiter;
     this.#logCalls = logCalls;
+  }
+
+  /**
+   * @param {unknown} value
+   * @returns {unknown}
+   * @throws {TypeError | SyntaxError}
+   */
+  static asJson(value) {
+    return JSON.parse(JSON.stringify(value));
   }
 
   /**
@@ -282,6 +299,22 @@ export class RouteTestServer {
     running.#heldClient = heldClient;
     running.#heldAnswers = heldAnswers;
     return running;
+  }
+
+  /**
+   * @param {import('node:test').TestContext} testContext
+   * @param {{tempPrefix: string, envApiKey: string, serverOptions?: object}} options
+   * @returns {Promise<RouteTestServer>}
+   * @throws {Error}
+   */
+  static async startFlakyCatalogForTest(testContext, options) {
+    const { catalog } = createFakeModelCatalog({
+      answerProvider: () => new Response(null, { status: HttpStatus.ServerError }),
+    });
+    return await RouteTestServer.startForTest(testContext, {
+      ...options,
+      serverOptions: { ...options.serverOptions, modelCatalog: catalog },
+    });
   }
 
   /**
@@ -546,6 +579,28 @@ export class RouteTestServer {
 
   /**
    * @param {{method: string, path: string, body?: string, contentType?: string}} request
+   * @returns {Promise<{status: number, events: Array<{event: string, data: unknown}>, headers: Headers}>}
+   * @throws {Error}
+   */
+  async readStream(request) {
+    const settings = RouteTestServer.#Settings;
+    const response = await this.fetchResponse(request);
+    const text = await response.text();
+    const events = text
+      .split(settings.EventSeparator)
+      .filter((block) => block.length > settings.EmptyLength)
+      .map((block) => {
+        const [eventLine, dataLine] = block.split(settings.LineSeparator);
+        return {
+          event: eventLine.slice(settings.EventPrefix.length),
+          data: JSON.parse(dataLine.slice(settings.DataPrefix.length)),
+        };
+      });
+    return { status: response.status, events, headers: response.headers };
+  }
+
+  /**
+   * @param {{method: string, path: string, body?: string, contentType?: string}} request
    * @param {number} status
    * @returns {Promise<object>}
    * @throws {Error}
@@ -728,6 +783,17 @@ export class RouteTestServer {
    * @throws {Error}
    */
   async assertRejectsBadBodies(method, requestPath) {
+    await this.assertRejectsUnparsedBodies(method, requestPath);
+    await this.assertRejectsEmptyBody(method, requestPath);
+  }
+
+  /**
+   * @param {string} method
+   * @param {string} requestPath
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  async assertRejectsUnparsedBodies(method, requestPath) {
     const rejected = [
       [RouteTestServer.Sample.MalformedBody, RouteTestServer.Text.Malformed],
       [RouteTestServer.Sample.ArrayBody, RouteTestServer.Text.NotObject],
@@ -735,7 +801,6 @@ export class RouteTestServer {
     for (const [body, message] of rejected) {
       await this.assertErrorAnswer({ method, path: requestPath, body }, HttpStatus.BadRequest, message);
     }
-    await this.assertRejectsEmptyBody(method, requestPath);
   }
 
   /**
@@ -763,12 +828,35 @@ export class RouteTestServer {
    * @throws {Error}
    */
   async assertCreatesWithoutJsonType(requestPath, body, secondBody = body) {
-    const bodies = [body, secondBody];
+    await this.#assertPostsWithoutJsonType(
+      [[requestPath, body], [requestPath, secondBody]],
+      HttpStatus.Created,
+    );
+  }
+
+  /**
+   * @param {string[]} requestPaths
+   * @param {string} body
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  async assertAcceptsWithoutJsonType(requestPaths, body) {
+    await this.#assertPostsWithoutJsonType(
+      requestPaths.map((requestPath) => [requestPath, body]),
+      HttpStatus.Ok,
+    );
+  }
+
+  /**
+   * @param {Array<[string, string]>} posts
+   * @param {number} status
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  async #assertPostsWithoutJsonType(posts, status) {
     for (const [index, contentType] of RouteTestServer.Sample.ContentTypesWithoutJson.entries()) {
-      await this.sendExpecting(
-        { method: HttpMethod.Post, path: requestPath, body: bodies[index], contentType },
-        HttpStatus.Created,
-      );
+      const [requestPath, body] = posts[index];
+      await this.sendExpecting({ method: HttpMethod.Post, path: requestPath, body, contentType }, status);
     }
   }
 
@@ -875,11 +963,43 @@ export class RouteTestServer {
   }
 
   /**
+   * @param {Array<[string, string, string]>} rejected
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  async assertRejectsUnknownKeys(rejected) {
+    for (const [method, requestPath, label] of rejected) {
+      await this.assertRejectsUnknownKey(method, requestPath, label);
+    }
+  }
+
+  /**
+   * @param {string} method
+   * @param {string} requestPath
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  async assertRejectsBadAndOversizedBodies(method, requestPath) {
+    await this.assertRejectsBadBodies(method, requestPath);
+    await this.assertPastLimitCloses(method, requestPath, Security.MaxBodyBytes);
+  }
+
+  /**
    * @param {string} listPath
    * @returns {Promise<{ids: string[], nextCursor: string | null}>}
    * @throws {Error}
    */
   async readTwoPageIds(listPath) {
+    const { items, nextCursor } = await this.readTwoPages(listPath);
+    return { ids: RouteTestServer.listedIds({ items }), nextCursor };
+  }
+
+  /**
+   * @param {string} listPath
+   * @returns {Promise<{items: object[], nextCursor: string | null}>}
+   * @throws {Error}
+   */
+  async readTwoPages(listPath) {
     const settings = RouteTestServer.#Settings;
     const pagePath = `${listPath}${settings.PageQuery}`;
     const firstPage = await this.readOk(pagePath);
@@ -888,10 +1008,7 @@ export class RouteTestServer {
     const secondPage = await this.readOk(
       `${pagePath}${settings.AfterQueryPrefix}${encodeURIComponent(firstPage.nextCursor)}`,
     );
-    return {
-      ids: [...RouteTestServer.listedIds(firstPage), ...RouteTestServer.listedIds(secondPage)],
-      nextCursor: secondPage.nextCursor,
-    };
+    return { items: [...firstPage.items, ...secondPage.items], nextCursor: secondPage.nextCursor };
   }
 
   /**
@@ -907,6 +1024,22 @@ export class RouteTestServer {
         HttpStatus.NotFound,
         `${RouteTestServer.Text.CampaignNotFoundPrefix}${campaignId}`,
       );
+    }
+  }
+
+  /**
+   * @param {(campaignId: string) => Array<{method: string, path: string, body?: string}>} requestsFor
+   * @param {string} soloTitle
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  async assertRequiresEnsembleCampaign(requestsFor, soloTitle) {
+    const unknownId = RouteTestServer.Sample.BogusCampaignId;
+    const solo = this.server.store.createCampaign({ title: soloTitle, campaignType: CampaignType.Solo });
+
+    await this.assertCampaignNotFound(requestsFor(unknownId), unknownId);
+    for (const request of requestsFor(solo.id)) {
+      await this.assertErrorAnswer(request, HttpStatus.BadRequest, RouteTestServer.Text.NotAvailableForSolo);
     }
   }
 

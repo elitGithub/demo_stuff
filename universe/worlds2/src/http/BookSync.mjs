@@ -3,8 +3,8 @@ import { ScribeCategory } from '../scribe/ScribeCategory.mjs';
 import { ScribeKnowledge } from '../scribe/ScribeKnowledge.mjs';
 import { ScribeLogCore } from '../scribe/ScribeLogCore.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
-import { SqliteStore } from '../store/SqliteStore.mjs';
 import { OptionsCheck } from './OptionsCheck.mjs';
+import { RequestChecks } from './RequestChecks.mjs';
 
 export class BookSync {
   static #Settings = Object.freeze({
@@ -37,11 +37,7 @@ export class BookSync {
     const loaded = this.#scribeService.loadState(campaignId);
     const excludeSubjectIds = new Set();
     for (const otherCharacter of this.#scribeService.listAllCharacters(campaignId)) {
-      if (
-        otherCharacter.id !== character.id &&
-        typeof otherCharacter.scribeSubjectId === SqliteStore.Settings.StringType &&
-        otherCharacter.scribeSubjectId.trim().length > BookSync.#Settings.Zero
-      ) {
+      if (otherCharacter.id !== character.id && RequestChecks.isNonBlankString(otherCharacter.scribeSubjectId)) {
         const trimmedId = otherCharacter.scribeSubjectId.trim();
         excludeSubjectIds.add(trimmedId);
         excludeSubjectIds.add(ScribeKnowledge.survivor(loaded.state, trimmedId));

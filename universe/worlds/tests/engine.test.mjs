@@ -32210,34 +32210,9 @@ describe(RP37_TASK2_ENGINE_SUITE.SuiteTitle, () => {
 
   it(RP37_TASK2_ENGINE_SUITE.TestScribeErrorIndependenceAndExtractGate, async () => {
     const suite = RP37_TASK2_ENGINE_SUITE;
-    const fixtureA = createWorldFixture({
-      scribeInterval: suite.Zero,
-      pedantEnabled: false,
-      models: { bookPass: suite.BookPassModel },
-    });
+    const { fixture: fixtureA, client } = createSceneBreakBookkeepingScenario([]);
     try {
-      const { store, campaign, frost, lize } = fixtureA;
-      store.setCampaignWorldStateMigratedAt(campaign.id, suite.MigratedAt);
-      const directorOne = buildTaggedDirectorPlan({
-        sceneChanged: false,
-        presentSlugs: [frost.slug, lize.slug],
-        narratorDirective: suite.NarratorSceneOne,
-      });
-      const directorTwo = buildTaggedDirectorPlan({
-        sceneChanged: true,
-        location: suite.LocationTwo,
-        presentSlugs: [frost.slug, lize.slug],
-        narratorDirective: suite.NarratorMoveTwo,
-      });
-      const { client } = createScriptedClient(
-        [
-          { text: directorOne },
-          buildNarratorStreamEntry(suite.NarratorSceneOne),
-          { text: directorTwo },
-          buildNarratorStreamEntry(suite.NarratorMoveTwo),
-        ],
-        { store },
-      );
+      const { store, campaign } = fixtureA;
 
       let extractRan = false;
       let auditRan = false;
@@ -32294,40 +32269,16 @@ describe(RP37_TASK2_ENGINE_SUITE.SuiteTitle, () => {
       fixtureA.store.close();
     }
 
-    const fixtureBookPassBoom = createWorldFixture({
-      scribeInterval: suite.Zero,
-      pedantEnabled: false,
-      models: { bookPass: suite.BookPassModel },
-    });
+    const { fixture: fixtureBookPassBoom, client: bookPassBoomClient } =
+      createSceneBreakBookkeepingScenario([]);
     try {
-      const { store, campaign, frost, lize } = fixtureBookPassBoom;
-      store.setCampaignWorldStateMigratedAt(campaign.id, suite.MigratedAt);
-      const directorOne = buildTaggedDirectorPlan({
-        sceneChanged: false,
-        presentSlugs: [frost.slug, lize.slug],
-        narratorDirective: suite.NarratorSceneOne,
-      });
-      const directorTwo = buildTaggedDirectorPlan({
-        sceneChanged: true,
-        location: suite.LocationTwo,
-        presentSlugs: [frost.slug, lize.slug],
-        narratorDirective: suite.NarratorMoveTwo,
-      });
-      const { client } = createScriptedClient(
-        [
-          { text: directorOne },
-          buildNarratorStreamEntry(suite.NarratorSceneOne),
-          { text: directorTwo },
-          buildNarratorStreamEntry(suite.NarratorMoveTwo),
-        ],
-        { store },
-      );
+      const { store, campaign } = fixtureBookPassBoom;
 
       let bookPassAttempted = false;
       let auditRanAfterBookPassError = false;
       const engineBookPassBoom = new TurnEngine({
         store,
-        client,
+        client: bookPassBoomClient,
         scribeService: {
           loadState: () => new ScribeService({ store }).loadState(campaign.id),
           updateMemory: async () => ({ updated: false }),

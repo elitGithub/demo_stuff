@@ -39,7 +39,6 @@ export class CharacterRoutes {
     CreateKeys: Object.freeze([...CharacterRoutes.#PatchKeys, SqliteStore.Settings.SourceTemplateIdField]),
     EntryCreateKeys: Object.freeze(['kind', 'about', 'text']),
     EntryEditKeys: Object.freeze(['text']),
-    NoKeys: Object.freeze([]),
     Decision: Object.freeze({
       Retire: 'retire',
       Restore: 'restore',
@@ -107,19 +106,11 @@ export class CharacterRoutes {
 
   /**
    * @param {unknown} name
-   * @returns {boolean}
-   */
-  static #hasName(name) {
-    return typeof name === SqliteStore.Settings.StringType && name.trim().length > CharacterRoutes.#Settings.Zero;
-  }
-
-  /**
-   * @param {unknown} name
    * @param {string} fallbackName
    * @returns {string}
    */
   static #chooseName(name, fallbackName) {
-    return CharacterRoutes.#hasName(name) ? name.trim() : fallbackName;
+    return RequestChecks.isNonBlankString(name) ? name.trim() : fallbackName;
   }
 
   /**
@@ -241,11 +232,11 @@ export class CharacterRoutes {
     const seenIds = new Set();
     const snapshots = [];
     for (const candidateId of rawSubjectIds) {
-      if (typeof candidateId !== SqliteStore.Settings.StringType) {
+      if (!RequestChecks.isNonBlankString(candidateId)) {
         continue;
       }
       const trimmedId = candidateId.trim();
-      if (trimmedId.length === settings.Zero || seenIds.has(trimmedId)) {
+      if (seenIds.has(trimmedId)) {
         continue;
       }
       seenIds.add(trimmedId);
@@ -288,14 +279,21 @@ export class CharacterRoutes {
 
   /**
    * @param {string} campaignId
-   * @param {{playerCharacterId: string | null}} latestCampaign
-   * @param {string} characterId
+   * @param {{id: string, isPlayer: boolean}} character
    * @returns {void}
    * @throws {Error}
    */
-  #clearFormerPlayer(campaignId, latestCampaign, characterId) {
-    if (latestCampaign.playerCharacterId !== null && latestCampaign.playerCharacterId !== characterId) {
-      this.#store.updateCharacter(campaignId, latestCampaign.playerCharacterId, { isPlayer: false });
+  #alignPlayerCharacter(campaignId, character) {
+    const latestCampaign = this.#store.getCampaign(campaignId);
+    if (character.isPlayer && latestCampaign !== null) {
+      if (latestCampaign.playerCharacterId !== null && latestCampaign.playerCharacterId !== character.id) {
+        this.#store.updateCharacter(campaignId, latestCampaign.playerCharacterId, { isPlayer: false });
+      }
+      if (latestCampaign.playerCharacterId !== character.id) {
+        this.#store.updateCampaign(campaignId, { playerCharacterId: character.id });
+      }
+    } else if (!character.isPlayer && latestCampaign !== null && latestCampaign.playerCharacterId === character.id) {
+      this.#store.updateCampaign(campaignId, { playerCharacterId: null });
     }
   }
 
@@ -418,11 +416,10 @@ export class CharacterRoutes {
       storedOverride: null,
       body,
     });
-    this.#campaignGate.requireIdleCampaign(campaignId);
 
-    const created = await this.#campaignGate.withExclusiveLockAfterBookkeeping(campaignId, () => {
+    const created = await this.#campaignGate.withIdleExclusiveLock(campaignId, () => {
       return this.#store.runTransaction(() => {
-        if (CharacterRoutes.#hasName(body.name)) {
+        if (RequestChecks.isNonBlankString(body.name)) {
           this.#store.assertUniqueCharacterName(campaignId, body.name);
         }
         const affectedSubjects = this.#snapshotHiddenFeatureSubjects(
@@ -430,11 +427,7 @@ export class CharacterRoutes {
           body.knownHiddenFeatureCharacterIds,
         );
         const character = this.#store.createCharacter(campaignId, body);
-        const latestCampaign = this.#store.getCampaign(campaignId);
-        if (character.isPlayer && latestCampaign !== null) {
-          this.#clearFormerPlayer(campaignId, latestCampaign, character.id);
-          this.#store.updateCampaign(campaignId, { playerCharacterId: character.id });
-        }
+        this.#alignPlayerCharacter(campaignId, character);
         return this.#fileSavedCharacter(campaignId, character, CharacterCard.empty(), affectedSubjects);
       });
     });
@@ -479,9 +472,8 @@ export class CharacterRoutes {
       storedOverride: existingCharacter.modelOverride,
       body,
     });
-    this.#campaignGate.requireIdleCampaign(campaignId);
 
-    const updated = await this.#campaignGate.withExclusiveLockAfterBookkeeping(campaignId, () => {
+    const updated = await this.#campaignGate.withIdleExclusiveLock(campaignId, () => {
       return this.#store.runTransaction(() => {
         const freshExisting = this.#findCharacter(campaignId, characterId);
         const willBeArchived =
@@ -496,10 +488,7 @@ export class CharacterRoutes {
           const previousSubjectIds = new Set(freshExisting.knownHiddenFeatureCharacterIds);
           const nextSubjectIds = new Set();
           for (const candidateId of body.knownHiddenFeatureCharacterIds) {
-            if (
-              typeof candidateId === SqliteStore.Settings.StringType &&
-              candidateId.trim().length > settings.Zero
-            ) {
+            if (RequestChecks.isNonBlankString(candidateId)) {
               nextSubjectIds.add(candidateId.trim());
             }
           }
@@ -521,15 +510,7 @@ export class CharacterRoutes {
           this.#store.updateCharacter(campaignId, characterId, effectivePatch),
           characterId,
         );
-        const latestCampaign = this.#store.getCampaign(campaignId);
-        if (character.isPlayer && latestCampaign !== null) {
-          this.#clearFormerPlayer(campaignId, latestCampaign, character.id);
-          if (latestCampaign.playerCharacterId !== character.id) {
-            this.#store.updateCampaign(campaignId, { playerCharacterId: character.id });
-          }
-        } else if (!character.isPlayer && latestCampaign !== null && latestCampaign.playerCharacterId === character.id) {
-          this.#store.updateCampaign(campaignId, { playerCharacterId: null });
-        }
+        this.#alignPlayerCharacter(campaignId, character);
         const isUnarchiving = freshExisting.archived === true && body.archived === false;
         if (isUnarchiving && character.knownHiddenFeatureCharacterIds.length > settings.Zero) {
           const alreadyAffectedIds = new Set(affectedSubjects.map((snapshot) => snapshot.id));
@@ -570,8 +551,7 @@ export class CharacterRoutes {
   async deleteCharacter(request, reply) {
     const { campaignId, characterId } = request.params;
     this.#requireScopedCharacter(campaignId, characterId);
-    this.#campaignGate.requireIdleCampaign(campaignId);
-    const deleted = await this.#campaignGate.withExclusiveLockAfterBookkeeping(campaignId, () => {
+    const deleted = await this.#campaignGate.withIdleExclusiveLock(campaignId, () => {
       return this.#store.runTransaction(() => {
         const freshExisting = this.#store.getCharacter(campaignId, characterId);
         if (freshExisting === null) {
@@ -671,7 +651,7 @@ export class CharacterRoutes {
     const settings = CharacterRoutes.#Settings;
     const { campaignId, characterId, entryId } = request.params;
     const decision = request.routeOptions.config.value;
-    await this.#readIdleEntryBody(request, settings.NoKeys, { allowEmpty: true });
+    await this.#readIdleEntryBody(request, RequestChecks.NoKeys, { allowEmpty: true });
     let entry;
     if (decision === settings.Decision.Retire) {
       entry = this.#store.retireCardEntry(campaignId, characterId, entryId);

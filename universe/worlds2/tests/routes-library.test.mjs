@@ -420,9 +420,7 @@ describe('Library routes on Fastify', () => {
       [HttpMethod.Put, avatarPath(id), RouteTestServer.Sample.AvatarLabel],
       [HttpMethod.Post, generatePath(id), RouteTestServer.Sample.AvatarLabel],
     ];
-    for (const [method, requestPath, label] of rejected) {
-      await shared.assertRejectsUnknownKey(method, requestPath, label);
-    }
+    await shared.assertRejectsUnknownKeys(rejected);
   });
 
   it('validates the list query on both lists', async () => {

@@ -214,14 +214,18 @@ describe('CampaignGate campaign checks', () => {
     assert.throws(() => gate.requireEnsembleCampaign(suite.UnknownCampaignId), NOT_FOUND_ERROR);
   });
 
-  it('requireIdleCampaign throws while a turn is in flight or an exclusive lock is held', async () => {
+  it('requireIdleCampaign throws while a turn is in flight or an exclusive lock is held', async (testContext) => {
     const suite = CAMPAIGN_GATE_SUITE;
     const inFlight = new Set([suite.CampaignId]);
     const gate = createGate({ inFlight });
 
     assert.throws(() => gate.requireIdleCampaign(suite.CampaignId), BUSY_ERROR);
+    const action = testContext.mock.fn(async () => suite.ActionResult);
+    await assert.rejects(gate.withIdleExclusiveLock(suite.CampaignId, action), BUSY_ERROR);
+    assert.equal(action.mock.callCount(), suite.Zero);
     inFlight.delete(suite.CampaignId);
     assert.doesNotThrow(() => gate.requireIdleCampaign(suite.CampaignId));
+    assert.equal(await gate.withIdleExclusiveLock(suite.CampaignId, action), suite.ActionResult);
 
     const exclusive = holdLock(gate, true);
     assert.throws(() => gate.requireIdleCampaign(suite.CampaignId), BUSY_ERROR);

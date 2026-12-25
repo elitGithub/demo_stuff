@@ -1033,7 +1033,7 @@ export class TurnEngine {
       const effectiveFlashbackId = activeFlashback?.id ?? assistantTurn.flashbackId;
       const timelineTurns = inFlashback
         ? priorTurns.filter((turn) => turn.flashbackId === effectiveFlashbackId)
-        : priorTurns.filter((turn) => turn.flashbackId === null || turn.flashbackId === undefined);
+        : priorTurns.filter((turn) => TurnEngine.#isOutsideFlashback(turn));
 
       let scribeState = null;
       if (profile.runsScribe) {
@@ -2203,6 +2203,14 @@ export class TurnEngine {
   }
 
   /**
+   * @param {{[flashbackId]: string | null}} turn
+   * @returns {boolean}
+   */
+  static #isOutsideFlashback(turn) {
+    return turn.flashbackId === null || turn.flashbackId === undefined;
+  }
+
+  /**
    * @param {{turns: ReadonlyArray<object>, introducedTurnSeq: number, characterId: string}} options
    * @returns {ReadonlyArray<string>}
    * @throws {TypeError}
@@ -2230,7 +2238,7 @@ export class TurnEngine {
     const firstSeq = startsAtPlayerTurn ? playerSeq : introducedTurnSeq;
     return Object.freeze(
       turns
-        .filter((turn) => turn.seq >= firstSeq && (turn.flashbackId === null || turn.flashbackId === undefined))
+        .filter((turn) => turn.seq >= firstSeq && TurnEngine.#isOutsideFlashback(turn))
         .flatMap((turn) => turn.beats.filter(
           (beat) => !PlayerMessageReader.isAwayStoredBeat(turn, beat) && !beat.witnessIds.includes(characterId),
         ))
@@ -4188,6 +4196,10 @@ export class TurnEngine {
     const ensembleStageCastNames = rawStageCastNames.length > engineSettings.Zero
       ? Object.freeze(rawStageCastNames)
       : engineSettings.EmptyCastNames;
+    const earlierNameCast = Object.freeze(inSceneCastChars.flatMap((participantChar) => {
+      const labels = EncounterNpcRoster.earlierLabels(nextEncounterNpcs, participantChar.id);
+      return labels.length > engineSettings.Zero ? [Object.freeze({ name: participantChar.name, labels })] : [];
+    }));
 
     const narratorWorldStateSelection = this.#selectWorldStateForScene({
       campaignId: campaign.id,
@@ -4245,6 +4257,7 @@ export class TurnEngine {
             overruleLines,
             castNames: ensembleCastNames,
             stageCastNames: ensembleStageCastNames,
+            earlierNameCast,
           });
         },
         scribeState,
@@ -4297,6 +4310,7 @@ export class TurnEngine {
         overruleLines,
         castNames: ensembleCastNames,
         stageCastNames: ensembleStageCastNames,
+        earlierNameCast,
       };
     };
     buildNarratorPayload = buildEnsemblePayload;
@@ -4669,6 +4683,9 @@ export class TurnEngine {
         : engineSettings.EmptyText,
       resolvedRefLines,
     });
+    const earlierLabels = flashbackFrame === null
+      ? EncounterNpcRoster.earlierLabels(nextEncounterNpcs, character.id)
+      : engineSettings.EmptyText;
     const brainSuppressLegacy =
       typeof campaign.worldStateMigratedAt === engineSettings.StringType &&
       campaign.worldStateMigratedAt.trim().length > engineSettings.Zero;
@@ -4742,6 +4759,7 @@ export class TurnEngine {
                 styleRuleLines: characterStyleRuleLines,
                 overruleLines,
                 playerNote,
+                earlierLabels,
                 direction: brainPromptDirection,
               });
             },
@@ -4825,6 +4843,7 @@ export class TurnEngine {
               styleRuleLines: characterStyleRuleLines,
               overruleLines,
               playerNote,
+              earlierLabels,
               direction: brainPromptDirection,
               model: attemptModel,
               temperature: attemptSampling.temperature,
@@ -5761,7 +5780,7 @@ export class TurnEngine {
 
     const timelineTurns = inFlashback
       ? priorTurns.filter((turn) => turn.flashbackId === activeFlashback.id)
-      : priorTurns.filter((turn) => turn.flashbackId === null || turn.flashbackId === undefined);
+      : priorTurns.filter((turn) => TurnEngine.#isOutsideFlashback(turn));
     const lastTimelineTurn = timelineTurns.length > engineSettings.Zero
       ? timelineTurns[timelineTurns.length - engineSettings.One]
       : null;

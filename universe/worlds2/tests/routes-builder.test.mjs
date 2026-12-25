@@ -177,9 +177,7 @@ describe('Builder draft routes on Fastify', () => {
 
   it('answers 405 with the security headers to a wrong method', async () => {
     const paths = [ROUTES_SUITE.CollectionPath, itemPath(ROUTES_SUITE.BogusId), duplicatePath(ROUTES_SUITE.BogusId)];
-    for (const requestPath of paths) {
-      await shared.assertMethodNotAllowed(HttpMethod.Put, requestPath, RouteTestServer.Sample.EmptyObjectBody);
-    }
+    await shared.assertMethodNotAllowedOnEach(HttpMethod.Put, paths, RouteTestServer.Sample.EmptyObjectBody);
   });
 
   it('rejects bad constructor arguments', () => {

@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { Readable } from 'node:stream';
 import { HttpError } from '../src/http/HttpError.mjs';
 import { RequestChecks } from '../src/http/RequestChecks.mjs';
 import { HttpStatus } from '../src/http/enums/HttpStatus.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
+import { RouteTestServer } from './support/RouteTestServer.mjs';
 
 const REQUEST_CHECKS_SUITE = Object.freeze({
   Message: 'it broke',
@@ -43,19 +43,16 @@ const REQUEST_CHECKS_SUITE = Object.freeze({
   CursorQuery: 'after=abc',
   CursorValue: 'abc',
   EmptyCursorQuery: 'after=',
-  EmptyCursorMessage: 'after cursor must not be empty.',
   NotFoundMessage: 'Not found.',
   EmptyListQuery: Object.freeze({ limit: 25, after: null, q: null }),
   FullListQueryText: 'limit=7&after=abc&q=%20Amber%20',
   FullListQuery: Object.freeze({ limit: 7, after: 'abc', q: ' Amber ' }),
   BadLimitQuery: 'limit=0',
   BadLimitAndCursorQuery: 'limit=0&after=',
-  ListLimitMessage: 'limit must be an integer between 1 and 50.',
   FoundValues: Object.freeze([undefined, 0, '', false]),
   CharacterName: 'Vessa',
   FiledFactsCard: Object.freeze({ filedFactIds: Object.freeze({}) }),
   FiledFactsMessage: 'card.filedFactIds is not accepted from clients.',
-  NarratorSlug: 'narrator',
   NameFiller: 'a',
   MaxNameLength: 60,
   One: 1,
@@ -64,18 +61,12 @@ const REQUEST_CHECKS_SUITE = Object.freeze({
   NarratorNames: Object.freeze(['Narrator', '  Narrator  ']),
   NonObjectStates: Object.freeze([null, Object.freeze([])]),
   SceneStateMessage: 'sceneState must be a plain object.',
-  PinnedStyleMessage: 'sceneState.pinnedStyle must be null or a valid SceneStyle.',
-  StyleMessage: 'sceneState.style must be a valid SceneStyle.',
-  UnknownStyle: 'opera',
   ValidStyle: 'combat',
   ReadBody: Object.freeze({ alpha: 'first', beta: 'second' }),
   MalformedBodyText: '{"alpha":',
-  MalformedBodyMessage: 'Malformed JSON request body.',
-  EmptyBodyMessage: 'Request body must not be empty.',
   EmptyReadResult: Object.freeze({}),
   PayloadTooLarge: 413,
   SmallMaxBytes: 4,
-  PayloadTooLargeMessage: 'Request body exceeds maximum allowed size.',
   TextParam: 'role',
   AbsentTextQuery: 'other=cast',
   BlankTextQueries: Object.freeze(['role=', 'role=%20%20%20']),
@@ -84,6 +75,8 @@ const REQUEST_CHECKS_SUITE = Object.freeze({
   QueryMaxLength: 7,
   QueryTooLongMessage: 'q must be at most 7 characters without control characters.',
 });
+
+const { bodyRequest: createBodyRequest } = RouteTestServer;
 
 /**
  * @param {() => unknown} action
@@ -105,15 +98,6 @@ function assertHttpThrow(action, statusCode, message) {
  */
 async function assertHttpReject(pending, statusCode, message) {
   await assert.rejects(pending, { name: Error.name, statusCode, message });
-}
-
-/**
- * @param {...string} bodyTexts
- * @returns {Readable & {headers: Record<string, string>}}
- */
-function createBodyRequest(...bodyTexts) {
-  const chunks = bodyTexts.map((bodyText) => Buffer.from(bodyText));
-  return Object.assign(Readable.from(chunks), { headers: {} });
 }
 
 describe('HttpError.create', () => {
@@ -210,7 +194,7 @@ describe('RequestChecks.readCheckedBody', () => {
     await assertHttpReject(
       RequestChecks.readCheckedBody(request, suite.AllowedKeys, suite.ContextLabel),
       suite.BadRequest,
-      suite.MalformedBodyMessage,
+      RouteTestServer.Text.Malformed,
     );
   });
 
@@ -220,7 +204,7 @@ describe('RequestChecks.readCheckedBody', () => {
     await assertHttpReject(
       RequestChecks.readCheckedBody(createBodyRequest(), suite.AllowedKeys, suite.ContextLabel),
       suite.BadRequest,
-      suite.EmptyBodyMessage,
+      RouteTestServer.Text.EmptyBody,
     );
     const body = await RequestChecks.readCheckedBody(
       createBodyRequest(),
@@ -238,7 +222,7 @@ describe('RequestChecks.readCheckedBody', () => {
     await assertHttpReject(
       RequestChecks.readCheckedBody(request, suite.AllowedKeys, suite.ContextLabel, { maxBytes: suite.SmallMaxBytes }),
       suite.PayloadTooLarge,
-      suite.PayloadTooLargeMessage,
+      RouteTestServer.Text.TooLarge,
     );
   });
 });
@@ -274,7 +258,7 @@ describe('RequestChecks.parseCursorParam', () => {
     assertHttpThrow(
       () => RequestChecks.parseCursorParam(new URLSearchParams(suite.EmptyCursorQuery)),
       suite.BadRequest,
-      suite.EmptyCursorMessage,
+      RouteTestServer.Text.Cursor,
     );
   });
 });
@@ -293,9 +277,9 @@ describe('RequestChecks.parseListQuery', () => {
   it('rejects a bad limit and an empty cursor, the limit first', () => {
     const suite = REQUEST_CHECKS_SUITE;
     const rejected = [
-      [suite.BadLimitQuery, suite.ListLimitMessage],
-      [suite.EmptyCursorQuery, suite.EmptyCursorMessage],
-      [suite.BadLimitAndCursorQuery, suite.ListLimitMessage],
+      [suite.BadLimitQuery, RouteTestServer.Text.Limit],
+      [suite.EmptyCursorQuery, RouteTestServer.Text.Cursor],
+      [suite.BadLimitAndCursorQuery, RouteTestServer.Text.Limit],
     ];
     for (const [query, message] of rejected) {
       assertHttpThrow(
@@ -362,7 +346,10 @@ describe('RequestChecks.assertCharacterIdentity', () => {
     const suite = REQUEST_CHECKS_SUITE;
 
     assertHttpThrow(
-      () => RequestChecks.assertCharacterIdentity({ card: suite.FiledFactsCard, slug: suite.NarratorSlug }),
+      () => RequestChecks.assertCharacterIdentity({
+        card: suite.FiledFactsCard,
+        slug: RouteTestServer.Sample.NarratorSlug,
+      }),
       suite.BadRequest,
       suite.FiledFactsMessage,
     );
@@ -373,7 +360,10 @@ describe('RequestChecks.assertCharacterIdentity', () => {
     const [narratorName] = suite.NarratorNames;
 
     assertHttpThrow(
-      () => RequestChecks.assertCharacterIdentity({ card: suite.ValidCard, slug: suite.NarratorSlug }),
+      () => RequestChecks.assertCharacterIdentity({
+        card: suite.ValidCard,
+        slug: RouteTestServer.Sample.NarratorSlug,
+      }),
       suite.BadRequest,
       SqliteStore.Settings.SoloMessages.ReservedNarratorSlug,
     );
@@ -391,7 +381,7 @@ describe('RequestChecks.assertCharacterIdentity', () => {
     const suite = REQUEST_CHECKS_SUITE;
 
     assertHttpThrow(
-      () => RequestChecks.assertCharacterIdentity({ slug: suite.NarratorSlug }),
+      () => RequestChecks.assertCharacterIdentity({ slug: RouteTestServer.Sample.NarratorSlug }),
       suite.BadRequest,
       SqliteStore.Settings.SoloMessages.ReservedNarratorSlug,
     );
@@ -410,6 +400,31 @@ describe('RequestChecks.assertCharacterIdentity', () => {
   });
 });
 
+describe('RequestChecks.assertSceneStateObject', () => {
+  it('rejects a scene state that is not a plain object and accepts an object', () => {
+    const suite = REQUEST_CHECKS_SUITE;
+    const { UnknownStyle } = RouteTestServer.Sample;
+    for (const sceneState of [...suite.NonObjectStates, UnknownStyle, undefined]) {
+      assertHttpThrow(
+        () => RequestChecks.assertSceneStateObject(sceneState),
+        suite.BadRequest,
+        suite.SceneStateMessage,
+      );
+    }
+    assert.doesNotThrow(() => RequestChecks.assertSceneStateObject({ style: UnknownStyle }));
+  });
+});
+
+describe('RequestChecks.assertPlainObject', () => {
+  it('throws 400 with the given message for anything but a plain object', () => {
+    const suite = REQUEST_CHECKS_SUITE;
+    for (const value of [...suite.NonObjectBodies, undefined]) {
+      assertHttpThrow(() => RequestChecks.assertPlainObject(value, suite.Message), suite.BadRequest, suite.Message);
+    }
+    assert.doesNotThrow(() => RequestChecks.assertPlainObject(suite.ValidCard, suite.Message));
+  });
+});
+
 describe('RequestChecks.assertSceneStateStyles', () => {
   it('rejects a scene state that is not a plain object', () => {
     const suite = REQUEST_CHECKS_SUITE;
@@ -425,15 +440,17 @@ describe('RequestChecks.assertSceneStateStyles', () => {
   it('rejects unknown styles', () => {
     const suite = REQUEST_CHECKS_SUITE;
 
+    const { UnknownStyle } = RouteTestServer.Sample;
+
     assertHttpThrow(
-      () => RequestChecks.assertSceneStateStyles({ pinnedStyle: suite.UnknownStyle }),
+      () => RequestChecks.assertSceneStateStyles({ pinnedStyle: UnknownStyle }),
       suite.BadRequest,
-      suite.PinnedStyleMessage,
+      RouteTestServer.Text.PinnedStyle,
     );
     assertHttpThrow(
-      () => RequestChecks.assertSceneStateStyles({ style: suite.UnknownStyle }),
+      () => RequestChecks.assertSceneStateStyles({ style: UnknownStyle }),
       suite.BadRequest,
-      suite.StyleMessage,
+      RouteTestServer.Text.SceneStyle,
     );
   });
 

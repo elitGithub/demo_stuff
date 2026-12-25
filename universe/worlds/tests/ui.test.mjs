@@ -35501,7 +35501,132 @@ const UNIFIED_SCENE_ROSTER_UI_SUITE = Object.freeze({
   }),
 });
 
+const MERGED_WALK_ON_UI_SUITE = Object.freeze({
+  GoneCharacterId: 'char-gone',
+  MergedText: 'Merged into Bram Oakhart',
+  MergedPrefix: 'Merged into',
+  EncountersTabId: 'encounters',
+  PastCardPrefix: '#encounter-npc-past-card-',
+  ReturnBtnPrefixes: Object.freeze(['#encounter-npc-reenter-', '#encounter-npc-connect-remote-']),
+  DeleteBtnPrefix: '#encounter-npc-delete-',
+  NpcPresenceKey: 'encounterNpcPresence',
+});
+
 describe(UNIFIED_SCENE_ROSTER_UI_SUITE.SuiteName, () => {
+  it('a merged entry shows W12 with no return control in all three places', async () => {
+    const suite = UNIFIED_SCENE_ROSTER_UI_SUITE;
+    const merged = MERGED_WALK_ON_UI_SUITE;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const drawerEl = shell.querySelector(suite.Selector.Drawer);
+    const saveCalls = [];
+    const drawer = new InspectorDrawer({
+      drawerElement: drawerEl,
+      backdropElement: shell.querySelector(suite.Selector.Backdrop),
+      documentRef,
+      callbacks: {
+        onOpenChange: () => {},
+        onTabChange: async () => {},
+        onUpdateEncounterNpc: async () => {},
+        onRequestDeleteEncounterNpc: () => {},
+        onSaveScene: async (...saveArguments) => {
+          saveCalls.push(saveArguments);
+        },
+      },
+    });
+    const bram = buildCharacter({
+      id: suite.Sample.CharBramId,
+      name: suite.Sample.CharBramName,
+      slug: suite.Sample.CharBramSlug,
+    });
+    const alricNpc = {
+      id: suite.Sample.NpcAlricId,
+      handle: suite.Sample.NpcAlricHandle,
+      name: suite.Sample.NpcAlricName,
+      presence: EncountersTab.Presence.Active,
+    };
+    const tobinNpc = {
+      id: suite.Sample.NpcTobinId,
+      handle: suite.Sample.NpcTobinHandle,
+      name: suite.Sample.NpcTobinName,
+      presence: EncountersTab.Presence.Departed,
+      mergedIntoCharacterId: suite.Sample.CharBramId,
+    };
+    const hedrikNpc = {
+      id: suite.Sample.NpcHedrikId,
+      handle: suite.Sample.NpcHedrikHandle,
+      name: suite.Sample.NpcHedrikName,
+      presence: EncountersTab.Presence.Departed,
+      mergedIntoCharacterId: merged.GoneCharacterId,
+    };
+    const mergedNpcs = [tobinNpc, hedrikNpc];
+    /**
+     * @param {string} selectorPrefix
+     * @returns {void}
+     * @throws {import('node:assert').AssertionError}
+     */
+    const assertNoControl = (selectorPrefix) => {
+      for (const npc of mergedNpcs) {
+        assert.equal(drawerEl.querySelector(`${selectorPrefix}${npc.id}`), null);
+      }
+    };
+    /**
+     * @param {{textContent: string}} container
+     * @returns {void}
+     * @throws {import('node:assert').AssertionError}
+     */
+    const assertOneMergedLabel = ({ textContent }) => {
+      assert.equal(textContent.split(merged.MergedPrefix).length, suite.Sample.Two);
+      assert.equal(textContent.includes(merged.MergedText), true);
+    };
+
+    drawer.setCampaign({
+      ...BrowserCampaign,
+      id: suite.Sample.CampEnsembleId,
+      campaignType: CampaignType.Ensemble,
+    });
+    drawer.setSceneCast([bram]);
+    drawer.setEncounterNpcsPages({
+      activePage: { items: [alricNpc], total: suite.Sample.One, nextCursor: null },
+      remotePage: { items: [], total: suite.Sample.Zero, nextCursor: null },
+      pastPage: { items: mergedNpcs, total: suite.Sample.Two, nextCursor: null },
+    });
+
+    for (const npc of mergedNpcs) {
+      for (const presence of Object.values(EncountersTab.Presence)) {
+        assert.equal(drawerEl.querySelector(`${suite.Selector.WalkOnPresencePrefix}${npc.id}-${presence}`), null);
+      }
+    }
+    assertOneMergedLabel(drawerEl.querySelector(suite.Selector.NowHereCard));
+
+    await drawerEl.querySelector(suite.Selector.EditSceneBtn).dispatchEvent(suite.Event.Click);
+    assertNoControl(suite.Selector.NpcSelectPrefix);
+    assert.notEqual(drawerEl.querySelector(`${suite.Selector.NpcSelectPrefix}${alricNpc.id}`), null);
+    assertOneMergedLabel(drawerEl.querySelector(suite.Selector.NowSceneCard));
+
+    const alricSelect = drawerEl.querySelector(`${suite.Selector.NpcSelectPrefix}${alricNpc.id}`);
+    alricSelect.value = EncountersTab.Presence.Remote;
+    await alricSelect.dispatchEvent(suite.Event.Change);
+    drawer.applyLiveEncounterNpcs([
+      { ...alricNpc, presence: EncountersTab.Presence.Departed, mergedIntoCharacterId: suite.Sample.CharBramId },
+      ...mergedNpcs,
+    ]);
+    await drawerEl.querySelector(suite.Selector.NowSceneCard).dispatchEvent(suite.Event.Submit);
+    assert.equal(saveCalls.length, suite.Sample.One);
+    assert.equal(saveCalls[suite.Sample.Zero].some((argument) => merged.NpcPresenceKey in argument), false);
+
+    drawer.applyLiveEncounterNpcs(mergedNpcs);
+    drawer.setTab(merged.EncountersTabId);
+    for (const npc of mergedNpcs) {
+      assert.notEqual(drawerEl.querySelector(`${merged.PastCardPrefix}${npc.id}`), null);
+      assert.notEqual(drawerEl.querySelector(`${merged.DeleteBtnPrefix}${npc.id}`), null);
+    }
+    for (const prefix of merged.ReturnBtnPrefixes) {
+      assertNoControl(prefix);
+    }
+    assertOneMergedLabel(drawerEl);
+  });
+
   it('renders Here Now Walk-on presence toggles with busy/error handling, paginated Absent (N) in Ensemble and Solo, preserves departed Walk-ons on setLiveActiveEncounterNpcs, and resets on campaign switch', async () => {
     const suite = UNIFIED_SCENE_ROSTER_UI_SUITE;
     const { documentRef, createRootShell } = createFakeDomEnvironment();

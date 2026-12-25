@@ -49,6 +49,8 @@ const FINDING_SUITE = Object.freeze({
 
 const DISMISS_BODY = JSON.stringify({ action: FindingStatus.Dismissed });
 
+const START_OPTIONS = Object.freeze({ tempPrefix: FINDING_SUITE.TempPrefix, envApiKey: FINDING_SUITE.EnvApiKey });
+
 let shared = null;
 
 /**
@@ -172,10 +174,7 @@ function findingRequests(campaignId) {
 
 describe('Finding routes on Fastify', () => {
   before(async () => {
-    shared = await RouteTestServer.start({
-      tempPrefix: FINDING_SUITE.TempPrefix,
-      envApiKey: FINDING_SUITE.EnvApiKey,
-    });
+    shared = await RouteTestServer.start(START_OPTIONS);
   });
 
   after(async () => {
@@ -205,17 +204,10 @@ describe('Finding routes on Fastify', () => {
     const listPath = findingsPath(campaignId);
 
     await shared.assertRejectsBadListQuery(listPath);
-    const rejected = [
-      `${FINDING_SUITE.StatusQueryPrefix}${FINDING_SUITE.UnknownStatus}`,
-      FINDING_SUITE.UnknownStatusAndLimitQuery,
-    ];
-    for (const query of rejected) {
-      await shared.assertErrorAnswer(
-        { method: HttpMethod.Get, path: `${listPath}${query}` },
-        HttpStatus.BadRequest,
-        FINDING_SUITE.UnknownStatusMessage,
-      );
-    }
+    await shared.assertRejectsQueries(listPath, [
+      [`${FINDING_SUITE.StatusQueryPrefix}${FINDING_SUITE.UnknownStatus}`, FINDING_SUITE.UnknownStatusMessage],
+      [FINDING_SUITE.UnknownStatusAndLimitQuery, FINDING_SUITE.UnknownStatusMessage],
+    ]);
   });
 
   it('pages through the findings once each', async () => {
@@ -311,16 +303,26 @@ describe('Finding routes on Fastify', () => {
       [{ action: FindingStatus.Ruled }, FINDING_SUITE.RuledWithoutTargetMessage],
     ];
 
-    for (const [fields, message] of rejected) {
-      await shared.assertErrorAnswer(
-        { method: HttpMethod.Post, path: requestPath, body: JSON.stringify(fields) },
-        HttpStatus.BadRequest,
-        message,
-      );
-    }
+    await shared.assertRejectsFields(HttpMethod.Post, requestPath, rejected);
     await shared.assertRejectsUnknownKey(HttpMethod.Post, requestPath, FINDING_SUITE.Label.Resolve);
     await assertFindingNotFound(campaignId, FINDING_SUITE.BogusId);
     await resolveOk(campaignId, finding.id, { action: FindingStatus.Dismissed, replacementText: null });
+  });
+
+  it('refuses the finding writes while a turn is in flight', async (testContext) => {
+    const running = await RouteTestServer.startHeldForTest(testContext, START_OPTIONS);
+    const campaignId = await running.createCampaignId(FINDING_SUITE.CampaignTitle);
+    const requestPath = resolvePath(campaignId, FINDING_SUITE.BogusId);
+    await running.holdTurn(campaignId);
+
+    await running.assertBusy([
+      { method: HttpMethod.Post, path: dismissAllPath(campaignId) },
+      { method: HttpMethod.Post, path: requestPath, body: DISMISS_BODY },
+    ]);
+    await running.readOk(findingsPath(campaignId));
+    await running.assertRejectsFields(HttpMethod.Post, requestPath, [
+      [{ action: FINDING_SUITE.UnknownAction }, FINDING_SUITE.InvalidActionMessage],
+    ]);
   });
 
   it('keeps the dismiss-all path apart from a finding id', async () => {
@@ -388,9 +390,7 @@ describe('Finding routes on Fastify', () => {
       dismissAllPath(BogusCampaignId),
       resolvePath(BogusCampaignId, BogusId),
     ];
-    for (const requestPath of paths) {
-      await shared.assertMethodNotAllowed(HttpMethod.Put, requestPath);
-    }
+    await shared.assertMethodNotAllowedOnEach(HttpMethod.Put, paths);
   });
 
   it('rejects bad constructor arguments', () => {

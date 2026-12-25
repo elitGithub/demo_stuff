@@ -47,6 +47,7 @@ const Fixtures = Object.freeze({
     SecondWalkOnId: 'npc-second',
     SecondWalkOnHandle: 'second-watchman',
     SecondWalkOnName: 'Night Watchman',
+    HandleSlugName: 'Alric',
   }),
   CastIds: Object.freeze({
     Frost: 'char-frost',
@@ -1318,6 +1319,38 @@ describe('SceneRoster.applyPlan arrival guard, player leave invariant, and direc
       });
       assert.equal(spared.hasActionableRosterRejection, false, walkOnName);
       assert.equal(spared.nextEncounterNpcs.length, buildEncounterNpcs().length + Fixtures.One, walkOnName);
+    }
+
+    const sharedName = Fixtures.Merge.HandleSlugName;
+    const sharedNameNpcs = buildNpcsWithSecondWalkOn(sharedName).map(
+      (npc) => (npc.id === Fixtures.NpcIds.Alric ? { ...npc, name: sharedName } : npc),
+    );
+    /**
+     * @param {object} npcAdd
+     * @returns {ReturnType<typeof applyDescribedPlan>}
+     * @throws {TypeError | RangeError}
+     */
+    const mergeAndAdd = (npcAdd) => applyDescribedPlan({
+      preRoster: buildBaseRoster({ preEncounterNpcs: sharedNameNpcs }),
+      plan: {
+        npcMerges: [{ handle: Fixtures.NpcHandles.Alric, into: Fixtures.CastSlugs.Dorn }],
+        npcAdds: [npcAdd],
+      },
+    });
+    for (const npcAdd of [{ name: sharedName }, { handle: Fixtures.NpcHandles.UnknownHandle, name: sharedName }]) {
+      const joined = mergeAndAdd(npcAdd);
+      const merged = alricAfter(joined);
+      assert.deepEqual(rejectionPairs(joined), []);
+      assert.equal(joined.nextEncounterNpcs.length, sharedNameNpcs.length);
+      assert.deepEqual(
+        [merged.presence, merged.active, merged.mergedIntoCharacterId],
+        [EncounterNpcPresence.Departed, false, Fixtures.CastIds.Dorn],
+      );
+    }
+    for (const npcAdd of [{ handle: Fixtures.NpcHandles.Alric }, { handle: Fixtures.NpcHandles.Alric, name: sharedName }]) {
+      assert.deepEqual(rejectionPairs(mergeAndAdd(npcAdd)), [
+        [SceneRoster.RejectionReason.CastCollisionAdd, Fixtures.CastSlugs.Dorn],
+      ]);
     }
   });
 

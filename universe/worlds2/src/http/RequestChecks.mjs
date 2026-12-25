@@ -55,6 +55,18 @@ export class RequestChecks {
   }
 
   /**
+   * @param {unknown} value
+   * @param {string} message
+   * @returns {void}
+   * @throws {Error}
+   */
+  static assertPlainObject(value, message) {
+    if (value === null || typeof value !== RequestChecks.#Settings.ObjectType || Array.isArray(value)) {
+      throw HttpError.create(HttpStatus.BadRequest, message);
+    }
+  }
+
+  /**
    * @param {unknown} body
    * @param {readonly string[]} allowedKeys
    * @param {string} contextLabel
@@ -222,11 +234,18 @@ export class RequestChecks {
    * @returns {void}
    * @throws {Error}
    */
+  static assertSceneStateObject(sceneState) {
+    RequestChecks.assertPlainObject(sceneState, RequestChecks.SceneStateNotObjectMessage);
+  }
+
+  /**
+   * @param {unknown} sceneState
+   * @returns {void}
+   * @throws {Error}
+   */
   static assertSceneStateStyles(sceneState) {
     const settings = RequestChecks.#Settings;
-    if (sceneState === null || typeof sceneState !== settings.ObjectType || Array.isArray(sceneState)) {
-      throw HttpError.create(HttpStatus.BadRequest, RequestChecks.SceneStateNotObjectMessage);
-    }
+    RequestChecks.assertSceneStateObject(sceneState);
     if (sceneState.pinnedStyle !== undefined && sceneState.pinnedStyle !== null) {
       if (!RequestChecks.#isSceneStyle(sceneState.pinnedStyle)) {
         throw HttpError.create(HttpStatus.BadRequest, settings.ScenePinnedStyleInvalidMessage);

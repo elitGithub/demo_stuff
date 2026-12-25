@@ -12,12 +12,16 @@ import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { OptionsContract } from './support/OptionsContract.mjs';
 import { RouteTestServer } from './support/RouteTestServer.mjs';
 
+const BODY_KEY = 'alpha';
+
 const CAMPAIGN_GATE_SUITE = Object.freeze({
   CampaignId: 'campaign-one',
   OtherCampaignId: 'campaign-two',
   UnknownCampaignId: 'campaign-missing',
   NotFoundMessage: 'Campaign not found: campaign-missing',
-  BusyMessage: 'Something else is running for this campaign. Try again when it has finished.',
+  BodyKey: BODY_KEY,
+  AllowedBodyKeys: Object.freeze([BODY_KEY]),
+  BodyLabel: 'gateBody',
   BadRequest: 400,
   NotFound: 404,
   Conflict: 409,
@@ -51,7 +55,7 @@ const CAMPAIGN_GATE_SUITE = Object.freeze({
 const BUSY_ERROR = Object.freeze({
   name: Error.name,
   statusCode: CAMPAIGN_GATE_SUITE.Conflict,
-  message: CAMPAIGN_GATE_SUITE.BusyMessage,
+  message: RouteTestServer.Text.Busy,
 });
 
 const NOT_FOUND_ERROR = Object.freeze({
@@ -59,6 +63,20 @@ const NOT_FOUND_ERROR = Object.freeze({
   statusCode: CAMPAIGN_GATE_SUITE.NotFound,
   message: CAMPAIGN_GATE_SUITE.NotFoundMessage,
 });
+
+const SOLO_ERROR = Object.freeze({
+  name: Error.name,
+  statusCode: CAMPAIGN_GATE_SUITE.BadRequest,
+  message: RouteTestServer.Text.NotAvailableForSolo,
+});
+
+const UNKNOWN_KEY_ERROR = Object.freeze({
+  name: Error.name,
+  statusCode: CAMPAIGN_GATE_SUITE.BadRequest,
+  message: RouteTestServer.unsupportedMessage(CAMPAIGN_GATE_SUITE.BodyLabel),
+});
+
+const UNKNOWN_KEY_BODY = JSON.stringify({ [RouteTestServer.Sample.UnknownKey]: true });
 
 /**
  * @param {{campaigns?: Map<string, object>, inFlight?: Set<string>, awaitBookkeeping?: Function}} [options]
@@ -87,6 +105,41 @@ function createGate({ campaigns = new Map(), inFlight = new Set(), awaitBookkeep
       awaitBookkeeping,
     },
   });
+}
+
+/**
+ * @returns {{gate: CampaignGate, ensemble: object}}
+ * @throws {TypeError}
+ */
+function createMixedGate() {
+  const suite = CAMPAIGN_GATE_SUITE;
+  const ensemble = Object.freeze({ campaignType: CampaignType.Ensemble });
+  const solo = Object.freeze({ campaignType: CampaignType.Solo });
+  const gate = createGate({
+    campaigns: new Map([[suite.CampaignId, ensemble], [suite.OtherCampaignId, solo]]),
+  });
+  return { gate, ensemble };
+}
+
+/**
+ * @param {CampaignGate} gate
+ * @param {Function} readMethod
+ * @param {string} campaignId
+ * @param {string} bodyText
+ * @param {{allowEmpty?: boolean}} [readOptions]
+ * @returns {Promise<Record<string, unknown>>}
+ * @throws {Error}
+ */
+function readBody(gate, readMethod, campaignId, bodyText, readOptions) {
+  const suite = CAMPAIGN_GATE_SUITE;
+  return readMethod.call(
+    gate,
+    campaignId,
+    RouteTestServer.bodyRequest(bodyText),
+    suite.AllowedBodyKeys,
+    suite.BodyLabel,
+    readOptions,
+  );
 }
 
 /**
@@ -154,18 +207,10 @@ describe('CampaignGate campaign checks', () => {
 
   it('requireEnsembleCampaign refuses a solo campaign and returns an ensemble one', () => {
     const suite = CAMPAIGN_GATE_SUITE;
-    const ensemble = Object.freeze({ campaignType: CampaignType.Ensemble });
-    const solo = Object.freeze({ campaignType: CampaignType.Solo });
-    const gate = createGate({
-      campaigns: new Map([[suite.CampaignId, ensemble], [suite.OtherCampaignId, solo]]),
-    });
+    const { gate, ensemble } = createMixedGate();
 
     assert.equal(gate.requireEnsembleCampaign(suite.CampaignId), ensemble);
-    assert.throws(() => gate.requireEnsembleCampaign(suite.OtherCampaignId), {
-      name: Error.name,
-      statusCode: suite.BadRequest,
-      message: RouteTestServer.Text.NotAvailableForSolo,
-    });
+    assert.throws(() => gate.requireEnsembleCampaign(suite.OtherCampaignId), SOLO_ERROR);
     assert.throws(() => gate.requireEnsembleCampaign(suite.UnknownCampaignId), NOT_FOUND_ERROR);
   });
 
@@ -184,6 +229,63 @@ describe('CampaignGate campaign checks', () => {
     exclusive.release();
     await exclusive.finished;
     assert.doesNotThrow(() => gate.requireIdleCampaign(suite.CampaignId));
+  });
+
+  it('requireIdleExistingCampaign requires the campaign, then requires it idle', () => {
+    const suite = CAMPAIGN_GATE_SUITE;
+    const campaign = Object.freeze({ campaignType: CampaignType.Ensemble });
+    const inFlight = new Set([suite.CampaignId, suite.UnknownCampaignId]);
+    const gate = createGate({ campaigns: new Map([[suite.CampaignId, campaign]]), inFlight });
+
+    assert.throws(() => gate.requireIdleExistingCampaign(suite.UnknownCampaignId), NOT_FOUND_ERROR);
+    assert.throws(() => gate.requireIdleExistingCampaign(suite.CampaignId), BUSY_ERROR);
+    inFlight.delete(suite.CampaignId);
+    assert.equal(gate.requireIdleExistingCampaign(suite.CampaignId), campaign);
+  });
+
+  it('readCampaignBody requires the campaign, then reads the checked body', async () => {
+    const suite = CAMPAIGN_GATE_SUITE;
+    const gate = createGate({ campaigns: new Map([[suite.CampaignId, Object.freeze({})]]) });
+    const body = { [suite.BodyKey]: true };
+    const { readCampaignBody } = gate;
+
+    await assert.rejects(
+      readBody(gate, readCampaignBody, suite.UnknownCampaignId, RouteTestServer.Sample.MalformedBody),
+      NOT_FOUND_ERROR,
+    );
+    assert.deepEqual(await readBody(gate, readCampaignBody, suite.CampaignId, JSON.stringify(body)), body);
+    await assert.rejects(
+      readBody(gate, readCampaignBody, suite.CampaignId, UNKNOWN_KEY_BODY),
+      UNKNOWN_KEY_ERROR,
+    );
+  });
+
+  it('readEnsembleCampaignBody requires an ensemble campaign, then reads the checked body with the options', async () => {
+    const suite = CAMPAIGN_GATE_SUITE;
+    const { gate } = createMixedGate();
+    const body = { [suite.BodyKey]: true };
+    const { readEnsembleCampaignBody } = gate;
+    const { MalformedBody, EmptyBody } = RouteTestServer.Sample;
+
+    await assert.rejects(
+      readBody(gate, readEnsembleCampaignBody, suite.UnknownCampaignId, MalformedBody),
+      NOT_FOUND_ERROR,
+    );
+    await assert.rejects(readBody(gate, readEnsembleCampaignBody, suite.OtherCampaignId, MalformedBody), SOLO_ERROR);
+    assert.deepEqual(await readBody(gate, readEnsembleCampaignBody, suite.CampaignId, JSON.stringify(body)), body);
+    await assert.rejects(
+      readBody(gate, readEnsembleCampaignBody, suite.CampaignId, UNKNOWN_KEY_BODY),
+      UNKNOWN_KEY_ERROR,
+    );
+    await assert.rejects(readBody(gate, readEnsembleCampaignBody, suite.CampaignId, EmptyBody), {
+      name: Error.name,
+      statusCode: suite.BadRequest,
+      message: RouteTestServer.Text.EmptyBody,
+    });
+    assert.deepEqual(
+      await readBody(gate, readEnsembleCampaignBody, suite.CampaignId, EmptyBody, { allowEmpty: true }),
+      {},
+    );
   });
 });
 
@@ -512,7 +614,7 @@ describe('CampaignGate behind the router', () => {
 
     const blocked = await fetch(`${campaignUrl}${suite.LastTurnSuffix}`, { method: HttpMethod.Delete, headers });
     assert.equal(blocked.status, suite.Conflict);
-    assert.deepEqual(await blocked.json(), { error: suite.BusyMessage });
+    assert.deepEqual(await blocked.json(), { error: RouteTestServer.Text.Busy });
 
     released.resolve();
     assert.equal((await memoryUpdate).status, suite.Ok);

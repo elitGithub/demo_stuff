@@ -78,6 +78,12 @@ export class Narrator {
     StageNoteOpen: '[Stage note]',
     StageNoteClose: '[/Stage note]',
     IntentPrefix: 'Intent: ',
+    EarlierNamesPrefix: 'Earlier names: ',
+    EarlierNamesMiddle: ' was ',
+    EarlierNamesSuffix: ' all along, a named cast member; never voice them.',
+    EarlierNameCastKeys: Object.freeze(['name', 'labels']),
+    EarlierNameCastTypeError: 'earlierNameCast must be an array of { name, labels } with non-empty strings.',
+    EmptyEarlierNameCast: Object.freeze([]),
     StageCastPrefix: 'In-scene cast (they have their own turns—do not speak, answer direct questions, or act for them, even anonymously as "the woman"/"the stranger" or under @:): ',
     StageEpistemicCue: 'Epistemic boundary: Honor every player-stated blind spot, private thought, and unnoticed detail in this turn—never dramatize an unnoticed detail into an observable tell or let any NPC react to it.',
     SoloSecretRule: 'Secret boundaries: Treat <secret_premise> and private <player> details as GM-only knowledge—NPCs and walk-ons NEVER know, suspect, or reference them unless explicitly revealed in play.',
@@ -164,7 +170,7 @@ export class Narrator {
   }
 
   /**
-   * @param {{campaign: {id?: string, premise?: string, secretPremise?: string, styleNotes?: string, replyLength?: string, prosePov?: string, proseTense?: string, proseSample?: string, contentCeiling?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, playerVoiceText?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, remoteEncountersText?: string, storyState?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, sceneAnchor?: string, clockLine?: string, direction?: string, forcedRelation?: string, hasSceneFacts?: boolean, hasCastResponders?: boolean, continueScene?: boolean, includePlayer?: boolean, nonExplicitRetry?: boolean, flashbackFrame?: {mode: string, povName: string, eraLabel?: string, location: string} | null, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], castNames?: readonly string[], stageCastNames?: readonly string[], turnSize?: string, intentNamed?: boolean}} [options]
+   * @param {{campaign: {id?: string, premise?: string, secretPremise?: string, styleNotes?: string, replyLength?: string, prosePov?: string, proseTense?: string, proseSample?: string, contentCeiling?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, playerVoiceText?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, remoteEncountersText?: string, storyState?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, sceneAnchor?: string, clockLine?: string, direction?: string, forcedRelation?: string, hasSceneFacts?: boolean, hasCastResponders?: boolean, continueScene?: boolean, includePlayer?: boolean, nonExplicitRetry?: boolean, flashbackFrame?: {mode: string, povName: string, eraLabel?: string, location: string} | null, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], castNames?: readonly string[], stageCastNames?: readonly string[], earlierNameCast?: ReadonlyArray<{name: string, labels: string}>, turnSize?: string, intentNamed?: boolean}} [options]
    * @returns {readonly Readonly<{role: string, content: string}>[]}
    * @throws {TypeError | RangeError}
    */
@@ -203,6 +209,7 @@ export class Narrator {
       overruleLines = TagBlock.Settings.NoLines,
       castNames = settings.EmptyCastNames,
       stageCastNames,
+      earlierNameCast = settings.EmptyEarlierNameCast,
       turnSize = TurnSize.Default,
       intentNamed,
     } = options;
@@ -240,6 +247,18 @@ export class Narrator {
       settings.StageCastNamesTypeError,
       true,
     );
+    if (
+      !Array.isArray(earlierNameCast) ||
+      !earlierNameCast.every((entry) => {
+        return Narrator.#isPlainObject(entry) &&
+          Object.keys(entry).every((key) => settings.EarlierNameCastKeys.includes(key)) &&
+          settings.EarlierNameCastKeys.every(
+            (key) => typeof entry[key] === settings.StringType && entry[key].trim().length > settings.Zero,
+          );
+      })
+    ) {
+      throw new TypeError(settings.EarlierNameCastTypeError);
+    }
     CampaignType.label(campaignType);
     if (playerName !== null && typeof playerName !== 'string') {
       throw new TypeError(settings.PlayerNameTypeError);
@@ -430,6 +449,11 @@ export class Narrator {
     if (trimmedClockLine.length > settings.Zero) {
       stageLines.push(trimmedClockLine);
     }
+    for (const earlier of earlierNameCast) {
+      stageLines.push(
+        `${settings.EarlierNamesPrefix}${earlier.labels}${settings.EarlierNamesMiddle}${earlier.name}${settings.EarlierNamesSuffix}`,
+      );
+    }
     if (trimmedDirection.length > settings.Zero) {
       stageLines.push(`${settings.IntentPrefix}${trimmedDirection}`);
     }
@@ -484,7 +508,7 @@ export class Narrator {
   }
 
   /**
-   * @param {{campaign: {id: string, premise?: string, secretPremise?: string, styleNotes?: string, replyLength?: string, prosePov?: string, proseTense?: string, proseSample?: string, contentCeiling?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, playerVoiceText?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, remoteEncountersText?: string, storyState?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, sceneAnchor?: string, clockLine?: string, direction?: string, forcedRelation?: string, hasSceneFacts?: boolean, hasCastResponders?: boolean, continueScene?: boolean, includePlayer?: boolean, nonExplicitRetry?: boolean, flashbackFrame?: {mode: string, povName: string, eraLabel?: string, location: string} | null, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], castNames?: readonly string[], stageCastNames?: readonly string[], turnSize?: string, intentNamed?: boolean, model: string, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null, refused?: boolean, refusal?: string | null, finishReason?: string | null}>}, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
+   * @param {{campaign: {id: string, premise?: string, secretPremise?: string, styleNotes?: string, replyLength?: string, prosePov?: string, proseTense?: string, proseSample?: string, contentCeiling?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, playerVoiceText?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, remoteEncountersText?: string, storyState?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, sceneAnchor?: string, clockLine?: string, direction?: string, forcedRelation?: string, hasSceneFacts?: boolean, hasCastResponders?: boolean, continueScene?: boolean, includePlayer?: boolean, nonExplicitRetry?: boolean, flashbackFrame?: {mode: string, povName: string, eraLabel?: string, location: string} | null, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], castNames?: readonly string[], stageCastNames?: readonly string[], earlierNameCast?: ReadonlyArray<{name: string, labels: string}>, turnSize?: string, intentNamed?: boolean, model: string, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null, refused?: boolean, refusal?: string | null, finishReason?: string | null}>}, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
    * @returns {Promise<Readonly<{narration: string, truncated: boolean, spendId: string | null, refused: boolean, refusal: string | null, finishReason: string | null, raw: string}>>}
    * @throws {TypeError | RangeError | Error}
    */
@@ -523,6 +547,7 @@ export class Narrator {
       overruleLines = TagBlock.Settings.NoLines,
       castNames = settings.EmptyCastNames,
       stageCastNames,
+      earlierNameCast = settings.EmptyEarlierNameCast,
       turnSize = TurnSize.Default,
       intentNamed,
       model,
@@ -571,6 +596,7 @@ export class Narrator {
       overruleLines,
       castNames,
       stageCastNames,
+      earlierNameCast,
       turnSize,
       intentNamed,
     });

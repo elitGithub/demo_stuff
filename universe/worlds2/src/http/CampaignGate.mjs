@@ -1,6 +1,7 @@
 import { CampaignType } from '../store/enums/CampaignType.mjs';
 import { HttpError } from './HttpError.mjs';
 import { OptionsCheck } from './OptionsCheck.mjs';
+import { RequestChecks } from './RequestChecks.mjs';
 import { HttpStatus } from './enums/HttpStatus.mjs';
 
 export class CampaignGate {
@@ -83,6 +84,44 @@ export class CampaignGate {
     if (this.#turnEngine.isInFlight(campaignId) || this.#exclusiveCampaignOps.has(campaignId)) {
       throw CampaignGate.#busyError();
     }
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {object}
+   * @throws {Error}
+   */
+  requireIdleExistingCampaign(campaignId) {
+    const campaign = this.requireCampaign(campaignId);
+    this.requireIdleCampaign(campaignId);
+    return campaign;
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {import('node:http').IncomingMessage} rawRequest
+   * @param {readonly string[]} allowedKeys
+   * @param {string} label
+   * @returns {Promise<Record<string, unknown>>}
+   * @throws {Error}
+   */
+  async readCampaignBody(campaignId, rawRequest, allowedKeys, label) {
+    this.requireCampaign(campaignId);
+    return await RequestChecks.readCheckedBody(rawRequest, allowedKeys, label);
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {import('node:http').IncomingMessage} rawRequest
+   * @param {readonly string[]} allowedKeys
+   * @param {string} label
+   * @param {{maxBytes?: number, allowEmpty?: boolean}} [readOptions]
+   * @returns {Promise<Record<string, unknown>>}
+   * @throws {Error}
+   */
+  async readEnsembleCampaignBody(campaignId, rawRequest, allowedKeys, label, readOptions = {}) {
+    this.requireEnsembleCampaign(campaignId);
+    return await RequestChecks.readCheckedBody(rawRequest, allowedKeys, label, readOptions);
   }
 
   /**

@@ -2,14 +2,17 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import { OptionsCheck } from '../../src/http/OptionsCheck.mjs';
 import { Security } from '../../src/http/Security.mjs';
 import { HttpMethod } from '../../src/http/enums/HttpMethod.mjs';
 import { HttpStatus } from '../../src/http/enums/HttpStatus.mjs';
 import { WorldsServer } from '../../src/server.mjs';
+import { CampaignModelSettings } from '../../src/store/CampaignModelSettings.mjs';
 import { SpeakerType } from '../../src/store/enums/SpeakerType.mjs';
 import { TurnMode } from '../../src/store/enums/TurnMode.mjs';
 import { createFakeModelCatalog } from './createFakeModelCatalog.mjs';
+import { HeldModelClient } from './HeldModelClient.mjs';
 import { RecordingRateLimiter } from './RecordingRateLimiter.mjs';
 
 export class RouteTestServer {
@@ -34,6 +37,10 @@ export class RouteTestServer {
     UnsupportedFieldJoin: ' field: ',
     NotAvailableForSolo: 'Not available for solo campaigns.',
     CampaignNotFoundPrefix: 'Campaign not found: ',
+    Busy: 'Something else is running for this campaign. Try again when it has finished.',
+    PinnedStyle: 'sceneState.pinnedStyle must be null or a valid SceneStyle.',
+    SceneStyle: 'sceneState.style must be a valid SceneStyle.',
+    ModelsNotObject: 'models must be an object.',
   });
 
   static #TextMime = 'text/plain';
@@ -57,6 +64,8 @@ export class RouteTestServer {
     FailingListQuery: '?limit=5',
     ListFailurePrefix: 'Listing failed for ',
     DuplicateSuffix: '/duplicate',
+    UnknownStyle: 'opera',
+    NarratorSlug: 'narrator',
     Zero: 0,
     One: 1,
   });
@@ -94,6 +103,15 @@ export class RouteTestServer {
     NarratorName: 'Narrator',
     UserText: 'Hello.',
     AssistantText: 'Hi.',
+    TurnsSegment: 'turns',
+    SharedOperationSegment: 'muse/replies',
+    HeldModels: Object.freeze(Object.fromEntries([
+      CampaignModelSettings.Settings.SlotNames.Director,
+      CampaignModelSettings.Settings.SlotNames.Composer,
+      CampaignModelSettings.Settings.SlotNames.Muse,
+    ].map((slotName) => [slotName, 'fake/held']))),
+    EndedEarlyPrefix: 'The held request ended before any model call arrived: ',
+    AnswerJoin: ' ',
   });
 
   static #offlineClient = new Proxy(
@@ -124,6 +142,10 @@ export class RouteTestServer {
   rateLimiter;
 
   #logCalls;
+
+  #heldClient;
+
+  #heldAnswers;
 
   /**
    * @param {{server: WorldsServer, config: object, tempRoot: string, rateLimiter: RecordingRateLimiter, logCalls: unknown[][]}} parts
@@ -212,6 +234,28 @@ export class RouteTestServer {
   }
 
   /**
+   * @param {import('node:test').TestContext} testContext
+   * @param {{tempPrefix: string, envApiKey: string, serverOptions?: object}} options
+   * @returns {Promise<RouteTestServer>}
+   * @throws {Error}
+   */
+  static async startHeldForTest(testContext, options) {
+    const heldClient = new HeldModelClient();
+    const heldAnswers = [];
+    testContext.after(async () => {
+      heldClient.release();
+      await Promise.all(heldAnswers);
+    });
+    const running = await RouteTestServer.startForTest(testContext, {
+      ...options,
+      serverOptions: { ...options.serverOptions, client: heldClient },
+    });
+    running.#heldClient = heldClient;
+    running.#heldAnswers = heldAnswers;
+    return running;
+  }
+
+  /**
    * @param {WorldsServer | null} server
    * @param {string} tempRoot
    * @returns {Promise<void>}
@@ -271,6 +315,25 @@ export class RouteTestServer {
       assistantBeats: [{ ...narratorBeat, text: settings.AssistantText }],
       nextSceneState: store.getCampaign(campaignId).sceneState,
     });
+  }
+
+  /**
+   * @param {string} label
+   * @param {string} [key]
+   * @returns {string}
+   */
+  static unsupportedMessage(label, key = RouteTestServer.Sample.UnknownKey) {
+    const text = RouteTestServer.Text;
+    return `${text.UnsupportedPrefix}${label}${text.UnsupportedFieldJoin}${key}`;
+  }
+
+  /**
+   * @param {...string} bodyTexts
+   * @returns {Readable & {headers: Record<string, string>}}
+   */
+  static bodyRequest(...bodyTexts) {
+    const chunks = bodyTexts.map((bodyText) => Buffer.from(bodyText));
+    return Object.assign(Readable.from(chunks), { headers: {} });
   }
 
   /**
@@ -376,6 +439,67 @@ export class RouteTestServer {
   }
 
   /**
+   * @param {string} campaignId
+   * @returns {Promise<() => Promise<void>>}
+   * @throws {Error}
+   */
+  async holdTurn(campaignId) {
+    const settings = RouteTestServer.#Settings;
+    return await this.#holdRequest(campaignId, {
+      method: HttpMethod.Post,
+      path: RouteTestServer.collectionPath(campaignId, settings.TurnsSegment),
+      body: JSON.stringify({ text: settings.UserText }),
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {Promise<() => Promise<void>>}
+   * @throws {Error}
+   */
+  async holdSharedOperation(campaignId) {
+    return await this.#holdRequest(campaignId, {
+      method: HttpMethod.Post,
+      path: RouteTestServer.collectionPath(campaignId, RouteTestServer.#Settings.SharedOperationSegment),
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{method: string, path: string, body?: string}} request
+   * @returns {Promise<() => Promise<void>>}
+   * @throws {Error}
+   */
+  async #holdRequest(campaignId, request) {
+    const settings = RouteTestServer.#Settings;
+    this.#heldClient.claimHold();
+    this.server.store.updateCampaign(campaignId, { models: settings.HeldModels });
+    const answered = this.fetchResponse(request).then(async (response) => {
+      return { status: response.status, body: await response.text() };
+    });
+    this.#heldAnswers.push(answered);
+    const endedEarly = answered.then(({ status, body }) => {
+      throw new Error(`${settings.EndedEarlyPrefix}${status}${settings.AnswerJoin}${body}`);
+    });
+    await Promise.race([this.#heldClient.started, endedEarly]);
+    return async () => {
+      this.#heldClient.release();
+      await answered;
+    };
+  }
+
+  /**
+   * @param {Array<{method: string, path: string, body?: string}>} requests
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  async assertBusy(requests) {
+    for (const request of requests) {
+      await this.assertErrorAnswer(request, HttpStatus.Conflict, RouteTestServer.Text.Busy);
+    }
+  }
+
+  /**
    * @param {object} body
    * @returns {Promise<object>}
    * @throws {Error}
@@ -458,6 +582,19 @@ export class RouteTestServer {
 
   /**
    * @param {string} method
+   * @param {string[]} requestPaths
+   * @param {string} [body]
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  async assertMethodNotAllowedOnEach(method, requestPaths, body) {
+    for (const requestPath of requestPaths) {
+      await this.assertMethodNotAllowed(method, requestPath, body);
+    }
+  }
+
+  /**
+   * @param {string} method
    * @param {string} requestPath
    * @returns {Promise<void>}
    * @throws {Error}
@@ -471,6 +608,38 @@ export class RouteTestServer {
       await this.assertErrorAnswer({ method, path: requestPath, body }, HttpStatus.BadRequest, message);
     }
     await this.assertRejectsEmptyBody(method, requestPath);
+  }
+
+  /**
+   * @param {string} method
+   * @param {string} requestPath
+   * @param {Array<[object, string]>} rejected
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  async assertRejectsFields(method, requestPath, rejected) {
+    for (const [fields, message] of rejected) {
+      await this.assertErrorAnswer(
+        { method, path: requestPath, body: JSON.stringify(fields) },
+        HttpStatus.BadRequest,
+        message,
+      );
+    }
+  }
+
+  /**
+   * @param {string} requestPath
+   * @param {string} body
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  async assertCreatesWithoutJsonType(requestPath, body) {
+    for (const contentType of RouteTestServer.Sample.ContentTypesWithoutJson) {
+      await this.sendExpecting(
+        { method: HttpMethod.Post, path: requestPath, body, contentType },
+        HttpStatus.Created,
+      );
+    }
   }
 
   /**
@@ -496,11 +665,10 @@ export class RouteTestServer {
    * @throws {Error}
    */
   async assertRejectsUnknownKey(method, requestPath, label, key = RouteTestServer.Sample.UnknownKey) {
-    const text = RouteTestServer.Text;
     await this.assertErrorAnswer(
       { method, path: requestPath, body: JSON.stringify({ [key]: true }) },
       HttpStatus.BadRequest,
-      `${text.UnsupportedPrefix}${label}${text.UnsupportedFieldJoin}${key}`,
+      RouteTestServer.unsupportedMessage(label, key),
     );
   }
 
@@ -546,10 +714,19 @@ export class RouteTestServer {
    * @throws {Error}
    */
   async assertRejectsBadListQuery(listPath) {
-    const rejected = [
+    await this.assertRejectsQueries(listPath, [
       [RouteTestServer.Sample.ZeroLimitQuery, RouteTestServer.Text.Limit],
       [RouteTestServer.Sample.EmptyCursorQuery, RouteTestServer.Text.Cursor],
-    ];
+    ]);
+  }
+
+  /**
+   * @param {string} listPath
+   * @param {Array<[string, string]>} rejected
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  async assertRejectsQueries(listPath, rejected) {
     for (const [query, message] of rejected) {
       await this.assertErrorAnswer(
         { method: HttpMethod.Get, path: `${listPath}${query}` },

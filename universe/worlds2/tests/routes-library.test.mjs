@@ -491,12 +491,7 @@ describe('Library routes on Fastify', () => {
 
   it('reads world create bodies whatever the content type and rejects bad ones', async () => {
     const body = JSON.stringify({ name: LIBRARY_SUITE.WorldName });
-    for (const contentType of RouteTestServer.Sample.ContentTypesWithoutJson) {
-      await shared.sendExpecting(
-        { method: HttpMethod.Post, path: LIBRARY_SUITE.WorldsPath, body, contentType },
-        HttpStatus.Created,
-      );
-    }
+    await shared.assertCreatesWithoutJsonType(LIBRARY_SUITE.WorldsPath, body);
     await shared.assertRejectsBadBodies(HttpMethod.Post, LIBRARY_SUITE.WorldsPath);
   });
 

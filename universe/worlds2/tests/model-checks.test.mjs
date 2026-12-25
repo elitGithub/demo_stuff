@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { ModelChecks } from '../src/http/ModelChecks.mjs';
 import { OptionsContract } from './support/OptionsContract.mjs';
+import { RouteTestServer } from './support/RouteTestServer.mjs';
 
 const MODEL_CHECKS_SUITE = Object.freeze({
   CampaignId: 'campaign-one',
@@ -15,7 +16,6 @@ const MODEL_CHECKS_SUITE = Object.freeze({
   Refusals: Object.freeze(['First refusal.', 'Second refusal.']),
   JoinedRefusals: 'First refusal. Second refusal.',
   Warnings: Object.freeze(['a warning']),
-  NotObjectMessage: 'models must be an object.',
   UnknownSlotMessage: 'models.villain is not a model slot.',
   NotStringMessage: 'models.director must be a string.',
   BadRequest: 400,
@@ -89,7 +89,7 @@ describe('ModelChecks.validateAndCheckSlotModels', () => {
     const suite = MODEL_CHECKS_SUITE;
     const { signal } = new AbortController();
     const cases = [
-      ...suite.NonObjectPayloads.map((payload) => [payload, suite.NotObjectMessage]),
+      ...suite.NonObjectPayloads.map((payload) => [payload, RouteTestServer.Text.ModelsNotObject]),
       [suite.UnknownSlotPayload, suite.UnknownSlotMessage],
       [suite.NotStringPayload, suite.NotStringMessage],
     ];
@@ -129,6 +129,35 @@ describe('ModelChecks.validateAndCheckSlotModels', () => {
       [suite.ValidPayload, { signal, storedModels: suite.StoredModels }],
       [suite.ValidPayload, { signal, storedModels: null }],
     ]);
+  });
+});
+
+describe('ModelChecks.checkOptionalSlotModels', () => {
+  it('returns null without asking when there is no payload', async () => {
+    const suite = MODEL_CHECKS_SUITE;
+    const { signal } = new AbortController();
+    const { checks, calls } = createChecks();
+
+    assert.equal(await checks.checkOptionalSlotModels(undefined, { signal }), null);
+    assert.equal(calls.length, suite.Zero);
+  });
+
+  it('checks a given payload, a null one included', async () => {
+    const suite = MODEL_CHECKS_SUITE;
+    const { signal } = new AbortController();
+    const { checks, calls } = createChecks();
+
+    const warnings = await checks.checkOptionalSlotModels(suite.ValidPayload, {
+      signal,
+      storedModels: suite.StoredModels,
+    });
+
+    assert.equal(warnings, suite.Warnings);
+    assert.deepEqual(calls, [[suite.ValidPayload, { signal, storedModels: suite.StoredModels }]]);
+    await assert.rejects(
+      checks.checkOptionalSlotModels(null, { signal }),
+      badRequest(RouteTestServer.Text.ModelsNotObject),
+    );
   });
 });
 

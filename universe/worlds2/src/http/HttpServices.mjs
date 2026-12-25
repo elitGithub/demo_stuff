@@ -17,6 +17,10 @@ export class HttpServices {
       'avatarResponder',
       'campaignGate',
       'pedantService',
+      'scribeService',
+      'bookSync',
+      'turnEngine',
+      'secretRedactor',
     ]),
     OptionsLabel: 'HttpServices',
     NotServicesSuffix: ' services must be an HttpServices.',
@@ -36,9 +40,13 @@ export class HttpServices {
   avatarResponder;
   campaignGate;
   pedantService;
+  scribeService;
+  bookSync;
+  turnEngine;
+  secretRedactor;
 
   /**
-   * @param {{store: object, config: object, serverLog: object | null, syncService: object | null, autoSync: object | null, getSyncStatus: (() => object) | null, modelCatalog: object, ruleDefaults: import('../store/RuleDefaults.mjs').RuleDefaults, worldDefaults: import('../store/WorldDefaults.mjs').WorldDefaults, streamRunner: import('./StreamRunner.mjs').StreamRunner, modelChecks: import('./ModelChecks.mjs').ModelChecks, avatarResponder: import('./AvatarResponder.mjs').AvatarResponder, campaignGate: import('./CampaignGate.mjs').CampaignGate, pedantService: import('../scribe/PedantService.mjs').PedantService}} options
+   * @param {{store: object, config: object, serverLog: object | null, syncService: object | null, autoSync: object | null, getSyncStatus: (() => object) | null, modelCatalog: object, ruleDefaults: import('../store/RuleDefaults.mjs').RuleDefaults, worldDefaults: import('../store/WorldDefaults.mjs').WorldDefaults, streamRunner: import('./StreamRunner.mjs').StreamRunner, modelChecks: import('./ModelChecks.mjs').ModelChecks, avatarResponder: import('./AvatarResponder.mjs').AvatarResponder, campaignGate: import('./CampaignGate.mjs').CampaignGate, pedantService: import('../scribe/PedantService.mjs').PedantService, scribeService: object, bookSync: import('./BookSync.mjs').BookSync, turnEngine: object, secretRedactor: import('./SecretRedactor.mjs').SecretRedactor}} options
    * @throws {TypeError}
    */
   constructor(options) {
@@ -58,6 +66,10 @@ export class HttpServices {
     this.avatarResponder = options.avatarResponder;
     this.campaignGate = options.campaignGate;
     this.pedantService = options.pedantService;
+    this.scribeService = options.scribeService;
+    this.bookSync = options.bookSync;
+    this.turnEngine = options.turnEngine;
+    this.secretRedactor = options.secretRedactor;
     Object.freeze(this);
   }
 

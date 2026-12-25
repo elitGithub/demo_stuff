@@ -66,21 +66,10 @@ export class LoreRoutes {
    * @returns {Promise<Record<string, unknown>>}
    * @throws {Error}
    */
-  async #readCampaignBody(request, allowedKeys, label) {
-    this.#campaignGate.requireCampaign(request.params.campaignId);
-    return await RequestChecks.readCheckedBody(request.raw, allowedKeys, label);
-  }
-
-  /**
-   * @param {import('fastify').FastifyRequest} request
-   * @param {readonly string[]} allowedKeys
-   * @param {string} label
-   * @returns {Promise<Record<string, unknown>>}
-   * @throws {Error}
-   */
   async #readIdleCampaignBody(request, allowedKeys, label) {
-    const body = await this.#readCampaignBody(request, allowedKeys, label);
-    this.#campaignGate.requireIdleCampaign(request.params.campaignId);
+    const { campaignId } = request.params;
+    const body = await this.#campaignGate.readCampaignBody(campaignId, request.raw, allowedKeys, label);
+    this.#campaignGate.requireIdleCampaign(campaignId);
     return body;
   }
 
@@ -90,21 +79,12 @@ export class LoreRoutes {
    * @throws {Error}
    */
   async #readGlossaryBody(request) {
-    return await this.#readCampaignBody(
-      request,
+    return await this.#campaignGate.readCampaignBody(
+      request.params.campaignId,
+      request.raw,
       SqliteStore.Settings.GlossaryAllowedKeys,
       LoreRoutes.#Settings.Label.GlossaryEntry,
     );
-  }
-
-  /**
-   * @param {string} campaignId
-   * @returns {void}
-   * @throws {Error}
-   */
-  #requireIdle(campaignId) {
-    this.#campaignGate.requireCampaign(campaignId);
-    this.#campaignGate.requireIdleCampaign(campaignId);
   }
 
   /**
@@ -273,7 +253,7 @@ export class LoreRoutes {
    */
   async deleteHook(request, reply) {
     const { campaignId, hookId } = request.params;
-    this.#requireIdle(campaignId);
+    this.#campaignGate.requireIdleExistingCampaign(campaignId);
     const deleted = this.#store.deleteCampaignHook(campaignId, hookId);
     LoreRoutes.#sendDeleted(reply, deleted, hookId);
     return reply;
@@ -363,7 +343,7 @@ export class LoreRoutes {
    */
   async deleteEncounterNpc(request, reply) {
     const { campaignId, npcId } = request.params;
-    this.#requireIdle(campaignId);
+    this.#campaignGate.requireIdleExistingCampaign(campaignId);
     const deleted = this.#store.deleteEncounterNpc(campaignId, npcId);
     LoreRoutes.#sendDeleted(reply, deleted, npcId);
     return reply;

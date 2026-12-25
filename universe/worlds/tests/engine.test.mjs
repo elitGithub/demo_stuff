@@ -17,6 +17,7 @@ import { CastNameMatcher } from '../src/engine/CastNameMatcher.mjs';
 import { CharacterBrain } from '../src/engine/CharacterBrain.mjs';
 import { ContentGuidance } from '../src/engine/ContentGuidance.mjs';
 import { Director } from '../src/engine/Director.mjs';
+import { EncounterNpcRoster } from '../src/engine/EncounterNpcRoster.mjs';
 import { EncounterRoller } from '../src/engine/EncounterRoller.mjs';
 import { PlayerBeatKind } from '../src/engine/enums/PlayerBeatKind.mjs';
 import { GlossaryMatcher } from '../src/engine/GlossaryMatcher.mjs';
@@ -2542,6 +2543,56 @@ describe('Unknown card values reach requests as unknown', () => {
         true,
       );
       assert.equal(text.includes(suite.VisibleCard.hiddenFeatures), false);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('shows the Director what she was called', async () => {
+    const suite = HEARTH_MERGE_SUITE;
+    const fixture = createWorldFixture({ scribeInterval: suite.Zero, pedantEnabled: false });
+    const { store, campaign, frost, lize } = fixture;
+    try {
+      const { garrick } = await mergeAtHearth(fixture);
+      store.updateCharacter(campaign.id, garrick.id, {
+        card: { personalitySummary: suite.Summary, hair: suite.Hair },
+      });
+      store.updateCampaign(campaign.id, {
+        sceneState: { ...store.getCampaign(campaign.id).sceneState, presentIds: [frost.id, lize.id] },
+      });
+      /**
+       * @returns {Promise<{rosterLine: string, narratorLines: Array<string>}>}
+       * @throws {Error}
+       */
+      const readNextTurn = async () => {
+        const { calls } = await runHearthTurn(
+          fixture,
+          buildHearthNarratorScript([]),
+          UNIFIED_SCENE_ROSTER_SUITE.QuietPlayerText,
+        );
+        return {
+          rosterLine: callText(calls, suite.Zero)
+            .split(WRITER_SIZE_SUITE.LineSeparator)
+            .find((line) => line.startsWith(`- slug: ${garrick.slug} |`)),
+          narratorLines: stageLinesOf(calls[suite.One].payload.messages),
+        };
+      };
+
+      const merged = await readNextTurn();
+      assert.equal(
+        merged.rosterLine.includes(
+          `presence: ${Director.Settings.Presence.Absent}${suite.DirectorEarlierPart}${Director.Settings.LooksPrefix}${suite.Hair} | summary: ${suite.Summary}`,
+        ),
+        true,
+      );
+      assert.equal(merged.narratorLines.some((line) => line.startsWith(suite.NarratorEarlierPrefix)), false);
+
+      const { engine } = createScriptedTurnEngine({ store, script: [] });
+      engine.deleteLastTurnPair({ campaignId: campaign.id });
+      engine.deleteLastTurnPair({ campaignId: campaign.id });
+
+      const undone = await readNextTurn();
+      assert.equal(undone.rosterLine.includes(suite.DirectorEarlierMarker), false);
     } finally {
       store.close();
     }
@@ -23064,6 +23115,43 @@ describe('Wave 3 Task 3: Tagless Narrator & clean story stream', () => {
     ].join(Narrator.Settings.LineSeparator),
   });
 
+  it('tells the Narrator who was whom', async () => {
+    const suite = HEARTH_MERGE_SUITE;
+    const task = TASK_THREE_SUITE;
+    const earlierNameCast = [
+      { name: suite.NarratorFirstName, labels: suite.TwoLabels },
+      { name: suite.NarratorSecondName, labels: suite.OneLabel },
+    ];
+    /**
+     * @param {object} overrides
+     * @returns {Array<string>}
+     * @throws {TypeError | RangeError}
+     */
+    const readLines = (overrides) => stageLinesOf(Narrator.buildMessages({
+      campaign: { id: task.CampaignId, premise: task.Premise },
+      thisTurn: task.ThisTurn,
+      ...overrides,
+    }));
+    const withIntent = readLines({ earlierNameCast, direction: task.Direction });
+    const intentIndex = withIntent.indexOf(`${Narrator.Settings.IntentPrefix}${task.Direction}`);
+    assert.deepEqual(withIntent.slice(intentIndex - suite.Two, intentIndex), suite.NarratorBuilderLines);
+    const withoutIntent = readLines({ earlierNameCast });
+    const cueIndex = withoutIntent.indexOf(Narrator.Settings.StageEpistemicCue);
+    assert.deepEqual(withoutIntent.slice(cueIndex - suite.Two, cueIndex), suite.NarratorBuilderLines);
+    assert.deepEqual(readLines({ earlierNameCast: [] }), readLines({}));
+    for (const badCast of suite.BadEarlierNameCast) {
+      assert.throws(() => readLines({ earlierNameCast: badCast }), TypeError);
+    }
+
+    const fixture = createWorldFixture({ scribeInterval: suite.Zero, pedantEnabled: false });
+    try {
+      const { calls } = await mergeAtHearth(fixture);
+      assert.equal(stageLinesOf(calls[suite.One].payload.messages).includes(suite.NarratorEarlierLine), true);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
   it('places state blocks in system, keeps [Stage note] + unwrapped thisTurn in final user, and enforces Third-Person Past targets', () => {
     const suite = TASK_THREE_SUITE;
     const soloMessages = Narrator.buildMessages({
@@ -23999,6 +24087,54 @@ describe('Wave 3 Task 5: CharacterBrain native history, voice priming & clean st
     assert.equal(minimalFinalUser.includes(CharacterBrain.Settings.IntentPrefix), false);
     assert.equal(minimalFinalUser.includes(ToneBlock.Settings.FixedLine), false);
     assert.equal(minimalFinalUser.includes(BEAT_SIZE_CASE.withoutIntent), true);
+  });
+
+  it('tells her the names she went by', async () => {
+    const suite = HEARTH_MERGE_SUITE;
+    /**
+     * @param {string} earlierLabels
+     * @returns {Array<string>}
+     * @throws {TypeError | RangeError}
+     */
+    const readLines = (earlierLabels) => stageLinesOf(CharacterBrain.buildMessages(buildTask5Options({ earlierLabels })));
+    const [firstEntry] = suite.MergedEntries;
+    assert.equal(EncounterNpcRoster.earlierLabels([firstEntry], suite.CharacterId), suite.OneLabel);
+    const twoLabels = EncounterNpcRoster.earlierLabels(suite.MergedEntries, suite.CharacterId);
+    assert.equal(twoLabels, suite.TwoLabels);
+    for (const labels of [suite.OneLabel, twoLabels]) {
+      const lines = readLines(labels);
+      const reactingIndex = lines.findIndex((line) => line.startsWith(CharacterBrain.Settings.ReactingPrefix));
+      assert.equal(lines[reactingIndex - suite.One], `${suite.BrainEarlierLinePrefix}${labels}${suite.BrainEarlierLineSuffix}`);
+    }
+    const noLabels = EncounterNpcRoster.earlierLabels(suite.MergedEntries, suite.UnmergedCharacterId);
+    assert.deepEqual(readLines(noLabels), stageLinesOf(CharacterBrain.buildMessages(buildTask5Options())));
+    assert.equal(readLines(noLabels).some((line) => line.startsWith(suite.BrainEarlierLinePrefix)), false);
+    assert.throws(() => readLines(suite.One), TypeError);
+    assert.throws(() => EncounterNpcRoster.earlierLabels(null, suite.CharacterId), TypeError);
+
+    const fixture = createWorldFixture({ scribeInterval: suite.Zero, pedantEnabled: false });
+    try {
+      const { garrick, calls } = await mergeAtHearth(fixture);
+      const next = await runHearthTurn(fixture, [
+        buildHearthDirectorEntry([HEARTH_MERGE_SUITE.CastDirection], Director.Settings.Pacing.FocusedOne),
+        ...buildArrivalWriterEntries(),
+      ], UNIFIED_SCENE_ROSTER_SUITE.QuietPlayerText);
+      const beatRun = createScriptedTurnEngine({
+        store: fixture.store,
+        script: [buildBrainStreamEntry({
+          thoughts: DESCRIBED_CAST_SUITE.GarrickThoughts,
+          reply: DESCRIBED_CAST_SUITE.GarrickReply,
+        })],
+      });
+      const garrickBeat = next.result.assistantTurn.beats.find((beat) => beat.characterId === garrick.id);
+      await beatRun.engine.regenerateBeat({ campaignId: fixture.campaign.id, beatId: garrickBeat.id });
+
+      for (const brainCall of [calls[suite.Two], next.calls[suite.Two], beatRun.calls[suite.Zero]]) {
+        assert.equal(stageLinesOf(brainCall.payload.messages).includes(suite.BrainEarlierLine), true);
+      }
+    } finally {
+      fixture.store.close();
+    }
   });
 
   it('ends the cast mind stage note with the line for its size', () => {
@@ -28283,7 +28419,39 @@ const HEARTH_MERGE_SUITE = Object.freeze({
   FlashbackId: 'flashback-one',
   CharacterId: 'character-joined-later',
   PresentId: 'character-present',
+  UnmergedCharacterId: 'character-unmerged',
   UnknownOptionKey: 'witnessId',
+  MergedEntries: Object.freeze([
+    Object.freeze({ handle: 'old-tam', name: 'Old Tam', mergedIntoCharacterId: 'character-joined-later' }),
+    Object.freeze({ handle: 'stranger', name: 'Stranger', mergedIntoCharacterId: 'character-present' }),
+    Object.freeze({ handle: 'hearth-man', name: '', mergedIntoCharacterId: 'character-joined-later' }),
+    Object.freeze({ handle: 'guard', name: 'Guard', mergedIntoCharacterId: null }),
+  ]),
+  OneLabel: 'Old Tam',
+  TwoLabels: 'Old Tam / hearth-man',
+  BrainEarlierLine: 'Earlier names: this story first called you hearth-man; what was said and done under that name was you.',
+  BrainEarlierLinePrefix: 'Earlier names: this story first called you ',
+  BrainEarlierLineSuffix: '; what was said and done under that name was you.',
+  DirectorEarlierPart: ' | earlier called: hearth-man',
+  DirectorEarlierMarker: 'earlier called:',
+  NarratorEarlierPrefix: 'Earlier names: ',
+  NarratorEarlierLine: `Earlier names: hearth-man was ${UNIFIED_SCENE_ROSTER_SUITE.GarrickName} all along, a named cast member; never voice them.`,
+  NarratorFirstName: 'Garrick',
+  NarratorSecondName: 'Viola',
+  NarratorBuilderLines: Object.freeze([
+    'Earlier names: Old Tam / hearth-man was Garrick all along, a named cast member; never voice them.',
+    'Earlier names: Old Tam was Viola all along, a named cast member; never voice them.',
+  ]),
+  BadEarlierNameCast: Object.freeze([
+    null,
+    'Garrick',
+    Object.freeze([null]),
+    Object.freeze([Object.freeze({ name: 'Garrick' })]),
+    Object.freeze([Object.freeze({ name: '', labels: 'Old Tam' })]),
+    Object.freeze([Object.freeze({ name: 'Garrick', labels: 'Old Tam', slug: 'garrick' })]),
+  ]),
+  Hair: 'salt-white',
+  Summary: 'A marshal who has ridden far.',
   BeatIds: Object.freeze({
     Earlier: 'earlier',
     Asked: 'asked',
@@ -28372,12 +28540,17 @@ async function playHearthScene(fixture) {
   const { garrick } = await runGarrickTurn({
     fixture,
     script: buildHearthNarratorScript([suite.AddLine]),
-    turn: { text: '', continueScene: true },
+    turn: { text: Director.Settings.EmptyText, continueScene: true },
   });
-  const openingBeatIds = listTurnsBySeq(store, campaign.id).flatMap((turn) => turn.beats).map((beat) => beat.id);
+  /**
+   * @returns {Array<string>}
+   * @throws {Error}
+   */
+  const listBeatIds = () => listTurnsBySeq(store, campaign.id).flatMap((turn) => turn.beats).map((beat) => beat.id);
+  const openingBeatIds = listBeatIds();
   const { engine } = createScriptedTurnEngine({ store, script: buildHearthNarratorScript([]) });
   await engine.runTurn({ campaignId: campaign.id, text: UNIFIED_SCENE_ROSTER_SUITE.QuietPlayerText });
-  const earlierBeatIds = listTurnsBySeq(store, campaign.id).flatMap((turn) => turn.beats).map((beat) => beat.id);
+  const earlierBeatIds = listBeatIds();
   return { garrick, openingBeatIds, earlierBeatIds, before: readMergeState(store, campaign.id, earlierBeatIds) };
 }
 
@@ -28388,12 +28561,47 @@ async function playHearthScene(fixture) {
  */
 async function mergeAtHearth(fixture) {
   const scene = await playHearthScene(fixture);
-  const { engine, calls } = createScriptedTurnEngine({ store: fixture.store, script: buildHearthMergeScript() });
-  const result = await engine.runTurn({
-    campaignId: fixture.campaign.id,
-    text: UNIFIED_SCENE_ROSTER_SUITE.WrittenPlayerText,
-  });
-  return { ...scene, calls, result };
+  const run = await runHearthTurn(fixture, buildHearthMergeScript(), UNIFIED_SCENE_ROSTER_SUITE.WrittenPlayerText);
+  return { ...scene, ...run };
+}
+
+/**
+ * @param {ReturnType<typeof createWorldFixture>} fixture
+ * @param {ReadonlyArray<object>} script
+ * @param {string} text
+ * @returns {Promise<{calls: Array<object>, result: object}>}
+ * @throws {Error}
+ */
+async function runHearthTurn(fixture, script, text) {
+  const { engine, calls } = createScriptedTurnEngine({ store: fixture.store, script });
+  const result = await engine.runTurn({ campaignId: fixture.campaign.id, text });
+  return { calls, result };
+}
+
+/**
+ * @param {ReadonlyArray<{role: string, content: string}>} messages
+ * @returns {Array<string>}
+ */
+function stageLinesOf(messages) {
+  return NarratorMessageShape.stageNoteBody(NarratorMessageShape.finalUserContent(messages))
+    .split(WRITER_SIZE_SUITE.LineSeparator);
+}
+
+/**
+ * @param {object} store
+ * @param {string} campaignId
+ * @param {string} characterId
+ * @returns {void}
+ * @throws {Error}
+ */
+function assertHearthMergeStored(store, campaignId, characterId) {
+  const mergingTurn = listTurnsBySeq(store, campaignId).at(-HEARTH_MERGE_SUITE.One);
+  assert.deepEqual(
+    mergingTurn.directorPlan.mergedWalkOns.map((merge) => [merge.handle, merge.characterId]),
+    [[HEARTH_MERGE_SUITE.WalkOnHandle, characterId]],
+  );
+  const [walkOn] = store.listAllEncounterNpcs(campaignId);
+  assert.equal(walkOn.mergedIntoCharacterId, characterId);
 }
 
 const WRITER_SIZE_SUITE = Object.freeze({
@@ -29036,6 +29244,7 @@ describe(UNIFIED_SCENE_ROSTER_SUITE.SuiteName, () => {
     const suite = HEARTH_MERGE_SUITE;
     const takeBacks = [
       async ({ store, campaign, scene }) => {
+        assertHearthMergeStored(store, campaign.id, scene.garrick.id);
         createScriptedTurnEngine({ store, script: [] }).engine.deleteLastTurnPair({ campaignId: campaign.id });
         assert.deepEqual(readMergeState(store, campaign.id, scene.earlierBeatIds), scene.before);
       },
@@ -29055,6 +29264,7 @@ describe(UNIFIED_SCENE_ROSTER_SUITE.SuiteName, () => {
         assert.deepEqual(readMergeState(store, campaign.id, scene.earlierBeatIds), scene.before);
       },
       async ({ store, campaign, scene }) => {
+        assertHearthMergeStored(store, campaign.id, scene.garrick.id);
         createScriptedTurnEngine({ store, script: [] }).engine.resetCampaignToTurnOne({ campaignId: campaign.id });
         const kept = readMergeState(store, campaign.id, scene.openingBeatIds);
         assert.deepEqual(kept.witnesses, scene.before.witnesses.slice(suite.Zero, scene.openingBeatIds.length));

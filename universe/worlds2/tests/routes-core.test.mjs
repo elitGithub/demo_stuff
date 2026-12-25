@@ -167,17 +167,11 @@ describe('Core routes on Fastify', () => {
     ];
     assert.ok(!ImageModeration.AllValues.includes(CORE_SUITE.UnknownKey));
     const before = storedSettings();
-    for (const [change, message] of rejected) {
-      await shared.assertErrorAnswer(
-        {
-          method: HttpMethod.Put,
-          path: CORE_SUITE.SettingsPath,
-          body: JSON.stringify({ ...CORE_SUITE.SecondChange, ...change }),
-        },
-        HttpStatus.BadRequest,
-        message,
-      );
-    }
+    await shared.assertRejectsFields(
+      HttpMethod.Put,
+      CORE_SUITE.SettingsPath,
+      rejected.map(([change, message]) => [{ ...CORE_SUITE.SecondChange, ...change }, message]),
+    );
     assert.deepEqual(storedSettings(), before);
   });
 
@@ -386,9 +380,7 @@ describe('Core routes on Fastify', () => {
       CORE_SUITE.ModelsRefreshPath,
       CORE_SUITE.SyncSavePath,
     ];
-    for (const requestPath of paths) {
-      await shared.assertMethodNotAllowed(HttpMethod.Delete, requestPath);
-    }
+    await shared.assertMethodNotAllowedOnEach(HttpMethod.Delete, paths);
   });
 
   it('rejects bad constructor arguments', () => {

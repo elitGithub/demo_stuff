@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import { SceneChangeSummary } from '../public/components/SceneChangeSummary.mjs';
 
 const SummarySuite = Object.freeze({
+  EmptyText: '',
   ThereAllAlongKeys: Object.freeze(['describedCastIds', 'writtenCastIds']),
   Number: Object.freeze({
     Zero: 0,
@@ -60,6 +61,7 @@ const SummarySuite = Object.freeze({
     Courier: 'Night Courier',
     BrokerHandle: 'shadow-broker',
     BrokerName: 'Shadow Broker',
+    GuardHandle: 'dock-guard',
   }),
   Expected: Object.freeze({
     FullDivider: 'Scene 2 · The Broken Ward — Loft · Day 1, Evening · Private · Sparse · Indoors',
@@ -80,6 +82,8 @@ const SummarySuite = Object.freeze({
     GuardLeft: 'Dock Guard left',
     CourierJoinedRemote: 'Night Courier joined remotely',
     BrokerAppeared: 'Shadow Broker appeared',
+    GuardIsLyra: 'Dock Guard is Lyra',
+    HandleIsLyra: 'dock-guard is Lyra',
   }),
 });
 
@@ -339,6 +343,48 @@ describe('SceneChangeSummary', () => {
         [SummarySuite.Expected.LyraArrived],
       );
     }
+  });
+
+  it('says who a merged walk-on is', () => {
+    /**
+     * @param {{name?: string, characterId?: string, remoteIds?: string[]}} [options]
+     * @returns {ReadonlyArray<string>}
+     */
+    const summarize = ({
+      name = SummarySuite.Name.Guard,
+      characterId = SummarySuite.Id.Lyra,
+      remoteIds = [],
+    } = {}) => {
+      const walkOn = {
+        id: SummarySuite.Id.Guard,
+        handle: SummarySuite.Name.GuardHandle,
+        name,
+        presence: SummarySuite.Presence.Active,
+      };
+      const turn = buildArrivalTurn({
+        presentIds: remoteIds.length > SummarySuite.Number.Zero ? [] : [SummarySuite.Id.Lyra],
+        directorPlan: { mergedWalkOns: [{ handle: SummarySuite.Name.GuardHandle, characterId }] },
+      });
+      return SceneChangeSummary.summarizeMidSceneChanges({
+        turn: {
+          ...turn,
+          sceneStateAfter: { ...turn.sceneStateAfter, remoteIds },
+          encounterNpcsBefore: [walkOn],
+        },
+        liveEncounterNpcs: [
+          { ...walkOn, presence: SummarySuite.Presence.Departed, mergedIntoCharacterId: characterId },
+        ],
+        charactersById: buildArrivalCharacters(),
+      });
+    };
+
+    assert.deepEqual(summarize(), [SummarySuite.Expected.GuardIsLyra]);
+    assert.deepEqual(summarize({ remoteIds: [SummarySuite.Id.Lyra] }), [SummarySuite.Expected.GuardIsLyra]);
+    assert.deepEqual(summarize({ name: SummarySuite.EmptyText }), [SummarySuite.Expected.HandleIsLyra]);
+    assert.deepEqual(
+      summarize({ characterId: SummarySuite.Id.Unknown }),
+      [SummarySuite.Expected.LyraArrived, SummarySuite.Expected.GuardLeft],
+    );
   });
 
   it('builds timeline annotations with non-duplicated scene dividers, snapshot fallbacks, and historical vs live walk-on boundaries', () => {

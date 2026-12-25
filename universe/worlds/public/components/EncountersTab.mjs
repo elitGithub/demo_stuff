@@ -292,6 +292,7 @@ export class EncountersTab {
     PastTitle: 'Past / Left NPCs',
     EmptyPastNpcs: 'No past encounter NPCs.',
     UnnamedNpc: '(Unnamed NPC)',
+    MergedIntoPrefix: 'Merged into ',
     LockedBadge: 'LOCKED',
     UnspecifiedTraits: 'Unspecified traits',
     AppearancePrefix: 'Appearance: ',
@@ -492,6 +493,29 @@ export class EncountersTab {
   #npcPreviewSaving = false;
   #npcGenError = EncountersTab.#Empty;
   #npcPreviewList = [];
+  #characters = [];
+
+  /**
+   * @param {{mergedIntoCharacterId?: string | null}} npc
+   * @returns {boolean}
+   */
+  static isMerged(npc) {
+    return typeof npc.mergedIntoCharacterId === typeof EncountersTab.#Empty &&
+      npc.mergedIntoCharacterId !== EncountersTab.#Empty;
+  }
+
+  /**
+   * @param {{mergedIntoCharacterId?: string | null}} npc
+   * @param {ReadonlyArray<{id: string, name: string}>} characters
+   * @returns {string | null}
+   */
+  static mergedLabel(npc, characters) {
+    if (!EncountersTab.isMerged(npc)) {
+      return null;
+    }
+    const character = characters.find((candidate) => candidate.id === npc.mergedIntoCharacterId);
+    return character === undefined ? null : `${EncountersTab.#Text.MergedIntoPrefix}${character.name}`;
+  }
 
   /**
    * @returns {{prompt: string, modelOverride: string}}
@@ -774,6 +798,14 @@ export class EncountersTab {
       this.#deriveError = EncountersTab.#Empty;
     }
     this.#requestRender();
+  }
+
+  /**
+   * @param {ReadonlyArray<{id: string, name: string}>} characters
+   * @returns {void}
+   */
+  setCharacters(characters) {
+    this.#characters = characters;
   }
 
   /**
@@ -2056,35 +2088,44 @@ export class EncountersTab {
         card.className = EncountersTab.#Css.Card;
         this.#populateNpcCardContent(card, npc);
 
-        const isReenterBusy =
-          this.#busyNpcId === npc.id && this.#busyTargetPresence === EncountersTab.Presence.Active;
-        const isConnectRemoteBusy =
-          this.#busyNpcId === npc.id && this.#busyTargetPresence === EncountersTab.Presence.Remote;
         const actions = this.#documentRef.createElement(EncountersTab.#DomTag.Div);
         actions.className = EncountersTab.#Css.Actions;
+        if (EncountersTab.isMerged(npc)) {
+          const mergedLabel = EncountersTab.mergedLabel(npc, this.#characters);
+          if (mergedLabel !== null) {
+            actions.append(this.#buildMeta(mergedLabel));
+          }
+        } else {
+          const isReenterBusy =
+            this.#busyNpcId === npc.id && this.#busyTargetPresence === EncountersTab.Presence.Active;
+          const isConnectRemoteBusy =
+            this.#busyNpcId === npc.id && this.#busyTargetPresence === EncountersTab.Presence.Remote;
+          actions.append(
+            this.#buildButton(EncountersTab.#Text.ReenterScene, {
+              id: `${EncountersTab.#Ids.ReenterNpcBtnPrefix}${npc.id}`,
+              variant: EncountersTab.#Variant.Primary,
+              compact: true,
+              busy: isReenterBusy,
+              busyLabel: EncountersTab.#Text.Updating,
+              disabled: this.#busyNpcId !== null && !isReenterBusy,
+              onClick: async () => {
+                await this.#updateNpcPresence(npc, EncountersTab.Presence.Active, EncountersTab.#Ids.PastDetails);
+              },
+            }),
+            this.#buildButton(EncountersTab.#Text.ConnectRemote, {
+              id: `${EncountersTab.#Ids.ConnectRemoteNpcBtnPrefix}${npc.id}`,
+              variant: EncountersTab.#Variant.Secondary,
+              compact: true,
+              busy: isConnectRemoteBusy,
+              busyLabel: EncountersTab.#Text.Updating,
+              disabled: this.#busyNpcId !== null && !isConnectRemoteBusy,
+              onClick: async () => {
+                await this.#updateNpcPresence(npc, EncountersTab.Presence.Remote, EncountersTab.#Ids.PastDetails);
+              },
+            }),
+          );
+        }
         actions.append(
-          this.#buildButton(EncountersTab.#Text.ReenterScene, {
-            id: `${EncountersTab.#Ids.ReenterNpcBtnPrefix}${npc.id}`,
-            variant: EncountersTab.#Variant.Primary,
-            compact: true,
-            busy: isReenterBusy,
-            busyLabel: EncountersTab.#Text.Updating,
-            disabled: this.#busyNpcId !== null && !isReenterBusy,
-            onClick: async () => {
-              await this.#updateNpcPresence(npc, EncountersTab.Presence.Active, EncountersTab.#Ids.PastDetails);
-            },
-          }),
-          this.#buildButton(EncountersTab.#Text.ConnectRemote, {
-            id: `${EncountersTab.#Ids.ConnectRemoteNpcBtnPrefix}${npc.id}`,
-            variant: EncountersTab.#Variant.Secondary,
-            compact: true,
-            busy: isConnectRemoteBusy,
-            busyLabel: EncountersTab.#Text.Updating,
-            disabled: this.#busyNpcId !== null && !isConnectRemoteBusy,
-            onClick: async () => {
-              await this.#updateNpcPresence(npc, EncountersTab.Presence.Remote, EncountersTab.#Ids.PastDetails);
-            },
-          }),
           this.#buildButton(EncountersTab.#Text.Delete, {
             id: `${EncountersTab.#Ids.DeleteNpcBtnPrefix}${npc.id}`,
             variant: EncountersTab.#Variant.Danger,

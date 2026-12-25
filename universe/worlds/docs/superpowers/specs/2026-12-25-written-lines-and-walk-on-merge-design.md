@@ -99,3 +99,17 @@ The gate accepts a merge when the handle is a walk-on now in the scene and `into
 6. The book and the world state do not follow a merge in this piece (5.3).
 7. A written line never brings someone in on a call, and neither works inside a flashback.
 8. One schema step, two nullable fields.
+
+## 8. What the build settled beyond this draft (2026-12-25)
+
+The plan carries the detail; where it differs from the sections above, the plan wins. Behaviour decided while planning and building, each from a review finding:
+
+1. Earlier lines: she is taken as a witness from the player's turn of the exchange that introduced the walk-on, never of cut-aways or flashback turns. Her own model, the Director and the Narrator are each told the walk-on's earlier name ("Earlier names ...", "earlier called ...").
+2. A merged walk-on never comes back as a walk-on: her old handle means the cast member; with the cast member archived it is an unknown handle. Her handle can never be added again; her name can, only by or beside another walk-on who bears the same name.
+3. A brain round of hers that is running when the merge is committed no longer writes her reading mark forward again, so the lines she gained are read by her next round. Undoing a merge does not put the mark back where it stood; she reads a few turns again.
+4. A campaign reset undoes merges before it clears the review flags, so no kept relationship row is left flagged.
+5. In the Inspector a merged entry has no control that brings her back, on the link alone; saving the scene editor never sends a merged entry's presence. The controls on the Active and Remote cards stay (a merged entry reaches them only if her presence is changed through the API).
+6. A turn that changes the scene and merges shows no "is" notice on the timeline, as such a turn shows no arrivals.
+7. The Ensemble Director's system prompt is about 22,200 characters with the merge rule. A fallback Director model with a context under about 13,200 tokens can no longer have a malformed answer repaired (the repair request no longer fits and is skipped).
+8. Still as 5.3 says: after a merge the Scribe's extraction over earlier turns can write relationship or "who knows" rows under the walk-on's name.
+9. Found beside this work, older than it, not fixed: `GF-53` (a pair stored without a walk-on snapshot does not give walk-ons back) and `GF-54` (the scene editor open during a turn sends a departed walk-on back as active on Save).

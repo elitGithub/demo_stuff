@@ -46,6 +46,7 @@ export class SceneChangeSummary {
     JoinedRemotelySuffix: ' joined remotely',
     LeftCommsSuffix: ' left comms',
     AppearedSuffix: ' appeared',
+    MergedInfix: ' is ',
   });
 
   static #Keys = Object.freeze({
@@ -249,16 +250,42 @@ export class SceneChangeSummary {
         return Array.isArray(plannedIds) ? plannedIds : [];
       }),
     );
+    const nextTurnSameTimeline = nextTurn !== null &&
+      SceneChangeSummary.#turnFlashbackId(nextTurn) === turnFlashbackId &&
+      !SceneChangeSummary.#isFlashbackExitTurn(nextTurn);
+    const beforeNpcs = Array.isArray(turn.encounterNpcsBefore)
+      ? turn.encounterNpcsBefore
+      : (Array.isArray(pairedUserTurn?.encounterNpcsBefore) ? pairedUserTurn.encounterNpcsBefore : null);
+    const afterNpcs = nextTurnSameTimeline && Array.isArray(nextTurn?.encounterNpcsBefore)
+      ? nextTurn.encounterNpcsBefore
+      : (nextTurn === null && Array.isArray(liveEncounterNpcs) ? liveEncounterNpcs : null);
+    const beforeWalkOns = SceneChangeSummary.#indexWalkOns(beforeNpcs ?? SceneChangeSummary.#EmptyChanges);
+    const afterWalkOns = SceneChangeSummary.#indexWalkOns(afterNpcs ?? SceneChangeSummary.#EmptyChanges);
+
+    const mergedCastIds = new Set();
+    const mergedHandles = new Set();
+    const plannedMerges = turn.directorPlan?.mergedWalkOns;
+    for (const merge of Array.isArray(plannedMerges) ? plannedMerges : SceneChangeSummary.#EmptyChanges) {
+      const handle = SceneChangeSummary.#normalizeText(merge.handle).toLowerCase();
+      const walkOn = [...beforeWalkOns.values(), ...afterWalkOns.values()].find((entry) => entry.handle === handle);
+      const castName = SceneChangeSummary.#castName(charactersById, merge.characterId);
+      if (walkOn === undefined || castName.length === SceneChangeSummary.#Numbers.Zero) {
+        continue;
+      }
+      changes.push(`${walkOn.name}${SceneChangeSummary.#Copy.MergedInfix}${castName}`);
+      mergedCastIds.add(merge.characterId);
+      mergedHandles.add(handle);
+    }
+
     for (const characterId of orderedCastIds) {
       const prevPresence = beforeCast.get(characterId) ?? SceneChangeSummary.#Presence.Absent;
       const nextPresence = afterCast.get(characterId) ?? SceneChangeSummary.#Presence.Absent;
       const wasThereAllAlong = nextPresence === SceneChangeSummary.#Presence.Present &&
         thereAllAlongCastIds.has(characterId);
-      if (prevPresence === nextPresence || wasThereAllAlong) {
+      if (prevPresence === nextPresence || wasThereAllAlong || mergedCastIds.has(characterId)) {
         continue;
       }
-      const character = charactersById instanceof Map ? (charactersById.get(characterId) ?? null) : null;
-      const characterName = SceneChangeSummary.#normalizeText(character?.name);
+      const characterName = SceneChangeSummary.#castName(charactersById, characterId);
       if (characterName.length === SceneChangeSummary.#Numbers.Zero) {
         continue;
       }
@@ -273,19 +300,7 @@ export class SceneChangeSummary {
       }
     }
 
-    const nextTurnSameTimeline = nextTurn !== null &&
-      SceneChangeSummary.#turnFlashbackId(nextTurn) === turnFlashbackId &&
-      !SceneChangeSummary.#isFlashbackExitTurn(nextTurn);
-    const beforeNpcs = Array.isArray(turn.encounterNpcsBefore)
-      ? turn.encounterNpcsBefore
-      : (Array.isArray(pairedUserTurn?.encounterNpcsBefore) ? pairedUserTurn.encounterNpcsBefore : null);
-    const afterNpcs = nextTurnSameTimeline && Array.isArray(nextTurn?.encounterNpcsBefore)
-      ? nextTurn.encounterNpcsBefore
-      : (nextTurn === null && Array.isArray(liveEncounterNpcs) ? liveEncounterNpcs : null);
-
     if (beforeNpcs !== null && afterNpcs !== null) {
-      const beforeWalkOns = SceneChangeSummary.#indexWalkOns(beforeNpcs);
-      const afterWalkOns = SceneChangeSummary.#indexWalkOns(afterNpcs);
       const orderedKeys = new Set([
         ...afterWalkOns.keys(),
         ...beforeWalkOns.keys(),
@@ -295,7 +310,7 @@ export class SceneChangeSummary {
         const nextNpc = afterWalkOns.get(npcKey) ?? null;
         const prevPresence = prevNpc?.presence ?? SceneChangeSummary.#Presence.Departed;
         const nextPresence = nextNpc?.presence ?? SceneChangeSummary.#Presence.Departed;
-        if (prevPresence === nextPresence) {
+        if (prevPresence === nextPresence || mergedHandles.has((nextNpc ?? prevNpc).handle)) {
           continue;
         }
         const npcName = nextNpc?.name || prevNpc?.name || SceneChangeSummary.#Copy.Empty;
@@ -502,8 +517,18 @@ export class SceneChangeSummary {
   }
 
   /**
-   * @param {Array<object>} npcList
-   * @returns {Map<string, {name: string, presence: string}>}
+   * @param {Map<string, object> | null} charactersById
+   * @param {string} characterId
+   * @returns {string}
+   */
+  static #castName(charactersById, characterId) {
+    const character = charactersById instanceof Map ? (charactersById.get(characterId) ?? null) : null;
+    return SceneChangeSummary.#normalizeText(character?.name);
+  }
+
+  /**
+   * @param {ReadonlyArray<object>} npcList
+   * @returns {Map<string, {name: string, presence: string, handle: string}>}
    */
   static #indexWalkOns(npcList) {
     const indexed = new Map();
@@ -538,7 +563,7 @@ export class SceneChangeSummary {
       } else if (npc.active === true) {
         presence = SceneChangeSummary.#Presence.Active;
       }
-      indexed.set(key, { name: displayName, presence });
+      indexed.set(key, { name: displayName, presence, handle: handleText });
     }
     return indexed;
   }

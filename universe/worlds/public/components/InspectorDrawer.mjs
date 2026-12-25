@@ -1860,6 +1860,7 @@ export class InspectorDrawer {
       this.#resortSceneCast();
     }
     this.#glossaryTab.setCharacters(this.#sceneCast);
+    this.#encountersTab.setCharacters(this.#sceneCast);
     this.#syncWorldStateEntities();
     if (this.#sceneEditing) {
       const modeOf = this.#buildModeResolver();
@@ -1912,6 +1913,7 @@ export class InspectorDrawer {
     }
     if (changed) {
       this.#glossaryTab.setCharacters(this.#sceneCast);
+      this.#encountersTab.setCharacters(this.#sceneCast);
       this.#renderKeepingFocus();
     }
   }
@@ -3708,6 +3710,13 @@ export class InspectorDrawer {
               walkOnPill.textContent = InspectorDrawer.#NowHud.WalkOnLabel;
               identityEl.append(nameSpan, walkOnPill);
 
+              if (EncountersTab.isMerged(npc)) {
+                rowEl.append(identityEl);
+                this.#appendMergedNote(rowEl, npc);
+                participantsList.append(rowEl);
+                continue;
+              }
+
               const npcSelect = this.#documentRef.createElement(InspectorDrawer.#SceneFields.SelectTag);
               npcSelect.id = `${participantsCfg.NpcSelectPrefix}${npc.id}`;
               npcSelect.className = participantsCfg.SelectClass;
@@ -3919,7 +3928,11 @@ export class InspectorDrawer {
             }
 
             const loadedNpcPresenceById = new Map();
+            const mergedNpcIds = new Set();
             for (const npc of this.#collectLoadedEncounterNpcs()) {
+              if (EncountersTab.isMerged(npc)) {
+                mergedNpcIds.add(npc.id);
+              }
               if (typeof npc.id === InspectorDrawer.#SceneParticipants.StringType && !loadedNpcPresenceById.has(npc.id)) {
                 loadedNpcPresenceById.set(npc.id, EncountersTab.presenceOf(npc));
               }
@@ -3927,7 +3940,7 @@ export class InspectorDrawer {
             const changedNpcPresence = [];
             for (const [npcId, draftPresence] of this.#sceneDraft.npcPresence.entries()) {
               const baselinePresence = loadedNpcPresenceById.get(npcId) ?? this.#sceneDraft.npcInitialPresence.get(npcId);
-              if (baselinePresence !== undefined && draftPresence !== baselinePresence) {
+              if (!mergedNpcIds.has(npcId) && baselinePresence !== undefined && draftPresence !== baselinePresence) {
                 changedNpcPresence.push({ id: npcId, presence: draftPresence });
               }
             }
@@ -8748,7 +8761,23 @@ export class InspectorDrawer {
   }
 
   /**
-   * @param {{id?: unknown, name?: unknown, handle?: unknown, role?: unknown, status?: unknown} | null | undefined} npc
+   * @param {HTMLElement} container
+   * @param {{mergedIntoCharacterId?: string | null}} npc
+   * @returns {void}
+   */
+  #appendMergedNote(container, npc) {
+    const mergedLabel = EncountersTab.mergedLabel(npc, this.#sceneCast);
+    if (mergedLabel === null) {
+      return;
+    }
+    const note = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+    note.className = InspectorDrawer.#SceneParticipants.ItemMetaClass;
+    note.textContent = mergedLabel;
+    container.append(note);
+  }
+
+  /**
+   * @param {{id?: unknown, name?: unknown, handle?: unknown, role?: unknown, status?: unknown, mergedIntoCharacterId?: string | null} | null | undefined} npc
    * @param {{currentPresence: string, suffix: string, showMeta: boolean}} options
    * @returns {HTMLElement | null}
    */
@@ -8779,7 +8808,9 @@ export class InspectorDrawer {
     mainRow.append(walkOnMain);
 
     const npcId = typeof npc.id === participantsCfg.StringType ? npc.id : InspectorDrawer.#EmptyText;
-    if (
+    if (EncountersTab.isMerged(npc)) {
+      this.#appendMergedNote(mainRow, npc);
+    } else if (
       npcId.length > InspectorDrawer.#SettingsNumbers.Zero &&
       typeof this.#callbacks.onUpdateEncounterNpc === participantsCfg.FunctionType
     ) {

@@ -59,6 +59,8 @@ const LORE_SUITE = Object.freeze({
 
 const { collectionPath, itemPath, listedIds } = RouteTestServer;
 
+const START_OPTIONS = Object.freeze({ tempPrefix: LORE_SUITE.TempPrefix, envApiKey: LORE_SUITE.EnvApiKey });
+
 let shared = null;
 
 /**
@@ -81,7 +83,7 @@ async function assertDeletedThenMissing(requestPath, itemId, fields) {
 
 describe('Lore routes on Fastify', () => {
   before(async () => {
-    shared = await RouteTestServer.start({ tempPrefix: LORE_SUITE.TempPrefix, envApiKey: LORE_SUITE.EnvApiKey });
+    shared = await RouteTestServer.start(START_OPTIONS);
   });
 
   after(async () => {
@@ -116,13 +118,10 @@ describe('Lore routes on Fastify', () => {
     await shared.assertRejectsBadListQuery(listPath);
     await shared.readOk(`${listPath}${RouteTestServer.Sample.QueryPrefix}${LORE_SUITE.QueryFiller.repeat(maxLength)}`);
     const rejectedQueries = [`${RouteTestServer.Sample.QueryPrefix}${longQuery}`, LORE_SUITE.ControlQuery];
-    for (const query of rejectedQueries) {
-      await shared.assertErrorAnswer(
-        { method: HttpMethod.Get, path: `${listPath}${query}` },
-        HttpStatus.BadRequest,
-        RequestChecks.queryTooLongMessage(maxLength),
-      );
-    }
+    await shared.assertRejectsQueries(
+      listPath,
+      rejectedQueries.map((query) => [query, RequestChecks.queryTooLongMessage(maxLength)]),
+    );
     await shared.assertErrorAnswer(
       { method: HttpMethod.Get, path: `${listPath}${LORE_SUITE.ZeroLimitAndSuffix}${longQuery}` },
       HttpStatus.BadRequest,
@@ -232,6 +231,35 @@ describe('Lore routes on Fastify', () => {
     }
   });
 
+  it('refuses the hook and encounter NPC writes while a turn is in flight', async (testContext) => {
+    const { Segment, Label } = LORE_SUITE;
+    const running = await RouteTestServer.startHeldForTest(testContext, START_OPTIONS);
+    const campaignId = await running.createCampaignId(LORE_SUITE.CampaignTitle);
+    const hooksPath = collectionPath(campaignId, Segment.Hooks);
+    const npcsPath = collectionPath(campaignId, Segment.EncounterNpcs);
+    const glossaryPath = collectionPath(campaignId, Segment.Glossary);
+    const hook = await running.createItem(hooksPath, { text: LORE_SUITE.HookText });
+    const npc = await running.createItem(npcsPath, { name: LORE_SUITE.NpcName });
+    const hookPath = itemPath(campaignId, Segment.Hooks, hook.id);
+    const npcPath = itemPath(campaignId, Segment.EncounterNpcs, npc.id);
+    await running.holdTurn(campaignId);
+
+    await running.assertBusy([
+      { method: HttpMethod.Post, path: hooksPath, body: JSON.stringify({ text: LORE_SUITE.RevisedHookText }) },
+      { method: HttpMethod.Patch, path: hookPath, body: JSON.stringify({ text: LORE_SUITE.RevisedHookText }) },
+      { method: HttpMethod.Delete, path: hookPath },
+      { method: HttpMethod.Post, path: npcsPath, body: JSON.stringify({ name: LORE_SUITE.DepartedNpcName }) },
+      { method: HttpMethod.Patch, path: npcPath, body: JSON.stringify({ role: LORE_SUITE.NpcRole }) },
+      { method: HttpMethod.Delete, path: npcPath },
+    ]);
+    assert.deepEqual(listedIds(await running.readOk(hooksPath)), [hook.id]);
+    assert.deepEqual(listedIds(await running.readOk(npcsPath)), [npc.id]);
+    assert.deepEqual(listedIds(await running.readOk(glossaryPath)), []);
+    await running.createItem(glossaryPath, { term: LORE_SUITE.Term, definition: LORE_SUITE.Definition });
+    await running.assertRejectsUnknownKey(HttpMethod.Post, hooksPath, Label.Hook);
+    await running.assertRejectsUnknownKey(HttpMethod.Post, npcsPath, Label.EncounterNpc);
+  });
+
   it('requires the campaign before anything else on all twelve routes', async () => {
     const campaignId = RouteTestServer.Sample.BogusCampaignId;
     const requests = Object.values(LORE_SUITE.Segment).flatMap((segment) => {
@@ -306,10 +334,15 @@ describe('Lore routes on Fastify', () => {
   it('answers 405 with the security headers to a wrong method on each path', async () => {
     const { Segment, BogusId } = LORE_SUITE;
     const { BogusCampaignId } = RouteTestServer.Sample;
-    for (const segment of Object.values(Segment)) {
-      await shared.assertMethodNotAllowed(HttpMethod.Put, collectionPath(BogusCampaignId, segment));
-      await shared.assertMethodNotAllowed(HttpMethod.Get, itemPath(BogusCampaignId, segment, BogusId));
-    }
+    const segments = Object.values(Segment);
+    await shared.assertMethodNotAllowedOnEach(
+      HttpMethod.Put,
+      segments.map((segment) => collectionPath(BogusCampaignId, segment)),
+    );
+    await shared.assertMethodNotAllowedOnEach(
+      HttpMethod.Get,
+      segments.map((segment) => itemPath(BogusCampaignId, segment, BogusId)),
+    );
   });
 
   it('rejects bad constructor arguments', () => {

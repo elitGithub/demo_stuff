@@ -68,6 +68,16 @@ export class ModelChecks {
   }
 
   /**
+   * @param {unknown} modelsPayload
+   * @param {{signal: AbortSignal, storedModels?: Record<string, string> | null}} options
+   * @returns {Promise<string[] | null>}
+   * @throws {Error}
+   */
+  async checkOptionalSlotModels(modelsPayload, options) {
+    return modelsPayload !== undefined ? await this.validateAndCheckSlotModels(modelsPayload, options) : null;
+  }
+
+  /**
    * @param {string} campaignId
    * @param {{slots?: ReadonlyArray<string>, includeOverrides?: boolean}} [availabilityOptions]
    * @returns {void}

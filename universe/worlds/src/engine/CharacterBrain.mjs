@@ -56,6 +56,7 @@ export class CharacterBrain {
       StyleText: 'styleText',
       SceneAnchor: 'sceneAnchor',
       PlayerNote: 'playerNote',
+      EarlierLabels: 'earlierLabels',
       DirectionReacting: 'direction.reacting',
       DirectionBeatGoal: 'direction.beatGoal',
       DirectionFocus: 'direction.focus',
@@ -114,6 +115,8 @@ export class CharacterBrain {
     StageNoteOpen: '[Stage note]',
     StageNoteClose: '[/Stage note]',
     PlayerNotePrefix: 'Player note: ',
+    EarlierNamesPrefix: 'Earlier names: this story first called you ',
+    EarlierNamesSuffix: '; what was said and done under that name was you.',
     ReactingPrefix: 'Reacting to: ',
     IntentPrefix: 'Intent: ',
     RelationshipAnchorsPrefix: 'Relationship anchors:',
@@ -248,7 +251,7 @@ export class CharacterBrain {
   }
 
   /**
-   * @param {{campaign: {id?: string, premise?: string, styleNotes?: string, replyLength?: string, prosePov?: string, proseTense?: string, contentCeiling?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: ReadonlyArray<object>, playerName?: string | null, activeEncountersText?: string, remoteEncountersText?: string, glossaryText?: string, relationshipsText?: string, storyState?: string, witnessedMemory?: string, history?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, sceneAnchor?: string, clockLine?: string, hasSceneFacts?: boolean, speakerCount?: number, continueScene?: boolean, includePlayer?: boolean, nonExplicitRetry?: boolean, flashbackFrame?: {mode: string, povName: string, eraLabel?: string, location: string} | null, ruleLines?: ReadonlyArray<string>, styleRuleLines?: ReadonlyArray<string>, overruleLines?: ReadonlyArray<string>, playerNote?: string, direction: {reacting: string, beatGoal: string, size?: string, refs?: ReadonlyArray<string>, focus?: string, resolvedRefLines?: ReadonlyArray<string>}}} [options]
+   * @param {{campaign: {id?: string, premise?: string, styleNotes?: string, replyLength?: string, prosePov?: string, proseTense?: string, contentCeiling?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: ReadonlyArray<object>, playerName?: string | null, activeEncountersText?: string, remoteEncountersText?: string, glossaryText?: string, relationshipsText?: string, storyState?: string, witnessedMemory?: string, history?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, sceneAnchor?: string, clockLine?: string, hasSceneFacts?: boolean, speakerCount?: number, continueScene?: boolean, includePlayer?: boolean, nonExplicitRetry?: boolean, flashbackFrame?: {mode: string, povName: string, eraLabel?: string, location: string} | null, ruleLines?: ReadonlyArray<string>, styleRuleLines?: ReadonlyArray<string>, overruleLines?: ReadonlyArray<string>, playerNote?: string, earlierLabels?: string, direction: {reacting: string, beatGoal: string, size?: string, refs?: ReadonlyArray<string>, focus?: string, resolvedRefLines?: ReadonlyArray<string>}}} [options]
    * @returns {readonly Readonly<{role: string, content: string}>[]}
    * @throws {TypeError | RangeError}
    */
@@ -286,6 +289,7 @@ export class CharacterBrain {
       styleRuleLines = TagBlock.Settings.NoLines,
       overruleLines = TagBlock.Settings.NoLines,
       playerNote = settings.EmptyText,
+      earlierLabels = settings.EmptyText,
       direction,
     } = options;
 
@@ -376,6 +380,7 @@ export class CharacterBrain {
     const trimmedSceneAnchor = ArgumentCheck.requireString(sceneAnchor, settings.Field.SceneAnchor).trim();
     const trimmedClockLine = ArgumentCheck.requireString(clockLine, Clock.Settings.LineField).trim();
     const trimmedPlayerNote = ArgumentCheck.requireString(playerNote, settings.Field.PlayerNote).trim();
+    const trimmedEarlierLabels = ArgumentCheck.requireString(earlierLabels, settings.Field.EarlierLabels).trim();
 
     if (!CharacterBrain.#isPlainObject(direction)) {
       throw new TypeError(settings.DirectionObjectError);
@@ -519,6 +524,9 @@ export class CharacterBrain {
     if (trimmedPlayerNote.length > settings.Zero) {
       stageLines.push(`${settings.PlayerNotePrefix}${trimmedPlayerNote}`);
     }
+    if (trimmedEarlierLabels.length > settings.Zero) {
+      stageLines.push(`${settings.EarlierNamesPrefix}${trimmedEarlierLabels}${settings.EarlierNamesSuffix}`);
+    }
     stageLines.push(`${settings.ReactingPrefix}${trimmedReacting}`);
     if (trimmedBeatGoal.length > settings.Zero) {
       stageLines.push(`${settings.IntentPrefix}${trimmedBeatGoal}`);
@@ -575,7 +583,7 @@ export class CharacterBrain {
   }
 
   /**
-   * @param {{campaign: {id: string, premise?: string, styleNotes?: string, replyLength?: string, prosePov?: string, proseTense?: string, contentCeiling?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: readonly object[], playerName?: string | null, activeEncountersText?: string, remoteEncountersText?: string, glossaryText?: string, relationshipsText?: string, storyState?: string, witnessedMemory?: string, history?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, sceneAnchor?: string, clockLine?: string, hasSceneFacts?: boolean, speakerCount?: number, continueScene?: boolean, includePlayer?: boolean, nonExplicitRetry?: boolean, flashbackFrame?: {mode: string, povName: string, eraLabel?: string, location: string} | null, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], playerNote?: string, direction: {reacting: string, beatGoal: string, size?: string, refs?: ReadonlyArray<string>, focus?: string, resolvedRefLines?: ReadonlyArray<string>}, model: string, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null, refused?: boolean, refusal?: string | null, finishReason?: string | null}>}, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
+   * @param {{campaign: {id: string, premise?: string, styleNotes?: string, replyLength?: string, prosePov?: string, proseTense?: string, contentCeiling?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: readonly object[], playerName?: string | null, activeEncountersText?: string, remoteEncountersText?: string, glossaryText?: string, relationshipsText?: string, storyState?: string, witnessedMemory?: string, history?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, sceneAnchor?: string, clockLine?: string, hasSceneFacts?: boolean, speakerCount?: number, continueScene?: boolean, includePlayer?: boolean, nonExplicitRetry?: boolean, flashbackFrame?: {mode: string, povName: string, eraLabel?: string, location: string} | null, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], playerNote?: string, earlierLabels?: string, direction: {reacting: string, beatGoal: string, size?: string, refs?: ReadonlyArray<string>, focus?: string, resolvedRefLines?: ReadonlyArray<string>}, model: string, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null, refused?: boolean, refusal?: string | null, finishReason?: string | null}>}, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
    * @returns {Promise<Readonly<{reply: string, thoughts: string, next: string | null, truncated: boolean, spendId: string | null, refused: boolean, refusal: string | null, finishReason: string | null, raw: string}>>}
    * @throws {TypeError | RangeError | Error}
    */
@@ -613,6 +621,7 @@ export class CharacterBrain {
       styleRuleLines = TagBlock.Settings.NoLines,
       overruleLines = TagBlock.Settings.NoLines,
       playerNote = settings.EmptyText,
+      earlierLabels = settings.EmptyText,
       direction,
       model,
       temperature = null,
@@ -659,6 +668,7 @@ export class CharacterBrain {
       styleRuleLines,
       overruleLines,
       playerNote,
+      earlierLabels,
       direction,
     });
 

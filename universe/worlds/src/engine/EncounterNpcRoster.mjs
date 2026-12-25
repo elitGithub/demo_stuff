@@ -28,6 +28,8 @@ export class EncounterNpcRoster {
     CommaSeparator: ', ',
     CommaDelimiter: ',',
     SemicolonSeparator: '; ',
+    EarlierLabelSeparator: ' / ',
+    EarlierLabelsTypeError: 'encounterNpcs must be an array.',
     ActiveOpenTag: '<active_encounters>',
     ActiveCloseTag: '</active_encounters>',
     RemoteOpenTag: '<remote_encounters>',
@@ -160,6 +162,26 @@ export class EncounterNpcRoster {
   static isMerged(npc) {
     return typeof npc.mergedIntoCharacterId === EncounterNpcRoster.Settings.StringType &&
       npc.mergedIntoCharacterId.length > EncounterNpcRoster.Settings.Zero;
+  }
+
+  /**
+   * @param {ReadonlyArray<{name?: string, handle: string, mergedIntoCharacterId?: string | null}>} encounterNpcs
+   * @param {string} characterId
+   * @returns {string}
+   * @throws {TypeError}
+   */
+  static earlierLabels(encounterNpcs, characterId) {
+    const settings = EncounterNpcRoster.Settings;
+    if (!Array.isArray(encounterNpcs)) {
+      throw new TypeError(settings.EarlierLabelsTypeError);
+    }
+    return encounterNpcs
+      .filter((npc) => EncounterNpcRoster.isMerged(npc) && npc.mergedIntoCharacterId === characterId)
+      .map((npc) => {
+        const name = EncounterNpcRoster.sanitizeText(npc.name, settings.MaxNameLength);
+        return name.length > settings.Zero ? name : npc.handle;
+      })
+      .join(settings.EarlierLabelSeparator);
   }
 
   /**

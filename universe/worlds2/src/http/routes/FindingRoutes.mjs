@@ -89,10 +89,13 @@ export class FindingRoutes {
   async dismissAllFindings(request, reply) {
     const settings = FindingRoutes.#Settings;
     const { campaignId } = request.params;
-    this.#campaignGate.requireEnsembleCampaign(campaignId);
-    await RequestChecks.readCheckedBody(request.raw, settings.NoAllowedKeys, settings.DismissAllOperation, {
-      allowEmpty: true,
-    });
+    await this.#campaignGate.readEnsembleCampaignBody(
+      campaignId,
+      request.raw,
+      settings.NoAllowedKeys,
+      settings.DismissAllOperation,
+      { allowEmpty: true },
+    );
     this.#campaignGate.requireIdleCampaign(campaignId);
     const result = await this.#campaignGate.withExclusiveLockAfterBookkeeping(
       campaignId,
@@ -111,8 +114,8 @@ export class FindingRoutes {
   async resolveFinding(request, reply) {
     const settings = FindingRoutes.#Settings;
     const { campaignId, findingId } = request.params;
-    this.#campaignGate.requireEnsembleCampaign(campaignId);
-    const body = await RequestChecks.readCheckedBody(
+    const body = await this.#campaignGate.readEnsembleCampaignBody(
+      campaignId,
       request.raw,
       settings.ResolveAllowedKeys,
       settings.ResolveOperation,

@@ -59,7 +59,6 @@ export class CoreRoutes {
     ConflictMessage: 'The other PC saved newer changes.',
     TypeNames: Object.freeze({
       String: 'string',
-      Object: 'object',
       Function: 'function',
       Boolean: 'boolean',
       Number: 'number',
@@ -284,13 +283,7 @@ export class CoreRoutes {
       }
 
       if (body.sceneStyles !== undefined) {
-        if (
-          body.sceneStyles === null ||
-          typeof body.sceneStyles !== settings.TypeNames.Object ||
-          Array.isArray(body.sceneStyles)
-        ) {
-          throw HttpError.create(HttpStatus.BadRequest, settings.Messages.SceneStylesType);
-        }
+        RequestChecks.assertPlainObject(body.sceneStyles, settings.Messages.SceneStylesType);
         const editableStyles = new Set(SceneStyle.EditableValues);
         for (const [styleKey, styleText] of Object.entries(body.sceneStyles)) {
           if (!editableStyles.has(styleKey)) {
@@ -338,9 +331,7 @@ export class CoreRoutes {
         }
       }
 
-      const warnings = body.models !== undefined
-        ? await this.#modelChecks.validateAndCheckSlotModels(body.models, { signal })
-        : [];
+      const warnings = await this.#modelChecks.checkOptionalSlotModels(body.models, { signal }) ?? [];
 
       const settingsPatch = {};
       for (const [patchKey, patchValue] of Object.entries(body)) {

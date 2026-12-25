@@ -289,6 +289,7 @@ export class Director {
       CharacterCard.Field.Features,
     ]),
     LooksPrefix: ' | looks: ',
+    EarlierCalledPrefix: ' | earlier called: ',
     LooksSeparator: '; ',
     EmptyText: '',
     Space: ' ',
@@ -1339,7 +1340,11 @@ export class Director {
             Director.#collapseWhitespace(CharacterCard.requestValue(character.card.personalitySummary)),
           );
           const summaryPart = personaSummary.length > 0 ? ` | summary: ${personaSummary}` : settings.EmptyText;
-          return `- slug: ${character.slug} | name: ${character.name}${aliases} | tier: ${character.tier} | isPlayer: ${String(isPlayer)} | presence: ${presence}${looksPart}${summaryPart}`;
+          const earlierLabels = EncounterNpcRoster.earlierLabels(encounterNpcs, character.id);
+          const earlierPart = earlierLabels.length > settings.Zero
+            ? `${settings.EarlierCalledPrefix}${earlierLabels}`
+            : settings.EmptyText;
+          return `- slug: ${character.slug} | name: ${character.name}${aliases} | tier: ${character.tier} | isPlayer: ${String(isPlayer)} | presence: ${presence}${earlierPart}${looksPart}${summaryPart}`;
         });
 
         const absentNonPlayerCast = nonArchivedChars

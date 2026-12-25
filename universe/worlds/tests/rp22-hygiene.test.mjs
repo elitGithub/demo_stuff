@@ -28,6 +28,7 @@ import { TimeCause } from '../src/store/enums/TimeCause.mjs';
 import { TimeOfDay } from '../src/store/enums/TimeOfDay.mjs';
 import { TurnDuration } from '../src/store/enums/TurnDuration.mjs';
 import { TurnMode } from '../src/store/enums/TurnMode.mjs';
+import { TurnSize } from '../src/store/enums/TurnSize.mjs';
 
 const Fixture = Object.freeze({
   MemoryDb: ':memory:',
@@ -134,6 +135,7 @@ const Fixture = Object.freeze({
   }),
   StoryStateStub: 'Current scene: Tavern | Day 1, Night.',
   EmptyArray: Object.freeze([]),
+  EmptyText: '',
   PromptTokensSample: 120,
   CompletionTokensSample: 40,
   CostUsdSample: 0.001,
@@ -811,6 +813,9 @@ describe('TurnEngine 1-shot SceneGate Director re-plan and fallback safety', () 
       assert.deepEqual(characterBeat.mindPacket.direction, {
         reacting: Director.Settings.ReactingPlayer,
         beatGoal: Fixture.LoftBeatGoal,
+        refs: Fixture.EmptyArray,
+        focus: Fixture.EmptyText,
+        size: TurnSize.Default,
       });
       assert.equal(characterBeat.mindPacket.direction.beatGoal.includes(Fixture.ExpectedBindingAnchorLine), false);
     } finally {
@@ -1285,7 +1290,7 @@ const HostileOutcomeSuite = Object.freeze({
   StringType: 'string',
   EmptyTurnInput: '',
   SoloAgencyMarker: '9. Player agency',
-  EnsembleAgencyMarker: '12. Player agency',
+  EnsembleAgencyMarker: '13. Player agency',
   RefusalProseSample: 'I cannot fulfill this explicit request.',
   CampaignSpecificNames: Object.freeze(['Frost', 'Bob', 'Vess', 'Silver-Skin', 'Seraphina']),
   ModeVariants: Object.freeze([
@@ -1389,7 +1394,7 @@ describe('RP #27 canon defenses and no auto-hit hostile outcome rules', () => {
     }
   });
 
-  it('includes Ensemble hostile outcome rule and examples after AntiLoopRule without Solo examples or shifting 12. Player agency', async () => {
+  it('includes Ensemble hostile outcome rule and examples after AntiLoopRule without Solo examples or shifting 13. Player agency', async () => {
     const world = createTavernNightWorld({ campaignType: CampaignType.Ensemble });
     try {
       const steadyReply = buildDirectorXml({
@@ -1514,9 +1519,9 @@ const EpistemicBlindSpotSuite = Object.freeze({
   FactPublicMarker: 'public scene fact visible to all cast',
   FactPrivateExclusionMarker: 'details the player marked unnoticed by bystanders',
   SoloAgencyMarker: '9. Player agency',
-  EnsembleAgencyMarker: '12. Player agency',
+  EnsembleAgencyMarker: '13. Player agency',
   RefusalProseSample: 'I cannot fulfill this explicit request.',
-  CharacterYesAndPrefix: 'Yes, and:',
+  CharacterSizeLinePrefix: 'Turn size — ',
   CharacterContinuePrefix: 'Continue scene:',
   CharacterInfoBoundaryMarker: 'Information boundary:',
   CharacterObliviousMarker: 'MUST stay completely oblivious to it in both <thoughts> and <reply>',
@@ -1553,7 +1558,7 @@ const EpistemicBlindSpotSuite = Object.freeze({
       continueScene: false,
       includePlayer: false,
       nonExplicitRetry: false,
-      expectedCuePrefix: 'Yes, and:',
+      expectedCuePrefix: 'Turn size — ',
     }),
     Object.freeze({
       continueScene: true,
@@ -1571,7 +1576,7 @@ const EpistemicBlindSpotSuite = Object.freeze({
       continueScene: false,
       includePlayer: false,
       nonExplicitRetry: true,
-      expectedCuePrefix: 'Yes, and:',
+      expectedCuePrefix: 'Turn size — ',
     }),
   ]),
   CharacterModeVariants: Object.freeze([
@@ -1703,7 +1708,7 @@ describe('RP #28 player-stated non-observation & epistemic boundary rules', () =
     }
   });
 
-  it('includes Ensemble Director EpistemicRule, EnsembleBlindSpot examples, and public <fact> warning without Solo examples or shifting 12. Player agency:', async () => {
+  it('includes Ensemble Director EpistemicRule, EnsembleBlindSpot examples, and public <fact> warning without Solo examples or shifting 13. Player agency:', async () => {
     const world = createTavernNightWorld({ campaignType: CampaignType.Ensemble });
     try {
       const steadyReply = buildDirectorXml({
@@ -1806,7 +1811,7 @@ describe('RP #28 player-stated non-observation & epistemic boundary rules', () =
     }
   });
 
-  it('includes CharacterBrain Information boundary obliviousness rule and StageEpistemicCue right before Yes, and: across modes', () => {
+  it('includes CharacterBrain Information boundary obliviousness rule and StageEpistemicCue right before the size line across modes', () => {
     const world = createTavernNightWorld({ campaignType: CampaignType.Ensemble });
     try {
       for (const playerName of EpistemicBlindSpotSuite.PlayerNameVariants) {
@@ -1838,18 +1843,18 @@ describe('RP #28 player-stated non-observation & epistemic boundary rules', () =
           }
 
           const stageLines = extractStageNoteLines(messages[messages.length - Fixture.One].content, CharacterBrain.Settings);
-          const yesAndIndex = stageLines.findIndex((line) =>
-            line.startsWith(EpistemicBlindSpotSuite.CharacterYesAndPrefix),
+          const sizeLineIndex = stageLines.findIndex((line) =>
+            line.startsWith(EpistemicBlindSpotSuite.CharacterSizeLinePrefix),
           );
-          assert.ok(yesAndIndex >= Fixture.One);
-          assert.equal(stageLines[yesAndIndex - Fixture.One], CharacterBrain.Settings.StageEpistemicCue);
+          assert.ok(sizeLineIndex >= Fixture.One);
+          assert.equal(stageLines[sizeLineIndex - Fixture.One], CharacterBrain.Settings.StageEpistemicCue);
           if (variant.continueScene) {
             assert.equal(
               stageLines[stageLines.length - Fixture.One].startsWith(EpistemicBlindSpotSuite.CharacterContinuePrefix),
               true,
             );
           } else {
-            assert.equal(yesAndIndex, stageLines.length - Fixture.One);
+            assert.equal(sizeLineIndex, stageLines.length - Fixture.One);
           }
         }
       }

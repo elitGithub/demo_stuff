@@ -14,6 +14,7 @@ export class HttpServices {
       'worldDefaults',
       'streamRunner',
       'modelChecks',
+      'avatarResponder',
     ]),
     OptionsLabel: 'HttpServices',
   });
@@ -29,9 +30,10 @@ export class HttpServices {
   worldDefaults;
   streamRunner;
   modelChecks;
+  avatarResponder;
 
   /**
-   * @param {{store: object, config: object, serverLog: object | null, syncService: object | null, autoSync: object | null, getSyncStatus: (() => object) | null, modelCatalog: object, ruleDefaults: import('../store/RuleDefaults.mjs').RuleDefaults, worldDefaults: import('../store/WorldDefaults.mjs').WorldDefaults, streamRunner: import('./StreamRunner.mjs').StreamRunner, modelChecks: import('./ModelChecks.mjs').ModelChecks}} options
+   * @param {{store: object, config: object, serverLog: object | null, syncService: object | null, autoSync: object | null, getSyncStatus: (() => object) | null, modelCatalog: object, ruleDefaults: import('../store/RuleDefaults.mjs').RuleDefaults, worldDefaults: import('../store/WorldDefaults.mjs').WorldDefaults, streamRunner: import('./StreamRunner.mjs').StreamRunner, modelChecks: import('./ModelChecks.mjs').ModelChecks, avatarResponder: import('./AvatarResponder.mjs').AvatarResponder}} options
    * @throws {TypeError}
    */
   constructor(options) {
@@ -48,6 +50,7 @@ export class HttpServices {
     this.worldDefaults = options.worldDefaults;
     this.streamRunner = options.streamRunner;
     this.modelChecks = options.modelChecks;
+    this.avatarResponder = options.avatarResponder;
     Object.freeze(this);
   }
 }

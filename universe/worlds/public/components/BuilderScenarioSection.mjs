@@ -136,6 +136,7 @@ export class BuilderScenarioSection {
       VisualStyleCustomPlaceholder: 'Optional recurring art notes for scene images and portraits (max 500 chars)',
       ProseHeading: 'Prose Controls & Policy',
       ReplyLengthLabel: 'Reply length',
+      ReplyLengthHint: 'The most a turn may run. The Director decides each turn how much the moment needs.',
       ProsePovLabel: 'POV',
       ProseTenseLabel: 'Tense',
       ContentCeilingLabel: 'Content ceiling',
@@ -350,10 +351,9 @@ export class BuilderScenarioSection {
       const worldGrid = this.#documentRef.createElement(cfg.Tag.Div);
       worldGrid.className = cfg.Css.GridTwo;
       if (this.#worldSetsLoading) {
-        const loadingHint = this.#documentRef.createElement(cfg.Tag.Paragraph);
-        loadingHint.className = cfg.Css.Hint;
-        loadingHint.textContent = cfg.Text.LoadingWorldDefaults;
-        worldGrid.append(this.#createField(cfg.Text.WorldDefaultLabel, loadingHint));
+        worldGrid.append(
+          this.#createField(cfg.Text.WorldDefaultLabel, this.#createHint(cfg.Text.LoadingWorldDefaults)),
+        );
       } else {
         const setOptions = WorldDefaultChoices.setOptions(this.#worldSets);
         if (draft.worldDefault !== cfg.Empty && !setOptions.some((option) => option.value === draft.worldDefault)) {
@@ -506,20 +506,22 @@ export class BuilderScenarioSection {
 
     const proseGrid = this.#documentRef.createElement(cfg.Tag.Div);
     proseGrid.className = cfg.Css.GridTwo;
+    const replyLengthField = this.#createField(
+      cfg.Text.ReplyLengthLabel,
+      this.#createSelect({
+        id: cfg.Ids.ReplyLength,
+        value: draft.scenario.replyLength,
+        options: BuilderDraftState.ReplyLengthOptions,
+        disabled: isBusy,
+        onChange: (nextVal) => {
+          draft.scenario.replyLength = nextVal;
+          this.#onDraftMutated();
+        },
+      }),
+    );
+    replyLengthField.append(this.#createHint(cfg.Text.ReplyLengthHint));
     proseGrid.append(
-      this.#createField(
-        cfg.Text.ReplyLengthLabel,
-        this.#createSelect({
-          id: cfg.Ids.ReplyLength,
-          value: draft.scenario.replyLength,
-          options: BuilderDraftState.ReplyLengthOptions,
-          disabled: isBusy,
-          onChange: (nextVal) => {
-            draft.scenario.replyLength = nextVal;
-            this.#onDraftMutated();
-          },
-        }),
-      ),
+      replyLengthField,
       this.#createField(
         cfg.Text.ProsePovLabel,
         this.#createSelect({
@@ -849,16 +851,10 @@ export class BuilderScenarioSection {
     modelsPanel.content.append(cadenceGrid);
 
     if (isSolo) {
-      const soloHint = this.#documentRef.createElement(cfg.Tag.Paragraph);
-      soloHint.className = cfg.Css.Hint;
-      soloHint.textContent = cfg.Text.SoloScribeHint;
-      modelsPanel.content.append(soloHint);
+      modelsPanel.content.append(this.#createHint(cfg.Text.SoloScribeHint));
     }
 
-    const modelsHint = this.#documentRef.createElement(cfg.Tag.Paragraph);
-    modelsHint.className = cfg.Css.Hint;
-    modelsHint.textContent = cfg.Text.ModelsHint;
-    modelsPanel.content.append(modelsHint);
+    modelsPanel.content.append(this.#createHint(cfg.Text.ModelsHint));
 
     const slotsGrid = this.#documentRef.createElement(cfg.Tag.Div);
     slotsGrid.className = cfg.Css.GridTwo;
@@ -913,6 +909,18 @@ export class BuilderScenarioSection {
    */
   #isStaleWorldSetsAnswer(generation) {
     return generation !== this.#worldSetsGeneration || !this.#isOpenCheck();
+  }
+
+  /**
+   * @param {string} text
+   * @returns {HTMLElement}
+   */
+  #createHint(text) {
+    const cfg = BuilderScenarioSection.Settings;
+    const hint = this.#documentRef.createElement(cfg.Tag.Paragraph);
+    hint.className = cfg.Css.Hint;
+    hint.textContent = text;
+    return hint;
   }
 
   /**

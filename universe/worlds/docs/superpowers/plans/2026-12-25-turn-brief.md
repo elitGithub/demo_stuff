@@ -183,7 +183,7 @@ In rule 4 the words `neither CURRENT TURN INPUT nor oocNudge explicitly brings t
 
 These bind the tasks below. Where a task step says otherwise, the correction wins. The texts T1, T2, T7, T9, T10, T12, T13, T14, T19 and T21 above already carry the review's wording changes.
 
-1. **A brief that names nothing (Task 2).** `TurnEngine#buildNarratorDirection` returns `Readonly<{direction: string, size: string, named: boolean}>`. `named` is false when the Intent is empty or holds only the engine's own default line (`Describe the scene.`). `Narrator.buildMessages` and `Narrator.narrate` take a new option `intentNamed` (boolean; when a caller leaves it out it is true exactly when the direction text is not empty), and the size line's `hasIntent` is `intentNamed`, so T13 applies to the default line too.
+1. **A brief that names nothing (Task 2).** `TurnEngine#buildNarratorDirection` returns `Readonly<{direction: string, size: string, named: boolean}>`. As first built, `named` was false when the Intent was empty or held only the engine's own default line (`Describe the scene.`). **Changed by Task 2's fix round 1 (2026-12-25), which this item now describes: the engine no longer writes the default line at all; `named` is true exactly when the Director gave a note, the engine added an arrival, a walk-on line, an encounter or walk-on beats, or the player gave an out-of-character nudge; the quiet-room note is still written and names nothing.** `Narrator.buildMessages` and `Narrator.narrate` take a new option `intentNamed` (boolean; when a caller leaves it out it is true exactly when the direction text is not empty), and the size line's `hasIntent` is `intentNamed`, so T13 applies to the default line too.
 2. **A scene change is a `scene` (Task 2).** When the plan says the scene changed, the Narrator's size is `scene` whatever the Director gave, a missing size included. This sits beside the raise from `answer` to `beat` in `#buildNarratorDirection`, which is given the plan's scene-changed flag. Cast minds are not raised.
 3. **`beat` never exceeds the ceiling (Task 2).** `ProseGuidance.narratorSizeLine` also takes `hasCastResponders` and uses T12's `{span}`.
 4. **Examples carry sizes (Task 1).** Every RIGHT example in the Director's settings that shows a `<narrator>` tag or a `<direction>` to a named Cast member gains `size="beat"` (found by the review at `Director.mjs:211`, `:307`, `:309`); examples whose target is a walk-on (`:213`, `:313`) get none. WRONG examples are not touched.
@@ -204,6 +204,8 @@ The four tasks below are filled in against the code (files, interfaces, steps, t
 - **Task 4 - A cast member the player describes.** T18 to T21; `seen` parsed on `<npc_return>` and kept through both places the roster is applied; `SceneRoster.#isCastArrivalAllowed` admits on `seen` (every word of it found in the player's line; letter case, spacing, punctuation and the kind of quotation marks ignored); `seen` on `<npc_remote>` is ignored; a cast member admitted this way counts as addressed for the pacing cap.
 
 ## Task 1 - The Director writes sized briefs
+
+**Status (2026-12-25):** built (Sonnet), committed by the operator as `91731df`, reviewed (Opus): nothing of Medium or higher, every text T1 to T8 identical to the plan, no writer request changed. Audit 0 hits. Runs: `scene-roster` 26, `solo-engine` 83, `beat-regenerate` 10, `flashback-engine` 9, `book-pass` 19, `stage5-hooks-lorebook-engine` 8, `http` 163, `campaign-reset` 33 pass; `engine` 543 of 544 and `rp22-hygiene` 22 of 23, both failures older than this work (a wall-clock test; a stored-direction expectation stale since `ab94215`, rewritten by Task 2). Three code-law hits in the tests go to Task 2 as its Step 0.
 
 **Files**
 - Create: `src/store/enums/TurnSize.mjs` (beside `TurnMode`, `TurnDuration`)
@@ -257,6 +259,8 @@ The four tasks below are filled in against the code (files, interfaces, steps, t
 - Any writer prompt that changed.
 
 ## Task 2 - The writers write to the size
+
+**Status (2026-12-25):** built (Sonnet), uncommitted on `91731df`. Audit 0 hits. Runs: `engine` 550 of 551 (the wall-clock test), `solo-engine` 83, `rp22-hygiene` 23 (after a one-line fix of a leftover variable name), `beat-regenerate` 11, `scene-roster` 26, `flashback-engine` 9, `flashback-http` 7, `book-pass` 19, `stage5-hooks-lorebook-engine` 8, `generator` 15, `campaign-reset` 33, `http` 163, `ui` 625. Review (Opus): every text T9 to T16 identical to the plan, every row of both tables right; one MEDIUM: the engine's own filler (the default line, and the quiet-room note beside it) counted as a named brief. **Fix round 1** (brief `sdd-snapshots/turn-brief/task-2-fix-1-and-task-3-brief.md`, built together with Task 3): the default line is gone, `named` is decided as correction 1 now says; three verbatim repeats in the tests folded. Scoped re-review (Opus): nothing of Medium or higher, no law hit. **Task 2 complete; uncommitted.**
 
 **Files**
 - Modify: `src/engine/ProseGuidance.mjs`, `Narrator.mjs`, `CharacterBrain.mjs`, `ToneBlock.mjs`, `TurnEngine.mjs`
@@ -332,6 +336,8 @@ The four tasks below are filled in against the code (files, interfaces, steps, t
 
 ## Task 3 - The help line
 
+**Status (2026-12-25):** built with Task 2's fix round (Sonnet), uncommitted. T17 under the Reply length control in the campaign window and the Builder; the Builder's hint paragraphs go through one `#createHint`. Runs: `ui` 626, `builder-ui` 25 pass. Scoped review (Opus): nothing found. Not checked in a browser. **Complete.**
+
 **Files**
 - Modify: `public/components/CampaignModal.mjs`, `public/components/BuilderScenarioSection.mjs`
 - Test: `tests/ui.test.mjs`, `tests/builder-ui.test.mjs`
@@ -358,6 +364,8 @@ The four tasks below are filled in against the code (files, interfaces, steps, t
 - Saved `replyLength` changed.
 
 ## Task 4 - A cast member the player describes
+
+**Status (2026-12-25):** built (Sonnet), uncommitted. Texts T18 to T21 identical to the plan. Five Ensemble rule-number constants and one test title the plan had not listed were corrected after the first run. Review (Opus): the gate, the order, the caps, the engine's treatment of her and the regenerate held; one MEDIUM outside the plan's file list: the timeline notice (`public/components/SceneChangeSummary.mjs`) read "<Name> arrived". **Fix round 1** (brief `sdd-snapshots/turn-brief/task-4-fix-1-brief.md`): the notice skips a member in the turn's `describedCastIds`; she no longer counts toward the scene gate's arrival signal (`TurnEngine#hasCastArrival`); two test law hits fixed and the new rule pinned by its whole text. Scoped re-review (Opus): nothing found. Runs after it: `engine` 552 of 553 (the wall-clock test), `scene-roster` 29, `scene-change-summary` 6, `solo-engine` 83, `rp22-hygiene` 23. **Complete.**
 
 **Files**
 - Modify: `src/engine/Director.mjs`, `src/engine/SceneRoster.mjs`

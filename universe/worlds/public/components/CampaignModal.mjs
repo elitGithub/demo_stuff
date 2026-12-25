@@ -274,6 +274,7 @@ export class CampaignModal {
     VisualStyleCustomLabel: 'Custom visual style notes',
     VisualStyleCustomPlaceholder: 'Optional recurring art notes for scenes and avatars (max 500 chars)',
     ReplyLengthLabel: 'Reply length',
+    ReplyLengthHint: 'The most a turn may run. The Director decides each turn how much the moment needs.',
     ProsePovLabel: 'POV',
     ProseTenseLabel: 'Tense',
     ContentCeilingLabel: 'Content ceiling',
@@ -993,23 +994,25 @@ export class CampaignModal {
 
     const proseRow = this.#documentRef.createElement(CampaignModal.#Tag.Div);
     proseRow.className = CampaignModal.#Css.FieldPair;
+    const replyLengthField = this.#createField(
+      CampaignModal.#Text.ReplyLengthLabel,
+      this.#createSelect({
+        id: CampaignModal.#Ids.ReplyLengthSelect,
+        options: CampaignModal.#ReplyLengthOptions,
+        value: state.values.replyLength,
+        disabled: isBusy,
+        /**
+         * @param {string} nextValue
+         * @returns {void}
+         */
+        onChange: (nextValue) => {
+          state.values.replyLength = nextValue;
+        },
+      }),
+    );
+    replyLengthField.append(this.#createHintLine(CampaignModal.#Text.ReplyLengthHint));
     proseRow.append(
-      this.#createField(
-        CampaignModal.#Text.ReplyLengthLabel,
-        this.#createSelect({
-          id: CampaignModal.#Ids.ReplyLengthSelect,
-          options: CampaignModal.#ReplyLengthOptions,
-          value: state.values.replyLength,
-          disabled: isBusy,
-          /**
-           * @param {string} nextValue
-           * @returns {void}
-           */
-          onChange: (nextValue) => {
-            state.values.replyLength = nextValue;
-          },
-        }),
-      ),
+      replyLengthField,
       this.#createField(
         CampaignModal.#Text.ProsePovLabel,
         this.#createSelect({

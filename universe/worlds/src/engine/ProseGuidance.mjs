@@ -1,6 +1,7 @@
 import { ProsePov } from '../store/enums/ProsePov.mjs';
 import { ProseTense } from '../store/enums/ProseTense.mjs';
 import { ReplyLength } from '../store/enums/ReplyLength.mjs';
+import { TurnSize } from '../store/enums/TurnSize.mjs';
 import { ArgumentCheck } from './ArgumentCheck.mjs';
 
 export class ProseGuidance {
@@ -93,7 +94,145 @@ export class ProseGuidance {
       [ProseTense.Past]: '"Nine," she said, setting the brush down on the wet stone',
       [ProseTense.Present]: '"Nine," she says, setting the brush down on the wet stone',
     }),
+    SizeOptionsObjectError: 'ProseGuidance size line options must be a plain object.',
+    UnknownSizeOptionError: 'Unknown ProseGuidance size line option: ',
+    SizeFlagTypeError: ' must be a boolean.',
+    SizeKey: 'size',
+    NarratorSizeKeys: Object.freeze([
+      'size',
+      'isSolo',
+      'continueScene',
+      'includePlayer',
+      'hasIntent',
+      'hasCastResponders',
+      'voice',
+      'target',
+      'playerShort',
+    ]),
+    NarratorSizeFlags: Object.freeze([
+      'isSolo',
+      'continueScene',
+      'includePlayer',
+      'hasIntent',
+      'hasCastResponders',
+    ]),
+    CharacterSizeKeys: Object.freeze(['size', 'hasIntent', 'characterName', 'voice', 'target']),
+    CharacterSizeFlags: Object.freeze(['hasIntent']),
+    PlaceholderPattern: /\{\w+\}/g,
+    CeilingSubject: Object.freeze({
+      Reply: 'a reply',
+      Part: 'your part',
+    }),
+    CeilingSentence:
+      'The Turn size line of [Stage note] says how much this turn holds; it outranks every rule and campaign rule that asks for more, and {subject} never runs past {target}.',
+    ContinueLeadIn: 'Continue the scene from the previous beat. ',
+    SoloSizeLines: Object.freeze({
+      [TurnSize.Answer]:
+        'Turn size — answer: write only {named}, in a few sentences of {voice} prose, and {stop}. Add no other event, person, or hook.{tail}',
+      [TurnSize.Beat]:
+        'Turn size — beat: write {named} and let the place move once, in a short paragraph or two of {voice} prose, and {stop}.{tail}',
+      [TurnSize.Scene]:
+        'Turn size — scene: play out {named} in up to {target} of {voice} prose, with NPC dialogue and grounded world follow-through, and {stop}.{tail}',
+    }),
+    EnsembleSizeLines: Object.freeze({
+      [TurnSize.Answer]:
+        'Turn size — answer: write only {named} (any walk-on beats included), in a few sentences of {voice} prose.{tail}',
+      [TurnSize.Beat]:
+        'Turn size — beat: write {named} (any walk-on beats included) and let the room move once, in {span} of {voice} prose.{tail}',
+      [TurnSize.Scene]:
+        'Turn size — scene: play out {named} in up to {target} of {voice} prose total (room texture plus any walk-on beats in the scene).{tail}',
+    }),
+    SoloSizeTails: Object.freeze({
+      PlayerTurn: '',
+      ContinueWithoutPlayer: ' Do not speak, act, or decide for {player}.',
+      ContinueWithPlayer:
+        ' Weave in a brief, natural in-character reaction or short response (1–2 sentences) from {player} grounded in their voice.',
+    }),
+    EnsembleSizeTails: Object.freeze({
+      PlayerTurn: ' Leave named cast replies and {player}\'s next move open.',
+      ContinueWithoutPlayer:
+        ' Do not speak, act, or decide for {player}; leave named cast replies and {player}\'s next move open.',
+      ContinueWithPlayer:
+        ' Weave in a brief, natural in-character reaction or short response (1–2 sentences) from {player} grounded in their voice, leaving named cast replies and {player}\'s next move open.',
+    }),
+    NarratorSpans: Object.freeze({
+      WithCast: 'a short paragraph',
+      Alone: 'a short paragraph or two',
+    }),
+    IntentNames: 'what the Intent names',
+    UnnamedPlayerTurn: 'the direct answer or reaction to {player}\'s latest move',
+    UnnamedContinue: 'what follows from the previous beat',
+    NarratorStop: 'stop where it says',
+    UnnamedStop: 'stop there',
+    CharacterSizeLines: Object.freeze({
+      [TurnSize.Answer]:
+        'Turn size — answer: give only {name}\'s direct answer or reaction{aside}, in a few sentences of {voice} prose in {name}\'s voice. Add no new topic, offer, or hook, and stop.',
+      [TurnSize.Beat]:
+        'Turn size — beat: give {name}\'s answer or reaction{aside} and one thing of {name}\'s own—a move, a remark, a look—in a short paragraph of {voice} prose, and {stop}.',
+      [TurnSize.Scene]:
+        'Turn size — scene: play {name}\'s part out in up to {target} of {voice} prose—build on established scene details through {name}\'s own perspective without re-inventorying the room—and {stop}.',
+    }),
+    CharacterIntentAside: ' (what the Intent names)',
+    CharacterStop: 'stop where the Intent says',
   });
+
+  /**
+   * @param {unknown} source
+   * @param {string} errorMessage
+   * @returns {void}
+   * @throws {TypeError}
+   */
+  static #requirePlainObject(source, errorMessage) {
+    if (
+      source === null ||
+      typeof source !== ProseGuidance.Settings.ObjectType ||
+      Array.isArray(source) ||
+      (Object.getPrototypeOf(source) !== Object.prototype && Object.getPrototypeOf(source) !== null)
+    ) {
+      throw new TypeError(errorMessage);
+    }
+  }
+
+  /**
+   * @param {unknown} options
+   * @param {ReadonlyArray<string>} allowedKeys
+   * @param {ReadonlyArray<string>} flagKeys
+   * @returns {void}
+   * @throws {TypeError | RangeError}
+   */
+  static #requireSizeOptions(options, allowedKeys, flagKeys) {
+    const settings = ProseGuidance.Settings;
+    ProseGuidance.#requirePlainObject(options, settings.SizeOptionsObjectError);
+    for (const key of Object.keys(options)) {
+      if (!allowedKeys.includes(key)) {
+        throw new TypeError(`${settings.UnknownSizeOptionError}${key}`);
+      }
+    }
+    for (const key of allowedKeys) {
+      if (flagKeys.includes(key)) {
+        if (typeof options[key] !== settings.BooleanType) {
+          throw new TypeError(`${key}${settings.SizeFlagTypeError}`);
+        }
+      } else if (key === settings.SizeKey) {
+        TurnSize.label(options[key]);
+      } else {
+        ArgumentCheck.requireString(options[key], key);
+      }
+    }
+  }
+
+  /**
+   * @param {string} template
+   * @param {Readonly<Record<string, string>>} values
+   * @returns {string}
+   */
+  static #fill(template, values) {
+    const settings = ProseGuidance.Settings;
+    return template.replace(
+      settings.PlaceholderPattern,
+      (placeholder) => values[placeholder.slice(settings.One, -settings.One)],
+    );
+  }
 
   /**
    * @param {Readonly<Record<string, string>>} table
@@ -137,14 +276,7 @@ export class ProseGuidance {
    */
   static resolve(source = {}) {
     const settings = ProseGuidance.Settings;
-    if (
-      source === null ||
-      typeof source !== settings.ObjectType ||
-      Array.isArray(source) ||
-      (Object.getPrototypeOf(source) !== Object.prototype && Object.getPrototypeOf(source) !== null)
-    ) {
-      throw new TypeError(settings.SourceObjectError);
-    }
+    ProseGuidance.#requirePlainObject(source, settings.SourceObjectError);
 
     const replyLength = source.replyLength === undefined ? ReplyLength.Default : source.replyLength;
     ReplyLength.label(replyLength);
@@ -205,6 +337,74 @@ export class ProseGuidance {
       table = settings.CharacterBrainParagraphTargets.ThreePlusSpeakers;
     }
     return ProseGuidance.#lookupByReplyLength(table, replyLength);
+  }
+
+  /**
+   * @param {string} subject
+   * @param {string} target
+   * @returns {string}
+   */
+  static ceilingSentence(subject, target) {
+    return ProseGuidance.#fill(ProseGuidance.Settings.CeilingSentence, { subject, target });
+  }
+
+  /**
+   * @param {{size: string, isSolo: boolean, continueScene: boolean, includePlayer: boolean, hasIntent: boolean, hasCastResponders: boolean, voice: string, target: string, playerShort: string}} options
+   * @returns {string}
+   * @throws {TypeError | RangeError}
+   */
+  static narratorSizeLine(options) {
+    const settings = ProseGuidance.Settings;
+    ProseGuidance.#requireSizeOptions(options, settings.NarratorSizeKeys, settings.NarratorSizeFlags);
+    const {
+      size,
+      isSolo,
+      continueScene,
+      includePlayer,
+      hasIntent,
+      hasCastResponders,
+      voice,
+      target,
+      playerShort,
+    } = options;
+    const lines = isSolo ? settings.SoloSizeLines : settings.EnsembleSizeLines;
+    const tails = isSolo ? settings.SoloSizeTails : settings.EnsembleSizeTails;
+    let leadIn = settings.EmptyText;
+    let tail = tails.PlayerTurn;
+    let unnamed = settings.UnnamedPlayerTurn;
+    if (continueScene) {
+      leadIn = settings.ContinueLeadIn;
+      tail = includePlayer ? tails.ContinueWithPlayer : tails.ContinueWithoutPlayer;
+      unnamed = settings.UnnamedContinue;
+    }
+    const playerValues = { player: playerShort };
+    const line = ProseGuidance.#fill(lines[size], {
+      named: hasIntent ? settings.IntentNames : ProseGuidance.#fill(unnamed, playerValues),
+      stop: hasIntent ? settings.NarratorStop : settings.UnnamedStop,
+      span: hasCastResponders ? settings.NarratorSpans.WithCast : settings.NarratorSpans.Alone,
+      tail: ProseGuidance.#fill(tail, playerValues),
+      voice,
+      target,
+    });
+    return `${leadIn}${line}`;
+  }
+
+  /**
+   * @param {{size: string, hasIntent: boolean, characterName: string, voice: string, target: string}} options
+   * @returns {string}
+   * @throws {TypeError | RangeError}
+   */
+  static characterSizeLine(options) {
+    const settings = ProseGuidance.Settings;
+    ProseGuidance.#requireSizeOptions(options, settings.CharacterSizeKeys, settings.CharacterSizeFlags);
+    const { size, hasIntent, characterName, voice, target } = options;
+    return ProseGuidance.#fill(settings.CharacterSizeLines[size], {
+      name: characterName,
+      aside: hasIntent ? settings.CharacterIntentAside : settings.EmptyText,
+      stop: hasIntent ? settings.CharacterStop : settings.UnnamedStop,
+      voice,
+      target,
+    });
   }
 
   /**

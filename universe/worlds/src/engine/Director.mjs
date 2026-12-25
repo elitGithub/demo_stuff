@@ -88,6 +88,7 @@ export class Director {
     Carry: 'carry',
     Id: 'id',
     Size: 'size',
+    Seen: 'seen',
   });
 
   static #PacingModes = Object.freeze({
@@ -189,7 +190,7 @@ export class Director {
       '<npc_remote handle="{slug-or-handle}" role="{optional}" demeanor="{optional}" status="{optional}" manner="{optional}" wants="{optional}" limit="{optional}"/>',
       '<npc_update handle="{slug}" name="{optional}" role="{optional}" demeanor="{optional}" status="{optional}" manner="{optional}" wants="{optional}" limit="{optional}" knowledge="{optional}"/>',
       '<npc_leave handle="{slug-or-handle}"/>',
-      '<npc_return handle="{slug-or-handle}" role="{optional}" demeanor="{optional}" status="{optional}" manner="{optional}" wants="{optional}" limit="{optional}"/>',
+      '<npc_return handle="{slug-or-handle}" seen="{only for an absent Cast member the player described: the player\'s exact describing words}" role="{optional}" demeanor="{optional}" status="{optional}" manner="{optional}" wants="{optional}" limit="{optional}"/>',
     ]),
     HookFormatLines: Object.freeze([
       '<hook_start id="{H1}"/>',
@@ -272,6 +273,17 @@ export class Director {
     SummaryMaxLength: 220,
     SummaryEllipsisLength: 217,
     Ellipsis: '...',
+    CastLookFields: Object.freeze([
+      CharacterCard.Field.Age,
+      CharacterCard.Field.Hair,
+      CharacterCard.Field.Eyes,
+      CharacterCard.Field.Height,
+      CharacterCard.Field.Body,
+      CharacterCard.Field.Face,
+      CharacterCard.Field.Features,
+    ]),
+    LooksPrefix: ' | looks: ',
+    LooksSeparator: '; ',
     EmptyText: '',
     Space: ' ',
     NoneLabel: '(none)',
@@ -503,8 +515,28 @@ export class Director {
   }
 
   /**
+   * @param {string} text
+   * @returns {string}
+   */
+  static #collapseWhitespace(text) {
+    const settings = Director.Settings;
+    return text.replace(settings.WhitespacePattern, settings.Space).trim();
+  }
+
+  /**
+   * @param {string} text
+   * @returns {string}
+   */
+  static #cutForRoster(text) {
+    const settings = Director.Settings;
+    return text.length > settings.SummaryMaxLength
+      ? `${text.slice(0, settings.SummaryEllipsisLength)}${settings.Ellipsis}`
+      : text;
+  }
+
+  /**
    * @param {ReadonlyArray<{body: string, attributes: Readonly<Record<string, string>>}>} tags
-   * @returns {Array<Readonly<{handle: string, name: string, role: string, demeanor: string, status: string, manner: string, wants: string, limit: string, knowledgeDomains?: ReadonlyArray<string>}>>}
+   * @returns {Array<Readonly<{handle: string, name: string, role: string, demeanor: string, status: string, manner: string, wants: string, limit: string, seen?: string, knowledgeDomains?: ReadonlyArray<string>}>>}
    */
   static #parseNpcDeltaTags(tags) {
     const settings = Director.Settings;
@@ -528,6 +560,7 @@ export class Director {
       const manner = Director.#readAttr(deltaTag.attributes, settings.Attr.Manner);
       const wants = Director.#readAttr(deltaTag.attributes, settings.Attr.Wants);
       const limit = Director.#readAttr(deltaTag.attributes, settings.Attr.Limit);
+      const seen = Director.#readAttr(deltaTag.attributes, settings.Attr.Seen);
       const knowledgeDomains = Object.hasOwn(deltaTag.attributes, settings.Attr.Knowledge)
         ? EncounterNpcRoster.parseKnowledgeDomains(deltaTag.attributes[settings.Attr.Knowledge])
         : EncounterNpcRoster.Settings.EmptyKnowledgeDomains;
@@ -541,6 +574,7 @@ export class Director {
           manner,
           wants,
           limit,
+          ...(seen.length > settings.Zero ? { seen } : {}),
           ...(knowledgeDomains.length > settings.Zero ? { knowledgeDomains } : {}),
         }),
       );
@@ -1279,14 +1313,23 @@ export class Director {
           const aliases = Array.isArray(character.aliases) && character.aliases.length > 0
             ? ` | aliases: ${character.aliases.join(settings.CommaSpaceSeparator)}`
             : settings.EmptyText;
-          const rawPersona = CharacterCard.requestValue(character.card.personalitySummary)
-            .replace(settings.WhitespacePattern, settings.Space)
-            .trim();
-          const personaSummary = rawPersona.length > settings.SummaryMaxLength
-            ? `${rawPersona.slice(0, settings.SummaryEllipsisLength)}${settings.Ellipsis}`
-            : rawPersona;
+          let looksPart = settings.EmptyText;
+          if (!isPlayer && presence !== settings.Presence.Present) {
+            const looks = Director.#cutForRoster(
+              settings.CastLookFields
+                .map((field) => Director.#collapseWhitespace(CharacterCard.requestValue(character.card[field])))
+                .filter((value) => value.length > settings.Zero && value !== CharacterCard.UnknownLabel)
+                .join(settings.LooksSeparator),
+            );
+            if (looks.length > settings.Zero) {
+              looksPart = `${settings.LooksPrefix}${looks}`;
+            }
+          }
+          const personaSummary = Director.#cutForRoster(
+            Director.#collapseWhitespace(CharacterCard.requestValue(character.card.personalitySummary)),
+          );
           const summaryPart = personaSummary.length > 0 ? ` | summary: ${personaSummary}` : settings.EmptyText;
-          return `- slug: ${character.slug} | name: ${character.name}${aliases} | tier: ${character.tier} | isPlayer: ${String(isPlayer)} | presence: ${presence}${summaryPart}`;
+          return `- slug: ${character.slug} | name: ${character.name}${aliases} | tier: ${character.tier} | isPlayer: ${String(isPlayer)} | presence: ${presence}${looksPart}${summaryPart}`;
         });
 
         const absentNonPlayerCast = nonArchivedChars
@@ -1308,27 +1351,28 @@ export class Director {
 
         const responderRuleLine = [
           maxResponders === null
-            ? '5. <direction> tags list each non-player Present or Remote participant in <scene_roster> (named Cast or Walk-on) who should speak or act this turn in reply order; every to slug or handle must be Present or Remote in <scene_roster> (after this turn\'s deltas) and must NOT be the player character.'
-            : `5. Emit <direction> tags for non-player Present or Remote participants in <scene_roster> (named Cast or Walk-on), with at most ${maxResponders} named Cast responders; every to slug or handle must be Present or Remote in <scene_roster> (after this turn's deltas) and must NOT be the player character.`,
+            ? '6. <direction> tags list each non-player Present or Remote participant in <scene_roster> (named Cast or Walk-on) who should speak or act this turn in reply order; every to slug or handle must be Present or Remote in <scene_roster> (after this turn\'s deltas) and must NOT be the player character.'
+            : `6. Emit <direction> tags for non-player Present or Remote participants in <scene_roster> (named Cast or Walk-on), with at most ${maxResponders} named Cast responders; every to slug or handle must be Present or Remote in <scene_roster> (after this turn's deltas) and must NOT be the player character.`,
           settings.ResponderReasonSentence,
         ].join(settings.Space);
 
         const ensembleStrictRules = [
-          '1. Unified <scene_roster> & explicit presence deltas: Code hands you <scene_roster> (all Present and Remote Cast + Walk-ons). Everyone in <scene_roster> stays across turns AND across <scene changed="yes"> unless explicitly removed via <npc_leave handle="{slug-or-handle}"/>. When leaving someone behind on a scene change (e.g. an innkeeper staying at the tavern), emit <npc_leave handle="{slug-or-handle}"/>. Bring absent Cast or departed Walk-ons physically in with <npc_return handle="{slug-or-handle}"/> (only on explicit arrival, scene transition, player/OOC cue, or accepted encounter); connect remotely with <npc_remote handle="{slug-or-handle}"/>. Talking ABOUT an absent character NEVER makes them present or remote, and a line marked "(away, not in the scene)" describes an absent character elsewhere—NEVER bring them in or emit <direction> for them.',
+          '1. Unified <scene_roster> & explicit presence deltas: Code hands you <scene_roster> (all Present and Remote Cast + Walk-ons). Everyone in <scene_roster> stays across turns AND across <scene changed="yes"> unless explicitly removed via <npc_leave handle="{slug-or-handle}"/>. When leaving someone behind on a scene change (e.g. an innkeeper staying at the tavern), emit <npc_leave handle="{slug-or-handle}"/>. Bring absent Cast or departed Walk-ons physically in with <npc_return handle="{slug-or-handle}"/> (only on explicit arrival, scene transition, player/OOC cue, accepted encounter, or a described match under the Described cast rule); connect remotely with <npc_remote handle="{slug-or-handle}"/>. Talking ABOUT an absent character NEVER makes them present or remote, and a line marked "(away, not in the scene)" describes an absent character elsewhere—NEVER bring them in or emit <direction> for them.',
           '2. Cut-away scenes where the player character is elsewhere MUST emit <npc_leave handle="{playerSlug}"/>, set <input>narrator</input>, and note the player character location in <offscreen to="{playerSlug}">...</offscreen>.',
           '3. NEVER emit a <direction> tag for the player character (isPlayer: true).',
-          '4. Place-native walk-ons: When a scene starts or changes, or when the player turns to someone, you may emit <npc_add> for walk-on people who naturally belong to the current place (such as a slaver in a slaver\'s hall, a barkeep in a tavern, or a merchant in a shop) without needing encounterRoll.triggered—only as many as the current busyLevel fits. Otherwise, NEVER invent unprompted named cast arrivals or external interruptions when encounterRoll.triggered is false and neither CURRENT TURN INPUT nor oocNudge explicitly brings them in.',
+          '4. Place-native walk-ons: When a scene starts or changes, or when the player turns to someone, you may emit <npc_add> for walk-on people who naturally belong to the current place (such as a slaver in a slaver\'s hall, a barkeep in a tavern, or a merchant in a shop) without needing encounterRoll.triggered—only as many as the current busyLevel fits. Otherwise, NEVER invent unprompted named cast arrivals or external interruptions when encounterRoll.triggered is false and neither CURRENT TURN INPUT nor oocNudge explicitly brings them in or describes them (Described cast rule).',
+          '5. Described cast: when CURRENT TURN INPUT describes a person who is there in the scene now (not one only asked about, remembered, or pictured) and whose looks fit exactly one Cast member listed with looks: and presence absent, that person IS that Cast member and has been there all along—bring them in with <npc_return handle="{slug}" seen="{the player\'s exact words that describe them}"/>, give them a <direction>, and do NOT <npc_add> a walk-on for them. When the looks fit nobody, or more than one, use a walk-on.',
           [
             responderRuleLine,
             [settings.TurnSizeRuleEnsembleOpening, settings.TurnSizeRuleBody].join(settings.Space),
             settings.BriefRule,
           ].join(settings.LineSeparator),
-          '6. When mode is "narrator", <encounter> MUST have accepted="no" and <input> MUST be "narrator".',
-          '7. When encounterRoll.forced is true (mode is "encounter"), <encounter> MUST have accepted="yes" with a concrete encounter brief.',
-          '8. When encounterRoll.triggered is true and encounterRoll.plausibilityRequired is true, accept the encounter ONLY if plausible in the current scene (accepted="yes"); otherwise use <encounter accepted="no"></encounter>.',
-          '9. Walk-on NPCs & locked trait immutability: <npc_add> (without presence="remote") is ONLY for brand-new non-cast walk-ons and strangers physically present in or entering the current location; <npc_add presence="remote" ...> is ONLY for a brand-new non-cast NPC actively communicating remotely (never merely mentioned). NEVER emit <npc_add> for named cast members listed in CAST ROSTER—use <npc_return handle="{slug}"/> or <npc_remote handle="{slug}"/> with their cast slug instead. For any existing walk-on handle in <scene_roster>, NEVER alter species, gender, age, or appearance; use <npc_update> for role, demeanor, status, or filling blank manner/wants/limit (or naming an unnamed NPC once), <npc_leave handle="{slug-or-handle}"/> when any Cast member or walk-on departs, <npc_remote handle="{slug-or-handle}"/> for remote contact, and <npc_return handle="{slug-or-handle}"/> ONLY to bring an absent Cast member or a listed handle from <departed_encounters> or Remote physically into the current location.',
-          `10. When CURRENT TURN INPUT includes ${SpeakerLabel.PlayerNarratorName}: lines, treat them as player-authored narrator facts established in the scene.`,
-          `11. ${settings.TimeRule}`,
+          '7. When mode is "narrator", <encounter> MUST have accepted="no" and <input> MUST be "narrator".',
+          '8. When encounterRoll.forced is true (mode is "encounter"), <encounter> MUST have accepted="yes" with a concrete encounter brief.',
+          '9. When encounterRoll.triggered is true and encounterRoll.plausibilityRequired is true, accept the encounter ONLY if plausible in the current scene (accepted="yes"); otherwise use <encounter accepted="no"></encounter>.',
+          '10. Walk-on NPCs & locked trait immutability: <npc_add> (without presence="remote") is ONLY for brand-new non-cast walk-ons and strangers physically present in or entering the current location; <npc_add presence="remote" ...> is ONLY for a brand-new non-cast NPC actively communicating remotely (never merely mentioned). NEVER emit <npc_add> for named cast members listed in CAST ROSTER—use <npc_return handle="{slug}"/> or <npc_remote handle="{slug}"/> with their cast slug instead. For any existing walk-on handle in <scene_roster>, NEVER alter species, gender, age, or appearance; use <npc_update> for role, demeanor, status, or filling blank manner/wants/limit (or naming an unnamed NPC once), <npc_leave handle="{slug-or-handle}"/> when any Cast member or walk-on departs, <npc_remote handle="{slug-or-handle}"/> for remote contact, and <npc_return handle="{slug-or-handle}"/> ONLY to bring an absent Cast member or a listed handle from <departed_encounters> or Remote physically into the current location.',
+          `11. When CURRENT TURN INPUT includes ${SpeakerLabel.PlayerNarratorName}: lines, treat them as player-authored narrator facts established in the scene.`,
+          `12. ${settings.TimeRule}`,
         ];
         /**
          * @param {boolean} withSceneWantRules

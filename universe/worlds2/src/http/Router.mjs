@@ -32,7 +32,6 @@ import { StorePagination } from '../store/StorePagination.mjs';
 import { WorldDefaults } from '../store/WorldDefaults.mjs';
 import { WorldStateEntityResolver } from '../store/WorldStateEntityResolver.mjs';
 import { WorldStateStore } from '../store/WorldStateStore.mjs';
-import { WorldTemplate } from '../store/WorldTemplate.mjs';
 import { CampaignType } from '../store/enums/CampaignType.mjs';
 import { EncounterNpcPresence } from '../store/enums/EncounterNpcPresence.mjs';
 import { EntityRefKind } from '../store/enums/EntityRefKind.mjs';
@@ -66,6 +65,7 @@ import { Security } from './Security.mjs';
 import { StreamRunner } from './StreamRunner.mjs';
 import { BuilderDraftRoutes } from './routes/BuilderDraftRoutes.mjs';
 import { CoreRoutes } from './routes/CoreRoutes.mjs';
+import { LibraryRoutes } from './routes/LibraryRoutes.mjs';
 
 export class Router {
   static #AllowedMethods = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
@@ -89,7 +89,6 @@ export class Router {
     CharacterIdIndex: 4,
     AvatarSegmentIndex: 5,
     GenerateSegmentIndex: 6,
-    EmptyText: '',
     Zero: 0,
     Messages: Object.freeze({
       MethodNotAllowed: 'Method not allowed.',
@@ -513,17 +512,9 @@ export class Router {
   });
   static #Library = Object.freeze({
     Segment: 'library',
-    WorldTemplatesSegment: 'world-templates',
     CharactersSegment: 'characters',
-    RestoreStartersSegment: 'restore-starters',
-    DuplicateSegment: 'duplicate',
-    PreviewSegment: 'preview',
     SaveAsWorldTemplateSegment: 'save-as-world-template',
     SaveToLibrarySegment: 'save-to-library',
-    WorldTemplateMaxBodyBytes: 768 * 1024,
-    SegmentCountCollection: 3,
-    SegmentCountItem: 4,
-    SegmentCountAction: 5,
     SegmentCountAvatarGenerate: 6,
     SegmentCountSaveWorld: 4,
     SegmentCountSaveCharacter: 6,
@@ -535,55 +526,14 @@ export class Router {
     CampaignActionIndex: 3,
     CharacterIdIndex: 4,
     CharacterActionIndex: 5,
-    Param: Object.freeze({
-      Query: 'q',
-      Role: 'role',
-    }),
-    LimitRule: Object.freeze({
-      name: 'limit',
-      min: LibraryStore.Settings.MinLimit,
-      max: LibraryStore.Settings.MaxLimit,
-      defaultValue: LibraryStore.Settings.DefaultLimit,
-    }),
     Label: Object.freeze({
-      WorldTemplate: 'worldTemplate',
-      WorldTemplateDuplicate: 'worldTemplateDuplicate',
-      WorldTemplatePreview: 'worldTemplatePreview',
-      WorldTemplateRestore: 'worldTemplateRestore',
       SaveWorldTemplate: 'saveWorldTemplate',
-      CharacterTemplate: 'characterTemplate',
-      CharacterTemplateDuplicate: 'characterTemplateDuplicate',
       SaveCharacterTemplate: 'saveCharacterTemplate',
     }),
     Status: Object.freeze({
-      Ok: 200,
       Created: 201,
-      NotFound: 404,
     }),
     Zero: 0,
-    Messages: Object.freeze({
-      /**
-       * @param {string} templateId
-       * @returns {string}
-       */
-      worldTemplateNotFound(templateId) {
-        return `World template not found: ${templateId}`;
-      },
-      /**
-       * @param {string} templateId
-       * @returns {string}
-       */
-      characterTemplateNotFound(templateId) {
-        return `Character template not found: ${templateId}`;
-      },
-      /**
-       * @param {string} templateId
-       * @returns {string}
-       */
-      characterTemplateAvatarNotFound(templateId) {
-        return `Avatar not found for character template: ${templateId}`;
-      },
-    }),
   });
   static #Flashback = Object.freeze({
     Segment: 'flashback',
@@ -1413,10 +1363,12 @@ export class Router {
       worldDefaults: new WorldDefaults(),
       streamRunner: this.#streamRunner,
       modelChecks: this.#modelChecks,
+      avatarResponder: this.#avatarResponder,
     });
     const table = new RouteTable({ app: this.#app });
     new BuilderDraftRoutes(services).register(table);
     new CoreRoutes(services).register(table);
+    new LibraryRoutes(services).register(table);
   }
 
   /**
@@ -5649,372 +5601,6 @@ export class Router {
               context: campaignRouteSpec.context,
               execute: campaignRouteSpec.execute,
             });
-            return;
-          }
-        }
-      }
-
-      if (
-        segments.length >= Router.#Library.SegmentCountCollection &&
-        segments[Router.#Library.LibrarySegmentIndex] === Router.#Library.Segment
-      ) {
-        const resourceSegment = segments[Router.#Library.ResourceSegmentIndex];
-
-        if (resourceSegment === Router.#Library.WorldTemplatesSegment) {
-          if (segments.length === Router.#Library.SegmentCountCollection) {
-            if (method === Router.#Solo.Method.Get) {
-              const limit = RequestChecks.parseIntParam(
-                searchParams.get(Router.#Library.LimitRule.name),
-                Router.#Library.LimitRule,
-              );
-              const after = RequestChecks.parseCursorParam(searchParams);
-              const query = searchParams.get(Router.#Library.Param.Query);
-              Security.sendJson(
-                response,
-                Router.#Library.Status.Ok,
-                this.#store.listWorldTemplates({ limit, after, q: query }),
-              );
-              return;
-            }
-            if (method === Router.#Solo.Method.Post) {
-              const body = await Security.readJsonBody(request, {
-                maxBytes: Router.#Library.WorldTemplateMaxBodyBytes,
-              });
-              RequestChecks.assertAllowedKeys(
-                body,
-                WorldTemplate.Settings.AllowedInputKeys,
-                Router.#Library.Label.WorldTemplate,
-              );
-              const template = this.#store.createWorldTemplate(body);
-              Security.sendJson(response, Router.#Library.Status.Created, { template });
-              return;
-            }
-            this.#sendMethodNotAllowed(response);
-            return;
-          }
-
-          if (
-            segments.length === Router.#Library.SegmentCountItem &&
-            segments[Router.#Library.ItemIdIndex] === Router.#Library.RestoreStartersSegment
-          ) {
-            if (method !== Router.#Solo.Method.Post) {
-              this.#sendMethodNotAllowed(response);
-              return;
-            }
-            const body = await Security.readJsonBody(request, { allowEmpty: true });
-            RequestChecks.assertAllowedKeys(
-              body,
-              LibraryStore.Settings.RestoreStarterOptionsKeys,
-              Router.#Library.Label.WorldTemplateRestore,
-            );
-            const restored = this.#store.restoreStarterWorldTemplates(body);
-            Security.sendJson(response, Router.#Library.Status.Ok, restored);
-            return;
-          }
-
-          if (
-            segments.length === Router.#Library.SegmentCountItem &&
-            segments[Router.#Library.ItemIdIndex].length > Router.#Library.Zero
-          ) {
-            const templateId = segments[Router.#Library.ItemIdIndex];
-            if (method === Router.#Solo.Method.Get) {
-              const template = this.#store.getWorldTemplate(templateId);
-              if (template === null) {
-                throw HttpError.create(
-                  Router.#Library.Status.NotFound,
-                  Router.#Library.Messages.worldTemplateNotFound(templateId),
-                );
-              }
-              Security.sendJson(response, Router.#Library.Status.Ok, { template });
-              return;
-            }
-            if (method === Router.#Solo.Method.Patch) {
-              const body = await Security.readJsonBody(request, {
-                maxBytes: Router.#Library.WorldTemplateMaxBodyBytes,
-              });
-              RequestChecks.assertAllowedKeys(
-                body,
-                WorldTemplate.Settings.AllowedPatchKeys,
-                Router.#Library.Label.WorldTemplate,
-              );
-              const template = this.#store.updateWorldTemplate(templateId, body);
-              if (template === null) {
-                throw HttpError.create(
-                  Router.#Library.Status.NotFound,
-                  Router.#Library.Messages.worldTemplateNotFound(templateId),
-                );
-              }
-              Security.sendJson(response, Router.#Library.Status.Ok, { template });
-              return;
-            }
-            if (method === Router.#Solo.Method.Delete) {
-              const deleted = this.#store.deleteWorldTemplate(templateId);
-              if (!deleted) {
-                throw HttpError.create(
-                  Router.#Library.Status.NotFound,
-                  Router.#Library.Messages.worldTemplateNotFound(templateId),
-                );
-              }
-              Security.sendJson(response, Router.#Library.Status.Ok, { deleted: true, id: templateId.trim() });
-              return;
-            }
-            this.#sendMethodNotAllowed(response);
-            return;
-          }
-
-          if (
-            segments.length === Router.#Library.SegmentCountAction &&
-            segments[Router.#Library.ItemIdIndex].length > Router.#Library.Zero &&
-            segments[Router.#Library.ActionSegmentIndex] === Router.#Library.DuplicateSegment
-          ) {
-            if (method !== Router.#Solo.Method.Post) {
-              this.#sendMethodNotAllowed(response);
-              return;
-            }
-            const templateId = segments[Router.#Library.ItemIdIndex];
-            const body = await Security.readJsonBody(request, { allowEmpty: true });
-            RequestChecks.assertAllowedKeys(
-              body,
-              LibraryStore.Settings.DuplicateWorldOptionsKeys,
-              Router.#Library.Label.WorldTemplateDuplicate,
-            );
-            const template = this.#store.duplicateWorldTemplate(templateId, body);
-            if (template === null) {
-              throw HttpError.create(
-                Router.#Library.Status.NotFound,
-                Router.#Library.Messages.worldTemplateNotFound(templateId),
-              );
-            }
-            Security.sendJson(response, Router.#Library.Status.Created, { template });
-            return;
-          }
-
-          if (
-            segments.length === Router.#Library.SegmentCountAction &&
-            segments[Router.#Library.ItemIdIndex].length > Router.#Library.Zero &&
-            segments[Router.#Library.ActionSegmentIndex] === Router.#Library.PreviewSegment
-          ) {
-            if (method !== Router.#Solo.Method.Post) {
-              this.#sendMethodNotAllowed(response);
-              return;
-            }
-            const templateId = segments[Router.#Library.ItemIdIndex];
-            const body = await Security.readJsonBody(request, { allowEmpty: true });
-            RequestChecks.assertAllowedKeys(
-              body,
-              WorldTemplate.Settings.AllowedResolveOptionsKeys,
-              Router.#Library.Label.WorldTemplatePreview,
-            );
-            const template = this.#store.getWorldTemplate(templateId);
-            if (template === null) {
-              throw HttpError.create(
-                Router.#Library.Status.NotFound,
-                Router.#Library.Messages.worldTemplateNotFound(templateId),
-              );
-            }
-            const resolved = WorldTemplate.resolve(template, body);
-            Security.sendJson(response, Router.#Library.Status.Ok, { resolved });
-            return;
-          }
-        }
-
-        if (resourceSegment === Router.#Library.CharactersSegment) {
-          if (segments.length === Router.#Library.SegmentCountCollection) {
-            if (method === Router.#Solo.Method.Get) {
-              const limit = RequestChecks.parseIntParam(
-                searchParams.get(Router.#Library.LimitRule.name),
-                Router.#Library.LimitRule,
-              );
-              const after = RequestChecks.parseCursorParam(searchParams);
-              const query = searchParams.get(Router.#Library.Param.Query);
-              const rawRole = searchParams.get(Router.#Library.Param.Role);
-              const trimmedRole = typeof rawRole === Router.#Logging.TypeNames.String
-                ? rawRole.trim()
-                : Router.#Avatar.EmptyText;
-              const role = trimmedRole.length > Router.#Library.Zero ? trimmedRole : null;
-              Security.sendJson(
-                response,
-                Router.#Library.Status.Ok,
-                this.#store.listCharacterTemplates({ role, limit, after, q: query }),
-              );
-              return;
-            }
-            if (method === Router.#Solo.Method.Post) {
-              const body = await Security.readJsonBody(request);
-              RequestChecks.assertAllowedKeys(
-                body,
-                CharacterTemplate.Settings.AllowedInputKeys,
-                Router.#Library.Label.CharacterTemplate,
-              );
-              const characterTemplate = this.#store.createCharacterTemplate(body);
-              Security.sendJson(response, Router.#Library.Status.Created, { characterTemplate });
-              return;
-            }
-            this.#sendMethodNotAllowed(response);
-            return;
-          }
-
-          if (
-            segments.length === Router.#Library.SegmentCountItem &&
-            segments[Router.#Library.ItemIdIndex].length > Router.#Library.Zero
-          ) {
-            const templateId = segments[Router.#Library.ItemIdIndex];
-            if (method === Router.#Solo.Method.Get) {
-              const characterTemplate = this.#store.getCharacterTemplate(templateId);
-              if (characterTemplate === null) {
-                throw HttpError.create(
-                  Router.#Library.Status.NotFound,
-                  Router.#Library.Messages.characterTemplateNotFound(templateId),
-                );
-              }
-              Security.sendJson(response, Router.#Library.Status.Ok, { characterTemplate });
-              return;
-            }
-            if (method === Router.#Solo.Method.Patch) {
-              const body = await Security.readJsonBody(request);
-              RequestChecks.assertAllowedKeys(
-                body,
-                CharacterTemplate.Settings.AllowedInputKeys,
-                Router.#Library.Label.CharacterTemplate,
-              );
-              const characterTemplate = this.#store.updateCharacterTemplate(templateId, body);
-              if (characterTemplate === null) {
-                throw HttpError.create(
-                  Router.#Library.Status.NotFound,
-                  Router.#Library.Messages.characterTemplateNotFound(templateId),
-                );
-              }
-              Security.sendJson(response, Router.#Library.Status.Ok, { characterTemplate });
-              return;
-            }
-            if (method === Router.#Solo.Method.Delete) {
-              const deleted = this.#store.deleteCharacterTemplate(templateId);
-              if (!deleted) {
-                throw HttpError.create(
-                  Router.#Library.Status.NotFound,
-                  Router.#Library.Messages.characterTemplateNotFound(templateId),
-                );
-              }
-              Security.sendJson(response, Router.#Library.Status.Ok, { deleted: true, id: templateId.trim() });
-              return;
-            }
-            this.#sendMethodNotAllowed(response);
-            return;
-          }
-
-          if (
-            segments.length === Router.#Library.SegmentCountAction &&
-            segments[Router.#Library.ItemIdIndex].length > Router.#Library.Zero &&
-            segments[Router.#Library.ActionSegmentIndex] === Router.#Library.DuplicateSegment
-          ) {
-            if (method !== Router.#Solo.Method.Post) {
-              this.#sendMethodNotAllowed(response);
-              return;
-            }
-            const templateId = segments[Router.#Library.ItemIdIndex];
-            const body = await Security.readJsonBody(request, { allowEmpty: true });
-            RequestChecks.assertAllowedKeys(
-              body,
-              LibraryStore.Settings.DuplicateCharacterOptionsKeys,
-              Router.#Library.Label.CharacterTemplateDuplicate,
-            );
-            const characterTemplate = this.#store.duplicateCharacterTemplate(templateId, body);
-            if (characterTemplate === null) {
-              throw HttpError.create(
-                Router.#Library.Status.NotFound,
-                Router.#Library.Messages.characterTemplateNotFound(templateId),
-              );
-            }
-            Security.sendJson(response, Router.#Library.Status.Created, { characterTemplate });
-            return;
-          }
-
-          if (
-            segments.length === Router.#Library.SegmentCountAction &&
-            segments[Router.#Library.ItemIdIndex].length > Router.#Library.Zero &&
-            segments[Router.#Library.ActionSegmentIndex] === Router.#Avatar.Segment
-          ) {
-            const templateId = segments[Router.#Library.ItemIdIndex];
-            if (method === Router.#Avatar.MethodGet) {
-              const template = this.#store.getCharacterTemplate(templateId);
-              if (template === null) {
-                throw HttpError.create(
-                  Router.#Library.Status.NotFound,
-                  Router.#Library.Messages.characterTemplateNotFound(templateId),
-                );
-              }
-              const avatar = this.#store.getCharacterTemplateAvatar(templateId);
-              if (avatar === null) {
-                throw HttpError.create(
-                  Router.#Library.Status.NotFound,
-                  Router.#Library.Messages.characterTemplateAvatarNotFound(templateId),
-                );
-              }
-              this.#avatarResponder.sendAvatarBlob(request, response, {
-                entityId: template.id,
-                avatar,
-                searchParams,
-              });
-              return;
-            }
-            if (method === Router.#Avatar.MethodPut) {
-              const existingTemplate = this.#store.getCharacterTemplate(templateId);
-              if (existingTemplate === null) {
-                throw HttpError.create(
-                  Router.#Library.Status.NotFound,
-                  Router.#Library.Messages.characterTemplateNotFound(templateId),
-                );
-              }
-              const upload = await this.#avatarResponder.readValidatedAvatarUpload(request);
-              const characterTemplate = this.#store.upsertCharacterTemplateAvatar(templateId, upload);
-              if (characterTemplate === null) {
-                throw HttpError.create(
-                  Router.#Library.Status.NotFound,
-                  Router.#Library.Messages.characterTemplateNotFound(templateId),
-                );
-              }
-              Security.sendJson(response, Router.#Library.Status.Ok, { characterTemplate });
-              return;
-            }
-            if (method === Router.#Avatar.MethodDelete) {
-              const characterTemplate = this.#store.deleteCharacterTemplateAvatar(templateId);
-              if (characterTemplate === null) {
-                throw HttpError.create(
-                  Router.#Library.Status.NotFound,
-                  Router.#Library.Messages.characterTemplateNotFound(templateId),
-                );
-              }
-              Security.sendJson(response, Router.#Library.Status.Ok, { characterTemplate });
-              return;
-            }
-            this.#sendMethodNotAllowed(response);
-            return;
-          }
-
-          if (
-            segments.length === Router.#Library.SegmentCountAvatarGenerate &&
-            segments[Router.#Library.ItemIdIndex].length > Router.#Library.Zero &&
-            segments[Router.#Library.ActionSegmentIndex] === Router.#Avatar.Segment &&
-            segments[Router.#Library.SubActionSegmentIndex] === Router.#Avatar.GenerateSegment
-          ) {
-            if (method !== Router.#Avatar.MethodPost) {
-              this.#sendMethodNotAllowed(response);
-              return;
-            }
-            const templateId = segments[Router.#Library.ItemIdIndex];
-            const template = this.#store.getCharacterTemplate(templateId);
-            if (template === null) {
-              throw HttpError.create(
-                Router.#Library.Status.NotFound,
-                Router.#Library.Messages.characterTemplateNotFound(templateId),
-              );
-            }
-            const generated = await this.#avatarResponder.generateAvatarImage(request, response, {
-              campaignId: null,
-              campaignTitle: null,
-              characterName: template.name,
-            });
-            Security.sendJson(response, Router.#Avatar.StatusOk, generated);
             return;
           }
         }

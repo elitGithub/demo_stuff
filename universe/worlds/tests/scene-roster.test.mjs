@@ -15,6 +15,7 @@ const Fixtures = Object.freeze({
   Four: 4,
   Five: 5,
   Nine: 9,
+  SizeKey: 'size',
   TurnSeq: 31,
   PriorTurnSeq: 12,
   SceneNumber: 4,
@@ -27,6 +28,11 @@ const Fixtures = Object.freeze({
   TightContext: 285,
   NewestFirstContext: 205,
   VeryTightContext: 110,
+  Described: Object.freeze({
+    PlayerText: 'I notice a man with cropped salt-white hair and a split lip, standing by the hearth.',
+    Seen: '\u201cCropped   SALT-white hair\u201d and a \u201csplit LIP\u201d',
+    RefusedSeen: Object.freeze(['cropped salt-white beard', 'ear', '', '...']),
+  }),
   CastIds: Object.freeze({
     Frost: 'char-frost',
     Seraphina: 'char-seraphina',
@@ -294,6 +300,25 @@ function buildBaseRoster(overrides = {}) {
     preState: { presentIds, remoteIds },
     preEncounterNpcs,
     isSolo,
+  });
+}
+
+/**
+ * @param {{plan: object, playerText?: string, pacing?: string}} options
+ * @returns {Readonly<object>}
+ * @throws {TypeError | RangeError}
+ */
+function applyDescribedPlan({ plan, playerText = Fixtures.Described.PlayerText, pacing = SceneRoster.Settings.Pacing.FocusedOne }) {
+  return SceneRoster.applyPlan({
+    preRoster: buildBaseRoster(),
+    plan,
+    playerText,
+    pacing,
+    mode: TurnMode.Normal,
+    playerChar: buildCastCharacters()[Fixtures.Zero],
+    sceneNumber: Fixtures.SceneNumber,
+    turnSeq: Fixtures.TurnSeq,
+    nowIso: Fixtures.NowIso,
   });
 }
 
@@ -878,6 +903,71 @@ describe('SceneRoster.applyPlan arrival guard, player leave invariant, and direc
     assert.equal(unpromptedReturn.nextRemoteIds.includes(Fixtures.CastIds.Dorn), false);
   });
 
+  it('admits an absent cast member on the player\'s own words', () => {
+    const admitted = applyDescribedPlan({
+      plan: { npcReturns: [{ handle: Fixtures.CastSlugs.Dorn, seen: Fixtures.Described.Seen }] },
+    });
+    assert.equal(admitted.hasActionableRosterRejection, false);
+    assert.equal(admitted.nextPresentIds.includes(Fixtures.CastIds.Dorn), true);
+    assert.deepEqual(admitted.describedCastIds, [Fixtures.CastIds.Dorn]);
+
+    const refusals = [
+      ...Fixtures.Described.RefusedSeen.map((seen) => ({
+        plan: { npcReturns: [{ handle: Fixtures.CastSlugs.Dorn, seen }] },
+      })),
+      {
+        plan: { npcReturns: [{ handle: Fixtures.CastSlugs.Dorn, seen: Fixtures.Described.Seen }] },
+        playerText: Fixtures.EmptyText,
+      },
+      { plan: { npcRemotes: [{ handle: Fixtures.CastSlugs.Dorn, seen: Fixtures.Described.Seen }] } },
+      { plan: { npcReturns: [{ handle: Fixtures.CastSlugs.Dorn, seen: Fixtures.One }] } },
+    ];
+    for (const refusal of refusals) {
+      const refused = applyDescribedPlan(refusal);
+      assert.equal(
+        refused.rosterRejections[Fixtures.Zero].reason,
+        SceneRoster.RejectionReason.UnpromptedCastArrival,
+        JSON.stringify(refusal),
+      );
+      assert.equal(refused.nextPresentIds.includes(Fixtures.CastIds.Dorn), false);
+      assert.equal(refused.nextRemoteIds.includes(Fixtures.CastIds.Dorn), false);
+      assert.deepEqual(refused.describedCastIds, []);
+    }
+  });
+
+  it('keeps a described arrival under the pacing cap', () => {
+    for (const pacing of [SceneRoster.Settings.Pacing.FocusedOne, SceneRoster.Settings.Pacing.NarratorOnly]) {
+      const result = applyDescribedPlan({
+        plan: {
+          npcReturns: [{ handle: Fixtures.CastSlugs.Dorn, seen: Fixtures.Described.Seen }],
+          rawDirections: [{ to: Fixtures.CastSlugs.Bram, beatGoal: Fixtures.BeatGoals.BramBeat }],
+        },
+        pacing,
+      });
+      assert.deepEqual(
+        result.responders.map((responder) => responder.characterId),
+        [Fixtures.CastIds.Dorn],
+      );
+      assert.equal(result.responders[Fixtures.Zero].size, TurnSize.Default);
+    }
+  });
+
+  it('says how to admit her in the correction', () => {
+    const preRoster = buildBaseRoster();
+    /**
+     * @param {string} reason
+     * @returns {string}
+     * @throws {TypeError}
+     */
+    const formatFor = (reason) => SceneRoster.formatGateCorrection({
+      preRoster,
+      rosterRejections: [{ reason, target: Fixtures.CastSlugs.Dorn }],
+    });
+    const exception = SceneRoster.Settings.GateCorrection.DescribedCastException;
+    assert.equal(formatFor(SceneRoster.RejectionReason.UnpromptedCastArrival).endsWith(exception), true);
+    assert.equal(formatFor(SceneRoster.RejectionReason.UnknownHandle).includes(exception), false);
+  });
+
   it('allows absent Cast arrival when prompted by mention, OOC nudge, sceneChanged, encounterAccepted, or Encounter mode', () => {
     const preRoster = buildBaseRoster();
     const playerChar = buildCastCharacters()[Fixtures.Zero];
@@ -954,7 +1044,7 @@ describe('SceneRoster.applyPlan arrival guard, player leave invariant, and direc
       ],
     );
     assert.equal(rosterResult.walkOnDirections.length, Fixtures.One);
-    assert.equal(Object.hasOwn(rosterResult.walkOnDirections[Fixtures.Zero], 'size'), false);
+    assert.equal(Object.hasOwn(rosterResult.walkOnDirections[Fixtures.Zero], Fixtures.SizeKey), false);
   });
 
   it('rejects player leave during PlayerInScene and allows it during NarratorDirection cut-away', () => {

@@ -1,6 +1,7 @@
 import { CampaignType } from '../store/enums/CampaignType.mjs';
 import { ProsePov } from '../store/enums/ProsePov.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
+import { TurnSize } from '../store/enums/TurnSize.mjs';
 import { ArgumentCheck } from './ArgumentCheck.mjs';
 import { CampaignLines } from './CampaignLines.mjs';
 import { Clock } from './Clock.mjs';
@@ -93,6 +94,7 @@ export class Narrator {
     ContinueSceneTypeError: 'continueScene must be a boolean.',
     IncludePlayerTypeError: 'includePlayer must be a boolean.',
     NonExplicitRetryTypeError: 'nonExplicitRetry must be a boolean.',
+    IntentNamedTypeError: 'intentNamed must be a boolean.',
     SceneFactsBindingRule: 'Scene facts are binding; a word\'s usual picture never beats what was written.',
     CastHandoffBoundaryRule: 'Cast handoff boundary: Named cast responders follow immediately—describe ONLY the physical environment, world effects, and walk-ons; NEVER narrate named cast members\' facial expressions, emotions, or reactions.',
   });
@@ -162,7 +164,7 @@ export class Narrator {
   }
 
   /**
-   * @param {{campaign: {id?: string, premise?: string, secretPremise?: string, styleNotes?: string, replyLength?: string, prosePov?: string, proseTense?: string, proseSample?: string, contentCeiling?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, playerVoiceText?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, remoteEncountersText?: string, storyState?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, sceneAnchor?: string, clockLine?: string, direction?: string, forcedRelation?: string, hasSceneFacts?: boolean, hasCastResponders?: boolean, continueScene?: boolean, includePlayer?: boolean, nonExplicitRetry?: boolean, flashbackFrame?: {mode: string, povName: string, eraLabel?: string, location: string} | null, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], castNames?: readonly string[], stageCastNames?: readonly string[]}} [options]
+   * @param {{campaign: {id?: string, premise?: string, secretPremise?: string, styleNotes?: string, replyLength?: string, prosePov?: string, proseTense?: string, proseSample?: string, contentCeiling?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, playerVoiceText?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, remoteEncountersText?: string, storyState?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, sceneAnchor?: string, clockLine?: string, direction?: string, forcedRelation?: string, hasSceneFacts?: boolean, hasCastResponders?: boolean, continueScene?: boolean, includePlayer?: boolean, nonExplicitRetry?: boolean, flashbackFrame?: {mode: string, povName: string, eraLabel?: string, location: string} | null, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], castNames?: readonly string[], stageCastNames?: readonly string[], turnSize?: string, intentNamed?: boolean}} [options]
    * @returns {readonly Readonly<{role: string, content: string}>[]}
    * @throws {TypeError | RangeError}
    */
@@ -201,6 +203,8 @@ export class Narrator {
       overruleLines = TagBlock.Settings.NoLines,
       castNames = settings.EmptyCastNames,
       stageCastNames,
+      turnSize = TurnSize.Default,
+      intentNamed,
     } = options;
 
     if (typeof hasSceneFacts !== settings.BooleanType) {
@@ -218,6 +222,10 @@ export class Narrator {
     if (typeof nonExplicitRetry !== settings.BooleanType) {
       throw new TypeError(settings.NonExplicitRetryTypeError);
     }
+    if (intentNamed !== undefined && typeof intentNamed !== settings.BooleanType) {
+      throw new TypeError(settings.IntentNamedTypeError);
+    }
+    TurnSize.label(turnSize);
     const flashbackFrameBlock = FlashbackFrame.formatBlock(flashbackFrame);
 
     if (campaign === null || typeof campaign !== 'object' || Array.isArray(campaign)) {
@@ -329,18 +337,18 @@ export class Narrator {
       : '2. Cast boundary: Never decide a named cast member\'s choices, dialogue, or private thoughts.';
     const rulesLines = isSolo
       ? [
-          `1. Role, "Yes, and" & room to play: You bring the world, active NPCs, and walk-ons to life while the player controls ${playerRef}. Embrace "yes, and"—accept what the player just introduced and feel free to expand the moment by 1–2 beats with lively NPC dialogue, physical movement, grounded props, and fresh hooks.`,
+          `1. Role & "Yes, and": You bring the world, active NPCs, and walk-ons to life while the player controls ${playerRef}. Embrace "yes, and"—accept what the player just introduced and take it forward. How far is set by this turn's size in [Stage note]: only a turn of size scene has room to expand with extra beats, props, and fresh hooks.`,
           `2. ${playerOwnershipRule}`,
-          `3. Prose style & richness: Write continuous ${narratorRuleVoice} book prose with double-quoted ("...") dialogue woven naturally into action (for example, ${soloDialogueExample}). Never prefix lines with Name: speaker labels and never wrap narration or actions in *asterisks*. Aim for ${soloRuleParagraphTarget} mixing dialogue, physical action, and sensory texture before pausing at a clear opening for ${playerShort}.${secondPersonHint}`,
+          `3. Prose style & size: Write continuous ${narratorRuleVoice} book prose with double-quoted ("...") dialogue woven naturally into action (for example, ${soloDialogueExample}). Never prefix lines with Name: speaker labels and never wrap narration or actions in *asterisks*. ${ProseGuidance.ceilingSentence(ProseGuidance.Settings.CeilingSubject.Reply, soloRuleParagraphTarget)}${secondPersonHint}`,
           `4. Continuity & canon: Treat <glossary>, <scene_state>, and <active_encounters> as binding canon; never alter an active NPC's locked species, gender, age, appearance, or core manner, wants, and limit unless the player overrides them. Follow player-established facts, ${SpeakerLabel.PlayerNarratorName}: lines, walk-on lines, and OOC notes without contradiction. Never repeat or summarize what the player just wrote—pick up immediately with what happens next.`,
-          '5. Stage note: Treat [Stage note] as loose creative intent for this turn, never prose to echo or a script that limits your details.',
+          '5. Stage note: The Intent in [Stage note] says what happens this turn and where to stop; the wording, gestures, and details are yours. Never echo it as prose.',
         ]
       : [
-          `1. Role, "Yes, and" & walk-ons: Embrace "yes, and"—accept what the player just introduced and ground the room with vivid sensory texture, expanding the beat with grounded props and movement. Voice walk-on or non-cast NPCs when they are already in the scene (listed in <active_encounters>), called or introduced by the player, or entering in [Stage note]—never invent uninvited visitors in a private or empty room. Drive active walk-on NPCs in <active_encounters> from their manner and wants within their limit while never voicing or using @Name: for named cast members. When a walk-on or unnamed NPC acts or speaks in a distinct beat (including recurring walk-ons like an innkeeper or slaver), start a new line with @Name: (such as @Slaver: or @Barkeep:) so both their action and double-quoted ("...") dialogue stay in their beat, woven in ${narratorRuleVoice} book prose; start a new line with @: to return to scene narration.`,
+          `1. Role, "Yes, and" & walk-ons: Embrace "yes, and"—accept what the player just introduced and ground the room in sensory texture as far as this turn's size in [Stage note] allows. Voice walk-on or non-cast NPCs when they are already in the scene (listed in <active_encounters>), called or introduced by the player, or entering in [Stage note]—never invent uninvited visitors in a private or empty room. Drive active walk-on NPCs in <active_encounters> from their manner and wants within their limit while never voicing or using @Name: for named cast members. When a walk-on or unnamed NPC acts or speaks in a distinct beat (including recurring walk-ons like an innkeeper or slaver), start a new line with @Name: (such as @Slaver: or @Barkeep:) so both their action and double-quoted ("...") dialogue stay in their beat, woven in ${narratorRuleVoice} book prose; start a new line with @: to return to scene narration.`,
           ensembleCastBoundaryRule,
           `3. ${playerOwnershipRule}`,
-          `4. Canon & stage note: Treat <glossary>, <story_state>, <active_encounters>, and any ${SpeakerLabel.PlayerNarratorName}: lines as binding canon; never alter an active walk-on's locked species, gender, age, appearance, or core manner/limit unless the player overrides them. Treat [Stage note] as loose creative intent for this turn, not prose to echo.`,
-          `5. Prose style & richness: Write ${ensembleRuleParagraphTarget} of continuous ${narratorRuleVoice} book prose with double-quoted ("...") dialogue (no Name: speaker prefixes inside prose and no *asterisk* stage-direction blocks; use @Name: / @: on its own line only to switch between scene narration and walk-on beats).${secondPersonHint}`,
+          `4. Canon & stage note: Treat <glossary>, <story_state>, <active_encounters>, and any ${SpeakerLabel.PlayerNarratorName}: lines as binding canon; never alter an active walk-on's locked species, gender, age, appearance, or core manner/limit unless the player overrides them. The Intent in [Stage note] says what happens this turn and where to stop; never echo it as prose. Never repeat or summarize what the player just wrote.`,
+          `5. Prose style & size: Write continuous ${narratorRuleVoice} book prose with double-quoted ("...") dialogue (no Name: speaker prefixes inside prose and no *asterisk* stage-direction blocks; use @Name: / @: on its own line only to switch between scene narration and walk-on beats). ${ProseGuidance.ceilingSentence(ProseGuidance.Settings.CeilingSubject.Part, ensembleRuleParagraphTarget)}${secondPersonHint}`,
         ];
     if (trimmedForcedRelation.length > settings.Zero) {
       rulesLines.push(
@@ -432,26 +440,17 @@ export class Narrator {
     const stageParagraphTarget = isSolo
       ? ProseGuidance.soloStageParagraphTarget(prose.replyLength)
       : ProseGuidance.ensembleNarratorStageParagraphTarget(prose.replyLength, hasCastResponders);
-    const ensembleStageProseClause = `with ${stageParagraphTarget} of ${narratorStageVoice} prose total (room texture plus any walk-on beats in the scene)`;
-    if (continueScene && includePlayer) {
-      stageLines.push(
-        isSolo
-          ? `Continue the scene naturally from the previous beat with ${stageParagraphTarget} of ${narratorStageVoice} prose, lively NPC dialogue, and grounded world follow-through. Weave in a brief, natural in-character reaction or short response (1–2 sentences) from ${playerShort} grounded in their voice, then pause at an opening for ${playerShort}.`
-          : `Continue the scene naturally from the previous beat ${ensembleStageProseClause}. Weave in a brief, natural in-character reaction or short response (1–2 sentences) from ${playerShort} grounded in their voice, leaving named cast replies and ${playerShort}'s next move open.`,
-      );
-    } else if (continueScene) {
-      stageLines.push(
-        isSolo
-          ? `Continue the scene naturally from the previous beat with ${stageParagraphTarget} of ${narratorStageVoice} prose, lively NPC dialogue, and grounded world follow-through. Do not speak, act, or decide for ${playerShort}; pause at an opening for ${playerShort}.`
-          : `Continue the scene naturally from the previous beat ${ensembleStageProseClause}. Do not speak, act, or decide for ${playerShort}; leave named cast replies and ${playerShort}'s next move open.`,
-      );
-    } else {
-      stageLines.push(
-        isSolo
-          ? `Yes, and: build directly on ${playerShort}'s latest move with ${stageParagraphTarget} of ${narratorStageVoice} prose, lively NPC dialogue, and grounded world follow-through, then pause at an opening for ${playerShort}.`
-          : `Yes, and: build on ${playerShort}'s latest move ${ensembleStageProseClause}, leaving named cast replies and ${playerShort}'s next move open.`,
-      );
-    }
+    stageLines.push(ProseGuidance.narratorSizeLine({
+      size: turnSize,
+      isSolo,
+      continueScene,
+      includePlayer,
+      hasIntent: intentNamed === undefined ? trimmedDirection.length > settings.Zero : intentNamed,
+      hasCastResponders,
+      voice: narratorStageVoice,
+      target: stageParagraphTarget,
+      playerShort,
+    }));
     const stageNoteBlock = [settings.StageNoteOpen, ...stageLines, settings.StageNoteClose].join(settings.LineSeparator);
     const rawFinalUser = trimmedThisTurn.length > settings.Zero
       ? `${stageNoteBlock}${settings.SectionSeparator}${trimmedThisTurn}`
@@ -485,7 +484,7 @@ export class Narrator {
   }
 
   /**
-   * @param {{campaign: {id: string, premise?: string, secretPremise?: string, styleNotes?: string, replyLength?: string, prosePov?: string, proseTense?: string, proseSample?: string, contentCeiling?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, playerVoiceText?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, remoteEncountersText?: string, storyState?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, sceneAnchor?: string, clockLine?: string, direction?: string, forcedRelation?: string, hasSceneFacts?: boolean, hasCastResponders?: boolean, continueScene?: boolean, includePlayer?: boolean, nonExplicitRetry?: boolean, flashbackFrame?: {mode: string, povName: string, eraLabel?: string, location: string} | null, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], castNames?: readonly string[], stageCastNames?: readonly string[], model: string, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null, refused?: boolean, refusal?: string | null, finishReason?: string | null}>}, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
+   * @param {{campaign: {id: string, premise?: string, secretPremise?: string, styleNotes?: string, replyLength?: string, prosePov?: string, proseTense?: string, proseSample?: string, contentCeiling?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, playerVoiceText?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, remoteEncountersText?: string, storyState?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, sceneAnchor?: string, clockLine?: string, direction?: string, forcedRelation?: string, hasSceneFacts?: boolean, hasCastResponders?: boolean, continueScene?: boolean, includePlayer?: boolean, nonExplicitRetry?: boolean, flashbackFrame?: {mode: string, povName: string, eraLabel?: string, location: string} | null, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], castNames?: readonly string[], stageCastNames?: readonly string[], turnSize?: string, intentNamed?: boolean, model: string, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null, refused?: boolean, refusal?: string | null, finishReason?: string | null}>}, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
    * @returns {Promise<Readonly<{narration: string, truncated: boolean, spendId: string | null, refused: boolean, refusal: string | null, finishReason: string | null, raw: string}>>}
    * @throws {TypeError | RangeError | Error}
    */
@@ -524,6 +523,8 @@ export class Narrator {
       overruleLines = TagBlock.Settings.NoLines,
       castNames = settings.EmptyCastNames,
       stageCastNames,
+      turnSize = TurnSize.Default,
+      intentNamed,
       model,
       temperature = null,
       minP = null,
@@ -570,6 +571,8 @@ export class Narrator {
       overruleLines,
       castNames,
       stageCastNames,
+      turnSize,
+      intentNamed,
     });
 
     const {

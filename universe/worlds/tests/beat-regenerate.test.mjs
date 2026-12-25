@@ -34,6 +34,7 @@ import { SpeakerType } from '../src/store/enums/SpeakerType.mjs';
 import { SpendStage } from '../src/store/enums/SpendStage.mjs';
 import { TurnMode } from '../src/store/enums/TurnMode.mjs';
 import { TurnRole } from '../src/store/enums/TurnRole.mjs';
+import { TurnSize } from '../src/store/enums/TurnSize.mjs';
 import { WorldStateVisibility } from '../src/store/enums/WorldStateVisibility.mjs';
 import { createFakeModelCatalog } from './support/createFakeModelCatalog.mjs';
 
@@ -147,6 +148,27 @@ const SUITE = Object.freeze({
 });
 
 const tempDirs = [];
+
+const EmptyCompletion = Object.freeze({
+  text: SUITE.EmptyText,
+  truncated: false,
+  spendId: null,
+  refused: false,
+  refusal: null,
+  finishReason: SUITE.FinishStop,
+});
+
+/**
+ * @param {SqliteStore} store
+ * @param {{complete: (request?: object) => Promise<object>, stream: (request?: object) => Promise<object>}} client
+ * @returns {TurnEngine}
+ * @throws {Error}
+ */
+function buildScribedEngine(store, client) {
+  const catalog = createFakeModelCatalog().catalog;
+  const scribeService = new ScribeService({ store, client, modelCatalog: catalog });
+  return new TurnEngine({ store, client, scribeService, modelCatalog: catalog });
+}
 
 after(() => {
   for (const dirPath of tempDirs) {
@@ -284,6 +306,10 @@ function seedMultiBeatLatestTurn(store, fixture, options = {}) {
     sceneNumber = SUITE.One,
     flashback = null,
     secondTarynBeat = false,
+    narratorSize,
+    mindSize,
+    responderSize,
+    omitMindDirection = false,
   } = options;
   const participantIds = [fixture.player.id, fixture.taryn.id, fixture.lysandra.id, fixture.morwen.id];
   const preState = {
@@ -339,10 +365,15 @@ function seedMultiBeatLatestTurn(store, fixture, options = {}) {
     mindPacket: {
       thoughts: SUITE.GoalOne,
       next: SUITE.NoneToken,
-      direction: {
-        reacting: SUITE.ReactingRowan,
-        beatGoal: SUITE.GoalOne,
-      },
+      ...(omitMindDirection
+        ? {}
+        : {
+            direction: {
+              reacting: SUITE.ReactingRowan,
+              beatGoal: SUITE.GoalOne,
+              ...(mindSize === undefined ? {} : { size: mindSize }),
+            },
+          }),
     },
   });
   assistantBeats.push({
@@ -429,6 +460,7 @@ function seedMultiBeatLatestTurn(store, fixture, options = {}) {
             name: fixture.taryn.name,
             reacting: SUITE.ReactingRowan,
             beatGoal: SUITE.GoalOne,
+            ...(responderSize === undefined ? {} : { size: responderSize }),
           },
           {
             characterId: fixture.lysandra.id,
@@ -450,6 +482,7 @@ function seedMultiBeatLatestTurn(store, fixture, options = {}) {
             : []),
         ],
         walkOnDirections: [],
+        ...(narratorSize === undefined ? {} : { narratorSize }),
       },
       truncated: false,
     },
@@ -1077,9 +1110,7 @@ describe('TurnEngine.regenerateBeat', () => {
         };
       },
     };
-    const catalog = createFakeModelCatalog().catalog;
-    const scribeService = new ScribeService({ store, client, modelCatalog: catalog });
-    const turnEngine = new TurnEngine({ store, client, scribeService, modelCatalog: catalog });
+    const turnEngine = buildScribedEngine(store, client);
 
     const updated = await turnEngine.regenerateBeat({
       campaignId: campaign.id,
@@ -1128,9 +1159,7 @@ describe('TurnEngine.regenerateBeat', () => {
         };
       },
     };
-    const catalog = createFakeModelCatalog().catalog;
-    const scribeService = new ScribeService({ store, client, modelCatalog: catalog });
-    const turnEngine = new TurnEngine({ store, client, scribeService, modelCatalog: catalog });
+    const turnEngine = buildScribedEngine(store, client);
 
     const result = await turnEngine.regenerateBeat({
       campaignId: campaign.id,
@@ -1362,7 +1391,7 @@ describe('TurnEngine.regenerateBeat', () => {
         if (failScribeComplete) {
           throw new Error(SUITE.ScribeFailureMessage);
         }
-        return { text: SUITE.EmptyText, truncated: false, spendId: null, refused: false, refusal: null, finishReason: SUITE.FinishStop };
+        return EmptyCompletion;
       },
       /**
        * @param {object} request
@@ -1383,9 +1412,7 @@ describe('TurnEngine.regenerateBeat', () => {
         };
       },
     };
-    const catalog = createFakeModelCatalog().catalog;
-    const scribeService = new ScribeService({ store, client, modelCatalog: catalog });
-    const turnEngine = new TurnEngine({ store, client, scribeService, modelCatalog: catalog });
+    const turnEngine = buildScribedEngine(store, client);
 
     const recovered = await turnEngine.regenerateBeat({
       campaignId: campaign.id,
@@ -1462,18 +1489,16 @@ describe('TurnEngine.regenerateBeat', () => {
        * @returns {Promise<object>}
        */
       async complete() {
-        return { text: SUITE.EmptyText, truncated: false, spendId: null, refused: false, refusal: null, finishReason: SUITE.FinishStop };
+        return EmptyCompletion;
       },
       /**
        * @returns {Promise<object>}
        */
       async stream() {
-        return { text: SUITE.EmptyText, truncated: false, spendId: null, refused: false, refusal: null, finishReason: SUITE.FinishStop };
+        return EmptyCompletion;
       },
     };
-    const catalog = createFakeModelCatalog().catalog;
-    const scribeService = new ScribeService({ store, client, modelCatalog: catalog });
-    const turnEngine = new TurnEngine({ store, client, scribeService, modelCatalog: catalog });
+    const turnEngine = buildScribedEngine(store, client);
 
     await assert.rejects(
       () => turnEngine.regenerateBeat(SUITE.NonPlainArray),
@@ -1654,7 +1679,7 @@ describe('TurnEngine.regenerateBeat', () => {
        * @returns {Promise<object>}
        */
       async complete() {
-        return { text: SUITE.EmptyText, truncated: false, spendId: null, refused: false, refusal: null, finishReason: SUITE.FinishStop };
+        return EmptyCompletion;
       },
       /**
        * @param {object} request
@@ -1670,9 +1695,7 @@ describe('TurnEngine.regenerateBeat', () => {
         return { text: xmlReply, truncated: false, spendId: null, refused: false, refusal: null, finishReason: SUITE.FinishStop };
       },
     };
-    const catalog = createFakeModelCatalog().catalog;
-    const scribeService = new ScribeService({ store, client, modelCatalog: catalog });
-    const turnEngine = new TurnEngine({ store, client, scribeService, modelCatalog: catalog });
+    const turnEngine = buildScribedEngine(store, client);
 
     const targetBeat = committed.assistantTurn.beats[SUITE.Zero];
     const outcome = await turnEngine.regenerateBeat({
@@ -1701,7 +1724,78 @@ describe('TurnEngine.regenerateBeat', () => {
       beatGoal: regenSuite.BeatGoal,
       refs: [facet.code, milestone.code],
       focus: regenSuite.Focus,
+      size: TurnSize.Default,
     });
     assert.equal(Object.hasOwn(updatedBeat.mindPacket.direction, regenSuite.ResolvedRefLinesKey), false);
+  });
+
+  it('writes one beat again at its stored size', async () => {
+    const sizeSuite = Object.freeze({
+      SizeLinePrefix: 'Turn size — ',
+      NarratorText: 'Thunder shakes the rafters.',
+      NarratorBeatIndex: 0,
+      CastBeatIndex: 1,
+    });
+    const sizeCases = [
+      {
+        beatIndex: sizeSuite.NarratorBeatIndex,
+        seed: { narratorSize: TurnSize.Answer },
+        expectedSize: TurnSize.Answer,
+      },
+      { beatIndex: sizeSuite.NarratorBeatIndex, seed: {}, expectedSize: TurnSize.Beat },
+      {
+        beatIndex: sizeSuite.CastBeatIndex,
+        seed: { mindSize: TurnSize.Scene, responderSize: TurnSize.Answer },
+        expectedSize: TurnSize.Scene,
+      },
+      {
+        beatIndex: sizeSuite.CastBeatIndex,
+        seed: { omitMindDirection: true, responderSize: TurnSize.Answer },
+        expectedSize: TurnSize.Answer,
+      },
+      { beatIndex: sizeSuite.CastBeatIndex, seed: {}, expectedSize: TurnSize.Beat },
+    ];
+
+    for (const sizeCase of sizeCases) {
+      const fixture = createEnsembleStoreFixture();
+      const { store, campaign } = fixture;
+      try {
+        const { assistantTurn } = seedMultiBeatLatestTurn(store, fixture, sizeCase.seed);
+        const capturedStreamCalls = [];
+        const replyText = sizeCase.beatIndex === sizeSuite.NarratorBeatIndex
+          ? sizeSuite.NarratorText
+          : buildBrainXml(SUITE.GoalOne, SUITE.TarynReplyUpdated);
+        const client = {
+          /**
+           * @returns {Promise<object>}
+           */
+          async complete() {
+            return EmptyCompletion;
+          },
+          /**
+           * @param {object} request
+           * @returns {Promise<object>}
+           */
+          async stream(request) {
+            capturedStreamCalls.push(request);
+            return { text: replyText, truncated: false, spendId: null, refused: false, refusal: null, finishReason: SUITE.FinishStop };
+          },
+        };
+        const turnEngine = buildScribedEngine(store, client);
+
+        await turnEngine.regenerateBeat({
+          campaignId: campaign.id,
+          beatId: assistantTurn.beats[sizeCase.beatIndex].id,
+        });
+
+        const messages = capturedStreamCalls[SUITE.Zero].messages;
+        const sizeLine = messages[messages.length - SUITE.One].content
+          .split(SUITE.LineSeparator)
+          .find((line) => line.startsWith(sizeSuite.SizeLinePrefix));
+        assert.equal(sizeLine.startsWith(`${sizeSuite.SizeLinePrefix}${sizeCase.expectedSize}: `), true);
+      } finally {
+        store.close();
+      }
+    }
   });
 });

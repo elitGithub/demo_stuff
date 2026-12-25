@@ -3965,6 +3965,47 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
     }
   });
 
+  it('shows the Reply Length help line under the control', () => {
+    const hintSuite = Object.freeze({
+      Zero: 0,
+      One: 1,
+      SelectReplyLength: '#builder-scenario-reply-length',
+      HintSelector: '.field-hint',
+      HintText: 'The most a turn may run. The Director decides each turn how much the moment needs.',
+      DivTag: 'div',
+    });
+
+    const env = createFakeDom();
+    const container = env.documentRef.createElement(hintSuite.DivTag);
+    env.documentRef.body.append(container);
+    const draft = BuilderDraftState.createEmptyDraft();
+    const scenarioSection = new BuilderScenarioSection({
+      documentRef: env.documentRef,
+      api: { generateScenario: async () => ({}) },
+      getCatalog: () => null,
+      onDraftMutated: () => {},
+      onRerender: () => {},
+      onAlert: () => {},
+      isOpenCheck: () => true,
+    });
+
+    try {
+      for (let renderPass = hintSuite.Zero; renderPass <= hintSuite.One; renderPass += hintSuite.One) {
+        scenarioSection.render(container, draft);
+        const replyLengthSelect = container.querySelector(hintSuite.SelectReplyLength);
+        const fieldChildren = replyLengthSelect.parentNode.children;
+        const shownHints = container
+          .querySelectorAll(hintSuite.HintSelector)
+          .filter((hint) => hint.textContent === hintSuite.HintText);
+        assert.equal(shownHints.length, hintSuite.One);
+        assert.equal(shownHints[hintSuite.Zero].parentNode, replyLengthSelect.parentNode);
+        assert.equal(fieldChildren.indexOf(shownHints[hintSuite.Zero]) > fieldChildren.indexOf(replyLengthSelect), true);
+      }
+    } finally {
+      scenarioSection.destroy();
+    }
+  });
+
   it('Task 2: BuilderCharactersSection preserves presetRelationships across AI generate, Library load, and Save-to-Library', async () => {
     const suite = Object.freeze({
       Zero: 0,

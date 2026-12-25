@@ -44,6 +44,12 @@ const REQUEST_CHECKS_SUITE = Object.freeze({
   EmptyCursorQuery: 'after=',
   EmptyCursorMessage: 'after cursor must not be empty.',
   NotFoundMessage: 'Not found.',
+  EmptyListQuery: Object.freeze({ limit: 25, after: null, q: null }),
+  FullListQueryText: 'limit=7&after=abc&q=%20Amber%20',
+  FullListQuery: Object.freeze({ limit: 7, after: 'abc', q: ' Amber ' }),
+  BadLimitQuery: 'limit=0',
+  BadLimitAndCursorQuery: 'limit=0&after=',
+  ListLimitMessage: 'limit must be an integer between 1 and 50.',
   FoundValues: Object.freeze([undefined, 0, '', false]),
   CharacterName: 'Vessa',
   FiledFactsCard: Object.freeze({ filedFactIds: Object.freeze({}) }),
@@ -165,6 +171,34 @@ describe('RequestChecks.parseCursorParam', () => {
       suite.BadRequest,
       suite.EmptyCursorMessage,
     );
+  });
+});
+
+describe('RequestChecks.parseListQuery', () => {
+  it('returns the defaults with no parameters and reads each value', () => {
+    const suite = REQUEST_CHECKS_SUITE;
+
+    assert.deepEqual(RequestChecks.parseListQuery(new URLSearchParams()), suite.EmptyListQuery);
+    assert.deepEqual(
+      RequestChecks.parseListQuery(new URLSearchParams(suite.FullListQueryText)),
+      suite.FullListQuery,
+    );
+  });
+
+  it('rejects a bad limit and an empty cursor, the limit first', () => {
+    const suite = REQUEST_CHECKS_SUITE;
+    const rejected = [
+      [suite.BadLimitQuery, suite.ListLimitMessage],
+      [suite.EmptyCursorQuery, suite.EmptyCursorMessage],
+      [suite.BadLimitAndCursorQuery, suite.ListLimitMessage],
+    ];
+    for (const [query, message] of rejected) {
+      assertHttpThrow(
+        () => RequestChecks.parseListQuery(new URLSearchParams(query)),
+        suite.BadRequest,
+        message,
+      );
+    }
   });
 });
 

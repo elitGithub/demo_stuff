@@ -36,6 +36,7 @@ import { SpendStage } from '../store/enums/SpendStage.mjs';
 import { TimeOfDay } from '../store/enums/TimeOfDay.mjs';
 import { TurnMode } from '../store/enums/TurnMode.mjs';
 import { TurnRole } from '../store/enums/TurnRole.mjs';
+import { TurnSize } from '../store/enums/TurnSize.mjs';
 import { CampaignKnowledgeDomains } from './CampaignKnowledgeDomains.mjs';
 import { CampaignTypeProfile } from './CampaignTypeProfile.mjs';
 import { CampaignHookRoster } from './CampaignHookRoster.mjs';
@@ -111,7 +112,6 @@ export class TurnEngine {
       ProseDegenerateRetry: 'prose.degenerate_retry',
     }),
     DefaultArrivalDirection: 'Describe the arrival.',
-    DefaultSceneDirection: 'Describe the scene.',
     EnsembleQuietRoomNote: 'No walk-on NPCs are present; keep the scene to atmosphere and surroundings unless the player explicitly calls or introduces someone.',
     RegenerableKind: Object.freeze({
       Pair: 'pair',
@@ -1057,11 +1057,15 @@ export class TurnEngine {
       const autoJoinedCastSet = new Set(autoJoinedCastIds);
       const nextParticipantSet = new Set([...nextState.presentIds, ...nextState.remoteIds]);
       const sceneChanged = directorPlan?.sceneChanged === true;
+      const describedCastSet = new Set(
+        Array.isArray(directorPlan?.describedCastIds) ? directorPlan.describedCastIds : engineSettings.EmptyCastIds,
+      );
       const arrivingNonPlayerSet = this.#computeArrivingNonPlayerSet({
         preParticipantSet,
         nextParticipantSet,
         sceneChanged,
         autoJoinedCastSet,
+        describedCastSet,
         excludePlayerId: playerChar !== null ? playerChar.id : null,
       });
 
@@ -1198,6 +1202,7 @@ export class TurnEngine {
             brainDirection = Object.freeze({
               reacting: fallbackReacting,
               beatGoal: engineSettings.EmptyText,
+              size: TurnSize.Default,
               refs: engineSettings.EmptyDirectionRefs,
               focus: engineSettings.EmptyText,
             });
@@ -1344,7 +1349,13 @@ export class TurnEngine {
           const encounterBrief = typeof directorPlan?.encounterBrief === engineSettings.StringType
             ? directorPlan.encounterBrief
             : engineSettings.EmptyText;
-          const narratorDirection = this.#buildNarratorDirection({
+          const {
+            direction: narratorDirection,
+            size: narratorSize,
+            named: intentNamed,
+          } = this.#buildNarratorDirection({
+            narratorSize: directorPlan?.narratorSize,
+            sceneChanged,
             profile,
             mode: assistantTurn.mode,
             narratorDirective,
@@ -1386,6 +1397,8 @@ export class TurnEngine {
             narratorDirective,
             encounterBrief,
             narratorDirection,
+            narratorSize,
+            intentNamed,
             playerVoiceText,
             styleText: sceneContext.styleText,
             sceneAnchor: sceneContext.sceneAnchor,
@@ -2609,8 +2622,8 @@ export class TurnEngine {
   }
 
   /**
-   * @param {{reacting?: unknown, beatGoal?: unknown, refs?: unknown, focus?: unknown}} rawDirection
-   * @returns {Readonly<{reacting: string, beatGoal: string, refs: readonly string[], focus: string}>}
+   * @param {{reacting?: unknown, beatGoal?: unknown, size?: unknown, refs?: unknown, focus?: unknown}} rawDirection
+   * @returns {Readonly<{reacting: string, beatGoal: string, size: string, refs: readonly string[], focus: string}>}
    * @throws {TypeError}
    */
   static #normalizeBrainDirection(rawDirection) {
@@ -2626,6 +2639,7 @@ export class TurnEngine {
       beatGoal: typeof rawDirection.beatGoal === engineSettings.StringType
         ? rawDirection.beatGoal
         : engineSettings.EmptyText,
+      size: TurnSize.resolve(rawDirection.size),
       refs,
       focus: WorldStateSlice.normalizeDirectionFocus(rawDirection.focus),
     });
@@ -3238,6 +3252,7 @@ export class TurnEngine {
         nextRemoteIds: preRoster.remoteCastIds,
         nextEncounterNpcs: preRoster.encounterNpcs,
         arrivedCastIds: engineSettings.EmptyCastIds,
+        describedCastIds: engineSettings.EmptyCastIds,
         remoteConnectedCastIds: engineSettings.EmptyCastIds,
         leftCastIds: engineSettings.EmptyCastIds,
         arrivedEncounterNpcs: engineSettings.EmptyEncounterNpcs,
@@ -3326,7 +3341,7 @@ export class TurnEngine {
 
     const encounterArrived =
       plan.encounterAccepted ||
-      rosterResult.arrivedCastIds.some((characterId) => characterId !== campaign.playerCharacterId) ||
+      this.#hasCastArrival(rosterResult, campaign.playerCharacterId) ||
       rosterResult.arrivedEncounterNpcs.length > engineSettings.Zero ||
       startedHooks.length > engineSettings.Zero;
     const autoAdvanceClock = campaign.autoAdvanceClock ?? (campaign.timeRollOdds > engineSettings.Zero);
@@ -3385,6 +3400,17 @@ export class TurnEngine {
   }
 
   /**
+   * @param {{arrivedCastIds: ReadonlyArray<string>, describedCastIds: ReadonlyArray<string>}} rosterResult
+   * @param {string | null} playerCharacterId
+   * @returns {boolean}
+   */
+  #hasCastArrival(rosterResult, playerCharacterId) {
+    return rosterResult.arrivedCastIds.some(
+      (characterId) => characterId !== playerCharacterId && !rosterResult.describedCastIds.includes(characterId),
+    );
+  }
+
+  /**
    * @param {{mode: string, povName: string, eraLabel: string} | null} activeFlashback
    * @param {string} location
    * @returns {Readonly<{mode: string, povName: string, eraLabel: string, location: string}> | null}
@@ -3427,7 +3453,7 @@ export class TurnEngine {
   }
 
   /**
-   * @param {{preParticipantSet: ReadonlySet<string>, nextParticipantSet: ReadonlySet<string>, sceneChanged: boolean, autoJoinedCastSet: ReadonlySet<string>, [excludePlayerId]: string | null}} options
+   * @param {{preParticipantSet: ReadonlySet<string>, nextParticipantSet: ReadonlySet<string>, sceneChanged: boolean, autoJoinedCastSet: ReadonlySet<string>, describedCastSet: ReadonlySet<string>, [excludePlayerId]: string | null}} options
    * @returns {Set<string>}
    */
   #computeArrivingNonPlayerSet({
@@ -3435,6 +3461,7 @@ export class TurnEngine {
     nextParticipantSet,
     sceneChanged,
     autoJoinedCastSet,
+    describedCastSet,
     excludePlayerId = null,
   }) {
     if (sceneChanged) {
@@ -3445,6 +3472,7 @@ export class TurnEngine {
         return (
           !preParticipantSet.has(characterId) &&
           !autoJoinedCastSet.has(characterId) &&
+          !describedCastSet.has(characterId) &&
           characterId !== excludePlayerId
         );
       }),
@@ -3557,10 +3585,13 @@ export class TurnEngine {
   }
 
   /**
-   * @param {{profile: Readonly<{usesSoloEncounterSlots: boolean, usesEncounterNpcs: boolean}>, mode: string, narratorDirective: string, arrivingNonPlayerSet: ReadonlySet<string>, nonArchivedById: ReadonlyMap<string, object>, encounterAccepted: boolean, encounterBrief: string, arrivedEncounterNpcs: ReadonlyArray<object>, remoteConnectedEncounterNpcs: ReadonlyArray<object>, leftEncounterNpcs: ReadonlyArray<object>, walkOnDirections: ReadonlyArray<{name: string, handle: string, beatGoal: string}>, nextEncounterNpcs: ReadonlyArray<object>, nextState: object, normalizedOocNudge: string | null}} options
-   * @returns {string}
+   * @param {{narratorSize?: string, sceneChanged: boolean, profile: Readonly<{usesSoloEncounterSlots: boolean, usesEncounterNpcs: boolean}>, mode: string, narratorDirective: string, arrivingNonPlayerSet: ReadonlySet<string>, nonArchivedById: ReadonlyMap<string, object>, encounterAccepted: boolean, encounterBrief: string, arrivedEncounterNpcs: ReadonlyArray<object>, remoteConnectedEncounterNpcs: ReadonlyArray<object>, leftEncounterNpcs: ReadonlyArray<object>, walkOnDirections: ReadonlyArray<{name: string, handle: string, beatGoal: string}>, nextEncounterNpcs: ReadonlyArray<object>, nextState: object, normalizedOocNudge: string | null}} options
+   * @returns {Readonly<{direction: string, size: string, named: boolean}>}
+   * @throws {TypeError}
    */
   #buildNarratorDirection({
+    narratorSize,
+    sceneChanged,
     profile,
     mode,
     narratorDirective,
@@ -3592,20 +3623,22 @@ export class TurnEngine {
       mode === TurnMode.Encounter &&
       encounterBrief.length > engineSettings.Zero;
     const directionParts = [];
+    let addsWorldEvent = false;
     if (narratorDirective.length > engineSettings.Zero) {
       directionParts.push(narratorDirective);
     } else if (arrivingNonPlayerSet.size > engineSettings.Zero) {
+      addsWorldEvent = true;
       directionParts.push(
         arrivingNames.length > engineSettings.Zero
           ? `Describe the arrival of ${arrivingNames.join(engineSettings.CommaSpace)}.`
           : engineSettings.DefaultArrivalDirection,
       );
     } else if (usedEncounterBriefAsPrimary) {
+      addsWorldEvent = true;
       directionParts.push(encounterBrief);
-    } else if (!hasWalkOnDirections) {
-      directionParts.push(engineSettings.DefaultSceneDirection);
     }
     if (encounterAccepted && encounterBrief.length > engineSettings.Zero && !usedEncounterBriefAsPrimary) {
+      addsWorldEvent = true;
       directionParts.push(`Encounter: ${encounterBrief}`);
     }
     if (profile.usesEncounterNpcs) {
@@ -3613,18 +3646,21 @@ export class TurnEngine {
         const arrivedLabels = arrivedEncounterNpcs.map((npc) => {
           return npc.name.length > engineSettings.Zero ? `${npc.name} (${npc.handle})` : npc.handle;
         });
+        addsWorldEvent = true;
         directionParts.push(`${engineSettings.SoloArrivedPrefix}${arrivedLabels.join(engineSettings.CommaSpace)}`);
       }
       if (remoteConnectedEncounterNpcs.length > engineSettings.Zero) {
         const remoteLabels = remoteConnectedEncounterNpcs.map((npc) => {
           return npc.name.length > engineSettings.Zero ? `${npc.name} (${npc.handle})` : npc.handle;
         });
+        addsWorldEvent = true;
         directionParts.push(`${engineSettings.SoloRemotePrefix}${remoteLabels.join(engineSettings.CommaSpace)}`);
       }
       if (leftEncounterNpcs.length > engineSettings.Zero) {
         const leftLabels = leftEncounterNpcs.map((npc) => {
           return npc.name.length > engineSettings.Zero ? `${npc.name} (${npc.handle})` : npc.handle;
         });
+        addsWorldEvent = true;
         directionParts.push(`${engineSettings.SoloLeftPrefix}${leftLabels.join(engineSettings.CommaSpace)}`);
       }
     }
@@ -3635,6 +3671,7 @@ export class TurnEngine {
           ? `${baseLabel}${engineSettings.WalkOnBeatGoalSeparator}${walkOnEntry.beatGoal}`
           : baseLabel;
       });
+      addsWorldEvent = true;
       directionParts.push([engineSettings.WalkOnBeatsHeading, ...walkOnLines].join(engineSettings.LineSeparator));
     }
     if (!profile.usesSoloEncounterSlots) {
@@ -3656,7 +3693,18 @@ export class TurnEngine {
     if (normalizedOocNudge !== null) {
       directionParts.push(`OOC nudge: ${normalizedOocNudge}`);
     }
-    return directionParts.join(engineSettings.LineSeparator);
+    const direction = directionParts.join(engineSettings.LineSeparator);
+    let size = TurnSize.resolve(narratorSize);
+    if (sceneChanged) {
+      size = TurnSize.Scene;
+    } else if (size === TurnSize.Answer && addsWorldEvent) {
+      size = TurnSize.Beat;
+    }
+    return Object.freeze({
+      direction,
+      size,
+      named: narratorDirective.length > engineSettings.Zero || addsWorldEvent || normalizedOocNudge !== null,
+    });
   }
 
   /**
@@ -3691,7 +3739,7 @@ export class TurnEngine {
   }
 
   /**
-   * @param {{campaign: object, profile: Readonly<{type: string, usesSoloEncounterSlots: boolean, crossSceneNarratorHistory: boolean}>, playerChar: object | null, playerName: string | null, nonArchivedById: ReadonlyMap<string, object>, nextState: object, scribeState: object | null, timelineTurns: ReadonlyArray<object>, currentSceneTurns: ReadonlyArray<object>, inSceneUserTurnLines: ReadonlyArray<string>, userTurnText: string, playerNote: string, normalizedOocNudge: string | null, nextEncounterNpcs: ReadonlyArray<object>, glossaryEntries: ReadonlyArray<object>, startedHooks: ReadonlyArray<object>, situation: string, narratorDirective: string, encounterBrief: string, narratorDirection: string, playerVoiceText: string, styleText: string, sceneAnchor: string, clockLine: string, forcedRelation: string, hasSceneFacts: boolean, isStandaloneContinue: boolean, effectiveIncludePlayer: boolean, flashbackFrame: object | null, flashbackEraLabel: string | null, inFlashback: boolean, narratorRuleLines: ReadonlyArray<string>, narratorStyleRuleLines: ReadonlyArray<string>, overruleLines: ReadonlyArray<string>, presentSubjectIds: ReadonlyArray<string>, remoteSubjectIds: ReadonlyArray<string>, sliceScene: object, ensembleHasCastResponders: boolean, composerModel: string, replyReserve: number}} options
+   * @param {{campaign: object, profile: Readonly<{type: string, usesSoloEncounterSlots: boolean, crossSceneNarratorHistory: boolean}>, playerChar: object | null, playerName: string | null, nonArchivedById: ReadonlyMap<string, object>, nextState: object, scribeState: object | null, timelineTurns: ReadonlyArray<object>, currentSceneTurns: ReadonlyArray<object>, inSceneUserTurnLines: ReadonlyArray<string>, userTurnText: string, playerNote: string, normalizedOocNudge: string | null, nextEncounterNpcs: ReadonlyArray<object>, glossaryEntries: ReadonlyArray<object>, startedHooks: ReadonlyArray<object>, situation: string, narratorDirective: string, encounterBrief: string, narratorDirection: string, narratorSize: string, intentNamed: boolean, playerVoiceText: string, styleText: string, sceneAnchor: string, clockLine: string, forcedRelation: string, hasSceneFacts: boolean, isStandaloneContinue: boolean, effectiveIncludePlayer: boolean, flashbackFrame: object | null, flashbackEraLabel: string | null, inFlashback: boolean, narratorRuleLines: ReadonlyArray<string>, narratorStyleRuleLines: ReadonlyArray<string>, overruleLines: ReadonlyArray<string>, presentSubjectIds: ReadonlyArray<string>, remoteSubjectIds: ReadonlyArray<string>, sliceScene: object, ensembleHasCastResponders: boolean, composerModel: string, replyReserve: number}} options
    * @returns {{ensembleCastNames: ReadonlyArray<string>, primaryNarratorPayload: object, buildNarratorPayload: (attemptParams: {attemptModel: string, attemptBudget: ReturnType<typeof RequestBudget.create>, nonExplicitRetry: boolean}) => object}}
    * @throws {Error}
    */
@@ -3716,6 +3764,8 @@ export class TurnEngine {
     narratorDirective,
     encounterBrief,
     narratorDirection,
+    narratorSize,
+    intentNamed,
     playerVoiceText,
     styleText,
     sceneAnchor,
@@ -3847,6 +3897,8 @@ export class TurnEngine {
             sceneAnchor,
             clockLine,
             direction: narratorDirection,
+            turnSize: narratorSize,
+            intentNamed,
             forcedRelation,
             hasSceneFacts,
             continueScene: isStandaloneContinue,
@@ -3947,6 +3999,8 @@ export class TurnEngine {
           sceneAnchor,
           clockLine,
           direction: narratorDirection,
+          turnSize: narratorSize,
+          intentNamed,
           forcedRelation,
           hasSceneFacts,
           continueScene: isStandaloneContinue,
@@ -4061,6 +4115,8 @@ export class TurnEngine {
             sceneAnchor,
             clockLine,
             direction: narratorDirection,
+            turnSize: narratorSize,
+            intentNamed,
             forcedRelation,
             hasSceneFacts,
             hasCastResponders: ensembleHasCastResponders,
@@ -4111,6 +4167,8 @@ export class TurnEngine {
         sceneAnchor,
         clockLine,
         direction: narratorDirection,
+        turnSize: narratorSize,
+        intentNamed,
         forcedRelation,
         hasSceneFacts,
         hasCastResponders: ensembleHasCastResponders,
@@ -5976,7 +6034,7 @@ export class TurnEngine {
       }
       const clampedEncounterArrived =
         plan.encounterAccepted ||
-        finalRosterResult.arrivedCastIds.some((characterId) => characterId !== campaign.playerCharacterId) ||
+        this.#hasCastArrival(finalRosterResult, campaign.playerCharacterId) ||
         finalRosterResult.arrivedEncounterNpcs.length > engineSettings.Zero ||
         startedHooks.length > engineSettings.Zero;
       const clampedGate = SceneGate.evaluate({
@@ -6063,6 +6121,7 @@ export class TurnEngine {
       offscreenNotes: finalNextOffscreenNotes,
       responders: finalRosterResult.responders,
       walkOnDirections: finalRosterResult.walkOnDirections,
+      describedCastIds: finalRosterResult.describedCastIds,
       gateRejections: allRejectedChanges,
       ...(isStandaloneContinue ? { continueScene: true, includePlayer: effectiveIncludePlayer } : {}),
     };
@@ -6141,7 +6200,11 @@ export class TurnEngine {
     if (gateResult.sceneChanged) {
       sceneUserWitnessIds = [...nextParticipantSet];
     } else {
-      const userWitnessSet = new Set([...preParticipantSet, ...autoJoinedCastIds]);
+      const userWitnessSet = new Set([
+        ...preParticipantSet,
+        ...autoJoinedCastIds,
+        ...finalRosterResult.describedCastIds,
+      ]);
       if (userHasPlayerBeat && playerChar !== null && nextParticipantSet.has(playerChar.id)) {
         userWitnessSet.add(playerChar.id);
       }
@@ -6201,6 +6264,7 @@ export class TurnEngine {
       nextParticipantSet,
       sceneChanged: gateResult.sceneChanged,
       autoJoinedCastSet,
+      describedCastSet: new Set(finalRosterResult.describedCastIds),
       excludePlayerId: userHasPlayerBeat && playerChar !== null ? playerChar.id : null,
     });
 
@@ -6259,7 +6323,13 @@ export class TurnEngine {
       this.#throwIfAborted(signal);
       await this.#emitEvent(emit, engineSettings.Event.Phase, { phase: engineSettings.Phase.Narrating });
 
-      const narratorDirection = this.#buildNarratorDirection({
+      const {
+        direction: narratorDirection,
+        size: narratorSize,
+        named: intentNamed,
+      } = this.#buildNarratorDirection({
+        narratorSize: plan.narratorSize,
+        sceneChanged: gateResult.sceneChanged,
         profile,
         mode: effectiveMode,
         narratorDirective: plan.narratorDirective,
@@ -6301,6 +6371,8 @@ export class TurnEngine {
         narratorDirective: plan.narratorDirective,
         encounterBrief: plan.encounterBrief,
         narratorDirection,
+        narratorSize,
+        intentNamed,
         playerVoiceText,
         styleText,
         sceneAnchor,
@@ -6652,6 +6724,7 @@ export class TurnEngine {
               slug: handoffTarget.slug,
               name: handoffTarget.name,
               beatGoal: engineSettings.EmptyText,
+              size: TurnSize.Default,
               reacting: character.slug,
               refs: engineSettings.EmptyDirectionRefs,
               focus: engineSettings.EmptyText,

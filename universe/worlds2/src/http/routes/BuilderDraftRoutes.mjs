@@ -1,5 +1,4 @@
 import { BuilderDraft } from '../../store/BuilderDraft.mjs';
-import { StorePagination } from '../../store/StorePagination.mjs';
 import { HttpError } from '../HttpError.mjs';
 import { HttpServices } from '../HttpServices.mjs';
 import { RequestChecks } from '../RequestChecks.mjs';
@@ -18,13 +17,6 @@ export class BuilderDraftRoutes {
     NotServicesMessage: 'BuilderDraftRoutes services must be an HttpServices.',
     CreatePatchKeys: BuilderDraft.Settings.AllowedCreatePatchKeys,
     DuplicateKeys: BuilderDraft.Settings.AllowedDuplicateKeys,
-    QueryParam: 'q',
-    LimitRule: Object.freeze({
-      name: 'limit',
-      min: StorePagination.Settings.MinLimit,
-      max: StorePagination.Settings.MaxLimit,
-      defaultValue: StorePagination.Settings.DefaultLimit,
-    }),
     Label: Object.freeze({
       Draft: 'builderDraft',
       DraftDuplicate: 'builderDraftDuplicate',
@@ -114,12 +106,9 @@ export class BuilderDraftRoutes {
    * @throws {Error}
    */
   async listDrafts(request, reply) {
-    const settings = BuilderDraftRoutes.#Settings;
     const { searchParams } = request.worldsContext;
-    const limit = RequestChecks.parseIntParam(searchParams.get(settings.LimitRule.name), settings.LimitRule);
-    const after = RequestChecks.parseCursorParam(searchParams);
-    const query = searchParams.get(settings.QueryParam);
-    reply.code(HttpStatus.Ok).send(this.#store.listBuilderDrafts({ limit, after, q: query }));
+    const listQuery = RequestChecks.parseListQuery(searchParams);
+    reply.code(HttpStatus.Ok).send(this.#store.listBuilderDrafts(listQuery));
     return reply;
   }
 

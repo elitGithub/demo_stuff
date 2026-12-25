@@ -3,6 +3,7 @@ import { ScribeText } from '../scribe/ScribeText.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
 import { EncounterConfig } from '../store/EncounterConfig.mjs';
 import { SqliteStore } from '../store/SqliteStore.mjs';
+import { StorePagination } from '../store/StorePagination.mjs';
 import { SceneStyle } from '../store/enums/SceneStyle.mjs';
 import { HttpError } from './HttpError.mjs';
 import { HttpStatus } from './enums/HttpStatus.mjs';
@@ -18,6 +19,13 @@ export class RequestChecks {
     DecimalRadix: 10,
     DigitsPattern: /^\d+$/,
     CursorParam: 'after',
+    QueryParam: 'q',
+    ListLimitRule: Object.freeze({
+      name: 'limit',
+      min: StorePagination.Settings.MinLimit,
+      max: StorePagination.Settings.MaxLimit,
+      defaultValue: StorePagination.Settings.DefaultLimit,
+    }),
     FiledFactIdsField: 'filedFactIds',
     MustBeObjectSuffix: ' must be a plain object.',
     NoSymbolsSuffix: ' must not contain symbol keys.',
@@ -97,6 +105,18 @@ export class RequestChecks {
       throw HttpError.create(HttpStatus.BadRequest, settings.EmptyCursorMessage);
     }
     return cursorValue;
+  }
+
+  /**
+   * @param {URLSearchParams} searchParams
+   * @returns {{limit: number, after: string | null, q: string | null}}
+   * @throws {Error}
+   */
+  static parseListQuery(searchParams) {
+    const settings = RequestChecks.#Settings;
+    const limit = RequestChecks.parseIntParam(searchParams.get(settings.ListLimitRule.name), settings.ListLimitRule);
+    const after = RequestChecks.parseCursorParam(searchParams);
+    return { limit, after, q: searchParams.get(settings.QueryParam) };
   }
 
   /**

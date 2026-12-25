@@ -72,6 +72,7 @@ const SummarySuite = Object.freeze({
     SettingShift: 'Indoors -> Outdoors',
     LyraArrived: 'Lyra arrived',
     LyraLeft: 'Lyra left',
+    SeraArrived: 'Sera arrived',
     SeraJoinedRemote: 'Sera joined remotely',
     SeraLeftComms: 'Sera left comms',
     GuardAppeared: 'Dock Guard appeared',
@@ -97,6 +98,30 @@ function buildSceneState(overrides = {}) {
     presentIds: [],
     remoteIds: [],
     ...overrides,
+  };
+}
+
+/**
+ * @returns {Map<string, {id: string, name: string}>}
+ */
+function buildArrivalCharacters() {
+  return new Map([
+    [SummarySuite.Id.Lyra, { id: SummarySuite.Id.Lyra, name: SummarySuite.Name.Lyra }],
+    [SummarySuite.Id.Sera, { id: SummarySuite.Id.Sera, name: SummarySuite.Name.Sera }],
+  ]);
+}
+
+/**
+ * @param {{presentIds?: string[], directorPlan?: object | null}} [options]
+ * @returns {object}
+ */
+function buildArrivalTurn({ presentIds = [SummarySuite.Id.Lyra], directorPlan } = {}) {
+  return {
+    id: SummarySuite.Id.TurnTwo,
+    role: SummarySuite.Role.Assistant,
+    sceneStateBefore: buildSceneState(),
+    sceneStateAfter: buildSceneState({ presentIds }),
+    directorPlan,
   };
 }
 
@@ -264,6 +289,47 @@ describe('SceneChangeSummary', () => {
       SummarySuite.Expected.BrokerAppeared,
       SummarySuite.Expected.GuardAppeared,
     ]);
+  });
+
+  it('does not report a described cast member as arrived', () => {
+    const turn = buildArrivalTurn({ directorPlan: { describedCastIds: [SummarySuite.Id.Lyra] } });
+
+    assert.deepEqual(
+      SceneChangeSummary.summarizeMidSceneChanges({ turn, charactersById: buildArrivalCharacters() }),
+      [],
+    );
+  });
+
+  it('still reports other arrivals in the same turn', () => {
+    const turn = buildArrivalTurn({
+      presentIds: [SummarySuite.Id.Lyra, SummarySuite.Id.Sera],
+      directorPlan: { describedCastIds: [SummarySuite.Id.Lyra] },
+    });
+
+    assert.deepEqual(
+      SceneChangeSummary.summarizeMidSceneChanges({ turn, charactersById: buildArrivalCharacters() }),
+      [SummarySuite.Expected.SeraArrived],
+    );
+  });
+
+  it('ignores a missing or malformed describedCastIds', () => {
+    const directorPlans = [
+      undefined,
+      null,
+      {},
+      { describedCastIds: null },
+      { describedCastIds: SummarySuite.Id.Lyra },
+    ];
+
+    for (const directorPlan of directorPlans) {
+      assert.deepEqual(
+        SceneChangeSummary.summarizeMidSceneChanges({
+          turn: buildArrivalTurn({ directorPlan }),
+          charactersById: buildArrivalCharacters(),
+        }),
+        [SummarySuite.Expected.LyraArrived],
+      );
+    }
   });
 
   it('builds timeline annotations with non-duplicated scene dividers, snapshot fallbacks, and historical vs live walk-on boundaries', () => {

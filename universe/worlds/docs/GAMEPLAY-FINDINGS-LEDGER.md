@@ -602,5 +602,13 @@ Separate observation log for defects, model quirks, and continuity leaks spotted
 - **Source:** *Everyday Ecstasy* (`a086edf3`), batches 1 and 2.
 - **What the data shows:** the campaign's style sample (sent as a user/assistant pair marked "not part of the current scene or canon") holds a railing, the word "hun" and a passing group of girls. The 12B narrator put a railing on a sidewalk from its second reply on, used "hun" twice and wrote the group of girls; the Director then carried the railing as a fact; the larger narrator wrote "the railing of a low garden wall" once (`#15`).
 
+### GF-52 — A line the player writes for a cast member who is not in the scene is taken as happening elsewhere
+- **Status:** Open; put to the operator 2026-12-25, not ruled. Not covered by the fix for `GF-49`.
+- **Hits:** 1
+- **Source:** *Echoes of Eldoria* (`4782dac5`) `#18` to `#23`, read 2026-12-25 with the operator's leave.
+- **What happened:** to make the woman by the hearth Seraphina, the operator wrote two beats as her (`#18`: "Seraphina noticed the lord's slow approach ..."; `#20`: "She takes his in hers ... "Seraphina.""). She was not in the scene, so the engine handed those lines to the Director marked as away from the scene, and the Director's rule 1 says such a line "describes an absent character elsewhere—NEVER bring them in". The walk-on stayed, and in `#21` gave her name as "Maren". In `#22` the player's own line said "Seraphina"; a name in the player's line admits a cast member, so she came in through the door in `#23` as a new arrival while "Maren" went upstairs. The scene holds two women where the operator meant one.
+- **The `GF-49` fix does not reach this:** it admits a cast member on the player's DESCRIPTION of her; words inside a line written for an absent cast member are not read by the gate at all.
+- **To decide:** whether a line the player writes for a cast member who is not in the scene brings her into it (and how a cut-away to someone elsewhere is then written).
+
 ### GF-44, further hits (2026-12-25)
 - Both campaigns after the reset, every turn: *Everyday Ecstasy* 1,400 to 2,000 characters to inputs of 94 to 665; *Echoes of Eldoria* 1,400 to 2,600 to inputs of 62 to 264, with one cast member (Bram Oakhart) writing 1,360 to 1,800 characters every turn, including a turn in which the player spoke to nobody. A larger narrator model removed the self-copying and left the size as it was.

@@ -46,6 +46,7 @@ import { TimeOfDay } from '../src/store/enums/TimeOfDay.mjs';
 import { TurnDuration } from '../src/store/enums/TurnDuration.mjs';
 import { TurnMode } from '../src/store/enums/TurnMode.mjs';
 import { TurnRole } from '../src/store/enums/TurnRole.mjs';
+import { TurnSize } from '../src/store/enums/TurnSize.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { AuthorityLine } from './support/AuthorityLine.mjs';
 import { CampaignRuleText } from './support/CampaignRuleText.mjs';
@@ -304,6 +305,8 @@ const Fixture = Object.freeze({
   PlayerAlias: 'Ranger Rowan',
   PlayerAge: '28',
   PlayerHair: 'Dark brown',
+  RemovedSceneLine: 'Describe the scene.',
+  UnnamedMoveRowan: 'the direct answer or reaction to Rowan\'s latest move',
   PlayerPersonality: 'Measured frontier tracker.',
   NpcSlugLize: 'lize',
   NpcNameLize: 'Lize',
@@ -379,8 +382,8 @@ const Fixture = Object.freeze({
   ForcedRulePrefix: 'Forced encounter disposition: every newly arriving encounter NPC or walk-on starts with this attitude toward the player unless the player explicitly overrides it:',
   NarratorForcedRulePrefix: 'Forced encounter disposition: Every newly arriving encounter NPC or walk-on starts with this attitude toward',
   NarratorAgencyMarker: 'Player agency: Write only the world, environment, and NPCs',
-  EnsemblePlayerAgencyRulePrefix: '12. Player agency:',
-  EnsembleForcedRulePrefix: '14. Forced encounter disposition:',
+  EnsemblePlayerAgencyRulePrefix: '13. Player agency:',
+  EnsembleForcedRulePrefix: '15. Forced encounter disposition:',
   SoloDirectorCanonRule: 'Player-written NPC or walk-on lines in CURRENT TURN INPUT are established canon already spoken or performed; never undo or contradict them, and direct the scene forward from them.',
   SoloNarratorCanonRule: `4. Continuity & canon: Treat <glossary>, <scene_state>, and <active_encounters> as binding canon; never alter an active NPC's locked species, gender, age, appearance, or core manner, wants, and limit unless the player overrides them. Follow player-established facts, ${SpeakerLabel.PlayerNarratorName}: lines, walk-on lines, and OOC notes without contradiction. Never repeat or summarize what the player just wrote—pick up immediately with what happens next.`,
   SoloNarratorAgencyRule: 'Player agency: Write only the world, environment, and NPCs—leave the player character\'s dialogue, choices, actions, and inner thoughts to the player. You may refer to the player character naturally when NPCs look at, address, or act toward the player character, and stop at a clear opening for the player to act next.',
@@ -2879,10 +2882,9 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
       assert.deepEqual(result.plan.npcReturns, []);
       assert.equal(result.sceneState.presentIds.includes(player.id), true);
       assert.equal(result.assistantTurn.beats[0].text, Fixture.NarrationMissed);
-      assert.equal(
-        calls[2].payload.messages[1].content.includes(TurnEngine.Settings.DefaultSceneDirection),
-        true,
-      );
+      const missedNarratorUser = NarratorMessageShape.finalUserContent(calls[2].payload.messages);
+      assert.equal(missedNarratorUser.includes(Fixture.RemovedSceneLine), false);
+      assert.equal(missedNarratorUser.includes(Fixture.UnnamedMoveRowan), true);
 
       const npcsAfter = store.listAllEncounterNpcs(campaign.id);
       assert.equal(npcsAfter.length, 1);
@@ -4742,8 +4744,8 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
     DirectorPlayerLabelFallback: 'the player character',
     NarratorPlayerLabelFallback: 'the player character',
     DirectorRuleNinePrefix: '9. Player agency:',
-    DirectorRuleTwelvePrefix: '12. Player agency:',
-    DirectorRuleThirteenPrefix: '13. Collaborative "Yes, and":',
+    DirectorRuleThirteenPrefix: '13. Player agency:',
+    DirectorRuleFourteenPrefix: '14. Collaborative "Yes, and":',
     DirectorRuleElevenPrefix: '11. Forced encounter disposition:',
     DirectorRuleElevenPrefixAny: '\n11. ',
     DirectorPerceptionBanRowan: 'Player agency: Direct only the world, environment, and NPCs—leave Rowan (the player character)\'s dialogue, choices, actions, and inner thoughts to the player. You may refer to Rowan (the player character) naturally as the target of NPC attention, speech, or events, and always leave the next player move open.',
@@ -4780,14 +4782,13 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
     PlayerRefHeaderLong: 'Player character (Archduke Maximilian of Frosthold, controlled by the player):',
     PlayerRefHeaderFallback: 'Player character (controlled by the player):',
     SamplePlayerSummary: 'Name: Frost\nAge: 28\nHair: Silver',
-    RoleDivisionRuleFrost: '1. Role, "Yes, and" & room to play: You bring the world, active NPCs, and walk-ons to life while the player controls Frost (the player character). Embrace "yes, and"—accept what the player just introduced and feel free to expand the moment by 1–2 beats with lively NPC dialogue, physical movement, grounded props, and fresh hooks.',
-    DirectionRule: '5. Stage note: Treat [Stage note] as loose creative intent for this turn, never prose to echo or a script that limits your details.',
-    HandOffRuleFrost: 'Aim for 3–5 full paragraphs (~400–580 words) mixing dialogue, physical action, and sensory texture before pausing at a clear opening for Frost.',
-    SpeakingRule: '3. Prose style & richness: Write continuous third-person past-tense book prose with double-quoted ("...") dialogue woven naturally into action (for example, "Another curiosity," she said, tilting her head as the chain clanked). Never prefix lines with Name: speaker labels and never wrap narration or actions in *asterisks*.',
-    SoloDirectionCueFrost: 'Yes, and: build directly on Frost\'s latest move with 3–5 full paragraphs (~400–580 words) of third-person past prose, lively NPC dialogue, and grounded world follow-through, then pause at an opening for Frost.',
-    SoloDirectionCueLong: 'Yes, and: build directly on Archduke Maximilian of Frosthold\'s latest move with 3–5 full paragraphs (~400–580 words) of third-person past prose, lively NPC dialogue, and grounded world follow-through, then pause at an opening for Archduke Maximilian of Frosthold.',
-    SoloDirectionCueFallback: 'Yes, and: build directly on the player character\'s latest move with 3–5 full paragraphs (~400–580 words) of third-person past prose, lively NPC dialogue, and grounded world follow-through, then pause at an opening for the player character.',
-    EnsembleDirectionCueFrost: 'Yes, and: build on Frost\'s latest move with 3–4 full paragraphs (~320–460 words) of third-person past prose total (room texture plus any walk-on beats in the scene), leaving named cast replies and Frost\'s next move open.',
+    RoleDivisionRuleFrost: '1. Role & "Yes, and": You bring the world, active NPCs, and walk-ons to life while the player controls Frost (the player character). Embrace "yes, and"—accept what the player just introduced and take it forward. How far is set by this turn\'s size in [Stage note]: only a turn of size scene has room to expand with extra beats, props, and fresh hooks.',
+    DirectionRule: '5. Stage note: The Intent in [Stage note] says what happens this turn and where to stop; the wording, gestures, and details are yours. Never echo it as prose.',
+    HandOffRuleFrost: 'The Turn size line of [Stage note] says how much this turn holds; it outranks every rule and campaign rule that asks for more, and a reply never runs past 3–5 full paragraphs (~400–580 words).',
+    SpeakingRule: '3. Prose style & size: Write continuous third-person past-tense book prose with double-quoted ("...") dialogue woven naturally into action (for example, "Another curiosity," she said, tilting her head as the chain clanked). Never prefix lines with Name: speaker labels and never wrap narration or actions in *asterisks*.',
+    SoloDirectionCue: 'Turn size — beat: write what the Intent names and let the place move once, in a short paragraph or two of third-person past prose, and stop where it says.',
+    SoloUnnamedCueFrost: 'Turn size — beat: write the direct answer or reaction to Frost\'s latest move and let the place move once, in a short paragraph or two of third-person past prose, and stop there.',
+    EnsembleDirectionCueFrost: 'Turn size — beat: write what the Intent names (any walk-on beats included) and let the room move once, in a short paragraph or two of third-person past prose. Leave named cast replies and Frost\'s next move open.',
     InvalidPlayerNames: Object.freeze([42, Object.freeze({}), true]),
     InvalidPlayerNameNumber: 1,
     InvalidPlayerNamePattern: /playerName must be null or a string/,
@@ -4914,8 +4915,8 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
         client: ensembleClient,
       }));
       const ensembleNamedSystem = ensembleCalls[0].payload.messages[0].content;
-      assert.equal(ensembleNamedSystem.includes(AGENCY_SUITE.DirectorRuleTwelvePrefix), true);
       assert.equal(ensembleNamedSystem.includes(AGENCY_SUITE.DirectorRuleThirteenPrefix), true);
+      assert.equal(ensembleNamedSystem.includes(AGENCY_SUITE.DirectorRuleFourteenPrefix), true);
       assert.equal(ensembleNamedSystem.includes(AGENCY_SUITE.DirectorPerceptionBanRowan), true);
       assert.equal(ensembleNamedSystem.includes(AGENCY_SUITE.BannedBreathingFragment), false);
       assert.equal(ensembleNamedSystem.includes(AGENCY_SUITE.DirectorSituationTemplate), true);
@@ -4937,7 +4938,7 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
         },
       ));
       const ensembleUnnamedSystem = ensembleCalls[1].payload.messages[0].content;
-      assert.equal(ensembleUnnamedSystem.includes(AGENCY_SUITE.DirectorRuleTwelvePrefix), true);
+      assert.equal(ensembleUnnamedSystem.includes(AGENCY_SUITE.DirectorRuleThirteenPrefix), true);
       assert.equal(ensembleUnnamedSystem.includes(AGENCY_SUITE.DirectorPerceptionBanFallback), true);
       assert.equal(ensembleUnnamedSystem.includes(AGENCY_SUITE.BannedBreathingFragment), false);
       assert.equal(ensembleUnnamedSystem.includes(AGENCY_SUITE.DirectorSituationTemplate), true);
@@ -4982,7 +4983,7 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
       assert.equal(namedPlayerBlock.trim().startsWith(AGENCY_SUITE.PlayerRefHeaderFrost), true);
       assert.equal(namedPlayerBlock.includes(AGENCY_SUITE.SamplePlayerSummary), true);
       assert.equal(namedDirection.includes(`${Narrator.Settings.IntentPrefix}${Fixture.NarratorDirFour}`), true);
-      assert.equal(namedDirection.endsWith(AGENCY_SUITE.SoloDirectionCueFrost), true);
+      assert.equal(namedDirection.endsWith(AGENCY_SUITE.SoloDirectionCue), true);
       assert.equal(namedDirection.includes(AGENCY_SUITE.PlayerOwnershipRuleFrost), false);
 
       const namedEmptyDir = Narrator.buildMessages({
@@ -4992,7 +4993,7 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
         direction: Fixture.BlankSpaces,
       });
       const emptyDirBody = NarratorMessageShape.stageNoteBody(namedEmptyDir[1].content);
-      assert.equal(emptyDirBody.endsWith(AGENCY_SUITE.SoloDirectionCueFrost), true);
+      assert.equal(emptyDirBody.endsWith(AGENCY_SUITE.SoloUnnamedCueFrost), true);
       assert.equal(emptyDirBody.includes(Narrator.Settings.IntentPrefix), false);
       assert.equal(TagReader.read(namedEmptyDir[0].content, Narrator.Settings.Tag.Player).length, 0);
 
@@ -5012,9 +5013,8 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
       assert.equal(nullRules.includes(AGENCY_SUITE.SoloRightExample), true);
       assert.equal(nullRules.includes(AGENCY_SUITE.NarratorPlayerLabelFallback), true);
       assert.equal(nullPlayerBlock.trim().startsWith(AGENCY_SUITE.PlayerRefHeaderFallback), true);
-      assert.equal(nullDirection.endsWith(AGENCY_SUITE.SoloDirectionCueFallback), true);
+      assert.equal(nullDirection.endsWith(AGENCY_SUITE.SoloDirectionCue), true);
       assert.equal(nullDirection.includes(AGENCY_SUITE.PlayerOwnershipRuleFallback), false);
-      assert.equal(nullDirection.includes(AGENCY_SUITE.NarratorPlayerLabelFallback), true);
 
       const blankPlayerMessages = Narrator.buildMessages({
         campaign: soloWorld.campaign,
@@ -5028,9 +5028,8 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
       assert.equal(blankRules.includes(AGENCY_SUITE.SoloWrongFallback), true);
       assert.equal(blankRules.includes(AGENCY_SUITE.SoloRightExample), true);
       assert.equal(blankRules.includes(AGENCY_SUITE.NarratorPlayerLabelFallback), true);
-      assert.equal(blankDirection.endsWith(AGENCY_SUITE.SoloDirectionCueFallback), true);
+      assert.equal(blankDirection.endsWith(AGENCY_SUITE.SoloDirectionCue), true);
       assert.equal(blankDirection.includes(AGENCY_SUITE.PlayerOwnershipRuleFallback), false);
-      assert.equal(blankDirection.includes(AGENCY_SUITE.NarratorPlayerLabelFallback), true);
 
       for (const badPlayerName of AGENCY_SUITE.InvalidPlayerNames) {
         assert.throws(
@@ -5150,8 +5149,7 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
       assert.equal(namedNarratorRules.includes(AGENCY_SUITE.PlayerNameLong), true);
       assert.equal(namedNarratorPlayer.trim().startsWith(AGENCY_SUITE.PlayerRefHeaderLong), true);
       assert.equal(namedNarratorDirection.includes(Fixture.NarratorAgencyMarker), false);
-      assert.equal(namedNarratorDirection.endsWith(AGENCY_SUITE.SoloDirectionCueLong), true);
-      assert.equal(namedNarratorDirection.includes(AGENCY_SUITE.PlayerNameLong), true);
+      assert.equal(namedNarratorDirection.endsWith(AGENCY_SUITE.SoloDirectionCue), true);
 
       const sceneStateText = [
         `${Fixture.LocationNorthGate}${AGENCY_SUITE.PipeTimeSeparator}${AGENCY_SUITE.TimeLabelFallback}${Fixture.TimeMorning}${AGENCY_SUITE.PipeTimeSeparator}${SceneType.Public}`,
@@ -5258,8 +5256,7 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
       assert.equal(unnamedNarratorRules.includes(AGENCY_SUITE.SoloRightExample), true);
       assert.equal(unnamedNarratorRules.includes(AGENCY_SUITE.NarratorPlayerLabelFallback), true);
       assert.equal(unnamedNarratorDirection.includes(AGENCY_SUITE.PlayerOwnershipRuleFallback), false);
-      assert.equal(unnamedNarratorDirection.endsWith(AGENCY_SUITE.SoloDirectionCueFallback), true);
-      assert.equal(unnamedNarratorDirection.includes(AGENCY_SUITE.NarratorPlayerLabelFallback), true);
+      assert.equal(unnamedNarratorDirection.endsWith(AGENCY_SUITE.SoloDirectionCue), true);
       assert.equal(unnamedNarratorDirection.includes(AGENCY_SUITE.UnnamedPlayerLabel), false);
     } finally {
       namedWorld.store.close();
@@ -5968,6 +5965,7 @@ describe('Wave 4 Task 3: Solo Narrator prose controls, proseSample, RequestBudge
         campaignType: CampaignType.Solo,
         playerName: suite.PlayerName,
         thisTurn: suite.ThisTurn,
+        turnSize: TurnSize.Scene,
       });
       const rules = readSoloRuleLines(messages[suite.Zero].content);
       const rule3 = rules.find((line) => line.startsWith(suite.Rule3Prefix));

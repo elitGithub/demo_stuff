@@ -136,6 +136,7 @@ export class SceneRoster {
       ParenOpen: ' (',
       ParenClose: ')',
       Instruction: 'Use ONLY listed slugs/handles (or <npc_add> for brand-new non-cast walk-ons), use <npc_leave> only for someone leaving, and emit <direction> only for Present/Remote participants.',
+      DescribedCastException: 'The one exception to the listed handles: an absent Cast member the player described as there in the scene. Bring them in by quoting the player\'s exact describing words in seen="..." on <npc_return>; if you cannot, use <npc_add> for a walk-on.',
     }),
     Errors: Object.freeze({
       ConstructorOptions: 'SceneRoster constructor options must be a plain object.',
@@ -370,12 +371,14 @@ export class SceneRoster {
   /**
    * @param {Readonly<{key: string, name: string, aliases: ReadonlyArray<string>, character: object}>} entry
    * @param {{encounterAccepted: boolean, mode: string, sceneChanged: boolean, trimmedOocNudge: string, playerText: string}} context
+   * @param {boolean} isDescribed
    * @returns {boolean}
    * @throws {TypeError}
    */
-  static #isCastArrivalAllowed(entry, context) {
+  static #isCastArrivalAllowed(entry, context, isDescribed) {
     const settings = SceneRoster.Settings;
     if (
+      isDescribed ||
       context.encounterAccepted ||
       context.mode === TurnMode.Encounter ||
       context.sceneChanged ||
@@ -1159,7 +1162,7 @@ export class SceneRoster {
 
   /**
    * @param {{preRoster: SceneRoster, plan: object, sceneChanged?: boolean, encounterAccepted?: boolean, playerText?: string, oocNudge?: string | null, mode: string, playerChar?: object | null, userInputKind?: string, isSolo?: boolean, addressedCastIds?: ReadonlyArray<string>, maxResponders?: number | null, pacing?: string, sceneNumber: number, turnSeq?: number, nowIso?: string}} [options]
-   * @returns {Readonly<{nextRoster: SceneRoster, nextPresentIds: ReadonlyArray<string>, nextRemoteIds: ReadonlyArray<string>, nextEncounterNpcs: ReadonlyArray<Readonly<object>>, arrivedCastIds: ReadonlyArray<string>, remoteConnectedCastIds: ReadonlyArray<string>, leftCastIds: ReadonlyArray<string>, arrivedEncounterNpcs: ReadonlyArray<Readonly<object>>, remoteConnectedEncounterNpcs: ReadonlyArray<Readonly<object>>, leftEncounterNpcs: ReadonlyArray<Readonly<object>>, responders: ReadonlyArray<Readonly<object>>, walkOnDirections: ReadonlyArray<Readonly<object>>, effectiveResponderCap: number | null, rosterRejections: ReadonlyArray<Readonly<object>>, hasActionableRosterRejection: boolean}>}
+   * @returns {Readonly<{nextRoster: SceneRoster, nextPresentIds: ReadonlyArray<string>, nextRemoteIds: ReadonlyArray<string>, nextEncounterNpcs: ReadonlyArray<Readonly<object>>, arrivedCastIds: ReadonlyArray<string>, describedCastIds: ReadonlyArray<string>, remoteConnectedCastIds: ReadonlyArray<string>, leftCastIds: ReadonlyArray<string>, arrivedEncounterNpcs: ReadonlyArray<Readonly<object>>, remoteConnectedEncounterNpcs: ReadonlyArray<Readonly<object>>, leftEncounterNpcs: ReadonlyArray<Readonly<object>>, responders: ReadonlyArray<Readonly<object>>, walkOnDirections: ReadonlyArray<Readonly<object>>, effectiveResponderCap: number | null, rosterRejections: ReadonlyArray<Readonly<object>>, hasActionableRosterRejection: boolean}>}
    * @throws {TypeError | RangeError}
    */
   static applyPlan(options = {}) {
@@ -1374,6 +1377,8 @@ export class SceneRoster {
       }
     }
 
+    const playerTokenSet = new Set(GlossaryMatcher.tokenize(playerText));
+    const describedCastIdSet = new Set();
     for (const rawReturn of npcReturns) {
       const returnEntry = SceneRoster.#normalizeDeltaEntry(rawReturn, settings.Errors.ReturnEntryType);
       const targetLabel = SceneRoster.#targetLabel(returnEntry.handle, returnEntry.name);
@@ -1393,16 +1398,26 @@ export class SceneRoster {
       const entry = resolution.entry;
       if (entry.kind === SceneRoster.Kind.Cast) {
         const wasPreAbsent = preCastPresenceById.get(entry.id) === SceneRoster.Presence.Absent;
-        if (wasPreAbsent && !entry.isPlayer && !SceneRoster.#isCastArrivalAllowed(entry, arrivalContext)) {
-          rosterRejections.push(
-            Object.freeze({
-              kind: SceneRoster.RejectionKind,
-              reason: SceneRoster.RejectionReason.UnpromptedCastArrival,
-              target: entry.key,
-              detail: settings.Ops.NpcReturn,
-            }),
+        if (wasPreAbsent && !entry.isPlayer) {
+          const seenTokens = GlossaryMatcher.tokenize(
+            typeof returnEntry.seen === settings.StringType ? returnEntry.seen : settings.EmptyText,
           );
-          continue;
+          const isDescribed =
+            seenTokens.length > settings.Zero && seenTokens.every((token) => playerTokenSet.has(token));
+          if (!SceneRoster.#isCastArrivalAllowed(entry, arrivalContext, isDescribed)) {
+            rosterRejections.push(
+              Object.freeze({
+                kind: SceneRoster.RejectionKind,
+                reason: SceneRoster.RejectionReason.UnpromptedCastArrival,
+                target: entry.key,
+                detail: settings.Ops.NpcReturn,
+              }),
+            );
+            continue;
+          }
+          if (isDescribed) {
+            describedCastIdSet.add(entry.id);
+          }
         }
         remoteCastIds = remoteCastIds.filter((charId) => charId !== entry.id);
         if (!presentCastIds.includes(entry.id)) {
@@ -1459,7 +1474,7 @@ export class SceneRoster {
       const entry = resolution.entry;
       if (entry.kind === SceneRoster.Kind.Cast) {
         const wasPreAbsent = preCastPresenceById.get(entry.id) === SceneRoster.Presence.Absent;
-        if (wasPreAbsent && !entry.isPlayer && !SceneRoster.#isCastArrivalAllowed(entry, arrivalContext)) {
+        if (wasPreAbsent && !entry.isPlayer && !SceneRoster.#isCastArrivalAllowed(entry, arrivalContext, false)) {
           rosterRejections.push(
             Object.freeze({
               kind: SceneRoster.RejectionKind,
@@ -1792,7 +1807,7 @@ export class SceneRoster {
     const validAddressedIds = [];
     const seenAddressedIds = new Set();
     if (!isSolo && playerInScene) {
-      for (const addressedId of addressedCastIds) {
+      for (const addressedId of [...addressedCastIds, ...describedCastIdSet]) {
         if (seenAddressedIds.has(addressedId)) {
           continue;
         }
@@ -1915,6 +1930,7 @@ export class SceneRoster {
       nextRemoteIds,
       nextEncounterNpcs,
       arrivedCastIds,
+      describedCastIds: Object.freeze([...describedCastIdSet]),
       remoteConnectedCastIds,
       leftCastIds,
       arrivedEncounterNpcs,
@@ -2104,11 +2120,15 @@ export class SceneRoster {
       ? departedNpcLabels.join(settings.CommaSeparator)
       : settings.NoneLabel;
 
-    return [
+    const correctionLines = [
       `${gateStrings.RejectedPrefix}${rejectionSummary}${gateStrings.Period}`,
       `${gateStrings.CurrentPrefix}${presentSummary}${gateStrings.RemoteInfix}${remoteSummary}${gateStrings.DepartedInfix}${departedSummary}${gateStrings.CloseSuffix}`,
       gateStrings.Instruction,
-    ].join(settings.LineSeparator);
+    ];
+    if (actionableRejections.some((rejection) => rejection.reason === SceneRoster.RejectionReason.UnpromptedCastArrival)) {
+      correctionLines.push(gateStrings.DescribedCastException);
+    }
+    return correctionLines.join(settings.LineSeparator);
   }
 
   static {

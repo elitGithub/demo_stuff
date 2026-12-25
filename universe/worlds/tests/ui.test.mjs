@@ -25216,6 +25216,8 @@ const WAVE_4_PROSE_AND_SAMPLING_UI_SUITE = Object.freeze({
   TestCampaignModalCreateAndValidation: 'CampaignModal renders prose controls after styleNotes with defaults, validates astral codepoints and control chars, and submits all 4 fields',
   TestCampaignModalEditAndBusy: 'CampaignModal edit hydrates prose fields with legacy/unknown fallbacks, disables all 4 controls while busy, and submits updates',
   TestInspectorSamplingControls: 'InspectorDrawer renders 5 sampling controls per slot in Campaign Settings and Global Default Editor, hydrates legacy sampling, rejects invalid penalties, disables while busy, and submits cleanly',
+  TestCampaignModalReplyLengthHint: 'shows the Reply Length help line under the control',
+  ReplyLengthHintText: 'The most a turn may run. The Director decides each turn how much the moment needs.',
   Empty: '',
   Zero: 0,
   One: 1,
@@ -25271,6 +25273,7 @@ const WAVE_4_PROSE_AND_SAMPLING_UI_SUITE = Object.freeze({
     CampaignProsePov: '#campaign-prose-pov-select',
     CampaignProseTense: '#campaign-prose-tense-select',
     CampaignProseSample: '#campaign-prose-sample-input',
+    FieldHint: '.field-hint',
     SettingsTempPrefix: '#settings-temp-',
     SettingsMinPPrefix: '#settings-minp-',
     SettingsFreqPenPrefix: '#settings-freqpen-',
@@ -25403,6 +25406,37 @@ describe(WAVE_4_PROSE_AND_SAMPLING_UI_SUITE.SuiteName, () => {
     assert.equal(savedPayloads[suite.Zero].payload.prosePov, suite.ProsePov.SecondPerson);
     assert.equal(savedPayloads[suite.Zero].payload.proseTense, suite.ProseTense.Present);
     assert.equal(savedPayloads[suite.Zero].payload.proseSample, maxAstralSample);
+  });
+
+  it(WAVE_4_PROSE_AND_SAMPLING_UI_SUITE.TestCampaignModalReplyLengthHint, () => {
+    const suite = WAVE_4_PROSE_AND_SAMPLING_UI_SUITE;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
+    const modal = new CampaignModal({
+      modalRoot,
+      documentRef,
+      onSave: async () => {},
+      onRequestDelete: () => {},
+    });
+    const editedCampaign = buildSoloTestCampaign(SoloUiSuite.CampaignId.Solo, SoloUiSuite.CampaignType.Solo);
+
+    for (const campaign of [null, editedCampaign]) {
+      modal.open({
+        campaign,
+        settings: buildBrowserSettings(),
+        characters: [],
+        loadProtocol: loadFixtureProtocol,
+      });
+      const replyLengthSelect = modalRoot.querySelector(suite.Selector.CampaignReplyLength);
+      const fieldChildren = replyLengthSelect.parentNode.children;
+      const shownHints = modalRoot
+        .querySelectorAll(suite.Selector.FieldHint)
+        .filter((hint) => hint.textContent === suite.ReplyLengthHintText);
+      assert.equal(shownHints.length, suite.One);
+      assert.equal(shownHints[suite.Zero].parentNode, replyLengthSelect.parentNode);
+      assert.equal(fieldChildren.indexOf(shownHints[suite.Zero]) > fieldChildren.indexOf(replyLengthSelect), true);
+    }
   });
 
   it(WAVE_4_PROSE_AND_SAMPLING_UI_SUITE.TestCampaignModalEditAndBusy, async () => {

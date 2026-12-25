@@ -7,6 +7,8 @@ import { Security } from '../../src/http/Security.mjs';
 import { HttpMethod } from '../../src/http/enums/HttpMethod.mjs';
 import { HttpStatus } from '../../src/http/enums/HttpStatus.mjs';
 import { WorldsServer } from '../../src/server.mjs';
+import { SpeakerType } from '../../src/store/enums/SpeakerType.mjs';
+import { TurnMode } from '../../src/store/enums/TurnMode.mjs';
 import { createFakeModelCatalog } from './createFakeModelCatalog.mjs';
 import { RecordingRateLimiter } from './RecordingRateLimiter.mjs';
 
@@ -30,12 +32,20 @@ export class RouteTestServer {
     Redacted: '[REDACTED]',
     UnsupportedPrefix: 'Unsupported ',
     UnsupportedFieldJoin: ' field: ',
+    NotAvailableForSolo: 'Not available for solo campaigns.',
+    CampaignNotFoundPrefix: 'Campaign not found: ',
   });
+
+  static #TextMime = 'text/plain';
 
   static Sample = Object.freeze({
     JsonMime: 'application/json',
-    TextMime: 'text/plain',
+    TextMime: RouteTestServer.#TextMime,
+    ContentTypesWithoutJson: Object.freeze([undefined, RouteTestServer.#TextMime]),
+    BogusCampaignId: 'missing-campaign-id',
     ContentTypeHeader: 'Content-Type',
+    OriginHeader: 'Origin',
+    CsrfHeader: 'X-Worlds-CSRF',
     MalformedBody: '{"name":',
     ArrayBody: '[]',
     EmptyObjectBody: '{}',
@@ -76,13 +86,14 @@ export class RouteTestServer {
     SyncStateFileName: 'sync-state.json',
     ConflictsDirName: 'conflicts',
     NoNetworkMessage: 'The route test server never reaches the network.',
-    OriginHeader: 'Origin',
-    CsrfHeader: 'X-Worlds-CSRF',
     ConnectionHeader: 'Connection',
     ConnectionClose: 'close',
     PaddingCharacter: ' ',
     PageQuery: '?limit=1',
     AfterQueryPrefix: '&after=',
+    NarratorName: 'Narrator',
+    UserText: 'Hello.',
+    AssistantText: 'Hi.',
   });
 
   static #offlineClient = new Proxy(
@@ -130,6 +141,27 @@ export class RouteTestServer {
   }
 
   /**
+   * @param {string} tempRoot
+   * @param {string} envApiKey
+   * @returns {Readonly<{port: number, rootDir: string, localDir: string, dbPath: string, secretsPath: string, syncStatePath: string, conflictsDir: string, envApiKey: string, r2: null}>}
+   */
+  static createConfig(tempRoot, envApiKey) {
+    const settings = RouteTestServer.#Settings;
+    const localDir = path.join(tempRoot, settings.LocalDirName);
+    return Object.freeze({
+      port: settings.AnyPort,
+      rootDir: tempRoot,
+      localDir,
+      dbPath: path.join(localDir, settings.DbFileName),
+      secretsPath: path.join(localDir, settings.SecretsFileName),
+      syncStatePath: path.join(localDir, settings.SyncStateFileName),
+      conflictsDir: path.join(localDir, settings.ConflictsDirName),
+      envApiKey,
+      r2: null,
+    });
+  }
+
+  /**
    * @param {{tempPrefix: string, envApiKey: string, serverOptions?: object}} options
    * @returns {Promise<RouteTestServer>}
    * @throws {Error}
@@ -139,7 +171,6 @@ export class RouteTestServer {
     OptionsCheck.assert(options, settings.StartKeys, settings.StartLabel);
     const { tempPrefix, envApiKey, serverOptions = {} } = options;
     const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), tempPrefix));
-    const localDir = path.join(tempRoot, settings.LocalDirName);
     const rateLimiter = new RecordingRateLimiter();
     const logCalls = [];
     const serverLog = Object.freeze({
@@ -148,17 +179,7 @@ export class RouteTestServer {
       error: RouteTestServer.#recordLevel(logCalls, RouteTestServer.Level.Error),
     });
     const createOptions = {
-      config: Object.freeze({
-        port: settings.AnyPort,
-        rootDir: tempRoot,
-        localDir,
-        dbPath: path.join(localDir, settings.DbFileName),
-        secretsPath: path.join(localDir, settings.SecretsFileName),
-        syncStatePath: path.join(localDir, settings.SyncStateFileName),
-        conflictsDir: path.join(localDir, settings.ConflictsDirName),
-        envApiKey,
-        r2: null,
-      }),
+      config: RouteTestServer.createConfig(tempRoot, envApiKey),
       client: RouteTestServer.#offlineClient,
       modelCatalog: createFakeModelCatalog().catalog,
       rateLimiter,
@@ -204,6 +225,52 @@ export class RouteTestServer {
     } finally {
       fs.rmSync(tempRoot, { recursive: true, force: true });
     }
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} segment
+   * @returns {string}
+   */
+  static collectionPath(campaignId, segment) {
+    return `${RouteTestServer.CampaignsPath}/${campaignId}/${segment}`;
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} segment
+   * @param {string} itemId
+   * @returns {string}
+   */
+  static itemPath(campaignId, segment, itemId) {
+    return `${RouteTestServer.collectionPath(campaignId, segment)}/${itemId}`;
+  }
+
+  /**
+   * @param {{items: Array<{id: string}>}} listed
+   * @returns {string[]}
+   */
+  static listedIds(listed) {
+    return listed.items.map((item) => item.id);
+  }
+
+  /**
+   * @param {import('../../src/store/SqliteStore.mjs').SqliteStore} store
+   * @param {string} campaignId
+   * @returns {object}
+   * @throws {Error}
+   */
+  static commitNarratorTurnPair(store, campaignId) {
+    const settings = RouteTestServer.#Settings;
+    const narratorBeat = { speakerType: SpeakerType.Narrator, characterId: null, speakerName: settings.NarratorName };
+    return store.commitTurnPair({
+      campaignId,
+      userTurn: { mode: TurnMode.Normal, rawText: settings.UserText },
+      userBeat: { ...narratorBeat, text: settings.UserText },
+      assistantTurn: { mode: TurnMode.Normal, rawText: settings.AssistantText },
+      assistantBeats: [{ ...narratorBeat, text: settings.AssistantText }],
+      nextSceneState: store.getCampaign(campaignId).sceneState,
+    });
   }
 
   /**
@@ -273,8 +340,8 @@ export class RouteTestServer {
     const { url, csrfToken } = this.server;
     const headers = {
       ...extraHeaders,
-      [settings.OriginHeader]: url,
-      [settings.CsrfHeader]: csrfToken,
+      [RouteTestServer.Sample.OriginHeader]: url,
+      [RouteTestServer.Sample.CsrfHeader]: csrfToken,
     };
     if (contentType !== undefined) {
       headers[RouteTestServer.Sample.ContentTypeHeader] = contentType;
@@ -315,6 +382,16 @@ export class RouteTestServer {
    */
   async createCampaign(body) {
     return await this.createItem(RouteTestServer.CampaignsPath, body);
+  }
+
+  /**
+   * @param {string} title
+   * @returns {Promise<string>}
+   * @throws {Error}
+   */
+  async createCampaignId(title) {
+    const campaign = await this.createCampaign({ title });
+    return campaign.id;
   }
 
   /**
@@ -389,11 +466,25 @@ export class RouteTestServer {
     const rejected = [
       [RouteTestServer.Sample.MalformedBody, RouteTestServer.Text.Malformed],
       [RouteTestServer.Sample.ArrayBody, RouteTestServer.Text.NotObject],
-      [RouteTestServer.Sample.EmptyBody, RouteTestServer.Text.EmptyBody],
     ];
     for (const [body, message] of rejected) {
       await this.assertErrorAnswer({ method, path: requestPath, body }, HttpStatus.BadRequest, message);
     }
+    await this.assertRejectsEmptyBody(method, requestPath);
+  }
+
+  /**
+   * @param {string} method
+   * @param {string} requestPath
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  async assertRejectsEmptyBody(method, requestPath) {
+    await this.assertErrorAnswer(
+      { method, path: requestPath, body: RouteTestServer.Sample.EmptyBody },
+      HttpStatus.BadRequest,
+      RouteTestServer.Text.EmptyBody,
+    );
   }
 
   /**
@@ -415,18 +506,38 @@ export class RouteTestServer {
 
   /**
    * @param {string} listPath
-   * @returns {Promise<{firstPage: object, secondPage: object}>}
+   * @returns {Promise<{ids: string[], nextCursor: string | null}>}
    * @throws {Error}
    */
-  async readTwoPages(listPath) {
+  async readTwoPageIds(listPath) {
     const settings = RouteTestServer.#Settings;
     const pagePath = `${listPath}${settings.PageQuery}`;
     const firstPage = await this.readOk(pagePath);
+    assert.equal(firstPage.items.length, RouteTestServer.Sample.One);
     assert.notEqual(firstPage.nextCursor, null);
     const secondPage = await this.readOk(
       `${pagePath}${settings.AfterQueryPrefix}${encodeURIComponent(firstPage.nextCursor)}`,
     );
-    return { firstPage, secondPage };
+    return {
+      ids: [...RouteTestServer.listedIds(firstPage), ...RouteTestServer.listedIds(secondPage)],
+      nextCursor: secondPage.nextCursor,
+    };
+  }
+
+  /**
+   * @param {Array<{method: string, path: string, body?: string}>} requests
+   * @param {string} campaignId
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  async assertCampaignNotFound(requests, campaignId) {
+    for (const request of requests) {
+      await this.assertErrorAnswer(
+        request,
+        HttpStatus.NotFound,
+        `${RouteTestServer.Text.CampaignNotFoundPrefix}${campaignId}`,
+      );
+    }
   }
 
   /**
@@ -460,13 +571,29 @@ export class RouteTestServer {
     testContext.mock.method(this.server.store, storeMethodName, () => {
       throw new Error(`${sample.ListFailurePrefix}${this.config.envApiKey}`);
     });
-    this.clearLog();
-    await this.assertErrorAnswer(
+    await this.assertLoggedServerError(
       { method: HttpMethod.Get, path: `${listPath}${sample.FailingListQuery}` },
-      HttpStatus.ServerError,
       `${sample.ListFailurePrefix}${RouteTestServer.Text.Redacted}`,
+      listPath,
     );
-    this.assertSingleHttpError({ method: HttpMethod.Get, path: listPath, statusCode: HttpStatus.ServerError });
+  }
+
+  /**
+   * @param {{method: string, path: string, body?: string, contentType?: string}} request
+   * @param {string} message
+   * @param {string} [loggedPath]
+   * @returns {Promise<unknown[]>}
+   * @throws {Error}
+   */
+  async assertLoggedServerError(request, message, loggedPath = request.path) {
+    this.clearLog();
+    await this.assertErrorAnswer(request, HttpStatus.ServerError, message);
+    const errorCalls = this.callsFor(RouteTestServer.Level.Error, RouteTestServer.ErrorScope);
+    assert.equal(errorCalls.length, RouteTestServer.#Settings.SingleCall);
+    const [errorCall] = errorCalls;
+    const [, , loggedFields] = errorCall;
+    assert.deepEqual(loggedFields, { method: request.method, path: loggedPath, statusCode: HttpStatus.ServerError });
+    return errorCall;
   }
 
   /**
@@ -508,20 +635,6 @@ export class RouteTestServer {
    */
   callsFor(level, scope) {
     return this.#logCalls.filter(([callLevel, callScope]) => callLevel === level && callScope === scope);
-  }
-
-  /**
-   * @param {{method: string, path: string, statusCode: number}} fields
-   * @returns {unknown[]}
-   * @throws {assert.AssertionError}
-   */
-  assertSingleHttpError(fields) {
-    const errorCalls = this.callsFor(RouteTestServer.Level.Error, RouteTestServer.ErrorScope);
-    assert.equal(errorCalls.length, RouteTestServer.#Settings.SingleCall);
-    const [errorCall] = errorCalls;
-    const [, , loggedFields] = errorCall;
-    assert.deepEqual(loggedFields, fields);
-    return errorCall;
   }
 
   /**

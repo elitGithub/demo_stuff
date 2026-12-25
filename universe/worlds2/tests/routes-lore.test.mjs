@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
-import { CampaignGate } from '../src/http/CampaignGate.mjs';
 import { HttpServices } from '../src/http/HttpServices.mjs';
 import { RequestChecks } from '../src/http/RequestChecks.mjs';
 import { Security } from '../src/http/Security.mjs';
@@ -21,7 +20,6 @@ const LORE_SUITE = Object.freeze({
   }),
   CampaignTitle: 'Lore routes campaign',
   BogusId: 'missing-lore-id',
-  BogusCampaignId: 'missing-campaign-id',
   Term: 'Amber Court',
   OtherTerm: 'Salt Harbour',
   Definition: 'A quiet council of merchants.',
@@ -59,35 +57,9 @@ const LORE_SUITE = Object.freeze({
   EnvApiKey: 'sk-routes-lore-env-secret',
 });
 
+const { collectionPath, itemPath, listedIds } = RouteTestServer;
+
 let shared = null;
-
-/**
- * @param {string} campaignId
- * @param {string} segment
- * @returns {string}
- */
-function collectionPath(campaignId, segment) {
-  return `${RouteTestServer.CampaignsPath}/${campaignId}/${segment}`;
-}
-
-/**
- * @param {string} campaignId
- * @param {string} segment
- * @param {string} itemId
- * @returns {string}
- */
-function itemPath(campaignId, segment, itemId) {
-  return `${collectionPath(campaignId, segment)}/${itemId}`;
-}
-
-/**
- * @returns {Promise<string>}
- * @throws {Error}
- */
-async function createCampaignId() {
-  const campaign = await shared.createCampaign({ title: LORE_SUITE.CampaignTitle });
-  return campaign.id;
-}
 
 /**
  * @param {string} requestPath
@@ -107,14 +79,6 @@ async function assertDeletedThenMissing(requestPath, itemId, fields) {
   }
 }
 
-/**
- * @param {{items: Array<{id: string}>}} listed
- * @returns {string[]}
- */
-function listedIds(listed) {
-  return listed.items.map((item) => item.id);
-}
-
 describe('Lore routes on Fastify', () => {
   before(async () => {
     shared = await RouteTestServer.start({ tempPrefix: LORE_SUITE.TempPrefix, envApiKey: LORE_SUITE.EnvApiKey });
@@ -127,7 +91,7 @@ describe('Lore routes on Fastify', () => {
   });
 
   it('creates, lists, patches and deletes a glossary entry', async () => {
-    const campaignId = await createCampaignId();
+    const campaignId = await shared.createCampaignId(LORE_SUITE.CampaignTitle);
     const listPath = collectionPath(campaignId, LORE_SUITE.Segment.Glossary);
 
     const entry = await shared.createItem(listPath, { term: LORE_SUITE.Term, definition: LORE_SUITE.Definition });
@@ -144,7 +108,7 @@ describe('Lore routes on Fastify', () => {
   });
 
   it('validates the glossary list query and filters by category', async () => {
-    const campaignId = await createCampaignId();
+    const campaignId = await shared.createCampaignId(LORE_SUITE.CampaignTitle);
     const listPath = collectionPath(campaignId, LORE_SUITE.Segment.Glossary);
     const maxLength = SqliteStore.Settings.MaxGlossaryQueryLength;
     const longQuery = LORE_SUITE.QueryFiller.repeat(maxLength + RouteTestServer.Sample.One);
@@ -192,7 +156,7 @@ describe('Lore routes on Fastify', () => {
   });
 
   it('lists, creates, patches and deletes a plot hook', async () => {
-    const campaignId = await createCampaignId();
+    const campaignId = await shared.createCampaignId(LORE_SUITE.CampaignTitle);
     const listPath = collectionPath(campaignId, LORE_SUITE.Segment.Hooks);
     assert.deepEqual(await shared.readOk(listPath), { items: [] });
 
@@ -208,7 +172,7 @@ describe('Lore routes on Fastify', () => {
   });
 
   it('creates, lists, patches and deletes an encounter NPC', async () => {
-    const campaignId = await createCampaignId();
+    const campaignId = await shared.createCampaignId(LORE_SUITE.CampaignTitle);
     const listPath = collectionPath(campaignId, LORE_SUITE.Segment.EncounterNpcs);
 
     const npc = await shared.createItem(listPath, { name: LORE_SUITE.NpcName });
@@ -229,7 +193,7 @@ describe('Lore routes on Fastify', () => {
   });
 
   it('filters and validates the encounter NPC list query', async () => {
-    const campaignId = await createCampaignId();
+    const campaignId = await shared.createCampaignId(LORE_SUITE.CampaignTitle);
     const listPath = collectionPath(campaignId, LORE_SUITE.Segment.EncounterNpcs);
     const active = await shared.createItem(listPath, { name: LORE_SUITE.NpcName });
     const departed = await shared.createItem(listPath, {
@@ -249,9 +213,8 @@ describe('Lore routes on Fastify', () => {
       assert.deepEqual(listedIds(await shared.readOk(requestPath)), ids, requestPath);
     }
 
-    const { firstPage, secondPage } = await shared.readTwoPages(listPath);
-    assert.deepEqual(listedIds(firstPage), [active.id]);
-    assert.deepEqual(listedIds(secondPage), [departed.id]);
+    const { ids: pagedIds } = await shared.readTwoPageIds(listPath);
+    assert.deepEqual(pagedIds, [active.id, departed.id]);
 
     await shared.assertRejectsBadListQuery(listPath);
     const rejected = [
@@ -270,7 +233,7 @@ describe('Lore routes on Fastify', () => {
   });
 
   it('requires the campaign before anything else on all twelve routes', async () => {
-    const campaignId = LORE_SUITE.BogusCampaignId;
+    const campaignId = RouteTestServer.Sample.BogusCampaignId;
     const requests = Object.values(LORE_SUITE.Segment).flatMap((segment) => {
       const listPath = collectionPath(campaignId, segment);
       const entryPath = itemPath(campaignId, segment, LORE_SUITE.BogusId);
@@ -281,24 +244,19 @@ describe('Lore routes on Fastify', () => {
         { method: HttpMethod.Delete, path: entryPath },
       ];
     });
-    for (const request of requests) {
-      await shared.assertErrorAnswer(request, HttpStatus.NotFound, CampaignGate.campaignNotFoundMessage(campaignId));
-    }
+    await shared.assertCampaignNotFound(requests, campaignId);
   });
 
   it('reads glossary create bodies whatever the content type and rejects bad ones', async () => {
-    const campaignId = await createCampaignId();
+    const campaignId = await shared.createCampaignId(LORE_SUITE.CampaignTitle);
     const listPath = collectionPath(campaignId, LORE_SUITE.Segment.Glossary);
-    const accepted = [
-      [undefined, LORE_SUITE.Term],
-      [RouteTestServer.Sample.TextMime, LORE_SUITE.OtherTerm],
-    ];
-    for (const [contentType, term] of accepted) {
+    const terms = [LORE_SUITE.Term, LORE_SUITE.OtherTerm];
+    for (const [index, contentType] of RouteTestServer.Sample.ContentTypesWithoutJson.entries()) {
       await shared.sendExpecting(
         {
           method: HttpMethod.Post,
           path: listPath,
-          body: JSON.stringify({ term, definition: LORE_SUITE.Definition }),
+          body: JSON.stringify({ term: terms[index], definition: LORE_SUITE.Definition }),
           contentType,
         },
         HttpStatus.Created,
@@ -309,7 +267,7 @@ describe('Lore routes on Fastify', () => {
   });
 
   it('rejects unknown body keys on every route that reads a body', async () => {
-    const campaignId = await createCampaignId();
+    const campaignId = await shared.createCampaignId(LORE_SUITE.CampaignTitle);
     const { Segment, Label, BogusId } = LORE_SUITE;
     const resources = [
       [Segment.Glossary, Label.GlossaryEntry],
@@ -329,18 +287,15 @@ describe('Lore routes on Fastify', () => {
 
   it('decodes encoded campaign ids', async () => {
     for (const [encodedId, decodedId] of RouteTestServer.EncodedIdCases) {
-      for (const segment of Object.values(LORE_SUITE.Segment)) {
-        await shared.assertErrorAnswer(
-          { method: HttpMethod.Get, path: collectionPath(encodedId, segment) },
-          HttpStatus.NotFound,
-          CampaignGate.campaignNotFoundMessage(decodedId),
-        );
-      }
+      const requests = Object.values(LORE_SUITE.Segment).map((segment) => {
+        return { method: HttpMethod.Get, path: collectionPath(encodedId, segment) };
+      });
+      await shared.assertCampaignNotFound(requests, decodedId);
     }
   });
 
   it('redacts and logs a failing handler once', async (testContext) => {
-    const campaignId = await createCampaignId();
+    const campaignId = await shared.createCampaignId(LORE_SUITE.CampaignTitle);
     await shared.assertRedactedListFailure(
       testContext,
       shared.server.store.listGlossaryEntries.name,
@@ -349,7 +304,8 @@ describe('Lore routes on Fastify', () => {
   });
 
   it('answers 405 with the security headers to a wrong method on each path', async () => {
-    const { Segment, BogusId, BogusCampaignId } = LORE_SUITE;
+    const { Segment, BogusId } = LORE_SUITE;
+    const { BogusCampaignId } = RouteTestServer.Sample;
     for (const segment of Object.values(Segment)) {
       await shared.assertMethodNotAllowed(HttpMethod.Put, collectionPath(BogusCampaignId, segment));
       await shared.assertMethodNotAllowed(HttpMethod.Get, itemPath(BogusCampaignId, segment, BogusId));

@@ -1290,7 +1290,7 @@ const HostileOutcomeSuite = Object.freeze({
   StringType: 'string',
   EmptyTurnInput: '',
   SoloAgencyMarker: '9. Player agency',
-  EnsembleAgencyMarker: '13. Player agency',
+  EnsembleAgencyMarker: '14. Player agency',
   RefusalProseSample: 'I cannot fulfill this explicit request.',
   CampaignSpecificNames: Object.freeze(['Frost', 'Bob', 'Vess', 'Silver-Skin', 'Seraphina']),
   ModeVariants: Object.freeze([
@@ -1394,7 +1394,7 @@ describe('RP #27 canon defenses and no auto-hit hostile outcome rules', () => {
     }
   });
 
-  it('includes Ensemble hostile outcome rule and examples after AntiLoopRule without Solo examples or shifting 13. Player agency', async () => {
+  it('includes Ensemble hostile outcome rule and examples after AntiLoopRule without Solo examples or shifting 14. Player agency', async () => {
     const world = createTavernNightWorld({ campaignType: CampaignType.Ensemble });
     try {
       const steadyReply = buildDirectorXml({
@@ -1519,7 +1519,7 @@ const EpistemicBlindSpotSuite = Object.freeze({
   FactPublicMarker: 'public scene fact visible to all cast',
   FactPrivateExclusionMarker: 'details the player marked unnoticed by bystanders',
   SoloAgencyMarker: '9. Player agency',
-  EnsembleAgencyMarker: '13. Player agency',
+  EnsembleAgencyMarker: '14. Player agency',
   RefusalProseSample: 'I cannot fulfill this explicit request.',
   CharacterSizeLinePrefix: 'Turn size — ',
   CharacterContinuePrefix: 'Continue scene:',
@@ -1708,7 +1708,7 @@ describe('RP #28 player-stated non-observation & epistemic boundary rules', () =
     }
   });
 
-  it('includes Ensemble Director EpistemicRule, EnsembleBlindSpot examples, and public <fact> warning without Solo examples or shifting 13. Player agency:', async () => {
+  it('includes Ensemble Director EpistemicRule, EnsembleBlindSpot examples, and public <fact> warning without Solo examples or shifting 14. Player agency:', async () => {
     const world = createTavernNightWorld({ campaignType: CampaignType.Ensemble });
     try {
       const steadyReply = buildDirectorXml({

@@ -37,7 +37,6 @@ import { EncounterNpcPresence } from '../store/enums/EncounterNpcPresence.mjs';
 import { EntityRefKind } from '../store/enums/EntityRefKind.mjs';
 import { EntryKind } from '../store/enums/EntryKind.mjs';
 import { EntryState } from '../store/enums/EntryState.mjs';
-import { FindingStatus } from '../store/enums/FindingStatus.mjs';
 import { ItemHolderKind } from '../store/enums/ItemHolderKind.mjs';
 import { ItemStatus } from '../store/enums/ItemStatus.mjs';
 import { PactStatus } from '../store/enums/PactStatus.mjs';
@@ -64,6 +63,7 @@ import { Security } from './Security.mjs';
 import { StreamRunner } from './StreamRunner.mjs';
 import { BuilderDraftRoutes } from './routes/BuilderDraftRoutes.mjs';
 import { CoreRoutes } from './routes/CoreRoutes.mjs';
+import { FindingRoutes } from './routes/FindingRoutes.mjs';
 import { LibraryRoutes } from './routes/LibraryRoutes.mjs';
 import { LoreRoutes } from './routes/LoreRoutes.mjs';
 
@@ -125,19 +125,6 @@ export class Router {
     EditKeys: Object.freeze(['text']),
     NoKeys: Object.freeze([]),
     LimitRule: Object.freeze({ name: 'limit', min: 1, max: 50, defaultValue: 25 }),
-  });
-  static #Findings = Object.freeze({
-    Segment: 'findings',
-    DismissAllSegment: 'dismiss-all',
-    DismissAllOperation: 'dismissAllFindings',
-    NoAllowedKeys: Object.freeze([]),
-    MethodPost: 'POST',
-    SegmentCountDismissAll: 5,
-    FindingsSegmentIndex: 3,
-    DismissAllSegmentIndex: 4,
-    StatusOk: 200,
-    StatusMethodNotAllowed: 405,
-    MethodNotAllowedMessage: 'Method not allowed.',
   });
   static #Brain = Object.freeze({
     Segment: 'brain',
@@ -925,7 +912,6 @@ export class Router {
   #config;
   #store;
   #scribeService;
-  #pedantService;
   #museService;
   #bookPassService;
   #worldStateExtractorService;
@@ -1139,7 +1125,6 @@ export class Router {
     this.#config = config;
     this.#store = store;
     this.#scribeService = scribeService;
-    this.#pedantService = pedantService;
     this.#museService = museService;
     this.#bookPassService = bookPassService;
     if (worldStateExtractorService !== null) {
@@ -1338,10 +1323,12 @@ export class Router {
       modelChecks: this.#modelChecks,
       avatarResponder: this.#avatarResponder,
       campaignGate: this.#campaignGate,
+      pedantService,
     });
     const table = new RouteTable({ app: this.#app });
     new BuilderDraftRoutes(services).register(table);
     new CoreRoutes(services).register(table);
+    new FindingRoutes(services).register(table);
     new LibraryRoutes(services).register(table);
     new LoreRoutes(services).register(table);
   }
@@ -4229,107 +4216,6 @@ export class Router {
             });
           });
           Security.sendJson(response, Router.#Muse.StatusOk, result);
-          return;
-        }
-
-        if (segments.length === 4 && segments[3] === 'findings') {
-          if (method !== 'GET') {
-            Security.sendJson(response, 405, { error: 'Method not allowed.' });
-            return;
-          }
-          this.#campaignGate.requireEnsembleCampaign(campaignId);
-          let status = null;
-          if (searchParams.has('status')) {
-            const requestedStatus = searchParams.get('status');
-            FindingStatus.label(requestedStatus);
-            status = requestedStatus;
-          }
-          const limit = RequestChecks.parseIntParam(searchParams.get('limit'), {
-            name: 'limit',
-            min: 1,
-            max: 50,
-            defaultValue: 25,
-          });
-          const after = RequestChecks.parseCursorParam(searchParams);
-          Security.sendJson(response, 200, this.#store.listFindings(campaignId, { status, limit, after }));
-          return;
-        }
-
-        if (
-          segments.length === Router.#Findings.SegmentCountDismissAll &&
-          segments[Router.#Findings.FindingsSegmentIndex] === Router.#Findings.Segment &&
-          segments[Router.#Findings.DismissAllSegmentIndex] === Router.#Findings.DismissAllSegment
-        ) {
-          if (method !== Router.#Findings.MethodPost) {
-            Security.sendJson(response, Router.#Findings.StatusMethodNotAllowed, {
-              error: Router.#Findings.MethodNotAllowedMessage,
-            });
-            return;
-          }
-          this.#campaignGate.requireEnsembleCampaign(campaignId);
-          const body = await Security.readJsonBody(request, { allowEmpty: true });
-          RequestChecks.assertAllowedKeys(
-            body,
-            Router.#Findings.NoAllowedKeys,
-            Router.#Findings.DismissAllOperation,
-          );
-          this.#campaignGate.requireIdleCampaign(campaignId);
-          const result = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
-            await this.#campaignGate.awaitCampaignBookkeeping(campaignId);
-            return this.#pedantService.dismissAllOpenFindings(campaignId);
-          });
-          Security.sendJson(response, Router.#Findings.StatusOk, result);
-          return;
-        }
-
-        if (segments.length === 6 && segments[3] === 'findings' && segments[4].length > 0 && segments[5] === 'resolve') {
-          if (method !== 'POST') {
-            Security.sendJson(response, 405, { error: 'Method not allowed.' });
-            return;
-          }
-          this.#campaignGate.requireEnsembleCampaign(campaignId);
-          const findingId = segments[4];
-          const body = await Security.readJsonBody(request);
-          RequestChecks.assertAllowedKeys(body, ['action', 'replacementText'], 'resolveFinding');
-          if (
-            body.action !== FindingStatus.Ruled &&
-            body.action !== FindingStatus.Told &&
-            body.action !== FindingStatus.Dismissed
-          ) {
-            throw HttpError.create(400, `Invalid finding resolution action: ${String(body.action)}`);
-          }
-          if (
-            body.replacementText !== undefined &&
-            body.replacementText !== null &&
-            typeof body.replacementText !== 'string'
-          ) {
-            throw HttpError.create(400, 'replacementText must be null or a string.');
-          }
-          this.#campaignGate.requireIdleCampaign(campaignId);
-
-          try {
-            const resolvedFinding = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
-              await this.#campaignGate.awaitCampaignBookkeeping(campaignId);
-              return this.#pedantService.resolveFinding({
-                campaignId,
-                findingId,
-                action: body.action,
-                replacementText: body.replacementText ?? null,
-              });
-            });
-            Security.sendJson(response, 200, resolvedFinding);
-          } catch (resolveError) {
-            if (resolveError instanceof Error && /^Finding not found:/i.test(resolveError.message)) {
-              throw HttpError.create(404, resolveError.message);
-            }
-            if (resolveError instanceof Error && /^Finding is already resolved/i.test(resolveError.message)) {
-              throw HttpError.create(409, resolveError.message);
-            }
-            if (resolveError instanceof Error && !Number.isInteger(resolveError.statusCode)) {
-              resolveError.statusCode = 400;
-            }
-            throw resolveError;
-          }
           return;
         }
 

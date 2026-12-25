@@ -154,6 +154,15 @@ export class EncounterNpcRoster {
   }
 
   /**
+   * @param {{mergedIntoCharacterId?: string | null}} npc
+   * @returns {boolean}
+   */
+  static isMerged(npc) {
+    return typeof npc.mergedIntoCharacterId === EncounterNpcRoster.Settings.StringType &&
+      npc.mergedIntoCharacterId.length > EncounterNpcRoster.Settings.Zero;
+  }
+
+  /**
    * @param {object} npc
    * @returns {string}
    */
@@ -670,6 +679,7 @@ export class EncounterNpcRoster {
       const departedNameMatches = workingNpcs.filter((npc) => {
         return (
           npc.presence === EncounterNpcPresence.Departed &&
+          !EncounterNpcRoster.isMerged(npc) &&
           !createdThisTurnIds.has(npc.id) &&
           EncounterNpcRoster.namesMatch(npc.name, cleanName)
         );
@@ -909,6 +919,9 @@ export class EncounterNpcRoster {
       };
       if (rawNpc.campaignId !== undefined) {
         clonedNpc.campaignId = rawNpc.campaignId;
+      }
+      if (rawNpc.mergedIntoCharacterId !== undefined) {
+        clonedNpc.mergedIntoCharacterId = rawNpc.mergedIntoCharacterId;
       }
       workingNpcs.push(clonedNpc);
       allTakenHandles.add(clonedNpc.handle);
@@ -1285,7 +1298,7 @@ export class EncounterNpcRoster {
         throw new TypeError('Each NPC entry must be a plain object.');
       }
       const handle = EncounterNpcRoster.#validateNpcHandle(npc);
-      if (EncounterNpcRoster.presenceOf(npc) !== EncounterNpcPresence.Departed) {
+      if (EncounterNpcRoster.presenceOf(npc) !== EncounterNpcPresence.Departed || EncounterNpcRoster.isMerged(npc)) {
         continue;
       }
       const introducedTurnSeq = Number.isInteger(npc.introducedTurnSeq) ? npc.introducedTurnSeq : 0;

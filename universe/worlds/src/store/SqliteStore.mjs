@@ -1129,6 +1129,12 @@ export class SqliteStore {
     UpdateBeatWitnessSql: 'UPDATE beats SET witness_ids_json = ? WHERE id = ?',
     RewindBrainReadsSql: `UPDATE brain_reads SET read_seq = ?
       WHERE campaign_id = ? AND read_seq >= ? AND character_id IN (SELECT value FROM json_each(?))`,
+    FinishBrainReadSql: `INSERT INTO brain_reads (character_id, campaign_id, read_seq) VALUES (?, ?, ?)
+      ON CONFLICT(character_id) DO UPDATE SET read_seq = CASE
+        WHEN brain_reads.read_seq < (SELECT from_seq FROM brain_round_characters WHERE id = ?)
+          THEN brain_reads.read_seq
+        ELSE excluded.read_seq
+      END`,
     BeatSegment: Object.freeze({
       OptionsLabel: 'replaceAssistantBeatSegment options',
       AllowedKeys: Object.freeze([
@@ -3483,10 +3489,7 @@ export class SqliteStore {
         now,
         rowId,
       );
-      this.#db.prepare(
-        `INSERT INTO brain_reads (character_id, campaign_id, read_seq) VALUES (?, ?, ?)
-         ON CONFLICT(character_id) DO UPDATE SET read_seq = excluded.read_seq`,
-      ).run(row.character_id, row.campaign_id, row.to_seq);
+      this.#db.prepare(storeSettings.FinishBrainReadSql).run(row.character_id, row.campaign_id, row.to_seq, rowId);
       this.#bumpChangeSeq();
       return true;
     });
@@ -5722,8 +5725,7 @@ export class SqliteStore {
       return (
         CharacterCard.isPlainObject(parsedPlan) &&
         CharacterCard.isPlainObject(parsedPlan.flashbackExit) &&
-        typeof parsedPlan.flashbackExit.flashbackId === settings.StringType &&
-        parsedPlan.flashbackExit.flashbackId.trim().length > settings.ZeroValue
+        this.#isNonBlankString(parsedPlan.flashbackExit.flashbackId)
       );
     }
     return false;
@@ -5867,11 +5869,6 @@ export class SqliteStore {
     if (!Array.isArray(directorPlan.mergedWalkOns)) {
       throw new TypeError(messages.NotArray);
     }
-    /**
-     * @param {unknown} value
-     * @returns {boolean}
-     */
-    const isFilled = (value) => typeof value === settings.StringType && value.trim().length > settings.Zero;
     for (const merge of directorPlan.mergedWalkOns) {
       if (!CharacterCard.isPlainObject(merge)) {
         throw new TypeError(messages.EntryNotObject);
@@ -5881,10 +5878,13 @@ export class SqliteStore {
           throw new TypeError(`${messages.UnknownKeyPrefix}${String(key)}`);
         }
       }
-      if (!isFilled(merge.handle) || !isFilled(merge.characterId)) {
+      if (!this.#isNonBlankString(merge.handle) || !this.#isNonBlankString(merge.characterId)) {
         throw new TypeError(messages.NameInvalid);
       }
-      if (!Array.isArray(merge.witnessBeatIds) || !merge.witnessBeatIds.every(isFilled)) {
+      if (
+        !Array.isArray(merge.witnessBeatIds)
+        || !merge.witnessBeatIds.every((beatId) => this.#isNonBlankString(beatId))
+      ) {
         throw new TypeError(messages.BeatIdsInvalid);
       }
     }
@@ -6103,7 +6103,7 @@ export class SqliteStore {
       const sceneStateAfter = turn.sceneStateAfter === undefined || turn.sceneStateAfter === null
         ? null
         : this.#normalizeSceneState(turn.sceneStateAfter, null);
-      const createdAt = typeof turn.createdAt === 'string' && turn.createdAt.trim().length > 0
+      const createdAt = this.#isNonBlankString(turn.createdAt)
         ? turn.createdAt.trim()
         : null;
       const flashback = this.#normalizeTurnFlashback(
@@ -6725,6 +6725,11 @@ export class SqliteStore {
 
       this.#db.prepare(sql.ResetHooks).run(HookStatus.Unused, now, campaignId);
 
+      const removedReplies = removedRows.filter((row) => row.role === TurnRole.Assistant);
+      for (const reply of removedReplies) {
+        this.#undoMergedWalkOnsInTx(campaignId, reply);
+      }
+
       const playedRow = removedRows.find((row) => row.hooks_before_json !== null);
       if (playedRow !== undefined) {
         this.#worldState.removePlayMadeRows(campaignId, keptSeq, playedRow.created_at);
@@ -6734,11 +6739,8 @@ export class SqliteStore {
         .all(campaignId, campaignId)
         .map((row) => row.characterName);
 
-      for (const row of removedRows) {
-        if (row.role === TurnRole.Assistant) {
-          this.#cleanupFlashbackExitOnDelete(campaignId, row);
-          this.#undoMergedWalkOnsInTx(campaignId, row);
-        }
+      for (const reply of removedReplies) {
+        this.#cleanupFlashbackExitOnDelete(campaignId, reply);
       }
       this.#db.prepare(sql.DeleteRemovedTurns).run(campaignId, keptSeq);
 
@@ -7205,8 +7207,7 @@ export class SqliteStore {
       ];
       for (const witnessId of candidateWitnessIds) {
         if (
-          typeof witnessId === settings.StringType &&
-          witnessId.trim().length > settings.ZeroValue &&
+          this.#isNonBlankString(witnessId) &&
           !seenWitnessIds.has(witnessId)
         ) {
           seenWitnessIds.add(witnessId);
@@ -7474,10 +7475,7 @@ export class SqliteStore {
       new Set(
         mappedItems
           .map((item) => item.turnId)
-          .filter(
-            (turnId) => typeof turnId === SqliteStore.Settings.StringType
-              && turnId.trim().length > SqliteStore.Settings.Zero,
-          ),
+          .filter((turnId) => this.#isNonBlankString(turnId)),
       ),
     );
     const turnsById = new Map();
@@ -9922,6 +9920,14 @@ export class SqliteStore {
 
   /**
    * @param {unknown} value
+   * @returns {boolean}
+   */
+  #isNonBlankString(value) {
+    return typeof value === SqliteStore.Settings.StringType && value.trim().length > SqliteStore.Settings.Zero;
+  }
+
+  /**
+   * @param {unknown} value
    * @param {string} fieldName
    * @returns {void}
    * @throws {RangeError}
@@ -10400,7 +10406,7 @@ export class SqliteStore {
     )
       ? parsed.slotMinutes
       : SqliteStore.Settings.DefaultSlotMinutes;
-    const dayOfWeek = typeof parsed.dayOfWeek === 'string' && parsed.dayOfWeek.trim().length > SqliteStore.Settings.ZeroValue
+    const dayOfWeek = this.#isNonBlankString(parsed.dayOfWeek)
       ? parsed.dayOfWeek.trim()
       : null;
     const busyLevel = typeof parsed.busyLevel === 'string' && BusyLevel.AllValues.includes(parsed.busyLevel)
@@ -11468,7 +11474,7 @@ export class SqliteStore {
       }
       if (row.action === ProposalAction.RelFacetUpdate || row.action === ProposalAction.RelFacetFade) {
         const facetLookup = payload.facetId ?? payload.facetCode;
-        const targetFacet = typeof facetLookup === SqliteStore.Settings.StringType && facetLookup.trim().length > SqliteStore.Settings.Zero
+        const targetFacet = this.#isNonBlankString(facetLookup)
           ? this.#worldState.getFacet(row.campaign_id, facetLookup)
           : null;
         if (targetFacet === null) {
@@ -11532,17 +11538,13 @@ export class SqliteStore {
       }
 
       let targetRelationship = null;
-      if (
-        typeof payload.relationshipId === SqliteStore.Settings.StringType &&
-        payload.relationshipId.trim().length > SqliteStore.Settings.Zero
-      ) {
+      if (this.#isNonBlankString(payload.relationshipId)) {
         targetRelationship = this.#worldState.getRelationship(row.campaign_id, payload.relationshipId);
       }
       if (
         targetRelationship === null &&
         typeof payload.toKind === SqliteStore.Settings.StringType &&
-        typeof payload.toRef === SqliteStore.Settings.StringType &&
-        payload.toRef.trim().length > SqliteStore.Settings.Zero
+        this.#isNonBlankString(payload.toRef)
       ) {
         targetRelationship = this.#worldState.getRelationshipByPair(
           row.campaign_id,
@@ -11590,13 +11592,9 @@ export class SqliteStore {
               payload,
             };
           }
-          const hasPayloadBond =
-            typeof payload.bond === SqliteStore.Settings.StringType &&
-            payload.bond.trim().length > SqliteStore.Settings.Zero;
+          const hasPayloadBond = this.#isNonBlankString(payload.bond);
           if (!hasPayloadBond) {
-            const hasRelationshipId =
-              typeof payload.relationshipId === SqliteStore.Settings.StringType &&
-              payload.relationshipId.trim().length > SqliteStore.Settings.Zero;
+            const hasRelationshipId = this.#isNonBlankString(payload.relationshipId);
             return {
               refusal: hasRelationshipId ? messages.RelationshipMissing : messages.InvalidRelationshipPayload,
               character,
@@ -11623,10 +11621,8 @@ export class SqliteStore {
         if (
           allowPendingSiblingRoot &&
           (row.action === ProposalAction.RelFacetAdd || row.action === ProposalAction.RelMilestone) &&
-          typeof payload.toKind === settings.StringType &&
-          payload.toKind.trim().length > settings.Zero &&
-          typeof payload.toRef === settings.StringType &&
-          payload.toRef.trim().length > settings.Zero
+          this.#isNonBlankString(payload.toKind) &&
+          this.#isNonBlankString(payload.toRef)
         ) {
           const siblingRoots = this.#db.prepare(settings.SelectPendingSiblingRootsSql).all(
             row.campaign_id,
@@ -11640,10 +11636,8 @@ export class SqliteStore {
               siblingPayload !== null &&
               siblingPayload.toKind === payload.toKind &&
               siblingPayload.toRef === payload.toRef &&
-              typeof siblingPayload.toLabel === settings.StringType &&
-              siblingPayload.toLabel.trim().length > settings.Zero &&
-              typeof siblingPayload.bond === settings.StringType &&
-              siblingPayload.bond.trim().length > settings.Zero
+              this.#isNonBlankString(siblingPayload.toLabel) &&
+              this.#isNonBlankString(siblingPayload.bond)
             );
           });
           if (hasMatchingSiblingRoot) {
@@ -11828,10 +11822,7 @@ export class SqliteStore {
       } else if (row.action === ProposalAction.RelMilestone) {
         let resolvedFacetId = null;
         const rawFacetLookup = payload.facetId ?? payload.facetCode;
-        if (
-          typeof rawFacetLookup === SqliteStore.Settings.StringType &&
-          rawFacetLookup.trim().length > SqliteStore.Settings.Zero
-        ) {
+        if (this.#isNonBlankString(rawFacetLookup)) {
           const foundFacet = this.#worldState.getFacet(row.campaign_id, rawFacetLookup);
           if (foundFacet !== null && foundFacet.relationshipId === targetRelationship.id) {
             resolvedFacetId = foundFacet.id;
@@ -12068,9 +12059,7 @@ export class SqliteStore {
     }
     const rawKnowledgeEntryIds = parsedPlan.flashbackExit.knowledgeEntryIds;
     if (Array.isArray(rawKnowledgeEntryIds)) {
-      const entryIds = rawKnowledgeEntryIds.filter(
-        (entryId) => typeof entryId === settings.StringType && entryId.trim().length > settings.ZeroValue,
-      );
+      const entryIds = rawKnowledgeEntryIds.filter((entryId) => this.#isNonBlankString(entryId));
       if (entryIds.length > settings.ZeroValue) {
         this.#db.prepare(settings.DeleteCardEntriesByIdsSql).run(campaignId, JSON.stringify(entryIds));
       }

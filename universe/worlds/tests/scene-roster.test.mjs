@@ -42,6 +42,12 @@ const Fixtures = Object.freeze({
       Object.freeze({ inFlashback: 'yes' }),
     ]),
   }),
+  Merge: Object.freeze({
+    Correction: 'A merge needs a walk-on now in the scene and a non-player Cast member who is neither Present nor Remote.',
+    SecondWalkOnId: 'npc-second',
+    SecondWalkOnHandle: 'second-watchman',
+    SecondWalkOnName: 'Night Watchman',
+  }),
   CastIds: Object.freeze({
     Frost: 'char-frost',
     Seraphina: 'char-seraphina',
@@ -313,7 +319,7 @@ function buildBaseRoster(overrides = {}) {
 }
 
 /**
- * @param {{plan: object, playerText?: string, pacing?: string, presentIds?: ReadonlyArray<string>, writtenForCastIds?: ReadonlyArray<string>, inFlashback?: boolean}} options
+ * @param {{plan: object, playerText?: string, pacing?: string, presentIds?: ReadonlyArray<string>, writtenForCastIds?: ReadonlyArray<string>, inFlashback?: boolean, isSolo?: boolean, preRoster?: SceneRoster}} options
  * @returns {Readonly<object>}
  * @throws {TypeError | RangeError}
  */
@@ -324,12 +330,15 @@ function applyDescribedPlan({
   presentIds,
   writtenForCastIds = [],
   inFlashback = false,
+  isSolo = false,
+  preRoster = buildBaseRoster({ presentIds, isSolo }),
 }) {
   return SceneRoster.applyPlan({
-    preRoster: buildBaseRoster({ presentIds }),
+    preRoster,
     plan,
     writtenForCastIds,
     inFlashback,
+    isSolo,
     playerText,
     pacing,
     mode: TurnMode.Normal,
@@ -338,6 +347,55 @@ function applyDescribedPlan({
     turnSeq: Fixtures.TurnSeq,
     nowIso: Fixtures.NowIso,
   });
+}
+
+/**
+ * @param {string} characterId
+ * @returns {ReadonlyArray<object>}
+ */
+function buildMergedNpcs(characterId) {
+  return buildEncounterNpcs().map((npc) => (npc.id === Fixtures.NpcIds.Alric
+    ? {
+        ...npc,
+        presence: EncounterNpcPresence.Departed,
+        active: false,
+        leftTurnSeq: Fixtures.PriorTurnSeq,
+        mergedIntoCharacterId: characterId,
+      }
+    : npc));
+}
+
+/**
+ * @param {string} name
+ * @returns {ReadonlyArray<object>}
+ */
+function buildNpcsWithSecondWalkOn(name) {
+  const npcs = buildEncounterNpcs();
+  return [
+    ...npcs,
+    {
+      ...npcs[Fixtures.Zero],
+      id: Fixtures.Merge.SecondWalkOnId,
+      handle: Fixtures.Merge.SecondWalkOnHandle,
+      name,
+    },
+  ];
+}
+
+/**
+ * @param {Readonly<{nextEncounterNpcs: ReadonlyArray<{id: string}>}>} result
+ * @returns {object}
+ */
+function alricAfter(result) {
+  return result.nextEncounterNpcs.find((npc) => npc.id === Fixtures.NpcIds.Alric);
+}
+
+/**
+ * @param {Readonly<{rosterRejections: ReadonlyArray<{reason: string, target: string}>}>} result
+ * @returns {Array<Array<string>>}
+ */
+function rejectionPairs(result) {
+  return result.rosterRejections.map((rejection) => [rejection.reason, rejection.target]);
 }
 
 describe('SceneRoster construction and deterministic resolution', () => {
@@ -1054,6 +1112,224 @@ describe('SceneRoster.applyPlan arrival guard, player leave invariant, and direc
 
     for (const badOptions of Fixtures.Written.BadOptions) {
       assert.throws(() => applyDescribedPlan({ plan: herePlan, ...badOptions }), TypeError, JSON.stringify(badOptions));
+    }
+  });
+
+  it('merges a walk-on into an absent cast member', () => {
+    const plan = {
+      npcMerges: [{ handle: Fixtures.NpcHandles.Alric, into: Fixtures.CastSlugs.Dorn }],
+      npcReturns: [
+        { handle: Fixtures.CastSlugs.Dorn, here: Fixtures.Written.PaddedYes, seen: Fixtures.Described.Seen },
+      ],
+      npcLeaves: [{ handle: Fixtures.NpcHandles.Alric }],
+    };
+    const merged = applyDescribedPlan({ plan, writtenForCastIds: [Fixtures.CastIds.Dorn] });
+    const entry = alricAfter(merged);
+
+    assert.deepEqual(rejectionPairs(merged), []);
+    assert.deepEqual(
+      [entry.presence, entry.active, entry.leftTurnSeq, entry.updatedAt, entry.mergedIntoCharacterId],
+      [EncounterNpcPresence.Departed, false, Fixtures.TurnSeq, Fixtures.NowIso, Fixtures.CastIds.Dorn],
+    );
+    assert.deepEqual(merged.mergedWalkOns, [
+      { handle: Fixtures.NpcHandles.Alric, characterId: Fixtures.CastIds.Dorn },
+    ]);
+    assert.equal(merged.nextPresentIds.includes(Fixtures.CastIds.Dorn), true);
+    assert.deepEqual(merged.writtenCastIds, [Fixtures.CastIds.Dorn]);
+    assert.deepEqual(merged.describedCastIds, []);
+    assert.deepEqual(merged.leftEncounterNpcs, []);
+    assert.deepEqual(merged.responders, []);
+
+    const directed = applyDescribedPlan({
+      plan: { ...plan, rawDirections: [{ to: Fixtures.NpcHandles.Alric, beatGoal: Fixtures.BeatGoals.DornBeat }] },
+    });
+    assert.deepEqual(directed.responders.map((responder) => responder.characterId), [Fixtures.CastIds.Dorn]);
+  });
+
+  it('resolves a merged handle to the cast member', () => {
+    const preEncounterNpcs = buildMergedNpcs(Fixtures.CastIds.Dorn);
+    const withDorn = buildBaseRoster({
+      presentIds: [Fixtures.CastIds.Frost, Fixtures.CastIds.Bram, Fixtures.CastIds.Dorn],
+      preEncounterNpcs,
+    });
+    const withoutDorn = buildBaseRoster({ preEncounterNpcs });
+
+    for (const to of [Fixtures.NpcHandles.Alric, Fixtures.NpcNames.Alric]) {
+      const directed = applyDescribedPlan({
+        preRoster: withDorn,
+        plan: {
+          rawDirections: [
+            { to, beatGoal: Fixtures.BeatGoals.DornBeat },
+            { to: Fixtures.CastSlugs.Bram, reacting: to, beatGoal: Fixtures.BeatGoals.BramBeat },
+          ],
+        },
+        pacing: SceneRoster.Settings.Pacing.GroupBanter,
+      });
+      assert.deepEqual(rejectionPairs(directed), [], to);
+      assert.deepEqual(
+        directed.responders.map((responder) => [responder.characterId, responder.reacting]),
+        [
+          [Fixtures.CastIds.Dorn, SceneRoster.Settings.ReactingPlayer],
+          [Fixtures.CastIds.Bram, Fixtures.CastSlugs.Dorn],
+        ],
+      );
+      assert.deepEqual(directed.walkOnDirections, []);
+    }
+
+    const updated = applyDescribedPlan({
+      preRoster: withDorn,
+      plan: { npcUpdates: [{ handle: Fixtures.NpcHandles.Alric, status: Fixtures.NpcDetails.StatusUpdated }] },
+    });
+    assert.deepEqual(rejectionPairs(updated), []);
+    assert.equal(alricAfter(updated).status, Fixtures.NpcDetails.StatusAlric);
+
+    const left = applyDescribedPlan({
+      preRoster: withDorn,
+      plan: { npcLeaves: [{ handle: Fixtures.NpcHandles.Alric }] },
+    });
+    assert.deepEqual(left.leftCastIds, [Fixtures.CastIds.Dorn]);
+    assert.deepEqual(left.leftEncounterNpcs, []);
+
+    const remote = applyDescribedPlan({
+      preRoster: withDorn,
+      plan: { npcRemotes: [{ handle: Fixtures.NpcHandles.Alric }] },
+    });
+    assert.equal(remote.nextRemoteIds.includes(Fixtures.CastIds.Dorn), true);
+
+    const returned = applyDescribedPlan({
+      preRoster: withoutDorn,
+      plan: { npcReturns: [{ handle: Fixtures.NpcHandles.Alric, here: Fixtures.Written.PaddedYes }] },
+      writtenForCastIds: [Fixtures.CastIds.Dorn],
+    });
+    assert.deepEqual(returned.writtenCastIds, [Fixtures.CastIds.Dorn]);
+    assert.equal(alricAfter(returned).presence, EncounterNpcPresence.Departed);
+
+    const archived = applyDescribedPlan({
+      preRoster: buildBaseRoster({ preEncounterNpcs: buildMergedNpcs(Fixtures.CastIds.Archived) }),
+      plan: { rawDirections: [{ to: Fixtures.NpcHandles.Alric, beatGoal: Fixtures.BeatGoals.AlricBeat }] },
+    });
+    assert.deepEqual(rejectionPairs(archived), [
+      [SceneRoster.RejectionReason.UnknownHandle, Fixtures.NpcHandles.Alric],
+    ]);
+  });
+
+  it('refuses a bad merge', () => {
+    const { RejectionReason } = SceneRoster;
+    const alric = Fixtures.NpcHandles.Alric;
+    const intoDorn = { handle: alric, into: Fixtures.CastSlugs.Dorn };
+    const refusals = [
+      {
+        options: { plan: { npcMerges: [{ handle: alric, into: Fixtures.CastSlugs.Bram }] } },
+        expected: [[RejectionReason.MergeCastUnavailable, Fixtures.CastSlugs.Bram]],
+      },
+      {
+        options: {
+          preRoster: buildBaseRoster({ remoteIds: [Fixtures.CastIds.Dorn] }),
+          plan: { npcMerges: [intoDorn] },
+        },
+        expected: [[RejectionReason.MergeCastUnavailable, Fixtures.CastSlugs.Dorn]],
+      },
+      {
+        options: {
+          presentIds: [Fixtures.CastIds.Bram],
+          plan: { npcMerges: [{ handle: alric, into: Fixtures.CastSlugs.Frost }] },
+        },
+        expected: [[RejectionReason.MergeCastUnavailable, Fixtures.CastSlugs.Frost]],
+      },
+      {
+        options: {
+          preRoster: buildBaseRoster({
+            preEncounterNpcs: buildNpcsWithSecondWalkOn(Fixtures.Merge.SecondWalkOnName),
+          }),
+          plan: { npcMerges: [intoDorn, { ...intoDorn, handle: Fixtures.Merge.SecondWalkOnHandle }] },
+        },
+        expected: [[RejectionReason.MergeCastUnavailable, Fixtures.CastSlugs.Dorn]],
+      },
+      ...[Fixtures.NpcHandles.Scout, Fixtures.NpcHandles.Runner, Fixtures.NpcHandles.UnknownHandle].map((handle) => ({
+        options: { plan: { npcMerges: [{ ...intoDorn, handle }] } },
+        expected: [[RejectionReason.MergeUnknownWalkOn, handle]],
+      })),
+    ];
+    for (const { options, expected } of refusals) {
+      const refused = applyDescribedPlan(options);
+      assert.deepEqual(rejectionPairs(refused), expected);
+      assert.equal(refused.hasActionableRosterRejection, true);
+      const correction = SceneRoster.formatGateCorrection({
+        preRoster: buildBaseRoster(),
+        rosterRejections: refused.rosterRejections,
+      });
+      assert.equal(correction.includes(Fixtures.Merge.Correction), true);
+    }
+
+    const repeated = applyDescribedPlan({ plan: { npcMerges: [intoDorn, intoDorn] } });
+    assert.deepEqual(rejectionPairs(repeated), []);
+    assert.equal(repeated.mergedWalkOns.length, Fixtures.One);
+
+    const two = applyDescribedPlan({
+      preRoster: buildBaseRoster({
+        presentIds: [Fixtures.CastIds.Frost],
+        preEncounterNpcs: buildNpcsWithSecondWalkOn(Fixtures.Merge.SecondWalkOnName),
+      }),
+      plan: {
+        npcMerges: [intoDorn, { handle: Fixtures.Merge.SecondWalkOnHandle, into: Fixtures.CastSlugs.Bram }],
+      },
+    });
+    assert.deepEqual(rejectionPairs(two), []);
+    assert.deepEqual(two.writtenCastIds, [Fixtures.CastIds.Dorn, Fixtures.CastIds.Bram]);
+    assert.deepEqual(
+      two.mergedWalkOns.map((merge) => merge.handle),
+      [Fixtures.NpcHandles.Alric, Fixtures.Merge.SecondWalkOnHandle],
+    );
+  });
+
+  it('never adds a merged walk-on again', () => {
+    const npcAdds = [{ handle: Fixtures.NpcHandles.Alric }, { name: Fixtures.NpcNames.Alric }];
+    const merging = applyDescribedPlan({
+      plan: { npcMerges: [{ handle: Fixtures.NpcHandles.Alric, into: Fixtures.CastSlugs.Dorn }], npcAdds },
+    });
+    const later = applyDescribedPlan({
+      preRoster: buildBaseRoster({
+        presentIds: merging.nextPresentIds,
+        preEncounterNpcs: merging.nextEncounterNpcs,
+      }),
+      plan: { npcAdds },
+    });
+    for (const result of [merging, later]) {
+      assert.deepEqual(rejectionPairs(result), npcAdds.map(
+        () => [SceneRoster.RejectionReason.CastCollisionAdd, Fixtures.CastSlugs.Dorn],
+      ));
+      assert.equal(result.nextEncounterNpcs.length, buildEncounterNpcs().length);
+    }
+
+    const sparedAdds = [
+      { walkOnName: Fixtures.NpcNames.Alric, npcAdd: { name: Fixtures.NpcNames.Alric } },
+      {
+        walkOnName: Fixtures.Merge.SecondWalkOnName,
+        npcAdd: { handle: Fixtures.Merge.SecondWalkOnHandle, name: Fixtures.NpcNames.Alric },
+      },
+    ];
+    for (const { walkOnName, npcAdd } of sparedAdds) {
+      const spared = applyDescribedPlan({
+        preRoster: buildBaseRoster({ preEncounterNpcs: buildNpcsWithSecondWalkOn(walkOnName) }),
+        plan: {
+          npcMerges: [{ handle: Fixtures.NpcHandles.Alric, into: Fixtures.CastSlugs.Dorn }],
+          npcAdds: [npcAdd],
+        },
+      });
+      assert.equal(spared.hasActionableRosterRejection, false, walkOnName);
+      assert.equal(spared.nextEncounterNpcs.length, buildEncounterNpcs().length + Fixtures.One, walkOnName);
+    }
+  });
+
+  it('ignores a merge in Solo and in a flashback', () => {
+    for (const options of [{ isSolo: true }, { inFlashback: true }]) {
+      const ignored = applyDescribedPlan({
+        plan: { npcMerges: [{ handle: Fixtures.NpcHandles.Alric, into: Fixtures.CastSlugs.Dorn }] },
+        ...options,
+      });
+      assert.deepEqual(ignored.mergedWalkOns, []);
+      assert.deepEqual(rejectionPairs(ignored), []);
+      assert.equal(alricAfter(ignored).presence, EncounterNpcPresence.Active);
     }
   });
 

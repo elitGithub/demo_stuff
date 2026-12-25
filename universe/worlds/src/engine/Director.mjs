@@ -51,6 +51,7 @@ export class Director {
     NpcUpdate: 'npc_update',
     NpcLeave: 'npc_leave',
     NpcReturn: 'npc_return',
+    NpcMerge: 'npc_merge',
     HookStart: 'hook_start',
     HookResolve: 'hook_resolve',
     Time: 'time',
@@ -90,6 +91,7 @@ export class Director {
     Size: 'size',
     Seen: 'seen',
     Here: 'here',
+    Into: 'into',
   });
 
   static #PacingModes = Object.freeze({
@@ -124,6 +126,7 @@ export class Director {
       Director.#TagNames.NpcUpdate,
       Director.#TagNames.NpcLeave,
       Director.#TagNames.NpcReturn,
+      Director.#TagNames.NpcMerge,
       Director.#TagNames.HookStart,
       Director.#TagNames.HookResolve,
       Director.#TagNames.Time,
@@ -193,6 +196,8 @@ export class Director {
       '<npc_leave handle="{slug-or-handle}"/>',
       '<npc_return handle="{slug-or-handle}" seen="{only for an absent Cast member the player described: the player\'s exact describing words}" here="{yes, only for an absent Cast member the player wrote a line for this turn, when that line happens in this scene}" role="{optional}" demeanor="{optional}" status="{optional}" manner="{optional}" wants="{optional}" limit="{optional}"/>',
     ]),
+    NpcMergeFormatLine: '<npc_merge handle="{walk-on handle}" into="{Cast slug}"/>',
+    MergedWalkOnsRule: 'Merged walk-ons: when a walk-on in the scene is clearly one specific Cast member who is not in the scene (the walk-on\'s looks fit exactly one Cast member listed with looks:, or the player\'s line or narration says who they are), merge them—emit <npc_merge handle="{handle}" into="{slug}"/> in place of <npc_return> for that Cast member, and from this turn on direct the Cast member, not the walk-on. NEVER merge on a guess, NEVER into a Cast member who is already Present or Remote, and NEVER <npc_add> that walk-on again.',
     HookFormatLines: Object.freeze([
       '<hook_start id="{H1}"/>',
       '<hook_resolve id="{H1}">{optional brief outcome or off-screen consequence}</hook_resolve>',
@@ -205,7 +210,7 @@ export class Director {
     ]),
     EnsembleRepairLines: Object.freeze([
       'Your previous response did not contain the required XML tags.',
-      'Re-output strictly using the required XML tags (<scene>, <duration>, <busy>, <setting>, <situation>, <input>, <offscreen>, <encounter>, <pacing>, <narrator>, <direction>, <style>, and any applicable <npc_add>, <npc_remote>, <npc_update>, <npc_leave>, <npc_return>, <hook_*>, <fact>, <time> tags) with double-quoted attributes.',
+      'Re-output strictly using the required XML tags (<scene>, <duration>, <busy>, <setting>, <situation>, <input>, <offscreen>, <encounter>, <pacing>, <narrator>, <direction>, <style>, and any applicable <npc_add>, <npc_remote>, <npc_update>, <npc_leave>, <npc_return>, <npc_merge>, <hook_*>, <fact>, <time> tags) with double-quoted attributes.',
       'Do not include prose explanations outside the tags.',
       'Keep size="answer|beat|scene" on <narrator> and on each named-Cast <direction>.',
     ]),
@@ -1356,8 +1361,8 @@ export class Director {
 
         const responderRuleLine = [
           maxResponders === null
-            ? '6. <direction> tags list each non-player Present or Remote participant in <scene_roster> (named Cast or Walk-on) who should speak or act this turn in reply order; every to slug or handle must be Present or Remote in <scene_roster> (after this turn\'s deltas) and must NOT be the player character.'
-            : `6. Emit <direction> tags for non-player Present or Remote participants in <scene_roster> (named Cast or Walk-on), with at most ${maxResponders} named Cast responders; every to slug or handle must be Present or Remote in <scene_roster> (after this turn's deltas) and must NOT be the player character.`,
+            ? '7. <direction> tags list each non-player Present or Remote participant in <scene_roster> (named Cast or Walk-on) who should speak or act this turn in reply order; every to slug or handle must be Present or Remote in <scene_roster> (after this turn\'s deltas) and must NOT be the player character.'
+            : `7. Emit <direction> tags for non-player Present or Remote participants in <scene_roster> (named Cast or Walk-on), with at most ${maxResponders} named Cast responders; every to slug or handle must be Present or Remote in <scene_roster> (after this turn's deltas) and must NOT be the player character.`,
           settings.ResponderReasonSentence,
         ].join(settings.Space);
 
@@ -1366,18 +1371,19 @@ export class Director {
           '2. Cut-away scenes where the player character is elsewhere MUST emit <npc_leave handle="{playerSlug}"/>, set <input>narrator</input>, and note the player character location in <offscreen to="{playerSlug}">...</offscreen>.',
           '3. NEVER emit a <direction> tag for the player character (isPlayer: true).',
           '4. Place-native walk-ons: When a scene starts or changes, or when the player turns to someone, you may emit <npc_add> for walk-on people who naturally belong to the current place (such as a slaver in a slaver\'s hall, a barkeep in a tavern, or a merchant in a shop) without needing encounterRoll.triggered—only as many as the current busyLevel fits. Otherwise, NEVER invent unprompted named cast arrivals or external interruptions when encounterRoll.triggered is false and neither CURRENT TURN INPUT nor oocNudge explicitly brings them in or describes them (Described cast rule).',
-          '5. Described cast: when CURRENT TURN INPUT describes a person who is there in the scene now (not one only asked about, remembered, or pictured) and whose looks fit exactly one Cast member listed with looks: and presence absent, that person IS that Cast member and has been there all along—bring them in with <npc_return handle="{slug}" seen="{the player\'s exact words that describe them}"/>, give them a <direction>, and do NOT <npc_add> a walk-on for them. When the looks fit nobody, or more than one, use a walk-on.',
+          '5. Described cast: when CURRENT TURN INPUT describes a person who is there in the scene now (not one only asked about, remembered, or pictured, and not someone who is already a walk-on in <scene_roster>: for them see Merged walk-ons) and whose looks fit exactly one Cast member listed with looks: and presence absent, that person IS that Cast member and has been there all along—bring them in with <npc_return handle="{slug}" seen="{the player\'s exact words that describe them}"/>, give them a <direction>, and do NOT <npc_add> a walk-on for them. When the looks fit nobody, or more than one, use a walk-on.',
+          `6. ${settings.MergedWalkOnsRule}`,
           [
             responderRuleLine,
             [settings.TurnSizeRuleEnsembleOpening, settings.TurnSizeRuleBody].join(settings.Space),
             settings.BriefRule,
           ].join(settings.LineSeparator),
-          '7. When mode is "narrator", <encounter> MUST have accepted="no" and <input> MUST be "narrator".',
-          '8. When encounterRoll.forced is true (mode is "encounter"), <encounter> MUST have accepted="yes" with a concrete encounter brief.',
-          '9. When encounterRoll.triggered is true and encounterRoll.plausibilityRequired is true, accept the encounter ONLY if plausible in the current scene (accepted="yes"); otherwise use <encounter accepted="no"></encounter>.',
-          '10. Walk-on NPCs & locked trait immutability: <npc_add> (without presence="remote") is ONLY for brand-new non-cast walk-ons and strangers physically present in or entering the current location; <npc_add presence="remote" ...> is ONLY for a brand-new non-cast NPC actively communicating remotely (never merely mentioned). NEVER emit <npc_add> for named cast members listed in CAST ROSTER—use <npc_return handle="{slug}"/> or <npc_remote handle="{slug}"/> with their cast slug instead. For any existing walk-on handle in <scene_roster>, NEVER alter species, gender, age, or appearance; use <npc_update> for role, demeanor, status, or filling blank manner/wants/limit (or naming an unnamed NPC once), <npc_leave handle="{slug-or-handle}"/> when any Cast member or walk-on departs, <npc_remote handle="{slug-or-handle}"/> for remote contact, and <npc_return handle="{slug-or-handle}"/> ONLY to bring an absent Cast member or a listed handle from <departed_encounters> or Remote physically into the current location.',
-          `11. When CURRENT TURN INPUT includes ${SpeakerLabel.PlayerNarratorName}: lines, treat them as player-authored narrator facts established in the scene.`,
-          `12. ${settings.TimeRule}`,
+          '8. When mode is "narrator", <encounter> MUST have accepted="no" and <input> MUST be "narrator".',
+          '9. When encounterRoll.forced is true (mode is "encounter"), <encounter> MUST have accepted="yes" with a concrete encounter brief.',
+          '10. When encounterRoll.triggered is true and encounterRoll.plausibilityRequired is true, accept the encounter ONLY if plausible in the current scene (accepted="yes"); otherwise use <encounter accepted="no"></encounter>.',
+          '11. Walk-on NPCs & locked trait immutability: <npc_add> (without presence="remote") is ONLY for brand-new non-cast walk-ons and strangers physically present in or entering the current location; <npc_add presence="remote" ...> is ONLY for a brand-new non-cast NPC actively communicating remotely (never merely mentioned). NEVER emit <npc_add> for named cast members listed in CAST ROSTER—use <npc_return handle="{slug}"/> or <npc_remote handle="{slug}"/> with their cast slug instead. For any existing walk-on handle in <scene_roster>, NEVER alter species, gender, age, or appearance; use <npc_update> for role, demeanor, status, or filling blank manner/wants/limit (or naming an unnamed NPC once), <npc_leave handle="{slug-or-handle}"/> when any Cast member or walk-on departs, <npc_remote handle="{slug-or-handle}"/> for remote contact, and <npc_return handle="{slug-or-handle}"/> ONLY to bring an absent Cast member or a listed handle from <departed_encounters> or Remote physically into the current location.',
+          `12. When CURRENT TURN INPUT includes ${SpeakerLabel.PlayerNarratorName}: lines, treat them as player-authored narrator facts established in the scene.`,
+          `13. ${settings.TimeRule}`,
         ];
         /**
          * @param {boolean} withSceneWantRules
@@ -1442,6 +1448,7 @@ export class Director {
             '<direction to="{slug-or-handle}" reacting="{slug-or-handle or player}" size="{answer|beat|scene; named Cast only}" refs="{optional comma-separated RF#,RM# codes}" focus="{optional short relational/emotional tone cue}">{brief: what this person does or says next in substance and where their beat stops; NEVER restate the player\'s own move; leave phrasing and gestures to the character or Narrator}</direction>',
             '<style>{name}</style>',
             ...settings.NpcFormatLines,
+            settings.NpcMergeFormatLine,
             ...settings.HookFormatLines,
             ...(relationshipsBlock.length > settings.Zero ? [settings.EmptyText, relationshipsBlock] : []),
           ].join(settings.LineSeparator);
@@ -1739,6 +1746,7 @@ export class Director {
     const npcUpdates = [];
     const npcLeaves = [];
     const npcReturns = [];
+    const npcMerges = [];
     const hookStarts = [];
     const hookResolves = [];
     let clockReport = null;
@@ -2071,6 +2079,15 @@ export class Director {
       }
 
       if (!isSolo) {
+        for (const mergeTag of tagMap.get(settings.Tag.NpcMerge)) {
+          const handle = Director.#readAttr(mergeTag.attributes, settings.Attr.Handle);
+          const into = Director.#readAttr(mergeTag.attributes, settings.Attr.Into);
+          if (handle.length === settings.Zero && into.length === settings.Zero) {
+            continue;
+          }
+          npcMerges.push(Object.freeze({ handle, into }));
+        }
+
         for (const directionTag of tagMap.get(settings.Tag.Direction)) {
           const to = Director.#readAttr(directionTag.attributes, settings.Attr.To);
           if (to.length === settings.Zero) {
@@ -2229,6 +2246,7 @@ export class Director {
         npcRemotes,
         npcAdds,
         npcUpdates,
+        npcMerges,
         rawDirections,
       };
       const addressedCastIds = isSolo
@@ -2323,6 +2341,7 @@ export class Director {
       npcUpdates: Object.freeze(npcUpdates),
       npcLeaves: Object.freeze(npcLeaves),
       npcReturns: Object.freeze(npcReturns),
+      npcMerges: Object.freeze(npcMerges),
       hookStarts: Object.freeze(hookStarts),
       hookResolves: Object.freeze(hookResolves),
     });

@@ -290,6 +290,8 @@ Consumers of `describedCastIds`, each to also read `writtenCastIds`: `TurnEngine
 
 ## Task 3a - The merge in the store
 
+**Status (2026-12-25):** built (Sonnet). Its store code is in commit `c727486` (swept in while it was being built, before check and review); its tests are partly uncommitted. Audit 0 hits on its lines; suites passing (the findings ledger, `GF-52`, lists them). Adversarial review (Opus): three findings of Medium, all true on the lines. Fix round 1 running: (1) in the reset the undo runs before `removePlayMadeRows`, which clears the review flags the undo's report can set on kept relationship rows; (2) `finishBrainRoundCharacter` leaves a reading mark alone that was moved back below the round's `from_seq` while the round ran, so a merge committed during a running round still gets read; (3) two single-use test wrappers inline, one repeated string test as one private method. Not fixed here, recorded as `GF-53`: a pair stored without a walk-on snapshot (imported turns, the wizard's opening pair) does not give walk-ons back when its reply is deleted or regenerated, so a merge made on a regenerate of such a pair is only half undone. Fix round 1 built; one existing store test opened a round from a made-up starting point above her mark and was put right (fix round 1b); scoped re-review (Opus): nothing of Medium or higher. **Task 3a complete; fix rounds and tests uncommitted.** For Task 3b, from the builder: the report of changed turns is made inside `#setBeatWitnessInTx`; `witnessBeatIds` must never hold a line that already lists her (the undo removes her from every listed line); the merged row in `nextEncounterNpcs` is the whole row with presence departed, `active` false, `leftTurnSeq` the merging turn and `mergedIntoCharacterId`.
+
 No caller yet: nothing hands the store `mergedWalkOns` until Task 3b.
 
 **Files**
@@ -345,6 +347,8 @@ No caller yet: nothing hands the store `mergedWalkOns` until Task 3b.
 - Delete after `regenerateBeat` of the merging turn.
 
 ## Task 3b - The merge in the Director, the roster and the engine
+
+**Status (2026-12-25):** built (Sonnet), uncommitted. Audit 0 hits; suites passing (the findings ledger, `GF-52`, lists them). One existing engine test failed after the build and was traced by measurement, not to the merge logic but to prompt size: the Ensemble Director's system prompt is 674 characters longer (22,181 now), and the fallback model of 13,000 tokens that test sets up could no longer fit its format-repair request (208 tokens over; 25 under before). The test's `SmallDirectorFallbackContext` is 14000 now. Fact for play: a fallback Director model with a context under about 13,200 tokens can no longer have a malformed answer repaired. Fix round 0 (that constant; `TypeError` on unknown options of `mergedWitnessBeatIds` through a helper shared with the reset's check) built and checked. Adversarial review (Opus) running. For Task 4, from the builder: `EncounterNpcRoster.isMerged`; the walk-on rows are held by the Director as `preRoster.encounterNpcs`, by the Narrator's runner context and by the cast mind's runner as `nextEncounterNpcs`.
 
 **Files**
 - Modify: `src/engine/Director.mjs`, `SceneRoster.mjs`, `EncounterNpcRoster.mjs`, `TurnEngine.mjs`

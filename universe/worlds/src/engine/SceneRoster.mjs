@@ -40,6 +40,8 @@ export class SceneRoster {
     PlayerLeaveInScene: 'player_leave_in_scene',
     PlayerDirected: 'player_directed',
     NpcPersonalityBlocked: 'npc_personality_blocked',
+    MergeUnknownWalkOn: 'merge_unknown_walk_on',
+    MergeCastUnavailable: 'merge_cast_unavailable',
   });
 
   static ReplanReasons = Object.freeze(
@@ -50,6 +52,8 @@ export class SceneRoster {
       SceneRoster.RejectionReason.UnpromptedCastArrival,
       SceneRoster.RejectionReason.CastCollisionAdd,
       SceneRoster.RejectionReason.PlayerLeaveInScene,
+      SceneRoster.RejectionReason.MergeUnknownWalkOn,
+      SceneRoster.RejectionReason.MergeCastUnavailable,
     ]),
   );
 
@@ -100,6 +104,7 @@ export class SceneRoster {
       NpcAdd: 'npc_add',
       NpcUpdate: 'npc_update',
       Direction: 'direction',
+      NpcMerge: 'npc_merge',
     }),
     ForbiddenKeys: Object.freeze(['__proto__', 'constructor', 'prototype']),
     HonorificStopTokens: Object.freeze(
@@ -137,6 +142,7 @@ export class SceneRoster {
       ParenClose: ')',
       Instruction: 'Use ONLY listed slugs/handles (or <npc_add> for brand-new non-cast walk-ons), use <npc_leave> only for someone leaving, and emit <direction> only for Present/Remote participants.',
       CastArrivalException: 'Exceptions to the listed handles: an absent Cast member the player described as there in the scene comes in with the player\'s exact describing words in seen="..." on <npc_return>; an absent Cast member the player wrote a line for this turn, when that line happens here, comes in with here="yes" on <npc_return>. If neither fits, use <npc_add> for a walk-on.',
+      RefusedMerge: 'A merge needs a walk-on now in the scene and a non-player Cast member who is neither Present nor Remote.',
     }),
     HereYes: 'yes',
     Errors: Object.freeze({
@@ -199,6 +205,7 @@ export class SceneRoster {
       AddressedCastIdsArray: 'addressedCastIds must be an array of non-empty strings.',
       WrittenForCastIdsArray: 'writtenForCastIds must be an array of non-empty strings.',
       InFlashbackBoolean: 'inFlashback must be a boolean.',
+      MergeEntryType: 'Each entry in plan.npcMerges must be a plain object.',
     }),
   });
 
@@ -335,6 +342,19 @@ export class SceneRoster {
       return rawName.trim();
     }
     return settings.EmptyText;
+  }
+
+  /**
+   * @param {{presence: string, active: boolean, leftTurnSeq: number | null, updatedAt: string}} npc
+   * @param {number | undefined} turnSeq
+   * @param {string | undefined} nowIso
+   * @returns {void}
+   */
+  static #retireWalkOn(npc, turnSeq, nowIso) {
+    npc.presence = EncounterNpcPresence.Departed;
+    npc.active = false;
+    npc.leftTurnSeq = turnSeq;
+    npc.updatedAt = nowIso;
   }
 
   /**
@@ -655,9 +675,25 @@ export class SceneRoster {
       allowedKindSet = new Set(rawKindList);
     }
 
-    const candidateEntries = allowedKindSet === null
-      ? this.#entries
-      : this.#entries.filter((entry) => allowedKindSet.has(entry.kind));
+    /**
+     * @param {Readonly<{kind: string}>} entry
+     * @returns {boolean}
+     */
+    const isAllowedKind = (entry) => allowedKindSet === null || allowedKindSet.has(entry.kind);
+    const mergedCastEntries = new Map();
+    const candidateEntries = this.#entries.filter((entry) => {
+      if (entry.kind !== SceneRoster.Kind.Npc || !EncounterNpcRoster.isMerged(entry.npc)) {
+        return isAllowedKind(entry);
+      }
+      const castEntry = this.#entries.find(
+        (other) => other.kind === SceneRoster.Kind.Cast && other.id === entry.npc.mergedIntoCharacterId,
+      );
+      if (castEntry === undefined || !isAllowedKind(castEntry)) {
+        return false;
+      }
+      mergedCastEntries.set(entry, castEntry);
+      return true;
+    });
 
     const trimmedRaw = typeof rawIdentifier === settings.StringType
       ? rawIdentifier.trim()
@@ -698,7 +734,7 @@ export class SceneRoster {
         if (npcKeyMatch !== undefined) {
           return Object.freeze({
             status: settings.ResolutionStatus.Matched,
-            entry: npcKeyMatch,
+            entry: mergedCastEntries.get(npcKeyMatch) ?? npcKeyMatch,
           });
         }
       }
@@ -769,16 +805,17 @@ export class SceneRoster {
           });
         }
       }
-      if (npcMatches.length === settings.One) {
+      const matchedEntries = [...new Set(npcMatches.map((entry) => mergedCastEntries.get(entry) ?? entry))];
+      if (matchedEntries.length === settings.One) {
         return Object.freeze({
           status: settings.ResolutionStatus.Matched,
-          entry: npcMatches[settings.Zero],
+          entry: matchedEntries[settings.Zero],
         });
       }
-      if (npcMatches.length > settings.One) {
+      if (matchedEntries.length > settings.One) {
         return Object.freeze({
           status: settings.ResolutionStatus.Ambiguous,
-          candidates: Object.freeze([...npcMatches]),
+          candidates: Object.freeze(matchedEntries),
         });
       }
     }
@@ -924,7 +961,7 @@ export class SceneRoster {
   }
 
   /**
-   * @param {{npcReturns?: ReadonlyArray<string | object>, npcRemotes?: ReadonlyArray<string | object>}} [plan]
+   * @param {{npcReturns?: ReadonlyArray<string | object>, npcRemotes?: ReadonlyArray<string | object>, npcMerges?: ReadonlyArray<{into?: string}>}} [plan]
    * @returns {ReadonlyArray<string>}
    * @throws {TypeError}
    */
@@ -936,7 +973,8 @@ export class SceneRoster {
     const candidateIds = [...this.#presentCastIds, ...this.#remoteCastIds];
     const seenIds = new Set(candidateIds);
     const castOnlyOptions = { allowedKinds: [SceneRoster.Kind.Cast] };
-    for (const rawList of [plan.npcReturns, plan.npcRemotes]) {
+    const mergeTargets = Array.isArray(plan.npcMerges) ? plan.npcMerges.map((merge) => merge?.into) : null;
+    for (const rawList of [plan.npcReturns, plan.npcRemotes, mergeTargets]) {
       if (!Array.isArray(rawList)) {
         continue;
       }
@@ -1181,7 +1219,7 @@ export class SceneRoster {
 
   /**
    * @param {{preRoster: SceneRoster, plan: object, sceneChanged?: boolean, encounterAccepted?: boolean, playerText?: string, oocNudge?: string | null, mode: string, playerChar?: object | null, userInputKind?: string, isSolo?: boolean, addressedCastIds?: ReadonlyArray<string>, maxResponders?: number | null, pacing?: string, sceneNumber: number, turnSeq?: number, nowIso?: string, writtenForCastIds?: ReadonlyArray<string>, inFlashback?: boolean}} [options]
-   * @returns {Readonly<{nextRoster: SceneRoster, nextPresentIds: ReadonlyArray<string>, nextRemoteIds: ReadonlyArray<string>, nextEncounterNpcs: ReadonlyArray<Readonly<object>>, arrivedCastIds: ReadonlyArray<string>, describedCastIds: ReadonlyArray<string>, writtenCastIds: ReadonlyArray<string>, remoteConnectedCastIds: ReadonlyArray<string>, leftCastIds: ReadonlyArray<string>, arrivedEncounterNpcs: ReadonlyArray<Readonly<object>>, remoteConnectedEncounterNpcs: ReadonlyArray<Readonly<object>>, leftEncounterNpcs: ReadonlyArray<Readonly<object>>, responders: ReadonlyArray<Readonly<object>>, walkOnDirections: ReadonlyArray<Readonly<object>>, effectiveResponderCap: number | null, rosterRejections: ReadonlyArray<Readonly<object>>, hasActionableRosterRejection: boolean}>}
+   * @returns {Readonly<{nextRoster: SceneRoster, nextPresentIds: ReadonlyArray<string>, nextRemoteIds: ReadonlyArray<string>, nextEncounterNpcs: ReadonlyArray<Readonly<object>>, arrivedCastIds: ReadonlyArray<string>, describedCastIds: ReadonlyArray<string>, writtenCastIds: ReadonlyArray<string>, mergedWalkOns: ReadonlyArray<Readonly<{handle: string, characterId: string}>>, remoteConnectedCastIds: ReadonlyArray<string>, leftCastIds: ReadonlyArray<string>, arrivedEncounterNpcs: ReadonlyArray<Readonly<object>>, remoteConnectedEncounterNpcs: ReadonlyArray<Readonly<object>>, leftEncounterNpcs: ReadonlyArray<Readonly<object>>, responders: ReadonlyArray<Readonly<object>>, walkOnDirections: ReadonlyArray<Readonly<object>>, effectiveResponderCap: number | null, rosterRejections: ReadonlyArray<Readonly<object>>, hasActionableRosterRejection: boolean}>}
    * @throws {TypeError | RangeError}
    */
   static applyPlan(options = {}) {
@@ -1284,6 +1322,7 @@ export class SceneRoster {
     const npcAdds = plan.npcAdds === undefined ? [] : plan.npcAdds;
     const npcUpdates = plan.npcUpdates === undefined ? [] : plan.npcUpdates;
     const rawDirections = plan.rawDirections === undefined ? [] : plan.rawDirections;
+    const npcMerges = plan.npcMerges === undefined ? [] : plan.npcMerges;
 
     for (const [fieldName, fieldValue] of [
       [settings.Ops.NpcLeave, npcLeaves],
@@ -1292,6 +1331,7 @@ export class SceneRoster {
       [settings.Ops.NpcAdd, npcAdds],
       [settings.Ops.NpcUpdate, npcUpdates],
       [settings.Ops.Direction, rawDirections],
+      [settings.Ops.NpcMerge, npcMerges],
     ]) {
       if (!Array.isArray(fieldValue)) {
         throw new TypeError(`${settings.Errors.PlanArrayField}${fieldName}`);
@@ -1350,6 +1390,55 @@ export class SceneRoster {
       }
     };
 
+    const acceptedMergeByNpcId = new Map();
+    const mergedTargetIds = new Set();
+    for (const rawMerge of npcMerges) {
+      if (!SceneRoster.#isPlainObject(rawMerge)) {
+        throw new TypeError(settings.Errors.MergeEntryType);
+      }
+      if (isSolo || inFlashback) {
+        continue;
+      }
+      const walkOn = preRoster.resolve(rawMerge.handle, {
+        allowedKinds: [SceneRoster.Kind.Npc],
+        preferNonAbsent: true,
+      });
+      const target = preRoster.resolve(rawMerge.into, { allowedKinds: [SceneRoster.Kind.Cast] });
+      const isWalkOnMatched = walkOn.status === settings.ResolutionStatus.Matched;
+      const isTargetMatched = target.status === settings.ResolutionStatus.Matched;
+      const earlierMerge = isWalkOnMatched ? acceptedMergeByNpcId.get(walkOn.entry.id) : undefined;
+      if (earlierMerge !== undefined && isTargetMatched && earlierMerge.characterId === target.entry.id) {
+        continue;
+      }
+      let refusal = null;
+      if (!isWalkOnMatched || walkOn.entry.presence !== SceneRoster.Presence.Present || earlierMerge !== undefined) {
+        refusal = { reason: SceneRoster.RejectionReason.MergeUnknownWalkOn, label: rawMerge.handle };
+      } else if (
+        !isTargetMatched ||
+        target.entry.isPlayer ||
+        target.entry.presence !== SceneRoster.Presence.Absent ||
+        mergedTargetIds.has(target.entry.id)
+      ) {
+        refusal = { reason: SceneRoster.RejectionReason.MergeCastUnavailable, label: rawMerge.into };
+      }
+      if (refusal !== null) {
+        rosterRejections.push(
+          Object.freeze({
+            kind: SceneRoster.RejectionKind,
+            reason: refusal.reason,
+            target: SceneRoster.#targetLabel(refusal.label, settings.EmptyText),
+            detail: settings.Ops.NpcMerge,
+          }),
+        );
+        continue;
+      }
+      acceptedMergeByNpcId.set(
+        walkOn.entry.id,
+        Object.freeze({ handle: walkOn.entry.key, characterId: target.entry.id }),
+      );
+      mergedTargetIds.add(target.entry.id);
+    }
+
     for (const rawLeave of npcLeaves) {
       const leaveEntry = SceneRoster.#normalizeDeltaEntry(rawLeave, settings.Errors.LeaveEntryType);
       const leaveHandle = leaveEntry.handle;
@@ -1387,10 +1476,7 @@ export class SceneRoster {
       } else {
         const targetNpc = workingNpcById.get(entry.id);
         if (targetNpc !== undefined && targetNpc.presence !== EncounterNpcPresence.Departed) {
-          targetNpc.presence = EncounterNpcPresence.Departed;
-          targetNpc.active = false;
-          targetNpc.leftTurnSeq = turnSeq;
-          targetNpc.updatedAt = nowIso;
+          SceneRoster.#retireWalkOn(targetNpc, turnSeq, nowIso);
         }
       }
     }
@@ -1417,6 +1503,9 @@ export class SceneRoster {
       }
       const entry = resolution.entry;
       if (entry.kind === SceneRoster.Kind.Cast) {
+        if (mergedTargetIds.has(entry.id)) {
+          continue;
+        }
         const wasPreAbsent = preCastPresenceById.get(entry.id) === SceneRoster.Presence.Absent;
         if (wasPreAbsent && !entry.isPlayer) {
           const seenTokens = GlossaryMatcher.tokenize(
@@ -1552,26 +1641,47 @@ export class SceneRoster {
       }
     }
 
-    const castLowerToSlug = new Map();
-    const castSlugToSlug = new Map();
-    for (const castEntry of preCastEntries) {
-      const collisionSources = [castEntry.key, castEntry.name, ...castEntry.aliases];
-      for (const sourceLabel of collisionSources) {
-        if (typeof sourceLabel !== settings.StringType) {
-          continue;
-        }
-        const trimmedLabel = sourceLabel.trim();
-        if (trimmedLabel.length === settings.Zero) {
-          continue;
-        }
-        const lowerLabel = trimmedLabel.toLowerCase();
-        if (!castLowerToSlug.has(lowerLabel)) {
-          castLowerToSlug.set(lowerLabel, castEntry.key);
-        }
-        const slugLabel = EncounterNpcRoster.slugify(trimmedLabel);
-        if (slugLabel.length > settings.Zero && !castSlugToSlug.has(slugLabel)) {
-          castSlugToSlug.set(slugLabel, castEntry.key);
-        }
+    for (const [npcId, { characterId }] of acceptedMergeByNpcId) {
+      const targetNpc = workingNpcById.get(npcId);
+      SceneRoster.#retireWalkOn(targetNpc, turnSeq, nowIso);
+      targetNpc.mergedIntoCharacterId = characterId;
+      remoteCastIds = remoteCastIds.filter((charId) => charId !== characterId);
+      presentCastIds.push(characterId);
+      writtenHereIdSet.add(characterId);
+    }
+
+    const collisionSources = preCastEntries.flatMap((castEntry) => {
+      return [castEntry.key, castEntry.name, ...castEntry.aliases].map(
+        (label) => ({ label, slug: castEntry.key, isMerged: false }),
+      );
+    });
+    for (const mergedNpc of workingNpcs.filter((npc) => EncounterNpcRoster.isMerged(npc))) {
+      const castEntry = preCastEntries.find((entry) => entry.id === mergedNpc.mergedIntoCharacterId);
+      const slug = castEntry?.key ?? mergedNpc.handle;
+      const isNameShared = workingNpcs.some(
+        (npc) => !EncounterNpcRoster.isMerged(npc) && EncounterNpcRoster.namesMatch(npc.name, mergedNpc.name),
+      );
+      const mergedLabels = isNameShared ? [mergedNpc.handle] : [mergedNpc.handle, mergedNpc.name];
+      collisionSources.push(...mergedLabels.map((label) => ({ label, slug, isMerged: true })));
+    }
+    const lowerLabelOwners = new Map();
+    const slugLabelOwners = new Map();
+    for (const { label, slug, isMerged } of collisionSources) {
+      if (typeof label !== settings.StringType) {
+        continue;
+      }
+      const trimmedLabel = label.trim();
+      if (trimmedLabel.length === settings.Zero) {
+        continue;
+      }
+      const owner = Object.freeze({ slug, isMerged });
+      const lowerLabel = trimmedLabel.toLowerCase();
+      if (!lowerLabelOwners.has(lowerLabel)) {
+        lowerLabelOwners.set(lowerLabel, owner);
+      }
+      const slugLabel = EncounterNpcRoster.slugify(trimmedLabel);
+      if (slugLabel.length > settings.Zero && !slugLabelOwners.has(slugLabel)) {
+        slugLabelOwners.set(slugLabel, owner);
       }
     }
 
@@ -1585,19 +1695,25 @@ export class SceneRoster {
       const addNameText = typeof rawAdd.name === settings.StringType
         ? rawAdd.name.trim()
         : settings.EmptyText;
+      const addHandleSlug = EncounterNpcRoster.slugify(addHandleText);
+      const isMergedHandle = workingNpcs.some(
+        (npc) => EncounterNpcRoster.isMerged(npc) && npc.handle === addHandleSlug,
+      );
+      const isForUnmergedWalkOn = !isMergedHandle && workingNpcs.some(
+        (npc) => !EncounterNpcRoster.isMerged(npc) &&
+          (npc.handle === addHandleSlug || EncounterNpcRoster.namesMatch(npc.name, addNameText)),
+      );
       let collidedCastSlug = null;
       for (const candidateText of [addNameText, addHandleText]) {
         if (candidateText.length === settings.Zero) {
           continue;
         }
-        const lowerCandidate = candidateText.toLowerCase();
-        if (castLowerToSlug.has(lowerCandidate)) {
-          collidedCastSlug = castLowerToSlug.get(lowerCandidate);
-          break;
-        }
-        const slugCandidate = EncounterNpcRoster.slugify(candidateText);
-        if (slugCandidate.length > settings.Zero && castSlugToSlug.has(slugCandidate)) {
-          collidedCastSlug = castSlugToSlug.get(slugCandidate);
+        const owner = [
+          lowerLabelOwners.get(candidateText.toLowerCase()),
+          slugLabelOwners.get(EncounterNpcRoster.slugify(candidateText)),
+        ].find((candidate) => candidate !== undefined && !(candidate.isMerged && isForUnmergedWalkOn));
+        if (owner !== undefined) {
+          collidedCastSlug = owner.slug;
           break;
         }
       }
@@ -1838,7 +1954,8 @@ export class SceneRoster {
     const validAddressedIds = [];
     const seenAddressedIds = new Set();
     if (!isSolo && playerInScene) {
-      for (const addressedId of [...addressedCastIds, ...describedCastIdSet]) {
+      const directedMergeIds = [...mergedTargetIds].filter((characterId) => seenCastIds.has(characterId));
+      for (const addressedId of [...addressedCastIds, ...describedCastIdSet, ...directedMergeIds]) {
         if (seenAddressedIds.has(addressedId)) {
           continue;
         }
@@ -1944,7 +2061,7 @@ export class SceneRoster {
     );
     const leftEncounterNpcs = Object.freeze(
       nextEncounterNpcs.filter((npc) => {
-        if (npc.presence !== EncounterNpcPresence.Departed) {
+        if (npc.presence !== EncounterNpcPresence.Departed || EncounterNpcRoster.isMerged(npc)) {
           return false;
         }
         const prePresence = preNpcPresenceById.get(npc.id);
@@ -1963,6 +2080,7 @@ export class SceneRoster {
       arrivedCastIds,
       describedCastIds: Object.freeze([...describedCastIdSet]),
       writtenCastIds: Object.freeze([...writtenHereIdSet].filter((characterId) => nextPresentIdSet.has(characterId))),
+      mergedWalkOns: Object.freeze([...acceptedMergeByNpcId.values()]),
       remoteConnectedCastIds,
       leftCastIds,
       arrivedEncounterNpcs,
@@ -2135,7 +2253,7 @@ export class SceneRoster {
     const presentKeys = preRoster.presentEntries.map((entry) => entry.key);
     const remoteKeys = preRoster.remoteEntries.map((entry) => entry.key);
     const departedNpcLabels = preRoster.absentEntries
-      .filter((entry) => entry.kind === SceneRoster.Kind.Npc)
+      .filter((entry) => entry.kind === SceneRoster.Kind.Npc && !EncounterNpcRoster.isMerged(entry.npc))
       .map((entry) => {
         return entry.name.length > settings.Zero
           ? `${entry.key}${gateStrings.ParenOpen}${entry.name}${gateStrings.ParenClose}`
@@ -2169,6 +2287,14 @@ export class SceneRoster {
       )
     ) {
       correctionLines.push(gateStrings.CastArrivalException);
+    }
+    if (
+      actionableRejections.some(
+        (rejection) => rejection.reason === SceneRoster.RejectionReason.MergeUnknownWalkOn ||
+          rejection.reason === SceneRoster.RejectionReason.MergeCastUnavailable,
+      )
+    ) {
+      correctionLines.push(gateStrings.RefusedMerge);
     }
     return correctionLines.join(settings.LineSeparator);
   }

@@ -307,11 +307,7 @@ describe('Library routes on Fastify', () => {
       [HttpMethod.Patch, characterPath(id)],
     ];
     for (const [method, requestPath] of emptyBodied) {
-      await shared.assertErrorAnswer(
-        { method, path: requestPath, body: RouteTestServer.Sample.EmptyBody },
-        HttpStatus.BadRequest,
-        RouteTestServer.Text.EmptyBody,
-      );
+      await shared.assertRejectsEmptyBody(method, requestPath);
     }
 
     const duplicated = await shared.sendExpecting(
@@ -357,10 +353,9 @@ describe('Library routes on Fastify', () => {
     const searched = await running.readOk(
       `${LIBRARY_SUITE.CharactersPath}${RouteTestServer.Sample.QueryPrefix}${LIBRARY_SUITE.PlayerName}`,
     );
-    assert.deepEqual(searched.items.map((item) => item.id), [player.id]);
+    assert.deepEqual(RouteTestServer.listedIds(searched), [player.id]);
 
-    const { firstPage, secondPage } = await running.readTwoPages(LIBRARY_SUITE.CharactersPath);
-    const pagedIds = [...firstPage.items, ...secondPage.items].map((item) => item.id);
+    const { ids: pagedIds } = await running.readTwoPageIds(LIBRARY_SUITE.CharactersPath);
     assert.deepEqual(pagedIds.sort(), [cast.id, player.id].sort());
   });
 
@@ -496,7 +491,7 @@ describe('Library routes on Fastify', () => {
 
   it('reads world create bodies whatever the content type and rejects bad ones', async () => {
     const body = JSON.stringify({ name: LIBRARY_SUITE.WorldName });
-    for (const contentType of [undefined, RouteTestServer.Sample.TextMime]) {
+    for (const contentType of RouteTestServer.Sample.ContentTypesWithoutJson) {
       await shared.sendExpecting(
         { method: HttpMethod.Post, path: LIBRARY_SUITE.WorldsPath, body, contentType },
         HttpStatus.Created,
@@ -600,17 +595,10 @@ describe('Library routes on Fastify', () => {
         throw new Error(LIBRARY_SUITE.AvatarWriteFailureMessage);
       },
     }));
-    shared.clearLog();
-    await shared.assertErrorAnswer(
+    await shared.assertLoggedServerError(
       { method: HttpMethod.Get, path: avatarPath(id) },
-      HttpStatus.ServerError,
       LIBRARY_SUITE.AvatarWriteFailureMessage,
     );
-    shared.assertSingleHttpError({
-      method: HttpMethod.Get,
-      path: avatarPath(id),
-      statusCode: HttpStatus.ServerError,
-    });
   });
 
   it('answers 405 with the security headers to a wrong method on each path', async () => {

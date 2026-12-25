@@ -6,18 +6,17 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { CampaignGate } from '../src/http/CampaignGate.mjs';
 import { Router } from '../src/http/Router.mjs';
+import { HttpMethod } from '../src/http/enums/HttpMethod.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
-import { SpeakerType } from '../src/store/enums/SpeakerType.mjs';
-import { TurnMode } from '../src/store/enums/TurnMode.mjs';
 import { OptionsContract } from './support/OptionsContract.mjs';
+import { RouteTestServer } from './support/RouteTestServer.mjs';
 
 const CAMPAIGN_GATE_SUITE = Object.freeze({
   CampaignId: 'campaign-one',
   OtherCampaignId: 'campaign-two',
   UnknownCampaignId: 'campaign-missing',
   NotFoundMessage: 'Campaign not found: campaign-missing',
-  SoloMessage: 'Not available for solo campaigns.',
   BusyMessage: 'Something else is running for this campaign. Try again when it has finished.',
   BadRequest: 400,
   NotFound: 404,
@@ -35,30 +34,15 @@ const CAMPAIGN_GATE_SUITE = Object.freeze({
     Object.freeze(['abortCampaignBookkeeping', 'abortBookkeeping']),
   ]),
   TempPrefix: 'worlds-gate-test-',
-  LocalDirName: 'local',
   PublicDirName: 'public',
-  DbFileName: 'worlds.sqlite',
-  SecretsFileName: 'secrets.json',
-  SyncStateFileName: 'sync-state.json',
-  ConflictsDirName: 'conflicts',
   DirectoryMode: 0o700,
   EnvApiKey: 'sk-gate-env-secret',
   CsrfToken: 'sk-gate-csrf-token',
   LoopbackHost: '127.0.0.1',
   HttpPrefix: 'http://127.0.0.1:',
-  CampaignsPath: '/api/campaigns/',
   MemoryUpdateSuffix: '/memory/update',
   LastTurnSuffix: '/turns/last',
-  OriginHeader: 'Origin',
-  CsrfHeader: 'X-Worlds-CSRF',
-  ContentTypeHeader: 'Content-Type',
-  JsonMime: 'application/json',
-  MethodPost: 'POST',
-  MethodDelete: 'DELETE',
   CampaignTitle: 'Gate campaign',
-  NarratorName: 'Narrator',
-  UserText: 'Hello.',
-  AssistantText: 'Hi.',
   MemoryResult: Object.freeze({ updated: true, lastTurnSeq: 2, scenesAdded: 0, operationsAdded: 0 }),
   DeleteResult: Object.freeze({ deleted: true }),
   ValidOptions: Object.freeze({ store: Object.freeze({}), turnEngine: Object.freeze({}) }),
@@ -77,11 +61,11 @@ const NOT_FOUND_ERROR = Object.freeze({
 });
 
 /**
- * @param {{campaigns?: Map<string, object>, inFlight?: Set<string>}} [options]
+ * @param {{campaigns?: Map<string, object>, inFlight?: Set<string>, awaitBookkeeping?: Function}} [options]
  * @returns {CampaignGate}
  * @throws {TypeError}
  */
-function createGate({ campaigns = new Map(), inFlight = new Set() } = {}) {
+function createGate({ campaigns = new Map(), inFlight = new Set(), awaitBookkeeping } = {}) {
   return new CampaignGate({
     store: {
       /**
@@ -100,6 +84,7 @@ function createGate({ campaigns = new Map(), inFlight = new Set() } = {}) {
       isInFlight(campaignId) {
         return inFlight.has(campaignId);
       },
+      awaitBookkeeping,
     },
   });
 }
@@ -137,6 +122,20 @@ async function assertExclusiveHeld(gate) {
 }
 
 /**
+ * @param {CampaignGate} gate
+ * @param {Promise<unknown>} rejected
+ * @param {Error} failure
+ * @returns {Promise<void>}
+ * @throws {assert.AssertionError}
+ */
+async function assertRejectsAndReleases(gate, rejected, failure) {
+  const suite = CAMPAIGN_GATE_SUITE;
+  await assert.rejects(rejected, (error) => error === failure);
+  assert.equal(gate.activeOperationCount(suite.CampaignId), suite.Zero);
+  assert.equal(await runExclusive(gate), suite.ActionResult);
+}
+
+/**
  * @returns {Promise<{warnings: Array<string>, refusals: Array<string>}>}
  */
 async function answerNoFindings() {
@@ -165,7 +164,7 @@ describe('CampaignGate campaign checks', () => {
     assert.throws(() => gate.requireEnsembleCampaign(suite.OtherCampaignId), {
       name: Error.name,
       statusCode: suite.BadRequest,
-      message: suite.SoloMessage,
+      message: RouteTestServer.Text.NotAvailableForSolo,
     });
     assert.throws(() => gate.requireEnsembleCampaign(suite.UnknownCampaignId), NOT_FOUND_ERROR);
   });
@@ -273,16 +272,11 @@ describe('CampaignGate.withCampaignLock', () => {
     const failure = new Error(suite.FailureMessage);
 
     for (const exclusive of suite.ExclusiveModes) {
-      await assert.rejects(
-        gate.withCampaignLock(suite.CampaignId, { exclusive }, async () => {
-          throw failure;
-        }),
-        (error) => error === failure,
-      );
-      assert.equal(gate.activeOperationCount(suite.CampaignId), suite.Zero);
+      const rejected = gate.withCampaignLock(suite.CampaignId, { exclusive }, async () => {
+        throw failure;
+      });
+      await assertRejectsAndReleases(gate, rejected, failure);
     }
-
-    assert.equal(await runExclusive(gate), suite.ActionResult);
   });
 
   it('refuses every lock between beginDelete and endDelete', async (testContext) => {
@@ -312,6 +306,53 @@ describe('CampaignGate.withCampaignLock', () => {
       assert.equal(result, suite.ActionResult);
     }
     gate.endDelete(suite.CampaignId);
+  });
+});
+
+describe('CampaignGate.withExclusiveLockAfterBookkeeping', () => {
+  it('runs the action after the bookkeeping, under an exclusive lock, and returns its value', async (testContext) => {
+    const suite = CAMPAIGN_GATE_SUITE;
+    const bookkeeping = Promise.withResolvers();
+    const awaitBookkeeping = testContext.mock.fn(() => bookkeeping.promise);
+    const gate = createGate({ awaitBookkeeping });
+    const action = testContext.mock.fn(async () => {
+      await assertExclusiveHeld(gate);
+      return suite.ActionResult;
+    });
+
+    const finished = gate.withExclusiveLockAfterBookkeeping(suite.CampaignId, action);
+    await assertExclusiveHeld(gate);
+    assert.equal(action.mock.callCount(), suite.Zero);
+    bookkeeping.resolve();
+
+    assert.equal(await finished, suite.ActionResult);
+    assert.equal(action.mock.callCount(), suite.One);
+    assert.equal(awaitBookkeeping.mock.calls[suite.Zero].arguments[suite.Zero], suite.CampaignId);
+    assert.doesNotThrow(() => gate.requireIdleCampaign(suite.CampaignId));
+  });
+
+  it('rejects with the failure of the action and releases the lock', async (testContext) => {
+    const suite = CAMPAIGN_GATE_SUITE;
+    const gate = createGate();
+    const failure = new Error(suite.FailureMessage);
+
+    const rejected = gate.withExclusiveLockAfterBookkeeping(suite.CampaignId, async () => {
+      throw failure;
+    });
+    await assertRejectsAndReleases(gate, rejected, failure);
+
+    const failingWait = createGate({
+      awaitBookkeeping: testContext.mock.fn(async () => {
+        throw failure;
+      }),
+    });
+    const action = testContext.mock.fn();
+    await assertRejectsAndReleases(
+      failingWait,
+      failingWait.withExclusiveLockAfterBookkeeping(suite.CampaignId, action),
+      failure,
+    );
+    assert.equal(action.mock.callCount(), suite.Zero);
   });
 });
 
@@ -354,7 +395,7 @@ describe('CampaignGate behind the router', () => {
   it('lets a held memory update block the deletion of the last turn', async (testContext) => {
     const suite = CAMPAIGN_GATE_SUITE;
     const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
-    const localDir = path.join(tempRoot, suite.LocalDirName);
+    const config = RouteTestServer.createConfig(tempRoot, suite.EnvApiKey);
     const publicDir = path.join(tempRoot, suite.PublicDirName);
     const entered = Promise.withResolvers();
     const released = Promise.withResolvers();
@@ -370,29 +411,10 @@ describe('CampaignGate behind the router', () => {
       store?.close();
       fs.rmSync(tempRoot, { recursive: true, force: true });
     });
-    fs.mkdirSync(localDir, { recursive: true, mode: suite.DirectoryMode });
-    const config = {
-      port: suite.Zero,
-      rootDir: tempRoot,
-      localDir,
-      dbPath: path.join(localDir, suite.DbFileName),
-      secretsPath: path.join(localDir, suite.SecretsFileName),
-      syncStatePath: path.join(localDir, suite.SyncStateFileName),
-      conflictsDir: path.join(localDir, suite.ConflictsDirName),
-      envApiKey: suite.EnvApiKey,
-      r2: null,
-    };
+    fs.mkdirSync(config.localDir, { recursive: true, mode: suite.DirectoryMode });
     store = new SqliteStore(config.dbPath);
     const campaign = store.createCampaign({ title: suite.CampaignTitle, campaignType: CampaignType.Ensemble });
-    const narratorBeat = { speakerType: SpeakerType.Narrator, characterId: null, speakerName: suite.NarratorName };
-    store.commitTurnPair({
-      campaignId: campaign.id,
-      userTurn: { mode: TurnMode.Normal, rawText: suite.UserText },
-      userBeat: { ...narratorBeat, text: suite.UserText },
-      assistantTurn: { mode: TurnMode.Normal, rawText: suite.AssistantText },
-      assistantBeats: [{ ...narratorBeat, text: suite.AssistantText }],
-      nextSceneState: store.getCampaign(campaign.id).sceneState,
-    });
+    RouteTestServer.commitNarratorTurnPair(store, campaign.id);
     const router = new Router({
       config,
       store,
@@ -474,28 +496,28 @@ describe('CampaignGate behind the router', () => {
     router.setPort(boundPort);
     const baseUrl = `${suite.HttpPrefix}${boundPort}`;
     const headers = {
-      [suite.OriginHeader]: baseUrl,
-      [suite.CsrfHeader]: suite.CsrfToken,
-      [suite.ContentTypeHeader]: suite.JsonMime,
+      [RouteTestServer.Sample.OriginHeader]: baseUrl,
+      [RouteTestServer.Sample.CsrfHeader]: suite.CsrfToken,
+      [RouteTestServer.Sample.ContentTypeHeader]: RouteTestServer.Sample.JsonMime,
     };
-    const campaignUrl = `${baseUrl}${suite.CampaignsPath}${campaign.id}`;
+    const campaignUrl = `${baseUrl}${RouteTestServer.CampaignsPath}/${campaign.id}`;
 
     const memoryUpdate = fetch(`${campaignUrl}${suite.MemoryUpdateSuffix}`, {
-      method: suite.MethodPost,
+      method: HttpMethod.Post,
       headers,
       body: JSON.stringify({}),
     });
     const earlyResponse = await Promise.race([entered.promise, memoryUpdate]);
     assert.equal(earlyResponse?.status, undefined);
 
-    const blocked = await fetch(`${campaignUrl}${suite.LastTurnSuffix}`, { method: suite.MethodDelete, headers });
+    const blocked = await fetch(`${campaignUrl}${suite.LastTurnSuffix}`, { method: HttpMethod.Delete, headers });
     assert.equal(blocked.status, suite.Conflict);
     assert.deepEqual(await blocked.json(), { error: suite.BusyMessage });
 
     released.resolve();
     assert.equal((await memoryUpdate).status, suite.Ok);
 
-    const allowed = await fetch(`${campaignUrl}${suite.LastTurnSuffix}`, { method: suite.MethodDelete, headers });
+    const allowed = await fetch(`${campaignUrl}${suite.LastTurnSuffix}`, { method: HttpMethod.Delete, headers });
     assert.equal(allowed.status, suite.Ok);
   });
 });

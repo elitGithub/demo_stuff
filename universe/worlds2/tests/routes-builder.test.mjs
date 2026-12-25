@@ -106,11 +106,7 @@ describe('Builder draft routes on Fastify', () => {
   });
 
   it('rejects an empty patch body', async () => {
-    await shared.assertErrorAnswer(
-      { method: HttpMethod.Patch, path: itemPath(ROUTES_SUITE.BogusId), body: RouteTestServer.Sample.EmptyBody },
-      HttpStatus.BadRequest,
-      RouteTestServer.Text.EmptyBody,
-    );
+    await shared.assertRejectsEmptyBody(HttpMethod.Patch, itemPath(ROUTES_SUITE.BogusId));
   });
 
   it('rejects unknown body keys on create and duplicate', async () => {

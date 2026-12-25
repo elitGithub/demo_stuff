@@ -305,6 +305,13 @@ export class TurnEngine {
     FlashbackSummaryModelError: 'Neither Scribe nor Director model is configured for flashback summary.',
     RegenerateBeatOptionsLabel: 'regenerateBeat options',
     RegenerateBeatOptionKeys: Object.freeze(['campaignId', 'beatId', 'signal', 'emit']),
+    EmptyMergedWalkOns: Object.freeze([]),
+    MergedWitnessOptionsLabel: 'mergedWitnessBeatIds options',
+    MergedWitnessOptionKeys: Object.freeze(['turns', 'introducedTurnSeq', 'characterId']),
+    MergedWitnessUnknownOptionPrefix: 'Unsupported mergedWitnessBeatIds option: ',
+    MergedWitnessTurnsError: 'turns must be an array.',
+    MergedWitnessSeqError: 'introducedTurnSeq must be a non-negative integer.',
+    MergedWitnessCharacterError: 'characterId must be a non-empty string.',
     BeatIdTypeError: 'beatId must be a string.',
     BeatIdEmptyError: 'beatId must be a non-empty string.',
     EmitTypeError: 'emit must be null or a function.',
@@ -777,7 +784,11 @@ export class TurnEngine {
       }
 
       const profile = CampaignTypeProfile.for(snapshot.campaign.campaignType);
-      const remainingTurns = snapshot.allTurns.filter((turn) => turn.id !== assistantTurn.id);
+      const remainingTurns = TurnEngine.#changeBeatWitnesses(
+        snapshot.allTurns.filter((turn) => turn.id !== assistantTurn.id),
+        assistantTurn.directorPlan?.mergedWalkOns ?? engineSettings.EmptyMergedWalkOns,
+        false,
+      );
       const priorTurns = isStandalone
         ? remainingTurns
         : remainingTurns.filter((turn) => turn.id !== userTurn.id);
@@ -1336,7 +1347,11 @@ export class TurnEngine {
                 arrivedEncounterNpcs.push(npc);
               } else if (nextPresence === EncounterNpcPresence.Remote && priorPresence !== EncounterNpcPresence.Remote) {
                 remoteConnectedEncounterNpcs.push(npc);
-              } else if (nextPresence === EncounterNpcPresence.Departed && priorPresence !== EncounterNpcPresence.Departed) {
+              } else if (
+                nextPresence === EncounterNpcPresence.Departed &&
+                priorPresence !== EncounterNpcPresence.Departed &&
+                !EncounterNpcRoster.isMerged(npc)
+              ) {
                 leftEncounterNpcs.push(npc);
               }
             }
@@ -1680,11 +1695,11 @@ export class TurnEngine {
   resetCampaignToTurnOne(options) {
     const engineSettings = TurnEngine.Settings;
     this.#assertPlainObject(options, engineSettings.ResetOptionsMessage);
-    for (const optionKey of Object.keys(options)) {
-      if (!engineSettings.ResetOptionKeys.includes(optionKey)) {
-        throw new TypeError(`${engineSettings.ResetUnknownOptionPrefix}${optionKey}`);
-      }
-    }
+    TurnEngine.#assertKnownOptionKeys(
+      options,
+      engineSettings.ResetOptionKeys,
+      engineSettings.ResetUnknownOptionPrefix,
+    );
     const { campaignId } = options;
 
     this.#acquireIdleLock(campaignId);
@@ -2170,6 +2185,85 @@ export class TurnEngine {
       witnessIds: isAway && !sceneLine ? [characterId] : sceneUserWitnessIds,
       sceneLine,
     };
+  }
+
+  /**
+   * @param {object} options
+   * @param {ReadonlyArray<string>} allowedKeys
+   * @param {string} unknownPrefix
+   * @returns {void}
+   * @throws {TypeError}
+   */
+  static #assertKnownOptionKeys(options, allowedKeys, unknownPrefix) {
+    for (const optionKey of Object.keys(options)) {
+      if (!allowedKeys.includes(optionKey)) {
+        throw new TypeError(`${unknownPrefix}${optionKey}`);
+      }
+    }
+  }
+
+  /**
+   * @param {{turns: ReadonlyArray<object>, introducedTurnSeq: number, characterId: string}} options
+   * @returns {ReadonlyArray<string>}
+   * @throws {TypeError}
+   */
+  static mergedWitnessBeatIds(options) {
+    const engineSettings = TurnEngine.Settings;
+    PlainObjectCheck.assert(options, engineSettings.MergedWitnessOptionsLabel);
+    TurnEngine.#assertKnownOptionKeys(
+      options,
+      engineSettings.MergedWitnessOptionKeys,
+      engineSettings.MergedWitnessUnknownOptionPrefix,
+    );
+    const { turns, introducedTurnSeq, characterId } = options;
+    if (!Array.isArray(turns)) {
+      throw new TypeError(engineSettings.MergedWitnessTurnsError);
+    }
+    if (!Number.isInteger(introducedTurnSeq) || introducedTurnSeq < engineSettings.Zero) {
+      throw new TypeError(engineSettings.MergedWitnessSeqError);
+    }
+    if (typeof characterId !== engineSettings.StringType || characterId.trim().length === engineSettings.Zero) {
+      throw new TypeError(engineSettings.MergedWitnessCharacterError);
+    }
+    const playerSeq = introducedTurnSeq - engineSettings.One;
+    const startsAtPlayerTurn = turns.some((turn) => turn.seq === playerSeq && turn.role === TurnRole.User);
+    const firstSeq = startsAtPlayerTurn ? playerSeq : introducedTurnSeq;
+    return Object.freeze(
+      turns
+        .filter((turn) => turn.seq >= firstSeq && (turn.flashbackId === null || turn.flashbackId === undefined))
+        .flatMap((turn) => turn.beats.filter(
+          (beat) => !PlayerMessageReader.isAwayStoredBeat(turn, beat) && !beat.witnessIds.includes(characterId),
+        ))
+        .map((beat) => beat.id),
+    );
+  }
+
+  /**
+   * @param {ReadonlyArray<object>} turns
+   * @param {ReadonlyArray<{characterId: string, witnessBeatIds: ReadonlyArray<string>}>} merges
+   * @param {boolean} isWitness
+   * @returns {ReadonlyArray<object>}
+   */
+  static #changeBeatWitnesses(turns, merges, isWitness) {
+    if (merges.length === TurnEngine.Settings.Zero) {
+      return turns;
+    }
+    return turns.map((turn) => Object.freeze({
+      ...turn,
+      beats: Object.freeze(turn.beats.map((beat) => {
+        let { witnessIds } = beat;
+        for (const { characterId, witnessBeatIds } of merges) {
+          if (witnessBeatIds.includes(beat.id)) {
+            witnessIds = isWitness
+              ? [...witnessIds, characterId]
+              : witnessIds.filter((witnessId) => witnessId !== characterId);
+          }
+        }
+        return witnessIds === beat.witnessIds
+          ? beat
+          : Object.freeze({ ...beat, witnessIds: Object.freeze(witnessIds) });
+      })),
+    }));
   }
 
   /**
@@ -3270,6 +3364,7 @@ export class TurnEngine {
         arrivedCastIds: engineSettings.EmptyCastIds,
         describedCastIds: engineSettings.EmptyCastIds,
         writtenCastIds: engineSettings.EmptyCastIds,
+        mergedWalkOns: engineSettings.EmptyMergedWalkOns,
         remoteConnectedCastIds: engineSettings.EmptyCastIds,
         leftCastIds: engineSettings.EmptyCastIds,
         arrivedEncounterNpcs: engineSettings.EmptyEncounterNpcs,
@@ -6142,6 +6237,15 @@ export class TurnEngine {
         nextRemoteSlugs.push(matchedChar.slug);
       }
     }
+    const mergedWalkOns = Object.freeze(finalRosterResult.mergedWalkOns.map((merge) => Object.freeze({
+      handle: merge.handle,
+      characterId: merge.characterId,
+      witnessBeatIds: TurnEngine.mergedWitnessBeatIds({
+        turns: timelineTurns,
+        introducedTurnSeq: finalRosterResult.nextEncounterNpcs.find((npc) => npc.handle === merge.handle).introducedTurnSeq,
+        characterId: merge.characterId,
+      }),
+    })));
     const gatedPlanPayload = {
       ...plan,
       sceneChanged: gateResult.sceneChanged,
@@ -6156,6 +6260,7 @@ export class TurnEngine {
       walkOnDirections: finalRosterResult.walkOnDirections,
       describedCastIds: finalRosterResult.describedCastIds,
       writtenCastIds: finalRosterResult.writtenCastIds,
+      mergedWalkOns,
       gateRejections: allRejectedChanges,
       ...(isStandaloneContinue ? { continueScene: true, includePlayer: effectiveIncludePlayer } : {}),
     };
@@ -6317,6 +6422,7 @@ export class TurnEngine {
       excludePlayerId: userHasPlayerBeat && playerChar !== null ? playerChar.id : null,
     });
 
+    const witnessedTurns = TurnEngine.#changeBeatWitnesses(timelineTurns, mergedWalkOns, true);
     const sceneContext = this.#buildSceneContextBundle({
       campaign,
       profile,
@@ -6324,7 +6430,7 @@ export class TurnEngine {
       effectiveStyle,
       scribeState,
       nonArchivedById,
-      timelineTurns,
+      timelineTurns: witnessedTurns,
       inFlashback,
       flashbackEraLabel,
       situation: plan.situation,
@@ -6407,7 +6513,7 @@ export class TurnEngine {
         nonArchivedById,
         nextState,
         scribeState,
-        timelineTurns,
+        timelineTurns: witnessedTurns,
         currentSceneTurns,
         inSceneUserTurnLines,
         userTurnText,
@@ -6620,7 +6726,7 @@ export class TurnEngine {
           earlierBoxes,
           inSceneUserTurnLines,
           arrivingNonPlayerSet,
-          timelineTurns,
+          timelineTurns: witnessedTurns,
           currentSceneTurns,
           firstCurrentSceneSeq,
           entriesByCharacterId,

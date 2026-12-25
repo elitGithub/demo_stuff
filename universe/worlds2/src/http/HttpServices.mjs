@@ -16,6 +16,7 @@ export class HttpServices {
       'modelChecks',
       'avatarResponder',
       'campaignGate',
+      'pedantService',
     ]),
     OptionsLabel: 'HttpServices',
     NotServicesSuffix: ' services must be an HttpServices.',
@@ -34,9 +35,10 @@ export class HttpServices {
   modelChecks;
   avatarResponder;
   campaignGate;
+  pedantService;
 
   /**
-   * @param {{store: object, config: object, serverLog: object | null, syncService: object | null, autoSync: object | null, getSyncStatus: (() => object) | null, modelCatalog: object, ruleDefaults: import('../store/RuleDefaults.mjs').RuleDefaults, worldDefaults: import('../store/WorldDefaults.mjs').WorldDefaults, streamRunner: import('./StreamRunner.mjs').StreamRunner, modelChecks: import('./ModelChecks.mjs').ModelChecks, avatarResponder: import('./AvatarResponder.mjs').AvatarResponder, campaignGate: import('./CampaignGate.mjs').CampaignGate}} options
+   * @param {{store: object, config: object, serverLog: object | null, syncService: object | null, autoSync: object | null, getSyncStatus: (() => object) | null, modelCatalog: object, ruleDefaults: import('../store/RuleDefaults.mjs').RuleDefaults, worldDefaults: import('../store/WorldDefaults.mjs').WorldDefaults, streamRunner: import('./StreamRunner.mjs').StreamRunner, modelChecks: import('./ModelChecks.mjs').ModelChecks, avatarResponder: import('./AvatarResponder.mjs').AvatarResponder, campaignGate: import('./CampaignGate.mjs').CampaignGate, pedantService: import('../scribe/PedantService.mjs').PedantService}} options
    * @throws {TypeError}
    */
   constructor(options) {
@@ -55,6 +57,7 @@ export class HttpServices {
     this.modelChecks = options.modelChecks;
     this.avatarResponder = options.avatarResponder;
     this.campaignGate = options.campaignGate;
+    this.pedantService = options.pedantService;
     Object.freeze(this);
   }
 

@@ -227,21 +227,14 @@ describe('Core routes on Fastify', () => {
     testContext.mock.method(store, store.updateSettings.name, () => {
       throw new Error(`${CORE_SUITE.UpdateFailurePrefix}${CORE_SUITE.CandidateKey}`);
     });
-    shared.clearLog();
-    await shared.assertErrorAnswer(
+    const [, , , , extraSecrets] = await shared.assertLoggedServerError(
       {
         method: HttpMethod.Put,
         path: CORE_SUITE.SettingsPath,
         body: JSON.stringify({ openRouterApiKey: CORE_SUITE.CandidateKey }),
       },
-      HttpStatus.ServerError,
       `${CORE_SUITE.UpdateFailurePrefix}${RouteTestServer.Text.Redacted}`,
     );
-    const [, , , , extraSecrets] = shared.assertSingleHttpError({
-      method: HttpMethod.Put,
-      path: CORE_SUITE.SettingsPath,
-      statusCode: HttpStatus.ServerError,
-    });
     assert.ok(extraSecrets.includes(CORE_SUITE.CandidateKey));
   });
 
@@ -376,17 +369,11 @@ describe('Core routes on Fastify', () => {
     testContext.mock.method(store, store.getDailySpend.name, () => {
       throw new Error(CORE_SUITE.SpendFailureMessage);
     });
-    shared.clearLog();
-    await shared.assertErrorAnswer(
+    await shared.assertLoggedServerError(
       { method: HttpMethod.Get, path: CORE_SUITE.HealthQueryPath },
-      HttpStatus.ServerError,
       CORE_SUITE.SpendFailureMessage,
+      CORE_SUITE.HealthPath,
     );
-    shared.assertSingleHttpError({
-      method: HttpMethod.Get,
-      path: CORE_SUITE.HealthPath,
-      statusCode: HttpStatus.ServerError,
-    });
   });
 
   it('answers 405 with the security headers to a wrong method', async () => {

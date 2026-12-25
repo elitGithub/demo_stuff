@@ -382,8 +382,8 @@ const Fixture = Object.freeze({
   ForcedRulePrefix: 'Forced encounter disposition: every newly arriving encounter NPC or walk-on starts with this attitude toward the player unless the player explicitly overrides it:',
   NarratorForcedRulePrefix: 'Forced encounter disposition: Every newly arriving encounter NPC or walk-on starts with this attitude toward',
   NarratorAgencyMarker: 'Player agency: Write only the world, environment, and NPCs',
-  EnsemblePlayerAgencyRulePrefix: '13. Player agency:',
-  EnsembleForcedRulePrefix: '15. Forced encounter disposition:',
+  EnsemblePlayerAgencyRulePrefix: '14. Player agency:',
+  EnsembleForcedRulePrefix: '16. Forced encounter disposition:',
   SoloDirectorCanonRule: 'Player-written NPC or walk-on lines in CURRENT TURN INPUT are established canon already spoken or performed; never undo or contradict them, and direct the scene forward from them.',
   SoloNarratorCanonRule: `4. Continuity & canon: Treat <glossary>, <scene_state>, and <active_encounters> as binding canon; never alter an active NPC's locked species, gender, age, appearance, or core manner, wants, and limit unless the player overrides them. Follow player-established facts, ${SpeakerLabel.PlayerNarratorName}: lines, walk-on lines, and OOC notes without contradiction. Never repeat or summarize what the player just wrote—pick up immediately with what happens next.`,
   SoloNarratorAgencyRule: 'Player agency: Write only the world, environment, and NPCs—leave the player character\'s dialogue, choices, actions, and inner thoughts to the player. You may refer to the player character naturally when NPCs look at, address, or act toward the player character, and stop at a clear opening for the player to act next.',
@@ -4744,8 +4744,8 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
     DirectorPlayerLabelFallback: 'the player character',
     NarratorPlayerLabelFallback: 'the player character',
     DirectorRuleNinePrefix: '9. Player agency:',
-    DirectorRuleThirteenPrefix: '13. Player agency:',
-    DirectorRuleFourteenPrefix: '14. Collaborative "Yes, and":',
+    DirectorRuleFourteenPrefix: '14. Player agency:',
+    DirectorRuleFifteenPrefix: '15. Collaborative "Yes, and":',
     DirectorRuleElevenPrefix: '11. Forced encounter disposition:',
     DirectorRuleElevenPrefixAny: '\n11. ',
     DirectorPerceptionBanRowan: 'Player agency: Direct only the world, environment, and NPCs—leave Rowan (the player character)\'s dialogue, choices, actions, and inner thoughts to the player. You may refer to Rowan (the player character) naturally as the target of NPC attention, speech, or events, and always leave the next player move open.',
@@ -4915,8 +4915,8 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
         client: ensembleClient,
       }));
       const ensembleNamedSystem = ensembleCalls[0].payload.messages[0].content;
-      assert.equal(ensembleNamedSystem.includes(AGENCY_SUITE.DirectorRuleThirteenPrefix), true);
       assert.equal(ensembleNamedSystem.includes(AGENCY_SUITE.DirectorRuleFourteenPrefix), true);
+      assert.equal(ensembleNamedSystem.includes(AGENCY_SUITE.DirectorRuleFifteenPrefix), true);
       assert.equal(ensembleNamedSystem.includes(AGENCY_SUITE.DirectorPerceptionBanRowan), true);
       assert.equal(ensembleNamedSystem.includes(AGENCY_SUITE.BannedBreathingFragment), false);
       assert.equal(ensembleNamedSystem.includes(AGENCY_SUITE.DirectorSituationTemplate), true);
@@ -4938,7 +4938,7 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
         },
       ));
       const ensembleUnnamedSystem = ensembleCalls[1].payload.messages[0].content;
-      assert.equal(ensembleUnnamedSystem.includes(AGENCY_SUITE.DirectorRuleThirteenPrefix), true);
+      assert.equal(ensembleUnnamedSystem.includes(AGENCY_SUITE.DirectorRuleFourteenPrefix), true);
       assert.equal(ensembleUnnamedSystem.includes(AGENCY_SUITE.DirectorPerceptionBanFallback), true);
       assert.equal(ensembleUnnamedSystem.includes(AGENCY_SUITE.BannedBreathingFragment), false);
       assert.equal(ensembleUnnamedSystem.includes(AGENCY_SUITE.DirectorSituationTemplate), true);

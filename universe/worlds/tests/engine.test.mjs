@@ -4886,9 +4886,9 @@ describe('HistoryWindow.buildMessages multi-turn hygiene and Director ambience g
     }),
     DirectorModel: 'openai/gpt-4.1-mini',
     ForcedRelationWary: 'wary',
-    RuleThirteenPrefix: '13. Player agency:',
-    RuleFourteenPrefix: '14. Collaborative "Yes, and":',
-    RuleFifteenPrefix: '15. Forced encounter disposition:',
+    RuleFourteenPrefix: '14. Player agency:',
+    RuleFifteenPrefix: '15. Collaborative "Yes, and":',
+    RuleSixteenPrefix: '16. Forced encounter disposition:',
     EnsembleRuleFourPlaceNative: '<npc_add> for walk-on people who naturally belong to the current place',
     EnsembleRuleFourNoExternal: 'NEVER invent unprompted named cast arrivals or external interruptions when encounterRoll.triggered is false and neither CURRENT TURN INPUT nor oocNudge explicitly brings them in or describes them (Described cast rule).',
     EnsembleNarratorAmbience: 'brief, OPTIONAL text: fill ONLY when location or time changed, a physical world event or magic effect occurred, walk-ons act/arrive/depart, or <pacing> is narrator_only; leave the text empty on pure cast-to-player dialogue or banter in an established room with no walk-ons or environmental shifts, but ALWAYS give the size (<narrator size="beat"/>); direct specific active or remote walk-ons via <direction to="{handle}"> instead; leave specific gestures and phrasing to the Narrator; NEVER restate the player\'s own move; NEVER put cast reactions, dialogue, or replies here—even under an anonymous label like "the stranger" or "the woman"',
@@ -5130,7 +5130,7 @@ describe('HistoryWindow.buildMessages multi-turn hygiene and Director ambience g
     }
   });
 
-  it('includes place-native walkons allowance, ambience guidance, and no-quotes guard in Ensemble Director.planTurn while preserving rules 13 and 14', async () => {
+  it('includes place-native walkons allowance, ambience guidance, and no-quotes guard in Ensemble Director.planTurn while preserving rules 14 and 15', async () => {
     const suite = HYGIENE_SUITE;
     const fixture = createWorldFixture();
     try {
@@ -5163,9 +5163,9 @@ describe('HistoryWindow.buildMessages multi-turn hygiene and Director ambience g
       assert.equal(unforcedSystem.includes(suite.EnsembleRuleFourNoExternal), true);
       assert.equal(unforcedSystem.includes(suite.EnsembleNarratorAmbience), true);
       assert.equal(unforcedSystem.includes(suite.EnsembleNarratorNoQuotes), true);
-      assert.equal(unforcedSystem.includes(suite.RuleThirteenPrefix), true);
       assert.equal(unforcedSystem.includes(suite.RuleFourteenPrefix), true);
-      assert.equal(unforcedSystem.includes(suite.RuleFifteenPrefix), false);
+      assert.equal(unforcedSystem.includes(suite.RuleFifteenPrefix), true);
+      assert.equal(unforcedSystem.includes(suite.RuleSixteenPrefix), false);
 
       const forcedCampaign = {
         ...campaign,
@@ -5187,9 +5187,9 @@ describe('HistoryWindow.buildMessages multi-turn hygiene and Director ambience g
       });
 
       const forcedSystem = calls[suite.SecondIndex].payload.messages[suite.FirstIndex].content;
-      assert.equal(forcedSystem.includes(suite.RuleThirteenPrefix), true);
       assert.equal(forcedSystem.includes(suite.RuleFourteenPrefix), true);
       assert.equal(forcedSystem.includes(suite.RuleFifteenPrefix), true);
+      assert.equal(forcedSystem.includes(suite.RuleSixteenPrefix), true);
       assert.equal(forcedSystem.includes(suite.ForcedRelationWary), true);
     } finally {
       fixture.store.close();
@@ -7241,10 +7241,10 @@ const SCENE_WANTS_SUITE = Object.freeze({
     '- collette: Wants Frost to notice her.',
   ]),
   ExpectedPreferenceLines: Object.freeze(['- collette: Kinks: rope | Likes: candlelight']),
-  FirstSceneRuleNumber: 13,
-  PlayerAgencyNumber: 16,
-  PlayerAgencyNumberWithoutScene: 13,
-  ForcedNumber: 18,
+  FirstSceneRuleNumber: 14,
+  PlayerAgencyNumber: 17,
+  PlayerAgencyNumberWithoutScene: 14,
+  ForcedNumber: 19,
   PlayerAgencyStart: 'Player agency:',
   ForcedStart: 'Forced encounter disposition:',
   BudgetWantLines: Object.freeze([
@@ -7328,7 +7328,7 @@ function hasNumberedRule(systemText, ruleNumber, ruleStart) {
 
 const DIRECTOR_CLOCK_SUITE = Object.freeze({
   LineBreak: '\n',
-  EnsembleRuleNumber: 12,
+  EnsembleRuleNumber: 13,
   DayOne: 1,
   DayThree: 3,
   EveningClock: Object.freeze({ day: 1, timeLabel: TimeOfDay.label(TimeOfDay.Evening) }),
@@ -7851,7 +7851,7 @@ describe('Director tagged parsing, styles, modes, and budgeted recent turns', ()
     }
   });
 
-  it('numbers the three scene rules 13 to 15 when either block is sent, then the player-agency rule and the forced rule', async () => {
+  it('numbers the three scene rules 14 to 16 when either block is sent, then the player-agency rule and the forced rule', async () => {
     const variants = [
       { wantLines: SCENE_WANTS_SUITE.WantLines },
       { preferenceLines: SCENE_WANTS_SUITE.PreferenceLines },
@@ -23349,15 +23349,15 @@ describe('Wave 3 Task 4: State & Intent Director', () => {
     ForbiddenExplicitFragment: 'escalating tension',
     ExpectedTensionDesc: 'charged atmosphere, subtext, unspoken stakes, forward dramatic edge',
     ExpectedBanterDesc: 'lively wit, teasing, expressive personality, buoyant back-and-forth',
-    EnsembleAgencyPrefix: '13. Player agency: Direct only the world, environment, and NPCs—leave Frost (the player character)\'s dialogue, choices, actions, and inner thoughts to the player. You may refer to Frost (the player character) naturally as the target of NPC attention, speech, or events, and always leave the next player move open.',
-    EnsembleYesAndRule: '14. Collaborative "Yes, and": Accept the player\'s stated actions, tone, framing, and player narration immediately as established canon, and direct present cast, walk-ons, and the environment to build forward with concrete reactions, grounded follow-through, or fresh beats that fit the campaign premise and tone.',
-    EnsembleDescribedCastRule: '5. Described cast: when CURRENT TURN INPUT describes a person who is there in the scene now (not one only asked about, remembered, or pictured) and whose looks fit exactly one Cast member listed with looks: and presence absent, that person IS that Cast member and has been there all along—bring them in with <npc_return handle="{slug}" seen="{the player\'s exact words that describe them}"/>, give them a <direction>, and do NOT <npc_add> a walk-on for them. When the looks fit nobody, or more than one, use a walk-on.',
+    EnsembleAgencyPrefix: '14. Player agency: Direct only the world, environment, and NPCs—leave Frost (the player character)\'s dialogue, choices, actions, and inner thoughts to the player. You may refer to Frost (the player character) naturally as the target of NPC attention, speech, or events, and always leave the next player move open.',
+    EnsembleYesAndRule: '15. Collaborative "Yes, and": Accept the player\'s stated actions, tone, framing, and player narration immediately as established canon, and direct present cast, walk-ons, and the environment to build forward with concrete reactions, grounded follow-through, or fresh beats that fit the campaign premise and tone.',
+    EnsembleDescribedCastRule: '5. Described cast: when CURRENT TURN INPUT describes a person who is there in the scene now (not one only asked about, remembered, or pictured, and not someone who is already a walk-on in <scene_roster>: for them see Merged walk-ons) and whose looks fit exactly one Cast member listed with looks: and presence absent, that person IS that Cast member and has been there all along—bring them in with <npc_return handle="{slug}" seen="{the player\'s exact words that describe them}"/>, give them a <direction>, and do NOT <npc_add> a walk-on for them. When the looks fit nobody, or more than one, use a walk-on.',
     EnsembleRuleOnePrefix: '1. Unified <scene_roster>',
     EnsembleRuleOneEnding: 'Talking ABOUT an absent character NEVER makes them present or remote. A line marked "(away, not in the scene)" in RECENT TURNS was a cut-away elsewhere. A line marked "(not in the scene before this line)" in CURRENT TURN INPUT was written by the player for a Cast member who was not here: decide from the line and from the player\'s narration where it happens. If it happens in this scene (they act on, answer, are seen by, or walk up to someone or something here), they ARE here—emit <npc_return handle="{slug}" here="yes"/>, and give them a <direction> only for what comes after the line the player wrote for them, never to redo it. If it happens elsewhere, if the player\'s narration places it elsewhere ("Elsewhere…", "Meanwhile, at…"), or if it is not clear, it is a cut-away—NEVER bring them in or emit <direction> for them; a cut-away is not a scene change and does not move the player character: the scene stays where it is.',
     EnsembleArrivalParenthesis: '(only on explicit arrival, scene transition, player/OOC cue, accepted encounter, a described match under the Described cast rule, or a player-written line that happens here)',
     EnsembleReturnFormatLine: '<npc_return handle="{slug-or-handle}" seen="{only for an absent Cast member the player described: the player\'s exact describing words}" here="{yes, only for an absent Cast member the player wrote a line for this turn, when that line happens in this scene}" role="{optional}" demeanor="{optional}" status="{optional}" manner="{optional}" wants="{optional}" limit="{optional}"/>',
-    EnsembleForcedWithoutScene: '15. Forced encounter disposition:',
-    EnsembleForcedWithScene: '18. Forced encounter disposition:',
+    EnsembleForcedWithoutScene: '16. Forced encounter disposition:',
+    EnsembleForcedWithScene: '19. Forced encounter disposition:',
     EnsembleNarratorTemplate: '<narrator size="answer|beat|scene">{brief, OPTIONAL text: fill ONLY when location or time changed, a physical world event or magic effect occurred, walk-ons act/arrive/depart, or <pacing> is narrator_only; leave the text empty on pure cast-to-player dialogue or banter in an established room with no walk-ons or environmental shifts, but ALWAYS give the size (<narrator size="beat"/>); direct specific active or remote walk-ons via <direction to="{handle}"> instead; leave specific gestures and phrasing to the Narrator; NEVER restate the player\'s own move; NEVER put cast reactions, dialogue, or replies here—even under an anonymous label like "the stranger" or "the woman"—and NEVER write quoted dialogue ("...") or finished prose}</narrator>',
     EnsembleAnonymousCastBanFragment: 'anonymous label like "the stranger" or "the woman"',
     EnsembleWrongExample: 'WRONG <narrator>: "Nine gold, take it or leave it," the slaver snaps, tapping his thumb against the wax tablet while Mirra glares from the post.',
@@ -23429,7 +23429,7 @@ describe('Wave 3 Task 4: State & Intent Director', () => {
     assert.equal(Director.Settings.StyleDescriptions[SceneStyle.Banter], suite.ExpectedBanterDesc);
   });
 
-  it('emits Ensemble state-and-intent rules, WRONG/RIGHT narrator examples, unclamped styles, no length= in <direction>, and shifts Forced encounter disposition to 15/18', async () => {
+  it('emits Ensemble state-and-intent rules, WRONG/RIGHT narrator examples, unclamped styles, no length= in <direction>, and shifts Forced encounter disposition to 16/19', async () => {
     const suite = TASK4_SUITE;
     const fixture = createWorldFixture();
     try {
@@ -27214,7 +27214,7 @@ const REFUSAL_ROUTING_TASK3_SUITE = Object.freeze({
   LogicFallbackModel: 'deepseek/deepseek-logic-fallback',
   LargeContext: 128000,
   SmallFallbackContext: 6200,
-  SmallDirectorFallbackContext: 13000,
+  SmallDirectorFallbackContext: 14000,
   FallbackSampling: Object.freeze({
     temperature: 0.55,
     minP: 0.08,
@@ -28090,18 +28090,19 @@ const UNIFIED_SCENE_ROSTER_SUITE = Object.freeze({
 
 /**
  * @param {{store: object, script: ReadonlyArray<object>}} options
- * @returns {{engine: TurnEngine, calls: Array<object>}}
+ * @returns {{engine: TurnEngine, calls: Array<object>, scribeService: ScribeService}}
  * @throws {Error}
  */
 function createScriptedTurnEngine({ store, script }) {
   const { client, calls } = createScriptedClient(script, { store });
+  const scribeService = new ScribeService({ store, client });
   const engine = new TurnEngine({
     store,
     client,
-    scribeService: new ScribeService({ store, client }),
+    scribeService,
     modelCatalog: createContextCatalog(),
   });
-  return { engine, calls };
+  return { engine, calls, scribeService };
 }
 
 /**
@@ -28259,6 +28260,140 @@ function buildSizedDirectorReply({
     `<pacing>${pacing}</pacing>`,
     narratorTag,
   ].join(suite.LineSeparator);
+}
+
+const HEARTH_MERGE_SUITE = Object.freeze({
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Four: 4,
+  WalkOnHandle: 'hearth-man',
+  AddLine: '<npc_add handle="hearth-man" presence="active" species="Human" gender="male" age="late forties" role="traveler by the hearth">Cropped salt-white hair and a split lip</npc_add>',
+  MergeLine: '<npc_merge handle="hearth-man" into="garrick-dorn"/>',
+  MergedDirection: '<direction to="hearth-man" reacting="player">Take the offered hand.</direction>',
+  CastDirection: '<direction to="garrick-dorn" reacting="player">Keep watch by the fire.</direction>',
+  OpeningProse: 'A traveler with salt-white hair warms a bowl by the hearth.',
+  QuietProse: 'The traveler turns the bowl slowly and says nothing.',
+  MergedRuleLine: '6. Merged walk-ons: when a walk-on in the scene is clearly one specific Cast member who is not in the scene (the walk-on\'s looks fit exactly one Cast member listed with looks:, or the player\'s line or narration says who they are), merge them—emit <npc_merge handle="{handle}" into="{slug}"/> in place of <npc_return> for that Cast member, and from this turn on direct the Cast member, not the walk-on. NEVER merge on a guess, NEVER into a Cast member who is already Present or Remote, and NEVER <npc_add> that walk-on again.',
+  MergeFormatLine: '<npc_merge handle="{walk-on handle}" into="{Cast slug}"/>',
+  WalkOnRosterPrefix: '- [npc | handle: hearth-man] ',
+  DepartedTag: '<departed_encounters>',
+  CutAwayText: 'He bars the solar door.',
+  FlashbackId: 'flashback-one',
+  CharacterId: 'character-joined-later',
+  PresentId: 'character-present',
+  UnknownOptionKey: 'witnessId',
+  BeatIds: Object.freeze({
+    Earlier: 'earlier',
+    Asked: 'asked',
+    CutAway: 'cut-away',
+    Introduced: 'introduced',
+    Listed: 'listed',
+    Remembered: 'remembered',
+    Later: 'later',
+  }),
+});
+
+/**
+ * @param {ReadonlyArray<string>} lines
+ * @returns {Array<object>}
+ */
+function buildHearthNarratorScript(lines) {
+  return [
+    buildHearthDirectorEntry(lines, Director.Settings.Pacing.NarratorOnly),
+    buildNarratorStreamEntry(lines.length === HEARTH_MERGE_SUITE.Zero ? HEARTH_MERGE_SUITE.QuietProse : HEARTH_MERGE_SUITE.OpeningProse),
+  ];
+}
+
+/**
+ * @param {ReadonlyArray<string>} lines
+ * @param {string} pacing
+ * @returns {{text: string}}
+ */
+function buildHearthDirectorEntry(lines, pacing) {
+  return {
+    text: buildSizedDirectorReply({
+      narratorTag: `<narrator size="${TurnSize.Beat}">${UNIFIED_SCENE_ROSTER_SUITE.NarratorDirectiveHearth}</narrator>`,
+      lines,
+      pacing,
+    }),
+  };
+}
+
+/**
+ * @returns {Array<object>}
+ */
+function buildHearthMergeScript() {
+  return [
+    buildHearthDirectorEntry(
+      [HEARTH_MERGE_SUITE.MergeLine, HEARTH_MERGE_SUITE.MergedDirection],
+      Director.Settings.Pacing.FocusedOne,
+    ),
+    ...buildArrivalWriterEntries(),
+  ];
+}
+
+/**
+ * @param {object} store
+ * @param {string} campaignId
+ * @returns {Array<object>}
+ * @throws {Error}
+ */
+function listTurnsBySeq(store, campaignId) {
+  return [...store.listTurns(campaignId).items].sort((left, right) => left.seq - right.seq);
+}
+
+/**
+ * @param {object} store
+ * @param {string} campaignId
+ * @param {ReadonlyArray<string>} beatIds
+ * @returns {{witnesses: Array<Array<string>>, walkOns: Array<object>}}
+ * @throws {Error}
+ */
+function readMergeState(store, campaignId, beatIds) {
+  return {
+    witnesses: listTurnsBySeq(store, campaignId)
+      .flatMap((turn) => turn.beats)
+      .filter((beat) => beatIds.includes(beat.id))
+      .map((beat) => [...beat.witnessIds]),
+    walkOns: store.listAllEncounterNpcs(campaignId).map((npc) => ({ ...npc, updatedAt: null })),
+  };
+}
+
+/**
+ * @param {ReturnType<typeof createWorldFixture>} fixture
+ * @returns {Promise<{garrick: object, openingBeatIds: Array<string>, earlierBeatIds: Array<string>, before: object}>}
+ * @throws {Error}
+ */
+async function playHearthScene(fixture) {
+  const suite = HEARTH_MERGE_SUITE;
+  const { store, campaign } = fixture;
+  const { garrick } = await runGarrickTurn({
+    fixture,
+    script: buildHearthNarratorScript([suite.AddLine]),
+    turn: { text: '', continueScene: true },
+  });
+  const openingBeatIds = listTurnsBySeq(store, campaign.id).flatMap((turn) => turn.beats).map((beat) => beat.id);
+  const { engine } = createScriptedTurnEngine({ store, script: buildHearthNarratorScript([]) });
+  await engine.runTurn({ campaignId: campaign.id, text: UNIFIED_SCENE_ROSTER_SUITE.QuietPlayerText });
+  const earlierBeatIds = listTurnsBySeq(store, campaign.id).flatMap((turn) => turn.beats).map((beat) => beat.id);
+  return { garrick, openingBeatIds, earlierBeatIds, before: readMergeState(store, campaign.id, earlierBeatIds) };
+}
+
+/**
+ * @param {ReturnType<typeof createWorldFixture>} fixture
+ * @returns {Promise<{garrick: object, openingBeatIds: Array<string>, earlierBeatIds: Array<string>, before: object, calls: Array<object>, result: object}>}
+ * @throws {Error}
+ */
+async function mergeAtHearth(fixture) {
+  const scene = await playHearthScene(fixture);
+  const { engine, calls } = createScriptedTurnEngine({ store: fixture.store, script: buildHearthMergeScript() });
+  const result = await engine.runTurn({
+    campaignId: fixture.campaign.id,
+    text: UNIFIED_SCENE_ROSTER_SUITE.WrittenPlayerText,
+  });
+  return { ...scene, calls, result };
 }
 
 const WRITER_SIZE_SUITE = Object.freeze({
@@ -28784,6 +28919,186 @@ describe(UNIFIED_SCENE_ROSTER_SUITE.SuiteName, () => {
 
       assert.deepEqual(store.listTurns(campaign.id).items, []);
       assert.deepEqual(store.getCampaign(campaign.id).sceneState.presentIds, [frost.id, lize.id]);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('picks the merged witness lines', () => {
+    const suite = HEARTH_MERGE_SUITE;
+    const sceneStateBefore = { presentIds: [suite.PresentId], remoteIds: [] };
+    /**
+     * @param {string} id
+     * @param {ReadonlyArray<string>} [witnessIds]
+     * @returns {object}
+     */
+    const narration = (id, witnessIds = []) => ({ id, speakerType: SpeakerType.Narrator, characterId: null, witnessIds });
+    const ids = suite.BeatIds;
+    const turns = [
+      { seq: suite.One, role: TurnRole.Assistant, flashbackId: null, beats: [narration(ids.Earlier)] },
+      {
+        seq: suite.Two,
+        role: TurnRole.User,
+        flashbackId: null,
+        sceneStateBefore,
+        beats: [
+          narration(ids.Asked),
+          { id: ids.CutAway, speakerType: SpeakerType.Character, characterId: suite.CharacterId, witnessIds: [], text: suite.CutAwayText },
+        ],
+      },
+      {
+        seq: suite.Three,
+        role: TurnRole.Assistant,
+        flashbackId: null,
+        beats: [narration(ids.Introduced), narration(ids.Listed, [suite.CharacterId])],
+      },
+      { seq: suite.Four, role: TurnRole.User, flashbackId: suite.FlashbackId, beats: [narration(ids.Remembered)] },
+      { seq: suite.Four + suite.One, role: TurnRole.User, flashbackId: null, sceneStateBefore, beats: [narration(ids.Later)] },
+    ];
+    /**
+     * @param {number} introducedTurnSeq
+     * @returns {ReadonlyArray<string>}
+     * @throws {TypeError}
+     */
+    const pick = (introducedTurnSeq) => TurnEngine.mergedWitnessBeatIds({
+      turns,
+      introducedTurnSeq,
+      characterId: suite.CharacterId,
+    });
+
+    assert.deepEqual(pick(suite.Three), [ids.Asked, ids.Introduced, ids.Later]);
+    assert.deepEqual(pick(turns.at(-suite.One).seq), [ids.Later]);
+    assert.deepEqual(pick(suite.Zero), [ids.Earlier, ids.Asked, ids.Introduced, ids.Later]);
+    assert.throws(() => pick(-suite.One), TypeError);
+    assert.throws(() => TurnEngine.mergedWitnessBeatIds({
+      turns,
+      introducedTurnSeq: suite.Three,
+      characterId: suite.CharacterId,
+      [suite.UnknownOptionKey]: suite.CharacterId,
+    }), TypeError);
+  });
+
+  it('merges through runTurn', async () => {
+    const suite = HEARTH_MERGE_SUITE;
+    const fixture = createWorldFixture({ scribeInterval: suite.Zero, pedantEnabled: false });
+    const { store, campaign } = fixture;
+    try {
+      const { garrick, earlierBeatIds, calls, result } = await mergeAtHearth(fixture);
+      const directorSystem = calls[suite.Zero].payload.messages[suite.Zero].content;
+      assert.equal(directorSystem.includes(suite.MergedRuleLine), true);
+      assert.equal(directorSystem.includes(suite.MergeFormatLine), true);
+      assert.deepEqual(result.plan.mergedWalkOns, [
+        { handle: suite.WalkOnHandle, characterId: garrick.id, witnessBeatIds: earlierBeatIds },
+      ]);
+      assert.deepEqual(result.plan.writtenCastIds, [garrick.id]);
+      assert.deepEqual(result.plan.responders.map((responder) => responder.characterId), [garrick.id]);
+      assert.equal(callText(calls, suite.One).includes(DESCRIBED_CAST_SUITE.ArrivalFragment), false);
+      const earlierBeats = listTurnsBySeq(store, campaign.id)
+        .flatMap((turn) => turn.beats)
+        .filter((beat) => earlierBeatIds.includes(beat.id));
+      assert.equal(earlierBeats.every((beat) => beat.witnessIds.includes(garrick.id)), true);
+      const [walkOn] = store.listAllEncounterNpcs(campaign.id);
+      assert.deepEqual(
+        [walkOn.presence, walkOn.mergedIntoCharacterId],
+        [EncounterNpcPresence.Departed, garrick.id],
+      );
+
+      const next = createScriptedTurnEngine({
+        store,
+        script: [
+          buildHearthDirectorEntry([suite.AddLine, suite.CastDirection], Director.Settings.Pacing.FocusedOne),
+          buildHearthDirectorEntry([suite.CastDirection], Director.Settings.Pacing.FocusedOne),
+          ...buildArrivalWriterEntries(),
+        ],
+      });
+      const later = await next.engine.runTurn({
+        campaignId: campaign.id,
+        text: UNIFIED_SCENE_ROSTER_SUITE.QuietPlayerText,
+      });
+      const laterDirectorInput = next.calls[suite.Zero].payload.messages[suite.One].content;
+      assert.equal(laterDirectorInput.includes(suite.DepartedTag), false);
+      assert.equal(
+        later.plan.gateRejections.some((entry) => entry.reason === SceneRoster.RejectionReason.CastCollisionAdd),
+        true,
+      );
+      assert.equal(store.listAllEncounterNpcs(campaign.id).length, suite.One);
+
+      for (const brainText of [callText(calls, suite.Two), callText(next.calls, suite.Three)]) {
+        assert.equal(brainText.includes(suite.OpeningProse), true);
+        assert.equal(brainText.includes(UNIFIED_SCENE_ROSTER_SUITE.QuietPlayerText), true);
+      }
+    } finally {
+      store.close();
+    }
+  });
+
+  it('delete, regenerate and reset take the merge back', async () => {
+    const suite = HEARTH_MERGE_SUITE;
+    const takeBacks = [
+      async ({ store, campaign, scene }) => {
+        createScriptedTurnEngine({ store, script: [] }).engine.deleteLastTurnPair({ campaignId: campaign.id });
+        assert.deepEqual(readMergeState(store, campaign.id, scene.earlierBeatIds), scene.before);
+      },
+      async ({ store, campaign, scene }) => {
+        const again = createScriptedTurnEngine({ store, script: buildHearthMergeScript() });
+        const regenerated = await again.engine.regenerateLastTurn({ campaignId: campaign.id });
+        assert.deepEqual(regenerated.plan.mergedWalkOns, scene.result.plan.mergedWalkOns);
+        assert.equal(callText(again.calls, suite.Zero).includes(suite.WalkOnRosterPrefix), true);
+        again.engine.deleteLastTurnPair({ campaignId: campaign.id });
+        assert.deepEqual(readMergeState(store, campaign.id, scene.earlierBeatIds), scene.before);
+      },
+      async ({ store, campaign, scene }) => {
+        const again = createScriptedTurnEngine({ store, script: buildHearthNarratorScript([]) });
+        const regenerated = await again.engine.regenerateLastTurn({ campaignId: campaign.id });
+        assert.deepEqual(regenerated.plan.mergedWalkOns, []);
+        assert.equal(callText(again.calls, suite.Zero).includes(suite.WalkOnRosterPrefix), true);
+        assert.deepEqual(readMergeState(store, campaign.id, scene.earlierBeatIds), scene.before);
+      },
+      async ({ store, campaign, scene }) => {
+        createScriptedTurnEngine({ store, script: [] }).engine.resetCampaignToTurnOne({ campaignId: campaign.id });
+        const kept = readMergeState(store, campaign.id, scene.openingBeatIds);
+        assert.deepEqual(kept.witnesses, scene.before.witnesses.slice(suite.Zero, scene.openingBeatIds.length));
+        assert.deepEqual(kept.walkOns, scene.before.walkOns);
+      },
+    ];
+
+    for (const takeBack of takeBacks) {
+      const fixture = createWorldFixture({ scribeInterval: suite.Zero, pedantEnabled: false });
+      const { store, campaign } = fixture;
+      try {
+        const scene = await mergeAtHearth(fixture);
+        await takeBack({ store, campaign, scene });
+      } finally {
+        store.close();
+      }
+    }
+  });
+
+  it('regenerate reads the remaining turns without the merge', async () => {
+    const suite = HEARTH_MERGE_SUITE;
+    const fixture = createWorldFixture({ scribeInterval: suite.Zero, pedantEnabled: false });
+    const { store, campaign } = fixture;
+    try {
+      const { garrick, earlierBeatIds } = await mergeAtHearth(fixture);
+      const log = ScribeLogCore.create();
+      for (const turn of listTurnsBySeq(store, campaign.id)) {
+        if (turn.beats.some((beat) => earlierBeatIds.includes(beat.id))) {
+          log.read[turn.id] = suite.Zero;
+        }
+      }
+      store.saveScribeBook(campaign.id, { bookJson: JSON.stringify(log), lastTurnSeq: suite.Zero, dirty: false });
+      const again = createScriptedTurnEngine({ store, script: buildHearthNarratorScript([]) });
+      const synthesize = again.scribeService.synthesizeSceneOperations.bind(again.scribeService);
+      const recoveredBeats = [];
+      again.scribeService.synthesizeSceneOperations = (turns, charactersById) => {
+        recoveredBeats.push(...turns.flatMap((turn) => turn.beats));
+        return synthesize(turns, charactersById);
+      };
+
+      await again.engine.regenerateLastTurn({ campaignId: campaign.id });
+
+      assert.deepEqual(recoveredBeats.map((beat) => beat.id), earlierBeatIds);
+      assert.equal(recoveredBeats.some((beat) => beat.witnessIds.includes(garrick.id)), false);
     } finally {
       store.close();
     }

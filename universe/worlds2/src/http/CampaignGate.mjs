@@ -134,6 +134,20 @@ export class CampaignGate {
   }
 
   /**
+   * @template ResultType
+   * @param {string} campaignId
+   * @param {() => ResultType | Promise<ResultType>} action
+   * @returns {Promise<ResultType>}
+   * @throws {Error}
+   */
+  async withExclusiveLockAfterBookkeeping(campaignId, action) {
+    return await this.withCampaignLock(campaignId, { exclusive: true }, async () => {
+      await this.awaitCampaignBookkeeping(campaignId);
+      return await action();
+    });
+  }
+
+  /**
    * @param {string} campaignId
    * @param {{clearStatus?: boolean}} [options]
    * @returns {Promise<void>}

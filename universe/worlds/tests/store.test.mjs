@@ -5478,16 +5478,17 @@ const BRAIN_SUITE = Object.freeze({
  * @param {string} campaignId
  * @param {ReadonlyArray<{id: string}>} characters
  * @param {number} [toSeq]
+ * @param {number} [fromSeq]
  * @returns {{round: object, rows: Array<object>}}
  * @throws {Error}
  */
-function openBrainRound(store, campaignId, characters, toSeq = BRAIN_SUITE.ToSeq) {
+function openBrainRound(store, campaignId, characters, toSeq = BRAIN_SUITE.ToSeq, fromSeq = BRAIN_SUITE.FromSeq) {
   return store.createBrainRound(campaignId, {
     model: BRAIN_SUITE.Model,
     toSeq,
     characters: characters.map((character) => ({
       characterId: character.id,
-      fromSeq: BRAIN_SUITE.FromSeq,
+      fromSeq,
       draft: false,
     })),
   });
@@ -6389,11 +6390,12 @@ const SUMMARY_SUITE = Object.freeze({
  * @param {string} campaignId
  * @param {ReadonlyArray<{id: string}>} characters
  * @param {number} [toSeq]
+ * @param {number} [fromSeq]
  * @returns {{round: object, rows: Array<object>}}
  * @throws {Error}
  */
-function openRunningRows(store, campaignId, characters, toSeq = BRAIN_SUITE.ToSeq) {
-  const opened = openBrainRound(store, campaignId, characters, toSeq);
+function openRunningRows(store, campaignId, characters, toSeq = BRAIN_SUITE.ToSeq, fromSeq = BRAIN_SUITE.FromSeq) {
+  const opened = openBrainRound(store, campaignId, characters, toSeq, fromSeq);
   for (const row of opened.rows) {
     store.startBrainRoundCharacter(row.id);
   }
@@ -6798,7 +6800,7 @@ describe('SqliteStore brain rounds: summaries, coverage and the last round', () 
       const decided = readLize();
       assert.deepEqual(decided, { ...stillWaiting, pendingProposals: 0, covered: true, reason: null });
 
-      const second = openRunningRows(store, campaignId, [world.lize], later[later.length - 1].seq);
+      const second = openRunningRows(store, campaignId, [world.lize], later[later.length - 1].seq, decided.readSeq);
       assert.equal(store.saveBrainSummary(second.rows[0].id, buildStretch(later)), true);
       store.finishBrainRoundCharacter(second.rows[0].id, BRAIN_SUITE.Finish);
       store.endBrainRound(second.round.id, RoundState.Done);
@@ -10846,6 +10848,12 @@ const REGEN_USER_TURN_STORE_SUITE = Object.freeze({
   WalkOnColumnsSql: 'PRAGMA table_info(encounter_npcs)',
   SceneLineColumn: 'scene_line',
   MergedIntoColumn: 'merged_into_character_id',
+  Six: 6,
+  SummaryText: 'She waited by the hearth.',
+  Blank: '',
+  NotAList: 'hearth-woman',
+  MissingId: 'missing',
+  UnknownEntryField: Object.freeze({ note: 'extra' }),
 });
 
 describe(REGEN_USER_TURN_STORE_SUITE.SuiteName, () => {
@@ -10898,36 +10906,59 @@ describe(REGEN_USER_TURN_STORE_SUITE.SuiteName, () => {
   /**
    * @param {SqliteStore} store
    * @param {string} campaignId
+   * @param {ReadonlyArray<string>} characterIds
+   * @param {number} fromSeq
+   * @param {number} toSeq
+   * @returns {{round: object, rows: Array<object>}}
+   * @throws {Error}
+   */
+  function openRunningRound(store, campaignId, characterIds, fromSeq, toSeq) {
+    const opened = store.createBrainRound(campaignId, {
+      model: REGEN_USER_TURN_STORE_SUITE.BrainModel,
+      toSeq,
+      characters: characterIds.map((characterId) => ({ characterId, fromSeq, draft: false })),
+    });
+    for (const row of opened.rows) {
+      store.startBrainRoundCharacter(row.id);
+    }
+    return opened;
+  }
+
+  /**
+   * @param {SqliteStore} store
+   * @param {string} rowId
+   * @param {number} readToSeq
+   * @returns {void}
+   * @throws {Error}
+   */
+  function finishReadRow(store, rowId, readToSeq) {
+    const suite = REGEN_USER_TURN_STORE_SUITE;
+    store.finishBrainRoundCharacter(rowId, {
+      proposals: [],
+      readFromSeq: suite.One,
+      readToSeq,
+      readTurns: readToSeq,
+      summarisedTurns: suite.Zero,
+      skippedTurns: suite.Zero,
+      droppedTags: suite.Zero,
+      truncated: false,
+      spendId: null,
+    });
+  }
+
+  /**
+   * @param {SqliteStore} store
+   * @param {string} campaignId
    * @param {ReadonlyArray<{characterId: string, readToSeq: number}>} targets
    * @param {number} toSeq
    * @returns {void}
    * @throws {Error}
    */
   function seedBrainReadSeqs(store, campaignId, targets, toSeq) {
-    const suite = REGEN_USER_TURN_STORE_SUITE;
-    const opened = store.createBrainRound(campaignId, {
-      model: suite.BrainModel,
-      toSeq,
-      characters: targets.map((target) => ({
-        characterId: target.characterId,
-        fromSeq: suite.Zero,
-        draft: false,
-      })),
-    });
+    const characterIds = targets.map((target) => target.characterId);
+    const opened = openRunningRound(store, campaignId, characterIds, REGEN_USER_TURN_STORE_SUITE.Zero, toSeq);
     opened.rows.forEach((row, rowIndex) => {
-      const target = targets[rowIndex];
-      store.startBrainRoundCharacter(row.id);
-      store.finishBrainRoundCharacter(row.id, {
-        proposals: [],
-        readFromSeq: suite.One,
-        readToSeq: target.readToSeq,
-        readTurns: target.readToSeq,
-        summarisedTurns: suite.Zero,
-        skippedTurns: suite.Zero,
-        droppedTags: suite.Zero,
-        truncated: false,
-        spendId: null,
-      });
+      finishReadRow(store, row.id, targets[rowIndex].readToSeq);
     });
     store.endBrainRound(opened.round.id, RoundState.Done);
   }
@@ -11227,11 +11258,11 @@ describe(REGEN_USER_TURN_STORE_SUITE.SuiteName, () => {
   /**
    * @param {SqliteStore} store
    * @param {{campaign: object, frost: object, lize: object, sceneState: object}} cast
-   * @param {{userBeatFields?: object, extraBeatFields?: object, npcFields?: object}} [fields]
+   * @param {{userBeatFields?: object, extraBeatFields?: object, payloadFields?: object}} [fields]
    * @returns {{userTurn: object, assistantTurn: object}}
    * @throws {Error}
    */
-  function commitLinePair(store, cast, { userBeatFields = {}, extraBeatFields = {}, npcFields = {} } = {}) {
+  function commitLinePair(store, cast, { userBeatFields = {}, extraBeatFields = {}, payloadFields = {} } = {}) {
     const suite = REGEN_USER_TURN_STORE_SUITE;
     const witnessIds = [cast.frost.id, cast.lize.id];
     return store.commitTurnPair({
@@ -11258,8 +11289,234 @@ describe(REGEN_USER_TURN_STORE_SUITE.SuiteName, () => {
         text: suite.ReplyTextOne,
       }],
       nextSceneState: cast.sceneState,
-      ...npcFields,
+      ...payloadFields,
     });
+  }
+
+  /**
+   * @param {SqliteStore} store
+   * @param {object} scene
+   * @returns {{beatWitnesses: Array<Array<Array<string>>>, turnWitnesses: Array<Array<string>>, walkOns: Array<object>, sceneState: object}}
+   * @throws {Error}
+   */
+  function readStoredState(store, scene) {
+    const turns = scene.turnIds.map((turnId) => store.getTurn(scene.campaign.id, turnId));
+    return {
+      beatWitnesses: turns.map((turn) => turn.beats.map((beat) => beat.witnessIds)),
+      turnWitnesses: turns.map((turn) => turn.witnessIds),
+      walkOns: store.listAllEncounterNpcs(scene.campaign.id).map((npc) => ({ ...npc, updatedAt: null })),
+      sceneState: store.getCampaign(scene.campaign.id).sceneState,
+    };
+  }
+
+  /**
+   * @param {(store: SqliteStore, scene: object) => void} run
+   * @returns {void}
+   * @throws {Error}
+   */
+  function withMergeScene(run) {
+    const suite = REGEN_USER_TURN_STORE_SUITE;
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      const cast = createSceneCast(store);
+      const ada = addCampaignCharacter(store, cast.campaign.id, suite.AdaSlug, suite.AdaName, false);
+      const viola = addCampaignCharacter(store, cast.campaign.id, suite.ViolaSlug, suite.ViolaName, false);
+      store.createEncounterNpc(cast.campaign.id, { handle: suite.WalkOnHandle, name: suite.WalkOnName });
+      const first = commitLinePair(store, cast);
+      const second = commitLinePair(store, cast);
+      seedBrainReadSeqs(
+        store,
+        cast.campaign.id,
+        [{ characterId: ada.id, readToSeq: suite.Four }, { characterId: viola.id, readToSeq: suite.Four }],
+        suite.Four,
+      );
+      const scene = {
+        ...cast,
+        ada,
+        viola,
+        walkOns: store.listAllEncounterNpcs(cast.campaign.id),
+        turnIds: [first.userTurn.id, first.assistantTurn.id, second.userTurn.id, second.assistantTurn.id],
+        handedBeatIds: [first.assistantTurn.beats[suite.Zero].id, ...second.userTurn.beats.map((beat) => beat.id)],
+      };
+      run(store, { ...scene, before: readStoredState(store, scene) });
+    } finally {
+      store.close();
+    }
+  }
+
+  /**
+   * @param {object} scene
+   * @returns {{handle: string, characterId: string, witnessBeatIds: Array<string>}}
+   */
+  function buildMergeEntry(scene) {
+    return {
+      handle: REGEN_USER_TURN_STORE_SUITE.WalkOnHandle,
+      characterId: scene.ada.id,
+      witnessBeatIds: scene.handedBeatIds,
+    };
+  }
+
+  /**
+   * @param {object} scene
+   * @param {object | null} directorPlan
+   * @returns {object}
+   */
+  function buildReplyFields(scene, directorPlan) {
+    return {
+      assistantTurn: {
+        mode: TurnMode.Normal,
+        rawText: REGEN_USER_TURN_STORE_SUITE.ReplyTextTwo,
+        witnessIds: [scene.frost.id, scene.lize.id],
+        directorPlan,
+      },
+      nextSceneState: scene.sceneState,
+      encounterNpcsBefore: scene.walkOns,
+      nextEncounterNpcs: scene.walkOns,
+    };
+  }
+
+  /**
+   * @param {object} scene
+   * @param {unknown} [mergedWalkOns]
+   * @param {object} [planFields]
+   * @returns {object}
+   */
+  function buildMergeFields(scene, mergedWalkOns = [buildMergeEntry(scene)], planFields = {}) {
+    const suite = REGEN_USER_TURN_STORE_SUITE;
+    return {
+      ...buildReplyFields(scene, { ...planFields, mergedWalkOns }),
+      nextSceneState: buildRegenSceneState(suite.RegenLocation, suite.One, [scene.frost.id, scene.lize.id, scene.ada.id]),
+      nextEncounterNpcs: scene.walkOns.map((npc) => ({
+        ...npc,
+        presence: EncounterNpcPresence.Departed,
+        active: false,
+        leftTurnSeq: suite.Six,
+        mergedIntoCharacterId: scene.ada.id,
+      })),
+    };
+  }
+
+  /**
+   * @param {object} scene
+   * @returns {Array<object>}
+   */
+  function buildReplyBeats(scene) {
+    return [{
+      speakerType: SpeakerType.Narrator,
+      speakerName: SqliteStore.Settings.NarratorSpeakerName,
+      text: REGEN_USER_TURN_STORE_SUITE.ReplyTextTwo,
+      witnessIds: [scene.frost.id, scene.lize.id],
+    }];
+  }
+
+  /**
+   * @param {SqliteStore} store
+   * @param {object} scene
+   * @param {string} userTurnId
+   * @param {object} fields
+   * @returns {object}
+   * @throws {Error}
+   */
+  function commitReply(store, scene, userTurnId, fields) {
+    return store.commitAssistantTurn({
+      campaignId: scene.campaign.id,
+      userTurnId,
+      assistantBeats: buildReplyBeats(scene),
+      spendIds: [],
+      ...fields,
+    });
+  }
+
+  /**
+   * @param {SqliteStore} store
+   * @param {object} scene
+   * @returns {{userTurn: object, assistantTurn: object}}
+   * @throws {Error}
+   */
+  function commitMergingPair(store, scene) {
+    return commitLinePair(store, scene, { payloadFields: buildMergeFields(scene) });
+  }
+
+  /**
+   * @param {SqliteStore} store
+   * @param {object} scene
+   * @returns {void}
+   * @throws {Error}
+   */
+  function commitMergingReply(store, scene) {
+    const pair = commitLinePair(store, scene, { payloadFields: buildReplyFields(scene, null) });
+    store.deleteLastAssistantTurn(scene.campaign.id);
+    commitReply(store, scene, pair.userTurn.id, buildMergeFields(scene));
+  }
+
+  /**
+   * @param {SqliteStore} store
+   * @param {object} scene
+   * @returns {{assistantTurn: object}}
+   * @throws {Error}
+   */
+  function commitMergingStandalone(store, scene) {
+    return store.commitStandaloneAssistantTurn({
+      campaignId: scene.campaign.id,
+      assistantBeats: buildReplyBeats(scene),
+      sceneStateBefore: scene.sceneState,
+      ...buildMergeFields(scene, [buildMergeEntry(scene)], { continueScene: true }),
+    });
+  }
+
+  /**
+   * @param {SqliteStore} store
+   * @param {object} scene
+   * @param {{assistantTurn: {id: string}}} committed
+   * @returns {void}
+   * @throws {Error}
+   */
+  function replaceMergingStandalone(store, scene, committed) {
+    store.replaceStandaloneAssistantTurn({
+      campaignId: scene.campaign.id,
+      previousAssistantTurnId: committed.assistantTurn.id,
+      assistantBeats: buildReplyBeats(scene),
+      sceneStateBefore: scene.sceneState,
+      ...buildReplyFields(scene, { continueScene: true }),
+    });
+  }
+
+  const undoPaths = Object.freeze([
+    Object.freeze({ merge: commitMergingPair, undo: (store, scene) => store.deleteLastTurnPair(scene.campaign.id) }),
+    Object.freeze({
+      merge: commitMergingPair,
+      undo: (store, scene) => store.deleteLastAssistantTurn(scene.campaign.id),
+    }),
+    Object.freeze({ merge: commitMergingStandalone, undo: replaceMergingStandalone }),
+  ]);
+
+  /**
+   * @param {SqliteStore} store
+   * @param {object} scene
+   * @param {{id: string}} character
+   * @returns {void}
+   * @throws {Error}
+   */
+  function saveStretchSummary(store, scene, character) {
+    const suite = REGEN_USER_TURN_STORE_SUITE;
+    store.saveBrainSummary(null, {
+      campaignId: scene.campaign.id,
+      characterId: character.id,
+      fromSeq: suite.Two,
+      toSeq: suite.Three,
+      turnCount: suite.Two,
+      text: suite.SummaryText,
+    });
+  }
+
+  /**
+   * @param {SqliteStore} store
+   * @param {ReadonlyArray<{id: string}>} characters
+   * @returns {Array<Array<boolean>>}
+   * @throws {Error}
+   */
+  function readStaleMarks(store, characters) {
+    return characters.map((character) => store.loadBrainSummaries(character.id).map((summary) => summary.stale));
   }
 
   /**
@@ -11383,7 +11640,7 @@ describe(REGEN_USER_TURN_STORE_SUITE.SuiteName, () => {
       assert.deepEqual(mergedLinks(), [ada.id]);
 
       commitLinePair(store, cast, {
-        npcFields: { encounterNpcsBefore: store.listAllEncounterNpcs(cast.campaign.id), nextEncounterNpcs: [] },
+        payloadFields: { encounterNpcsBefore: store.listAllEncounterNpcs(cast.campaign.id), nextEncounterNpcs: [] },
       });
       assert.deepEqual(mergedLinks(), []);
       store.deleteLastTurnPair(cast.campaign.id);
@@ -11445,6 +11702,115 @@ describe(REGEN_USER_TURN_STORE_SUITE.SuiteName, () => {
     assert.deepEqual(readColumnNames(dbPath, suite.BeatColumnsSql), beatColumns);
     assert.deepEqual(readColumnNames(dbPath, suite.WalkOnColumnsSql), walkOnColumns);
     assert.equal(readUserVersion(dbPath), suite.UpgradedVersion);
+  });
+
+  it('a merging commit writes the entry and adds the witness to exactly the handed lines', () => {
+    const suite = REGEN_USER_TURN_STORE_SUITE;
+    for (const merge of [commitMergingPair, commitMergingReply]) {
+      withMergeScene((store, scene) => {
+        saveStretchSummary(store, scene, scene.ada);
+        merge(store, scene);
+
+        const [walkOn] = store.listAllEncounterNpcs(scene.campaign.id);
+        assert.equal(walkOn.presence, EncounterNpcPresence.Departed);
+        assert.equal(walkOn.leftTurnSeq, suite.Six);
+        assert.equal(walkOn.mergedIntoCharacterId, scene.ada.id);
+        const unlisted = [scene.frost.id, scene.lize.id];
+        const listed = [...unlisted, scene.ada.id];
+        const state = readStoredState(store, scene);
+        assert.deepEqual(state.beatWitnesses, [[unlisted, unlisted], [listed], [listed, listed], [unlisted]]);
+        assert.deepEqual(state.turnWitnesses, scene.before.turnWitnesses);
+        assert.equal(store.getBrainReadSeq(scene.ada.id), suite.One);
+        assert.equal(store.getBrainReadSeq(scene.viola.id), suite.Four);
+        assert.deepEqual(readStaleMarks(store, [scene.ada]), [[true]]);
+      });
+    }
+  });
+
+  it('undoing a merge leaves the stored state from before it', () => {
+    for (const undoPath of undoPaths) {
+      withMergeScene((store, scene) => {
+        const committed = undoPath.merge(store, scene);
+        assert.notDeepEqual(readStoredState(store, scene), scene.before);
+        undoPath.undo(store, scene, committed);
+        assert.deepEqual(readStoredState(store, scene), scene.before);
+      });
+    }
+    for (const isSameAnswer of [true, false]) {
+      withMergeScene((store, scene) => {
+        const pair = commitMergingPair(store, scene);
+        const merged = readStoredState(store, scene);
+        store.deleteLastAssistantTurn(scene.campaign.id);
+        const fields = isSameAnswer ? buildMergeFields(scene) : buildReplyFields(scene, null);
+        commitReply(store, scene, pair.userTurn.id, fields);
+        assert.deepEqual(readStoredState(store, scene), isSameAnswer ? merged : scene.before);
+      });
+    }
+  });
+
+  it('a round that finishes after a merge keeps her mark moved back', () => {
+    const suite = REGEN_USER_TURN_STORE_SUITE;
+    withMergeScene((store, scene) => {
+      commitLinePair(store, scene);
+      const characterIds = [scene.ada.id, scene.viola.id];
+      const { rows } = openRunningRound(store, scene.campaign.id, characterIds, suite.Four, suite.Six);
+
+      commitMergingPair(store, scene);
+      for (const row of rows) {
+        finishReadRow(store, row.id, suite.Six);
+      }
+
+      assert.equal(store.getBrainReadSeq(scene.ada.id), suite.One);
+      assert.equal(store.getBrainReadSeq(scene.viola.id), suite.Six);
+    });
+  });
+
+  it('a brain summary made after the merge is marked stale by the undo', () => {
+    for (const undoPath of undoPaths) {
+      withMergeScene((store, scene) => {
+        const committed = undoPath.merge(store, scene);
+        const characters = [scene.ada, scene.viola];
+        for (const character of characters) {
+          saveStretchSummary(store, scene, character);
+        }
+        assert.deepEqual(readStaleMarks(store, characters), [[false], [false]]);
+        undoPath.undo(store, scene, committed);
+        assert.deepEqual(readStaleMarks(store, characters), [[true], [false]]);
+      });
+    }
+  });
+
+  it('rejects a bad merge list', () => {
+    const suite = REGEN_USER_TURN_STORE_SUITE;
+    withMergeScene((store, scene) => {
+      const foreign = createSceneCast(store);
+      const foreignBeatId = commitLinePair(store, foreign).userTurn.beats[suite.Zero].id;
+      const entry = buildMergeEntry(scene);
+      const refusals = [
+        [TypeError, suite.NotAList],
+        [TypeError, null],
+        [TypeError, [suite.NotAList]],
+        [TypeError, [null]],
+        [TypeError, [{ ...entry, ...suite.UnknownEntryField }]],
+        [TypeError, [{ ...entry, handle: suite.Blank }]],
+        [TypeError, [{ ...entry, characterId: suite.Zero }]],
+        [TypeError, [{ ...entry, witnessBeatIds: suite.NotAList }]],
+        [TypeError, [{ ...entry, witnessBeatIds: [suite.Blank] }]],
+        [RangeError, [{ ...entry, witnessBeatIds: [suite.MissingId] }]],
+        [RangeError, [entry, { ...entry, witnessBeatIds: [foreignBeatId] }]],
+        [RangeError, [{ ...entry, characterId: foreign.lize.id, witnessBeatIds: [] }]],
+        [RangeError, [{ ...entry, characterId: suite.MissingId }]],
+      ];
+      for (const [errorType, mergedWalkOns] of refusals) {
+        assert.throws(
+          () => commitLinePair(store, scene, { payloadFields: buildMergeFields(scene, mergedWalkOns) }),
+          errorType,
+        );
+      }
+      assert.deepEqual(readStoredState(store, scene), scene.before);
+      assert.equal(store.listTurns(scene.campaign.id).items.length, suite.Four);
+      assert.equal(store.getBrainReadSeq(scene.ada.id), suite.Four);
+    });
   });
 });
 

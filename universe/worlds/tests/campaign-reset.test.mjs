@@ -15,6 +15,7 @@ import { ScribeService } from '../src/scribe/ScribeService.mjs';
 import { CharacterCard } from '../src/store/CharacterCard.mjs';
 import { ConflictError } from '../src/store/ConflictError.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
+import { EncounterNpcPresence } from '../src/store/enums/EncounterNpcPresence.mjs';
 import { EntityRefKind } from '../src/store/enums/EntityRefKind.mjs';
 import { EntryAuthor } from '../src/store/enums/EntryAuthor.mjs';
 import { EntryKind } from '../src/store/enums/EntryKind.mjs';
@@ -41,6 +42,7 @@ const ResetSuite = Object.freeze({
   Player: Object.freeze({ slug: 'rowan', name: 'Rowan' }),
   Lize: Object.freeze({ slug: 'lize', name: 'Lize', card: Object.freeze({ hair: 'black' }) }),
   Frost: Object.freeze({ slug: 'frost', name: 'Frost' }),
+  Newcomer: Object.freeze({ slug: 'ada', name: 'Ada' }),
   OpeningMessage: 'The ferry horn sounds.',
   HookTexts: Object.freeze(['A sealed letter arrives.', 'The toll doubles.']),
   LaterHookText: 'A bell rings under the water.',
@@ -492,6 +494,54 @@ function buildPlayedCampaign(store) {
   const fen = createFenCampaign(store);
   playFenExchanges(store, fen);
   return fen;
+}
+
+/**
+ * @param {SqliteStore} store
+ * @returns {{fen: object, campaignId: string, newcomer: object, openingTurnId: string}}
+ * @throws {Error}
+ */
+function createMergeCampaign(store) {
+  const fen = createFenCampaign(store);
+  const campaignId = fen.campaign.id;
+  return {
+    fen,
+    campaignId,
+    newcomer: store.createCharacter(campaignId, { ...ResetSuite.Newcomer }),
+    openingTurnId: store.listTurns(campaignId).items[ResetSuite.None].id,
+  };
+}
+
+/**
+ * @param {SqliteStore} store
+ * @param {{fen: object, campaignId: string, newcomer: {id: string}, openingTurnId: string}} merge
+ * @returns {void}
+ * @throws {Error}
+ */
+function commitMergingExchange(store, { fen, campaignId, newcomer, openingTurnId }) {
+  const walkOns = store.listAllEncounterNpcs(campaignId);
+  commitExchange(store, campaignId, fen.lize.id, { ...readScene(store, campaignId), location: ResetSuite.PlayLocation }, {
+    encounterNpcsBefore: walkOns,
+    nextEncounterNpcs: walkOns.map((npc) => ({
+      ...npc,
+      presence: EncounterNpcPresence.Departed,
+      active: false,
+      leftTurnSeq: ResetSuite.FirstReplySeq,
+      mergedIntoCharacterId: newcomer.id,
+    })),
+    assistantTurn: {
+      mode: TurnMode.Normal,
+      rawText: ResetSuite.ReplyText,
+      witnessIds: [fen.lize.id],
+      directorPlan: {
+        mergedWalkOns: [{
+          handle: walkOns[ResetSuite.None].handle,
+          characterId: newcomer.id,
+          witnessBeatIds: store.getTurn(campaignId, openingTurnId).beats.map((beat) => beat.id),
+        }],
+      },
+    },
+  });
 }
 
 /**
@@ -1228,6 +1278,70 @@ describe('SqliteStore resetCampaignToTurnOne', () => {
       assert.deepEqual(store.listTurns(stuck.id).items, turnsBefore);
       assert.deepEqual(store.listCampaignHooks(stuck.id), hooksBefore);
       assert.deepEqual(store.listFindings(stuck.id).items, findingsBefore);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('a reset takes a merged witness off the kept opening', () => {
+    const store = new SqliteStore(ResetSuite.MemoryDb);
+    try {
+      const merge = createMergeCampaign(store);
+      const { campaignId, newcomer, openingTurnId } = merge;
+
+      /**
+       * @returns {{beatWitnesses: Array<Array<string>>, walkOns: Array<object>, sceneState: object}}
+       * @throws {Error}
+       */
+      const readKeptState = () => ({
+        beatWitnesses: store.getTurn(campaignId, openingTurnId).beats.map((beat) => beat.witnessIds),
+        walkOns: store.listAllEncounterNpcs(campaignId).map((npc) => ({ ...npc, updatedAt: null })),
+        sceneState: readScene(store, campaignId),
+      });
+
+      const before = readKeptState();
+      commitMergingExchange(store, merge);
+      assert.ok(readKeptState().beatWitnesses[ResetSuite.None].includes(newcomer.id));
+
+      store.resetCampaignToTurnOne(campaignId);
+
+      assert.deepEqual(readKeptState(), before);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('a reset after a merge leaves a kept relationship unflagged', async () => {
+    const store = new SqliteStore(ResetSuite.MemoryDb);
+    try {
+      const merge = createMergeCampaign(store);
+      const { fen, campaignId, newcomer } = merge;
+      store.worldState.upsertRelationship(
+        campaignId,
+        buildPair(newcomer, fen.frost, { bond: ResetSuite.AuthoredBond }),
+      );
+
+      /**
+       * @returns {Array<Array<string | boolean>>}
+       * @throws {Error}
+       */
+      const readRelationships = () => store.worldState.listRelationships(campaignId).relationships.map(
+        (relationship) => [relationship.bond, relationship.needsReview],
+      );
+
+      await delay(ResetSuite.PlayPauseMs);
+      commitExchange(store, campaignId, fen.lize.id, { ...readScene(store, campaignId) }, {
+        hooksBefore: store.listCampaignHooks(campaignId),
+      });
+      runBrainRound(store, campaignId, [
+        { character: newcomer, proposals: [buildRootProposal(fen.frost, ResetSuite.RewrittenBond)] },
+      ]);
+      commitMergingExchange(store, merge);
+      assert.deepEqual(readRelationships(), [[ResetSuite.RewrittenBond, true]]);
+
+      store.resetCampaignToTurnOne(campaignId);
+
+      assert.deepEqual(readRelationships(), [[ResetSuite.RewrittenBond, false]]);
     } finally {
       store.close();
     }

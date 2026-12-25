@@ -5,6 +5,7 @@ import { FocusKeeper } from './FocusKeeper.mjs';
 import { GlossaryTab } from './GlossaryTab.mjs';
 import { SceneStyleOptions } from './SceneStyleOptions.mjs';
 import { VisualStylePresets } from './VisualStylePresets.mjs';
+import { WorldDefaultChoices } from './WorldDefaultChoices.mjs';
 
 export class CampaignModal {
   static #ProtocolPhase = Object.freeze({
@@ -203,6 +204,9 @@ export class CampaignModal {
     RuleErrorPrefix: 'campaign-rule-error-',
     SceneStylePrefix: 'campaign-scene-style-',
     HookPrefix: 'campaign-hook-',
+    WorldDefaultSelect: 'campaign-world-default-select',
+    WorldVariantPrefix: 'campaign-world-variant-',
+    CopyDefaultsButton: 'campaign-copy-defaults-btn',
   });
 
   static #Aria = Object.freeze({
@@ -297,6 +301,14 @@ export class CampaignModal {
     LoadingDefaults: 'Loading defaults...',
     ResetRulesFailed: 'Could not load default rules: ',
     ResetStylesFailed: 'Could not load default scene styles: ',
+    WorldDefaultLabel: 'World default',
+    WorldDefaultsLoading: 'Loading world defaults...',
+    WorldDefaultsLoadFailed: 'World defaults could not be loaded: ',
+    CopyDefaults: 'Copy defaults into this campaign',
+    CopyDefaultsHint: 'Save a world default first to copy it.',
+    CopiedPrefix: 'Copied headings: ',
+    CopiedSuffix: '.',
+    CopiedSeparator: ' ',
   });
 
   static #Errors = Object.freeze({
@@ -307,6 +319,8 @@ export class CampaignModal {
     HookCallbacks: 'Hook callbacks must be null or functions.',
     LoadProtocol: 'loadProtocol must be a function.',
     LoadDefaultProtocol: 'loadDefaultProtocol must be null or a function.',
+    LoadWorldDefaults: 'loadWorldDefaults must be null or a function.',
+    CopyWorldDefaults: 'onCopyWorldDefaults must be null or a function.',
     RuleTextEmpty: 'Rule text cannot be empty. Switch the rule off instead.',
     TitleRequired: 'Title is required.',
     PublicOddsInvalid: 'Public encounter odds must be a non-negative integer.',
@@ -327,6 +341,7 @@ export class CampaignModal {
   static #ScrollSelector = '.modal-card';
   static #Empty = '';
   static #ZeroLength = 0;
+  static #FirstIndex = 0;
   static #DecimalRadix = 10;
   static #StateKey = Object.freeze({
     ResettingRules: 'resettingRules',
@@ -383,11 +398,12 @@ export class CampaignModal {
   #onCreateHook;
   #onUpdateHook;
   #onDeleteHook;
+  #onCopyWorldDefaults;
   #state = null;
   #keyHandler = null;
 
   /**
-   * @param {{modalRoot: HTMLElement, documentRef?: Document | null, onSave: (payload: Record<string, unknown>, existingCampaign: object | null) => Promise<void>, onRequestDelete: (campaign: object) => void, onOpenBuilder?: (() => void) | null, loadHooks?: ((campaignId: string) => Promise<Array<object>>) | null, onCreateHook?: ((campaignId: string, payload: {text: string}) => Promise<object | null | void>) | null, onUpdateHook?: ((campaignId: string, hookId: string, patch: Record<string, unknown>) => Promise<object | null | void>) | null, onDeleteHook?: ((campaignId: string, hookId: string) => Promise<void>) | null}} options
+   * @param {{modalRoot: HTMLElement, documentRef?: Document | null, onSave: (payload: Record<string, unknown>, existingCampaign: object | null) => Promise<void>, onRequestDelete: (campaign: object) => void, onOpenBuilder?: (() => void) | null, loadHooks?: ((campaignId: string) => Promise<Array<object>>) | null, onCreateHook?: ((campaignId: string, payload: {text: string}) => Promise<object | null | void>) | null, onUpdateHook?: ((campaignId: string, hookId: string, patch: Record<string, unknown>) => Promise<object | null | void>) | null, onDeleteHook?: ((campaignId: string, hookId: string) => Promise<void>) | null, onCopyWorldDefaults?: ((campaignId: string) => Promise<{copied: number, skippedWorldDefaultHeadings: string[]}>) | null}} options
    * @throws {TypeError}
    */
   constructor(options = {}) {
@@ -404,6 +420,7 @@ export class CampaignModal {
       onCreateHook = null,
       onUpdateHook = null,
       onDeleteHook = null,
+      onCopyWorldDefaults = null,
     } = options;
     if (modalRoot === null || typeof modalRoot !== 'object') {
       throw new TypeError(CampaignModal.#Errors.ModalRoot);
@@ -419,6 +436,9 @@ export class CampaignModal {
         throw new TypeError(CampaignModal.#Errors.HookCallbacks);
       }
     }
+    if (onCopyWorldDefaults !== null && typeof onCopyWorldDefaults !== CampaignModal.#ValueType.Function) {
+      throw new TypeError(CampaignModal.#Errors.CopyWorldDefaults);
+    }
     this.#modalRoot = modalRoot;
     this.#documentRef = documentRef ?? (typeof document !== 'undefined' ? document : null);
     this.#onSave = onSave;
@@ -428,19 +448,23 @@ export class CampaignModal {
     this.#onCreateHook = onCreateHook;
     this.#onUpdateHook = onUpdateHook;
     this.#onDeleteHook = onDeleteHook;
+    this.#onCopyWorldDefaults = onCopyWorldDefaults;
   }
 
   /**
-   * @param {{campaign?: object | null, settings?: object | null, characters?: Array<object>, loadProtocol: () => Promise<{groups: Array<object>, sceneStyles: Record<string, string>, timeRollOdds?: number}>, loadDefaultProtocol?: (() => Promise<{groups: Array<object>, sceneStyles: Record<string, string>, timeRollOdds?: number}>) | null}} options
+   * @param {{campaign?: object | null, settings?: object | null, characters?: Array<object>, loadProtocol: () => Promise<{groups: Array<object>, sceneStyles: Record<string, string>, timeRollOdds?: number}>, loadDefaultProtocol?: (() => Promise<{groups: Array<object>, sceneStyles: Record<string, string>, timeRollOdds?: number}>) | null, loadWorldDefaults?: (() => Promise<{sets: Array<object>}>) | null}} options
    * @returns {void}
    * @throws {TypeError}
    */
-  open({ campaign = null, settings = null, characters = [], loadProtocol, loadDefaultProtocol = null } = {}) {
+  open({ campaign = null, settings = null, characters = [], loadProtocol, loadDefaultProtocol = null, loadWorldDefaults = null } = {}) {
     if (typeof loadProtocol !== CampaignModal.#ValueType.Function) {
       throw new TypeError(CampaignModal.#Errors.LoadProtocol);
     }
     if (loadDefaultProtocol !== null && typeof loadDefaultProtocol !== CampaignModal.#ValueType.Function) {
       throw new TypeError(CampaignModal.#Errors.LoadDefaultProtocol);
+    }
+    if (loadWorldDefaults !== null && typeof loadWorldDefaults !== CampaignModal.#ValueType.Function) {
+      throw new TypeError(CampaignModal.#Errors.LoadWorldDefaults);
     }
     this.close();
     const isEdit = campaign !== null && typeof campaign === 'object';
@@ -457,6 +481,7 @@ export class CampaignModal {
       ? campaign.encounterConfig.forcedRelation
       : '';
     const initialVisualStyle = VisualStylePresets.normalizeVisualStyle(isEdit ? campaign.visualStyle : null);
+    const storedWorldDefault = isEdit ? (campaign.worldDefault ?? CampaignModal.#Empty) : CampaignModal.#Empty;
 
     this.#state = {
       campaign: isEdit ? campaign : null,
@@ -511,7 +536,17 @@ export class CampaignModal {
         playerCharacterId: isEdit && typeof campaign.playerCharacterId === 'string'
           ? campaign.playerCharacterId
           : '',
+        worldDefault: storedWorldDefault,
+        worldDefaultVariants: {},
       },
+      storedWorldDefault,
+      loadWorldDefaults,
+      worldDefaultPhase: CampaignModal.#ProtocolPhase.Loading,
+      worldDefaultSets: [],
+      worldDefaultError: CampaignModal.#Empty,
+      copyingDefaults: false,
+      copyNotice: CampaignModal.#Empty,
+      copyError: CampaignModal.#Empty,
       protocolPhase: CampaignModal.#ProtocolPhase.Loading,
       protocolError: '',
       loadDefaultProtocol,
@@ -564,6 +599,29 @@ export class CampaignModal {
           }
           state.hooks.loading = false;
           state.hooks.error = ErrorText.of(hooksError);
+          this.#renderKeepingFocus();
+        },
+      );
+    }
+
+    if (loadWorldDefaults !== null) {
+      new Promise((resolve) => {
+        resolve(loadWorldDefaults());
+      }).then(
+        ({ sets }) => {
+          if (this.#state !== state) {
+            return;
+          }
+          state.worldDefaultSets = sets;
+          state.worldDefaultPhase = CampaignModal.#ProtocolPhase.Loaded;
+          this.#renderKeepingFocus();
+        },
+        (worldError) => {
+          if (this.#state !== state) {
+            return;
+          }
+          state.worldDefaultError = ErrorText.of(worldError);
+          state.worldDefaultPhase = CampaignModal.#ProtocolPhase.Failed;
           this.#renderKeepingFocus();
         },
       );
@@ -650,7 +708,7 @@ export class CampaignModal {
       state.hooks.editSaving ||
       state.hooks.busyHookId !== null
     );
-    return state.busy || state.resettingRules || state.resettingStyles || hooksBusy;
+    return state.busy || state.resettingRules || state.resettingStyles || state.copyingDefaults || hooksBusy;
   }
 
   /**
@@ -813,6 +871,118 @@ export class CampaignModal {
       state.values.styleNotes = styleInput.value;
     });
     body.append(this.#createField(CampaignModal.#Text.StyleLabel, styleInput));
+
+    if (state.loadWorldDefaults !== null) {
+      if (state.worldDefaultPhase !== CampaignModal.#ProtocolPhase.Loaded) {
+        body.append(this.#createStatusLine({
+          phase: state.worldDefaultPhase,
+          loadingText: CampaignModal.#Text.WorldDefaultsLoading,
+          failedText: CampaignModal.#Text.WorldDefaultsLoadFailed,
+          errorText: state.worldDefaultError,
+        }));
+      } else {
+        const worldDefaultField = this.#createField(
+          CampaignModal.#Text.WorldDefaultLabel,
+          this.#createSelect({
+            id: CampaignModal.#Ids.WorldDefaultSelect,
+            options: WorldDefaultChoices.setOptions(state.worldDefaultSets),
+            value: state.values.worldDefault,
+            disabled: isBusy,
+            /**
+             * @param {string} nextValue
+             * @returns {void}
+             */
+            onChange: (nextValue) => {
+              state.values.worldDefault = nextValue;
+              state.values.worldDefaultVariants = {};
+              this.#renderKeepingFocus({ returnFocusId: CampaignModal.#Ids.WorldDefaultSelect });
+            },
+          }),
+        );
+        body.append(worldDefaultField);
+
+        if (!isEdit) {
+          for (const heading of WorldDefaultChoices.variantHeadings(state.worldDefaultSets, state.values.worldDefault)) {
+            const options = WorldDefaultChoices.variantOptions(heading);
+            body.append(this.#createField(
+              heading.label,
+              this.#createSelect({
+                id: `${CampaignModal.#Ids.WorldVariantPrefix}${heading.key}`,
+                options,
+                value: state.values.worldDefaultVariants[heading.key] ?? options[CampaignModal.#FirstIndex].value,
+                disabled: isBusy,
+                /**
+                 * @param {string} nextValue
+                 * @returns {void}
+                 */
+                onChange: (nextValue) => {
+                  state.values.worldDefaultVariants[heading.key] = nextValue;
+                },
+              }),
+            ));
+          }
+        } else if (this.#onCopyWorldDefaults !== null) {
+          const canCopy = state.storedWorldDefault !== CampaignModal.#Empty
+            && state.values.worldDefault === state.storedWorldDefault;
+          const copyButton = this.#documentRef.createElement(CampaignModal.#Tag.Button);
+          copyButton.id = CampaignModal.#Ids.CopyDefaultsButton;
+          copyButton.type = CampaignModal.#ButtonType.Button;
+          copyButton.className = state.copyingDefaults
+            ? CampaignModal.#Css.ButtonSecondaryCompactLoading
+            : CampaignModal.#Css.ButtonSecondaryCompact;
+          copyButton.textContent = CampaignModal.#Text.CopyDefaults;
+          copyButton.disabled = isBusy || !canCopy;
+          copyButton.addEventListener(CampaignModal.#Event.Click, async () => {
+            if (this.#isBusy(state)) {
+              return;
+            }
+            state.copyingDefaults = true;
+            state.copyNotice = CampaignModal.#Empty;
+            state.copyError = CampaignModal.#Empty;
+            this.#renderKeepingFocus();
+            try {
+              const { copied, skippedWorldDefaultHeadings } = await this.#onCopyWorldDefaults(state.campaign.id);
+              state.copyNotice = [
+                `${CampaignModal.#Text.CopiedPrefix}${copied}${CampaignModal.#Text.CopiedSuffix}`,
+                WorldDefaultChoices.skippedNotice(skippedWorldDefaultHeadings),
+              ].filter(Boolean).join(CampaignModal.#Text.CopiedSeparator);
+            } catch (copyFailure) {
+              state.copyError = ErrorText.of(copyFailure);
+            }
+            state.copyingDefaults = false;
+            if (this.#state === state) {
+              this.#renderKeepingFocus({ returnFocusId: CampaignModal.#Ids.CopyDefaultsButton });
+            }
+          });
+          worldDefaultField.append(copyButton);
+
+          if (!canCopy) {
+            const copyHint = this.#documentRef.createElement(CampaignModal.#Tag.Div);
+            copyHint.className = CampaignModal.#Css.FieldHint;
+            copyHint.textContent = CampaignModal.#Text.CopyDefaultsHint;
+            worldDefaultField.append(copyHint);
+          }
+          if (state.copyNotice !== CampaignModal.#Empty) {
+            const copyResult = this.#documentRef.createElement(CampaignModal.#Tag.Div);
+            copyResult.className = CampaignModal.#Css.FieldHint;
+            copyResult.textContent = state.copyNotice;
+            worldDefaultField.append(copyResult);
+          }
+          if (state.copyError !== CampaignModal.#Empty) {
+            worldDefaultField.append(AlertBanner.build({
+              documentRef: this.#documentRef,
+              message: state.copyError,
+              className: CampaignModal.#Css.AlertDanger,
+              isAlertRole: true,
+              onDismiss: () => {
+                state.copyError = CampaignModal.#Empty;
+                this.#renderKeepingFocus();
+              },
+            }));
+          }
+        }
+      }
+    }
 
     const proseRow = this.#documentRef.createElement(CampaignModal.#Tag.Div);
     proseRow.className = CampaignModal.#Css.FieldPair;
@@ -1515,7 +1685,16 @@ export class CampaignModal {
         if (trimmedForcedRelation.length > 0) {
           payload.encounterConfig = { forcedRelation: trimmedForcedRelation };
         }
+        if (state.values.worldDefault !== CampaignModal.#Empty) {
+          payload.worldDefault = state.values.worldDefault;
+        }
+        if (Object.keys(state.values.worldDefaultVariants).length > CampaignModal.#ZeroLength) {
+          payload.worldDefaultVariants = state.values.worldDefaultVariants;
+        }
       } else {
+        if (state.values.worldDefault !== state.storedWorldDefault) {
+          payload.worldDefault = state.values.worldDefault === CampaignModal.#Empty ? null : state.values.worldDefault;
+        }
         payload.playerCharacterId = state.values.playerCharacterId.length > 0 ? state.values.playerCharacterId : null;
         if (trimmedForcedRelation !== state.originalForcedRelation) {
           const existingConfig = state.campaign.encounterConfig;
@@ -1686,16 +1865,29 @@ export class CampaignModal {
       return section;
     }
 
-    const statusLine = this.#documentRef.createElement('div');
-    if (state.protocolPhase === CampaignModal.#ProtocolPhase.Failed) {
+    section.append(this.#createStatusLine({
+      phase: state.protocolPhase,
+      loadingText,
+      failedText,
+      errorText: state.protocolError,
+    }));
+    return section;
+  }
+
+  /**
+   * @param {{phase: string, loadingText: string, failedText: string, errorText: string}} options
+   * @returns {HTMLElement}
+   */
+  #createStatusLine({ phase, loadingText, failedText, errorText }) {
+    const statusLine = this.#documentRef.createElement(CampaignModal.#Tag.Div);
+    if (phase === CampaignModal.#ProtocolPhase.Failed) {
       statusLine.className = CampaignModal.#Css.AlertDanger;
-      statusLine.textContent = `${failedText}${state.protocolError}`;
+      statusLine.textContent = `${failedText}${errorText}`;
     } else {
       statusLine.className = CampaignModal.#Css.FieldHint;
       statusLine.textContent = loadingText;
     }
-    section.append(statusLine);
-    return section;
+    return statusLine;
   }
 
   /**

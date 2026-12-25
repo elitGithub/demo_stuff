@@ -285,6 +285,10 @@ assert.equal(badHeading.status, SoloHttp.Status.BadRequest);
 
 ## Task 3 - Copy and reset
 
+**Status of 3a (the copy when a campaign is made):** built 2026-12-25 and handed to the operator as commit-ready. Adversarial review: no functional finding; two leftovers removed afterwards. Runs, all passing: `world-defaults` 8, `http` 160, `store` 198, `solo-store` 16, `library-store` 14, `builder-ui` 20, `builder-drafts-http` 4, `zeta-plot-import` 24, `seed` 40, `book-pass` 19, `stage5-hooks-lorebook-engine` 7, `ui` 609, `solo-engine` 82. What 3b should know: `#copyWorldDefaultHeadings(campaignId, setKey, variants)` runs inside its caller's transaction, needs a non-null set, and returns `{ skippedWorldDefaultHeadings }` only; 3b adds the `copied` count to that return, because 3b's `copyWorldDefaults` is its first reader (returning it unread in 3a was an unused-symbol hit). Pass `requireVariants(setKey, undefined)` for "first version". `createCampaign(dto, { copyWorldDefaults })` exists; `SqliteStore.Settings.WorldDefaultVariantsKey` is `'worldDefaultVariants'`; `tests/world-defaults.test.mjs` has `seedCoinagePayload()` and `wizardPayload({ campaignType, title, glossary })`.
+
+**Status of 3b:** built and accepted 2026-12-25 (adversarial review: no finding, no code-law hit); uncommitted, stacked on 3a at the operator's instruction to finish the remaining tasks without waiting for commits. Runs, all passing: `world-defaults` 10, `http` 161, `store` 198, `solo-store` 16, `library-store` 14, `builder-ui` 20, `book-pass` 19, `stage5-hooks-lorebook-engine` 7, `ui` 609. What the screen tasks should know: `POST /api/campaigns/:campaignId/world-defaults` (body `{}`) answers `{ copied, skippedWorldDefaultHeadings }`, 400 when the campaign has no set; `POST /api/campaigns/:campaignId/glossary/:entryId/reset-default` (body `{}` or `{ variantKey }`) answers the entry; client methods `copyWorldDefaults(campaignId, { signal })` and `resetWorldDefaultEntry(campaignId, entryId, { variantKey, signal })`. The glossary routes take no campaign lock and send no extra notice, and neither do these.
+
 **Files**
 - Modify: `src/store/WorldDefaults.mjs`; `src/store/SqliteStore.mjs` (`createCampaign`, `createCampaignFromWizard` `:8552`, lore loop `:8920-8931` and its return near `:9108`, `WizardAllowedKeys`, `#assertGlossaryTermUnique` `:11676`, two new public methods); `src/http/Router.mjs` (`CampaignCreateKeys`, two routes: one beside the glossary routes `:4743`, one beside `:4796-4830`); `public/api.mjs`
 - Test: `tests/world-defaults.test.mjs`, `tests/http.test.mjs`
@@ -379,6 +383,8 @@ assert.throws(() => store.resetWorldDefaultEntry(campaign.id, magic.id, { varian
 
 ## Task 4 - Heading entries shown first
 
+**Status:** built and accepted 2026-12-25 (adversarial review: no finding, no code-law hit); uncommitted. Runs, all passing: `world-defaults` 11, `solo-engine` 83, `stage5-hooks-lorebook-engine` 8, `engine` 539, `relational-knowledge` 6 and 1 skipped, `stage5-hooks-lorebook-core` 11, `book-pass` 19, `http` 161, `ui` 609. Two limits the review described: on a very small remaining budget the defaults are accepted before the campaign's own always-active entries; and the line names entries titled "World default" even when every heading entry is the campaign's own.
+
 **Files**
 - Modify: `src/engine/GlossaryMatcher.mjs:5-39` (Settings), `:167-303` (normalise), `:317` and `:357-365` (always-on loop)
 - Test: `tests/world-defaults.test.mjs`, `tests/solo-engine.test.mjs`
@@ -426,6 +432,8 @@ assert.ok(directorPrompt.indexOf('World default: Money') > directorPrompt.indexO
 ---
 
 ## Task 5 - Lore tab: select, pill, reset
+
+**Status:** built and accepted 2026-12-25 (adversarial review: no functional finding; one cleanup round after it); uncommitted. Runs, all passing: `ui` 614, `builder-ui` 20, `flashback-ui` 13, `beat-regenerate-ui` 4, `library-ui` 15, `http` 161. As built, where it differs from the text below: the sets are loaded in the tab's render when a form is open or a listed entry carries a heading; a failed load is tried again when Add or Edit is pressed; Reset closes the form through `InspectorDrawer.closeGlossaryEditForm` and refreshes the list; a reset error shows in the confirm modal; `WorldDefaultChoices` holds `headingOptions`, `headingLabel`, `setHeading`, `variantOptions`. Not seen in a browser: the version select beside Reset borrows the classes `field-control scene-participant-select`.
 
 **Files**
 - Create: `public/components/WorldDefaultChoices.mjs`

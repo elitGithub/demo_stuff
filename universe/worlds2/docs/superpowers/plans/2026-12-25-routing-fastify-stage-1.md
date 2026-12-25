@@ -1,0 +1,382 @@
+# Worlds2 Routing on Fastify, Stage 1 (Dispatch): Implementation Plan
+
+**Date:** 2026-12-25
+**Spec:** `docs/superpowers/specs/2026-12-25-routing-fastify-design.md` (approved 2026-12-25, rulings R1 to R5 as recommended)
+**Status:** In execution. The operator answered the approval question of 2026-12-25 (plan, R6 as option a, the install, start of Task 1) by running the Task 0 install themselves; taken as the go for the flow. R6 is restated at the Task 5 proposal for them to strike. Adversarial plan review done 2026-12-25 (Opus) and folded in; see "Plan review" at the end. **Task 0 done** (baseline in `sdd-snapshots/worlds2-routing-1/baseline.md`: all files pass except one pre-existing failure in `tests/scribe.test.mjs`, a file-count check that reads the original worlds folder). **Task 1 commit-ready** 2026-12-25 (one pre-review bounce, one fix round, scoped re-review clean). Task 2 is proposed after the operator commits Task 1.
+**Scope:** 21 tasks in `universe/worlds2/` only. One new dependency (`fastify`). No schema, payload, status code or message changes.
+**Baseline:** worlds commit `43d9d4b`. `src/http/Router.mjs` is 8,104 lines; `handle()` starts at line 1524.
+**Execution:** the loop in the root `CLAUDE.md`, one task at a time: implementer, orchestrator audit, adversarial reviewer, hand-off, operator commit. Briefs and reports live under `~/.claude/projects/-var-www-demo-stuff/sdd-snapshots/worlds2-routing-1/`.
+
+**Goal:** Replace the if-chain in `Router.handle()` with Fastify routes in per-resource files, with every observable behaviour unchanged.
+
+**Architecture:** `Router` stays the entry point: its guards run first on the raw request, then it hands the normalised URL to a Fastify instance it owns. Shared helpers leave `Router` for small classes first; then route groups move one per task while the remaining if-chain runs as Fastify's not-found handler; the last task deletes the chain.
+
+**Tech stack:** Node 24, `fastify` 5.12.10, `node:test`, `node:sqlite` (unchanged).
+
+---
+
+## Global Constraints
+
+- Work only in `/var/www/demo_stuff/universe/worlds2/`. Never read or change `universe/worlds/`.
+- worlds2 is local-only: no R2 credentials, no sync calls against a real bucket.
+- No database access without the operator's approval: no queries, no tinker, no migrations, no database CLI, and no ad-hoc inline scripts (`node -e`, `php -r`, `python -c`) that bootstrap app configs, stores, or servers. All runtime debugging must go through isolated test files (`node --test`, `phpunit`) using explicit temp or in-memory databases; carry this ban verbatim into every implementer brief. Present any live SQL or command and let the operator run it.
+- Git is read-only for agents (`status`, `diff`, `log`, `show`, `blame`). The operator commits, one task per commit.
+- Every file change goes through Edit or Write. No file is deleted in this plan.
+- No dependency beyond `fastify@5.12.10`. No number, cap, timeout or extra mechanism that this plan does not name.
+- Code laws apply to source and tests: one declaration per file; tag-only docblocks (`@param` with `[optional]` brackets, `@returns`, `@throws`) on every touched method; braces always; no magic strings or numbers; no single-letter or `_` names; no private method with one caller; no single-use wrappers; unknown option keys rejected with `TypeError`; enums with TitleCase cases and `label()`.
+- Implementers do not run tests. Before reporting they run `node /var/www/demo_stuff/.agents/skills/code-law-audit/scripts/audit-js-diff.mjs` on the files they touched (0 hits) and read their own `git diff` line by line.
+- Test runs are the orchestrator's and the reviewer's, one file at a time: `NODE_OPTIONS=--max-old-space-size=600 prlimit --as=3000000000 timeout -s KILL 120 node --test tests/<file>`.
+- Tests use temporary databases only, a fake model catalog and a client stub that never reaches the network.
+- **Moved code is moved, not rewritten.** A method or branch that changes file keeps its statements, their order, its messages and its status codes. The only edits allowed are the substitutions in "Conversion rules" below and the law fixes of the next line.
+- **A new file meets the code laws in full, also where its code was moved in.** The fixes are mechanical and never change a value or the order of what happens: a literal becomes a named constant with the same value; a block written more than once becomes one helper called from each place; a private method left with one caller is inlined at that call; a missing docblock tag is added. (Clarified 2026-12-25 after the Task 1 review found a block repeated five times in the moved redactor.)
+- **The old chain is only ever shortened.** Apart from renaming a helper call when that helper moves to a shared class, the only change made to it is deleting a branch that has moved. Code-law hits inside it that predate this plan are not fixed.
+- **Constants:** a constant used only by moved code moves with it. A constant also used by code that stays is defined once, as a public static on the class it moved to, and the remaining code reads it there. Never two copies.
+
+## HTTP-reaching test files (the cross-suite check after every task)
+
+`http`, `avatars`, `builder-drafts-http`, `catalog`, `flashback-http`, `http-beat-regenerate`, `library-http`, `relational-knowledge`, `relationship-restructure`, `scene-images-http`, `scribe`, `store`, `story-drive-stage3-core`, `ui` (each `tests/<name>.test.mjs`), plus every test file this plan adds. A task is commit-ready only when each passes with the same pass count as the Task 0 record, plus the new tests.
+
+## Review Focus
+
+Conditions the design implies that a person using the app would hit, each pinned by a test in the task named:
+
+1. Server shutdown while a turn is streaming: the model call is aborted. `WorldsServer.stop()` walks the same `activeControllers` set the router was given, so `StreamRunner` must hold that exact set, not a copy. Task 4.
+2. A turn running in a moved group while a request in an unmoved group needs the campaign: the second gets 409 with the busy message. One `CampaignGate` instance serves both. Task 3, re-checked in Task 16.
+3. The player closes the tab mid-stream: the lock is released and the next turn starts. Task 16.
+4. An avatar upload at exactly its size limit succeeds and one byte over gets 413 with `Connection: close`. Task 12.
+5. An id containing an encoded character (space, slash, non-ASCII) reaches the handler decoded exactly as today. Task 5, re-checked in Task 6.
+
+## Differences from the design (for the operator to strike)
+
+- `#sendJson` does not stay in `Router`. Its body moves unchanged to `Security.sendJson`, because `ErrorAnswer` needs the same raw write and the code must exist once.
+- Avatar and scene-image file responses stay raw writes after `reply.hijack()`, instead of going through `reply`. This keeps their bytes and headers identical, with no `Content-Length` difference for them.
+- The old chain runs during the build as a public method `Router.handleLegacy`, because a private method with one caller breaks the code laws. It is deleted in Task 20.
+- Parity tests are written against today's router as soon as the skeleton exists (Task 5). They pass on the old code and must keep passing unchanged as groups move. They are not tests written ahead of new code.
+- One rule the design does not have: a matched route with an empty parameter value is treated as not found. The library matches `/api/campaigns/` against `/api/campaigns/:campaignId` with an empty id (its own test `issue-104` shows it); the old chain requires every id segment to be non-empty and answers 404 "Not found.". The rule is the old guards kept in one place, not a new one.
+
+## Ruling needed: R6, malformed `Content-Type`
+
+Fastify refuses a POST, PUT, PATCH or DELETE whose `Content-Type` header is present but not syntactically valid with 415, before any parser or handler runs (`lib/handle-request.js` in 5.12.10). Today the header is never looked at, by any code in `src/http/`. The browser client always sends `application/json`, so no flow of the app is affected.
+
+- **(a) Accept the difference (recommended).** Such a request answers 415 from Task 5 on. A test pins it. Content-type handling is decided for real in stage 2, when Fastify reads the bodies.
+- **(b) Keep today's behaviour exactly.** `Router.handle` removes the `content-type` header from the raw request before handing it to Fastify. One line, no handler reads the header, and it goes again in stage 2.
+
+This plan is written for (a). Under (b), Task 5 gains that line and the test asserts today's answer instead. Tasks 0 to 4 do not depend on the ruling.
+
+---
+
+## Shared interfaces (what later tasks rely on)
+
+| Name | File | Created in | Interface |
+|---|---|---|---|
+| `OptionsCheck` | `src/http/OptionsCheck.mjs` | 1 | `static assert(options, allowedKeys, label)`: throws `TypeError` unless `options` is a plain object whose own keys are all in `allowedKeys`. Added during Task 1 (not in the first draft of this plan): the reuse law requires one copy of the constructor check every new class makes |
+| `Security.sendJson` | `src/http/Security.mjs` | 1 | `sendJson(response, statusCode, payload, extraHeaders = {})`: the body of `Router.#sendJson`, unchanged |
+| `SecretRedactor` | `src/http/SecretRedactor.mjs` | 1 | `constructor({ config })`; `redact(message, extraSecrets = [])`: the body of `#redactMessage` |
+| `ErrorAnswer` | `src/http/ErrorAnswer.mjs` | 1 | `constructor({ serverLog, redactor })`; `static statusFor(error, fallbackStatus)`; `resolve({ error, method, pathname, extraSecrets, alreadyLogged })` returns frozen `{ statusCode, payload: { error }, headers }` and logs as today; `writeRaw(response, sameOptions)` |
+| `HttpError` | `src/http/HttpError.mjs` | 2 | `static create(statusCode, message)`: the body of `#createHttpError` |
+| `RequestChecks` | `src/http/RequestChecks.mjs` | 2 | statics `assertAllowedKeys(body, allowedKeys, contextLabel)`, `parseIntParam(rawValue, { name, min, max, defaultValue })`, `parseCursorParam(searchParams)`, `requireFound(result)`, `assertCharacterIdentity(characterPayload)`, `assertSceneStateStyles(sceneState)` |
+| `CampaignGate` | `src/http/CampaignGate.mjs` | 3 | `requireCampaign(campaignId)`, `requireEnsembleCampaign(campaignId)`, `requireIdleCampaign(campaignId)`, `withCampaignLock(campaignId, { exclusive }, action)`, `awaitCampaignBookkeeping(campaignId, options = {})`, `abortCampaignBookkeeping(campaignId, options = {})`, `activeOperationCount(campaignId)`, `beginDelete(campaignId)`, `endDelete(campaignId)` |
+| `StreamRunner` | `src/http/StreamRunner.mjs` | 4 | `runSseStream(request, response, executor, { sendTurnDone, campaignId = null })`, `runWithAbortController(request, response, task)`, both on raw objects, bodies unchanged |
+| `AvatarResponder` | `src/http/AvatarResponder.mjs` | 4 | `sendAvatarBlob`, `readValidatedAvatarUpload`, `generateAvatarImage`, signatures unchanged |
+| `BookSync` | `src/http/BookSync.mjs` | 4 | `syncCharacterInBook(campaignId, character, before)`, `syncCharacterSubjectInBook(campaignId, character)` |
+| `ModelChecks` | `src/http/ModelChecks.mjs` | 4 | `validateAndCheckSlotModels(modelsPayload, { signal, storedModels = null })`, `assertModelsAvailable(campaignId, availabilityOptions = undefined)` |
+| `HttpMethod` | `src/http/enums/HttpMethod.mjs` | 5 | `Get: 'GET'`, `Post: 'POST'`, `Put: 'PUT'`, `Patch: 'PATCH'`, `Delete: 'DELETE'`, `label(value)` |
+| `RouteBucket` | `src/http/enums/RouteBucket.mjs` | 5 | `Llm: 'llm'`, `Api: 'api'`, `Exempt: 'exempt'`, `label(value)`. `Llm` and `Api` equal `RateLimiter.Bucket` values |
+| `RequestContext` | `src/http/RequestContext.mjs` | 5 | `constructor({ method, pathname, search, segments, searchParams })`; read-only `method`, `pathname`, `segments`, `searchParams`, `routedUrl` (`pathname` plus `search`), `extraSecrets` (array, appended to by handlers), `syncErrorLogged`; `markSyncErrorLogged()` |
+| `HttpServices` | `src/http/HttpServices.mjs` | 5 | frozen holder built with named options: the value of every `Router` dependency field after its constructor has resolved defaults (it builds three services itself when given none), `ruleDefaults`, `worldDefaults`, and the shared instances `gate`, `streams`, `redactor`, `avatars`, `bookSync`, `modelChecks`; Task 18 adds `worldStateRequest` |
+| `RouteTable` | `src/http/RouteTable.mjs` | 5 | `constructor({ app })`; `add(path, routes)` where `routes` maps `HttpMethod` values to `{ bucket, handler }` or `{ bucket, handler, value }` |
+| `WorldStateRequest` | `src/http/WorldStateRequest.mjs` | 18 | the five helpers both world-state classes use, signatures unchanged: `loadWorldStateEntityContext`, `resolveWorldStateKnowers`, `resolveWorldStateEndpoint`, `assertAllowedQueryParams`, `validateWorldStateSearchQuery` |
+| Route class | `src/http/routes/<Name>Routes.mjs` | 6 to 19 | `constructor(services)` (an `HttpServices`); `register(table)` (a `RouteTable`); handlers are public `async <verbResource>(request, reply)` methods passed to `add` with `.bind(this)` |
+
+Every new class validates its constructor options with `OptionsCheck.assert`: a plain object with only the keys it reads, `TypeError` otherwise. A shared class takes exactly the `Router` fields its moved bodies read.
+
+`RouteTable.add` registers each given method with route `config: { bucket }`, or `config: { bucket, value }` when the entry carries a `value`, and each of the five methods not given with the shared answer 405 `{ "error": "Method not allowed." }` and `config: { bucket: RouteBucket.Api }`. It throws `TypeError` for an empty map, an unknown method key, a missing or unknown bucket, a handler that is not a function, a `value` that is not a non-empty string, or any other key in an entry.
+
+`value` is how a handler learns which member of an alternation was requested: each static path of the alternation is registered with the same handler and its own `value` (for example `retire`, `restore`, `keep`).
+
+## Conversion rules (Tasks 6 to 19)
+
+| In the old chain | In a route class |
+|---|---|
+| `segments[n]` at a parameter | `request.params.<name>`, with the names in the endpoint table |
+| `segments[n]` at an alternation (generator name, entry decision, migrate or restructure action) | `request.routeOptions.config.value` |
+| A check that the alternation value is a known one, with its 404 | deleted; an unknown value has no route |
+| `searchParams` | `request.worldsContext.searchParams` |
+| `method`, `pathname`, `extraSecrets`, `syncErrorLogged = true` | `request.worldsContext` and `markSyncErrorLogged()` |
+| `request`, `response` handed to `Security.readJsonBody`, `StreamRunner`, `AvatarResponder` | `request.raw`, `reply.raw` |
+| `Security.sendJson(response, status, payload, extraHeaders)` then `return` | `reply.code(status).headers(extraHeaders).send(payload)` then `return`; the handler's last statement is `return reply` |
+| Method checks and the 405 answer | deleted; `RouteTable` does it |
+| A call to `runSseStream`, or a raw avatar or scene-image file write | the statement before it is `reply.hijack()` |
+
+The reply is never returned from inside a `withCampaignLock` or `runWithAbortController` callback. Statements keep their order, so a refusal that comes before the body is read today still comes before it.
+
+## Endpoint table
+
+All paths are under `/api`. `C` stands for `/campaigns/:campaignId`. Methods are listed with their rate bucket; no mark means `api`. `[stream]` marks a server-sent-event response. An alternation in braces is one static path per value.
+
+| Group | Path | Methods |
+|---|---|---|
+| core | `/health` | GET |
+| core | `/settings` | GET, PUT |
+| core | `/protocol/defaults` | GET |
+| core | `/protocol/world-defaults` | GET |
+| core | `/models` | GET |
+| core | `/models/refresh` | POST |
+| core | `/sync/save` | POST |
+| generator | `/generator/{scenario,player,character,character-field,encounter-config,glossary,opening}` | POST llm |
+| generator | `C/generator/{encounter-config,glossary,encounter-npcs}` | POST llm |
+| campaign | `/campaigns` | GET, POST |
+| campaign | `/campaigns/from-wizard` | POST |
+| campaign | `C` | PATCH, DELETE |
+| campaign | `C/bookkeeping` | GET exempt |
+| campaign | `C/protocol` | GET |
+| campaign | `C/save-as-world-template` | POST |
+| character | `C/characters` | GET, POST |
+| character | `C/characters/:characterId` | GET, PATCH, DELETE |
+| character | `C/characters/:characterId/entries` | GET, POST |
+| character | `C/characters/:characterId/entries/:entryId` | PATCH |
+| character | `C/characters/:characterId/entries/:entryId/history` | GET |
+| character | `C/characters/:characterId/entries/:entryId/{retire,restore,keep}` | POST |
+| character | `C/characters/:characterId/avatar` | GET, PUT, DELETE |
+| character | `C/characters/:characterId/avatar/generate` | POST llm |
+| character | `C/characters/:characterId/save-to-library` | POST |
+| brain | `C/brain` | GET |
+| brain | `C/brain/characters` | GET |
+| brain | `C/brain/characters/:characterId/summaries` | GET |
+| brain | `C/brain/proposals` | GET |
+| brain | `C/brain/proposals/accept-all` | POST |
+| brain | `C/brain/proposals/:proposalId/accept` | POST |
+| brain | `C/brain/proposals/:proposalId/drop` | POST |
+| brain | `C/brain/review` | GET |
+| brain | `C/brain/rounds` | POST llm [stream] |
+| scene image | `C/scene-images` | GET, POST |
+| scene image | `C/scene-images/draft` | POST llm |
+| scene image | `C/scene-images/render` | POST llm |
+| scene image | `C/scene-images/:imageId` | PUT, DELETE |
+| scene image | `C/scene-images/:imageId/file` | GET |
+| turn | `C/turns` | GET, POST llm [stream] |
+| turn | `C/turns/preview` | POST |
+| turn | `C/turns/regenerate` | POST llm [stream] |
+| turn | `C/turns/latest/beats/:beatId/regenerate` | POST llm [stream] |
+| turn | `C/turns/last` | DELETE |
+| turn | `C/turns/:turnId` | PATCH |
+| turn | `C/flashback/start` | POST |
+| turn | `C/flashback/end` | POST llm |
+| memory | `C/memory` | GET |
+| memory | `C/memory/{update,book-pass,tell,muse}` | POST llm |
+| memory | `C/book/conceal` | POST |
+| memory | `C/muse/replies` | POST llm |
+| finding | `C/findings` | GET |
+| finding | `C/findings/dismiss-all` | POST |
+| finding | `C/findings/:findingId/resolve` | POST |
+| lore | `C/glossary` | GET, POST |
+| lore | `C/glossary/:entryId` | PATCH, DELETE |
+| lore | `C/hooks` | GET, POST |
+| lore | `C/hooks/:hookId` | PATCH, DELETE |
+| lore | `C/encounter-npcs` | GET, POST |
+| lore | `C/encounter-npcs/:npcId` | PATCH, DELETE |
+| world state | `C/items` | GET, POST |
+| world state | `C/items/:itemId` | PATCH, DELETE |
+| world state | `C/relationships` | GET, PUT |
+| world state | `C/relationships/:relationshipId` | PATCH, DELETE |
+| world state | `C/relationships/:relationshipId/facets` | POST |
+| world state | `C/relationships/:relationshipId/facets/:facetId` | PATCH, DELETE |
+| world state | `C/relationships/:relationshipId/milestones` | POST |
+| world state | `C/relationships/:relationshipId/milestones/:milestoneId` | PATCH, DELETE |
+| world state | `C/pacts` | POST |
+| world state | `C/pacts/:pactId` | PATCH, DELETE |
+| world state | `C/world-state/migrate/preview`, `C/world-state/restructure-relationships/preview` | POST llm, [stream] when `Accept` asks for an event stream, else JSON |
+| world state | `C/world-state/migrate/{apply,dismiss}`, `C/world-state/restructure-relationships/{apply,dismiss}` | POST |
+| library | `/library/world-templates` | GET, POST |
+| library | `/library/world-templates/restore-starters` | POST |
+| library | `/library/world-templates/:templateId` | GET, PATCH, DELETE |
+| library | `/library/world-templates/:templateId/{duplicate,preview}` | POST |
+| library | `/library/characters` | GET, POST |
+| library | `/library/characters/:templateId` | GET, PATCH, DELETE |
+| library | `/library/characters/:templateId/duplicate` | POST |
+| library | `/library/characters/:templateId/avatar` | GET, PUT, DELETE |
+| library | `/library/characters/:templateId/avatar/generate` | POST llm |
+| builder | `/builder/drafts` | GET, POST |
+| builder | `/builder/drafts/:draftId` | GET, PATCH, DELETE |
+| builder | `/builder/drafts/:draftId/duplicate` | POST |
+
+Expected answers outside the table, read from the old branches: any other method on a listed path is 405 `{ "error": "Method not allowed." }`; an unknown value in an alternation, and any unlisted path, is 404 `{ "error": "Not found." }` for every method.
+
+This table was built from the route conditions and method checks of the chain. Task 5 turns it into test data and runs it against the old chain, so a wrong row fails there, before any route moves. A route missing from it cannot be lost silently: its branch would still be in the chain at Task 20, which may only delete an empty chain.
+
+---
+
+## Task 0: Dependency and baseline record (operator and orchestrator, no implementer)
+
+- [ ] Operator approves and runs, or approves the orchestrator running, exactly: `cd /var/www/demo_stuff/universe/worlds2 && npm install fastify@5.12.10`
+- [ ] Orchestrator runs each HTTP-reaching test file once under the bounded command and records file, pass count and fail count in `sdd-snapshots/worlds2-routing-1/baseline.md`.
+- [ ] Any failure on the untouched baseline is reported to the operator before Task 1; it is not fixed here.
+
+Deliverable: `package.json`, `package-lock.json` changed by npm only; the baseline record.
+
+## Task 1: `Security.sendJson`, `SecretRedactor`, `ErrorAnswer`
+
+**Files:** modify `src/http/Security.mjs`, `src/http/Router.mjs`; create `src/http/SecretRedactor.mjs`, `src/http/ErrorAnswer.mjs`, `src/http/OptionsCheck.mjs`, `tests/error-answer.test.mjs`, `tests/options-check.test.mjs`.
+
+**Produces:** the four interfaces of that name above.
+
+**Progress 2026-12-25:** implementer round 1 back: the move is done, the orchestrator's audit and diff check are clean, `tests/error-answer.test.mjs` passes 9 of 9 and the fourteen suites equal the baseline. One code-law hit found by the implementer and the orchestrator (the same constructor check written in two classes) was sent back before review; `OptionsCheck` is its fix.
+
+**Adversarial review 2026-12-25 (Opus):** no High or Medium finding. A differential run of the old catch against the new classes over 2,944 combinations found one difference, Low and reachable by no real flow: `writeRaw` built and redacted the message even when the response could no longer be written, where the old catch did not. One code-law breach the orchestrator's check had missed: in `SecretRedactor.redact` the "non-empty string, then push" block stood five times (moved verbatim from the old method). Nits: a missing required option is not rejected (not asked for), a string passed as the key list matches by substring (caller misuse), four test gaps. **Fix round 1 (done 2026-12-25; scoped re-review by the same reviewer: nothing remains, the 2,944-combination comparison of `writeRaw` against the old catch and an 18,522-combination comparison of `redact` against the old method show no difference; audit one hit, Task 2's `#assertClientCard`; `error-answer` 14 of 14, `options-check` 4 of 4, the fourteen suites equal to the baseline; handed to the operator as commit-ready):** the repeated block becomes one helper; `writeRaw` logs first and builds the message only when it will write, as the old catch did; five tests added (secrets-file key, destroyed response, null log, status precedence, a redactor that throws on an already-sent response). Dropped: the two nits on option checks. Noted, outside this task: `OptionsCheck` is close to the older private `#assertPlainOptions` in `src/scribe/ScribeRepairFeedback.mjs`.
+
+- [ ] Move the body of `Router.#sendJson` to `Security.sendJson`; replace every `this.#sendJson(` in `Router.mjs` with `Security.sendJson(`; delete `#sendJson`.
+- [ ] Move `#redactMessage` to `SecretRedactor.redact`; `Router` builds one instance in its constructor; replace the call sites; delete the private method.
+- [ ] Move `#mapErrorStatusCode` to `ErrorAnswer.statusFor`. Move the body of the `catch` at the end of `handle()` into `ErrorAnswer`: the status, logging and redaction part into `resolve`, the "write unless already sent, else end" part into `writeRaw`, with the logging and status constants they use. The `catch` becomes one call to `writeRaw`.
+- [ ] Tests in `tests/error-answer.test.mjs`, each on a hand-built response object:
+  - status mapping: `statusCode` property wins; `ConflictError` 409; "Cannot delete referenced character" 409; "UNIQUE constraint failed" 409; `TypeError` and `RangeError` 400; anything else the fallback.
+  - a 500 writes one `http.error` log line with method, path and status; a 400, an `AbortError` and `alreadyLogged: true` write none.
+  - the API key, the R2 secret and access key, and an extra secret are replaced in the message.
+  - a 413 answer carries `Connection: close`.
+  - **headers already sent:** with `headersSent: true` nothing is written, the error is still logged, and `end()` is called once; with `writableEnded: true` nothing is called. (Ruling R4.)
+
+## Task 2: `HttpError`, `RequestChecks`
+
+**Files:** create `src/http/HttpError.mjs`, `src/http/RequestChecks.mjs`, `tests/request-checks.test.mjs`; modify `src/http/Router.mjs`.
+
+**Consumes:** nothing. **Produces:** the two interfaces above.
+
+- [ ] Move `#createHttpError` to `HttpError.create` and the six listed helpers to `RequestChecks` statics; replace every call site in `Router.mjs`; delete the private methods.
+- [ ] `#assertClientCard` has one caller, `#assertCharacterIdentity`. Its statements are inlined into `assertCharacterIdentity` at the call, in the same order, and the private method is deleted. This is the one place in this task where code is merged; the code laws require it.
+- [ ] Tests: `assertAllowedKeys` rejects a non-object, a symbol key and an unknown key with status 400 and today's three messages; `parseIntParam` returns the default for a missing value and rejects below `min`, above `max` and a non-integer with today's message; `parseCursorParam` and `requireFound` on their failing inputs.
+
+## Task 3: `CampaignGate`
+
+**Files:** create `src/http/CampaignGate.mjs`, `tests/campaign-gate.test.mjs`; modify `src/http/Router.mjs`.
+
+**Consumes:** `HttpError`. **Produces:** `CampaignGate`.
+
+- [ ] Move the six methods and the three state collections (`#exclusiveCampaignOps`, `#activeCampaignLlmCounts`, `#deletingCampaigns`). `Router` builds one instance and uses it everywhere, including the old chain.
+- [ ] In the campaign delete branch, the three reads of the active count become `activeOperationCount(campaignId)` and the add and delete of the deleting mark become `beginDelete` and `endDelete`. The branch's statements and their order do not change.
+- [ ] Tests: an exclusive lock refuses a second lock with 409 and the busy message; a shared lock allows a second shared lock; the count returns to zero after the action throws; a campaign being deleted refuses any lock; **Review Focus 2:** two requests through one `Router` on different route groups exclude each other.
+
+## Task 4: `StreamRunner`, `AvatarResponder`, `BookSync`, `ModelChecks`
+
+**Files:** create the four class files and `tests/stream-runner.test.mjs`; modify `src/http/Router.mjs`.
+
+**Consumes:** `ErrorAnswer.statusFor`, `SecretRedactor`, `HttpError`, `RequestChecks`, `CampaignGate`. `AvatarResponder` also takes the `StreamRunner` instance, so `StreamRunner` is built first. **Produces:** the four interfaces above.
+
+- [ ] Move the listed methods unchanged; `Router` builds one instance of each; replace call sites; delete the private methods.
+- [ ] `StreamRunner` receives the `activeControllers` set given to `Router` and uses that same object.
+- [ ] Tests: **Review Focus 1:** a controller added by `runSseStream` is present in the caller's set while the stream runs and gone after; aborting it ends the stream. An executor error before any event is sent as an `error` event with status and redacted message; `runWithAbortController` removes its controller when the task throws.
+
+## Task 5: Skeleton and parity tests
+
+**Files:** create `src/http/enums/HttpMethod.mjs`, `src/http/enums/RouteBucket.mjs`, `src/http/RequestContext.mjs`, `src/http/HttpServices.mjs`, `src/http/RouteTable.mjs`, `tests/support/EndpointTable.mjs`, `tests/http-parity.test.mjs`, `tests/route-table.test.mjs`; modify `src/http/Router.mjs`, `tests/http.test.mjs`, `README.md`.
+
+**Consumes:** everything from Tasks 1 to 4. **Produces:** the five interfaces above, `Router.handleLegacy`, and `request.worldsContext` on every Fastify request.
+
+`Router` after this task:
+
+- [ ] The constructor builds the Fastify instance with `exposeHeadRoutes: false`, `rewriteUrl` returning the request's `routedUrl`, and `routerOptions.maxParamLength` set to `http.maxHeaderSize` from `node:http` (the runtime's own bound on a request line, so the library's limit can never be the one that applies). All content-type parsers are removed and one catch-all parser is added that calls back without reading. `worldsContext` is declared with `decorateRequest`.
+- [ ] `onRequest` sets `Security.SecurityHeaders` on the reply and sets `request.worldsContext`. If any value in `request.params` is the empty string it answers through `reply.callNotFound()`, which during the build runs the old chain and after Task 20 the plain 404.
+- [ ] The error handler answers with `ErrorAnswer.resolve` through `reply`.
+- [ ] `handle(request, response)`: steps 1 to 6 of design section 3.1 unchanged; builds the `RequestContext` and ties it to the raw request; the rate limit unchanged, still using the old LLM-route expression; awaits `ready()` once; calls `fastify.routing(request, response)`.
+- [ ] Everything in today's `handle()` after the rate limit becomes the public method `handleLegacy(request, response, context)`, with its own `try` and a `catch` that calls `ErrorAnswer.writeRaw`. It reads `method`, `pathname`, `segments`, `searchParams` and `extraSecrets` from the context into locals of the same names, so the chain's text does not change.
+- [ ] The not-found handler calls `reply.hijack()` and awaits `handleLegacy(request.raw, reply.raw, request.worldsContext)`.
+- [ ] `README.md`: the requirements line names `fastify` beside `dotenv`.
+- [ ] `tests/http.test.mjs`, `SERVER_LOG_HTTP_SUITE.TestRouterRoutes`: the two `router.handle` calls with hand-built objects become real loopback requests against a server built from the same router options; every log assertion stays. Nothing else in the file changes. (Ruling R4.)
+
+Tests:
+
+- [ ] `tests/support/EndpointTable.mjs`: the endpoint table as frozen rows `{ group, path, sample, routes }`, `routes` mapping `HttpMethod` to `RouteBucket`, `sample` the path with fixed sample ids, alternations expanded to one row per value. The sample ids are fixed strings that exist in no table of the temporary database, so no request in the parity file changes or deletes a record another assertion needs.
+- [ ] `tests/route-table.test.mjs`: each `TypeError` case of `RouteTable.add`; a path given one method answers 405 with the exact payload on the other four.
+- [ ] `tests/http-parity.test.mjs`, against a real loopback server with a recording subclass of `RateLimiter` and limits high enough never to refuse:
+  - for every row and each of the five methods: an unsupported method answers 405 `{ "error": "Method not allowed." }`; a supported one does not answer 405.
+  - for every row and method: the limiter saw exactly one `consume` with the expected bucket (`api` for unsupported methods), or none for `exempt`.
+  - one unknown value per alternation, and `/api/nope`, answer 404 `{ "error": "Not found." }` on all five methods.
+  - HEAD and OPTIONS on `/api/health` answer 405.
+  - `/api/x/../health` and `/api/./health` answer 200. These two are sent with `node:http` `request`, because `fetch` resolves dot segments before sending.
+  - for every row with parameters, and for each parameter in it: the sample path with that one parameter emptied answers 404 `{ "error": "Not found." }` on all five methods. This covers `/api/campaigns//characters`, `/api/campaigns/` and `/api/builder/drafts/` among the rest.
+  - the five security headers are on a 200, a 400, a 404 and a 405 answer.
+  - a POST with `Content-Type: nonsense` answers 415 (ruling R6, option a; under option b it answers what it answers today).
+  - **Review Focus 5:** `GET /api/builder/drafts/<id>` for ids `a%20b`, `a%2Fb`, `%C3%A9`, `a%25b` and a 200-character id answers 404 with the draft-not-found message naming the decoded id.
+
+All of these pass on the old chain, except the `Content-Type` line under option (a), which is the one accepted change this task introduces. A failing row is a finding for the operator, with the old branch quoted; the implementer does not adjust code to make it pass.
+
+## Tasks 6 to 19: one route group each
+
+Order, smallest and safest first: 6 builder, 7 core, 8 library, 9 lore, 10 finding, 11 campaign, 12 character, 13 brain, 14 scene image, 15 generator, 16 turn, 17 memory, 18 world state (items, pacts, migration), 19 world state (relationships, facets, milestones).
+
+Every one of these tasks has the same shape.
+
+**Files:** create `src/http/routes/<Name>Routes.mjs` and `tests/routes-<group>.test.mjs`; modify `src/http/Router.mjs`.
+
+| Task | Class | Table group |
+|---|---|---|
+| 6 | `BuilderDraftRoutes` | builder |
+| 7 | `CoreRoutes` | core |
+| 8 | `LibraryRoutes` | library |
+| 9 | `LoreRoutes` | lore |
+| 10 | `FindingRoutes` | finding |
+| 11 | `CampaignRoutes` | campaign |
+| 12 | `CharacterRoutes` | character |
+| 13 | `BrainRoutes` | brain |
+| 14 | `SceneImageRoutes` | scene image |
+| 15 | `GeneratorRoutes` | generator |
+| 16 | `TurnRoutes` | turn |
+| 17 | `MemoryRoutes` | memory |
+| 18 | `WorldStateRoutes` | world state rows for items, pacts, migrate, restructure |
+| 19 | `RelationshipRoutes` | world state rows for relationships, facets, milestones |
+
+**Consumes:** `HttpServices`, `RouteTable`, `HttpMethod`, `RouteBucket`, `request.worldsContext`, the shared classes.
+
+Steps:
+
+- [ ] Create the class. `register(table)` calls `table.add` once per path of the group in the endpoint table, with the buckets listed there.
+- [ ] Each handler is the old branch for that path and method, converted by the conversion rules and nothing else.
+- [ ] Private helpers and constants used only by this group move into the class. A helper left with one caller is inlined into that caller. A helper still used by the old chain stays where it is until its last user moves.
+- [ ] `Router` constructs the class with the `HttpServices` instance and calls `register`. The group's branches are deleted from `handleLegacy`.
+- [ ] The first task of this series also proves the reply path end to end, so its review reads the Fastify error handler and `onRequest` against design section 3.1 steps 10 and 11.
+
+Tests in `tests/routes-<group>.test.mjs`, written after the code, against a real loopback server:
+
+- [ ] On one body route of the group: no `Content-Type` header and `text/plain` are read as today; malformed JSON answers 400 "Malformed JSON request body."; an array answers 400 "Request body must be a JSON object."; an empty body answers 400 "Request body must not be empty." on a route without `allowEmpty`, and is accepted on one with it where the group has such a route (lore, campaign and relationship have none); a body one byte over the route's limit answers 413 "Request body exceeds maximum allowed size." with `Connection: close`.
+- [ ] One unknown body key answers 400 with today's "Unsupported ... field" message for that route.
+- [ ] A handler error (a store method made to throw) answers 500 with the redacted message and one `http.error` log line with the method and the path without its query string.
+- [ ] The group's rows of `tests/http-parity.test.mjs` still pass, unchanged.
+
+Extra tests by task:
+
+- **6 (builder):** the Review Focus 5 ids again, now through the new route.
+- **7 (core):** `PUT /api/settings` with a new API key that then fails validation: the key does not appear in the answer or the log (the `extraSecrets` path); `POST /api/sync/save` failing inside sync writes its own log line and no `http.error` line (the `syncErrorLogged` path).
+- **11 (campaign):** deleting a campaign while a lock is held answers 409 with the active-operation message; `GET .../bookkeeping` is never counted by the limiter.
+- **12 (character):** **Review Focus 4:** an avatar upload at exactly its limit succeeds and one byte over answers 413 with `Connection: close`; an avatar GET with a matching `If-None-Match` answers 304 with the same headers as today; `Cache-Control` is the immutable value with the version parameter and `no-store` without it.
+- **13 (brain), 16 (turn):** a refusal before the stream opens (busy campaign) is a JSON 409; an executor error after it opens is an `error` event with `statusCode`. **16, Review Focus 3:** a client that disconnects mid-stream aborts the executor's signal, and a second turn then starts. **16, Review Focus 2:** a turn in flight makes a memory update (still in the old chain) answer 409.
+- **14 (scene image):** the file route answers the same bytes, content type, `ETag` and cache headers as today; a provider refusal is redacted with the extra secrets.
+- **15 (generator):** `POST /api/generator/unknown` answers 404 "Not found."; each known generator route is counted against `llm` and receives its own name through the route `value`.
+- **18 (world state):** this task also creates `src/http/WorldStateRequest.mjs` with the five helpers both world-state classes use; `Router` builds one instance, adds it to `HttpServices` as `worldStateRequest`, and the relationship branches still in the old chain call it there. Helpers used by one class only move into that class (`resolveWorldStateHolder` here; the relationship, facet and milestone helpers in Task 19). Tests: each preview route answers a stream with `Accept: text/event-stream` and JSON without it; an unknown action answers 404 "Not found." on all five methods.
+
+## Task 20: Rate limit to route configuration, delete the old chain
+
+**Files:** modify `src/http/Router.mjs`, `src/http/RequestContext.mjs`, `tests/http-parity.test.mjs`.
+
+- [ ] Precondition, checked by the implementer and again by the reviewer: `handleLegacy` contains no route branch, only the final 404. Any branch left is a finding for the operator and stops the task.
+- [ ] The rate limit moves from `handle()` into the `onRequest` hook: bucket from `request.routeOptions.config.bucket`; `RouteBucket.Exempt` skips the limiter; a not-found request, which has no route configuration, uses `RouteBucket.Api` named explicitly; the client key rule and the 429 answer with `Retry-After` are unchanged.
+- [ ] Delete `handleLegacy`, the LLM-route expression, `#isBeatRegenerateRoute`, every segment index and segment count constant, and any constant or helper with no remaining user. The not-found handler becomes 404 `{ "error": "Not found." }`. `RequestContext` loses `segments`.
+- [ ] `tests/http-parity.test.mjs`: every existing assertion unchanged. Added: `POST /api/generator/unknown` and `POST /api/campaigns/<id>/generator/unknown` are counted against `api` (accepted difference D2, which only becomes true in this task); a request refused by the limiter answers 429 with `Retry-After` on a matched route, an unsupported method and an unknown path; a path with an empty parameter is counted against `api`.
+- [ ] Ledger: stage 1 marked done; the list of worlds commits after `43d9d4b` that still have to be ported is written into the "Worlds2 Restructure" section.
+
+---
+
+## Plan review, 2026-12-25
+
+Adversarial review by a fresh Opus reviewer, which read all of `handle()` and every private helper. Its verdict on the endpoint table: every path, method, bucket and 405 or 404 answer matches the chain. Each finding was checked by the orchestrator against the code or the library source before it was folded in:
+
+| Finding | Severity | Resolution |
+|---|---|---|
+| The library matches an empty parameter; the old chain never does | High | Empty-parameter rule in `onRequest` (Task 5) and a parity row per parameter position |
+| Five world-state helpers are used by both Task 18 and Task 19 classes | High | `WorldStateRequest`, created in Task 18 |
+| A malformed `Content-Type` is refused with 415 before any handler | Medium | Ruling R6, for the operator |
+| The D2 assertion in Task 15 could not pass before Task 20 | Medium | Moved to Task 20 |
+| A handler had no way to learn an alternation value | Medium | `value` on the `RouteTable` entry and a conversion rule |
+| `HttpServices` wording, `#assertClientCard`, Task 4 dependencies, `allowEmpty` test where no route has it, dot-segment test through `fetch` | Low | Fixed in place |
+
+## After stage 1
+
+- Stage 2 (bodies and validation) gets its own design.
+- Before worlds2 replaces worlds, every worlds commit after `43d9d4b` is ported. A commit that touches `src/http/Router.mjs` is ported into the route classes by hand; other files can be copied if worlds2 has not changed them.

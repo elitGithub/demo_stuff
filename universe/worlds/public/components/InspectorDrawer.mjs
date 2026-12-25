@@ -1732,6 +1732,7 @@ export class InspectorDrawer {
     this.#glossaryTab.setCampaign(nextId, {
       campaignTitle: campaign?.title ?? InspectorDrawer.#EmptyText,
       inFlashback,
+      worldDefault: campaign?.worldDefault,
     });
     if (previousId !== nextId) {
       this.#castLoadState = nextId === null
@@ -2245,6 +2246,14 @@ export class InspectorDrawer {
    */
   setGlossaryError(message) {
     this.#glossaryTab.setError(message);
+  }
+
+  /**
+   * @param {string} entryId
+   * @returns {void}
+   */
+  closeGlossaryEditForm(entryId) {
+    this.#glossaryTab.closeEditForm(entryId);
   }
 
   /**

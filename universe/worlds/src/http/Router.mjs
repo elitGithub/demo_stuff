@@ -254,6 +254,7 @@ export class Router {
       Glossary: 'glossary',
       Hooks: 'hooks',
       EncounterNpcs: 'encounter-npcs',
+      ResetDefault: 'reset-default',
     }),
     Method: Object.freeze({
       Get: 'GET',
@@ -261,6 +262,14 @@ export class Router {
       Patch: 'PATCH',
       Delete: 'DELETE',
     }),
+    WorldDefaultRoute: Object.freeze({
+      CopySegmentCount: 4,
+      ResetSegmentCount: 6,
+      ResourceIndex: 3,
+      EntryIndex: 4,
+      ActionIndex: 5,
+    }),
+    CopyWorldDefaultsKeys: Object.freeze([]),
     Param: Object.freeze({
       Query: 'q',
       Category: 'category',
@@ -279,6 +288,8 @@ export class Router {
       WizardCast: 'wizardCast',
       WizardLorebookEntry: 'wizardLorebookEntry',
       GlossaryEntry: 'glossaryEntry',
+      CopyWorldDefaults: 'worldDefaults',
+      ResetDefault: 'resetDefault',
       Hook: 'hook',
       EncounterNpc: 'encounterNpc',
     }),
@@ -313,6 +324,7 @@ export class Router {
       CampaignModelSettings.Settings.ModelsKey,
       CampaignModelSettings.Settings.SamplingKey,
       SqliteStore.Settings.WorldDefaultKey,
+      SqliteStore.Settings.WorldDefaultVariantsKey,
     ]),
     Status: Object.freeze({
       Ok: 200,
@@ -4843,6 +4855,54 @@ export class Router {
               throw this.#createHttpError(Router.#Solo.Status.NotFound, Router.#Entry.NotFound);
             }
             this.#sendJson(response, Router.#Solo.Status.Ok, { deleted: true, id: entryId });
+            return;
+          }
+          this.#sendMethodNotAllowed(response);
+          return;
+        }
+
+        if (
+          segments.length === Router.#Solo.WorldDefaultRoute.CopySegmentCount &&
+          segments[Router.#Solo.WorldDefaultRoute.ResourceIndex] === Router.#Protocol.WorldDefaults
+        ) {
+          if (method === Router.#Solo.Method.Post) {
+            this.#requireCampaign(campaignId);
+            const body = await Security.readJsonBody(request);
+            this.#assertAllowedKeys(body, Router.#Solo.CopyWorldDefaultsKeys, Router.#Solo.Label.CopyWorldDefaults);
+            this.#sendJson(
+              response,
+              Router.#Solo.Status.Ok,
+              this.#requireFound(this.#store.copyWorldDefaults(campaignId)),
+            );
+            return;
+          }
+          this.#sendMethodNotAllowed(response);
+          return;
+        }
+
+        if (
+          segments.length === Router.#Solo.WorldDefaultRoute.ResetSegmentCount &&
+          segments[Router.#Solo.WorldDefaultRoute.ResourceIndex] === Router.#Solo.Segment.Glossary &&
+          segments[Router.#Solo.WorldDefaultRoute.EntryIndex].length > Router.#Solo.Zero &&
+          segments[Router.#Solo.WorldDefaultRoute.ActionIndex] === Router.#Solo.Segment.ResetDefault
+        ) {
+          if (method === Router.#Solo.Method.Post) {
+            this.#requireCampaign(campaignId);
+            const body = await Security.readJsonBody(request);
+            this.#assertAllowedKeys(
+              body,
+              SqliteStore.Settings.ResetWorldDefaultOptionKeys,
+              Router.#Solo.Label.ResetDefault,
+            );
+            this.#sendJson(
+              response,
+              Router.#Solo.Status.Ok,
+              this.#requireFound(this.#store.resetWorldDefaultEntry(
+                campaignId,
+                segments[Router.#Solo.WorldDefaultRoute.EntryIndex],
+                body,
+              )),
+            );
             return;
           }
           this.#sendMethodNotAllowed(response);

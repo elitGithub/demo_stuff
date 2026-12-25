@@ -36,6 +36,9 @@ export class GlossaryMatcher {
     EntryKnownByTypeError: 'Glossary entry knownBy must be an array of strings.',
     EntryContentRangeError: 'Each glossary entry must have non-empty definition, deepNotes, or secretNotes.',
     IndexPrefix: 'Available world lore entries (mention in your plan to load full canon for the Narrator): ',
+    WorldDefaultsLine:
+      'World defaults (the entries titled "World default"): the general normal of this kind of world. Where this campaign\'s other lore says something different, the other lore wins.',
+    EntryHeadingTypeError: 'Glossary entry worldDefaultHeading must be a string or null.',
   });
 
   /**
@@ -209,6 +212,10 @@ export class GlossaryMatcher {
       if (typeof rawSecretNotes !== settings.StringType) {
         throw new TypeError(settings.EntrySecretNotesTypeError);
       }
+      const rawHeading = entry.worldDefaultHeading === undefined ? null : entry.worldDefaultHeading;
+      if (rawHeading !== null && typeof rawHeading !== settings.StringType) {
+        throw new TypeError(settings.EntryHeadingTypeError);
+      }
       const trimmedDefinition = entry.definition.trim();
       const trimmedDeepNotes = rawDeepNotes.trim();
       const trimmedSecretNotes = rawSecretNotes.trim();
@@ -298,6 +305,7 @@ export class GlossaryMatcher {
         alwaysActive: entry.alwaysActive,
         position: entry.position,
         inputIndex: index,
+        standsForHeading: rawHeading !== null && rawHeading.length > settings.Zero,
         block,
       });
     }
@@ -314,7 +322,11 @@ export class GlossaryMatcher {
       return leftEntry.inputIndex - rightEntry.inputIndex;
     };
 
-    const alwaysEntries = normalizedEntries.filter((entry) => entry.alwaysActive).sort(sortByPosition);
+    const positionedAlwaysEntries = normalizedEntries.filter((entry) => entry.alwaysActive).sort(sortByPosition);
+    const alwaysEntries = [
+      ...positionedAlwaysEntries.filter((entry) => entry.standsForHeading),
+      ...positionedAlwaysEntries.filter((entry) => !entry.standsForHeading),
+    ];
     const onMentionEntries = normalizedEntries.filter((entry) => !entry.alwaysActive).sort(sortByPosition);
     const haystackTokens = GlossaryMatcher.tokenize(haystackText);
 
@@ -356,11 +368,15 @@ export class GlossaryMatcher {
 
     const acceptedBlocks = [];
     const alwaysIds = [];
+    let lineAccepted = false;
     for (const entry of alwaysEntries) {
-      const candidateBlock = wrapBlocks([...acceptedBlocks, entry.block]);
-      if (fitsWithinCap(candidateBlock)) {
-        acceptedBlocks.push(entry.block);
+      const newBlocks = entry.standsForHeading && !lineAccepted
+        ? [settings.WorldDefaultsLine, entry.block]
+        : [entry.block];
+      if (fitsWithinCap(wrapBlocks([...acceptedBlocks, ...newBlocks]))) {
+        acceptedBlocks.push(...newBlocks);
         alwaysIds.push(entry.id);
+        lineAccepted = lineAccepted || entry.standsForHeading;
       }
     }
 

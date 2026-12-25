@@ -207,6 +207,13 @@ export class WorldsApp {
     MessageMiddle: ' open Pedant ',
     MessageSuffix: ' for this campaign? Dismissed findings are removed from the open list.',
   });
+  static #ResetWorldDefault = Object.freeze({
+    Title: 'Reset to default?',
+    MessagePrefix: 'Replace the Content of "',
+    MessageSuffix: '" with the world default line? Unsaved changes in this form are discarded.',
+    ConfirmLabel: 'Reset',
+    BusyLabel: 'Resetting...',
+  });
   static #FixedByHandNotice = Object.freeze({
     SingularText: '1 finding marked fixed by hand.',
     PluralSuffix: ' findings marked fixed by hand.',
@@ -811,6 +818,16 @@ export class WorldsApp {
       onDeleteHook: async (campaignId, hookId) => {
         await this.#api.deleteHook(campaignId, hookId);
         this.#syncDeletedHook(campaignId, hookId);
+      },
+      /**
+       * @param {string} campaignId
+       * @returns {Promise<{copied: number, skippedWorldDefaultHeadings: string[]}>}
+       * @throws {Error}
+       */
+      onCopyWorldDefaults: async (campaignId) => {
+        const result = await this.#api.copyWorldDefaults(campaignId);
+        await this.#refreshAfterGlossaryChange(campaignId);
+        return result;
       },
       onSave: async (payload, existingCampaign) => {
         if (existingCampaign === null) {
@@ -2262,7 +2279,7 @@ export class WorldsApp {
           await this.#loadGlossary(campaignId, { query, category, after, append });
         },
         /**
-         * @param {{term: string, category?: string, aliases: Array<string>, definition: string, secretNotes?: string, alwaysActive: boolean}} payload
+         * @param {{term: string, category?: string, aliases: Array<string>, definition: string, secretNotes?: string, alwaysActive: boolean, worldDefaultHeading?: string | null}} payload
          * @returns {Promise<void>}
          * @throws {Error}
          */
@@ -2276,7 +2293,7 @@ export class WorldsApp {
         },
         /**
          * @param {string} entryId
-         * @param {{term: string, category?: string, aliases: Array<string>, definition: string, secretNotes?: string, alwaysActive: boolean}} patch
+         * @param {{term: string, category?: string, aliases: Array<string>, definition: string, secretNotes?: string, alwaysActive: boolean, worldDefaultHeading?: string | null}} patch
          * @returns {Promise<void>}
          * @throws {Error}
          */
@@ -2340,6 +2357,38 @@ export class WorldsApp {
              */
             onConfirm: async () => {
               await this.#api.deleteGlossaryEntry(campaignId, entry.id);
+              await this.#refreshAfterGlossaryChange(campaignId);
+            },
+          });
+        },
+        /**
+         * @returns {Promise<{sets: Array<object>}>}
+         * @throws {Error}
+         */
+        onLoadWorldDefaults: () => this.#api.getWorldDefaultSets(),
+        /**
+         * @param {{id: string, term: string}} entry
+         * @param {string | null} variantKey
+         * @returns {void}
+         */
+        onRequestResetWorldDefault: (entry, variantKey) => {
+          const campaignId = this.#activeCampaignId;
+          if (campaignId === null) {
+            return;
+          }
+          const copy = WorldsApp.#ResetWorldDefault;
+          this.#confirmModal.open({
+            title: copy.Title,
+            message: `${copy.MessagePrefix}${entry.term}${copy.MessageSuffix}`,
+            confirmLabel: copy.ConfirmLabel,
+            busyLabel: copy.BusyLabel,
+            /**
+             * @returns {Promise<void>}
+             * @throws {Error}
+             */
+            onConfirm: async () => {
+              await this.#api.resetWorldDefaultEntry(campaignId, entry.id, { variantKey });
+              this.#inspectorDrawer.closeGlossaryEditForm(entry.id);
               await this.#refreshAfterGlossaryChange(campaignId);
             },
           });
@@ -2643,6 +2692,7 @@ export class WorldsApp {
         campaign: null,
         settings: this.#settings,
         loadProtocol: () => this.#api.getProtocolDefaults(),
+        loadWorldDefaults: () => this.#api.getWorldDefaultSets(),
       });
     });
 
@@ -2666,6 +2716,7 @@ export class WorldsApp {
           characters: this.#activeCharacters,
           loadProtocol: () => this.#api.getCampaignProtocol(campaign.id),
           loadDefaultProtocol: () => this.#api.getProtocolDefaults(),
+          loadWorldDefaults: () => this.#api.getWorldDefaultSets(),
         });
       }
     });

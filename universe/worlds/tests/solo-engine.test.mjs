@@ -288,6 +288,8 @@ const Fixture = Object.freeze({
   FinishStop: 'stop',
   DoneFrame: 'data: [DONE]\n\n',
   InputPlayerTag: '<input>player</input>',
+  WorldDefaultModernKey: 'modern_day',
+  WorldDefaultMoneyTerm: 'World default: Money',
   InputNarratorTag: '<input>narrator</input>',
   EncounterNoTag: '<encounter accepted="no"></encounter>',
   RemoteEmptyTag: '<remote></remote>',
@@ -2732,6 +2734,44 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
       const committedEvent = events.find((entry) => entry.event === TurnEngine.Settings.Event.Committed);
       assert.notEqual(committedEvent, undefined);
       assert.equal(committedEvent.data.encounterNpcs.length, 4);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('the Director and Narrator are handed the world defaults in Solo', async () => {
+    const { store, campaign, throwingScribe, throwingPedant } = createSoloWorld();
+    try {
+      store.updateCampaign(campaign.id, { worldDefault: Fixture.WorldDefaultModernKey });
+      store.copyWorldDefaults(campaign.id);
+      const { client, calls } = createScriptedOpenRouterClient(
+        [
+          { text: SOLO_CONTINUE_SUITE.DirectorContinueOne },
+          buildNarrationStream(Fixture.NarrationFour),
+          { text: SOLO_CONTINUE_SUITE.DirectorContinueOne },
+          buildNarrationStream(Fixture.NarrationFour),
+        ],
+        store,
+      );
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: throwingScribe,
+        pedantService: throwingPedant,
+        modelCatalog: createCatalogStub(),
+      });
+
+      await engine.runTurn({ campaignId: campaign.id, text: Fixture.PlayerActionMiss });
+      await engine.regenerateLastTurn({ campaignId: campaign.id });
+
+      const [directorPrompt, narratorPrompt, , regeneratedNarratorPrompt] = calls.map(
+        (call) => call.payload.messages.map((message) => message.content).join(Fixture.LineSeparator),
+      );
+      const line = GlossaryMatcher.Settings.WorldDefaultsLine;
+      assert.ok(directorPrompt.includes(line));
+      assert.ok(narratorPrompt.includes(line));
+      assert.ok(regeneratedNarratorPrompt.includes(line));
+      assert.ok(directorPrompt.indexOf(Fixture.WorldDefaultMoneyTerm) > directorPrompt.indexOf(line));
     } finally {
       store.close();
     }

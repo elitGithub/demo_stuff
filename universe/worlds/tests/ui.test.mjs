@@ -40,6 +40,7 @@ import { CharacterCard } from '../src/store/CharacterCard.mjs';
 import { RuleDefaults } from '../src/store/RuleDefaults.mjs';
 import { RuleGroups } from '../src/store/RuleGroups.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
+import { WorldDefaults } from '../src/store/WorldDefaults.mjs';
 import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
@@ -81,6 +82,8 @@ const HarnessDefaults = Object.freeze({
   BookkeepingStatusRoute: /^GET \/api\/campaigns\/[^/]+\/bookkeeping$/,
   CampaignPatchRoute: /^PATCH \/api\/campaigns\/(camp-[12])$/,
   ProtocolRoute: /^GET \/api\/(?:protocol\/defaults|campaigns\/camp-[12]\/protocol)$/,
+  WorldDefaultsRoute: 'GET /api/protocol/world-defaults',
+  WorldDefaultSets: JSON.parse(JSON.stringify(new WorldDefaults().list())),
   Protocol: Object.freeze({
     groups: RuleGroups.group(new RuleDefaults().list()),
     sceneStyles: SceneStyle.Defaults,
@@ -1524,6 +1527,9 @@ function createBrowserHarness({
       if (HarnessDefaults.ProtocolRoute.test(routeKey)) {
         return jsonResponse(HarnessDefaults.OkStatus, HarnessDefaults.Protocol);
       }
+      if (routeKey === HarnessDefaults.WorldDefaultsRoute) {
+        return jsonResponse(HarnessDefaults.OkStatus, { sets: HarnessDefaults.WorldDefaultSets });
+      }
       if (routeKey === 'POST /api/campaigns/camp-1/characters' || routeKey === 'PATCH /api/campaigns/camp-1/characters/char-1') {
         const answer = characterHandler(record);
         return jsonResponse(answer.status, answer.body);
@@ -1696,6 +1702,7 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
       'components/SceneStyleOptions.mjs',
       'components/TimeOfDayOptions.mjs',
       'components/VisualStylePresets.mjs',
+      'components/WorldDefaultChoices.mjs',
       'components/WorldTemplateEditor.mjs',
       'favicon.svg',
       ...BundledFontFiles,
@@ -3009,6 +3016,7 @@ describe('Live WorldsServer static serving and WorldsApp boot integration', () =
       ['/components/SceneRibbon.mjs', 'application/javascript; charset=utf-8'],
       ['/components/SceneStyleOptions.mjs', 'application/javascript; charset=utf-8'],
       ['/components/TimeOfDayOptions.mjs', 'application/javascript; charset=utf-8'],
+      ['/components/WorldDefaultChoices.mjs', 'application/javascript; charset=utf-8'],
     ];
     for (const [assetPath, expectedContentType] of staticAssets) {
       const assetRes = await fetch(`${started.url}${assetPath}`);
@@ -28047,6 +28055,7 @@ describe(Stage5UiSuite.SuiteName, () => {
       knownBy: [],
       secretNotes: suite.MultilineSecret,
       alwaysActive: false,
+      worldDefaultHeading: null,
     });
   });
 
@@ -39470,6 +39479,9 @@ function createCampaignIdentityHarness(initialCampaigns) {
       if (pathname.endsWith(suite.Route.ProtocolSuffix) && method === suite.Method.Get) {
         return jsonResponse(suite.Number.StatusOk, HarnessDefaults.Protocol);
       }
+      if (`${method} ${pathname}` === HarnessDefaults.WorldDefaultsRoute) {
+        return jsonResponse(suite.Number.StatusOk, { sets: HarnessDefaults.WorldDefaultSets });
+      }
       if (pathname.endsWith(suite.Route.TurnsSuffix) && method === suite.Method.Get) {
         return jsonResponse(suite.Number.StatusOk, { items: [], nextCursor: null });
       }
@@ -49224,6 +49236,582 @@ function findButtonByText(root, label) {
   }
   return null;
 }
+
+const WorldDefaultLoreUiSuite = Object.freeze({
+  SuiteName: 'Lore tab world default headings',
+  TestPillAndSave: 'Lore tab shows the pill, keeps the heading on Save and clears it with None',
+  TestResetOffer: 'Reset to default is offered only for a heading of the campaign\'s set',
+  TestLazyLoad: 'the sets are loaded when a form opens, not when a campaign is set',
+  TestAppConfirm: 'WorldsApp reset confirms before calling the API',
+  TestRetry: 'a failed sets request is tried again when a form is opened',
+  CampaignId: 'camp-1',
+  MoneyKey: 'money',
+  MoneyLabel: 'Money',
+  WorldKey: 'world',
+  NoHeadingValue: '',
+  ModernSetKey: 'modern_day',
+  FantasySetKey: 'fantasy',
+  WithVariantKey: 'with',
+  WithoutVariantKey: 'without',
+  LoadFailure: 'World defaults are unavailable.',
+  ResetConfirmLabel: 'Reset',
+  CancelLabel: 'Cancel',
+  HostTag: 'div',
+  OptionTag: 'option',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  MoneyEntry: Object.freeze({
+    id: 'gloss-money',
+    term: 'World default: Money',
+    category: LoreCategory.Lore,
+    aliases: Object.freeze([]),
+    definition: 'Card or phone at a posted price; cash is rare.',
+    deepNotes: '',
+    knowledgeDomains: Object.freeze([]),
+    knownBy: Object.freeze([]),
+    secretNotes: '',
+    alwaysActive: true,
+    worldDefaultHeading: 'money',
+  }),
+  MagicEntry: Object.freeze({
+    id: 'gloss-magic',
+    term: 'World default: Magic',
+    category: LoreCategory.Lore,
+    aliases: Object.freeze([]),
+    definition: 'There is none.',
+    deepNotes: '',
+    knowledgeDomains: Object.freeze([]),
+    knownBy: Object.freeze([]),
+    secretNotes: '',
+    alwaysActive: true,
+    worldDefaultHeading: 'magic',
+  }),
+  Selector: Object.freeze({
+    Pill: '.tag-pill',
+    DangerClass: 'is-danger',
+    AddToggle: '#glossary-add-toggle',
+    AddHeading: '#glossary-add-heading',
+    EditMoney: '#glossary-edit-gloss-money',
+    EditMoneyForm: '#glossary-edit-form-gloss-money',
+    EditMoneyHeading: '#glossary-edit-heading-gloss-money',
+    EditMagic: '#glossary-edit-gloss-magic',
+    EditMagicHeading: '#glossary-edit-heading-gloss-magic',
+    ResetMoney: '#glossary-reset-default-gloss-money',
+    ResetMoneyVariant: '#glossary-reset-variant-gloss-money',
+    ResetMagic: '#glossary-reset-default-gloss-magic',
+    ResetMagicVariant: '#glossary-reset-variant-gloss-magic',
+    DrawerWorldTab: '#drawer-tab-world',
+    ModalRoot: '#modal-root',
+  }),
+  Route: Object.freeze({
+    Glossary: 'GET /api/campaigns/camp-1/glossary',
+    Campaigns: 'GET /api/campaigns',
+    ResetMoney: 'POST /api/campaigns/camp-1/glossary/gloss-money/reset-default',
+  }),
+  Event: Object.freeze({
+    Click: 'click',
+    Change: 'change',
+    Submit: 'submit',
+  }),
+});
+
+/**
+ * @param {{[onLoadWorldDefaults]: () => Promise<{sets: Array<object>}>}} [options]
+ * @returns {{tab: GlossaryTab, host: object, updates: Array<object>, resets: Array<object>, loads: Array<number>, render: () => void}}
+ */
+function createWorldDefaultLoreHarness({
+  onLoadWorldDefaults = async () => ({ sets: HarnessDefaults.WorldDefaultSets }),
+} = {}) {
+  const { documentRef } = createFakeDomEnvironment();
+  const host = documentRef.createElement(WorldDefaultLoreUiSuite.HostTag);
+  const updates = [];
+  const resets = [];
+  const loads = [];
+  /**
+   * @returns {void}
+   */
+  const render = () => {
+    host.replaceChildren(tab.build());
+  };
+  const tab = new GlossaryTab({
+    documentRef,
+    callbacks: {
+      /**
+       * @param {string} entryId
+       * @param {object} patch
+       * @returns {Promise<void>}
+       */
+      onUpdateGlossaryEntry: async (entryId, patch) => {
+        updates.push({ entryId, patch });
+      },
+      /**
+       * @param {object} entry
+       * @param {string | null} variantKey
+       * @returns {void}
+       */
+      onRequestResetWorldDefault: (entry, variantKey) => {
+        resets.push({ entry, variantKey });
+      },
+      /**
+       * @returns {Promise<{sets: Array<object>}>}
+       * @throws {Error}
+       */
+      onLoadWorldDefaults: () => {
+        loads.push(WorldDefaultLoreUiSuite.One);
+        return onLoadWorldDefaults();
+      },
+    },
+    requestRender: render,
+  });
+  return { tab, host, updates, resets, loads, render };
+}
+
+/**
+ * @param {object} host
+ * @returns {boolean}
+ */
+function hasMoneyPill(host) {
+  return host
+    .querySelectorAll(WorldDefaultLoreUiSuite.Selector.Pill)
+    .some((pill) => pill.textContent === WorldDefaultLoreUiSuite.MoneyLabel);
+}
+
+describe(WorldDefaultLoreUiSuite.SuiteName, () => {
+  it(WorldDefaultLoreUiSuite.TestPillAndSave, async () => {
+    const suite = WorldDefaultLoreUiSuite;
+    const page = { items: [suite.MoneyEntry], total: suite.One, nextCursor: null };
+    const harness = createWorldDefaultLoreHarness();
+    harness.tab.setCampaign(suite.CampaignId);
+    harness.tab.setPage(page);
+    await waitUntil(() => hasMoneyPill(harness.host));
+
+    await harness.host.querySelector(suite.Selector.EditMoney).dispatchEvent(suite.Event.Click);
+    assert.equal(harness.host.querySelector(suite.Selector.EditMoneyHeading).value, suite.MoneyKey);
+    await harness.host.querySelector(suite.Selector.EditMoneyForm).dispatchEvent(suite.Event.Submit);
+    assert.equal(harness.updates[suite.Zero].patch.worldDefaultHeading, suite.MoneyKey);
+
+    await harness.host.querySelector(suite.Selector.EditMoney).dispatchEvent(suite.Event.Click);
+    const headingSelect = harness.host.querySelector(suite.Selector.EditMoneyHeading);
+    headingSelect.value = suite.NoHeadingValue;
+    await headingSelect.dispatchEvent(suite.Event.Change);
+    await harness.host.querySelector(suite.Selector.EditMoneyForm).dispatchEvent(suite.Event.Submit);
+    assert.equal(harness.updates[suite.One].patch.worldDefaultHeading, null);
+
+    await harness.host.querySelector(suite.Selector.AddToggle).dispatchEvent(suite.Event.Click);
+    const worldOptions = harness.host
+      .querySelector(suite.Selector.AddHeading)
+      .querySelectorAll(suite.OptionTag)
+      .filter((option) => option.value === suite.WorldKey);
+    assert.equal(worldOptions.length, suite.One);
+
+    const pending = createWorldDefaultLoreHarness({ onLoadWorldDefaults: () => new Promise(() => {}) });
+    pending.tab.setCampaign(suite.CampaignId);
+    pending.tab.setPage(page);
+    await pending.host.querySelector(suite.Selector.EditMoney).dispatchEvent(suite.Event.Click);
+    assert.equal(pending.host.querySelector(suite.Selector.EditMoneyHeading), null);
+    await pending.host.querySelector(suite.Selector.EditMoneyForm).dispatchEvent(suite.Event.Submit);
+    assert.equal(pending.updates[suite.Zero].patch.worldDefaultHeading, suite.MoneyKey);
+  });
+
+  it(WorldDefaultLoreUiSuite.TestResetOffer, async () => {
+    const suite = WorldDefaultLoreUiSuite;
+    const harness = createWorldDefaultLoreHarness();
+    harness.tab.setCampaign(suite.CampaignId);
+    harness.tab.setPage({ items: [suite.MagicEntry], total: suite.One, nextCursor: null });
+    await harness.host.querySelector(suite.Selector.EditMagic).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => harness.host.querySelector(suite.Selector.EditMagicHeading) !== null);
+    assert.equal(harness.host.querySelector(suite.Selector.ResetMagic), null);
+
+    harness.tab.setCampaign(suite.CampaignId, { worldDefault: suite.ModernSetKey });
+    harness.render();
+    assert.equal(harness.host.querySelector(suite.Selector.ResetMagic), null);
+
+    harness.tab.setCampaign(suite.CampaignId, { worldDefault: suite.FantasySetKey });
+    harness.render();
+    const variantSelect = harness.host.querySelector(suite.Selector.ResetMagicVariant);
+    assert.equal(variantSelect.value, suite.WithVariantKey);
+    variantSelect.value = suite.WithoutVariantKey;
+    await variantSelect.dispatchEvent(suite.Event.Change);
+    await harness.host.querySelector(suite.Selector.ResetMagic).dispatchEvent(suite.Event.Click);
+    assert.equal(harness.resets.length, suite.One);
+    assert.equal(harness.resets[suite.Zero].entry, suite.MagicEntry);
+    assert.equal(harness.resets[suite.Zero].variantKey, suite.WithoutVariantKey);
+    assert.equal(harness.updates.length, suite.Zero);
+  });
+
+  it(WorldDefaultLoreUiSuite.TestLazyLoad, async () => {
+    const suite = WorldDefaultLoreUiSuite;
+    const harness = createWorldDefaultLoreHarness();
+    harness.tab.setCampaign(suite.CampaignId);
+    assert.equal(harness.loads.length, suite.Zero);
+    await harness.host.querySelector(suite.Selector.AddToggle).dispatchEvent(suite.Event.Click);
+    assert.equal(harness.loads.length, suite.One);
+    await findButton(harness.host, suite.CancelLabel).dispatchEvent(suite.Event.Click);
+    await harness.host.querySelector(suite.Selector.AddToggle).dispatchEvent(suite.Event.Click);
+    assert.equal(harness.loads.length, suite.One);
+
+    const failing = createWorldDefaultLoreHarness({
+      onLoadWorldDefaults: async () => {
+        throw new Error(suite.LoadFailure);
+      },
+    });
+    failing.tab.setCampaign(suite.CampaignId);
+    await failing.host.querySelector(suite.Selector.AddToggle).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => listAlertTexts(failing.host, suite.Selector.DangerClass)
+      .some((text) => text.includes(suite.LoadFailure)));
+    failing.render();
+    assert.equal(failing.loads.length, suite.One);
+    assert.equal(failing.host.querySelector(suite.Selector.AddHeading), null);
+  });
+
+  it(WorldDefaultLoreUiSuite.TestRetry, async () => {
+    const suite = WorldDefaultLoreUiSuite;
+    let shouldFail = true;
+    const harness = createWorldDefaultLoreHarness({
+      onLoadWorldDefaults: async () => {
+        if (shouldFail) {
+          shouldFail = false;
+          throw new Error(suite.LoadFailure);
+        }
+        return { sets: HarnessDefaults.WorldDefaultSets };
+      },
+    });
+    /**
+     * @returns {boolean}
+     */
+    const hasLoadAlert = () => listAlertTexts(harness.host, suite.Selector.DangerClass)
+      .some((text) => text.includes(suite.LoadFailure));
+    harness.tab.setCampaign(suite.CampaignId);
+    await harness.host.querySelector(suite.Selector.AddToggle).dispatchEvent(suite.Event.Click);
+    await waitUntil(hasLoadAlert);
+    harness.render();
+    assert.equal(harness.loads.length, suite.One);
+
+    await findButton(harness.host, suite.CancelLabel).dispatchEvent(suite.Event.Click);
+    await harness.host.querySelector(suite.Selector.AddToggle).dispatchEvent(suite.Event.Click);
+    assert.equal(harness.loads.length, suite.Two);
+    await waitUntil(() => harness.host.querySelector(suite.Selector.AddHeading) !== null);
+    assert.equal(hasLoadAlert(), false);
+  });
+
+  it(WorldDefaultLoreUiSuite.TestAppConfirm, async () => {
+    const suite = WorldDefaultLoreUiSuite;
+    const harness = createBrowserHarness({
+      /**
+       * @param {object} request
+       * @returns {{status: number, body: object} | null}
+       */
+      routeOverride: (request) => {
+        const routeKey = `${request.method} ${request.path}`;
+        if (routeKey === suite.Route.Campaigns) {
+          return {
+            status: HarnessDefaults.OkStatus,
+            body: buildPage([{ ...BrowserCampaign, worldDefault: suite.FantasySetKey }]),
+          };
+        }
+        if (routeKey === suite.Route.Glossary) {
+          return { status: HarnessDefaults.OkStatus, body: buildPage([suite.MoneyEntry]) };
+        }
+        if (routeKey === suite.Route.ResetMoney) {
+          return { status: HarnessDefaults.OkStatus, body: suite.MoneyEntry };
+        }
+        return null;
+      },
+    });
+    /**
+     * @param {string} routeKey
+     * @returns {Array<object>}
+     */
+    const listRequests = (routeKey) => harness.requests.filter(
+      (request) => `${request.method} ${request.path}` === routeKey,
+    );
+    try {
+      await harness.app.init();
+      await harness.shell.querySelector(suite.Selector.DrawerWorldTab).dispatchEvent(suite.Event.Click);
+      await waitUntil(() => harness.shell.querySelector(suite.Selector.EditMoney) !== null);
+      await harness.shell.querySelector(suite.Selector.EditMoney).dispatchEvent(suite.Event.Click);
+      await waitUntil(() => harness.shell.querySelector(suite.Selector.ResetMoney) !== null);
+      assert.equal(harness.shell.querySelector(suite.Selector.ResetMoneyVariant), null);
+      await harness.shell.querySelector(suite.Selector.ResetMoney).dispatchEvent(suite.Event.Click);
+      assert.equal(listRequests(suite.Route.ResetMoney).length, suite.Zero);
+      const loadsBeforeReset = listRequests(suite.Route.Glossary).length;
+
+      const modalRoot = harness.shell.querySelector(suite.Selector.ModalRoot);
+      await findButton(modalRoot, suite.ResetConfirmLabel).dispatchEvent(suite.Event.Click);
+      await waitUntil(() => harness.shell.querySelector(suite.Selector.EditMoneyForm) === null);
+      assert.equal(listRequests(suite.Route.ResetMoney).length, suite.One);
+      assert.deepEqual(listRequests(suite.Route.ResetMoney)[suite.Zero].body, {});
+      assert.equal(listRequests(suite.Route.Glossary).length > loadsBeforeReset, true);
+      assert.deepEqual(harness.unexpected, []);
+    } finally {
+      harness.app.destroy();
+    }
+  });
+});
+
+const WorldDefaultWindowUiSuite = Object.freeze({
+  SuiteName: 'Campaign window world default choice and Copy defaults',
+  TestNewCampaign: 'new campaign window sends the set and its version, and nothing when None',
+  TestExistingCampaign: 'existing campaign stores the set on Save and copies only by the button',
+  TestNoLoader: 'the campaign window renders nothing new without the loader',
+  TestAppCopy: 'the campaign window copies defaults through the API and refreshes the lore',
+  Title: 'Frontier',
+  NoSetKey: '',
+  FantasySetKey: 'fantasy',
+  ModernSetKey: 'modern_day',
+  WithVariantKey: 'with',
+  WithoutVariantKey: 'without',
+  SetKeyProperty: 'worldDefault',
+  VariantsProperty: 'worldDefaultVariants',
+  ExpectedVariants: Object.freeze({ magic: 'without' }),
+  CopyResult: Object.freeze({ copied: 6, skippedWorldDefaultHeadings: Object.freeze(['Money', 'Order']) }),
+  CopyNotice: 'Copied headings: 6. Not copied, the name is already used: Money, Order',
+  CopyFailure: 'The copy could not be made.',
+  CopyHint: 'Save a world default first to copy it.',
+  LoadingClass: 'is-loading',
+  Zero: 0,
+  One: 1,
+  CampaignWithoutSet: Object.freeze({ id: 'camp-none', title: 'Plain', campaignType: CampaignType.Ensemble, worldDefault: null }),
+  CampaignWithSet: Object.freeze({ id: 'camp-modern', title: 'Modern', campaignType: CampaignType.Ensemble, worldDefault: 'modern_day' }),
+  Selector: Object.freeze({
+    ModalRoot: '#modal-root',
+    Form: 'form',
+    Select: 'select',
+    Title: '#campaign-title-input',
+    SetSelect: '#campaign-world-default-select',
+    VariantPrefix: 'campaign-world-variant-',
+    MagicVariant: '#campaign-world-variant-magic',
+    CopyButton: '#campaign-copy-defaults-btn',
+    ModalCard: '.campaign-modal-card',
+    EditCampaign: '#edit-campaign-btn',
+  }),
+  Event: Object.freeze({
+    Click: 'click',
+    Input: 'input',
+    Change: 'change',
+    Submit: 'submit',
+  }),
+  Route: Object.freeze({
+    Campaigns: 'GET /api/campaigns',
+    Copy: 'POST /api/campaigns/camp-1/world-defaults',
+    Glossary: 'GET /api/campaigns/camp-1/glossary',
+  }),
+});
+
+/**
+ * @param {{[onCopyWorldDefaults]: ((campaignId: string) => Promise<object>) | null}} [options]
+ * @returns {{modal: CampaignModal, modalRoot: object, savedPayloads: Array<object>}}
+ * @throws {TypeError}
+ */
+function createWorldDefaultWindowHarness({ onCopyWorldDefaults = null } = {}) {
+  const { documentRef, createRootShell } = createFakeDomEnvironment();
+  const modalRoot = createRootShell().querySelector(WorldDefaultWindowUiSuite.Selector.ModalRoot);
+  const savedPayloads = [];
+  const modal = new CampaignModal({
+    modalRoot,
+    documentRef,
+    onSave: async (payload) => {
+      savedPayloads.push(payload);
+    },
+    onRequestDelete: () => {},
+    onCopyWorldDefaults,
+  });
+  return { modal, modalRoot, savedPayloads };
+}
+
+/**
+ * @param {{modal: CampaignModal, modalRoot: object}} harness
+ * @param {object | null} campaign
+ * @returns {Promise<void>}
+ * @throws {Error}
+ */
+async function openWorldDefaultWindow({ modal, modalRoot }, campaign) {
+  modal.open({
+    campaign,
+    settings: buildBrowserSettings(),
+    loadProtocol: loadFixtureProtocol,
+    loadWorldDefaults: async () => ({ sets: HarnessDefaults.WorldDefaultSets }),
+  });
+  await waitUntil(() => modalRoot.querySelector(WorldDefaultWindowUiSuite.Selector.SetSelect) !== null);
+}
+
+/**
+ * @param {object} modalRoot
+ * @param {string} selector
+ * @param {string} value
+ * @returns {Promise<void>}
+ */
+async function chooseWorldDefaultOption(modalRoot, selector, value) {
+  const select = modalRoot.querySelector(selector);
+  select.value = value;
+  await select.dispatchEvent(WorldDefaultWindowUiSuite.Event.Change);
+}
+
+/**
+ * @param {object} modalRoot
+ * @returns {Promise<void>}
+ */
+async function saveWorldDefaultWindow(modalRoot) {
+  const suite = WorldDefaultWindowUiSuite;
+  const titleInput = modalRoot.querySelector(suite.Selector.Title);
+  titleInput.value = suite.Title;
+  await titleInput.dispatchEvent(suite.Event.Input);
+  await modalRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+}
+
+describe(WorldDefaultWindowUiSuite.SuiteName, () => {
+  it(WorldDefaultWindowUiSuite.TestNewCampaign, async () => {
+    const suite = WorldDefaultWindowUiSuite;
+    const harness = createWorldDefaultWindowHarness();
+    const { modalRoot, savedPayloads } = harness;
+
+    await openWorldDefaultWindow(harness, null);
+    assert.equal(modalRoot.querySelector(suite.Selector.SetSelect).value, suite.NoSetKey);
+    await saveWorldDefaultWindow(modalRoot);
+    assert.equal(Object.hasOwn(savedPayloads[suite.Zero], suite.SetKeyProperty), false);
+
+    await openWorldDefaultWindow(harness, null);
+    await chooseWorldDefaultOption(modalRoot, suite.Selector.SetSelect, suite.FantasySetKey);
+    const variantSelects = modalRoot
+      .querySelectorAll(suite.Selector.Select)
+      .filter((select) => select.id.startsWith(suite.Selector.VariantPrefix));
+    assert.equal(variantSelects.length, suite.One);
+    assert.equal(modalRoot.querySelector(suite.Selector.MagicVariant).value, suite.WithVariantKey);
+    await chooseWorldDefaultOption(modalRoot, suite.Selector.MagicVariant, suite.WithoutVariantKey);
+    await saveWorldDefaultWindow(modalRoot);
+    assert.equal(savedPayloads[suite.One].worldDefault, suite.FantasySetKey);
+    assert.deepEqual(savedPayloads[suite.One].worldDefaultVariants, suite.ExpectedVariants);
+
+    await openWorldDefaultWindow(harness, null);
+    await chooseWorldDefaultOption(modalRoot, suite.Selector.SetSelect, suite.FantasySetKey);
+    await chooseWorldDefaultOption(modalRoot, suite.Selector.MagicVariant, suite.WithoutVariantKey);
+    await chooseWorldDefaultOption(modalRoot, suite.Selector.SetSelect, suite.ModernSetKey);
+    await saveWorldDefaultWindow(modalRoot);
+    const switchedPayload = savedPayloads.at(-suite.One);
+    assert.equal(switchedPayload.worldDefault, suite.ModernSetKey);
+    assert.equal(Object.hasOwn(switchedPayload, suite.VariantsProperty), false);
+  });
+
+  it(WorldDefaultWindowUiSuite.TestExistingCampaign, async () => {
+    const suite = WorldDefaultWindowUiSuite;
+    const copyCalls = [];
+    let settleCopy = null;
+    const harness = createWorldDefaultWindowHarness({
+      onCopyWorldDefaults: (campaignId) => {
+        copyCalls.push(campaignId);
+        return new Promise((resolve, reject) => {
+          settleCopy = { resolve, reject };
+        });
+      },
+    });
+    const { modalRoot, savedPayloads } = harness;
+    /**
+     * @returns {object}
+     */
+    const copyButton = () => modalRoot.querySelector(suite.Selector.CopyButton);
+
+    await openWorldDefaultWindow(harness, suite.CampaignWithoutSet);
+    assert.equal(copyButton().disabled, true);
+    assert.equal(modalRoot.textContent.includes(suite.CopyHint), true);
+    await chooseWorldDefaultOption(modalRoot, suite.Selector.SetSelect, suite.ModernSetKey);
+    assert.equal(copyButton().disabled, true);
+    await saveWorldDefaultWindow(modalRoot);
+    assert.equal(savedPayloads[suite.Zero].worldDefault, suite.ModernSetKey);
+    assert.equal(Object.hasOwn(savedPayloads[suite.Zero], suite.VariantsProperty), false);
+    assert.equal(copyCalls.length, suite.Zero);
+
+    await openWorldDefaultWindow(harness, suite.CampaignWithoutSet);
+    await saveWorldDefaultWindow(modalRoot);
+    assert.equal(Object.hasOwn(savedPayloads.at(-suite.One), suite.SetKeyProperty), false);
+
+    await openWorldDefaultWindow(harness, suite.CampaignWithSet);
+    await chooseWorldDefaultOption(modalRoot, suite.Selector.SetSelect, suite.NoSetKey);
+    await saveWorldDefaultWindow(modalRoot);
+    assert.equal(savedPayloads.at(-suite.One).worldDefault, null);
+
+    await openWorldDefaultWindow(harness, suite.CampaignWithSet);
+    assert.equal(copyButton().disabled, false);
+    await chooseWorldDefaultOption(modalRoot, suite.Selector.SetSelect, suite.FantasySetKey);
+    assert.equal(copyButton().disabled, true);
+    await chooseWorldDefaultOption(modalRoot, suite.Selector.SetSelect, suite.ModernSetKey);
+    const pendingClick = copyButton().dispatchEvent(suite.Event.Click);
+    assert.deepEqual(copyCalls, [suite.CampaignWithSet.id]);
+    assert.equal(copyButton().disabled, true);
+    assert.equal(copyButton().className.includes(suite.LoadingClass), true);
+    settleCopy.resolve(suite.CopyResult);
+    await pendingClick;
+    assert.equal(copyButton().disabled, false);
+    assert.equal(modalRoot.textContent.includes(suite.CopyNotice), true);
+
+    const failingClick = copyButton().dispatchEvent(suite.Event.Click);
+    settleCopy.reject(new Error(suite.CopyFailure));
+    await failingClick;
+    assert.equal(modalRoot.textContent.includes(suite.CopyFailure), true);
+    assert.notEqual(modalRoot.querySelector(suite.Selector.ModalCard), null);
+  });
+
+  it(WorldDefaultWindowUiSuite.TestNoLoader, async () => {
+    const suite = WorldDefaultWindowUiSuite;
+    const { modal, modalRoot, savedPayloads } = createWorldDefaultWindowHarness({
+      onCopyWorldDefaults: async () => suite.CopyResult,
+    });
+    for (const campaign of [null, suite.CampaignWithSet]) {
+      modal.open({ campaign, settings: buildBrowserSettings(), loadProtocol: loadFixtureProtocol });
+      assert.equal(modalRoot.querySelector(suite.Selector.SetSelect), null);
+      assert.equal(modalRoot.querySelector(suite.Selector.CopyButton), null);
+      await saveWorldDefaultWindow(modalRoot);
+      assert.equal(Object.hasOwn(savedPayloads.at(-suite.One), suite.SetKeyProperty), false);
+      assert.equal(Object.hasOwn(savedPayloads.at(-suite.One), suite.VariantsProperty), false);
+    }
+  });
+
+  it(WorldDefaultWindowUiSuite.TestAppCopy, async () => {
+    const suite = WorldDefaultWindowUiSuite;
+    const harness = createBrowserHarness({
+      /**
+       * @param {object} request
+       * @returns {{status: number, body: object} | null}
+       */
+      routeOverride: (request) => {
+        const routeKey = `${request.method} ${request.path}`;
+        if (routeKey === suite.Route.Campaigns) {
+          return {
+            status: HarnessDefaults.OkStatus,
+            body: buildPage([{ ...BrowserCampaign, worldDefault: suite.ModernSetKey }]),
+          };
+        }
+        if (routeKey === suite.Route.Copy) {
+          return { status: HarnessDefaults.OkStatus, body: suite.CopyResult };
+        }
+        return null;
+      },
+    });
+    /**
+     * @returns {Array<string>}
+     */
+    const listRouteKeys = () => harness.requests.map((request) => `${request.method} ${request.path}`);
+    try {
+      await harness.app.init();
+      const modalRoot = harness.shell.querySelector(suite.Selector.ModalRoot);
+      await harness.shell.querySelector(suite.Selector.EditCampaign).dispatchEvent(suite.Event.Click);
+      await waitUntil(() => modalRoot.querySelector(suite.Selector.CopyButton)?.disabled === false);
+      await modalRoot.querySelector(suite.Selector.CopyButton).dispatchEvent(suite.Event.Click);
+
+      const copyRequests = harness.requests.filter(
+        (request) => `${request.method} ${request.path}` === suite.Route.Copy,
+      );
+      assert.equal(copyRequests.length, suite.One);
+      assert.deepEqual(copyRequests[suite.Zero].body, {});
+      const routeKeys = listRouteKeys();
+      assert.equal(routeKeys.lastIndexOf(suite.Route.Glossary) > routeKeys.indexOf(suite.Route.Copy), true);
+      assert.equal(modalRoot.textContent.includes(suite.CopyNotice), true);
+      assert.deepEqual(harness.unexpected, []);
+    } finally {
+      harness.app.destroy();
+    }
+  });
+});
 
 describe('Modal unsaved-state guards, outer-save sub-form guard, and Escape isolation', () => {
   it('rejects non-function onConfirmAction and isConfirmOpen callbacks with TypeError', () => {

@@ -1,5 +1,6 @@
 import { AlertBanner } from './AlertBanner.mjs';
 import { ErrorText } from './ErrorText.mjs';
+import { WorldDefaultChoices } from './WorldDefaultChoices.mjs';
 
 export class GlossaryTab {
   static LoreCategoryOptions = Object.freeze([
@@ -116,6 +117,10 @@ export class GlossaryTab {
     AddKnownByPrefix: 'glossary-add-known-by-',
     AddSecretNotes: 'glossary-add-secret-notes',
     AddAlways: 'glossary-add-always',
+    AddHeading: 'glossary-add-heading',
+    EditHeadingPrefix: 'glossary-edit-heading-',
+    ResetVariantPrefix: 'glossary-reset-variant-',
+    ResetDefaultPrefix: 'glossary-reset-default-',
     EditFormPrefix: 'glossary-edit-form-',
     EditTermPrefix: 'glossary-edit-term-',
     EditCategoryPrefix: 'glossary-edit-category-',
@@ -171,6 +176,7 @@ export class GlossaryTab {
     FieldGroup: 'field-group',
     FieldLabel: 'field-label',
     FieldControl: 'field-control',
+    InlineSelect: 'field-control scene-participant-select',
     RequiredMarker: 'required-marker',
     CheckboxRow: 'checkbox-row',
     CheckboxGrid: 'template-checkbox-grid',
@@ -222,6 +228,8 @@ export class GlossaryTab {
     RequestDeleteHook: 'onRequestDeleteHook',
     SaveAsTemplate: 'onSaveAsWorldTemplate',
     OpenLibrary: 'onOpenLibrary',
+    LoadWorldDefaults: 'onLoadWorldDefaults',
+    RequestReset: 'onRequestResetWorldDefault',
   });
 
   static #Text = Object.freeze({
@@ -302,6 +310,10 @@ export class GlossaryTab {
     SaveTemplateSuccessPrefix: 'Saved "',
     SaveTemplateSuccessSuffix: '" to Library.',
     OpenLibrary: 'Open Library',
+    HeadingLabel: 'Stands for world default heading',
+    NoHeading: 'None',
+    ResetToDefault: 'Reset to default',
+    ResetVariantLabel: 'Default version',
   });
 
   static #Errors = Object.freeze({
@@ -449,6 +461,10 @@ export class GlossaryTab {
   #hooksState = GlossaryTab.createEmptyHooksState();
   #viewMode = GlossaryTab.ViewMode.All;
   #characters = [];
+  #worldDefault = null;
+  #worldDefaultSets = null;
+  #worldDefaultSetsRequested = false;
+  #worldDefaultSetsError = GlossaryTab.#Empty;
 
   /**
    * @param {unknown} rawValue
@@ -655,7 +671,7 @@ export class GlossaryTab {
   }
 
   /**
-   * @returns {{term: string, category: string, aliasesText: string, definition: string, deepNotes: string, knowledgeDomainsText: string, knownBy: Array<string>, secretNotes: string, alwaysActive: boolean}}
+   * @returns {{term: string, category: string, aliasesText: string, definition: string, deepNotes: string, knowledgeDomainsText: string, knownBy: Array<string>, secretNotes: string, alwaysActive: boolean, worldDefaultHeading: string, resetVariantKey: string}}
    */
   static #emptyDraft() {
     return {
@@ -668,6 +684,8 @@ export class GlossaryTab {
       knownBy: [],
       secretNotes: GlossaryTab.#Empty,
       alwaysActive: false,
+      worldDefaultHeading: GlossaryTab.#Empty,
+      resetVariantKey: GlossaryTab.#Empty,
     };
   }
 
@@ -1334,14 +1352,15 @@ export class GlossaryTab {
 
   /**
    * @param {string | null} campaignId
-   * @param {{campaignTitle?: string, inFlashback?: boolean}} [options]
+   * @param {{campaignTitle?: string, inFlashback?: boolean, worldDefault?: string | null}} [options]
    * @returns {void}
    */
-  setCampaign(campaignId, { campaignTitle = GlossaryTab.#Empty, inFlashback = false } = {}) {
+  setCampaign(campaignId, { campaignTitle = GlossaryTab.#Empty, inFlashback = false, worldDefault = null } = {}) {
     const nextTitle = typeof campaignTitle === GlossaryTab.#SaveTemplateLimits.StringType
       ? campaignTitle.trim()
       : GlossaryTab.#Empty;
     this.#inFlashback = inFlashback === true;
+    this.#worldDefault = worldDefault;
     if (this.#inFlashback) {
       this.#hooksState.addOpen = false;
       this.#hooksState.editingId = null;
@@ -1463,6 +1482,20 @@ export class GlossaryTab {
   }
 
   /**
+   * @param {string} entryId
+   * @returns {void}
+   */
+  closeEditForm(entryId) {
+    if (this.#editingId !== entryId) {
+      return;
+    }
+    this.#editingId = null;
+    this.#editDraft = GlossaryTab.#emptyDraft();
+    this.#editError = GlossaryTab.#Empty;
+    this.#requestRender(`${GlossaryTab.#Ids.EditButtonPrefix}${entryId}`);
+  }
+
+  /**
    * @returns {string}
    */
   getQuery() {
@@ -1556,6 +1589,23 @@ export class GlossaryTab {
       return this.#buildHooksSectionElement();
     }
 
+    if (
+      !this.#worldDefaultSetsRequested
+      && typeof this.#callbacks[GlossaryTab.#Callback.LoadWorldDefaults] === GlossaryTab.#SaveTemplateLimits.FunctionType
+      && (this.#addOpen || this.#editingId !== null || this.#page.items.some((entry) => Boolean(entry.worldDefaultHeading)))
+    ) {
+      this.#worldDefaultSetsRequested = true;
+      this.#callbacks[GlossaryTab.#Callback.LoadWorldDefaults]()
+        .then(({ sets }) => {
+          this.#worldDefaultSets = sets;
+          this.#requestRender();
+        })
+        .catch((loadError) => {
+          this.#worldDefaultSetsError = ErrorText.of(loadError);
+          this.#requestRender();
+        });
+    }
+
     const section = this.#documentRef.createElement(GlossaryTab.#Tag.Section);
     section.className = GlossaryTab.#Css.Section;
 
@@ -1625,6 +1675,7 @@ export class GlossaryTab {
             this.#editingId = null;
             this.#generateOpen = false;
             this.#saveTemplateOpen = false;
+            this.#forgetWorldDefaultSetsFailure();
             this.#requestRender(GlossaryTab.#Ids.AddTerm);
           },
         }),
@@ -1942,6 +1993,10 @@ export class GlossaryTab {
       await this.#runSearch(this.#queryDraft.trim(), this.#categoryFilter);
     });
     section.append(searchForm);
+
+    if (this.#worldDefaultSetsError.length > GlossaryTab.#SaveTemplateLimits.Zero) {
+      section.append(this.#buildAlert(this.#worldDefaultSetsError, GlossaryTab.#Css.AlertDanger, true));
+    }
 
     if (this.#error.length > 0) {
       section.append(
@@ -2293,6 +2348,7 @@ export class GlossaryTab {
           knownByIdPrefix: GlossaryTab.#Ids.AddKnownByPrefix,
           secretNotesId: GlossaryTab.#Ids.AddSecretNotes,
           alwaysId: GlossaryTab.#Ids.AddAlways,
+          headingId: GlossaryTab.#Ids.AddHeading,
           draft: this.#addDraft,
           busy: this.#addSaving,
           error: this.#addError,
@@ -2377,6 +2433,8 @@ export class GlossaryTab {
                 knownByIdPrefix: `${GlossaryTab.#Ids.EditKnownByPrefix}${entry.id}-`,
                 secretNotesId: `${GlossaryTab.#Ids.EditSecretNotesPrefix}${entry.id}`,
                 alwaysId: `${GlossaryTab.#Ids.EditAlwaysPrefix}${entry.id}`,
+                headingId: `${GlossaryTab.#Ids.EditHeadingPrefix}${entry.id}`,
+                resetEntry: entry,
                 draft: this.#editDraft,
                 busy: this.#editSaving,
                 error: this.#editError,
@@ -2385,10 +2443,7 @@ export class GlossaryTab {
                   this.#requestRender();
                 },
                 onCancel: () => {
-                  this.#editingId = null;
-                  this.#editDraft = GlossaryTab.#emptyDraft();
-                  this.#editError = GlossaryTab.#Empty;
-                  this.#requestRender(`${GlossaryTab.#Ids.EditButtonPrefix}${entry.id}`);
+                  this.closeEditForm(entry.id);
                 },
                 onSubmit: async () => {
                   if (this.#editSaving) {
@@ -2455,9 +2510,14 @@ export class GlossaryTab {
                       : [],
                     secretNotes: typeof entry.secretNotes === GlossaryTab.#SaveTemplateLimits.StringType ? entry.secretNotes : GlossaryTab.#Empty,
                     alwaysActive: Boolean(entry.alwaysActive),
+                    worldDefaultHeading: typeof entry.worldDefaultHeading === GlossaryTab.#SaveTemplateLimits.StringType
+                      ? entry.worldDefaultHeading
+                      : GlossaryTab.#Empty,
+                    resetVariantKey: GlossaryTab.#Empty,
                   };
                   this.#editError = GlossaryTab.#Empty;
                   this.#addOpen = false;
+                  this.#forgetWorldDefaultSetsFailure();
                   this.#requestRender(`${GlossaryTab.#Ids.EditTermPrefix}${entry.id}`);
                 },
               }),
@@ -2536,6 +2596,16 @@ export class GlossaryTab {
   }
 
   /**
+   * @returns {void}
+   */
+  #forgetWorldDefaultSetsFailure() {
+    if (this.#worldDefaultSetsError !== GlossaryTab.#Empty) {
+      this.#worldDefaultSetsRequested = false;
+      this.#worldDefaultSetsError = GlossaryTab.#Empty;
+    }
+  }
+
+  /**
    * @returns {HTMLElement}
    */
   #buildHooksSectionElement() {
@@ -2594,8 +2664,8 @@ export class GlossaryTab {
   }
 
   /**
-   * @param {{term: string, category?: string, aliases?: ReadonlyArray<string>, definition?: string, deepNotes?: string, knowledgeDomains?: ReadonlyArray<string>, knownBy?: ReadonlyArray<string>, secretNotes?: string, alwaysActive?: boolean}} entry
-   * @returns {{payload: {term: string, category: string, aliases: Array<string>, definition: string, deepNotes: string, knowledgeDomains: Array<string>, knownBy: Array<string>, secretNotes: string, alwaysActive: boolean} | null, error: string | null}}
+   * @param {{term: string, category?: string, aliases?: ReadonlyArray<string>, definition?: string, deepNotes?: string, knowledgeDomains?: ReadonlyArray<string>, knownBy?: ReadonlyArray<string>, secretNotes?: string, alwaysActive?: boolean, worldDefaultHeading?: string | null}} entry
+   * @returns {{payload: {term: string, category: string, aliases: Array<string>, definition: string, deepNotes: string, knowledgeDomains: Array<string>, knownBy: Array<string>, secretNotes: string, alwaysActive: boolean, worldDefaultHeading: string | null} | null, error: string | null}}
    */
   #buildEntryPayload(entry) {
     const defCheck = GlossaryTab.validateMultilineText(entry.definition, {
@@ -2654,6 +2724,7 @@ export class GlossaryTab {
         knownBy: knownByCheck.knownBy,
         secretNotes: secretCheck.value,
         alwaysActive: Boolean(entry.alwaysActive),
+        worldDefaultHeading: entry.worldDefaultHeading || null,
       },
       error: null,
     };
@@ -2661,7 +2732,7 @@ export class GlossaryTab {
 
   /**
    * @param {HTMLElement} card
-   * @param {{term: string, category?: string, aliases?: ReadonlyArray<string>, definition?: string, deepNotes?: string, knowledgeDomains?: ReadonlyArray<string>, knownBy?: ReadonlyArray<string>, secretNotes?: string, alwaysActive?: boolean}} entry
+   * @param {{term: string, category?: string, aliases?: ReadonlyArray<string>, definition?: string, deepNotes?: string, knowledgeDomains?: ReadonlyArray<string>, knownBy?: ReadonlyArray<string>, secretNotes?: string, alwaysActive?: boolean, worldDefaultHeading?: string | null}} entry
    * @returns {void}
    */
   #populateEntryCardContent(card, entry) {
@@ -2681,6 +2752,13 @@ export class GlossaryTab {
       ? GlossaryTab.#Text.AlwaysBadge
       : GlossaryTab.#Text.OnMentionBadge;
     headRow.append(termEl, categoryBadge, badge);
+    const headingLabel = WorldDefaultChoices.headingLabel(this.#worldDefaultSets, entry.worldDefaultHeading);
+    if (headingLabel !== null) {
+      const headingPill = this.#documentRef.createElement(GlossaryTab.#Tag.Span);
+      headingPill.className = GlossaryTab.#Css.PillDefault;
+      headingPill.textContent = headingLabel;
+      headRow.append(headingPill);
+    }
     card.append(headRow);
 
     if (Array.isArray(entry.aliases) && entry.aliases.length > 0) {
@@ -2735,7 +2813,7 @@ export class GlossaryTab {
   }
 
   /**
-   * @param {{formId: string, formClass: string, termId: string, categoryId: string, aliasesId: string, definitionId: string, deepNotesId: string, knowledgeDomainsId: string, knownByIdPrefix: string, secretNotesId: string, alwaysId: string, draft: {term: string, category: string, aliasesText: string, definition: string, deepNotes: string, knowledgeDomainsText: string, knownBy: Array<string>, secretNotes: string, alwaysActive: boolean}, busy: boolean, error: string, onDismissError?: (() => void) | null, onCancel: () => void, onSubmit: () => Promise<void>}} options
+   * @param {{formId: string, formClass: string, termId: string, categoryId: string, aliasesId: string, definitionId: string, deepNotesId: string, knowledgeDomainsId: string, knownByIdPrefix: string, secretNotesId: string, alwaysId: string, headingId: string, resetEntry?: {id: string, worldDefaultHeading?: string | null} | null, draft: {term: string, category: string, aliasesText: string, definition: string, deepNotes: string, knowledgeDomainsText: string, knownBy: Array<string>, secretNotes: string, alwaysActive: boolean, worldDefaultHeading: string, resetVariantKey: string}, busy: boolean, error: string, onDismissError?: (() => void) | null, onCancel: () => void, onSubmit: () => Promise<void>}} options
    * @returns {HTMLFormElement}
    */
   #buildEntryForm({
@@ -2750,6 +2828,8 @@ export class GlossaryTab {
     knownByIdPrefix,
     secretNotesId,
     alwaysId,
+    headingId,
+    resetEntry = null,
     draft,
     busy,
     error,
@@ -2787,6 +2867,24 @@ export class GlossaryTab {
       },
     });
     form.append(this.#buildField(GlossaryTab.#Text.CategoryLabel, categorySelect));
+
+    if (this.#worldDefaultSets !== null) {
+      const headingChoices = WorldDefaultChoices.headingOptions(this.#worldDefaultSets);
+      const headingOptions = [{ value: GlossaryTab.#Empty, label: GlossaryTab.#Text.NoHeading }, ...headingChoices];
+      if (!headingOptions.some((option) => option.value === draft.worldDefaultHeading)) {
+        headingOptions.push({ value: draft.worldDefaultHeading, label: draft.worldDefaultHeading });
+      }
+      const headingSelect = GlossaryTab.#buildSelect(this.#documentRef, {
+        id: headingId,
+        options: headingOptions,
+        value: draft.worldDefaultHeading,
+        disabled: busy,
+        onChange: (nextHeading) => {
+          draft.worldDefaultHeading = nextHeading;
+        },
+      });
+      form.append(this.#buildField(GlossaryTab.#Text.HeadingLabel, headingSelect));
+    }
 
     const aliasesInput = this.#documentRef.createElement(GlossaryTab.#Tag.Input);
     aliasesInput.id = aliasesId;
@@ -2924,6 +3022,41 @@ export class GlossaryTab {
 
     const actions = this.#documentRef.createElement(GlossaryTab.#Tag.Div);
     actions.className = GlossaryTab.#Css.Actions;
+    const resetHeading = resetEntry === null
+      ? null
+      : WorldDefaultChoices.setHeading(this.#worldDefaultSets, this.#worldDefault, resetEntry.worldDefaultHeading);
+    if (resetHeading !== null) {
+      const variants = WorldDefaultChoices.variantOptions(resetHeading);
+      let variantKey = null;
+      if (variants.length > GlossaryTab.#SaveTemplateLimits.Zero) {
+        variantKey = draft.resetVariantKey || variants[GlossaryTab.#SaveTemplateLimits.Zero].value;
+        actions.append(
+          GlossaryTab.#buildSelect(this.#documentRef, {
+            id: `${GlossaryTab.#Ids.ResetVariantPrefix}${resetEntry.id}`,
+            className: GlossaryTab.#Css.InlineSelect,
+            options: variants,
+            value: variantKey,
+            disabled: busy,
+            ariaLabel: GlossaryTab.#Text.ResetVariantLabel,
+            onChange: (nextVariantKey) => {
+              draft.resetVariantKey = nextVariantKey;
+              variantKey = nextVariantKey;
+            },
+          }),
+        );
+      }
+      actions.append(
+        this.#buildButton(GlossaryTab.#Text.ResetToDefault, {
+          id: `${GlossaryTab.#Ids.ResetDefaultPrefix}${resetEntry.id}`,
+          variant: GlossaryTab.#Variant.Secondary,
+          compact: true,
+          disabled: busy,
+          onClick: () => {
+            this.#callbacks[GlossaryTab.#Callback.RequestReset](resetEntry, variantKey);
+          },
+        }),
+      );
+    }
     actions.append(
       this.#buildButton(GlossaryTab.#Text.Cancel, {
         variant: GlossaryTab.#Variant.Secondary,
@@ -2949,8 +3082,8 @@ export class GlossaryTab {
   }
 
   /**
-   * @param {{term: string, category: string, aliasesText: string, definition: string, deepNotes: string, knowledgeDomainsText: string, knownBy: Array<string>, secretNotes: string, alwaysActive: boolean}} draft
-   * @returns {{payload: {term: string, category: string, aliases: Array<string>, definition: string, deepNotes: string, knowledgeDomains: Array<string>, knownBy: Array<string>, secretNotes: string, alwaysActive: boolean} | null, error: string | null}}
+   * @param {{term: string, category: string, aliasesText: string, definition: string, deepNotes: string, knowledgeDomainsText: string, knownBy: Array<string>, secretNotes: string, alwaysActive: boolean, worldDefaultHeading: string}} draft
+   * @returns {{payload: {term: string, category: string, aliases: Array<string>, definition: string, deepNotes: string, knowledgeDomains: Array<string>, knownBy: Array<string>, secretNotes: string, alwaysActive: boolean, worldDefaultHeading: string | null} | null, error: string | null}}
    */
   #validateDraft(draft) {
     if (GlossaryTab.#ForbiddenPattern.test(draft.term)) {
@@ -3042,6 +3175,7 @@ export class GlossaryTab {
         knownBy: knownByCheck.knownBy,
         secretNotes: secretCheck.value,
         alwaysActive: Boolean(draft.alwaysActive),
+        worldDefaultHeading: draft.worldDefaultHeading || null,
       },
       error: null,
     };

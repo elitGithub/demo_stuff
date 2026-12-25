@@ -8114,12 +8114,21 @@ const SoloHttp = Object.freeze({
     AcceptAll: 'accept-all',
     Review: 'review',
     Rounds: 'rounds',
+    WorldDefaults: 'world-defaults',
+    ResetDefault: 'reset-default',
   }),
   Params: Object.freeze({
     Limit: 'limit',
     After: 'after',
     Query: 'q',
     Active: 'active',
+  }),
+  WorldDefaults: Object.freeze({
+    SetKey: 'modern_day',
+    MoneyHeadingKey: 'money',
+    MoneyText: 'Card or phone at a posted price; cash is rare.',
+    EntryCount: 8,
+    ExtraKeyBody: Object.freeze({ force: true }),
   }),
   Models: Object.freeze({
     director: 'openrouter/solo-dir',
@@ -8417,6 +8426,68 @@ describe('Solo HTTP API, Wizard, Glossary, Encounter NPCs, and WorldsApi client'
     return { api, recorded };
   }
 
+  /**
+   * @param {{started: {url: string}}} context
+   * @returns {Record<string, string>}
+   */
+  function soloHeadersWithoutCsrf(context) {
+    return {
+      [SoloHttp.OriginHeader]: context.started.url,
+      [SoloHttp.ContentTypeHeader]: SoloHttp.JsonMime,
+    };
+  }
+
+  it('copy and reset routes', async () => {
+    const context = await startSoloHttpServer();
+    const { api } = createSoloApiClient(context);
+    const campaign = context.store.createCampaign({ title: SoloHttp.Values.SoloTitle });
+    context.store.updateCampaign(campaign.id, { worldDefault: SoloHttp.WorldDefaults.SetKey });
+    const copyRoute = campaignRoute(campaign.id, SoloHttp.Segments.WorldDefaults);
+
+    const copied = await requestSoloJson(context, SoloHttp.Methods.Post, copyRoute, {});
+    assert.equal(copied.status, SoloHttp.Status.Ok);
+    assert.equal(copied.json.copied, SoloHttp.WorldDefaults.EntryCount);
+    assert.equal((await api.copyWorldDefaults(campaign.id)).copied, SoloHttp.Values.Zero);
+
+    const entry = context.store.listAllGlossaryEntries(campaign.id)
+      .find((candidate) => candidate.worldDefaultHeading === SoloHttp.WorldDefaults.MoneyHeadingKey);
+    const resetRoute = campaignRoute(campaign.id, SoloHttp.Segments.Glossary, entry.id, SoloHttp.Segments.ResetDefault);
+    const edit = { definition: SoloHttp.Values.GlossaryUpdatedDefinition };
+
+    context.store.updateGlossaryEntry(campaign.id, entry.id, edit);
+    const reset = await requestSoloJson(context, SoloHttp.Methods.Post, resetRoute, {});
+    assert.equal(reset.status, SoloHttp.Status.Ok);
+    assert.equal(reset.json.definition, SoloHttp.WorldDefaults.MoneyText);
+
+    context.store.updateGlossaryEntry(campaign.id, entry.id, edit);
+    const resetByClient = await api.resetWorldDefaultEntry(campaign.id, entry.id);
+    assert.equal(resetByClient.definition, SoloHttp.WorldDefaults.MoneyText);
+
+    const unknownCopy = await requestSoloJson(
+      context,
+      SoloHttp.Methods.Post,
+      campaignRoute(SoloHttp.Values.BogusId, SoloHttp.Segments.WorldDefaults),
+      {},
+    );
+    assert.equal(unknownCopy.status, SoloHttp.Status.NotFound);
+    const unknownReset = await requestSoloJson(
+      context,
+      SoloHttp.Methods.Post,
+      campaignRoute(campaign.id, SoloHttp.Segments.Glossary, SoloHttp.Values.BogusId, SoloHttp.Segments.ResetDefault),
+      {},
+    );
+    assert.equal(unknownReset.status, SoloHttp.Status.NotFound);
+
+    for (const route of [copyRoute, resetRoute]) {
+      const extraKey = await requestSoloJson(context, SoloHttp.Methods.Post, route, SoloHttp.WorldDefaults.ExtraKeyBody);
+      assert.equal(extraKey.status, SoloHttp.Status.BadRequest);
+      const wrongMethod = await requestSoloJson(context, SoloHttp.Methods.Get, route);
+      assert.equal(wrongMethod.status, SoloHttp.Status.MethodNotAllowed);
+      const noCsrf = await requestSoloJson(context, SoloHttp.Methods.Post, route, {}, soloHeadersWithoutCsrf(context));
+      assert.equal(noCsrf.status, SoloHttp.Status.Forbidden);
+    }
+  });
+
   it('requires CSRF on all new mutating routes and rejects campaignType mutation', async () => {
     const context = await startSoloHttpServer();
     const soloCampaign = context.store.createCampaign({
@@ -8432,10 +8503,7 @@ describe('Solo HTTP API, Wizard, Glossary, Encounter NPCs, and WorldsApi client'
       SoloHttp.Values.GlossaryEntries[SoloHttp.Values.Zero],
     );
     const npcItem = context.store.createEncounterNpc(soloCampaign.id, SoloHttp.Values.NpcGrok);
-    const headersWithoutCsrf = {
-      [SoloHttp.OriginHeader]: context.started.url,
-      [SoloHttp.ContentTypeHeader]: SoloHttp.JsonMime,
-    };
+    const headersWithoutCsrf = soloHeadersWithoutCsrf(context);
 
     const csrfChecks = [
       [SoloHttp.Methods.Post, campaignRoute(SoloHttp.Segments.FromWizard), { title: SoloHttp.Values.SoloTitle }],
@@ -9243,10 +9311,7 @@ describe('Solo HTTP API, Wizard, Glossary, Encounter NPCs, and WorldsApi client'
       const context = await startSoloHttpServer();
       const campaign = context.store.createCampaign({ title: ProtocolHttp.FirstCampaignTitle });
       const editedId = new RuleDefaults().list()[SoloHttp.Values.Zero].ruleId;
-      const headersWithoutCsrf = {
-        [SoloHttp.OriginHeader]: context.started.url,
-        [SoloHttp.ContentTypeHeader]: SoloHttp.JsonMime,
-      };
+      const headersWithoutCsrf = soloHeadersWithoutCsrf(context);
       const totalBefore = await campaignTotal(context);
       const before = await getProtocol(context, campaign.id);
       const changeSeqBefore = context.store.getLocalChangeSeq();

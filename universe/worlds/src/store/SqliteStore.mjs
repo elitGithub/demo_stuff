@@ -292,8 +292,21 @@ export class SqliteStore {
       CampaignModelSettings.Settings.ModelsKey,
       CampaignModelSettings.Settings.SamplingKey,
       'worldDefault',
+      'worldDefaultVariants',
     ]),
     WorldDefaultKey: 'worldDefault',
+    WorldDefaultVariantsKey: 'worldDefaultVariants',
+    CreateCampaignOptionKeys: Object.freeze(['copyWorldDefaults']),
+    CreateCampaignOptionsMessage: 'createCampaign options must be a plain object with no key but copyWorldDefaults.',
+    CopyWorldDefaultsTypeMessage: 'copyWorldDefaults must be a boolean.',
+    SelectUsedWorldDefaultHeadingsSql: 'SELECT DISTINCT world_default_heading FROM glossary_entries WHERE campaign_id = ?',
+    SelectGlossaryTermsSql: 'SELECT id, term FROM glossary_entries WHERE campaign_id = ?',
+    ResetWorldDefaultOptionKeys: Object.freeze(['variantKey']),
+    ResetWorldDefaultOptionsMessage: 'resetWorldDefaultEntry options must be a plain object with no key but variantKey.',
+    NoWorldDefaultMessage: 'The campaign has no world default set.',
+    NoWorldDefaultHeadingMessage: 'The lore entry stands for no world default heading.',
+    UnknownCampaignHeadingMessage: 'The campaign\'s world default set has no heading for this entry.',
+    VariantRequiredMessage: 'This world default heading has versions; variantKey is required.',
     WizardRuleTogglesField: 'ruleToggles',
     WizardDraftIdControlPattern: /\p{Cc}/u,
     WizardDraftIdTypeError: 'draftId must be null or a string.',
@@ -1601,12 +1614,22 @@ export class SqliteStore {
 
   /**
    * @param {Record<string, unknown>} dto
+   * @param {{copyWorldDefaults?: boolean}} [options]
    * @returns {object}
    * @throws {Error}
    */
-  createCampaign(dto) {
+  createCampaign(dto, options = {}) {
     if (dto === null || typeof dto !== 'object' || Array.isArray(dto)) {
       throw new TypeError('Campaign payload must be an object.');
+    }
+    this.#assertOptionKeys(
+      options,
+      SqliteStore.Settings.CreateCampaignOptionKeys,
+      SqliteStore.Settings.CreateCampaignOptionsMessage,
+    );
+    const { copyWorldDefaults = true } = options;
+    if (typeof copyWorldDefaults !== SqliteStore.Settings.BooleanType) {
+      throw new TypeError(SqliteStore.Settings.CopyWorldDefaultsTypeMessage);
     }
     this.#validateNonEmptyString(dto.title, 'title');
     const title = dto.title.trim();
@@ -1714,6 +1737,7 @@ export class SqliteStore {
       : CampaignModelSettings.mergeSamplingPatch(settings.sampling, dto.sampling).sampling;
     const visualStyle = CampaignVisualStyle.normalize(dto.visualStyle);
     const worldDefault = this.#worldDefaults.requireSetKey(dto.worldDefault ?? null);
+    const worldDefaultVariants = this.#worldDefaults.requireVariants(worldDefault, dto.worldDefaultVariants);
 
     const campaignId = randomUUID();
     const now = new Date().toISOString();
@@ -1750,6 +1774,9 @@ export class SqliteStore {
       );
       CampaignProtocolCopy.insertRules(this.#db, campaignId, campaignRules, now);
       CampaignProtocolCopy.insertStyles(this.#db, campaignId, settings.sceneStyles, now);
+      if (copyWorldDefaults && worldDefault !== null) {
+        this.#copyWorldDefaultHeadings(campaignId, worldDefault, worldDefaultVariants);
+      }
       this.#bumpChangeSeq();
       const insertedRow = this.#db.prepare('SELECT * FROM campaigns WHERE id = ?').get(campaignId);
       return this.#mapCampaign(insertedRow, settings);
@@ -7967,6 +7994,60 @@ export class SqliteStore {
 
   /**
    * @param {string} campaignId
+   * @returns {{copied: number, skippedWorldDefaultHeadings: string[]} | null}
+   * @throws {Error}
+   */
+  copyWorldDefaults(campaignId) {
+    const campaign = this.getCampaign(campaignId);
+    if (campaign === null) {
+      return null;
+    }
+    const setKey = campaign.worldDefault;
+    if (setKey === null) {
+      throw new RangeError(SqliteStore.Settings.NoWorldDefaultMessage);
+    }
+    return this.#runTransaction(() => this.#copyWorldDefaultHeadings(
+      campaignId,
+      setKey,
+      this.#worldDefaults.requireVariants(setKey, undefined),
+    ));
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} entryId
+   * @param {{variantKey?: string | null}} [options]
+   * @returns {object | null}
+   * @throws {Error}
+   */
+  resetWorldDefaultEntry(campaignId, entryId, options = {}) {
+    const settings = SqliteStore.Settings;
+    this.#assertOptionKeys(options, settings.ResetWorldDefaultOptionKeys, settings.ResetWorldDefaultOptionsMessage);
+    const { variantKey = null } = options;
+    const campaign = this.getCampaign(campaignId);
+    if (campaign === null) {
+      return null;
+    }
+    const entry = this.getGlossaryEntry(campaignId, entryId);
+    if (entry === null) {
+      return null;
+    }
+    if (entry.worldDefaultHeading === null) {
+      throw new RangeError(settings.NoWorldDefaultHeadingMessage);
+    }
+    const set = this.#worldDefaults.setByKey(campaign.worldDefault);
+    const heading = set === null ? null : set.headingByKey(entry.worldDefaultHeading);
+    if (heading === null) {
+      throw new RangeError(settings.UnknownCampaignHeadingMessage);
+    }
+    if (variantKey === null && heading.variants.length > settings.ZeroValue) {
+      throw new RangeError(settings.VariantRequiredMessage);
+    }
+    return this.updateGlossaryEntry(campaignId, entryId, { definition: heading.textFor(variantKey) });
+  }
+
+  /**
+   * @param {string} campaignId
    * @returns {Array<object>}
    * @throws {RangeError}
    */
@@ -8568,12 +8649,17 @@ export class SqliteStore {
 
   /**
    * @param {Record<string, unknown>} payload
-   * @returns {{campaign: object, characters: Array<object>, glossaryCount: number, hookCount: number, encounterNpcCount: number, openingTurnCount: number, hasOpeningTurn: boolean}}
+   * @returns {{campaign: object, characters: Array<object>, glossaryCount: number, hookCount: number, encounterNpcCount: number, openingTurnCount: number, hasOpeningTurn: boolean, skippedWorldDefaultHeadings: string[]}}
    * @throws {Error}
    */
   createCampaignFromWizard(payload) {
     const settings = SqliteStore.Settings;
     this.#assertPlainObject(payload, 'Wizard payload', settings.WizardAllowedKeys);
+    const worldDefault = this.#worldDefaults.requireSetKey(payload.worldDefault ?? null);
+    const worldDefaultVariants = this.#worldDefaults.requireVariants(
+      worldDefault,
+      payload[settings.WorldDefaultVariantsKey],
+    );
 
     const seenSlugs = new Set();
     let playerDraft = null;
@@ -8765,7 +8851,7 @@ export class SqliteStore {
     }
 
     return this.#runTransaction(() => {
-      const createdCampaign = this.createCampaign(campaignDto);
+      const createdCampaign = this.createCampaign(campaignDto, { copyWorldDefaults: false });
       if (
         createdCampaign.sceneState.presentIds.length > 0 ||
         createdCampaign.sceneState.remoteIds.length > 0
@@ -8952,6 +9038,10 @@ export class SqliteStore {
         }
       }
 
+      const skippedWorldDefaultHeadings = worldDefault === null
+        ? []
+        : this.#copyWorldDefaultHeadings(campaignId, worldDefault, worldDefaultVariants).skippedWorldDefaultHeadings;
+
       for (const hookText of hookDrafts) {
         this.createCampaignHook(campaignId, { text: hookText });
       }
@@ -9135,6 +9225,7 @@ export class SqliteStore {
         encounterNpcCount: initialEncounterNpcs.length,
         openingTurnCount,
         hasOpeningTurn: openingTurnCount > 0,
+        skippedWorldDefaultHeadings,
       };
     });
   }
@@ -11690,6 +11781,19 @@ export class SqliteStore {
   }
 
   /**
+   * @param {unknown} options
+   * @param {ReadonlyArray<string>} allowedKeys
+   * @param {string} message
+   * @returns {void}
+   * @throws {TypeError}
+   */
+  #assertOptionKeys(options, allowedKeys, message) {
+    if (!CharacterCard.isPlainObject(options) || !Reflect.ownKeys(options).every((key) => allowedKeys.includes(key))) {
+      throw new TypeError(message);
+    }
+  }
+
+  /**
    * @param {string} campaignId
    * @param {string} term
    * @param {string | null} excludeEntryId
@@ -11697,15 +11801,55 @@ export class SqliteStore {
    * @throws {RangeError}
    */
   #assertGlossaryTermUnique(campaignId, term, excludeEntryId) {
-    const foldedTerm = term.toLowerCase();
-    const rows = this.#db.prepare(
-      'SELECT id, term FROM glossary_entries WHERE campaign_id = ?',
-    ).all(campaignId);
-    for (const row of rows) {
-      if (row.id !== excludeEntryId && row.term.toLowerCase() === foldedTerm) {
-        throw new RangeError(SqliteStore.Settings.SoloMessages.GlossaryDuplicateTerm);
-      }
+    if (this.#glossaryTermExists(campaignId, term, excludeEntryId)) {
+      throw new RangeError(SqliteStore.Settings.SoloMessages.GlossaryDuplicateTerm);
     }
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} term
+   * @param {string | null} excludeEntryId
+   * @returns {boolean}
+   */
+  #glossaryTermExists(campaignId, term, excludeEntryId) {
+    const foldedTerm = term.toLowerCase();
+    const rows = this.#db.prepare(SqliteStore.Settings.SelectGlossaryTermsSql).all(campaignId);
+    return rows.some((row) => row.id !== excludeEntryId && row.term.toLowerCase() === foldedTerm);
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} setKey
+   * @param {Readonly<Record<string, string>>} variants
+   * @returns {{copied: number, skippedWorldDefaultHeadings: string[]}}
+   * @throws {Error}
+   */
+  #copyWorldDefaultHeadings(campaignId, setKey, variants) {
+    const settings = SqliteStore.Settings;
+    const usedRows = this.#db.prepare(settings.SelectUsedWorldDefaultHeadingsSql).all(campaignId);
+    const usedHeadingKeys = new Set(usedRows.map((row) => row.world_default_heading));
+    const skippedWorldDefaultHeadings = [];
+    let copied = settings.ZeroValue;
+    for (const heading of this.#worldDefaults.setByKey(setKey).headings) {
+      if (usedHeadingKeys.has(heading.key)) {
+        continue;
+      }
+      const term = this.#worldDefaults.entryTerm(heading);
+      if (this.#glossaryTermExists(campaignId, term, null)) {
+        skippedWorldDefaultHeadings.push(heading.label);
+        continue;
+      }
+      this.createGlossaryEntry(campaignId, {
+        term,
+        definition: heading.textFor(variants[heading.key] ?? null),
+        category: LoreCategory.Lore,
+        alwaysActive: true,
+        worldDefaultHeading: heading.key,
+      });
+      copied += settings.StepOne;
+    }
+    return { copied, skippedWorldDefaultHeadings };
   }
 
   /**

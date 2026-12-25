@@ -13,6 +13,7 @@ import { CampaignGeneratorService } from '../src/generator/CampaignGeneratorServ
 import { ZetaPlotImporter } from '../src/import/ZetaPlotImporter.mjs';
 import { ZetaPlotReader } from '../src/import/ZetaPlotReader.mjs';
 import { ZetaPlotStructurer } from '../src/import/ZetaPlotStructurer.mjs';
+import { ScribeLogCore } from '../src/scribe/ScribeLogCore.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { BusyLevel } from '../src/store/enums/BusyLevel.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
@@ -28,6 +29,7 @@ const tempDirs = [];
 
 const Fixture = Object.freeze({
   MemoryDb: ':memory:',
+  WorldDefaultFantasyKey: 'fantasy',
   TempPrefix: 'worlds-stage5-engine-',
   Zero: 0,
   One: 1,
@@ -367,7 +369,58 @@ function createIdleEncounterRoll() {
   };
 }
 
+/**
+ * @param {SqliteStore} store
+ * @param {{complete: Function, stream: Function}} client
+ * @returns {TurnEngine}
+ * @throws {TypeError}
+ */
+function createEnsembleEngine(store, client) {
+  return new TurnEngine({
+    store,
+    client,
+    scribeService: {
+      loadState: () => ({
+        log: ScribeLogCore.create(),
+        state: { facts: [], subjects: [], threads: [], scenes: [], overrules: [] },
+      }),
+      updateMemory: async () => ({ updated: false }),
+      synthesizeSceneOperations: () => [],
+    },
+    pedantService: null,
+    modelCatalog: createCatalogStub(),
+  });
+}
+
 describe('Stage 5 Director & TurnEngine hooks and World Lorebook integration', () => {
+  it('an Ensemble turn hands the world defaults to the Director, the Narrator and the cast', async () => {
+    const { store, campaign } = setupCampaignStore(CampaignType.Ensemble);
+    try {
+      store.updateCampaign(campaign.id, { worldDefault: Fixture.WorldDefaultFantasyKey });
+      store.copyWorldDefaults(campaign.id);
+      const turnReplies = [
+        { text: Fixture.DirectorEnsembleHookReply },
+        { chunks: [Fixture.NarrationKeepOne] },
+        { chunks: [Fixture.MirraReply] },
+      ];
+      const { client, calls } = createScriptedClient([...turnReplies, ...turnReplies], store);
+      const engine = createEnsembleEngine(store, client);
+
+      await engine.runTurn({ campaignId: campaign.id, text: Fixture.TurnInputEnsemble });
+      await engine.regenerateLastTurn({ campaignId: campaign.id });
+
+      const [directorPrompt, narratorPrompt, castPrompt, , regeneratedNarratorPrompt] = calls.map(
+        (call) => call.payload.messages.map((message) => message.content).join(Fixture.LineSeparator),
+      );
+      const line = GlossaryMatcher.Settings.WorldDefaultsLine;
+      for (const prompt of [directorPrompt, narratorPrompt, castPrompt, regeneratedNarratorPrompt]) {
+        assert.equal(prompt.split(line).length, Fixture.Two);
+      }
+    } finally {
+      store.close();
+    }
+  });
+
   it('validates campaignHooks, packs hooks in Solo & Ensemble prompts, updates Solo rule 4, and parses hook tags', async () => {
     const { store, campaign, player, mirra } = setupCampaignStore(CampaignType.Ensemble);
     try {
@@ -527,20 +580,7 @@ describe('Stage 5 Director & TurnEngine hooks and World Lorebook integration', (
         store,
       );
 
-      const engine = new TurnEngine({
-        store,
-        client,
-        scribeService: {
-          loadState: () => ({
-            log: { read: {}, revision: Fixture.Zero },
-            state: { facts: [], subjects: [], threads: [], scenes: [], overrules: [] },
-          }),
-          updateMemory: async () => ({ updated: false }),
-          synthesizeSceneOperations: () => [],
-        },
-        pedantService: null,
-        modelCatalog: createCatalogStub(),
-      });
+      const engine = createEnsembleEngine(store, client);
 
       const emittedEvents = [];
       const turnResult = await engine.runTurn({

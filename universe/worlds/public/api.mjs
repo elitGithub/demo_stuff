@@ -38,6 +38,8 @@ export class WorldsApi {
     CategoryParam: 'category',
     LimitParam: 'limit',
     AfterParam: 'after',
+    MethodPost: 'POST',
+    ResetDefaultSegment: 'reset-default',
   });
 
   static Hooks = Object.freeze({
@@ -576,7 +578,7 @@ export class WorldsApi {
   }
 
   /**
-   * @param {Record<string, unknown> & {worldDefault?: string | null}} payload
+   * @param {Record<string, unknown> & {worldDefault?: string | null, worldDefaultVariants?: Record<string, string>}} payload
    * @param {{signal?: AbortSignal | null}} [options]
    * @returns {Promise<object>}
    * @throws {Error}
@@ -588,7 +590,7 @@ export class WorldsApi {
   /**
    * @param {Record<string, unknown>} payload
    * @param {{signal?: AbortSignal | null}} [options]
-   * @returns {Promise<{campaign: object, characters: Array<object>, glossaryCount: number, hookCount?: number, encounterNpcCount: number, openingTurnCount: number, hasOpeningTurn: boolean}>}
+   * @returns {Promise<{campaign: object, characters: Array<object>, glossaryCount: number, hookCount?: number, encounterNpcCount: number, openingTurnCount: number, hasOpeningTurn: boolean, skippedWorldDefaultHeadings: string[]}>}
    * @throws {Error}
    */
   async createCampaignFromWizard(payload, { signal = null } = {}) {
@@ -1644,6 +1646,36 @@ export class WorldsApi {
       'DELETE',
       `${this.#glossaryPath(campaignId)}/${encodeURIComponent(entryId)}`,
       { signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{copied: number, skippedWorldDefaultHeadings: string[]}>}
+   * @throws {Error}
+   */
+  async copyWorldDefaults(campaignId, { signal = null } = {}) {
+    const protocol = WorldsApi.Protocol;
+    return await this.#requestJson(
+      WorldsApi.Glossary.MethodPost,
+      `${protocol.Root}/${protocol.CampaignsSegment}/${encodeURIComponent(campaignId)}/${protocol.WorldDefaults}`,
+      { body: {}, signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} entryId
+   * @param {{variantKey?: string | null, signal?: AbortSignal | null}} [options]
+   * @returns {Promise<object>}
+   * @throws {Error}
+   */
+  async resetWorldDefaultEntry(campaignId, entryId, { variantKey = null, signal = null } = {}) {
+    return await this.#requestJson(
+      WorldsApi.Glossary.MethodPost,
+      `${this.#glossaryPath(campaignId)}/${encodeURIComponent(entryId)}/${WorldsApi.Glossary.ResetDefaultSegment}`,
+      { body: variantKey === null ? {} : { variantKey }, signal },
     );
   }
 

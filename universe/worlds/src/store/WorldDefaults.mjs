@@ -42,6 +42,11 @@ export class WorldDefaults {
     UnknownSetKeyMessage: 'Unknown world default set: ',
     HeadingKeyTypeMessage: 'worldDefaultHeading must be a string or null.',
     UnknownHeadingKeyMessage: 'Unknown world default heading: ',
+    VariantsWithoutSetMessage: 'worldDefaultVariants needs a worldDefault set.',
+    VariantsTypeMessage: 'worldDefaultVariants must be a plain object.',
+    HeadingWithoutVersionsMessage: 'World default set has no heading with versions: ',
+    VariantTypeMessage: 'worldDefaultVariants values must be strings: ',
+    UnknownVariantMessage: 'Unknown world default version: ',
   });
 
   #entryNamePrefix;
@@ -167,6 +172,40 @@ export class WorldDefaults {
       settings.HeadingKeyTypeMessage,
       settings.UnknownHeadingKeyMessage,
     );
+  }
+
+  /**
+   * @param {?string} setKey
+   * @param {unknown} variants
+   * @returns {Readonly<Record<string, string>>}
+   * @throws {TypeError | RangeError}
+   */
+  requireVariants(setKey, variants) {
+    const settings = WorldDefaults.Settings;
+    if (variants === undefined) {
+      return Object.freeze({});
+    }
+    if (setKey === null) {
+      throw new RangeError(settings.VariantsWithoutSetMessage);
+    }
+    if (!CampaignRule.isPlainObject(variants)) {
+      throw new TypeError(settings.VariantsTypeMessage);
+    }
+    const set = this.setByKey(setKey);
+    for (const headingKey of Reflect.ownKeys(variants)) {
+      const heading = set.headingByKey(headingKey);
+      if (heading === null || heading.variants.length === settings.EmptyLength) {
+        throw new TypeError(`${settings.HeadingWithoutVersionsMessage}${String(headingKey)}`);
+      }
+      const variantKey = variants[headingKey];
+      if (typeof variantKey !== settings.StringType) {
+        throw new TypeError(`${settings.VariantTypeMessage}${heading.key}`);
+      }
+      if (!heading.variants.some((variant) => variant.key === variantKey)) {
+        throw new RangeError(`${settings.UnknownVariantMessage}${variantKey}`);
+      }
+    }
+    return Object.freeze({ ...variants });
   }
 
   /**

@@ -4,8 +4,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, describe, it } from 'node:test';
+import { GlossaryMatcher } from '../src/engine/GlossaryMatcher.mjs';
+import { RequestBudget } from '../src/engine/RequestBudget.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { WorldDefaults } from '../src/store/WorldDefaults.mjs';
+import { CampaignType } from '../src/store/enums/CampaignType.mjs';
+import { LoreCategory } from '../src/store/enums/LoreCategory.mjs';
+import { TurnRole } from '../src/store/enums/TurnRole.mjs';
 
 const Suite = Object.freeze({
   ShippedFile: new URL('../src/store/world-defaults.json', import.meta.url),
@@ -62,6 +67,40 @@ const Suite = Object.freeze({
   `,
   ReadUserVersionSql: 'PRAGMA user_version',
   UpgradedVersion: 28,
+  FantasyHeadingKeys: Object.freeze(['world', 'money', 'day', 'order', 'word', 'mending', 'strangers', 'eyes', 'magic']),
+  EntryTermStart: 'World default: ',
+  SkippedKey: 'skippedWorldDefaultHeadings',
+  UnknownOption: Object.freeze({ copyDefaults: false }),
+  OrderKey: 'order',
+  OwnOrderTerm: 'world default: order',
+  OwnOrderDefinition: 'The guild keeps the peace.',
+  SkippedLabels: Object.freeze(['Order']),
+  OneEntry: 1,
+  FantasyEntryCount: 9,
+  PayloadGlossaryCount: 2,
+  PlayerSlug: 'mira',
+  PlayerName: 'Mira',
+  WizardCampaignTypes: Object.freeze([CampaignType.Solo, CampaignType.Ensemble]),
+  FailedTitle: 'Broken Road',
+  BlankOpening: '   ',
+  RemainingEntryCount: 8,
+  UnknownId: 'missing-id',
+  EditedTerm: 'Harbour Coin',
+  EditedSecretNotes: 'The mint skims every tenth coin.',
+  FantasyMoneyText: 'Coins of copper, silver and gold, with haggling, and credit between neighbours.',
+  UnknownResetOption: Object.freeze({ variant: 'with' }),
+  StandardSeedId: 'gmf-world-standard',
+  GuildSeedId: 'gmf-adventurer-merchant-guilds',
+  WorldEntryTerm: 'World default: World',
+  MagicEntryTerm: 'World default: Magic',
+  EntryTitleWords: 'World default',
+  LabelSeparator: ': ',
+  LinePartCount: 2,
+  ReplyReserve: 100,
+  CharsPerToken: 1,
+  TinyContextLength: 150,
+  NumberHeading: 4,
+  Selections: Object.freeze(['selectForDirector', 'selectForNarrator', 'selectForCharacter']),
 });
 
 const tempDirs = [];
@@ -87,6 +126,54 @@ function writeChangedCopy(change) {
   const filePath = path.join(makeTempDir(), Suite.FileName);
   fs.writeFileSync(filePath, JSON.stringify(content), Suite.Encoding);
   return filePath;
+}
+
+/**
+ * @param {string} seedId
+ * @returns {{term: string, aliases: string[], category: string, definition: string, alwaysActive: boolean}}
+ * @throws {Error}
+ */
+function seedLorePayload(seedId) {
+  const seed = JSON.parse(fs.readFileSync(Suite.SeedFile, Suite.Encoding))
+    .flatMap((template) => template.entries)
+    .find((entry) => entry.id === seedId);
+  return {
+    term: seed.term,
+    aliases: seed.aliases,
+    category: seed.category,
+    definition: seed.definition,
+    alwaysActive: seed.alwaysActive,
+  };
+}
+
+/**
+ * @returns {{term: string, aliases: string[], category: string, definition: string, alwaysActive: boolean, worldDefaultHeading: string}}
+ * @throws {Error}
+ */
+function seedCoinagePayload() {
+  return { ...seedLorePayload(Suite.SeedEntryId), worldDefaultHeading: Suite.MoneyKey };
+}
+
+/**
+ * @param {{campaignType: string, title: string, glossary: Array<object>}} fields
+ * @returns {Record<string, unknown>}
+ */
+function wizardPayload({ campaignType, title, glossary }) {
+  return {
+    campaignType,
+    title,
+    player: { slug: Suite.PlayerSlug, name: Suite.PlayerName },
+    glossary,
+  };
+}
+
+/**
+ * @param {Array<{worldDefaultHeading: ?string}>} entries
+ * @param {string} headingKey
+ * @returns {Array<object>}
+ */
+function standingFor(entries, headingKey) {
+  return entries.filter((entry) => entry.worldDefaultHeading === headingKey);
 }
 
 after(() => {
@@ -173,6 +260,54 @@ describe('WorldDefaults', () => {
   });
 });
 
+describe('World default entries in the glossary matcher', () => {
+  it('heading entries lead under their line for all three selections', () => {
+    const store = new SqliteStore(Suite.MemoryDb);
+    try {
+      const campaign = store.createCampaign({ title: Suite.CampaignTitle });
+      const worldStandard = store.createGlossaryEntry(campaign.id, seedLorePayload(Suite.StandardSeedId));
+      store.createGlossaryEntry(campaign.id, seedLorePayload(Suite.GuildSeedId));
+      store.updateCampaign(campaign.id, { worldDefault: Suite.FantasySetKey });
+      store.copyWorldDefaults(campaign.id);
+      const entries = store.listAllGlossaryEntries(campaign.id);
+      const plainEntries = entries.filter((entry) => entry.worldDefaultHeading === null);
+      const budget = RequestBudget.create({
+        contextLength: null,
+        replyReserve: Suite.ReplyReserve,
+        charsPerToken: Suite.CharsPerToken,
+      });
+      const tinyBudget = RequestBudget.create({
+        contextLength: Suite.TinyContextLength,
+        replyReserve: Suite.ReplyReserve,
+        charsPerToken: Suite.CharsPerToken,
+      });
+      const line = GlossaryMatcher.Settings.WorldDefaultsLine;
+
+      for (const selectionName of Suite.Selections) {
+        const { text } = GlossaryMatcher[selectionName]({ entries, budget });
+        assert.equal(text.split(line).length, Suite.LinePartCount);
+        assert.ok(text.indexOf(line) < text.indexOf(Suite.WorldEntryTerm));
+        assert.ok(text.indexOf(Suite.MagicEntryTerm) < text.indexOf(worldStandard.term));
+        assert.equal(GlossaryMatcher[selectionName]({ entries: plainEntries, budget }).text.includes(line), false);
+        const tiny = GlossaryMatcher[selectionName]({ entries, budget: tinyBudget });
+        assert.equal(tiny.text, Suite.EmptyText);
+        assert.equal(tiny.alwaysIds.length, Suite.NoEntries);
+      }
+
+      const wrongEntry = { ...entries[Suite.FirstIndex], worldDefaultHeading: Suite.NumberHeading };
+      assert.throws(() => GlossaryMatcher.selectForNarrator({ entries: [wrongEntry], budget }), TypeError);
+      assert.ok(line.includes(`"${Suite.EntryTitleWords}"`));
+      const defaults = new WorldDefaults();
+      assert.ok(
+        defaults.entryTerm(defaults.headingByKey(Suite.MoneyKey))
+          .startsWith(`${Suite.EntryTitleWords}${Suite.LabelSeparator}`),
+      );
+    } finally {
+      store.close();
+    }
+  });
+});
+
 describe('World default stored fields', () => {
   it('stores, patches and clears a campaign\'s world default without copying anything', () => {
     const store = new SqliteStore(Suite.MemoryDb);
@@ -198,20 +333,10 @@ describe('World default stored fields', () => {
   });
 
   it('keeps the heading on a seed lore entry through create, update, list and get', () => {
-    const seed = JSON.parse(fs.readFileSync(Suite.SeedFile, Suite.Encoding))
-      .flatMap((template) => template.entries)
-      .find((entry) => entry.id === Suite.SeedEntryId);
     const store = new SqliteStore(Suite.MemoryDb);
     try {
       const campaign = store.createCampaign({ title: Suite.CampaignTitle });
-      const entry = store.createGlossaryEntry(campaign.id, {
-        term: seed.term,
-        aliases: seed.aliases,
-        category: seed.category,
-        definition: seed.definition,
-        alwaysActive: seed.alwaysActive,
-        worldDefaultHeading: Suite.MoneyKey,
-      });
+      const entry = store.createGlossaryEntry(campaign.id, seedCoinagePayload());
       assert.equal(entry.worldDefaultHeading, Suite.MoneyKey);
       const edited = store.updateGlossaryEntry(campaign.id, entry.id, { definition: Suite.EditedDefinition });
       assert.equal(edited.worldDefaultHeading, Suite.MoneyKey);
@@ -232,6 +357,169 @@ describe('World default stored fields', () => {
         }),
         RangeError,
       );
+    } finally {
+      store.close();
+    }
+  });
+
+  it('copies every heading at plain creation in the chosen version', () => {
+    const store = new SqliteStore(Suite.MemoryDb);
+    try {
+      const campaign = store.createCampaign({
+        title: Suite.CampaignTitle,
+        worldDefault: Suite.FantasySetKey,
+        worldDefaultVariants: { [Suite.MagicKey]: Suite.WithoutVariantKey },
+      });
+      const entries = store.listAllGlossaryEntries(campaign.id);
+      assert.deepEqual(entries.map((entry) => entry.worldDefaultHeading), Suite.FantasyHeadingKeys);
+      assert.ok(entries.every((entry) => (
+        entry.alwaysActive &&
+        entry.category === LoreCategory.Lore &&
+        entry.term.startsWith(Suite.EntryTermStart)
+      )));
+      assert.equal(entries.at(Suite.LastIndex).definition, Suite.WithoutText);
+      assert.equal(Object.hasOwn(campaign, Suite.SkippedKey), false);
+      assert.throws(
+        () => store.createCampaign({
+          title: Suite.CampaignTitle,
+          worldDefault: Suite.ModernSetKey,
+          worldDefaultVariants: { [Suite.MagicKey]: Suite.WithVariantKey },
+        }),
+        TypeError,
+      );
+      assert.throws(() => store.createCampaign({ title: Suite.CampaignTitle, worldDefaultVariants: {} }), RangeError);
+      assert.throws(
+        () => store.createCampaign({
+          title: Suite.CampaignTitle,
+          worldDefault: Suite.FantasySetKey,
+          worldDefaultVariants: { [Suite.MagicKey]: Suite.UnknownVariantKey },
+        }),
+        RangeError,
+      );
+      assert.throws(() => store.createCampaign({ title: Suite.CampaignTitle }, Suite.UnknownOption), TypeError);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('a wizard campaign keeps its own heading entry and reports a name clash', () => {
+    const ownEntry = { term: Suite.OwnOrderTerm, definition: Suite.OwnOrderDefinition };
+    for (const campaignType of Suite.WizardCampaignTypes) {
+      const store = new SqliteStore(Suite.MemoryDb);
+      try {
+        const result = store.createCampaignFromWizard({
+          ...wizardPayload({
+            campaignType,
+            title: Suite.CampaignTitle,
+            glossary: [seedCoinagePayload(), ownEntry],
+          }),
+          worldDefault: Suite.FantasySetKey,
+        });
+        const entries = store.listAllGlossaryEntries(result.campaign.id);
+        assert.deepEqual(result.skippedWorldDefaultHeadings, Suite.SkippedLabels);
+        assert.equal(standingFor(entries, Suite.MoneyKey).length, Suite.OneEntry);
+        assert.equal(standingFor(entries, Suite.OrderKey).length, Suite.NoEntries);
+        assert.equal(entries.length, Suite.FantasyEntryCount);
+        assert.equal(result.glossaryCount, Suite.PayloadGlossaryCount);
+        const [magic] = standingFor(entries, Suite.MagicKey);
+        assert.ok(magic.definition.startsWith(Suite.WithTextStart));
+
+        const noSet = store.createCampaignFromWizard(
+          wizardPayload({ campaignType, title: Suite.RenamedTitle, glossary: [ownEntry] }),
+        );
+        assert.equal(noSet.skippedWorldDefaultHeadings.length, Suite.NoEntries);
+        assert.ok(store.listAllGlossaryEntries(noSet.campaign.id).every((entry) => entry.worldDefaultHeading === null));
+      } finally {
+        store.close();
+      }
+    }
+  });
+
+  it('a wizard payload that fails after the lore loop leaves nothing behind', () => {
+    const store = new SqliteStore(Suite.MemoryDb);
+    try {
+      assert.throws(
+        () => store.createCampaignFromWizard({
+          ...wizardPayload({
+            campaignType: CampaignType.Solo,
+            title: Suite.FailedTitle,
+            glossary: [seedCoinagePayload()],
+          }),
+          worldDefault: Suite.FantasySetKey,
+          openingTurns: [{ role: TurnRole.Assistant, text: Suite.BlankOpening }],
+        }),
+        RangeError,
+      );
+      assert.equal(store.listCampaigns().items.some((campaign) => campaign.title === Suite.FailedTitle), false);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('copy brings back only a deleted heading and never overwrites', () => {
+    const store = new SqliteStore(Suite.MemoryDb);
+    try {
+      const campaign = store.createCampaign({ title: Suite.CampaignTitle, worldDefault: Suite.FantasySetKey });
+      const copiedEntries = store.listAllGlossaryEntries(campaign.id);
+      const [money] = standingFor(copiedEntries, Suite.MoneyKey);
+      const [order] = standingFor(copiedEntries, Suite.OrderKey);
+      store.updateGlossaryEntry(campaign.id, money.id, { definition: Suite.EditedDefinition });
+      store.deleteGlossaryEntry(campaign.id, order.id);
+      store.updateCampaign(campaign.id, { title: Suite.RenamedTitle, worldDefault: Suite.FantasySetKey });
+      assert.equal(store.listAllGlossaryEntries(campaign.id).length, Suite.RemainingEntryCount);
+
+      assert.deepEqual(store.copyWorldDefaults(campaign.id), {
+        copied: Suite.OneEntry,
+        skippedWorldDefaultHeadings: [],
+      });
+      assert.equal(store.getGlossaryEntry(campaign.id, money.id).definition, Suite.EditedDefinition);
+      assert.equal(store.copyWorldDefaults(campaign.id).copied, Suite.NoEntries);
+
+      const noSet = store.createCampaign({ title: Suite.CampaignTitle });
+      assert.throws(() => store.copyWorldDefaults(noSet.id), RangeError);
+      assert.equal(store.copyWorldDefaults(Suite.UnknownId), null);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('reset replaces Content only and swaps Magic', () => {
+    const store = new SqliteStore(Suite.MemoryDb);
+    try {
+      const campaign = store.createCampaign({ title: Suite.CampaignTitle, worldDefault: Suite.FantasySetKey });
+      const entries = store.listAllGlossaryEntries(campaign.id);
+      const [money] = standingFor(entries, Suite.MoneyKey);
+      const [magic] = standingFor(entries, Suite.MagicKey);
+      store.updateGlossaryEntry(campaign.id, money.id, {
+        term: Suite.EditedTerm,
+        secretNotes: Suite.EditedSecretNotes,
+        definition: Suite.EditedDefinition,
+      });
+
+      const reset = store.resetWorldDefaultEntry(campaign.id, money.id);
+      assert.equal(reset.definition, Suite.FantasyMoneyText);
+      assert.equal(reset.term, Suite.EditedTerm);
+      assert.equal(reset.secretNotes, Suite.EditedSecretNotes);
+      assert.equal(reset.worldDefaultHeading, Suite.MoneyKey);
+      const without = { variantKey: Suite.WithoutVariantKey };
+      assert.equal(store.resetWorldDefaultEntry(campaign.id, magic.id, without).definition, Suite.WithoutText);
+      assert.throws(() => store.resetWorldDefaultEntry(campaign.id, magic.id), RangeError);
+      assert.throws(
+        () => store.resetWorldDefaultEntry(campaign.id, money.id, { variantKey: Suite.WithVariantKey }),
+        RangeError,
+      );
+      const own = store.createGlossaryEntry(campaign.id, {
+        term: Suite.OtherTerm,
+        definition: Suite.EditedDefinition,
+      });
+      assert.throws(() => store.resetWorldDefaultEntry(campaign.id, own.id), RangeError);
+      assert.throws(
+        () => store.resetWorldDefaultEntry(campaign.id, money.id, Suite.UnknownResetOption),
+        TypeError,
+      );
+      assert.equal(store.resetWorldDefaultEntry(campaign.id, Suite.UnknownId), null);
+      store.updateCampaign(campaign.id, { worldDefault: Suite.ModernSetKey });
+      assert.throws(() => store.resetWorldDefaultEntry(campaign.id, magic.id, without), RangeError);
     } finally {
       store.close();
     }

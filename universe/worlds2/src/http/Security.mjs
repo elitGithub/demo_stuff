@@ -20,6 +20,27 @@ export const Security = Object.freeze({
     'Content-Security-Policy': "default-src 'self'; img-src 'self' blob: data:; frame-ancestors 'none'; form-action 'none'",
   }),
 
+  JsonHeaders: Object.freeze({ 'Content-Type': 'application/json; charset=utf-8' }),
+
+  /**
+   * @param {import('node:http').ServerResponse} response
+   * @param {number} statusCode
+   * @param {unknown} payload
+   * @param {Record<string, string>} [extraHeaders]
+   * @returns {void}
+   */
+  sendJson(response, statusCode, payload, extraHeaders = {}) {
+    if (response.headersSent || response.writableEnded || response.destroyed) {
+      return;
+    }
+    response.writeHead(statusCode, {
+      ...Security.SecurityHeaders,
+      ...Security.JsonHeaders,
+      ...extraHeaders,
+    });
+    response.end(JSON.stringify(payload));
+  },
+
   /**
    * @returns {string}
    */
@@ -255,6 +276,7 @@ export const Security = Object.freeze({
    * @param {string} publicDir
    * @param {string} urlPathname
    * @returns {Readonly<{filePath: string, contentType: string}> | null}
+   * @throws {Error}
    */
   resolveStaticFile(publicDir, urlPathname) {
     if (typeof publicDir !== 'string' || publicDir.trim().length === 0) {

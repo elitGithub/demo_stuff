@@ -59,7 +59,9 @@ import { ModelCatalog } from '../openrouter/ModelCatalog.mjs';
 import { ReplyLogAction } from '../openrouter/ReplyLogAction.mjs';
 import { SyncPushReason } from '../sync/SyncPushReason.mjs';
 import { SyncStatus } from '../sync/SyncStatus.mjs';
+import { ErrorAnswer } from './ErrorAnswer.mjs';
 import { RateLimiter } from './RateLimiter.mjs';
+import { SecretRedactor } from './SecretRedactor.mjs';
 import { Security } from './Security.mjs';
 import { SseStream } from './SseStream.mjs';
 
@@ -582,7 +584,6 @@ export class Router {
   static #Logging = Object.freeze({
     Scope: Object.freeze({
       SyncManual: 'sync.manual',
-      HttpError: 'http.error',
       SseError: 'sse.error',
     }),
     Status: Object.freeze({
@@ -597,13 +598,9 @@ export class Router {
     }),
     StatusCodeOk: 200,
     StatusCodeConflict: 409,
-    StatusCodePayloadTooLarge: 413,
-    StatusCodeServerError: 500,
     EmptyText: '',
     LocalOnlyMessage: 'Cloud sync is not configured.',
     ConflictMessage: 'The other PC saved newer changes.',
-    ConnectionCloseHeaders: Object.freeze({ Connection: 'close' }),
-    EmptyHeaders: Object.freeze({}),
     TypeNames: Object.freeze({
       String: 'string',
       Object: 'object',
@@ -1195,6 +1192,8 @@ export class Router {
   #modelCatalog;
   #modelAvailability;
   #serverLog;
+  #secretRedactor;
+  #errorAnswer;
   #exclusiveCampaignOps = new Set();
   #ruleDefaults = new RuleDefaults();
   #worldDefaults = new WorldDefaults();
@@ -1494,6 +1493,8 @@ export class Router {
     this.#modelCatalog = modelCatalog;
     this.#modelAvailability = modelAvailability;
     this.#serverLog = serverLog;
+    this.#secretRedactor = new SecretRedactor({ config });
+    this.#errorAnswer = new ErrorAnswer({ serverLog, redactor: this.#secretRedactor });
   }
 
   /**
@@ -1528,7 +1529,7 @@ export class Router {
     let syncErrorLogged = false;
     try {
       if (!Security.isValidLoopbackHost(request.headers?.host, this.#port)) {
-        this.#sendJson(response, 403, { error: 'Forbidden: invalid Host header.' });
+        Security.sendJson(response, 403, { error: 'Forbidden: invalid Host header.' });
         return;
       }
 
@@ -1540,7 +1541,7 @@ export class Router {
         rawUrl.includes('\\') ||
         /[\r\n\0]/.test(rawUrl)
       ) {
-        this.#sendJson(response, 400, { error: 'Bad request URL.' });
+        Security.sendJson(response, 400, { error: 'Bad request URL.' });
         return;
       }
 
@@ -1548,7 +1549,7 @@ export class Router {
       try {
         parsedUrl = new URL(rawUrl, `http://127.0.0.1:${this.#port}`);
       } catch {
-        this.#sendJson(response, 400, { error: 'Malformed request URL.' });
+        Security.sendJson(response, 400, { error: 'Malformed request URL.' });
         return;
       }
 
@@ -1556,7 +1557,7 @@ export class Router {
         ? request.method.toUpperCase()
         : Router.#Logging.EmptyText;
       if (!Router.#AllowedMethods.has(method)) {
-        this.#sendJson(response, 405, { error: 'Method not allowed.' });
+        Security.sendJson(response, 405, { error: 'Method not allowed.' });
         return;
       }
 
@@ -1564,7 +1565,7 @@ export class Router {
         const validOrigin = Security.isValidLoopbackOrigin(request.headers?.origin, this.#port);
         const validCsrf = Security.isValidCsrfToken(request.headers?.['x-worlds-csrf'], this.#csrfToken);
         if (!validOrigin || !validCsrf) {
-          this.#sendJson(response, 403, { error: 'Forbidden: invalid Origin or CSRF token.' });
+          Security.sendJson(response, 403, { error: 'Forbidden: invalid Origin or CSRF token.' });
           return;
         }
       }
@@ -1574,7 +1575,7 @@ export class Router {
 
       if (!isApiRoute) {
         if (method !== 'GET') {
-          this.#sendJson(response, 405, { error: 'Method not allowed.' });
+          Security.sendJson(response, 405, { error: 'Method not allowed.' });
           return;
         }
         const indexResolved = Security.resolveStaticFile(this.#publicDir, '/index.html');
@@ -1612,7 +1613,7 @@ export class Router {
           staticResolved === null ||
           (indexResolved !== null && staticResolved.filePath === indexResolved.filePath)
         ) {
-          this.#sendJson(response, 404, { error: 'Not found.' });
+          Security.sendJson(response, 404, { error: 'Not found.' });
           return;
         }
         const fileBuffer = fs.readFileSync(staticResolved.filePath);
@@ -1631,11 +1632,11 @@ export class Router {
         try {
           decodedSegment = decodeURIComponent(rawSegment);
         } catch {
-          this.#sendJson(response, 400, { error: 'Malformed URL path encoding.' });
+          Security.sendJson(response, 400, { error: 'Malformed URL path encoding.' });
           return;
         }
         if (decodedSegment.includes('\0')) {
-          this.#sendJson(response, 400, { error: 'Invalid URL path segment.' });
+          Security.sendJson(response, 400, { error: 'Invalid URL path segment.' });
           return;
         }
         segments.push(decodedSegment);
@@ -1711,7 +1712,7 @@ export class Router {
         const limitBucket = isLlmRoute ? RateLimiter.Bucket.Llm : RateLimiter.Bucket.Api;
         const limitResult = this.#rateLimiter.consume(limitBucket, clientKey);
         if (!limitResult.allowed) {
-          this.#sendJson(
+          Security.sendJson(
             response,
             429,
             { error: 'Rate limit exceeded. Try again shortly.' },
@@ -1725,7 +1726,7 @@ export class Router {
 
       if (segments.length === 2 && segments[1] === 'health') {
         if (method !== 'GET') {
-          this.#sendJson(response, 405, { error: 'Method not allowed.' });
+          Security.sendJson(response, 405, { error: 'Method not allowed.' });
           return;
         }
         const todayUtc = new Date().toISOString().slice(0, 10);
@@ -1739,7 +1740,7 @@ export class Router {
                   mode: this.#config.r2 ? Router.#Logging.ModeConfigured : Router.#Logging.Status.LocalOnly,
                   status: Router.#Logging.Status.LocalOnly,
                 };
-        this.#sendJson(response, 200, {
+        Security.sendJson(response, 200, {
           status: 'ok',
           sync,
           dailySpend: this.#store.getDailySpend(todayUtc),
@@ -1751,7 +1752,7 @@ export class Router {
         if (method === 'GET') {
           const settings = this.#store.getSettings();
           const resolved = WorldsConfig.resolveApiKey(this.#config);
-          this.#sendJson(response, 200, {
+          Security.sendJson(response, 200, {
             ...settings,
             apiKey: {
               configured: resolved.key !== null,
@@ -1872,7 +1873,7 @@ export class Router {
             });
 
             const resolved = WorldsConfig.resolveApiKey(this.#config);
-            this.#sendJson(response, 200, {
+            Security.sendJson(response, 200, {
               ...updatedSettings,
               apiKey: {
                 configured: resolved.key !== null,
@@ -1883,7 +1884,7 @@ export class Router {
           });
           return;
         }
-        this.#sendJson(response, 405, { error: 'Method not allowed.' });
+        Security.sendJson(response, 405, { error: 'Method not allowed.' });
         return;
       }
 
@@ -1896,7 +1897,7 @@ export class Router {
           this.#sendMethodNotAllowed(response);
           return;
         }
-        this.#sendJson(response, Router.#Solo.Status.Ok, {
+        Security.sendJson(response, Router.#Solo.Status.Ok, {
           groups: RuleGroups.group(this.#ruleDefaults.list()),
           sceneStyles: this.#store.getSettings().sceneStyles,
           timeRollOdds: this.#ruleDefaults.timeRollOdds(),
@@ -1913,7 +1914,7 @@ export class Router {
           this.#sendMethodNotAllowed(response);
           return;
         }
-        this.#sendJson(response, Router.#Solo.Status.Ok, {
+        Security.sendJson(response, Router.#Solo.Status.Ok, {
           sets: this.#worldDefaults.list(),
         });
         return;
@@ -1921,32 +1922,32 @@ export class Router {
 
       if (segments.length === 2 && segments[1] === 'models') {
         if (method !== 'GET') {
-          this.#sendJson(response, 405, { error: 'Method not allowed.' });
+          Security.sendJson(response, 405, { error: 'Method not allowed.' });
           return;
         }
         const catalogResult = await this.#runWithAbortController(request, response, async (signal) => {
           return await this.#modelCatalog.listModels({ refresh: false, signal });
         });
-        this.#sendJson(response, 200, catalogResult);
+        Security.sendJson(response, 200, catalogResult);
         return;
       }
 
       if (segments.length === 3 && segments[1] === 'models' && segments[2] === 'refresh') {
         if (method !== 'POST') {
-          this.#sendJson(response, 405, { error: 'Method not allowed.' });
+          Security.sendJson(response, 405, { error: 'Method not allowed.' });
           return;
         }
         await Security.readJsonBody(request, { allowEmpty: true });
         const refreshResult = await this.#runWithAbortController(request, response, async (signal) => {
           return await this.#modelCatalog.listModels({ refresh: true, signal });
         });
-        this.#sendJson(response, 200, refreshResult);
+        Security.sendJson(response, 200, refreshResult);
         return;
       }
 
       if (segments.length === 3 && segments[1] === 'sync' && segments[2] === 'save') {
         if (method !== 'POST') {
-          this.#sendJson(response, 405, { error: 'Method not allowed.' });
+          Security.sendJson(response, 405, { error: 'Method not allowed.' });
           return;
         }
         await Security.readJsonBody(request, { allowEmpty: true });
@@ -1955,7 +1956,7 @@ export class Router {
             status: Router.#Logging.Status.LocalOnly,
             saved: false,
           });
-          this.#sendJson(response, Router.#Logging.StatusCodeOk, {
+          Security.sendJson(response, Router.#Logging.StatusCodeOk, {
             status: Router.#Logging.Status.LocalOnly,
             saved: false,
             message: Router.#Logging.LocalOnlyMessage,
@@ -1995,7 +1996,7 @@ export class Router {
             head: syncResult.head ?? null,
             message: syncResult.message ?? null,
           });
-          this.#sendJson(response, Router.#Logging.StatusCodeConflict, {
+          Security.sendJson(response, Router.#Logging.StatusCodeConflict, {
             status: Router.#Logging.Status.Conflict,
             saved: false,
             error: syncResult.message ?? Router.#Logging.ConflictMessage,
@@ -2012,7 +2013,7 @@ export class Router {
           saved: savedFlag,
           head: syncResult?.head ?? null,
         });
-        this.#sendJson(response, Router.#Logging.StatusCodeOk, {
+        Security.sendJson(response, Router.#Logging.StatusCodeOk, {
           saved: savedFlag,
           ...syncResult,
         });
@@ -2161,7 +2162,7 @@ export class Router {
             defaultValue: 25,
           });
           const after = this.#parseCursorParam(searchParams);
-          this.#sendJson(response, 200, this.#store.listCampaigns({ limit, after }));
+          Security.sendJson(response, 200, this.#store.listCampaigns({ limit, after }));
           return;
         }
         if (method === Router.#Solo.Method.Post) {
@@ -2179,7 +2180,7 @@ export class Router {
               ? await this.#validateAndCheckSlotModels(body.models, { signal })
               : null;
             const created = this.#store.createCampaign(body);
-            this.#sendJson(
+            Security.sendJson(
               response,
               Router.#Solo.Status.Created,
               warnings !== null ? { ...created, warnings } : created,
@@ -2187,7 +2188,7 @@ export class Router {
           });
           return;
         }
-        this.#sendJson(response, 405, { error: 'Method not allowed.' });
+        Security.sendJson(response, 405, { error: 'Method not allowed.' });
         return;
       }
 
@@ -2341,7 +2342,7 @@ export class Router {
           if (warnings !== null) {
             payload.warnings = warnings;
           }
-          this.#sendJson(response, Router.#Solo.Status.Created, payload);
+          Security.sendJson(response, Router.#Solo.Status.Created, payload);
         });
         return;
       }
@@ -2485,7 +2486,7 @@ export class Router {
                   Router.#Solo.Messages.campaignNotFound(campaignId),
                 );
               }
-              this.#sendJson(
+              Security.sendJson(
                 response,
                 Router.#Solo.Status.Ok,
                 warnings !== null ? { ...updated, warnings } : updated,
@@ -2526,10 +2527,10 @@ export class Router {
             if (!deleted) {
               throw this.#createHttpError(Router.#Bookkeeping.StatusNotFound, `Campaign not found: ${campaignId}`);
             }
-            this.#sendJson(response, Router.#Bookkeeping.StatusOk, { deleted: true });
+            Security.sendJson(response, Router.#Bookkeeping.StatusOk, { deleted: true });
             return;
           }
-          this.#sendJson(response, 405, { error: 'Method not allowed.' });
+          Security.sendJson(response, 405, { error: 'Method not allowed.' });
           return;
         }
 
@@ -2567,7 +2568,7 @@ export class Router {
                 `q must be at most ${SqliteStore.Settings.MaxCharacterQueryLength} characters without control characters.`,
               );
             }
-            this.#sendJson(
+            Security.sendJson(
               response,
               200,
               this.#store.listCharacters(campaignId, { includeArchived, limit, after, query: rawQuery }),
@@ -2638,10 +2639,10 @@ export class Router {
               });
             });
 
-            this.#sendJson(response, 201, { ...created, warnings: createWarnings });
+            Security.sendJson(response, 201, { ...created, warnings: createWarnings });
             return;
           }
-          this.#sendJson(response, 405, { error: 'Method not allowed.' });
+          Security.sendJson(response, 405, { error: 'Method not allowed.' });
           return;
         }
 
@@ -2657,7 +2658,7 @@ export class Router {
             const limit = this.#parseIntParam(searchParams.get('limit'), Router.#Entry.LimitRule);
             const after = this.#parseCursorParam(searchParams);
             const state = searchParams.has('state') ? searchParams.get('state') : EntryState.Current;
-            this.#sendJson(
+            Security.sendJson(
               response,
               200,
               this.#requireFound(this.#store.listCardEntries(campaignId, characterId, { state, limit, after })),
@@ -2669,14 +2670,14 @@ export class Router {
             const body = await Security.readJsonBody(request);
             this.#assertAllowedKeys(body, Router.#Entry.CreateKeys, Router.#Entry.Label);
             this.#requireIdleCampaign(campaignId);
-            this.#sendJson(
+            Security.sendJson(
               response,
               201,
               this.#requireFound(this.#store.createCardEntry(campaignId, characterId, body)),
             );
             return;
           }
-          this.#sendJson(response, 405, { error: 'Method not allowed.' });
+          Security.sendJson(response, 405, { error: 'Method not allowed.' });
           return;
         }
 
@@ -2688,14 +2689,14 @@ export class Router {
           segments[6].length > 0
         ) {
           if (method !== 'PATCH') {
-            this.#sendJson(response, 405, { error: 'Method not allowed.' });
+            Security.sendJson(response, 405, { error: 'Method not allowed.' });
             return;
           }
           this.#requireEntryScope(campaignId, segments[4], segments[6]);
           const body = await Security.readJsonBody(request);
           this.#assertAllowedKeys(body, Router.#Entry.EditKeys, Router.#Entry.Label);
           this.#requireIdleCampaign(campaignId);
-          this.#sendJson(
+          Security.sendJson(
             response,
             200,
             this.#requireFound(this.#store.editCardEntry(campaignId, segments[4], segments[6], body)),
@@ -2712,13 +2713,13 @@ export class Router {
           segments[7] === Router.#Entry.History
         ) {
           if (method !== 'GET') {
-            this.#sendJson(response, 405, { error: 'Method not allowed.' });
+            Security.sendJson(response, 405, { error: 'Method not allowed.' });
             return;
           }
           this.#requireEntryScope(campaignId, segments[4], segments[6]);
           const limit = this.#parseIntParam(searchParams.get('limit'), Router.#Entry.LimitRule);
           const after = this.#parseCursorParam(searchParams);
-          this.#sendJson(
+          Security.sendJson(
             response,
             200,
             this.#requireFound(this.#store.listCardEntryHistory(campaignId, segments[4], segments[6], { limit, after })),
@@ -2735,7 +2736,7 @@ export class Router {
           Router.#Entry.Decisions.has(segments[7])
         ) {
           if (method !== 'POST') {
-            this.#sendJson(response, 405, { error: 'Method not allowed.' });
+            Security.sendJson(response, 405, { error: 'Method not allowed.' });
             return;
           }
           this.#requireEntryScope(campaignId, segments[4], segments[6]);
@@ -2750,29 +2751,29 @@ export class Router {
           } else {
             entry = this.#store.keepCardEntry(campaignId, segments[4], segments[6]);
           }
-          this.#sendJson(response, 200, this.#requireFound(entry));
+          Security.sendJson(response, 200, this.#requireFound(entry));
           return;
         }
 
         if (segments.length === 4 && segments[3] === Router.#Brain.Segment) {
           if (method !== 'GET') {
-            this.#sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
+            Security.sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
             return;
           }
           this.#requireEnsembleCampaign(campaignId);
-          this.#sendJson(response, Router.#Brain.Status.Ok, this.#brainRoundService.status(campaignId));
+          Security.sendJson(response, Router.#Brain.Status.Ok, this.#brainRoundService.status(campaignId));
           return;
         }
 
         if (segments.length === 5 && segments[3] === Router.#Brain.Segment && segments[4] === Router.#Brain.Characters) {
           if (method !== 'GET') {
-            this.#sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
+            Security.sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
             return;
           }
           this.#requireEnsembleCampaign(campaignId);
           const limit = this.#parseIntParam(searchParams.get(Router.#Entry.LimitRule.name), Router.#Entry.LimitRule);
           const after = this.#parseCursorParam(searchParams);
-          this.#sendJson(
+          Security.sendJson(
             response,
             Router.#Brain.Status.Ok,
             this.#store.listBrainCharacters(campaignId, { limit, after }),
@@ -2788,13 +2789,13 @@ export class Router {
           segments[6] === Router.#Brain.Summaries
         ) {
           if (method !== 'GET') {
-            this.#sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
+            Security.sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
             return;
           }
           this.#requireEnsembleCampaign(campaignId);
           const limit = this.#parseIntParam(searchParams.get(Router.#Entry.LimitRule.name), Router.#Entry.LimitRule);
           const after = this.#parseCursorParam(searchParams);
-          this.#sendJson(
+          Security.sendJson(
             response,
             Router.#Brain.Status.Ok,
             this.#requireFound(this.#store.listBrainSummaries(campaignId, segments[5], { limit, after })),
@@ -2804,13 +2805,13 @@ export class Router {
 
         if (segments.length === 5 && segments[3] === Router.#Brain.Segment && segments[4] === Router.#Brain.Proposals) {
           if (method !== 'GET') {
-            this.#sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
+            Security.sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
             return;
           }
           this.#requireEnsembleCampaign(campaignId);
           const limit = this.#parseIntParam(searchParams.get(Router.#Entry.LimitRule.name), Router.#Entry.LimitRule);
           const after = this.#parseCursorParam(searchParams);
-          this.#sendJson(
+          Security.sendJson(
             response,
             Router.#Brain.Status.Ok,
             this.#store.listPendingBrainProposals(campaignId, { limit, after }),
@@ -2825,7 +2826,7 @@ export class Router {
           segments[5] === Router.#Brain.AcceptAll
         ) {
           if (method !== 'POST') {
-            this.#sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
+            Security.sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
             return;
           }
           this.#requireEnsembleCampaign(campaignId);
@@ -2839,7 +2840,7 @@ export class Router {
             await this.#awaitCampaignBookkeeping(campaignId);
             return this.#store.acceptAllBrainProposals(campaignId, { proposalIds: body.proposalIds });
           });
-          this.#sendJson(response, Router.#Brain.Status.Ok, acceptedAll);
+          Security.sendJson(response, Router.#Brain.Status.Ok, acceptedAll);
           return;
         }
 
@@ -2851,7 +2852,7 @@ export class Router {
           segments[6] === Router.#Brain.Accept
         ) {
           if (method !== 'POST') {
-            this.#sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
+            Security.sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
             return;
           }
           this.#requireEnsembleCampaign(campaignId);
@@ -2879,7 +2880,7 @@ export class Router {
               },
             ));
           });
-          this.#sendJson(response, Router.#Brain.Status.Ok, accepted);
+          Security.sendJson(response, Router.#Brain.Status.Ok, accepted);
           return;
         }
 
@@ -2891,7 +2892,7 @@ export class Router {
           segments[6] === Router.#Brain.Drop
         ) {
           if (method !== 'POST') {
-            this.#sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
+            Security.sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
             return;
           }
           this.#requireEnsembleCampaign(campaignId);
@@ -2902,19 +2903,19 @@ export class Router {
             await this.#awaitCampaignBookkeeping(campaignId);
             return this.#requireFound(this.#store.dropBrainProposal(campaignId, segments[5]));
           });
-          this.#sendJson(response, Router.#Brain.Status.Ok, dropped);
+          Security.sendJson(response, Router.#Brain.Status.Ok, dropped);
           return;
         }
 
         if (segments.length === 5 && segments[3] === Router.#Brain.Segment && segments[4] === Router.#Brain.Review) {
           if (method !== 'GET') {
-            this.#sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
+            Security.sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
             return;
           }
           this.#requireEnsembleCampaign(campaignId);
           const limit = this.#parseIntParam(searchParams.get(Router.#Entry.LimitRule.name), Router.#Entry.LimitRule);
           const after = this.#parseCursorParam(searchParams);
-          this.#sendJson(
+          Security.sendJson(
             response,
             Router.#Brain.Status.Ok,
             this.#store.listEntriesNeedingReview(campaignId, { limit, after }),
@@ -2924,7 +2925,7 @@ export class Router {
 
         if (segments.length === 5 && segments[3] === Router.#Brain.Segment && segments[4] === Router.#Brain.Rounds) {
           if (method !== 'POST') {
-            this.#sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
+            Security.sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
             return;
           }
           this.#requireEnsembleCampaign(campaignId);
@@ -3000,7 +3001,7 @@ export class Router {
                 Router.#Avatar.Messages.characterNotFound(characterId),
               );
             }
-            this.#sendJson(response, Router.#Avatar.StatusOk, { character: updatedCharacter });
+            Security.sendJson(response, Router.#Avatar.StatusOk, { character: updatedCharacter });
             return;
           }
           if (method === Router.#Avatar.MethodDelete) {
@@ -3012,10 +3013,10 @@ export class Router {
                 Router.#Avatar.Messages.characterNotFound(characterId),
               );
             }
-            this.#sendJson(response, Router.#Avatar.StatusOk, { character: updatedCharacter });
+            Security.sendJson(response, Router.#Avatar.StatusOk, { character: updatedCharacter });
             return;
           }
-          this.#sendJson(response, Router.#Avatar.StatusMethodNotAllowed, {
+          Security.sendJson(response, Router.#Avatar.StatusMethodNotAllowed, {
             error: Router.#Avatar.Messages.MethodNotAllowed,
           });
           return;
@@ -3029,7 +3030,7 @@ export class Router {
           segments[Router.#Avatar.GenerateSegmentIndex] === Router.#Avatar.GenerateSegment
         ) {
           if (method !== Router.#Avatar.MethodPost) {
-            this.#sendJson(response, Router.#Avatar.StatusMethodNotAllowed, {
+            Security.sendJson(response, Router.#Avatar.StatusMethodNotAllowed, {
               error: Router.#Avatar.Messages.MethodNotAllowed,
             });
             return;
@@ -3048,7 +3049,7 @@ export class Router {
             campaignTitle: campaign.title,
             characterName: character.name,
           });
-          this.#sendJson(response, Router.#Avatar.StatusOk, generated);
+          Security.sendJson(response, Router.#Avatar.StatusOk, generated);
           return;
         }
 
@@ -3084,7 +3085,7 @@ export class Router {
               Router.#Avatar.Messages.characterNotFound(characterId),
             );
           }
-          this.#sendJson(response, Router.#Library.Status.Created, { characterTemplate });
+          Security.sendJson(response, Router.#Library.Status.Created, { characterTemplate });
           return;
         }
 
@@ -3110,7 +3111,7 @@ export class Router {
               Router.#Solo.Messages.campaignNotFound(campaignId),
             );
           }
-          this.#sendJson(response, Router.#Library.Status.Created, { template });
+          Security.sendJson(response, Router.#Library.Status.Created, { template });
           return;
         }
 
@@ -3122,7 +3123,7 @@ export class Router {
             if (character === null) {
               throw this.#createHttpError(404, `Character not found: ${characterId}`);
             }
-            this.#sendJson(response, 200, { ...character, bookHints: this.#bookHints(campaignId, character) });
+            Security.sendJson(response, 200, { ...character, bookHints: this.#bookHints(campaignId, character) });
             return;
           }
           if (method === 'PATCH') {
@@ -3257,7 +3258,7 @@ export class Router {
               });
             });
 
-            this.#sendJson(response, 200, { ...updated, warnings: updateWarnings });
+            Security.sendJson(response, 200, { ...updated, warnings: updateWarnings });
             return;
           }
           if (method === 'DELETE') {
@@ -3289,10 +3290,10 @@ export class Router {
             if (!deleted) {
               throw this.#createHttpError(404, `Character not found: ${characterId}`);
             }
-            this.#sendJson(response, 200, { deleted: true });
+            Security.sendJson(response, 200, { deleted: true });
             return;
           }
-          this.#sendJson(response, 405, { error: 'Method not allowed.' });
+          Security.sendJson(response, 405, { error: 'Method not allowed.' });
           return;
         }
 
@@ -3302,7 +3303,7 @@ export class Router {
           segments[Router.#SceneImages.ActionSegmentIndex] === Router.#SceneImages.DraftSegment
         ) {
           if (method !== Router.#Avatar.MethodPost) {
-            this.#sendJson(response, Router.#SceneImages.Status.MethodNotAllowed, {
+            Security.sendJson(response, Router.#SceneImages.Status.MethodNotAllowed, {
               error: Router.#SceneImages.Messages.MethodNotAllowed,
             });
             return;
@@ -3326,7 +3327,7 @@ export class Router {
                 });
               });
             });
-            this.#sendJson(response, Router.#SceneImages.Status.Ok, drafted);
+            Security.sendJson(response, Router.#SceneImages.Status.Ok, drafted);
           } catch (draftError) {
             if (this.#handleSceneImageRefusal(response, draftError, extraSecrets)) {
               return;
@@ -3342,7 +3343,7 @@ export class Router {
           segments[Router.#SceneImages.ActionSegmentIndex] === Router.#SceneImages.RenderSegment
         ) {
           if (method !== Router.#Avatar.MethodPost) {
-            this.#sendJson(response, Router.#SceneImages.Status.MethodNotAllowed, {
+            Security.sendJson(response, Router.#SceneImages.Status.MethodNotAllowed, {
               error: Router.#SceneImages.Messages.MethodNotAllowed,
             });
             return;
@@ -3367,7 +3368,7 @@ export class Router {
                 });
               });
             });
-            this.#sendJson(response, Router.#SceneImages.Status.Ok, rendered);
+            Security.sendJson(response, Router.#SceneImages.Status.Ok, rendered);
           } catch (renderError) {
             if (this.#handleSceneImageRefusal(response, renderError, extraSecrets)) {
               return;
@@ -3414,7 +3415,7 @@ export class Router {
               this.#requireCampaign(campaignId);
               return this.#store.listSceneImages(campaignId, { limit, beforeId, sceneNumber });
             });
-            this.#sendJson(response, Router.#SceneImages.Status.Ok, page);
+            Security.sendJson(response, Router.#SceneImages.Status.Ok, page);
             return;
           }
           if (method === Router.#Avatar.MethodPost) {
@@ -3430,10 +3431,10 @@ export class Router {
               this.#requireCampaign(campaignId);
               return this.#store.createSceneImage(campaignId, body);
             });
-            this.#sendJson(response, Router.#SceneImages.Status.Created, { sceneImage });
+            Security.sendJson(response, Router.#SceneImages.Status.Created, { sceneImage });
             return;
           }
-          this.#sendJson(response, Router.#SceneImages.Status.MethodNotAllowed, {
+          Security.sendJson(response, Router.#SceneImages.Status.MethodNotAllowed, {
             error: Router.#SceneImages.Messages.MethodNotAllowed,
           });
           return;
@@ -3464,7 +3465,7 @@ export class Router {
                 Router.#SceneImages.Messages.notFound(imageId),
               );
             }
-            this.#sendJson(response, Router.#SceneImages.Status.Ok, { sceneImage: updatedSceneImage });
+            Security.sendJson(response, Router.#SceneImages.Status.Ok, { sceneImage: updatedSceneImage });
             return;
           }
           if (method === Router.#Avatar.MethodDelete) {
@@ -3478,10 +3479,10 @@ export class Router {
                 Router.#SceneImages.Messages.notFound(imageId),
               );
             }
-            this.#sendJson(response, Router.#SceneImages.Status.Ok, { deleted: true, id: imageId });
+            Security.sendJson(response, Router.#SceneImages.Status.Ok, { deleted: true, id: imageId });
             return;
           }
-          this.#sendJson(response, Router.#SceneImages.Status.MethodNotAllowed, {
+          Security.sendJson(response, Router.#SceneImages.Status.MethodNotAllowed, {
             error: Router.#SceneImages.Messages.MethodNotAllowed,
           });
           return;
@@ -3494,7 +3495,7 @@ export class Router {
           segments[Router.#SceneImages.FileSegmentIndex] === Router.#SceneImages.FileSegment
         ) {
           if (method !== Router.#Avatar.MethodGet) {
-            this.#sendJson(response, Router.#SceneImages.Status.MethodNotAllowed, {
+            Security.sendJson(response, Router.#SceneImages.Status.MethodNotAllowed, {
               error: Router.#SceneImages.Messages.MethodNotAllowed,
             });
             return;
@@ -3524,7 +3525,7 @@ export class Router {
           segments[Router.#Bookkeeping.RouteSegmentIndex] === Router.#Bookkeeping.Segment
         ) {
           if (method !== Router.#Bookkeeping.MethodGet) {
-            this.#sendJson(response, Router.#Bookkeeping.StatusMethodNotAllowed, {
+            Security.sendJson(response, Router.#Bookkeeping.StatusMethodNotAllowed, {
               error: Router.#Bookkeeping.MethodNotAllowedMessage,
             });
             return;
@@ -3534,9 +3535,9 @@ export class Router {
             ? this.#turnEngine.getBookkeepingStatus(campaignId)
             : Router.#Bookkeeping.DefaultIdleStatus;
           const lastError = typeof status.lastError === Router.#Bookkeeping.StringType
-            ? this.#redactMessage(status.lastError)
+            ? this.#secretRedactor.redact(status.lastError)
             : null;
-          this.#sendJson(response, Router.#Bookkeeping.StatusOk, {
+          Security.sendJson(response, Router.#Bookkeeping.StatusOk, {
             pending: Boolean(status.pending),
             lastCompletedSeq: status.lastCompletedSeq,
             lastError,
@@ -3559,7 +3560,7 @@ export class Router {
               max: Number.MAX_SAFE_INTEGER,
               defaultValue: null,
             });
-            this.#sendJson(response, 200, this.#store.listTurns(campaignId, { limit, beforeSeq }));
+            Security.sendJson(response, 200, this.#store.listTurns(campaignId, { limit, beforeSeq }));
             return;
           }
           if (method === Router.#Turn.MethodPost) {
@@ -3627,7 +3628,7 @@ export class Router {
             });
             return;
           }
-          this.#sendJson(response, 405, { error: Router.#Turn.MethodNotAllowed });
+          Security.sendJson(response, 405, { error: Router.#Turn.MethodNotAllowed });
           return;
         }
 
@@ -3637,7 +3638,7 @@ export class Router {
           segments[4] === Router.#Turn.PreviewSegment
         ) {
           if (method !== Router.#Turn.MethodPost) {
-            this.#sendJson(response, 405, { error: Router.#Turn.MethodNotAllowed });
+            Security.sendJson(response, 405, { error: Router.#Turn.MethodNotAllowed });
             return;
           }
           const campaign = this.#requireCampaign(campaignId);
@@ -3650,7 +3651,7 @@ export class Router {
           const preview = PlayerMessageReader.formatPreview(
             this.#readCampaignPlayerMessage(campaign, body.text, TurnMode.Normal, { flashbackDraft }),
           );
-          this.#sendJson(response, 200, preview);
+          Security.sendJson(response, 200, preview);
           return;
         }
 
@@ -3661,7 +3662,7 @@ export class Router {
         ) {
           const flashbackConfig = Router.#Flashback;
           if (method !== flashbackConfig.MethodPost) {
-            this.#sendJson(response, flashbackConfig.Status.MethodNotAllowed, {
+            Security.sendJson(response, flashbackConfig.Status.MethodNotAllowed, {
               error: flashbackConfig.Messages.MethodNotAllowed,
             });
             return;
@@ -3684,7 +3685,7 @@ export class Router {
               });
             });
           });
-          this.#sendJson(response, flashbackConfig.Status.Ok, started);
+          Security.sendJson(response, flashbackConfig.Status.Ok, started);
           return;
         }
 
@@ -3695,7 +3696,7 @@ export class Router {
         ) {
           const flashbackConfig = Router.#Flashback;
           if (method !== flashbackConfig.MethodPost) {
-            this.#sendJson(response, flashbackConfig.Status.MethodNotAllowed, {
+            Security.sendJson(response, flashbackConfig.Status.MethodNotAllowed, {
               error: flashbackConfig.Messages.MethodNotAllowed,
             });
             return;
@@ -3712,13 +3713,13 @@ export class Router {
               });
             });
           });
-          this.#sendJson(response, flashbackConfig.Status.Ok, ended);
+          Security.sendJson(response, flashbackConfig.Status.Ok, ended);
           return;
         }
 
         if (segments.length === 5 && segments[3] === 'turns' && segments[4] === 'regenerate') {
           if (method !== Router.#Turn.MethodPost) {
-            this.#sendJson(response, Router.#Turn.StatusMethodNotAllowed, { error: Router.#Turn.MethodNotAllowed });
+            Security.sendJson(response, Router.#Turn.StatusMethodNotAllowed, { error: Router.#Turn.MethodNotAllowed });
             return;
           }
           const campaign = this.#requireCampaign(campaignId);
@@ -3746,7 +3747,7 @@ export class Router {
 
         if (Router.#isBeatRegenerateRoute(segments)) {
           if (method !== Router.#Turn.MethodPost) {
-            this.#sendJson(response, Router.#Turn.StatusMethodNotAllowed, { error: Router.#Turn.MethodNotAllowed });
+            Security.sendJson(response, Router.#Turn.StatusMethodNotAllowed, { error: Router.#Turn.MethodNotAllowed });
             return;
           }
           this.#requireCampaign(campaignId);
@@ -3832,7 +3833,7 @@ export class Router {
 
         if (segments.length === 5 && segments[3] === 'turns' && segments[4] === 'last') {
           if (method !== 'DELETE') {
-            this.#sendJson(response, 405, { error: 'Method not allowed.' });
+            Security.sendJson(response, 405, { error: 'Method not allowed.' });
             return;
           }
           this.#requireCampaign(campaignId);
@@ -3845,14 +3846,14 @@ export class Router {
             await this.#abortCampaignBookkeeping(campaignId);
             return this.#turnEngine.deleteLastTurnPair({ campaignId });
           });
-          this.#sendJson(response, 200, deleted);
+          Security.sendJson(response, 200, deleted);
           return;
         }
 
         if (segments.length === 5 && segments[3] === 'turns' && segments[4].length > 0) {
           const turnId = segments[4];
           if (method !== 'PATCH') {
-            this.#sendJson(response, 405, { error: 'Method not allowed.' });
+            Security.sendJson(response, 405, { error: 'Method not allowed.' });
             return;
           }
           this.#requireCampaign(campaignId);
@@ -3878,13 +3879,13 @@ export class Router {
               beatId: body.beatId ?? null,
             });
           });
-          this.#sendJson(response, Router.#Turn.StatusOk, editResult);
+          Security.sendJson(response, Router.#Turn.StatusOk, editResult);
           return;
         }
 
         if (segments.length === 4 && segments[3] === 'memory') {
           if (method !== 'GET') {
-            this.#sendJson(response, 405, { error: 'Method not allowed.' });
+            Security.sendJson(response, 405, { error: 'Method not allowed.' });
             return;
           }
           const campaign = this.#requireEnsembleCampaign(campaignId);
@@ -4061,7 +4062,7 @@ export class Router {
             total: belongingCount + relationCount,
           };
 
-          this.#sendJson(response, 200, {
+          Security.sendJson(response, 200, {
             section,
             items: pageItems,
             total: filteredItems.length,
@@ -4086,7 +4087,7 @@ export class Router {
 
         if (segments.length === 5 && segments[3] === 'memory' && segments[4] === 'update') {
           if (method !== 'POST') {
-            this.#sendJson(response, 405, { error: 'Method not allowed.' });
+            Security.sendJson(response, 405, { error: 'Method not allowed.' });
             return;
           }
           this.#requireEnsembleCampaign(campaignId);
@@ -4123,7 +4124,7 @@ export class Router {
                   if (AbortError.is(extractError) || signal.aborted) {
                     throw extractError;
                   }
-                  const message = this.#redactMessage(
+                  const message = this.#secretRedactor.redact(
                     extractError instanceof Error ? extractError.message : String(extractError),
                   );
                   warnings.push(message);
@@ -4137,7 +4138,7 @@ export class Router {
             });
           });
 
-          this.#sendJson(response, 200, {
+          Security.sendJson(response, 200, {
             updated: memoryResult.scribeResult.updated,
             lastTurnSeq: memoryResult.scribeResult.lastTurnSeq,
             scenesAdded: memoryResult.scribeResult.scenesAdded,
@@ -4155,7 +4156,7 @@ export class Router {
           segments[Router.#BookPass.SubRouteIndex] === Router.#BookPass.Segment
         ) {
           if (method !== Router.#BookPass.MethodPost) {
-            this.#sendJson(response, Router.#BookPass.StatusMethodNotAllowed, {
+            Security.sendJson(response, Router.#BookPass.StatusMethodNotAllowed, {
               error: Router.#BookPass.Messages.MethodNotAllowed,
             });
             return;
@@ -4219,7 +4220,7 @@ export class Router {
             } else if (allTurns.some((turn) => turn.sceneNumber === currentSceneNumber)) {
               targetSceneNumber = currentSceneNumber;
             } else {
-              this.#sendJson(response, Router.#BookPass.StatusOk, {
+              Security.sendJson(response, Router.#BookPass.StatusOk, {
                 ran: false,
                 sceneNumber: null,
                 operationsAdded: Router.#BookPass.Zero,
@@ -4328,7 +4329,7 @@ export class Router {
                     throw extractError;
                   }
                   extractFailed = true;
-                  const message = this.#redactMessage(
+                  const message = this.#secretRedactor.redact(
                     extractError instanceof Error ? extractError.message : String(extractError),
                   );
                   warnings.push(message);
@@ -4371,7 +4372,7 @@ export class Router {
                   if (AbortError.is(auditError) || signal.aborted) {
                     throw auditError;
                   }
-                  const message = this.#redactMessage(
+                  const message = this.#secretRedactor.redact(
                     auditError instanceof Error ? auditError.message : String(auditError),
                   );
                   warnings.push(message);
@@ -4389,13 +4390,13 @@ export class Router {
               };
             });
           });
-          this.#sendJson(response, Router.#BookPass.StatusOk, summary);
+          Security.sendJson(response, Router.#BookPass.StatusOk, summary);
           return;
         }
 
         if (segments.length === 5 && segments[3] === 'memory' && segments[4] === 'tell') {
           if (method !== 'POST') {
-            this.#sendJson(response, 405, { error: 'Method not allowed.' });
+            Security.sendJson(response, 405, { error: 'Method not allowed.' });
             return;
           }
           this.#requireEnsembleCampaign(campaignId);
@@ -4428,7 +4429,7 @@ export class Router {
                 });
               });
             });
-            this.#sendJson(response, 200, preview);
+            Security.sendJson(response, 200, preview);
             return;
           }
 
@@ -4440,7 +4441,7 @@ export class Router {
                 operations: body.operations,
               });
             });
-            this.#sendJson(response, 200, committed);
+            Security.sendJson(response, 200, committed);
           } catch (tellError) {
             if (tellError instanceof Error) {
               if (
@@ -4473,7 +4474,7 @@ export class Router {
         ) {
           const concealConfig = Router.#BookConceal;
           if (method !== concealConfig.MethodPost) {
-            this.#sendJson(response, concealConfig.StatusMethodNotAllowed, {
+            Security.sendJson(response, concealConfig.StatusMethodNotAllowed, {
               error: concealConfig.Messages.MethodNotAllowed,
             });
             return;
@@ -4518,7 +4519,7 @@ export class Router {
             });
             const subjectLabels = ScribeAnalyzer.labels(concealed.state);
             const knownByLabels = concealed.knowers.map((subjectId) => subjectLabels.get(subjectId) ?? subjectId);
-            this.#sendJson(response, concealConfig.StatusOk, {
+            Security.sendJson(response, concealConfig.StatusOk, {
               ok: true,
               factId: concealed.factId,
               knowers: concealed.knowers,
@@ -4552,7 +4553,7 @@ export class Router {
 
         if (segments.length === 5 && segments[3] === 'memory' && segments[4] === 'muse') {
           if (method !== 'POST') {
-            this.#sendJson(response, 405, { error: 'Method not allowed.' });
+            Security.sendJson(response, 405, { error: 'Method not allowed.' });
             return;
           }
           const campaign = this.#requireCampaign(campaignId);
@@ -4584,7 +4585,7 @@ export class Router {
               });
             });
           });
-          this.#sendJson(response, 200, { suggestion });
+          Security.sendJson(response, 200, { suggestion });
           return;
         }
 
@@ -4594,7 +4595,7 @@ export class Router {
           segments[Router.#Muse.SubRouteIndex] === Router.#Muse.RepliesSegment
         ) {
           if (method !== Router.#Muse.MethodPost) {
-            this.#sendJson(response, Router.#Muse.StatusMethodNotAllowed, { error: Router.#Muse.MethodNotAllowed });
+            Security.sendJson(response, Router.#Muse.StatusMethodNotAllowed, { error: Router.#Muse.MethodNotAllowed });
             return;
           }
           const campaign = this.#requireCampaign(campaignId);
@@ -4642,13 +4643,13 @@ export class Router {
               });
             });
           });
-          this.#sendJson(response, Router.#Muse.StatusOk, result);
+          Security.sendJson(response, Router.#Muse.StatusOk, result);
           return;
         }
 
         if (segments.length === 4 && segments[3] === 'findings') {
           if (method !== 'GET') {
-            this.#sendJson(response, 405, { error: 'Method not allowed.' });
+            Security.sendJson(response, 405, { error: 'Method not allowed.' });
             return;
           }
           this.#requireEnsembleCampaign(campaignId);
@@ -4665,7 +4666,7 @@ export class Router {
             defaultValue: 25,
           });
           const after = this.#parseCursorParam(searchParams);
-          this.#sendJson(response, 200, this.#store.listFindings(campaignId, { status, limit, after }));
+          Security.sendJson(response, 200, this.#store.listFindings(campaignId, { status, limit, after }));
           return;
         }
 
@@ -4675,7 +4676,7 @@ export class Router {
           segments[Router.#Findings.DismissAllSegmentIndex] === Router.#Findings.DismissAllSegment
         ) {
           if (method !== Router.#Findings.MethodPost) {
-            this.#sendJson(response, Router.#Findings.StatusMethodNotAllowed, {
+            Security.sendJson(response, Router.#Findings.StatusMethodNotAllowed, {
               error: Router.#Findings.MethodNotAllowedMessage,
             });
             return;
@@ -4692,13 +4693,13 @@ export class Router {
             await this.#awaitCampaignBookkeeping(campaignId);
             return this.#pedantService.dismissAllOpenFindings(campaignId);
           });
-          this.#sendJson(response, Router.#Findings.StatusOk, result);
+          Security.sendJson(response, Router.#Findings.StatusOk, result);
           return;
         }
 
         if (segments.length === 6 && segments[3] === 'findings' && segments[4].length > 0 && segments[5] === 'resolve') {
           if (method !== 'POST') {
-            this.#sendJson(response, 405, { error: 'Method not allowed.' });
+            Security.sendJson(response, 405, { error: 'Method not allowed.' });
             return;
           }
           this.#requireEnsembleCampaign(campaignId);
@@ -4731,7 +4732,7 @@ export class Router {
                 replacementText: body.replacementText ?? null,
               });
             });
-            this.#sendJson(response, 200, resolvedFinding);
+            Security.sendJson(response, 200, resolvedFinding);
           } catch (resolveError) {
             if (resolveError instanceof Error && /^Finding not found:/i.test(resolveError.message)) {
               throw this.#createHttpError(404, resolveError.message);
@@ -4753,7 +4754,7 @@ export class Router {
             return;
           }
           this.#requireCampaign(campaignId);
-          this.#sendJson(response, Router.#Solo.Status.Ok, {
+          Security.sendJson(response, Router.#Solo.Status.Ok, {
             groups: RuleGroups.group(this.#store.listCampaignRules(campaignId)),
             sceneStyles: this.#store.getCampaignSceneStyles(campaignId),
             customizedStyles: this.#store.listCampaignCustomizedSceneStyles(campaignId),
@@ -4788,7 +4789,7 @@ export class Router {
               LoreCategory.label(trimmedCategory);
               category = trimmedCategory;
             }
-            this.#sendJson(
+            Security.sendJson(
               response,
               Router.#Solo.Status.Ok,
               this.#store.listGlossaryEntries(campaignId, { query: rawQuery, category, limit, after }),
@@ -4803,7 +4804,7 @@ export class Router {
               SqliteStore.Settings.GlossaryAllowedKeys,
               Router.#Solo.Label.GlossaryEntry,
             );
-            this.#sendJson(
+            Security.sendJson(
               response,
               Router.#Solo.Status.Created,
               this.#store.createGlossaryEntry(campaignId, body),
@@ -4828,7 +4829,7 @@ export class Router {
               SqliteStore.Settings.GlossaryAllowedKeys,
               Router.#Solo.Label.GlossaryEntry,
             );
-            this.#sendJson(
+            Security.sendJson(
               response,
               Router.#Solo.Status.Ok,
               this.#requireFound(this.#store.updateGlossaryEntry(campaignId, entryId, body)),
@@ -4841,7 +4842,7 @@ export class Router {
             if (!deleted) {
               throw this.#createHttpError(Router.#Solo.Status.NotFound, Router.#Entry.NotFound);
             }
-            this.#sendJson(response, Router.#Solo.Status.Ok, { deleted: true, id: entryId });
+            Security.sendJson(response, Router.#Solo.Status.Ok, { deleted: true, id: entryId });
             return;
           }
           this.#sendMethodNotAllowed(response);
@@ -4851,7 +4852,7 @@ export class Router {
         if (segments.length === 4 && segments[3] === Router.#Solo.Segment.Hooks) {
           if (method === Router.#Solo.Method.Get) {
             this.#requireCampaign(campaignId);
-            this.#sendJson(
+            Security.sendJson(
               response,
               Router.#Solo.Status.Ok,
               { items: this.#store.listCampaignHooks(campaignId) },
@@ -4867,7 +4868,7 @@ export class Router {
               Router.#Solo.Label.Hook,
             );
             this.#requireIdleCampaign(campaignId);
-            this.#sendJson(
+            Security.sendJson(
               response,
               Router.#Solo.Status.Created,
               this.#store.createCampaignHook(campaignId, body),
@@ -4893,7 +4894,7 @@ export class Router {
               Router.#Solo.Label.Hook,
             );
             this.#requireIdleCampaign(campaignId);
-            this.#sendJson(
+            Security.sendJson(
               response,
               Router.#Solo.Status.Ok,
               this.#requireFound(this.#store.updateCampaignHook(campaignId, hookId, body)),
@@ -4907,7 +4908,7 @@ export class Router {
             if (!deleted) {
               throw this.#createHttpError(Router.#Solo.Status.NotFound, Router.#Entry.NotFound);
             }
-            this.#sendJson(response, Router.#Solo.Status.Ok, { deleted: true, id: hookId });
+            Security.sendJson(response, Router.#Solo.Status.Ok, { deleted: true, id: hookId });
             return;
           }
           this.#sendMethodNotAllowed(response);
@@ -4950,7 +4951,7 @@ export class Router {
             }
             const limit = this.#parseIntParam(searchParams.get(Router.#Entry.LimitRule.name), Router.#Entry.LimitRule);
             const after = this.#parseCursorParam(searchParams);
-            this.#sendJson(
+            Security.sendJson(
               response,
               Router.#Solo.Status.Ok,
               this.#store.listEncounterNpcs(campaignId, { active, presence, limit, after }),
@@ -4966,7 +4967,7 @@ export class Router {
               Router.#Solo.Label.EncounterNpc,
             );
             this.#requireIdleCampaign(campaignId);
-            this.#sendJson(
+            Security.sendJson(
               response,
               Router.#Solo.Status.Created,
               this.#store.createEncounterNpc(campaignId, body),
@@ -4992,7 +4993,7 @@ export class Router {
               Router.#Solo.Label.EncounterNpc,
             );
             this.#requireIdleCampaign(campaignId);
-            this.#sendJson(
+            Security.sendJson(
               response,
               Router.#Solo.Status.Ok,
               this.#requireFound(this.#store.updateEncounterNpc(campaignId, npcId, body)),
@@ -5006,7 +5007,7 @@ export class Router {
             if (!deleted) {
               throw this.#createHttpError(Router.#Solo.Status.NotFound, Router.#Entry.NotFound);
             }
-            this.#sendJson(response, Router.#Solo.Status.Ok, { deleted: true, id: npcId });
+            Security.sendJson(response, Router.#Solo.Status.Ok, { deleted: true, id: npcId });
             return;
           }
           this.#sendMethodNotAllowed(response);
@@ -5066,7 +5067,7 @@ export class Router {
             const query = this.#validateWorldStateSearchQuery(searchParams.get(ws.Param.Query));
             const page = this.#parseIntParam(searchParams.get(ws.Param.Page), ws.PageRule);
             const pageSize = this.#parseIntParam(searchParams.get(ws.Param.PageSize), ws.PageSizeRule);
-            this.#sendJson(
+            Security.sendJson(
               response,
               ws.Status.Ok,
               this.#store.worldState.listItems(campaignId, {
@@ -5115,7 +5116,7 @@ export class Router {
               }
               return this.#store.worldState.createItem(campaignId, createInput);
             });
-            this.#sendJson(response, ws.Status.Created, { item: createdItem });
+            Security.sendJson(response, ws.Status.Created, { item: createdItem });
             return;
           }
           this.#sendMethodNotAllowed(response);
@@ -5236,7 +5237,7 @@ export class Router {
               }
               return { item: updatedItem };
             });
-            this.#sendJson(response, ws.Status.Ok, patchResult);
+            Security.sendJson(response, ws.Status.Ok, patchResult);
             return;
           }
           if (method === ws.Method.Delete) {
@@ -5249,7 +5250,7 @@ export class Router {
             if (!deleted) {
               throw this.#createHttpError(ws.Status.NotFound, `${ws.Messages.ItemNotFoundPrefix}${itemId}`);
             }
-            this.#sendJson(response, ws.Status.Ok, { deleted: true });
+            Security.sendJson(response, ws.Status.Ok, { deleted: true });
             return;
           }
           this.#sendMethodNotAllowed(response);
@@ -5323,7 +5324,7 @@ export class Router {
               page: pactPage,
               pageSize,
             });
-            this.#sendJson(response, ws.Status.Ok, {
+            Security.sendJson(response, ws.Status.Ok, {
               relationships: relResult.relationships,
               relationshipsTotal: relResult.total,
               relationshipsRestructuredAt: campaign.relationshipsRestructuredAt ?? null,
@@ -5374,7 +5375,7 @@ export class Router {
               this.#store.worldState.clearTurnSnapshots(campaignId);
               return saved;
             });
-            this.#sendJson(response, ws.Status.Ok, { relationship: upsertedRelationship });
+            Security.sendJson(response, ws.Status.Ok, { relationship: upsertedRelationship });
             return;
           }
           this.#sendMethodNotAllowed(response);
@@ -5426,7 +5427,7 @@ export class Router {
               this.#store.worldState.clearTurnSnapshots(campaignId);
               return saved;
             });
-            this.#sendJson(response, ws.Status.Ok, { relationship: updatedRelationship });
+            Security.sendJson(response, ws.Status.Ok, { relationship: updatedRelationship });
             return;
           }
           if (method === ws.Method.Delete) {
@@ -5446,7 +5447,7 @@ export class Router {
                 `${ws.Messages.RelationshipNotFoundPrefix}${relationshipId}`,
               );
             }
-            this.#sendJson(response, ws.Status.Ok, { deleted: true });
+            Security.sendJson(response, ws.Status.Ok, { deleted: true });
             return;
           }
           this.#sendMethodNotAllowed(response);
@@ -5499,7 +5500,7 @@ export class Router {
               this.#store.worldState.clearTurnSnapshots(campaignId);
               return saved;
             });
-            this.#sendJson(response, ws.Status.Created, { facet: createdFacet });
+            Security.sendJson(response, ws.Status.Created, { facet: createdFacet });
             return;
           }
           this.#sendMethodNotAllowed(response);
@@ -5571,7 +5572,7 @@ export class Router {
               this.#store.worldState.clearTurnSnapshots(campaignId);
               return saved;
             });
-            this.#sendJson(response, ws.Status.Ok, { facet: updatedFacet });
+            Security.sendJson(response, ws.Status.Ok, { facet: updatedFacet });
             return;
           }
           if (method === ws.Method.Delete) {
@@ -5589,7 +5590,7 @@ export class Router {
             if (!deleted) {
               throw this.#createHttpError(ws.Status.NotFound, `${ws.Messages.FacetNotFoundPrefix}${facetId}`);
             }
-            this.#sendJson(response, ws.Status.Ok, { deleted: true });
+            Security.sendJson(response, ws.Status.Ok, { deleted: true });
             return;
           }
           this.#sendMethodNotAllowed(response);
@@ -5652,7 +5653,7 @@ export class Router {
               this.#store.worldState.clearTurnSnapshots(campaignId);
               return saved;
             });
-            this.#sendJson(response, ws.Status.Created, { milestone: createdMilestone });
+            Security.sendJson(response, ws.Status.Created, { milestone: createdMilestone });
             return;
           }
           this.#sendMethodNotAllowed(response);
@@ -5728,7 +5729,7 @@ export class Router {
               this.#store.worldState.clearTurnSnapshots(campaignId);
               return saved;
             });
-            this.#sendJson(response, ws.Status.Ok, { milestone: updatedMilestone });
+            Security.sendJson(response, ws.Status.Ok, { milestone: updatedMilestone });
             return;
           }
           if (method === ws.Method.Delete) {
@@ -5746,7 +5747,7 @@ export class Router {
             if (!deleted) {
               throw this.#createHttpError(ws.Status.NotFound, `${ws.Messages.MilestoneNotFoundPrefix}${milestoneId}`);
             }
-            this.#sendJson(response, ws.Status.Ok, { deleted: true });
+            Security.sendJson(response, ws.Status.Ok, { deleted: true });
             return;
           }
           this.#sendMethodNotAllowed(response);
@@ -5791,7 +5792,7 @@ export class Router {
               }
               return this.#store.worldState.createPact(campaignId, createInput);
             });
-            this.#sendJson(response, ws.Status.Created, { pact: createdPact });
+            Security.sendJson(response, ws.Status.Created, { pact: createdPact });
             return;
           }
           this.#sendMethodNotAllowed(response);
@@ -5844,7 +5845,7 @@ export class Router {
               }
               return updated;
             });
-            this.#sendJson(response, ws.Status.Ok, { pact: updatedPact });
+            Security.sendJson(response, ws.Status.Ok, { pact: updatedPact });
             return;
           }
           if (method === ws.Method.Delete) {
@@ -5857,7 +5858,7 @@ export class Router {
             if (!deleted) {
               throw this.#createHttpError(ws.Status.NotFound, `${ws.Messages.PactNotFoundPrefix}${pactId}`);
             }
-            this.#sendJson(response, ws.Status.Ok, { deleted: true });
+            Security.sendJson(response, ws.Status.Ok, { deleted: true });
             return;
           }
           this.#sendMethodNotAllowed(response);
@@ -6010,7 +6011,7 @@ export class Router {
               );
               const after = this.#parseCursorParam(searchParams);
               const query = searchParams.get(Router.#Library.Param.Query);
-              this.#sendJson(
+              Security.sendJson(
                 response,
                 Router.#Library.Status.Ok,
                 this.#store.listWorldTemplates({ limit, after, q: query }),
@@ -6027,7 +6028,7 @@ export class Router {
                 Router.#Library.Label.WorldTemplate,
               );
               const template = this.#store.createWorldTemplate(body);
-              this.#sendJson(response, Router.#Library.Status.Created, { template });
+              Security.sendJson(response, Router.#Library.Status.Created, { template });
               return;
             }
             this.#sendMethodNotAllowed(response);
@@ -6049,7 +6050,7 @@ export class Router {
               Router.#Library.Label.WorldTemplateRestore,
             );
             const restored = this.#store.restoreStarterWorldTemplates(body);
-            this.#sendJson(response, Router.#Library.Status.Ok, restored);
+            Security.sendJson(response, Router.#Library.Status.Ok, restored);
             return;
           }
 
@@ -6066,7 +6067,7 @@ export class Router {
                   Router.#Library.Messages.worldTemplateNotFound(templateId),
                 );
               }
-              this.#sendJson(response, Router.#Library.Status.Ok, { template });
+              Security.sendJson(response, Router.#Library.Status.Ok, { template });
               return;
             }
             if (method === Router.#Solo.Method.Patch) {
@@ -6085,7 +6086,7 @@ export class Router {
                   Router.#Library.Messages.worldTemplateNotFound(templateId),
                 );
               }
-              this.#sendJson(response, Router.#Library.Status.Ok, { template });
+              Security.sendJson(response, Router.#Library.Status.Ok, { template });
               return;
             }
             if (method === Router.#Solo.Method.Delete) {
@@ -6096,7 +6097,7 @@ export class Router {
                   Router.#Library.Messages.worldTemplateNotFound(templateId),
                 );
               }
-              this.#sendJson(response, Router.#Library.Status.Ok, { deleted: true, id: templateId.trim() });
+              Security.sendJson(response, Router.#Library.Status.Ok, { deleted: true, id: templateId.trim() });
               return;
             }
             this.#sendMethodNotAllowed(response);
@@ -6126,7 +6127,7 @@ export class Router {
                 Router.#Library.Messages.worldTemplateNotFound(templateId),
               );
             }
-            this.#sendJson(response, Router.#Library.Status.Created, { template });
+            Security.sendJson(response, Router.#Library.Status.Created, { template });
             return;
           }
 
@@ -6154,7 +6155,7 @@ export class Router {
               );
             }
             const resolved = WorldTemplate.resolve(template, body);
-            this.#sendJson(response, Router.#Library.Status.Ok, { resolved });
+            Security.sendJson(response, Router.#Library.Status.Ok, { resolved });
             return;
           }
         }
@@ -6173,7 +6174,7 @@ export class Router {
                 ? rawRole.trim()
                 : Router.#Avatar.EmptyText;
               const role = trimmedRole.length > Router.#Library.Zero ? trimmedRole : null;
-              this.#sendJson(
+              Security.sendJson(
                 response,
                 Router.#Library.Status.Ok,
                 this.#store.listCharacterTemplates({ role, limit, after, q: query }),
@@ -6188,7 +6189,7 @@ export class Router {
                 Router.#Library.Label.CharacterTemplate,
               );
               const characterTemplate = this.#store.createCharacterTemplate(body);
-              this.#sendJson(response, Router.#Library.Status.Created, { characterTemplate });
+              Security.sendJson(response, Router.#Library.Status.Created, { characterTemplate });
               return;
             }
             this.#sendMethodNotAllowed(response);
@@ -6208,7 +6209,7 @@ export class Router {
                   Router.#Library.Messages.characterTemplateNotFound(templateId),
                 );
               }
-              this.#sendJson(response, Router.#Library.Status.Ok, { characterTemplate });
+              Security.sendJson(response, Router.#Library.Status.Ok, { characterTemplate });
               return;
             }
             if (method === Router.#Solo.Method.Patch) {
@@ -6225,7 +6226,7 @@ export class Router {
                   Router.#Library.Messages.characterTemplateNotFound(templateId),
                 );
               }
-              this.#sendJson(response, Router.#Library.Status.Ok, { characterTemplate });
+              Security.sendJson(response, Router.#Library.Status.Ok, { characterTemplate });
               return;
             }
             if (method === Router.#Solo.Method.Delete) {
@@ -6236,7 +6237,7 @@ export class Router {
                   Router.#Library.Messages.characterTemplateNotFound(templateId),
                 );
               }
-              this.#sendJson(response, Router.#Library.Status.Ok, { deleted: true, id: templateId.trim() });
+              Security.sendJson(response, Router.#Library.Status.Ok, { deleted: true, id: templateId.trim() });
               return;
             }
             this.#sendMethodNotAllowed(response);
@@ -6266,7 +6267,7 @@ export class Router {
                 Router.#Library.Messages.characterTemplateNotFound(templateId),
               );
             }
-            this.#sendJson(response, Router.#Library.Status.Created, { characterTemplate });
+            Security.sendJson(response, Router.#Library.Status.Created, { characterTemplate });
             return;
           }
 
@@ -6314,7 +6315,7 @@ export class Router {
                   Router.#Library.Messages.characterTemplateNotFound(templateId),
                 );
               }
-              this.#sendJson(response, Router.#Library.Status.Ok, { characterTemplate });
+              Security.sendJson(response, Router.#Library.Status.Ok, { characterTemplate });
               return;
             }
             if (method === Router.#Avatar.MethodDelete) {
@@ -6325,7 +6326,7 @@ export class Router {
                   Router.#Library.Messages.characterTemplateNotFound(templateId),
                 );
               }
-              this.#sendJson(response, Router.#Library.Status.Ok, { characterTemplate });
+              Security.sendJson(response, Router.#Library.Status.Ok, { characterTemplate });
               return;
             }
             this.#sendMethodNotAllowed(response);
@@ -6355,7 +6356,7 @@ export class Router {
               campaignTitle: null,
               characterName: template.name,
             });
-            this.#sendJson(response, Router.#Avatar.StatusOk, generated);
+            Security.sendJson(response, Router.#Avatar.StatusOk, generated);
             return;
           }
         }
@@ -6374,7 +6375,7 @@ export class Router {
             );
             const after = this.#parseCursorParam(searchParams);
             const query = searchParams.get(Router.#Builder.QueryParam);
-            this.#sendJson(
+            Security.sendJson(
               response,
               Router.#Builder.Status.Ok,
               this.#store.listBuilderDrafts({ limit, after, q: query }),
@@ -6388,7 +6389,7 @@ export class Router {
             });
             this.#assertAllowedKeys(body, Router.#Builder.CreatePatchKeys, Router.#Builder.Label.Draft);
             const draft = this.#store.createBuilderDraft(body);
-            this.#sendJson(response, Router.#Builder.Status.Created, { draft });
+            Security.sendJson(response, Router.#Builder.Status.Created, { draft });
             return;
           }
           this.#sendMethodNotAllowed(response);
@@ -6408,7 +6409,7 @@ export class Router {
                 Router.#Builder.Messages.draftNotFound(draftId),
               );
             }
-            this.#sendJson(response, Router.#Builder.Status.Ok, { draft });
+            Security.sendJson(response, Router.#Builder.Status.Ok, { draft });
             return;
           }
           if (method === Router.#Solo.Method.Patch) {
@@ -6421,7 +6422,7 @@ export class Router {
                 Router.#Builder.Messages.draftNotFound(draftId),
               );
             }
-            this.#sendJson(response, Router.#Builder.Status.Ok, { draft });
+            Security.sendJson(response, Router.#Builder.Status.Ok, { draft });
             return;
           }
           if (method === Router.#Solo.Method.Delete) {
@@ -6432,7 +6433,7 @@ export class Router {
                 Router.#Builder.Messages.draftNotFound(draftId),
               );
             }
-            this.#sendJson(response, Router.#Builder.Status.Ok, { deleted: true, id: draftId.trim() });
+            Security.sendJson(response, Router.#Builder.Status.Ok, { deleted: true, id: draftId.trim() });
             return;
           }
           this.#sendMethodNotAllowed(response);
@@ -6458,38 +6459,14 @@ export class Router {
               Router.#Builder.Messages.draftNotFound(draftId),
             );
           }
-          this.#sendJson(response, Router.#Builder.Status.Created, { draft });
+          Security.sendJson(response, Router.#Builder.Status.Created, { draft });
           return;
         }
       }
 
-      this.#sendJson(response, 404, { error: 'Not found.' });
+      Security.sendJson(response, 404, { error: 'Not found.' });
     } catch (error) {
-      const statusCode = this.#mapErrorStatusCode(error, Router.#Logging.StatusCodeServerError);
-      if (
-        statusCode >= Router.#Logging.StatusCodeServerError &&
-        !syncErrorLogged &&
-        !AbortError.is(error)
-      ) {
-        this.#serverLog?.error(
-          Router.#Logging.Scope.HttpError,
-          { method, path: pathname, statusCode },
-          error,
-          extraSecrets,
-        );
-      }
-      if (!response.headersSent && !response.writableEnded && !response.destroyed) {
-        const rawMessage = error instanceof Error ? error.message : String(error);
-        const safeMessage = this.#redactMessage(rawMessage, extraSecrets);
-        const extraHeaders = statusCode === Router.#Logging.StatusCodePayloadTooLarge
-          ? Router.#Logging.ConnectionCloseHeaders
-          : Router.#Logging.EmptyHeaders;
-        this.#sendJson(response, statusCode, { error: safeMessage }, extraHeaders);
-        return;
-      }
-      if (!response.writableEnded && !response.destroyed) {
-        response.end();
-      }
+      this.#errorAnswer.writeRaw(response, { error, method, pathname, extraSecrets, alreadyLogged: syncErrorLogged });
     }
   }
 
@@ -6554,8 +6531,8 @@ export class Router {
       error.isContentRefusal === true
     ) {
       const rawMessage = error instanceof Error ? error.message : String(error);
-      const safeMessage = this.#redactMessage(rawMessage, extraSecrets);
-      this.#sendJson(response, Router.#SceneImages.Status.UnprocessableEntity, {
+      const safeMessage = this.#secretRedactor.redact(rawMessage, extraSecrets);
+      Security.sendJson(response, Router.#SceneImages.Status.UnprocessableEntity, {
         error: safeMessage,
         refused: true,
       });
@@ -6727,7 +6704,7 @@ export class Router {
     execute,
   }) {
     if (method !== Router.#Solo.Method.Post) {
-      this.#sendJson(response, Router.#Generator.Status.MethodNotAllowed, {
+      Security.sendJson(response, Router.#Generator.Status.MethodNotAllowed, {
         error: Router.#Generator.Messages.MethodNotAllowed,
       });
       return;
@@ -6767,7 +6744,7 @@ export class Router {
       const modelOverride = isOverride ? trimmedOverride : null;
       return await execute({ campaign, body, modelOverride, signal });
     });
-    this.#sendJson(response, Router.#Generator.Status.Ok, generated);
+    Security.sendJson(response, Router.#Generator.Status.Ok, generated);
   }
 
   /**
@@ -6967,7 +6944,7 @@ export class Router {
    * @returns {void}
    */
   #sendMethodNotAllowed(response) {
-    this.#sendJson(response, Router.#Solo.Status.MethodNotAllowed, {
+    Security.sendJson(response, Router.#Solo.Status.MethodNotAllowed, {
       error: Router.#Solo.Messages.MethodNotAllowed,
     });
   }
@@ -7427,7 +7404,7 @@ export class Router {
       action !== ws.Segment.Apply &&
       action !== ws.Segment.Dismiss
     ) {
-      this.#sendJson(response, ws.Status.NotFound, { error: Router.#Entry.NotFound });
+      Security.sendJson(response, ws.Status.NotFound, { error: Router.#Entry.NotFound });
       return;
     }
     if (method !== ws.Method.Post) {
@@ -7479,7 +7456,7 @@ export class Router {
           return await config.runPreview({ signal });
         });
       });
-      this.#sendJson(response, ws.Status.Ok, { preview });
+      Security.sendJson(response, ws.Status.Ok, { preview });
       return;
     }
     if (action === ws.Segment.Apply) {
@@ -7491,7 +7468,7 @@ export class Router {
         return config.runApply(body);
       });
       const updatedCampaign = this.#store.getCampaign(campaignId);
-      this.#sendJson(response, ws.Status.Ok, { result: applyResult, campaign: updatedCampaign });
+      Security.sendJson(response, ws.Status.Ok, { result: applyResult, campaign: updatedCampaign });
       return;
     }
     const body = await Security.readJsonBody(request, { allowEmpty: true });
@@ -7502,7 +7479,7 @@ export class Router {
       return config.runDismiss();
     });
     const updatedCampaign = this.#store.getCampaign(campaignId);
-    this.#sendJson(response, ws.Status.Ok, { dismissed: true, campaign: updatedCampaign });
+    Security.sendJson(response, ws.Status.Ok, { dismissed: true, campaign: updatedCampaign });
   }
 
   /**
@@ -7939,7 +7916,7 @@ export class Router {
         if (event === 'warning' && data !== null && typeof data === 'object' && typeof data.message === 'string') {
           sse.send(event, {
             ...data,
-            message: this.#redactMessage(data.message),
+            message: this.#secretRedactor.redact(data.message),
           });
           return;
         }
@@ -7960,8 +7937,8 @@ export class Router {
       }
     } catch (turnError) {
       if (!sse.signal.aborted && !requestController.signal.aborted) {
-        const statusCode = this.#mapErrorStatusCode(turnError, Router.#Logging.StatusCodeServerError);
-        if (statusCode >= Router.#Logging.StatusCodeServerError) {
+        const statusCode = ErrorAnswer.statusFor(turnError, ErrorAnswer.ServerErrorStatus);
+        if (statusCode >= ErrorAnswer.ServerErrorStatus) {
           this.#serverLog?.error(
             Router.#Logging.Scope.SseError,
             { campaignId, statusCode },
@@ -7971,7 +7948,7 @@ export class Router {
         const rawMessage = turnError instanceof Error ? turnError.message : String(turnError);
         sse.send(Router.#Logging.Event.Error, {
           statusCode,
-          message: this.#redactMessage(rawMessage),
+          message: this.#secretRedactor.redact(rawMessage),
         });
       }
     } finally {
@@ -8020,85 +7997,5 @@ export class Router {
       response.off('close', onResponseClose);
       this.#activeControllers.delete(requestController);
     }
-  }
-
-  /**
-   * @param {unknown} error
-   * @param {number} [fallbackStatus]
-   * @returns {number}
-   */
-  #mapErrorStatusCode(error, fallbackStatus = 500) {
-    if (error !== null && typeof error === 'object' && Number.isInteger(error.statusCode)) {
-      return error.statusCode;
-    }
-    if (error instanceof Error) {
-      if (error.name === 'ConflictError') {
-        return 409;
-      }
-      if (
-        /Cannot delete referenced character/i.test(error.message) ||
-        /UNIQUE constraint failed/i.test(error.message)
-      ) {
-        return 409;
-      }
-      if (error instanceof TypeError || error instanceof RangeError) {
-        return 400;
-      }
-    }
-    return fallbackStatus;
-  }
-
-  /**
-   * @param {unknown} message
-   * @param {ReadonlyArray<string>} [extraSecrets]
-   * @returns {string}
-   */
-  #redactMessage(message, extraSecrets = []) {
-    let safeText = typeof message === 'string' ? message : String(message ?? '');
-    const secretsToRedact = [...extraSecrets];
-    try {
-      const resolved = WorldsConfig.resolveApiKey(this.#config);
-      if (typeof resolved.key === 'string' && resolved.key.length > 0) {
-        secretsToRedact.push(resolved.key);
-      }
-    } catch {
-      if (typeof this.#config.envApiKey === 'string' && this.#config.envApiKey.length > 0) {
-        secretsToRedact.push(this.#config.envApiKey);
-      }
-    }
-    if (typeof this.#config.envApiKey === 'string' && this.#config.envApiKey.length > 0) {
-      secretsToRedact.push(this.#config.envApiKey);
-    }
-    if (this.#config.r2 !== null && this.#config.r2 !== undefined) {
-      if (typeof this.#config.r2.secret === 'string' && this.#config.r2.secret.length > 0) {
-        secretsToRedact.push(this.#config.r2.secret);
-      }
-      if (typeof this.#config.r2.accessKey === 'string' && this.#config.r2.accessKey.length > 0) {
-        secretsToRedact.push(this.#config.r2.accessKey);
-      }
-    }
-    for (const secretValue of secretsToRedact) {
-      safeText = Security.redactSecret(safeText, secretValue);
-    }
-    return safeText;
-  }
-
-  /**
-   * @param {import('node:http').ServerResponse} response
-   * @param {number} statusCode
-   * @param {unknown} payload
-   * @param {Record<string, string>} [extraHeaders]
-   * @returns {void}
-   */
-  #sendJson(response, statusCode, payload, extraHeaders = {}) {
-    if (response.headersSent || response.writableEnded || response.destroyed) {
-      return;
-    }
-    response.writeHead(statusCode, {
-      ...Security.SecurityHeaders,
-      'Content-Type': 'application/json; charset=utf-8',
-      ...extraHeaders,
-    });
-    response.end(JSON.stringify(payload));
   }
 }

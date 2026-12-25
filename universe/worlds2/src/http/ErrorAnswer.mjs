@@ -1,17 +1,13 @@
 import { AbortError } from '../store/AbortError.mjs';
 import { OptionsCheck } from './OptionsCheck.mjs';
 import { Security } from './Security.mjs';
+import { HttpStatus } from './enums/HttpStatus.mjs';
 
 export class ErrorAnswer {
-  static ServerErrorStatus = 500;
-
   static #Settings = Object.freeze({
     ObjectType: 'object',
     OptionKeys: Object.freeze(['serverLog', 'redactor']),
     OptionsLabel: 'ErrorAnswer',
-    BadRequestStatus: 400,
-    ConflictStatus: 409,
-    PayloadTooLargeStatus: 413,
     ConflictErrorName: 'ConflictError',
     ReferencedCharacterPattern: /Cannot delete referenced character/i,
     UniqueConstraintPattern: /UNIQUE constraint failed/i,
@@ -39,23 +35,23 @@ export class ErrorAnswer {
    * @param {number} [fallbackStatus]
    * @returns {number}
    */
-  static statusFor(error, fallbackStatus = ErrorAnswer.ServerErrorStatus) {
+  static statusFor(error, fallbackStatus = HttpStatus.ServerError) {
     const settings = ErrorAnswer.#Settings;
     if (error !== null && typeof error === settings.ObjectType && Number.isInteger(error.statusCode)) {
       return error.statusCode;
     }
     if (error instanceof Error) {
       if (error.name === settings.ConflictErrorName) {
-        return settings.ConflictStatus;
+        return HttpStatus.Conflict;
       }
       if (
         settings.ReferencedCharacterPattern.test(error.message) ||
         settings.UniqueConstraintPattern.test(error.message)
       ) {
-        return settings.ConflictStatus;
+        return HttpStatus.Conflict;
       }
       if (error instanceof TypeError || error instanceof RangeError) {
-        return settings.BadRequestStatus;
+        return HttpStatus.BadRequest;
       }
     }
     return fallbackStatus;
@@ -68,7 +64,7 @@ export class ErrorAnswer {
    */
   #logServerError({ error, method, pathname, extraSecrets, alreadyLogged }, statusCode) {
     if (
-      statusCode >= ErrorAnswer.ServerErrorStatus &&
+      statusCode >= HttpStatus.ServerError &&
       !alreadyLogged &&
       !AbortError.is(error)
     ) {
@@ -88,11 +84,11 @@ export class ErrorAnswer {
   resolve(failure) {
     const settings = ErrorAnswer.#Settings;
     const { error, extraSecrets } = failure;
-    const statusCode = ErrorAnswer.statusFor(error, ErrorAnswer.ServerErrorStatus);
+    const statusCode = ErrorAnswer.statusFor(error, HttpStatus.ServerError);
     this.#logServerError(failure, statusCode);
     const rawMessage = error instanceof Error ? error.message : String(error);
     const safeMessage = this.#redactor.redact(rawMessage, extraSecrets);
-    const headers = statusCode === settings.PayloadTooLargeStatus
+    const headers = statusCode === HttpStatus.PayloadTooLarge
       ? settings.ConnectionCloseHeaders
       : settings.EmptyHeaders;
     return Object.freeze({ statusCode, payload: { error: safeMessage }, headers });
@@ -109,7 +105,7 @@ export class ErrorAnswer {
       Security.sendJson(response, statusCode, payload, headers);
       return;
     }
-    this.#logServerError(failure, ErrorAnswer.statusFor(failure.error, ErrorAnswer.ServerErrorStatus));
+    this.#logServerError(failure, ErrorAnswer.statusFor(failure.error, HttpStatus.ServerError));
     if (!response.writableEnded && !response.destroyed) {
       response.end();
     }

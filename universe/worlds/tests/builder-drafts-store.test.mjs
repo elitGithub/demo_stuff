@@ -377,6 +377,45 @@ describe('BuilderDraft validation', () => {
       RangeError,
     );
   });
+
+  it('a draft keeps its world default and refuses wrong types', () => {
+    const suite = Object.freeze({
+      Title: 'World Default Draft',
+      SetKey: 'fantasy',
+      Variants: Object.freeze({ magic: 'without' }),
+      NotAString: 1,
+      NotAnObject: Object.freeze([]),
+    });
+    const store = new SqliteStore(Fixture.MemoryDb);
+    try {
+      const created = store.createBuilderDraft({
+        title: suite.Title,
+        draft: {
+          ...BuilderDraft.emptyDraft(),
+          worldDefault: suite.SetKey,
+          worldDefaultVariants: { ...suite.Variants },
+        },
+      });
+      const fetched = store.getBuilderDraft(created.id);
+      assert.equal(fetched.draft.worldDefault, suite.SetKey);
+      assert.deepEqual(fetched.draft.worldDefaultVariants, { ...suite.Variants });
+    } finally {
+      store.close();
+    }
+
+    assert.throws(
+      () => BuilderDraft.validateInput({ draft: { worldDefault: suite.NotAString } }, { partial: true }),
+      TypeError,
+    );
+    assert.throws(
+      () => BuilderDraft.validateInput({ draft: { worldDefaultVariants: suite.NotAnObject } }, { partial: true }),
+      TypeError,
+    );
+    const olderDraft = BuilderDraft.emptyDraft();
+    delete olderDraft.worldDefault;
+    delete olderDraft.worldDefaultVariants;
+    assert.deepEqual(BuilderDraft.validateInput({ draft: olderDraft }).draft, olderDraft);
+  });
 });
 
 describe('BuilderDraftStore CRUD, auto-sync, pagination, search & rollback', () => {

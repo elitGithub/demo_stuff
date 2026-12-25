@@ -741,6 +741,8 @@ export class BuilderDraftState {
       },
       models: {},
       ruleToggles: [],
+      worldDefault: cfg.Empty,
+      worldDefaultVariants: {},
     };
   }
 
@@ -1029,6 +1031,20 @@ export class BuilderDraftState {
         }));
     }
 
+    if (typeof raw.worldDefault === cfg.ValueType.String) {
+      base.worldDefault = raw.worldDefault;
+    }
+    if (
+      raw.worldDefaultVariants !== null &&
+      typeof raw.worldDefaultVariants === cfg.ValueType.Object &&
+      !Array.isArray(raw.worldDefaultVariants)
+    ) {
+      base.worldDefaultVariants = Object.fromEntries(
+        Object.entries(raw.worldDefaultVariants)
+          .filter(([, variantKey]) => typeof variantKey === cfg.ValueType.String),
+      );
+    }
+
     return base;
   }
 
@@ -1090,6 +1106,8 @@ export class BuilderDraftState {
         cadence: raw.cadence,
         models: raw.models,
         ruleToggles: raw.ruleToggles,
+        worldDefault: raw.worldDefault,
+        worldDefaultVariants: raw.worldDefaultVariants,
       },
       { settings },
     );
@@ -2110,6 +2128,13 @@ export class BuilderDraftState {
         ruleId: toggle.ruleId,
         enabled: Boolean(toggle.enabled),
       }));
+    }
+
+    if (draft.worldDefault !== cfg.Empty) {
+      payload.worldDefault = draft.worldDefault;
+      if (Object.keys(draft.worldDefaultVariants).length > limits.Zero) {
+        payload.worldDefaultVariants = { ...draft.worldDefaultVariants };
+      }
     }
 
     if (typeof draftId === cfg.ValueType.String && draftId.trim().length > limits.Zero) {

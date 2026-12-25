@@ -2,6 +2,7 @@ import { BuilderDraftState } from './BuilderDraftState.mjs';
 import { CollapsibleSection } from './CollapsibleSection.mjs';
 import { ErrorText } from './ErrorText.mjs';
 import { ModelCatalogView } from './ModelCatalogView.mjs';
+import { WorldDefaultChoices } from './WorldDefaultChoices.mjs';
 
 export class BuilderScenarioSection {
   static Settings = Object.freeze({
@@ -88,6 +89,8 @@ export class BuilderScenarioSection {
       ModelsCadenceSection: 'builder-models-cadence-section',
       CadencePrefix: BuilderDraftState.FieldIds.CadencePrefix,
       ModelSlotPrefix: 'builder-model-slot-',
+      WorldDefault: 'builder-world-default',
+      WorldVariantPrefix: 'builder-world-variant-',
     }),
     CadenceFields: Object.freeze([
       Object.freeze({ key: 'scribeInterval', label: 'Scribe interval (turns, 0 = off)', placeholder: 'Default from settings' }),
@@ -158,6 +161,8 @@ export class BuilderScenarioSection {
       ModelHiddenOption: 'Current model (filtered)',
       SoloScribeHint: 'Solo campaigns do not run the Scribe (always 0).',
       ScenarioGeneratedSuccess: 'Generated scenario and story hooks.',
+      WorldDefaultLabel: 'World default',
+      LoadingWorldDefaults: 'Loading world defaults...',
     }),
     Errors: Object.freeze({
       Options: 'BuilderScenarioSection options must be a plain object.',
@@ -179,6 +184,11 @@ export class BuilderScenarioSection {
   #generation = BuilderScenarioSection.Settings.Zero;
   #activeAbort = null;
   #generating = false;
+  #worldSets = null;
+  #worldSetsLoading = false;
+  #worldSetsFailed = false;
+  #worldSetsAbort = null;
+  #worldSetsGeneration = BuilderScenarioSection.Settings.Zero;
 
   /**
    * @param {{documentRef?: Document | null, api: object, getCatalog?: (() => object | null) | null, onDraftMutated?: (() => void) | null, onRerender?: ((focusId?: string) => void) | null, onAlert?: ((message: string, level?: string) => void) | null, isOpenCheck?: (() => boolean) | null}} [options]
@@ -227,6 +237,11 @@ export class BuilderScenarioSection {
       this.#activeAbort.abort();
     }
     this.#activeAbort = null;
+    this.#worldSetsGeneration += BuilderScenarioSection.Settings.One;
+    this.#worldSetsLoading = false;
+    this.#worldSetsFailed = false;
+    this.#worldSetsAbort?.abort();
+    this.#worldSetsAbort = null;
   }
 
   /**
@@ -297,6 +312,82 @@ export class BuilderScenarioSection {
       this.#createField(cfg.Text.TitleLabel, titleInput, { required: true }),
     );
     coreCard.append(coreTopGrid);
+
+    if (typeof this.#api.getWorldDefaultSets === cfg.ValueType.Function) {
+      if (this.#worldSets === null && !this.#worldSetsLoading && !this.#worldSetsFailed) {
+        const controller = new AbortController();
+        const generation = this.#worldSetsGeneration;
+        this.#worldSetsAbort = controller;
+        this.#worldSetsLoading = true;
+        /**
+         * @returns {Promise<void>}
+         */
+        void (async () => {
+          try {
+            const response = await this.#api.getWorldDefaultSets({ signal: controller.signal });
+            if (this.#isStaleWorldSetsAnswer(generation)) {
+              return;
+            }
+            this.#worldSets = Array.isArray(response.sets) ? response.sets : WorldDefaultChoices.Settings.NoSets;
+          } catch (loadError) {
+            if (this.#isStaleWorldSetsAnswer(generation)) {
+              return;
+            }
+            this.#worldSetsFailed = true;
+            this.#onAlert(ErrorText.of(loadError), cfg.BannerLevel.Danger);
+          } finally {
+            if (generation === this.#worldSetsGeneration) {
+              this.#worldSetsAbort = null;
+              this.#worldSetsLoading = false;
+              if (this.#isOpenCheck()) {
+                this.#onRerender();
+              }
+            }
+          }
+        })();
+      }
+
+      const worldGrid = this.#documentRef.createElement(cfg.Tag.Div);
+      worldGrid.className = cfg.Css.GridTwo;
+      if (this.#worldSetsLoading) {
+        const loadingHint = this.#documentRef.createElement(cfg.Tag.Paragraph);
+        loadingHint.className = cfg.Css.Hint;
+        loadingHint.textContent = cfg.Text.LoadingWorldDefaults;
+        worldGrid.append(this.#createField(cfg.Text.WorldDefaultLabel, loadingHint));
+      } else {
+        const setOptions = WorldDefaultChoices.setOptions(this.#worldSets);
+        if (draft.worldDefault !== cfg.Empty && !setOptions.some((option) => option.value === draft.worldDefault)) {
+          setOptions.push({ value: draft.worldDefault, label: draft.worldDefault });
+        }
+        const setSelect = this.#createSelect({
+          id: cfg.Ids.WorldDefault,
+          value: draft.worldDefault,
+          options: setOptions,
+          disabled: isBusy,
+          onChange: (nextSet) => {
+            draft.worldDefault = nextSet;
+            draft.worldDefaultVariants = {};
+            this.#onDraftMutated();
+            this.#onRerender(cfg.Ids.WorldDefault);
+          },
+        });
+        worldGrid.append(this.#createField(cfg.Text.WorldDefaultLabel, setSelect));
+        for (const heading of WorldDefaultChoices.variantHeadings(this.#worldSets, draft.worldDefault)) {
+          const variantSelect = this.#createSelect({
+            id: `${cfg.Ids.WorldVariantPrefix}${heading.key}`,
+            value: draft.worldDefaultVariants[heading.key] ?? heading.variants[cfg.Zero].key,
+            options: WorldDefaultChoices.variantOptions(heading),
+            disabled: isBusy,
+            onChange: (nextVariant) => {
+              draft.worldDefaultVariants[heading.key] = nextVariant;
+              this.#onDraftMutated();
+            },
+          });
+          worldGrid.append(this.#createField(heading.label, variantSelect));
+        }
+      }
+      coreCard.append(worldGrid);
+    }
 
     const premiseInput = this.#createTextControl({
       id: cfg.Ids.Premise,
@@ -814,6 +905,14 @@ export class BuilderScenarioSection {
     stack.append(modelsPanel.details);
 
     container.replaceChildren(stack);
+  }
+
+  /**
+   * @param {number} generation
+   * @returns {boolean}
+   */
+  #isStaleWorldSetsAnswer(generation) {
+    return generation !== this.#worldSetsGeneration || !this.#isOpenCheck();
   }
 
   /**

@@ -13,7 +13,6 @@ import { ScribeCategory } from '../scribe/ScribeCategory.mjs';
 import { ScribeKnowledge } from '../scribe/ScribeKnowledge.mjs';
 import { ScribeLogCore } from '../scribe/ScribeLogCore.mjs';
 import { ScribeReplay } from '../scribe/ScribeReplay.mjs';
-import { ScribeText } from '../scribe/ScribeText.mjs';
 import { WorldStateExtractorService } from '../scribe/WorldStateExtractorService.mjs';
 import { WorldStateMigrationService } from '../scribe/WorldStateMigrationService.mjs';
 import { AbortError } from '../store/AbortError.mjs';
@@ -60,10 +59,13 @@ import { ReplyLogAction } from '../openrouter/ReplyLogAction.mjs';
 import { SyncPushReason } from '../sync/SyncPushReason.mjs';
 import { SyncStatus } from '../sync/SyncStatus.mjs';
 import { ErrorAnswer } from './ErrorAnswer.mjs';
+import { HttpError } from './HttpError.mjs';
 import { RateLimiter } from './RateLimiter.mjs';
+import { RequestChecks } from './RequestChecks.mjs';
 import { SecretRedactor } from './SecretRedactor.mjs';
 import { Security } from './Security.mjs';
 import { SseStream } from './SseStream.mjs';
+import { HttpStatus } from './enums/HttpStatus.mjs';
 
 export class Router {
   static #AllowedMethods = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
@@ -205,7 +207,6 @@ export class Router {
     EditKeys: Object.freeze(['text']),
     NoKeys: Object.freeze([]),
     LimitRule: Object.freeze({ name: 'limit', min: 1, max: 50, defaultValue: 25 }),
-    NotFound: 'Not found.',
   });
   static #Findings = Object.freeze({
     Segment: 'findings',
@@ -334,9 +335,6 @@ export class Router {
       WizardLorebookNotArray: 'cast member lorebookEntries must be an array.',
       WizardLorebookItemNotObject: 'lorebookEntries items must be plain objects.',
       SceneCharacterIdsBeforeCreate: 'New campaign sceneState cannot reference characters before creation.',
-      SceneStateNotObject: 'sceneState must be a plain object.',
-      ScenePinnedStyleInvalid: 'sceneState.pinnedStyle must be null or a valid SceneStyle.',
-      SceneStyleInvalid: 'sceneState.style must be a valid SceneStyle.',
       SceneCharacterIdInvalid: 'sceneState character IDs must be non-empty strings.',
       PlayerCharacterIdInvalid: 'playerCharacterId must be null or a non-empty string.',
       ArchivedPlayerCharacter: 'Cannot set archived character as playerCharacterId.',
@@ -1129,8 +1127,6 @@ export class Router {
         'relationshipRestructureService must be null or provide previewStream(), apply(), and dismiss().',
       MigrationUnavailable: 'World-state migration service is not available.',
       RelationshipRestructureUnavailable: 'Relationship restructure service is not available.',
-      MustBeObjectSuffix: ' must be a plain object.',
-      NoSymbolsSuffix: ' must not contain symbol keys.',
       EmptyPatch: 'At least one field must be provided.',
       PinnedBoolean: 'pinned must be a boolean.',
       NeedsReviewBoolean: 'needsReview must be a boolean.',
@@ -1764,7 +1760,7 @@ export class Router {
         if (method === 'PUT') {
           await this.#runWithAbortController(request, response, async (signal) => {
             const body = await Security.readJsonBody(request);
-            this.#assertAllowedKeys(
+            RequestChecks.assertAllowedKeys(
               body,
               Router.#SettingsAllowedKeys,
               Router.#SettingsContextLabel,
@@ -1774,31 +1770,31 @@ export class Router {
             if (hasApiKeyField) {
               const candidateKey = body.openRouterApiKey;
               if (candidateKey !== null && typeof candidateKey !== 'string') {
-                throw this.#createHttpError(400, 'openRouterApiKey must be a string or null.');
+                throw HttpError.create(400, 'openRouterApiKey must be a string or null.');
               }
               if (typeof candidateKey === 'string') {
                 extraSecrets.push(candidateKey);
                 if (/[\u0000-\u001f\u007f]|[^\u0000-\u00ff]/.test(candidateKey)) {
-                  throw this.#createHttpError(400, 'openRouterApiKey contains invalid control or non-ByteString characters.');
+                  throw HttpError.create(400, 'openRouterApiKey contains invalid control or non-ByteString characters.');
                 }
                 const trimmedKey = candidateKey.trim();
                 if (trimmedKey.length > 0 && /\s/.test(trimmedKey)) {
-                  throw this.#createHttpError(400, 'openRouterApiKey must not contain whitespace.');
+                  throw HttpError.create(400, 'openRouterApiKey must not contain whitespace.');
                 }
               }
             }
 
             if (body.sceneStyles !== undefined) {
               if (body.sceneStyles === null || typeof body.sceneStyles !== 'object' || Array.isArray(body.sceneStyles)) {
-                throw this.#createHttpError(400, 'sceneStyles must be an object.');
+                throw HttpError.create(400, 'sceneStyles must be an object.');
               }
               const editableStyles = new Set(SceneStyle.EditableValues);
               for (const [styleKey, styleText] of Object.entries(body.sceneStyles)) {
                 if (!editableStyles.has(styleKey)) {
-                  throw this.#createHttpError(400, `sceneStyles.${styleKey} is not an editable scene style.`);
+                  throw HttpError.create(400, `sceneStyles.${styleKey} is not an editable scene style.`);
                 }
                 if (typeof styleText !== 'string') {
-                  throw this.#createHttpError(400, `sceneStyles.${styleKey} must be a string.`);
+                  throw HttpError.create(400, `sceneStyles.${styleKey} must be a string.`);
                 }
               }
             }
@@ -1819,13 +1815,13 @@ export class Router {
 
             if (body.imageModeration !== undefined && body.imageModeration !== null) {
               if (typeof body.imageModeration !== Router.#Logging.TypeNames.String) {
-                throw this.#createHttpError(
+                throw HttpError.create(
                   Router.#Avatar.StatusBadRequest,
                   SqliteStore.Settings.ImageModerationTypeError,
                 );
               }
               if (!ImageModeration.AllValues.includes(body.imageModeration)) {
-                throw this.#createHttpError(
+                throw HttpError.create(
                   Router.#Avatar.StatusBadRequest,
                   SqliteStore.Settings.ImageModerationRangeError,
                 );
@@ -1834,7 +1830,7 @@ export class Router {
 
             if (body.imageSafetyTolerance !== undefined && body.imageSafetyTolerance !== null) {
               if (typeof body.imageSafetyTolerance !== Router.#Logging.TypeNames.Number) {
-                throw this.#createHttpError(
+                throw HttpError.create(
                   Router.#Avatar.StatusBadRequest,
                   SqliteStore.Settings.ImageSafetyToleranceTypeError,
                 );
@@ -1844,7 +1840,7 @@ export class Router {
                 body.imageSafetyTolerance < ImageSafetyTolerance.Min ||
                 body.imageSafetyTolerance > ImageSafetyTolerance.Max
               ) {
-                throw this.#createHttpError(
+                throw HttpError.create(
                   Router.#Avatar.StatusBadRequest,
                   SqliteStore.Settings.ImageSafetyToleranceRangeError,
                 );
@@ -2155,20 +2151,20 @@ export class Router {
 
       if (segments.length === 2 && segments[1] === 'campaigns') {
         if (method === 'GET') {
-          const limit = this.#parseIntParam(searchParams.get('limit'), {
+          const limit = RequestChecks.parseIntParam(searchParams.get('limit'), {
             name: 'limit',
             min: 1,
             max: 50,
             defaultValue: 25,
           });
-          const after = this.#parseCursorParam(searchParams);
+          const after = RequestChecks.parseCursorParam(searchParams);
           Security.sendJson(response, 200, this.#store.listCampaigns({ limit, after }));
           return;
         }
         if (method === Router.#Solo.Method.Post) {
           await this.#runWithAbortController(request, response, async (signal) => {
             const body = await Security.readJsonBody(request);
-            this.#assertAllowedKeys(
+            RequestChecks.assertAllowedKeys(
               body,
               Router.#Solo.CampaignCreateKeys,
               Router.#Solo.Label.Campaign,
@@ -2203,50 +2199,50 @@ export class Router {
         }
         await this.#runWithAbortController(request, response, async (signal) => {
           const body = await Security.readJsonBody(request, { maxBytes: Router.#Builder.MaxBodyBytes });
-          this.#assertAllowedKeys(body, SqliteStore.Settings.WizardAllowedKeys, Router.#Solo.Label.Wizard);
+          RequestChecks.assertAllowedKeys(body, SqliteStore.Settings.WizardAllowedKeys, Router.#Solo.Label.Wizard);
           if (body.sceneState !== undefined) {
             this.#assertNewCampaignSceneState(body.sceneState);
-            this.#assertSceneStateStyles(body.sceneState);
+            RequestChecks.assertSceneStateStyles(body.sceneState);
           }
           if (body.player !== undefined && body.player !== null) {
             if (typeof body.player !== 'object' || Array.isArray(body.player)) {
-              throw this.#createHttpError(
+              throw HttpError.create(
                 Router.#Solo.Status.BadRequest,
                 Router.#Solo.Messages.WizardPlayerNotObject,
               );
             }
-            this.#assertAllowedKeys(body.player, SqliteStore.Settings.WizardPlayerKeys, Router.#Solo.Label.WizardPlayer);
-            this.#assertCharacterIdentity(body.player);
+            RequestChecks.assertAllowedKeys(body.player, SqliteStore.Settings.WizardPlayerKeys, Router.#Solo.Label.WizardPlayer);
+            RequestChecks.assertCharacterIdentity(body.player);
           }
           if (body.cast !== undefined) {
             if (!Array.isArray(body.cast)) {
-              throw this.#createHttpError(
+              throw HttpError.create(
                 Router.#Solo.Status.BadRequest,
                 Router.#Solo.Messages.WizardCastNotArray,
               );
             }
             for (const castItem of body.cast) {
               if (castItem === null || typeof castItem !== 'object' || Array.isArray(castItem)) {
-                throw this.#createHttpError(
+                throw HttpError.create(
                   Router.#Solo.Status.BadRequest,
                   Router.#Solo.Messages.WizardCastItemNotObject,
                 );
               }
-              this.#assertAllowedKeys(castItem, SqliteStore.Settings.WizardCastKeys, Router.#Solo.Label.WizardCast);
-              this.#assertCharacterIdentity(castItem);
+              RequestChecks.assertAllowedKeys(castItem, SqliteStore.Settings.WizardCastKeys, Router.#Solo.Label.WizardCast);
+              RequestChecks.assertCharacterIdentity(castItem);
               if (castItem.presetRelationships !== undefined) {
                 try {
                   CharacterTemplate.validatePresetRelationships(castItem.presetRelationships);
                 } catch (validationError) {
                   if (validationError instanceof TypeError || validationError instanceof RangeError) {
-                    throw this.#createHttpError(Router.#Solo.Status.BadRequest, validationError.message);
+                    throw HttpError.create(Router.#Solo.Status.BadRequest, validationError.message);
                   }
                   throw validationError;
                 }
               }
               if (castItem.lorebookEntries !== undefined) {
                 if (!Array.isArray(castItem.lorebookEntries)) {
-                  throw this.#createHttpError(
+                  throw HttpError.create(
                     Router.#Solo.Status.BadRequest,
                     Router.#Solo.Messages.WizardLorebookNotArray,
                   );
@@ -2258,12 +2254,12 @@ export class Router {
                 let convertedLegacy = false;
                 for (const lorebookEntry of castItem.lorebookEntries) {
                   if (lorebookEntry === null || typeof lorebookEntry !== 'object' || Array.isArray(lorebookEntry)) {
-                    throw this.#createHttpError(
+                    throw HttpError.create(
                       Router.#Solo.Status.BadRequest,
                       Router.#Solo.Messages.WizardLorebookItemNotObject,
                     );
                   }
-                  this.#assertAllowedKeys(
+                  RequestChecks.assertAllowedKeys(
                     lorebookEntry,
                     SqliteStore.Settings.WizardLorebookEntryKeys,
                     Router.#Solo.Label.WizardLorebookEntry,
@@ -2271,14 +2267,14 @@ export class Router {
                   if (lorebookEntry.kind === EntryKind.Relationship) {
                     const cleanText = CardEntryRules.checkText(lorebookEntry.text);
                     if (typeof lorebookEntry.about !== Router.#WorldState.StringType) {
-                      throw this.#createHttpError(
+                      throw HttpError.create(
                         Router.#Solo.Status.BadRequest,
                         CardEntryRules.Settings.Messages.notString(CardEntryRules.Settings.AboutField),
                       );
                     }
                     const aboutProblem = CardEntryRules.findAboutProblem(lorebookEntry.about);
                     if (aboutProblem !== null) {
-                      throw this.#createHttpError(Router.#Solo.Status.BadRequest, aboutProblem);
+                      throw HttpError.create(Router.#Solo.Status.BadRequest, aboutProblem);
                     }
                     convertedPresets.push({
                       toLabel: lorebookEntry.about.trim(),
@@ -2293,7 +2289,7 @@ export class Router {
                     continue;
                   }
                   if (!SqliteStore.Settings.EntryListKindOrder.includes(lorebookEntry.kind)) {
-                    throw this.#createHttpError(
+                    throw HttpError.create(
                       Router.#Solo.Status.BadRequest,
                       SqliteStore.Settings.EntryMessages.UnknownKind,
                     );
@@ -2356,7 +2352,7 @@ export class Router {
               const body = await Security.readJsonBody(request);
               const existingCampaign = this.#requireCampaign(campaignId);
               if (Object.hasOwn(body, Router.#Solo.Field.CampaignType)) {
-                throw this.#createHttpError(
+                throw HttpError.create(
                   Router.#Solo.Status.BadRequest,
                   SqliteStore.Settings.SoloMessages.CampaignTypeImmutable,
                 );
@@ -2370,7 +2366,7 @@ export class Router {
                 this.#requireIdleCampaign(campaignId);
               }
               if (body.sceneState !== undefined) {
-                this.#assertSceneStateStyles(body.sceneState);
+                RequestChecks.assertSceneStateStyles(body.sceneState);
                 if (Object.hasOwn(body.sceneState, Router.#Flashback.FlashbackField)) {
                   const incomingFlashback = body.sceneState.flashback;
                   const existingFlashback = existingCampaign.sceneState.flashback ?? null;
@@ -2378,7 +2374,7 @@ export class Router {
                     incomingFlashback === undefined ||
                     JSON.stringify(incomingFlashback) !== JSON.stringify(existingFlashback);
                   if (flashbackChanged) {
-                    throw this.#createHttpError(
+                    throw HttpError.create(
                       Router.#Flashback.Status.BadRequest,
                       Router.#Flashback.Messages.DirectFlashbackPatch,
                     );
@@ -2398,7 +2394,7 @@ export class Router {
                         ? incomingValue.trim().toLowerCase() !== existingValue.trim().toLowerCase()
                         : incomingValue !== existingValue;
                     if (valuesDiffer) {
-                      throw this.#createHttpError(
+                      throw HttpError.create(
                         Router.#Flashback.Status.Conflict,
                         Router.#Flashback.Messages.ClockLockedDuringFlashback,
                       );
@@ -2414,14 +2410,14 @@ export class Router {
                 }
                 for (const charId of idsToCheck) {
                   if (typeof charId !== 'string' || charId.trim().length === Router.#Solo.Zero) {
-                    throw this.#createHttpError(
+                    throw HttpError.create(
                       Router.#Solo.Status.BadRequest,
                       Router.#Solo.Messages.SceneCharacterIdInvalid,
                     );
                   }
                   const character = this.#store.getCharacter(campaignId, charId);
                   if (character === null) {
-                    throw this.#createHttpError(
+                    throw HttpError.create(
                       Router.#Solo.Status.BadRequest,
                       Router.#Solo.Messages.characterNotInCampaign(charId),
                     );
@@ -2433,7 +2429,7 @@ export class Router {
                   body.playerCharacterId !== null &&
                   (typeof body.playerCharacterId !== 'string' || body.playerCharacterId.trim().length === Router.#Solo.Zero)
                 ) {
-                  throw this.#createHttpError(
+                  throw HttpError.create(
                     Router.#Solo.Status.BadRequest,
                     Router.#Solo.Messages.PlayerCharacterIdInvalid,
                   );
@@ -2452,13 +2448,13 @@ export class Router {
                     if (body.playerCharacterId !== null) {
                       const targetCharacter = this.#store.getCharacter(campaignId, body.playerCharacterId);
                       if (targetCharacter === null) {
-                        throw this.#createHttpError(
+                        throw HttpError.create(
                           Router.#Solo.Status.BadRequest,
                           Router.#Solo.Messages.characterNotInCampaign(body.playerCharacterId),
                         );
                       }
                       if (targetCharacter.archived === true) {
-                        throw this.#createHttpError(
+                        throw HttpError.create(
                           Router.#Solo.Status.BadRequest,
                           Router.#Solo.Messages.ArchivedPlayerCharacter,
                         );
@@ -2481,7 +2477,7 @@ export class Router {
                     return this.#store.updateCampaign(campaignId, body);
                   });
               if (updated === null) {
-                throw this.#createHttpError(
+                throw HttpError.create(
                   Router.#Solo.Status.NotFound,
                   Router.#Solo.Messages.campaignNotFound(campaignId),
                 );
@@ -2498,14 +2494,14 @@ export class Router {
             this.#requireCampaign(campaignId);
             this.#requireIdleCampaign(campaignId);
             if ((this.#activeCampaignLlmCounts.get(campaignId) ?? Router.#Bookkeeping.Zero) > Router.#Bookkeeping.Zero) {
-              throw this.#createHttpError(
+              throw HttpError.create(
                 Router.#Bookkeeping.StatusConflict,
                 `An LLM operation is currently active for campaign ${campaignId}.`,
               );
             }
             const deleted = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
               if ((this.#activeCampaignLlmCounts.get(campaignId) ?? Router.#Bookkeeping.Zero) > Router.#Bookkeeping.One) {
-                throw this.#createHttpError(
+                throw HttpError.create(
                   Router.#Bookkeeping.StatusConflict,
                   `An LLM operation is currently active for campaign ${campaignId}.`,
                 );
@@ -2514,7 +2510,7 @@ export class Router {
               try {
                 await this.#abortCampaignBookkeeping(campaignId, { clearStatus: true });
                 if ((this.#activeCampaignLlmCounts.get(campaignId) ?? Router.#Bookkeeping.Zero) > Router.#Bookkeeping.One) {
-                  throw this.#createHttpError(
+                  throw HttpError.create(
                     Router.#Bookkeeping.StatusConflict,
                     `An LLM operation is currently active for campaign ${campaignId}.`,
                   );
@@ -2525,7 +2521,7 @@ export class Router {
               }
             });
             if (!deleted) {
-              throw this.#createHttpError(Router.#Bookkeeping.StatusNotFound, `Campaign not found: ${campaignId}`);
+              throw HttpError.create(Router.#Bookkeeping.StatusNotFound, `Campaign not found: ${campaignId}`);
             }
             Security.sendJson(response, Router.#Bookkeeping.StatusOk, { deleted: true });
             return;
@@ -2545,16 +2541,16 @@ export class Router {
               } else if (rawInclude === 'false') {
                 includeArchived = false;
               } else {
-                throw this.#createHttpError(400, 'includeArchived must be true or false.');
+                throw HttpError.create(400, 'includeArchived must be true or false.');
               }
             }
-            const limit = this.#parseIntParam(searchParams.get('limit'), {
+            const limit = RequestChecks.parseIntParam(searchParams.get('limit'), {
               name: 'limit',
               min: 1,
               max: 50,
               defaultValue: 25,
             });
-            const after = this.#parseCursorParam(searchParams);
+            const after = RequestChecks.parseCursorParam(searchParams);
             const rawQuery = searchParams.has('q') ? searchParams.get('q') : null;
             if (
               rawQuery !== null &&
@@ -2563,7 +2559,7 @@ export class Router {
                 SqliteStore.Settings.ControlCharPattern.test(rawQuery)
               )
             ) {
-              throw this.#createHttpError(
+              throw HttpError.create(
                 400,
                 `q must be at most ${SqliteStore.Settings.MaxCharacterQueryLength} characters without control characters.`,
               );
@@ -2578,7 +2574,7 @@ export class Router {
           if (method === 'POST') {
             this.#requireCampaign(campaignId);
             const body = await Security.readJsonBody(request);
-            this.#assertAllowedKeys(
+            RequestChecks.assertAllowedKeys(
               body,
               [
                 'slug',
@@ -2598,9 +2594,9 @@ export class Router {
               ],
               'character',
             );
-            this.#assertCharacterIdentity(body);
+            RequestChecks.assertCharacterIdentity(body);
             if (body.isPlayer === true && body.archived === true) {
-              throw this.#createHttpError(400, 'Archived character cannot be marked as active player.');
+              throw HttpError.create(400, 'Archived character cannot be marked as active player.');
             }
             const createWarnings = await this.#checkModelOverride(request, response, {
               characterName: typeof body.name === 'string' && body.name.trim().length > 0
@@ -2655,25 +2651,25 @@ export class Router {
           const characterId = segments[4];
           if (method === 'GET') {
             this.#requireEntryScope(campaignId, characterId, null);
-            const limit = this.#parseIntParam(searchParams.get('limit'), Router.#Entry.LimitRule);
-            const after = this.#parseCursorParam(searchParams);
+            const limit = RequestChecks.parseIntParam(searchParams.get('limit'), Router.#Entry.LimitRule);
+            const after = RequestChecks.parseCursorParam(searchParams);
             const state = searchParams.has('state') ? searchParams.get('state') : EntryState.Current;
             Security.sendJson(
               response,
               200,
-              this.#requireFound(this.#store.listCardEntries(campaignId, characterId, { state, limit, after })),
+              RequestChecks.requireFound(this.#store.listCardEntries(campaignId, characterId, { state, limit, after })),
             );
             return;
           }
           if (method === 'POST') {
             this.#requireEntryScope(campaignId, characterId, null);
             const body = await Security.readJsonBody(request);
-            this.#assertAllowedKeys(body, Router.#Entry.CreateKeys, Router.#Entry.Label);
+            RequestChecks.assertAllowedKeys(body, Router.#Entry.CreateKeys, Router.#Entry.Label);
             this.#requireIdleCampaign(campaignId);
             Security.sendJson(
               response,
               201,
-              this.#requireFound(this.#store.createCardEntry(campaignId, characterId, body)),
+              RequestChecks.requireFound(this.#store.createCardEntry(campaignId, characterId, body)),
             );
             return;
           }
@@ -2694,12 +2690,12 @@ export class Router {
           }
           this.#requireEntryScope(campaignId, segments[4], segments[6]);
           const body = await Security.readJsonBody(request);
-          this.#assertAllowedKeys(body, Router.#Entry.EditKeys, Router.#Entry.Label);
+          RequestChecks.assertAllowedKeys(body, Router.#Entry.EditKeys, Router.#Entry.Label);
           this.#requireIdleCampaign(campaignId);
           Security.sendJson(
             response,
             200,
-            this.#requireFound(this.#store.editCardEntry(campaignId, segments[4], segments[6], body)),
+            RequestChecks.requireFound(this.#store.editCardEntry(campaignId, segments[4], segments[6], body)),
           );
           return;
         }
@@ -2717,12 +2713,12 @@ export class Router {
             return;
           }
           this.#requireEntryScope(campaignId, segments[4], segments[6]);
-          const limit = this.#parseIntParam(searchParams.get('limit'), Router.#Entry.LimitRule);
-          const after = this.#parseCursorParam(searchParams);
+          const limit = RequestChecks.parseIntParam(searchParams.get('limit'), Router.#Entry.LimitRule);
+          const after = RequestChecks.parseCursorParam(searchParams);
           Security.sendJson(
             response,
             200,
-            this.#requireFound(this.#store.listCardEntryHistory(campaignId, segments[4], segments[6], { limit, after })),
+            RequestChecks.requireFound(this.#store.listCardEntryHistory(campaignId, segments[4], segments[6], { limit, after })),
           );
           return;
         }
@@ -2741,7 +2737,7 @@ export class Router {
           }
           this.#requireEntryScope(campaignId, segments[4], segments[6]);
           const body = await Security.readJsonBody(request, { allowEmpty: true });
-          this.#assertAllowedKeys(body, Router.#Entry.NoKeys, Router.#Entry.Label);
+          RequestChecks.assertAllowedKeys(body, Router.#Entry.NoKeys, Router.#Entry.Label);
           this.#requireIdleCampaign(campaignId);
           let entry;
           if (segments[7] === Router.#Entry.Retire) {
@@ -2751,7 +2747,7 @@ export class Router {
           } else {
             entry = this.#store.keepCardEntry(campaignId, segments[4], segments[6]);
           }
-          Security.sendJson(response, 200, this.#requireFound(entry));
+          Security.sendJson(response, 200, RequestChecks.requireFound(entry));
           return;
         }
 
@@ -2771,8 +2767,8 @@ export class Router {
             return;
           }
           this.#requireEnsembleCampaign(campaignId);
-          const limit = this.#parseIntParam(searchParams.get(Router.#Entry.LimitRule.name), Router.#Entry.LimitRule);
-          const after = this.#parseCursorParam(searchParams);
+          const limit = RequestChecks.parseIntParam(searchParams.get(Router.#Entry.LimitRule.name), Router.#Entry.LimitRule);
+          const after = RequestChecks.parseCursorParam(searchParams);
           Security.sendJson(
             response,
             Router.#Brain.Status.Ok,
@@ -2793,12 +2789,12 @@ export class Router {
             return;
           }
           this.#requireEnsembleCampaign(campaignId);
-          const limit = this.#parseIntParam(searchParams.get(Router.#Entry.LimitRule.name), Router.#Entry.LimitRule);
-          const after = this.#parseCursorParam(searchParams);
+          const limit = RequestChecks.parseIntParam(searchParams.get(Router.#Entry.LimitRule.name), Router.#Entry.LimitRule);
+          const after = RequestChecks.parseCursorParam(searchParams);
           Security.sendJson(
             response,
             Router.#Brain.Status.Ok,
-            this.#requireFound(this.#store.listBrainSummaries(campaignId, segments[5], { limit, after })),
+            RequestChecks.requireFound(this.#store.listBrainSummaries(campaignId, segments[5], { limit, after })),
           );
           return;
         }
@@ -2809,8 +2805,8 @@ export class Router {
             return;
           }
           this.#requireEnsembleCampaign(campaignId);
-          const limit = this.#parseIntParam(searchParams.get(Router.#Entry.LimitRule.name), Router.#Entry.LimitRule);
-          const after = this.#parseCursorParam(searchParams);
+          const limit = RequestChecks.parseIntParam(searchParams.get(Router.#Entry.LimitRule.name), Router.#Entry.LimitRule);
+          const after = RequestChecks.parseCursorParam(searchParams);
           Security.sendJson(
             response,
             Router.#Brain.Status.Ok,
@@ -2831,9 +2827,9 @@ export class Router {
           }
           this.#requireEnsembleCampaign(campaignId);
           const body = await Security.readJsonBody(request, { allowEmpty: true });
-          this.#assertAllowedKeys(body, Router.#Brain.AcceptAllKeys, Router.#Brain.AcceptAllLabel);
+          RequestChecks.assertAllowedKeys(body, Router.#Brain.AcceptAllKeys, Router.#Brain.AcceptAllLabel);
           if (!this.#isDistinctIdList(body.proposalIds)) {
-            throw this.#createHttpError(Router.#Brain.Status.BadRequest, Router.#Brain.Messages.ProposalIdsShape);
+            throw HttpError.create(Router.#Brain.Status.BadRequest, Router.#Brain.Messages.ProposalIdsShape);
           }
           this.#requireIdleCampaign(campaignId);
           const acceptedAll = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
@@ -2857,20 +2853,20 @@ export class Router {
           }
           this.#requireEnsembleCampaign(campaignId);
           const body = await Security.readJsonBody(request, { allowEmpty: true });
-          this.#assertAllowedKeys(body, Router.#Brain.AcceptKeys, Router.#Brain.AcceptLabel);
+          RequestChecks.assertAllowedKeys(body, Router.#Brain.AcceptKeys, Router.#Brain.AcceptLabel);
           if (body.text !== undefined && typeof body.text !== Router.#WorldState.StringType) {
-            throw this.#createHttpError(Router.#Brain.Status.BadRequest, Router.#Brain.Messages.TextType);
+            throw HttpError.create(Router.#Brain.Status.BadRequest, Router.#Brain.Messages.TextType);
           }
           if (body.bond !== undefined && typeof body.bond !== Router.#WorldState.StringType) {
-            throw this.#createHttpError(Router.#Brain.Status.BadRequest, Router.#Brain.Messages.BondType);
+            throw HttpError.create(Router.#Brain.Status.BadRequest, Router.#Brain.Messages.BondType);
           }
           if (body.temperature !== undefined && typeof body.temperature !== Router.#WorldState.StringType) {
-            throw this.#createHttpError(Router.#Brain.Status.BadRequest, Router.#Brain.Messages.TemperatureType);
+            throw HttpError.create(Router.#Brain.Status.BadRequest, Router.#Brain.Messages.TemperatureType);
           }
           this.#requireIdleCampaign(campaignId);
           const accepted = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
             await this.#awaitCampaignBookkeeping(campaignId);
-            return this.#requireFound(this.#store.acceptBrainProposal(
+            return RequestChecks.requireFound(this.#store.acceptBrainProposal(
               campaignId,
               segments[5],
               {
@@ -2897,11 +2893,11 @@ export class Router {
           }
           this.#requireEnsembleCampaign(campaignId);
           const body = await Security.readJsonBody(request, { allowEmpty: true });
-          this.#assertAllowedKeys(body, Router.#Brain.NoKeys, Router.#Brain.DropLabel);
+          RequestChecks.assertAllowedKeys(body, Router.#Brain.NoKeys, Router.#Brain.DropLabel);
           this.#requireIdleCampaign(campaignId);
           const dropped = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
             await this.#awaitCampaignBookkeeping(campaignId);
-            return this.#requireFound(this.#store.dropBrainProposal(campaignId, segments[5]));
+            return RequestChecks.requireFound(this.#store.dropBrainProposal(campaignId, segments[5]));
           });
           Security.sendJson(response, Router.#Brain.Status.Ok, dropped);
           return;
@@ -2913,8 +2909,8 @@ export class Router {
             return;
           }
           this.#requireEnsembleCampaign(campaignId);
-          const limit = this.#parseIntParam(searchParams.get(Router.#Entry.LimitRule.name), Router.#Entry.LimitRule);
-          const after = this.#parseCursorParam(searchParams);
+          const limit = RequestChecks.parseIntParam(searchParams.get(Router.#Entry.LimitRule.name), Router.#Entry.LimitRule);
+          const after = RequestChecks.parseCursorParam(searchParams);
           Security.sendJson(
             response,
             Router.#Brain.Status.Ok,
@@ -2930,10 +2926,10 @@ export class Router {
           }
           this.#requireEnsembleCampaign(campaignId);
           const body = await Security.readJsonBody(request, { allowEmpty: true });
-          this.#assertAllowedKeys(body, Router.#Brain.RoundKeys, Router.#Brain.RoundLabel);
+          RequestChecks.assertAllowedKeys(body, Router.#Brain.RoundKeys, Router.#Brain.RoundLabel);
           const hasCharacterIds = body.characterIds !== undefined;
           if (hasCharacterIds && !this.#isDistinctIdList(body.characterIds)) {
-            throw this.#createHttpError(Router.#Brain.Status.BadRequest, Router.#Brain.Messages.CharacterIdsShape);
+            throw HttpError.create(Router.#Brain.Status.BadRequest, Router.#Brain.Messages.CharacterIdsShape);
           }
           const characterIds = hasCharacterIds ? body.characterIds : null;
           this.#brainRoundService.plan({ campaignId, characterIds });
@@ -2965,14 +2961,14 @@ export class Router {
             this.#requireCampaign(campaignId);
             const character = this.#store.getCharacter(campaignId, characterId);
             if (character === null) {
-              throw this.#createHttpError(
+              throw HttpError.create(
                 Router.#Avatar.StatusNotFound,
                 Router.#Avatar.Messages.characterNotFound(characterId),
               );
             }
             const avatar = this.#store.getCharacterAvatar(campaignId, characterId);
             if (avatar === null) {
-              throw this.#createHttpError(
+              throw HttpError.create(
                 Router.#Avatar.StatusNotFound,
                 Router.#Avatar.Messages.avatarNotFound(characterId),
               );
@@ -2988,7 +2984,7 @@ export class Router {
             this.#requireCampaign(campaignId);
             const existingCharacter = this.#store.getCharacter(campaignId, characterId);
             if (existingCharacter === null) {
-              throw this.#createHttpError(
+              throw HttpError.create(
                 Router.#Avatar.StatusNotFound,
                 Router.#Avatar.Messages.characterNotFound(characterId),
               );
@@ -2996,7 +2992,7 @@ export class Router {
             const upload = await this.#readValidatedAvatarUpload(request);
             const updatedCharacter = this.#store.upsertCharacterAvatar(campaignId, characterId, upload);
             if (updatedCharacter === null) {
-              throw this.#createHttpError(
+              throw HttpError.create(
                 Router.#Avatar.StatusNotFound,
                 Router.#Avatar.Messages.characterNotFound(characterId),
               );
@@ -3008,7 +3004,7 @@ export class Router {
             this.#requireCampaign(campaignId);
             const updatedCharacter = this.#store.deleteCharacterAvatar(campaignId, characterId);
             if (updatedCharacter === null) {
-              throw this.#createHttpError(
+              throw HttpError.create(
                 Router.#Avatar.StatusNotFound,
                 Router.#Avatar.Messages.characterNotFound(characterId),
               );
@@ -3039,7 +3035,7 @@ export class Router {
           const characterId = segments[Router.#Avatar.CharacterIdIndex];
           const character = this.#store.getCharacter(campaignId, characterId);
           if (character === null) {
-            throw this.#createHttpError(
+            throw HttpError.create(
               Router.#Avatar.StatusNotFound,
               Router.#Avatar.Messages.characterNotFound(characterId),
             );
@@ -3067,20 +3063,20 @@ export class Router {
           this.#requireCampaign(campaignId);
           const character = this.#store.getCharacter(campaignId, characterId);
           if (character === null) {
-            throw this.#createHttpError(
+            throw HttpError.create(
               Router.#Avatar.StatusNotFound,
               Router.#Avatar.Messages.characterNotFound(characterId),
             );
           }
           const body = await Security.readJsonBody(request, { allowEmpty: true });
-          this.#assertAllowedKeys(
+          RequestChecks.assertAllowedKeys(
             body,
             LibraryStore.Settings.SaveCharacterOptionsKeys,
             Router.#Library.Label.SaveCharacterTemplate,
           );
           const characterTemplate = this.#store.saveCharacterTemplateFromCampaign(campaignId, characterId, body);
           if (characterTemplate === null) {
-            throw this.#createHttpError(
+            throw HttpError.create(
               Router.#Avatar.StatusNotFound,
               Router.#Avatar.Messages.characterNotFound(characterId),
             );
@@ -3099,14 +3095,14 @@ export class Router {
           }
           this.#requireCampaign(campaignId);
           const body = await Security.readJsonBody(request);
-          this.#assertAllowedKeys(
+          RequestChecks.assertAllowedKeys(
             body,
             LibraryStore.Settings.SaveWorldOptionsKeys,
             Router.#Library.Label.SaveWorldTemplate,
           );
           const template = this.#store.saveWorldTemplateFromCampaign(campaignId, body);
           if (template === null) {
-            throw this.#createHttpError(
+            throw HttpError.create(
               Router.#Solo.Status.NotFound,
               Router.#Solo.Messages.campaignNotFound(campaignId),
             );
@@ -3121,7 +3117,7 @@ export class Router {
             this.#requireCampaign(campaignId);
             const character = this.#store.getCharacter(campaignId, characterId);
             if (character === null) {
-              throw this.#createHttpError(404, `Character not found: ${characterId}`);
+              throw HttpError.create(404, `Character not found: ${characterId}`);
             }
             Security.sendJson(response, 200, { ...character, bookHints: this.#bookHints(campaignId, character) });
             return;
@@ -3130,10 +3126,10 @@ export class Router {
             this.#requireCampaign(campaignId);
             const existingCharacter = this.#store.getCharacter(campaignId, characterId);
             if (existingCharacter === null) {
-              throw this.#createHttpError(404, `Character not found: ${characterId}`);
+              throw HttpError.create(404, `Character not found: ${characterId}`);
             }
             const body = await Security.readJsonBody(request);
-            this.#assertAllowedKeys(
+            RequestChecks.assertAllowedKeys(
               body,
               [
                 'slug',
@@ -3152,12 +3148,12 @@ export class Router {
               ],
               'character',
             );
-            this.#assertCharacterIdentity(body);
+            RequestChecks.assertCharacterIdentity(body);
             if (body.isPlayer !== undefined && typeof body.isPlayer !== 'boolean') {
-              throw this.#createHttpError(400, 'isPlayer must be a boolean.');
+              throw HttpError.create(400, 'isPlayer must be a boolean.');
             }
             if (body.archived !== undefined && typeof body.archived !== 'boolean') {
-              throw this.#createHttpError(400, 'archived must be a boolean.');
+              throw HttpError.create(400, 'archived must be a boolean.');
             }
             const updateWarnings = await this.#checkModelOverride(request, response, {
               characterName: typeof body.name === 'string' && body.name.trim().length > 0
@@ -3173,12 +3169,12 @@ export class Router {
               return this.#store.runTransaction(() => {
                 const freshExisting = this.#store.getCharacter(campaignId, characterId);
                 if (freshExisting === null) {
-                  throw this.#createHttpError(404, `Character not found: ${characterId}`);
+                  throw HttpError.create(404, `Character not found: ${characterId}`);
                 }
                 const willBeArchived =
                   body.archived === true || (freshExisting.archived === true && body.archived !== false);
                 if (body.isPlayer === true && willBeArchived) {
-                  throw this.#createHttpError(400, 'Archived character cannot be marked as active player.');
+                  throw HttpError.create(400, 'Archived character cannot be marked as active player.');
                 }
                 const effectivePatch = body.archived === true && freshExisting.isPlayer === true
                   ? { ...body, isPlayer: false }
@@ -3212,7 +3208,7 @@ export class Router {
 
                 let character = this.#store.updateCharacter(campaignId, characterId, effectivePatch);
                 if (character === null) {
-                  throw this.#createHttpError(404, `Character not found: ${characterId}`);
+                  throw HttpError.create(404, `Character not found: ${characterId}`);
                 }
                 const latestCampaign = this.#store.getCampaign(campaignId);
                 if (character.isPlayer && latestCampaign !== null) {
@@ -3265,7 +3261,7 @@ export class Router {
             this.#requireCampaign(campaignId);
             const existingCharacter = this.#store.getCharacter(campaignId, characterId);
             if (existingCharacter === null) {
-              throw this.#createHttpError(404, `Character not found: ${characterId}`);
+              throw HttpError.create(404, `Character not found: ${characterId}`);
             }
             this.#requireIdleCampaign(campaignId);
             const deleted = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
@@ -3288,7 +3284,7 @@ export class Router {
               });
             });
             if (!deleted) {
-              throw this.#createHttpError(404, `Character not found: ${characterId}`);
+              throw HttpError.create(404, `Character not found: ${characterId}`);
             }
             Security.sendJson(response, 200, { deleted: true });
             return;
@@ -3311,7 +3307,7 @@ export class Router {
           this.#requireCampaign(campaignId);
           this.#requireSceneImageGenerationReady();
           const body = await Security.readJsonBody(request, { allowEmpty: true });
-          this.#assertAllowedKeys(body, Router.#SceneImages.DraftKeys, Router.#SceneImages.Label.Draft);
+          RequestChecks.assertAllowedKeys(body, Router.#SceneImages.DraftKeys, Router.#SceneImages.Label.Draft);
           try {
             const drafted = await this.#withCampaignLock(campaignId, { exclusive: false }, async () => {
               return await this.#runWithAbortController(request, response, async (signal) => {
@@ -3351,7 +3347,7 @@ export class Router {
           this.#requireCampaign(campaignId);
           this.#requireSceneImageGenerationReady();
           const body = await Security.readJsonBody(request);
-          this.#assertAllowedKeys(body, Router.#SceneImages.RenderKeys, Router.#SceneImages.Label.Render);
+          RequestChecks.assertAllowedKeys(body, Router.#SceneImages.RenderKeys, Router.#SceneImages.Label.Render);
           try {
             const rendered = await this.#withCampaignLock(campaignId, { exclusive: false }, async () => {
               return await this.#runWithAbortController(request, response, async (signal) => {
@@ -3385,13 +3381,13 @@ export class Router {
           if (method === Router.#Avatar.MethodGet) {
             for (const paramName of searchParams.keys()) {
               if (!Router.#SceneImages.ListQueryParamSet.has(paramName)) {
-                throw this.#createHttpError(
+                throw HttpError.create(
                   Router.#SceneImages.Status.BadRequest,
                   Router.#SceneImages.Messages.unknownQueryParam(paramName),
                 );
               }
             }
-            const limit = this.#parseIntParam(
+            const limit = RequestChecks.parseIntParam(
               searchParams.get(Router.#SceneImages.Param.Limit),
               Router.#SceneImages.LimitRule,
             );
@@ -3400,14 +3396,14 @@ export class Router {
             if (rawBeforeId !== null) {
               const trimmedBeforeId = rawBeforeId.trim();
               if (trimmedBeforeId.length === Router.#SceneImages.Zero) {
-                throw this.#createHttpError(
+                throw HttpError.create(
                   Router.#SceneImages.Status.BadRequest,
                   Router.#SceneImages.Messages.InvalidBeforeId,
                 );
               }
               beforeId = trimmedBeforeId;
             }
-            const sceneNumber = this.#parseIntParam(
+            const sceneNumber = RequestChecks.parseIntParam(
               searchParams.get(Router.#SceneImages.Param.SceneNumber),
               Router.#SceneImages.SceneNumberRule,
             );
@@ -3422,7 +3418,7 @@ export class Router {
             const body = await Security.readJsonBody(request, {
               maxBytes: Router.#SceneImages.PutMaxBodyBytes,
             });
-            this.#assertAllowedKeys(
+            RequestChecks.assertAllowedKeys(
               body,
               SqliteStore.Settings.SceneImageCreateKeys,
               Router.#SceneImages.Label.Create,
@@ -3450,7 +3446,7 @@ export class Router {
             const body = await Security.readJsonBody(request, {
               maxBytes: Router.#SceneImages.PutMaxBodyBytes,
             });
-            this.#assertAllowedKeys(
+            RequestChecks.assertAllowedKeys(
               body,
               SqliteStore.Settings.SceneImageUpdateKeys,
               Router.#SceneImages.Label.Update,
@@ -3460,7 +3456,7 @@ export class Router {
               return this.#store.updateSceneImage(campaignId, imageId, body);
             });
             if (updatedSceneImage === null) {
-              throw this.#createHttpError(
+              throw HttpError.create(
                 Router.#SceneImages.Status.NotFound,
                 Router.#SceneImages.Messages.notFound(imageId),
               );
@@ -3474,7 +3470,7 @@ export class Router {
               return this.#store.deleteSceneImage(campaignId, imageId);
             });
             if (!deleted) {
-              throw this.#createHttpError(
+              throw HttpError.create(
                 Router.#SceneImages.Status.NotFound,
                 Router.#SceneImages.Messages.notFound(imageId),
               );
@@ -3506,7 +3502,7 @@ export class Router {
             return this.#store.getSceneImageFile(campaignId, imageId);
           });
           if (imageFile === null) {
-            throw this.#createHttpError(
+            throw HttpError.create(
               Router.#SceneImages.Status.NotFound,
               Router.#SceneImages.Messages.notFound(imageId),
             );
@@ -3548,13 +3544,13 @@ export class Router {
         if (segments.length === 4 && segments[3] === 'turns') {
           if (method === 'GET') {
             this.#requireCampaign(campaignId);
-            const limit = this.#parseIntParam(searchParams.get('limit'), {
+            const limit = RequestChecks.parseIntParam(searchParams.get('limit'), {
               name: 'limit',
               min: 1,
               max: 50,
               defaultValue: 50,
             });
-            const beforeSeq = this.#parseIntParam(searchParams.get('beforeSeq'), {
+            const beforeSeq = RequestChecks.parseIntParam(searchParams.get('beforeSeq'), {
               name: 'beforeSeq',
               min: 1,
               max: Number.MAX_SAFE_INTEGER,
@@ -3567,20 +3563,20 @@ export class Router {
             const campaign = this.#requireCampaign(campaignId);
             const body = await Security.readJsonBody(request);
             if (Object.hasOwn(body, Router.#Turn.NarrationKey)) {
-              throw this.#createHttpError(400, Router.#Turn.NarrationRemovedMessage);
+              throw HttpError.create(400, Router.#Turn.NarrationRemovedMessage);
             }
-            this.#assertAllowedKeys(body, Router.#Turn.CreateKeys, Router.#Turn.TurnLabel);
+            RequestChecks.assertAllowedKeys(body, Router.#Turn.CreateKeys, Router.#Turn.TurnLabel);
 
             const continueScene = body.continueScene === undefined ? false : body.continueScene;
             if (typeof continueScene !== Router.#Logging.TypeNames.Boolean) {
-              throw this.#createHttpError(Router.#Turn.StatusBadRequest, Router.#Turn.ContinueSceneTypeError);
+              throw HttpError.create(Router.#Turn.StatusBadRequest, Router.#Turn.ContinueSceneTypeError);
             }
             const includePlayer = body.includePlayer === undefined ? false : body.includePlayer;
             if (typeof includePlayer !== Router.#Logging.TypeNames.Boolean) {
-              throw this.#createHttpError(Router.#Turn.StatusBadRequest, Router.#Turn.IncludePlayerTypeError);
+              throw HttpError.create(Router.#Turn.StatusBadRequest, Router.#Turn.IncludePlayerTypeError);
             }
             if (includePlayer && !continueScene) {
-              throw this.#createHttpError(
+              throw HttpError.create(
                 Router.#Turn.StatusBadRequest,
                 Router.#Turn.IncludePlayerRequiresContinueError,
               );
@@ -3589,20 +3585,20 @@ export class Router {
             const mode = body.mode === undefined ? TurnMode.Normal : body.mode;
             TurnMode.label(mode);
             if (continueScene && mode !== TurnMode.Normal) {
-              throw this.#createHttpError(Router.#Turn.StatusBadRequest, Router.#Turn.ContinueSceneModeError);
+              throw HttpError.create(Router.#Turn.StatusBadRequest, Router.#Turn.ContinueSceneModeError);
             }
             const rawText = body.text === undefined && (mode === TurnMode.Encounter || continueScene)
               ? Router.#Turn.EmptyText
               : body.text;
             if (typeof rawText !== Router.#Logging.TypeNames.String) {
-              throw this.#createHttpError(Router.#Turn.StatusBadRequest, Router.#Turn.TextTypeError);
+              throw HttpError.create(Router.#Turn.StatusBadRequest, Router.#Turn.TextTypeError);
             }
             if (continueScene && rawText.trim().length > Router.#Bookkeeping.Zero) {
-              throw this.#createHttpError(Router.#Turn.StatusBadRequest, Router.#Turn.ContinueSceneTextError);
+              throw HttpError.create(Router.#Turn.StatusBadRequest, Router.#Turn.ContinueSceneTextError);
             }
             const oocNudge = body.oocNudge === undefined ? null : body.oocNudge;
             if (oocNudge !== null && typeof oocNudge !== Router.#Logging.TypeNames.String) {
-              throw this.#createHttpError(Router.#Turn.StatusBadRequest, Router.#Turn.OocNudgeTypeError);
+              throw HttpError.create(Router.#Turn.StatusBadRequest, Router.#Turn.OocNudgeTypeError);
             }
             if (!continueScene && !(mode === TurnMode.Encounter && rawText.trim().length === Router.#Bookkeeping.Zero)) {
               this.#readCampaignPlayerMessage(campaign, rawText, mode);
@@ -3643,9 +3639,9 @@ export class Router {
           }
           const campaign = this.#requireCampaign(campaignId);
           const body = await Security.readJsonBody(request);
-          this.#assertAllowedKeys(body, Router.#Turn.PreviewKeys, Router.#Turn.PreviewLabel);
+          RequestChecks.assertAllowedKeys(body, Router.#Turn.PreviewKeys, Router.#Turn.PreviewLabel);
           if (typeof body.text !== 'string') {
-            throw this.#createHttpError(400, Router.#Turn.TextTypeError);
+            throw HttpError.create(400, Router.#Turn.TextTypeError);
           }
           const flashbackDraft = body.flashbackDraft === undefined ? null : body.flashbackDraft;
           const preview = PlayerMessageReader.formatPreview(
@@ -3669,7 +3665,7 @@ export class Router {
           }
           this.#requireCampaign(campaignId);
           const body = await Security.readJsonBody(request);
-          this.#assertAllowedKeys(body, flashbackConfig.StartKeys, flashbackConfig.StartLabel);
+          RequestChecks.assertAllowedKeys(body, flashbackConfig.StartKeys, flashbackConfig.StartLabel);
           this.#requireIdleCampaign(campaignId);
           const started = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
             return await this.#runWithAbortController(request, response, async (signal) => {
@@ -3703,7 +3699,7 @@ export class Router {
           }
           this.#requireCampaign(campaignId);
           const body = await Security.readJsonBody(request, { allowEmpty: true });
-          this.#assertAllowedKeys(body, flashbackConfig.EndKeys, flashbackConfig.EndLabel);
+          RequestChecks.assertAllowedKeys(body, flashbackConfig.EndKeys, flashbackConfig.EndLabel);
           this.#requireIdleCampaign(campaignId);
           const ended = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
             return await this.#runWithAbortController(request, response, async (signal) => {
@@ -3726,7 +3722,7 @@ export class Router {
           await Security.readJsonBody(request, { allowEmpty: true });
           const latestRegenerable = this.#store.getLatestRegenerableTurn(campaignId);
           if (latestRegenerable === null) {
-            throw this.#createHttpError(Router.#Turn.StatusNotFound, Router.#Turn.NoLatestTurnRegenerateError);
+            throw HttpError.create(Router.#Turn.StatusNotFound, Router.#Turn.NoLatestTurnRegenerateError);
           }
           this.#assertNotFlashbackExitTurn(latestRegenerable);
           const profile = CampaignTypeProfile.for(campaign.campaignType);
@@ -3754,14 +3750,14 @@ export class Router {
           await Security.readJsonBody(request, { allowEmpty: true });
           const latestRegenerable = this.#store.getLatestRegenerableTurn(campaignId);
           if (latestRegenerable === null) {
-            throw this.#createHttpError(Router.#Turn.StatusNotFound, Router.#Turn.NoLatestTurnRegenerateError);
+            throw HttpError.create(Router.#Turn.StatusNotFound, Router.#Turn.NoLatestTurnRegenerateError);
           }
           this.#assertNotFlashbackExitTurn(latestRegenerable);
 
           const beatId = segments[Router.#Turn.BeatIdSegmentIndex];
           const targetBeat = latestRegenerable.assistantTurn.beats.find((beat) => beat.id === beatId);
           if (targetBeat === undefined) {
-            throw this.#createHttpError(
+            throw HttpError.create(
               Router.#Turn.StatusNotFound,
               `${Router.#Turn.BeatNotFoundPrefix}${beatId}`,
             );
@@ -3773,7 +3769,7 @@ export class Router {
             typeof targetBeat.characterId === Router.#Logging.TypeNames.String &&
             targetBeat.characterId.trim().length > Router.#Turn.Zero;
           if (!isEligibleNarrator && !isEligibleCast) {
-            throw this.#createHttpError(
+            throw HttpError.create(
               Router.#Turn.StatusConflict,
               TurnEngine.Settings.RegenerateBeatIneligibleError,
             );
@@ -3789,7 +3785,7 @@ export class Router {
           } else {
             const targetCharacter = this.#store.getCharacter(campaignId, targetBeat.characterId);
             if (targetCharacter === null || targetCharacter.archived === true) {
-              throw this.#createHttpError(
+              throw HttpError.create(
                 Router.#Turn.StatusConflict,
                 `${TurnEngine.Settings.RegenerateBeatArchivedCharPrefix}${targetBeat.speakerName}`,
               );
@@ -3814,7 +3810,7 @@ export class Router {
                 })
               : null;
           if (blockingMessage !== null) {
-            throw this.#createHttpError(Router.#Turn.StatusConflict, blockingMessage);
+            throw HttpError.create(Router.#Turn.StatusConflict, blockingMessage);
           }
           this.#requireIdleCampaign(campaignId);
 
@@ -3839,7 +3835,7 @@ export class Router {
           this.#requireCampaign(campaignId);
           const latestRegenerable = this.#store.getLatestRegenerableTurn(campaignId);
           if (latestRegenerable === null) {
-            throw this.#createHttpError(404, 'No latest turn pair available to delete.');
+            throw HttpError.create(404, 'No latest turn pair available to delete.');
           }
           this.#requireIdleCampaign(campaignId);
           const deleted = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
@@ -3859,15 +3855,15 @@ export class Router {
           this.#requireCampaign(campaignId);
           const existingTurn = this.#store.getTurn(campaignId, turnId);
           if (existingTurn === null) {
-            throw this.#createHttpError(404, `Turn not found: ${turnId}`);
+            throw HttpError.create(404, `Turn not found: ${turnId}`);
           }
           const body = await Security.readJsonBody(request);
-          this.#assertAllowedKeys(body, ['text', 'beatId'], 'editTurn');
+          RequestChecks.assertAllowedKeys(body, ['text', 'beatId'], 'editTurn');
           if (typeof body.text !== 'string' || body.text.trim().length === 0) {
-            throw this.#createHttpError(400, 'text must be a non-empty string.');
+            throw HttpError.create(400, 'text must be a non-empty string.');
           }
           if (body.beatId !== undefined && body.beatId !== null && (typeof body.beatId !== 'string' || body.beatId.trim().length === 0)) {
-            throw this.#createHttpError(400, 'beatId must be null or a non-empty string.');
+            throw HttpError.create(400, 'beatId must be null or a non-empty string.');
           }
           this.#requireIdleCampaign(campaignId);
           const editResult = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
@@ -3893,17 +3889,17 @@ export class Router {
           if (searchParams.has('section')) {
             const requestedSection = searchParams.get('section');
             if (!Router.#MemorySections.has(requestedSection)) {
-              throw this.#createHttpError(400, `Invalid memory section: ${String(requestedSection)}`);
+              throw HttpError.create(400, `Invalid memory section: ${String(requestedSection)}`);
             }
             section = requestedSection;
           }
-          const limit = this.#parseIntParam(searchParams.get('limit'), {
+          const limit = RequestChecks.parseIntParam(searchParams.get('limit'), {
             name: 'limit',
             min: 1,
             max: 50,
             defaultValue: 25,
           });
-          const afterOffset = this.#parseIntParam(searchParams.get('after'), {
+          const afterOffset = RequestChecks.parseIntParam(searchParams.get('after'), {
             name: 'after',
             min: 0,
             max: Number.MAX_SAFE_INTEGER,
@@ -4163,18 +4159,18 @@ export class Router {
           }
           const campaign = this.#requireEnsembleCampaign(campaignId);
           const body = await Security.readJsonBody(request, { allowEmpty: true });
-          this.#assertAllowedKeys(body, Router.#BookPass.AllowedKeys, Router.#BookPass.Label);
+          RequestChecks.assertAllowedKeys(body, Router.#BookPass.AllowedKeys, Router.#BookPass.Label);
           if (
             body.sceneNumber !== undefined &&
             (!Number.isSafeInteger(body.sceneNumber) || body.sceneNumber < Router.#BookPass.One)
           ) {
-            throw this.#createHttpError(
+            throw HttpError.create(
               Router.#BookPass.StatusBadRequest,
               Router.#BookPass.Messages.InvalidSceneNumber,
             );
           }
           if (this.#bookPassService === null) {
-            throw this.#createHttpError(
+            throw HttpError.create(
               Router.#BookPass.StatusServiceUnavailable,
               Router.#BookPass.Messages.Unavailable,
             );
@@ -4184,7 +4180,7 @@ export class Router {
             typeof this.#store.getRunningBrainRound === Router.#Logging.TypeNames.Function &&
             this.#store.getRunningBrainRound(campaignId) !== null
           ) {
-            throw this.#createHttpError(Router.#BookPass.StatusConflict, Router.#CampaignBusyMessage);
+            throw HttpError.create(Router.#BookPass.StatusConflict, Router.#CampaignBusyMessage);
           }
 
           const collectedTurns = [];
@@ -4277,7 +4273,7 @@ export class Router {
               resolvedBookPassModel.trim().length === Router.#BookPass.Zero
             )
           ) {
-            throw this.#createHttpError(
+            throw HttpError.create(
               Router.#BookPass.StatusBadRequest,
               Router.#BookPass.Messages.ModelNotConfigured,
             );
@@ -4299,7 +4295,7 @@ export class Router {
               typeof this.#store.getRunningBrainRound === Router.#Logging.TypeNames.Function &&
               this.#store.getRunningBrainRound(campaignId) !== null
             ) {
-              throw this.#createHttpError(Router.#BookPass.StatusConflict, Router.#CampaignBusyMessage);
+              throw HttpError.create(Router.#BookPass.StatusConflict, Router.#CampaignBusyMessage);
             }
             return await this.#runWithAbortController(request, response, async (signal) => {
               await this.#awaitCampaignBookkeeping(campaignId, { signal });
@@ -4402,17 +4398,17 @@ export class Router {
           this.#requireEnsembleCampaign(campaignId);
           const body = await Security.readJsonBody(request);
           if (body.action !== 'preview' && body.action !== 'commit') {
-            throw this.#createHttpError(400, 'tell action must be "preview" or "commit".');
+            throw HttpError.create(400, 'tell action must be "preview" or "commit".');
           }
           if (body.action === 'preview') {
-            this.#assertAllowedKeys(body, ['action', 'instruction'], 'tellPreview');
+            RequestChecks.assertAllowedKeys(body, ['action', 'instruction'], 'tellPreview');
             if (typeof body.instruction !== 'string' || body.instruction.trim().length === 0) {
-              throw this.#createHttpError(400, 'instruction must be a non-empty string.');
+              throw HttpError.create(400, 'instruction must be a non-empty string.');
             }
           } else {
-            this.#assertAllowedKeys(body, ['action', 'operations'], 'tellCommit');
+            RequestChecks.assertAllowedKeys(body, ['action', 'operations'], 'tellCommit');
             if (!Array.isArray(body.operations)) {
-              throw this.#createHttpError(400, 'operations must be an array.');
+              throw HttpError.create(400, 'operations must be an array.');
             }
           }
           this.#assertModelsAvailable(campaignId);
@@ -4448,7 +4444,7 @@ export class Router {
                 tellError.message === ScribeLogCore.Settings.StaleState ||
                 tellError.message.includes(ScribeLogCore.Settings.StaleState)
               ) {
-                throw this.#createHttpError(409, tellError.message);
+                throw HttpError.create(409, tellError.message);
               }
               if (
                 tellError.message.startsWith('Tell operation refused') ||
@@ -4459,7 +4455,7 @@ export class Router {
                 tellError instanceof TypeError ||
                 tellError instanceof RangeError
               ) {
-                throw this.#createHttpError(400, tellError.message);
+                throw HttpError.create(400, tellError.message);
               }
             }
             throw tellError;
@@ -4481,12 +4477,12 @@ export class Router {
           }
           this.#requireEnsembleCampaign(campaignId);
           const body = await Security.readJsonBody(request);
-          this.#assertAllowedKeys(body, concealConfig.AllowedKeys, concealConfig.Label);
+          RequestChecks.assertAllowedKeys(body, concealConfig.AllowedKeys, concealConfig.Label);
           if (
             typeof body.factId !== Router.#Logging.TypeNames.String ||
             body.factId.trim().length === concealConfig.Zero
           ) {
-            throw this.#createHttpError(concealConfig.StatusBadRequest, concealConfig.Messages.InvalidFactId);
+            throw HttpError.create(concealConfig.StatusBadRequest, concealConfig.Messages.InvalidFactId);
           }
           if (
             !Array.isArray(body.knowerSubjectIds) ||
@@ -4497,14 +4493,14 @@ export class Router {
                 knowerId.trim().length === concealConfig.Zero,
             )
           ) {
-            throw this.#createHttpError(concealConfig.StatusBadRequest, concealConfig.Messages.InvalidKnowers);
+            throw HttpError.create(concealConfig.StatusBadRequest, concealConfig.Messages.InvalidKnowers);
           }
           this.#requireIdleCampaign(campaignId);
           if (
             typeof this.#turnEngine.getBookkeepingStatus === Router.#Bookkeeping.FunctionType &&
             this.#turnEngine.getBookkeepingStatus(campaignId)?.pending === true
           ) {
-            throw this.#createHttpError(concealConfig.StatusConflict, Router.#CampaignBusyMessage);
+            throw HttpError.create(concealConfig.StatusConflict, Router.#CampaignBusyMessage);
           }
           const trimmedFactId = body.factId.trim();
           const trimmedKnowers = body.knowerSubjectIds.map((knowerId) => knowerId.trim());
@@ -4536,14 +4532,14 @@ export class Router {
                 concealError.message === ScribeLogCore.Settings.StaleState ||
                 concealError.message.includes(ScribeLogCore.Settings.StaleState)
               ) {
-                throw this.#createHttpError(concealConfig.StatusConflict, concealError.message);
+                throw HttpError.create(concealConfig.StatusConflict, concealError.message);
               }
               if (
                 concealError instanceof TypeError ||
                 concealError instanceof RangeError ||
                 Object.values(ScribeLogCore.Reason).includes(concealError.message)
               ) {
-                throw this.#createHttpError(concealConfig.StatusBadRequest, concealError.message);
+                throw HttpError.create(concealConfig.StatusBadRequest, concealError.message);
               }
             }
             throw concealError;
@@ -4558,14 +4554,14 @@ export class Router {
           }
           const campaign = this.#requireCampaign(campaignId);
           const body = await Security.readJsonBody(request, { allowEmpty: true });
-          this.#assertAllowedKeys(body, ['excludeThreadIds'], 'muse');
+          RequestChecks.assertAllowedKeys(body, ['excludeThreadIds'], 'muse');
           const excludeThreadIds = body.excludeThreadIds === undefined ? [] : body.excludeThreadIds;
           if (!Array.isArray(excludeThreadIds)) {
-            throw this.#createHttpError(400, 'excludeThreadIds must be an array.');
+            throw HttpError.create(400, 'excludeThreadIds must be an array.');
           }
           for (const threadId of excludeThreadIds) {
             if (typeof threadId !== 'string' || threadId.trim().length === 0) {
-              throw this.#createHttpError(400, 'excludeThreadIds must contain non-empty strings.');
+              throw HttpError.create(400, 'excludeThreadIds must contain non-empty strings.');
             }
           }
           if (campaign.sceneState?.flashback !== null && campaign.sceneState?.flashback !== undefined) {
@@ -4600,7 +4596,7 @@ export class Router {
           }
           const campaign = this.#requireCampaign(campaignId);
           const body = await Security.readJsonBody(request, { allowEmpty: true });
-          this.#assertAllowedKeys(body, Router.#Muse.RepliesKeys, Router.#Muse.RepliesLabel);
+          RequestChecks.assertAllowedKeys(body, Router.#Muse.RepliesKeys, Router.#Muse.RepliesLabel);
           const flashbackDraft = body.flashbackDraft === undefined ? null : body.flashbackDraft;
           const activeFlashback = campaign.sceneState?.flashback ?? null;
           if (flashbackDraft !== null || (activeFlashback !== null && campaign.campaignType !== CampaignType.Solo)) {
@@ -4659,13 +4655,13 @@ export class Router {
             FindingStatus.label(requestedStatus);
             status = requestedStatus;
           }
-          const limit = this.#parseIntParam(searchParams.get('limit'), {
+          const limit = RequestChecks.parseIntParam(searchParams.get('limit'), {
             name: 'limit',
             min: 1,
             max: 50,
             defaultValue: 25,
           });
-          const after = this.#parseCursorParam(searchParams);
+          const after = RequestChecks.parseCursorParam(searchParams);
           Security.sendJson(response, 200, this.#store.listFindings(campaignId, { status, limit, after }));
           return;
         }
@@ -4683,7 +4679,7 @@ export class Router {
           }
           this.#requireEnsembleCampaign(campaignId);
           const body = await Security.readJsonBody(request, { allowEmpty: true });
-          this.#assertAllowedKeys(
+          RequestChecks.assertAllowedKeys(
             body,
             Router.#Findings.NoAllowedKeys,
             Router.#Findings.DismissAllOperation,
@@ -4705,20 +4701,20 @@ export class Router {
           this.#requireEnsembleCampaign(campaignId);
           const findingId = segments[4];
           const body = await Security.readJsonBody(request);
-          this.#assertAllowedKeys(body, ['action', 'replacementText'], 'resolveFinding');
+          RequestChecks.assertAllowedKeys(body, ['action', 'replacementText'], 'resolveFinding');
           if (
             body.action !== FindingStatus.Ruled &&
             body.action !== FindingStatus.Told &&
             body.action !== FindingStatus.Dismissed
           ) {
-            throw this.#createHttpError(400, `Invalid finding resolution action: ${String(body.action)}`);
+            throw HttpError.create(400, `Invalid finding resolution action: ${String(body.action)}`);
           }
           if (
             body.replacementText !== undefined &&
             body.replacementText !== null &&
             typeof body.replacementText !== 'string'
           ) {
-            throw this.#createHttpError(400, 'replacementText must be null or a string.');
+            throw HttpError.create(400, 'replacementText must be null or a string.');
           }
           this.#requireIdleCampaign(campaignId);
 
@@ -4735,10 +4731,10 @@ export class Router {
             Security.sendJson(response, 200, resolvedFinding);
           } catch (resolveError) {
             if (resolveError instanceof Error && /^Finding not found:/i.test(resolveError.message)) {
-              throw this.#createHttpError(404, resolveError.message);
+              throw HttpError.create(404, resolveError.message);
             }
             if (resolveError instanceof Error && /^Finding is already resolved/i.test(resolveError.message)) {
-              throw this.#createHttpError(409, resolveError.message);
+              throw HttpError.create(409, resolveError.message);
             }
             if (resolveError instanceof Error && !Number.isInteger(resolveError.statusCode)) {
               resolveError.statusCode = 400;
@@ -4765,8 +4761,8 @@ export class Router {
         if (segments.length === 4 && segments[3] === Router.#Solo.Segment.Glossary) {
           if (method === Router.#Solo.Method.Get) {
             this.#requireCampaign(campaignId);
-            const limit = this.#parseIntParam(searchParams.get(Router.#Entry.LimitRule.name), Router.#Entry.LimitRule);
-            const after = this.#parseCursorParam(searchParams);
+            const limit = RequestChecks.parseIntParam(searchParams.get(Router.#Entry.LimitRule.name), Router.#Entry.LimitRule);
+            const after = RequestChecks.parseCursorParam(searchParams);
             const rawQuery = searchParams.has(Router.#Solo.Param.Query)
               ? searchParams.get(Router.#Solo.Param.Query)
               : null;
@@ -4777,7 +4773,7 @@ export class Router {
                 SqliteStore.Settings.ControlCharPattern.test(rawQuery)
               )
             ) {
-              throw this.#createHttpError(
+              throw HttpError.create(
                 Router.#Solo.Status.BadRequest,
                 Router.#Solo.Messages.queryTooLong(SqliteStore.Settings.MaxGlossaryQueryLength),
               );
@@ -4799,7 +4795,7 @@ export class Router {
           if (method === Router.#Solo.Method.Post) {
             this.#requireCampaign(campaignId);
             const body = await Security.readJsonBody(request);
-            this.#assertAllowedKeys(
+            RequestChecks.assertAllowedKeys(
               body,
               SqliteStore.Settings.GlossaryAllowedKeys,
               Router.#Solo.Label.GlossaryEntry,
@@ -4824,7 +4820,7 @@ export class Router {
           if (method === Router.#Solo.Method.Patch) {
             this.#requireCampaign(campaignId);
             const body = await Security.readJsonBody(request);
-            this.#assertAllowedKeys(
+            RequestChecks.assertAllowedKeys(
               body,
               SqliteStore.Settings.GlossaryAllowedKeys,
               Router.#Solo.Label.GlossaryEntry,
@@ -4832,7 +4828,7 @@ export class Router {
             Security.sendJson(
               response,
               Router.#Solo.Status.Ok,
-              this.#requireFound(this.#store.updateGlossaryEntry(campaignId, entryId, body)),
+              RequestChecks.requireFound(this.#store.updateGlossaryEntry(campaignId, entryId, body)),
             );
             return;
           }
@@ -4840,7 +4836,7 @@ export class Router {
             this.#requireCampaign(campaignId);
             const deleted = this.#store.deleteGlossaryEntry(campaignId, entryId);
             if (!deleted) {
-              throw this.#createHttpError(Router.#Solo.Status.NotFound, Router.#Entry.NotFound);
+              throw HttpError.create(Router.#Solo.Status.NotFound, RequestChecks.NotFoundMessage);
             }
             Security.sendJson(response, Router.#Solo.Status.Ok, { deleted: true, id: entryId });
             return;
@@ -4862,7 +4858,7 @@ export class Router {
           if (method === Router.#Solo.Method.Post) {
             this.#requireCampaign(campaignId);
             const body = await Security.readJsonBody(request);
-            this.#assertAllowedKeys(
+            RequestChecks.assertAllowedKeys(
               body,
               SqliteStore.Settings.HookCreateKeys,
               Router.#Solo.Label.Hook,
@@ -4888,7 +4884,7 @@ export class Router {
           if (method === Router.#Solo.Method.Patch) {
             this.#requireCampaign(campaignId);
             const body = await Security.readJsonBody(request);
-            this.#assertAllowedKeys(
+            RequestChecks.assertAllowedKeys(
               body,
               SqliteStore.Settings.HookUpdateKeys,
               Router.#Solo.Label.Hook,
@@ -4897,7 +4893,7 @@ export class Router {
             Security.sendJson(
               response,
               Router.#Solo.Status.Ok,
-              this.#requireFound(this.#store.updateCampaignHook(campaignId, hookId, body)),
+              RequestChecks.requireFound(this.#store.updateCampaignHook(campaignId, hookId, body)),
             );
             return;
           }
@@ -4906,7 +4902,7 @@ export class Router {
             this.#requireIdleCampaign(campaignId);
             const deleted = this.#store.deleteCampaignHook(campaignId, hookId);
             if (!deleted) {
-              throw this.#createHttpError(Router.#Solo.Status.NotFound, Router.#Entry.NotFound);
+              throw HttpError.create(Router.#Solo.Status.NotFound, RequestChecks.NotFoundMessage);
             }
             Security.sendJson(response, Router.#Solo.Status.Ok, { deleted: true, id: hookId });
             return;
@@ -4926,7 +4922,7 @@ export class Router {
               } else if (rawActive === Router.#Solo.ActiveFalseDigit || rawActive === Router.#Solo.ActiveFalseWord) {
                 active = false;
               } else {
-                throw this.#createHttpError(
+                throw HttpError.create(
                   Router.#Solo.Status.BadRequest,
                   Router.#Solo.Messages.InvalidActiveParam,
                 );
@@ -4936,7 +4932,7 @@ export class Router {
             if (searchParams.has(Router.#Solo.Param.Presence)) {
               const rawPresence = searchParams.get(Router.#Solo.Param.Presence);
               if (!EncounterNpcPresence.isValid(rawPresence)) {
-                throw this.#createHttpError(
+                throw HttpError.create(
                   Router.#Solo.Status.BadRequest,
                   Router.#Solo.Messages.InvalidPresenceParam,
                 );
@@ -4944,13 +4940,13 @@ export class Router {
               presence = rawPresence;
             }
             if (active !== null && presence !== null) {
-              throw this.#createHttpError(
+              throw HttpError.create(
                 Router.#Solo.Status.BadRequest,
                 Router.#Solo.Messages.ConflictingNpcPresenceParams,
               );
             }
-            const limit = this.#parseIntParam(searchParams.get(Router.#Entry.LimitRule.name), Router.#Entry.LimitRule);
-            const after = this.#parseCursorParam(searchParams);
+            const limit = RequestChecks.parseIntParam(searchParams.get(Router.#Entry.LimitRule.name), Router.#Entry.LimitRule);
+            const after = RequestChecks.parseCursorParam(searchParams);
             Security.sendJson(
               response,
               Router.#Solo.Status.Ok,
@@ -4961,7 +4957,7 @@ export class Router {
           if (method === Router.#Solo.Method.Post) {
             this.#requireCampaign(campaignId);
             const body = await Security.readJsonBody(request);
-            this.#assertAllowedKeys(
+            RequestChecks.assertAllowedKeys(
               body,
               SqliteStore.Settings.NpcCreateKeys,
               Router.#Solo.Label.EncounterNpc,
@@ -4987,7 +4983,7 @@ export class Router {
           if (method === Router.#Solo.Method.Patch) {
             this.#requireCampaign(campaignId);
             const body = await Security.readJsonBody(request);
-            this.#assertAllowedKeys(
+            RequestChecks.assertAllowedKeys(
               body,
               SqliteStore.Settings.NpcUpdateKeys,
               Router.#Solo.Label.EncounterNpc,
@@ -4996,7 +4992,7 @@ export class Router {
             Security.sendJson(
               response,
               Router.#Solo.Status.Ok,
-              this.#requireFound(this.#store.updateEncounterNpc(campaignId, npcId, body)),
+              RequestChecks.requireFound(this.#store.updateEncounterNpc(campaignId, npcId, body)),
             );
             return;
           }
@@ -5005,7 +5001,7 @@ export class Router {
             this.#requireIdleCampaign(campaignId);
             const deleted = this.#store.deleteEncounterNpc(campaignId, npcId);
             if (!deleted) {
-              throw this.#createHttpError(Router.#Solo.Status.NotFound, Router.#Entry.NotFound);
+              throw HttpError.create(Router.#Solo.Status.NotFound, RequestChecks.NotFoundMessage);
             }
             Security.sendJson(response, Router.#Solo.Status.Ok, { deleted: true, id: npcId });
             return;
@@ -5030,7 +5026,7 @@ export class Router {
                 rawStatus !== WorldStateStore.Settings.HistoryStatusFilter &&
                 !ItemStatus.isValid(rawStatus)
               ) {
-                throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.InvalidStatusFilter);
+                throw HttpError.create(ws.Status.BadRequest, ws.Messages.InvalidStatusFilter);
               }
               status = rawStatus;
             }
@@ -5038,11 +5034,11 @@ export class Router {
             let holderRef = null;
             if (searchParams.has(ws.Param.Holder)) {
               if (searchParams.has(ws.Param.HolderKind) || searchParams.has(ws.Param.HolderRef)) {
-                throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.ConflictingHolderParams);
+                throw HttpError.create(ws.Status.BadRequest, ws.Messages.ConflictingHolderParams);
               }
               const rawHolder = (searchParams.get(ws.Param.Holder) ?? ws.EmptyText).trim();
               if (rawHolder.length === ws.Zero) {
-                throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.InvalidHolderParam);
+                throw HttpError.create(ws.Status.BadRequest, ws.Messages.InvalidHolderParam);
               }
               const entityContext = this.#loadWorldStateEntityContext(campaignId);
               const resolvedHolder = WorldStateEntityResolver.resolveHolder(rawHolder, entityContext);
@@ -5052,21 +5048,21 @@ export class Router {
               if (searchParams.has(ws.Param.HolderKind)) {
                 const rawHolderKind = searchParams.get(ws.Param.HolderKind);
                 if (!ItemHolderKind.isValid(rawHolderKind)) {
-                  throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.InvalidHolderKindParam);
+                  throw HttpError.create(ws.Status.BadRequest, ws.Messages.InvalidHolderKindParam);
                 }
                 holderKind = rawHolderKind;
               }
               if (searchParams.has(ws.Param.HolderRef)) {
                 const rawHolderRef = (searchParams.get(ws.Param.HolderRef) ?? ws.EmptyText).trim();
                 if (rawHolderRef.length === ws.Zero) {
-                  throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.InvalidHolderRefParam);
+                  throw HttpError.create(ws.Status.BadRequest, ws.Messages.InvalidHolderRefParam);
                 }
                 holderRef = rawHolderRef;
               }
             }
             const query = this.#validateWorldStateSearchQuery(searchParams.get(ws.Param.Query));
-            const page = this.#parseIntParam(searchParams.get(ws.Param.Page), ws.PageRule);
-            const pageSize = this.#parseIntParam(searchParams.get(ws.Param.PageSize), ws.PageSizeRule);
+            const page = RequestChecks.parseIntParam(searchParams.get(ws.Param.Page), ws.PageRule);
+            const pageSize = RequestChecks.parseIntParam(searchParams.get(ws.Param.PageSize), ws.PageSizeRule);
             Security.sendJson(
               response,
               ws.Status.Ok,
@@ -5084,7 +5080,7 @@ export class Router {
           if (method === ws.Method.Post) {
             this.#requireEnsembleCampaign(campaignId);
             const body = await Security.readJsonBody(request);
-            this.#assertAllowedKeys(body, ws.ItemCreateKeys, ws.Label.ItemCreate);
+            RequestChecks.assertAllowedKeys(body, ws.ItemCreateKeys, ws.Label.ItemCreate);
             if (body.visibility !== undefined) {
               WorldStateVisibility.label(body.visibility);
             }
@@ -5133,24 +5129,24 @@ export class Router {
           if (method === ws.Method.Patch) {
             this.#requireEnsembleCampaign(campaignId);
             const body = await Security.readJsonBody(request);
-            this.#assertAllowedKeys(body, ws.ItemPatchKeys, ws.Label.ItemPatch);
+            RequestChecks.assertAllowedKeys(body, ws.ItemPatchKeys, ws.Label.ItemPatch);
             const bodyKeys = Object.keys(body);
             if (bodyKeys.length === ws.Zero) {
-              throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.EmptyPatch);
+              throw HttpError.create(ws.Status.BadRequest, ws.Messages.EmptyPatch);
             }
             const hasSplit = Object.hasOwn(body, ws.SplitField);
             if (hasSplit) {
               if (bodyKeys.length > ws.One) {
-                throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.SplitConflict);
+                throw HttpError.create(ws.Status.BadRequest, ws.Messages.SplitConflict);
               }
-              this.#assertAllowedKeys(body.split, ws.SplitKeys, ws.Label.ItemSplit);
+              RequestChecks.assertAllowedKeys(body.split, ws.SplitKeys, ws.Label.ItemSplit);
               if (!Array.isArray(body.split.branches) || body.split.branches.length === ws.Zero) {
-                throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.SplitBranchesRequired);
+                throw HttpError.create(ws.Status.BadRequest, ws.Messages.SplitBranchesRequired);
               }
               for (const rawBranch of body.split.branches) {
-                this.#assertAllowedKeys(rawBranch, ws.SplitBranchKeys, ws.Label.ItemSplitBranch);
+                RequestChecks.assertAllowedKeys(rawBranch, ws.SplitBranchKeys, ws.Label.ItemSplitBranch);
                 if (rawBranch.notes !== undefined && rawBranch.description !== undefined) {
-                  throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.SplitNotesConflict);
+                  throw HttpError.create(ws.Status.BadRequest, ws.Messages.SplitNotesConflict);
                 }
                 if (rawBranch.visibility !== undefined) {
                   WorldStateVisibility.label(rawBranch.visibility);
@@ -5196,7 +5192,7 @@ export class Router {
                 }
                 const splitOutcome = this.#store.worldState.splitItem(campaignId, itemId, splitOptions);
                 if (splitOutcome === null) {
-                  throw this.#createHttpError(ws.Status.NotFound, `${ws.Messages.ItemNotFoundPrefix}${itemId}`);
+                  throw HttpError.create(ws.Status.NotFound, `${ws.Messages.ItemNotFoundPrefix}${itemId}`);
                 }
                 return { item: splitOutcome.parent, createdItems: splitOutcome.createdItems };
               }
@@ -5233,7 +5229,7 @@ export class Router {
               }
               const updatedItem = this.#store.worldState.updateItem(campaignId, itemId, updatePatch);
               if (updatedItem === null) {
-                throw this.#createHttpError(ws.Status.NotFound, `${ws.Messages.ItemNotFoundPrefix}${itemId}`);
+                throw HttpError.create(ws.Status.NotFound, `${ws.Messages.ItemNotFoundPrefix}${itemId}`);
               }
               return { item: updatedItem };
             });
@@ -5248,7 +5244,7 @@ export class Router {
               return this.#store.worldState.deleteItem(campaignId, itemId);
             });
             if (!deleted) {
-              throw this.#createHttpError(ws.Status.NotFound, `${ws.Messages.ItemNotFoundPrefix}${itemId}`);
+              throw HttpError.create(ws.Status.NotFound, `${ws.Messages.ItemNotFoundPrefix}${itemId}`);
             }
             Security.sendJson(response, ws.Status.Ok, { deleted: true });
             return;
@@ -5273,7 +5269,7 @@ export class Router {
                 rawPactStatus !== WorldStateStore.Settings.HistoryStatusFilter &&
                 !PactStatus.isValid(rawPactStatus)
               ) {
-                throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.InvalidPactStatusFilter);
+                throw HttpError.create(ws.Status.BadRequest, ws.Messages.InvalidPactStatusFilter);
               }
               pactStatus = rawPactStatus;
             }
@@ -5281,7 +5277,7 @@ export class Router {
             if (searchParams.has(ws.Param.FromKind)) {
               const rawFromKind = searchParams.get(ws.Param.FromKind);
               if (!EntityRefKind.isValid(rawFromKind)) {
-                throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.InvalidFromKindParam);
+                throw HttpError.create(ws.Status.BadRequest, ws.Messages.InvalidFromKindParam);
               }
               fromKind = rawFromKind;
             }
@@ -5289,7 +5285,7 @@ export class Router {
             if (searchParams.has(ws.Param.FromRef)) {
               const rawFromRef = searchParams.get(ws.Param.FromRef);
               if (typeof rawFromRef !== ws.StringType || rawFromRef.trim().length === ws.Zero) {
-                throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.InvalidFromRefParam);
+                throw HttpError.create(ws.Status.BadRequest, ws.Messages.InvalidFromRefParam);
               }
               fromRef = rawFromRef.trim();
             }
@@ -5301,15 +5297,15 @@ export class Router {
               } else if (rawIncludeFaded === ws.BooleanFalse) {
                 includeFaded = false;
               } else {
-                throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.InvalidIncludeFadedParam);
+                throw HttpError.create(ws.Status.BadRequest, ws.Messages.InvalidIncludeFadedParam);
               }
             }
             const query = this.#validateWorldStateSearchQuery(searchParams.get(ws.Param.Query));
-            const page = this.#parseIntParam(searchParams.get(ws.Param.Page), ws.PageRule);
+            const page = RequestChecks.parseIntParam(searchParams.get(ws.Param.Page), ws.PageRule);
             const pactPage = searchParams.has(ws.Param.PactPage)
-              ? this.#parseIntParam(searchParams.get(ws.Param.PactPage), ws.PageRule)
+              ? RequestChecks.parseIntParam(searchParams.get(ws.Param.PactPage), ws.PageRule)
               : ws.PageRule.defaultValue;
-            const pageSize = this.#parseIntParam(searchParams.get(ws.Param.PageSize), ws.PageSizeRule);
+            const pageSize = RequestChecks.parseIntParam(searchParams.get(ws.Param.PageSize), ws.PageSizeRule);
             const relResult = this.#store.worldState.listRelationships(campaignId, {
               q: query,
               page,
@@ -5339,7 +5335,7 @@ export class Router {
           if (method === ws.Method.Put) {
             this.#requireEnsembleCampaign(campaignId);
             const body = await Security.readJsonBody(request);
-            this.#assertAllowedKeys(body, ws.RelationshipPutKeys, ws.Label.Relationship);
+            RequestChecks.assertAllowedKeys(body, ws.RelationshipPutKeys, ws.Label.Relationship);
             if (body.visibility !== undefined) {
               WorldStateVisibility.label(body.visibility);
             }
@@ -5392,9 +5388,9 @@ export class Router {
           if (method === ws.Method.Patch) {
             this.#requireEnsembleCampaign(campaignId);
             const body = await Security.readJsonBody(request);
-            this.#assertAllowedKeys(body, ws.RelationshipPatchKeys, ws.Label.RelationshipPatch);
+            RequestChecks.assertAllowedKeys(body, ws.RelationshipPatchKeys, ws.Label.RelationshipPatch);
             if (Object.keys(body).length === ws.Zero) {
-              throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.EmptyPatch);
+              throw HttpError.create(ws.Status.BadRequest, ws.Messages.EmptyPatch);
             }
             if (body.visibility !== undefined) {
               WorldStateVisibility.label(body.visibility);
@@ -5442,7 +5438,7 @@ export class Router {
               return didDelete;
             });
             if (!deleted) {
-              throw this.#createHttpError(
+              throw HttpError.create(
                 ws.Status.NotFound,
                 `${ws.Messages.RelationshipNotFoundPrefix}${relationshipId}`,
               );
@@ -5465,7 +5461,7 @@ export class Router {
           if (method === ws.Method.Post) {
             this.#requireEnsembleCampaign(campaignId);
             const body = await Security.readJsonBody(request);
-            this.#assertAllowedKeys(body, ws.FacetCreateKeys, ws.Label.FacetCreate);
+            RequestChecks.assertAllowedKeys(body, ws.FacetCreateKeys, ws.Label.FacetCreate);
             RelationshipFacetKind.label(body.kind);
             if (body.strength !== undefined) {
               RelationshipFacetStrength.label(body.strength);
@@ -5520,9 +5516,9 @@ export class Router {
           if (method === ws.Method.Patch) {
             this.#requireEnsembleCampaign(campaignId);
             const body = await Security.readJsonBody(request);
-            this.#assertAllowedKeys(body, ws.FacetPatchKeys, ws.Label.FacetPatch);
+            RequestChecks.assertAllowedKeys(body, ws.FacetPatchKeys, ws.Label.FacetPatch);
             if (Object.keys(body).length === ws.Zero) {
-              throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.EmptyPatch);
+              throw HttpError.create(ws.Status.BadRequest, ws.Messages.EmptyPatch);
             }
             if (body.kind !== undefined) {
               RelationshipFacetKind.label(body.kind);
@@ -5588,7 +5584,7 @@ export class Router {
               return didDelete;
             });
             if (!deleted) {
-              throw this.#createHttpError(ws.Status.NotFound, `${ws.Messages.FacetNotFoundPrefix}${facetId}`);
+              throw HttpError.create(ws.Status.NotFound, `${ws.Messages.FacetNotFoundPrefix}${facetId}`);
             }
             Security.sendJson(response, ws.Status.Ok, { deleted: true });
             return;
@@ -5608,7 +5604,7 @@ export class Router {
           if (method === ws.Method.Post) {
             this.#requireEnsembleCampaign(campaignId);
             const body = await Security.readJsonBody(request);
-            this.#assertAllowedKeys(body, ws.MilestoneCreateKeys, ws.Label.MilestoneCreate);
+            RequestChecks.assertAllowedKeys(body, ws.MilestoneCreateKeys, ws.Label.MilestoneCreate);
             if (body.weight !== undefined) {
               RelationshipMilestoneWeight.label(body.weight);
             }
@@ -5673,9 +5669,9 @@ export class Router {
           if (method === ws.Method.Patch) {
             this.#requireEnsembleCampaign(campaignId);
             const body = await Security.readJsonBody(request);
-            this.#assertAllowedKeys(body, ws.MilestonePatchKeys, ws.Label.MilestonePatch);
+            RequestChecks.assertAllowedKeys(body, ws.MilestonePatchKeys, ws.Label.MilestonePatch);
             if (Object.keys(body).length === ws.Zero) {
-              throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.EmptyPatch);
+              throw HttpError.create(ws.Status.BadRequest, ws.Messages.EmptyPatch);
             }
             if (body.weight !== undefined) {
               RelationshipMilestoneWeight.label(body.weight);
@@ -5745,7 +5741,7 @@ export class Router {
               return didDelete;
             });
             if (!deleted) {
-              throw this.#createHttpError(ws.Status.NotFound, `${ws.Messages.MilestoneNotFoundPrefix}${milestoneId}`);
+              throw HttpError.create(ws.Status.NotFound, `${ws.Messages.MilestoneNotFoundPrefix}${milestoneId}`);
             }
             Security.sendJson(response, ws.Status.Ok, { deleted: true });
             return;
@@ -5762,7 +5758,7 @@ export class Router {
           if (method === ws.Method.Post) {
             this.#requireEnsembleCampaign(campaignId);
             const body = await Security.readJsonBody(request);
-            this.#assertAllowedKeys(body, ws.PactCreateKeys, ws.Label.PactCreate);
+            RequestChecks.assertAllowedKeys(body, ws.PactCreateKeys, ws.Label.PactCreate);
             if (body.visibility !== undefined) {
               WorldStateVisibility.label(body.visibility);
             }
@@ -5809,9 +5805,9 @@ export class Router {
           if (method === ws.Method.Patch) {
             this.#requireEnsembleCampaign(campaignId);
             const body = await Security.readJsonBody(request);
-            this.#assertAllowedKeys(body, ws.PactPatchKeys, ws.Label.PactPatch);
+            RequestChecks.assertAllowedKeys(body, ws.PactPatchKeys, ws.Label.PactPatch);
             if (Object.keys(body).length === ws.Zero) {
-              throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.EmptyPatch);
+              throw HttpError.create(ws.Status.BadRequest, ws.Messages.EmptyPatch);
             }
             if (body.visibility !== undefined) {
               WorldStateVisibility.label(body.visibility);
@@ -5841,7 +5837,7 @@ export class Router {
               }
               const updated = this.#store.worldState.updatePact(campaignId, pactId, updatePatch);
               if (updated === null) {
-                throw this.#createHttpError(ws.Status.NotFound, `${ws.Messages.PactNotFoundPrefix}${pactId}`);
+                throw HttpError.create(ws.Status.NotFound, `${ws.Messages.PactNotFoundPrefix}${pactId}`);
               }
               return updated;
             });
@@ -5856,7 +5852,7 @@ export class Router {
               return this.#store.worldState.deletePact(campaignId, pactId);
             });
             if (!deleted) {
-              throw this.#createHttpError(ws.Status.NotFound, `${ws.Messages.PactNotFoundPrefix}${pactId}`);
+              throw HttpError.create(ws.Status.NotFound, `${ws.Messages.PactNotFoundPrefix}${pactId}`);
             }
             Security.sendJson(response, ws.Status.Ok, { deleted: true });
             return;
@@ -6005,11 +6001,11 @@ export class Router {
         if (resourceSegment === Router.#Library.WorldTemplatesSegment) {
           if (segments.length === Router.#Library.SegmentCountCollection) {
             if (method === Router.#Solo.Method.Get) {
-              const limit = this.#parseIntParam(
+              const limit = RequestChecks.parseIntParam(
                 searchParams.get(Router.#Library.LimitRule.name),
                 Router.#Library.LimitRule,
               );
-              const after = this.#parseCursorParam(searchParams);
+              const after = RequestChecks.parseCursorParam(searchParams);
               const query = searchParams.get(Router.#Library.Param.Query);
               Security.sendJson(
                 response,
@@ -6022,7 +6018,7 @@ export class Router {
               const body = await Security.readJsonBody(request, {
                 maxBytes: Router.#Library.WorldTemplateMaxBodyBytes,
               });
-              this.#assertAllowedKeys(
+              RequestChecks.assertAllowedKeys(
                 body,
                 WorldTemplate.Settings.AllowedInputKeys,
                 Router.#Library.Label.WorldTemplate,
@@ -6044,7 +6040,7 @@ export class Router {
               return;
             }
             const body = await Security.readJsonBody(request, { allowEmpty: true });
-            this.#assertAllowedKeys(
+            RequestChecks.assertAllowedKeys(
               body,
               LibraryStore.Settings.RestoreStarterOptionsKeys,
               Router.#Library.Label.WorldTemplateRestore,
@@ -6062,7 +6058,7 @@ export class Router {
             if (method === Router.#Solo.Method.Get) {
               const template = this.#store.getWorldTemplate(templateId);
               if (template === null) {
-                throw this.#createHttpError(
+                throw HttpError.create(
                   Router.#Library.Status.NotFound,
                   Router.#Library.Messages.worldTemplateNotFound(templateId),
                 );
@@ -6074,14 +6070,14 @@ export class Router {
               const body = await Security.readJsonBody(request, {
                 maxBytes: Router.#Library.WorldTemplateMaxBodyBytes,
               });
-              this.#assertAllowedKeys(
+              RequestChecks.assertAllowedKeys(
                 body,
                 WorldTemplate.Settings.AllowedPatchKeys,
                 Router.#Library.Label.WorldTemplate,
               );
               const template = this.#store.updateWorldTemplate(templateId, body);
               if (template === null) {
-                throw this.#createHttpError(
+                throw HttpError.create(
                   Router.#Library.Status.NotFound,
                   Router.#Library.Messages.worldTemplateNotFound(templateId),
                 );
@@ -6092,7 +6088,7 @@ export class Router {
             if (method === Router.#Solo.Method.Delete) {
               const deleted = this.#store.deleteWorldTemplate(templateId);
               if (!deleted) {
-                throw this.#createHttpError(
+                throw HttpError.create(
                   Router.#Library.Status.NotFound,
                   Router.#Library.Messages.worldTemplateNotFound(templateId),
                 );
@@ -6115,14 +6111,14 @@ export class Router {
             }
             const templateId = segments[Router.#Library.ItemIdIndex];
             const body = await Security.readJsonBody(request, { allowEmpty: true });
-            this.#assertAllowedKeys(
+            RequestChecks.assertAllowedKeys(
               body,
               LibraryStore.Settings.DuplicateWorldOptionsKeys,
               Router.#Library.Label.WorldTemplateDuplicate,
             );
             const template = this.#store.duplicateWorldTemplate(templateId, body);
             if (template === null) {
-              throw this.#createHttpError(
+              throw HttpError.create(
                 Router.#Library.Status.NotFound,
                 Router.#Library.Messages.worldTemplateNotFound(templateId),
               );
@@ -6142,14 +6138,14 @@ export class Router {
             }
             const templateId = segments[Router.#Library.ItemIdIndex];
             const body = await Security.readJsonBody(request, { allowEmpty: true });
-            this.#assertAllowedKeys(
+            RequestChecks.assertAllowedKeys(
               body,
               WorldTemplate.Settings.AllowedResolveOptionsKeys,
               Router.#Library.Label.WorldTemplatePreview,
             );
             const template = this.#store.getWorldTemplate(templateId);
             if (template === null) {
-              throw this.#createHttpError(
+              throw HttpError.create(
                 Router.#Library.Status.NotFound,
                 Router.#Library.Messages.worldTemplateNotFound(templateId),
               );
@@ -6163,11 +6159,11 @@ export class Router {
         if (resourceSegment === Router.#Library.CharactersSegment) {
           if (segments.length === Router.#Library.SegmentCountCollection) {
             if (method === Router.#Solo.Method.Get) {
-              const limit = this.#parseIntParam(
+              const limit = RequestChecks.parseIntParam(
                 searchParams.get(Router.#Library.LimitRule.name),
                 Router.#Library.LimitRule,
               );
-              const after = this.#parseCursorParam(searchParams);
+              const after = RequestChecks.parseCursorParam(searchParams);
               const query = searchParams.get(Router.#Library.Param.Query);
               const rawRole = searchParams.get(Router.#Library.Param.Role);
               const trimmedRole = typeof rawRole === Router.#Logging.TypeNames.String
@@ -6183,7 +6179,7 @@ export class Router {
             }
             if (method === Router.#Solo.Method.Post) {
               const body = await Security.readJsonBody(request);
-              this.#assertAllowedKeys(
+              RequestChecks.assertAllowedKeys(
                 body,
                 CharacterTemplate.Settings.AllowedInputKeys,
                 Router.#Library.Label.CharacterTemplate,
@@ -6204,7 +6200,7 @@ export class Router {
             if (method === Router.#Solo.Method.Get) {
               const characterTemplate = this.#store.getCharacterTemplate(templateId);
               if (characterTemplate === null) {
-                throw this.#createHttpError(
+                throw HttpError.create(
                   Router.#Library.Status.NotFound,
                   Router.#Library.Messages.characterTemplateNotFound(templateId),
                 );
@@ -6214,14 +6210,14 @@ export class Router {
             }
             if (method === Router.#Solo.Method.Patch) {
               const body = await Security.readJsonBody(request);
-              this.#assertAllowedKeys(
+              RequestChecks.assertAllowedKeys(
                 body,
                 CharacterTemplate.Settings.AllowedInputKeys,
                 Router.#Library.Label.CharacterTemplate,
               );
               const characterTemplate = this.#store.updateCharacterTemplate(templateId, body);
               if (characterTemplate === null) {
-                throw this.#createHttpError(
+                throw HttpError.create(
                   Router.#Library.Status.NotFound,
                   Router.#Library.Messages.characterTemplateNotFound(templateId),
                 );
@@ -6232,7 +6228,7 @@ export class Router {
             if (method === Router.#Solo.Method.Delete) {
               const deleted = this.#store.deleteCharacterTemplate(templateId);
               if (!deleted) {
-                throw this.#createHttpError(
+                throw HttpError.create(
                   Router.#Library.Status.NotFound,
                   Router.#Library.Messages.characterTemplateNotFound(templateId),
                 );
@@ -6255,14 +6251,14 @@ export class Router {
             }
             const templateId = segments[Router.#Library.ItemIdIndex];
             const body = await Security.readJsonBody(request, { allowEmpty: true });
-            this.#assertAllowedKeys(
+            RequestChecks.assertAllowedKeys(
               body,
               LibraryStore.Settings.DuplicateCharacterOptionsKeys,
               Router.#Library.Label.CharacterTemplateDuplicate,
             );
             const characterTemplate = this.#store.duplicateCharacterTemplate(templateId, body);
             if (characterTemplate === null) {
-              throw this.#createHttpError(
+              throw HttpError.create(
                 Router.#Library.Status.NotFound,
                 Router.#Library.Messages.characterTemplateNotFound(templateId),
               );
@@ -6280,14 +6276,14 @@ export class Router {
             if (method === Router.#Avatar.MethodGet) {
               const template = this.#store.getCharacterTemplate(templateId);
               if (template === null) {
-                throw this.#createHttpError(
+                throw HttpError.create(
                   Router.#Library.Status.NotFound,
                   Router.#Library.Messages.characterTemplateNotFound(templateId),
                 );
               }
               const avatar = this.#store.getCharacterTemplateAvatar(templateId);
               if (avatar === null) {
-                throw this.#createHttpError(
+                throw HttpError.create(
                   Router.#Library.Status.NotFound,
                   Router.#Library.Messages.characterTemplateAvatarNotFound(templateId),
                 );
@@ -6302,7 +6298,7 @@ export class Router {
             if (method === Router.#Avatar.MethodPut) {
               const existingTemplate = this.#store.getCharacterTemplate(templateId);
               if (existingTemplate === null) {
-                throw this.#createHttpError(
+                throw HttpError.create(
                   Router.#Library.Status.NotFound,
                   Router.#Library.Messages.characterTemplateNotFound(templateId),
                 );
@@ -6310,7 +6306,7 @@ export class Router {
               const upload = await this.#readValidatedAvatarUpload(request);
               const characterTemplate = this.#store.upsertCharacterTemplateAvatar(templateId, upload);
               if (characterTemplate === null) {
-                throw this.#createHttpError(
+                throw HttpError.create(
                   Router.#Library.Status.NotFound,
                   Router.#Library.Messages.characterTemplateNotFound(templateId),
                 );
@@ -6321,7 +6317,7 @@ export class Router {
             if (method === Router.#Avatar.MethodDelete) {
               const characterTemplate = this.#store.deleteCharacterTemplateAvatar(templateId);
               if (characterTemplate === null) {
-                throw this.#createHttpError(
+                throw HttpError.create(
                   Router.#Library.Status.NotFound,
                   Router.#Library.Messages.characterTemplateNotFound(templateId),
                 );
@@ -6346,7 +6342,7 @@ export class Router {
             const templateId = segments[Router.#Library.ItemIdIndex];
             const template = this.#store.getCharacterTemplate(templateId);
             if (template === null) {
-              throw this.#createHttpError(
+              throw HttpError.create(
                 Router.#Library.Status.NotFound,
                 Router.#Library.Messages.characterTemplateNotFound(templateId),
               );
@@ -6369,11 +6365,11 @@ export class Router {
       ) {
         if (segments.length === Router.#Builder.SegmentCountCollection) {
           if (method === Router.#Solo.Method.Get) {
-            const limit = this.#parseIntParam(
+            const limit = RequestChecks.parseIntParam(
               searchParams.get(Router.#Builder.LimitRule.name),
               Router.#Builder.LimitRule,
             );
-            const after = this.#parseCursorParam(searchParams);
+            const after = RequestChecks.parseCursorParam(searchParams);
             const query = searchParams.get(Router.#Builder.QueryParam);
             Security.sendJson(
               response,
@@ -6387,7 +6383,7 @@ export class Router {
               maxBytes: Router.#Builder.MaxBodyBytes,
               allowEmpty: true,
             });
-            this.#assertAllowedKeys(body, Router.#Builder.CreatePatchKeys, Router.#Builder.Label.Draft);
+            RequestChecks.assertAllowedKeys(body, Router.#Builder.CreatePatchKeys, Router.#Builder.Label.Draft);
             const draft = this.#store.createBuilderDraft(body);
             Security.sendJson(response, Router.#Builder.Status.Created, { draft });
             return;
@@ -6404,7 +6400,7 @@ export class Router {
           if (method === Router.#Solo.Method.Get) {
             const draft = this.#store.getBuilderDraft(draftId);
             if (draft === null) {
-              throw this.#createHttpError(
+              throw HttpError.create(
                 Router.#Builder.Status.NotFound,
                 Router.#Builder.Messages.draftNotFound(draftId),
               );
@@ -6414,10 +6410,10 @@ export class Router {
           }
           if (method === Router.#Solo.Method.Patch) {
             const body = await Security.readJsonBody(request, { maxBytes: Router.#Builder.MaxBodyBytes });
-            this.#assertAllowedKeys(body, Router.#Builder.CreatePatchKeys, Router.#Builder.Label.Draft);
+            RequestChecks.assertAllowedKeys(body, Router.#Builder.CreatePatchKeys, Router.#Builder.Label.Draft);
             const draft = this.#store.updateBuilderDraft(draftId, body);
             if (draft === null) {
-              throw this.#createHttpError(
+              throw HttpError.create(
                 Router.#Builder.Status.NotFound,
                 Router.#Builder.Messages.draftNotFound(draftId),
               );
@@ -6428,7 +6424,7 @@ export class Router {
           if (method === Router.#Solo.Method.Delete) {
             const deleted = this.#store.deleteBuilderDraft(draftId);
             if (!deleted) {
-              throw this.#createHttpError(
+              throw HttpError.create(
                 Router.#Builder.Status.NotFound,
                 Router.#Builder.Messages.draftNotFound(draftId),
               );
@@ -6451,10 +6447,10 @@ export class Router {
           }
           const draftId = segments[Router.#Builder.DraftIdIndex];
           const body = await Security.readJsonBody(request, { allowEmpty: true });
-          this.#assertAllowedKeys(body, Router.#Builder.DuplicateKeys, Router.#Builder.Label.DraftDuplicate);
+          RequestChecks.assertAllowedKeys(body, Router.#Builder.DuplicateKeys, Router.#Builder.Label.DraftDuplicate);
           const draft = this.#store.duplicateBuilderDraft(draftId, body);
           if (draft === null) {
-            throw this.#createHttpError(
+            throw HttpError.create(
               Router.#Builder.Status.NotFound,
               Router.#Builder.Messages.draftNotFound(draftId),
             );
@@ -6478,20 +6474,20 @@ export class Router {
    */
   #validateOptionalImageModelSetting(rawValue, fieldName) {
     if (typeof rawValue !== Router.#Logging.TypeNames.String) {
-      throw this.#createHttpError(
+      throw HttpError.create(
         Router.#Avatar.StatusBadRequest,
         Router.#Avatar.Messages.imageModelSettingType(fieldName),
       );
     }
     if (Router.#Avatar.ControlPattern.test(rawValue)) {
-      throw this.#createHttpError(
+      throw HttpError.create(
         Router.#Avatar.StatusBadRequest,
         Router.#Avatar.Messages.imageModelSettingChars(fieldName),
       );
     }
     const trimmedModel = rawValue.trim();
     if (trimmedModel.length > Router.#Avatar.Zero && !ModelCatalog.isValidModelId(trimmedModel)) {
-      throw this.#createHttpError(
+      throw HttpError.create(
         Router.#Avatar.StatusBadRequest,
         Router.#Avatar.Messages.invalidImageModelSettingId(fieldName, trimmedModel),
       );
@@ -6504,14 +6500,14 @@ export class Router {
    */
   #requireSceneImageGenerationReady() {
     if (this.#sceneImageService === null) {
-      throw this.#createHttpError(
+      throw HttpError.create(
         Router.#SceneImages.Status.ServiceUnavailable,
         Router.#SceneImages.Messages.Unavailable,
       );
     }
     const resolvedKey = WorldsConfig.resolveApiKey(this.#config);
     if (resolvedKey.key === null || resolvedKey.key.trim().length === Router.#SceneImages.Zero) {
-      throw this.#createHttpError(
+      throw HttpError.create(
         Router.#SceneImages.Status.ServiceUnavailable,
         Router.#SceneImages.Messages.MissingApiKey,
       );
@@ -6588,7 +6584,7 @@ export class Router {
    */
   async #readValidatedAvatarUpload(request) {
     const body = await Security.readJsonBody(request, { maxBytes: Router.#Avatar.PutMaxBodyBytes });
-    this.#assertAllowedKeys(body, Router.#Avatar.PutKeys, Router.#Avatar.Label);
+    RequestChecks.assertAllowedKeys(body, Router.#Avatar.PutKeys, Router.#Avatar.Label);
     const normalizedPrompt = body.prompt === undefined
       ? Router.#Avatar.EmptyText
       : AvatarImage.normalizePrompt(body.prompt);
@@ -6612,29 +6608,29 @@ export class Router {
   async #generateAvatarImage(request, response, { campaignId, campaignTitle, characterName }) {
     return await this.#runWithAbortController(request, response, async (signal) => {
       const body = await Security.readJsonBody(request);
-      this.#assertAllowedKeys(body, Router.#Avatar.GenerateKeys, Router.#Avatar.Label);
+      RequestChecks.assertAllowedKeys(body, Router.#Avatar.GenerateKeys, Router.#Avatar.Label);
       if (typeof body.model !== Router.#Logging.TypeNames.String || body.model.trim().length === Router.#Avatar.Zero) {
-        throw this.#createHttpError(
+        throw HttpError.create(
           Router.#Avatar.StatusBadRequest,
           Router.#Avatar.Messages.InvalidModelType,
         );
       }
       const model = body.model.trim();
       if (!ModelCatalog.isValidModelId(model)) {
-        throw this.#createHttpError(
+        throw HttpError.create(
           Router.#Avatar.StatusBadRequest,
           Router.#Avatar.Messages.invalidModelId(model),
         );
       }
       if (typeof body.prompt !== Router.#Logging.TypeNames.String) {
-        throw this.#createHttpError(
+        throw HttpError.create(
           Router.#Avatar.StatusBadRequest,
           Router.#Avatar.Messages.InvalidPrompt,
         );
       }
       const prompt = AvatarImage.normalizePrompt(body.prompt);
       if (prompt.length === Router.#Avatar.Zero) {
-        throw this.#createHttpError(
+        throw HttpError.create(
           Router.#Avatar.StatusBadRequest,
           Router.#Avatar.Messages.InvalidPrompt,
         );
@@ -6643,20 +6639,20 @@ export class Router {
         ? this.#modelCatalog.getModel(model)
         : null;
       if (catalogEntry !== null && !catalogEntry.supportsImageOutput) {
-        throw this.#createHttpError(
+        throw HttpError.create(
           Router.#Avatar.StatusBadRequest,
           Router.#Avatar.Messages.UnsupportedImageModel,
         );
       }
       const resolvedKey = WorldsConfig.resolveApiKey(this.#config);
       if (resolvedKey.key === null || resolvedKey.key.trim().length === Router.#Avatar.Zero) {
-        throw this.#createHttpError(
+        throw HttpError.create(
           Router.#Avatar.StatusServiceUnavailable,
           Router.#Avatar.Messages.MissingApiKey,
         );
       }
       if (this.#client === null || typeof this.#client.generateImage !== Router.#Logging.TypeNames.Function) {
-        throw this.#createHttpError(
+        throw HttpError.create(
           Router.#Avatar.StatusServiceUnavailable,
           Router.#Avatar.Messages.UnavailableClient,
         );
@@ -6712,15 +6708,15 @@ export class Router {
     const generated = await this.#runWithAbortController(request, response, async (signal) => {
       const campaign = resolveCampaign !== null ? resolveCampaign() : null;
       const body = await Security.readJsonBody(request, { allowEmpty: allowEmptyBody });
-      this.#assertAllowedKeys(body, keys, context);
+      RequestChecks.assertAllowedKeys(body, keys, context);
       if (this.#campaignGeneratorService === null) {
-        throw this.#createHttpError(
+        throw HttpError.create(
           Router.#Generator.Status.ServiceUnavailable,
           Router.#Generator.Messages.Unavailable,
         );
       }
       if (body.modelOverride !== undefined && body.modelOverride !== null && typeof body.modelOverride !== 'string') {
-        throw this.#createHttpError(
+        throw HttpError.create(
           Router.#Generator.Status.BadRequest,
           Router.#Generator.Messages.InvalidModelOverride,
         );
@@ -6739,7 +6735,7 @@ export class Router {
       const modelId = isOverride ? trimmedOverride : defaultDirectorModel;
       const availability = await this.#modelAvailability.checkResolvedModel(modelId, { isOverride, signal });
       if (!availability.ok) {
-        throw this.#createHttpError(availability.statusCode, availability.message);
+        throw HttpError.create(availability.statusCode, availability.message);
       }
       const modelOverride = isOverride ? trimmedOverride : null;
       return await execute({ campaign, body, modelOverride, signal });
@@ -6852,17 +6848,17 @@ export class Router {
    */
   async #validateAndCheckSlotModels(modelsPayload, { signal, storedModels = null }) {
     if (!CharacterCard.isPlainObject(modelsPayload)) {
-      throw this.#createHttpError(Router.#Solo.Status.BadRequest, Router.#Solo.Messages.ModelsNotObject);
+      throw HttpError.create(Router.#Solo.Status.BadRequest, Router.#Solo.Messages.ModelsNotObject);
     }
     for (const [slotName, slotModel] of Object.entries(modelsPayload)) {
       if (!Router.#ModelSlots.has(slotName)) {
-        throw this.#createHttpError(
+        throw HttpError.create(
           Router.#Solo.Status.BadRequest,
           Router.#Solo.Messages.unknownModelSlot(slotName),
         );
       }
       if (typeof slotModel !== CampaignModelSettings.Settings.TypeNames.String) {
-        throw this.#createHttpError(
+        throw HttpError.create(
           Router.#Solo.Status.BadRequest,
           Router.#Solo.Messages.slotModelNotString(slotName),
         );
@@ -6870,23 +6866,12 @@ export class Router {
     }
     const slotChecks = await this.#modelAvailability.checkSlotChanges(modelsPayload, { signal, storedModels });
     if (slotChecks.refusals.length > Router.#Solo.Zero) {
-      throw this.#createHttpError(
+      throw HttpError.create(
         Router.#Solo.Status.BadRequest,
         slotChecks.refusals.join(Router.#Solo.Space),
       );
     }
     return slotChecks.warnings;
-  }
-
-  /**
-   * @param {number} statusCode
-   * @param {string} message
-   * @returns {Error}
-   */
-  #createHttpError(statusCode, message) {
-    const httpError = new Error(message);
-    httpError.statusCode = statusCode;
-    return httpError;
   }
 
   /**
@@ -6897,7 +6882,7 @@ export class Router {
   #requireCampaign(campaignId) {
     const campaign = this.#store.getCampaign(campaignId);
     if (campaign === null) {
-      throw this.#createHttpError(404, `Campaign not found: ${campaignId}`);
+      throw HttpError.create(404, `Campaign not found: ${campaignId}`);
     }
     return campaign;
   }
@@ -6957,22 +6942,9 @@ export class Router {
   #requireEnsembleCampaign(campaignId) {
     const campaign = this.#requireCampaign(campaignId);
     if (campaign.campaignType === CampaignType.Solo) {
-      throw this.#createHttpError(Router.#Solo.Status.BadRequest, Router.#Solo.Messages.NotAvailableForSolo);
+      throw HttpError.create(Router.#Solo.Status.BadRequest, Router.#Solo.Messages.NotAvailableForSolo);
     }
     return campaign;
-  }
-
-  /**
-   * @template ResultType
-   * @param {ResultType | null} result
-   * @returns {ResultType}
-   * @throws {Error}
-   */
-  #requireFound(result) {
-    if (result === null) {
-      throw this.#createHttpError(404, Router.#Entry.NotFound);
-    }
-    return result;
   }
 
   /**
@@ -6984,9 +6956,9 @@ export class Router {
    */
   #requireEntryScope(campaignId, characterId, entryId) {
     this.#requireCampaign(campaignId);
-    this.#requireFound(this.#store.getCharacter(campaignId, characterId));
+    RequestChecks.requireFound(this.#store.getCharacter(campaignId, characterId));
     if (entryId !== null && !this.#store.hasCardEntry(campaignId, characterId, entryId)) {
-      throw this.#createHttpError(404, Router.#Entry.NotFound);
+      throw HttpError.create(404, RequestChecks.NotFoundMessage);
     }
   }
 
@@ -7021,7 +6993,7 @@ export class Router {
    */
   #requireIdleCampaign(campaignId) {
     if (this.#turnEngine.isInFlight(campaignId) || this.#exclusiveCampaignOps.has(campaignId)) {
-      throw this.#createHttpError(409, Router.#CampaignBusyMessage);
+      throw HttpError.create(409, Router.#CampaignBusyMessage);
     }
   }
 
@@ -7046,7 +7018,7 @@ export class Router {
    */
   async #withCampaignLock(campaignId, { exclusive }, action) {
     if (this.#deletingCampaigns.has(campaignId)) {
-      throw this.#createHttpError(Router.#Bookkeeping.StatusConflict, Router.#CampaignBusyMessage);
+      throw HttpError.create(Router.#Bookkeeping.StatusConflict, Router.#CampaignBusyMessage);
     }
     if (exclusive) {
       this.#requireIdleCampaign(campaignId);
@@ -7072,29 +7044,6 @@ export class Router {
   }
 
   /**
-   * @param {Record<string, unknown>} body
-   * @param {readonly string[]} allowedKeys
-   * @param {string} contextLabel
-   * @returns {void}
-   * @throws {Error}
-   */
-  #assertAllowedKeys(body, allowedKeys, contextLabel) {
-    const ws = Router.#WorldState;
-    if (!EncounterConfig.isPlainObject(body)) {
-      throw this.#createHttpError(ws.Status.BadRequest, `${contextLabel}${ws.Messages.MustBeObjectSuffix}`);
-    }
-    if (Object.getOwnPropertySymbols(body).length > ws.Zero) {
-      throw this.#createHttpError(ws.Status.BadRequest, `${contextLabel}${ws.Messages.NoSymbolsSuffix}`);
-    }
-    const allowedSet = new Set(allowedKeys);
-    for (const key of Object.keys(body)) {
-      if (!allowedSet.has(key)) {
-        throw this.#createHttpError(400, `Unsupported ${contextLabel} field: ${key}`);
-      }
-    }
-  }
-
-  /**
    * @param {URLSearchParams} searchParams
    * @param {readonly string[]} allowedParams
    * @param {string} contextLabel
@@ -7106,7 +7055,7 @@ export class Router {
     const allowedSet = new Set(allowedParams);
     for (const paramName of searchParams.keys()) {
       if (!allowedSet.has(paramName)) {
-        throw this.#createHttpError(
+        throw HttpError.create(
           ws.Status.BadRequest,
           `${ws.Messages.UnknownQueryParamPrefix}${contextLabel}${ws.Messages.UnknownQueryParamJoin}${paramName}`,
         );
@@ -7125,7 +7074,7 @@ export class Router {
       return ws.EmptyText;
     }
     if (rawQuery.length > StorePagination.Settings.MaxQueryLength || ws.ControlPattern.test(rawQuery)) {
-      throw this.#createHttpError(
+      throw HttpError.create(
         ws.Status.BadRequest,
         Router.#Solo.Messages.queryTooLong(StorePagination.Settings.MaxQueryLength),
       );
@@ -7169,7 +7118,7 @@ export class Router {
       payload.holderRef !== undefined ||
       payload.holderLabel !== undefined;
     if (hasShorthand && hasExplicit) {
-      throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.InvalidHolderConflict);
+      throw HttpError.create(ws.Status.BadRequest, ws.Messages.InvalidHolderConflict);
     }
     if (hasExplicit) {
       if (
@@ -7180,7 +7129,7 @@ export class Router {
         typeof payload.holderLabel !== ws.StringType ||
         payload.holderLabel.trim().length === ws.Zero
       ) {
-        throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.HolderTupleIncomplete);
+        throw HttpError.create(ws.Status.BadRequest, ws.Messages.HolderTupleIncomplete);
       }
       return Object.freeze({
         holderKind: payload.holderKind,
@@ -7192,7 +7141,7 @@ export class Router {
       return WorldStateEntityResolver.resolveHolder(payload.holder, entityContext);
     }
     if (required) {
-      throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.HolderRequired);
+      throw HttpError.create(ws.Status.BadRequest, ws.Messages.HolderRequired);
     }
     return null;
   }
@@ -7217,7 +7166,7 @@ export class Router {
       payload[refKey] !== undefined ||
       payload[labelKey] !== undefined;
     if (hasShorthand && hasExplicit) {
-      throw this.#createHttpError(
+      throw HttpError.create(
         ws.Status.BadRequest,
         `${ws.Messages.InvalidEndpointConflictPrefix}${textKey}${ws.Messages.InvalidEndpointConflictJoin}${kindKey}/${refKey}/${labelKey}${ws.Messages.InvalidEndpointConflictSuffix}`,
       );
@@ -7231,7 +7180,7 @@ export class Router {
         typeof payload[labelKey] !== ws.StringType ||
         payload[labelKey].trim().length === ws.Zero
       ) {
-        throw this.#createHttpError(ws.Status.BadRequest, `${textKey}${ws.Messages.EndpointTupleSuffix}`);
+        throw HttpError.create(ws.Status.BadRequest, `${textKey}${ws.Messages.EndpointTupleSuffix}`);
       }
       return Object.freeze({
         kind: payload[kindKey],
@@ -7242,7 +7191,7 @@ export class Router {
     if (hasShorthand) {
       return WorldStateEntityResolver.resolveEntity(payload[textKey], entityContext);
     }
-    throw this.#createHttpError(ws.Status.BadRequest, `${ws.Messages.EndpointRequiredPrefix}${textKey}`);
+    throw HttpError.create(ws.Status.BadRequest, `${ws.Messages.EndpointRequiredPrefix}${textKey}`);
   }
 
   /**
@@ -7254,7 +7203,7 @@ export class Router {
   #resolveWorldStateKnowers(rawKnowers, entityContext) {
     const ws = Router.#WorldState;
     if (!Array.isArray(rawKnowers)) {
-      throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.InvalidKnowersArray);
+      throw HttpError.create(ws.Status.BadRequest, ws.Messages.InvalidKnowersArray);
     }
     const resolved = [];
     const seen = new Set();
@@ -7263,7 +7212,7 @@ export class Router {
       if (typeof rawEntry === ws.StringType) {
         const trimmed = rawEntry.trim();
         if (trimmed.length === ws.Zero) {
-          throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.InvalidKnowerEntry);
+          throw HttpError.create(ws.Status.BadRequest, ws.Messages.InvalidKnowerEntry);
         }
         const entity = WorldStateEntityResolver.resolveEntity(trimmed, entityContext);
         normalized = Object.freeze({
@@ -7272,7 +7221,7 @@ export class Router {
           knowerLabel: entity.label,
         });
       } else if (EncounterConfig.isPlainObject(rawEntry)) {
-        this.#assertAllowedKeys(rawEntry, ws.KnowerKeys, ws.Label.Knower);
+        RequestChecks.assertAllowedKeys(rawEntry, ws.KnowerKeys, ws.Label.Knower);
         if (
           typeof rawEntry.knowerKind !== ws.StringType ||
           !EntityRefKind.isValid(rawEntry.knowerKind) ||
@@ -7281,7 +7230,7 @@ export class Router {
           typeof rawEntry.knowerLabel !== ws.StringType ||
           rawEntry.knowerLabel.trim().length === ws.Zero
         ) {
-          throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.InvalidKnowerEntry);
+          throw HttpError.create(ws.Status.BadRequest, ws.Messages.InvalidKnowerEntry);
         }
         normalized = Object.freeze({
           knowerKind: rawEntry.knowerKind,
@@ -7289,7 +7238,7 @@ export class Router {
           knowerLabel: rawEntry.knowerLabel.trim(),
         });
       } else {
-        throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.InvalidKnowerEntry);
+        throw HttpError.create(ws.Status.BadRequest, ws.Messages.InvalidKnowerEntry);
       }
       const dedupeKey = `${normalized.knowerKind}${ws.Colon}${normalized.knowerRef}`;
       if (!seen.has(dedupeKey)) {
@@ -7309,7 +7258,7 @@ export class Router {
   #assertOptionalBoolean(value, errorMessage) {
     const ws = Router.#WorldState;
     if (value !== undefined && typeof value !== ws.BooleanType) {
-      throw this.#createHttpError(ws.Status.BadRequest, errorMessage);
+      throw HttpError.create(ws.Status.BadRequest, errorMessage);
     }
   }
 
@@ -7323,7 +7272,7 @@ export class Router {
     const ws = Router.#WorldState;
     const existing = this.#store.worldState.getRelationship(campaignId, relationshipId);
     if (existing === null) {
-      throw this.#createHttpError(
+      throw HttpError.create(
         ws.Status.NotFound,
         `${ws.Messages.RelationshipNotFoundPrefix}${relationshipId}`,
       );
@@ -7343,7 +7292,7 @@ export class Router {
     const existingRel = this.#requireWorldStateRelationship(campaignId, relationshipId);
     const existingFacet = this.#store.worldState.getFacet(campaignId, facetId);
     if (existingFacet === null || existingFacet.relationshipId !== existingRel.id) {
-      throw this.#createHttpError(ws.Status.NotFound, `${ws.Messages.FacetNotFoundPrefix}${facetId}`);
+      throw HttpError.create(ws.Status.NotFound, `${ws.Messages.FacetNotFoundPrefix}${facetId}`);
     }
     return existingFacet;
   }
@@ -7360,7 +7309,7 @@ export class Router {
     const existingRel = this.#requireWorldStateRelationship(campaignId, relationshipId);
     const existingMilestone = this.#store.worldState.getMilestone(campaignId, milestoneId);
     if (existingMilestone === null || existingMilestone.relationshipId !== existingRel.id) {
-      throw this.#createHttpError(ws.Status.NotFound, `${ws.Messages.MilestoneNotFoundPrefix}${milestoneId}`);
+      throw HttpError.create(ws.Status.NotFound, `${ws.Messages.MilestoneNotFoundPrefix}${milestoneId}`);
     }
     return existingMilestone;
   }
@@ -7378,11 +7327,11 @@ export class Router {
       return null;
     }
     if (typeof rawFacetId !== ws.StringType || rawFacetId.trim().length === ws.Zero) {
-      throw this.#createHttpError(ws.Status.BadRequest, ws.Messages.InvalidFacetId);
+      throw HttpError.create(ws.Status.BadRequest, ws.Messages.InvalidFacetId);
     }
     const linkedFacet = this.#store.worldState.getFacet(campaignId, rawFacetId.trim());
     if (linkedFacet === null || linkedFacet.relationshipId !== relationshipId) {
-      throw this.#createHttpError(ws.Status.BadRequest, WorldStateStore.Settings.Messages.FacetNotOnRelationship);
+      throw HttpError.create(ws.Status.BadRequest, WorldStateStore.Settings.Messages.FacetNotOnRelationship);
     }
     return linkedFacet.id;
   }
@@ -7404,7 +7353,7 @@ export class Router {
       action !== ws.Segment.Apply &&
       action !== ws.Segment.Dismiss
     ) {
-      Security.sendJson(response, ws.Status.NotFound, { error: Router.#Entry.NotFound });
+      Security.sendJson(response, ws.Status.NotFound, { error: RequestChecks.NotFoundMessage });
       return;
     }
     if (method !== ws.Method.Post) {
@@ -7413,11 +7362,11 @@ export class Router {
     }
     this.#requireEnsembleCampaign(campaignId);
     if (config.service === null) {
-      throw this.#createHttpError(ws.Status.ServiceUnavailable, config.unavailableMessage);
+      throw HttpError.create(ws.Status.ServiceUnavailable, config.unavailableMessage);
     }
     if (action === ws.Segment.Preview) {
       const body = await Security.readJsonBody(request, { allowEmpty: true });
-      this.#assertAllowedKeys(body, ws.NoKeys, config.previewLabel);
+      RequestChecks.assertAllowedKeys(body, ws.NoKeys, config.previewLabel);
       this.#requireIdleCampaign(campaignId);
       const rawAccept = request.headers?.[ws.AcceptHeader];
       const wantsSse =
@@ -7430,7 +7379,7 @@ export class Router {
             response,
             async (signal, emit) => {
               if (this.#turnEngine.isInFlight(campaignId)) {
-                throw this.#createHttpError(ws.Status.Conflict, Router.#CampaignBusyMessage);
+                throw HttpError.create(ws.Status.Conflict, Router.#CampaignBusyMessage);
               }
               await this.#awaitCampaignBookkeeping(campaignId, { signal });
               const preview = await config.runPreview({
@@ -7450,7 +7399,7 @@ export class Router {
       const preview = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
         return await this.#runWithAbortController(request, response, async (signal) => {
           if (this.#turnEngine.isInFlight(campaignId)) {
-            throw this.#createHttpError(ws.Status.Conflict, Router.#CampaignBusyMessage);
+            throw HttpError.create(ws.Status.Conflict, Router.#CampaignBusyMessage);
           }
           await this.#awaitCampaignBookkeeping(campaignId, { signal });
           return await config.runPreview({ signal });
@@ -7461,7 +7410,7 @@ export class Router {
     }
     if (action === ws.Segment.Apply) {
       const body = await Security.readJsonBody(request);
-      this.#assertAllowedKeys(body, config.allowedApplyKeys, config.applyLabel);
+      RequestChecks.assertAllowedKeys(body, config.allowedApplyKeys, config.applyLabel);
       this.#requireIdleCampaign(campaignId);
       const applyResult = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
         await this.#awaitCampaignBookkeeping(campaignId);
@@ -7472,7 +7421,7 @@ export class Router {
       return;
     }
     const body = await Security.readJsonBody(request, { allowEmpty: true });
-    this.#assertAllowedKeys(body, ws.NoKeys, config.dismissLabel);
+    RequestChecks.assertAllowedKeys(body, ws.NoKeys, config.dismissLabel);
     this.#requireIdleCampaign(campaignId);
     await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
       await this.#awaitCampaignBookkeeping(campaignId);
@@ -7489,119 +7438,17 @@ export class Router {
    */
   #assertNewCampaignSceneState(sceneState) {
     if (sceneState === null || typeof sceneState !== 'object' || Array.isArray(sceneState)) {
-      throw this.#createHttpError(Router.#Solo.Status.BadRequest, Router.#Solo.Messages.SceneStateNotObject);
+      throw HttpError.create(Router.#Solo.Status.BadRequest, RequestChecks.SceneStateNotObjectMessage);
     }
     if (
       (Array.isArray(sceneState.presentIds) && sceneState.presentIds.length > 0) ||
       (Array.isArray(sceneState.remoteIds) && sceneState.remoteIds.length > 0)
     ) {
-      throw this.#createHttpError(
+      throw HttpError.create(
         Router.#Solo.Status.BadRequest,
         Router.#Solo.Messages.SceneCharacterIdsBeforeCreate,
       );
     }
-  }
-
-  /**
-   * @param {unknown} sceneState
-   * @returns {void}
-   * @throws {Error}
-   */
-  #assertSceneStateStyles(sceneState) {
-    if (sceneState === null || typeof sceneState !== 'object' || Array.isArray(sceneState)) {
-      throw this.#createHttpError(Router.#Solo.Status.BadRequest, Router.#Solo.Messages.SceneStateNotObject);
-    }
-    if (sceneState.pinnedStyle !== undefined && sceneState.pinnedStyle !== null) {
-      if (typeof sceneState.pinnedStyle !== 'string' || !SceneStyle.AllValues.includes(sceneState.pinnedStyle)) {
-        throw this.#createHttpError(Router.#Solo.Status.BadRequest, Router.#Solo.Messages.ScenePinnedStyleInvalid);
-      }
-    }
-    if (sceneState.style !== undefined) {
-      if (typeof sceneState.style !== 'string' || !SceneStyle.AllValues.includes(sceneState.style)) {
-        throw this.#createHttpError(Router.#Solo.Status.BadRequest, Router.#Solo.Messages.SceneStyleInvalid);
-      }
-    }
-  }
-
-  /**
-   * @param {Record<string, unknown>} characterPayload
-   * @returns {void}
-   * @throws {Error}
-   */
-  #assertCharacterIdentity(characterPayload) {
-    this.#assertClientCard(characterPayload.card);
-    if (characterPayload.slug === ScribeAnswer.Settings.NarratorName) {
-      throw this.#createHttpError(
-        Router.#Solo.Status.BadRequest,
-        SqliteStore.Settings.SoloMessages.ReservedNarratorSlug,
-      );
-    }
-    if (typeof characterPayload.name === 'string') {
-      const trimmedName = characterPayload.name.trim();
-      if (trimmedName.length > ScribeAnswer.Settings.MaxLabel) {
-        throw this.#createHttpError(
-          Router.#Solo.Status.BadRequest,
-          `Character name exceeds maximum length (${ScribeAnswer.Settings.MaxLabel}).`,
-        );
-      }
-      if (ScribeText.normaliseName(trimmedName) === ScribeAnswer.Settings.NarratorName) {
-        throw this.#createHttpError(
-          Router.#Solo.Status.BadRequest,
-          SqliteStore.Settings.SoloMessages.ReservedNarratorName,
-        );
-      }
-    }
-  }
-
-  /**
-   * @param {unknown} card
-   * @returns {void}
-   * @throws {Error}
-   */
-  #assertClientCard(card) {
-    if (card === undefined) {
-      return;
-    }
-    CharacterCard.fromObject(card);
-    if (Object.hasOwn(card, 'filedFactIds')) {
-      throw this.#createHttpError(400, 'card.filedFactIds is not accepted from clients.');
-    }
-  }
-
-  /**
-   * @param {string | null} rawValue
-   * @param {{name: string, min: number, max: number, defaultValue: number | null}} options
-   * @returns {number | null}
-   * @throws {Error}
-   */
-  #parseIntParam(rawValue, { name, min, max, defaultValue }) {
-    if (rawValue === null) {
-      return defaultValue;
-    }
-    if (typeof rawValue !== 'string' || !/^\d+$/.test(rawValue)) {
-      throw this.#createHttpError(400, `${name} must be an integer between ${min} and ${max}.`);
-    }
-    const parsedValue = Number.parseInt(rawValue, 10);
-    if (!Number.isSafeInteger(parsedValue) || parsedValue < min || parsedValue > max) {
-      throw this.#createHttpError(400, `${name} must be an integer between ${min} and ${max}.`);
-    }
-    return parsedValue;
-  }
-
-  /**
-   * @param {URLSearchParams} searchParams
-   * @returns {string | null}
-   * @throws {Error}
-   */
-  #parseCursorParam(searchParams) {
-    if (!searchParams.has('after')) {
-      return null;
-    }
-    const cursorValue = searchParams.get('after');
-    if (typeof cursorValue !== 'string' || cursorValue.length === 0) {
-      throw this.#createHttpError(400, 'after cursor must not be empty.');
-    }
-    return cursorValue;
   }
 
   /**
@@ -7616,7 +7463,7 @@ export class Router {
       return [];
     }
     if (body.modelOverride !== null && typeof body.modelOverride !== 'string') {
-      throw this.#createHttpError(400, 'modelOverride must be a string or null.');
+      throw HttpError.create(400, 'modelOverride must be a string or null.');
     }
     const overrideChecks = await this.#runWithAbortController(request, response, async (signal) => {
       return await this.#modelAvailability.checkOverrideChange(
@@ -7627,7 +7474,7 @@ export class Router {
       );
     });
     if (overrideChecks.refusals.length > 0) {
-      throw this.#createHttpError(400, overrideChecks.refusals.join(' '));
+      throw HttpError.create(400, overrideChecks.refusals.join(' '));
     }
     return overrideChecks.warnings;
   }
@@ -7686,7 +7533,7 @@ export class Router {
       latestRegenerable.assistantTurn.directorPlan.flashbackExit !== null &&
       latestRegenerable.assistantTurn.directorPlan.flashbackExit !== undefined
     ) {
-      throw this.#createHttpError(
+      throw HttpError.create(
         Router.#Turn.StatusConflict,
         TurnEngine.Settings.FlashbackExitRegenerateError,
       );
@@ -7702,7 +7549,7 @@ export class Router {
   #assertModelsAvailable(campaignId, availabilityOptions = undefined) {
     const blockingMessage = this.#modelAvailability.blockingMessage(campaignId, availabilityOptions);
     if (blockingMessage !== null) {
-      throw this.#createHttpError(409, blockingMessage);
+      throw HttpError.create(409, blockingMessage);
     }
   }
 
@@ -7937,8 +7784,8 @@ export class Router {
       }
     } catch (turnError) {
       if (!sse.signal.aborted && !requestController.signal.aborted) {
-        const statusCode = ErrorAnswer.statusFor(turnError, ErrorAnswer.ServerErrorStatus);
-        if (statusCode >= ErrorAnswer.ServerErrorStatus) {
+        const statusCode = ErrorAnswer.statusFor(turnError, HttpStatus.ServerError);
+        if (statusCode >= HttpStatus.ServerError) {
           this.#serverLog?.error(
             Router.#Logging.Scope.SseError,
             { campaignId, statusCode },

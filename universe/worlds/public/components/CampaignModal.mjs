@@ -895,6 +895,8 @@ export class CampaignModal {
             onChange: (nextValue) => {
               state.values.worldDefault = nextValue;
               state.values.worldDefaultVariants = {};
+              state.copyNotice = CampaignModal.#Empty;
+              state.copyError = CampaignModal.#Empty;
               this.#renderKeepingFocus({ returnFocusId: CampaignModal.#Ids.WorldDefaultSelect });
             },
           }),
@@ -957,16 +959,10 @@ export class CampaignModal {
           worldDefaultField.append(copyButton);
 
           if (!canCopy) {
-            const copyHint = this.#documentRef.createElement(CampaignModal.#Tag.Div);
-            copyHint.className = CampaignModal.#Css.FieldHint;
-            copyHint.textContent = CampaignModal.#Text.CopyDefaultsHint;
-            worldDefaultField.append(copyHint);
+            worldDefaultField.append(this.#createHintLine(CampaignModal.#Text.CopyDefaultsHint));
           }
           if (state.copyNotice !== CampaignModal.#Empty) {
-            const copyResult = this.#documentRef.createElement(CampaignModal.#Tag.Div);
-            copyResult.className = CampaignModal.#Css.FieldHint;
-            copyResult.textContent = state.copyNotice;
-            worldDefaultField.append(copyResult);
+            worldDefaultField.append(this.#createHintLine(state.copyNotice));
           }
           if (state.copyError !== CampaignModal.#Empty) {
             worldDefaultField.append(AlertBanner.build({
@@ -974,6 +970,9 @@ export class CampaignModal {
               message: state.copyError,
               className: CampaignModal.#Css.AlertDanger,
               isAlertRole: true,
+              /**
+               * @returns {void}
+               */
               onDismiss: () => {
                 state.copyError = CampaignModal.#Empty;
                 this.#renderKeepingFocus();
@@ -1879,15 +1878,24 @@ export class CampaignModal {
    * @returns {HTMLElement}
    */
   #createStatusLine({ phase, loadingText, failedText, errorText }) {
-    const statusLine = this.#documentRef.createElement(CampaignModal.#Tag.Div);
-    if (phase === CampaignModal.#ProtocolPhase.Failed) {
-      statusLine.className = CampaignModal.#Css.AlertDanger;
-      statusLine.textContent = `${failedText}${errorText}`;
-    } else {
-      statusLine.className = CampaignModal.#Css.FieldHint;
-      statusLine.textContent = loadingText;
+    if (phase !== CampaignModal.#ProtocolPhase.Failed) {
+      return this.#createHintLine(loadingText);
     }
+    const statusLine = this.#documentRef.createElement(CampaignModal.#Tag.Div);
+    statusLine.className = CampaignModal.#Css.AlertDanger;
+    statusLine.textContent = `${failedText}${errorText}`;
     return statusLine;
+  }
+
+  /**
+   * @param {string} text
+   * @returns {HTMLElement}
+   */
+  #createHintLine(text) {
+    const hintLine = this.#documentRef.createElement(CampaignModal.#Tag.Div);
+    hintLine.className = CampaignModal.#Css.FieldHint;
+    hintLine.textContent = text;
+    return hintLine;
   }
 
   /**

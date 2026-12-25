@@ -49611,9 +49611,16 @@ function createWorldDefaultWindowHarness({ onCopyWorldDefaults = null } = {}) {
   const modal = new CampaignModal({
     modalRoot,
     documentRef,
+    /**
+     * @param {object} payload
+     * @returns {Promise<void>}
+     */
     onSave: async (payload) => {
       savedPayloads.push(payload);
     },
+    /**
+     * @returns {void}
+     */
     onRequestDelete: () => {},
     onCopyWorldDefaults,
   });
@@ -49631,6 +49638,9 @@ async function openWorldDefaultWindow({ modal, modalRoot }, campaign) {
     campaign,
     settings: buildBrowserSettings(),
     loadProtocol: loadFixtureProtocol,
+    /**
+     * @returns {Promise<{sets: Array<object>}>}
+     */
     loadWorldDefaults: async () => ({ sets: HarnessDefaults.WorldDefaultSets }),
   });
   await waitUntil(() => modalRoot.querySelector(WorldDefaultWindowUiSuite.Selector.SetSelect) !== null);
@@ -49698,6 +49708,10 @@ describe(WorldDefaultWindowUiSuite.SuiteName, () => {
     const copyCalls = [];
     let settleCopy = null;
     const harness = createWorldDefaultWindowHarness({
+      /**
+       * @param {string} campaignId
+       * @returns {Promise<object>}
+       */
       onCopyWorldDefaults: (campaignId) => {
         copyCalls.push(campaignId);
         return new Promise((resolve, reject) => {
@@ -49743,6 +49757,10 @@ describe(WorldDefaultWindowUiSuite.SuiteName, () => {
     await pendingClick;
     assert.equal(copyButton().disabled, false);
     assert.equal(modalRoot.textContent.includes(suite.CopyNotice), true);
+    await chooseWorldDefaultOption(modalRoot, suite.Selector.SetSelect, suite.FantasySetKey);
+    assert.equal(modalRoot.textContent.includes(suite.CopyNotice), false);
+    assert.equal(modalRoot.textContent.includes(suite.CopyHint), true);
+    await chooseWorldDefaultOption(modalRoot, suite.Selector.SetSelect, suite.ModernSetKey);
 
     const failingClick = copyButton().dispatchEvent(suite.Event.Click);
     settleCopy.reject(new Error(suite.CopyFailure));
@@ -49754,6 +49772,9 @@ describe(WorldDefaultWindowUiSuite.SuiteName, () => {
   it(WorldDefaultWindowUiSuite.TestNoLoader, async () => {
     const suite = WorldDefaultWindowUiSuite;
     const { modal, modalRoot, savedPayloads } = createWorldDefaultWindowHarness({
+      /**
+       * @returns {Promise<object>}
+       */
       onCopyWorldDefaults: async () => suite.CopyResult,
     });
     for (const campaign of [null, suite.CampaignWithSet]) {

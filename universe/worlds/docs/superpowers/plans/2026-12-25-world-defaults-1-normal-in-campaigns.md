@@ -494,6 +494,8 @@ assert.equal(updates.length, 0);
 
 ## Task 6 - Campaign window
 
+**Status:** built and accepted 2026-12-25 (adversarial review: no functional finding; one cleanup round after it). Committed in `c9a5df2` as it stood before that round; the round (`#createHintLine`, docblocks, clearing the result line when the select changes) is uncommitted. Runs: `ui` 618, `builder-ui` 20, `flashback-ui` 13, `beat-regenerate-ui` 4, `library-ui` 15, `http` 161 pass; `ui` failed once in an unrelated reply-tuning test and passed twice on re-run. As built: `WorldDefaultChoices.setOptions`, `variantHeadings`, `skippedNotice`; the copy result shows under the button and is cleared when the select changes; a plain create shows no notice.
+
 **Files**
 - Modify: `public/components/WorldDefaultChoices.mjs`; `public/components/CampaignModal.mjs` (`#Ids` `:171`, `#Text` `:248`, constructor `:393`, `open` `:438-610`, `#isBusy` `:647`, body after the style notes field, submit `:1483-1526`); `public/app.mjs` (modal construction `:786-840`, both `open` calls `:2642`, `:2663`)
 - Test: `tests/ui.test.mjs`
@@ -547,6 +549,10 @@ assert.equal(modalWithoutLoader.querySelector('#campaign-world-default-select'),
 ---
 
 ## Task 7 - Builder
+
+**Status:** built and accepted 2026-12-25; uncommitted. Adversarial review: one Medium, fixed (a failed sets request was remembered for the whole page; now each opening of the Builder asks again, and a draft's stored set always shows as selected), and one repeated guard folded into `#isStaleWorldSetsAnswer`. Runs, all passing: `builder-ui` 24, `builder-drafts-store` 15, `builder-drafts-http` 4, `ui` 618, `http` 161, `library-ui` 15.
+
+**This plan is complete (2026-12-25):** all eight tasks built, tested and reviewed. Not done: a browser check of the Lore tab, the campaign window and the Builder's scenario section; it is left to the operator's playtest.
 
 **Files**
 - Modify: `src/store/BuilderDraft.mjs:24-42`, `:68-84`; `public/components/BuilderDraftState.mjs:680-745`, `:830` (`normalizeDraft`, beside `:1017`), `:1040-1095` (`fromLegacyDraft` passes both keys), `:1892` (`toWizardPayload`); `public/components/BuilderScenarioSection.mjs` (`Settings` `:63` and texts, `close` `:223`, `render` `:246`, core card near `:299`); `public/app.mjs:764-779` (`onCampaignCreated`)

@@ -14,6 +14,7 @@ import { InspectorDrawer } from './components/InspectorDrawer.mjs';
 import { LibraryView } from './components/LibraryView.mjs';
 import { SceneImageModal } from './components/SceneImageModal.mjs';
 import { SceneRibbon } from './components/SceneRibbon.mjs';
+import { WorldDefaultChoices } from './components/WorldDefaultChoices.mjs';
 
 export class WorldsApp {
   static BrainRefreshDebounceMs = 500;
@@ -776,9 +777,13 @@ export class WorldsApp {
             this.#campaignsTotal = Number.isInteger(campaignsPage.total) ? campaignsPage.total : this.#campaigns.length;
             this.#campaignsNextCursor = campaignsPage.nextCursor ?? null;
             await this.selectCampaign(created.campaign.id);
-            if (Array.isArray(created?.warnings) && created.warnings.length > WorldsApp.#Zero) {
+            const notices = [
+              ...(Array.isArray(created.warnings) ? created.warnings : []),
+              WorldDefaultChoices.skippedNotice(created.skippedWorldDefaultHeadings),
+            ].filter((notice) => notice !== WorldDefaultChoices.Settings.NoNotice);
+            if (notices.length > WorldsApp.#Zero) {
               this.#setGlobalBanner(
-                created.warnings.join(WorldsApp.#Suggestion.ColonSpace),
+                notices.join(WorldsApp.#Suggestion.ColonSpace),
                 WorldsApp.#BannerLevel.Warning,
               );
             }
@@ -2692,6 +2697,9 @@ export class WorldsApp {
         campaign: null,
         settings: this.#settings,
         loadProtocol: () => this.#api.getProtocolDefaults(),
+        /**
+         * @returns {Promise<{sets: Array<object>}>}
+         */
         loadWorldDefaults: () => this.#api.getWorldDefaultSets(),
       });
     });
@@ -2716,6 +2724,9 @@ export class WorldsApp {
           characters: this.#activeCharacters,
           loadProtocol: () => this.#api.getCampaignProtocol(campaign.id),
           loadDefaultProtocol: () => this.#api.getProtocolDefaults(),
+          /**
+           * @returns {Promise<{sets: Array<object>}>}
+           */
           loadWorldDefaults: () => this.#api.getWorldDefaultSets(),
         });
       }

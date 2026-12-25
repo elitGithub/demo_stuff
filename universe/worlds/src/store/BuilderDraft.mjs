@@ -35,10 +35,20 @@ export class BuilderDraft {
       'cadence',
       'models',
       'ruleToggles',
+      'worldDefault',
+      'worldDefaultVariants',
     ]),
-    PlainObjectDraftKeys: Object.freeze(['scenario', 'player', 'world', 'opening', 'cadence', 'models']),
+    PlainObjectDraftKeys: Object.freeze([
+      'scenario',
+      'player',
+      'world',
+      'opening',
+      'cadence',
+      'models',
+      'worldDefaultVariants',
+    ]),
     ArrayDraftKeys: Object.freeze(['cast', 'ruleToggles']),
-    StringDraftKeys: Object.freeze(['generatorModelOverride', 'playerNameHint', 'playerConcept']),
+    StringDraftKeys: Object.freeze(['generatorModelOverride', 'playerNameHint', 'playerConcept', 'worldDefault']),
     BooleanDraftKeys: Object.freeze(['playerIncluded']),
     Fields: Object.freeze({
       DraftPayload: 'builderDraft',
@@ -81,6 +91,8 @@ export class BuilderDraft {
       cadence: {},
       models: {},
       ruleToggles: [],
+      worldDefault: settings.EmptyText,
+      worldDefaultVariants: {},
     };
   }
 

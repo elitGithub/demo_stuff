@@ -15,6 +15,7 @@ import { TimeOfDayOptions } from '../public/components/TimeOfDayOptions.mjs';
 import { RuleDefaults } from '../src/store/RuleDefaults.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { WorldTemplate } from '../src/store/WorldTemplate.mjs';
+import { WorldDefaults } from '../src/store/WorldDefaults.mjs';
 import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
 
 const Fixtures = Object.freeze({
@@ -4580,6 +4581,213 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
       assert.equal(draft.cast[suite.Zero].presetRelationships[suite.Zero].milestones[suite.One].turnSeq, null);
     } finally {
       charsSection.destroy();
+    }
+  });
+});
+
+const WorldDefaultSuite = Object.freeze({
+  Title: 'Lantern Court',
+  Location: 'Glass Conservatory',
+  FantasyKey: 'fantasy',
+  ModernKey: 'modern_day',
+  MagicKey: 'magic',
+  WithKey: 'with',
+  WithoutKey: 'without',
+  NoneText: 'There is none.',
+  NoSetKey: '',
+  NotAString: 5,
+  NotAVariant: 3,
+  OtherKey: 'other',
+  OtherValue: 'x',
+  PayloadKey: 'worldDefault',
+  SetSelect: '#builder-world-default',
+  MagicSelect: '#builder-world-variant-magic',
+  DivTag: 'div',
+  ChangeEvent: 'change',
+  FailureMessage: 'world defaults unavailable',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+});
+
+/**
+ * @param {object} api
+ * @param {(message: string) => void} onAlert
+ * @returns {{section: BuilderScenarioSection, container: object, draft: Record<string, unknown>, render: () => void}}
+ */
+function mountScenarioSection(api, onAlert) {
+  const env = createFakeDom();
+  const container = env.documentRef.createElement(WorldDefaultSuite.DivTag);
+  env.documentRef.body.append(container);
+  const draft = BuilderDraftState.createEmptyDraft();
+  let section = null;
+  /**
+   * @returns {void}
+   */
+  const render = () => {
+    section.render(container, draft);
+  };
+  section = new BuilderScenarioSection({
+    documentRef: env.documentRef,
+    api,
+    onRerender: render,
+    onAlert,
+  });
+  return { section, container, draft, render };
+}
+
+/**
+ * @param {object} select
+ * @param {string} value
+ * @returns {void}
+ */
+function chooseOption(select, value) {
+  select.value = value;
+  select.dispatchEvent({ type: WorldDefaultSuite.ChangeEvent, target: select });
+}
+
+describe('Builder world default', () => {
+  it('a draft\'s world default reaches the wizard and the campaign holds the headings', () => {
+    const readyDraft = BuilderDraftState.createEmptyDraft();
+    readyDraft.scenario.title = WorldDefaultSuite.Title;
+    readyDraft.opening.location = WorldDefaultSuite.Location;
+    assert.equal(
+      Object.hasOwn(BuilderDraftState.toWizardPayload(readyDraft), WorldDefaultSuite.PayloadKey),
+      false,
+    );
+
+    readyDraft.worldDefault = WorldDefaultSuite.FantasyKey;
+    readyDraft.worldDefaultVariants = { [WorldDefaultSuite.MagicKey]: WorldDefaultSuite.WithoutKey };
+    const payload = BuilderDraftState.toWizardPayload(readyDraft);
+    assert.equal(payload.worldDefault, WorldDefaultSuite.FantasyKey);
+    assert.deepEqual(payload.worldDefaultVariants, readyDraft.worldDefaultVariants);
+
+    const store = new SqliteStore(Fixtures.MemoryDbPath);
+    try {
+      const created = store.createCampaignFromWizard(payload);
+      assert.equal(created.campaign.worldDefault, WorldDefaultSuite.FantasyKey);
+      const magicEntry = store.listAllGlossaryEntries(created.campaign.id)
+        .find((entry) => entry.worldDefaultHeading === WorldDefaultSuite.MagicKey);
+      assert.ok(magicEntry.definition.includes(WorldDefaultSuite.NoneText));
+    } finally {
+      store.close();
+    }
+
+    assert.equal(
+      BuilderDraftState.fromLegacyDraft({ worldDefault: WorldDefaultSuite.FantasyKey }).draft.worldDefault,
+      WorldDefaultSuite.FantasyKey,
+    );
+    assert.equal(
+      BuilderDraftState.normalizeDraft({ worldDefault: WorldDefaultSuite.NotAString }).worldDefault,
+      WorldDefaultSuite.NoSetKey,
+    );
+    assert.deepEqual(
+      BuilderDraftState.normalizeDraft({
+        worldDefaultVariants: {
+          [WorldDefaultSuite.MagicKey]: WorldDefaultSuite.NotAVariant,
+          [WorldDefaultSuite.OtherKey]: WorldDefaultSuite.OtherValue,
+        },
+      }).worldDefaultVariants,
+      { [WorldDefaultSuite.OtherKey]: WorldDefaultSuite.OtherValue },
+    );
+  });
+
+  it('the scenario section shows the select, a version select for Fantasy, and clears versions on change', async () => {
+    const sets = JSON.parse(JSON.stringify(new WorldDefaults().list()));
+    const mounted = mountScenarioSection({ getWorldDefaultSets: async () => ({ sets }) }, () => {});
+    const bare = mountScenarioSection({}, () => {});
+    try {
+      mounted.render();
+      await waitUntil(() => mounted.container.querySelector(WorldDefaultSuite.SetSelect) !== null);
+      assert.equal(mounted.container.querySelector(WorldDefaultSuite.SetSelect).value, WorldDefaultSuite.NoSetKey);
+
+      chooseOption(mounted.container.querySelector(WorldDefaultSuite.SetSelect), WorldDefaultSuite.FantasyKey);
+      const magicSelect = mounted.container.querySelector(WorldDefaultSuite.MagicSelect);
+      assert.equal(magicSelect.value, WorldDefaultSuite.WithKey);
+      chooseOption(magicSelect, WorldDefaultSuite.WithoutKey);
+      assert.deepEqual(mounted.draft.worldDefaultVariants, {
+        [WorldDefaultSuite.MagicKey]: WorldDefaultSuite.WithoutKey,
+      });
+
+      chooseOption(mounted.container.querySelector(WorldDefaultSuite.SetSelect), WorldDefaultSuite.ModernKey);
+      assert.equal(mounted.draft.worldDefault, WorldDefaultSuite.ModernKey);
+      assert.deepEqual(mounted.draft.worldDefaultVariants, {});
+      assert.equal(mounted.container.querySelector(WorldDefaultSuite.MagicSelect), null);
+
+      bare.render();
+      assert.equal(bare.container.querySelector(WorldDefaultSuite.SetSelect), null);
+    } finally {
+      mounted.section.destroy();
+      bare.section.destroy();
+    }
+  });
+
+  it('a failed sets request is not retried within an opening and is tried again on the next', async () => {
+    const loadingText = BuilderScenarioSection.Settings.Text.LoadingWorldDefaults;
+    const sets = JSON.parse(JSON.stringify(new WorldDefaults().list()));
+    const alerts = [];
+    let failedCalls = WorldDefaultSuite.Zero;
+    const failing = mountScenarioSection({
+      getWorldDefaultSets: async () => {
+        failedCalls += WorldDefaultSuite.One;
+        if (failedCalls === WorldDefaultSuite.One) {
+          throw new Error(WorldDefaultSuite.FailureMessage);
+        }
+        return { sets };
+      },
+    }, (message) => {
+      alerts.push(message);
+    });
+    let pendingCalls = WorldDefaultSuite.Zero;
+    const pending = mountScenarioSection({
+      getWorldDefaultSets: () => {
+        pendingCalls += WorldDefaultSuite.One;
+        return createDeferred().promise;
+      },
+    }, () => {});
+    try {
+      failing.render();
+      assert.ok(failing.container.textContent.includes(loadingText));
+      await waitUntil(() => failing.container.querySelector(WorldDefaultSuite.SetSelect) !== null);
+      failing.render();
+      assert.equal(failedCalls, WorldDefaultSuite.One);
+      assert.equal(alerts.length, WorldDefaultSuite.One);
+      failing.section.close();
+      failing.render();
+      assert.equal(failedCalls, WorldDefaultSuite.Two);
+      await waitUntil(() => failing.container.querySelector(WorldDefaultSuite.SetSelect) !== null);
+      assert.equal(failing.container.textContent.includes(loadingText), false);
+      const offered = failing.container.querySelector(WorldDefaultSuite.SetSelect)
+        .querySelectorAll(Fixtures.Selector.OptionTag)
+        .map((option) => option.value);
+      assert.deepEqual(offered, [WorldDefaultSuite.NoSetKey, ...sets.map((worldSet) => worldSet.key)]);
+
+      pending.render();
+      pending.render();
+      assert.equal(pendingCalls, WorldDefaultSuite.One);
+      pending.section.close();
+      pending.render();
+      assert.equal(pendingCalls, WorldDefaultSuite.Two);
+    } finally {
+      failing.section.destroy();
+      pending.section.destroy();
+    }
+  });
+
+  it('a stored set stays selected when the sets request fails', async () => {
+    const mounted = mountScenarioSection({
+      getWorldDefaultSets: async () => {
+        throw new Error(WorldDefaultSuite.FailureMessage);
+      },
+    }, () => {});
+    mounted.draft.worldDefault = WorldDefaultSuite.FantasyKey;
+    try {
+      mounted.render();
+      await waitUntil(() => mounted.container.querySelector(WorldDefaultSuite.SetSelect) !== null);
+      assert.equal(mounted.container.querySelector(WorldDefaultSuite.SetSelect).value, WorldDefaultSuite.FantasyKey);
+      assert.equal(mounted.container.querySelector(WorldDefaultSuite.MagicSelect), null);
+    } finally {
+      mounted.section.destroy();
     }
   });
 });

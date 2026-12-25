@@ -16,6 +16,7 @@ import { TimeCause } from '../store/enums/TimeCause.mjs';
 import { TimeOfDay } from '../store/enums/TimeOfDay.mjs';
 import { TurnDuration } from '../store/enums/TurnDuration.mjs';
 import { TurnMode } from '../store/enums/TurnMode.mjs';
+import { TurnSize } from '../store/enums/TurnSize.mjs';
 import { CampaignTypeProfile } from './CampaignTypeProfile.mjs';
 import { CampaignHookRoster } from './CampaignHookRoster.mjs';
 import { Clock } from './Clock.mjs';
@@ -86,6 +87,7 @@ export class Director {
     Key: 'key',
     Carry: 'carry',
     Id: 'id',
+    Size: 'size',
   });
 
   static #PacingModes = Object.freeze({
@@ -197,18 +199,25 @@ export class Director {
       'Your previous response did not contain the required XML tags.',
       'Re-output strictly using the required XML tags (<scene>, <duration>, <busy>, <setting>, <situation>, <input>, <encounter>, <pacing>, <narrator>, <style>, and any applicable <npc_add>, <npc_remote>, <npc_update>, <npc_leave>, <npc_return>, <hook_*>, <fact>, <time> tags) with double-quoted attributes.',
       'Do not include prose explanations outside the tags.',
+      'Keep size="answer|beat|scene" on <narrator>.',
     ]),
     EnsembleRepairLines: Object.freeze([
       'Your previous response did not contain the required XML tags.',
       'Re-output strictly using the required XML tags (<scene>, <duration>, <busy>, <setting>, <situation>, <input>, <offscreen>, <encounter>, <pacing>, <narrator>, <direction>, <style>, and any applicable <npc_add>, <npc_remote>, <npc_update>, <npc_leave>, <npc_return>, <hook_*>, <fact>, <time> tags) with double-quoted attributes.',
       'Do not include prose explanations outside the tags.',
+      'Keep size="answer|beat|scene" on <narrator> and on each named-Cast <direction>.',
     ]),
+    TurnSizeRuleSoloOpening: 'Turn size: every <narrator> carries size="answer|beat|scene", which says how much the reply holds.',
+    TurnSizeRuleEnsembleOpening: 'Turn size: every <narrator> and every named-Cast <direction> carries size="answer|beat|scene", which says how much that reply holds.',
+    TurnSizeRuleBody: 'answer = only the direct answer or reaction to what the player just did. beat = that answer or reaction plus the world moving once (one stroke of the place, or one other person doing something); this is the ordinary turn. scene = a full passage (the place in detail, an exchange played out), for when the player arrives somewhere, a scene opens or changes, time passes, something breaks out, or the player looks around or asks an open question about the place. Never pick smaller than the moment: someone walking into a place gets the place. The size is yours to set each turn: it bounds every rule above that asks to build forward or add fresh beats, and it outranks any campaign rule that leaves pacing to the writer.',
+    BriefRule: 'Brief: the text inside <narrator> and <direction> says, in one or two sentences, what each person it covers does or says next in substance (one step), what in the place moves this turn if anything, and where the reply stops—what is left for the player to act on (a look, a silence, something happening; it need not be a question). Naming where the reply stops is part of the brief, whatever a campaign rule says about leaving pacing to the writer. NEVER restate what the player just wrote; the writer already has the player\'s line.',
+    ResponderReasonSentence: 'Outside full_group, give a <direction> only to someone with a reason to act this turn—spoken to, acted upon, or with something of their own to do now; being present is not a reason.',
     CampaignHooksRule: 'Campaign hooks (unused & active): Bring an unused hook from <unused_hooks> into the scene via <hook_start id="H1"/> when the story needs conflict or a hook fits where the scene is, leaving the player free to answer. For active hooks in <active_hooks>, NEVER nag, repeat, or force an ignored hook onto the player—if the player walks away or ignores it, either let one natural off-screen consequence surface later when that faction or place becomes relevant, or close it cleanly with <hook_resolve id="H1">brief consequence</hook_resolve>.',
     DoorwaySceneRule: 'Scene transitions & bridge beats (Doorway rule): Transition cleanly to a new location or time when the player explicitly moves, travels, sleeps, writes @: narration, sets a *[Day/Time]* header, or gives an OOC nudge. When the player only agrees in dialogue or has ambiguous intent (such as "Ok, let\'s try Bram" or "Lead the way"), do NOT teleport or jump time yet—play the departure/bridge beat in the current scene (standing up, gathering gear, heading for the door) so the player can either take another beat here or move on next turn. When the player stays in place (such as sitting back or drinking), stay in the current location and time; never invent an overnight jump or relocate the player.',
     AntiLoopRule: 'Anti-loop & player pushback: Review recent turns before directing any character or walk-on. Never re-assign an argument, lecture, warning, or topic that already played out—especially when the player pushed back, brushed it off, or redirected the conversation. Pivot to a concrete reaction, concession, quiet beat, or fresh development instead of repeating the same speech.',
     HostileOutcomeRule: 'Canon defenses & hostile outcomes on the player: Obey established armor, barriers, durability, regenerative traits, and power scale from canon and recent turns—mundane attacks never bypass established defenses for drama. When established canon logic clearly determines a harmless defensive result (such as an ordinary bolt stopping dead or glancing off impervious armor), you may direct that canon-grounded defensive effect without inventing wounds or overriding the player\'s choices. Whenever no established logic settles the outcome—or whenever an attack would wound, grab, restrain, disarm, or inflict forced damage on the player—NEVER pre-resolve the hit or bodily reaction in <fact>, <narrator>, or <direction> unless the player explicitly conceded it; direct the attempt or strike in flight so the player decides how to answer.',
     HostileOutcomeWrongExample: 'WRONG <narrator> / <fact>: The captain puts a crossbow bolt through the player\'s armored arm, opens a bleeding gash, and watches the wound close.',
-    HostileOutcomeRightExample: 'RIGHT <narrator>: The captain looses a bolt at the player\'s chest—stopping harmlessly against established impervious armor (only if canon confirms that defense), or pausing with the shot in flight so the player answers.',
+    HostileOutcomeRightExample: 'RIGHT <narrator size="beat">: The captain looses a bolt at the player\'s chest—stopping harmlessly against established impervious armor (only if canon confirms that defense), or pausing with the shot in flight so the player answers.',
     EnsembleHostileOutcomeWrongExample: 'WRONG <direction to="guard" reacting="player"> / <fact>: Put a crossbow bolt through his armored arm, open a bleeding gash, and watch the wound close.',
     EnsembleHostileOutcomeRightExample: 'RIGHT <direction to="guard" reacting="player">: Loose a bolt at his chest—stopping harmlessly against his established impervious armor (only if canon confirms that defense), or pausing with the shot in flight so the player answers.',
     GateCorrectionTag: 'gate_correction',
@@ -304,11 +313,11 @@ export class Director {
     SecretPremiseHeading: 'SECRET PREMISE (GM / player-only — do NOT reveal to NPCs or cast unless revealed in play):',
     EpistemicRule: 'Information boundary (no mind-reading or bystander omniscience): Treat shared world narration, established routines, and visible actions inside *asterisks* as true canon that relevant NPCs know or see. However, NPCs and cast members NEVER hear or read unspoken inner thoughts, silent memories ("I recall...", "I think to myself..."), or secrets framed as unshared unless spoken aloud or revealed in play (unless telepathy is canon). When the player\'s narration states that bystanders or cast members do not notice, recognize, or realize something (such as a subtle slip, hidden flaw, or private observation), honor that blind spot strictly: NEVER upgrade it into a "visibly..." tell or put it into <fact> (which is public canon injected into every cast member), <situation>, <narrator>, or any <direction> as something an NPC noticed, suspects, or weighs.',
     EpistemicWrongExample: 'WRONG <narrator>: Elara asks Frost about the door at his work that he remembered.',
-    EpistemicRightExample: 'RIGHT <narrator>: Elara notices Frost\'s shock and dead phone and presses him on how he ended up in the clearing.',
+    EpistemicRightExample: 'RIGHT <narrator size="beat">: Elara notices Frost\'s shock and dead phone and presses him on how he ended up in the clearing.',
     EnsembleEpistemicWrongExample: 'WRONG <direction to="elara" reacting="player">: Ask Frost about the door at his work that he remembered.',
-    EnsembleEpistemicRightExample: 'RIGHT <direction to="elara" reacting="player">: Notice Frost\'s shock and dead phone and press him on how he ended up in the clearing.',
+    EnsembleEpistemicRightExample: 'RIGHT <direction to="elara" reacting="player" size="beat">: Notice Frost\'s shock and dead phone and press him on how he ended up in the clearing.',
     BlindSpotWrongExample: 'WRONG <fact> / <narrator>: The player writes that their ward slipped slightly and only they noticed, so you emit <fact>the mage\'s ward visibly faltered</fact> or have the guard remark on the misfire.',
-    BlindSpotRightExample: 'RIGHT <fact> / <narrator>: Keep <fact> strictly to what bystanders actually saw (the ward snapped up in time), and direct the guard to react only to what the player said or visibly showed.',
+    BlindSpotRightExample: 'RIGHT <fact> / <narrator size="beat">: Keep <fact> strictly to what bystanders actually saw (the ward snapped up in time), and direct the guard to react only to what the player said or visibly showed.',
     EnsembleBlindSpotWrongExample: 'WRONG <fact> / <direction to="scout" reacting="player">: The player writes that their ward slipped slightly and only they noticed, so you emit <fact>the mage\'s ward visibly faltered</fact> or direct the scout to weigh the flawed spell.',
     EnsembleBlindSpotRightExample: 'RIGHT <fact> / <direction to="scout" reacting="player">: Keep <fact> strictly to what bystanders actually saw (the ward snapped up in time), and direct the scout to react only to the player\'s spoken words and visible stance.',
     StyleDescriptions: Object.freeze({
@@ -1073,7 +1082,11 @@ export class Director {
           '4. World lore canon: treat every entry in <glossary> as binding world canon. You may also draw from any entry listed in Available world lore entries; mentioning it in <narrator>, <situation>, or <encounter> loads its full canon for the Narrator.',
           '5. When mode is "narrator", <encounter> MUST have accepted="no" and <input> MUST be "narrator".',
           `6. When CURRENT TURN INPUT includes ${SpeakerLabel.PlayerNarratorName}: lines, treat them as player-authored narrator facts established in the scene.`,
-          '7. Always emit <pacing>narrator_only</pacing> and a concise 1–2 sentence <narrator> macro intent note naming what active NPCs want or press toward and any scene/environmental shifts—leave specific gestures, props, phrasing, and pacing to the Narrator. NEVER write quoted dialogue ("...") or finished prose inside <narrator>. NEVER emit <direction>, <walkons>, or <offscreen>.',
+          [
+            '7. Always emit <pacing>narrator_only</pacing> and a <narrator size="answer|beat|scene"> brief—leave specific gestures, props, and phrasing to the Narrator. NEVER write quoted dialogue ("...") or finished prose inside <narrator>. NEVER emit <direction>, <walkons>, or <offscreen>.',
+            [settings.TurnSizeRuleSoloOpening, settings.TurnSizeRuleBody].join(settings.Space),
+            settings.BriefRule,
+          ].join(settings.LineSeparator),
           '8. Player-written NPC or walk-on lines in CURRENT TURN INPUT are established canon already spoken or performed; never undo or contradict them, and direct the scene forward from them.',
           `9. ${playerAgencyRule}`,
           `10. ${settings.TimeRule}`,
@@ -1117,9 +1130,11 @@ export class Director {
           '<input>player|narrator</input>',
           '<encounter accepted="yes|no">{brief}</encounter>',
           '<pacing>narrator_only</pacing>',
-          '<narrator>{1–2 sentence macro intent or hook for the Narrator: what active NPCs want or press toward plus scene shifts; leave gestures, dialogue, and pacing to the Narrator; NEVER write quoted dialogue ("...") or finished prose}</narrator>',
+          '<narrator size="answer|beat|scene">{brief: what active NPCs do or say next in substance, what in the place moves, where the reply stops; NEVER restate the player\'s own move; NEVER write quoted dialogue ("...") or finished prose}</narrator>',
           'WRONG <narrator>: Marisol braces against the table, her fingers drumming the folders. "Make it quick," she laughs, "I want my coffee before nine."',
-          'RIGHT <narrator>: Marisol playfully pulls Frost toward the quiet break room before the nine o\'clock rush while the lobby wakes up around them.',
+          'RIGHT <narrator size="beat">: Marisol playfully pulls Frost toward the quiet break room before the nine o\'clock rush while the lobby wakes up around them.',
+          'WRONG <narrator>: Frost steps up to the counter and asks the baker for a loaf of the dark rye.',
+          'RIGHT <narrator size="answer">: The baker asks whether he wants it whole or sliced. Stop on her question.',
           '<style>{name}</style>',
           ...settings.NpcFormatLines,
           ...settings.HookFormatLines,
@@ -1291,16 +1306,23 @@ export class Director {
           ? EncounterConfig.fromObject(rawEnsembleConfig).forcedRelation
           : settings.EmptyText;
 
-        const responderRuleLine = maxResponders === null
-          ? '5. <direction> tags list each non-player Present or Remote participant in <scene_roster> (named Cast or Walk-on) who should speak or act this turn in reply order; every to slug or handle must be Present or Remote in <scene_roster> (after this turn\'s deltas) and must NOT be the player character.'
-          : `5. Emit <direction> tags for non-player Present or Remote participants in <scene_roster> (named Cast or Walk-on), with at most ${maxResponders} named Cast responders; every to slug or handle must be Present or Remote in <scene_roster> (after this turn's deltas) and must NOT be the player character.`;
+        const responderRuleLine = [
+          maxResponders === null
+            ? '5. <direction> tags list each non-player Present or Remote participant in <scene_roster> (named Cast or Walk-on) who should speak or act this turn in reply order; every to slug or handle must be Present or Remote in <scene_roster> (after this turn\'s deltas) and must NOT be the player character.'
+            : `5. Emit <direction> tags for non-player Present or Remote participants in <scene_roster> (named Cast or Walk-on), with at most ${maxResponders} named Cast responders; every to slug or handle must be Present or Remote in <scene_roster> (after this turn's deltas) and must NOT be the player character.`,
+          settings.ResponderReasonSentence,
+        ].join(settings.Space);
 
         const ensembleStrictRules = [
           '1. Unified <scene_roster> & explicit presence deltas: Code hands you <scene_roster> (all Present and Remote Cast + Walk-ons). Everyone in <scene_roster> stays across turns AND across <scene changed="yes"> unless explicitly removed via <npc_leave handle="{slug-or-handle}"/>. When leaving someone behind on a scene change (e.g. an innkeeper staying at the tavern), emit <npc_leave handle="{slug-or-handle}"/>. Bring absent Cast or departed Walk-ons physically in with <npc_return handle="{slug-or-handle}"/> (only on explicit arrival, scene transition, player/OOC cue, or accepted encounter); connect remotely with <npc_remote handle="{slug-or-handle}"/>. Talking ABOUT an absent character NEVER makes them present or remote, and a line marked "(away, not in the scene)" describes an absent character elsewhere—NEVER bring them in or emit <direction> for them.',
           '2. Cut-away scenes where the player character is elsewhere MUST emit <npc_leave handle="{playerSlug}"/>, set <input>narrator</input>, and note the player character location in <offscreen to="{playerSlug}">...</offscreen>.',
           '3. NEVER emit a <direction> tag for the player character (isPlayer: true).',
           '4. Place-native walk-ons: When a scene starts or changes, or when the player turns to someone, you may emit <npc_add> for walk-on people who naturally belong to the current place (such as a slaver in a slaver\'s hall, a barkeep in a tavern, or a merchant in a shop) without needing encounterRoll.triggered—only as many as the current busyLevel fits. Otherwise, NEVER invent unprompted named cast arrivals or external interruptions when encounterRoll.triggered is false and neither CURRENT TURN INPUT nor oocNudge explicitly brings them in.',
-          responderRuleLine,
+          [
+            responderRuleLine,
+            [settings.TurnSizeRuleEnsembleOpening, settings.TurnSizeRuleBody].join(settings.Space),
+            settings.BriefRule,
+          ].join(settings.LineSeparator),
           '6. When mode is "narrator", <encounter> MUST have accepted="no" and <input> MUST be "narrator".',
           '7. When encounterRoll.forced is true (mode is "encounter"), <encounter> MUST have accepted="yes" with a concrete encounter brief.',
           '8. When encounterRoll.triggered is true and encounterRoll.plausibilityRequired is true, accept the encounter ONLY if plausible in the current scene (accepted="yes"); otherwise use <encounter accepted="no"></encounter>.',
@@ -1365,10 +1387,10 @@ export class Director {
             '<offscreen to="{slug}">{note}</offscreen>',
             '<encounter accepted="yes|no">{brief}</encounter>',
             '<pacing>intimate_deep|focused_one|group_banter|full_group|narrator_only</pacing>',
-            '<narrator>{OPTIONAL 1–2 sentence macro intent note: fill ONLY when location or time changed, a physical world event or magic effect occurred, walk-ons act/arrive/depart, or <pacing> is narrator_only; leave empty (<narrator/>) on pure cast-to-player dialogue or banter in an established room with no walk-ons or environmental shifts; direct specific active or remote walk-ons via <direction to="{handle}"> instead; leave specific gestures, phrasing, and pacing to the Narrator; NEVER put cast reactions, dialogue, or replies here—even under an anonymous label like "the stranger" or "the woman"—and NEVER write quoted dialogue ("...") or finished prose}</narrator>',
+            '<narrator size="answer|beat|scene">{brief, OPTIONAL text: fill ONLY when location or time changed, a physical world event or magic effect occurred, walk-ons act/arrive/depart, or <pacing> is narrator_only; leave the text empty on pure cast-to-player dialogue or banter in an established room with no walk-ons or environmental shifts, but ALWAYS give the size (<narrator size="beat"/>); direct specific active or remote walk-ons via <direction to="{handle}"> instead; leave specific gestures and phrasing to the Narrator; NEVER restate the player\'s own move; NEVER put cast reactions, dialogue, or replies here—even under an anonymous label like "the stranger" or "the woman"—and NEVER write quoted dialogue ("...") or finished prose}</narrator>',
             'WRONG <narrator>: "Nine gold, take it or leave it," the slaver snaps, tapping his thumb against the wax tablet while Mirra glares from the post.',
-            'RIGHT <narrator>: The slaver presses his price and house rules for the sale while the noisy hall carries on around them.',
-            '<direction to="{slug-or-handle}" reacting="{slug-or-handle or player}" refs="{optional comma-separated RF#,RM# codes}" focus="{optional short relational/emotional tone cue}">{optional 1-line macro intent, emotional stake, or hook for a Present or Remote Cast member or Walk-on; leave phrasing, gestures, and pacing to the character or Narrator}</direction>',
+            'RIGHT <narrator size="beat">: The slaver presses his price and house rules for the sale while the noisy hall carries on around them.',
+            '<direction to="{slug-or-handle}" reacting="{slug-or-handle or player}" size="{answer|beat|scene; named Cast only}" refs="{optional comma-separated RF#,RM# codes}" focus="{optional short relational/emotional tone cue}">{brief: what this person does or says next in substance and where their beat stops; NEVER restate the player\'s own move; leave phrasing and gestures to the character or Narrator}</direction>',
             '<style>{name}</style>',
             ...settings.NpcFormatLines,
             ...settings.HookFormatLines,
@@ -1657,6 +1679,7 @@ export class Director {
     let rawEncounterBrief = settings.EmptyText;
     let pacing = isSolo ? settings.Pacing.NarratorOnly : settings.Pacing.FocusedOne;
     let narratorDirective = settings.EmptyText;
+    let narratorSize = TurnSize.Default;
     let responders = [];
     let walkOnDirections = [];
     let style = SceneStyle.None;
@@ -1708,6 +1731,7 @@ export class Director {
                 reacting: settings.ReactingPlayer,
                 refs: settings.EmptyRefs,
                 focus: settings.EmptyText,
+                size: TurnSize.Default,
               }),
             );
           }
@@ -1888,6 +1912,7 @@ export class Director {
       const narratorTags = tagMap.get(settings.Tag.Narrator);
       if (narratorTags.length > 0) {
         narratorDirective = narratorTags[0].body.trim();
+        narratorSize = TurnSize.resolve(narratorTags[0].attributes[settings.Attr.Size]);
       }
 
       npcRemotes.push(...Director.#parseNpcDeltaTags(tagMap.get(settings.Tag.NpcRemote)));
@@ -2016,6 +2041,7 @@ export class Director {
               beatGoal: directionTag.body.trim(),
               refs,
               focus,
+              size: TurnSize.resolve(directionTag.attributes[settings.Attr.Size]),
             }),
           );
         }
@@ -2231,6 +2257,7 @@ export class Director {
       responders: Object.freeze(responders),
       walkOnDirections: Object.freeze(walkOnDirections),
       narratorDirective,
+      narratorSize,
       directorMissed,
       clockReport,
       sceneClock,

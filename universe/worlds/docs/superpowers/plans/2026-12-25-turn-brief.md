@@ -3,7 +3,7 @@
 **Date:** 2026-12-25
 **Goal:** A reply is as big as the moment the player's line made: the Director gives each writer a brief with a size, the writers write to it, Reply Length becomes the ceiling. A cast member the player describes by her looks arrives as herself.
 **Spec:** `docs/superpowers/specs/2026-12-25-turn-brief-design.md` (Draft 2, approved by the operator 2026-12-25: "OK, do it."). Where a task below differs from the design, the task wins.
-**Status:** texts written by the assistant; task steps drafted against the code; adversarial plan review pending (mandatory: the plan touches `TurnEngine` and `SceneRoster`).
+**Status:** texts written by the assistant; task steps drafted against the code; **adversarial plan review (Opus) done 2026-12-25: three blockers, six mediums, five text conflicts, all folded in** (the texts above and "Corrections after the adversarial plan review"). Build in progress, task by task.
 
 All paths are relative to `/var/www/demo_stuff/universe/worlds/`. Line numbers are for the working tree at commit `08d6fdb`; the builder confirms each and finds places by name.
 
@@ -37,13 +37,20 @@ A size is read from the Director's reply trimmed and lower-cased; anything that 
 
 `{player}`, `{name}`, `{voice}`, `{target}` stand for what the same lines use today (the player's short name, the character's name, the stage or rule voice, the range for the campaign's Reply Length in that situation).
 
-### T1. Director, both modes: the size rule (one frozen setting, added to the Solo and the Ensemble rule lists directly after the rule that describes `<narrator>` or the responders)
+### T1. Director: the size rule (joined onto the rule that describes `<narrator>` in Solo, onto the responder rule in Ensemble; the opening sentence differs by mode, the rest is one frozen setting)
 
-> Turn size: every `<narrator>` and every named-Cast `<direction>` carries size="answer|beat|scene", which says how much that reply holds. answer = only the direct answer or reaction to what the player just did. beat = that answer or reaction plus the world moving once (one stroke of the place, or one other person doing something); this is the ordinary turn. scene = a full passage (the place in detail, an exchange played out), for when the player arrives somewhere, a scene opens or changes, time passes, something breaks out, or the player looks around or asks an open question about the place. Never pick smaller than the moment: someone walking into a place gets the place.
+Opening sentence, Solo:
+> Turn size: every `<narrator>` carries size="answer|beat|scene", which says how much the reply holds.
+
+Opening sentence, Ensemble:
+> Turn size: every `<narrator>` and every named-Cast `<direction>` carries size="answer|beat|scene", which says how much that reply holds.
+
+The rest, both modes:
+> answer = only the direct answer or reaction to what the player just did. beat = that answer or reaction plus the world moving once (one stroke of the place, or one other person doing something); this is the ordinary turn. scene = a full passage (the place in detail, an exchange played out), for when the player arrives somewhere, a scene opens or changes, time passes, something breaks out, or the player looks around or asks an open question about the place. Never pick smaller than the moment: someone walking into a place gets the place. The size is yours to set each turn: it bounds every rule above that asks to build forward or add fresh beats, and it outranks any campaign rule that leaves pacing to the writer.
 
 ### T2. Director, both modes: the brief rule (one frozen setting, placed directly after T1)
 
-> Brief: the text inside `<narrator>` and `<direction>` says, in one or two sentences, what each person it covers does or says next in substance (one step), what in the place moves this turn if anything, and where the reply stops—what is left for the player to act on (a look, a silence, something happening; it need not be a question). NEVER restate what the player just wrote; the writer already has the player's line.
+> Brief: the text inside `<narrator>` and `<direction>` says, in one or two sentences, what each person it covers does or says next in substance (one step), what in the place moves this turn if anything, and where the reply stops—what is left for the player to act on (a look, a silence, something happening; it need not be a question). Naming where the reply stops is part of the brief, whatever a campaign rule says about leaving pacing to the writer. NEVER restate what the player just wrote; the writer already has the player's line.
 
 ### T3. Director, Solo rule 7 (replaces today's rule 7)
 
@@ -65,7 +72,7 @@ A size is read from the Director's reply trimmed and lower-cased; anything that 
 
 ### T7. Director, Ensemble: one sentence appended to the responder rule (both variants of rule 5)
 
-> Give a `<direction>` only to someone with a reason to act this turn—spoken to, acted upon, or with something of their own to do now; being present is not a reason.
+> Outside full_group, give a `<direction>` only to someone with a reason to act this turn—spoken to, acted upon, or with something of their own to do now; being present is not a reason.
 
 ### T8. Director, the repair-line lists: one line appended to each
 
@@ -78,10 +85,10 @@ Ensemble:
 ### T9. Narrator rules, Solo
 
 Rule 1 (replaces today's):
-> 1. Role & "Yes, and": You bring the world, active NPCs, and walk-ons to life while the player controls {playerRef}. Embrace "yes, and"—accept what the player just introduced and take it forward. How far is set by this turn's size in [Stage note]: only a full turn has room to expand with extra beats, props, and fresh hooks.
+> 1. Role & "Yes, and": You bring the world, active NPCs, and walk-ons to life while the player controls {playerRef}. Embrace "yes, and"—accept what the player just introduced and take it forward. How far is set by this turn's size in [Stage note]: only a turn of size scene has room to expand with extra beats, props, and fresh hooks.
 
 Rule 3 (replaces today's; `{hint}` is today's second-person hint):
-> 3. Prose style & size: Write continuous {voice} book prose with double-quoted ("...") dialogue woven naturally into action (for example, {example}). Never prefix lines with Name: speaker labels and never wrap narration or actions in *asterisks*. The last line of [Stage note] says how much this turn holds; it outranks every rule and campaign rule that asks for more, and a reply never runs past {target}.{hint}
+> 3. Prose style & size: Write continuous {voice} book prose with double-quoted ("...") dialogue woven naturally into action (for example, {example}). Never prefix lines with Name: speaker labels and never wrap narration or actions in *asterisks*. The Turn size line of [Stage note] says how much this turn holds; it outranks every rule and campaign rule that asks for more, and a reply never runs past {target}.{hint}
 
 Rule 5 (replaces today's):
 > 5. Stage note: The Intent in [Stage note] says what happens this turn and where to stop; the wording, gestures, and details are yours. Never echo it as prose.
@@ -95,7 +102,7 @@ Rule 1: the clause `ground the room with vivid sensory texture, expanding the be
 Rule 4: the sentence `Treat [Stage note] as loose creative intent for this turn, not prose to echo.` becomes `The Intent in [Stage note] says what happens this turn and where to stop; never echo it as prose. Never repeat or summarize what the player just wrote.` The rest of rule 4 is unchanged.
 
 Rule 5 (replaces today's):
-> 5. Prose style & size: Write continuous {voice} book prose with double-quoted ("...") dialogue (no Name: speaker prefixes inside prose and no *asterisk* stage-direction blocks; use @Name: / @: on its own line only to switch between scene narration and walk-on beats). The last line of [Stage note] says how much this turn holds; it outranks every rule and campaign rule that asks for more, and your part never runs past {target}.{hint}
+> 5. Prose style & size: Write continuous {voice} book prose with double-quoted ("...") dialogue (no Name: speaker prefixes inside prose and no *asterisk* stage-direction blocks; use @Name: / @: on its own line only to switch between scene narration and walk-on beats). The Turn size line of [Stage note] says how much this turn holds; it outranks every rule and campaign rule that asks for more, and your part never runs past {target}.{hint}
 
 ### T11. Narrator stage note, last line, Solo
 
@@ -112,23 +119,25 @@ Continue, the player included: each of the three is preceded by `Continue the sc
 
 Player turn:
 > Turn size — answer: write only what the Intent names (any walk-on beats included), in a few sentences of {voice} prose.{tail}
-> Turn size — beat: write what the Intent names (any walk-on beats included) and let the room move once, in a short paragraph or two of {voice} prose.{tail}
+> Turn size — beat: write what the Intent names (any walk-on beats included) and let the room move once, in {span} of {voice} prose.{tail}
+
+`{span}` is `a short paragraph` when cast members also answer this turn (the Narrator's ceiling is then as small as one paragraph) and `a short paragraph or two` when the Narrator writes alone.
 > Turn size — scene: play out what the Intent names in up to {target} of {voice} prose total (room texture plus any walk-on beats in the scene).{tail}
 
 Continue, the player not written: preceded by `Continue the scene from the previous beat. `; `{tail}` becomes ` Do not speak, act, or decide for {player}; leave named cast replies and {player}'s next move open.`
 
 Continue, the player included: preceded by `Continue the scene from the previous beat. `; `{tail}` becomes ` Weave in a brief, natural in-character reaction or short response (1–2 sentences) from {player} grounded in their voice, leaving named cast replies and {player}'s next move open.`
 
-### T13. When the Intent is empty (any Narrator variant, any size)
+### T13. When nothing was named (any Narrator variant, any size)
 
-`what the Intent names` reads `the direct answer or reaction to {player}'s latest move` on a player turn and `what follows from the previous beat` on a continue turn; `stop where it says` reads `stop there`.
+Applies when the Intent is empty, and also when it holds only the engine's own default line (`Describe the scene.`), which names nothing for this turn: `what the Intent names` reads `the direct answer or reaction to {player}'s latest move` on a player turn and `what follows from the previous beat` on a continue turn; `stop where it says` reads `stop there`.
 
 ### T14. Cast mind rules
 
 First rule (replaces today's):
-> Play "yes, and" in character: accept what just happened and answer it as {name} would—even when {name} resists, challenges, or sets terms. How far the exchange moves is set by this turn's size in [Stage note]: only a full turn has room for extra beats, counter-moves, or a fresh hook.
+> Play "yes, and" in character: accept what just happened and answer it as {name} would—even when {name} resists, challenges, or sets terms. How far the exchange moves is set by this turn's size in [Stage note]: only a turn of size scene has room for extra beats, counter-moves, or a fresh hook.
 
-Second rule: its last sentence `Aim for {target}.` becomes `The last line of [Stage note] says how much this turn holds; it outranks every rule and campaign rule that asks for more, and a reply never runs past {target}.` The rest is unchanged.
+Second rule: its last sentence `Aim for {target}.` becomes `The Turn size line of [Stage note] says how much this turn holds; it outranks every rule and campaign rule that asks for more, and a reply never runs past {target}.` The rest is unchanged.
 
 Third rule: one sentence appended: ` Never repeat or summarize what the player just wrote.`
 
@@ -156,7 +165,7 @@ Left out entirely when every one of them is unknown. `hiddenFeatures` is never r
 
 ### T19. Director, Ensemble: the described-cast rule (a new numbered rule after rule 4; later rules renumber)
 
-> Described cast: when CURRENT TURN INPUT describes a person whose looks fit exactly one Cast member listed with looks: and presence absent, that person IS that Cast member—bring them in with `<npc_return handle="{slug}" seen="{the player's exact words that describe them}"/>`, give them a `<direction>`, and do NOT `<npc_add>` a walk-on for them. When the looks fit nobody, or more than one, use a walk-on.
+> Described cast: when CURRENT TURN INPUT describes a person who is there in the scene now (not one only asked about, remembered, or pictured) and whose looks fit exactly one Cast member listed with looks: and presence absent, that person IS that Cast member and has been there all along—bring them in with `<npc_return handle="{slug}" seen="{the player's exact words that describe them}"/>`, give them a `<direction>`, and do NOT `<npc_add>` a walk-on for them. When the looks fit nobody, or more than one, use a walk-on.
 
 In rule 1 the parenthesis `(only on explicit arrival, scene transition, player/OOC cue, or accepted encounter)` becomes `(only on explicit arrival, scene transition, player/OOC cue, accepted encounter, or a described match under the Described cast rule)`.
 
@@ -168,7 +177,22 @@ In rule 4 the words `neither CURRENT TURN INPUT nor oocNudge explicitly brings t
 
 ### T21. Gate correction, one sentence appended when a rejected roster action is an unprompted cast arrival
 
-> To bring in an absent Cast member the player described, quote the player's exact describing words in seen="..." on `<npc_return>`; otherwise use `<npc_add>` for a walk-on.
+> The one exception to the listed handles: an absent Cast member the player described as there in the scene. Bring them in by quoting the player's exact describing words in seen="..." on `<npc_return>`; if you cannot, use `<npc_add>` for a walk-on.
+
+## Corrections after the adversarial plan review (2026-12-25)
+
+These bind the tasks below. Where a task step says otherwise, the correction wins. The texts T1, T2, T7, T9, T10, T12, T13, T14, T19 and T21 above already carry the review's wording changes.
+
+1. **A brief that names nothing (Task 2).** `TurnEngine#buildNarratorDirection` returns `Readonly<{direction: string, size: string, named: boolean}>`. `named` is false when the Intent is empty or holds only the engine's own default line (`Describe the scene.`). `Narrator.buildMessages` and `Narrator.narrate` take a new option `intentNamed` (boolean; when a caller leaves it out it is true exactly when the direction text is not empty), and the size line's `hasIntent` is `intentNamed`, so T13 applies to the default line too.
+2. **A scene change is a `scene` (Task 2).** When the plan says the scene changed, the Narrator's size is `scene` whatever the Director gave, a missing size included. This sits beside the raise from `answer` to `beat` in `#buildNarratorDirection`, which is given the plan's scene-changed flag. Cast minds are not raised.
+3. **`beat` never exceeds the ceiling (Task 2).** `ProseGuidance.narratorSizeLine` also takes `hasCastResponders` and uses T12's `{span}`.
+4. **Examples carry sizes (Task 1).** Every RIGHT example in the Director's settings that shows a `<narrator>` tag or a `<direction>` to a named Cast member gains `size="beat"` (found by the review at `Director.mjs:211`, `:307`, `:309`); examples whose target is a walk-on (`:213`, `:313`) get none. WRONG examples are not touched.
+5. **T1 has two opening sentences (Task 1).** `TurnSizeRuleSoloOpening`, `TurnSizeRuleEnsembleOpening` and the shared `TurnSizeRuleBody` are three settings; the Solo rule joins the Solo opening and the body, the Ensemble rule the Ensemble opening and the body.
+6. **Looks are cut like the summary (Task 4).** The looks text of T18 is cut with the same settings the summary uses (`SummaryMaxLength`, `SummaryEllipsisLength`, `Ellipsis`). No new number.
+7. **A described cast member was there all along (Task 4; the task does change `TurnEngine`).** `SceneRoster.applyPlan` returns `describedCastIds` (the non-player cast it admitted on `seen`), and the plan stored with the turn keeps them. In `TurnEngine` such a member is not in the arriving set: she is given the player's line of this turn like anyone present (`:4402-4404`, the set built at `:3433-3452`), is a witness of the player's turn (`:6144-6148`), and gets no "Describe the arrival of ..." line (`:3597-3602`). A single beat written again reads `describedCastIds` from the stored plan and treats her the same (`:1060`).
+8. **`seen` that is not a string is ignored (Task 4):** it is read only when the entry holds a string (`SceneRoster.mjs:290` builds some entries from a bare handle).
+9. **Tests the plan missed.** Task 1 also changes `tests/engine.test.mjs` "emits full_group + player-addressed + optional narrator guidance ..." (`OptionalNarratorFragment`, removed by T5). Task 2 also changes "enforces Narrator hasCastResponders boundary and CharacterBrain speakerCount + perspective split ..." (it expects the ranges and "without re-inventorying the room" in the final user message; it passes size `scene`).
+10. **Known and left as it is.** On pure cast talk with an empty Narrator brief the Narrator is still skipped (`TurnEngine.mjs:6246-6255`), so the place moves on such a turn only through what a cast member writes. A started hook does not raise a size. A `seen` as thin as one common word passes the gate (design 5.6). A described arrival while the player character is out of the scene is not counted as addressed.
 
 ## Tasks
 

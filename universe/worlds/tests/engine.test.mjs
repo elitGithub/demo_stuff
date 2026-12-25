@@ -99,6 +99,7 @@ import { TimeOfDay } from '../src/store/enums/TimeOfDay.mjs';
 import { TurnDuration } from '../src/store/enums/TurnDuration.mjs';
 import { TurnMode } from '../src/store/enums/TurnMode.mjs';
 import { TurnRole } from '../src/store/enums/TurnRole.mjs';
+import { TurnSize } from '../src/store/enums/TurnSize.mjs';
 import { WorldStateVisibility } from '../src/store/enums/WorldStateVisibility.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { createFakeModelCatalog } from './support/createFakeModelCatalog.mjs';
@@ -733,7 +734,211 @@ describe('WitnessFilter', () => {
   });
 });
 
+const TURN_SIZE_SUITE = Object.freeze({
+  Zero: 0,
+  One: 1,
+  MaxResponders: 2,
+  SystemIndex: 0,
+  UserIndex: 1,
+  FirstCall: 0,
+  SecondCall: 1,
+  ThirdCall: 2,
+  ModelId: 'openai/gpt-4.1-mini',
+  TurnInput: 'I lean back and watch the hearth.',
+  MissText: 'Just some prose without any tags.',
+  EmptyText: '',
+  IdleEncounterRoll: Object.freeze({
+    triggered: false,
+    forced: false,
+    plausibilityRequired: false,
+    targetKind: null,
+    stance: null,
+    slots: Object.freeze([]),
+  }),
+  SizedReply: [
+    '<scene changed="no">Oak Bedroom | day 1 | Evening | private</scene>',
+    '<npc_add handle="peddler" name="Peddler" species="human">Patched vest.</npc_add>',
+    '<pacing>full_group</pacing>',
+    '<narrator size=" Scene ">The fire settles.</narrator>',
+    '<direction to="lize" reacting="player" size="answer">Answer him.</direction>',
+    '<direction to="viola" reacting="player" size="huge">Look up.</direction>',
+    '<direction to="collette" reacting="player">Stir the pot.</direction>',
+    '<direction to="mirra" reacting="player" size=" Scene ">Tell the story.</direction>',
+    '<direction to="peddler" reacting="player" size="answer">Name a price.</direction>',
+  ].join('\n'),
+  SelfClosingReply: '<narrator size="answer"/>',
+  ExpectedResponderSizes: Object.freeze([
+    Object.freeze(['lize', 'answer']),
+    Object.freeze(['viola', 'beat']),
+    Object.freeze(['collette', 'beat']),
+    Object.freeze(['mirra', 'scene']),
+  ]),
+  SoloReply: '<narrator size="beat">The fire settles.</narrator>',
+  SoloOpening: 'Turn size: every <narrator> carries size="answer|beat|scene", which says how much the reply holds.',
+  EnsembleOpening: 'Turn size: every <narrator> and every named-Cast <direction> carries size="answer|beat|scene", which says how much that reply holds.',
+  SizeRuleBody: 'answer = only the direct answer or reaction to what the player just did. beat = that answer or reaction plus the world moving once (one stroke of the place, or one other person doing something); this is the ordinary turn. scene = a full passage (the place in detail, an exchange played out), for when the player arrives somewhere, a scene opens or changes, time passes, something breaks out, or the player looks around or asks an open question about the place. Never pick smaller than the moment: someone walking into a place gets the place. The size is yours to set each turn: it bounds every rule above that asks to build forward or add fresh beats, and it outranks any campaign rule that leaves pacing to the writer.',
+  BriefRule: 'Brief: the text inside <narrator> and <direction> says, in one or two sentences, what each person it covers does or says next in substance (one step), what in the place moves this turn if anything, and where the reply stops—what is left for the player to act on (a look, a silence, something happening; it need not be a question). Naming where the reply stops is part of the brief, whatever a campaign rule says about leaving pacing to the writer. NEVER restate what the player just wrote; the writer already has the player\'s line.',
+  ResponderRuleTail: 'and must NOT be the player character. Outside full_group, give a <direction> only to someone with a reason to act this turn—spoken to, acted upon, or with something of their own to do now; being present is not a reason.',
+  SoloRepairLine: 'Keep size="answer|beat|scene" on <narrator>.',
+  EnsembleRepairLine: 'Keep size="answer|beat|scene" on <narrator> and on each named-Cast <direction>.',
+  RulesHeader: 'Strict rules:',
+  RuleNumberPattern: /^(\d+)\. /,
+  LineSeparator: '\n',
+});
+
+/**
+ * @param {{campaign: object, characters: ReadonlyArray<object>, preState: object, client: OpenRouterClient, maxResponders?: number | null}} options
+ * @returns {Promise<Readonly<{plan: object, nextState: object, spendIds: readonly string[]}>>}
+ * @throws {Error}
+ */
+function planSizedTurn({ campaign, characters, preState, client, maxResponders = null }) {
+  return Director.planTurn({
+    campaign,
+    characters,
+    preState,
+    turnInput: TURN_SIZE_SUITE.TurnInput,
+    mode: TurnMode.Normal,
+    encounterRoll: TURN_SIZE_SUITE.IdleEncounterRoll,
+    model: TURN_SIZE_SUITE.ModelId,
+    client,
+    maxResponders,
+  });
+}
+
+/**
+ * @param {string} systemPrompt
+ * @returns {Array<number>}
+ */
+function readRuleNumbers(systemPrompt) {
+  const suite = TURN_SIZE_SUITE;
+  const rulesBlock = systemPrompt.slice(
+    systemPrompt.indexOf(suite.RulesHeader),
+    systemPrompt.indexOf(Director.Settings.BehaviouralPersonalityRule),
+  );
+  return rulesBlock
+    .split(suite.LineSeparator)
+    .map((line) => suite.RuleNumberPattern.exec(line))
+    .filter((match) => match !== null)
+    .map((match) => Number(match[suite.One]));
+}
+
 describe('Director tagged invariants and full-miss fallback', () => {
+  it('reads the brief size from the narrator and direction tags', async () => {
+    const suite = TURN_SIZE_SUITE;
+    const { store, campaign, frost, lize, viola, collette, mirra } = createWorldFixture();
+    try {
+      const characters = [frost, lize, viola, collette, mirra];
+      const preState = {
+        ...campaign.sceneState,
+        presentIds: [frost.id, lize.id, viola.id, collette.id, mirra.id],
+      };
+      const { client } = createScriptedClient([
+        { text: suite.SizedReply },
+        { text: suite.SelfClosingReply },
+      ], { store });
+
+      const sized = await planSizedTurn({ campaign, characters, preState, client });
+      assert.equal(sized.plan.narratorSize, TurnSize.Scene);
+      assert.deepEqual(
+        sized.plan.responders.map((responder) => [responder.slug, responder.size]),
+        suite.ExpectedResponderSizes,
+      );
+      assert.equal(sized.plan.walkOnDirections.length, suite.One);
+      assert.equal(sized.plan.walkOnDirections.some((walkOn) => Object.hasOwn(walkOn, 'size')), false);
+
+      const selfClosed = await planSizedTurn({ campaign, characters, preState, client });
+      assert.equal(selfClosed.plan.narratorSize, TurnSize.Answer);
+      assert.equal(selfClosed.plan.narratorDirective, suite.EmptyText);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('gives the default size on a lost Director answer', async () => {
+    const suite = TURN_SIZE_SUITE;
+    const { store, campaign, frost, lize, viola } = createWorldFixture();
+    try {
+      const preState = { ...campaign.sceneState, presentIds: [frost.id, lize.id, viola.id] };
+      const { client } = createScriptedClient([{ text: suite.MissText }, { text: suite.MissText }], { store });
+      const missed = await planSizedTurn({ campaign, characters: [frost, lize, viola], preState, client });
+      assert.equal(missed.plan.directorMissed, true);
+      assert.equal(missed.plan.narratorSize, TurnSize.Beat);
+      assert.deepEqual(
+        missed.plan.responders.map((responder) => responder.size),
+        [TurnSize.Beat, TurnSize.Beat],
+      );
+    } finally {
+      store.close();
+    }
+  });
+
+  it('tells the Director the size and brief rules', async () => {
+    const suite = TURN_SIZE_SUITE;
+    const { store, campaign, frost, lize } = createWorldFixture();
+    try {
+      const characters = [frost, lize];
+      const { client, calls } = createScriptedClient([
+        { text: suite.SoloReply },
+        { text: suite.SoloReply },
+        { text: suite.SoloReply },
+      ], { store });
+      await planSizedTurn({
+        campaign: { ...campaign, campaignType: CampaignType.Solo },
+        characters,
+        preState: { ...campaign.sceneState, presentIds: [frost.id] },
+        client,
+      });
+      await planSizedTurn({ campaign, characters, preState: campaign.sceneState, client });
+      await planSizedTurn({
+        campaign,
+        characters,
+        preState: campaign.sceneState,
+        client,
+        maxResponders: suite.MaxResponders,
+      });
+      const [soloSystem, openSystem, cappedSystem] = [suite.FirstCall, suite.SecondCall, suite.ThirdCall]
+        .map((callIndex) => calls[callIndex].payload.messages[suite.SystemIndex].content);
+
+      assert.equal(soloSystem.includes(`${suite.SoloOpening} ${suite.SizeRuleBody}`), true);
+      assert.equal(soloSystem.includes(suite.BriefRule), true);
+      for (const ensembleSystem of [openSystem, cappedSystem]) {
+        assert.equal(ensembleSystem.includes(`${suite.EnsembleOpening} ${suite.SizeRuleBody}`), true);
+        assert.equal(ensembleSystem.includes(suite.BriefRule), true);
+        assert.equal(ensembleSystem.includes(suite.ResponderRuleTail), true);
+      }
+      for (const system of [soloSystem, openSystem, cappedSystem]) {
+        const ruleNumbers = readRuleNumbers(system);
+        assert.equal(ruleNumbers.length > suite.Zero, true);
+        assert.deepEqual(ruleNumbers, Array.from(ruleNumbers.keys(), (position) => position + suite.One));
+      }
+    } finally {
+      store.close();
+    }
+  });
+
+  it('asks for sizes in the repair request', async () => {
+    const suite = TURN_SIZE_SUITE;
+    const { store, campaign, frost, lize } = createWorldFixture();
+    try {
+      const modes = [
+        { modeCampaign: { ...campaign, campaignType: CampaignType.Solo }, repairLine: suite.SoloRepairLine },
+        { modeCampaign: campaign, repairLine: suite.EnsembleRepairLine },
+      ];
+      for (const { modeCampaign, repairLine } of modes) {
+        const { client, calls } = createScriptedClient([{ text: suite.MissText }, { text: suite.MissText }], { store });
+        await planSizedTurn({
+          campaign: modeCampaign,
+          characters: [frost, lize],
+          preState: campaign.sceneState,
+          client,
+        });
+        assert.equal(calls[suite.SecondCall].payload.messages[suite.UserIndex].content.includes(repairLine), true);
+      }
+    } finally {
+      store.close();
+    }
+  });
+
   it('enforces disjoint slugs, player/absent responder exclusion, walk-on resets, offscreen rules, single call, and no targetChars', async () => {
     const fixture = createWorldFixture();
     const { store, campaign, frost, lize, viola, collette } = fixture;
@@ -824,6 +1029,7 @@ describe('Director tagged invariants and full-miss fallback', () => {
       reacting: 'collette',
       refs: Director.Settings.EmptyRefs,
       focus: Director.Settings.EmptyText,
+      size: TurnSize.Beat,
     });
     assert.deepEqual(result.plan.responders[1], {
       characterId: collette.id,
@@ -833,6 +1039,7 @@ describe('Director tagged invariants and full-miss fallback', () => {
       reacting: Director.Settings.ReactingPlayer,
       refs: Director.Settings.EmptyRefs,
       focus: Director.Settings.EmptyText,
+      size: TurnSize.Beat,
     });
   });
 
@@ -894,6 +1101,7 @@ describe('Director tagged invariants and full-miss fallback', () => {
           reacting: Director.Settings.ReactingPlayer,
           refs: Director.Settings.EmptyRefs,
           focus: Director.Settings.EmptyText,
+          size: TurnSize.Beat,
         },
         {
           characterId: viola.id,
@@ -903,6 +1111,7 @@ describe('Director tagged invariants and full-miss fallback', () => {
           reacting: Director.Settings.ReactingPlayer,
           refs: Director.Settings.EmptyRefs,
           focus: Director.Settings.EmptyText,
+          size: TurnSize.Beat,
         },
       ]);
     }
@@ -4576,7 +4785,7 @@ describe('HistoryWindow.buildMessages multi-turn hygiene and Director ambience g
     RuleFourteenPrefix: '14. Forced encounter disposition:',
     EnsembleRuleFourPlaceNative: '<npc_add> for walk-on people who naturally belong to the current place',
     EnsembleRuleFourNoExternal: 'NEVER invent unprompted named cast arrivals or external interruptions when encounterRoll.triggered is false and neither CURRENT TURN INPUT nor oocNudge explicitly brings them in.',
-    EnsembleNarratorAmbience: 'OPTIONAL 1–2 sentence macro intent note: fill ONLY when location or time changed, a physical world event or magic effect occurred, walk-ons act/arrive/depart, or <pacing> is narrator_only; leave empty (<narrator/>) on pure cast-to-player dialogue or banter in an established room with no walk-ons or environmental shifts; direct specific active or remote walk-ons via <direction to="{handle}"> instead; leave specific gestures, phrasing, and pacing to the Narrator; NEVER put cast reactions, dialogue, or replies here—even under an anonymous label like "the stranger" or "the woman"',
+    EnsembleNarratorAmbience: 'brief, OPTIONAL text: fill ONLY when location or time changed, a physical world event or magic effect occurred, walk-ons act/arrive/depart, or <pacing> is narrator_only; leave the text empty on pure cast-to-player dialogue or banter in an established room with no walk-ons or environmental shifts, but ALWAYS give the size (<narrator size="beat"/>); direct specific active or remote walk-ons via <direction to="{handle}"> instead; leave specific gestures and phrasing to the Narrator; NEVER restate the player\'s own move; NEVER put cast reactions, dialogue, or replies here—even under an anonymous label like "the stranger" or "the woman"',
     EnsembleNarratorNoQuotes: 'NEVER write quoted dialogue ("...") or finished prose',
     DirectorReply: [
       '<scene changed="no">Slaver Hall | day 1 | Morning | public</scene>',
@@ -22863,17 +23072,17 @@ describe('Wave 3 Task 4: State & Intent Director', () => {
     EnsembleYesAndRule: '13. Collaborative "Yes, and": Accept the player\'s stated actions, tone, framing, and player narration immediately as established canon, and direct present cast, walk-ons, and the environment to build forward with concrete reactions, grounded follow-through, or fresh beats that fit the campaign premise and tone.',
     EnsembleForcedWithoutScene: '14. Forced encounter disposition:',
     EnsembleForcedWithScene: '17. Forced encounter disposition:',
-    EnsembleNarratorTemplate: '<narrator>{OPTIONAL 1–2 sentence macro intent note: fill ONLY when location or time changed, a physical world event or magic effect occurred, walk-ons act/arrive/depart, or <pacing> is narrator_only; leave empty (<narrator/>) on pure cast-to-player dialogue or banter in an established room with no walk-ons or environmental shifts; direct specific active or remote walk-ons via <direction to="{handle}"> instead; leave specific gestures, phrasing, and pacing to the Narrator; NEVER put cast reactions, dialogue, or replies here—even under an anonymous label like "the stranger" or "the woman"—and NEVER write quoted dialogue ("...") or finished prose}</narrator>',
+    EnsembleNarratorTemplate: '<narrator size="answer|beat|scene">{brief, OPTIONAL text: fill ONLY when location or time changed, a physical world event or magic effect occurred, walk-ons act/arrive/depart, or <pacing> is narrator_only; leave the text empty on pure cast-to-player dialogue or banter in an established room with no walk-ons or environmental shifts, but ALWAYS give the size (<narrator size="beat"/>); direct specific active or remote walk-ons via <direction to="{handle}"> instead; leave specific gestures and phrasing to the Narrator; NEVER restate the player\'s own move; NEVER put cast reactions, dialogue, or replies here—even under an anonymous label like "the stranger" or "the woman"—and NEVER write quoted dialogue ("...") or finished prose}</narrator>',
     EnsembleAnonymousCastBanFragment: 'anonymous label like "the stranger" or "the woman"',
     EnsembleWrongExample: 'WRONG <narrator>: "Nine gold, take it or leave it," the slaver snaps, tapping his thumb against the wax tablet while Mirra glares from the post.',
-    EnsembleRightExample: 'RIGHT <narrator>: The slaver presses his price and house rules for the sale while the noisy hall carries on around them.',
-    EnsembleDirectionTemplate: '<direction to="{slug-or-handle}" reacting="{slug-or-handle or player}" refs="{optional comma-separated RF#,RM# codes}" focus="{optional short relational/emotional tone cue}">{optional 1-line macro intent, emotional stake, or hook for a Present or Remote Cast member or Walk-on; leave phrasing, gestures, and pacing to the character or Narrator}</direction>',
+    EnsembleRightExample: 'RIGHT <narrator size="beat">: The slaver presses his price and house rules for the sale while the noisy hall carries on around them.',
+    EnsembleDirectionTemplate: '<direction to="{slug-or-handle}" reacting="{slug-or-handle or player}" size="{answer|beat|scene; named Cast only}" refs="{optional comma-separated RF#,RM# codes}" focus="{optional short relational/emotional tone cue}">{brief: what this person does or says next in substance and where their beat stops; NEVER restate the player\'s own move; leave phrasing and gestures to the character or Narrator}</direction>',
     SoloRuleOne: '1. Complete "Yes, and" compliance: the player\'s stated actions, tone, framing, player-introduced characters or groups, player narration, and OOC nudge are absolute canon. Accept them immediately and direct active NPCs and the world to build forward on them with concrete reactions, grounded follow-through, or fresh beats that fit the campaign premise and tone—never refuse, soften, or reject a player-prompted encounter or direction on plausibility grounds.',
-    SoloRuleSeven: '7. Always emit <pacing>narrator_only</pacing> and a concise 1–2 sentence <narrator> macro intent note naming what active NPCs want or press toward and any scene/environmental shifts—leave specific gestures, props, phrasing, and pacing to the Narrator. NEVER write quoted dialogue ("...") or finished prose inside <narrator>. NEVER emit <direction>, <walkons>, or <offscreen>.',
+    SoloRuleSeven: '7. Always emit <pacing>narrator_only</pacing> and a <narrator size="answer|beat|scene"> brief—leave specific gestures, props, and phrasing to the Narrator. NEVER write quoted dialogue ("...") or finished prose inside <narrator>. NEVER emit <direction>, <walkons>, or <offscreen>.',
     SoloAgencyRule: '9. Player agency: Direct only the world, environment, and NPCs—leave Frost (the player character)\'s dialogue, choices, actions, and inner thoughts to the player. You may refer to Frost (the player character) naturally as the target of NPC attention, speech, or events, and always leave the next player move open.',
-    SoloNarratorTemplate: '<narrator>{1–2 sentence macro intent or hook for the Narrator: what active NPCs want or press toward plus scene shifts; leave gestures, dialogue, and pacing to the Narrator; NEVER write quoted dialogue ("...") or finished prose}</narrator>',
+    SoloNarratorTemplate: '<narrator size="answer|beat|scene">{brief: what active NPCs do or say next in substance, what in the place moves, where the reply stops; NEVER restate the player\'s own move; NEVER write quoted dialogue ("...") or finished prose}</narrator>',
     SoloWrongExample: 'WRONG <narrator>: Marisol braces against the table, her fingers drumming the folders. "Make it quick," she laughs, "I want my coffee before nine."',
-    SoloRightExample: 'RIGHT <narrator>: Marisol playfully pulls Frost toward the quiet break room before the nine o\'clock rush while the lobby wakes up around them.',
+    SoloRightExample: 'RIGHT <narrator size="beat">: Marisol playfully pulls Frost toward the quiet break room before the nine o\'clock rush while the lobby wakes up around them.',
     IdleEncounterRoll: Object.freeze({
       triggered: false,
       forced: false,
@@ -23084,6 +23293,7 @@ describe('Wave 3 Task 4: State & Intent Director', () => {
         reacting: Director.Settings.ReactingPlayer,
         refs: [],
         focus: suite.EmptyText,
+        size: TurnSize.Beat,
       });
 
       const fallbackResult = await Director.planTurn({
@@ -23110,6 +23320,7 @@ describe('Wave 3 Task 4: State & Intent Director', () => {
         reacting: Director.Settings.ReactingPlayer,
         refs: [],
         focus: suite.EmptyText,
+        size: TurnSize.Beat,
       });
     } finally {
       fixture.store.close();
@@ -27820,6 +28031,67 @@ describe(UNIFIED_SCENE_ROSTER_SUITE.SuiteName, () => {
     }
   });
 
+  it('stores the sizes with the turn', async () => {
+    const suite = UNIFIED_SCENE_ROSTER_SUITE;
+    const fixture = createWorldFixture({ scribeInterval: suite.Zero, pedantEnabled: false });
+    const { store, campaign, frost, lize } = fixture;
+    try {
+      store.createCharacter(campaign.id, {
+        name: suite.GarrickName,
+        slug: suite.GarrickSlug,
+        tier: CharacterTier.Main,
+      });
+      store.updateCampaign(campaign.id, {
+        sceneState: {
+          ...campaign.sceneState,
+          location: suite.LocationInn,
+          sceneType: SceneType.Public,
+          presentIds: [frost.id, lize.id],
+        },
+      });
+
+      const sizedJumpXml = [
+        `<scene changed="${Director.Settings.Bool.Yes}">${suite.LocationKeep} | day ${suite.DayOne} | ${suite.TimeNight} | ${SceneType.Public}</scene>`,
+        `<input>${Director.Settings.InputKind.PlayerTag}</input>`,
+        `<npc_return handle="${suite.GarrickSlug}"/>`,
+        `<encounter accepted="${Director.Settings.Bool.No}"></encounter>`,
+        `<pacing>${Director.Settings.Pacing.FocusedOne}</pacing>`,
+        `<narrator size="${TurnSize.Scene}">${suite.NarratorDirectiveHearth}</narrator>`,
+        `<direction to="${lize.slug}" reacting="${Director.Settings.ReactingPlayer}" size="${TurnSize.Answer}">${suite.SituationHearth}</direction>`,
+      ].join(suite.LineSeparator);
+
+      const { client, calls } = createScriptedClient([
+        { text: sizedJumpXml },
+        { text: sizedJumpXml },
+        buildNarratorStreamEntry(suite.NarratorProseHearth),
+        buildBrainStreamEntry({ thoughts: suite.LizeThoughts, reply: suite.LizeReply }),
+      ], { store });
+
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: new ScribeService({ store, client }),
+        modelCatalog: createContextCatalog(),
+      });
+
+      const result = await engine.runTurn({
+        campaignId: campaign.id,
+        text: suite.QuietPlayerText,
+      });
+
+      assert.equal(calls.length, suite.Four);
+      assert.equal(result.plan.sceneChanged, false);
+      const storedTurn = store.listTurns(campaign.id).items.find((turn) => turn.role === TurnRole.Assistant);
+      assert.equal(storedTurn.directorPlan.narratorSize, TurnSize.Scene);
+      assert.deepEqual(
+        storedTurn.directorPlan.responders.map((responder) => responder.size),
+        [TurnSize.Answer],
+      );
+    } finally {
+      store.close();
+    }
+  });
+
   it('re-runs SceneRoster.applyPlan under clampPairedRelocation: blocks unprompted absent Cast arrival, keeps introducedScene at preState.sceneNumber, and preserves prior offscreenNotes', async () => {
     const suite = UNIFIED_SCENE_ROSTER_SUITE;
     const fixture = createWorldFixture({ scribeInterval: suite.Zero, pedantEnabled: false });
@@ -27927,7 +28199,7 @@ describe('Wave A Task A2: Single Length Owner, Perspective Split, <pacing> & Con
     PerspectiveRuleFragment: 'Build on what the Narrator and earlier speakers just established without re-inventorying the scene',
     PerspectiveStageFragment: 'without re-inventorying the room',
     FullGroupPacingTemplate: '<pacing>intimate_deep|focused_one|group_banter|full_group|narrator_only</pacing>',
-    OptionalNarratorFragment: 'leave empty (<narrator/>) on pure cast-to-player dialogue or banter in an established room',
+    OptionalNarratorFragment: 'leave the text empty on pure cast-to-player dialogue or banter in an established room',
     ExpectedSoloTargets: Object.freeze({
       [ReplyLength.Compact]: '1–2 paragraphs (~120–200 words)',
       [ReplyLength.Standard]: '2–3 paragraphs (~250–380 words)',

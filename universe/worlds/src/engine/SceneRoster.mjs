@@ -1,5 +1,6 @@
 import { EncounterNpcPresence } from '../store/enums/EncounterNpcPresence.mjs';
 import { TurnMode } from '../store/enums/TurnMode.mjs';
+import { TurnSize } from '../store/enums/TurnSize.mjs';
 import { CastNameMatcher } from './CastNameMatcher.mjs';
 import { EncounterNpcRoster } from './EncounterNpcRoster.mjs';
 import { GlossaryMatcher } from './GlossaryMatcher.mjs';
@@ -1684,6 +1685,7 @@ export class SceneRoster {
             ? WorldStateSlice.parseDirectionRefCodes(rawDirection.refs)
             : settings.EmptyRefs;
         const focus = WorldStateSlice.normalizeDirectionFocus(rawDirection.focus);
+        const size = TurnSize.resolve(rawDirection.size);
 
         const resolution = nextRoster.resolve(rawTo);
         if (
@@ -1753,6 +1755,7 @@ export class SceneRoster {
               reacting,
               refs,
               focus,
+              size,
             }),
           );
         } else {
@@ -1832,6 +1835,7 @@ export class SceneRoster {
             reacting: settings.ReactingPlayer,
             refs: settings.EmptyRefs,
             focus: settings.EmptyText,
+            size: TurnSize.Default,
           }),
         );
       }

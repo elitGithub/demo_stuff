@@ -72,6 +72,8 @@ Example, *Echoes of Eldoria* `#16` (the player buys ale, tips the serving girl, 
 - The size is carried with the note through the scene roster (which today rebuilds each direction and would drop it) to the writer, and is stored with the Director's plan, so a single beat written again from its stored direction keeps its size.
 - **No size, an unknown size, or a speaker the Director never briefed** (a hand-off to the next speaker, a direction the engine makes up for a cast member the player addressed, every direction of a turn where the Director's answer was lost): `beat`.
 - When the engine itself adds an arrival, a departure, an encounter or walk-on beats to the Narrator's note, an `answer` becomes a `beat`: the world is moving in that turn.
+- When the scene changed, the Narrator's size is `scene`, whatever the Director gave or forgot (added after the plan review, 2026-12-25: the one thing an earlier attempt at a Director-set length got wrong was arriving somewhere and getting a line).
+- A brief that names nothing (empty, or only the engine's own "Describe the scene.") makes the writer answer the player's move, not "the Intent".
 - The pacing caps are unchanged. A direction they drop is not written, whatever its size.
 - Flashbacks, encounter turns and continue turns go through the same builders and are sized the same way.
 
@@ -98,7 +100,9 @@ The four tiers and their ranges stay as they are. The control keeps its name and
 1. In the Director's cast list, each cast member who is not in the scene gains her visible looks (the card's age, hair, eyes, height, body, face and visible features, unknown ones left out; never hidden features).
 2. New rule for the Director: when the player's line describes a person whose looks fit exactly one cast member who is not in the scene, that person is that cast member. Bring her in with `<npc_return handle="{slug}" seen="{the player's words that describe her}"/>` and direct her; make no walk-on for her. When the looks fit nobody, or more than one, a walk-on as today. The Director's present rules against unprompted cast arrivals are reworded to name this as the one more way in.
 3. The scene gate admits an absent cast member, besides today's reasons, when her `<npc_return>` carries `seen` and every word of it is found in the player's line (letter case, spacing, punctuation and the kind of quotation marks ignored). The check runs at both places the roster is applied today. `seen` on a remote contact is ignored.
-4. A cast member who arrives this way counts as addressed by the player for the pacing cap, so her direction is not the one dropped.
+4. A cast member who arrives this way counts as addressed by the player for the pacing cap, so her direction is not the one dropped. She was there all along: she is given the player's line of that turn like anyone present, counts as a witness of it, and is not narrated as arriving (added after the plan review: an arriving cast member is otherwise not shown the line she is supposed to answer).
+4a. The rule applies to a person who is there in the scene now, not to one the player only asks about, remembers or pictures.
+4b. The looks are cut to the length the summary beside them is cut to.
 5. When the gate still refuses her, the correction the Director gets on its second try says so in words: quote the player's own words in `seen`, or make a walk-on.
 6. Limits. The gate confirms that the Director pointed at the player's own words; whether the looks fit is the Director's judgment, and a quote as thin as "a woman" passes the gate. She speaks through her own mind and her name shows on her beats from her first line, though the player character has not heard it. A walk-on already made for her is not converted; today's way round stands (a note naming her on a regenerate, or naming her in the next line).
 

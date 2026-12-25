@@ -5,6 +5,7 @@ import { RequestBudget } from '../src/engine/RequestBudget.mjs';
 import { SceneRoster } from '../src/engine/SceneRoster.mjs';
 import { EncounterNpcPresence } from '../src/store/enums/EncounterNpcPresence.mjs';
 import { TurnMode } from '../src/store/enums/TurnMode.mjs';
+import { TurnSize } from '../src/store/enums/TurnSize.mjs';
 
 const Fixtures = Object.freeze({
   Zero: 0,
@@ -918,6 +919,42 @@ describe('SceneRoster.applyPlan arrival guard, player leave invariant, and direc
       assert.equal(remoteResult.nextRemoteIds.includes(Fixtures.CastIds.Dorn), true);
       assert.deepEqual(remoteResult.remoteConnectedCastIds, [Fixtures.CastIds.Dorn]);
     }
+  });
+
+  it('keeps a direction\'s size and defaults a made-up one', () => {
+    const rosterResult = SceneRoster.applyPlan({
+      preRoster: buildBaseRoster(),
+      plan: {
+        rawDirections: [
+          {
+            to: Fixtures.CastSlugs.Seraphina,
+            beatGoal: Fixtures.BeatGoals.SeraphinaBeat,
+            size: TurnSize.Answer,
+          },
+          {
+            to: Fixtures.NpcHandles.Alric,
+            beatGoal: Fixtures.BeatGoals.AlricBeat,
+            size: TurnSize.Scene,
+          },
+        ],
+      },
+      mode: TurnMode.Normal,
+      playerChar: buildCastCharacters()[Fixtures.Zero],
+      addressedCastIds: [Fixtures.CastIds.Bram],
+      pacing: SceneRoster.Settings.Pacing.GroupBanter,
+      sceneNumber: Fixtures.SceneNumber,
+      turnSeq: Fixtures.TurnSeq,
+      nowIso: Fixtures.NowIso,
+    });
+    assert.deepEqual(
+      rosterResult.responders.map((responder) => [responder.characterId, responder.size]),
+      [
+        [Fixtures.CastIds.Seraphina, TurnSize.Answer],
+        [Fixtures.CastIds.Bram, TurnSize.Default],
+      ],
+    );
+    assert.equal(rosterResult.walkOnDirections.length, Fixtures.One);
+    assert.equal(Object.hasOwn(rosterResult.walkOnDirections[Fixtures.Zero], 'size'), false);
   });
 
   it('rejects player leave during PlayerInScene and allows it during NarratorDirection cut-away', () => {

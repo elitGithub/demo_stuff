@@ -2,7 +2,6 @@ import { RelationshipRestructureService } from '../../scribe/RelationshipRestruc
 import { WorldStateMigrationService } from '../../scribe/WorldStateMigrationService.mjs';
 import { SqliteStore } from '../../store/SqliteStore.mjs';
 import { WorldStateEntityResolver } from '../../store/WorldStateEntityResolver.mjs';
-import { WorldStateStore } from '../../store/WorldStateStore.mjs';
 import { ItemHolderKind } from '../../store/enums/ItemHolderKind.mjs';
 import { ItemStatus } from '../../store/enums/ItemStatus.mjs';
 import { WorldStateVisibility } from '../../store/enums/WorldStateVisibility.mjs';
@@ -23,6 +22,7 @@ export class WorldStateRoutes {
   });
 
   static #Field = Object.freeze({
+    ...WorldStateRequest.Field,
     Name: 'name',
     Description: 'description',
     QuantityText: 'quantityText',
@@ -30,14 +30,17 @@ export class WorldStateRoutes {
     HolderKind: 'holderKind',
     HolderRef: 'holderRef',
     HolderLabel: 'holderLabel',
-    Status: 'status',
     EndReason: 'endReason',
-    Summary: 'summary',
-    Visibility: 'visibility',
-    Knowers: 'knowers',
-    Pinned: 'pinned',
     Split: 'split',
+    RemainingQuantityText: 'remainingQuantityText',
   });
+
+  static #PatchStateFields = Object.freeze([
+    WorldStateRoutes.#Field.Status,
+    WorldStateRoutes.#Field.EndReason,
+    WorldStateRoutes.#Field.Visibility,
+    WorldStateRoutes.#Field.Pinned,
+  ]);
 
   static #HolderKeys = Object.freeze([
     WorldStateRoutes.#Field.Holder,
@@ -69,9 +72,7 @@ export class WorldStateRoutes {
       WorldStateRoutes.#Field.Description,
       WorldStateRoutes.#Field.QuantityText,
       ...WorldStateRoutes.#HolderKeys,
-      WorldStateRoutes.#Field.Visibility,
-      WorldStateRoutes.#Field.Knowers,
-      WorldStateRoutes.#Field.Pinned,
+      ...WorldStateRequest.SharingKeys,
     ]),
     ItemPatchKeys: Object.freeze([
       WorldStateRoutes.#Field.Name,
@@ -80,12 +81,10 @@ export class WorldStateRoutes {
       ...WorldStateRoutes.#HolderKeys,
       WorldStateRoutes.#Field.Status,
       WorldStateRoutes.#Field.EndReason,
-      WorldStateRoutes.#Field.Visibility,
-      WorldStateRoutes.#Field.Knowers,
-      WorldStateRoutes.#Field.Pinned,
+      ...WorldStateRequest.SharingKeys,
       WorldStateRoutes.#Field.Split,
     ]),
-    SplitKeys: Object.freeze(['remainingQuantityText', 'branches']),
+    SplitKeys: Object.freeze([WorldStateRoutes.#Field.RemainingQuantityText, 'branches']),
     SplitBranchKeys: Object.freeze([
       ...WorldStateRoutes.#HolderKeys,
       WorldStateRoutes.#Field.QuantityText,
@@ -96,20 +95,32 @@ export class WorldStateRoutes {
       WorldStateRoutes.#Field.Knowers,
     ]),
     PactCreateKeys: Object.freeze([
-      ...Object.values(WorldStateRequest.EndpointKeys),
+      ...Object.values(WorldStateMigrationService.Settings.EndpointKeys),
       WorldStateRoutes.#Field.Summary,
-      WorldStateRoutes.#Field.Visibility,
-      WorldStateRoutes.#Field.Knowers,
-      WorldStateRoutes.#Field.Pinned,
+      ...WorldStateRequest.SharingKeys,
     ]),
     PactPatchKeys: Object.freeze([
       WorldStateRoutes.#Field.Summary,
       WorldStateRoutes.#Field.Status,
       WorldStateRoutes.#Field.EndReason,
-      WorldStateRoutes.#Field.Visibility,
-      WorldStateRoutes.#Field.Knowers,
-      WorldStateRoutes.#Field.Pinned,
+      ...WorldStateRequest.SharingKeys,
     ]),
+    ItemCreateDetailFields: Object.freeze([
+      WorldStateRoutes.#Field.Description,
+      WorldStateRoutes.#Field.QuantityText,
+    ]),
+    ItemPatchDetailFields: Object.freeze([
+      WorldStateRoutes.#Field.Name,
+      WorldStateRoutes.#Field.Description,
+      WorldStateRoutes.#Field.QuantityText,
+    ]),
+    SplitBranchDetailFields: Object.freeze([
+      WorldStateRoutes.#Field.QuantityText,
+      WorldStateRoutes.#Field.Name,
+      WorldStateRoutes.#Field.Visibility,
+    ]),
+    SplitOptionFields: Object.freeze([WorldStateRoutes.#Field.RemainingQuantityText]),
+    PactPatchFields: Object.freeze([WorldStateRoutes.#Field.Summary, ...WorldStateRoutes.#PatchStateFields]),
     Label: Object.freeze({
       ItemsQuery: 'items query',
       ItemCreate: 'item',
@@ -195,19 +206,6 @@ export class WorldStateRoutes {
          * @throws {Error}
          */
         runPreview: (campaignId, options) => migration.preview(campaignId, options),
-        /**
-         * @param {string} campaignId
-         * @param {Record<string, unknown>} body
-         * @returns {object}
-         * @throws {Error}
-         */
-        runApply: (campaignId, body) => migration.apply(campaignId, body),
-        /**
-         * @param {string} campaignId
-         * @returns {object}
-         * @throws {Error}
-         */
-        runDismiss: (campaignId) => migration.dismiss(campaignId),
       }),
       [WorldStateRoutes.#Kind.Restructure]: Object.freeze({
         service: restructure,
@@ -223,32 +221,8 @@ export class WorldStateRoutes {
          * @throws {Error}
          */
         runPreview: (campaignId, options) => restructure.previewStream({ campaignId, ...options }),
-        /**
-         * @param {string} campaignId
-         * @param {Record<string, unknown>} body
-         * @returns {object}
-         * @throws {Error}
-         */
-        runApply: (campaignId, body) => restructure.apply(campaignId, body),
-        /**
-         * @param {string} campaignId
-         * @returns {object}
-         * @throws {Error}
-         */
-        runDismiss: (campaignId) => restructure.dismiss(campaignId),
       }),
     });
-  }
-
-  /**
-   * @param {unknown} visibility
-   * @returns {void}
-   * @throws {RangeError}
-   */
-  static #assertOptionalVisibility(visibility) {
-    if (visibility !== undefined) {
-      WorldStateVisibility.label(visibility);
-    }
   }
 
   /**
@@ -296,7 +270,7 @@ export class WorldStateRoutes {
 
   /**
    * @param {import('fastify').FastifyRequest} request
-   * @returns {{service: object | null, unavailableMessage: string, previewLabel: string, applyLabel: string, dismissLabel: string, allowedApplyKeys: readonly string[], runPreview: Function, runApply: Function, runDismiss: Function}}
+   * @returns {{service: object | null, unavailableMessage: string, previewLabel: string, applyLabel: string, dismissLabel: string, allowedApplyKeys: readonly string[], runPreview: Function}}
    * @throws {Error}
    */
   #requireBatch(request) {
@@ -368,57 +342,45 @@ export class WorldStateRoutes {
     const { searchParams } = request.worldsContext;
     this.#campaignGate.requireEnsembleCampaign(campaignId);
     WorldStateRequest.assertAllowedQueryParams(searchParams, settings.ItemListParams, settings.Label.ItemsQuery);
-    let status = null;
-    if (searchParams.has(fields.Status)) {
-      const rawStatus = searchParams.get(fields.Status);
-      if (
-        rawStatus !== WorldStateStore.Settings.AllStatusFilter &&
-        rawStatus !== WorldStateStore.Settings.HistoryStatusFilter &&
-        !ItemStatus.isValid(rawStatus)
-      ) {
-        throw HttpError.create(HttpStatus.BadRequest, settings.Messages.InvalidStatusFilter);
-      }
-      status = rawStatus;
-    }
+    const status = WorldStateRequest.parseStatusFilter(
+      searchParams,
+      fields.Status,
+      ItemStatus,
+      settings.Messages.InvalidStatusFilter,
+    );
     let holderKind = null;
     let holderRef = null;
     if (searchParams.has(fields.Holder)) {
       if (searchParams.has(fields.HolderKind) || searchParams.has(fields.HolderRef)) {
         throw HttpError.create(HttpStatus.BadRequest, settings.Messages.ConflictingHolderParams);
       }
-      const rawHolder = (searchParams.get(fields.Holder) ?? SqliteStore.Settings.EmptyText).trim();
-      if (rawHolder.length === SqliteStore.Settings.Zero) {
-        throw HttpError.create(HttpStatus.BadRequest, settings.Messages.InvalidHolderParam);
-      }
+      const rawHolder = WorldStateRequest.readRequiredTextParam(
+        searchParams,
+        fields.Holder,
+        settings.Messages.InvalidHolderParam,
+      );
       const entityContext = this.#worldStateRequest.loadWorldStateEntityContext(campaignId);
       const resolvedHolder = WorldStateEntityResolver.resolveHolder(rawHolder, entityContext);
       holderKind = resolvedHolder.holderKind;
       holderRef = resolvedHolder.holderRef;
     } else {
-      if (searchParams.has(fields.HolderKind)) {
-        const rawHolderKind = searchParams.get(fields.HolderKind);
-        if (!ItemHolderKind.isValid(rawHolderKind)) {
-          throw HttpError.create(HttpStatus.BadRequest, settings.Messages.InvalidHolderKindParam);
-        }
-        holderKind = rawHolderKind;
-      }
+      holderKind = WorldStateRequest.parseEnumParam(
+        searchParams,
+        fields.HolderKind,
+        ItemHolderKind,
+        settings.Messages.InvalidHolderKindParam,
+      );
       if (searchParams.has(fields.HolderRef)) {
-        const rawHolderRef = (searchParams.get(fields.HolderRef) ?? SqliteStore.Settings.EmptyText).trim();
-        if (rawHolderRef.length === SqliteStore.Settings.Zero) {
-          throw HttpError.create(HttpStatus.BadRequest, settings.Messages.InvalidHolderRefParam);
-        }
-        holderRef = rawHolderRef;
+        holderRef = WorldStateRequest.readRequiredTextParam(
+          searchParams,
+          fields.HolderRef,
+          settings.Messages.InvalidHolderRefParam,
+        );
       }
     }
     const query = WorldStateRequest.validateWorldStateSearchQuery(searchParams.get(RequestChecks.QueryParam));
-    const page = RequestChecks.parseIntParam(
-      searchParams.get(WorldStateRequest.PageRule.name),
-      WorldStateRequest.PageRule,
-    );
-    const pageSize = RequestChecks.parseIntParam(
-      searchParams.get(WorldStateRequest.PageSizeRule.name),
-      WorldStateRequest.PageSizeRule,
-    );
+    const page = WorldStateRequest.parseRuleParam(searchParams, WorldStateRequest.PageRule);
+    const pageSize = WorldStateRequest.parseRuleParam(searchParams, WorldStateRequest.PageSizeRule);
     reply.code(HttpStatus.Ok).send(
       this.#store.worldState.listItems(campaignId, {
         status,
@@ -447,7 +409,7 @@ export class WorldStateRoutes {
       settings.ItemCreateKeys,
       settings.Label.ItemCreate,
     );
-    WorldStateRoutes.#assertOptionalVisibility(body.visibility);
+    WorldStateRequest.assertOptionalLabel(WorldStateVisibility, body.visibility);
     const createdItem = await this.#campaignGate.withExclusiveLockAfterBookkeeping(campaignId, () => {
       const entityContext = this.#worldStateRequest.loadWorldStateEntityContext(campaignId);
       const resolvedHolder = WorldStateRoutes.#resolveWorldStateHolder(body, entityContext, true);
@@ -457,21 +419,8 @@ export class WorldStateRoutes {
         holderRef: resolvedHolder.holderRef,
         holderLabel: resolvedHolder.holderLabel,
       };
-      if (body.description !== undefined) {
-        createInput.description = body.description;
-      }
-      if (body.quantityText !== undefined) {
-        createInput.quantityText = body.quantityText;
-      }
-      if (body.visibility !== undefined) {
-        createInput.visibility = body.visibility;
-      }
-      if (body.knowers !== undefined) {
-        createInput.knowers = WorldStateRequest.resolveWorldStateKnowers(body.knowers, entityContext);
-      }
-      if (body.pinned !== undefined) {
-        createInput.pinned = body.pinned;
-      }
+      WorldStateRequest.copyDefinedFields(createInput, body, settings.ItemCreateDetailFields);
+      WorldStateRequest.copySharing(createInput, body, entityContext);
       return this.#store.worldState.createItem(campaignId, createInput);
     });
     reply.code(HttpStatus.Created).send({ item: createdItem });
@@ -493,13 +442,10 @@ export class WorldStateRoutes {
       settings.ItemPatchKeys,
       settings.Label.ItemPatch,
     );
-    const bodyKeys = Object.keys(body);
-    if (bodyKeys.length === SqliteStore.Settings.Zero) {
-      throw HttpError.create(HttpStatus.BadRequest, WorldStateRequest.EmptyPatchMessage);
-    }
+    WorldStateRequest.assertPatchNotEmpty(body);
     const hasSplit = Object.hasOwn(body, WorldStateRoutes.#Field.Split);
     if (hasSplit) {
-      if (bodyKeys.length > SqliteStore.Settings.One) {
+      if (Object.keys(body).length > SqliteStore.Settings.One) {
         throw HttpError.create(HttpStatus.BadRequest, settings.Messages.SplitConflict);
       }
       RequestChecks.assertAllowedKeys(body.split, settings.SplitKeys, settings.Label.ItemSplit);
@@ -511,10 +457,10 @@ export class WorldStateRoutes {
         if (rawBranch.notes !== undefined && rawBranch.description !== undefined) {
           throw HttpError.create(HttpStatus.BadRequest, settings.Messages.SplitNotesConflict);
         }
-        WorldStateRoutes.#assertOptionalVisibility(rawBranch.visibility);
+        WorldStateRequest.assertOptionalLabel(WorldStateVisibility, rawBranch.visibility);
       }
     } else {
-      WorldStateRoutes.#assertOptionalVisibility(body.visibility);
+      WorldStateRequest.assertOptionalLabel(WorldStateVisibility, body.visibility);
     }
     const patchResult = await this.#campaignGate.withExclusiveLockAfterBookkeeping(campaignId, () => {
       const entityContext = this.#worldStateRequest.loadWorldStateEntityContext(campaignId);
@@ -526,29 +472,17 @@ export class WorldStateRoutes {
             holderRef: branchHolder.holderRef,
             holderLabel: branchHolder.holderLabel,
           };
-          if (rawBranch.quantityText !== undefined) {
-            branchEntry.quantityText = rawBranch.quantityText;
-          }
-          if (rawBranch.name !== undefined) {
-            branchEntry.name = rawBranch.name;
-          }
+          WorldStateRequest.copyDefinedFields(branchEntry, rawBranch, settings.SplitBranchDetailFields);
           if (rawBranch.description !== undefined) {
             branchEntry.description = rawBranch.description;
           } else if (rawBranch.notes !== undefined) {
             branchEntry.description = rawBranch.notes;
           }
-          if (rawBranch.visibility !== undefined) {
-            branchEntry.visibility = rawBranch.visibility;
-          }
-          if (rawBranch.knowers !== undefined) {
-            branchEntry.knowers = WorldStateRequest.resolveWorldStateKnowers(rawBranch.knowers, entityContext);
-          }
+          WorldStateRequest.copyKnowers(branchEntry, rawBranch, entityContext);
           return branchEntry;
         });
         const splitOptions = { branches: resolvedBranches };
-        if (body.split.remainingQuantityText !== undefined) {
-          splitOptions.remainingQuantityText = body.split.remainingQuantityText;
-        }
+        WorldStateRequest.copyDefinedFields(splitOptions, body.split, settings.SplitOptionFields);
         const splitOutcome = RequestChecks.requireFound(
           this.#store.worldState.splitItem(campaignId, itemId, splitOptions),
           settings.Messages.itemNotFound(itemId),
@@ -556,36 +490,15 @@ export class WorldStateRoutes {
         return { item: splitOutcome.parent, createdItems: splitOutcome.createdItems };
       }
       const updatePatch = {};
-      if (body.name !== undefined) {
-        updatePatch.name = body.name;
-      }
-      if (body.description !== undefined) {
-        updatePatch.description = body.description;
-      }
-      if (body.quantityText !== undefined) {
-        updatePatch.quantityText = body.quantityText;
-      }
+      WorldStateRequest.copyDefinedFields(updatePatch, body, settings.ItemPatchDetailFields);
       const resolvedHolder = WorldStateRoutes.#resolveWorldStateHolder(body, entityContext, false);
       if (resolvedHolder !== null) {
         updatePatch.holderKind = resolvedHolder.holderKind;
         updatePatch.holderRef = resolvedHolder.holderRef;
         updatePatch.holderLabel = resolvedHolder.holderLabel;
       }
-      if (body.status !== undefined) {
-        updatePatch.status = body.status;
-      }
-      if (body.endReason !== undefined) {
-        updatePatch.endReason = body.endReason;
-      }
-      if (body.visibility !== undefined) {
-        updatePatch.visibility = body.visibility;
-      }
-      if (body.knowers !== undefined) {
-        updatePatch.knowers = WorldStateRequest.resolveWorldStateKnowers(body.knowers, entityContext);
-      }
-      if (body.pinned !== undefined) {
-        updatePatch.pinned = body.pinned;
-      }
+      WorldStateRequest.copyDefinedFields(updatePatch, body, WorldStateRoutes.#PatchStateFields);
+      WorldStateRequest.copyKnowers(updatePatch, body, entityContext);
       const updatedItem = RequestChecks.requireFound(
         this.#store.worldState.updateItem(campaignId, itemId, updatePatch),
         settings.Messages.itemNotFound(itemId),
@@ -604,14 +517,13 @@ export class WorldStateRoutes {
    */
   async deleteItem(request, reply) {
     const { campaignId, itemId } = request.params;
-    this.#campaignGate.requireEnsembleCampaign(campaignId);
-    const deleted = await this.#campaignGate.withExclusiveLockAfterBookkeeping(
+    return await WorldStateRequest.answerDelete(
+      this.#campaignGate,
+      reply,
       campaignId,
       () => this.#store.worldState.deleteItem(campaignId, itemId),
+      WorldStateRoutes.#Settings.Messages.itemNotFound(itemId),
     );
-    RequestChecks.requireDeleted(deleted, WorldStateRoutes.#Settings.Messages.itemNotFound(itemId));
-    reply.code(HttpStatus.Ok).send({ deleted: true });
-    return reply;
   }
 
   /**
@@ -629,29 +541,14 @@ export class WorldStateRoutes {
       settings.PactCreateKeys,
       settings.Label.PactCreate,
     );
-    WorldStateRoutes.#assertOptionalVisibility(body.visibility);
+    WorldStateRequest.assertOptionalLabel(WorldStateVisibility, body.visibility);
     const createdPact = await this.#campaignGate.withExclusiveLockAfterBookkeeping(campaignId, () => {
       const entityContext = this.#worldStateRequest.loadWorldStateEntityContext(campaignId);
-      const fromEntity = WorldStateRequest.resolveWorldStateEndpoint(body, true, entityContext);
-      const toEntity = WorldStateRequest.resolveWorldStateEndpoint(body, false, entityContext);
       const createInput = {
-        fromKind: fromEntity.kind,
-        fromRef: fromEntity.ref,
-        fromLabel: fromEntity.label,
-        toKind: toEntity.kind,
-        toRef: toEntity.ref,
-        toLabel: toEntity.label,
+        ...WorldStateRequest.resolveEndpointPair(body, entityContext),
         summary: body.summary,
       };
-      if (body.visibility !== undefined) {
-        createInput.visibility = body.visibility;
-      }
-      if (body.knowers !== undefined) {
-        createInput.knowers = WorldStateRequest.resolveWorldStateKnowers(body.knowers, entityContext);
-      }
-      if (body.pinned !== undefined) {
-        createInput.pinned = body.pinned;
-      }
+      WorldStateRequest.copySharing(createInput, body, entityContext);
       return this.#store.worldState.createPact(campaignId, createInput);
     });
     reply.code(HttpStatus.Created).send({ pact: createdPact });
@@ -673,31 +570,12 @@ export class WorldStateRoutes {
       settings.PactPatchKeys,
       settings.Label.PactPatch,
     );
-    if (Object.keys(body).length === SqliteStore.Settings.Zero) {
-      throw HttpError.create(HttpStatus.BadRequest, WorldStateRequest.EmptyPatchMessage);
-    }
-    WorldStateRoutes.#assertOptionalVisibility(body.visibility);
+    WorldStateRequest.assertPatchNotEmpty(body);
+    WorldStateRequest.assertOptionalLabel(WorldStateVisibility, body.visibility);
     const updatedPact = await this.#campaignGate.withExclusiveLockAfterBookkeeping(campaignId, () => {
       const updatePatch = {};
-      if (body.summary !== undefined) {
-        updatePatch.summary = body.summary;
-      }
-      if (body.status !== undefined) {
-        updatePatch.status = body.status;
-      }
-      if (body.endReason !== undefined) {
-        updatePatch.endReason = body.endReason;
-      }
-      if (body.visibility !== undefined) {
-        updatePatch.visibility = body.visibility;
-      }
-      if (body.knowers !== undefined) {
-        const entityContext = this.#worldStateRequest.loadWorldStateEntityContext(campaignId);
-        updatePatch.knowers = WorldStateRequest.resolveWorldStateKnowers(body.knowers, entityContext);
-      }
-      if (body.pinned !== undefined) {
-        updatePatch.pinned = body.pinned;
-      }
+      WorldStateRequest.copyDefinedFields(updatePatch, body, settings.PactPatchFields);
+      this.#worldStateRequest.copyKnowersFromCampaign(updatePatch, body, campaignId);
       return RequestChecks.requireFound(
         this.#store.worldState.updatePact(campaignId, pactId, updatePatch),
         settings.Messages.pactNotFound(pactId),
@@ -715,14 +593,13 @@ export class WorldStateRoutes {
    */
   async deletePact(request, reply) {
     const { campaignId, pactId } = request.params;
-    this.#campaignGate.requireEnsembleCampaign(campaignId);
-    const deleted = await this.#campaignGate.withExclusiveLockAfterBookkeeping(
+    return await WorldStateRequest.answerDelete(
+      this.#campaignGate,
+      reply,
       campaignId,
       () => this.#store.worldState.deletePact(campaignId, pactId),
+      WorldStateRoutes.#Settings.Messages.pactNotFound(pactId),
     );
-    RequestChecks.requireDeleted(deleted, WorldStateRoutes.#Settings.Messages.pactNotFound(pactId));
-    reply.code(HttpStatus.Ok).send({ deleted: true });
-    return reply;
   }
 
   /**
@@ -737,7 +614,7 @@ export class WorldStateRoutes {
     const batch = this.#requireBatch(request);
     await RequestChecks.readCheckedBody(request.raw, RequestChecks.NoKeys, batch.previewLabel, { allowEmpty: true });
     this.#campaignGate.requireIdleCampaign(campaignId);
-    const rawAccept = request.headers?.[settings.AcceptHeader];
+    const rawAccept = request.headers[settings.AcceptHeader];
     const wantsSse =
       typeof rawAccept === SqliteStore.Settings.StringType &&
       rawAccept.toLowerCase().includes(settings.EventStreamMime);
@@ -785,7 +662,7 @@ export class WorldStateRoutes {
     const body = await RequestChecks.readCheckedBody(request.raw, batch.allowedApplyKeys, batch.applyLabel);
     const applyResult = await this.#campaignGate.withExclusiveLockAfterBookkeeping(
       campaignId,
-      () => batch.runApply(campaignId, body),
+      () => batch.service.apply(campaignId, body),
     );
     const updatedCampaign = this.#store.getCampaign(campaignId);
     reply.code(HttpStatus.Ok).send({ result: applyResult, campaign: updatedCampaign });
@@ -802,7 +679,7 @@ export class WorldStateRoutes {
     const { campaignId } = request.params;
     const batch = this.#requireBatch(request);
     await RequestChecks.readCheckedBody(request.raw, RequestChecks.NoKeys, batch.dismissLabel, { allowEmpty: true });
-    await this.#campaignGate.withExclusiveLockAfterBookkeeping(campaignId, () => batch.runDismiss(campaignId));
+    await this.#campaignGate.withExclusiveLockAfterBookkeeping(campaignId, () => batch.service.dismiss(campaignId));
     const updatedCampaign = this.#store.getCampaign(campaignId);
     reply.code(HttpStatus.Ok).send({ dismissed: true, campaign: updatedCampaign });
     return reply;

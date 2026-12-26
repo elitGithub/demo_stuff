@@ -23,18 +23,12 @@ const WORLD_STATE_REQUEST_SUITE = Object.freeze({
   SearchQuery: '  amber  ',
   TrimmedQuery: 'amber',
   ControlCharacter: '\u0007',
-  FillCharacter: 'a',
-  BlankText: '   ',
   BogusKind: 'dragon',
   UnknownKey: 'gamma',
+  PatchName: 'name',
   KnowerUnknownKeyMessage: 'Unsupported knower field: gamma',
-  KnowerEntryMessage: 'Each knower must be a non-empty string or a valid knower object.',
-  MissingFromMessage: 'Missing required endpoint: from',
-  MissingToMessage: 'Missing required endpoint: to',
-  FromTupleMessage: 'from requires non-empty kind, ref, and label.',
   ToTupleMessage: 'to requires non-empty kind, ref, and label.',
   FromConflictMessage: 'Specify either from or fromKind/fromRef/fromLabel, not both.',
-  ToConflictMessage: 'Specify either to or toKind/toRef/toLabel, not both.',
   PaddedRef: ' ref-one ',
   Ref: 'ref-one',
   PaddedLabel: ' Ref One ',
@@ -42,6 +36,8 @@ const WORLD_STATE_REQUEST_SUITE = Object.freeze({
 });
 
 const { assertHttpThrow } = RouteTestServer;
+
+const { BlankText, FillCharacter } = RouteTestServer.Sample;
 
 const CONTEXT = Object.freeze({
   characters: Object.freeze([WORLD_STATE_REQUEST_SUITE.Character]),
@@ -119,7 +115,7 @@ describe('WorldStateRequest', () => {
   });
 
   it('refuses knowers that are not a list, blank, incomplete or of an unknown kind', () => {
-    const { Character, BlankText, BogusKind, UnknownKey, KnowerEntryMessage } = WORLD_STATE_REQUEST_SUITE;
+    const { Character, BogusKind, UnknownKey } = WORLD_STATE_REQUEST_SUITE;
 
     assertHttpThrow(
       () => WorldStateRequest.resolveWorldStateKnowers(Character.name, CONTEXT),
@@ -137,7 +133,7 @@ describe('WorldStateRequest', () => {
       assertHttpThrow(
         () => WorldStateRequest.resolveWorldStateKnowers([entry], CONTEXT),
         HttpStatus.BadRequest,
-        KnowerEntryMessage,
+        RouteTestServer.Text.KnowerEntry,
       );
     }
     assertHttpThrow(
@@ -166,15 +162,16 @@ describe('WorldStateRequest', () => {
 
   it('refuses a missing, doubled or incomplete endpoint and names its side', () => {
     const suite = WORLD_STATE_REQUEST_SUITE;
-    const { Character, BlankText, BogusKind, Ref, RefLabel } = suite;
+    const { Character, BogusKind, Ref, RefLabel } = suite;
+    const { MissingFrom, MissingTo, FromTuple, ToConflict } = RouteTestServer.Text;
     const kind = EntityRefKind.Subject;
     const refused = [
-      [{}, true, suite.MissingFromMessage],
-      [{}, false, suite.MissingToMessage],
+      [{}, true, MissingFrom],
+      [{}, false, MissingTo],
       [{ from: Character.name, fromRef: Ref }, true, suite.FromConflictMessage],
-      [{ to: Character.name, toLabel: RefLabel }, false, suite.ToConflictMessage],
-      [{ fromKind: BogusKind, fromRef: Ref, fromLabel: RefLabel }, true, suite.FromTupleMessage],
-      [{ fromKind: kind, fromRef: BlankText, fromLabel: RefLabel }, true, suite.FromTupleMessage],
+      [{ to: Character.name, toLabel: RefLabel }, false, ToConflict],
+      [{ fromKind: BogusKind, fromRef: Ref, fromLabel: RefLabel }, true, FromTuple],
+      [{ fromKind: kind, fromRef: BlankText, fromLabel: RefLabel }, true, FromTuple],
       [{ toKind: kind, toRef: Ref, toLabel: BlankText }, false, suite.ToTupleMessage],
       [{ toKind: kind }, false, suite.ToTupleMessage],
     ];
@@ -186,6 +183,17 @@ describe('WorldStateRequest', () => {
         message,
       );
     }
+  });
+
+  it('refuses a patch body without any field', () => {
+    const { PatchName } = WORLD_STATE_REQUEST_SUITE;
+
+    assert.doesNotThrow(() => WorldStateRequest.assertPatchNotEmpty({ [PatchName]: PatchName }));
+    assertHttpThrow(
+      () => WorldStateRequest.assertPatchNotEmpty({}),
+      HttpStatus.BadRequest,
+      WorldStateRequest.EmptyPatchMessage,
+    );
   });
 
   it('accepts only the listed query parameters', () => {
@@ -202,7 +210,7 @@ describe('WorldStateRequest', () => {
   });
 
   it('trims a search query and refuses a long one or one with a control character', () => {
-    const { SearchQuery, TrimmedQuery, FillCharacter, ControlCharacter } = WORLD_STATE_REQUEST_SUITE;
+    const { SearchQuery, TrimmedQuery, ControlCharacter } = WORLD_STATE_REQUEST_SUITE;
     const { MaxQueryLength } = StorePagination.Settings;
     const longest = FillCharacter.repeat(MaxQueryLength);
 

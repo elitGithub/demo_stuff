@@ -124,7 +124,6 @@ const MEMORY_SUITE = Object.freeze({
   MigratedAt: '2026-01-01T00:00:00.000Z',
   KeptWarning: 'Kept.',
   AuditWarning: 'Audited.',
-  BlankText: '   ',
   WrongType: 5,
   NotAList: 'not-a-list',
   BogusId: 'missing-memory-id',
@@ -161,7 +160,16 @@ const MEMORY_SUITE = Object.freeze({
   EnvApiKey: 'sk-routes-memory-env-secret',
 });
 
-const { Zero, One, BogusCampaignId, EmptyObjectBody, EmptyBody, MalformedBody, UnknownKey } = RouteTestServer.Sample;
+const {
+  Zero,
+  One,
+  BogusCampaignId,
+  EmptyObjectBody,
+  EmptyBody,
+  MalformedBody,
+  UnknownKey,
+  BlankText,
+} = RouteTestServer.Sample;
 
 const START_OPTIONS = Object.freeze({ tempPrefix: MEMORY_SUITE.TempPrefix, envApiKey: MEMORY_SUITE.EnvApiKey });
 
@@ -503,7 +511,7 @@ describe('Memory routes on Fastify', () => {
       WorldStateExtractorService.prototype.extractPendingTurns.name,
       {
         appliedCount: MEMORY_SUITE.AppliedCount,
-        warnings: [MEMORY_SUITE.KeptWarning, MEMORY_SUITE.BlankText, MEMORY_SUITE.WrongType],
+        warnings: [MEMORY_SUITE.KeptWarning, BlankText, MEMORY_SUITE.WrongType],
       },
     );
 
@@ -696,7 +704,7 @@ describe('Memory routes on Fastify', () => {
 
   it('refuses a bad action, unknown keys and bad shapes of a tell', async () => {
     const campaignId = await createModelCampaign(shared);
-    const { Messages, Action, Label, WrongType, NotAList, BlankText } = MEMORY_SUITE;
+    const { Messages, Action, Label, WrongType, NotAList } = MEMORY_SUITE;
     const unknown = { [UnknownKey]: true };
 
     await shared.assertRejectsFields(HttpMethod.Post, memoryPaths(campaignId).tell, [
@@ -820,7 +828,7 @@ describe('Memory routes on Fastify', () => {
   it('refuses a conceal by shape, by what the scribe refuses and while bookkeeping is pending', async (testContext) => {
     const { campaignId, hairId } = await createBook(testContext);
     const requestPath = memoryPaths(campaignId).conceal;
-    const { Messages, BogusFactId, BogusSubjectId, BlankText, WrongType, NotAList } = MEMORY_SUITE;
+    const { Messages, BogusFactId, BogusSubjectId, WrongType, NotAList } = MEMORY_SUITE;
     const knowerSubjectIds = [subjectIdOf(campaignId, MEMORY_SUITE.OtherName)];
     const badFactIds = [undefined, BlankText, WrongType];
     const badKnowers = [undefined, NotAList, [], [BlankText], [WrongType]];
@@ -890,7 +898,7 @@ describe('Memory routes on Fastify', () => {
   it('refuses bad excluded threads and a flashback the player is not part of', async () => {
     const { campaignId, other } = await createStory(shared);
     const paths = memoryPaths(campaignId);
-    const { Messages, WrongType, NotAList, BlankText, EveryoneQuery } = MEMORY_SUITE;
+    const { Messages, WrongType, NotAList, EveryoneQuery } = MEMORY_SUITE;
 
     await shared.assertRejectsFields(HttpMethod.Post, paths.suggest, [
       [{ excludeThreadIds: WrongType }, Messages.ExcludeThreadIdsType],
@@ -1070,15 +1078,11 @@ describe('Memory routes on Fastify', () => {
   });
 
   it('counts the read and the conceal in the api bucket and the rest in the llm bucket', async () => {
-    const { buckets } = shared.rateLimiter;
     const { Llm, Api } = RouteBucket;
-    const beforeRequests = buckets.length;
 
-    for (const request of everyRequest(BogusCampaignId, EmptyObjectBody)) {
-      await shared.send(request);
-    }
+    const counted = await shared.sendForBuckets(everyRequest(BogusCampaignId, EmptyObjectBody));
 
-    assert.deepEqual(buckets.slice(beforeRequests), [Api, Llm, Llm, Llm, Api, Llm, Llm]);
+    assert.deepEqual(counted, [Api, Llm, Llm, Llm, Api, Llm, Llm]);
   });
 
   it('answers 405 with the security headers to every method a path does not list', async () => {

@@ -13,16 +13,19 @@ import { HttpStatus } from './enums/HttpStatus.mjs';
 export class WorldStateRequest {
   static EmptyPatchMessage = 'At least one field must be provided.';
 
-  static EndpointKeys = Object.freeze({
-    FromText: 'from',
-    FromKind: 'fromKind',
-    FromRef: 'fromRef',
-    FromLabel: 'fromLabel',
-    ToText: 'to',
-    ToKind: 'toKind',
-    ToRef: 'toRef',
-    ToLabel: 'toLabel',
+  static Field = Object.freeze({
+    Knowers: 'knowers',
+    Pinned: 'pinned',
+    Status: 'status',
+    Summary: 'summary',
+    Visibility: 'visibility',
   });
+
+  static SharingKeys = Object.freeze([
+    WorldStateRequest.Field.Visibility,
+    WorldStateRequest.Field.Knowers,
+    WorldStateRequest.Field.Pinned,
+  ]);
 
   static PageRule = Object.freeze({
     name: 'page',
@@ -43,6 +46,7 @@ export class WorldStateRequest {
     OptionsLabel: 'WorldStateRequest',
     ControlPattern: /[\u0000-\u001f\u007f]/,
     KnowerLabel: 'knower',
+    SharingCopyFields: Object.freeze([WorldStateRequest.Field.Visibility, WorldStateRequest.Field.Pinned]),
     Messages: Object.freeze({
       InvalidKnowerEntry: 'Each knower must be a non-empty string or a valid knower object.',
       InvalidEndpointConflictPrefix: 'Specify either ',
@@ -69,6 +73,17 @@ export class WorldStateRequest {
   }
 
   /**
+   * @param {Record<string, unknown>} body
+   * @returns {void}
+   * @throws {Error}
+   */
+  static assertPatchNotEmpty(body) {
+    if (Object.keys(body).length === SqliteStore.Settings.Zero) {
+      throw HttpError.create(HttpStatus.BadRequest, WorldStateRequest.EmptyPatchMessage);
+    }
+  }
+
+  /**
    * @param {URLSearchParams} searchParams
    * @param {readonly string[]} allowedParams
    * @param {string} label
@@ -85,6 +100,160 @@ export class WorldStateRequest {
         );
       }
     }
+  }
+
+  /**
+   * @param {{label: (value: unknown) => string}} enumeration
+   * @param {unknown} value
+   * @returns {void}
+   * @throws {RangeError}
+   */
+  static assertOptionalLabel(enumeration, value) {
+    if (value !== undefined) {
+      enumeration.label(value);
+    }
+  }
+
+  /**
+   * @param {URLSearchParams} searchParams
+   * @param {string} name
+   * @param {{isValid: (value: unknown) => boolean}} enumeration
+   * @param {string} message
+   * @returns {string | null}
+   * @throws {Error}
+   */
+  static parseEnumParam(searchParams, name, enumeration, message) {
+    if (!searchParams.has(name)) {
+      return null;
+    }
+    const rawValue = searchParams.get(name);
+    if (!enumeration.isValid(rawValue)) {
+      throw HttpError.create(HttpStatus.BadRequest, message);
+    }
+    return rawValue;
+  }
+
+  /**
+   * @param {URLSearchParams} searchParams
+   * @param {string} name
+   * @param {{isValid: (value: unknown) => boolean}} enumeration
+   * @param {string} message
+   * @returns {string | null}
+   * @throws {Error}
+   */
+  static parseStatusFilter(searchParams, name, enumeration, message) {
+    if (!searchParams.has(name)) {
+      return null;
+    }
+    const rawValue = searchParams.get(name);
+    if (
+      rawValue !== WorldStateStore.Settings.AllStatusFilter &&
+      rawValue !== WorldStateStore.Settings.HistoryStatusFilter &&
+      !enumeration.isValid(rawValue)
+    ) {
+      throw HttpError.create(HttpStatus.BadRequest, message);
+    }
+    return rawValue;
+  }
+
+  /**
+   * @param {URLSearchParams} searchParams
+   * @param {string} name
+   * @param {string} blankMessage
+   * @returns {string}
+   * @throws {Error}
+   */
+  static readRequiredTextParam(searchParams, name, blankMessage) {
+    const value = RequestChecks.parseOptionalTextParam(searchParams, name);
+    if (value === null) {
+      throw HttpError.create(HttpStatus.BadRequest, blankMessage);
+    }
+    return value;
+  }
+
+  /**
+   * @param {URLSearchParams} searchParams
+   * @param {{name: string, min: number, max: number, defaultValue: number}} rule
+   * @returns {number}
+   * @throws {Error}
+   */
+  static parseRuleParam(searchParams, rule) {
+    return RequestChecks.parseIntParam(searchParams.get(rule.name), rule);
+  }
+
+  /**
+   * @param {Record<string, unknown>} target
+   * @param {Record<string, unknown>} source
+   * @param {readonly string[]} fieldNames
+   * @returns {void}
+   */
+  static copyDefinedFields(target, source, fieldNames) {
+    for (const fieldName of fieldNames) {
+      if (source[fieldName] !== undefined) {
+        target[fieldName] = source[fieldName];
+      }
+    }
+  }
+
+  /**
+   * @param {Record<string, unknown>} target
+   * @param {Record<string, unknown>} body
+   * @param {Readonly<{characters: ReadonlyArray<object>, encounterNpcs: ReadonlyArray<object>, subjects: ReadonlyArray<object>}>} entityContext
+   * @returns {void}
+   * @throws {Error}
+   */
+  static copyKnowers(target, body, entityContext) {
+    if (body.knowers !== undefined) {
+      target.knowers = WorldStateRequest.resolveWorldStateKnowers(body.knowers, entityContext);
+    }
+  }
+
+  /**
+   * @param {Record<string, unknown>} target
+   * @param {Record<string, unknown>} body
+   * @param {Readonly<{characters: ReadonlyArray<object>, encounterNpcs: ReadonlyArray<object>, subjects: ReadonlyArray<object>}>} entityContext
+   * @returns {void}
+   * @throws {Error}
+   */
+  static copySharing(target, body, entityContext) {
+    WorldStateRequest.copyDefinedFields(target, body, WorldStateRequest.#Settings.SharingCopyFields);
+    WorldStateRequest.copyKnowers(target, body, entityContext);
+  }
+
+  /**
+   * @param {Record<string, unknown>} body
+   * @param {Readonly<{characters: ReadonlyArray<object>, encounterNpcs: ReadonlyArray<object>, subjects: ReadonlyArray<object>}>} entityContext
+   * @returns {{fromKind: string, fromRef: string, fromLabel: string, toKind: string, toRef: string, toLabel: string}}
+   * @throws {Error}
+   */
+  static resolveEndpointPair(body, entityContext) {
+    const fromEntity = WorldStateRequest.resolveWorldStateEndpoint(body, true, entityContext);
+    const toEntity = WorldStateRequest.resolveWorldStateEndpoint(body, false, entityContext);
+    return {
+      fromKind: fromEntity.kind,
+      fromRef: fromEntity.ref,
+      fromLabel: fromEntity.label,
+      toKind: toEntity.kind,
+      toRef: toEntity.ref,
+      toLabel: toEntity.label,
+    };
+  }
+
+  /**
+   * @param {import('./CampaignGate.mjs').CampaignGate} campaignGate
+   * @param {import('fastify').FastifyReply} reply
+   * @param {string} campaignId
+   * @param {() => boolean} remove
+   * @param {string} notFoundMessage
+   * @returns {Promise<import('fastify').FastifyReply>}
+   * @throws {Error}
+   */
+  static async answerDelete(campaignGate, reply, campaignId, remove, notFoundMessage) {
+    campaignGate.requireEnsembleCampaign(campaignId);
+    const deleted = await campaignGate.withExclusiveLockAfterBookkeeping(campaignId, remove);
+    RequestChecks.requireDeleted(deleted, notFoundMessage);
+    reply.code(HttpStatus.Ok).send({ deleted: true });
+    return reply;
   }
 
   /**
@@ -117,7 +286,7 @@ export class WorldStateRequest {
    */
   static resolveWorldStateEndpoint(payload, isFrom, entityContext) {
     const messages = WorldStateRequest.#Settings.Messages;
-    const keys = WorldStateRequest.EndpointKeys;
+    const keys = WorldStateMigrationService.Settings.EndpointKeys;
     const textKey = isFrom ? keys.FromText : keys.ToText;
     const kindKey = isFrom ? keys.FromKind : keys.ToKind;
     const refKey = isFrom ? keys.FromRef : keys.ToRef;
@@ -212,6 +381,19 @@ export class WorldStateRequest {
       }
     }
     return Object.freeze(resolved);
+  }
+
+  /**
+   * @param {Record<string, unknown>} target
+   * @param {Record<string, unknown>} body
+   * @param {string} campaignId
+   * @returns {void}
+   * @throws {Error}
+   */
+  copyKnowersFromCampaign(target, body, campaignId) {
+    if (body.knowers !== undefined) {
+      WorldStateRequest.copyKnowers(target, body, this.loadWorldStateEntityContext(campaignId));
+    }
   }
 
   /**

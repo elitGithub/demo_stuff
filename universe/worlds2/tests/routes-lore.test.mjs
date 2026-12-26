@@ -26,13 +26,11 @@ const LORE_SUITE = Object.freeze({
   NpcName: 'Mara',
   DepartedNpcName: 'Oren',
   NpcRole: 'Ferry keeper',
-  QueryFiller: 'a',
   ControlQuery: '?q=%01',
   ZeroLimitAndSuffix: '?limit=0&q=',
   CategoryQueryPrefix: '?category=',
   CategoryPadding: '%20',
   CreateOnlyNpcKey: 'handle',
-  BlankCategory: '%20%20',
   UnknownCategory: 'bogus',
   ActiveQueryPrefix: '?active=',
   PresenceQueryPrefix: '?presence=',
@@ -110,10 +108,11 @@ describe('Lore routes on Fastify', () => {
     const campaignId = await shared.createCampaignId(LORE_SUITE.CampaignTitle);
     const listPath = collectionPath(campaignId, LORE_SUITE.Segment.Glossary);
     const maxLength = SqliteStore.Settings.MaxGlossaryQueryLength;
-    const longQuery = LORE_SUITE.QueryFiller.repeat(maxLength + RouteTestServer.Sample.One);
+    const { FillCharacter, One, QueryPrefix } = RouteTestServer.Sample;
+    const longQuery = FillCharacter.repeat(maxLength + One);
 
     await shared.assertRejectsBadListQuery(listPath);
-    await shared.readOk(`${listPath}${RouteTestServer.Sample.QueryPrefix}${LORE_SUITE.QueryFiller.repeat(maxLength)}`);
+    await shared.readOk(`${listPath}${QueryPrefix}${FillCharacter.repeat(maxLength)}`);
     const rejectedQueries = [`${RouteTestServer.Sample.QueryPrefix}${longQuery}`, LORE_SUITE.ControlQuery];
     await shared.assertRejectsQueries(
       listPath,
@@ -141,7 +140,7 @@ describe('Lore routes on Fastify', () => {
       assert.deepEqual(listedIds(await shared.readOk(`${categoryPath}${category}`)), [faction.id], category);
     }
     assert.deepEqual(
-      listedIds(await shared.readOk(`${categoryPath}${LORE_SUITE.BlankCategory}`)).sort(),
+      listedIds(await shared.readOk(`${categoryPath}${RouteTestServer.Sample.EncodedBlank}`)).sort(),
       [faction.id, location.id].sort(),
     );
     await shared.assertErrorAnswer(

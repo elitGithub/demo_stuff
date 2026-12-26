@@ -6,6 +6,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
+import { TurnEngine } from '../../src/engine/TurnEngine.mjs';
 import { ErrorAnswer } from '../../src/http/ErrorAnswer.mjs';
 import { HttpServices } from '../../src/http/HttpServices.mjs';
 import { OptionsCheck } from '../../src/http/OptionsCheck.mjs';
@@ -19,6 +20,7 @@ import { HttpStatus } from '../../src/http/enums/HttpStatus.mjs';
 import { RouteBucket } from '../../src/http/enums/RouteBucket.mjs';
 import { WorldsServer } from '../../src/server.mjs';
 import { CampaignModelSettings } from '../../src/store/CampaignModelSettings.mjs';
+import { WorldStateStore } from '../../src/store/WorldStateStore.mjs';
 import { CampaignType } from '../../src/store/enums/CampaignType.mjs';
 import { CharacterTier } from '../../src/store/enums/CharacterTier.mjs';
 import { EntityRefKind } from '../../src/store/enums/EntityRefKind.mjs';
@@ -59,6 +61,15 @@ export class RouteTestServer {
     ModelsNotObject: 'models must be an object.',
     TextType: 'text must be a string.',
     ModelBlocked: 'The availability stand-in blocked the model.',
+    KnowerEntry: 'Each knower must be a non-empty string or a valid knower object.',
+    MissingFrom: 'Missing required endpoint: from',
+    MissingTo: 'Missing required endpoint: to',
+    FromTuple: 'from requires non-empty kind, ref, and label.',
+    ToConflict: 'Specify either to or toKind/toRef/toLabel, not both.',
+    EmptyPatch: 'At least one field must be provided.',
+    Page: 'page must be an integer between 1 and 9007199254740991.',
+    PageSize: 'pageSize must be an integer between 1 and 200.',
+    UnsupportedRelationshipParam: 'Unsupported relationships query parameter: bogus',
   });
 
   static #TextMime = 'text/plain';
@@ -100,6 +111,21 @@ export class RouteTestServer {
     LimitPastMaximumQuery: '?limit=51',
     LimitNotNumberQuery: '?limit=many',
     AfterQueryPrefix: '&after=',
+    BlankText: '   ',
+    FillCharacter: 'a',
+    EncodedBlank: '%20%20',
+    StatusQueryPrefix: '?status=',
+    BogusWord: 'bogus',
+    PlayerName: 'Gamel',
+    OtherName: 'Lize',
+    RelationshipsSegment: 'relationships',
+    UnknownParamQuery: '?bogus=1',
+    ControlQuery: '%07',
+    ZeroPageAndSizeQuery: '?page=0&pageSize=0',
+    ZeroPageSizeQuery: '?pageSize=0',
+    PastPageSizeQuery: '?pageSize=201',
+    PageSizeLimitQuery: '?page=1&pageSize=200',
+    SecondOfOneQuery: '?page=2&pageSize=1',
   });
 
   static #Settings = Object.freeze({
@@ -405,6 +431,37 @@ export class RouteTestServer {
   }
 
   /**
+   * @param {{Settings: {UnknownMessage: string}}} enumeration
+   * @param {string} [value]
+   * @returns {string}
+   */
+  static unknownValueMessage(enumeration, value = RouteTestServer.Sample.BogusWord) {
+    return `${enumeration.Settings.UnknownMessage}${value}`;
+  }
+
+  /**
+   * @param {import('node:test').TestContext} testContext
+   * @param {string} methodName
+   * @returns {(campaignId: string) => void}
+   */
+  static watchBookkeepingWait(testContext, methodName) {
+    const sample = RouteTestServer.Sample;
+    const { prototype } = TurnEngine;
+    const waiting = testContext.mock.method(prototype, prototype.awaitBookkeeping.name);
+    const original = WorldStateStore.prototype[methodName];
+    const waitsBeforeWrite = [];
+    testContext.mock.method(WorldStateStore.prototype, methodName, function watched(...received) {
+      waitsBeforeWrite.push(waiting.mock.callCount());
+      return original.apply(this, received);
+    });
+    return (campaignId) => {
+      assert.deepEqual(waitsBeforeWrite, [sample.One]);
+      assert.equal(waiting.mock.callCount(), sample.One);
+      assert.equal(waiting.mock.calls.at(-sample.One).arguments[sample.Zero], campaignId);
+    };
+  }
+
+  /**
    * @param {() => unknown} action
    * @param {number} statusCode
    * @param {string} message
@@ -479,6 +536,15 @@ export class RouteTestServer {
    */
   static postRequest(requestPath, fields = {}) {
     return { method: HttpMethod.Post, path: requestPath, body: JSON.stringify(fields) };
+  }
+
+  /**
+   * @param {string} requestPath
+   * @param {object} fields
+   * @returns {{method: string, path: string, body: string}}
+   */
+  static patchRequest(requestPath, fields) {
+    return { method: HttpMethod.Patch, path: requestPath, body: JSON.stringify(fields) };
   }
 
   /**
@@ -919,6 +985,33 @@ export class RouteTestServer {
   }
 
   /**
+   * @param {Array<{method: string, path: string, body?: string}>} requests
+   * @returns {Promise<string[]>}
+   * @throws {Error}
+   */
+  async sendForBuckets(requests) {
+    const { buckets } = this.rateLimiter;
+    const beforeRequests = buckets.length;
+    for (const request of requests) {
+      await this.send(request);
+    }
+    return buckets.slice(beforeRequests);
+  }
+
+  /**
+   * @param {Array<[string, string[]]>} listedPaths
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  async assertOnlyListedMethods(listedPaths) {
+    for (const [requestPath, allowed] of listedPaths) {
+      for (const method of HttpMethod.Values.filter((candidate) => !allowed.includes(candidate))) {
+        await this.assertMethodNotAllowed(method, requestPath);
+      }
+    }
+  }
+
+  /**
    * @param {string} campaignId
    * @param {Array<{id: string}>} characters
    * @returns {boolean[]}
@@ -973,10 +1066,7 @@ export class RouteTestServer {
    * @throws {Error}
    */
   async patchItem(requestPath, fields) {
-    return await this.sendExpecting(
-      { method: HttpMethod.Patch, path: requestPath, body: JSON.stringify(fields) },
-      HttpStatus.Ok,
-    );
+    return await this.sendExpecting(RouteTestServer.patchRequest(requestPath, fields), HttpStatus.Ok);
   }
 
   /**
@@ -1321,15 +1411,56 @@ export class RouteTestServer {
    * @throws {Error}
    */
   async assertRedactedListFailure(testContext, storeMethodName, listPath) {
+    await this.assertRedactedFailure(testContext, {
+      target: this.server.store,
+      methodName: storeMethodName,
+      request: { method: HttpMethod.Get, path: `${listPath}${RouteTestServer.Sample.FailingListQuery}` },
+      loggedPath: listPath,
+    });
+  }
+
+  /**
+   * @param {import('node:test').TestContext} testContext
+   * @param {{target: object, methodName: string, request: {method: string, path: string, body?: string}, loggedPath?: string}} failure
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  async assertRedactedFailure(testContext, { target, methodName, request, loggedPath = request.path }) {
     const sample = RouteTestServer.Sample;
-    testContext.mock.method(this.server.store, storeMethodName, () => {
+    testContext.mock.method(target, methodName, () => {
       throw new Error(`${sample.ListFailurePrefix}${this.config.envApiKey}`);
     });
     await this.assertLoggedServerError(
-      { method: HttpMethod.Get, path: `${listPath}${sample.FailingListQuery}` },
+      request,
       `${sample.ListFailurePrefix}${RouteTestServer.Text.Redacted}`,
-      listPath,
+      loggedPath,
     );
+  }
+
+  /**
+   * @param {string} title
+   * @returns {Promise<{campaignId: string, player: object, other: object}>}
+   * @throws {Error}
+   */
+  async createCastCampaign(title) {
+    const campaignId = await this.createCampaignId(title);
+    const { store } = this.server;
+    const { PlayerName, OtherName } = RouteTestServer.Sample;
+    const player = RouteTestServer.createMainCharacter(store, campaignId, PlayerName);
+    const other = RouteTestServer.createMainCharacter(store, campaignId, OtherName);
+    return { campaignId, player, other };
+  }
+
+  /**
+   * @param {string} requestPath
+   * @param {string} notFoundMessage
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  async assertRemovedOnce(requestPath, notFoundMessage) {
+    const request = { method: HttpMethod.Delete, path: requestPath };
+    assert.deepEqual(await this.sendExpecting(request, HttpStatus.Ok), { deleted: true });
+    await this.assertErrorAnswer(request, HttpStatus.NotFound, notFoundMessage);
   }
 
   /**

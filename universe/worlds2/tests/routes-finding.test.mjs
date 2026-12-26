@@ -24,10 +24,9 @@ const FINDING_SUITE = Object.freeze({
   ItemDescription: 'A brass key with a bent tooth.',
   HolderRef: 'mara',
   HolderLabel: 'Mara',
-  StatusQueryPrefix: '?status=',
   UnknownStatus: 'bogus',
   UnknownStatusMessage: 'Unknown FindingStatus: bogus',
-  UnknownStatusAndLimitQuery: '?status=bogus&limit=0',
+  UnknownStatusAndLimitQuery: `${RouteTestServer.Sample.StatusQueryPrefix}bogus&limit=0`,
   UnknownAction: 'bogus',
   InvalidReplacementText: 5,
   InvalidActionMessage: 'Invalid finding resolution action: bogus',
@@ -200,7 +199,7 @@ describe('Finding routes on Fastify', () => {
     assert.deepEqual(listed, RouteTestServer.asJson(store.listFindings(campaignId)));
     assert.deepEqual(RouteTestServer.listedIds(listed).sort(), [dismissed.id, open.id].sort());
     for (const [status, finding] of [[FindingStatus.Dismissed, dismissed], [FindingStatus.Open, open]]) {
-      const filtered = await shared.readOk(`${listPath}${FINDING_SUITE.StatusQueryPrefix}${status}`);
+      const filtered = await shared.readOk(`${listPath}${RouteTestServer.Sample.StatusQueryPrefix}${status}`);
       assert.deepEqual(RouteTestServer.listedIds(filtered), [finding.id], status);
     }
   });
@@ -211,7 +210,7 @@ describe('Finding routes on Fastify', () => {
 
     await shared.assertRejectsBadListQuery(listPath);
     await shared.assertRejectsQueries(listPath, [
-      [`${FINDING_SUITE.StatusQueryPrefix}${FINDING_SUITE.UnknownStatus}`, FINDING_SUITE.UnknownStatusMessage],
+      [`${RouteTestServer.Sample.StatusQueryPrefix}${FINDING_SUITE.UnknownStatus}`, FINDING_SUITE.UnknownStatusMessage],
       [FINDING_SUITE.UnknownStatusAndLimitQuery, FINDING_SUITE.UnknownStatusMessage],
     ]);
   });

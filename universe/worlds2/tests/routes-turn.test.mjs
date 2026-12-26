@@ -39,7 +39,6 @@ const TURN_SUITE = Object.freeze({
   Location: 'Old courtyard',
   EraLabel: 'Before the fire',
   EmptyText: '',
-  BlankText: '   ',
   WrongType: 5,
   BogusMode: 'opera',
   UnknownModePrefix: 'Unknown TurnMode: ',
@@ -98,8 +97,16 @@ const TURN_SUITE = Object.freeze({
   EnvApiKey: 'sk-routes-turn-env-secret',
 });
 
-const { Zero, One, ContentTypeHeader, EventStreamMime, BogusCampaignId, EmptyObjectBody, MalformedBody } =
-  RouteTestServer.Sample;
+const {
+  Zero,
+  One,
+  ContentTypeHeader,
+  EventStreamMime,
+  BogusCampaignId,
+  EmptyObjectBody,
+  MalformedBody,
+  BlankText,
+} = RouteTestServer.Sample;
 
 const START_OPTIONS = Object.freeze({ tempPrefix: TURN_SUITE.TempPrefix, envApiKey: TURN_SUITE.EnvApiKey });
 
@@ -462,7 +469,7 @@ describe('Turn routes on Fastify', () => {
       prototype.runTurn.name,
       emitThenReturn(turnResult(shared, campaignId, pair)),
     );
-    const { BlankText, EmptyText, OocNudge } = TURN_SUITE;
+    const { EmptyText, OocNudge } = TURN_SUITE;
     const continued = { continueScene: true, includePlayer: true, oocNudge: OocNudge };
     const cases = [
       [{ mode: TurnMode.Encounter }, { mode: TurnMode.Encounter, text: EmptyText }],
@@ -642,7 +649,7 @@ describe('Turn routes on Fastify', () => {
 
   it('looks for the turn before the body and checks the edit fields in order', async () => {
     const { campaignId, pair } = await createCampaignWithPair(shared);
-    const { Messages, WrongType, EmptyText, BlankText, EditedText, BogusId } = TURN_SUITE;
+    const { Messages, WrongType, EmptyText, EditedText, BogusId } = TURN_SUITE;
 
     await shared.assertErrorAnswer(
       { method: HttpMethod.Patch, path: turnPath(campaignId, BogusId), body: MalformedBody },
@@ -684,7 +691,7 @@ describe('Turn routes on Fastify', () => {
     const turnId = pair.assistantTurn.id;
     const aborting = testContext.mock.method(prototype, prototype.abortBookkeeping.name);
     await running.holdTurn(campaignId);
-    const { Messages, WrongType, Text, BlankText, Label } = TURN_SUITE;
+    const { Messages, WrongType, Text, Label } = TURN_SUITE;
 
     await assertRefusedAsJson(
       running,
@@ -834,11 +841,7 @@ describe('Turn routes on Fastify', () => {
       [endPath(BogusCampaignId), [Post]],
     ];
 
-    for (const [requestPath, allowed] of paths) {
-      for (const method of HttpMethod.Values.filter((candidate) => !allowed.includes(candidate))) {
-        await shared.assertMethodNotAllowed(method, requestPath);
-      }
-    }
+    await shared.assertOnlyListedMethods(paths);
   });
 
   it('rejects bad constructor arguments', () => {

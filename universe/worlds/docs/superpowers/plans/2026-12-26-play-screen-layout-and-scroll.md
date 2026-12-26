@@ -92,7 +92,7 @@ Scope: `universe/worlds` (2 tasks, strictly frontend `public/` + UI tests)
   - `tests/flashback-ui.test.mjs` (`13/13`)
   - `tests/beat-regenerate-ui.test.mjs` (`4/4`)
 - Adversarial code review (`Gemini Carbon (High)`, 2026-12-26): `1H/1M/2L/1N` verified.
-- **Task 1 Fix Round 1 (Done / Commit-ready 2026-12-26):**
+- **Task 1 Fix Round 1 (Done — committed `af33245`, 2026-12-26):**
   1. **(High)** Guarded `ChatView.scrollToBottom({ smooth: true })` against `distanceFromBottom() === 0`; cleared `#smoothScrollTargetTop` + settle timer on `#renderPreservingScroll()`, `'scrollend'`, settle timeout (`1000ms`, `.unref?.()`), and `destroy()`.
   2. **(Medium)** Called `this.#chatView?.syncScrollIndicator()` in `WorldsApp.#syncInspectorLayout()`; switched `ChatView.setSceneContext`, `setCharacters`, `Edit`/`Cancel`, `Thoughts`, and scene-image `Prompt` paths to `#renderPreservingScroll()`.
   3. **(Low, code-law)** Removed unused `TurnFourId` and moved `'auto'`/`'smooth'` literals in `FakeElement.scrollTo` into `FakeDomConstants` (`tests/ui.test.mjs`).
@@ -150,14 +150,22 @@ Scope: `universe/worlds` (2 tasks, strictly frontend `public/` + UI tests)
      3. `WorldsApp`: `#top-bar-menu-btn` toggles `.is-mobile-menu-open`, attaches `keydown` listener only while open (`getDocumentListenerCount('keydown') === 0` closed, `1` open, `0` after `Escape` or `destroy()`), `Escape` does not close menu when modal/drawer/lightbox is open, `#top-bar-back-btn` shows in Library & Builder and returns to Play, mutual exclusion closes sibling mobile trays and calls `syncScrollIndicator()` on both open and close.
 
 ### Verification (Task 2)
-- `node .agents/skills/code-law-audit/scripts/audit-js-diff.mjs` -> `0` hits.
+- `node .agents/skills/code-law-audit/scripts/audit-js-diff.mjs` -> `0` hits across 4 files.
 - Serial test runs:
-  - `tests/ui.test.mjs`
-  - `tests/flashback-ui.test.mjs`
-  - `tests/beat-regenerate-ui.test.mjs`
-  - `tests/library-ui.test.mjs`
-  - `tests/builder-ui.test.mjs`
-- Adversarial code review (`Gemini Carbon (High)`).
-- Real-browser verification on scratch DB copy:
-  - Desktop wide (`1920 x 1080` Inspector open + collapsed; `960 x 800` mid-width).
-  - Samsung Galaxy A55 (`360 x 800`): resting chrome ~215px, visible transcript ~585px, expandable `Menu` / `Details` / `Tools`, `Back to Play` in Library & Builder, immediate loading states, and floating `Jump to bottom` / non-hijacking scroll.
+  - `tests/ui.test.mjs` (`643/643`)
+  - `tests/flashback-ui.test.mjs` (`13/13`)
+  - `tests/beat-regenerate-ui.test.mjs` (`4/4`)
+  - `tests/library-ui.test.mjs` (`15/15`)
+  - `tests/builder-ui.test.mjs` (`25/25`)
+- Adversarial code review (`Gemini Carbon (High)`, 2026-12-26): `2H/3M/3L/1N` verified.
+- **Task 2 Fix Round 1 (Done 2026-12-26; scoped re-review `Gemini Carbon (High)`: `0H/1M/1L/0N` — 8/9 cured):**
+  1. **(High 1)** Added `max-width: 100%` / `flex-shrink: 1` on expanded `.scene-ribbon-actions` (`styles.css`).
+  2. **(High 2)** Kept `#top-bar-back-btn` enabled during turn streaming and called `this.#setMobileMenuOpen(false)` inside `#enterWorkspaceView` (`app.mjs`).
+  3. **(Medium 3)** Matched `(0,3,0)` specificity in `@media (min-width: 640px)` for `.top-bar.is-mobile-menu-open .top-bar-menu` and `.scene-ribbon.is-mobile-expanded .scene-ribbon-secondary-actions`, and auto-closed `#mobileMenuOpen` in `#resizeListener` when `innerWidth >= 640`.
+  4. **(Medium 4)** Added `BtnSecondaryCompactLoading` + `'Thinking...'` to `Story event` -> `Another` while loading and `#focusTriggerOrTools(triggerBtn)` fallback on all 5 `Dismiss` buttons (`ComposerBar.mjs`).
+  5. **(Medium 5 — reopened in Fix Round 2)** `justify-content: flex-start` left-aligned Row 2 `Inspector` at `726–1069px`.
+  6. **(Low 6–8 + Nit 9)** Fixed `.field-control.campaign-select` padding, collapsed flashback badge margin, `SceneRibbon` effective-presence fingerprint & `campaign: null` reset, `ComposerBar.setStreaming(true)` `#collapseMobileTools()`, `createRootShell` constants, and regression/mutation tests (`code-law-audit` `0` hits; `ui` `643/643`, `flashback-ui` `13/13`, `beat-regenerate-ui` `4/4`, `library-ui` `15/15`, `builder-ui` `25/25`).
+- **Task 2 Fix Round 2 (Done / Commit-ready 2026-12-26):**
+  1. **(Medium)** Restored `@media (min-width: 640px)` `.top-bar { justify-content: flex-end; }` and added `.top-bar-campaign { margin-right: auto; }` (`styles.css`), updating the matching CSS assertions in `tests/ui.test.mjs`.
+  2. **(Low, code-law)** Removed orphaned `FakeDomConstants.BadgeTag` and added tag-only JSDoc to all 4 inline `windowRef` methods in `MobileChromeSuite` (`tests/ui.test.mjs`).
+  - **Verification:** `code-law-audit` `0` hits across 4 files; `tests/ui.test.mjs` `643/643`, `tests/flashback-ui.test.mjs` `13/13`, `tests/beat-regenerate-ui.test.mjs` `4/4`, `tests/library-ui.test.mjs` `15/15`, `tests/builder-ui.test.mjs` `25/25`; `Gemini Carbon (High)` scoped re-review clean (`0H/0M/0L/0N`). Live scratch-server browser smoke check skipped (`src/config.mjs` has no DB-path env override without banned inline bootstrap); ready for operator visual check at `1920 x 1080`, `960 x 800`, and Galaxy A55 `360 x 800`.

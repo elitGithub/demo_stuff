@@ -676,3 +676,21 @@ Separate observation log for defects, model quirks, and continuity leaks spotted
 
 ### GF-44, further hits (2026-12-25)
 - Both campaigns after the reset, every turn: *Everyday Ecstasy* 1,400 to 2,000 characters to inputs of 94 to 665; *Echoes of Eldoria* 1,400 to 2,600 to inputs of 62 to 264, with one cast member (Bram Oakhart) writing 1,360 to 1,800 characters every turn, including a turn in which the player spoke to nobody. A larger narrator model removed the self-copying and left the size as it was.
+
+### GF-60 — Background ambience reverts to vanilla modern life without OOC nudges, and clones verbatim across turns when nudged
+- **Status:** Plan approved by operator 2026-12-26 (`docs/superpowers/plans/2026-12-26-ambience-pools-and-explicit-initiative.md`, Draft 2); **Task 1 (Enums, Stock Pools, Validation & Schema v30 Store Foundation) in progress**.
+- **Hits:** 8 turns across 3 scenes (plus `GF-41` resurfaced on `#118`, `#120`, `#132`)
+- **Source:** `local/reply-logs/everyday-ecstasy-a086edf3.jsonl`, `#108`–`#162` (2026-12-25 19:30Z to 2026-12-26 18:07Z, 27 committed turns on the turn-brief + scene-sheets engine).
+- **What the data shows:**
+  - Without an OOC nudge, ambience snaps back to generic real-world defaults: `#112` (passing car waves), `#114` (dog barks, car door), `#130` (desks, monitors, coffee machine), `#152` ("hum of the floor"), `#160` (first unnudged turn after `#158`: "a chair rolls somewhere, a phone rings twice"), `#162` (none).
+  - When nudged in a multi-turn scene (Scene 17, Softward Inc. office), `#154` puts three vignettes beyond the glass (desk chair pushed back with someone kneeling while typing; coworker's hand in trousers two desks over; partition huddle) and `#156` replays the exact same three vignettes in order; `#158` had to nudge "Move the ambient sex scenes as people are moving", after which `#160` dropped back to vanilla office hum.
+  - `GF-41` resurfaced: `#132` had Wren freeze staring/flushing in the doorway until `#134` OOC corrected it; `#118` and `#120` needed two OOC nudges for attracted bus passengers to initiate. Verified in `#162`'s logged prompt: zero `<glossary>` entries, `STYLE NOTES` still ends with "avoid explicit descriptions beyond necessary narrative context", and `ContentCeiling.Explicit` still restricts Director/Narrator to "player-led".
+  - Unbuilt Steps 3–4 of `docs/superpowers/specs/2026-12-24-world-defaults-design.md` also lacked Modern Day / Fantasy indoor pools and multi-turn rotation.
+- **Related:** `GF-41`, `GF-45`, `RP #42` World Defaults (`2026-12-24-world-defaults-design.md`).
+
+### GF-60 — Director stalls beats into permission-waiting loops and freezes in-scene opposition/threads
+- **Status:** Plan Draft 2 approved by operator 2026-12-26 ("Begin") at `docs/superpowers/plans/2026-12-26-director-initiative.md`; **Task 1 Commit-Ready** (`Gemini Carbon (High)` Fix Round 1 scoped re-review clean `0H/0M/0L/0N`; `audit-js-diff.mjs` 0 hits); Task 2 Pending (`RP #42` Director momentum & in-world initiative; Forks 1–5 all ruled Option A).
+- **Hits:** 2 campaigns (*Echoes of Eldoria* `#89`–`#115`, *Finally Unsealed* `#272`–`#284`)
+- **Source:** `local/reply-logs/echoes-of-eldoria-4782dac5.jsonl` (and `.1`/`.2`) `#59`–`#115`, `local/reply-logs/finally-unsealed-6cc6fbfa.jsonl.1` `#272`–`#284`, read 2026-12-26.
+- **What the data shows:** `#89`–`#115` of *Echoes of Eldoria* took 14 turns (including 2 empty `Continue` nudges `#96`, `#101` and 4 Muse Discuss calls) to leave one keep and open one chest three miles away. Director `<direction>` briefs explicitly halted before action and asked permission: `#100` (*"waiting on Frost's word to spur out"*), `#103` (*"waiting for his order to dismount"*), `#107` (*"on his mark"* / *"waiting on his signal"*), `#111` (*"waiting on his order before anyone turns the key"*), `#115` (*"waiting on his word to open it"*). Across ~60 turns, *Echoes of Eldoria* had 0 campaign hooks and 1 accepted encounter roll; Rule 4's ban on `"external interruptions when encounterRoll.triggered is false"` froze active in-scene opposition (courier stuck mid-cinch across `#105`–`#107`) and 30 `OPEN THREADS` (e.g., Dorn's relief patrol warned at `#67`), while `DoorwaySceneRule` + `BriefRule` + `TurnSizeRuleBody` subordinated `CHARACTER WANTS` and `D9`.
+- **Related:** `GF-16`, `GF-47`, `GF-48`.

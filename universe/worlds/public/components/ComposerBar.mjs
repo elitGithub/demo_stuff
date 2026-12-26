@@ -30,6 +30,9 @@ export class ComposerBar {
   });
 
   static #Id = Object.freeze({
+    MetaRow: 'composer-meta-row',
+    ToolsButton: 'composer-tools-btn',
+    ToolsBadge: 'composer-tools-badge',
     Suggestions: 'composer-suggestions',
     OocInput: 'composer-ooc-input',
     FlashbackToggle: 'composer-flashback-toggle',
@@ -71,6 +74,11 @@ export class ComposerBar {
     PhaseBanner: 'phase-banner',
     InlineAlert: 'inline-alert',
     MetaRow: 'composer-meta-row',
+    MobileToolsOpen: 'is-mobile-tools-open',
+    ToolsButton: 'btn btn-secondary btn-compact composer-tools-btn',
+    ToolsButtonActive: 'btn btn-secondary btn-compact composer-tools-btn is-active',
+    ToolsBadge: 'composer-tools-badge',
+    ToolsBadgeHidden: 'composer-tools-badge is-hidden',
     BtnGhostCompact: 'btn btn-ghost btn-compact',
     BtnSecondary: 'btn btn-secondary',
     BtnSecondaryCompact: 'btn btn-secondary btn-compact',
@@ -97,6 +105,7 @@ export class ComposerBar {
     FieldControlInvalid: 'field-control is-invalid',
     InlineAlertDanger: 'inline-alert is-danger',
     ReplyOptionsTray: 'composer-reply-options',
+    ReplyOptionsTrayLoading: 'composer-reply-options is-loading',
     ReplyOptionsHeader: 'composer-reply-options-header',
     ReplyOptionsTitle: 'composer-reply-options-title',
     ReplyOptionsActions: 'composer-reply-options-actions',
@@ -185,6 +194,8 @@ export class ComposerBar {
     Refresh: 'Refresh',
     Dismiss: 'Dismiss',
     Message: 'Message',
+    Tools: 'Tools',
+    ToolsActiveAria: 'Tools (active options)',
     Encounter: 'Encounter',
     Send: 'Send',
     Stop: 'Stop',
@@ -230,6 +241,7 @@ export class ComposerBar {
     SuggestEventCallbackType: 'onSuggestEvent must be null or a function.',
     DiscussCallbackType: 'onDiscuss must be null or a function.',
     StartFlashbackCallbackType: 'onStartFlashback must be null or a function.',
+    MobileToolsCallbackType: 'onMobileToolsOpenChange must be null or a function.',
     FlashbackLocationRequired: 'Location is required to start a flashback.',
     EmptyMessage: 'Write a message before sending, or click Encounter.',
     EmptyFlashbackMessage: 'Write a message before sending, or click Go on....',
@@ -250,6 +262,7 @@ export class ComposerBar {
       'onSuggestEvent',
       'onDiscuss',
       'onStartFlashback',
+      'onMobileToolsOpenChange',
       'successAutoDismissMs',
     ]),
     ObjectType: 'object',
@@ -342,10 +355,13 @@ export class ComposerBar {
   #onSuggestEvent;
   #onDiscuss;
   #onStartFlashback;
+  #onMobileToolsOpenChange;
   #successAutoDismissMs;
   #alertAutoDismissCancel = null;
   #campaignActive = false;
   #streaming = false;
+  #mobileToolsOpen = false;
+  #previewVisible = false;
   #oocExpanded = false;
   #suggestions = [];
   #suggestionButtons = [];
@@ -423,12 +439,14 @@ export class ComposerBar {
   #flashbackCueEl;
   #textareaWrap;
   #textarea;
+  #toolsToggleButton;
+  #toolsBadgeEl;
   #encounterButton;
   #sendButton;
   #previewEl;
 
   /**
-   * @param {{container: HTMLElement, documentRef?: Document | null, onSend: (payload: {text: string, mode: 'normal' | 'encounter', oocNudge: string | null, continueScene?: boolean, includePlayer?: boolean}) => Promise<void> | void, onStop: () => void, onPreview?: ((text: string, options: {signal: AbortSignal, flashbackDraft?: object | null}) => Promise<{mode?: string, beats: Array<object>} | null>) | null, onSuggestReplies?: ((options: {signal: AbortSignal, flashbackDraft?: object | null}) => Promise<{options?: Array<{label: string, text: string}>} | null>) | null, onSuggestEvent?: ((excludeThreadIds: ReadonlyArray<string>, options?: {signal?: AbortSignal}) => Promise<{sourceKind?: string, threadId?: string | null, threadTitle?: string, text: string} | null>) | null, onDiscuss?: ((request: {question: string, exchanges: ReadonlyArray<{question: string, say: string, draft: string | null}>, currentDraft: string | null, flashbackDraft: object | null, signal: AbortSignal}) => Promise<{say: string, draft: string | null} | null>) | null, onStartFlashback?: ((payload: {mode: string, povCharacterId: string | null, eraLabel: string, location: string, castIds: Array<string>}) => Promise<boolean | void> | boolean | void) | null, successAutoDismissMs?: number}} [options]
+   * @param {{container: HTMLElement, documentRef?: Document | null, onSend: (payload: {text: string, mode: 'normal' | 'encounter', oocNudge: string | null, continueScene?: boolean, includePlayer?: boolean}) => Promise<void> | void, onStop: () => void, onPreview?: ((text: string, options: {signal: AbortSignal, flashbackDraft?: object | null}) => Promise<{mode?: string, beats: Array<object>} | null>) | null, onSuggestReplies?: ((options: {signal: AbortSignal, flashbackDraft?: object | null}) => Promise<{options?: Array<{label: string, text: string}>} | null>) | null, onSuggestEvent?: ((excludeThreadIds: ReadonlyArray<string>, options?: {signal?: AbortSignal}) => Promise<{sourceKind?: string, threadId?: string | null, threadTitle?: string, text: string} | null>) | null, onDiscuss?: ((request: {question: string, exchanges: ReadonlyArray<{question: string, say: string, draft: string | null}>, currentDraft: string | null, flashbackDraft: object | null, signal: AbortSignal}) => Promise<{say: string, draft: string | null} | null>) | null, onStartFlashback?: ((payload: {mode: string, povCharacterId: string | null, eraLabel: string, location: string, castIds: Array<string>}) => Promise<boolean | void> | boolean | void) | null, onMobileToolsOpenChange?: ((open: boolean) => void) | null, successAutoDismissMs?: number}} [options]
    * @throws {TypeError}
    */
   constructor(options = {}) {
@@ -464,6 +482,7 @@ export class ComposerBar {
       onSuggestEvent = null,
       onDiscuss = null,
       onStartFlashback = null,
+      onMobileToolsOpenChange = null,
       successAutoDismissMs = AlertBanner.DefaultSuccessAutoDismissMs,
     } = options;
     if (container === null || typeof container !== ComposerBar.#OptionValidation.ObjectType) {
@@ -490,6 +509,9 @@ export class ComposerBar {
     if (onStartFlashback !== null && typeof onStartFlashback !== ComposerBar.#OptionValidation.FunctionType) {
       throw new TypeError(ComposerBar.#Error.StartFlashbackCallbackType);
     }
+    if (onMobileToolsOpenChange !== null && typeof onMobileToolsOpenChange !== ComposerBar.#OptionValidation.FunctionType) {
+      throw new TypeError(ComposerBar.#Error.MobileToolsCallbackType);
+    }
     this.#container = container;
     this.#documentRef = documentRef ?? (typeof document !== 'undefined' ? document : null);
     this.#onSend = onSend;
@@ -499,6 +521,7 @@ export class ComposerBar {
     this.#onSuggestEvent = onSuggestEvent;
     this.#onDiscuss = onDiscuss;
     this.#onStartFlashback = onStartFlashback;
+    this.#onMobileToolsOpenChange = onMobileToolsOpenChange;
     this.#successAutoDismissMs = successAutoDismissMs;
     this.mount();
   }
@@ -524,6 +547,7 @@ export class ComposerBar {
     });
 
     const metaRow = this.#documentRef.createElement(ComposerBar.#Tag.Div);
+    metaRow.id = ComposerBar.#Id.MetaRow;
     metaRow.className = ComposerBar.#Class.MetaRow;
 
     this.#oocToggleButton = this.#documentRef.createElement(ComposerBar.#Tag.Button);
@@ -543,6 +567,8 @@ export class ComposerBar {
         ComposerBar.#Attr.AriaExpanded,
         this.#oocExpanded ? ComposerBar.#Attr.True : ComposerBar.#Attr.False,
       );
+      this.#collapseMobileTools();
+      this.#updateControls();
       if (this.#oocExpanded && typeof this.#oocInput.focus === 'function') {
         this.#oocInput.focus();
       }
@@ -559,6 +585,7 @@ export class ComposerBar {
       if (this.#isInputBlocked() || this.#onPreview === null) {
         return;
       }
+      this.#collapseMobileTools();
       if (!this.#previewEl.classList.contains(ComposerBar.#Class.IsHidden)) {
         this.clearPreview();
         return;
@@ -586,6 +613,8 @@ export class ComposerBar {
       this.#previewEl.replaceChildren(loadingStatus);
       this.#previewEl.className = `${ComposerBar.#Class.Preview} ${ComposerBar.#Class.IsLoading}`;
       this.#previewButton.setAttribute(ComposerBar.#Attr.AriaExpanded, ComposerBar.#Attr.True);
+      this.#previewVisible = true;
+      this.#updateControls();
 
       try {
         const result = await this.#onPreview(snapshotText, { signal: controller.signal, flashbackDraft });
@@ -649,6 +678,8 @@ export class ComposerBar {
         this.#previewEl.replaceChildren(listEl);
         this.#previewEl.className = ComposerBar.#Class.Preview;
         this.#previewButton.setAttribute(ComposerBar.#Attr.AriaExpanded, ComposerBar.#Attr.True);
+        this.#previewVisible = true;
+        this.#updateControls();
       } catch (previewError) {
         if (
           seq !== this.#previewSeq ||
@@ -673,6 +704,8 @@ export class ComposerBar {
         this.#previewEl.replaceChildren(errorStatus);
         this.#previewEl.className = `${ComposerBar.#Class.Preview} ${ComposerBar.#Class.IsDanger}`;
         this.#previewButton.setAttribute(ComposerBar.#Attr.AriaExpanded, ComposerBar.#Attr.True);
+        this.#previewVisible = true;
+        this.#updateControls();
       } finally {
         if (this.#previewAbortController === controller) {
           this.#previewAbortController = null;
@@ -689,6 +722,7 @@ export class ComposerBar {
       if (this.#isInputBlocked()) {
         return;
       }
+      this.#collapseMobileTools();
       const includePlayer = !this.#isNpcOnlyFlashback() && this.#includeMeInput.checked === true;
       const trimmedOoc = this.#oocInput.value.trim();
       const oocNudge = trimmedOoc.length > ComposerBar.#Numbers.Zero ? trimmedOoc : null;
@@ -722,6 +756,9 @@ export class ComposerBar {
     this.#includeMeInput.id = ComposerBar.#Id.IncludeMe;
     this.#includeMeInput.type = ComposerBar.#ControlType.Checkbox;
     this.#includeMeInput.checked = false;
+    this.#includeMeInput.addEventListener(ComposerBar.#Event.Change, () => {
+      this.#updateControls();
+    });
 
     const includeMeText = this.#documentRef.createElement(ComposerBar.#Tag.Span);
     includeMeText.textContent = ComposerBar.#Label.IncludeMe;
@@ -760,6 +797,7 @@ export class ComposerBar {
       if (this.#isInputBlocked() || this.#isNpcOnlyFlashback() || this.#onDiscuss === null) {
         return;
       }
+      this.#collapseMobileTools();
       if (!this.#discussOpen) {
         this.clearReplySuggestions();
         this.clearEventSuggestion();
@@ -786,6 +824,7 @@ export class ComposerBar {
       ) {
         return;
       }
+      this.#collapseMobileTools();
       if (this.#flashbackOpen) {
         this.#flashbackOpen = false;
         this.#flashbackError = ComposerBar.#Label.Empty;
@@ -827,6 +866,9 @@ export class ComposerBar {
     this.#oocInput.type = ComposerBar.#ControlType.Text;
     this.#oocInput.className = ComposerBar.#Class.FieldControl;
     this.#oocInput.placeholder = ComposerBar.#Placeholder.Ooc;
+    this.#oocInput.addEventListener(ComposerBar.#Event.Input, () => {
+      this.#updateControls();
+    });
 
     this.#oocWrapper.append(oocLabel, this.#oocInput);
 
@@ -872,12 +914,7 @@ export class ComposerBar {
         return;
       }
       this.clearDiscussion();
-      if (
-        this.#discussButton !== undefined &&
-        typeof this.#discussButton.focus === ComposerBar.#OptionValidation.FunctionType
-      ) {
-        this.#discussButton.focus();
-      }
+      this.#focusTriggerOrTools(this.#discussButton);
     });
 
     discussHeaderActions.append(this.#discussDismissButton);
@@ -988,6 +1025,33 @@ export class ComposerBar {
     const buttonRow = this.#documentRef.createElement(ComposerBar.#Tag.Div);
     buttonRow.className = ComposerBar.#Class.ButtonRow;
 
+    this.#toolsToggleButton = this.#documentRef.createElement(ComposerBar.#Tag.Button);
+    this.#toolsToggleButton.id = ComposerBar.#Id.ToolsButton;
+    this.#toolsToggleButton.type = ComposerBar.#ControlType.Button;
+    this.#toolsToggleButton.className = ComposerBar.#Class.ToolsButton;
+    this.#toolsToggleButton.setAttribute(ComposerBar.#Attr.AriaControls, ComposerBar.#Id.MetaRow);
+    this.#toolsToggleButton.setAttribute(ComposerBar.#Attr.AriaExpanded, ComposerBar.#Attr.False);
+    this.#toolsToggleButton.setAttribute(ComposerBar.#Attr.AriaLabel, ComposerBar.#Label.Tools);
+
+    this.#toolsBadgeEl = this.#documentRef.createElement(ComposerBar.#Tag.Span);
+    this.#toolsBadgeEl.id = ComposerBar.#Id.ToolsBadge;
+    this.#toolsBadgeEl.className = ComposerBar.#Class.ToolsBadgeHidden;
+    this.#toolsBadgeEl.setAttribute(ComposerBar.#Attr.AriaHidden, ComposerBar.#Attr.True);
+
+    this.#toolsToggleButton.append(
+      this.#documentRef.createTextNode(ComposerBar.#Label.Tools),
+      this.#toolsBadgeEl,
+    );
+    this.#toolsToggleButton.addEventListener(ComposerBar.#Event.Click, () => {
+      if (this.#isInputBlocked()) {
+        return;
+      }
+      this.setMobileToolsOpen(!this.#mobileToolsOpen);
+      if (this.#onMobileToolsOpenChange !== null) {
+        this.#onMobileToolsOpenChange(this.#mobileToolsOpen);
+      }
+    });
+
     this.#encounterButton = this.#documentRef.createElement(ComposerBar.#Tag.Button);
     this.#encounterButton.type = ComposerBar.#ControlType.Button;
     this.#encounterButton.className = ComposerBar.#Class.BtnSecondary;
@@ -1012,7 +1076,7 @@ export class ComposerBar {
       }
     });
 
-    buttonRow.append(this.#encounterButton, this.#sendButton);
+    buttonRow.append(this.#toolsToggleButton, this.#encounterButton, this.#sendButton);
     controlsRow.append(textareaLabel, this.#textareaWrap, buttonRow);
 
     this.#previewEl = this.#documentRef.createElement(ComposerBar.#Tag.Div);
@@ -1047,6 +1111,7 @@ export class ComposerBar {
   setCampaignActive(active) {
     this.#campaignActive = Boolean(active);
     if (!this.#campaignActive) {
+      this.#mobileToolsOpen = false;
       this.#flashbackCampaignEpoch += ComposerBar.#Numbers.One;
       this.#preservingFlashbackSendPreview = false;
       this.#flashbackOpen = false;
@@ -1165,6 +1230,7 @@ export class ComposerBar {
     this.#flashbackContextFingerprint = nextFingerprint;
 
     if (campaignChanged) {
+      this.#mobileToolsOpen = false;
       this.#flashbackCampaignEpoch += ComposerBar.#Numbers.One;
       this.#preservingFlashbackSendPreview = false;
     }
@@ -1242,6 +1308,7 @@ export class ComposerBar {
   setStreaming(streaming) {
     this.#streaming = Boolean(streaming);
     if (this.#streaming) {
+      this.#collapseMobileTools();
       const wasFlashbackOpen = this.#flashbackOpen;
       this.#flashbackOpen = false;
       this.#renderFlashbackPanel();
@@ -1463,12 +1530,71 @@ export class ComposerBar {
   }
 
   /**
+   * @param {boolean} open
+   * @returns {void}
+   */
+  setMobileToolsOpen(open) {
+    this.#mobileToolsOpen = Boolean(open);
+    if (this.#container !== null && this.#container.classList !== undefined) {
+      if (this.#mobileToolsOpen) {
+        this.#container.classList.add(ComposerBar.#Class.MobileToolsOpen);
+      } else {
+        this.#container.classList.remove(ComposerBar.#Class.MobileToolsOpen);
+      }
+    }
+    if (this.#toolsToggleButton !== undefined) {
+      this.#toolsToggleButton.setAttribute(
+        ComposerBar.#Attr.AriaExpanded,
+        this.#mobileToolsOpen ? ComposerBar.#Attr.True : ComposerBar.#Attr.False,
+      );
+    }
+  }
+
+  /**
+   * @returns {void}
+   */
+  #collapseMobileTools() {
+    if (!this.#mobileToolsOpen) {
+      return;
+    }
+    this.setMobileToolsOpen(false);
+    if (this.#onMobileToolsOpenChange !== null) {
+      this.#onMobileToolsOpenChange(false);
+    }
+  }
+
+  /**
+   * @param {HTMLElement | undefined} triggerButton
+   * @returns {void}
+   */
+  #focusTriggerOrTools(triggerButton) {
+    const isTriggerHidden =
+      triggerButton === undefined ||
+      triggerButton === null ||
+      triggerButton.offsetParent === null;
+    const focusTarget =
+      isTriggerHidden &&
+      this.#toolsToggleButton !== undefined &&
+      !this.#toolsToggleButton.disabled
+        ? this.#toolsToggleButton
+        : triggerButton;
+    if (
+      focusTarget !== undefined &&
+      focusTarget !== null &&
+      typeof focusTarget.focus === ComposerBar.#OptionValidation.FunctionType
+    ) {
+      focusTarget.focus();
+    }
+  }
+
+  /**
    * @returns {void}
    */
   resetContinueOptions() {
     if (this.#includeMeInput !== undefined) {
       this.#includeMeInput.checked = false;
     }
+    this.#updateControls();
   }
 
   /**
@@ -1478,6 +1604,7 @@ export class ComposerBar {
     if (this.#oocInput !== undefined) {
       this.#oocInput.value = ComposerBar.#Label.Empty;
     }
+    this.#updateControls();
   }
 
   /**
@@ -1599,6 +1726,7 @@ export class ComposerBar {
    * @returns {void}
    */
   #hidePreview() {
+    this.#previewVisible = false;
     if (this.#previewEl !== undefined) {
       this.#previewEl.replaceChildren();
       this.#previewEl.className = `${ComposerBar.#Class.Preview} ${ComposerBar.#Class.IsHidden}`;
@@ -1606,6 +1734,7 @@ export class ComposerBar {
     if (this.#previewButton !== undefined) {
       this.#previewButton.setAttribute(ComposerBar.#Attr.AriaExpanded, ComposerBar.#Attr.False);
     }
+    this.#updateControls();
   }
 
   /**
@@ -1687,6 +1816,7 @@ export class ComposerBar {
     ) {
       return;
     }
+    this.#collapseMobileTools();
     this.clearEventSuggestion();
     this.clearDiscussion();
     this.setAlert(null);
@@ -1957,6 +2087,45 @@ export class ComposerBar {
       return;
     }
     if (this.#replyOptions.length === ComposerBar.#Numbers.Zero) {
+      if (this.#replyOptionsLoading) {
+        const loadingHeader = this.#documentRef.createElement(ComposerBar.#Tag.Div);
+        loadingHeader.className = ComposerBar.#Class.ReplyOptionsHeader;
+
+        const loadingTitle = this.#documentRef.createElement(ComposerBar.#Tag.Span);
+        loadingTitle.className = ComposerBar.#Class.ReplyOptionsTitle;
+        loadingTitle.textContent = ComposerBar.#Label.ReplyOptionsHeading;
+
+        const loadingActions = this.#documentRef.createElement(ComposerBar.#Tag.Div);
+        loadingActions.className = ComposerBar.#Class.ReplyOptionsActions;
+
+        const loadingDismissBtn = this.#documentRef.createElement(ComposerBar.#Tag.Button);
+        loadingDismissBtn.id = ComposerBar.#Id.ReplyOptionsDismiss;
+        loadingDismissBtn.type = ComposerBar.#ControlType.Button;
+        loadingDismissBtn.className = ComposerBar.#Class.BtnGhostCompact;
+        loadingDismissBtn.textContent = ComposerBar.#Label.Dismiss;
+        loadingDismissBtn.disabled = this.#flashbackSubmitting;
+        loadingDismissBtn.addEventListener(ComposerBar.#Event.Click, () => {
+          if (this.#flashbackSubmitting) {
+            return;
+          }
+          this.clearReplySuggestions();
+          this.#focusTriggerOrTools(this.#suggestRepliesButton);
+        });
+
+        loadingActions.append(loadingDismissBtn);
+        loadingHeader.append(loadingTitle, loadingActions);
+
+        const loadingStatus = this.#documentRef.createElement(ComposerBar.#Tag.Div);
+        loadingStatus.className = ComposerBar.#Class.PreviewStatus;
+        loadingStatus.textContent = ComposerBar.#Label.SuggestRepliesBusy;
+
+        this.#replyOptionsEl.replaceChildren(loadingHeader, loadingStatus);
+        this.#replyOptionsEl.className = ComposerBar.#Class.ReplyOptionsTrayLoading;
+        if (this.#suggestRepliesButton !== undefined) {
+          this.#suggestRepliesButton.setAttribute(ComposerBar.#Attr.AriaExpanded, ComposerBar.#Attr.True);
+        }
+        return;
+      }
       this.#replyOptionsEl.replaceChildren();
       this.#replyOptionsEl.className = `${ComposerBar.#Class.ReplyOptionsTray} ${ComposerBar.#Class.IsHidden}`;
       if (this.#suggestRepliesButton !== undefined) {
@@ -2004,9 +2173,7 @@ export class ComposerBar {
         return;
       }
       this.clearReplySuggestions();
-      if (this.#suggestRepliesButton !== undefined && typeof this.#suggestRepliesButton.focus === 'function') {
-        this.#suggestRepliesButton.focus();
-      }
+      this.#focusTriggerOrTools(this.#suggestRepliesButton);
     });
 
     actionsEl.append(refreshBtn, dismissBtn);
@@ -2070,6 +2237,7 @@ export class ComposerBar {
     ) {
       return;
     }
+    this.#collapseMobileTools();
     this.clearPlayerSuggestions();
     this.setAlert(null);
     const normalizedExcludeId =
@@ -2153,6 +2321,45 @@ export class ComposerBar {
       return;
     }
     if (this.#eventSuggestion === null) {
+      if (this.#eventSuggestionLoading) {
+        const loadingHeader = this.#documentRef.createElement(ComposerBar.#Tag.Div);
+        loadingHeader.className = ComposerBar.#Class.ReplyOptionsHeader;
+
+        const loadingTitle = this.#documentRef.createElement(ComposerBar.#Tag.Span);
+        loadingTitle.className = ComposerBar.#Class.ReplyOptionsTitle;
+        loadingTitle.textContent = ComposerBar.#Label.EventSuggestionHeading;
+
+        const loadingActions = this.#documentRef.createElement(ComposerBar.#Tag.Div);
+        loadingActions.className = ComposerBar.#Class.ReplyOptionsActions;
+
+        const loadingDismissBtn = this.#documentRef.createElement(ComposerBar.#Tag.Button);
+        loadingDismissBtn.id = ComposerBar.#Id.EventDismissButton;
+        loadingDismissBtn.type = ComposerBar.#ControlType.Button;
+        loadingDismissBtn.className = ComposerBar.#Class.BtnGhostCompact;
+        loadingDismissBtn.textContent = ComposerBar.#Label.Dismiss;
+        loadingDismissBtn.disabled = this.#flashbackSubmitting;
+        loadingDismissBtn.addEventListener(ComposerBar.#Event.Click, () => {
+          if (this.#flashbackSubmitting) {
+            return;
+          }
+          this.clearEventSuggestion();
+          this.#focusTriggerOrTools(this.#suggestEventButton);
+        });
+
+        loadingActions.append(loadingDismissBtn);
+        loadingHeader.append(loadingTitle, loadingActions);
+
+        const loadingStatus = this.#documentRef.createElement(ComposerBar.#Tag.Div);
+        loadingStatus.className = ComposerBar.#Class.PreviewStatus;
+        loadingStatus.textContent = ComposerBar.#Label.SuggestEventBusy;
+
+        this.#eventSuggestionEl.replaceChildren(loadingHeader, loadingStatus);
+        this.#eventSuggestionEl.className = ComposerBar.#Class.ReplyOptionsTrayLoading;
+        if (this.#suggestEventButton !== undefined) {
+          this.#suggestEventButton.setAttribute(ComposerBar.#Attr.AriaExpanded, ComposerBar.#Attr.True);
+        }
+        return;
+      }
       this.#eventSuggestionEl.replaceChildren();
       this.#eventSuggestionEl.className = `${ComposerBar.#Class.ReplyOptionsTray} ${ComposerBar.#Class.IsHidden}`;
       if (this.#suggestEventButton !== undefined) {
@@ -2176,8 +2383,12 @@ export class ComposerBar {
     const anotherBtn = this.#documentRef.createElement(ComposerBar.#Tag.Button);
     anotherBtn.id = ComposerBar.#Id.EventAnotherButton;
     anotherBtn.type = ComposerBar.#ControlType.Button;
-    anotherBtn.className = ComposerBar.#Class.BtnGhostCompact;
-    anotherBtn.textContent = ComposerBar.#Label.Another;
+    anotherBtn.className = this.#eventSuggestionLoading
+      ? ComposerBar.#Class.BtnSecondaryCompactLoading
+      : ComposerBar.#Class.BtnGhostCompact;
+    anotherBtn.textContent = this.#eventSuggestionLoading
+      ? ComposerBar.#Label.SuggestEventBusy
+      : ComposerBar.#Label.Another;
     anotherBtn.disabled = inputDisabled || this.#eventSuggestionLoading || this.#onSuggestEvent === null;
     anotherBtn.addEventListener(ComposerBar.#Event.Click, () => {
       if (this.#flashbackSubmitting) {
@@ -2197,9 +2408,7 @@ export class ComposerBar {
         return;
       }
       this.clearEventSuggestion();
-      if (this.#suggestEventButton !== undefined && typeof this.#suggestEventButton.focus === 'function') {
-        this.#suggestEventButton.focus();
-      }
+      this.#focusTriggerOrTools(this.#suggestEventButton);
     });
 
     actionsEl.append(anotherBtn, dismissBtn);
@@ -2866,8 +3075,48 @@ export class ComposerBar {
       : ComposerBar.#Label.SuggestEvent;
     this.#suggestEventButton.setAttribute(
       ComposerBar.#Attr.AriaExpanded,
-      this.#eventSuggestion !== null ? ComposerBar.#Attr.True : ComposerBar.#Attr.False,
+      this.#eventSuggestion !== null || this.#eventSuggestionLoading
+        ? ComposerBar.#Attr.True
+        : ComposerBar.#Attr.False,
     );
+    if (this.#container !== null && this.#container.classList !== undefined) {
+      if (this.#mobileToolsOpen) {
+        this.#container.classList.add(ComposerBar.#Class.MobileToolsOpen);
+      } else {
+        this.#container.classList.remove(ComposerBar.#Class.MobileToolsOpen);
+      }
+    }
+    if (this.#toolsToggleButton !== undefined) {
+      const hasActiveToolState =
+        this.#campaignActive &&
+        (this.#oocExpanded ||
+          this.#oocInput.value.trim().length > ComposerBar.#Numbers.Zero ||
+          this.#includeMeInput.checked === true ||
+          this.#flashbackOpen ||
+          this.#replyOptionsLoading ||
+          this.#replyOptions.length > ComposerBar.#Numbers.Zero ||
+          this.#eventSuggestionLoading ||
+          this.#eventSuggestion !== null ||
+          this.#discussOpen ||
+          this.#previewVisible);
+      this.#toolsToggleButton.disabled = inputDisabled;
+      this.#toolsToggleButton.setAttribute(
+        ComposerBar.#Attr.AriaExpanded,
+        this.#mobileToolsOpen ? ComposerBar.#Attr.True : ComposerBar.#Attr.False,
+      );
+      this.#toolsToggleButton.className = hasActiveToolState
+        ? ComposerBar.#Class.ToolsButtonActive
+        : ComposerBar.#Class.ToolsButton;
+      this.#toolsToggleButton.setAttribute(
+        ComposerBar.#Attr.AriaLabel,
+        hasActiveToolState ? ComposerBar.#Label.ToolsActiveAria : ComposerBar.#Label.Tools,
+      );
+      if (this.#toolsBadgeEl !== undefined) {
+        this.#toolsBadgeEl.className = hasActiveToolState
+          ? ComposerBar.#Class.ToolsBadge
+          : ComposerBar.#Class.ToolsBadgeHidden;
+      }
+    }
     const discussUnavailable = inputDisabled || isNpcOnlyFlashback || this.#onDiscuss === null;
     if (this.#discussButton !== undefined) {
       this.#discussButton.disabled = discussUnavailable;

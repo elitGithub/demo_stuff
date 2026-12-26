@@ -8,6 +8,8 @@ export class SceneRibbon {
     WeekdayClose: ')',
     ShowSceneLabel: 'Show scene',
     EditSceneLabel: 'Edit scene',
+    DetailsLabel: 'Details',
+    HideLabel: 'Hide',
     FlashbackBadge: 'Flashback',
     FlashbackModeTold: 'told',
     FlashbackToldByPrefix: 'Told by ',
@@ -49,19 +51,24 @@ export class SceneRibbon {
   static #Class = Object.freeze({
     Root: 'scene-ribbon',
     RootFlashback: 'scene-ribbon scene-ribbon-flashback',
+    RootExpanded: 'is-mobile-expanded',
     RootHidden: 'scene-ribbon is-hidden',
     TopRow: 'scene-ribbon-top',
     Summary: 'scene-ribbon-summary',
+    Headline: 'scene-ribbon-headline',
     FlashbackBadge: 'scene-ribbon-flashback-badge',
     Location: 'scene-ribbon-location',
     Time: 'scene-ribbon-time',
     Conditions: 'scene-ribbon-conditions',
     ConditionChip: 'scene-ribbon-chip',
     Actions: 'scene-ribbon-actions',
+    SecondaryActions: 'scene-ribbon-secondary-actions',
     ShowSceneButton: 'btn btn-secondary btn-compact scene-ribbon-show-btn',
     EditButton: 'btn btn-secondary btn-compact scene-ribbon-edit-btn',
     EndFlashbackButton: 'btn btn-primary btn-compact scene-ribbon-end-flashback-btn',
     EndFlashbackButtonLoading: 'btn btn-primary btn-compact scene-ribbon-end-flashback-btn is-loading',
+    ToggleButton: 'btn btn-ghost btn-compact scene-ribbon-toggle-btn',
+    Details: 'scene-ribbon-details',
     PresenceRow: 'scene-ribbon-presence',
     Group: 'scene-ribbon-group',
     GroupRemote: 'scene-ribbon-group is-remote',
@@ -84,6 +91,8 @@ export class SceneRibbon {
     ShowSceneButton: 'scene-ribbon-show-scene-btn',
     EditButton: 'scene-ribbon-edit-btn',
     EndFlashbackButton: 'scene-ribbon-end-flashback-btn',
+    ToggleButton: 'scene-ribbon-toggle-btn',
+    Details: 'scene-ribbon-details',
   });
 
   static #Tag = Object.freeze({
@@ -94,9 +103,12 @@ export class SceneRibbon {
   });
 
   static #Attr = Object.freeze({
+    AriaControls: 'aria-controls',
+    AriaExpanded: 'aria-expanded',
     AriaLabel: 'aria-label',
     AriaHidden: 'aria-hidden',
     TrueValue: 'true',
+    FalseValue: 'false',
   });
 
   static #Type = Object.freeze({
@@ -104,14 +116,29 @@ export class SceneRibbon {
     Object: 'object',
     Function: 'function',
     String: 'string',
+    Symbol: 'symbol',
     Undefined: 'undefined',
   });
 
   static #Error = Object.freeze({
     OptionsObject: 'SceneRibbon options must be a plain object.',
+    UnknownOptionKeyPrefix: 'Unexpected option key for SceneRibbon: ',
+    SymbolOptionKeyPrefix: 'Unexpected symbol option key for SceneRibbon: ',
     ContainerRequired: 'SceneRibbon container element is required.',
     CallbackInvalid: 'SceneRibbon callbacks must be functions or null.',
   });
+
+  static #AllowedOptionKeys = Object.freeze([
+    'container',
+    'documentRef',
+    'avatarUrlBuilder',
+    'onShowScene',
+    'onEditScene',
+    'onEndFlashback',
+    'onOpenCharacterSheet',
+    'onOpenWalkOns',
+    'onMobileExpandedChange',
+  ]);
 
   static #Event = Object.freeze({
     Click: 'click',
@@ -140,20 +167,37 @@ export class SceneRibbon {
   #onEndFlashback;
   #onOpenCharacterSheet;
   #onOpenWalkOns;
+  #onMobileExpandedChange;
 
   #campaign = null;
   #characters = [];
   #encounterNpcs = [];
   #endingFlashback = false;
   #busy = false;
+  #mobileExpanded = false;
+  #activeCampaignId = null;
+  #lastRenderFingerprint = null;
+  #toggleButton = null;
 
   /**
-   * @param {{container: HTMLElement, documentRef?: Document | null, avatarUrlBuilder?: ((characterId: string, updatedAt: string | null) => string) | null, onShowScene?: ((triggerElement: HTMLElement) => void) | null, onEditScene?: (() => void) | null, onEndFlashback?: (() => void) | null, onOpenCharacterSheet?: ((characterId: string, triggerElement: HTMLElement) => void) | null, onOpenWalkOns?: (() => void) | null}} [options]
+   * @param {{container: HTMLElement, documentRef?: Document | null, avatarUrlBuilder?: ((characterId: string, updatedAt: string | null) => string) | null, onShowScene?: ((triggerElement: HTMLElement) => void) | null, onEditScene?: (() => void) | null, onEndFlashback?: (() => void) | null, onOpenCharacterSheet?: ((characterId: string, triggerElement: HTMLElement) => void) | null, onOpenWalkOns?: (() => void) | null, onMobileExpandedChange?: ((expanded: boolean) => void) | null}} [options]
    * @throws {TypeError}
    */
   constructor(options = {}) {
     if (options === null || typeof options !== SceneRibbon.#Type.Object || Array.isArray(options)) {
       throw new TypeError(SceneRibbon.#Error.OptionsObject);
+    }
+    const optionPrototype = Object.getPrototypeOf(options);
+    if (optionPrototype !== Object.prototype && optionPrototype !== null) {
+      throw new TypeError(SceneRibbon.#Error.OptionsObject);
+    }
+    for (const optionKey of Reflect.ownKeys(options)) {
+      if (typeof optionKey === SceneRibbon.#Type.Symbol) {
+        throw new TypeError(`${SceneRibbon.#Error.SymbolOptionKeyPrefix}${String(optionKey)}`);
+      }
+      if (!SceneRibbon.#AllowedOptionKeys.includes(optionKey)) {
+        throw new TypeError(`${SceneRibbon.#Error.UnknownOptionKeyPrefix}${optionKey}`);
+      }
     }
     const {
       container,
@@ -164,6 +208,7 @@ export class SceneRibbon {
       onEndFlashback = null,
       onOpenCharacterSheet = null,
       onOpenWalkOns = null,
+      onMobileExpandedChange = null,
     } = options;
     if (container === null || typeof container !== SceneRibbon.#Type.Object) {
       throw new TypeError(SceneRibbon.#Error.ContainerRequired);
@@ -175,6 +220,7 @@ export class SceneRibbon {
       onEndFlashback,
       onOpenCharacterSheet,
       onOpenWalkOns,
+      onMobileExpandedChange,
     ];
     for (const callback of optionalCallbacks) {
       if (callback !== null && typeof callback !== SceneRibbon.#Type.Function) {
@@ -189,6 +235,7 @@ export class SceneRibbon {
     this.#onEndFlashback = onEndFlashback;
     this.#onOpenCharacterSheet = onOpenCharacterSheet;
     this.#onOpenWalkOns = onOpenWalkOns;
+    this.#onMobileExpandedChange = onMobileExpandedChange;
   }
 
   /**
@@ -197,12 +244,91 @@ export class SceneRibbon {
    */
   setState(state = {}) {
     const safeState = state !== null && typeof state === SceneRibbon.#Type.Object ? state : {};
-    this.#campaign = safeState.campaign ?? null;
+    const nextCampaign = safeState.campaign ?? null;
+    const nextCampaignId =
+      nextCampaign !== null &&
+      typeof nextCampaign === SceneRibbon.#Type.Object &&
+      typeof nextCampaign.id === SceneRibbon.#Type.String
+        ? nextCampaign.id
+        : null;
+    if (nextCampaign === null || nextCampaignId !== this.#activeCampaignId) {
+      this.#activeCampaignId = nextCampaignId;
+      this.#mobileExpanded = false;
+    }
+    this.#campaign = nextCampaign;
     this.#characters = Array.isArray(safeState.characters) ? safeState.characters : [];
     this.#encounterNpcs = Array.isArray(safeState.encounterNpcs) ? safeState.encounterNpcs : [];
     this.#endingFlashback = safeState.endingFlashback === true;
     this.#busy = safeState.busy === true;
+
+    const fingerprint = JSON.stringify({
+      campaignId: nextCampaignId,
+      sceneState:
+        nextCampaign !== null &&
+        typeof nextCampaign === SceneRibbon.#Type.Object &&
+        nextCampaign.sceneState !== null &&
+        typeof nextCampaign.sceneState === SceneRibbon.#Type.Object
+          ? nextCampaign.sceneState
+          : null,
+      characters: this.#characters.map((character) => (
+        character !== null && typeof character === SceneRibbon.#Type.Object
+          ? {
+              id: character.id ?? null,
+              name: character.name ?? null,
+              archived: character.archived === true,
+              isPlayer: character.isPlayer === true,
+              avatarToken: character.avatarToken ?? null,
+              avatarInitials: character.avatarInitials ?? null,
+              hasAvatar: character.hasAvatar === true,
+              avatarUpdatedAt: character.avatarUpdatedAt ?? null,
+            }
+          : null
+      )),
+      encounterNpcs: this.#encounterNpcs.map((npc) => (
+        npc !== null && typeof npc === SceneRibbon.#Type.Object
+          ? {
+              handle: npc.handle ?? null,
+              name: npc.name ?? null,
+              presence:
+                npc.presence === SceneRibbon.#Presence.Active ||
+                (npc.presence === undefined && npc.active === true)
+                  ? SceneRibbon.#Presence.Active
+                  : (npc.presence === SceneRibbon.#Presence.Remote ? SceneRibbon.#Presence.Remote : null),
+            }
+          : null
+      )),
+      endingFlashback: this.#endingFlashback,
+      busy: this.#busy,
+    });
+    if (fingerprint === this.#lastRenderFingerprint) {
+      return;
+    }
+    this.#lastRenderFingerprint = fingerprint;
     this.render();
+  }
+
+  /**
+   * @param {boolean} expanded
+   * @returns {void}
+   */
+  setMobileExpanded(expanded) {
+    this.#mobileExpanded = Boolean(expanded);
+    if (this.#container !== null && this.#container.classList !== undefined) {
+      if (this.#mobileExpanded) {
+        this.#container.classList.add(SceneRibbon.#Class.RootExpanded);
+      } else {
+        this.#container.classList.remove(SceneRibbon.#Class.RootExpanded);
+      }
+    }
+    if (this.#toggleButton !== null) {
+      this.#toggleButton.setAttribute(
+        SceneRibbon.#Attr.AriaExpanded,
+        this.#mobileExpanded ? SceneRibbon.#Attr.TrueValue : SceneRibbon.#Attr.FalseValue,
+      );
+      this.#toggleButton.textContent = this.#mobileExpanded
+        ? SceneRibbon.#Copy.HideLabel
+        : SceneRibbon.#Copy.DetailsLabel;
+    }
   }
 
   /**
@@ -220,6 +346,7 @@ export class SceneRibbon {
       : null;
 
     if (scene === null) {
+      this.#toggleButton = null;
       this.#container.className = SceneRibbon.#Class.RootHidden;
       this.#container.replaceChildren();
       return;
@@ -229,9 +356,12 @@ export class SceneRibbon {
       ? scene.flashback
       : null;
 
-    this.#container.className = flashback !== null
+    const baseRootClass = flashback !== null
       ? SceneRibbon.#Class.RootFlashback
       : SceneRibbon.#Class.Root;
+    this.#container.className = this.#mobileExpanded
+      ? `${baseRootClass} ${SceneRibbon.#Class.RootExpanded}`
+      : baseRootClass;
 
     const topRow = this.#documentRef.createElement(SceneRibbon.#Tag.Div);
     topRow.className = SceneRibbon.#Class.TopRow;
@@ -239,11 +369,17 @@ export class SceneRibbon {
     const summary = this.#documentRef.createElement(SceneRibbon.#Tag.Div);
     summary.className = SceneRibbon.#Class.Summary;
 
+    const headline = this.#documentRef.createElement(SceneRibbon.#Tag.Div);
+    headline.className = SceneRibbon.#Class.Headline;
+
+    const conditions = this.#documentRef.createElement(SceneRibbon.#Tag.Div);
+    conditions.className = SceneRibbon.#Class.Conditions;
+
     if (flashback !== null) {
       const badgeEl = this.#documentRef.createElement(SceneRibbon.#Tag.Span);
       badgeEl.className = SceneRibbon.#Class.FlashbackBadge;
       badgeEl.textContent = SceneRibbon.#Copy.FlashbackBadge;
-      summary.append(badgeEl);
+      headline.append(badgeEl);
 
       const povName = typeof flashback.povName === SceneRibbon.#Type.String
         ? flashback.povName.trim()
@@ -259,7 +395,7 @@ export class SceneRibbon {
           ? `${SceneRibbon.#Copy.FlashbackPrivatePrefix}${povName}`
           : SceneRibbon.#Copy.FlashbackPrivateFallback;
       }
-      summary.append(modeChip);
+      conditions.append(modeChip);
     }
 
     const locationEl = this.#documentRef.createElement(SceneRibbon.#Tag.Span);
@@ -268,7 +404,7 @@ export class SceneRibbon {
     locationEl.textContent = rawLocation.length > SceneRibbon.#Numbers.Zero
       ? rawLocation
       : SceneRibbon.#Copy.UnspecifiedLocation;
-    summary.append(locationEl);
+    headline.append(locationEl);
 
     const timeEl = this.#documentRef.createElement(SceneRibbon.#Tag.Span);
     timeEl.className = SceneRibbon.#Class.Time;
@@ -292,10 +428,7 @@ export class SceneRibbon {
         ? `${SceneRibbon.#Copy.DayPrefix}${dayNumber}${SceneRibbon.#Copy.DotSeparator}${timeLabel}${weekdayText}`
         : `${SceneRibbon.#Copy.DayPrefix}${dayNumber}${weekdayText}`;
     }
-    summary.append(timeEl);
-
-    const conditions = this.#documentRef.createElement(SceneRibbon.#Tag.Div);
-    conditions.className = SceneRibbon.#Class.Conditions;
+    headline.append(timeEl);
 
     const conditionLabels = [
       SceneRibbon.#SceneTypeLabels[scene.sceneType] ?? SceneRibbon.#SceneTypeLabels.public,
@@ -311,10 +444,13 @@ export class SceneRibbon {
       chip.textContent = labelText;
       conditions.append(chip);
     }
-    summary.append(conditions);
+    summary.append(headline, conditions);
 
     const actionsRow = this.#documentRef.createElement(SceneRibbon.#Tag.Div);
     actionsRow.className = SceneRibbon.#Class.Actions;
+
+    const secondaryActions = this.#documentRef.createElement(SceneRibbon.#Tag.Div);
+    secondaryActions.className = SceneRibbon.#Class.SecondaryActions;
 
     if (this.#onShowScene !== null) {
       const showSceneBtn = this.#documentRef.createElement(SceneRibbon.#Tag.Button);
@@ -328,7 +464,7 @@ export class SceneRibbon {
           this.#onShowScene(showSceneBtn);
         }
       });
-      actionsRow.append(showSceneBtn);
+      secondaryActions.append(showSceneBtn);
     }
 
     const editBtn = this.#documentRef.createElement(SceneRibbon.#Tag.Button);
@@ -342,7 +478,8 @@ export class SceneRibbon {
         this.#onEditScene();
       }
     });
-    actionsRow.append(editBtn);
+    secondaryActions.append(editBtn);
+    actionsRow.append(secondaryActions);
 
     if (flashback !== null) {
       const endBtn = this.#documentRef.createElement(SceneRibbon.#Tag.Button);
@@ -363,6 +500,27 @@ export class SceneRibbon {
       });
       actionsRow.append(endBtn);
     }
+
+    const toggleBtn = this.#documentRef.createElement(SceneRibbon.#Tag.Button);
+    toggleBtn.id = SceneRibbon.#Id.ToggleButton;
+    toggleBtn.type = SceneRibbon.#Type.Button;
+    toggleBtn.className = SceneRibbon.#Class.ToggleButton;
+    toggleBtn.setAttribute(SceneRibbon.#Attr.AriaControls, SceneRibbon.#Id.Details);
+    toggleBtn.setAttribute(
+      SceneRibbon.#Attr.AriaExpanded,
+      this.#mobileExpanded ? SceneRibbon.#Attr.TrueValue : SceneRibbon.#Attr.FalseValue,
+    );
+    toggleBtn.textContent = this.#mobileExpanded
+      ? SceneRibbon.#Copy.HideLabel
+      : SceneRibbon.#Copy.DetailsLabel;
+    toggleBtn.addEventListener(SceneRibbon.#Event.Click, () => {
+      this.setMobileExpanded(!this.#mobileExpanded);
+      if (this.#onMobileExpandedChange !== null) {
+        this.#onMobileExpandedChange(this.#mobileExpanded);
+      }
+    });
+    this.#toggleButton = toggleBtn;
+    actionsRow.append(toggleBtn);
 
     topRow.append(summary, actionsRow);
 
@@ -465,7 +623,12 @@ export class SceneRibbon {
       presenceRow.append(remoteGroup);
     }
 
-    this.#container.replaceChildren(topRow, presenceRow);
+    const detailsEl = this.#documentRef.createElement(SceneRibbon.#Tag.Div);
+    detailsEl.id = SceneRibbon.#Id.Details;
+    detailsEl.className = SceneRibbon.#Class.Details;
+    detailsEl.append(presenceRow);
+
+    this.#container.replaceChildren(topRow, detailsEl);
   }
 
   /**

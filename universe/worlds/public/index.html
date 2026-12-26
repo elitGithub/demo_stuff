@@ -17,17 +17,25 @@
         <label class="sr-only" for="campaign-select">Campaign</label>
         <img id="campaign-icon-badge" class="campaign-icon-badge" src="/favicon.svg" alt="" width="24" height="24" aria-hidden="true">
         <select id="campaign-select" class="field-control campaign-select" aria-label="Active campaign"></select>
-        <button id="load-more-campaigns-btn" type="button" class="btn btn-secondary btn-compact is-hidden">Load more</button>
-        <button id="new-campaign-btn" type="button" class="btn btn-secondary btn-compact">New</button>
-        <button id="campaign-builder-btn" type="button" class="btn btn-secondary btn-compact" aria-pressed="false">Builder</button>
-        <button id="library-view-btn" type="button" class="btn btn-secondary btn-compact" aria-pressed="false">Library</button>
-        <button id="edit-campaign-btn" type="button" class="btn btn-secondary btn-compact" disabled>Edit</button>
       </div>
-      <div class="top-bar-group top-bar-status">
-        <button id="theme-toggle-btn" type="button" class="btn btn-secondary btn-compact" aria-label="Switch color theme">Light</button>
-        <span id="spend-badge" class="status-pill" title="Today UTC spend">$0.00</span>
-        <span id="sync-badge" class="status-pill">Local only</span>
-        <button id="sync-save-btn" type="button" class="btn btn-secondary btn-compact">Save to Cloud</button>
+      <div id="top-bar-menu" class="top-bar-menu">
+        <div class="top-bar-group top-bar-campaign-actions">
+          <button id="load-more-campaigns-btn" type="button" class="btn btn-secondary btn-compact is-hidden">Load more</button>
+          <button id="new-campaign-btn" type="button" class="btn btn-secondary btn-compact">New</button>
+          <button id="campaign-builder-btn" type="button" class="btn btn-secondary btn-compact" aria-pressed="false">Builder</button>
+          <button id="library-view-btn" type="button" class="btn btn-secondary btn-compact" aria-pressed="false">Library</button>
+          <button id="edit-campaign-btn" type="button" class="btn btn-secondary btn-compact" disabled>Edit</button>
+        </div>
+        <div class="top-bar-group top-bar-status-actions">
+          <button id="theme-toggle-btn" type="button" class="btn btn-secondary btn-compact" aria-label="Switch color theme">Light</button>
+          <span id="spend-badge" class="status-pill" title="Today UTC spend">$0.00</span>
+          <span id="sync-badge" class="status-pill">Local only</span>
+          <button id="sync-save-btn" type="button" class="btn btn-secondary btn-compact">Save to Cloud</button>
+        </div>
+      </div>
+      <div class="top-bar-group top-bar-primary-actions">
+        <button id="top-bar-menu-btn" type="button" class="btn btn-secondary btn-compact top-bar-menu-btn" aria-controls="top-bar-menu" aria-expanded="false">Menu</button>
+        <button id="top-bar-back-btn" type="button" class="btn btn-primary btn-compact top-bar-back-btn is-hidden">Back to Play</button>
         <button id="inspector-toggle-btn" type="button" class="btn btn-primary btn-compact" aria-controls="inspector-drawer" aria-expanded="false">
           <span>Inspector</span>
           <span id="findings-badge" class="count-badge is-hidden">0</span>

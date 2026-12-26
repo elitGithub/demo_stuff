@@ -307,13 +307,56 @@ const FakeDomConstants = Object.freeze({
   AttrSrc: 'src',
   RelIcon: 'icon',
   SvgMime: 'image/svg+xml',
-  BadgeTag: 'img',
   BadgeId: 'campaign-icon-badge',
   Zero: 0,
   NumberType: 'number',
   StringType: 'string',
   ScrollBehaviorAuto: 'auto',
   ScrollBehaviorSmooth: 'smooth',
+  ShellTagDiv: 'div',
+  ShellTagHeader: 'header',
+  ShellTagMain: 'main',
+  ShellAppId: 'app',
+  ShellTopBarId: 'top-bar',
+  ShellTopBarClass: 'top-bar',
+  ShellTopBarMenuId: 'top-bar-menu',
+  ShellTopBarMenuClass: 'top-bar-menu',
+  ShellWorkspaceGridClass: 'workspace-grid',
+  ShellTopBarElements: Object.freeze([
+    Object.freeze(['img', 'campaign-icon-badge']),
+    Object.freeze(['select', 'campaign-select']),
+    Object.freeze(['button', 'top-bar-menu-btn']),
+    Object.freeze(['button', 'top-bar-back-btn']),
+    Object.freeze(['button', 'inspector-toggle-btn']),
+    Object.freeze(['span', 'findings-badge']),
+  ]),
+  ShellTopBarMenuElements: Object.freeze([
+    Object.freeze(['button', 'load-more-campaigns-btn']),
+    Object.freeze(['button', 'new-campaign-btn']),
+    Object.freeze(['button', 'campaign-builder-btn']),
+    Object.freeze(['button', 'library-view-btn']),
+    Object.freeze(['button', 'edit-campaign-btn']),
+    Object.freeze(['button', 'theme-toggle-btn']),
+    Object.freeze(['span', 'spend-badge']),
+    Object.freeze(['span', 'sync-badge']),
+    Object.freeze(['button', 'sync-save-btn']),
+  ]),
+  ShellMainElements: Object.freeze([
+    Object.freeze(['section', 'scene-ribbon']),
+    Object.freeze(['div', 'spend-warning-banner']),
+    Object.freeze(['div', 'global-status-banner']),
+    Object.freeze(['div', 'approval-banner']),
+    Object.freeze(['span', 'approval-banner-text']),
+    Object.freeze(['button', 'approval-banner-review']),
+    Object.freeze(['section', 'chat-view']),
+    Object.freeze(['button', 'chat-scroll-bottom-btn']),
+    Object.freeze(['section', 'composer-bar']),
+    Object.freeze(['div', 'drawer-backdrop']),
+    Object.freeze(['aside', 'inspector-drawer']),
+    Object.freeze(['section', 'builder-view']),
+    Object.freeze(['section', 'library-view']),
+    Object.freeze(['div', 'modal-root']),
+  ]),
 });
 
 /**
@@ -921,14 +964,18 @@ function createFakeDomEnvironment() {
      */
     async dispatchKeydown(keyName) {
       const handlers = [...(docListeners.get('keydown') ?? [])];
+      const eventObject = {
+        key: keyName,
+        defaultPrevented: false,
+        /**
+         * @returns {void}
+         */
+        preventDefault() {
+          eventObject.defaultPrevented = true;
+        },
+      };
       for (const handler of handlers) {
-        await handler({
-          key: keyName,
-          /**
-           * @returns {void}
-           */
-          preventDefault() {},
-        });
+        await handler(eventObject);
       }
     },
     /**
@@ -971,43 +1018,35 @@ function createFakeDomEnvironment() {
    * @returns {FakeElement}
    */
   function createRootShell() {
-    const root = new FakeElement('div');
-    root.id = 'app';
-    const workspaceGrid = new FakeElement('main');
-    workspaceGrid.className = 'workspace-grid';
-    root.append(workspaceGrid);
-    const ids = [
-      [FakeDomConstants.BadgeTag, FakeDomConstants.BadgeId],
-      ['select', 'campaign-select'],
-      ['button', 'load-more-campaigns-btn'],
-      ['button', 'new-campaign-btn'],
-      ['button', 'campaign-builder-btn'],
-      ['button', 'edit-campaign-btn'],
-      ['button', 'theme-toggle-btn'],
-      ['section', 'scene-ribbon'],
-      ['span', 'spend-badge'],
-      ['span', 'sync-badge'],
-      ['button', 'sync-save-btn'],
-      ['button', 'inspector-toggle-btn'],
-      ['span', 'findings-badge'],
-      ['div', 'spend-warning-banner'],
-      ['div', 'global-status-banner'],
-      ['div', 'approval-banner'],
-      ['span', 'approval-banner-text'],
-      ['button', 'approval-banner-review'],
-      ['section', 'chat-view'],
-      ['button', 'chat-scroll-bottom-btn'],
-      ['section', 'composer-bar'],
-      ['div', 'drawer-backdrop'],
-      ['aside', 'inspector-drawer'],
-      ['div', 'modal-root'],
-    ];
-    for (const [tag, elementId] of ids) {
+    const root = new FakeElement(FakeDomConstants.ShellTagDiv);
+    root.id = FakeDomConstants.ShellAppId;
+    const topBar = new FakeElement(FakeDomConstants.ShellTagHeader);
+    topBar.id = FakeDomConstants.ShellTopBarId;
+    topBar.className = FakeDomConstants.ShellTopBarClass;
+    const topBarMenu = new FakeElement(FakeDomConstants.ShellTagDiv);
+    topBarMenu.id = FakeDomConstants.ShellTopBarMenuId;
+    topBarMenu.className = FakeDomConstants.ShellTopBarMenuClass;
+    for (const [tag, elementId] of FakeDomConstants.ShellTopBarElements) {
       const node = new FakeElement(tag);
       node.id = elementId;
       if (elementId === FakeDomConstants.BadgeId) {
         node.setAttribute(FakeDomConstants.AttrSrc, CampaignIcon.DefaultFaviconHref);
       }
+      topBar.append(node);
+    }
+    for (const [tag, elementId] of FakeDomConstants.ShellTopBarMenuElements) {
+      const node = new FakeElement(tag);
+      node.id = elementId;
+      topBarMenu.append(node);
+    }
+    topBar.append(topBarMenu);
+    root.append(topBar);
+    const workspaceGrid = new FakeElement(FakeDomConstants.ShellTagMain);
+    workspaceGrid.className = FakeDomConstants.ShellWorkspaceGridClass;
+    root.append(workspaceGrid);
+    for (const [tag, elementId] of FakeDomConstants.ShellMainElements) {
+      const node = new FakeElement(tag);
+      node.id = elementId;
       root.append(node);
     }
     bodyElement.append(root);
@@ -1836,6 +1875,13 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
       '.builder-summary-jump-btn',
       '.builder-mode-bar',
       '.scene-ribbon',
+      '.scene-ribbon-toggle-btn',
+      '.scene-ribbon-details',
+      '.top-bar-menu-btn',
+      '.top-bar-back-btn',
+      '.top-bar-menu',
+      '.composer-tools-btn',
+      '.composer-tools-badge',
       '.chat-stage',
       '.chat-stream',
       '.chat-scroll-bottom-btn',
@@ -1892,6 +1938,16 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
     assert.ok(stylesCss.includes('min(85%, 72ch)'));
     assert.ok(stylesCss.includes('min(100%, 72ch)'));
     assert.equal(stylesCss.includes('.workspace-grid.is-sidebar-collapsed .story-pane'), false);
+    assert.ok(stylesCss.includes('.scene-ribbon.is-mobile-expanded .scene-ribbon-actions'));
+    assert.ok(stylesCss.includes('.top-bar.is-mobile-menu-open .top-bar-menu'));
+    assert.ok(stylesCss.includes('.scene-ribbon.is-mobile-expanded .scene-ribbon-secondary-actions'));
+    assert.ok(stylesCss.includes('.field-control.campaign-select'));
+    assert.ok(stylesCss.includes('.scene-ribbon:not(.is-mobile-expanded) .scene-ribbon-flashback-badge'));
+    const desktopMediaIndex = stylesCss.indexOf('@media (min-width: 640px)');
+    assert.ok(desktopMediaIndex >= 0);
+    const desktopMediaSlice = stylesCss.slice(desktopMediaIndex);
+    assert.ok(desktopMediaSlice.includes('justify-content: flex-end;'));
+    assert.ok(desktopMediaSlice.includes('margin-right: auto;'));
   });
 });
 
@@ -29811,7 +29867,9 @@ describe('RP #18 Task 5 UI (9 slots, bookPassInterval, Go on..., Suggest a reply
     assert.equal(suggestBtn.textContent, suite.Labels.SuggestReply);
 
     await suggestBtn.dispatchEvent(suite.Event.Click);
-    await waitForUiSyncCondition(() => !trayEl.classList.contains(suite.ClassHidden));
+    await waitForUiSyncCondition(
+      () => !trayEl.classList.contains(suite.ClassHidden) && trayEl.querySelectorAll(suite.Selector.ReplyOptionCard).length === suite.Three,
+    );
     assert.equal(trayEl.querySelectorAll(suite.Selector.ReplyOptionCard).length, suite.Three);
 
     replyMode = suite.Two;
@@ -52763,5 +52821,616 @@ describe('Play screen centered chat-stream and jump-to-bottom scroll contract', 
     assert.equal(container.getListenerCount(suite.Event.Scroll), suite.Zero);
     assert.equal(container.getListenerCount(suite.Event.ScrollEnd), suite.Zero);
     assert.equal(scrollBottomButton.getListenerCount(suite.Event.Click), suite.Zero);
+  });
+});
+
+const MobileChromeSuite = Object.freeze({
+  Zero: 0,
+  One: 1,
+  ScrollPosition: 42,
+  Selector: Object.freeze({
+    TopBar: '#top-bar',
+    TopBarMenuBtn: '#top-bar-menu-btn',
+    TopBarBackBtn: '#top-bar-back-btn',
+    LibraryViewBtn: '#library-view-btn',
+    BuilderViewBtn: '#campaign-builder-btn',
+    InspectorToggleBtn: '#inspector-toggle-btn',
+    SceneRibbon: '#scene-ribbon',
+    SceneRibbonToggle: '#scene-ribbon-toggle-btn',
+    SceneRibbonEdit: '#scene-ribbon-edit-btn',
+    SceneRibbonDetails: '#scene-ribbon-details',
+    SceneRibbonActions: '.scene-ribbon-actions',
+    SceneRibbonSecondaryActions: '.scene-ribbon-secondary-actions',
+    SceneRibbonEndFlashback: '#scene-ribbon-end-flashback-btn',
+    ComposerBar: '#composer-bar',
+    ComposerToolsBtn: '#composer-tools-btn',
+    ComposerToolsBadge: '#composer-tools-badge',
+    ComposerOocInput: '#composer-ooc-input',
+    ComposerIncludeMe: '#composer-include-me',
+    ComposerPreviewToggle: '#composer-preview-toggle',
+    ComposerFlashbackToggle: '#composer-flashback-toggle',
+    ComposerSuggestReplies: '#composer-suggest-replies-btn',
+    ComposerReplyOptions: '#composer-reply-options',
+    ComposerReplyDismiss: '#composer-reply-options-dismiss',
+    ComposerSuggestEvent: '#composer-suggest-event-btn',
+    ComposerEventSuggestion: '#composer-event-suggestion',
+    ComposerEventAnother: '#composer-event-another-btn',
+    ComposerEventDismiss: '#composer-event-dismiss-btn',
+    ComposerDiscussBtn: '#composer-discuss-btn',
+    ComposerTextInput: '#composer-text-input',
+    ChatView: '#chat-view',
+    ScrollBottomBtn: '#chat-scroll-bottom-btn',
+    ModalRoot: '#modal-root',
+    InspectorDrawer: '#inspector-drawer',
+    SceneImageThumb: '.scene-image-media-btn',
+    LightboxCloseBtn: '.scene-image-lightbox-close',
+  }),
+  ClassName: Object.freeze({
+    IsHidden: 'is-hidden',
+    IsActive: 'is-active',
+    IsLoading: 'is-loading',
+    IsMobileMenuOpen: 'is-mobile-menu-open',
+    IsSecondaryView: 'is-secondary-view',
+    IsMobileExpanded: 'is-mobile-expanded',
+    IsMobileToolsOpen: 'is-mobile-tools-open',
+  }),
+  Attr: Object.freeze({
+    AriaExpanded: 'aria-expanded',
+    AriaLabel: 'aria-label',
+    True: 'true',
+    False: 'false',
+  }),
+  Event: Object.freeze({
+    Click: 'click',
+    Change: 'change',
+    Input: 'input',
+    Keydown: 'keydown',
+    Resize: 'resize',
+  }),
+  Key: Object.freeze({
+    Escape: 'Escape',
+  }),
+  Label: Object.freeze({
+    Details: 'Details',
+    Hide: 'Hide',
+    OocToggle: 'OOC Nudge',
+    Tools: 'Tools',
+    ToolsActiveAria: 'Tools (active options)',
+    Drafting: 'Drafting...',
+    Thinking: 'Thinking...',
+    Another: 'Another',
+    Send: 'Send',
+    NpcPrefix: 'NPC: ',
+    Empty: '',
+  }),
+  Fixture: Object.freeze({
+    CampaignOneId: 'camp-mobile-1',
+    CampaignTwoId: 'camp-mobile-2',
+    LocationOne: 'Lantern Courtyard',
+    LocationTwo: 'Old Docks',
+    TimeLabel: 'Evening',
+    SceneTypePublic: 'public',
+    FlashbackModeTold: 'told',
+    FlashbackEra: 'Ten Years Ago',
+    CharId: 'char-hero',
+    CharName: 'Sera',
+    NpcHandle: 'dock-watch',
+    NpcName: 'Dock Watch',
+    OocText: 'Keep the tension quiet.',
+    DraftText: 'I listen at the door.',
+    PreviewSpeaker: 'Sera',
+    PreviewText: 'I listen at the door.',
+    EventThreadOneId: 'thread-1',
+    EventThreadOneTitle: 'Missing cargo',
+    EventTextOne: 'A watch lantern swings near the quay.',
+    EventThreadTwoId: 'thread-2',
+    EventThreadTwoTitle: 'Harbor bell',
+    EventTextTwo: 'The harbor bell tolls twice in the fog.',
+    SymbolName: 'unexpectedOption',
+    InvalidCallback: 'not-a-function',
+    UnknownValue: 'unexpected',
+    ModalTag: 'div',
+    ViewportHeight: 400,
+    ContentHeight: 1600,
+    NonOverflowHeight: 300,
+    ScrolledUpTop: 500,
+    MobileWidth: 360,
+    DesktopWidth: 720,
+    TurnPathSuffix: '/turns',
+    MethodGet: 'GET',
+    MethodPost: 'POST',
+    StatusOk: 200,
+    OpeningImageId: 'img-mobile-lightbox-1',
+    OpeningImageMime: 'image/webp',
+    OpeningImagePrompt: 'Moonlight on the harbor stones.',
+  }),
+});
+
+describe('Mobile chrome collapse, trays, and top-bar menu', () => {
+  it('validates SceneRibbon options strictly, toggles mobile details, resets on campaign switch, and skips no-op renders', async () => {
+    const suite = MobileChromeSuite;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const container = shell.querySelector(suite.Selector.SceneRibbon);
+
+    assert.throws(
+      () => new SceneRibbon({ container, documentRef, extraOption: suite.Fixture.UnknownValue }),
+      TypeError,
+    );
+    const symbolKey = Symbol(suite.Fixture.SymbolName);
+    assert.throws(
+      () => new SceneRibbon({ container, documentRef, [symbolKey]: true }),
+      TypeError,
+    );
+    assert.throws(
+      () => new SceneRibbon(new Date()),
+      TypeError,
+    );
+    assert.throws(
+      () => new SceneRibbon({ container, documentRef, onMobileExpandedChange: suite.Fixture.InvalidCallback }),
+      TypeError,
+    );
+
+    const expandedEvents = [];
+    const ribbon = new SceneRibbon({
+      container,
+      documentRef,
+      onShowScene: () => {},
+      onEditScene: () => {},
+      onEndFlashback: () => {},
+      onMobileExpandedChange: (expanded) => {
+        expandedEvents.push(expanded);
+      },
+    });
+
+    const baseCampaign = {
+      id: suite.Fixture.CampaignOneId,
+      sceneState: {
+        location: suite.Fixture.LocationOne,
+        day: suite.One,
+        timeLabel: suite.Fixture.TimeLabel,
+        sceneType: suite.Fixture.SceneTypePublic,
+        presentIds: [suite.Fixture.CharId],
+        remoteIds: [],
+        flashback: {
+          mode: suite.Fixture.FlashbackModeTold,
+          povName: suite.Fixture.CharName,
+          eraLabel: suite.Fixture.FlashbackEra,
+        },
+      },
+    };
+    const castList = [{ id: suite.Fixture.CharId, name: suite.Fixture.CharName, isPlayer: true }];
+    ribbon.setState({ campaign: baseCampaign, characters: castList, encounterNpcs: [] });
+
+    const actionsEl = container.querySelector(suite.Selector.SceneRibbonActions);
+    const secondaryEl = container.querySelector(suite.Selector.SceneRibbonSecondaryActions);
+    const endFlashbackBtn = container.querySelector(suite.Selector.SceneRibbonEndFlashback);
+    const toggleBtn = container.querySelector(suite.Selector.SceneRibbonToggle);
+    const detailsEl = container.querySelector(suite.Selector.SceneRibbonDetails);
+    assert.notEqual(actionsEl, null);
+    assert.notEqual(secondaryEl, null);
+    assert.notEqual(endFlashbackBtn, null);
+    assert.notEqual(toggleBtn, null);
+    assert.notEqual(detailsEl, null);
+    assert.equal(secondaryEl.contains(endFlashbackBtn), false);
+    assert.deepEqual(actionsEl.children, [secondaryEl, endFlashbackBtn, toggleBtn]);
+    assert.equal(toggleBtn.textContent, suite.Label.Details);
+    assert.equal(toggleBtn.getAttribute(suite.Attr.AriaExpanded), suite.Attr.False);
+
+    await toggleBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(container.classList.contains(suite.ClassName.IsMobileExpanded), true);
+    assert.equal(toggleBtn.textContent, suite.Label.Hide);
+    assert.equal(toggleBtn.getAttribute(suite.Attr.AriaExpanded), suite.Attr.True);
+    assert.deepEqual(expandedEvents, [true]);
+
+    detailsEl.scrollTop = suite.ScrollPosition;
+    ribbon.setState({ campaign: baseCampaign, characters: castList, encounterNpcs: [] });
+    assert.equal(container.querySelector(suite.Selector.SceneRibbonDetails), detailsEl);
+    assert.equal(detailsEl.scrollTop, suite.ScrollPosition);
+
+    ribbon.setState({
+      campaign: {
+        ...baseCampaign,
+        id: suite.Fixture.CampaignTwoId,
+        sceneState: { ...baseCampaign.sceneState, location: suite.Fixture.LocationTwo },
+      },
+      characters: castList,
+      encounterNpcs: [],
+    });
+    assert.equal(container.classList.contains(suite.ClassName.IsMobileExpanded), false);
+    assert.equal(container.querySelector(suite.Selector.SceneRibbonToggle).getAttribute(suite.Attr.AriaExpanded), suite.Attr.False);
+
+    const npcCampaign = {
+      sceneState: {
+        location: suite.Fixture.LocationTwo,
+        day: suite.One,
+        timeLabel: suite.Fixture.TimeLabel,
+        sceneType: suite.Fixture.SceneTypePublic,
+        presentIds: [],
+        remoteIds: [],
+      },
+    };
+    ribbon.setState({
+      campaign: npcCampaign,
+      characters: [],
+      encounterNpcs: [{ handle: suite.Fixture.NpcHandle, name: suite.Fixture.NpcName, presence: null, active: true }],
+    });
+    assert.equal(container.textContent.includes(`${suite.Label.NpcPrefix}${suite.Fixture.NpcName}`), false);
+    await container.querySelector(suite.Selector.SceneRibbonToggle).dispatchEvent(suite.Event.Click);
+    assert.equal(container.classList.contains(suite.ClassName.IsMobileExpanded), true);
+
+    ribbon.setState({
+      campaign: npcCampaign,
+      characters: [],
+      encounterNpcs: [{ handle: suite.Fixture.NpcHandle, name: suite.Fixture.NpcName, presence: undefined, active: true }],
+    });
+    assert.equal(container.textContent.includes(`${suite.Label.NpcPrefix}${suite.Fixture.NpcName}`), true);
+
+    ribbon.setState({ campaign: null, characters: [], encounterNpcs: [] });
+    ribbon.setState({ campaign: npcCampaign, characters: [], encounterNpcs: [] });
+    assert.equal(container.classList.contains(suite.ClassName.IsMobileExpanded), false);
+  });
+
+  it('toggles ComposerBar mobile tools, syncs active badge, auto-collapses on tool pick, and shows immediate loading trays', async () => {
+    const suite = MobileChromeSuite;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const container = shell.querySelector(suite.Selector.ComposerBar);
+
+    assert.throws(
+      () =>
+        new ComposerBar({
+          container,
+          documentRef,
+          onSend: () => {},
+          onStop: () => {},
+          onMobileToolsOpenChange: suite.Fixture.InvalidCallback,
+        }),
+      TypeError,
+    );
+
+    const toolsEvents = [];
+    let resolveReplies = null;
+    let resolveEvent = null;
+    const composer = new ComposerBar({
+      container,
+      documentRef,
+      onSend: () => {},
+      onStop: () => {},
+      onPreview: async () => ({
+        beats: [{ kind: ComposerBar.BeatKind.Player, speakerName: suite.Fixture.PreviewSpeaker, text: suite.Fixture.PreviewText }],
+      }),
+      onSuggestReplies: () => new Promise((resolve) => {
+        resolveReplies = resolve;
+      }),
+      onSuggestEvent: () => new Promise((resolve) => {
+        resolveEvent = resolve;
+      }),
+      onDiscuss: async () => ({ say: suite.Fixture.PreviewText, draft: null }),
+      onStartFlashback: async () => true,
+      onMobileToolsOpenChange: (open) => {
+        toolsEvents.push(open);
+      },
+    });
+    composer.setCampaignActive(true);
+
+    const toolsBtn = container.querySelector(suite.Selector.ComposerToolsBtn);
+    const toolsBadge = container.querySelector(suite.Selector.ComposerToolsBadge);
+    assert.notEqual(toolsBtn, null);
+    assert.notEqual(toolsBadge, null);
+    assert.equal(toolsBtn.textContent, suite.Label.Tools);
+    assert.equal(toolsBadge.textContent, suite.Label.Empty);
+    assert.equal(toolsBadge.classList.contains(suite.ClassName.IsHidden), true);
+
+    await toolsBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(container.classList.contains(suite.ClassName.IsMobileToolsOpen), true);
+    assert.equal(toolsBtn.getAttribute(suite.Attr.AriaExpanded), suite.Attr.True);
+    assert.deepEqual(toolsEvents, [true]);
+
+    const oocBtn = findButton(container, suite.Label.OocToggle);
+    await oocBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(container.classList.contains(suite.ClassName.IsMobileToolsOpen), false);
+    assert.deepEqual(toolsEvents, [true, false]);
+    assert.equal(toolsBadge.classList.contains(suite.ClassName.IsHidden), false);
+    assert.equal(toolsBtn.classList.contains(suite.ClassName.IsActive), true);
+    assert.equal(toolsBtn.getAttribute(suite.Attr.AriaLabel), suite.Label.ToolsActiveAria);
+
+    await oocBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(toolsBadge.classList.contains(suite.ClassName.IsHidden), true);
+
+    const oocInput = container.querySelector(suite.Selector.ComposerOocInput);
+    oocInput.value = suite.Fixture.OocText;
+    await oocInput.dispatchEvent(suite.Event.Input);
+    assert.equal(toolsBadge.classList.contains(suite.ClassName.IsHidden), false);
+    composer.clearOocNudge();
+    assert.equal(toolsBadge.classList.contains(suite.ClassName.IsHidden), true);
+
+    const includeMeInput = container.querySelector(suite.Selector.ComposerIncludeMe);
+    includeMeInput.checked = true;
+    await includeMeInput.dispatchEvent(suite.Event.Change);
+    assert.equal(toolsBadge.classList.contains(suite.ClassName.IsHidden), false);
+    composer.resetContinueOptions();
+    assert.equal(toolsBadge.classList.contains(suite.ClassName.IsHidden), true);
+
+    const textInput = container.querySelector(suite.Selector.ComposerTextInput);
+    textInput.value = suite.Fixture.DraftText;
+    await container.querySelector(suite.Selector.ComposerPreviewToggle).dispatchEvent(suite.Event.Click);
+    assert.equal(toolsBadge.classList.contains(suite.ClassName.IsHidden), false);
+    composer.clearPreview();
+    assert.equal(toolsBadge.classList.contains(suite.ClassName.IsHidden), true);
+
+    await toolsBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(container.classList.contains(suite.ClassName.IsMobileToolsOpen), true);
+    await container.querySelector(suite.Selector.ComposerSuggestReplies).dispatchEvent(suite.Event.Click);
+    assert.equal(container.classList.contains(suite.ClassName.IsMobileToolsOpen), false);
+    const replyTray = container.querySelector(suite.Selector.ComposerReplyOptions);
+    assert.equal(replyTray.classList.contains(suite.ClassName.IsHidden), false);
+    assert.equal(replyTray.classList.contains(suite.ClassName.IsLoading), true);
+    assert.ok(replyTray.textContent.includes(suite.Label.Drafting));
+    assert.notEqual(replyTray.querySelector(suite.Selector.ComposerReplyDismiss), null);
+    assert.equal(toolsBadge.classList.contains(suite.ClassName.IsHidden), false);
+    await replyTray.querySelector(suite.Selector.ComposerReplyDismiss).dispatchEvent(suite.Event.Click);
+    assert.equal(replyTray.classList.contains(suite.ClassName.IsHidden), true);
+    assert.equal(toolsBadge.classList.contains(suite.ClassName.IsHidden), true);
+    resolveReplies?.({ options: [] });
+
+    await container.querySelector(suite.Selector.ComposerSuggestEvent).dispatchEvent(suite.Event.Click);
+    const eventTray = container.querySelector(suite.Selector.ComposerEventSuggestion);
+    assert.equal(eventTray.classList.contains(suite.ClassName.IsHidden), false);
+    assert.equal(eventTray.classList.contains(suite.ClassName.IsLoading), true);
+    assert.ok(eventTray.textContent.includes(suite.Label.Thinking));
+    assert.notEqual(eventTray.querySelector(suite.Selector.ComposerEventDismiss), null);
+    assert.equal(toolsBadge.classList.contains(suite.ClassName.IsHidden), false);
+    resolveEvent?.({
+      threadId: suite.Fixture.EventThreadOneId,
+      threadTitle: suite.Fixture.EventThreadOneTitle,
+      text: suite.Fixture.EventTextOne,
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    const anotherBtn = eventTray.querySelector(suite.Selector.ComposerEventAnother);
+    assert.notEqual(anotherBtn, null);
+    assert.equal(anotherBtn.textContent, suite.Label.Another);
+    await anotherBtn.dispatchEvent(suite.Event.Click);
+    const loadingAnotherBtn = eventTray.querySelector(suite.Selector.ComposerEventAnother);
+    assert.equal(loadingAnotherBtn.classList.contains(suite.ClassName.IsLoading), true);
+    assert.equal(loadingAnotherBtn.textContent, suite.Label.Thinking);
+    resolveEvent?.({
+      threadId: suite.Fixture.EventThreadTwoId,
+      threadTitle: suite.Fixture.EventThreadTwoTitle,
+      text: suite.Fixture.EventTextTwo,
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    const suggestEventBtn = container.querySelector(suite.Selector.ComposerSuggestEvent);
+    suggestEventBtn.offsetParent = null;
+    await eventTray.querySelector(suite.Selector.ComposerEventDismiss).dispatchEvent(suite.Event.Click);
+    assert.equal(eventTray.classList.contains(suite.ClassName.IsHidden), true);
+    assert.equal(documentRef.activeElement, toolsBtn);
+
+    await container.querySelector(suite.Selector.ComposerFlashbackToggle).dispatchEvent(suite.Event.Click);
+    assert.equal(toolsBadge.classList.contains(suite.ClassName.IsHidden), false);
+    await container.querySelector(suite.Selector.ComposerDiscussBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(toolsBadge.classList.contains(suite.ClassName.IsHidden), false);
+
+    await toolsBtn.dispatchEvent(suite.Event.Click);
+    composer.setFlashbackContext({ campaign: { id: suite.Fixture.CampaignTwoId } });
+    assert.equal(container.classList.contains(suite.ClassName.IsMobileToolsOpen), false);
+
+    const eventsBeforeStream = toolsEvents.length;
+    await toolsBtn.dispatchEvent(suite.Event.Click);
+    composer.setStreaming(true);
+    assert.equal(container.classList.contains(suite.ClassName.IsMobileToolsOpen), false);
+    assert.equal(toolsBtn.disabled, true);
+    assert.equal(toolsEvents[toolsEvents.length - suite.One], false);
+    assert.ok(toolsEvents.length > eventsBeforeStream);
+    composer.setStreaming(false);
+
+    composer.setCampaignActive(false);
+    assert.equal(toolsBadge.classList.contains(suite.ClassName.IsHidden), true);
+    composer.destroy();
+  });
+
+  it('manages WorldsApp mobile top-bar menu, Escape guards, Back to Play, mutual exclusion, and scroll sync', async () => {
+    const suite = MobileChromeSuite;
+    const windowListeners = new Map();
+    const storageMap = new Map();
+    const windowRef = {
+      innerWidth: suite.Fixture.MobileWidth,
+      localStorage: {
+        /**
+         * @param {string} key
+         * @returns {string | null}
+         */
+        getItem(key) {
+          return storageMap.has(key) ? storageMap.get(key) : null;
+        },
+        /**
+         * @param {string} key
+         * @param {string} value
+         * @returns {void}
+         */
+        setItem(key, value) {
+          storageMap.set(key, String(value));
+        },
+      },
+      /**
+       * @param {string} eventName
+       * @param {Function} handler
+       * @returns {void}
+       */
+      addEventListener(eventName, handler) {
+        windowListeners.set(eventName, handler);
+      },
+      /**
+       * @param {string} eventName
+       * @returns {void}
+       */
+      removeEventListener(eventName) {
+        windowListeners.delete(eventName);
+      },
+    };
+    let resolveTurnStream = null;
+    const harness = createBrowserHarness({
+      windowRef,
+      routeOverride: (request) => {
+        if (request.method === suite.Fixture.MethodGet && request.path.endsWith(suite.Fixture.TurnPathSuffix)) {
+          return {
+            status: suite.Fixture.StatusOk,
+            body: {
+              items: [],
+              nextCursor: null,
+              openingSceneImages: [
+                {
+                  id: suite.Fixture.OpeningImageId,
+                  sceneNumber: suite.One,
+                  prompt: suite.Fixture.OpeningImagePrompt,
+                  mimeType: suite.Fixture.OpeningImageMime,
+                  updatedAt: null,
+                },
+              ],
+            },
+          };
+        }
+        if (request.method === suite.Fixture.MethodPost && request.path.endsWith(suite.Fixture.TurnPathSuffix)) {
+          return new Promise((resolve) => {
+            resolveTurnStream = resolve;
+          });
+        }
+        return null;
+      },
+    });
+
+    await harness.app.init();
+    const topBar = harness.shell.querySelector(suite.Selector.TopBar);
+    const menuBtn = harness.shell.querySelector(suite.Selector.TopBarMenuBtn);
+    const backBtn = harness.shell.querySelector(suite.Selector.TopBarBackBtn);
+    const libraryBtn = harness.shell.querySelector(suite.Selector.LibraryViewBtn);
+    const builderBtn = harness.shell.querySelector(suite.Selector.BuilderViewBtn);
+    const inspectorBtn = harness.shell.querySelector(suite.Selector.InspectorToggleBtn);
+    const inspectorDrawerEl = harness.shell.querySelector(suite.Selector.InspectorDrawer);
+    const sceneRibbonEl = harness.shell.querySelector(suite.Selector.SceneRibbon);
+    const composerBarEl = harness.shell.querySelector(suite.Selector.ComposerBar);
+    const chatContainer = harness.shell.querySelector(suite.Selector.ChatView);
+    const scrollBottomBtn = harness.shell.querySelector(suite.Selector.ScrollBottomBtn);
+    const modalRoot = harness.shell.querySelector(suite.Selector.ModalRoot);
+
+    assert.equal(harness.documentRef.getDocumentListenerCount(suite.Event.Keydown), suite.Zero);
+    assert.equal(backBtn.classList.contains(suite.ClassName.IsHidden), true);
+    assert.equal(topBar.classList.contains(suite.ClassName.IsSecondaryView), false);
+
+    chatContainer.clientHeight = suite.Fixture.ViewportHeight;
+    chatContainer.scrollHeight = suite.Fixture.ContentHeight;
+    chatContainer.scrollTop = suite.Fixture.ScrolledUpTop;
+    await menuBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(topBar.classList.contains(suite.ClassName.IsMobileMenuOpen), true);
+    assert.equal(menuBtn.getAttribute(suite.Attr.AriaExpanded), suite.Attr.True);
+    assert.equal(harness.documentRef.getDocumentListenerCount(suite.Event.Keydown), suite.One);
+    assert.equal(scrollBottomBtn.classList.contains(suite.ClassName.IsHidden), false);
+
+    const fakeModal = harness.documentRef.createElement(suite.Fixture.ModalTag);
+    modalRoot.append(fakeModal);
+    await harness.documentRef.dispatchKeydown(suite.Key.Escape);
+    assert.equal(topBar.classList.contains(suite.ClassName.IsMobileMenuOpen), true);
+    modalRoot.replaceChildren();
+
+    const sceneEditBtn = sceneRibbonEl.querySelector(suite.Selector.SceneRibbonEdit);
+    assert.notEqual(sceneEditBtn, null);
+    await sceneEditBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(inspectorDrawerEl.classList.contains(suite.ClassName.IsHidden), false);
+    assert.equal(topBar.classList.contains(suite.ClassName.IsMobileMenuOpen), true);
+    await harness.documentRef.dispatchKeydown(suite.Key.Escape);
+    assert.equal(topBar.classList.contains(suite.ClassName.IsMobileMenuOpen), true);
+
+    const imageThumbBtn = chatContainer.querySelector(suite.Selector.SceneImageThumb);
+    assert.notEqual(imageThumbBtn, null);
+    await imageThumbBtn.dispatchEvent(suite.Event.Click);
+    await harness.documentRef.dispatchKeydown(suite.Key.Escape);
+    assert.equal(topBar.classList.contains(suite.ClassName.IsMobileMenuOpen), true);
+    const lightboxCloseBtn = harness.documentRef.body.querySelector(suite.Selector.LightboxCloseBtn);
+    if (lightboxCloseBtn !== null) {
+      await lightboxCloseBtn.dispatchEvent(suite.Event.Click);
+    }
+
+    chatContainer.scrollHeight = suite.Fixture.NonOverflowHeight;
+    chatContainer.scrollTop = suite.Zero;
+    await harness.documentRef.dispatchKeydown(suite.Key.Escape);
+    assert.equal(topBar.classList.contains(suite.ClassName.IsMobileMenuOpen), false);
+    assert.equal(harness.documentRef.getDocumentListenerCount(suite.Event.Keydown), suite.Zero);
+    assert.equal(harness.documentRef.activeElement, menuBtn);
+    assert.equal(scrollBottomBtn.classList.contains(suite.ClassName.IsHidden), true);
+
+    await menuBtn.dispatchEvent(suite.Event.Click);
+    chatContainer.scrollHeight = suite.Fixture.ContentHeight;
+    chatContainer.scrollTop = suite.Fixture.ScrolledUpTop;
+    const sceneToggleBtn = sceneRibbonEl.querySelector(suite.Selector.SceneRibbonToggle);
+    assert.notEqual(sceneToggleBtn, null);
+    await sceneToggleBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(sceneRibbonEl.classList.contains(suite.ClassName.IsMobileExpanded), true);
+    assert.equal(topBar.classList.contains(suite.ClassName.IsMobileMenuOpen), false);
+    assert.equal(scrollBottomBtn.classList.contains(suite.ClassName.IsHidden), false);
+
+    chatContainer.scrollHeight = suite.Fixture.NonOverflowHeight;
+    chatContainer.scrollTop = suite.Zero;
+    const toolsBtn = composerBarEl.querySelector(suite.Selector.ComposerToolsBtn);
+    await toolsBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(composerBarEl.classList.contains(suite.ClassName.IsMobileToolsOpen), true);
+    assert.equal(sceneRibbonEl.classList.contains(suite.ClassName.IsMobileExpanded), false);
+    assert.equal(scrollBottomBtn.classList.contains(suite.ClassName.IsHidden), true);
+
+    await menuBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(topBar.classList.contains(suite.ClassName.IsMobileMenuOpen), true);
+    assert.equal(composerBarEl.classList.contains(suite.ClassName.IsMobileToolsOpen), false);
+
+    windowRef.innerWidth = suite.Fixture.DesktopWidth;
+    windowListeners.get(suite.Event.Resize)?.();
+    assert.equal(topBar.classList.contains(suite.ClassName.IsMobileMenuOpen), false);
+    assert.equal(harness.documentRef.getDocumentListenerCount(suite.Event.Keydown), suite.Zero);
+    windowRef.innerWidth = suite.Fixture.MobileWidth;
+
+    await menuBtn.dispatchEvent(suite.Event.Click);
+    await libraryBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(topBar.classList.contains(suite.ClassName.IsMobileMenuOpen), false);
+    assert.equal(topBar.classList.contains(suite.ClassName.IsSecondaryView), true);
+    assert.equal(backBtn.classList.contains(suite.ClassName.IsHidden), false);
+    assert.equal(backBtn.disabled, false);
+
+    await backBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(topBar.classList.contains(suite.ClassName.IsSecondaryView), false);
+    assert.equal(backBtn.classList.contains(suite.ClassName.IsHidden), true);
+
+    await menuBtn.dispatchEvent(suite.Event.Click);
+    await builderBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(topBar.classList.contains(suite.ClassName.IsMobileMenuOpen), false);
+    assert.equal(topBar.classList.contains(suite.ClassName.IsSecondaryView), true);
+    assert.equal(backBtn.classList.contains(suite.ClassName.IsHidden), false);
+    await backBtn.dispatchEvent(suite.Event.Click);
+
+    const textInput = composerBarEl.querySelector(suite.Selector.ComposerTextInput);
+    textInput.value = suite.Fixture.DraftText;
+    const sendBtn = findButton(composerBarEl, suite.Label.Send);
+    chatContainer.scrollHeight = suite.Fixture.ContentHeight;
+    chatContainer.scrollTop = suite.Fixture.ScrolledUpTop;
+    await toolsBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(composerBarEl.classList.contains(suite.ClassName.IsMobileToolsOpen), true);
+    chatContainer.scrollHeight = suite.Fixture.NonOverflowHeight;
+    chatContainer.scrollTop = suite.Zero;
+    await sendBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(composerBarEl.classList.contains(suite.ClassName.IsMobileToolsOpen), false);
+    assert.equal(scrollBottomBtn.classList.contains(suite.ClassName.IsHidden), true);
+    assert.equal(backBtn.disabled, false);
+
+    resolveTurnStream?.(null);
+    await menuBtn.dispatchEvent(suite.Event.Click);
+    await inspectorBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(topBar.classList.contains(suite.ClassName.IsMobileMenuOpen), false);
+    await inspectorBtn.dispatchEvent(suite.Event.Click);
+
+    await menuBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(harness.documentRef.getDocumentListenerCount(suite.Event.Keydown), suite.One);
+    harness.app.destroy();
+    assert.equal(harness.documentRef.getDocumentListenerCount(suite.Event.Keydown), suite.Zero);
   });
 });

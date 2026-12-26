@@ -1,5 +1,7 @@
 {
   "entryNamePrefix": "World default: ",
+  "openingDealCount": 5,
+  "turnDealCount": 2,
   "sets": [
     {
       "key": "modern_day",
@@ -13,6 +15,95 @@
         { "key": "mending", "label": "Mending", "text": "A cut or sprain takes days, a broken bone weeks, serious illness months and money. A broken thing is replaced, not repaired. A reputation recovers slowly." },
         { "key": "strangers", "label": "Strangers", "text": "Leave each other alone; a nod is normal, a long talk is unusual." },
         { "key": "eyes", "label": "What draws eyes", "text": "Unremarkable: people talking, eating, a quiet argument, a couple kissing. Draws eyes: shouting, running, nudity, a visible weapon, someone hurt. Brings a call for help: a fight, a weapon drawn, a collapse." }
+      ],
+      "pools": [
+        {
+          "label": "Suburb",
+          "setting": "outdoors",
+          "lines": [
+            "sprinklers ticking across a lawn",
+            "a lawnmower droning a block over",
+            "a delivery van idling at a curb",
+            "a school bus braking at the corner",
+            "someone walking a restless dog",
+            "a jogger passing with earbuds in",
+            "kids weaving past on bikes",
+            "a neighbor hauling bins to the curb",
+            "a car door thudding shut down the street"
+          ]
+        },
+        {
+          "label": "City",
+          "setting": "outdoors",
+          "lines": [
+            "steady street traffic and braking tires",
+            "a city bus pulling in with a hydraulic sigh",
+            "jackhammers and cones around sidewalk work",
+            "steam rising from a corner food cart",
+            "pigeons scattering off a crosswalk",
+            "the low rumble of a train under the grate",
+            "bike couriers weaving between cabs",
+            "shoppers streaming past glass storefronts",
+            "sirens fading two avenues away"
+          ]
+        },
+        {
+          "label": "Office",
+          "setting": "indoors",
+          "lines": [
+            "keyboards clacking across an open-plan floor",
+            "the espresso machine hissing near the break counter",
+            "a copier humming through a thick stack",
+            "rolling chairs and low chatter behind glass partitions",
+            "coworkers strolling past with laptops and mugs",
+            "a desk phone ringing twice before someone grabs it",
+            "a huddle breaking up by a whiteboard",
+            "elevator doors chiming down the hall",
+            "a courier dropping parcels at reception"
+          ]
+        },
+        {
+          "label": "Shop / Mall",
+          "setting": "indoors",
+          "lines": [
+            "hangers sliding along metal clothing rails",
+            "the low hum of escalators and concourse chatter",
+            "a receipt printer buzzing at the register",
+            "shoppers comparing bags outside a bright storefront",
+            "a store clerk straightening a front display",
+            "music drifting softly from ceiling speakers",
+            "fitting-room curtains brushing open and shut",
+            "a janitor rolling a mop cart past the fountain"
+          ]
+        },
+        {
+          "label": "Transit",
+          "setting": "indoors",
+          "lines": [
+            "doors hissing shut as the vehicle lurches forward",
+            "overhead straps swaying in time with the brakes",
+            "a driver or speaker calling out the next stop",
+            "passengers scrolling on phones behind steamed glass",
+            "someone shifting bags to clear a seat",
+            "turnstiles clicking down the platform",
+            "footsteps hurrying for closing doors",
+            "tires or rails droning under the floor"
+          ]
+        },
+        {
+          "label": "Cafe / Bar",
+          "setting": "indoors",
+          "lines": [
+            "milk steaming loud behind the counter",
+            "ceramic mugs or glasses clinking on trays",
+            "a door chime ringing as a regular slips in",
+            "low laughter from a corner booth",
+            "a server weaving between tight tables",
+            "chairs scraping back on tiled or wooden floors",
+            "ice rattling into a tall glass",
+            "a playlist murmuring under overlapping talk"
+          ]
+        }
       ]
     },
     {
@@ -35,6 +126,79 @@
             { "key": "without", "label": "Without", "text": "There is none." }
           ]
         }
+      ],
+      "pools": [
+        {
+          "label": "Village",
+          "setting": "outdoors",
+          "lines": [
+            "hens and geese scattering from a cartwheel",
+            "woodsmoke curling from thatched eaves",
+            "a smith's hammer ringing steady down the lane",
+            "children driving goats toward the common",
+            "women trading news while hauling buckets at the well",
+            "a grain cart creaking toward the mill",
+            "dogs barking at a passing rider",
+            "wash flapping stiffly on a rope line"
+          ]
+        },
+        {
+          "label": "Town",
+          "setting": "outdoors",
+          "lines": [
+            "stall hawkers calling prices over the crowd",
+            "a temple or market bell tolling the hour",
+            "apprentices darting through alleys on errands",
+            "two watchmen strolling past on their round",
+            "pack mules jostling past timber storefronts",
+            "a crier reading a notice at the square",
+            "coopers hammering hoops beside a yard",
+            "cartwheels rattling over worn cobbles"
+          ]
+        },
+        {
+          "label": "Road",
+          "setting": "outdoors",
+          "lines": [
+            "a dusty pedlar resting beside a milestone",
+            "pilgrims walking single-file toward a shrine",
+            "a shepherd nudging a slow flock off the verge",
+            "a guarded merchant wagon groaning through ruts",
+            "crows lifting from a wayside hedge",
+            "a courier horse pounding past in a spray of grit",
+            "ruts pooled with rainwater between wheel tracks",
+            "woodcutters dragging brush from the treeline"
+          ]
+        },
+        {
+          "label": "Tavern / Inn",
+          "setting": "indoors",
+          "lines": [
+            "tankards thumping onto scarred oak tables",
+            "a kettle or stewpot simmering over the hearth",
+            "boots stomping mud off by the front door",
+            "dice rattling in a leather cup at a back bench",
+            "a server weaving through benches with a loaded tray",
+            "benches scraping as regulars make room",
+            "someone tuning a lute or humming off-key near the fire",
+            "the cellar trapdoor thudding shut behind the bar",
+            "cold draft slipping in whenever the latch lifts"
+          ]
+        },
+        {
+          "label": "Hall / Guild",
+          "setting": "indoors",
+          "lines": [
+            "quills scratching across ledger sheets at a side table",
+            "clerks calling out contract numbers from the board",
+            "wax seals cracking and parchment rustling",
+            "petitioners murmuring while waiting their turn",
+            "iron-shod boots echoing off flagstones",
+            "braziers or tallow lamps guttering in a draft",
+            "runners slipping in and out with sealed tubes",
+            "heavy doors thumping closed down the corridor"
+          ]
+        }
       ]
     },
     {
@@ -50,6 +214,50 @@
         { "key": "strangers", "label": "Strangers", "text": "Civil and brief; uniforms and insignia signal who someone answers to." },
         { "key": "eyes", "label": "What draws eyes", "text": "Unremarkable: aliens, robots, uniforms, a sidearm on security. Draws eyes: a drawn weapon, someone without papers, an unknown ship. Brings security: a shot fired, a hull alarm, a quarantine breach." },
         { "key": "machines", "label": "Robots, AIs and aliens", "text": "Machines run from simple tools to persons, and the campaign says where the line is. Aliens are people with their own customs." }
+      ],
+      "pools": [
+        {
+          "label": "Ship",
+          "setting": "indoors",
+          "lines": [
+            "the low thrum of the drive vibrating through deck plates",
+            "a wheeled maintenance drone humming down the corridor",
+            "crew passing with lit data slates",
+            "stars sliding slowly across a reinforced viewport",
+            "air recyclers cycling with a faint hiss",
+            "bulkhead hatches sealing with a soft pneumatic click",
+            "a deck-wide chime announcing a shift change",
+            "boots ringing against grated catwalks"
+          ]
+        },
+        {
+          "label": "Station",
+          "setting": "indoors",
+          "lines": [
+            "grav-sled cargo loaders gliding along marked lanes",
+            "promenade stall vendors calling over holo-signs",
+            "a slow customs queue shuffling past scanners",
+            "a cleaning bot dodging ankles along the concourse",
+            "docking clamps clanging faintly through the hull",
+            "announcement chimes echoing across the atrium",
+            "off-duty crews trading rumors at a noodle counter",
+            "viewport shutters tinting against bright orbital glare"
+          ]
+        },
+        {
+          "label": "Colony",
+          "setting": "outdoors",
+          "lines": [
+            "rain drumming on corrugated prefab roofs",
+            "heavy harvesters rumbling across the perimeter ridge",
+            "a supply shuttle descending on blue thruster glare",
+            "dust swirling around atmospheric scrubbers",
+            "perimeter beacons pulsing amber in the haze",
+            "colonists hauling crates between dome airlocks",
+            "wind whining against guy-wires and solar arrays",
+            "comms chatter crackling from a nearby rover"
+          ]
+        }
       ]
     }
   ]

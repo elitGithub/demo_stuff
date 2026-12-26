@@ -41,6 +41,7 @@ import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
 import { ContentCeiling } from '../src/store/enums/ContentCeiling.mjs';
+import { DirectorInitiative } from '../src/store/enums/DirectorInitiative.mjs';
 import { EncounterNpcPresence } from '../src/store/enums/EncounterNpcPresence.mjs';
 import { EntityRefKind } from '../src/store/enums/EntityRefKind.mjs';
 import { EntryKind } from '../src/store/enums/EntryKind.mjs';
@@ -21773,5 +21774,128 @@ describe('RP #41 Task 6 Step 2A: Relationships CRUD, Brain RelRoot Accept, and R
     assert.equal(acceptAllRes.status, suite.StatusOk);
     assert.equal(store.listPendingBrainProposals(campaign.id).items.length, suite.Zero);
     assert.deepEqual(awaitedCampaignIds, [campaign.id, campaign.id, campaign.id]);
+  });
+});
+
+describe('Director initiative HTTP routes (POST, wizard, PATCH)', () => {
+  const suite = Object.freeze({
+    ApiKey: 'sk-test-director-initiative-http',
+    CampaignsPath: '/api/campaigns',
+    WizardPath: '/api/campaigns/from-wizard',
+    MethodPost: 'POST',
+    MethodPatch: 'PATCH',
+    OriginHeader: 'origin',
+    CsrfHeader: 'x-worlds-csrf',
+    ContentTypeHeader: 'content-type',
+    JsonMime: 'application/json',
+    StatusOk: 200,
+    StatusCreated: 201,
+    StatusBadRequest: 400,
+    TitleDefault: 'Initiative Default Campaign',
+    TitlePull: 'Echoes of Eldoria',
+    TitleWizard: 'Wizard Initiative Campaign',
+    InvalidInitiative: 'force_plot',
+    Slash: '/',
+  });
+
+  it('persists directorInitiative on POST, wizard POST, and PATCH, defaulting to balanced and returning 400 on invalid values', async () => {
+    const env = createTempEnvironment({ envApiKey: suite.ApiKey });
+    let store = null;
+    let server = null;
+    try {
+      store = new SqliteStore(env.config.dbPath);
+      const { client } = createScriptedOpenRouterClient([], {
+        store,
+        apiKeyProvider: () => suite.ApiKey,
+      });
+      server = await WorldsServer.create({
+        config: env.config,
+        store,
+        client,
+        publicDir: env.publicDir,
+      });
+      const started = await server.start();
+      const headers = {
+        [suite.OriginHeader]: started.url,
+        [suite.CsrfHeader]: started.csrfToken,
+        [suite.ContentTypeHeader]: suite.JsonMime,
+      };
+
+      const defaultRes = await fetch(`${started.url}${suite.CampaignsPath}`, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({ title: suite.TitleDefault }),
+      });
+      assert.equal(defaultRes.status, suite.StatusCreated);
+      assert.equal((await defaultRes.json()).directorInitiative, DirectorInitiative.Balanced);
+
+      const pullRes = await fetch(`${started.url}${suite.CampaignsPath}`, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({
+          title: suite.TitlePull,
+          directorInitiative: DirectorInitiative.PullThePlot,
+        }),
+      });
+      assert.equal(pullRes.status, suite.StatusCreated);
+      const pullBody = await pullRes.json();
+      assert.equal(pullBody.directorInitiative, DirectorInitiative.PullThePlot);
+
+      const badCreateRes = await fetch(`${started.url}${suite.CampaignsPath}`, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({
+          title: suite.TitlePull,
+          directorInitiative: suite.InvalidInitiative,
+        }),
+      });
+      assert.equal(badCreateRes.status, suite.StatusBadRequest);
+
+      const wizardRes = await fetch(`${started.url}${suite.WizardPath}`, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({
+          title: suite.TitleWizard,
+          directorInitiative: DirectorInitiative.WaitForPlayer,
+        }),
+      });
+      assert.equal(wizardRes.status, suite.StatusCreated);
+      assert.equal((await wizardRes.json()).campaign.directorInitiative, DirectorInitiative.WaitForPlayer);
+
+      const badWizardRes = await fetch(`${started.url}${suite.WizardPath}`, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({
+          title: suite.TitleWizard,
+          directorInitiative: suite.InvalidInitiative,
+        }),
+      });
+      assert.equal(badWizardRes.status, suite.StatusBadRequest);
+
+      const campaignUrl = `${started.url}${suite.CampaignsPath}${suite.Slash}${pullBody.id}`;
+      const patchWaitRes = await fetch(campaignUrl, {
+        method: suite.MethodPatch,
+        headers,
+        body: JSON.stringify({ directorInitiative: DirectorInitiative.WaitForPlayer }),
+      });
+      assert.equal(patchWaitRes.status, suite.StatusOk);
+      assert.equal((await patchWaitRes.json()).directorInitiative, DirectorInitiative.WaitForPlayer);
+
+      const badPatchRes = await fetch(campaignUrl, {
+        method: suite.MethodPatch,
+        headers,
+        body: JSON.stringify({ directorInitiative: suite.InvalidInitiative }),
+      });
+      assert.equal(badPatchRes.status, suite.StatusBadRequest);
+      assert.equal(store.getCampaign(pullBody.id).directorInitiative, DirectorInitiative.WaitForPlayer);
+    } finally {
+      if (server !== null) {
+        await server.stop();
+      }
+      if (store !== null) {
+        store.close();
+      }
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    }
   });
 });

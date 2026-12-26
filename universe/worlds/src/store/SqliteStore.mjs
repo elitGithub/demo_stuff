@@ -32,6 +32,7 @@ import { CampaignType } from './enums/CampaignType.mjs';
 import { CharacterTier } from './enums/CharacterTier.mjs';
 import { ContentCeiling } from './enums/ContentCeiling.mjs';
 import { CoverageReason } from './enums/CoverageReason.mjs';
+import { DirectorInitiative } from './enums/DirectorInitiative.mjs';
 import { EncounterNpcPresence } from './enums/EncounterNpcPresence.mjs';
 import { EntityRefKind } from './enums/EntityRefKind.mjs';
 import { EntryAuthor } from './enums/EntryAuthor.mjs';
@@ -181,6 +182,7 @@ export class SqliteStore {
       ProseSample: 'proseSample',
       ContentCeiling: 'contentCeiling',
       RefusalPolicy: 'refusalPolicy',
+      DirectorInitiative: 'directorInitiative',
     }),
     ProseDefaults: Object.freeze({
       replyLength: ReplyLength.Default,
@@ -189,6 +191,7 @@ export class SqliteStore {
       proseSample: '',
       contentCeiling: ContentCeiling.Default,
       refusalPolicy: RefusalPolicy.Default,
+      directorInitiative: DirectorInitiative.Default,
     }),
     ProseMessages: Object.freeze({
       ProseSampleString: 'proseSample must be a string.',
@@ -196,6 +199,7 @@ export class SqliteStore {
       ProseSampleChars: 'proseSample must not contain NUL or control characters.',
       ContentCeilingInvalid: 'contentCeiling must be a valid ContentCeiling.',
       RefusalPolicyInvalid: 'refusalPolicy must be a valid RefusalPolicy.',
+      DirectorInitiativeInvalid: 'directorInitiative must be a valid DirectorInitiative.',
     }),
     GlossaryCursorKeys: Object.freeze(['alwaysActive', 'position', 'id']),
     EncounterNpcCursorKeys: Object.freeze(['presenceRank', 'introducedTurnSeq', 'id']),
@@ -272,6 +276,7 @@ export class SqliteStore {
       'proseSample',
       'contentCeiling',
       'refusalPolicy',
+      'directorInitiative',
       'encounterConfig',
       'encounterPublicOdds',
       'encounterPrivateOdds',
@@ -402,6 +407,7 @@ export class SqliteStore {
       'proseSample',
       'contentCeiling',
       'refusalPolicy',
+      'directorInitiative',
       'encounterConfig',
       'encounterPublicOdds',
       'encounterPrivateOdds',
@@ -879,11 +885,11 @@ export class SqliteStore {
     SelectAllCampaignModelsSql: 'SELECT models_json FROM campaigns',
     InsertCampaignSql: `INSERT INTO campaigns (
       id, title, premise, secret_premise, style_notes, reply_length, prose_pov, prose_tense,
-      prose_sample, content_ceiling, refusal_policy, player_character_id, scene_state_json,
+      prose_sample, content_ceiling, refusal_policy, director_initiative, player_character_id, scene_state_json,
       encounter_public_odds, encounter_private_odds, scribe_interval, brain_auto_apply, time_roll_odds,
       campaign_type, encounter_config_json, models_json, sampling_json, visual_style_json,
       world_state_migrated_at, relationships_restructured_at, world_default, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     UpdateCampaignWorldStateMigratedAtSql:
       'UPDATE campaigns SET world_state_migrated_at = ?, updated_at = ? WHERE id = ?',
     UpdateCampaignRelationshipsRestructuredAtSql:
@@ -915,7 +921,7 @@ export class SqliteStore {
     UpdateCampaignSql: `UPDATE campaigns
       SET title = ?, premise = ?, secret_premise = ?, style_notes = ?, reply_length = ?,
           prose_pov = ?, prose_tense = ?, prose_sample = ?, content_ceiling = ?,
-          refusal_policy = ?, player_character_id = ?, scene_state_json = ?,
+          refusal_policy = ?, director_initiative = ?, player_character_id = ?, scene_state_json = ?,
           encounter_config_json = ?, encounter_public_odds = ?, encounter_private_odds = ?,
           scribe_interval = ?, brain_auto_apply = ?, time_roll_odds = ?, models_json = ?, sampling_json = ?,
           visual_style_json = ?, world_default = ?, updated_at = ?
@@ -1723,6 +1729,7 @@ export class SqliteStore {
       proseSample,
       contentCeiling,
       refusalPolicy,
+      directorInitiative,
     } = this.#validateProseSettings(dto, SqliteStore.Settings.ProseDefaults);
 
     const campaignType = dto.campaignType === undefined ? CampaignType.Ensemble : dto.campaignType;
@@ -1826,6 +1833,7 @@ export class SqliteStore {
         proseSample,
         contentCeiling,
         refusalPolicy,
+        directorInitiative,
         JSON.stringify(sceneState),
         encounterPublicOdds,
         encounterPrivateOdds,
@@ -1991,6 +1999,7 @@ export class SqliteStore {
       SqliteStore.Settings.ProseKeys.ProseSample,
       SqliteStore.Settings.ProseKeys.ContentCeiling,
       SqliteStore.Settings.ProseKeys.RefusalPolicy,
+      SqliteStore.Settings.ProseKeys.DirectorInitiative,
       'playerCharacterId',
       'sceneState',
       'encounterConfig',
@@ -2055,6 +2064,7 @@ export class SqliteStore {
         proseSample,
         contentCeiling,
         refusalPolicy,
+        directorInitiative,
       } = this.#validateProseSettings(patch, existing);
       let playerCharacterId = existing.playerCharacterId;
       if (patch.playerCharacterId !== undefined) {
@@ -2150,6 +2160,7 @@ export class SqliteStore {
         proseSample,
         contentCeiling,
         refusalPolicy,
+        directorInitiative,
         playerCharacterId,
         JSON.stringify(sceneState),
         encounterConfigJson,
@@ -10761,8 +10772,8 @@ export class SqliteStore {
 
   /**
    * @param {Record<string, unknown>} input
-   * @param {{replyLength: string, prosePov: string, proseTense: string, proseSample: string, contentCeiling: string, refusalPolicy: string}} fallback
-   * @returns {{replyLength: string, prosePov: string, proseTense: string, proseSample: string, contentCeiling: string, refusalPolicy: string}}
+   * @param {{replyLength: string, prosePov: string, proseTense: string, proseSample: string, contentCeiling: string, refusalPolicy: string, directorInitiative: string}} fallback
+   * @returns {{replyLength: string, prosePov: string, proseTense: string, proseSample: string, contentCeiling: string, refusalPolicy: string, directorInitiative: string}}
    * @throws {TypeError | RangeError}
    */
   #validateProseSettings(input, fallback) {
@@ -10791,6 +10802,12 @@ export class SqliteStore {
     if (!RefusalPolicy.isValid(refusalPolicy)) {
       throw new RangeError(settings.ProseMessages.RefusalPolicyInvalid);
     }
+    const directorInitiative = input.directorInitiative === undefined
+      ? fallback.directorInitiative
+      : input.directorInitiative;
+    if (!DirectorInitiative.isValid(directorInitiative)) {
+      throw new RangeError(settings.ProseMessages.DirectorInitiativeInvalid);
+    }
     return {
       replyLength,
       prosePov,
@@ -10798,6 +10815,7 @@ export class SqliteStore {
       proseSample,
       contentCeiling,
       refusalPolicy,
+      directorInitiative,
     };
   }
 
@@ -10820,6 +10838,7 @@ export class SqliteStore {
       proseSample: row.prose_sample,
       contentCeiling: row.content_ceiling,
       refusalPolicy: row.refusal_policy,
+      directorInitiative: row.director_initiative,
       playerCharacterId: row.player_character_id,
       sceneState: this.#parseSceneState(row.scene_state_json),
       campaignType: row.campaign_type,

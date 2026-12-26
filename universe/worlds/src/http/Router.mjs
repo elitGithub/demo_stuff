@@ -317,6 +317,7 @@ export class Router {
       'proseSample',
       SqliteStore.Settings.ProseKeys.ContentCeiling,
       SqliteStore.Settings.ProseKeys.RefusalPolicy,
+      SqliteStore.Settings.ProseKeys.DirectorInitiative,
       'encounterPublicOdds',
       'encounterPrivateOdds',
       'scribeInterval',

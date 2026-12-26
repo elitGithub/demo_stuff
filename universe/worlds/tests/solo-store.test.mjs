@@ -23,7 +23,7 @@ const tempDirs = [];
 
 const Fixture = Object.freeze({
   MemoryDb: ':memory:',
-  ExpectedSchemaLatest: 29,
+  ExpectedSchemaLatest: 30,
   Zero: 0,
   One: 1,
   WizardRowanBond: 'Trusts Rowan with the ledger.',

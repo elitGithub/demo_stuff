@@ -4,6 +4,7 @@ import { CampaignLines } from '../src/engine/CampaignLines.mjs';
 import { CampaignTypeProfile } from '../src/engine/CampaignTypeProfile.mjs';
 import { ContentGuidance } from '../src/engine/ContentGuidance.mjs';
 import { Director } from '../src/engine/Director.mjs';
+import { DirectorInitiativeGuidance } from '../src/engine/DirectorInitiativeGuidance.mjs';
 import { EncounterNpcRoster } from '../src/engine/EncounterNpcRoster.mjs';
 import { EncounterRoller } from '../src/engine/EncounterRoller.mjs';
 import { PlayerBeatKind } from '../src/engine/enums/PlayerBeatKind.mjs';
@@ -31,6 +32,7 @@ import { EncounterConfig } from '../src/store/EncounterConfig.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
 import { ContentCeiling } from '../src/store/enums/ContentCeiling.mjs';
+import { DirectorInitiative } from '../src/store/enums/DirectorInitiative.mjs';
 import { EncounterNpcPresence } from '../src/store/enums/EncounterNpcPresence.mjs';
 import { ProsePov } from '../src/store/enums/ProsePov.mjs';
 import { ProseTense } from '../src/store/enums/ProseTense.mjs';
@@ -5629,7 +5631,7 @@ describe('Solo TurnEngine per-slot sampling forwarding', () => {
 describe('Solo Narrator history wrapping and Director place-native guard', () => {
   const SOLO_GUARD_SUITE = Object.freeze({
     PlaceNativeRuleFragment: 'When a scene starts or changes, you may also emit <npc_add> for people who naturally belong to the current place',
-    NoExternalArrivalFragment: 'Otherwise, do not invent unprompted external arrivals.',
+    NoExternalArrivalFragment: 'Otherwise, do not invent out-of-nowhere external arrivals; active NPCs already in the scene, ticking clocks, and people or consequences already on their way in RECENT TURNS or active hooks still advance on their own schedule as your Director initiative setting directs.',
     NoQuotesFragment: 'NEVER write quoted dialogue ("...") or finished prose',
     ImportedNarratorText: 'Morning light slants across the flagstones.',
     ImportedCharText: 'You woke up early today.',
@@ -7313,6 +7315,181 @@ describe(SOLO_REFUSAL_TASK3_SUITE.SuiteName, () => {
       assert.equal(resetEvents[suite.One].data.beatIndex, suite.Zero);
     } finally {
       soloWorld.store.close();
+    }
+  });
+});
+
+describe('Solo Director initiative tiers and dialogue go-signal transition', () => {
+  const suite = Object.freeze({
+    CampaignTitle: 'Solo Sheep-Run',
+    Premise: 'A lone scout rides the Ashvale border with a hired guide.',
+    PlayerSlug: 'rowan',
+    PlayerName: 'Rowan',
+    LocationPostern: 'Ashvale Keep — Postern Gate',
+    LocationSheepRun: 'The Sheep-Run Past the Old Lime Kiln',
+    DayTwo: 2,
+    SceneFive: 5,
+    TimeMorning: 'Morning',
+    PlayerGoSignal: 'Lead the way.',
+    OpenThreadsToken: 'OPEN THREADS',
+    TierHeaders: Object.freeze({
+      [DirectorInitiative.WaitForPlayer]: 'Director initiative (Wait for player):',
+      [DirectorInitiative.Balanced]: 'Director initiative (Balanced):',
+      [DirectorInitiative.PullThePlot]: 'Director initiative (Pull the plot):',
+    }),
+    SoloMarker: 'NPCs',
+    EnsembleMarker: 'cast and walk-ons',
+    SoloTierMarkers: Object.freeze({
+      [DirectorInitiative.WaitForPlayer]: 'play a departure or bridge beat',
+      [DirectorInitiative.Balanced]: 'without pausing to ask permission',
+      [DirectorInitiative.PullThePlot]: 'Act first unless the player explicitly tells NPCs to wait.',
+    }),
+    DirectorGoSignalReply: [
+      '<scene changed="yes">The Sheep-Run Past the Old Lime Kiln | day 2 | Morning | private</scene>',
+      '<duration>medium</duration>',
+      '<busy>sparse</busy>',
+      '<setting>outdoors</setting>',
+      '<situation>Rowan and the guide reach the sheep-run past the old lime kiln.</situation>',
+      '<input>player</input>',
+      '<encounter accepted="no"></encounter>',
+      '<pacing>narrator_only</pacing>',
+      '<narrator size="scene">The chalk track carries them out past the lime kiln to the collapsed sheep-run, where fresh boot prints cut across the mud.</narrator>',
+      '<style>none</style>',
+    ].join('\n'),
+    NarratorProse: 'They ride out past the old lime kiln and rein in beside the collapsed sheep-run.',
+    ReplyReserve: 3000,
+    Zero: 0,
+    Two: 2,
+  });
+
+  it('emits exact Solo tier lines between DoorwaySceneRule and AntiLoopRule with zero OPEN THREADS across all three tiers', async () => {
+    for (const tier of DirectorInitiative.AllValues) {
+      const store = createSoloStore();
+      try {
+        const campaign = store.createCampaign({
+          title: suite.CampaignTitle,
+          premise: suite.Premise,
+          campaignType: CampaignType.Solo,
+          directorInitiative: tier,
+          encounterPublicOdds: suite.Zero,
+          encounterPrivateOdds: suite.Zero,
+          timeRollOdds: suite.Zero,
+        });
+        const player = store.createCharacter(campaign.id, {
+          slug: suite.PlayerSlug,
+          name: suite.PlayerName,
+          isPlayer: true,
+        });
+        const updatedCampaign = store.updateCampaign(campaign.id, {
+          playerCharacterId: player.id,
+          sceneState: {
+            ...campaign.sceneState,
+            sceneNumber: suite.SceneFive,
+            day: suite.DayTwo,
+            timeLabel: suite.TimeMorning,
+            location: suite.LocationPostern,
+            sceneType: SceneType.Private,
+            presentIds: [player.id],
+          },
+        });
+        const { client, calls } = createScriptedOpenRouterClient([{ text: suite.DirectorGoSignalReply }]);
+        await Director.planTurn({
+          client,
+          campaign: updatedCampaign,
+          characters: [player],
+          preState: updatedCampaign.sceneState,
+          recentTurns: [],
+          turnInput: suite.PlayerGoSignal,
+          mode: TurnMode.Normal,
+          encounterRoll: {
+            triggered: false,
+            forced: false,
+            plausibilityRequired: false,
+            targetKind: null,
+            stance: null,
+            slots: [],
+          },
+          model: Fixture.ModelDirector,
+          replyReserve: suite.ReplyReserve,
+        });
+
+        const systemPrompt = calls[suite.Zero].payload.messages[suite.Zero].content;
+        const expectedTierLine = DirectorInitiativeGuidance.Settings.SoloRules[tier];
+        const doorwayIndex = systemPrompt.indexOf(Director.Settings.DoorwaySceneRule);
+        const tierIndex = systemPrompt.indexOf(expectedTierLine);
+        const antiLoopIndex = systemPrompt.indexOf(Director.Settings.AntiLoopRule);
+
+        assert.equal(doorwayIndex >= suite.Zero, true);
+        assert.equal(tierIndex > doorwayIndex, true);
+        assert.equal(antiLoopIndex > tierIndex, true);
+        assert.equal(systemPrompt.includes(suite.TierHeaders[tier]), true);
+        assert.equal(systemPrompt.includes(suite.SoloTierMarkers[tier]), true);
+        assert.equal(systemPrompt.includes(suite.SoloMarker), true);
+        assert.equal(systemPrompt.includes(suite.EnsembleMarker), false);
+        for (const otherTier of DirectorInitiative.AllValues) {
+          if (otherTier !== tier) {
+            assert.equal(systemPrompt.includes(suite.TierHeaders[otherTier]), false);
+          }
+        }
+        assert.equal(systemPrompt.includes(suite.OpenThreadsToken), false);
+      } finally {
+        store.close();
+      }
+    }
+  });
+
+  it('accepts a Solo Lead the way same-clock scene transition through SceneGate with zero replans', async () => {
+    const store = createSoloStore();
+    try {
+      const campaign = store.createCampaign({
+        title: suite.CampaignTitle,
+        premise: suite.Premise,
+        campaignType: CampaignType.Solo,
+        directorInitiative: DirectorInitiative.Balanced,
+        encounterPublicOdds: suite.Zero,
+        encounterPrivateOdds: suite.Zero,
+        timeRollOdds: suite.Zero,
+      });
+      const player = store.createCharacter(campaign.id, {
+        slug: suite.PlayerSlug,
+        name: suite.PlayerName,
+        isPlayer: true,
+      });
+      store.updateCampaign(campaign.id, {
+        playerCharacterId: player.id,
+        sceneState: {
+          ...campaign.sceneState,
+          sceneNumber: suite.SceneFive,
+          day: suite.DayTwo,
+          timeLabel: suite.TimeMorning,
+          location: suite.LocationPostern,
+          sceneType: SceneType.Private,
+          presentIds: [player.id],
+        },
+      });
+      const { client, calls } = createScriptedOpenRouterClient([
+        { text: suite.DirectorGoSignalReply },
+        buildNarrationStream(suite.NarratorProse),
+      ], store);
+      const { throwingScribe, throwingPedant } = createForbiddenSoloServices();
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: throwingScribe,
+        pedantService: throwingPedant,
+        modelCatalog: createCatalogStub(),
+      });
+
+      const result = await engine.runTurn({
+        campaignId: campaign.id,
+        text: suite.PlayerGoSignal,
+      });
+      assert.equal(calls.length, suite.Two);
+      assert.equal(result.sceneState.location, suite.LocationSheepRun);
+      assert.equal(result.sceneState.timeLabel, suite.TimeMorning);
+      assert.equal(result.sceneState.day, suite.DayTwo);
+    } finally {
+      store.close();
     }
   });
 });

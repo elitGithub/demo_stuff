@@ -22,6 +22,7 @@ import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
 import { ContentCeiling } from '../src/store/enums/ContentCeiling.mjs';
 import { CoverageReason } from '../src/store/enums/CoverageReason.mjs';
+import { DirectorInitiative } from '../src/store/enums/DirectorInitiative.mjs';
 import { EncounterNpcPresence } from '../src/store/enums/EncounterNpcPresence.mjs';
 import { EntityRefKind } from '../src/store/enums/EntityRefKind.mjs';
 import { EntryAuthor } from '../src/store/enums/EntryAuthor.mjs';
@@ -2041,8 +2042,8 @@ describe('SqliteStore schema upgrades', () => {
       store.close();
     }
     const expectedSchema = Object.freeze({
-      LatestVersion: 29,
-      Steps: Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]),
+      LatestVersion: 30,
+      Steps: Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30]),
     });
     assert.equal(readUserVersion(dbPath), SchemaUpgrades.Latest);
     assert.equal(SchemaUpgrades.Latest, expectedSchema.LatestVersion);
@@ -9386,7 +9387,7 @@ const SECRET_PREMISE_STORE_SUITE = Object.freeze({
   DbName: 'v5-upgrade.sqlite',
   DropSecretPremiseSql: 'ALTER TABLE campaigns DROP COLUMN secret_premise',
   SetVersionFiveSql: 'PRAGMA user_version = 5',
-  ExpectedLatest: 29,
+  ExpectedLatest: 30,
   EmptyText: '',
   Newline: '\n',
   CampaignTitle: 'Lantern Harbor',
@@ -9509,7 +9510,7 @@ const WAVE_4_PROSE_STORE_SUITE = Object.freeze({
   TempPrefix: 'worlds-store-wave4-prose-',
   FullUpgradeDbName: 'v6-full-upgrade.sqlite',
   PartialUpgradeDbName: 'v6-partial-upgrade.sqlite',
-  ExpectedLatest: 29,
+  ExpectedLatest: 30,
   EmptyText: '',
   CampaignTitle: 'Ashen Spire',
   OtherCampaignTitle: 'Default Prose',
@@ -9962,7 +9963,7 @@ const V9_RETIRED_MODEL_UPGRADE_SUITE = Object.freeze({
   SelectCampaignModelsSql: 'SELECT models_json FROM campaigns WHERE id = ?',
   UpdateCampaignModelsSql: 'UPDATE campaigns SET models_json = ? WHERE id = ?',
   ModelsKey: 'models',
-  ExpectedLatest: 29,
+  ExpectedLatest: 30,
   ParentDir: '..',
   SrcDir: 'src',
   OpenRouterDir: 'openrouter',
@@ -10878,7 +10879,7 @@ const REGEN_USER_TURN_STORE_SUITE = Object.freeze({
     ALTER TABLE encounter_npcs DROP COLUMN merged_into_character_id;
     PRAGMA user_version = 28;
   `,
-  UpgradedVersion: 29,
+  UpgradedVersion: 30,
   BeatColumnsSql: 'PRAGMA table_info(beats)',
   WalkOnColumnsSql: 'PRAGMA table_info(encounter_npcs)',
   SceneLineColumn: 'scene_line',
@@ -11862,7 +11863,7 @@ const ENCOUNTER_NPC_PRESENCE_STORE_SUITE = Object.freeze({
   UpdateLegacySnapshotSql: 'UPDATE turns SET encounter_npcs_before_json = ? WHERE id = ?',
   ReadIndexSql: "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_encounter_npcs_campaign_presence'",
   MemoryDb: ':memory:',
-  ExpectedLatest: 29,
+  ExpectedLatest: 30,
   LabelActive: 'In scene',
   LabelRemote: 'Remote',
   LabelDeparted: 'Departed',
@@ -12199,7 +12200,7 @@ const REFUSAL_ROUTING_TASK1_STORE_SUITE = Object.freeze({
   TableInfoCampaignsSql: 'PRAGMA table_info(campaigns)',
   ContentCeilingColumn: 'content_ceiling',
   RefusalPolicyColumn: 'refusal_policy',
-  ExpectedLatest: 29,
+  ExpectedLatest: 30,
   EmptyModelsJson: '{}',
   EmptyText: '',
   WhitespaceText: '   ',
@@ -13649,7 +13650,7 @@ describe('Task B1: Schema v18 upgrade, brainRoundAutoApply/brainAutoApply, Recur
     MemoryDb: ':memory:',
     VersionSeventeen: 17,
     VersionEighteen: 18,
-    ExpectedLatest: 29,
+    ExpectedLatest: 30,
     DropV18ColumnsSql: `
       ALTER TABLE campaigns DROP COLUMN brain_auto_apply;
       ALTER TABLE brain_summaries DROP COLUMN scene_number;
@@ -13959,7 +13960,7 @@ describe('Task C1: Schema v19 upgrade & 3-tier knowledge depth store CRUD', () =
     DbName: 'v19-knowledge-depth.sqlite',
     MemoryDb: ':memory:',
     VersionNineteen: 19,
-    ExpectedLatestVersion: 29,
+    ExpectedLatestVersion: 30,
     DowngradeToV18Sql: `
       CREATE TABLE glossary_entries_v18 (
         id TEXT PRIMARY KEY,
@@ -14300,7 +14301,7 @@ describe('Task D1: CharacterCard hiddenFeaturesKnownBy, BrainRound hiddenFeature
     TempPrefix: 'worlds-v20-upgrade-',
     DbFileName: 'v19-to-v20.sqlite',
     VersionTwenty: 20,
-    ExpectedLatestVersion: 29,
+    ExpectedLatestVersion: 30,
     Zero: 0,
     One: 1,
     TurnLimit: 10,
@@ -14744,9 +14745,9 @@ describe('Schema v26 upgrade and the fixed_by_hand finding status', () => {
     UserText: 'Ask about the writ.',
     AssistantText: 'The writ is in the pouch.',
     NarratorName: 'Narrator',
-    ExpectedLatestVersion: 29,
-    NewerVersionSql: 'PRAGMA user_version = 30',
-    NewerVersionPattern: /Database schema version 30 is newer than this app supports \(29\)\./,
+    ExpectedLatestVersion: 30,
+    NewerVersionSql: 'PRAGMA user_version = 31',
+    NewerVersionPattern: /Database schema version 31 is newer than this app supports \(30\)\./,
     UnknownStatus: 'nonsense',
     FixedByHandValue: 'fixed_by_hand',
     FixedByHandLabel: 'Fixed by hand',
@@ -15049,7 +15050,7 @@ describe('Schema v26 upgrade and the fixed_by_hand finding status', () => {
     }
   });
 
-  it('refuses a database whose schema version is newer than 29', () => {
+  it('refuses a database whose schema version is newer than 30', () => {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
     const dbPath = path.join(tempDir, suite.NewerDbName);
     try {
@@ -15095,6 +15096,180 @@ describe('Schema v26 upgrade and the fixed_by_hand finding status', () => {
 
       assert.throws(() => store.listOpenFindingsForTurn(suite.BlankText, firstTurn.id), RangeError);
       assert.throws(() => store.listOpenFindingsForTurn(firstCampaign.id, suite.BlankText), RangeError);
+    } finally {
+      store.close();
+    }
+  });
+});
+
+describe('DirectorInitiative enum, v30 schema upgrade, and SqliteStore persistence', () => {
+  const suite = Object.freeze({
+    MemoryDb: ':memory:',
+    TempPrefix: 'worlds-store-v30-',
+    DbName: 'v29-to-v30.sqlite',
+    VersionThirty: 30,
+    ExpectedLatestVersion: 30,
+    DowngradeToV29Sql: `
+      ALTER TABLE campaigns DROP COLUMN director_initiative;
+      PRAGMA user_version = 29;
+    `,
+    TableInfoCampaignsSql: 'PRAGMA table_info(campaigns)',
+    DirectorInitiativeColumn: 'director_initiative',
+    CampaignTitle: 'Echoes of Eldoria',
+    WizardTitle: 'Eldoria Wizard',
+    OtherTitle: 'Default Initiative',
+    WaitLabel: 'Wait for player',
+    BalancedLabel: 'Balanced',
+    PullLabel: 'Pull the plot',
+    UnknownName: 'Auto Pilot',
+    InvalidValues: Object.freeze(['pull_plot', 'aggressive', '', null, 42]),
+    PlayerSlug: 'frost',
+    PlayerName: 'Frost',
+    LocationKeep: 'Ashvale Keep',
+    SceneOne: 1,
+    UserText: 'Lead the way.',
+    AssistantText: 'Artemis swings into the saddle.',
+    NarratorName: 'Narrator',
+  });
+
+  it('freezes DirectorInitiative, maps all labels and names, and rejects invalid values', () => {
+    assert.equal(Object.isFrozen(DirectorInitiative), true);
+    assert.equal(Object.isFrozen(DirectorInitiative.AllValues), true);
+    assert.equal(DirectorInitiative.Default, DirectorInitiative.Balanced);
+    assert.deepEqual(DirectorInitiative.AllValues, [
+      DirectorInitiative.WaitForPlayer,
+      DirectorInitiative.Balanced,
+      DirectorInitiative.PullThePlot,
+    ]);
+    assert.equal(DirectorInitiative.isValid(DirectorInitiative.WaitForPlayer), true);
+    assert.equal(DirectorInitiative.isValid(DirectorInitiative.Balanced), true);
+    assert.equal(DirectorInitiative.isValid(DirectorInitiative.PullThePlot), true);
+    assert.equal(DirectorInitiative.label(DirectorInitiative.WaitForPlayer), suite.WaitLabel);
+    assert.equal(DirectorInitiative.label(DirectorInitiative.Balanced), suite.BalancedLabel);
+    assert.equal(DirectorInitiative.label(DirectorInitiative.PullThePlot), suite.PullLabel);
+    assert.equal(DirectorInitiative.fromName(suite.WaitLabel), DirectorInitiative.WaitForPlayer);
+    assert.equal(DirectorInitiative.fromName(suite.BalancedLabel), DirectorInitiative.Balanced);
+    assert.equal(DirectorInitiative.fromName(suite.PullLabel), DirectorInitiative.PullThePlot);
+    assert.equal(DirectorInitiative.fromName(suite.UnknownName), null);
+
+    for (const badValue of suite.InvalidValues) {
+      assert.equal(DirectorInitiative.isValid(badValue), false);
+      assert.throws(() => DirectorInitiative.label(badValue), RangeError);
+    }
+  });
+
+  it('upgrades a v29 database to v30 with default balanced initiative without bumping local_change_seq', () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
+    tempDirs.push(tempDir);
+    const dbPath = path.join(tempDir, suite.DbName);
+    let campaignId;
+    let seqBeforeUpgrade;
+
+    const seedStore = new SqliteStore(dbPath);
+    try {
+      const created = seedStore.createCampaign({ title: suite.CampaignTitle });
+      campaignId = created.id;
+      seqBeforeUpgrade = seedStore.getLocalChangeSeq();
+    } finally {
+      seedStore.close();
+    }
+
+    const rawDb = new DatabaseSync(dbPath);
+    try {
+      rawDb.exec(suite.DowngradeToV29Sql);
+    } finally {
+      rawDb.close();
+    }
+
+    const upgraded = new SqliteStore(dbPath);
+    try {
+      assert.equal(readUserVersion(dbPath), suite.ExpectedLatestVersion);
+      assert.equal(SchemaUpgrades.Latest, suite.ExpectedLatestVersion);
+      assert.equal(upgraded.getLocalChangeSeq(), seqBeforeUpgrade);
+      assert.equal(upgraded.getCampaign(campaignId).directorInitiative, DirectorInitiative.Balanced);
+    } finally {
+      upgraded.close();
+    }
+
+    const inspectDb = new DatabaseSync(dbPath);
+    try {
+      const columnNames = inspectDb.prepare(suite.TableInfoCampaignsSql).all().map((column) => column.name);
+      assert.equal(columnNames.includes(suite.DirectorInitiativeColumn), true);
+      const stepThirty = SchemaUpgrades.steps.find((step) => step.version === suite.VersionThirty);
+      stepThirty.apply(inspectDb);
+    } finally {
+      inspectDb.close();
+    }
+
+    const reopened = new SqliteStore(dbPath);
+    try {
+      assert.equal(reopened.getLocalChangeSeq(), seqBeforeUpgrade);
+      assert.equal(reopened.getCampaign(campaignId).directorInitiative, DirectorInitiative.Balanced);
+    } finally {
+      reopened.close();
+    }
+  });
+
+  it('persists directorInitiative across create, update, wizard, and reset while rejecting invalid values without bumping local_change_seq', () => {
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      const defaultCampaign = store.createCampaign({ title: suite.OtherTitle });
+      assert.equal(defaultCampaign.directorInitiative, DirectorInitiative.Balanced);
+
+      for (const tier of DirectorInitiative.AllValues) {
+        const created = store.createCampaign({
+          title: suite.CampaignTitle,
+          directorInitiative: tier,
+        });
+        assert.equal(created.directorInitiative, tier);
+        assert.equal(store.getCampaign(created.id).directorInitiative, tier);
+
+        const wizardCreated = store.createCampaignFromWizard({
+          title: suite.WizardTitle,
+          directorInitiative: tier,
+        });
+        assert.equal(wizardCreated.campaign.directorInitiative, tier);
+        assert.equal(store.getCampaign(wizardCreated.campaign.id).directorInitiative, tier);
+      }
+
+      const updatedPull = store.updateCampaign(defaultCampaign.id, {
+        directorInitiative: DirectorInitiative.PullThePlot,
+      });
+      assert.equal(updatedPull.directorInitiative, DirectorInitiative.PullThePlot);
+
+      const player = store.createCharacter(defaultCampaign.id, {
+        slug: suite.PlayerSlug,
+        name: suite.PlayerName,
+        isPlayer: true,
+      });
+      store.commitTurnPair({
+        campaignId: defaultCampaign.id,
+        userTurn: { mode: TurnMode.Normal, rawText: suite.UserText },
+        userBeat: { speakerType: SpeakerType.Player, characterId: player.id, speakerName: player.name, text: suite.UserText },
+        assistantTurn: { mode: TurnMode.Normal, rawText: suite.AssistantText },
+        assistantBeats: [{ speakerType: SpeakerType.Narrator, characterId: null, speakerName: suite.NarratorName, text: suite.AssistantText }],
+        nextSceneState: buildSceneState(suite.LocationKeep, suite.SceneOne, [player.id]),
+      });
+      store.resetCampaignToTurnOne(defaultCampaign.id);
+      assert.equal(store.getCampaign(defaultCampaign.id).directorInitiative, DirectorInitiative.PullThePlot);
+
+      const seqBeforeInvalid = store.getLocalChangeSeq();
+      for (const badValue of suite.InvalidValues) {
+        assert.throws(
+          () => store.createCampaign({ title: suite.CampaignTitle, directorInitiative: badValue }),
+          RangeError,
+        );
+        assert.throws(
+          () => store.updateCampaign(defaultCampaign.id, { directorInitiative: badValue }),
+          RangeError,
+        );
+        assert.throws(
+          () => store.createCampaignFromWizard({ title: suite.WizardTitle, directorInitiative: badValue }),
+          RangeError,
+        );
+      }
+      assert.equal(store.getLocalChangeSeq(), seqBeforeInvalid);
+      assert.equal(store.getCampaign(defaultCampaign.id).directorInitiative, DirectorInitiative.PullThePlot);
     } finally {
       store.close();
     }

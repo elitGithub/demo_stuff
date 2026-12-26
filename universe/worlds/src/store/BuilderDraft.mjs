@@ -3,6 +3,7 @@ import { EncounterConfig } from './EncounterConfig.mjs';
 import { PlainObjectCheck } from './PlainObjectCheck.mjs';
 import { WorldTemplate } from './WorldTemplate.mjs';
 import { BuilderSection } from './enums/BuilderSection.mjs';
+import { AmbienceCadence } from './enums/AmbienceCadence.mjs';
 import { CampaignType } from './enums/CampaignType.mjs';
 
 export class BuilderDraft {
@@ -57,6 +58,8 @@ export class BuilderDraft {
       CampaignType: 'campaignType',
       ActiveSection: 'activeSection',
       Draft: 'draft',
+      Scenario: 'scenario',
+      AmbienceCadence: 'ambienceCadence',
     }),
     Messages: Object.freeze({
       PartialNotBoolean: 'partial must be a boolean.',
@@ -210,6 +213,17 @@ export class BuilderDraft {
         raw.draft.scenario.visualStyle !== undefined
       ) {
         normalizedVisualStyle = CampaignVisualStyle.normalize(raw.draft.scenario.visualStyle);
+      }
+
+      if (
+        raw.draft.scenario !== undefined &&
+        raw.draft.scenario.ambienceCadence !== undefined
+      ) {
+        const ambienceField = `${fields.Draft}${settings.Dot}${fields.Scenario}${settings.Dot}${fields.AmbienceCadence}`;
+        if (typeof raw.draft.scenario.ambienceCadence !== settings.StringType) {
+          throw new TypeError(`${ambienceField}${messages.MustBeString}`);
+        }
+        AmbienceCadence.label(raw.draft.scenario.ambienceCadence);
       }
 
       for (const arrayKey of settings.ArrayDraftKeys) {

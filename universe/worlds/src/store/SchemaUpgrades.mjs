@@ -20,7 +20,7 @@ import { SceneStyle } from './enums/SceneStyle.mjs';
 import { WorldStateVisibility } from './enums/WorldStateVisibility.mjs';
 
 export class SchemaUpgrades {
-  static Latest = 29;
+  static Latest = 30;
 
   static Settings = Object.freeze({
     SceneStylesKey: 'sceneStyles',
@@ -50,6 +50,8 @@ export class SchemaUpgrades {
     AddProsePovSql: "ALTER TABLE campaigns ADD COLUMN prose_pov TEXT NOT NULL DEFAULT 'third_person'",
     AddProseTenseSql: "ALTER TABLE campaigns ADD COLUMN prose_tense TEXT NOT NULL DEFAULT 'past'",
     AddProseSampleSql: "ALTER TABLE campaigns ADD COLUMN prose_sample TEXT NOT NULL DEFAULT ''",
+    DirectorInitiativeColumn: 'director_initiative',
+    AddDirectorInitiativeSql: "ALTER TABLE campaigns ADD COLUMN director_initiative TEXT NOT NULL DEFAULT 'balanced' CHECK (director_initiative IN ('wait_for_player', 'balanced', 'pull_the_plot'))",
     EncounterNpcsTable: 'encounter_npcs',
     MannerColumn: 'manner',
     WantsColumn: 'wants',
@@ -2392,6 +2394,24 @@ export class SchemaUpgrades {
           !SchemaUpgrades.hasColumn(db, settings.EncounterNpcsTable, settings.MergedIntoCharacterIdColumn)
         ) {
           db.exec(settings.AddEncounterNpcMergedIntoSql);
+        }
+      },
+    }),
+    Object.freeze({
+      version: 30,
+
+      /**
+       * @param {import('node:sqlite').DatabaseSync} db
+       * @returns {void}
+       * @throws {Error}
+       */
+      apply(db) {
+        const settings = SchemaUpgrades.Settings;
+        if (
+          SchemaUpgrades.hasTable(db, settings.CampaignsTable) &&
+          !SchemaUpgrades.hasColumn(db, settings.CampaignsTable, settings.DirectorInitiativeColumn)
+        ) {
+          db.exec(settings.AddDirectorInitiativeSql);
         }
       },
     }),

@@ -17,6 +17,7 @@ import { CastNameMatcher } from '../src/engine/CastNameMatcher.mjs';
 import { CharacterBrain } from '../src/engine/CharacterBrain.mjs';
 import { ContentGuidance } from '../src/engine/ContentGuidance.mjs';
 import { Director } from '../src/engine/Director.mjs';
+import { DirectorInitiativeGuidance } from '../src/engine/DirectorInitiativeGuidance.mjs';
 import { EncounterNpcRoster } from '../src/engine/EncounterNpcRoster.mjs';
 import { EncounterRoller } from '../src/engine/EncounterRoller.mjs';
 import { PlayerBeatKind } from '../src/engine/enums/PlayerBeatKind.mjs';
@@ -71,6 +72,7 @@ import { BusyLevel } from '../src/store/enums/BusyLevel.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
 import { ContentCeiling } from '../src/store/enums/ContentCeiling.mjs';
+import { DirectorInitiative } from '../src/store/enums/DirectorInitiative.mjs';
 import { EncounterNpcPresence } from '../src/store/enums/EncounterNpcPresence.mjs';
 import { EntityRefKind } from '../src/store/enums/EntityRefKind.mjs';
 import { EntryAuthor } from '../src/store/enums/EntryAuthor.mjs';
@@ -93,6 +95,7 @@ import { ReplyLength } from '../src/store/enums/ReplyLength.mjs';
 import { RoundCharacterState } from '../src/store/enums/RoundCharacterState.mjs';
 import { RoundState } from '../src/store/enums/RoundState.mjs';
 import { RuleStage } from '../src/store/enums/RuleStage.mjs';
+import { SceneSetting } from '../src/store/enums/SceneSetting.mjs';
 import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
 import { SceneType } from '../src/store/enums/SceneType.mjs';
 import { SpeakerType } from '../src/store/enums/SpeakerType.mjs';
@@ -781,8 +784,8 @@ const TURN_SIZE_SUITE = Object.freeze({
   SoloReply: '<narrator size="beat">The fire settles.</narrator>',
   SoloOpening: 'Turn size: every <narrator> carries size="answer|beat|scene", which says how much the reply holds.',
   EnsembleOpening: 'Turn size: every <narrator> and every named-Cast <direction> carries size="answer|beat|scene", which says how much that reply holds.',
-  SizeRuleBody: 'answer = only the direct answer or reaction to what the player just did. beat = that answer or reaction plus the world moving once (one stroke of the place, or one other person doing something); this is the ordinary turn. scene = a full passage (the place in detail, an exchange played out), for when the player arrives somewhere, a scene opens or changes, time passes, something breaks out, or the player looks around or asks an open question about the place. Never pick smaller than the moment: someone walking into a place gets the place. The size is yours to set each turn: it bounds every rule above that asks to build forward or add fresh beats, and it outranks any campaign rule that leaves pacing to the writer.',
-  BriefRule: 'Brief: the text inside <narrator> and <direction> says, in one or two sentences, the one thing each person it covers does or says next, what in the place moves this turn if anything, and where the reply stops—what is left for the player to act on (a look, a silence, something happening; it need not be a question). One thing is one: an answer, one act, or one point made. A brief that strings several together (does this, notes that, then offers a third) is several turns: give the first and keep the rest for later turns; only a brief of size scene holds more. Naming where the reply stops is part of the brief, whatever a campaign rule says about leaving pacing to the writer. A brief gives what a person does, says, shows or notices. What it adds up to is the player\'s to work out: when the player is searching, questioning or working something out, hand over what is there to be found a piece at a time, and let nobody put the pieces together or name the answer unless the player asks that person what they make of it. A campaign rule that asks for a reveal is met by something found or shown, not by a person explaining it. A person tells what they know when asked, or when they have their own reason to say it now, and then that part only. NEVER restate what the player just wrote; the writer already has the player\'s line.',
+  SizeRuleBody: 'answer = only the direct answer or reaction to what the player just did. beat = that answer or reaction plus the world moving once (one stroke of the place, or one other person doing something); this is the ordinary turn. scene = a full passage (the place in detail, an exchange played out), for when the player arrives somewhere, a scene opens or changes, time passes, something breaks out, or the player looks around or asks an open question about the place. Never pick smaller than the moment: someone walking into a place gets the place. The size is yours to set each turn: it bounds how much prose and staging a reply holds, and it outranks any campaign rule that leaves reply length or pacing to the writer. A short reply can still move the scene forward with a decisive NPC action, consequence, or shift.',
+  BriefRule: 'Brief: the text inside <narrator> and <direction> says, in one or two sentences, the one thing each person it covers does or says next, what in the place moves this turn if anything, and where the reply stops—after the character\'s move or world event lands, leaving a live outcome for the player to react to (a shift, a silence, a discovery, or something already in motion; never a character pausing mid-action to ask permission for something they would do on their own under your Director initiative setting). One thing is one: an answer, one act, or one point made. A brief that strings several together (does this, notes that, then offers a third) is several turns: give the first and keep the rest for later turns; only a brief of size scene holds more. Naming where the reply stops is part of the brief, whatever a campaign rule says about leaving pacing to the writer. A brief gives what a person does, says, shows or notices. What it adds up to is the player\'s to work out: when the player is searching, questioning or working something out, hand over what is there to be found a piece at a time, and let nobody put the pieces together or name the answer unless the player asks that person what they make of it. A campaign rule that asks for a reveal is met by something found or shown, not by a person explaining it. A person tells what they know when asked, or when they have their own reason to say it now, and then that part only. NEVER restate what the player just wrote; the writer already has the player\'s line.',
   EnsembleSharing: 'When several named Cast answer in one turn they share it: at most one of them gets beat or scene, the others get answer.',
   ResponderRuleTail: 'and must NOT be the player character. Outside full_group, give a <direction> only to someone with a reason to act this turn—spoken to, acted upon, or with something of their own to do now; being present is not a reason.',
   SoloRepairLine: 'Keep size="answer|beat|scene" on <narrator>.',
@@ -4959,7 +4962,7 @@ describe('HistoryWindow.buildMessages multi-turn hygiene and Director ambience g
     RuleFifteenPrefix: '15. Collaborative "Yes, and":',
     RuleSixteenPrefix: '16. Forced encounter disposition:',
     EnsembleRuleFourPlaceNative: '<npc_add> for walk-on people who naturally belong to the current place',
-    EnsembleRuleFourNoExternal: 'NEVER invent unprompted named cast arrivals or external interruptions when encounterRoll.triggered is false and neither CURRENT TURN INPUT nor oocNudge explicitly brings them in or describes them (Described cast rule).',
+    EnsembleRuleFourNoExternal: 'NEVER invent unprompted absent named cast arrivals or out-of-nowhere ambushes when encounterRoll.triggered is false and neither CURRENT TURN INPUT nor oocNudge explicitly brings them in or describes them (Described cast rule). This does NOT freeze the scene: opposition already in the scene, ticking clocks, and people or consequences already on their way in OPEN THREADS or RECENT TURNS still advance on their own schedule as your Director initiative setting directs.',
     EnsembleNarratorAmbience: 'brief, OPTIONAL text: fill ONLY when location or time changed, a physical world event or magic effect occurred, walk-ons act/arrive/depart, or <pacing> is narrator_only; leave the text empty on pure cast-to-player dialogue or banter in an established room with no walk-ons or environmental shifts, but ALWAYS give the size (<narrator size="beat"/>); direct specific active or remote walk-ons via <direction to="{handle}"> instead; leave specific gestures and phrasing to the Narrator; NEVER restate the player\'s own move; NEVER put cast reactions, dialogue, or replies here—even under an anonymous label like "the stranger" or "the woman"',
     EnsembleNarratorNoQuotes: 'NEVER write quoted dialogue ("...") or finished prose',
     DirectorReply: [
@@ -12845,7 +12848,7 @@ describe('ReplyStream', () => {
 describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and failures', () => {
   const HTTP_UNAUTHORIZED = 401;
   const CONTEXT_128K = 131072;
-  const CONTEXT_TIGHT = 12300;
+  const CONTEXT_TIGHT = 13500;
   const CONTEXT_TINY = 3010;
   const CONTEXT_DIRECTOR_OVERFLOW = 4000;
   const MODEL_MINI = 'openai/gpt-4.1-mini';
@@ -13235,7 +13238,7 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
     store.importTurns(campaign.id, rows);
   }
 
-  it('bounds Hero-Gone-scale 300-turn history under ModelCatalog 131072 and trims actively under tight 12300', async () => {
+  it('bounds Hero-Gone-scale 300-turn history under ModelCatalog 131072 and trims actively under tight 13500', async () => {
     const largeFixture = createWorldFixture({ pedantEnabled: false });
     try {
       const { store, campaign, frost, lize, collette } = largeFixture;
@@ -13360,7 +13363,7 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
         [MODEL_MINI]: CONTEXT_TIGHT,
         [MODEL_MAIN]: CONTEXT_TIGHT,
       });
-      const tightUsage = { prompt_tokens: 9300, completion_tokens: 40, cost: 0.0011 };
+      const tightUsage = { prompt_tokens: 10500, completion_tokens: 40, cost: 0.0011 };
       const { client: tightClient, calls: tightCalls } = createScriptedClient([
         {
           text: buildTaggedDirectorPlan({
@@ -27405,7 +27408,7 @@ const REFUSAL_ROUTING_TASK3_SUITE = Object.freeze({
   LogicFallbackModel: 'deepseek/deepseek-logic-fallback',
   LargeContext: 128000,
   SmallFallbackContext: 6200,
-  SmallDirectorFallbackContext: 14000,
+  SmallDirectorFallbackContext: 14500,
   FallbackSampling: Object.freeze({
     temperature: 0.55,
     minP: 0.08,
@@ -35715,6 +35718,368 @@ describe(RP41_TASK4_ENGINE_SUITE.SuiteTitle, () => {
       assert.equal(milestoneLine.includes(`${WorldStateSlice.Settings.FacetRefPrefix}${fadedFacet.code}`), false);
     } finally {
       fixture.store.close();
+    }
+  });
+});
+
+describe('DirectorInitiativeGuidance and Echoes of Eldoria momentum regression', () => {
+  const suite = Object.freeze({
+    MemoryDb: ':memory:',
+    DirectorModel: 'openai/gpt-4.1-mini',
+    MainModel: 'openai/gpt-4.1-mini',
+    ComposerModel: 'openai/gpt-4.1-mini',
+    CampaignTitle: 'Echoes of Eldoria',
+    Premise: 'A cautious outsider travels with three capable companions along the Ashvale border.',
+    FrostSlug: 'frost',
+    FrostName: 'Frost',
+    SeraphinaSlug: 'seraphina',
+    SeraphinaName: 'Seraphina',
+    FayeSlug: 'faye',
+    FayeName: 'Faye',
+    ArtemisSlug: 'artemis',
+    ArtemisName: 'Artemis',
+    ArtemisWant: 'Press ahead to the sheep-run before Dorn\'s relief patrol cuts off the road.',
+    SeraphinaWant: 'Check the courier\'s saddlebag before anyone else claims it.',
+    LocationPostern: 'Ashvale Keep — Postern Gate',
+    LocationSheepRun: 'The Sheep-Run Past the Old Lime Kiln',
+    DayTwo: 2,
+    SceneFive: 5,
+    TimeMorning: 'Morning',
+    TimeNoon: 'Noon',
+    SlotMinutes: 15,
+    OpenThreadDorn: 'Dorn\'s relief patrol is due on the Ashvale road within the hour.',
+    OpenThreadCourier: 'The sheepfold courier is tightening his saddle girth near the lime kiln.',
+    PlayerGoSignal: 'Lead the way to that sheep-run, Artemis.',
+    DirectorSameClockReply: [
+      '<scene changed="yes">The Sheep-Run Past the Old Lime Kiln | day 2 | Morning | private</scene>',
+      '<duration>medium</duration>',
+      '<busy>sparse</busy>',
+      '<setting>outdoors</setting>',
+      '<situation>The party rides out through the postern gate and reaches the sheep-run past the old lime kiln.</situation>',
+      '<input>player</input>',
+      '<encounter accepted="no"></encounter>',
+      '<pacing>focused_one</pacing>',
+      '<narrator size="scene">The four horses clear the postern arch and follow the wet chalk track past the cold lime kiln into the hollow of the sheep-run.</narrator>',
+      '<direction to="artemis" reacting="player" size="beat">Artemis swings down at the stone wall and points out the fresh boot tracks by the collapsed pen, stopping once she crouches beside the gate.</direction>',
+      '<style>none</style>',
+    ].join('\n'),
+    DirectorStoryClockReply: [
+      '<scene changed="yes">The Sheep-Run Past the Old Lime Kiln | day 2 | Noon | private</scene>',
+      '<time cause="story">ride out to the sheep-run</time>',
+      '<duration>medium</duration>',
+      '<busy>sparse</busy>',
+      '<setting>outdoors</setting>',
+      '<situation>By midday the riders reach the sheep-run past the old lime kiln.</situation>',
+      '<input>player</input>',
+      '<encounter accepted="no"></encounter>',
+      '<pacing>focused_one</pacing>',
+      '<narrator size="scene">The chalk track climbs out of Ashvale valley until the sun stands high over the collapsed sheep-run.</narrator>',
+      '<direction to="artemis" reacting="player" size="beat">Artemis dismounts at the drystone wall and checks the mud along the gate, stopping once she spots the courier\'s discarded strap.</direction>',
+      '<style>none</style>',
+    ].join('\n'),
+    DirectorRegenReply: [
+      '<scene changed="no">Ashvale Keep — Postern Gate | day 2 | Morning | private</scene>',
+      '<duration>short</duration>',
+      '<busy>sparse</busy>',
+      '<setting>outdoors</setting>',
+      '<situation>Artemis checks the cinch by the postern gate while the others mount up.</situation>',
+      '<input>player</input>',
+      '<encounter accepted="no"></encounter>',
+      '<pacing>focused_one</pacing>',
+      '<narrator size="beat">Hooves clatter against the cobbles beneath the postern arch.</narrator>',
+      '<direction to="artemis" reacting="player" size="beat">Artemis swings into the saddle and looks back to Frost at the arch.</direction>',
+      '<style>none</style>',
+    ].join('\n'),
+    NarratorProse: 'The horses clear the postern gate and follow the damp track past the old lime kiln.',
+    ArtemisProse: 'Artemis drops from the saddle beside the drystone wall and points to the tracks.',
+    OldDoorwayBanFragment: 'do NOT teleport or jump time yet',
+    OpenThreadsToken: 'OPEN THREADS',
+    TierHeaders: Object.freeze({
+      [DirectorInitiative.WaitForPlayer]: 'Director initiative (Wait for player):',
+      [DirectorInitiative.Balanced]: 'Director initiative (Balanced):',
+      [DirectorInitiative.PullThePlot]: 'Director initiative (Pull the plot):',
+    }),
+    EnsembleMarker: 'cast and walk-ons',
+    SoloMarker: 'NPCs',
+    EnsembleTierMarkers: Object.freeze({
+      [DirectorInitiative.WaitForPlayer]: 'play a departure or bridge beat',
+      [DirectorInitiative.Balanced]: 'without pausing to ask "Say the word"',
+      [DirectorInitiative.PullThePlot]: 'Act first unless the player explicitly tells characters to wait.',
+    }),
+    SoloTierMarkers: Object.freeze({
+      [DirectorInitiative.WaitForPlayer]: 'play a departure or bridge beat',
+      [DirectorInitiative.Balanced]: 'without pausing to ask permission',
+      [DirectorInitiative.PullThePlot]: 'Act first unless the player explicitly tells NPCs to wait.',
+    }),
+    InvalidInitiative: 'hyper_drive',
+    UnknownOptionObject: Object.freeze({ isSolo: false, extra: true }),
+    NonBooleanIsSolo: Object.freeze({ isSolo: 'yes' }),
+    Zero: 0,
+    One: 1,
+    Three: 3,
+    ZeroOdds: 0,
+  });
+
+  /**
+   * @param {string} directorInitiative
+   * @returns {{store: SqliteStore, campaign: object, frost: object, seraphina: object, faye: object, artemis: object}}
+   * @throws {Error}
+   */
+  const createEldoriaFixture = (directorInitiative) => {
+    const store = new SqliteStore(suite.MemoryDb);
+    store.updateSettings({
+      pedantEnabled: false,
+      models: {
+        director: suite.DirectorModel,
+        main: suite.MainModel,
+        recurring: suite.MainModel,
+        composer: suite.ComposerModel,
+      },
+    });
+    const campaign = store.createCampaign({
+      title: suite.CampaignTitle,
+      premise: suite.Premise,
+      directorInitiative,
+      encounterPublicOdds: suite.ZeroOdds,
+      encounterPrivateOdds: suite.ZeroOdds,
+      timeRollOdds: suite.ZeroOdds,
+      scribeInterval: suite.Zero,
+    });
+    const frost = store.createCharacter(campaign.id, {
+      slug: suite.FrostSlug,
+      name: suite.FrostName,
+      isPlayer: true,
+      tier: CharacterTier.Main,
+      card: CharacterCard.empty(),
+    });
+    const seraphina = store.createCharacter(campaign.id, {
+      slug: suite.SeraphinaSlug,
+      name: suite.SeraphinaName,
+      tier: CharacterTier.Main,
+      card: CharacterCard.empty(),
+    });
+    const faye = store.createCharacter(campaign.id, {
+      slug: suite.FayeSlug,
+      name: suite.FayeName,
+      tier: CharacterTier.Main,
+      card: CharacterCard.empty(),
+    });
+    const artemis = store.createCharacter(campaign.id, {
+      slug: suite.ArtemisSlug,
+      name: suite.ArtemisName,
+      tier: CharacterTier.Main,
+      card: CharacterCard.empty(),
+    });
+    store.createCardEntry(campaign.id, artemis.id, {
+      kind: EntryKind.Want,
+      text: suite.ArtemisWant,
+    });
+    store.createCardEntry(campaign.id, seraphina.id, {
+      kind: EntryKind.Want,
+      text: suite.SeraphinaWant,
+    });
+    const updatedCampaign = store.updateCampaign(campaign.id, {
+      playerCharacterId: frost.id,
+      sceneState: {
+        sceneNumber: suite.SceneFive,
+        day: suite.DayTwo,
+        timeLabel: suite.TimeMorning,
+        slotMinutes: suite.SlotMinutes,
+        location: suite.LocationPostern,
+        sceneType: SceneType.Private,
+        busyLevel: BusyLevel.Sparse,
+        setting: SceneSetting.Outdoors,
+        presentIds: [frost.id, seraphina.id, faye.id, artemis.id],
+        remoteIds: [],
+        offscreenNotes: {},
+        activeWalkOns: [],
+        style: SceneStyle.None,
+        pinnedStyle: null,
+        facts: [],
+      },
+    });
+    return { store, campaign: updatedCampaign, frost, seraphina, faye, artemis };
+  };
+
+  it('validates DirectorInitiativeGuidance tiers, defaults, strict options, and Solo OPEN THREADS exclusion', () => {
+    assert.equal(Object.isFrozen(DirectorInitiativeGuidance), true);
+    assert.deepEqual(
+      DirectorInitiativeGuidance.directorLines(undefined),
+      [DirectorInitiativeGuidance.Settings.EnsembleRules[DirectorInitiative.Balanced]],
+    );
+    assert.deepEqual(
+      DirectorInitiativeGuidance.directorLines(null),
+      [DirectorInitiativeGuidance.Settings.EnsembleRules[DirectorInitiative.Balanced]],
+    );
+    const nullProtoOptions = Object.assign(Object.create(null), { isSolo: true });
+    assert.deepEqual(
+      DirectorInitiativeGuidance.directorLines(DirectorInitiative.PullThePlot, nullProtoOptions),
+      [DirectorInitiativeGuidance.Settings.SoloRules[DirectorInitiative.PullThePlot]],
+    );
+
+    for (const tier of DirectorInitiative.AllValues) {
+      const ensembleLines = DirectorInitiativeGuidance.directorLines(tier, { isSolo: false });
+      const soloLines = DirectorInitiativeGuidance.directorLines(tier, { isSolo: true });
+      assert.equal(Object.isFrozen(ensembleLines), true);
+      assert.equal(Object.isFrozen(soloLines), true);
+      assert.deepEqual(ensembleLines, [DirectorInitiativeGuidance.Settings.EnsembleRules[tier]]);
+      assert.deepEqual(soloLines, [DirectorInitiativeGuidance.Settings.SoloRules[tier]]);
+      assert.equal(ensembleLines[suite.Zero].startsWith(suite.TierHeaders[tier]), true);
+      assert.equal(soloLines[suite.Zero].startsWith(suite.TierHeaders[tier]), true);
+      assert.equal(ensembleLines[suite.Zero].includes(suite.EnsembleMarker), true);
+      assert.equal(ensembleLines[suite.Zero].includes(suite.SoloMarker), false);
+      assert.equal(soloLines[suite.Zero].includes(suite.SoloMarker), true);
+      assert.equal(soloLines[suite.Zero].includes(suite.EnsembleMarker), false);
+      assert.equal(ensembleLines[suite.Zero].includes(suite.EnsembleTierMarkers[tier]), true);
+      assert.equal(soloLines[suite.Zero].includes(suite.SoloTierMarkers[tier]), true);
+      assert.equal(soloLines[suite.Zero].includes(suite.OpenThreadsToken), false);
+    }
+
+    assert.throws(() => DirectorInitiativeGuidance.directorLines(suite.InvalidInitiative), RangeError);
+    assert.throws(() => DirectorInitiativeGuidance.directorLines(DirectorInitiative.Balanced, null), TypeError);
+    assert.throws(() => DirectorInitiativeGuidance.directorLines(DirectorInitiative.Balanced, []), TypeError);
+    assert.throws(() => DirectorInitiativeGuidance.directorLines(DirectorInitiative.Balanced, new Date()), TypeError);
+    assert.throws(
+      () => DirectorInitiativeGuidance.directorLines(DirectorInitiative.Balanced, suite.UnknownOptionObject),
+      TypeError,
+    );
+    assert.throws(
+      () => DirectorInitiativeGuidance.directorLines(DirectorInitiative.Balanced, suite.NonBooleanIsSolo),
+      TypeError,
+    );
+  });
+
+  it('injects the exact tier guidance between DoorwaySceneRule and AntiLoopRule across all three tiers in Echoes of Eldoria', async () => {
+    for (const tier of DirectorInitiative.AllValues) {
+      const fixture = createEldoriaFixture(tier);
+      try {
+        const { campaign, frost, seraphina, faye, artemis } = fixture;
+        const { client, calls } = createScriptedClient([{ text: suite.DirectorSameClockReply }]);
+        await Director.planTurn({
+          client,
+          campaign,
+          characters: [frost, seraphina, faye, artemis],
+          preState: campaign.sceneState,
+          recentTurns: [],
+          turnInput: suite.PlayerGoSignal,
+          mode: TurnMode.Normal,
+          encounterRoll: {
+            triggered: false,
+            forced: false,
+            plausibilityRequired: false,
+            targetKind: null,
+            stance: null,
+          },
+          openThreadTitles: [suite.OpenThreadDorn, suite.OpenThreadCourier],
+          wantLines: [{ slug: artemis.slug, text: suite.ArtemisWant }],
+          model: suite.DirectorModel,
+          replyReserve: DEFAULT_REPLY_RESERVE,
+        });
+
+        const systemPrompt = calls[suite.Zero].payload.messages[suite.Zero].content;
+        const userPrompt = calls[suite.Zero].payload.messages[suite.One].content;
+        const expectedTierLine = DirectorInitiativeGuidance.Settings.EnsembleRules[tier];
+        const hooksIndex = systemPrompt.indexOf(Director.Settings.CampaignHooksRule);
+        const doorwayIndex = systemPrompt.indexOf(Director.Settings.DoorwaySceneRule);
+        const tierIndex = systemPrompt.indexOf(expectedTierLine);
+        const antiLoopIndex = systemPrompt.indexOf(Director.Settings.AntiLoopRule);
+
+        assert.equal(hooksIndex >= suite.Zero, true);
+        assert.equal(doorwayIndex > hooksIndex, true);
+        assert.equal(tierIndex > doorwayIndex, true);
+        assert.equal(antiLoopIndex > tierIndex, true);
+        assert.equal(systemPrompt.includes(suite.TierHeaders[tier]), true);
+        assert.equal(systemPrompt.includes(suite.EnsembleTierMarkers[tier]), true);
+        assert.equal(systemPrompt.includes(suite.EnsembleMarker), true);
+        for (const otherTier of DirectorInitiative.AllValues) {
+          if (otherTier !== tier) {
+            assert.equal(systemPrompt.includes(suite.TierHeaders[otherTier]), false);
+          }
+        }
+        assert.equal(systemPrompt.includes(Director.Settings.SceneWantRules[suite.Zero]), true);
+        assert.equal(userPrompt.includes(suite.OpenThreadDorn), true);
+        assert.equal(userPrompt.includes(suite.OpenThreadCourier), true);
+        assert.equal(userPrompt.includes(suite.ArtemisWant), true);
+        if (tier !== DirectorInitiative.WaitForPlayer) {
+          assert.equal(systemPrompt.includes(suite.OldDoorwayBanFragment), false);
+        }
+      } finally {
+        fixture.store.close();
+      }
+    }
+  });
+
+  it('accepts Lead the way transitions on both same-clock and 1-step story-clock shifts with zero SceneGate replans, and propagates mid-campaign tier edits to regenerateLastTurn', async () => {
+    const sameClockFixture = createEldoriaFixture(DirectorInitiative.PullThePlot);
+    try {
+      const { store, campaign } = sameClockFixture;
+      const { client, calls } = createScriptedClient([
+        { text: suite.DirectorSameClockReply },
+        buildNarratorStreamEntry(suite.NarratorProse),
+        buildBrainStreamEntry({ reply: suite.ArtemisProse }),
+      ], { store });
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: new ScribeService({ store }),
+        modelCatalog: createContextCatalog(),
+      });
+
+      const sameClockResult = await engine.runTurn({
+        campaignId: campaign.id,
+        text: suite.PlayerGoSignal,
+      });
+      assert.equal(calls.length, suite.Three);
+      assert.equal(sameClockResult.sceneState.location, suite.LocationSheepRun);
+      assert.equal(sameClockResult.sceneState.timeLabel, suite.TimeMorning);
+      assert.equal(sameClockResult.sceneState.day, suite.DayTwo);
+    } finally {
+      sameClockFixture.store.close();
+    }
+
+    const storyClockFixture = createEldoriaFixture(DirectorInitiative.Balanced);
+    try {
+      const { store, campaign } = storyClockFixture;
+      const { client, calls } = createScriptedClient([
+        { text: suite.DirectorStoryClockReply },
+        buildNarratorStreamEntry(suite.NarratorProse),
+        buildBrainStreamEntry({ reply: suite.ArtemisProse }),
+        { text: suite.DirectorRegenReply },
+        buildNarratorStreamEntry(suite.NarratorProse),
+        buildBrainStreamEntry({ reply: suite.ArtemisProse }),
+      ], { store });
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: new ScribeService({ store }),
+        modelCatalog: createContextCatalog(),
+      });
+
+      const storyClockResult = await engine.runTurn({
+        campaignId: campaign.id,
+        text: suite.PlayerGoSignal,
+      });
+      assert.equal(calls.length, suite.Three);
+      assert.equal(storyClockResult.sceneState.location, suite.LocationSheepRun);
+      assert.equal(storyClockResult.sceneState.timeLabel, suite.TimeNoon);
+      assert.equal(storyClockResult.sceneState.day, suite.DayTwo);
+
+      store.updateCampaign(campaign.id, {
+        directorInitiative: DirectorInitiative.WaitForPlayer,
+      });
+      await engine.regenerateLastTurn({ campaignId: campaign.id });
+      const regenDirectorPrompt = calls[suite.Three].payload.messages[suite.Zero].content;
+      assert.equal(
+        regenDirectorPrompt.includes(DirectorInitiativeGuidance.Settings.EnsembleRules[DirectorInitiative.WaitForPlayer]),
+        true,
+      );
+      assert.equal(regenDirectorPrompt.includes(suite.TierHeaders[DirectorInitiative.WaitForPlayer]), true);
+      assert.equal(regenDirectorPrompt.includes(suite.TierHeaders[DirectorInitiative.Balanced]), false);
+
+      store.deleteLastTurnPair(campaign.id);
+      assert.equal(store.getCampaign(campaign.id).directorInitiative, DirectorInitiative.WaitForPlayer);
+    } finally {
+      storyClockFixture.store.close();
     }
   });
 });

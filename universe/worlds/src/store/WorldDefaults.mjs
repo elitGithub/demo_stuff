@@ -4,22 +4,39 @@ import { ArgumentCheck } from '../engine/ArgumentCheck.mjs';
 import { CampaignRule } from './CampaignRule.mjs';
 import { PlainObjectCheck } from './PlainObjectCheck.mjs';
 import { WorldDefaultHeading } from './WorldDefaultHeading.mjs';
+import { WorldDefaultPool } from './WorldDefaultPool.mjs';
 import { WorldDefaultSet } from './WorldDefaultSet.mjs';
 import { WorldDefaultVariant } from './WorldDefaultVariant.mjs';
+import { SceneSetting } from './enums/SceneSetting.mjs';
 
 export class WorldDefaults {
   static Settings = Object.freeze({
     DefaultFileName: 'world-defaults.json',
     Encoding: 'utf8',
     EmptyLength: 0,
+    MinPositiveInteger: 1,
+    MaxPoolsPerCampaign: 32,
+    MinPoolLabelLength: 1,
+    MaxPoolLabelLength: 60,
+    MinLinesPerPool: 1,
+    MaxLinesPerPool: 50,
+    MinLineLength: 1,
+    MaxLineLength: 240,
+    LabelForbiddenPattern: /[\p{Cc}<>|]/u,
+    LineForbiddenPattern: /[\p{Cc}<>]/u,
+    NoneLabel: 'none',
     OptionKeys: Object.freeze(['filePath']),
-    RootKeys: Object.freeze(['entryNamePrefix', 'sets']),
-    SetKeys: Object.freeze(['key', 'label', 'headings']),
+    RootKeys: Object.freeze(['entryNamePrefix', 'openingDealCount', 'turnDealCount', 'sets']),
+    SetKeys: Object.freeze(['key', 'label', 'headings', 'pools']),
+    PoolKeys: Object.freeze(['label', 'setting', 'lines']),
+    NormalizePoolsOptionKeys: Object.freeze(['requireNonEmpty']),
     TextHeadingKeys: Object.freeze(['key', 'label', 'text']),
     VariantHeadingKeys: Object.freeze(['key', 'label', 'variants']),
     VariantKeys: Object.freeze(['key', 'label', 'text']),
     VariantsKey: 'variants',
     OptionsMessage: 'WorldDefaults options must be a plain object with no key but filePath.',
+    NormalizePoolsOptionsMessage: 'normalizePools options must be a plain object with no key but requireNonEmpty.',
+    RequireNonEmptyTypeMessage: 'normalizePools requireNonEmpty must be a boolean.',
     ObjectMessage: 'World defaults file entries must be plain objects.',
     KeysMessage: 'World defaults file entry must have exactly the keys: ',
     KeysSeparator: ', ',
@@ -30,14 +47,38 @@ export class WorldDefaults {
     DuplicateHeadingKeyMessage: 'World defaults set repeats a heading key: ',
     DuplicateHeadingLabelMessage: 'World defaults set repeats a heading label: ',
     DuplicateVariantMessage: 'World defaults heading repeats a version key: ',
+    PositiveIntTypeSuffix: ' must be a number.',
+    PositiveIntRangeSuffix: ' must be a positive integer.',
+    PoolsTypeMessage: 'streetLifePools must be an array.',
+    PoolsEmptyMessage: 'streetLifePools must not be empty.',
+    PoolsMaxMessage: 'streetLifePools must contain at most 32 pools.',
+    PoolObjectMessage: 'Each street life pool must be a plain object with exactly the keys: label, setting, lines.',
+    PoolLabelTypeMessage: 'Street life pool label must be a string.',
+    PoolLabelWellFormedMessage: 'Street life pool label must be well-formed text.',
+    PoolLabelForbiddenMessage: 'Street life pool label must not contain <, >, |, or control characters.',
+    PoolLabelLengthMessage: 'Street life pool label must be 1 to 60 characters.',
+    PoolLabelNoneMessage: 'Street life pool label must not be "none".',
+    DuplicatePoolLabelMessage: 'Street life pools must not repeat a label: ',
+    PoolSettingTypeMessage: 'Street life pool setting must be a string.',
+    PoolSettingRangeMessage: 'Street life pool setting must be a valid SceneSetting: ',
+    PoolLinesTypeMessage: 'Street life pool lines must be an array.',
+    PoolLinesRangeMessage: 'Street life pool lines must contain 1 to 50 entries.',
+    PoolLineTypeMessage: 'Each street life pool line must be a string.',
+    PoolLineWellFormedMessage: 'Each street life pool line must be well-formed text.',
+    PoolLineForbiddenMessage: 'Each street life pool line must not contain <, >, or control characters.',
+    PoolLineLengthMessage: 'Each street life pool line must be 1 to 240 characters.',
     PathName: 'filePath',
     PrefixName: 'entryNamePrefix',
+    OpeningDealCountName: 'openingDealCount',
+    TurnDealCountName: 'turnDealCount',
     SetsName: 'sets',
     HeadingsName: 'headings',
     KeyName: 'key',
     LabelName: 'label',
     TextName: 'text',
     StringType: 'string',
+    NumberType: 'number',
+    BooleanType: 'boolean',
     SetKeyTypeMessage: 'worldDefault must be a string or null.',
     UnknownSetKeyMessage: 'Unknown world default set: ',
     HeadingKeyTypeMessage: 'worldDefaultHeading must be a string or null.',
@@ -50,6 +91,8 @@ export class WorldDefaults {
   });
 
   #entryNamePrefix;
+  #openingDealCount;
+  #turnDealCount;
   #sets;
 
   /**
@@ -58,7 +101,10 @@ export class WorldDefaults {
    */
   constructor(options = {}) {
     const settings = WorldDefaults.Settings;
-    if (!CampaignRule.isPlainObject(options) || !Object.keys(options).every((key) => settings.OptionKeys.includes(key))) {
+    if (
+      !CampaignRule.isPlainObject(options) ||
+      !Reflect.ownKeys(options).every((key) => settings.OptionKeys.includes(key))
+    ) {
       throw new TypeError(settings.OptionsMessage);
     }
     const { filePath = path.resolve(import.meta.dirname, settings.DefaultFileName) } = options;
@@ -67,6 +113,14 @@ export class WorldDefaults {
     const parsed = JSON.parse(fs.readFileSync(filePath, settings.Encoding));
     WorldDefaults.#requireShape(parsed, settings.RootKeys);
     ArgumentCheck.requireNonEmptyString(parsed.entryNamePrefix, settings.PrefixName);
+    const openingDealCount = WorldDefaults.#requirePositiveInteger(
+      parsed.openingDealCount,
+      settings.OpeningDealCountName,
+    );
+    const turnDealCount = WorldDefaults.#requirePositiveInteger(
+      parsed.turnDealCount,
+      settings.TurnDealCountName,
+    );
     WorldDefaults.#requireList(parsed.sets, settings.SetsName);
 
     const sets = [];
@@ -101,10 +155,129 @@ export class WorldDefaults {
         }
         headings.push(new WorldDefaultHeading({ key: heading.key, label: heading.label, text, variants }));
       }
-      sets.push(new WorldDefaultSet({ key: set.key, label: set.label, headings }));
+      const pools = WorldDefaults.normalizePools(set.pools, { requireNonEmpty: true });
+      sets.push(new WorldDefaultSet({ key: set.key, label: set.label, headings, pools }));
     }
     this.#entryNamePrefix = parsed.entryNamePrefix;
+    this.#openingDealCount = openingDealCount;
+    this.#turnDealCount = turnDealCount;
     this.#sets = Object.freeze(sets);
+  }
+
+  /**
+   * @returns {number}
+   */
+  get openingDealCount() {
+    return this.#openingDealCount;
+  }
+
+  /**
+   * @returns {number}
+   */
+  get turnDealCount() {
+    return this.#turnDealCount;
+  }
+
+  /**
+   * @param {unknown} rawPools
+   * @param {{requireNonEmpty?: boolean}} [options]
+   * @returns {ReadonlyArray<WorldDefaultPool>}
+   * @throws {TypeError | RangeError}
+   */
+  static normalizePools(rawPools, options = {}) {
+    const settings = WorldDefaults.Settings;
+    if (
+      !CampaignRule.isPlainObject(options) ||
+      !Reflect.ownKeys(options).every((key) => settings.NormalizePoolsOptionKeys.includes(key))
+    ) {
+      throw new TypeError(settings.NormalizePoolsOptionsMessage);
+    }
+    const { requireNonEmpty = false } = options;
+    if (typeof requireNonEmpty !== settings.BooleanType) {
+      throw new TypeError(settings.RequireNonEmptyTypeMessage);
+    }
+    if (!Array.isArray(rawPools)) {
+      throw new TypeError(settings.PoolsTypeMessage);
+    }
+    if (requireNonEmpty && rawPools.length === settings.EmptyLength) {
+      throw new RangeError(settings.PoolsEmptyMessage);
+    }
+    if (rawPools.length > settings.MaxPoolsPerCampaign) {
+      throw new RangeError(settings.PoolsMaxMessage);
+    }
+    const normalized = [];
+    const seenLabels = new Set();
+    for (const rawPool of rawPools) {
+      if (!CampaignRule.isPlainObject(rawPool)) {
+        throw new TypeError(settings.PoolObjectMessage);
+      }
+      const ownKeys = Reflect.ownKeys(rawPool);
+      const hasExactKeys =
+        ownKeys.length === settings.PoolKeys.length &&
+        settings.PoolKeys.every((expectedKey) => Object.hasOwn(rawPool, expectedKey));
+      if (!hasExactKeys) {
+        throw new TypeError(settings.PoolObjectMessage);
+      }
+      if (typeof rawPool.label !== settings.StringType) {
+        throw new TypeError(settings.PoolLabelTypeMessage);
+      }
+      if (!rawPool.label.isWellFormed()) {
+        throw new RangeError(settings.PoolLabelWellFormedMessage);
+      }
+      if (settings.LabelForbiddenPattern.test(rawPool.label)) {
+        throw new RangeError(settings.PoolLabelForbiddenMessage);
+      }
+      const label = rawPool.label.trim();
+      const labelLength = Array.from(label).length;
+      if (labelLength < settings.MinPoolLabelLength || labelLength > settings.MaxPoolLabelLength) {
+        throw new RangeError(settings.PoolLabelLengthMessage);
+      }
+      const foldedLabel = label.toLowerCase();
+      if (foldedLabel === settings.NoneLabel) {
+        throw new RangeError(settings.PoolLabelNoneMessage);
+      }
+      WorldDefaults.#requireUnique(seenLabels, foldedLabel, settings.DuplicatePoolLabelMessage);
+
+      if (typeof rawPool.setting !== settings.StringType) {
+        throw new TypeError(settings.PoolSettingTypeMessage);
+      }
+      if (!SceneSetting.AllValues.includes(rawPool.setting)) {
+        throw new RangeError(`${settings.PoolSettingRangeMessage}${rawPool.setting}`);
+      }
+
+      if (!Array.isArray(rawPool.lines)) {
+        throw new TypeError(settings.PoolLinesTypeMessage);
+      }
+      if (rawPool.lines.length < settings.MinLinesPerPool || rawPool.lines.length > settings.MaxLinesPerPool) {
+        throw new RangeError(settings.PoolLinesRangeMessage);
+      }
+      const seenLines = new Set();
+      const lines = [];
+      for (const rawLine of rawPool.lines) {
+        if (typeof rawLine !== settings.StringType) {
+          throw new TypeError(settings.PoolLineTypeMessage);
+        }
+        if (!rawLine.isWellFormed()) {
+          throw new RangeError(settings.PoolLineWellFormedMessage);
+        }
+        if (settings.LineForbiddenPattern.test(rawLine)) {
+          throw new RangeError(settings.PoolLineForbiddenMessage);
+        }
+        const trimmedLine = rawLine.trim();
+        const lineLength = Array.from(trimmedLine).length;
+        if (lineLength < settings.MinLineLength || lineLength > settings.MaxLineLength) {
+          throw new RangeError(settings.PoolLineLengthMessage);
+        }
+        const foldedLine = trimmedLine.toLowerCase();
+        if (seenLines.has(foldedLine)) {
+          continue;
+        }
+        seenLines.add(foldedLine);
+        lines.push(trimmedLine);
+      }
+      normalized.push(new WorldDefaultPool({ label, setting: rawPool.setting, lines }));
+    }
+    return Object.freeze(normalized);
   }
 
   /**
@@ -271,6 +444,23 @@ export class WorldDefaults {
     if (value.length === WorldDefaults.Settings.EmptyLength) {
       throw new RangeError(`${WorldDefaults.Settings.ListEmptyMessage}${name}`);
     }
+  }
+
+  /**
+   * @param {unknown} value
+   * @param {string} fieldName
+   * @returns {number}
+   * @throws {TypeError | RangeError}
+   */
+  static #requirePositiveInteger(value, fieldName) {
+    const settings = WorldDefaults.Settings;
+    if (typeof value !== settings.NumberType) {
+      throw new TypeError(`${fieldName}${settings.PositiveIntTypeSuffix}`);
+    }
+    if (!Number.isInteger(value) || value < settings.MinPositiveInteger) {
+      throw new RangeError(`${fieldName}${settings.PositiveIntRangeSuffix}`);
+    }
+    return value;
   }
 
   /**

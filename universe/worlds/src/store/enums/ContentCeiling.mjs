@@ -4,8 +4,9 @@ export const ContentCeiling = Object.freeze({
   FadeToBlack: 'fade_to_black',
   Sensual: 'sensual',
   Explicit: 'explicit',
+  ExplicitOpen: 'explicit_open',
   Default: 'sensual',
-  AllValues: Object.freeze(['fade_to_black', 'sensual', 'explicit']),
+  AllValues: Object.freeze(['fade_to_black', 'sensual', 'explicit', 'explicit_open']),
   Settings: Object.freeze({
     StringType: 'string',
     UnknownMessage: 'Unknown ContentCeiling: ',
@@ -13,6 +14,7 @@ export const ContentCeiling = Object.freeze({
       FadeToBlack: 'Fade to black',
       Sensual: 'Sensual (non-graphic)',
       Explicit: 'Explicit (player-led)',
+      ExplicitOpen: 'Explicit (world-driven)',
     }),
   }),
 
@@ -44,10 +46,21 @@ export const ContentCeiling = Object.freeze({
       case ContentCeiling.Explicit: {
         return labels.Explicit;
       }
+      case ContentCeiling.ExplicitOpen: {
+        return labels.ExplicitOpen;
+      }
       default: {
         throw new RangeError(`${ContentCeiling.Settings.UnknownMessage}${String(value)}`);
       }
     }
+  },
+
+  /**
+   * @param {unknown} value
+   * @returns {boolean}
+   */
+  allowsExplicit(value) {
+    return value === ContentCeiling.Explicit || value === ContentCeiling.ExplicitOpen;
   },
 
   /**

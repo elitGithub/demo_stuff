@@ -6953,6 +6953,86 @@ describe('BeatTextFormatter tokenize and renderInto', () => {
     assert.equal(container.querySelectorAll(PolishConstants.Selector.Script).length, ThoughtTestConstants.Zero);
     assert.equal(container.textContent, PolishConstants.Text.ScriptMarkup);
   });
+
+  it('tokenizes and renders rich bold/italic text safely via tokenizeRich and renderRichInto without touching Kind', () => {
+    const rich = Object.freeze({
+      DivTag: 'div',
+      StrongSelector: 'strong',
+      ActionSelector: '.beat-action',
+      ScriptSelector: 'script',
+      Empty: '',
+      Zero: 0,
+      One: 1,
+      NumberedInput: '1. **The physical descent/approach:** *keep it tense*\r\n2. **The door:** stays shut.',
+      NumberedExpected: Object.freeze([
+        Object.freeze({ kind: 'plain', text: '1. ' }),
+        Object.freeze({ kind: 'bold', text: 'The physical descent/approach:' }),
+        Object.freeze({ kind: 'plain', text: ' ' }),
+        Object.freeze({ kind: 'italic', text: 'keep it tense' }),
+        Object.freeze({ kind: 'plain', text: '\n2. ' }),
+        Object.freeze({ kind: 'bold', text: 'The door:' }),
+        Object.freeze({ kind: 'plain', text: ' stays shut.' }),
+      ]),
+      UnclosedAndEmptyInput: '**unclosed bold\n****\n*unclosed italic\n*a **bold** b*',
+      UnclosedAndEmptyExpected: Object.freeze([
+        Object.freeze({ kind: 'plain', text: '**unclosed bold\n****\n*unclosed italic\n*a ' }),
+        Object.freeze({ kind: 'bold', text: 'bold' }),
+        Object.freeze({ kind: 'plain', text: ' b*' }),
+      ]),
+      CrossLineInput: '**line one\nline two**\n*italic one\nitalic two*',
+      CrossLineExpected: Object.freeze([
+        Object.freeze({ kind: 'plain', text: '**line one\nline two**\n*italic one\nitalic two*' }),
+      ]),
+      RenderInput: '1. **The physical descent/approach:** *keep it tense*',
+      RenderExpectedText: '1. The physical descent/approach: keep it tense',
+      RenderBoldText: 'The physical descent/approach:',
+      RenderItalicText: 'keep it tense',
+      ScriptInput: '**<script>alert(1)</script>** *<b>hi</b>*',
+      ScriptExpectedText: '<script>alert(1)</script> <b>hi</b>',
+      KeptText: '**kept** text',
+      KeptExpected: 'kept text',
+      ExpectedRichKind: Object.freeze({ Plain: 'plain', Bold: 'bold', Italic: 'italic' }),
+      InvalidInputs: Object.freeze([null, undefined, 42, true, {}, []]),
+    });
+
+    assert.deepEqual(
+      { ...BeatTextFormatter.RichKind },
+      rich.ExpectedRichKind,
+    );
+    assert.deepEqual(BeatTextFormatter.tokenizeRich(rich.Empty), []);
+    assert.equal(Object.isFrozen(BeatTextFormatter.tokenizeRich(rich.Empty)), true);
+
+    const numbered = BeatTextFormatter.tokenizeRich(rich.NumberedInput);
+    assert.deepEqual(numbered, rich.NumberedExpected);
+    assert.equal(Object.isFrozen(numbered), true);
+    assert.equal(numbered.every((segment) => Object.isFrozen(segment)), true);
+
+    assert.deepEqual(BeatTextFormatter.tokenizeRich(rich.UnclosedAndEmptyInput), rich.UnclosedAndEmptyExpected);
+    assert.deepEqual(BeatTextFormatter.tokenizeRich(rich.CrossLineInput), rich.CrossLineExpected);
+
+    const { documentRef } = createFakeDomEnvironment();
+    const container = documentRef.createElement(rich.DivTag);
+
+    BeatTextFormatter.renderRichInto(container, rich.RenderInput, documentRef);
+    assert.equal(container.textContent, rich.RenderExpectedText);
+    const strongNodes = container.querySelectorAll(rich.StrongSelector);
+    const italicNodes = container.querySelectorAll(rich.ActionSelector);
+    assert.equal(strongNodes.length, rich.One);
+    assert.equal(strongNodes[rich.Zero].textContent, rich.RenderBoldText);
+    assert.equal(italicNodes.length, rich.One);
+    assert.equal(italicNodes[rich.Zero].textContent, rich.RenderItalicText);
+
+    BeatTextFormatter.renderRichInto(container, rich.ScriptInput, documentRef);
+    assert.equal(container.querySelectorAll(rich.ScriptSelector).length, rich.Zero);
+    assert.equal(container.textContent, rich.ScriptExpectedText);
+
+    BeatTextFormatter.renderRichInto(container, rich.KeptText, documentRef);
+    for (const invalidInput of rich.InvalidInputs) {
+      assert.throws(() => BeatTextFormatter.tokenizeRich(invalidInput), TypeError);
+      assert.throws(() => BeatTextFormatter.renderRichInto(container, invalidInput, documentRef), TypeError);
+      assert.equal(container.textContent, rich.KeptExpected);
+    }
+  });
 });
 
 /**
@@ -39373,11 +39453,15 @@ const TellScribeAndComposerEventSuite = Object.freeze({
     DiscussPanel: '#composer-discuss',
     DiscussList: '.composer-discuss-list',
     DiscussInput: '#composer-discuss-input',
+    DiscussInputWrap: '.composer-discuss-input-wrap',
     DiscussMoveBtn: '#composer-discuss-move-btn',
     DiscussAskBtn: '#composer-discuss-ask-btn',
     DiscussDismissBtn: '#composer-discuss-dismiss-btn',
     DiscussUseFirst: '#composer-discuss-use-0',
     ReplyOptionCard: '.composer-reply-option-card',
+    Strong: 'strong',
+    BeatAction: '.beat-action',
+    SuggestionChip: '.composer-suggestion-chip',
     FlashbackToggle: '#composer-flashback-toggle',
     FlashbackPanel: '#composer-flashback-panel',
     FlashbackCancel: '#composer-flashback-cancel',
@@ -39385,6 +39469,7 @@ const TellScribeAndComposerEventSuite = Object.freeze({
     Form: 'form',
     ContinueBtn: '#composer-continue-btn',
     TextInput: '#composer-text-input',
+    TextareaWrap: '.composer-textarea-wrap',
     InlineAlert: '.inline-alert',
     DrawerSubTabMuse: '#drawer-subtab-muse',
     GlossaryMuseSection: '#glossary-muse-section',
@@ -39405,6 +39490,7 @@ const TellScribeAndComposerEventSuite = Object.freeze({
   }),
   Attr: Object.freeze({
     AriaExpanded: 'aria-expanded',
+    ReplicatedValue: 'data-replicated-value',
     True: 'true',
     False: 'false',
   }),
@@ -39478,6 +39564,17 @@ const TellScribeAndComposerEventSuite = Object.freeze({
     FailureMessage: 'Discuss upstream timeout.',
     FirstSay: 'Lay the torn page on the table and say nothing.',
     FirstDraft: '*Frost sets the page between them.* "Your handwriting, Dorn."',
+    FirstDraftRendered: 'Frost sets the page between them. "Your handwriting, Dorn."',
+    FirstDraftActionText: 'Frost sets the page between them.',
+    RichSay: '1. **The physical descent/approach:** *keep it tense*',
+    RichSayBold: 'The physical descent/approach:',
+    RichSayItalic: 'keep it tense',
+    TextareaTag: 'TEXTAREA',
+    MultilineInput: 'Line one\nLine two',
+    DiscussMultiline: 'Question line one\nQuestion line two',
+    AtTrigger: '@Do',
+    CastSuggestionLabel: '@Dorn:',
+    CastSuggestionPrefix: '@Dorn: ',
     SecondQuestionRaw: '  What if I press him about the dockmaster instead?  ',
     SecondQuestionTrimmed: 'What if I press him about the dockmaster instead?',
     ComposerDraftRaw: '  I lean across the counter.  ',
@@ -39867,7 +39964,10 @@ describe(TellScribeAndComposerEventSuite.SuiteName, () => {
     assert.equal(moveBtn.textContent, discuss.LabelMoveAlong);
     assert.equal(discussPanel.textContent.includes(discuss.LabelMoveAlong), true);
     assert.equal(discussPanel.textContent.includes(discuss.FirstSay), true);
-    assert.equal(discussPanel.textContent.includes(discuss.FirstDraft), true);
+    assert.equal(discussPanel.textContent.includes(discuss.FirstDraftRendered), true);
+    const firstDraftActions = discussList.querySelectorAll(suite.Selector.BeatAction);
+    assert.equal(firstDraftActions.length, suite.One);
+    assert.equal(firstDraftActions[suite.Zero].textContent, discuss.FirstDraftActionText);
     assert.equal(documentRef.activeElement, discussInput);
     assert.equal(discussList.scrollTop, discussList.scrollHeight);
 
@@ -40272,6 +40372,101 @@ describe(TellScribeAndComposerEventSuite.SuiteName, () => {
     assert.equal(discussBtn.disabled, true);
     await discussBtn.dispatchEvent(suite.Event.Click);
     assert.equal(discussPanel.classList.contains(suite.Class.Hidden), true);
+  });
+
+  it('auto-grows and shrinks ComposerBar main and Talk it over textareas, supports Shift+Enter in Talk it over, and renders bold/italic Muse replies', async (testContext) => {
+    const suite = TellScribeAndComposerEventSuite;
+    const discuss = suite.Discuss;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const composerEl = shell.querySelector(suite.Selector.ComposerBar);
+    const discussRequests = [];
+
+    const composer = new ComposerBar({
+      container: composerEl,
+      documentRef,
+      onSend: () => {},
+      onStop: () => {},
+      onDiscuss: async (request) => {
+        discussRequests.push(request);
+        return { say: discuss.RichSay, draft: discuss.FirstDraft };
+      },
+    });
+    testContext.after(() => {
+      composer.destroy();
+    });
+    composer.setCampaignActive(true);
+    composer.setCastSuggestions([
+      { label: discuss.CastSuggestionLabel, prefix: discuss.CastSuggestionPrefix },
+    ]);
+
+    const textareaWrap = composerEl.querySelector(suite.Selector.TextareaWrap);
+    const textarea = composerEl.querySelector(suite.Selector.TextInput);
+    const discussBtn = composerEl.querySelector(suite.Selector.DiscussBtn);
+    const discussInputWrap = composerEl.querySelector(suite.Selector.DiscussInputWrap);
+    const discussInput = composerEl.querySelector(suite.Selector.DiscussInput);
+    const discussList = composerEl.querySelector(suite.Selector.DiscussList);
+    const dismissBtn = composerEl.querySelector(suite.Selector.DiscussDismissBtn);
+
+    assert.notEqual(textareaWrap, null);
+    assert.notEqual(discussInputWrap, null);
+    assert.equal(textarea.tagName, discuss.TextareaTag);
+    assert.equal(discussInput.tagName, discuss.TextareaTag);
+    assert.equal(textareaWrap.getAttribute(suite.Attr.ReplicatedValue), discuss.EmptyText);
+    assert.equal(discussInputWrap.getAttribute(suite.Attr.ReplicatedValue), discuss.EmptyText);
+
+    textarea.value = discuss.MultilineInput;
+    await textarea.dispatchEvent(suite.Event.Input);
+    assert.equal(textareaWrap.getAttribute(suite.Attr.ReplicatedValue), discuss.MultilineInput);
+
+    textarea.value = discuss.AtTrigger;
+    textarea.selectionStart = discuss.AtTrigger.length;
+    textarea.selectionEnd = discuss.AtTrigger.length;
+    await textarea.dispatchEvent(suite.Event.Input);
+    const suggestionChip = composerEl.querySelector(suite.Selector.SuggestionChip);
+    assert.notEqual(suggestionChip, null);
+    await suggestionChip.dispatchEvent(suite.Event.Click);
+    assert.equal(textarea.value, discuss.CastSuggestionPrefix);
+    assert.equal(textareaWrap.getAttribute(suite.Attr.ReplicatedValue), discuss.CastSuggestionPrefix);
+
+    composer.clearDraft();
+    assert.equal(textarea.value, discuss.EmptyText);
+    assert.equal(textareaWrap.getAttribute(suite.Attr.ReplicatedValue), discuss.EmptyText);
+
+    await discussBtn.dispatchEvent(suite.Event.Click);
+    discussInput.value = discuss.DiscussMultiline;
+    await discussInput.dispatchEvent(suite.Event.Input);
+    assert.equal(discussInputWrap.getAttribute(suite.Attr.ReplicatedValue), discuss.DiscussMultiline);
+
+    await discussInput.dispatchEvent(suite.Event.Keydown, { key: suite.Key.Enter, shiftKey: true });
+    assert.equal(discussRequests.length, suite.Zero);
+    assert.equal(discussInputWrap.getAttribute(suite.Attr.ReplicatedValue), discuss.DiscussMultiline);
+
+    await discussInput.dispatchEvent(suite.Event.Keydown, { key: suite.Key.Enter, shiftKey: false });
+    await waitForUiSyncCondition(() => discussList.querySelectorAll(suite.Selector.Strong).length === suite.One);
+    assert.equal(discussRequests.length, suite.One);
+    assert.equal(discussInput.value, discuss.EmptyText);
+    assert.equal(discussInputWrap.getAttribute(suite.Attr.ReplicatedValue), discuss.EmptyText);
+
+    const strongNodes = discussList.querySelectorAll(suite.Selector.Strong);
+    const actionNodes = discussList.querySelectorAll(suite.Selector.BeatAction);
+    assert.equal(strongNodes.length, suite.One);
+    assert.equal(strongNodes[suite.Zero].textContent, discuss.RichSayBold);
+    assert.equal(actionNodes.length, suite.Two);
+    assert.equal(actionNodes[suite.Zero].textContent, discuss.RichSayItalic);
+    assert.equal(actionNodes[suite.One].textContent, discuss.FirstDraftActionText);
+    assert.equal(discussList.textContent.includes(discuss.FirstDraftRendered), true);
+
+    await composerEl.querySelector(suite.Selector.DiscussUseFirst).dispatchEvent(suite.Event.Click);
+    assert.equal(textarea.value, discuss.FirstDraft);
+    assert.equal(textareaWrap.getAttribute(suite.Attr.ReplicatedValue), discuss.FirstDraft);
+
+    discussInput.value = discuss.ThirdQuestion;
+    await discussInput.dispatchEvent(suite.Event.Input);
+    assert.equal(discussInputWrap.getAttribute(suite.Attr.ReplicatedValue), discuss.ThirdQuestion);
+    await dismissBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(discussInput.value, discuss.EmptyText);
+    assert.equal(discussInputWrap.getAttribute(suite.Attr.ReplicatedValue), discuss.EmptyText);
   });
 });
 
@@ -49446,6 +49641,55 @@ describe('Task 1: ModalLayer, stacked ConfirmModal, AutoGrowTextarea, and dirty-
     assert.throws(() => AutoGrowTextarea.build(documentRef, null), TypeError);
     assert.throws(() => AutoGrowTextarea.build(documentRef, { [suite.Text.UnknownOption]: true }), TypeError);
     assert.throws(() => AutoGrowTextarea.build(documentRef, { onInput: suite.Text.NotObject }), TypeError);
+
+    const custom = Object.freeze({
+      WrapClass: 'custom-wrap',
+      FieldClass: 'custom-field',
+      ExpectedWrapClass: 'auto-grow-wrap custom-wrap',
+      ExpectedFieldClass: 'field-control auto-grow-textarea custom-field',
+      DefaultFieldClass: 'field-control auto-grow-textarea',
+      RowsThree: 3,
+      RowsFloat: 1.5,
+      BadNumber: 99,
+      SyncedText: 'Programmatic\nmultiline',
+    });
+
+    const styledField = AutoGrowTextarea.build(documentRef, {
+      wrapperClassName: custom.WrapClass,
+      textareaClassName: custom.FieldClass,
+      rows: custom.RowsThree,
+    });
+    assert.equal(styledField.wrapper.className, custom.ExpectedWrapClass);
+    assert.equal(styledField.textarea.className, custom.ExpectedFieldClass);
+    assert.equal(styledField.textarea.rows, custom.RowsThree);
+
+    const blankClassesField = AutoGrowTextarea.build(documentRef, {
+      wrapperClassName: suite.Text.Whitespace,
+      textareaClassName: suite.Text.Whitespace,
+      rows: null,
+    });
+    assert.equal(blankClassesField.wrapper.className, suite.Css.AutoGrowWrap);
+    assert.equal(blankClassesField.textarea.className, custom.DefaultFieldClass);
+    assert.equal(blankClassesField.textarea.rows, suite.One);
+
+    styledField.textarea.value = custom.SyncedText;
+    AutoGrowTextarea.sync(styledField.wrapper, styledField.textarea);
+    assert.equal(styledField.wrapper.getAttribute(suite.Attr.ReplicatedValue), custom.SyncedText);
+    styledField.textarea.value = suite.Text.Empty;
+    AutoGrowTextarea.sync(styledField.wrapper, styledField.textarea);
+    assert.equal(styledField.wrapper.getAttribute(suite.Attr.ReplicatedValue), suite.Text.Empty);
+
+    assert.throws(() => AutoGrowTextarea.build(documentRef, { wrapperClassName: custom.BadNumber }), TypeError);
+    assert.throws(() => AutoGrowTextarea.build(documentRef, { textareaClassName: custom.BadNumber }), TypeError);
+    assert.throws(() => AutoGrowTextarea.build(documentRef, { rows: suite.Zero }), TypeError);
+    assert.throws(() => AutoGrowTextarea.build(documentRef, { rows: custom.RowsFloat }), TypeError);
+    assert.throws(() => AutoGrowTextarea.build(documentRef, { rows: suite.Text.NotObject }), TypeError);
+    assert.throws(() => AutoGrowTextarea.build(documentRef, new Date()), TypeError);
+    assert.throws(() => AutoGrowTextarea.build(documentRef, Object.create({ rows: custom.RowsThree })), TypeError);
+    assert.throws(() => AutoGrowTextarea.sync(null, styledField.textarea), TypeError);
+    assert.throws(() => AutoGrowTextarea.sync({}, styledField.textarea), TypeError);
+    assert.throws(() => AutoGrowTextarea.sync(styledField.wrapper, null), TypeError);
+    assert.throws(() => AutoGrowTextarea.sync(styledField.wrapper, {}), TypeError);
   });
 
   it('tracks LorebookSection dirty state across add, edit, revert, entry switch, and discardDraft', async () => {

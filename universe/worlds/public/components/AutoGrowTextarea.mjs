@@ -41,6 +41,9 @@ export class AutoGrowTextarea {
     'disabled',
     'ariaLabel',
     'onInput',
+    'wrapperClassName',
+    'textareaClassName',
+    'rows',
   ]);
 
   static #Errors = Object.freeze({
@@ -48,11 +51,16 @@ export class AutoGrowTextarea {
     OptionsInvalid: 'AutoGrowTextarea.build options must be a plain object.',
     UnknownOptionPrefix: 'Unknown AutoGrowTextarea.build option key: ',
     OnInputInvalid: 'AutoGrowTextarea.build onInput must be a function or null.',
+    WrapperClassNameInvalid: 'AutoGrowTextarea.build wrapperClassName must be a string or null.',
+    TextareaClassNameInvalid: 'AutoGrowTextarea.build textareaClassName must be a string or null.',
+    RowsInvalid: 'AutoGrowTextarea.build rows must be a positive integer or null.',
+    WrapperInvalid: 'AutoGrowTextarea.sync requires a wrapper element with setAttribute.',
+    TextareaInvalid: 'AutoGrowTextarea.sync requires a textarea element with a string value.',
   });
 
   /**
    * @param {Document} doc
-   * @param {{id?: string, value?: string | null, placeholder?: string, required?: boolean, disabled?: boolean, ariaLabel?: string, onInput?: ((nextValue: string) => void) | null}} [options]
+   * @param {{id?: string, value?: string | null, placeholder?: string, required?: boolean, disabled?: boolean, ariaLabel?: string, onInput?: ((nextValue: string) => void) | null, wrapperClassName?: string | null, textareaClassName?: string | null, rows?: number | null}} [options]
    * @returns {{wrapper: HTMLDivElement, textarea: HTMLTextAreaElement}}
    * @throws {TypeError}
    */
@@ -70,6 +78,10 @@ export class AutoGrowTextarea {
     if (options === null || typeof options !== types.Object || Array.isArray(options)) {
       throw new TypeError(errors.OptionsInvalid);
     }
+    const optionPrototype = Object.getPrototypeOf(options);
+    if (optionPrototype !== Object.prototype && optionPrototype !== null) {
+      throw new TypeError(errors.OptionsInvalid);
+    }
     const allowedSet = new Set(AutoGrowTextarea.#AllowedOptionKeys);
     for (const key of Reflect.ownKeys(options)) {
       if (!allowedSet.has(key)) {
@@ -85,24 +97,42 @@ export class AutoGrowTextarea {
       disabled = false,
       ariaLabel = AutoGrowTextarea.#Empty,
       onInput = null,
+      wrapperClassName = null,
+      textareaClassName = null,
+      rows = null,
     } = options;
     if (onInput !== null && typeof onInput !== types.Function) {
       throw new TypeError(errors.OnInputInvalid);
+    }
+    if (wrapperClassName !== null && typeof wrapperClassName !== types.String) {
+      throw new TypeError(errors.WrapperClassNameInvalid);
+    }
+    if (textareaClassName !== null && typeof textareaClassName !== types.String) {
+      throw new TypeError(errors.TextareaClassNameInvalid);
+    }
+    const numbers = AutoGrowTextarea.#Numbers;
+    if (rows !== null && (!Number.isInteger(rows) || rows < numbers.One)) {
+      throw new TypeError(errors.RowsInvalid);
     }
 
     const attr = AutoGrowTextarea.#Attr;
     const tag = AutoGrowTextarea.#Tag;
     const css = AutoGrowTextarea.#Css;
-    const numbers = AutoGrowTextarea.#Numbers;
     const initialValue = String(value ?? AutoGrowTextarea.#Empty);
+    const trimmedWrapperClass = wrapperClassName !== null ? wrapperClassName.trim() : AutoGrowTextarea.#Empty;
+    const trimmedTextareaClass = textareaClassName !== null ? textareaClassName.trim() : AutoGrowTextarea.#Empty;
 
     const wrapper = doc.createElement(tag.Div);
-    wrapper.className = css.Wrap;
+    wrapper.className = trimmedWrapperClass.length > numbers.Zero
+      ? `${css.Wrap} ${trimmedWrapperClass}`
+      : css.Wrap;
     wrapper.setAttribute(attr.ReplicatedValue, initialValue);
 
     const textarea = doc.createElement(tag.Textarea);
-    textarea.className = css.Textarea;
-    textarea.rows = numbers.One;
+    textarea.className = trimmedTextareaClass.length > numbers.Zero
+      ? `${css.Textarea} ${trimmedTextareaClass}`
+      : css.Textarea;
+    textarea.rows = rows !== null ? rows : numbers.One;
     if (typeof id === types.String && id.length > numbers.Zero) {
       textarea.id = id;
     }
@@ -126,5 +156,33 @@ export class AutoGrowTextarea {
 
     wrapper.append(textarea);
     return { wrapper, textarea };
+  }
+
+  /**
+   * @param {HTMLElement} wrapper
+   * @param {HTMLTextAreaElement} textarea
+   * @returns {void}
+   * @throws {TypeError}
+   */
+  static sync(wrapper, textarea) {
+    const types = AutoGrowTextarea.#Type;
+    const errors = AutoGrowTextarea.#Errors;
+    if (
+      wrapper === null
+      || typeof wrapper !== types.Object
+      || Array.isArray(wrapper)
+      || typeof wrapper.setAttribute !== types.Function
+    ) {
+      throw new TypeError(errors.WrapperInvalid);
+    }
+    if (
+      textarea === null
+      || typeof textarea !== types.Object
+      || Array.isArray(textarea)
+      || typeof textarea.value !== types.String
+    ) {
+      throw new TypeError(errors.TextareaInvalid);
+    }
+    wrapper.setAttribute(AutoGrowTextarea.#Attr.ReplicatedValue, textarea.value);
   }
 }

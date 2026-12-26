@@ -4,6 +4,7 @@ export const BeatTextFormatter = Object.freeze({
   ThoughtTitle: 'Private thought (hidden from AI)',
   TitleAttr: 'title',
   Kind: Object.freeze({ Plain: 'plain', Action: 'action', Thought: 'thought' }),
+  RichKind: Object.freeze({ Plain: 'plain', Bold: 'bold', Italic: 'italic' }),
   Marker: '*',
   PairedMarkers: '**',
   Quote: '"',
@@ -12,6 +13,7 @@ export const BeatTextFormatter = Object.freeze({
   LineBreak: '\n',
   CrlfPattern: /\r\n/g,
   SpanTag: 'span',
+  StrongTag: 'strong',
   Empty: '',
   Zero: 0,
   One: 1,
@@ -24,6 +26,7 @@ export const BeatTextFormatter = Object.freeze({
   TypeString: 'string',
   TypeObject: 'object',
   TextTypeError: 'BeatTextFormatter.tokenize expects a string.',
+  RichTextTypeError: 'BeatTextFormatter.tokenizeRich expects a string.',
   OptionsTypeError: 'BeatTextFormatter options must be a plain object.',
 
   /**
@@ -349,6 +352,129 @@ export const BeatTextFormatter = Object.freeze({
         const span = documentRef.createElement(BeatTextFormatter.SpanTag);
         span.className = BeatTextFormatter.ThoughtClass;
         span.setAttribute(BeatTextFormatter.TitleAttr, BeatTextFormatter.ThoughtTitle);
+        span.textContent = segment.text;
+        container.append(span);
+      } else {
+        container.append(documentRef.createTextNode(segment.text));
+      }
+    }
+  },
+
+  /**
+   * @param {string} text
+   * @returns {ReadonlyArray<Readonly<{kind: string, text: string}>>}
+   * @throws {TypeError}
+   */
+  tokenizeRich(text) {
+    if (typeof text !== BeatTextFormatter.TypeString) {
+      throw new TypeError(BeatTextFormatter.RichTextTypeError);
+    }
+    if (text === BeatTextFormatter.Empty) {
+      return Object.freeze([]);
+    }
+
+    const normalized = text.replace(BeatTextFormatter.CrlfPattern, BeatTextFormatter.LineBreak);
+    const lines = normalized.split(BeatTextFormatter.LineBreak);
+    const segments = [];
+    let pendingPlain = BeatTextFormatter.Empty;
+
+    /**
+     * @returns {void}
+     */
+    const flushPlain = () => {
+      if (pendingPlain.length > BeatTextFormatter.Zero) {
+        segments.push(Object.freeze({ kind: BeatTextFormatter.RichKind.Plain, text: pendingPlain }));
+        pendingPlain = BeatTextFormatter.Empty;
+      }
+    };
+
+    for (let lineIndex = BeatTextFormatter.Zero; lineIndex < lines.length; lineIndex += BeatTextFormatter.One) {
+      if (lineIndex > BeatTextFormatter.Zero) {
+        pendingPlain += BeatTextFormatter.LineBreak;
+      }
+      const line = lines[lineIndex];
+      const lineLength = line.length;
+      let cursor = BeatTextFormatter.Zero;
+
+      while (cursor < lineLength) {
+        if (line[cursor] !== BeatTextFormatter.Marker) {
+          const nextStar = line.indexOf(BeatTextFormatter.Marker, cursor);
+          if (nextStar === BeatTextFormatter.NotFound) {
+            pendingPlain += line.slice(cursor);
+            break;
+          }
+          pendingPlain += line.slice(cursor, nextStar);
+          cursor = nextStar;
+          continue;
+        }
+
+        if (
+          cursor + BeatTextFormatter.One < lineLength &&
+          line[cursor + BeatTextFormatter.One] === BeatTextFormatter.Marker
+        ) {
+          const bodyStart = cursor + BeatTextFormatter.DelimiterLength;
+          const closeBold = line.indexOf(BeatTextFormatter.PairedMarkers, bodyStart);
+          if (closeBold !== BeatTextFormatter.NotFound && closeBold > bodyStart) {
+            flushPlain();
+            segments.push(
+              Object.freeze({
+                kind: BeatTextFormatter.RichKind.Bold,
+                text: line.slice(bodyStart, closeBold),
+              }),
+            );
+            cursor = closeBold + BeatTextFormatter.DelimiterLength;
+          } else {
+            pendingPlain += BeatTextFormatter.PairedMarkers;
+            cursor = bodyStart;
+          }
+          continue;
+        }
+
+        const italicBodyStart = cursor + BeatTextFormatter.One;
+        const closeItalic = line.indexOf(BeatTextFormatter.Marker, italicBodyStart);
+        if (
+          closeItalic !== BeatTextFormatter.NotFound &&
+          closeItalic > italicBodyStart &&
+          (closeItalic + BeatTextFormatter.One >= lineLength ||
+            line[closeItalic + BeatTextFormatter.One] !== BeatTextFormatter.Marker)
+        ) {
+          flushPlain();
+          segments.push(
+            Object.freeze({
+              kind: BeatTextFormatter.RichKind.Italic,
+              text: line.slice(italicBodyStart, closeItalic),
+            }),
+          );
+          cursor = closeItalic + BeatTextFormatter.One;
+        } else {
+          pendingPlain += BeatTextFormatter.Marker;
+          cursor = italicBodyStart;
+        }
+      }
+    }
+
+    flushPlain();
+    return Object.freeze(segments);
+  },
+
+  /**
+   * @param {HTMLElement} container
+   * @param {string} text
+   * @param {Document} documentRef
+   * @returns {void}
+   * @throws {TypeError}
+   */
+  renderRichInto(container, text, documentRef) {
+    const segments = BeatTextFormatter.tokenizeRich(text);
+    container.textContent = BeatTextFormatter.Empty;
+    for (const segment of segments) {
+      if (segment.kind === BeatTextFormatter.RichKind.Bold) {
+        const strong = documentRef.createElement(BeatTextFormatter.StrongTag);
+        strong.textContent = segment.text;
+        container.append(strong);
+      } else if (segment.kind === BeatTextFormatter.RichKind.Italic) {
+        const span = documentRef.createElement(BeatTextFormatter.SpanTag);
+        span.className = BeatTextFormatter.ActionClass;
         span.textContent = segment.text;
         container.append(span);
       } else {

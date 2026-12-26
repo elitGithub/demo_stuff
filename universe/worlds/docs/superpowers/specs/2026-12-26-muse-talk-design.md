@@ -200,3 +200,10 @@ Mandatory adversarial `Gemini Carbon (High)` review verified the core architectu
 - Runtime click-handler guards against synthetic clicks on disabled `Talk it over`, `Ask`, `Use`, and `Dismiss` buttons, plus `#updateControls()` syncing rendered `Use` button `disabled` state.
 - Explicit HTTP tests for `isLlmRoute` (`Llm` rate bucket `429`), invalid/NPC-only `flashbackDraft` (`400`/`409`) on `POST /muse/discuss`, and the scripted entries needed for the post-dead-Muse `/turns` check.
 - Trimmed `<talk>` formatting (omitting blank `draft`), `.trim().length > 0` preservation before `FormatRepair`, `activeCampaignId` guard on post-edit/delete clear, and zero single-caller private helpers in `ComposerBar`.
+
+## 14. Post-playtest UI polish amendment (operator ruling 2026-12-26)
+
+From the operator's first live session with `Talk it over` (screenshot + feedback 2026-12-26):
+- Both the main composer textarea (`#composer-text-input`) and the Muse question input (`#composer-discuss-input`, upgraded from `<input>` to `<textarea>` with `Enter` = Ask and `Shift+Enter` = newline) use `AutoGrowTextarea` (CSS-grid `data-replicated-value`, zero inline styles) with capped auto-grow (`76px` to `clamp(180px, 32vh, 320px)` for the main input; `44px` to `clamp(120px, 22vh, 200px)` for the Muse input) and auto-shrink via `AutoGrowTextarea.sync(wrapper, textarea)` whenever cleared, sent, or filled programmatically (`Use`, `@` chip, `clearDraft`, `clearDiscussion`, successful Muse reply).
+- `.composer-discuss-list` max-height raised from `260px` to `clamp(260px, 50vh, 540px)` so a full Muse reply and its draft card fit without clipping.
+- `BeatTextFormatter` gains `tokenizeRich` / `renderRichInto` (keeping `Kind`, `tokenize`, and `renderInto` untouched) to render `**bold**` (`<strong>`) and `*italic*` (`<span class="beat-action">`) safely via DOM nodes (zero `innerHTML`) for Muse `<say>` replies and `<draft>` cards.

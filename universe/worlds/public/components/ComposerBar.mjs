@@ -1,4 +1,6 @@
 import { AlertBanner } from './AlertBanner.mjs';
+import { AutoGrowTextarea } from './AutoGrowTextarea.mjs';
+import { BeatTextFormatter } from './BeatTextFormatter.mjs';
 import { ErrorText } from './ErrorText.mjs';
 import { FocusKeeper } from './FocusKeeper.mjs';
 
@@ -16,7 +18,6 @@ export class ComposerBar {
     Button: 'button',
     Label: 'label',
     Input: 'input',
-    Textarea: 'textarea',
     Select: 'select',
     Option: 'option',
     Form: 'form',
@@ -109,13 +110,15 @@ export class ComposerBar {
     DiscussSpeaker: 'composer-discuss-speaker',
     DiscussText: 'composer-discuss-text',
     DiscussInputRow: 'composer-discuss-input-row',
-    DiscussInputField: 'field-control composer-discuss-input',
+    DiscussInputWrap: 'composer-discuss-input-wrap',
+    DiscussInputField: 'composer-discuss-input',
     DiscussActions: 'composer-discuss-actions',
     FieldGroup: 'field-group',
     SrOnly: 'sr-only',
     FieldControl: 'field-control',
     ControlsRow: 'composer-controls-row',
-    Textarea: 'field-control composer-textarea',
+    TextareaWrap: 'composer-textarea-wrap',
+    Textarea: 'composer-textarea',
     ButtonRow: 'composer-button-row',
     Suggestions: 'composer-suggestions',
     SuggestionChip: 'composer-suggestion-chip',
@@ -410,6 +413,7 @@ export class ComposerBar {
   #eventSuggestionEl;
   #discussPanelEl;
   #discussListEl;
+  #discussInputWrap;
   #discussInput;
   #discussMoveButton;
   #discussAskButton;
@@ -417,6 +421,7 @@ export class ComposerBar {
   #discussUseButtons = [];
   #suggestionsEl;
   #flashbackCueEl;
+  #textareaWrap;
   #textarea;
   #encounterButton;
   #sendButton;
@@ -889,16 +894,19 @@ export class ComposerBar {
     discussInputLabel.setAttribute(ComposerBar.#Attr.For, ComposerBar.#Id.DiscussInput);
     discussInputLabel.textContent = ComposerBar.#Label.DiscussPlaceholder;
 
-    this.#discussInput = this.#documentRef.createElement(ComposerBar.#Tag.Input);
-    this.#discussInput.id = ComposerBar.#Id.DiscussInput;
-    this.#discussInput.type = ComposerBar.#ControlType.Text;
-    this.#discussInput.className = ComposerBar.#Class.DiscussInputField;
-    this.#discussInput.placeholder = ComposerBar.#Label.DiscussPlaceholder;
+    const discussBuilt = AutoGrowTextarea.build(this.#documentRef, {
+      id: ComposerBar.#Id.DiscussInput,
+      placeholder: ComposerBar.#Label.DiscussPlaceholder,
+      wrapperClassName: ComposerBar.#Class.DiscussInputWrap,
+      textareaClassName: ComposerBar.#Class.DiscussInputField,
+    });
+    this.#discussInputWrap = discussBuilt.wrapper;
+    this.#discussInput = discussBuilt.textarea;
     this.#discussInput.addEventListener(ComposerBar.#Event.Input, () => {
       this.#updateControls();
     });
     this.#discussInput.addEventListener(ComposerBar.#Event.Keydown, (event) => {
-      if (event.key === ComposerBar.#Key.Enter) {
+      if (event.key === ComposerBar.#Key.Enter && !event.shiftKey) {
         event.preventDefault();
         void this.#requestDiscussion(false);
       }
@@ -926,7 +934,7 @@ export class ComposerBar {
     });
 
     discussActions.append(this.#discussMoveButton, this.#discussAskButton);
-    discussInputRow.append(discussInputLabel, this.#discussInput, discussActions);
+    discussInputRow.append(discussInputLabel, this.#discussInputWrap, discussActions);
     this.#discussPanelEl.append(discussHeaderEl, this.#discussListEl, discussInputRow);
 
     this.#suggestionsEl = this.#documentRef.createElement(ComposerBar.#Tag.Div);
@@ -948,11 +956,15 @@ export class ComposerBar {
     textareaLabel.setAttribute(ComposerBar.#Attr.For, ComposerBar.#Id.TextInput);
     textareaLabel.textContent = ComposerBar.#Label.Message;
 
-    this.#textarea = this.#documentRef.createElement(ComposerBar.#Tag.Textarea);
-    this.#textarea.id = ComposerBar.#Id.TextInput;
-    this.#textarea.rows = ComposerBar.#Numbers.TextareaRows;
-    this.#textarea.className = ComposerBar.#Class.Textarea;
-    this.#textarea.placeholder = ComposerBar.#Placeholder.Message;
+    const textareaBuilt = AutoGrowTextarea.build(this.#documentRef, {
+      id: ComposerBar.#Id.TextInput,
+      placeholder: ComposerBar.#Placeholder.Message,
+      rows: ComposerBar.#Numbers.TextareaRows,
+      wrapperClassName: ComposerBar.#Class.TextareaWrap,
+      textareaClassName: ComposerBar.#Class.Textarea,
+    });
+    this.#textareaWrap = textareaBuilt.wrapper;
+    this.#textarea = textareaBuilt.textarea;
     this.#textarea.addEventListener(ComposerBar.#Event.Input, () => {
       this.#syncSuggestions();
       this.clearPreview();
@@ -1001,7 +1013,7 @@ export class ComposerBar {
     });
 
     buttonRow.append(this.#encounterButton, this.#sendButton);
-    controlsRow.append(textareaLabel, this.#textarea, buttonRow);
+    controlsRow.append(textareaLabel, this.#textareaWrap, buttonRow);
 
     this.#previewEl = this.#documentRef.createElement(ComposerBar.#Tag.Div);
     this.#previewEl.id = ComposerBar.#Id.Preview;
@@ -1361,6 +1373,7 @@ export class ComposerBar {
   setDraftText(text) {
     const nextText = typeof text === 'string' ? text : ComposerBar.#Label.Empty;
     this.#textarea.value = nextText;
+    AutoGrowTextarea.sync(this.#textareaWrap, this.#textarea);
     this.#textarea.selectionStart = nextText.length;
     this.#textarea.selectionEnd = nextText.length;
     if (typeof this.#textarea.focus === 'function') {
@@ -1423,6 +1436,7 @@ export class ComposerBar {
     this.#discussOpen = false;
     if (this.#discussInput !== undefined) {
       this.#discussInput.value = ComposerBar.#Label.Empty;
+      AutoGrowTextarea.sync(this.#discussInputWrap, this.#discussInput);
     }
     this.#renderDiscussList();
     this.#updateControls();
@@ -1471,6 +1485,7 @@ export class ComposerBar {
    */
   clearDraft() {
     this.#textarea.value = ComposerBar.#Label.Empty;
+    AutoGrowTextarea.sync(this.#textareaWrap, this.#textarea);
     this.#textarea.selectionStart = ComposerBar.#Numbers.Zero;
     this.#textarea.selectionEnd = ComposerBar.#Numbers.Zero;
     this.#oocInput.value = ComposerBar.#Label.Empty;
@@ -1562,6 +1577,7 @@ export class ComposerBar {
         const value = this.#textarea.value;
         const nextValue = `${value.slice(ComposerBar.#Numbers.Zero, activeTrigger.atIndex)}${entry.prefix}${value.slice(activeTrigger.replaceEnd)}`;
         this.#textarea.value = nextValue;
+        AutoGrowTextarea.sync(this.#textareaWrap, this.#textarea);
         const caretAfter = activeTrigger.atIndex + entry.prefix.length;
         this.#textarea.selectionStart = caretAfter;
         this.#textarea.selectionEnd = caretAfter;
@@ -1821,6 +1837,7 @@ export class ComposerBar {
         draft: normalizedDraft,
       });
       this.#discussInput.value = ComposerBar.#Label.Empty;
+      AutoGrowTextarea.sync(this.#discussInputWrap, this.#discussInput);
       succeeded = true;
     } catch (discussError) {
       if (
@@ -1892,7 +1909,7 @@ export class ComposerBar {
 
       const museText = this.#documentRef.createElement(ComposerBar.#Tag.Paragraph);
       museText.className = ComposerBar.#Class.DiscussText;
-      museText.textContent = exchange.say;
+      BeatTextFormatter.renderRichInto(museText, exchange.say, this.#documentRef);
 
       exchangeEl.append(playerSpeaker, playerText, museSpeaker, museText);
 
@@ -1902,7 +1919,7 @@ export class ComposerBar {
 
         const draftTextEl = this.#documentRef.createElement(ComposerBar.#Tag.Paragraph);
         draftTextEl.className = ComposerBar.#Class.ReplyOptionText;
-        draftTextEl.textContent = exchange.draft;
+        BeatTextFormatter.renderRichInto(draftTextEl, exchange.draft, this.#documentRef);
 
         const footerEl = this.#documentRef.createElement(ComposerBar.#Tag.Div);
         footerEl.className = ComposerBar.#Class.ReplyOptionFooter;

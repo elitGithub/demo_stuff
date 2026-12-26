@@ -579,6 +579,7 @@ textarea.field-control {
   content: attr(data-replicated-value) " ";
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  overflow: hidden;
   visibility: hidden;
   pointer-events: none;
   grid-area: 1 / 1 / 2 / 2;
@@ -1867,7 +1868,7 @@ textarea.field-control {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  max-height: 260px;
+  max-height: clamp(260px, 50vh, 540px);
   overflow-y: auto;
 }
 
@@ -1900,16 +1901,31 @@ textarea.field-control {
   overflow-wrap: anywhere;
 }
 
+.composer-discuss-text strong {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
 .composer-discuss-input-row {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-end;
   gap: var(--space-2);
 }
 
-.composer-discuss-input {
+.composer-discuss-input-wrap {
   flex: 1 1 200px;
   min-width: 0;
+}
+
+.composer-discuss-input-wrap::after,
+.composer-discuss-input-wrap > .composer-discuss-input {
+  min-height: 44px;
+  max-height: clamp(120px, 22vh, 200px);
+}
+
+.composer-discuss-input-wrap > .composer-discuss-input {
+  overflow-y: auto;
 }
 
 .composer-discuss-actions {
@@ -1927,9 +1943,15 @@ textarea.field-control {
   gap: var(--space-2);
 }
 
-.composer-textarea {
-  width: 100%;
+.composer-textarea-wrap::after,
+.composer-textarea-wrap > .composer-textarea {
   min-height: 76px;
+  max-height: clamp(180px, 32vh, 320px);
+}
+
+.composer-textarea-wrap > .composer-textarea {
+  width: 100%;
+  overflow-y: auto;
 }
 
 .composer-button-row {
@@ -5211,8 +5233,9 @@ textarea.field-control {
     align-items: flex-end;
   }
 
-  .composer-textarea {
+  .composer-textarea-wrap {
     flex: 1 1 auto;
+    min-width: 0;
   }
 
   .avatar-editor-card {

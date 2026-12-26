@@ -2763,7 +2763,7 @@ export class TurnEngine {
   }
 
   /**
-   * @param {{campaignId: string, scribeState: object | null, scene: {location?: string} | null, characters: ReadonlyArray<object>, sceneParticipantIds: ReadonlyArray<string>, presentSubjectIds: ReadonlyArray<string>, remoteSubjectIds: ReadonlyArray<string>, encounterNpcs: ReadonlyArray<object>, namedText: string, viewerRef: {kind: string, ref: string} | null, relationshipsPublicOnly?: boolean}} options
+   * @param {{campaignId: string, scribeState: object | null, scene: {location?: string} | null, characters: ReadonlyArray<object>, sceneParticipantIds: ReadonlyArray<string>, presentSubjectIds: ReadonlyArray<string>, remoteSubjectIds: ReadonlyArray<string>, encounterNpcs: ReadonlyArray<object>, namedText: string, viewerRef: {kind: string, ref: string} | null, relationshipsPublicOnly?: boolean, relationshipsInScopePeopleOnly?: boolean, suspendedEncounterNpcs?: ReadonlyArray<object>}} options
    * @returns {object | null}
    * @throws {TypeError | RangeError}
    */
@@ -2779,6 +2779,8 @@ export class TurnEngine {
     namedText,
     viewerRef,
     relationshipsPublicOnly = false,
+    relationshipsInScopePeopleOnly = false,
+    suspendedEncounterNpcs = TurnEngine.Settings.EmptyEncounterNpcs,
   }) {
     const engineSettings = TurnEngine.Settings;
     const worldState = this.#store.worldState;
@@ -2799,6 +2801,13 @@ export class TurnEngine {
     /**
      * @param {string} kind
      * @param {string} ref
+     * @returns {string}
+     */
+    const buildRefKey = (kind, ref) => `${kind}${engineSettings.WallClockColon}${ref}`;
+
+    /**
+     * @param {string} kind
+     * @param {string} ref
      * @returns {void}
      */
     const addRef = (kind, ref) => {
@@ -2809,7 +2818,7 @@ export class TurnEngine {
       if (trimmedRef.length === engineSettings.Zero) {
         return;
       }
-      const dedupeKey = `${kind}${engineSettings.WallClockColon}${trimmedRef}`;
+      const dedupeKey = buildRefKey(kind, trimmedRef);
       if (!seenKeys.has(dedupeKey)) {
         seenKeys.add(dedupeKey);
         subjectRefs.push({ kind, ref: trimmedRef });
@@ -2880,11 +2889,15 @@ export class TurnEngine {
       addRef(viewerRef.kind, viewerRef.ref);
     }
 
-    for (const npc of encounterNpcs) {
-      if (npc === null || typeof npc !== engineSettings.ObjectType || typeof npc.handle !== engineSettings.StringType) {
-        continue;
-      }
-      if (TurnEngine.#isNonDepartedNpc(npc)) {
+    const npcEntries = [
+      ...encounterNpcs.map((npc) => ({ npc, setAside: false })),
+      ...suspendedEncounterNpcs.map((npc) => ({ npc, setAside: true })),
+    ].filter(({ npc }) => (
+      npc !== null && typeof npc === engineSettings.ObjectType && typeof npc.handle === engineSettings.StringType
+    ));
+
+    for (const { npc, setAside } of npcEntries) {
+      if (!setAside && TurnEngine.#isNonDepartedNpc(npc)) {
         addRef(EntityRefKind.Npc, npc.handle);
         continue;
       }
@@ -2898,6 +2911,20 @@ export class TurnEngine {
           return phraseTokens.length > engineSettings.Zero && GlossaryMatcher.containsTokenPhrase(namedTokens, phraseTokens);
         });
         if (mentioned) {
+          addRef(EntityRefKind.Npc, npc.handle);
+          if (relationshipsInScopePeopleOnly && EncounterNpcRoster.isMerged(npc)) {
+            addRef(EntityRefKind.Character, npc.mergedIntoCharacterId);
+          }
+        }
+      }
+    }
+
+    if (relationshipsInScopePeopleOnly) {
+      for (const { npc } of npcEntries) {
+        if (
+          EncounterNpcRoster.isMerged(npc) &&
+          seenKeys.has(buildRefKey(EntityRefKind.Character, npc.mergedIntoCharacterId))
+        ) {
           addRef(EntityRefKind.Npc, npc.handle);
         }
       }
@@ -2940,6 +2967,7 @@ export class TurnEngine {
       mentionedPlaceSlugs,
       viewerRef,
       relationshipsPublicOnly,
+      relationshipsInScopePeopleOnly,
     });
   }
 
@@ -5932,11 +5960,21 @@ export class TurnEngine {
       presentSubjectIds: engineSettings.EmptyCastIds,
       remoteSubjectIds: engineSettings.EmptyCastIds,
       encounterNpcs: workingPreEncounterNpcs,
-      namedText: [directorTurnInput, playerNote]
+      suspendedEncounterNpcs: activeFlashback === null
+        ? engineSettings.EmptyEncounterNpcs
+        : activeFlashback.suspendedEncounterNpcs,
+      namedText: [
+        directorTurnInput,
+        playerNote,
+        ...(lastTimelineTurn === null
+          ? []
+          : lastTimelineTurn.beats.flatMap((beat) => [beat.speakerName, beat.text])),
+      ]
         .filter((part) => part.trim().length > engineSettings.Zero)
         .join(engineSettings.LineSeparator),
       viewerRef: null,
       relationshipsPublicOnly: false,
+      relationshipsInScopePeopleOnly: true,
     });
     const directorRelationshipsText = directorWorldStateSelection === null
       ? engineSettings.EmptyText

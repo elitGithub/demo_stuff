@@ -94,6 +94,7 @@ export class WorldStateSlice {
       'viewerRef',
       'includeRetiredForTurnIds',
       'relationshipsPublicOnly',
+      'relationshipsInScopePeopleOnly',
     ]),
     AllowedEntityRefKeys: Object.freeze(['kind', 'ref', 'label']),
     AllowedFormatOptionKeys: Object.freeze(['includeIds', 'includeHiddenTag']),
@@ -128,6 +129,7 @@ export class WorldStateSlice {
       MentionedPlacesArray: 'mentionedPlaceSlugs must be an array of strings.',
       IncludeRetiredArray: 'includeRetiredForTurnIds must be an array of strings.',
       RelationshipsPublicOnlyBoolean: 'relationshipsPublicOnly must be a boolean.',
+      RelationshipsInScopePeopleOnlyBoolean: 'relationshipsInScopePeopleOnly must be a boolean.',
       SelectionInvalid: 'selection must be a plain object with items, relationships, and pacts arrays.',
       IncludeIdsBoolean: 'includeIds must be a boolean.',
       IncludeHiddenTagBoolean: 'includeHiddenTag must be a boolean.',
@@ -335,7 +337,7 @@ export class WorldStateSlice {
   }
 
   /**
-   * @param {{store: object, campaignId: string, subjectRefs?: ReadonlyArray<{kind: string, ref: string, label?: string}>, sceneLocation?: string | null, sceneLocations?: ReadonlyArray<string>, mentionedPlaceSlugs?: ReadonlyArray<string>, viewerRef?: {kind: string, ref: string, label?: string} | null, includeRetiredForTurnIds?: ReadonlyArray<string>, relationshipsPublicOnly?: boolean}} [options]
+   * @param {{store: object, campaignId: string, subjectRefs?: ReadonlyArray<{kind: string, ref: string, label?: string}>, sceneLocation?: string | null, sceneLocations?: ReadonlyArray<string>, mentionedPlaceSlugs?: ReadonlyArray<string>, viewerRef?: {kind: string, ref: string, label?: string} | null, includeRetiredForTurnIds?: ReadonlyArray<string>, relationshipsPublicOnly?: boolean, relationshipsInScopePeopleOnly?: boolean}} [options]
    * @returns {Readonly<{items: ReadonlyArray<object>, retiredItems: ReadonlyArray<object>, relationships: ReadonlyArray<object>, pacts: ReadonlyArray<object>, retiredPacts: ReadonlyArray<object>, hiddenForViewer: Readonly<{items: ReadonlyArray<object>, relationships: ReadonlyArray<object>, pacts: ReadonlyArray<object>}>}>}
    * @throws {TypeError | RangeError}
    */
@@ -355,6 +357,7 @@ export class WorldStateSlice {
       viewerRef = null,
       includeRetiredForTurnIds = [],
       relationshipsPublicOnly = false,
+      relationshipsInScopePeopleOnly = false,
     } = options;
 
     if (store === null || store === undefined || typeof store !== types.Object || Array.isArray(store)) {
@@ -393,6 +396,9 @@ export class WorldStateSlice {
     }
     if (typeof relationshipsPublicOnly !== types.Boolean) {
       throw new TypeError(messages.RelationshipsPublicOnlyBoolean);
+    }
+    if (typeof relationshipsInScopePeopleOnly !== types.Boolean) {
+      throw new TypeError(messages.RelationshipsInScopePeopleOnlyBoolean);
     }
 
     const emptyResult = Object.freeze({
@@ -551,11 +557,15 @@ export class WorldStateSlice {
     for (const relationship of allRelationships) {
       const fromKey = `${relationship.fromKind}${settings.Colon}${relationship.fromRef}`;
       const toKey = `${relationship.toKind}${settings.Colon}${relationship.toRef}`;
+      const fromInScope = entityKeys.has(fromKey) || subjectIdSet.has(relationship.fromRef);
+      const toInScope = entityKeys.has(toKey) || subjectIdSet.has(relationship.toRef);
+      if (!fromInScope && !toInScope) {
+        continue;
+      }
       if (
-        !entityKeys.has(fromKey) &&
-        !entityKeys.has(toKey) &&
-        !subjectIdSet.has(relationship.fromRef) &&
-        !subjectIdSet.has(relationship.toRef)
+        relationshipsInScopePeopleOnly &&
+        ((!fromInScope && relationship.fromKind !== EntityRefKind.Subject) ||
+          (!toInScope && relationship.toKind !== EntityRefKind.Subject))
       ) {
         continue;
       }

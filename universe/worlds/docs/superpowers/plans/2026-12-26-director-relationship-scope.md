@@ -5,7 +5,7 @@
 **Design:** `docs/superpowers/specs/2026-12-26-director-relationship-scope-design.md`, Draft 2.
 **Ruling:** operator, 2026-12-26: "Let's make it so that the director only received present and named characters". Inherited: RP #41 fork 4 (the Director reads relationships and picks with `refs` and `focus`).
 **Finding:** `GF-59` (`docs/GAMEPLAY-FINDINGS-LEDGER.md`).
-**Status:** written by the assistant 2026-12-26; reviewed with the design (Sonnet, fresh, read-only: the mandatory plan review for a plan that touches `TurnEngine`), corrected after it; not approved; nothing built. The build waits for the operator's commit of "Briefs and cast marks" (same files: `src/engine/Director.mjs`, `tests/engine.test.mjs`).
+**Status:** written by the assistant 2026-12-26; reviewed with the design (Sonnet, fresh, read-only: the mandatory plan review for a plan that touches `TurnEngine`), corrected after it; **approved by the operator 2026-12-26 ("yes"), part B included**; "Briefs and cast marks" was committed by the operator as `422ec7b`; Task 1 built 2026-12-26 (Sonnet, brief `~/.claude/projects/-var-www-demo-stuff/sdd-snapshots/director-relationship-scope/task-1-brief.md`); audit 0 hits; one test set-up corrected (section "Correction after the build"); suites run by the orchestrator; adversarial review back (Opus): one Medium and two Lows; fix round 1 approved by the operator ("Run a fix round"), built, run and re-reviewed (section "Adversarial review"); **complete, handed off as commit-ready 2026-12-26; not yet seen in play.**
 
 ## What changes for play
 
@@ -65,6 +65,43 @@ Nothing changes in: what the writers, the narrator and the pedant are sent; how 
 **Runs by the orchestrator after the build:** `engine`, `solo-engine`, `scribe`, `world-state-migration`, `world-state-extractor`, `relational-knowledge`, `beat-regenerate`, `scene-roster`, `flashback-engine`, `story-drive-stage3-engine`, `http`. Known and unrelated: the splitter's wall-clock test in `engine`; the hard-coded file count in `scribe`.
 
 **Ledgers (the orchestrator, on every state change):** `GF-59` in `docs/GAMEPLAY-FINDINGS-LEDGER.md` and the trail paragraph "Cost of 2026-12-25's play, and the Director's relationship scope" in `docs/RP-TUNING-LEDGER.md`: approval, build, review findings, fix rounds, hand-off.
+
+## Correction after the build (2026-12-26)
+
+The build matched the source changes as written; the orchestrator's read of the diff found nothing to send back; audit 0 hits. Test 6 was written as two tests (the guard and the narrowing case report separately). New test titles: `TestScopeSelection`, `TestScopeNobodyAbsentNamed`, `TestScopeAliasNamed`, `TestScopePreviousReplyText`, `TestScopeDepartedSpeaker`, `TestScopeMergedWalkOnPresent`, `TestScopeMergedWalkOnAbsent`, `TestScopeBookOnlyEnd`.
+
+One new test failed on the first run, and the fault was the plan's: test 5 needs a card to speak in turn 1, and the plan did not say that the player's line of that turn must address that card. The test used a line that addresses another card, and the engine has the addressed card answer (an engine-made direction; seen by tracing the turn's result from a preload, no repository file changed). Corrected by a mechanical edit (Haiku): a new constant `TarynPrompt` and its use in the first turn of that test. No assertion changed.
+
+Runs on the final tree: `engine` 575 of 575; `solo-engine` 84; `world-state-migration` 10; `world-state-extractor` 25; `relational-knowledge` 6 and 1 skipped (the optional local seed); `beat-regenerate` 13; `scene-roster` 35; `flashback-engine` 9; `story-drive-stage3-engine` 13; `http` 163; `scribe` 352 of 353 (the old hard-coded file count, not part of this change).
+
+## Adversarial review (Opus, 2026-12-26) and the fix round proposed
+
+Report: `~/.claude/projects/-var-www-demo-stuff/sdd-snapshots/director-relationship-scope/task-1-review-report.md`. No code-law breach. The narrator's, writers' and pedant's requests are byte-identical before and after; every Director request is narrowed (first plan, gate replan, refusal retry, regenerate; Solo and Ensemble); each test of the narrowing fails on the code before the change and each guard fails when its exemption is taken out; the tight-window test passes with 38 tokens to spare (it was 76).
+
+Findings, each checked by the orchestrator in code:
+
+- **F1, Medium.** Inside a flashback the present-day walk-ons are set aside (`sceneState.flashback.suspendedEncounterNpcs`; `SqliteStore.startFlashback` replaces the live roster) and the Director's call passes only the live roster. So a present-day walk-on cannot be named and a merged one does not count as its card: their pairs are dropped where the code before the change sent them. Reproduced through `engine.runTurn`.
+- **F2, Low.** A merged walk-on named by its old name does not bring in the card it became (the rule runs one way only).
+- **F3, Low.** An archived card that is named is not matched (the Director's call matches names against non-archived cards, as before this change); under the new rule its pairs are never sent. Left as it is: an archived card is out of play by the operator's own action. Stated in the hand-off.
+
+**Fix round 1, approved by the operator 2026-12-26 ("Run a fix round"); with the builder (Sonnet, brief `~/.claude/projects/-var-www-demo-stuff/sdd-snapshots/director-relationship-scope/fix-round-1-brief.md`).** One addition made while writing the brief: the merged check runs in a second pass after the naming pass, so the result does not depend on the order of the walk-ons (two walk-ons merged into one card, the later one named).
+
+**Built 2026-12-26 (Sonnet), `src/engine/TurnEngine.mjs` and `tests/engine.test.mjs` only.** New tests: `TestScopeFlashbackMergedWalkOn`, `TestScopeFlashbackWalkOnNamed`, `TestScopeMergedOldName`, `TestScopeMergedWalkOnOrder`; new test helpers `scopeWalkOnEnd`, `createMergedWalkOn`, `startScopeFlashback`. The orchestrator's read of the diff found one reuse-law slip (the Task 1 helper `captureMergedWalkOnDirectorSystem` and one line of `TestScopeSelection` repeated what the new helpers do); cleaned up by a mechanical edit (Haiku). Checked in history: `suspendedEncounterNpcs` has been on every stored flashback since the commit that introduced flashback storage (`f24f50a`), so the Director's call reads it without a fallback. Audit 0 hits. Runs on this tree: `engine` 578 of 579 (the splitter's wall-clock test only; it passed on the run before), `flashback-engine` 9, `scene-roster` 35, `solo-engine` 84, `beat-regenerate` 13, `story-drive-stage3-engine` 13, `world-state-migration` 10, `world-state-extractor` 25, `relational-knowledge` 6 and 1 skipped, `http` 163, `scribe` 352 of 353 (the old file count).
+
+**Scoped re-review back 2026-12-26 (the same Opus reviewer, with its reproductions): F1 and F2 fixed; nothing Medium or higher; no code-law or reuse breach.** Narrator, writer, pedant and scribe requests identical to the code before the whole piece over seven turns (one before a flashback, three inside, three after) with set-aside, departed and merged walk-ons and absent cards in play; only Director requests differ. Set-aside walk-ons stay out until named; the gate replan and a regenerated turn inside a flashback send the same block; after the flashback ends the roster behaves as outside one; three walk-ons merged into one absent card all come in whichever is named. The four new tests fail on the tree before the round; six mutants are each caught by a named test. Two new Lows, both the orchestrator's call, left as they are and stated in the hand-off:
+
+- **R1, Low.** When a new live walk-on has the same name as a walk-on that was merged into a card (a generic name reused, for example "Guard"), saying that name also brings in the absent card's pairs. More is sent, nothing is lost.
+- **R2, Low.** An archived card comes into scope through the old name of a walk-on merged into it, though not through its own name (F3).
+
+Not checked by the reviewer: the pedant inside a flashback (the engine made no pedant request there); told-mode flashbacks in the round's own flows (private mode was used; the told-mode flow of the first report now sends the merged walk-on's pair).
+
+**The plan is complete; handed off to the operator as commit-ready 2026-12-26.**
+
+1. `TurnEngine.#selectWorldStateForScene`: new option `suspendedEncounterNpcs` (default the empty walk-on list): walk-ons set aside by a flashback. They are never in scope by presence; they are in scope when named, or, with `relationshipsInScopePeopleOnly` on, when merged into a card that is in scope. The existing named and merged checks move into one local function used for departed walk-ons of the live roster and for every suspended walk-on.
+2. The Director's call passes the flashback's `suspendedEncounterNpcs` when a flashback is active.
+3. With `relationshipsInScopePeopleOnly` on, a merged walk-on that is named also puts its card in scope (F2).
+4. Tests through `engine.runTurn`: a flashback with a merged walk-on's card present (its pair is sent); a flashback naming a present-day walk-on (its pair is sent) and not naming it (not sent); outside a flashback, a merged walk-on's old name said while its card is absent (the card's own pairs are sent, an unrelated absent card's are not). The narrator's and writers' requests in the same scenes unchanged.
+5. Scoped re-review of the round.
 
 ## Proof in play
 

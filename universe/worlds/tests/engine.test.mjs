@@ -76,6 +76,7 @@ import { EntityRefKind } from '../src/store/enums/EntityRefKind.mjs';
 import { EntryAuthor } from '../src/store/enums/EntryAuthor.mjs';
 import { EntryKind } from '../src/store/enums/EntryKind.mjs';
 import { EntryState } from '../src/store/enums/EntryState.mjs';
+import { FlashbackMode } from '../src/store/enums/FlashbackMode.mjs';
 import { FindingKind } from '../src/store/enums/FindingKind.mjs';
 import { FindingStatus } from '../src/store/enums/FindingStatus.mjs';
 import { ItemHolderKind } from '../src/store/enums/ItemHolderKind.mjs';
@@ -787,6 +788,8 @@ const TURN_SIZE_SUITE = Object.freeze({
   SoloRepairLine: 'Keep size="answer|beat|scene" on <narrator>.',
   EnsembleRepairLine: 'Keep size="answer|beat|scene" on <narrator> and on each named-Cast <direction>.',
   RulesHeader: 'Strict rules:',
+  RelationshipRuleHeading: 'Relationship continuity:',
+  RelationshipRule: 'Relationship continuity: Check <relationships> before writing <direction>. When a bond, active facet (RF#), or milestone (RM#) bears on how a speaker feels or reacts right now (even during practical/tactical scenes), set focus="..." so their true dynamic shapes their tone, and cite the facets and milestones that bear on it in refs="RF#,RM#". Only RF# and RM# codes can be cited; the R# at the start of a pair line cannot. Never copy another character\'s private facet into <situation>, <narrator>, or a different character\'s <direction>.',
   RuleNumberPattern: /^(\d+)\. /,
   LineSeparator: '\n',
   SizeKey: 'size',
@@ -895,7 +898,9 @@ describe('Director tagged invariants and full-miss fallback', () => {
         true,
       );
       assert.equal(soloSystem.includes(suite.EnsembleSharing), false);
+      assert.equal(soloSystem.includes(suite.RelationshipRuleHeading), false);
       for (const ensembleSystem of [openSystem, cappedSystem]) {
+        assert.equal(ensembleSystem.includes(suite.RelationshipRule), true);
         assert.equal(
           ensembleSystem.includes(
             `${suite.EnsembleOpening} ${suite.SizeRuleBody} ${suite.EnsembleSharing}${suite.LineSeparator}${suite.BriefRule}`,
@@ -34285,9 +34290,616 @@ const RP41_TASK4_ENGINE_SUITE = Object.freeze({
   SceneLocation: 'Courtyard',
   TimeLabel: 'Evening',
   SituationText: 'Harvest wagons line the courtyard.',
+  TestScopeSelection: 'keeps a relationship with an absent card or walk-on out of the narrowed selection and keeps today\'s rule with the option off',
+  TestScopeNobodyAbsentNamed: 'sends the Director no pair with an absent card nobody named while the writer and narrator keep their bonds',
+  TestScopeAliasNamed: 'sends the Director both pairs of an absent card named by alias in the player line',
+  TestScopePreviousReplyText: 'counts an absent card named in the previous reply text as in scope for the Director',
+  TestScopeDepartedSpeaker: 'counts the speaker of the previous reply as in scope after the card leaves the scene',
+  TestScopeMergedWalkOnPresent: 'keeps a merged walk-on pair while the card it was merged into is present',
+  TestScopeMergedWalkOnAbsent: 'drops a merged walk-on pair while the card it was merged into is absent and unnamed',
+  TestScopeBookOnlyEnd: 'keeps a pair whose other end is a book-only subject that naming cannot reach',
+  TestScopeFlashbackMergedWalkOn: 'keeps a set-aside merged walk-on pair inside a flashback while its card is there',
+  TestScopeFlashbackWalkOnNamed: 'sends the Director a set-aside walk-on pair inside a flashback only when the walk-on is named',
+  TestScopeMergedOldName: 'puts the merged card in scope for the Director only when its walk-on old name is said',
+  TestScopeMergedWalkOnOrder: 'keeps every walk-on merged into the named card whichever one is named',
+  SecondWalkOnName: 'Grey Stranger',
+  SecondWalkOnHandle: 'grey-stranger',
+  BondSecondWalkOnFrost: 'Owes Frost for the night at the ferry.',
+  BondTarynBrann: 'Thinks Brann waters down the cider.',
+  FlashbackEraLabel: 'The first harvest',
+  WalkOnPrompt: 'I ask Lysandra where the Dock Hand went.',
+  RosterPromptLead: 'I ask Lysandra where the ',
+  RosterPromptTail: ' went.',
+  Three: 3,
+  TarynAlias: 'Netwarden',
+  BrannName: 'Brann',
+  BrannSlug: 'brann',
+  WalkOnName: 'Dock Hand',
+  WalkOnHandle: 'dock-hand',
+  WifeSlug: 'his-wife',
+  WifeName: 'His Wife',
+  BondLysandraTaryn: 'Keeps Taryn at arm length over the tithe.',
+  BondTarynLysandra: 'Wants Lysandra to vouch for the net repairs.',
+  BondLysandraBrann: 'Misses Brann at the cooper bench.',
+  BondBrannLysandra: 'Still resents Lysandra for the barrel fine.',
+  BondWalkOnFrost: 'Remembers Frost paying double for the crates.',
+  BondFrostWife: 'Promised to carry a letter home.',
+  BondDirect: 'Selection fixture bond.',
+  AliasPrompt: 'I ask Lysandra whether the Netwarden has been by.',
+  SecondPrompt: 'I wait by the door and listen.',
+  TarynPrompt: 'Frost steps into the courtyard and asks Taryn for the harvest tally.',
+  NamingReply: 'Taryn left the ledger on the sill.',
+  SilentReply: 'The ledger is on the sill.',
 });
 
+/**
+ * @param {SqliteStore} store
+ * @param {string} campaignId
+ * @param {string} name
+ * @param {string} slug
+ * @param {ReadonlyArray<string>} [aliases]
+ * @returns {object}
+ * @throws {Error}
+ */
+function createScopeCard(store, campaignId, name, slug, aliases = []) {
+  return store.createCharacter(campaignId, {
+    name,
+    slug,
+    aliases: [...aliases],
+    tier: CharacterTier.Main,
+    card: CharacterCard.empty(),
+  });
+}
+
+/**
+ * @param {{id: string, name: string}} card
+ * @returns {{kind: string, ref: string, label: string}}
+ */
+function scopeCardEnd(card) {
+  return { kind: EntityRefKind.Character, ref: card.id, label: card.name };
+}
+
+/**
+ * @param {SqliteStore} store
+ * @param {string} campaignId
+ * @param {{kind: string, ref: string, label: string}} from
+ * @param {{kind: string, ref: string, label: string}} to
+ * @param {string} bond
+ * @param {string} [visibility]
+ * @returns {object}
+ * @throws {Error}
+ */
+function upsertScopePair(store, campaignId, from, to, bond, visibility = WorldStateVisibility.Public) {
+  return store.worldState.upsertRelationship(campaignId, {
+    fromKind: from.kind,
+    fromRef: from.ref,
+    fromLabel: from.label,
+    toKind: to.kind,
+    toRef: to.ref,
+    toLabel: to.label,
+    bond,
+    visibility,
+  });
+}
+
+/**
+ * @param {SqliteStore} store
+ * @param {string} campaignId
+ * @param {ReadonlyArray<string>} presentIds
+ * @returns {void}
+ * @throws {Error}
+ */
+function setScopePresence(store, campaignId, presentIds) {
+  store.updateCampaign(campaignId, {
+    sceneState: {
+      ...store.getCampaign(campaignId).sceneState,
+      presentIds: [...presentIds],
+    },
+  });
+}
+
+/**
+ * @returns {{fixture: object, lysandra: object, taryn: object, brann: object}}
+ * @throws {Error}
+ */
+function createAbsentCastRig() {
+  const suite = RP41_TASK4_ENGINE_SUITE;
+  const fixture = createWorldFixture({ pedantEnabled: false });
+  const { store, campaign, frost } = fixture;
+  const lysandra = createScopeCard(store, campaign.id, suite.LysandraName, suite.LysandraSlug);
+  const taryn = createScopeCard(store, campaign.id, suite.TarynName, suite.TarynSlug, [suite.TarynAlias]);
+  const brann = createScopeCard(store, campaign.id, suite.BrannName, suite.BrannSlug);
+  setScopePresence(store, campaign.id, [frost.id, lysandra.id]);
+  upsertScopePair(store, campaign.id, scopeCardEnd(lysandra), scopeCardEnd(frost), suite.LysandraBond);
+  upsertScopePair(store, campaign.id, scopeCardEnd(lysandra), scopeCardEnd(taryn), suite.BondLysandraTaryn);
+  upsertScopePair(store, campaign.id, scopeCardEnd(taryn), scopeCardEnd(lysandra), suite.BondTarynLysandra);
+  upsertScopePair(store, campaign.id, scopeCardEnd(lysandra), scopeCardEnd(brann), suite.BondLysandraBrann);
+  upsertScopePair(store, campaign.id, scopeCardEnd(brann), scopeCardEnd(lysandra), suite.BondBrannLysandra);
+  return { fixture, lysandra, taryn, brann };
+}
+
+/**
+ * @param {SqliteStore} store
+ * @param {ReadonlyArray<{slug: string, reply: string}>} turns
+ * @returns {{engine: TurnEngine, calls: Array<{payload: object}>}}
+ * @throws {Error}
+ */
+function createScopeRun(store, turns) {
+  const suite = RP41_TASK4_ENGINE_SUITE;
+  const handlers = turns.flatMap((turn) => [
+    {
+      text: buildTaggedDirectorPlan({
+        responders: [{ slug: turn.slug, beatGoal: suite.LysandraGoal }],
+        narratorDirective: suite.NarratorDirective,
+      }),
+    },
+    { text: suite.NarratorText },
+    buildBrainStreamEntry({ thoughts: suite.LysandraThoughts, reply: turn.reply }),
+  ]);
+  const { client, calls } = createScriptedClient(handlers, { store });
+  const engine = new TurnEngine({
+    store,
+    client,
+    scribeService: new ScribeService({ store }),
+    pedantService: null,
+    modelCatalog: createContextCatalog(),
+  });
+  return { engine, calls };
+}
+
+/**
+ * @param {string} fromName
+ * @param {string} toName
+ * @returns {string}
+ */
+function scopePairLine(fromName, toName) {
+  return `${fromName}${WorldStateSlice.Settings.RelationArrow}${toName}`;
+}
+
+/**
+ * @param {string} directorSystem
+ * @returns {void}
+ * @throws {Error}
+ */
+function assertOnlyTarynAbsentPairs(directorSystem) {
+  const suite = RP41_TASK4_ENGINE_SUITE;
+  assert.equal(directorSystem.includes(scopePairLine(suite.LysandraName, suite.TarynName)), true);
+  assert.equal(directorSystem.includes(scopePairLine(suite.TarynName, suite.LysandraName)), true);
+  assert.equal(directorSystem.includes(suite.BondLysandraTaryn), true);
+  assert.equal(directorSystem.includes(suite.BondTarynLysandra), true);
+  assert.equal(directorSystem.includes(scopePairLine(suite.LysandraName, suite.BrannName)), false);
+  assert.equal(directorSystem.includes(scopePairLine(suite.BrannName, suite.LysandraName)), false);
+  assert.equal(directorSystem.includes(suite.BondLysandraBrann), false);
+  assert.equal(directorSystem.includes(suite.BondBrannLysandra), false);
+}
+
+/**
+ * @param {boolean} mergedCardPresent
+ * @returns {Promise<string>}
+ * @throws {Error}
+ */
+async function captureMergedWalkOnDirectorSystem(mergedCardPresent) {
+  const suite = RP41_TASK4_ENGINE_SUITE;
+  const fixture = createWorldFixture({ pedantEnabled: false });
+  try {
+    const { store, campaign, frost } = fixture;
+    const lysandra = createScopeCard(store, campaign.id, suite.LysandraName, suite.LysandraSlug);
+    const taryn = createScopeCard(store, campaign.id, suite.TarynName, suite.TarynSlug);
+    const presentCard = mergedCardPresent ? taryn : lysandra;
+    setScopePresence(store, campaign.id, [frost.id, presentCard.id]);
+    const walkOn = createMergedWalkOn(store, campaign.id, suite.WalkOnHandle, suite.WalkOnName, taryn.id);
+    upsertScopePair(store, campaign.id, scopeWalkOnEnd(walkOn), scopeCardEnd(frost), suite.BondWalkOnFrost);
+
+    const { engine, calls } = createScopeRun(store, [{ slug: presentCard.slug, reply: suite.SilentReply }]);
+    await engine.runTurn({ campaignId: campaign.id, text: suite.SecondPrompt });
+
+    return calls[suite.Zero].payload.messages[suite.Zero].content;
+  } finally {
+    fixture.store.close();
+  }
+}
+
+/**
+ * @param {{handle: string, name: string}} walkOn
+ * @returns {{kind: string, ref: string, label: string}}
+ */
+function scopeWalkOnEnd(walkOn) {
+  return { kind: EntityRefKind.Npc, ref: walkOn.handle, label: walkOn.name };
+}
+
+/**
+ * @param {SqliteStore} store
+ * @param {string} campaignId
+ * @param {string} handle
+ * @param {string} name
+ * @param {string} cardId
+ * @returns {object}
+ * @throws {Error}
+ */
+function createMergedWalkOn(store, campaignId, handle, name, cardId) {
+  const walkOn = store.createEncounterNpc(campaignId, { handle, name });
+  store.replaceEncounterNpcs(campaignId, store.listAllEncounterNpcs(campaignId).map((npc) => (
+    npc.id === walkOn.id
+      ? {
+        ...npc,
+        presence: EncounterNpcPresence.Departed,
+        active: false,
+        leftTurnSeq: RP41_TASK4_ENGINE_SUITE.One,
+        mergedIntoCharacterId: cardId,
+      }
+      : npc
+  )));
+  return walkOn;
+}
+
+/**
+ * @param {TurnEngine} engine
+ * @param {string} campaignId
+ * @param {string} povCharacterId
+ * @param {string} castId
+ * @returns {Promise<object>}
+ * @throws {TypeError | RangeError | Error}
+ */
+function startScopeFlashback(engine, campaignId, povCharacterId, castId) {
+  const suite = RP41_TASK4_ENGINE_SUITE;
+  return engine.startFlashback({
+    campaignId,
+    mode: FlashbackMode.Private,
+    povCharacterId,
+    eraLabel: suite.FlashbackEraLabel,
+    location: suite.SceneLocation,
+    castIds: [povCharacterId, castId],
+  });
+}
+
 describe(RP41_TASK4_ENGINE_SUITE.SuiteTitle, () => {
+  it(RP41_TASK4_ENGINE_SUITE.TestScopeFlashbackMergedWalkOn, async () => {
+    const suite = RP41_TASK4_ENGINE_SUITE;
+    const fixture = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { store, campaign, frost } = fixture;
+      const taryn = createScopeCard(store, campaign.id, suite.TarynName, suite.TarynSlug);
+      const walkOn = createMergedWalkOn(store, campaign.id, suite.WalkOnHandle, suite.WalkOnName, taryn.id);
+      upsertScopePair(store, campaign.id, scopeWalkOnEnd(walkOn), scopeCardEnd(frost), suite.BondWalkOnFrost);
+      const { engine, calls } = createScopeRun(store, [{ slug: suite.TarynSlug, reply: suite.SilentReply }]);
+      await startScopeFlashback(engine, campaign.id, frost.id, taryn.id);
+
+      await engine.runTurn({ campaignId: campaign.id, text: suite.SecondPrompt });
+
+      const directorSystem = calls[suite.Zero].payload.messages[suite.Zero].content;
+      assert.equal(directorSystem.includes(scopePairLine(suite.WalkOnName, suite.FrostName)), true);
+      assert.equal(directorSystem.includes(suite.BondWalkOnFrost), true);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it(RP41_TASK4_ENGINE_SUITE.TestScopeFlashbackWalkOnNamed, async () => {
+    const suite = RP41_TASK4_ENGINE_SUITE;
+    const fixture = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { store, campaign, frost } = fixture;
+      const lysandra = createScopeCard(store, campaign.id, suite.LysandraName, suite.LysandraSlug);
+      const walkOn = store.createEncounterNpc(campaign.id, { handle: suite.WalkOnHandle, name: suite.WalkOnName });
+      upsertScopePair(store, campaign.id, scopeWalkOnEnd(walkOn), scopeCardEnd(frost), suite.BondWalkOnFrost);
+      const { engine, calls } = createScopeRun(store, [
+        { slug: suite.LysandraSlug, reply: suite.SilentReply },
+        { slug: suite.LysandraSlug, reply: suite.SilentReply },
+      ]);
+      await startScopeFlashback(engine, campaign.id, frost.id, lysandra.id);
+
+      await engine.runTurn({ campaignId: campaign.id, text: suite.SecondPrompt });
+      await engine.runTurn({ campaignId: campaign.id, text: suite.WalkOnPrompt });
+
+      const unnamedSystem = calls[suite.Zero].payload.messages[suite.Zero].content;
+      assert.equal(unnamedSystem.includes(scopePairLine(suite.WalkOnName, suite.FrostName)), false);
+      assert.equal(unnamedSystem.includes(suite.BondWalkOnFrost), false);
+      const namedSystem = calls[suite.Three].payload.messages[suite.Zero].content;
+      assert.equal(namedSystem.includes(scopePairLine(suite.WalkOnName, suite.FrostName)), true);
+      assert.equal(namedSystem.includes(suite.BondWalkOnFrost), true);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it(RP41_TASK4_ENGINE_SUITE.TestScopeMergedOldName, async () => {
+    const suite = RP41_TASK4_ENGINE_SUITE;
+    const { fixture, taryn, brann } = createAbsentCastRig();
+    try {
+      const { store, campaign } = fixture;
+      upsertScopePair(store, campaign.id, scopeCardEnd(taryn), scopeCardEnd(brann), suite.BondTarynBrann);
+      createMergedWalkOn(store, campaign.id, suite.WalkOnHandle, suite.WalkOnName, taryn.id);
+      const { engine, calls } = createScopeRun(store, [{ slug: suite.LysandraSlug, reply: suite.SilentReply }]);
+
+      await engine.runTurn({ campaignId: campaign.id, text: suite.WalkOnPrompt });
+
+      const directorSystem = calls[suite.Zero].payload.messages[suite.Zero].content;
+      assertOnlyTarynAbsentPairs(directorSystem);
+      assert.equal(directorSystem.includes(scopePairLine(suite.TarynName, suite.BrannName)), false);
+      assert.equal(directorSystem.includes(suite.BondTarynBrann), false);
+      for (const callIndex of [suite.One, suite.Two]) {
+        assert.equal(JSON.stringify(calls[callIndex].payload.messages).includes(suite.BondTarynBrann), false);
+      }
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it(RP41_TASK4_ENGINE_SUITE.TestScopeMergedWalkOnOrder, async () => {
+    const suite = RP41_TASK4_ENGINE_SUITE;
+    const fixture = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { store, campaign, frost } = fixture;
+      const lysandra = createScopeCard(store, campaign.id, suite.LysandraName, suite.LysandraSlug);
+      const taryn = createScopeCard(store, campaign.id, suite.TarynName, suite.TarynSlug);
+      setScopePresence(store, campaign.id, [frost.id, lysandra.id]);
+      const firstWalkOn = createMergedWalkOn(store, campaign.id, suite.WalkOnHandle, suite.WalkOnName, taryn.id);
+      const secondWalkOn = createMergedWalkOn(
+        store,
+        campaign.id,
+        suite.SecondWalkOnHandle,
+        suite.SecondWalkOnName,
+        taryn.id,
+      );
+      upsertScopePair(store, campaign.id, scopeWalkOnEnd(firstWalkOn), scopeCardEnd(frost), suite.BondWalkOnFrost);
+      upsertScopePair(
+        store,
+        campaign.id,
+        scopeWalkOnEnd(secondWalkOn),
+        scopeCardEnd(frost),
+        suite.BondSecondWalkOnFrost,
+      );
+      const { engine, calls } = createScopeRun(store, [{ slug: suite.LysandraSlug, reply: suite.SilentReply }]);
+      const laterInRoster = store.listAllEncounterNpcs(campaign.id)[suite.One];
+
+      await engine.runTurn({
+        campaignId: campaign.id,
+        text: `${suite.RosterPromptLead}${laterInRoster.name}${suite.RosterPromptTail}`,
+      });
+
+      const directorSystem = calls[suite.Zero].payload.messages[suite.Zero].content;
+      assert.equal(directorSystem.includes(scopePairLine(suite.WalkOnName, suite.FrostName)), true);
+      assert.equal(directorSystem.includes(suite.BondWalkOnFrost), true);
+      assert.equal(directorSystem.includes(scopePairLine(suite.SecondWalkOnName, suite.FrostName)), true);
+      assert.equal(directorSystem.includes(suite.BondSecondWalkOnFrost), true);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it(RP41_TASK4_ENGINE_SUITE.TestScopeSelection, () => {
+    const suite = RP41_TASK4_ENGINE_SUITE;
+    const fixture = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { store, campaign, frost } = fixture;
+      const lysandra = createScopeCard(store, campaign.id, suite.LysandraName, suite.LysandraSlug);
+      const taryn = createScopeCard(store, campaign.id, suite.TarynName, suite.TarynSlug);
+      const brann = createScopeCard(store, campaign.id, suite.BrannName, suite.BrannSlug);
+      const player = scopeCardEnd(frost);
+      const present = scopeCardEnd(lysandra);
+      const absentA = scopeCardEnd(taryn);
+      const absentB = scopeCardEnd(brann);
+      const subject = { kind: EntityRefKind.Subject, ref: suite.CorveSubjectId, label: suite.CorveName };
+      const walkOn = scopeWalkOnEnd({ handle: suite.WalkOnHandle, name: suite.WalkOnName });
+      /**
+       * @param {{kind: string, ref: string, label: string}} from
+       * @param {{kind: string, ref: string, label: string}} to
+       * @param {string} [visibility]
+       * @returns {object}
+       * @throws {Error}
+       */
+      const pair = (from, to, visibility) => upsertScopePair(store, campaign.id, from, to, suite.BondDirect, visibility);
+      const presentToPlayer = pair(present, player);
+      const presentToA = pair(present, absentA);
+      const aToPresent = pair(absentA, present);
+      const presentToB = pair(present, absentB);
+      const bToPresent = pair(absentB, present, WorldStateVisibility.Hidden);
+      const aToSubject = pair(absentA, subject);
+      const presentToSubject = pair(present, subject);
+      const presentToWalkOn = pair(present, walkOn);
+      const subjectToPresent = pair(subject, present);
+
+      /**
+       * @param {ReadonlyArray<{kind: string, ref: string}>} ends
+       * @param {object} [extra]
+       * @returns {object}
+       * @throws {TypeError | RangeError}
+       */
+      const select = (ends, extra = {}) => WorldStateSlice.select({
+        store,
+        campaignId: campaign.id,
+        subjectRefs: ends.map((end) => ({ kind: end.kind, ref: end.ref })),
+        ...extra,
+      });
+      /**
+       * @param {ReadonlyArray<{id: string}>} relationships
+       * @returns {Array<string>}
+       */
+      const sortedIds = (relationships) => relationships.map((relationship) => relationship.id).sort();
+      const narrowed = { relationshipsInScopePeopleOnly: true };
+
+      assert.deepEqual(
+        sortedIds(select([player, present], narrowed).relationships),
+        sortedIds([presentToPlayer, presentToSubject, subjectToPresent]),
+      );
+      assert.deepEqual(
+        sortedIds(select([player, present, absentA], narrowed).relationships),
+        sortedIds([presentToPlayer, presentToA, aToPresent, presentToSubject, subjectToPresent, aToSubject]),
+      );
+      assert.equal(
+        sortedIds(select([present, walkOn], narrowed).relationships).includes(presentToWalkOn.id),
+        true,
+      );
+
+      const omitted = select([player, present]);
+      const disabled = select([player, present], { relationshipsInScopePeopleOnly: false });
+      assert.deepEqual(sortedIds(omitted.relationships), sortedIds(disabled.relationships));
+      assert.deepEqual(
+        sortedIds(omitted.relationships),
+        sortedIds([
+          presentToPlayer,
+          presentToA,
+          aToPresent,
+          presentToB,
+          bToPresent,
+          presentToSubject,
+          presentToWalkOn,
+          subjectToPresent,
+        ]),
+      );
+
+      const publicOnly = select([player, present], { relationshipsPublicOnly: true });
+      assert.equal(publicOnly.hiddenForViewer.relationships.some((entry) => entry.code === bToPresent.code), true);
+      const narrowedPublic = select([player, present], { ...narrowed, relationshipsPublicOnly: true });
+      for (const absentPair of [presentToA, aToPresent, presentToB, bToPresent]) {
+        assert.equal(narrowedPublic.relationships.some((entry) => entry.code === absentPair.code), false);
+        assert.equal(
+          narrowedPublic.hiddenForViewer.relationships.some((entry) => entry.code === absentPair.code),
+          false,
+        );
+      }
+
+      assert.throws(
+        () => select([player, present], { relationshipsInScopePeopleOnly: suite.InvalidBooleanString }),
+        new TypeError(WorldStateSlice.Settings.Messages.RelationshipsInScopePeopleOnlyBoolean),
+      );
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it(RP41_TASK4_ENGINE_SUITE.TestScopeNobodyAbsentNamed, async () => {
+    const suite = RP41_TASK4_ENGINE_SUITE;
+    const { fixture } = createAbsentCastRig();
+    try {
+      const { store, campaign } = fixture;
+      const { engine, calls } = createScopeRun(store, [{ slug: suite.LysandraSlug, reply: suite.SilentReply }]);
+
+      await engine.runTurn({ campaignId: campaign.id, text: suite.PlayerPrompt });
+
+      const directorSystem = calls[suite.Zero].payload.messages[suite.Zero].content;
+      assert.equal(directorSystem.includes(scopePairLine(suite.LysandraName, suite.FrostName)), true);
+      assert.equal(directorSystem.includes(suite.LysandraBond), true);
+      for (const absentName of [suite.TarynName, suite.BrannName]) {
+        assert.equal(directorSystem.includes(scopePairLine(suite.LysandraName, absentName)), false);
+        assert.equal(directorSystem.includes(scopePairLine(absentName, suite.LysandraName)), false);
+      }
+
+      const writerRequest = JSON.stringify(calls[suite.Two].payload.messages);
+      assert.equal(writerRequest.includes(suite.BondLysandraTaryn), true);
+      assert.equal(writerRequest.includes(suite.BondLysandraBrann), true);
+
+      const narratorRequest = JSON.stringify(calls[suite.One].payload.messages);
+      for (const bond of [
+        suite.LysandraBond,
+        suite.BondLysandraTaryn,
+        suite.BondTarynLysandra,
+        suite.BondLysandraBrann,
+        suite.BondBrannLysandra,
+      ]) {
+        assert.equal(narratorRequest.includes(bond), true);
+      }
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it(RP41_TASK4_ENGINE_SUITE.TestScopeAliasNamed, async () => {
+    const suite = RP41_TASK4_ENGINE_SUITE;
+    const { fixture } = createAbsentCastRig();
+    try {
+      const { store, campaign } = fixture;
+      const { engine, calls } = createScopeRun(store, [{ slug: suite.LysandraSlug, reply: suite.SilentReply }]);
+
+      await engine.runTurn({ campaignId: campaign.id, text: suite.AliasPrompt });
+
+      assertOnlyTarynAbsentPairs(calls[suite.Zero].payload.messages[suite.Zero].content);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it(RP41_TASK4_ENGINE_SUITE.TestScopePreviousReplyText, async () => {
+    const suite = RP41_TASK4_ENGINE_SUITE;
+    const { fixture } = createAbsentCastRig();
+    try {
+      const { store, campaign } = fixture;
+      const { engine, calls } = createScopeRun(store, [
+        { slug: suite.LysandraSlug, reply: suite.NamingReply },
+        { slug: suite.LysandraSlug, reply: suite.SilentReply },
+      ]);
+
+      await engine.runTurn({ campaignId: campaign.id, text: suite.PlayerPrompt });
+      await engine.runTurn({ campaignId: campaign.id, text: suite.SecondPrompt });
+
+      assertOnlyTarynAbsentPairs(calls[suite.Three].payload.messages[suite.Zero].content);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it(RP41_TASK4_ENGINE_SUITE.TestScopeDepartedSpeaker, async () => {
+    const suite = RP41_TASK4_ENGINE_SUITE;
+    const { fixture, lysandra, taryn } = createAbsentCastRig();
+    try {
+      const { store, campaign, frost } = fixture;
+      setScopePresence(store, campaign.id, [frost.id, lysandra.id, taryn.id]);
+      const { engine, calls } = createScopeRun(store, [
+        { slug: suite.TarynSlug, reply: suite.SilentReply },
+        { slug: suite.LysandraSlug, reply: suite.SilentReply },
+      ]);
+
+      const first = await engine.runTurn({ campaignId: campaign.id, text: suite.TarynPrompt });
+      assert.equal(first.assistantTurn.beats.some((beat) => beat.speakerName === suite.TarynName), true);
+      setScopePresence(store, campaign.id, [frost.id, lysandra.id]);
+      await engine.runTurn({ campaignId: campaign.id, text: suite.SecondPrompt });
+
+      assertOnlyTarynAbsentPairs(calls[suite.Three].payload.messages[suite.Zero].content);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it(RP41_TASK4_ENGINE_SUITE.TestScopeMergedWalkOnPresent, async () => {
+    const suite = RP41_TASK4_ENGINE_SUITE;
+    const directorSystem = await captureMergedWalkOnDirectorSystem(true);
+    assert.equal(directorSystem.includes(scopePairLine(suite.WalkOnName, suite.FrostName)), true);
+    assert.equal(directorSystem.includes(suite.BondWalkOnFrost), true);
+  });
+
+  it(RP41_TASK4_ENGINE_SUITE.TestScopeMergedWalkOnAbsent, async () => {
+    const suite = RP41_TASK4_ENGINE_SUITE;
+    const directorSystem = await captureMergedWalkOnDirectorSystem(false);
+    assert.equal(directorSystem.includes(scopePairLine(suite.WalkOnName, suite.FrostName)), false);
+    assert.equal(directorSystem.includes(suite.BondWalkOnFrost), false);
+  });
+
+  it(RP41_TASK4_ENGINE_SUITE.TestScopeBookOnlyEnd, async () => {
+    const suite = RP41_TASK4_ENGINE_SUITE;
+    const fixture = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { store, campaign, frost } = fixture;
+      const lysandra = createScopeCard(store, campaign.id, suite.LysandraName, suite.LysandraSlug);
+      setScopePresence(store, campaign.id, [frost.id, lysandra.id]);
+      upsertScopePair(
+        store,
+        campaign.id,
+        scopeCardEnd(frost),
+        { kind: EntityRefKind.Subject, ref: suite.WifeSlug, label: suite.WifeName },
+        suite.BondFrostWife,
+      );
+      const { engine, calls } = createScopeRun(store, [{ slug: suite.LysandraSlug, reply: suite.SilentReply }]);
+
+      await engine.runTurn({ campaignId: campaign.id, text: suite.SecondPrompt });
+
+      const directorSystem = calls[suite.Zero].payload.messages[suite.Zero].content;
+      assert.equal(directorSystem.includes(scopePairLine(suite.FrostName, suite.WifeName)), true);
+      assert.equal(directorSystem.includes(suite.BondFrostWife), true);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
   it(RP41_TASK4_ENGINE_SUITE.TestArcSurvival, async () => {
     const suite = RP41_TASK4_ENGINE_SUITE;
     const fixture = createWorldFixture({ pedantEnabled: false });

@@ -1,7 +1,7 @@
 # Director relationship scope: design
 
 **Date:** 2026-12-26
-**Status:** Draft 2, after the review of Draft 1 (Sonnet, fresh, read-only, section 11). Written by the assistant after the operator's ruling of 2026-12-26 ("Let's make it so that the director only received present and named characters"). Awaiting the operator's approval.
+**Status:** Draft 2, after the review of Draft 1 (Sonnet, fresh, read-only, section 11). Written by the assistant after the operator's ruling of 2026-12-26 ("Let's make it so that the director only received present and named characters"). **Approved by the operator 2026-12-26 ("yes"), the assistant's calls of section 10 and part B included.**
 **Size:** a small change (one option, one call site, one rule sentence).
 
 ## 1. Intent
@@ -123,3 +123,16 @@ Draft 1 dropped a pair unless both ends were in scope, whatever their kind. The 
 Also from the review: the player's character is in scope only through the scene lists or by name (stated as a fact in section 6); two of the plan's tests would have passed before the change (corrected in the plan); the ledger update was missing from the plan (added). Claims of Draft 1 the review confirmed in code: the scope rules, the Director's selection used only for its relationship lines, the previous turn correct in normal, continue, regenerate and flashback flows, beats always carrying text, the replan and retry reusing the options, the Solo Director getting the block without the rule, `refs` resolved from the store, the other callers unchanged by a default of `false`, the two existing tests still passing, the tight-window test's margin.
 
 The assistant's own correction: its proposal to the operator said the walk-on pairs would stay; on `#87` both walk-ons had already left, so under the ruling their pairs go too unless named.
+
+## 12. Amendment after the adversarial review of the build (fix round 1, approved by the operator 2026-12-26: "Run a fix round")
+
+The review of the build (Opus) showed two places where section 6 A did not hold. Both are built and re-reviewed.
+
+- **Flashbacks.** A flashback sets the present-day walk-ons aside (`sceneState.flashback.suspendedEncounterNpcs`), so the Director's call did not see them. Now the Director's call hands them to `#selectWorldStateForScene` as `suspendedEncounterNpcs`. A set-aside walk-on is never in scope by presence; it is in scope when named, or when merged into a card that is in scope.
+- **"A merged walk-on counts as that card" runs both ways.** Naming a merged walk-on by its old name also puts the card it became in scope (for the Director only). The merged check runs after the naming pass, so the result does not depend on the order of the walk-ons.
+
+Known limits, left as they are:
+- A named archived card is not matched (as before this piece), so its pairs never reach the Director; it does come in through the old name of a walk-on merged into it.
+- When a new live walk-on reuses the name of a walk-on that was merged into a card, saying that name also brings in that card's pairs.
+- The Solo Director gets pairs only for named cards (Solo keeps only the player's character as present).
+- The tight-window test has 38 tokens to spare after part B (it was 76).

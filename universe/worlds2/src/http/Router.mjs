@@ -1,4 +1,4 @@
-  import fs from 'node:fs';
+import fs from 'node:fs';
 import { TurnEngine } from '../engine/TurnEngine.mjs';
 import { RelationshipRestructureService } from '../scribe/RelationshipRestructureService.mjs';
 import { WorldStateExtractorService } from '../scribe/WorldStateExtractorService.mjs';
@@ -12,6 +12,7 @@ import { ErrorAnswer } from './ErrorAnswer.mjs';
 import { HttpServices } from './HttpServices.mjs';
 import { ModelChecks } from './ModelChecks.mjs';
 import { RateLimiter } from './RateLimiter.mjs';
+import { RequestChecks } from './RequestChecks.mjs';
 import { RequestContext } from './RequestContext.mjs';
 import { RouteApp } from './RouteApp.mjs';
 import { RouteTable } from './RouteTable.mjs';
@@ -19,6 +20,7 @@ import { SecretRedactor } from './SecretRedactor.mjs';
 import { Security } from './Security.mjs';
 import { StreamRunner } from './StreamRunner.mjs';
 import { WorldStateRequest } from './WorldStateRequest.mjs';
+import { HttpStatus } from './enums/HttpStatus.mjs';
 import { BrainRoutes } from './routes/BrainRoutes.mjs';
 import { BuilderDraftRoutes } from './routes/BuilderDraftRoutes.mjs';
 import { CampaignRoutes } from './routes/CampaignRoutes.mjs';
@@ -37,26 +39,12 @@ import { WorldStateRoutes } from './routes/WorldStateRoutes.mjs';
 export class Router {
   static #AllowedMethods = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
   static #MutatingMethods = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
-  static #Avatar = Object.freeze({
-    CharactersSegment: 'characters',
-    Segment: 'avatar',
-    GenerateSegment: 'generate',
-    SegmentCountGenerate: 7,
-    CharactersSegmentIndex: 3,
-    CharacterIdIndex: 4,
-    AvatarSegmentIndex: 5,
-    GenerateSegmentIndex: 6,
-    Zero: 0,
-  });
   static #Brain = Object.freeze({
-    Segment: 'brain',
-    Rounds: 'rounds',
     Messages: Object.freeze({
       BadService: 'brainRoundService must provide plan(), run() and status().',
     }),
   });
   static #Generator = Object.freeze({
-    Segment: 'generator',
     RequiredMethods: Object.freeze([
       'generateScenario',
       'generatePlayer',
@@ -71,28 +59,7 @@ export class Router {
       BadService: 'campaignGeneratorService must be null or provide all generator methods.',
     }),
   });
-  static #Turn = Object.freeze({
-    Segment: 'turns',
-    LatestSegment: 'latest',
-    BeatsSegment: 'beats',
-    RegenerateSegment: 'regenerate',
-    SegmentCountBeatRegenerate: 8,
-    TurnsSegmentIndex: 3,
-    LatestSegmentIndex: 4,
-    BeatsSegmentIndex: 5,
-    BeatIdSegmentIndex: 6,
-    RegenerateSegmentIndex: 7,
-    Zero: 0,
-  });
-  static #Muse = Object.freeze({
-    Segment: 'muse',
-    RepliesSegment: 'replies',
-    SegmentCount: 5,
-    RouteIndex: 3,
-    SubRouteIndex: 4,
-  });
   static #BookPass = Object.freeze({
-    Segment: 'book-pass',
     Messages: Object.freeze({
       BadService: 'bookPassService must be null or provide runForScene().',
     }),
@@ -110,56 +77,12 @@ export class Router {
     InvalidServerLogMessage: 'serverLog must be null or provide info(), warn(), and error().',
     InvalidAutoSyncMessage: 'autoSync must be null or provide runManualPush().',
   });
-  static #Bookkeeping = Object.freeze({
-    Segment: 'bookkeeping',
-    CampaignsSegment: 'campaigns',
-    MethodGet: 'GET',
-    SegmentCount: 4,
-    CampaignsIndex: 1,
-    CampaignIdIndex: 2,
-    RouteSegmentIndex: 3,
-    Zero: 0,
-  });
-  static #Library = Object.freeze({
-    Segment: 'library',
-    CharactersSegment: 'characters',
-    SegmentCountAvatarGenerate: 6,
-    LibrarySegmentIndex: 1,
-    ResourceSegmentIndex: 2,
-    ItemIdIndex: 3,
-    ActionSegmentIndex: 4,
-    SubActionSegmentIndex: 5,
-    Zero: 0,
-  });
-  static #Flashback = Object.freeze({
-    Segment: 'flashback',
-    EndSegment: 'end',
-    SegmentCount: 5,
-    RouteIndex: 3,
-    SubRouteIndex: 4,
-  });
   static #SceneImages = Object.freeze({
-    Segment: 'scene-images',
-    DraftSegment: 'draft',
-    RenderSegment: 'render',
-    SegmentIndex: 3,
-    ActionSegmentIndex: 4,
-    SegmentCountAction: 5,
     Messages: Object.freeze({
       BadService: 'sceneImageService must be null or provide draftPrompt() and renderImage().',
     }),
   });
   static #WorldState = Object.freeze({
-    Segment: Object.freeze({
-      WorldState: 'world-state',
-      Migrate: 'migrate',
-      RestructureRelationships: 'restructure-relationships',
-      Preview: 'preview',
-    }),
-    SegmentCountMigrateAction: 6,
-    RouteIndex: 3,
-    MigrateIndex: 4,
-    MigrateActionIndex: 5,
     ObjectType: 'object',
     FunctionType: 'function',
     Messages: Object.freeze({
@@ -176,7 +99,6 @@ export class Router {
   #publicDir;
   #csrfToken;
   #port;
-  #rateLimiter;
   #errorAnswer;
   #routeTable;
 
@@ -456,7 +378,6 @@ export class Router {
     this.#publicDir = publicDir;
     this.#csrfToken = csrfToken;
     this.#port = port;
-    this.#rateLimiter = rateLimiter;
     const secretRedactor = new SecretRedactor({ config });
     this.#errorAnswer = new ErrorAnswer({ serverLog, redactor: secretRedactor });
     const streamRunner = new StreamRunner({ activeControllers, redactor: secretRedactor, serverLog });
@@ -468,6 +389,7 @@ export class Router {
       streams: streamRunner,
     });
     const modelChecks = new ModelChecks({ modelAvailability });
+    const campaignGate = new CampaignGate({ store, turnEngine });
     const services = new HttpServices({
       store,
       config,
@@ -481,7 +403,7 @@ export class Router {
       streamRunner,
       modelChecks,
       avatarResponder,
-      campaignGate: new CampaignGate({ store, turnEngine }),
+      campaignGate,
       pedantService,
       scribeService,
       bookSync: new BookSync({ store, scribeService }),
@@ -494,14 +416,14 @@ export class Router {
       bookPassService,
       museService,
       worldStateExtractorService: resolvedExtractorService,
-      worldStateRequest: new WorldStateRequest({ store, scribeService }),
+      worldStateRequest: new WorldStateRequest({ store, scribeService, campaignGate }),
       worldStateMigrationService: resolvedMigrationService,
       relationshipRestructureService: this.#relationshipRestructureService,
     });
     this.#routeTable = new RouteTable({
       app: RouteApp.shared(),
       errorAnswer: this.#errorAnswer,
-      runLegacy: this.handleLegacy.bind(this),
+      rateLimiter,
     });
     new BrainRoutes(services).register(this.#routeTable);
     new BuilderDraftRoutes(services).register(this.#routeTable);
@@ -549,7 +471,7 @@ export class Router {
     let pathname = Router.#Logging.EmptyText;
     try {
       if (!Security.isValidLoopbackHost(request.headers?.host, this.#port)) {
-        Security.sendJson(response, 403, { error: 'Forbidden: invalid Host header.' });
+        Security.sendJson(response, HttpStatus.Forbidden, { error: 'Forbidden: invalid Host header.' });
         return;
       }
 
@@ -585,7 +507,7 @@ export class Router {
         const validOrigin = Security.isValidLoopbackOrigin(request.headers?.origin, this.#port);
         const validCsrf = Security.isValidCsrfToken(request.headers?.['x-worlds-csrf'], this.#csrfToken);
         if (!validOrigin || !validCsrf) {
-          Security.sendJson(response, 403, { error: 'Forbidden: invalid Origin or CSRF token.' });
+          Security.sendJson(response, HttpStatus.Forbidden, { error: 'Forbidden: invalid Origin or CSRF token.' });
           return;
         }
       }
@@ -633,7 +555,7 @@ export class Router {
           staticResolved === null ||
           (indexResolved !== null && staticResolved.filePath === indexResolved.filePath)
         ) {
-          Security.sendJson(response, 404, { error: 'Not found.' });
+          Security.sendJson(response, HttpStatus.NotFound, { error: RequestChecks.NotFoundMessage });
           return;
         }
         const fileBuffer = fs.readFileSync(staticResolved.filePath);
@@ -646,7 +568,6 @@ export class Router {
       }
 
       const rawSegments = pathname.split('/').slice(1);
-      const segments = [];
       for (const rawSegment of rawSegments) {
         let decodedSegment;
         try {
@@ -659,99 +580,12 @@ export class Router {
           Security.sendJson(response, 400, { error: 'Invalid URL path segment.' });
           return;
         }
-        segments.push(decodedSegment);
-      }
-
-      const isLlmRoute =
-        method === 'POST' &&
-        (
-          (segments.length >= 2 && segments[1] === Router.#Generator.Segment) ||
-          (segments.length === Router.#Library.SegmentCountAvatarGenerate &&
-            segments[Router.#Library.LibrarySegmentIndex] === Router.#Library.Segment &&
-            segments[Router.#Library.ResourceSegmentIndex] === Router.#Library.CharactersSegment &&
-            segments[Router.#Library.ItemIdIndex].length > Router.#Library.Zero &&
-            segments[Router.#Library.ActionSegmentIndex] === Router.#Avatar.Segment &&
-            segments[Router.#Library.SubActionSegmentIndex] === Router.#Avatar.GenerateSegment) ||
-          (segments.length >= 4 &&
-            segments[1] === 'campaigns' &&
-            segments[2].length > 0 &&
-            (
-              (segments.length === 4 && segments[3] === 'turns') ||
-              (segments.length === 5 && segments[3] === 'turns' && segments[4] === 'regenerate') ||
-              (segments.length === Router.#Turn.SegmentCountBeatRegenerate &&
-                segments[Router.#Turn.TurnsSegmentIndex] === Router.#Turn.Segment &&
-                segments[Router.#Turn.LatestSegmentIndex] === Router.#Turn.LatestSegment &&
-                segments[Router.#Turn.BeatsSegmentIndex] === Router.#Turn.BeatsSegment &&
-                segments[Router.#Turn.BeatIdSegmentIndex].length > Router.#Turn.Zero &&
-                segments[Router.#Turn.RegenerateSegmentIndex] === Router.#Turn.RegenerateSegment) ||
-              (segments.length === Router.#Flashback.SegmentCount &&
-                segments[Router.#Flashback.RouteIndex] === Router.#Flashback.Segment &&
-                segments[Router.#Flashback.SubRouteIndex] === Router.#Flashback.EndSegment) ||
-              (segments.length === 5 &&
-                segments[3] === 'memory' &&
-                (
-                  segments[4] === 'update' ||
-                  segments[4] === 'tell' ||
-                  segments[4] === 'muse' ||
-                  segments[4] === Router.#BookPass.Segment
-                )) ||
-              (segments.length === Router.#Muse.SegmentCount &&
-                segments[Router.#Muse.RouteIndex] === Router.#Muse.Segment &&
-                segments[Router.#Muse.SubRouteIndex] === Router.#Muse.RepliesSegment) ||
-              (segments.length === 5 &&
-                segments[3] === Router.#Brain.Segment &&
-                segments[4] === Router.#Brain.Rounds) ||
-              (segments.length === Router.#Avatar.SegmentCountGenerate &&
-                segments[Router.#Avatar.CharactersSegmentIndex] === Router.#Avatar.CharactersSegment &&
-                segments[Router.#Avatar.CharacterIdIndex].length > Router.#Avatar.Zero &&
-                segments[Router.#Avatar.AvatarSegmentIndex] === Router.#Avatar.Segment &&
-                segments[Router.#Avatar.GenerateSegmentIndex] === Router.#Avatar.GenerateSegment) ||
-              (segments.length === Router.#SceneImages.SegmentCountAction &&
-                segments[Router.#SceneImages.SegmentIndex] === Router.#SceneImages.Segment &&
-                (
-                  segments[Router.#SceneImages.ActionSegmentIndex] === Router.#SceneImages.DraftSegment ||
-                  segments[Router.#SceneImages.ActionSegmentIndex] === Router.#SceneImages.RenderSegment
-                )) ||
-              (segments.length === Router.#WorldState.SegmentCountMigrateAction &&
-                segments[Router.#WorldState.RouteIndex] === Router.#WorldState.Segment.WorldState &&
-                (
-                  segments[Router.#WorldState.MigrateIndex] === Router.#WorldState.Segment.Migrate ||
-                  segments[Router.#WorldState.MigrateIndex] === Router.#WorldState.Segment.RestructureRelationships
-                ) &&
-                segments[Router.#WorldState.MigrateActionIndex] === Router.#WorldState.Segment.Preview) ||
-              (segments.length >= 5 && segments[3] === Router.#Generator.Segment)
-            ))
-        );
-
-      const isBookkeepingStatusRoute =
-        method === Router.#Bookkeeping.MethodGet &&
-        segments.length === Router.#Bookkeeping.SegmentCount &&
-        segments[Router.#Bookkeeping.CampaignsIndex] === Router.#Bookkeeping.CampaignsSegment &&
-        segments[Router.#Bookkeeping.CampaignIdIndex].length > Router.#Bookkeeping.Zero &&
-        segments[Router.#Bookkeeping.RouteSegmentIndex] === Router.#Bookkeeping.Segment;
-
-      if (!isBookkeepingStatusRoute) {
-        const clientKey = typeof request.socket?.remoteAddress === 'string' && request.socket.remoteAddress.length > 0
-          ? request.socket.remoteAddress
-          : '127.0.0.1';
-        const limitBucket = isLlmRoute ? RateLimiter.Bucket.Llm : RateLimiter.Bucket.Api;
-        const limitResult = this.#rateLimiter.consume(limitBucket, clientKey);
-        if (!limitResult.allowed) {
-          Security.sendJson(
-            response,
-            429,
-            { error: 'Rate limit exceeded. Try again shortly.' },
-            { 'Retry-After': String(limitResult.retryAfterSeconds) },
-          );
-          return;
-        }
       }
 
       const context = new RequestContext({
         method,
         pathname,
         search: parsedUrl.search,
-        segments,
         searchParams: parsedUrl.searchParams,
         table: this.#routeTable,
       });
@@ -764,22 +598,6 @@ export class Router {
         extraSecrets: Router.#Dispatch.NoExtraSecrets,
         alreadyLogged: false,
       });
-    }
-  }
-
-  /**
-   * @param {import('node:http').IncomingMessage} request
-   * @param {import('node:http').ServerResponse} response
-   * @param {RequestContext} context
-   * @returns {Promise<void>}
-   * @throws {Error}
-   */
-  async handleLegacy(request, response, context) {
-    const { method, pathname, extraSecrets } = context;
-    try {
-      Security.sendJson(response, 404, { error: 'Not found.' });
-    } catch (error) {
-      this.#errorAnswer.writeRaw(response, { error, method, pathname, extraSecrets, alreadyLogged: context.syncErrorLogged });
     }
   }
 }

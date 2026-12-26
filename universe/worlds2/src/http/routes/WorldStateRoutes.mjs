@@ -370,13 +370,11 @@ export class WorldStateRoutes {
         ItemHolderKind,
         settings.Messages.InvalidHolderKindParam,
       );
-      if (searchParams.has(fields.HolderRef)) {
-        holderRef = WorldStateRequest.readRequiredTextParam(
-          searchParams,
-          fields.HolderRef,
-          settings.Messages.InvalidHolderRefParam,
-        );
-      }
+      holderRef = WorldStateRequest.parsePresentTextParam(
+        searchParams,
+        fields.HolderRef,
+        settings.Messages.InvalidHolderRefParam,
+      );
     }
     const query = WorldStateRequest.validateWorldStateSearchQuery(searchParams.get(RequestChecks.QueryParam));
     const page = WorldStateRequest.parseRuleParam(searchParams, WorldStateRequest.PageRule);
@@ -436,13 +434,12 @@ export class WorldStateRoutes {
   async patchItem(request, reply) {
     const settings = WorldStateRoutes.#Settings;
     const { campaignId, itemId } = request.params;
-    const body = await this.#campaignGate.readEnsembleCampaignBody(
+    const body = await this.#worldStateRequest.readPatchBody(
       campaignId,
       request.raw,
       settings.ItemPatchKeys,
       settings.Label.ItemPatch,
     );
-    WorldStateRequest.assertPatchNotEmpty(body);
     const hasSplit = Object.hasOwn(body, WorldStateRoutes.#Field.Split);
     if (hasSplit) {
       if (Object.keys(body).length > SqliteStore.Settings.One) {
@@ -564,13 +561,12 @@ export class WorldStateRoutes {
   async patchPact(request, reply) {
     const settings = WorldStateRoutes.#Settings;
     const { campaignId, pactId } = request.params;
-    const body = await this.#campaignGate.readEnsembleCampaignBody(
+    const body = await this.#worldStateRequest.readPatchBody(
       campaignId,
       request.raw,
       settings.PactPatchKeys,
       settings.Label.PactPatch,
     );
-    WorldStateRequest.assertPatchNotEmpty(body);
     WorldStateRequest.assertOptionalLabel(WorldStateVisibility, body.visibility);
     const updatedPact = await this.#campaignGate.withExclusiveLockAfterBookkeeping(campaignId, () => {
       const updatePatch = {};

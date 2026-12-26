@@ -3,12 +3,14 @@ export const HttpStatus = Object.freeze({
   Created: 201,
   NotModified: 304,
   BadRequest: 400,
+  Forbidden: 403,
   NotFound: 404,
   MethodNotAllowed: 405,
   Conflict: 409,
   PayloadTooLarge: 413,
   UnsupportedMediaType: 415,
   UnprocessableEntity: 422,
+  TooManyRequests: 429,
   ServerError: 500,
   ServiceUnavailable: 503,
 
@@ -31,6 +33,9 @@ export const HttpStatus = Object.freeze({
       case HttpStatus.BadRequest: {
         return 'Bad Request';
       }
+      case HttpStatus.Forbidden: {
+        return 'Forbidden';
+      }
       case HttpStatus.NotFound: {
         return 'Not Found';
       }
@@ -48,6 +53,9 @@ export const HttpStatus = Object.freeze({
       }
       case HttpStatus.UnprocessableEntity: {
         return 'Unprocessable Entity';
+      }
+      case HttpStatus.TooManyRequests: {
+        return 'Too Many Requests';
       }
       case HttpStatus.ServerError: {
         return 'Internal Server Error';

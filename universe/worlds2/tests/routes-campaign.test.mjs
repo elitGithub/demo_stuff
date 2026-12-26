@@ -455,10 +455,10 @@ describe('Campaign routes on Fastify', () => {
 
     await running.assertBusy([
       { method: HttpMethod.Delete, path: requestPath },
-      { method: HttpMethod.Patch, path: requestPath, body: JSON.stringify({ sceneState: {} }) },
-      { method: HttpMethod.Patch, path: requestPath, body: JSON.stringify({ playerCharacterId: null }) },
-      { method: HttpMethod.Patch, path: requestPath, body: JSON.stringify({ encounterConfig: {} }) },
-      { method: HttpMethod.Patch, path: requestPath, body: JSON.stringify({ encounterNpcPresence: [] }) },
+      RouteTestServer.patchRequest(requestPath, { sceneState: {} }),
+      RouteTestServer.patchRequest(requestPath, { playerCharacterId: null }),
+      RouteTestServer.patchRequest(requestPath, { encounterConfig: {} }),
+      RouteTestServer.patchRequest(requestPath, { encounterNpcPresence: [] }),
     ]);
     const renamed = await running.patchItem(requestPath, { title: CAMPAIGN_SUITE.RenamedTitle });
     assert.equal(renamed.title, CAMPAIGN_SUITE.RenamedTitle);

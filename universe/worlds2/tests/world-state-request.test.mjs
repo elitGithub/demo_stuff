@@ -57,7 +57,7 @@ describe('WorldStateRequest', () => {
   it('rejects bad constructor arguments', () => {
     OptionsContract.assertRejectsBadOptions(
       (options) => new WorldStateRequest(options),
-      { store: Object.freeze({}), scribeService: Object.freeze({}) },
+      { store: Object.freeze({}), scribeService: Object.freeze({}), campaignGate: Object.freeze({}) },
     );
   });
 
@@ -185,15 +185,31 @@ describe('WorldStateRequest', () => {
     }
   });
 
-  it('refuses a patch body without any field', () => {
-    const { PatchName } = WORLD_STATE_REQUEST_SUITE;
+  it('refuses a patch body without any field', async () => {
+    const { CampaignId, PatchName, AllowedParams, Label } = WORLD_STATE_REQUEST_SUITE;
+    const rawRequest = Object.freeze({});
+    const filled = Object.freeze({ [PatchName]: PatchName });
+    const bodies = [filled, {}];
+    const asked = [];
+    const request = new WorldStateRequest({
+      campaignGate: {
+        readEnsembleCampaignBody: async (...received) => {
+          asked.push(received);
+          return bodies.shift();
+        },
+      },
+    });
 
-    assert.doesNotThrow(() => WorldStateRequest.assertPatchNotEmpty({ [PatchName]: PatchName }));
-    assertHttpThrow(
-      () => WorldStateRequest.assertPatchNotEmpty({}),
-      HttpStatus.BadRequest,
-      WorldStateRequest.EmptyPatchMessage,
-    );
+    assert.equal(await request.readPatchBody(CampaignId, rawRequest, AllowedParams, Label), filled);
+    await assert.rejects(request.readPatchBody(CampaignId, rawRequest, AllowedParams, Label), {
+      name: Error.name,
+      statusCode: HttpStatus.BadRequest,
+      message: WorldStateRequest.EmptyPatchMessage,
+    });
+    assert.deepEqual(asked, [
+      [CampaignId, rawRequest, AllowedParams, Label],
+      [CampaignId, rawRequest, AllowedParams, Label],
+    ]);
   });
 
   it('accepts only the listed query parameters', () => {

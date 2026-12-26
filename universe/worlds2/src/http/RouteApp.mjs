@@ -1,6 +1,9 @@
 import http from 'node:http';
 import Fastify from 'fastify';
+import { RequestChecks } from './RequestChecks.mjs';
 import { Security } from './Security.mjs';
+import { HttpStatus } from './enums/HttpStatus.mjs';
+import { RouteBucket } from './enums/RouteBucket.mjs';
 
 export class RouteApp {
   static #Settings = Object.freeze({
@@ -8,20 +11,21 @@ export class RouteApp {
     ContextDecorator: 'worldsContext',
     RequestHook: 'onRequest',
     EmptyParam: '',
+    StringType: 'string',
+    Zero: 0,
+    LoopbackClientKey: '127.0.0.1',
+    RateLimitedMessage: 'Rate limit exceeded. Try again shortly.',
+    RetryAfterHeader: 'Retry-After',
   });
 
   static #shared = null;
 
   /**
-   * @param {import('fastify').FastifyRequest} request
    * @param {import('fastify').FastifyReply} reply
    * @returns {import('fastify').FastifyReply}
    */
-  static #answerThroughLegacy(request, reply) {
-    const context = request.worldsContext;
-    reply.hijack();
-    void context.table.runLegacy(request.raw, reply.raw, context);
-    return reply;
+  static #answerNotFound(reply) {
+    return reply.code(HttpStatus.NotFound).send({ error: RequestChecks.NotFoundMessage });
   }
 
   /**
@@ -33,7 +37,7 @@ export class RouteApp {
   static #tableHandler = (request, reply) => {
     const handler = request.worldsContext.table.handlerFor(request.method, request.routeOptions.url);
     if (handler === null) {
-      return RouteApp.#answerThroughLegacy(request, reply);
+      return RouteApp.#answerNotFound(reply);
     }
     return handler(request, reply);
   };
@@ -87,21 +91,29 @@ export class RouteApp {
       (request, reply, done) => {
         reply.headers(Security.SecurityHeaders);
         request.worldsContext = this.#contexts.get(request.raw);
-        if (!request.is404 && Object.values(request.params).includes(settings.EmptyParam)) {
-          RouteApp.#answerThroughLegacy(request, reply);
+        const isUnrouted = request.is404 || Object.values(request.params).includes(settings.EmptyParam);
+        const { table } = request.worldsContext;
+        const bucket = isUnrouted ? RouteBucket.Api : table.bucketFor(request.method, request.routeOptions.url);
+        if (bucket !== RouteBucket.Exempt) {
+          const { socket } = request.raw;
+          const clientKey =
+            typeof socket?.remoteAddress === settings.StringType && socket.remoteAddress.length > settings.Zero
+              ? socket.remoteAddress
+              : settings.LoopbackClientKey;
+          const limitResult = table.rateLimiter.consume(bucket, clientKey);
+          if (!limitResult.allowed) {
+            reply
+              .code(HttpStatus.TooManyRequests)
+              .header(settings.RetryAfterHeader, String(limitResult.retryAfterSeconds))
+              .send({ error: settings.RateLimitedMessage });
+            return;
+          }
+        }
+        if (isUnrouted) {
+          RouteApp.#answerNotFound(reply);
           return;
         }
         done();
-      },
-    );
-    this.#app.setNotFoundHandler(
-      /**
-       * @param {import('fastify').FastifyRequest} request
-       * @param {import('fastify').FastifyReply} reply
-       * @returns {import('fastify').FastifyReply}
-       */
-      (request, reply) => {
-        return RouteApp.#answerThroughLegacy(request, reply);
       },
     );
     this.#app.setErrorHandler(
@@ -128,7 +140,7 @@ export class RouteApp {
   /**
    * @param {string} method
    * @param {string} path
-   * @param {{bucket: string, value?: string}} config
+   * @param {{value?: string}} config
    * @returns {void}
    * @throws {Error}
    */

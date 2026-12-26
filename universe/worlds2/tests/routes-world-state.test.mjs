@@ -136,7 +136,7 @@ const REDACTED_FAILURE = `${WORLD_STATE_SUITE.FailurePrefix}${RouteTestServer.Te
 
 const START_OPTIONS = Object.freeze({ tempPrefix: WORLD_STATE_SUITE.TempPrefix, envApiKey: WORLD_STATE_SUITE.EnvApiKey });
 
-const { postRequest, knowerOf } = RouteTestServer;
+const { postRequest, patchRequest, knowerOf } = RouteTestServer;
 
 const PREVIEW_SERVICES = Object.freeze([
   Object.freeze({
@@ -373,7 +373,12 @@ describe('World state routes on Fastify', () => {
     assert.deepEqual(listed, RouteTestServer.asJson(store.worldState.listItems(campaignId)));
     assert.equal(listed.total, RouteTestServer.listedIds(listed).length);
 
-    await shared.assertRemovedOnce(itemPath(campaignId, known.id), `${suite.Messages.ItemNotFoundPrefix}${known.id}`);
+    await shared.assertRemovedOnceAfterBookkeeping(testContext, {
+      methodName: WorldStateStore.prototype.deleteItem.name,
+      campaignId,
+      requestPath: itemPath(campaignId, known.id),
+      notFoundMessage: `${suite.Messages.ItemNotFoundPrefix}${known.id}`,
+    });
     assert.equal(store.worldState.getItem(campaignId, known.id), null);
   });
 
@@ -553,7 +558,7 @@ describe('World state routes on Fastify', () => {
     const message = `${Messages.ItemNotFoundPrefix}${BogusId}`;
     for (const fields of [{ name }, { split: { branches } }]) {
       await shared.assertErrorAnswer(
-        { method: HttpMethod.Patch, path: missing, body: JSON.stringify(fields) },
+        patchRequest(missing, fields),
         HttpStatus.NotFound,
         message,
       );
@@ -578,7 +583,7 @@ describe('World state routes on Fastify', () => {
     });
 
     assertWaitedFirst(campaignId);
-    assert.deepEqual(pact,RouteTestServer.asJson(store.worldState.getPact(campaignId, pact.id)));
+    assert.deepEqual(pact, RouteTestServer.asJson(store.worldState.getPact(campaignId, pact.id)));
     assert.deepEqual(
       [pact.fromRef, pact.toRef, pact.summary, pact.visibility, pact.knowers, pact.pinned],
       [player.id, other.id, suite.Summary, WorldStateVisibility.Hidden, [knowerOf(other)], true],
@@ -606,7 +611,12 @@ describe('World state routes on Fastify', () => {
         false,
       ],
     );
-    await shared.assertRemovedOnce(pactPath(campaignId, pact.id), `${suite.Messages.PactNotFoundPrefix}${pact.id}`);
+    await shared.assertRemovedOnceAfterBookkeeping(testContext, {
+      methodName: WorldStateStore.prototype.deletePact.name,
+      campaignId,
+      requestPath: pactPath(campaignId, pact.id),
+      notFoundMessage: `${suite.Messages.PactNotFoundPrefix}${pact.id}`,
+    });
   });
 
   it('refuses unknown endpoints, an empty pact patch and an unknown pact', async () => {
@@ -626,7 +636,7 @@ describe('World state routes on Fastify', () => {
       [{ visibility: BogusWord }, RouteTestServer.unknownValueMessage(WorldStateVisibility)],
     ]);
     await shared.assertErrorAnswer(
-      { method: HttpMethod.Patch, path: pactPath(campaignId, BogusId), body: JSON.stringify({ summary }) },
+      patchRequest(pactPath(campaignId, BogusId), { summary }),
       HttpStatus.NotFound,
       `${Messages.PactNotFoundPrefix}${BogusId}`,
     );
@@ -807,10 +817,10 @@ describe('World state routes on Fastify', () => {
 
     await running.assertBusy([
       postRequest(itemsPath(campaignId), { name }),
-      { method: HttpMethod.Patch, path: itemPath(campaignId, BogusId), body: JSON.stringify({ name }) },
+      patchRequest(itemPath(campaignId, BogusId), { name }),
       { method: HttpMethod.Delete, path: itemPath(campaignId, BogusId) },
       postRequest(pactsPath(campaignId), { summary }),
-      { method: HttpMethod.Patch, path: pactPath(campaignId, BogusId), body: JSON.stringify({ summary }) },
+      patchRequest(pactPath(campaignId, BogusId), { summary }),
       { method: HttpMethod.Delete, path: pactPath(campaignId, BogusId) },
       ...PREVIEW_SERVICES.flatMap(({ kind }) => [
         { method: HttpMethod.Post, path: batchPath(campaignId, kind, Action.Preview) },

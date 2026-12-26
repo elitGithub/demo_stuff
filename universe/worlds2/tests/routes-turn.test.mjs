@@ -33,8 +33,8 @@ const TURN_SUITE = Object.freeze({
   EditedText: 'The lamp is lit again.',
   PreviewText: 'I wait by the door.',
   OocNudge: 'Keep it short.',
-  PlayerName: 'Gamel',
-  OtherName: 'Lize',
+  PlayerName: RouteTestServer.Sample.PlayerName,
+  OtherName: RouteTestServer.Sample.OtherName,
   OverriddenName: 'Oren',
   Location: 'Old courtyard',
   EraLabel: 'Before the fire',
@@ -701,7 +701,7 @@ describe('Turn routes on Fastify', () => {
     );
     await running.assertBusy([
       { method: HttpMethod.Delete, path: lastPath(campaignId) },
-      { method: HttpMethod.Patch, path: turnPath(campaignId, turnId), body: JSON.stringify({ text: Text }) },
+      RouteTestServer.patchRequest(turnPath(campaignId, turnId), { text: Text }),
       postRequest(startPath(campaignId), {}),
       { method: HttpMethod.Post, path: endPath(campaignId) },
     ]);

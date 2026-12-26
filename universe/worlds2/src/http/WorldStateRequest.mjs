@@ -42,7 +42,7 @@ export class WorldStateRequest {
   });
 
   static #Settings = Object.freeze({
-    OptionKeys: Object.freeze(['store', 'scribeService']),
+    OptionKeys: Object.freeze(['store', 'scribeService', 'campaignGate']),
     OptionsLabel: 'WorldStateRequest',
     ControlPattern: /[\u0000-\u001f\u007f]/,
     KnowerLabel: 'knower',
@@ -60,9 +60,10 @@ export class WorldStateRequest {
 
   #store;
   #scribeService;
+  #campaignGate;
 
   /**
-   * @param {{store: object, scribeService: object}} options
+   * @param {{store: object, scribeService: object, campaignGate: import('./CampaignGate.mjs').CampaignGate}} options
    * @throws {TypeError}
    */
   constructor(options) {
@@ -70,17 +71,7 @@ export class WorldStateRequest {
     OptionsCheck.assert(options, settings.OptionKeys, settings.OptionsLabel);
     this.#store = options.store;
     this.#scribeService = options.scribeService;
-  }
-
-  /**
-   * @param {Record<string, unknown>} body
-   * @returns {void}
-   * @throws {Error}
-   */
-  static assertPatchNotEmpty(body) {
-    if (Object.keys(body).length === SqliteStore.Settings.Zero) {
-      throw HttpError.create(HttpStatus.BadRequest, WorldStateRequest.EmptyPatchMessage);
-    }
+    this.#campaignGate = options.campaignGate;
   }
 
   /**
@@ -169,6 +160,19 @@ export class WorldStateRequest {
       throw HttpError.create(HttpStatus.BadRequest, blankMessage);
     }
     return value;
+  }
+
+  /**
+   * @param {URLSearchParams} searchParams
+   * @param {string} name
+   * @param {string} blankMessage
+   * @returns {string | null}
+   * @throws {Error}
+   */
+  static parsePresentTextParam(searchParams, name, blankMessage) {
+    return searchParams.has(name)
+      ? WorldStateRequest.readRequiredTextParam(searchParams, name, blankMessage)
+      : null;
   }
 
   /**
@@ -392,8 +396,27 @@ export class WorldStateRequest {
    */
   copyKnowersFromCampaign(target, body, campaignId) {
     if (body.knowers !== undefined) {
-      WorldStateRequest.copyKnowers(target, body, this.loadWorldStateEntityContext(campaignId));
+      target.knowers = WorldStateRequest.resolveWorldStateKnowers(
+        body.knowers,
+        this.loadWorldStateEntityContext(campaignId),
+      );
     }
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {import('node:http').IncomingMessage} rawRequest
+   * @param {readonly string[]} allowedKeys
+   * @param {string} label
+   * @returns {Promise<Record<string, unknown>>}
+   * @throws {Error}
+   */
+  async readPatchBody(campaignId, rawRequest, allowedKeys, label) {
+    const body = await this.#campaignGate.readEnsembleCampaignBody(campaignId, rawRequest, allowedKeys, label);
+    if (Object.keys(body).length === SqliteStore.Settings.Zero) {
+      throw HttpError.create(HttpStatus.BadRequest, WorldStateRequest.EmptyPatchMessage);
+    }
+    return body;
   }
 
   /**

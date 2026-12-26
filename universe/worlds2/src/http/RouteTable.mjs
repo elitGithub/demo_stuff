@@ -7,7 +7,7 @@ export class RouteTable {
   static MethodNotAllowedMessage = 'Method not allowed.';
 
   static #Settings = Object.freeze({
-    OptionKeys: Object.freeze(['app', 'errorAnswer', 'runLegacy']),
+    OptionKeys: Object.freeze(['app', 'errorAnswer', 'rateLimiter']),
     OptionsLabel: 'RouteTable',
     Buckets: Object.freeze([RouteBucket.Llm, RouteBucket.Api, RouteBucket.Exempt]),
     RoutesLabel: 'RouteTable routes',
@@ -36,11 +36,11 @@ export class RouteTable {
 
   #app;
   #errorAnswer;
-  #runLegacy;
-  #handlers = new Map();
+  #rateLimiter;
+  #routes = new Map();
 
   /**
-   * @param {{app: import('./RouteApp.mjs').RouteApp, errorAnswer: import('./ErrorAnswer.mjs').ErrorAnswer, runLegacy: (rawRequest: import('node:http').IncomingMessage, rawResponse: import('node:http').ServerResponse, context: import('./RequestContext.mjs').RequestContext) => Promise<void>}} options
+   * @param {{app: import('./RouteApp.mjs').RouteApp, errorAnswer: import('./ErrorAnswer.mjs').ErrorAnswer, rateLimiter: import('./RateLimiter.mjs').RateLimiter}} options
    * @throws {TypeError}
    */
   constructor(options) {
@@ -48,7 +48,7 @@ export class RouteTable {
     OptionsCheck.assert(options, settings.OptionKeys, settings.OptionsLabel);
     this.#app = options.app;
     this.#errorAnswer = options.errorAnswer;
-    this.#runLegacy = options.runLegacy;
+    this.#rateLimiter = options.rateLimiter;
   }
 
   /**
@@ -59,10 +59,10 @@ export class RouteTable {
   }
 
   /**
-   * @returns {(rawRequest: import('node:http').IncomingMessage, rawResponse: import('node:http').ServerResponse, context: import('./RequestContext.mjs').RequestContext) => Promise<void>}
+   * @returns {import('./RateLimiter.mjs').RateLimiter}
    */
-  get runLegacy() {
-    return this.#runLegacy;
+  get rateLimiter() {
+    return this.#rateLimiter;
   }
 
   /**
@@ -76,7 +76,7 @@ export class RouteTable {
     if (typeof path !== settings.StringType || path.length === settings.Zero) {
       throw new TypeError(settings.BadPathMessage);
     }
-    if (this.#handlers.has(path)) {
+    if (this.#routes.has(path)) {
       throw new TypeError(`${settings.DuplicatePathPrefix}${path}`);
     }
     OptionsCheck.assert(routes, HttpMethod.Values, settings.RoutesLabel);
@@ -100,11 +100,12 @@ export class RouteTable {
       }
     }
     for (const method of HttpMethod.Values) {
-      const { bucket, value } = Object.hasOwn(routes, method) ? routes[method] : { bucket: RouteBucket.Api };
-      const config = value === undefined ? { bucket } : { bucket, value };
+      const { value } = Object.hasOwn(routes, method) ? routes[method] : {};
+      const config = value === undefined ? {} : { value };
       this.#app.ensureRoute(method, path, config);
     }
-    this.#handlers.set(path, new Map(Object.entries(routes).map(([method, { handler }]) => [method, handler])));
+    const listed = Object.entries(routes).map(([method, { bucket, handler }]) => [method, { bucket, handler }]);
+    this.#routes.set(path, new Map(listed));
   }
 
   /**
@@ -113,10 +114,19 @@ export class RouteTable {
    * @returns {Function | null}
    */
   handlerFor(method, path) {
-    const handlers = this.#handlers.get(path);
-    if (handlers === undefined) {
+    const listed = this.#routes.get(path);
+    if (listed === undefined) {
       return null;
     }
-    return handlers.get(method) ?? RouteTable.#methodNotAllowedHandler;
+    return listed.get(method)?.handler ?? RouteTable.#methodNotAllowedHandler;
+  }
+
+  /**
+   * @param {string} method
+   * @param {string} path
+   * @returns {string}
+   */
+  bucketFor(method, path) {
+    return this.#routes.get(path)?.get(method)?.bucket ?? RouteBucket.Api;
   }
 }

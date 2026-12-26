@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { RouteApp } from '../src/http/RouteApp.mjs';
-import { RouteTable } from '../src/http/RouteTable.mjs';
 import { HttpMethod } from '../src/http/enums/HttpMethod.mjs';
 import { HttpStatus } from '../src/http/enums/HttpStatus.mjs';
 import { RouteBucket } from '../src/http/enums/RouteBucket.mjs';
@@ -12,13 +11,16 @@ const ROUTE_APP_SUITE = Object.freeze({
   FirstEnvApiKey: 'sk-route-app-first-secret',
   SecondEnvApiKey: 'sk-route-app-second-secret',
   CampaignTitle: 'Route app campaign',
-  LegacySegment: 'items',
+  ItemsSegment: 'items',
   EmptyCampaignId: '',
   FindingsSegment: 'findings',
   UnknownPath: '/api/route-app-unknown',
   NotFoundText: 'Not found.',
   OwnPath: '/api/things',
-  LegacyAnswer: 'legacy-answer',
+  ParameterPath: '/api/things/:thingId/parts',
+  EmptyParameterUrl: '/api/things//parts',
+  OtherOnlyPath: '/api/other-things',
+  NoCalls: 0,
 });
 
 const FIRST_OPTIONS = Object.freeze({
@@ -94,14 +96,14 @@ describe('RouteApp shared by two servers', () => {
     await second.readOk(RouteTestServer.CampaignsPath);
   });
 
-  it('hands an unknown path and an empty parameter to the old chain of the receiving server', async (testContext) => {
+  it('serves each server its own items and answers 404 to an unknown path and an empty parameter', async (testContext) => {
     const suite = ROUTE_APP_SUITE;
     const { first, second } = await startPair(testContext);
     const campaignId = await second.createCampaignId(suite.CampaignTitle);
-    const legacyPath = RouteTestServer.collectionPath(campaignId, suite.LegacySegment);
+    const itemsPath = RouteTestServer.collectionPath(campaignId, suite.ItemsSegment);
 
-    await second.readOk(legacyPath);
-    await first.assertCampaignNotFound([{ method: HttpMethod.Get, path: legacyPath }], campaignId);
+    await second.readOk(itemsPath);
+    await first.assertCampaignNotFound([{ method: HttpMethod.Get, path: itemsPath }], campaignId);
     const plainPaths = [
       suite.UnknownPath,
       RouteTestServer.collectionPath(suite.EmptyCampaignId, suite.FindingsSegment),
@@ -112,33 +114,95 @@ describe('RouteApp shared by two servers', () => {
   });
 });
 
+/**
+ * @param {string} url
+ * @param {string} requestPath
+ * @returns {Promise<void>}
+ * @throws {Error}
+ */
+async function assertNotFound(url, requestPath) {
+  const response = await fetch(`${url}${requestPath}`);
+  assert.equal(response.status, HttpStatus.NotFound, requestPath);
+  assert.deepEqual(await response.json(), { error: ROUTE_APP_SUITE.NotFoundText }, requestPath);
+  RouteTestServer.assertSecurityHeaders(response.headers);
+}
+
+/**
+ * @param {import('node:test').TestContext} testContext
+ * @returns {import('node:test').Mock<Function>}
+ */
+function answeringStandIn(testContext) {
+  return testContext.mock.fn((request, reply) => reply.send({}));
+}
+
 describe('RouteApp.ensureRoute', () => {
-  it('registers a repeated route once and leaves a table without the path to its old chain', async (testContext) => {
+  it('registers a repeated route once and answers 404 for a table without the path', async (testContext) => {
     const suite = ROUTE_APP_SUITE;
     const app = new RouteApp();
-    const contexts = [];
-    const table = new RouteTable({
-      app,
-      errorAnswer: Object.freeze({}),
-      /**
-       * @param {import('node:http').IncomingMessage} rawRequest
-       * @param {import('node:http').ServerResponse} rawResponse
-       * @param {import('../src/http/RequestContext.mjs').RequestContext} context
-       * @returns {Promise<void>}
-       */
-      runLegacy: async (rawRequest, rawResponse, context) => {
-        contexts.push(context);
-        rawResponse.end(suite.LegacyAnswer);
-      },
-    });
-    app.ensureRoute(HttpMethod.Get, suite.OwnPath, { bucket: RouteBucket.Api });
-    app.ensureRoute(HttpMethod.Get, suite.OwnPath, { bucket: RouteBucket.Api });
+    const table = RouteTestServer.createBareTable(app);
+    app.ensureRoute(HttpMethod.Get, suite.OwnPath, {});
+    app.ensureRoute(HttpMethod.Get, suite.OwnPath, {});
     const url = await RouteTestServer.serveRouteApp(testContext, app, table);
 
-    const response = await fetch(`${url}${suite.OwnPath}`);
+    await assertNotFound(url, suite.OwnPath);
 
     assert.equal(table.handlerFor(HttpMethod.Get, suite.OwnPath), null);
-    assert.equal(await response.text(), suite.LegacyAnswer);
-    assert.deepEqual(contexts.map((context) => context.table), [table]);
+    assert.deepEqual(table.rateLimiter.buckets, [RouteBucket.Api]);
+  });
+});
+
+describe('RouteApp rate limit', () => {
+  it('counts the same path against the bucket of the table that receives it', async (testContext) => {
+    const suite = ROUTE_APP_SUITE;
+    const app = new RouteApp();
+    const first = RouteTestServer.createBareTable(app);
+    const second = RouteTestServer.createBareTable(app);
+    const handler = answeringStandIn(testContext);
+    first.add(suite.OwnPath, { [HttpMethod.Get]: { bucket: RouteBucket.Llm, handler } });
+    second.add(suite.OwnPath, { [HttpMethod.Get]: { bucket: RouteBucket.Api, handler } });
+    const firstUrl = await RouteTestServer.serveRouteApp(testContext, app, first);
+    const secondUrl = await RouteTestServer.serveRouteApp(testContext, app, second);
+
+    for (const url of [firstUrl, secondUrl]) {
+      const response = await fetch(`${url}${suite.OwnPath}`);
+      assert.equal(response.status, HttpStatus.Ok, url);
+    }
+
+    assert.deepEqual(first.rateLimiter.buckets, [RouteBucket.Llm]);
+    assert.deepEqual(second.rateLimiter.buckets, [RouteBucket.Api]);
+  });
+
+  it('counts an unknown path, an empty parameter and a path of another table against api', async (testContext) => {
+    const suite = ROUTE_APP_SUITE;
+    const app = new RouteApp();
+    const owner = RouteTestServer.createBareTable(app);
+    const receiver = RouteTestServer.createBareTable(app);
+    const handler = answeringStandIn(testContext);
+    owner.add(suite.OtherOnlyPath, { [HttpMethod.Get]: { bucket: RouteBucket.Llm, handler } });
+    receiver.add(suite.ParameterPath, { [HttpMethod.Get]: { bucket: RouteBucket.Llm, handler } });
+    const url = await RouteTestServer.serveRouteApp(testContext, app, receiver);
+    const paths = [suite.UnknownPath, suite.EmptyParameterUrl, suite.OtherOnlyPath];
+
+    for (const requestPath of paths) {
+      await assertNotFound(url, requestPath);
+    }
+
+    assert.deepEqual(receiver.rateLimiter.buckets, paths.map(() => RouteBucket.Api));
+    assert.deepEqual(owner.rateLimiter.buckets, []);
+    assert.equal(handler.mock.callCount(), suite.NoCalls);
+  });
+
+  it('keeps a refused request from the handler', async (testContext) => {
+    const suite = ROUTE_APP_SUITE;
+    const app = new RouteApp();
+    const table = RouteTestServer.createBareTable(app);
+    const handler = answeringStandIn(testContext);
+    table.add(suite.OwnPath, { [HttpMethod.Get]: { bucket: RouteBucket.Api, handler } });
+    RouteTestServer.refuseEveryRequest(testContext, table.rateLimiter);
+    const url = await RouteTestServer.serveRouteApp(testContext, app, table);
+
+    await RouteTestServer.assertRateLimited(await fetch(`${url}${suite.OwnPath}`));
+
+    assert.equal(handler.mock.callCount(), suite.NoCalls);
   });
 });

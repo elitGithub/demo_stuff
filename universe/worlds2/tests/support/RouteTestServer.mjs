@@ -6,6 +6,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
+import consumers from 'node:stream/consumers';
 import { TurnEngine } from '../../src/engine/TurnEngine.mjs';
 import { ErrorAnswer } from '../../src/http/ErrorAnswer.mjs';
 import { HttpServices } from '../../src/http/HttpServices.mjs';
@@ -70,6 +71,7 @@ export class RouteTestServer {
     Page: 'page must be an integer between 1 and 9007199254740991.',
     PageSize: 'pageSize must be an integer between 1 and 200.',
     UnsupportedRelationshipParam: 'Unsupported relationships query parameter: bogus',
+    RateLimited: 'Rate limit exceeded. Try again shortly.',
   });
 
   static #TextMime = 'text/plain';
@@ -126,6 +128,8 @@ export class RouteTestServer {
     PastPageSizeQuery: '?pageSize=201',
     PageSizeLimitQuery: '?page=1&pageSize=200',
     SecondOfOneQuery: '?page=2&pageSize=1',
+    RetryAfterHeader: 'Retry-After',
+    RetryAfterSeconds: 7,
   });
 
   static #Settings = Object.freeze({
@@ -144,11 +148,12 @@ export class RouteTestServer {
     StartLabel: 'RouteTestServer.start',
     RequestKeys: Object.freeze(['method', 'path', 'body', 'contentType', 'headers', 'signal']),
     RequestLabel: 'RouteTestServer request',
+    AsWrittenKeys: Object.freeze(['method', 'path', 'headers']),
     AnyPort: 0,
     LoopbackHost: '127.0.0.1',
     HttpPrefix: 'http://',
-    PathSeparator: '/',
     ListeningEvent: 'listening',
+    ResponseEvent: 'response',
     EmptyLength: 0,
     BytesPastLimit: 1,
     LocalDirName: 'local',
@@ -389,7 +394,6 @@ export class RouteTestServer {
         method: rawRequest.method,
         pathname: url.pathname,
         search: url.search,
-        segments: url.pathname.split(settings.PathSeparator).slice(RouteTestServer.Sample.One),
         searchParams: url.searchParams,
         table,
       });
@@ -450,14 +454,23 @@ export class RouteTestServer {
     const waiting = testContext.mock.method(prototype, prototype.awaitBookkeeping.name);
     const original = WorldStateStore.prototype[methodName];
     const waitsBeforeWrite = [];
-    testContext.mock.method(WorldStateStore.prototype, methodName, function watched(...received) {
+
+    /**
+     * @param {...unknown} received
+     * @returns {unknown}
+     * @throws {Error}
+     */
+    function watched(...received) {
       waitsBeforeWrite.push(waiting.mock.callCount());
       return original.apply(this, received);
-    });
+    }
+    const writing = testContext.mock.method(WorldStateStore.prototype, methodName, watched);
     return (campaignId) => {
       assert.deepEqual(waitsBeforeWrite, [sample.One]);
       assert.equal(waiting.mock.callCount(), sample.One);
       assert.equal(waiting.mock.calls.at(-sample.One).arguments[sample.Zero], campaignId);
+      writing.mock.restore();
+      waiting.mock.restore();
     };
   }
 
@@ -684,17 +697,54 @@ export class RouteTestServer {
   /**
    * @param {Headers} headers
    * @param {string[]} [skippedNames]
+   * @param {string} [label]
    * @returns {void}
    * @throws {assert.AssertionError}
    */
-  static assertSecurityHeaders(headers, skippedNames = []) {
+  static assertSecurityHeaders(headers, skippedNames = [], label) {
     const expected = Object.entries(Security.SecurityHeaders);
-    assert.equal(expected.length, RouteTestServer.#Settings.SecurityHeaderCount);
+    assert.equal(expected.length, RouteTestServer.#Settings.SecurityHeaderCount, label);
     for (const [name, value] of expected) {
       if (!skippedNames.includes(name)) {
-        assert.equal(headers.get(name), value, name);
+        assert.equal(headers.get(name), value, label === undefined ? name : `${label}: ${name}`);
       }
     }
+  }
+
+  /**
+   * @param {import('../../src/http/RouteApp.mjs').RouteApp} app
+   * @returns {RouteTable}
+   * @throws {TypeError | RangeError}
+   */
+  static createBareTable(app) {
+    return new RouteTable({ app, errorAnswer: Object.freeze({}), rateLimiter: new RecordingRateLimiter() });
+  }
+
+  /**
+   * @param {import('node:test').TestContext} testContext
+   * @param {import('../../src/http/RateLimiter.mjs').RateLimiter} rateLimiter
+   * @returns {import('node:test').Mock<Function>}
+   */
+  static refuseEveryRequest(testContext, rateLimiter) {
+    const sample = RouteTestServer.Sample;
+    return testContext.mock.method(rateLimiter, rateLimiter.consume.name, () => ({
+      allowed: false,
+      retryAfterSeconds: sample.RetryAfterSeconds,
+      remaining: sample.Zero,
+    }));
+  }
+
+  /**
+   * @param {Response} response
+   * @returns {Promise<void>}
+   * @throws {assert.AssertionError | SyntaxError}
+   */
+  static async assertRateLimited(response) {
+    const sample = RouteTestServer.Sample;
+    assert.equal(response.status, HttpStatus.TooManyRequests, response.url);
+    assert.deepEqual(await response.json(), { error: RouteTestServer.Text.RateLimited }, response.url);
+    assert.equal(response.headers.get(sample.RetryAfterHeader), String(sample.RetryAfterSeconds), response.url);
+    RouteTestServer.assertSecurityHeaders(response.headers);
   }
 
   /**
@@ -746,6 +796,7 @@ export class RouteTestServer {
     const table = new RouteTable({
       app,
       errorAnswer: new ErrorAnswer({ serverLog: null, redactor: new SecretRedactor({ config: this.config }) }),
+      rateLimiter: this.rateLimiter,
     });
     new RouteClass(new HttpServices(serviceStandIns)).register(table);
     return await RouteTestServer.serveRouteApp(testContext, app, table);
@@ -789,6 +840,27 @@ export class RouteTestServer {
       body: body === undefined ? undefined : Buffer.from(body),
       signal,
     });
+  }
+
+  /**
+   * @param {{method: string, path: string, headers?: Record<string, string>}} request
+   * @returns {Promise<{status: number, body: string}>}
+   * @throws {Error}
+   */
+  async requestAsWritten(request) {
+    const settings = RouteTestServer.#Settings;
+    OptionsCheck.assert(request, settings.AsWrittenKeys, settings.RequestLabel);
+    const { method, path: requestPath, headers } = request;
+    const outgoing = http.request({
+      hostname: settings.LoopbackHost,
+      port: this.server.port,
+      path: requestPath,
+      method,
+      headers,
+    });
+    outgoing.end();
+    const [incoming] = await once(outgoing, settings.ResponseEvent);
+    return { status: incoming.statusCode, body: await consumers.text(incoming) };
   }
 
   /**
@@ -1452,14 +1524,16 @@ export class RouteTestServer {
   }
 
   /**
-   * @param {string} requestPath
-   * @param {string} notFoundMessage
+   * @param {import('node:test').TestContext} testContext
+   * @param {{methodName: string, campaignId: string, requestPath: string, notFoundMessage: string}} removal
    * @returns {Promise<void>}
    * @throws {Error}
    */
-  async assertRemovedOnce(requestPath, notFoundMessage) {
+  async assertRemovedOnceAfterBookkeeping(testContext, { methodName, campaignId, requestPath, notFoundMessage }) {
+    const assertDeleteWaited = RouteTestServer.watchBookkeepingWait(testContext, methodName);
     const request = { method: HttpMethod.Delete, path: requestPath };
     assert.deepEqual(await this.sendExpecting(request, HttpStatus.Ok), { deleted: true });
+    assertDeleteWaited(campaignId);
     await this.assertErrorAnswer(request, HttpStatus.NotFound, notFoundMessage);
   }
 

@@ -9,7 +9,7 @@ const REQUEST_CONTEXT_SUITE = Object.freeze({
   Search: '?limit=5',
   EmptySearch: '',
   RoutedUrl: '/api/campaigns/one?limit=5',
-  Segments: Object.freeze(['api', 'campaigns', 'one']),
+  RemovedOption: Object.freeze({ segments: Object.freeze([]) }),
   SearchText: 'limit=5',
   ExtraSecret: 'sk-context-suite-secret',
   Table: Object.freeze({}),
@@ -25,7 +25,6 @@ function contextOptions(search) {
     method: suite.Method,
     pathname: suite.Pathname,
     search,
-    segments: suite.Segments,
     searchParams: new URLSearchParams(suite.SearchText),
     table: suite.Table,
   });
@@ -39,7 +38,6 @@ describe('RequestContext', () => {
 
     assert.equal(context.method, suite.Method);
     assert.equal(context.pathname, suite.Pathname);
-    assert.equal(context.segments, options.segments);
     assert.equal(context.searchParams, options.searchParams);
     assert.equal(context.table, suite.Table);
     assert.equal(context.routedUrl, suite.RoutedUrl);
@@ -81,6 +79,13 @@ describe('RequestContext', () => {
 
     assert.equal(context.syncErrorLogged, true);
     assert.equal(Object.isFrozen(context), true);
+  });
+
+  it('refuses the removed segments option', () => {
+    const suite = REQUEST_CONTEXT_SUITE;
+    const options = { ...contextOptions(suite.Search), ...suite.RemovedOption };
+
+    assert.throws(() => new RequestContext(options), TypeError);
   });
 
   it('rejects a non-object and an unknown option', () => {

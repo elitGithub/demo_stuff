@@ -1,17 +1,10 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import http from 'node:http';
-import os from 'node:os';
-import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { HttpMethod } from '../src/http/enums/HttpMethod.mjs';
 import { HttpStatus } from '../src/http/enums/HttpStatus.mjs';
 import { RouteBucket } from '../src/http/enums/RouteBucket.mjs';
-import { Security } from '../src/http/Security.mjs';
-import { WorldsServer } from '../src/server.mjs';
-import { createFakeModelCatalog } from './support/createFakeModelCatalog.mjs';
 import { EndpointTable } from './support/EndpointTable.mjs';
-import { RecordingRateLimiter } from './support/RecordingRateLimiter.mjs';
+import { RouteTestServer } from './support/RouteTestServer.mjs';
 
 const PARITY_SUITE = Object.freeze({
   BodyMethods: Object.freeze([HttpMethod.Post, HttpMethod.Put, HttpMethod.Patch]),
@@ -24,15 +17,9 @@ const PARITY_SUITE = Object.freeze({
   DotSegmentPaths: Object.freeze(['/api/x/../health', '/api/./health']),
   EmptyJsonBody: '{}',
   UnknownKeyBody: '{"parityUnknownKey":true}',
-  JsonMime: 'application/json',
   MalformedContentType: 'nonsense',
   StringType: 'string',
-  EndEvent: 'end',
-  ErrorEvent: 'error',
   ErrorField: 'error',
-  OriginHeader: 'Origin',
-  CsrfHeader: 'X-Worlds-CSRF',
-  ContentTypeHeader: 'Content-Type',
   MethodNotAllowedBody: Object.freeze({ error: 'Method not allowed.' }),
   NotFoundBody: Object.freeze({ error: 'Not found.' }),
   DraftNotFoundPrefix: 'Builder draft not found: ',
@@ -47,43 +34,32 @@ const PARITY_SUITE = Object.freeze({
   MinimumUnknownRequests: 40,
   MinimumEmptiedRequests: 580,
   MinimumOtherRequests: 2,
-  SecurityHeaderCount: 5,
   Zero: 0,
   One: 1,
   TempPrefix: 'worlds-parity-test-',
-  LocalDirName: 'local',
-  DbFileName: 'worlds.sqlite',
-  SecretsFileName: 'secrets.json',
-  SyncStateFileName: 'sync-state.json',
-  ConflictsDirName: 'conflicts',
   EnvApiKey: 'sk-parity-env-secret',
-  LoopbackHost: '127.0.0.1',
-  NoNetworkMessage: 'The parity suite never reaches the network.',
+  ClientAddress: '127.0.0.1',
+  GeneratorSegment: 'generator',
+  UnknownName: 'unknown',
+  UnknownGeneratorPath: '/api/generator/unknown',
+  BookkeepingSegment: 'bookkeeping',
+  FindingsSegment: 'findings',
+  EmptyCampaignId: '',
+  RefusedTitle: 'Refused campaign',
+  StaticPaths: Object.freeze(['/', '/styles.css']),
+  ForeignHost: 'parity.example',
+  ForeignOrigin: 'http://parity.example',
+  WrongCsrfToken: 'parity-wrong-token',
+  HostHeader: 'Host',
+  MalformedEncodingPath: '/api/%zz',
+  NulSegmentPath: '/api/%00',
+  InvalidHostMessage: 'Forbidden: invalid Host header.',
+  InvalidOriginMessage: 'Forbidden: invalid Origin or CSRF token.',
+  MalformedEncodingMessage: 'Malformed URL path encoding.',
+  NulSegmentMessage: 'Invalid URL path segment.',
 });
 
-/**
- * @returns {Promise<never>}
- * @throws {Error}
- */
-async function rejectNetworkCall() {
-  throw new Error(PARITY_SUITE.NoNetworkMessage);
-}
-
-const offlineClient = new Proxy(
-  {},
-  {
-    /**
-     * @returns {() => Promise<never>}
-     */
-    get() {
-      return rejectNetworkCall;
-    },
-  },
-);
-
-const limiter = new RecordingRateLimiter();
-let server = null;
-let tempRoot = null;
+let shared = null;
 
 /**
  * @param {{method: string, path: string, body?: string, contentType?: string}} options
@@ -94,44 +70,22 @@ async function sendRequest({
   method,
   path: requestPath,
   body = PARITY_SUITE.EmptyJsonBody,
-  contentType = PARITY_SUITE.JsonMime,
+  contentType = RouteTestServer.Sample.JsonMime,
 }) {
-  const headers = {
-    [PARITY_SUITE.OriginHeader]: server.url,
-    [PARITY_SUITE.CsrfHeader]: server.csrfToken,
-  };
-  const init = { method, headers };
+  const request = { method, path: requestPath };
   if (PARITY_SUITE.BodyMethods.includes(method)) {
-    headers[PARITY_SUITE.ContentTypeHeader] = contentType;
-    init.body = body;
+    request.contentType = contentType;
+    request.body = body;
   }
-  const response = await fetch(`${server.url}${requestPath}`, init);
+  const response = await shared.fetchResponse(request);
   const text = await response.text();
-  const isJson = response.headers.get(PARITY_SUITE.ContentTypeHeader)?.startsWith(PARITY_SUITE.JsonMime) === true;
+  const isJson =
+    response.headers.get(RouteTestServer.Sample.ContentTypeHeader)?.startsWith(RouteTestServer.Sample.JsonMime) === true;
   return {
     status: response.status,
     body: isJson && text.length > PARITY_SUITE.Zero ? JSON.parse(text) : null,
     headers: response.headers,
   };
-}
-
-/**
- * @param {string} requestPath
- * @returns {Promise<number>}
- * @throws {Error}
- */
-function sendPathAsWritten(requestPath) {
-  return new Promise((resolve, reject) => {
-    const outgoing = http.request(
-      { hostname: PARITY_SUITE.LoopbackHost, port: server.port, path: requestPath, method: HttpMethod.Get },
-      (incoming) => {
-        incoming.resume();
-        incoming.on(PARITY_SUITE.EndEvent, () => resolve(incoming.statusCode));
-      },
-    );
-    outgoing.on(PARITY_SUITE.ErrorEvent, reject);
-    outgoing.end();
-  });
 }
 
 /**
@@ -149,60 +103,29 @@ async function assertEveryAnswer({ paths, methods, status, body }) {
       if (body !== undefined) {
         assert.deepEqual(answer.body, body, label);
       }
-      assertSecurityHeaders(answer.headers, label);
+      RouteTestServer.assertSecurityHeaders(answer.headers, [], label);
       sent += PARITY_SUITE.One;
     }
   }
   return sent;
 }
 
-/**
- * @param {Headers} headers
- * @param {string} label
- * @returns {void}
- * @throws {assert.AssertionError}
- */
-function assertSecurityHeaders(headers, label) {
-  const expected = Object.entries(Security.SecurityHeaders);
-  assert.equal(expected.length, PARITY_SUITE.SecurityHeaderCount, label);
-  for (const [name, value] of expected) {
-    assert.equal(headers.get(name), value, `${label}: ${name}`);
-  }
-}
-
 describe('HTTP parity of the API surface', () => {
   before(async () => {
-    tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), PARITY_SUITE.TempPrefix));
-    const localDir = path.join(tempRoot, PARITY_SUITE.LocalDirName);
-    server = await WorldsServer.create({
-      config: Object.freeze({
-        port: PARITY_SUITE.Zero,
-        rootDir: tempRoot,
-        localDir,
-        dbPath: path.join(localDir, PARITY_SUITE.DbFileName),
-        secretsPath: path.join(localDir, PARITY_SUITE.SecretsFileName),
-        syncStatePath: path.join(localDir, PARITY_SUITE.SyncStateFileName),
-        conflictsDir: path.join(localDir, PARITY_SUITE.ConflictsDirName),
-        envApiKey: PARITY_SUITE.EnvApiKey,
-        r2: null,
-      }),
-      client: offlineClient,
-      modelCatalog: createFakeModelCatalog().catalog,
-      rateLimiter: limiter,
+    shared = await RouteTestServer.start({
+      tempPrefix: PARITY_SUITE.TempPrefix,
+      envApiKey: PARITY_SUITE.EnvApiKey,
     });
-    await server.start();
   });
 
   after(async () => {
-    if (server !== null) {
-      await server.stop();
-    }
-    if (tempRoot !== null) {
-      fs.rmSync(tempRoot, { recursive: true, force: true });
+    if (shared !== null) {
+      await shared.stop();
     }
   });
 
   it('answers every method of every endpoint with its support and rate bucket', async () => {
+    const limiter = shared.rateLimiter;
     let sent = PARITY_SUITE.Zero;
     for (const row of EndpointTable.Rows) {
       const requestPath = EndpointTable.samplePath(row.path);
@@ -211,7 +134,7 @@ describe('HTTP parity of the API surface', () => {
         const label = `${method} ${requestPath}`;
         limiter.buckets.length = PARITY_SUITE.Zero;
         const answer = await sendRequest({ method, path: requestPath });
-        assertSecurityHeaders(answer.headers, label);
+        RouteTestServer.assertSecurityHeaders(answer.headers, [], label);
         if (Object.hasOwn(row.routes, method)) {
           const bucket = row.routes[method];
           const expected = row.answers[method];
@@ -265,7 +188,8 @@ describe('HTTP parity of the API surface', () => {
 
   it('resolves dot segments before routing', async () => {
     for (const requestPath of PARITY_SUITE.DotSegmentPaths) {
-      assert.equal(await sendPathAsWritten(requestPath), HttpStatus.Ok, requestPath);
+      const answer = await shared.requestAsWritten({ method: HttpMethod.Get, path: requestPath });
+      assert.equal(answer.status, HttpStatus.Ok, requestPath);
     }
   });
 
@@ -285,7 +209,7 @@ describe('HTTP parity of the API surface', () => {
       const label = `${request.method} ${request.path}`;
       const answer = await sendRequest(request);
       assert.equal(answer.status, status, label);
-      assertSecurityHeaders(answer.headers, label);
+      RouteTestServer.assertSecurityHeaders(answer.headers, [], label);
     }
   });
 
@@ -298,7 +222,7 @@ describe('HTTP parity of the API surface', () => {
     assert.equal(answer.status, HttpStatus.UnsupportedMediaType);
     assert.equal(typeof answer.body.error, PARITY_SUITE.StringType);
     assert.ok(answer.body.error.length > PARITY_SUITE.Zero);
-    assertSecurityHeaders(answer.headers, PARITY_SUITE.SyncSavePath);
+    RouteTestServer.assertSecurityHeaders(answer.headers, [], PARITY_SUITE.SyncSavePath);
   });
 
   it('passes encoded draft ids to the handler decoded', async () => {
@@ -308,5 +232,130 @@ describe('HTTP parity of the API surface', () => {
       assert.equal(answer.status, HttpStatus.NotFound, requestPath);
       assert.deepEqual(answer.body, { error: `${PARITY_SUITE.DraftNotFoundPrefix}${decodedId}` }, requestPath);
     }
+  });
+
+  it('counts an unknown generator name against the api bucket', async () => {
+    const campaignPath = RouteTestServer.itemPath(
+      RouteTestServer.Sample.BogusCampaignId,
+      PARITY_SUITE.GeneratorSegment,
+      PARITY_SUITE.UnknownName,
+    );
+
+    const buckets = await shared.sendForBuckets([
+      RouteTestServer.postRequest(PARITY_SUITE.UnknownGeneratorPath),
+      RouteTestServer.postRequest(campaignPath),
+    ]);
+
+    assert.deepEqual(buckets, [RouteBucket.Api, RouteBucket.Api]);
+  });
+
+  it('answers 429 to a refused request before any handler runs', async (testContext) => {
+    const { store } = shared.server;
+    const storedBefore = store.listCampaigns();
+    const consume = RouteTestServer.refuseEveryRequest(testContext, shared.rateLimiter);
+    const refused = [
+      RouteTestServer.postRequest(RouteTestServer.CampaignsPath, { title: PARITY_SUITE.RefusedTitle }),
+      { method: HttpMethod.Put, path: RouteTestServer.CampaignsPath },
+      { method: HttpMethod.Get, path: PARITY_SUITE.MissingPath },
+      {
+        method: HttpMethod.Get,
+        path: RouteTestServer.collectionPath(PARITY_SUITE.EmptyCampaignId, PARITY_SUITE.FindingsSegment),
+      },
+    ];
+
+    for (const request of refused) {
+      await RouteTestServer.assertRateLimited(await shared.fetchResponse(request));
+    }
+
+    assert.deepEqual(
+      consume.mock.calls.map((call) => call.arguments),
+      refused.map(() => [RouteBucket.Api, PARITY_SUITE.ClientAddress]),
+    );
+    assert.deepEqual(store.listCampaigns(), storedBefore);
+  });
+
+  it('counts the bookkeeping path only for another method or an empty campaign id', async () => {
+    const campaignId = await shared.createCampaignId(PARITY_SUITE.RefusedTitle);
+    const bookkeepingPath = RouteTestServer.collectionPath(campaignId, PARITY_SUITE.BookkeepingSegment);
+    const emptiedPath = RouteTestServer.collectionPath(
+      PARITY_SUITE.EmptyCampaignId,
+      PARITY_SUITE.BookkeepingSegment,
+    );
+
+    assert.deepEqual(await shared.sendForBuckets([{ method: HttpMethod.Get, path: bookkeepingPath }]), []);
+    assert.deepEqual(
+      await shared.sendForBuckets([
+        RouteTestServer.postRequest(bookkeepingPath),
+        { method: HttpMethod.Get, path: emptiedPath },
+      ]),
+      [RouteBucket.Api, RouteBucket.Api],
+    );
+  });
+
+  it('does not count a static file request', async () => {
+    const { buckets } = shared.rateLimiter;
+    buckets.length = PARITY_SUITE.Zero;
+
+    for (const requestPath of PARITY_SUITE.StaticPaths) {
+      const response = await shared.fetchResponse({ method: HttpMethod.Get, path: requestPath });
+      assert.equal(response.status, HttpStatus.Ok, requestPath);
+      await response.arrayBuffer();
+    }
+
+    assert.deepEqual(buckets, []);
+  });
+
+  it('does not count a request refused by a guard before routing', async () => {
+    const sample = RouteTestServer.Sample;
+    const { url, csrfToken } = shared.server;
+    const { buckets } = shared.rateLimiter;
+    buckets.length = PARITY_SUITE.Zero;
+    const cases = [
+      {
+        request: {
+          method: HttpMethod.Get,
+          path: PARITY_SUITE.HealthPath,
+          headers: { [PARITY_SUITE.HostHeader]: PARITY_SUITE.ForeignHost },
+        },
+        status: HttpStatus.Forbidden,
+        error: PARITY_SUITE.InvalidHostMessage,
+      },
+      {
+        request: {
+          method: HttpMethod.Post,
+          path: RouteTestServer.CampaignsPath,
+          headers: { [sample.OriginHeader]: PARITY_SUITE.ForeignOrigin, [sample.CsrfHeader]: csrfToken },
+        },
+        status: HttpStatus.Forbidden,
+        error: PARITY_SUITE.InvalidOriginMessage,
+      },
+      {
+        request: {
+          method: HttpMethod.Post,
+          path: RouteTestServer.CampaignsPath,
+          headers: { [sample.OriginHeader]: url, [sample.CsrfHeader]: PARITY_SUITE.WrongCsrfToken },
+        },
+        status: HttpStatus.Forbidden,
+        error: PARITY_SUITE.InvalidOriginMessage,
+      },
+      {
+        request: { method: HttpMethod.Get, path: PARITY_SUITE.MalformedEncodingPath },
+        status: HttpStatus.BadRequest,
+        error: PARITY_SUITE.MalformedEncodingMessage,
+      },
+      {
+        request: { method: HttpMethod.Get, path: PARITY_SUITE.NulSegmentPath },
+        status: HttpStatus.BadRequest,
+        error: PARITY_SUITE.NulSegmentMessage,
+      },
+    ];
+
+    for (const { request, status, error } of cases) {
+      const answer = await shared.requestAsWritten(request);
+      assert.equal(answer.status, status, error);
+      assert.deepEqual(JSON.parse(answer.body), { error }, error);
+    }
+
+    assert.deepEqual(buckets, []);
   });
 });

@@ -68,7 +68,7 @@ let shared = null;
 async function assertDeletedThenMissing(requestPath, itemId, fields) {
   await shared.assertDeleted(requestPath, itemId);
   const missing = [
-    { method: HttpMethod.Patch, path: requestPath, body: JSON.stringify(fields) },
+    RouteTestServer.patchRequest(requestPath, fields),
     { method: HttpMethod.Delete, path: requestPath },
   ];
   for (const request of missing) {
@@ -146,7 +146,7 @@ describe('Lore routes on Fastify', () => {
     await shared.assertErrorAnswer(
       { method: HttpMethod.Get, path: `${categoryPath}${LORE_SUITE.UnknownCategory}` },
       HttpStatus.BadRequest,
-      `${LoreCategory.Settings.UnknownMessage}${LORE_SUITE.UnknownCategory}`,
+      RouteTestServer.unknownValueMessage(LoreCategory, LORE_SUITE.UnknownCategory),
     );
   });
 
@@ -242,10 +242,10 @@ describe('Lore routes on Fastify', () => {
 
     await running.assertBusy([
       { method: HttpMethod.Post, path: hooksPath, body: JSON.stringify({ text: LORE_SUITE.RevisedHookText }) },
-      { method: HttpMethod.Patch, path: hookPath, body: JSON.stringify({ text: LORE_SUITE.RevisedHookText }) },
+      RouteTestServer.patchRequest(hookPath, { text: LORE_SUITE.RevisedHookText }),
       { method: HttpMethod.Delete, path: hookPath },
       { method: HttpMethod.Post, path: npcsPath, body: JSON.stringify({ name: LORE_SUITE.DepartedNpcName }) },
-      { method: HttpMethod.Patch, path: npcPath, body: JSON.stringify({ role: LORE_SUITE.NpcRole }) },
+      RouteTestServer.patchRequest(npcPath, { role: LORE_SUITE.NpcRole }),
       { method: HttpMethod.Delete, path: npcPath },
     ]);
     assert.deepEqual(listedIds(await running.readOk(hooksPath)), [hook.id]);

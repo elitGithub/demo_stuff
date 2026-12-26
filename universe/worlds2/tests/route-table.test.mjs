@@ -53,7 +53,6 @@ function answering(answer) {
   return (request, reply) => {
     reply.send({
       answer,
-      bucket: request.routeOptions.config.bucket,
       value: request.routeOptions.config.value ?? null,
       params: request.params,
     });
@@ -61,22 +60,12 @@ function answering(answer) {
 }
 
 /**
- * @param {import('node:http').IncomingMessage} rawRequest
- * @param {import('node:http').ServerResponse} rawResponse
- * @returns {Promise<void>}
- */
-async function unreachedLegacy(rawRequest, rawResponse) {
-  rawResponse.destroy();
-}
-
-/**
  * @returns {{app: RouteApp, table: RouteTable}}
- * @throws {TypeError}
+ * @throws {TypeError | RangeError}
  */
 function createTable() {
   const app = new RouteApp();
-  const table = new RouteTable({ app, errorAnswer: Object.freeze({}), runLegacy: unreachedLegacy });
-  return { app, table };
+  return { app, table: RouteTestServer.createBareTable(app) };
 }
 
 /**
@@ -162,7 +151,7 @@ describe('RouteTable.add', () => {
     );
   });
 
-  it('exposes the bucket and value in the route config and gives a 405 route the api bucket', async (testContext) => {
+  it('exposes the value alone in the route config and keeps the bucket in the table', async (testContext) => {
     const suite = ROUTE_TABLE_SUITE;
     const { app, table } = createTable();
     const ensured = testContext.mock.method(app, app.ensureRoute.name);
@@ -179,10 +168,26 @@ describe('RouteTable.add', () => {
     const response = await send(url, HttpMethod.Post, suite.Path);
     await assertNotAllowed(url, suite.Path, [HttpMethod.Put]);
 
-    assert.equal(response.body.bucket, RouteBucket.Llm);
+    assert.equal(table.bucketFor(HttpMethod.Post, suite.Path), RouteBucket.Llm);
     assert.equal(response.body.value, suite.FirstValue);
     const putCall = ensured.mock.calls.find((call) => call.arguments.includes(HttpMethod.Put));
-    assert.deepEqual(putCall.arguments, [HttpMethod.Put, suite.Path, { bucket: RouteBucket.Api }]);
+    assert.deepEqual(putCall.arguments, [HttpMethod.Put, suite.Path, {}]);
+    assert.deepEqual(table.rateLimiter.buckets, [RouteBucket.Llm, RouteBucket.Api]);
+  });
+
+  it('answers the listed bucket of a method and api for an unlisted method or an unknown path', () => {
+    const suite = ROUTE_TABLE_SUITE;
+    const { table } = createTable();
+    const handler = answering(suite.GetAnswer);
+    table.add(suite.Path, {
+      [HttpMethod.Get]: { bucket: RouteBucket.Exempt, handler },
+      [HttpMethod.Post]: { bucket: RouteBucket.Llm, handler },
+    });
+
+    assert.equal(table.bucketFor(HttpMethod.Get, suite.Path), RouteBucket.Exempt);
+    assert.equal(table.bucketFor(HttpMethod.Post, suite.Path), RouteBucket.Llm);
+    assert.equal(table.bucketFor(HttpMethod.Put, suite.Path), RouteBucket.Api);
+    assert.equal(table.bucketFor(HttpMethod.Post, suite.FirstStaticPath), RouteBucket.Api);
   });
 
   it('delivers its own value to each of two paths sharing a handler', async (testContext) => {
@@ -240,7 +245,7 @@ describe('RouteTable.add', () => {
     assert.equal(table.handlerFor(HttpMethod.Get, suite.Path), firstHandler);
     assert.notEqual(table.handlerFor(HttpMethod.Post, suite.Path), secondHandler);
 
-    const otherTable = new RouteTable({ app, errorAnswer: Object.freeze({}), runLegacy: unreachedLegacy });
+    const otherTable = RouteTestServer.createBareTable(app);
     assert.doesNotThrow(() => otherTable.add(suite.Path, routes));
     assert.equal(otherTable.handlerFor(HttpMethod.Get, suite.Path), secondHandler);
   });
@@ -284,7 +289,7 @@ describe('RouteTable constructor', () => {
   it('rejects a non-object and an unknown option', () => {
     OptionsContract.assertRejectsBadOptions(
       (options) => new RouteTable(options),
-      Object.freeze({ app: Object.freeze({}), errorAnswer: Object.freeze({}), runLegacy: unreachedLegacy }),
+      Object.freeze({ app: Object.freeze({}), errorAnswer: Object.freeze({}), rateLimiter: Object.freeze({}) }),
     );
   });
 });

@@ -43,7 +43,10 @@
     <div class="workspace-grid">
       <main id="story-pane" class="story-pane">
         <section id="scene-ribbon" class="scene-ribbon is-hidden" aria-label="Active scene"></section>
-        <section id="chat-view" class="chat-view" aria-label="Story transcript"></section>
+        <div class="chat-stage">
+          <section id="chat-view" class="chat-view" aria-label="Story transcript"></section>
+          <button id="chat-scroll-bottom-btn" type="button" class="btn btn-secondary btn-compact chat-scroll-bottom-btn is-hidden" aria-label="Jump to bottom">Jump to bottom</button>
+        </div>
         <section id="composer-bar" class="composer-bar" aria-label="Turn composer"></section>
       </main>
       <div id="drawer-backdrop" class="drawer-backdrop is-hidden" aria-hidden="true"></div>

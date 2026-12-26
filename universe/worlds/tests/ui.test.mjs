@@ -309,6 +309,11 @@ const FakeDomConstants = Object.freeze({
   SvgMime: 'image/svg+xml',
   BadgeTag: 'img',
   BadgeId: 'campaign-icon-badge',
+  Zero: 0,
+  NumberType: 'number',
+  StringType: 'string',
+  ScrollBehaviorAuto: 'auto',
+  ScrollBehaviorSmooth: 'smooth',
 });
 
 /**
@@ -449,6 +454,8 @@ function createFakeDomEnvironment() {
       this.pattern = '';
       this.scrollTop = 0;
       this.scrollHeight = 100;
+      this.clientHeight = 0;
+      this.scrollLog = [];
       this.selectionStart = 0;
       this.selectionEnd = 0;
     }
@@ -727,11 +734,36 @@ function createFakeDomEnvironment() {
     }
 
     /**
+     * @param {string} eventType
+     * @returns {number}
+     */
+    getListenerCount(eventType) {
+      return (this.#listeners.get(eventType) ?? []).length;
+    }
+
+    /**
      * @param {object} scrollOptions
      * @returns {void}
      */
     scrollIntoView(scrollOptions) {
       scrollLog.push({ element: this, options: scrollOptions });
+    }
+
+    /**
+     * @param {{top?: number, behavior?: string}} [scrollOptions]
+     * @returns {void}
+     */
+    scrollTo(scrollOptions = {}) {
+      const topValue = typeof scrollOptions?.top === FakeDomConstants.NumberType
+        ? scrollOptions.top
+        : FakeDomConstants.Zero;
+      const behaviorValue = typeof scrollOptions?.behavior === FakeDomConstants.StringType
+        ? scrollOptions.behavior
+        : FakeDomConstants.ScrollBehaviorAuto;
+      this.scrollLog.push({ top: topValue, behavior: behaviorValue });
+      if (behaviorValue !== FakeDomConstants.ScrollBehaviorSmooth) {
+        this.scrollTop = topValue;
+      }
     }
 
     /**
@@ -964,6 +996,7 @@ function createFakeDomEnvironment() {
       ['span', 'approval-banner-text'],
       ['button', 'approval-banner-review'],
       ['section', 'chat-view'],
+      ['button', 'chat-scroll-bottom-btn'],
       ['section', 'composer-bar'],
       ['div', 'drawer-backdrop'],
       ['aside', 'inspector-drawer'],
@@ -1803,6 +1836,10 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
       '.builder-summary-jump-btn',
       '.builder-mode-bar',
       '.scene-ribbon',
+      '.chat-stage',
+      '.chat-stream',
+      '.chat-scroll-bottom-btn',
+      '.chat-scroll-bottom-btn.is-has-new',
       '.scene-divider',
       '.scene-change-pill',
       '.beat-card-player',
@@ -1851,6 +1888,10 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
     assert.notEqual(composerSuggestionsCss, undefined);
     assert.ok(composerBarCss.body.includes('position: relative'));
     assert.ok(composerSuggestionsCss.body.includes('position: absolute'));
+    assert.ok(stylesCss.includes('min(78%, 68ch)'));
+    assert.ok(stylesCss.includes('min(85%, 72ch)'));
+    assert.ok(stylesCss.includes('min(100%, 72ch)'));
+    assert.equal(stylesCss.includes('.workspace-grid.is-sidebar-collapsed .story-pane'), false);
   });
 });
 
@@ -52105,5 +52146,622 @@ describe(ResetToTurnOneUiSuite.SuiteName, () => {
     gate.resolve(jsonAnswer(suite.Result.Nothing));
     await pendingReset;
     await waitForResetReload(harness);
+  });
+});
+
+const ChatLayoutScrollSuite = Object.freeze({
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Selector: Object.freeze({
+    ChatView: '#chat-view',
+    ScrollBottomBtn: '#chat-scroll-bottom-btn',
+    InspectorToggleBtn: '#inspector-toggle-btn',
+    ChatStream: '.chat-stream',
+    EmptyState: '.empty-state',
+    SceneCard: '.scene-image-card',
+    TurnCard: '.turn-card',
+    InlineEditor: '.inline-editor',
+  }),
+  ClassName: Object.freeze({
+    ChatStream: 'chat-stream',
+    IsHidden: 'is-hidden',
+    IsHasNew: 'is-has-new',
+    VisibleInitial: 'btn btn-secondary btn-compact chat-scroll-bottom-btn',
+  }),
+  Attr: Object.freeze({
+    AriaLabel: 'aria-label',
+  }),
+  Event: Object.freeze({
+    Scroll: 'scroll',
+    ScrollEnd: 'scrollend',
+    Click: 'click',
+  }),
+  Label: Object.freeze({
+    JumpToBottom: 'Jump to bottom',
+    NewReply: 'New reply',
+    NewReplyAria: 'Jump to bottom — new reply',
+    Edit: 'Edit',
+    Cancel: 'Cancel',
+  }),
+  Scroll: Object.freeze({
+    BehaviorSmooth: 'smooth',
+    ReducedMotionQuery: '(prefers-reduced-motion: reduce)',
+    ViewportHeight: 400,
+    ContentHeight: 1600,
+    ExpandedContentHeight: 2000,
+    CollapsedContentHeight: 1200,
+    NonOverflowHeight: 320,
+    NearBottomTop: 1120,
+    ScrolledUpTop: 500,
+    MidSmoothTop: 800,
+    UpwardCancelTop: 720,
+    ArrivedTop: 1160,
+  }),
+  Fixture: Object.freeze({
+    CampaignTypeSolo: 'solo',
+    UserRole: 'user',
+    AssistantRole: 'assistant',
+    PlayerSpeaker: 'player',
+    NarratorSpeaker: 'narrator',
+    CharacterSpeaker: 'character',
+    PlayerName: 'Player',
+    NarratorName: 'Narrator',
+    NpcName: 'Lize',
+    NpcSlug: 'lize',
+    NpcId: 'char-lize',
+    TurnOneId: 'turn-scroll-1',
+    TurnTwoId: 'turn-scroll-2',
+    TurnThreeId: 'turn-scroll-3',
+    BeatOneId: 'beat-scroll-1',
+    BeatTwoId: 'beat-scroll-2',
+    BeatThreeId: 'beat-scroll-3',
+    BeatFourId: 'beat-scroll-4',
+    ImageId: 'img-opening-scroll-1',
+    ImageMime: 'image/webp',
+    ImagePrompt: 'Lanterns along the quay.',
+    ImageUrlPrefix: '/api/campaigns/camp-scroll/scene-images/',
+    TurnOneText: 'I step onto the stone pier.',
+    TurnTwoText: 'Fog rolls across the water.',
+    TurnThreeText: 'I call out into the mist.',
+    NpcReplyText: 'Over here by the mooring post.',
+    DeltaChunk: 'A bell rings in the harbor.',
+    RegenChunk: 'A fresh lantern flickers nearby.',
+    SceneLocation: 'Harbor Pier',
+    UnknownOptionValue: 'unexpected',
+    InvalidSmoothValue: 'yes',
+    SymbolLabel: 'extraOption',
+  }),
+});
+
+/**
+ * @param {{withButton?: boolean, windowRef?: object | null, initialButtonClass?: string | null}} [options]
+ * @returns {{chatView: ChatView, container: object, scrollBottomButton: object | null, documentRef: object}}
+ */
+function createChatScrollFixture({ withButton = true, windowRef = null, initialButtonClass = null } = {}) {
+  const { documentRef, createRootShell } = createFakeDomEnvironment();
+  const shell = createRootShell();
+  const container = shell.querySelector(ChatLayoutScrollSuite.Selector.ChatView);
+  const scrollBottomButton = withButton
+    ? shell.querySelector(ChatLayoutScrollSuite.Selector.ScrollBottomBtn)
+    : null;
+  if (scrollBottomButton !== null && initialButtonClass !== null) {
+    scrollBottomButton.className = initialButtonClass;
+  }
+  const chatView = new ChatView({
+    container,
+    documentRef,
+    scrollBottomButton,
+    windowRef,
+    onLoadEarlier: () => {},
+    onRegenerate: () => {},
+    onSaveEdit: async () => {},
+    onRequestDelete: () => {},
+    sceneImageUrlBuilder: (imageId) => `${ChatLayoutScrollSuite.Fixture.ImageUrlPrefix}${imageId}`,
+  });
+  return { chatView, container, scrollBottomButton, documentRef };
+}
+
+/**
+ * @param {object} container
+ * @param {object} scrollBottomButton
+ * @returns {Promise<void>}
+ */
+async function resetUnreadAndScrollUp(container, scrollBottomButton) {
+  const suite = ChatLayoutScrollSuite;
+  container.scrollTop = suite.Scroll.NearBottomTop;
+  await container.dispatchEvent(suite.Event.Scroll);
+  assert.equal(scrollBottomButton.classList.contains(suite.ClassName.IsHidden), true);
+  container.scrollTop = suite.Scroll.ScrolledUpTop;
+  await container.dispatchEvent(suite.Event.Scroll);
+  assert.equal(scrollBottomButton.classList.contains(suite.ClassName.IsHidden), false);
+  assert.equal(scrollBottomButton.classList.contains(suite.ClassName.IsHasNew), false);
+}
+
+describe('Play screen centered chat-stream and jump-to-bottom scroll contract', () => {
+  it('mounts all three ChatView.render exits and Ensemble streaming continuation cards inside .chat-stream', () => {
+    const suite = ChatLayoutScrollSuite;
+    const { chatView, container, scrollBottomButton } = createChatScrollFixture({
+      initialButtonClass: suite.ClassName.VisibleInitial,
+    });
+    assert.equal(scrollBottomButton.classList.contains(suite.ClassName.IsHidden), true);
+
+    chatView.setCampaignActive(false);
+    assert.equal(container.children.length, suite.One);
+    assert.equal(container.children[suite.Zero].className, suite.ClassName.ChatStream);
+    assert.notEqual(container.children[suite.Zero].querySelector(suite.Selector.EmptyState), null);
+
+    chatView.setCampaignActive(true);
+    chatView.setTurnsPage({
+      items: [],
+      total: suite.Zero,
+      nextCursor: null,
+      openingSceneImages: [
+        {
+          id: suite.Fixture.ImageId,
+          turnId: null,
+          sceneNumber: suite.One,
+          mimeType: suite.Fixture.ImageMime,
+          prompt: suite.Fixture.ImagePrompt,
+          updatedAt: null,
+        },
+      ],
+    });
+    assert.equal(container.children.length, suite.One);
+    assert.equal(container.children[suite.Zero].className, suite.ClassName.ChatStream);
+    assert.notEqual(container.children[suite.Zero].querySelector(suite.Selector.EmptyState), null);
+    assert.equal(container.children[suite.Zero].querySelectorAll(suite.Selector.SceneCard).length, suite.One);
+
+    chatView.setTurnsPage({
+      items: [
+        {
+          id: suite.Fixture.TurnOneId,
+          seq: suite.One,
+          role: suite.Fixture.UserRole,
+          sceneNumber: suite.One,
+          beats: [
+            {
+              id: suite.Fixture.BeatOneId,
+              speakerType: suite.Fixture.PlayerSpeaker,
+              speakerName: suite.Fixture.PlayerName,
+              text: suite.Fixture.TurnOneText,
+            },
+          ],
+        },
+      ],
+      total: suite.One,
+      nextCursor: null,
+    });
+    chatView.startStreaming({ userText: suite.Fixture.TurnThreeText });
+    chatView.appendStreamDelta({
+      beatIndex: suite.Zero,
+      speakerType: suite.Fixture.NarratorSpeaker,
+      slug: suite.Fixture.NarratorSpeaker,
+      speakerName: suite.Fixture.NarratorName,
+      delta: suite.Fixture.DeltaChunk,
+    });
+    chatView.appendStreamDelta({
+      beatIndex: suite.One,
+      speakerType: suite.Fixture.CharacterSpeaker,
+      slug: suite.Fixture.NpcSlug,
+      speakerName: suite.Fixture.NpcName,
+      delta: suite.Fixture.NpcReplyText,
+    });
+
+    assert.equal(container.children.length, suite.One);
+    const streamEl = container.querySelector(suite.Selector.ChatStream);
+    assert.notEqual(streamEl, null);
+    assert.equal(streamEl.querySelectorAll(suite.Selector.TurnCard).length, suite.Two + suite.Two);
+    chatView.destroy();
+  });
+
+  it('rejects non-plain objects, symbol keys, unknown keys, and invalid types in ChatView constructor and scrollToBottom', () => {
+    const suite = ChatLayoutScrollSuite;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const container = shell.querySelector(suite.Selector.ChatView);
+    const baseOptions = {
+      container,
+      documentRef,
+      onLoadEarlier: () => {},
+      onRegenerate: () => {},
+      onSaveEdit: async () => {},
+      onRequestDelete: () => {},
+    };
+    const extraSymbol = Symbol(suite.Fixture.SymbolLabel);
+
+    assert.throws(() => new ChatView(null), TypeError);
+    assert.throws(() => new ChatView([]), TypeError);
+    assert.throws(() => new ChatView(new Map()), TypeError);
+    assert.throws(() => new ChatView({ ...baseOptions, extraKey: suite.Fixture.UnknownOptionValue }), TypeError);
+    assert.throws(() => new ChatView({ ...baseOptions, [extraSymbol]: suite.One }), TypeError);
+    assert.throws(() => new ChatView({ ...baseOptions, scrollBottomButton: [] }), TypeError);
+    assert.throws(() => new ChatView({ ...baseOptions, windowRef: [] }), TypeError);
+
+    const chatView = new ChatView(baseOptions);
+    assert.throws(() => chatView.scrollToBottom(null), TypeError);
+    assert.throws(() => chatView.scrollToBottom([]), TypeError);
+    assert.throws(() => chatView.scrollToBottom(new Map()), TypeError);
+    assert.throws(() => chatView.scrollToBottom({ extraKey: true }), TypeError);
+    assert.throws(() => chatView.scrollToBottom({ [extraSymbol]: true }), TypeError);
+    assert.throws(() => chatView.scrollToBottom({ smooth: suite.Fixture.InvalidSmoothValue }), TypeError);
+    chatView.destroy();
+  });
+
+  it('shows Jump to bottom only when scrolled more than 80px above bottom and hides on return or inactive campaign', async () => {
+    const suite = ChatLayoutScrollSuite;
+    const { chatView, container, scrollBottomButton } = createChatScrollFixture();
+
+    chatView.setCampaignActive(true);
+    container.clientHeight = suite.Scroll.ViewportHeight;
+    container.scrollHeight = suite.Scroll.NonOverflowHeight;
+    container.scrollTop = suite.Zero;
+    await container.dispatchEvent(suite.Event.Scroll);
+    assert.equal(scrollBottomButton.classList.contains(suite.ClassName.IsHidden), true);
+
+    container.scrollHeight = suite.Scroll.ContentHeight;
+    container.scrollTop = suite.Scroll.NearBottomTop;
+    await container.dispatchEvent(suite.Event.Scroll);
+    assert.equal(scrollBottomButton.classList.contains(suite.ClassName.IsHidden), true);
+
+    container.scrollTop = suite.Scroll.ScrolledUpTop;
+    await container.dispatchEvent(suite.Event.Scroll);
+    assert.equal(scrollBottomButton.classList.contains(suite.ClassName.IsHidden), false);
+    assert.equal(scrollBottomButton.classList.contains(suite.ClassName.IsHasNew), false);
+    assert.equal(scrollBottomButton.textContent, suite.Label.JumpToBottom);
+    assert.equal(scrollBottomButton.getAttribute(suite.Attr.AriaLabel), suite.Label.JumpToBottom);
+
+    container.scrollTop = suite.Scroll.NearBottomTop;
+    await container.dispatchEvent(suite.Event.Scroll);
+    assert.equal(scrollBottomButton.classList.contains(suite.ClassName.IsHidden), true);
+
+    container.scrollTop = suite.Scroll.ScrolledUpTop;
+    await container.dispatchEvent(suite.Event.Scroll);
+    assert.equal(scrollBottomButton.classList.contains(suite.ClassName.IsHidden), false);
+
+    chatView.setCampaignActive(false);
+    assert.equal(scrollBottomButton.classList.contains(suite.ClassName.IsHidden), true);
+    chatView.destroy();
+  });
+
+  it('never force-scrolls during streaming or regeneration and independently marks New reply on each mutation', async () => {
+    const suite = ChatLayoutScrollSuite;
+    const { chatView, container, scrollBottomButton } = createChatScrollFixture();
+
+    chatView.setCampaignActive(true);
+    container.clientHeight = suite.Scroll.ViewportHeight;
+    container.scrollHeight = suite.Scroll.ContentHeight;
+
+    const turnOne = {
+      id: suite.Fixture.TurnOneId,
+      seq: suite.One,
+      role: suite.Fixture.UserRole,
+      sceneNumber: suite.One,
+      beats: [
+        {
+          id: suite.Fixture.BeatOneId,
+          speakerType: suite.Fixture.PlayerSpeaker,
+          speakerName: suite.Fixture.PlayerName,
+          text: suite.Fixture.TurnOneText,
+        },
+      ],
+    };
+    const turnTwo = {
+      id: suite.Fixture.TurnTwoId,
+      seq: suite.Two,
+      role: suite.Fixture.AssistantRole,
+      sceneNumber: suite.One,
+      beats: [
+        {
+          id: suite.Fixture.BeatTwoId,
+          speakerType: suite.Fixture.NarratorSpeaker,
+          speakerName: suite.Fixture.NarratorName,
+          text: suite.Fixture.TurnTwoText,
+        },
+        {
+          id: suite.Fixture.BeatThreeId,
+          speakerType: suite.Fixture.CharacterSpeaker,
+          characterId: suite.Fixture.NpcId,
+          speakerName: suite.Fixture.NpcName,
+          text: suite.Fixture.NpcReplyText,
+        },
+      ],
+    };
+
+    chatView.setTurnsPage({ items: [turnOne, turnTwo], total: suite.Two, nextCursor: null });
+    assert.equal(container.scrollTop, suite.Scroll.ContentHeight);
+
+    container.scrollTop = suite.Scroll.ScrolledUpTop;
+    chatView.startStreaming({ userText: suite.Fixture.TurnThreeText, regenerating: false });
+    assert.equal(container.scrollTop, suite.Scroll.ContentHeight);
+
+    await resetUnreadAndScrollUp(container, scrollBottomButton);
+    chatView.appendStreamDelta({
+      beatIndex: suite.Zero,
+      speakerType: suite.Fixture.NarratorSpeaker,
+      slug: suite.Fixture.NarratorSpeaker,
+      speakerName: suite.Fixture.NarratorName,
+      delta: suite.Fixture.DeltaChunk,
+    });
+    assert.equal(container.scrollTop, suite.Scroll.ScrolledUpTop);
+    assert.equal(scrollBottomButton.classList.contains(suite.ClassName.IsHidden), false);
+    assert.equal(scrollBottomButton.classList.contains(suite.ClassName.IsHasNew), true);
+    assert.equal(scrollBottomButton.textContent, suite.Label.NewReply);
+    assert.equal(scrollBottomButton.getAttribute(suite.Attr.AriaLabel), suite.Label.NewReplyAria);
+
+    await resetUnreadAndScrollUp(container, scrollBottomButton);
+    chatView.resetStreamFromBeat(suite.Zero);
+    assert.equal(container.scrollTop, suite.Scroll.ScrolledUpTop);
+    assert.equal(scrollBottomButton.classList.contains(suite.ClassName.IsHasNew), true);
+
+    await resetUnreadAndScrollUp(container, scrollBottomButton);
+    chatView.commitStream({
+      userTurn: {
+        id: suite.Fixture.TurnThreeId,
+        seq: suite.Three,
+        role: suite.Fixture.UserRole,
+        sceneNumber: suite.One,
+        beats: [
+          {
+            id: suite.Fixture.BeatFourId,
+            speakerType: suite.Fixture.PlayerSpeaker,
+            speakerName: suite.Fixture.PlayerName,
+            text: suite.Fixture.TurnThreeText,
+          },
+        ],
+      },
+      assistantTurn: turnTwo,
+    });
+    assert.equal(container.scrollTop, suite.Scroll.ScrolledUpTop);
+    assert.equal(scrollBottomButton.classList.contains(suite.ClassName.IsHasNew), true);
+
+    await resetUnreadAndScrollUp(container, scrollBottomButton);
+    chatView.startStreaming({ regenerating: true });
+    assert.equal(container.scrollTop, suite.Scroll.ScrolledUpTop);
+    assert.equal(scrollBottomButton.classList.contains(suite.ClassName.IsHasNew), true);
+    chatView.clearStreaming();
+
+    await resetUnreadAndScrollUp(container, scrollBottomButton);
+    chatView.startBeatRegenerating(suite.Fixture.TurnTwoId, suite.Fixture.BeatThreeId, {
+      speakerName: suite.Fixture.NpcName,
+    });
+    assert.equal(container.scrollTop, suite.Scroll.ScrolledUpTop);
+    assert.equal(scrollBottomButton.classList.contains(suite.ClassName.IsHasNew), true);
+
+    await resetUnreadAndScrollUp(container, scrollBottomButton);
+    chatView.appendBeatRegeneratingDelta({
+      beatIndex: suite.Zero,
+      speakerType: suite.Fixture.CharacterSpeaker,
+      speakerName: suite.Fixture.NpcName,
+      delta: suite.Fixture.RegenChunk,
+    });
+    assert.equal(container.scrollTop, suite.Scroll.ScrolledUpTop);
+    assert.equal(scrollBottomButton.classList.contains(suite.ClassName.IsHasNew), true);
+    chatView.destroy();
+  });
+
+  it('prevents smooth-scroll wedging at bottom, on commitStream, on scrollend, on arrival, and obeys prefers-reduced-motion', async () => {
+    const suite = ChatLayoutScrollSuite;
+    let reducedMotion = false;
+    const windowRef = {
+      /**
+       * @param {string} query
+       * @returns {{matches: boolean}}
+       */
+      matchMedia(query) {
+        return { matches: query === suite.Scroll.ReducedMotionQuery && reducedMotion };
+      },
+    };
+    const { chatView, container, scrollBottomButton } = createChatScrollFixture({ windowRef });
+
+    chatView.setCampaignActive(true);
+    container.clientHeight = suite.Scroll.ViewportHeight;
+    container.scrollHeight = suite.Scroll.ContentHeight;
+    container.scrollTop = suite.Scroll.ContentHeight;
+
+    chatView.scrollToBottom({ smooth: true });
+    assert.equal(container.scrollLog.length, suite.Zero);
+    chatView.startStreaming({ userText: suite.Fixture.TurnThreeText, regenerating: false });
+    container.scrollTop = suite.Scroll.ScrolledUpTop;
+    container.scrollHeight = suite.Scroll.ExpandedContentHeight;
+    chatView.appendStreamDelta({
+      beatIndex: suite.Zero,
+      speakerType: suite.Fixture.NarratorSpeaker,
+      slug: suite.Fixture.NarratorSpeaker,
+      speakerName: suite.Fixture.NarratorName,
+      delta: suite.Fixture.DeltaChunk,
+    });
+    assert.equal(scrollBottomButton.classList.contains(suite.ClassName.IsHidden), false);
+    assert.equal(scrollBottomButton.classList.contains(suite.ClassName.IsHasNew), true);
+
+    await scrollBottomButton.dispatchEvent(suite.Event.Click);
+    assert.equal(scrollBottomButton.classList.contains(suite.ClassName.IsHidden), true);
+    assert.equal(container.scrollLog.length, suite.One);
+    assert.equal(container.scrollLog[suite.Zero].behavior, suite.Scroll.BehaviorSmooth);
+    assert.equal(container.scrollLog[suite.Zero].top, suite.Scroll.ExpandedContentHeight);
+
+    container.scrollTop = suite.Scroll.MidSmoothTop;
+    await container.dispatchEvent(suite.Event.Scroll);
+    assert.equal(scrollBottomButton.classList.contains(suite.ClassName.IsHidden), true);
+
+    container.scrollTop = suite.Scroll.UpwardCancelTop;
+    await container.dispatchEvent(suite.Event.Scroll);
+    assert.equal(scrollBottomButton.classList.contains(suite.ClassName.IsHidden), false);
+
+    await scrollBottomButton.dispatchEvent(suite.Event.Click);
+    assert.equal(scrollBottomButton.classList.contains(suite.ClassName.IsHidden), true);
+    container.scrollTop = suite.Scroll.MidSmoothTop;
+    await container.dispatchEvent(suite.Event.ScrollEnd);
+    assert.equal(scrollBottomButton.classList.contains(suite.ClassName.IsHidden), false);
+
+    await scrollBottomButton.dispatchEvent(suite.Event.Click);
+    assert.equal(scrollBottomButton.classList.contains(suite.ClassName.IsHidden), true);
+    chatView.commitStream({
+      userTurn: null,
+      assistantTurn: {
+        id: suite.Fixture.TurnTwoId,
+        seq: suite.Two,
+        role: suite.Fixture.AssistantRole,
+        sceneNumber: suite.One,
+        beats: [
+          {
+            id: suite.Fixture.BeatTwoId,
+            speakerType: suite.Fixture.NarratorSpeaker,
+            speakerName: suite.Fixture.NarratorName,
+            text: suite.Fixture.TurnTwoText,
+          },
+        ],
+      },
+    });
+    assert.equal(scrollBottomButton.classList.contains(suite.ClassName.IsHidden), false);
+    assert.equal(scrollBottomButton.classList.contains(suite.ClassName.IsHasNew), true);
+
+    container.scrollHeight = suite.Scroll.ContentHeight;
+    await scrollBottomButton.dispatchEvent(suite.Event.Click);
+    container.scrollTop = suite.Scroll.ArrivedTop;
+    await container.dispatchEvent(suite.Event.Scroll);
+    assert.equal(scrollBottomButton.classList.contains(suite.ClassName.IsHidden), true);
+
+    chatView.startStreaming({ regenerating: true });
+    container.scrollHeight = suite.Scroll.ExpandedContentHeight;
+    chatView.appendStreamDelta({
+      beatIndex: suite.Zero,
+      speakerType: suite.Fixture.NarratorSpeaker,
+      slug: suite.Fixture.NarratorSpeaker,
+      speakerName: suite.Fixture.NarratorName,
+      delta: suite.Fixture.DeltaChunk,
+    });
+    assert.equal(scrollBottomButton.classList.contains(suite.ClassName.IsHidden), false);
+    assert.equal(scrollBottomButton.classList.contains(suite.ClassName.IsHasNew), true);
+
+    reducedMotion = true;
+    container.scrollTop = suite.Scroll.ScrolledUpTop;
+    await container.dispatchEvent(suite.Event.Scroll);
+    assert.equal(scrollBottomButton.classList.contains(suite.ClassName.IsHidden), false);
+
+    const logCountBeforeReduced = container.scrollLog.length;
+    await scrollBottomButton.dispatchEvent(suite.Event.Click);
+    assert.equal(container.scrollLog.length, logCountBeforeReduced);
+    assert.equal(container.scrollTop, suite.Scroll.ExpandedContentHeight);
+    assert.equal(scrollBottomButton.classList.contains(suite.ClassName.IsHidden), true);
+    chatView.destroy();
+  });
+
+  it('supports Solo mode .chat-stream non-hijacking streaming and preserves scroll on setSceneContext, setCharacters, and Edit/Cancel', async () => {
+    const suite = ChatLayoutScrollSuite;
+    const { chatView, container, scrollBottomButton } = createChatScrollFixture();
+
+    chatView.setCampaignActive(true);
+    chatView.setCampaignType(suite.Fixture.CampaignTypeSolo);
+    container.clientHeight = suite.Scroll.ViewportHeight;
+    container.scrollHeight = suite.Scroll.ContentHeight;
+
+    const soloTurn = {
+      id: suite.Fixture.TurnTwoId,
+      seq: suite.Two,
+      role: suite.Fixture.AssistantRole,
+      sceneNumber: suite.One,
+      beats: [
+        {
+          id: suite.Fixture.BeatTwoId,
+          speakerType: suite.Fixture.NarratorSpeaker,
+          speakerName: suite.Fixture.NarratorName,
+          text: suite.Fixture.TurnTwoText,
+        },
+      ],
+    };
+    chatView.setTurnsPage({ items: [soloTurn], total: suite.One, nextCursor: null });
+    assert.equal(container.children.length, suite.One);
+    assert.equal(container.children[suite.Zero].className, suite.ClassName.ChatStream);
+
+    chatView.startStreaming({ userText: suite.Fixture.TurnThreeText, regenerating: false });
+    assert.equal(container.scrollTop, suite.Scroll.ContentHeight);
+
+    await resetUnreadAndScrollUp(container, scrollBottomButton);
+    chatView.appendStreamDelta({
+      beatIndex: suite.Zero,
+      speakerType: suite.Fixture.NarratorSpeaker,
+      slug: suite.Fixture.NarratorSpeaker,
+      speakerName: suite.Fixture.NarratorName,
+      delta: suite.Fixture.DeltaChunk,
+    });
+    assert.equal(container.scrollTop, suite.Scroll.ScrolledUpTop);
+    assert.equal(scrollBottomButton.classList.contains(suite.ClassName.IsHasNew), true);
+
+    await resetUnreadAndScrollUp(container, scrollBottomButton);
+    chatView.commitStream({ userTurn: null, assistantTurn: soloTurn });
+    assert.equal(container.scrollTop, suite.Scroll.ScrolledUpTop);
+    assert.equal(scrollBottomButton.classList.contains(suite.ClassName.IsHasNew), true);
+
+    container.scrollTop = suite.Scroll.ScrolledUpTop;
+    chatView.setSceneContext({ sceneState: { location: suite.Fixture.SceneLocation } });
+    assert.equal(container.scrollTop, suite.Scroll.ScrolledUpTop);
+
+    chatView.setCharacters([{ id: suite.Fixture.NpcId, slug: suite.Fixture.NpcSlug, name: suite.Fixture.NpcName }]);
+    assert.equal(container.scrollTop, suite.Scroll.ScrolledUpTop);
+
+    await findButton(container, suite.Label.Edit).dispatchEvent(suite.Event.Click);
+    assert.notEqual(container.querySelector(suite.Selector.InlineEditor), null);
+    assert.equal(container.scrollTop, suite.Scroll.ScrolledUpTop);
+
+    container.scrollHeight = suite.Scroll.NonOverflowHeight;
+    await findButton(container, suite.Label.Cancel).dispatchEvent(suite.Event.Click);
+    assert.equal(container.querySelector(suite.Selector.InlineEditor), null);
+    assert.equal(scrollBottomButton.classList.contains(suite.ClassName.IsHidden), true);
+    chatView.destroy();
+  });
+
+  it('wires #chat-scroll-bottom-btn in WorldsApp and syncs scroll indicator on desktop Inspector collapse/expand', async () => {
+    const suite = ChatLayoutScrollSuite;
+    const { windowRef } = createDesktopWindowMock();
+    const harness = createBrowserHarness({ windowRef });
+
+    await harness.app.init();
+    const chatContainer = harness.shell.querySelector(suite.Selector.ChatView);
+    const scrollBottomButton = harness.shell.querySelector(suite.Selector.ScrollBottomBtn);
+    const inspectorToggleBtn = harness.shell.querySelector(suite.Selector.InspectorToggleBtn);
+
+    chatContainer.clientHeight = suite.Scroll.ViewportHeight;
+    chatContainer.scrollHeight = suite.Scroll.ContentHeight;
+    chatContainer.scrollTop = suite.Scroll.ScrolledUpTop;
+    await chatContainer.dispatchEvent(suite.Event.Scroll);
+    assert.equal(scrollBottomButton.classList.contains(suite.ClassName.IsHidden), false);
+
+    chatContainer.scrollHeight = suite.Scroll.CollapsedContentHeight;
+    chatContainer.scrollTop = suite.Scroll.NearBottomTop;
+    await inspectorToggleBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(scrollBottomButton.classList.contains(suite.ClassName.IsHidden), true);
+
+    chatContainer.scrollHeight = suite.Scroll.ContentHeight;
+    chatContainer.scrollTop = suite.Scroll.ScrolledUpTop;
+    await inspectorToggleBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(scrollBottomButton.classList.contains(suite.ClassName.IsHidden), false);
+
+    harness.app.destroy();
+  });
+
+  it('removes scroll, scrollend, and click listeners on destroy and reports lightbox state via isLightboxOpen', () => {
+    const suite = ChatLayoutScrollSuite;
+    const { chatView, container, scrollBottomButton } = createChatScrollFixture();
+
+    assert.equal(container.getListenerCount(suite.Event.Scroll), suite.One);
+    assert.equal(container.getListenerCount(suite.Event.ScrollEnd), suite.One);
+    assert.equal(scrollBottomButton.getListenerCount(suite.Event.Click), suite.One);
+    assert.equal(chatView.isLightboxOpen(), false);
+
+    chatView.openSceneImageLightbox({
+      id: suite.Fixture.ImageId,
+      sceneNumber: suite.One,
+      prompt: suite.Fixture.ImagePrompt,
+      updatedAt: null,
+    });
+    assert.equal(chatView.isLightboxOpen(), true);
+
+    chatView.destroy();
+    assert.equal(chatView.isLightboxOpen(), false);
+    assert.equal(container.getListenerCount(suite.Event.Scroll), suite.Zero);
+    assert.equal(container.getListenerCount(suite.Event.ScrollEnd), suite.Zero);
+    assert.equal(scrollBottomButton.getListenerCount(suite.Event.Click), suite.Zero);
   });
 });

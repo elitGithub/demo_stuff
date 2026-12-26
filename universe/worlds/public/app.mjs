@@ -373,6 +373,7 @@ export class WorldsApp {
     BusyDeleting: 'Deleting...',
     NoCampaignError: 'No active campaign selected.',
   });
+  static #ChatScrollBottomSelector = '#chat-scroll-bottom-btn';
 
   #api;
   #rootElement;
@@ -550,6 +551,7 @@ export class WorldsApp {
 
     const sceneRibbonContainer = this.#rootElement.querySelector('#scene-ribbon');
     const chatContainer = this.#rootElement.querySelector('#chat-view');
+    const chatScrollBottomBtn = this.#rootElement.querySelector(WorldsApp.#ChatScrollBottomSelector);
     const composerContainer = this.#rootElement.querySelector('#composer-bar');
     const drawerElement = this.#rootElement.querySelector('#inspector-drawer');
     const backdropElement = this.#rootElement.querySelector('#drawer-backdrop');
@@ -1099,6 +1101,8 @@ export class WorldsApp {
     this.#chatView = new ChatView({
       container: chatContainer,
       documentRef: this.#documentRef,
+      scrollBottomButton: chatScrollBottomBtn,
+      windowRef: this.#windowRef,
       avatarUrlBuilder,
       sceneImageUrlBuilder,
       onOpenCharacterSheet: (characterId, triggerElement = null) => {
@@ -2861,6 +2865,7 @@ export class WorldsApp {
     ) {
       this.#resizeListener = () => {
         this.#syncInspectorLayout();
+        this.#chatView.syncScrollIndicator();
       };
       this.#windowRef.addEventListener(WorldsApp.#Sidebar.ResizeEvent, this.#resizeListener);
     }
@@ -4489,6 +4494,7 @@ export class WorldsApp {
         isDrawerOpen ? WorldsApp.#Sidebar.TrueValue : WorldsApp.#Sidebar.FalseValue,
       );
     }
+    this.#chatView?.syncScrollIndicator();
   }
 
   /**

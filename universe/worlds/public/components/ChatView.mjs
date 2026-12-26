@@ -237,10 +237,63 @@ export class ChatView {
   static #RegeneratingHeaderText = 'Regenerating reply...';
   static #UserRole = 'user';
   static #AssistantRole = 'assistant';
+  static #ScrollUi = Object.freeze({
+    StreamClass: 'chat-stream',
+    ButtonClass: 'btn btn-secondary btn-compact chat-scroll-bottom-btn',
+    ButtonHiddenClass: 'btn btn-secondary btn-compact chat-scroll-bottom-btn is-hidden',
+    ButtonHasNewClass: 'btn btn-secondary btn-compact chat-scroll-bottom-btn is-has-new',
+    JumpLabel: 'Jump to bottom',
+    NewReplyLabel: 'New reply',
+    NewReplyAriaLabel: 'Jump to bottom — new reply',
+    ThresholdPx: 80,
+    SmoothScrollSettleMs: 1000,
+    ReducedMotionQuery: '(prefers-reduced-motion: reduce)',
+    ScrollEvent: 'scroll',
+    ScrollEndEvent: 'scrollend',
+  });
+  static #OptionValidation = Object.freeze({
+    AllowedKeys: Object.freeze(new Set([
+      'container',
+      'documentRef',
+      'onLoadEarlier',
+      'onRegenerate',
+      'onRegenerateBeat',
+      'onSaveEdit',
+      'onRequestDelete',
+      'avatarUrlBuilder',
+      'onOpenCharacterSheet',
+      'sceneImageUrlBuilder',
+      'onRegenerateSceneImage',
+      'onDeleteSceneImage',
+      'highlightDurationMs',
+      'scrollBottomButton',
+      'windowRef',
+    ])),
+    ScrollAllowedKeys: Object.freeze(new Set(['smooth'])),
+    PlainObjectError: 'ChatView options must be a plain object.',
+    UnknownOptionPrefix: 'Unknown ChatView option: ',
+    ScrollPlainObjectError: 'scrollToBottom options must be a plain object.',
+    UnknownScrollOptionPrefix: 'Unknown scrollToBottom option: ',
+    SmoothBooleanError: 'scrollToBottom smooth option must be a boolean.',
+    ScrollButtonTypeError: 'scrollBottomButton must be an element object or null.',
+    WindowRefTypeError: 'windowRef must be an object or null.',
+    BooleanType: 'boolean',
+    SymbolType: 'symbol',
+  });
   static #ValidTokens = new Set(['sage', 'rose', 'amber', 'slate', 'plum', 'teal', 'indigo', 'coral']);
 
   #container;
   #documentRef;
+  #scrollBottomButton = null;
+  #windowRef = null;
+  #streamElement = null;
+  #hasUnreadBelow = false;
+  #smoothScrollTargetTop = null;
+  #lastSmoothScrollTop = ChatView.#Zero;
+  #smoothScrollSettleTimer = null;
+  #containerScrollHandler = null;
+  #containerScrollEndHandler = null;
+  #scrollBottomClickHandler = null;
   #onLoadEarlier;
   #onRegenerate;
   #onRegenerateBeat;
@@ -293,13 +346,16 @@ export class ChatView {
   #highlightedElement = null;
 
   /**
-   * @param {{container: HTMLElement, documentRef?: Document | null, onLoadEarlier: () => Promise<void> | void, onRegenerate: () => Promise<void> | void, onRegenerateBeat?: ((beatId: string) => Promise<void> | void) | null, onSaveEdit: (turnId: string, payload: {text: string, beatId: string | null}) => Promise<void>, onRequestDelete: () => void, avatarUrlBuilder?: ((characterId: string, updatedAt: string | null) => string) | null, onOpenCharacterSheet?: ((characterId: string, triggerElement: HTMLElement) => void) | null, sceneImageUrlBuilder?: ((imageId: string, updatedAt: string | null) => string) | null, onRegenerateSceneImage?: ((sceneImage: object, triggerElement: HTMLElement) => void) | null, onDeleteSceneImage?: ((sceneImage: object) => void) | null, highlightDurationMs?: number}} [options]
+   * @param {{container: HTMLElement, documentRef?: Document | null, onLoadEarlier: () => Promise<void> | void, onRegenerate: () => Promise<void> | void, onRegenerateBeat?: ((beatId: string) => Promise<void> | void) | null, onSaveEdit: (turnId: string, payload: {text: string, beatId: string | null}) => Promise<void>, onRequestDelete: () => void, avatarUrlBuilder?: ((characterId: string, updatedAt: string | null) => string) | null, onOpenCharacterSheet?: ((characterId: string, triggerElement: HTMLElement) => void) | null, sceneImageUrlBuilder?: ((imageId: string, updatedAt: string | null) => string) | null, onRegenerateSceneImage?: ((sceneImage: object, triggerElement: HTMLElement) => void) | null, onDeleteSceneImage?: ((sceneImage: object) => void) | null, highlightDurationMs?: number, scrollBottomButton?: HTMLElement | null, windowRef?: Window | null}} [options]
    * @throws {TypeError | RangeError}
    */
   constructor(options = {}) {
-    if (options === null || typeof options !== 'object' || Array.isArray(options)) {
-      throw new TypeError('ChatView options must be a plain object.');
-    }
+    ChatView.#validatePlainOptions(
+      options,
+      ChatView.#OptionValidation.AllowedKeys,
+      ChatView.#OptionValidation.PlainObjectError,
+      ChatView.#OptionValidation.UnknownOptionPrefix,
+    );
     const {
       container,
       documentRef = null,
@@ -314,25 +370,39 @@ export class ChatView {
       onRegenerateSceneImage = null,
       onDeleteSceneImage = null,
       highlightDurationMs = ChatView.#HighlightDurationMs,
+      scrollBottomButton = null,
+      windowRef = null,
     } = options;
-    if (container === null || typeof container !== 'object') {
+    if (container === null || typeof container !== ChatView.#SceneImage.ObjectType) {
       throw new TypeError('container element is required.');
     }
     if (
-      typeof onLoadEarlier !== 'function' ||
-      typeof onRegenerate !== 'function' ||
-      typeof onSaveEdit !== 'function' ||
-      typeof onRequestDelete !== 'function'
+      scrollBottomButton !== null &&
+      (typeof scrollBottomButton !== ChatView.#SceneImage.ObjectType || Array.isArray(scrollBottomButton))
+    ) {
+      throw new TypeError(ChatView.#OptionValidation.ScrollButtonTypeError);
+    }
+    if (
+      windowRef !== null &&
+      (typeof windowRef !== ChatView.#SceneImage.ObjectType || Array.isArray(windowRef))
+    ) {
+      throw new TypeError(ChatView.#OptionValidation.WindowRefTypeError);
+    }
+    if (
+      typeof onLoadEarlier !== ChatView.#FunctionType ||
+      typeof onRegenerate !== ChatView.#FunctionType ||
+      typeof onSaveEdit !== ChatView.#FunctionType ||
+      typeof onRequestDelete !== ChatView.#FunctionType
     ) {
       throw new TypeError('ChatView callbacks are required.');
     }
     if (
-      (onRegenerateBeat !== null && typeof onRegenerateBeat !== 'function') ||
-      (avatarUrlBuilder !== null && typeof avatarUrlBuilder !== 'function') ||
-      (onOpenCharacterSheet !== null && typeof onOpenCharacterSheet !== 'function') ||
-      (sceneImageUrlBuilder !== null && typeof sceneImageUrlBuilder !== 'function') ||
-      (onRegenerateSceneImage !== null && typeof onRegenerateSceneImage !== 'function') ||
-      (onDeleteSceneImage !== null && typeof onDeleteSceneImage !== 'function')
+      (onRegenerateBeat !== null && typeof onRegenerateBeat !== ChatView.#FunctionType) ||
+      (avatarUrlBuilder !== null && typeof avatarUrlBuilder !== ChatView.#FunctionType) ||
+      (onOpenCharacterSheet !== null && typeof onOpenCharacterSheet !== ChatView.#FunctionType) ||
+      (sceneImageUrlBuilder !== null && typeof sceneImageUrlBuilder !== ChatView.#FunctionType) ||
+      (onRegenerateSceneImage !== null && typeof onRegenerateSceneImage !== ChatView.#FunctionType) ||
+      (onDeleteSceneImage !== null && typeof onDeleteSceneImage !== ChatView.#FunctionType)
     ) {
       throw new TypeError('ChatView optional callbacks must be functions or null.');
     }
@@ -345,6 +415,8 @@ export class ChatView {
     }
     this.#container = container;
     this.#documentRef = documentRef ?? (typeof document !== 'undefined' ? document : null);
+    this.#scrollBottomButton = scrollBottomButton;
+    this.#windowRef = windowRef;
     this.#onLoadEarlier = onLoadEarlier;
     this.#onRegenerate = onRegenerate;
     this.#onRegenerateBeat = onRegenerateBeat;
@@ -356,6 +428,43 @@ export class ChatView {
     this.#onRegenerateSceneImage = onRegenerateSceneImage;
     this.#onDeleteSceneImage = onDeleteSceneImage;
     this.#highlightDurationMs = highlightDurationMs;
+
+    if (this.#scrollBottomButton !== null) {
+      this.#applyHiddenScrollButtonState();
+      if (typeof this.#container.addEventListener === ChatView.#FunctionType) {
+        this.#containerScrollHandler = () => {
+          if (this.#smoothScrollTargetTop !== null) {
+            const currentTop = Number(this.#container.scrollTop ?? ChatView.#Zero);
+            const clientHeight = Number(this.#container.clientHeight ?? ChatView.#Zero);
+            const reachedBottom = this.#distanceFromBottom() <= ChatView.#ScrollUi.ThresholdPx;
+            const reachedTarget =
+              this.#smoothScrollTargetTop - currentTop - clientHeight <= ChatView.#ScrollUi.ThresholdPx;
+            const scrolledUpward = currentTop < this.#lastSmoothScrollTop;
+            if (!reachedBottom && !reachedTarget && !scrolledUpward) {
+              this.#lastSmoothScrollTop = currentTop;
+              return;
+            }
+            this.#clearSmoothScrollTracking();
+          }
+          this.#syncScrollBottomButton();
+        };
+        this.#container.addEventListener(ChatView.#ScrollUi.ScrollEvent, this.#containerScrollHandler);
+
+        this.#containerScrollEndHandler = () => {
+          if (this.#smoothScrollTargetTop !== null) {
+            this.#clearSmoothScrollTracking();
+            this.#syncScrollBottomButton();
+          }
+        };
+        this.#container.addEventListener(ChatView.#ScrollUi.ScrollEndEvent, this.#containerScrollEndHandler);
+      }
+      if (typeof this.#scrollBottomButton.addEventListener === ChatView.#FunctionType) {
+        this.#scrollBottomClickHandler = () => {
+          this.scrollToBottom({ smooth: true });
+        };
+        this.#scrollBottomButton.addEventListener(ChatView.#Event.Click, this.#scrollBottomClickHandler);
+      }
+    }
   }
 
   /**
@@ -388,6 +497,8 @@ export class ChatView {
    */
   setCampaignActive(hasCampaign) {
     this.#hasCampaign = Boolean(hasCampaign);
+    this.#clearSmoothScrollTracking();
+    this.#hasUnreadBelow = false;
     if (!this.#hasCampaign) {
       this.#campaignType = ChatView.#CampaignType.Ensemble;
       this.#turns = [];
@@ -408,6 +519,7 @@ export class ChatView {
       this.#closeLightbox({ restoreFocus: false });
     }
     this.render();
+    this.#syncScrollBottomButton();
   }
 
   /**
@@ -429,7 +541,7 @@ export class ChatView {
       this.#streamingState === null &&
       this.#regeneratingBeatState === null
     ) {
-      this.render();
+      this.#renderPreservingScroll();
     }
   }
 
@@ -453,7 +565,7 @@ export class ChatView {
         }
       }
     }
-    this.render();
+    this.#renderPreservingScroll();
   }
 
   /**
@@ -474,8 +586,9 @@ export class ChatView {
     this.#expandedThoughts.clear();
     this.#expandedSceneImagePrompts.clear();
     this.#closeLightbox({ restoreFocus: false });
+    this.#clearSmoothScrollTracking();
     this.render();
-    this.#scrollToBottom();
+    this.scrollToBottom({ smooth: false });
   }
 
   /**
@@ -499,12 +612,14 @@ export class ChatView {
       this.#openingSceneImages = [...openingSceneImages];
     }
     this.#loadingEarlier = false;
+    this.#clearSmoothScrollTracking();
     this.render();
 
     const nextHeight = Number(this.#container.scrollHeight ?? ChatView.#Zero);
     if (Number.isFinite(previousHeight) && Number.isFinite(nextHeight) && nextHeight > previousHeight) {
       this.#container.scrollTop = previousTop + (nextHeight - previousHeight);
     }
+    this.#syncScrollBottomButton();
   }
 
   /**
@@ -542,6 +657,7 @@ export class ChatView {
       });
     }
     this.#renderPreservingScroll();
+    this.#syncScrollBottomButton();
   }
 
   /**
@@ -572,6 +688,7 @@ export class ChatView {
       this.#closeLightbox({ restoreFocus: false });
     }
     this.#renderPreservingScroll();
+    this.#syncScrollBottomButton();
   }
 
   /**
@@ -597,6 +714,7 @@ export class ChatView {
       this.#closeLightbox({ restoreFocus: false });
     }
     this.#renderPreservingScroll();
+    this.#syncScrollBottomButton();
   }
 
   /**
@@ -826,8 +944,13 @@ export class ChatView {
       previewBeats: Array.isArray(previewBeats) ? previewBeats : null,
       beats: [],
     };
-    this.render();
-    this.#scrollToBottom();
+    if (this.#streamingState.regenerating) {
+      this.#renderPreservingScroll();
+      this.#syncScrollBottomButton({ markUnreadIfAway: true });
+    } else {
+      this.render();
+      this.scrollToBottom({ smooth: false });
+    }
   }
 
   /**
@@ -884,7 +1007,8 @@ export class ChatView {
             isContinuation: true,
             headerText: null,
           });
-          this.#container.append(continuationCard);
+          const streamTarget = this.#streamElement ?? this.#container;
+          streamTarget.append(continuationCard);
         } else {
           this.render();
         }
@@ -910,7 +1034,7 @@ export class ChatView {
         this.render();
       }
     }
-    this.#scrollToBottom();
+    this.#syncScrollBottomButton({ markUnreadIfAway: true });
   }
 
   /**
@@ -933,8 +1057,8 @@ export class ChatView {
       }
     }
     this.#streamingState.beats = nextBeats;
-    this.render();
-    this.#scrollToBottom();
+    this.#renderPreservingScroll();
+    this.#syncScrollBottomButton({ markUnreadIfAway: true });
   }
 
   /**
@@ -1028,8 +1152,8 @@ export class ChatView {
       this.#turns = [...this.#turns, ...committedTurns];
       this.#totalTurns += turnCount;
     }
-    this.render();
-    this.#scrollToBottom();
+    this.#renderPreservingScroll();
+    this.#syncScrollBottomButton({ markUnreadIfAway: true });
   }
 
   /**
@@ -1044,7 +1168,8 @@ export class ChatView {
     this.#regeneratingBeatContainer = null;
     this.#regeneratingBeatStatusElement = null;
     this.#regeneratingSegmentElements = new Map();
-    this.render();
+    this.#renderPreservingScroll();
+    this.#syncScrollBottomButton();
   }
 
   /**
@@ -1063,6 +1188,7 @@ export class ChatView {
       this.#resetRegeneratingBeatState();
     }
     this.#renderPreservingScroll();
+    this.#syncScrollBottomButton();
   }
 
   /**
@@ -1204,6 +1330,7 @@ export class ChatView {
       replacingBeatIds: replacingSet,
     };
     this.#renderPreservingScroll();
+    this.#syncScrollBottomButton({ markUnreadIfAway: true });
   }
 
   /**
@@ -1224,6 +1351,7 @@ export class ChatView {
         this.#renderPreservingScroll();
       }
     }
+    this.#syncScrollBottomButton({ markUnreadIfAway: true });
   }
 
   /**
@@ -1265,6 +1393,7 @@ export class ChatView {
       } else {
         this.#renderPreservingScroll();
       }
+      this.#syncScrollBottomButton({ markUnreadIfAway: true });
       return;
     }
     existingSegment.text += deltaText;
@@ -1274,6 +1403,7 @@ export class ChatView {
     } else {
       this.#renderPreservingScroll();
     }
+    this.#syncScrollBottomButton({ markUnreadIfAway: true });
   }
 
   /**
@@ -1291,6 +1421,7 @@ export class ChatView {
     } else {
       this.#renderPreservingScroll();
     }
+    this.#syncScrollBottomButton({ markUnreadIfAway: true });
   }
 
   /**
@@ -1299,6 +1430,7 @@ export class ChatView {
   clearBeatRegenerating() {
     this.#resetRegeneratingBeatState();
     this.#renderPreservingScroll();
+    this.#syncScrollBottomButton();
   }
 
   /**
@@ -1309,9 +1441,11 @@ export class ChatView {
     this.#resetRegeneratingBeatState();
     if (updatedTurn !== null && typeof updatedTurn === 'object') {
       this.replaceTurn(updatedTurn);
+      this.#syncScrollBottomButton({ markUnreadIfAway: true });
       return;
     }
     this.#renderPreservingScroll();
+    this.#syncScrollBottomButton({ markUnreadIfAway: true });
   }
 
   /**
@@ -1327,7 +1461,8 @@ export class ChatView {
     }
     this.#totalTurns = Math.max(ChatView.#Zero, this.#totalTurns - removeCount);
     this.#clearEditState();
-    this.render();
+    this.#renderPreservingScroll();
+    this.#syncScrollBottomButton();
   }
 
   /**
@@ -1370,6 +1505,7 @@ export class ChatView {
       return false;
     }
     this.#clearTurnHighlight();
+    this.#clearSmoothScrollTracking();
     if (typeof target.scrollIntoView === ChatView.#FunctionType) {
       target.scrollIntoView({
         behavior: ChatView.#ScrollBehaviorSmooth,
@@ -1384,7 +1520,74 @@ export class ChatView {
     if (typeof this.#highlightTimer?.unref === ChatView.#FunctionType) {
       this.#highlightTimer.unref();
     }
+    this.#syncScrollBottomButton();
     return true;
+  }
+
+  /**
+   * @returns {boolean}
+   */
+  isLightboxOpen() {
+    return this.#lightboxOverlay !== null;
+  }
+
+  /**
+   * @returns {void}
+   */
+  syncScrollIndicator() {
+    this.#syncScrollBottomButton();
+  }
+
+  /**
+   * @param {{smooth?: boolean}} [options]
+   * @returns {void}
+   * @throws {TypeError}
+   */
+  scrollToBottom(options = {}) {
+    ChatView.#validatePlainOptions(
+      options,
+      ChatView.#OptionValidation.ScrollAllowedKeys,
+      ChatView.#OptionValidation.ScrollPlainObjectError,
+      ChatView.#OptionValidation.UnknownScrollOptionPrefix,
+    );
+    const { smooth = false } = options;
+    if (typeof smooth !== ChatView.#OptionValidation.BooleanType) {
+      throw new TypeError(ChatView.#OptionValidation.SmoothBooleanError);
+    }
+    this.#hasUnreadBelow = false;
+    const targetTop = Number(this.#container.scrollHeight ?? ChatView.#Zero);
+    const prefersReducedMotion =
+      typeof this.#windowRef?.matchMedia === ChatView.#FunctionType &&
+      this.#windowRef.matchMedia(ChatView.#ScrollUi.ReducedMotionQuery)?.matches === true;
+    const shouldSmoothScroll =
+      smooth &&
+      !prefersReducedMotion &&
+      typeof this.#container.scrollTo === ChatView.#FunctionType;
+    if (shouldSmoothScroll && this.#distanceFromBottom() > ChatView.#Zero) {
+      this.#clearSmoothScrollTracking();
+      this.#smoothScrollTargetTop = targetTop;
+      this.#lastSmoothScrollTop = Number(this.#container.scrollTop ?? ChatView.#Zero);
+      this.#smoothScrollSettleTimer = setTimeout(() => {
+        this.#smoothScrollSettleTimer = null;
+        if (this.#smoothScrollTargetTop !== null) {
+          this.#smoothScrollTargetTop = null;
+          this.#syncScrollBottomButton();
+        }
+      }, ChatView.#ScrollUi.SmoothScrollSettleMs);
+      if (typeof this.#smoothScrollSettleTimer?.unref === ChatView.#FunctionType) {
+        this.#smoothScrollSettleTimer.unref();
+      }
+      this.#container.scrollTo({
+        top: targetTop,
+        behavior: ChatView.#ScrollBehaviorSmooth,
+      });
+    } else {
+      this.#clearSmoothScrollTracking();
+      if (!shouldSmoothScroll && typeof this.#container.scrollHeight === ChatView.#NumberType) {
+        this.#container.scrollTop = this.#container.scrollHeight;
+      }
+    }
+    this.#applyHiddenScrollButtonState();
   }
 
   /**
@@ -1393,17 +1596,42 @@ export class ChatView {
   destroy() {
     this.#clearTurnHighlight();
     this.#closeLightbox({ restoreFocus: false });
+    this.#clearSmoothScrollTracking();
+    if (
+      this.#containerScrollHandler !== null &&
+      typeof this.#container.removeEventListener === ChatView.#FunctionType
+    ) {
+      this.#container.removeEventListener(ChatView.#ScrollUi.ScrollEvent, this.#containerScrollHandler);
+    }
+    this.#containerScrollHandler = null;
+    if (
+      this.#containerScrollEndHandler !== null &&
+      typeof this.#container.removeEventListener === ChatView.#FunctionType
+    ) {
+      this.#container.removeEventListener(ChatView.#ScrollUi.ScrollEndEvent, this.#containerScrollEndHandler);
+    }
+    this.#containerScrollEndHandler = null;
+    if (
+      this.#scrollBottomClickHandler !== null &&
+      this.#scrollBottomButton !== null &&
+      typeof this.#scrollBottomButton.removeEventListener === ChatView.#FunctionType
+    ) {
+      this.#scrollBottomButton.removeEventListener(ChatView.#Event.Click, this.#scrollBottomClickHandler);
+    }
+    this.#scrollBottomClickHandler = null;
   }
 
   /**
    * @returns {void}
    */
   #renderPreservingScroll() {
+    this.#clearSmoothScrollTracking();
     const previousTop = Number(this.#container.scrollTop ?? ChatView.#Zero);
     this.render();
     if (Number.isFinite(previousTop)) {
       this.#container.scrollTop = previousTop;
     }
+    this.#syncScrollBottomButton();
   }
 
   /**
@@ -1659,7 +1887,7 @@ export class ChatView {
       copy.className = 'empty-state-copy';
       copy.textContent = 'Create a new campaign from the top bar to start playing.';
       emptyBox.append(title, copy);
-      this.#container.replaceChildren(emptyBox);
+      this.#renderStreamNodes([emptyBox]);
       return;
     }
 
@@ -1705,7 +1933,7 @@ export class ChatView {
           nodes.push(this.#createSceneImageCard(openingImage));
         }
       }
-      this.#container.replaceChildren(...nodes);
+      this.#renderStreamNodes(nodes);
       return;
     }
 
@@ -1846,7 +2074,7 @@ export class ChatView {
                   this.#editingBeatIndex = beatIndex;
                   this.#editingText = beat.text ?? ChatView.#EmptyText;
                   this.#editError = ChatView.#EmptyText;
-                  this.render();
+                  this.#renderPreservingScroll();
                 },
               });
             }
@@ -1910,7 +2138,7 @@ export class ChatView {
               this.#editingBeatIndex = ChatView.#Zero;
               this.#editingText = firstBeat.text ?? turn.rawText ?? ChatView.#EmptyText;
               this.#editError = ChatView.#EmptyText;
-              this.render();
+              this.#renderPreservingScroll();
             },
           });
         }
@@ -2141,7 +2369,7 @@ export class ChatView {
       }
     }
 
-    this.#container.replaceChildren(...nodes);
+    this.#renderStreamNodes(nodes);
   }
 
   /**
@@ -2377,7 +2605,7 @@ export class ChatView {
         } else {
           this.#expandedThoughts.add(beatId);
         }
-        this.render();
+        this.#renderPreservingScroll();
         const restoredToggle = Array.from(
           this.#container.querySelectorAll(`.${ChatView.#ThoughtsToggleClass}`),
         ).find((candidate) => candidate.id === toggleId);
@@ -2660,7 +2888,7 @@ export class ChatView {
         this.#editingBeatIndex = selectedIndex >= ChatView.#Zero ? selectedIndex : ChatView.#Zero;
         const selectedBeat = beats[this.#editingBeatIndex];
         this.#editingText = selectedBeat?.text ?? ChatView.#EmptyText;
-        this.render();
+        this.#renderPreservingScroll();
       });
       beatGroup.append(beatLabel, beatSelect);
       editorForm.append(beatGroup);
@@ -2685,7 +2913,7 @@ export class ChatView {
           isAlertRole: true,
           onDismiss: () => {
             this.#editError = ChatView.#EmptyText;
-            this.render();
+            this.#renderPreservingScroll();
           },
         }),
       );
@@ -2702,7 +2930,7 @@ export class ChatView {
     cancelEditBtn.addEventListener(ChatView.#Event.Click, () => {
       if (!this.#savingEdit) {
         this.#clearEditState();
-        this.render();
+        this.#renderPreservingScroll();
       }
     });
 
@@ -2726,12 +2954,12 @@ export class ChatView {
       }
       if (this.#editingText.trim().length === ChatView.#Zero) {
         this.#editError = ChatView.#EmptyEditErrorText;
-        this.render();
+        this.#renderPreservingScroll();
         return;
       }
       this.#savingEdit = true;
       this.#editError = ChatView.#EmptyText;
-      this.render();
+      this.#renderPreservingScroll();
       try {
         await this.#onSaveEdit(turn.id, {
           text: this.#editingText,
@@ -2739,13 +2967,13 @@ export class ChatView {
         });
         if (this.#savingEdit) {
           this.#clearEditState();
-          this.render();
+          this.#renderPreservingScroll();
         }
       } catch (saveError) {
         if (this.#savingEdit) {
           this.#editError = ErrorText.of(saveError);
           this.#savingEdit = false;
-          this.render();
+          this.#renderPreservingScroll();
         }
       }
     });
@@ -2935,11 +3163,120 @@ export class ChatView {
   }
 
   /**
+   * @param {unknown} options
+   * @param {Set<string>} allowedKeys
+   * @param {string} plainObjectError
+   * @param {string} unknownPrefix
+   * @returns {void}
+   * @throws {TypeError}
+   */
+  static #validatePlainOptions(options, allowedKeys, plainObjectError, unknownPrefix) {
+    if (options === null || typeof options !== ChatView.#SceneImage.ObjectType || Array.isArray(options)) {
+      throw new TypeError(plainObjectError);
+    }
+    const prototype = Object.getPrototypeOf(options);
+    if (prototype !== Object.prototype && prototype !== null) {
+      throw new TypeError(plainObjectError);
+    }
+    for (const optionKey of Reflect.ownKeys(options)) {
+      if (typeof optionKey === ChatView.#OptionValidation.SymbolType || !allowedKeys.has(optionKey)) {
+        throw new TypeError(`${unknownPrefix}${String(optionKey)}`);
+      }
+    }
+  }
+
+  /**
    * @returns {void}
    */
-  #scrollToBottom() {
-    if (typeof this.#container.scrollHeight === 'number') {
-      this.#container.scrollTop = this.#container.scrollHeight;
+  #clearSmoothScrollTracking() {
+    this.#smoothScrollTargetTop = null;
+    if (this.#smoothScrollSettleTimer !== null) {
+      clearTimeout(this.#smoothScrollSettleTimer);
+      this.#smoothScrollSettleTimer = null;
+    }
+  }
+
+  /**
+   * @param {Array<HTMLElement>} nodes
+   * @returns {void}
+   */
+  #renderStreamNodes(nodes) {
+    const streamEl = this.#documentRef.createElement(ChatView.#Tag.Div);
+    streamEl.className = ChatView.#ScrollUi.StreamClass;
+    streamEl.append(...nodes);
+    this.#streamElement = streamEl;
+    this.#container.replaceChildren(streamEl);
+  }
+
+  /**
+   * @returns {number}
+   */
+  #distanceFromBottom() {
+    const scrollHeight = Number(this.#container.scrollHeight ?? ChatView.#Zero);
+    const scrollTop = Number(this.#container.scrollTop ?? ChatView.#Zero);
+    const clientHeight = Number(this.#container.clientHeight ?? ChatView.#Zero);
+    if (
+      !Number.isFinite(scrollHeight) ||
+      !Number.isFinite(scrollTop) ||
+      !Number.isFinite(clientHeight) ||
+      clientHeight <= ChatView.#Zero ||
+      scrollHeight <= clientHeight
+    ) {
+      return ChatView.#Zero;
+    }
+    return Math.max(ChatView.#Zero, scrollHeight - scrollTop - clientHeight);
+  }
+
+  /**
+   * @returns {void}
+   */
+  #applyHiddenScrollButtonState() {
+    if (this.#scrollBottomButton === null) {
+      return;
+    }
+    this.#scrollBottomButton.className = ChatView.#ScrollUi.ButtonHiddenClass;
+    this.#scrollBottomButton.textContent = ChatView.#ScrollUi.JumpLabel;
+    this.#scrollBottomButton.setAttribute(ChatView.#AriaLabelAttr, ChatView.#ScrollUi.JumpLabel);
+  }
+
+  /**
+   * @param {{markUnreadIfAway?: boolean}} [options]
+   * @returns {void}
+   */
+  #syncScrollBottomButton({ markUnreadIfAway = false } = {}) {
+    if (this.#scrollBottomButton === null) {
+      return;
+    }
+    if (!this.#hasCampaign) {
+      this.#hasUnreadBelow = false;
+      this.#clearSmoothScrollTracking();
+      this.#applyHiddenScrollButtonState();
+      return;
+    }
+    const distance = this.#distanceFromBottom();
+    const away = distance > ChatView.#ScrollUi.ThresholdPx;
+    if (this.#smoothScrollTargetTop !== null) {
+      if (markUnreadIfAway && away) {
+        this.#hasUnreadBelow = true;
+      }
+      return;
+    }
+    if (!away) {
+      this.#hasUnreadBelow = false;
+      this.#applyHiddenScrollButtonState();
+      return;
+    }
+    if (markUnreadIfAway) {
+      this.#hasUnreadBelow = true;
+    }
+    if (this.#hasUnreadBelow) {
+      this.#scrollBottomButton.className = ChatView.#ScrollUi.ButtonHasNewClass;
+      this.#scrollBottomButton.textContent = ChatView.#ScrollUi.NewReplyLabel;
+      this.#scrollBottomButton.setAttribute(ChatView.#AriaLabelAttr, ChatView.#ScrollUi.NewReplyAriaLabel);
+    } else {
+      this.#scrollBottomButton.className = ChatView.#ScrollUi.ButtonClass;
+      this.#scrollBottomButton.textContent = ChatView.#ScrollUi.JumpLabel;
+      this.#scrollBottomButton.setAttribute(ChatView.#AriaLabelAttr, ChatView.#ScrollUi.JumpLabel);
     }
   }
 }

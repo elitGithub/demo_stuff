@@ -4832,3 +4832,182 @@ describe('Builder world default', () => {
     }
   });
 });
+
+const DirectorInitiativeBuilderSuite = Object.freeze({
+  Zero: 0,
+  One: 1,
+  Four: 4,
+  BogusInitiative: 'bogus_initiative',
+  Labels: Object.freeze([
+    'Wait for player',
+    'Balanced',
+    'Pull the plot',
+  ]),
+  HintText: 'How proactively the Director drives NPCs, active opposition, and scene transitions. Lower it as the player character takes the lead.',
+  Selector: Object.freeze({
+    DirectorInitiative: '#builder-scenario-director-initiative',
+    ReplyLength: '#builder-scenario-reply-length',
+    RefusalPolicy: '#builder-scenario-refusal-policy',
+    OptionTag: 'option',
+    Hint: '.field-hint',
+    GridTwoClass: 'form-grid-two',
+  }),
+  Ensemble: Object.freeze({
+    Title: 'Echoes of Eldoria',
+    Premise: 'Border wardens investigate a missing sheep-run and delayed relief patrol.',
+    SecretPremise: 'Dorn stalled the patrol at the magistrate’s behest.',
+    Location: 'The Sheep-Run Past the Old Lime Kiln',
+    Day: '2',
+    FactKey: 'patrol',
+    FactText: 'Dorn’s relief patrol is two hours overdue.',
+    HookOne: 'A shepherd reports fresh boot prints beyond the old lime kiln.',
+    HookTwo: 'A sealed courier pouch was found beneath the watchtower steps.',
+    GlossaryTerm: 'Old Lime Kiln',
+    GlossaryDef: 'Ruined stone kiln marking the boundary of the high pasture.',
+    Cast: Object.freeze([
+      Object.freeze({ name: 'Frost', slug: 'frost' }),
+      Object.freeze({ name: 'Seraphina', slug: 'seraphina' }),
+      Object.freeze({ name: 'Faye', slug: 'faye' }),
+      Object.freeze({ name: 'Artemis', slug: 'artemis' }),
+    ]),
+  }),
+  Solo: Object.freeze({
+    Title: 'Solo Watchtower',
+    Premise: 'A lone ranger tracks signal fires along the frost ridge.',
+    Location: 'North Ridge Watchtower',
+  }),
+});
+
+describe('Director initiative UI (Builder)', () => {
+  it('defaults, normalizes legacy/bogus drafts, renders inside proseGrid with hint, and persists Ensemble and Solo wizard payloads', () => {
+    const suite = DirectorInitiativeBuilderSuite;
+
+    const emptyDraft = BuilderDraftState.createEmptyDraft();
+    assert.equal(emptyDraft.scenario.directorInitiative, BuilderDraftState.DirectorInitiative.Balanced);
+
+    const bogusNormalized = BuilderDraftState.normalizeDraft({
+      scenario: { directorInitiative: suite.BogusInitiative },
+    });
+    assert.equal(bogusNormalized.scenario.directorInitiative, BuilderDraftState.DirectorInitiative.Balanced);
+
+    const pullNormalized = BuilderDraftState.normalizeDraft({
+      scenario: { directorInitiative: BuilderDraftState.DirectorInitiative.PullThePlot },
+    });
+    assert.equal(pullNormalized.scenario.directorInitiative, BuilderDraftState.DirectorInitiative.PullThePlot);
+
+    const waitLegacy = BuilderDraftState.fromLegacyDraft({
+      step: suite.One,
+      scenario: { directorInitiative: BuilderDraftState.DirectorInitiative.WaitForPlayer },
+    });
+    assert.equal(waitLegacy.draft.scenario.directorInitiative, BuilderDraftState.DirectorInitiative.WaitForPlayer);
+
+    const bogusLegacy = BuilderDraftState.fromLegacyDraft({
+      step: suite.One,
+      scenario: { directorInitiative: suite.BogusInitiative },
+    });
+    assert.equal(bogusLegacy.draft.scenario.directorInitiative, BuilderDraftState.DirectorInitiative.Balanced);
+
+    let mutationCount = suite.Zero;
+    const env = createFakeDom();
+    const container = env.documentRef.createElement(WorldDefaultSuite.DivTag);
+    env.documentRef.body.append(container);
+    const draft = BuilderDraftState.createEmptyDraft();
+    const section = new BuilderScenarioSection({
+      documentRef: env.documentRef,
+      api: {},
+      /**
+       * @returns {void}
+       */
+      onDraftMutated: () => {
+        mutationCount += suite.One;
+      },
+      /**
+       * @returns {void}
+       */
+      onRerender: () => {
+        section.render(container, draft);
+      },
+    });
+
+    try {
+      section.render(container, draft);
+      const initiativeSelect = container.querySelector(suite.Selector.DirectorInitiative);
+      const replyLengthSelect = container.querySelector(suite.Selector.ReplyLength);
+      const refusalPolicySelect = container.querySelector(suite.Selector.RefusalPolicy);
+      assert.notEqual(initiativeSelect, null);
+
+      const proseGrid = replyLengthSelect.parentNode.parentNode;
+      assert.equal(proseGrid.className, suite.Selector.GridTwoClass);
+      assert.equal(refusalPolicySelect.parentNode.parentNode, proseGrid);
+      assert.equal(initiativeSelect.parentNode.parentNode, proseGrid);
+      assert.equal(initiativeSelect.value, BuilderDraftState.DirectorInitiative.Balanced);
+      assert.deepEqual(
+        initiativeSelect.querySelectorAll(suite.Selector.OptionTag).map((optionEl) => optionEl.textContent),
+        suite.Labels,
+      );
+      const hintEl = initiativeSelect.parentNode.querySelector(suite.Selector.Hint);
+      assert.notEqual(hintEl, null);
+      assert.equal(hintEl.textContent, suite.HintText);
+
+      chooseOption(initiativeSelect, BuilderDraftState.DirectorInitiative.PullThePlot);
+      assert.equal(draft.scenario.directorInitiative, BuilderDraftState.DirectorInitiative.PullThePlot);
+      assert.equal(mutationCount, suite.One);
+
+      section.render(container, draft, { disabled: true });
+      assert.equal(container.querySelector(suite.Selector.DirectorInitiative).disabled, true);
+    } finally {
+      section.destroy();
+    }
+
+    const store = new SqliteStore(Fixtures.MemoryDbPath);
+    try {
+      draft.scenario.title = suite.Ensemble.Title;
+      draft.scenario.premise = suite.Ensemble.Premise;
+      draft.scenario.secretPremise = suite.Ensemble.SecretPremise;
+      draft.scenario.hooks = [suite.Ensemble.HookOne, suite.Ensemble.HookTwo];
+      draft.cast = suite.Ensemble.Cast.map((memberDef) => ({
+        ...BuilderDraftState.createEmptyCharacter({ isPlayer: false }),
+        name: memberDef.name,
+        slug: memberDef.slug,
+      }));
+      draft.world.glossary = [{
+        term: suite.Ensemble.GlossaryTerm,
+        aliasesText: Fixtures.Empty,
+        definition: suite.Ensemble.GlossaryDef,
+        deepNotes: Fixtures.Empty,
+        secretNotes: Fixtures.Empty,
+        alwaysActive: true,
+      }];
+      draft.opening.location = suite.Ensemble.Location;
+      draft.opening.day = suite.Ensemble.Day;
+      draft.opening.facts = [{ key: suite.Ensemble.FactKey, text: suite.Ensemble.FactText }];
+
+      const ensemblePayload = BuilderDraftState.toWizardPayload(draft);
+      assert.equal(ensemblePayload.directorInitiative, BuilderDraftState.DirectorInitiative.PullThePlot);
+      const ensembleCreated = store.createCampaignFromWizard(ensemblePayload);
+      assert.equal(
+        store.getCampaign(ensembleCreated.campaign.id).directorInitiative,
+        BuilderDraftState.DirectorInitiative.PullThePlot,
+      );
+      assert.equal(ensembleCreated.characters.length, suite.Four);
+
+      const soloDraft = BuilderDraftState.createEmptyDraft({
+        campaignType: BuilderDraftState.CampaignType.Solo,
+      });
+      soloDraft.scenario.title = suite.Solo.Title;
+      soloDraft.scenario.premise = suite.Solo.Premise;
+      soloDraft.scenario.directorInitiative = BuilderDraftState.DirectorInitiative.WaitForPlayer;
+      soloDraft.opening.location = suite.Solo.Location;
+
+      const soloPayload = BuilderDraftState.toWizardPayload(soloDraft);
+      assert.equal(soloPayload.directorInitiative, BuilderDraftState.DirectorInitiative.WaitForPlayer);
+      const soloCreated = store.createCampaignFromWizard(soloPayload);
+      assert.equal(
+        store.getCampaign(soloCreated.campaign.id).directorInitiative,
+        BuilderDraftState.DirectorInitiative.WaitForPlayer,
+      );
+    } finally {
+      store.close();
+    }
+  });
+});

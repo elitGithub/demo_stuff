@@ -53434,3 +53434,233 @@ describe('Mobile chrome collapse, trays, and top-bar menu', () => {
     assert.equal(harness.documentRef.getDocumentListenerCount(suite.Event.Keydown), suite.Zero);
   });
 });
+
+const DirectorInitiativeModalSuite = Object.freeze({
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  DayTwo: 2,
+  SceneNumberThree: 3,
+  PublicOdds: 8,
+  PrivateOdds: 24,
+  ScribeInterval: 10,
+  SoloScribeInterval: 0,
+  Values: Object.freeze({
+    WaitForPlayer: 'wait_for_player',
+    Balanced: 'balanced',
+    PullThePlot: 'pull_the_plot',
+    Bogus: 'bogus_initiative',
+  }),
+  Labels: Object.freeze([
+    'Wait for player',
+    'Balanced',
+    'Pull the plot',
+  ]),
+  HintText: 'How proactively the Director drives NPCs, active opposition, and scene transitions. Lower it as the player character takes the lead.',
+  Selector: Object.freeze({
+    ModalRoot: '#modal-root',
+    Form: 'form',
+    Option: 'option',
+    FieldHint: '.field-hint',
+    CampaignFieldPairClass: 'campaign-field-pair',
+    TitleInput: '#campaign-title-input',
+    StyleInput: '#campaign-style-input',
+    ReplyLengthSelect: '#campaign-reply-length-select',
+    RefusalPolicySelect: '#campaign-refusal-policy-select',
+    ProseSampleInput: '#campaign-prose-sample-input',
+    DirectorInitiativeSelect: '#campaign-modal-director-initiative',
+  }),
+  Event: Object.freeze({
+    Input: 'input',
+    Change: 'change',
+    Submit: 'submit',
+  }),
+  Fixture: Object.freeze({
+    CreateTitle: 'Echoes of Eldoria — Fresh Start',
+    EnsembleId: 'camp-eldoria-di',
+    SoloId: 'camp-solo-di',
+    Title: 'Echoes of Eldoria',
+    SoloTitle: 'Solo Watchtower',
+    Premise: 'Border wardens investigate missing sheep-runs and a stalled relief patrol.',
+    SecretPremise: 'Dorn delayed the relief patrol under orders from the magistrate.',
+    StyleNotes: 'Grounded medieval fantasy with brisk dialogue and tangible stakes.',
+    ReplyLength: 'detailed',
+    ProsePov: 'third_person',
+    ProseTense: 'past',
+    ContentCeiling: 'sensual',
+    RefusalPolicy: 'non_explicit_then_fallback',
+    Location: 'The Sheep-Run Past the Old Lime Kiln',
+    TimeLabel: 'Morning',
+    SceneType: 'private',
+    FactKey: 'weather',
+    FactText: 'Cold mist clings to the ridge.',
+    PlayerId: 'char-frost',
+    Cast: Object.freeze([
+      Object.freeze({ id: 'char-frost', name: 'Frost', slug: 'frost', tier: 'main', archived: false }),
+      Object.freeze({ id: 'char-seraphina', name: 'Seraphina', slug: 'seraphina', tier: 'main', archived: false }),
+      Object.freeze({ id: 'char-faye', name: 'Faye', slug: 'faye', tier: 'main', archived: false }),
+      Object.freeze({ id: 'char-artemis', name: 'Artemis', slug: 'artemis', tier: 'main', archived: false }),
+    ]),
+  }),
+});
+
+describe('Director initiative UI (CampaignModal)', () => {
+  it('defaults, renders inside proseRow with hint, and submits on create, Ensemble edit, bogus fallback, and Solo edit', async () => {
+    const suite = DirectorInitiativeModalSuite;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
+    const savedCalls = [];
+
+    const campaignModal = new CampaignModal({
+      modalRoot,
+      documentRef,
+      /**
+       * @param {Record<string, unknown>} payload
+       * @param {object | null} existingCampaign
+       * @returns {Promise<void>}
+       */
+      onSave: async (payload, existingCampaign) => {
+        savedCalls.push({ payload, existingCampaign });
+      },
+      /**
+       * @returns {void}
+       */
+      onRequestDelete: () => {},
+    });
+
+    /**
+     * @returns {Promise<{groups: Array<object>, sceneStyles: Record<string, string>}>}
+     */
+    const loadProtocol = async () => ({
+      groups: RuleGroups.group(new RuleDefaults().list()),
+      sceneStyles: { ...SceneStyle.Defaults },
+    });
+
+    campaignModal.open({
+      campaign: null,
+      settings: buildBrowserSettings(),
+      characters: [],
+      loadProtocol,
+    });
+
+    const createSelect = modalRoot.querySelector(suite.Selector.DirectorInitiativeSelect);
+    const replyLengthSelect = modalRoot.querySelector(suite.Selector.ReplyLengthSelect);
+    const refusalPolicySelect = modalRoot.querySelector(suite.Selector.RefusalPolicySelect);
+    const styleInput = modalRoot.querySelector(suite.Selector.StyleInput);
+    const proseSampleInput = modalRoot.querySelector(suite.Selector.ProseSampleInput);
+
+    assert.notEqual(createSelect, null);
+    const proseRow = replyLengthSelect.parentNode.parentNode;
+    assert.equal(proseRow.className, suite.Selector.CampaignFieldPairClass);
+    assert.equal(refusalPolicySelect.parentNode.parentNode, proseRow);
+    assert.equal(createSelect.parentNode.parentNode, proseRow);
+
+    const bodyChildren = styleInput.parentNode.parentNode.children;
+    const styleIndex = bodyChildren.indexOf(styleInput.parentNode);
+    assert.equal(bodyChildren.indexOf(proseRow), styleIndex + suite.One);
+    assert.equal(bodyChildren.indexOf(proseSampleInput.parentNode), styleIndex + suite.Two);
+
+    assert.equal(createSelect.value, suite.Values.Balanced);
+    assert.deepEqual(
+      createSelect.querySelectorAll(suite.Selector.Option).map((optionEl) => optionEl.textContent),
+      suite.Labels,
+    );
+    const createHint = createSelect.parentNode.querySelector(suite.Selector.FieldHint);
+    assert.notEqual(createHint, null);
+    assert.equal(createHint.textContent, suite.HintText);
+
+    const titleInput = modalRoot.querySelector(suite.Selector.TitleInput);
+    titleInput.value = suite.Fixture.CreateTitle;
+    await titleInput.dispatchEvent(suite.Event.Input);
+    createSelect.value = suite.Values.PullThePlot;
+    await createSelect.dispatchEvent(suite.Event.Change);
+    await modalRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+
+    assert.equal(savedCalls.length, suite.One);
+    assert.equal(savedCalls[suite.Zero].payload.directorInitiative, suite.Values.PullThePlot);
+
+    const eldoriaCampaign = {
+      id: suite.Fixture.EnsembleId,
+      campaignType: CampaignType.Ensemble,
+      title: suite.Fixture.Title,
+      premise: suite.Fixture.Premise,
+      secretPremise: suite.Fixture.SecretPremise,
+      styleNotes: suite.Fixture.StyleNotes,
+      replyLength: suite.Fixture.ReplyLength,
+      prosePov: suite.Fixture.ProsePov,
+      proseTense: suite.Fixture.ProseTense,
+      contentCeiling: suite.Fixture.ContentCeiling,
+      refusalPolicy: suite.Fixture.RefusalPolicy,
+      directorInitiative: suite.Values.WaitForPlayer,
+      encounterPublicOdds: suite.PublicOdds,
+      encounterPrivateOdds: suite.PrivateOdds,
+      autoAdvanceClock: true,
+      scribeInterval: suite.ScribeInterval,
+      playerCharacterId: suite.Fixture.PlayerId,
+      sceneState: {
+        location: suite.Fixture.Location,
+        day: suite.DayTwo,
+        timeLabel: suite.Fixture.TimeLabel,
+        sceneType: suite.Fixture.SceneType,
+        sceneNumber: suite.SceneNumberThree,
+        facts: [{ key: suite.Fixture.FactKey, text: suite.Fixture.FactText }],
+      },
+    };
+
+    campaignModal.open({
+      campaign: eldoriaCampaign,
+      settings: buildBrowserSettings(),
+      characters: [...suite.Fixture.Cast],
+      loadProtocol,
+    });
+
+    const editSelect = modalRoot.querySelector(suite.Selector.DirectorInitiativeSelect);
+    assert.notEqual(editSelect, null);
+    assert.equal(editSelect.value, suite.Values.WaitForPlayer);
+    assert.equal(editSelect.parentNode.querySelector(suite.Selector.FieldHint).textContent, suite.HintText);
+
+    editSelect.value = suite.Values.PullThePlot;
+    await editSelect.dispatchEvent(suite.Event.Change);
+    await modalRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+
+    assert.equal(savedCalls.length, suite.Two);
+    assert.equal(savedCalls[suite.One].payload.directorInitiative, suite.Values.PullThePlot);
+    assert.equal(savedCalls[suite.One].payload.title, suite.Fixture.Title);
+    assert.equal(savedCalls[suite.One].payload.premise, suite.Fixture.Premise);
+    assert.equal(savedCalls[suite.One].payload.secretPremise, suite.Fixture.SecretPremise);
+    assert.equal(savedCalls[suite.One].payload.styleNotes, suite.Fixture.StyleNotes);
+    assert.equal(savedCalls[suite.One].payload.contentCeiling, suite.Fixture.ContentCeiling);
+    assert.equal(savedCalls[suite.One].payload.refusalPolicy, suite.Fixture.RefusalPolicy);
+    assert.equal(savedCalls[suite.One].payload.playerCharacterId, suite.Fixture.PlayerId);
+
+    campaignModal.open({
+      campaign: { ...eldoriaCampaign, directorInitiative: suite.Values.Bogus },
+      settings: buildBrowserSettings(),
+      characters: [...suite.Fixture.Cast],
+      loadProtocol,
+    });
+    assert.equal(modalRoot.querySelector(suite.Selector.DirectorInitiativeSelect).value, suite.Values.Balanced);
+
+    const soloCampaign = buildSoloTestCampaign(suite.Fixture.SoloId, CampaignType.Solo, {
+      title: suite.Fixture.SoloTitle,
+      directorInitiative: suite.Values.PullThePlot,
+    });
+    campaignModal.open({
+      campaign: soloCampaign,
+      settings: buildBrowserSettings(),
+      characters: [],
+      loadProtocol,
+    });
+    const soloEditSelect = modalRoot.querySelector(suite.Selector.DirectorInitiativeSelect);
+    assert.equal(soloEditSelect.value, suite.Values.PullThePlot);
+    soloEditSelect.value = suite.Values.WaitForPlayer;
+    await soloEditSelect.dispatchEvent(suite.Event.Change);
+    await modalRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+
+    assert.equal(savedCalls.length, suite.Three);
+    assert.equal(savedCalls[suite.Two].payload.directorInitiative, suite.Values.WaitForPlayer);
+    assert.equal(savedCalls[suite.Two].payload.scribeInterval, suite.SoloScribeInterval);
+  });
+});

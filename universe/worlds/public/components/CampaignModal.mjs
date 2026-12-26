@@ -128,6 +128,31 @@ export class CampaignModal {
     new Set(CampaignModal.#RefusalPolicyOptions.map((optionDef) => optionDef.value)),
   );
 
+  static #DirectorInitiative = Object.freeze({
+    WaitForPlayer: 'wait_for_player',
+    Balanced: 'balanced',
+    PullThePlot: 'pull_the_plot',
+  });
+
+  static #DirectorInitiativeOptions = Object.freeze([
+    Object.freeze({
+      value: CampaignModal.#DirectorInitiative.WaitForPlayer,
+      label: 'Wait for player',
+    }),
+    Object.freeze({
+      value: CampaignModal.#DirectorInitiative.Balanced,
+      label: 'Balanced',
+    }),
+    Object.freeze({
+      value: CampaignModal.#DirectorInitiative.PullThePlot,
+      label: 'Pull the plot',
+    }),
+  ]);
+
+  static #DirectorInitiativeSet = Object.freeze(
+    new Set(CampaignModal.#DirectorInitiativeOptions.map((optionDef) => optionDef.value)),
+  );
+
   static #BrainAutoApplyMode = Object.freeze({
     Inherit: 'inherit',
     Auto: 'auto',
@@ -185,6 +210,7 @@ export class CampaignModal {
     ProseTenseSelect: 'campaign-prose-tense-select',
     ContentCeilingSelect: 'campaign-content-ceiling-select',
     RefusalPolicySelect: 'campaign-refusal-policy-select',
+    DirectorInitiativeSelect: 'campaign-modal-director-initiative',
     ProseSampleInput: 'campaign-prose-sample-input',
     ForcedRelationInput: 'campaign-forced-relation-input',
     ForcedPresetPrefix: 'campaign-forced-preset-',
@@ -279,6 +305,8 @@ export class CampaignModal {
     ProseTenseLabel: 'Tense',
     ContentCeilingLabel: 'Content ceiling',
     RefusalPolicyLabel: 'Refusal policy',
+    DirectorInitiativeLabel: 'Director initiative',
+    DirectorInitiativeHint: 'How proactively the Director drives NPCs, active opposition, and scene transitions. Lower it as the player character takes the lead.',
     ProseSampleLabel: 'Prose sample (optional)',
     ProseSamplePlaceholder: 'Optional 1–2 paragraph example of the narrative style and cadence you want the Narrator to match',
     ForcedRelationLabel: 'Forced encounter relation',
@@ -521,6 +549,9 @@ export class CampaignModal {
         refusalPolicy: isEdit && CampaignModal.#RefusalPolicySet.has(campaign.refusalPolicy)
           ? campaign.refusalPolicy
           : CampaignModal.#RefusalPolicy.NonExplicitThenFallback,
+        directorInitiative: isEdit && CampaignModal.#DirectorInitiativeSet.has(campaign.directorInitiative)
+          ? campaign.directorInitiative
+          : CampaignModal.#DirectorInitiative.Balanced,
         proseSample: isEdit && typeof campaign.proseSample === CampaignModal.#ValueType.String
           ? campaign.proseSample
           : CampaignModal.#Empty,
@@ -1078,6 +1109,24 @@ export class CampaignModal {
         }),
       ),
     );
+    const directorInitiativeField = this.#createField(
+      CampaignModal.#Text.DirectorInitiativeLabel,
+      this.#createSelect({
+        id: CampaignModal.#Ids.DirectorInitiativeSelect,
+        options: CampaignModal.#DirectorInitiativeOptions,
+        value: state.values.directorInitiative,
+        disabled: isBusy,
+        /**
+         * @param {string} nextValue
+         * @returns {void}
+         */
+        onChange: (nextValue) => {
+          state.values.directorInitiative = nextValue;
+        },
+      }),
+    );
+    directorInitiativeField.append(this.#createHintLine(CampaignModal.#Text.DirectorInitiativeHint));
+    proseRow.append(directorInitiativeField);
     body.append(proseRow);
 
     const proseSampleInput = this.#documentRef.createElement(CampaignModal.#Tag.Textarea);
@@ -1666,6 +1715,7 @@ export class CampaignModal {
         proseTense: state.values.proseTense,
         contentCeiling: state.values.contentCeiling,
         refusalPolicy: state.values.refusalPolicy,
+        directorInitiative: state.values.directorInitiative,
         proseSample: state.values.proseSample,
         encounterPublicOdds: publicOdds,
         encounterPrivateOdds: privateOdds,

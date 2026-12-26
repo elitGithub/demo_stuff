@@ -75,6 +75,7 @@ export class BuilderScenarioSection {
       ProseTense: 'builder-scenario-prose-tense',
       ContentCeiling: 'builder-scenario-content-ceiling',
       RefusalPolicy: 'builder-scenario-refusal-policy',
+      DirectorInitiative: 'builder-scenario-director-initiative',
       ProseSample: BuilderDraftState.FieldIds.ScenarioProseSample,
       ProseCounter: 'builder-prose-sample-counter',
       AiSection: 'builder-scenario-ai-section',
@@ -141,6 +142,8 @@ export class BuilderScenarioSection {
       ProseTenseLabel: 'Tense',
       ContentCeilingLabel: 'Content ceiling',
       RefusalPolicyLabel: 'Refusal policy',
+      DirectorInitiativeLabel: 'Director initiative',
+      DirectorInitiativeHint: 'How proactively the Director drives NPCs, active opposition, and scene transitions. Lower it as the player character takes the lead.',
       ProseSampleLabel: 'Prose sample (optional)',
       ProseSamplePlaceholder: 'Optional 1-2 paragraph example of narrative style and cadence (max 2,000 chars)',
       HooksHeading: 'Story Hooks',
@@ -575,6 +578,25 @@ export class BuilderScenarioSection {
         }),
       ),
     );
+    const directorInitiativeField = this.#createField(
+      cfg.Text.DirectorInitiativeLabel,
+      this.#createSelect({
+        id: cfg.Ids.DirectorInitiative,
+        value: draft.scenario.directorInitiative,
+        options: BuilderDraftState.DirectorInitiativeOptions,
+        disabled: isBusy,
+        /**
+         * @param {string} nextVal
+         * @returns {void}
+         */
+        onChange: (nextVal) => {
+          draft.scenario.directorInitiative = nextVal;
+          this.#onDraftMutated();
+        },
+      }),
+    );
+    directorInitiativeField.append(this.#createHint(cfg.Text.DirectorInitiativeHint));
+    proseGrid.append(directorInitiativeField);
     proseCard.append(proseGrid);
 
     const proseGroup = this.#documentRef.createElement(cfg.Tag.Div);

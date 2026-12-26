@@ -117,6 +117,27 @@ export class BuilderDraftState {
     }),
   ]);
 
+  static DirectorInitiative = Object.freeze({
+    WaitForPlayer: 'wait_for_player',
+    Balanced: 'balanced',
+    PullThePlot: 'pull_the_plot',
+  });
+
+  static DirectorInitiativeOptions = Object.freeze([
+    Object.freeze({
+      value: BuilderDraftState.DirectorInitiative.WaitForPlayer,
+      label: 'Wait for player',
+    }),
+    Object.freeze({
+      value: BuilderDraftState.DirectorInitiative.Balanced,
+      label: 'Balanced',
+    }),
+    Object.freeze({
+      value: BuilderDraftState.DirectorInitiative.PullThePlot,
+      label: 'Pull the plot',
+    }),
+  ]);
+
   static OpeningMode = Object.freeze({
     Automatic: 'automatic',
     Player: 'player',
@@ -499,6 +520,7 @@ export class BuilderDraftState {
     ProseTense: new Set(Object.values(BuilderDraftState.ProseTense)),
     ContentCeiling: new Set(Object.values(BuilderDraftState.ContentCeiling)),
     RefusalPolicy: new Set(Object.values(BuilderDraftState.RefusalPolicy)),
+    DirectorInitiative: new Set(Object.values(BuilderDraftState.DirectorInitiative)),
     OpeningMode: new Set(Object.values(BuilderDraftState.OpeningMode)),
     SceneType: new Set(Object.values(BuilderDraftState.SceneType)),
     SceneSetting: new Set(Object.values(BuilderDraftState.SceneSetting)),
@@ -704,6 +726,7 @@ export class BuilderDraftState {
         proseSample: cfg.Empty,
         contentCeiling: BuilderDraftState.ContentCeiling.Sensual,
         refusalPolicy: BuilderDraftState.RefusalPolicy.NonExplicitThenFallback,
+        directorInitiative: BuilderDraftState.DirectorInitiative.Balanced,
         hooks: [],
         hooksCount: String(limits.DefaultHooksCount),
       },
@@ -864,6 +887,9 @@ export class BuilderDraftState {
         refusalPolicy: sets.RefusalPolicy.has(src.refusalPolicy)
           ? src.refusalPolicy
           : BuilderDraftState.RefusalPolicy.NonExplicitThenFallback,
+        directorInitiative: sets.DirectorInitiative.has(src.directorInitiative)
+          ? src.directorInitiative
+          : BuilderDraftState.DirectorInitiative.Balanced,
         hooks: Array.isArray(src.hooks)
           ? src.hooks.filter((hookItem) => typeof hookItem === cfg.ValueType.String)
           : [],
@@ -2033,6 +2059,7 @@ export class BuilderDraftState {
       proseSample: draft.scenario.proseSample,
       contentCeiling: draft.scenario.contentCeiling,
       refusalPolicy: draft.scenario.refusalPolicy,
+      directorInitiative: draft.scenario.directorInitiative,
       encounterConfig: encounterPayload,
       sceneState: sceneStatePayload,
       cast: draft.cast.map((member) => BuilderDraftState.#buildWizardCharacter(member, { isPlayer: false })),

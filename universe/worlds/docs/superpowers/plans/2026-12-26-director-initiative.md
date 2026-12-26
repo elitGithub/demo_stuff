@@ -1,6 +1,6 @@
 # Director initiative and in-world momentum: implementation plan
 
-Status: Draft 2 (2026-12-26), after mandatory `Gemini Carbon (High)` adversarial plan review (1 Blocking, 2 Medium, 3 Low folded in; all seams verified against working tree). **Approved by operator 2026-12-26 ("Begin"). Task 1 Commit-Ready** (`Gemini Carbon (High)` Fix Round 1 scoped re-review clean `0H/0M/0L/0N`; `audit-js-diff.mjs` 0 hits); Task 2 Pending.
+Status: Draft 2 (2026-12-26), after mandatory `Gemini Carbon (High)` adversarial plan review (1 Blocking, 2 Medium, 3 Low folded in; all seams verified against working tree). **Approved by operator 2026-12-26 ("Begin"). Task 1 Done** (`510cf58`; `Gemini Carbon (High)` Fix Round 1 scoped re-review clean `0H/0M/0L/0N`); **Task 2 Commit-Ready** (`Gemini Neon (Medium)` implementer; `audit-js-diff.mjs` 0 hits across 5 files; 7/7 serial suites green; `Gemini Neon (High)` adversarial code review approved as fallback after `Carbon` 429 quota: `0H/0M/2L/1N`, 0 functional defects, 0 code-law hits; 2 test-rigor Lows + 1 Nit dropped; visual browser check deferred to operator playtest).
 Design: `docs/superpowers/specs/2026-12-26-director-initiative-design.md` (Draft 2, approved by operator 2026-12-26: "Go").
 Tracked as: `GF-60` in `docs/GAMEPLAY-FINDINGS-LEDGER.md` and `RP #42` ("Director momentum & in-world initiative") in `docs/RP-TUNING-LEDGER.md`.
 

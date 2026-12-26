@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
-import { HttpServices } from '../src/http/HttpServices.mjs';
 import { RequestChecks } from '../src/http/RequestChecks.mjs';
 import { HttpMethod } from '../src/http/enums/HttpMethod.mjs';
 import { HttpStatus } from '../src/http/enums/HttpStatus.mjs';
@@ -8,7 +7,6 @@ import { LoreRoutes } from '../src/http/routes/LoreRoutes.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { EncounterNpcPresence } from '../src/store/enums/EncounterNpcPresence.mjs';
 import { LoreCategory } from '../src/store/enums/LoreCategory.mjs';
-import { OptionsContract } from './support/OptionsContract.mjs';
 import { RouteTestServer } from './support/RouteTestServer.mjs';
 
 const LORE_SUITE = Object.freeze({
@@ -336,10 +334,6 @@ describe('Lore routes on Fastify', () => {
   });
 
   it('rejects bad constructor arguments', () => {
-    const campaignGate = Object.freeze({});
-    OptionsContract.assertRejectsBadOptions((options) => new HttpServices(options), { campaignGate });
-    assert.equal(new HttpServices({ campaignGate }).campaignGate, campaignGate);
-    assert.doesNotThrow(() => new LoreRoutes(new HttpServices({ campaignGate })));
-    RouteTestServer.assertRequiresServices((services) => new LoreRoutes(services));
+    RouteTestServer.assertRouteConstructor(LoreRoutes, { campaignGate: Object.freeze({}) });
   });
 });

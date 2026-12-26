@@ -166,7 +166,7 @@ export class ProseGuidance {
     UnnamedStop: 'stop there',
     CharacterSizeLines: Object.freeze({
       [TurnSize.Answer]:
-        'Turn size — answer: give only {name}\'s direct answer or reaction{aside}, in a few sentences of {voice} prose in {name}\'s voice. Add no new topic, offer, or hook, and stop.',
+        'Turn size — answer: give only {name}\'s direct answer or reaction{aside} and nothing around it—a plain line gets a plain line back, with no more staging than the answer needs—in {voice} prose in {name}\'s voice. Add no new topic, offer, or hook, and stop.',
       [TurnSize.Beat]:
         'Turn size — beat: give {name}\'s answer or reaction{aside} and one thing of {name}\'s own—a move, a remark, a look—in a short paragraph of {voice} prose, and {stop}.',
       [TurnSize.Scene]:

@@ -36,6 +36,15 @@ export class SecretRedactor {
   }
 
   /**
+   * @param {unknown} error
+   * @param {ReadonlyArray<string>} [extraSecrets]
+   * @returns {string}
+   */
+  redactError(error, extraSecrets = []) {
+    return this.redact(error instanceof Error ? error.message : String(error), extraSecrets);
+  }
+
+  /**
    * @param {unknown} message
    * @param {ReadonlyArray<string>} [extraSecrets]
    * @returns {string}

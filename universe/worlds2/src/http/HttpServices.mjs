@@ -24,6 +24,13 @@ export class HttpServices {
       'modelAvailability',
       'brainRoundService',
       'sceneImageService',
+      'campaignGeneratorService',
+      'bookPassService',
+      'museService',
+      'worldStateExtractorService',
+      'worldStateRequest',
+      'worldStateMigrationService',
+      'relationshipRestructureService',
     ]),
     OptionsLabel: 'HttpServices',
     NotServicesSuffix: ' services must be an HttpServices.',
@@ -50,9 +57,16 @@ export class HttpServices {
   modelAvailability;
   brainRoundService;
   sceneImageService;
+  campaignGeneratorService;
+  bookPassService;
+  museService;
+  worldStateExtractorService;
+  worldStateRequest;
+  worldStateMigrationService;
+  relationshipRestructureService;
 
   /**
-   * @param {{store: object, config: object, serverLog: object | null, syncService: object | null, autoSync: object | null, getSyncStatus: (() => object) | null, modelCatalog: object, ruleDefaults: import('../store/RuleDefaults.mjs').RuleDefaults, worldDefaults: import('../store/WorldDefaults.mjs').WorldDefaults, streamRunner: import('./StreamRunner.mjs').StreamRunner, modelChecks: import('./ModelChecks.mjs').ModelChecks, avatarResponder: import('./AvatarResponder.mjs').AvatarResponder, campaignGate: import('./CampaignGate.mjs').CampaignGate, pedantService: import('../scribe/PedantService.mjs').PedantService, scribeService: object, bookSync: import('./BookSync.mjs').BookSync, turnEngine: object, secretRedactor: import('./SecretRedactor.mjs').SecretRedactor, modelAvailability: object, brainRoundService: import('../brain/BrainRoundService.mjs').BrainRoundService, sceneImageService: object | null}} options
+   * @param {{store: object, config: object, serverLog: object | null, syncService: object | null, autoSync: object | null, getSyncStatus: (() => object) | null, modelCatalog: object, ruleDefaults: import('../store/RuleDefaults.mjs').RuleDefaults, worldDefaults: import('../store/WorldDefaults.mjs').WorldDefaults, streamRunner: import('./StreamRunner.mjs').StreamRunner, modelChecks: import('./ModelChecks.mjs').ModelChecks, avatarResponder: import('./AvatarResponder.mjs').AvatarResponder, campaignGate: import('./CampaignGate.mjs').CampaignGate, pedantService: import('../scribe/PedantService.mjs').PedantService, scribeService: object, bookSync: import('./BookSync.mjs').BookSync, turnEngine: object, secretRedactor: import('./SecretRedactor.mjs').SecretRedactor, modelAvailability: object, brainRoundService: import('../brain/BrainRoundService.mjs').BrainRoundService, sceneImageService: object | null, campaignGeneratorService: object | null, bookPassService: object | null, museService: object, worldStateExtractorService: object | null, worldStateRequest: import('./WorldStateRequest.mjs').WorldStateRequest, worldStateMigrationService: object | null, relationshipRestructureService: object | null}} options
    * @throws {TypeError}
    */
   constructor(options) {
@@ -79,6 +93,13 @@ export class HttpServices {
     this.modelAvailability = options.modelAvailability;
     this.brainRoundService = options.brainRoundService;
     this.sceneImageService = options.sceneImageService;
+    this.campaignGeneratorService = options.campaignGeneratorService;
+    this.bookPassService = options.bookPassService;
+    this.museService = options.museService;
+    this.worldStateExtractorService = options.worldStateExtractorService;
+    this.worldStateRequest = options.worldStateRequest;
+    this.worldStateMigrationService = options.worldStateMigrationService;
+    this.relationshipRestructureService = options.relationshipRestructureService;
     Object.freeze(this);
   }
 

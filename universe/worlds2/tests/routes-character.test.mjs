@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
-import { HttpServices } from '../src/http/HttpServices.mjs';
 import { ModelChecks } from '../src/http/ModelChecks.mjs';
 import { RequestChecks } from '../src/http/RequestChecks.mjs';
 import { HttpMethod } from '../src/http/enums/HttpMethod.mjs';
@@ -9,7 +8,6 @@ import { CharacterRoutes } from '../src/http/routes/CharacterRoutes.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { EntryKind } from '../src/store/enums/EntryKind.mjs';
 import { EntryState } from '../src/store/enums/EntryState.mjs';
-import { OptionsContract } from './support/OptionsContract.mjs';
 import { RouteTestServer } from './support/RouteTestServer.mjs';
 
 const CHARACTER_SUITE = Object.freeze({
@@ -807,10 +805,6 @@ describe('Character routes on Fastify', () => {
   });
 
   it('rejects bad constructor arguments', () => {
-    const modelAvailability = Object.freeze({});
-    OptionsContract.assertRejectsBadOptions((options) => new HttpServices(options), { modelAvailability });
-    assert.equal(new HttpServices({ modelAvailability }).modelAvailability, modelAvailability);
-    assert.doesNotThrow(() => new CharacterRoutes(new HttpServices({ modelAvailability })));
-    RouteTestServer.assertRequiresServices((services) => new CharacterRoutes(services));
+    RouteTestServer.assertRouteConstructor(CharacterRoutes, { modelAvailability: Object.freeze({}) });
   });
 });

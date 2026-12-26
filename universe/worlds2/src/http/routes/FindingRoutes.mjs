@@ -15,7 +15,7 @@ export class FindingRoutes {
     StringType: 'string',
     DismissAllOperation: 'dismissAllFindings',
     ResolveOperation: 'resolveFinding',
-    ResolveAllowedKeys: Object.freeze(['action', 'replacementText']),
+    ResolveAllowedKeys: Object.freeze([RequestChecks.Field.Action, 'replacementText']),
     NotFoundPattern: /^Finding not found:/i,
     AlreadyResolvedPattern: /^Finding is already resolved/i,
     Messages: Object.freeze({
@@ -95,7 +95,7 @@ export class FindingRoutes {
       settings.DismissAllOperation,
       { allowEmpty: true },
     );
-    const result = await this.#campaignGate.withIdleExclusiveLock(
+    const result = await this.#campaignGate.withExclusiveLockAfterBookkeeping(
       campaignId,
       () => this.#pedantService.dismissAllOpenFindings(campaignId),
     );

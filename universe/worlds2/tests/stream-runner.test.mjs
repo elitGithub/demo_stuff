@@ -6,6 +6,7 @@ import { describe, it } from 'node:test';
 import { SecretRedactor } from '../src/http/SecretRedactor.mjs';
 import { StreamRunner } from '../src/http/StreamRunner.mjs';
 import { OptionsContract } from './support/OptionsContract.mjs';
+import { RouteTestServer } from './support/RouteTestServer.mjs';
 
 const STREAM_RUNNER_SUITE = Object.freeze({
   EnvApiKey: 'sk-stream-env-secret',
@@ -23,8 +24,6 @@ const STREAM_RUNNER_SUITE = Object.freeze({
   WarningPrefix: 'leaked ',
   WarningKind: 'model',
   DoneEvent: 'done',
-  ErrorEvent: 'error',
-  ErrorLogScope: 'sse.error',
   FailurePrefix: 'failed with ',
   ConflictMessage: 'busy',
   ServerError: 500,
@@ -33,7 +32,6 @@ const STREAM_RUNNER_SUITE = Object.freeze({
   TaskFailure: 'task failed',
   AbortEvent: 'abort',
   RequestAbortedEvent: 'aborted',
-  ResponseCloseEvent: 'close',
   RequestAbortedReason: 'Client aborted request',
   ResponseCloseReason: 'Client closed connection',
   EventPattern: /^event: (.+)\ndata: (.+)\n\n$/,
@@ -272,11 +270,15 @@ describe('StreamRunner.runSseStream', () => {
     const { events, logLines } = await runFailingStream(failure);
 
     assert.deepEqual(events, [{
-      event: suite.ErrorEvent,
+      event: RouteTestServer.Sample.ErrorEvent,
       data: { statusCode: suite.ServerError, message: `${suite.FailurePrefix}${suite.Redacted}` },
     }]);
     assert.deepEqual(logLines, [
-      [suite.ErrorLogScope, { campaignId: suite.CampaignId, statusCode: suite.ServerError }, failure],
+      [
+        RouteTestServer.Sample.StreamErrorScope,
+        { campaignId: suite.CampaignId, statusCode: suite.ServerError },
+        failure,
+      ],
     ]);
   });
 
@@ -288,7 +290,7 @@ describe('StreamRunner.runSseStream', () => {
     const { events, logLines } = await runFailingStream(failure);
 
     assert.deepEqual(events, [{
-      event: suite.ErrorEvent,
+      event: RouteTestServer.Sample.ErrorEvent,
       data: { statusCode: suite.Conflict, message: suite.ConflictMessage },
     }]);
     assert.equal(logLines.length, suite.Zero);
@@ -336,7 +338,7 @@ describe('StreamRunner.runWithAbortController', () => {
     assert.equal(result, suite.TaskResult);
     assert.equal(controllers.size, suite.Zero);
     assert.equal(request.listenerCount(suite.RequestAbortedEvent), suite.Zero);
-    assert.equal(response.listenerCount(suite.ResponseCloseEvent), suite.Zero);
+    assert.equal(response.listenerCount(RouteTestServer.ResponseCloseEvent), suite.Zero);
   });
 
   it('removes the controller and passes the error on when the task throws', async () => {
@@ -370,7 +372,7 @@ describe('StreamRunner.runWithAbortController', () => {
     const response = createResponse();
 
     await runner.runWithAbortController(createRequest(), response, async (signal) => {
-      response.emit(suite.ResponseCloseEvent);
+      response.emit(RouteTestServer.ResponseCloseEvent);
       assert.equal(signal.reason.message, suite.ResponseCloseReason);
     });
   });
@@ -382,7 +384,7 @@ describe('StreamRunner.runWithAbortController', () => {
 
     await runner.runWithAbortController(createRequest(), response, async (signal) => {
       response.end();
-      response.emit(suite.ResponseCloseEvent);
+      response.emit(RouteTestServer.ResponseCloseEvent);
       assert.equal(signal.aborted, false);
     });
   });

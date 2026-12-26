@@ -1,6 +1,4 @@
-import { WorldsConfig } from '../../config.mjs';
 import { SqliteStore } from '../../store/SqliteStore.mjs';
-import { AvatarResponder } from '../AvatarResponder.mjs';
 import { HttpError } from '../HttpError.mjs';
 import { HttpServices } from '../HttpServices.mjs';
 import { RequestChecks } from '../RequestChecks.mjs';
@@ -9,6 +7,8 @@ import { HttpStatus } from '../enums/HttpStatus.mjs';
 import { RouteBucket } from '../enums/RouteBucket.mjs';
 
 export class SceneImageRoutes {
+  static #StyleKeys = Object.freeze(['stylePreset', 'customStyle', 'aspectRatio']);
+
   static #Settings = Object.freeze({
     CollectionPath: '/api/campaigns/:campaignId/scene-images',
     DraftPath: '/api/campaigns/:campaignId/scene-images/draft',
@@ -20,34 +20,26 @@ export class SceneImageRoutes {
     DraftKeys: Object.freeze([
       'userFocus',
       'safeFraming',
-      'stylePreset',
-      'customStyle',
-      'aspectRatio',
+      ...SceneImageRoutes.#StyleKeys,
       'promptModelOverride',
     ]),
     RenderKeys: Object.freeze([
       'prompt',
-      'stylePreset',
-      'customStyle',
-      'aspectRatio',
+      ...SceneImageRoutes.#StyleKeys,
       'imageModel',
       'referenceCharacterIds',
       'previousSceneImageId',
     ]),
-    ListQueryParamSet: new Set(['limit', 'beforeId', 'sceneNumber']),
-    Param: Object.freeze({
-      Limit: 'limit',
-      BeforeId: 'beforeId',
-      SceneNumber: 'sceneNumber',
-    }),
+    ListQueryParamSet: new Set(SqliteStore.Settings.SceneImageListOptionKeys),
+    BeforeIdParam: 'beforeId',
     LimitRule: Object.freeze({
-      name: 'limit',
+      name: RequestChecks.LimitParam,
       min: 1,
       max: SqliteStore.Settings.DefaultSceneImageListLimit,
       defaultValue: SqliteStore.Settings.DefaultSceneImageListLimit,
     }),
     SceneNumberRule: Object.freeze({
-      name: 'sceneNumber',
+      name: RequestChecks.Field.SceneNumber,
       min: 1,
       max: Number.MAX_SAFE_INTEGER,
       defaultValue: null,
@@ -79,7 +71,6 @@ export class SceneImageRoutes {
   });
 
   #store;
-  #config;
   #campaignGate;
   #streamRunner;
   #avatarResponder;
@@ -93,7 +84,6 @@ export class SceneImageRoutes {
   constructor(services) {
     HttpServices.assertInstance(services, SceneImageRoutes.name);
     this.#store = services.store;
-    this.#config = services.config;
     this.#campaignGate = services.campaignGate;
     this.#streamRunner = services.streamRunner;
     this.#avatarResponder = services.avatarResponder;
@@ -110,6 +100,21 @@ export class SceneImageRoutes {
    */
   static #requireSceneImage(sceneImage, imageId) {
     return RequestChecks.requireFound(sceneImage, SceneImageRoutes.#Settings.Messages.notFound(imageId));
+  }
+
+  /**
+   * @template ResultType
+   * @param {string} campaignId
+   * @param {{exclusive: boolean}} lockOptions
+   * @param {() => ResultType} action
+   * @returns {Promise<ResultType>}
+   * @throws {Error}
+   */
+  async #withRequiredCampaignLock(campaignId, lockOptions, action) {
+    return await this.#campaignGate.withCampaignLock(campaignId, lockOptions, async () => {
+      this.#campaignGate.requireCampaign(campaignId);
+      return action();
+    });
   }
 
   /**
@@ -135,13 +140,8 @@ export class SceneImageRoutes {
   async #answerGeneration(request, reply, { allowedKeys, label, readOptions, generate }) {
     const { campaignId } = request.params;
     this.#campaignGate.requireCampaign(campaignId);
-    if (this.#sceneImageService === null) {
-      throw HttpError.create(HttpStatus.ServiceUnavailable, SceneImageRoutes.#Settings.Messages.Unavailable);
-    }
-    const resolvedKey = WorldsConfig.resolveApiKey(this.#config);
-    if (resolvedKey.key === null || resolvedKey.key.trim().length === SqliteStore.Settings.Zero) {
-      throw HttpError.create(HttpStatus.ServiceUnavailable, AvatarResponder.MissingApiKeyMessage);
-    }
+    RequestChecks.requireService(this.#sceneImageService, SceneImageRoutes.#Settings.Messages.Unavailable);
+    this.#avatarResponder.requireApiKey();
     const body = await RequestChecks.readCheckedBody(request.raw, allowedKeys, label, readOptions);
     try {
       const generated = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: false }, async () => {
@@ -156,8 +156,7 @@ export class SceneImageRoutes {
         typeof generationError === SqliteStore.Settings.ObjectType &&
         generationError.isContentRefusal === true
       ) {
-        const rawMessage = generationError instanceof Error ? generationError.message : String(generationError);
-        const safeMessage = this.#secretRedactor.redact(rawMessage, request.worldsContext.extraSecrets);
+        const safeMessage = this.#secretRedactor.redactError(generationError, request.worldsContext.extraSecrets);
         reply.code(HttpStatus.UnprocessableEntity).send({
           error: safeMessage,
           refused: true,
@@ -210,8 +209,8 @@ export class SceneImageRoutes {
         throw HttpError.create(HttpStatus.BadRequest, settings.Messages.unknownQueryParam(paramName));
       }
     }
-    const limit = RequestChecks.parseIntParam(searchParams.get(settings.Param.Limit), settings.LimitRule);
-    const rawBeforeId = searchParams.get(settings.Param.BeforeId);
+    const limit = RequestChecks.parseIntParam(searchParams.get(settings.LimitRule.name), settings.LimitRule);
+    const rawBeforeId = searchParams.get(settings.BeforeIdParam);
     let beforeId = null;
     if (rawBeforeId !== null) {
       const trimmedBeforeId = rawBeforeId.trim();
@@ -221,11 +220,10 @@ export class SceneImageRoutes {
       beforeId = trimmedBeforeId;
     }
     const sceneNumber = RequestChecks.parseIntParam(
-      searchParams.get(settings.Param.SceneNumber),
+      searchParams.get(settings.SceneNumberRule.name),
       settings.SceneNumberRule,
     );
-    const page = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: false }, async () => {
-      this.#campaignGate.requireCampaign(campaignId);
+    const page = await this.#withRequiredCampaignLock(campaignId, { exclusive: false }, () => {
       return this.#store.listSceneImages(campaignId, { limit, beforeId, sceneNumber });
     });
     reply.code(HttpStatus.Ok).send(page);
@@ -245,8 +243,7 @@ export class SceneImageRoutes {
       SqliteStore.Settings.SceneImageCreateKeys,
       SceneImageRoutes.#Settings.Label.Create,
     );
-    const sceneImage = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
-      this.#campaignGate.requireCampaign(campaignId);
+    const sceneImage = await this.#withRequiredCampaignLock(campaignId, { exclusive: true }, () => {
       return this.#store.createSceneImage(campaignId, body);
     });
     reply.code(HttpStatus.Created).send({ sceneImage });
@@ -321,13 +318,11 @@ export class SceneImageRoutes {
       SqliteStore.Settings.SceneImageUpdateKeys,
       SceneImageRoutes.#Settings.Label.Update,
     );
-    const updatedSceneImage = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
-      this.#campaignGate.requireCampaign(campaignId);
+    const updatedSceneImage = await this.#withRequiredCampaignLock(campaignId, { exclusive: true }, () => {
       return this.#store.updateSceneImage(campaignId, imageId, body);
     });
-    reply.code(HttpStatus.Ok).send({
-      sceneImage: SceneImageRoutes.#requireSceneImage(updatedSceneImage, imageId),
-    });
+    const sceneImage = SceneImageRoutes.#requireSceneImage(updatedSceneImage, imageId);
+    reply.code(HttpStatus.Ok).send({ sceneImage });
     return reply;
   }
 
@@ -339,8 +334,7 @@ export class SceneImageRoutes {
    */
   async deleteSceneImage(request, reply) {
     const { campaignId, imageId } = request.params;
-    const deleted = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
-      this.#campaignGate.requireCampaign(campaignId);
+    const deleted = await this.#withRequiredCampaignLock(campaignId, { exclusive: true }, () => {
       return this.#store.deleteSceneImage(campaignId, imageId);
     });
     RequestChecks.requireDeleted(deleted, SceneImageRoutes.#Settings.Messages.notFound(imageId));
@@ -356,8 +350,7 @@ export class SceneImageRoutes {
    */
   async getSceneImageFile(request, reply) {
     const { campaignId, imageId } = request.params;
-    const imageFile = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: false }, async () => {
-      this.#campaignGate.requireCampaign(campaignId);
+    const imageFile = await this.#withRequiredCampaignLock(campaignId, { exclusive: false }, () => {
       return this.#store.getSceneImageFile(campaignId, imageId);
     });
     SceneImageRoutes.#requireSceneImage(imageFile, imageId);

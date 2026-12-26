@@ -1,39 +1,17 @@
   import fs from 'node:fs';
-import { CampaignTypeProfile } from '../engine/CampaignTypeProfile.mjs';
-import { FlashbackDraft } from '../engine/FlashbackDraft.mjs';
-import { PlayerMessageReader } from '../engine/PlayerMessageReader.mjs';
-import { PlayerBeatKind } from '../engine/enums/PlayerBeatKind.mjs';
 import { TurnEngine } from '../engine/TurnEngine.mjs';
 import { RelationshipRestructureService } from '../scribe/RelationshipRestructureService.mjs';
-import { ScribeAnalyzer } from '../scribe/ScribeAnalyzer.mjs';
-import { ScribeAnswer } from '../scribe/ScribeAnswer.mjs';
-import { ScribeCategory } from '../scribe/ScribeCategory.mjs';
-import { ScribeKnowledge } from '../scribe/ScribeKnowledge.mjs';
-import { ScribeLogCore } from '../scribe/ScribeLogCore.mjs';
-import { ScribeReplay } from '../scribe/ScribeReplay.mjs';
 import { WorldStateExtractorService } from '../scribe/WorldStateExtractorService.mjs';
 import { WorldStateMigrationService } from '../scribe/WorldStateMigrationService.mjs';
-import { AbortError } from '../store/AbortError.mjs';
-import { CampaignModelSettings } from '../store/CampaignModelSettings.mjs';
-import { ConflictError } from '../store/ConflictError.mjs';
-import { EncounterConfig } from '../store/EncounterConfig.mjs';
 import { RuleDefaults } from '../store/RuleDefaults.mjs';
-import { StorePagination } from '../store/StorePagination.mjs';
 import { WorldDefaults } from '../store/WorldDefaults.mjs';
-import { WorldStateEntityResolver } from '../store/WorldStateEntityResolver.mjs';
 import { WorldStateStore } from '../store/WorldStateStore.mjs';
-import { CampaignType } from '../store/enums/CampaignType.mjs';
-import { EncounterNpcPresence } from '../store/enums/EncounterNpcPresence.mjs';
 import { EntityRefKind } from '../store/enums/EntityRefKind.mjs';
-import { ItemHolderKind } from '../store/enums/ItemHolderKind.mjs';
-import { ItemStatus } from '../store/enums/ItemStatus.mjs';
 import { PactStatus } from '../store/enums/PactStatus.mjs';
 import { RelationshipFacetKind } from '../store/enums/RelationshipFacetKind.mjs';
 import { RelationshipFacetStatus } from '../store/enums/RelationshipFacetStatus.mjs';
 import { RelationshipFacetStrength } from '../store/enums/RelationshipFacetStrength.mjs';
 import { RelationshipMilestoneWeight } from '../store/enums/RelationshipMilestoneWeight.mjs';
-import { SpeakerType } from '../store/enums/SpeakerType.mjs';
-import { TurnMode } from '../store/enums/TurnMode.mjs';
 import { WorldStateVisibility } from '../store/enums/WorldStateVisibility.mjs';
 import { AvatarResponder } from './AvatarResponder.mjs';
 import { BookSync } from './BookSync.mjs';
@@ -50,28 +28,28 @@ import { RouteTable } from './RouteTable.mjs';
 import { SecretRedactor } from './SecretRedactor.mjs';
 import { Security } from './Security.mjs';
 import { StreamRunner } from './StreamRunner.mjs';
+import { WorldStateRequest } from './WorldStateRequest.mjs';
 import { BrainRoutes } from './routes/BrainRoutes.mjs';
 import { BuilderDraftRoutes } from './routes/BuilderDraftRoutes.mjs';
 import { CampaignRoutes } from './routes/CampaignRoutes.mjs';
 import { CharacterRoutes } from './routes/CharacterRoutes.mjs';
 import { CoreRoutes } from './routes/CoreRoutes.mjs';
 import { FindingRoutes } from './routes/FindingRoutes.mjs';
+import { GeneratorRoutes } from './routes/GeneratorRoutes.mjs';
 import { LibraryRoutes } from './routes/LibraryRoutes.mjs';
 import { LoreRoutes } from './routes/LoreRoutes.mjs';
+import { MemoryRoutes } from './routes/MemoryRoutes.mjs';
 import { SceneImageRoutes } from './routes/SceneImageRoutes.mjs';
+import { TurnRoutes } from './routes/TurnRoutes.mjs';
+import { WorldStateRoutes } from './routes/WorldStateRoutes.mjs';
 
 export class Router {
   static #AllowedMethods = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
   static #MutatingMethods = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
-  static #MemorySections = new Set(['subjects', 'facts', 'relations', 'threads', 'rulings']);
   static #Avatar = Object.freeze({
     CharactersSegment: 'characters',
     Segment: 'avatar',
     GenerateSegment: 'generate',
-    MethodGet: 'GET',
-    MethodPut: 'PUT',
-    MethodDelete: 'DELETE',
-    MethodPost: 'POST',
     SegmentCountGenerate: 7,
     CharactersSegmentIndex: 3,
     CharacterIdIndex: 4,
@@ -87,9 +65,6 @@ export class Router {
     }),
   });
   static #Solo = Object.freeze({
-    Method: Object.freeze({
-      Post: 'POST',
-    }),
     Status: Object.freeze({
       MethodNotAllowed: 405,
     }),
@@ -99,71 +74,6 @@ export class Router {
   });
   static #Generator = Object.freeze({
     Segment: 'generator',
-    EmptyText: '',
-    Route: Object.freeze({
-      Scenario: 'scenario',
-      Player: 'player',
-      Character: 'character',
-      CharacterField: 'character-field',
-      EncounterConfig: 'encounter-config',
-      Glossary: 'glossary',
-      Opening: 'opening',
-      EncounterNpcs: 'encounter-npcs',
-    }),
-    Context: Object.freeze({
-      Scenario: 'generatorScenario',
-      Player: 'generatorPlayer',
-      Character: 'generatorCharacter',
-      CharacterField: 'generatorCharacterField',
-      EncounterConfig: 'generatorEncounterConfig',
-      Glossary: 'generatorGlossary',
-      Opening: 'generatorOpening',
-      CampaignEncounterConfig: 'campaignGeneratorEncounterConfig',
-      CampaignEncounterNpcs: 'campaignGeneratorEncounterNpcs',
-      CampaignGlossary: 'campaignGeneratorGlossary',
-    }),
-    ScenarioKeys: Object.freeze(['campaignType', 'plotIdea', 'hooksCount', 'modelOverride']),
-    PlayerKeys: Object.freeze(['scenario', 'nameHint', 'concept', 'modelOverride']),
-    CharacterKeys: Object.freeze(['scenario', 'player', 'existingCast', 'concept', 'tier', 'modelOverride']),
-    CharacterFieldKeys: Object.freeze([
-      'scenario',
-      'player',
-      'characterDraft',
-      'fieldName',
-      'guidance',
-      'modelOverride',
-    ]),
-    EncounterConfigKeys: Object.freeze([
-      'scenario',
-      'player',
-      'cast',
-      'regionPrompt',
-      'currentConfig',
-      'modelOverride',
-    ]),
-    GlossaryKeys: Object.freeze([
-      'scenario',
-      'player',
-      'cast',
-      'existingEntries',
-      'guidance',
-      'count',
-      'modelOverride',
-    ]),
-    OpeningKeys: Object.freeze([
-      'campaignType',
-      'scenario',
-      'player',
-      'cast',
-      'encounterConfig',
-      'glossary',
-      'scenePrompt',
-      'draftText',
-      'modelOverride',
-    ]),
-    CampaignEncounterConfigKeys: Object.freeze(['regionPrompt', 'modelOverride']),
-    CampaignEncounterNpcsKeys: Object.freeze(['customPrompt', 'rolledSlots', 'modelOverride']),
-    CampaignGlossaryKeys: Object.freeze(['guidance', 'count', 'modelOverride']),
     RequiredMethods: Object.freeze([
       'generateScenario',
       'generatePlayer',
@@ -174,42 +84,12 @@ export class Router {
       'generateOpening',
       'generateEncounterNpcs',
     ]),
-    Status: Object.freeze({
-      Ok: 200,
-      BadRequest: 400,
-      MethodNotAllowed: 405,
-      ServiceUnavailable: 503,
-    }),
     Messages: Object.freeze({
       BadService: 'campaignGeneratorService must be null or provide all generator methods.',
-      Unavailable: 'Generator service is not available.',
-      MethodNotAllowed: 'Method not allowed.',
     }),
   });
   static #Turn = Object.freeze({
     Segment: 'turns',
-    PreviewSegment: 'preview',
-    PreviewKeys: Object.freeze(['text', 'flashbackDraft']),
-    CreateKeys: Object.freeze(['text', 'mode', 'oocNudge', 'continueScene', 'includePlayer']),
-    NarrationKey: 'narration',
-    NarrationRemovedMessage: 'The narration field has been removed. Use @: lines in text instead.',
-    PreviewLabel: 'turn preview',
-    TurnLabel: 'turn',
-    MethodPost: 'POST',
-    MethodNotAllowed: 'Method not allowed.',
-    TextTypeError: 'text must be a string.',
-    OocNudgeTypeError: 'oocNudge must be null or a string.',
-    ContinueSceneTypeError: 'continueScene must be a boolean.',
-    IncludePlayerTypeError: 'includePlayer must be a boolean.',
-    IncludePlayerRequiresContinueError: 'includePlayer can only be used with continueScene.',
-    ContinueSceneTextError: 'continueScene turns must not include player message text.',
-    ContinueSceneModeError: 'continueScene requires normal mode.',
-    StatusOk: 200,
-    StatusBadRequest: 400,
-    StatusNotFound: 404,
-    StatusMethodNotAllowed: 405,
-    StatusConflict: 409,
-    EmptyText: '',
     LatestSegment: 'latest',
     BeatsSegment: 'beats',
     RegenerateSegment: 'regenerate',
@@ -220,75 +100,18 @@ export class Router {
     BeatIdSegmentIndex: 6,
     RegenerateSegmentIndex: 7,
     Zero: 0,
-    NoLatestTurnRegenerateError: 'No latest turn pair available to regenerate.',
-    BeatNotFoundPrefix: 'Beat not found on latest turn: ',
-    SlotLabelPrefix: 'the ',
-    SlotLabelSuffix: ' slot',
-    OverrideLabelSuffix: '\'s model override',
   });
   static #Muse = Object.freeze({
     Segment: 'muse',
     RepliesSegment: 'replies',
-    RepliesLabel: 'museReplies',
-    RepliesKeys: Object.freeze(['flashbackDraft']),
-    FlashbackSuggestEventDisabled: 'Story event suggestions are disabled during a flashback.',
-    FlashbackPlayerAbsentRepliesDisabled: 'The player character is not in this flashback and cannot suggest replies.',
-    AvailabilityOptions: Object.freeze({
-      slots: Object.freeze([CampaignModelSettings.Settings.SlotNames.Muse]),
-      includeOverrides: false,
-    }),
-    MethodPost: 'POST',
-    MethodNotAllowed: 'Method not allowed.',
     SegmentCount: 5,
     RouteIndex: 3,
     SubRouteIndex: 4,
-    StatusOk: 200,
-    StatusMethodNotAllowed: 405,
   });
   static #BookPass = Object.freeze({
-    MemorySegment: 'memory',
     Segment: 'book-pass',
-    Label: 'bookPass',
-    AllowedKeys: Object.freeze(['sceneNumber']),
-    MethodPost: 'POST',
-    SegmentCount: 5,
-    RouteIndex: 3,
-    SubRouteIndex: 4,
-    StatusOk: 200,
-    StatusBadRequest: 400,
-    StatusConflict: 409,
-    StatusMethodNotAllowed: 405,
-    StatusServiceUnavailable: 503,
-    Zero: 0,
-    One: 1,
-    PageLimit: 50,
-    SkippedNoSceneTurns: 'no_scene_turns',
     Messages: Object.freeze({
-      MethodNotAllowed: 'Method not allowed.',
       BadService: 'bookPassService must be null or provide runForScene().',
-      Unavailable: 'Book pass service is not available.',
-      InvalidSceneNumber: 'sceneNumber must be a positive integer.',
-      ModelNotConfigured: 'Book pass model is not configured.',
-    }),
-  });
-  static #BookConceal = Object.freeze({
-    BookSegment: 'book',
-    Segment: 'conceal',
-    Label: 'bookConceal',
-    AllowedKeys: Object.freeze(['factId', 'knowerSubjectIds']),
-    MethodPost: 'POST',
-    SegmentCount: 5,
-    RouteIndex: 3,
-    SubRouteIndex: 4,
-    StatusOk: 200,
-    StatusBadRequest: 400,
-    StatusConflict: 409,
-    StatusMethodNotAllowed: 405,
-    Zero: 0,
-    Messages: Object.freeze({
-      MethodNotAllowed: 'Method not allowed.',
-      InvalidFactId: 'factId must be a non-empty string.',
-      InvalidKnowers: 'knowerSubjectIds must be a non-empty array of non-empty strings.',
     }),
   });
   static #Dispatch = Object.freeze({
@@ -300,7 +123,6 @@ export class Router {
       String: 'string',
       Object: 'object',
       Function: 'function',
-      Boolean: 'boolean',
     }),
     InvalidServerLogMessage: 'serverLog must be null or provide info(), warn(), and error().',
     InvalidAutoSyncMessage: 'autoSync must be null or provide runManualPush().',
@@ -314,7 +136,6 @@ export class Router {
     CampaignIdIndex: 2,
     RouteSegmentIndex: 3,
     Zero: 0,
-    FunctionType: 'function',
   });
   static #Library = Object.freeze({
     Segment: 'library',
@@ -329,23 +150,10 @@ export class Router {
   });
   static #Flashback = Object.freeze({
     Segment: 'flashback',
-    StartSegment: 'start',
     EndSegment: 'end',
     SegmentCount: 5,
     RouteIndex: 3,
     SubRouteIndex: 4,
-    StartKeys: Object.freeze(['mode', 'povCharacterId', 'eraLabel', 'location', 'castIds', 'initialNpcs']),
-    EndKeys: Object.freeze([]),
-    StartLabel: 'flashbackStart',
-    EndLabel: 'flashbackEnd',
-    MethodPost: 'POST',
-    Status: Object.freeze({
-      Ok: 200,
-      MethodNotAllowed: 405,
-    }),
-    Messages: Object.freeze({
-      MethodNotAllowed: 'Method not allowed.',
-    }),
   });
   static #SceneImages = Object.freeze({
     Segment: 'scene-images',
@@ -360,17 +168,13 @@ export class Router {
   });
   static #WorldState = Object.freeze({
     Segment: Object.freeze({
-      Items: 'items',
       Relationships: 'relationships',
       Facets: 'facets',
       Milestones: 'milestones',
-      Pacts: 'pacts',
       WorldState: 'world-state',
       Migrate: 'migrate',
       RestructureRelationships: 'restructure-relationships',
       Preview: 'preview',
-      Apply: 'apply',
-      Dismiss: 'dismiss',
     }),
     Method: Object.freeze({
       Get: 'GET',
@@ -391,104 +195,31 @@ export class Router {
     ChildCollectionIndex: 5,
     ChildIdIndex: 6,
     Zero: 0,
-    One: 1,
-    EmptyText: '',
-    Colon: ':',
     StringType: 'string',
     BooleanType: 'boolean',
     ObjectType: 'object',
     FunctionType: 'function',
     BooleanTrue: RequestChecks.TrueText,
     BooleanFalse: RequestChecks.FalseText,
-    ControlPattern: /[\u0000-\u001f\u007f]/,
-    BelongingCategory: WorldStateMigrationService.Settings.BelongingCategory,
-    RelationCategory: ScribeCategory.Settings.RelationCategory,
     Param: Object.freeze({
-      Status: 'status',
       PactStatus: 'pactStatus',
-      Holder: 'holder',
-      HolderKind: 'holderKind',
-      HolderRef: 'holderRef',
-      FromKind: 'fromKind',
-      FromRef: 'fromRef',
+      FromKind: WorldStateRequest.EndpointKeys.FromKind,
+      FromRef: WorldStateRequest.EndpointKeys.FromRef,
       IncludeFaded: 'includeFaded',
-      Query: 'q',
-      Page: 'page',
       PactPage: 'pactPage',
-      PageSize: 'pageSize',
     }),
-    ItemListParams: Object.freeze(['status', 'holder', 'holderKind', 'holderRef', 'q', 'page', 'pageSize']),
     RelationshipListParams: Object.freeze([
-      'q',
+      RequestChecks.QueryParam,
       'pactStatus',
-      'fromKind',
-      'fromRef',
+      WorldStateRequest.EndpointKeys.FromKind,
+      WorldStateRequest.EndpointKeys.FromRef,
       'includeFaded',
-      'page',
+      WorldStateRequest.PageRule.name,
       'pactPage',
-      'pageSize',
-    ]),
-    PageRule: Object.freeze({
-      name: 'page',
-      min: 1,
-      max: Number.MAX_SAFE_INTEGER,
-      defaultValue: WorldStateStore.Settings.DefaultPage,
-    }),
-    PageSizeRule: Object.freeze({
-      name: 'pageSize',
-      min: 1,
-      max: WorldStateStore.Settings.MaxPageSize,
-      defaultValue: WorldStateStore.Settings.DefaultPageSize,
-    }),
-    ItemCreateKeys: Object.freeze([
-      'name',
-      'description',
-      'quantityText',
-      'holder',
-      'holderKind',
-      'holderRef',
-      'holderLabel',
-      'visibility',
-      'knowers',
-      'pinned',
-    ]),
-    ItemPatchKeys: Object.freeze([
-      'name',
-      'description',
-      'quantityText',
-      'holder',
-      'holderKind',
-      'holderRef',
-      'holderLabel',
-      'status',
-      'endReason',
-      'visibility',
-      'knowers',
-      'pinned',
-      'split',
-    ]),
-    SplitKeys: Object.freeze(['remainingQuantityText', 'branches']),
-    SplitBranchKeys: Object.freeze([
-      'holder',
-      'holderKind',
-      'holderRef',
-      'holderLabel',
-      'quantityText',
-      'notes',
-      'name',
-      'description',
-      'visibility',
-      'knowers',
+      WorldStateRequest.PageSizeRule.name,
     ]),
     RelationshipPutKeys: Object.freeze([
-      'from',
-      'fromKind',
-      'fromRef',
-      'fromLabel',
-      'to',
-      'toKind',
-      'toRef',
-      'toLabel',
+      ...Object.values(WorldStateRequest.EndpointKeys),
       'bond',
       'temperature',
       'visibility',
@@ -544,74 +275,20 @@ export class Router {
       'pinned',
       'needsReview',
     ]),
-    PactCreateKeys: Object.freeze([
-      'from',
-      'fromKind',
-      'fromRef',
-      'fromLabel',
-      'to',
-      'toKind',
-      'toRef',
-      'toLabel',
-      'summary',
-      'visibility',
-      'knowers',
-      'pinned',
-    ]),
-    PactPatchKeys: Object.freeze(['summary', 'status', 'endReason', 'visibility', 'knowers', 'pinned']),
-    KnowerKeys: Object.freeze(['knowerKind', 'knowerRef', 'knowerLabel']),
-    NoKeys: Object.freeze([]),
-    SplitField: 'split',
-    EndpointKeys: Object.freeze({
-      FromText: 'from',
-      FromKind: 'fromKind',
-      FromRef: 'fromRef',
-      FromLabel: 'fromLabel',
-      ToText: 'to',
-      ToKind: 'toKind',
-      ToRef: 'toRef',
-      ToLabel: 'toLabel',
-    }),
     Label: Object.freeze({
-      ItemsQuery: 'items query',
       RelationshipsQuery: 'relationships query',
-      ItemCreate: 'item',
-      ItemPatch: 'itemPatch',
-      ItemSplit: 'itemSplit',
-      ItemSplitBranch: 'itemSplitBranch',
       Relationship: 'relationship',
       RelationshipPatch: 'relationshipPatch',
       FacetCreate: 'relationshipFacet',
       FacetPatch: 'relationshipFacetPatch',
       MilestoneCreate: 'relationshipMilestone',
       MilestonePatch: 'relationshipMilestonePatch',
-      PactCreate: 'pact',
-      PactPatch: 'pactPatch',
-      Knower: 'knower',
-      MigrationPreview: 'worldStateMigrationPreview',
-      MigrationApply: 'worldStateMigrationApply',
-      MigrationDismiss: 'worldStateMigrationDismiss',
-      RestructurePreview: 'relationshipRestructurePreview',
-      RestructureApply: 'relationshipRestructureApply',
-      RestructureDismiss: 'relationshipRestructureDismiss',
     }),
     Status: Object.freeze({
       Ok: 200,
       Created: 201,
       BadRequest: 400,
       NotFound: 404,
-      Conflict: 409,
-      ServiceUnavailable: 503,
-    }),
-    AcceptHeader: 'accept',
-    EventStreamMime: 'text/event-stream',
-    SseEvent: Object.freeze({
-      Progress: 'progress',
-    }),
-    ExtractorWarnScope: Object.freeze({
-      MemoryUpdate: 'world_state.memory_update',
-      BookPassExtract: 'world_state.book_pass_extract',
-      BookPassAudit: 'world_state.book_pass_audit',
     }),
     Messages: Object.freeze({
       BadExtractorService:
@@ -620,64 +297,28 @@ export class Router {
         'worldStateMigrationService must be null or provide countLegacyFacts(), preview(), apply(), and dismiss().',
       BadRelationshipRestructureService:
         'relationshipRestructureService must be null or provide previewStream(), apply(), and dismiss().',
-      MigrationUnavailable: 'World-state migration service is not available.',
-      RelationshipRestructureUnavailable: 'Relationship restructure service is not available.',
-      EmptyPatch: 'At least one field must be provided.',
       PinnedBoolean: 'pinned must be a boolean.',
       NeedsReviewBoolean: 'needsReview must be a boolean.',
       InvalidFromKindParam: 'fromKind must be a valid EntityRefKind.',
       InvalidFromRefParam: 'fromRef must be a non-empty string.',
       InvalidIncludeFadedParam: 'includeFaded must be true or false.',
       InvalidFacetId: 'facetId must be null or a non-empty string.',
-      SplitConflict: 'split cannot be combined with other item update fields.',
-      SplitBranchesRequired: 'split.branches must be a non-empty array.',
-      SplitNotesConflict: 'split branch cannot specify both notes and description.',
-      InvalidHolderConflict: 'Specify either holder or holderKind/holderRef/holderLabel, not both.',
-      HolderRequired: 'holder or holderKind, holderRef, and holderLabel are required.',
-      HolderTupleIncomplete: 'holderKind, holderRef, and holderLabel must all be non-empty strings.',
-      InvalidHolderParam: 'holder query parameter must be a non-empty string.',
-      ConflictingHolderParams: 'Cannot filter items by both holder and holderKind/holderRef.',
-      InvalidHolderKindParam: 'holderKind must be a valid ItemHolderKind.',
-      InvalidHolderRefParam: 'holderRef must be a non-empty string.',
-      InvalidStatusFilter: 'status must be active, history, all, consumed, destroyed, or lost.',
       InvalidPactStatusFilter: 'pactStatus must be active, history, all, fulfilled, broken, or ended.',
-      InvalidKnowersArray: 'knowers must be an array.',
-      InvalidKnowerEntry: 'Each knower must be a non-empty string or a valid knower object.',
-      InvalidEndpointConflictPrefix: 'Specify either ',
-      InvalidEndpointConflictJoin: ' or ',
-      InvalidEndpointConflictSuffix: ', not both.',
-      EndpointRequiredPrefix: 'Missing required endpoint: ',
-      EndpointTupleSuffix: ' requires non-empty kind, ref, and label.',
-      ItemNotFoundPrefix: 'Item not found: ',
       RelationshipNotFoundPrefix: 'Relationship not found: ',
       FacetNotFoundPrefix: 'Relationship facet not found: ',
       MilestoneNotFoundPrefix: 'Relationship milestone not found: ',
-      PactNotFoundPrefix: 'Pact not found: ',
-      UnknownQueryParamPrefix: 'Unsupported ',
-      UnknownQueryParamJoin: ' parameter: ',
     }),
   });
 
   #store;
-  #scribeService;
-  #museService;
-  #bookPassService;
-  #worldStateExtractorService;
-  #worldStateMigrationService;
+  #worldStateRequest;
   #relationshipRestructureService;
-  #turnEngine;
-  #campaignGeneratorService;
   #publicDir;
   #csrfToken;
   #port;
   #rateLimiter;
-  #modelAvailability;
-  #serverLog;
-  #secretRedactor;
   #errorAnswer;
   #campaignGate;
-  #streamRunner;
-  #modelChecks;
   #routeTable;
 
   /**
@@ -865,11 +506,11 @@ export class Router {
     }
 
     this.#store = store;
-    this.#scribeService = scribeService;
-    this.#museService = museService;
-    this.#bookPassService = bookPassService;
+    this.#worldStateRequest = new WorldStateRequest({ store, scribeService });
+    let resolvedExtractorService;
+    let resolvedMigrationService;
     if (worldStateExtractorService !== null) {
-      this.#worldStateExtractorService = worldStateExtractorService;
+      resolvedExtractorService = worldStateExtractorService;
     } else if (
       store.worldState !== null &&
       store.worldState !== undefined &&
@@ -887,7 +528,7 @@ export class Router {
       typeof scribeService.loadState === Router.#WorldState.FunctionType &&
       typeof scribeService.listAllCharacters === Router.#WorldState.FunctionType
     ) {
-      this.#worldStateExtractorService = new WorldStateExtractorService({
+      resolvedExtractorService = new WorldStateExtractorService({
         store,
         client:
           client !== null &&
@@ -900,10 +541,10 @@ export class Router {
         serverLog,
       });
     } else {
-      this.#worldStateExtractorService = null;
+      resolvedExtractorService = null;
     }
     if (worldStateMigrationService !== null) {
-      this.#worldStateMigrationService = worldStateMigrationService;
+      resolvedMigrationService = worldStateMigrationService;
     } else if (
       store.worldState !== null &&
       store.worldState !== undefined &&
@@ -913,14 +554,14 @@ export class Router {
       typeof store.setCampaignWorldStateMigratedAt === Router.#WorldState.FunctionType &&
       typeof scribeService.loadState === Router.#WorldState.FunctionType
     ) {
-      this.#worldStateMigrationService = new WorldStateMigrationService({
+      resolvedMigrationService = new WorldStateMigrationService({
         store,
         client,
         scribeService,
         modelCatalog: typeof modelCatalog.contextLength === Router.#WorldState.FunctionType ? modelCatalog : null,
       });
     } else {
-      this.#worldStateMigrationService = null;
+      resolvedMigrationService = null;
     }
     if (relationshipRestructureService !== null) {
       this.#relationshipRestructureService = relationshipRestructureService;
@@ -955,26 +596,22 @@ export class Router {
     } else {
       this.#relationshipRestructureService = null;
     }
-    this.#turnEngine = turnEngine;
     this.#campaignGate = new CampaignGate({ store, turnEngine });
-    this.#campaignGeneratorService = campaignGeneratorService;
     this.#publicDir = publicDir;
     this.#csrfToken = csrfToken;
     this.#port = port;
     this.#rateLimiter = rateLimiter;
-    this.#modelAvailability = modelAvailability;
-    this.#serverLog = serverLog;
-    this.#secretRedactor = new SecretRedactor({ config });
-    this.#errorAnswer = new ErrorAnswer({ serverLog, redactor: this.#secretRedactor });
-    this.#streamRunner = new StreamRunner({ activeControllers, redactor: this.#secretRedactor, serverLog });
+    const secretRedactor = new SecretRedactor({ config });
+    this.#errorAnswer = new ErrorAnswer({ serverLog, redactor: secretRedactor });
+    const streamRunner = new StreamRunner({ activeControllers, redactor: secretRedactor, serverLog });
     const avatarResponder = new AvatarResponder({
       client,
       config,
       modelCatalog,
       store,
-      streams: this.#streamRunner,
+      streams: streamRunner,
     });
-    this.#modelChecks = new ModelChecks({ modelAvailability });
+    const modelChecks = new ModelChecks({ modelAvailability });
     const services = new HttpServices({
       store,
       config,
@@ -985,18 +622,25 @@ export class Router {
       modelCatalog,
       ruleDefaults: new RuleDefaults(),
       worldDefaults: new WorldDefaults(),
-      streamRunner: this.#streamRunner,
-      modelChecks: this.#modelChecks,
+      streamRunner,
+      modelChecks,
       avatarResponder,
       campaignGate: this.#campaignGate,
       pedantService,
-      scribeService: this.#scribeService,
+      scribeService,
       bookSync: new BookSync({ store, scribeService }),
-      turnEngine: this.#turnEngine,
-      secretRedactor: this.#secretRedactor,
-      modelAvailability: this.#modelAvailability,
+      turnEngine,
+      secretRedactor,
+      modelAvailability,
       brainRoundService,
       sceneImageService,
+      campaignGeneratorService,
+      bookPassService,
+      museService,
+      worldStateExtractorService: resolvedExtractorService,
+      worldStateRequest: this.#worldStateRequest,
+      worldStateMigrationService: resolvedMigrationService,
+      relationshipRestructureService: this.#relationshipRestructureService,
     });
     this.#routeTable = new RouteTable({
       app: RouteApp.shared(),
@@ -1009,9 +653,13 @@ export class Router {
     new CharacterRoutes(services).register(this.#routeTable);
     new CoreRoutes(services).register(this.#routeTable);
     new FindingRoutes(services).register(this.#routeTable);
+    new GeneratorRoutes(services).register(this.#routeTable);
     new LibraryRoutes(services).register(this.#routeTable);
     new LoreRoutes(services).register(this.#routeTable);
+    new MemoryRoutes(services).register(this.#routeTable);
     new SceneImageRoutes(services).register(this.#routeTable);
+    new TurnRoutes(services).register(this.#routeTable);
+    new WorldStateRoutes(services).register(this.#routeTable);
   }
 
   /**
@@ -1173,7 +821,12 @@ export class Router {
             (
               (segments.length === 4 && segments[3] === 'turns') ||
               (segments.length === 5 && segments[3] === 'turns' && segments[4] === 'regenerate') ||
-              Router.#isBeatRegenerateRoute(segments) ||
+              (segments.length === Router.#Turn.SegmentCountBeatRegenerate &&
+                segments[Router.#Turn.TurnsSegmentIndex] === Router.#Turn.Segment &&
+                segments[Router.#Turn.LatestSegmentIndex] === Router.#Turn.LatestSegment &&
+                segments[Router.#Turn.BeatsSegmentIndex] === Router.#Turn.BeatsSegment &&
+                segments[Router.#Turn.BeatIdSegmentIndex].length > Router.#Turn.Zero &&
+                segments[Router.#Turn.RegenerateSegmentIndex] === Router.#Turn.RegenerateSegment) ||
               (segments.length === Router.#Flashback.SegmentCount &&
                 segments[Router.#Flashback.RouteIndex] === Router.#Flashback.Segment &&
                 segments[Router.#Flashback.SubRouteIndex] === Router.#Flashback.EndSegment) ||
@@ -1267,1486 +920,8 @@ export class Router {
   async handleLegacy(request, response, context) {
     const { method, pathname, segments, searchParams, extraSecrets } = context;
     try {
-      if (segments.length === 3 && segments[1] === Router.#Generator.Segment) {
-        const generatorRoute = segments[2];
-        const generatorRouteMap = new Map([
-          [
-            Router.#Generator.Route.Scenario,
-            {
-              keys: Router.#Generator.ScenarioKeys,
-              context: Router.#Generator.Context.Scenario,
-              execute: (body, modelOverride, signal) => this.#campaignGeneratorService.generateScenario({
-                campaignType: body.campaignType,
-                plotIdea: body.plotIdea,
-                hooksCount: body.hooksCount,
-                modelOverride,
-                signal,
-              }),
-            },
-          ],
-          [
-            Router.#Generator.Route.Player,
-            {
-              keys: Router.#Generator.PlayerKeys,
-              context: Router.#Generator.Context.Player,
-              execute: (body, modelOverride, signal) => this.#campaignGeneratorService.generatePlayer({
-                scenario: body.scenario,
-                nameHint: body.nameHint,
-                concept: body.concept,
-                modelOverride,
-                signal,
-              }),
-            },
-          ],
-          [
-            Router.#Generator.Route.Character,
-            {
-              keys: Router.#Generator.CharacterKeys,
-              context: Router.#Generator.Context.Character,
-              execute: (body, modelOverride, signal) => this.#campaignGeneratorService.generateCharacter({
-                scenario: body.scenario,
-                player: body.player,
-                existingCast: body.existingCast,
-                concept: body.concept,
-                tier: body.tier,
-                modelOverride,
-                signal,
-              }),
-            },
-          ],
-          [
-            Router.#Generator.Route.CharacterField,
-            {
-              keys: Router.#Generator.CharacterFieldKeys,
-              context: Router.#Generator.Context.CharacterField,
-              execute: (body, modelOverride, signal) => this.#campaignGeneratorService.regenerateCharacterField({
-                scenario: body.scenario,
-                player: body.player,
-                characterDraft: body.characterDraft,
-                fieldName: body.fieldName,
-                guidance: body.guidance,
-                modelOverride,
-                signal,
-              }),
-            },
-          ],
-          [
-            Router.#Generator.Route.EncounterConfig,
-            {
-              keys: Router.#Generator.EncounterConfigKeys,
-              context: Router.#Generator.Context.EncounterConfig,
-              execute: (body, modelOverride, signal) => this.#campaignGeneratorService.generateEncounterConfig({
-                scenario: body.scenario,
-                player: body.player,
-                cast: body.cast,
-                regionPrompt: body.regionPrompt,
-                currentConfig: body.currentConfig,
-                campaignId: null,
-                modelOverride,
-                signal,
-              }),
-            },
-          ],
-          [
-            Router.#Generator.Route.Glossary,
-            {
-              keys: Router.#Generator.GlossaryKeys,
-              context: Router.#Generator.Context.Glossary,
-              execute: (body, modelOverride, signal) => this.#campaignGeneratorService.generateGlossary({
-                scenario: body.scenario,
-                player: body.player,
-                cast: body.cast,
-                existingEntries: body.existingEntries,
-                guidance: body.guidance,
-                count: body.count,
-                campaignId: null,
-                modelOverride,
-                signal,
-              }),
-            },
-          ],
-          [
-            Router.#Generator.Route.Opening,
-            {
-              keys: Router.#Generator.OpeningKeys,
-              context: Router.#Generator.Context.Opening,
-              execute: (body, modelOverride, signal) => this.#campaignGeneratorService.generateOpening({
-                campaignType: body.campaignType,
-                scenario: body.scenario,
-                player: body.player,
-                cast: body.cast,
-                encounterConfig: body.encounterConfig,
-                glossary: body.glossary,
-                scenePrompt: body.scenePrompt,
-                draftText: body.draftText,
-                modelOverride,
-                signal,
-              }),
-            },
-          ],
-        ]);
-        const routeSpec = generatorRouteMap.get(generatorRoute);
-        if (routeSpec !== undefined) {
-          await this.#handleGeneratorPost({
-            request,
-            response,
-            method,
-            allowEmptyBody: false,
-            keys: routeSpec.keys,
-            context: routeSpec.context,
-            execute: ({ body, modelOverride, signal }) => routeSpec.execute(body, modelOverride, signal),
-          });
-          return;
-        }
-      }
-
       if (segments.length >= 3 && segments[1] === 'campaigns' && segments[2].length > 0) {
         const campaignId = segments[2];
-
-        if (segments.length === 4 && segments[3] === 'turns') {
-          if (method === 'GET') {
-            this.#campaignGate.requireCampaign(campaignId);
-            const limit = RequestChecks.parseIntParam(searchParams.get('limit'), {
-              name: 'limit',
-              min: 1,
-              max: 50,
-              defaultValue: 50,
-            });
-            const beforeSeq = RequestChecks.parseIntParam(searchParams.get('beforeSeq'), {
-              name: 'beforeSeq',
-              min: 1,
-              max: Number.MAX_SAFE_INTEGER,
-              defaultValue: null,
-            });
-            Security.sendJson(response, 200, this.#store.listTurns(campaignId, { limit, beforeSeq }));
-            return;
-          }
-          if (method === Router.#Turn.MethodPost) {
-            const campaign = this.#campaignGate.requireCampaign(campaignId);
-            const body = await Security.readJsonBody(request);
-            if (Object.hasOwn(body, Router.#Turn.NarrationKey)) {
-              throw HttpError.create(400, Router.#Turn.NarrationRemovedMessage);
-            }
-            RequestChecks.assertAllowedKeys(body, Router.#Turn.CreateKeys, Router.#Turn.TurnLabel);
-
-            const continueScene = body.continueScene === undefined ? false : body.continueScene;
-            if (typeof continueScene !== Router.#Logging.TypeNames.Boolean) {
-              throw HttpError.create(Router.#Turn.StatusBadRequest, Router.#Turn.ContinueSceneTypeError);
-            }
-            const includePlayer = body.includePlayer === undefined ? false : body.includePlayer;
-            if (typeof includePlayer !== Router.#Logging.TypeNames.Boolean) {
-              throw HttpError.create(Router.#Turn.StatusBadRequest, Router.#Turn.IncludePlayerTypeError);
-            }
-            if (includePlayer && !continueScene) {
-              throw HttpError.create(
-                Router.#Turn.StatusBadRequest,
-                Router.#Turn.IncludePlayerRequiresContinueError,
-              );
-            }
-
-            const mode = body.mode === undefined ? TurnMode.Normal : body.mode;
-            TurnMode.label(mode);
-            if (continueScene && mode !== TurnMode.Normal) {
-              throw HttpError.create(Router.#Turn.StatusBadRequest, Router.#Turn.ContinueSceneModeError);
-            }
-            const rawText = body.text === undefined && (mode === TurnMode.Encounter || continueScene)
-              ? Router.#Turn.EmptyText
-              : body.text;
-            if (typeof rawText !== Router.#Logging.TypeNames.String) {
-              throw HttpError.create(Router.#Turn.StatusBadRequest, Router.#Turn.TextTypeError);
-            }
-            if (continueScene && rawText.trim().length > Router.#Bookkeeping.Zero) {
-              throw HttpError.create(Router.#Turn.StatusBadRequest, Router.#Turn.ContinueSceneTextError);
-            }
-            const oocNudge = body.oocNudge === undefined ? null : body.oocNudge;
-            if (oocNudge !== null && typeof oocNudge !== Router.#Logging.TypeNames.String) {
-              throw HttpError.create(Router.#Turn.StatusBadRequest, Router.#Turn.OocNudgeTypeError);
-            }
-            if (!continueScene && !(mode === TurnMode.Encounter && rawText.trim().length === Router.#Bookkeeping.Zero)) {
-              this.#readCampaignPlayerMessage(campaign, rawText, mode);
-            }
-
-            const profile = CampaignTypeProfile.for(campaign.campaignType);
-            this.#modelChecks.assertModelsAvailable(campaignId, this.#turnAvailabilityOptions(campaignId, profile));
-            this.#campaignGate.requireIdleCampaign(campaignId);
-
-            await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
-              await this.#streamRunner.runSseStream(request, response, async (signal, emit) => {
-                return await this.#turnEngine.runTurn({
-                  campaignId,
-                  text: rawText,
-                  mode,
-                  oocNudge,
-                  continueScene,
-                  includePlayer,
-                  signal,
-                  emit,
-                });
-              }, { sendTurnDone: true, campaignId });
-            });
-            return;
-          }
-          Security.sendJson(response, 405, { error: Router.#Turn.MethodNotAllowed });
-          return;
-        }
-
-        if (
-          segments.length === 5 &&
-          segments[3] === Router.#Turn.Segment &&
-          segments[4] === Router.#Turn.PreviewSegment
-        ) {
-          if (method !== Router.#Turn.MethodPost) {
-            Security.sendJson(response, 405, { error: Router.#Turn.MethodNotAllowed });
-            return;
-          }
-          const campaign = this.#campaignGate.requireCampaign(campaignId);
-          const body = await Security.readJsonBody(request);
-          RequestChecks.assertAllowedKeys(body, Router.#Turn.PreviewKeys, Router.#Turn.PreviewLabel);
-          if (typeof body.text !== 'string') {
-            throw HttpError.create(400, Router.#Turn.TextTypeError);
-          }
-          const flashbackDraft = body.flashbackDraft === undefined ? null : body.flashbackDraft;
-          const preview = PlayerMessageReader.formatPreview(
-            this.#readCampaignPlayerMessage(campaign, body.text, TurnMode.Normal, { flashbackDraft }),
-          );
-          Security.sendJson(response, 200, preview);
-          return;
-        }
-
-        if (
-          segments.length === Router.#Flashback.SegmentCount &&
-          segments[Router.#Flashback.RouteIndex] === Router.#Flashback.Segment &&
-          segments[Router.#Flashback.SubRouteIndex] === Router.#Flashback.StartSegment
-        ) {
-          const flashbackConfig = Router.#Flashback;
-          if (method !== flashbackConfig.MethodPost) {
-            Security.sendJson(response, flashbackConfig.Status.MethodNotAllowed, {
-              error: flashbackConfig.Messages.MethodNotAllowed,
-            });
-            return;
-          }
-          this.#campaignGate.requireCampaign(campaignId);
-          const body = await Security.readJsonBody(request);
-          RequestChecks.assertAllowedKeys(body, flashbackConfig.StartKeys, flashbackConfig.StartLabel);
-          this.#campaignGate.requireIdleCampaign(campaignId);
-          const started = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
-            return await this.#streamRunner.runWithAbortController(request, response, async (signal) => {
-              return await this.#turnEngine.startFlashback({
-                campaignId,
-                mode: body.mode,
-                povCharacterId: body.povCharacterId,
-                eraLabel: body.eraLabel,
-                location: body.location,
-                castIds: body.castIds,
-                initialNpcs: body.initialNpcs,
-                signal,
-              });
-            });
-          });
-          Security.sendJson(response, flashbackConfig.Status.Ok, started);
-          return;
-        }
-
-        if (
-          segments.length === Router.#Flashback.SegmentCount &&
-          segments[Router.#Flashback.RouteIndex] === Router.#Flashback.Segment &&
-          segments[Router.#Flashback.SubRouteIndex] === Router.#Flashback.EndSegment
-        ) {
-          const flashbackConfig = Router.#Flashback;
-          if (method !== flashbackConfig.MethodPost) {
-            Security.sendJson(response, flashbackConfig.Status.MethodNotAllowed, {
-              error: flashbackConfig.Messages.MethodNotAllowed,
-            });
-            return;
-          }
-          this.#campaignGate.requireCampaign(campaignId);
-          const body = await Security.readJsonBody(request, { allowEmpty: true });
-          RequestChecks.assertAllowedKeys(body, flashbackConfig.EndKeys, flashbackConfig.EndLabel);
-          this.#campaignGate.requireIdleCampaign(campaignId);
-          const ended = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
-            return await this.#streamRunner.runWithAbortController(request, response, async (signal) => {
-              return await this.#turnEngine.endFlashback({
-                campaignId,
-                signal,
-              });
-            });
-          });
-          Security.sendJson(response, flashbackConfig.Status.Ok, ended);
-          return;
-        }
-
-        if (segments.length === 5 && segments[3] === 'turns' && segments[4] === 'regenerate') {
-          if (method !== Router.#Turn.MethodPost) {
-            Security.sendJson(response, Router.#Turn.StatusMethodNotAllowed, { error: Router.#Turn.MethodNotAllowed });
-            return;
-          }
-          const campaign = this.#campaignGate.requireCampaign(campaignId);
-          await Security.readJsonBody(request, { allowEmpty: true });
-          const latestRegenerable = this.#store.getLatestRegenerableTurn(campaignId);
-          if (latestRegenerable === null) {
-            throw HttpError.create(Router.#Turn.StatusNotFound, Router.#Turn.NoLatestTurnRegenerateError);
-          }
-          this.#assertNotFlashbackExitTurn(latestRegenerable);
-          const profile = CampaignTypeProfile.for(campaign.campaignType);
-          this.#modelChecks.assertModelsAvailable(campaignId, this.#turnAvailabilityOptions(campaignId, profile));
-          this.#campaignGate.requireIdleCampaign(campaignId);
-
-          await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
-            await this.#streamRunner.runSseStream(request, response, async (signal, emit) => {
-              return await this.#turnEngine.regenerateLastTurn({
-                campaignId,
-                signal,
-                emit,
-              });
-            }, { sendTurnDone: true, campaignId });
-          });
-          return;
-        }
-
-        if (Router.#isBeatRegenerateRoute(segments)) {
-          if (method !== Router.#Turn.MethodPost) {
-            Security.sendJson(response, Router.#Turn.StatusMethodNotAllowed, { error: Router.#Turn.MethodNotAllowed });
-            return;
-          }
-          this.#campaignGate.requireCampaign(campaignId);
-          await Security.readJsonBody(request, { allowEmpty: true });
-          const latestRegenerable = this.#store.getLatestRegenerableTurn(campaignId);
-          if (latestRegenerable === null) {
-            throw HttpError.create(Router.#Turn.StatusNotFound, Router.#Turn.NoLatestTurnRegenerateError);
-          }
-          this.#assertNotFlashbackExitTurn(latestRegenerable);
-
-          const beatId = segments[Router.#Turn.BeatIdSegmentIndex];
-          const targetBeat = latestRegenerable.assistantTurn.beats.find((beat) => beat.id === beatId);
-          if (targetBeat === undefined) {
-            throw HttpError.create(
-              Router.#Turn.StatusNotFound,
-              `${Router.#Turn.BeatNotFoundPrefix}${beatId}`,
-            );
-          }
-
-          const isEligibleNarrator = targetBeat.speakerType === SpeakerType.Narrator;
-          const isEligibleCast =
-            targetBeat.speakerType === SpeakerType.Character &&
-            typeof targetBeat.characterId === Router.#Logging.TypeNames.String &&
-            targetBeat.characterId.trim().length > Router.#Turn.Zero;
-          if (!isEligibleNarrator && !isEligibleCast) {
-            throw HttpError.create(
-              Router.#Turn.StatusConflict,
-              TurnEngine.Settings.RegenerateBeatIneligibleError,
-            );
-          }
-
-          const resolvedModels = CampaignModelSettings.resolveForCampaign(this.#store, campaignId).models;
-          let targetModelId;
-          let targetModelLabel;
-          if (isEligibleNarrator) {
-            const composerSlot = CampaignModelSettings.Settings.SlotNames.Composer;
-            targetModelId = resolvedModels[composerSlot];
-            targetModelLabel = `${Router.#Turn.SlotLabelPrefix}${composerSlot}${Router.#Turn.SlotLabelSuffix}`;
-          } else {
-            const targetCharacter = this.#store.getCharacter(campaignId, targetBeat.characterId);
-            if (targetCharacter === null || targetCharacter.archived === true) {
-              throw HttpError.create(
-                Router.#Turn.StatusConflict,
-                `${TurnEngine.Settings.RegenerateBeatArchivedCharPrefix}${targetBeat.speakerName}`,
-              );
-            }
-            const rawOverride = typeof targetCharacter.modelOverride === Router.#Logging.TypeNames.String
-              ? targetCharacter.modelOverride.trim()
-              : Router.#Turn.EmptyText;
-            if (rawOverride.length > Router.#Turn.Zero) {
-              targetModelId = rawOverride;
-              targetModelLabel = `${targetCharacter.name}${Router.#Turn.OverrideLabelSuffix}`;
-            } else {
-              targetModelId = resolvedModels[targetCharacter.tier];
-              targetModelLabel = `${Router.#Turn.SlotLabelPrefix}${targetCharacter.tier}${Router.#Turn.SlotLabelSuffix}`;
-            }
-          }
-
-          const blockingMessage =
-            typeof this.#modelAvailability.blockingMessageForModel === Router.#Logging.TypeNames.Function
-              ? this.#modelAvailability.blockingMessageForModel({
-                  modelId: targetModelId,
-                  label: targetModelLabel,
-                })
-              : null;
-          if (blockingMessage !== null) {
-            throw HttpError.create(Router.#Turn.StatusConflict, blockingMessage);
-          }
-          this.#campaignGate.requireIdleCampaign(campaignId);
-
-          await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
-            await this.#streamRunner.runSseStream(request, response, async (signal, emit) => {
-              return await this.#turnEngine.regenerateBeat({
-                campaignId,
-                beatId,
-                signal,
-                emit,
-              });
-            }, { sendTurnDone: true, campaignId });
-          });
-          return;
-        }
-
-        if (segments.length === 5 && segments[3] === 'turns' && segments[4] === 'last') {
-          if (method !== 'DELETE') {
-            Security.sendJson(response, 405, { error: 'Method not allowed.' });
-            return;
-          }
-          this.#campaignGate.requireCampaign(campaignId);
-          const latestRegenerable = this.#store.getLatestRegenerableTurn(campaignId);
-          if (latestRegenerable === null) {
-            throw HttpError.create(404, 'No latest turn pair available to delete.');
-          }
-          this.#campaignGate.requireIdleCampaign(campaignId);
-          const deleted = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
-            await this.#campaignGate.abortCampaignBookkeeping(campaignId);
-            return this.#turnEngine.deleteLastTurnPair({ campaignId });
-          });
-          Security.sendJson(response, 200, deleted);
-          return;
-        }
-
-        if (segments.length === 5 && segments[3] === 'turns' && segments[4].length > 0) {
-          const turnId = segments[4];
-          if (method !== 'PATCH') {
-            Security.sendJson(response, 405, { error: 'Method not allowed.' });
-            return;
-          }
-          this.#campaignGate.requireCampaign(campaignId);
-          const existingTurn = this.#store.getTurn(campaignId, turnId);
-          if (existingTurn === null) {
-            throw HttpError.create(404, `Turn not found: ${turnId}`);
-          }
-          const body = await Security.readJsonBody(request);
-          RequestChecks.assertAllowedKeys(body, ['text', 'beatId'], 'editTurn');
-          if (typeof body.text !== 'string' || body.text.trim().length === 0) {
-            throw HttpError.create(400, 'text must be a non-empty string.');
-          }
-          if (body.beatId !== undefined && body.beatId !== null && (typeof body.beatId !== 'string' || body.beatId.trim().length === 0)) {
-            throw HttpError.create(400, 'beatId must be null or a non-empty string.');
-          }
-          this.#campaignGate.requireIdleCampaign(campaignId);
-          const editResult = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
-            await this.#campaignGate.abortCampaignBookkeeping(campaignId);
-            return this.#turnEngine.editTurn({
-              campaignId,
-              turnId,
-              text: body.text,
-              beatId: body.beatId ?? null,
-            });
-          });
-          Security.sendJson(response, Router.#Turn.StatusOk, editResult);
-          return;
-        }
-
-        if (segments.length === 4 && segments[3] === 'memory') {
-          if (method !== 'GET') {
-            Security.sendJson(response, 405, { error: 'Method not allowed.' });
-            return;
-          }
-          const campaign = this.#campaignGate.requireEnsembleCampaign(campaignId);
-          let section = 'subjects';
-          if (searchParams.has('section')) {
-            const requestedSection = searchParams.get('section');
-            if (!Router.#MemorySections.has(requestedSection)) {
-              throw HttpError.create(400, `Invalid memory section: ${String(requestedSection)}`);
-            }
-            section = requestedSection;
-          }
-          const limit = RequestChecks.parseIntParam(searchParams.get('limit'), {
-            name: 'limit',
-            min: 1,
-            max: 50,
-            defaultValue: 25,
-          });
-          const afterOffset = RequestChecks.parseIntParam(searchParams.get('after'), {
-            name: 'after',
-            min: 0,
-            max: Number.MAX_SAFE_INTEGER,
-            defaultValue: 0,
-          });
-          const rawQuery = searchParams.get('query') ?? '';
-          const normalizedQuery = rawQuery.trim().toLowerCase();
-
-          const loaded = this.#scribeService.loadState(campaignId);
-          const state = loaded.state;
-          const subjectLabels = ScribeAnalyzer.labels(state);
-
-          const allSubjects = state.subjects
-            .filter((subject) => subject.mergedInto === null)
-            .map((subject) => ({
-              id: subject.id,
-              label: subject.label,
-              name: subject.name,
-              kind: subject.kind,
-              aka: subject.aka,
-            }));
-
-          const inForceFacts = state.facts.filter((fact) => fact.status === ScribeReplay.Status.InForce);
-
-          /**
-           * @param {object} fact
-           * @returns {object}
-           */
-          const enrichFact = (fact) => {
-            const audience = ScribeKnowledge.audience(state, fact);
-            const knownBy = audience === ScribeKnowledge.Everyone ? ScribeKnowledge.Everyone : [...audience];
-            const knownByLabels = audience === ScribeKnowledge.Everyone
-              ? ScribeKnowledge.Everyone
-              : audience.map((subjectId) => subjectLabels.get(subjectId) ?? subjectId);
-            const targetLabel = fact.target !== null
-              ? (subjectLabels.get(fact.target) ?? fact.target)
-              : (fact.targetText ?? null);
-            const scope = fact.scope ?? (fact.hidden ? ScribeAnswer.Scope.Hidden : ScribeAnswer.Scope.Public);
-            const domains = Object.freeze([...(fact.domains ?? [])]);
-            return {
-              id: fact.id,
-              subjectId: fact.subject,
-              subjectLabel: subjectLabels.get(fact.subject) ?? fact.subject,
-              category: fact.category,
-              text: fact.text,
-              targetId: fact.target,
-              targetLabel,
-              status: fact.status,
-              hidden: Boolean(fact.hidden),
-              scope,
-              domains,
-              pinned: Boolean(fact.pinned || fact.made),
-              origin: fact.origin,
-              position: fact.position,
-              knownBy,
-              knownByLabels,
-            };
-          };
-
-          const allFacts = [];
-          const allRelations = [];
-          const allRulings = [];
-          for (const fact of inForceFacts) {
-            const enriched = enrichFact(fact);
-            if (fact.category === ScribeCategory.Settings.RelationCategory) {
-              allRelations.push(enriched);
-            } else {
-              allFacts.push(enriched);
-            }
-            if (
-              fact.pinned === true ||
-              fact.made === true ||
-              fact.origin === ScribeLogCore.Origin.Operator ||
-              fact.origin === ScribeLogCore.Origin.Notes ||
-              Boolean(state.editOrigins?.[fact.id])
-            ) {
-              allRulings.push(enriched);
-            }
-          }
-
-          const allThreads = state.threads.map((threadEntry) => ({
-            id: threadEntry.id,
-            text: threadEntry.text,
-            subjectId: threadEntry.subject ?? null,
-            subjectLabel: threadEntry.subject ? (subjectLabels.get(threadEntry.subject) ?? threadEntry.subject) : null,
-            position: threadEntry.position,
-            origin: threadEntry.origin,
-            closed: threadEntry.closed,
-          }));
-
-          const sectionMap = {
-            subjects: allSubjects,
-            facts: allFacts,
-            relations: allRelations,
-            threads: allThreads,
-            rulings: allRulings,
-          };
-
-          const fullItems = sectionMap[section];
-          const filteredItems = normalizedQuery.length === 0
-            ? fullItems
-            : fullItems.filter((item) => {
-                if (section === 'subjects') {
-                  return [item.label, item.name, item.kind, ...item.aka].some((field) => {
-                    return field.toLowerCase().includes(normalizedQuery);
-                  });
-                }
-                if (section === 'threads') {
-                  return [item.text, item.subjectLabel ?? '', item.closed?.how ?? ''].some((field) => {
-                    return field.toLowerCase().includes(normalizedQuery);
-                  });
-                }
-                const knownText = Array.isArray(item.knownByLabels)
-                  ? item.knownByLabels.join(ScribeAnalyzer.Settings.Space)
-                  : item.knownByLabels;
-                const domainsText = Array.isArray(item.domains)
-                  ? item.domains.join(ScribeAnalyzer.Settings.Space)
-                  : ScribeAnalyzer.Settings.Nothing;
-                const scopeText = item.scope ?? ScribeAnalyzer.Settings.Nothing;
-                return [
-                  item.subjectLabel,
-                  item.category,
-                  item.text,
-                  item.targetLabel ?? ScribeAnalyzer.Settings.Nothing,
-                  knownText,
-                  domainsText,
-                  scopeText,
-                ].some((field) => {
-                  return field.toLowerCase().includes(normalizedQuery);
-                });
-              });
-
-          const pageItems = filteredItems.slice(afterOffset, afterOffset + limit);
-          const nextCursor = afterOffset + pageItems.length < filteredItems.length
-            ? String(afterOffset + pageItems.length)
-            : null;
-
-          let belongingCount = Router.#WorldState.Zero;
-          let relationCount = Router.#WorldState.Zero;
-          for (const factEntry of state.facts) {
-            if (
-              factEntry.status !== ScribeReplay.Status.InForce &&
-              factEntry.status !== ScribeReplay.Status.Disputed
-            ) {
-              continue;
-            }
-            if (factEntry.category === Router.#WorldState.BelongingCategory) {
-              belongingCount += Router.#WorldState.One;
-            } else if (factEntry.category === Router.#WorldState.RelationCategory) {
-              relationCount += Router.#WorldState.One;
-            }
-          }
-          const legacyWorldStateCounts = {
-            belongingCount,
-            relationCount,
-            total: belongingCount + relationCount,
-          };
-
-          Security.sendJson(response, 200, {
-            section,
-            items: pageItems,
-            total: filteredItems.length,
-            nextCursor,
-            dirty: loaded.dirty,
-            lastTurnSeq: loaded.lastTurnSeq,
-            turnsSinceScribe: this.#store.countTurnsSinceScribe(campaignId),
-            worldStateMigratedAt: campaign.worldStateMigratedAt ?? null,
-            relationshipsRestructuredAt: campaign.relationshipsRestructuredAt ?? null,
-            legacyWorldStateCount: legacyWorldStateCounts.total,
-            legacyWorldStateCounts,
-            counts: {
-              subjects: allSubjects.length,
-              facts: allFacts.length,
-              relations: allRelations.length,
-              threads: allThreads.length,
-              rulings: allRulings.length,
-            },
-          });
-          return;
-        }
-
-        if (segments.length === 5 && segments[3] === 'memory' && segments[4] === 'update') {
-          if (method !== 'POST') {
-            Security.sendJson(response, 405, { error: 'Method not allowed.' });
-            return;
-          }
-          this.#campaignGate.requireEnsembleCampaign(campaignId);
-          await Security.readJsonBody(request, { allowEmpty: true });
-          this.#modelChecks.assertModelsAvailable(campaignId);
-          this.#campaignGate.requireIdleCampaign(campaignId);
-
-          const memoryResult = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
-            return await this.#streamRunner.runWithAbortController(request, response, async (signal) => {
-              await this.#campaignGate.awaitCampaignBookkeeping(campaignId, { signal });
-              const scribeResult = await this.#scribeService.updateMemory({ campaignId, signal });
-              let worldStateApplied = Router.#WorldState.Zero;
-              const warnings = [];
-              const refreshedCampaign = this.#store.getCampaign(campaignId);
-              if (
-                this.#worldStateExtractorService !== null &&
-                Router.#isWorldStateMigrated(refreshedCampaign)
-              ) {
-                try {
-                  const extractResult = await this.#worldStateExtractorService.extractPendingTurns({
-                    campaignId,
-                    signal,
-                  });
-                  if (extractResult !== null && typeof extractResult === Router.#WorldState.ObjectType) {
-                    if (
-                      Number.isInteger(extractResult.appliedCount) &&
-                      extractResult.appliedCount > Router.#WorldState.Zero
-                    ) {
-                      worldStateApplied = extractResult.appliedCount;
-                    }
-                    Router.#collectExtractorWarnings(extractResult, warnings);
-                  }
-                } catch (extractError) {
-                  if (AbortError.is(extractError) || signal.aborted) {
-                    throw extractError;
-                  }
-                  const message = this.#secretRedactor.redact(
-                    extractError instanceof Error ? extractError.message : String(extractError),
-                  );
-                  warnings.push(message);
-                  this.#serverLog?.warn(Router.#WorldState.ExtractorWarnScope.MemoryUpdate, {
-                    campaignId,
-                    error: message,
-                  });
-                }
-              }
-              return { scribeResult, worldStateApplied, warnings };
-            });
-          });
-
-          Security.sendJson(response, 200, {
-            updated: memoryResult.scribeResult.updated,
-            lastTurnSeq: memoryResult.scribeResult.lastTurnSeq,
-            scenesAdded: memoryResult.scribeResult.scenesAdded,
-            operationsAdded: memoryResult.scribeResult.operationsAdded,
-            dirty: false,
-            worldStateApplied: memoryResult.worldStateApplied,
-            warnings: memoryResult.warnings,
-          });
-          return;
-        }
-
-        if (
-          segments.length === Router.#BookPass.SegmentCount &&
-          segments[Router.#BookPass.RouteIndex] === Router.#BookPass.MemorySegment &&
-          segments[Router.#BookPass.SubRouteIndex] === Router.#BookPass.Segment
-        ) {
-          if (method !== Router.#BookPass.MethodPost) {
-            Security.sendJson(response, Router.#BookPass.StatusMethodNotAllowed, {
-              error: Router.#BookPass.Messages.MethodNotAllowed,
-            });
-            return;
-          }
-          const campaign = this.#campaignGate.requireEnsembleCampaign(campaignId);
-          const body = await Security.readJsonBody(request, { allowEmpty: true });
-          RequestChecks.assertAllowedKeys(body, Router.#BookPass.AllowedKeys, Router.#BookPass.Label);
-          if (
-            body.sceneNumber !== undefined &&
-            (!Number.isSafeInteger(body.sceneNumber) || body.sceneNumber < Router.#BookPass.One)
-          ) {
-            throw HttpError.create(
-              Router.#BookPass.StatusBadRequest,
-              Router.#BookPass.Messages.InvalidSceneNumber,
-            );
-          }
-          if (this.#bookPassService === null) {
-            throw HttpError.create(
-              Router.#BookPass.StatusServiceUnavailable,
-              Router.#BookPass.Messages.Unavailable,
-            );
-          }
-          this.#campaignGate.requireIdleCampaign(campaignId);
-          if (
-            typeof this.#store.getRunningBrainRound === Router.#Logging.TypeNames.Function &&
-            this.#store.getRunningBrainRound(campaignId) !== null
-          ) {
-            throw HttpError.create(Router.#BookPass.StatusConflict, CampaignGate.BusyMessage);
-          }
-
-          const collectedTurns = [];
-          let beforeSeq = null;
-          while (true) {
-            const turnPage = this.#store.listTurns(campaignId, {
-              limit: Router.#BookPass.PageLimit,
-              beforeSeq,
-            });
-            collectedTurns.push(...turnPage.items);
-            if (turnPage.nextCursor === null) {
-              break;
-            }
-            beforeSeq = turnPage.nextCursor;
-          }
-          const allTurns = collectedTurns.sort((leftTurn, rightTurn) => leftTurn.seq - rightTurn.seq);
-
-          let targetSceneNumber;
-          if (body.sceneNumber !== undefined) {
-            targetSceneNumber = body.sceneNumber;
-          } else {
-            const currentSceneNumber =
-              Number.isSafeInteger(campaign.sceneState?.sceneNumber) &&
-              campaign.sceneState.sceneNumber >= Router.#BookPass.One
-                ? campaign.sceneState.sceneNumber
-                : Router.#BookPass.One;
-            const priorSceneTurns = allTurns.filter((turn) => turn.sceneNumber < currentSceneNumber);
-            if (priorSceneTurns.length > Router.#BookPass.Zero) {
-              targetSceneNumber = priorSceneTurns.reduce(
-                (maxScene, turn) => Math.max(maxScene, turn.sceneNumber),
-                Router.#BookPass.Zero,
-              );
-            } else if (allTurns.some((turn) => turn.sceneNumber === currentSceneNumber)) {
-              targetSceneNumber = currentSceneNumber;
-            } else {
-              Security.sendJson(response, Router.#BookPass.StatusOk, {
-                ran: false,
-                sceneNumber: null,
-                operationsAdded: Router.#BookPass.Zero,
-                threadsClosed: Router.#BookPass.Zero,
-                threadsOpened: Router.#BookPass.Zero,
-                factsEnded: Router.#BookPass.Zero,
-                skippedReason: Router.#BookPass.SkippedNoSceneTurns,
-                worldStateAuditApplied: Router.#BookPass.Zero,
-                warnings: [],
-              });
-              return;
-            }
-          }
-
-          const sceneMaxSeq = allTurns
-            .filter((turn) => turn.sceneNumber === targetSceneNumber)
-            .reduce((maxSeq, turn) => Math.max(maxSeq, turn.seq), Router.#BookPass.Zero);
-
-          /**
-           * @returns {boolean}
-           * @throws {SyntaxError}
-           */
-          const hasUnreadUpToScene = () => {
-            if (sceneMaxSeq === Router.#BookPass.Zero) {
-              return false;
-            }
-            const bookRow = this.#store.getScribeBook(campaignId);
-            if (bookRow === null) {
-              return allTurns.some((turn) => turn.seq <= sceneMaxSeq);
-            }
-            const parsedLog = JSON.parse(bookRow.bookJson);
-            const readMap =
-              parsedLog !== null &&
-              typeof parsedLog === Router.#Logging.TypeNames.Object &&
-              parsedLog.read !== null &&
-              typeof parsedLog.read === Router.#Logging.TypeNames.Object
-                ? parsedLog.read
-                : null;
-            return allTurns.some((turn) => {
-              return turn.seq <= sceneMaxSeq && (readMap === null || !Object.hasOwn(readMap, turn.id));
-            });
-          };
-
-          const slotNames = CampaignModelSettings.Settings.SlotNames;
-          const hasCustomBookPassModel =
-            typeof this.#bookPassService.usesCustomModelProvider === Router.#Logging.TypeNames.Function &&
-            this.#bookPassService.usesCustomModelProvider() === true;
-          const resolvedBookPassModel =
-            CampaignModelSettings.resolveForCampaign(this.#store, campaignId).models[slotNames.BookPass];
-          if (
-            !hasCustomBookPassModel &&
-            (
-              typeof resolvedBookPassModel !== Router.#Logging.TypeNames.String ||
-              resolvedBookPassModel.trim().length === Router.#BookPass.Zero
-            )
-          ) {
-            throw HttpError.create(
-              Router.#BookPass.StatusBadRequest,
-              Router.#BookPass.Messages.ModelNotConfigured,
-            );
-          }
-
-          const isMigrated = Router.#isWorldStateMigrated(campaign);
-          const needsWorldStateCatchUp =
-            this.#worldStateExtractorService !== null &&
-            isMigrated &&
-            sceneMaxSeq > Router.#BookPass.Zero &&
-            Number(campaign.worldStateLastTurnSeq ?? Router.#BookPass.Zero) < sceneMaxSeq;
-          const requiredSlots = hasUnreadUpToScene() || needsWorldStateCatchUp
-            ? [slotNames.BookPass, slotNames.Scribe]
-            : [slotNames.BookPass];
-          this.#modelChecks.assertModelsAvailable(campaignId, { slots: requiredSlots, includeOverrides: false });
-
-          const summary = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
-            if (
-              typeof this.#store.getRunningBrainRound === Router.#Logging.TypeNames.Function &&
-              this.#store.getRunningBrainRound(campaignId) !== null
-            ) {
-              throw HttpError.create(Router.#BookPass.StatusConflict, CampaignGate.BusyMessage);
-            }
-            return await this.#streamRunner.runWithAbortController(request, response, async (signal) => {
-              await this.#campaignGate.awaitCampaignBookkeeping(campaignId, { signal });
-              if (hasUnreadUpToScene()) {
-                await this.#scribeService.updateMemory({ campaignId, upToSeq: sceneMaxSeq, signal });
-              }
-              const refreshedCampaign = this.#store.getCampaign(campaignId);
-              const currentlyMigrated = Router.#isWorldStateMigrated(refreshedCampaign);
-              const currentlyNeedsWorldStateCatchUp =
-                this.#worldStateExtractorService !== null &&
-                currentlyMigrated &&
-                sceneMaxSeq > Router.#BookPass.Zero &&
-                Number(refreshedCampaign.worldStateLastTurnSeq ?? Router.#BookPass.Zero) < sceneMaxSeq;
-              let extractFailed = false;
-              let worldStateAuditApplied = Router.#BookPass.Zero;
-              const warnings = [];
-              if (currentlyNeedsWorldStateCatchUp) {
-                try {
-                  const extractResult = await this.#worldStateExtractorService.extractPendingTurns({
-                    campaignId,
-                    upToSeq: sceneMaxSeq,
-                    signal,
-                  });
-                  Router.#collectExtractorWarnings(extractResult, warnings);
-                } catch (extractError) {
-                  if (AbortError.is(extractError) || signal.aborted) {
-                    throw extractError;
-                  }
-                  extractFailed = true;
-                  const message = this.#secretRedactor.redact(
-                    extractError instanceof Error ? extractError.message : String(extractError),
-                  );
-                  warnings.push(message);
-                  this.#serverLog?.warn(Router.#WorldState.ExtractorWarnScope.BookPassExtract, {
-                    campaignId,
-                    sceneNumber: targetSceneNumber,
-                    error: message,
-                  });
-                }
-              }
-              const bookPassSummary = await this.#bookPassService.runForScene({
-                campaignId,
-                sceneNumber: targetSceneNumber,
-                force: true,
-                signal,
-              });
-              if (
-                this.#worldStateExtractorService !== null &&
-                currentlyMigrated &&
-                !extractFailed &&
-                bookPassSummary?.ran === true
-              ) {
-                try {
-                  const auditResult = await this.#worldStateExtractorService.auditScene({
-                    campaignId,
-                    sceneNumber: targetSceneNumber,
-                    force: true,
-                    signal,
-                  });
-                  if (auditResult !== null && typeof auditResult === Router.#WorldState.ObjectType) {
-                    if (
-                      Number.isInteger(auditResult.appliedCount) &&
-                      auditResult.appliedCount > Router.#BookPass.Zero
-                    ) {
-                      worldStateAuditApplied = auditResult.appliedCount;
-                    }
-                    Router.#collectExtractorWarnings(auditResult, warnings);
-                  }
-                } catch (auditError) {
-                  if (AbortError.is(auditError) || signal.aborted) {
-                    throw auditError;
-                  }
-                  const message = this.#secretRedactor.redact(
-                    auditError instanceof Error ? auditError.message : String(auditError),
-                  );
-                  warnings.push(message);
-                  this.#serverLog?.warn(Router.#WorldState.ExtractorWarnScope.BookPassAudit, {
-                    campaignId,
-                    sceneNumber: targetSceneNumber,
-                    error: message,
-                  });
-                }
-              }
-              return {
-                ...bookPassSummary,
-                worldStateAuditApplied,
-                warnings,
-              };
-            });
-          });
-          Security.sendJson(response, Router.#BookPass.StatusOk, summary);
-          return;
-        }
-
-        if (segments.length === 5 && segments[3] === 'memory' && segments[4] === 'tell') {
-          if (method !== 'POST') {
-            Security.sendJson(response, 405, { error: 'Method not allowed.' });
-            return;
-          }
-          this.#campaignGate.requireEnsembleCampaign(campaignId);
-          const body = await Security.readJsonBody(request);
-          if (body.action !== 'preview' && body.action !== 'commit') {
-            throw HttpError.create(400, 'tell action must be "preview" or "commit".');
-          }
-          if (body.action === 'preview') {
-            RequestChecks.assertAllowedKeys(body, ['action', 'instruction'], 'tellPreview');
-            if (typeof body.instruction !== 'string' || body.instruction.trim().length === 0) {
-              throw HttpError.create(400, 'instruction must be a non-empty string.');
-            }
-          } else {
-            RequestChecks.assertAllowedKeys(body, ['action', 'operations'], 'tellCommit');
-            if (!Array.isArray(body.operations)) {
-              throw HttpError.create(400, 'operations must be an array.');
-            }
-          }
-          this.#modelChecks.assertModelsAvailable(campaignId);
-          this.#campaignGate.requireIdleCampaign(campaignId);
-
-          if (body.action === 'preview') {
-            const preview = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
-              return await this.#streamRunner.runWithAbortController(request, response, async (signal) => {
-                await this.#campaignGate.awaitCampaignBookkeeping(campaignId, { signal });
-                return await this.#scribeService.tellPreview({
-                  campaignId,
-                  instruction: body.instruction,
-                  signal,
-                });
-              });
-            });
-            Security.sendJson(response, 200, preview);
-            return;
-          }
-
-          try {
-            const committed = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
-              await this.#campaignGate.awaitCampaignBookkeeping(campaignId);
-              return this.#scribeService.tellCommit({
-                campaignId,
-                operations: body.operations,
-              });
-            });
-            Security.sendJson(response, 200, committed);
-          } catch (tellError) {
-            if (tellError instanceof Error) {
-              if (
-                tellError.message === ScribeLogCore.Settings.StaleState ||
-                tellError.message.includes(ScribeLogCore.Settings.StaleState)
-              ) {
-                throw HttpError.create(409, tellError.message);
-              }
-              if (
-                tellError.message.startsWith('Tell operation refused') ||
-                tellError.message.includes(ScribeLogCore.Settings.InvalidOperation) ||
-                tellError.message.includes(ScribeLogCore.Settings.UnknownOperation) ||
-                tellError.message.includes('combine two facts') ||
-                Object.values(ScribeLogCore.Reason).includes(tellError.message) ||
-                tellError instanceof TypeError ||
-                tellError instanceof RangeError
-              ) {
-                throw HttpError.create(400, tellError.message);
-              }
-            }
-            throw tellError;
-          }
-          return;
-        }
-
-        if (
-          segments.length === Router.#BookConceal.SegmentCount &&
-          segments[Router.#BookConceal.RouteIndex] === Router.#BookConceal.BookSegment &&
-          segments[Router.#BookConceal.SubRouteIndex] === Router.#BookConceal.Segment
-        ) {
-          const concealConfig = Router.#BookConceal;
-          if (method !== concealConfig.MethodPost) {
-            Security.sendJson(response, concealConfig.StatusMethodNotAllowed, {
-              error: concealConfig.Messages.MethodNotAllowed,
-            });
-            return;
-          }
-          this.#campaignGate.requireEnsembleCampaign(campaignId);
-          const body = await Security.readJsonBody(request);
-          RequestChecks.assertAllowedKeys(body, concealConfig.AllowedKeys, concealConfig.Label);
-          if (
-            typeof body.factId !== Router.#Logging.TypeNames.String ||
-            body.factId.trim().length === concealConfig.Zero
-          ) {
-            throw HttpError.create(concealConfig.StatusBadRequest, concealConfig.Messages.InvalidFactId);
-          }
-          if (
-            !Array.isArray(body.knowerSubjectIds) ||
-            body.knowerSubjectIds.length === concealConfig.Zero ||
-            body.knowerSubjectIds.some(
-              (knowerId) =>
-                typeof knowerId !== Router.#Logging.TypeNames.String ||
-                knowerId.trim().length === concealConfig.Zero,
-            )
-          ) {
-            throw HttpError.create(concealConfig.StatusBadRequest, concealConfig.Messages.InvalidKnowers);
-          }
-          this.#campaignGate.requireIdleCampaign(campaignId);
-          if (
-            typeof this.#turnEngine.getBookkeepingStatus === Router.#Bookkeeping.FunctionType &&
-            this.#turnEngine.getBookkeepingStatus(campaignId)?.pending === true
-          ) {
-            throw HttpError.create(concealConfig.StatusConflict, CampaignGate.BusyMessage);
-          }
-          const trimmedFactId = body.factId.trim();
-          const trimmedKnowers = body.knowerSubjectIds.map((knowerId) => knowerId.trim());
-          try {
-            const concealed = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
-              await this.#campaignGate.awaitCampaignBookkeeping(campaignId);
-              return this.#scribeService.concealFact({
-                campaignId,
-                factId: trimmedFactId,
-                knowerSubjectIds: trimmedKnowers,
-              });
-            });
-            const subjectLabels = ScribeAnalyzer.labels(concealed.state);
-            const knownByLabels = concealed.knowers.map((subjectId) => subjectLabels.get(subjectId) ?? subjectId);
-            Security.sendJson(response, concealConfig.StatusOk, {
-              ok: true,
-              factId: concealed.factId,
-              knowers: concealed.knowers,
-              book: {
-                revision: concealed.log.revision,
-                factId: concealed.factId,
-                knowers: concealed.knowers,
-                knownByLabels,
-              },
-            });
-          } catch (concealError) {
-            if (concealError instanceof Error) {
-              if (
-                concealError.message === ScribeLogCore.Settings.StaleState ||
-                concealError.message.includes(ScribeLogCore.Settings.StaleState)
-              ) {
-                throw HttpError.create(concealConfig.StatusConflict, concealError.message);
-              }
-              if (
-                concealError instanceof TypeError ||
-                concealError instanceof RangeError ||
-                Object.values(ScribeLogCore.Reason).includes(concealError.message)
-              ) {
-                throw HttpError.create(concealConfig.StatusBadRequest, concealError.message);
-              }
-            }
-            throw concealError;
-          }
-          return;
-        }
-
-        if (segments.length === 5 && segments[3] === 'memory' && segments[4] === 'muse') {
-          if (method !== 'POST') {
-            Security.sendJson(response, 405, { error: 'Method not allowed.' });
-            return;
-          }
-          const campaign = this.#campaignGate.requireCampaign(campaignId);
-          const body = await Security.readJsonBody(request, { allowEmpty: true });
-          RequestChecks.assertAllowedKeys(body, ['excludeThreadIds'], 'muse');
-          const excludeThreadIds = body.excludeThreadIds === undefined ? [] : body.excludeThreadIds;
-          if (!Array.isArray(excludeThreadIds)) {
-            throw HttpError.create(400, 'excludeThreadIds must be an array.');
-          }
-          for (const threadId of excludeThreadIds) {
-            if (typeof threadId !== 'string' || threadId.trim().length === 0) {
-              throw HttpError.create(400, 'excludeThreadIds must contain non-empty strings.');
-            }
-          }
-          if (campaign.sceneState?.flashback !== null && campaign.sceneState?.flashback !== undefined) {
-            throw new ConflictError(Router.#Muse.FlashbackSuggestEventDisabled);
-          }
-          this.#modelChecks.assertModelsAvailable(campaignId, Router.#Muse.AvailabilityOptions);
-
-          const suggestion = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: false }, async () => {
-            return await this.#streamRunner.runWithAbortController(request, response, async (signal) => {
-              if (campaign.campaignType !== CampaignType.Solo) {
-                await this.#campaignGate.awaitCampaignBookkeeping(campaignId, { signal });
-              }
-              return await this.#museService.suggestDevelopment({
-                campaignId,
-                excludeThreadIds,
-                signal,
-              });
-            });
-          });
-          Security.sendJson(response, 200, { suggestion });
-          return;
-        }
-
-        if (
-          segments.length === Router.#Muse.SegmentCount &&
-          segments[Router.#Muse.RouteIndex] === Router.#Muse.Segment &&
-          segments[Router.#Muse.SubRouteIndex] === Router.#Muse.RepliesSegment
-        ) {
-          if (method !== Router.#Muse.MethodPost) {
-            Security.sendJson(response, Router.#Muse.StatusMethodNotAllowed, { error: Router.#Muse.MethodNotAllowed });
-            return;
-          }
-          const campaign = this.#campaignGate.requireCampaign(campaignId);
-          const body = await Security.readJsonBody(request, { allowEmpty: true });
-          RequestChecks.assertAllowedKeys(body, Router.#Muse.RepliesKeys, Router.#Muse.RepliesLabel);
-          const flashbackDraft = body.flashbackDraft === undefined ? null : body.flashbackDraft;
-          const activeFlashback = campaign.sceneState?.flashback ?? null;
-          if (flashbackDraft !== null || (activeFlashback !== null && campaign.campaignType !== CampaignType.Solo)) {
-            const characters = this.#scribeService.listAllCharacters(campaignId);
-            const player = campaign.playerCharacterId
-              ? (characters.find((character) => character.id === campaign.playerCharacterId && !character.archived) ?? null)
-              : null;
-            if (flashbackDraft !== null) {
-              const resolvedDraft = FlashbackDraft.resolve({
-                rawDraft: flashbackDraft,
-                campaign,
-                characters,
-              });
-              if (
-                campaign.campaignType !== CampaignType.Solo &&
-                player !== null &&
-                !resolvedDraft.castIds.includes(player.id)
-              ) {
-                throw new ConflictError(Router.#Muse.FlashbackPlayerAbsentRepliesDisabled);
-              }
-            } else if (player !== null) {
-              const activePresentIds = Array.isArray(campaign.sceneState.presentIds) ? campaign.sceneState.presentIds : [];
-              const activeRemoteIds = Array.isArray(campaign.sceneState.remoteIds) ? campaign.sceneState.remoteIds : [];
-              if (!activePresentIds.includes(player.id) && !activeRemoteIds.includes(player.id)) {
-                throw new ConflictError(Router.#Muse.FlashbackPlayerAbsentRepliesDisabled);
-              }
-            }
-          }
-          this.#modelChecks.assertModelsAvailable(campaignId, Router.#Muse.AvailabilityOptions);
-
-          const result = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: false }, async () => {
-            return await this.#streamRunner.runWithAbortController(request, response, async (signal) => {
-              if (campaign.campaignType !== CampaignType.Solo) {
-                await this.#campaignGate.awaitCampaignBookkeeping(campaignId, { signal });
-              }
-              return await this.#museService.suggestPlayerReplies({
-                campaignId,
-                flashbackDraft,
-                signal,
-              });
-            });
-          });
-          Security.sendJson(response, Router.#Muse.StatusOk, result);
-          return;
-        }
-
-        if (
-          segments.length === Router.#WorldState.SegmentCountCollection &&
-          segments[Router.#WorldState.RouteIndex] === Router.#WorldState.Segment.Items
-        ) {
-          const ws = Router.#WorldState;
-          if (method === ws.Method.Get) {
-            this.#campaignGate.requireEnsembleCampaign(campaignId);
-            this.#assertAllowedQueryParams(searchParams, ws.ItemListParams, ws.Label.ItemsQuery);
-            let status = null;
-            if (searchParams.has(ws.Param.Status)) {
-              const rawStatus = searchParams.get(ws.Param.Status);
-              if (
-                rawStatus !== WorldStateStore.Settings.AllStatusFilter &&
-                rawStatus !== WorldStateStore.Settings.HistoryStatusFilter &&
-                !ItemStatus.isValid(rawStatus)
-              ) {
-                throw HttpError.create(ws.Status.BadRequest, ws.Messages.InvalidStatusFilter);
-              }
-              status = rawStatus;
-            }
-            let holderKind = null;
-            let holderRef = null;
-            if (searchParams.has(ws.Param.Holder)) {
-              if (searchParams.has(ws.Param.HolderKind) || searchParams.has(ws.Param.HolderRef)) {
-                throw HttpError.create(ws.Status.BadRequest, ws.Messages.ConflictingHolderParams);
-              }
-              const rawHolder = (searchParams.get(ws.Param.Holder) ?? ws.EmptyText).trim();
-              if (rawHolder.length === ws.Zero) {
-                throw HttpError.create(ws.Status.BadRequest, ws.Messages.InvalidHolderParam);
-              }
-              const entityContext = this.#loadWorldStateEntityContext(campaignId);
-              const resolvedHolder = WorldStateEntityResolver.resolveHolder(rawHolder, entityContext);
-              holderKind = resolvedHolder.holderKind;
-              holderRef = resolvedHolder.holderRef;
-            } else {
-              if (searchParams.has(ws.Param.HolderKind)) {
-                const rawHolderKind = searchParams.get(ws.Param.HolderKind);
-                if (!ItemHolderKind.isValid(rawHolderKind)) {
-                  throw HttpError.create(ws.Status.BadRequest, ws.Messages.InvalidHolderKindParam);
-                }
-                holderKind = rawHolderKind;
-              }
-              if (searchParams.has(ws.Param.HolderRef)) {
-                const rawHolderRef = (searchParams.get(ws.Param.HolderRef) ?? ws.EmptyText).trim();
-                if (rawHolderRef.length === ws.Zero) {
-                  throw HttpError.create(ws.Status.BadRequest, ws.Messages.InvalidHolderRefParam);
-                }
-                holderRef = rawHolderRef;
-              }
-            }
-            const query = this.#validateWorldStateSearchQuery(searchParams.get(ws.Param.Query));
-            const page = RequestChecks.parseIntParam(searchParams.get(ws.Param.Page), ws.PageRule);
-            const pageSize = RequestChecks.parseIntParam(searchParams.get(ws.Param.PageSize), ws.PageSizeRule);
-            Security.sendJson(
-              response,
-              ws.Status.Ok,
-              this.#store.worldState.listItems(campaignId, {
-                status,
-                holderKind,
-                holderRef,
-                q: query,
-                page,
-                pageSize,
-              }),
-            );
-            return;
-          }
-          if (method === ws.Method.Post) {
-            this.#campaignGate.requireEnsembleCampaign(campaignId);
-            const body = await Security.readJsonBody(request);
-            RequestChecks.assertAllowedKeys(body, ws.ItemCreateKeys, ws.Label.ItemCreate);
-            if (body.visibility !== undefined) {
-              WorldStateVisibility.label(body.visibility);
-            }
-            this.#campaignGate.requireIdleCampaign(campaignId);
-            const createdItem = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
-              await this.#campaignGate.awaitCampaignBookkeeping(campaignId);
-              const entityContext = this.#loadWorldStateEntityContext(campaignId);
-              const resolvedHolder = this.#resolveWorldStateHolder(body, entityContext, true);
-              const createInput = {
-                name: body.name,
-                holderKind: resolvedHolder.holderKind,
-                holderRef: resolvedHolder.holderRef,
-                holderLabel: resolvedHolder.holderLabel,
-              };
-              if (body.description !== undefined) {
-                createInput.description = body.description;
-              }
-              if (body.quantityText !== undefined) {
-                createInput.quantityText = body.quantityText;
-              }
-              if (body.visibility !== undefined) {
-                createInput.visibility = body.visibility;
-              }
-              if (body.knowers !== undefined) {
-                createInput.knowers = this.#resolveWorldStateKnowers(body.knowers, entityContext);
-              }
-              if (body.pinned !== undefined) {
-                createInput.pinned = body.pinned;
-              }
-              return this.#store.worldState.createItem(campaignId, createInput);
-            });
-            Security.sendJson(response, ws.Status.Created, { item: createdItem });
-            return;
-          }
-          this.#sendMethodNotAllowed(response);
-          return;
-        }
-
-        if (
-          segments.length === Router.#WorldState.SegmentCountItem &&
-          segments[Router.#WorldState.RouteIndex] === Router.#WorldState.Segment.Items &&
-          segments[Router.#WorldState.ItemIdIndex].length > Router.#WorldState.Zero
-        ) {
-          const ws = Router.#WorldState;
-          const itemId = segments[ws.ItemIdIndex];
-          if (method === ws.Method.Patch) {
-            this.#campaignGate.requireEnsembleCampaign(campaignId);
-            const body = await Security.readJsonBody(request);
-            RequestChecks.assertAllowedKeys(body, ws.ItemPatchKeys, ws.Label.ItemPatch);
-            const bodyKeys = Object.keys(body);
-            if (bodyKeys.length === ws.Zero) {
-              throw HttpError.create(ws.Status.BadRequest, ws.Messages.EmptyPatch);
-            }
-            const hasSplit = Object.hasOwn(body, ws.SplitField);
-            if (hasSplit) {
-              if (bodyKeys.length > ws.One) {
-                throw HttpError.create(ws.Status.BadRequest, ws.Messages.SplitConflict);
-              }
-              RequestChecks.assertAllowedKeys(body.split, ws.SplitKeys, ws.Label.ItemSplit);
-              if (!Array.isArray(body.split.branches) || body.split.branches.length === ws.Zero) {
-                throw HttpError.create(ws.Status.BadRequest, ws.Messages.SplitBranchesRequired);
-              }
-              for (const rawBranch of body.split.branches) {
-                RequestChecks.assertAllowedKeys(rawBranch, ws.SplitBranchKeys, ws.Label.ItemSplitBranch);
-                if (rawBranch.notes !== undefined && rawBranch.description !== undefined) {
-                  throw HttpError.create(ws.Status.BadRequest, ws.Messages.SplitNotesConflict);
-                }
-                if (rawBranch.visibility !== undefined) {
-                  WorldStateVisibility.label(rawBranch.visibility);
-                }
-              }
-            } else if (body.visibility !== undefined) {
-              WorldStateVisibility.label(body.visibility);
-            }
-            this.#campaignGate.requireIdleCampaign(campaignId);
-            const patchResult = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
-              await this.#campaignGate.awaitCampaignBookkeeping(campaignId);
-              const entityContext = this.#loadWorldStateEntityContext(campaignId);
-              if (hasSplit) {
-                const resolvedBranches = body.split.branches.map((rawBranch) => {
-                  const branchHolder = this.#resolveWorldStateHolder(rawBranch, entityContext, true);
-                  const branchEntry = {
-                    holderKind: branchHolder.holderKind,
-                    holderRef: branchHolder.holderRef,
-                    holderLabel: branchHolder.holderLabel,
-                  };
-                  if (rawBranch.quantityText !== undefined) {
-                    branchEntry.quantityText = rawBranch.quantityText;
-                  }
-                  if (rawBranch.name !== undefined) {
-                    branchEntry.name = rawBranch.name;
-                  }
-                  if (rawBranch.description !== undefined) {
-                    branchEntry.description = rawBranch.description;
-                  } else if (rawBranch.notes !== undefined) {
-                    branchEntry.description = rawBranch.notes;
-                  }
-                  if (rawBranch.visibility !== undefined) {
-                    branchEntry.visibility = rawBranch.visibility;
-                  }
-                  if (rawBranch.knowers !== undefined) {
-                    branchEntry.knowers = this.#resolveWorldStateKnowers(rawBranch.knowers, entityContext);
-                  }
-                  return branchEntry;
-                });
-                const splitOptions = { branches: resolvedBranches };
-                if (body.split.remainingQuantityText !== undefined) {
-                  splitOptions.remainingQuantityText = body.split.remainingQuantityText;
-                }
-                const splitOutcome = this.#store.worldState.splitItem(campaignId, itemId, splitOptions);
-                if (splitOutcome === null) {
-                  throw HttpError.create(ws.Status.NotFound, `${ws.Messages.ItemNotFoundPrefix}${itemId}`);
-                }
-                return { item: splitOutcome.parent, createdItems: splitOutcome.createdItems };
-              }
-              const updatePatch = {};
-              if (body.name !== undefined) {
-                updatePatch.name = body.name;
-              }
-              if (body.description !== undefined) {
-                updatePatch.description = body.description;
-              }
-              if (body.quantityText !== undefined) {
-                updatePatch.quantityText = body.quantityText;
-              }
-              const resolvedHolder = this.#resolveWorldStateHolder(body, entityContext, false);
-              if (resolvedHolder !== null) {
-                updatePatch.holderKind = resolvedHolder.holderKind;
-                updatePatch.holderRef = resolvedHolder.holderRef;
-                updatePatch.holderLabel = resolvedHolder.holderLabel;
-              }
-              if (body.status !== undefined) {
-                updatePatch.status = body.status;
-              }
-              if (body.endReason !== undefined) {
-                updatePatch.endReason = body.endReason;
-              }
-              if (body.visibility !== undefined) {
-                updatePatch.visibility = body.visibility;
-              }
-              if (body.knowers !== undefined) {
-                updatePatch.knowers = this.#resolveWorldStateKnowers(body.knowers, entityContext);
-              }
-              if (body.pinned !== undefined) {
-                updatePatch.pinned = body.pinned;
-              }
-              const updatedItem = this.#store.worldState.updateItem(campaignId, itemId, updatePatch);
-              if (updatedItem === null) {
-                throw HttpError.create(ws.Status.NotFound, `${ws.Messages.ItemNotFoundPrefix}${itemId}`);
-              }
-              return { item: updatedItem };
-            });
-            Security.sendJson(response, ws.Status.Ok, patchResult);
-            return;
-          }
-          if (method === ws.Method.Delete) {
-            this.#campaignGate.requireEnsembleCampaign(campaignId);
-            this.#campaignGate.requireIdleCampaign(campaignId);
-            const deleted = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
-              await this.#campaignGate.awaitCampaignBookkeeping(campaignId);
-              return this.#store.worldState.deleteItem(campaignId, itemId);
-            });
-            if (!deleted) {
-              throw HttpError.create(ws.Status.NotFound, `${ws.Messages.ItemNotFoundPrefix}${itemId}`);
-            }
-            Security.sendJson(response, ws.Status.Ok, { deleted: true });
-            return;
-          }
-          this.#sendMethodNotAllowed(response);
-          return;
-        }
 
         if (
           segments.length === Router.#WorldState.SegmentCountCollection &&
@@ -2755,7 +930,11 @@ export class Router {
           const ws = Router.#WorldState;
           if (method === ws.Method.Get) {
             const campaign = this.#campaignGate.requireEnsembleCampaign(campaignId);
-            this.#assertAllowedQueryParams(searchParams, ws.RelationshipListParams, ws.Label.RelationshipsQuery);
+            WorldStateRequest.assertAllowedQueryParams(
+              searchParams,
+              ws.RelationshipListParams,
+              ws.Label.RelationshipsQuery,
+            );
             let pactStatus = null;
             if (searchParams.has(ws.Param.PactStatus)) {
               const rawPactStatus = searchParams.get(ws.Param.PactStatus);
@@ -2795,12 +974,18 @@ export class Router {
                 throw HttpError.create(ws.Status.BadRequest, ws.Messages.InvalidIncludeFadedParam);
               }
             }
-            const query = this.#validateWorldStateSearchQuery(searchParams.get(ws.Param.Query));
-            const page = RequestChecks.parseIntParam(searchParams.get(ws.Param.Page), ws.PageRule);
+            const query = WorldStateRequest.validateWorldStateSearchQuery(searchParams.get(RequestChecks.QueryParam));
+            const page = RequestChecks.parseIntParam(
+              searchParams.get(WorldStateRequest.PageRule.name),
+              WorldStateRequest.PageRule,
+            );
             const pactPage = searchParams.has(ws.Param.PactPage)
-              ? RequestChecks.parseIntParam(searchParams.get(ws.Param.PactPage), ws.PageRule)
-              : ws.PageRule.defaultValue;
-            const pageSize = RequestChecks.parseIntParam(searchParams.get(ws.Param.PageSize), ws.PageSizeRule);
+              ? RequestChecks.parseIntParam(searchParams.get(ws.Param.PactPage), WorldStateRequest.PageRule)
+              : WorldStateRequest.PageRule.defaultValue;
+            const pageSize = RequestChecks.parseIntParam(
+              searchParams.get(WorldStateRequest.PageSizeRule.name),
+              WorldStateRequest.PageSizeRule,
+            );
             const relResult = this.#store.worldState.listRelationships(campaignId, {
               q: query,
               page,
@@ -2837,9 +1022,9 @@ export class Router {
             this.#campaignGate.requireIdleCampaign(campaignId);
             const upsertedRelationship = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
               await this.#campaignGate.awaitCampaignBookkeeping(campaignId);
-              const entityContext = this.#loadWorldStateEntityContext(campaignId);
-              const fromEntity = this.#resolveWorldStateEndpoint(body, true, entityContext);
-              const toEntity = this.#resolveWorldStateEndpoint(body, false, entityContext);
+              const entityContext = this.#worldStateRequest.loadWorldStateEntityContext(campaignId);
+              const fromEntity = WorldStateRequest.resolveWorldStateEndpoint(body, true, entityContext);
+              const toEntity = WorldStateRequest.resolveWorldStateEndpoint(body, false, entityContext);
               const upsertInput = {
                 fromKind: fromEntity.kind,
                 fromRef: fromEntity.ref,
@@ -2857,7 +1042,7 @@ export class Router {
                 upsertInput.visibility = body.visibility;
               }
               if (body.knowers !== undefined) {
-                upsertInput.knowers = this.#resolveWorldStateKnowers(body.knowers, entityContext);
+                upsertInput.knowers = WorldStateRequest.resolveWorldStateKnowers(body.knowers, entityContext);
               }
               if (body.pinned !== undefined) {
                 upsertInput.pinned = body.pinned;
@@ -2885,7 +1070,7 @@ export class Router {
             const body = await Security.readJsonBody(request);
             RequestChecks.assertAllowedKeys(body, ws.RelationshipPatchKeys, ws.Label.RelationshipPatch);
             if (Object.keys(body).length === ws.Zero) {
-              throw HttpError.create(ws.Status.BadRequest, ws.Messages.EmptyPatch);
+              throw HttpError.create(ws.Status.BadRequest, WorldStateRequest.EmptyPatchMessage);
             }
             if (body.visibility !== undefined) {
               WorldStateVisibility.label(body.visibility);
@@ -2911,8 +1096,8 @@ export class Router {
                 respectPinned: false,
               };
               if (body.knowers !== undefined) {
-                const entityContext = this.#loadWorldStateEntityContext(campaignId);
-                upsertInput.knowers = this.#resolveWorldStateKnowers(body.knowers, entityContext);
+                const entityContext = this.#worldStateRequest.loadWorldStateEntityContext(campaignId);
+                upsertInput.knowers = WorldStateRequest.resolveWorldStateKnowers(body.knowers, entityContext);
               }
               const saved = this.#store.worldState.upsertRelationship(campaignId, upsertInput);
               this.#store.worldState.clearTurnSnapshots(campaignId);
@@ -2981,8 +1166,8 @@ export class Router {
                 createInput.visibility = body.visibility;
               }
               if (body.knowers !== undefined) {
-                const entityContext = this.#loadWorldStateEntityContext(campaignId);
-                createInput.knowers = this.#resolveWorldStateKnowers(body.knowers, entityContext);
+                const entityContext = this.#worldStateRequest.loadWorldStateEntityContext(campaignId);
+                createInput.knowers = WorldStateRequest.resolveWorldStateKnowers(body.knowers, entityContext);
               }
               if (body.pinned !== undefined) {
                 createInput.pinned = body.pinned;
@@ -3013,7 +1198,7 @@ export class Router {
             const body = await Security.readJsonBody(request);
             RequestChecks.assertAllowedKeys(body, ws.FacetPatchKeys, ws.Label.FacetPatch);
             if (Object.keys(body).length === ws.Zero) {
-              throw HttpError.create(ws.Status.BadRequest, ws.Messages.EmptyPatch);
+              throw HttpError.create(ws.Status.BadRequest, WorldStateRequest.EmptyPatchMessage);
             }
             if (body.kind !== undefined) {
               RelationshipFacetKind.label(body.kind);
@@ -3050,8 +1235,8 @@ export class Router {
                 updatePatch.visibility = body.visibility;
               }
               if (body.knowers !== undefined) {
-                const entityContext = this.#loadWorldStateEntityContext(campaignId);
-                updatePatch.knowers = this.#resolveWorldStateKnowers(body.knowers, entityContext);
+                const entityContext = this.#worldStateRequest.loadWorldStateEntityContext(campaignId);
+                updatePatch.knowers = WorldStateRequest.resolveWorldStateKnowers(body.knowers, entityContext);
               }
               if (body.pinned !== undefined) {
                 updatePatch.pinned = body.pinned;
@@ -3134,8 +1319,8 @@ export class Router {
                 createInput.visibility = body.visibility;
               }
               if (body.knowers !== undefined) {
-                const entityContext = this.#loadWorldStateEntityContext(campaignId);
-                createInput.knowers = this.#resolveWorldStateKnowers(body.knowers, entityContext);
+                const entityContext = this.#worldStateRequest.loadWorldStateEntityContext(campaignId);
+                createInput.knowers = WorldStateRequest.resolveWorldStateKnowers(body.knowers, entityContext);
               }
               if (body.pinned !== undefined) {
                 createInput.pinned = body.pinned;
@@ -3166,7 +1351,7 @@ export class Router {
             const body = await Security.readJsonBody(request);
             RequestChecks.assertAllowedKeys(body, ws.MilestonePatchKeys, ws.Label.MilestonePatch);
             if (Object.keys(body).length === ws.Zero) {
-              throw HttpError.create(ws.Status.BadRequest, ws.Messages.EmptyPatch);
+              throw HttpError.create(ws.Status.BadRequest, WorldStateRequest.EmptyPatchMessage);
             }
             if (body.weight !== undefined) {
               RelationshipMilestoneWeight.label(body.weight);
@@ -3207,8 +1392,8 @@ export class Router {
                 updatePatch.visibility = body.visibility;
               }
               if (body.knowers !== undefined) {
-                const entityContext = this.#loadWorldStateEntityContext(campaignId);
-                updatePatch.knowers = this.#resolveWorldStateKnowers(body.knowers, entityContext);
+                const entityContext = this.#worldStateRequest.loadWorldStateEntityContext(campaignId);
+                updatePatch.knowers = WorldStateRequest.resolveWorldStateKnowers(body.knowers, entityContext);
               }
               if (body.pinned !== undefined) {
                 updatePatch.pinned = body.pinned;
@@ -3244,445 +1429,11 @@ export class Router {
           this.#sendMethodNotAllowed(response);
           return;
         }
-
-        if (
-          segments.length === Router.#WorldState.SegmentCountCollection &&
-          segments[Router.#WorldState.RouteIndex] === Router.#WorldState.Segment.Pacts
-        ) {
-          const ws = Router.#WorldState;
-          if (method === ws.Method.Post) {
-            this.#campaignGate.requireEnsembleCampaign(campaignId);
-            const body = await Security.readJsonBody(request);
-            RequestChecks.assertAllowedKeys(body, ws.PactCreateKeys, ws.Label.PactCreate);
-            if (body.visibility !== undefined) {
-              WorldStateVisibility.label(body.visibility);
-            }
-            this.#campaignGate.requireIdleCampaign(campaignId);
-            const createdPact = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
-              await this.#campaignGate.awaitCampaignBookkeeping(campaignId);
-              const entityContext = this.#loadWorldStateEntityContext(campaignId);
-              const fromEntity = this.#resolveWorldStateEndpoint(body, true, entityContext);
-              const toEntity = this.#resolveWorldStateEndpoint(body, false, entityContext);
-              const createInput = {
-                fromKind: fromEntity.kind,
-                fromRef: fromEntity.ref,
-                fromLabel: fromEntity.label,
-                toKind: toEntity.kind,
-                toRef: toEntity.ref,
-                toLabel: toEntity.label,
-                summary: body.summary,
-              };
-              if (body.visibility !== undefined) {
-                createInput.visibility = body.visibility;
-              }
-              if (body.knowers !== undefined) {
-                createInput.knowers = this.#resolveWorldStateKnowers(body.knowers, entityContext);
-              }
-              if (body.pinned !== undefined) {
-                createInput.pinned = body.pinned;
-              }
-              return this.#store.worldState.createPact(campaignId, createInput);
-            });
-            Security.sendJson(response, ws.Status.Created, { pact: createdPact });
-            return;
-          }
-          this.#sendMethodNotAllowed(response);
-          return;
-        }
-
-        if (
-          segments.length === Router.#WorldState.SegmentCountItem &&
-          segments[Router.#WorldState.RouteIndex] === Router.#WorldState.Segment.Pacts &&
-          segments[Router.#WorldState.ItemIdIndex].length > Router.#WorldState.Zero
-        ) {
-          const ws = Router.#WorldState;
-          const pactId = segments[ws.ItemIdIndex];
-          if (method === ws.Method.Patch) {
-            this.#campaignGate.requireEnsembleCampaign(campaignId);
-            const body = await Security.readJsonBody(request);
-            RequestChecks.assertAllowedKeys(body, ws.PactPatchKeys, ws.Label.PactPatch);
-            if (Object.keys(body).length === ws.Zero) {
-              throw HttpError.create(ws.Status.BadRequest, ws.Messages.EmptyPatch);
-            }
-            if (body.visibility !== undefined) {
-              WorldStateVisibility.label(body.visibility);
-            }
-            this.#campaignGate.requireIdleCampaign(campaignId);
-            const updatedPact = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
-              await this.#campaignGate.awaitCampaignBookkeeping(campaignId);
-              const updatePatch = {};
-              if (body.summary !== undefined) {
-                updatePatch.summary = body.summary;
-              }
-              if (body.status !== undefined) {
-                updatePatch.status = body.status;
-              }
-              if (body.endReason !== undefined) {
-                updatePatch.endReason = body.endReason;
-              }
-              if (body.visibility !== undefined) {
-                updatePatch.visibility = body.visibility;
-              }
-              if (body.knowers !== undefined) {
-                const entityContext = this.#loadWorldStateEntityContext(campaignId);
-                updatePatch.knowers = this.#resolveWorldStateKnowers(body.knowers, entityContext);
-              }
-              if (body.pinned !== undefined) {
-                updatePatch.pinned = body.pinned;
-              }
-              const updated = this.#store.worldState.updatePact(campaignId, pactId, updatePatch);
-              if (updated === null) {
-                throw HttpError.create(ws.Status.NotFound, `${ws.Messages.PactNotFoundPrefix}${pactId}`);
-              }
-              return updated;
-            });
-            Security.sendJson(response, ws.Status.Ok, { pact: updatedPact });
-            return;
-          }
-          if (method === ws.Method.Delete) {
-            this.#campaignGate.requireEnsembleCampaign(campaignId);
-            this.#campaignGate.requireIdleCampaign(campaignId);
-            const deleted = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
-              await this.#campaignGate.awaitCampaignBookkeeping(campaignId);
-              return this.#store.worldState.deletePact(campaignId, pactId);
-            });
-            if (!deleted) {
-              throw HttpError.create(ws.Status.NotFound, `${ws.Messages.PactNotFoundPrefix}${pactId}`);
-            }
-            Security.sendJson(response, ws.Status.Ok, { deleted: true });
-            return;
-          }
-          this.#sendMethodNotAllowed(response);
-          return;
-        }
-
-        if (
-          segments.length === Router.#WorldState.SegmentCountMigrateAction &&
-          segments[Router.#WorldState.RouteIndex] === Router.#WorldState.Segment.WorldState &&
-          segments[Router.#WorldState.MigrateIndex] === Router.#WorldState.Segment.Migrate
-        ) {
-          const ws = Router.#WorldState;
-          await this.#handleWorldStateBatchAction(request, response, method, campaignId, segments[ws.MigrateActionIndex], {
-            service: this.#worldStateMigrationService,
-            unavailableMessage: ws.Messages.MigrationUnavailable,
-            previewLabel: ws.Label.MigrationPreview,
-            applyLabel: ws.Label.MigrationApply,
-            dismissLabel: ws.Label.MigrationDismiss,
-            allowedApplyKeys: WorldStateMigrationService.Settings.AllowedApplyPayloadKeys,
-            runPreview: (options) => this.#worldStateMigrationService.preview(campaignId, options),
-            runApply: (body) => this.#worldStateMigrationService.apply(campaignId, body),
-            runDismiss: () => this.#worldStateMigrationService.dismiss(campaignId),
-          });
-          return;
-        }
-
-        if (
-          segments.length === Router.#WorldState.SegmentCountMigrateAction &&
-          segments[Router.#WorldState.RouteIndex] === Router.#WorldState.Segment.WorldState &&
-          segments[Router.#WorldState.MigrateIndex] === Router.#WorldState.Segment.RestructureRelationships
-        ) {
-          const ws = Router.#WorldState;
-          await this.#handleWorldStateBatchAction(request, response, method, campaignId, segments[ws.MigrateActionIndex], {
-            service: this.#relationshipRestructureService,
-            unavailableMessage: ws.Messages.RelationshipRestructureUnavailable,
-            previewLabel: ws.Label.RestructurePreview,
-            applyLabel: ws.Label.RestructureApply,
-            dismissLabel: ws.Label.RestructureDismiss,
-            allowedApplyKeys: RelationshipRestructureService.Settings.AllowedApplyPayloadKeys,
-            runPreview: (options) => this.#relationshipRestructureService.previewStream({ campaignId, ...options }),
-            runApply: (body) => this.#relationshipRestructureService.apply(campaignId, body),
-            runDismiss: () => this.#relationshipRestructureService.dismiss(campaignId),
-          });
-          return;
-        }
-
-        if (segments.length === 5 && segments[3] === Router.#Generator.Segment) {
-          const campaignAction = segments[4];
-          const campaignGeneratorRouteMap = new Map([
-            [
-              Router.#Generator.Route.EncounterConfig,
-              {
-                keys: Router.#Generator.CampaignEncounterConfigKeys,
-                context: Router.#Generator.Context.CampaignEncounterConfig,
-                resolveCampaign: () => this.#campaignGate.requireCampaign(campaignId),
-                execute: ({ campaign, body, modelOverride, signal }) => {
-                  const { scenario, player, cast } = this.#loadCampaignGeneratorContext(campaign);
-                  return this.#campaignGeneratorService.generateEncounterConfig({
-                    scenario,
-                    player,
-                    cast,
-                    regionPrompt: body.regionPrompt,
-                    currentConfig: campaign.encounterConfig,
-                    campaignId: campaign.id,
-                    modelOverride,
-                    signal,
-                  });
-                },
-              },
-            ],
-            [
-              Router.#Generator.Route.EncounterNpcs,
-              {
-                keys: Router.#Generator.CampaignEncounterNpcsKeys,
-                context: Router.#Generator.Context.CampaignEncounterNpcs,
-                resolveCampaign: () => this.#campaignGate.requireCampaign(campaignId),
-                execute: ({ campaign, body, modelOverride, signal }) => {
-                  const { cast } = this.#loadCampaignGeneratorContext(campaign);
-                  const activeNpcs = this.#store
-                    .listAllEncounterNpcs(campaignId)
-                    .filter((npc) => npc.presence !== EncounterNpcPresence.Departed);
-                  const glossary = this.#store.listAllGlossaryEntries(campaignId);
-                  return this.#campaignGeneratorService.generateEncounterNpcs({
-                    campaign,
-                    encounterConfig: campaign.encounterConfig,
-                    rolledSlots: body.rolledSlots,
-                    customPrompt: body.customPrompt,
-                    activeNpcs,
-                    cast,
-                    glossary,
-                    modelOverride,
-                    signal,
-                  });
-                },
-              },
-            ],
-            [
-              Router.#Generator.Route.Glossary,
-              {
-                keys: Router.#Generator.CampaignGlossaryKeys,
-                context: Router.#Generator.Context.CampaignGlossary,
-                resolveCampaign: () => this.#campaignGate.requireCampaign(campaignId),
-                execute: ({ campaign, body, modelOverride, signal }) => {
-                  const { scenario, player, cast } = this.#loadCampaignGeneratorContext(campaign);
-                  const existingEntries = this.#store.listAllGlossaryEntries(campaignId);
-                  return this.#campaignGeneratorService.generateGlossary({
-                    scenario,
-                    player,
-                    cast,
-                    existingEntries,
-                    guidance: body.guidance,
-                    count: body.count,
-                    campaignId: campaign.id,
-                    modelOverride,
-                    signal,
-                  });
-                },
-              },
-            ],
-          ]);
-          const campaignRouteSpec = campaignGeneratorRouteMap.get(campaignAction);
-          if (campaignRouteSpec !== undefined) {
-            await this.#handleGeneratorPost({
-              request,
-              response,
-              method,
-              allowEmptyBody: true,
-              resolveCampaign: campaignRouteSpec.resolveCampaign,
-              keys: campaignRouteSpec.keys,
-              context: campaignRouteSpec.context,
-              execute: campaignRouteSpec.execute,
-            });
-            return;
-          }
-        }
       }
 
       Security.sendJson(response, 404, { error: 'Not found.' });
     } catch (error) {
       this.#errorAnswer.writeRaw(response, { error, method, pathname, extraSecrets, alreadyLogged: context.syncErrorLogged });
-    }
-  }
-
-  /**
-   * @param {{request: import('node:http').IncomingMessage, response: import('node:http').ServerResponse, method: string, allowEmptyBody: boolean, resolveCampaign?: (() => object) | null, keys: ReadonlyArray<string>, context: string, execute: (args: {campaign: object | null, body: Record<string, unknown>, modelOverride: string | null, signal: AbortSignal}) => Promise<unknown>}} options
-   * @returns {Promise<void>}
-   * @throws {Error}
-   */
-  async #handleGeneratorPost({
-    request,
-    response,
-    method,
-    allowEmptyBody,
-    resolveCampaign = null,
-    keys,
-    context,
-    execute,
-  }) {
-    if (method !== Router.#Solo.Method.Post) {
-      Security.sendJson(response, Router.#Generator.Status.MethodNotAllowed, {
-        error: Router.#Generator.Messages.MethodNotAllowed,
-      });
-      return;
-    }
-    const generated = await this.#streamRunner.runWithAbortController(request, response, async (signal) => {
-      const campaign = resolveCampaign !== null ? resolveCampaign() : null;
-      const body = await Security.readJsonBody(request, { allowEmpty: allowEmptyBody });
-      RequestChecks.assertAllowedKeys(body, keys, context);
-      if (this.#campaignGeneratorService === null) {
-        throw HttpError.create(
-          Router.#Generator.Status.ServiceUnavailable,
-          Router.#Generator.Messages.Unavailable,
-        );
-      }
-      if (body.modelOverride !== undefined && body.modelOverride !== null && typeof body.modelOverride !== 'string') {
-        throw HttpError.create(
-          Router.#Generator.Status.BadRequest,
-          ModelChecks.InvalidOverrideMessage,
-        );
-      }
-      const trimmedOverride = typeof body.modelOverride === 'string'
-        ? body.modelOverride.trim()
-        : Router.#Generator.EmptyText;
-      const isOverride = trimmedOverride.length > 0;
-      const defaultDirectorModel = (
-        campaign !== null &&
-        campaign.models !== undefined &&
-        typeof campaign.models.director === CampaignModelSettings.Settings.TypeNames.String
-      )
-        ? campaign.models.director
-        : this.#store.getSettings().models.director;
-      const modelId = isOverride ? trimmedOverride : defaultDirectorModel;
-      const availability = await this.#modelAvailability.checkResolvedModel(modelId, { isOverride, signal });
-      if (!availability.ok) {
-        throw HttpError.create(availability.statusCode, availability.message);
-      }
-      const modelOverride = isOverride ? trimmedOverride : null;
-      return await execute({ campaign, body, modelOverride, signal });
-    });
-    Security.sendJson(response, Router.#Generator.Status.Ok, generated);
-  }
-
-  /**
-   * @param {object} campaign
-   * @returns {{scenario: {title: string, premise: string, styleNotes: string}, player: object | null, cast: Array<object>}}
-   */
-  #loadCampaignGeneratorContext(campaign) {
-    const activeCharacters = this.#scribeService
-      .listAllCharacters(campaign.id)
-      .filter((character) => character.archived !== true);
-    let player = null;
-    const cast = [];
-    for (const character of activeCharacters) {
-      if (player === null && (character.id === campaign.playerCharacterId || character.isPlayer === true)) {
-        player = character;
-      } else {
-        cast.push(character);
-      }
-    }
-    return {
-      scenario: {
-        title: campaign.title,
-        premise: campaign.premise,
-        styleNotes: campaign.styleNotes,
-      },
-      player,
-      cast,
-    };
-  }
-
-  /**
-   * @param {object} campaign
-   * @param {string} text
-   * @param {string} mode
-   * @param {{flashbackDraft?: unknown}} [options]
-   * @returns {Readonly<{mode: string, beats: ReadonlyArray<Readonly<{kind: string, speakerType: string, characterId: string | null, speakerName: string, text: string, explicit: boolean}>>}>}
-   * @throws {TypeError | RangeError | ConflictError}
-   */
-  #readCampaignPlayerMessage(campaign, text, mode, options = {}) {
-    const { flashbackDraft = null } = options;
-    const characters = this.#scribeService.listAllCharacters(campaign.id);
-    const player = campaign.playerCharacterId
-      ? (characters.find((character) => character.id === campaign.playerCharacterId && !character.archived) ?? null)
-      : null;
-    let resolvedDraft = null;
-    let presentIds = campaign.sceneState.presentIds;
-    let remoteIds = campaign.sceneState.remoteIds;
-    let activeEncounterNpcs = [];
-    if (flashbackDraft !== null) {
-      resolvedDraft = FlashbackDraft.resolve({
-        rawDraft: flashbackDraft,
-        campaign,
-        characters,
-      });
-      presentIds = resolvedDraft.castIds;
-      remoteIds = [];
-    } else if (CampaignTypeProfile.for(campaign.campaignType).usesEncounterNpcs) {
-      activeEncounterNpcs = this.#store
-        .listAllEncounterNpcs(campaign.id)
-        .filter((npc) => npc.presence !== EncounterNpcPresence.Departed);
-    }
-    const parsed = PlayerMessageReader.read({
-      text,
-      player,
-      cast: characters,
-      presentIds,
-      remoteIds,
-      activeEncounterNpcs,
-      mode,
-    });
-    const inEffectiveFlashback =
-      (campaign.sceneState?.flashback !== null && campaign.sceneState?.flashback !== undefined) ||
-      resolvedDraft !== null;
-    if (!inEffectiveFlashback) {
-      return parsed;
-    }
-    const effectiveParticipantIds = resolvedDraft !== null
-      ? resolvedDraft.castIds
-      : [...campaign.sceneState.presentIds, ...campaign.sceneState.remoteIds];
-    if (
-      player !== null &&
-      !effectiveParticipantIds.includes(player.id) &&
-      parsed.beats.some((beat) => !beat.explicit && beat.kind === PlayerBeatKind.Player)
-    ) {
-      throw new RangeError(TurnEngine.Settings.FlashbackPlayerAbsentBareInputError);
-    }
-    return Object.freeze({
-      mode: parsed.mode,
-      beats: Object.freeze(
-        parsed.beats.map((beat) => {
-          if (beat.kind === PlayerBeatKind.Absent) {
-            return Object.freeze({ ...beat, kind: PlayerBeatKind.Character });
-          }
-          return beat;
-        }),
-      ),
-    });
-  }
-
-  /**
-   * @param {object | null | undefined} campaign
-   * @returns {boolean}
-   */
-  static #isWorldStateMigrated(campaign) {
-    return (
-      campaign !== null &&
-      campaign !== undefined &&
-      typeof campaign.worldStateMigratedAt === Router.#WorldState.StringType &&
-      campaign.worldStateMigratedAt.trim().length > Router.#WorldState.Zero
-    );
-  }
-
-  /**
-   * @param {object | null | undefined} extractorResult
-   * @param {Array<string>} targetWarnings
-   * @returns {void}
-   */
-  static #collectExtractorWarnings(extractorResult, targetWarnings) {
-    if (
-      extractorResult === null ||
-      extractorResult === undefined ||
-      typeof extractorResult !== Router.#WorldState.ObjectType ||
-      !Array.isArray(extractorResult.warnings)
-    ) {
-      return;
-    }
-    for (const warningText of extractorResult.warnings) {
-      if (
-        typeof warningText === Router.#WorldState.StringType &&
-        warningText.trim().length > Router.#WorldState.Zero
-      ) {
-        targetWarnings.push(warningText);
-      }
     }
   }
 
@@ -3694,212 +1445,6 @@ export class Router {
     Security.sendJson(response, Router.#Solo.Status.MethodNotAllowed, {
       error: Router.#Solo.Messages.MethodNotAllowed,
     });
-  }
-
-  /**
-   * @param {URLSearchParams} searchParams
-   * @param {readonly string[]} allowedParams
-   * @param {string} contextLabel
-   * @returns {void}
-   * @throws {Error}
-   */
-  #assertAllowedQueryParams(searchParams, allowedParams, contextLabel) {
-    const ws = Router.#WorldState;
-    const allowedSet = new Set(allowedParams);
-    for (const paramName of searchParams.keys()) {
-      if (!allowedSet.has(paramName)) {
-        throw HttpError.create(
-          ws.Status.BadRequest,
-          `${ws.Messages.UnknownQueryParamPrefix}${contextLabel}${ws.Messages.UnknownQueryParamJoin}${paramName}`,
-        );
-      }
-    }
-  }
-
-  /**
-   * @param {string | null} rawQuery
-   * @returns {string}
-   * @throws {Error}
-   */
-  #validateWorldStateSearchQuery(rawQuery) {
-    const ws = Router.#WorldState;
-    if (rawQuery === null) {
-      return ws.EmptyText;
-    }
-    if (rawQuery.length > StorePagination.Settings.MaxQueryLength || ws.ControlPattern.test(rawQuery)) {
-      throw HttpError.create(
-        ws.Status.BadRequest,
-        RequestChecks.queryTooLongMessage(StorePagination.Settings.MaxQueryLength),
-      );
-    }
-    return rawQuery.trim();
-  }
-
-  /**
-   * @param {string} campaignId
-   * @returns {Readonly<{characters: ReadonlyArray<object>, encounterNpcs: ReadonlyArray<object>, subjects: ReadonlyArray<object>}>}
-   */
-  #loadWorldStateEntityContext(campaignId) {
-    const ws = Router.#WorldState;
-    const characters = typeof this.#scribeService.listAllCharacters === ws.FunctionType
-      ? this.#scribeService.listAllCharacters(campaignId)
-      : [];
-    const encounterNpcs = typeof this.#store.listAllEncounterNpcs === ws.FunctionType
-      ? this.#store.listAllEncounterNpcs(campaignId)
-      : [];
-    const loadedState = typeof this.#scribeService.loadState === ws.FunctionType
-      ? this.#scribeService.loadState(campaignId).state
-      : null;
-    const subjects = Array.isArray(loadedState?.subjects)
-      ? loadedState.subjects.filter((subject) => subject.mergedInto === null)
-      : [];
-    return Object.freeze({ characters, encounterNpcs, subjects });
-  }
-
-  /**
-   * @param {Record<string, unknown>} payload
-   * @param {Readonly<{characters: ReadonlyArray<object>, encounterNpcs: ReadonlyArray<object>, subjects: ReadonlyArray<object>}>} entityContext
-   * @param {boolean} required
-   * @returns {Readonly<{holderKind: string, holderRef: string, holderLabel: string}> | null}
-   * @throws {Error}
-   */
-  #resolveWorldStateHolder(payload, entityContext, required) {
-    const ws = Router.#WorldState;
-    const hasShorthand = payload.holder !== undefined;
-    const hasExplicit =
-      payload.holderKind !== undefined ||
-      payload.holderRef !== undefined ||
-      payload.holderLabel !== undefined;
-    if (hasShorthand && hasExplicit) {
-      throw HttpError.create(ws.Status.BadRequest, ws.Messages.InvalidHolderConflict);
-    }
-    if (hasExplicit) {
-      if (
-        typeof payload.holderKind !== ws.StringType ||
-        !ItemHolderKind.isValid(payload.holderKind) ||
-        typeof payload.holderRef !== ws.StringType ||
-        payload.holderRef.trim().length === ws.Zero ||
-        typeof payload.holderLabel !== ws.StringType ||
-        payload.holderLabel.trim().length === ws.Zero
-      ) {
-        throw HttpError.create(ws.Status.BadRequest, ws.Messages.HolderTupleIncomplete);
-      }
-      return Object.freeze({
-        holderKind: payload.holderKind,
-        holderRef: payload.holderRef.trim(),
-        holderLabel: payload.holderLabel.trim(),
-      });
-    }
-    if (hasShorthand) {
-      return WorldStateEntityResolver.resolveHolder(payload.holder, entityContext);
-    }
-    if (required) {
-      throw HttpError.create(ws.Status.BadRequest, ws.Messages.HolderRequired);
-    }
-    return null;
-  }
-
-  /**
-   * @param {Record<string, unknown>} payload
-   * @param {boolean} isFrom
-   * @param {Readonly<{characters: ReadonlyArray<object>, encounterNpcs: ReadonlyArray<object>, subjects: ReadonlyArray<object>}>} entityContext
-   * @returns {Readonly<{kind: string, ref: string, label: string}>}
-   * @throws {Error}
-   */
-  #resolveWorldStateEndpoint(payload, isFrom, entityContext) {
-    const ws = Router.#WorldState;
-    const keys = ws.EndpointKeys;
-    const textKey = isFrom ? keys.FromText : keys.ToText;
-    const kindKey = isFrom ? keys.FromKind : keys.ToKind;
-    const refKey = isFrom ? keys.FromRef : keys.ToRef;
-    const labelKey = isFrom ? keys.FromLabel : keys.ToLabel;
-    const hasShorthand = payload[textKey] !== undefined;
-    const hasExplicit =
-      payload[kindKey] !== undefined ||
-      payload[refKey] !== undefined ||
-      payload[labelKey] !== undefined;
-    if (hasShorthand && hasExplicit) {
-      throw HttpError.create(
-        ws.Status.BadRequest,
-        `${ws.Messages.InvalidEndpointConflictPrefix}${textKey}${ws.Messages.InvalidEndpointConflictJoin}${kindKey}/${refKey}/${labelKey}${ws.Messages.InvalidEndpointConflictSuffix}`,
-      );
-    }
-    if (hasExplicit) {
-      if (
-        typeof payload[kindKey] !== ws.StringType ||
-        !EntityRefKind.isValid(payload[kindKey]) ||
-        typeof payload[refKey] !== ws.StringType ||
-        payload[refKey].trim().length === ws.Zero ||
-        typeof payload[labelKey] !== ws.StringType ||
-        payload[labelKey].trim().length === ws.Zero
-      ) {
-        throw HttpError.create(ws.Status.BadRequest, `${textKey}${ws.Messages.EndpointTupleSuffix}`);
-      }
-      return Object.freeze({
-        kind: payload[kindKey],
-        ref: payload[refKey].trim(),
-        label: payload[labelKey].trim(),
-      });
-    }
-    if (hasShorthand) {
-      return WorldStateEntityResolver.resolveEntity(payload[textKey], entityContext);
-    }
-    throw HttpError.create(ws.Status.BadRequest, `${ws.Messages.EndpointRequiredPrefix}${textKey}`);
-  }
-
-  /**
-   * @param {unknown} rawKnowers
-   * @param {Readonly<{characters: ReadonlyArray<object>, encounterNpcs: ReadonlyArray<object>, subjects: ReadonlyArray<object>}>} entityContext
-   * @returns {ReadonlyArray<Readonly<{knowerKind: string, knowerRef: string, knowerLabel: string}>>}
-   * @throws {Error}
-   */
-  #resolveWorldStateKnowers(rawKnowers, entityContext) {
-    const ws = Router.#WorldState;
-    if (!Array.isArray(rawKnowers)) {
-      throw HttpError.create(ws.Status.BadRequest, ws.Messages.InvalidKnowersArray);
-    }
-    const resolved = [];
-    const seen = new Set();
-    for (const rawEntry of rawKnowers) {
-      let normalized;
-      if (typeof rawEntry === ws.StringType) {
-        const trimmed = rawEntry.trim();
-        if (trimmed.length === ws.Zero) {
-          throw HttpError.create(ws.Status.BadRequest, ws.Messages.InvalidKnowerEntry);
-        }
-        const entity = WorldStateEntityResolver.resolveEntity(trimmed, entityContext);
-        normalized = Object.freeze({
-          knowerKind: entity.kind,
-          knowerRef: entity.ref,
-          knowerLabel: entity.label,
-        });
-      } else if (EncounterConfig.isPlainObject(rawEntry)) {
-        RequestChecks.assertAllowedKeys(rawEntry, ws.KnowerKeys, ws.Label.Knower);
-        if (
-          typeof rawEntry.knowerKind !== ws.StringType ||
-          !EntityRefKind.isValid(rawEntry.knowerKind) ||
-          typeof rawEntry.knowerRef !== ws.StringType ||
-          rawEntry.knowerRef.trim().length === ws.Zero ||
-          typeof rawEntry.knowerLabel !== ws.StringType ||
-          rawEntry.knowerLabel.trim().length === ws.Zero
-        ) {
-          throw HttpError.create(ws.Status.BadRequest, ws.Messages.InvalidKnowerEntry);
-        }
-        normalized = Object.freeze({
-          knowerKind: rawEntry.knowerKind,
-          knowerRef: rawEntry.knowerRef.trim(),
-          knowerLabel: rawEntry.knowerLabel.trim(),
-        });
-      } else {
-        throw HttpError.create(ws.Status.BadRequest, ws.Messages.InvalidKnowerEntry);
-      }
-      const dedupeKey = `${normalized.knowerKind}${ws.Colon}${normalized.knowerRef}`;
-      if (!seen.has(dedupeKey)) {
-        seen.add(dedupeKey);
-        resolved.push(normalized);
-      }
-    }
-    return Object.freeze(resolved);
   }
 
   /**
@@ -3988,161 +1533,4 @@ export class Router {
     }
     return linkedFacet.id;
   }
-
-  /**
-   * @param {import('node:http').IncomingMessage} request
-   * @param {import('node:http').ServerResponse} response
-   * @param {string} method
-   * @param {string} campaignId
-   * @param {string} action
-   * @param {{service: object | null, unavailableMessage: string, previewLabel: string, applyLabel: string, dismissLabel: string, allowedApplyKeys: readonly string[], runPreview: (options: {signal: AbortSignal, onProgress?: (progress: object) => Promise<void>}) => Promise<object>, runApply: (body: Record<string, unknown>) => object, runDismiss: () => object}} config
-   * @returns {Promise<void>}
-   * @throws {Error}
-   */
-  async #handleWorldStateBatchAction(request, response, method, campaignId, action, config) {
-    const ws = Router.#WorldState;
-    if (
-      action !== ws.Segment.Preview &&
-      action !== ws.Segment.Apply &&
-      action !== ws.Segment.Dismiss
-    ) {
-      Security.sendJson(response, ws.Status.NotFound, { error: RequestChecks.NotFoundMessage });
-      return;
-    }
-    if (method !== ws.Method.Post) {
-      this.#sendMethodNotAllowed(response);
-      return;
-    }
-    this.#campaignGate.requireEnsembleCampaign(campaignId);
-    if (config.service === null) {
-      throw HttpError.create(ws.Status.ServiceUnavailable, config.unavailableMessage);
-    }
-    if (action === ws.Segment.Preview) {
-      const body = await Security.readJsonBody(request, { allowEmpty: true });
-      RequestChecks.assertAllowedKeys(body, ws.NoKeys, config.previewLabel);
-      this.#campaignGate.requireIdleCampaign(campaignId);
-      const rawAccept = request.headers?.[ws.AcceptHeader];
-      const wantsSse =
-        typeof rawAccept === ws.StringType &&
-        rawAccept.toLowerCase().includes(ws.EventStreamMime);
-      if (wantsSse) {
-        await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
-          await this.#streamRunner.runSseStream(
-            request,
-            response,
-            async (signal, emit) => {
-              if (this.#turnEngine.isInFlight(campaignId)) {
-                throw HttpError.create(ws.Status.Conflict, CampaignGate.BusyMessage);
-              }
-              await this.#campaignGate.awaitCampaignBookkeeping(campaignId, { signal });
-              const preview = await config.runPreview({
-                signal,
-                onProgress: async (progress) => {
-                  await emit({ event: ws.SseEvent.Progress, data: progress });
-                },
-              });
-              await emit({ event: StreamRunner.DoneEvent, data: { preview } });
-              return { preview };
-            },
-            { sendTurnDone: false, campaignId },
-          );
-        });
-        return;
-      }
-      const preview = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
-        return await this.#streamRunner.runWithAbortController(request, response, async (signal) => {
-          if (this.#turnEngine.isInFlight(campaignId)) {
-            throw HttpError.create(ws.Status.Conflict, CampaignGate.BusyMessage);
-          }
-          await this.#campaignGate.awaitCampaignBookkeeping(campaignId, { signal });
-          return await config.runPreview({ signal });
-        });
-      });
-      Security.sendJson(response, ws.Status.Ok, { preview });
-      return;
-    }
-    if (action === ws.Segment.Apply) {
-      const body = await Security.readJsonBody(request);
-      RequestChecks.assertAllowedKeys(body, config.allowedApplyKeys, config.applyLabel);
-      this.#campaignGate.requireIdleCampaign(campaignId);
-      const applyResult = await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
-        await this.#campaignGate.awaitCampaignBookkeeping(campaignId);
-        return config.runApply(body);
-      });
-      const updatedCampaign = this.#store.getCampaign(campaignId);
-      Security.sendJson(response, ws.Status.Ok, { result: applyResult, campaign: updatedCampaign });
-      return;
-    }
-    const body = await Security.readJsonBody(request, { allowEmpty: true });
-    RequestChecks.assertAllowedKeys(body, ws.NoKeys, config.dismissLabel);
-    this.#campaignGate.requireIdleCampaign(campaignId);
-    await this.#campaignGate.withCampaignLock(campaignId, { exclusive: true }, async () => {
-      await this.#campaignGate.awaitCampaignBookkeeping(campaignId);
-      return config.runDismiss();
-    });
-    const updatedCampaign = this.#store.getCampaign(campaignId);
-    Security.sendJson(response, ws.Status.Ok, { dismissed: true, campaign: updatedCampaign });
-  }
-
-  /**
-   * @param {string} campaignId
-   * @param {Readonly<{runsPedant: boolean, requiredModelSlots: ReadonlyArray<string>, usesCharacterBrains: boolean}>} profile
-   * @returns {{slots: ReadonlyArray<string>, includeOverrides: boolean}}
-   */
-  #turnAvailabilityOptions(campaignId, profile) {
-    const slotSettings = CampaignModelSettings.Settings;
-    const pedantSlot = slotSettings.SlotNames.Pedant;
-    const storeSettings = this.#store.getSettings();
-    const resolvedModels = CampaignModelSettings.resolveForCampaign(this.#store, campaignId, storeSettings).models;
-    const pedantModel = resolvedModels[pedantSlot];
-    const slots = (
-      profile.runsPedant &&
-      storeSettings.pedantEnabled &&
-      typeof pedantModel === slotSettings.TypeNames.String &&
-      pedantModel.trim().length > slotSettings.Zero
-    )
-      ? [...profile.requiredModelSlots, pedantSlot]
-      : profile.requiredModelSlots;
-    return {
-      slots,
-      includeOverrides: profile.usesCharacterBrains,
-    };
-  }
-
-  /**
-   * @param {ReadonlyArray<string>} segments
-   * @returns {boolean}
-   */
-  static #isBeatRegenerateRoute(segments) {
-    const turn = Router.#Turn;
-    return (
-      segments.length === turn.SegmentCountBeatRegenerate &&
-      segments[turn.TurnsSegmentIndex] === turn.Segment &&
-      segments[turn.LatestSegmentIndex] === turn.LatestSegment &&
-      segments[turn.BeatsSegmentIndex] === turn.BeatsSegment &&
-      segments[turn.BeatIdSegmentIndex].length > turn.Zero &&
-      segments[turn.RegenerateSegmentIndex] === turn.RegenerateSegment
-    );
-  }
-
-  /**
-   * @param {{assistantTurn?: {directorPlan?: {flashbackExit?: unknown} | null} | null}} latestRegenerable
-   * @returns {void}
-   * @throws {Error}
-   */
-  #assertNotFlashbackExitTurn(latestRegenerable) {
-    if (
-      latestRegenerable.assistantTurn?.directorPlan !== null &&
-      latestRegenerable.assistantTurn?.directorPlan !== undefined &&
-      typeof latestRegenerable.assistantTurn.directorPlan === Router.#Logging.TypeNames.Object &&
-      latestRegenerable.assistantTurn.directorPlan.flashbackExit !== null &&
-      latestRegenerable.assistantTurn.directorPlan.flashbackExit !== undefined
-    ) {
-      throw HttpError.create(
-        Router.#Turn.StatusConflict,
-        TurnEngine.Settings.FlashbackExitRegenerateError,
-      );
-    }
-  }
-
 }

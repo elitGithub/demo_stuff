@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
-import { HttpServices } from '../src/http/HttpServices.mjs';
 import { HttpMethod } from '../src/http/enums/HttpMethod.mjs';
 import { HttpStatus } from '../src/http/enums/HttpStatus.mjs';
 import { FindingRoutes } from '../src/http/routes/FindingRoutes.mjs';
@@ -8,7 +7,6 @@ import { EntityRefKind } from '../src/store/enums/EntityRefKind.mjs';
 import { FindingKind } from '../src/store/enums/FindingKind.mjs';
 import { FindingStatus } from '../src/store/enums/FindingStatus.mjs';
 import { ItemHolderKind } from '../src/store/enums/ItemHolderKind.mjs';
-import { OptionsContract } from './support/OptionsContract.mjs';
 import { RouteTestServer } from './support/RouteTestServer.mjs';
 
 const FINDING_SUITE = Object.freeze({
@@ -383,10 +381,6 @@ describe('Finding routes on Fastify', () => {
   });
 
   it('rejects bad constructor arguments', () => {
-    const pedantService = Object.freeze({});
-    OptionsContract.assertRejectsBadOptions((options) => new HttpServices(options), { pedantService });
-    assert.equal(new HttpServices({ pedantService }).pedantService, pedantService);
-    assert.doesNotThrow(() => new FindingRoutes(new HttpServices({ pedantService })));
-    RouteTestServer.assertRequiresServices((services) => new FindingRoutes(services));
+    RouteTestServer.assertRouteConstructor(FindingRoutes, { pedantService: Object.freeze({}) });
   });
 });

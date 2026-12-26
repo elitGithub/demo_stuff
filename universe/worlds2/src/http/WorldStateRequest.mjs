@@ -1,0 +1,236 @@
+import { WorldStateMigrationService } from '../scribe/WorldStateMigrationService.mjs';
+import { EncounterConfig } from '../store/EncounterConfig.mjs';
+import { SqliteStore } from '../store/SqliteStore.mjs';
+import { StorePagination } from '../store/StorePagination.mjs';
+import { WorldStateEntityResolver } from '../store/WorldStateEntityResolver.mjs';
+import { WorldStateStore } from '../store/WorldStateStore.mjs';
+import { EntityRefKind } from '../store/enums/EntityRefKind.mjs';
+import { HttpError } from './HttpError.mjs';
+import { OptionsCheck } from './OptionsCheck.mjs';
+import { RequestChecks } from './RequestChecks.mjs';
+import { HttpStatus } from './enums/HttpStatus.mjs';
+
+export class WorldStateRequest {
+  static EmptyPatchMessage = 'At least one field must be provided.';
+
+  static EndpointKeys = Object.freeze({
+    FromText: 'from',
+    FromKind: 'fromKind',
+    FromRef: 'fromRef',
+    FromLabel: 'fromLabel',
+    ToText: 'to',
+    ToKind: 'toKind',
+    ToRef: 'toRef',
+    ToLabel: 'toLabel',
+  });
+
+  static PageRule = Object.freeze({
+    name: 'page',
+    min: SqliteStore.Settings.One,
+    max: Number.MAX_SAFE_INTEGER,
+    defaultValue: WorldStateStore.Settings.DefaultPage,
+  });
+
+  static PageSizeRule = Object.freeze({
+    name: 'pageSize',
+    min: SqliteStore.Settings.One,
+    max: WorldStateStore.Settings.MaxPageSize,
+    defaultValue: WorldStateStore.Settings.DefaultPageSize,
+  });
+
+  static #Settings = Object.freeze({
+    OptionKeys: Object.freeze(['store', 'scribeService']),
+    OptionsLabel: 'WorldStateRequest',
+    ControlPattern: /[\u0000-\u001f\u007f]/,
+    KnowerLabel: 'knower',
+    Messages: Object.freeze({
+      InvalidKnowerEntry: 'Each knower must be a non-empty string or a valid knower object.',
+      InvalidEndpointConflictPrefix: 'Specify either ',
+      InvalidEndpointConflictJoin: ' or ',
+      InvalidEndpointConflictSuffix: ', not both.',
+      EndpointRequiredPrefix: 'Missing required endpoint: ',
+      EndpointTupleSuffix: ' requires non-empty kind, ref, and label.',
+      UnknownQueryParamJoin: ' parameter: ',
+    }),
+  });
+
+  #store;
+  #scribeService;
+
+  /**
+   * @param {{store: object, scribeService: object}} options
+   * @throws {TypeError}
+   */
+  constructor(options) {
+    const settings = WorldStateRequest.#Settings;
+    OptionsCheck.assert(options, settings.OptionKeys, settings.OptionsLabel);
+    this.#store = options.store;
+    this.#scribeService = options.scribeService;
+  }
+
+  /**
+   * @param {URLSearchParams} searchParams
+   * @param {readonly string[]} allowedParams
+   * @param {string} label
+   * @returns {void}
+   * @throws {Error}
+   */
+  static assertAllowedQueryParams(searchParams, allowedParams, label) {
+    const allowedSet = new Set(allowedParams);
+    for (const paramName of searchParams.keys()) {
+      if (!allowedSet.has(paramName)) {
+        throw HttpError.create(
+          HttpStatus.BadRequest,
+          `${RequestChecks.UnsupportedPrefix}${label}${WorldStateRequest.#Settings.Messages.UnknownQueryParamJoin}${paramName}`,
+        );
+      }
+    }
+  }
+
+  /**
+   * @param {string | null} rawQuery
+   * @returns {string}
+   * @throws {Error}
+   */
+  static validateWorldStateSearchQuery(rawQuery) {
+    if (rawQuery === null) {
+      return SqliteStore.Settings.EmptyText;
+    }
+    if (
+      rawQuery.length > StorePagination.Settings.MaxQueryLength ||
+      WorldStateRequest.#Settings.ControlPattern.test(rawQuery)
+    ) {
+      throw HttpError.create(
+        HttpStatus.BadRequest,
+        RequestChecks.queryTooLongMessage(StorePagination.Settings.MaxQueryLength),
+      );
+    }
+    return rawQuery.trim();
+  }
+
+  /**
+   * @param {Record<string, unknown>} payload
+   * @param {boolean} isFrom
+   * @param {Readonly<{characters: ReadonlyArray<object>, encounterNpcs: ReadonlyArray<object>, subjects: ReadonlyArray<object>}>} entityContext
+   * @returns {Readonly<{kind: string, ref: string, label: string}>}
+   * @throws {Error}
+   */
+  static resolveWorldStateEndpoint(payload, isFrom, entityContext) {
+    const messages = WorldStateRequest.#Settings.Messages;
+    const keys = WorldStateRequest.EndpointKeys;
+    const textKey = isFrom ? keys.FromText : keys.ToText;
+    const kindKey = isFrom ? keys.FromKind : keys.ToKind;
+    const refKey = isFrom ? keys.FromRef : keys.ToRef;
+    const labelKey = isFrom ? keys.FromLabel : keys.ToLabel;
+    const hasShorthand = payload[textKey] !== undefined;
+    const hasExplicit =
+      payload[kindKey] !== undefined ||
+      payload[refKey] !== undefined ||
+      payload[labelKey] !== undefined;
+    if (hasShorthand && hasExplicit) {
+      throw HttpError.create(
+        HttpStatus.BadRequest,
+        `${messages.InvalidEndpointConflictPrefix}${textKey}${messages.InvalidEndpointConflictJoin}${kindKey}/${refKey}/${labelKey}${messages.InvalidEndpointConflictSuffix}`,
+      );
+    }
+    if (hasExplicit) {
+      if (
+        typeof payload[kindKey] !== SqliteStore.Settings.StringType ||
+        !EntityRefKind.isValid(payload[kindKey]) ||
+        typeof payload[refKey] !== SqliteStore.Settings.StringType ||
+        payload[refKey].trim().length === SqliteStore.Settings.Zero ||
+        typeof payload[labelKey] !== SqliteStore.Settings.StringType ||
+        payload[labelKey].trim().length === SqliteStore.Settings.Zero
+      ) {
+        throw HttpError.create(HttpStatus.BadRequest, `${textKey}${messages.EndpointTupleSuffix}`);
+      }
+      return Object.freeze({
+        kind: payload[kindKey],
+        ref: payload[refKey].trim(),
+        label: payload[labelKey].trim(),
+      });
+    }
+    if (hasShorthand) {
+      return WorldStateEntityResolver.resolveEntity(payload[textKey], entityContext);
+    }
+    throw HttpError.create(HttpStatus.BadRequest, `${messages.EndpointRequiredPrefix}${textKey}`);
+  }
+
+  /**
+   * @param {unknown} rawKnowers
+   * @param {Readonly<{characters: ReadonlyArray<object>, encounterNpcs: ReadonlyArray<object>, subjects: ReadonlyArray<object>}>} entityContext
+   * @returns {ReadonlyArray<Readonly<{knowerKind: string, knowerRef: string, knowerLabel: string}>>}
+   * @throws {Error}
+   */
+  static resolveWorldStateKnowers(rawKnowers, entityContext) {
+    const settings = WorldStateRequest.#Settings;
+    if (!Array.isArray(rawKnowers)) {
+      throw HttpError.create(
+        HttpStatus.BadRequest,
+        WorldStateMigrationService.Settings.Messages.InvalidKnowersArray,
+      );
+    }
+    const resolved = [];
+    const seen = new Set();
+    for (const rawEntry of rawKnowers) {
+      let normalized;
+      if (typeof rawEntry === SqliteStore.Settings.StringType) {
+        const trimmed = rawEntry.trim();
+        if (trimmed.length === SqliteStore.Settings.Zero) {
+          throw HttpError.create(HttpStatus.BadRequest, settings.Messages.InvalidKnowerEntry);
+        }
+        const entity = WorldStateEntityResolver.resolveEntity(trimmed, entityContext);
+        normalized = Object.freeze({
+          knowerKind: entity.kind,
+          knowerRef: entity.ref,
+          knowerLabel: entity.label,
+        });
+      } else if (EncounterConfig.isPlainObject(rawEntry)) {
+        RequestChecks.assertAllowedKeys(rawEntry, WorldStateStore.Settings.AllowedKnowerKeys, settings.KnowerLabel);
+        if (
+          typeof rawEntry.knowerKind !== SqliteStore.Settings.StringType ||
+          !EntityRefKind.isValid(rawEntry.knowerKind) ||
+          typeof rawEntry.knowerRef !== SqliteStore.Settings.StringType ||
+          rawEntry.knowerRef.trim().length === SqliteStore.Settings.Zero ||
+          typeof rawEntry.knowerLabel !== SqliteStore.Settings.StringType ||
+          rawEntry.knowerLabel.trim().length === SqliteStore.Settings.Zero
+        ) {
+          throw HttpError.create(HttpStatus.BadRequest, settings.Messages.InvalidKnowerEntry);
+        }
+        normalized = Object.freeze({
+          knowerKind: rawEntry.knowerKind,
+          knowerRef: rawEntry.knowerRef.trim(),
+          knowerLabel: rawEntry.knowerLabel.trim(),
+        });
+      } else {
+        throw HttpError.create(HttpStatus.BadRequest, settings.Messages.InvalidKnowerEntry);
+      }
+      const dedupeKey = `${normalized.knowerKind}${WorldStateStore.Settings.Colon}${normalized.knowerRef}`;
+      if (!seen.has(dedupeKey)) {
+        seen.add(dedupeKey);
+        resolved.push(normalized);
+      }
+    }
+    return Object.freeze(resolved);
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {Readonly<{characters: ReadonlyArray<object>, encounterNpcs: ReadonlyArray<object>, subjects: ReadonlyArray<object>}>}
+   */
+  loadWorldStateEntityContext(campaignId) {
+    const characters = typeof this.#scribeService.listAllCharacters === SqliteStore.Settings.FunctionType
+      ? this.#scribeService.listAllCharacters(campaignId)
+      : [];
+    const encounterNpcs = typeof this.#store.listAllEncounterNpcs === SqliteStore.Settings.FunctionType
+      ? this.#store.listAllEncounterNpcs(campaignId)
+      : [];
+    const loadedState = typeof this.#scribeService.loadState === SqliteStore.Settings.FunctionType
+      ? this.#scribeService.loadState(campaignId).state
+      : null;
+    const subjects = Array.isArray(loadedState?.subjects)
+      ? loadedState.subjects.filter((subject) => subject.mergedInto === null)
+      : [];
+    return Object.freeze({ characters, encounterNpcs, subjects });
+  }
+}

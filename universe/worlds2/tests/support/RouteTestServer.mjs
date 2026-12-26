@@ -1,12 +1,18 @@
 import assert from 'node:assert/strict';
+import diagnosticsChannel from 'node:diagnostics_channel';
 import { once } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
+import { ErrorAnswer } from '../../src/http/ErrorAnswer.mjs';
+import { HttpServices } from '../../src/http/HttpServices.mjs';
 import { OptionsCheck } from '../../src/http/OptionsCheck.mjs';
 import { RequestContext } from '../../src/http/RequestContext.mjs';
+import { RouteApp } from '../../src/http/RouteApp.mjs';
+import { RouteTable } from '../../src/http/RouteTable.mjs';
+import { SecretRedactor } from '../../src/http/SecretRedactor.mjs';
 import { Security } from '../../src/http/Security.mjs';
 import { HttpMethod } from '../../src/http/enums/HttpMethod.mjs';
 import { HttpStatus } from '../../src/http/enums/HttpStatus.mjs';
@@ -14,10 +20,13 @@ import { RouteBucket } from '../../src/http/enums/RouteBucket.mjs';
 import { WorldsServer } from '../../src/server.mjs';
 import { CampaignModelSettings } from '../../src/store/CampaignModelSettings.mjs';
 import { CampaignType } from '../../src/store/enums/CampaignType.mjs';
+import { CharacterTier } from '../../src/store/enums/CharacterTier.mjs';
+import { EntityRefKind } from '../../src/store/enums/EntityRefKind.mjs';
 import { SpeakerType } from '../../src/store/enums/SpeakerType.mjs';
 import { TurnMode } from '../../src/store/enums/TurnMode.mjs';
 import { createFakeModelCatalog } from './createFakeModelCatalog.mjs';
 import { HeldModelClient } from './HeldModelClient.mjs';
+import { OptionsContract } from './OptionsContract.mjs';
 import { RecordingRateLimiter } from './RecordingRateLimiter.mjs';
 
 export class RouteTestServer {
@@ -28,6 +37,8 @@ export class RouteTestServer {
   static CampaignsPath = '/api/campaigns';
 
   static EncodedIdCases = Object.freeze([Object.freeze(['a%20b', 'a b']), Object.freeze(['a%2Fb', 'a/b'])]);
+
+  static ResponseCloseEvent = 'close';
 
   static Text = Object.freeze({
     Malformed: 'Malformed JSON request body.',
@@ -46,6 +57,8 @@ export class RouteTestServer {
     PinnedStyle: 'sceneState.pinnedStyle must be null or a valid SceneStyle.',
     SceneStyle: 'sceneState.style must be a valid SceneStyle.',
     ModelsNotObject: 'models must be an object.',
+    TextType: 'text must be a string.',
+    ModelBlocked: 'The availability stand-in blocked the model.',
   });
 
   static #TextMime = 'text/plain';
@@ -81,6 +94,12 @@ export class RouteTestServer {
     FlakyModel: 'flaky/model',
     FlakyWarningSuffix: ' could not be checked: HTTP 500.',
     EventStreamMime: 'text/event-stream; charset=utf-8',
+    ErrorEvent: 'error',
+    StreamErrorScope: 'sse.error',
+    PageQuery: '?limit=1',
+    LimitPastMaximumQuery: '?limit=51',
+    LimitNotNumberQuery: '?limit=many',
+    AfterQueryPrefix: '&after=',
   });
 
   static #Settings = Object.freeze({
@@ -97,7 +116,7 @@ export class RouteTestServer {
     PartLabel: 'RouteTestServer',
     StartKeys: Object.freeze(['tempPrefix', 'envApiKey', 'serverOptions']),
     StartLabel: 'RouteTestServer.start',
-    RequestKeys: Object.freeze(['method', 'path', 'body', 'contentType', 'headers']),
+    RequestKeys: Object.freeze(['method', 'path', 'body', 'contentType', 'headers', 'signal']),
     RequestLabel: 'RouteTestServer request',
     AnyPort: 0,
     LoopbackHost: '127.0.0.1',
@@ -115,8 +134,6 @@ export class RouteTestServer {
     ConnectionHeader: 'Connection',
     ConnectionClose: 'close',
     PaddingCharacter: ' ',
-    PageQuery: '?limit=1',
-    AfterQueryPrefix: '&after=',
     NarratorName: 'Narrator',
     UserText: 'Hello.',
     AssistantText: 'Hi.',
@@ -149,6 +166,7 @@ export class RouteTestServer {
     LineSeparator: '\n',
     EventPrefix: 'event: ',
     DataPrefix: 'data: ',
+    RequestStartChannel: 'http.server.request.start',
   });
 
   static #offlineClient = new Proxy(
@@ -302,6 +320,18 @@ export class RouteTestServer {
   }
 
   /**
+   * @param {import('node:test').Mock<Function>} standIn
+   * @returns {Record<string, unknown>}
+   * @throws {assert.AssertionError}
+   */
+  static lastReceived(standIn) {
+    const [options] = standIn.mock.calls.at(-RouteTestServer.Sample.One).arguments;
+    const { signal, ...received } = options;
+    assert.ok(signal instanceof AbortSignal);
+    return received;
+  }
+
+  /**
    * @param {import('node:test').TestContext} testContext
    * @param {{tempPrefix: string, envApiKey: string, serverOptions?: object}} options
    * @returns {Promise<RouteTestServer>}
@@ -367,6 +397,25 @@ export class RouteTestServer {
   }
 
   /**
+   * @param {{id: string, name: string}} character
+   * @returns {{knowerKind: string, knowerRef: string, knowerLabel: string}}
+   */
+  static knowerOf(character) {
+    return { knowerKind: EntityRefKind.Character, knowerRef: character.id, knowerLabel: character.name };
+  }
+
+  /**
+   * @param {() => unknown} action
+   * @param {number} statusCode
+   * @param {string} message
+   * @returns {void}
+   * @throws {assert.AssertionError}
+   */
+  static assertHttpThrow(action, statusCode, message) {
+    assert.throws(action, { name: Error.name, statusCode, message });
+  }
+
+  /**
    * @param {string} campaignId
    * @param {string} segment
    * @returns {string}
@@ -391,6 +440,45 @@ export class RouteTestServer {
    */
   static listedIds(listed) {
     return listed.items.map((item) => item.id);
+  }
+
+  /**
+   * @param {import('../../src/store/SqliteStore.mjs').SqliteStore} store
+   * @param {string} campaignId
+   * @param {string} name
+   * @param {object} [fields]
+   * @returns {object}
+   * @throws {Error}
+   */
+  static createMainCharacter(store, campaignId, name, fields = {}) {
+    return store.createCharacter(campaignId, {
+      slug: name.toLowerCase(),
+      name,
+      tier: CharacterTier.Main,
+      ...fields,
+    });
+  }
+
+  /**
+   * @param {import('../../src/store/SqliteStore.mjs').SqliteStore} store
+   * @param {string} campaignId
+   * @param {string} name
+   * @returns {object}
+   * @throws {Error}
+   */
+  static createPlayerCharacter(store, campaignId, name) {
+    const player = RouteTestServer.createMainCharacter(store, campaignId, name, { isPlayer: true });
+    store.updateCampaign(campaignId, { playerCharacterId: player.id });
+    return player;
+  }
+
+  /**
+   * @param {string} requestPath
+   * @param {object} [fields]
+   * @returns {{method: string, path: string, body: string}}
+   */
+  static postRequest(requestPath, fields = {}) {
+    return { method: HttpMethod.Post, path: requestPath, body: JSON.stringify(fields) };
   }
 
   /**
@@ -497,6 +585,37 @@ export class RouteTestServer {
   }
 
   /**
+   * @param {(options: Record<string, unknown>) => Promise<object>} complete
+   * @returns {object}
+   */
+  static completingClient(complete) {
+    return { ...RouteTestServer.imageClient([]), complete };
+  }
+
+  /**
+   * @param {string} text
+   * @returns {{text: string, spendId: null, truncated: boolean}}
+   */
+  static textCompletion(text) {
+    return { text, spendId: null, truncated: false };
+  }
+
+  /**
+   * @param {import('../../src/store/SqliteStore.mjs').SqliteStore} store
+   * @param {string} campaignId
+   * @param {{characterId: string, model: string}} options
+   * @returns {{round: {id: string}, rows: Array<{id: string}>}}
+   * @throws {Error}
+   */
+  static openBrainRound(store, campaignId, { characterId, model }) {
+    return store.createBrainRound(campaignId, {
+      model,
+      toSeq: RouteTestServer.Sample.Zero,
+      characters: [{ characterId, fromSeq: RouteTestServer.Sample.Zero, draft: false }],
+    });
+  }
+
+  /**
    * @param {Headers} headers
    * @param {string[]} [skippedNames]
    * @returns {void}
@@ -513,13 +632,20 @@ export class RouteTestServer {
   }
 
   /**
-   * @param {(services: unknown) => object} construct
+   * @param {new (services: HttpServices) => object} RouteClass
+   * @param {Readonly<Record<string, unknown>>} serviceStandIns
    * @returns {void}
    * @throws {assert.AssertionError}
    */
-  static assertRequiresServices(construct) {
-    for (const services of RouteTestServer.#Settings.NonServices) {
-      assert.throws(() => construct(services), TypeError);
+  static assertRouteConstructor(RouteClass, serviceStandIns) {
+    OptionsContract.assertRejectsBadOptions((options) => new HttpServices(options), serviceStandIns);
+    const services = new HttpServices(serviceStandIns);
+    for (const [name, standIn] of Object.entries(serviceStandIns)) {
+      assert.equal(services[name], standIn, name);
+    }
+    assert.doesNotThrow(() => new RouteClass(services));
+    for (const nonServices of RouteTestServer.#Settings.NonServices) {
+      assert.throws(() => new RouteClass(nonServices), TypeError);
     }
   }
 
@@ -543,14 +669,45 @@ export class RouteTestServer {
   }
 
   /**
-   * @param {{method: string, path: string, body?: string, contentType?: string, headers?: Record<string, string>}} request
+   * @param {import('node:test').TestContext} testContext
+   * @param {new (services: HttpServices) => {register: (table: RouteTable) => void}} RouteClass
+   * @param {Readonly<Record<string, unknown>>} serviceStandIns
+   * @returns {Promise<string>}
+   * @throws {Error}
+   */
+  async serveRouteClass(testContext, RouteClass, serviceStandIns) {
+    const app = new RouteApp();
+    const table = new RouteTable({
+      app,
+      errorAnswer: new ErrorAnswer({ serverLog: null, redactor: new SecretRedactor({ config: this.config }) }),
+    });
+    new RouteClass(new HttpServices(serviceStandIns)).register(table);
+    return await RouteTestServer.serveRouteApp(testContext, app, table);
+  }
+
+  /**
+   * @param {string} url
+   * @param {{method: string, path: string, body?: string}} request
+   * @param {number} status
+   * @param {string} message
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  static async assertServedErrorAnswer(url, { method, path: requestPath, body }, status, message) {
+    const response = await fetch(`${url}${requestPath}`, { method, body });
+    assert.equal(response.status, status, requestPath);
+    assert.deepEqual(await response.json(), { error: message }, requestPath);
+  }
+
+  /**
+   * @param {{method: string, path: string, body?: string, contentType?: string, headers?: Record<string, string>, signal?: AbortSignal}} request
    * @returns {Promise<Response>}
    * @throws {Error}
    */
   async fetchResponse(request) {
     const settings = RouteTestServer.#Settings;
     OptionsCheck.assert(request, settings.RequestKeys, settings.RequestLabel);
-    const { method, path: requestPath, body, contentType, headers: extraHeaders = {} } = request;
+    const { method, path: requestPath, body, contentType, headers: extraHeaders = {}, signal } = request;
     const { url, csrfToken } = this.server;
     const headers = {
       ...extraHeaders,
@@ -564,6 +721,7 @@ export class RouteTestServer {
       method,
       headers,
       body: body === undefined ? undefined : Buffer.from(body),
+      signal,
     });
   }
 
@@ -612,6 +770,94 @@ export class RouteTestServer {
   }
 
   /**
+   * @returns {HeldModelClient}
+   */
+  get heldClient() {
+    return this.#heldClient;
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {void}
+   * @throws {Error}
+   */
+  useHeldModels(campaignId) {
+    this.server.store.updateCampaign(campaignId, { models: RouteTestServer.#Settings.HeldModels });
+  }
+
+  /**
+   * @param {{method: string, path: string, body?: string, contentType?: string}} request
+   * @returns {Promise<Array<{event: string, data: unknown}>>}
+   * @throws {Error}
+   */
+  async readEventStream(request) {
+    const answer = await this.readStream(request);
+    assert.equal(answer.status, HttpStatus.Ok, request.path);
+    assert.equal(
+      answer.headers.get(RouteTestServer.Sample.ContentTypeHeader),
+      RouteTestServer.Sample.EventStreamMime,
+      request.path,
+    );
+    RouteTestServer.assertSecurityHeaders(answer.headers);
+    return answer.events;
+  }
+
+  /**
+   * @param {import('node:test').TestContext} testContext
+   * @param {{method: string, path: string, body?: string}} request
+   * @param {Promise<AbortSignal>} signalReceived
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  async assertAbortsOnDisconnect(testContext, request, signalReceived) {
+    const channel = RouteTestServer.#Settings.RequestStartChannel;
+    const closed = Promise.withResolvers();
+
+    /**
+     * @param {{response: import('node:http').ServerResponse}} message
+     * @returns {void}
+     */
+    const onRequestStart = ({ response }) => {
+      diagnosticsChannel.unsubscribe(channel, onRequestStart);
+      response.once(RouteTestServer.ResponseCloseEvent, closed.resolve);
+    };
+    diagnosticsChannel.subscribe(channel, onRequestStart);
+    testContext.after(() => {
+      diagnosticsChannel.unsubscribe(channel, onRequestStart);
+    });
+    const controller = new AbortController();
+    const answered = this.fetchResponse({ ...request, signal: controller.signal })
+      .then(async (response) => await response.text());
+    const signal = await Promise.race([signalReceived, answered]);
+    assert.ok(signal instanceof AbortSignal);
+    assert.equal(signal.aborted, false);
+
+    controller.abort();
+    await assert.rejects(answered);
+    await closed.promise;
+
+    assert.equal(signal.aborted, true);
+  }
+
+  /**
+   * @param {Array<{event: string, data: unknown}>} events
+   * @param {string} message
+   * @returns {void}
+   * @throws {assert.AssertionError}
+   */
+  assertStreamFailure(events, message) {
+    const sample = RouteTestServer.Sample;
+    assert.deepEqual(events.at(-sample.One), {
+      event: sample.ErrorEvent,
+      data: { statusCode: HttpStatus.ServerError, message },
+    });
+    assert.equal(
+      this.callsFor(RouteTestServer.Level.Error, sample.StreamErrorScope).length,
+      RouteTestServer.#Settings.SingleCall,
+    );
+  }
+
+  /**
    * @param {string} campaignId
    * @returns {Promise<() => Promise<void>>}
    * @throws {Error}
@@ -646,7 +892,7 @@ export class RouteTestServer {
   async #holdRequest(campaignId, request) {
     const settings = RouteTestServer.#Settings;
     this.#heldClient.claimHold();
-    this.server.store.updateCampaign(campaignId, { models: settings.HeldModels });
+    this.useHeldModels(campaignId);
     const answered = this.fetchResponse(request).then(async (response) => {
       return { status: response.status, body: await response.text() };
     });
@@ -717,10 +963,7 @@ export class RouteTestServer {
    * @throws {Error}
    */
   async createItem(requestPath, fields) {
-    return await this.sendExpecting(
-      { method: HttpMethod.Post, path: requestPath, body: JSON.stringify(fields) },
-      HttpStatus.Created,
-    );
+    return await this.sendExpecting(RouteTestServer.postRequest(requestPath, fields), HttpStatus.Created);
   }
 
   /**
@@ -1000,13 +1243,12 @@ export class RouteTestServer {
    * @throws {Error}
    */
   async readTwoPages(listPath) {
-    const settings = RouteTestServer.#Settings;
-    const pagePath = `${listPath}${settings.PageQuery}`;
+    const pagePath = `${listPath}${RouteTestServer.Sample.PageQuery}`;
     const firstPage = await this.readOk(pagePath);
     assert.equal(firstPage.items.length, RouteTestServer.Sample.One);
     assert.notEqual(firstPage.nextCursor, null);
     const secondPage = await this.readOk(
-      `${pagePath}${settings.AfterQueryPrefix}${encodeURIComponent(firstPage.nextCursor)}`,
+      `${pagePath}${RouteTestServer.Sample.AfterQueryPrefix}${encodeURIComponent(firstPage.nextCursor)}`,
     );
     return { items: [...firstPage.items, ...secondPage.items], nextCursor: secondPage.nextCursor };
   }

@@ -125,6 +125,17 @@ export class AvatarResponder {
   }
 
   /**
+   * @returns {void}
+   * @throws {Error}
+   */
+  requireApiKey() {
+    const resolvedKey = WorldsConfig.resolveApiKey(this.#config);
+    if (resolvedKey.key === null || resolvedKey.key.trim().length === AvatarResponder.#Settings.Zero) {
+      throw HttpError.create(HttpStatus.ServiceUnavailable, AvatarResponder.MissingApiKeyMessage);
+    }
+  }
+
+  /**
    * @param {import('node:http').IncomingMessage} request
    * @returns {Promise<{mimeType: string, imageBlob: Buffer, prompt: string}>}
    * @throws {Error}
@@ -178,10 +189,7 @@ export class AvatarResponder {
       if (catalogEntry !== null && !catalogEntry.supportsImageOutput) {
         throw HttpError.create(HttpStatus.BadRequest, settings.Messages.UnsupportedImageModel);
       }
-      const resolvedKey = WorldsConfig.resolveApiKey(this.#config);
-      if (resolvedKey.key === null || resolvedKey.key.trim().length === settings.Zero) {
-        throw HttpError.create(HttpStatus.ServiceUnavailable, AvatarResponder.MissingApiKeyMessage);
-      }
+      this.requireApiKey();
       if (this.#client === null || typeof this.#client.generateImage !== settings.FunctionType) {
         throw HttpError.create(HttpStatus.ServiceUnavailable, settings.Messages.UnavailableClient);
       }

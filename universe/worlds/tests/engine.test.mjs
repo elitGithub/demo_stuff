@@ -781,7 +781,8 @@ const TURN_SIZE_SUITE = Object.freeze({
   SoloOpening: 'Turn size: every <narrator> carries size="answer|beat|scene", which says how much the reply holds.',
   EnsembleOpening: 'Turn size: every <narrator> and every named-Cast <direction> carries size="answer|beat|scene", which says how much that reply holds.',
   SizeRuleBody: 'answer = only the direct answer or reaction to what the player just did. beat = that answer or reaction plus the world moving once (one stroke of the place, or one other person doing something); this is the ordinary turn. scene = a full passage (the place in detail, an exchange played out), for when the player arrives somewhere, a scene opens or changes, time passes, something breaks out, or the player looks around or asks an open question about the place. Never pick smaller than the moment: someone walking into a place gets the place. The size is yours to set each turn: it bounds every rule above that asks to build forward or add fresh beats, and it outranks any campaign rule that leaves pacing to the writer.',
-  BriefRule: 'Brief: the text inside <narrator> and <direction> says, in one or two sentences, what each person it covers does or says next in substance (one step), what in the place moves this turn if anything, and where the reply stops—what is left for the player to act on (a look, a silence, something happening; it need not be a question). Naming where the reply stops is part of the brief, whatever a campaign rule says about leaving pacing to the writer. NEVER restate what the player just wrote; the writer already has the player\'s line.',
+  BriefRule: 'Brief: the text inside <narrator> and <direction> says, in one or two sentences, the one thing each person it covers does or says next, what in the place moves this turn if anything, and where the reply stops—what is left for the player to act on (a look, a silence, something happening; it need not be a question). One thing is one: an answer, one act, or one point made. A brief that strings several together (does this, notes that, then offers a third) is several turns: give the first and keep the rest for later turns; only a brief of size scene holds more. Naming where the reply stops is part of the brief, whatever a campaign rule says about leaving pacing to the writer. A brief gives what a person does, says, shows or notices. What it adds up to is the player\'s to work out: when the player is searching, questioning or working something out, hand over what is there to be found a piece at a time, and let nobody put the pieces together or name the answer unless the player asks that person what they make of it. A campaign rule that asks for a reveal is met by something found or shown, not by a person explaining it. A person tells what they know when asked, or when they have their own reason to say it now, and then that part only. NEVER restate what the player just wrote; the writer already has the player\'s line.',
+  EnsembleSharing: 'When several named Cast answer in one turn they share it: at most one of them gets beat or scene, the others get answer.',
   ResponderRuleTail: 'and must NOT be the player character. Outside full_group, give a <direction> only to someone with a reason to act this turn—spoken to, acted upon, or with something of their own to do now; being present is not a reason.',
   SoloRepairLine: 'Keep size="answer|beat|scene" on <narrator>.',
   EnsembleRepairLine: 'Keep size="answer|beat|scene" on <narrator> and on each named-Cast <direction>.',
@@ -889,7 +890,18 @@ describe('Director tagged invariants and full-miss fallback', () => {
 
       assert.equal(soloSystem.includes(`${suite.SoloOpening} ${suite.SizeRuleBody}`), true);
       assert.equal(soloSystem.includes(suite.BriefRule), true);
+      assert.equal(
+        soloSystem.includes(`${suite.SoloOpening} ${suite.SizeRuleBody}${suite.LineSeparator}${suite.BriefRule}`),
+        true,
+      );
+      assert.equal(soloSystem.includes(suite.EnsembleSharing), false);
       for (const ensembleSystem of [openSystem, cappedSystem]) {
+        assert.equal(
+          ensembleSystem.includes(
+            `${suite.EnsembleOpening} ${suite.SizeRuleBody} ${suite.EnsembleSharing}${suite.LineSeparator}${suite.BriefRule}`,
+          ),
+          true,
+        );
         assert.equal(ensembleSystem.includes(`${suite.EnsembleOpening} ${suite.SizeRuleBody}`), true);
         assert.equal(ensembleSystem.includes(suite.BriefRule), true);
         assert.equal(ensembleSystem.includes(suite.ResponderRuleTail), true);
@@ -12828,7 +12840,7 @@ describe('ReplyStream', () => {
 describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and failures', () => {
   const HTTP_UNAUTHORIZED = 401;
   const CONTEXT_128K = 131072;
-  const CONTEXT_TIGHT = 12000;
+  const CONTEXT_TIGHT = 12300;
   const CONTEXT_TINY = 3010;
   const CONTEXT_DIRECTOR_OVERFLOW = 4000;
   const MODEL_MINI = 'openai/gpt-4.1-mini';
@@ -13218,7 +13230,7 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
     store.importTurns(campaign.id, rows);
   }
 
-  it('bounds Hero-Gone-scale 300-turn history under ModelCatalog 131072 and trims actively under tight 12000', async () => {
+  it('bounds Hero-Gone-scale 300-turn history under ModelCatalog 131072 and trims actively under tight 12300', async () => {
     const largeFixture = createWorldFixture({ pedantEnabled: false });
     try {
       const { store, campaign, frost, lize, collette } = largeFixture;
@@ -13343,7 +13355,7 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
         [MODEL_MINI]: CONTEXT_TIGHT,
         [MODEL_MAIN]: CONTEXT_TIGHT,
       });
-      const tightUsage = { prompt_tokens: 9000, completion_tokens: 40, cost: 0.0011 };
+      const tightUsage = { prompt_tokens: 9300, completion_tokens: 40, cost: 0.0011 };
       const { client: tightClient, calls: tightCalls } = createScriptedClient([
         {
           text: buildTaggedDirectorPlan({
@@ -23831,8 +23843,8 @@ describe('Wave 3 Task 5: CharacterBrain native history, voice priming & clean st
     SizeLineCases: Object.freeze([
       Object.freeze({
         size: 'answer',
-        withIntent: 'Turn size — answer: give only Lize\'s direct answer or reaction (what the Intent names), in a few sentences of third-person past prose in Lize\'s voice. Add no new topic, offer, or hook, and stop.',
-        withoutIntent: 'Turn size — answer: give only Lize\'s direct answer or reaction, in a few sentences of third-person past prose in Lize\'s voice. Add no new topic, offer, or hook, and stop.',
+        withIntent: 'Turn size — answer: give only Lize\'s direct answer or reaction (what the Intent names) and nothing around it—a plain line gets a plain line back, with no more staging than the answer needs—in third-person past prose in Lize\'s voice. Add no new topic, offer, or hook, and stop.',
+        withoutIntent: 'Turn size — answer: give only Lize\'s direct answer or reaction and nothing around it—a plain line gets a plain line back, with no more staging than the answer needs—in third-person past prose in Lize\'s voice. Add no new topic, offer, or hook, and stop.',
       }),
       BEAT_SIZE_CASE,
       Object.freeze({
@@ -29667,6 +29679,7 @@ describe('Wave A Task A2: Single Length Owner, Perspective Split, <pacing> & Con
     ModelMini: 'openai/gpt-4.1-mini',
     EmptyText: '',
     PerspectiveRuleFragment: 'Build on what the Narrator and earlier speakers just established without re-inventorying the scene',
+    PerspectiveRule: 'Build on what the Narrator and earlier speakers just established without re-inventorying the scene—do not re-list the same object counts, aromas, or room descriptions from scratch. When earlier speakers this turn have already shown what happened, do not show it again; go straight to Taryn\'s own part. React directly through Taryn\'s own senses, physical impulse, perspective, and voice. The reader already knows how Taryn looks, dresses and sounds: mention a look or a garment only when it matters to this beat, and let the speaking style show in the words of the lines instead of describing the voice. Never repeat or summarize what the player just wrote.',
     PerspectiveStageFragment: 'without re-inventorying the room',
     FullGroupPacingTemplate: '<pacing>intimate_deep|focused_one|group_banter|full_group|narrator_only</pacing>',
     OptionalNarratorFragment: 'leave the text empty on pure cast-to-player dialogue or banter in an established room',
@@ -29905,6 +29918,7 @@ describe('Wave A Task A2: Single Length Owner, Perspective Split, <pacing> & Con
       true,
     );
     assert.equal(threeSpeakerBrain[suite.Zero].content.includes(suite.PerspectiveRuleFragment), true);
+    assert.equal(threeSpeakerBrain[suite.Zero].content.includes(suite.PerspectiveRule), true);
     assert.equal(threeSpeakerBrain[suite.One].content.includes(suite.PerspectiveStageFragment), true);
 
     assert.throws(

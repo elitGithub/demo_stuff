@@ -9,6 +9,7 @@ import { Router } from '../src/http/Router.mjs';
 import { HttpMethod } from '../src/http/enums/HttpMethod.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
+import { EncounterNpcPresence } from '../src/store/enums/EncounterNpcPresence.mjs';
 import { OptionsContract } from './support/OptionsContract.mjs';
 import { RouteTestServer } from './support/RouteTestServer.mjs';
 
@@ -221,11 +222,11 @@ describe('CampaignGate campaign checks', () => {
 
     assert.throws(() => gate.requireIdleCampaign(suite.CampaignId), BUSY_ERROR);
     const action = testContext.mock.fn(async () => suite.ActionResult);
-    await assert.rejects(gate.withIdleExclusiveLock(suite.CampaignId, action), BUSY_ERROR);
+    await assert.rejects(gate.withExclusiveLockAfterBookkeeping(suite.CampaignId, action), BUSY_ERROR);
     assert.equal(action.mock.callCount(), suite.Zero);
     inFlight.delete(suite.CampaignId);
     assert.doesNotThrow(() => gate.requireIdleCampaign(suite.CampaignId));
-    assert.equal(await gate.withIdleExclusiveLock(suite.CampaignId, action), suite.ActionResult);
+    assert.equal(await gate.withExclusiveLockAfterBookkeeping(suite.CampaignId, action), suite.ActionResult);
 
     const exclusive = holdLock(gate, true);
     assert.throws(() => gate.requireIdleCampaign(suite.CampaignId), BUSY_ERROR);
@@ -245,6 +246,27 @@ describe('CampaignGate campaign checks', () => {
     assert.throws(() => gate.requireIdleExistingCampaign(suite.CampaignId), BUSY_ERROR);
     inFlight.delete(suite.CampaignId);
     assert.equal(gate.requireIdleExistingCampaign(suite.CampaignId), campaign);
+  });
+
+  it('listPresentEncounterNpcs leaves out the departed ones and keeps the store order', () => {
+    const [remote, departed, active] = [
+      EncounterNpcPresence.Remote,
+      EncounterNpcPresence.Departed,
+      EncounterNpcPresence.Active,
+    ].map((presence) => Object.freeze({ presence }));
+    const gate = new CampaignGate({
+      store: {
+        /**
+         * @returns {object[]}
+         */
+        listAllEncounterNpcs() {
+          return [remote, departed, active];
+        },
+      },
+      turnEngine: {},
+    });
+
+    assert.deepEqual(gate.listPresentEncounterNpcs(CAMPAIGN_GATE_SUITE.CampaignId), [remote, active]);
   });
 
   it('readCampaignBody requires the campaign, then reads the checked body', async () => {

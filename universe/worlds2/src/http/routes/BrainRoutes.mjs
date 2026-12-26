@@ -27,7 +27,6 @@ export class BrainRoutes {
       Round: 'brainRound',
     }),
     Messages: Object.freeze({
-      TextType: 'text must be a string.',
       BondType: 'bond must be a string.',
       TemperatureType: 'temperature must be a string.',
       CharacterIdsShape: 'characterIds must be a non-empty array of distinct character ids.',
@@ -209,7 +208,7 @@ export class BrainRoutes {
     if (!BrainRoutes.#isDistinctIdList(body.proposalIds)) {
       throw HttpError.create(HttpStatus.BadRequest, settings.Messages.ProposalIdsShape);
     }
-    const acceptedAll = await this.#campaignGate.withIdleExclusiveLock(
+    const acceptedAll = await this.#campaignGate.withExclusiveLockAfterBookkeeping(
       campaignId,
       () => this.#store.acceptAllBrainProposals(campaignId, { proposalIds: body.proposalIds }),
     );
@@ -227,10 +226,10 @@ export class BrainRoutes {
     const settings = BrainRoutes.#Settings;
     const { campaignId, proposalId } = request.params;
     const body = await this.#readOptionalEnsembleBody(request, settings.AcceptKeys, settings.Label.Accept);
-    BrainRoutes.#assertOptionalString(body.text, settings.Messages.TextType);
+    BrainRoutes.#assertOptionalString(body.text, RequestChecks.TextTypeMessage);
     BrainRoutes.#assertOptionalString(body.bond, settings.Messages.BondType);
     BrainRoutes.#assertOptionalString(body.temperature, settings.Messages.TemperatureType);
-    const accepted = await this.#campaignGate.withIdleExclusiveLock(
+    const accepted = await this.#campaignGate.withExclusiveLockAfterBookkeeping(
       campaignId,
       () => RequestChecks.requireFound(this.#store.acceptBrainProposal(
         campaignId,
@@ -256,7 +255,7 @@ export class BrainRoutes {
     const settings = BrainRoutes.#Settings;
     const { campaignId, proposalId } = request.params;
     await this.#readOptionalEnsembleBody(request, RequestChecks.NoKeys, settings.Label.Drop);
-    const dropped = await this.#campaignGate.withIdleExclusiveLock(
+    const dropped = await this.#campaignGate.withExclusiveLockAfterBookkeeping(
       campaignId,
       () => RequestChecks.requireFound(this.#store.dropBrainProposal(campaignId, proposalId)),
     );

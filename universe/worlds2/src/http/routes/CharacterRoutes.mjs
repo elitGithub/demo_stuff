@@ -16,8 +16,8 @@ export class CharacterRoutes {
     'name',
     'aliases',
     'isPlayer',
-    'tier',
-    'modelOverride',
+    RequestChecks.Field.Tier,
+    RequestChecks.Field.ModelOverride,
     'card',
     SqliteStore.Settings.GlossaryFieldNames.KnowledgeDomains,
     SqliteStore.Settings.CharacterRelationFields.KnownGlossaryIds,
@@ -204,9 +204,7 @@ export class CharacterRoutes {
     if (body.modelOverride === undefined) {
       return [];
     }
-    if (body.modelOverride !== null && typeof body.modelOverride !== SqliteStore.Settings.StringType) {
-      throw HttpError.create(HttpStatus.BadRequest, ModelChecks.InvalidOverrideMessage);
-    }
+    ModelChecks.assertOverrideType(body.modelOverride);
     const overrideChecks = await this.#streamRunner.runWithAbortController(request.raw, reply.raw, async (signal) => {
       return await this.#modelAvailability.checkOverrideChange(
         characterName,
@@ -417,7 +415,7 @@ export class CharacterRoutes {
       body,
     });
 
-    const created = await this.#campaignGate.withIdleExclusiveLock(campaignId, () => {
+    const created = await this.#campaignGate.withExclusiveLockAfterBookkeeping(campaignId, () => {
       return this.#store.runTransaction(() => {
         if (RequestChecks.isNonBlankString(body.name)) {
           this.#store.assertUniqueCharacterName(campaignId, body.name);
@@ -473,7 +471,7 @@ export class CharacterRoutes {
       body,
     });
 
-    const updated = await this.#campaignGate.withIdleExclusiveLock(campaignId, () => {
+    const updated = await this.#campaignGate.withExclusiveLockAfterBookkeeping(campaignId, () => {
       return this.#store.runTransaction(() => {
         const freshExisting = this.#findCharacter(campaignId, characterId);
         const willBeArchived =
@@ -551,7 +549,7 @@ export class CharacterRoutes {
   async deleteCharacter(request, reply) {
     const { campaignId, characterId } = request.params;
     this.#requireScopedCharacter(campaignId, characterId);
-    const deleted = await this.#campaignGate.withIdleExclusiveLock(campaignId, () => {
+    const deleted = await this.#campaignGate.withExclusiveLockAfterBookkeeping(campaignId, () => {
       return this.#store.runTransaction(() => {
         const freshExisting = this.#store.getCharacter(campaignId, characterId);
         if (freshExisting === null) {

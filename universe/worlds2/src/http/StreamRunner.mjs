@@ -136,10 +136,9 @@ export class StreamRunner {
             turnError,
           );
         }
-        const rawMessage = turnError instanceof Error ? turnError.message : String(turnError);
         sse.send(settings.ErrorEvent, {
           statusCode,
-          message: this.#redactor.redact(rawMessage),
+          message: this.#redactor.redactError(turnError),
         });
       }
     } finally {

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import { TurnEngine } from '../src/engine/TurnEngine.mjs';
-import { HttpServices } from '../src/http/HttpServices.mjs';
 import { RequestChecks } from '../src/http/RequestChecks.mjs';
 import { HttpMethod } from '../src/http/enums/HttpMethod.mjs';
 import { HttpStatus } from '../src/http/enums/HttpStatus.mjs';
@@ -15,7 +14,6 @@ import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { EntryKind } from '../src/store/enums/EntryKind.mjs';
 import { FlashbackMode } from '../src/store/enums/FlashbackMode.mjs';
 import { WorldStateVisibility } from '../src/store/enums/WorldStateVisibility.mjs';
-import { OptionsContract } from './support/OptionsContract.mjs';
 import { RouteTestServer } from './support/RouteTestServer.mjs';
 
 const CAMPAIGN_SUITE = Object.freeze({
@@ -601,18 +599,11 @@ describe('Campaign routes on Fastify', () => {
   });
 
   it('rejects bad constructor arguments', () => {
-    const added = Object.freeze({
+    RouteTestServer.assertRouteConstructor(CampaignRoutes, {
       scribeService: Object.freeze({}),
       bookSync: Object.freeze({}),
       turnEngine: Object.freeze({}),
       secretRedactor: Object.freeze({}),
     });
-    OptionsContract.assertRejectsBadOptions((options) => new HttpServices(options), added);
-    const services = new HttpServices(added);
-    for (const [name, value] of Object.entries(added)) {
-      assert.equal(services[name], value, name);
-    }
-    assert.doesNotThrow(() => new CampaignRoutes(services));
-    RouteTestServer.assertRequiresServices((candidate) => new CampaignRoutes(candidate));
   });
 });

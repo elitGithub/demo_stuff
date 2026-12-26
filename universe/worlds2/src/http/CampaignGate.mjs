@@ -1,4 +1,5 @@
 import { CampaignType } from '../store/enums/CampaignType.mjs';
+import { EncounterNpcPresence } from '../store/enums/EncounterNpcPresence.mjs';
 import { HttpError } from './HttpError.mjs';
 import { OptionsCheck } from './OptionsCheck.mjs';
 import { RequestChecks } from './RequestChecks.mjs';
@@ -50,6 +51,25 @@ export class CampaignGate {
   }
 
   /**
+   * @param {{playerCharacterId?: string | null}} campaign
+   * @param {Array<{id: string, archived?: boolean}>} characters
+   * @returns {{id: string, archived?: boolean} | null}
+   */
+  static findPlayer(campaign, characters) {
+    return campaign.playerCharacterId
+      ? (characters.find((character) => character.id === campaign.playerCharacterId && !character.archived) ?? null)
+      : null;
+  }
+
+  /**
+   * @param {{sceneState?: {flashback?: object | null}}} campaign
+   * @returns {boolean}
+   */
+  static hasActiveFlashback(campaign) {
+    return campaign.sceneState?.flashback !== null && campaign.sceneState?.flashback !== undefined;
+  }
+
+  /**
    * @param {string} campaignId
    * @returns {object}
    * @throws {Error}
@@ -95,6 +115,17 @@ export class CampaignGate {
     const campaign = this.requireCampaign(campaignId);
     this.requireIdleCampaign(campaignId);
     return campaign;
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {object[]}
+   * @throws {Error}
+   */
+  listPresentEncounterNpcs(campaignId) {
+    return this.#store
+      .listAllEncounterNpcs(campaignId)
+      .filter((npc) => npc.presence !== EncounterNpcPresence.Departed);
   }
 
   /**
@@ -184,18 +215,6 @@ export class CampaignGate {
       await this.awaitCampaignBookkeeping(campaignId);
       return await action();
     });
-  }
-
-  /**
-   * @template ResultType
-   * @param {string} campaignId
-   * @param {() => ResultType | Promise<ResultType>} action
-   * @returns {Promise<ResultType>}
-   * @throws {Error}
-   */
-  async withIdleExclusiveLock(campaignId, action) {
-    this.requireIdleCampaign(campaignId);
-    return await this.withExclusiveLockAfterBookkeeping(campaignId, action);
   }
 
   /**

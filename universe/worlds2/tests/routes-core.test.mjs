@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
-import { HttpServices } from '../src/http/HttpServices.mjs';
 import { Security } from '../src/http/Security.mjs';
 import { HttpMethod } from '../src/http/enums/HttpMethod.mjs';
 import { HttpStatus } from '../src/http/enums/HttpStatus.mjs';
@@ -11,7 +10,6 @@ import { ImageSafetyTolerance } from '../src/store/enums/ImageSafetyTolerance.mj
 import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
 import { SyncPushReason } from '../src/sync/SyncPushReason.mjs';
 import { SyncStatus } from '../src/sync/SyncStatus.mjs';
-import { OptionsContract } from './support/OptionsContract.mjs';
 import { RouteTestServer } from './support/RouteTestServer.mjs';
 
 const CORE_SUITE = Object.freeze({
@@ -383,7 +381,7 @@ describe('Core routes on Fastify', () => {
   });
 
   it('rejects bad constructor arguments', () => {
-    const options = {
+    RouteTestServer.assertRouteConstructor(CoreRoutes, {
       store: shared.server.store,
       config: shared.config,
       serverLog: null,
@@ -395,9 +393,6 @@ describe('Core routes on Fastify', () => {
       worldDefaults: null,
       streamRunner: null,
       modelChecks: null,
-    };
-    OptionsContract.assertRejectsBadOptions((candidate) => new HttpServices(candidate), options);
-    assert.doesNotThrow(() => new CoreRoutes(new HttpServices(options)));
-    RouteTestServer.assertRequiresServices((services) => new CoreRoutes(services));
+    });
   });
 });

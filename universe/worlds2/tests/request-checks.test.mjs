@@ -49,6 +49,12 @@ const REQUEST_CHECKS_SUITE = Object.freeze({
   FullListQuery: Object.freeze({ limit: 7, after: 'abc', q: ' Amber ' }),
   BadLimitQuery: 'limit=0',
   BadLimitAndCursorQuery: 'limit=0&after=',
+  AcceptedListLimits: Object.freeze([
+    Object.freeze(['', 25]),
+    Object.freeze(['limit=1', 1]),
+    Object.freeze(['limit=50', 50]),
+  ]),
+  RejectedListLimits: Object.freeze(['limit=0', 'limit=51', 'limit=', 'limit=many']),
   FoundValues: Object.freeze([undefined, 0, '', false]),
   CharacterName: 'Vessa',
   FiledFactsCard: Object.freeze({ filedFactIds: Object.freeze({}) }),
@@ -79,18 +85,7 @@ const REQUEST_CHECKS_SUITE = Object.freeze({
   BlankOrNonStrings: Object.freeze(['', '   ', '\t\n', undefined, null, 5, Object.freeze([]), Object.freeze({})]),
 });
 
-const { bodyRequest: createBodyRequest } = RouteTestServer;
-
-/**
- * @param {() => unknown} action
- * @param {number} statusCode
- * @param {string} message
- * @returns {void}
- * @throws {assert.AssertionError}
- */
-function assertHttpThrow(action, statusCode, message) {
-  assert.throws(action, { name: Error.name, statusCode, message });
-}
+const { bodyRequest: createBodyRequest, assertHttpThrow } = RouteTestServer;
 
 /**
  * @param {Promise<unknown>} pending
@@ -326,6 +321,23 @@ describe('RequestChecks.parseListQuery', () => {
         () => RequestChecks.parseListQuery(new URLSearchParams(query)),
         suite.BadRequest,
         message,
+      );
+    }
+  });
+});
+
+describe('RequestChecks.parseListLimit', () => {
+  it('returns the default without a limit, accepts the bounds and rejects the rest', () => {
+    const suite = REQUEST_CHECKS_SUITE;
+
+    for (const [query, limit] of suite.AcceptedListLimits) {
+      assert.equal(RequestChecks.parseListLimit(new URLSearchParams(query)), limit, query);
+    }
+    for (const query of suite.RejectedListLimits) {
+      assertHttpThrow(
+        () => RequestChecks.parseListLimit(new URLSearchParams(query)),
+        suite.BadRequest,
+        RouteTestServer.Text.Limit,
       );
     }
   });

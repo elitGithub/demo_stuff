@@ -44,6 +44,21 @@ export class ModelChecks {
   }
 
   /**
+   * @param {unknown} modelOverride
+   * @returns {void}
+   * @throws {Error}
+   */
+  static assertOverrideType(modelOverride) {
+    if (
+      modelOverride !== undefined &&
+      modelOverride !== null &&
+      typeof modelOverride !== CampaignModelSettings.Settings.TypeNames.String
+    ) {
+      throw HttpError.create(HttpStatus.BadRequest, ModelChecks.InvalidOverrideMessage);
+    }
+  }
+
+  /**
    * @param {unknown} modelsPayload
    * @param {{signal: AbortSignal, storedModels?: Record<string, string> | null}} options
    * @returns {Promise<string[]>}

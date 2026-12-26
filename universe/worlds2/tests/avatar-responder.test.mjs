@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, it } from 'node:test';
 import { AvatarResponder } from '../src/http/AvatarResponder.mjs';
 import { Security } from '../src/http/Security.mjs';
@@ -27,6 +29,10 @@ const AVATAR_RESPONDER_SUITE = Object.freeze({
   IfNoneMatchHeader: 'if-none-match',
   Ok: 200,
   NotModified: 304,
+  ServiceUnavailable: 503,
+  MissingSecretsPath: path.join(os.tmpdir(), 'worlds-avatar-responder-missing', 'secrets.json'),
+  MissingKeys: Object.freeze([null, '   ']),
+  ApiKey: 'sk-avatar-responder-key',
   ValidOptions: Object.freeze({
     client: null,
     config: Object.freeze({}),
@@ -82,6 +88,19 @@ function sendAvatar({ ifNoneMatch, version } = {}) {
     },
   );
   return sent;
+}
+
+/**
+ * @param {string | null} envApiKey
+ * @returns {AvatarResponder}
+ * @throws {TypeError}
+ */
+function responderWithKey(envApiKey) {
+  const suite = AVATAR_RESPONDER_SUITE;
+  return new AvatarResponder({
+    ...suite.ValidOptions,
+    config: Object.freeze({ secretsPath: suite.MissingSecretsPath, envApiKey }),
+  });
 }
 
 /**
@@ -146,6 +165,22 @@ describe('AvatarResponder.sendAvatarBlob', () => {
 
     assert.equal(sent.status, suite.Ok);
     assert.equal(sent.body, sent.imageBlob);
+  });
+});
+
+describe('AvatarResponder.requireApiKey', () => {
+  it('refuses no key and a blank key and accepts a key', () => {
+    const suite = AVATAR_RESPONDER_SUITE;
+
+    for (const envApiKey of suite.MissingKeys) {
+      const responder = responderWithKey(envApiKey);
+
+      assert.throws(() => responder.requireApiKey(), {
+        statusCode: suite.ServiceUnavailable,
+        message: AvatarResponder.MissingApiKeyMessage,
+      });
+    }
+    assert.doesNotThrow(() => responderWithKey(suite.ApiKey).requireApiKey());
   });
 });
 

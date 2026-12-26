@@ -1,13 +1,11 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
-import { HttpServices } from '../src/http/HttpServices.mjs';
 import { Security } from '../src/http/Security.mjs';
 import { HttpMethod } from '../src/http/enums/HttpMethod.mjs';
 import { HttpStatus } from '../src/http/enums/HttpStatus.mjs';
 import { RouteBucket } from '../src/http/enums/RouteBucket.mjs';
 import { LibraryRoutes } from '../src/http/routes/LibraryRoutes.mjs';
 import { CharacterTemplateRole } from '../src/store/enums/CharacterTemplateRole.mjs';
-import { OptionsContract } from './support/OptionsContract.mjs';
 import { RouteTestServer } from './support/RouteTestServer.mjs';
 
 const LIBRARY_SUITE = Object.freeze({
@@ -493,10 +491,6 @@ describe('Library routes on Fastify', () => {
   });
 
   it('rejects bad constructor arguments', () => {
-    const avatarResponder = Object.freeze({});
-    OptionsContract.assertRejectsBadOptions((options) => new HttpServices(options), { avatarResponder });
-    assert.equal(new HttpServices({ avatarResponder }).avatarResponder, avatarResponder);
-    assert.doesNotThrow(() => new LibraryRoutes(new HttpServices({ avatarResponder })));
-    RouteTestServer.assertRequiresServices((services) => new LibraryRoutes(services));
+    RouteTestServer.assertRouteConstructor(LibraryRoutes, { avatarResponder: Object.freeze({}) });
   });
 });

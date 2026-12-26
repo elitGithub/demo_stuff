@@ -3,7 +3,6 @@ import { after, before, describe, it } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { BrainRoundEvent } from '../src/brain/BrainRoundEvent.mjs';
 import { BrainRoundService } from '../src/brain/BrainRoundService.mjs';
-import { HttpServices } from '../src/http/HttpServices.mjs';
 import { RequestChecks } from '../src/http/RequestChecks.mjs';
 import { Security } from '../src/http/Security.mjs';
 import { HttpMethod } from '../src/http/enums/HttpMethod.mjs';
@@ -11,14 +10,12 @@ import { HttpStatus } from '../src/http/enums/HttpStatus.mjs';
 import { RouteBucket } from '../src/http/enums/RouteBucket.mjs';
 import { BrainRoutes } from '../src/http/routes/BrainRoutes.mjs';
 import { CampaignModelSettings } from '../src/store/CampaignModelSettings.mjs';
-import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
 import { EntryKind } from '../src/store/enums/EntryKind.mjs';
 import { ProposalAction } from '../src/store/enums/ProposalAction.mjs';
 import { ProposalState } from '../src/store/enums/ProposalState.mjs';
 import { RoundState } from '../src/store/enums/RoundState.mjs';
 import { SpeakerType } from '../src/store/enums/SpeakerType.mjs';
 import { TurnRole } from '../src/store/enums/TurnRole.mjs';
-import { OptionsContract } from './support/OptionsContract.mjs';
 import { RouteTestServer } from './support/RouteTestServer.mjs';
 
 const BRAIN_SUITE = Object.freeze({
@@ -48,13 +45,10 @@ const BRAIN_SUITE = Object.freeze({
   NoneAnswer: '<none/>',
   ModelFailureMessage: 'The model stand-in failed.',
   RoundFailurePrefix: 'Round failed for ',
-  ErrorEvent: 'error',
-  StreamErrorScope: 'sse.error',
   SceneNumber: 1,
   WrongType: 5,
   NotAList: 'missing-brain-list',
   BlankId: '',
-  TextType: 'text must be a string.',
   BondType: 'bond must be a string.',
   TemperatureType: 'temperature must be a string.',
   ProposalIdsShape: 'proposalIds must be a non-empty array of distinct proposal ids.',
@@ -71,7 +65,7 @@ const BRAIN_SUITE = Object.freeze({
 
 const { Zero, One } = RouteTestServer.Sample;
 
-const START_OPTIONS =Object.freeze({ tempPrefix: BRAIN_SUITE.TempPrefix, envApiKey: BRAIN_SUITE.EnvApiKey });
+const START_OPTIONS = Object.freeze({ tempPrefix: BRAIN_SUITE.TempPrefix, envApiKey: BRAIN_SUITE.EnvApiKey });
 
 const BAD_ID_LISTS = Object.freeze([
   BRAIN_SUITE.NotAList,
@@ -194,7 +188,7 @@ async function createCast(running) {
     models: { [CampaignModelSettings.Settings.SlotNames.BrainRound]: BRAIN_SUITE.Model },
   });
   const [first, second] = [BRAIN_SUITE.FirstName, BRAIN_SUITE.SecondName].map(
-    (name) => store.createCharacter(campaignId, { slug: name.toLowerCase(), name, tier: CharacterTier.Main }),
+    (name) => RouteTestServer.createMainCharacter(store, campaignId, name),
   );
   return { campaignId, first, second };
 }
@@ -232,10 +226,9 @@ function addWitnessedTurn(running, campaignId, witnesses) {
  */
 function storeFinishedRound(campaignId, characterId, fillRow, proposals) {
   const { store } = shared.server;
-  const { round, rows } = store.createBrainRound(campaignId, {
+  const { round, rows } = RouteTestServer.openBrainRound(store, campaignId, {
+    characterId,
     model: BRAIN_SUITE.Model,
-    toSeq: Zero,
-    characters: [{ characterId, fromSeq: Zero, draft: false }],
   });
   const [row] = rows;
   store.startBrainRoundCharacter(row.id);
@@ -312,18 +305,10 @@ function seedReviewEntries(campaignId, characterId) {
 }
 
 /**
- * @param {() => Promise<object>} complete
- * @returns {object}
- */
-function completingClient(complete) {
-  return { ...RouteTestServer.imageClient([]), complete };
-}
-
-/**
  * @returns {Promise<{text: string, spendId: null, truncated: boolean}>}
  */
 async function answerNothing() {
-  return { text: BRAIN_SUITE.NoneAnswer, spendId: null, truncated: false };
+  return RouteTestServer.textCompletion(BRAIN_SUITE.NoneAnswer);
 }
 
 /**
@@ -343,7 +328,7 @@ async function failModel() {
 async function startRoundServer(testContext, complete) {
   const running = await RouteTestServer.startForTest(testContext, {
     ...START_OPTIONS,
-    serverOptions: { client: completingClient(complete) },
+    serverOptions: { client: RouteTestServer.completingClient(complete) },
   });
   const cast = await createCast(running);
   addWitnessedTurn(running, cast.campaignId, [cast.first, cast.second]);
@@ -358,18 +343,11 @@ async function startRoundServer(testContext, complete) {
  * @throws {Error}
  */
 async function runRound(running, campaignId, body) {
-  const answer = await running.readStream({
+  return await running.readEventStream({
     method: HttpMethod.Post,
     path: brainPath(campaignId, BRAIN_SUITE.Segment.Rounds),
     body,
   });
-  assert.equal(answer.status, HttpStatus.Ok);
-  assert.equal(
-    answer.headers.get(RouteTestServer.Sample.ContentTypeHeader),
-    RouteTestServer.Sample.EventStreamMime,
-  );
-  RouteTestServer.assertSecurityHeaders(answer.headers);
-  return answer.events;
 }
 
 describe('Brain routes on Fastify', () => {
@@ -483,7 +461,7 @@ describe('Brain routes on Fastify', () => {
     const { WrongType } = BRAIN_SUITE;
 
     await shared.assertRejectsFields(HttpMethod.Post, requestPath, [
-      [{ text: WrongType, bond: WrongType, temperature: WrongType }, BRAIN_SUITE.TextType],
+      [{ text: WrongType, bond: WrongType, temperature: WrongType }, RouteTestServer.Text.TextType],
       [{ bond: WrongType, temperature: WrongType }, BRAIN_SUITE.BondType],
       [{ temperature: WrongType }, BRAIN_SUITE.TemperatureType],
     ]);
@@ -540,7 +518,7 @@ describe('Brain routes on Fastify', () => {
       [{}, BRAIN_SUITE.ProposalIdsShape],
     ]);
     await running.assertRejectsFields(HttpMethod.Post, requestPath, [
-      [{ text: BRAIN_SUITE.WrongType }, BRAIN_SUITE.TextType],
+      [{ text: BRAIN_SUITE.WrongType }, RouteTestServer.Text.TextType],
     ]);
     await running.readOk(statusPath(campaignId));
     await running.readOk(brainPath(campaignId, Segment.Proposals));
@@ -611,17 +589,7 @@ describe('Brain routes on Fastify', () => {
 
     const events = await runRound(running, campaignId, JSON.stringify({ characterIds: [first.id] }));
 
-    assert.deepEqual(events.at(-One), {
-      event: BRAIN_SUITE.ErrorEvent,
-      data: {
-        statusCode: HttpStatus.ServerError,
-        message: `${BRAIN_SUITE.RoundFailurePrefix}${RouteTestServer.Text.Redacted}`,
-      },
-    });
-    assert.equal(
-      running.callsFor(RouteTestServer.Level.Error, BRAIN_SUITE.StreamErrorScope).length,
-      One,
-    );
+    running.assertStreamFailure(events, `${BRAIN_SUITE.RoundFailurePrefix}${RouteTestServer.Text.Redacted}`);
   });
 
   it('answers a refused round as JSON before the stream opens', async () => {
@@ -708,10 +676,6 @@ describe('Brain routes on Fastify', () => {
   });
 
   it('rejects bad constructor arguments', () => {
-    const brainRoundService = Object.freeze({});
-    OptionsContract.assertRejectsBadOptions((options) => new HttpServices(options), { brainRoundService });
-    assert.equal(new HttpServices({ brainRoundService }).brainRoundService, brainRoundService);
-    assert.doesNotThrow(() => new BrainRoutes(new HttpServices({ brainRoundService })));
-    RouteTestServer.assertRequiresServices((services) => new BrainRoutes(services));
+    RouteTestServer.assertRouteConstructor(BrainRoutes, { brainRoundService: Object.freeze({}) });
   });
 });

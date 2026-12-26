@@ -86,8 +86,7 @@ export class ErrorAnswer {
     const { error, extraSecrets } = failure;
     const statusCode = ErrorAnswer.statusFor(error, HttpStatus.ServerError);
     this.#logServerError(failure, statusCode);
-    const rawMessage = error instanceof Error ? error.message : String(error);
-    const safeMessage = this.#redactor.redact(rawMessage, extraSecrets);
+    const safeMessage = this.#redactor.redactError(error, extraSecrets);
     const headers = statusCode === HttpStatus.PayloadTooLarge
       ? settings.ConnectionCloseHeaders
       : settings.EmptyHeaders;

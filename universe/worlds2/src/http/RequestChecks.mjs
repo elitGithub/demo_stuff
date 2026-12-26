@@ -14,7 +14,21 @@ export class RequestChecks {
   static SceneStateNotObjectMessage = 'sceneState must be a plain object.';
   static TrueText = 'true';
   static FalseText = 'false';
+  static LimitParam = 'limit';
+  static TextTypeMessage = 'text must be a string.';
   static NoKeys = Object.freeze([]);
+  static CursorParam = 'after';
+  static QueryParam = 'q';
+  static UnsupportedPrefix = 'Unsupported ';
+  static Field = Object.freeze({
+    Action: 'action',
+    CampaignType: 'campaignType',
+    EncounterConfig: 'encounterConfig',
+    FlashbackDraft: 'flashbackDraft',
+    ModelOverride: 'modelOverride',
+    SceneNumber: 'sceneNumber',
+    Tier: 'tier',
+  });
 
   static #Settings = Object.freeze({
     ObjectType: 'object',
@@ -22,10 +36,8 @@ export class RequestChecks {
     Zero: 0,
     DecimalRadix: 10,
     DigitsPattern: /^\d+$/,
-    CursorParam: 'after',
-    QueryParam: 'q',
     ListLimitRule: Object.freeze({
-      name: 'limit',
+      name: RequestChecks.LimitParam,
       min: StorePagination.Settings.MinLimit,
       max: StorePagination.Settings.MaxLimit,
       defaultValue: StorePagination.Settings.DefaultLimit,
@@ -33,7 +45,6 @@ export class RequestChecks {
     FiledFactIdsField: 'filedFactIds',
     MustBeObjectSuffix: ' must be a plain object.',
     NoSymbolsSuffix: ' must not contain symbol keys.',
-    UnsupportedPrefix: 'Unsupported ',
     UnsupportedFieldJoin: ' field: ',
     IntegerRangeJoin: ' must be an integer between ',
     IntegerRangeAnd: ' and ',
@@ -113,7 +124,7 @@ export class RequestChecks {
       if (!allowedSet.has(key)) {
         throw HttpError.create(
           HttpStatus.BadRequest,
-          `${settings.UnsupportedPrefix}${contextLabel}${settings.UnsupportedFieldJoin}${key}`,
+          `${RequestChecks.UnsupportedPrefix}${contextLabel}${settings.UnsupportedFieldJoin}${key}`,
         );
       }
     }
@@ -162,10 +173,10 @@ export class RequestChecks {
    */
   static parseCursorParam(searchParams) {
     const settings = RequestChecks.#Settings;
-    if (!searchParams.has(settings.CursorParam)) {
+    if (!searchParams.has(RequestChecks.CursorParam)) {
       return null;
     }
-    const cursorValue = searchParams.get(settings.CursorParam);
+    const cursorValue = searchParams.get(RequestChecks.CursorParam);
     if (typeof cursorValue !== settings.StringType || cursorValue.length === settings.Zero) {
       throw HttpError.create(HttpStatus.BadRequest, settings.EmptyCursorMessage);
     }
@@ -174,14 +185,23 @@ export class RequestChecks {
 
   /**
    * @param {URLSearchParams} searchParams
+   * @returns {number}
+   * @throws {Error}
+   */
+  static parseListLimit(searchParams) {
+    const settings = RequestChecks.#Settings;
+    return RequestChecks.parseIntParam(searchParams.get(settings.ListLimitRule.name), settings.ListLimitRule);
+  }
+
+  /**
+   * @param {URLSearchParams} searchParams
    * @returns {{limit: number, after: string | null, q: string | null}}
    * @throws {Error}
    */
   static parseListQuery(searchParams) {
-    const settings = RequestChecks.#Settings;
-    const limit = RequestChecks.parseIntParam(searchParams.get(settings.ListLimitRule.name), settings.ListLimitRule);
+    const limit = RequestChecks.parseListLimit(searchParams);
     const after = RequestChecks.parseCursorParam(searchParams);
-    return { limit, after, q: searchParams.get(settings.QueryParam) };
+    return { limit, after, q: searchParams.get(RequestChecks.QueryParam) };
   }
 
   /**
@@ -211,6 +231,18 @@ export class RequestChecks {
       throw HttpError.create(HttpStatus.NotFound, message);
     }
     return result;
+  }
+
+  /**
+   * @param {object | null} service
+   * @param {string} message
+   * @returns {void}
+   * @throws {Error}
+   */
+  static requireService(service, message) {
+    if (service === null) {
+      throw HttpError.create(HttpStatus.ServiceUnavailable, message);
+    }
   }
 
   /**

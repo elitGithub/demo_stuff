@@ -20,10 +20,6 @@ import { RouteBucket } from '../enums/RouteBucket.mjs';
 import { BuilderDraftRoutes } from './BuilderDraftRoutes.mjs';
 
 export class CampaignRoutes {
-  static #CampaignTypeField = 'campaignType';
-
-  static #EncounterConfigField = 'encounterConfig';
-
   static #TimeLabelField = 'timeLabel';
 
   static #Settings = Object.freeze({
@@ -51,8 +47,8 @@ export class CampaignRoutes {
       'timeRollOdds',
       'autoAdvanceClock',
       'sceneState',
-      CampaignRoutes.#CampaignTypeField,
-      CampaignRoutes.#EncounterConfigField,
+      RequestChecks.Field.CampaignType,
+      RequestChecks.Field.EncounterConfig,
       'ruleSwitches',
       SqliteStore.Settings.VisualStyleKey,
       CampaignModelSettings.Settings.ModelsKey,
@@ -72,7 +68,7 @@ export class CampaignRoutes {
       CampaignRoutes.#TimeLabelField,
       'slotMinutes',
       'dayOfWeek',
-      'sceneNumber',
+      RequestChecks.Field.SceneNumber,
     ]),
     StringType: 'string',
     FunctionType: 'function',
@@ -405,13 +401,13 @@ export class CampaignRoutes {
     await this.#streamRunner.runWithAbortController(request.raw, reply.raw, async (signal) => {
       const body = await Security.readJsonBody(request.raw);
       const existingCampaign = this.#campaignGate.requireCampaign(campaignId);
-      if (Object.hasOwn(body, CampaignRoutes.#CampaignTypeField)) {
+      if (Object.hasOwn(body, RequestChecks.Field.CampaignType)) {
         throw HttpError.create(HttpStatus.BadRequest, SqliteStore.Settings.SoloMessages.CampaignTypeImmutable);
       }
       if (
         body.sceneState !== undefined ||
         body.playerCharacterId !== undefined ||
-        body[CampaignRoutes.#EncounterConfigField] !== undefined ||
+        body[RequestChecks.Field.EncounterConfig] !== undefined ||
         body[SqliteStore.Settings.EncounterNpcPresenceField] !== undefined
       ) {
         this.#campaignGate.requireIdleCampaign(campaignId);

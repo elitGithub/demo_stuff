@@ -1,11 +1,9 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
-import { HttpServices } from '../src/http/HttpServices.mjs';
 import { Security } from '../src/http/Security.mjs';
 import { HttpMethod } from '../src/http/enums/HttpMethod.mjs';
 import { HttpStatus } from '../src/http/enums/HttpStatus.mjs';
 import { BuilderDraftRoutes } from '../src/http/routes/BuilderDraftRoutes.mjs';
-import { OptionsContract } from './support/OptionsContract.mjs';
 import { RouteTestServer } from './support/RouteTestServer.mjs';
 
 const ROUTES_SUITE = Object.freeze({
@@ -181,8 +179,6 @@ describe('Builder draft routes on Fastify', () => {
   });
 
   it('rejects bad constructor arguments', () => {
-    OptionsContract.assertRejectsBadOptions((options) => new HttpServices(options), { store: shared.server.store });
-    assert.doesNotThrow(() => new BuilderDraftRoutes(new HttpServices({ store: shared.server.store })));
-    RouteTestServer.assertRequiresServices((services) => new BuilderDraftRoutes(services));
+    RouteTestServer.assertRouteConstructor(BuilderDraftRoutes, { store: shared.server.store });
   });
 });

@@ -18,8 +18,6 @@ import { HttpStatus } from '../enums/HttpStatus.mjs';
 import { RouteBucket } from '../enums/RouteBucket.mjs';
 
 export class TurnRoutes {
-  static #TextField = 'text';
-
   static #ModeField = 'mode';
 
   static #Settings = Object.freeze({
@@ -31,15 +29,15 @@ export class TurnRoutes {
     TurnPath: '/api/campaigns/:campaignId/turns/:turnId',
     FlashbackStartPath: '/api/campaigns/:campaignId/flashback/start',
     FlashbackEndPath: '/api/campaigns/:campaignId/flashback/end',
-    PreviewKeys: Object.freeze([TurnRoutes.#TextField, RequestChecks.Field.FlashbackDraft]),
+    PreviewKeys: Object.freeze([RequestChecks.Field.Text, RequestChecks.Field.FlashbackDraft]),
     CreateKeys: Object.freeze([
-      TurnRoutes.#TextField,
+      RequestChecks.Field.Text,
       TurnRoutes.#ModeField,
       'oocNudge',
       'continueScene',
       'includePlayer',
     ]),
-    EditKeys: Object.freeze([TurnRoutes.#TextField, 'beatId']),
+    EditKeys: Object.freeze([RequestChecks.Field.Text, 'beatId']),
     StartKeys: Object.freeze([
       TurnRoutes.#ModeField,
       'povCharacterId',

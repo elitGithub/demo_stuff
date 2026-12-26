@@ -17,7 +17,7 @@ export class BrainRoutes {
     DropPath: '/api/campaigns/:campaignId/brain/proposals/:proposalId/drop',
     ReviewPath: '/api/campaigns/:campaignId/brain/review',
     RoundsPath: '/api/campaigns/:campaignId/brain/rounds',
-    AcceptKeys: Object.freeze(['text', 'bond', 'temperature']),
+    AcceptKeys: Object.freeze([RequestChecks.Field.Text, RequestChecks.Field.Bond, RequestChecks.Field.Temperature]),
     AcceptAllKeys: Object.freeze(['proposalIds']),
     RoundKeys: Object.freeze(['characterIds']),
     Label: Object.freeze({

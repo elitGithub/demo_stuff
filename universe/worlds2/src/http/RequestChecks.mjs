@@ -22,11 +22,16 @@ export class RequestChecks {
   static UnsupportedPrefix = 'Unsupported ';
   static Field = Object.freeze({
     Action: 'action',
+    Bond: 'bond',
     CampaignType: 'campaignType',
+    Day: 'day',
     EncounterConfig: 'encounterConfig',
     FlashbackDraft: 'flashbackDraft',
+    Kind: 'kind',
     ModelOverride: 'modelOverride',
     SceneNumber: 'sceneNumber',
+    Temperature: 'temperature',
+    Text: 'text',
     Tier: 'tier',
   });
 
@@ -58,6 +63,40 @@ export class RequestChecks {
     QueryTooLongPrefix: 'q must be at most ',
     QueryTooLongSuffix: ' characters without control characters.',
   });
+
+  /**
+   * @param {unknown} value
+   * @param {string} message
+   * @returns {void}
+   * @throws {Error}
+   */
+  static assertOptionalBoolean(value, message) {
+    if (value !== undefined && typeof value !== SqliteStore.Settings.BooleanType) {
+      throw HttpError.create(HttpStatus.BadRequest, message);
+    }
+  }
+
+  /**
+   * @param {URLSearchParams} searchParams
+   * @param {string} name
+   * @param {boolean} defaultValue
+   * @param {string} message
+   * @returns {boolean}
+   * @throws {Error}
+   */
+  static parseBooleanParam(searchParams, name, defaultValue, message) {
+    if (!searchParams.has(name)) {
+      return defaultValue;
+    }
+    const rawValue = searchParams.get(name);
+    if (rawValue === RequestChecks.TrueText) {
+      return true;
+    }
+    if (rawValue === RequestChecks.FalseText) {
+      return false;
+    }
+    throw HttpError.create(HttpStatus.BadRequest, message);
+  }
 
   /**
    * @param {unknown} value

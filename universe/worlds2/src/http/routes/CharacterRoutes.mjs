@@ -37,8 +37,8 @@ export class CharacterRoutes {
     AvatarGeneratePath: '/api/campaigns/:campaignId/characters/:characterId/avatar/generate',
     SaveToLibraryPath: '/api/campaigns/:campaignId/characters/:characterId/save-to-library',
     CreateKeys: Object.freeze([...CharacterRoutes.#PatchKeys, SqliteStore.Settings.SourceTemplateIdField]),
-    EntryCreateKeys: Object.freeze(['kind', 'about', 'text']),
-    EntryEditKeys: Object.freeze(['text']),
+    EntryCreateKeys: Object.freeze([RequestChecks.Field.Kind, 'about', RequestChecks.Field.Text]),
+    EntryEditKeys: Object.freeze([RequestChecks.Field.Text]),
     Decision: Object.freeze({
       Retire: 'retire',
       Restore: 'restore',
@@ -373,17 +373,12 @@ export class CharacterRoutes {
     const { campaignId } = request.params;
     const { searchParams } = request.worldsContext;
     this.#campaignGate.requireCampaign(campaignId);
-    let includeArchived = false;
-    if (searchParams.has(settings.IncludeArchivedParam)) {
-      const rawInclude = searchParams.get(settings.IncludeArchivedParam);
-      if (rawInclude === RequestChecks.TrueText) {
-        includeArchived = true;
-      } else if (rawInclude === RequestChecks.FalseText) {
-        includeArchived = false;
-      } else {
-        throw HttpError.create(HttpStatus.BadRequest, settings.Messages.InvalidIncludeArchived);
-      }
-    }
+    const includeArchived = RequestChecks.parseBooleanParam(
+      searchParams,
+      settings.IncludeArchivedParam,
+      false,
+      settings.Messages.InvalidIncludeArchived,
+    );
     const { limit, after, q: rawQuery } = RequestChecks.parseListQuery(searchParams);
     RequestChecks.assertQueryWithinLimit(rawQuery, SqliteStore.Settings.MaxCharacterQueryLength);
     reply.code(HttpStatus.Ok).send(
@@ -459,12 +454,8 @@ export class CharacterRoutes {
     const { character: existingCharacter } = this.#requireScopedCharacter(campaignId, characterId);
     const body = await RequestChecks.readCheckedBody(request.raw, CharacterRoutes.#PatchKeys, settings.Label.Character);
     RequestChecks.assertCharacterIdentity(body);
-    if (body.isPlayer !== undefined && typeof body.isPlayer !== SqliteStore.Settings.BooleanType) {
-      throw HttpError.create(HttpStatus.BadRequest, settings.Messages.IsPlayerType);
-    }
-    if (body.archived !== undefined && typeof body.archived !== SqliteStore.Settings.BooleanType) {
-      throw HttpError.create(HttpStatus.BadRequest, settings.Messages.ArchivedType);
-    }
+    RequestChecks.assertOptionalBoolean(body.isPlayer, settings.Messages.IsPlayerType);
+    RequestChecks.assertOptionalBoolean(body.archived, settings.Messages.ArchivedType);
     const updateWarnings = await this.#checkModelOverride(request, reply, {
       characterName: CharacterRoutes.#chooseName(body.name, existingCharacter.name),
       storedOverride: existingCharacter.modelOverride,

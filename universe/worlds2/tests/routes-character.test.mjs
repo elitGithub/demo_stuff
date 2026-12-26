@@ -43,7 +43,6 @@ const CHARACTER_SUITE = Object.freeze({
   InvalidInclude: 'maybe',
   InvalidIncludeAndLimitQuery: '?includeArchived=maybe&limit=0',
   ZeroLimitAndSuffix: '?limit=0&q=',
-  QueryFiller: 'a',
   ControlQuery: '?q=%01',
   InvalidModel: "bad id'/x",
   TemplateLabel: 'Saved from the campaign',
@@ -364,11 +363,10 @@ describe('Character routes on Fastify', () => {
     assert.deepEqual(pagedIds.sort(), liveIds);
 
     const maxLength = SqliteStore.Settings.MaxCharacterQueryLength;
-    const longQuery = CHARACTER_SUITE.QueryFiller.repeat(maxLength + RouteTestServer.Sample.One);
+    const { FillCharacter, One, QueryPrefix } = RouteTestServer.Sample;
+    const longQuery = FillCharacter.repeat(maxLength + One);
     await shared.assertRejectsBadListQuery(listPath);
-    await shared.readOk(
-      `${listPath}${RouteTestServer.Sample.QueryPrefix}${CHARACTER_SUITE.QueryFiller.repeat(maxLength)}`,
-    );
+    await shared.readOk(`${listPath}${QueryPrefix}${FillCharacter.repeat(maxLength)}`);
     await shared.assertRejectsQueries(listPath, [
       [`${CHARACTER_SUITE.IncludeQueryPrefix}${CHARACTER_SUITE.InvalidInclude}`, CHARACTER_SUITE.IncludeMessage],
       [CHARACTER_SUITE.InvalidIncludeAndLimitQuery, CHARACTER_SUITE.IncludeMessage],
@@ -657,7 +655,7 @@ describe('Character routes on Fastify', () => {
         path: listPath,
         body: JSON.stringify({ slug: CHARACTER_SUITE.OtherSlug, name: CHARACTER_SUITE.OtherName }),
       },
-      { method: HttpMethod.Patch, path: requestPath, body: JSON.stringify({ name: CHARACTER_SUITE.RevisedName }) },
+      RouteTestServer.patchRequest(requestPath, { name: CHARACTER_SUITE.RevisedName }),
       { method: HttpMethod.Delete, path: requestPath },
       {
         method: HttpMethod.Post,

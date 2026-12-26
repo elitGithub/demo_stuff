@@ -95,7 +95,7 @@ Findings, each checked by the orchestrator in code:
 
 Not checked by the reviewer: the pedant inside a flashback (the engine made no pedant request there); told-mode flashbacks in the round's own flows (private mode was used; the told-mode flow of the first report now sends the merged walk-on's pair).
 
-**The plan is complete; handed off to the operator as commit-ready 2026-12-26.**
+**The plan is complete; handed off to the operator as commit-ready 2026-12-26; the operator's commit `c5e8cad` holds the whole piece.**
 
 1. `TurnEngine.#selectWorldStateForScene`: new option `suspendedEncounterNpcs` (default the empty walk-on list): walk-ons set aside by a flashback. They are never in scope by presence; they are in scope when named, or, with `relationshipsInScopePeopleOnly` on, when merged into a card that is in scope. The existing named and merged checks move into one local function used for departed walk-ons of the live roster and for every suspended walk-on.
 2. The Director's call passes the flashback's `suspendedEncounterNpcs` when a flashback is active.

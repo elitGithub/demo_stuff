@@ -64,7 +64,7 @@ export class CampaignRoutes {
     }),
     FlashbackField: 'flashback',
     ClockLockedFields: Object.freeze([
-      'day',
+      RequestChecks.Field.Day,
       CampaignRoutes.#TimeLabelField,
       'slotMinutes',
       'dayOfWeek',

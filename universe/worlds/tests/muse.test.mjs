@@ -1578,3 +1578,933 @@ describe('MuseService upgraded suggestDevelopment and suggestPlayerReplies (RP #
     }
   });
 });
+
+const MuseDiscussTestSuite = Object.freeze({
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Four: 4,
+  Five: 5,
+  Six: 6,
+  Seven: 7,
+  Twelve: 12,
+  Thirteen: 13,
+  SayText: 'Press Mara on the stamped ledger instead of asking open questions.',
+  DraftText: '"Show me the south pier ledger, Mara." *I tap my silver coin on the table.*',
+  DiscussReplyWithDraft: '<say>  Press Mara on the stamped ledger instead of asking open questions.  </say>\n<draft>  "Show me the south pier ledger, Mara." *I tap my silver coin on the table.*  </draft>',
+  DiscussReplySayOnly: '<say>Hold back and watch who enters the tavern next.</say>',
+  DiscussSayOnlyExpected: 'Hold back and watch who enters the tavern next.',
+  DiscussMalformedReply: 'Maybe try asking Mara about the ledger without XML tags.',
+  DiscussRepairedReply: '<say>Corner Mara near the berth before the customs boat docks.</say>',
+  DiscussRepairedExpected: 'Corner Mara near the berth before the customs boat docks.',
+  DiscussParseMixedRaw: 'Preamble text <say>   </say> <say>  Keep the lantern low.  </say> trailing <draft>   </draft>',
+  DiscussParseExpectedSay: 'Keep the lantern low.',
+  BlankText: '   ',
+  NumberValue: 42,
+  StringValue: 'not-an-array',
+  TalkTagOpen: '<talk>',
+  CurrentDraftTagOpen: '<current_draft>',
+  QuestionTagOpen: '<question>',
+  RecentMessagesTagOpen: '<recent_messages>',
+  FirstExchangeSayRaw: '  First advice about Mara.  ',
+  FirstExchangeSayTrimmed: 'First advice about Mara.',
+  FirstExchangeDraftRaw: '  "Keep your ledger dry, Mara."  ',
+  FirstExchangeDraftTrimmed: '"Keep your ledger dry, Mara."',
+  SecondExchangeQuestionRaw: '  What if I push harder?  ',
+  SecondExchangeQuestionTrimmed: 'What if I push harder?',
+  SecondExchangeSayRaw: '  Then set the torn page on the counter.  ',
+  SecondExchangeSayTrimmed: 'Then set the torn page on the counter.',
+  FinalQuestionRaw: '  Should I bluff about the customs seal?  ',
+  FinalQuestionTrimmed: 'Should I bluff about the customs seal?',
+  CurrentDraftRaw: '  *I fold the torn manifest and slide it forward.*  ',
+  CurrentDraftTrimmed: '*I fold the torn manifest and slide it forward.*',
+  SceneOnePrefix: 'SCENE_ONE_TURN_',
+  SceneTwoPrefix: 'SCENE_TWO_TURN_',
+  SceneTwoPostPrefix: 'SCENE_TWO_POST_FB_',
+  FlashbackPairPrefix: 'FB_TURN_PAIR_',
+  UserMarkerSuffix: '_USER',
+  AssistantMarkerSuffix: '_ASSIST',
+  BudgetTurnRepeatCount: 6,
+  BudgetTalkRepeatCount: 25,
+  BudgetContextLength: 1850,
+  ExtraKeyValue: 'extra',
+});
+
+/**
+ * @param {{store: SqliteStore, campaign: object, player: object, mara?: object | null, sceneNumber: number, pairCount: number, markerPrefix: string, flashbackId?: string | null, flashbackMode?: string | null, padRepeat?: number}} options
+ * @returns {void}
+ * @throws {Error}
+ */
+function commitSceneTurnPairs({
+  store,
+  campaign,
+  player,
+  mara = null,
+  sceneNumber,
+  pairCount,
+  markerPrefix,
+  flashbackId = null,
+  flashbackMode = null,
+  padRepeat = MuseDiscussTestSuite.Zero,
+}) {
+  const witnessIds = mara === null ? [player.id] : [player.id, mara.id];
+  const sceneState = {
+    ...campaign.sceneState,
+    sceneNumber,
+  };
+  const padding = padRepeat > MuseDiscussTestSuite.Zero
+    ? ` ${MuseTestSuite.PublicPremise.repeat(padRepeat)}`
+    : MuseTestSuite.EmptyText;
+  for (let pairIndex = MuseDiscussTestSuite.One; pairIndex <= pairCount; pairIndex += MuseDiscussTestSuite.One) {
+    const userMarker = `${markerPrefix}${pairIndex}${MuseDiscussTestSuite.UserMarkerSuffix}`;
+    const assistantMarker = `${markerPrefix}${pairIndex}${MuseDiscussTestSuite.AssistantMarkerSuffix}`;
+    const userText = `${userMarker}${padding}`;
+    const assistantText = `${assistantMarker}${padding}`;
+    store.commitTurnPair({
+      campaignId: campaign.id,
+      userTurn: {
+        mode: TurnMode.Normal,
+        rawText: userText,
+        witnessIds,
+      },
+      userBeat: {
+        speakerType: SpeakerType.Player,
+        characterId: player.id,
+        speakerName: player.name,
+        text: userText,
+        witnessIds,
+      },
+      assistantTurn: {
+        mode: TurnMode.Normal,
+        rawText: assistantText,
+        witnessIds,
+      },
+      assistantBeats: [{
+        speakerType: mara === null ? SpeakerType.Narrator : SpeakerType.Character,
+        characterId: mara === null ? null : mara.id,
+        speakerName: mara === null ? SpeakerType.label(SpeakerType.Narrator) : mara.name,
+        text: assistantText,
+        witnessIds,
+      }],
+      nextSceneState: sceneState,
+      flashbackId,
+      flashbackMode,
+    });
+  }
+}
+
+describe('MuseService discussNextBeat (Muse: Talk It Over)', () => {
+  it('enforces hard epistemic isolation in discussNextBeat and sends DefaultQuestion with no talk or current_draft by default', async () => {
+    const { store, campaign, player, mara } = createMuseCampaign({ campaignType: CampaignType.Ensemble });
+    try {
+      store.createCampaignHook(campaign.id, {
+        text: MuseTestSuite.HookSecretSentinel,
+        status: HookStatus.Active,
+      });
+      store.createGlossaryEntry(campaign.id, {
+        term: MuseTestSuite.GlossaryTerm,
+        definition: MuseTestSuite.GlossaryDefinition,
+        category: LoreCategory.Place,
+        secretNotes: MuseTestSuite.GlossarySecretSentinel,
+        alwaysActive: true,
+      });
+      store.createEncounterNpc(campaign.id, {
+        handle: MuseTestSuite.NpcHandle,
+        name: MuseTestSuite.NpcName,
+        species: MuseTestSuite.NpcSpecies,
+        gender: MuseTestSuite.NpcGender,
+        age: MuseTestSuite.NpcAge,
+        appearance: MuseTestSuite.NpcAppearance,
+        role: MuseTestSuite.NpcRole,
+        demeanor: MuseTestSuite.NpcDemeanor,
+        status: MuseTestSuite.NpcStatus,
+        manner: MuseTestSuite.NpcManner,
+        wants: MuseTestSuite.NpcPrivateWantsSentinel,
+        limit: MuseTestSuite.NpcLimit,
+      });
+
+      const log = ScribeLogCore.create();
+      let state = ScribeReplay.run(log, []);
+      const syncedMara = ScribeLogCore.syncCharacterSubject(log, state, {
+        subjectId: mara.scribeSubjectId,
+        name: mara.name,
+        aliases: [],
+      });
+      state = ScribeReplay.run(log, []);
+      ScribeLogCore.rule(log, state, {
+        type: ScribeLogCore.Ruling.AddFact,
+        subject: syncedMara.subjectId,
+        category: ScribeCategory.Names.Appearance,
+        target: null,
+        text: MuseTestSuite.HiddenScribeFactSentinel,
+        hidden: true,
+        cite: null,
+        position: MuseTestSuite.Zero,
+      });
+      store.saveScribeBook(campaign.id, {
+        bookJson: JSON.stringify(log),
+        lastTurnSeq: MuseTestSuite.Zero,
+        dirty: false,
+      });
+
+      store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: MuseTestSuite.UserThoughtTurn,
+          witnessIds: [player.id, mara.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: player.id,
+          speakerName: player.name,
+          text: MuseTestSuite.UserThoughtTurn,
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: MuseTestSuite.CastVisibleReply,
+          witnessIds: [player.id, mara.id],
+        },
+        assistantBeats: [{
+          speakerType: SpeakerType.Character,
+          characterId: mara.id,
+          speakerName: mara.name,
+          text: MuseTestSuite.CastVisibleReply,
+          mindPacket: {
+            thoughts: MuseTestSuite.CastMindThoughtSentinel,
+            next: null,
+            direction: { reacting: MuseTestSuite.PlayerSlug, beatGoal: MuseTestSuite.EmptyText },
+          },
+        }],
+        nextSceneState: campaign.sceneState,
+      });
+
+      const { client, calls } = createMuseFakeClient([MuseDiscussTestSuite.DiscussReplyWithDraft], { store });
+      const scribeService = new ScribeService({ store, client });
+      const muse = new MuseService({ store, client, scribeService });
+
+      const result = await muse.discussNextBeat({ campaignId: campaign.id });
+      assert.deepEqual(result, {
+        say: MuseDiscussTestSuite.SayText,
+        draft: MuseDiscussTestSuite.DraftText,
+      });
+      assert.equal(Object.isFrozen(result), true);
+      assert.equal(calls[MuseDiscussTestSuite.Zero].logContext.action, ReplyLogAction.MuseDiscuss);
+      assert.equal(calls[MuseDiscussTestSuite.Zero].maxTokens, MuseService.Settings.RepliesMaxTokensCap);
+
+      const fullPromptText = calls[MuseDiscussTestSuite.Zero].body.messages
+        .map((message) => message.content)
+        .join(MuseTestSuite.LineSeparator);
+      const forbiddenSentinels = [
+        MuseTestSuite.SecretPremiseSentinel,
+        MuseTestSuite.HiddenScribeFactSentinel,
+        MuseTestSuite.GlossarySecretSentinel,
+        MuseTestSuite.OtherCharCardSentinel,
+        MuseTestSuite.CastMindThoughtSentinel,
+        MuseTestSuite.NpcPrivateWantsSentinel,
+        MuseTestSuite.HookSecretSentinel,
+      ];
+      for (const sentinel of forbiddenSentinels) {
+        assert.equal(fullPromptText.includes(sentinel), false, sentinel);
+      }
+
+      assert.ok(fullPromptText.includes(MuseTestSuite.PlayerPrivateThoughtSentinel));
+      assert.ok(fullPromptText.includes(MuseTestSuite.PlayerPersonality));
+      assert.ok(fullPromptText.includes(MuseTestSuite.PlayerSpeakingQuirks));
+
+      const userPrompt = calls[MuseDiscussTestSuite.Zero].body.messages[MuseDiscussTestSuite.One].content;
+      assert.ok(userPrompt.includes(MuseDiscussTestSuite.QuestionTagOpen));
+      assert.ok(userPrompt.includes(MuseService.Settings.DefaultQuestion));
+      assert.equal(userPrompt.includes(MuseDiscussTestSuite.TalkTagOpen), false);
+      assert.equal(userPrompt.includes(MuseDiscussTestSuite.CurrentDraftTagOpen), false);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('applies the 10-to-20 current-scene turn window across multi-scene Ensemble and Solo campaigns', async () => {
+    const suite = MuseDiscussTestSuite;
+
+    const sceneTwelveFixture = createMuseCampaign({ campaignType: CampaignType.Ensemble });
+    const sceneFourEnsembleFixture = createMuseCampaign({ campaignType: CampaignType.Ensemble });
+    const sceneFourSoloFixture = createMuseCampaign({ campaignType: CampaignType.Solo });
+    const sceneTwentySixFixture = createMuseCampaign({ campaignType: CampaignType.Ensemble });
+    const shortCampaignFixture = createMuseCampaign({ campaignType: CampaignType.Ensemble });
+    try {
+      commitSceneTurnPairs({
+        store: sceneTwelveFixture.store,
+        campaign: sceneTwelveFixture.campaign,
+        player: sceneTwelveFixture.player,
+        mara: sceneTwelveFixture.mara,
+        sceneNumber: suite.One,
+        pairCount: suite.Seven,
+        markerPrefix: suite.SceneOnePrefix,
+      });
+      commitSceneTurnPairs({
+        store: sceneTwelveFixture.store,
+        campaign: sceneTwelveFixture.campaign,
+        player: sceneTwelveFixture.player,
+        mara: sceneTwelveFixture.mara,
+        sceneNumber: suite.Two,
+        pairCount: suite.Six,
+        markerPrefix: suite.SceneTwoPrefix,
+      });
+      const twelveFake = createMuseFakeClient([suite.DiscussReplySayOnly], { store: sceneTwelveFixture.store });
+      const twelveMuse = new MuseService({
+        store: sceneTwelveFixture.store,
+        client: twelveFake.client,
+        scribeService: new ScribeService({ store: sceneTwelveFixture.store, client: twelveFake.client }),
+      });
+      await twelveMuse.discussNextBeat({ campaignId: sceneTwelveFixture.campaign.id });
+      const twelvePrompt = twelveFake.calls[suite.Zero].body.messages[suite.One].content;
+      assert.equal(twelvePrompt.includes(suite.SceneOnePrefix), false);
+      for (let pairIndex = suite.One; pairIndex <= suite.Six; pairIndex += suite.One) {
+        assert.ok(twelvePrompt.includes(`${suite.SceneTwoPrefix}${pairIndex}${suite.UserMarkerSuffix}`));
+        assert.ok(twelvePrompt.includes(`${suite.SceneTwoPrefix}${pairIndex}${suite.AssistantMarkerSuffix}`));
+      }
+
+      for (const fourFixture of [sceneFourEnsembleFixture, sceneFourSoloFixture]) {
+        commitSceneTurnPairs({
+          store: fourFixture.store,
+          campaign: fourFixture.campaign,
+          player: fourFixture.player,
+          mara: fourFixture.mara,
+          sceneNumber: suite.One,
+          pairCount: suite.Seven,
+          markerPrefix: suite.SceneOnePrefix,
+        });
+        commitSceneTurnPairs({
+          store: fourFixture.store,
+          campaign: fourFixture.campaign,
+          player: fourFixture.player,
+          mara: fourFixture.mara,
+          sceneNumber: suite.Two,
+          pairCount: suite.Two,
+          markerPrefix: suite.SceneTwoPrefix,
+        });
+        const fourFake = createMuseFakeClient([suite.DiscussReplySayOnly], { store: fourFixture.store });
+        const fourMuse = new MuseService({
+          store: fourFixture.store,
+          client: fourFake.client,
+          scribeService: new ScribeService({ store: fourFixture.store, client: fourFake.client }),
+        });
+        await fourMuse.discussNextBeat({ campaignId: fourFixture.campaign.id });
+        const fourPrompt = fourFake.calls[suite.Zero].body.messages[suite.One].content;
+        for (let excludedIndex = suite.One; excludedIndex <= suite.Four; excludedIndex += suite.One) {
+          assert.equal(fourPrompt.includes(`${suite.SceneOnePrefix}${excludedIndex}${suite.UserMarkerSuffix}`), false);
+          assert.equal(fourPrompt.includes(`${suite.SceneOnePrefix}${excludedIndex}${suite.AssistantMarkerSuffix}`), false);
+        }
+        const expectedOrder = [
+          `${suite.SceneOnePrefix}${suite.Five}${suite.UserMarkerSuffix}`,
+          `${suite.SceneOnePrefix}${suite.Seven}${suite.AssistantMarkerSuffix}`,
+          `${suite.SceneTwoPrefix}${suite.One}${suite.UserMarkerSuffix}`,
+          `${suite.SceneTwoPrefix}${suite.Two}${suite.AssistantMarkerSuffix}`,
+        ];
+        let previousPosition = -suite.One;
+        for (const marker of expectedOrder) {
+          const position = fourPrompt.indexOf(marker);
+          assert.equal(position > previousPosition, true, marker);
+          previousPosition = position;
+        }
+      }
+
+      commitSceneTurnPairs({
+        store: sceneTwentySixFixture.store,
+        campaign: sceneTwentySixFixture.campaign,
+        player: sceneTwentySixFixture.player,
+        mara: sceneTwentySixFixture.mara,
+        sceneNumber: suite.One,
+        pairCount: suite.Thirteen,
+        markerPrefix: suite.SceneOnePrefix,
+      });
+      const twentySixFake = createMuseFakeClient([suite.DiscussReplySayOnly], { store: sceneTwentySixFixture.store });
+      const twentySixMuse = new MuseService({
+        store: sceneTwentySixFixture.store,
+        client: twentySixFake.client,
+        scribeService: new ScribeService({ store: sceneTwentySixFixture.store, client: twentySixFake.client }),
+      });
+      await twentySixMuse.discussNextBeat({ campaignId: sceneTwentySixFixture.campaign.id });
+      const twentySixPrompt = twentySixFake.calls[suite.Zero].body.messages[suite.One].content;
+      for (let excludedIndex = suite.One; excludedIndex <= suite.Three; excludedIndex += suite.One) {
+        assert.equal(twentySixPrompt.includes(`${suite.SceneOnePrefix}${excludedIndex}${suite.UserMarkerSuffix}`), false);
+      }
+      for (let includedIndex = suite.Four; includedIndex <= suite.Thirteen; includedIndex += suite.One) {
+        assert.ok(twentySixPrompt.includes(`${suite.SceneOnePrefix}${includedIndex}${suite.UserMarkerSuffix}`));
+        assert.ok(twentySixPrompt.includes(`${suite.SceneOnePrefix}${includedIndex}${suite.AssistantMarkerSuffix}`));
+      }
+
+      commitSceneTurnPairs({
+        store: shortCampaignFixture.store,
+        campaign: shortCampaignFixture.campaign,
+        player: shortCampaignFixture.player,
+        mara: shortCampaignFixture.mara,
+        sceneNumber: suite.One,
+        pairCount: suite.Three,
+        markerPrefix: suite.SceneOnePrefix,
+      });
+      const shortFake = createMuseFakeClient([suite.DiscussReplySayOnly], { store: shortCampaignFixture.store });
+      const shortMuse = new MuseService({
+        store: shortCampaignFixture.store,
+        client: shortFake.client,
+        scribeService: new ScribeService({ store: shortCampaignFixture.store, client: shortFake.client }),
+      });
+      await shortMuse.discussNextBeat({ campaignId: shortCampaignFixture.campaign.id });
+      const shortPrompt = shortFake.calls[suite.Zero].body.messages[suite.One].content;
+      for (let includedIndex = suite.One; includedIndex <= suite.Three; includedIndex += suite.One) {
+        assert.ok(shortPrompt.includes(`${suite.SceneOnePrefix}${includedIndex}${suite.UserMarkerSuffix}`));
+        assert.ok(shortPrompt.includes(`${suite.SceneOnePrefix}${includedIndex}${suite.AssistantMarkerSuffix}`));
+      }
+    } finally {
+      sceneTwelveFixture.store.close();
+      sceneFourEnsembleFixture.store.close();
+      sceneFourSoloFixture.store.close();
+      sceneTwentySixFixture.store.close();
+      shortCampaignFixture.store.close();
+    }
+  });
+
+  it('treats scene turns before and after an ended flashback as one contiguous scene run with zero flashback turns', async () => {
+    const suite = MuseDiscussTestSuite;
+    const { store, campaign, player, mara } = createMuseCampaign({ campaignType: CampaignType.Ensemble });
+    try {
+      commitSceneTurnPairs({
+        store,
+        campaign,
+        player,
+        mara,
+        sceneNumber: suite.One,
+        pairCount: suite.Six,
+        markerPrefix: suite.SceneOnePrefix,
+      });
+      commitSceneTurnPairs({
+        store,
+        campaign,
+        player,
+        mara,
+        sceneNumber: suite.Two,
+        pairCount: suite.Four,
+        markerPrefix: suite.SceneTwoPrefix,
+      });
+      const started = store.startFlashback({
+        campaignId: campaign.id,
+        mode: FlashbackMode.Private,
+        povCharacterId: player.id,
+        povName: player.name,
+        eraLabel: MuseTestSuite.GalleryFlashbackEra,
+        location: MuseTestSuite.GalleryFlashbackLocation,
+        castIds: [player.id],
+        listenerIds: [],
+        initialNpcs: [],
+      });
+      commitSceneTurnPairs({
+        store,
+        campaign: started.campaign,
+        player,
+        mara: null,
+        sceneNumber: started.campaign.sceneState.sceneNumber,
+        pairCount: suite.Three,
+        markerPrefix: suite.FlashbackPairPrefix,
+        flashbackId: started.campaign.sceneState.flashback.id,
+        flashbackMode: FlashbackMode.Private,
+      });
+      const restored = store.restoreSuspendedFlashback(campaign.id);
+      commitSceneTurnPairs({
+        store,
+        campaign: restored.campaign,
+        player,
+        mara,
+        sceneNumber: suite.Two,
+        pairCount: suite.Three,
+        markerPrefix: suite.SceneTwoPostPrefix,
+      });
+
+      const { client, calls } = createMuseFakeClient([suite.DiscussReplySayOnly], { store });
+      const muse = new MuseService({
+        store,
+        client,
+        scribeService: new ScribeService({ store, client }),
+      });
+      await muse.discussNextBeat({ campaignId: campaign.id });
+      const userPrompt = calls[suite.Zero].body.messages[suite.One].content;
+      assert.equal(userPrompt.includes(suite.SceneOnePrefix), false);
+      assert.equal(userPrompt.includes(suite.FlashbackPairPrefix), false);
+      for (let pairIndex = suite.One; pairIndex <= suite.Four; pairIndex += suite.One) {
+        assert.ok(userPrompt.includes(`${suite.SceneTwoPrefix}${pairIndex}${suite.UserMarkerSuffix}`));
+      }
+      for (let pairIndex = suite.One; pairIndex <= suite.Three; pairIndex += suite.One) {
+        assert.ok(userPrompt.includes(`${suite.SceneTwoPostPrefix}${pairIndex}${suite.UserMarkerSuffix}`));
+      }
+    } finally {
+      store.close();
+    }
+  });
+
+  it('recomputes the scene window cleanly after deleteLastTurnPair rolls back a new scene', async () => {
+    const suite = MuseDiscussTestSuite;
+    const { store, campaign, player, mara } = createMuseCampaign({ campaignType: CampaignType.Ensemble });
+    try {
+      commitSceneTurnPairs({
+        store,
+        campaign,
+        player,
+        mara,
+        sceneNumber: suite.One,
+        pairCount: suite.Seven,
+        markerPrefix: suite.SceneOnePrefix,
+      });
+      commitSceneTurnPairs({
+        store,
+        campaign,
+        player,
+        mara,
+        sceneNumber: suite.Two,
+        pairCount: suite.One,
+        markerPrefix: suite.SceneTwoPrefix,
+      });
+      store.deleteLastTurnPair(campaign.id);
+
+      const { client, calls } = createMuseFakeClient([suite.DiscussReplySayOnly], { store });
+      const muse = new MuseService({
+        store,
+        client,
+        scribeService: new ScribeService({ store, client }),
+      });
+      await muse.discussNextBeat({ campaignId: campaign.id });
+      const userPrompt = calls[suite.Zero].body.messages[suite.One].content;
+      assert.equal(userPrompt.includes(suite.SceneTwoPrefix), false);
+      for (let pairIndex = suite.One; pairIndex <= suite.Seven; pairIndex += suite.One) {
+        assert.ok(userPrompt.includes(`${suite.SceneOnePrefix}${pairIndex}${suite.UserMarkerSuffix}`));
+      }
+    } finally {
+      store.close();
+    }
+  });
+
+  it('pins suggestPlayerReplies to its 16-turn window across a scene change', async () => {
+    const suite = MuseDiscussTestSuite;
+    const { store, campaign, player, mara } = createMuseCampaign({ campaignType: CampaignType.Ensemble });
+    try {
+      commitSceneTurnPairs({
+        store,
+        campaign,
+        player,
+        mara,
+        sceneNumber: suite.One,
+        pairCount: suite.Seven,
+        markerPrefix: suite.SceneOnePrefix,
+      });
+      commitSceneTurnPairs({
+        store,
+        campaign,
+        player,
+        mara,
+        sceneNumber: suite.Two,
+        pairCount: suite.Six,
+        markerPrefix: suite.SceneTwoPrefix,
+      });
+
+      const { client, calls } = createMuseFakeClient([MuseTestSuite.ReplyOptionsValid], { store });
+      const muse = new MuseService({
+        store,
+        client,
+        scribeService: new ScribeService({ store, client }),
+      });
+      await muse.suggestPlayerReplies({ campaignId: campaign.id });
+      const userPrompt = calls[suite.Zero].body.messages[suite.One].content;
+      for (let excludedIndex = suite.One; excludedIndex <= suite.Five; excludedIndex += suite.One) {
+        assert.equal(userPrompt.includes(`${suite.SceneOnePrefix}${excludedIndex}${suite.UserMarkerSuffix}`), false);
+      }
+      assert.ok(userPrompt.includes(`${suite.SceneOnePrefix}${suite.Six}${suite.UserMarkerSuffix}`));
+      assert.ok(userPrompt.includes(`${suite.SceneOnePrefix}${suite.Seven}${suite.AssistantMarkerSuffix}`));
+      for (let includedIndex = suite.One; includedIndex <= suite.Six; includedIndex += suite.One) {
+        assert.ok(userPrompt.includes(`${suite.SceneTwoPrefix}${includedIndex}${suite.UserMarkerSuffix}`));
+      }
+    } finally {
+      store.close();
+    }
+  });
+
+  it('carries trimmed <current_draft>, <talk>, and <question> in order and omits blank currentDraft and blank exchange drafts', async () => {
+    const suite = MuseDiscussTestSuite;
+    const { store, campaign } = createMuseCampaign({ campaignType: CampaignType.Solo });
+    try {
+      const { client, calls } = createMuseFakeClient([
+        suite.DiscussReplySayOnly,
+        suite.DiscussReplySayOnly,
+      ], { store });
+      const muse = new MuseService({
+        store,
+        client,
+        scribeService: new ScribeService({ store, client }),
+      });
+
+      await muse.discussNextBeat({
+        campaignId: campaign.id,
+        question: suite.FinalQuestionRaw,
+        currentDraft: suite.CurrentDraftRaw,
+        exchanges: [
+          {
+            question: suite.BlankText,
+            say: suite.FirstExchangeSayRaw,
+            draft: suite.FirstExchangeDraftRaw,
+          },
+          {
+            question: suite.SecondExchangeQuestionRaw,
+            say: suite.SecondExchangeSayRaw,
+            draft: null,
+          },
+        ],
+      });
+
+      const firstPrompt = calls[suite.Zero].body.messages[suite.One].content;
+      const recentPos = firstPrompt.indexOf(suite.RecentMessagesTagOpen);
+      const currentDraftPos = firstPrompt.indexOf(suite.CurrentDraftTagOpen);
+      const talkPos = firstPrompt.indexOf(suite.TalkTagOpen);
+      const questionPos = firstPrompt.indexOf(suite.QuestionTagOpen);
+      assert.equal(recentPos >= suite.Zero, true);
+      assert.equal(currentDraftPos > recentPos, true);
+      assert.equal(talkPos > currentDraftPos, true);
+      assert.equal(questionPos > talkPos, true);
+
+      assert.ok(firstPrompt.includes(suite.CurrentDraftTrimmed));
+      assert.ok(firstPrompt.includes(`${MuseService.Settings.Labels.TalkPlayerPrefix}${MuseService.Settings.DefaultQuestion}`));
+      assert.ok(firstPrompt.includes(`${MuseService.Settings.Labels.TalkMusePrefix}${suite.FirstExchangeSayTrimmed}`));
+      assert.ok(firstPrompt.includes(`${MuseService.Settings.Labels.TalkDraftPrefix}${suite.FirstExchangeDraftTrimmed}`));
+      assert.ok(firstPrompt.includes(`${MuseService.Settings.Labels.TalkPlayerPrefix}${suite.SecondExchangeQuestionTrimmed}`));
+      assert.ok(firstPrompt.includes(`${MuseService.Settings.Labels.TalkMusePrefix}${suite.SecondExchangeSayTrimmed}`));
+      assert.equal(
+        firstPrompt.split(MuseService.Settings.Labels.TalkDraftPrefix).length - suite.One,
+        suite.One,
+      );
+      assert.ok(firstPrompt.includes(suite.FinalQuestionTrimmed));
+
+      await muse.discussNextBeat({
+        campaignId: campaign.id,
+        currentDraft: suite.BlankText,
+        exchanges: [
+          {
+            question: suite.SecondExchangeQuestionTrimmed,
+            say: suite.SecondExchangeSayTrimmed,
+            draft: suite.BlankText,
+          },
+        ],
+      });
+      const secondPrompt = calls[suite.One].body.messages[suite.One].content;
+      assert.equal(secondPrompt.includes(suite.CurrentDraftTagOpen), false);
+      assert.equal(secondPrompt.includes(MuseService.Settings.Labels.TalkDraftPrefix), false);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('handles say-only replies, one FormatRepair pass, double misses, truncated misses, and empty replies', async () => {
+    const suite = MuseDiscussTestSuite;
+    const { store, campaign } = createMuseCampaign({ campaignType: CampaignType.Solo });
+    try {
+      const { client, calls } = createMuseFakeClient([
+        suite.DiscussReplySayOnly,
+        suite.DiscussMalformedReply,
+        suite.DiscussRepairedReply,
+        suite.DiscussMalformedReply,
+        suite.DiscussMalformedReply,
+        { text: suite.DiscussMalformedReply, finishReason: MuseTestSuite.FinishLength },
+        MuseTestSuite.EmptyText,
+      ], { store });
+      const muse = new MuseService({
+        store,
+        client,
+        scribeService: new ScribeService({ store, client }),
+      });
+
+      const sayOnly = await muse.discussNextBeat({ campaignId: campaign.id });
+      assert.deepEqual(sayOnly, { say: suite.DiscussSayOnlyExpected, draft: null });
+      assert.equal(calls.length, suite.One);
+
+      const repaired = await muse.discussNextBeat({ campaignId: campaign.id });
+      assert.deepEqual(repaired, { say: suite.DiscussRepairedExpected, draft: null });
+      assert.equal(calls.length, suite.Three);
+      assert.equal(calls[suite.Two].logContext.action, ReplyLogAction.MuseDiscussRepair);
+
+      await assert.rejects(
+        () => muse.discussNextBeat({ campaignId: campaign.id }),
+        { message: MuseService.Settings.Messages.InvalidDiscussion },
+      );
+      assert.equal(calls.length, suite.Five);
+
+      await assert.rejects(
+        () => muse.discussNextBeat({ campaignId: campaign.id }),
+        { message: MuseService.Settings.Messages.InvalidDiscussion },
+      );
+      assert.equal(calls.length, suite.Six);
+
+      await assert.rejects(
+        () => muse.discussNextBeat({ campaignId: campaign.id }),
+        { message: MuseService.Settings.Messages.InvalidDiscussion },
+      );
+      assert.equal(calls.length, suite.Seven);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('rejects malformed discussNextBeat options and exchanges with TypeError without calling the model', async () => {
+    const suite = MuseDiscussTestSuite;
+    const { store, campaign } = createMuseCampaign({ campaignType: CampaignType.Solo });
+    try {
+      const { client, calls } = createMuseFakeClient([], { store });
+      const muse = new MuseService({
+        store,
+        client,
+        scribeService: new ScribeService({ store, client }),
+      });
+
+      const symbolKey = Symbol(MuseTestSuite.SymbolOptionDescription);
+      await assert.rejects(
+        () => muse.discussNextBeat({ campaignId: campaign.id, bogusKey: suite.ExtraKeyValue }),
+        TypeError,
+      );
+      await assert.rejects(
+        () => muse.discussNextBeat({ campaignId: campaign.id, [symbolKey]: suite.ExtraKeyValue }),
+        TypeError,
+      );
+      await assert.rejects(
+        () => muse.discussNextBeat({ campaignId: campaign.id, question: suite.NumberValue }),
+        { name: TypeError.name, message: MuseService.Settings.Messages.InvalidQuestion },
+      );
+      await assert.rejects(
+        () => muse.discussNextBeat({ campaignId: campaign.id, exchanges: suite.StringValue }),
+        { name: TypeError.name, message: MuseService.Settings.Messages.InvalidExchanges },
+      );
+      await assert.rejects(
+        () => muse.discussNextBeat({ campaignId: campaign.id, currentDraft: suite.NumberValue }),
+        { name: TypeError.name, message: MuseService.Settings.Messages.InvalidCurrentDraft },
+      );
+
+      const invalidExchanges = [
+        [],
+        { question: MuseTestSuite.EmptyText, say: suite.SayText, draft: null, [symbolKey]: suite.ExtraKeyValue },
+        { question: MuseTestSuite.EmptyText, say: suite.SayText, draft: null, extra: suite.ExtraKeyValue },
+        { question: MuseTestSuite.EmptyText, draft: null },
+        { question: MuseTestSuite.EmptyText, say: suite.BlankText, draft: null },
+        { question: MuseTestSuite.EmptyText, say: suite.SayText, draft: suite.NumberValue },
+        { say: suite.SayText, draft: null },
+      ];
+      for (const badExchange of invalidExchanges) {
+        await assert.rejects(
+          () => muse.discussNextBeat({ campaignId: campaign.id, exchanges: [badExchange] }),
+          { name: TypeError.name, message: MuseService.Settings.Messages.InvalidExchange },
+        );
+      }
+
+      assert.equal(calls.length, suite.Zero);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('frames discussNextBeat for active flashbacks (20-turn cap, NPC-only 409) and pre-start flashbackDraft', async () => {
+    const suite = MuseDiscussTestSuite;
+    const { store, campaign, player, mara } = createMuseCampaign({ campaignType: CampaignType.Ensemble });
+    try {
+      commitSceneTurnPairs({
+        store,
+        campaign,
+        player,
+        mara,
+        sceneNumber: suite.One,
+        pairCount: suite.One,
+        markerPrefix: suite.SceneOnePrefix,
+      });
+
+      const { client, calls } = createMuseFakeClient([
+        suite.DiscussReplySayOnly,
+        suite.DiscussReplySayOnly,
+        suite.DiscussReplySayOnly,
+      ], { store });
+      const muse = new MuseService({
+        store,
+        client,
+        scribeService: new ScribeService({ store, client }),
+      });
+
+      await muse.discussNextBeat({
+        campaignId: campaign.id,
+        flashbackDraft: {
+          mode: FlashbackMode.Told,
+          povCharacterId: player.id,
+          eraLabel: MuseTestSuite.GalleryFlashbackEra,
+          location: MuseTestSuite.GalleryFlashbackLocation,
+          castIds: [player.id],
+        },
+      });
+      const draftPrompt = calls[suite.Zero].body.messages[suite.One].content;
+      assert.ok(draftPrompt.includes(MuseTestSuite.FlashbackFrameOpenTag));
+      assert.ok(draftPrompt.includes(MuseService.Settings.Labels.None));
+      assert.equal(draftPrompt.includes(suite.SceneOnePrefix), false);
+
+      store.startFlashback({
+        campaignId: campaign.id,
+        mode: FlashbackMode.Told,
+        povCharacterId: mara.id,
+        povName: mara.name,
+        eraLabel: MuseTestSuite.GalleryFlashbackEra,
+        location: MuseTestSuite.GalleryFlashbackLocation,
+        castIds: [mara.id],
+        listenerIds: [player.id],
+        initialNpcs: [],
+      });
+      await assert.rejects(
+        () => muse.discussNextBeat({ campaignId: campaign.id }),
+        ConflictError,
+      );
+      assert.equal(calls.length, suite.One);
+      store.restoreSuspendedFlashback(campaign.id);
+
+      const started = store.startFlashback({
+        campaignId: campaign.id,
+        mode: FlashbackMode.Told,
+        povCharacterId: player.id,
+        povName: player.name,
+        eraLabel: MuseTestSuite.GalleryFlashbackEra,
+        location: MuseTestSuite.GalleryFlashbackLocation,
+        castIds: [player.id],
+        listenerIds: [mara.id],
+        initialNpcs: [],
+      });
+      const activeFlashbackId = started.campaign.sceneState.flashback.id;
+      commitSceneTurnPairs({
+        store,
+        campaign: started.campaign,
+        player,
+        mara: null,
+        sceneNumber: started.campaign.sceneState.sceneNumber,
+        pairCount: suite.Twelve,
+        markerPrefix: suite.FlashbackPairPrefix,
+        flashbackId: activeFlashbackId,
+        flashbackMode: FlashbackMode.Told,
+      });
+
+      await muse.discussNextBeat({ campaignId: campaign.id });
+      const activePrompt = calls[suite.One].body.messages[suite.One].content;
+      assert.ok(activePrompt.includes(MuseTestSuite.FlashbackFrameOpenTag));
+      assert.equal(activePrompt.includes(suite.SceneOnePrefix), false);
+      assert.equal(activePrompt.includes(`${suite.FlashbackPairPrefix}${suite.One}${suite.UserMarkerSuffix}`), false);
+      assert.equal(activePrompt.includes(`${suite.FlashbackPairPrefix}${suite.Two}${suite.UserMarkerSuffix}`), false);
+      for (let pairIndex = suite.Three; pairIndex <= suite.Twelve; pairIndex += suite.One) {
+        assert.ok(activePrompt.includes(`${suite.FlashbackPairPrefix}${pairIndex}${suite.UserMarkerSuffix}`));
+      }
+    } finally {
+      store.close();
+    }
+  });
+
+  it('drops oldest recent messages first while keeping <talk> and <question> whole, and throws RangeError when <talk> overflows budget', async () => {
+    const suite = MuseDiscussTestSuite;
+    const { store, campaign, player } = createMuseCampaign({
+      campaignType: CampaignType.Solo,
+      replyReserve: MuseTestSuite.SmallReplyReserve,
+    });
+    try {
+      commitSceneTurnPairs({
+        store,
+        campaign,
+        player,
+        sceneNumber: suite.One,
+        pairCount: suite.Six,
+        markerPrefix: suite.SceneOnePrefix,
+        padRepeat: suite.BudgetTurnRepeatCount,
+      });
+
+      const tightCatalog = {
+        /**
+         * @returns {number}
+         */
+        contextLength() {
+          return suite.BudgetContextLength;
+        },
+      };
+      const { client, calls } = createMuseFakeClient([suite.DiscussReplySayOnly], { store });
+      const scribeService = new ScribeService({ store, client });
+      const budgetedMuse = new MuseService({ store, client, scribeService, modelCatalog: tightCatalog });
+
+      await budgetedMuse.discussNextBeat({
+        campaignId: campaign.id,
+        question: suite.FinalQuestionTrimmed,
+        currentDraft: suite.CurrentDraftTrimmed,
+        exchanges: [
+          {
+            question: suite.SecondExchangeQuestionTrimmed,
+            say: suite.SecondExchangeSayTrimmed,
+            draft: null,
+          },
+        ],
+      });
+      const prompt = calls[suite.Zero].body.messages[suite.One].content;
+      assert.equal(prompt.includes(`${suite.SceneOnePrefix}${suite.One}${suite.UserMarkerSuffix}`), false);
+      assert.ok(prompt.includes(`${suite.SceneOnePrefix}${suite.Six}${suite.AssistantMarkerSuffix}`));
+      assert.ok(prompt.includes(suite.CurrentDraftTrimmed));
+      assert.ok(prompt.includes(suite.SecondExchangeSayTrimmed));
+      assert.ok(prompt.includes(suite.FinalQuestionTrimmed));
+
+      const tinyCatalog = {
+        /**
+         * @returns {number}
+         */
+        contextLength() {
+          return MuseTestSuite.TinyOverflowContextLength;
+        },
+      };
+      const overflowMuse = new MuseService({ store, client, scribeService, modelCatalog: tinyCatalog });
+      await assert.rejects(
+        () => overflowMuse.discussNextBeat({
+          campaignId: campaign.id,
+          exchanges: [
+            {
+              question: suite.SecondExchangeQuestionTrimmed,
+              say: MuseTestSuite.PublicPremise.repeat(suite.BudgetTalkRepeatCount),
+              draft: null,
+            },
+          ],
+        }),
+        { name: RangeError.name, message: MuseTestSuite.BudgetExceededPattern },
+      );
+      assert.equal(calls.length, suite.One);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('runs Solo discussNextBeat without calling scribeService.loadState and parses discussion tags directly', async () => {
+    const suite = MuseDiscussTestSuite;
+    const { store, campaign } = createMuseCampaign({ campaignType: CampaignType.Solo });
+    try {
+      let loadStateCalls = suite.Zero;
+      const throwingScribe = {
+        /**
+         * @returns {never}
+         * @throws {Error}
+         */
+        loadState() {
+          loadStateCalls += suite.One;
+          throw new Error(MuseTestSuite.LoadStateCalledError);
+        },
+      };
+      const { client } = createMuseFakeClient([suite.DiscussReplySayOnly], { store });
+      const muse = new MuseService({ store, client, scribeService: throwingScribe });
+
+      const result = await muse.discussNextBeat({ campaignId: campaign.id });
+      assert.equal(loadStateCalls, suite.Zero);
+      assert.deepEqual(result, { say: suite.DiscussSayOnlyExpected, draft: null });
+
+      assert.equal(MuseService.parseDiscussion(null), null);
+      assert.equal(MuseService.parseDiscussion(suite.NumberValue), null);
+      assert.deepEqual(MuseService.parseDiscussion(suite.DiscussParseMixedRaw), {
+        say: suite.DiscussParseExpectedSay,
+        draft: null,
+      });
+    } finally {
+      store.close();
+    }
+  });
+});

@@ -47,6 +47,7 @@ import { EntryKind } from '../src/store/enums/EntryKind.mjs';
 import { EntryState } from '../src/store/enums/EntryState.mjs';
 import { FindingKind } from '../src/store/enums/FindingKind.mjs';
 import { FindingStatus } from '../src/store/enums/FindingStatus.mjs';
+import { FlashbackMode } from '../src/store/enums/FlashbackMode.mjs';
 import { HookStatus } from '../src/store/enums/HookStatus.mjs';
 import { LoreCategory } from '../src/store/enums/LoreCategory.mjs';
 import { ProposalAction } from '../src/store/enums/ProposalAction.mjs';
@@ -15119,6 +15120,22 @@ const RP18_TASK3_HTTP_SUITE = Object.freeze({
   DeleteLastSuffix: '/turns/last',
   MuseDevSuffix: '/memory/muse',
   MuseRepliesSuffix: '/muse/replies',
+  MuseDiscussSuffix: '/muse/discuss',
+  CampaignsListPath: '/api/campaigns',
+  DiscussReply: '<say>Press Lize on the harbor berth bell.</say>\n<draft>"Who cleared that ship, Lize?" *I step closer.*</draft>',
+  ExpectedDiscussSay: 'Press Lize on the harbor berth bell.',
+  ExpectedDiscussDraft: '"Who cleared that ship, Lize?" *I step closer.*',
+  DiscussQuestion: 'Should I press Lize now?',
+  DiscussExchangeQuestion: 'What is the tension here?',
+  DiscussExchangeSay: 'Lize is stalling near the berth.',
+  DiscussCurrentDraft: '*I fold the manifest and watch Lize.*',
+  BadExchangesValue: 'not-an-array',
+  BadCurrentDraftValue: 42,
+  FlashbackEra: 'Last winter',
+  FlashbackLocation: 'Old Pier',
+  InvalidFlashbackEra: 'Bad <xml> era',
+  DiscussRateLimitTestTitle: 'applies Llm rate-limit bucket to POST /muse/discuss while keeping GET API routes unblocked',
+  MethodGet: 'GET',
   BogusCampaignId: 'missing-campaign-id',
   UnknownBodyKey: 'extra',
   UnknownBodyValue: true,
@@ -15132,7 +15149,9 @@ const RP18_TASK3_HTTP_SUITE = Object.freeze({
   StatusBadRequest: 400,
   StatusForbidden: 403,
   StatusNotFound: 404,
+  StatusMethodNotAllowed: 405,
   StatusConflict: 409,
+  StatusTooManyRequests: 429,
   ContentTypeJson: 'application/json',
   HeaderOrigin: 'origin',
   HeaderCsrf: 'x-worlds-csrf',
@@ -15170,6 +15189,11 @@ describe(RP18_TASK3_HTTP_SUITE.SuiteTitle, () => {
       { text: suite.SuggestReply },
       { text: suite.RepliesReply },
       { text: suite.RepliesReply },
+      { text: suite.DiscussReply },
+      { text: suite.DiscussReply },
+      { text: suite.DiscussReply },
+      { text: suite.DirectorContinueReply },
+      { type: STREAM_HANDLER_TYPE, text: suite.NarratorContinueLine },
     ], { store });
 
     const server = await WorldsServer.create({
@@ -15233,7 +15257,7 @@ describe(RP18_TASK3_HTTP_SUITE.SuiteTitle, () => {
         tier: CharacterTier.Main,
         avatarToken: AvatarToken.Slate,
       });
-      store.createCharacter(ensemble.id, {
+      const ensembleCast = store.createCharacter(ensemble.id, {
         slug: suite.CastSlug,
         name: suite.CastName,
         isPlayer: false,
@@ -15343,6 +15367,137 @@ describe(RP18_TASK3_HTTP_SUITE.SuiteTitle, () => {
       );
       assert.equal(notFoundRepliesRes.status, suite.StatusNotFound);
 
+      const soloDiscussRes = await fetch(
+        `${started.url}${suite.CampaignsPrefix}${solo.id}${suite.MuseDiscussSuffix}`,
+        { method: suite.MethodPost, headers, body: JSON.stringify({}) },
+      );
+      assert.equal(soloDiscussRes.status, suite.StatusOk);
+      const soloDiscussJson = await soloDiscussRes.json();
+      assert.deepEqual(soloDiscussJson, {
+        say: suite.ExpectedDiscussSay,
+        draft: suite.ExpectedDiscussDraft,
+      });
+
+      const ensembleDiscussRes = await fetch(
+        `${started.url}${suite.CampaignsPrefix}${ensemble.id}${suite.MuseDiscussSuffix}`,
+        { method: suite.MethodPost, headers, body: JSON.stringify({}) },
+      );
+      assert.equal(ensembleDiscussRes.status, suite.StatusOk);
+      const ensembleDiscussJson = await ensembleDiscussRes.json();
+      assert.deepEqual(ensembleDiscussJson, {
+        say: suite.ExpectedDiscussSay,
+        draft: suite.ExpectedDiscussDraft,
+      });
+
+      const soloDiscussWithContextRes = await fetch(
+        `${started.url}${suite.CampaignsPrefix}${solo.id}${suite.MuseDiscussSuffix}`,
+        {
+          method: suite.MethodPost,
+          headers,
+          body: JSON.stringify({
+            question: suite.DiscussQuestion,
+            exchanges: [
+              {
+                question: suite.DiscussExchangeQuestion,
+                say: suite.DiscussExchangeSay,
+                draft: null,
+              },
+            ],
+            currentDraft: suite.DiscussCurrentDraft,
+          }),
+        },
+      );
+      assert.equal(soloDiscussWithContextRes.status, suite.StatusOk);
+      const soloDiscussWithContextJson = await soloDiscussWithContextRes.json();
+      assert.deepEqual(soloDiscussWithContextJson, {
+        say: suite.ExpectedDiscussSay,
+        draft: suite.ExpectedDiscussDraft,
+      });
+
+      const badDiscussKeyRes = await fetch(
+        `${started.url}${suite.CampaignsPrefix}${solo.id}${suite.MuseDiscussSuffix}`,
+        {
+          method: suite.MethodPost,
+          headers,
+          body: JSON.stringify({ [suite.UnknownBodyKey]: suite.UnknownBodyValue }),
+        },
+      );
+      assert.equal(badDiscussKeyRes.status, suite.StatusBadRequest);
+
+      const badDiscussExchangesRes = await fetch(
+        `${started.url}${suite.CampaignsPrefix}${solo.id}${suite.MuseDiscussSuffix}`,
+        {
+          method: suite.MethodPost,
+          headers,
+          body: JSON.stringify({ exchanges: suite.BadExchangesValue }),
+        },
+      );
+      assert.equal(badDiscussExchangesRes.status, suite.StatusBadRequest);
+
+      const badDiscussDraftRes = await fetch(
+        `${started.url}${suite.CampaignsPrefix}${solo.id}${suite.MuseDiscussSuffix}`,
+        {
+          method: suite.MethodPost,
+          headers,
+          body: JSON.stringify({ currentDraft: suite.BadCurrentDraftValue }),
+        },
+      );
+      assert.equal(badDiscussDraftRes.status, suite.StatusBadRequest);
+
+      const badDiscussFlashbackRes = await fetch(
+        `${started.url}${suite.CampaignsPrefix}${ensemble.id}${suite.MuseDiscussSuffix}`,
+        {
+          method: suite.MethodPost,
+          headers,
+          body: JSON.stringify({
+            flashbackDraft: {
+              mode: FlashbackMode.Told,
+              povCharacterId: ensemblePlayer.id,
+              eraLabel: suite.InvalidFlashbackEra,
+              location: suite.FlashbackLocation,
+              castIds: [ensemblePlayer.id],
+            },
+          }),
+        },
+      );
+      assert.equal(badDiscussFlashbackRes.status, suite.StatusBadRequest);
+
+      const npcOnlyDiscussFlashbackRes = await fetch(
+        `${started.url}${suite.CampaignsPrefix}${ensemble.id}${suite.MuseDiscussSuffix}`,
+        {
+          method: suite.MethodPost,
+          headers,
+          body: JSON.stringify({
+            flashbackDraft: {
+              mode: FlashbackMode.Told,
+              povCharacterId: ensembleCast.id,
+              eraLabel: suite.FlashbackEra,
+              location: suite.FlashbackLocation,
+              castIds: [ensembleCast.id],
+            },
+          }),
+        },
+      );
+      assert.equal(npcOnlyDiscussFlashbackRes.status, suite.StatusConflict);
+
+      const notFoundDiscussRes = await fetch(
+        `${started.url}${suite.CampaignsPrefix}${suite.BogusCampaignId}${suite.MuseDiscussSuffix}`,
+        { method: suite.MethodPost, headers, body: JSON.stringify({}) },
+      );
+      assert.equal(notFoundDiscussRes.status, suite.StatusNotFound);
+
+      const noCsrfDiscussRes = await fetch(
+        `${started.url}${suite.CampaignsPrefix}${solo.id}${suite.MuseDiscussSuffix}`,
+        { method: suite.MethodPost, headers: noCsrfHeaders, body: JSON.stringify({}) },
+      );
+      assert.equal(noCsrfDiscussRes.status, suite.StatusForbidden);
+
+      const getDiscussRes = await fetch(
+        `${started.url}${suite.CampaignsPrefix}${solo.id}${suite.MuseDiscussSuffix}`,
+        { method: suite.MethodGet, headers },
+      );
+      assert.equal(getDiscussRes.status, suite.StatusMethodNotAllowed);
+
       store.updateCampaign(solo.id, { models: { muse: suite.DeadMuseModel } });
       const blockedDevRes = await fetch(
         `${started.url}${suite.CampaignsPrefix}${solo.id}${suite.MuseDevSuffix}`,
@@ -15357,6 +15512,105 @@ describe(RP18_TASK3_HTTP_SUITE.SuiteTitle, () => {
       );
       assert.equal(blockedRepliesRes.status, suite.StatusConflict);
       assert.ok((await blockedRepliesRes.json()).error.includes(suite.DeadMuseModel));
+
+      const blockedDiscussRes = await fetch(
+        `${started.url}${suite.CampaignsPrefix}${solo.id}${suite.MuseDiscussSuffix}`,
+        { method: suite.MethodPost, headers, body: JSON.stringify({}) },
+      );
+      assert.equal(blockedDiscussRes.status, suite.StatusConflict);
+      assert.ok((await blockedDiscussRes.json()).error.includes(suite.DeadMuseModel));
+
+      const turnAfterDeadMuseRes = await fetch(
+        `${started.url}${suite.CampaignsPrefix}${solo.id}${suite.TurnsSuffix}`,
+        {
+          method: suite.MethodPost,
+          headers,
+          body: JSON.stringify({ continueScene: true }),
+        },
+      );
+      assert.equal(turnAfterDeadMuseRes.status, suite.StatusOk);
+      await turnAfterDeadMuseRes.text();
+    } finally {
+      await server.stop();
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    }
+  });
+
+  it(RP18_TASK3_HTTP_SUITE.DiscussRateLimitTestTitle, async () => {
+    const suite = RP18_TASK3_HTTP_SUITE;
+    const env = createTempEnvironment({ envApiKey: suite.ApiKey });
+    const store = new SqliteStore(env.config.dbPath);
+    const catalogRecord = createFakeModelCatalog({
+      modelIds: [suite.LiveModel],
+      /**
+       * @returns {Response}
+       */
+      answerProvider: () => {
+        return new Response(JSON.stringify({ data: { endpoints: [{ name: suite.FakeProviderName }] } }), {
+          status: suite.StatusOk,
+          headers: { [suite.HeaderContentType]: suite.ContentTypeJson },
+        });
+      },
+    });
+    await catalogRecord.catalog.listModels();
+
+    const { client } = createScriptedOpenRouterClient([
+      { text: suite.DiscussReply },
+    ], { store });
+
+    const server = await WorldsServer.create({
+      config: env.config,
+      store,
+      client,
+      publicDir: env.publicDir,
+      modelCatalog: catalogRecord.catalog,
+      rateLimiter: new RateLimiter({ llmLimit: suite.One }),
+    });
+    const started = await server.start();
+
+    try {
+      const headers = {
+        [suite.HeaderOrigin]: started.url,
+        [suite.HeaderCsrf]: started.csrfToken,
+        [suite.HeaderContentType]: suite.ContentTypeJson,
+      };
+      store.updateSettings({
+        pedantEnabled: false,
+        models: {
+          director: suite.LiveModel,
+          composer: suite.LiveModel,
+          main: suite.LiveModel,
+          recurring: suite.LiveModel,
+          scribe: suite.LiveModel,
+          pedant: suite.LiveModel,
+          muse: suite.LiveModel,
+          bookPass: suite.LiveModel,
+          brainRound: suite.LiveModel,
+        },
+      });
+      const solo = store.createCampaign({
+        title: suite.SoloTitle,
+        campaignType: CampaignType.Solo,
+      });
+
+      const firstDiscussRes = await fetch(
+        `${started.url}${suite.CampaignsPrefix}${solo.id}${suite.MuseDiscussSuffix}`,
+        { method: suite.MethodPost, headers, body: JSON.stringify({}) },
+      );
+      assert.equal(firstDiscussRes.status, suite.StatusOk);
+
+      const secondDiscussRes = await fetch(
+        `${started.url}${suite.CampaignsPrefix}${solo.id}${suite.MuseDiscussSuffix}`,
+        { method: suite.MethodPost, headers, body: JSON.stringify({}) },
+      );
+      assert.equal(secondDiscussRes.status, suite.StatusTooManyRequests);
+
+      const getApiRes = await fetch(
+        `${started.url}${suite.CampaignsListPath}`,
+        { method: suite.MethodGet, headers },
+      );
+      assert.equal(getApiRes.status, suite.StatusOk);
     } finally {
       await server.stop();
       store.close();

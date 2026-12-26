@@ -60,6 +60,11 @@ export class MuseService {
       RecentMessages: 'recent_messages',
       Suggestion: 'suggestion',
       Option: 'option',
+      CurrentDraft: 'current_draft',
+      Talk: 'talk',
+      Question: 'question',
+      Say: 'say',
+      Draft: 'draft',
     }),
     Attr: Object.freeze({
       Label: 'label',
@@ -107,6 +112,9 @@ export class MuseService {
       NpcManner: 'manner',
       NpcWants: 'wants',
       NpcLimit: 'limit',
+      TalkPlayerPrefix: 'Player: ',
+      TalkMusePrefix: 'Muse: ',
+      TalkDraftPrefix: 'Muse draft: ',
     }),
     PlayerCardFields: Object.freeze([
       Object.freeze({ key: 'age', label: 'Age' }),
@@ -141,10 +149,17 @@ export class MuseService {
       'Your previous response did not contain valid <option label="...">...</option> tags.',
       'Output strictly 3 distinct player-perspective candidate messages wrapped in <option label="2-4 word cue">message text</option> tags with no commentary outside the tags.',
     ]),
+    DiscussRepairLines: Object.freeze([
+      'Your previous response did not contain a valid <say>...</say> tag.',
+      'Output strictly one <say>...</say> block answering the player\'s question concisely, optionally followed by one <draft>...</draft> block holding a candidate player message, with no text outside the tags.',
+    ]),
+    DefaultQuestion: 'What\'s the better way to move this along?',
     SuggestMaxTokensCap: 600,
     RepliesMaxTokensCap: 1200,
     SuggestRecentLimit: 12,
     RepliesRecentLimit: 16,
+    DiscussRecentLimit: 20,
+    DiscussSceneFloor: 10,
     NonFlashbackPageSize: 50,
     MaxReplyOptions: 3,
     DefaultReplyReserve: 1200,
@@ -153,10 +168,13 @@ export class MuseService {
     MinQuoteLength: 2,
     SuggestContextLabel: 'suggestDevelopment',
     RepliesContextLabel: 'suggestPlayerReplies',
+    DiscussContextLabel: 'discussNextBeat',
     OptionKeys: Object.freeze({
       SuggestDevelopment: Object.freeze(['campaignId', 'excludeThreadIds', 'signal']),
       SuggestPlayerReplies: Object.freeze(['campaignId', 'flashbackDraft', 'signal']),
+      DiscussNextBeat: Object.freeze(['campaignId', 'question', 'exchanges', 'currentDraft', 'flashbackDraft', 'signal']),
     }),
+    ExchangeKeys: Object.freeze(['question', 'say', 'draft']),
     Types: Object.freeze({
       String: 'string',
       Object: 'object',
@@ -175,6 +193,11 @@ export class MuseService {
       ModelNotConfigured: 'Muse model is not configured.',
       InvalidSuggestionFormat: 'Muse returned an invalid suggestion format.',
       InvalidReplyOptions: 'Muse could not draft reply options.',
+      InvalidQuestion: 'question must be null or a string.',
+      InvalidExchanges: 'exchanges must be an array.',
+      InvalidExchange: 'Each exchange must be a plain object with question (string), say (non-empty string) and draft (string or null).',
+      InvalidCurrentDraft: 'currentDraft must be null or a string.',
+      InvalidDiscussion: 'Could not get an answer.',
       BudgetExceededPrefix: 'Muse mandatory prompt exceeds context budget for model ',
       FlashbackSuggestEventDisabled: 'Story event suggestions are disabled during a flashback.',
       FlashbackPlayerAbsentRepliesDisabled: 'The player character is not in this flashback and cannot suggest replies.',
@@ -217,6 +240,18 @@ export class MuseService {
     '<option label="2-4 word cue">Candidate player message</option>',
     '<option label="2-4 word cue">Candidate player message</option>',
     '<option label="2-4 word cue">Candidate player message</option>',
+    ...ContentGuidance.logicLines(),
+  ]).join('\n');
+
+  static DiscussPrompt = Object.freeze([
+    'You are the player\'s writing partner in an ongoing adult fiction roleplay. You talk with the player out of character about the scene and where to take it. You do not continue the scene yourself.',
+    'You receive <campaign>, optional <player> character details, the observable <scene>, <recent_messages> containing ONLY what the player character knows, an optional <current_draft> with what the player has started typing in the composer, an optional <talk> with what you and the player have said so far, and the player\'s <question>.',
+    'Answer <question> directly like a sharp co-writer across the table, grounded in what just happened in <recent_messages>. When the player asks how to move the scene along or what the next beat should be, suggest a concrete next beat and briefly say why it works. When the player asks an open question, compares angles, or asks about <current_draft>, answer that directly. Keep it concise and focused. When <talk> shows the player pushed back on an earlier idea, offer a different angle instead of repeating it.',
+    'When a concrete player message fits your advice, include one in <draft> FROM THE PLAYER\'S PERSPECTIVE: match the player card voice and quirks (when provided) and the campaign tone, use "spoken dialogue" and *actions* naturally, and keep it concise (1 to 4 sentences). If the player asked a general question or no message fits yet, leave <draft> out.',
+    'NEVER invent hidden secrets the player does not know, NEVER write replies for other characters, and NEVER decide how other characters react.',
+    'Output strictly these tags with no text before or after them:',
+    '<say>Your concise response to the player</say>',
+    '<draft>Optional candidate player message</draft>',
     ...ContentGuidance.logicLines(),
   ]).join('\n');
 
@@ -345,6 +380,88 @@ export class MuseService {
       options.push(Object.freeze({ label, text: body }));
     }
     return Object.freeze(options);
+  }
+
+  /**
+   * @param {unknown} rawText
+   * @returns {Readonly<{say: string, draft: string | null}> | null}
+   * @throws {TypeError | RangeError}
+   */
+  static parseDiscussion(rawText) {
+    const settings = MuseService.Settings;
+    if (typeof rawText !== settings.Types.String) {
+      return null;
+    }
+    let say = null;
+    const sayTags = TagReader.read(rawText, settings.Tag.Say);
+    for (const tag of sayTags) {
+      const body = tag.body.trim();
+      if (body.length > settings.Zero) {
+        say = body;
+        break;
+      }
+    }
+    if (say === null) {
+      return null;
+    }
+    let draft = null;
+    const draftTags = TagReader.read(rawText, settings.Tag.Draft);
+    for (const tag of draftTags) {
+      const body = tag.body.trim();
+      if (body.length > settings.Zero) {
+        draft = body;
+        break;
+      }
+    }
+    return Object.freeze({ say, draft });
+  }
+
+  /**
+   * @param {unknown} question
+   * @param {unknown} exchanges
+   * @param {unknown} [currentDraft]
+   * @returns {void}
+   * @throws {TypeError}
+   */
+  static assertDiscussionInput(question, exchanges, currentDraft = null) {
+    const settings = MuseService.Settings;
+    const types = settings.Types;
+    const messages = settings.Messages;
+    if (question !== null && typeof question !== types.String) {
+      throw new TypeError(messages.InvalidQuestion);
+    }
+    if (!Array.isArray(exchanges)) {
+      throw new TypeError(messages.InvalidExchanges);
+    }
+    if (currentDraft !== null && typeof currentDraft !== types.String) {
+      throw new TypeError(messages.InvalidCurrentDraft);
+    }
+    for (const exchange of exchanges) {
+      if (!CharacterCard.isPlainObject(exchange)) {
+        throw new TypeError(messages.InvalidExchange);
+      }
+      if (Object.getOwnPropertySymbols(exchange).length > settings.Zero) {
+        throw new TypeError(messages.InvalidExchange);
+      }
+      const keys = Object.keys(exchange);
+      if (keys.length !== settings.ExchangeKeys.length) {
+        throw new TypeError(messages.InvalidExchange);
+      }
+      for (const key of keys) {
+        if (!settings.ExchangeKeys.includes(key)) {
+          throw new TypeError(messages.InvalidExchange);
+        }
+      }
+      if (typeof exchange.question !== types.String) {
+        throw new TypeError(messages.InvalidExchange);
+      }
+      if (typeof exchange.say !== types.String || exchange.say.trim().length === settings.Zero) {
+        throw new TypeError(messages.InvalidExchange);
+      }
+      if (exchange.draft !== null && typeof exchange.draft !== types.String) {
+        throw new TypeError(messages.InvalidExchange);
+      }
+    }
   }
 
   /**
@@ -1079,18 +1196,27 @@ export class MuseService {
   }
 
   /**
-   * @param {{campaignId: string, flashbackDraft?: object | null, signal?: AbortSignal | null}} [options]
-   * @returns {Promise<Readonly<{options: ReadonlyArray<Readonly<{label: string, text: string}>>}>>}
+   * @param {{campaignId: unknown, flashbackDraft: object | null, signal: AbortSignal | null, basePrompt: string, tailSections: ReadonlyArray<string>, recentLimit: number, sceneFloor: number | null, baseAction: string, repairAction: string, repairLines: ReadonlyArray<string>, parse: (rawText: unknown) => unknown}} options
+   * @returns {Promise<unknown>}
    * @throws {Error}
    */
-  async suggestPlayerReplies(options = {}) {
+  async #runPlayerMuse({
+    campaignId,
+    flashbackDraft,
+    signal,
+    basePrompt,
+    tailSections,
+    recentLimit,
+    sceneFloor,
+    baseAction,
+    repairAction,
+    repairLines,
+    parse,
+  }) {
     const settings = MuseService.Settings;
     const types = settings.Types;
     const labels = settings.Labels;
     const messagesConfig = settings.Messages;
-
-    this.#assertPlainOptions(options, settings.OptionKeys.SuggestPlayerReplies, settings.RepliesContextLabel);
-    const { campaignId, flashbackDraft = null, signal = null } = options;
 
     if (typeof campaignId !== types.String || campaignId.trim().length === settings.Zero) {
       throw new RangeError(messagesConfig.InvalidCampaignId);
@@ -1152,7 +1278,7 @@ export class MuseService {
       activeNpcs = this.#loadActiveEncounterNpcs(campaignId);
       recentTurns = this.#store
         .listFlashbackTurns(campaignId, activeFlashback.id)
-        .slice(-settings.RepliesRecentLimit);
+        .slice(-recentLimit);
       const rawLocation = typeof effectiveSceneState.location === types.String
         ? effectiveSceneState.location.trim()
         : settings.EmptyText;
@@ -1192,7 +1318,20 @@ export class MuseService {
       });
     } else {
       activeNpcs = this.#loadActiveEncounterNpcs(campaignId);
-      recentTurns = this.#loadRecentNonFlashbackTurns(campaignId, settings.RepliesRecentLimit);
+      recentTurns = this.#loadRecentNonFlashbackTurns(campaignId, recentLimit);
+      if (sceneFloor !== null && recentTurns.length > sceneFloor) {
+        const latestSceneNumber = recentTurns.at(-settings.One).sceneNumber;
+        let sceneRunCount = settings.Zero;
+        for (let turnIndex = recentTurns.length - settings.One; turnIndex >= settings.Zero; turnIndex -= settings.One) {
+          if (recentTurns[turnIndex].sceneNumber === latestSceneNumber) {
+            sceneRunCount += settings.One;
+          } else {
+            break;
+          }
+        }
+        const keepCount = Math.max(sceneFloor, sceneRunCount);
+        recentTurns = recentTurns.slice(-keepCount);
+      }
     }
 
     const charactersById = new Map();
@@ -1362,6 +1501,7 @@ export class MuseService {
       return [
         ...fixedSections,
         TagBlock.wrap(settings.Tag.RecentMessages, [recentBody]),
+        ...tailSections,
       ].join(settings.SectionSeparator);
     };
 
@@ -1369,17 +1509,17 @@ export class MuseService {
       campaign,
       campaignId,
       execution,
-      basePrompt: MuseService.ReplyOptionsPrompt,
+      basePrompt,
       buildUserPrompt,
       entries: recentTurnEntries,
-      baseAction: ReplyLogAction.MuseReplyOptions,
+      baseAction,
       signal,
     });
     const completion = routed.completion;
 
-    let replyOptions = MuseService.parseReplyOptions(completion.text);
+    let parsed = parse(completion.text);
     if (
-      replyOptions.length === settings.Zero &&
+      parsed === null &&
       completion.truncated !== true &&
       typeof completion.text === types.String &&
       completion.text.trim().length > settings.Zero
@@ -1390,13 +1530,13 @@ export class MuseService {
         systemPrompt: routed.systemPrompt,
         originalUserPrompt: routed.userPrompt,
         invalidOutput: completion.text,
-        repairInstructions: settings.ReplyOptionsRepairLines,
+        repairInstructions: repairLines,
         budget: routed.budget,
         sampling: routed.finalSampling,
         maxTokens: execution.maxTokens,
         stage: SpendStage.Muse,
         campaignId,
-        logContext: Object.freeze({ action: ReplyLogAction.MuseReplyOptionsRepair }),
+        logContext: Object.freeze({ action: repairAction }),
         signal,
       });
       if (
@@ -1404,15 +1544,119 @@ export class MuseService {
         repairResult.completion !== null &&
         repairResult.completion.truncated !== true
       ) {
-        replyOptions = MuseService.parseReplyOptions(repairResult.completion.text);
+        parsed = parse(repairResult.completion.text);
       }
     }
 
-    if (replyOptions.length === settings.Zero) {
-      throw new Error(messagesConfig.InvalidReplyOptions);
+    return parsed;
+  }
+
+  /**
+   * @param {{campaignId: string, flashbackDraft?: object | null, signal?: AbortSignal | null}} [options]
+   * @returns {Promise<Readonly<{options: ReadonlyArray<Readonly<{label: string, text: string}>>}>>}
+   * @throws {Error}
+   */
+  async suggestPlayerReplies(options = {}) {
+    const settings = MuseService.Settings;
+    this.#assertPlainOptions(options, settings.OptionKeys.SuggestPlayerReplies, settings.RepliesContextLabel);
+    const { campaignId, flashbackDraft = null, signal = null } = options;
+
+    const replyOptions = await this.#runPlayerMuse({
+      campaignId,
+      flashbackDraft,
+      signal,
+      basePrompt: MuseService.ReplyOptionsPrompt,
+      tailSections: [],
+      recentLimit: settings.RepliesRecentLimit,
+      sceneFloor: null,
+      baseAction: ReplyLogAction.MuseReplyOptions,
+      repairAction: ReplyLogAction.MuseReplyOptionsRepair,
+      repairLines: settings.ReplyOptionsRepairLines,
+      /**
+       * @param {unknown} rawText
+       * @returns {ReadonlyArray<Readonly<{label: string, text: string}>> | null}
+       * @throws {TypeError | RangeError}
+       */
+      parse: (rawText) => {
+        const parsedOptions = MuseService.parseReplyOptions(rawText);
+        return parsedOptions.length > settings.Zero ? parsedOptions : null;
+      },
+    });
+
+    if (replyOptions === null) {
+      throw new Error(settings.Messages.InvalidReplyOptions);
     }
 
     return Object.freeze({ options: replyOptions });
+  }
+
+  /**
+   * @param {{campaignId: string, question?: string | null, exchanges?: ReadonlyArray<{question: string, say: string, draft: string | null}>, currentDraft?: string | null, flashbackDraft?: object | null, signal?: AbortSignal | null}} [options]
+   * @returns {Promise<Readonly<{say: string, draft: string | null}>>}
+   * @throws {Error}
+   */
+  async discussNextBeat(options = {}) {
+    const settings = MuseService.Settings;
+    const labels = settings.Labels;
+    this.#assertPlainOptions(options, settings.OptionKeys.DiscussNextBeat, settings.DiscussContextLabel);
+    const {
+      campaignId,
+      question = null,
+      exchanges = [],
+      currentDraft = null,
+      flashbackDraft = null,
+      signal = null,
+    } = options;
+    MuseService.assertDiscussionInput(question, exchanges, currentDraft);
+
+    const tailSections = [];
+    const trimmedCurrentDraft = currentDraft === null ? settings.EmptyText : currentDraft.trim();
+    if (trimmedCurrentDraft.length > settings.Zero) {
+      tailSections.push(TagBlock.wrap(settings.Tag.CurrentDraft, [trimmedCurrentDraft]));
+    }
+    if (exchanges.length > settings.Zero) {
+      const talkBlocks = exchanges.map((exchange) => {
+        const trimmedExchangeQuestion = exchange.question.trim();
+        const effectiveExchangeQuestion = trimmedExchangeQuestion.length > settings.Zero
+          ? trimmedExchangeQuestion
+          : settings.DefaultQuestion;
+        const lines = [
+          `${labels.TalkPlayerPrefix}${effectiveExchangeQuestion}`,
+          `${labels.TalkMusePrefix}${exchange.say.trim()}`,
+        ];
+        const trimmedExchangeDraft = exchange.draft === null ? settings.EmptyText : exchange.draft.trim();
+        if (trimmedExchangeDraft.length > settings.Zero) {
+          lines.push(`${labels.TalkDraftPrefix}${trimmedExchangeDraft}`);
+        }
+        return lines.join(settings.LineSeparator);
+      });
+      tailSections.push(TagBlock.wrap(settings.Tag.Talk, [talkBlocks.join(settings.SectionSeparator)]));
+    }
+    const trimmedQuestion = question === null ? settings.EmptyText : question.trim();
+    const effectiveQuestion = trimmedQuestion.length > settings.Zero
+      ? trimmedQuestion
+      : settings.DefaultQuestion;
+    tailSections.push(TagBlock.wrap(settings.Tag.Question, [effectiveQuestion]));
+
+    const discussion = await this.#runPlayerMuse({
+      campaignId,
+      flashbackDraft,
+      signal,
+      basePrompt: MuseService.DiscussPrompt,
+      tailSections,
+      recentLimit: settings.DiscussRecentLimit,
+      sceneFloor: settings.DiscussSceneFloor,
+      baseAction: ReplyLogAction.MuseDiscuss,
+      repairAction: ReplyLogAction.MuseDiscussRepair,
+      repairLines: settings.DiscussRepairLines,
+      parse: MuseService.parseDiscussion,
+    });
+
+    if (discussion === null) {
+      throw new Error(settings.Messages.InvalidDiscussion);
+    }
+
+    return discussion;
   }
 
   static {

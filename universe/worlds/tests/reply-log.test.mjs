@@ -109,7 +109,7 @@ const REPLY_LOG_SUITE = Object.freeze({
   LongReplyPayload: 'A'.repeat(180),
   ExpectedRecordTypeValues: Object.freeze(['call', 'turn']),
   ExpectedTurnStatusValues: Object.freeze(['committed', 'failed', 'aborted']),
-  ExpectedActionCount: 45,
+  ExpectedActionCount: 47,
   ExpectedWorldStateActionLabels: Object.freeze([
     Object.freeze([ReplyLogAction.WorldStateExtract, 'world_state_extract', 'World-State Extract']),
     Object.freeze([ReplyLogAction.WorldStateExtractRepair, 'world_state_extract_repair', 'World-State Extract Repair']),

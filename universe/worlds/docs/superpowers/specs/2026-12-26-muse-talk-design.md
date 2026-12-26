@@ -72,7 +72,7 @@ The route is a copy of `/muse/replies` in every guard: CSRF, the `Llm` rate buck
 The same player-side context `suggestPlayerReplies` builds, block for block: `<campaign>` without the secret premise, the flashback frame when there is one, `<player>`, the observable `<scene>`, and `<recent_messages>` holding only beats the player's character witnessed. After them, up to three new blocks in order:
 
 - `<current_draft>`: present only when `currentDraft` is a non-blank string. Holds the trimmed text the player currently has in the composer box so the Muse can critique, sharpen, or build on it.
-- `<talk>`: present only when `exchanges` is not empty. For each exchange, in order: `Player: <question>`, `Muse: <say>`, and `Muse draft: <draft>` when the draft is not null. A blank question is written as the generic question.
+- `<talk>`: present only when `exchanges` is not empty. For each exchange, in order: `Player: <question>`, `Muse: <say>`, and `Muse draft: <draft>` when `draft` is a non-blank string after trim (each field trimmed). A blank question is written as the generic question.
 - `<question>`: the player's question, or the generic question when blank.
 
 The generic question, in the operator's words: `What's the better way to move this along?`
@@ -192,3 +192,11 @@ Operator ruled to make the Muse less strict ("Yes. Let's make it less strict", O
 - Relaxed `<say>` in `MuseService.DiscussPrompt` from the fixed `Your next beat: ... Why: ...` template to concise, natural co-writer prose (suggesting a concrete beat + why when asked to move along, or directly answering open questions, angle comparisons, and draft feedback) with `<draft>` genuinely optional.
 - Added optional `currentDraft` (`<current_draft>`) passed from the composer message box when non-empty, validated with `TypeError` and included in the non-droppable tail sections.
 - Clicking `Talk it over` while the panel is already open now focuses the question box instead of wiping the conversation; `Dismiss` is the explicit close-and-clear action.
+
+## 13. What the Gemini Carbon (High) review of Draft 3 settled (2026-12-26)
+
+Mandatory adversarial `Gemini Carbon (High)` review verified the core architecture, epistemic isolation, `suggestPlayerReplies` byte-for-byte preservation, 10–20 scene window math across scene changes/flashbacks/rollbacks, and `<current_draft>` contract, and surfaced four Medium plan/test gaps (plus five Lows), all folded into the plan and spec:
+- Unknown/symbol option-key `TypeError` validation on `ComposerBar`'s constructor.
+- Runtime click-handler guards against synthetic clicks on disabled `Talk it over`, `Ask`, `Use`, and `Dismiss` buttons, plus `#updateControls()` syncing rendered `Use` button `disabled` state.
+- Explicit HTTP tests for `isLlmRoute` (`Llm` rate bucket `429`), invalid/NPC-only `flashbackDraft` (`400`/`409`) on `POST /muse/discuss`, and the scripted entries needed for the post-dead-Muse `/turns` check.
+- Trimmed `<talk>` formatting (omitting blank `draft`), `.trim().length > 0` preservation before `FormatRepair`, `activeCampaignId` guard on post-edit/delete clear, and zero single-caller private helpers in `ComposerBar`.

@@ -5,6 +5,7 @@ import { FlashbackDraft } from '../engine/FlashbackDraft.mjs';
 import { PlayerMessageReader } from '../engine/PlayerMessageReader.mjs';
 import { PlayerBeatKind } from '../engine/enums/PlayerBeatKind.mjs';
 import { TurnEngine } from '../engine/TurnEngine.mjs';
+import { MuseService } from '../scribe/MuseService.mjs';
 import { RelationshipRestructureService } from '../scribe/RelationshipRestructureService.mjs';
 import { ScribeAnalyzer } from '../scribe/ScribeAnalyzer.mjs';
 import { ScribeAnswer } from '../scribe/ScribeAnswer.mjs';
@@ -538,6 +539,9 @@ export class Router {
     RepliesSegment: 'replies',
     RepliesLabel: 'museReplies',
     RepliesKeys: Object.freeze(['flashbackDraft']),
+    DiscussSegment: 'discuss',
+    DiscussLabel: 'museDiscuss',
+    DiscussKeys: Object.freeze(['question', 'exchanges', 'currentDraft', 'flashbackDraft']),
     FlashbackSuggestEventDisabled: 'Story event suggestions are disabled during a flashback.',
     FlashbackPlayerAbsentRepliesDisabled: 'The player character is not in this flashback and cannot suggest replies.',
     AvailabilityOptions: Object.freeze({
@@ -1692,7 +1696,10 @@ export class Router {
                 )) ||
               (segments.length === Router.#Muse.SegmentCount &&
                 segments[Router.#Muse.RouteIndex] === Router.#Muse.Segment &&
-                segments[Router.#Muse.SubRouteIndex] === Router.#Muse.RepliesSegment) ||
+                (
+                  segments[Router.#Muse.SubRouteIndex] === Router.#Muse.RepliesSegment ||
+                  segments[Router.#Muse.SubRouteIndex] === Router.#Muse.DiscussSegment
+                )) ||
               (segments.length === 5 &&
                 segments[3] === Router.#Brain.Segment &&
                 segments[4] === Router.#Brain.Rounds) ||
@@ -4610,15 +4617,29 @@ export class Router {
         if (
           segments.length === Router.#Muse.SegmentCount &&
           segments[Router.#Muse.RouteIndex] === Router.#Muse.Segment &&
-          segments[Router.#Muse.SubRouteIndex] === Router.#Muse.RepliesSegment
+          (
+            segments[Router.#Muse.SubRouteIndex] === Router.#Muse.RepliesSegment ||
+            segments[Router.#Muse.SubRouteIndex] === Router.#Muse.DiscussSegment
+          )
         ) {
           if (method !== Router.#Muse.MethodPost) {
             this.#sendJson(response, Router.#Muse.StatusMethodNotAllowed, { error: Router.#Muse.MethodNotAllowed });
             return;
           }
+          const isDiscuss = segments[Router.#Muse.SubRouteIndex] === Router.#Muse.DiscussSegment;
           const campaign = this.#requireCampaign(campaignId);
           const body = await Security.readJsonBody(request, { allowEmpty: true });
-          this.#assertAllowedKeys(body, Router.#Muse.RepliesKeys, Router.#Muse.RepliesLabel);
+          this.#assertAllowedKeys(
+            body,
+            isDiscuss ? Router.#Muse.DiscussKeys : Router.#Muse.RepliesKeys,
+            isDiscuss ? Router.#Muse.DiscussLabel : Router.#Muse.RepliesLabel,
+          );
+          const question = body.question === undefined ? null : body.question;
+          const exchanges = body.exchanges === undefined ? [] : body.exchanges;
+          const currentDraft = body.currentDraft === undefined ? null : body.currentDraft;
+          if (isDiscuss) {
+            MuseService.assertDiscussionInput(question, exchanges, currentDraft);
+          }
           const flashbackDraft = body.flashbackDraft === undefined ? null : body.flashbackDraft;
           const activeFlashback = campaign.sceneState?.flashback ?? null;
           if (flashbackDraft !== null || (activeFlashback !== null && campaign.campaignType !== CampaignType.Solo)) {
@@ -4653,6 +4674,16 @@ export class Router {
             return await this.#runWithAbortController(request, response, async (signal) => {
               if (campaign.campaignType !== CampaignType.Solo) {
                 await this.#awaitCampaignBookkeeping(campaignId, { signal });
+              }
+              if (isDiscuss) {
+                return await this.#museService.discussNextBeat({
+                  campaignId,
+                  question,
+                  exchanges,
+                  currentDraft,
+                  flashbackDraft,
+                  signal,
+                });
               }
               return await this.#museService.suggestPlayerReplies({
                 campaignId,

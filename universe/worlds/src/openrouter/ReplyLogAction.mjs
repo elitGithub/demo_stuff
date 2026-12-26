@@ -12,6 +12,8 @@ export const ReplyLogAction = Object.freeze({
   MuseSuggestRepair: 'muse_suggest_repair',
   MuseReplyOptions: 'muse_reply_options',
   MuseReplyOptionsRepair: 'muse_reply_options_repair',
+  MuseDiscuss: 'muse_discuss',
+  MuseDiscussRepair: 'muse_discuss_repair',
   BookPass: 'book_pass',
   BookPassRepair: 'book_pass_repair',
   BrainRound: 'brain_round',
@@ -58,6 +60,8 @@ export const ReplyLogAction = Object.freeze({
     'muse_suggest_repair',
     'muse_reply_options',
     'muse_reply_options_repair',
+    'muse_discuss',
+    'muse_discuss_repair',
     'book_pass',
     'book_pass_repair',
     'brain_round',
@@ -137,6 +141,12 @@ export const ReplyLogAction = Object.freeze({
       }
       case ReplyLogAction.MuseReplyOptionsRepair: {
         return 'Muse Reply Options Repair';
+      }
+      case ReplyLogAction.MuseDiscuss: {
+        return 'Muse Discuss';
+      }
+      case ReplyLogAction.MuseDiscussRepair: {
+        return 'Muse Discuss Repair';
       }
       case ReplyLogAction.BookPass: {
         return 'Book Pass';
